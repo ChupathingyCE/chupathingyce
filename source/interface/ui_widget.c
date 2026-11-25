@@ -729,6 +729,12 @@ void lobby_screen_update(boolean menu_open);
 void lobby_screen_process(void);
 void lobby_screen_render(void);
 void lobby_screen_pointer(struct halo_ui_pointer const *pointer);
+/* port/linux/game/bots_screen.c: the host's BOTS, for the Xbox's and
+Gearbox's menus */
+boolean bots_screen_active(void);
+void bots_screen_update(char const *screen_name);
+void bots_screen_process(void);
+void bots_screen_render(void);
 /* the menus' pointer, while it is up (its own taps and clicks) */
 void browser_screen_pointer(struct halo_ui_pointer const *pointer);
 #ifndef HALO_CONSOLE_NO_CONTROLS
@@ -2573,7 +2579,7 @@ static boolean ui_widget_screens_of_code_active(
 {
 #ifdef HALO_GAME_BROWSER
 	boolean active = invite_prompt_active() || browser_screen_active() || moderation_screen_active() ||
-		lobby_screen_active();
+		lobby_screen_active() || bots_screen_active();
 
 #ifdef HALO_GUIDE
 	active = active || guide_active();
@@ -9703,6 +9709,7 @@ void render_ui_widgets(
 		controls_screen_render();
 #endif
 		moderation_screen_render();
+		bots_screen_render();
 		invite_prompt_render();
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
 		/* (the Forge menu, under the Guide) */
@@ -11055,6 +11062,15 @@ void process_ui_widgets(
 		return;
 	}
 #endif
+	/* port: the host's BOTS, over the lobby or the pause menu (the Xbox's
+	and Gearbox's menus: bots_screen.c) */
+	bots_screen_update(widget_globals.active_widgets[0] ? widget_globals.active_widgets[0]->name : NULL);
+	if (bots_screen_active())
+	{
+		bots_screen_process();
+
+		return;
+	}
 #endif
 	if (attract_mode_should_start())
 	{

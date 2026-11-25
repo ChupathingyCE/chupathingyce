@@ -21,6 +21,7 @@ Settings are named "section.key", as in the file: "display.vsync".
 int config_boolean(const char *name);
 /* whether config.toml has been read (the settings above read it first) */
 int config_loaded_yet(void);
+int config_baking_navigation(void);
 long config_integer(const char *name);
 double config_real(const char *name);
 /* never NULL; "" when unset */

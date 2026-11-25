@@ -486,6 +486,15 @@ short game_difficulty_level_get(
 	return game_globals->options.difficulty;
 }
 
+/* port: the map this game was made with, as it was asked for (a scenario's
+path, or a Halo PC map's name with its family's suffix: <name>@ce); for the
+bots' navigation's files (port/linux/game/bot_nav.c) */
+char const *game_options_map_name(
+	void)
+{
+	return game_globals ? game_globals->options.map_name : "";
+}
+
 short game_difficulty_level_get_ignore_easy(
 	void)
 {
@@ -692,6 +701,9 @@ boolean game_load(
 
 void network_distributed_new_game(void);
 void network_objects_placed(void);
+/* port/linux/game/bots.c */
+void bots_map_disposed(void);
+void bots_map_loaded(void);
 
 void game_initialize_for_new_map(
 	void)
@@ -775,6 +787,10 @@ void game_initialize_for_new_map(
 	/* (the map's objects, placed as on the host: a distributed client's own
 	from now on go elsewhere, port/linux/game/network_objects.c) */
 	network_objects_placed();
+	/* port: a host with bots works out the map's navigation now, while every
+	machine loads the map, not in the game's first tick
+	(port/linux/game/bots.c) */
+	bots_map_loaded();
 	ui_widgets_safe_to_load(TRUE);
 	/* port: mods' Lua scripts: the map's load, and their "map load"
 	(port/linux/game/lua_scripting.c) */
@@ -1103,6 +1119,9 @@ void game_dispose_from_old_map(
 	/* port: the map's Lua scripts' "unload", and they close
 	(port/linux/game/lua_scripting.c) */
 	lua_scripting_map_unload();
+	/* port: the bots' navigation of the map, and what they knew of its game
+	(port/linux/game/bots.c) */
+	bots_map_disposed();
 #ifdef HALO_XBOX_CONSOLE
 	/* port: and at its end, with the objects' peaks over it */
 	{

@@ -167,6 +167,11 @@ void p2p_set_hosting_dedicated(int dedicated);
 void main_set_multiplayer_map_name(char const *map_name);
 void game_engine_override_map_name(char const *map_name);
 long game_engine_total_score(void);
+/* (the bots': port/linux/game/bots.c, network_server_manager.c) */
+long network_game_server_people_count(struct network_game_server *server);
+long bots_configured(void);
+long bots_fill(void);
+int bots_play_empty(void);
 boolean main_menu_is_active(void);
 boolean bink_playback_active(void);
 boolean network_game_server_lobby_is_open(struct network_game_server *server);
@@ -806,6 +811,9 @@ static void skip_team_entry_for_one_player(
 
 	if (!dedicated.entry_teams || !game || game->player_count != 1)
 		return;
+	/* (with bots, the one player has a team to play against) */
+	if (bots_fill() > 1 || (bots_fill() <= 0 && bots_configured() > 0))
+		return;
 	/* (a team game a command chose too: the playlist's goes on, from its
 	entry, if that one is played alone) */
 	if (dedicated.chosen_playing)
@@ -1320,8 +1328,10 @@ void dedicated_server_update(
 			}
 			/* the countdown, started once it may (enough players, teams): a
 			lobby's players start it, and the server has none of its own */
+			/* (people: the bots are none of the players a game waits for,
+			unless bots.play_empty has them play alone) */
 			network_game_server_pause_countdown(server,
-				!game || game->player_count < dedicated.minimum_players);
+				!game || (!bots_play_empty() && network_game_server_people_count(server) < dedicated.minimum_players));
 			/* (after a carnage report, with the lobby skipped: the next game at
 			once if enough players stayed, else the lobby as always) */
 			if (dedicated.skip_lobby_now)
@@ -1355,9 +1365,10 @@ void dedicated_server_update(
 			error(_error_silent, "dedicated: a command ends the game");
 			game_engine_end_game();
 		}
-		/* everyone left: the game ends (as the score limit ends it) and the
-		next entry's lobby opens */
-		if (game && game->player_count == 0)
+		/* everyone left (the bots play no game on their own, unless
+		bots.play_empty): the game ends
+		(as the score limit ends it) and the next entry's lobby opens */
+		if (game && network_game_server_people_count(server) <= 0 && !bots_play_empty())
 		{
 			if (!dedicated.empty_time)
 				dedicated.empty_time = now;
