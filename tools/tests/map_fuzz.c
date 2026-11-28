@@ -2032,7 +2032,7 @@ boolean opensauce_maps_accepts_header(char const *map_name, unsigned short flags
 void opensauce_maps_check_started(void) { }
 void opensauce_maps_session_now(struct opensauce_maps_session *session)
 {
-	session->hosting = session->hosting_internet = session->joined = session->host_on_lan = FALSE;
+	memset(session, 0, sizeof(*session));
 }
 boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
 	struct opensauce_maps_session const *session)
@@ -2041,6 +2041,15 @@ boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
 	(void)flags;
 	(void)session;
 	return TRUE;
+}
+short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
+	struct opensauce_maps_session const *session)
+{
+	(void)map_name;
+	(void)flags;
+	(void)multiplayer;
+	(void)session;
+	return _opensauce_online_allowed;
 }
 void opensauce_maps_check_done(void) { }
 void spv3_mode_log(char const *format, ...) { (void)format; }

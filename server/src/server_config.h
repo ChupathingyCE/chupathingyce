@@ -355,6 +355,10 @@ enum
 	/* a shot fired while turned in mid-air goes where the player aims (the
 	180 glitch fixed; port/linux/game/host_rules.h): off unless set */
 	SERVER_SETTING_AIR_TURN_AIM,
+	/* OpenSauce's multiplayer maps hosted online, in games of Chupathingy
+	players with the server's file alone (port/linux/include/
+	opensauce_maps.h): off unless set */
+	SERVER_SETTING_OPENSAUCE_MAPS,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,

@@ -264,7 +264,9 @@ security  tools/test_networks.py
 core      tools/test_no_game_browser_calls.py
 area      tools/test_online_games_list.py
 area      tools/test_opence_welcome.py
+area      tools/test_opensauce_maps.py
 area      tools/test_opensauce_scripts.py
+area      tools/test_opensauce_session.py
 security  tools/test_p2p_public_address.py
 security  tools/test_p2p_signal_sockets.py
 security  tools/test_p2p_spoofed_source.py

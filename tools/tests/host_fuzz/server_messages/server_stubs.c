@@ -133,6 +133,8 @@ long display_error_text_when_main_menu_loaded(void);
 long display_error_text_when_main_menu_loaded(void) { return 0; }
 long display_error_when_main_menu_loaded(void);
 long display_error_when_main_menu_loaded(void) { return 0; }
+long distributed_send_notice_to_machine(void);
+long distributed_send_notice_to_machine(void) { return 0; }
 long game_connection(void);
 long game_connection(void) { return 0; }
 long game_connection_set(void);
@@ -174,6 +176,10 @@ unsigned char const *player_ui_get_game_mode_options(void);
 unsigned char const *player_ui_get_game_mode_options(void) { return stub_mode_options; }
 unsigned char const *network_game_client_mode_options(void);
 unsigned char const *network_game_client_mode_options(void) { return stub_mode_options; }
+long opensauce_maps_host_needs_delta(void);
+long opensauce_maps_host_needs_delta(void) { return 0; }
+long opensauce_maps_join_refusal(void);
+long opensauce_maps_join_refusal(void) { return 0; }
 long p2p_set_game_kind(void);
 long p2p_set_game_kind(void) { return 0; }
 long game_time_end(void);

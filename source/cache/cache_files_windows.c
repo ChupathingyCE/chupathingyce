@@ -492,6 +492,7 @@ static unsigned long ce_refused_map_checksum;
 /* and what the game tells the player about it (ce_map_check's message) */
 static char ce_refused_map_message[320];
 char const *ce_map_refusal_message(void);
+boolean ce_map_refusal_retry(void);
 #ifdef HALO_CONSOLE_CE_SHARED_TAG_CACHE
 /* a 64 MB console's: its tag cache the Xbox's (port/xbox's xbox_ce_files.c),
 a map opened unchecked, and one refused as it loaded */
@@ -643,6 +644,15 @@ static boolean ce_map_open(
 		/* (SPV3's ui: whether it is its own file, spv3_mode.c) */
 		spv3_mode_note_map_opened(map_name, path);
 		return TRUE;
+	}
+	/* (one to ask about again, an OpenSauce map whose host's file is not
+	known yet: not kept as refused, ce_map_checks.c) */
+	if (ce_map_refusal_retry())
+	{
+		if (ce_map_file.file)
+			ce_map_cache_version = ce_map_file.header.version;
+		CloseHandle(file);
+		return FALSE;
 	}
 	/* (the map open before stays open, and its version the one loaded) */
 	if (ce_map_file.file)
