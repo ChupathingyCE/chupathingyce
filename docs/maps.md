@@ -391,6 +391,13 @@ builds only:
 
 - campaigns show in Load Level with the Custom Edition maps, and play
   alone or over system link; they aren't listed online yet;
+- a multiplayer map that asks for OpenSauce's memory upgrades plays alone
+  and over system link. Online, a dedicated server hosts it with
+  `opensauce_maps` on ([server settings](../server/docs/settings.md)),
+  for Chupathingy players with the server's copy of that map only: a
+  player without Chupathingy is told "This map needs Chupathingy", and a
+  player with another copy, or none, "You need <map> (this exact
+  version)";
 - a map named like one in `maps_ce` is played from `maps_ce`;
 - a map that asks for OpenSauce's protection, mod data files or game state
   upgrades is refused, and the log says why;

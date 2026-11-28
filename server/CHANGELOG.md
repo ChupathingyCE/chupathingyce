@@ -11,6 +11,11 @@ that each version with release notes in `docs/release-notes` has a heading.
 
 ## Unreleased
 
+- OpenSauce multiplayer maps can be hosted (`opensauce_maps`, off by
+  default): maps in `maps_os` that ask for OpenSauce's memory upgrades
+  play online, for Chupathingy players whose copy of the map is the
+  server's. Anyone else is dropped with one line, "This map needs
+  Chupathingy".
 - Hits through walls are only logged now, not refused: the check also
   refused some clear shots. Each one it would have refused is one line in
   the log (shooter and target slot, shot or explosion, distance).

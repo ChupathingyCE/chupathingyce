@@ -478,6 +478,7 @@ symbols in this file:
 
 #include "cache/cache_files.h"
 #include "halo_map_families.h" /* port: map_family_parse */
+#include "opensauce_maps.h" /* port: opensauce_maps_host_needs_delta */
 #ifdef HALO_GAME_BROWSER
 #include "../../port/linux/src/browser.h"
 #include "../../port/linux/game/party_teams.h"
@@ -6592,6 +6593,7 @@ static void network_game_server_delta_frame(
 }
 
 void network_distributed_host_notice(char const *text);
+void distributed_send_notice_to_machine(long machine_index, char const *text);
 
 /* whether the game is played only between Delta machines: a Bomb game type,
 or a pack's map of a build the cache files do not list (cache_files.c,
@@ -6603,6 +6605,9 @@ static boolean network_game_server_delta_only(
 		cache_files_map_needs_delta(server->game.map.name) ||
 		/* (an MCC map: its Delta machines must have mcc_maps) */
 		mcc_level_name(server->game.map.name) ||
+		/* (an OpenSauce map hosted for the internet: its machines must have
+		the host's file, opensauce_maps.h) */
+		opensauce_maps_host_needs_delta(server->game.map.name) ||
 		/* (a game of the game modes layer: its machines must have the mode,
 		or be OpenCE's at a number that carries it: docs/modes.md) */
 		network_game_server_modes_needed(server) != 0;
@@ -6642,6 +6647,13 @@ static void network_game_server_delta_refusals(
 		boolean bomb = !under_floor && server->game.variant.game_engine_index == game_engine_bomb;
 		boolean mcc_map = !under_floor && !bomb && mcc_level_name(server->game.map.name);
 		boolean pack_map = !under_floor && !bomb && !mcc_map && cache_files_map_needs_delta(server->game.map.name);
+		/* (port: an OpenSauce map hosted for the internet, played only
+		between Delta machines, each of which checks that its file is the
+		host's (Delta Peer's MAP) and leaves if it is not: an OpenSauce map
+		that asks for something is read only by this game, and an OpenCE
+		machine cannot say which file it has: opensauce_maps.h) */
+		boolean opensauce_map = !under_floor && !bomb && !mcc_map && !pack_map &&
+			opensauce_maps_host_needs_delta(server->game.map.name);
 		/* (port: the number the game is played at changed since the machine
 		joined, as an MCC map's game at the MCC number does: only a Delta machine with
 		mcc_maps follows it, HOST_NUMBER; any other leaves with a notice) */
@@ -6653,7 +6665,7 @@ static void network_game_server_delta_refusals(
 		unsigned modes_needed = bomb || under_floor ? 0 : network_game_server_modes_needed(server);
 		int mode_refusal = NETWORK_RULES_MODE_PLAYS;
 
-		if ((!under_floor && !bomb && !pack_map && !mcc_map && !number_changed && !modes_needed) ||
+		if ((!under_floor && !bomb && !pack_map && !mcc_map && !opensauce_map && !number_changed && !modes_needed) ||
 			!network_game_server_client_machine_is_joined_to_game(server, machine) ||
 			network_game_server_client_machine_is_local(server, machine) ||
 			/* (port: nor a virtual machine, a Custom Edition client's: it
@@ -6677,13 +6689,13 @@ static void network_game_server_delta_refusals(
 				delta_peer_game_machine_modes(machine->machine_index), (unsigned)delta_legacy_announce());
 			/* (a machine that plays the mode goes on to the other checks, or
 			stays, when there are none) */
-			if (mode_refusal == NETWORK_RULES_MODE_PLAYS && !pack_map && !mcc_map)
+			if (mode_refusal == NETWORK_RULES_MODE_PLAYS && !pack_map && !mcc_map && !opensauce_map)
 				continue;
 		}
 		/* (still in its window, with only the mode to judge: wait for it; an
 		OpenCE machine never says HELLO and is judged by the number once the
 		window is over) */
-		else if (modes_needed && !number_changed && !pack_map && !mcc_map)
+		else if (modes_needed && !number_changed && !pack_map && !mcc_map && !opensauce_map)
 		{
 			continue;
 		}
@@ -6698,7 +6710,7 @@ static void network_game_server_delta_refusals(
 					!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_game_modes),
 					delta_peer_game_machine_modes(machine->machine_index), (unsigned)delta_legacy_announce());
 			}
-			if (!bomb && !pack_map && !mcc_map && mode_refusal == NETWORK_RULES_MODE_PLAYS)
+			if (!bomb && !pack_map && !mcc_map && !opensauce_map && mode_refusal == NETWORK_RULES_MODE_PLAYS)
 				continue;
 		}
 		/* (bomb_traits: a Grifball test build 2 or 3 says TRAITS as 18) */
@@ -6708,6 +6720,13 @@ static void network_game_server_delta_refusals(
 			continue;
 		}
 		if (!number_changed && pack_map && mode_refusal == NETWORK_RULES_MODE_PLAYS &&
+			!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_platform))
+		{
+			continue;
+		}
+		/* (an OpenSauce map: a Delta machine stays, and checks its file
+		itself, delta_peer_game.c) */
+		if (!number_changed && opensauce_map && mode_refusal == NETWORK_RULES_MODE_PLAYS &&
 			!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_platform))
 		{
 			continue;
@@ -6726,6 +6745,10 @@ static void network_game_server_delta_refusals(
 		if (refused_addresses[index] == address && address)
 			continue;
 		refused_addresses[index] = address;
+		/* (an OpenSauce map's: the machine's player told why, in its own
+		chat, as the host's notice every client shows, before it goes) */
+		if (opensauce_map && !number_changed && mode_refusal == NETWORK_RULES_MODE_PLAYS)
+			distributed_send_notice_to_machine(machine->machine_index, OPENSAUCE_MAPS_NEEDS_CHUPATHINGY);
 		if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
 		{
 			char names[96];
@@ -6796,6 +6819,16 @@ static void network_game_server_delta_refusals(
 					"have MCC maps (Chupathingy 0.9.1 or later on a computer)", names[0] ? names : "A player");
 				network_event("mcc: client machine #%ld is a Delta machine without mcc_maps: dropped",
 					(long)machine->machine_index);
+			}
+			else if (opensauce_map)
+			{
+				char file[64];
+
+				map_family_parse(server->game.map.name, file, sizeof(file));
+				snprintf(notice, sizeof(notice), "%s cannot play %s: this map needs Chupathingy",
+					names[0] ? names : "A player", file);
+				network_event("map: client machine #%ld is not a Delta machine, and %s is an OpenSauce map: dropped",
+					(long)machine->machine_index, server->game.map.name);
 			}
 			else if (pack_map)
 			{

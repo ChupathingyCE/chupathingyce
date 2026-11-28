@@ -57,6 +57,7 @@ int xbox_player_id(unsigned char *id);
 #endif
 
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -69,6 +70,10 @@ main menu shows next (ui_widget.c; the game's 16-bit wchar_t) */
 char *main_get_multiplayer_map_name(void);
 void network_game_abort(void);
 void display_error_text_when_main_menu_loaded(const unsigned short *text);
+/* whether this machine's file of a Halo PC map (<file>@ce, ...) is an
+OpenSauce map whose header asks for something (port/linux/game/
+opensauce_session.c) */
+int opensauce_maps_named_flagged(const char *map_name);
 /* the newest network version whose layout this build reads (port/linux/game/
 network_rules.c) */
 unsigned network_rules_layout_newest(void);
@@ -934,8 +939,12 @@ static void client_map(void)
 			"there): leaving the game", name,
 			(unsigned long)((((unsigned long long)mine.size_high << 32) | mine.size_low) >> 20),
 			(unsigned long)((((unsigned long long)theirs.size_high << 32) | theirs.size_low) >> 20));
+		/* (an OpenSauce map, which a host plays online only with machines
+		that have its file: port/linux/game/opensauce_session.c) */
+		if (theirs.family != _map_family_pack && opensauce_maps_named_flagged(name))
+			snprintf(message, sizeof(message), "You need %.63s (this exact version).", theirs.name);
 		/* (a map pack's, named <file>.<pack> in a MAP: its maps_<pack>) */
-		if (theirs.family == _map_family_pack && strrchr(theirs.name, '.'))
+		else if (theirs.family == _map_family_pack && strrchr(theirs.name, '.'))
 		{
 			const char *dot = strrchr(theirs.name, '.');
 
@@ -953,6 +962,68 @@ static void client_map(void)
 		display_error_text_when_main_menu_loaded(text);
 		network_game_abort();
 	}
+}
+#endif
+
+#ifdef HALO_CONSOLE_DELTA
+int delta_peer_game_host_map_state(const char *map_name)
+{
+	(void)map_name;
+	return -1;
+}
+#else
+/* whether two maps' names are one, whatever their letters' case; a's
+without its folder, as the game may hold it (maps\\<name>) */
+static int same_map_name(const char *a, const char *b)
+{
+	const char *slash = strrchr(a, '\\');
+
+	if (strrchr(a, '/') > slash)
+		slash = strrchr(a, '/');
+	if (slash)
+		a = slash + 1;
+	for (; *a && *b; a++, b++)
+	{
+		if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+			return 0;
+	}
+	return !*a && !*b;
+}
+
+int delta_peer_game_host_map_state(const char *map_name)
+{
+	struct delta_wire_map theirs, mine;
+	char name[DELTA_WIRE_MAP_NAME_SIZE + 8];
+	int result;
+
+	if (!map_name || !map_name[0] || delta_peer_protocol() == _delta_peer_protocol_opence ||
+		delta_game.role != _role_client)
+	{
+		return -1;
+	}
+	/* (no answer to HELLO yet: the host may yet be a Delta one) */
+	if (delta_game.peer.client_state == _delta_peer_client_off ||
+		delta_game.peer.client_state == _delta_peer_client_waiting)
+	{
+		return 0;
+	}
+	if (delta_game.peer.client_state != _delta_peer_client_delta)
+		return -1;
+	/* (no MAP yet, or one of another map: the host's settings name the game's
+	map before its MAP does) */
+	if (!delta_peer_host_map(&delta_game.peer, &theirs) || !theirs.family ||
+		!(theirs.flags & DELTA_WIRE_MAP_HASHED) || !delta_maps_name(&theirs, name, (int)sizeof(name)) ||
+		!same_map_name(map_name, name))
+	{
+		return 0;
+	}
+	result = delta_maps_identity(name, &mine);
+	if (!result)
+		return 0;
+	if (result < 0)
+		return 2;
+	return mine.size_low == theirs.size_low && mine.size_high == theirs.size_high &&
+		!memcmp(mine.hash, theirs.hash, sizeof(mine.hash)) ? 1 : 2;
 }
 #endif
 
