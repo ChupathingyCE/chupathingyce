@@ -296,7 +296,7 @@ int opensauce_maps_online_hosting(void);
 
 /* (the host) whether the game on a map is played only between Delta
 machines: an OpenSauce map whose header asks for something, hosted for the
-internet. A machine without Delta is dropped from it once its handshake's
+internet with the setting on (opensauce_maps_set_online_hosting; off, never). A machine without Delta is dropped from it once its handshake's
 window is over (network_server_manager.c, network_game_server_delta_refusals),
 each with one line: OPENSAUCE_MAPS_NEEDS_CHUPATHINGY */
 int opensauce_maps_host_needs_delta(char const *map_name);
@@ -308,9 +308,10 @@ map that differs from the host's is told) */
 int opensauce_maps_named_flagged(char const *map_name);
 
 /* (a client) what a game joined from the internet whose map can't be loaded
-tells the player, when the host is a Delta one whose map is an OpenSauce
-map here or no file here (Delta Peer's MAP): "You need <map> (this exact
-version)." into text, 1; else 0 (the game's own words) */
+tells the player, when the host is a Delta one and this machine's file of
+the map is an OpenSauce map whose header asks for something, not the
+host's (Delta Peer's MAP): "You need <map> (this exact version)." into
+text, 1; else 0 (the game's own words, a missing map's among them) */
 int opensauce_maps_join_refusal(char const *map_name, char *text, int size);
 
 /* whose menus' scripts may call map_name (hs.c): a known map pack's own

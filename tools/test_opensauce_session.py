@@ -22,7 +22,7 @@ maps folders: a dedicated server with opensauce_maps on hosts one for the
 internet, and its game is one of Delta machines alone; a Chupathingy client
 joined to it loads the map when its file is the host's, waits while the host's
 map is not known yet, and is refused with the file it needs when its copy is
-another or it has none; a client of a legacy host is refused; a campaign
+another (a missing map keeps the game's own words); a client of a legacy host is refused; a campaign
 (online co-op) is refused online whatever the setting. What the host does
 with a machine without Delta (network_server_manager.c's drop, with its one
 line) and what a client whose copy differs is told (delta_peer_game.c) are
@@ -453,7 +453,9 @@ def test_dedicated_server_hosts_with_the_setting(session):
     the internet, and its game is played only between Delta machines; off
     (the default), it refuses it as before"""
     lines, out = answers(session, "dedicated", "file 1 multiplayer", "multiplayer 1", "needs-delta test@ce")
-    assert lines == [f"rule {REFUSED} 0", "needs-delta 1"], out
+    # (off, the server's games are main's: no OpenCE player dropped for a map
+    # a vote, the playlist or sv_map names before it loads)
+    assert lines == [f"rule {REFUSED} 0", "needs-delta 0"], out
     lines, out = answers(session, "opensauce-maps on", "dedicated", "file 1 multiplayer", "multiplayer 1",
                          "needs-delta test@ce")
     assert lines == [f"rule {ALLOWED} 1", "needs-delta 1"], out
@@ -491,14 +493,14 @@ def test_client_waits_for_the_hosts_map(session):
 
 
 def test_mismatched_or_missing_copy_is_refused(session):
-    """a copy that isn't the host's, or none, is refused with the file it
-    needs"""
+    """an OpenSauce copy that isn't the host's is refused with the file it
+    needs; no copy, or another map's, keeps the game's own words"""
     lines, out = answers(session, INTERNET_HOST, "host-map different", "file 1 multiplayer", "multiplayer 1",
                          "join-text")
     assert lines == [f"rule {NEEDS_HOST_FILE} 0", "join-text You need test (this exact version)."], out
     assert "this file is not the host's" in out, out
     lines, out = answers(session, INTERNET_HOST, "host-map different", "file none", "join-text")
-    assert lines == ["join-text You need test (this exact version)."], out
+    assert lines == ["join-text -"], out
     # (another copy of a Custom Edition map keeps the game's own words:
     # delta_peer_game.c's)
     lines, out = answers(session, INTERNET_HOST, "host-map different", "file 0 multiplayer", "join-text")

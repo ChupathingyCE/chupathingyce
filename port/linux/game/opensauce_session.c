@@ -123,9 +123,9 @@ int opensauce_maps_join_refusal(
 	opensauce_maps_session_now(&session);
 	if (!session.joined || session.host_on_lan || session.host_map != _opensauce_host_map_different)
 		return 0;
-	/* (another file of an OpenSauce map, or none here: a Halo PC map's
-	that differs is said by delta_peer_game.c's own words) */
-	if (opensauce_session_map_flags(map_name, &flags, &multiplayer) && !flags)
+	/* (this machine's file an OpenSauce map's alone: a missing map, or
+	another map's file, keeps the game's own words) */
+	if (!opensauce_session_map_flags(map_name, &flags, &multiplayer) || !flags)
 		return 0;
 	map_family_parse(map_name, file, (long)sizeof(file));
 	snprintf(text, (size_t)size, "You need %.63s (this exact version).", file[0] ? file : map_name);
@@ -139,7 +139,9 @@ int opensauce_maps_host_needs_delta(
 	static boolean last_flagged;
 	struct opensauce_maps_session session;
 
-	if (!map_name || !map_name[0])
+	/* (only with the setting on: off, the host's games are main's, whatever
+	map a vote, the playlist or sv_map names before it loads) */
+	if (!map_name || !map_name[0] || !opensauce_online_hosting)
 		return 0;
 	opensauce_maps_session_now(&session);
 	if (!session.hosting || !session.hosting_internet)
