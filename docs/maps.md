@@ -392,8 +392,13 @@ builds only:
 - campaigns show in Load Level with the Custom Edition maps, and play
   alone or over system link; they aren't listed online yet;
 - a map named like one in `maps_ce` is played from `maps_ce`;
-- a map that asks for OpenSauce's protection, mod data files or game state
-  upgrades is refused, and the log says why;
+- a map that asks for OpenSauce's mod data files (its own bitmaps, sounds
+  and loc files) plays with the ones in `maps_ce` when everything it uses is
+  in them, as maps whose files are a renamed copy of the stock ones are;
+  otherwise it's refused with "This map needs its <set> data files." The
+  game doesn't read a set's own files yet;
+- a map that asks for OpenSauce's protection or game state upgrades is
+  refused, and the log says why;
 - a mod with its own menus (its `ui.yelo`) goes in its own folder,
   `maps_<name>`, with its maps and resource maps, and shows as a mode in
   Play, like a map pack. Its menus' scripts may do no more than any map's.

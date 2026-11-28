@@ -215,6 +215,7 @@ extern unsigned long (*tag_validate_room_proc)(unsigned long size);
 #endif
 
 boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long tag_data_offset, long tag_data_size);
+char const *ce_map_refusal_message(void);
 unsigned long ce_map_checked_tags_tail(void);
 long ce_map_header_tag_data_size(long version, long file_length, long tag_data_offset, long tag_data_size);
 boolean ce_map_bsp_reference_checked(void const *reference);
@@ -1584,7 +1585,8 @@ static void fuzz_ce(unsigned char const *data, size_t size)
 	}
 	else if (fuzz_verbose)
 	{
-		fprintf(stderr, "map_fuzz: the map was refused by its checks\n");
+		/* (and what the player is shown) */
+		fprintf(stderr, "map_fuzz: the map was refused by its checks\nmap_fuzz: shown: %s\n", ce_map_refusal_message());
 	}
 	fuzz_exit_armed = FALSE;
 	fuzz_tags_are_ce = FALSE;
@@ -2017,17 +2019,25 @@ boolean pc_menu_owns(unsigned long address, long size)
 	return FALSE;
 }
 
+#include "opensauce.h"
 #include "opensauce_maps.h"
+#include "opensauce_mod_sets.h"
 /* (SPV3 mode, spv3_mode.c, and OpenSauce's larger tag window,
 opensauce_maps.c, not in the harness: always off, so the checks see Custom
-Edition's own limits) */
+Edition's own limits. A mod data set alone is accepted as opensauce_maps.c
+accepts it, its name read by opensauce_mod_sets.c, which is in the harness,
+and its resources checked against the stock files: ce_resources.c) */
 boolean spv3_mode_active(void) { return FALSE; }
 unsigned long opensauce_maps_tag_cache_size(unsigned long custom_edition_size) { return custom_edition_size; }
 boolean opensauce_maps_accepts_header(char const *map_name, unsigned short flags)
 {
 	(void)map_name;
+#ifdef MAP_FUZZ_CE
+	return flags == (1 << _opensauce_header_uses_mod_data_files_bit) && opensauce_mod_set_accepted();
+#else
 	(void)flags;
 	return FALSE;
+#endif
 }
 void opensauce_maps_check_started(void) { }
 void opensauce_maps_session_now(struct opensauce_maps_session *session)

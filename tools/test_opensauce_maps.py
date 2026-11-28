@@ -6,9 +6,12 @@ upgrades (being checked, or loaded) and for every map in SPV3 mode, as that
 mode always read them, and where its maps are found: maps_os (.yelo, then
 .map; never a ui), and an OpenSauce mod's own folder with its ui.yelo when
 its menus are played (never SPV3's or maps_os, never a folder with a ui.map,
-never on a 32-bit build). opensauce_maps.c is compiled alone through
-the 64-bit builds' rewrite of long, with stand-ins for the OpenSauce module
-and SPV3 mode."""
+never on a 32-bit build). A map that asks for a mod data set is read with
+the stock resource maps only when its set's name can be one
+(opensauce_mod_sets.c), and which map's set the resource checks hold to them
+is the map being checked's, else the one opened's. opensauce_maps.c and
+opensauce_mod_sets.c are compiled alone through the 64-bit builds' rewrite of
+long, with stand-ins for the OpenSauce module and SPV3 mode."""
 import shutil
 import subprocess
 import sys
@@ -38,6 +41,7 @@ HARNESS = r"""#include <stdarg.h>
 #include "halo_map_packs.h"
 #include "opensauce.h"
 #include "opensauce_maps.h"
+#include "opensauce_mod_sets.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
 
@@ -136,9 +140,54 @@ int main(int argc, char **argv)
 			loaded_header.flags = flags;
 		}
 		else if (!strcmp(step, "start"))
+		{
 			opensauce_maps_check_started();
-		else if (!strcmp(step, "done"))
+			opensauce_mod_set_check_started("test");
+		}
+		else if (!strcmp(step, "done") || !strcmp(step, "passed"))
+		{
 			opensauce_maps_check_done();
+			opensauce_mod_set_check_done(step[0] == 'p');
+		}
+		else if (!strncmp(step, "set ", 4) || !strncmp(step, "name ", 5))
+		{
+			/* (OpenSauce's header whose set's name is these bytes, in hex:
+			"set" the map being checked's, "name" read alone; a size after a
+			comma cuts the header there) */
+			static unsigned char yelo[OPENSAUCE_MOD_SET_HEADER_SIZE];
+			char name[OPENSAUCE_MOD_SET_NAME_SIZE];
+			unsigned long size = sizeof(yelo);
+			char const *hex = value;
+			long at = 0;
+
+			memset(yelo, 0, sizeof(yelo));
+			memcpy(yelo, "oley", 4);
+			yelo[6] = 2;
+			while (hex[0] && hex[1] && hex[0] != ',' && at < OPENSAUCE_MOD_SET_NAME_SIZE)
+			{
+				char pair[3] = { hex[0], hex[1], 0 };
+
+				yelo[OPENSAUCE_MOD_SET_NAME_OFFSET + at++] = (unsigned char)strtoul(pair, NULL, 16);
+				hex += 2;
+			}
+			if (strchr(value, ','))
+				size = strtoul(strchr(value, ',') + 1, NULL, 0);
+			if (step[0] == 's')
+				printf("set %d\n", opensauce_mod_set_header(yelo, size) ? 1 : 0);
+			else
+			{
+				short kind = opensauce_mod_set_name(yelo, size, name);
+
+				printf("name %s '%s'\n", kind == _opensauce_mod_set_named ? "named" :
+					kind == _opensauce_mod_set_unnamed ? "unnamed" : "invalid", name);
+			}
+		}
+		else if (!strcmp(step, "stock"))
+		{
+			char const *set = opensauce_mod_set_stock();
+
+			printf("stock %s\n", set ? (set[0] ? set : "(unnamed)") : "-");
+		}
 		else if (!strncmp(step, "accept", 6))
 			printf("accept %d\n", opensauce_maps_accepts_header("test", flags) ? 1 : 0);
 		else if (!strcmp(step, "size"))
@@ -215,13 +264,14 @@ def build(tmp_path_factory, name, defines):
     (stubs / "harness.c").write_text(HARNESS)
     for stub in ("cseries.h", "cseries/cseries_windows.h", "errors.h", "halo_map_packs.h", "harness.c"):
         rewrite(stubs / stub, work / stub)
-    for header in ("opensauce.h", "opensauce_maps.h", "opensauce_survey.h", "spv3_mode.h"):
+    for header in ("opensauce.h", "opensauce_maps.h", "opensauce_mod_sets.h", "opensauce_survey.h", "spv3_mode.h"):
         rewrite(ROOT / "port/linux/include" / header, work / header)
     rewrite(ROOT / "port/linux/game/opensauce_maps.c", work / "opensauce_maps.c")
+    rewrite(ROOT / "port/linux/game/opensauce_mod_sets.c", work / "opensauce_mod_sets.c")
     binary = work / "maps"
     command = [cc, "-std=gnu99", "-Wall", "-Werror", "-Wno-unused-function", "-Wno-format", "-DHALO_CUSTOM_EDITION",
                *defines, "-g", "-I", str(work), str(work / "harness.c"), str(work / "opensauce_maps.c"),
-               "-o", str(binary)]
+               str(work / "opensauce_mod_sets.c"), "-o", str(binary)]
     sanitized = command + ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
     if subprocess.run(sanitized, capture_output=True).returncode != 0:
         subprocess.run(command, check=True)
@@ -377,6 +427,89 @@ def test_online_spv3_mode_keeps_its_rules(maps):
 
 def test_32_bit_build_plays_no_mod(maps_32):
     assert maps_32("ui", files=MOD, pack="mod").splitlines() == ["ui 0"]
+
+
+def hexed(name):
+    return name.hex() if isinstance(name, bytes) else name.encode().hex()
+
+
+def test_mod_set_accepted_only_with_a_name_that_can_be_one(maps):
+    # (a map that asks for a mod data set, its name read: accepted, read
+    # with the stock resource maps; its name unread or not one, refused)
+    out = maps("start", f"set {hexed('extinctionhr')}", f"accept {MOD_DATA}", "stock", "done")
+    assert out.splitlines()[:3] == ["set 1", "log: test: OpenSauce flag uses_mod_data_files: read with the stock "
+                                    "resource maps, if every resource it takes is theirs", "accept 1"]
+    assert "stock extinctionhr" in out
+    out = maps("start", f"set {hexed('../bitmaps')}", f"accept {MOD_DATA}", "stock", "done")
+    assert "set 0" in out and "accept 0" in out and "stock -" in out
+    assert "isn't one" in out
+    # (and with the memory upgrades too, as both maps found ask: 0x0003)
+    out = maps("window 1", "start", f"set {hexed('fy_killzone')}", f"accept {UPGRADES | MOD_DATA}", "done")
+    assert "accept 1" in out
+    # (any other flag beside it is still refused)
+    out = maps("window 1", "start", f"set {hexed('fy_killzone')}", f"accept {MOD_DATA | PROTECTED}", "done")
+    assert "accept 0" in out
+
+
+@pytest.mark.parametrize("name,kind,read", [
+    (b"extinctionhr", "named", "extinctionhr"),
+    (b"fy_killzone", "named", "fy_killzone"),
+    (b"Mod-Set_09", "named", "Mod-Set_09"),
+    (b"a" * 31, "named", "a" * 31),
+    (b"", "unnamed", ""),
+    (b"a" * 32, "invalid", ""),              # (no terminator in its 32 bytes)
+    (b"..\\maps\\ui", "invalid", ""),
+    (b"../x", "invalid", ""),
+    (b"a b", "invalid", ""),
+    (b"a:b", "invalid", ""),
+    (b"set\xe9", "invalid", ""),
+    (b"\xff" * 8, "invalid", ""),
+    (b"ok\0junk after", "named", "ok"),     # (what follows its terminator is not read)
+])
+def test_mod_set_names(maps, name, kind, read):
+    assert maps(f"name {hexed(name)}").splitlines() == [f"name {kind} '{read}'"]
+
+
+@pytest.mark.parametrize("size", [0, 4, 0x40, 0x5F])
+def test_mod_set_name_of_a_short_header(maps, size):
+    # (a header cut before its name ends is no name)
+    assert maps(f"name {hexed('ok')},{size}").splitlines() == ["name invalid ''"]
+
+
+def test_mod_set_name_seeds_fuzzed(maps):
+    # (the name's bytes, each of every value at each place, and lengths about
+    # its limit: never read past its 32 bytes, never a name of another
+    # character)
+    import random
+    generator = random.Random(1)
+    steps = []
+    for _ in range(400):
+        length = generator.choice([0, 1, 2, 30, 31, 32])
+        steps.append("name " + bytes(generator.randrange(256) for _ in range(length)).hex())
+    out = maps(*steps).splitlines()
+    assert len(out) == len(steps)
+    for line in out:
+        kind, read = line.split(" ", 2)[1:]
+        read = read.strip("'")
+        assert kind in ("named", "unnamed", "invalid")
+        assert len(read) <= 31
+        assert all(c.isascii() and (c.isalnum() or c in "_-") for c in read)
+        assert (kind == "named") == bool(read)
+
+
+def test_mod_set_kept_for_the_map_opened(maps):
+    # (the set the resource checks hold to: the map being checked's while it
+    # is, then the opened map's once it passed; a refused map leaves the
+    # opened one's, and a map that asks for none clears it)
+    out = maps("start", f"set {hexed('extinctionhr')}", "stock", "passed", "stock",
+               "start", "stock", f"set {hexed('fy_killzone')}", "done", "stock",
+               "start", "passed", "stock")
+    assert [line for line in out.splitlines() if line.startswith("stock")] == [
+        "stock extinctionhr", "stock extinctionhr", "stock -", "stock extinctionhr", "stock -"]
+    assert out.count("its mod data set extinctionhr isn't read") == 1
+    # (an unnamed set: OpenSauce reads the stock files for it as well)
+    out = maps("start", "set ", "passed", "stock")
+    assert "stock (unnamed)" in out
 
 
 if __name__ == "__main__":
