@@ -286,10 +286,14 @@ static inline long hit_sound_ogg_mono(const unsigned char *data, unsigned long s
 	until the head is full) */
 	head = malloc((size_t)HIT_SOUND_MAXIMUM_SOURCE_FRAMES * 2 * sizeof(short));
 	tail = malloc((size_t)HIT_SOUND_MAXIMUM_SOURCE_FRAMES * 2 * sizeof(short));
+	/* (only what was had let go: the engine's free halts on a null
+	pointer, #2056) */
 	if (!head || !tail)
 	{
-		free(head);
-		free(tail);
+		if (head)
+			free(head);
+		if (tail)
+			free(tail);
 		return 0;
 	}
 	if (ce_vorbis_edges(data, (int)size, HIT_SOUND_MAXIMUM_SOURCE_FRAMES, 0, &channels, rate, head, &frames, tail,

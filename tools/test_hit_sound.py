@@ -8,6 +8,9 @@
   hit, and goes with its map.
 - The ting is the resource sound\\sfx\\impulse\\ting\\ting (the path itself:
   port/linux/tests/hit_sound_test.c, in tools/test_c_units.py).
+- With nothing loaded (a debug build started by init.txt's map_name lets go
+  of the old map before any map loaded), letting go of the tone, twice or
+  more, frees nothing: the engine's free halts on a null pointer (#2056).
 """
 
 import shutil
@@ -127,3 +130,212 @@ def test_read_at_map_load_never_at_a_hit():
     assert "hit_sound_update();" in body(sounds, "void game_engine_update_multiplayer_sound(")
     engine = (ROOT / "source" / "game" / "game_engine.c").read_text()
     assert "hit_sound_map_unloaded();" in body(engine, "void game_engine_dispose_from_old_map(")
+
+
+# The tone's life with nothing loaded (#2056): hit_sound.c itself, built on
+# stand-ins for the engine whose free halts on a null pointer, as the
+# engine's debug_free does (cseries.h maps free to it in every build).
+LIFE_STUBS = {
+    "cseries.h": r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef unsigned char boolean;
+#define TRUE 1
+#define FALSE 0
+#define PIN(n, floor, ceiling) ((n) < (floor) ? (floor) : (n) > (ceiling) ? (ceiling) : (n))
+extern long life_live;
+static inline void *life_malloc(size_t size)
+{
+    void *pointer = (malloc)(size);
+    if (pointer)
+        life_live++;
+    return pointer;
+}
+static inline void life_free(void *pointer, int line)
+{
+    if (!pointer)
+    {
+        printf("free of a null pointer at hit_sound line %d\n", line);
+        exit(3);
+    }
+    life_live--;
+    (free)(pointer);
+}
+#define malloc(size) life_malloc(size)
+#define free(pointer) life_free(pointer, __LINE__)
+""",
+    "cseries/cseries_windows.h": r"""
+typedef FILE *HANDLE;
+#define INVALID_HANDLE_VALUE ((HANDLE)NULL)
+#define INVALID_FILE_SIZE 0xffffffffUL
+#define INVALID_SET_FILE_POINTER 0xffffffffUL
+#define GENERIC_READ 1
+#define FILE_SHARE_READ 1
+#define OPEN_EXISTING 3
+#define FILE_BEGIN SEEK_SET
+static inline HANDLE CreateFileA(const char *path, int access, int share, void *security, int how, int flags,
+    void *template_file)
+{
+    (void)access; (void)share; (void)security; (void)how; (void)flags; (void)template_file;
+    return fopen(path, "rb");
+}
+static inline unsigned long GetFileSize(HANDLE file, void *high)
+{
+    long size;
+    (void)high;
+    if (fseek(file, 0, SEEK_END))
+        return INVALID_FILE_SIZE;
+    size = ftell(file);
+    return size < 0 ? INVALID_FILE_SIZE : (unsigned long)size;
+}
+static inline unsigned long SetFilePointer(HANDLE file, long offset, void *high, int how)
+{
+    (void)high;
+    return fseek(file, offset, how) ? INVALID_SET_FILE_POINTER : (unsigned long)offset;
+}
+static inline int ReadFile(HANDLE file, void *buffer, unsigned long size, unsigned long *read, void *overlapped)
+{
+    (void)overlapped;
+    *read = (unsigned long)fread(buffer, 1, size, file);
+    return 1;
+}
+static inline int CloseHandle(HANDLE file)
+{
+    return file ? fclose(file) == 0 : 0;
+}
+""",
+    "halo_map_families.h": r"""
+boolean map_family_resource(char const *name, char *path, long size);
+""",
+}
+
+LIFE_HARNESS = r"""
+#include "cseries.h"
+#include "../src/port_config.h"
+#include "../src/port_folders.h"
+
+void hit_sound_map_loaded(boolean map_has_ting);
+void hit_sound_map_unloaded(void);
+void hit_sound_update(void);
+void hit_sound_play(void);
+
+long life_live;
+static int hit_sounds_on;
+static const char *resource_path; /* sounds.map, or none */
+static const char *sound_file = "";
+static unsigned long changes;
+static int submitted;
+
+int config_boolean(const char *name) { return !strcmp(name, "audio.hit_sounds") && hit_sounds_on; }
+double config_real(const char *name) { (void)name; return 1.0; }
+const char *config_string(const char *name) { return !strcmp(name, "audio.hit_sound_file") ? sound_file : NULL; }
+unsigned long config_changes(void) { return changes; }
+const char *platform_folder(enum port_folder folder) { (void)folder; return "."; }
+void platform_log(const char *format, ...) { (void)format; }
+int posix_make_directory(const char *path) { (void)path; return 0; }
+int port_folder_file(const char *folder, const char *value, char *path, unsigned long size)
+{
+    (void)folder;
+    snprintf(path, size, "%s", value);
+    return 1;
+}
+boolean map_family_resource(char const *name, char *path, long size)
+{
+    (void)name;
+    if (!resource_path)
+        return FALSE;
+    snprintf(path, (size_t)size, "%s", resource_path);
+    return TRUE;
+}
+static int voice;
+void *dsound_voice_open(void) { return &voice; }
+void dsound_voice_close(void *pointer) { (void)pointer; }
+int dsound_voice_submit(void *pointer, const short *samples, unsigned long frames)
+{
+    (void)pointer;
+    submitted += samples && frames;
+    return 1;
+}
+unsigned long dsound_voice_queued(void *pointer) { (void)pointer; return 0; }
+void dsound_voice_place(void *pointer, int mode, const float *position, float minimum_distance,
+    float maximum_distance, float gain)
+{
+    (void)pointer; (void)mode; (void)position; (void)minimum_distance; (void)maximum_distance; (void)gain;
+}
+
+int main(int argc, char **argv)
+{
+    /* a debug build started by init.txt's map_name: the old map is let go
+    before any map loaded, so before any tone was read */
+    hit_sound_map_unloaded();
+    hit_sound_map_unloaded();
+    hit_sound_play();
+    /* a map with its own ting: nothing read */
+    hit_sound_map_loaded(TRUE);
+    hit_sound_map_loaded(TRUE);
+    hit_sound_map_unloaded();
+    /* a map without one, hit sounds off, then on with nothing to read */
+    hit_sound_map_loaded(FALSE);
+    hit_sounds_on = 1;
+    changes++;
+    hit_sound_update();
+    hit_sound_play();
+    hit_sound_map_unloaded();
+    hit_sound_map_unloaded();
+    /* a sounds.map that is not one, and a sound file that is missing */
+    resource_path = argv[1];
+    sound_file = argv[2];
+    hit_sound_map_loaded(FALSE);
+    changes++;
+    hit_sound_update();
+    hit_sound_play();
+    hit_sound_map_unloaded();
+    hit_sound_map_unloaded();
+    if (submitted || life_live)
+        return printf("a tone from nothing: %d submitted, %ld live\n", submitted, life_live), 4;
+    /* a real tone, then let go twice */
+    sound_file = argc > 3 ? argv[3] : "";
+    hit_sound_map_loaded(FALSE);
+    hit_sound_play();
+    hit_sound_map_unloaded();
+    hit_sound_map_unloaded();
+    hit_sound_play();
+    printf("%d %ld\n", submitted, life_live);
+    return 0;
+}
+"""
+
+
+def test_nothing_loaded_lets_go_of_nothing(tmp_path):
+    cc = compiler()
+    if not cc:
+        pytest.skip("no C compiler")
+    stubs = tmp_path / "stubs"
+    for name, text in LIFE_STUBS.items():
+        (stubs / name).parent.mkdir(parents=True, exist_ok=True)
+        (stubs / name).write_text(text)
+    # (the game's own; not its include folder, whose stdio.h and the like are the engine's)
+    shutil.copy(ROOT / "port" / "linux" / "include" / "halo_port_features.h", stubs)
+    # (a copy, with the game's "../src/" headers beside it as in the tree)
+    game, src = tmp_path / "game", tmp_path / "src"
+    game.mkdir()
+    src.mkdir()
+    shutil.copy(GAME / "hit_sound.c", game)
+    for header in ("port_config.h", "port_folders.h"):
+        shutil.copy(ROOT / "port" / "linux" / "src" / header, src)
+    (game / "life.c").write_text(LIFE_HARNESS)
+    binary = tmp_path / "life"
+    build = subprocess.run([cc, "-std=gnu11", "-Wall", "-Werror", "-Wno-unused-function", "-O1",
+                            "-DHALO_CUSTOM_EDITION", "-DHALO_GAME_BROWSER", "-DHALO_MCC=0",
+                            "-I", str(stubs), "-I", str(GAME), "-I", str(ROOT / "port" / "third_party" / "stb"),
+                            str(game / "hit_sound.c"), str(game / "life.c"), str(GAME / "content_vorbis.c"),
+                            str(GAME / "content_audio.c"), "-o", str(binary), "-lm"],
+                           capture_output=True, text=True)
+    assert build.returncode == 0, build.stderr
+    (tmp_path / "sounds.map").write_bytes(b"\x07" * 64)
+    run = subprocess.run([str(binary), str(tmp_path / "sounds.map"), str(tmp_path / "missing.wav"),
+                          str(VORBIS / "noise-22k.ogg")], capture_output=True, text=True, cwd=tmp_path)
+    assert run.returncode == 0, run.stdout + run.stderr
+    submitted, live = run.stdout.split()
+    assert (int(submitted), int(live)) == (1, 0)
