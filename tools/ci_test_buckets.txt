@@ -45,6 +45,7 @@ area      tools/harness/tests/test_link_join.py
 area      tools/harness/tests/test_mcc_boat.py
 area      tools/harness/tests/test_mcc_damage.py
 area      tools/harness/tests/test_mcc_hud_child_anchor.py
+area      tools/harness/tests/test_mcc_hud_safe_zone.py
 area      tools/harness/tests/test_mcc_meter_bleed.py
 area      tools/harness/tests/test_mcc_pause_objective_wrap.py
 area      tools/harness/tests/test_mcc_pickup_icon.py
