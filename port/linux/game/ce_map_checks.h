@@ -200,6 +200,11 @@ boolean ce_room_add(unsigned long *bytes, unsigned long more, char const *what);
 it was accepted): the map, and the reason when ce_refusal_explain gave one */
 char const *ce_map_refusal_message(void);
 
+/* whether the map ce_map_check refused last is to be asked about again, its
+refusal not kept: an OpenSauce map joined from a host whose file of it is
+not known yet (opensauce_maps.h, _opensauce_online_wait) */
+boolean ce_map_refusal_retry(void);
+
 /* whether a map is being checked (ce_map_check) rather than loaded */
 boolean ce_map_checking(void);
 
