@@ -68,6 +68,15 @@ static struct
 	void *voice;
 } hit_sound = { FALSE, (unsigned long)-1 };
 
+/* the engine's free (debug_free, through cseries.h) halts on a null pointer,
+where the C library's does nothing: every free here goes through this, so a
+tone never read, or a load that failed part way, lets go of nothing (#2056) */
+static void memory_release(void *pointer)
+{
+	if (pointer)
+		free(pointer);
+}
+
 static boolean file_read(HANDLE file, unsigned long offset, void *buffer, unsigned long size)
 {
 	unsigned long bytes_read = 0;
@@ -92,16 +101,16 @@ static boolean tone_make(const unsigned char *data, struct hit_sound_samples con
 			(long)rate * HIT_SOUND_MAXIMUM_SECONDS);
 	if (!mono || frames <= 0)
 	{
-		free(mono);
+		memory_release(mono);
 		return FALSE;
 	}
 	hit_sound.samples = malloc(HIT_SOUND_MAXIMUM_FRAMES * sizeof(short));
 	if (hit_sound.samples)
 		hit_sound.frames = hit_sound_resample(mono, frames, rate, hit_sound.samples, HIT_SOUND_MAXIMUM_FRAMES);
-	free(mono);
+	memory_release(mono);
 	if (hit_sound.frames > 0)
 		return TRUE;
-	free(hit_sound.samples);
+	memory_release(hit_sound.samples);
 	hit_sound.samples = NULL;
 	hit_sound.frames = 0;
 	return FALSE;
@@ -165,12 +174,12 @@ static boolean ting_load(void)
 			platform_log("hit sounds: the ting of %s", path);
 			made = TRUE;
 		}
-		free(bytes);
+		memory_release(bytes);
 		bytes = NULL;
 	}
 done:
-	free(entries);
-	free(paths);
+	memory_release(entries);
+	memory_release(paths);
 	CloseHandle(file);
 	return made;
 }
@@ -220,7 +229,7 @@ static boolean file_load(void)
 	}
 	if (file)
 		fclose(file);
-	free(data);
+	memory_release(data);
 	if (made)
 		platform_log("hit sounds: %s", path);
 	else
@@ -234,7 +243,7 @@ static void tone_forget(void)
 {
 	dsound_voice_close(hit_sound.voice);
 	hit_sound.voice = NULL;
-	free(hit_sound.samples);
+	memory_release(hit_sound.samples);
 	hit_sound.samples = NULL;
 	hit_sound.frames = 0;
 }
