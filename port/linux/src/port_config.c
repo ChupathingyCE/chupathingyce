@@ -460,6 +460,10 @@ static const struct config_setting config_settings[] =
 		"48 across, 8 to 36 down). As Chimera's chimera_safe_zones. Other\n"
 		"than \"xbox\", each split screen view's crosshair and aim are in\n"
 		"its middle." },
+	{ "display.mcc_hud_safe_zone", _config_boolean, "false", "HALO_MCC_HUD_SAFE_ZONE", _environment_value,
+		_platform_all,
+		"Keep an MCC map's HUD in display.hud_safe_zone's frame, as a stock\n"
+		"map's. false keeps MCC's own frame, nearer the edges." },
 	{ "display.first_person_weapon", _config_boolean, "true", "HALO_FIRST_PERSON_WEAPON", _environment_value,
 		_platform_all,
 		"Draw your weapon and arms. false hides them." },

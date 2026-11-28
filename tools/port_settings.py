@@ -209,6 +209,10 @@ SCREENS = {
                 ("SAFE ZONES:", "display.hud_safe_zone",
                  [("ON", "xbox"), ("SINGLE SCREEN", "auto"), ("OFF", "pc")],
                  "Keep the HUD in from the edges, as on the Xbox.\nSingle Screen skips it in split screen.", None),
+                # (MCC maps' corners and edge centers in that frame too:
+                # mcc_hud_draw.c's mcc_hud_anchor_point; no MCC maps on consoles)
+                ("MCC SAFE ZONES:", "display.mcc_hud_safe_zone", ON_OFF,
+                 "Keep MCC maps' HUDs inside the safe zones too.", "desktop android"),
                 # (the ~ key's console: terminal.c's drop-down one, or the
                 # Xbox's lines at the bottom)
                 ("CONSOLE:", "display.console_style", [("DROP-DOWN", "dropdown"), ("CLASSIC", "classic")],
