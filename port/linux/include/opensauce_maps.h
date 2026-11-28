@@ -47,9 +47,10 @@ it */
 boolean opensauce_maps_window_mapped(void);
 
 /* whether a Custom Edition cache whose OpenSauce header asks for flags may
-be read: memory upgrades with the window mapped, and nothing else (each
-other flag logged and refused). Its answer is the map being checked's
-(opensauce_maps_check_started) */
+be read: memory upgrades with the window mapped, a mod data set whose name
+can be one (read with the stock resource maps: opensauce_mod_sets.h), and
+nothing else (each other flag logged and refused). Its answer is the map
+being checked's (opensauce_maps_check_started) */
 boolean opensauce_maps_accepts_header(char const *map_name, unsigned short flags);
 
 /* a Custom Edition map's checks start, and end (ce_map_checks.c): while

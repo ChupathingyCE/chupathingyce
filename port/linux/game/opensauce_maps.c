@@ -15,9 +15,11 @@ ce_map_checks.c), and its scripts' larger node array is read in place
 moves. In SPV3 mode every map is read with the larger size, as that mode
 always read them (spv3_mode.c).
 
-Any other flag of the header (mod data files, protection, game state
-upgrades, compression) is refused, and said: those maps need what the game
-doesn't have.
+A map that asks for a mod data set (its own bitmaps, sounds and loc files)
+is read with the stock resource maps, if every resource it takes from them
+is theirs (opensauce_mod_sets.c); else it is refused. Any other flag of the
+header (protection, game state upgrades, compression) is refused, and said:
+those maps need what the game doesn't have.
 
 Where they are: maps_os, beside maps_ce, holds any OpenSauce maps,
 <name>.yelo (or <name>.map) played as <name>@ce, found after Custom
@@ -40,6 +42,7 @@ is here.
 #include "halo_map_packs.h"
 #include "opensauce.h"
 #include "opensauce_maps.h"
+#include "opensauce_mod_sets.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
 
@@ -106,6 +109,13 @@ boolean opensauce_maps_accepts_header(
 				opensauce_survey_log("%s: OpenSauce flag uses_memory_upgrades: read with a tag cache of 0x%08lX",
 					map_name, (unsigned long)OPENSAUCE_TAG_CACHE_SIZE);
 			}
+		}
+		else if (bit == _opensauce_header_uses_mod_data_files_bit && opensauce_mod_set_accepted())
+		{
+			/* (its set's files are never read: its resources are checked to
+			be the stock files' own, opensauce_mod_sets.c) */
+			opensauce_survey_log("%s: OpenSauce flag uses_mod_data_files: read with the stock resource maps, if "
+				"every resource it takes is theirs", map_name);
 		}
 		else
 		{

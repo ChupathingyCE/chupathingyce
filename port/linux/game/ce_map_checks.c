@@ -74,6 +74,7 @@ with the check as they load.
 #include "content_sha256.h"
 #include "opensauce.h"
 #include "opensauce_maps.h"
+#include "opensauce_mod_sets.h"
 #include "opensauce_survey.h"
 
 #include <stdarg.h>
@@ -341,7 +342,7 @@ static boolean ce_needs_opensauce(
 	char const *map_name,
 	unsigned short *opensauce_flags)
 {
-	byte header[8];
+	byte header[OPENSAUCE_MOD_SET_HEADER_SIZE];
 	unsigned long signature;
 	unsigned short flags;
 
@@ -353,6 +354,10 @@ static boolean ce_needs_opensauce(
 	if (signature != (unsigned long)CE_OPENSAUCE_HEADER_SIGNATURE || !flags)
 		return FALSE;
 	*opensauce_flags = flags;
+	/* (a mod data set: its name, for the stock resource maps' check,
+	opensauce_mod_sets.c) */
+	if ((flags & (1 << _opensauce_header_uses_mod_data_files_bit)) && !opensauce_mod_set_header(header, sizeof(header)))
+		return TRUE;
 	/* (OpenSauce's memory upgrades are read with the larger tag window, and
 	nothing else of its header's asks: port/linux/game/opensauce_maps.c) */
 	return !opensauce_maps_accepts_header(map_name, flags);
@@ -1313,6 +1318,7 @@ boolean ce_map_check(
 	/* (the tag cache's size is this map's while it is checked:
 	opensauce_maps.c) */
 	opensauce_maps_check_started();
+	opensauce_mod_set_check_started(map_name);
 	ce_checking_bsp_count = 0;
 	memset(&ce_checking_digests, 0, sizeof(ce_checking_digests));
 	/* (an OpenSauce map's survey, logged before the checks: nothing for
@@ -1356,6 +1362,7 @@ boolean ce_map_check(
 		valid = ce_map_check_tags(file, file_size, (unsigned long)tag_data_offset, (unsigned long)tag_data_size);
 	ce_checking = FALSE;
 	opensauce_maps_check_done();
+	opensauce_mod_set_check_done(valid);
 	if (!valid && ce_retry)
 		ce_message[0] = 0;
 	else if (!valid)

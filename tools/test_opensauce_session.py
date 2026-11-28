@@ -380,7 +380,7 @@ def session(tmp_path_factory):
         (stubs / name).parent.mkdir(parents=True, exist_ok=True)
         (stubs / name).write_text(text)
         rewrite(stubs / name, work / name)
-    for header in ("opensauce.h", "opensauce_maps.h", "opensauce_survey.h", "spv3_mode.h"):
+    for header in ("opensauce.h", "opensauce_maps.h", "opensauce_mod_sets.h", "opensauce_survey.h", "spv3_mode.h"):
         rewrite(ROOT / "port/linux/include" / header, work / header)
     rewrite(ROOT / "source/bungie_net/network/transport.h", work / "bungie_net/network/transport.h")
     rewrite(ROOT / "source/memory/byte_swapping.h", work / "memory/byte_swapping.h")
@@ -390,11 +390,13 @@ def session(tmp_path_factory):
     rewrite(ROOT / "port/linux/src/p2p.h", work / "src/p2p.h")
     rewrite(ROOT / "port/linux/game/opensauce_session.c", work / "game/opensauce_session.c")
     rewrite(ROOT / "port/linux/game/opensauce_maps.c", work / "opensauce_maps.c")
+    rewrite(ROOT / "port/linux/game/opensauce_mod_sets.c", work / "opensauce_mod_sets.c")
     binary = work / "session"
     command = [cc, "-std=gnu99", "-Wall", "-Werror", "-Wno-unused-function", "-Wno-format",
                "-Wno-unused-parameter", "-DHALO_CUSTOM_EDITION", "-DHALO_MAP_LIST", "-DHALO_64BIT",
                "-DHALO_GAME_BROWSER", "-g", "-I", str(work), str(work / "harness.c"),
                str(work / "game/opensauce_session.c"), str(work / "opensauce_maps.c"),
+               str(work / "opensauce_mod_sets.c"),
                str(ROOT / "port/linux/game/network_rules.c"), "-o", str(binary)]
     sanitized = command + ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
     if subprocess.run(sanitized, capture_output=True).returncode != 0:
