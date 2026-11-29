@@ -143,7 +143,7 @@ public final class TouchControls extends View implements SensorEventListener, In
     private static final int SCENE_KNOWN = 1, SCENE_MENUS = 2, SCENE_ON = 4, SCENE_OFF = 8;
     private int scene;
     private final InputManager inputManager;
-    private final boolean touchscreenFeature;
+    private final boolean touchscreenFeature, television;
     private boolean controllerConnected, touchscreen;
 
     /**
@@ -178,7 +178,7 @@ public final class TouchControls extends View implements SensorEventListener, In
         layout = new TouchLayout(compactLayout);
         // (a television's box can claim a touchscreen of its remote's: its UI mode says what it is)
         android.app.UiModeManager uiMode = (android.app.UiModeManager) context.getSystemService(Context.UI_MODE_SERVICE);
-        boolean television = uiMode != null
+        television = uiMode != null
             && uiMode.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
         touchscreenFeature = !television && context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
         refreshInputDevices();
@@ -332,7 +332,7 @@ public final class TouchControls extends View implements SensorEventListener, In
             InputDevice device = InputDevice.getDevice(id);
             if (device == null) continue;
             if (isController(device)) controller = true;
-            if (!device.isVirtual() && (device.getSources() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN)
+            if (!television && !device.isVirtual() && (device.getSources() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN)
                 touch = true;
         }
         boolean wasShown = shown();
