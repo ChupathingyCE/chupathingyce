@@ -2188,8 +2188,8 @@ static void program_adopt(GLuint vertex_shader, GLuint fragment_shader, GLuint p
 /* The visibility tests' query objects (lens flares, light glows: the game's
 rasterizer_lights.c). Desktop OpenGL 4.5 creates them typed and at once
 (glCreateQueries): AMD's driver was seen handing out zero and repeated names
-from glGenQueries. Any name zero falls back to glGenQueries. Based on work by
-chester (GulchCE). */
+from glGenQueries. Any name zero falls back to glGenQueries. Following
+chester's findings in GulchCE. */
 static void visibility_queries_create(void)
 {
 #if !defined(HALO_GL_ES) && !defined(__APPLE__) && !defined(HALO_CONSOLE_GL_LAYER)
@@ -2222,8 +2222,8 @@ loses results delivered through the mapped buffer: no sun lens flares,
 flashlight or light object glows. Only NVIDIA's driver takes the buffer, for
 its throughput in scenes with hundreds of tests (The Library); every other
 desktop driver reads each available query. debug.gpu_visibility_readback
-("cpu", "buffer") overrides. A console's GL layer keeps the buffer. Based on
-work by chester (GulchCE). */
+("cpu", "buffer") overrides. A console's GL layer keeps the buffer. Following
+chester's findings in GulchCE. */
 static BOOL visibility_results_buffered(void)
 {
 #ifdef HALO_CONSOLE_GL_LAYER
