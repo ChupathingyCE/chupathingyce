@@ -78,6 +78,8 @@ CUSTOM_EDITION = [
     "port/linux/game/ce_hud.c",
     "port/linux/game/ce_repairs.c",
     "port/linux/game/ce_functions.c",
+    # (an OpenSauce map's mod data set: its name, ce_map_checks.c)
+    "port/linux/game/opensauce_mod_sets.c",
     # (Halo PC's tag schema, which the tags go through as they load)
     *VALIDATOR,
     # (what the checks read, hashed: ce_map_checks.c)
@@ -352,11 +354,24 @@ def ce_map_of_tags(extra):
     return bytearray(data), {"instances": 0x800 + instances, "tags": [0x800 + data for data in datas]}
 
 
+def with_mod_set(data, name=b"fuzz_set", flags=2):
+    """a Custom Edition map given OpenSauce's header, asking for a mod data
+    set (flag bit 1) of that name (its 32 bytes at +0x40)"""
+    data = bytearray(data)
+    struct.pack_into("<4shH", data, 0x70, b"oley", 2, flags)
+    data[0x70 + 0x40:0x70 + 0x60] = (name + bytes(32))[:32]
+    return bytes(data)
+
+
 def seeds(target):
     if target == "xbox":
         return {"minimal_xbox.map": xbox_map()}
     if target == "ce":
-        return {"minimal_ce.map": ce_map()}
+        # (and maps that name a mod data set, for its header's and its name's
+        # bytes: one of a name that can be one, one that can't)
+        return {"minimal_ce.map": ce_map(),
+                "mod_set_ce.map": with_mod_set(ce_map_with_model_data_and_string()[0]),
+                "mod_set_name_ce.map": with_mod_set(ce_map(), name=b"a" * 32)}
     if target == "forge_ai":
         return {"minimal_xbox.map": xbox_map()}
     return {"empty.ogg": b"OggS"}
@@ -1822,6 +1837,95 @@ def test_pc_actor_variant_grenade_type_past_the_games(built, tmp_path):
         assert (f"grenade_combat.grenade_type is {grenade_type}, OpenSauce's, past the game's 2: 0"
                 in result.stderr) == corrected, \
             result.stderr[-4000:]
+
+
+def test_mod_set_read_with_the_stock_files(built, tmp_path):
+    """an OpenSauce map that names a mod data set (flag bit 1) the game never
+    reads: it plays with the stock resource maps when every resource it
+    takes from them is theirs, an indexed tag's at its own index and of its
+    own name (never found elsewhere by its path, as a repacked file's are),
+    one line said; one that isn't refused, saying which set it needs"""
+    binaries, _ = built
+    data, loc = ce_map_with_model_data_and_string()
+    resources = tmp_path / "resources"
+    resources.mkdir()
+    (resources / "loc.map").write_bytes(loc)
+    environment = {"MAP_FUZZ_VERBOSE": "1", "MAP_FUZZ_CE_RESOURCES": str(resources)}
+    path = tmp_path / "mod_set.map"
+    path.write_bytes(with_mod_set(data))
+    result = run(binaries["ce"], [path], environment=environment)
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "its mod data set fuzz_set isn't read" in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
+    assert "refused" not in result.stderr, result.stderr[-4000:]
+
+    # (its string another's at its index, its own after: a Custom Edition
+    # map finds it by its path, a mod data set's map is refused)
+    name = b"fuzz\0\0\0\0"
+    other = b"other\0\0\0"
+    table = 16 + len(other) + len(name)
+    resource = table + 24
+    mismatched = (struct.pack("<IIII", 3, 16, table, 2) + other + name +
+                  struct.pack("<IIIIII", 0, 12, resource, len(other), 12, resource) + bytes(12))
+    (resources / "loc.map").write_bytes(mismatched)
+    result = run(binaries["ce"], [path], environment=environment)
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "This map needs its fuzz_set data files." in result.stderr, result.stderr[-4000:]
+    assert "fuzz is not at its index in the stock loc.map" in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" not in result.stderr, result.stderr[-4000:]
+    path.write_bytes(data)
+    result = run(binaries["ce"], [path], environment=environment)
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr and "refused" not in result.stderr, result.stderr[-4000:]
+
+    # (an unnamed set, which OpenSauce reads the stock files for too)
+    (resources / "loc.map").write_bytes(loc)
+    path.write_bytes(with_mod_set(data, name=b""))
+    result = run(binaries["ce"], [path], environment=environment)
+    assert "its mod data set (unnamed) isn't read" in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
+
+
+def test_mod_set_samples_in_a_stock_resource(built, tmp_path):
+    """a mod data set's map's own sound whose samples are in sounds.map, by
+    offset: they must be one of its resources there (a set's own go after
+    the stock ones)"""
+    binaries, _ = built
+    adpcm, external = 1, 1
+    map_size = len(ce_map(sound=[(adpcm, 36, external, 0)]))
+    offset = map_size + 0x1000
+    resources = tmp_path / "resources"
+    resources.mkdir()
+    environment = {"MAP_FUZZ_VERBOSE": "1", "MAP_FUZZ_CE_RESOURCES": str(resources)}
+    path = tmp_path / "mod_set_sound.map"
+    path.write_bytes(with_mod_set(ce_map(sound=[(adpcm, 36, external, offset)]), name=b"killzone"))
+    for name, entries, loaded in (("held", [(b"stock__permutations", 64, offset - 8)], True),
+                                  ("past", [(b"stock__permutations", 32, offset)], False),
+                                  ("none", [], False)):
+        (resources / "sounds.map").write_bytes(halo_pc_resource_map(2, entries, map_size + 0x2000))
+        result = run(binaries["ce"], [path], environment=environment)
+        assert result.returncode == 0, (name, result.stderr[-4000:])
+        assert ("the map loaded" in result.stderr) == loaded, (name, result.stderr[-4000:])
+        assert ("This map needs its killzone data files." in result.stderr) == (not loaded), \
+            (name, result.stderr[-4000:])
+
+
+def test_mod_set_name_that_cannot_be_one_refused(built, tmp_path):
+    """a set's name that is not letters, digits, '_' and '-' (31 at most) is
+    refused as any OpenSauce ask the game can't meet is"""
+    binaries, _ = built
+    data, loc = ce_map_with_model_data_and_string()
+    resources = tmp_path / "resources"
+    resources.mkdir()
+    (resources / "loc.map").write_bytes(loc)
+    for name in (b"..\\loc", b"a" * 32, b"a b"):
+        path = tmp_path / "mod_set_name.map"
+        path.write_bytes(with_mod_set(data, name=name))
+        result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1",
+                                                          "MAP_FUZZ_CE_RESOURCES": str(resources)})
+        assert result.returncode == 0, (name, result.stderr[-4000:])
+        assert "It needs OpenSauce." in result.stderr, (name, result.stderr[-4000:])
+        assert "the map loaded" not in result.stderr, (name, result.stderr[-4000:])
 
 
 if __name__ == "__main__":

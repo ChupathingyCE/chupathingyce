@@ -330,7 +330,8 @@ def build(tmp_path_factory, library_header=None, opensauce=False):
     (work / "cseries" / "cseries_windows.h").write_text(STUB_WINDOWS)
     (work / "harness.c").write_text(HARNESS + STUBS)
     for header in ("halo_map_families.h", "halo_map_packs.h", "halo_join_reasons.h", "spv3_mode.h",
-                   "opensauce_maps.h", "opensauce.h", "opensauce_survey.h", "stubbs_mode.h"):
+                   "opensauce_maps.h", "opensauce_mod_sets.h", "opensauce.h", "opensauce_survey.h",
+                   "stubbs_mode.h"):
         shutil.copy(ROOT / "port/linux/include" / header, work / header)
     if library_header is None:
         shutil.copy(ROOT / "port/linux/game/xbox_mod_maps.h", work / "xbox_mod_maps.h")
@@ -341,7 +342,8 @@ def build(tmp_path_factory, library_header=None, opensauce=False):
     shutil.copy(ROOT / "port/linux/game/map_packs.c", work / "map_packs.c")
     binary = work / "packs"
     extra = ["-DHALO_CUSTOM_EDITION", "-DHALO_64BIT", "-Wno-unused-variable", "-Wno-format",
-             str(ROOT / "port/linux/game/opensauce_maps.c")] if opensauce else []
+             str(ROOT / "port/linux/game/opensauce_maps.c"),
+             str(ROOT / "port/linux/game/opensauce_mod_sets.c")] if opensauce else []
     (work / "errors.h").write_text("enum { _error_silent };\nvoid error(int priority, char const *format, ...);\n")
     subprocess.run([cc, "-std=gnu99", "-Wall", "-Werror", "-Wno-unused-function", "-DHALO_MAP_LIST", "-I", str(work),
                     str(work / "harness.c"), str(work / "map_packs.c"),

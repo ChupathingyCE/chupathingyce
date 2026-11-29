@@ -15,9 +15,11 @@ ce_map_checks.c), and its scripts' larger node array is read in place
 moves. In SPV3 mode every map is read with the larger size, as that mode
 always read them (spv3_mode.c).
 
-Any other flag of the header (mod data files, protection, game state
-upgrades, compression) is refused, and said: those maps need what the game
-doesn't have.
+A map that asks for a mod data set (its own bitmaps, sounds and loc files)
+is read with the stock resource maps, if every resource it takes from them
+is theirs (opensauce_mod_sets.c); else it is refused. Any other flag of the
+header (protection, game state upgrades, compression) is refused, and said:
+those maps need what the game doesn't have.
 
 Where they are: maps_os, beside maps_ce, holds any OpenSauce maps,
 <name>.yelo (or <name>.map) played as <name>@ce, found after Custom
@@ -40,6 +42,7 @@ is here.
 #include "halo_map_packs.h"
 #include "opensauce.h"
 #include "opensauce_maps.h"
+#include "opensauce_mod_sets.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
 
@@ -106,6 +109,13 @@ boolean opensauce_maps_accepts_header(
 				opensauce_survey_log("%s: OpenSauce flag uses_memory_upgrades: read with a tag cache of 0x%08lX",
 					map_name, (unsigned long)OPENSAUCE_TAG_CACHE_SIZE);
 			}
+		}
+		else if (bit == _opensauce_header_uses_mod_data_files_bit && opensauce_mod_set_accepted())
+		{
+			/* (its set's files are never read: its resources are checked to
+			be the stock files' own, opensauce_mod_sets.c) */
+			opensauce_survey_log("%s: OpenSauce flag uses_mod_data_files: read with the stock resource maps, if "
+				"every resource it takes is theirs", map_name);
 		}
 		else
 		{
@@ -180,30 +190,70 @@ boolean opensauce_maps_session_is_online(
 	return session->joined && !session->host_on_lan;
 }
 
+short opensauce_maps_online_rule(
+	char const *map_name,
+	unsigned short flags,
+	boolean multiplayer,
+	struct opensauce_maps_session const *session)
+{
+	char const *name = map_name ? map_name : "?";
+
+	if (!flags || spv3_mode_active() || !opensauce_maps_session_is_online(session))
+		return _opensauce_online_allowed;
+	/* (a multiplayer map, in a game of Chupathingy machines with the host's
+	file alone) */
+	if (multiplayer && session->hosting && session->online_hosting)
+	{
+		opensauce_survey_log("%s: an OpenSauce map that asks for flags 0x%04X, hosted for the internet: played "
+			"only with Chupathingy players who have this file (opensauce_maps)", name, (unsigned int)flags);
+		return _opensauce_online_allowed;
+	}
+	if (multiplayer && session->joined)
+	{
+		switch (session->host_map)
+		{
+		case _opensauce_host_map_same:
+			opensauce_survey_log("%s: an OpenSauce map that asks for flags 0x%04X, joined from the internet: the "
+				"host's file (Delta Peer's MAP)", name, (unsigned int)flags);
+			return _opensauce_online_allowed;
+		case _opensauce_host_map_pending:
+			return _opensauce_online_wait;
+		case _opensauce_host_map_different:
+			opensauce_survey_log("%s: an OpenSauce map that asks for flags 0x%04X, joined from the internet: this "
+				"file is not the host's (Delta Peer's MAP): refused", name, (unsigned int)flags);
+			return _opensauce_online_needs_host_file;
+		}
+	}
+	opensauce_survey_log("%s: an OpenSauce map that asks for flags 0x%04X, in an online game (%s): refused; "
+		"%s", name, (unsigned int)flags, session->hosting ? "hosted for the internet" : "joined from the internet",
+		!multiplayer ? "its campaigns play offline and over system link for now" :
+		session->hosting ? "a dedicated server hosts them online with opensauce_maps on" :
+		"they play online only with a Chupathingy host that has this file");
+	return _opensauce_online_refused;
+}
+
 boolean opensauce_maps_online_allows(
 	char const *map_name,
 	unsigned short flags,
 	struct opensauce_maps_session const *session)
 {
-	if (!flags || spv3_mode_active() || !opensauce_maps_session_is_online(session))
-		return TRUE;
-	opensauce_survey_log("%s: an OpenSauce map that asks for flags 0x%04X, in an online game (%s): refused; "
-		"they play offline and over system link for now", map_name ? map_name : "?", (unsigned int)flags,
-		session->hosting ? "hosted for the internet" : "joined from the internet");
-	return FALSE;
+	return opensauce_maps_online_rule(map_name, flags, FALSE, session) == _opensauce_online_allowed;
 }
 
 boolean opensauce_maps_header_online_allows(
 	char const *map_name,
 	void const *cache_header)
 {
-	unsigned char const *yelo = (unsigned char const *)cache_header + OPENSAUCE_HEADER_OFFSET;
+	unsigned char const *bytes = (unsigned char const *)cache_header;
+	unsigned char const *yelo = bytes + OPENSAUCE_HEADER_OFFSET;
 	struct opensauce_maps_session session;
 
 	if (!cache_header || memcmp(yelo, "oley", 4) || !(yelo[6] | yelo[7]))
 		return TRUE;
 	opensauce_maps_session_now(&session);
-	return opensauce_maps_online_allows(map_name, (unsigned short)(yelo[6] | (yelo[7] << 8)), &session);
+	return opensauce_maps_online_rule(map_name, (unsigned short)(yelo[6] | (yelo[7] << 8)),
+		(bytes[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET] | (bytes[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET + 1] << 8)) ==
+			OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER, &session) == _opensauce_online_allowed;
 }
 
 boolean opensauce_maps_header_local_only(

@@ -46,6 +46,7 @@ area      tools/harness/tests/test_link_join.py
 area      tools/harness/tests/test_mcc_boat.py
 area      tools/harness/tests/test_mcc_damage.py
 area      tools/harness/tests/test_mcc_hud_child_anchor.py
+area      tools/harness/tests/test_mcc_hud_safe_zone.py
 area      tools/harness/tests/test_mcc_meter_bleed.py
 area      tools/harness/tests/test_mcc_pause_objective_wrap.py
 area      tools/harness/tests/test_mcc_pickup_icon.py
@@ -192,6 +193,7 @@ area      tools/test_line_of_sight.py
 core      tools/test_linux_port.py
 security  tools/test_listen_address.py
 security  tools/test_lobby_budget.py
+area      tools/test_lobby_directions.py
 area      tools/test_lobby_host_crown.py
 area      tools/test_lobby_layout.py
 area      tools/test_lobby_switch_prompt.py
@@ -247,6 +249,7 @@ security  tools/test_mcc_validation.py
 area      tools/test_mcc_workshop.py
 area      tools/test_medal_rules.py
 area      tools/test_menu_key_caps.py
+area      tools/test_menu_patches.py port/assets/menus/ce tools/ce_menus.py
 area      tools/test_menu_text_fit.py
 core      tools/test_menu_unique_rows.py
 area      tools/test_metal_ask.py
@@ -262,7 +265,9 @@ security  tools/test_networks.py
 core      tools/test_no_game_browser_calls.py
 area      tools/test_online_games_list.py
 area      tools/test_opence_welcome.py
+area      tools/test_opensauce_maps.py
 area      tools/test_opensauce_scripts.py
+area      tools/test_opensauce_session.py
 security  tools/test_p2p_public_address.py
 security  tools/test_p2p_signal_sockets.py
 security  tools/test_p2p_spoofed_source.py
@@ -294,6 +299,7 @@ security  tools/test_search_answer.py
 security  tools/test_server_accounts.py
 security  tools/test_server_badge.py
 security  tools/test_server_bans.py
+area      tools/test_server_changelog.py server/CHANGELOG.md docs/release-notes VERSION
 security  tools/test_server_control.py
 security  tools/test_server_deploy.py
 area      tools/test_server_mcc_playable.py
