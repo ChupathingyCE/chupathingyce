@@ -49,6 +49,7 @@ for one not there) they are found in Custom Edition's by their tags' paths
 #include "content_sha256.h"
 #include "halo_map_families.h"
 #include "halopc_bitmap_offsets.h"
+#include "opensauce_mod_sets.h"
 #include "opensauce_survey.h"
 #ifndef HALO_CONSOLE
 #include "ce_sound_pool.h"
@@ -339,6 +340,44 @@ static long ce_resource_by_path(
 			return (long)index;
 	}
 	return NONE;
+}
+
+/* an OpenSauce map that names a mod data set, read with these resource
+maps (opensauce_mod_sets.h): its refusal when a resource it takes is not
+theirs, said as "This map needs its <set> data files." */
+static boolean ce_mod_set_refuse(
+	char const *set,
+	char const *name,
+	char const *what,
+	short type)
+{
+	if (set[0])
+		ce_refusal_explain("This map needs its %s data files.", set);
+	else
+		ce_refusal_explain("This map needs its mod data files.");
+	return ce_refuse("%s %s in the stock %s.map: it needs its mod data set %s, which isn't read", name, what,
+		ce_resource_map_names[type], set[0] ? set : "(unnamed)");
+}
+
+/* whether size bytes at offset in a resource map lie within one of its
+resources: where a mod data set's map reads pixels or samples by offset
+(an OpenSauce set adds its own after the stock ones, past every one of
+them) */
+static boolean ce_resource_holds(
+	struct ce_resource_map const *map,
+	unsigned long offset,
+	unsigned long size)
+{
+	unsigned long index;
+
+	for (index = 0; index < map->count; index++)
+	{
+		struct content_resource_entry const *resource = &map->resources[index];
+
+		if (offset >= resource->offset && size <= resource->size && offset - resource->offset <= resource->size - size)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 static short ce_resource_type(
@@ -1594,6 +1633,8 @@ static boolean ce_resources_place_read(
 	long index;
 	long stood_in = 0, silenced = 0, resized = 0, reindexed = 0, renamed = 0;
 	long halo_pc_bitmaps = 0, halo_pc_sounds = 0;
+	/* (an OpenSauce map's mod data set, read with these files) */
+	char const *mod_set = opensauce_mod_set_stock();
 
 	*copied = 0;
 	csmemset(types, 0, tag_count);
@@ -1648,9 +1689,21 @@ static boolean ce_resources_place_read(
 			/* (its header, in the map's tags) */
 			if (instance->base_address < tags_end)
 				sound_header = ce_image_pointer(image, instance->base_address, CE_SOUND_HEADER_SIZE);
+			if (found == NONE && mod_set)
+				return ce_mod_set_refuse(mod_set, name, "is not", type);
 			if (found == NONE)
 				return ce_refuse("%s is not in sounds.map", name);
 			instance->base_address = (unsigned long)found;
+		}
+		/* (a mod data set's map: its resource at its own index, of its own
+		name, as a set made from the stock files keeps them; never found
+		elsewhere by its path, which would depend on how this machine's file
+		is ordered) */
+		else if (mod_set && (!map->paths || instance->base_address >= map->count ||
+			map->resources[instance->base_address].path_offset >= map->paths_size ||
+			_stricmp(map->paths + map->resources[instance->base_address].path_offset, name)))
+		{
+			return ce_mod_set_refuse(mod_set, name, "is not at its index", type);
 		}
 		/* (strings and fonts are indexed by their resource, bitmaps the
 		same: the resource after their pixels. A resource map whose
@@ -1833,6 +1886,7 @@ static boolean ce_bitmaps_check(
 {
 	boolean indexed = type != 0;
 	short file_type = type == _ce_resource_halo_pc_bitmaps + 1 ? _ce_resource_halo_pc_bitmaps : _ce_resource_bitmaps;
+	char const *mod_set = opensauce_mod_set_stock();
 	byte *group = ce_image_pointer(image, instance->base_address, CE_BITMAP_GROUP_SIZE);
 	char const *name = ce_image_tag_name(image, instance);
 	byte *bitmaps;
@@ -1869,6 +1923,14 @@ static boolean ce_bitmaps_check(
 		if (external && file_type == _ce_resource_bitmaps && !ce_resource_map_open(_ce_resource_bitmaps))
 			return FALSE;
 		file_size = external ? ce_resource_maps[file_type].file_size : map_file_size;
+		/* (a mod data set's map: its own bitmap's pixels in bitmaps.map are
+		one of its resources, as in the stock file it was built from) */
+		if (external && !instance->indexed && mod_set && file_type == _ce_resource_bitmaps && bitmap.pixels_offset >= 0 &&
+			bitmap.pixels_size >= 0 && !ce_resource_holds(&ce_resource_maps[file_type],
+				(unsigned long)bitmap.pixels_offset, (unsigned long)bitmap.pixels_size))
+		{
+			return ce_mod_set_refuse(mod_set, name, "has pixels that are none of the resources", file_type);
+		}
 		if (bitmap.pixels_offset < 0 || bitmap.pixels_size < 0 ||
 			!ce_range_within((unsigned long)bitmap.pixels_offset, (unsigned long)bitmap.pixels_size, file_size))
 		{
@@ -1894,6 +1956,7 @@ static boolean ce_sound_check(
 {
 	boolean indexed = type != 0;
 	short file_type = type == _ce_resource_halo_pc_sounds + 1 ? _ce_resource_halo_pc_sounds : _ce_resource_sounds;
+	char const *mod_set = opensauce_mod_set_stock();
 
 	byte *sound = ce_image_pointer(image, instance->base_address, CE_SOUND_HEADER_SIZE);
 	char const *name = ce_image_tag_name(image, instance);
@@ -1941,6 +2004,14 @@ static boolean ce_sound_check(
 			if (external && file_type == _ce_resource_sounds && !ce_resource_map_open(_ce_resource_sounds))
 				return FALSE;
 			file_size = external ? ce_resource_maps[file_type].file_size : map_file_size;
+			/* (a mod data set's map: its own sound's samples in sounds.map
+			are one of its resources, as in the stock file) */
+			if (external && !instance->indexed && mod_set && file_type == _ce_resource_sounds && samples_size >= 0 &&
+				samples_offset >= 0 && !ce_resource_holds(&ce_resource_maps[file_type], (unsigned long)samples_offset,
+					(unsigned long)samples_size))
+			{
+				return ce_mod_set_refuse(mod_set, name, "has samples that are none of the resources", file_type);
+			}
 			if (samples_size < 0 || samples_offset < 0 ||
 				!ce_range_within((unsigned long)samples_offset, (unsigned long)samples_size, file_size))
 			{
@@ -2299,7 +2370,7 @@ than the game's 256). A permutation is decoded to no more than
 CE_SOUND_STREAM_MOST bytes (an hour of 44.1 kHz stereo is 635 MB) */
 #define CE_SOUND_STREAM_OGG_BYTES 0x40000
 #define CE_SOUND_STREAM_PIECE_FRAMES 0x10000
-#define CE_SOUND_SPLIT_SIZE 0x400000
+#define CE_SOUND_SPLIT_SIZE HALO_PORT_XBOX_SOUND_CACHE_SIZE /* (halo_port_capacity.h) */
 #define CE_SOUND_CHUNK_SIZE 0x60000
 #define CE_SOUND_CHUNK_MOST 0x100000
 #define CE_SOUND_STREAM_MOST 0x10000000

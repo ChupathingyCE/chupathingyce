@@ -1444,6 +1444,12 @@ int delta_peer_game_machine_pending(int machine_index);
 /* ... and whether it speaks Delta with this host (delta_peer_machine_session;
 -1 while this host has no Delta) */
 int delta_peer_game_machine_session(int machine_index);
+/* (a client) whether the host's map, as its MAP names it, is map_name and this
+machine's file of it is the host's (size and hash): 1 yes, 2 no (another
+file, or none here), 0 not known yet (HELLO not answered, no MAP of that map
+yet, the file still being hashed), -1 no Delta with this host (a legacy
+host, or none) */
+int delta_peer_game_host_map_state(const char *map_name);
 /* ... and the network version its HELLO said (delta_peer_machine_legacy_version;
 0 while this host has no Delta, or the machine no session) */
 int delta_peer_game_machine_legacy_version(int machine_index);

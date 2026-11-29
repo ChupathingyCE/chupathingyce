@@ -775,6 +775,11 @@ b30, b40, d40, bloodgulch, deathisland and carousel caches. No map assets are
 embedded. Unknown layouts retain the authored MCC frame; this is deliberately
 conservative and is not a security or content-identity check.
 
+With `display.mcc_hud_safe_zone` on (Interface > MCC Safe Zones, off by
+default), every MCC corner and edge-center anchor uses `hud_safe_zone_bounds`
+instead, the frame `display.hud_safe_zone` gives a stock map's corners. Off,
+the MCC frame is laid out as before.
+
 Recognition writes a marker into runtime-owned MCC placement padding, clearing
 map-supplied values first. A weapon and its inherited parent HUDs share one
 frame: `mcc_hud_weapon_frame_begin` follows the outermost populated parent
