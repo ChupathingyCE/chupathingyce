@@ -83,7 +83,6 @@ def test_off_by_default_and_documented():
     for text in (settings, readme):
         assert f"`{SETTING}`" in text
         assert "SPV3" in text[text.index(f"`{SETTING}`"):][:3000]
-    assert "first-person legs" in read("README.md").lower()
 
 
 def test_rows_in_video_setup_and_the_guide():

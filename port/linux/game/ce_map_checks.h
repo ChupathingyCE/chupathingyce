@@ -29,11 +29,12 @@ enum
 	CE_DIGEST_SIZE = 32,
 };
 
-/* (and its size: Custom Edition's, or OpenSauce's in SPV3 mode with its
-window mapped, port/linux/game/spv3_mode.c) */
+/* (and its size: Custom Edition's, or OpenSauce's for a map read with its
+memory upgrades, port/linux/game/opensauce_maps.c) */
+#include "opensauce_maps.h"
 #include "spv3_mode.h"
 #define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01700000UL
-#define CE_IMAGE_TAG_CACHE_SIZE (spv3_mode_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
+#define CE_IMAGE_TAG_CACHE_SIZE (opensauce_maps_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
 
 /* the room above the tag cache for the port's converted models and level
 (port/linux/src/platform.h): its size, 0 if it is not mapped, and always 0
@@ -198,6 +199,11 @@ boolean ce_room_add(unsigned long *bytes, unsigned long more, char const *what);
 /* the message for a player about the map ce_map_check refused last ("" if
 it was accepted): the map, and the reason when ce_refusal_explain gave one */
 char const *ce_map_refusal_message(void);
+
+/* whether the map ce_map_check refused last is to be asked about again, its
+refusal not kept: an OpenSauce map joined from a host whose file of it is
+not known yet (opensauce_maps.h, _opensauce_online_wait) */
+boolean ce_map_refusal_retry(void);
 
 /* whether a map is being checked (ce_map_check) rather than loaded */
 boolean ce_map_checking(void);
