@@ -227,6 +227,16 @@ HALO_CONSOLE_LIGHT_AUDIO
 	(audio.resampling, audio.reverb), on a console with one slow core (the
 	Steam Link's, where the sinc resampler and the reverb took two fifths of
 	the processor)
+HALO_CONSOLE_DECODE_IN_MIXER
+	the game's Xbox ADPCM stream packets decoded by the mixer, a 64-sample
+	block at a time as it plays them, not on the game's thread when it
+	queues them (port/linux/src/dsound_sdl.c, voice_packet_decode), with
+	IMA ADPCM's step from tables made once: the same samples, so the same
+	sound. The packets' memory is the sound cache's, which the game keeps
+	until a packet completes. For the consoles on the SDL mixer, not the
+	original Xbox, whose DirectSound is its own. The desktop builds decode
+	each packet whole as it is queued until they opt in. From Lord
+	BirchWood's Vita port
 HALO_CONSOLE_NO_STRUCTURE_CULLING
 	the level's surfaces walked as the original game walks them by default
 	(debug.structure_culling false, port/linux/game/structure_culling.c):
@@ -500,6 +510,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_STATUS_LINE 1
 #define HALO_CONSOLE_LOG_THROTTLE 1
 #define HALO_CONSOLE_LIGHT_LIMITS 1
+#define HALO_CONSOLE_DECODE_IN_MIXER 1
 #endif
 
 #ifdef HALO_WIIU_CONSOLE
@@ -521,6 +532,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_DECODE_IN_MIXER 1
 #endif
 
 /* (xbox_address.h read first, with the window at its default: the units
@@ -603,6 +615,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_DECODE_IN_MIXER 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512
