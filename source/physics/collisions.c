@@ -132,6 +132,11 @@ long const *object_bounds_cache_cluster_objects(short cluster_index, unsigned lo
 #define object_bounds_cache_cluster_objects(cluster_index, flags, count) ((long const *)NULL)
 #endif
 
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+/* port: the point physics' leaves and cells (point_leaf_cache.c) */
+#include "point_leaf_cache.h"
+#endif
+
 #undef REAL_MATH_EXTERNAL_POINT_FROM_LINE3D
 
 /* ---------- constants */
@@ -594,8 +599,10 @@ static void obstruction_memo_store(
 #define COLLISION_TEST_VECTOR_INLINE static __inline__ __attribute__((always_inline))
 #endif
 
-/* port: collision_test_vector's body, made two ways (each call passes a
-constant): as itself, and for the sound obstruction rays, whose caller asks
+/* port: collision_test_vector's body, made three ways (each call passes
+constants): as itself; with a key, for the point physics (point_leaf_cache.c:
+it names its particle or contrail point, whose end point's leaf may be known
+already, #2054); and for the sound obstruction rays, whose caller asks
 only whether anything is hit (any_hit). Those are left as soon as the answer
 is known: a structure or water hit, or the first object hit, where the full
 test goes on to find the nearest. The answer is the same: before the first
@@ -608,6 +615,7 @@ COLLISION_TEST_VECTOR_INLINE boolean collision_test_vector_internal(
 	real_vector3d const *vector,
 	long ignore_object_index,
 	struct collision_result *collision,
+	long key,
 	boolean any_hit)
 #else
 boolean collision_test_vector(
@@ -956,6 +964,13 @@ boolean collision_test_vector(
 			(real_vector3d const *)point,
 			vector,
 			(real_vector3d *)&collision->point);
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+		if (key != NONE)
+		{
+			scenario_location_from_point_keyed(&collision->location, &collision->point, key);
+		}
+		else
+#endif
 		scenario_location_from_point(&collision->location, &collision->point);
 	}
 
@@ -975,7 +990,20 @@ boolean collision_test_vector(
 	long ignore_object_index,
 	struct collision_result *collision)
 {
-	return collision_test_vector_internal(flags, point, vector, ignore_object_index, collision, FALSE);
+	return collision_test_vector_internal(flags, point, vector, ignore_object_index, collision, NONE, FALSE);
+}
+
+/* port: collision_test_vector for the point physics, its point named by the
+key (point_leaf_cache.c) */
+boolean collision_test_vector_keyed(
+	unsigned long flags,
+	real_point3d const *point,
+	real_vector3d const *vector,
+	long ignore_object_index,
+	struct collision_result *collision,
+	long key)
+{
+	return collision_test_vector_internal(flags, point, vector, ignore_object_index, collision, key, FALSE);
 }
 
 boolean collision_test_vector_obstructed(
@@ -986,7 +1014,7 @@ boolean collision_test_vector_obstructed(
 {
 	struct collision_result collision;
 
-	return collision_test_vector_internal(flags, point, vector, ignore_object_index, &collision, TRUE);
+	return collision_test_vector_internal(flags, point, vector, ignore_object_index, &collision, NONE, TRUE);
 }
 #endif
 
