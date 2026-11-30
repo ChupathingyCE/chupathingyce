@@ -380,9 +380,15 @@ HALO_CONSOLE_SAFE_SAVES
 	eight bytes a step through eight tables (slicing-by-8 of the same
 	CRC-32, with the same results: source/memory/crc.c, 8 KB of tables),
 	for a campaign save's checksum over the whole game state at every
-	resume and every Save and Quit (about 5 times faster). The desktop
-	builds keep the byte at a time until they opt in. From Lord BirchWood's
-	Vita port
+	resume and every Save and Quit (about 5 times faster). And a profile
+	written whole or not at all, as on the desktop (HALO_PORT_SAFE_SAVES,
+	halo_port_features.h), on a console with the shared file layer (not
+	the original Xbox, whose files are the XDK's): where a rename never
+	replaces a file (the Vita's), the old file goes first and a stop
+	between leaves the new one's whole .tmp, which the profiles' listing
+	puts back (port/linux/src/xbox_files.c, saved_game_files.c). The
+	desktop builds keep the byte at a time until they opt in. From Lord
+	BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized

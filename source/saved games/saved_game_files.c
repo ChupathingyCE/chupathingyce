@@ -1137,6 +1137,21 @@ static boolean saved_game_file_restore_backup(
 	char backup_path[MAXIMUM_FILENAME_LENGTH+1];
 	boolean restored = FALSE;
 
+#ifdef HALO_CONSOLE_SAFE_SAVES
+	/* (first the write a stop cut off between the old file's removal and the
+	new one's rename, on a console whose rename never replaces a file: its
+	whole .tmp, halo_file_write_whole) */
+	if (_snprintf(backup_path, MAXIMUM_FILENAME_LENGTH, "%s.tmp", path) > 0 &&
+		strlen(path) + 4 <= MAXIMUM_FILENAME_LENGTH &&
+		saved_game_file_read_valid_block(backup_path, checksum_data_size, block))
+	{
+		restored = (boolean)halo_file_write_whole(path, block, SAVED_GAME_FILE_BLOCK_SIZE);
+		error(_error_silent, restored ? "'%s' was damaged: restored from its unfinished save" :
+			"'%s' was damaged: its unfinished save could not be put back", path);
+		if (restored)
+			return TRUE;
+	}
+#endif
 	if (saved_game_file_backup_path(path, backup_path) &&
 		saved_game_file_read_valid_block(backup_path, checksum_data_size, block))
 	{

@@ -138,8 +138,7 @@ def compiler():
     return shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
 
 
-@pytest.fixture(scope="module")
-def tool(tmp_path_factory):
+def build_tool(folder, console=False):
     cc = compiler()
     if not cc:
         pytest.skip("no C compiler")
@@ -154,12 +153,37 @@ def tool(tmp_path_factory):
         function(SAVED, "saved_game_file_backup_path"),
         function(SAVED, "saved_game_file_restore_backup"),
     ])
-    folder = tmp_path_factory.mktemp("safe-saves")
+    if console:
+        text = CONSOLE + text
     code = folder / "safe_saves.c"
     code.write_text(HARNESS.replace("@FUNCTIONS@", text))
     binary = folder / "safe_saves"
     subprocess.run([cc, "-std=gnu99", "-Wall", "-Wno-unused-function", str(code), "-o", str(binary)], check=True)
     return binary
+
+
+# a console with HALO_CONSOLE_SAFE_SAVES whose file layer's rename never
+# replaces a file (the Vita's sceIoRename)
+CONSOLE = r"""
+#define HALO_CONSOLE_SAFE_SAVES 1
+static int rename_never_replacing(const char *from, const char *to)
+{
+	struct stat s;
+	if (stat(to, &s) == 0) { errno = EEXIST; return -1; }
+	return rename(from, to);
+}
+#define rename rename_never_replacing
+"""
+
+
+@pytest.fixture(scope="module")
+def tool(tmp_path_factory):
+    return build_tool(tmp_path_factory.mktemp("safe-saves"))
+
+
+@pytest.fixture(scope="module")
+def console_tool(tmp_path_factory):
+    return build_tool(tmp_path_factory.mktemp("safe-saves-console"), console=True)
 
 
 def checksum(data):
@@ -332,12 +356,68 @@ def test_release_builds_have_no_crash_switch():
     assert re.search(r"#else\s+\(void\)step;\s+\(void\)path;\s+#endif", step)
 
 
-def test_consoles_keep_the_xbox_write():
+def test_consoles_keep_the_xbox_write_unless_they_ask():
     features = read("port/linux/include/halo_port_features.h")
     define = features.index("#define HALO_PORT_SAFE_SAVES")
     gate = features[features.rindex("#if", 0, define):define]
     for name in ("HALO_CONSOLE", "HALO_SWITCH_CONSOLE", "HALO_WIIU_CONSOLE", "HALO_XBOX_CONSOLE",
                  "HALO_XBOX360_CONSOLE", "HALO_CONSOLE_GL_LAYER"):
         assert f"defined({name})" in gate
+    # (a console asks with HALO_CONSOLE_SAFE_SAVES; the original Xbox's files are the XDK's)
+    assert "(defined(HALO_CONSOLE_SAFE_SAVES) && !defined(HALO_XBOX_CONSOLE))" in gate
     profile_source = read("source/saved games/player_profile.c")
     assert profile_source.count("#ifdef HALO_PORT_SAFE_SAVES") == 2
+
+
+def test_a_console_whose_rename_never_replaces_still_writes(console_tool, tmp_path):
+    path = tmp_path / "blam.sav"
+    path.write_bytes(profile("first"))
+    assert "written=1" in write(console_tool, path, profile("second")).stdout
+    assert path.read_bytes() == profile("second")
+    assert (tmp_path / "blam.sav.bak").read_bytes() == profile("first")
+    assert not (tmp_path / "blam.sav.tmp").exists()
+    assert "written=1" in write(console_tool, path, profile("third")).stdout
+    assert path.read_bytes() == profile("third")
+    assert (tmp_path / "blam.sav.bak").read_bytes() == profile("second")
+
+
+@pytest.mark.parametrize("step", ["written", "verified"])
+def test_a_console_crash_before_the_old_file_goes(console_tool, tmp_path, step):
+    path = tmp_path / "blam.sav"
+    path.write_bytes(profile("first"))
+    write(console_tool, path, profile("second"))
+    result = write(console_tool, path, profile("third"), crash=f"{step}:blam.sav")
+    assert result.returncode == CRASHED
+    assert path.read_bytes() == profile("second")
+
+
+def test_a_console_crash_between_the_old_file_and_the_new_takes_the_new(console_tool, tmp_path):
+    """the old file removed, the new one not yet named: its whole .tmp is put back"""
+    path = tmp_path / "blam.sav"
+    path.write_bytes(profile("first"))
+    write(console_tool, path, profile("second"))
+    result = write(console_tool, path, profile("third"), crash="removed:blam.sav")
+    assert result.returncode == CRASHED
+    assert not path.exists()
+    assert (tmp_path / "blam.sav.tmp").read_bytes() == profile("third")
+    assert "valid=0" in run(console_tool, "check", path).stdout
+    assert "restored=1" in run(console_tool, "restore", path).stdout
+    assert path.read_bytes() == profile("third")
+    assert not (tmp_path / "blam.sav.tmp").exists()
+
+
+def test_a_console_crash_with_a_cut_temporary_takes_the_backup(console_tool, tmp_path):
+    path = tmp_path / "blam.sav"
+    path.write_bytes(profile("first"))
+    write(console_tool, path, profile("second"))
+    path.unlink()
+    (tmp_path / "blam.sav.tmp").write_bytes(profile("third")[:100])
+    assert "restored=1" in run(console_tool, "restore", path).stdout
+    assert path.read_bytes() == profile("first")
+
+
+def test_the_desktop_takes_no_temporary_back(tool, tmp_path):
+    """(the desktop's rename replaces in one step: a .tmp is never the only whole file)"""
+    path = tmp_path / "blam.sav"
+    (tmp_path / "blam.sav.tmp").write_bytes(profile("third"))
+    assert "restored=0" in run(tool, "restore", path).stdout
