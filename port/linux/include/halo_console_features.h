@@ -375,6 +375,14 @@ HALO_CONSOLE_COLLISION_CACHES
 	source/physics/collisions.c, #1624; its memo 21 KB of statics). The
 	desktop builds read the tags and test every ray in full until they opt
 	in. From Lord BirchWood's Vita port
+HALO_CONSOLE_SAFE_SAVES
+	the saves made quicker to check (#1563): crc_checksum_buffer takes
+	eight bytes a step through eight tables (slicing-by-8 of the same
+	CRC-32, with the same results: source/memory/crc.c, 8 KB of tables),
+	for a campaign save's checksum over the whole game state at every
+	resume and every Save and Quit (about 5 times faster). The desktop
+	builds keep the byte at a time until they opt in. From Lord BirchWood's
+	Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized
@@ -500,6 +508,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_STATUS_LINE 1
 #define HALO_CONSOLE_LOG_THROTTLE 1
 #define HALO_CONSOLE_LIGHT_LIMITS 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 #ifdef HALO_WIIU_CONSOLE
@@ -521,6 +530,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 /* (xbox_address.h read first, with the window at its default: the units
@@ -553,6 +563,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 #if !defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_ANAMORPHIC_SCREEN)
@@ -603,6 +614,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512
