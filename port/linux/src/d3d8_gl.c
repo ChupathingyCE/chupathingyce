@@ -4625,6 +4625,37 @@ static GLenum blend_equation(DWORD operation)
 	}
 }
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* the sky drawn after the opaque scene (render_window, render.c): while on,
+the draws test depth, less or equal, without writing it, at the depth the
+window was cleared to (1: the depth range made that one value), so they
+colour only the pixels nothing opaque has covered, the ones the sky's own
+draws, without depth, would have been seen on. Applied after the draw's
+own states, which for the sky say no depth test. From Lord BirchWood's Vita
+port (its GXM device has its own) */
+static BOOL device_sky_depth;
+
+void halo_d3d_sky_depth(int on)
+{
+	device_sky_depth = on != 0;
+}
+
+/* (this OpenGL renderer's draws only: the bgfx and native renderers draw
+the sky first) */
+int halo_d3d_sky_late_supported(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+		return 0;
+#endif
+#ifdef HALO_CONSOLE_NATIVE_RENDERER
+	if (cr_active())
+		return 0;
+#endif
+	return 1;
+}
+#endif
+
 static void apply_raster_state(BOOL has_depth)
 {
 	DWORD *rs = D3D__RenderState;
@@ -4657,6 +4688,14 @@ static void apply_raster_state(BOOL has_depth)
 	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, scissor[2] > 0 && scissor[3] > 0);
 	depth_range[0] = device.viewport.MinZ;
 	depth_range[1] = device.viewport.MaxZ;
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	if (device_sky_depth && has_depth)
+	{
+		depth_range[0] = 1.0f;
+		depth_range[1] = 1.0f;
+		depth_test = TRUE;
+	}
+#endif
 	if (memcmp(gl_state.depth_range, depth_range, sizeof(depth_range)))
 	{
 		memcpy(gl_state.depth_range, depth_range, sizeof(depth_range));
@@ -4668,6 +4707,10 @@ static void apply_raster_state(BOOL has_depth)
 	{
 		GLenum function = rs[D3DRS_ZFUNC] ? (GLenum)rs[D3DRS_ZFUNC] : GL_NEVER;
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		if (device_sky_depth)
+			function = GL_LEQUAL;
+#endif
 		if (gl_state.depth_function != function)
 		{
 			gl_state.depth_function = function;
@@ -4676,6 +4719,10 @@ static void apply_raster_state(BOOL has_depth)
 	}
 	{
 		unsigned char mask = depth_test && rs[D3DRS_ZWRITEENABLE] ? 1 : 0;
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		if (device_sky_depth)
+			mask = 0;
+#endif
 
 		if (gl_state.depth_mask != mask)
 		{

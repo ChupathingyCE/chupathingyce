@@ -375,6 +375,16 @@ HALO_CONSOLE_COLLISION_CACHES
 	source/physics/collisions.c, #1624; its memo 21 KB of statics). The
 	desktop builds read the tags and test every ray in full until they opt
 	in. From Lord BirchWood's Vita port
+HALO_CONSOLE_FILL_SAVERS
+	fewer pixels shaded for the same picture, on a GPU whose fill sets the
+	frame rate: the sky drawn right after the opaque scene, at the depth
+	the window was cleared to, so only the pixels nothing covers are shaded
+	(render_window, source/render/render.c, #1555). The renderer draws it
+	so (halo_d3d_sky_depth and halo_d3d_sky_late_supported: the OpenGL
+	renderer's in port/linux/src/d3d8_gl.c, or the port's own); without it,
+	and in mirrors, the sky is drawn first as before. The consoles on the
+	OpenGL layer; the desktop builds draw the sky first until they opt in.
+	From Lord BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized
@@ -514,6 +524,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_ONLINE_GAMES 1
 #define HALO_CONSOLE_WAIT_POLL 1
 #define HALO_CONSOLE_GL_LAYER 1
+#define HALO_CONSOLE_FILL_SAVERS 1
 #define HALO_CONSOLE_LIGHT_LIMITS 1
 #define HALO_CONSOLE_OVERSIZED_MAPS 1
 #define HALO_CONSOLE_MENU_PLATFORM "wiiu"
@@ -591,6 +602,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_DEBUG_CHANNEL 1
 #define HALO_CONSOLE_HALT_TO_LAUNCHER 1
 #define HALO_CONSOLE_GL_LAYER 1
+#define HALO_CONSOLE_FILL_SAVERS 1
 #define HALO_CONSOLE_XBOX_RENDER_SIZES 1
 #define HALO_CONSOLE_RENDER_TIMING 1
 #define HALO_CONSOLE_NATIVE_RENDERER 1

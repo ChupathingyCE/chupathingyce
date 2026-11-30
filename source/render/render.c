@@ -742,6 +742,29 @@ struct rendered_cluster *rendered_cluster_get(
 	return &render.rendered_clusters[rendered_cluster_index];
 }
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* (the device's, d3d8_gl.c, or the console renderer's: the sky's draws at
+the cleared depth, and whether it can) */
+void halo_d3d_sky_depth(int on);
+int halo_d3d_sky_late_supported(void);
+
+/* port: the late sky (render_window), unless HALO_SKY_LATE=0 */
+static boolean render_sky_late_enabled(
+	void)
+{
+	static int enabled = -1;
+
+	if (enabled < 0)
+	{
+		char const *setting = getenv("HALO_SKY_LATE");
+
+		enabled = halo_d3d_sky_late_supported() && (!setting || atoi(setting) != 0);
+	}
+
+	return enabled > 0;
+}
+
+#endif
 static void render_window(
 	short local_player_index,
 	const struct render_camera *camera,
@@ -783,7 +806,24 @@ static void render_window(
 
 	if (!bink_playback_in_progress())
 	{
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		/* port: the sky drawn after the opaque scene (the objects and the
+		structure's lightmaps, which cover every pixel they colour and write
+		its depth), colouring only the pixels still at the cleared depth
+		(halo_d3d_sky_depth). Drawn first without depth, as the Xbox drew it,
+		its blended layers were shaded under the whole scene, one to two
+		screens of pixels a frame outdoors. The passes between its two places
+		colour no pixel the sky is seen on, so every pixel ends as before; its
+		lens flares are queued before the flare tests either way. Mirrors (the
+		secondary target), and a renderer without the depth hook, draw it
+		first. HALO_SKY_LATE=0: first, as before */
+		boolean sky_late = render_sky_late_enabled() && rasterizer_target == _render_target_primary;
+#endif
+
 		build_sprite_prepare_for_window();
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		if (!sky_late)
+#endif
 		render_sky();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		first_person_weapon_render_update();
@@ -798,6 +838,14 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_preprocess();
 		structure_render_lightmaps();
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		if (sky_late)
+		{
+			halo_d3d_sky_depth(TRUE);
+			render_sky();
+			halo_d3d_sky_depth(FALSE);
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_lens_flares);
 		rasterizer_lens_flares_submit_occlusion_tests();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
