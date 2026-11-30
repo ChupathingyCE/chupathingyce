@@ -372,9 +372,18 @@ HALO_CONSOLE_COLLISION_CACHES
 	bsp (scenario_get_current, source/scenario/wind.c, #1620); the sound
 	obstruction rays stop at the first thing they meet and keep a repeated
 	ray's structure test (collision_test_vector_obstructed,
-	source/physics/collisions.c, #1624; its memo 21 KB of statics). The
-	desktop builds read the tags and test every ray in full until they opt
-	in. From Lord BirchWood's Vita port
+	source/physics/collisions.c, #1624; its memo 21 KB of statics). A
+	collision test's walk of a cluster's objects (#1557) takes the
+	cluster's list as last read while the lists are as they were (16 lists
+	of 256, 16 KB of statics; the original Xbox's 8 of 128, 4 KB:
+	cluster_partitions.c), a vector's walk the objects' types from a table
+	by cluster (32 tables of 256, 41 KB; the original Xbox's 16 of 128,
+	10 KB: collisions.c), and passes over an object of a type the test
+	leaves out, or one it would pass over at its first test, without
+	reading it again. HALO_COLLISION_CACHES_VERIFY=1 reads each list and
+	table found again and logs a difference (debug.txt). The desktop
+	builds read the tags, test every ray in full and walk the lists until
+	they opt in. From Lord BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized
