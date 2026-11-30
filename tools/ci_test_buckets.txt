@@ -61,6 +61,7 @@ area      tools/harness/tests/test_particle_share.py
 area      tools/harness/tests/test_plasma_sparks.py
 area      tools/harness/tests/test_player_machine_room.py
 area      tools/harness/tests/test_pregame_load.py
+area      tools/harness/tests/test_profiles_held.py
 area      tools/harness/tests/test_queue_reset.py
 area      tools/harness/tests/test_rotation_missing_maps.py
 area      tools/harness/tests/test_screen_effect_bitmap_scale.py

@@ -376,7 +376,7 @@ HALO_CONSOLE_COLLISION_CACHES
 	desktop builds read the tags and test every ray in full until they opt
 	in. From Lord BirchWood's Vita port
 HALO_CONSOLE_SAFE_SAVES
-	the saves made quicker to check (#1563): crc_checksum_buffer takes
+	the saves quicker and safer (#1563): crc_checksum_buffer takes
 	eight bytes a step through eight tables (slicing-by-8 of the same
 	CRC-32, with the same results: source/memory/crc.c, 8 KB of tables),
 	for a campaign save's checksum over the whole game state at every
@@ -386,9 +386,15 @@ HALO_CONSOLE_SAFE_SAVES
 	the original Xbox, whose files are the XDK's): where a rename never
 	replaces a file (the Vita's), the old file goes first and a stop
 	between leaves the new one's whole .tmp, which the profiles' listing
-	puts back (port/linux/src/xbox_files.c, saved_game_files.c). The
-	desktop builds keep the byte at a time until they opt in. From Lord
-	BirchWood's Vita port
+	puts back (port/linux/src/xbox_files.c, saved_game_files.c). And the
+	profiles held in memory as last read or written, 8 of them, forgotten
+	when the saved game files' list changes or a write fails, with the
+	menus' z:\lastprof.txt, lastmpvr.txt and lastmpmp.txt: a look at a
+	profile was an open, a read and a close of its file on the game
+	thread, behind any other write to the card (source/saved games/
+	player_profile.c, saved_game_files.c). The desktop builds keep the
+	byte at a time and read the files each time until they opt in. From
+	Lord BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized
