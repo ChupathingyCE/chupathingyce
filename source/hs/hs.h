@@ -204,6 +204,10 @@ long hs_runtime_evaluate(
 is a sleep_until's condition (hs_runtime.c) */
 boolean hs_runtime_waiting_on_call(
 	void);
+/* port: whether the thread evaluates an expression given at the console,
+not a map's own script or global (hs_runtime.c) */
+boolean hs_runtime_thread_is_console(
+	long thread_index);
 char const *hs_runtime_get_executing_thread_name(
 	void);
 /* port: a map's own script global by its name, its value's place (Lua's

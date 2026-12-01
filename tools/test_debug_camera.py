@@ -42,15 +42,14 @@ def function(text, start):
     return body[:body.index("\n}\n") + 3]
 
 
-def test_map_scripts_cannot_call_save_or_load():
-    """a downloaded map must not write files: both stay out of the maps'
-    list (the console may call any function)"""
+def test_downloaded_map_scripts_cannot_save():
+    """a downloaded map must not write files: its scripts can't save the
+    camera (any other map's may, as on the Xbox; the console may call any
+    function)"""
     text = read(HS)
-    allowed = text[text.index("static boolean const hs_function_allowed_in_maps[]="):]
-    allowed = allowed[:allowed.index("};")]
-    for name in ("debug_camera_save", "debug_camera_load"):
-        line = re.search(r"^\s*(TRUE|FALSE), /\* {}\b".format(name), allowed, re.M)
-        assert line and line.group(1) == "FALSE", name
+    denied = text[text.index("static char const *const hs_functions_denied_to_downloaded_maps[]="):]
+    denied = denied[:denied.index("};")]
+    assert '"debug_camera_save",' in denied
 
 
 def test_save_and_load_use_the_first_local_player():

@@ -12729,516 +12729,6 @@ struct hs_function_table_storage hs_function_table=
 	},
 };
 
-/* port: the functions a map's scripts may call, by the function table's
-index (hs_scenario_functions_check). The console's expressions may call
-any. Allowed are gameplay's: AI, objects, units, devices, cinematics,
-the camera, sound, the HUD, and the game progress and checkpoints the
-shipped campaign uses. Not allowed are files, raw game state (core\),
-the console's and the developer's tools (debug, profiling, cheats,
-crash), switching maps or the game engine, the network, and the
-player's own settings. Every function the shipped maps' scripts call is
-allowed (291 of them). A function added to the table is not allowed until
-it is listed here */
-static boolean const hs_function_allowed_in_maps[]=
-{
-	/* the language: forms, logic, arithmetic, threads, casts */
-	TRUE, /* begin */
-	TRUE, /* begin_random */
-	TRUE, /* if */
-	FALSE, /* cond: compiled to if, it has no evaluator */
-	TRUE, /* set */
-	TRUE, /* and */
-	TRUE, /* or */
-	TRUE, /* + */
-	TRUE, /* - */
-	TRUE, /* * */
-	TRUE, /* / */
-	TRUE, /* min */
-	TRUE, /* max */
-	TRUE, /* = */
-	TRUE, /* != */
-	TRUE, /* > */
-	TRUE, /* < */
-	TRUE, /* >= */
-	TRUE, /* <= */
-	TRUE, /* sleep */
-	TRUE, /* sleep_until */
-	TRUE, /* wake */
-	TRUE, /* inspect */
-	TRUE, /* unit */
-	FALSE, /* ai_debug_communication_suppress: AI debugging */
-	FALSE, /* ai_debug_communication_ignore: AI debugging */
-	FALSE, /* ai_debug_communication_focus: AI debugging */
-	TRUE, /* not */
-	TRUE, /* print */
-
-	/* players, trigger volumes, objects, effects, damage */
-	TRUE, /* players */
-	TRUE, /* volume_teleport_players_not_inside */
-	TRUE, /* volume_test_object */
-	TRUE, /* volume_test_objects */
-	TRUE, /* volume_test_objects_all */
-	TRUE, /* object_teleport */
-	TRUE, /* object_set_facing */
-	TRUE, /* object_set_shield */
-	TRUE, /* object_set_permutation */
-	TRUE, /* object_create */
-	TRUE, /* object_destroy */
-	TRUE, /* object_create_anew */
-	TRUE, /* object_create_containing */
-	TRUE, /* object_create_anew_containing */
-	TRUE, /* object_destroy_containing */
-	TRUE, /* object_destroy_all */
-	TRUE, /* list_get */
-	TRUE, /* list_count */
-	TRUE, /* effect_new */
-	TRUE, /* effect_new_on_object_marker */
-	TRUE, /* damage_new */
-	TRUE, /* damage_object */
-	TRUE, /* objects_can_see_object */
-	TRUE, /* objects_can_see_flag */
-	TRUE, /* objects_delete_by_definition */
-
-	/* sound gain; the console */
-	FALSE, /* sound_set_gain: the master gain, the player's setting */
-	FALSE, /* sound_get_gain: the master gain, the player's setting */
-	FALSE, /* script_recompile: the console */
-	FALSE, /* script_doc: writes hs_doc.txt */
-	FALSE, /* help: the console */
-
-	/* random numbers, the countdown timer, recordings, objects */
-	TRUE, /* random_range */
-	TRUE, /* real_random_range */
-	TRUE, /* numeric_countdown_timer_set */
-	TRUE, /* numeric_countdown_timer_get */
-	TRUE, /* numeric_countdown_timer_stop */
-	TRUE, /* numeric_countdown_timer_restart */
-	TRUE, /* breakable_surfaces_enable */
-	TRUE, /* recording_play */
-	TRUE, /* recording_play_and_delete */
-	TRUE, /* recording_play_and_hover */
-	TRUE, /* recording_kill */
-	TRUE, /* recording_time */
-	TRUE, /* object_set_ranged_attack_inhibited */
-	TRUE, /* object_set_melee_attack_inhibited */
-	FALSE, /* objects_dump_memory: a debug dump */
-	TRUE, /* object_set_collideable */
-	TRUE, /* object_set_scale */
-	TRUE, /* objects_attach */
-	TRUE, /* objects_detach */
-	TRUE, /* garbage_collect_now */
-	TRUE, /* object_cannot_take_damage */
-	TRUE, /* object_can_take_damage */
-	TRUE, /* object_beautify */
-	TRUE, /* objects_predict */
-	TRUE, /* object_type_predict */
-	TRUE, /* object_pvs_activate */
-	TRUE, /* object_pvs_set_object */
-	TRUE, /* object_pvs_set_camera */
-	TRUE, /* object_pvs_clear */
-	TRUE, /* render_lights */
-
-	/* scenery */
-	TRUE, /* scenery_get_animation_time */
-	TRUE, /* scenery_animation_start */
-	TRUE, /* scenery_animation_start_at_frame */
-	FALSE, /* render_effects: a render debug toggle */
-
-	/* units and vehicles */
-	TRUE, /* unit_can_blink */
-	TRUE, /* unit_open */
-	TRUE, /* unit_close */
-	TRUE, /* unit_kill */
-	TRUE, /* unit_kill_silent */
-	TRUE, /* unit_get_custom_animation_time */
-	TRUE, /* unit_stop_custom_animation */
-	TRUE, /* unit_custom_animation_at_frame */
-	TRUE, /* custom_animation */
-	TRUE, /* custom_animation_list */
-	TRUE, /* unit_is_playing_custom_animation */
-	TRUE, /* unit_aim_without_turning */
-	TRUE, /* unit_set_emotion */
-	TRUE, /* unit_set_enterable_by_player */
-	TRUE, /* unit_enter_vehicle */
-	TRUE, /* vehicle_test_seat_list */
-	TRUE, /* vehicle_test_seat */
-	TRUE, /* unit_set_emotion_animation */
-	TRUE, /* unit_exit_vehicle */
-	TRUE, /* unit_set_maximum_vitality */
-	TRUE, /* units_set_maximum_vitality */
-	TRUE, /* unit_set_current_vitality */
-	TRUE, /* units_set_current_vitality */
-	TRUE, /* vehicle_load_magic */
-	TRUE, /* vehicle_unload */
-	TRUE, /* magic_seat_name */
-	TRUE, /* unit_set_seat */
-	TRUE, /* magic_melee_attack */
-	TRUE, /* vehicle_riders */
-	TRUE, /* vehicle_driver */
-	TRUE, /* vehicle_gunner */
-	TRUE, /* unit_get_health */
-	TRUE, /* unit_get_shield */
-	TRUE, /* unit_get_total_grenade_count */
-	TRUE, /* unit_has_weapon */
-	TRUE, /* unit_has_weapon_readied */
-	TRUE, /* unit_doesnt_drop_items */
-	TRUE, /* unit_impervious */
-	TRUE, /* unit_suspended */
-	TRUE, /* unit_solo_player_integrated_night_vision_is_active */
-	TRUE, /* units_set_desired_flashlight_state */
-	TRUE, /* unit_set_desired_flashlight_state */
-	TRUE, /* unit_get_current_flashlight_state */
-
-	/* devices, breakable surfaces */
-	TRUE, /* device_set_never_appears_locked */
-	TRUE, /* device_get_power */
-	TRUE, /* device_set_power */
-	TRUE, /* device_set_position */
-	TRUE, /* device_get_position */
-	TRUE, /* device_set_position_immediate */
-	TRUE, /* device_group_get */
-	TRUE, /* device_group_set */
-	TRUE, /* device_group_set_immediate */
-	TRUE, /* device_one_sided_set */
-	TRUE, /* device_operates_automatically_set */
-	TRUE, /* device_group_change_only_once_more_set */
-	TRUE, /* breakable_surfaces_reset */
-
-	/* cheats */
-	FALSE, /* cheat_all_powerups: a cheat */
-	FALSE, /* cheat_all_weapons: a cheat */
-	FALSE, /* cheat_all_vehicles: a cheat */
-	FALSE, /* cheat_teleport_to_camera: a cheat */
-	FALSE, /* cheat_active_camouflage: a cheat */
-	FALSE, /* cheat_active_camouflage_local_player: a cheat */
-	FALSE, /* cheats_load: reads cheats.txt */
-
-	/* AI */
-	TRUE, /* ai_free */
-	TRUE, /* ai_free_units */
-	TRUE, /* ai_attach */
-	TRUE, /* ai_attach_free */
-	TRUE, /* ai_detach */
-	TRUE, /* ai_place */
-	TRUE, /* ai_kill */
-	TRUE, /* ai_kill_silent */
-	TRUE, /* ai_erase */
-	TRUE, /* ai_erase_all */
-	FALSE, /* ai_select: AI debugging (the debug selection) */
-	FALSE, /* ai_deselect: AI debugging (the debug selection) */
-	TRUE, /* ai_spawn_actor */
-	TRUE, /* ai_set_respawn */
-	TRUE, /* ai_set_deaf */
-	TRUE, /* ai_set_blind */
-	TRUE, /* ai_magically_see_encounter */
-	TRUE, /* ai_magically_see_players */
-	TRUE, /* ai_magically_see_unit */
-	TRUE, /* ai_timer_start */
-	TRUE, /* ai_timer_expire */
-	TRUE, /* ai_attack */
-	TRUE, /* ai_defend */
-	TRUE, /* ai_retreat */
-	TRUE, /* ai_maneuver */
-	TRUE, /* ai_maneuver_enable */
-	TRUE, /* ai_migrate */
-	TRUE, /* ai_migrate_and_speak */
-	TRUE, /* ai_migrate_by_unit */
-	TRUE, /* ai_allegiance */
-	TRUE, /* ai_allegiance_remove */
-	TRUE, /* ai_living_count */
-	TRUE, /* ai_living_fraction */
-	TRUE, /* ai_strength */
-	TRUE, /* ai_swarm_count */
-	TRUE, /* ai_nonswarm_count */
-	TRUE, /* ai_actors */
-	TRUE, /* ai_go_to_vehicle */
-	TRUE, /* ai_go_to_vehicle_override */
-	TRUE, /* ai_going_to_vehicle */
-	TRUE, /* ai_exit_vehicle */
-	TRUE, /* ai_braindead */
-	TRUE, /* ai_braindead_by_unit */
-	TRUE, /* ai_disregard */
-	TRUE, /* ai_prefer_target */
-	TRUE, /* ai_teleport_to_starting_location */
-	TRUE, /* ai_teleport_to_starting_location_if_unsupported */
-	TRUE, /* ai_renew */
-	TRUE, /* ai_try_to_fight_nothing */
-	TRUE, /* ai_try_to_fight */
-	TRUE, /* ai_try_to_fight_player */
-	TRUE, /* ai_command_list */
-	TRUE, /* ai_command_list_by_unit */
-	TRUE, /* ai_command_list_advance */
-	TRUE, /* ai_command_list_advance_by_unit */
-	TRUE, /* ai_command_list_status */
-	TRUE, /* ai_is_attacking */
-	TRUE, /* ai_force_active */
-	TRUE, /* ai_force_active_by_unit */
-	TRUE, /* ai_set_return_state */
-	TRUE, /* ai_set_current_state */
-	TRUE, /* ai_playfight */
-	TRUE, /* ai_status */
-	TRUE, /* ai_reconnect */
-	TRUE, /* ai_vehicle_encounter */
-	TRUE, /* ai_vehicle_enterable_distance */
-	TRUE, /* ai_vehicle_enterable_team */
-	TRUE, /* ai_vehicle_enterable_actor_type */
-	TRUE, /* ai_vehicle_enterable_actors */
-	TRUE, /* ai_vehicle_enterable_disable */
-	TRUE, /* ai_look_at_object */
-	TRUE, /* ai_stop_looking */
-	TRUE, /* ai_automatic_migration_target */
-	TRUE, /* ai_follow_target_disable */
-	TRUE, /* ai_follow_target_players */
-	TRUE, /* ai_follow_target_unit */
-	TRUE, /* ai_follow_target_ai */
-	TRUE, /* ai_follow_distance */
-	TRUE, /* ai_conversation */
-	TRUE, /* ai_conversation_stop */
-	TRUE, /* ai_conversation_advance */
-	TRUE, /* ai_conversation_line */
-	TRUE, /* ai_conversation_status */
-	TRUE, /* ai_link_activation */
-	TRUE, /* ai_berserk */
-	TRUE, /* ai_set_team */
-	TRUE, /* ai_allow_charge */
-	TRUE, /* ai_allow_dormant */
-	TRUE, /* ai_allegiance_broken */
-
-	/* the camera */
-	TRUE, /* camera_control */
-	TRUE, /* camera_set */
-	TRUE, /* camera_set_relative */
-	TRUE, /* camera_set_animation */
-	TRUE, /* camera_set_first_person */
-	TRUE, /* camera_set_dead */
-	TRUE, /* camera_time */
-
-	/* the game: speed, time, difficulty, map, BSP; developer tools */
-	FALSE, /* debug_camera_load: reads the saved camera file */
-	FALSE, /* debug_camera_save: writes the saved camera file */
-	TRUE, /* game_speed */
-	TRUE, /* game_time */
-	FALSE, /* game_variant: sets the game engine */
-	TRUE, /* game_difficulty_get */
-	TRUE, /* game_difficulty_get_real */
-	FALSE, /* map_reset: restarts the map */
-	FALSE, /* map_name: switches map */
-	FALSE, /* multiplayer_map_name: switches map */
-	FALSE, /* game_difficulty_set: the next map's difficulty */
-	FALSE, /* crash: crashes */
-	TRUE, /* switch_bsp */
-	TRUE, /* structure_bsp_index */
-	FALSE, /* version: the console */
-	FALSE, /* playback: film playback */
-	FALSE, /* texture_cache_flush: a developer tool */
-	FALSE, /* sound_cache_flush: a developer tool */
-	FALSE, /* debug_memory: a debug dump */
-	FALSE, /* debug_memory_by_file: a debug dump */
-	FALSE, /* debug_memory_for_file: a debug dump */
-	FALSE, /* debug_tags: writes tag_dump.txt */
-	FALSE, /* profile_reset: profiling */
-	FALSE, /* profile_dump: profiling */
-	FALSE, /* profile_activate: profiling */
-	FALSE, /* profile_deactivate: profiling */
-	FALSE, /* profile_graph_toggle: profiling */
-	FALSE, /* debug_pvs: a render debug toggle */
-	FALSE, /* radiosity_start: a lighting tool */
-	FALSE, /* radiosity_save: a lighting tool, writes files */
-	FALSE, /* radiosity_debug_point: a lighting tool */
-
-	/* AI globals; AI debugging */
-	TRUE, /* ai */
-	TRUE, /* ai_dialogue_triggers */
-	TRUE, /* ai_grenades */
-	FALSE, /* ai_lines: AI debugging */
-	FALSE, /* ai_debug_sound_point_set: AI debugging */
-	FALSE, /* ai_debug_vocalize: AI debugging */
-	FALSE, /* ai_debug_teleport_to: AI debugging */
-	FALSE, /* ai_debug_speak: AI debugging */
-	FALSE, /* ai_debug_speak_list: AI debugging */
-
-	/* cinematics */
-	TRUE, /* fade_in */
-	TRUE, /* fade_out */
-	TRUE, /* cinematic_start */
-	TRUE, /* cinematic_stop */
-	TRUE, /* cinematic_skip_start_internal */
-	TRUE, /* cinematic_skip_stop_internal */
-	TRUE, /* cinematic_show_letterbox */
-	TRUE, /* cinematic_set_title */
-	TRUE, /* cinematic_set_title_delayed */
-	TRUE, /* cinematic_suppress_bsp_object_creation */
-	FALSE, /* attract_mode_start: leaves the game for the attract movie */
-
-	/* game progress and checkpoints (the saved-game system scripts use) */
-	TRUE, /* game_won */
-	TRUE, /* game_lost */
-	TRUE, /* game_safe_to_save */
-	TRUE, /* game_all_quiet */
-	TRUE, /* game_safe_to_speak */
-	TRUE, /* game_is_cooperative */
-	TRUE, /* game_save */
-	TRUE, /* game_save_cancel */
-	TRUE, /* game_save_no_timeout */
-	TRUE, /* game_save_totally_unsafe */
-	TRUE, /* game_saving */
-	TRUE, /* game_revert */
-	TRUE, /* game_reverted */
-
-	/* core files: raw game state */
-	FALSE, /* core_save: writes raw game state under core */
-	FALSE, /* core_save_name: writes raw game state under core */
-	FALSE, /* core_load: loads raw game state from under core */
-	FALSE, /* core_load_at_startup: loads raw game state from under core */
-	FALSE, /* core_load_name: loads raw game state from under core */
-	FALSE, /* core_load_name_at_startup: loads raw game state from under core */
-
-	/* skipping ticks, sound */
-	TRUE, /* game_skip_ticks */
-	TRUE, /* sound_impulse_start */
-	TRUE, /* sound_impulse_time */
-	TRUE, /* sound_impulse_stop */
-	TRUE, /* sound_looping_predict */
-	TRUE, /* sound_looping_start */
-	TRUE, /* sound_looping_stop */
-	TRUE, /* sound_looping_set_scale */
-	TRUE, /* sound_looping_set_alternate */
-	FALSE, /* debug_sounds_enable: sound debugging */
-	FALSE, /* debug_sounds_distances: sound debugging */
-	FALSE, /* debug_sounds_wet: sound debugging */
-	FALSE, /* sound_enable: all sound, the player's setting */
-	TRUE, /* sound_class_set_gain */
-
-	/* vehicles, players, player input tests */
-	TRUE, /* vehicle_hover */
-	TRUE, /* players_unzoom_all */
-	TRUE, /* player_enable_input */
-	TRUE, /* player_camera_control */
-	TRUE, /* player_action_test_reset */
-	TRUE, /* player_action_test_jump */
-	TRUE, /* player_action_test_primary_trigger */
-	TRUE, /* player_action_test_grenade_trigger */
-	TRUE, /* player_action_test_zoom */
-	TRUE, /* player_action_test_action */
-	TRUE, /* player_action_test_accept */
-	TRUE, /* player_action_test_back */
-	TRUE, /* player_action_test_look_relative_up */
-	TRUE, /* player_action_test_look_relative_down */
-	TRUE, /* player_action_test_look_relative_left */
-	TRUE, /* player_action_test_look_relative_right */
-	TRUE, /* player_action_test_look_relative_all_directions */
-	TRUE, /* player_action_test_move_relative_all_directions */
-	TRUE, /* player_add_equipment */
-	FALSE, /* debug_teleport_player: a debug teleport */
-
-	/* the HUD, nav points, the console, player effects, the time code */
-	TRUE, /* show_hud */
-	TRUE, /* show_hud_help_text */
-	TRUE, /* enable_hud_help_flash */
-	TRUE, /* hud_help_flash_restart */
-	TRUE, /* activate_nav_point_flag */
-	TRUE, /* activate_nav_point_object */
-	TRUE, /* activate_team_nav_point_flag */
-	TRUE, /* activate_team_nav_point_object */
-	TRUE, /* deactivate_nav_point_flag */
-	TRUE, /* deactivate_nav_point_object */
-	TRUE, /* deactivate_team_nav_point_flag */
-	TRUE, /* deactivate_team_nav_point_object */
-	TRUE, /* cls */
-	FALSE, /* error_overflow_suppression: the error log's own state */
-	FALSE, /* structure_lens_flares_place: an editing tool */
-	TRUE, /* player_effect_set_max_translation */
-	TRUE, /* player_effect_set_max_rotation */
-	TRUE, /* player_effect_set_max_rumble */
-	TRUE, /* player_effect_start */
-	TRUE, /* player_effect_stop */
-	TRUE, /* hud_show_health */
-	TRUE, /* hud_blink_health */
-	TRUE, /* hud_show_shield */
-	TRUE, /* hud_blink_shield */
-	TRUE, /* hud_show_motion_sensor */
-	TRUE, /* hud_blink_motion_sensor */
-	TRUE, /* hud_show_crosshair */
-	TRUE, /* hud_clear_messages */
-	TRUE, /* hud_set_help_text */
-	TRUE, /* hud_set_objective_text */
-	TRUE, /* hud_set_timer_time */
-	TRUE, /* hud_set_timer_warning_time */
-	TRUE, /* hud_set_timer_position */
-	TRUE, /* show_hud_timer */
-	TRUE, /* pause_hud_timer */
-	TRUE, /* hud_get_timer_ticks */
-	TRUE, /* time_code_show */
-	TRUE, /* time_code_start */
-	TRUE, /* time_code_reset */
-
-	/* the rasterizer, screen effects */
-	TRUE, /* rasterizer_decals_flush */
-	FALSE, /* rasterizer_fps_accumulate: the frame rate display */
-	TRUE, /* rasterizer_model_ambient_reflection_tint */
-	TRUE, /* rasterizer_lights_reset_for_new_map */
-	TRUE, /* script_screen_effect_set_value */
-	TRUE, /* cinematic_screen_effect_start */
-	TRUE, /* cinematic_screen_effect_set_convolution */
-	TRUE, /* cinematic_screen_effect_set_filter */
-	TRUE, /* cinematic_screen_effect_set_filter_desaturation_tint */
-	TRUE, /* cinematic_screen_effect_set_video */
-	TRUE, /* cinematic_screen_effect_stop */
-	TRUE, /* cinematic_set_near_clip_distance */
-
-	/* saved-game devices, profiles, the network, menus, help */
-	FALSE, /* enumerate_memory_units: the saved-game devices */
-	FALSE, /* delete_save_game_files: deletes profiles and saved games */
-	FALSE, /* fast_setup_network_server: starts a network game */
-	FALSE, /* profile_unlock_solo_levels: the player's profile */
-	TRUE, /* player0_look_invert_pitch */
-	TRUE, /* player0_look_pitch_is_inverted */
-	TRUE, /* player0_joystick_set_is_normal */
-	FALSE, /* ui_widget_show_path: a menu debug toggle */
-	TRUE, /* display_scenario_help */
-	FALSE, /* network_game_start_now: starts a network game */
-	FALSE, /* xbox_set_machine_name: the machine's name */
-#ifdef HALO_CUSTOM_EDITION
-	/* Halo PC's, which Custom Edition maps' scripts call: each shows a message,
-	ends the game as a Halo PC server's script does, or does nothing */
-	TRUE, /* sv_say */
-	TRUE, /* quit */
-	TRUE, /* sound_impulse_predict */
-	TRUE, /* sv_end_game */
-	TRUE, /* sv_map_next */
-	TRUE, /* sv_map_reset */
-	TRUE, /* sv_map */
-	TRUE, /* sv_mapcycle_begin */
-	TRUE, /* sv_timelimit */
-	TRUE, /* sv_friendly_fire */
-	TRUE, /* sv_maxplayers */
-	TRUE, /* sv_name */
-	TRUE, /* sv_password */
-	TRUE, /* sv_motd */
-	TRUE, /* sv_log_note */
-	TRUE, /* sv_players */
-	TRUE, /* sv_kick */
-	TRUE, /* sv_ban */
-	TRUE, /* sv_single_flag_force_reset */
-	TRUE, /* rcon */
-	TRUE, /* change_team */
-	TRUE, /* set_gamma */
-	TRUE, /* player_effect_set_max_vibrate */
-	TRUE, /* thread_sleep */
-	TRUE, /* sound_set_env */
-	TRUE, /* sound_enable_eax */
-	TRUE, /* sound_eax_enabled */
-#ifdef HALO_MODS
-	/* the port's, for this machine's mods */
-	FALSE, /* mods_reload */
-	FALSE, /* mods_enable */
-	FALSE, /* mods_list */
-#endif
-#endif
-};
-typedef char verify_hs_function_allowed_in_maps_size[
-	NUMBEROF(hs_function_allowed_in_maps) == NUMBEROF(hs_function_table.functions) ? 1 : -1];
-
 /* port: the arguments the special forms' evaluators read (hs_runtime.c), by
 the function table's index; NONE is any number (hs_syntax_node_refusal). The
 rest's are their parameters'. The shipped maps' all have these */
@@ -13554,21 +13044,72 @@ static boolean hs_syntax_node_linked_twice(
 	return twice;
 }
 
+/* port: what no map's scripts may call. A map's scripts may call any other
+function, as on the Xbox and in Halo PC, where no function is kept from a
+map (hs_syntax_node_refusal; the console may call any). These are the ones
+that reach past the map's own game: they write files, crash the game, start
+a network game, or change the player's saved games, profile or machine.
+Each call is skipped where it is (hs_scenario_node_skipped) */
+static char const *const hs_functions_denied_to_maps[]=
+{
+	/* (compiled to if: it has no evaluator) */
+	"cond",
+	/* files: hs_doc.txt, a memory dump, tag_dump.txt, profile.txt, the
+	radiosity solution */
+	"script_doc",
+	"objects_dump_memory",
+	"debug_memory",
+	"debug_memory_by_file",
+	"debug_memory_for_file",
+	"debug_tags",
+	"profile_dump",
+	"radiosity_save",
+	/* recompiles the scripts from their source files, under the map's own
+	running threads */
+	"script_recompile",
+	/* reads cheats.txt into the controller's buttons */
+	"cheats_load",
+	/* crashes the game */
+	"crash",
+	/* leaves the game for the last recorded film */
+	"playback",
+	/* loads raw game state into the next map, not this one (core_load is
+	the map's own slot: hs_map_core_name) */
+	"core_load_at_startup",
+	"core_load_name_at_startup",
+	/* the player's saved games and profile */
+	"delete_save_game_files",
+	"profile_unlock_solo_levels",
+	/* starts a network game from the player's machine */
+	"fast_setup_network_server",
+	"network_game_start_now",
+	/* the machine's name and its mods */
+	"xbox_set_machine_name",
+	"mods_reload",
+	"mods_enable",
+	"mods_list",
+	NULL
+};
+
 /* port: what a downloaded map's scripts (map_is_downloaded: one a map
 download brought, or game.downloaded_maps names) may not call or set, on top
-of what no map's may (hs_function_allowed_in_maps,
+of what no map's may (hs_functions_denied_to_maps,
 hs_external_global_settable_by_maps): what changes the player's settings
 (their profile's), other players' games (ending a game for everyone, the
-HUD text every player sees), a cheat (deathless players), and the camera's
+HUD text every player sees), a cheat (deathless players), the camera's
 clip distances (what the player sees of the world, kept into the maps
-played after it). The gameplay settings Halo PC lets a map set for its own
-games, rider_ejection and stun_enable, it may set: they are put back as
-they were when the map is unloaded (hs_downloaded_map_settings_restore) */
+played after it), and a file written (the debug camera's, a core save). The
+gameplay settings Halo PC lets a map set for its own games, rider_ejection
+and stun_enable, it may set: they are put back as they were when the map is
+unloaded (hs_downloaded_map_settings_restore) */
 static char const *const hs_functions_denied_to_downloaded_maps[]=
 {
 	"player0_look_invert_pitch",
 	"sv_end_game",
 	"sv_say",
+	"debug_camera_save",
+	"core_save",
+	"core_save_name",
 	NULL
 };
 
@@ -13622,12 +13163,6 @@ static void hs_downloaded_map_settings_restore(
 }
 #endif
 
-/* port: whether the map whose scripts are checked is a known map pack's own
-ui.map, played with game.pack_menus (port/linux/game/map_packs.c): its menus
-may switch levels with map_name, as the pack's own release's do (the bonus
-level its menu opens), which no other map's scripts may. What it names goes
-through main_set_map_name, a level only the pack has being the pack's */
-static boolean hs_scenario_pack_menus = FALSE;
 /* port: whether the map whose scripts are checked is SPV3's own ui.yelo
 (spv3_mode_own_ui_open), whose map_name names only maps_spv3's levels
 (hs_map_name_set) */
@@ -13650,7 +13185,7 @@ static boolean hs_name_listed(
 it may), and the function or global it names. A map may not have:
 - a link (to the next argument, or a call's first node) that isn't a node:
 the runtime goes through it (hs_syntax_get);
-- a call to a function a map may not call (hs_function_allowed_in_maps), or
+- a call to a function a map may not call (hs_functions_denied_to_maps), or
 with arguments its evaluator would read past (hs_arguments_evaluate, the
 special forms', begin_random's bit vector of 32);
 - a set whose variable isn't a global's name (hs_evaluate_set takes its index
@@ -13695,25 +13230,12 @@ static short hs_syntax_node_refusal(
 			return mcc_script_call_valid(expression, hs_syntax_data) ? _hs_node_refusal_none : _hs_node_refusal_damaged;
 		}
 	}
-	if (function_index<0 || (function_index>=(short)NUMBEROF(hs_function_allowed_in_maps) &&
-		function_index>=(short)HS_FUNCTION_COUNT()))
-	{
+	if (function_index<0 || function_index>=(short)HS_FUNCTION_COUNT())
 		return _hs_node_refusal_damaged;
-	}
 	function = hs_function_get(function_index);
 	*name = function->name;
-	/* (Stubbs mode's functions, past Halo's, a map may call) */
-	if (function_index<(short)NUMBEROF(hs_function_allowed_in_maps) &&
-		!hs_function_allowed_in_maps[function_index] &&
-		!(hs_scenario_pack_menus && !csstrcmp(function->name, "map_name"))
-#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-		/* (Stubbs mode's levels, port/linux/game/stubbs_campaign.c) */
-		&& !(stubbs_mode_active() && !csstrcmp(function->name, "map_name") && stubbs_campaign_map_name_allowed())
-#endif
-		)
-	{
+	if (hs_name_listed(function->name, hs_functions_denied_to_maps))
 		return _hs_node_refusal_function;
-	}
 	if (hs_scenario_downloaded && hs_name_listed(function->name, hs_functions_denied_to_downloaded_maps))
 		return _hs_node_refusal_downloaded_function;
 
@@ -14026,21 +13548,14 @@ static void hs_scenario_functions_check(
 #endif
 #ifdef HALO_MAP_LIST
 	{
-		/* (a known pack's own ui.map, never an OpenSauce mod's ui.yelo,
-		whatever ui.map of a known pack sits in another of its folders; or
-		SPV3's own ui.yelo, whose map_name names only maps_spv3's levels,
-		hs_map_name_set: opensauce_maps.c, spv3_mode.c) */
+		/* (SPV3's own ui.yelo, whose map_name names only maps_spv3's levels,
+		hs_map_name_set: opensauce_maps.c, spv3_mode.c. A known pack's own
+		ui.map names its levels through main_set_map_name) */
 		short rule = opensauce_maps_menus_level_rule(cache_file_loaded_map_name());
 
-		hs_scenario_pack_menus = rule == _opensauce_menus_known_pack;
-		if (hs_scenario_pack_menus)
-			error(_error_silent, "ui is a known map pack's menus: its scripts may call map_name");
 		hs_scenario_spv3_ui = rule == _opensauce_menus_spv3;
 		if (hs_scenario_spv3_ui)
-		{
-			hs_scenario_pack_menus = TRUE;
-			spv3_mode_log("ui: its scripts may call map_name for maps_spv3's levels");
-		}
+			spv3_mode_log("ui: its scripts' map_name names maps_spv3's levels");
 	}
 #endif
 	csmemset(hs_syntax_nodes_marked, 0, sizeof(hs_syntax_nodes_marked));
@@ -15461,9 +14976,122 @@ HS_EVALUATE_NO_ARGUMENTS(main_save_cancel_evaluate, main_save_cancel)
 HS_EVALUATE_NO_ARGUMENTS(main_save_map_no_timeout_evaluate, main_save_map_no_timeout)
 HS_EVALUATE_NO_ARGUMENTS(main_save_map_nonsafe_evaluate, main_save_map_nonsafe)
 HS_EVALUATE_NO_ARGUMENTS(main_revert_map_evaluate, main_revert_map)
-HS_EVALUATE_NO_ARGUMENTS(main_load_core_evaluate, main_load_core)
+/* port: the core file a map's own scripts save and load with core_save and
+core_load (and their _name forms): one per map, map_<its name>.bin in the
+core folder, so a map's checkpoints never replace the console's core.bin or
+another map's, and no name a script gives reaches outside that folder. The
+console's calls name the file as before. A map loads its file only in a
+local game (raw game state is the machine's own, not a network game's) and
+only one this map's game would take (game_state_core_loadable) */
+static void hs_map_core_name(
+	char name[64])
+{
+	char const *map_name = cache_file_loaded_map_name();
+	long length;
+
+	csstrcpy(name, "map_");
+	length = (long)csstrlen(name);
+	for (; map_name && *map_name && length<64 - 1 - 4; map_name++)
+	{
+		char character = *map_name;
+
+		name[length++] = (char)(isalnum((unsigned char)character) || character == '-' ? character : '_');
+	}
+	name[length] = 0;
+	csstrcat(name, ".bin");
+
+	return;
+}
+
+static void hs_core_save(
+	long thread_index)
+{
+	char name[64];
+
+	if (hs_runtime_thread_is_console(thread_index))
+	{
+		main_save_core();
+		return;
+	}
+	hs_map_core_name(name);
+	main_save_core_name(name);
+
+	return;
+}
+
+static void hs_core_save_name(
+	long thread_index,
+	char const *core_name)
+{
+	if (hs_runtime_thread_is_console(thread_index))
+	{
+		main_save_core_name(core_name);
+		return;
+	}
+	hs_core_save(thread_index);
+
+	return;
+}
+
+static void hs_core_load(
+	long thread_index)
+{
+	char name[64];
+
+	if (hs_runtime_thread_is_console(thread_index))
+	{
+		main_load_core();
+		return;
+	}
+	hs_map_core_name(name);
+	if (game_connection() != _game_connection_local)
+	{
+		error(_error_silent, "a map's script loads its core save only in a local game: %s not loaded", name);
+		return;
+	}
+	if (!game_state_core_loadable(name))
+	{
+		error(_error_silent, "a map's script has no core save to load: %s", name);
+		return;
+	}
+	main_load_core_name(name);
+
+	return;
+}
+
+static void hs_core_load_name(
+	long thread_index,
+	char const *core_name)
+{
+	if (hs_runtime_thread_is_console(thread_index))
+	{
+		main_load_core_name(core_name);
+		return;
+	}
+	hs_core_load(thread_index);
+
+	return;
+}
+
+static void main_load_core_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	hs_core_load(thread_index);
+	hs_return(thread_index, 0);
+	return;
+}
 HS_EVALUATE_NO_ARGUMENTS(main_load_core_at_startup_evaluate, main_load_core_at_startup)
-HS_EVALUATE_NO_ARGUMENTS(main_save_core_evaluate, main_save_core)
+static void main_save_core_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	hs_core_save(thread_index);
+	hs_return(thread_index, 0);
+	return;
+}
 HS_EVALUATE_NO_ARGUMENTS(scripted_hud_restart_flashing_evaluate, scripted_hud_restart_flashing)
 HS_EVALUATE_NO_ARGUMENTS(terminal_clear_evaluate, terminal_clear)
 HS_EVALUATE_NO_ARGUMENTS(structure_lens_flares_place_evaluate, structure_lens_flares_place)
@@ -16316,9 +15944,33 @@ HS_EVALUATE_VOID_STRING(ai_debug_speak_list_evaluate, ai_debug_speak_list)
 HS_EVALUATE_VOID_BOOLEAN(cinematic_show_letterbox_evaluate, cinematic_show_letterbox)
 HS_EVALUATE_VOID_UNSIGNED_SHORT(cinematic_set_title_evaluate, cinematic_set_title)
 HS_EVALUATE_VOID_BOOLEAN(cinematic_suppress_bsp_object_creation_evaluate, cinematic_suppress_bsp_object_creation)
-HS_EVALUATE_VOID_STRING(main_load_core_name_evaluate, main_load_core_name)
+static void main_load_core_name_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct hs_arguments_string *arguments = (struct hs_arguments_string *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (arguments)
+	{
+		hs_core_load_name(thread_index, xbox_pointer(arguments->value)); /* an Xbox address */
+		hs_return(thread_index, 0);
+	}
+	return;
+}
 HS_EVALUATE_VOID_STRING(main_load_core_name_at_startup_evaluate, main_load_core_name_at_startup)
-HS_EVALUATE_VOID_STRING(main_save_core_name_evaluate, main_save_core_name)
+static void main_save_core_name_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct hs_arguments_string *arguments = (struct hs_arguments_string *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (arguments)
+	{
+		hs_core_save_name(thread_index, xbox_pointer(arguments->value)); /* an Xbox address */
+		hs_return(thread_index, 0);
+	}
+	return;
+}
 HS_EVALUATE_VOID_UNSIGNED_SHORT(main_skip_evaluate, main_skip)
 HS_EVALUATE_VOID_LONG(scripted_sound_stop_evaluate, scripted_sound_stop)
 HS_EVALUATE_VOID_LONG(scripted_foley_predict_evaluate, scripted_foley_predict)

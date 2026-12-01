@@ -42,6 +42,7 @@ area      tools/harness/tests/test_late_join_hold.py
 area      tools/harness/tests/test_light_effects_bsp_and_reach.py
 area      tools/harness/tests/test_limp_body_moves.py
 area      tools/harness/tests/test_link_join.py
+security  tools/harness/tests/test_map_script_refusals.py
 area      tools/harness/tests/test_mcc_boat.py
 area      tools/harness/tests/test_mcc_damage.py
 area      tools/harness/tests/test_mcc_hud_child_anchor.py
