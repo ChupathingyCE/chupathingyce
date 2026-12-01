@@ -155,6 +155,7 @@ maps      tools/test_determinism.py
 area      tools/test_developer_flames.py
 security  tools/test_direct_address.py
 security  tools/test_doorbell.py
+area      tools/test_draw_hash.py port/linux/src/d3d8_gl.c port/linux/src/d3d8_draw_hash.inl port/linux/src/nv2a_vsh.c port/linux/src/port_config.c
 area      tools/test_duct_tape_logo.py
 security  tools/test_event_log.py
 area      tools/test_fog_screen_camera.py
