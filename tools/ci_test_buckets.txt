@@ -29,6 +29,7 @@ area      tools/harness/tests/test_coop_progress.py
 area      tools/harness/tests/test_coop_stranded.py
 area      tools/harness/tests/test_coop_watch_host.py
 area      tools/harness/tests/test_elevator_prediction.py
+area      tools/harness/tests/test_empty_tag_reference.py
 area      tools/harness/tests/test_fmod_fraction.py
 area      tools/harness/tests/test_gamepad_taps.py
 area      tools/harness/tests/test_host_client_timeout.py
