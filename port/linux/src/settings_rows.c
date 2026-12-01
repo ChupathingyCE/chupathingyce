@@ -93,7 +93,20 @@ struct settings_row
 #ifdef HALO_BGFX
 /* (OpenGL is the default; bgfx's are still being tested, and their names
 say so, as config.toml's help does) */
+#ifdef HALO_BGFX_TESTER
+/* (a bgfx tester build's, tools/version.py: bgfx is its default, OpenGL one
+choice away) */
 #ifdef __APPLE__
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "METAL (BGFX, DEFAULT)", NULL };
+#elif defined(_WIN32)
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", NULL };
+#else
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", NULL };
+#endif
+#elif defined(__APPLE__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, TESTING)", NULL };
 #elif defined(_WIN32)

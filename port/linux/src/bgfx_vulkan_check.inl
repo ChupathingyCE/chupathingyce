@@ -358,6 +358,9 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 		if (!blocked && bg_vulkan_rank(gpu.type) < best_rank)
 		{
 			best_rank = bg_vulkan_rank(gpu.type);
+			/* (the testers' start line, d3d8_bgfx.inl's bg_telemetry_start) */
+			snprintf(bg_telemetry.driver, sizeof(bg_telemetry.driver), "%s%s%s (version %08x)", gpu.driver,
+				*gpu.driver_info ? " " : "", gpu.driver_info, (unsigned)gpu.version);
 			/* (bgfx's IDs are 16 bits: a Khronos vendor ID such as Mesa's
 			0x10005 lets bgfx choose, as it would) */
 			*vendor = gpu.vendor <= 0xffff ? (uint16_t)gpu.vendor : 0;

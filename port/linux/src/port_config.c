@@ -864,10 +864,20 @@ static const struct config_setting config_settings[] =
 		"that does not load is logged and the phone's own is used." },
 #endif
 #ifdef HALO_BGFX
+#ifdef HALO_BGFX_TESTER
+	/* (a bgfx tester build's, tools/version.py: bgfx by default, OpenGL one
+	choice away on the RENDERER row. Only that build's default: a release or
+	nightly reading the same file still follows its own, OpenGL) */
+	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_desktop,
+		"What draws the game. This is a bgfx tester build: \"bgfx\" is the\n"
+		"default here, Metal on macOS, Vulkan on Windows and Linux. \"gl\" is\n"
+		"OpenGL, the default of the other builds.\n"
+#else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_desktop,
 		"What draws the game. \"gl\" is OpenGL, the default. \"bgfx\" is a new\n"
 		"renderer we are testing: Metal on macOS, Vulkan on Windows and Linux\n"
 		"(the menu's VULKAN (BGFX, TESTING) or METAL (BGFX, TESTING)).\n"
+#endif
 #ifdef _WIN32
 		"On Windows, \"d3d11\" draws with Direct3D 11 instead, for testing on\n"
 		"computers whose Vulkan is missing or bad.\n"
@@ -884,6 +894,20 @@ static const struct config_setting config_settings[] =
 		"Show Apple's Metal Performance HUD over the game: frame rate, frame\n"
 		"time and GPU time, drawn by macOS. Read when Chupathingy starts." },
 #endif
+	/* (on in a bgfx tester build, tools/version.py) */
+#ifdef HALO_BGFX_TESTER
+#define BGFX_TELEMETRY_DEFAULT "true"
+#else
+#define BGFX_TELEMETRY_DEFAULT "false"
+#endif
+	{ "debug.bgfx_telemetry", _config_boolean, BGFX_TELEMETRY_DEFAULT, "HALO_BGFX_TELEMETRY", _environment_value,
+		_platform_desktop,
+		"With the bgfx renderer, log its numbers to debug.txt for a bug report:\n"
+		"the renderer and GPU at the start, then each minute how many textures,\n"
+		"buffers, programs and uniforms are in use against bgfx's limits, the\n"
+		"frame times, and the shaders and pipelines made while playing; and one\n"
+		"loud line the first time bgfx cannot make one of them. On in the bgfx\n"
+		"tester builds. Read when Chupathingy starts." },
 	{ "display.crt_filter", _config_boolean, "false", "HALO_CRT_FILTER", _environment_set_is_true, _platform_desktop,
 		"Put a CRT look over the picture: scanlines, curvature and a phosphor\n"
 		"mask. Only the bgfx renderer has it for now." },

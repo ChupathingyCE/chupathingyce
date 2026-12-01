@@ -46,6 +46,144 @@ stencil write mask rides in the back stencil's read mask, as bgfx reads it. The 
 #include "menu_files.h"
 #include "text_hires.h"
 #include "ui_overlay_cellwall.h"
+#include "bgfx_telemetry.h"
+#include "build_identity.h"
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+
+/* ---------- the testers' numbers (debug.bgfx_telemetry)
+
+On in the bgfx tester builds (tools/version.py), off elsewhere unless set:
+one line at the start (the build, the renderer, the GPU and its driver, the
+window and how frames are shown), then each minute bgfx's handles in use
+against its limits, the frame times and the shaders and pipelines made in
+that minute (bgfx_telemetry.h counts them), and one loud line the first time
+bgfx cannot make a handle of a kind, with the counts then (game issue #2028:
+the overlay's textures not made on Metal). All of it goes to debug.txt, with
+no addresses and no names but the map's and the GPU's. */
+enum
+{
+	_bg_kind_texture,
+	_bg_kind_frame_buffer,
+	_bg_kind_vertex_buffer,
+	_bg_kind_index_buffer,
+	_bg_kind_dynamic_vertex_buffer,
+	_bg_kind_dynamic_index_buffer,
+	_bg_kind_program,
+	_bg_kind_shader,
+	_bg_kind_uniform,
+	_bg_kind_occlusion_query,
+	NUMBER_OF_BG_KINDS
+};
+
+static const char *const bg_kind_names[NUMBER_OF_BG_KINDS] = { "texture", "frame buffer", "vertex buffer",
+	"index buffer", "dynamic vertex buffer", "dynamic index buffer", "program", "shader", "uniform",
+	"occlusion query" };
+
+#define BG_TELEMETRY_PERIOD 60.0
+
+static struct
+{
+	/* debug.bgfx_telemetry, read when bgfx starts */
+	BOOL on;
+	BOOL started;
+	double next, last_frame;
+	struct bgfx_telemetry_frames frames;
+	/* this minute's: shaders translated (to SPIR-V, and Metal's language on
+	the Mac), Vulkan's pipelines, Metal's libraries and pipelines */
+	struct bgfx_telemetry_compiles shaders, vulkan_pipelines, metal_libraries, metal_pipelines;
+	/* the kinds already logged as not made (bgfx_telemetry_first_failure) */
+	unsigned long failed;
+	/* the map last loaded (bg_map_loaded, under bg_jobs.lock) */
+	char map[64];
+	/* the driver Vulkan names for the GPU it chose (bgfx_vulkan_check.inl) */
+	char driver[200];
+} bg_telemetry;
+
+/* "textures 812/4096, frame buffers ...": bgfx's handles in use (its last
+frame's numbers) against its limits, and the memory it reports */
+static void bg_telemetry_counts(char *text, size_t size)
+{
+	const bgfx_stats_t *stats = bgfx_get_stats();
+	const bgfx_caps_limits_t *limits = &bgfx_get_caps()->limits;
+	int used;
+
+	used = snprintf(text, size, "textures %u/%u, frame buffers %u/%u, vertex buffers %u/%u, index buffers %u/%u, "
+		"dynamic vertex buffers %u/%u, dynamic index buffers %u/%u, programs %u/%u, shaders %u/%u, uniforms %u/%u, "
+		"occlusion queries %u/%u",
+		(unsigned)stats->numTextures, (unsigned)limits->maxTextures, (unsigned)stats->numFrameBuffers,
+		(unsigned)limits->maxFrameBuffers, (unsigned)stats->numVertexBuffers, (unsigned)limits->maxVertexBuffers,
+		(unsigned)stats->numIndexBuffers, (unsigned)limits->maxIndexBuffers, (unsigned)stats->numDynamicVertexBuffers,
+		(unsigned)limits->maxDynamicVertexBuffers, (unsigned)stats->numDynamicIndexBuffers,
+		(unsigned)limits->maxDynamicIndexBuffers, (unsigned)stats->numPrograms, (unsigned)limits->maxPrograms,
+		(unsigned)stats->numShaders, (unsigned)limits->maxShaders, (unsigned)stats->numUniforms,
+		(unsigned)limits->maxUniforms, (unsigned)stats->numOcclusionQueries, (unsigned)limits->maxOcclusionQueries);
+	if (used < 0 || (size_t)used >= size)
+		return;
+	if (stats->textureMemoryUsed > 0 || stats->rtMemoryUsed > 0)
+		used += snprintf(text + used, size - (size_t)used, "; texture memory %lld MB, targets %lld MB",
+			(long long)(stats->textureMemoryUsed >> 20), (long long)(stats->rtMemoryUsed >> 20));
+	if (used > 0 && (size_t)used < size && stats->gpuMemoryMax > 0)
+		snprintf(text + used, size - (size_t)used, "; GPU memory %lld/%lld MB", (long long)(stats->gpuMemoryUsed >> 20),
+			(long long)(stats->gpuMemoryMax >> 20));
+}
+
+/* a handle bgfx did not make (out of handles, most likely): the first of
+its kind logged loudly, with the counts then */
+static void bg_telemetry_failure(int kind)
+{
+	char counts[600];
+
+	if (!bg_telemetry.on || !bgfx_telemetry_first_failure(&bg_telemetry.failed, kind))
+		return;
+	bg_telemetry_counts(counts, sizeof(counts));
+	platform_log("bgfx telemetry: FAILED to make a %s (first time this start; later ones are not logged): %s",
+		bg_kind_names[kind], counts);
+}
+
+#define BG_CHECKED(type, kind) \
+	static inline type bg_checked_##kind(type handle) \
+	{ \
+		if (!BGFX_HANDLE_IS_VALID(handle)) \
+			bg_telemetry_failure(_bg_kind_##kind); \
+		return handle; \
+	}
+BG_CHECKED(bgfx_texture_handle_t, texture)
+BG_CHECKED(bgfx_frame_buffer_handle_t, frame_buffer)
+BG_CHECKED(bgfx_vertex_buffer_handle_t, vertex_buffer)
+BG_CHECKED(bgfx_index_buffer_handle_t, index_buffer)
+BG_CHECKED(bgfx_dynamic_vertex_buffer_handle_t, dynamic_vertex_buffer)
+BG_CHECKED(bgfx_dynamic_index_buffer_handle_t, dynamic_index_buffer)
+BG_CHECKED(bgfx_program_handle_t, program)
+BG_CHECKED(bgfx_shader_handle_t, shader)
+BG_CHECKED(bgfx_uniform_handle_t, uniform)
+BG_CHECKED(bgfx_occlusion_query_handle_t, occlusion_query)
+#undef BG_CHECKED
+
+/* every bgfx_create_ below (and in opensauce_postprocess_bgfx.inl, which
+comes after) goes through the checks (a macro's own name is not expanded
+again, so each calls bgfx's) */
+#define bgfx_create_texture(...) bg_checked_texture(bgfx_create_texture(__VA_ARGS__))
+#define bgfx_create_texture_2d(...) bg_checked_texture(bgfx_create_texture_2d(__VA_ARGS__))
+#define bgfx_create_texture_3d(...) bg_checked_texture(bgfx_create_texture_3d(__VA_ARGS__))
+#define bgfx_create_texture_cube(...) bg_checked_texture(bgfx_create_texture_cube(__VA_ARGS__))
+#define bgfx_create_frame_buffer_from_handles(...) \
+	bg_checked_frame_buffer(bgfx_create_frame_buffer_from_handles(__VA_ARGS__))
+#define bgfx_create_frame_buffer_from_attachment(...) \
+	bg_checked_frame_buffer(bgfx_create_frame_buffer_from_attachment(__VA_ARGS__))
+#define bgfx_create_vertex_buffer(...) bg_checked_vertex_buffer(bgfx_create_vertex_buffer(__VA_ARGS__))
+#define bgfx_create_index_buffer(...) bg_checked_index_buffer(bgfx_create_index_buffer(__VA_ARGS__))
+#define bgfx_create_dynamic_vertex_buffer(...) \
+	bg_checked_dynamic_vertex_buffer(bgfx_create_dynamic_vertex_buffer(__VA_ARGS__))
+#define bgfx_create_dynamic_index_buffer(...) \
+	bg_checked_dynamic_index_buffer(bgfx_create_dynamic_index_buffer(__VA_ARGS__))
+#define bgfx_create_program(...) bg_checked_program(bgfx_create_program(__VA_ARGS__))
+#define bgfx_create_shader(...) bg_checked_shader(bgfx_create_shader(__VA_ARGS__))
+#define bgfx_create_uniform(...) bg_checked_uniform(bgfx_create_uniform(__VA_ARGS__))
+#define bgfx_create_occlusion_query(...) \
+	bg_checked_occlusion_query(bgfx_create_occlusion_query(__VA_ARGS__))
+
 
 /* a 2D copy of width x height from the source's top left (mip level) to the
 destination's (bgfx's texture regions) */
@@ -1358,6 +1496,8 @@ struct bg_shader_job
 	char *code;
 	unsigned long code_size;
 	char what[32];
+	/* the compile's time on its thread (debug.bgfx_telemetry) */
+	double seconds;
 };
 
 struct bg_pair
@@ -1560,9 +1700,12 @@ static void *bg_compiler_thread(void *unused)
 		}
 		else
 		{
+			double start = stats_seconds();
+
 			msl = bg_compile(job->source, job->shader->fragment, job->what, &error, &size);
 			if (msl)
 				bg_cache_write(job->shader->hash, job->shader->uniform_size, msl, size);
+			job->seconds = stats_seconds() - start;
 		}
 #ifdef __APPLE__
 		/* (Metal's compile of the source, kept by Metal: bgfx's of the same
@@ -1751,7 +1894,10 @@ static BOOL bg_shader_ready(struct bg_shader *shader)
 	job = shader->job, shader->job = NULL;
 	pthread_mutex_unlock(&bg_jobs.lock);
 	if (job->source)
+	{
 		bg.account.translated++;
+		bgfx_telemetry_compile(&bg_telemetry.shaders, job->seconds * 1000.0);
+	}
 	if (msl)
 		bg_shader_finish(shader, msl, size, job->what);
 	else
@@ -1879,6 +2025,7 @@ static struct bg_shader *bg_shader_get(const char *glsl, BOOL fragment, int flag
 		free(source);
 		bg.account.translated++;
 		bg.account.translate_seconds += stats_seconds() - start;
+		bgfx_telemetry_compile(&bg_telemetry.shaders, (stats_seconds() - start) * 1000.0);
 		return shader;
 	}
 	bg_shader_queue(shader, source, NULL, 0, what);
@@ -2005,6 +2152,7 @@ static void bg_map_loaded(const char *map)
 	pthread_mutex_lock(&bg_jobs.lock);
 	snprintf(bg_jobs.warm_map, sizeof(bg_jobs.warm_map), "%s", map ? map : "");
 	bg_jobs.warm_pending = TRUE;
+	snprintf(bg_telemetry.map, sizeof(bg_telemetry.map), "%s", map ? map : "");
 	pthread_mutex_unlock(&bg_jobs.lock);
 }
 
@@ -5879,6 +6027,8 @@ struct bgfx_mtl_stats_t
 {
 	uint32_t libraries, pipelines;
 	double library_seconds, pipeline_seconds;
+	/* the slowest single compile of each since it was last set to 0 */
+	double library_slowest, pipeline_slowest;
 };
 extern struct bgfx_mtl_stats_t bgfx_mtl_stats;
 #endif
@@ -6205,6 +6355,93 @@ static BOOL bg_capture_frame(struct bg_target *back_buffer)
 	return TRUE;
 }
 
+/* the start's line (debug.bgfx_telemetry): the build, the renderer and GPU,
+the driver where it is known (Vulkan's name for it; the system's version on
+the Mac, whose Metal driver comes with it), the window and how its frames
+are shown */
+static void bg_telemetry_start(int width, int height)
+{
+	const bgfx_caps_t *caps = bgfx_get_caps();
+	SDL_WindowFlags flags = SDL_GetWindowFlags(bg.window);
+	const char *mode = !(flags & SDL_WINDOW_FULLSCREEN) ? "windowed" :
+		SDL_GetWindowFullscreenMode(bg.window) ? "fullscreen" : "borderless";
+	int present = platform_present_mode();
+	char driver[220];
+
+	bg_telemetry.on = config_boolean("debug.bgfx_telemetry");
+	if (!bg_telemetry.on || bg_telemetry.started)
+		return;
+	bg_telemetry.started = TRUE;
+	snprintf(driver, sizeof(driver), "%s", *bg_telemetry.driver ? bg_telemetry.driver : "not reported");
+#ifdef __APPLE__
+	{
+		char version[64];
+		size_t size = sizeof(version);
+
+		if (sysctlbyname("kern.osproductversion", version, &size, NULL, 0) == 0)
+			snprintf(driver, sizeof(driver), "macOS %.*s's", (int)strnlen(version, sizeof(version)), version);
+	}
+#endif
+	platform_log("bgfx telemetry: %s", build_identity());
+	platform_log("bgfx telemetry: renderer bgfx %s on %s (vendor %04x, device %04x), driver %s",
+		bgfx_get_renderer_name(bgfx_get_renderer_type()), *bgfx_gpu_name ? bgfx_gpu_name : "an unnamed GPU",
+		(unsigned)caps->vendorId, (unsigned)caps->deviceId, driver);
+	platform_log("bgfx telemetry: window %dx%d pixels, %s, display %.2f Hz; present %s, display.max_fps %ld, "
+		"display.interpolation %s", width, height, mode, (double)platform_display_refresh_rate(),
+		present == PLATFORM_PRESENT_IMMEDIATE ? "immediate (V-Sync off)" :
+		present == PLATFORM_PRESENT_ADAPTIVE ? "adaptive (V-Sync, late frames at once)" : "V-Sync",
+		config_integer("display.max_fps"), config_boolean("display.interpolation") ? "on" : "off");
+}
+
+/* each frame (bg_present, after bgfx_frame): its time since the one before,
+and each minute the counts, the frame times and the compiles, which then
+start again */
+static void bg_telemetry_frame(double now)
+{
+	char counts[600], map[64];
+
+	if (!bg_telemetry.on)
+		return;
+	if (bg_telemetry.last_frame > 0.0)
+		bgfx_telemetry_frame(&bg_telemetry.frames, (now - bg_telemetry.last_frame) * 1000.0);
+	bg_telemetry.last_frame = now;
+	if (!bgfx_telemetry_due(now, &bg_telemetry.next, BG_TELEMETRY_PERIOD))
+		return;
+	pthread_mutex_lock(&bg_jobs.lock);
+	snprintf(map, sizeof(map), "%s", *bg_telemetry.map ? bg_telemetry.map : "none yet");
+	pthread_mutex_unlock(&bg_jobs.lock);
+	bg_telemetry_counts(counts, sizeof(counts));
+	platform_log("bgfx telemetry: handles: %s", counts);
+	platform_log("bgfx telemetry: frames: %lu in the last %.0f s on %s, min %.2f avg %.2f p99 %.2f max %.2f ms, "
+		"%lu of %.0f ms or more", bg_telemetry.frames.count, BG_TELEMETRY_PERIOD, map, bg_telemetry.frames.min_ms,
+		bgfx_telemetry_frames_average(&bg_telemetry.frames),
+		bgfx_telemetry_frames_percentile(&bg_telemetry.frames, 99.0), bg_telemetry.frames.max_ms,
+		bg_telemetry.frames.hitches, BGFX_TELEMETRY_HITCH_MS);
+#ifdef __APPLE__
+	/* (the slowest single compiles since the last minute's: the bgfx
+	patch's, started again here; bgfx draws on this thread) */
+	bg_telemetry.metal_libraries.slowest_ms = bgfx_mtl_stats.library_slowest * 1000.0;
+	bg_telemetry.metal_pipelines.slowest_ms = bgfx_mtl_stats.pipeline_slowest * 1000.0;
+	bgfx_mtl_stats.library_slowest = bgfx_mtl_stats.pipeline_slowest = 0.0;
+	platform_log("bgfx telemetry: compiles: %lu shaders %.0f ms (slowest %.1f ms), Metal %lu libraries %.0f ms "
+		"(slowest %.1f ms), %lu pipelines %.0f ms (slowest %.1f ms)", bg_telemetry.shaders.count,
+		bg_telemetry.shaders.total_ms, bg_telemetry.shaders.slowest_ms, bg_telemetry.metal_libraries.count,
+		bg_telemetry.metal_libraries.total_ms, bg_telemetry.metal_libraries.slowest_ms,
+		bg_telemetry.metal_pipelines.count, bg_telemetry.metal_pipelines.total_ms,
+		bg_telemetry.metal_pipelines.slowest_ms);
+#else
+	platform_log("bgfx telemetry: compiles: %lu shaders %.0f ms (slowest %.1f ms), %lu %s pipelines %.0f ms "
+		"(slowest %.1f ms)", bg_telemetry.shaders.count, bg_telemetry.shaders.total_ms,
+		bg_telemetry.shaders.slowest_ms, bg_telemetry.vulkan_pipelines.count, bg_vulkan ? "Vulkan" : "timed",
+		bg_telemetry.vulkan_pipelines.total_ms, bg_telemetry.vulkan_pipelines.slowest_ms);
+#endif
+	bgfx_telemetry_frames_reset(&bg_telemetry.frames);
+	memset(&bg_telemetry.shaders, 0, sizeof(bg_telemetry.shaders));
+	memset(&bg_telemetry.vulkan_pipelines, 0, sizeof(bg_telemetry.vulkan_pipelines));
+	memset(&bg_telemetry.metal_libraries, 0, sizeof(bg_telemetry.metal_libraries));
+	memset(&bg_telemetry.metal_pipelines, 0, sizeof(bg_telemetry.metal_pipelines));
+}
+
 static void bg_present(void)
 {
 	double frame_start, frame_end;
@@ -6292,10 +6529,15 @@ static void bg_present(void)
 		bg.account.pipelines += bgfx_mtl_stats.pipelines - before.pipelines;
 		bg.account.library_seconds += bgfx_mtl_stats.library_seconds - before.library_seconds;
 		bg.account.pipeline_seconds += bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds;
+		bgfx_telemetry_compiles_add(&bg_telemetry.metal_libraries, bgfx_mtl_stats.libraries - before.libraries,
+			(bgfx_mtl_stats.library_seconds - before.library_seconds) * 1000.0, 0.0);
+		bgfx_telemetry_compiles_add(&bg_telemetry.metal_pipelines, bgfx_mtl_stats.pipelines - before.pipelines,
+			(bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds) * 1000.0, 0.0);
 #endif
 	}
 	frame_end = stats_seconds();
 	bg.stat_frame_wait += frame_end - frame_start;
+	bg_telemetry_frame(frame_end);
 	bg.account.frame_seconds += frame_end - frame_start;
 	bg_pipelines_frame_end();
 	if (window)
@@ -6569,6 +6811,7 @@ static void bg_callback_cache_write(bgfx_callback_interface_t *self, uint64_t id
 		if (seconds > bg_pipelines.worst)
 			bg_pipelines.worst = seconds;
 		bg.account.pipeline_seconds += seconds;
+		bgfx_telemetry_compile(&bg_telemetry.vulkan_pipelines, seconds * 1000.0);
 	}
 }
 
@@ -6946,6 +7189,7 @@ static BOOL bg_initialize(void)
 #endif
 	}
 
+	bg_telemetry_start(width, height);
 	glslang_initialize_process();
 	bg_cache_start();
 	{
