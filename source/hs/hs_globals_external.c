@@ -3011,6 +3011,15 @@ typedef char verify_hs_external_global_settable_in_maps_size[
 
 /* ---------- public code */
 
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's developer_mode, as the console or a map's script set it */
+short hs_developer_mode(
+	void)
+{
+	return developer_mode;
+}
+#endif
+
 /* port: whether a map's scripts may set the external global */
 boolean hs_external_global_settable_by_maps(
 	short global_index)
