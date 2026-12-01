@@ -743,10 +743,22 @@ struct rendered_cluster *rendered_cluster_get(
 }
 
 #ifdef HALO_CONSOLE_FILL_SAVERS
-/* (the device's, d3d8_gl.c, or the console renderer's: the sky's draws at
-the cleared depth, and whether it can) */
-void halo_d3d_sky_depth(int on);
+/* (the device's, d3d8_gl.c, or the console renderer's: the scene's draws
+marking the pixels they colour, then the sky's draws on the others; and
+whether it can) */
+enum
+{
+	_sky_late_off,
+	_sky_late_cover,
+	_sky_late_sky
+};
+
+void halo_d3d_sky_late(int phase);
 int halo_d3d_sky_late_supported(void);
+
+/* (render_sky.c: the sky's two parts) */
+void render_sky_lens_flares(void);
+void render_sky_model(void);
 
 /* port: the late sky (render_window), unless HALO_SKY_LATE=0 */
 static boolean render_sky_late_enabled(
@@ -808,21 +820,29 @@ static void render_window(
 	{
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		/* port: the sky drawn after the opaque scene (the objects and the
-		structure's lightmaps, which cover every pixel they colour and write
-		its depth), colouring only the pixels still at the cleared depth
-		(halo_d3d_sky_depth). Drawn first without depth, as the Xbox drew it,
-		its blended layers were shaded under the whole scene, one to two
+		structure's lightmaps, which cover every pixel they colour),
+		colouring only the pixels the scene left uncoloured: the device
+		marks the ones it colours as they are drawn (halo_d3d_sky_late; not
+		by depth: far terrain at the far plane's edge leaves the cleared 1
+		too). Drawn first without depth, as the Xbox drew it, its blended
+		layers were shaded under the whole scene, one to two
 		screens of pixels a frame outdoors. The passes between its two places
 		colour no pixel the sky is seen on, so every pixel ends as before; its
-		lens flares are queued before the flare tests either way. Mirrors (the
-		secondary target), and a renderer without the depth hook, draw it
+		lens flares are still queued in its first place, before
+		lights_preprocess_scene submits the frame's (render_sky_lens_flares). Mirrors (the
+		secondary target), and a renderer without the hook, draw it
 		first. HALO_SKY_LATE=0: first, as before */
 		boolean sky_late = render_sky_late_enabled() && rasterizer_target == _render_target_primary;
 #endif
 
 		build_sprite_prepare_for_window();
 #ifdef HALO_CONSOLE_FILL_SAVERS
-		if (!sky_late)
+		if (sky_late)
+		{
+			render_sky_lens_flares();
+			halo_d3d_sky_late(_sky_late_cover);
+		}
+		else
 #endif
 		render_sky();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
@@ -841,9 +861,9 @@ static void render_window(
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		if (sky_late)
 		{
-			halo_d3d_sky_depth(TRUE);
-			render_sky();
-			halo_d3d_sky_depth(FALSE);
+			halo_d3d_sky_late(_sky_late_sky);
+			render_sky_model();
+			halo_d3d_sky_late(_sky_late_off);
 		}
 #endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_lens_flares);

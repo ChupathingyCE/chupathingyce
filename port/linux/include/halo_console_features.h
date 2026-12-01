@@ -377,13 +377,15 @@ HALO_CONSOLE_COLLISION_CACHES
 	in. From Lord BirchWood's Vita port
 HALO_CONSOLE_FILL_SAVERS
 	fewer pixels shaded for the same picture, on a GPU whose fill sets the
-	frame rate: the sky drawn right after the opaque scene, at the depth
-	the window was cleared to, so only the pixels nothing covers are shaded
-	(render_window, source/render/render.c, #1555). The renderer draws it
-	so (halo_d3d_sky_depth and halo_d3d_sky_late_supported: the OpenGL
-	renderer's in port/linux/src/d3d8_gl.c, or the port's own); without it,
-	and in mirrors, the sky is drawn first as before. The consoles on the
-	OpenGL layer; the desktop builds draw the sky first until they opt in.
+	frame rate: the sky drawn right after the opaque scene, only on the
+	pixels the scene left uncoloured (a stencil bit the game doesn't use
+	marks the ones it colours), so only the pixels nothing covers are
+	shaded (render_window, source/render/render.c, #1555). The renderer
+	draws it so (halo_d3d_sky_late and halo_d3d_sky_late_supported: the
+	OpenGL renderer's in port/linux/src/d3d8_gl.c, or the port's own);
+	without it, and in mirrors, the sky is drawn first as before. The
+	consoles on the OpenGL layer; the desktop builds draw the sky first
+	until they opt in.
 	From Lord BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or

@@ -4626,18 +4626,38 @@ static GLenum blend_equation(DWORD operation)
 }
 
 #ifdef HALO_CONSOLE_FILL_SAVERS
-/* the sky drawn after the opaque scene (render_window, render.c): while on,
-the draws test depth, less or equal, without writing it, at the depth the
-window was cleared to (1: the depth range made that one value), so they
-colour only the pixels nothing opaque has covered, the ones the sky's own
-draws, without depth, would have been seen on. Applied after the draw's
-own states, which for the sky say no depth test. From Lord BirchWood's Vita
-port (its GXM device has its own) */
-static BOOL device_sky_depth;
-
-void halo_d3d_sky_depth(int on)
+/* the sky drawn after the opaque scene (render_window, render.c), on the
+pixels nothing in that scene coloured, the ones the sky's own draws,
+drawn first without depth, would have been seen on. A pixel's depth can't
+tell those apart: far terrain at the far plane's edge writes the cleared
+depth (1, the depth buffer's last step) as well, and a sky tested at that
+depth drew over it (d40's distant ridge). So a stencil bit the game never
+uses marks them: while the scene is drawn (HALO_SKY_LATE_COVER), every
+draw that writes colour sets it on each pixel it passes on, along with the
+game's own stencil writes; the sky (HALO_SKY_LATE_SKY) is then drawn where
+it is still clear. The window's clear (rasterizer_set_target) clears the
+stencil with the depth, to 0. Applied after the draw's own states. From
+Lord BirchWood's Vita port (its GXM device has its own) */
+enum
 {
-	device_sky_depth = on != 0;
+	HALO_SKY_LATE_OFF,
+	HALO_SKY_LATE_COVER,
+	HALO_SKY_LATE_SKY
+};
+
+/* (the game's stencil masks are 1 and 3: rasterizer_set_stencil_mode) */
+#define SKY_COVERED_STENCIL_BIT 0x80u
+
+static int device_sky_late;
+/* the depth and stencil surface the scene is drawn into (others: the
+draws as they are) */
+static const D3DSurface *device_sky_surface;
+
+void halo_d3d_sky_late(int phase)
+{
+	device_sky_late = phase;
+	if (phase == HALO_SKY_LATE_COVER)
+		device_sky_surface = device.depth_stencil;
 }
 
 /* (this OpenGL renderer's draws only: the bgfx and native renderers draw
@@ -4653,6 +4673,24 @@ int halo_d3d_sky_late_supported(void)
 		return 0;
 #endif
 	return 1;
+}
+
+/* whether a stencil test passes on a stencil of 0, the cleared one the sky
+drawn first met: (reference & mask) compared with 0 */
+static BOOL stencil_passes_on_clear(GLenum function, GLuint reference, GLuint mask)
+{
+	GLuint value = reference & mask;
+
+	switch (function)
+	{
+	case GL_EQUAL:
+	case GL_LEQUAL: return value == 0;
+	case GL_NOTEQUAL:
+	case GL_GREATER: return value != 0;
+	case GL_GEQUAL:
+	case GL_ALWAYS: return TRUE;
+	default: return FALSE;
+	}
 }
 #endif
 
@@ -4688,14 +4726,6 @@ static void apply_raster_state(BOOL has_depth)
 	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, scissor[2] > 0 && scissor[3] > 0);
 	depth_range[0] = device.viewport.MinZ;
 	depth_range[1] = device.viewport.MaxZ;
-#ifdef HALO_CONSOLE_FILL_SAVERS
-	if (device_sky_depth && has_depth)
-	{
-		depth_range[0] = 1.0f;
-		depth_range[1] = 1.0f;
-		depth_test = TRUE;
-	}
-#endif
 	if (memcmp(gl_state.depth_range, depth_range, sizeof(depth_range)))
 	{
 		memcpy(gl_state.depth_range, depth_range, sizeof(depth_range));
@@ -4707,10 +4737,6 @@ static void apply_raster_state(BOOL has_depth)
 	{
 		GLenum function = rs[D3DRS_ZFUNC] ? (GLenum)rs[D3DRS_ZFUNC] : GL_NEVER;
 
-#ifdef HALO_CONSOLE_FILL_SAVERS
-		if (device_sky_depth)
-			function = GL_LEQUAL;
-#endif
 		if (gl_state.depth_function != function)
 		{
 			gl_state.depth_function = function;
@@ -4719,10 +4745,6 @@ static void apply_raster_state(BOOL has_depth)
 	}
 	{
 		unsigned char mask = depth_test && rs[D3DRS_ZWRITEENABLE] ? 1 : 0;
-#ifdef HALO_CONSOLE_FILL_SAVERS
-		if (device_sky_depth)
-			mask = 0;
-#endif
 
 		if (gl_state.depth_mask != mask)
 		{
@@ -4731,6 +4753,76 @@ static void apply_raster_state(BOOL has_depth)
 		}
 	}
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	{
+		BOOL stencil = has_depth && rs[D3DRS_STENCILENABLE];
+		GLenum function = GL_ALWAYS;
+		GLuint reference = 0, value_mask = 0, write_mask = 0;
+		GLenum operations[3] = {GL_KEEP, GL_KEEP, GL_KEEP};
+
+		if (stencil)
+		{
+			function = rs[D3DRS_STENCILFUNC] ? (GLenum)rs[D3DRS_STENCILFUNC] : GL_NEVER;
+			reference = rs[D3DRS_STENCILREF];
+			value_mask = rs[D3DRS_STENCILMASK];
+			operations[0] = stencil_operation(rs[D3DRS_STENCILFAIL]);
+			operations[1] = stencil_operation(rs[D3DRS_STENCILZFAIL]);
+			operations[2] = stencil_operation(rs[D3DRS_STENCILPASS]);
+			write_mask = rs[D3DRS_STENCILWRITEMASK];
+		}
+		if (device_sky_late != HALO_SKY_LATE_OFF && has_depth && device.depth_stencil == device_sky_surface)
+		{
+			if (device_sky_late == HALO_SKY_LATE_SKY)
+			{
+				/* the sky: on the pixels not covered, if its own test
+				passed on the cleared stencil it was drawn first on */
+				function = !stencil || stencil_passes_on_clear(function, reference, value_mask) ? GL_EQUAL : GL_NEVER;
+				reference = 0;
+				value_mask = SKY_COVERED_STENCIL_BIT;
+				operations[0] = operations[1] = operations[2] = GL_KEEP;
+				write_mask = 0;
+				stencil = TRUE;
+			}
+			else if (write && operations[0] == GL_KEEP && operations[1] == GL_KEEP &&
+				(operations[2] == GL_KEEP || operations[2] == GL_REPLACE))
+			{
+				/* the scene: the bit set where the draw passes, with the
+				game's own stencil written as it says (its modes keep the
+				stencil on a failed test, and keep or replace it on a
+				passing one) */
+				if (operations[2] == GL_KEEP)
+					write_mask = 0;
+				value_mask &= ~SKY_COVERED_STENCIL_BIT;
+				reference = (reference & ~SKY_COVERED_STENCIL_BIT) | SKY_COVERED_STENCIL_BIT;
+				write_mask = (write_mask & ~SKY_COVERED_STENCIL_BIT) | SKY_COVERED_STENCIL_BIT;
+				operations[2] = GL_REPLACE;
+				stencil = TRUE;
+			}
+		}
+		state_enable(&gl_state.stencil_test, GL_STENCIL_TEST, stencil);
+		if (stencil)
+		{
+			if (gl_state.stencil_function != function || gl_state.stencil_reference != (GLint)reference ||
+				gl_state.stencil_value_mask != value_mask)
+			{
+				gl_state.stencil_function = function;
+				gl_state.stencil_reference = (GLint)reference;
+				gl_state.stencil_value_mask = value_mask;
+				glStencilFunc(function, (GLint)reference, value_mask);
+			}
+			if (memcmp(gl_state.stencil_operations, operations, sizeof(operations)))
+			{
+				memcpy(gl_state.stencil_operations, operations, sizeof(operations));
+				glStencilOp(operations[0], operations[1], operations[2]);
+			}
+			if (gl_state.stencil_write_mask != write_mask)
+			{
+				gl_state.stencil_write_mask = write_mask;
+				glStencilMask(write_mask);
+			}
+		}
+	}
+#else
 	state_enable(&gl_state.stencil_test, GL_STENCIL_TEST, has_depth && rs[D3DRS_STENCILENABLE]);
 	if (has_depth && rs[D3DRS_STENCILENABLE])
 	{
@@ -4759,6 +4851,7 @@ static void apply_raster_state(BOOL has_depth)
 			glStencilMask(rs[D3DRS_STENCILWRITEMASK]);
 		}
 	}
+#endif
 
 	state_enable(&gl_state.blend, GL_BLEND, rs[D3DRS_ALPHABLENDENABLE] != 0);
 	if (rs[D3DRS_ALPHABLENDENABLE])
