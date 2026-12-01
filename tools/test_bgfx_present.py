@@ -79,7 +79,7 @@ def test_draws_past_transient_room_get_their_own_buffers():
 	# (immediate vertices copied, a stream's converted, as the transient path's)
 	assert "memcpy(memory->data, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);" in draw
 	assert "bg_vertices_convert(memory->data, declaration, first, vertex_count);" in draw
-	assert "bg_indices(type, indices, indices ? index_count : vertex_count, rebase, (WORD *)memory->data);" in draw
+	assert "bg_draw_indices(type, wire, indices, indices ? index_count : vertex_count, rebase, (WORD *)memory->data);" in draw
 	# (set in the transient ones' place, and let go after the submit)
 	assert "bgfx_set_vertex_buffer(0, own_vertices, 0, (uint32_t)vertex_count);" in draw
 	assert "bgfx_set_index_buffer(own_indices, 0, (uint32_t)generated);" in draw
