@@ -345,6 +345,7 @@ area      tools/test_virtual_keyboard_input.py
 security  tools/test_voice.py
 area      tools/test_vote_notice.py
 area      tools/test_vrr.py
+area      tools/test_window_sizes.py port/linux/src/sdl_platform.c
 security  tools/test_workshop_list.py
 area      tools/test_workshop_offer_title.py
 area      tools/test_workshop_play_history.py
