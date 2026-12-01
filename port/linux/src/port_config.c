@@ -2389,9 +2389,18 @@ static const struct config_setting config_settings[] =
 	{ "debug.gpu_stats", _config_boolean, "false", "HALO_GPU_STATS", _environment_set_is_true, _platform_all,
 		"Log the renderer's draw counts once a second." },
 	{ "debug.gpu_trace_frame", _config_integer, "-1", "HALO_GPU_TRACE", _environment_value, _platform_all,
-		"Log every draw of this frame. -1 for none." },
+		"Log every draw of this frame (OpenGL), and write its draw list\n"
+		"(OpenGL and bgfx, as debug.gpu_draw_list's). -1 for none." },
 	{ "debug.gpu_trace_constants", _config_boolean, "false", "HALO_GPU_TRACE_CONSTANTS", _environment_set_is_true, _platform_all,
 		"With debug.gpu_trace_frame, also log the vertex shader constants." },
+	{ "debug.gpu_draw_list", _config_boolean, "false", "HALO_GPU_DRAW_LIST", _environment_set_is_true, _platform_all,
+		"The console's draw_list command: the next frame's draws, one line each\n"
+		"with its shaders, textures, states, primitives and whether it was\n"
+		"drawn, to logs/draw-list-<name>.txt. OpenGL and bgfx write the same\n"
+		"form: tools/draw_hash.py lists compares two." },
+	{ "debug.gpu_capture", _config_boolean, "false", "HALO_GPU_CAPTURE", _environment_set_is_true, _platform_all,
+		"With bgfx on Metal, a draw list's frame is also captured for Xcode\n"
+		"(a .gputrace beside it). Start the game with MTL_CAPTURE_ENABLED=1." },
 #ifndef HALO_CONSOLE_NO_DRAW_HASH
 	{ "debug.draw_hash", _config_boolean, "false", "HALO_DRAW_HASH", _environment_value, _platform_all,
 		"Log a hash of everything the renderer is given each frame (the draws in\n"
@@ -2406,9 +2415,11 @@ static const struct config_setting config_settings[] =
 		"tick of a map, with its parts' hashes. -1 for none." },
 #endif
 	{ "debug.gpu_skip_vertex_shaders", _config_string, "\"\"", "HALO_GPU_SKIP_VS", _environment_value, _platform_all,
-		"Ids of vertex shaders not to draw with, separated by commas." },
+		"Ids of vertex shaders not to draw with, separated by commas (OpenGL\n"
+		"and bgfx)." },
 	{ "debug.gpu_dump_shaders", _config_string, "\"\"", "HALO_GPU_DUMP_SHADERS", _environment_value, _platform_all,
-		"A folder to write the generated GLSL to. Leave it empty for none." },
+		"A folder to write the generated GLSL to (bgfx: also as rewritten for\n"
+		"its compiler, and Metal's source). Leave it empty for none." },
 	{ "debug.gpu_debug_expression", _config_string, "\"\"", "HALO_GPU_DEBUG_EXPR", _environment_value, _platform_all,
 		"A GLSL expression every pixel shader shows instead of its result." },
 	{ "debug.gpu_debug_texture0", _config_boolean, "false", "HALO_GPU_DEBUG_T0", _environment_set_is_true, _platform_all,
