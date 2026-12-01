@@ -120,14 +120,10 @@ def test_table_appends_the_skulls_last():
     assert "short const hs_external_global_count = 443 + 14 + HS_EXTERNAL_GLOBAL_MCC_COUNT;" in text
     assert "short const hs_external_global_count = 443 + HS_EXTERNAL_GLOBAL_MCC_COUNT;" in text
     assert "#define HS_EXTERNAL_GLOBAL_MCC_COUNT MCC_SKULL_COUNT" in text
-    # one may-a-map-set-it row per skull, FALSE: an MCC map's permission comes
-    # from mcc_campaign_global_settable, no other map names them
-    start = text.index("hs_external_global_settable_in_maps[]=")
-    end = text.index("\n};", start)
-    rows = text[start:end]
-    mcc = rows[rows.index("MCC's skulls"):]
-    assert len(re.findall(r"\bFALSE\b", mcc)) == 29
-    assert "TRUE" not in mcc
+    # a map's scripts may set them (none is in the globals no map may set)
+    start = text.index("hs_external_globals_denied_to_maps[]=")
+    denied = text[start:text.index("\n};", start)]
+    assert "skull" not in denied
     assert "mcc_skull_global(name)" in CAMPAIGN_C.read_text()
 
 
