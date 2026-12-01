@@ -3465,6 +3465,11 @@ boolean hs_parse_if(
 	return result;
 }
 
+/* port: cond is the compiler's alone, as in Halo PC and Custom Edition (whose
+cond has no evaluator either): it is rebuilt here as a chain of ifs, one for
+each clause in order, its body a begin, and a last value of none (0, false)
+of the cond's type when no test is true. A compiled map's scripts hold those
+ifs and never a cond call (tools/harness/tests/test_hs_cond.py) */
 boolean hs_parse_cond(
 	short function_index,
 	long expression_index)

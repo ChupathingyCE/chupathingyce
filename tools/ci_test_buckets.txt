@@ -32,6 +32,7 @@ area      tools/harness/tests/test_elevator_prediction.py
 area      tools/harness/tests/test_fmod_fraction.py
 area      tools/harness/tests/test_gamepad_taps.py
 area      tools/harness/tests/test_host_client_timeout.py
+area      tools/harness/tests/test_hs_cond.py
 area      tools/harness/tests/test_hs_deleted_objects.py
 area      tools/harness/tests/test_hs_object_cast.py
 area      tools/harness/tests/test_hud_hires_mcc.py
