@@ -1,0 +1,55 @@
+# The "ready to merge" label queues a pull request: when someone with write
+# access to this repository adds it, the pull request goes into the merge
+# queue (auto-merge), which merges it once the required checks pass on top
+# of the latest main. Taking the label off takes it back out.
+# It uses the MERGE_TOKEN secret (a fine-grained token with Contents and Pull
+# requests: read and write on this repository), because merges started with
+# GITHUB_TOKEN don't start the builds that follow a merge. Without the
+# secret, the job does nothing.
+name: ready to merge
+
+on:
+  # (pull_request_target: forks' pull requests can be labeled too; nothing
+  # from the pull request is checked out or run)
+  pull_request_target:
+    types: [labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: ready-to-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  queue:
+    if: github.event.label.name == 'ready to merge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Queue or unqueue
+        env:
+          GH_TOKEN: ${{ secrets.MERGE_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action }}
+          WHO: ${{ github.event.sender.login }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::notice::MERGE_TOKEN isn't set, so the label does nothing yet."
+            exit 0
+          fi
+          # only people who could merge it themselves
+          role=$(gh api "repos/$REPO/collaborators/$WHO/permission" --jq .permission)
+          case "$role" in
+            admin|maintain|write) ;;
+            *) echo "::notice::$WHO ($role) can't queue pull requests; label left as is."; exit 0 ;;
+          esac
+          if [ "$ACTION" = labeled ]; then
+            gh pr merge "$PR" -R "$REPO" --auto --merge --match-head-commit "$HEAD"
+            echo "#$PR queued by $WHO at ${HEAD:0:9}"
+          else
+            gh pr merge "$PR" -R "$REPO" --disable-auto || true
+            echo "#$PR taken out of the queue by $WHO"
+          fi
