@@ -308,13 +308,60 @@ def test_plan_falls_back_to_tier_b_when_github_does_not_answer(fake_gh):
     assert running(outputs) == sorted(TIER_B)
 
 
-def ci_ok(needs: dict, run, event: str) -> bool:
+def ci_ok(needs: dict, run, event: str, gh: Path = None) -> bool:
     import json
     environment = {**os.environ, "NEEDS": json.dumps({name: {"result": result} for name, result in needs.items()}),
                    "RUN": run if isinstance(run, str) else json.dumps({job: job in run for job in TIER_C}),
-                   "TIER": "", "EVENT": event}
+                   "TIER": "", "EVENT": event, "REPOSITORY": "ChupathingyCE/chupathingyce", "RUN_ID": "42",
+                   "ATTEMPT": "1"}
+    if gh:
+        environment["PATH"] = f"{gh}:{os.environ['PATH']}"
     return subprocess.run(["bash", "-e", "-c", job_script("ci-ok")], capture_output=True, text=True,
                           env=environment).returncode == 0
+
+
+@pytest.fixture
+def fake_jobs(tmp_path):
+    """a gh that lists run 42's canceled jobs with no runner (file jobs:
+    id and name a line) and answers each one's annotation (file annotation)"""
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    gh = folder / "gh"
+    gh.write_text(f"""#!/bin/sh
+echo "$*" >> {tmp_path}/calls
+case "$*" in
+  *"/runs/42/attempts/1/jobs"*) cat {tmp_path}/jobs ;;
+  *"/check-runs/"*"/annotations"*) cat {tmp_path}/annotation ;;
+  *) exit 1 ;;
+esac
+""")
+    gh.chmod(0o755)
+    (tmp_path / "jobs").write_text("7 macos\n8 windows\n")
+    (tmp_path / "annotation").write_text("The job was not acquired by Runner of type hosted even after multiple attempts\n")
+    return tmp_path
+
+
+@pytest.mark.skipif(subprocess.run(["sh", "-c", "command -v jq"], capture_output=True).returncode != 0,
+                    reason="no jq")
+def test_ci_ok_passes_a_platform_no_runner_took(fake_jobs):
+    gh = fake_jobs / "bin"
+    queue = {job: "success" for job in TIER_B}
+    # (the merge queue and a pull request: macOS, or macOS and Windows, never had a runner)
+    assert ci_ok(needs("skipped", **{**queue, "macos": "cancelled"}), TIER_B, "merge_group", gh)
+    assert ci_ok(needs("skipped", **{**queue, "macos": "cancelled", "windows": "cancelled"}), TIER_B, "merge_group", gh)
+    assert ci_ok(needs("skipped", macos="cancelled"), ["macos"], "pull_request", gh)
+    # (main's push and a release's run stay strict)
+    assert not ci_ok(needs("success", macos="cancelled"), TIER_C, "push", gh)
+    assert not ci_ok(needs("success", info="success", macos="cancelled"), TIER_C, "workflow_dispatch", gh)
+    # (a real failure beside it, or linux's tests canceled, still fail)
+    assert not ci_ok(needs("skipped", **{**queue, "macos": "cancelled", "windows": "failure"}), TIER_B,
+                     "merge_group", gh)
+    assert not ci_ok(needs("skipped", **{**queue, "macos": "cancelled", "linux_tests": "cancelled"}), TIER_B,
+                     "merge_group", gh)
+    # (a job that had a runner, and a cancel for another reason: a newer push, a person)
+    assert not ci_ok(needs("skipped", **{**queue, "android64": "cancelled"}), TIER_B, "merge_group", gh)
+    (fake_jobs / "annotation").write_text("Canceling since a higher priority waiting request exists\n")
+    assert not ci_ok(needs("skipped", **{**queue, "macos": "cancelled"}), TIER_B, "merge_group", gh)
 
 
 def needs(platforms: str, **changes) -> dict:

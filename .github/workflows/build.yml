@@ -2034,6 +2034,12 @@ jobs:
     # workflow_dispatch, as its job allows (continue-on-error). A release's
     # run is also checked job by job before anything ships
     # (ChupathingyCE/command, tools/public_build.py).
+    # A platform job (not linux, its tests or the x64 server) that GitHub
+    # canceled because no runner took it ("was not acquired by Runner": its
+    # annotation, as rerun-unacquired.yml reads it) on a pull request or in
+    # the merge queue passes with a warning naming it: nothing of the change
+    # failed, and main's push builds a platform the queue did not pass (the
+    # plan job). Any other cancel or failure still fails.
     # (always(), not !cancelled(): a canceled run must report ci-ok as
     # failed, since a required check that is skipped counts as passed and
     # would let the merge queue merge; a canceled job fails the jq below)
@@ -2042,6 +2048,9 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
     steps:
       - name: Every job that had to run passed
         env:
@@ -2049,18 +2058,44 @@ jobs:
           TIER: ${{ needs.plan.outputs.tier }}
           RUN: ${{ needs.plan.outputs.run || '{}' }}
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
         run: |
+          set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           echo "tier: ${TIER:-unknown}; $RUN"
-          jq -e --argjson run "$RUN" --arg event "$EVENT" '
-            to_entries | all(
+          # (the jobs that did not do what the plan gave them)
+          failed=$(jq -r --argjson run "$RUN" --arg event "$EVENT" '
+            to_entries[] | select((
                 ((.key | gsub("-"; "_")) as $job
                  | if ($run | has($job)) and ($run[$job] | not)
                    then .value.result == "skipped"
                    else .value.result == "success" end)
                 or (.key == "info" and $event != "workflow_dispatch" and .value.result == "skipped")
-                or (.key == "freebsd64" and $event == "workflow_dispatch" and .value.result == "failure"))' \
-            <<< "$NEEDS" > /dev/null
+                or (.key == "freebsd64" and $event == "workflow_dispatch" and .value.result == "failure")) | not)
+            | "\(.key) \(.value.result)"' <<< "$NEEDS")
+          [ -z "$failed" ] && exit 0
+          echo "$failed"
+          case "$EVENT" in pull_request | merge_group) ;; *) exit 1 ;; esac
+          # (only canceled platform jobs, each with no runner)
+          while read -r job result; do
+            case "$job:$result" in
+              linux64:cancelled | freebsd64:cancelled | windows:cancelled | windows64:cancelled | \
+              macos:cancelled | android64:cancelled | server-windows:cancelled) ;;
+              *) exit 1 ;;
+            esac
+          done <<< "$failed"
+          unacquired=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | "\(.id) \(.name)"')
+          while read -r job _; do
+            id=$(awk -v job="$job" '$2 == job { print $1 }' <<< "$unacquired")
+            [ -n "$id" ] || { echo "$job: canceled, but it had a runner"; exit 1; }
+            why=$(gh api "repos/$REPOSITORY/check-runs/$id/annotations" --jq '.[].message')
+            grep -q "was not acquired by Runner" <<< "$why" || { echo "$job: canceled: $why"; exit 1; }
+            echo "::warning::$job: no runner; main's push builds it"
+          done <<< "$failed"
 
   cache-prune:
     # After a push to main, once its jobs have saved their caches: main's
