@@ -809,6 +809,43 @@ static short console_later_count;
 static long console_later_frames;
 #endif
 
+/* port: one line of init.txt, without its end, which is "\r\n", '\n' or a
+lone '\r' (a classic Mac file's: fgets split only at '\n', so such a file
+was one line and only its first command ran); FALSE at the file's end. A
+line too long for the buffer is read to its end and *too_long set, rather
+than split into two commands */
+static boolean console_read_init_line(
+	FILE *file,
+	char *buffer,
+	short size,
+	boolean *too_long)
+{
+	int character = fgetc(file);
+	short length = 0;
+
+	if (character == EOF)
+		return FALSE;
+
+	*too_long = FALSE;
+	while (character != EOF && character != '\n' && character != '\r')
+	{
+		if (length < size - 1)
+			buffer[length++] = (char)character;
+		else
+			*too_long = TRUE;
+		character = fgetc(file);
+	}
+	if (character == '\r')
+	{
+		character = fgetc(file);
+		if (character != '\n' && character != EOF)
+			ungetc(character, file);
+	}
+	buffer[length] = '\0';
+
+	return TRUE;
+}
+
 void console_startup(
 	void)
 {
@@ -827,9 +864,16 @@ void console_startup(
 
 	if (file)
 	{
-		while (fgets(buffer, NUMBEROF(buffer)-1, file))
+		boolean too_long;
+
+		while (console_read_init_line(file, buffer, NUMBEROF(buffer), &too_long))
 		{
-			strtok(buffer, "\r\n\t");
+			if (too_long)
+			{
+				error(_error_log, "init: line too long, ignored: %.40s...", buffer);
+				continue;
+			}
+			strtok(buffer, "\t");
 #ifndef CONSOLE_PERSISTENT_HISTORY
 			/* (port: on the desktop, where the history is the player's own
 			commands kept across restarts, init.txt's lines stay out of it) */

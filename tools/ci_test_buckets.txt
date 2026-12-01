@@ -36,6 +36,7 @@ area      tools/harness/tests/test_hs_deleted_objects.py
 area      tools/harness/tests/test_hs_object_cast.py
 area      tools/harness/tests/test_hud_hires_mcc.py
 area      tools/harness/tests/test_hud_hires_mcc_units.py
+area      tools/harness/tests/test_init_txt_lines.py
 area      tools/harness/tests/test_join_lock.py
 area      tools/harness/tests/test_joiner_record_names.py
 area      tools/harness/tests/test_late_join_hold.py
