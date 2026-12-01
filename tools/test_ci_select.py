@@ -110,16 +110,16 @@ def test_a_changed_bucket_line_runs_that_test():
 def test_a_test_in_no_list_reaches_no_other_test():
     orphan = 'C = "port/linux/tests/orphan_test.c"\nSOURCE = "source/c/lonely.c"\n'
     files = dict(FILES, **{"tools/test_orphan.py": orphan,
-                           "port/linux/tests/orphan_test.c": "", "source/c/lonely.c": "",
-                           "port/linux/tests/lonely_test.c": ""})
+                           "port/linux/tests/orphan_test.c": "", "source/c/lonely.c": ""})
     def picked(*names):
         return set(ci.select("pull_request", [{"filename": name} for name in names], repo=fake(files),
                              buckets=BUCKETS, tests=TESTS))
-    assert picked("tools/test_orphan.py", "port/linux/tests/orphan_test.c") == ALWAYS
-    # (the code it tests is still a file no test names, and so is a _test.c
-    # whose test is not there: every test)
-    assert picked("tools/test_orphan.py", "source/c/lonely.c") == set(TESTS) - {"tools/test_maps.py"}
-    assert picked("port/linux/tests/lonely_test.c") == set(TESTS) - {"tools/test_maps.py"}
+    assert picked("tools/test_orphan.py") == ALWAYS
+    # (its C files and the code it tests are still files no test names:
+    # another test may build them by a name it makes)
+    every = set(TESTS) - {"tools/test_maps.py"}
+    assert picked("tools/test_orphan.py", "port/linux/tests/orphan_test.c") == every
+    assert picked("tools/test_orphan.py", "source/c/lonely.c") == every
 
 
 def test_a_test_added_with_its_own_c_file_runs_alone():

@@ -31,8 +31,8 @@ merge, never after a release. Some files change how every test runs (this
 script, the workflow, the harness's shared parts, the prefix header): a
 pull request that changes one runs them all too. A changed test runs
 itself (with the core ones): a line added to a test list or changed in the
-buckets file runs that test, and a test file in no list, and the files it
-names, reach no other test.
+buckets file runs that test, and a test file in no list reaches no other
+test.
 
     python3 tools/ci_select_tests.py --event pull_request --changed changed.json
     python3 tools/ci_select_tests.py --event push
@@ -111,7 +111,6 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
 IMPORT = re.compile(r"^\s*(?:from\s+(tools\.)?([A-Za-z_0-9]+)(?:\.[A-Za-z_0-9.]+)?\s+import\s+([A-Za-z_0-9, ()]+)"
                     r"|import\s+(tools\.)?([A-Za-z_0-9]+))", re.M)
 TEST_FILE = re.compile(r"^tools/(?:harness/tests/)?test_[A-Za-z0-9_]+\.py$")
-TEST_SUPPORT = re.compile(r"(?:^|/)tests?/([A-Za-z0-9_]+)_test\.[ch]$")
 C_SUFFIXES = (".c", ".h", ".inl", ".inc", ".cpp", ".hpp", ".cc", ".m", ".mm")
 
 
@@ -312,14 +311,6 @@ def added_to_lists(entries):
     return added
 
 
-def unlisted_tests_file(repo, name, tests):
-    """whether name is a test's own C file (tests/<unit>_test.c) whose test,
-    tools/test_<unit>.py, is in no list"""
-    match = TEST_SUPPORT.search(name)
-    test = match and f"tools/test_{match.group(1)}.py"
-    return bool(test) and test in repo.set and test not in tests
-
-
 def select(event, entries=None, repo=None, buckets=None, tests=None, explain=None):
     """{test: why} for the run: every core, area and security test unless a
     pull request's files say fewer"""
@@ -365,12 +356,12 @@ def select(event, entries=None, repo=None, buckets=None, tests=None, explain=Non
     # (a file no test names: no one can say which tests it reaches, so all of
     # them run; documentation that no test reads reaches none)
     # (named: itself, or a file that includes or imports it, however deep)
-    # (a test file in no list, and its own <name>_test.c: nothing runs them,
-    # so they reach no test)
+    # (a test file in no list: nothing runs it, so it reaches no test. Its
+    # C files still count as files: another test may build them by a name
+    # it makes, as test_c_units.py does)
     unclaimed = [name for name in changed
                  if not name.endswith(".md") and not name.startswith("docs/")
-                 and not TEST_FILE.match(name) and not unlisted_tests_file(repo, name, tests)
-                 and not (repo.affected([name]) & claimed)]
+                 and not TEST_FILE.match(name) and not (repo.affected([name]) & claimed)]
     if unclaimed:
         note(f"::notice::no test's paths name {', '.join(unclaimed[:5])}"
              f"{' and more' if len(unclaimed) > 5 else ''}: every test runs")
