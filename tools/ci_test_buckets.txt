@@ -286,6 +286,7 @@ area      tools/test_powerup_bounds.py
 area      tools/test_present_back_buffer.py
 area      tools/test_preview_cache.py
 area      tools/test_prompt_schemes.py
+area      tools/test_prompt_sizes.py port/linux/game/menu_tags.c port/linux/src/ui_overlay.h port/linux/game/browser_screen.c port/linux/game/lobby_screen.c port/linux/game/profile_screen.c
 area      tools/test_ragdolls.py
 security  tools/test_rename_stub.py
 area      tools/test_rendered_lights_storage.py
