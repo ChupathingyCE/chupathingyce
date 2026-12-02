@@ -4359,10 +4359,51 @@ static unsigned char bg_opensauce_model_prepare(void)
 	return features;
 }
 
+/* an environment shader's lightmap draw from a BSP's directional lightmaps
+(xgpu_opensauce_lightmap: their three textures at BG_OPENSAUCE_STAGE, the
+bump map's scale in os_model's first row): its key's bits, 0 for none */
+static unsigned char bg_opensauce_lightmap_prepare(void)
+{
+	const struct opensauce_model_draw *draw = &xgpu_opensauce_lightmap.draw;
+	int texture;
+
+	if (!xgpu_opensauce_lightmap.active || xgpu_opensauce_model.active)
+		return 0;
+	for (texture = 0; texture < NUMBER_OF_OPENSAUCE_MODEL_TEXTURES; texture++)
+	{
+		const D3DBaseTexture *resource = draw->textures[texture];
+		struct xgpu_texture_description description;
+		bgfx_texture_handle_t handle = BGFX_INVALID_HANDLE;
+		BOOL mipmapped = FALSE;
+		long override = -1;
+
+		bg_opensauce_textures.handle[texture] = bg.blank;
+		bg_opensauce_textures.flags[texture] = BGFX_SAMPLER_MIP_POINT;
+		if (texture == 3)
+			continue;
+		/* (the three, 2D, or none: the standard lightmap is drawn) */
+		if (!resource || !resource->Data)
+			return 0;
+		xgpu_texture_describe(resource->Format, resource->Size, &description);
+		if (description.cube_map || description.depth > 1 || description.format == D3DFMT_P8 ||
+			!bg_texture_get((const DWORD *)resource, NULL, &description, &handle, &mipmapped, &override) ||
+			override >= 0 || !BGFX_HANDLE_IS_VALID(handle))
+		{
+			return 0;
+		}
+		/* (clamped and filtered, as the game samples its lightmaps) */
+		bg_opensauce_textures.handle[texture] = handle;
+		bg_opensauce_textures.flags[texture] = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
+			(mipmapped ? 0 : BGFX_SAMPLER_MIP_POINT);
+	}
+	return draw->features;
+}
+
 /* the draw's values, and its textures set (after bg_apply_textures) */
 static void bg_opensauce_model_update(void)
 {
-	const struct opensauce_model_draw *draw = &xgpu_opensauce_model.draw;
+	const struct opensauce_model_draw *draw = xgpu_opensauce_model.active ? &xgpu_opensauce_model.draw :
+		&xgpu_opensauce_lightmap.draw;
 	int texture;
 
 	memset(bg_opensauce_model, 0, sizeof(bg_opensauce_model));
@@ -4544,8 +4585,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	key.fog_enable = D3D__RenderState[D3DRS_FOGENABLE] != 0;
 	key.fog_table_mode = (unsigned char)D3D__RenderState[D3DRS_FOGTABLEMODE];
 	key.hdr = hdr_draw_tag();
-	/* (an OpenSauce map's model shader extensions: bg_draw_program) */
+	/* (an OpenSauce map's model shader extensions: bg_draw_program; its
+	directional lightmaps) */
 	key.opensauce_model = bg_opensauce_model_prepare();
+	key.opensauce_lightmap = key.opensauce_model ? 0 : bg_opensauce_lightmap_prepare();
 
 	{
 		int flags = has_depth && D3D__RenderState[D3DRS_SOLIDOFFSETENABLE] ? _bg_shader_depth_bias : 0;
@@ -4690,7 +4733,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bg_apply_textures();
 	if (plasma_mask)
 		bg_plasma_apply_textures();
-	if (key.opensauce_model)
+	if (key.opensauce_model || key.opensauce_lightmap)
 		bg_opensauce_model_update();
 	if (bg.test_active)
 	{

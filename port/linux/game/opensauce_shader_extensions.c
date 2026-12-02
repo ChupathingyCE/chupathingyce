@@ -41,6 +41,19 @@ The code is this game's. The pixel shader that draws them is nv2a_psh.c's
 (opensauce_model), drawn by bgfx alone (d3d8_bgfx.inl); OpenGL draws these
 maps as before.
 
+An environment shader (senv) whose usage word asks for directional
+lightmaps (bit 4) draws its lightmap pass from the three directional
+lightmaps of the current BSP's lightmap set (opensauce_bsp_sets.c) in place
+of the standard one, where that set has them, as OpenSauce's lighting shader
+does (ShaderExtension_Environment.inl, environment_lightmap_normal.fx): each
+lightmap weighs as the surface's normal faces its direction, one of three
+spread around the normal (Half-Life 2's basis), the weights squared and
+summed to one, and the bump map's dot product with the light's direction
+left out (the directions stand for it). With the normal map bit (0), the
+normal is the shader's bump map, its x and y scaled by the extension's bump
+amount (its block at 0x40: flags, bump amount at 0x04) and its z by 1 /
+that (at most 1); without, the surface's own.
+
 Only a map with an OpenSauce header reaches any of this. Each shader's
 extension is read once, at the map's load, with its block checked to lie in
 the map's tags and each bitmap it names looked up as a bitmap; a draw looks
@@ -56,9 +69,12 @@ its shader up by its address.
 #include "ce_map_checks.h"
 #include "content_bytes.h"
 #include "opensauce.h"
+#include "opensauce_bsp_sets.h"
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/bitmap_group_lookup.h"
 #include "cache/texture_cache.h"
+#include "structures/structure_bsp_definitions.h"
+#include "scenario/scenario.h"
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -76,6 +92,12 @@ enum
 	SHADER_MODEL_SIZE = 0x1B8,
 
 	SHADER_EXTENSION_USAGE_OFFSET = 0x26,
+	SHADER_ENVIRONMENT_SIZE = 0x344,
+	SHADER_ENVIRONMENT_EXTENSION_OFFSET = 0x40,
+	ENVIRONMENT_EXTENSION_SIZE = 0x64,
+	ENVIRONMENT_EXTENSION_BUMP_AMOUNT_OFFSET = 0x04,
+	/* the directional lightmaps' usage bit */
+	DIRECTIONAL_LIGHTMAPS_BIT = 4,
 	SHADER_MODEL_EXTENSION_OFFSET = 0xF0,
 	SHADER_MODEL_PERPENDICULAR_OFFSET = 0x144,
 	SHADER_MODEL_TINTS_SIZE = 0x20,
@@ -102,6 +124,8 @@ enum
 struct shader_extension
 {
 	void const *shader;
+	/* an environment shader's directional lightmaps (draw's normal row) */
+	boolean environment;
 	unsigned char features;
 	long bitmaps[NUMBER_OF_OPENSAUCE_MODEL_TEXTURES];
 	struct opensauce_model_draw draw;
@@ -119,7 +143,8 @@ static struct
 	long *table;
 	long table_size;
 	boolean drawn;
-	boolean logged_missing;
+	/* the lightmap page the environment's lightmap draws are lit from */
+	short lightmap_page;
 } shader_extensions;
 
 /* ---------- private code */
@@ -301,6 +326,43 @@ static boolean shader_extension_read(
 	return TRUE;
 }
 
+/* an environment shader's directional lightmaps read into extension; FALSE
+if it draws none */
+static boolean environment_extension_read(
+	byte *root,
+	struct shader_extension *extension)
+{
+	unsigned short usage;
+	long count;
+	float coefficient = 1.0f;
+
+	memcpy(&usage, root + SHADER_EXTENSION_USAGE_OFFSET, sizeof(usage));
+	if (!TEST_FLAG(usage, DIRECTIONAL_LIGHTMAPS_BIT))
+		return FALSE;
+	memset(extension, 0, sizeof(*extension));
+	extension->shader = root;
+	extension->environment = TRUE;
+	extension->bitmaps[0] = extension->bitmaps[1] = extension->bitmaps[2] = extension->bitmaps[3] = NONE;
+	if (TEST_FLAG(usage, _opensauce_model_normal_map_bit))
+	{
+		/* (the bump amount from the block, as OpenSauce reads it when there
+		is exactly one; else 1) */
+		count = (long)content_u32(root + SHADER_ENVIRONMENT_EXTENSION_OFFSET);
+		if (count == 1)
+		{
+			byte const *block = ce_loaded_pointer(content_u32(root + SHADER_ENVIRONMENT_EXTENSION_OFFSET + 4),
+				ENVIRONMENT_EXTENSION_SIZE);
+
+			if (block)
+				coefficient = extension_real(block + ENVIRONMENT_EXTENSION_BUMP_AMOUNT_OFFSET);
+		}
+		extension->features |= FLAG(_opensauce_model_normal_map_bit);
+	}
+	extension->draw.rows[_opensauce_model_row_normal][0] = coefficient;
+	extension->draw.rows[_opensauce_model_row_normal][1] = coefficient > 0.0f ? MIN(1.0f / coefficient, 1.0f) : 0.0f;
+	return TRUE;
+}
+
 static struct shader_extension const *shader_extension_find(
 	void const *shader)
 {
@@ -326,7 +388,7 @@ void opensauce_shader_extensions_tags_loaded(
 	void *tag_instances,
 	long tag_count)
 {
-	long index, count = 0, features[NUMBER_OF_OPENSAUCE_MODEL_BITS] = { 0 };
+	long index, count = 0, environments = 0, features[NUMBER_OF_OPENSAUCE_MODEL_BITS] = { 0 };
 	int bit;
 
 	opensauce_shader_extensions_map_unloaded();
@@ -350,7 +412,7 @@ void opensauce_shader_extensions_tags_loaded(
 		unsigned long group;
 
 		memcpy(&group, (byte const *)tag_instances + index * TAG_INSTANCE_SIZE, sizeof(group));
-		if (group == 'soso')
+		if (group == 'soso' || group == 'senv')
 			count++;
 	}
 	if (!count)
@@ -375,36 +437,48 @@ void opensauce_shader_extensions_tags_loaded(
 
 		memcpy(&group, instance, sizeof(group));
 		memcpy(&tag_index, instance + 0x0C, sizeof(tag_index));
-		if (group != 'soso' || shader_extensions.extension_count >= count)
+		if ((group != 'soso' && group != 'senv') || shader_extensions.extension_count >= count)
 			continue;
-		root = shader_extensions_tag_get(tag_index, 'soso', SHADER_MODEL_SIZE);
-		if (!root || !shader_extension_read(root, extension))
+		root = group == 'soso' ? shader_extensions_tag_get(tag_index, 'soso', SHADER_MODEL_SIZE) :
+			shader_extensions_tag_get(tag_index, 'senv', SHADER_ENVIRONMENT_SIZE);
+		if (!root || !(group == 'soso' ? shader_extension_read(root, extension) :
+			environment_extension_read(root, extension)))
+		{
 			continue;
+		}
 		for (slot = table_hash(root) % (unsigned long)shader_extensions.table_size; shader_extensions.table[slot] != NONE;
 			slot = (slot + 1) % (unsigned long)shader_extensions.table_size)
 		{
 		}
 		shader_extensions.table[slot] = shader_extensions.extension_count++;
+		if (extension->environment)
+		{
+			environments++;
+			continue;
+		}
 		for (bit = 0; bit < NUMBER_OF_OPENSAUCE_MODEL_BITS; bit++)
 			features[bit] += TEST_FLAG(extension->features, bit) ? 1 : 0;
 	}
 	shader_extensions.drawn = shader_extensions.extension_count > 0;
-	shader_extensions_log("%ld of %ld model shaders drawn with their extensions: %ld normal maps, %ld detail "
-		"normal maps, %ld specular maps, %ld specular lighting", shader_extensions.extension_count, count,
-		features[_opensauce_model_normal_map_bit], features[_opensauce_model_detail_normal_bit],
-		features[_opensauce_model_specular_map_bit], features[_opensauce_model_specular_lighting_bit]);
+	shader_extensions_log("%ld model shaders drawn with their extensions: %ld normal maps, %ld detail normal "
+		"maps, %ld specular maps, %ld specular lighting; %ld environment shaders with directional lightmaps",
+		shader_extensions.extension_count - environments, features[_opensauce_model_normal_map_bit],
+		features[_opensauce_model_detail_normal_bit], features[_opensauce_model_specular_map_bit],
+		features[_opensauce_model_specular_lighting_bit], environments);
 }
 
 void opensauce_shader_extensions_map_unloaded(
 	void)
 {
 	xgpu_opensauce_model_draw(NULL);
+	xgpu_opensauce_lightmap_draw(NULL);
 	/* (the debug build's free refuses NULL) */
 	if (shader_extensions.extensions)
 		free(shader_extensions.extensions);
 	if (shader_extensions.table)
 		free(shader_extensions.table);
 	memset(&shader_extensions, 0, sizeof(shader_extensions));
+	shader_extensions.lightmap_page = NONE;
 }
 
 void opensauce_shader_extensions_model_begin(
@@ -414,7 +488,7 @@ void opensauce_shader_extensions_model_begin(
 	struct opensauce_model_draw draw;
 	int texture;
 
-	if (!shader_extensions.drawn || (extension = shader_extension_find(shader)) == NULL)
+	if (!shader_extensions.drawn || (extension = shader_extension_find(shader)) == NULL || extension->environment)
 		return;
 	draw = extension->draw;
 	draw.features = extension->features;
@@ -452,6 +526,66 @@ void opensauce_shader_extensions_model_end(
 {
 	if (shader_extensions.drawn)
 		xgpu_opensauce_model_draw(NULL);
+}
+
+void opensauce_shader_extensions_lightmap_page(
+	struct bitmap_data const *lightmap_bitmap)
+{
+	struct structure_bsp *structure_bsp;
+	struct bitmap_group *group;
+
+	shader_extensions.lightmap_page = NONE;
+	if (!shader_extensions.drawn || !lightmap_bitmap || (structure_bsp = global_structure_bsp_get()) == NULL ||
+		structure_bsp->lightmap_group.index == NONE ||
+		(group = bitmap_group_get(structure_bsp->lightmap_group.index)) == NULL || group->bitmaps.count <= 0)
+	{
+		return;
+	}
+	/* (its place among the BSP's lightmap bitmaps) */
+	{
+		struct bitmap_data const *first = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+		ptrdiff_t page = lightmap_bitmap - first;
+
+		if (page >= 0 && page < group->bitmaps.count)
+			shader_extensions.lightmap_page = (short)page;
+	}
+}
+
+void opensauce_shader_extensions_lightmap_begin(
+	struct shader const *shader)
+{
+	struct shader_extension const *extension;
+	struct opensauce_model_draw draw;
+	long bitmaps[3];
+	int texture;
+
+	if (!shader_extensions.drawn || shader_extensions.lightmap_page == NONE ||
+		(extension = shader_extension_find(shader)) == NULL || !extension->environment ||
+		!opensauce_bsp_sets_directional_lightmaps(bitmaps))
+	{
+		return;
+	}
+	draw = extension->draw;
+	draw.features = extension->features | FLAG(DIRECTIONAL_LIGHTMAPS_BIT);
+	for (texture = 0; texture < 3; texture++)
+	{
+		/* (the page this draw's surfaces are lit from; a set without it, or
+		one still streaming in, is drawn as the standard lightmap) */
+		struct bitmap_data *bitmap = bitmap_group_try_and_get_bitmap(bitmaps[texture], shader_extensions.lightmap_page);
+
+		draw.textures[texture] = bitmap ? _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE) : NULL;
+		if (!draw.textures[texture])
+			return;
+	}
+	draw.textures[3] = NULL;
+	xgpu_opensauce_lightmap_draw(&draw);
+}
+
+void opensauce_shader_extensions_lightmap_end(
+	void)
+{
+	if (shader_extensions.drawn)
+		xgpu_opensauce_lightmap_draw(NULL);
 }
 
 #endif

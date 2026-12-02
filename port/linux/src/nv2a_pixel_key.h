@@ -67,6 +67,10 @@ struct nv2a_pixel_shader_key
 	and the reflection see, the specular color map tinting the reflection and
 	the specular lighting added (model_lighting) */
 	unsigned char opensauce_model;
+	/* an environment shader's lightmap draw from a BSP's three directional
+	lightmaps (opensauce_shader_extensions.h): bit 4 for them, bit 0 bent by
+	the bump map (opensauce_lightmap) */
+	unsigned char opensauce_lightmap;
 };
 
 #endif
