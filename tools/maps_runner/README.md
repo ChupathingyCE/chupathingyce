@@ -31,7 +31,7 @@ The script installs the packages, makes the two users, the mount, the firewall, 
 
 These need the organization's and the repository's admin rights:
 
-1. Organization settings, Actions, Runner groups, New runner group: `maps`. Repository access: only `chupathingyce`. Allow public repositories (the repository is public). Under workflow access, choose selected workflows and give `ChupathingyCE/chupathingyce/.github/workflows/build.yml@refs/heads/gh-readonly-queue/main/*` (the merge queue's branches), so that no other workflow, and no pull request's copy of one, can use the group. To let the maps nightly use it too, add `ChupathingyCE/chupathingyce/.github/workflows/maps-tests.yml@refs/heads/main`.
+1. Organization settings, Actions, Runner groups, New runner group: `maps`. Repository access: only `chupathingyce`. Allow public repositories (the repository is public). GitHub doesn't take a wildcard for the merge queue's branches in a group's selected workflows, so the group is held to the repository; the job's own condition keeps it to the merge queue, and step 3 keeps forks' workflows from running unreviewed.
 2. Organization settings, Actions, Runners, New runner: copy the token from the config step and give it to `setup.sh` when it asks.
 3. Repository settings, Actions, General: "Require approval for all external contributors" for workflows from forks.
 4. Repository settings, Secrets and variables, Actions, Variables: `MAPS_RUNNER` = `true`. From then on the merge queue's `ci-ok` needs `campaign-start` to pass.

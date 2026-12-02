@@ -98,6 +98,41 @@ def test_a_test_added_to_a_list_runs():
     assert "tools/test_thing.py" in chosen(patch=patch)
 
 
+def test_a_changed_bucket_line_runs_that_test():
+    patch = {"filename": ci.BUCKETS_FILE,
+             "patch": "@@ -1,2 +1,2 @@\n-security  tools/test_thing.py\n+area      tools/test_thing.py  # moved\n"}
+    assert chosen(patch=patch) == ALWAYS | {"tools/test_thing.py"}
+    # (a line removed, a test dropped: nothing more)
+    patch = {"filename": ci.BUCKETS_FILE, "patch": "@@ -1,2 +1 @@\n-area      tools/test_gone.py\n"}
+    assert chosen(patch=patch) == ALWAYS
+
+
+def test_a_test_in_no_list_reaches_no_other_test():
+    orphan = 'C = "port/linux/tests/orphan_test.c"\nSOURCE = "source/c/lonely.c"\n'
+    files = dict(FILES, **{"tools/test_orphan.py": orphan,
+                           "port/linux/tests/orphan_test.c": "", "source/c/lonely.c": ""})
+    def picked(*names):
+        return set(ci.select("pull_request", [{"filename": name} for name in names], repo=fake(files),
+                             buckets=BUCKETS, tests=TESTS))
+    assert picked("tools/test_orphan.py") == ALWAYS
+    # (its C files and the code it tests are still files no test names:
+    # another test may build them by a name it makes)
+    every = set(TESTS) - {"tools/test_maps.py"}
+    assert picked("tools/test_orphan.py", "port/linux/tests/orphan_test.c") == every
+    assert picked("tools/test_orphan.py", "source/c/lonely.c") == every
+
+
+def test_a_test_added_with_its_own_c_file_runs_alone():
+    files = dict(FILES, **{"tools/test_new.py": 'C = "port/linux/tests/new_test.c"\n',
+                           "port/linux/tests/new_test.c": ""})
+    patch = {"filename": ci.BUCKETS_FILE, "patch": "@@ -1 +1,2 @@\n+area      tools/test_new.py\n"}
+    entries = [{"filename": "tools/test_new.py"}, {"filename": "port/linux/tests/new_test.c"}, patch]
+    buckets = {**BUCKETS, "tools/test_new.py": ("area", [])}
+    picked = set(ci.select("pull_request", entries, repo=fake(files), buckets=buckets,
+                           tests=TESTS + ["tools/test_new.py"]))
+    assert picked == ALWAYS | {"tools/test_new.py"}
+
+
 def test_the_workflow_or_the_selector_runs_everything():
     for name in (".github/workflows/build.yml", "tools/ci_select_tests.py", "tools/harness/include/harness.h",
                  "port/linux/include/halo_linux_prefix.h"):

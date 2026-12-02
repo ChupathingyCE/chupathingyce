@@ -5,7 +5,8 @@ The script functions and globals OpenSauce's maps call that the game lacks
 (port/linux/game/opensauce_scripts.c): OpenSauce's own and the Halo PC
 ones its maps lean on. Only on a map with an OpenSauce header
 (opensauce.h): elsewhere there are none, so no other map's scripts or the
-console ever meet them.
+console ever meet them. And after them, on any map, the Halo PC globals the
+map's own scripts name (Halo PC's functions are hs.c's).
 
 Functions are numbered after Halo's and Stubbs mode's (hs.c); globals are
 designated after the scenario's own (hs.c, hs_runtime.c), their values kept
@@ -35,6 +36,12 @@ short opensauce_script_global_type(short index);
 char const *opensauce_script_global_name(short index);
 long opensauce_script_global_initial(short index);
 
+/* Halo PC's globals a map's scripts name (opensauce_scripts.c), counted
+with OpenSauce's: none taken, then while the map's scripts load, up to room
+of them taken as they are named (opensauce_script_global_find), then no more */
+void opensauce_script_globals_reset(void);
+void opensauce_script_globals_collect(short room);
+
 /* a map unloaded: what the functions kept starts over */
 void opensauce_scripts_map_unloaded(void);
 
@@ -48,6 +55,8 @@ static __inline short opensauce_script_global_find(char const *name) { (void)nam
 static __inline short opensauce_script_global_type(short index) { (void)index; return 0; }
 static __inline char const *opensauce_script_global_name(short index) { (void)index; return ""; }
 static __inline long opensauce_script_global_initial(short index) { (void)index; return 0; }
+static __inline void opensauce_script_globals_reset(void) { }
+static __inline void opensauce_script_globals_collect(short room) { (void)room; }
 static __inline void opensauce_scripts_map_unloaded(void) { }
 
 #endif

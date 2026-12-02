@@ -292,7 +292,7 @@ if [ ! -f "$RUNNER_DIR/.runner" ]; then
 	read -r -s -p "Token: " token; echo
 	runuser -u "$RUNNER_USER" -- env https_proxy="http://127.0.0.1:$PROXY_PORT" "$RUNNER_DIR/config.sh" \
 		--unattended --url "$ORGANIZATION" --token "$token" --name "$name" --runnergroup "$group" \
-		--labels maps --no-default-labels --work _work --replace
+		--labels maps --work _work --replace
 	unset token
 fi
 systemctl enable --now "$UNIT_PREFIX-runner.service"
