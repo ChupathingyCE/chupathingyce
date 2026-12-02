@@ -85,9 +85,6 @@ void config_metal_ask_answer(int use_opengl);
 /* how many times config_write has changed a setting: what keeps one reads
 it again when this moves */
 unsigned long config_changes(void);
-/* (the tests') the first setting or environment variable named twice: 1
-and its name, else 0 */
-int config_duplicate_setting(char *name, size_t size);
 
 /* ---------- [tuning]: performance presets and knobs that change only what
 is drawn (port_config.c's config_tuning_apply) */
