@@ -41,6 +41,13 @@ stencil write mask rides in the back stencil's read mask, as bgfx reads it. The 
 #if defined(__APPLE__) || defined(_WIN32)
 #include "spirv_cross_c.h"
 #endif
+/* bgfx's OpenGL renderer: in the Windows and Linux builds, not macOS's
+(tools/bgfx_build.py) */
+#ifdef __APPLE__
+#define BG_HAS_GL 0
+#else
+#define BG_HAS_GL 1
+#endif
 
 #include "hud_hires.h"
 #include "menu_files.h"
@@ -91,6 +98,26 @@ static BOOL bg_vulkan;
 /* Direct3D 11 (Windows, with display.renderer = "d3d11"): the shaders as Metal's GLSL, through SPIRV-Cross to HLSL and
 d3dcompiler_47 to DXBC (bg_hlsl, bg_dxbc), in the container Vulkan's go in */
 static BOOL bg_d3d11;
+#if BG_HAS_GL
+/* bgfx's own OpenGL (Windows and Linux, display.renderer = "bgfx-gl"): the
+shaders as GLSL 4.10, the same text with plain uniforms (bg_vulkan_glsl),
+checked by glslang first (bg_gl_check) and compiled by the driver as bgfx
+makes them, in the container Metal's go in (bg_container). bgfx is built to
+keep Vulkan's and Metal's conventions there (tools/bgfx_build.py:
+BGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS), so the shaders need nothing else */
+static BOOL bg_gl;
+#else
+#define bg_gl FALSE
+#endif
+#ifdef _WIN32
+/* Direct3D 11 drawing because Vulkan did not start (bg_initialize): it has a
+start note of its own (bg_start_note_path) */
+static BOOL bg_d3d11_fallback;
+/* the backends with a start note: Vulkan, and Direct3D 11 in Vulkan's place */
+#define BG_START_NOTED (bg_vulkan || bg_d3d11_fallback)
+#else
+#define BG_START_NOTED bg_vulkan
+#endif
 
 #define BG_SHADER_BUCKETS 1024
 #define BG_TEXTURE_BUCKETS 4096
@@ -448,6 +475,11 @@ static struct
 	BOOL overlay_medals_ready;
 	int overlay_picture_serial, overlay_plasma_serial;
 	BOOL overlay_failed;
+	/* the atlas's rows not yet in its texture: ui_overlay.c's dirty rows
+	of every frame since the last upload, kept through a frame the overlay
+	did not draw (a busy frame left too few vertices), and the whole atlas
+	once its texture is new (#825) */
+	int overlay_dirty_top, overlay_dirty_bottom;
 
 	/* vertices converted once and kept on the GPU (bg_vertex_cache_get) */
 	struct bg_vertex_entry *vertex_buckets[BG_VERTEX_BUCKETS];
@@ -624,10 +656,41 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 	unsigned long index, size = 0;
 	int sampler_next = 0;
 	BOOL declared[sizeof(bg_varyings) / sizeof(bg_varyings[0])] = { FALSE };
+	/* (OpenGL's uniforms are plain ones, which bgfx finds by name: the block's
+	members, each a uniform of its own) */
+	const char *member = bg_gl ? "uniform " : "\t";
+	char *joined = NULL;
 
-	xgpu_text_append(&block, "#version 450\n");
-	xgpu_text_append(&block, "layout(set = 0, binding = %d, std140) uniform Uniforms\n{\n",
-		bg_vulkan ? (fragment ? 1 : 0) : 8);
+	if (bg_gl)
+	{
+		xgpu_text_append(&block, "#version 410 core\n");
+		/* (and GLSL 4.10 has no line continuations, which SMAA's macros
+		have: its lines joined, whichever line ends a checkout gave it) */
+		if ((strstr(source, "\\\n") || strstr(source, "\\\r\n")) &&
+			(joined = malloc(strlen(source) + 1)) != NULL)
+		{
+			const char *from;
+			char *to = joined;
+
+			for (from = source; *from; from++)
+			{
+				if (from[0] == '\\' && from[1] == '\n')
+					from++;
+				else if (from[0] == '\\' && from[1] == '\r' && from[2] == '\n')
+					from += 2;
+				else
+					*to++ = *from;
+			}
+			*to = 0;
+			line = source = joined;
+		}
+	}
+	else
+	{
+		xgpu_text_append(&block, "#version 450\n");
+		xgpu_text_append(&block, "layout(set = 0, binding = %d, std140) uniform Uniforms\n{\n",
+			bg_vulkan ? (fragment ? 1 : 0) : 8);
+	}
 	while (*line)
 	{
 		const char *end = strchr(line, '\n');
@@ -647,7 +710,7 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 		draws a surface again in passes that test for the same depth, from
 		vertex shaders that would otherwise round it apart) */
 		if (strncmp(text, "#version", 8) == 0 || strncmp(text, "precision ", 10) == 0 ||
-			(!bg_vulkan && !bg_d3d11 && strcmp(text, "invariant gl_Position;") == 0) ||
+			(!bg_vulkan && !bg_d3d11 && !bg_gl && strcmp(text, "invariant gl_Position;") == 0) ||
 			strcmp(text, "\tgl_Position.y = -gl_Position.y;") == 0 ||
 			strcmp(text, "\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;") == 0)
 			continue;
@@ -679,6 +742,12 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 						"#define %s %s(%s_texture, %s_sampler)\n",
 						binding + 2, type + 7, name, binding + 18, name, name, type, name, name);
 				}
+				else if (bg_gl)
+				{
+					/* (GLSL 4.10 has no binding: bgfx gives each sampler its
+					stage by name) */
+					xgpu_text_append(&body, "%s\n", text);
+				}
 				else
 				{
 					xgpu_text_append(&body, "layout(set = 0, binding = %d) %s\n", binding, text);
@@ -688,17 +757,17 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 			if (!fragment && strcmp(name, "c") == 0)
 			{
 				count = bg_constants_used(source);
-				xgpu_text_append(&block, "\tvec4 c[%lu];\n", count);
+				xgpu_text_append(&block, "%svec4 c[%lu];\n", member, count);
 			}
 			else if (strcmp(type, "float") == 0 || strcmp(type, "vec2") == 0 || strcmp(type, "vec3") == 0)
 			{
-				xgpu_text_append(&block, "\tvec4 %s_v4;\n", name);
+				xgpu_text_append(&block, "%svec4 %s_v4;\n", member, name);
 				xgpu_text_append(&defines, "#define %s %s_v4.%s\n", name, name,
 					type[0] == 'f' ? "x" : type[3] == '2' ? "xy" : "xyz");
 			}
 			else
 			{
-				xgpu_text_append(&block, "\t%s\n", text + 8);
+				xgpu_text_append(&block, "%s%s\n", member, text + 8);
 			}
 			size += 16 * count;
 			continue;
@@ -749,7 +818,7 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 	if (!fragment)
 	{
 		/* (glDepthRange's: the viewport's MinZ to MaxZ) */
-		xgpu_text_append(&block, "\tvec4 depth_range;\n");
+		xgpu_text_append(&block, "%svec4 depth_range;\n", member);
 		xgpu_text_append(&body, "void main()\n{\n");
 		for (index = 0; bg_d3d11 && index < sizeof(bg_varyings) / sizeof(bg_varyings[0]); index++)
 		{
@@ -765,7 +834,7 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 	{
 		/* (glPolygonOffset's: the slope's factor and a constant in the
 		depth buffer's units) */
-		xgpu_text_append(&block, "\tvec4 depth_bias;\n");
+		xgpu_text_append(&block, "%svec4 depth_bias;\n", member);
 		xgpu_text_append(&body,
 			"void main()\n"
 			"{\n"
@@ -782,13 +851,14 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 	}
 	size += 16;
 	/* (a block may not be empty) */
-	if (fragment && !(flags & _bg_shader_depth_bias) && size == 16)
+	if (fragment && !(flags & _bg_shader_depth_bias) && size == 16 && !bg_gl)
 		xgpu_text_append(&block, "\tvec4 unused_v4;\n");
-	xgpu_text_append(&all, "%s};\n%s%s", block.buffer, defines.buffer ? defines.buffer : "",
+	xgpu_text_append(&all, "%s%s%s%s", block.buffer, bg_gl ? "" : "};\n", defines.buffer ? defines.buffer : "",
 		body.buffer ? body.buffer : "");
 	free(block.buffer);
 	free(defines.buffer);
 	free(body.buffer);
+	free(joined);
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 	{
 		char from[16];
@@ -1284,9 +1354,9 @@ static char *bg_vulkan_container(const void *code, unsigned long code_size, cons
 	return (char *)bytes;
 }
 
-/* bgfx's shader container for Metal source: its uniforms are found by
-reflection, so the table is empty, and both hashes are 0 so that any vertex
-shader goes with any pixel shader */
+/* bgfx's shader container for Metal source or OpenGL's GLSL: its uniforms
+are found by reflection (OpenGL's by name), so the table is empty, and both
+hashes are 0 so that any vertex shader goes with any pixel shader */
 static bgfx_shader_handle_t bg_container(const char *msl, BOOL fragment)
 {
 	unsigned long length = (unsigned long)strlen(msl);
@@ -1478,18 +1548,60 @@ static void bg_cache_write(Uint64 hash, unsigned long uniform_size, const char *
 	}
 }
 
+#if BG_HAS_GL
+/* whether OpenGL's GLSL compiles, as glslang reads it, or why not
+(malloc'd): bgfx's OpenGL renderer stops the game on a shader the driver
+does not compile, so one glslang refuses is never handed to it */
+static BOOL bg_gl_check(const char *source, BOOL fragment, char **error)
+{
+	glslang_input_t input;
+	glslang_shader_t *shader;
+	BOOL compiled;
+
+	memset(&input, 0, sizeof(input));
+	input.language = GLSLANG_SOURCE_GLSL;
+	input.stage = fragment ? GLSLANG_STAGE_FRAGMENT : GLSLANG_STAGE_VERTEX;
+	input.client = GLSLANG_CLIENT_NONE;
+	input.target_language = GLSLANG_TARGET_NONE;
+	input.code = source;
+	input.default_version = 410;
+	input.default_profile = GLSLANG_CORE_PROFILE;
+	input.messages = GLSLANG_MSG_DEFAULT_BIT;
+	input.resource = glslang_default_resource();
+	if ((shader = glslang_shader_create(&input)) == NULL)
+	{
+		*error = strdup("glslang");
+		return FALSE;
+	}
+	compiled = glslang_shader_preprocess(shader, &input) && glslang_shader_parse(shader, &input);
+	if (!compiled)
+		*error = strdup(glslang_shader_get_info_log(shader));
+	glslang_shader_delete(shader);
+	return compiled;
+}
+#endif
+
 /* the backend's code for a shader's Vulkan GLSL (malloc'd, *size its
-bytes): Metal source, or the shader container with Vulkan's SPIR-V or
-Direct3D 11's DXBC; or NULL with why */
+bytes): Metal source, OpenGL's GLSL, or the shader container with Vulkan's
+SPIR-V or Direct3D 11's DXBC; or NULL with why */
 static char *bg_compile(const char *source, BOOL fragment, const char *what, char **error, unsigned long *size)
 {
 	unsigned long count = 0;
-	unsigned int *words = bg_spirv(source, fragment, &count, error);
+	unsigned int *words;
 	char *code = NULL;
 
 	(void)what;
 	*size = 0;
-	if (!words)
+#if BG_HAS_GL
+	/* (OpenGL's is the text itself, which its driver compiles) */
+	if (bg_gl)
+	{
+		if (bg_gl_check(source, fragment, error) && (code = strdup(source)) != NULL)
+			*size = (unsigned long)strlen(code);
+		return code;
+	}
+#endif
+	if ((words = bg_spirv(source, fragment, &count, error)) == NULL)
 		return NULL;
 	if (bg_vulkan)
 	{
@@ -1605,7 +1717,7 @@ static int bg_compiler_threads(void)
 /* the backend's name in the cache: its folder, and part of its versions */
 static const char *bg_backend_folder(void)
 {
-	return bg_vulkan ? "vulkan" : bg_d3d11 ? "d3d11" : "metal";
+	return bg_vulkan ? "vulkan" : bg_d3d11 ? "d3d11" : bg_gl ? "gl" : "metal";
 }
 
 /* the cache's folder, emptied of its oldest entries past its size */
@@ -5564,6 +5676,9 @@ static BOOL bg_overlay_prepare(int atlas_size, const unsigned char *icons, int i
 	bgfx_vertex_layout_end(&bg.overlay_layout);
 	bg.overlay_atlas = bgfx_create_texture_2d((uint16_t)atlas_size, (uint16_t)atlas_size, false, 1,
 		BGFX_TEXTURE_FORMAT_R8, BGFX_TEXTURE_NONE, NULL, 0);
+	/* (a new texture's texels are undefined: all of the atlas goes up) */
+	bg.overlay_dirty_top = 0;
+	bg.overlay_dirty_bottom = atlas_size;
 	/* (the icons, a layer each, premultiplied, with smaller levels for
 	small prompts) */
 	bg.overlay_icons = bgfx_create_texture_2d((uint16_t)icon_size, (uint16_t)icon_size, true, (uint16_t)icon_count,
@@ -5636,15 +5751,38 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 	bgfx_transient_vertex_buffer_t buffer;
 	float scale[4];
 
+	/* (the rows ui_overlay.c wrote this frame, kept until they go up: it
+	forgets them once this returns, drawn or not, and a glyph never sent
+	drew whatever its texels held before, lines and boxes beside the
+	letters, #825) */
+	if (dirty_bottom > dirty_top)
+	{
+		if (bg.overlay_dirty_bottom <= bg.overlay_dirty_top)
+		{
+			bg.overlay_dirty_top = dirty_top;
+			bg.overlay_dirty_bottom = dirty_bottom;
+		}
+		else
+		{
+			if (dirty_top < bg.overlay_dirty_top)
+				bg.overlay_dirty_top = dirty_top;
+			if (dirty_bottom > bg.overlay_dirty_bottom)
+				bg.overlay_dirty_bottom = dirty_bottom;
+		}
+	}
 	if (!bg.ready || !count || !atlas || !bg_overlay_prepare(atlas_size, icons, icon_size, icon_count) ||
 		vertex_bytes != (int)bg.overlay_layout.stride ||
 		bgfx_get_avail_transient_vertex_buffer((uint32_t)count, &bg.overlay_layout) < (uint32_t)count)
 		return bg.overlay_medals_ready;
-	if (dirty_bottom > dirty_top)
-		bgfx_update_texture_2d(bg.overlay_atlas, 0, 0, 0, (uint16_t)dirty_top, (uint16_t)atlas_size,
-			(uint16_t)(dirty_bottom - dirty_top),
-			bgfx_copy(atlas + (size_t)dirty_top * atlas_size, (uint32_t)((dirty_bottom - dirty_top) * atlas_size)),
+	if (bg.overlay_dirty_bottom > bg.overlay_dirty_top)
+	{
+		bgfx_update_texture_2d(bg.overlay_atlas, 0, 0, 0, (uint16_t)bg.overlay_dirty_top, (uint16_t)atlas_size,
+			(uint16_t)(bg.overlay_dirty_bottom - bg.overlay_dirty_top),
+			bgfx_copy(atlas + (size_t)bg.overlay_dirty_top * atlas_size,
+				(uint32_t)((bg.overlay_dirty_bottom - bg.overlay_dirty_top) * atlas_size)),
 			UINT16_MAX);
+		bg.overlay_dirty_top = bg.overlay_dirty_bottom = 0;
+	}
 	if (picture && picture_serial != bg.overlay_picture_serial)
 	{
 		bg_overlay_replace(&bg.overlay_picture, bgfx_create_texture_2d((uint16_t)picture_width,
@@ -5758,6 +5896,13 @@ static BOOL bg_start_note_wanted(void)
 
 static void bg_start_note_path(char *path, size_t size)
 {
+#ifdef _WIN32
+	if (bg_d3d11_fallback)
+	{
+		snprintf(path, size, "%s/bgfx-d3d11.starting", platform_save_root());
+		return;
+	}
+#endif
 	snprintf(path, size, "%s/bgfx-vulkan.starting", platform_save_root());
 }
 
@@ -5799,7 +5944,7 @@ void xgpu_bgfx_start_note_clear(void)
 {
 	char path[1024];
 
-	if (!bg_vulkan || !bg_start_note_wanted())
+	if (!BG_START_NOTED || !bg_start_note_wanted())
 		return;
 	bg_start_note_path(path, sizeof(path));
 	if (remove(path) == 0)
@@ -5816,9 +5961,9 @@ static void bg_frame_out(void)
 {
 	static unsigned long frames;
 
-	if (bg_vulkan && bg_frames_out <= BG_START_FRAMES)
+	if (BG_START_NOTED && bg_frames_out <= BG_START_FRAMES)
 		bg_frames_out++;
-	if (!bg_vulkan || !bg_map_seen || frames > BG_START_FRAMES)
+	if (!BG_START_NOTED || !bg_map_seen || frames > BG_START_FRAMES)
 		return;
 	if (++frames == BG_START_FRAMES)
 	{
@@ -5840,7 +5985,7 @@ void xgpu_bgfx_closing(void)
 {
 	char path[1024];
 
-	if (!bg_vulkan || !bg_start_note_wanted() || bg_frames_out < BG_START_FRAMES)
+	if (!BG_START_NOTED || !bg_start_note_wanted() || bg_frames_out < BG_START_FRAMES)
 		return;
 	bg_start_note_path(path, sizeof(path));
 	if (remove(path) == 0)
@@ -6652,6 +6797,7 @@ static const char *bg_renderer_name(void)
 	case BGFX_RENDERER_TYPE_VULKAN: return "bgfx-vulkan";
 	case BGFX_RENDERER_TYPE_DIRECT3D11: return "bgfx-d3d11";
 	case BGFX_RENDERER_TYPE_DIRECT3D12: return "bgfx-d3d12";
+	case BGFX_RENDERER_TYPE_OPENGL: return "bgfx-gl";
 	default: return "bgfx";
 	}
 }
@@ -6765,6 +6911,9 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	}
 	bg_vulkan = type == BGFX_RENDERER_TYPE_VULKAN;
 	bg_d3d11 = type == BGFX_RENDERER_TYPE_DIRECT3D11;
+#if BG_HAS_GL
+	bg_gl = type == BGFX_RENDERER_TYPE_OPENGL;
+#endif
 	init.swapChain.width = (uint32_t)width;
 	init.swapChain.height = (uint32_t)height;
 	init.reset = (uint32_t)bg_reset_flags();
@@ -6809,6 +6958,10 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	}
 #endif
 #ifdef _WIN32
+	/* (Direct3D 11 in Vulkan's place has a note of its own: one that closes
+	before its first map leaves the next start to OpenGL, bg_initialize) */
+	if (bg_d3d11_fallback && bg_start_note_wanted())
+		bg_start_note();
 	/* (Direct3D 11's shaders are compiled at run time, by Windows' own
 	compiler) */
 	if (bg_d3d11 && !bg_dxbc_available())
@@ -6895,9 +7048,12 @@ static BOOL bg_initialize(void)
 
 	{
 		/* the renderer: Metal on macOS, Vulkan elsewhere; Direct3D 11 on
-		Windows only with display.renderer = "d3d11", which is for testing.
-		One that does not start leaves the game to OpenGL
-		(platform_video_reopen_for_gl), with a fresh window */
+		Windows with display.renderer = "d3d11", which is for testing, and
+		in Vulkan's place when Vulkan does not start (blocklisted, failed, or
+		its last start closed early), for that start only; bgfx's own OpenGL
+		on Windows and Linux with "bgfx-gl". One that does not start leaves
+		the game to OpenGL (platform_video_reopen_for_gl), with a fresh
+		window */
 		bgfx_renderer_type_t type;
 
 #if defined(__APPLE__)
@@ -6908,8 +7064,41 @@ static BOOL bg_initialize(void)
 #else
 		type = BGFX_RENDERER_TYPE_VULKAN;
 #endif
+#if BG_HAS_GL
+		if (strcmp(config_string("display.renderer"), "bgfx-gl") == 0)
+			type = BGFX_RENDERER_TYPE_OPENGL;
+#endif
+#ifdef _WIN32
+		/* (Direct3D 11 in Vulkan's place that closed before its first map
+		drew its frames last time: OpenGL, without trying Vulkan first, which
+		did not get going either) */
+		bg_d3d11_fallback = type == BGFX_RENDERER_TYPE_VULKAN && bg_start_note_wanted();
+		if (bg_d3d11_fallback && bg_last_start_failed())
+		{
+			bg_d3d11_fallback = FALSE;
+			platform_log("bgfx: the last Direct3D 11 start in Vulkan's place closed before its first map drew %d "
+				"frames, so OpenGL for this start", BG_START_FRAMES);
+			platform_offer_opengl();
+			return FALSE;
+		}
+		bg_d3d11_fallback = FALSE;
+		if (!bg_start(type, width, height))
+		{
+			/* (Direct3D 11 picked falls to OpenGL only) */
+			if (type != BGFX_RENDERER_TYPE_VULKAN)
+				return FALSE;
+			platform_log("bgfx: Vulkan did not start, so Direct3D 11 for this start; display.renderer stays as it is");
+			bg_d3d11_fallback = TRUE;
+			if (!bg_start(BGFX_RENDERER_TYPE_DIRECT3D11, width, height))
+			{
+				bg_d3d11_fallback = FALSE;
+				return FALSE;
+			}
+		}
+#else
 		if (!bg_start(type, width, height))
 			return FALSE;
+#endif
 	}
 	bg.window_width = width;
 	bg.window_height = height;
