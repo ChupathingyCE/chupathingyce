@@ -2689,8 +2689,8 @@ every skull at false and refused an enable, would not load it.
 
 `port/linux/game/mcc_skulls.c` appends the same 29 globals (28 skulls and
 `force_coop`) to the engine's external global table (after every existing
-entry, so no index a map was compiled with moves), lets an MCC map's scripts set them
-(`mcc_campaign_global_settable`), clears them when a level starts and turns
+entry, so no index a map was compiled with moves), which an MCC map's scripts
+may set as they may any external global, clears them when a level starts and turns
 on the ones `game.mcc_skulls` names (`HALO_MCC_SKULLS`, a comma-separated
 list; the stand-in for MCC's skull menu), and carries them in the campaign
 snapshot (version 7, 776 bytes; older snapshots still restore) so

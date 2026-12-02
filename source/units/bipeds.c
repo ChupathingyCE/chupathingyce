@@ -1979,6 +1979,8 @@ static void biped_update_dead(
 		biped->biped.limp_body_current_relaxation_iterations <
 			biped->biped.limp_body_max_relaxation_iterations)
 	{
+		/* port: counted for the perf log (halo_perf_log.h) */
+		HALO_PERF_COUNT(_halo_perf_bipeds_limp_relaxing, 1);
 		if (!debug_biped_limp_body_disable)
 			biped_limp_noodle_relax_nodes_onto_environment(biped_index);
 		biped_verify_object_vectors(biped_index, "post-limp-noodle");
