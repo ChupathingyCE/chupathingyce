@@ -394,6 +394,13 @@ HALO_CONSOLE_COLLISION_CACHES
 	table found again and logs a difference (debug.txt). The desktop
 	builds read the tags, test every ray in full and walk the lists until
 	they opt in. From Lord BirchWood's Vita port
+HALO_CONSOLE_RENDER_CACHES
+	what the renderer made again every frame from a map's own data, kept
+	once made, with the same results: a BSP lens flare marker's direction,
+	up vector and definition (lens_flare_marker_cache, source/rasterizer/
+	rasterizer_lights.c, #1561; 64 KB of statics on 32 bits), forgotten with
+	the BSP. The desktop builds make them every frame until they opt in.
+	From Lord BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized
@@ -520,6 +527,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_LOG_THROTTLE 1
 #define HALO_CONSOLE_LIGHT_LIMITS 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
+#define HALO_CONSOLE_RENDER_CACHES 1
 #endif
 
 #ifdef HALO_WIIU_CONSOLE
@@ -542,6 +550,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
+#define HALO_CONSOLE_RENDER_CACHES 1
 #endif
 
 /* (xbox_address.h read first, with the window at its default: the units
@@ -574,6 +583,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_RENDER_CACHES 1
 #endif
 
 #if !defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_ANAMORPHIC_SCREEN)
@@ -625,6 +635,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
+#define HALO_CONSOLE_RENDER_CACHES 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512
