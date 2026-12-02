@@ -671,6 +671,53 @@ unsigned int twiddlings_tag_instance_address(
 	return base + PC_TAG_INSTANCES_OFFSET + absolute_index * TAG_INSTANCE_SIZE;
 }
 
+boolean twiddlings_tag_index_count(
+	unsigned int *count,
+	long *scenario_tag_index)
+{
+	unsigned int base, end, instances;
+
+	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, count))
+		return FALSE;
+#ifdef HALO_CUSTOM_EDITION
+	/* (the map's own, not the menus' the game added: cache_files.h) */
+	if (*count > (unsigned int)cache_file_ce_own_tag_count())
+		*count = (unsigned int)cache_file_ce_own_tag_count();
+#endif
+	*scenario_tag_index = *(long const *)twiddlings_pointer(base + 0x4);
+	return TRUE;
+}
+
+boolean twiddlings_tag_entry(
+	unsigned int index,
+	unsigned long *group,
+	unsigned int *data,
+	char const **path)
+{
+	unsigned int base, end, instances, count, instance, name, at;
+
+	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count) || index >= count)
+		return FALSE;
+	instance = instances + index * TAG_INSTANCE_SIZE;
+	*group = *(unsigned int const *)twiddlings_pointer(instance + TAG_INSTANCE_GROUP_OFFSET);
+	if (*group == (unsigned long)CONVERTED_MODEL_GROUP)
+		*group = PC_GBXMODEL_GROUP;
+	*data = *(unsigned int const *)twiddlings_pointer(instance + 0x14);
+	name = *(unsigned int const *)twiddlings_pointer(instance + TAG_INSTANCE_NAME_OFFSET);
+	*path = NULL;
+	if (name < base || name >= end)
+		return TRUE;
+	for (at = name; at < end; at++)
+	{
+		if (!*(char const *)twiddlings_pointer(at))
+		{
+			*path = (char const *)twiddlings_pointer(name);
+			break;
+		}
+	}
+	return TRUE;
+}
+
 unsigned int twiddlings_tag_instance_address_by_name(
 	unsigned long group_tag,
 	char const *path)

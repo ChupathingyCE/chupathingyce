@@ -340,6 +340,37 @@ static boolean lua_jail_path(
 	return TRUE;
 }
 
+static void lua_make_folders(char const *xbox_path);
+
+boolean lua_script_data_path(
+	lua_State *state,
+	char const *relative,
+	char *path,
+	size_t size)
+{
+	struct lua_script *script = lua_script_from_state(state);
+	char folder[LUA_PATH_LENGTH + LUA_SCRIPT_NAME_LENGTH + 32];
+	char name[LUA_SCRIPT_NAME_LENGTH];
+	size_t length;
+
+	snprintf(name, sizeof(name), "%s", script->name);
+	length = strlen(name);
+	if (length > 4 && name[length - 4] == '.')
+		name[length - 4] = 0;
+	snprintf(folder, sizeof(folder), "%s\\data\\%s\\%s", script->root,
+		script->kind == _lua_script_map ? "map" : "global", name);
+	lua_make_folders(folder);
+	CreateDirectoryA(folder, NULL);
+	if (!relative[0] || !strcmp(relative, ".") || !strcmp(relative, "./") || !strcmp(relative, ".\\"))
+	{
+		if (strlen(folder) + 1 > size)
+			return FALSE;
+		snprintf(path, size, "%s", folder);
+		return TRUE;
+	}
+	return lua_jail_path(folder, relative, path, size);
+}
+
 /* the leading lua\ of a path relative to the game folder dropped */
 static char const *lua_strip_game_folder(
 	char const *path)
@@ -860,6 +891,8 @@ void lua_scripting_map_load(
 	char map[0x20 + 1];
 	int index;
 	boolean all = lua_enabled();
+
+	lua_chimera_api_map_changed();
 
 	/* (SPV3 mode's own scripts run in that mode without lua.scripts: the
 	pack's alone, not the player's global or map ones) */

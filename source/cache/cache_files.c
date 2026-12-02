@@ -259,6 +259,9 @@ struct cache_file_ce_tag_header
 
 /* (whether the map being loaded, or loaded, is one: tag_groups.c) */
 boolean cache_file_is_ce;
+/* port: the loaded Custom Edition map's own tags, before the game adds its
+menus' (cache_file_ce_own_tag_count) */
+static long cache_file_ce_own_tags;
 
 #endif
 
@@ -623,6 +626,12 @@ boolean cache_file_tags_are_ce(
 	void)
 {
 	return cache_file_globals.tags_loaded && cache_file_is_ce;
+}
+
+long cache_file_ce_own_tag_count(
+	void)
+{
+	return cache_file_tags_are_ce() ? cache_file_ce_own_tags : 0;
 }
 #endif
 
@@ -2315,6 +2324,7 @@ long scenario_tags_load(
 					scenario_tags_unload();
 					return NONE;
 				}
+				cache_file_ce_own_tags = ce_header->tag_count;
 			}
 			/* port: the pause menu's rows, as a stock map's get them
 			(port/linux/game/menu_tags.c: Halo PC's CHANGE SETTINGS and GAME
