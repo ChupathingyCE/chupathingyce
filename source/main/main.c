@@ -1618,10 +1618,10 @@ static real far_clip_distance_floor(
 	/* port: display.custom_edition_far_clip: a Custom Edition or HaloMD
 	map drawn to Chimera's far clip, 1026 * 1.34^5 / 1.97 (about 2250),
 	which it gives every map (Chimera's fix/extend_limits.cpp, SnowyMouse;
-	GPL-3.0). Halo PC kept 1024, so it is a setting, off by default; the
-	Xbox's maps keep theirs */
+	GPL-3.0). On by default; off keeps Halo PC's 1024. The Xbox's maps
+	keep theirs */
 	static real const chimera_far_clip_distance = 1026.0f * 1.34f * 1.34f * 1.34f * 1.34f * 1.34f / 1.97f;
-	static boolean custom_edition_far_clip = FALSE;
+	static boolean custom_edition_far_clip = TRUE;
 	static boolean logged = FALSE;
 	extern int config_boolean(char const *name);
 #endif
