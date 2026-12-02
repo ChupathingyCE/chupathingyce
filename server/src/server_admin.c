@@ -69,6 +69,8 @@ boolean host_rules_host_follow_camera(void);
 void host_rules_set_late_join_hold(boolean wait);
 boolean host_rules_host_late_join_hold(void);
 void host_rules_set_air_turn_aim(boolean fixed);
+void opensauce_maps_set_online_hosting(int on);
+int opensauce_maps_online_hosting(void);
 boolean host_rules_host_air_turn_aim(void);
 #ifdef HALO_SERVER
 /* (the shared ban lists', server_bans.h) */
@@ -1751,6 +1753,9 @@ static void setting_now(
 	case SERVER_SETTING_AIR_TURN_AIM:
 		snprintf(text, (size_t)size, "%s", host_rules_host_air_turn_aim() ? "true" : "false");
 		break;
+	case SERVER_SETTING_OPENSAUCE_MAPS:
+		snprintf(text, (size_t)size, "%s", opensauce_maps_online_hosting() ? "true" : "false");
+		break;
 	default: text[0] = 0; break;
 	}
 }
@@ -1918,7 +1923,7 @@ boolean server_admin_set(
 				"allow_player_names, allow_follow_camera, max_machines_per_address, betrayal_kick, "
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
 				"voice_proximity, voice_everyone, voice_party, voice_lobby, voice_range, voice_kbps, opence_welcome, "
-				"opence_welcome_text, air_turn_aim)\n");
+				"opence_welcome_text, air_turn_aim, opensauce_maps)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -2021,6 +2026,7 @@ boolean server_admin_set(
 #endif
 	case SERVER_SETTING_LATE_JOIN_HOLD: host_rules_set_late_join_hold(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_AIR_TURN_AIM: host_rules_set_air_turn_aim(change.values[setting] ? TRUE : FALSE); break;
+	case SERVER_SETTING_OPENSAUCE_MAPS: opensauce_maps_set_online_hosting(change.values[setting] ? 1 : 0); break;
 	}
 	error(_error_silent, "dedicated: a command sets %s to %s", server_settings_table[setting].key, line->words[2]);
 	command_output_printf(output, "%s is %s, saved in %s (%s)\n", server_settings_table[setting].key, line->words[2],

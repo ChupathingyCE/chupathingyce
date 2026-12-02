@@ -22,12 +22,25 @@ back). Read as facts; the code is this game's:
     does, for every weapon of it, until the map loads again;
   - the numbers and bits (abs_real, bit_test, bit_toggle), distances, and
     physics_set_gravity (opensauce_map.c puts the gravity back);
+  - post-processing's (pp_*) go to the map's post-processing
+    (opensauce_postprocess.c), where the map has some and the build draws
+    it; elsewhere an effect instance's active flag and fade are kept, the
+    fade done at once, as nothing is drawn;
+  - display_scripted_ui_widget opens the widget the map's project_yellow
+    (or project_yellow_globals) lists under the name, as OpenSauce's
+    UIWidgets.cpp does: a widget of its own, the one open closed (none on
+    the dedicated server, as OpenSauce's has none);
+  - ai_transform_actor, ai_transform_actors, ai_transform_actors_by_type
+    and ai_actor_is_transforming start and ask after the map's actor
+    variant transforms (opensauce_transforms.c), on the host;
+  - structure_bsp_set_lightmap_set and structure_bsp_set_sky_set choose a
+    BSP's lightmap or sky set by name (opensauce_bsp_sets.c);
+  - play_bink_movie plays the movie over the game, as OpenSauce's does,
+    the map pack's own file first (opensauce_play_bink_movie);
   - what needs a part of OpenSauce the game does not have yet answers as
-    that part would with nothing to show, and says so once: post-processing
-    (an effect instance's active flag and fade are kept, the fade done at
-    once, as nothing is drawn), scripted UI widgets, BSP sky and lightmap
-    sets, runtime vectors, bink movies, OpenSauce's third and fourth
-    grenade counts.
+    that part would with nothing to show, and says so once: faux zones'
+    skies, runtime vectors, and the third and fourth grenade counts on a map
+    whose globals list only two.
 The globals are Halo PC's network globals (vehicle_incremental_rate and the
 rest, which SPV3's scripts use as their own variables) and OpenSauce's motion
 blur ones, of the types Halo PC's and OpenSauce's scripts give them
@@ -50,7 +63,14 @@ blur ones, of the types Halo PC's and OpenSauce's scripts give them
 #include "objects/objects.h"
 #include "objects/object_types.h"
 #include "units/units.h"
+#include "units/bipeds.h"
+#include "bink/bink_playback.h"
+#include "interface/ui_widget.h"
+#include "halo_map_packs.h"
 #include "opensauce.h"
+#include "opensauce_postprocess.h"
+#include "opensauce_transforms.h"
+#include "opensauce_bsp_sets.h"
 #include "stubbs_functions.h"
 #include "network_coop.h"
 #include "networking/network_game_globals.h"
@@ -101,8 +121,9 @@ static void opensauce_script_evaluate(short function_index, long thread_index, b
 	{ { return_type, 0, name, hs_macro_function_parse, opensauce_script_evaluate, "OpenSauce's", NULL, count, \
 		{ 0 } }, { 0 }, __VA_ARGS__, FALSE }
 
-/* (OpenSauce's signatures, or Halo PC's for the two sound gains: every one
-SPV3's scripts call) */
+/* (OpenSauce's signatures: every one SPV3's scripts call, and the actor
+variant transforms'. Halo PC's sound gains, which SPV3's scripts call too,
+are every map's: hs.c) */
 static struct opensauce_script_function opensauce_script_functions[] =
 {
 	OPENSAUCE_SCRIPT_FUNCTION("weapon_data_get_real", _hs_type_real, 2, { _hs_type_object, _hs_type_string }),
@@ -146,42 +167,127 @@ static struct opensauce_script_function opensauce_script_functions[] =
 	OPENSAUCE_SCRIPT_FUNCTION("pp_bloom_set_maximum_color", _hs_type_void, 4,
 		{ _hs_type_real, _hs_type_real, _hs_type_real, _hs_type_real }),
 	OPENSAUCE_SCRIPT_FUNCTION("pp_bloom_set_exposure", _hs_type_void, 2, { _hs_type_real, _hs_type_real }),
-	/* (parts the game does not have yet) */
-	OPENSAUCE_SCRIPT_FUNCTION("display_scripted_ui_widget", _hs_type_boolean, 1, { _hs_type_string }),
+	/* (a movie: opensauce_play_bink_movie) */
+	OPENSAUCE_SCRIPT_FUNCTION("play_bink_movie", _hs_type_void, 1, { _hs_type_string }),
+	/* (BSP lightmap and sky sets: opensauce_bsp_sets.c) */
 	OPENSAUCE_SCRIPT_FUNCTION("structure_bsp_set_sky_set", _hs_type_boolean, 2,
 		{ _hs_type_short_integer, _hs_type_string }),
 	OPENSAUCE_SCRIPT_FUNCTION("structure_bsp_set_lightmap_set", _hs_type_boolean, 2,
 		{ _hs_type_short_integer, _hs_type_string }),
+	/* (parts the game does not have yet) */
+	OPENSAUCE_SCRIPT_FUNCTION("display_scripted_ui_widget", _hs_type_boolean, 1, { _hs_type_string }),
 	OPENSAUCE_SCRIPT_FUNCTION("scenario_faux_zone_switch_sky", _hs_type_boolean, 1, { _hs_type_string }),
 	OPENSAUCE_SCRIPT_FUNCTION("runtime_vector_set", _hs_type_boolean, 5,
 		{ _hs_type_short_integer, _hs_type_string, _hs_type_real, _hs_type_real, _hs_type_real }),
-	OPENSAUCE_SCRIPT_FUNCTION("play_bink_movie", _hs_type_void, 1, { _hs_type_string }),
-	/* (Halo PC's, which the Xbox's scripts never had) */
-	OPENSAUCE_SCRIPT_FUNCTION("sound_set_music_gain", _hs_type_void, 1, { _hs_type_real }),
-	OPENSAUCE_SCRIPT_FUNCTION("sound_set_effects_gain", _hs_type_void, 1, { _hs_type_real }),
+	/* (the actor variant transforms': opensauce_transforms.c) */
+	OPENSAUCE_SCRIPT_FUNCTION("ai_transform_actor", _hs_type_boolean, 3,
+		{ _hs_type_object, _hs_type_string, _hs_type_string }),
+	OPENSAUCE_SCRIPT_FUNCTION("ai_transform_actors", _hs_type_boolean, 3,
+		{ _hs_type_object_list, _hs_type_string, _hs_type_string }),
+	OPENSAUCE_SCRIPT_FUNCTION("ai_transform_actors_by_type", _hs_type_boolean, 4,
+		{ _hs_type_object_list, _hs_type_actor_variant, _hs_type_string, _hs_type_string }),
+	OPENSAUCE_SCRIPT_FUNCTION("ai_actor_is_transforming", _hs_type_boolean, 1, { _hs_type_object }),
 };
 
-/* (Halo PC's network globals, and OpenSauce's motion blur's) */
+/* (Halo PC's network globals, at haloce.exe 1.0.10's starting values, and
+OpenSauce's motion blur's) */
 static struct opensauce_script_global const opensauce_script_globals[] =
 {
 	{ "speed_hack_log_level", _hs_type_long_integer, 0 },
-	{ "vehicle_incremental_rate", _hs_type_long_integer, 0 },
-	{ "biped_incremental_rate", _hs_type_long_integer, 0 },
-	{ "projectile_incremental_rate", _hs_type_long_integer, 0 },
-	{ "oddball_baseline_rate", _hs_type_long_integer, 0 },
-	{ "local_player_update_rate", _hs_type_long_integer, 0 },
+	{ "vehicle_incremental_rate", _hs_type_long_integer, 4 },
+	{ "biped_incremental_rate", _hs_type_long_integer, 7 },
+	{ "projectile_incremental_rate", _hs_type_long_integer, 15 },
+	{ "oddball_baseline_rate", _hs_type_long_integer, 210 },
+	{ "local_player_update_rate", _hs_type_long_integer, 15 },
 	{ "local_player_log_level", _hs_type_long_integer, 0 },
 	{ "net_bandwidth", _hs_type_long_integer, 0 },
-	{ "cl_remote_player_action_queue_limit", _hs_type_long_integer, 0 },
-	{ "cl_remote_player_action_queue_tick_limit", _hs_type_long_integer, 0 },
+	{ "cl_remote_player_action_queue_limit", _hs_type_long_integer, 2 },
+	{ "cl_remote_player_action_queue_tick_limit", _hs_type_long_integer, 6 },
 	{ "leaf_to_leaf_latency", _hs_type_boolean, 0 },
 	{ "transport_dumping", _hs_type_boolean, 0 },
 	{ "log_server_player_update_history", _hs_type_boolean, 0 },
-	{ "use_new_vehicle_update_scheme", _hs_type_boolean, 0 },
-	{ "use_super_remote_players_action_update", _hs_type_boolean, 0 },
+	{ "use_new_vehicle_update_scheme", _hs_type_boolean, 1 },
+	{ "use_super_remote_players_action_update", _hs_type_boolean, 1 },
 	{ "pp_motion_blur_enabled", _hs_type_boolean, 0 },
 	{ "pp_motion_blur_amount", _hs_type_real, 0 },
 };
+
+/* port: Halo PC's script globals the Xbox's engine has none of, which any
+map's scripts may read and set (riat's list of haloce.exe 1.0.10's, Custom
+Edition's: Snowy's definition.json; their starting values haloce.exe's).
+Each keeps the value a script gives it and changes nothing else: they are
+Halo PC's network tunables, its debug switches and its fixed-function
+lights, none of which this game has. A map gets only those its own scripts
+name, after the scenario's and OpenSauce's globals (as it finds them while
+its scripts load: opensauce_script_globals_collect), so no other map's
+globals or saved games change. On an OpenSauce map the ones OpenSauce's
+list has above are those */
+static struct
+{
+	char const *name;
+	short type;
+	long initial;
+	real initial_real;
+} const halo_pc_script_globals[] =
+{
+	{ "debug_sound_cache_graph", _hs_type_boolean, 0, 0.f },
+	{ "sound_obstruction_ratio", _hs_type_real, 0, 0.1f },
+	{ "debug_sound_channels_detail", _hs_type_boolean, 0, 0.f },
+	{ "debug_sound_hardware", _hs_type_boolean, 0, 0.f },
+	{ "slow_server_startup_safety_zone_in_seconds", _hs_type_long_integer, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_score", _hs_type_long_integer, 0, 0.f },
+	{ "rasterizer_d3dlight_theta", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_phi", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_falloff", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_attenuation0", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_attenuation1", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_attenuation2", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_biped_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_vehicle_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_weapon_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_projectile_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_equipment_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "leaf_to_leaf_latency", _hs_type_boolean, 0, 0.f },
+	{ "net_bandwidth", _hs_type_long_integer, 0, 0.f },
+	{ "network_connect_timeout", _hs_type_long_integer, 15000, 0.f },
+	{ "net_graph_enabled", _hs_type_boolean, 0, 0.f },
+	{ "net_graph_period", _hs_type_long_integer, 100, 0.f },
+	{ "allow_client_side_weapon_projectiles", _hs_type_boolean, 1, 0.f },
+	{ "weapon_incremental_rate", _hs_type_long_integer, 15, 0.f },
+	{ "equipment_incremental_rate", _hs_type_long_integer, 15, 0.f },
+	{ "biped_incremental_rate", _hs_type_long_integer, 7, 0.f },
+	{ "vehicle_incremental_rate", _hs_type_long_integer, 4, 0.f },
+	{ "projectile_incremental_rate", _hs_type_long_integer, 15, 0.f },
+	{ "oddball_baseline_rate", _hs_type_long_integer, 210, 0.f },
+	{ "local_player_update_rate", _hs_type_long_integer, 15, 0.f },
+	{ "local_player_vehicle_update_rate", _hs_type_long_integer, 15, 0.f },
+	{ "remote_player_action_update_rate", _hs_type_long_integer, 0, 0.f },
+	{ "remote_player_action_baseline_update_rate", _hs_type_long_integer, 180, 0.f },
+	{ "remote_player_position_update_rate", _hs_type_long_integer, 30, 0.f },
+	{ "remote_player_position_baseline_update_rate", _hs_type_long_integer, 90, 0.f },
+	{ "remote_player_vehicle_update_rate", _hs_type_long_integer, 15, 0.f },
+	{ "remote_player_vehicle_baseline_update_rate", _hs_type_long_integer, 90, 0.f },
+	{ "use_super_remote_players_action_update", _hs_type_boolean, 1, 0.f },
+	{ "use_new_vehicle_update_scheme", _hs_type_boolean, 1, 0.f },
+	{ "log_server_player_update_history", _hs_type_boolean, 0, 0.f },
+	{ "client_log_destination", _hs_type_long_integer, 0, 0.f },
+	{ "local_player_log_level", _hs_type_long_integer, 0, 0.f },
+	{ "remote_player_log_level", _hs_type_long_integer, 0, 0.f },
+	{ "speed_hack_detection", _hs_type_boolean, 1, 0.f },
+	{ "speed_hack_log_level", _hs_type_long_integer, 0, 0.f },
+	{ "sv_client_action_queue_limit", _hs_type_long_integer, 2, 0.f },
+	{ "sv_client_action_queue_tick_limit", _hs_type_long_integer, 6, 0.f },
+	{ "cl_remote_player_action_queue_limit", _hs_type_long_integer, 2, 0.f },
+	{ "cl_remote_player_action_queue_tick_limit", _hs_type_long_integer, 6, 0.f },
+	{ "transport_dumping", _hs_type_boolean, 0, 0.f },
+};
+
+/* the ones the loaded map's scripts name, in the order they name them, and
+while its scripts load (opensauce_script_globals_collect), how many more
+there is room for (NONE: none taken) */
+static short halo_pc_script_globals_used[NUMBEROF(halo_pc_script_globals)];
+static short halo_pc_script_globals_used_count = 0;
+static short halo_pc_script_globals_room = NONE;
 
 static boolean opensauce_script_functions_ready = FALSE;
 
@@ -394,11 +500,18 @@ static boolean opensauce_unit_integer(
 		byte_field = &unit->unit.grenade_counts[1], writable = networked = TRUE;
 	else if (!strcmp(name, "total_grenade_count[custom2]") || !strcmp(name, "total_grenade_count[custom3]"))
 	{
-		/* (OpenSauce's third and fourth grenades: none here yet) */
-		opensauce_script_log_once(function, "names OpenSauce's third or fourth grenade type, which this game has none of "
-			"yet: 0, and set to nothing");
-		*value = 0;
-		return TRUE;
+		/* (OpenSauce's third and fourth grenades: a biped's, where the map's
+		globals list them, mcc_grenades.c; none elsewhere) */
+		if (opensauce_map_four_grenades() && unit->object.type == _object_type_biped)
+			byte_field = &((struct biped_datum *)unit)->biped.opensauce_grenade_counts[name[26] == '2' ? 0 : 1],
+				writable = networked = TRUE;
+		else
+		{
+			opensauce_script_log_once(function, "names a third or fourth grenade type the map's globals don't list: 0, "
+				"and set to nothing");
+			*value = 0;
+			return TRUE;
+		}
 	}
 	else if (!strcmp(name, "current_grenade_index"))
 		byte_field = &unit->unit.current_grenade_index;
@@ -458,6 +571,54 @@ static struct player_datum *opensauce_player_at(
 	return NULL;
 }
 
+#ifndef HALO_SERVER
+/* play_bink_movie: the named movie played over the game, as OpenSauce plays
+it (Halo PC's bink_playback_start, in a local game only), and the script goes
+on. Only the file's own name is used, and it must be a .bik: the pack's
+movie first (its bink folder, maps_spv3\bink\attract.bik), else the game's
+(d:\bink\attract.bik), else it is skipped with one line (halo_map_packs.h,
+docs/maps.md). A button press stops it; the menus or the level stay where
+they were when it ends. */
+boolean main_menu_is_active(void);
+int config_boolean(char const *name);
+
+static void opensauce_play_bink_movie(
+	struct opensauce_script_function *function,
+	char const *name)
+{
+	char movie[96], path[256];
+	char const *file = name ? name : "";
+	char const *cursor;
+	size_t length;
+
+	for (cursor = file; *cursor; cursor++)
+	{
+		if (*cursor == '\\' || *cursor == '/')
+			file = cursor + 1;
+	}
+	length = strlen(file);
+	if (length < 5 || length > 64 || _stricmp(file + length - 4, ".bik") || strchr(file, ':'))
+	{
+		opensauce_script_log_once(function, "was given a name that isn't a movie's file: not played");
+		return;
+	}
+	/* (OpenSauce's: a network client's own game plays none) */
+	if (game_connection() != _game_connection_local || bink_playback_in_progress())
+		return;
+	/* (the menus' movie is the mod's intro, SPV3's attract.bik: the setting
+	that skips the game's intro skips it too) */
+	if (main_menu_is_active() && config_boolean("display.skip_intro"))
+		return;
+	snprintf(movie, sizeof(movie), "d:\\bink\\%s", file);
+	if (!map_pack_menus_movie_path(movie, path, sizeof(path)))
+		snprintf(path, sizeof(path), "%s", movie);
+	bink_playback_start(path, FLAG(_bink_playback_button_click_stops_movie_bit) |
+		FLAG(_bink_playback_prevent_events_to_ui_bit) | FLAG(_bink_playback_dont_render_ui_bit));
+	error(_error_silent, "OpenSauce scripts: play_bink_movie '%s': %s", file,
+		bink_playback_active() ? path : "not played");
+}
+#endif
+
 /* the functions made real: TRUE once the call's value is returned */
 static boolean opensauce_script_data(
 	struct opensauce_script_function *function,
@@ -479,8 +640,12 @@ static boolean opensauce_script_data(
 			for (object_index = object_list_get_first(arguments[0], &reference); object_index != NONE;
 				object_index = object_list_get_next(arguments[0], &reference))
 			{
-				real distance = distance3d(object_get_origin(object_index, &origin), &destination);
+				real distance;
 
+				/* (a listed object deleted since is passed over: #1861) */
+				if (!object_try_and_get(object_index))
+					continue;
+				distance = distance3d(object_get_origin(object_index, &origin), &destination);
 				if (minimum < 0.f || distance < minimum)
 					minimum = distance;
 			}
@@ -618,6 +783,55 @@ static boolean opensauce_script_data(
 		if (bit >= 0 && bit < 32)
 			*value = (arguments[2] & 0xFF) ? (arguments[0] | (1L << bit)) : (arguments[0] & ~(1L << bit));
 	}
+#ifndef HALO_SERVER
+	else if (!strcmp(name, "display_scripted_ui_widget"))
+	{
+		/* the widget the map lists under that name opened, as OpenSauce
+		opens it: on its own, over whatever was open (TRUE if it was) */
+		char const *widget_name = opensauce_string_argument(arguments[0]);
+		long tag_index = opensauce_map_scripted_widget(widget_name);
+
+		*value = FALSE;
+		if (tag_index != NONE)
+		{
+			*value = ui_widget_load_by_name_or_tag(NULL, tag_index, NULL, NONE, NONE, NONE, NONE) != NULL;
+			error(_error_silent, "OpenSauce scripts: scripted widget '%s' %s", widget_name,
+				*value ? "shown" : "could not be made");
+		}
+		else
+			error(_error_silent, "OpenSauce scripts: scripted widget '%s' isn't in the map's lists", widget_name);
+	}
+	else if (!strcmp(name, "play_bink_movie"))
+		opensauce_play_bink_movie(function, opensauce_string_argument(arguments[0]));
+#endif
+#ifdef OPENSAUCE_BSP_SETS
+	/* (what the map draws: each machine's that runs the map's scripts) */
+	else if (!strcmp(name, "structure_bsp_set_lightmap_set"))
+		*value = opensauce_bsp_sets_set_lightmap_set((short)arguments[0], opensauce_string_argument(arguments[1]));
+	else if (!strcmp(name, "structure_bsp_set_sky_set"))
+		*value = opensauce_bsp_sets_set_sky_set((short)arguments[0], opensauce_string_argument(arguments[1]));
+#endif
+#ifdef OPENSAUCE_TRANSFORMS
+	/* (host-authoritative: a client has no transforms of its own,
+	opensauce_transforms.c, and its scripts don't run) */
+	else if (!strcmp(name, "ai_transform_actor"))
+	{
+		*value = opensauce_transforms_transform_actor(arguments[0], opensauce_string_argument(arguments[1]),
+			opensauce_string_argument(arguments[2]));
+	}
+	else if (!strcmp(name, "ai_transform_actors"))
+	{
+		*value = opensauce_transforms_transform_actors(arguments[0], NONE, opensauce_string_argument(arguments[1]),
+			opensauce_string_argument(arguments[2]));
+	}
+	else if (!strcmp(name, "ai_transform_actors_by_type"))
+	{
+		*value = arguments[1] != NONE && opensauce_transforms_transform_actors(arguments[0], arguments[1],
+			opensauce_string_argument(arguments[2]), opensauce_string_argument(arguments[3]));
+	}
+	else if (!strcmp(name, "ai_actor_is_transforming"))
+		*value = opensauce_transforms_actor_is_transforming(arguments[0]);
+#endif
 	else if (!strcmp(name, "physics_set_gravity"))
 	{
 		real scale = opensauce_real_argument(arguments[0]);
@@ -643,6 +857,54 @@ static void opensauce_script_missing(
 {
 	char const *name = function->definition.name;
 
+#ifdef OPENSAUCE_POSTPROCESS
+	/* (the map's post-processing, when it has some: opensauce_postprocess.c,
+	which draws it; presentation only, each machine's own) */
+	if (!strncmp(name, "pp_", 3) && opensauce_postprocess_active())
+	{
+		short index = (short)arguments[0];
+
+		if (!strcmp(name, "pp_set_effect_instance_active"))
+			opensauce_postprocess_set_instance_active(index, (arguments[1] & 0xFF) != 0);
+		else if (!strcmp(name, "pp_set_effect_instance_fade"))
+		{
+			opensauce_postprocess_set_instance_fade(index, opensauce_real_argument(arguments[1]),
+				opensauce_real_argument(arguments[2]), opensauce_real_argument(arguments[3]));
+		}
+		else if (!strcmp(name, "pp_get_effect_instance_current_fade"))
+			*value = opensauce_real_result(opensauce_postprocess_instance_current_fade(index));
+		else if (!strcmp(name, "pp_set_effect_shader_variable_integer"))
+		{
+			opensauce_postprocess_set_variable_integer(index, (short)arguments[1], arguments[2],
+				opensauce_real_argument(arguments[3]));
+		}
+		else if (!strcmp(name, "pp_set_effect_shader_variable_real"))
+		{
+			float values[4];
+			short component;
+
+			for (component = 0; component < 4; component++)
+				values[component] = opensauce_real_argument(arguments[2 + component]);
+			opensauce_postprocess_set_variable_real(index, (short)arguments[1], values,
+				opensauce_real_argument(arguments[6]));
+		}
+		else if (!strcmp(name, "pp_bloom_set_maximum_color"))
+		{
+			float color[3];
+
+			color[0] = opensauce_real_argument(arguments[0]);
+			color[1] = opensauce_real_argument(arguments[1]);
+			color[2] = opensauce_real_argument(arguments[2]);
+			opensauce_postprocess_bloom_set_maximum_color(color, opensauce_real_argument(arguments[3]));
+		}
+		else if (!strcmp(name, "pp_bloom_set_exposure"))
+		{
+			opensauce_postprocess_bloom_set_exposure(opensauce_real_argument(arguments[0]),
+				opensauce_real_argument(arguments[1]));
+		}
+		return;
+	}
+#endif
 	if (!strncmp(name, "pp_", 3))
 	{
 		short instance = (short)arguments[0];
@@ -654,7 +916,7 @@ static void opensauce_script_missing(
 			opensauce_script_effect_instances[instance].fade = opensauce_real_argument(arguments[2]);
 		else if (!strcmp(name, "pp_get_effect_instance_current_fade"))
 			*value = opensauce_real_result(valid ? opensauce_script_effect_instances[instance].fade : 0.f);
-		opensauce_script_log_once(function, "is kept, not drawn: no post-processing yet (fades end at once)");
+		opensauce_script_log_once(function, "is kept, not drawn: this build or map draws no post-processing (fades end at once)");
 		return;
 	}
 	opensauce_script_log_once(function, "does nothing yet: this game has no part for it (it returns as though "
@@ -736,10 +998,30 @@ long opensauce_script_function_find(
 	return NONE;
 }
 
-short opensauce_script_global_count(
+static short opensauce_script_global_count_own(
 	void)
 {
 	return opensauce_map_active() ? (short)NUMBEROF(opensauce_script_globals) : 0;
+}
+
+void opensauce_script_globals_reset(
+	void)
+{
+	halo_pc_script_globals_used_count = 0;
+	halo_pc_script_globals_room = NONE;
+}
+
+void opensauce_script_globals_collect(
+	short room)
+{
+	halo_pc_script_globals_room = room;
+}
+
+/* (OpenSauce's on its maps, then Halo PC's the map's scripts name) */
+short opensauce_script_global_count(
+	void)
+{
+	return (short)(opensauce_script_global_count_own() + halo_pc_script_globals_used_count);
 }
 
 short opensauce_script_global_find(
@@ -747,10 +1029,31 @@ short opensauce_script_global_find(
 {
 	short index;
 
-	for (index = 0; name && index < opensauce_script_global_count(); index++)
+	if (!name)
+		return NONE;
+	for (index = 0; index < opensauce_script_global_count_own(); index++)
 	{
 		if (!_stricmp(opensauce_script_globals[index].name, name))
 			return index;
+	}
+	for (index = 0; index < halo_pc_script_globals_used_count; index++)
+	{
+		if (!_stricmp(halo_pc_script_globals[halo_pc_script_globals_used[index]].name, name))
+			return (short)(opensauce_script_global_count_own() + index);
+	}
+	/* (one the map's scripts name as they load, while there is room) */
+	if (halo_pc_script_globals_room > 0)
+	{
+		for (index = 0; index < (short)NUMBEROF(halo_pc_script_globals); index++)
+		{
+			if (!_stricmp(halo_pc_script_globals[index].name, name))
+			{
+				halo_pc_script_globals_used[halo_pc_script_globals_used_count] = index;
+				halo_pc_script_globals_room--;
+				error(_error_silent, "this map's scripts: Halo PC's global %s kept for them", name);
+				return (short)(opensauce_script_global_count_own() + halo_pc_script_globals_used_count++);
+			}
+		}
 	}
 	return NONE;
 }
@@ -758,20 +1061,44 @@ short opensauce_script_global_find(
 short opensauce_script_global_type(
 	short index)
 {
-	return index >= 0 && index < opensauce_script_global_count() ? opensauce_script_globals[index].type :
-		_hs_unparsed;
+	short own = opensauce_script_global_count_own();
+
+	if (index >= 0 && index < own)
+		return opensauce_script_globals[index].type;
+	if (index >= own && index < own + halo_pc_script_globals_used_count)
+		return halo_pc_script_globals[halo_pc_script_globals_used[index - own]].type;
+	return _hs_unparsed;
 }
 
 char const *opensauce_script_global_name(
 	short index)
 {
-	return index >= 0 && index < opensauce_script_global_count() ? opensauce_script_globals[index].name : "";
+	short own = opensauce_script_global_count_own();
+
+	if (index >= 0 && index < own)
+		return opensauce_script_globals[index].name;
+	if (index >= own && index < own + halo_pc_script_globals_used_count)
+		return halo_pc_script_globals[halo_pc_script_globals_used[index - own]].name;
+	return "";
 }
 
 long opensauce_script_global_initial(
 	short index)
 {
-	return index >= 0 && index < opensauce_script_global_count() ? opensauce_script_globals[index].initial : 0;
+	short own = opensauce_script_global_count_own();
+
+	if (index >= 0 && index < own)
+		return opensauce_script_globals[index].initial;
+	if (index >= own && index < own + halo_pc_script_globals_used_count)
+	{
+		short global = halo_pc_script_globals_used[index - own];
+		long value = halo_pc_script_globals[global].initial;
+
+		if (halo_pc_script_globals[global].type == _hs_type_real)
+			memcpy(&value, &halo_pc_script_globals[global].initial_real, sizeof(value));
+		return value;
+	}
+	return 0;
 }
 
 void opensauce_scripts_map_unloaded(

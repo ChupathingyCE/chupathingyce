@@ -44,6 +44,29 @@ bytes. */
 #define DELTA_ADVERTISED_TAG_FIRST 'D'
 #define DELTA_ADVERTISED_TAG_SECOND 'L'
 #define DELTA_ADVERTISED_TAG_VERSION 1
+/* The tag's layout 2 (docs/delta/peer.md, "The tag"): a host of another
+project's game code that answers HELLO. Its four bytes after the layout are
+the project's number (DELTA_PROJECTS, 2 on: 0 and 1 make no tag), that
+project's own version (2, little-endian) and a reserved byte; the check is
+layout 1's. Such a host has no wire: a client says HELLO and marks its join,
+and joins it by its network number alone (delta_compat_read_project). This
+build never writes layout 2. Builds before it read layout 1 alone, so to them
+it is no tag. */
+#define DELTA_ADVERTISED_TAG_VERSION_PROJECT 2
+/* ... and a version word from here on is a Content Evolved modded game,
+whose 26 bytes are all its own (docs/delta/registry.md, "Network versions"):
+no project tag is read from it */
+#define DELTA_ADVERTISED_MODDED_VERSION 0xFF00
+
+/* The projects a layout 2 tag names (docs/delta/registry.md, "Projects";
+tools/test_delta_registry.py checks them): X(symbol, number, key, name).
+1 is ours, which writes layout 1 alone. New numbers come from the
+registry. */
+#define DELTA_PROJECT_OURS 1
+#define DELTA_PROJECTS(X) \
+	X(_delta_project_chupathingy, 1, "chupathingy", "Chupathingy") \
+	X(_delta_project_content_evolved, 2, "content_evolved", "Content Evolved") \
+	X(_delta_project_gulchce, 3, "gulchce", "GulchCE")
 
 /* The old layout, which hosts before the tag wrote (0.7.5a to 0.8.0h, wires
 to chupa-38a) and which readers still take when there is no tag, so that a
@@ -633,7 +656,7 @@ in the build that enforces it, as a host and a dedicated server alike.
 tools/delta_table.py refuses a row that requires a name not listed here. */
 #define DELTA_HOST_PROTECTIONS(X) \
 	X(hit_report_checks, 1) /* each client's hit report checked before the host deals it (network_damage.c): the reporter's own player, damage of a weapon they hold or lately held, a grenade the host saw them throw or the vehicle they drive, the target near where the host had it when the shooter saw it (a second back at most), within the weapon's reach, no more hits than the weapon fires */ \
-	X(hit_line_of_sight, 1) /* a reported hit refused when the host sees the shot blocked between shooter and target (network_damage.c, network.hit_line_of_sight, on by default on hosts and dedicated servers): from 0.9.0 */ \
+	X(hit_line_of_sight, 1) /* each reported hit checked for a line between shooter and target (network_damage.c): from 0.9.0. Until the check's rewrite (#2022) it is checked and logged; refused only when network.hit_line_of_sight enforces (off by default). Counted as had either way, so hosts announce what the table proves as before (tools/test_delta.py) */ \
 	X(address_machine_limit, 0) /* a limit on the machines joined from one address (OpenCE's refusal 13): 0.9.0 has it (network.max_machines_per_address), off by default on a player's host, so 0 until hosts and dedicated servers alike enforce it */ \
 	X(map_votes, 0) /* the host runs OpenCE's map votes (messages 94 and 95): in no build yet */
 /* the most names a row's "requires" may give */

@@ -4526,6 +4526,14 @@ static void game_engine_build_lighting(
 void game_engine_dispose_from_old_map(
 	void)
 {
+#if defined(HALO_PORT_VOICE_AUDIO) && defined(HALO_CUSTOM_EDITION)
+	/* port: the hit tone goes with its map (port/linux/game/hit_sound.c) */
+	{
+		extern void hit_sound_map_unloaded(void);
+
+		hit_sound_map_unloaded();
+	}
+#endif
 	if (game_engine && game_engine->dispose_from_old_map)
 		game_engine->dispose_from_old_map();
 
@@ -6043,6 +6051,12 @@ long get_flag_definition_index(
 
 	global_scenario_get();
 	game_globals = scenario_get_game_globals();
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* port: none on a campaign mission's globals (a Forge game on one,
+	port/linux/game/forge_ai.inc) */
+	if (game_globals->multiplayer_information.count <= 0)
+		return NONE;
+#endif
 	multiplayer_information = TAG_BLOCK_GET_ELEMENT(
 		&game_globals->multiplayer_information,
 		0,
@@ -6059,6 +6073,11 @@ long get_ball_definition_index(
 
 	global_scenario_get();
 	game_globals = scenario_get_game_globals();
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* port: none on a campaign mission's globals (above) */
+	if (game_globals->multiplayer_information.count <= 0)
+		return NONE;
+#endif
 	multiplayer_information = TAG_BLOCK_GET_ELEMENT(
 		&game_globals->multiplayer_information,
 		0,

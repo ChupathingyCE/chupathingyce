@@ -62,7 +62,11 @@ static void prep_present(void);
 /* the bgfx test backend in place of OpenGL (display.renderer = "bgfx";
 d3d8_bgfx.inl, at the end of this file, which shares the device's state) */
 static BOOL bg_initialize(void);
+/* (HALO_BGFX_SHADER_CHECK: d3d8_bgfx_check.inl) */
+static void bg_shader_check_if_asked(void);
 static BOOL bg_active(void);
+static BOOL bg_anti_alias_prepare(BOOL smaa);
+static void bg_anti_alias(BOOL smaa, short x0, short y0, short x1, short y1);
 static void bg_draw_vertices(D3DPRIMITIVETYPE type, unsigned long start, unsigned long count);
 static void bg_draw_indexed(D3DPRIMITIVETYPE type, unsigned long count, const WORD *indices);
 static void bg_draw_immediate(D3DPRIMITIVETYPE type, unsigned long count);
@@ -121,6 +125,20 @@ static BOOL console_native_renderer_chosen(void)
 {
 	return !strcmp(config_string("display.renderer"), "native");
 }
+#endif
+
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+/* debug.draw_hash: every draw, clear and frame hashed as the game hands it
+over (d3d8_draw_hash.inl, at the end of this file; draw_hash.h) */
+#include "draw_hash.h"
+struct render_target_entry;
+static int draw_hash_enabled(void);
+static void draw_hash_draw(int kind, D3DPRIMITIVETYPE primitive_type, unsigned long first, unsigned long count,
+	const WORD *indices);
+static void draw_hash_clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z,
+	DWORD stencil);
+static uint64_t draw_hash_picture(const struct render_target_entry *back_buffer);
+static void draw_hash_present(const uint64_t *picture);
 #endif
 
 void d3d8_surface_initialize(D3DSurface *surface, D3DFORMAT format, unsigned long width, unsigned long height);
@@ -260,46 +278,15 @@ static void anti_aliasing_read(void)
 {
 	const char *setting = config_string("display.anti_aliasing");
 	int value;
-#ifdef HALO_BGFX
-	BOOL mapped = FALSE;
-#endif
 
 	for (value = NUMBER_OF_ANTI_ALIASING_VALUES - 1;
 		value > 0 && strcmp(setting, anti_aliasing_values[value].name);
 		value--)
 	{
 	}
-#ifdef HALO_BGFX
-	/* the bgfx test backend has multisampling and supersampling (the
-	screen's targets at twice the size, screen_mode_choose, which its blit
-	scales down as OpenGL's does): FXAA and SMAA become 2x MSAA, said once */
-	if (xgpu_bgfx && (anti_aliasing_values[value].mode == _anti_aliasing_fxaa ||
-		anti_aliasing_values[value].mode == _anti_aliasing_smaa))
-	{
-		static BOOL said;
-		int msaa;
-
-		for (msaa = 0; anti_aliasing_values[msaa].mode != _anti_aliasing_msaa; msaa++)
-		{
-		}
-		if (!said)
-			platform_log("anti-aliasing: %s is not in the bgfx renderer yet, so %s", setting,
-				anti_aliasing_values[msaa].name);
-		said = TRUE;
-		value = msaa;
-		mapped = TRUE;
-	}
-#endif
 	if (value == anti_aliasing_value)
 		return;
 	anti_aliasing_value = value;
-#ifdef HALO_BGFX
-	if (mapped)
-	{
-		anti_aliasing_prepare();
-		return;
-	}
-#endif
 	if (strcmp(setting, anti_aliasing_values[value].name))
 		platform_log("anti-aliasing: \"%s\" is unknown, so off", setting);
 	else
@@ -788,8 +775,9 @@ struct vertex_shader_object
 	GLuint plasma_shader[2], plasma_lit_shader[2];
 	unsigned char plasma_tried;
 #ifdef HALO_BGFX
-	/* as shader[], the bgfx backend's (d3d8_bgfx.inl) */
-	void *bg_shader[2];
+	/* as shader[], lit_shader[] and their Light effects forms, the bgfx
+	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4] */
+	void *bg_shader[8];
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -2214,8 +2202,8 @@ static void program_adopt(GLuint vertex_shader, GLuint fragment_shader, GLuint p
 /* The visibility tests' query objects (lens flares, light glows: the game's
 rasterizer_lights.c). Desktop OpenGL 4.5 creates them typed and at once
 (glCreateQueries): AMD's driver was seen handing out zero and repeated names
-from glGenQueries. Any name zero falls back to glGenQueries. Based on work by
-chester (GulchCE). */
+from glGenQueries. Any name zero falls back to glGenQueries. Following
+chester's findings in GulchCE. */
 static void visibility_queries_create(void)
 {
 #if !defined(HALO_GL_ES) && !defined(__APPLE__) && !defined(HALO_CONSOLE_GL_LAYER)
@@ -2248,8 +2236,8 @@ loses results delivered through the mapped buffer: no sun lens flares,
 flashlight or light object glows. Only NVIDIA's driver takes the buffer, for
 its throughput in scenes with hundreds of tests (The Library); every other
 desktop driver reads each available query. debug.gpu_visibility_readback
-("cpu", "buffer") overrides. A console's GL layer keeps the buffer. Based on
-work by chester (GulchCE). */
+("cpu", "buffer") overrides. A console's GL layer keeps the buffer. Following
+chester's findings in GulchCE. */
 static BOOL visibility_results_buffered(void)
 {
 #ifdef HALO_CONSOLE_GL_LAYER
@@ -2559,6 +2547,18 @@ static void anti_aliasing_prepare(void)
 {
 	int mode;
 
+#ifdef HALO_BGFX
+	/* (bgfx's passes, d3d8_bgfx.inl; its multisampling is its targets',
+	bg_screen_samples) */
+	if (bg_active())
+	{
+		mode = anti_aliasing_value < 0 ? _anti_aliasing_off : anti_aliasing_values[anti_aliasing_value].mode;
+		if ((mode == _anti_aliasing_fxaa || mode == _anti_aliasing_smaa) &&
+			!bg_anti_alias_prepare(mode == _anti_aliasing_smaa))
+			platform_log("anti-aliasing: its programs do not build, so the 3D view is not antialiased");
+		return;
+	}
+#endif
 	if (!device.gl_ready || anti_aliasing_value < 0)
 		return;
 	mode = anti_aliasing_values[anti_aliasing_value].mode;
@@ -2770,6 +2770,11 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 		}
 		viewport_update_constants();
 
+#ifdef HALO_BGFX
+		/* (HALO_BGFX_SHADER_CHECK: bgfx's shaders compiled for each of its
+		backends, and the game stops, before any window: CI's check) */
+		bg_shader_check_if_asked();
+#endif
 		/* (the dedicated server and a probe draw nothing: server/src) */
 		if (!config_boolean("debug.null_renderer") &&
 #ifdef HALO_GAME_BROWSER
@@ -3042,7 +3047,14 @@ HRESULT WINAPI D3DDevice_GetDepthStencilSurface(D3DSurface **result)
 	return S_OK;
 }
 
+#ifdef HALO_CONSOLE_NO_GPU_TRACE
+/* (the trace of a frame's draws, debug.gpu_trace_frame: a developer's tool,
+left out of a console's build without them) */
+#define trace_frame() FALSE
+#define trace_draw(kind, type, count, first_vertex) ((void)0)
+#else
 static BOOL trace_frame(void);
+#endif
 
 void WINAPI D3DDevice_SetRenderTarget(D3DSurface *render_target, D3DSurface *depth_stencil)
 {
@@ -5222,6 +5234,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 
 /* ---------- tracing (debug.gpu_trace_frame) */
 
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
 static BOOL trace_frame(void)
 {
 	static long frame = -2;
@@ -5233,11 +5246,12 @@ static BOOL trace_frame(void)
 
 static void trace_draw(const char *kind, D3DPRIMITIVETYPE type, unsigned long count, const float *first_vertex)
 {
-	struct vertex_shader_object *program = current_program();
+	struct vertex_shader_object *program;
 	DWORD *rs = D3D__RenderState;
 
 	if (!trace_frame())
 		return;
+	program = current_program();
 	platform_log("%s type %d count %lu vs %lu (decl %lu) vp %lu,%lu %lux%lu z%.2f-%.2f zen %lu zw %lu zf %lx blend %lu %lx/%lx cull %lx cw %08lx tm %05lx cc %lx fin %08lx/%08lx at %lu/%lx",
 		kind, type, count, program ? program->id : 0, device.vertex_shader ? device.vertex_shader->id : 0,
 		device.viewport.X, device.viewport.Y, device.viewport.Width, device.viewport.Height,
@@ -5314,6 +5328,7 @@ static void trace_draw(const char *kind, D3DPRIMITIVETYPE type, unsigned long co
 		}
 	}
 }
+#endif
 
 
 /* Mesa's GL thread queues a glBufferSubData of up to 8 KB; a larger one
@@ -6099,6 +6114,10 @@ static void draw_vertices_untimed(D3DPRIMITIVETYPE primitive_type, UINT start_ve
 void WINAPI D3DDevice_DrawVertices(D3DPRIMITIVETYPE primitive_type, UINT start_vertex, UINT vertex_count)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(0, primitive_type, start_vertex, vertex_count, NULL);
+#endif
 	draw_vertices_untimed(primitive_type, start_vertex, vertex_count);
 	RENDER_TIME_END();
 }
@@ -6201,6 +6220,10 @@ static void draw_indexed_vertices_untimed(D3DPRIMITIVETYPE primitive_type, UINT 
 void WINAPI D3DDevice_DrawIndexedVertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_count, CONST WORD *index_data)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(1, primitive_type, 0, vertex_count, index_data);
+#endif
 	draw_indexed_vertices_untimed(primitive_type, vertex_count, index_data);
 	RENDER_TIME_END();
 }
@@ -6380,6 +6403,10 @@ static void end_untimed(void)
 void WINAPI D3DDevice_End(void)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(2, device.immediate_type, 0, device.immediate_count, NULL);
+#endif
 	end_untimed();
 	RENDER_TIME_END();
 }
@@ -6535,6 +6562,10 @@ static void clear_untimed(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D
 void WINAPI D3DDevice_Clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_clear(count, rectangles, flags, color, z, stencil);
+#endif
 	clear_untimed(count, rectangles, flags, color, z, stencil);
 	RENDER_TIME_END();
 }
@@ -6550,6 +6581,15 @@ void halo_screen_anti_alias(short x0, short y0, short x1, short y1)
 	GLint corners[4];
 	int mode = anti_aliasing();
 
+#ifdef HALO_BGFX
+	/* (bgfx's: passes of its own, d3d8_bgfx.inl) */
+	if (bg_active())
+	{
+		if (mode == _anti_aliasing_fxaa || mode == _anti_aliasing_smaa)
+			bg_anti_alias(mode == _anti_aliasing_smaa, x0, y0, x1, y1);
+		return;
+	}
+#endif
 	if (!device.gl_ready || (mode != _anti_aliasing_fxaa && mode != _anti_aliasing_smaa))
 		return;
 	/* (the primary target's view: the back buffer's) */
@@ -7311,6 +7351,10 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	static long screenshot_every = -1;
 	static int screenshot_window = -1;
 	struct render_target_entry *back_buffer;
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	uint64_t draw_hash_pixels = 0;
+	BOOL draw_hash_read = FALSE;
+#endif
 
 	RENDER_TIME_BEGIN();
 
@@ -7369,6 +7413,13 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		render_target_resolve(&back_buffer->target);
 #ifndef HALO_GL_ES
 		visibility_copy_batch();
+#endif
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+		if (draw_hash_enabled())
+		{
+			draw_hash_pixels = draw_hash_picture(back_buffer);
+			draw_hash_read = TRUE;
+		}
 #endif
 		if (screenshot_every > 0 && !screenshot_window && device.frame % (unsigned long)screenshot_every == 0)
 			write_screenshot(back_buffer);
@@ -7576,7 +7627,14 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 #ifdef HALO_SHADER_PREP
 	prep_present();
 #endif
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_present(draw_hash_read ? &draw_hash_pixels : NULL);
+#endif
 	device.frame++;
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	platform_fixed_step_frame();
+#endif
 	stats.presents++;
 #ifdef HALO_BGFX
 	if (debug_settings.statistics)
@@ -7675,4 +7733,9 @@ HRESULT WINAPI D3DDevice_PersistDisplay(void)
 #endif
 #ifdef HALO_SHADER_PREP
 #include "d3d8_shader_prep.inl"
+#endif
+/* OpenSauce maps' post-processing (port/linux/game/opensauce_postprocess.c) */
+#include "opensauce_postprocess_gl.inl"
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+#include "d3d8_draw_hash.inl"
 #endif
