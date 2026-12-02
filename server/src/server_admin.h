@@ -69,6 +69,9 @@ changed (0: not yet, or not a Custom Edition player) */
 boolean server_ce_player(long machine_index, long controller_index, unsigned long *address);
 boolean server_ce_tell(long machine_index, long controller_index, char const *text);
 unsigned long server_ce_input_time(long machine_index, long controller_index);
+/* a Custom Edition player's ping (milliseconds, their client's round trip):
+NONE when the player isn't one, or none is known yet */
+long server_ce_player_ping(long player_index);
 /* whether any Custom Edition player has a seat (server_ce.c) */
 boolean server_ce_players_present(void);
 /* Halo Custom Edition 1.0.10's join wire answered on the same port */
