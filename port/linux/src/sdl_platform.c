@@ -747,7 +747,7 @@ BOOL platform_sdl_initialize(void)
 	Command-W does not quit) */
 	SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* landscape only; the back key arrives as a key event (xinput_sdl.c)
 	instead of closing the activity */
 	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -2342,7 +2342,7 @@ static void platform_swap_interval_apply(BOOL force, int vsync, long maximum)
 the window is first made; FALSE once the driver has none */
 static int platform_float_window = -1;
 
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 /* the attributes of a window with (or without) floating-point pixels */
 static void platform_float_window_attributes(BOOL floating)
 {
@@ -2414,7 +2414,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	host_renderer_vulkan = xgpu_vulkan;
 #endif
 
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	/* display.hdr_output's floating-point window (scRGB), for an OpenGL
 	window on an HDR display; bgfx has its own HDR10 swap chain */
 	if (platform_float_window < 0)
@@ -2429,7 +2429,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 		platform_float_window_attributes(TRUE);
 #endif
 
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
+	/* (HALO_ANDROID32: a 32-bit Android build whose driver is ES 3.2, built as the other consoles' ports
+	are, not as the guest build's HALO_ANDROID code paths) */
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
@@ -2523,7 +2525,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #endif
 	if (!platform_window)
 	{
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 		if (platform_float_window_refused())
 			return platform_video_initialize(width, height);
 #endif
@@ -2593,16 +2595,24 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #else
 	platform_gl_context = SDL_GL_CreateContext(platform_window);
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* ES 3.2 where the driver has it, otherwise the renderer makes do with
 	3.0 plus extensions */
+#ifdef HALO_ANDROID32
+	/* (3.1 first: a Mali-T720's, the Echo Show 5) */
+	if (!platform_gl_context)
+	{
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+		platform_gl_context = SDL_GL_CreateContext(platform_window);
+	}
+#endif
 	if (!platform_gl_context)
 	{
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 		platform_gl_context = SDL_GL_CreateContext(platform_window);
 	}
 #endif
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	if (!platform_gl_context && platform_float_window_refused())
 		return platform_video_initialize(width, height);
 #endif
@@ -2658,7 +2668,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	(void)version;
 	platform_event_thread = SDL_GetCurrentThreadID();
 	platform_log("OpenGL %s on %s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	{
 		int floating = 0;
 		float sdr_white, headroom;
@@ -3544,9 +3554,9 @@ static void platform_show_pending_message(void)
 }
 
 /* a Vulkan start that did not get going (d3d8_bgfx.inl's bg_start): that
-start draws with OpenGL, and once the game's window is up the player is
-asked whether to stay on OpenGL for good. display.renderer changes only on a
-yes; a no leaves it, so the next start tries Vulkan again and asks again if
+start draws with OpenGL (on Windows, Direct3D 11 when it starts), and once
+the game's window is up the player is asked whether to stay on that for
+good. display.renderer changes only on a yes; a no leaves it, so the next start tries Vulkan again and asks again if
 it fails. A run nobody can answer (platform_run_is_quiet) logs it only */
 static BOOL platform_opengl_offer_pending;
 
@@ -3569,17 +3579,43 @@ static void platform_opengl_offer(void)
 		2, buttons, NULL };
 	BOOL pending;
 	int answer = 0;
+#if defined(_WIN32) && defined(HALO_BGFX)
+	const char *renderer = "gl", *name = "OpenGL";
+#endif
 	pthread_mutex_lock(&platform_message_lock);
 	pending = platform_opengl_offer_pending;
 	platform_opengl_offer_pending = FALSE;
 	pthread_mutex_unlock(&platform_message_lock);
 	if (!pending)
 		return;
+#if defined(_WIN32) && defined(HALO_BGFX)
+	/* (Windows: Direct3D 11 drawing in Vulkan's place, d3d8_bgfx.inl's
+	bg_initialize, and the offer is to stay on it) */
+	if (xgpu_bgfx)
+	{
+		static const SDL_MessageBoxButtonData d3d11_buttons[] = {
+			{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Switch to Direct3D 11" },
+			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
+		};
+
+		question.message = "Vulkan didn't get going last time, so the game is using Direct3D 11 for now.\n\n"
+			"Switch to Direct3D 11 for good? You can change it later on the RENDERER row of the display settings.";
+		question.buttons = d3d11_buttons;
+		renderer = "d3d11";
+		name = "Direct3D 11";
+	}
+	if (platform_run_is_quiet())
+	{
+		platform_log("bgfx: %s for this start only; display.renderer stays as it is (no one to ask)", name);
+		return;
+	}
+#else
 	if (platform_run_is_quiet())
 	{
 		platform_log("bgfx: OpenGL for this start only; display.renderer stays as it is (no one to ask)");
 		return;
 	}
+#endif
 #ifdef HALO_ANDROID
 	if (!SDL_ShowMessageBox(&question, &answer))
 		answer = 0;
@@ -3599,8 +3635,13 @@ static void platform_opengl_offer(void)
 #endif
 	if (answer == 1)
 	{
+#if defined(_WIN32) && defined(HALO_BGFX)
+		config_write("display.renderer", renderer);
+		platform_log("bgfx: the player switched to %s for good (display.renderer = \"%s\")", name, renderer);
+#else
 		config_write("display.renderer", "gl");
 		platform_log("bgfx: the player switched to OpenGL for good (display.renderer = \"gl\")");
+#endif
 	}
 	else
 		platform_log("bgfx: the player kept their renderer setting; Vulkan is tried again next start");
@@ -3978,7 +4019,7 @@ void platform_pump_events(void)
 			/* port: the held mouse let go while another window has the focus */
 			mouse_warp_release();
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 			touch_input_cancel();
 #endif
 			break;
@@ -3990,7 +4031,7 @@ void platform_pump_events(void)
 				platform_mouse_capture(TRUE);
 #endif
 			break;
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 		case SDL_EVENT_FINGER_DOWN:
 		case SDL_EVENT_FINGER_MOTION:
 		case SDL_EVENT_FINGER_UP:
@@ -4119,7 +4160,7 @@ int platform_binding_capture_poll(int *input)
 	return result;
 }
 
-#ifndef HALO_ANDROID
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32)
 /* ---------- the menus' pointer */
 
 /* While a menu is up the mouse is released, its pointer shows (centered when
