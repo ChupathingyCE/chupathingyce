@@ -909,6 +909,9 @@ static const struct config_setting config_settings[] =
 		"On Windows, \"d3d11\" draws with Direct3D 11 instead, for testing on\n"
 		"computers whose Vulkan is missing or bad.\n"
 #endif
+#ifndef __APPLE__
+		"\"bgfx-gl\" draws with bgfx's own OpenGL renderer, for testing.\n"
+#endif
 		"If it can't start, the game draws with OpenGL. Set \"gl\" to go back.\n"
 		"Read when Chupathingy starts." },
 #ifdef HALO_METAL_ASK
@@ -2740,6 +2743,9 @@ static const struct
 
 #ifdef HALO_ANDROID
 #define CONFIG_PLATFORM _platform_android
+#elif defined(HALO_ANDROID32)
+/* (the 32-bit Android build: the desktop's settings and the touch controls') */
+#define CONFIG_PLATFORM (_platform_desktop | _platform_android)
 #elif defined(HALO_XBOX_CONSOLE)
 #define CONFIG_PLATFORM _platform_xbox
 #elif defined(HALO_XBOX360_CONSOLE)
