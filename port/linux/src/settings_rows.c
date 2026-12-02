@@ -523,6 +523,18 @@ static int row_shown(int row)
 	{
 		return 0;
 	}
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	/* (Metal HUD: with the Metal renderer, the one Apple's HUD draws over;
+	nothing shows over OpenGL) */
+	if (!strcmp(settings_rows[row].key, "display.metal_hud"))
+	{
+		char renderer[VALUE_SIZE];
+
+		current("display.renderer", renderer, sizeof(renderer));
+		if (!same(renderer, "bgfx"))
+			return 0;
+	}
+#endif
 	return 1;
 }
 

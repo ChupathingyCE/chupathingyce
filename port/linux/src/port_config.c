@@ -128,6 +128,15 @@ struct config_setting
 #define DEFAULT_FULLSCREEN "true"
 #endif
 
+/* tuning.present_mode's builds: not the Mac's, where neither OpenGL nor
+Metal shows a late frame at once (sdl_platform.c's platform_present_mode),
+so that its file has no line that does nothing */
+#if defined(__APPLE__) && !defined(HALO_IOS)
+#define PRESENT_MODE_BUILDS _platform_android
+#else
+#define PRESENT_MODE_BUILDS _platform_all
+#endif
+
 /* display.hud_safe_zone's default: "auto" (the Xbox's margins in a game
 alone, Halo PC's in split screen) on the desktop and Android; the Xbox's own
 ("xbox") on the consoles, which play on televisions that overscan, where
@@ -891,8 +900,9 @@ static const struct config_setting config_settings[] =
 #endif
 #if defined(__APPLE__) && !defined(HALO_IOS)
 	{ "display.metal_hud", _config_boolean, "false", "HALO_METAL_HUD", _environment_set_is_true, _platform_desktop,
-		"Show Apple's Metal Performance HUD over the game: frame rate, frame\n"
-		"time and GPU time, drawn by macOS. Read when Chupathingy starts." },
+		"With the Metal renderer, show Apple's Metal Performance HUD over the\n"
+		"game: frame rate, frame time and GPU time, drawn by macOS. OpenGL\n"
+		"shows none. Read when Chupathingy starts." },
 #endif
 	/* (on in a bgfx tester build, tools/version.py) */
 #ifdef HALO_BGFX_TESTER
@@ -940,12 +950,12 @@ static const struct config_setting config_settings[] =
 		"setting you set yourself wins over the preset. Only how the game looks\n"
 		"changes, never how it plays. Changes at once." },
 	{ "tuning.present_mode", _config_string, "\"vblank\"", "HALO_PRESENT_MODE", _environment_value,
-		_platform_all | _platform_xbox,
+		PRESENT_MODE_BUILDS | _platform_xbox,
 		"With V-Sync on: \"vblank\" waits for the display before every frame.\n"
 		"\"adaptive\" shows a frame that missed the display at once, with a tear,\n"
 		"instead of waiting for the next. OpenGL and Vulkan on Windows, Linux\n"
-		"and Android, and the original Xbox. Direct3D 11 and the Mac wait, as\n"
-		"the log says. Takes effect at the next start." },
+		"and Android, and the original Xbox. Direct3D 11 waits, as the log\n"
+		"says. Takes effect at the next start." },
 	/* (the drawing's knobs: render.c's render_tuning, which holds them in
 	network games) */
 	{ "tuning.particle_thinning", _config_integer, "1", "HALO_PARTICLE_THINNING", _environment_value,
