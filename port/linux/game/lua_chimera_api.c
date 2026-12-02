@@ -73,6 +73,9 @@ fast timer thousands, which are let go */
 holds (write_file) */
 #define LUA_MAXIMUM_READ_FILE (16u * 1024u * 1024u)
 #define LUA_MAXIMUM_DATA_FOLDER (64u * 1024u * 1024u)
+/* ... how deep its folders go, and how many files and folders it holds */
+#define LUA_MAXIMUM_DATA_DEPTH 16
+#define LUA_MAXIMUM_DATA_ENTRIES 10000
 /* Halo PC's scenario: its structure BSPs block, and each one's BSP tag's
 handle (map.cpp) */
 #define LUA_SCENARIO_BSPS_OFFSET 0x5A4
@@ -1227,19 +1230,22 @@ static boolean lua_remove_folder(
 }
 
 /* the bytes of the files in a folder and those in it (links not
-followed), stopping once past limit */
+followed), stopping once past limit; a folder deeper than
+LUA_MAXIMUM_DATA_DEPTH, or more than LUA_MAXIMUM_DATA_ENTRIES files and
+folders, counts as past it */
 static unsigned long long lua_folder_bytes(
 	char const *path,
 	int depth,
-	unsigned long long limit)
+	unsigned long long limit,
+	long *entries)
 {
 	WIN32_FIND_DATAA data;
 	char pattern[LUA_PATH_LENGTH * 2 + 8];
 	HANDLE find;
 	unsigned long long total = 0;
 
-	if (depth > 16)
-		return 0;
+	if (depth > LUA_MAXIMUM_DATA_DEPTH)
+		return limit + 1;
 	snprintf(pattern, sizeof(pattern), "%s\\*", path);
 	find = FindFirstFileA(pattern, &data);
 	if (find == INVALID_HANDLE_VALUE)
@@ -1250,16 +1256,34 @@ static unsigned long long lua_folder_bytes(
 
 		if (!strcmp(data.cFileName, ".") || !strcmp(data.cFileName, ".."))
 			continue;
+		if (++*entries > LUA_MAXIMUM_DATA_ENTRIES)
+		{
+			total = limit + 1;
+			break;
+		}
 		snprintf(inside, sizeof(inside), "%s\\%s", path, data.cFileName);
 		if (lua_path_is_link(inside))
 			continue;
 		if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-			total += lua_folder_bytes(inside, depth + 1, limit);
+			total += lua_folder_bytes(inside, depth + 1, limit, entries);
 		else
 			total += ((unsigned long long)data.nFileSizeHigh << 32) | data.nFileSizeLow;
 	} while (total <= limit && FindNextFileA(find, &data));
 	CloseHandle(find);
 	return total;
+}
+
+/* whether a file of length more bytes would put the script's data folder
+past what it may hold */
+static boolean lua_data_folder_full(
+	lua_State *state,
+	size_t length)
+{
+	char folder[LUA_PATH_LENGTH * 2];
+	long entries = 0;
+
+	return !lua_script_data_path(state, "", folder, sizeof(folder)) ||
+		lua_folder_bytes(folder, 0, LUA_MAXIMUM_DATA_FOLDER, &entries) + length > LUA_MAXIMUM_DATA_FOLDER;
 }
 
 /* create_directory(path): it and the folders above it */
@@ -1270,6 +1294,11 @@ static int lua_create_directory(
 	size_t index;
 
 	lua_file_path(state, "create_directory", lua_gettop(state), 1, 1, path, sizeof(path));
+	if (lua_data_folder_full(state, 0))
+	{
+		lua_pushboolean(state, 0);
+		return 1;
+	}
 	for (index = 0; path[index]; index++)
 	{
 		if (path[index] == '\\' && index > 3)
@@ -1358,10 +1387,7 @@ static int lua_write_file(
 	/* (no more than LUA_MAXIMUM_DATA_FOLDER in its data folder; and not
 	through a link) */
 	{
-		char folder[LUA_PATH_LENGTH * 2];
-
-		if (lua_path_kind(path) == 3 || !lua_script_data_path(state, "", folder, sizeof(folder)) ||
-			lua_folder_bytes(folder, 0, LUA_MAXIMUM_DATA_FOLDER) + length > LUA_MAXIMUM_DATA_FOLDER)
+		if (lua_path_kind(path) == 3 || lua_data_folder_full(state, length))
 		{
 			char key[LUA_SCRIPT_NAME_LENGTH + 16];
 

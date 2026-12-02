@@ -418,6 +418,16 @@ boolean lua_script_data_path(
 	}
 	if (!lua_portable_names(relative))
 		return FALSE;
+	/* (no deeper than 16 folders down: the folder's quota counts no further) */
+	{
+		char const *cursor;
+		int depth = 0;
+
+		for (cursor = relative; *cursor; cursor++)
+			depth += *cursor == '/' || *cursor == '\\';
+		if (depth > 16)
+			return FALSE;
+	}
 	return lua_jail_path(folder, relative, path, size);
 }
 

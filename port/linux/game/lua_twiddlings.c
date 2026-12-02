@@ -78,6 +78,7 @@ address in Halo PC's index is moved onto them */
 /* where a map's tag paths may be (Chimera's map_is_protected: the stock
 tag cache's size, past which tag paths are not looked for) */
 #define TWIDDLINGS_TAG_PATH_REGION 0x01700000u
+#define TWIDDLINGS_TAG_PATH_LENGTH 256u
 /* a Custom Edition map's models are gbxmodels; this game's loader makes
 them models (ce_models.c), group and all, so the tag index answers Halo PC's
 group for them and get_tag finds them by it */
@@ -729,6 +730,9 @@ boolean twiddlings_tag_entry(
 	last = end - base > TWIDDLINGS_TAG_PATH_REGION ? base + TWIDDLINGS_TAG_PATH_REGION : end;
 	if (name < base || name >= last)
 		return TRUE;
+	/* (and no path longer than 256 bytes) */
+	if (last - name > TWIDDLINGS_TAG_PATH_LENGTH)
+		last = name + TWIDDLINGS_TAG_PATH_LENGTH;
 	for (at = name; at < last; at++)
 	{
 		if (!*(char const *)twiddlings_pointer(at))
