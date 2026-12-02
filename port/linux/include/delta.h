@@ -482,6 +482,15 @@ advertisement carries the tag alone hears none older; one that also carries
 the old layout may (released builds before the tag said 32 or older). */
 #define DELTA_TAG_OLDEST_LEGACY 39
 
+/* the newest network version a host announces that a build from before the
+join mark (docs/delta/peer.md, "The join mark") joins: chupa-39a's builds
+said HELLO unmarked and joined hosts of their row's maximum, 40, at most
+(tools/legacy_rows: its announce of 39 plus DELTA_LEGACY_PRESUMED; every
+older wire's is lower). Every later build marks its join to a Delta host, so
+a host announcing newer hears no HELLO from an unmarked machine that could
+change its record, and starts it at once (network_rules_host_waits_unmarked) */
+#define DELTA_UNMARKED_NEWEST_HOST 40
+
 /* how many OpenCE numbers past the newest this build knows (the table
 below, and the one announced, the newest this build or the signed table has
 proven as a host) are presumed additive: a client joins their hosts from the

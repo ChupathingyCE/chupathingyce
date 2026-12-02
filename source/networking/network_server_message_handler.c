@@ -884,7 +884,7 @@ says Slayer's) */
 typedef char advertised_kind_engine_is_slayer[game_engine_slayer == 2 ? 1 : -1];
 int delta_peer_game_machine_legacy_version(int machine_index);
 int delta_peer_advertised_old_layout(void);
-int network_rules_host_hello_matters(unsigned announce, unsigned oldest);
+int network_rules_host_waits_unmarked(unsigned announce, unsigned oldest);
 #include "delta.h"
 #endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_DELTA)
@@ -1039,12 +1039,13 @@ static long network_game_server_settings_layout(
 #ifdef HALO_GAME_BROWSER
 		/* (a machine that marked its join will say HELLO; one that did not
 		is OpenCE's, or a Delta build from before the mark, waited for only
-		if a HELLO it may say could change its record: the oldest version a
-		Delta build reading this host's advertisement says, from the tag
-		on, takes the host's record unless the host announces newer) */
+		on a host such a build joins (40 or older) and if a HELLO it may say
+		could change its record: the oldest version a Delta build reading
+		this host's advertisement says, from the tag on, takes the host's
+		record unless the host announces newer) */
 		waiting = delta_peer_hosting_delta() &&
 			now - entry->since < NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT &&
-			(entry->marked || network_rules_host_hello_matters(announce,
+			(entry->marked || network_rules_host_waits_unmarked(announce,
 				delta_peer_advertised_old_layout() ? 0 : DELTA_TAG_OLDEST_LEGACY));
 #endif
 	}

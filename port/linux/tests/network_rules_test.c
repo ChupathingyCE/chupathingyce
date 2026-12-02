@@ -900,6 +900,12 @@ static void test_layouts_from_the_table(void)
 	the same) */
 	CHECK(network_rules_host_hello_matters(45, 43) && !network_rules_host_hello_matters(45, 45));
 	CHECK(!network_rules_host_hello_matters(46, 45) && network_rules_host_hello_matters(47, 46));
+	/* an unmarked machine (#1744): waited for only on a host that builds
+	from before the join mark join, 40 or older, where its HELLO matters */
+	CHECK(network_rules_host_waits_unmarked(39, 0) && network_rules_host_waits_unmarked(40, 0));
+	CHECK(!network_rules_host_waits_unmarked(39, 39) && !network_rules_host_waits_unmarked(34, 0));
+	CHECK(!network_rules_host_waits_unmarked(41, 0) && !network_rules_host_waits_unmarked(44, 0));
+	CHECK(!network_rules_host_waits_unmarked(45, 43) && !network_rules_host_waits_unmarked(47, 0));
 	network_rules_set_layout_source(NULL);
 }
 

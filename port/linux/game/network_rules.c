@@ -520,6 +520,11 @@ int network_rules_host_hello_matters(unsigned announce, unsigned oldest)
 	return 0;
 }
 
+int network_rules_host_waits_unmarked(unsigned announce, unsigned oldest)
+{
+	return announce <= DELTA_UNMARKED_NEWEST_HOST && network_rules_host_hello_matters(announce, oldest);
+}
+
 int network_rules_host_settings_options(unsigned announce, unsigned delta_version)
 {
 	struct network_rules_layout layout;
