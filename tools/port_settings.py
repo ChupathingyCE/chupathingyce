@@ -76,9 +76,9 @@ SCREENS = {
         # (rows in the place of the row before them: Window Size in
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
-        # the desktop's)
+        # the desktop's; the consoles' frame rate in the others')
         "same_place": ["display.window_size", "resolution_android", "display.interpolation",
-                       "anti_aliasing_android"],
+                       "anti_aliasing_android", "max_fps_console"],
         # (rows written but placed on no page: Smooth Motion, which Frame
         # Rate sets on every platform, kept so the rows after it keep their
         # strings)
@@ -115,7 +115,13 @@ SCREENS = {
              [("30 (XBOX)", "30"), ("AUTO", "0"), ("60", "60"), ("120", "120"), ("144", "144"),
               ("165", "165"), ("240", "240"), ("NONE", "-1")],
              "The frame rate limit; 30 is the Xbox's. Auto is twice\nthe display's refresh rate.",
-             None),
+             NOT_CONSOLE),
+            # (the Xbox 360 and the Wii U always wait for the TV and have no
+            # limiter: there a number above the TV's rate is the same as AUTO,
+            # #1675)
+            ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("AUTO", "0")],
+             "The frame rate; 30 is the Xbox's. Auto is the TV's.",
+             CONSOLE, "max_fps_console"),
             ("SMOOTH MOTION:", "display.interpolation", ON_OFF,
              "Draw a frame for every display refresh.", "android"),
             ("ANTI-ALIASING:", "display.anti_aliasing",
@@ -677,7 +683,9 @@ def _console_places(rows: list) -> list:
         shown = {other_place for _, other_platform, other_place in part if _on_console(other_platform)}
         higher = sum(1 for empty in taken - shown if empty < place)
         if higher and _on_console(platform):
-            packed.append((widget, _off_console(platform), place))
+            # (a row on the consoles alone has no other child)
+            if _off_console(platform):
+                packed.append((widget, _off_console(platform), place))
             packed.append((widget, CONSOLE, place - higher))
         else:
             packed.append((widget, platform, place))
