@@ -140,8 +140,8 @@ What works:
 
 Not working yet:
 
-- On bgfx with Vulkan or Direct3D 11 and anti-aliasing on, the effects that
-  need depth don't draw. OpenGL and Metal draw them.
+- On bgfx with Vulkan, Direct3D 11 or Direct3D 12 and MSAA on, the effects
+  that need depth don't draw. OpenGL and Metal draw them.
 - In online co-op, players who join see zero of the third and fourth
   grenade types, and keep the old skies and lighting.
 - In online co-op Firefight, players who join don't get the loadout.

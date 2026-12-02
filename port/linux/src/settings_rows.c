@@ -101,14 +101,35 @@ struct settings_row
 #ifdef HALO_BGFX
 /* (OpenGL is the default; bgfx's are still being tested, and their names
 say so, as config.toml's help does) */
-#ifdef __APPLE__
+#ifdef HALO_BGFX_TESTER
+/* (a bgfx tester build's, tools/version.py: bgfx is its default, OpenGL one
+choice away) */
+#ifdef HALO_ANDROID
+/* (and the phone's own Vulkan renderer, display.renderer = "vulkan") */
+static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
+static const char *const renderer_names[] = { "OPENGL ES", "VULKAN (BGFX, DEFAULT)", "VULKAN", NULL };
+#elif defined(__APPLE__)
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "METAL (BGFX, DEFAULT)", NULL };
+#elif defined(_WIN32)
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", "D3D12 (BGFX)", NULL };
+#else
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", NULL };
+#endif
+#elif defined(HALO_ANDROID)
+static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
+static const char *const renderer_names[] = { "OPENGL ES (DEFAULT)", "VULKAN (BGFX, TESTING)", "VULKAN (TESTING)", NULL };
+#elif defined(__APPLE__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, TESTING)", NULL };
 #elif defined(_WIN32)
-/* ("d3d11": bgfx on Direct3D 11, for testing; each falls back to
-OpenGL) */
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", NULL };
-static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)", NULL };
+/* ("d3d11" and "d3d12": bgfx on Direct3D 11 or 12, for testing; each falls
+back to OpenGL) */
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
+static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)",
+	"D3D12 (BGFX, TESTING)", NULL };
 #else
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", NULL };
@@ -552,6 +573,18 @@ static int row_shown(int row)
 	{
 		return 0;
 	}
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	/* (Metal HUD: with the Metal renderer, the one Apple's HUD draws over;
+	nothing shows over OpenGL) */
+	if (!strcmp(settings_rows[row].key, "display.metal_hud"))
+	{
+		char renderer[VALUE_SIZE];
+
+		current("display.renderer", renderer, sizeof(renderer));
+		if (!same(renderer, "bgfx"))
+			return 0;
+	}
+#endif
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (ray tracing where it can't run at all: no rows. While bgfx draws
 	they show, UNAVAILABLE) */

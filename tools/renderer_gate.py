@@ -647,7 +647,7 @@ GAP_MARKS = ("is not in the bgfx renderer yet", "(not drawn yet)")
 def gap_lines(folder, game_map):
     """what the renderer's log says it left out on a map: a setting it has
     no pass for ("anti-aliasing: fxaa is not in the bgfx renderer yet, so
-    msaa2x"), a kind of draw it skips ("bgfx: wireframe (not drawn yet)")"""
+    msaa2x"), a kind of draw it skips ("bgfx: more views than a frame has (not drawn yet)")"""
     path = folder / f"{safe(game_map)}.log"
     if not path.exists():
         return []
@@ -919,7 +919,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path, help="where the pictures and the report go")
     parser.add_argument("--first", default="gl", help="the renderer that is the reference (default gl)")
     parser.add_argument("--second", default="bgfx", help="the renderer checked against it (default bgfx; "
-                        "d3d11 on Windows)")
+                        "d3d11 or d3d12 on Windows)")
     parser.add_argument("--views", default=str(VIEWS), help="the view list (default tools/renderer_gate_views.txt)")
     parser.add_argument("--map", action="append", dest="maps_wanted", help="only this map's views (repeatable)")
     parser.add_argument("--maps", default=os.path.expanduser("~/halo-maps/maps"),
