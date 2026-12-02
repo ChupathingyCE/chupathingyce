@@ -361,7 +361,6 @@ leaves one already moved. */
 void *xbox_heap_allocate(size_t size, BOOL zero);
 void xbox_heap_free(void *pointer);
 size_t xbox_heap_capacity(void *pointer);
-BOOL xbox_heap_contains(const void *pointer);
 
 /* debug.fixed_step (xbox_kernel.c): whether the performance counter moves a
 thirtieth of a second at each frame presented, and the present that moves

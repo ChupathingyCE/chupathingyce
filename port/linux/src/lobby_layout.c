@@ -43,17 +43,6 @@ static int clamp(int value, int low, int high)
 	return value < low ? low : value > high ? high : value;
 }
 
-int lobby_rect_overlap(struct lobby_rect a, struct lobby_rect b)
-{
-	return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-}
-
-int lobby_rect_inside(struct lobby_rect inner, struct lobby_rect outer)
-{
-	return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width &&
-		inner.y + inner.height <= outer.y + outer.height;
-}
-
 static struct lobby_rect rect(float x, float y, float width, float height)
 {
 	struct lobby_rect r;

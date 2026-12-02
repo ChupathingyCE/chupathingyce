@@ -3724,33 +3724,6 @@ enum
 };
 static long config_index_guesses[CONFIG_INDEX_GUESSES];
 
-/* the first setting named twice in this build's table, or its environment
-variable twice (a second entry is never read: config_setting_index finds
-the first), into name: 1, else 0. tools/test_port_config.py checks every
-kind of build has none */
-int config_duplicate_setting(char *name, size_t size)
-{
-	size_t index, other;
-
-	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
-	{
-		for (other = index + 1; other < NUMBER_OF_CONFIG_SETTINGS; other++)
-		{
-			const char *variable = config_settings[index].environment;
-
-			if (strcmp(config_settings[index].name, config_settings[other].name) &&
-				(!variable || !config_settings[other].environment ||
-				strcmp(variable, config_settings[other].environment)))
-			{
-				continue;
-			}
-			snprintf(name, size, "%s", config_settings[other].name);
-			return 1;
-		}
-	}
-	return 0;
-}
-
 static long config_setting_index(const char *name)
 {
 	size_t index;
