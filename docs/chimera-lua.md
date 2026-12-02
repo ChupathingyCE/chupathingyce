@@ -6,7 +6,7 @@ with Chimera runs them. That covers your own scripts and the scripts some
 Custom Edition maps carry inside the map file (Bigass is one).
 
 They're on by default. One row turns them on and off: **CHIMERA SCRIPTS**,
-on the GAME page of the setup screen's Settings and of the Guide's SETTINGS.
+on the MODS page of the setup screen's Settings and of the Guide's SETTINGS.
 It's `lua.scripts` in `config.toml`.
 Turn it off and no Chimera script runs: not yours and not a map's own.
 SPV3 mode's own scripts are the one exception (see [spv3.md](spv3.md)).
