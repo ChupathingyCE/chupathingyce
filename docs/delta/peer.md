@@ -627,7 +627,9 @@ legacy protocol's, otherwise as it is) in its machine name: of the name's 32
 the name's end is 0. A longer name goes unmarked. Only a Delta host is sent
 it. The host clears the mark, and for a marked machine waits up to 4 seconds
 for its HELLO before deciding which game settings record it gets
-([versioning.md](versioning.md#the-legacy-number)). A host without Delta
+([versioning.md](versioning.md#the-legacy-number)); an unmarked machine it
+waits for 1.5 seconds at most, and only when a build from before the mark
+could take another record. A host without Delta
 never looks, and machines without Delta never mark.
 
 
