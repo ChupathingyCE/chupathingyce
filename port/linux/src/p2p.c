@@ -2192,6 +2192,16 @@ static void game_datagram_send(struct peer *peer, unsigned short source_port, un
 #endif
 }
 
+/* whether a failed read leaves the datagrams behind it to be read: one too
+big for the buffer (dropped), or Windows' word that an earlier datagram
+found no one. Anything else (would-block above all) ends the reads */
+static int receive_error_passes(void)
+{
+	int error = posix_socket_last_error();
+
+	return error == WSAEMSGSIZE || error == WSAECONNRESET;
+}
+
 /* a datagram from the game to a peer, through its stand-in (from a socket
 connected to it, or not bound yet: p2p_send_datagram sends the rest) */
 static void proxy_readable(struct proxy *proxy)
@@ -2206,7 +2216,11 @@ static void proxy_readable(struct proxy *proxy)
 		int size = posix_socket_recvfrom(proxy->socket, data, sizeof(data), 0, &from, &from_length);
 
 		if (size < 0)
+		{
+			if (receive_error_passes())
+				continue;
 			break;
+		}
 		/* only the game's own sockets use a stand-in */
 		if (from.sin_addr.s_addr != p2p.local_address && from.sin_addr.s_addr != network_long(0x7F000001))
 			continue;
@@ -2667,7 +2681,11 @@ static void tunnel_readable(void)
 		int size = posix_socket_recvfrom(p2p.tunnel_socket, packet, sizeof(packet), 0, &from, &from_length);
 
 		if (size < 0)
+		{
+			if (receive_error_passes())
+				continue;
 			break;
+		}
 		tunnel_received(packet, size, &from);
 	}
 }
