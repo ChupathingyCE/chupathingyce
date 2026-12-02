@@ -23,12 +23,16 @@ void host_touch_read(int *state);
 void host_touch_look_read(float *delta);
 void host_touch_rumble(unsigned int low, unsigned int high);
 void host_touch_scene(int scene);
+int host_touch_overlay_open(void);
 #endif
 
 /* the game's (port/linux/game/touch_game.c) */
 int touch_game_cinematic_skippable(void);
 int touch_game_cinematic_playing(void);
 int touch_game_playing(void);
+#ifdef HALO_ANDROID
+void touch_game_overlay_pause(int open);
+#endif
 
 /* a tap moves at most this far; a drag of this length is one wheel step */
 #define TOUCH_TAP_SLOP_DP 12.0f
@@ -258,6 +262,8 @@ void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
 		last_scene = scene;
 	}
 	host_touch_scene(scene);
+	/* (the overlay's Options or layout editor pauses the game) */
+	touch_game_overlay_pause(host_touch_overlay_open());
 	sticks[0] = &pad->sThumbLX;
 	sticks[1] = &pad->sThumbLY;
 	sticks[2] = &pad->sThumbRX;

@@ -2633,9 +2633,10 @@ boolean ui_widgets_take_input(
 	return ui_widgets_active() || virtual_keyboard_active() || ui_widget_screens_of_code_active();
 }
 
-#ifdef HALO_GUIDE
+#if defined(HALO_GUIDE) || defined(HALO_ANDROID)
 /* port: the game paused (or let go) as a menu that pauses it does, for the
-Guide over a game on this machine alone (port/linux/game/guide.c) */
+Guide over a game on this machine alone (port/linux/game/guide.c) and the
+Android touch controls' Options (port/linux/game/touch_game.c) */
 void ui_widgets_port_pause_game(
 	boolean pause)
 {
