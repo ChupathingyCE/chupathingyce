@@ -909,7 +909,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path, help="where the pictures and the report go")
     parser.add_argument("--first", default="gl", help="the renderer that is the reference (default gl)")
     parser.add_argument("--second", default="bgfx", help="the renderer checked against it (default bgfx; "
-                        "d3d11 on Windows)")
+                        "d3d11 or d3d12 on Windows)")
     parser.add_argument("--views", default=str(VIEWS), help="the view list (default tools/renderer_gate_views.txt)")
     parser.add_argument("--map", action="append", dest="maps_wanted", help="only this map's views (repeatable)")
     parser.add_argument("--maps", default=os.path.expanduser("~/halo-maps/maps"),

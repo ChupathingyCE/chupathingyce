@@ -168,7 +168,7 @@ def main():
     parser.add_argument("--maps", required=True, help="a folder of the stock Xbox maps (NTSC)")
     parser.add_argument("--map", default=determinism.DEFAULT_MAP,
         help="the Xbox multiplayer map the game is played on (default bloodgulch)")
-    parser.add_argument("--renderer", action="append", choices=["gl", "bgfx", "d3d11"],
+    parser.add_argument("--renderer", action="append", choices=["gl", "bgfx", "d3d11", "d3d12"],
         help="the renderer(s) to measure (default: gl and bgfx)")
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--ticks", type=int, default=DEFAULT_TICKS)

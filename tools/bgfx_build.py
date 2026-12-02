@@ -13,7 +13,7 @@ own third-party libraries: glslang (BSD-3-Clause and others, its
 LICENSE.txt), which compiles the translators' GLSL to SPIR-V at run time, and
 on macOS SPIRV-Cross (Apache-2.0), which turns the SPIR-V into Metal's
 shading language. Nothing is needed at run time but the system's Metal or
-Vulkan driver, and on Windows Direct3D 11 with its shader compiler
+Vulkan driver, and on Windows Direct3D 11 or 12 with its shader compiler
 (d3dcompiler_47.dll, part of Windows) for computers whose Vulkan does not
 start. On Windows SPIRV-Cross turns the SPIR-V into HLSL for it.
 """
@@ -177,9 +177,9 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     prefix = f"{target.name}_bgfx"
     label = target.name.upper()
     compat = {"macos": "osx", "linux": "linux", "windows": "msvc"}[target.platform]
-    # (Windows: Vulkan, and Direct3D 11 for computers whose Vulkan does
-    # not start)
-    renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11"]}[target.platform]
+    # (Windows: Vulkan, and Direct3D 11 and 12 for computers whose Vulkan
+    # does not start)
+    renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12"]}[target.platform]
     platform_flags = {
         "macos": [],
         "linux": ["-fno-strict-aliasing"],

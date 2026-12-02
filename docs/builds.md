@@ -10,7 +10,7 @@ What each build of the game has. FreeBSD has what the Linux build has, without b
 | Updates itself | Yes | Opens the download page | Yes, the AppImage too | Yes |
 | Halo PC (Custom Edition) maps | Yes | Yes | Yes | Yes, see [docs/maps.md](maps.md#halo-pc-maps) |
 | HaloMD maps | Yes | Yes | Yes | Yes, see [docs/maps.md](maps.md#halo-pc-maps) |
-| Renderer | OpenGL; Vulkan or Direct3D 11 to test (64-bit) | OpenGL; Metal to test | OpenGL; Vulkan to test (64-bit) | OpenGL ES; Vulkan to test |
+| Renderer | OpenGL; Vulkan, Direct3D 11 or 12 to test (64-bit) | OpenGL; Metal to test | OpenGL; Vulkan to test (64-bit) | OpenGL ES; Vulkan to test |
 | The Delta Guide: friends, parties, clans, service record | Yes | Yes | Yes | Yes |
 | Voice chat | Yes | Yes | Yes | Yes |
 | Light effects (`display.light_effects`) | Yes | Yes | Yes | No |
