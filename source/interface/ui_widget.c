@@ -1524,6 +1524,10 @@ short pc_menu_button_key_cap_left(
 	short y0,
 	short x1,
 	short y1);
+/* port: whether that key cap is one of the smaller ones, the pause menus'
+and the questions' (port/linux/game/menu_tags.c) */
+boolean pc_menu_button_key_cap_small(
+	long bitmap_tag_index);
 #endif
 /* port: the row of the bitmap draw_bitmap_in_rect starts from (a frame the
 menus place, pc_menu_frame_placement; a piece of the name entry's
@@ -9350,15 +9354,40 @@ static short ui_widget_port_key_cap_shift(
 	short child_y1 = (short)(child_definition->bounds.y1 + child->vertical_offset);
 	short shift = 0;
 
+	short small_overflow = 0;
+
 	for (sibling = parent->child; sibling; sibling = sibling->next)
 	{
-		if (sibling == child)
-			continue;
-		shift = (short)(shift + ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x0, child_y0, child_y1));
-		if (within)
-			shift = (short)(shift - ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x1, child_y0, child_y1));
+		if (sibling != child)
+		{
+			shift = (short)(shift + ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x0, child_y0, child_y1));
+			if (within)
+				shift = (short)(shift - ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x1, child_y0, child_y1));
+		}
+		/* (the smaller key caps on the line, the piece's own too) */
+		if (!within && sibling->visible)
+		{
+			struct ui_widget_definition *sibling_definition = ui_widget_definition_get(sibling->definition_tag_index);
+			short x0 = (short)(sibling_definition->bounds.x0 + sibling->horizontal_offset);
+			short y0 = (short)(sibling_definition->bounds.y0 + sibling->vertical_offset);
+			short y1 = (short)(sibling_definition->bounds.y1 + sibling->vertical_offset);
+
+			if (sibling_definition->background_bitmap.index != NONE && child_y0 >= y0 - 8 && child_y1 <= y1 + 8 &&
+				pc_menu_button_key_cap_small(sibling_definition->background_bitmap.index))
+			{
+				short left = pc_menu_button_key_cap_left(sibling_definition->background_bitmap.index, x0, y0,
+					(short)(sibling_definition->bounds.x1 + sibling->horizontal_offset), y1);
+
+				if (left < x0)
+					small_overflow = (short)(small_overflow + x0 - left);
+			}
+		}
 	}
-	return shift;
+	/* (a line of the smaller key caps, the pause menus' and the questions',
+	sits in a box with little room left of it: it grows by half as much to
+	each side, all of it moving right by half of what its key caps add, so
+	that BKSP's stays inside the box) */
+	return (short)(shift - small_overflow / 2);
 }
 #endif
 

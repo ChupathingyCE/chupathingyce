@@ -3984,3 +3984,19 @@ short pc_menu_button_key_cap_left(
 #endif
 	return x0;
 }
+
+/* whether pc_menu_button_key_cap draws a prompt's picture as one of the
+smaller key caps (UI_PROMPT_BUTTON_SIZE_SMALL: the pause menus' and the
+questions' "a_butn_sm", in a box) */
+boolean pc_menu_button_key_cap_small(
+	long bitmap_tag_index)
+{
+#ifdef HALO_GAME_BROWSER
+	float size = UI_PROMPT_BUTTON_SIZE;
+
+	return pc_menu_key_cap_button(bitmap_tag_index, &size) >= 0 && size == UI_PROMPT_BUTTON_SIZE_SMALL;
+#else
+	(void)bitmap_tag_index;
+	return FALSE;
+#endif
+}
