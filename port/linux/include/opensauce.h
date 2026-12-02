@@ -123,13 +123,24 @@ boolean opensauce_map_four_grenades(
 #endif
 
 #ifdef HALO_CUSTOM_EDITION
-/* Halo PC's sound_set_music_gain and sound_set_effects_gain, which an
-OpenSauce map's scripts call: the music's or the other sounds' gain, 0 to 1,
-for this map (sound_manager.c takes it with the player's own volume). 1 on
-any other map, and again at each map */
+/* Halo PC's sound_set_master_gain, sound_set_music_gain and
+sound_set_effects_gain (hs.c), which any map's scripts may call: the
+master's, the music's or the other sounds' gain, 0 to 1, for this map
+(sound_manager.c takes the music's or the others' times the master's, with
+the player's own volume). Each 1 until the map's scripts set it, and again
+at each map. Not only OpenSauce's maps', though OpenSauce's lean on them */
+enum
+{
+	_opensauce_sound_gain_master,
+	_opensauce_sound_gain_music,
+	_opensauce_sound_gain_effects,
+	NUMBER_OF_OPENSAUCE_SOUND_GAINS
+};
 void opensauce_map_set_sound_gain(
-	boolean music,
+	short gain_index,
 	float gain);
+float opensauce_map_script_sound_gain(
+	short gain_index);
 float opensauce_map_sound_gain(
 	boolean music);
 #endif

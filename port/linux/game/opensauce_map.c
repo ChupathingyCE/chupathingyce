@@ -119,10 +119,9 @@ static struct
 	real gravity_before;
 	/* (camouflage past 1 said once a map) */
 	boolean camouflage_logged;
-	/* Halo PC's music and effects gains, as the map's scripts set them
-	(opensauce_map_set_sound_gain): 1 until they do */
-	real music_gain;
-	real effects_gain;
+	/* Halo PC's master, music and effects gains, as the map's scripts set
+	them (opensauce_map_set_sound_gain), on any map: 1 until they do */
+	real sound_gains[NUMBER_OF_OPENSAUCE_SOUND_GAINS];
 	boolean sound_gains_set;
 	/* the loaded map's tags, project_yellow and project_yellow_globals,
 	for the scripted widgets (opensauce_map_scripted_widget): NULL until
@@ -448,37 +447,44 @@ boolean opensauce_map_four_grenades(
 }
 
 void opensauce_map_set_sound_gain(
-	boolean music,
+	short gain_index,
 	float gain)
 {
-	real *field;
+	static char const *const names[NUMBER_OF_OPENSAUCE_SOUND_GAINS] = { "master", "music", "effects" };
+	short index;
 
-	if (!opensauce_globals.active)
+	if (gain_index < 0 || gain_index >= NUMBER_OF_OPENSAUCE_SOUND_GAINS)
 		return;
 	/* (Halo PC's range: 0 to 1, and anything else of it NaN taken as 1) */
 	if (!(gain >= 0.0f))
 		gain = gain < 0.0f ? 0.0f : 1.0f;
 	if (gain > 1.0f)
 		gain = 1.0f;
-	field = music ? &opensauce_globals.music_gain : &opensauce_globals.effects_gain;
 	if (!opensauce_globals.sound_gains_set)
 	{
-		opensauce_globals.music_gain = 1.0f;
-		opensauce_globals.effects_gain = 1.0f;
+		for (index = 0; index < NUMBER_OF_OPENSAUCE_SOUND_GAINS; index++)
+			opensauce_globals.sound_gains[index] = 1.0f;
 		opensauce_globals.sound_gains_set = TRUE;
 	}
-	if (*field != gain)
-		opensauce_log("%s gain %.2f by its scripts (%s)", music ? "music" : "effects", (double)gain,
-			music ? "sound_set_music_gain" : "sound_set_effects_gain");
-	*field = gain;
+	if (opensauce_globals.sound_gains[gain_index] != gain)
+		error(_error_silent, "this map's scripts: %s gain %.2f (sound_set_%s_gain)", names[gain_index], (double)gain,
+			names[gain_index]);
+	opensauce_globals.sound_gains[gain_index] = gain;
+}
+
+float opensauce_map_script_sound_gain(
+	short gain_index)
+{
+	if (gain_index < 0 || gain_index >= NUMBER_OF_OPENSAUCE_SOUND_GAINS || !opensauce_globals.sound_gains_set)
+		return 1.0f;
+	return opensauce_globals.sound_gains[gain_index];
 }
 
 float opensauce_map_sound_gain(
 	boolean music)
 {
-	if (!opensauce_globals.active || !opensauce_globals.sound_gains_set)
-		return 1.0f;
-	return music ? opensauce_globals.music_gain : opensauce_globals.effects_gain;
+	return opensauce_map_script_sound_gain(_opensauce_sound_gain_master) *
+		opensauce_map_script_sound_gain(music ? _opensauce_sound_gain_music : _opensauce_sound_gain_effects);
 }
 
 void opensauce_map_unloaded(

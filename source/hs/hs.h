@@ -292,6 +292,12 @@ boolean hs_scenario_node_skipped(
 /* port: the external globals a map's scripts may set */
 boolean hs_external_global_settable_by_maps(
 	short global_index);
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's developer_mode, as the console or a map's script set it */
+short hs_developer_mode(
+	void);
+#endif
+
 /* ---------- prototypes/HS_COMPILE.C */
 
 void hs_compile_initialize(
