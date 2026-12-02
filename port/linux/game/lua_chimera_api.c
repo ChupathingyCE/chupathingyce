@@ -1261,6 +1261,21 @@ void lua_chimera_api_precamera(
 					given[8] = *values[8];
 					given[9] = *values[9];
 				}
+				/* (nor a forward and up along one line: no view) */
+				{
+					float cross_x = given[5] * given[9] - given[6] * given[8];
+					float cross_y = given[6] * given[7] - given[4] * given[9];
+					float cross_z = given[4] * given[8] - given[5] * given[7];
+					float forward_length = given[4] * given[4] + given[5] * given[5] + given[6] * given[6];
+					float up_length = given[7] * given[7] + given[8] * given[8] + given[9] * given[9];
+
+					if (cross_x * cross_x + cross_y * cross_y + cross_z * cross_z <
+						1.0e-6f * forward_length * up_length)
+					{
+						for (value = 4; value < 10; value++)
+							given[value] = *values[value];
+					}
+				}
 				for (value = 0; value < 10; value++)
 					*values[value] = given[value];
 			}
