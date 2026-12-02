@@ -120,6 +120,9 @@ struct lua_script
 
 /* the script of a Lua state (every state is one of ours) */
 struct lua_script *lua_script_from_state(lua_State *state);
+/* text (NUL terminated, in a buffer of size bytes) with any public IP
+address in it taken out, in place: what a script prints, wherever it shows */
+void lua_redact(char *text, size_t size);
 /* a line in debug.txt, "lua: ..." */
 void lua_log(char const *format, ...) __attribute__((format(printf, 1, 2)));
 /* the same, only the first time this key is given (a function name, an

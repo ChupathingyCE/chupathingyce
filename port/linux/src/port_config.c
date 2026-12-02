@@ -1511,10 +1511,11 @@ static const struct config_setting config_settings[] =
 
 #ifdef HALO_LUA
 	/* ---- lua: mods' scripts for Chimera's Lua API (port/linux/game/lua_scripting.c) */
-	{ "lua.scripts", _config_boolean, "false", "HALO_LUA_SCRIPTS", _environment_value, _platform_desktop,
-		"Run mods' Lua scripts made for Chimera, from the lua folder beside\n"
-		"maps/. A map pack's own are in lua/<pack>, like lua/spv3; a pack\n"
-		"mode's own run in that mode even with this off." },
+	{ "lua.scripts", _config_boolean, "true", "HALO_LUA_SCRIPTS", _environment_value, _platform_desktop,
+		"Run Lua scripts made for Chimera: yours, from chimera/lua (laid out\n"
+		"as Chimera's) or lua beside maps/, and a map's own (Bigass has one).\n"
+		"They run sandboxed. A map pack's own are in lua/<pack>, like\n"
+		"lua/spv3; a pack mode's own run in that mode even with this off." },
 	{ "lua.twiddlings", _config_boolean, "true", "HALO_LUA_TWIDDLINGS", _environment_value, _platform_desktop,
 		"Let those scripts read and change the game's memory, translated\n"
 		"from Halo PC's. false makes every read 0 and refuses every write." },
@@ -3205,9 +3206,10 @@ starting alone (game.start_with_one_player); 4, Headphone 3D on; 5, the
 Xbox's multiplayer by default (v0.9.0: no names above heads, no follow
 camera, no team changes in games you host); 6, the Xbox's own resampler
 (v0.9.1a); 7, the original Xbox's 4:3 picture (v0.9.2); 8, the Xbox's sound
-level (audio.loudness, v0.9.2). A file answered for an earlier generation is
-asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 8
+level (audio.loudness, v0.9.2); 9, Chimera's Lua scripts on (lua.scripts,
+v0.9.3). A file answered for an earlier generation is asked about the later
+ones only */
+#define CONFIG_DEFAULTS_GENERATION 9
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -3955,6 +3957,10 @@ static const struct
 	check log only while it is reworked (#2022): a file that names true
 	keeps refusing them; one that left it commented out follows */
 	{ "network.hit_line_of_sight", "true", 0, NULL, 0 },
+	/* Chimera's Lua scripts off, the default until 0.9.3 ran them, global
+	and a map's own, as Chimera does (a file that names false keeps them
+	off) */
+	{ "lua.scripts", "false", 0, "Chimera scripts on: your Lua scripts and maps' own run, sandboxed", 9 },
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))
