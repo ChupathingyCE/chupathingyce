@@ -4036,8 +4036,8 @@ sends and drops unread */
 /* the distributed message kinds this game has seen from a client that this
 build does not know, a bit a kind (each said in the log once a game) */
 static byte distributed_unknown_kinds_seen[32];
-/* ... and from a host, a bit a kind: each said in the log once a run, not
-again at every map a host sends it at */
+/* ... and from a host, a bit a kind: each said in the log once a run, however
+many games a host sends it in */
 static byte distributed_host_unknown_kinds_seen[32];
 /* (the host) the client machines whose OpenCE vote this game has dropped, a
 bit a machine: each told once, and logged once */
