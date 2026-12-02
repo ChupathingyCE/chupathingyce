@@ -383,7 +383,11 @@ HALO_CONSOLE_FILL_SAVERS
 	shaded (render_window, source/render/render.c, #1555). The renderer
 	draws it so (halo_d3d_sky_late and halo_d3d_sky_late_supported: the
 	OpenGL renderer's in port/linux/src/d3d8_gl.c, or the port's own);
-	without it, and in mirrors, the sky is drawn first as before. The
+	without it, and in mirrors, the sky is drawn first as before. Inside
+	the first-person weapon's screen box (its transparent parts, blended
+	over the sky among the opaque scene: first_person_weapon_screen_box)
+	the sky is still drawn first (a map without compressed vertices: the
+	whole screen while the weapon is shown). The
 	consoles on the OpenGL layer; the desktop builds draw the sky first
 	until they opt in.
 	From Lord BirchWood's Vita port

@@ -121,6 +121,16 @@ void render_sky_model(
 	render_sky_part = _render_sky_whole;
 	render_sky_kept = FALSE;
 }
+
+/* (the model again from the same matrices, the frame's sky not done:
+render_window's first-person box) */
+void render_sky_model_in_box(
+	void)
+{
+	render_sky_part = _render_sky_model_only;
+	render_sky();
+	render_sky_part = _render_sky_whole;
+}
 #endif
 
 #ifdef HALO_CONSOLE_PERFORMANCE_MODE

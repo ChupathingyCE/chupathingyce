@@ -759,6 +759,12 @@ int halo_d3d_sky_late_supported(void);
 /* (render_sky.c: the sky's two parts) */
 void render_sky_lens_flares(void);
 void render_sky_model(void);
+void render_sky_model_in_box(void);
+/* (d3d8_gl.c: the draws that follow kept to a box, the viewport's -1 to 1,
+y down, or not) */
+void halo_d3d_sky_box(const float *rectangle);
+/* (first_person_weapons.c) */
+boolean first_person_weapon_screen_box(struct render_frustum const *frustum, real *box);
 
 /* port: the late sky (render_window), unless HALO_SKY_LATE=0 */
 static boolean render_sky_late_enabled(
@@ -847,6 +853,29 @@ static void render_window(
 		render_sky();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		first_person_weapon_render_update();
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		/* port: the first-person weapon's transparent parts are drawn
+		among the opaque scene, blended over the sky where nothing else is:
+		inside their screen box the sky is drawn first, as before (its
+		pixels marked like the scene's, so the late sky leaves them) */
+		if (sky_late)
+		{
+			real box[4];
+
+			if (first_person_weapon_screen_box(rasterizer_frustum, box))
+			{
+				float rectangle[4];
+
+				rectangle[0] = (float)box[0];
+				rectangle[1] = (float)box[1];
+				rectangle[2] = (float)box[2];
+				rectangle[3] = (float)box[3];
+				halo_d3d_sky_box(rectangle);
+				render_sky_model_in_box();
+				halo_d3d_sky_box(NULL);
+			}
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		lights_preprocess_scene();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
