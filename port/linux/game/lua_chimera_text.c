@@ -21,6 +21,10 @@ the text, "|n" starts a new line one font's height down and "|l", "|r" and
 "|c" align what follows in the same box, as Chimera's text does; a tab
 ("|t" or a tab character) starts what follows at the box's left.
 
+A frame keeps 256 texts and 4,096 characters at most, 64 texts of each
+script. Colors are held to 0 to 1 and boxes near the screen; a sandboxed
+script's (a map's own) boxes stay inside the safe zone.
+
 Adapted from Chimera (github.com/SnowyMouse/chimera, by Snowy Mouse, its
 current developers Aerocatia and Cambidd, and its contributors): its
 lua_game.cpp (lua_draw_text, by JerryBrick) and output/draw_text.cpp (the
@@ -52,6 +56,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "lua_scripting.h"
 #include "lua_twiddlings.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -62,6 +67,15 @@ SPDX-License-Identifier: GPL-3.0-only
 /* the texts a frame keeps at most, and a text's characters */
 #define LUA_TEXT_MAXIMUM_ENTRIES 256
 #define LUA_TEXT_MAXIMUM_LENGTH 256
+/* a script's texts in a frame at most, so that one script can't take the
+others' room; and the characters of a frame's texts at most, which bounds
+its draws */
+#define LUA_TEXT_MAXIMUM_ENTRIES_PER_SCRIPT 64
+#define LUA_TEXT_MAXIMUM_CHARACTERS 4096
+/* how far outside Halo PC's screen a box may reach (a script's own scripts
+may draw off the safe zone, as under Chimera; a sandboxed one, a map's
+own, stays inside it) */
+#define LUA_TEXT_BOX_MARGIN 640.0f
 
 /* draw_string's justifications (as ui_widget.c and hud_messaging.c have them) */
 enum
@@ -94,6 +108,8 @@ struct lua_text
 	long font_tag;
 	short justification;
 	real_argb_color color;
+	/* a sandboxed script's: drawn no further than the safe zone */
+	boolean sandbox;
 };
 
 /* ---------- globals */
@@ -103,8 +119,29 @@ extern struct hud_messaging_parameters_definition *hud_msg_def;
 
 static struct lua_text lua_texts[LUA_TEXT_MAXIMUM_ENTRIES];
 static short lua_text_count;
+/* this frame's texts of each script, and characters of all of them */
+static short lua_text_script_counts[LUA_MAXIMUM_SCRIPTS];
+static long lua_text_characters;
 
 /* ---------- private code */
+
+/* a number a script gives, NaN as 0, held to [minimum, maximum] */
+static real lua_text_number(
+	lua_State *state,
+	int argument,
+	real minimum,
+	real maximum)
+{
+	lua_Number value = luaL_checknumber(state, argument);
+
+	if (value != value)
+		return 0.0f;
+	if (value < minimum)
+		return minimum;
+	if (value > maximum)
+		return maximum;
+	return (real)value;
+}
 
 static enum lua_text_font lua_text_font_from_name(
 	char const *name)
@@ -180,6 +217,7 @@ static void lua_text_draw_part(
 	long start,
 	long end,
 	rectangle2d const *box,
+	rectangle2d const *clip,
 	short line_height,
 	short justification,
 	long font_index,
@@ -195,7 +233,7 @@ static void lua_text_draw_part(
 	memcpy(part, text + start, length * sizeof(wchar_t));
 	part[length] = 0;
 	draw_string_set_draw_mode(font_index, NONE, justification, 0, color);
-	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, part);
+	rasterizer_draw_unicode_string(&bounds, clip, NULL, 0, part);
 }
 
 static void lua_text_draw(
@@ -206,6 +244,7 @@ static void lua_text_draw(
 	real width = (real)(screen->x1 - screen->x0) / LUA_TEXT_SCREEN_WIDTH;
 	real height = (real)(screen->y1 - screen->y0) / LUA_TEXT_SCREEN_HEIGHT;
 	short justification = entry->justification;
+	rectangle2d const *clip = entry->sandbox ? screen : NULL;
 	short line_height;
 	rectangle2d box;
 	long start = 0;
@@ -240,7 +279,8 @@ static void lua_text_draw(
 		}
 		if (!control)
 			continue;
-		lua_text_draw_part(entry->text, start, index, &box, line_height, justification, font_index, &entry->color);
+		lua_text_draw_part(entry->text, start, index, &box, clip, line_height, justification, font_index,
+			&entry->color);
 		switch (control)
 		{
 		case L'n':
@@ -262,7 +302,7 @@ static void lua_text_draw(
 			index++;
 		start = index + 1;
 	}
-	lua_text_draw_part(entry->text, start, index, &box, line_height, justification, font_index, &entry->color);
+	lua_text_draw_part(entry->text, start, index, &box, clip, line_height, justification, font_index, &entry->color);
 }
 
 /* ---------- public code */
@@ -273,17 +313,23 @@ int lua_chimera_draw_text(
 	lua_State *state)
 {
 	struct lua_text entry;
+	struct lua_script *script = lua_script_from_state(state);
+	long slot = (long)(script - lua_scripts);
 	char const *text;
 	char const *align;
+	real margin_x = script->sandbox ? 0.0f : LUA_TEXT_BOX_MARGIN;
+	real margin_y = script->sandbox ? 0.0f : LUA_TEXT_BOX_MARGIN * LUA_TEXT_SCREEN_HEIGHT / LUA_TEXT_SCREEN_WIDTH;
 	long index;
 
 	if (lua_gettop(state) != 11)
 		return luaL_error(state, "wrong number of arguments in %s", "draw_text");
 	text = luaL_checkstring(state, 1);
-	entry.left = (real)luaL_checknumber(state, 2);
-	entry.top = (real)luaL_checknumber(state, 3);
-	entry.right = (real)luaL_checknumber(state, 4);
-	entry.bottom = (real)luaL_checknumber(state, 5);
+	/* (held near the screen, so they fit the screen's coordinates; a map's
+	script's inside the safe zone) */
+	entry.left = lua_text_number(state, 2, -margin_x, LUA_TEXT_SCREEN_WIDTH + margin_x);
+	entry.top = lua_text_number(state, 3, -margin_y, LUA_TEXT_SCREEN_HEIGHT + margin_y);
+	entry.right = lua_text_number(state, 4, -margin_x, LUA_TEXT_SCREEN_WIDTH + margin_x);
+	entry.bottom = lua_text_number(state, 5, -margin_y, LUA_TEXT_SCREEN_HEIGHT + margin_y);
 	entry.font_tag = NONE;
 	if (lua_type(state, 6) == LUA_TNUMBER)
 	{
@@ -305,19 +351,35 @@ int lua_chimera_draw_text(
 		entry.justification = _text_justification_center;
 	else
 		return luaL_error(state, "invalid alignment in draw_text");
-	entry.color.alpha = (real)luaL_checknumber(state, 8);
-	entry.color.red = (real)luaL_checknumber(state, 9);
-	entry.color.green = (real)luaL_checknumber(state, 10);
-	entry.color.blue = (real)luaL_checknumber(state, 11);
+	/* (0 to 1, as the text's drawing takes them) */
+	entry.color.alpha = lua_text_number(state, 8, 0.0f, 1.0f);
+	entry.color.red = lua_text_number(state, 9, 0.0f, 1.0f);
+	entry.color.green = lua_text_number(state, 10, 0.0f, 1.0f);
+	entry.color.blue = lua_text_number(state, 11, 0.0f, 1.0f);
 	for (index = 0; text[index] && index < (long)NUMBEROF(entry.text) - 1; index++)
 		entry.text[index] = (wchar_t)(unsigned char)text[index];
 	entry.text[index] = 0;
-	if (lua_text_count >= LUA_TEXT_MAXIMUM_ENTRIES)
+	if (lua_text_count >= LUA_TEXT_MAXIMUM_ENTRIES || lua_text_characters + index > LUA_TEXT_MAXIMUM_CHARACTERS)
 	{
-		lua_log_once("draw_text full", "%s: draw_text: more than %d texts in a frame; the rest are not drawn",
-			lua_script_from_state(state)->name, LUA_TEXT_MAXIMUM_ENTRIES);
+		lua_log_once("draw_text full", "%s: draw_text: more than %d texts or %d characters in a frame; the rest are "
+			"not drawn", script->name, LUA_TEXT_MAXIMUM_ENTRIES, LUA_TEXT_MAXIMUM_CHARACTERS);
 		return 0;
 	}
+	if (slot >= 0 && slot < LUA_MAXIMUM_SCRIPTS)
+	{
+		if (lua_text_script_counts[slot] >= LUA_TEXT_MAXIMUM_ENTRIES_PER_SCRIPT)
+		{
+			char key[96];
+
+			snprintf(key, sizeof(key), "draw_text script %s", script->name);
+			lua_log_once(key, "%s: draw_text: more than %d texts in a frame; the rest are not drawn", script->name,
+				LUA_TEXT_MAXIMUM_ENTRIES_PER_SCRIPT);
+			return 0;
+		}
+		lua_text_script_counts[slot]++;
+	}
+	entry.sandbox = script->sandbox;
+	lua_text_characters += index;
 	lua_texts[lua_text_count++] = entry;
 	return 0;
 }
@@ -326,6 +388,8 @@ void lua_chimera_text_clear(
 	void)
 {
 	lua_text_count = 0;
+	lua_text_characters = 0;
+	memset(lua_text_script_counts, 0, sizeof(lua_text_script_counts));
 }
 
 void lua_scripting_draw_text(
