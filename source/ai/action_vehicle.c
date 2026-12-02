@@ -788,7 +788,11 @@ boolean action_vehicle_perform(
 		161,
 		!actor->meta.swarm);
 
-	if (actor->input.vehicle_index != NONE)
+	/* port: on an OpenSauce map a biped's seats too, and the actor is in
+	once it rides one (port/linux/game/opensauce_units.c) */
+	if (!vehicle)
+		vehicle = opensauce_units_seat_parent(state_data->vehicle_index);
+	if (actor->input.vehicle_index != NONE || opensauce_units_rides_biped(actor->meta.unit_index))
 	{
 		state_data->vehicle_entry_done = TRUE;
 	}
