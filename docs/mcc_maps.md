@@ -4,11 +4,12 @@
 > PeterRichardsonGolf's Workshop and sharing parts), from GulchCE, and the
 > rest of the page describes it as it was there. In Chupathingy, MCC maps go
 > in `maps_mcc` beside `maps`, `maps_ce`, `maps_pc` and `maps_md` (GulchCE's
-> `mcc_maps` is read when there is no `maps_mcc`). Since 0.9.1, the Delta
-> Guide's Workshop tab lists, searches and gets Halo 1 maps through the
-> player's own Steam, and MCC maps play online: hosted and joined from the
-> menus, in split screen, System Link, internet play and on dedicated
-> servers. See [release-notes/0.9.1.md](release-notes/0.9.1.md).
+> `mcc_maps` is read when there is no `maps_mcc`). Since 0.9.1 (in beta),
+> once the player links their Steam account, the Delta Guide's Workshop tab
+> lists, searches and gets Halo 1 maps through our own downloader, and MCC
+> maps play online: hosted and joined from the menus, in split screen,
+> System Link, internet play and on dedicated servers. See
+> [release-notes/0.9.1.md](release-notes/0.9.1.md).
 
 This branch adds an independent loader for modern Halo 1 MCC version-13
 caches and **MCC SINGLEPLAYER** / **MCC MULTIPLAYER** choices in the map
