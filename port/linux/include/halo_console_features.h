@@ -439,6 +439,14 @@ HALO_CONSOLE_HOST_PLAYERS
 	Xbox hosts 16, on LAN or online, and joins games of up to 32 in its
 	builds of 32 (network_server_manager.c's hosted maximum; docs/delta/peer.md,
 	"Platform policy"). Without it a host takes as many as its tables hold
+HALO_CONSOLE_CLIENT_GUARD_TICKS
+	the most ticks a client's frame runs once the spiral guard is on
+	(game_time_client_guard_cap, source/game/game_time.c; 5 without it),
+	which is also how far ahead the host's clock may get before the client
+	takes it. The original Xbox's is 2: a tick that stays over its 33 ms
+	(dead bodies settling, a join into a busy game) runs two a frame and the
+	game jumps to the host's clock, instead of five a frame at three frames
+	a second. Hosts, local games and films never have the guard
 HALO_CONSOLE_SERVER_CLOSE_GRACE
 	the original game's one-second wait when a hosted game ends, before the
 	host's transport closes (network_game_server_dispose, source/
@@ -553,6 +561,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_NO_HALOMD_MAPS "the Xbox"
 #define HALO_CONSOLE_SERVER_CLOSE_GRACE 1
 #define HALO_CONSOLE_HOST_PLAYERS 16
+#define HALO_CONSOLE_CLIENT_GUARD_TICKS 2
 #define HALO_CONSOLE_ANAMORPHIC_SCREEN 1
 #define HALO_CONSOLE_FRAME_RATE 1
 #define HALO_CONSOLE_VIEW_INTERPOLATION 1
