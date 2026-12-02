@@ -310,6 +310,12 @@ Vulkan. `debug.txt` has a `bgfx: Vulkan GPU` line for each card with the
 reason. To try Vulkan anyway, set `vulkan_blocklist = false` under
 `[display]`.
 
+On Windows, when Vulkan can't start, is skipped, or closed or hung the last
+time before its first map was drawn, the game tries Direct3D 11 for that
+start, then OpenGL. If Direct3D 11 closed or hung the last time it stood in
+for Vulkan, the next start goes straight to OpenGL. Picking DIRECT3D 11
+yourself still falls back to OpenGL only.
+
 If the game shows a blank screen or closes right away on bgfx, go back to
 OpenGL. See [Help](help.md#blank-screen-or-a-crash-at-start).
 
