@@ -75,6 +75,9 @@ map): the header at the tag cache's base, its instances 0x20 bytes each */
 loader keeps the instances elsewhere (the header says where), so a script's
 address in Halo PC's index is moved onto them */
 #define PC_TAG_INSTANCES_OFFSET 0x28
+/* where a map's tag paths may be (Chimera's map_is_protected: the stock
+tag cache's size, past which tag paths are not looked for) */
+#define TWIDDLINGS_TAG_PATH_REGION 0x01700000u
 /* a Custom Edition map's models are gbxmodels; this game's loader makes
 them models (ce_models.c), group and all, so the tag index answers Halo PC's
 group for them and get_tag finds them by it */
@@ -684,7 +687,23 @@ boolean twiddlings_tag_index_count(
 	if (*count > (unsigned int)cache_file_ce_own_tag_count())
 		*count = (unsigned int)cache_file_ce_own_tag_count();
 #endif
-	*scenario_tag_index = *(long const *)twiddlings_pointer(base + 0x4);
+	*scenario_tag_index = (long)*(int const *)twiddlings_pointer(base + 0x4);
+	return TRUE;
+}
+
+boolean twiddlings_tag_data_read(
+	unsigned int address,
+	void *value,
+	unsigned int size)
+{
+	void *pointer = twiddlings_tag_cache_pointer(address, size);
+
+	if (!pointer)
+	{
+		memset(value, 0, size);
+		return FALSE;
+	}
+	memcpy(value, pointer, size);
 	return TRUE;
 }
 
@@ -694,7 +713,7 @@ boolean twiddlings_tag_entry(
 	unsigned int *data,
 	char const **path)
 {
-	unsigned int base, end, instances, count, instance, name, at;
+	unsigned int base, end, instances, count, instance, name, at, last;
 
 	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count) || index >= count)
 		return FALSE;
@@ -705,9 +724,12 @@ boolean twiddlings_tag_entry(
 	*data = *(unsigned int const *)twiddlings_pointer(instance + 0x14);
 	name = *(unsigned int const *)twiddlings_pointer(instance + TAG_INSTANCE_NAME_OFFSET);
 	*path = NULL;
-	if (name < base || name >= end)
+	/* (paths in the first 0x1700000 bytes alone, as Chimera looks: no
+	longer a walk than that) */
+	last = end - base > TWIDDLINGS_TAG_PATH_REGION ? base + TWIDDLINGS_TAG_PATH_REGION : end;
+	if (name < base || name >= last)
 		return TRUE;
-	for (at = name; at < end; at++)
+	for (at = name; at < last; at++)
 	{
 		if (!*(char const *)twiddlings_pointer(at))
 		{

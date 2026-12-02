@@ -18,7 +18,7 @@ read_bit, write_bit, read_string8, write_string8), lua_script.cpp (running
 a script and its version check), lua_variables.cpp (the script's
 variables, by JerryBrick), lua_filesystem.cpp (the file functions, by
 JerryBrick, MangoFizz and Aerocatia) and src/chimera/halo_data/map.cpp
-(map_is_protected, by Kavawuvi and JerryBrick), each GPL-3.0-only. Rewritten in C for this game: memory goes
+(map_is_protected, by Snowy Mouse (as Kavawuvi) and JerryBrick), each GPL-3.0-only. Rewritten in C for this game: memory goes
 through Twiddlings (lua_twiddlings.c), never to an address as given, and
 what the game does not do yet is logged once and answered with nil.
 
@@ -69,13 +69,16 @@ fast timer thousands, which are let go */
 /* Chimera's timers' arguments as they were before its API 2.03: text */
 #define LUA_TIMER_TYPED_ARGUMENTS_VERSION 2.03
 
-/* the largest file read_file reads */
+/* the largest file read_file reads, and the most a script's data folder
+holds (write_file) */
 #define LUA_MAXIMUM_READ_FILE (16u * 1024u * 1024u)
+#define LUA_MAXIMUM_DATA_FOLDER (64u * 1024u * 1024u)
 /* Halo PC's scenario: its structure BSPs block, and each one's BSP tag's
 handle (map.cpp) */
 #define LUA_SCENARIO_BSPS_OFFSET 0x5A4
 #define LUA_SCENARIO_BSP_SIZE 0x20
 #define LUA_SCENARIO_BSP_TAG_INDEX_OFFSET 0x1C
+#define LUA_MAXIMUM_SCENARIO_BSPS 32
 
 /* ---------- globals */
 
@@ -1061,8 +1064,11 @@ static boolean lua_map_is_protected(
 	{
 		return TRUE;
 	}
-	twiddlings_read(scenario_data + LUA_SCENARIO_BSPS_OFFSET, &bsp_count, sizeof(bsp_count));
-	twiddlings_read(scenario_data + LUA_SCENARIO_BSPS_OFFSET + 4, &bsp_block, sizeof(bsp_block));
+	twiddlings_tag_data_read(scenario_data + LUA_SCENARIO_BSPS_OFFSET, &bsp_count, sizeof(bsp_count));
+	twiddlings_tag_data_read(scenario_data + LUA_SCENARIO_BSPS_OFFSET + 4, &bsp_block, sizeof(bsp_block));
+	/* (no more than a scenario holds) */
+	if (bsp_count > LUA_MAXIMUM_SCENARIO_BSPS)
+		return TRUE;
 	names = (struct lua_tag_name *)malloc((size_t)(count ? count : 1) * sizeof(*names));
 	if (!names)
 		return FALSE;
@@ -1084,7 +1090,7 @@ static boolean lua_map_is_protected(
 			{
 				unsigned short bsp_tag_index = 0xFFFF;
 
-				twiddlings_read(bsp_block + bsp * LUA_SCENARIO_BSP_SIZE + LUA_SCENARIO_BSP_TAG_INDEX_OFFSET,
+				twiddlings_tag_data_read(bsp_block + bsp * LUA_SCENARIO_BSP_SIZE + LUA_SCENARIO_BSP_TAG_INDEX_OFFSET,
 					&bsp_tag_index, sizeof(bsp_tag_index));
 				named = bsp_tag_index == index;
 			}
@@ -1150,18 +1156,35 @@ static void lua_file_path(
 		char key[LUA_PATH_LENGTH + 32];
 
 		snprintf(key, sizeof(key), "%s %s", function, relative);
-		lua_log_once(key, "%s: %s: %s is outside the script's data folder: refused",
+		lua_log_once(key, "%s: %s: %s is outside the script's data folder, or a name Windows can't have: refused",
 			lua_script_from_state(state)->name, function, relative);
-		luaL_error(state, "%s: the path is outside the script's data folder", function);
+		luaL_error(state, "%s: the path is outside the script's data folder, or a name Windows can't have",
+			function);
 	}
 }
 
-/* 0: nothing there; 1: a file; 2: a folder */
+/* (port/linux/src: posix.h, and the game's path's host path) */
+int posix_is_link(const char *path);
+void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+
+/* whether an Xbox path is a link (to anywhere): never followed into */
+static boolean lua_path_is_link(
+	char const *path)
+{
+	char host_path[1024];
+
+	platform_translate_path(path, host_path, sizeof(host_path));
+	return posix_is_link(host_path) ? TRUE : FALSE;
+}
+
+/* 0: nothing there; 1: a file; 2: a folder; 3: a link (left alone) */
 static int lua_path_kind(
 	char const *path)
 {
 	DWORD attributes = GetFileAttributesA(path);
 
+	if (attributes != (DWORD)-1 && lua_path_is_link(path))
+		return 3;
 	if (attributes == (DWORD)-1)
 		return 0;
 	return (attributes & FILE_ATTRIBUTE_DIRECTORY) ? 2 : 1;
@@ -1190,7 +1213,10 @@ static boolean lua_remove_folder(
 			if (!strcmp(data.cFileName, ".") || !strcmp(data.cFileName, ".."))
 				continue;
 			snprintf(inside, sizeof(inside), "%s\\%s", path, data.cFileName);
-			if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			/* (a link, the link alone: what it leads to is left) */
+			if (lua_path_is_link(inside))
+				removed = DeleteFileA(inside) && removed;
+			else if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 				removed = lua_remove_folder(inside, depth + 1) && removed;
 			else
 				removed = DeleteFileA(inside) && removed;
@@ -1198,6 +1224,42 @@ static boolean lua_remove_folder(
 		CloseHandle(find);
 	}
 	return RemoveDirectoryA(path) && removed;
+}
+
+/* the bytes of the files in a folder and those in it (links not
+followed), stopping once past limit */
+static unsigned long long lua_folder_bytes(
+	char const *path,
+	int depth,
+	unsigned long long limit)
+{
+	WIN32_FIND_DATAA data;
+	char pattern[LUA_PATH_LENGTH * 2 + 8];
+	HANDLE find;
+	unsigned long long total = 0;
+
+	if (depth > 16)
+		return 0;
+	snprintf(pattern, sizeof(pattern), "%s\\*", path);
+	find = FindFirstFileA(pattern, &data);
+	if (find == INVALID_HANDLE_VALUE)
+		return 0;
+	do
+	{
+		char inside[LUA_PATH_LENGTH * 2 + 8];
+
+		if (!strcmp(data.cFileName, ".") || !strcmp(data.cFileName, ".."))
+			continue;
+		snprintf(inside, sizeof(inside), "%s\\%s", path, data.cFileName);
+		if (lua_path_is_link(inside))
+			continue;
+		if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			total += lua_folder_bytes(inside, depth + 1, limit);
+		else
+			total += ((unsigned long long)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+	} while (total <= limit && FindNextFileA(find, &data));
+	CloseHandle(find);
+	return total;
 }
 
 /* create_directory(path): it and the folders above it */
@@ -1293,6 +1355,23 @@ static int lua_write_file(
 	lua_file_path(state, "write_file", arguments, 2, 3, path, sizeof(path));
 	text = luaL_checklstring(state, 2, &length);
 	append = arguments == 3 && lua_isboolean(state, 3) && lua_toboolean(state, 3);
+	/* (no more than LUA_MAXIMUM_DATA_FOLDER in its data folder; and not
+	through a link) */
+	{
+		char folder[LUA_PATH_LENGTH * 2];
+
+		if (lua_path_kind(path) == 3 || !lua_script_data_path(state, "", folder, sizeof(folder)) ||
+			lua_folder_bytes(folder, 0, LUA_MAXIMUM_DATA_FOLDER) + length > LUA_MAXIMUM_DATA_FOLDER)
+		{
+			char key[LUA_SCRIPT_NAME_LENGTH + 16];
+
+			snprintf(key, sizeof(key), "full %s", lua_script_from_state(state)->name);
+			lua_log_once(key, "%s: write_file: its data folder would hold more than %u MB: not written",
+				lua_script_from_state(state)->name, LUA_MAXIMUM_DATA_FOLDER >> 20);
+			lua_pushboolean(state, 0);
+			return 1;
+		}
+	}
 	/* (the game's fopen takes an Xbox path: port/linux/include/stdio.h) */
 	file = fopen(path, append ? "ab" : "wb");
 	if (file)

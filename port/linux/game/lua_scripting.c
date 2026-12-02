@@ -342,6 +342,54 @@ static boolean lua_jail_path(
 
 static void lua_make_folders(char const *xbox_path);
 
+/* whether each name in a relative path is one Windows can have: none of
+its devices (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9, with or
+without an extension), and none ending in a dot or a space ("." and ".."
+are the jail's to refuse) */
+static boolean lua_portable_names(
+	char const *relative)
+{
+	static char const *const devices[] = { "con", "prn", "aux", "nul" };
+	char const *start = relative;
+
+	while (*start)
+	{
+		char name[8];
+		size_t length = strcspn(start, "/\\"), base = 0;
+		short index;
+
+		if (length && (start[length - 1] == '.' || start[length - 1] == ' ') &&
+			!(length == 1 && start[0] == '.') && !(length == 2 && start[0] == '.' && start[1] == '.'))
+		{
+			return FALSE;
+		}
+		/* (its name before any extension, in lower case) */
+		while (base < length && start[base] != '.' && base < sizeof(name) - 1)
+		{
+			name[base] = (char)(start[base] >= 'A' && start[base] <= 'Z' ? start[base] + 32 : start[base]);
+			base++;
+		}
+		name[base] = 0;
+		if (base == 3 || base == 4)
+		{
+			for (index = 0; index < (short)NUMBEROF(devices); index++)
+			{
+				if (base == 3 && !strcmp(name, devices[index]))
+					return FALSE;
+			}
+			if (base == 4 && (!strncmp(name, "com", 3) || !strncmp(name, "lpt", 3)) && name[3] >= '1' &&
+				name[3] <= '9')
+			{
+				return FALSE;
+			}
+		}
+		start += length;
+		if (*start)
+			start++;
+	}
+	return TRUE;
+}
+
 boolean lua_script_data_path(
 	lua_State *state,
 	char const *relative,
@@ -368,6 +416,8 @@ boolean lua_script_data_path(
 		snprintf(path, size, "%s", folder);
 		return TRUE;
 	}
+	if (!lua_portable_names(relative))
+		return FALSE;
 	return lua_jail_path(folder, relative, path, size);
 }
 

@@ -45,6 +45,9 @@ path is not in the tag data, or does not end there). FALSE without a
 Custom Edition map, or past the last tag */
 boolean twiddlings_tag_index_count(unsigned int *count, long *scenario_tag_index);
 boolean twiddlings_tag_entry(unsigned int index, unsigned long *group, unsigned int *data, char const **path);
+/* size bytes of the tag data at a Halo PC address, for the same checks
+(lua.twiddlings does not apply); 0 and FALSE outside it */
+boolean twiddlings_tag_data_read(unsigned int address, void *value, unsigned int size);
 
 /* the stand-in address a script is given for an object (get_object), by
 its handle or its index alone: 0 for none (lua_twiddlings_objects.c) */
