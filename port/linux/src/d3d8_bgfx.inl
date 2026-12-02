@@ -665,8 +665,9 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 	{
 		xgpu_text_append(&block, "#version 410 core\n");
 		/* (and GLSL 4.10 has no line continuations, which SMAA's macros
-		have: its lines joined) */
-		if (strstr(source, "\\\n") && (joined = malloc(strlen(source) + 1)) != NULL)
+		have: its lines joined, whichever line ends a checkout gave it) */
+		if ((strstr(source, "\\\n") || strstr(source, "\\\r\n")) &&
+			(joined = malloc(strlen(source) + 1)) != NULL)
 		{
 			const char *from;
 			char *to = joined;
@@ -675,6 +676,8 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 			{
 				if (from[0] == '\\' && from[1] == '\n')
 					from++;
+				else if (from[0] == '\\' && from[1] == '\r' && from[2] == '\n')
+					from += 2;
 				else
 					*to++ = *from;
 			}
