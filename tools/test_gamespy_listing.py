@@ -179,6 +179,12 @@ def test_qr2_listed_keys_and_echo(server):
     assert reply[5:].split(b"\x00")[:-1] == [
         b"[C] Test Server", b"0.0.0-test", b"", b"xbox_bloodgulch", b"Slayer", b"3", b"16",
         b"openplaying", b"0", b"1", b"0", b""]
+    # (the query a real Custom Edition 1.0.10 client's INTERNET list sent, byte
+    # for byte: hostname, gamever, numplayers, maxplayers, mapname, gametype,
+    # password, dedicated, game_classic, teamplay)
+    reply = server.query(bytes.fromhex("fefd00c907b9010a0103080a05061333360c0000"))
+    assert reply == (b"\x00\xc9\x07\xb9\x01[C] Test Server\x000.0.0-test\x003\x0016\x00xbox_bloodgulch\x00Slayer\x00"
+                     b"0\x001\x000\x001\x00")
     # (and the players' numbers, a 2-byte count first; the teams' count: none)
     reply = server.query(b"\xfe\xfd\x00ABCD\x01\x08\x02\x15\x18\x01\x1c")
     assert reply == b"\x00ABCD3\x00\x00\x03Player1\x00\x00Player2\x0021\x00Player3\x0022\x00\x00\x00"
