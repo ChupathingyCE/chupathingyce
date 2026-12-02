@@ -195,6 +195,10 @@ static struct
 		int offset;
 	} texts[MAXIMUM_TEXTS];
 	int layer;
+	/* (ui_overlay_origin's, and the shapes, texts and cutouts gathered
+	before its last change: the ones since are moved by it at the next) */
+	float origin_x, origin_y;
+	int origin_quads, origin_texts, origin_cutouts;
 	int text_count;
 	char text[MAXIMUM_TEXT];
 	int text_used;
@@ -342,6 +346,43 @@ static struct quad *new_quad(void)
 	quad->u0 = -1.0f;
 	quad->layer = overlay.layer;
 	return quad;
+}
+
+/* what was gathered since the origin last changed, moved by it */
+static void origin_settle(void)
+{
+	int index;
+
+	if (overlay.origin_x != 0.f || overlay.origin_y != 0.f)
+	{
+		for (index = overlay.origin_quads; index < overlay.quad_count; index++)
+		{
+			overlay.quads[index].x += overlay.origin_x;
+			overlay.quads[index].y += overlay.origin_y;
+		}
+		for (index = overlay.origin_texts; index < overlay.text_count; index++)
+		{
+			overlay.texts[index].x += overlay.origin_x;
+			overlay.texts[index].y += overlay.origin_y;
+		}
+		for (index = overlay.origin_cutouts; index < overlay.cutout_count; index++)
+		{
+			overlay.cutouts[index][0] += overlay.origin_x;
+			overlay.cutouts[index][1] += overlay.origin_y;
+			overlay.cutouts[index][2] += overlay.origin_x;
+			overlay.cutouts[index][3] += overlay.origin_y;
+		}
+	}
+	overlay.origin_quads = overlay.quad_count;
+	overlay.origin_texts = overlay.text_count;
+	overlay.origin_cutouts = overlay.cutout_count;
+}
+
+void ui_overlay_origin(float x, float y)
+{
+	origin_settle();
+	overlay.origin_x = x;
+	overlay.origin_y = y;
 }
 
 void ui_overlay_layer(int layer)
@@ -2140,6 +2181,11 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	float scale, origin_x, origin_y;
 	int shape_count, index, count = 0, atlas_full = 0;
 
+	/* (what the frame gathered where it was meant to be: everything below
+	is gone by the end, drawn or not, and the next frame starts at 0,0) */
+	origin_settle();
+	overlay.origin_x = overlay.origin_y = 0.f;
+	overlay.origin_quads = overlay.origin_texts = overlay.origin_cutouts = 0;
 	/* (a frame's cutouts go with it, drawn or not: a minimized window's
 	would fill the four and leave old ones cut out once it is shown) */
 	overlay.layer = 0;

@@ -144,6 +144,13 @@ The Guide alone draws on 4, over every other screen's dialogs, and its own
 windows (Steam's sign-in) on 5, over the Guide */
 void ui_overlay_layer(int layer);
 
+/* where the layout's 0,0 is from here on, in the layout's units: what is
+drawn is moved that far (each frame starts at 0,0). A split screen player's
+menus are laid out in their own part of the screen (render_ui_widgets sets
+it to their viewport's corner, and back), as the game draws its own
+pictures there */
+void ui_overlay_origin(float x, float y);
+
 /* a button's glyph, size high, at x (its left), y (its top); its width.
 color's alpha dims it (a prompt that does nothing now) */
 float ui_overlay_button(int button, float size, float x, float y, unsigned int color);

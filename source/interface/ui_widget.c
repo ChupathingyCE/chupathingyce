@@ -1513,6 +1513,11 @@ short pc_menu_text_key_cap(
 	short y0,
 	short y1,
 	float alpha);
+/* port: where the menus' overlay (port/linux/src/ui_overlay.c: their key
+caps, buttons and text) has its 0,0, in the menus' units */
+void ui_overlay_origin(
+	float x,
+	float y);
 #endif
 #ifndef HALO_XBOX_CONSOLE
 /* port: the left edge of the key cap pc_menu_button_key_cap draws in
@@ -1532,6 +1537,11 @@ short draw_bitmap_texel_y = 0;
 /* ... and the column (the name entry's picture's sides on a wide screen,
 and its pieces: virtual_keyboard.c) */
 short draw_bitmap_texel_x = 0;
+/* port: the size of the part of the screen render_ui_widgets draws the
+widgets in, in the menus' units (the whole screen's, or a split screen
+player's) */
+static short ui_widget_window_width = 640;
+static short ui_widget_window_height = 480;
 static void widget_instance_initialize(
 	struct widget_instance *widget,
 	struct widget_instance *parent,
@@ -9465,7 +9475,9 @@ static void widget_instance_render_recursive(
 			0,
 			struct bitmap_group_sequence);
 		/* port: a widget whose bounds cover the whole 640x480 design space (the
-		 * pause menu's dim, for example) should cover the whole screen too,
+		 * pause menu's dim, for example), or the whole of a split screen
+		 * player's part of it as wide as the screen (two players' pause
+		 * menu's dim, 640x240), should cover the whole screen too,
 		 * not just the centered 640 columns -- same as the fade_to_black
 		 * quad in render_ui_widgets(). Both the bounds and the clip are
 		 * widened symmetrically below, before the centering offset is
@@ -9474,9 +9486,10 @@ static void widget_instance_render_recursive(
 		 * texel, so wider bounds would shift it (the loading screen). */
 		boolean widen_to_screen =
 			bounds.x0 <= 0 && bounds.y0 <= 0 &&
-			bounds.x1 >= 640 && bounds.y1 >= 480 &&
+			bounds.x1 >= 640 && bounds.y1 >= ui_widget_window_height &&
 			bitmap->width <= 16 &&
-			halo_screen_width() > 640;
+			halo_screen_width() > 640 &&
+			ui_widget_window_width >= halo_screen_width();
 
 		if (use_nifty_plasma_fx)
 		{
@@ -9748,6 +9761,10 @@ void render_ui_widgets(
 		"c:\\halo\\SOURCE\\interface\\ui_widget.c",
 		911,
 		window_bounds != NULL);
+	/* port: the part of the screen the widgets are drawn in (a dim covers
+	it: widget_instance_render) */
+	ui_widget_window_width = (short)(window_bounds->x1 - window_bounds->x0);
+	ui_widget_window_height = (short)(window_bounds->y1 - window_bounds->y0);
 	local_player_index_for_draw_string_and_hack_in_icons =
 		local_player_index == NONE ? 0 : local_player_index;
 	if (bink_playback_ui_rendering_inhibited())
@@ -9758,6 +9775,13 @@ void render_ui_widgets(
 			local_player_index,
 			0,
 			MAXIMUM_NUMBER_OF_LOCAL_PLAYERS - 1);
+#ifdef HALO_GAME_BROWSER
+		/* port: the menus' key caps and buttons drawn in this player's part
+		of the screen, as the menus' own pictures are (a split screen
+		player's pause menu below the first's had its prompts at the first
+		player's place) */
+		ui_overlay_origin((float)window_bounds->x0, (float)window_bounds->y0);
+#endif
 		for (widget_index = 0;
 			widget_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS;
 			widget_index++)
@@ -9864,6 +9888,9 @@ void render_ui_widgets(
 				}
 			}
 		}
+#ifdef HALO_GAME_BROWSER
+		ui_overlay_origin(0.0f, 0.0f);
+#endif
 #ifndef HALO_XBOX_CONSOLE
 		if (first_players_render && !ui_mouse_targets_settled)
 		{

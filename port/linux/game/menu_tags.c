@@ -122,8 +122,11 @@ and RESTART: pause_patch) */
 /* the tags pause_patch adds: six buttons and their texts, and the middle
 and bottom parts of the stock box's pieces, a widget and a bitmap each (the
 campaign's has six pieces); on a joined co-op machine, two players' screen's
-own copy of the box and its pieces (pause_box_unshare) and their parts too */
-#define PAUSE_PATCH_TAGS (12 + 4 * 6 + 1 + 6 + 4 * 6)
+own copy of the box and its pieces (pause_box_unshare) and their parts too;
+and two and four players' split screen multiplayer screens' own copies of
+the list, the box and its three pieces, and those pieces' parts
+(pause_list_fit) */
+#define PAUSE_PATCH_TAGS (12 + 4 * 6 + 1 + 6 + 4 * 6 + 2 * (1 + 1 + 3 + 4 * 3))
 /* what a frame of ui.map's is drawn as in a game map, which has not got it */
 #define BLANK_PNG "ce/port/blank__0.png"
 #define UI_WIDGET_DEFINITION_TAG 'DeLa'
@@ -2445,17 +2448,95 @@ static boolean pause_box_unshare(struct cache_file_tag_instance *instances, long
 	return TRUE;
 }
 
+/* a split screen pause screen (two players' and four players', 240 lines
+tall) keeps its box this far from its top and bottom */
+#define PAUSE_SPLIT_MARGIN 8
+
+/* whether the screen is a split screen player's, shorter than the Xbox's
+480 lines */
+static boolean pause_screen_split(long screen_tag)
+{
+	struct ui_widget_definition const *definition = tag_get(UI_WIDGET_DEFINITION_TAG, screen_tag);
+
+	return definition->bounds.y1 - definition->bounds.y0 < 480;
+}
+
+/* a split screen pause screen's own copy of the patched list (the screens
+share it), its rows from RESUME GAME on closer together, so that its own
+box (pause_box_unshare), grown as far as the list, fits the screen
+PAUSE_SPLIT_MARGIN from its top and bottom: the whole screen's rows, the
+menus' SETTINGS and CONTROLS and the host's END GAME among them, ran past
+the bottom of two players' screens, the buttons' key with them. *grow is
+then how far this copy grew. FALSE if the rows fit as they are, or the list
+isn't copied */
+static boolean pause_list_fit(struct cache_file_tag_instance *instances, struct ui_widget_definition *screen,
+	long list_child, long box_child, short *grow)
+{
+	struct ui_widget_child_reference *children = xbox_pointer(screen->child_widgets.address);
+	struct ui_widget_definition const *box;
+	struct ui_widget_definition const *shared;
+	struct ui_widget_definition *list;
+	struct ui_widget_child_reference *rows;
+	long resume, last, row, list_tag;
+	short most, first, map_last, spacing;
+
+	if (box_child == NONE || *grow <= 0)
+		return FALSE;
+	box = tag_get(UI_WIDGET_DEFINITION_TAG, children[box_child].widget_tag.index);
+	most = (short)(screen->bounds.y1 - screen->bounds.y0 - (box->bounds.y1 - box->bounds.y0) - 2 * PAUSE_SPLIT_MARGIN);
+	if (*grow <= most)
+		return FALSE;
+	if (most < 0)
+		most = 0;
+	shared = tag_get(UI_WIDGET_DEFINITION_TAG, children[list_child].widget_tag.index);
+	resume = pause_button_named(shared, "\\resume_game_button");
+	if (resume == NONE)
+		resume = 0;
+	last = shared->child_widgets.count - 1;
+	if (last <= resume)
+		return FALSE;
+	list = allocate(sizeof(*list));
+	rows = allocate(shared->child_widgets.count * (long)sizeof(*rows));
+	if (!list || !rows)
+		return FALSE;
+	memcpy(list, shared, sizeof(*list));
+	memcpy(rows, xbox_pointer(shared->child_widgets.address), shared->child_widgets.count * sizeof(*rows));
+	/* (the map's last row's place, before the list grew: pause_list_patch
+	keeps the rows as far apart as the map's were) */
+	first = rows[resume].vertical_offset;
+	map_last = (short)(rows[last].vertical_offset - *grow);
+	spacing = (short)((map_last - first + most) / (last - resume));
+	for (row = resume + 1; row <= last; row++)
+		rows[row].vertical_offset = (short)(first + (row - resume) * spacing);
+	list->child_widgets.address = XBOX_ADDRESS(rows);
+	list->bounds.y1 = (short)(list->bounds.y1 - *grow + (rows[last].vertical_offset - map_last));
+	*grow = (short)(rows[last].vertical_offset - map_last);
+	list_tag = next_tag();
+	instance_set(instances, UI_WIDGET_DEFINITION_TAG, list_tag, "pause/list", "", list);
+	reference_set(&children[list_child].widget_tag, UI_WIDGET_DEFINITION_TAG, list_tag);
+	return TRUE;
+}
+
 /* a screen's pause list, found by its RESUME GAME, else the button before
 the one running quit_function (a custom map's), patched
-once (the screens share it), and the screen moved to fit it */
+once (the screens share it), and the screen moved to fit it. own_box: a
+split screen screen's own copy of the box (pause_box_unshare), made taller
+for this screen alone, with its list fitted to the screen (pause_list_fit)
+and centred on it */
 static void pause_screen_patch(struct cache_file_tag_instance *instances, long screen_tag, long quit_function,
-	boolean change_teams, boolean settings, boolean end_game, long *patched_list, short *grow, boolean *box_grown)
+	boolean change_teams, boolean settings, boolean end_game, long *patched_list, short *shared_grow,
+	boolean *shared_box_grown, boolean own_box)
 {
 	struct ui_widget_definition *definition = tag_get(UI_WIDGET_DEFINITION_TAG, screen_tag);
 	struct ui_widget_child_reference *children = xbox_pointer(definition->child_widgets.address);
 	struct ui_widget_definition const *list;
 	long child, list_child = NONE, box_child = NONE;
 	short list_top, list_bottom;
+	short own_grow = 0;
+	boolean own_box_grown = FALSE;
+	short *grow = own_box ? &own_grow : shared_grow;
+	boolean *box_grown = own_box ? &own_box_grown : shared_box_grown;
+	boolean fitted = FALSE;
 
 	for (child = 0; child < definition->child_widgets.count && list_child == NONE; child++)
 	{
@@ -2480,13 +2561,17 @@ static void pause_screen_patch(struct cache_file_tag_instance *instances, long s
 			resume--;
 		if (resume < 0 || resume == NONE || *patched_list != NONE)
 			continue;
-		if (!pause_list_patch(instances, candidate, resume, quit_function, change_teams, settings, end_game, grow))
+		if (!pause_list_patch(instances, candidate, resume, quit_function, change_teams, settings, end_game,
+			shared_grow))
+		{
 			return;
+		}
 		*patched_list = children[child].widget_tag.index;
 		list_child = child;
 	}
 	if (list_child == NONE)
 		return;
+	own_grow = *shared_grow;
 	for (child = 0; child < definition->child_widgets.count; child++)
 	{
 		if (child != list_child && children[child].widget_tag.index != NONE &&
@@ -2495,6 +2580,8 @@ static void pause_screen_patch(struct cache_file_tag_instance *instances, long s
 			box_child = child;
 		}
 	}
+	if (own_box)
+		fitted = pause_list_fit(instances, definition, list_child, box_child, grow);
 	/* the stock box: taller, centred where it was with what is in it, and
 	what is below the list (the buttons' key) moved down; else only what
 	is below the list's top */
@@ -2538,6 +2625,24 @@ static void pause_screen_patch(struct cache_file_tag_instance *instances, long s
 		pause_box_grow(instances, tag_get(UI_WIDGET_DEFINITION_TAG, children[box_child].widget_tag.index), *grow);
 		*box_grown = TRUE;
 	}
+	/* (a split screen screen whose box now reaches past its top or bottom,
+	less PAUSE_SPLIT_MARGIN: everything moved together, the box centred on
+	the screen) */
+	if (own_box && box_child != NONE)
+	{
+		struct ui_widget_definition const *box = tag_get(UI_WIDGET_DEFINITION_TAG, children[box_child].widget_tag.index);
+		short height = (short)(definition->bounds.y1 - definition->bounds.y0);
+		short box_height = (short)(box->bounds.y1 - box->bounds.y0);
+		short top = children[box_child].vertical_offset;
+
+		if (fitted || top < PAUSE_SPLIT_MARGIN || top + box_height > height - PAUSE_SPLIT_MARGIN)
+		{
+			short move = (short)((height - box_height) / 2 - top);
+
+			for (child = 0; child < definition->child_widgets.count; child++)
+				children[child].vertical_offset = (short)(children[child].vertical_offset + move);
+		}
+	}
 }
 
 /* settings: Gearbox's menus' SETTINGS too (the Xbox's menus have only a
@@ -2572,7 +2677,8 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 				solo->child_widgets.address)[pause_screen_box_child(solo_screen)].widget_tag.index);
 		}
 		if (settings || pause_controls_offered() || pause_guide_offered() || pause_coop_joined)
-			pause_screen_patch(instances, solo_screen, NONE, FALSE, settings, FALSE, &patched_list, &grow, &box_grown);
+			pause_screen_patch(instances, solo_screen, NONE, FALSE, settings, FALSE, &patched_list, &grow, &box_grown,
+				FALSE);
 		/* (and two players' on a joined machine: only those rows out) */
 		if (pause_coop_joined && split_screen != NONE)
 		{
@@ -2582,15 +2688,30 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 
 			pause_rows_only = TRUE;
 			pause_screen_patch(instances, split_screen, NONE, FALSE, FALSE, FALSE, &split_list, &split_grow,
-				&split_box_grown);
+				&split_box_grown, FALSE);
 			pause_rows_only = FALSE;
 		}
 	}
 	else if (collection != NONE)
 	{
 		struct tag_block const *screens = tag_get('Soul', collection);
+		boolean own_box[8] = { FALSE };
 		long screen;
 
+		/* (the split screen screens' own boxes first, copied before the
+		whole screen's list makes the box they share taller) */
+		for (screen = 0; screen < screens->count && screen < (long)NUMBEROF(own_box); screen++)
+		{
+			long screen_tag = XBOX_POINTER(struct tag_reference const, screens->address)[screen].index;
+			long box_child = screen_tag == NONE ? NONE : pause_screen_box_child(screen_tag);
+
+			if (box_child != NONE && pause_screen_split(screen_tag))
+			{
+				own_box[screen] = pause_box_unshare(instances, screen_tag,
+					XBOX_POINTER(struct ui_widget_child_reference const, ((struct ui_widget_definition const *)tag_get(
+						UI_WIDGET_DEFINITION_TAG, screen_tag))->child_widgets.address)[box_child].widget_tag.index);
+			}
+		}
 		for (screen = 0; screen < screens->count; screen++)
 		{
 			long screen_tag = XBOX_POINTER(struct tag_reference const, screens->address)[screen].index;
@@ -2598,7 +2719,7 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 			if (screen_tag != NONE)
 			{
 				pause_screen_patch(instances, screen_tag, quit_function, change_teams, settings, host, &patched_list, &grow,
-					&box_grown);
+					&box_grown, screen < (long)NUMBEROF(own_box) && own_box[screen]);
 			}
 		}
 	}
