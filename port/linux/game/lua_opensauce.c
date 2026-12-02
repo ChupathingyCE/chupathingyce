@@ -31,10 +31,10 @@ only while execute_script runs, lua_scripting.h):
     instances, c_effect_instance.cpp): the effect instances' active flags
     and fades (fading in seconds, as OpenSauce's do), bloom's values and the
     post-processing globals (pp_motion_blur_enabled and the rest) are kept
-    as OpenSauce keeps them, so what a script sets it reads back. None is
-    drawn: OpenSauce's effects are Direct3D 9 shaders in its own tags, and
-    this game's renderers have no bloom or motion blur; each is logged once
-    as kept, not drawn. A name (an effect's, a shader variable's) finds none.
+    as OpenSauce keeps them, so what a script sets it reads back. What is
+    kept here is never drawn (the module's state is: opensauce_postprocess.c),
+    and each is logged once as kept here, not drawn. A name (an effect's, a
+    shader variable's) finds none.
 The rest (its weapon and object data, runtime values, physics) are not here
 yet: execute_script's use of one is logged once by name. And none of these
 is used where the OpenSauce module (opensauce_scripts.c) has the function:
@@ -508,8 +508,8 @@ static void opensauce_pp_evaluate(
 		return;
 	result.bits = 0;
 	snprintf(key, sizeof(key), "opensauce pp drawn %s", name);
-	lua_log_once(key, "execute_script: OpenSauce's %s is kept, not drawn: this game has no OpenSauce post "
-		"processing", name);
+	lua_log_once(key, "execute_script: OpenSauce's %s is kept by the Lua layer, not drawn: the map's "
+		"OpenSauce post-processing has no such function", name);
 	if (!strcmp(name, "pp_load"))
 	{
 		opensauce_pp.loaded = TRUE;
@@ -635,8 +635,8 @@ static void opensauce_pp_global_command(
 	while (*rest == ' ' || *rest == '\t')
 		rest++;
 	snprintf(key, sizeof(key), "opensauce pp global %s", global->name);
-	lua_log_once(key, "%s: execute_script: OpenSauce's %s is kept, not drawn: this game has no OpenSauce post "
-		"processing", script, global->name);
+	lua_log_once(key, "%s: execute_script: OpenSauce's %s is kept by the Lua layer, not drawn: the map's "
+		"OpenSauce post-processing has no such global", script, global->name);
 	if (!*rest || *rest == ')')
 	{
 		real_argb_color const white = { 1.f, 1.f, 1.f, 1.f };
