@@ -140,12 +140,30 @@ static void shader_extensions_log(
 static float extension_real(
 	byte const *at)
 {
-	unsigned long bits = content_u32(at);
+	uint32_t bits = content_u32(at);
 	float value;
 
 	memcpy(&value, &bits, sizeof(value));
-	/* (anything not a number taken as 0) */
-	return value == value ? value : 0.0f;
+	/* (anything not a number, or not finite, taken as 0) */
+	return value == value && value - value == 0.0f ? value : 0.0f;
+}
+
+/* the extension's reflection tints (a brightness and a color, across and
+along the surface) in the shader's own place, each a fraction as the
+shader's are */
+static void extension_tints(
+	byte *to,
+	byte const *from)
+{
+	int index;
+
+	for (index = 0; index < SHADER_MODEL_TINTS_SIZE / 4; index++)
+	{
+		float value = extension_real(from + index * 4);
+
+		value = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+		memcpy(to + index * 4, &value, sizeof(value));
+	}
 }
 
 /* a tag handle's root, if it is a tag of group in the map */
@@ -204,7 +222,7 @@ static boolean shader_extension_read(
 	int detail;
 	float coefficient;
 
-	memcpy(&usage, root + SHADER_EXTENSION_USAGE_OFFSET, sizeof(usage));
+	usage = content_u16(root + SHADER_EXTENSION_USAGE_OFFSET);
 	usage &= MODEL_FEATURES;
 	count = (long)content_u32(root + SHADER_MODEL_EXTENSION_OFFSET);
 	/* (OpenSauce reads the block only when it has exactly one) */
@@ -297,7 +315,7 @@ static boolean shader_extension_read(
 		return FALSE;
 	/* the extension's reflection tints in the shader's place, as OpenSauce
 	puts them there (only where bgfx draws the rest) */
-	memcpy(root + SHADER_MODEL_PERPENDICULAR_OFFSET, block + EXTENSION_TINTS_OFFSET, SHADER_MODEL_TINTS_SIZE);
+	extension_tints(root + SHADER_MODEL_PERPENDICULAR_OFFSET, block + EXTENSION_TINTS_OFFSET);
 	return TRUE;
 }
 
