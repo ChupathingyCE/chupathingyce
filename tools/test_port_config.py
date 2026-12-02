@@ -1230,7 +1230,7 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 	fresh_file(case, kind)
 	values, _ = case.get("display.renderer")
 	check(values["display.renderer"] == "gl", f"renderer/{kind}: the default is {values['display.renderer']}")
-	for chosen in ("bgfx", "d3d11", "gl"):
+	for chosen in ("bgfx", "d3d11", "d3d12", "gl"):
 		case.run("write", "display.renderer", chosen)
 		values, _ = case.get("display.renderer")
 		check(values["display.renderer"] == chosen, f"renderer/{kind}: wrote {chosen}, read {values['display.renderer']}")

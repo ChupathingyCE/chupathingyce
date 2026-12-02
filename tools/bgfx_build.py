@@ -13,7 +13,7 @@ own third-party libraries: glslang (BSD-3-Clause and others, its
 LICENSE.txt), which compiles the translators' GLSL to SPIR-V at run time, and
 on macOS SPIRV-Cross (Apache-2.0), which turns the SPIR-V into Metal's
 shading language. Nothing is needed at run time but the system's Metal or
-Vulkan driver, and on Windows Direct3D 11 with its shader compiler
+Vulkan driver, and on Windows Direct3D 11 or 12 with its shader compiler
 (d3dcompiler_47.dll, part of Windows) for computers whose Vulkan does not
 start. On Windows SPIRV-Cross turns the SPIR-V into HLSL for it.
 """
@@ -177,10 +177,10 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     prefix = f"{target.name}_bgfx"
     label = target.name.upper()
     compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "freebsd": "freebsd"}[target.platform]
-    # (Windows: Vulkan, and Direct3D 11 for computers whose Vulkan does
-    # not start)
+    # (Windows: Vulkan, and Direct3D 11 and 12 for computers whose Vulkan
+    # does not start)
     # (FreeBSD: Vulkan as on Linux, Mesa's drivers; tools/bgfx-patches/0009)
-    renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11"],
+    renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12"],
                  "freebsd": ["VULKAN"]}[target.platform]
     platform_flags = {
         "macos": [],
@@ -190,7 +190,10 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
         # the renderer doesn't use, is left out)
         "freebsd": ["-fno-strict-aliasing", "-Dfseeko64=fseeko", "-Dftello64=ftello",
                     "-DBX_CONFIG_CRT_DIRECTORY_READER=0"],
-        "windows": ["-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN"],
+        # (and bgfx's own DirectX headers, as its genie build has: Direct3D
+        # 12's are newer than the Windows SDK's)
+        "windows": ["-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN",
+                    f"-I{bgfx / '3rdparty/directx-headers/include/directx'}"],
     }[target.platform]
     common = " ".join([
         # (line tables only: a crash's calls are named, and the executable,
