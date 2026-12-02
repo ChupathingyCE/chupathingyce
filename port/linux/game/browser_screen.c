@@ -3261,7 +3261,7 @@ enum
 /* the map's family tag (map_family_tag): its text's size */
 #define BADGE_SIZE 6.0f
 /* the prompt bar's buttons and words, and the smaller prompts' */
-#define PROMPT_BUTTON 18.0f
+#define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define SMALL_BUTTON 14.0f
 #define SMALL_TEXT 9.5f

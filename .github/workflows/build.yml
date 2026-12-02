@@ -26,7 +26,11 @@ name: Build
 # - C, every push to main or a release branch, a pull request from a
 #   batch/* branch or one that changes the build's plumbing (configure.py,
 #   tools/ci_build.py and the like): every job, the servers for x86 and
-#   arm64, server-windows and server-container among them;
+#   arm64, server-windows and server-container among them. A push to main
+#   of a commit whose merge queue run passed builds it once: that run's
+#   builds and tests stand, and the push builds linux and server (x64)
+#   for the caches, plus any platform that run did not pass, or whose
+#   cache on main is a day old (the plan job);
 # - D, every run started with workflow_dispatch (ChupathingyCE/command's
 #   nightly, test builds and releases): every job, with debug builds and
 #   symbols;
@@ -198,16 +202,23 @@ jobs:
     # have, whether this one has it; ci-ok checks against it. linux,
     # linux-tests, linux-big-endian and server (x64) always run. A pull
     # request's files are read from GitHub, a merge queue group's from the
-    # comparison of its base and head.
+    # comparison of its base and head. A push to main whose commit the
+    # merge queue already built and tested (the same commit: the queue
+    # merges its own) is built once: its run's builds stand for the
+    # push's, and the push builds only linux and server (x64), whose caches
+    # the pull requests start from, plus any platform that queue run did
+    # not pass or whose caches are a day old; no tests (reuse: that run).
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       tier: ${{ steps.plan.outputs.tier }}
       run: ${{ steps.plan.outputs.run }}
       server_archs: ${{ steps.plan.outputs.server_archs }}
+      reuse: ${{ steps.plan.outputs.reuse }}
       tests: ${{ steps.tests.outputs.tests }}
     steps:
       - name: Plan
@@ -215,6 +226,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
           HEAD_REF: ${{ github.head_ref }}
           NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
@@ -226,6 +239,7 @@ jobs:
           # (tier B's platforms; tier C adds the servers' other jobs)
           b_jobs=(linux64 freebsd64 windows windows64 macos android64)
           c_jobs=(server_windows server_container)
+          reuse=""
           # finish <tier> <why> <server archs> <job>...: the jobs given run
           finish() {
             local tier=$1 why=$2 archs=$3 run="" job
@@ -237,9 +251,48 @@ jobs:
             out tier "$tier"
             out run "{${run#,}}"
             out server_archs "$archs"
+            out reuse "$reuse"
             exit 0
           }
           all='["x86","x64","arm64"]'
+          # (main's push: the merge queue's run of this commit whose ci-ok
+          # passed, newest first; GitHub not answering builds everything)
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            queued=$(gh api "repos/$REPOSITORY/actions/workflows/build.yml/runs?event=merge_group&head_sha=$SHA&status=completed&per_page=20" \
+              --jq '.workflow_runs[].id') || queued=""
+            for id in $queued; do
+              results=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '.jobs[] | "\(.name) \(.conclusion)"') || continue
+              grep -qx 'ci-ok success' <<< "$results" || continue
+              reuse=$id
+              # (a platform that queue run did not pass: main builds it; the
+              # Windows server only when the queue had it)
+              jobs=()
+              for job in "${b_jobs[@]}" server_windows; do
+                result=$(awk -v job="${job//_/-}" '$1 == job { print $2 }' <<< "$results")
+                case "$job:$result" in server_windows:skipped | *:success) ;; *) jobs+=("$job") ;; esac
+              done
+              # (a platform whose compile cache on main is a day old or
+              # missing: built here once a day, so the queue's restores stay fresh)
+              for job in "${b_jobs[@]}" server_windows; do
+                case " ${jobs[*]-} " in *" $job "*) continue ;; esac
+                prefix=ccache-${job//_/-}-
+                [ "$job" = server_windows ] && prefix=ccache-server-windows64-
+                # (its age in seconds, or none: jq's $at, not the shell's)
+                # shellcheck disable=SC2016
+                age=$(gh api "repos/$REPOSITORY/actions/caches?ref=refs/heads/main&key=$prefix&sort=created_at&direction=desc&per_page=1" \
+                  --jq '(.actions_caches[0].created_at // "") as $at
+                        | if $at == "" then "none" else ($at | sub("\\.[0-9]+"; "") | now - fromdateiso8601 | floor) end') || continue
+                if [ "$age" = none ] || [ "$age" -gt 86400 ]; then
+                  echo "$job: main's compile cache is $age seconds old"
+                  jobs+=("$job")
+                fi
+              done
+              echo "::notice::built and tested by the merge queue: ${GITHUB_SERVER_URL:-https://github.com}/$REPOSITORY/actions/runs/$id (its builds are this commit's)"
+              finish c "built by the merge queue (run $id)" '["x64"]' ${jobs[@]+"${jobs[@]}"}
+            done
+            echo "no merge queue run of $SHA passed: every job"
+          fi
           case "$EVENT" in
             pull_request|merge_group) ;;
             workflow_dispatch) finish d "started by hand" "$all" "${b_jobs[@]}" "${c_jobs[@]}" ;;
@@ -301,8 +354,19 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           NUMBER: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
+          REUSE: ${{ steps.plan.outputs.reuse }}
         run: |
           set -euo pipefail
+          # (main's push of a commit the merge queue tested: no tests, one
+          # runner that only keeps the test tools' package cache fresh)
+          if [ -n "$REUSE" ]; then
+            jq -nc --arg why "tested by the merge queue (run $REUSE)" \
+              '{why: $why, count: 0, parts: [{name: "other", pytest: "", harness: "", scripts: "", update_install: false}]}' \
+              > "$RUNNER_TEMP/tests.json"
+            echo "tests: tested by the merge queue (run $REUSE)"
+            echo "tests=$(jq -c . "$RUNNER_TEMP/tests.json")" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           changed=()
           if [ "$EVENT" = pull_request ] && [[ "$HEAD_REF" != batch/* ]]; then
             list="$RUNNER_TEMP/changed.json"
@@ -650,7 +714,10 @@ jobs:
           # (another image's: its .debs that still match are kept)
           restore-keys: apt-linux-tests-
 
+      # (on main's push of a commit the merge queue tested, only the
+      # package cache: installed when it is not this image's, then saved)
       - name: Install the toolchain
+        if: needs.plan.outputs.reuse == '' || steps.apt-cache.outputs.cache-hit != 'true'
         timeout-minutes: 20
         env:
           APT_CACHE: ${{ runner.temp }}/apt
@@ -667,18 +734,20 @@ jobs:
           key: ${{ steps.apt.outputs.key }}
 
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.reuse == ''
         with:
           ref: ${{ inputs.commit }}
 
       # (JDK 17 for the Android touch layout's checks, tools/test_touch_layout.py,
       # one of the script tests: not left to the runner image)
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        if: matrix.part.name == 'other'
+        if: needs.plan.outputs.reuse == '' && matrix.part.name == 'other'
         with:
           distribution: temurin
           java-version: "17"
 
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse == ''
         with:
           name: ci-linux-build-tree
           path: ${{ runner.temp }}
@@ -687,6 +756,7 @@ jobs:
       # it, so that ninja finds the build up to date instead of compiling it
       # again: what ninja's log recorded is newer)
       - name: Unpack the build
+        if: needs.plan.outputs.reuse == ''
         run: |
           tar -I zstd -xf "$RUNNER_TEMP/linux-build-tree.tar.zst"
           rm "$RUNNER_TEMP/linux-build-tree.tar.zst"
@@ -708,6 +778,7 @@ jobs:
       # libFuzzer fails here, where clang's runtimes are installed, instead of
       # building unsanitized or skipping; tools/fuzz_support.py)
       - name: Test
+        if: needs.plan.outputs.reuse == ''
         env:
           HALO_SANITIZERS_REQUIRED: "1"
           PYTEST_FILES: ${{ matrix.part.pytest }}
@@ -749,10 +820,11 @@ jobs:
           done
 
   linux-big-endian:
-    needs: gate
+    needs: [gate, plan]
     # Delta's wire on a big-endian machine, as the Xbox 360 and Wii U are
     # (tools/test_delta_big_endian.py, under QEMU), and structure culling's
-    # reads of the map's vertices there. Needs no build: it runs beside them.
+    # reads of the map's vertices there. Needs no build: it runs beside them
+    # (after the plan, which says when main's push needs no tests).
     # (32-bit headers and libraries without gcc-multilib, which the s390x
     # cross compiler conflicts with: the shader key test builds with -m32)
     runs-on: ubuntu-24.04
@@ -780,7 +852,10 @@ jobs:
           # (another image's: its .debs that still match are kept)
           restore-keys: apt-big-endian-
 
+      # (on main's push of a commit the merge queue tested, only the
+      # package cache, as in linux-tests)
       - name: Install the toolchain
+        if: needs.plan.outputs.reuse == '' || steps.apt-cache.outputs.cache-hit != 'true'
         timeout-minutes: 20
         env:
           APT_CACHE: ${{ runner.temp }}/apt
@@ -796,10 +871,12 @@ jobs:
           key: ${{ steps.apt.outputs.key }}
 
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.reuse == ''
         with:
           ref: ${{ inputs.commit }}
 
       - name: Delta on big-endian
+        if: needs.plan.outputs.reuse == ''
         timeout-minutes: 10
         run: |
           DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/test_delta_big_endian.py tools/test_vertex_byte_order.py -rs
@@ -1106,8 +1183,8 @@ jobs:
     # Ubuntu, which it shares nothing with: it prints its version, refuses
     # to start without a playlist, and stops with a clear error without maps.
     # (x64 on every run, so that every pull request checks -DHALO_SERVER;
-    # x86 and arm64 only on main, batches, plumbing changes and runs started
-    # by hand: the plan job)
+    # x86 and arm64 only on main's full runs, batches, plumbing changes and
+    # runs started by hand, the nightly's among them: the plan job)
     strategy:
       fail-fast: false
       matrix:
@@ -2026,6 +2103,86 @@ jobs:
           path: .ccache
           key: ccache-macos-${{ github.sha }}
 
+  campaign-start:
+    needs: gate
+    # The campaign's first levels start and play (a10, a30, b30), only in
+    # the merge queue, on the self-hosted `maps` runner, which keeps the
+    # stock maps read-only and reaches nothing but GitHub
+    # (tools/maps_runner/README.md): a change that breaks loading a
+    # level or compiling its scripts (#2013) fails here, before the merge.
+    # Each level is started headless from init.txt (map_name) with the
+    # determinism check recording, which quits after 300 game ticks (10 s
+    # of play): it passes when the game quits by itself, the level's 300
+    # ticks are written, and debug.txt has its scripts and no halt, assert
+    # or script error. Network off, a HOME, save root and data root of its
+    # own, nothing uploaded or cached. Until MAPS_RUNNER is true it is
+    # skipped, and ci-ok passes without it.
+    if: github.event_name == 'merge_group' && github.repository == 'ChupathingyCE/chupathingyce' && vars.MAPS_RUNNER == 'true'
+    runs-on: [self-hosted, maps]
+    timeout-minutes: 30
+    steps:
+      - name: The runner has the maps
+        run: |
+          if [ -z "${HALO_MAPS:-}" ] || [ ! -f "$HALO_MAPS/a10.map" ]; then
+            echo "::error::HALO_MAPS is not set to a folder of the stock Xbox maps in this runner's .env"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # (the machine's own clang and SDL 3, through the runner's ccache:
+      # .env's CCACHE_DIR; no bgfx, whose sources it would fetch)
+      - name: Build
+        run: |
+          python3 configure.py --release --pgo=off --without-bgfx --compiler-launcher ccache
+          ninja linux64
+
+      - name: Start a10, a30 and b30
+        run: |
+          set -uo pipefail
+          game="$PWD/build/linux64/chupathingy"
+          failed=0
+          for level in a10 a30 b30; do
+            run="$RUNNER_TEMP/campaign/$level"
+            rm -rf "$run"
+            mkdir -p "$run/home" "$run/saves" "$run/data"
+            ln -s "$HALO_MAPS" "$run/data/maps"
+            printf 'map_name levels\\%s\\%s\n' "$level" "$level" > "$run/data/init.txt"
+            # (only what the game needs: no proxy, no network, its own folders)
+            status=0
+            (cd "$run/data" && env -i PATH=/usr/bin:/bin HOME="$run/home" TMPDIR="$run/home" \
+              HALO_DATA_ROOT="$run/data" HALO_SAVE_ROOT="$run/saves" \
+              SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy HALO_NO_AUDIO=1 HALO_HIDDEN_WINDOW=1 \
+              HALO_DISPLAY_MODE=windowed HALO_WINDOW_SIZE=640x480 HALO_UPDATE_AUTO=false HALO_CRASH_REPORTS=no \
+              HALO_DISCORD_APPLICATION= HALO_NET_ONLINE=false HALO_NET_LIST_GAMES=false HALO_NET_REPORT_GAMES=false \
+              HALO_NET_BROWSER= HALO_NET_JOIN_FROM_CLIPBOARD=false HALO_NET_ALLOW_UPNP=false HALO_NET_MAPS_URL= \
+              HALO_NET_PUBLIC_LOBBY=false HALO_DEDICATED_PUBLIC=false \
+              HALO_NET_ADDRESS=127.0.0.1 HALO_NET_BROADCAST=127.0.0.1 \
+              HALO_DETERMINISM="record:$run/inputs.bin" HALO_DETERMINISM_HASHES="$run/hashes.txt" \
+              HALO_DETERMINISM_TICKS=300 \
+              timeout 180 "$game" > "$run/out.log" 2>&1) || status=$?
+            debug="$run/saves/logs/debug.txt"
+            ticks=$(grep -vc '^#' "$run/hashes.txt" 2> /dev/null || true)
+            problems=$(grep -E "EXCEPTION (halt|assert)|### ERROR|needs to be recompiled|a problem occurred while executing the script" \
+              "$debug" 2> /dev/null || true)
+            if [ "$status" = 0 ] && [ "${ticks:-0}" -ge 300 ] && grep -q "scenario scripts:" "$debug" && [ -z "$problems" ]; then
+              echo "$level: started, $ticks ticks"
+            else
+              echo "::error::$level: exit status $status, ${ticks:-0} ticks"
+              [ -n "$problems" ] && echo "$problems"
+              tail -n 40 "$debug" 2> /dev/null || tail -n 40 "$run/out.log"
+              failed=1
+            fi
+          done
+          exit $failed
+
+      # (the runner's job hooks wipe its work folder too: tools/maps_runner)
+      - name: Clean up
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/campaign" build
+
   ci-ok:
     # The run in one check: green when every job the plan job gave this run
     # passed, and every platform job it left out was skipped (a tier A run
@@ -2034,14 +2191,25 @@ jobs:
     # workflow_dispatch, as its job allows (continue-on-error). A release's
     # run is also checked job by job before anything ships
     # (ChupathingyCE/command, tools/public_build.py).
+    # A platform job (not linux, its tests or the x64 server) that GitHub
+    # canceled because no runner took it ("was not acquired by Runner": its
+    # annotation, as rerun-unacquired.yml reads it) on a pull request or in
+    # the merge queue passes with a warning naming it: nothing of the change
+    # failed, and main's push builds a platform the queue did not pass (the
+    # plan job). Any other cancel or failure still fails.
+    # campaign-start runs only in the merge queue once MAPS_RUNNER is true;
+    # skipped otherwise.
     # (always(), not !cancelled(): a canceled run must report ci-ok as
     # failed, since a required check that is skipped counts as passed and
     # would let the merge queue merge; a canceled job fails the jq below)
     needs: [gate, plan, info, linux, linux-tests, linux-big-endian, linux64, freebsd64, server, server-container,
-            server-windows, android64, windows, windows64, macos]
+            server-windows, android64, windows, windows64, macos, campaign-start]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
     steps:
       - name: Every job that had to run passed
         env:
@@ -2049,18 +2217,47 @@ jobs:
           TIER: ${{ needs.plan.outputs.tier }}
           RUN: ${{ needs.plan.outputs.run || '{}' }}
           EVENT: ${{ github.event_name }}
+          MAPS_RUNNER: ${{ vars.MAPS_RUNNER }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
         run: |
+          set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           echo "tier: ${TIER:-unknown}; $RUN"
-          jq -e --argjson run "$RUN" --arg event "$EVENT" '
-            to_entries | all(
+          # (the jobs that did not do what the plan gave them)
+          failed=$(jq -r --argjson run "$RUN" --arg event "$EVENT" --arg maps "${MAPS_RUNNER:-}" '
+            to_entries[] | select((
                 ((.key | gsub("-"; "_")) as $job
                  | if ($run | has($job)) and ($run[$job] | not)
                    then .value.result == "skipped"
                    else .value.result == "success" end)
                 or (.key == "info" and $event != "workflow_dispatch" and .value.result == "skipped")
-                or (.key == "freebsd64" and $event == "workflow_dispatch" and .value.result == "failure"))' \
-            <<< "$NEEDS" > /dev/null
+                or (.key == "campaign-start" and .value.result == "skipped"
+                    and ($event != "merge_group" or $maps != "true"))
+                or (.key == "freebsd64" and $event == "workflow_dispatch" and .value.result == "failure")) | not)
+            | "\(.key) \(.value.result)"' <<< "$NEEDS")
+          [ -z "$failed" ] && exit 0
+          echo "$failed"
+          case "$EVENT" in pull_request | merge_group) ;; *) exit 1 ;; esac
+          # (only canceled platform jobs, each with no runner)
+          while read -r job result; do
+            case "$job:$result" in
+              linux64:cancelled | freebsd64:cancelled | windows:cancelled | windows64:cancelled | \
+              macos:cancelled | android64:cancelled | server-windows:cancelled) ;;
+              *) exit 1 ;;
+            esac
+          done <<< "$failed"
+          unacquired=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | "\(.id) \(.name)"')
+          while read -r job _; do
+            id=$(awk -v job="$job" '$2 == job { print $1 }' <<< "$unacquired")
+            [ -n "$id" ] || { echo "$job: canceled, but it had a runner"; exit 1; }
+            why=$(gh api "repos/$REPOSITORY/check-runs/$id/annotations" --jq '.[].message')
+            grep -q "was not acquired by Runner" <<< "$why" || { echo "$job: canceled: $why"; exit 1; }
+            echo "::warning::$job: no runner; main's push builds it"
+          done <<< "$failed"
 
   cache-prune:
     # After a push to main, once its jobs have saved their caches: main's

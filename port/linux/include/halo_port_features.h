@@ -165,6 +165,14 @@ developer tools (HALO_CONSOLE_DEBUG_TOOLS) only */
 #define HALO_CONSOLE_NO_GPU_TRACE
 #endif
 
+/* the draw-stream hash (port/linux/src/d3d8_draw_hash.inl, debug.draw_hash,
+#1553): a developer's tool, in a console's build with its developer tools
+(HALO_CONSOLE_DEBUG_TOOLS) only; the switch also leaves out its two
+settings */
+#if !defined(HALO_CONSOLE_DEBUG_TOOLS) && !defined(HALO_CONSOLE_NO_DRAW_HASH)
+#define HALO_CONSOLE_NO_DRAW_HASH
+#endif
+
 /* the debug camera flown by mouse and keyboard (source/camera/director.c,
 halo_linux_debug_camera_input in port/linux/src/xinput_sdl.c): a console
 has no mouse, and its controller flies the camera as before */

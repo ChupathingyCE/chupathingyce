@@ -676,6 +676,10 @@ boolean pc_menu_keyboard_prompt(
 	short y0,
 	short x1,
 	short y1);
+/* port: the width of that prompt, 0 where the picture is the prompt
+(port/linux/game/menu_tags.c) */
+short pc_menu_keyboard_prompt_width(
+	long which);
 
 /* port: ui\bkd_virtual_keyboard has the Xbox's B and A pictures in its
 picture ("B=BACK  A=ENTER" under the keys), which showed a controller's
@@ -747,26 +751,56 @@ static boolean virtual_keyboard_background_prompts(
 	/* (above and below the band, whole) */
 	virtual_keyboard_background_piece(bitmap, 0, 0, 640, _virtual_keyboard_band_y0, 0, 640);
 	virtual_keyboard_background_piece(bitmap, 0, _virtual_keyboard_band_y1, 640, 480, 0, 640);
-	/* (the band: its pieces between the pictures as they are, the plain
-	band in the pictures' places) */
-	for (which = 0; which <= NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS; which++)
+	/* (how far left each piece of the band moves: a key cap wider than the
+	picture it stands for, ENTER's for A, ends where the picture ended and
+	reaches left of it, and everything before it on the band moves left by
+	as much, as the footers' pieces do (ui_widget.c), so that it does not
+	cover "=BACK"; shifts[which] for the piece before prompt which) */
 	{
-		short end = which < NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS ? virtual_keyboard_prompt_columns[which][0] : 640;
+		short shifts[NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS + 1];
 
-		virtual_keyboard_background_piece(bitmap, x, _virtual_keyboard_band_y0, end, _virtual_keyboard_band_y1, x, end);
-		if (which == NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS)
-			break;
-		virtual_keyboard_background_piece(bitmap, virtual_keyboard_prompt_columns[which][0], _virtual_keyboard_band_y0,
-			virtual_keyboard_prompt_columns[which][1], _virtual_keyboard_band_y1, virtual_keyboard_prompt_columns[which][2],
-			virtual_keyboard_prompt_columns[which][3]);
-		x = virtual_keyboard_prompt_columns[which][1];
-	}
-	/* (the prompts: ending where the pictures ended, as the footers'
-	do; a key cap wider than the picture reaches left of it) */
-	for (which = 0; which < NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS; which++)
-	{
-		pc_menu_keyboard_prompt(which, virtual_keyboard_prompt_columns[which][0], _virtual_keyboard_prompt_y0,
-			(short)(virtual_keyboard_prompt_columns[which][1] - 2), _virtual_keyboard_prompt_y1);
+		shifts[NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS] = 0;
+		for (which = NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS - 1; which >= 0; which--)
+		{
+			short picture = (short)(virtual_keyboard_prompt_columns[which][0] - shifts[which + 1]);
+			short left = (short)(virtual_keyboard_prompt_columns[which][1] - 2 - shifts[which + 1] -
+				pc_menu_keyboard_prompt_width(which));
+
+			shifts[which] = (short)(shifts[which + 1] + (left < picture ? picture - left : 0));
+		}
+		/* (the band: its pieces between the pictures as they are, moved
+		left; the first loses as much at the screen's edge, where the band
+		is plain; the plain band in the pictures' places, as wide as the
+		pieces leave them) */
+		for (which = 0; which <= NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS; which++)
+		{
+			short end = which < NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS ? virtual_keyboard_prompt_columns[which][0] : 640;
+			short shift = shifts[which];
+
+			if (x == 0)
+				virtual_keyboard_background_piece(bitmap, 0, _virtual_keyboard_band_y0, (short)(end - shift),
+					_virtual_keyboard_band_y1, shift, end);
+			else
+			{
+				virtual_keyboard_background_piece(bitmap, (short)(x - shift), _virtual_keyboard_band_y0,
+					(short)(end - shift), _virtual_keyboard_band_y1, x, end);
+			}
+			if (which == NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS)
+				break;
+			virtual_keyboard_background_piece(bitmap, (short)(virtual_keyboard_prompt_columns[which][0] - shift),
+				_virtual_keyboard_band_y0, (short)(virtual_keyboard_prompt_columns[which][1] - shifts[which + 1]),
+				_virtual_keyboard_band_y1, virtual_keyboard_prompt_columns[which][2],
+				virtual_keyboard_prompt_columns[which][3]);
+			x = virtual_keyboard_prompt_columns[which][1];
+		}
+		/* (the prompts: ending where the pictures ended, beside their
+		words, as the footers' do) */
+		for (which = 0; which < NUMBER_OF_VIRTUAL_KEYBOARD_PROMPTS; which++)
+		{
+			pc_menu_keyboard_prompt(which, (short)(virtual_keyboard_prompt_columns[which][0] - shifts[which]),
+				_virtual_keyboard_prompt_y0,
+				(short)(virtual_keyboard_prompt_columns[which][1] - 2 - shifts[which + 1]), _virtual_keyboard_prompt_y1);
+		}
 	}
 	return TRUE;
 }

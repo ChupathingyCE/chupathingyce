@@ -127,6 +127,20 @@ static BOOL console_native_renderer_chosen(void)
 }
 #endif
 
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+/* debug.draw_hash: every draw, clear and frame hashed as the game hands it
+over (d3d8_draw_hash.inl, at the end of this file; draw_hash.h) */
+#include "draw_hash.h"
+struct render_target_entry;
+static int draw_hash_enabled(void);
+static void draw_hash_draw(int kind, D3DPRIMITIVETYPE primitive_type, unsigned long first, unsigned long count,
+	const WORD *indices);
+static void draw_hash_clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z,
+	DWORD stencil);
+static uint64_t draw_hash_picture(const struct render_target_entry *back_buffer);
+static void draw_hash_present(const uint64_t *picture);
+#endif
+
 void d3d8_surface_initialize(D3DSurface *surface, D3DFORMAT format, unsigned long width, unsigned long height);
 void d3d8_surface_resize(D3DSurface *surface, D3DFORMAT format, unsigned long width, unsigned long height);
 
@@ -6282,6 +6296,10 @@ static void draw_vertices_untimed(D3DPRIMITIVETYPE primitive_type, UINT start_ve
 void WINAPI D3DDevice_DrawVertices(D3DPRIMITIVETYPE primitive_type, UINT start_vertex, UINT vertex_count)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(0, primitive_type, start_vertex, vertex_count, NULL);
+#endif
 	draw_vertices_untimed(primitive_type, start_vertex, vertex_count);
 	RENDER_TIME_END();
 }
@@ -6384,6 +6402,10 @@ static void draw_indexed_vertices_untimed(D3DPRIMITIVETYPE primitive_type, UINT 
 void WINAPI D3DDevice_DrawIndexedVertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_count, CONST WORD *index_data)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(1, primitive_type, 0, vertex_count, index_data);
+#endif
 	draw_indexed_vertices_untimed(primitive_type, vertex_count, index_data);
 	RENDER_TIME_END();
 }
@@ -6563,6 +6585,10 @@ static void end_untimed(void)
 void WINAPI D3DDevice_End(void)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(2, device.immediate_type, 0, device.immediate_count, NULL);
+#endif
 	end_untimed();
 	RENDER_TIME_END();
 }
@@ -6718,6 +6744,10 @@ static void clear_untimed(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D
 void WINAPI D3DDevice_Clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_clear(count, rectangles, flags, color, z, stencil);
+#endif
 	clear_untimed(count, rectangles, flags, color, z, stencil);
 	RENDER_TIME_END();
 }
@@ -7503,6 +7533,10 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	static long screenshot_every = -1;
 	static int screenshot_window = -1;
 	struct render_target_entry *back_buffer;
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	uint64_t draw_hash_pixels = 0;
+	BOOL draw_hash_read = FALSE;
+#endif
 
 	RENDER_TIME_BEGIN();
 
@@ -7561,6 +7595,13 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		render_target_resolve(&back_buffer->target);
 #ifndef HALO_GL_ES
 		visibility_copy_batch();
+#endif
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+		if (draw_hash_enabled())
+		{
+			draw_hash_pixels = draw_hash_picture(back_buffer);
+			draw_hash_read = TRUE;
+		}
 #endif
 		if (screenshot_every > 0 && !screenshot_window && device.frame % (unsigned long)screenshot_every == 0)
 			write_screenshot(back_buffer);
@@ -7768,7 +7809,14 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 #ifdef HALO_SHADER_PREP
 	prep_present();
 #endif
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_present(draw_hash_read ? &draw_hash_pixels : NULL);
+#endif
 	device.frame++;
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	platform_fixed_step_frame();
+#endif
 	stats.presents++;
 #ifdef HALO_BGFX
 	if (debug_settings.statistics)
@@ -7870,3 +7918,6 @@ HRESULT WINAPI D3DDevice_PersistDisplay(void)
 #endif
 /* OpenSauce maps' post-processing (port/linux/game/opensauce_postprocess.c) */
 #include "opensauce_postprocess_gl.inl"
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+#include "d3d8_draw_hash.inl"
+#endif
