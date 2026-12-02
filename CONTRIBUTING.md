@@ -36,7 +36,7 @@ You can use AI tools when you contribute. You're responsible for what you submit
 
 - **`0.MINOR.0`** is a major release, with a theme.
 - **`0.MINOR.PATCH`** is a regular release, with features and fixes.
-- **A letter after it** is a hotfix of that release: crash, security or network fixes only, no features. Letters start at `a`, in order: 0.7.5, then 0.7.5a, 0.7.5b.
+- **A letter after it** is a hotfix of that release: mostly crash, security and network fixes, though small features have shipped in some (0.7.5a and 0.7.5b, 0.8.0d and 0.8.0e). Letters start at `a`, in order: 0.7.5, then 0.7.5a, 0.7.5b.
 - **1.0.0** comes once the game is feature-complete and stable on every platform.
 
 Test builds are the `nightly` release and `-testing` tags, outside the numbering. The network version is separate from the release version: a hotfix changes it only when cross-play needs it.

@@ -4640,6 +4640,22 @@ static GLenum blend_equation(DWORD operation)
 	}
 }
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* the game's scissor for the draws that follow (the dynamic lights' and the
+object shadows' passes over the structure: rasterizer_xbox_environment.c,
+rasterizer_xbox_shadows.c): the rectangle, normalized (-1 to 1, y down)
+within the viewport, or none. From Lord BirchWood's Vita port */
+static BOOL device_scissor_on;
+static float device_scissor[4];
+
+void halo_d3d_scissor(const float *rectangle)
+{
+	device_scissor_on = rectangle != NULL;
+	if (rectangle)
+		memcpy(device_scissor, rectangle, sizeof(device_scissor));
+}
+#endif
+
 static void apply_raster_state(BOOL has_depth)
 {
 	DWORD *rs = D3D__RenderState;
@@ -4664,12 +4680,41 @@ static void apply_raster_state(BOOL has_depth)
 	what keeps a split-screen window's geometry from bleeding across the divider */
 	/* (glScissor takes the corner and the size, as glViewport does) */
 	memcpy(scissor, viewport, sizeof(scissor));
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	if (device_scissor_on)
+	{
+		/* (the rectangle in the viewport's units, rounded outward a whole
+		pixel, then within the viewport: an empty one draws nothing) */
+		float width = (float)device.viewport.Width, height = (float)device.viewport.Height;
+		GLint x0 = target_pixel((float)floor(device.viewport.X + (device_scissor[0] + 1.0f) * 0.5f * width) - 1.0f, 0);
+		GLint y0 = target_pixel((float)floor(device.viewport.Y + (device_scissor[1] + 1.0f) * 0.5f * height) - 1.0f, 1);
+		GLint x1 = target_pixel((float)ceil(device.viewport.X + (device_scissor[2] + 1.0f) * 0.5f * width) + 1.0f, 0);
+		GLint y1 = target_pixel((float)ceil(device.viewport.Y + (device_scissor[3] + 1.0f) * 0.5f * height) + 1.0f, 1);
+
+		if (x0 < viewport[0])
+			x0 = viewport[0];
+		if (y0 < viewport[1])
+			y0 = viewport[1];
+		if (x1 > viewport[0] + viewport[2])
+			x1 = viewport[0] + viewport[2];
+		if (y1 > viewport[1] + viewport[3])
+			y1 = viewport[1] + viewport[3];
+		scissor[0] = x0;
+		scissor[1] = y0;
+		scissor[2] = x1 > x0 ? x1 - x0 : 0;
+		scissor[3] = y1 > y0 ? y1 - y0 : 0;
+	}
+#endif
 	if (memcmp(gl_state.scissor, scissor, sizeof(scissor)))
 	{
 		memcpy(gl_state.scissor, scissor, sizeof(scissor));
 		glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
 	}
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, (scissor[2] > 0 && scissor[3] > 0) || device_scissor_on);
+#else
 	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, scissor[2] > 0 && scissor[3] > 0);
+#endif
 	depth_range[0] = device.viewport.MinZ;
 	depth_range[1] = device.viewport.MaxZ;
 	if (memcmp(gl_state.depth_range, depth_range, sizeof(depth_range)))

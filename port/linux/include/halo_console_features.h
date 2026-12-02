@@ -394,13 +394,6 @@ HALO_CONSOLE_COLLISION_CACHES
 	table found again and logs a difference (debug.txt). The desktop
 	builds read the tags, test every ray in full and walk the lists until
 	they opt in. From Lord BirchWood's Vita port
-HALO_CONSOLE_RENDER_CACHES
-	what the renderer made again every frame from a map's own data, kept
-	once made, with the same results: a BSP lens flare marker's direction,
-	up vector and definition (lens_flare_marker_cache, source/rasterizer/
-	rasterizer_lights.c, #1561; 64 KB of statics on 32 bits), forgotten with
-	the BSP. The desktop builds make them every frame until they opt in.
-	From Lord BirchWood's Vita port
 HALO_CONSOLE_SAFE_SAVES
 	the saves quicker and safer (#1563): crc_checksum_buffer takes
 	eight bytes a step through eight tables (slicing-by-8 of the same
@@ -421,6 +414,23 @@ HALO_CONSOLE_SAFE_SAVES
 	player_profile.c, saved_game_files.c). The desktop builds keep the
 	byte at a time and read the files each time until they opt in. From
 	Lord BirchWood's Vita port
+HALO_CONSOLE_RENDER_CACHES
+	what the renderer made again every frame from a map's own data, kept
+	once made, with the same results: a BSP lens flare marker's direction,
+	up vector and definition (lens_flare_marker_cache, source/rasterizer/
+	rasterizer_lights.c, #1561; 64 KB of statics on 32 bits), forgotten with
+	the BSP. The desktop builds make them every frame until they opt in.
+	From Lord BirchWood's Vita port
+HALO_CONSOLE_FILL_SAVERS
+	fewer pixels shaded for the same picture, on a GPU whose fill sets the
+	frame rate: the dynamic lights' and the object shadows' passes over the
+	structure clipped to the screen rectangle of the volume they can change
+	(rasterizer_screen_box, source/rasterizer/xbox/
+	rasterizer_xbox_environment.c and rasterizer_xbox_shadows.c, #1556).
+	The renderer clips them (halo_d3d_scissor: the OpenGL renderer's in
+	port/linux/src/d3d8_gl.c, or the port's own). The consoles on the
+	OpenGL layer; the desktop builds draw the passes whole until they opt
+	in. From Lord BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized
@@ -571,6 +581,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_ONLINE_GAMES 1
 #define HALO_CONSOLE_WAIT_POLL 1
 #define HALO_CONSOLE_GL_LAYER 1
+#define HALO_CONSOLE_FILL_SAVERS 1
 #define HALO_CONSOLE_LIGHT_LIMITS 1
 #define HALO_CONSOLE_OVERSIZED_MAPS 1
 #define HALO_CONSOLE_MENU_PLATFORM "wiiu"
@@ -654,6 +665,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_DEBUG_CHANNEL 1
 #define HALO_CONSOLE_HALT_TO_LAUNCHER 1
 #define HALO_CONSOLE_GL_LAYER 1
+#define HALO_CONSOLE_FILL_SAVERS 1
 #define HALO_CONSOLE_XBOX_RENDER_SIZES 1
 #define HALO_CONSOLE_RENDER_TIMING 1
 #define HALO_CONSOLE_NATIVE_RENDERER 1
