@@ -16,11 +16,13 @@ finger down (host_gesture_insets).
 #include <stdlib.h>
 #include <string.h>
 
+/* (the phone's gyroscope is 64-bit Android's: Chupathingy32's host reads
+only the swipe, delta[0..1], in host_touch_look_read) */
 #if defined(HALO_ANDROID) && defined(HALO_PORT_GYRO_AIM)
 #include "gyro_aim.h"
 #endif
 
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 /* port/android/guest/runtime/guest_host.h */
 void host_gesture_insets(int *insets);
 void host_touch_read(int *state);
@@ -90,7 +92,7 @@ static void menu_setup(void)
 and zones matter only at a down, so changing them between two fingers is safe */
 static void refresh_zones(int width, int height)
 {
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	int insets[4];
 
 	host_gesture_insets(insets);
@@ -189,7 +191,7 @@ void touch_input_gamepad(XINPUT_GAMEPAD *pad)
 	}
 }
 
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 /* ---------- the on-screen touch controls
 
 The overlay (port/android/app/.../TouchControls.java) draws and reads its
@@ -297,16 +299,17 @@ void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
 
 void touch_input_look(float scale, float *yaw, float *pitch)
 {
-	float delta[4];
+	float delta[4] = { 0 };
 
 	host_touch_look_read(delta);
 	*yaw -= delta[0] * scale;
 	*pitch -= delta[1] * scale;
+#ifdef HALO_ANDROID
 	if (delta[2] != 0.0f || delta[3] != 0.0f)
 	{
 		float gyro_yaw = delta[2], gyro_pitch = delta[3];
 
-#ifdef HALO_PORT_GYRO_AIM
+#if defined(HALO_ANDROID) && defined(HALO_PORT_GYRO_AIM)
 		/* the phone's gyroscope turns the view by input.gyro_sensitivity_*
 		and input.gyro_invert_*, as a controller's does (xinput_sdl.c);
 		not by the touch controls' Look sensitivity, which is the swipe's */
@@ -327,6 +330,7 @@ void touch_input_look(float scale, float *yaw, float *pitch)
 		*yaw += gyro_yaw;
 		*pitch += gyro_pitch;
 	}
+#endif
 }
 
 void touch_input_rumble(unsigned int left, unsigned int right)
