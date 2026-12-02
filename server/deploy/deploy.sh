@@ -73,16 +73,16 @@ if [ "$image" != halo-dedicated ]; then
 fi
 # (the settings are kept once there: edit them on the host)
 ssh "$host" 'test -f /opt/halo-dedicated/dedicated.env' || scp "$here/dedicated.env" "$host:/opt/halo-dedicated/"
-# (and the further servers' template, deploy-instance.sh's, which runs the
-# same image: its servers take it as they restart)
-# (through a folder of this run's own on the host, made by mktemp: no name
-# in a shared /tmp another user could take first; installed as root's)
 # (enabled only on a host that has no service yet: a disabled one stays so)
 if ssh "$host" 'test -f /etc/systemd/system/halo-dedicated.service'; then
 	first=false
 else
 	first=true
 fi
+# (and the further servers' template, deploy-instance.sh's, which runs the
+# same image: its servers take it as they restart)
+# (through a folder of this run's own on the host, made by mktemp: no name
+# in a shared /tmp another user could take first; installed as root's)
 remote_folder=$(ssh "$host" 'mktemp -d')
 case "$remote_folder" in
 "" | [!/]* | *[!A-Za-z0-9/._-]*) echo "deploy.sh: no folder of its own on the host" >&2; exit 1 ;;
