@@ -698,9 +698,10 @@ int delta_peer_protocol(void)
 		/* (MCC maps and their messages: mcc_network_messages.h; a build
 		without MCC maps, as a Windows app package's, says it has none) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_mcc_maps;
-#ifdef HALO_CUSTOM_EDITION
+#if defined(HALO_CUSTOM_EDITION) && defined(HALO_GAME_BROWSER)
 		/* (an OpenSauce map's third and fourth grenade counts, which ride
-		MCC's grenade layer: mcc_network.c) */
+		MCC's grenade layer: mcc_network.c, which sends and takes them only
+		in a build with the game browser) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_grenade_counts;
 #endif
 #endif
