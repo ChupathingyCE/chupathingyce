@@ -385,6 +385,44 @@ static void items_kept(
 	}
 }
 
+/* whether an item not on any wire yet lies where a told item of its kind
+does, in no one's hands: a new one made on its spawn, the old one not let
+go yet (the next tick, usually). It waits: once the old one goes it takes
+its wire number (items_kept); while the old one stays it is not told (a
+client sees the one item there), and once the old one is taken it is told
+as an item come back */
+static boolean item_waits(
+	long object_index)
+{
+	struct object_datum *object = object_get(object_index);
+	int number;
+
+	if (object->object.parent_object_index != NONE ||
+		(TEST_FLAG(_object_mask_weapon, object->object.type) && weapon_holder(object_index) != NONE))
+	{
+		return FALSE;
+	}
+	for (number = 1; number <= NETWORK_OBJECTS; number++)
+	{
+		struct object_datum *old;
+		float dx, dy, dz;
+
+		if (ce.objects[number] == NONE || ce.objects[number] == object_index ||
+			(old = object_try_and_get(ce.objects[number])) == NULL || old->definition_index != object->definition_index ||
+			old->object.parent_object_index != NONE ||
+			(TEST_FLAG(_object_mask_weapon, old->object.type) && weapon_holder(ce.objects[number]) != NONE))
+		{
+			continue;
+		}
+		dx = old->object.position.x - object->object.position.x;
+		dy = old->object.position.y - object->object.position.y;
+		dz = old->object.position.z - object->object.position.z;
+		if (dx * dx + dy * dy + dz * dz <= 0.5f * 0.5f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* a player's number on a client's wire (5 bits; 0: none): its slot in the
 roster that client was told, plus one, so a client's 16 players are
 always numbered within its own player table (a game of more players
@@ -1955,6 +1993,9 @@ static void update_items(
 		/* (a full payload: the rest next tick) */
 		if (reliable->position > (PAYLOAD_SIZE - 80) * 8)
 			break;
+		/* (a new item on a spawn whose old one is still there: not yet) */
+		if (holder == NONE && !network_object(iterator.index, FALSE) && item_waits(iterator.index))
+			continue;
 		number = network_object(iterator.index, holder == NONE || (weapon && holder_player));
 		if (!number)
 			continue;
