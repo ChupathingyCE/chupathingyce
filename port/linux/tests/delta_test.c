@@ -48,6 +48,7 @@ build 2 or 3's) */
 #define TEAM_CHANGE_BIT ((delta_u32)1 << _delta_capability_team_change)
 #define REPORTS_BIT ((delta_u32)1 << _delta_capability_reports)
 #define OBJECT_SYNC_BIT ((delta_u32)1 << _delta_capability_object_sync)
+#define GRENADE_COUNTS_BIT ((delta_u32)1 << _delta_capability_grenade_counts)
 #define HOST_RULES_BIT ((delta_u32)1 << _delta_capability_host_rules)
 #define MCC_MAPS_BIT ((delta_u32)1 << _delta_capability_mcc_maps)
 #define IDENTITY_BIT ((delta_u32)1 << _delta_capability_identity)
@@ -2603,6 +2604,116 @@ static void test_objects(void)
 	CHECK(delta_peer_send_unit_vitals(&nodes[0].peer, 1, &vitals) == 1);
 	deliver(now);
 	CHECK(client_objects.vitals == 0);
+}
+
+/* ---------- grenade counts */
+
+static void test_wire_grenade_counts(void)
+{
+	static struct delta_wire_grenade_counts counts, counts_in;
+	struct delta_wire_header header;
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int size;
+	int index;
+
+	CHECK(DELTA_WIRE_MAXIMUM_GRENADE_COUNTS == 148);
+	memset(&counts, 0, sizeof(counts));
+	counts.count = DELTA_WIRE_MAXIMUM_GRENADE_COUNTS;
+	for (index = 0; index < counts.count; index++)
+	{
+		counts.entries[index].object = 0xE1A00000u + (delta_u32)index;
+		counts.entries[index].counts[0] = (unsigned char)(index % 128);
+		counts.entries[index].counts[1] = (unsigned char)(127 - index % 128);
+	}
+	size = delta_wire_write_grenade_counts(data, 7, &counts);
+	CHECK(size == DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_GRENADE_COUNTS_SIZE + 148 * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE &&
+		size <= DELTA_WIRE_MAXIMUM_DATAGRAM);
+	/* (byte by byte: the count, 3 reserved, then the object, the two counts
+	and 2 reserved) */
+	CHECK(data[DELTA_WIRE_HEADER_SIZE] == 148 && !data[DELTA_WIRE_HEADER_SIZE + 1] &&
+		data[DELTA_WIRE_HEADER_SIZE + 4] == 0x00 && data[DELTA_WIRE_HEADER_SIZE + 7] == 0xE1 &&
+		data[DELTA_WIRE_HEADER_SIZE + 8] == 0 && data[DELTA_WIRE_HEADER_SIZE + 9] == 127 &&
+		!data[DELTA_WIRE_HEADER_SIZE + 10] && !data[DELTA_WIRE_HEADER_SIZE + 11]);
+	CHECK(delta_wire_read_header(data, size, &header) && header.type == _delta_message_grenade_counts &&
+		delta_wire_read_grenade_counts(data + DELTA_WIRE_HEADER_SIZE, header.length, &counts_in) &&
+		counts_in.count == 148 && counts_in.entries[147].object == 0xE1A00093u &&
+		counts_in.entries[147].counts[0] == 147 % 128 && counts_in.entries[147].counts[1] == 127 - 147 % 128);
+	/* (reserved bytes a later build may use: ignored) */
+	data[DELTA_WIRE_HEADER_SIZE + 2] = 0x55;
+	data[DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_GRENADE_COUNTS_SIZE + 7] = 0x55;
+	CHECK(delta_wire_read_grenade_counts(data + DELTA_WIRE_HEADER_SIZE, header.length, &counts_in) &&
+		counts_in.count == 148);
+	/* (a count past the datagram, or a grenade count past 127: refused) */
+	CHECK(!delta_wire_read_grenade_counts(data + DELTA_WIRE_HEADER_SIZE, header.length - 1, &counts_in) &&
+		!counts_in.count);
+	data[DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_GRENADE_COUNTS_SIZE + 5] = 128;
+	CHECK(!delta_wire_read_grenade_counts(data + DELTA_WIRE_HEADER_SIZE, header.length, &counts_in));
+	data[DELTA_WIRE_HEADER_SIZE] = DELTA_WIRE_MAXIMUM_GRENADE_COUNTS + 1;
+	CHECK(!delta_wire_read_grenade_counts(data + DELTA_WIRE_HEADER_SIZE, DELTA_WIRE_MAXIMUM_PAYLOAD, &counts_in));
+	counts.entries[3].counts[1] = 128;
+	CHECK(!delta_wire_write_grenade_counts(data, 7, &counts));
+	counts.entries[3].counts[1] = 0;
+	counts.count = DELTA_WIRE_MAXIMUM_GRENADE_COUNTS + 1;
+	CHECK(!delta_wire_write_grenade_counts(data, 7, &counts));
+	/* (none: a message of its header alone) */
+	counts.count = 0;
+	CHECK(delta_wire_write_grenade_counts(data, 7, &counts) == DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_GRENADE_COUNTS_SIZE);
+}
+
+static struct
+{
+	int messages;
+	struct delta_wire_grenade_count last;
+} client_grenades;
+
+static void test_grenades_counts(void *context, const struct delta_wire_grenade_counts *counts)
+{
+	(void)context;
+	client_grenades.messages++;
+	if (counts->count)
+		client_grenades.last = counts->entries[counts->count - 1];
+}
+
+static const struct delta_peer_grenades_client test_grenades_client = { NULL, test_grenades_counts };
+
+static void test_grenade_counts(void)
+{
+	int joined[3] = { 0, 1, 1 };
+	static struct delta_wire_grenade_counts counts;
+	delta_u32 now = 5000;
+	int step;
+
+	memset(&client_grenades, 0, sizeof(client_grenades));
+	node_start(0, HOST_IPV4, DELTA_PEER_PORT, GRENADE_COUNTS_BIT, _delta_platform_pc_linux, 0, 0);
+	node_start(1, 0x0300007F, 40001, GRENADE_COUNTS_BIT, _delta_platform_pc_linux, 0, 0);
+	/* (a Delta machine without it: an older build, or a console) */
+	node_start(2, 0x0400007F, 40002, OBJECT_SYNC_BIT, _delta_platform_xbox, 0, 0);
+	delta_peer_set_grenades_client(&nodes[1].peer, &test_grenades_client);
+	delta_peer_set_grenades_client(&nodes[2].peer, &test_grenades_client);
+	game_reset();
+	game_add(1);
+	game_add(2);
+	for (step = 0; step < 4; step++, now += 300)
+		frame(now, 3, joined, 1);
+	CHECK(delta_peer_grenades_clients(&nodes[0].peer) == 1);
+
+	/* to the machine that agreed, and none other */
+	memset(&counts, 0, sizeof(counts));
+	counts.count = 1;
+	counts.entries[0].object = 0xE1A00004u;
+	counts.entries[0].counts[0] = 3;
+	counts.entries[0].counts[1] = 2;
+	CHECK(delta_peer_send_grenade_counts(&nodes[0].peer, -1, &counts) == 1);
+	CHECK(delta_peer_send_grenade_counts(&nodes[0].peer, 2, &counts) == 0);
+	deliver(now);
+	CHECK(client_grenades.messages == 1 && client_grenades.last.object == 0xE1A00004u &&
+		client_grenades.last.counts[0] == 3 && client_grenades.last.counts[1] == 2);
+
+	/* a client without anywhere for them drops them */
+	delta_peer_set_grenades_client(&nodes[1].peer, NULL);
+	CHECK(delta_peer_send_grenade_counts(&nodes[0].peer, 1, &counts) == 1);
+	deliver(now);
+	CHECK(client_grenades.messages == 1);
 }
 
 /* ---------- the wire */
@@ -5505,6 +5616,8 @@ int main(int argc, char **argv)
 	test_badge();
 	test_wire_objects();
 	test_objects();
+	test_wire_grenade_counts();
+	test_grenade_counts();
 	test_wire_identity();
 	test_identity();
 	test_identity_bound();
