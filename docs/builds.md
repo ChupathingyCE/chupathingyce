@@ -1,6 +1,6 @@
 # Platforms
 
-What each build of the game has. FreeBSD has what the Linux build has, without bgfx. The downloads are in [docs/install.md](install.md#download). The console builds have repositories of their own: see [docs/building.md](building.md#console-ports).
+What each build of the game has. FreeBSD has what the Linux build has, bgfx included. The downloads are in [docs/install.md](install.md#download). The console builds have repositories of their own: see [docs/building.md](building.md#console-ports).
 
 | | Windows | Mac | Linux | Android |
 | --- | --- | --- | --- | --- |

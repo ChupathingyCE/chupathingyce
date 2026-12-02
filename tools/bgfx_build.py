@@ -142,7 +142,7 @@ class BgfxTarget:
     """one build's bgfx: its name (rules' prefix), platform and compiler"""
     # the build's name (macos, linux64, windows64)
     name: str
-    # "macos", "linux", "windows" or "android"
+    # "macos", "linux", "windows", "freebsd" or "android"
     platform: str
     # the compile command's start (the launcher and the C compiler: units
     # are compiled as C++ with -x)
@@ -177,14 +177,21 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     prefix = f"{target.name}_bgfx"
     label = target.name.upper()
     # (bx's headers for a C library short of what it expects: none on Android)
-    compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "android": None}[target.platform]
+    compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "freebsd": "freebsd",
+              "android": None}[target.platform]
     # (Windows: Vulkan, and Direct3D 11 and 12 for computers whose Vulkan
     # does not start)
+    # (FreeBSD: Vulkan as on Linux, Mesa's drivers; tools/bgfx-patches/0009)
     renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12"],
-                 "android": ["VULKAN"]}[target.platform]
+                 "freebsd": ["VULKAN"], "android": ["VULKAN"]}[target.platform]
     platform_flags = {
         "macos": [],
         "linux": ["-fno-strict-aliasing"],
+        # (bx knows FreeBSD's 64-bit file offsets by their glibc names, and its
+        # compat dirent.h hides the C library's: bx's directory reader, which
+        # the renderer doesn't use, is left out)
+        "freebsd": ["-fno-strict-aliasing", "-Dfseeko64=fseeko", "-Dftello64=ftello",
+                    "-DBX_CONFIG_CRT_DIRECTORY_READER=0"],
         # (in libmain.so, and none of it seen outside: the Vulkan renderer's
         # own glslang, a library loaded beside it, must keep its own names)
         "android": ["-fno-strict-aliasing", "-fPIC", "-fvisibility=hidden", "-fvisibility-inlines-hidden"],
