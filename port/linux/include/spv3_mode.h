@@ -51,7 +51,8 @@ void spv3_mode_note_correction(char const *what);
 
 /* at startup, after init.txt, in SPV3 mode: SPV3's maps_spv3\initc.txt run
 as its launcher has OpenSauce run it, with the mission and difficulty its
-launcher puts there from player 1's last profile's checkpoint (console.c) */
+launcher puts there from player 1's last profile's saved game (console.c;
+spv3_initc.c) */
 void spv3_mode_run_initc(void);
 
 #endif
