@@ -354,7 +354,7 @@ static boolean environment_extension_read(
 	long count;
 	float coefficient = 1.0f;
 
-	memcpy(&usage, root + SHADER_EXTENSION_USAGE_OFFSET, sizeof(usage));
+	usage = content_u16(root + SHADER_EXTENSION_USAGE_OFFSET);
 	if (!TEST_FLAG(usage, DIRECTIONAL_LIGHTMAPS_BIT))
 		return FALSE;
 	memset(extension, 0, sizeof(*extension));
