@@ -1718,6 +1718,13 @@ static boolean draw_string_icons_for_menus = FALSE;
 /* port: and the keyboard's keys in them drawn as key caps (a menu text
 box's text: widget_instance_render_text_box) */
 static boolean draw_string_key_caps = FALSE;
+#ifdef HALO_GAME_BROWSER
+/* port: draw_string_and_hack_in_icons draws nothing, but adds up how much
+wider its key caps make the text than the controller's buttons in their
+place would (widget_instance_render_text_box centres a prompt by it) */
+static boolean draw_string_measuring = FALSE;
+static short draw_string_key_caps_wider = 0;
+#endif
 short draw_string_and_hack_in_icons_end_x = 0;
 #ifndef HALO_XBOX_CONSOLE
 /* port: the text box being drawn whose own gap holds a key cap, and how much
@@ -5462,6 +5469,9 @@ static void render_state_text(
 	draw_unicode_string_compute_bounds(bounds, text, &text_bounds, cursor_bounds);
 	cursor_bounds->x0 -= 3;
 	text_bounds.x0 = bounds->x0;
+#ifdef HALO_GAME_BROWSER
+	if (!draw_string_measuring)
+#endif
 	rasterizer_draw_unicode_string(&text_bounds, NULL, NULL, 0, text);
 	bounds->y0 = cursor_bounds->y0;
 
@@ -5547,11 +5557,18 @@ static void render_state_bitmap(
 	if (bitmap && _texture_cache_bitmap_get_hardware_format(
 		(struct bitmap_data *)bitmap, FALSE, TRUE))
 	{
+#ifdef HALO_GAME_BROWSER
+		/* (measured: draw_string_measuring) */
+		if (!draw_string_measuring)
+#endif
 		if (mcc_hud_icon_draw(bitmap_group_index, bitmap, clip, cursor_bounds, color, icon, TRUE))
 			return;
 		scale = hud_globals_get_scale(local_player_count() > 1) * glyph_scale;
 		point.x = (short)(icon->offset.x * scale + cursor_bounds->x0 + 1.0f);
 		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f);
+#ifdef HALO_GAME_BROWSER
+		if (!draw_string_measuring)
+#endif
 		hud_draw_bitmap_direct(
 			bitmap,
 			_hud_anchor_bottom_left,
@@ -5623,6 +5640,11 @@ void draw_string_and_hack_in_icons(
 		{
 			short remapped_icon_type;
 			short icon_index;
+#ifdef HALO_GAME_BROWSER
+			/* (draw_string_measuring: a key cap, the button in its place
+			measured too) */
+			boolean measured_cap = FALSE;
+#endif
 
 			current = icon_spec + wcslen(icon_names[icon_type]);
 			/* port: the keyboard's key, "[E]", in place of the controller's
@@ -5643,7 +5665,7 @@ void draw_string_and_hack_in_icons(
 
 #ifdef HALO_GAME_BROWSER
 					/* (a menu's text: the key as a key cap, as the menus'
-					footers draw theirs) */
+					footers draw theirs; measured: its width alone) */
 					if (draw_string_key_caps)
 					{
 						real_argb_color text_color;
@@ -5654,14 +5676,24 @@ void draw_string_and_hack_in_icons(
 							(short)(cursor_bounds.x0 + 2),
 							cursor_bounds.y0,
 							cursor_bounds.y1,
-							text_color.alpha);
+							draw_string_measuring ? -1.0f : text_color.alpha);
 					}
-#endif
-					if (cap_width > 0)
-						cursor_bounds.x0 = (short)(cursor_bounds.x0 + 2 + cap_width - 4);
+					/* (measured: the cap's width, less the button's measured in
+					its place below) */
+					if (cap_width > 0 && draw_string_measuring)
+					{
+						draw_string_key_caps_wider = (short)(draw_string_key_caps_wider + 2 + cap_width - 4);
+						measured_cap = TRUE;
+					}
 					else
-						render_state_text(bounds, &cursor_bounds, key_text);
-					continue;
+#endif
+					{
+						if (cap_width > 0)
+							cursor_bounds.x0 = (short)(cursor_bounds.x0 + 2 + cap_width - 4);
+						else
+							render_state_text(bounds, &cursor_bounds, key_text);
+						continue;
+					}
 				}
 			}
 			remapped_icon_type = remap_sticks_for_local_player(
@@ -5744,11 +5776,20 @@ void draw_string_and_hack_in_icons(
 				icon_color.red *= text_color.alpha;
 				icon_color.green *= text_color.alpha;
 				icon_color.blue *= text_color.alpha;
+#ifdef HALO_GAME_BROWSER
+				{
+					short before = cursor_bounds.x0;
+#endif
 				render_state_bitmap(
 					bounds,
 					&cursor_bounds,
 					(real_argb_color_to_pixel32(&icon_color) & 0x00ffffff) | alpha,
 					icon);
+#ifdef HALO_GAME_BROWSER
+					if (measured_cap)
+						draw_string_key_caps_wider = (short)(draw_string_key_caps_wider - (cursor_bounds.x0 - before));
+				}
+#endif
 				bounds->x0++;
 				icon->flags = saved_flags;
 				icon->width_offset = saved_width_offset;
@@ -7258,6 +7299,30 @@ static void widget_instance_render_text_box(
 	{
 		draw_string_icons_for_menus = TRUE;
 		draw_string_key_caps = TRUE;
+#ifdef HALO_GAME_BROWSER
+		/* port: a prompt whose words are set to sit centred with the
+		controller's button in them (the split screen setup's "Press A to
+		Join"): moved left by half of how much wider its key caps make it, so
+		"Press ENTER to Join" is centred as "Press A to Join" is */
+		{
+			char const *prompt_name = tag_get_name(widget->definition_tag_index);
+			size_t prompt_name_length = prompt_name ? strlen(prompt_name) : 0;
+			static char const centred_prompt[] = "\\press_start_to_join";
+
+			if (justification == _text_justification_left && prompt_name_length >= sizeof(centred_prompt) - 1 &&
+				!csstrcmp(prompt_name + prompt_name_length - (sizeof(centred_prompt) - 1), centred_prompt))
+			{
+				rectangle2d measured = bounds;
+
+				draw_string_measuring = TRUE;
+				draw_string_key_caps_wider = 0;
+				draw_string_and_hack_in_icons(&measured, &clip, NULL, 0, drawn, FALSE);
+				draw_string_measuring = FALSE;
+				if (draw_string_key_caps_wider > 0)
+					bounds.x0 = (short)(bounds.x0 - draw_string_key_caps_wider / 2);
+			}
+		}
+#endif
 		draw_string_and_hack_in_icons(&bounds, &clip, NULL, 0, drawn, FALSE);
 		draw_string_key_caps = FALSE;
 		draw_string_icons_for_menus = FALSE;

@@ -3874,7 +3874,8 @@ short pc_menu_keyboard_prompt_width(
 input_abstraction_port_icon_key's text) drawn as a key cap, as the footers'
 pictures are, at x on the line from y0 (its top) to y1 (its bottom), centered
 on its capital letters: its width, or 0 when it is written as text (no key
-caps here, or a name the menus' font may not have) */
+caps here, or a name the menus' font may not have). An alpha below 0
+draws nothing: the width alone */
 short pc_menu_text_key_cap(
 	wchar_t const *key_text,
 	short x,
@@ -3908,7 +3909,7 @@ short pc_menu_text_key_cap(
 	size = height * 0.9f;
 	width = ui_overlay_key_width(label, size);
 	/* (hidden with the menu under the Moderation screen) */
-	if (moderation_screen_active())
+	if (moderation_screen_active() || alpha < 0.f)
 		return (short)ceilf(width);
 	shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
 	ui_overlay_key(label, size, (float)x, (float)y0 + height * 0.47f - size * 0.5f, 0xFFFFFF00 | shade);
