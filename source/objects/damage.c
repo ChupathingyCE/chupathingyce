@@ -837,13 +837,16 @@ void object_set_melee_attack_inhibited(
 	return;
 }
 
-/* port: a shield's stun time in ticks, as the Xbox and Halo PC work it out:
-the product in the x87's wider precision, cut to a 64-bit integer by their
-_ftol (fistp qword), of which the short keeps the low 16 bits. A cast
-straight to short is undefined past 32767 ticks and differs by CPU: x86-64
-gives 0, so a shield whose stun time is "never" (SPV3's Brute bosses, 1e10
-seconds) recharged in full on the next tick and the Brute could not be hurt;
-arm64 gave -1. Under 1092 seconds, every stock map's, nothing changes */
+/* port: a shield's stun time in ticks, as the Xbox works it out: the
+product in the x87's wider precision, cut to a 64-bit integer by its _ftol
+(fistp qword), of which the short keeps the low 16 bits. A cast straight to
+short is undefined past 32767 ticks and differs by CPU: x86-64 gives 0, so a
+shield whose stun time is "never" (SPV3's Brute bosses, 1e10 seconds)
+recharged in full on the next tick and the Brute could not be hurt; arm64
+gave -1. Smaller values now agree with the Xbox too: the old float product
+could round a fraction of a second to one tick more (0.7 s gave 21, the Xbox
+20). Every stock map's stun times are whole seconds, which give the same
+ticks either way */
 static short damage_shield_stun_ticks(
 	real seconds)
 {
