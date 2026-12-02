@@ -35,6 +35,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "game/players.h"
 #include "hs/hs.h"
 #include "main/console.h"
+#include "main/main.h"
 #include "memory/data.h"
 #include "objects/objects.h"
 
@@ -66,9 +67,21 @@ fast timer thousands, which are let go */
 /* Chimera's timers' arguments as they were before its API 2.03: text */
 #define LUA_TIMER_TYPED_ARGUMENTS_VERSION 2.03
 
+/* a tag's path at most, and Halo PC's tag index's instance: its group and
+its path's address */
+#define LUA_TAG_PATH_LENGTH 256
+#define LUA_TAG_INSTANCE_GROUP_OFFSET 0x0
+#define LUA_TAG_INSTANCE_NAME_OFFSET 0x10
+/* a menu widget's tag group (ui_widget_definitions.h) */
+#define LUA_UI_WIDGET_GROUP 'DeLa'
+
 /* ---------- globals */
 
 extern struct game_variant game_variant_global;
+
+/* (ui_widget.c) */
+struct widget_instance *ui_widget_load_by_name_or_tag(char const *name, long tag_index, struct widget_instance *parent,
+	short local_player_index, long invoking_widget_tag, long focused_child_parent_widget_tag, short focused_child_index);
 
 /* the callbacks' names, as set_callback takes them (an underscore is a
 space: "map_load" is "map load") */
@@ -133,6 +146,13 @@ static void lua_register_unsupported(
 	lua_State *state,
 	char const *name)
 {
+	/* (unless the API has its own by that name now) */
+	if (lua_getglobal(state, name) != LUA_TNIL)
+	{
+		lua_pop(state, 1);
+		return;
+	}
+	lua_pop(state, 1);
 	lua_pushstring(state, name);
 	lua_pushcclosure(state, lua_unsupported, 1);
 	lua_setglobal(state, name);
@@ -250,6 +270,122 @@ static int lua_console_is_open(
 {
 	lua_pushboolean(state, console_is_active());
 	return 1;
+}
+
+/* load_ui_widget(path or tag id): the menu widget opened, as Chimera's
+(menu.cpp: its load_ui_widget, the game's function found by Sledmine) opens
+it, for the first local player; TRUE when the map has that widget.
+Chimera's lua_game.cpp, by JerryBrick */
+static int lua_load_ui_widget(
+	lua_State *state)
+{
+	char path[LUA_TAG_PATH_LENGTH];
+	boolean loaded = FALSE;
+
+	if (lua_gettop(state) != 1)
+		return lua_wrong_arguments(state, "load_ui_widget");
+	path[0] = 0;
+	if (lua_type(state, 1) == LUA_TNUMBER)
+	{
+		/* (a tag id: its path, from the tag index as Halo PC has it) */
+		unsigned int instance = twiddlings_tag_instance_address((long)(unsigned int)lua_tointeger(state, 1));
+		unsigned int group = 0, name = 0;
+
+		if (instance && twiddlings_read(instance + LUA_TAG_INSTANCE_GROUP_OFFSET, &group, sizeof(group)) &&
+			group == LUA_UI_WIDGET_GROUP &&
+			twiddlings_read(instance + LUA_TAG_INSTANCE_NAME_OFFSET, &name, sizeof(name)))
+		{
+			twiddlings_read_string(name, path, sizeof(path));
+		}
+	}
+	else if (lua_type(state, 1) == LUA_TSTRING)
+	{
+		snprintf(path, sizeof(path), "%s", lua_tostring(state, 1));
+	}
+	else
+	{
+		return luaL_error(state, "invalid argument %d in %s", 1, "load_ui_widget");
+	}
+	if (path[0] && tag_loaded(LUA_UI_WIDGET_GROUP, path) != NONE)
+		loaded = ui_widget_load_by_name_or_tag(path, NONE, NULL, 0, NONE, NONE, NONE) != NULL;
+	lua_pushboolean(state, loaded);
+	return 1;
+}
+
+/* create_font_override(font tag, family, size, weight, shadow x, shadow y,
+offset x, offset y): Chimera draws the font's text with a system font
+instead (draw_text.cpp's override_custom_font). The game draws only fonts
+from tags, so the map's own font stays, said once. Chimera's lua_game.cpp,
+by Snowy Mouse */
+static int lua_create_font_override(
+	lua_State *state)
+{
+	char key[96];
+
+	if (lua_gettop(state) != 8)
+		return lua_wrong_arguments(state, "create_font_override");
+	snprintf(key, sizeof(key), "create_font_override %s", luaL_checkstring(state, 2));
+	lua_log_once(key, "%s: create_font_override: the font tag's own font is drawn, not the system font %s",
+		lua_script_from_state(state)->name, lua_tostring(state, 2));
+	return 0;
+}
+
+/* the commands execute_chimera_command takes, as Chimera's list has them
+(lua_game.cpp): a command starts with one of these */
+static char const *const lua_chimera_commands[] =
+{
+	"chimera_show_fps",
+	"chimera_block_zoom_blur",
+	"chimera_devmode",
+	"chimera_budget",
+	"chimera_af",
+	"chimera_block_hold_f1",
+	"chimera_fov",
+	"chimera_mouse_sensitivity",
+};
+
+/* execute_chimera_command(command, save) (lua_game.cpp, by Sledmine): one
+of Chimera's commands. The game does the ones it has itself, for this run
+only (save is not kept: the player's settings are theirs); the others are
+refused, said once */
+static int lua_execute_chimera_command(
+	lua_State *state)
+{
+	char const *command;
+	char const *argument;
+	boolean whole_name;
+	short index;
+	char key[96];
+
+	if (lua_gettop(state) != 2)
+		return lua_wrong_arguments(state, "execute_chimera_command");
+	command = luaL_checkstring(state, 1);
+	for (index = 0; index < (short)NUMBEROF(lua_chimera_commands); index++)
+	{
+		if (!strncmp(command, lua_chimera_commands[index], strlen(lua_chimera_commands[index])))
+			break;
+	}
+	if (index == (short)NUMBEROF(lua_chimera_commands))
+		return luaL_error(state, "%s cannot be executed from a script", command);
+	argument = command + strlen(lua_chimera_commands[index]);
+	whole_name = !*argument || *argument == ' ';
+	while (*argument == ' ')
+		argument++;
+	/* chimera_show_fps [true|false]: the game's own frame rate counter */
+	if (whole_name && !strcmp(lua_chimera_commands[index], "chimera_show_fps"))
+	{
+		if (!strcmp(argument, "true") || !strcmp(argument, "1") || !strcmp(argument, "on"))
+			display_framerate = TRUE;
+		else if (!strcmp(argument, "false") || !strcmp(argument, "0") || !strcmp(argument, "off"))
+			display_framerate = FALSE;
+		lua_log("%s: execute_chimera_command: %s (the frame rate counter, for this run)",
+			lua_script_from_state(state)->name, command);
+		return 0;
+	}
+	snprintf(key, sizeof(key), "execute_chimera_command %s", lua_chimera_commands[index]);
+	lua_log_once(key, "%s: execute_chimera_command: %s refused: the game has no such setting for scripts",
+		lua_script_from_state(state)->name, lua_chimera_commands[index]);
+	return 0;
 }
 
 /* execute_script(expression): one of the game's script functions or
@@ -1016,6 +1152,9 @@ void lua_chimera_api_register(
 	lua_register(state, "set_global", lua_set_global);
 	lua_register(state, "set_timer", lua_set_timer);
 	lua_register(state, "stop_timer", lua_stop_timer);
+	lua_register(state, "load_ui_widget", lua_load_ui_widget);
+	lua_register(state, "create_font_override", lua_create_font_override);
+	lua_register(state, "execute_chimera_command", lua_execute_chimera_command);
 	lua_register_memory(state);
 	for (index = 0; index < (short)NUMBEROF(unsupported); index++)
 		lua_register_unsupported(state, unsupported[index]);
