@@ -16,6 +16,10 @@ finger down (host_gesture_insets).
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(HALO_ANDROID) && defined(HALO_PORT_GYRO_AIM)
+#include "gyro_aim.h"
+#endif
+
 #ifdef HALO_ANDROID
 /* port/android/guest/runtime/guest_host.h */
 void host_gesture_insets(int *insets);
@@ -293,11 +297,36 @@ void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
 
 void touch_input_look(float scale, float *yaw, float *pitch)
 {
-	float delta[2];
+	float delta[4];
 
 	host_touch_look_read(delta);
 	*yaw -= delta[0] * scale;
 	*pitch -= delta[1] * scale;
+	if (delta[2] != 0.0f || delta[3] != 0.0f)
+	{
+		float gyro_yaw = delta[2], gyro_pitch = delta[3];
+
+#ifdef HALO_PORT_GYRO_AIM
+		/* the phone's gyroscope turns the view by input.gyro_sensitivity_*
+		and input.gyro_invert_*, as a controller's does (xinput_sdl.c);
+		not by the touch controls' Look sensitivity, which is the swipe's */
+		static struct gyro_aim_settings settings;
+		static unsigned long read_at = (unsigned long)-1;
+
+		if (read_at != config_changes())
+		{
+			read_at = config_changes();
+			/* (aim and axis are the controllers': the overlay's switch turns
+			the phone's on, and its axis is its own) */
+			gyro_aim_settings_parse(&settings, NULL, NULL, config_real("input.gyro_sensitivity_horizontal"),
+				config_real("input.gyro_sensitivity_vertical"), config_boolean("input.gyro_invert_horizontal"),
+				config_boolean("input.gyro_invert_vertical"), GYRO_AIM_DEADZONE_DEFAULT);
+		}
+		gyro_aim_turn(&settings, delta[2], delta[3], &gyro_yaw, &gyro_pitch);
+#endif
+		*yaw += gyro_yaw;
+		*pitch += gyro_pitch;
+	}
 }
 
 void touch_input_rumble(unsigned int left, unsigned int right)
