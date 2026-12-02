@@ -241,6 +241,13 @@ struct ce_map_digests
 	/* and the room it leaves free past what its models and BSP buffers
 	need (ce_map_checked_spare_room) */
 	unsigned long spare_room;
+	/* and its checksum as Halo PC computes it (ce_map_crc32_add): the CRC
+	of its structure BSPs and then its model data, that of its tag data
+	(read first, and repaired in place after), and the two joined */
+	unsigned long crc32_bsps_models;
+	unsigned long crc32_tags;
+	unsigned long crc32;
+	boolean crc32_known;
 };
 static struct ce_map_digests ce_checked_digests;
 static struct ce_map_digests ce_checking_digests;
@@ -273,6 +280,50 @@ static void ce_digest(
 		size -= chunk;
 	}
 	content_sha256_end(&context, digest);
+}
+
+/* CRC-32 (the reflected polynomial 0xedb88320 of zip, zlib and Halo PC's
+map checksum) */
+#define CE_CRC32_POLYNOMIAL 0xedb88320UL
+
+/* a*b modulo the polynomial, both reflected as the CRC is */
+static unsigned long ce_crc32_multiply(
+	unsigned long a,
+	unsigned long b)
+{
+	unsigned long bit = 0x80000000UL, product = 0;
+
+	a &= 0xffffffffUL;
+	b &= 0xffffffffUL;
+	while (bit)
+	{
+		if (a & bit)
+			product ^= b;
+		bit >>= 1;
+		b = b & 1 ? (b >> 1) ^ CE_CRC32_POLYNOMIAL : b >> 1;
+	}
+	return product;
+}
+
+/* the CRC of bytes A then B, from A's and B's (b_size bytes): A's moved on
+by b_size bytes of zeroes (times x^(8*b_size)), then B's added */
+static unsigned long ce_crc32_join(
+	unsigned long crc_a,
+	unsigned long crc_b,
+	unsigned long b_size)
+{
+	/* (x^1, squared once for each bit of the bit count) */
+	unsigned long power = 0x40000000UL, shift = 0x80000000UL;
+	unsigned long long bits = (unsigned long long)b_size * 8;
+
+	while (bits)
+	{
+		if (bits & 1)
+			shift = ce_crc32_multiply(shift, power);
+		power = ce_crc32_multiply(power, power);
+		bits >>= 1;
+	}
+	return (ce_crc32_multiply(shift, crc_a) ^ crc_b) & 0xffffffffUL;
 }
 
 static boolean ce_file_read(
@@ -644,7 +695,11 @@ static boolean ce_bsps_check(
 		if (valid)
 		{
 			if (CE_MAP_HASHED)
+			{
 				ce_digest(bsp.data, reference.file_size, ce_checking_digests.bsps[ce_checking_bsp_count]);
+				ce_checking_digests.crc32_bsps_models = ce_map_crc32_add(ce_checking_digests.crc32_bsps_models,
+					bsp.data, reference.file_size);
+			}
 			valid = ce_bsp_check(&bsp, &bytes);
 		}
 		if (bsp.data)
@@ -720,7 +775,10 @@ static boolean ce_map_check_tags(
 		goto done;
 	}
 	if (CE_MAP_HASHED)
+	{
 		ce_digest(image.data, tag_data_size, ce_checking_digests.tags);
+		ce_checking_digests.crc32_tags = ce_map_crc32_add(0, image.data, tag_data_size);
+	}
 	memcpy(&header, image.data, sizeof(header));
 	if (header.signature != CE_TAG_HEADER_SIGNATURE)
 	{
@@ -826,7 +884,8 @@ static boolean ce_map_check_tags(
 		ce_refuse("no memory to read its model data (%lu bytes), even in parts", header.model_data_size);
 		goto done;
 	}
-	if (CE_MAP_HASHED && !ce_model_data_digest(&models, ce_checking_digests.model_data))
+	if (CE_MAP_HASHED && !ce_model_data_digest(&models, ce_checking_digests.model_data,
+		&ce_checking_digests.crc32_bsps_models))
 	{
 		ce_refuse("its model data (%lu bytes) could not be read", header.model_data_size);
 		goto done;
@@ -840,8 +899,15 @@ static boolean ce_map_check_tags(
 	}
 	models.whole = model_data;
 	if (CE_MAP_HASHED)
-		ce_model_data_digest(&models, ce_checking_digests.model_data);
+		ce_model_data_digest(&models, ce_checking_digests.model_data, &ce_checking_digests.crc32_bsps_models);
 #endif
+	if (CE_MAP_HASHED)
+	{
+		/* (Halo's tools keep the CRC without its final inversion) */
+		ce_checking_digests.crc32 = ~ce_crc32_join(ce_checking_digests.crc32_bsps_models,
+			ce_checking_digests.crc32_tags, tag_data_size) & 0xffffffffUL;
+		ce_checking_digests.crc32_known = TRUE;
+	}
 	if (!ce_models_check(&tags, instances, tag_count, &models, &model_bytes))
 		goto done;
 	/* (the room left: the models' parts, strips and buffers, then the
@@ -1289,6 +1355,61 @@ static int ce_map_file_name_length(
 	size_t length = at ? (size_t)(at - map_name) : strlen(map_name);
 
 	return (int)(length < 63 ? length : 63);
+}
+
+unsigned long ce_map_crc32_add(
+	unsigned long crc,
+	void const *data,
+	unsigned long size)
+{
+	/* (eight bytes a step, a table for each of their places: the bytes
+	read one at a time, so it is the same on either byte order) */
+	static unsigned long table[8][256];
+	static boolean table_made;
+	byte const *at = (byte const *)data;
+
+	if (!table_made)
+	{
+		unsigned long index;
+		int place;
+
+		for (index = 0; index < 256; index++)
+		{
+			unsigned long entry = index;
+			int bit;
+
+			for (bit = 0; bit < 8; bit++)
+				entry = entry & 1 ? (entry >> 1) ^ CE_CRC32_POLYNOMIAL : entry >> 1;
+			table[0][index] = entry;
+		}
+		for (place = 1; place < 8; place++)
+		{
+			for (index = 0; index < 256; index++)
+				table[place][index] = (table[place - 1][index] >> 8) ^ table[0][table[place - 1][index] & 0xff];
+		}
+		table_made = TRUE;
+	}
+	crc = ~crc & 0xffffffffUL;
+	while (size >= 8)
+	{
+		unsigned long low = crc ^ ((unsigned long)at[0] | (unsigned long)at[1] << 8 | (unsigned long)at[2] << 16 |
+			(unsigned long)at[3] << 24);
+
+		crc = table[7][low & 0xff] ^ table[6][(low >> 8) & 0xff] ^ table[5][(low >> 16) & 0xff] ^
+			table[4][(low >> 24) & 0xff] ^ table[3][at[4]] ^ table[2][at[5]] ^ table[1][at[6]] ^ table[0][at[7]];
+		at += 8;
+		size -= 8;
+	}
+	while (size--)
+		crc = table[0][(crc ^ *at++) & 0xff] ^ (crc >> 8);
+	return ~crc & 0xffffffffUL;
+}
+
+boolean ce_map_checked_crc32(
+	unsigned long *crc)
+{
+	*crc = ce_checked_digests.crc32;
+	return ce_checked_digests.crc32_known;
 }
 
 /* a Custom Edition map, its header read and verified (cache_files_windows.c),
