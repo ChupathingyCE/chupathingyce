@@ -5,7 +5,7 @@ The Build workflow (`.github/workflows/build.yml`) checks every change in tiers.
 | Tier | When | Jobs |
 |---|---|---|
 | A | every push to a pull request | `linux`, `linux-tests` (the tests the change needs, on 2 to 4 runners), `linux-big-endian`, `server` (x64), plus each platform whose own files changed |
-| B | the merge queue, on `main` with the pull request merged | A plus `linux64`, `windows`, `windows64`, `macos`, `android64`, `freebsd64` |
+| B | the merge queue, on `main` with the pull request merged | A plus `linux64`, `windows`, `windows64`, `macos`, `android64`, `freebsd64`, and `campaign-start` on the maps runner once `MAPS_RUNNER` is `true` |
 | C | every push to a release branch, a push to `main` the merge queue didn't pass, `batch/*` pull requests, build plumbing changes | every job: also the x86 and arm64 servers, `server-windows`, `server-container` |
 | C (built once) | a push to `main` of a commit whose merge queue run passed | `linux` and `server` (x64) for the caches, plus any platform that run didn't pass or whose cache on `main` is a day old; no tests |
 | D | runs started by hand or by the release workflows (nightly, test builds, releases) | every job, plus debug builds and symbols |
@@ -67,7 +67,9 @@ Three scheduled workflows run what a pull request shouldn't wait on or can't run
 
 The `maps` bucket's tests need the stock Xbox maps and a built game, so they run on a machine of ours that keeps the maps on its own disk. The maps never leave it: the job uploads no artifact and saves no cache, and it runs only `main`'s code. Until a runner has the `maps` label and the repository variable `MAPS_RUNNER` is `true`, the job is skipped and the run passes.
 
-To set one up (it needs the repository's admin rights):
+In the merge queue the same runner starts the campaign's first levels (`campaign-start`: a10, a30 and b30, each for 300 game ticks). `tools/maps_runner/setup.sh` sets the runner up with its own user, the maps read-only, a firewall that lets it reach only GitHub, and its work folder wiped after each job; `tools/maps_runner/README.md` says how. The steps below are the older manual setup, for the nightly alone.
+
+To set one up by hand (it needs the repository's admin rights):
 
 1. On the machine: the Linux build's tools (clang, lld, ninja, Python 3 with pytest, SDL 3's build dependencies), and a folder of the stock Xbox maps (NTSC) that the runner's user can read.
 2. Settings, Actions, Runners, New self-hosted runner (Linux x64), and follow its steps as the runner's own user. When `config.sh` asks for labels, give `maps` (or later: Settings, Actions, Runners, the runner, edit its labels, add `maps`).
