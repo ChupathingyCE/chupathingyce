@@ -1498,6 +1498,9 @@ struct bg_shader_job
 	char what[32];
 	/* the compile's time on its thread (debug.bgfx_telemetry) */
 	double seconds;
+	/* (under bg_jobs.lock) still on the queue, not taken by a thread; and
+	moved up for a draw (bg_shader_hurry) */
+	BOOL queued, hurried;
 };
 
 struct bg_pair
@@ -1511,6 +1514,9 @@ static struct
 	pthread_mutex_t lock;
 	pthread_cond_t wake, finished;
 	struct bg_shader_job *first, *last;
+	/* the last of the jobs a draw waits for, which go ahead of the rest
+	(bg_shader_hurry); NULL when none are left on the queue */
+	struct bg_shader_job *hurried_last;
 	BOOL started;
 	/* the cache's folder and the versions its entries are made with */
 	char folder[1024];
@@ -1691,6 +1697,9 @@ static void *bg_compiler_thread(void *unused)
 		bg_jobs.first = job->next;
 		if (!bg_jobs.first)
 			bg_jobs.last = NULL;
+		if (bg_jobs.hurried_last == job)
+			bg_jobs.hurried_last = NULL;
+		job->queued = FALSE;
 		pthread_mutex_unlock(&bg_jobs.lock);
 
 		if (job->code)
@@ -1971,12 +1980,58 @@ static void bg_shader_queue(struct bg_shader *shader, char *source, char *code, 
 	snprintf(job->what, sizeof(job->what), "%s", what);
 	shader->job = job;
 	pthread_mutex_lock(&bg_jobs.lock);
+	job->queued = TRUE;
 	if (bg_jobs.last)
 		bg_jobs.last->next = job;
 	else
 		bg_jobs.first = job;
 	bg_jobs.last = job;
 	pthread_cond_signal(&bg_jobs.wake);
+	pthread_mutex_unlock(&bg_jobs.lock);
+}
+
+/* a shader a draw waits for, still on the queue (behind as many as a map's
+loading screen asked for, d3d8_shader_prep.inl): moved ahead of those, after
+the ones other draws wait for, so that the draw is not left out longer than its
+own compile takes */
+static void bg_shader_hurry(struct bg_shader *shader)
+{
+	struct bg_shader_job *job, *before = NULL, *at;
+
+	/* (shader->job is this thread's: set by bg_shader_queue, let go by bg_shader_ready) */
+	if (!shader || !shader->job)
+		return;
+	pthread_mutex_lock(&bg_jobs.lock);
+	job = shader->job;
+	if (job->queued && !job->hurried)
+	{
+		for (at = bg_jobs.first; at && at != job; at = at->next)
+			before = at;
+		if (at && before != bg_jobs.hurried_last)
+		{
+			if (before)
+				before->next = job->next;
+			else
+				bg_jobs.first = job->next;
+			if (bg_jobs.last == job)
+				bg_jobs.last = before;
+			if (bg_jobs.hurried_last)
+			{
+				job->next = bg_jobs.hurried_last->next;
+				bg_jobs.hurried_last->next = job;
+			}
+			else
+			{
+				job->next = bg_jobs.first;
+				bg_jobs.first = job;
+			}
+			if (!job->next)
+				bg_jobs.last = job;
+		}
+		if (at)
+			bg_jobs.hurried_last = job;
+	}
+	job->hurried = TRUE;
 	pthread_mutex_unlock(&bg_jobs.lock);
 }
 
@@ -2001,6 +2056,7 @@ static struct bg_shader *bg_shader_get(const char *glsl, BOOL fragment, int flag
 		/* (asked for before, and still on a compiler thread: waited for) */
 		if (wait && shader->job)
 		{
+			bg_shader_hurry(shader);
 			pthread_mutex_lock(&bg_jobs.lock);
 			while (!shader->done)
 				pthread_cond_wait(&bg_jobs.finished, &bg_jobs.lock);
@@ -4419,6 +4475,14 @@ static struct bg_program *bg_form_program(struct vertex_shader_object *program, 
 	if (!bg_shader_ready(vertex) || !bg_shader_ready(fragment))
 	{
 		*failed = vertex->failed || fragment->failed;
+#ifdef HALO_SHADER_PREP
+		/* (a draw seen, not a map's first frame drawn unseen through every shader) */
+		if (!render_enumerate_active())
+#endif
+		{
+			bg_shader_hurry(vertex);
+			bg_shader_hurry(fragment);
+		}
 		return NULL;
 	}
 	entry = bg_program_entry(vertex, fragment);
