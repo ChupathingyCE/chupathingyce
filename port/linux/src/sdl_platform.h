@@ -119,7 +119,7 @@ void platform_offer_opengl_es(void);
 void platform_offer_system_driver(const char *driver);
 #endif
 /* display.renderer chooses bgfx: "bgfx", or on Windows "d3d11" (bgfx on
-Direct3D 11) */
+Direct3D 11), or on Windows and Linux "bgfx-gl" (bgfx's own OpenGL) */
 BOOL platform_bgfx_chosen(void);
 #endif
 #ifndef HALO_ANDROID

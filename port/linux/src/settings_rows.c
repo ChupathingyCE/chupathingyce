@@ -99,19 +99,31 @@ struct settings_row
 };
 
 #ifdef HALO_BGFX
-/* (OpenGL is the default; bgfx's are still being tested, and their names
-say so, as config.toml's help does) */
+#ifdef HALO_64BIT
+/* (bgfx is the 64-bit desktops' default since 0.9.3, OpenGL one setting
+away; Direct3D 11 is still being tested, and its name says so) */
 #ifdef __APPLE__
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
-static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, TESTING)", NULL };
+static const char *const renderer_names[] = { "OPENGL", "METAL (DEFAULT)", NULL };
 #elif defined(_WIN32)
 /* ("d3d11": bgfx on Direct3D 11, for testing; each falls back to
 OpenGL) */
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (DEFAULT)", "D3D11 (BGFX, TESTING)", NULL };
+#else
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (DEFAULT)", NULL };
+#endif
+#else
+/* (OpenGL is the 32-bit builds' default; bgfx's are still being tested,
+and their names say so, as config.toml's help does) */
+#ifdef _WIN32
 static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)", NULL };
 #else
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", NULL };
+#endif
 #endif
 #endif
 /* (Gearbox's menus, "gearbox" or the older "pc", are no longer one: such a
