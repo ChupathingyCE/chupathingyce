@@ -1231,11 +1231,38 @@ void lua_chimera_api_precamera(
 				continue;
 			if (priority != _lua_priority_final)
 			{
+				float given[10];
+
+				/* (a number that is not finite is not taken; nor a field of
+				view outside (0, pi), nor a forward or up of no length:
+				they would wreck the view) */
 				for (value = 0; value < 10; value++)
 				{
+					given[value] = *values[value];
 					if (lua_isnumber(state, value - 10))
-						*values[value] = (float)lua_tonumber(state, value - 10);
+					{
+						lua_Number number = lua_tonumber(state, value - 10);
+
+						if (number == number && number < 1.0e30 && number > -1.0e30)
+							given[value] = (float)number;
+					}
 				}
+				if (!(given[3] > 0.f && given[3] < 3.14159265f))
+					given[3] = *values[3];
+				if (given[4] * given[4] + given[5] * given[5] + given[6] * given[6] < 1.0e-12f)
+				{
+					given[4] = *values[4];
+					given[5] = *values[5];
+					given[6] = *values[6];
+				}
+				if (given[7] * given[7] + given[8] * given[8] + given[9] * given[9] < 1.0e-12f)
+				{
+					given[7] = *values[7];
+					given[8] = *values[8];
+					given[9] = *values[9];
+				}
+				for (value = 0; value < 10; value++)
+					*values[value] = given[value];
 			}
 			lua_pop(state, 10);
 		}
