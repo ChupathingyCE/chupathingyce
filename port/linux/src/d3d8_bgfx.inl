@@ -239,6 +239,9 @@ static BOOL bg_d3d12;
 #define BG_TARGET_BUCKETS 256
 /* views a frame may use (bgfx allows 4096); the last is the present's */
 #define BG_MAXIMUM_VIEWS 1023
+/* the square in the middle of the 3D view display.hdr's check reads
+(bg_hdr_probe), in pixels */
+#define BG_HDR_PROBE_SIZE 32
 /* each staged vertex is all sixteen input registers, four floats each */
 #define BG_VERTEX_BYTES (XGPU_VERTEX_ATTRIBUTE_COUNT * 16)
 /* the vertex cache: its buckets, the most it holds, how long an unused
@@ -542,6 +545,17 @@ static struct
 	unsigned long tone_copy_width, tone_copy_height;
 	bgfx_uniform_handle_t tone, output_encoding;
 	BOOL swap_hdr10;
+	/* display.hdr's check of the tone mapping (bg_hdr_probe): the middle of
+	the 3D view before and after it, read back, when the reads are ready,
+	the checks left; the tone mapping left out for the start where it
+	turned the picture black; and, on Direct3D 11, an RGBA16F back buffer
+	the device cannot multisample and resolve (bg_d3d11_formats) */
+	bgfx_texture_handle_t hdr_probe[2];
+	uint16_t hdr_probe_pixels[2][BG_HDR_PROBE_SIZE * BG_HDR_PROBE_SIZE * 4];
+	uint32_t hdr_probe_ready;
+	BOOL hdr_probe_pending;
+	int hdr_probes_black, hdr_probe_frames;
+	BOOL hdr_probe_done, tone_map_refused, wide_msaa_refused;
 	bgfx_texture_handle_t sdr_copy;
 	bgfx_frame_buffer_handle_t sdr_copy_framebuffer;
 	unsigned long sdr_copy_width, sdr_copy_height;
@@ -2682,6 +2696,18 @@ static int bg_screen_samples(void)
 
 	if (anti_aliasing() != _anti_aliasing_msaa)
 		return 0;
+	/* (display.hdr's back buffer, where the device cannot resolve it:
+	bg_d3d11_formats) */
+	if (hdr.active && bg.wide_targets && bg.wide_msaa_refused)
+	{
+		static BOOL said;
+
+		if (!said)
+			platform_log("anti-aliasing: no multisampling while HDR is on: this GPU's Direct3D 11 cannot resolve "
+				"RGBA16F's samples");
+		said = TRUE;
+		return 0;
+	}
 	samples = anti_aliasing_values[anti_aliasing_value].samples;
 	caps = bgfx_get_caps();
 	/* (the most samples up to the setting's that both the color and the
@@ -5414,18 +5440,143 @@ static BOOL bg_window_rect(const struct bg_target *back_buffer, short x0, short 
 	return TRUE;
 }
 
+/* display.hdr's check of its tone mapping, a few times after the first map
+loads, until it has seen a picture (game issue #2205: on an Intel Arc with
+Direct3D 11 the 3D view was black and the HUD drawn over it was not). The
+middle of the 3D view is read back before the tone mapping (from its copy)
+and after it (from the back buffer, before the HUD), and the log says
+which was black. A picture that the tone mapping turned black is drawn
+without it for the rest of the start (bg.tone_map_refused): the curve only
+rolls off what is past white, so the view is then as drawn, its highlights
+clipped. A view black before the tone mapping is the scene's own, and is
+only logged. Every BG_HDR_PROBE_FRAMES tone-mapped frames, at most
+BG_HDR_PROBE_TRIES times */
+#define BG_HDR_PROBE_FRAMES 120
+#define BG_HDR_PROBE_TRIES 10
+
+static BOOL bg_hdr_probe_due(const unsigned short rect[4])
+{
+	int index;
+
+	if (bg.hdr_probe_done || bg.hdr_probe_pending || !bg_map_seen || rect[2] < BG_HDR_PROBE_SIZE ||
+		rect[3] < BG_HDR_PROBE_SIZE || ++bg.hdr_probe_frames % BG_HDR_PROBE_FRAMES != 0)
+		return FALSE;
+	for (index = 0; index < 2; index++)
+	{
+		if (!BGFX_HANDLE_IS_VALID(bg.hdr_probe[index]))
+			bg.hdr_probe[index] = bgfx_create_texture_2d(BG_HDR_PROBE_SIZE, BG_HDR_PROBE_SIZE, false, 1,
+				BGFX_TEXTURE_FORMAT_RGBA16F, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK, NULL, 0);
+		if (!BGFX_HANDLE_IS_VALID(bg.hdr_probe[index]))
+		{
+			bg.hdr_probe_done = TRUE;
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/* the middle of a window's 3D view (rect, in the back buffer's pixels) copied
+from a texture of the back buffer's size */
+static void bg_hdr_probe_blit(bgfx_view_id_t view, bgfx_texture_handle_t probe, bgfx_texture_handle_t source,
+	const unsigned short rect[4])
+{
+	bgfx_texture_region_t to = { 0 }, from = { 0 };
+
+	to.handle = probe;
+	to.width = BG_HDR_PROBE_SIZE;
+	to.height = BG_HDR_PROBE_SIZE;
+	to.depth = 1;
+	from.handle = source;
+	from.x = (uint16_t)(rect[0] + rect[2] / 2 - BG_HDR_PROBE_SIZE / 2);
+	from.y = (uint16_t)(rect[1] + rect[3] / 2 - BG_HDR_PROBE_SIZE / 2);
+	from.width = BG_HDR_PROBE_SIZE;
+	from.height = BG_HDR_PROBE_SIZE;
+	from.depth = 1;
+	bgfx_blit(view, &to, &from);
+}
+
+/* a half float's value */
+static float bg_half(uint16_t half)
+{
+	int exponent = (half >> 10) & 0x1f, mantissa = half & 0x3ff;
+	float value = exponent == 0 ? ldexpf((float)mantissa, -24) : exponent == 31 ? (mantissa ? NAN : INFINITY) :
+		ldexpf((float)(mantissa | 0x400), exponent - 25);
+
+	return (half & 0x8000) ? -value : value;
+}
+
+/* a read-back square's mean color, its brightest channel and how many of its
+channels are not numbers or infinite (which a float back buffer keeps and
+an 8-bit one never has) */
+static void bg_hdr_probe_measure(const uint16_t *pixels, float mean[3], float *brightest, int *not_finite)
+{
+	int index, channel;
+
+	mean[0] = mean[1] = mean[2] = 0.0f;
+	*brightest = 0.0f;
+	*not_finite = 0;
+	for (index = 0; index < BG_HDR_PROBE_SIZE * BG_HDR_PROBE_SIZE; index++)
+	{
+		for (channel = 0; channel < 3; channel++)
+		{
+			float value = bg_half(pixels[index * 4 + channel]);
+
+			if (!isfinite(value))
+			{
+				(*not_finite)++;
+				continue;
+			}
+			mean[channel] += value / (BG_HDR_PROBE_SIZE * BG_HDR_PROBE_SIZE);
+			if (value > *brightest)
+				*brightest = value;
+		}
+	}
+}
+
+static void bg_hdr_probe_read(void)
+{
+	float before[3], after[3], before_brightest, after_brightest;
+	int before_not_finite, after_not_finite;
+
+	bg.hdr_probe_pending = FALSE;
+	bg_hdr_probe_measure(bg.hdr_probe_pixels[0], before, &before_brightest, &before_not_finite);
+	bg_hdr_probe_measure(bg.hdr_probe_pixels[1], after, &after_brightest, &after_not_finite);
+	if (before_brightest > 0.02f || before_not_finite)
+	{
+		BOOL black = after_brightest < 0.002f;
+
+		bg.hdr_probe_done = TRUE;
+		platform_log("bgfx: HDR check: the 3D view's middle is %.3f %.3f %.3f before tone mapping (%d channels not a "
+			"number) and %.3f %.3f %.3f after (%d)%s", before[0], before[1], before[2], before_not_finite, after[0],
+			after[1], after[2], after_not_finite,
+			black ? ": the tone mapping turned it black, so it is left out for this start" : "");
+		if (black)
+			bg.tone_map_refused = TRUE;
+		return;
+	}
+	if (++bg.hdr_probes_black >= BG_HDR_PROBE_TRIES)
+	{
+		bg.hdr_probe_done = TRUE;
+		platform_log("bgfx: HDR check: the 3D view's middle was black before tone mapping in %d checks (%.3f %.3f %.3f "
+			"the last): the scene itself draws black", BG_HDR_PROBE_TRIES, before[0], before[1], before[2]);
+	}
+}
+
 /* display.hdr's tone mapping over a window's 3D view (the game's x0, y0 to
 x1, y1 on the screen) before the HUD: the back buffer copied (bgfx reads no
 target a draw goes into), and the curve drawn back over the rectangle, in a
-view of its own; the next draw's view is a new one (bg_view_set) */
+view of its own; the next draw's view is a new one (bg_view_set). The
+check's reads (bg_hdr_probe) go with the copy and in a view after the
+pass */
 static void bg_tone_map(short x0, short y0, short x1, short y1)
 {
 	struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
 	bgfx_frame_buffer_handle_t framebuffer;
 	unsigned short rect[4];
 	float tone[4];
+	BOOL probe;
 
-	if (!back_buffer || !back_buffer->wide || !BGFX_HANDLE_IS_VALID(bg.tone_map) ||
+	if (!back_buffer || !back_buffer->wide || bg.tone_map_refused || !BGFX_HANDLE_IS_VALID(bg.tone_map) ||
 		!BGFX_HANDLE_IS_VALID(bg.full_quad) || !bg_window_rect(back_buffer, x0, y0, x1, y1, rect))
 		return;
 	if (!BGFX_HANDLE_IS_VALID(bg.tone_copy) || bg.tone_copy_width != back_buffer->pixel_width ||
@@ -5443,7 +5594,7 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 		return;
 	if (bg.view_used)
 	{
-		if (bg.view + 3 >= BG_MAXIMUM_VIEWS)
+		if (bg.view + 4 >= BG_MAXIMUM_VIEWS)
 		{
 			bg_log_once("more views than a frame has");
 			return;
@@ -5456,6 +5607,9 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
 	bg_blit_2d(bg.view, bg.tone_copy, 0, back_buffer->texture, (uint16_t)bg.tone_copy_width,
 		(uint16_t)bg.tone_copy_height);
+	probe = bg_hdr_probe_due(rect);
+	if (probe)
+		bg_hdr_probe_blit(bg.view, bg.hdr_probe[0], bg.tone_copy, rect);
 	bg.view++;
 	bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
 	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
@@ -5470,6 +5624,20 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP, 0);
 	bgfx_submit(bg.view, bg.tone_map, 0, BGFX_DISCARD_ALL);
 	bg.view_used = TRUE;
+	if (probe)
+	{
+		uint32_t ready;
+
+		bg.view++;
+		bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
+		bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
+		bg_hdr_probe_blit(bg.view, bg.hdr_probe[1], back_buffer->texture, rect);
+		bg.hdr_probe_ready = bg_read_texture(bg.hdr_probe[0], bg.hdr_probe_pixels[0]);
+		ready = bg_read_texture(bg.hdr_probe[1], bg.hdr_probe_pixels[1]);
+		if (ready > bg.hdr_probe_ready)
+			bg.hdr_probe_ready = ready;
+		bg.hdr_probe_pending = TRUE;
+	}
 }
 
 /* ---------- display.anti_aliasing's FXAA and SMAA
@@ -6938,6 +7106,8 @@ static void bg_present(void)
 
 		frame_number = bgfx_frame(BGFX_FRAME_NONE);
 		bg_frame_out();
+		if (bg.hdr_probe_pending && frame_number >= bg.hdr_probe_ready)
+			bg_hdr_probe_read();
 #ifdef __APPLE__
 		bg.account.libraries += bgfx_mtl_stats.libraries - before.libraries;
 		bg.account.pipelines += bgfx_mtl_stats.pipelines - before.pipelines;
@@ -7358,6 +7528,59 @@ static BOOL bg_format_drawable(const bgfx_caps_t *caps, bgfx_texture_format_t fo
 	return (caps->formats[format] & BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER) != 0;
 }
 
+#ifdef _WIN32
+/* Direct3D 11's own word on the formats display.hdr draws with (game issue
+#2205). bgfx's caps say whether RGBA16F can be drawn into and multisampled,
+but not whether its samples can be resolved, which the multisampled back
+buffer needs before the tone mapping copies it (bg_tone_map), nor whether
+the HDR10 swap chain's RGB10A2 can be shown. They are asked of the device
+(ID3D11Device's CheckFormatSupport, its table's 29th entry: this file
+includes no Windows headers) and said in the log. An RGBA16F that cannot be
+resolved leaves HDR without multisampling (bg_screen_samples); one that
+cannot be drawn into, blended or read leaves the game without HDR */
+#define BG_DXGI_FORMAT_R16G16B16A16_FLOAT 10u
+#define BG_DXGI_FORMAT_R10G10B10A2_UNORM 24u
+#define BG_D3D11_SUPPORT_SHADER_LOAD 0x100u
+#define BG_D3D11_SUPPORT_RENDER_TARGET 0x4000u
+#define BG_D3D11_SUPPORT_BLENDABLE 0x8000u
+#define BG_D3D11_SUPPORT_MULTISAMPLE_RESOLVE 0x40000u
+#define BG_D3D11_SUPPORT_DISPLAY 0x80000u
+#define BG_D3D11_SUPPORT_MULTISAMPLE_RENDERTARGET 0x200000u
+
+typedef long (__stdcall *bg_d3d11_check_format_t)(void *device, unsigned int format, unsigned int *support);
+
+static void bg_d3d11_formats(void)
+{
+	const bgfx_internal_data_t *internal = bgfx_get_internal_data();
+	void *device = internal ? internal->context : NULL;
+	bg_d3d11_check_format_t check;
+	unsigned int wide = 0, display = 0;
+	const unsigned int drawn = BG_D3D11_SUPPORT_RENDER_TARGET | BG_D3D11_SUPPORT_BLENDABLE |
+		BG_D3D11_SUPPORT_SHADER_LOAD;
+	const unsigned int sampled = BG_D3D11_SUPPORT_MULTISAMPLE_RENDERTARGET | BG_D3D11_SUPPORT_MULTISAMPLE_RESOLVE;
+
+	if (!device)
+		return;
+	check = (*(bg_d3d11_check_format_t **)device)[29];
+	if (check(device, BG_DXGI_FORMAT_R16G16B16A16_FLOAT, &wide) < 0)
+		wide = 0;
+	if (check(device, BG_DXGI_FORMAT_R10G10B10A2_UNORM, &display) < 0)
+		display = 0;
+	platform_log("bgfx: Direct3D 11's formats for HDR: RGBA16F drawn %s, blended %s, read %s, multisampled %s, "
+		"resolved %s; RGB10A2 shown %s", wide & BG_D3D11_SUPPORT_RENDER_TARGET ? "yes" : "no",
+		wide & BG_D3D11_SUPPORT_BLENDABLE ? "yes" : "no", wide & BG_D3D11_SUPPORT_SHADER_LOAD ? "yes" : "no",
+		wide & BG_D3D11_SUPPORT_MULTISAMPLE_RENDERTARGET ? "yes" : "no",
+		wide & BG_D3D11_SUPPORT_MULTISAMPLE_RESOLVE ? "yes" : "no", display & BG_D3D11_SUPPORT_DISPLAY ? "yes" : "no");
+	if ((wide & drawn) != drawn)
+	{
+		platform_log("bgfx: Direct3D 11 cannot draw HDR's RGBA16F back buffer here, so no HDR");
+		bg.wide_targets = FALSE;
+	}
+	else if ((wide & sampled) != sampled)
+		bg.wide_msaa_refused = TRUE;
+}
+#endif
+
 /* the targets' formats from the renderer's caps (bg.depth_format); FALSE
 when it draws into none of them, which leaves the game to OpenGL */
 static BOOL bg_formats_choose(void)
@@ -7374,6 +7597,10 @@ static BOOL bg_formats_choose(void)
 	bg.wide_targets = bg_format_drawable(caps, BGFX_TEXTURE_FORMAT_RGBA16F, "RGBA16F");
 	if (!bg.wide_targets)
 		platform_log("bgfx: %s draws into no RGBA16F targets, so no HDR", bgfx_get_renderer_name(bgfx_get_renderer_type()));
+#ifdef _WIN32
+	else if (bg_d3d11 && !bg_d3d12)
+		bg_d3d11_formats();
+#endif
 	for (index = 0; index < sizeof(bg_depth_formats) / sizeof(bg_depth_formats[0]); index++)
 	{
 		if (!bg_format_drawable(caps, bg_depth_formats[index].format, bg_depth_formats[index].name))
@@ -7584,6 +7811,7 @@ static BOOL bg_initialize(void)
 	bg.blit = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	bg.tone_map = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	bg.tone_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	bg.hdr_probe[0] = bg.hdr_probe[1] = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	bg.sdr_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	bg.sdr_copy_framebuffer = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
 	bg.copy = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
