@@ -183,7 +183,10 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     platform_flags = {
         "macos": [],
         "linux": ["-fno-strict-aliasing"],
-        "windows": ["-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN"],
+        # (and bgfx's own DirectX headers, as its genie build has: Direct3D
+        # 12's are newer than the Windows SDK's)
+        "windows": ["-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN",
+                    f"-I{bgfx / '3rdparty/directx-headers/include/directx'}"],
     }[target.platform]
     common = " ".join([
         # (line tables only: a crash's calls are named, and the executable,
