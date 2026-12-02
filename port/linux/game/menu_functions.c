@@ -423,6 +423,12 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 				config_text("display.interpolation", interpolation, sizeof(interpolation));
 			if (!strcmp(interpolation, "false"))
 				snprintf(text, size, "30");
+#ifdef HALO_CONSOLE_MENU_PLATFORM
+			/* (the Xbox 360 and the Wii U: their screens wait for the TV,
+			with no limiter, so every other number is AUTO there, #1675) */
+			else
+				snprintf(text, size, "0");
+#endif
 		}
 		return TRUE;
 	}
