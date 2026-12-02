@@ -2042,6 +2042,12 @@ static const struct config_setting config_settings[] =
 		"computer's account name. Off, your home folder is written as ~\n"
 		"(%USERPROFILE% on Windows). Don't post a debug.txt written with this\n"
 		"on. Takes effect at the next start." },
+#ifdef HALO_LUA
+	{ "debug.lua_sandbox_all", _config_boolean, "false", "HALO_LUA_SANDBOX_ALL", _environment_set_is_true,
+		_platform_desktop,
+		"Run every Chimera script in a map's own scripts' sandbox, for\n"
+		"testing what those scripts may do (tools/test_lua_sandbox.py)." },
+#endif
 	{ "debug.show_all_games", _config_boolean, "false", "HALO_SHOW_ALL_GAMES", _environment_set_is_true,
 		_platform_all,
 		"Online Games and the Server Browser list every game, those this build\n"
@@ -3206,10 +3212,10 @@ starting alone (game.start_with_one_player); 4, Headphone 3D on; 5, the
 Xbox's multiplayer by default (v0.9.0: no names above heads, no follow
 camera, no team changes in games you host); 6, the Xbox's own resampler
 (v0.9.1a); 7, the original Xbox's 4:3 picture (v0.9.2); 8, the Xbox's sound
-level (audio.loudness, v0.9.2); 9, Chimera's Lua scripts on (lua.scripts,
-v0.9.3). A file answered for an earlier generation is asked about the later
-ones only */
-#define CONFIG_DEFAULTS_GENERATION 9
+level (audio.loudness, v0.9.2); 9 is kept for the bgfx renderer's default
+(#2204, not in yet); 10, Chimera's Lua scripts on (lua.scripts, v0.9.3). A
+file answered for an earlier generation is asked about the later ones only */
+#define CONFIG_DEFAULTS_GENERATION 10
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -3960,7 +3966,7 @@ static const struct
 	/* Chimera's Lua scripts off, the default until 0.9.3 ran them, global
 	and a map's own, as Chimera does (a file that names false keeps them
 	off) */
-	{ "lua.scripts", "false", 0, "Chimera scripts on: your Lua scripts and maps' own run, sandboxed", 9 },
+	{ "lua.scripts", "false", 0, "Chimera scripts on: your Lua scripts and maps' own run, sandboxed", 10 },
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))

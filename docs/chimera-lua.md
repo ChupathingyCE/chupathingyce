@@ -48,26 +48,42 @@ file, not by the checksum in its header.
 
 ## What scripts can do
 
-Every script runs in a sandbox. That means scripts here can do less than
-Chimera's global scripts, which can do anything a program can:
+Scripts here can do less than Chimera's global scripts, which can do
+anything a program can. Your own scripts get these limits:
 
 - No native code. `.dll` plugins and Lua C modules never load.
   `package.loadlib`, bytecode and the `debug` library aren't there.
 - No `os.execute`, `os.exit`, `os.remove`, `os.rename`, `os.tmpname` or
   `io.popen`.
 - `require`, `loadfile` and `dofile` read `.lua` files from the
-  script's `modules` folder only.
-- `io.open` reads and writes files in the script's `data` folder only.
+  `modules` folder next to the script's `scripts` folder only.
+- `io.open` reads and writes files in the `data` folder next to the
+  script's `scripts` folder only (`chimera/lua/data` or `lua/data`). Scripts
+  in the same folder share it. Once it holds more than 64 MB, opening a
+  file for writing fails.
 - Memory reads and writes go through Twiddlings. It translates the Halo PC
   addresses a script uses into this game's memory, and refuses the ones it
-  doesn't know. No address is ever used as it is. `lua.twiddlings` turns
-  this off.
+  doesn't know. No address is ever used as it is. Turning `lua.twiddlings`
+  off makes every read 0 and refuses every write.
 - A script's Lua memory is limited to 64 MB.
-- Anything a script prints, to the console or the log, has public IP
-  addresses taken out.
+- A call into a script (its first run, a callback, a timer) has to finish
+  in time: 5 seconds for the first run, 1 second for anything else. A
+  script that runs longer is stopped with an error, named in the log, and
+  closed at the next tick, so a script that never returns can't freeze the
+  game.
+- Anything a script prints, to the console or the log, has every IP
+  address written as a tag (`addr#3f2a9c`), except loopback and
+  unspecified addresses. `debug.log_addresses` writes them whole.
 
-A map's own script also gets Chimera's map sandbox: no `io`, `load`,
-`loadfile`, `dofile` or `require`.
+A map's own script gets a tighter sandbox, Chimera's map sandbox and more:
+
+- No `io`, `load`, `loadfile`, `dofile`, `require` or `package`.
+- `execute_script` can't name anything that crashes or quits the game,
+  saves or loads cores, checkpoints or saved games, writes files, changes
+  the profile, the controls or the mods, joins or leaves games, or runs a
+  server (`crash`, `quit`, `core_*`, `sv_*`, `connect` and the like). Those
+  are skipped and logged.
+- It can't write the tag data's header.
 
 ## The log
 

@@ -573,6 +573,16 @@ boolean twiddlings_write(
 	pointer = twiddlings_tag_cache_pointer(address, size);
 	if (pointer)
 	{
+		unsigned int base, end;
+
+		/* (a map's own script, sandboxed, leaves the tag header alone: the
+		tag index's place, count and scenario, which the game reads) */
+		if (lua_running_script && lua_running_script->sandbox && twiddlings_tag_cache(&base, &end) &&
+			address < base + PC_TAG_INSTANCES_OFFSET && address + size > base)
+		{
+			twiddlings_refused(_twiddlings_write, address);
+			return FALSE;
+		}
 		memcpy(pointer, value, size);
 		return TRUE;
 	}

@@ -8,7 +8,8 @@ that a script behaves as it does under Chimera.
 
 Adapted from Chimera (github.com/SnowyMouse/chimera, by Snowy Mouse, its
 current developers Aerocatia and Cambidd, and its contributors), its
-src/chimera/lua: lua_callback.cpp (set_callback, the callbacks and their
+src/chimera/lua: lua_script.cpp (a map's own script in its cache
+header, load_map_script's, by JerryBrick and Aerocatia), lua_callback.cpp (set_callback, the callbacks and their
 priorities, the command callback's block), lua_game.cpp (console_out,
 execute_script, get_tag, get_object, get_player, get_dynamic_player,
 spawn_object, delete_object, ticks, tick_rate, get_global, set_global,
@@ -43,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "lua_twiddlings.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -65,6 +67,17 @@ fast timer thousands, which are let go */
 #define LUA_MAXIMUM_TIMER_CALLS 100
 /* Chimera's timers' arguments as they were before its API 2.03: text */
 #define LUA_TIMER_TYPED_ARGUMENTS_VERSION 2.03
+
+/* Chimera's cache header fields for a map's own script (map.hpp): its
+address in the tag data, and its size; the tag data's address (Halo PC's,
+and a Custom Edition map's here); how far into the tag data Chimera looks
+for it; and the largest read here */
+#define LUA_HEADER_TAG_DATA_SIZE_OFFSET 0x14
+#define LUA_HEADER_SCRIPT_ADDRESS_OFFSET 0x310
+#define LUA_HEADER_SCRIPT_SIZE_OFFSET 0x314
+#define LUA_TAG_DATA_ADDRESS 0x40440000u
+#define LUA_EMBEDDED_SCRIPT_WINDOW (64u * 1024u * 1024u)
+#define LUA_EMBEDDED_SCRIPT_LIMIT (4u * 1024u * 1024u)
 
 /* ---------- globals */
 
@@ -102,7 +115,7 @@ static int lua_pcall_logged(
 	int results,
 	char const *where)
 {
-	int result = lua_pcall(state, arguments, results, 0);
+	int result = lua_script_pcall(state, arguments, results);
 
 	if (result != LUA_OK)
 		lua_log_error(state, where);
@@ -252,6 +265,69 @@ static int lua_console_is_open(
 	return 1;
 }
 
+/* what a sandboxed script (a map's own) may not name in execute_script,
+anywhere in its expression: what crashes or quits the game, saves or loads
+cores and saved games, writes files, changes the profile, the controls or
+the mods, joins or leaves games, or runs a server (each a whole name, or a
+prefix ending in _) */
+static char const *const lua_sandbox_refused_words[] =
+{
+	"crash", "quit", "core_", "connect", "disconnect", "map_name", "multiplayer_map_name", "map_reset", "sv_",
+	"profile_", "starting_profile", "delete_save_game_files", "game_save", "game_revert", "game_save_", "checkpoint_save",
+	"checkpoint_load", "console_dump_to_file", "sound_cache_dump_to_file", "debug_memory", "debug_camera_save",
+	"debug_camera_load", "radiosity_save", "message_metrics_dump", "objects_dump_memory", "network_client_dump",
+	"network_server_dump", "network_game_start_now", "fast_setup_network_server", "cheats_load",
+	"config_one_control", "mods_reload", "recording_", "cutscene_recording",
+};
+
+/* the first refused word in a sandboxed script's expression, or NULL
+(quoted text is passed over) */
+static char const *lua_sandbox_refused(
+	char const *expression)
+{
+	char const *cursor = expression;
+
+	while (*cursor)
+	{
+		char word[64];
+		size_t length = 0;
+		short index;
+
+		if (*cursor == '"')
+		{
+			for (cursor++; *cursor && *cursor != '"'; cursor++)
+				;
+			if (*cursor)
+				cursor++;
+			continue;
+		}
+		if (!((*cursor >= 'a' && *cursor <= 'z') || (*cursor >= 'A' && *cursor <= 'Z') || *cursor == '_' ||
+			(*cursor >= '0' && *cursor <= '9')))
+		{
+			cursor++;
+			continue;
+		}
+		while ((cursor[length] >= 'a' && cursor[length] <= 'z') || (cursor[length] >= 'A' && cursor[length] <= 'Z') ||
+			cursor[length] == '_' || (cursor[length] >= '0' && cursor[length] <= '9'))
+		{
+			if (length + 1 < sizeof(word))
+				word[length] = (char)(cursor[length] >= 'A' && cursor[length] <= 'Z' ? cursor[length] + 32 : cursor[length]);
+			length++;
+		}
+		word[length < sizeof(word) ? length : sizeof(word) - 1] = 0;
+		cursor += length;
+		for (index = 0; index < (short)NUMBEROF(lua_sandbox_refused_words); index++)
+		{
+			char const *refused = lua_sandbox_refused_words[index];
+			size_t refused_length = strlen(refused);
+
+			if (refused[refused_length - 1] == '_' ? !strncmp(word, refused, refused_length) : !strcmp(word, refused))
+				return refused;
+		}
+	}
+	return NULL;
+}
+
 /* execute_script(expression): one of the game's script functions or
 globals, as the console runs it; a function the game does not have is
 logged once and skipped (OpenSauce's pp_* among them) */
@@ -268,6 +344,20 @@ static int lua_execute_script(
 	if (arguments != 1 && arguments != 4 && arguments != 5)
 		return lua_wrong_arguments(state, "execute_script");
 	expression = luaL_checkstring(state, 1);
+	if (lua_script_from_state(state)->sandbox)
+	{
+		char const *refused = lua_sandbox_refused(expression);
+
+		if (refused)
+		{
+			char key[160];
+
+			snprintf(key, sizeof(key), "sandbox script %s", refused);
+			lua_log_once(key, "%s: execute_script: %s is not allowed in a map's own script: skipped",
+				lua_script_from_state(state)->name, refused);
+			return 0;
+		}
+	}
 	for (cursor = expression; *cursor == ' ' || *cursor == '\t' || *cursor == '('; cursor++)
 		;
 	while (cursor[length] && cursor[length] != ' ' && cursor[length] != '\t' && cursor[length] != ')' &&
@@ -989,6 +1079,52 @@ static void lua_register_memory(
 
 /* ---------- public code */
 
+/* (lua_script.cpp's load_map_script) */
+char *lua_chimera_api_embedded_script(
+	char const *map,
+	unsigned int *size)
+{
+#ifdef HALO_CUSTOM_EDITION
+	byte const *header = (byte const *)cache_file_loaded_header();
+	unsigned int address, script_size, tag_data_size;
+	unsigned long cache_size = 0;
+	byte const *tag_data;
+	char *text;
+
+	if (!header || !cache_file_tags_are_ce())
+		return NULL;
+	memcpy(&address, header + LUA_HEADER_SCRIPT_ADDRESS_OFFSET, sizeof(address));
+	memcpy(&script_size, header + LUA_HEADER_SCRIPT_SIZE_OFFSET, sizeof(script_size));
+	memcpy(&tag_data_size, header + LUA_HEADER_TAG_DATA_SIZE_OFFSET, sizeof(tag_data_size));
+	if (!address || !script_size)
+		return NULL;
+	tag_data = (byte const *)cache_files_tag_cache(&cache_size);
+	if (tag_data_size > cache_size)
+		tag_data_size = (unsigned int)cache_size;
+	if (tag_data_size > LUA_EMBEDDED_SCRIPT_WINDOW)
+		tag_data_size = LUA_EMBEDDED_SCRIPT_WINDOW;
+	/* (as Chimera, only where the tag data is) */
+	if (!tag_data || address < LUA_TAG_DATA_ADDRESS || address - LUA_TAG_DATA_ADDRESS >= tag_data_size ||
+		script_size > tag_data_size - (address - LUA_TAG_DATA_ADDRESS) || script_size > LUA_EMBEDDED_SCRIPT_LIMIT)
+	{
+		lua_log("map %s: its own script (%u bytes at %08x) is not in its tag data: not run", map, script_size,
+			address);
+		return NULL;
+	}
+	text = (char *)malloc((size_t)script_size + 1);
+	if (!text)
+		return NULL;
+	memcpy(text, tag_data + (address - LUA_TAG_DATA_ADDRESS), script_size);
+	text[script_size] = 0;
+	*size = script_size;
+	return text;
+#else
+	(void)map;
+	(void)size;
+	return NULL;
+#endif
+}
+
 void lua_chimera_api_register(
 	lua_State *state)
 {
@@ -1215,7 +1351,7 @@ void lua_chimera_api_timers(
 			if (!timer)
 				continue;
 			timer->passed += elapsed;
-			while (timer && timer->passed >= timer->interval)
+			while (timer && script->loaded && timer->passed >= timer->interval)
 			{
 				lua_State *state = script->state;
 				char where[LUA_SCRIPT_NAME_LENGTH + LUA_FUNCTION_NAME_LENGTH + 16];
