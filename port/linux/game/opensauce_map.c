@@ -65,7 +65,10 @@ enum
 	YELO_SCRIPTED_WIDGETS_OFFSET = 0x68,
 	YELO_GRAVITY_SCALE_OFFSET = 0x84,
 	YELO_PLAYER_SPEED_SCALE_OFFSET = 0x88,
+	YELO_NETWORKING_FLAGS_OFFSET = 0xA0,
 	YELO_GAMEPLAY_FLAGS_OFFSET = 0xB8,
+	/* its gameplay flags': prohibit multi-team vehicles */
+	_yelo_gameplay_prohibit_multiteam_vehicles_bit = 0,
 	YELO_SIZE = 0x138,
 	GELO_FLAGS_OFFSET = 0x02,
 	GELO_SCRIPTED_WIDGETS_OFFSET = 0x98,
@@ -320,13 +323,23 @@ void opensauce_map_tags_loaded(
 	opensauce_globals.yelo_root = yelo_root;
 	memcpy(&gravity_scale, yelo_root + YELO_GRAVITY_SCALE_OFFSET, sizeof(gravity_scale));
 	memcpy(&player_speed_scale, yelo_root + YELO_PLAYER_SPEED_SCALE_OFFSET, sizeof(player_speed_scale));
-	opensauce_log("project_yellow v%d: %ld scripted widgets, gameplay flags 0x%lx, "
+	/* (the gameplay flags' one, prohibit multi-team vehicles, is this game's
+	rule whatever the map asks: a player never boards a vehicle an enemy is
+	in, units.c's unit_can_enter_seat. The networking flags have none
+	OpenSauce defines, and the player speed scale only its tools check) */
+	opensauce_log("project_yellow v%d: %ld scripted widgets, gameplay flags 0x%lx%s, networking flags 0x%lx%s, "
 		"game globals override %s (built into the map by OpenSauce's tools), player speed scale %.3f%s",
 		(int)*(short const *)(yelo_root + YELO_VERSION_OFFSET),
 		opensauce_block_count(yelo_root, YELO_SCRIPTED_WIDGETS_OFFSET),
 		(unsigned long)content_u32(yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET),
+		TEST_FLAG(content_u32(yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET), _yelo_gameplay_prohibit_multiteam_vehicles_bit) ?
+			" (prohibit multi-team vehicles: always so here)" : "",
+		(unsigned long)content_u32(yelo_root + YELO_NETWORKING_FLAGS_OFFSET),
+		content_u32(yelo_root + YELO_NETWORKING_FLAGS_OFFSET) ? " (none OpenSauce defines: nothing to do)" : "",
 		opensauce_reference_index(yelo_root, YELO_GAME_GLOBALS_OFFSET) != 0xFFFFFFFFUL ? "set" : "none",
-		(double)player_speed_scale, player_speed_scale != 1.0f ? " (not honored: OpenSauce reads none at run time)" : "");
+		(double)player_speed_scale,
+		player_speed_scale != 1.0f ? " (OpenSauce's game reads none at run time: its tools check it, so neither does "
+		"this one)" : "");
 
 	/* the gravity scale, as OpenSauce honors it: above 0 and not 1, up to
 	its tag's 2 */
