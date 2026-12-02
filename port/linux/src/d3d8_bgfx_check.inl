@@ -21,8 +21,9 @@ What it compiles, through the very functions a draw's shaders go through
   without display.hdr's glow;
 - an OpenSauce map's forms, which no stock key has (bg_check_opensauce):
   each model lighting program lit for each pixel with its world position
-  handed on, and a model pixel key of the stock list with each mix of the model shader extensions' parts (with the ambient and
-  distant lights alone, with the point lights, with the Light effects).
+  handed on, and a model pixel key of the stock list with each mix of the
+  model shader extensions' parts (with the ambient and distant lights
+  alone, with the point lights, with the Light effects).
 
 The backends: Vulkan (SPIR-V in bgfx's container) everywhere but macOS;
 Direct3D 11 on Windows (SPIRV-Cross's HLSL compiled by d3dcompiler_47.dll);
