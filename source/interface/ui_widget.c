@@ -4537,6 +4537,11 @@ static boolean ui_widget_online_games_create_game_at(short position);
 boolean ui_widget_online_games_create_game(
 	void)
 {
+	/* (not ONLINE CO-OP's game: its Select Map lists the multiplayer maps
+	again, menu_functions.c) */
+	void pc_menus_coop_host_end(void);
+
+	pc_menus_coop_host_end();
 	return ui_widget_online_games_create_game_at(ONLINE_GAMES_POSITION);
 }
 

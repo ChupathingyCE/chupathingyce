@@ -2517,6 +2517,9 @@ static boolean main_menu_initialize(
 	player_spawn_count = 1;
 	/* port: as multiplayer_type_menu_initialize */
 	player_ui_reset_single_player_local_player_controllers();
+#ifdef HALO_GAME_BROWSER
+	pc_menus_coop_host_end();
+#endif
 	player_ui_end_editing_profile();
 	if (!ui_main_menu_music_active())
 		ui_start_main_menu_music();
