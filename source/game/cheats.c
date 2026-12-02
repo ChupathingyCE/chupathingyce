@@ -650,3 +650,37 @@ void cheat_all_vehicles(
 
 	return;
 }
+
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's cheat_spawn_warthog (haloce.exe 1.0.10): the first of the
+vehicles cheat_all_vehicles drops (the globals' multiplayer information's)
+whose tag's name has "warthog" in it, dropped by the player; none when the
+list has none */
+void cheat_spawn_warthog(
+	void)
+{
+	struct game_globals *globals = scenario_get_game_globals();
+	struct tag_block const *vehicles;
+	long index;
+
+	if (globals->multiplayer_information.count <= 0 || !globals->multiplayer_information.address)
+		return;
+	vehicles = &TAG_BLOCK_GET_ELEMENT(&globals->multiplayer_information, 0,
+		struct game_globals_multiplayer_information)->vehicles;
+	if (vehicles->count <= 0 || !vehicles->address)
+		return;
+	for (index = 0; index < vehicles->count; index++)
+	{
+		struct tag_reference *reference = XBOX_POINTER(struct tag_reference, vehicles->address) + index;
+		char const *name = reference->index != NONE ? tag_get_name(reference->index) : NULL;
+
+		if (name && strstr(name, "warthog"))
+		{
+			cheat_objects(reference, 1);
+			break;
+		}
+	}
+
+	return;
+}
+#endif

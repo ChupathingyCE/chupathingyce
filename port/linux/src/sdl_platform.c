@@ -1810,33 +1810,52 @@ static const short platform_window_sizes_offered[][2] =
 	{ 2560, 1080 }, { 3440, 1440 }, { 3840, 1600 }, { 5120, 2160 },
 };
 
-int platform_window_sizes(long *widths, long *heights, int maximum)
+/* the window sizes offered on a display of display_width by display_height
+(its whole size, not the part a taskbar or dock leaves: that cut 2560x1440
+and 3440x1440 from a 1440p display's, whose largest 16:9 was then 1920x1080,
+#1871), then the display's own size where the table has not got it, then
+set_width by set_height, the one set; the count */
+static int platform_window_sizes_fitting(long display_width, long display_height, long set_width, long set_height,
+	long *widths, long *heights, int maximum)
 {
-	SDL_DisplayID display;
-	SDL_Rect usable;
 	long width, height;
 	int count = 0, index;
 
-	if (maximum < 1 || !platform_sdl_initialize())
-		return 0;
-	display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
-	if (!display)
-		display = SDL_GetPrimaryDisplay();
-	if (!display || !SDL_GetDisplayUsableBounds(display, &usable))
-		usable.w = usable.h = 0;
 	for (index = 0; index < (int)(sizeof(platform_window_sizes_offered) / sizeof(*platform_window_sizes_offered));
 		index++)
 	{
 		width = platform_window_sizes_offered[index][0];
 		height = platform_window_sizes_offered[index][1];
 		/* (the Xbox's own whatever the desktop's size) */
-		if (!index || (width <= usable.w && height <= usable.h))
+		if (!index || (width <= display_width && height <= display_height))
 			count = platform_resolution_add(widths, heights, count, maximum, width, height);
 	}
+	if (display_width >= 640 && display_height >= 480)
+		count = platform_resolution_add(widths, heights, count, maximum, display_width, display_height);
 	/* (the one set, though it is none of them or too big for this desktop,
 	so that Video Setup shows it) */
+	if (set_width >= 640 && set_height >= 480)
+		count = platform_resolution_add(widths, heights, count, maximum, set_width, set_height);
+	return count;
+}
+
+int platform_window_sizes(long *widths, long *heights, int maximum)
+{
+	SDL_DisplayID display;
+	SDL_Rect bounds;
+	long width, height;
+
+	if (maximum < 1 || !platform_sdl_initialize())
+		return 0;
+	display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
+	if (!display)
+		display = SDL_GetPrimaryDisplay();
+	/* (in the window's units, as display.window_size is: points where the
+	display is scaled) */
+	if (!display || !SDL_GetDisplayBounds(display, &bounds))
+		bounds.w = bounds.h = 0;
 	platform_window_size_setting(&width, &height);
-	return platform_resolution_add(widths, heights, count, maximum, width, height);
+	return platform_window_sizes_fitting(bounds.w, bounds.h, width, height, widths, heights, maximum);
 }
 
 #else

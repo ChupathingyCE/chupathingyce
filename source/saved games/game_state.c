@@ -1251,6 +1251,15 @@ void game_state_try_and_load_from_persistent_storage(
 	return;
 }
 
+boolean game_state_core_loadable(
+	const char *name)
+{
+	struct game_state_header header;
+
+	return game_state_read_core_header(name, &header, sizeof(header)) &&
+		game_state_header_valid(&header, FALSE);
+}
+
 void game_state_load_core(
 	const char *name)
 {

@@ -6,8 +6,8 @@ release notes.
 
 New entries go under Unreleased. When a release is made, they move under a
 heading for its version, newest first, and a release with nothing to list
-gets "No server changes listed." `tools/test_server_changelog.py` checks
-that each version with release notes in `docs/release-notes` has a heading.
+gets "No server changes listed." Each version with release notes in
+`docs/release-notes` has a heading.
 
 ## Unreleased
 

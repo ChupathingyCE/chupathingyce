@@ -3775,7 +3775,7 @@ boolean pc_menu_button_key_cap(
 		return TRUE;
 	if (button >= 0)
 	{
-		float size = (float)(y1 - y0) * 0.62f;
+		float size = UI_PROMPT_BUTTON_SIZE;
 		float width = ui_overlay_button_width(button, size);
 		unsigned int shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
 
@@ -3819,7 +3819,7 @@ boolean pc_menu_keyboard_prompt(
 		return FALSE;
 	if (which == NONE || moderation_screen_active())
 		return TRUE;
-	size = (float)(y1 - y0) * 0.62f;
+	size = UI_PROMPT_BUTTON_SIZE;
 	width = ui_overlay_button_width(button, size);
 	ui_overlay_button(button, size, (float)x1 - width, (float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFFFF);
 	return TRUE;
@@ -3830,6 +3830,23 @@ boolean pc_menu_keyboard_prompt(
 	(void)x1;
 	(void)y1;
 	return FALSE;
+#endif
+}
+
+/* the width pc_menu_keyboard_prompt draws which's prompt at (0 for B, 1
+for A), or 0 where the menus' prompts do not stand for the pictures */
+short pc_menu_keyboard_prompt_width(
+	long which)
+{
+#ifdef HALO_GAME_BROWSER
+	boolean modern = menu_tags.loaded && menu_tags.chupathingy;
+
+	if (!halo_keyboard_prompts() && !modern)
+		return 0;
+	return (short)ceilf(ui_overlay_button_width(which == 0 ? UI_BUTTON_B : UI_BUTTON_A, UI_PROMPT_BUTTON_SIZE));
+#else
+	(void)which;
+	return 0;
 #endif
 }
 
@@ -3901,7 +3918,7 @@ short pc_menu_button_key_cap_left(
 
 	if (button >= 0)
 	{
-		float left = (float)x1 - ui_overlay_button_width(button, (float)(y1 - y0) * 0.62f);
+		float left = (float)x1 - ui_overlay_button_width(button, UI_PROMPT_BUTTON_SIZE);
 
 		return (short)floorf(left);
 	}

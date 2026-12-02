@@ -2368,6 +2368,19 @@ static const struct config_setting config_settings[] =
 		"Log every draw of this frame. -1 for none." },
 	{ "debug.gpu_trace_constants", _config_boolean, "false", "HALO_GPU_TRACE_CONSTANTS", _environment_set_is_true, _platform_all,
 		"With debug.gpu_trace_frame, also log the vertex shader constants." },
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	{ "debug.draw_hash", _config_boolean, "false", "HALO_DRAW_HASH", _environment_value, _platform_all,
+		"Log a hash of everything the renderer is given each frame (the draws in\n"
+		"order, the draws in any order, and the picture), to show that a change\n"
+		"to the renderer draws the same frames: tools/draw_hash.py." },
+	{ "debug.fixed_step", _config_boolean, "false", "HALO_FIXED_STEP", _environment_value, _platform_all,
+		"A repeatable run for debug.draw_hash: every frame is a thirtieth of a\n"
+		"second of game time, one tick, however long it took to draw. With\n"
+		"display.interpolation on." },
+	{ "debug.draw_hash_trace", _config_integer, "-1", "HALO_DRAW_HASH_TRACE", _environment_value, _platform_all,
+		"With debug.draw_hash, log every draw of the first frame drawn at this\n"
+		"tick of a map, with its parts' hashes. -1 for none." },
+#endif
 	{ "debug.gpu_skip_vertex_shaders", _config_string, "\"\"", "HALO_GPU_SKIP_VS", _environment_value, _platform_all,
 		"Ids of vertex shaders not to draw with, separated by commas." },
 	{ "debug.gpu_dump_shaders", _config_string, "\"\"", "HALO_GPU_DUMP_SHADERS", _environment_value, _platform_all,
