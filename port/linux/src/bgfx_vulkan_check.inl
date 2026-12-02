@@ -247,6 +247,10 @@ static int bg_vulkan_rank(VkPhysicalDeviceType type)
 	}
 }
 
+/* the GPU bg_vulkan_check leaves bgfx, by name, for the start's last line
+before bgfx_init (bg_start) */
+static char bg_vulkan_gpu_name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
+
 /* whether bgfx may start on Vulkan: a GPU left after the rules, whose IDs
 go to *vendor and *device (bgfx_init_t's, so that bgfx takes that one) */
 static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
@@ -401,6 +405,7 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 		{
 			best_rank = bg_vulkan_rank(gpu.type);
 			/* (the testers' start line, d3d8_bgfx.inl's bg_telemetry_start) */
+			snprintf(bg_vulkan_gpu_name, sizeof(bg_vulkan_gpu_name), "%s", gpu.name);
 			snprintf(bg_telemetry.driver, sizeof(bg_telemetry.driver), "%s%s%s (version %08x)", gpu.driver,
 				*gpu.driver_info ? " " : "", gpu.driver_info, (unsigned)gpu.version);
 			/* (bgfx's IDs are 16 bits: a Khronos vendor ID such as Mesa's
