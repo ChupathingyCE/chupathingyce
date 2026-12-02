@@ -134,7 +134,7 @@ long const *object_bounds_cache_cluster_objects(short cluster_index, unsigned lo
 
 #ifdef HALO_CONSOLE_COLLISION_CACHES
 /* port: the point physics' leaves and cells (point_leaf_cache.c) */
-#include "point_leaf_cache.h"
+#include "physics/point_leaf_cache.h"
 #endif
 
 #undef REAL_MATH_EXTERNAL_POINT_FROM_LINE3D

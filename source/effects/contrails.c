@@ -80,7 +80,7 @@ symbols in this file:
 #include "saved games/game_state.h"
 #include "scenario/scenario.h"
 #ifdef HALO_CONSOLE_COLLISION_CACHES
-#include "point_leaf_cache.h"
+#include "physics/point_leaf_cache.h"
 #endif
 
 /* ---------- constants */

@@ -145,7 +145,7 @@ also gives the planes the point came nearest to on its way: the leaf's cell is
 where every one of the walk's tests comes out as it did, so a point on the
 same sides of the nearest planes as this one, and nearer to this one than any
 other plane it was tested against is (less the arithmetic's error), is in the
-same leaf (port/linux/game/point_leaf_cache.c). The four nearest distances
+same leaf (physics/point_leaf_cache.c). The four nearest distances
 are kept in order (m0 <= m1 <= m2 <= m3) with the planes of the first three:
 every other plane is at least the fourth's distance away. (A plane whose
 distance is not a number sends every point the same way: it is passed over) */

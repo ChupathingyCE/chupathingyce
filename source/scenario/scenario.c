@@ -199,7 +199,7 @@ symbols in this file:
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
 #include "opensauce_bsp_sets.h" /* port: port/linux/game/opensauce_bsp_sets.c */
 #ifdef HALO_CONSOLE_COLLISION_CACHES
-#include "point_leaf_cache.h" /* port: port/linux/game/point_leaf_cache.c */
+#include "physics/point_leaf_cache.h"
 #endif
 
 /* ---------- constants */

@@ -36,7 +36,7 @@ before. Kept out of the game state, so saved games and the network are the same.
 From Lord BirchWood's Vita port (halo-ce-vita f74d6a6f, #2054), behind
 HALO_CONSOLE_COLLISION_CACHES.
 HALO_POINT_LEAF_CACHE=0 walks always; HALO_POINT_LEAF_CACHE_VERIFY=1 walks as
-well and logs any difference.
+well and logs any difference (desktop only: a console has no environment).
 */
 
 /* ---------- headers */
@@ -50,7 +50,7 @@ well and logs any difference.
 #include "math/real_math.h"
 #include "physics/bsp3d.h"
 #include "scenario/scenario.h"
-#include "point_leaf_cache.h"
+#include "physics/point_leaf_cache.h"
 
 void platform_log(const char *format, ...);
 
@@ -98,11 +98,17 @@ static boolean point_leaf_cache_ready(
 
 	if (point_leaf_enabled < 0)
 	{
+#if !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
 		char const *setting = getenv("HALO_POINT_LEAF_CACHE");
 		char const *verify = getenv("HALO_POINT_LEAF_CACHE_VERIFY");
 
 		point_leaf_enabled = !setting || atoi(setting) != 0;
 		point_leaf_verify = verify && atoi(verify) != 0;
+#else
+		/* (a console has no environment: always on, never verifying) */
+		point_leaf_enabled = TRUE;
+		point_leaf_verify = FALSE;
+#endif
 	}
 	if (!point_leaf_enabled)
 		return FALSE;
