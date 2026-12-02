@@ -178,6 +178,10 @@ slots that light it, their occlusion volumes' and where those are), as
 prepare_draw sets them */
 static float bg_model_lights[XGPU_MODEL_LIGHT_COUNT][4];
 static float bg_plasma_slots[4], bg_plasma_occlusion[4], bg_plasma_transform[2][4];
+/* an OpenSauce map's model shader extensions' values for the draw
+(bg_opensauce_model_update; nv2a_psh.c's os_model) */
+#define BG_OPENSAUCE_MODEL_ROWS 8
+static float bg_opensauce_model[BG_OPENSAUCE_MODEL_ROWS][4];
 
 static const struct
 {
@@ -210,11 +214,14 @@ static const struct
 	{ "plasma_occ_enabled_v4", bg_plasma_occlusion, 1, 4 },
 	{ "plasma_occ_transform0", bg_plasma_transform[0], 1, 4 },
 	{ "plasma_occ_transform1", bg_plasma_transform[1], 1, 4 },
+	{ "os_model", &bg_opensauce_model[0][0], BG_OPENSAUCE_MODEL_ROWS, 4 },
 };
 #define BG_UNIFORM_COUNT (sizeof(bg_uniform_sources) / sizeof(bg_uniform_sources[0]))
-/* model_lights, and the four Light effects' after it (bg_lighting_update) */
-#define BG_UNIFORM_MODEL_LIGHTS (BG_UNIFORM_COUNT - 5)
-#define BG_UNIFORM_PLASMA_SLOTS (BG_UNIFORM_COUNT - 4)
+/* model_lights, the four Light effects' after it (bg_lighting_update) and
+OpenSauce's model shader extensions' (bg_opensauce_model_update) */
+#define BG_UNIFORM_MODEL_LIGHTS (BG_UNIFORM_COUNT - 6)
+#define BG_UNIFORM_PLASMA_SLOTS (BG_UNIFORM_COUNT - 5)
+#define BG_UNIFORM_OPENSAUCE_MODEL (BG_UNIFORM_COUNT - 1)
 
 /* the varyings, at the same locations in both stages */
 static const char *const bg_varyings[] =
@@ -239,6 +246,10 @@ static const char *const bg_attribute_names[XGPU_VERTEX_ATTRIBUTE_COUNT] =
 four (plasma_model_shader.c's plasma_occ_texture0 and 1; OpenGL's units 6
 and 7, plasma_occlusion_gl.c) */
 #define BG_PLASMA_STAGE 4
+/* the stages of an OpenSauce map's model shader extensions' four textures
+(nv2a_psh.c's os_tex0 to os_tex3: the base normal map, the two detail normal
+maps, the specular color map), past the Light effects' */
+#define BG_OPENSAUCE_STAGE 6
 
 /* bg_shader_get's variants */
 enum
@@ -366,6 +377,8 @@ static struct
 	bgfx_uniform_handle_t samplers[4];
 	/* the Light effects' occlusion volumes' (BG_PLASMA_STAGE) */
 	bgfx_uniform_handle_t plasma_samplers[2];
+	/* OpenSauce's model shader extensions' (BG_OPENSAUCE_STAGE) */
+	bgfx_uniform_handle_t opensauce_samplers[NUMBER_OF_OPENSAUCE_MODEL_TEXTURES];
 	unsigned long frame;
 
 	/* the window's pixels, as bgfx's back buffer was last reset to */
@@ -729,6 +742,8 @@ static char *bg_vulkan_glsl(const char *source, BOOL fragment, int flags, unsign
 				int binding = strncmp(name, "tex", 3) == 0 && name[3] >= '0' && name[3] <= '3' && !name[4] ?
 					name[3] - '0' : strncmp(name, "plasma_occ_texture", 18) == 0 && (name[18] == '0' || name[18] == '1') &&
 					!name[19] ? BG_PLASMA_STAGE + name[18] - '0' :
+					strncmp(name, "os_tex", 6) == 0 && name[6] >= '0' && name[6] <= '3' && !name[7] ?
+					BG_OPENSAUCE_STAGE + name[6] - '0' :
 					strncmp(name, "pp_s", 4) == 0 && name[4] >= '0' && name[4] <= '9' ? atoi(name + 4) : sampler_next;
 
 				sampler_next = binding + 1;
@@ -1999,22 +2014,36 @@ static struct bg_shader *bg_shader_get(const char *glsl, BOOL fragment, int flag
 
 /* a vertex program's shader, made or asked for: lit for each pixel (its
 lighting's normal and position handed on, display.per_pixel_lighting) and
-the Light effects' form (plasma_model_shader.c), as vertex_shader_make's */
-static struct bg_shader *bg_vertex_shader_entry(struct vertex_shader_object *program, BOOL immediate, BOOL lit,
-	BOOL plasma)
+the Light effects' form (plasma_model_shader.c), as vertex_shader_make's;
+world, a lit one that hands on its world position too (OpenSauce's model
+shader extensions: bg_draw_program) */
+static struct bg_shader *bg_vertex_shader_world(struct vertex_shader_object *program, BOOL immediate, BOOL lit,
+	BOOL plasma, BOOL world)
 {
-	void **slot = &program->bg_shader[(immediate ? 1 : 0) + (lit ? 2 : 0) + (plasma ? 4 : 0)];
+	void **slot;
 
+	world = world && lit;
+	slot = &program->bg_shader[(immediate ? 1 : 0) + (lit ? 2 : 0) + (plasma ? 4 : 0) + (world ? 8 : 0)];
 	if (!*slot)
 	{
+		struct nv2a_vertex_lighting lighting = program->lighting;
+		char *glsl;
+
+		lighting.world_wanted = world;
 		/* (packed normals are unpacked as they are staged: bg_vertex_element) */
-		char *glsl = nv2a_vertex_shader_to_glsl(program->instructions, program->instruction_count, 0,
-			lit ? &program->lighting : NULL, plasma);
+		glsl = nv2a_vertex_shader_to_glsl(program->instructions, program->instruction_count, 0,
+			lit ? &lighting : NULL, plasma);
 
 		*slot = bg_shader_get(glsl, FALSE, 0, "vertex", FALSE);
 		free(glsl);
 	}
 	return *slot;
+}
+
+static struct bg_shader *bg_vertex_shader_entry(struct vertex_shader_object *program, BOOL immediate, BOOL lit,
+	BOOL plasma)
+{
+	return bg_vertex_shader_world(program, immediate, lit, plasma, FALSE);
 }
 
 static struct bg_shader *bg_vertex_shader(struct vertex_shader_object *program, BOOL immediate, BOOL lit,
@@ -4264,12 +4293,101 @@ static void bg_lighting_update(unsigned int plasma_mask)
 	bgfx_set_uniform(bg.uniforms[BG_UNIFORM_PLASMA_SLOTS + 3], bg_plasma_transform[1], 1);
 }
 
+/* ---------- an OpenSauce map's model shader extensions
+
+(opensauce_shader_extensions.h: the game hands the renderer a model shader's
+parts, d3d8_gl.c's xgpu_opensauce_model, around its draw.) Their textures at
+BG_OPENSAUCE_STAGE, their values in os_model (nv2a_psh.c): the parts' rows,
+then the camera's position (c[-92]) and the reflection's tint across and
+along the surface (c[-81], c[-80], as the model draw sets them). */
+
+static struct
+{
+	bgfx_texture_handle_t handle[NUMBER_OF_OPENSAUCE_MODEL_TEXTURES];
+	uint32_t flags[NUMBER_OF_OPENSAUCE_MODEL_TEXTURES];
+} bg_opensauce_textures;
+
+/* the draw's parts whose textures can be drawn (0 for none), their textures
+found */
+static unsigned char bg_opensauce_model_prepare(void)
+{
+	const struct opensauce_model_draw *draw = &xgpu_opensauce_model.draw;
+	unsigned char features;
+	int texture;
+
+	if (!xgpu_opensauce_model.active || !draw->features)
+		return 0;
+	features = draw->features;
+	for (texture = 0; texture < NUMBER_OF_OPENSAUCE_MODEL_TEXTURES; texture++)
+	{
+		const D3DBaseTexture *resource = draw->textures[texture];
+		struct xgpu_texture_description description;
+		bgfx_texture_handle_t handle = BGFX_INVALID_HANDLE;
+		BOOL mipmapped = FALSE;
+		long override = -1;
+
+		bg_opensauce_textures.handle[texture] = bg.blank;
+		bg_opensauce_textures.flags[texture] = BGFX_SAMPLER_MIP_POINT;
+		if (!resource || !resource->Data)
+			continue;
+		xgpu_texture_describe(resource->Format, resource->Size, &description);
+		/* (a 2D texture without a palette, as every normal and specular
+		color map is: anything else left out) */
+		if (description.cube_map || description.depth > 1 || description.format == D3DFMT_P8 ||
+			!bg_texture_get((const DWORD *)resource, NULL, &description, &handle, &mipmapped, &override) ||
+			override >= 0 || !BGFX_HANDLE_IS_VALID(handle))
+		{
+			continue;
+		}
+		bg_opensauce_textures.handle[texture] = handle;
+		bg_opensauce_textures.flags[texture] = (mipmapped ? 0 : BGFX_SAMPLER_MIP_POINT) |
+			((bg.reset_flags & BGFX_RESET_MAXANISOTROPY) && mipmapped ?
+				BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC : 0);
+	}
+	if (!BGFX_HANDLE_IS_VALID(bg_opensauce_textures.handle[_opensauce_model_texture_base_normal]) ||
+		bg_opensauce_textures.handle[_opensauce_model_texture_base_normal].idx == bg.blank.idx)
+	{
+		features &= ~OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit);
+	}
+	if (bg_opensauce_textures.handle[_opensauce_model_texture_detail_normal_1].idx == bg.blank.idx &&
+		bg_opensauce_textures.handle[_opensauce_model_texture_detail_normal_2].idx == bg.blank.idx)
+	{
+		features &= ~OPENSAUCE_MODEL_FLAG(_opensauce_model_detail_normal_bit);
+	}
+	if (bg_opensauce_textures.handle[_opensauce_model_texture_specular_color].idx == bg.blank.idx)
+		features &= ~OPENSAUCE_MODEL_FLAG(_opensauce_model_specular_map_bit);
+	return features;
+}
+
+/* the draw's values, and its textures set (after bg_apply_textures) */
+static void bg_opensauce_model_update(void)
+{
+	const struct opensauce_model_draw *draw = &xgpu_opensauce_model.draw;
+	int texture;
+
+	memset(bg_opensauce_model, 0, sizeof(bg_opensauce_model));
+	memcpy(bg_opensauce_model, draw->rows, sizeof(draw->rows));
+	/* (a detail normal map that could not be drawn weighs nothing) */
+	if (bg_opensauce_textures.handle[_opensauce_model_texture_detail_normal_1].idx == bg.blank.idx)
+		bg_opensauce_model[_opensauce_model_row_detail][0] = 0.0f;
+	if (bg_opensauce_textures.handle[_opensauce_model_texture_detail_normal_2].idx == bg.blank.idx)
+		bg_opensauce_model[_opensauce_model_row_detail][1] = 0.0f;
+	memcpy(bg_opensauce_model[NUMBER_OF_OPENSAUCE_MODEL_ROWS], device.constants[XGPU_VERTEX_CONSTANT_BIAS - 92],
+		sizeof(bg_opensauce_model[0]));
+	memcpy(bg_opensauce_model[NUMBER_OF_OPENSAUCE_MODEL_ROWS + 1], device.constants[XGPU_VERTEX_CONSTANT_BIAS - 81],
+		2 * sizeof(bg_opensauce_model[0]));
+	bgfx_set_uniform(bg.uniforms[BG_UNIFORM_OPENSAUCE_MODEL], &bg_opensauce_model[0][0], BG_OPENSAUCE_MODEL_ROWS);
+	for (texture = 0; texture < NUMBER_OF_OPENSAUCE_MODEL_TEXTURES; texture++)
+		bgfx_set_texture((uint8_t)(BG_OPENSAUCE_STAGE + texture), bg.opensauce_samplers[texture],
+			bg_opensauce_textures.handle[texture], bg_opensauce_textures.flags[texture]);
+}
+
 /* the program of a form: made, still being made (NULL), or failed (NULL,
 *failed) */
 static struct bg_program *bg_form_program(struct vertex_shader_object *program, BOOL immediate, BOOL lit,
 	BOOL plasma, const struct nv2a_pixel_shader_key *key, int flags, BOOL *failed)
 {
-	struct bg_shader *vertex = bg_vertex_shader_entry(program, immediate, lit, plasma);
+	struct bg_shader *vertex = bg_vertex_shader_world(program, immediate, lit, plasma, key->opensauce_model != 0);
 	struct bg_shader *fragment = bg_fragment_shader_entry(key, flags);
 	struct bg_program *entry;
 
@@ -4298,6 +4416,28 @@ static struct bg_program *bg_draw_program(struct vertex_shader_object *program, 
 	BOOL failed;
 
 	*plasma_mask = program->plasma_model && !program->plasma_lighting_failed ? plasma_model_lighting_mask() : 0;
+	/* an OpenSauce map's model shader extensions (key->opensauce_model, set
+	by bg_draw): lit for each pixel whatever display.per_pixel_lighting
+	says, as OpenSauce draws them, by a program that hands on its normal and
+	world position; else as the draw would be without them */
+	if (key->opensauce_model)
+	{
+		if (program->lighting.lights && !program->lighting_failed &&
+			(program->lighting.lights == 2 || program->lighting.world_found))
+		{
+			key->per_pixel_lighting = (unsigned char)program->lighting.lights;
+			key->plasma_model = *plasma_mask != 0;
+			entry = bg_form_program(program, immediate, TRUE, *plasma_mask != 0, key, flags, &failed);
+			if (failed)
+				bg_log_once("an OpenSauce model shader's extensions cannot be drawn by a vertex shader here (refer to "
+					"the shader log above): drawn without them");
+		}
+		if (entry)
+			return entry;
+		key->opensauce_model = 0;
+		key->per_pixel_lighting = 0;
+		key->plasma_model = 0;
+	}
 	if (*plasma_mask)
 	{
 		BOOL lit = program->lighting.lights && !program->lighting_failed && per_pixel_lighting();
@@ -4404,6 +4544,8 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	key.fog_enable = D3D__RenderState[D3DRS_FOGENABLE] != 0;
 	key.fog_table_mode = (unsigned char)D3D__RenderState[D3DRS_FOGTABLEMODE];
 	key.hdr = hdr_draw_tag();
+	/* (an OpenSauce map's model shader extensions: bg_draw_program) */
+	key.opensauce_model = bg_opensauce_model_prepare();
 
 	{
 		int flags = has_depth && D3D__RenderState[D3DRS_SOLIDOFFSETENABLE] ? _bg_shader_depth_bias : 0;
@@ -4548,6 +4690,8 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bg_apply_textures();
 	if (plasma_mask)
 		bg_plasma_apply_textures();
+	if (key.opensauce_model)
+		bg_opensauce_model_update();
 	if (bg.test_active)
 	{
 		/* (inside a visibility test: a query of its own, summed at the end) */
@@ -7193,6 +7337,13 @@ static BOOL bg_initialize(void)
 			bgfx_copy(&white, 4), 0);
 		bg.plasma_samplers[0] = bgfx_create_uniform("plasma_occ_texture0", BGFX_UNIFORM_TYPE_SAMPLER, 1);
 		bg.plasma_samplers[1] = bgfx_create_uniform("plasma_occ_texture1", BGFX_UNIFORM_TYPE_SAMPLER, 1);
+	}
+	for (index = 0; index < NUMBER_OF_OPENSAUCE_MODEL_TEXTURES; index++)
+	{
+		char name[8];
+
+		snprintf(name, sizeof(name), "os_tex%lu", index);
+		bg.opensauce_samplers[index] = bgfx_create_uniform(name, BGFX_UNIFORM_TYPE_SAMPLER, 1);
 	}
 	{
 		struct bg_shader *vertex, *fragment;

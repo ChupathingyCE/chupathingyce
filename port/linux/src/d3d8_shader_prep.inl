@@ -427,6 +427,9 @@ static BOOL prep_start(const struct xgpu_program_key *recorded)
 #ifndef HALO_GL_ES
 	key.count_samples = 0;
 #endif
+	/* (an OpenSauce model shader's extensions: their own forms, made as
+	they are drawn, never ahead) */
+	key.opensauce_model = 0;
 	memset(&pending, 0, sizeof(pending));
 	/* (as prepare_draw draws it here: the Light effects' form only of a
 	program they light, per-pixel lighting only where it is on) */

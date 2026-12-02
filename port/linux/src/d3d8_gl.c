@@ -33,6 +33,7 @@ Conventions carried over from the Xbox:
 #include "thread_stop.h"
 #include "xgpu_tone_map.h"
 #include "modern_lighting.h"
+#include "opensauce_shader_extensions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -777,8 +778,10 @@ struct vertex_shader_object
 	unsigned char plasma_tried;
 #ifdef HALO_BGFX
 	/* as shader[], lit_shader[] and their Light effects forms, the bgfx
-	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4] */
-	void *bg_shader[8];
+	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4 + world * 8],
+	world the lit form that hands on the world position for OpenSauce's
+	shader extensions too */
+	void *bg_shader[16];
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -4903,6 +4906,31 @@ static BOOL per_pixel_lighting(void)
 		enabled = config_boolean("display.per_pixel_lighting") != 0;
 	}
 	return enabled;
+}
+
+/* an OpenSauce map's model shader extensions for the model draws until the
+next call (opensauce_shader_extensions.h): drawn by bgfx alone
+(d3d8_bgfx.inl's bg_opensauce_model), never by OpenGL */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_model;
+
+void xgpu_opensauce_model_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_model.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_model.draw = *draw;
+}
+
+int xgpu_opensauce_model_supported(void)
+{
+#ifdef HALO_BGFX
+	return xgpu_bgfx ? 1 : 0;
+#else
+	return 0;
+#endif
 }
 
 /* the vertex constant register of each of the per-pixel lighting's

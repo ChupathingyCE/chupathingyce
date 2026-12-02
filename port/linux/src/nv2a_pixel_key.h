@@ -61,6 +61,12 @@ struct nv2a_pixel_shader_key
 	alpha the coverage of the glyph's edge, the median of red, green and blue
 	at 0.5, smoothed over one pixel of the screen (XGPU_TEXT_FIELD_RANGE) */
 	unsigned char text_fields;
+	/* a model lighting program's draw lit for each pixel with an OpenSauce
+	map's model shader extensions (opensauce_shader_extensions.h): its parts
+	(_opensauce_model_*_bit), the normal maps bending the normal the lights
+	and the reflection see, the specular color map tinting the reflection and
+	the specular lighting added (model_lighting) */
+	unsigned char opensauce_model;
 };
 
 #endif
