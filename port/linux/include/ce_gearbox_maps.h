@@ -11,7 +11,7 @@ Custom Edition maps made against Halo PC's look (ce_gearbox_maps.c).
 
 /* What Halo PC drew differently from the Xbox, where some Custom Edition
 maps were made around the difference. Chimera draws as the Xbox does and
-keeps Halo PC's behaviour for the maps on its list that rely on it; so
+keeps Halo PC's behavior for the maps on its list that rely on it; so
 does this build, where it draws that part of a map at all. In Chimera's
 order (its map_hacks.hpp, ChimeraFixes) */
 enum ce_look
@@ -33,6 +33,7 @@ enum ce_look
 	_ce_look_gearbox_shader_environment_types,
 	/* HUD multitexture overlays not drawn (hud_draw.c) */
 	_ce_look_block_multitexture_overlays,
+	_ce_look_ignore_particles_secondary_map,
 
 	NUMBER_OF_CE_LOOKS
 };
@@ -52,12 +53,12 @@ enum ce_look
 finds it there (every load begins with ce_gearbox_maps_clear). A Custom
 Edition map (cache version 609) is on it by its header's name and its
 tag data header's checksum (not the map's CRC: Chimera's key), as Chimera
-finds it; or by that name without its brackets ("[h2]_lockout" as
-"h2_lockout"), as such maps are often shared renamed. */
+finds it; or by that name without its brackets ("[cex]ice_land" as
+"cexice_land"), as such maps are often shared renamed. */
 void ce_gearbox_maps_clear(void);
 void ce_gearbox_maps_select(char const *map_name, long cache_version, unsigned long tags_checksum);
 
-/* whether the map loaded relies on Halo PC's behaviour `look` (enum
+/* whether the map loaded relies on Halo PC's behavior `look` (enum
 ce_look): FALSE for any map not on the list */
 boolean ce_gearbox_map_relies_on(short look);
 #endif

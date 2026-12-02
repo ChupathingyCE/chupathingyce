@@ -6,9 +6,9 @@ by name and tag checksum, and what each relies on (ce_gearbox_maps.h).
 
 Halo PC drew a few things differently from the Xbox (c20's renderer page,
 "Gearbox regressions"), and some Custom Edition maps were made around
-that. Chimera draws as the Xbox does and keeps Halo PC's behaviour for the
+that. Chimera draws as the Xbox does and keeps Halo PC's behavior for the
 maps on its list. This build also draws as the Xbox does; it keeps Halo
-PC's behaviour for the same maps where it draws that part at all.
+PC's behavior for the same maps where it draws that part at all.
 
 The list (ce_gearbox_maps.inc, written by tools/ce_gearbox_maps.py from
 Chimera's map_hacks_config.json) and how a map is found on it are ported
@@ -68,6 +68,7 @@ static char const *const ce_look_names[NUMBER_OF_CE_LOOKS] =
 	"old_widescreen_fix",
 	"gearbox_shader_environment_types",
 	"block_multitexture_overlays",
+	"ignore_particles_secondary_map",
 };
 
 /* ---------- private code */
@@ -108,7 +109,7 @@ void ce_gearbox_maps_select(
 	unsigned long tags_checksum)
 {
 	char name[CE_GEARBOX_MAPS_NAME_SIZE];
-	char looks[256];
+	char looks[512];
 	size_t index;
 	int look;
 
