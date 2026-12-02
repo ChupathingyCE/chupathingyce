@@ -997,6 +997,37 @@ boolean lua_scripting_command(
 	return lua_chimera_api_call_allow(_lua_callback_command, command);
 }
 
+boolean lua_scripting_rcon_message(
+	char const *text)
+{
+	if (!lua_script_count)
+		return TRUE;
+	return lua_chimera_api_call_allow(_lua_callback_rcon_message, text);
+}
+
+boolean lua_scripting_precamera_wanted(
+	void)
+{
+	int index;
+
+	for (index = 0; index < lua_script_count; index++)
+	{
+		if (lua_scripts[index].loaded && lua_scripts[index].callbacks[_lua_callback_precamera].function[0])
+			return TRUE;
+	}
+	return FALSE;
+}
+
+void lua_scripting_precamera(
+	float position[3],
+	float *field_of_view,
+	float forward[3],
+	float up[3])
+{
+	if (lua_script_count)
+		lua_chimera_api_precamera(position, field_of_view, forward, up);
+}
+
 struct hs_function_definition *lua_scripting_hs_function(
 	short index)
 {
