@@ -97,8 +97,15 @@ static struct
 	unsigned long failed;
 	/* the map last loaded (bg_map_loaded, under bg_jobs.lock) */
 	char map[64];
-	/* the driver Vulkan names for the GPU it chose (bgfx_vulkan_check.inl) */
+	/* the driver Vulkan names for the GPU it chose, and that GPU's most
+	anisotropy (maxSamplerAnisotropy; 0 where it has no samplerAnisotropy,
+	and bgfx then leaves it out of its samplers), where known
+	(bgfx_vulkan_check.inl) */
 	char driver[200];
+	BOOL anisotropy_known;
+	float anisotropy;
+	/* the last settings line (bg_telemetry_settings) */
+	char settings[200];
 } bg_telemetry;
 
 /* "textures 812/4096, frame buffers ...": bgfx's handles in use (its last
@@ -5348,6 +5355,16 @@ static unsigned long bg_reset_flags(void)
 		said = TRUE;
 	}
 	bgfx_max_anisotropy = value >= 16 ? 16 : value >= 8 ? 8 : value >= 4 ? 4 : value >= 2 ? 2 : 0;
+	/* (a Vulkan GPU without it, as some phones' are: bgfx leaves it out of
+	its samplers, and the log says so once) */
+	if (bgfx_max_anisotropy && bg_telemetry.anisotropy_known && bg_telemetry.anisotropy < 2.0f)
+	{
+		static BOOL said;
+
+		if (!said)
+			platform_log("anisotropic filtering: this GPU's Vulkan has none, so off");
+		said = TRUE;
+	}
 	if (bgfx_max_anisotropy)
 		flags |= BGFX_RESET_MAXANISOTROPY;
 	return flags;
@@ -6952,6 +6969,8 @@ static BOOL bg_capture_frame(struct bg_target *back_buffer)
 	return TRUE;
 }
 
+static void bg_telemetry_settings(void);
+
 /* the start's line (debug.bgfx_telemetry): the build, the renderer and GPU,
 the driver where it is known (Vulkan's name for it; the system's version on
 the Mac, whose Metal driver comes with it), the window and how its frames
@@ -6988,6 +7007,60 @@ static void bg_telemetry_start(int width, int height)
 		present == PLATFORM_PRESENT_IMMEDIATE ? "immediate (V-Sync off)" :
 		present == PLATFORM_PRESENT_ADAPTIVE ? "adaptive (V-Sync, late frames at once)" : "V-Sync",
 		config_integer("display.max_fps"), config_boolean("display.interpolation") ? "on" : "off");
+	bg_telemetry_settings();
+}
+
+/* the settings that change what bgfx draws, as they are in effect (the
+setting where it is all bgfx was asked for, then what it got): display.
+anti_aliasing (multisampling's samples here, which bg_screen_samples may
+lower to the GPU's; FXAA in SMAA's place and no supersampling on Android, as
+d3d8_gl.c's table has it), display.anisotropic_filtering (at most the
+GPU's, where Vulkan says) and display.shadow_resolution. A line at the start
+and each minute they have changed since (bg_telemetry_frame), so that a
+tester's log shows what a setting did on their GPU */
+static void bg_telemetry_settings(void)
+{
+	char anti_alias[64], anisotropy[64], text[sizeof(bg_telemetry.settings)];
+	long shadow = 128 * halo_shadow_map_scale();
+	int mode = anti_aliasing(), level = bgfx_max_anisotropy;
+	const char *setting = anti_aliasing_values[anti_aliasing_value].name;
+
+	if (mode == _anti_aliasing_msaa)
+	{
+		int samples = bg_screen_samples();
+
+		if (samples > 1)
+			snprintf(anti_alias, sizeof(anti_alias), "%s (%dx)", setting, samples);
+		else
+			snprintf(anti_alias, sizeof(anti_alias), "%s (none here)", setting);
+	}
+	else if (mode == _anti_aliasing_fxaa || mode == _anti_aliasing_smaa)
+	{
+		int set = mode == _anti_aliasing_smaa;
+
+		snprintf(anti_alias, sizeof(anti_alias), "%s (%s%s)", setting, set ? "SMAA" : "FXAA",
+			bg.anti_alias_tried[set] && !bg.anti_alias_ready[set] ? ", whose programs did not build" : "");
+	}
+	else if (mode == _anti_aliasing_ssaa)
+		snprintf(anti_alias, sizeof(anti_alias), "%s (2x supersampling)", setting);
+	else
+		snprintf(anti_alias, sizeof(anti_alias), "%s%s", setting, strcmp(setting, "off") ? " (none here)" : "");
+	if (!level)
+		snprintf(anisotropy, sizeof(anisotropy), "off");
+	else if (!bg_telemetry.anisotropy_known)
+		snprintf(anisotropy, sizeof(anisotropy), "%dx", level);
+	else if (bg_telemetry.anisotropy < 2.0f)
+		snprintf(anisotropy, sizeof(anisotropy), "%dx asked (none: the GPU has none)", level);
+	else
+		snprintf(anisotropy, sizeof(anisotropy), "%dx (the GPU's most %.0fx)",
+			(float)level > bg_telemetry.anisotropy ? (int)bg_telemetry.anisotropy : level,
+			(double)bg_telemetry.anisotropy);
+	snprintf(text, sizeof(text), "anti-aliasing %s, anisotropic filtering %s, shadow maps %ldx%ld", anti_alias,
+		anisotropy, shadow, shadow);
+	if (!strcmp(text, bg_telemetry.settings))
+		return;
+	snprintf(bg_telemetry.settings, sizeof(bg_telemetry.settings), "%s", text);
+	platform_log("bgfx telemetry: settings: %s", text);
 }
 
 /* each frame (bg_present, after bgfx_frame): its time since the one before,
@@ -7008,6 +7081,7 @@ static void bg_telemetry_frame(double now)
 	snprintf(map, sizeof(map), "%s", *bg_telemetry.map ? bg_telemetry.map : "none yet");
 	pthread_mutex_unlock(&bg_jobs.lock);
 	bg_telemetry_counts(counts, sizeof(counts));
+	bg_telemetry_settings();
 	platform_log("bgfx telemetry: handles: %s", counts);
 	platform_log("bgfx telemetry: frames: %lu in the last %.0f s on %s, min %.2f avg %.2f p99 %.2f max %.2f ms, "
 		"%lu of %.0f ms or more", bg_telemetry.frames.count, BG_TELEMETRY_PERIOD, map, bg_telemetry.frames.min_ms,

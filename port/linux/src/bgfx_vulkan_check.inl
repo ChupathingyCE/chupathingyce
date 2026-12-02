@@ -270,6 +270,7 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 	PFN_vkEnumeratePhysicalDevices enumerate_devices;
 	PFN_vkGetPhysicalDeviceProperties device_properties;
 	PFN_vkGetPhysicalDeviceProperties2 device_properties2 = NULL;
+	PFN_vkGetPhysicalDeviceFeatures device_features;
 	PFN_vkEnumerateDeviceExtensionProperties device_extensions;
 	VkApplicationInfo application = { VK_STRUCTURE_TYPE_APPLICATION_INFO };
 	VkInstanceCreateInfo create = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
@@ -351,6 +352,7 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 		"vkGetPhysicalDeviceProperties");
 	device_extensions = (PFN_vkEnumerateDeviceExtensionProperties)get_instance_proc(instance,
 		"vkEnumerateDeviceExtensionProperties");
+	device_features = (PFN_vkGetPhysicalDeviceFeatures)get_instance_proc(instance, "vkGetPhysicalDeviceFeatures");
 	if (application.apiVersion >= VK_API_VERSION_1_1)
 		device_properties2 = (PFN_vkGetPhysicalDeviceProperties2)get_instance_proc(instance,
 			"vkGetPhysicalDeviceProperties2");
@@ -408,6 +410,17 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 			snprintf(bg_vulkan_gpu_name, sizeof(bg_vulkan_gpu_name), "%s", gpu.name);
 			snprintf(bg_telemetry.driver, sizeof(bg_telemetry.driver), "%s%s%s (version %08x)", gpu.driver,
 				*gpu.driver_info ? " " : "", gpu.driver_info, (unsigned)gpu.version);
+			/* (its anisotropy, which bgfx enables where the GPU has it:
+			display.anisotropic_filtering's log, bg_reset_flags) */
+			bg_telemetry.anisotropy_known = device_features != NULL;
+			if (device_features)
+			{
+				VkPhysicalDeviceFeatures features;
+
+				memset(&features, 0, sizeof(features));
+				device_features(devices[index], &features);
+				bg_telemetry.anisotropy = features.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 0.0f;
+			}
 			/* (bgfx's IDs are 16 bits: a Khronos vendor ID such as Mesa's
 			0x10005 lets bgfx choose, as it would) */
 			*vendor = gpu.vendor <= 0xffff ? (uint16_t)gpu.vendor : 0;
