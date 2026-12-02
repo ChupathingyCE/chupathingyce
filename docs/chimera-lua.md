@@ -69,7 +69,7 @@ anything a program can. Your own scripts get these limits:
 - A script's Lua memory is limited to 64 MB.
 - A call into a script (its first run, a callback, a timer) has to finish
   in time: 5 seconds for the first run, 1 second for anything else, and
-  all its calls between two ticks together get 100 ms (its map's load
+  all its calls in a tick's time (1/30 s) together get 20 ms (its map's load
   aside). A script that runs longer is stopped with an error, named in the
   log, and closed at the next tick.
 - A pattern match (`string.find`, `match`, `gmatch`, `gsub`) that takes

@@ -43,7 +43,7 @@ LOOPS = {
         "local n = 0\n"
         "function OnTick()\n"
         "  n = n + 1\n"
-        "  if n >= 20 then local t = os.clock() while os.clock() - t < 0.06 do end end\n"
+        "  if n >= 20 then local t = os.clock() while os.clock() - t < 0.015 do end end\n"
         "end\n"
         "set_callback('tick', 'OnTick')\n"
         "set_callback('frame', 'OnTick')\n"
@@ -80,6 +80,15 @@ LOOPS = {
         "local deep = string.rep('d/', 20) .. 'x.txt'\n"
         "console_out('quota: deep ' .. tostring(io.open(deep, 'w')))\n"
         "console_out('quota: shallow ' .. tostring(io.open('a/b/ok.txt', 'w') ~= nil))\n"
+    ),
+    "c_loops.lua": (
+        "clua_version = 2.056\n"
+        "console_out('c_loops: move ' .. tostring(pcall(table.move, {}, 1, math.maxinteger - 1, 1, {})))\n"
+        "console_out('c_loops: rep ' .. tostring(string.rep('', 1e18, '') == ''))\n"
+        "local big = setmetatable({}, {__len = function() return 1 << 40 end})\n"
+        "console_out('c_loops: insert ' .. tostring(pcall(table.insert, big, 1, 'x')))\n"
+        "console_out('c_loops: remove ' .. tostring(pcall(table.remove, big, 1)))\n"
+        "console_out('c_loops: sort ' .. tostring(pcall(table.sort, big)))\n"
     ),
     "z_alive.lua": (
         "clua_version = 2.056\n"
@@ -179,10 +188,13 @@ def main():
     log, ticks = play(arguments.binary, arguments.maps, work, "loops", LOOPS, {})
     check(ticks == TICKS, f"loops: the game played all {TICKS} ticks ({ticks})")
     check("loop_load.lua: ran for more than 5000 ms at once: stopped" in log, "loops: a script that never loads is stopped")
-    check("loop_tick.lua: used more than 100 ms between two ticks: stopped" in log or
+    check("loop_tick.lua: used more than 20 ms in a tick: stopped" in log or
         "loop_tick.lua: ran for more than 1000 ms at once: stopped" in log, "loops: a tick callback that never returns is stopped")
-    check("loop_budget.lua: used more than 100 ms between two ticks: stopped" in log,
-        "loops: a script that takes 60 ms a call, several calls a tick, is stopped by the tick's budget")
+    check("loop_budget.lua: used more than 20 ms in a tick: stopped" in log,
+        "loops: a script that takes 15 ms a call, several calls a tick, is stopped by the tick's budget")
+    check("c_loops: move false" in log and "c_loops: rep true" in log and "c_loops: insert false" in log and
+        "c_loops: sort false" in log and "c_loops: remove false" in log,
+        "c loops: table.move, insert, remove and sort past 2^24 refused; rep of empty is quick")
     check("gc: setmetatable false" in log, "gc: a metatable with __gc is refused")
     check("gc: collected" in log, "gc: a __gc added later is never called")
     check("gc: later false" in log, "gc: nor is that metatable taken again")

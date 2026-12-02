@@ -119,7 +119,9 @@ first run, and any other call; checked every so many of its instructions */
 #define LUA_CALL_TIME_LIMIT 1000u
 /* ... and all its calls between two ticks (callbacks, frames, timers),
 but its map's load */
-#define LUA_TICK_TIME_BUDGET 100u
+#define LUA_TICK_TIME_BUDGET 20u
+/* (a tick's time, at 30 a second: the budget's) */
+#define LUA_TICK_MILLISECONDS 33u
 #define LUA_HOOK_INSTRUCTIONS 10000
 /* the objects a script may pose between two ticks (lua_scripting_object_posed) */
 #define LUA_MAXIMUM_POSED_OBJECTS 16
@@ -532,6 +534,17 @@ int lua_script_pcall(
 		lua_pushstring(state, "stopped");
 		return LUA_ERRRUN;
 	}
+	/* (a new tick's worth of time, a new budget, ticks or not: a paused
+	game's frames too; what the last took, for the log when it closes) */
+	if (outermost && budgeted && (unsigned long)(started - script->window_start) >= LUA_TICK_MILLISECONDS)
+	{
+		if (script->tick_spent > script->tick_peak)
+			script->tick_peak = script->tick_spent;
+		script->time_spent += script->tick_spent;
+		script->ticks++;
+		script->tick_spent = 0;
+		script->window_start = started;
+	}
 	if (outermost)
 	{
 		limit = script->loaded ? LUA_CALL_TIME_LIMIT : LUA_LOAD_TIME_LIMIT;
@@ -560,7 +573,7 @@ int lua_script_pcall(
 		snprintf(key, sizeof(key), "stopped %s", script->name);
 		if (by_budget)
 		{
-			lua_log_once(key, "%s: used more than %u ms between two ticks: stopped, and closed at the next tick",
+			lua_log_once(key, "%s: used more than %u ms in a tick: stopped, and closed at the next tick",
 				script->name, LUA_TICK_TIME_BUDGET);
 		}
 		else
@@ -1183,7 +1196,9 @@ static void lua_close_kind(
 		if (kind == number_of_lua_script_kinds ? lua_scripts[index].stopped :
 			(int)lua_scripts[index].kind == kind)
 		{
-			lua_log("%s: closed", lua_scripts[index].name);
+			lua_log("%s: closed (its calls took %u ms over %u ticks' time, at most %u ms in one)", lua_scripts[index].name,
+				(unsigned int)lua_scripts[index].time_spent, (unsigned int)lua_scripts[index].ticks,
+				(unsigned int)lua_scripts[index].tick_peak);
 			lua_script_close(&lua_scripts[index]);
 			continue;
 		}
@@ -1578,9 +1593,7 @@ void lua_scripting_pretick(
 	lua_posed_object_count = 0;
 	if (!lua_script_count)
 		return;
-	/* (a new tick's budget: lua_script_pcall) */
-	for (index = 0; index < lua_script_count; index++)
-		lua_scripts[index].tick_spent = 0;
+
 	/* (scripts that ran too long: lua_script_pcall) */
 	for (index = 0, stopped = 0; index < lua_script_count; index++)
 		stopped |= lua_scripts[index].stopped;
