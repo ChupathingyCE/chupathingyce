@@ -3,8 +3,8 @@ LOBBY_LAYOUT_TEST.C
 
 Tests of the game lobby's layout (port/linux/src/lobby_layout.c): at every
 screen shape (4:3, 16:10, 16:9, 21:9) and with 1, 2, 8, 16, 32 and 128
-players, in a team game or not, every piece stays inside the screen and
-apart from the others, the rows stay in their columns, a name has room,
+players, in a team game or not, every piece stays inside the screen (the
+list, card and menu inside its middle 640) and apart from the others, the rows stay in their columns, a name has room,
 the selected row stays in view and the scroll moves only when it must.
 tools/test_lobby_layout.py runs them.
 
@@ -57,9 +57,11 @@ static void check_layout(float width, int players, int teams, int menu_rows, int
 	screen.y = 0;
 	screen.width = width;
 	screen.height = LOBBY_LAYOUT_HEIGHT;
-	content.x = screen.x;
+	/* (the list, the card, the facts and the menu in the middle 640, as the
+	other menus are, at every width: #1353) */
+	content.x = 0;
 	content.y = LOBBY_LAYOUT_BAND_BOTTOM;
-	content.width = width;
+	content.width = 640;
 	content.height = LOBBY_LAYOUT_BAR_TOP - LOBBY_LAYOUT_BAND_BOTTOM;
 	CHECK(lobby_rect_inside(layout.band, screen) && lobby_rect_inside(layout.bar, screen), "the band or bar is off screen");
 	CHECK(layout.bar.y + layout.bar.height == LOBBY_LAYOUT_HEIGHT, "the bar stops short of the bottom");
