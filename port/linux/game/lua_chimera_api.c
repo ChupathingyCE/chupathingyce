@@ -1081,6 +1081,7 @@ void lua_chimera_api_register(
 	lua_register(state, "get_dynamic_player", lua_get_dynamic_player);
 	lua_register(state, "spawn_object", lua_spawn_object);
 	lua_register(state, "delete_object", lua_delete_object);
+	lua_register(state, "draw_text", lua_chimera_draw_text);
 	lua_register(state, "ticks", lua_ticks);
 	lua_register(state, "tick_rate", lua_tick_rate);
 	lua_register(state, "get_global", lua_get_global);
