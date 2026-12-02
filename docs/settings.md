@@ -302,7 +302,8 @@ On Windows and Linux, `"bgfx-gl"` tries bgfx with its own OpenGL backend
 instead of Vulkan. It needs OpenGL 4.3. It's only in `config.toml` for now,
 while we test it.
 
-If bgfx or Direct3D 11 can't start, the game uses OpenGL and says so in
+If bgfx or Direct3D 11 can't start, on Windows and Linux the game tries
+bgfx's own OpenGL next, then the OpenGL renderer, and says so in
 `logs/debug.txt`. The line `renderer=` in `debug.txt` says what drew the
 game, and the line starting `bgfx:` names the backend and the graphics card.
 Your setting stays as it is, so the next start tries bgfx again.
@@ -321,9 +322,9 @@ reason. To try Vulkan anyway, set `vulkan_blocklist = false` under
 
 On Windows, when Vulkan can't start, is skipped, or closed or hung the last
 time before its first map was drawn, the game tries Direct3D 11 for that
-start, then OpenGL. If Direct3D 11 closed or hung the last time it stood in
-for Vulkan, the next start goes straight to OpenGL. Picking DIRECT3D 11
-yourself still falls back to OpenGL only.
+start, then bgfx's OpenGL, then OpenGL. If Direct3D 11 closed or hung the
+last time it stood in for Vulkan, the next start goes straight to OpenGL.
+Picking DIRECT3D 11 yourself falls back to bgfx's OpenGL, then OpenGL.
 
 If the game shows a blank screen or closes right away on bgfx, go back to
 OpenGL. See [Help](help.md#blank-screen-or-a-crash-at-start).
