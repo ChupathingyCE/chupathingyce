@@ -250,7 +250,7 @@ def build(cc, kind, directory):
 	(source / "SDL3/SDL.h").write_text(STUB_SDL)
 	program = directory / f"port_config_test_{kind}"
 	subprocess.run([cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_DARWIN_C_SOURCE", "-Wall", "-Werror", "-g",
-		*DEFINES[kind], "-I", str(source), "-I", str(ROOT / "port/third_party/tomlc17"),
+		"-DHALO_PORT_CONFIG_TEST", *DEFINES[kind], "-I", str(source), "-I", str(ROOT / "port/third_party/tomlc17"),
 		str(source / "port_config.c"), str(ROOT / "tools/tests/port_config_test.c"),
 		str(ROOT / "port/third_party/tomlc17/tomlc17.c"), "-lpthread", "-o", str(program)],
 		check=True)
