@@ -1371,18 +1371,18 @@ static void observer_blend(
 	result->field_of_view = lerp(a->field_of_view, b->field_of_view, t);
 }
 
-/* A cut the game makes (camera_scripting.c): a camera point set with no
-transition, a camera animation started, the scripted camera turned on or off
-or put in a unit's eyes. The camera is not blended across it, however near
-the two shots are: a cut to a shot a world unit away, or a quarter turn
-round, was drawn as a quick whip (the a10 opening has four). Taken by each
-local player's camera at its next snapshot. */
-void render_interpolation_camera_cut(void)
+/* A cut a script's camera command makes (camera_scripting.c,
+scripted_camera_mark_cut): a camera point set with no transition, a camera
+animation started, the scripted camera turned on or off or put in a unit's
+eyes, each with no transition still running. The camera is not blended
+across it, however near the two shots are: a cut to a shot a world unit
+away, or a quarter turn round, was drawn as a quick whip (the a10 opening
+has four). Taken by the local player's camera at its next snapshot. */
+void render_interpolation_camera_cut(
+	short local_player_index)
 {
-	short index;
-
-	for (index = 0; index < MAXIMUM_LOCAL_PLAYERS; index++)
-		camera_cuts_pending[index] = TRUE;
+	if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+		camera_cuts_pending[local_player_index] = TRUE;
 }
 
 /* a cut between two of the observer's results (so written that a position
@@ -1738,8 +1738,9 @@ static struct observer_result const *render_interpolation_blended_camera(
 			camera->blended.position.x += drawn[0].position.x - nodes[0].position.x;
 			camera->blended.position.y += drawn[0].position.y - nodes[0].position.y;
 			camera->blended.position.z += drawn[0].position.z - nodes[0].position.z;
-			/* (the snapshots start again after) */
+			/* (the snapshots start again after, a cut or not) */
 			camera->valid = FALSE;
+			camera_cuts_pending[local_player_index] = FALSE;
 			return &camera->blended;
 		}
 	}

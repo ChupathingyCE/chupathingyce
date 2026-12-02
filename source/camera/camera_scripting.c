@@ -40,6 +40,7 @@ symbols in this file:
 
 #include "camera_scripting.h"
 #include "director.h"
+#include "observer.h" /* port: (scripted_camera_mark_cut) */
 
 #include "cseries/cseries.h"
 #include "cseries/errors.h"
@@ -50,6 +51,7 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
+#include "game/players.h" /* port: (scripted_camera_mark_cut) */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 #include "opensauce_survey.h" /* port: port/linux/game/opensauce_survey.c */
@@ -178,10 +180,6 @@ static struct scripted_camera_globals camera_script_globals =
 void scripted_camera_enable(
 	boolean enabled)
 {
-	/* port: the view cut to or from the scripted camera, for the frames
-	between ticks (render_interpolation.c) */
-	if (enabled != camera_script_globals.enabled)
-		render_interpolation_camera_cut();
 	camera_script_globals.enabled = enabled;
 	camera_script_globals.first_update = TRUE;
 	return;
@@ -218,8 +216,6 @@ void scripted_camera_set_animation(
 					camera_script_globals.field_of_view = 1.22173047f;
 					camera_script_globals.timer =
 						(real)(animation->frame_count / TICKS_PER_SECOND);
-					/* port: a cut to the animation's first frame */
-					render_interpolation_camera_cut();
 					break;
 				}
 
@@ -238,8 +234,6 @@ void scripted_camera_set_first_person(
 	{
 		camera_script_globals.mode = _camera_script_mode_first_person;
 		camera_script_globals.first_update = TRUE;
-		/* port: a cut to the unit's eyes */
-		render_interpolation_camera_cut();
 		camera_script_globals.relative_object_index = unit_index;
 	}
 	else
@@ -323,10 +317,6 @@ void scripted_camera_set(
 	}
 	camera_script_globals.relative_object_index = relative_object_index;
 	camera_script_globals.timer = (real)camera_time;
-	/* port: a camera point with no transition is a cut, for the frames
-	between ticks (render_interpolation.c) */
-	if (camera_time <= 0)
-		render_interpolation_camera_cut();
 
 	director_update(0.f);
 	observer_update(0.0001f);
@@ -361,9 +351,6 @@ void scripted_camera_set_camera_point_relative(
 	camera_script_globals.timer =
 		(real)((short)transition_time / TICKS_PER_SECOND);
 	camera_script_globals.relative_object_index = relative_object_index;
-	/* port: (as scripted_camera_set) */
-	if (!(camera_script_globals.timer > 0.f))
-		render_interpolation_camera_cut();
 
 	director_update(0.f);
 	observer_update(0.0001f);
@@ -403,6 +390,114 @@ short scripted_camera_time(
 	void)
 {
 	return (short)(camera_script_globals.timer * 30.f);
+}
+
+/* port: the cuts a script's camera commands make, marked for the frames
+drawn between ticks (render_interpolation.c, render_interpolation_camera_cut):
+the camera is not blended across them, however near the two shots are (the
+a10 opening has four cuts a world unit or a quarter turn apart, drawn as
+quick whips). Only the scripts' commands mark cuts, at their entry points
+(hs.c): a co-op client puts the host's camera in the scripted camera with
+scripted_camera_set_camera_point_relative every tick, as the editor's camera
+does, and neither is a cut.
+
+A command is a cut only when the observer takes it at once.
+observer_update_command keeps a transition still running for a command that
+does not force its time: a camera point relative to an object (its focus),
+a unit's eyes, and the player's own camera after camera_control false all
+finish the running transition first. The scripted camera's other commands
+force their time. Each local player whose observer has no transition
+running is marked. */
+static void scripted_camera_mark_cut(
+	boolean when_settled)
+{
+	short local_player_index;
+
+	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+	{
+		if (local_player_get_player_index(local_player_index) != NONE &&
+			(!when_settled || observer_command_has_finished(local_player_index)))
+		{
+			render_interpolation_camera_cut(local_player_index);
+		}
+	}
+
+	return;
+}
+
+/* camera_control */
+void scripted_camera_control_from_script(
+	boolean scripted)
+{
+	boolean was_scripted = camera_script_globals.enabled;
+
+	director_script_camera(scripted);
+	/* (the scripted camera's first command, if it has no transition of its
+	own; the player's camera after it once its transition has finished: the
+	observer has not taken either yet) */
+	if (scripted && !was_scripted && camera_script_globals.enabled && !(camera_script_globals.timer > 0.f))
+		scripted_camera_mark_cut(FALSE);
+	else if (!scripted && was_scripted && !camera_script_globals.enabled)
+		scripted_camera_mark_cut(TRUE);
+
+	return;
+}
+
+/* camera_set and camera_set_relative: the observer has taken the command
+(scripted_camera_set's observer_update), its time kept if still running */
+void scripted_camera_set_from_script(
+	short camera_point_index,
+	word transition_time,
+	long relative_object_index)
+{
+	scripted_camera_set(camera_point_index, transition_time, relative_object_index);
+	if (camera_script_globals.enabled)
+		scripted_camera_mark_cut(TRUE);
+
+	return;
+}
+
+void scripted_camera_set_absolute_from_script(
+	short camera_point_index,
+	word transition_time)
+{
+	scripted_camera_set_from_script(camera_point_index, transition_time, NONE);
+	return;
+}
+
+/* camera_set_animation: its first frame at once (an animation that was not
+found changes nothing) */
+void scripted_camera_set_animation_from_script(
+	long animation_graph_index,
+	char const *animation_name)
+{
+	boolean first_update = camera_script_globals.first_update;
+
+	camera_script_globals.first_update = FALSE;
+	scripted_camera_set_animation(animation_graph_index, animation_name);
+	if (camera_script_globals.first_update)
+	{
+		if (camera_script_globals.enabled)
+			scripted_camera_mark_cut(FALSE);
+	}
+	else
+	{
+		camera_script_globals.first_update = first_update;
+	}
+
+	return;
+}
+
+/* camera_set_first_person: the unit's eyes, if no transition is still
+running (the observer has not taken the command yet) */
+void scripted_camera_set_first_person_from_script(
+	long unit_index)
+{
+	scripted_camera_set_first_person(unit_index);
+	if (unit_index != NONE && camera_script_globals.enabled)
+		scripted_camera_mark_cut(TRUE);
+
+	return;
 }
 
 #if defined(HALO_PORT_FRAMES_BETWEEN_TICKS) && !defined(HALO_CONSOLE_VIEW_INTERPOLATION)
