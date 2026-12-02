@@ -448,6 +448,11 @@ static struct
 	BOOL overlay_medals_ready;
 	int overlay_picture_serial, overlay_plasma_serial;
 	BOOL overlay_failed;
+	/* the atlas's rows not yet in its texture: ui_overlay.c's dirty rows
+	of every frame since the last upload, kept through a frame the overlay
+	did not draw (a busy frame left too few vertices), and the whole atlas
+	once its texture is new (#825) */
+	int overlay_dirty_top, overlay_dirty_bottom;
 
 	/* vertices converted once and kept on the GPU (bg_vertex_cache_get) */
 	struct bg_vertex_entry *vertex_buckets[BG_VERTEX_BUCKETS];
@@ -5564,6 +5569,9 @@ static BOOL bg_overlay_prepare(int atlas_size, const unsigned char *icons, int i
 	bgfx_vertex_layout_end(&bg.overlay_layout);
 	bg.overlay_atlas = bgfx_create_texture_2d((uint16_t)atlas_size, (uint16_t)atlas_size, false, 1,
 		BGFX_TEXTURE_FORMAT_R8, BGFX_TEXTURE_NONE, NULL, 0);
+	/* (a new texture's texels are undefined: all of the atlas goes up) */
+	bg.overlay_dirty_top = 0;
+	bg.overlay_dirty_bottom = atlas_size;
 	/* (the icons, a layer each, premultiplied, with smaller levels for
 	small prompts) */
 	bg.overlay_icons = bgfx_create_texture_2d((uint16_t)icon_size, (uint16_t)icon_size, true, (uint16_t)icon_count,
@@ -5636,15 +5644,38 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 	bgfx_transient_vertex_buffer_t buffer;
 	float scale[4];
 
+	/* (the rows ui_overlay.c wrote this frame, kept until they go up: it
+	forgets them once this returns, drawn or not, and a glyph never sent
+	drew whatever its texels held before, lines and boxes beside the
+	letters, #825) */
+	if (dirty_bottom > dirty_top)
+	{
+		if (bg.overlay_dirty_bottom <= bg.overlay_dirty_top)
+		{
+			bg.overlay_dirty_top = dirty_top;
+			bg.overlay_dirty_bottom = dirty_bottom;
+		}
+		else
+		{
+			if (dirty_top < bg.overlay_dirty_top)
+				bg.overlay_dirty_top = dirty_top;
+			if (dirty_bottom > bg.overlay_dirty_bottom)
+				bg.overlay_dirty_bottom = dirty_bottom;
+		}
+	}
 	if (!bg.ready || !count || !atlas || !bg_overlay_prepare(atlas_size, icons, icon_size, icon_count) ||
 		vertex_bytes != (int)bg.overlay_layout.stride ||
 		bgfx_get_avail_transient_vertex_buffer((uint32_t)count, &bg.overlay_layout) < (uint32_t)count)
 		return bg.overlay_medals_ready;
-	if (dirty_bottom > dirty_top)
-		bgfx_update_texture_2d(bg.overlay_atlas, 0, 0, 0, (uint16_t)dirty_top, (uint16_t)atlas_size,
-			(uint16_t)(dirty_bottom - dirty_top),
-			bgfx_copy(atlas + (size_t)dirty_top * atlas_size, (uint32_t)((dirty_bottom - dirty_top) * atlas_size)),
+	if (bg.overlay_dirty_bottom > bg.overlay_dirty_top)
+	{
+		bgfx_update_texture_2d(bg.overlay_atlas, 0, 0, 0, (uint16_t)bg.overlay_dirty_top, (uint16_t)atlas_size,
+			(uint16_t)(bg.overlay_dirty_bottom - bg.overlay_dirty_top),
+			bgfx_copy(atlas + (size_t)bg.overlay_dirty_top * atlas_size,
+				(uint32_t)((bg.overlay_dirty_bottom - bg.overlay_dirty_top) * atlas_size)),
 			UINT16_MAX);
+		bg.overlay_dirty_top = bg.overlay_dirty_bottom = 0;
+	}
 	if (picture && picture_serial != bg.overlay_picture_serial)
 	{
 		bg_overlay_replace(&bg.overlay_picture, bgfx_create_texture_2d((uint16_t)picture_width,
