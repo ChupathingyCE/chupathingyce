@@ -16,8 +16,7 @@ each present:
   frame has the same draws, moved about;
 - picture: the frame's pixels as drawn (a renderer that can read them back).
 
-Only arithmetic here, no renderer or game state, so that a test can build
-it on its own (port/linux/tests/draw_hash_test.c). From Lord BirchWood's
+Only arithmetic here, no renderer or game state. From Lord BirchWood's
 Vita port (its null renderer's draw hash), his code, with his permission.
 */
 
