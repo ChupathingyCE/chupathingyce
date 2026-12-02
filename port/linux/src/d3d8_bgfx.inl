@@ -254,6 +254,15 @@ with another): past them, the least used is converted again (game issue
 #1801: SPV3's b30 swapped two of them each frame, which the rewrite count
 took for a range the game keeps writing, and streamed its whole level) */
 #define BG_VERTEX_VARIANTS 4
+/* a texture, program or the overlay bgfx could not make (out of handles)
+is made again after this many frames, rather than left out for the rest of
+the session (game issue #2028: models and the HUD gone after a long session
+on Metal) */
+#define BG_RETRY_FRAMES 120
+/* when a map loads, the textures not drawn in this many frames are let go:
+the last map's (their pixels are the new map's now). Kept, they used up
+bgfx's 4096 textures after ten or so levels in one session (#2028) */
+#define BG_TEXTURE_KEPT_FRAMES 60
 /* Metal's uniform space a frame (bgfx built with 32 MB), less a margin:
 draws past it are skipped rather than overrun it */
 #define BG_UNIFORM_BUDGET ((32UL << 20) - (1UL << 20))
@@ -390,6 +399,9 @@ struct bg_program
 	struct bg_program *next;
 	struct bg_shader *vertex, *fragment;
 	bgfx_program_handle_t program;
+	/* the frame it is made again from, when bgfx could not make it (out of
+	programs: bg_program_entry) */
+	unsigned long retry_frame;
 #ifdef HALO_SHADER_PREP
 	/* the map whose shader key list has it (d3d8_shader_prep.inl) */
 	unsigned long noted;
@@ -414,6 +426,9 @@ struct bg_texture
 	of its settings' changes */
 	long override;
 	unsigned long override_settings;
+	/* the frame it is made again from, when bgfx could not make it (out of
+	textures, game issue #2028: never given up on for the session) */
+	unsigned long retry_frame;
 };
 
 /* a render target: a surface's address, its size and kind, at a scale */
@@ -585,7 +600,9 @@ static struct
 	bgfx_uniform_handle_t overlay_uniforms[5], overlay_samplers[5];
 	BOOL overlay_medals_ready;
 	int overlay_picture_serial, overlay_plasma_serial;
-	BOOL overlay_failed;
+	BOOL overlay_failed, overlay_uniforms_made;
+	/* the frame it is made again from after it failed (#2028) */
+	unsigned long overlay_retry_frame;
 
 	/* vertices converted once and kept on the GPU (bg_vertex_cache_get) */
 	struct bg_vertex_entry *vertex_buckets[BG_VERTEX_BUCKETS];
@@ -2240,6 +2257,8 @@ static void bg_pipelines_frame_end(void)
 the Vulkan start note's frames are counted from it (bg_frame_out) */
 static BOOL bg_map_seen;
 
+static void bg_texture_cache_trim(void);
+
 /* the current map's listed programs, a few a frame (bg_present): their
 shaders read from the cache folder (missing ones are left for the draws) */
 static void bg_warm(void)
@@ -2257,6 +2276,8 @@ static void bg_warm(void)
 		bg_jobs.warm_pending = FALSE;
 		pthread_mutex_unlock(&bg_jobs.lock);
 		bg_map_seen = TRUE;
+		/* (the last map's textures: #2028) */
+		bg_texture_cache_trim();
 		/* (the last map's pipelines: its name is still bg_jobs.map) */
 		bg_pipelines_log(bg_jobs.map);
 		/* the list of the map now loaded */
@@ -2396,12 +2417,21 @@ static struct bg_program *bg_program_entry(struct bg_shader *vertex, struct bg_s
 	for (entry = *bucket; entry; entry = entry->next)
 	{
 		if (entry->vertex == vertex && entry->fragment == fragment)
+		{
+			/* (not made: made again now and then, #2028) */
+			if (!BGFX_HANDLE_IS_VALID(entry->program) && bg.frame >= entry->retry_frame)
+			{
+				entry->program = bgfx_create_program(vertex->shader, fragment->shader, false);
+				entry->retry_frame = bg.frame + BG_RETRY_FRAMES;
+			}
 			return entry;
+		}
 	}
 	entry = calloc(1, sizeof(*entry));
 	entry->vertex = vertex;
 	entry->fragment = fragment;
 	entry->program = bgfx_create_program(vertex->shader, fragment->shader, false);
+	entry->retry_frame = bg.frame + BG_RETRY_FRAMES;
 	bg.account.programs++;
 	entry->next = *bucket;
 	*bucket = entry;
@@ -3274,10 +3304,15 @@ static void bg_texture_upload(struct bg_texture *entry, const unsigned char *bas
 				FALSE, 1, format, BGFX_TEXTURE_NONE | BGFX_SAMPLER_NONE, NULL, 0);
 		if (!BGFX_HANDLE_IS_VALID(entry->texture))
 		{
-			platform_log("bgfx: a %lux%lu texture cannot be made", description->width, description->height);
-			entry->failed = TRUE;
+			if (!entry->retry_frame)
+				platform_log("bgfx: a %lux%lu texture cannot be made; tried again in a moment", description->width,
+					description->height);
+			/* (uploaded again at the retry: bg_texture_get) */
+			entry->retry_frame = bg.frame + BG_RETRY_FRAMES;
+			entry->generation = 0;
 			return;
 		}
+		entry->retry_frame = 0;
 		entry->created = TRUE;
 		entry->unpacked = unpacked;
 		entry->mipmapped = levels > 1;
@@ -3471,7 +3506,7 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 		bg.textures[bucket] = entry;
 	}
 	*description = entry->description;
-	if (entry->failed || !entry->size)
+	if (entry->failed || !entry->size || (entry->retry_frame && bg.frame < entry->retry_frame))
 		return FALSE;
 	generation = memory_watch_generation(entry->address, entry->size);
 	if (!entry->generation || generation > entry->generation || entry->override_settings != hud_hires_settings())
@@ -3527,6 +3562,38 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 	*handle = entry->texture;
 	*mipmapped = entry->mipmapped;
 	return TRUE;
+}
+
+/* the textures not drawn in the last BG_TEXTURE_KEPT_FRAMES let go (a map
+loaded: bg_warm); one drawn again is made again from its pixels */
+static void bg_texture_cache_trim(void)
+{
+	unsigned long bucket, freed = 0;
+
+	for (bucket = 0; bucket < BG_TEXTURE_BUCKETS; bucket++)
+	{
+		struct bg_texture **link = &bg.textures[bucket];
+
+		while (*link)
+		{
+			struct bg_texture *entry = *link;
+
+			if (bg.frame - entry->used_frame <= BG_TEXTURE_KEPT_FRAMES)
+			{
+				link = &entry->next;
+				continue;
+			}
+			*link = entry->next;
+			if (entry->created)
+			{
+				bgfx_destroy_texture(entry->texture);
+				freed++;
+			}
+			free(entry);
+		}
+	}
+	if (freed && bg_telemetry.on)
+		platform_log("bgfx telemetry: %lu textures of the last map let go", freed);
 }
 
 /* flat: a 2D texture (not a cube or 3D one), the only kind given the
@@ -5866,19 +5933,29 @@ static BOOL bg_overlay_prepare(int atlas_size, const unsigned char *icons, int i
 	static const char *const samplers[5] = { "atlas", "icons", "picture", "plasma", "medals" };
 	int index;
 
-	if (BGFX_HANDLE_IS_VALID(bg.overlay) || bg.overlay_failed)
-		return !bg.overlay_failed;
+	if (BGFX_HANDLE_IS_VALID(bg.overlay))
+		return TRUE;
+	/* (one that failed is tried again a little later, not given up on for
+	the session: #2028) */
+	if (bg.overlay_failed && bg.frame < bg.overlay_retry_frame)
+		return FALSE;
 	bg.overlay_failed = TRUE;
+	bg.overlay_retry_frame = bg.frame + BG_RETRY_FRAMES;
 	bg.overlay_atlas = bg.overlay_icons = bg.overlay_picture = bg.overlay_plasma = bg.overlay_medals =
 		(bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
-	/* (its uniforms before its shaders, which Vulkan's finds them by) */
-	bg.overlay_uniforms[0] = bgfx_create_uniform("scale_v4", BGFX_UNIFORM_TYPE_VEC4, 1);
-	bg.overlay_uniforms[1] = bgfx_create_uniform("cutouts", BGFX_UNIFORM_TYPE_VEC4, 4);
-	bg.overlay_uniforms[2] = bgfx_create_uniform("plasma_shift", BGFX_UNIFORM_TYPE_VEC4, 1);
-	bg.overlay_uniforms[3] = bgfx_create_uniform("plasma_thread", BGFX_UNIFORM_TYPE_VEC4, 1);
-	bg.overlay_uniforms[4] = bgfx_create_uniform("cellwall_parameters", BGFX_UNIFORM_TYPE_VEC4, 3);
-	for (index = 0; index < 5; index++)
-		bg.overlay_samplers[index] = bgfx_create_uniform(samplers[index], BGFX_UNIFORM_TYPE_SAMPLER, 1);
+	/* (its uniforms before its shaders, which Vulkan's finds them by; made
+	once, the retries keep them) */
+	if (!bg.overlay_uniforms_made)
+	{
+		bg.overlay_uniforms[0] = bgfx_create_uniform("scale_v4", BGFX_UNIFORM_TYPE_VEC4, 1);
+		bg.overlay_uniforms[1] = bgfx_create_uniform("cutouts", BGFX_UNIFORM_TYPE_VEC4, 4);
+		bg.overlay_uniforms[2] = bgfx_create_uniform("plasma_shift", BGFX_UNIFORM_TYPE_VEC4, 1);
+		bg.overlay_uniforms[3] = bgfx_create_uniform("plasma_thread", BGFX_UNIFORM_TYPE_VEC4, 1);
+		bg.overlay_uniforms[4] = bgfx_create_uniform("cellwall_parameters", BGFX_UNIFORM_TYPE_VEC4, 3);
+		for (index = 0; index < 5; index++)
+			bg.overlay_samplers[index] = bgfx_create_uniform(samplers[index], BGFX_UNIFORM_TYPE_SAMPLER, 1);
+		bg.overlay_uniforms_made = TRUE;
+	}
 	vertex = bg_shader_get(bg_overlay_vertex_source, FALSE, 0, "overlay vertex", TRUE);
 	fragment = bg_shader_get(bg_overlay_fragment_source, TRUE, 0, "overlay pixel", TRUE);
 	if (vertex->failed || fragment->failed)
@@ -5902,7 +5979,7 @@ static BOOL bg_overlay_prepare(int atlas_size, const unsigned char *icons, int i
 	if (!BGFX_HANDLE_IS_VALID(bg.overlay) || !BGFX_HANDLE_IS_VALID(bg.overlay_atlas) ||
 		!BGFX_HANDLE_IS_VALID(bg.overlay_icons))
 	{
-		platform_log("bgfx: the overlay's textures cannot be made, so it is not drawn");
+		platform_log("bgfx: the overlay's textures cannot be made; tried again in a moment");
 		bg_overlay_release();
 		return FALSE;
 	}
@@ -5948,7 +6025,7 @@ static BOOL bg_overlay_prepare(int atlas_size, const unsigned char *icons, int i
 		if (!BGFX_HANDLE_IS_VALID(bg.overlay_picture) || !BGFX_HANDLE_IS_VALID(bg.overlay_plasma) ||
 			!BGFX_HANDLE_IS_VALID(bg.overlay_medals))
 		{
-			platform_log("bgfx: the overlay's textures cannot be made, so it is not drawn");
+			platform_log("bgfx: the overlay's textures cannot be made; tried again in a moment");
 			bg_overlay_release();
 			return FALSE;
 		}
