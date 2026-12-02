@@ -253,6 +253,42 @@ static int lua_console_out(
 	return 0;
 }
 
+/* a sandboxed script's (a map's own) HUD lines in a second at most, so that
+it can't push the game's own lines (kills, flags) off the HUD */
+#define LUA_SANDBOX_HUD_LINES_PER_SECOND 4
+
+/* each script's HUD lines this second (lua_hud_message) */
+static struct
+{
+	long second;
+	short lines;
+} lua_hud_message_rate[LUA_MAXIMUM_SCRIPTS];
+
+/* TRUE when a sandboxed script may print another HUD line this second */
+static boolean lua_hud_message_allowed(
+	lua_State *state)
+{
+	struct lua_script *script = lua_script_from_state(state);
+	long slot = (long)(script - lua_scripts);
+	long second = game_time_get() / TICKS_PER_SECOND;
+
+	if (!script->sandbox || slot < 0 || slot >= LUA_MAXIMUM_SCRIPTS)
+		return TRUE;
+	if (lua_hud_message_rate[slot].second != second)
+	{
+		lua_hud_message_rate[slot].second = second;
+		lua_hud_message_rate[slot].lines = 0;
+	}
+	if (lua_hud_message_rate[slot].lines >= LUA_SANDBOX_HUD_LINES_PER_SECOND)
+	{
+		lua_log_once("sandbox hud_message", "%s: hud_message: more than %d lines a second from a map's script; "
+			"the rest are not shown", script->name, LUA_SANDBOX_HUD_LINES_PER_SECOND);
+		return FALSE;
+	}
+	lua_hud_message_rate[slot].lines++;
+	return TRUE;
+}
+
 /* hud_message(message): a line in the HUD's messages, where the game's own
 go (hud_print_message), the first local player's as Chimera's is (its
 hud_output_raw, output.cpp): the message's bytes as characters, the line as
@@ -260,7 +296,7 @@ long as the HUD's keeps. Chimera's lua_game.cpp, by JerryBrick */
 static int lua_hud_message(
 	lua_State *state)
 {
-	wchar_t text[256];
+	wchar_t text[HUD_MESSAGE_MAXIMUM_LENGTH + 1];
 	char const *message;
 	short local_player_index;
 	long index;
@@ -271,7 +307,7 @@ static int lua_hud_message(
 	for (index = 0; message[index] && index < (long)NUMBEROF(text) - 1; index++)
 		text[index] = (wchar_t)(unsigned char)message[index];
 	text[index] = 0;
-	if (!game_time_initialized())
+	if (!game_time_initialized() || !lua_hud_message_allowed(state))
 		return 0;
 	local_player_index = local_player_get_next(NONE);
 	if (local_player_index != NONE)
