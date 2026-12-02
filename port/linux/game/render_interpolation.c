@@ -214,6 +214,9 @@ struct interpolated_camera
 	boolean cut_to_previous;
 	boolean cut_to_latest;
 	real speed;
+	/* the game cut the camera between the latest two snapshots
+	(render_interpolation_camera_cut) */
+	boolean marked_cut;
 	/* the snapshot before the previous one as a third-person view uses it
 	(render_interpolation_blended_camera): its part of a tick, its focus and
 	perspective, and whether the three were taken a tick apart each */
@@ -300,6 +303,9 @@ static boolean smoothed_flashlights_ready;
 
 static long interpolation_frame;
 static boolean interpolation_rendering;
+/* a cut the game made since each local player's camera's last snapshot
+(render_interpolation_camera_cut) */
+static boolean camera_cuts_pending[MAXIMUM_LOCAL_PLAYERS];
 #ifdef HALO_PORT_RAGDOLLS
 /* between render_interpolation_frame_begin and _end, whether between ticks or
 not: a ragdoll is kept, and dead bodies may be drawn as their ragdolls lie */
@@ -699,6 +705,7 @@ void render_interpolation_reset(void)
 			interpolated_objects[index].object_index = NONE;
 	}
 	memset(interpolated_cameras, 0, sizeof(interpolated_cameras));
+	memset(camera_cuts_pending, 0, sizeof(camera_cuts_pending));
 #ifndef HALO_CONSOLE_VIEW_INTERPOLATION
 	/* (the flashlights followed are the last map's, their lights' indices
 	another map's lights now) */
@@ -1364,6 +1371,20 @@ static void observer_blend(
 	result->field_of_view = lerp(a->field_of_view, b->field_of_view, t);
 }
 
+/* A cut the game makes (camera_scripting.c): a camera point set with no
+transition, a camera animation started, the scripted camera turned on or off
+or put in a unit's eyes. The camera is not blended across it, however near
+the two shots are: a cut to a shot a world unit away, or a quarter turn
+round, was drawn as a quick whip (the a10 opening has four). Taken by each
+local player's camera at its next snapshot. */
+void render_interpolation_camera_cut(void)
+{
+	short index;
+
+	for (index = 0; index < MAXIMUM_LOCAL_PLAYERS; index++)
+		camera_cuts_pending[index] = TRUE;
+}
+
 /* a cut between two of the observer's results (so written that a position
 or direction not a number cuts) */
 static boolean observer_cut(
@@ -1746,15 +1767,17 @@ static struct observer_result const *render_interpolation_blended_camera(
 		camera->has_previous = camera->valid;
 		camera->previous = camera->latest;
 		camera->latest = *observer;
+		camera->marked_cut = camera_cuts_pending[local_player_index];
+		camera_cuts_pending[local_player_index] = FALSE;
 #ifndef HALO_CONSOLE_VIEW_INTERPOLATION
 		/* (a timed view's cuts judged as its snapshots are taken, each pair's
 		verdict kept: observer_timed_cut) */
 		camera->cut_to_previous = camera->cut_to_latest;
 		if (!camera->has_previous)
 			camera->speed = 0.0f;
-		camera->cut_to_latest = camera->has_previous && observer_timed_cut(
+		camera->cut_to_latest = camera->has_previous && (camera->marked_cut || observer_timed_cut(
 			camera->has_before && !camera->cut_to_previous ? &camera->before : NULL, camera->before_time,
-			camera->speed, &camera->previous, camera->previous_time, &camera->latest, camera->latest_time);
+			camera->speed, &camera->previous, camera->previous_time, &camera->latest, camera->latest_time));
 		if (camera->has_previous && !camera->cut_to_latest && camera->latest_time > camera->previous_time)
 		{
 			camera->speed = (real)sqrt(distance_squared(&camera->previous.position, &camera->latest.position)) /
@@ -1794,7 +1817,7 @@ static struct observer_result const *render_interpolation_blended_camera(
 			!camera->timed &&
 #endif
 			camera->has_previous && interpolation_tick - camera->tick > 1 &&
-			!observer_cut(&camera->previous, &camera->latest))
+			!camera->marked_cut && !observer_cut(&camera->previous, &camera->latest))
 		{
 			real ticks = (real)(interpolation_tick - camera->tick);
 			struct observer_result previous = camera->previous;
@@ -1823,7 +1846,7 @@ static struct observer_result const *render_interpolation_blended_camera(
 	}
 	else
 #endif
-	if (!camera->has_previous || observer_cut(&camera->previous, &camera->latest))
+	if (!camera->has_previous || camera->marked_cut || observer_cut(&camera->previous, &camera->latest))
 	{
 		return observer;
 	}

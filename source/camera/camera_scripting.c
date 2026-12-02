@@ -178,6 +178,10 @@ static struct scripted_camera_globals camera_script_globals =
 void scripted_camera_enable(
 	boolean enabled)
 {
+	/* port: the view cut to or from the scripted camera, for the frames
+	between ticks (render_interpolation.c) */
+	if (enabled != camera_script_globals.enabled)
+		render_interpolation_camera_cut();
 	camera_script_globals.enabled = enabled;
 	camera_script_globals.first_update = TRUE;
 	return;
@@ -214,6 +218,8 @@ void scripted_camera_set_animation(
 					camera_script_globals.field_of_view = 1.22173047f;
 					camera_script_globals.timer =
 						(real)(animation->frame_count / TICKS_PER_SECOND);
+					/* port: a cut to the animation's first frame */
+					render_interpolation_camera_cut();
 					break;
 				}
 
@@ -232,6 +238,8 @@ void scripted_camera_set_first_person(
 	{
 		camera_script_globals.mode = _camera_script_mode_first_person;
 		camera_script_globals.first_update = TRUE;
+		/* port: a cut to the unit's eyes */
+		render_interpolation_camera_cut();
 		camera_script_globals.relative_object_index = unit_index;
 	}
 	else
@@ -315,6 +323,10 @@ void scripted_camera_set(
 	}
 	camera_script_globals.relative_object_index = relative_object_index;
 	camera_script_globals.timer = (real)camera_time;
+	/* port: a camera point with no transition is a cut, for the frames
+	between ticks (render_interpolation.c) */
+	if (camera_time <= 0)
+		render_interpolation_camera_cut();
 
 	director_update(0.f);
 	observer_update(0.0001f);
@@ -349,6 +361,9 @@ void scripted_camera_set_camera_point_relative(
 	camera_script_globals.timer =
 		(real)((short)transition_time / TICKS_PER_SECOND);
 	camera_script_globals.relative_object_index = relative_object_index;
+	/* port: (as scripted_camera_set) */
+	if (!(camera_script_globals.timer > 0.f))
+		render_interpolation_camera_cut();
 
 	director_update(0.f);
 	observer_update(0.0001f);
