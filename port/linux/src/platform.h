@@ -363,6 +363,12 @@ void xbox_heap_free(void *pointer);
 size_t xbox_heap_capacity(void *pointer);
 BOOL xbox_heap_contains(const void *pointer);
 
+/* debug.fixed_step (xbox_kernel.c): whether the performance counter moves a
+thirtieth of a second at each frame presented, and the present that moves
+it (d3d8_gl.c) */
+int platform_fixed_step(void);
+void platform_fixed_step_frame(void);
+
 /* ---------- guest memory write tracking (memory_watch.c)
 
 Pages of the contiguous window that the renderer has cached (textures) are

@@ -68,4 +68,4 @@ jobs:
           export HOME="$RUNNER_TEMP/home"
           mkdir -p "$HOME"
           python3 -m pytest -q -rs tools/test_determinism.py tools/test_tricks.py tools/test_ai_nav.py \
-            tools/test_forge_mouse_look.py tools/test_map_name.py tools/test_compare_stock_maps.py
+            tools/test_forge_mouse_look.py tools/test_map_name.py tools/test_compare_stock_maps.py tools/test_ragdolls.py
