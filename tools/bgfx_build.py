@@ -185,7 +185,11 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     platform_flags = {
         "macos": [],
         "linux": ["-fno-strict-aliasing"],
-        "freebsd": ["-fno-strict-aliasing"],
+        # (bx knows FreeBSD's 64-bit file offsets by their glibc names, and its
+        # compat dirent.h hides the C library's: bx's directory reader, which
+        # the renderer doesn't use, is left out)
+        "freebsd": ["-fno-strict-aliasing", "-Dfseeko64=fseeko", "-Dftello64=ftello",
+                    "-DBX_CONFIG_CRT_DIRECTORY_READER=0"],
         "windows": ["-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN"],
     }[target.platform]
     common = " ".join([
