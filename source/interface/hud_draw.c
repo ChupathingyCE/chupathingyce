@@ -722,7 +722,8 @@ static boolean hud_multitexture_overlay_gearbox_pair(
 		_hud_multitexture_overlay_blend_function_multiply2x,
 		_hud_multitexture_overlay_blend_function_subtract,
 	};
-	static boolean logged = FALSE;
+	/* (said once for each map loaded: ce_gearbox_maps_loads) */
+	static unsigned long logged_load = 0;
 	boolean listed = ce_gearbox_map_relies_on(_ce_look_gearbox_multitexture_blend_modes);
 	short pair;
 
@@ -732,9 +733,9 @@ static boolean hud_multitexture_overlay_gearbox_pair(
 	{
 		return FALSE;
 	}
-	if (!logged)
+	if (logged_load != ce_gearbox_maps_loads())
 	{
-		logged = TRUE;
+		logged_load = ce_gearbox_maps_loads();
 		error(_error_silent, "%s: HUD multitexture overlays drawn with Halo PC's blending functions",
 			listed ? "Custom Edition map on Chimera's list" : "OpenSauce map");
 	}
