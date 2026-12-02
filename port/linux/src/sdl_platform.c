@@ -747,7 +747,7 @@ BOOL platform_sdl_initialize(void)
 	Command-W does not quit) */
 	SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* landscape only; the back key arrives as a key event (xinput_sdl.c)
 	instead of closing the activity */
 	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -2093,11 +2093,17 @@ static const char *platform_bgfx_name(void)
 {
 #if defined(__APPLE__)
 	return "Metal";
-#elif defined(_WIN32)
+#else
+#if !defined(HALO_ANDROID) && !defined(__FreeBSD__)
+	if (strcmp(config_string("display.renderer"), "bgfx-gl") == 0)
+		return "OpenGL";
+#endif
+#ifdef _WIN32
 	return strcmp(config_string("display.renderer"), "d3d11") == 0 ? "Direct3D 11" :
 		strcmp(config_string("display.renderer"), "d3d12") == 0 ? "Direct3D 12" : "Vulkan";
 #else
 	return "Vulkan";
+#endif
 #endif
 }
 
@@ -2110,6 +2116,11 @@ BOOL platform_bgfx_chosen(void)
 	if (strcmp(renderer, "d3d11") == 0 || strcmp(renderer, "d3d12") == 0)
 		return TRUE;
 #endif
+#if !defined(__APPLE__) && !defined(HALO_ANDROID) && !defined(__FreeBSD__)
+	/* (bgfx's own OpenGL renderer: Windows and Linux) */
+	if (strcmp(renderer, "bgfx-gl") == 0)
+		return TRUE;
+#endif
 	/* (a value this build doesn't have, such as "vulkan", which only
 	Android reads: OpenGL draws, and the log says so once) */
 #ifdef HALO_ANDROID
@@ -2119,12 +2130,15 @@ BOOL platform_bgfx_chosen(void)
 	if (!said && strcmp(renderer, "bgfx") && strcmp(renderer, "gl"))
 	{
 		said = TRUE;
-#ifdef _WIN32
-		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\", \"d3d11\" or \"d3d12\"): "
-			"drawing with OpenGL", renderer);
-#else
+#if defined(_WIN32)
+		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\", \"d3d11\", \"d3d12\" or "
+			"\"bgfx-gl\"): drawing with OpenGL", renderer);
+#elif defined(__APPLE__) || defined(HALO_ANDROID) || defined(__FreeBSD__)
 		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\" or \"bgfx\"): drawing with OpenGL",
 			renderer);
+#else
+		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\" or \"bgfx-gl\"): "
+			"drawing with OpenGL", renderer);
 #endif
 	}
 	return strcmp(renderer, "bgfx") == 0;
@@ -2444,7 +2458,7 @@ static void platform_swap_interval_apply(BOOL force, int vsync, long maximum)
 the window is first made; FALSE once the driver has none */
 static int platform_float_window = -1;
 
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 /* the attributes of a window with (or without) floating-point pixels */
 static void platform_float_window_attributes(BOOL floating)
 {
@@ -2533,7 +2547,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	host_renderer_vulkan = xgpu_vulkan;
 #endif
 
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	/* display.hdr_output's floating-point window (scRGB), for an OpenGL
 	window on an HDR display; bgfx has its own HDR10 swap chain */
 	if (platform_float_window < 0)
@@ -2548,7 +2562,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 		platform_float_window_attributes(TRUE);
 #endif
 
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
+	/* (HALO_ANDROID32: a 32-bit Android build whose driver is ES 3.2, built as the other consoles' ports
+	are, not as the guest build's HALO_ANDROID code paths) */
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
@@ -2646,7 +2662,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #endif
 	if (!platform_window)
 	{
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 		if (platform_float_window_refused())
 			return platform_video_initialize(width, height);
 #endif
@@ -2716,16 +2732,24 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #else
 	platform_gl_context = SDL_GL_CreateContext(platform_window);
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* ES 3.2 where the driver has it, otherwise the renderer makes do with
 	3.0 plus extensions */
+#ifdef HALO_ANDROID32
+	/* (3.1 first: a Mali-T720's, the Echo Show 5) */
+	if (!platform_gl_context)
+	{
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+		platform_gl_context = SDL_GL_CreateContext(platform_window);
+	}
+#endif
 	if (!platform_gl_context)
 	{
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 		platform_gl_context = SDL_GL_CreateContext(platform_window);
 	}
 #endif
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	if (!platform_gl_context && platform_float_window_refused())
 		return platform_video_initialize(width, height);
 #endif
@@ -2781,7 +2805,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	(void)version;
 	platform_event_thread = SDL_GetCurrentThreadID();
 	platform_log("OpenGL %s on %s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	{
 		int floating = 0;
 		float sdr_white, headroom;
@@ -4178,7 +4202,7 @@ void platform_pump_events(void)
 			/* port: the held mouse let go while another window has the focus */
 			mouse_warp_release();
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 			touch_input_cancel();
 #endif
 			break;
@@ -4190,7 +4214,7 @@ void platform_pump_events(void)
 				platform_mouse_capture(TRUE);
 #endif
 			break;
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 		case SDL_EVENT_FINGER_DOWN:
 		case SDL_EVENT_FINGER_MOTION:
 		case SDL_EVENT_FINGER_UP:
@@ -4319,7 +4343,7 @@ int platform_binding_capture_poll(int *input)
 	return result;
 }
 
-#ifndef HALO_ANDROID
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32)
 /* ---------- the menus' pointer */
 
 /* While a menu is up the mouse is released, its pointer shows (centered when

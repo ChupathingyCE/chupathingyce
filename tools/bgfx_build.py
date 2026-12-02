@@ -48,9 +48,12 @@ BGFX_PATCHES = sorted(Path("tools/bgfx-patches").glob("*.patch"))
 # needed.
 # (and not its NvOptimusEnablement and AmdPowerXpressRequestHighPerformance:
 # the Windows builds export their own, port/windows/src)
+# Its OpenGL renderer keeps the other backends' conventions, a top-left origin
+# and depth from 0 to 1, so the same shaders draw on it (d3d8_bgfx.inl, bg_gl).
 BGFX_DEFINES = ["-DBGFX_CONFIG_MAX_OCCLUSION_QUERIES=4096", "-DBGFX_CONFIG_MAX_VERTEX_BUFFERS=16384",
                 "-DBGFX_CONFIG_MAX_INDEX_BUFFERS=16384", "-DBGFX_CONFIG_SORT_KEY_NUM_BITS_PROGRAM=12",
-                "-DBGFX_CONFIG_MAX_SHADERS=4096", "-DBGFX_CONFIG_PREFER_DISCRETE_GPU=0"]
+                "-DBGFX_CONFIG_MAX_SHADERS=4096", "-DBGFX_CONFIG_PREFER_DISCRETE_GPU=0",
+                "-DBGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS=1"]
 # bgfx's renderers, all off but the platform's
 BGFX_RENDERERS = ["AGC", "DIRECT3D11", "DIRECT3D12", "GNM", "METAL", "NVN", "OPENGL", "OPENGLES", "VULKAN",
                   "WEBGPU"]
@@ -180,9 +183,12 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "freebsd": "freebsd",
               "android": None}[target.platform]
     # (Windows: Vulkan, and Direct3D 11 and 12 for computers whose Vulkan
-    # does not start)
+    # does not start; Windows and Linux: OpenGL, bgfx's own, display.renderer =
+    # "bgfx-gl". bgfx has no OpenGL on macOS, and FreeBSD and Android have
+    # Vulkan only)
     # (FreeBSD: Vulkan as on Linux, Mesa's drivers; tools/bgfx-patches/0009)
-    renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12"],
+    renderers = {"macos": ["METAL"], "linux": ["VULKAN", "OPENGL"],
+                 "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12", "OPENGL"],
                  "freebsd": ["VULKAN"], "android": ["VULKAN"]}[target.platform]
     platform_flags = {
         "macos": [],

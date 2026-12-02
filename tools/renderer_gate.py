@@ -86,6 +86,16 @@ def log(text):
 
 # ---------- views
 
+
+def bgfx_start_line(line):
+    """whether a log line is bgfx's start line ("bgfx: Metal on Apple M4 ...,
+    window ..."), its OpenGL's too ("bgfx: OpenGL 4.3 on ..."), which the
+    OpenGL renderer's own lines don't start with"""
+    if "bgfx: " not in line or " on " not in line:
+        return False
+    rest = line.split("bgfx: ", 1)[1]
+    return "Metal" in line or "Vulkan" in line or "Direct3D" in line or (rest.startswith("OpenGL ") and ", window " in line)
+
 class View:
     """A line of the view list: `map name player`, `map name spawn <turn>
     [pitch]` or `map name camera x y z yaw pitch`; a map's own options go on
@@ -446,7 +456,7 @@ class Game:
         """what drew: 'OpenGL', or bgfx's own line ('Metal on Apple M4 ...')"""
         text = (self.folder / "out.log").read_text(errors="replace")
         for line in text.splitlines():
-            if "bgfx: " in line and " on " in line and ("Metal" in line or "Vulkan" in line or "Direct3D" in line):
+            if bgfx_start_line(line):
                 return line.split("bgfx: ", 1)[1].split(",")[0].strip()
         return "OpenGL"
 
@@ -661,7 +671,7 @@ def kept_pictures(views, folder):
         backend = "OpenGL"
         if log_path.exists():
             for line in log_path.read_text(errors="replace").splitlines():
-                if "bgfx: " in line and " on " in line and ("Metal" in line or "Vulkan" in line or "Direct3D" in line):
+                if bgfx_start_line(line):
                     backend = line.split("bgfx: ", 1)[1].split(",")[0].strip()
                     break
             backends[game_map] = backend
