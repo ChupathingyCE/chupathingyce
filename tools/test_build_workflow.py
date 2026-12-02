@@ -211,23 +211,27 @@ echo "$*" >> {tmp_path}/calls
 case "$*" in
   *"-X DELETE"*) exit 0 ;;
   *"/files"*|*"/compare/"*) cat {tmp_path}/files ;;
+  *"/actions/caches?ref="*) [ -s {tmp_path}/cache_age ] || exit 1; cat {tmp_path}/cache_age ;;
   *"/actions/caches"*) cat {tmp_path}/caches ;;
+  *"/actions/workflows/build.yml/runs?event=merge_group"*) cat {tmp_path}/queued ;;
+  *"/actions/runs/"*"/jobs"*) cat {tmp_path}/queue_jobs ;;
   *) exit 1 ;;
 esac
 """)
     gh.chmod(0o755)
-    for name in ("files", "caches", "calls"):
+    for name in ("files", "caches", "calls", "cache_age", "queued", "queue_jobs"):
         (tmp_path / name).write_text("")
     return tmp_path
 
 
-def plan(fake_gh, event="pull_request", files=(), head_ref="pr/change") -> dict:
+def plan(fake_gh, event="pull_request", files=(), head_ref="pr/change", ref="refs/heads/main") -> dict:
     import json
     (fake_gh / "files").write_text("".join(f"{name}\n" for name in files))
     output = fake_gh / "output"
     output.write_text("")
     environment = {**os.environ, "PATH": f"{fake_gh / 'bin'}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(output),
                    "EVENT": event, "HEAD_REF": head_ref if event == "pull_request" else "", "NUMBER": "1",
+                   "REF": ref, "SHA": "c" * 40,
                    "BASE_SHA": "a" * 40, "HEAD_SHA": "b" * 40, "REPOSITORY": "ChupathingyCE/chupathingyce"}
     result = subprocess.run(["bash", "-e", "-c", job_script("plan")], capture_output=True, text=True, env=environment)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -247,6 +251,72 @@ def test_plan_builds_everything_off_pull_requests(fake_gh, event, tier):
     assert outputs["tier"] == tier
     assert running(outputs) == sorted(TIER_C)
     assert outputs["server_archs"] == '["x86","x64","arm64"]'
+
+
+def queue_run(fake_gh, ci_ok="success", age="600", **results):
+    """the merge queue's run of the pushed commit (run 77): tier B's jobs
+    as results says (success by default), and main's compile caches age
+    seconds old"""
+    jobs = {"gate": "success", "plan": "success", "linux": "success", "server (x64)": "success",
+            "linux-tests (other)": "success", **{job: "success" for job in TIER_B}, "server-windows": "skipped",
+            "server-container": "skipped", "ci-ok": ci_ok}
+    jobs.update({name.replace("_", "-"): result for name, result in results.items()})
+    (fake_gh / "queued").write_text("77\n")
+    (fake_gh / "queue_jobs").write_text("".join(f"{name} {result}\n" for name, result in jobs.items()))
+    (fake_gh / "cache_age").write_text(f"{age}\n")
+
+
+def test_plan_push_reuses_the_merge_queues_run(fake_gh):
+    queue_run(fake_gh)
+    outputs = plan(fake_gh, event="push")
+    assert outputs["tier"] == "c" and outputs["reuse"] == "77"
+    assert running(outputs) == [] and outputs["server_archs"] == '["x64"]'
+    calls = (fake_gh / "calls").read_text()
+    assert "runs?event=merge_group&head_sha=" + "c" * 40 in calls
+
+
+def test_plan_push_builds_what_the_queue_did_not_pass(fake_gh):
+    queue_run(fake_gh, macos="cancelled", server_windows="cancelled")
+    outputs = plan(fake_gh, event="push")
+    assert outputs["reuse"] == "77" and running(outputs) == ["macos", "server_windows"]
+
+
+def test_plan_push_refreshes_a_day_old_cache(fake_gh):
+    queue_run(fake_gh, age="90000")
+    outputs = plan(fake_gh, event="push")
+    assert outputs["reuse"] == "77" and running(outputs) == sorted(TIER_B + ["server_windows"])
+    queue_run(fake_gh, age="none")
+    assert running(plan(fake_gh, event="push")) == sorted(TIER_B + ["server_windows"])
+
+
+@pytest.mark.parametrize("ci_ok, ref", [("failure", "refs/heads/main"), ("", "refs/heads/main"),
+                                        ("success", "refs/heads/release-0.9.2")])
+def test_plan_push_without_a_passed_queue_run_builds_everything(fake_gh, ci_ok, ref):
+    queue_run(fake_gh, ci_ok=ci_ok)
+    if not ci_ok:
+        (fake_gh / "queued").write_text("")
+    outputs = plan(fake_gh, event="push", ref=ref)
+    assert outputs["tier"] == "c" and outputs["reuse"] == ""
+    assert running(outputs) == sorted(TIER_C) and outputs["server_archs"] == '["x86","x64","arm64"]'
+    if ref != "refs/heads/main":
+        assert "merge_group" not in (fake_gh / "calls").read_text()
+
+
+def test_reused_push_runs_no_tests():
+    # (linux-tests and linux-big-endian keep their package cache and test
+    # nothing; the plan's tests step gives one part)
+    for name in ("linux-tests", "linux-big-endian"):
+        for step in steps(jobs()[name]):
+            text = "\n".join(step)
+            if "uses: actions/cache/" in text or "The packages' cache key" in text:
+                continue
+            if "Install the toolchain" in text:
+                assert condition(step) == ("needs.plan.outputs.reuse == '' || "
+                                           "steps.apt-cache.outputs.cache-hit != 'true'"), name
+            else:
+                assert condition(step).startswith("needs.plan.outputs.reuse == ''"), (name, step[0])
+    tests = next(step for step in steps(jobs()["plan"]) if "id: tests" in "\n".join(step))
+    assert "REUSE: ${{ steps.plan.outputs.reuse }}" in "\n".join(tests)
 
 
 def test_plan_tier_a_for_shared_code(fake_gh):
@@ -308,13 +378,60 @@ def test_plan_falls_back_to_tier_b_when_github_does_not_answer(fake_gh):
     assert running(outputs) == sorted(TIER_B)
 
 
-def ci_ok(needs: dict, run, event: str) -> bool:
+def ci_ok(needs: dict, run, event: str, gh: Path = None, maps: str = "") -> bool:
     import json
     environment = {**os.environ, "NEEDS": json.dumps({name: {"result": result} for name, result in needs.items()}),
                    "RUN": run if isinstance(run, str) else json.dumps({job: job in run for job in TIER_C}),
-                   "TIER": "", "EVENT": event}
+                   "TIER": "", "EVENT": event, "REPOSITORY": "ChupathingyCE/chupathingyce", "RUN_ID": "42",
+                   "ATTEMPT": "1", "MAPS_RUNNER": maps}
+    if gh:
+        environment["PATH"] = f"{gh}:{os.environ['PATH']}"
     return subprocess.run(["bash", "-e", "-c", job_script("ci-ok")], capture_output=True, text=True,
                           env=environment).returncode == 0
+
+
+@pytest.fixture
+def fake_jobs(tmp_path):
+    """a gh that lists run 42's canceled jobs with no runner (file jobs:
+    id and name a line) and answers each one's annotation (file annotation)"""
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    gh = folder / "gh"
+    gh.write_text(f"""#!/bin/sh
+echo "$*" >> {tmp_path}/calls
+case "$*" in
+  *"/runs/42/attempts/1/jobs"*) cat {tmp_path}/jobs ;;
+  *"/check-runs/"*"/annotations"*) cat {tmp_path}/annotation ;;
+  *) exit 1 ;;
+esac
+""")
+    gh.chmod(0o755)
+    (tmp_path / "jobs").write_text("7 macos\n8 windows\n")
+    (tmp_path / "annotation").write_text("The job was not acquired by Runner of type hosted even after multiple attempts\n")
+    return tmp_path
+
+
+@pytest.mark.skipif(subprocess.run(["sh", "-c", "command -v jq"], capture_output=True).returncode != 0,
+                    reason="no jq")
+def test_ci_ok_passes_a_platform_no_runner_took(fake_jobs):
+    gh = fake_jobs / "bin"
+    queue = {job: "success" for job in TIER_B}
+    # (the merge queue and a pull request: macOS, or macOS and Windows, never had a runner)
+    assert ci_ok(needs("skipped", **{**queue, "macos": "cancelled"}), TIER_B, "merge_group", gh)
+    assert ci_ok(needs("skipped", **{**queue, "macos": "cancelled", "windows": "cancelled"}), TIER_B, "merge_group", gh)
+    assert ci_ok(needs("skipped", macos="cancelled"), ["macos"], "pull_request", gh)
+    # (main's push and a release's run stay strict)
+    assert not ci_ok(needs("success", macos="cancelled"), TIER_C, "push", gh)
+    assert not ci_ok(needs("success", info="success", macos="cancelled"), TIER_C, "workflow_dispatch", gh)
+    # (a real failure beside it, or linux's tests canceled, still fail)
+    assert not ci_ok(needs("skipped", **{**queue, "macos": "cancelled", "windows": "failure"}), TIER_B,
+                     "merge_group", gh)
+    assert not ci_ok(needs("skipped", **{**queue, "macos": "cancelled", "linux_tests": "cancelled"}), TIER_B,
+                     "merge_group", gh)
+    # (a job that had a runner, and a cancel for another reason: a newer push, a person)
+    assert not ci_ok(needs("skipped", **{**queue, "android64": "cancelled"}), TIER_B, "merge_group", gh)
+    (fake_jobs / "annotation").write_text("Canceling since a higher priority waiting request exists\n")
+    assert not ci_ok(needs("skipped", **{**queue, "macos": "cancelled"}), TIER_B, "merge_group", gh)
 
 
 def needs(platforms: str, **changes) -> dict:
@@ -345,6 +462,33 @@ def test_ci_ok():
     # (a canceled run: ci-ok still runs, and fails)
     assert not ci_ok(needs("skipped", linux_tests="cancelled"), [], "merge_group")
     assert "    if: always()" in jobs()["ci-ok"]
+
+
+@pytest.mark.skipif(subprocess.run(["sh", "-c", "command -v jq"], capture_output=True).returncode != 0,
+                    reason="no jq")
+def test_ci_ok_campaign_start():
+    queue = needs("skipped", **{job: "success" for job in TIER_B})
+    # (skipped: off the queue, or no maps runner yet)
+    assert ci_ok({**queue, "campaign-start": "skipped"}, TIER_B, "merge_group")
+    assert ci_ok({**needs("skipped"), "campaign-start": "skipped"}, [], "pull_request", maps="true")
+    assert ci_ok({**needs("success"), "campaign-start": "skipped"}, TIER_C, "push", maps="true")
+    # (in the queue with the runner: it must pass)
+    assert ci_ok({**queue, "campaign-start": "success"}, TIER_B, "merge_group", maps="true")
+    assert not ci_ok({**queue, "campaign-start": "skipped"}, TIER_B, "merge_group", maps="true")
+    assert not ci_ok({**queue, "campaign-start": "failure"}, TIER_B, "merge_group", maps="true")
+    assert not ci_ok({**queue, "campaign-start": "failure"}, TIER_B, "merge_group")
+
+
+def test_campaign_start_only_in_the_merge_queue():
+    lines = jobs()["campaign-start"]
+    text = "\n".join(lines)
+    assert ("    if: github.event_name == 'merge_group' && github.repository == 'ChupathingyCE/chupathingyce'"
+            " && vars.MAPS_RUNNER == 'true'") in lines
+    assert "runs-on: [self-hosted, maps]" in text and "timeout-minutes: " in text
+    # (no artifact, no cache, no credentials left in the checkout)
+    assert "upload-artifact" not in text and "actions/cache" not in text
+    assert "persist-credentials: false" in text
+    assert "HALO_NET_ONLINE=false" in text and "env -i" in text
 
 
 def test_cache_prune_keeps_mains_newest(fake_gh):

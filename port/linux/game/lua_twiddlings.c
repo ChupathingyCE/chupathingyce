@@ -19,10 +19,9 @@ used as it is. Each is resolved by the twiddlings table to one of:
     BSPs' vertices (ce_bsp.c);
   - a named Halo PC global the game has as a variable of its own (the
     difficulty, the players' look rates, the first-person camera, the
-    checkpoint count) or keeps for scripts (the players' digital forward
-    throttle, which haloce.exe's set_digital_forward_throttle sets: an
-    execute_script may call it, as lua_scripting.h has it): read and
-    written through it;
+    checkpoint count, the players' digital forward throttle, which
+    haloce.exe's set_digital_forward_throttle sets: input_abstraction.c):
+    read and written through it;
   - the objects and players a script is given (get_object, get_player) and
     Halo PC's object table: lua_twiddlings_objects.c;
   - while an OpenSauce map is loaded, what OpenSauce puts in haloce.exe's
@@ -46,6 +45,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game.h"
 #include "game/players.h"
 #include "hs/hs.h"
+#include "input/input_abstraction.h"
 #include "saved games/game_state.h"
 
 #include "lua_internal.h"
@@ -122,12 +122,6 @@ static void twiddlings_get_digital_forward_throttle_evaluate(short function_inde
 	boolean initialize);
 
 /* ---------- globals */
-
-/* each local player's digital forward throttle, a preference of Halo PC's
-input (the keyboard's walk forward), which the Xbox's input never had: kept
-for scripts that set it (set_digital_forward_throttle) and read it back
-from Halo PC's memory, and moving no one */
-static real twiddlings_digital_forward_throttles[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 
 /* haloce.exe's script functions a script's execute_script may call (their
 arguments and results as haloce.exe 1.0.10 defines them): only from
@@ -436,7 +430,14 @@ static boolean twiddlings_digital_forward_throttle(
 	void *value,
 	unsigned int size)
 {
-	return twiddlings_real(&twiddlings_digital_forward_throttles[index], access, offset, value, size);
+	/* (the movement keys' throttle, as set_digital_forward_throttle sets it:
+	input_abstraction.c) */
+	real throttle = input_abstraction_script_movement_get(index, _input_script_digital_forward_throttle);
+	boolean result = twiddlings_real(&throttle, access, offset, value, size);
+
+	if (result && access == _twiddlings_write)
+		input_abstraction_script_movement_set(index, _input_script_digital_forward_throttle, throttle);
+	return result;
 }
 
 /* a local player's index as a script gives it: FALSE (logged) when none */
@@ -469,9 +470,10 @@ static void twiddlings_set_digital_forward_throttle_evaluate(
 		return;
 	if (twiddlings_local_player_index("set_digital_forward_throttle", (long)(short)arguments[0], &index))
 	{
-		memcpy(&twiddlings_digital_forward_throttles[index], &arguments[1], sizeof(real));
-		lua_log_once("twiddlings set_digital_forward_throttle", "execute_script: set_digital_forward_throttle is "
-			"kept for scripts to read back; it moves no one here");
+		real throttle;
+
+		memcpy(&throttle, &arguments[1], sizeof(real));
+		input_abstraction_script_movement_set(index, _input_script_digital_forward_throttle, throttle);
 	}
 	hs_return(thread_index, 0);
 }
@@ -490,7 +492,7 @@ static void twiddlings_get_digital_forward_throttle_evaluate(
 	result.bits = 0;
 	result.value = 0.f;
 	if (twiddlings_local_player_index("get_digital_forward_throttle", (long)(short)arguments[0], &index))
-		result.value = twiddlings_digital_forward_throttles[index];
+		result.value = input_abstraction_script_movement_get(index, _input_script_digital_forward_throttle);
 	hs_return(thread_index, result.bits);
 }
 
