@@ -1408,11 +1408,6 @@ a Delta profile (choice and account: profile_names.c's, 2 that account, 1
 the copy's own): the handle, in the capitals the profile picked; 0 when it
 is not linked (a guest, no certificate, or not shared) */
 int delta_peer_game_linked_name(int choice, const unsigned char *account, char *name, int size);
-/* a machine's profile claim: its player ID and revision (0 if none) */
-int delta_peer_machine_profile(int machine_index, unsigned char *player_id, delta_u32 *revision);
-/* a player's machine's profile claim, while the machine has that one player
-alone: its player ID (DELTA_WIRE_PLAYER_ID_SIZE bytes) */
-int delta_peer_player_profile(int player_index, unsigned char *player_id);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time

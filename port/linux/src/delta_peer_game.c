@@ -1416,42 +1416,6 @@ int delta_peer_game_on_delta(void)
 	return delta_game.role == _role_client && delta_game.peer.client_state == _delta_peer_client_delta;
 }
 
-int delta_peer_machine_profile(int machine_index, unsigned char *player_id, delta_u32 *revision)
-{
-	struct delta_peer_machine machine;
-
-	if (!delta_game.ready || !delta_peer_machine(&delta_game.peer, machine_index, &machine) ||
-		!(machine.flags & DELTA_ROSTER_PROFILE))
-	{
-		return 0;
-	}
-	if (player_id)
-		memcpy(player_id, machine.profile.player_id, DELTA_WIRE_PLAYER_ID_SIZE);
-	if (revision)
-		*revision = machine.profile.revision;
-	return 1;
-}
-
-/* the profile a player's machine shares, while that machine has this one
-player alone (a machine's profile is its copy's: split screen players on it
-show by their game names) */
-int delta_peer_player_profile(int player_index, unsigned char *player_id)
-{
-	int machine, index, players = 0;
-
-	if (!delta_game.ready || player_index < 0 || player_index >= DELTA_PEER_MAXIMUM_PLAYERS)
-		return 0;
-	machine = delta_game.peer.player_machines[player_index];
-	if (machine < 0)
-		return 0;
-	for (index = 0; index < DELTA_PEER_MAXIMUM_PLAYERS; index++)
-	{
-		if (delta_game.peer.player_machines[index] == machine)
-			players++;
-	}
-	return players == 1 && delta_peer_machine_profile(machine, player_id, NULL);
-}
-
 /* a verified player of the game (its machine, and its local player: its
 controller): 1 and who in identity */
 int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity)
