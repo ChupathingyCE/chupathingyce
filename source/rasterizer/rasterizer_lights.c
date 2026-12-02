@@ -1126,10 +1126,12 @@ void rasterizer_lights_end(
 void platform_log(const char *format, ...);
 
 /* port: HALO_LENS_FLARE_MARKER_VERIFY=1, every marker's vectors and
-definition made anew and compared with its row (lens_flare_marker_cache) */
+definition made anew and compared with its row (lens_flare_marker_cache);
+desktop only: a console has no environment */
 static boolean lens_flare_marker_cache_verifying(
 	void)
 {
+#if !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
 	static int verify= -1;
 
 	if (verify<0)
@@ -1140,6 +1142,9 @@ static boolean lens_flare_marker_cache_verifying(
 	}
 
 	return verify>0;
+#else
+	return FALSE;
+#endif
 }
 
 static void lens_flare_marker_cache_verify(
