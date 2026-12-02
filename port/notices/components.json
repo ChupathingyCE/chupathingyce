@@ -510,7 +510,7 @@
     },
     {
       "name": "Vulkan headers",
-      "use": "The bgfx renderer's Vulkan back end (Linux and Windows): the Khronos Vulkan headers bgfx carries, compiled in.",
+      "use": "The bgfx renderer's Vulkan back end (Linux, FreeBSD and Windows): the Khronos Vulkan headers bgfx carries, compiled in.",
       "source": "https://github.com/KhronosGroup/Vulkan-Headers (as bgfx carries them, 3rdparty/khronos/vulkan-local)",
       "copyright": [
         "Copyright 2014-2026 The Khronos Group Inc."
