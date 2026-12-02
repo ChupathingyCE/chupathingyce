@@ -866,7 +866,12 @@ static const struct config_setting config_settings[] =
 		"How the game draws: \"gl\" (OpenGL ES over the phone's driver) or \"vulkan\"\n"
 		"(over display.vk_driver; OpenGL ES if Vulkan cannot start). Takes effect the\n"
 		"next time the game starts. See the Android README, \"Graphics: OpenGL ES and\n"
-		"Vulkan\"." },
+		"Vulkan\"."
+#ifdef HALO_BGFX
+		" \"bgfx\" draws with Vulkan through bgfx, the desktop's renderer, to\n"
+		"test (on the phone's own driver; OpenGL ES if it cannot start)."
+#endif
+		},
 	{ "display.vk_driver", _config_string, "\"\"", "HALO_VK_DRIVER", _environment_value, _platform_android,
 		"The Vulkan driver the Vulkan renderer runs on: empty for the phone's own;\n"
 		"\"auto\" for Turnip, the open-source driver, on an Adreno GPU (the app\n"

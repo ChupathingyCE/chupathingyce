@@ -422,7 +422,7 @@
     },
     {
       "name": "bgfx, bx and bimg",
-      "use": "The bgfx renderer (display.renderer = \"bgfx\") of the 64-bit desktop builds.",
+      "use": "The bgfx renderer (display.renderer = \"bgfx\") of the 64-bit desktop builds and Android.",
       "source": "https://github.com/bkaradzic/bgfx, https://github.com/bkaradzic/bx, https://github.com/bkaradzic/bimg (tools/bgfx_build.py)",
       "copyright": [
         "Copyright 2010-2026 Branimir Karadzic"

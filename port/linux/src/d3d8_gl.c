@@ -2809,20 +2809,27 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 			!browser_headless() &&
 #endif
 			platform_video_initialize(width, height))
+#if defined(HALO_BGFX) || defined(HALO_VULKAN)
+		{
+			/* (OpenGL, or OpenGL ES, when bgfx or Android's Vulkan renderer
+			does not start: a window of its own. Android has both, chosen
+			apart, game issue #1800) */
 #ifdef HALO_BGFX
-		{
-			/* (OpenGL when bgfx does not start: a window of its own) */
-			if (!xgpu_bgfx)
-				gl_initialize();
-			else if (!bg_initialize() && platform_video_reopen_for_gl())
-				gl_initialize();
-		}
-#elif defined(HALO_VULKAN)
-		{
-			/* (OpenGL ES when Vulkan does not start: a window of its own) */
-			if (!xgpu_vulkan)
-				gl_initialize();
-			else if (!vk_initialize() && platform_video_reopen_for_gl())
+			if (xgpu_bgfx)
+			{
+				if (!bg_initialize() && platform_video_reopen_for_gl())
+					gl_initialize();
+			}
+			else
+#endif
+#ifdef HALO_VULKAN
+			if (xgpu_vulkan)
+			{
+				if (!vk_initialize() && platform_video_reopen_for_gl())
+					gl_initialize();
+			}
+			else
+#endif
 				gl_initialize();
 		}
 #elif defined(HALO_CONSOLE_NATIVE_RENDERER)
@@ -2846,10 +2853,12 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 #ifdef HALO_BGFX
 			if (xgpu_bgfx)
 				renderer = bg_renderer_name();
-#elif defined(HALO_VULKAN)
+#endif
+#ifdef HALO_VULKAN
 			if (vk_active())
 				renderer = vk_renderer_name();
-#elif defined(HALO_CONSOLE_NATIVE_RENDERER)
+#endif
+#if defined(HALO_CONSOLE_NATIVE_RENDERER) && !defined(HALO_BGFX) && !defined(HALO_VULKAN)
 			if (cr_active())
 				renderer = "native";
 #endif
@@ -2950,7 +2959,9 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	memset(&state, 0, sizeof(state));
 	platform_menus_set_active(menus_active != 0);
 	platform_ui_pointer_set_active(menus_active != 0);
-#ifdef HALO_BGFX
+#if defined(HALO_BGFX) && defined(HALO_VULKAN)
+	if (!menus_active || !(device.gl_ready || bg_active() || vk_active()) || !platform_ui_pointer_read(&state))
+#elif defined(HALO_BGFX)
 	if (!menus_active || !(device.gl_ready || bg_active()) || !platform_ui_pointer_read(&state))
 #elif defined(HALO_VULKAN)
 	if (!menus_active || !(device.gl_ready || vk_active()) || !platform_ui_pointer_read(&state))

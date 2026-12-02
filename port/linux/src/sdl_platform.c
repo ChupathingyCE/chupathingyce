@@ -2061,6 +2061,10 @@ BOOL platform_bgfx_chosen(void)
 #endif
 	/* (a value this build doesn't have, such as "vulkan", which only
 	Android reads: OpenGL draws, and the log says so once) */
+#ifdef HALO_ANDROID
+	if (strcmp(renderer, "vulkan") == 0)
+		return FALSE;
+#endif
 	if (!said && strcmp(renderer, "bgfx") && strcmp(renderer, "gl"))
 	{
 		said = TRUE;
@@ -2540,7 +2544,11 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 			/* (a GL window's surface is stretched over the screen by the system,
 			but a Vulkan swapchain is shown as it is: without high pixel density
 			its images are the size of the window in points) */
+#ifdef HALO_BGFX
+			(xgpu_vulkan || xgpu_bgfx ? SDL_WINDOW_HIGH_PIXEL_DENSITY : SDL_WINDOW_OPENGL) |
+#else
 			(xgpu_vulkan ? SDL_WINDOW_HIGH_PIXEL_DENSITY : SDL_WINDOW_OPENGL) |
+#endif
 #else
 			SDL_WINDOW_OPENGL |
 #endif
@@ -2738,7 +2746,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 /* bgfx did not start (d3d8_bgfx.inl, bg_initialize): the window again,
 with an OpenGL context, for the OpenGL renderer, so that a computer whose
 Vulkan (or Metal) is missing or broken still shows the game */
-BOOL platform_video_reopen_for_gl(void)
+static BOOL platform_bgfx_reopen_for_gl(void)
 {
 	/* (the one asked for and the one drawing, plainly: the reason is the
 	line before, bg_start's) */
@@ -2753,12 +2761,23 @@ BOOL platform_video_reopen_for_gl(void)
 	}
 	return platform_video_initialize(0, 0);
 }
+#ifndef HALO_VULKAN
+BOOL platform_video_reopen_for_gl(void)
+{
+	return platform_bgfx_reopen_for_gl();
+}
+#endif
 #endif
 #ifdef HALO_VULKAN
 /* the Vulkan backend did not start (d3d8_vk.inl, vk_initialize): the window
-again, with an OpenGL ES context, for the OpenGL renderer */
+again, with an OpenGL ES context, for the OpenGL renderer (or bgfx did,
+which Android has beside it) */
 BOOL platform_video_reopen_for_gl(void)
 {
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		return platform_bgfx_reopen_for_gl();
+#endif
 	platform_log("renderer: Vulkan did not start, so OpenGL ES");
 	platform_vulkan_refused = TRUE;
 	xgpu_vulkan = FALSE;
