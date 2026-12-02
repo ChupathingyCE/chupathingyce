@@ -2128,6 +2128,23 @@ static float platform_refresh_rate(void)
 #endif
 }
 
+/* with V-Sync on, the rate display.max_fps holds the frames to: a limit
+under the display's refresh rate (60 at 120 Hz, #1675), 0 for the display's
+own (AUTO, NONE, or a limit at or over the refresh rate). The Android
+guest's SDL knows no refresh rate: 60, as AUTO takes it */
+static float platform_vsync_held_rate(long maximum)
+{
+	float refresh = platform_refresh_rate();
+
+#ifdef HALO_ANDROID
+	if (refresh <= 0.0f)
+		refresh = 60.0f;
+#endif
+	if (refresh <= 0.0f || maximum <= 0 || (float)maximum >= refresh - 1.0f)
+		return 0.0f;
+	return (float)maximum;
+}
+
 /* ---------- display.vrr (vrr.h)
 
 With VRR on, the frames are shown with vsync and held to 3 a second under
@@ -2266,7 +2283,30 @@ static int platform_swap_interval(int vsync, long maximum)
 #endif
 
 	if (vsync)
+	{
+		/* (a limit under the refresh rate that divides it, within a frame a
+		second: each frame shown for that many refreshes, 60 at 120 Hz for
+		2, as the Xbox's own presentation interval; elsewhere the clock
+		holds it, frame_interval_ns. Not with SDL's Wayland driver, which
+		takes any interval above 1 as 1, nor with adaptive's late frames) */
+		float held = platform_vsync_held_rate(maximum);
+		const char *video = SDL_GetCurrentVideoDriver();
+
+		if (held > 0.0f && !platform_present_adaptive() && !(video && !strcmp(video, "wayland")))
+		{
+			float refresh = platform_refresh_rate();
+			int whole;
+
+			for (whole = 2; whole <= 4; whole++)
+			{
+				float apart = refresh / (float)whole - held;
+
+				if (apart >= -1.0f && apart <= 1.0f)
+					return whole;
+			}
+		}
 		return platform_present_adaptive() ? -1 : 1;
+	}
 #ifdef SWAP_INTERVAL_IN_STEP
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
@@ -2325,8 +2365,15 @@ static void platform_swap_interval_apply(BOOL force, int vsync, long maximum)
 	{
 		platform_log("frame rate: a swap interval of %d refused (%s): the clock paces the frames", interval,
 			SDL_GetError());
-		interval = 0;
-		SDL_GL_SetSwapInterval(0);
+		/* (with V-Sync, each frame still waits for the display) */
+		interval = vsync && interval > 1 && SDL_GL_SetSwapInterval(1) ? 1 : 0;
+		if (!interval)
+			SDL_GL_SetSwapInterval(0);
+	}
+	else if (interval > 1 && vsync)
+	{
+		platform_log("frame rate: display.max_fps %ld with V-Sync at the display's %.2f Hz, each frame for %d "
+			"refreshes", maximum, (double)platform_refresh_rate(), interval);
 	}
 	else if (interval > 0 && !vsync)
 	{
@@ -2853,17 +2900,31 @@ static Uint64 frame_interval_ns(void)
 #endif
 	}
 	vrr_applied = vrr;
-#if defined(__APPLE__) && !defined(HALO_IOS)
-	/* (macOS's OpenGL: the context's swap interval does not hold a window's
-	frames to the display, 120 frames a second at 60 Hz on an M4 with V-Sync
-	on, half of them never shown; with V-Sync the clock holds them to the
-	refresh rate, as the Metal renderer's waits do) */
-	if (vsync && !vrr && platform_gl_context)
+	if (vsync && !vrr)
 	{
-		rate = platform_refresh_rate();
-		return rate > 0.0f ? (Uint64)(1e9f / rate) : 0;
-	}
+		/* (a limit under the refresh rate holds the frames with V-Sync on
+		too, on every renderer, #1675: OpenGL's whole swap interval where
+		one fits, platform_swap_interval, else the clock; bgfx's has no
+		interval above 1, so its frames are held by the clock) */
+		rate = platform_vsync_held_rate(maximum);
+#if !defined(__APPLE__) || defined(HALO_IOS)
+		if (platform_gl_context)
+		{
+			platform_swap_interval_apply(FALSE, vsync, maximum);
+			if (platform_interval > 1)
+				return 0;
+		}
+#else
+		/* (macOS's OpenGL: the context's swap interval does not hold a
+		window's frames to the display, 120 frames a second at 60 Hz on an
+		M4 with V-Sync on, half of them never shown; with V-Sync the clock
+		holds them to the refresh rate, as the Metal renderer's waits do) */
+		if (rate <= 0.0f && platform_gl_context)
+			rate = platform_refresh_rate();
 #endif
+		if (rate > 0.0f)
+			return (Uint64)(1e9f / rate);
+	}
 	if (vrr)
 	{
 		/* (VRR's ceiling, or display.max_fps under it; vsync alone where

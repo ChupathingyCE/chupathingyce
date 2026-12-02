@@ -359,11 +359,13 @@ static const struct config_setting config_settings[] =
 	{ "display.vsync", _config_boolean, "true", "HALO_NO_VSYNC", _environment_set_is_false, _platform_all,
 		"Wait for the display between frames (V-Sync)." },
 	{ "display.max_fps", _config_integer, "0", "HALO_MAX_FPS", _environment_value, _platform_all,
-		"The frame rate limit when V-Sync is off. 0 is twice the display's\n"
-		"refresh rate. -1 is no limit. No limit can hang some Intel graphics,\n"
-		"and it heats up a phone. Under gamescope (the Steam Deck's Game Mode),\n"
-		"the display's refresh rate or a whole fraction of it (60 at 60 Hz, or\n"
-		"30) keeps the frames in step with the display, as V-Sync does." },
+		"The frame rate limit. 0 is twice the display's refresh rate. -1 is no\n"
+		"limit. No limit can hang some Intel graphics, and it heats up a phone.\n"
+		"With V-Sync on, a limit under the refresh rate holds too (60 at\n"
+		"120 Hz), and one at or over it is the display's rate. Under gamescope\n"
+		"(the Steam Deck's Game Mode), the display's refresh rate or a whole\n"
+		"fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the\n"
+		"display, as V-Sync does." },
 	{ "display.vrr", _config_string, "\"off\"", "HALO_VRR", _environment_value, _platform_desktop,
 		"For a variable refresh display (G-SYNC, FreeSync). \"on\" shows the\n"
 		"frames with V-Sync and holds them 3 a second under the refresh rate\n"
