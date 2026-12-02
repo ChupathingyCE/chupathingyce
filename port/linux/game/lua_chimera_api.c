@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "hs/hs.h"
+#include "interface/hud_messaging.h"
 #include "main/console.h"
 #include "memory/data.h"
 #include "objects/objects.h"
@@ -133,6 +134,13 @@ static void lua_register_unsupported(
 	lua_State *state,
 	char const *name)
 {
+	/* (unless the API has its own by that name now) */
+	if (lua_getglobal(state, name) != LUA_TNIL)
+	{
+		lua_pop(state, 1);
+		return;
+	}
+	lua_pop(state, 1);
 	lua_pushstring(state, name);
 	lua_pushcclosure(state, lua_unsupported, 1);
 	lua_setglobal(state, name);
@@ -242,6 +250,32 @@ static int lua_console_out(
 		color.blue = (real)luaL_checknumber(state, offset + 4);
 	}
 	lua_console_line(&color, message);
+	return 0;
+}
+
+/* hud_message(message): a line in the HUD's messages, where the game's own
+go (hud_print_message), the first local player's as Chimera's is (its
+hud_output_raw, output.cpp): the message's bytes as characters, the line as
+long as the HUD's keeps. Chimera's lua_game.cpp, by JerryBrick */
+static int lua_hud_message(
+	lua_State *state)
+{
+	wchar_t text[256];
+	char const *message;
+	short local_player_index;
+	long index;
+
+	if (lua_gettop(state) != 1)
+		return lua_wrong_arguments(state, "hud_message");
+	message = lua_message_argument(state, 1);
+	for (index = 0; message[index] && index < (long)NUMBEROF(text) - 1; index++)
+		text[index] = (wchar_t)(unsigned char)message[index];
+	text[index] = 0;
+	if (!game_time_initialized())
+		return 0;
+	local_player_index = local_player_get_next(NONE);
+	if (local_player_index != NONE)
+		hud_print_message(local_player_index, text);
 	return 0;
 }
 
@@ -1003,6 +1037,7 @@ void lua_chimera_api_register(
 	lua_register(state, "set_callback", lua_set_callback);
 	lua_register(state, "console_out", lua_console_out);
 	lua_register(state, "console_is_open", lua_console_is_open);
+	lua_register(state, "hud_message", lua_hud_message);
 	lua_register(state, "execute_script", lua_execute_script);
 	lua_register(state, "get_tag", lua_get_tag);
 	lua_register(state, "get_object", lua_get_object);
