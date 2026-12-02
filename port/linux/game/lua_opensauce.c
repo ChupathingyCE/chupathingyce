@@ -36,7 +36,11 @@ only while execute_script runs, lua_scripting.h):
     this game's renderers have no bloom or motion blur; each is logged once
     as kept, not drawn. A name (an effect's, a shader variable's) finds none.
 The rest (its weapon and object data, runtime values, physics) are not here
-yet: execute_script's use of one is logged once by name.
+yet: execute_script's use of one is logged once by name. And none of these
+is used where the OpenSauce module (opensauce_scripts.c) has the function:
+there a script's execute_script calls the module's, as the map's own
+scripts do, so both change the one post-processing that is drawn
+(docs/map-kinds.md, who wins where two families meet).
 
 OpenSauce: Kornner Studios, GPL-3.0-or-later (github.com/HaloMods/OpenSauce).
 
@@ -58,6 +62,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
+#include "opensauce_scripts.h"
 #include "map_kind.h"
 
 #include <stdio.h>
@@ -673,6 +678,12 @@ short lua_opensauce_hs_function_find(
 	short index;
 
 	if (!lua_opensauce_map())
+		return NONE;
+	/* (one the OpenSauce module has is its own, which the map's scripts
+	call too: a script's execute_script and the map's scripts change the
+	same post-processing, the one drawn. These are only for what it lacks:
+	docs/map-kinds.md) */
+	if (opensauce_script_function_find(name) != NONE)
 		return NONE;
 	for (index = 0; index < (short)NUMBEROF(opensauce_functions); index++)
 	{
