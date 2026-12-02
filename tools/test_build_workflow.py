@@ -378,12 +378,12 @@ def test_plan_falls_back_to_tier_b_when_github_does_not_answer(fake_gh):
     assert running(outputs) == sorted(TIER_B)
 
 
-def ci_ok(needs: dict, run, event: str, gh: Path = None) -> bool:
+def ci_ok(needs: dict, run, event: str, gh: Path = None, maps: str = "") -> bool:
     import json
     environment = {**os.environ, "NEEDS": json.dumps({name: {"result": result} for name, result in needs.items()}),
                    "RUN": run if isinstance(run, str) else json.dumps({job: job in run for job in TIER_C}),
                    "TIER": "", "EVENT": event, "REPOSITORY": "ChupathingyCE/chupathingyce", "RUN_ID": "42",
-                   "ATTEMPT": "1"}
+                   "ATTEMPT": "1", "MAPS_RUNNER": maps}
     if gh:
         environment["PATH"] = f"{gh}:{os.environ['PATH']}"
     return subprocess.run(["bash", "-e", "-c", job_script("ci-ok")], capture_output=True, text=True,
@@ -462,6 +462,33 @@ def test_ci_ok():
     # (a canceled run: ci-ok still runs, and fails)
     assert not ci_ok(needs("skipped", linux_tests="cancelled"), [], "merge_group")
     assert "    if: always()" in jobs()["ci-ok"]
+
+
+@pytest.mark.skipif(subprocess.run(["sh", "-c", "command -v jq"], capture_output=True).returncode != 0,
+                    reason="no jq")
+def test_ci_ok_campaign_start():
+    queue = needs("skipped", **{job: "success" for job in TIER_B})
+    # (skipped: off the queue, or no maps runner yet)
+    assert ci_ok({**queue, "campaign-start": "skipped"}, TIER_B, "merge_group")
+    assert ci_ok({**needs("skipped"), "campaign-start": "skipped"}, [], "pull_request", maps="true")
+    assert ci_ok({**needs("success"), "campaign-start": "skipped"}, TIER_C, "push", maps="true")
+    # (in the queue with the runner: it must pass)
+    assert ci_ok({**queue, "campaign-start": "success"}, TIER_B, "merge_group", maps="true")
+    assert not ci_ok({**queue, "campaign-start": "skipped"}, TIER_B, "merge_group", maps="true")
+    assert not ci_ok({**queue, "campaign-start": "failure"}, TIER_B, "merge_group", maps="true")
+    assert not ci_ok({**queue, "campaign-start": "failure"}, TIER_B, "merge_group")
+
+
+def test_campaign_start_only_in_the_merge_queue():
+    lines = jobs()["campaign-start"]
+    text = "\n".join(lines)
+    assert ("    if: github.event_name == 'merge_group' && github.repository == 'ChupathingyCE/chupathingyce'"
+            " && vars.MAPS_RUNNER == 'true'") in lines
+    assert "runs-on: [self-hosted, maps]" in text and "timeout-minutes: " in text
+    # (no artifact, no cache, no credentials left in the checkout)
+    assert "upload-artifact" not in text and "actions/cache" not in text
+    assert "persist-credentials: false" in text
+    assert "HALO_NET_ONLINE=false" in text and "env -i" in text
 
 
 def test_cache_prune_keeps_mains_newest(fake_gh):
