@@ -72,6 +72,7 @@ with the check as they load.
 #include "tag_files/tag_groups.h"
 #include "ce_map_checks.h"
 #include "content_sha256.h"
+#include "../../port/third_party/zlib/zlib_prefixed.h"
 #include "opensauce.h"
 #include "opensauce_maps.h"
 #include "opensauce_mod_sets.h"
@@ -280,50 +281,6 @@ static void ce_digest(
 		size -= chunk;
 	}
 	content_sha256_end(&context, digest);
-}
-
-/* CRC-32 (the reflected polynomial 0xedb88320 of zip, zlib and Halo PC's
-map checksum) */
-#define CE_CRC32_POLYNOMIAL 0xedb88320UL
-
-/* a*b modulo the polynomial, both reflected as the CRC is */
-static unsigned long ce_crc32_multiply(
-	unsigned long a,
-	unsigned long b)
-{
-	unsigned long bit = 0x80000000UL, product = 0;
-
-	a &= 0xffffffffUL;
-	b &= 0xffffffffUL;
-	while (bit)
-	{
-		if (a & bit)
-			product ^= b;
-		bit >>= 1;
-		b = b & 1 ? (b >> 1) ^ CE_CRC32_POLYNOMIAL : b >> 1;
-	}
-	return product;
-}
-
-/* the CRC of bytes A then B, from A's and B's (b_size bytes): A's moved on
-by b_size bytes of zeroes (times x^(8*b_size)), then B's added */
-static unsigned long ce_crc32_join(
-	unsigned long crc_a,
-	unsigned long crc_b,
-	unsigned long b_size)
-{
-	/* (x^1, squared once for each bit of the bit count) */
-	unsigned long power = 0x40000000UL, shift = 0x80000000UL;
-	unsigned long long bits = (unsigned long long)b_size * 8;
-
-	while (bits)
-	{
-		if (bits & 1)
-			shift = ce_crc32_multiply(shift, power);
-		power = ce_crc32_multiply(power, power);
-		bits >>= 1;
-	}
-	return (ce_crc32_multiply(shift, crc_a) ^ crc_b) & 0xffffffffUL;
 }
 
 static boolean ce_file_read(
@@ -904,8 +861,8 @@ static boolean ce_map_check_tags(
 	if (CE_MAP_HASHED)
 	{
 		/* (Halo's tools keep the CRC without its final inversion) */
-		ce_checking_digests.crc32 = ~ce_crc32_join(ce_checking_digests.crc32_bsps_models,
-			ce_checking_digests.crc32_tags, tag_data_size) & 0xffffffffUL;
+		ce_checking_digests.crc32 = ~z_crc32_combine(ce_checking_digests.crc32_bsps_models,
+			ce_checking_digests.crc32_tags, (z_off_t)tag_data_size) & 0xffffffffUL;
 		ce_checking_digests.crc32_known = TRUE;
 	}
 	if (!ce_models_check(&tags, instances, tag_count, &models, &model_bytes))
@@ -1362,47 +1319,18 @@ unsigned long ce_map_crc32_add(
 	void const *data,
 	unsigned long size)
 {
-	/* (eight bytes a step, a table for each of their places: the bytes
-	read one at a time, so it is the same on either byte order) */
-	static unsigned long table[8][256];
-	static boolean table_made;
 	byte const *at = (byte const *)data;
 
-	if (!table_made)
+	/* (zlib's, the port's own: what a call takes is a uInt) */
+	while (size)
 	{
-		unsigned long index;
-		int place;
+		unsigned long chunk = size < 0x40000000UL ? size : 0x40000000UL;
 
-		for (index = 0; index < 256; index++)
-		{
-			unsigned long entry = index;
-			int bit;
-
-			for (bit = 0; bit < 8; bit++)
-				entry = entry & 1 ? (entry >> 1) ^ CE_CRC32_POLYNOMIAL : entry >> 1;
-			table[0][index] = entry;
-		}
-		for (place = 1; place < 8; place++)
-		{
-			for (index = 0; index < 256; index++)
-				table[place][index] = (table[place - 1][index] >> 8) ^ table[0][table[place - 1][index] & 0xff];
-		}
-		table_made = TRUE;
+		crc = z_crc32(crc, at, (uInt)chunk);
+		at += chunk;
+		size -= chunk;
 	}
-	crc = ~crc & 0xffffffffUL;
-	while (size >= 8)
-	{
-		unsigned long low = crc ^ ((unsigned long)at[0] | (unsigned long)at[1] << 8 | (unsigned long)at[2] << 16 |
-			(unsigned long)at[3] << 24);
-
-		crc = table[7][low & 0xff] ^ table[6][(low >> 8) & 0xff] ^ table[5][(low >> 16) & 0xff] ^
-			table[4][(low >> 24) & 0xff] ^ table[3][at[4]] ^ table[2][at[5]] ^ table[1][at[6]] ^ table[0][at[7]];
-		at += 8;
-		size -= 8;
-	}
-	while (size--)
-		crc = table[0][(crc ^ *at++) & 0xff] ^ (crc >> 8);
-	return ~crc & 0xffffffffUL;
+	return crc & 0xffffffffUL;
 }
 
 boolean ce_map_checked_crc32(
@@ -1410,6 +1338,12 @@ boolean ce_map_checked_crc32(
 {
 	*crc = ce_checked_digests.crc32;
 	return ce_checked_digests.crc32_known;
+}
+
+void ce_map_checked_crc32_forget(
+	void)
+{
+	ce_checked_digests.crc32_known = FALSE;
 }
 
 /* a Custom Edition map, its header read and verified (cache_files_windows.c),

@@ -485,6 +485,7 @@ boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long t
 boolean ce_map_check_stale(void);
 /* the map open's checksum as Halo PC computes it (port/linux/game/ce_map_checks.c) */
 boolean ce_map_checked_crc32(unsigned long *crc);
+void ce_map_checked_crc32_forget(void);
 /* the version of the map checked or loaded (port/linux/game/ce_resources.c) */
 extern long ce_map_cache_version;
 /* the last map refused (ce_map_check), its size and checksum */
@@ -630,7 +631,7 @@ static boolean ce_map_open(
 	which the menus' map is in until then */
 	else if ((ce_map_cache_version = header.version,
 #ifdef HALO_CONSOLE_CE_SHARED_TAG_CACHE
-		(platform_ce_alias && (ce_map_unchecked = TRUE)) ||
+		(platform_ce_alias && (ce_map_unchecked = TRUE) && (ce_map_checked_crc32_forget(), TRUE)) ||
 #endif
 		ce_map_check(file, map_name, header.file_length, header.tag_data_offset, header.tag_data_size)))
 	{
