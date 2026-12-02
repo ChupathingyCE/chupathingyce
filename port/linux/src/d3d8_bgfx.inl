@@ -7051,10 +7051,11 @@ static BOOL bg_initialize(void)
 		Windows with display.renderer = "d3d11", which is for testing, and
 		in Vulkan's place when Vulkan does not start (blocklisted, failed, or
 		its last start closed early), for that start only; bgfx's own OpenGL
-		on Windows and Linux with "bgfx-gl". One that does not start leaves
-		the game to OpenGL (platform_video_reopen_for_gl), with a fresh
-		window */
+		on Windows and Linux with "bgfx-gl", and there after any other that
+		does not start. When that does not start either, the game draws with
+		the OpenGL path (platform_video_reopen_for_gl), with a fresh window */
 		bgfx_renderer_type_t type;
+		BOOL started;
 
 #if defined(__APPLE__)
 		type = BGFX_RENDERER_TYPE_METAL;
@@ -7082,23 +7083,35 @@ static BOOL bg_initialize(void)
 			return FALSE;
 		}
 		bg_d3d11_fallback = FALSE;
-		if (!bg_start(type, width, height))
+		started = bg_start(type, width, height);
+		/* (Direct3D 11 picked, or bgfx's OpenGL, goes on to the OpenGL ones
+		only) */
+		if (!started && type == BGFX_RENDERER_TYPE_VULKAN)
 		{
-			/* (Direct3D 11 picked falls to OpenGL only) */
-			if (type != BGFX_RENDERER_TYPE_VULKAN)
-				return FALSE;
 			platform_log("bgfx: Vulkan did not start, so Direct3D 11 for this start; display.renderer stays as it is");
 			bg_d3d11_fallback = TRUE;
-			if (!bg_start(BGFX_RENDERER_TYPE_DIRECT3D11, width, height))
-			{
+			if (!(started = bg_start(BGFX_RENDERER_TYPE_DIRECT3D11, width, height)))
 				bg_d3d11_fallback = FALSE;
-				return FALSE;
-			}
 		}
 #else
-		if (!bg_start(type, width, height))
-			return FALSE;
+		started = bg_start(type, width, height);
 #endif
+#if BG_HAS_GL
+		/* (then bgfx's own OpenGL, before the OpenGL path: a computer whose
+		Vulkan or Direct3D does not start, or whose Vulkan driver the
+		blocklist names, still draws with bgfx) */
+		if (!started && type != BGFX_RENDERER_TYPE_OPENGL)
+		{
+			platform_log("bgfx: %s did not start, so bgfx's OpenGL for this start; display.renderer stays as it is",
+#ifdef _WIN32
+				type == BGFX_RENDERER_TYPE_VULKAN ? "Vulkan and Direct3D 11" :
+#endif
+				bgfx_get_renderer_name(type));
+			started = bg_start(BGFX_RENDERER_TYPE_OPENGL, width, height);
+		}
+#endif
+		if (!started)
+			return FALSE;
 	}
 	bg.window_width = width;
 	bg.window_height = height;
