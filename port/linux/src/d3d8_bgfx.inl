@@ -1853,6 +1853,24 @@ static void bg_cache_start(void)
 	}
 }
 
+/* debug.gpu_dump_shaders (as the OpenGL path's dump): a shader's text, to
+bgfx_<hash>.<vert|frag><suffix> in that folder */
+static void bg_shader_dump(Uint64 hash, BOOL fragment, const char *suffix, const char *text, unsigned long size)
+{
+	char path[1024];
+	FILE *file;
+
+	if (!debug_settings.dump_shaders || !text)
+		return;
+	snprintf(path, sizeof(path), "%s/bgfx_%016llx.%s%s", debug_settings.dump_shaders, (unsigned long long)hash,
+		fragment ? "frag" : "vert", suffix);
+	if ((file = fopen(path, "w")) != NULL)
+	{
+		fwrite(text, 1, size, file);
+		fclose(file);
+	}
+}
+
 static struct bg_shader *bg_shader_failed(struct bg_shader *shader, const char *what, const char *why)
 {
 	platform_log("bgfx: the %s shader %016llx fails: %s", what, (unsigned long long)shader->hash, why);
@@ -1863,6 +1881,9 @@ static struct bg_shader *bg_shader_failed(struct bg_shader *shader, const char *
 /* a shader made from its code (on this thread: bgfx's) */
 static void bg_shader_finish(struct bg_shader *shader, char *msl, unsigned long size, const char *what)
 {
+	/* (Metal's source; Vulkan's and Direct3D 11's are binary) */
+	if (!bg_vulkan && !bg_d3d11)
+		bg_shader_dump(shader->hash, shader->fragment, ".metal", msl, size);
 	shader->shader = bg_vulkan || bg_d3d11 ? bgfx_create_shader(bgfx_copy(msl, (uint32_t)size)) :
 		bg_container(msl, shader->fragment);
 	if (!BGFX_HANDLE_IS_VALID(shader->shader))
@@ -1989,6 +2010,9 @@ static struct bg_shader *bg_shader_get(const char *glsl, BOOL fragment, int flag
 		return shader;
 	}
 	shader = bg_shader_add(hash, fragment, uniform_size);
+	/* (the translators' GLSL, and as rewritten for bgfx's compiler) */
+	bg_shader_dump(hash, fragment, ".glsl", glsl, (unsigned long)strlen(glsl));
+	bg_shader_dump(hash, fragment, ".vulkan.glsl", source, (unsigned long)strlen(source));
 	if ((msl = bg_cache_read(hash, NULL, &size)) != NULL)
 	{
 		if (!wait && bg_metal_prepares())
@@ -2048,6 +2072,20 @@ static struct bg_shader *bg_vertex_shader_entry(struct vertex_shader_object *pro
 
 		*slot = bg_shader_get(glsl, FALSE, 0, "vertex", FALSE);
 		free(glsl);
+		/* (which game shader each dumped one is: the OpenGL dump's names) */
+		if (debug_settings.dump_shaders)
+		{
+			char path[1024];
+			FILE *file;
+
+			snprintf(path, sizeof(path), "%s/bgfx_vertex_shaders.txt", debug_settings.dump_shaders);
+			if ((file = fopen(path, "a")) != NULL)
+			{
+				fprintf(file, "vs%03lu_%d%s%s bgfx_%016llx.vert\n", program->id, immediate ? 1 : 0, lit ? "_lit" : "",
+					plasma ? "_plasma" : "", (unsigned long long)((struct bg_shader *)*slot)->hash);
+				fclose(file);
+			}
+		}
 	}
 	return *slot;
 }
@@ -2491,8 +2529,6 @@ static uint64_t bg_state(BOOL has_depth, uint32_t *stencil, uint32_t *back_stenc
 	and OpenGL only with it) */
 	if (bg.target_samples > 1)
 		state |= BGFX_STATE_MSAA;
-	if (rs[D3DRS_FILLMODE] == D3DFILL_WIREFRAME)
-		bg_log_once("wireframe");
 	return state;
 }
 
@@ -2521,6 +2557,15 @@ static void bg_view_set(bgfx_frame_buffer_handle_t framebuffer, const unsigned s
 	memcpy(bg.view_rect, rect, sizeof(bg.view_rect));
 	bgfx_set_view_frame_buffer(bg.view, framebuffer);
 	bgfx_set_view_rect(bg.view, rect[0], rect[1], rect[2], rect[3], 0.0f, 1.0f);
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	/* (the draw list's note of each view the frame's draws go to) */
+	if (draw_list.listing && draw_list.view != (long)bg.view)
+	{
+		draw_list.view = (long)bg.view;
+		fprintf(draw_list.file, "# bgfx view %u: frame buffer %u, %u,%u %ux%u\n", (unsigned)bg.view,
+			(unsigned)framebuffer.idx, rect[0], rect[1], rect[2], rect[3]);
+	}
+#endif
 }
 
 /* ---------- render targets (render_target_get's) */
@@ -3922,6 +3967,67 @@ static void bg_indices(D3DPRIMITIVETYPE type, const WORD *source, unsigned long 
 #undef BG_INDEX
 }
 
+/* the game's wireframe (rasterizer_wireframe: D3DRS_FILLMODE, OpenGL's
+glPolygonMode): the triangles' edges as lines, two indices each. (Lines are
+not culled: a culled triangle's edges still show, which OpenGL leaves out.) */
+static unsigned long bg_wire_triangles(D3DPRIMITIVETYPE type, unsigned long count)
+{
+	switch (type)
+	{
+	case D3DPT_TRIANGLELIST: return count / 3;
+	case D3DPT_QUADLIST: return count / 4 * 2;
+	default: return count >= 3 ? count - 2 : 0;
+	}
+}
+
+static void bg_wire_indices(D3DPRIMITIVETYPE type, const WORD *source, unsigned long count, unsigned long rebase,
+	WORD *out)
+{
+	unsigned long triangle, triangles = bg_wire_triangles(type, count);
+
+#define BG_INDEX(i) ((WORD)((source ? source[i] : (i)) - rebase))
+	for (triangle = 0; triangle < triangles; triangle++)
+	{
+		unsigned long corners[3];
+		int edge;
+
+		switch (type)
+		{
+		case D3DPT_TRIANGLELIST:
+			corners[0] = triangle * 3, corners[1] = triangle * 3 + 1, corners[2] = triangle * 3 + 2;
+			break;
+		case D3DPT_QUADLIST:
+			corners[0] = triangle / 2 * 4;
+			corners[1] = corners[0] + 1 + (triangle & 1);
+			corners[2] = corners[0] + 2 + (triangle & 1);
+			break;
+		case D3DPT_TRIANGLEFAN:
+		case D3DPT_POLYGON:
+			corners[0] = 0, corners[1] = triangle + 1, corners[2] = triangle + 2;
+			break;
+		default:
+			corners[0] = triangle, corners[1] = triangle + 1, corners[2] = triangle + 2;
+			break;
+		}
+		for (edge = 0; edge < 3; edge++)
+		{
+			*out++ = BG_INDEX(corners[edge]);
+			*out++ = BG_INDEX(corners[(edge + 1) % 3]);
+		}
+	}
+#undef BG_INDEX
+}
+
+/* the indices a draw makes (bg_draw): its triangles' edges in wireframe */
+static void bg_draw_indices(D3DPRIMITIVETYPE type, BOOL wire, const WORD *source, unsigned long count,
+	unsigned long rebase, WORD *out)
+{
+	if (wire)
+		bg_wire_indices(type, source, count, rebase, out);
+	else
+		bg_indices(type, source, count, rebase, out);
+}
+
 /* ---------- vertices
 
 Every draw's vertices are converted into one layout, all sixteen input
@@ -4328,10 +4434,10 @@ static struct bg_program *bg_form_program(struct vertex_shader_object *program, 
 while one lights the draw (*plasma_mask its slots), lit for each pixel with
 the setting, else the program as it is. The key's lighting is the form's. */
 static struct bg_program *bg_draw_program(struct vertex_shader_object *program, BOOL immediate,
-	struct nv2a_pixel_shader_key *key, int flags, unsigned int *plasma_mask)
+	struct nv2a_pixel_shader_key *key, int flags, unsigned int *plasma_mask, BOOL *failed_out)
 {
 	struct bg_program *entry = NULL;
-	BOOL failed;
+	BOOL failed = FALSE;
 
 	*plasma_mask = program->plasma_model && !program->plasma_lighting_failed ? plasma_model_lighting_mask() : 0;
 	if (*plasma_mask)
@@ -4369,7 +4475,55 @@ static struct bg_program *bg_draw_program(struct vertex_shader_object *program, 
 	}
 	if (!entry)
 		entry = bg_form_program(program, immediate, FALSE, FALSE, key, flags, &failed);
+	*failed_out = !entry && failed;
 	return entry;
+}
+
+/* ---------- the shaders a draw was left out for (debug.gpu_stats): each
+pair of a vertex shader and a pixel shader logged once, failed or not made
+yet (still on a compiler thread: shown once made) */
+
+#define BG_SKIPPED_SLOTS 4096
+
+static struct
+{
+	Uint64 pairs[BG_SKIPPED_SLOTS];
+	unsigned long count;
+} bg_skipped;
+
+static void bg_shader_skipped(struct vertex_shader_object *program, BOOL immediate,
+	const struct nv2a_pixel_shader_key *key, int flags, BOOL failed)
+{
+	struct bg_shader *vertex, *fragment;
+	Uint64 pair;
+	unsigned long slot, probe;
+
+	if (!debug_settings.statistics)
+		return;
+	/* (the plain forms, which the draw asked for last: found, not made) */
+	vertex = bg_vertex_shader_entry(program, immediate, FALSE, FALSE);
+	fragment = bg_fragment_shader_entry(key, flags);
+	pair = (vertex->hash * 31 + fragment->hash) * 2 + (failed ? 1 : 0);
+	slot = (unsigned long)(pair % BG_SKIPPED_SLOTS);
+	for (probe = 0; probe < BG_SKIPPED_SLOTS; probe++, slot = (slot + 1) % BG_SKIPPED_SLOTS)
+	{
+		if (bg_skipped.pairs[slot] == pair)
+			return;
+		if (!bg_skipped.pairs[slot])
+			break;
+	}
+	if (probe == BG_SKIPPED_SLOTS || bg_skipped.count >= BG_SKIPPED_SLOTS * 3 / 4)
+	{
+		if (bg_skipped.count++ == BG_SKIPPED_SLOTS * 3 / 4)
+			platform_log("bgfx: skipped shaders: the list is full, no more are logged");
+		return;
+	}
+	bg_skipped.pairs[slot] = pair;
+	bg_skipped.count++;
+	platform_log("bgfx: skipped shader: vertex shader %lu (%016llx) with pixel shader %016llx: %s",
+		program->id, (unsigned long long)vertex->hash, (unsigned long long)fragment->hash,
+		!failed ? "not made yet" : vertex->failed ? "the vertex shader failed" :
+		fragment->failed ? "the pixel shader failed" : "their program failed");
 }
 
 static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, unsigned long vertex_count,
@@ -4389,15 +4543,27 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	unsigned long generated, uniform_bytes;
 	uint32_t stencil, back_stencil, rgba;
 	uint64_t state;
-	BOOL has_depth, native, starved = FALSE;
+	BOOL has_depth, native, starved = FALSE, failed = FALSE;
+	/* (the game's wireframe, a filled primitive's: bg_wire_indices) */
+	BOOL wire = D3D__RenderState[D3DRS_FILLMODE] == D3DFILL_WIREFRAME && type >= D3DPT_TRIANGLELIST &&
+		type <= D3DPT_POLYGON;
 	unsigned int plasma_mask;
-	int stage;
+	int stage, flags = 0;
 
 	if (!vertex_count || !program || !declaration || !program->instructions)
+	{
+		draw_list_skip("no program");
 		return;
+	}
 	if (vertex_count > 0xffff)
 	{
+		draw_list_skip("too many vertices");
 		bg.skipped++;
+		return;
+	}
+	if (debug_skip_vertex_shader(program->id))
+	{
+		draw_list_skip("skip list");
 		return;
 	}
 	/* (the mipmapped copies of the render targets it samples, made before
@@ -4419,6 +4585,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		!bg_target_rect((float)device.viewport.X, (float)device.viewport.Y, (float)device.viewport.Width,
 			(float)device.viewport.Height, rect))
 	{
+		draw_list_skip("no target");
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
 		return;
@@ -4442,8 +4609,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	key.hdr = hdr_draw_tag();
 
 	{
-		int flags = has_depth && D3D__RenderState[D3DRS_SOLIDOFFSETENABLE] ? _bg_shader_depth_bias : 0;
-		struct bg_program *entry = bg_draw_program(program, immediate, &key, flags, &plasma_mask);
+		struct bg_program *entry;
+
+		flags = has_depth && D3D__RenderState[D3DRS_SOLIDOFFSETENABLE] ? _bg_shader_depth_bias : 0;
+		entry = bg_draw_program(program, immediate, &key, flags, &plasma_mask, &failed);
 
 		handle = entry ? entry->program : (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 #ifdef HALO_SHADER_PREP
@@ -4456,9 +4625,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		vertex_shader = entry ? entry->vertex : NULL;
 		fragment_shader = entry ? entry->fragment : NULL;
 	}
-	native = !indices && type != D3DPT_QUADLIST && type != D3DPT_TRIANGLEFAN && type != D3DPT_POLYGON &&
+	native = !wire && !indices && type != D3DPT_QUADLIST && type != D3DPT_TRIANGLEFAN && type != D3DPT_POLYGON &&
 		type != D3DPT_LINELOOP;
-	generated = native ? 0 : bg_index_count(type, indices ? index_count : vertex_count);
+	generated = native ? 0 : wire ? bg_wire_triangles(type, indices ? index_count : vertex_count) * 2 * 3 :
+		bg_index_count(type, indices ? index_count : vertex_count);
 	/* (Metal copies both shaders' uniform blocks for each draw, into a frame's
 	space that is not to be overrun) */
 	uniform_bytes = vertex_shader && fragment_shader ?
@@ -4474,6 +4644,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	if (BGFX_HANDLE_IS_VALID(handle) && render_enumerate_active() &&
 		!bg_enumerate_room(uniform_bytes, BGFX_HANDLE_IS_VALID(cached) ? 0 : vertex_count, generated))
 	{
+		draw_list_skip("shader prep's room");
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
 		return;
@@ -4481,6 +4652,13 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 #endif
 	if (!BGFX_HANDLE_IS_VALID(handle) || (!native && !generated) || bg.uniform_bytes + uniform_bytes > BG_UNIFORM_BUDGET)
 	{
+		if (!BGFX_HANDLE_IS_VALID(handle))
+		{
+			draw_list_skip(failed ? "shader failed" : "shader not made yet");
+			bg_shader_skipped(program, immediate, &key, flags, failed);
+		}
+		else
+			draw_list_skip(!native && !generated ? "no primitives" : "uniform space");
 		/* (drop the textures set for it) */
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
@@ -4508,7 +4686,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	{
 		const bgfx_memory_t *memory = bgfx_alloc((uint32_t)(generated * sizeof(WORD)));
 
-		bg_indices(type, indices, indices ? index_count : vertex_count, rebase, (WORD *)memory->data);
+		bg_draw_indices(type, wire, indices, indices ? index_count : vertex_count, rebase, (WORD *)memory->data);
 		own_indices = bgfx_create_index_buffer(memory, BGFX_BUFFER_NONE);
 		starved = !BGFX_HANDLE_IS_VALID(own_indices);
 	}
@@ -4532,6 +4710,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		logged = TRUE;
 		if (BGFX_HANDLE_IS_VALID(own_vertices))
 			bgfx_destroy_vertex_buffer(own_vertices);
+		draw_list_skip("no buffer");
 		bg.stat_starved++;
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
@@ -4569,14 +4748,15 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	else if (generated)
 	{
 		bgfx_alloc_transient_index_buffer(&generated_indices, (uint32_t)generated, false);
-		bg_indices(type, indices, indices ? index_count : vertex_count, rebase, (WORD *)generated_indices.data);
+		bg_draw_indices(type, wire, indices, indices ? index_count : vertex_count, rebase,
+			(WORD *)generated_indices.data);
 		bgfx_set_transient_index_buffer(&generated_indices, 0, (uint32_t)generated);
 	}
 
 	bg_uniforms_update(texture_scale);
 	if (key.per_pixel_lighting || plasma_mask)
 		bg_lighting_update(plasma_mask);
-	state = bg_state(has_depth, &stencil, &back_stencil, &rgba) | bg_topology(type);
+	state = bg_state(has_depth, &stencil, &back_stencil, &rgba) | (wire ? BGFX_STATE_PT_LINES : bg_topology(type));
 	bgfx_set_state(state, rgba);
 	bgfx_set_stencil(stencil, back_stencil);
 	bg_view_set(bg.framebuffer, rect, FALSE);
@@ -4680,7 +4860,10 @@ static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOL
 	BOOL has_depth, done;
 
 	if (!bg_bind_targets(&has_depth))
+	{
+		draw_list_skip("no target");
 		return;
+	}
 	if (channels == D3DCLEAR_TARGET)
 		clear |= BGFX_CLEAR_COLOR;
 	else if (!channels || !bg.target_color)
@@ -6442,6 +6625,74 @@ static void bg_telemetry_frame(double now)
 	memset(&bg_telemetry.metal_pipelines, 0, sizeof(bg_telemetry.metal_pipelines));
 }
 
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+#ifdef __APPLE__
+/* (port/macos/src/macos_video.c) */
+int macos_metal_capture_start(void *device, const char *path, char *why, unsigned long size);
+void macos_metal_capture_stop(void);
+#endif
+
+/* the draw list's frame (d3d8_gl.c's tracing section): at its start (phase
+0), its end once bgfx has drawn it (1), and the next frame's end (2), when
+bgfx has its times. bgfx's own times for each view (BGFX_DEBUG_PROFILER, on
+for those frames; the GPU's where the renderer times views, Vulkan with
+debug.gpu_stats only), and with debug.gpu_capture on Metal the frame
+captured for Xcode, beside the list (.gputrace) */
+static void bg_draw_list_frame(int phase)
+{
+#ifdef __APPLE__
+	static BOOL capturing;
+#endif
+	const bgfx_stats_t *stats;
+	uint16_t index;
+
+	if (phase == 0)
+	{
+		bgfx_set_debug(BGFX_DEBUG_PROFILER, (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE, 0);
+#ifdef __APPLE__
+		if (!bg_vulkan && config_boolean("debug.gpu_capture"))
+		{
+			char path[1100], why[256] = "";
+			const char *dot = strrchr(draw_list.path, '.');
+
+			snprintf(path, sizeof(path), "%.*s.gputrace", dot ? (int)(dot - draw_list.path) : (int)strlen(draw_list.path),
+				draw_list.path);
+			capturing = macos_metal_capture_start(bgfx_get_internal_data()->context, path, why, sizeof(why));
+			fprintf(draw_list.file, "# bgfx capture: %s%s\n", capturing ? path : "not made: ", capturing ? "" : why);
+		}
+#endif
+		return;
+	}
+	if (phase == 1)
+	{
+#ifdef __APPLE__
+		if (capturing)
+			macos_metal_capture_stop();
+		capturing = FALSE;
+#endif
+		return;
+	}
+	stats = bgfx_get_stats();
+	fprintf(draw_list.file, "# bgfx frame: %u draws, %u views, cpu %.3f ms, gpu %.3f ms\n", stats->numDraw,
+		(unsigned)stats->numViews, stats->cpuTimerFreq ? (double)(stats->cpuTimeEnd - stats->cpuTimeBegin) * 1000.0 /
+		(double)stats->cpuTimerFreq : 0.0, stats->gpuTimerFreq ? (double)(stats->gpuTimeEnd - stats->gpuTimeBegin) *
+		1000.0 / (double)stats->gpuTimerFreq : 0.0);
+	for (index = 0; index < stats->numViews; index++)
+	{
+		const bgfx_view_stats_t *view = &stats->viewStats[index];
+
+		/* (the GPU's only where the renderer times views) */
+		fprintf(draw_list.file, "# bgfx view %u: cpu %.3f ms", (unsigned)view->view, stats->cpuTimerFreq ?
+			(double)(view->cpuTimeEnd - view->cpuTimeBegin) * 1000.0 / (double)stats->cpuTimerFreq : 0.0);
+		if (view->gpuFrameNum && stats->gpuTimerFreq)
+			fprintf(draw_list.file, ", gpu %.3f ms", (double)(view->gpuTimeEnd - view->gpuTimeBegin) * 1000.0 /
+				(double)stats->gpuTimerFreq);
+		fprintf(draw_list.file, "\n");
+	}
+	bgfx_set_debug(BGFX_DEBUG_NONE, (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE, 0);
+}
+#endif
+
 static void bg_present(void)
 {
 	double frame_start, frame_end;
@@ -7057,6 +7308,14 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	if (bg_d3d11 && !bg_dxbc_available())
 		return FALSE;
 #endif
+	/* (gl_initialize's debug settings: the dump folder, the skip list) */
+	debug_settings_read();
+#ifdef __APPLE__
+	/* (debug.gpu_capture: Metal writes a capture to a file only when the
+	game was started with this in its environment) */
+	if (config_boolean("debug.gpu_capture") && !getenv("MTL_CAPTURE_ENABLED"))
+		platform_log("bgfx: debug.gpu_capture needs MTL_CAPTURE_ENABLED=1 in the environment the game starts with");
+#endif
 	bgfx_vk_gpu_timer = config_boolean("debug.gpu_stats");
 	if (!bgfx_init(&init))
 	{
@@ -7295,7 +7554,6 @@ static BOOL bg_initialize(void)
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 		device.attributes[index][3] = 1.0f;
 	memory_watch_initialize();
-	debug_settings.statistics = config_boolean("debug.gpu_stats");
 	halo_screen_width();
 	bg.ready = TRUE;
 	bgfx_set_view_mode(0, BGFX_VIEW_MODE_SEQUENTIAL);

@@ -637,7 +637,7 @@ GAP_MARKS = ("is not in the bgfx renderer yet", "(not drawn yet)")
 def gap_lines(folder, game_map):
     """what the renderer's log says it left out on a map: a setting it has
     no pass for ("anti-aliasing: fxaa is not in the bgfx renderer yet, so
-    msaa2x"), a kind of draw it skips ("bgfx: wireframe (not drawn yet)")"""
+    msaa2x"), a kind of draw it skips ("bgfx: more views than a frame has (not drawn yet)")"""
     path = folder / f"{safe(game_map)}.log"
     if not path.exists():
         return []
