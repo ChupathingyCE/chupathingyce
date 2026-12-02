@@ -22,7 +22,8 @@ CONTROLS = [
 
 def generated(fault=None):
     console = read('source/main/console.c')
-    code = function(console, 'console_read_init_line') + '\n' + function(console, 'console_startup')
+    code = '\n'.join(function(console, name) for name in
+                      ('console_read_init_line', 'console_execute_initial_commands', 'console_startup'))
     if fault:
         code = mutated(code, *fault)
     return (('under_test.inc', code),)
