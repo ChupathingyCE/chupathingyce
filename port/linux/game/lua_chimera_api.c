@@ -8,8 +8,7 @@ that a script behaves as it does under Chimera.
 
 Adapted from Chimera (github.com/SnowyMouse/chimera, by Snowy Mouse, its
 current developers Aerocatia and Cambidd, and its contributors), its
-src/chimera/lua: lua_script.cpp (a map's own script in its cache
-header, load_map_script's, by JerryBrick and Aerocatia), lua_callback.cpp (set_callback, the callbacks and their
+src/chimera/lua: lua_callback.cpp (set_callback, the callbacks and their
 priorities, the command callback's block), lua_game.cpp (console_out,
 execute_script, get_tag, get_object, get_player, get_dynamic_player,
 spawn_object, delete_object, ticks, tick_rate, get_global, set_global,
@@ -20,6 +19,9 @@ a script and its version check) and lua_variables.cpp (the script's
 variables), each GPL-3.0-only. Rewritten in C for this game: memory goes
 through Twiddlings (lua_twiddlings.c), never to an address as given, and
 what the game does not do yet is logged once and answered with nil.
+
+A map's own script is found as lua_script.cpp's load_map_script finds it
+(by JerryBrick and Aerocatia): lua_chimera_api_embedded_script.
 
 SPDX-FileCopyrightText: Snowy Mouse and the Chimera contributors
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
