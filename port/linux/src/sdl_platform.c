@@ -3708,9 +3708,9 @@ static void platform_show_pending_message(void)
 }
 
 /* a Vulkan start that did not get going (d3d8_bgfx.inl's bg_start): that
-start draws with OpenGL, and once the game's window is up the player is
-asked whether to stay on OpenGL for good. display.renderer changes only on a
-yes; a no leaves it, so the next start tries Vulkan again and asks again if
+start draws with OpenGL (on Windows, Direct3D 11 when it starts), and once
+the game's window is up the player is asked whether to stay on that for
+good. display.renderer changes only on a yes; a no leaves it, so the next start tries Vulkan again and asks again if
 it fails. A run nobody can answer (platform_run_is_quiet) logs it only
 (platform_opengl_offer_pending: declared above, with bgfx's fallback) */
 
@@ -3738,17 +3738,43 @@ static void platform_opengl_offer(void)
 		2, buttons, NULL };
 	BOOL pending;
 	int answer = 0;
+#if defined(_WIN32) && defined(HALO_BGFX)
+	const char *renderer = "gl", *name = "OpenGL";
+#endif
 	pthread_mutex_lock(&platform_message_lock);
 	pending = platform_opengl_offer_pending;
 	platform_opengl_offer_pending = FALSE;
 	pthread_mutex_unlock(&platform_message_lock);
 	if (!pending)
 		return;
+#if defined(_WIN32) && defined(HALO_BGFX)
+	/* (Windows: Direct3D 11 drawing in Vulkan's place, d3d8_bgfx.inl's
+	bg_initialize, and the offer is to stay on it) */
+	if (xgpu_bgfx)
+	{
+		static const SDL_MessageBoxButtonData d3d11_buttons[] = {
+			{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Switch to Direct3D 11" },
+			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
+		};
+
+		question.message = "Vulkan didn't get going last time, so the game is using Direct3D 11 for now.\n\n"
+			"Switch to Direct3D 11 for good? You can change it later on the RENDERER row of the display settings.";
+		question.buttons = d3d11_buttons;
+		renderer = "d3d11";
+		name = "Direct3D 11";
+	}
+	if (platform_run_is_quiet())
+	{
+		platform_log("bgfx: %s for this start only; display.renderer stays as it is (no one to ask)", name);
+		return;
+	}
+#else
 	if (platform_run_is_quiet())
 	{
 		platform_log("bgfx: OpenGL for this start only; display.renderer stays as it is (no one to ask)");
 		return;
 	}
+#endif
 #ifdef HALO_ANDROID
 	if (!SDL_ShowMessageBox(&question, &answer))
 		answer = 0;
@@ -3768,8 +3794,13 @@ static void platform_opengl_offer(void)
 #endif
 	if (answer == 1)
 	{
+#if defined(_WIN32) && defined(HALO_BGFX)
+		config_write("display.renderer", renderer);
+		platform_log("bgfx: the player switched to %s for good (display.renderer = \"%s\")", name, renderer);
+#else
 		config_write("display.renderer", "gl");
 		platform_log("bgfx: the player switched to OpenGL for good (display.renderer = \"gl\")");
+#endif
 	}
 	else
 		platform_log("bgfx: the player kept their renderer setting; Vulkan is tried again next start");

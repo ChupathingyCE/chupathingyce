@@ -97,8 +97,15 @@ static struct
 	unsigned long failed;
 	/* the map last loaded (bg_map_loaded, under bg_jobs.lock) */
 	char map[64];
-	/* the driver Vulkan names for the GPU it chose (bgfx_vulkan_check.inl) */
+	/* the driver Vulkan names for the GPU it chose, and that GPU's most
+	anisotropy (maxSamplerAnisotropy; 0 where it has no samplerAnisotropy,
+	and bgfx then leaves it out of its samplers), where known
+	(bgfx_vulkan_check.inl) */
 	char driver[200];
+	BOOL anisotropy_known;
+	float anisotropy;
+	/* the last settings line (bg_telemetry_settings) */
+	char settings[200];
 } bg_telemetry;
 
 /* "textures 812/4096, frame buffers ...": bgfx's handles in use (its last
@@ -233,6 +240,15 @@ set for it too, and bg_d3d12 tells the two apart where they differ (the
 cache's folder, the log) */
 static BOOL bg_d3d11;
 static BOOL bg_d3d12;
+#ifdef _WIN32
+/* Direct3D 11 drawing because Vulkan did not start (bg_initialize): it has a
+start note of its own (bg_start_note_path) */
+static BOOL bg_d3d11_fallback;
+/* the backends with a start note: Vulkan, and Direct3D 11 in Vulkan's place */
+#define BG_START_NOTED (bg_vulkan || bg_d3d11_fallback)
+#else
+#define BG_START_NOTED bg_vulkan
+#endif
 
 #define BG_SHADER_BUCKETS 1024
 #define BG_TEXTURE_BUCKETS 4096
@@ -626,6 +642,11 @@ static struct
 	BOOL overlay_failed, overlay_uniforms_made;
 	/* the frame it is made again from after it failed (#2028) */
 	unsigned long overlay_retry_frame;
+	/* the atlas's rows not yet in its texture: ui_overlay.c's dirty rows
+	of every frame since the last upload, kept through a frame the overlay
+	did not draw (a busy frame left too few vertices), and the whole atlas
+	once its texture is new (#825) */
+	int overlay_dirty_top, overlay_dirty_bottom;
 
 	/* vertices converted once and kept on the GPU (bg_vertex_cache_get) */
 	struct bg_vertex_entry *vertex_buckets[BG_VERTEX_BUCKETS];
@@ -5353,6 +5374,16 @@ static unsigned long bg_reset_flags(void)
 		said = TRUE;
 	}
 	bgfx_max_anisotropy = value >= 16 ? 16 : value >= 8 ? 8 : value >= 4 ? 4 : value >= 2 ? 2 : 0;
+	/* (a Vulkan GPU without it, as some phones' are: bgfx leaves it out of
+	its samplers, and the log says so once) */
+	if (bgfx_max_anisotropy && bg_telemetry.anisotropy_known && bg_telemetry.anisotropy < 2.0f)
+	{
+		static BOOL said;
+
+		if (!said)
+			platform_log("anisotropic filtering: this GPU's Vulkan has none, so off");
+		said = TRUE;
+	}
 	if (bgfx_max_anisotropy)
 		flags |= BGFX_RESET_MAXANISOTROPY;
 	return flags;
@@ -6259,6 +6290,9 @@ static BOOL bg_overlay_prepare(int atlas_size, const unsigned char *icons, int i
 	bgfx_vertex_layout_end(&bg.overlay_layout);
 	bg.overlay_atlas = bgfx_create_texture_2d((uint16_t)atlas_size, (uint16_t)atlas_size, false, 1,
 		BGFX_TEXTURE_FORMAT_R8, BGFX_TEXTURE_NONE, NULL, 0);
+	/* (a new texture's texels are undefined: all of the atlas goes up) */
+	bg.overlay_dirty_top = 0;
+	bg.overlay_dirty_bottom = atlas_size;
 	/* (the icons, a layer each, premultiplied, with smaller levels for
 	small prompts) */
 	bg.overlay_icons = bgfx_create_texture_2d((uint16_t)icon_size, (uint16_t)icon_size, true, (uint16_t)icon_count,
@@ -6331,15 +6365,38 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 	bgfx_transient_vertex_buffer_t buffer;
 	float scale[4];
 
+	/* (the rows ui_overlay.c wrote this frame, kept until they go up: it
+	forgets them once this returns, drawn or not, and a glyph never sent
+	drew whatever its texels held before, lines and boxes beside the
+	letters, #825) */
+	if (dirty_bottom > dirty_top)
+	{
+		if (bg.overlay_dirty_bottom <= bg.overlay_dirty_top)
+		{
+			bg.overlay_dirty_top = dirty_top;
+			bg.overlay_dirty_bottom = dirty_bottom;
+		}
+		else
+		{
+			if (dirty_top < bg.overlay_dirty_top)
+				bg.overlay_dirty_top = dirty_top;
+			if (dirty_bottom > bg.overlay_dirty_bottom)
+				bg.overlay_dirty_bottom = dirty_bottom;
+		}
+	}
 	if (!bg.ready || !count || !atlas || !bg_overlay_prepare(atlas_size, icons, icon_size, icon_count) ||
 		vertex_bytes != (int)bg.overlay_layout.stride ||
 		bgfx_get_avail_transient_vertex_buffer((uint32_t)count, &bg.overlay_layout) < (uint32_t)count)
 		return bg.overlay_medals_ready;
-	if (dirty_bottom > dirty_top)
-		bgfx_update_texture_2d(bg.overlay_atlas, 0, 0, 0, (uint16_t)dirty_top, (uint16_t)atlas_size,
-			(uint16_t)(dirty_bottom - dirty_top),
-			bgfx_copy(atlas + (size_t)dirty_top * atlas_size, (uint32_t)((dirty_bottom - dirty_top) * atlas_size)),
+	if (bg.overlay_dirty_bottom > bg.overlay_dirty_top)
+	{
+		bgfx_update_texture_2d(bg.overlay_atlas, 0, 0, 0, (uint16_t)bg.overlay_dirty_top, (uint16_t)atlas_size,
+			(uint16_t)(bg.overlay_dirty_bottom - bg.overlay_dirty_top),
+			bgfx_copy(atlas + (size_t)bg.overlay_dirty_top * atlas_size,
+				(uint32_t)((bg.overlay_dirty_bottom - bg.overlay_dirty_top) * atlas_size)),
 			UINT16_MAX);
+		bg.overlay_dirty_top = bg.overlay_dirty_bottom = 0;
+	}
 	if (picture && picture_serial != bg.overlay_picture_serial)
 	{
 		bg_overlay_replace(&bg.overlay_picture, bgfx_create_texture_2d((uint16_t)picture_width,
@@ -6464,6 +6521,13 @@ static BOOL bg_start_note_wanted(void)
 
 static void bg_start_note_path(char *path, size_t size)
 {
+#ifdef _WIN32
+	if (bg_d3d11_fallback)
+	{
+		snprintf(path, size, "%s/bgfx-d3d11.starting", platform_save_root());
+		return;
+	}
+#endif
 	snprintf(path, size, "%s/bgfx-vulkan.starting", platform_save_root());
 }
 
@@ -6525,7 +6589,7 @@ Escape, the window closed, a crash or a hang) leaves it: a window that
 never showed a picture is closed those ways too */
 void xgpu_bgfx_start_note_clear(void)
 {
-	if (!bg_vulkan || !bg_start_note_wanted())
+	if (!BG_START_NOTED || !bg_start_note_wanted())
 		return;
 	if (bg_start_note_take_back())
 		platform_log("bgfx: the setup screen closed this Vulkan start itself, so the next start tries Vulkan again");
@@ -6592,7 +6656,7 @@ static void bg_frame_out(void)
 	static unsigned long frames;
 
 	bg_swap_chain_check();
-	if (bg_vulkan && bg_frames_out <= BG_START_FRAMES && ++bg_frames_out == BG_START_FRAMES)
+	if (BG_START_NOTED && bg_frames_out <= BG_START_FRAMES && ++bg_frames_out == BG_START_FRAMES)
 	{
 		/* (frames are going out: the log's lines as before) */
 		platform_log_durable(FALSE);
@@ -6602,7 +6666,7 @@ static void bg_frame_out(void)
 	if (bg_vulkan && bg_frames_out == 30)
 		platform_vk_driver_note_clear();
 #endif
-	if (!bg_vulkan || !bg_map_seen || frames > BG_START_FRAMES)
+	if (!BG_START_NOTED || !bg_map_seen || frames > BG_START_FRAMES)
 		return;
 	if (++frames == BG_START_FRAMES)
 		bg_start_note_take_back();
@@ -6617,7 +6681,7 @@ one stuck in a frame never reads the close) or a start closed sooner, the
 setup screen's included, still leaves it */
 void xgpu_bgfx_closing(void)
 {
-	if (!bg_vulkan || !bg_start_note_wanted() || bg_frames_out < BG_START_FRAMES)
+	if (!BG_START_NOTED || !bg_start_note_wanted() || bg_frames_out < BG_START_FRAMES)
 		return;
 	if (bg_start_note_take_back())
 		platform_log("bgfx: closed after Vulkan drew %d frames, so the next start tries Vulkan again", BG_START_FRAMES);
@@ -6984,6 +7048,8 @@ static BOOL bg_capture_frame(struct bg_target *back_buffer)
 	return TRUE;
 }
 
+static void bg_telemetry_settings(void);
+
 /* the start's line (debug.bgfx_telemetry): the build, the renderer and GPU,
 the driver where it is known (Vulkan's name for it; the system's version on
 the Mac, whose Metal driver comes with it), the window and how its frames
@@ -7020,6 +7086,60 @@ static void bg_telemetry_start(int width, int height)
 		present == PLATFORM_PRESENT_IMMEDIATE ? "immediate (V-Sync off)" :
 		present == PLATFORM_PRESENT_ADAPTIVE ? "adaptive (V-Sync, late frames at once)" : "V-Sync",
 		config_integer("display.max_fps"), config_boolean("display.interpolation") ? "on" : "off");
+	bg_telemetry_settings();
+}
+
+/* the settings that change what bgfx draws, as they are in effect (the
+setting where it is all bgfx was asked for, then what it got): display.
+anti_aliasing (multisampling's samples here, which bg_screen_samples may
+lower to the GPU's; FXAA in SMAA's place and no supersampling on Android, as
+d3d8_gl.c's table has it), display.anisotropic_filtering (at most the
+GPU's, where Vulkan says) and display.shadow_resolution. A line at the start
+and each minute they have changed since (bg_telemetry_frame), so that a
+tester's log shows what a setting did on their GPU */
+static void bg_telemetry_settings(void)
+{
+	char anti_alias[64], anisotropy[64], text[sizeof(bg_telemetry.settings)];
+	long shadow = 128 * halo_shadow_map_scale();
+	int mode = anti_aliasing(), level = bgfx_max_anisotropy;
+	const char *setting = anti_aliasing_values[anti_aliasing_value].name;
+
+	if (mode == _anti_aliasing_msaa)
+	{
+		int samples = bg_screen_samples();
+
+		if (samples > 1)
+			snprintf(anti_alias, sizeof(anti_alias), "%s (%dx)", setting, samples);
+		else
+			snprintf(anti_alias, sizeof(anti_alias), "%s (none here)", setting);
+	}
+	else if (mode == _anti_aliasing_fxaa || mode == _anti_aliasing_smaa)
+	{
+		int set = mode == _anti_aliasing_smaa;
+
+		snprintf(anti_alias, sizeof(anti_alias), "%s (%s%s)", setting, set ? "SMAA" : "FXAA",
+			bg.anti_alias_tried[set] && !bg.anti_alias_ready[set] ? ", whose programs did not build" : "");
+	}
+	else if (mode == _anti_aliasing_ssaa)
+		snprintf(anti_alias, sizeof(anti_alias), "%s (2x supersampling)", setting);
+	else
+		snprintf(anti_alias, sizeof(anti_alias), "%s%s", setting, strcmp(setting, "off") ? " (none here)" : "");
+	if (!level)
+		snprintf(anisotropy, sizeof(anisotropy), "off");
+	else if (!bg_telemetry.anisotropy_known)
+		snprintf(anisotropy, sizeof(anisotropy), "%dx", level);
+	else if (bg_telemetry.anisotropy < 2.0f)
+		snprintf(anisotropy, sizeof(anisotropy), "%dx asked (none: the GPU has none)", level);
+	else
+		snprintf(anisotropy, sizeof(anisotropy), "%dx (the GPU's most %.0fx)",
+			(float)level > bg_telemetry.anisotropy ? (int)bg_telemetry.anisotropy : level,
+			(double)bg_telemetry.anisotropy);
+	snprintf(text, sizeof(text), "anti-aliasing %s, anisotropic filtering %s, shadow maps %ldx%ld", anti_alias,
+		anisotropy, shadow, shadow);
+	if (!strcmp(text, bg_telemetry.settings))
+		return;
+	snprintf(bg_telemetry.settings, sizeof(bg_telemetry.settings), "%s", text);
+	platform_log("bgfx telemetry: settings: %s", text);
 }
 
 /* each frame (bg_present, after bgfx_frame): its time since the one before,
@@ -7040,6 +7160,7 @@ static void bg_telemetry_frame(double now)
 	snprintf(map, sizeof(map), "%s", *bg_telemetry.map ? bg_telemetry.map : "none yet");
 	pthread_mutex_unlock(&bg_jobs.lock);
 	bg_telemetry_counts(counts, sizeof(counts));
+	bg_telemetry_settings();
 	platform_log("bgfx telemetry: handles: %s", counts);
 	platform_log("bgfx telemetry: frames: %lu in the last %.0f s on %s, min %.2f avg %.2f p99 %.2f max %.2f ms, "
 		"%lu of %.0f ms or more", bg_telemetry.frames.count, BG_TELEMETRY_PERIOD, map, bg_telemetry.frames.min_ms,
@@ -7871,6 +7992,13 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		platform_log("bgfx: starting Vulkan on %s", *bg_vulkan_gpu_name ? bg_vulkan_gpu_name : "the GPU it picks");
 #endif
 #ifdef _WIN32
+	/* (Direct3D 11 in Vulkan's place has a note of its own: one that closes
+	before its first map leaves the next start to OpenGL, bg_initialize) */
+	if (bg_d3d11_fallback && bg_start_note_wanted())
+	{
+		bg_start_note();
+		platform_log_durable(TRUE);
+	}
 	/* (Direct3D 11's and 12's shaders are compiled at run time, by Windows'
 	own compiler) */
 	if (bg_d3d11 && !bg_dxbc_available())
@@ -7966,9 +8094,10 @@ static BOOL bg_initialize(void)
 
 	{
 		/* the renderer: Metal on macOS, Vulkan elsewhere; Direct3D 11 or 12
-		on Windows only with display.renderer = "d3d11" or "d3d12", which are
-		for testing.
-		One that does not start leaves the game to OpenGL
+		on Windows with display.renderer = "d3d11" or "d3d12", which are for
+		testing, and Direct3D 11 in Vulkan's place when Vulkan does not start
+		(blocklisted, failed, or its last start closed early), for that start
+		only. One that does not start leaves the game to OpenGL
 		(platform_video_reopen_for_gl), with a fresh window */
 		bgfx_renderer_type_t type;
 
@@ -7981,6 +8110,39 @@ static BOOL bg_initialize(void)
 #else
 		type = BGFX_RENDERER_TYPE_VULKAN;
 #endif
+#ifdef _WIN32
+		/* (Direct3D 11 in Vulkan's place that closed before its first map
+		drew its frames last time: OpenGL, without trying Vulkan first, which
+		did not get going either) */
+		bg_d3d11_fallback = type == BGFX_RENDERER_TYPE_VULKAN && bg_start_note_wanted();
+		if (bg_d3d11_fallback && bg_last_start_failed())
+		{
+			bg_d3d11_fallback = FALSE;
+			platform_log("bgfx: the last Direct3D 11 start in Vulkan's place closed before its first map drew %d "
+				"frames, so OpenGL for this start", BG_START_FRAMES);
+			platform_offer_opengl();
+			return FALSE;
+		}
+		bg_d3d11_fallback = FALSE;
+		if (!bg_start(type, width, height))
+		{
+			/* (Direct3D 11 or 12 picked falls to OpenGL only, and OpenGL's
+			lines go as before) */
+			if (type != BGFX_RENDERER_TYPE_VULKAN)
+			{
+				platform_log_durable(FALSE);
+				return FALSE;
+			}
+			platform_log("bgfx: Vulkan did not start, so Direct3D 11 for this start; display.renderer stays as it is");
+			bg_d3d11_fallback = TRUE;
+			if (!bg_start(BGFX_RENDERER_TYPE_DIRECT3D11, width, height))
+			{
+				bg_d3d11_fallback = FALSE;
+				platform_log_durable(FALSE);
+				return FALSE;
+			}
+		}
+#else
 		if (!bg_start(type, width, height))
 		{
 			/* (OpenGL's lines go as before) */
@@ -7991,6 +8153,7 @@ static BOOL bg_initialize(void)
 #endif
 			return FALSE;
 		}
+#endif
 	}
 	bg.window_width = width;
 	bg.window_height = height;

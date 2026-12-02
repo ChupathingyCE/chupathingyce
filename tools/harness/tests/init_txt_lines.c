@@ -23,6 +23,8 @@ static FILE *test_fopen(char const *path, char const *mode)
 }
 #define fopen test_fopen
 static boolean game_in_editor(void) { return FALSE; }
+/* (SPV3 mode's initc.txt after it: not in this test) */
+static void spv3_mode_run_initc(void) { }
 static boolean hs_compile_and_evaluate(char const *expression)
 {
 	CHECK(command_count < 16, "too many commands");
