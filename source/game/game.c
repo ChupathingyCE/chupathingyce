@@ -197,6 +197,7 @@ struct game_options;
 #include "lua_scripting.h" /* port: mods' Lua scripts (port/linux/game/lua_scripting.c) */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -426,6 +427,10 @@ void game_tick(
 	objects, as OpenSauce's do (port/linux/game/opensauce_transforms.c); any
 	other map, nothing */
 	opensauce_transforms_update();
+	/* port: OpenSauce's seat boarding and mounted states, before the
+	objects, as OpenSauce's (port/linux/game/opensauce_units.c); any other
+	map, nothing */
+	opensauce_units_update();
 	HALO_PERF_BEGIN(_halo_perf_tick_objects);
 	objects_update();
 	HALO_PERF_END(_halo_perf_tick_objects);

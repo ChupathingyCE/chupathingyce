@@ -435,6 +435,14 @@ long opensauce_map_scripted_widget(
 	return tag_index;
 }
 
+unsigned long opensauce_map_gameplay_flags(
+	void)
+{
+	if (!opensauce_globals.active || !opensauce_globals.yelo_root)
+		return 0;
+	return content_u32(opensauce_globals.yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET);
+}
+
 boolean opensauce_map_four_grenades(
 	void)
 {

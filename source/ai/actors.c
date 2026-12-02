@@ -323,6 +323,7 @@ symbols in this file:
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge_ai_move.inc */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #endif
 
 /* ---------- constants */
@@ -1796,7 +1797,10 @@ static void actor_input_update(
 						actor->meta.team_index,
 						threat->object.owner_team_index))
 				{
-					actor->input.melee_attacker_attached = TRUE;
+					/* port: unless it rides a seat of the unit's that
+					its own AI ignores, OpenSauce's (only on an OpenSauce
+					map: port/linux/game/opensauce_units.c) */
+					actor->input.melee_attacker_attached = opensauce_units_rider_alarms(threat_index);
 				}
 				else if (threat->object.type == _object_type_projectile)
 				{
