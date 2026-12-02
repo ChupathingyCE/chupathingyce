@@ -791,6 +791,10 @@ static const struct config_setting config_settings[] =
 		"a stick or touch moves it." },
 	{ "display.far_clip_distance", _config_real, "1024.0", "HALO_FAR_CLIP_DISTANCE", _environment_value, _platform_all,
 		"How far the world is drawn, up to 10000. The Xbox used 1024." },
+	{ "display.custom_edition_far_clip", _config_boolean, "false", "HALO_CUSTOM_EDITION_FAR_CLIP", _environment_value,
+		_platform_all,
+		"Draw Custom Edition and HaloMD maps to 2250, as Chimera does.\n"
+		"Halo PC used 1024." },
 	{ "display.full_model_detail", _config_boolean, "false", "HALO_FULL_MODEL_DETAIL", _environment_value,
 		_platform_all,
 		"Draw every model at full detail at any distance." },
