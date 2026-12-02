@@ -297,6 +297,11 @@ variable `HALO_RENDERER=bgfx`.
 If bgfx or Direct3D 11 can't start, the game uses OpenGL and says so in
 `logs/debug.txt`. The line `renderer=` in `debug.txt` says what drew the
 game, and the line starting `bgfx:` names the backend and the graphics card.
+Your setting stays as it is, so the next start tries bgfx again.
+
+If the game closed or hung the last time Vulkan started, before its first
+map was drawn, the next start uses OpenGL and asks whether to switch to
+OpenGL for good. The setting only changes if you say yes.
 
 Some Vulkan drivers start but run badly on older computers, so the game
 skips them and uses OpenGL. Right now that's nouveau's Vulkan (NVK) on a
@@ -311,7 +316,6 @@ OpenGL. See [Help](help.md#blank-screen-or-a-crash-at-start).
 
 What we know is different from OpenGL:
 
-- The **RENDERER** row in the display settings switches it after a restart.
 - The 32-bit builds, Android, FreeBSD and the consoles don't have it. Android has a Vulkan renderer of its own to test.
 
 If OpenGL crashes or stutters on Linux with Mesa drivers, try
