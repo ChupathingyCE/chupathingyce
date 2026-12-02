@@ -9493,10 +9493,12 @@ static void widget_instance_render_recursive(
 		 * widened symmetrically below, before the centering offset is
 		 * added. Only flat fills (the dims, and the menus' vertical
 		 * gradient, at most 16 texels wide): a picture is drawn texel for
-		 * texel, so wider bounds would shift it (the loading screen). */
+		 * texel, so wider bounds would shift it (the loading screen). A
+		 * two player split screen's view is 240 high, and its pause
+		 * menu's dim covers that (#1419). */
 		boolean widen_to_screen =
 			bounds.x0 <= 0 && bounds.y0 <= 0 &&
-			bounds.x1 >= 640 && bounds.y1 >= 480 &&
+			bounds.x1 >= 640 && (bounds.y1 >= 480 || (local_player_count() > 1 && bounds.y1 >= 240)) &&
 			bitmap->width <= 16 &&
 			halo_screen_width() > 640;
 
