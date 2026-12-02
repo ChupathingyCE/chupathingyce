@@ -162,7 +162,6 @@ void platform_log(char const *format, ...);
 /* delta_peer_game.c's */
 int delta_peer_game_on_delta(void);
 int delta_peer_player_platform(int player_index);
-int delta_peer_player_profile(int player_index, unsigned char *player_id);
 /* discord_game.c's */
 boolean discord_game_get(struct discord_activity_game *game);
 /* virtual_keyboard.c's */
