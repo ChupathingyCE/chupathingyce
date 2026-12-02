@@ -23,6 +23,9 @@ void host_touch_read(int *state);
 void host_touch_look_read(float *delta);
 void host_touch_rumble(unsigned int low, unsigned int high);
 void host_touch_scene(int scene);
+#endif
+#ifdef HALO_ANDROID
+/* (64-bit Android and iOS only: Chupathingy32's host has no overlay pause) */
 int host_touch_overlay_open(void);
 #endif
 
@@ -262,8 +265,10 @@ void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
 		last_scene = scene;
 	}
 	host_touch_scene(scene);
+#ifdef HALO_ANDROID
 	/* (the overlay's Options or layout editor pauses the game) */
 	touch_game_overlay_pause(host_touch_overlay_open());
+#endif
 	sticks[0] = &pad->sThumbLX;
 	sticks[1] = &pad->sThumbLY;
 	sticks[2] = &pad->sThumbRX;
