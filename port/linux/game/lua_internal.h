@@ -120,6 +120,8 @@ struct lua_script
 	unsigned long deadline;
 	/* it ran past that: no more calls; closed at the next tick */
 	boolean stopped;
+	/* the milliseconds its calls took since the last tick began */
+	unsigned long tick_spent;
 };
 
 /* ---------- lua_scripting.c */

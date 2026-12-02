@@ -59,7 +59,8 @@ anything a program can. Your own scripts get these limits:
   `modules` folder next to the script's `scripts` folder only.
 - `io.open` reads and writes files in the `data` folder next to the
   script's `scripts` folder only (`chimera/lua/data` or `lua/data`). Scripts
-  in the same folder share it. Once it holds more than 64 MB, opening a
+  in the same folder share it. Once it holds more than 64 MB or 10,000
+  files and folders, or a path goes more than 16 folders down, opening a
   file for writing fails.
 - Memory reads and writes go through Twiddlings. It translates the Halo PC
   addresses a script uses into this game's memory, and refuses the ones it
@@ -67,10 +68,17 @@ anything a program can. Your own scripts get these limits:
   off makes every read 0 and refuses every write.
 - A script's Lua memory is limited to 64 MB.
 - A call into a script (its first run, a callback, a timer) has to finish
-  in time: 5 seconds for the first run, 1 second for anything else. A
-  script that runs longer is stopped with an error, named in the log, and
-  closed at the next tick, so a script that never returns can't freeze the
-  game.
+  in time: 5 seconds for the first run, 1 second for anything else, and
+  all its calls between two ticks together get 100 ms (its map's load
+  aside). A script that runs longer is stopped with an error, named in the
+  log, and closed at the next tick.
+- A pattern match (`string.find`, `match`, `gmatch`, `gsub`) that takes
+  more than 20 million steps stops with an error ("pattern takes too
+  long"): some patterns backtrack for minutes, where the time limit can't
+  reach.
+- `setmetatable` refuses a metatable with a `__gc` field, and an open
+  file's metatable isn't given out: Lua runs finalizers where the time
+  limit can't reach.
 - Anything a script prints, to the console or the log, has every IP
   address written as a tag (`addr#3f2a9c`), except loopback and
   unspecified addresses. `debug.log_addresses` writes them whole.
@@ -80,9 +88,12 @@ A map's own script gets a tighter sandbox, Chimera's map sandbox and more:
 - No `io`, `load`, `loadfile`, `dofile`, `require` or `package`.
 - `execute_script` can't name anything that crashes or quits the game,
   saves or loads cores, checkpoints or saved games, writes files, changes
-  the profile, the controls or the mods, joins or leaves games, or runs a
-  server (`crash`, `quit`, `core_*`, `sv_*`, `connect` and the like). Those
-  are skipped and logged.
+  the profile, the controls, the mods or the game's speed, ends or skips
+  the game, recompiles scripts, joins or leaves games, or runs a server
+  (`crash`, `quit`, `core_*`, `sv_*`, `game_speed`, `game_won`,
+  `connect` and the like). The names are refused where the script is
+  compiled, so comments or nesting can't hide them; the expression is
+  skipped and logged.
 - It can't write the tag data's header.
 
 ## The log

@@ -256,69 +256,6 @@ static int lua_console_is_open(
 	return 1;
 }
 
-/* what a sandboxed script (a map's own) may not name in execute_script,
-anywhere in its expression: what crashes or quits the game, saves or loads
-cores and saved games, writes files, changes the profile, the controls or
-the mods, joins or leaves games, or runs a server (each a whole name, or a
-prefix ending in _) */
-static char const *const lua_sandbox_refused_words[] =
-{
-	"crash", "quit", "core_", "connect", "disconnect", "map_name", "multiplayer_map_name", "map_reset", "sv_",
-	"profile_", "starting_profile", "delete_save_game_files", "game_save", "game_revert", "game_save_", "checkpoint_save",
-	"checkpoint_load", "console_dump_to_file", "sound_cache_dump_to_file", "debug_memory", "debug_camera_save",
-	"debug_camera_load", "radiosity_save", "message_metrics_dump", "objects_dump_memory", "network_client_dump",
-	"network_server_dump", "network_game_start_now", "fast_setup_network_server", "cheats_load",
-	"config_one_control", "mods_reload", "recording_", "cutscene_recording",
-};
-
-/* the first refused word in a sandboxed script's expression, or NULL
-(quoted text is passed over) */
-static char const *lua_sandbox_refused(
-	char const *expression)
-{
-	char const *cursor = expression;
-
-	while (*cursor)
-	{
-		char word[64];
-		size_t length = 0;
-		short index;
-
-		if (*cursor == '"')
-		{
-			for (cursor++; *cursor && *cursor != '"'; cursor++)
-				;
-			if (*cursor)
-				cursor++;
-			continue;
-		}
-		if (!((*cursor >= 'a' && *cursor <= 'z') || (*cursor >= 'A' && *cursor <= 'Z') || *cursor == '_' ||
-			(*cursor >= '0' && *cursor <= '9')))
-		{
-			cursor++;
-			continue;
-		}
-		while ((cursor[length] >= 'a' && cursor[length] <= 'z') || (cursor[length] >= 'A' && cursor[length] <= 'Z') ||
-			cursor[length] == '_' || (cursor[length] >= '0' && cursor[length] <= '9'))
-		{
-			if (length + 1 < sizeof(word))
-				word[length] = (char)(cursor[length] >= 'A' && cursor[length] <= 'Z' ? cursor[length] + 32 : cursor[length]);
-			length++;
-		}
-		word[length < sizeof(word) ? length : sizeof(word) - 1] = 0;
-		cursor += length;
-		for (index = 0; index < (short)NUMBEROF(lua_sandbox_refused_words); index++)
-		{
-			char const *refused = lua_sandbox_refused_words[index];
-			size_t refused_length = strlen(refused);
-
-			if (refused[refused_length - 1] == '_' ? !strncmp(word, refused, refused_length) : !strcmp(word, refused))
-				return refused;
-		}
-	}
-	return NULL;
-}
-
 /* execute_script(expression): one of the game's script functions or
 globals, as the console runs it; a function the game does not have is
 logged once and skipped (OpenSauce's pp_* among them) */
@@ -335,20 +272,6 @@ static int lua_execute_script(
 	if (arguments != 1 && arguments != 4 && arguments != 5)
 		return lua_wrong_arguments(state, "execute_script");
 	expression = luaL_checkstring(state, 1);
-	if (lua_script_from_state(state)->sandbox)
-	{
-		char const *refused = lua_sandbox_refused(expression);
-
-		if (refused)
-		{
-			char key[160];
-
-			snprintf(key, sizeof(key), "sandbox script %s", refused);
-			lua_log_once(key, "%s: execute_script: %s is not allowed in a map's own script: skipped",
-				lua_script_from_state(state)->name, refused);
-			return 0;
-		}
-	}
 	for (cursor = expression; *cursor == ' ' || *cursor == '\t' || *cursor == '('; cursor++)
 		;
 	while (cursor[length] && cursor[length] != ' ' && cursor[length] != '\t' && cursor[length] != ')' &&

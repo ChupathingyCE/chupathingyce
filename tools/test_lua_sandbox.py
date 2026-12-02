@@ -38,6 +38,49 @@ LOOPS = {
         "end\n"
         "set_callback('tick', 'OnTick')\n"
     ),
+    "loop_budget.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n >= 20 then local t = os.clock() while os.clock() - t < 0.06 do end end\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+        "set_callback('frame', 'OnTick')\n"
+    ),
+    "gc.lua": (
+        "clua_version = 2.056\n"
+        "local ok, e = pcall(setmetatable, {}, {__gc = function() while true do end end})\n"
+        "console_out('gc: setmetatable ' .. tostring(ok))\n"
+        "local mt = {}\n"
+        "local kept = setmetatable({}, mt)\n"
+        "mt.__gc = function() while true do end end\n"
+        "kept = nil\n"
+        "collectgarbage()\n"
+        "collectgarbage()\n"
+        "console_out('gc: collected')\n"
+        "console_out('gc: later ' .. tostring(pcall(setmetatable, {}, mt)))\n"
+        "local f = io.open('gc.txt', 'w')\n"
+        "console_out('gc: file metatable ' .. tostring(getmetatable(f)))\n"
+        "f:close()\n"
+    ),
+    "pattern.lua": (
+        "clua_version = 2.056\n"
+        "local t = os.clock()\n"
+        "local ok, e = pcall(string.find, string.rep('a', 3000), '.-.-.-.-b')\n"
+        "console_out(string.format('pattern: %s %s %.1f', tostring(ok), tostring(e), os.clock() - t))\n"
+        "ok = pcall(function() for _ in string.gmatch(string.rep('a', 3000), '.-.-.-.-b') do end end)\n"
+        "console_out('pattern: gmatch ' .. tostring(ok))\n"
+        "ok = pcall(string.gsub, string.rep('a', 3000), '.-.-.-.-b', 'x')\n"
+        "console_out('pattern: gsub ' .. tostring(ok))\n"
+        "console_out('pattern: plain ' .. tostring(string.find('hello world', 'o w')))\n"
+    ),
+    "quota.lua": (
+        "clua_version = 2.056\n"
+        "local deep = string.rep('d/', 20) .. 'x.txt'\n"
+        "console_out('quota: deep ' .. tostring(io.open(deep, 'w')))\n"
+        "console_out('quota: shallow ' .. tostring(io.open('a/b/ok.txt', 'w') ~= nil))\n"
+    ),
     "z_alive.lua": (
         "clua_version = 2.056\n"
         "local n = 0\n"
@@ -54,8 +97,14 @@ SANDBOX = {
         "function OnTick()\n"
         "  execute_script('crash')\n"
         "  execute_script('(begin (core_save))')\n"
+        "  execute_script('(set game_speed 5)')\n"
+        "  execute_script('(begin (map_reset))')\n"
+        "  execute_script('(begin ;* x *; (crash))')\n"
+        "  execute_script('(begin ; x\\n (quit))')\n"
+        "  execute_script('(begin (debug_memory_by_file))')\n"
         "  console_out('sandbox: after crash')\n"
         "  console_out('addresses 8.8.8.8:2302 192.168.1.5 [2001:db8::1]:2302 127.0.0.1:2302 ::1 12:30:45')\n"
+        "  console_out('more IP:8.8.4.4 player_1.1.1.1 2001:db8::2. ::ffff:9.9.9.9 end')\n"
         "  set_callback('tick', '')\n"
         "end\n"
         "set_callback('tick', 'OnTick')\n"
@@ -130,7 +179,19 @@ def main():
     log, ticks = play(arguments.binary, arguments.maps, work, "loops", LOOPS, {})
     check(ticks == TICKS, f"loops: the game played all {TICKS} ticks ({ticks})")
     check("loop_load.lua: ran for more than 5000 ms at once: stopped" in log, "loops: a script that never loads is stopped")
-    check("loop_tick.lua: ran for more than 1000 ms at once: stopped" in log, "loops: a tick callback that never returns is stopped")
+    check("loop_tick.lua: used more than 100 ms between two ticks: stopped" in log or
+        "loop_tick.lua: ran for more than 1000 ms at once: stopped" in log, "loops: a tick callback that never returns is stopped")
+    check("loop_budget.lua: used more than 100 ms between two ticks: stopped" in log,
+        "loops: a script that takes 60 ms a call, several calls a tick, is stopped by the tick's budget")
+    check("gc: setmetatable false" in log, "gc: a metatable with __gc is refused")
+    check("gc: collected" in log, "gc: a __gc added later is never called")
+    check("gc: later false" in log, "gc: nor is that metatable taken again")
+    check("gc: file metatable false" in log, "gc: an open file's metatable is not given out")
+    line = next((line for line in log.splitlines() if "console: pattern: false" in line), "")
+    check("pattern takes too long" in line and float(line.rsplit(" ", 1)[-1]) < 5, f"pattern: find stops: {line}")
+    check("pattern: gmatch false" in log and "pattern: gsub false" in log, "pattern: gmatch and gsub stop")
+    check("pattern: plain 5" in log, "pattern: plain patterns work")
+    check("quota: deep nil" in log and "quota: shallow true" in log, "quota: a path too deep is refused")
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
 
@@ -138,7 +199,16 @@ def main():
     check(ticks == TICKS, f"sandbox: the game played all {TICKS} ticks ({ticks})")
     check("sandbox: package nil io nil require nil load nil sandboxed true" in log, "sandbox: package, io, require and load are not there")
     check("execute_script: crash is not allowed" in log, "sandbox: execute_script(\"crash\") is refused")
-    check("execute_script: core_ is not allowed" in log, "sandbox: core_save is refused")
+    check("execute_script: core_save is not allowed" in log, "sandbox: core_save is refused")
+    check("execute_script: game_speed is not allowed" in log, "sandbox: a refused global is refused where it is set")
+    check("execute_script: map_reset is not allowed" in log, "sandbox: a refused function inside a form is refused")
+    # (behind comments, crash and quit do nothing: the game plays on to its
+    # last tick; the names are refused where the script compiler resolves
+    # them, whatever text hides them)
+    check("execute_script: debug_memory_by_file is not allowed" in log, "sandbox: debug_memory_* is refused")
+    more = next((line for line in log.splitlines() if "console: more" in line), "")
+    check(all(text not in more for text in ("8.8.4.4", "1.1.1.1", "2001:db8", "9.9.9.9")) and more.count("addr#") == 4,
+        f"sandbox: IP:, player_, an IPv6 before a dot and IPv4 in IPv6 are tags: {more}")
     check("sandbox: after crash" in log, "sandbox: the script and the game go on")
     line = next((line for line in log.splitlines() if "console: addresses" in line), "")
     check("8.8.8.8" not in line and "192.168.1.5" not in line and "2001:db8" not in line and line.count("addr#") == 3,

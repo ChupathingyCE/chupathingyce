@@ -3212,9 +3212,12 @@ starting alone (game.start_with_one_player); 4, Headphone 3D on; 5, the
 Xbox's multiplayer by default (v0.9.0: no names above heads, no follow
 camera, no team changes in games you host); 6, the Xbox's own resampler
 (v0.9.1a); 7, the original Xbox's 4:3 picture (v0.9.2); 8, the Xbox's sound
-level (audio.loudness, v0.9.2); 9 is kept for the bgfx renderer's default
-(#2204, not in yet); 10, Chimera's Lua scripts on (lua.scripts, v0.9.3). A
-file answered for an earlier generation is asked about the later ones only */
+level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
+(#2204, not in yet); 10, Chimera's Lua scripts on (lua.scripts, v0.9.3).
+#2204, landing after this, then needs 11: a question comes only for a
+generation newer than the one a file answered, so a 9 after 10 would never
+be asked. A file answered for an earlier generation is asked about the
+later ones only */
 #define CONFIG_DEFAULTS_GENERATION 10
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE

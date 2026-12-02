@@ -100,6 +100,10 @@ int map_file_hash_both(const char *path, unsigned char *hash, unsigned char *sha
 #define LUA_SCRIPT_FILE_LIMIT (4u * 1024u * 1024u)
 /* the most a data folder holds before a script's writes are refused */
 #define LUA_SCRIPT_DATA_LIMIT (64u * 1024u * 1024u)
+/* ... and the deepest its folders go, and the most files and folders it
+holds (lua_folder_size) */
+#define LUA_DATA_FOLDER_DEPTH 16
+#define LUA_DATA_FOLDER_ENTRIES 10000
 #define LUA_LOG_ONCE_SLOTS 2048
 #define LUA_ROOT "d:\\lua"
 /* Chimera's own folder, as Halo PC has it beside its maps */
@@ -113,6 +117,9 @@ int map_file_hash_both(const char *path, unsigned char *hash, unsigned char *sha
 first run, and any other call; checked every so many of its instructions */
 #define LUA_LOAD_TIME_LIMIT 5000u
 #define LUA_CALL_TIME_LIMIT 1000u
+/* ... and all its calls between two ticks (callbacks, frames, timers),
+but its map's load */
+#define LUA_TICK_TIME_BUDGET 100u
 #define LUA_HOOK_INSTRUCTIONS 10000
 /* the objects a script may pose between two ticks (lua_scripting_object_posed) */
 #define LUA_MAXIMUM_POSED_OBJECTS 16
@@ -136,6 +143,8 @@ static struct
 {
 	boolean announced;
 	boolean globals_loaded;
+	/* while lua_scripting_map_load runs */
+	boolean map_loading;
 	char pack[32];
 	/* SPV3 mode's own scripts running without lua.scripts: only the files
 	the installer writes, unchanged, are read (lua_read_file) */
@@ -262,7 +271,17 @@ static size_t lua_ipv6_at(
 	{
 		unsigned int value = 0;
 		int digits = 0;
+		unsigned char ipv4[4];
+		size_t dotted;
 
+		/* (its last 32 bits written as IPv4's, as ::ffff:8.8.8.8) */
+		if (count <= 6 && (count || gap == 0) && (dotted = lua_ipv4_at(text + used, ipv4)) != 0)
+		{
+			groups[count++] = (unsigned short)(ipv4[0] << 8 | ipv4[1]);
+			groups[count++] = (unsigned short)(ipv4[2] << 8 | ipv4[3]);
+			used += dotted;
+			break;
+		}
 		while (digits < 5 && lua_hex_digit(text[used]) >= 0)
 		{
 			value = value * 16 + (unsigned int)lua_hex_digit(text[used++]);
@@ -287,8 +306,9 @@ static size_t lua_ipv6_at(
 			break;
 		}
 	}
-	if (!count || (gap < 0 && count != 8) || (gap >= 0 && count > 7) || lua_word_character(text[used]) || text[used] == ':' ||
-		text[used] == '.')
+	/* (an end of a sentence after it is no part of it) */
+	if (!count || (gap < 0 && count != 8) || (gap >= 0 && count > 7) || lua_word_character(text[used]) ||
+		text[used] == ':' || (text[used] == '.' && text[used + 1] >= '0' && text[used + 1] <= '9'))
 	{
 		return 0;
 	}
@@ -327,13 +347,16 @@ void lua_redact(
 		int port = -1;
 		boolean bracket = FALSE;
 
-		if (!lua_word_character(previous) && previous != '.' && previous != ':')
+		/* (an IPv4 address after anything but a digit or a dot, IP:8.8.8.8
+and player_8.8.8.8 too; an IPv6 one after anything but a hexadecimal
+digit, a colon or a dot) */
+		if (!(previous >= '0' && previous <= '9') && previous != '.' &&
+			(found = lua_ipv4_at(text + used, bytes)) != 0)
 		{
-			if ((found = lua_ipv4_at(text + used, bytes)) != 0)
-			{
-				address_length = 4;
-			}
-			else
+			address_length = 4;
+		}
+		else if (lua_hex_digit(previous) < 0 && previous != ':' && previous != '.')
+		{
 			{
 				bracket = text[used] == '[';
 				if ((found = lua_ipv6_at(text + used + bracket, bytes)) != 0 && (!bracket || text[used + 1 + found] == ']'))
@@ -496,6 +519,11 @@ int lua_script_pcall(
 	struct lua_script *script = lua_script_from_state(state);
 	boolean outermost = !script->deadline;
 	struct lua_script *was_running = lua_running_script;
+	/* (a tick's budget: the calls between two ticks, not a script's first
+	run nor its map's load, which may set up much) */
+	boolean budgeted = script->loaded && !lua_globals.map_loading;
+	unsigned long started = system_milliseconds(), limit = 0;
+	boolean by_budget = FALSE;
 	int result;
 
 	if (script->stopped)
@@ -506,7 +534,13 @@ int lua_script_pcall(
 	}
 	if (outermost)
 	{
-		script->deadline = system_milliseconds() + (script->loaded ? LUA_CALL_TIME_LIMIT : LUA_LOAD_TIME_LIMIT);
+		limit = script->loaded ? LUA_CALL_TIME_LIMIT : LUA_LOAD_TIME_LIMIT;
+		if (budgeted && LUA_TICK_TIME_BUDGET - script->tick_spent < limit)
+		{
+			limit = script->tick_spent < LUA_TICK_TIME_BUDGET ? LUA_TICK_TIME_BUDGET - script->tick_spent : 0;
+			by_budget = TRUE;
+		}
+		script->deadline = started + limit;
 		if (!script->deadline)
 			script->deadline = 1;
 	}
@@ -514,14 +548,26 @@ int lua_script_pcall(
 	result = lua_pcall(state, arguments, results, 0);
 	lua_running_script = was_running;
 	if (outermost)
+	{
 		script->deadline = 0;
+		if (budgeted)
+			script->tick_spent += (unsigned long)(system_milliseconds() - started);
+	}
 	if (script->stopped && outermost)
 	{
 		char key[LUA_SCRIPT_NAME_LENGTH + 16];
 
 		snprintf(key, sizeof(key), "stopped %s", script->name);
-		lua_log_once(key, "%s: ran for more than %u ms at once: stopped, and closed at the next tick", script->name,
-			script->loaded ? LUA_CALL_TIME_LIMIT : LUA_LOAD_TIME_LIMIT);
+		if (by_budget)
+		{
+			lua_log_once(key, "%s: used more than %u ms between two ticks: stopped, and closed at the next tick",
+				script->name, LUA_TICK_TIME_BUDGET);
+		}
+		else
+		{
+			lua_log_once(key, "%s: ran for more than %u ms at once: stopped, and closed at the next tick",
+				script->name, (unsigned int)limit);
+		}
 		script->loaded = FALSE;
 	}
 	return result;
@@ -809,20 +855,22 @@ static void lua_make_folders(
 	}
 }
 
-/* the bytes of the files in a folder and the folders in it (to a depth),
-stopping once past limit */
+/* the bytes of the files in a folder and the folders in it, stopping once
+past limit; a folder deeper than LUA_DATA_FOLDER_DEPTH, or more than
+LUA_DATA_FOLDER_ENTRIES files and folders, counts as past it */
 static unsigned long long lua_folder_size(
 	char const *folder,
 	int depth,
-	unsigned long long limit)
+	unsigned long long limit,
+	long *entries)
 {
 	WIN32_FIND_DATAA data;
 	char pattern[LUA_PATH_LENGTH * 2 + 8];
 	HANDLE find;
 	unsigned long long total = 0;
 
-	if (depth > 16)
-		return 0;
+	if (depth > LUA_DATA_FOLDER_DEPTH)
+		return limit + 1;
 	snprintf(pattern, sizeof(pattern), "%s\\*", folder);
 	find = FindFirstFileA(pattern, &data);
 	if (find == INVALID_HANDLE_VALUE)
@@ -831,12 +879,17 @@ static unsigned long long lua_folder_size(
 	{
 		if (!strcmp(data.cFileName, ".") || !strcmp(data.cFileName, ".."))
 			continue;
+		if (++*entries > LUA_DATA_FOLDER_ENTRIES)
+		{
+			total = limit + 1;
+			break;
+		}
 		if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 		{
 			char inside[LUA_PATH_LENGTH * 2 + 8];
 
 			snprintf(inside, sizeof(inside), "%s\\%s", folder, data.cFileName);
-			total += lua_folder_size(inside, depth + 1, limit);
+			total += lua_folder_size(inside, depth + 1, limit, entries);
 		}
 		else
 		{
@@ -850,7 +903,23 @@ static unsigned long long lua_folder_size(
 boolean lua_data_folder_full(
 	char const *folder)
 {
-	return lua_folder_size(folder, 0, LUA_SCRIPT_DATA_LIMIT) > LUA_SCRIPT_DATA_LIMIT;
+	long entries = 0;
+
+	return lua_folder_size(folder, 0, LUA_SCRIPT_DATA_LIMIT, &entries) > LUA_SCRIPT_DATA_LIMIT;
+}
+
+/* the folders a relative path goes down */
+static int lua_path_depth(
+	char const *relative)
+{
+	int depth = 0;
+
+	for (; *relative; relative++)
+	{
+		if (*relative == '/' || *relative == '\\')
+			depth++;
+	}
+	return depth;
 }
 
 /* io.open(path, [mode]): a file under the script's data folder; a path
@@ -872,7 +941,7 @@ static int lua_jailed_open(
 		snprintf(folder, sizeof(folder), "%s\\data\\profile", script->root);
 		relative = given + profile + 1;
 	}
-	if (!lua_jail_path(folder, relative, path, sizeof(path)))
+	if (!lua_jail_path(folder, relative, path, sizeof(path)) || lua_path_depth(relative) > LUA_DATA_FOLDER_DEPTH)
 	{
 		char key[LUA_PATH_LENGTH + 16];
 
@@ -906,6 +975,28 @@ static int lua_jailed_open(
 	lua_pushstring(state, mode);
 	lua_call(state, 2, 3);
 	return 3;
+}
+
+/* setmetatable(table, metatable): Lua's, but a metatable with a __gc (a
+finalizer) is refused. Lua runs finalizers with hooks off, when it
+collects, outside any call into the script: one that never returned would
+hang the game where the time limit cannot reach. A table marked without a
+__gc is never finalized, though one is added later */
+static int lua_guarded_setmetatable(
+	lua_State *state)
+{
+	if (lua_istable(state, 2))
+	{
+		lua_pushstring(state, "__gc");
+		lua_rawget(state, 2);
+		if (!lua_isnil(state, -1))
+			return luaL_error(state, "setmetatable: a __gc metamethod is not allowed here");
+		lua_pop(state, 1);
+	}
+	lua_pushvalue(state, lua_upvalueindex(1));
+	lua_insert(state, 1);
+	lua_call(state, lua_gettop(state) - 1, LUA_MULTRET);
+	return lua_gettop(state);
 }
 
 /* print(...): into debug.txt */
@@ -988,6 +1079,17 @@ static void lua_open_sandboxed(
 	lua_register(state, "loadfile", lua_jailed_loadfile);
 	lua_register(state, "dofile", lua_jailed_dofile);
 	lua_register(state, "print", lua_print);
+	lua_getglobal(state, "setmetatable");
+	lua_pushcclosure(state, lua_guarded_setmetatable, 1);
+	lua_setglobal(state, "setmetatable");
+	/* (and an open file's metatable, whose __gc a script could otherwise
+	set to its own function, is not given out) */
+	if (luaL_getmetatable(state, LUA_FILEHANDLE) == LUA_TTABLE)
+	{
+		lua_pushboolean(state, 0);
+		lua_setfield(state, -2, "__metatable");
+	}
+	lua_pop(state, 1);
 	lua_getglobal(state, "load");
 	lua_pushcclosure(state, lua_text_load, 1);
 	lua_setglobal(state, "load");
@@ -1354,7 +1456,18 @@ static void lua_current_pack(
 
 /* ---------- public code */
 
+static void lua_scripting_map_load_scripts(void);
+
 void lua_scripting_map_load(
+	void)
+{
+	/* (its calls are not held to a tick's budget: lua_script_pcall) */
+	lua_globals.map_loading = TRUE;
+	lua_scripting_map_load_scripts();
+	lua_globals.map_loading = FALSE;
+}
+
+static void lua_scripting_map_load_scripts(
 	void)
 {
 	char pack[sizeof(lua_globals.pack)];
@@ -1465,6 +1578,9 @@ void lua_scripting_pretick(
 	lua_posed_object_count = 0;
 	if (!lua_script_count)
 		return;
+	/* (a new tick's budget: lua_script_pcall) */
+	for (index = 0; index < lua_script_count; index++)
+		lua_scripts[index].tick_spent = 0;
 	/* (scripts that ran too long: lua_script_pcall) */
 	for (index = 0, stopped = 0; index < lua_script_count; index++)
 		stopped |= lua_scripts[index].stopped;
@@ -1521,6 +1637,47 @@ struct hs_function_definition *lua_scripting_hs_function(
 	if (index < LUA_HS_OPENSAUCE_FIRST)
 		return twiddlings_hs_function((short)(index - LUA_HS_HALO_PC_FIRST));
 	return lua_opensauce_hs_function((short)(index - LUA_HS_OPENSAUCE_FIRST));
+}
+
+/* what a sandboxed script (a map's own) may not name in execute_script:
+what crashes or quits the game, saves or loads cores, checkpoints and
+saved games, writes files, changes the profile, the controls, the mods or
+the game's speed, ends or skips the game, recompiles scripts, joins or
+leaves games, or runs a server (each a whole name, or a prefix ending in _) */
+static char const *const lua_sandbox_refused_names[] =
+{
+	"crash", "quit", "core_", "connect", "disconnect", "map_name", "multiplayer_map_name", "map_reset", "sv_",
+	"profile_", "starting_profile", "delete_save_game_files", "game_save", "game_save_", "game_revert",
+	"checkpoint_save", "checkpoint_load", "console_dump_to_file", "sound_cache_dump_to_file", "debug_memory",
+	"debug_memory_", "debug_camera_save", "debug_camera_load", "radiosity_save", "message_metrics_dump",
+	"objects_dump_memory", "network_client_dump", "network_server_dump", "network_game_start_now",
+	"fast_setup_network_server", "cheats_load", "config_one_control", "mods_reload", "recording_",
+	"cutscene_recording", "script_doc", "script_recompile", "game_won", "game_lost", "game_skip_ticks", "game_speed",
+};
+
+boolean lua_scripting_hs_function_refused(
+	char const *name)
+{
+	short index;
+
+	if (!lua_execute_script_running || !name || !lua_running_script || !lua_running_script->sandbox)
+		return FALSE;
+	for (index = 0; index < (short)NUMBEROF(lua_sandbox_refused_names); index++)
+	{
+		char const *refused = lua_sandbox_refused_names[index];
+		size_t length = strlen(refused);
+
+		if (refused[length - 1] == '_' ? !_strnicmp(name, refused, length) : !_stricmp(name, refused))
+		{
+			char key[96];
+
+			snprintf(key, sizeof(key), "sandbox script %s", refused);
+			lua_log_once(key, "%s: execute_script: %s is not allowed in a map's own script: skipped",
+				lua_running_script->name, name);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 short lua_scripting_hs_function_find(
