@@ -481,6 +481,15 @@ struct delta_peer_objects_client
 	void (*names)(void *context, const struct delta_wire_object_names *names);
 };
 
+/* the client's grenade counts (docs/delta/peer.md, Grenade counts): what its
+host's GRENADE_COUNTS said, as it comes (both agreed to grenade_counts;
+read and checked for its shape, not what it names) */
+struct delta_peer_grenades_client
+{
+	void *context;
+	void (*counts)(void *context, const struct delta_wire_grenade_counts *counts);
+};
+
 /* a host's server badge (the dedicated server's: its certificate and its
 link key, server/src/server_link.h); a host with none does not offer
 server_badge */
@@ -913,6 +922,9 @@ struct delta_peer
 	/* object sync: the client's (NULL: none, and what the host says of its
 	objects is dropped) */
 	const struct delta_peer_objects_client *objects_client;
+	/* grenade counts: the client's (NULL: none, and GRENADE_COUNTS is
+	dropped) */
+	const struct delta_peer_grenades_client *grenades_client;
 
 	/* voice: the host's rules (voice_hosting: it relays, and offers voice),
 	its game's players (voice_world), each machine's last frame's time
@@ -1222,6 +1234,21 @@ int delta_peer_client_objects_ready(const struct delta_peer *peer);
 /* (client) where what the host says goes (NULL: nowhere, dropped) */
 void delta_peer_set_objects_client(struct delta_peer *peer, const struct delta_peer_objects_client *client);
 
+/* ---------- grenade counts (docs/delta/peer.md, Grenade counts)
+
+The host's game says its units' third and fourth grenade counts, which the
+game's own messages leave out (an OpenSauce map's four grenade types), to
+every client that agreed to grenade_counts. */
+
+/* (host) the clients that agreed to grenade_counts now */
+int delta_peer_grenades_clients(const struct delta_peer *peer);
+/* (host) to each of them (machine_index -1), or to one: how many it went
+to */
+int delta_peer_send_grenade_counts(struct delta_peer *peer, int machine_index,
+	const struct delta_wire_grenade_counts *counts);
+/* (client) where what the host says goes (NULL: nowhere, dropped) */
+void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_peer_grenades_client *client);
+
 /* ---------- voice (docs/delta/peer.md, Voice)
 
 A client says its player's frames on a channel (VOICE_UP); with no frame,
@@ -1505,6 +1532,13 @@ int delta_peer_game_send_unit_vitals(int machine_index, const struct delta_wire_
 int delta_peer_game_objects_ready(void);
 int delta_peer_game_send_object_names(int machine_index, const struct delta_wire_object_names *names);
 void delta_peer_game_set_objects_client(const struct delta_peer_objects_client *client);
+
+/* grenade counts (port/linux/game/mcc_network.c): the host's, the clients
+that agreed to it and what goes to them; the client's, where what its host
+says goes */
+int delta_peer_game_grenades_clients(void);
+int delta_peer_game_send_grenade_counts(int machine_index, const struct delta_wire_grenade_counts *counts);
+void delta_peer_game_set_grenades_client(const struct delta_peer_grenades_client *client);
 
 /* voice (port/linux/game/voice_game.c): the host's rules (NULL: none),
 its game's players each frame, its own player's frames and what it hears;
