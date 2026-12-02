@@ -22,6 +22,12 @@ from tools import bgfx_build, version as version_tool  # noqa: E402
 import test_port_config  # noqa: E402
 
 test_port_config.DEFINES.setdefault("bgfx_tester", [*test_port_config.DEFINES["desktop"], "-DHALO_BGFX_TESTER"])
+# (the Android app's, tools/android64_build.py: its own Vulkan renderer and
+# bgfx beside it, and the tester build's)
+test_port_config.DEFINES.setdefault("android_bgfx", [*test_port_config.DEFINES["android"], "-DHALO_VULKAN",
+	"-DHALO_BGFX"])
+test_port_config.DEFINES.setdefault("android_bgfx_tester", [*test_port_config.DEFINES["android_bgfx"],
+	"-DHALO_BGFX_TESTER"])
 
 
 def compiler():
@@ -141,12 +147,15 @@ def test_release_never_a_tester(monkeypatch):
 def config_programs(tmp_path_factory):
 	cc = compiler()
 	folder = tmp_path_factory.mktemp("bgfx_tester_config")
-	return {kind: test_port_config.build(cc, kind, folder / kind) for kind in ("desktop", "bgfx_tester")}
+	return {kind: test_port_config.build(cc, kind, folder / kind) for kind in ("desktop", "bgfx_tester", "android_bgfx",
+		"android_bgfx_tester")}
 
 
 @pytest.mark.parametrize("kind,renderer,telemetry", [
 	("desktop", "gl", "false"),
 	("bgfx_tester", "bgfx", "true"),
+	("android_bgfx", "gl", "false"),
+	("android_bgfx_tester", "bgfx", "true"),
 ])
 def test_defaults(config_programs, tmp_path, kind, renderer, telemetry):
 	case = test_port_config.Case(config_programs[kind], tmp_path / kind)
@@ -172,6 +181,26 @@ def test_tester_file_back_on_a_release(config_programs, tmp_path):
 	assert values["debug.bgfx_telemetry"] == "false"
 	count, _ = test_port_config.pending(test_port_config.Case(config_programs["desktop"], folder))
 	assert count == 0
+
+
+def test_android_tester_file_back_on_a_release(config_programs, tmp_path):
+	"""The same on the phone: the tester build's bgfx default is never
+	written as a value, so a release reading its file draws with OpenGL ES."""
+	folder = tmp_path / "android"
+	values, _ = test_port_config.Case(config_programs["android_bgfx_tester"], folder).get("display.renderer")
+	assert values["display.renderer"] == "bgfx"
+	values, _ = test_port_config.Case(config_programs["android_bgfx"], folder).get("display.renderer")
+	assert values["display.renderer"] == "gl"
+	count, _ = test_port_config.pending(test_port_config.Case(config_programs["android_bgfx"], folder))
+	assert count == 0
+
+
+@pytest.mark.parametrize("kind", ["android_bgfx", "android_bgfx_tester"])
+def test_android_one_renderer_setting(config_programs, tmp_path, kind):
+	"""The phone's table names display.renderer once (its own entry, not
+	the desktop's as well)."""
+	_, output = test_port_config.Case(config_programs[kind], tmp_path / kind).run("duplicates")
+	assert "duplicates=none" in output
 
 
 def test_no_metal_question_in_a_tester_build():

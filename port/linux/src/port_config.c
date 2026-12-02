@@ -862,6 +862,18 @@ static const struct config_setting config_settings[] =
 		"Read when Chupathingy starts." },
 #endif
 #ifdef HALO_VULKAN
+#if defined(HALO_BGFX) && defined(HALO_BGFX_TESTER)
+	/* (a bgfx tester build's, tools/version.py: bgfx by default on the phone
+	too, OpenGL ES if it cannot start. Only that build's default: a release
+	or nightly reading the same file still follows its own, OpenGL ES) */
+	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_android,
+		"How the game draws. This is a bgfx tester build: \"bgfx\" is the default\n"
+		"here, Vulkan through bgfx, the desktop's renderer (over display.vk_driver;\n"
+		"OpenGL ES if it cannot start). \"gl\" is OpenGL ES over the phone's driver,\n"
+		"the default of the other builds, and \"vulkan\" the Vulkan renderer. Takes\n"
+		"effect the next time the game starts. See the Android README, \"Graphics:\n"
+		"OpenGL ES and Vulkan\"." },
+#else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_android,
 		"How the game draws: \"gl\" (OpenGL ES over the phone's driver) or \"vulkan\"\n"
 		"(over display.vk_driver; OpenGL ES if Vulkan cannot start). Takes effect the\n"
@@ -872,6 +884,7 @@ static const struct config_setting config_settings[] =
 		"test (over display.vk_driver too; OpenGL ES if it cannot start)."
 #endif
 		},
+#endif
 	{ "display.vk_driver", _config_string, "\"\"", "HALO_VK_DRIVER", _environment_value, _platform_android,
 		"The Vulkan driver the Vulkan renderer runs on: empty for the phone's own;\n"
 		"\"auto\" for Turnip, the open-source driver, on an Adreno GPU (the app\n"
@@ -880,6 +893,8 @@ static const struct config_setting config_settings[] =
 		"that does not load is logged and the phone's own is used." },
 #endif
 #ifdef HALO_BGFX
+/* (the phone's display.renderer is its own, above: one entry a build) */
+#ifndef HALO_VULKAN
 #ifdef HALO_BGFX_TESTER
 	/* (a bgfx tester build's, tools/version.py: bgfx by default, OpenGL one
 	choice away on the RENDERER row. Only that build's default: a release or
@@ -900,6 +915,7 @@ static const struct config_setting config_settings[] =
 #endif
 		"If it can't start, the game draws with OpenGL. Set \"gl\" to go back.\n"
 		"Read when Chupathingy starts." },
+#endif
 #ifdef HALO_METAL_ASK
 	{ "display.metal_asked", _config_boolean, "false", "HALO_METAL_ASKED", _environment_value, _platform_desktop,
 		"Chupathingy sets this after it asks once whether to go from Metal\n"

@@ -2508,6 +2508,23 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	into; unless it could not start before (platform_video_reopen_for_gl) */
 	xgpu_bgfx = !platform_bgfx_refused && platform_bgfx_chosen();
 #endif
+#if defined(HALO_ANDROID) && defined(HALO_BGFX)
+	{
+		/* (the phone's first choice, in the log once: a tester build starts
+		on bgfx by default, and the lines after say whether it got going) */
+		static BOOL said;
+
+		if (!said)
+			platform_log("renderer: display.renderer = \"%s\"%s", config_string("display.renderer"),
+#ifdef HALO_BGFX_TESTER
+				" (a bgfx tester build: \"bgfx\" by default, OpenGL ES if it cannot start)"
+#else
+				""
+#endif
+				);
+		said = TRUE;
+	}
+#endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend draws instead (d3d8_vk.inl): a window without an
 	OpenGL ES context (Android lets one API own a window), which it makes its
@@ -2793,6 +2810,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	return TRUE;
 }
 
+/* (bg_start's question, platform_offer_opengl below) */
+static BOOL platform_opengl_offer_pending;
+
 #ifdef HALO_BGFX
 /* bgfx did not start (d3d8_bgfx.inl, bg_initialize): the window again,
 with an OpenGL context, for the OpenGL renderer, so that a computer whose
@@ -2801,14 +2821,22 @@ static BOOL platform_bgfx_reopen_for_gl(void)
 {
 	/* (the one asked for and the one drawing, plainly: the reason is the
 	line before, bg_start's) */
-	platform_log("renderer: asked for %s (bgfx, display.renderer = \"%s\"), which did not start: drawing with OpenGL "
-		"for this start; the setting stays as it is", platform_bgfx_name(), config_string("display.renderer"));
+	platform_log("renderer: asked for %s (bgfx, display.renderer = \"%s\"), which did not start: drawing with %s "
+		"for this start; the setting stays as it is", platform_bgfx_name(), config_string("display.renderer"),
+#ifdef HALO_ANDROID
+		"OpenGL ES"
+#else
+		"OpenGL"
+#endif
+		);
 	platform_bgfx_refused = TRUE;
 	xgpu_bgfx = FALSE;
 #ifdef HALO_VULKAN
 	/* (Android: the same question as its own Vulkan renderer's fallback,
-	whether to stay on OpenGL ES) */
-	platform_offer_opengl_es();
+	whether to stay on OpenGL ES; once, so not when bg_start has asked it
+	already, for a last start that never got going) */
+	if (!platform_opengl_offer_pending)
+		platform_offer_opengl_es();
 #endif
 	if (platform_window)
 	{
@@ -3683,8 +3711,8 @@ static void platform_show_pending_message(void)
 start draws with OpenGL, and once the game's window is up the player is
 asked whether to stay on OpenGL for good. display.renderer changes only on a
 yes; a no leaves it, so the next start tries Vulkan again and asks again if
-it fails. A run nobody can answer (platform_run_is_quiet) logs it only */
-static BOOL platform_opengl_offer_pending;
+it fails. A run nobody can answer (platform_run_is_quiet) logs it only
+(platform_opengl_offer_pending: declared above, with bgfx's fallback) */
 
 void platform_offer_opengl(void)
 {
@@ -3700,8 +3728,13 @@ static void platform_opengl_offer(void)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
 	};
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
+#ifdef HALO_ANDROID
+		"Vulkan didn't get going last time, so the game is using OpenGL ES for now.\n\n"
+		"Switch to OpenGL ES for good? You can change it later in config.toml (display.renderer).",
+#else
 		"Vulkan didn't get going last time, so the game is using OpenGL for now.\n\n"
 		"Switch to OpenGL for good? You can change it later on the RENDERER row of the display settings.",
+#endif
 		2, buttons, NULL };
 	BOOL pending;
 	int answer = 0;

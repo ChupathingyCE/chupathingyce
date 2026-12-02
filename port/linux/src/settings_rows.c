@@ -96,7 +96,11 @@ say so, as config.toml's help does) */
 #ifdef HALO_BGFX_TESTER
 /* (a bgfx tester build's, tools/version.py: bgfx is its default, OpenGL one
 choice away) */
-#ifdef __APPLE__
+#ifdef HALO_ANDROID
+/* (and the phone's own Vulkan renderer, display.renderer = "vulkan") */
+static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
+static const char *const renderer_names[] = { "OPENGL ES", "VULKAN (BGFX, DEFAULT)", "VULKAN", NULL };
+#elif defined(__APPLE__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL", "METAL (BGFX, DEFAULT)", NULL };
 #elif defined(_WIN32)
@@ -106,6 +110,9 @@ static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)"
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", NULL };
 #endif
+#elif defined(HALO_ANDROID)
+static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
+static const char *const renderer_names[] = { "OPENGL ES (DEFAULT)", "VULKAN (BGFX, TESTING)", "VULKAN (TESTING)", NULL };
 #elif defined(__APPLE__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, TESTING)", NULL };

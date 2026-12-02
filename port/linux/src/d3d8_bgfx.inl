@@ -500,6 +500,11 @@ static struct
 	/* the window's pixels, as bgfx's back buffer was last reset to */
 	int window_width, window_height;
 	unsigned long reset_flags;
+#ifdef HALO_ANDROID
+	/* the window's ANativeWindow bgfx draws on (bg_window_update): Android
+	makes the window a new one when the app comes back from the background */
+	void *native_window;
+#endif
 
 	/* the bound targets: their frame buffer, pixels a unit and pixels */
 	struct bg_target *target_color, *target_depth;
@@ -5380,9 +5385,32 @@ static void bg_window_update(void)
 	unsigned long flags = bg_reset_flags();
 	BOOL hdr10 = bg_hdr10_wanted();
 
+#ifdef HALO_ANDROID
+	/* (Android takes the window's ANativeWindow away when the app goes to
+	the background, and the game's thread waits; it comes back with a new
+	one. bgfx keeps the one it was last given, so it is given the new one,
+	and Vulkan's surface and swap chain are made again on it. With none, as
+	the app goes, nothing changes) */
+	void *native = SDL_GetPointerProperty(SDL_GetWindowProperties(bg.window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER,
+		NULL);
+	BOOL native_changed = native && native != bg.native_window;
+#else
+	const BOOL native_changed = FALSE;
+#endif
+
 	SDL_GetWindowSizeInPixels(bg.window, &width, &height);
-	if (width == bg.window_width && height == bg.window_height && flags == bg.reset_flags && hdr10 == bg.swap_hdr10)
+	if (width == bg.window_width && height == bg.window_height && flags == bg.reset_flags && hdr10 == bg.swap_hdr10 &&
+		!native_changed)
+	{
 		return;
+	}
+#ifdef HALO_ANDROID
+	if (native_changed)
+	{
+		platform_log("bgfx: the window has a new surface (the app came back): Vulkan's swap chain made again on it");
+		bg.native_window = native;
+	}
+#endif
 	if (hdr10 != bg.swap_hdr10)
 		platform_log("bgfx: the swap chain is %s", hdr10 ? "HDR10 (RGB10A2, PQ)" : "SDR (BGRA8)");
 	bg.window_width = width;
@@ -5400,6 +5428,10 @@ static void bg_window_update(void)
 		swap_chain.flags = hdr10 ? BGFX_SWAP_CHAIN_HDR10 : BGFX_SWAP_CHAIN_NONE;
 		swap_chain.formatDepthStencil = BGFX_TEXTURE_FORMAT_COUNT;
 		swap_chain.depth = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+#ifdef HALO_ANDROID
+		/* (the window's surface now, never the one bgfx started on) */
+		swap_chain.nwh = bg.native_window;
+#endif
 		bgfx_reset((uint32_t)flags, &swap_chain);
 		bg.swap_chains_asked++;
 	}
@@ -7748,6 +7780,7 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
 #elif defined(HALO_ANDROID)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
+		bg.native_window = init.swapChain.nwh;
 #else
 		if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0)
 		{
