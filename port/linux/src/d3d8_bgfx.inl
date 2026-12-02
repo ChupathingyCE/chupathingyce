@@ -259,10 +259,6 @@ is made again after this many frames, rather than left out for the rest of
 the session (game issue #2028: models and the HUD gone after a long session
 on Metal) */
 #define BG_RETRY_FRAMES 120
-/* when a map loads, the textures not drawn in this many frames are let go:
-the last map's (their pixels are the new map's now). Kept, they used up
-bgfx's 4096 textures after ten or so levels in one session (#2028) */
-#define BG_TEXTURE_KEPT_FRAMES 60
 /* Metal's uniform space a frame (bgfx built with 32 MB), less a margin:
 draws past it are skipped rather than overrun it */
 #define BG_UNIFORM_BUDGET ((32UL << 20) - (1UL << 20))
@@ -2199,11 +2195,18 @@ static void bg_pair_record(Uint64 vertex, Uint64 fragment)
 	fflush(bg_jobs.pairs_file);
 }
 
+/* a map has loaded since the texture cache was last trimmed: its textures
+are the last map's (their pixels are the new map's now), let go before the
+next texture is made (bg_texture_cache_trim). Kept, they used up bgfx's 4096
+textures after ten or so levels in one session (game issue #2028) */
+static SDL_AtomicInt bg_textures_stale;
+
 /* the map whose tags are loaded (cache_files.c, through d3d8_gl.c: on the
 game's thread, which may not be bgfx's), its programs made at the next
 frames (bg_warm) */
 static void bg_map_loaded(const char *map)
 {
+	SDL_SetAtomicInt(&bg_textures_stale, 1);
 	pthread_mutex_lock(&bg_jobs.lock);
 	snprintf(bg_jobs.warm_map, sizeof(bg_jobs.warm_map), "%s", map ? map : "");
 	bg_jobs.warm_pending = TRUE;
@@ -2276,7 +2279,7 @@ static void bg_warm(void)
 		bg_jobs.warm_pending = FALSE;
 		pthread_mutex_unlock(&bg_jobs.lock);
 		bg_map_seen = TRUE;
-		/* (the last map's textures: #2028) */
+		/* (the last map's textures, if no texture was asked for since: #2028) */
 		bg_texture_cache_trim();
 		/* (the last map's pipelines: its name is still bg_jobs.map) */
 		bg_pipelines_log(bg_jobs.map);
@@ -3481,6 +3484,7 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 	unsigned long generation;
 
 	*override = -1;
+	bg_texture_cache_trim();
 	for (entry = bg.textures[bucket]; entry; entry = entry->next)
 	{
 		if (entry->data == data && entry->format_word == format_word && entry->size_word == size_word &&
@@ -3564,12 +3568,16 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 	return TRUE;
 }
 
-/* the textures not drawn in the last BG_TEXTURE_KEPT_FRAMES let go (a map
-loaded: bg_warm); one drawn again is made again from its pixels */
+/* once a map has loaded (bg_textures_stale), on bgfx's thread: every texture
+not drawn with this frame let go (one drawn again is made again from its
+pixels) */
 static void bg_texture_cache_trim(void)
 {
 	unsigned long bucket, freed = 0;
 
+	if (!SDL_GetAtomicInt(&bg_textures_stale))
+		return;
+	SDL_SetAtomicInt(&bg_textures_stale, 0);
 	for (bucket = 0; bucket < BG_TEXTURE_BUCKETS; bucket++)
 	{
 		struct bg_texture **link = &bg.textures[bucket];
@@ -3578,7 +3586,7 @@ static void bg_texture_cache_trim(void)
 		{
 			struct bg_texture *entry = *link;
 
-			if (bg.frame - entry->used_frame <= BG_TEXTURE_KEPT_FRAMES)
+			if (entry->used_frame == bg.frame)
 			{
 				link = &entry->next;
 				continue;
