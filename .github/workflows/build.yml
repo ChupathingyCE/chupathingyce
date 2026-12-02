@@ -1127,8 +1127,9 @@ jobs:
           usesh: true
           sync: rsync
           envs: "BUILD_DEBUG HALO_VERSION HALO_RELEASE_BUILD HALO_COMMIT CI_COMPILER_LAUNCHER CCACHE_DIR CCACHE_BASEDIR CCACHE_MAXSIZE"
+          # (git: tools/bgfx_build.py fetches bgfx at its pinned commits)
           prepare: |
-            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache
+            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache git
           run: |
             set -e
             freebsd-version
