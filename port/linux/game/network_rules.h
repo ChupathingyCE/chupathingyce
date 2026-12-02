@@ -365,12 +365,6 @@ Delta machine says oldest or newer, and one below announce takes its own
 version's record, which may be another size or layout than announce's. 0:
 the record of announce is the one any machine takes, so none is waited for */
 int network_rules_host_hello_matters(unsigned announce, unsigned oldest);
-/* (a host) whether a machine whose join request had no join mark is waited
-for: only where a build from before the mark could have joined (announce of
-DELTA_UNMARKED_NEWEST_HOST or older, delta.h) and its HELLO could change the
-record (network_rules_host_hello_matters). Any other unmarked machine is
-OpenCE's, or one that will not say HELLO, and takes announce's record at once */
-int network_rules_host_waits_unmarked(unsigned announce, unsigned oldest);
 /* (a host) whether a machine's players report the damage a static target
 deals (a tripmine's going off; network version 34): an OpenCE machine of a
 host of 34 on does not, nor a Delta machine that takes 35's record from the
