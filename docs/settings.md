@@ -313,7 +313,7 @@ OpenGL. See [Help](help.md#blank-screen-or-a-crash-at-start).
 What we know is different from OpenGL:
 
 - The **RENDERER** row in the display settings switches it after a restart.
-- The 32-bit builds, Android, FreeBSD and the consoles don't have it. Android has a Vulkan renderer of its own to test.
+- The 32-bit builds, Android and the consoles don't have it. FreeBSD has it on Vulkan, as Linux does. Android has a Vulkan renderer of its own to test.
 
 If OpenGL crashes or stutters on Linux with Mesa drivers, try
 `gl_buffer_ring = true` under `[display]` (`HALO_GL_BUFFER_RING=true` for one

@@ -142,7 +142,7 @@ class BgfxTarget:
     """one build's bgfx: its name (rules' prefix), platform and compiler"""
     # the build's name (macos, linux64, windows64)
     name: str
-    # "macos", "linux" or "windows"
+    # "macos", "linux", "windows" or "freebsd"
     platform: str
     # the compile command's start (the launcher and the C compiler: units
     # are compiled as C++ with -x)
@@ -176,13 +176,20 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     obj_dir = target.build_dir / "obj"
     prefix = f"{target.name}_bgfx"
     label = target.name.upper()
-    compat = {"macos": "osx", "linux": "linux", "windows": "msvc"}[target.platform]
+    compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "freebsd": "freebsd"}[target.platform]
     # (Windows: Vulkan, and Direct3D 11 and 12 for computers whose Vulkan
     # does not start)
-    renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12"]}[target.platform]
+    # (FreeBSD: Vulkan as on Linux, Mesa's drivers; tools/bgfx-patches/0009)
+    renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12"],
+                 "freebsd": ["VULKAN"]}[target.platform]
     platform_flags = {
         "macos": [],
         "linux": ["-fno-strict-aliasing"],
+        # (bx knows FreeBSD's 64-bit file offsets by their glibc names, and its
+        # compat dirent.h hides the C library's: bx's directory reader, which
+        # the renderer doesn't use, is left out)
+        "freebsd": ["-fno-strict-aliasing", "-Dfseeko64=fseeko", "-Dftello64=ftello",
+                    "-DBX_CONFIG_CRT_DIRECTORY_READER=0"],
         # (and bgfx's own DirectX headers, as its genie build has: Direct3D
         # 12's are newer than the Windows SDK's)
         "windows": ["-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN",
