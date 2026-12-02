@@ -346,6 +346,17 @@ static void mcc_effects_gain_set_evaluate(short function, long thread, boolean i
 }
 
 /* The map's music multiplier does not overwrite the player's volume setting. */
+/* MCC's music gain, as its own sound_set_music_gain sets it (H1A's hs_doc:
+the game's music gain): 1 on any other map, where the map's music gain is
+the Halo PC function's (hs.c) */
+static void mcc_music_gain_get_evaluate(short function, long thread, boolean initialize)
+{
+    union { real number; long bits; } result;
+    (void)function;(void)initialize;
+    result.number=mcc_cache_tags_loaded() && mcc_campaign_owned ? mcc_campaign.music_gain : 1.0f;
+    hs_return(thread,result.bits);
+}
+
 static void mcc_music_gain_set_evaluate(short function, long thread, boolean initialize)
 {
     long *args=hs_macro_function_evaluate(function,thread,initialize);
@@ -721,7 +732,8 @@ static struct mcc_campaign_definition mcc_campaign_functions[]={
     {{_hs_type_boolean,0,"unit_get_current_flashlight_state",hs_macro_function_parse,mcc_flashlight_evaluate,NULL,NULL,1,{_hs_type_unit}},{0}},
     {{_hs_type_void,0,"sound_set_music_gain",hs_macro_function_parse,mcc_music_gain_set_evaluate,NULL,NULL,1,{_hs_type_real}},{0}},
     {{_hs_type_object_list,0,"players_on_multiplayer_team",hs_macro_function_parse,mcc_team_players_evaluate,NULL,NULL,1,{_hs_type_short_integer}},{0}},
-    {{_hs_type_void,0,"cheat_all_weapons",hs_macro_function_parse,mcc_spawn_weapons_evaluate,NULL,NULL,0,{0}},{0}}
+    {{_hs_type_void,0,"cheat_all_weapons",hs_macro_function_parse,mcc_spawn_weapons_evaluate,NULL,NULL,0,{0}},{0}},
+    {{_hs_type_real,0,"sound_get_music_gain",hs_macro_function_parse,mcc_music_gain_get_evaluate,NULL,NULL,0,{0}},{0}}
 };
 
 struct hs_function_definition *mcc_campaign_function(short index)
