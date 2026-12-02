@@ -1288,6 +1288,14 @@ def test_tuning(program, directory, defaults, kind):
 		check("[tuning]" not in case.text(), "tuning/server: a [tuning] section")
 		return
 	text = case.text()
+	if sys.platform == "darwin" and kind == "desktop":
+		# (the Mac's build has no tuning.present_mode in its file or its
+		# knobs: neither of its renderers can, #1667; the other builds below
+		# check the rest)
+		check("\n[tuning]\n" in text and '# preset = "retail"' in text and "present_mode" not in text,
+			"tuning/mac: the file's [tuning]")
+		check("present=" not in lines[0], f"tuning/mac: {lines[0]!r}")
+		return
 	check("\n[tuning]\n" in text and '# preset = "retail"' in text and '# present_mode = "vblank"' in text,
 		"tuning: not in a new file")
 	check("texture_cache" not in text, "tuning: the original Xbox's texture_cache in another build's file")
