@@ -109,6 +109,15 @@ static BOOL bg_gl;
 #else
 #define bg_gl FALSE
 #endif
+#ifdef _WIN32
+/* Direct3D 11 drawing because Vulkan did not start (bg_initialize): it has a
+start note of its own (bg_start_note_path) */
+static BOOL bg_d3d11_fallback;
+/* the backends with a start note: Vulkan, and Direct3D 11 in Vulkan's place */
+#define BG_START_NOTED (bg_vulkan || bg_d3d11_fallback)
+#else
+#define BG_START_NOTED bg_vulkan
+#endif
 
 #define BG_SHADER_BUCKETS 1024
 #define BG_TEXTURE_BUCKETS 4096
@@ -5884,6 +5893,13 @@ static BOOL bg_start_note_wanted(void)
 
 static void bg_start_note_path(char *path, size_t size)
 {
+#ifdef _WIN32
+	if (bg_d3d11_fallback)
+	{
+		snprintf(path, size, "%s/bgfx-d3d11.starting", platform_save_root());
+		return;
+	}
+#endif
 	snprintf(path, size, "%s/bgfx-vulkan.starting", platform_save_root());
 }
 
@@ -5925,7 +5941,7 @@ void xgpu_bgfx_start_note_clear(void)
 {
 	char path[1024];
 
-	if (!bg_vulkan || !bg_start_note_wanted())
+	if (!BG_START_NOTED || !bg_start_note_wanted())
 		return;
 	bg_start_note_path(path, sizeof(path));
 	if (remove(path) == 0)
@@ -5942,9 +5958,9 @@ static void bg_frame_out(void)
 {
 	static unsigned long frames;
 
-	if (bg_vulkan && bg_frames_out <= BG_START_FRAMES)
+	if (BG_START_NOTED && bg_frames_out <= BG_START_FRAMES)
 		bg_frames_out++;
-	if (!bg_vulkan || !bg_map_seen || frames > BG_START_FRAMES)
+	if (!BG_START_NOTED || !bg_map_seen || frames > BG_START_FRAMES)
 		return;
 	if (++frames == BG_START_FRAMES)
 	{
@@ -5966,7 +5982,7 @@ void xgpu_bgfx_closing(void)
 {
 	char path[1024];
 
-	if (!bg_vulkan || !bg_start_note_wanted() || bg_frames_out < BG_START_FRAMES)
+	if (!BG_START_NOTED || !bg_start_note_wanted() || bg_frames_out < BG_START_FRAMES)
 		return;
 	bg_start_note_path(path, sizeof(path));
 	if (remove(path) == 0)
@@ -6939,6 +6955,10 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	}
 #endif
 #ifdef _WIN32
+	/* (Direct3D 11 in Vulkan's place has a note of its own: one that closes
+	before its first map leaves the next start to OpenGL, bg_initialize) */
+	if (bg_d3d11_fallback && bg_start_note_wanted())
+		bg_start_note();
 	/* (Direct3D 11's shaders are compiled at run time, by Windows' own
 	compiler) */
 	if (bg_d3d11 && !bg_dxbc_available())
@@ -7025,10 +7045,12 @@ static BOOL bg_initialize(void)
 
 	{
 		/* the renderer: Metal on macOS, Vulkan elsewhere; Direct3D 11 on
-		Windows only with display.renderer = "d3d11", which is for testing,
-		and bgfx's own OpenGL on Windows and Linux with "bgfx-gl".
-		One that does not start leaves the game to OpenGL
-		(platform_video_reopen_for_gl), with a fresh window */
+		Windows with display.renderer = "d3d11", which is for testing, and
+		in Vulkan's place when Vulkan does not start (blocklisted, failed, or
+		its last start closed early), for that start only; bgfx's own OpenGL
+		on Windows and Linux with "bgfx-gl". One that does not start leaves
+		the game to OpenGL (platform_video_reopen_for_gl), with a fresh
+		window */
 		bgfx_renderer_type_t type;
 
 #if defined(__APPLE__)
@@ -7043,8 +7065,37 @@ static BOOL bg_initialize(void)
 		if (strcmp(config_string("display.renderer"), "bgfx-gl") == 0)
 			type = BGFX_RENDERER_TYPE_OPENGL;
 #endif
+#ifdef _WIN32
+		/* (Direct3D 11 in Vulkan's place that closed before its first map
+		drew its frames last time: OpenGL, without trying Vulkan first, which
+		did not get going either) */
+		bg_d3d11_fallback = type == BGFX_RENDERER_TYPE_VULKAN && bg_start_note_wanted();
+		if (bg_d3d11_fallback && bg_last_start_failed())
+		{
+			bg_d3d11_fallback = FALSE;
+			platform_log("bgfx: the last Direct3D 11 start in Vulkan's place closed before its first map drew %d "
+				"frames, so OpenGL for this start", BG_START_FRAMES);
+			platform_offer_opengl();
+			return FALSE;
+		}
+		bg_d3d11_fallback = FALSE;
+		if (!bg_start(type, width, height))
+		{
+			/* (Direct3D 11 picked falls to OpenGL only) */
+			if (type != BGFX_RENDERER_TYPE_VULKAN)
+				return FALSE;
+			platform_log("bgfx: Vulkan did not start, so Direct3D 11 for this start; display.renderer stays as it is");
+			bg_d3d11_fallback = TRUE;
+			if (!bg_start(BGFX_RENDERER_TYPE_DIRECT3D11, width, height))
+			{
+				bg_d3d11_fallback = FALSE;
+				return FALSE;
+			}
+		}
+#else
 		if (!bg_start(type, width, height))
 			return FALSE;
+#endif
 	}
 	bg.window_width = width;
 	bg.window_height = height;
