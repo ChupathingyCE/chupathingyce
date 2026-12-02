@@ -1,10 +1,13 @@
-"""Ninja rules for the bgfx renderer of the 64-bit desktop builds.
+"""Ninja rules for the bgfx renderer of the desktop builds.
 
 display.renderer = "bgfx" (or HALO_RENDERER=bgfx) draws the game with bgfx
 instead of OpenGL (port/linux/src/d3d8_bgfx.inl): Metal on macOS, Vulkan on
 Windows and Linux. OpenGL stays the default; the bgfx renderer is compiled
 into every 64-bit desktop build (macOS, ``ninja linux64``, ``ninja
-windows64``) unless configure.py is given --without-bgfx.
+windows64``) and the 32-bit Windows one (``ninja windows``) unless
+configure.py is given --without-bgfx. Not the 32-bit Linux build: its units
+call C with -malign-double and -freg-struct-return (linux_build.py), which
+bgfx's C interface, its structures and returned handles, would need too.
 
 bgfx, bx and bimg (BSD-2-Clause, their LICENSE files stay with them) are
 fetched once at pinned commits into build/bgfx, patched with
@@ -59,7 +62,7 @@ SPIRV_CROSS_BACKENDS = {"macos": "-DSPIRV_CROSS_C_API_MSL=1", "windows": "-DSPIR
 
 
 def bgfx_wanted(sln: Any) -> bool:
-    """whether the 64-bit desktop builds have the bgfx renderer (configure.py --without-bgfx)"""
+    """whether the desktop builds have the bgfx renderer (configure.py --without-bgfx)"""
     return getattr(sln, "with_bgfx", True)
 
 
@@ -136,7 +139,7 @@ def bgfx_available(sln: Any) -> bool:
 @dataclass
 class BgfxTarget:
     """one build's bgfx: its name (rules' prefix), platform and compiler"""
-    # the build's name (macos, linux64, windows64)
+    # the build's name (macos, linux64, windows64, windows)
     name: str
     # "macos", "linux" or "windows"
     platform: str
@@ -151,6 +154,8 @@ class BgfxTarget:
     archive_command: str
     # what the objects wait for (a portable build's system root)
     implicit: List[Path] = field(default_factory=list)
+    # a 32-bit x86 build (ninja windows)
+    x86_32: bool = False
 
 
 def bgfx_include_flags() -> List[str]:
@@ -209,8 +214,10 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     simd = "-Xarch_x86_64 -msse4.2" if target.platform == "macos" else "-msse4.2"
     units = {
         "bx": ([bx / "src/amalgamated.cpp"], f"-x c++ {simd}"),
+        # (the ASTC encoder's 64-bit population count is x86-64's only)
         "bimg": ([bimg / "src/image.cpp", bimg / "src/image_encode_wic.cpp",
-                  *sorted((bimg / "3rdparty/astc-encoder/source").glob("*.cpp"))], f"-x c++ {simd}"),
+                  *sorted((bimg / "3rdparty/astc-encoder/source").glob("*.cpp"))],
+                 f"-x c++ {simd}" + (" -DASTCENC_POPCNT=0" if target.x86_32 else "")),
         "bgfx": ([bgfx / "src/amalgamated.cpp"], f"{bgfx_flags} {simd}"),
         "glslang": (glslang_sources, f"-x c++ -std=c++17 -fno-strict-aliasing -I{glslang} -I{glslang.parent}"),
     }

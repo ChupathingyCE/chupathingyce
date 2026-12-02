@@ -196,7 +196,7 @@ class WindowsTarget:
     # leaves out what the 64-bit builds do (port/linux/port.json "lp64")
     lp64_exclusions: bool = False
     # has the bgfx renderer (display.renderer = "bgfx": Vulkan;
-    # tools/bgfx_build.py), as every 64-bit desktop build
+    # tools/bgfx_build.py), as every desktop build
     bgfx: bool = False
     # the dedicated server (tools/server_build.py's units, no SDL)
     server: bool = False
@@ -228,6 +228,7 @@ WINDOWS32 = WindowsTarget(
         "-Wl,/STACK:0x800000",
     ],
     comment="Native Windows build (ninja windows)",
+    bgfx=True,
 )
 
 WINDOWS64 = WindowsTarget(
@@ -557,6 +558,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         name=prefix, platform="windows", cc=f"{compile_launcher(sln)}{cc}",
         target_flags=[f"--target={target.triple}", "-gcodeview", march_flag(sln)],
         build_dir=build / "bgfx", archive_command="llvm-ar rcs $out $in",
+        x86_32=target.triple.startswith("i686"),
     )) if use_bgfx else []
     bgfx_cflags = " ".join(bgfx_include_flags()) if use_bgfx else ""
     # (the server links no SDL: server/platform/sdl_headless.c has the few

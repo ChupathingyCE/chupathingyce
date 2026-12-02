@@ -68,7 +68,7 @@ parser.add_argument(
     "--without-bgfx",
     dest="with_bgfx",
     action="store_false",
-    help="the 64-bit desktop builds (macOS, Linux, Windows) without the bgfx renderer (Metal on macOS, Vulkan "
+    help="the 64-bit desktop builds (macOS, Linux, Windows) and 32-bit Windows without the bgfx renderer (Metal on macOS, Vulkan "
     "elsewhere; port/linux/src/d3d8_bgfx.inl, tools/bgfx_build.py), which display.renderer = \"bgfx\" or "
     "HALO_RENDERER=bgfx chooses at run time (OpenGL is the default). It fetches bgfx, bx and bimg at pinned "
     "commits into build/bgfx",

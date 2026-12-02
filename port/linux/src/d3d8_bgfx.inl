@@ -5,7 +5,7 @@ A test renderer: the Xbox Direct3D 8 device drawn with bgfx instead of
 OpenGL, so that each platform can draw with its own API: Metal on macOS,
 Vulkan on Windows and Linux, and on Windows Direct3D 11 when display.renderer
 = "d3d11" asks for it (for testing). display.renderer = "bgfx" (HALO_RENDERER=bgfx)
-chooses it at start-up, in every 64-bit desktop build (configure.py
+chooses it at start-up, in every 64-bit desktop build and 32-bit Windows (configure.py
 --without-bgfx leaves it out); when bgfx cannot start, the game draws with
 OpenGL as usual (platform_video_reopen_for_gl). It is part of
 d3d8_gl.c, included at its end, and shares the device's state: what the game
@@ -132,7 +132,12 @@ range stays and how a range the game keeps rewriting is left to stream
 apart, BG_VERTEX_VOLATILE_REWRITES in a row, stream for
 BG_VERTEX_VOLATILE_FRAMES) */
 #define BG_VERTEX_BUCKETS 4096
+#ifdef HALO_64BIT
 #define BG_VERTEX_CACHE_BUDGET (512UL << 20)
+#else
+/* (a 32-bit build's address space holds the Xbox's memory window too) */
+#define BG_VERTEX_CACHE_BUDGET (128UL << 20)
+#endif
 #define BG_VERTEX_UNUSED_FRAMES 300
 #define BG_VERTEX_REWRITE_FRAMES 2
 #define BG_VERTEX_VOLATILE_REWRITES 4

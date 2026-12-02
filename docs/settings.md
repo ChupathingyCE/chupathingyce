@@ -284,7 +284,7 @@ testers' `console.perf_log` lines show what they'd save.
 ## Renderers
 
 OpenGL draws the game by default. The 64-bit Windows, Mac and Linux builds
-also have bgfx, a newer renderer we're testing. It uses Metal on a Mac and
+and 32-bit Windows also have bgfx, a newer renderer we're testing. It uses Metal on a Mac and
 Vulkan on Windows and Linux. On Windows you can also try Direct3D 11.
 
 To switch:
@@ -330,7 +330,7 @@ OpenGL. See [Help](help.md#blank-screen-or-a-crash-at-start).
 
 What we know is different from OpenGL:
 
-- The 32-bit builds, Android, FreeBSD and the consoles don't have it. Android has a Vulkan renderer of its own to test.
+- The 32-bit Linux build, Android, FreeBSD and the consoles don't have it. Android has a Vulkan renderer of its own to test.
 
 If OpenGL crashes or stutters on Linux with Mesa drivers, try
 `gl_buffer_ring = true` under `[display]` (`HALO_GL_BUFFER_RING=true` for one
