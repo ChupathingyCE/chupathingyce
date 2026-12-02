@@ -1975,6 +1975,56 @@ on the phone's own driver and asks whether to keep it. A run nobody can
 answer (platform_run_is_quiet) logs it only. */
 static BOOL platform_vulkan_offer_pending, platform_vulkan_driver_offer_pending;
 static char platform_vulkan_driver_skipped[160];
+/* the start note's path while a start with a driver archive is under way */
+static char platform_vk_note_path[512];
+
+/* A driver archive (display.vk_driver) is code the game runs, and one that
+crashes would crash every start: a note is left while a start with one is
+under way, and taken back once frames are drawn (platform_vk_driver_note_clear).
+A start that finds the note runs on the phone's own driver and asks whether
+to keep it (platform_offer_system_driver). Both of Android's Vulkan
+renderers start this way (d3d8_vk.inl, d3d8_bgfx.inl): the driver to open */
+const char *platform_vk_driver_begin(void)
+{
+	const char *driver = config_string("display.vk_driver");
+	FILE *note;
+
+	platform_vk_note_path[0] = 0;
+	if (!driver || !driver[0])
+		return "";
+	snprintf(platform_vk_note_path, sizeof(platform_vk_note_path), "%s/vk_start.txt", platform_save_root());
+	note = fopen(platform_vk_note_path, "r");
+	if (note)
+	{
+		char last[160] = "";
+
+		if (fgets(last, sizeof(last), note))
+			last[strcspn(last, "\r\n")] = 0;
+		fclose(note);
+		platform_log("vulkan: the last start with the driver %s never got as far as drawing; the phone's own "
+			"driver this time", last[0] ? last : driver);
+		platform_offer_system_driver(last[0] ? last : driver);
+		platform_vk_note_path[0] = 0;
+		return "";
+	}
+	if ((note = fopen(platform_vk_note_path, "w")) != NULL)
+	{
+		fprintf(note, "%s\n", driver);
+		fclose(note);
+	}
+	else
+		platform_vk_note_path[0] = 0;
+	return driver;
+}
+
+/* the start drew its frames, or did not start at all (not a crash, which the
+note would blame the driver for): the note goes */
+void platform_vk_driver_note_clear(void)
+{
+	if (platform_vk_note_path[0])
+		remove(platform_vk_note_path);
+	platform_vk_note_path[0] = 0;
+}
 
 void platform_offer_opengl_es(void)
 {
@@ -2062,6 +2112,10 @@ BOOL platform_bgfx_chosen(void)
 #endif
 	/* (a value this build doesn't have, such as "vulkan", which only
 	Android reads: OpenGL draws, and the log says so once) */
+#ifdef HALO_ANDROID
+	if (strcmp(renderer, "vulkan") == 0)
+		return FALSE;
+#endif
 	if (!said && strcmp(renderer, "bgfx") && strcmp(renderer, "gl"))
 	{
 		said = TRUE;
@@ -2541,7 +2595,11 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 			/* (a GL window's surface is stretched over the screen by the system,
 			but a Vulkan swapchain is shown as it is: without high pixel density
 			its images are the size of the window in points) */
+#ifdef HALO_BGFX
+			(xgpu_vulkan || xgpu_bgfx ? SDL_WINDOW_HIGH_PIXEL_DENSITY : SDL_WINDOW_OPENGL) |
+#else
 			(xgpu_vulkan ? SDL_WINDOW_HIGH_PIXEL_DENSITY : SDL_WINDOW_OPENGL) |
+#endif
 #else
 			SDL_WINDOW_OPENGL |
 #endif
@@ -2739,7 +2797,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 /* bgfx did not start (d3d8_bgfx.inl, bg_initialize): the window again,
 with an OpenGL context, for the OpenGL renderer, so that a computer whose
 Vulkan (or Metal) is missing or broken still shows the game */
-BOOL platform_video_reopen_for_gl(void)
+static BOOL platform_bgfx_reopen_for_gl(void)
 {
 	/* (the one asked for and the one drawing, plainly: the reason is the
 	line before, bg_start's) */
@@ -2747,6 +2805,11 @@ BOOL platform_video_reopen_for_gl(void)
 		"for this start; the setting stays as it is", platform_bgfx_name(), config_string("display.renderer"));
 	platform_bgfx_refused = TRUE;
 	xgpu_bgfx = FALSE;
+#ifdef HALO_VULKAN
+	/* (Android: the same question as its own Vulkan renderer's fallback,
+	whether to stay on OpenGL ES) */
+	platform_offer_opengl_es();
+#endif
 	if (platform_window)
 	{
 		SDL_DestroyWindow(platform_window);
@@ -2754,12 +2817,23 @@ BOOL platform_video_reopen_for_gl(void)
 	}
 	return platform_video_initialize(0, 0);
 }
+#ifndef HALO_VULKAN
+BOOL platform_video_reopen_for_gl(void)
+{
+	return platform_bgfx_reopen_for_gl();
+}
+#endif
 #endif
 #ifdef HALO_VULKAN
 /* the Vulkan backend did not start (d3d8_vk.inl, vk_initialize): the window
-again, with an OpenGL ES context, for the OpenGL renderer */
+again, with an OpenGL ES context, for the OpenGL renderer (or bgfx did,
+which Android has beside it) */
 BOOL platform_video_reopen_for_gl(void)
 {
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		return platform_bgfx_reopen_for_gl();
+#endif
 	platform_log("renderer: Vulkan did not start, so OpenGL ES");
 	platform_vulkan_refused = TRUE;
 	xgpu_vulkan = FALSE;

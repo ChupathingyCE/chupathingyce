@@ -6307,6 +6307,11 @@ static void bg_frame_out(void)
 
 	if (bg_vulkan && bg_frames_out <= BG_START_FRAMES)
 		bg_frames_out++;
+#ifdef HALO_ANDROID
+	/* (a driver archive's start got as far as drawing, as d3d8_vk.inl's) */
+	if (bg_vulkan && bg_frames_out == 30)
+		platform_vk_driver_note_clear();
+#endif
 	if (!bg_vulkan || !bg_map_seen || frames > BG_START_FRAMES)
 		return;
 	if (++frames == BG_START_FRAMES)
@@ -7431,6 +7436,8 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		}
 #elif defined(_WIN32)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+#elif defined(HALO_ANDROID)
+		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
 #else
 		if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0)
 		{
@@ -7478,8 +7485,23 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 #ifndef __APPLE__
 	/* (a computer without a working Vulkan, or with a driver the blocklist
 	names, draws with OpenGL: bgfx_vulkan_check.inl) */
+#ifdef HALO_ANDROID
+	/* (display.vk_driver, as Android's own Vulkan renderer opens it:
+	sdl_platform.c's start note, and the driver module's library given to
+	bgfx in place of its own dlopen, tools/bgfx-patches/0010) */
+	if (bg_vulkan)
+		bg_vk_driver = platform_vk_driver_begin();
+#endif
 	if (bg_vulkan && !bg_vulkan_check(&init.vendorId, &init.deviceId))
 		return FALSE;
+#ifdef HALO_ANDROID
+	{
+		extern void *bgfx_vk_library;
+
+		if (bg_vulkan)
+			bgfx_vk_library = host_vk_driver_library();
+	}
+#endif
 	if (bg_vulkan && bg_start_note_wanted())
 	{
 		if (bg_last_start_failed())
@@ -7603,7 +7625,13 @@ static BOOL bg_initialize(void)
 		type = BGFX_RENDERER_TYPE_VULKAN;
 #endif
 		if (!bg_start(type, width, height))
+		{
+#ifdef HALO_ANDROID
+			/* (not a crash: the start note would blame the driver) */
+			platform_vk_driver_note_clear();
+#endif
 			return FALSE;
+		}
 	}
 	bg.window_width = width;
 	bg.window_height = height;

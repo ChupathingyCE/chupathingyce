@@ -412,6 +412,13 @@ once into the game's data folder. [VULKAN.md](VULKAN.md) has the settings,
 what is not drawn with it yet, and how it is built. The renderer is
 thelinkin3000's (PR #152).
 
+`renderer = "bgfx"` tries the desktop's bgfx renderer on the phone's Vulkan
+driver instead. It is there to test whether Android can share one Vulkan
+renderer with the desktop. It runs on the same driver as the
+Vulkan renderer (`vk_driver`, Turnip included, with the same check that the
+driver asked for is the one that loaded and the same start note), and falls
+back to OpenGL ES with the same question if it can't start.
+
 ## Widescreen
 
 The game shows 480 lines in the shape of the display, not the 640x480 of

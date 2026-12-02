@@ -142,7 +142,7 @@ class BgfxTarget:
     """one build's bgfx: its name (rules' prefix), platform and compiler"""
     # the build's name (macos, linux64, windows64)
     name: str
-    # "macos", "linux", "windows" or "freebsd"
+    # "macos", "linux", "windows", "freebsd" or "android"
     platform: str
     # the compile command's start (the launcher and the C compiler: units
     # are compiled as C++ with -x)
@@ -176,12 +176,14 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     obj_dir = target.build_dir / "obj"
     prefix = f"{target.name}_bgfx"
     label = target.name.upper()
-    compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "freebsd": "freebsd"}[target.platform]
+    # (bx's headers for a C library short of what it expects: none on Android)
+    compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "freebsd": "freebsd",
+              "android": None}[target.platform]
     # (Windows: Vulkan, and Direct3D 11 and 12 for computers whose Vulkan
     # does not start)
     # (FreeBSD: Vulkan as on Linux, Mesa's drivers; tools/bgfx-patches/0009)
     renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12"],
-                 "freebsd": ["VULKAN"]}[target.platform]
+                 "freebsd": ["VULKAN"], "android": ["VULKAN"]}[target.platform]
     platform_flags = {
         "macos": [],
         "linux": ["-fno-strict-aliasing"],
@@ -190,6 +192,9 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
         # the renderer doesn't use, is left out)
         "freebsd": ["-fno-strict-aliasing", "-Dfseeko64=fseeko", "-Dftello64=ftello",
                     "-DBX_CONFIG_CRT_DIRECTORY_READER=0"],
+        # (in libmain.so, and none of it seen outside: the Vulkan renderer's
+        # own glslang, a library loaded beside it, must keep its own names)
+        "android": ["-fno-strict-aliasing", "-fPIC", "-fvisibility=hidden", "-fvisibility-inlines-hidden"],
         # (and bgfx's own DirectX headers, as its genie build has: Direct3D
         # 12's are newer than the Windows SDK's)
         "windows": ["-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN",
@@ -200,7 +205,7 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
         # which keeps its debug information, stays near its size)
         *target.target_flags, "-O2", "-gline-tables-only", "-std=c++20", "-fno-exceptions", "-fno-rtti", "-w",
         *platform_flags,
-        "-DBX_CONFIG_DEBUG=0", f"-I{bx / 'include'}", f"-I{bx / 'include/compat' / compat}", f"-I{bx / '3rdparty'}",
+        "-DBX_CONFIG_DEBUG=0", f"-I{bx / 'include'}", *([f"-I{bx / 'include/compat' / compat}"] if compat else []), f"-I{bx / '3rdparty'}",
         f"-I{bimg / 'include'}", f"-I{bimg / '3rdparty/astc-encoder/include'}",
         f"-I{bimg / '3rdparty/astc-encoder/source'}",
         f"-I{bgfx / 'include'}", f"-I{bgfx / '3rdparty'}", f"-I{bgfx / '3rdparty/khronos'}",
@@ -221,7 +226,7 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     glslang_sources.append(glslang / "glslang/OSDependent" / glslang_os / "ossource.cpp")
     # (bx's x86 code needs SSE 4.2, its minimum there: bx, bimg and bgfx only,
     # which run only with the bgfx renderer; the game keeps its baseline)
-    simd = "-Xarch_x86_64 -msse4.2" if target.platform == "macos" else "-msse4.2"
+    simd = {"macos": "-Xarch_x86_64 -msse4.2", "android": ""}.get(target.platform, "-msse4.2")
     units = {
         "bx": ([bx / "src/amalgamated.cpp"], f"-x c++ {simd}"),
         "bimg": ([bimg / "src/image.cpp", bimg / "src/image_encode_wic.cpp",

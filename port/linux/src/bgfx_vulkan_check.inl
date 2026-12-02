@@ -22,6 +22,17 @@ which run on Mesa's software Vulkan). Part of d3d8_bgfx.inl.
 #define VK_NO_PROTOTYPES
 #include <vulkan-local/vulkan_core.h>
 
+#ifdef HALO_ANDROID
+/* Android's Vulkan driver module (port/android/host/host_vk_driver.h, not
+included: its vulkan.h is the NDK's): the phone's own driver, or the
+adrenotools archive display.vk_driver names, opened once for the process.
+Both of Android's Vulkan renderers run on it */
+PFN_vkGetInstanceProcAddr host_vk_driver_open(const char *setting, char *description, size_t size);
+int host_vk_driver_verify(char *text, size_t size);
+void *host_vk_driver_library(void);
+/* the driver this start opens (bg_start: platform_vk_driver_begin's) */
+static const char *bg_vk_driver = "";
+#endif
 #ifdef _WIN32
 /* win32_posix.c's: a DLL from System32 only, never the game's folder or the
 working directory (an SDL_SharedObject, as SDL_LoadObject's are: a module) */
@@ -265,6 +276,21 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 	int best_rank = 99;
 	VkResult result;
 
+#ifdef HALO_ANDROID
+	{
+		/* (the driver module's, which bgfx is then given: bgfx_vk_library) */
+		char description[400];
+
+		(void)loaders;
+		get_instance_proc = host_vk_driver_open(bg_vk_driver, description, sizeof(description));
+		if (!get_instance_proc)
+		{
+			platform_log("bgfx: no Vulkan driver could be opened (%s)", description);
+			return FALSE;
+		}
+		platform_log("bgfx: the Vulkan driver: %s", description);
+	}
+#else
 	for (index = 0; loaders[index] && !library; index++)
 #ifdef _WIN32
 		library = (SDL_SharedObject *)win32_system_library(loaders[index]);
@@ -277,6 +303,7 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 		return FALSE;
 	}
 	get_instance_proc = (PFN_vkGetInstanceProcAddr)SDL_LoadFunction(library, "vkGetInstanceProcAddr");
+#endif
 	create_instance = get_instance_proc ? (PFN_vkCreateInstance)get_instance_proc(NULL, "vkCreateInstance") : NULL;
 	if (!create_instance)
 	{
@@ -300,6 +327,21 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 		return FALSE;
 	}
 	destroy_instance = (PFN_vkDestroyInstance)get_instance_proc(instance, "vkDestroyInstance");
+#ifdef HALO_ANDROID
+	{
+		/* (the driver asked for is the one that loaded: an archive's library
+		that would not load leaves the phone's own in its place, quietly) */
+		char check[300];
+
+		if (!host_vk_driver_verify(check, sizeof(check)))
+		{
+			platform_log("bgfx: %s", check);
+			if (destroy_instance)
+				destroy_instance(instance, NULL);
+			return FALSE;
+		}
+	}
+#endif
 	enumerate_devices = (PFN_vkEnumeratePhysicalDevices)get_instance_proc(instance, "vkEnumeratePhysicalDevices");
 	device_properties = (PFN_vkGetPhysicalDeviceProperties)get_instance_proc(instance,
 		"vkGetPhysicalDeviceProperties");
