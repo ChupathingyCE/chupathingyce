@@ -267,6 +267,8 @@ static struct
 	long objects[NETWORK_OBJECTS + 1];
 	long object_definitions[NETWORK_OBJECTS + 1];
 	float object_positions[NETWORK_OBJECTS + 1][3];
+	/* the game tick each wire number was given */
+	long object_ticks[NETWORK_OBJECTS + 1];
 	/* joins waiting for a game to start */
 	struct ce_event waiting[CE_GAME_PLAYERS];
 	unsigned long waiting_time[CE_GAME_PLAYERS];
@@ -305,6 +307,7 @@ static int network_object(
 		{
 			ce.objects[number] = object_index;
 			ce.object_definitions[number] = NONE;
+			ce.object_ticks[number] = game_time_get();
 			return number;
 		}
 	}
@@ -360,7 +363,7 @@ static void items_kept(
 			float dz = object->object.position.z - ce.object_positions[number][2];
 
 			if (object->definition_index != ce.object_definitions[number] ||
-				object->object.parent_object_index != NONE || dx * dx + dy * dy + dz * dz > 0.5f * 0.5f ||
+				object->object.parent_object_index != NONE || dx * dx + dy * dy + dz * dz > 0.01f * 0.01f ||
 				network_object(iterator.index, FALSE))
 			{
 				continue;
@@ -407,7 +410,10 @@ static boolean item_waits(
 		struct object_datum *old;
 		float dx, dy, dz;
 
+		/* (one given its number this tick is another item made with it,
+		two placed on one spot: both told, as Custom Edition's servers do) */
 		if (ce.objects[number] == NONE || ce.objects[number] == object_index ||
+			ce.object_ticks[number] == game_time_get() ||
 			(old = object_try_and_get(ce.objects[number])) == NULL || old->definition_index != object->definition_index ||
 			old->object.parent_object_index != NONE ||
 			(TEST_FLAG(_object_mask_weapon, old->object.type) && weapon_holder(ce.objects[number]) != NONE))
@@ -417,7 +423,9 @@ static boolean item_waits(
 		dx = old->object.position.x - object->object.position.x;
 		dy = old->object.position.y - object->object.position.y;
 		dz = old->object.position.z - object->object.position.z;
-		if (dx * dx + dy * dy + dz * dz <= 0.5f * 0.5f)
+		/* (made exactly where the old one is: items on spots near each other
+		are other items) */
+		if (dx * dx + dy * dy + dz * dz <= 0.01f * 0.01f)
 			return TRUE;
 	}
 	return FALSE;
