@@ -262,8 +262,11 @@ static struct
 	char welcome[CE_CHAT_SIZE + 1];
 	boolean welcome_set;
 	struct ce_client clients[CE_CLIENTS];
-	/* each wire number's object */
+	/* each wire number's object, and (an item's) its definition and where
+	it was last tick */
 	long objects[NETWORK_OBJECTS + 1];
+	long object_definitions[NETWORK_OBJECTS + 1];
+	float object_positions[NETWORK_OBJECTS + 1][3];
 	/* joins waiting for a game to start */
 	struct ce_event waiting[CE_GAME_PLAYERS];
 	unsigned long waiting_time[CE_GAME_PLAYERS];
@@ -301,10 +304,85 @@ static int network_object(
 		if (ce.objects[number] == NONE || !object_try_and_get(ce.objects[number]))
 		{
 			ce.objects[number] = object_index;
+			ce.object_definitions[number] = NONE;
 			return number;
 		}
 	}
 	return 0;
+}
+
+/* an item that comes back on its spawn (the game makes a new one there
+each time the spawn's period comes round and lets the old one go, if no one
+took it, in the same tick): the new one takes the old one's wire number, so
+a Custom Edition client's item stays where it is, as on Custom Edition's
+own servers (which tell a client of an item only when one comes back after
+it was taken). Each wire number's item's definition and place are kept
+from the tick before, to know its replacement by */
+static void held_weapons_update(void);
+static long weapon_holder(long weapon_index);
+
+static void items_kept(
+	void)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	int number, index;
+
+	held_weapons_update();
+	for (number = 1; number <= NETWORK_OBJECTS; number++)
+	{
+		struct object_datum *old;
+
+		if (ce.objects[number] == NONE)
+			continue;
+		if ((old = object_try_and_get(ce.objects[number])) != NULL)
+		{
+			if (TEST_FLAG(_object_mask_weapon | _object_mask_equipment, old->object.type))
+			{
+				ce.object_definitions[number] = old->definition_index;
+				ce.object_positions[number][0] = old->object.position.x;
+				ce.object_positions[number][1] = old->object.position.y;
+				ce.object_positions[number][2] = old->object.position.z;
+			}
+			else
+				ce.object_definitions[number] = NONE;
+			continue;
+		}
+		/* (gone: its replacement, the same item on the same spot, made
+		this tick and not on any wire yet, in no one's hands) */
+		if (ce.object_definitions[number] == NONE)
+			continue;
+		object_iterator_new(&iterator, _object_mask_weapon | _object_mask_equipment, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			float dx = object->object.position.x - ce.object_positions[number][0];
+			float dy = object->object.position.y - ce.object_positions[number][1];
+			float dz = object->object.position.z - ce.object_positions[number][2];
+
+			if (object->definition_index != ce.object_definitions[number] ||
+				object->object.parent_object_index != NONE || dx * dx + dy * dy + dz * dz > 0.5f * 0.5f ||
+				network_object(iterator.index, FALSE))
+			{
+				continue;
+			}
+			/* (a weapon a unit holds but isn't using is detached: not one) */
+			if (TEST_FLAG(_object_mask_weapon, object->object.type) && weapon_holder(iterator.index) != NONE)
+				continue;
+			for (index = 0; index < CE_CLIENTS; index++)
+			{
+				struct ce_client *client = &ce.clients[index];
+
+				if (client->active && client->item[number] == ce.objects[number] &&
+					client->item_state[number] == ITEM_WORLD)
+				{
+					client->item[number] = iterator.index;
+				}
+			}
+			ce.objects[number] = iterator.index;
+			break;
+		}
+		ce.object_definitions[number] = NONE;
+	}
 }
 
 /* a player's number on a client's wire (5 bits; 0: none): its slot in the
@@ -2415,7 +2493,10 @@ void server_ce_update(
 
 		ce.configured = TRUE;
 		for (number = 0; number <= NETWORK_OBJECTS; number++)
+		{
 			ce.objects[number] = NONE;
+			ce.object_definitions[number] = NONE;
+		}
 		ce.random_seed = (unsigned int)rand();
 	}
 	ce.enabled = server_gamespy_enabled() && server_gamespy_joins();
@@ -2496,7 +2577,10 @@ void server_ce_update(
 		long number;
 
 		for (number = 0; number <= NETWORK_OBJECTS; number++)
+		{
 			ce.objects[number] = NONE;
+			ce.object_definitions[number] = NONE;
+		}
 		ce.between_games = FALSE;
 		/* (and its random number, one a game) */
 		ce.random_seed = (unsigned int)rand();
@@ -2515,6 +2599,7 @@ void server_ce_update(
 	if (game_time_get() == last_tick)
 		return;
 	last_tick = game_time_get();
+	items_kept();
 	ce.roster_signature = roster_signature();
 	for (index = 0; index < CE_CLIENTS; index++)
 	{
