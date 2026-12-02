@@ -7575,7 +7575,12 @@ enum ui_mouse_target_kind
 	/* a tab of a screen of ours, which the d-pad never reaches (the
 	Chupathingy menus' game type editor's, named tab_...): a click sends
 	its A to it, which opens its page */
-	_ui_mouse_target_tab
+	_ui_mouse_target_tab,
+	/* the mouse's player's box of the split screen setup's SELECT PROFILE
+	(a box for each controller, the first player's the keyboard and mouse's):
+	a click in it, but on its profile's name and arrows (a value), sends its
+	A to it, which joins, picks the profile shown or starts the game (#852) */
+	_ui_mouse_target_player_box
 };
 
 struct ui_mouse_target
@@ -7743,12 +7748,12 @@ static void ui_debug_draw_targets(
 			/* in the order of enum ui_mouse_target_kind; the band's two sides
 			share orange, which no other kind uses */
 			static pixel32 const colors[] = { 0xc000ff00, 0xc04080ff, 0xc0ffff00, 0xc0ff0000, 0xc0ff8000, 0xc0ff8000,
-				0x8000ffff, 0xc0ff00ff };
+				0x8000ffff, 0xc0ff00ff, 0x80ffffff };
 			short kind = ui_mouse_targets[index].kind;
 
 			if (kind == NONE)
 				continue;
-			ui_debug_draw_outline(&ui_mouse_targets[index].bounds, colors[PIN(kind, 0, 7)]);
+			ui_debug_draw_outline(&ui_mouse_targets[index].bounds, colors[PIN(kind, 0, 8)]);
 		}
 	}
 	ui_debug_draw_mark(&ui_debug_down_mark, 0xffff00ff);
@@ -7942,6 +7947,20 @@ static boolean ui_mouse_widget_is_tab(
 	return FALSE;
 }
 
+static boolean ui_mouse_widget_handles_a(
+	struct widget_instance *widget);
+
+/* whether a widget is the mouse's player's box of the split screen setup's
+SELECT PROFILE (4way_profile_select's qtr_screen_..., the first
+controller's, with an A of its own) */
+static boolean ui_mouse_widget_is_player_box(
+	struct widget_instance *widget)
+{
+	return widget->local_player_index == 0 && widget->parent &&
+		widget_instance_can_receive_events(widget) && ui_mouse_widget_handles_a(widget) &&
+		strstr(tag_get_name(widget->definition_tag_index), "\\4way_profile_select\\qtr_screen_") != NULL;
+}
+
 /* notes a target that steps a list by one, unless it is empty or the
 targets are full */
 static void ui_mouse_note_list_step(
@@ -8061,6 +8080,11 @@ static void ui_mouse_note_target(
 	{
 		return;
 	}
+	/* (another player's part of a screen every player shares, the split
+	screen setup's SELECT PROFILE: the mouse is the first player's, and its
+	presses are theirs) */
+	if (widget->local_player_index > 0 && widget_instance_get_topmost_parent(widget)->local_player_index == NONE)
+		return;
 	bounds.x0 += offset.x;
 	bounds.x1 += offset.x;
 	bounds.y0 += offset.y;
@@ -8138,6 +8162,10 @@ static void ui_mouse_note_target(
 	else if (ui_mouse_widget_is_tab(widget))
 	{
 		kind = _ui_mouse_target_tab;
+	}
+	else if (ui_mouse_widget_is_player_box(widget))
+	{
+		kind = _ui_mouse_target_player_box;
 	}
 	else
 	{
@@ -8326,6 +8354,19 @@ static void ui_mouse_widen_values(
 				left = MAX(left, is_value ? (short)((beside_box->x1 + box->x0) / 2) : beside_box->x1);
 			else if (beside_box->x0 >= box->x1)
 				right = MIN(right, is_value ? (short)((box->x1 + beside_box->x0) / 2) : beside_box->x0);
+		}
+		/* (and within a player's box of the split screen setup that holds
+		it: the next box is another player's) */
+		for (other = 0; other < ui_mouse_target_count; other++)
+		{
+			rectangle2d const *holder = &noted[other];
+
+			if (ui_mouse_targets[other].kind == _ui_mouse_target_player_box &&
+				holder->x0 <= box->x0 && holder->x1 >= box->x1 && holder->y0 <= box->y0 && holder->y1 >= box->y1)
+			{
+				left = MAX(left, holder->x0);
+				right = MIN(right, holder->x1);
+			}
 		}
 		value->bounds.x0 = MIN(left, box->x0);
 		value->bounds.x1 = MAX(right, box->x1);
@@ -8837,11 +8878,11 @@ static void ui_debug_log_click(
 {
 	/* in the order of enum ui_mouse_target_kind */
 	static char const *const kinds[] = { "item", "value", "list slot", "button", "list back", "list forward", "row",
-		"tab" };
+		"tab", "player box" };
 
 	if (target)
 	{
-		char const *kind = kinds[PIN(target->kind, 0, 7)];
+		char const *kind = kinds[PIN(target->kind, 0, 8)];
 		char const *name = tag_get_name(target->widget->definition_tag_index);
 
 		/* a value steps by the side of its split the tap is on, and once
@@ -8873,7 +8914,7 @@ static void ui_debug_log_targets(
 	void)
 {
 	static char const *const kinds[] = { "item", "value", "list slot", "button", "list back", "list forward", "row",
-		"tab" };
+		"tab", "player box" };
 	static long last_screen = NONE;
 	static long last_count = NONE;
 	struct widget_instance *screen;
@@ -8897,7 +8938,7 @@ static void ui_debug_log_targets(
 		struct ui_mouse_target const *target = &ui_mouse_targets[index];
 
 		platform_log("touch targets:   %s %s [%d,%d,%d,%d]",
-			target->kind == NONE ? "deleted" : kinds[PIN(target->kind, 0, 7)],
+			target->kind == NONE ? "deleted" : kinds[PIN(target->kind, 0, 8)],
 			target->widget ? tag_get_name(target->widget->definition_tag_index) : "-",
 			target->bounds.x0, target->bounds.y0, target->bounds.x1, target->bounds.y1);
 	}
@@ -9201,6 +9242,10 @@ static void ui_widgets_process_mouse(
 					break;
 				case _ui_mouse_target_button:
 					ui_mouse_press(target->button_index);
+					break;
+				case _ui_mouse_target_player_box:
+					/* (its A, as the key's =SELECT gives it) */
+					ui_mouse_press(_gamepad_analog_button_a);
 					break;
 				case _ui_mouse_target_tab:
 				{
