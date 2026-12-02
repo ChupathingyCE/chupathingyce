@@ -295,6 +295,8 @@ void opensauce_map_tags_loaded(
 		return;
 	/* (its post-processing tags: opensauce_postprocess.c) */
 	opensauce_postprocess_tags_loaded(tag_instances, tag_count);
+	/* (its scripts' runtime values: opensauce_scripts.c) */
+	opensauce_scripts_map_loaded();
 #ifdef OPENSAUCE_TRANSFORMS
 	/* (its actor variant transforms: opensauce_transforms.c) */
 	opensauce_transforms_tags_loaded(tag_instances, tag_count);
