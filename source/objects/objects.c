@@ -4081,6 +4081,12 @@ static int object_update_perf_driver_begin(
 		return NONE;
 	HALO_PERF_COUNT(_halo_perf_bipeds_updated, 1);
 	unit = unit_get(object_index);
+	if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		HALO_PERF_COUNT(_halo_perf_bipeds_dead_updated, 1);
+		if (TEST_FLAG(unit->object.flags, _object_at_rest_bit))
+			HALO_PERF_COUNT(_halo_perf_bipeds_dead_at_rest_updated, 1);
+	}
 	player = unit->unit.player_index != NONE ? player_try_and_get(unit->unit.player_index) : NULL;
 	if (!player)
 		return NONE;
