@@ -42,17 +42,22 @@ KEEPING_UP = [
     'client:desktop:30:150:6',
     'client:desktop:4:0:6',
 ]
+# the original Xbox's few (HALO_CONSOLE_CLIENT_GUARD_TICKS): the same frames keep their ticks,
+# but for ticks that stay over their 33 ms with the drawing (fight), which it holds to its few
+XBOX_FEW = constant(read('port/linux/include/halo_console_features.h'), 'HALO_CONSOLE_CLIENT_GUARD_TICKS')
+XBOX_KEEPING_UP = [case for case in KEEPING_UP if not case.startswith('client:fight:')]
 # never a client: the same ticks even when the machine can't keep up
 NOT_CLIENTS = [f'{who}:{model}:16:{hitch}' for who in ('host', 'local', 'film')
                for model in ('heavy', 'spiral') for hitch in (0, 150)]
 
 
-def generated(control=None):
+def generated(control=None, few=None):
+    """the guard's code; few: a console's few in place of the desktop's (HALO_CONSOLE_CLIENT_GUARD_TICKS)"""
     source = read('source/game/game_time.c')
     connections = enum_with(read('source/game/game.h'), '_game_connection_local')
     code = '\n'.join([
         'enum { SOME_LARGE_NUMBER_OF_TICKS = %d };' % constant(source, 'SOME_LARGE_NUMBER_OF_TICKS'),
-        'enum { GAME_TIME_CLIENT_GUARD_TICKS = %d };' % constant(source, 'GAME_TIME_CLIENT_GUARD_TICKS'),
+        'enum { GAME_TIME_CLIENT_GUARD_TICKS = %d };' % (few or constant(source, 'GAME_TIME_CLIENT_GUARD_TICKS')),
         structure(source, 'game_time_globals_struct'),
         'static struct game_time_globals_struct *game_time_globals;',
         'static boolean game_time_ticks_waiting = FALSE;',
@@ -100,6 +105,31 @@ def test_spiral_trace_differs():
     assert ticks(guarded) != ticks(unguarded)
     assert max(int(n) for n in ticks(guarded).split()[100:]) <= guard
     assert max(int(n) for n in ticks(unguarded).split()[100:]) == 30
+
+
+@pytest.mark.parametrize('case', XBOX_KEEPING_UP + NOT_CLIENTS)
+def test_xbox_same_ticks_as_without_the_guard(case):
+    status, guarded = run(build('client_spiral_guard', generated(few=XBOX_FEW)), case)
+    assert status == 0, guarded
+    status, unguarded = run(build('client_spiral_guard', generated('no-guard', few=XBOX_FEW)), case)
+    assert status == 0, unguarded
+    assert ticks(guarded) == ticks(unguarded), case
+    assert 'logged 0 ' in guarded, guarded.splitlines()[1]
+
+
+def test_xbox_spiral_capped():
+    status, output = run(build('client_spiral_guard', generated(few=XBOX_FEW)), 'spiral-capped')
+    assert status == 0, output
+
+
+def test_xbox_over_budget_held_to_its_few():
+    """(ticks of 30 ms with 16 ms of drawing: five a frame at the desktop's few, the Xbox's few once on,
+    the host's clock taken that many ahead)"""
+    assert XBOX_FEW < constant(read('source/game/game_time.c'), 'GAME_TIME_CLIENT_GUARD_TICKS')
+    status, output = run(build('client_spiral_guard', generated(few=XBOX_FEW)), 'client:fight:16:0')
+    assert status == 0, output
+    assert max(int(n) for n in ticks(output).split()[100:]) == XBOX_FEW
+    assert f'catch-up {XBOX_FEW}' in output.splitlines()[1], output.splitlines()[1]
 
 
 @pytest.mark.parametrize('control', CONTROLS)
