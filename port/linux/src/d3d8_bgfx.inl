@@ -3533,7 +3533,11 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 {
 	DWORD data = resource[1], format_word = resource[3], size_word = resource[4];
 	BOOL palettized = ((format_word & D3DFORMAT_FORMAT_MASK) >> D3DFORMAT_FORMAT_SHIFT) == 0x0b;
-	unsigned long hash = bg_palette_hash(palette);
+	/* (only a palettized texture's pixels depend on the stage's palette: a
+	stage keeps the last one set, and hashing its 1 KB for every texture the
+	game binds was a third of the game thread's time on bgfx, game issue
+	#1802) */
+	unsigned long hash = palettized ? bg_palette_hash(palette) : 0;
 	unsigned long bucket = (unsigned long)(bg_hash(&data, sizeof(data), bg_hash(&format_word, sizeof(format_word),
 		bg_hash(&size_word, sizeof(size_word), 14695981039346656037ULL))) % BG_TEXTURE_BUCKETS);
 	struct bg_texture *entry;
@@ -7376,12 +7380,32 @@ static BOOL bg_formats_choose(void)
 	return FALSE;
 }
 
+/* HALO_BGFX_RENDER_THREAD=1 (game issue #1802, for testing): bgfx draws on
+a thread of its own, the game's next frame meanwhile, rather than on the
+game's thread as each frame is submitted. Read once, at bgfx's first start */
+static BOOL bg_render_thread_wanted(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+	{
+		const char *value = getenv("HALO_BGFX_RENDER_THREAD");
+
+		wanted = value && atoi(value) > 0;
+		if (wanted)
+			platform_log("bgfx: drawing on a thread of its own (HALO_BGFX_RENDER_THREAD)");
+	}
+	return wanted != 0;
+}
+
 static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 {
 	bgfx_init_t init;
 
-	/* (drawn on this thread: bgfx renders as each frame is submitted) */
-	bgfx_render_frame(-1);
+	/* (drawn on this thread: bgfx renders as each frame is submitted, unless
+	bg_render_thread_wanted) */
+	if (!bg_render_thread_wanted())
+		bgfx_render_frame(-1);
 	bgfx_init_ctor(&init);
 	init.type = type;
 	{
@@ -7389,6 +7413,17 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 
 #if defined(__APPLE__)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, NULL);
+		/* (bgfx's own thread is given the window's Metal layer, made here on
+		the main thread: given the window, it would make the layer on the main
+		thread, which waits for it in bgfx_init) */
+		if (bg_render_thread_wanted())
+		{
+			static SDL_MetalView view;
+
+			if (!view)
+				view = SDL_Metal_CreateView(bg.window);
+			init.swapChain.nwh = view ? SDL_Metal_GetLayer(view) : NULL;
+		}
 #elif defined(_WIN32)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
 #else

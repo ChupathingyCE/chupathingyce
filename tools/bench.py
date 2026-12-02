@@ -133,6 +133,9 @@ def run(binary, maps, work, name, inputs, renderer, ticks, seed, size, settings=
         "HALO_NO_VSYNC": "1",
         "HALO_MAX_FPS": "-1",
         "HALO_VRR": "off",
+        # (a real window, so a copy on Metal would otherwise stop at the
+        # question whether to stay on it, sdl_platform.c's metal_testing_offer)
+        "HALO_METAL_ASKED": "true",
         **(settings or {}),
     }
     # (a real window: the determinism check's copies draw nowhere)
