@@ -1304,9 +1304,6 @@ int delta_peer_client_badge(const struct delta_peer *peer, struct delta_wire_bad
 
 /* what is known of a machine (0 if nothing) */
 int delta_peer_machine(const struct delta_peer *peer, int machine_index, struct delta_peer_machine *machine);
-/* whether every machine of the game has the capability now (room-wide
-capabilities are on only while this is so) */
-int delta_peer_room_has(const struct delta_peer *peer, int capability);
 /* the room's limit (enum delta_peer_limit); DELTA_PEER_NO_LIMIT if none */
 int delta_peer_room_limit(const struct delta_peer *peer, int limit);
 /* whether the host's game may be network co-op: no machine of it (its
