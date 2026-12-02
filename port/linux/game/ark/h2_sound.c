@@ -3171,7 +3171,12 @@ void h2_sounds_map_loaded(
 		(unsigned long)pending_count * sizeof(struct sound_pitch_range) +
 		(unsigned long)pending_permutation_count * sizeof(struct sound_permutation) +
 		(unsigned long)loop_plan_count * LOOP_TRACKS * sizeof(struct looping_sound_track) + 64;
-	h2_sound_globals.arena = (byte *)halo_custom_edition_memory_alloc(arena_bytes + H2_SOUND_CODEC_WORK_BYTES + 16);
+	/* (port: the level's memory window when it has room, else the C heap -
+	h2_level.c's, as the sound loader's map pieces are; this tree has no
+	Custom Edition memory of its own for it) */
+	h2_sound_globals.arena = (byte *)h2_level_window_alloc(arena_bytes + H2_SOUND_CODEC_WORK_BYTES + 16);
+	if (!h2_sound_globals.arena)
+		h2_sound_globals.arena = (byte *)malloc(arena_bytes + H2_SOUND_CODEC_WORK_BYTES + 16);
 	if (!h2_sound_globals.arena)
 	{
 		platform_log("h2 sound: no room for the sound tables; the level keeps its stand-in sounds");
@@ -3592,7 +3597,7 @@ done:
 	{
 		if (h2_sound_globals.arena)
 		{
-			halo_custom_edition_memory_free(h2_sound_globals.arena);
+			h2_level_window_free(h2_sound_globals.arena, h2_sound_globals.arena_bytes);
 			h2_sound_globals.arena = NULL;
 		}
 		h2_sound_globals.sources = NULL;
@@ -3723,7 +3728,7 @@ void h2_sounds_unloaded(void)
 		h2_gestalt_close(h2_voice.gestalt);
 	memset(&h2_voice, 0, sizeof(h2_voice));
 	if (h2_sound_globals.arena)
-		halo_custom_edition_memory_free(h2_sound_globals.arena);
+		h2_level_window_free(h2_sound_globals.arena, h2_sound_globals.arena_bytes);
 	h2_sound_globals.arena = NULL;
 	h2_sound_globals.arena_bytes = 0;
 	h2_sound_globals.sources = NULL;
