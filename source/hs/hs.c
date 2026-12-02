@@ -3403,7 +3403,7 @@ struct hs_function_table_storage
 {
 #ifdef HALO_CUSTOM_EDITION
 	/* port: and Halo PC's functions the Xbox's have none of (below) */
-	struct hs_function_definition const *functions[418 + 3 + 24 + 93 + HS_MODS_FUNCTIONS];
+	struct hs_function_definition const *functions[418 + 3 + 24 + 93 + 4 + HS_MODS_FUNCTIONS];
 #else
 	struct hs_function_definition const *functions[418];
 #endif
@@ -13682,6 +13682,143 @@ static struct hs_function_definition_with_1_parameter const sv_banlist_file_defi
 	},
 };
 
+/* port: H1A's (MCC's Halo: CE Anniversary) functions an MCC map's scripts
+may call that neither the Xbox's engine nor Halo PC has, as its hs_doc has
+them (c20's hs_doc_standalone.txt), on any map. Its other bitwise functions
+and script_finished are MCC's (mcc_campaign.c) */
+static long hs_bitwise_xor(
+	long value,
+	long other)
+{
+	return (long)((unsigned long)value ^ (unsigned long)other);
+}
+
+static void hs_bitwise_xor_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+		hs_return(thread_index, hs_bitwise_xor(arguments[0], arguments[1]));
+	return;
+}
+
+/* (the value with the flags set, or cleared) */
+static void hs_bitwise_flags_toggle_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		unsigned long value = (unsigned long)arguments[0].long_value;
+		unsigned long flags = (unsigned long)arguments[1].long_value;
+
+		hs_return(thread_index, (long)(arguments[2].boolean_value ? value | flags : value & ~flags));
+	}
+	return;
+}
+
+/* (whether the map's continuous, dormant or startup script of the name has
+started: hs_script_started; false for a name that is none of its scripts) */
+static void hs_script_started_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		char const *name = (char const *)xbox_pointer(arguments[0].string_value);
+		short script_index = name ? hs_find_script_by_name(name) : NONE;
+
+		hs_return(thread_index, script_index != NONE && hs_script_started(script_index));
+	}
+	return;
+}
+
+/* (the gravity as a scale of Halo's own, physics.c's starting global_gravity,
+which physics_set_gravity scales on MCC's and OpenSauce's maps) */
+#define HS_STANDARD_GRAVITY 0.0035651792f
+extern real global_gravity;
+static void hs_physics_get_gravity_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_real_value result;
+
+	result.real_value = global_gravity / HS_STANDARD_GRAVITY;
+	hs_return(thread_index, result.long_value);
+	return;
+}
+
+static struct hs_function_definition_with_2_parameters const bitwise_xor_definition=
+{
+	{
+		_hs_type_long_integer,
+		0,
+		"bitwise_xor",
+		hs_macro_function_parse,
+		hs_bitwise_xor_evaluate,
+		"H1A's: <lhs> XOR <rhs>.",
+		NULL,
+		2,
+		{ _hs_type_long_integer },
+	},
+	{ _hs_type_long_integer },
+};
+
+static struct hs_function_definition_with_3_parameters const bitwise_flags_toggle_definition=
+{
+	{
+		_hs_type_long_integer,
+		0,
+		"bitwise_flags_toggle",
+		hs_macro_function_parse,
+		hs_bitwise_flags_toggle_evaluate,
+		"H1A's: <value> with <flags> on, or (false) off.",
+		NULL,
+		3,
+		{ _hs_type_long_integer },
+	},
+	{ _hs_type_long_integer, _hs_type_boolean },
+};
+
+static struct hs_function_definition_with_1_parameter const script_started_definition=
+{
+	{
+		_hs_type_boolean,
+		0,
+		"script_started",
+		hs_macro_function_parse,
+		hs_script_started_evaluate,
+		"H1A's: whether the continuous, dormant or startup script has started.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition const physics_get_gravity_definition=
+{
+	_hs_type_real,
+	0,
+	"physics_get_gravity",
+	hs_macro_function_parse,
+	hs_physics_get_gravity_evaluate,
+	"H1A's: the gravity, as a scale of Halo's own.",
+	NULL,
+	0,
+};
+
 #ifdef HALO_MODS
 /* port: the mods' tags played over the map's on this machine (the mods
 folder: port/linux/game/mods.c), at the console */
@@ -13733,7 +13870,7 @@ static struct hs_function_definition const mods_list_definition=
 };
 #endif
 
-long const hs_function_table_count= 418 + 3 + 24 + 93 + HS_MODS_FUNCTIONS;
+long const hs_function_table_count= 418 + 3 + 24 + 93 + 4 + HS_MODS_FUNCTIONS;
 #else
 long const hs_function_table_count= 418;
 #endif
@@ -14306,6 +14443,10 @@ struct hs_function_table_storage hs_function_table=
 		&sv_tk_grace_definition.definition,
 		&sv_tk_cooldown_definition.definition,
 		&sv_banlist_file_definition.definition,
+		&bitwise_xor_definition.definition,
+		&bitwise_flags_toggle_definition.definition,
+		&script_started_definition.definition,
+		&physics_get_gravity_definition,
 #ifdef HALO_MODS
 		/* (the port's mods: mods.c) */
 		&mods_reload_definition,

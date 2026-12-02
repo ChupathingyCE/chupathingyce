@@ -120,6 +120,7 @@ int p2p_hosting_status(char *text, int size);
 know it */
 void browser_screen_map_picture(char const *map, float x, float y, float width, float height);
 char const *browser_screen_map_name(char const *map, char *text, long size);
+char const *browser_screen_game_map_name(struct browser_game const *game, char *text, long size);
 boolean browser_screen_active(void);
 #ifndef HALO_CONSOLE_NO_CONTROLS
 boolean controls_screen_active(void);
@@ -1270,7 +1271,9 @@ static void read_preview(void)
 	lobby.teams = game->teams != 0;
 	lobby.maximum_players = game->maximum_players;
 	copy_text(lobby.map, sizeof(lobby.map), game->map);
-	browser_screen_map_name(game->map, lobby.map_name, sizeof(lobby.map_name));
+	/* (with the host's word on a map this machine hasn't got: an MCC
+	Workshop map's name) */
+	browser_screen_game_map_name(game, lobby.map_name, sizeof(lobby.map_name));
 	upper_text(lobby.map_name);
 	network_rules_engine_name(game->engine, game->teams, lobby.type_name, sizeof(lobby.type_name));
 	if (!lobby.type_name[0])
