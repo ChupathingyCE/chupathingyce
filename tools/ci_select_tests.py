@@ -29,7 +29,10 @@ main and release branches (C) and runs started by hand (D) run every test
 but the maps and local ones, so a path a test missed shows up before a
 merge, never after a release. Some files change how every test runs (this
 script, the workflow, the harness's shared parts, the prefix header): a
-pull request that changes one runs them all too.
+pull request that changes one runs them all too. A changed test runs
+itself (with the core ones): a line added to a test list or changed in the
+buckets file runs that test, and a test file in no list reaches no other
+test.
 
     python3 tools/ci_select_tests.py --event pull_request --changed changed.json
     python3 tools/ci_select_tests.py --event push
@@ -74,7 +77,6 @@ EVERYTHING = (
     "tools/third_party_notices.py",
     "source/cseries/*.h",
     "tools/ci_select_tests.py",
-    BUCKETS_FILE,
     "tools/fuzz_support.py",
     "tools/harness/__init__.py",
     "tools/harness/audio.py",
@@ -108,6 +110,7 @@ CHAIN_PART = re.compile(r"""["']([A-Za-z0-9_.*-]+)["']""")
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
 IMPORT = re.compile(r"^\s*(?:from\s+(tools\.)?([A-Za-z_0-9]+)(?:\.[A-Za-z_0-9.]+)?\s+import\s+([A-Za-z_0-9, ()]+)"
                     r"|import\s+(tools\.)?([A-Za-z_0-9]+))", re.M)
+TEST_FILE = re.compile(r"^tools/(?:harness/tests/)?test_[A-Za-z0-9_]+\.py$")
 C_SUFFIXES = (".c", ".h", ".inl", ".inc", ".cpp", ".hpp", ".cc", ".m", ".mm")
 
 
@@ -293,15 +296,18 @@ def changed_files(entries):
 
 
 def added_to_lists(entries):
-    """the tests a pull request's patch adds to the two lists"""
+    """the tests a pull request's patch adds to the two lists, or whose line
+    in the buckets file it adds or changes (a line removed runs nothing)"""
     added = []
     for entry in entries:
-        if entry["filename"] in (PYTEST_LIST, SCRIPT_LIST):
+        if entry["filename"] in (PYTEST_LIST, SCRIPT_LIST, BUCKETS_FILE):
             for line in (entry.get("patch") or "").splitlines():
                 if line.startswith("+") and not line.startswith("+++"):
-                    name = line[1:].strip()
-                    if name and not name.startswith("#"):
-                        added.append(name)
+                    words = line[1:].split("#", 1)[0].split()
+                    if entry["filename"] == BUCKETS_FILE:
+                        words = words[1:2] if len(words) >= 2 and words[0] in BUCKETS else []
+                    if words:
+                        added.append(words[0])
     return added
 
 
@@ -325,37 +331,37 @@ def select(event, entries=None, repo=None, buckets=None, tests=None, explain=Non
     added = set(added_to_lists(entries))
     chosen = {}
     # (the lists and the tests themselves, the maps and local ones among them)
-    claimed = {PYTEST_LIST, SCRIPT_LIST, *tests, *buckets}
+    claimed = {PYTEST_LIST, SCRIPT_LIST, BUCKETS_FILE, *tests, *buckets}
     for test in runnable:
         bucket, extra = buckets.get(test, (None, []))
         if bucket is None:
             chosen[test] = "no bucket (tools/ci_test_buckets.txt)"
             continue
         paths = test_paths(repo, test, extra)
-        if bucket == "core":
-            chosen[test] = "core"
-            for pattern in paths:
-                claimed |= repo.matches(pattern) or {pattern}
-            continue
-        if test in added:
-            chosen[test] = "added to a list"
-            continue
-        if len(paths) == 1:
-            chosen[test] = "no paths found: every time"
-            continue
+        # (what it names is named, whether or not it runs)
         hit = None
         for pattern in paths:
             files = repo.matches(pattern) or {pattern}
             claimed |= files
             if hit is None:
                 hit = next((name for name in sorted(affected & files)), None)
-        if hit:
+        if bucket == "core":
+            chosen[test] = "core"
+        elif test in added:
+            chosen[test] = "added to a list"
+        elif len(paths) == 1:
+            chosen[test] = "no paths found: every time"
+        elif hit:
             chosen[test] = f"{hit} changed"
     # (a file no test names: no one can say which tests it reaches, so all of
     # them run; documentation that no test reads reaches none)
     # (named: itself, or a file that includes or imports it, however deep)
+    # (a test file in no list: nothing runs it, so it reaches no test. Its
+    # C files still count as files: another test may build them by a name
+    # it makes, as test_c_units.py does)
     unclaimed = [name for name in changed
-                 if not name.endswith(".md") and not name.startswith("docs/") and not (repo.affected([name]) & claimed)]
+                 if not name.endswith(".md") and not name.startswith("docs/")
+                 and not TEST_FILE.match(name) and not (repo.affected([name]) & claimed)]
     if unclaimed:
         note(f"::notice::no test's paths name {', '.join(unclaimed[:5])}"
              f"{' and more' if len(unclaimed) > 5 else ''}: every test runs")

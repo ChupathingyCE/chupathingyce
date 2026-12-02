@@ -228,7 +228,7 @@ enum
 #define NOTE_SIZE 8.0f
 #define FACT_SIZE 9.0f
 #define STATUS_SIZE 8.5f
-#define PROMPT_BUTTON 18.0f
+#define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define PROMPT_GAP 14.0f
 #define DIALOG_SIZE 9.5f

@@ -95,6 +95,10 @@ void game_state_check_data_arrays(
 	void);
 void game_state_try_and_load_from_persistent_storage(
 	void);
+/* port: whether the core file holds a game state game_state_load_core
+would take for this map, found without halting on one it wouldn't */
+boolean game_state_core_loadable(
+	const char *name);
 void game_state_load_core(
 	const char *name);
 void game_state_initialize(

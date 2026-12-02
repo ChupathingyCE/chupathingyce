@@ -888,6 +888,13 @@ long tag_loaded(
 	long absolute_index;
 	long result = NONE;
 
+	/* port: an empty tag reference (its name NULL, its index NONE) names no
+	tag; _stricmp read through the NULL name (a seat HUD reference left empty
+	in a mixed map's vehicle, as the PC rocket Warthog's on Xbox maps). From
+	jz-k's halo-64 d3245ad */
+	if (!name)
+		return NONE;
+
 	if (cache_file_globals.tags_loaded)
 	{
 		match_assert(
