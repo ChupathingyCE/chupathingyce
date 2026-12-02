@@ -31,8 +31,9 @@ headers (and in `unix_host.c`) for what its C library does differently.
 ### Requirements
 
 - FreeBSD 14 or later, amd64. The base system's clang and lld.
-- `pkg install python3 ninja pkgconf sdl3 gmake git` (`gmake` builds FFmpeg;
-  `git` fetches bgfx, which `--without-bgfx` leaves out).
+- `pkg install python3 ninja pkgconf sdl3 gmake git libxcb libX11 wayland`
+  (`gmake` builds FFmpeg; `git` fetches bgfx, and its Vulkan code needs the
+  X11 and Wayland headers; `--without-bgfx` leaves it out).
 - `llvm` for `llvm-nm` (also found as `llvm-nm19` and the like), which the
   link check needs: configure.py stops without it (`--lto=off` leaves objects
   any `nm` reads).

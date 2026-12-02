@@ -231,7 +231,9 @@ def generate_unix64_build(n: Writer, sln: Any) -> None:
     # tools/bgfx_build.py, game issue #1798)
     use_bgfx = bgfx_available(sln)
     bgfx_libraries = bgfx_build(n, BgfxTarget(
-        name=name, platform="freebsd", cc=cc, target_flags=[target, march_flag(sln)],
+        # (the window systems' headers Vulkan's surfaces name, X11's and
+        # Wayland's, from the ports, as SDL3's are)
+        name=name, platform="freebsd", cc=cc, target_flags=[target, march_flag(sln), f"-idirafter {include_directory}"],
         build_dir=build_dir / "bgfx", archive_command="rm -f $out && ar crs $out $in",
     )) if use_bgfx else []
     generated_sources = (hud_assets_build(n, name, build_dir / "generated" / "hud_hires_assets.c")
