@@ -27,6 +27,12 @@ a unit's or a seat's extension read */
 boolean opensauce_units_active(
 	void);
 
+/* whether units may take a biped's seats, and the AI be sent into them: an
+OpenSauce map, and no machine in the game this machine hosts without
+Delta's biped_seats (an older build would drop the seat entry) */
+boolean opensauce_units_biped_seats_allowed(
+	void);
+
 /* each tick, before the objects update (game.c): every unit's boarding,
 ejecting and mounted states step on (the host's) */
 void opensauce_units_update(
@@ -109,6 +115,7 @@ boolean opensauce_units_rider_alarms(
 
 #else
 #define opensauce_units_active() FALSE
+#define opensauce_units_biped_seats_allowed() FALSE
 static __inline void opensauce_units_update(void) { }
 static __inline boolean opensauce_units_can_enter_seat(long unit_index, long target_unit_index, short seat_index,
 	long *occupant_unit_index)

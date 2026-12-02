@@ -323,8 +323,8 @@ symbols in this file:
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge_ai_move.inc */
-#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #endif
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 

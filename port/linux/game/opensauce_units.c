@@ -67,7 +67,12 @@ unit_definitions_yelo.hpp, checked against MEK's os_v4_hek unit definition
 #include "items/weapons.h"
 #include "models/model_animation_definitions.h"
 #include "networking/network_game_globals.h"
+#include "networking/network_server_manager.h"
+#include "delta.h"
+#include "game/game_globals.h"
 #include "objects/damage.h"
+#include "objects/damage_effect_definitions.h"
+#include "effects/effect_definitions.h"
 #include "objects/objects.h"
 #include "tag_files/tag_files.h"
 #include "units/bipeds.h"
@@ -317,7 +322,7 @@ static struct
 	long logged;
 	long biped_riders;
 	long no_animation_unit;
-} units_globals;
+} units_globals = { 0, 0, NONE };
 
 enum
 {
@@ -491,7 +496,8 @@ static void units_apply_effect(
 {
 	char marker[TAG_STRING_LENGTH + 1];
 
-	if (effect->index == NONE)
+	/* (a handle read from the unit tag's padding: a loaded effect, or none) */
+	if (!opensauce_map_tag_is_group(effect->index, EFFECT_DEFINITION_TAG))
 		return;
 	snprintf(marker, sizeof(marker), "%.32s", effect_marker);
 	hs_effect_new_from_object_marker(effect->index, unit_index, marker);
@@ -507,7 +513,9 @@ static void units_apply_damage(
 	struct unit_datum *target = unit_try_and_get(target_unit_index);
 	struct damage_data damage;
 
-	if (damage_effect_index == NONE || !unit || !target)
+	/* (a handle read from the unit tag's padding: a loaded damage effect,
+	or none) */
+	if (!unit || !target || !opensauce_map_tag_is_group(damage_effect_index, DAMAGE_EFFECT_DEFINITION_TAG))
 		return;
 	damage_data_new(&damage, damage_effect_index);
 	damage.owner_player_index = unit->unit.player_index;
@@ -1226,6 +1234,12 @@ boolean opensauce_units_active(
 	return opensauce_map_active();
 }
 
+boolean opensauce_units_biped_seats_allowed(
+	void)
+{
+	return opensauce_map_active() && network_game_server_machines_lacking(_delta_capability_biped_seats) == 0;
+}
+
 void opensauce_units_update(
 	void)
 {
@@ -1304,6 +1318,9 @@ boolean opensauce_units_can_enter_seat(
 		}
 		else if (prohibit_multiteam)
 		{
+			/* (each other rider's answer replaces the last, as OpenSauce's
+			UnitCanEnterSeatMultiteam assigns it per child: kept so a map
+			plays as it does there) */
 			result = unit->unit.player_index == NONE ||
 				!game_team_is_enemy(child->object.owner_team_index, unit->object.owner_team_index);
 		}
@@ -1317,6 +1334,10 @@ boolean opensauce_units_can_enter_seat(
 	rider checked, as above) */
 	if (!units_decide_here())
 		return result;
+	/* a biped's seats only while every machine in the game takes them
+	(Delta's biped_seats: docs/delta/peer.md, Biped seats) */
+	if (target->object.type == _object_type_biped && !opensauce_units_biped_seats_allowed())
+		return FALSE;
 
 	/* UnitCanEnterBoardingSeat */
 	if (result && !units_can_enter_boarding_seat(unit_index, target_unit_index, seat_index))

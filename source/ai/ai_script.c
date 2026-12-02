@@ -4552,19 +4552,20 @@ static void ai_scripting_go_to_vehicle_internal(
 		return;
 #ifdef HALO_CUSTOM_EDITION
 	/* port: OpenSauce lets bipeds have seats, and an OpenSauce map's
-	scripts send AI into them (SPV3's d30): on an OpenSauce map they go
-	(port/linux/game/opensauce_units.c). Any other Halo PC map's order to a
-	biped is passed over and said once */
+	scripts send AI into them (SPV3's d30): on an OpenSauce map they go,
+	while every machine in the game takes a biped's seats
+	(port/linux/game/opensauce_units.c). Otherwise the order to a biped is
+	passed over and said once */
 	if (!TEST_FLAG(_object_mask_vehicle, vehicle->object.type) && cache_file_tags_are_ce() &&
-		!opensauce_units_active())
+		!opensauce_units_biped_seats_allowed())
 	{
 		static boolean logged = FALSE;
 
 		if (!logged)
 		{
 			logged = TRUE;
-			error(_error_silent, "AI sent into the seats of a unit that isn't a vehicle (a biped's seats): not "
-				"supported yet, passed over");
+			error(_error_silent, "AI sent into the seats of a unit that isn't a vehicle (a biped's seats): passed "
+				"over (not an OpenSauce map, or a machine in the game without biped seats)");
 		}
 		return;
 	}
