@@ -36,9 +36,9 @@ A few people look for most:
 | `display.mode` | `"fullscreen"`, `"borderless"` or `"windowed"`. F11 switches between a window and the whole screen. When it is set, `display.fullscreen` is ignored; when it is empty, `display.fullscreen = true` is borderless and `false` a window. |
 | `display.window_scale` | The window's size, as a multiple of 640x480. |
 | `display.refresh_rate` | Fullscreen's refresh rate in Hz, the nearest the display has. 0 (the default) keeps the display's own. It only works on Windows and X11. Wayland, gamescope and the Mac keep their own rate. config.toml only for now. |
-| `display.vsync`, `display.max_fps` | Vertical sync, and a frame rate cap with V-Sync off (0 for twice the display's refresh rate, -1 for none). On the Steam Deck in Game Mode (under gamescope), a cap at the display's refresh rate or a whole fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the display, so they don't judder. Everywhere else a cap with V-Sync off works as before. |
+| `display.vsync`, `display.max_fps` | Vertical sync, and a frame rate cap (0 for twice the display's refresh rate, -1 for none). With V-Sync on, a cap under the display's refresh rate holds too (60 at 120 Hz): OpenGL shows each frame for a whole number of refreshes where the cap divides the refresh rate, and the clock holds it elsewhere and on bgfx; a cap at or over the refresh rate is the display's rate. On the Steam Deck in Game Mode (under gamescope), a cap at the display's refresh rate or a whole fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the display, so they don't judder. Everywhere else a cap with V-Sync off works as before. |
 | `display.vrr` | For a variable refresh display (G-SYNC, FreeSync): `"on"` shows the frames with V-Sync and holds them 3 a second under the refresh rate (117 at 120 Hz, or `display.max_fps` where that is lower), so each frame shows as soon as it is ready, with no tearing and no V-Sync lag. `"auto"` turns it on only where the system says VRR is active (gamescope, or a Linux desktop whose display has it on); on Windows and the Mac it stays off, so choose `"on"` there. `"off"` (the default) changes nothing. VARIABLE REFRESH in the display settings. Based on work by goatbutt and the OpenH1 team. Desktop only. |
-| `display.renderer` | What draws the game: `"gl"` (OpenGL, the default), `"bgfx"` (Vulkan, or Metal on a Mac) or, on Windows, `"d3d11"` (Direct3D 11). On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing (config.toml only). The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"gl"` (OpenGL ES, the default) or `"vulkan"` to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
+| `display.renderer` | What draws the game: `"gl"` (OpenGL, the default), `"bgfx"` (Vulkan, or Metal on a Mac) or, on Windows, `"d3d11"` (Direct3D 11) or `"d3d12"` (Direct3D 12). On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing (config.toml only). The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"gl"` (OpenGL ES, the default; the bgfx tester builds start on `"bgfx"`), or `"vulkan"` or `"bgfx"` to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
 | `display.light_effects` | Light from shots, muzzle flashes and glowing things, blocked by walls: `"auto"` (the default), `"high"`, `"low"` or `"off"` (the Xbox's own lighting). LIGHT EFFECTS in the display settings. Based on chestahh's dynamic lighting in GulchCE. Desktop only. |
 | `display.prepare_shaders` | `true` (the default) makes a map's shaders while its loading screen is up, so the game doesn't stutter the first time it draws something. `false` makes each one when it's first needed; the map's list is still kept for when it's on. |
 | `display.medals` | `true` shows your medals in the kill feed as you earn them. Off by default, as Halo shows none. Your service record counts them either way. |
@@ -161,7 +161,7 @@ only what is drawn. Leave it alone and nothing changes.
 | Setting | What it does |
 | --- | --- |
 | `tuning.preset` | `"retail"` (the default) changes nothing. `"lan-party"` caps the lights and particles of a big firefight (16 lights, 4 with shine, 2048 particles, particles moved once a tick) and shows a late frame at once (`present_mode = "adaptive"`). `"potato"` is the setup screen's POTATO: 8 lights, 2 with shine, 1024 particles, smaller shadows, no anti-aliasing, the Xbox's own lighting and the picture drawn at 640x480. A preset never raises a build's own limit. The original Xbox has presets of its own: see below. |
-| `tuning.present_mode` | With V-Sync on: `"vblank"` (the default) waits for the display before every frame. `"adaptive"` shows a frame that missed the display at once, with a tear, rather than a whole refresh later. OpenGL and Vulkan (bgfx's, and the Android Vulkan renderer's FIFO_RELAXED) on Windows, Linux and Android, and the original Xbox. Direct3D 11 and the Mac wait, and the log says so. Read at start. |
+| `tuning.present_mode` | With V-Sync on: `"vblank"` (the default) waits for the display before every frame. `"adaptive"` shows a frame that missed the display at once, with a tear, rather than a whole refresh later. OpenGL and Vulkan (bgfx's, and the Android Vulkan renderer's FIFO_RELAXED) on Windows, Linux and Android, and the original Xbox. Direct3D 11 waits, and the log says so. Not in the Mac's config.toml: neither OpenGL nor Metal there can. Read at start. |
 | `tuning.particle_thinning` | Draws one in this many of the loose particles in the world (sparks, debris, dust, the puffs of explosions), from 1 to 4. `1` (the default) draws every one. Particles on a weapon, player or vehicle are always drawn, and every particle still moves as before. |
 | `tuning.effects` | `"full"` (the default) draws every pass. `"reduced"` leaves out the shine of lights, metal and water, the reflections and mirrors, and the grass on the ground. `"minimal"` also leaves out decals, rain and snow. Lens flares (like a charging plasma pistol's glow) and contrails (like an overcharged bolt's trail) are always drawn. |
 | `tuning.shadow_pixels` | How big an object must look on screen, in pixels across, to cast a shadow, from 30 to 400. `30` (the default) is the Xbox's. Higher keeps only the shadows of near objects. |
@@ -285,24 +285,25 @@ testers' `console.perf_log` lines show what they'd save.
 
 OpenGL draws the game by default. The 64-bit Windows, Mac and Linux builds
 also have bgfx, a newer renderer we're testing. It uses Metal on a Mac and
-Vulkan on Windows and Linux. On Windows you can also try Direct3D 11.
+Vulkan on Windows and Linux. On Windows you can also try Direct3D 11 or
+Direct3D 12.
 
 To switch:
 
 1. Open the display settings (in the game, or on the setup screen's
    DISPLAY tab).
-2. Pick OPENGL, VULKAN, METAL or DIRECT3D 11 on the RENDERER row.
+2. Pick OPENGL, VULKAN, METAL, D3D11 or D3D12 on the RENDERER row.
 3. Restart the game.
 
-Or set `renderer` under `[display]` in `config.toml` to `"gl"`, `"bgfx"`
-or `"d3d11"`. For one run only, start the game with the environment
+Or set `renderer` under `[display]` in `config.toml` to `"gl"`, `"bgfx"`,
+`"d3d11"` or `"d3d12"`. For one run only, start the game with the environment
 variable `HALO_RENDERER=bgfx`.
 
 On Windows and Linux, `"bgfx-gl"` tries bgfx with its own OpenGL backend
 instead of Vulkan. It needs OpenGL 4.3. It's only in `config.toml` for now,
 while we test it.
 
-If bgfx or Direct3D 11 can't start, on Windows and Linux the game tries
+If bgfx, Direct3D 11 or Direct3D 12 can't start, on Windows and Linux the game tries
 bgfx's own OpenGL next, then the OpenGL renderer, and says so in
 `logs/debug.txt`. The line `renderer=` in `debug.txt` says what drew the
 game, and the line starting `bgfx:` names the backend and the graphics card.
@@ -324,14 +325,21 @@ On Windows, when Vulkan can't start, is skipped, or closed or hung the last
 time before its first map was drawn, the game tries Direct3D 11 for that
 start, then bgfx's OpenGL, then OpenGL. If Direct3D 11 closed or hung the
 last time it stood in for Vulkan, the next start goes straight to OpenGL.
-Picking DIRECT3D 11 yourself falls back to bgfx's OpenGL, then OpenGL.
+Picking D3D11 or D3D12 yourself falls back to bgfx's OpenGL, then OpenGL.
 
 If the game shows a blank screen or closes right away on bgfx, go back to
 OpenGL. See [Help](help.md#blank-screen-or-a-crash-at-start).
 
 What we know is different from OpenGL:
 
-- The 32-bit builds, Android, FreeBSD and the consoles don't have it. Android has a Vulkan renderer of its own to test.
+- The CRT filter (`display.crt_filter`) is bgfx only.
+- With SPV3 on Vulkan, Direct3D 11 or Direct3D 12 and MSAA on, its effects
+  that need depth don't draw. See [SPV3](spv3.md#what-works-and-what-doesnt-yet).
+- The 32-bit builds and the consoles don't have it. FreeBSD has it on
+  Vulkan, as Linux does. On Android, `renderer = "bgfx"` tries it on the
+  phone's Vulkan driver, next to Android's own Vulkan renderer. The bgfx
+  tester builds start on it by default. See
+  [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan).
 
 If OpenGL crashes or stutters on Linux with Mesa drivers, try
 `gl_buffer_ring = true` under `[display]` (`HALO_GL_BUFFER_RING=true` for one
