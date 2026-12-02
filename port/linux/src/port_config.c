@@ -664,7 +664,8 @@ static const struct config_setting config_settings[] =
 		"does not stop to make one in the middle of play. The loading screen\n"
 		"waits up to 5 seconds for them; the rest are made as you play. The\n"
 		"stock maps' list comes with the game, and any other map's is kept\n"
-		"from its first time. false makes each one when it is first drawn." },
+		"from its first time. false makes each one when it is first drawn;\n"
+		"the map's list is still kept, ready for when this is on." },
 #endif
 	{ "display.lobby", _config_boolean, "true", "HALO_LOBBY", _environment_value, _platform_all,
 		"The game lobby of the Chupathingy menus: the players with their\n"
