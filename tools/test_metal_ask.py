@@ -2,9 +2,10 @@
 port/linux/src/port_config.c and sdl_platform.c): 0.9.1's setup screen
 offered Metal with no testing mark, so players who chose it are still on
 display.renderer = "bgfx". At start-up, before the window opens, a Mac
-player on bgfx without display.metal_asked is asked once, "Metal is still in
+player on bgfx without display.metal_asked was asked once, "Metal is still in
 testing. Switch back to OpenGL?": Yes writes "gl" and the flag, No only the
-flag. Windows, Linux, Android, the consoles and the server never ask.
+flag. Since 0.9.3 makes bgfx the 64-bit desktops' default, nobody is asked.
+Windows, Linux, Android, the consoles and the server never ask.
 
 port_config.c is built as tools/test_port_config.py builds it, with
 HALO_METAL_ASK defined (as port_config.h defines it for the Mac's bgfx
@@ -57,8 +58,11 @@ def values(made):
 	return read["display.renderer"], read["display.metal_asked"]
 
 
-def test_asked_on_bgfx_without_the_flag(program, tmp_path):
-	assert asks(case(program, tmp_path, "bgfx")) == 1
+def test_not_asked_since_metal_is_the_default(program, tmp_path):
+	"""(0.9.3: bgfx is the 64-bit desktops' default, so Metal is no longer a
+	renderer in testing, and nobody is asked)"""
+	assert asks(case(program, tmp_path / "default")) == 0
+	assert asks(case(program, tmp_path / "bgfx", "bgfx")) == 0
 
 
 def test_not_asked_with_the_flag(program, tmp_path):
@@ -66,23 +70,18 @@ def test_not_asked_with_the_flag(program, tmp_path):
 
 
 def test_not_asked_on_opengl(program, tmp_path):
-	assert asks(case(program, tmp_path / "default")) == 0
 	assert asks(case(program, tmp_path / "gl", "gl")) == 0
 
 
-def test_yes_writes_opengl_and_the_flag(program, tmp_path):
-	made = case(program, tmp_path, "bgfx")
-	assert asks(made, "yes") == 1
-	assert values(made) == ("gl", "true")
-	assert asks(made) == 0
-
-
-def test_no_writes_only_the_flag(program, tmp_path):
-	made = case(program, tmp_path, "bgfx")
-	assert asks(made, "no") == 1
+def test_the_answer_still_writes_the_flag(program, tmp_path):
+	"""(sdl_platform.c writes the flag without a question: either answer
+	still writes it, and yes OpenGL)"""
+	made = case(program, tmp_path / "no", "bgfx")
+	asks(made, "no")
 	assert values(made) == ("bgfx", "true")
-	# (never asked again)
-	assert asks(made) == 0
+	made = case(program, tmp_path / "yes", "bgfx")
+	asks(made, "yes")
+	assert values(made) == ("gl", "true")
 
 
 def test_no_other_build_has_the_flag(tmp_path):

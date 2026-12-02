@@ -901,10 +901,17 @@ static const struct config_setting config_settings[] =
 		"that does not load is logged and the phone's own is used." },
 #endif
 #ifdef HALO_BGFX
+#ifdef HALO_64BIT
+	/* (bgfx is the 64-bit desktops' default from 0.9.3, OpenGL one setting
+	away; the 32-bit builds keep OpenGL's) */
+	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_desktop,
+		"What draws the game. \"bgfx\", the default, is Metal on macOS and\n"
+		"Vulkan on Windows and Linux. \"gl\" is OpenGL, as before.\n"
+#else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_desktop,
 		"What draws the game. \"gl\" is OpenGL, the default. \"bgfx\" is a new\n"
-		"renderer we are testing: Metal on macOS, Vulkan on Windows and Linux\n"
-		"(the menu's VULKAN (BGFX, TESTING) or METAL (BGFX, TESTING)).\n"
+		"renderer we are testing: Vulkan on Windows and Linux.\n"
+#endif
 #ifdef _WIN32
 		"On Windows, \"d3d11\" draws with Direct3D 11 instead, for testing on\n"
 		"computers whose Vulkan is missing or bad.\n"
@@ -3134,9 +3141,9 @@ starting alone (game.start_with_one_player); 4, Headphone 3D on; 5, the
 Xbox's multiplayer by default (v0.9.0: no names above heads, no follow
 camera, no team changes in games you host); 6, the Xbox's own resampler
 (v0.9.1a); 7, the original Xbox's 4:3 picture (v0.9.2); 8, the Xbox's sound
-level (audio.loudness, v0.9.2). A file answered for an earlier generation is
-asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 8
+level (audio.loudness, v0.9.2); 9, bgfx on the 64-bit desktops (v0.9.3). A
+file answered for an earlier generation is asked about the later ones only */
+#define CONFIG_DEFAULTS_GENERATION 9
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -3911,6 +3918,15 @@ static const struct
 	check log only while it is reworked (#2022): a file that names true
 	keeps refusing them; one that left it commented out follows */
 	{ "network.hit_line_of_sight", "true", 0, NULL, 0 },
+#if defined(HALO_BGFX) && defined(HALO_64BIT)
+	/* OpenGL, the 64-bit desktops' default until 0.9.3 made it bgfx (a file
+	that names "gl" keeps it) */
+#ifdef __APPLE__
+	{ "display.renderer", "\"gl\"", 0, "The new renderer, Metal (OpenGL is one setting away)", 9 },
+#else
+	{ "display.renderer", "\"gl\"", 0, "The new renderer, Vulkan (OpenGL is one setting away)", 9 },
+#endif
+#endif
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))
@@ -6303,6 +6319,11 @@ static char *config_refresh_commented(const char *text, const struct config_sett
 
 int config_metal_ask_pending(void)
 {
+	/* (not since Metal is the default, 0.9.3: the question was for a
+	renderer in testing) */
+	if (config_setting_index("display.renderer") >= 0 &&
+		!strcmp(config_settings[config_setting_index("display.renderer")].default_value, "\"bgfx\""))
+		return 0;
 	return !config_boolean("display.metal_asked") && !strcmp(config_string("display.renderer"), "bgfx");
 }
 
