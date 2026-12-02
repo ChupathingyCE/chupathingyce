@@ -20,6 +20,17 @@ is used for a map without an OpenSauce header.
 
 /* ---------- constants */
 
+/* the game state's unused tail (game_state_port_cpu_region), past every
+allocation, as an OpenSauce map uses it: from its first 16-byte boundary,
+the lightmap and sky sets' choices (opensauce_bsp_sets.c), then the
+scripts' runtime values (opensauce_scripts.c) */
+enum
+{
+	OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET = 0,
+	OPENSAUCE_GAME_STATE_BSP_SETS_BYTES = 80,
+	OPENSAUCE_GAME_STATE_RUNTIME_OFFSET = 128,
+};
+
 enum
 {
 	/* where it is in a cache's header, and its signature there */
