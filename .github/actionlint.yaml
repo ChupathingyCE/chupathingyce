@@ -1,5 +1,0 @@
-self-hosted-runner:
-  # (the self-hosted runner of maps-tests.yml and build.yml's campaign-start:
-  # tools/maps_runner/README.md)
-  labels:
-    - maps
