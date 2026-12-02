@@ -559,6 +559,10 @@ static struct
 	bgfx_texture_handle_t sdr_copy;
 	bgfx_frame_buffer_handle_t sdr_copy_framebuffer;
 	unsigned long sdr_copy_width, sdr_copy_height;
+	/* the swap chains the game asked bgfx for (bg_window_update's resets),
+	and an HDR10 one given up for this start (bg_swap_chain_check) */
+	int swap_chains_asked;
+	BOOL hdr10_refused;
 	/* display.anti_aliasing's FXAA and SMAA (bg_anti_alias): the passes'
 	programs (FXAA, then SMAA's edge detection, blending weights and
 	neighborhood blending), FXAA's and SMAA's each tried once
@@ -5359,7 +5363,8 @@ static BOOL bg_hdr10_wanted(void)
 {
 	float sdr_white, headroom;
 
-	if (!hdr.active || !config_boolean("display.hdr_output") || !(bgfx_get_caps()->supported & BGFX_CAPS_HDR10))
+	if (!hdr.active || !config_boolean("display.hdr_output") || !(bgfx_get_caps()->supported & BGFX_CAPS_HDR10) ||
+		bg.hdr10_refused)
 		return FALSE;
 	return platform_video_hdr(&sdr_white, &headroom);
 }
@@ -5396,6 +5401,7 @@ static void bg_window_update(void)
 		swap_chain.formatDepthStencil = BGFX_TEXTURE_FORMAT_COUNT;
 		swap_chain.depth = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 		bgfx_reset((uint32_t)flags, &swap_chain);
+		bg.swap_chains_asked++;
 	}
 	bg.swap_hdr10 = hdr10;
 }
@@ -6400,8 +6406,19 @@ draws with OpenGL, and the player is asked whether to stay on OpenGL for
 good (platform_offer_opengl): display.renderer changes only on a yes, and a
 no asks again the next time Vulkan does not get going.
 HALO_BGFX_START_NOTE=off leaves the note out (a test of the renderer that
-quits early). */
+quits early).
+The note is written before Vulkan is touched at all, and kept on the disk
+(posix_sync) with the log's lines until BG_START_FRAMES of the game's
+frames are out (platform_log_durable): a driver that hangs or resets the computer's
+graphics as its instance is made (bg_vulkan_check), in bgfx's start or in
+its first frames leaves both behind it, rather than a restart losing them
+and the next start trying Vulkan again (game issue #2206). One start tries
+Vulkan once: one that does not start goes to OpenGL with a fresh window
+(platform_video_reopen_for_gl), which never tries bgfx again. */
 #define BG_START_FRAMES 60
+/* the swap chains bgfx may make that the game did not ask for before a
+Vulkan start's note goes (bg_swap_chain_check) */
+#define BG_START_SWAP_CHAINS 30
 
 const char *platform_save_root(void);
 void platform_offer_opengl(void);
@@ -6433,6 +6450,11 @@ static BOOL bg_last_start_failed(void)
 	return TRUE;
 }
 
+int posix_sync(int descriptor);
+
+/* a Vulkan start under way: its note written and not yet taken away */
+static BOOL bg_start_pending;
+
 static void bg_start_note(void)
 {
 	char path[1024];
@@ -6443,8 +6465,25 @@ static void bg_start_note(void)
 	{
 		fputs("bgfx's Vulkan renderer is starting; the game's first frames remove this file.\n"
 			"Found at a start, it means the last start closed before them, and that start draws with OpenGL.\n", file);
+		/* (on the disk, not only handed to the system: a start that resets
+		the computer's graphics may end in a restart) */
+		if (fflush(file) == 0)
+			posix_sync(fileno(file));
 		fclose(file);
+		bg_start_pending = TRUE;
 	}
+}
+
+/* the start's note taken away (the start got going, or it was closed on
+purpose), and the log's lines handed to the system as before */
+static BOOL bg_start_note_take_back(void)
+{
+	char path[1024];
+
+	platform_log_durable(FALSE);
+	bg_start_pending = FALSE;
+	bg_start_note_path(path, sizeof(path));
+	return remove(path) == 0;
 }
 
 /* the setup screen starts the game again for the settings that need it
@@ -6454,13 +6493,60 @@ Escape, the window closed, a crash or a hang) leaves it: a window that
 never showed a picture is closed those ways too */
 void xgpu_bgfx_start_note_clear(void)
 {
-	char path[1024];
-
 	if (!bg_vulkan || !bg_start_note_wanted())
 		return;
-	bg_start_note_path(path, sizeof(path));
-	if (remove(path) == 0)
+	if (bg_start_note_take_back())
 		platform_log("bgfx: the setup screen closed this Vulkan start itself, so the next start tries Vulkan again");
+}
+
+/* a Vulkan start whose swap chain never settles (game issue #2206: on an
+Intel Arc the game's window came and went on the taskbar and the screen
+flashed black until the computer was restarted). bgfx makes the swap chain
+again each time the driver says it is out of date or suboptimal, and nothing
+else ends that. While the start's note is there, the swap chains bgfx made
+past its first that the game did not ask for (bg_window_update's resets) are
+counted. Past BG_START_SWAP_CHAINS an HDR10 one gives way to SDR for the
+start; on Windows an SDR one then ends the start with its note left, so that
+the next start does without Vulkan, and elsewhere, where no such report has
+come in, the log says so once. Each frame, the game's and the setup
+screen's */
+extern int bgfx_vk_swapchains_made;
+
+static void bg_swap_chain_check(void)
+{
+	static int allowed;
+	int unasked;
+
+	if (!bg_vulkan || !bg_start_pending)
+		return;
+	unasked = bgfx_vk_swapchains_made - 1 - bg.swap_chains_asked - allowed;
+	if (unasked <= BG_START_SWAP_CHAINS)
+		return;
+	allowed += unasked;
+	platform_log_durable(TRUE);
+	if (bg.swap_hdr10 && !bg.hdr10_refused)
+	{
+		platform_log("bgfx: Vulkan made the HDR10 swap chain again %d times that the game did not ask for (the driver "
+			"keeps refusing it), so SDR for this start", unasked);
+		bg.hdr10_refused = TRUE;
+		return;
+	}
+#ifdef _WIN32
+	platform_log("bgfx: Vulkan made the swap chain again %d times that the game did not ask for before the first map "
+		"drew %d frames (the driver keeps refusing it): this start ends, and the next one does without Vulkan",
+		unasked, BG_START_FRAMES);
+	/* (at once: the note stays, and nothing more is asked of the driver) */
+	_Exit(EXIT_FAILURE);
+#else
+	{
+		static BOOL said;
+
+		if (!said)
+			platform_log("bgfx: Vulkan made the swap chain again %d times that the game did not ask for (the driver "
+				"keeps refusing it)", unasked);
+		said = TRUE;
+	}
+#endif
 }
 
 /* the game's frames bgfx has taken this start, the first map's or not
@@ -6473,8 +6559,12 @@ static void bg_frame_out(void)
 {
 	static unsigned long frames;
 
-	if (bg_vulkan && bg_frames_out <= BG_START_FRAMES)
-		bg_frames_out++;
+	bg_swap_chain_check();
+	if (bg_vulkan && bg_frames_out <= BG_START_FRAMES && ++bg_frames_out == BG_START_FRAMES)
+	{
+		/* (frames are going out: the log's lines as before) */
+		platform_log_durable(FALSE);
+	}
 #ifdef HALO_ANDROID
 	/* (a driver archive's start got as far as drawing, as d3d8_vk.inl's) */
 	if (bg_vulkan && bg_frames_out == 30)
@@ -6483,12 +6573,7 @@ static void bg_frame_out(void)
 	if (!bg_vulkan || !bg_map_seen || frames > BG_START_FRAMES)
 		return;
 	if (++frames == BG_START_FRAMES)
-	{
-		char path[1024];
-
-		bg_start_note_path(path, sizeof(path));
-		remove(path);
-	}
+		bg_start_note_take_back();
 }
 
 /* the player closes the game (platform_exit_window_closed: the window's
@@ -6500,12 +6585,9 @@ one stuck in a frame never reads the close) or a start closed sooner, the
 setup screen's included, still leaves it */
 void xgpu_bgfx_closing(void)
 {
-	char path[1024];
-
 	if (!bg_vulkan || !bg_start_note_wanted() || bg_frames_out < BG_START_FRAMES)
 		return;
-	bg_start_note_path(path, sizeof(path));
-	if (remove(path) == 0)
+	if (bg_start_note_take_back())
 		platform_log("bgfx: closed after Vulkan drew %d frames, so the next start tries Vulkan again", BG_START_FRAMES);
 }
 
@@ -6518,6 +6600,7 @@ BOOL xgpu_bgfx_launcher_frame(unsigned int color, int x, int y, int width, int h
 {
 	if (!bg.ready && !bg_initialize())
 		return FALSE;
+	bg_swap_chain_check();
 	bg_window_update();
 	bgfx_set_view_frame_buffer(0, (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE);
 	bgfx_set_view_rect(0, 0, 0, (uint16_t)bg.window_width, (uint16_t)bg.window_height, 0.0f, 1.0f);
@@ -7719,16 +7802,7 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	if (bg_vulkan)
 		bg_vk_driver = platform_vk_driver_begin();
 #endif
-	if (bg_vulkan && !bg_vulkan_check(&init.vendorId, &init.deviceId))
-		return FALSE;
-#ifdef HALO_ANDROID
-	{
-		extern void *bgfx_vk_library;
-
-		if (bg_vulkan)
-			bgfx_vk_library = host_vk_driver_library();
-	}
-#endif
+	/* (the note before Vulkan is touched: making its instance can hang too) */
 	if (bg_vulkan && bg_start_note_wanted())
 	{
 		if (bg_last_start_failed())
@@ -7739,7 +7813,29 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 			return FALSE;
 		}
 		bg_start_note();
+		platform_log_durable(TRUE);
 	}
+	if (bg_vulkan)
+		platform_log("bgfx: starting Vulkan (once this start; if it closes before its first map, the next start does "
+			"without it)");
+	if (bg_vulkan && !bg_vulkan_check(&init.vendorId, &init.deviceId))
+	{
+		/* (no Vulkan to start is no start that didn't get going) */
+		if (bg_start_pending)
+			bg_start_note_take_back();
+		platform_log_durable(FALSE);
+		return FALSE;
+	}
+#ifdef HALO_ANDROID
+	{
+		extern void *bgfx_vk_library;
+
+		if (bg_vulkan)
+			bgfx_vk_library = host_vk_driver_library();
+	}
+#endif
+	if (bg_vulkan)
+		platform_log("bgfx: starting Vulkan on %s", *bg_vulkan_gpu_name ? bg_vulkan_gpu_name : "the GPU it picks");
 #endif
 #ifdef _WIN32
 	/* (Direct3D 11's and 12's shaders are compiled at run time, by Windows'
@@ -7854,6 +7950,8 @@ static BOOL bg_initialize(void)
 #endif
 		if (!bg_start(type, width, height))
 		{
+			/* (OpenGL's lines go as before) */
+			platform_log_durable(FALSE);
 #ifdef HALO_ANDROID
 			/* (not a crash: the start note would blame the driver) */
 			platform_vk_driver_note_clear();
