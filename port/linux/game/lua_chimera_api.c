@@ -70,17 +70,6 @@ fast timer thousands, which are let go */
 /* Chimera's timers' arguments as they were before its API 2.03: text */
 #define LUA_TIMER_TYPED_ARGUMENTS_VERSION 2.03
 
-/* Chimera's cache header fields for a map's own script (map.hpp): its
-address in the tag data, and its size; the tag data's address (Halo PC's,
-and a Custom Edition map's here); how far into the tag data Chimera looks
-for it; and the largest read here */
-#define LUA_HEADER_TAG_DATA_SIZE_OFFSET 0x14
-#define LUA_HEADER_SCRIPT_ADDRESS_OFFSET 0x310
-#define LUA_HEADER_SCRIPT_SIZE_OFFSET 0x314
-#define LUA_TAG_DATA_ADDRESS 0x40440000u
-#define LUA_EMBEDDED_SCRIPT_WINDOW (64u * 1024u * 1024u)
-#define LUA_EMBEDDED_SCRIPT_LIMIT (4u * 1024u * 1024u)
-
 /* ---------- globals */
 
 extern struct game_variant game_variant_global;
@@ -1081,52 +1070,6 @@ static void lua_register_memory(
 
 /* ---------- public code */
 
-/* (lua_script.cpp's load_map_script) */
-char *lua_chimera_api_embedded_script(
-	char const *map,
-	unsigned int *size)
-{
-#ifdef HALO_CUSTOM_EDITION
-	byte const *header = (byte const *)cache_file_loaded_header();
-	unsigned int address, script_size, tag_data_size;
-	unsigned long cache_size = 0;
-	byte const *tag_data;
-	char *text;
-
-	if (!header || !cache_file_tags_are_ce())
-		return NULL;
-	memcpy(&address, header + LUA_HEADER_SCRIPT_ADDRESS_OFFSET, sizeof(address));
-	memcpy(&script_size, header + LUA_HEADER_SCRIPT_SIZE_OFFSET, sizeof(script_size));
-	memcpy(&tag_data_size, header + LUA_HEADER_TAG_DATA_SIZE_OFFSET, sizeof(tag_data_size));
-	if (!address || !script_size)
-		return NULL;
-	tag_data = (byte const *)cache_files_tag_cache(&cache_size);
-	if (tag_data_size > cache_size)
-		tag_data_size = (unsigned int)cache_size;
-	if (tag_data_size > LUA_EMBEDDED_SCRIPT_WINDOW)
-		tag_data_size = LUA_EMBEDDED_SCRIPT_WINDOW;
-	/* (as Chimera, only where the tag data is) */
-	if (!tag_data || address < LUA_TAG_DATA_ADDRESS || address - LUA_TAG_DATA_ADDRESS >= tag_data_size ||
-		script_size > tag_data_size - (address - LUA_TAG_DATA_ADDRESS) || script_size > LUA_EMBEDDED_SCRIPT_LIMIT)
-	{
-		lua_log("map %s: its own script (%u bytes at %08x) is not in its tag data: not run", map, script_size,
-			address);
-		return NULL;
-	}
-	text = (char *)malloc((size_t)script_size + 1);
-	if (!text)
-		return NULL;
-	memcpy(text, tag_data + (address - LUA_TAG_DATA_ADDRESS), script_size);
-	text[script_size] = 0;
-	*size = script_size;
-	return text;
-#else
-	(void)map;
-	(void)size;
-	return NULL;
-#endif
-}
-
 void lua_chimera_api_register(
 	lua_State *state)
 {
@@ -1408,6 +1351,65 @@ void lua_chimera_api_timers(
 			}
 		}
 	}
+}
+
+/* ---------- a map's own script (lua_script.cpp) */
+
+/* Chimera's cache header fields for a map's own script (map.hpp): its
+address in the tag data, and its size; the tag data's address (Halo PC's,
+and a Custom Edition map's here); how far into the tag data Chimera looks
+for it; and the largest read here */
+#define LUA_HEADER_TAG_DATA_SIZE_OFFSET 0x14
+#define LUA_HEADER_SCRIPT_ADDRESS_OFFSET 0x310
+#define LUA_HEADER_SCRIPT_SIZE_OFFSET 0x314
+#define LUA_TAG_DATA_ADDRESS 0x40440000u
+#define LUA_EMBEDDED_SCRIPT_WINDOW (64u * 1024u * 1024u)
+#define LUA_EMBEDDED_SCRIPT_LIMIT (4u * 1024u * 1024u)
+
+/* (lua_script.cpp's load_map_script) */
+char *lua_chimera_api_embedded_script(
+	char const *map,
+	unsigned int *size)
+{
+#ifdef HALO_CUSTOM_EDITION
+	byte const *header = (byte const *)cache_file_loaded_header();
+	unsigned int address, script_size, tag_data_size;
+	unsigned long cache_size = 0;
+	byte const *tag_data;
+	char *text;
+
+	if (!header || !cache_file_tags_are_ce())
+		return NULL;
+	memcpy(&address, header + LUA_HEADER_SCRIPT_ADDRESS_OFFSET, sizeof(address));
+	memcpy(&script_size, header + LUA_HEADER_SCRIPT_SIZE_OFFSET, sizeof(script_size));
+	memcpy(&tag_data_size, header + LUA_HEADER_TAG_DATA_SIZE_OFFSET, sizeof(tag_data_size));
+	if (!address || !script_size)
+		return NULL;
+	tag_data = (byte const *)cache_files_tag_cache(&cache_size);
+	if (tag_data_size > cache_size)
+		tag_data_size = (unsigned int)cache_size;
+	if (tag_data_size > LUA_EMBEDDED_SCRIPT_WINDOW)
+		tag_data_size = LUA_EMBEDDED_SCRIPT_WINDOW;
+	/* (as Chimera, only where the tag data is) */
+	if (!tag_data || address < LUA_TAG_DATA_ADDRESS || address - LUA_TAG_DATA_ADDRESS >= tag_data_size ||
+		script_size > tag_data_size - (address - LUA_TAG_DATA_ADDRESS) || script_size > LUA_EMBEDDED_SCRIPT_LIMIT)
+	{
+		lua_log("map %s: its own script (%u bytes at %08x) is not in its tag data: not run", map, script_size,
+			address);
+		return NULL;
+	}
+	text = (char *)malloc((size_t)script_size + 1);
+	if (!text)
+		return NULL;
+	memcpy(text, tag_data + (address - LUA_TAG_DATA_ADDRESS), script_size);
+	text[script_size] = 0;
+	*size = script_size;
+	return text;
+#else
+	(void)map;
+	(void)size;
+	return NULL;
+#endif
 }
 
 #endif
