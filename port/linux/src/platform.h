@@ -36,6 +36,10 @@ the SDK headers are read, exactly as game code sees them. */
 /* prints PLATFORM_LOG_PREFIX <message> to stderr (build_identity.h) */
 void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
+/* nonzero: each line platform_log writes is on the disk before it returns,
+until 0 (xbox_kernel.c) */
+void platform_log_durable(int on);
+
 /* reports an SDK entry point the Linux port does not implement, once per
 name; the caller then behaves as a failing or empty call */
 void platform_unimplemented(const char *name);

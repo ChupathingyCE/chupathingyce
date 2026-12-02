@@ -18202,6 +18202,30 @@ static boolean hs_compile_and_evaluate_command(
 		}
 	}
 #endif
+#if defined(HALO_CAPTURE) && !defined(HALO_CONSOLE_NO_GPU_TRACE)
+	/* port: "draw_list" and "draw_list <name>": the next frame's draws
+	written out, a line each, with debug.gpu_draw_list on (d3d8_gl.c's draw
+	list; tools/draw_hash.py lists). It changes nothing of the game */
+	{
+		char const *text = hs_host_player_command(expression, "draw_list");
+
+		if (text)
+		{
+			const char *xgpu_draw_list_request(const char *name);
+			char name[64];
+			long length = 0;
+
+			while (*text == ' ' || *text == '\t' || *text == '"')
+				text++;
+			while (*text && *text != ' ' && *text != '\t' && *text != '"' && *text != ')' &&
+				length < (long)sizeof(name) - 1)
+				name[length++] = *text++;
+			name[length] = 0;
+			console_printf(FALSE, "%s", xgpu_draw_list_request(name));
+			return TRUE;
+		}
+	}
+#endif
 	/* port: profile_reset_campaign, which clears the first player's
 	profile's campaign progress (player_ui_reset_campaign_progress) once
 	confirmed: "profile_reset_campaign yes" */
