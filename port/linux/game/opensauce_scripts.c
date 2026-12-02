@@ -121,8 +121,9 @@ static void opensauce_script_evaluate(short function_index, long thread_index, b
 	{ { return_type, 0, name, hs_macro_function_parse, opensauce_script_evaluate, "OpenSauce's", NULL, count, \
 		{ 0 } }, { 0 }, __VA_ARGS__, FALSE }
 
-/* (OpenSauce's signatures, or Halo PC's for the two sound gains: every one
-SPV3's scripts call, and the actor variant transforms') */
+/* (OpenSauce's signatures: every one SPV3's scripts call, and the actor
+variant transforms'. Halo PC's sound gains, which SPV3's scripts call too,
+are every map's: hs.c) */
 static struct opensauce_script_function opensauce_script_functions[] =
 {
 	OPENSAUCE_SCRIPT_FUNCTION("weapon_data_get_real", _hs_type_real, 2, { _hs_type_object, _hs_type_string }),
@@ -178,10 +179,6 @@ static struct opensauce_script_function opensauce_script_functions[] =
 	OPENSAUCE_SCRIPT_FUNCTION("scenario_faux_zone_switch_sky", _hs_type_boolean, 1, { _hs_type_string }),
 	OPENSAUCE_SCRIPT_FUNCTION("runtime_vector_set", _hs_type_boolean, 5,
 		{ _hs_type_short_integer, _hs_type_string, _hs_type_real, _hs_type_real, _hs_type_real }),
-	/* (Halo PC's, which the Xbox's scripts never had: opensauce_map.c's sound
-	gains) */
-	OPENSAUCE_SCRIPT_FUNCTION("sound_set_music_gain", _hs_type_void, 1, { _hs_type_real }),
-	OPENSAUCE_SCRIPT_FUNCTION("sound_set_effects_gain", _hs_type_void, 1, { _hs_type_real }),
 	/* (the actor variant transforms': opensauce_transforms.c) */
 	OPENSAUCE_SCRIPT_FUNCTION("ai_transform_actor", _hs_type_boolean, 3,
 		{ _hs_type_object, _hs_type_string, _hs_type_string }),
@@ -192,27 +189,105 @@ static struct opensauce_script_function opensauce_script_functions[] =
 	OPENSAUCE_SCRIPT_FUNCTION("ai_actor_is_transforming", _hs_type_boolean, 1, { _hs_type_object }),
 };
 
-/* (Halo PC's network globals, and OpenSauce's motion blur's) */
+/* (Halo PC's network globals, at haloce.exe 1.0.10's starting values, and
+OpenSauce's motion blur's) */
 static struct opensauce_script_global const opensauce_script_globals[] =
 {
 	{ "speed_hack_log_level", _hs_type_long_integer, 0 },
-	{ "vehicle_incremental_rate", _hs_type_long_integer, 0 },
-	{ "biped_incremental_rate", _hs_type_long_integer, 0 },
-	{ "projectile_incremental_rate", _hs_type_long_integer, 0 },
-	{ "oddball_baseline_rate", _hs_type_long_integer, 0 },
-	{ "local_player_update_rate", _hs_type_long_integer, 0 },
+	{ "vehicle_incremental_rate", _hs_type_long_integer, 4 },
+	{ "biped_incremental_rate", _hs_type_long_integer, 7 },
+	{ "projectile_incremental_rate", _hs_type_long_integer, 15 },
+	{ "oddball_baseline_rate", _hs_type_long_integer, 210 },
+	{ "local_player_update_rate", _hs_type_long_integer, 15 },
 	{ "local_player_log_level", _hs_type_long_integer, 0 },
 	{ "net_bandwidth", _hs_type_long_integer, 0 },
-	{ "cl_remote_player_action_queue_limit", _hs_type_long_integer, 0 },
-	{ "cl_remote_player_action_queue_tick_limit", _hs_type_long_integer, 0 },
+	{ "cl_remote_player_action_queue_limit", _hs_type_long_integer, 2 },
+	{ "cl_remote_player_action_queue_tick_limit", _hs_type_long_integer, 6 },
 	{ "leaf_to_leaf_latency", _hs_type_boolean, 0 },
 	{ "transport_dumping", _hs_type_boolean, 0 },
 	{ "log_server_player_update_history", _hs_type_boolean, 0 },
-	{ "use_new_vehicle_update_scheme", _hs_type_boolean, 0 },
-	{ "use_super_remote_players_action_update", _hs_type_boolean, 0 },
+	{ "use_new_vehicle_update_scheme", _hs_type_boolean, 1 },
+	{ "use_super_remote_players_action_update", _hs_type_boolean, 1 },
 	{ "pp_motion_blur_enabled", _hs_type_boolean, 0 },
 	{ "pp_motion_blur_amount", _hs_type_real, 0 },
 };
+
+/* port: Halo PC's script globals the Xbox's engine has none of, which any
+map's scripts may read and set (riat's list of haloce.exe 1.0.10's, Custom
+Edition's: Snowy's definition.json; their starting values haloce.exe's).
+Each keeps the value a script gives it and changes nothing else: they are
+Halo PC's network tunables, its debug switches and its fixed-function
+lights, none of which this game has. A map gets only those its own scripts
+name, after the scenario's and OpenSauce's globals (as it finds them while
+its scripts load: opensauce_script_globals_collect), so no other map's
+globals or saved games change. On an OpenSauce map the ones OpenSauce's
+list has above are those */
+static struct
+{
+	char const *name;
+	short type;
+	long initial;
+	real initial_real;
+} const halo_pc_script_globals[] =
+{
+	{ "debug_sound_cache_graph", _hs_type_boolean, 0, 0.f },
+	{ "sound_obstruction_ratio", _hs_type_real, 0, 0.1f },
+	{ "debug_sound_channels_detail", _hs_type_boolean, 0, 0.f },
+	{ "debug_sound_hardware", _hs_type_boolean, 0, 0.f },
+	{ "slow_server_startup_safety_zone_in_seconds", _hs_type_long_integer, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_score", _hs_type_long_integer, 0, 0.f },
+	{ "rasterizer_d3dlight_theta", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_phi", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_falloff", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_attenuation0", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_attenuation1", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "rasterizer_d3dlight_attenuation2", _hs_type_real, 0, 0.0f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_biped_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_vehicle_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_weapon_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_projectile_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "debug_objects_equipment_messages", _hs_type_boolean, 0, 0.f }, /* (none: Halo PC keeps no value of its own) */
+	{ "leaf_to_leaf_latency", _hs_type_boolean, 0, 0.f },
+	{ "net_bandwidth", _hs_type_long_integer, 0, 0.f },
+	{ "network_connect_timeout", _hs_type_long_integer, 15000, 0.f },
+	{ "net_graph_enabled", _hs_type_boolean, 0, 0.f },
+	{ "net_graph_period", _hs_type_long_integer, 100, 0.f },
+	{ "allow_client_side_weapon_projectiles", _hs_type_boolean, 1, 0.f },
+	{ "weapon_incremental_rate", _hs_type_long_integer, 15, 0.f },
+	{ "equipment_incremental_rate", _hs_type_long_integer, 15, 0.f },
+	{ "biped_incremental_rate", _hs_type_long_integer, 7, 0.f },
+	{ "vehicle_incremental_rate", _hs_type_long_integer, 4, 0.f },
+	{ "projectile_incremental_rate", _hs_type_long_integer, 15, 0.f },
+	{ "oddball_baseline_rate", _hs_type_long_integer, 210, 0.f },
+	{ "local_player_update_rate", _hs_type_long_integer, 15, 0.f },
+	{ "local_player_vehicle_update_rate", _hs_type_long_integer, 15, 0.f },
+	{ "remote_player_action_update_rate", _hs_type_long_integer, 0, 0.f },
+	{ "remote_player_action_baseline_update_rate", _hs_type_long_integer, 180, 0.f },
+	{ "remote_player_position_update_rate", _hs_type_long_integer, 30, 0.f },
+	{ "remote_player_position_baseline_update_rate", _hs_type_long_integer, 90, 0.f },
+	{ "remote_player_vehicle_update_rate", _hs_type_long_integer, 15, 0.f },
+	{ "remote_player_vehicle_baseline_update_rate", _hs_type_long_integer, 90, 0.f },
+	{ "use_super_remote_players_action_update", _hs_type_boolean, 1, 0.f },
+	{ "use_new_vehicle_update_scheme", _hs_type_boolean, 1, 0.f },
+	{ "log_server_player_update_history", _hs_type_boolean, 0, 0.f },
+	{ "client_log_destination", _hs_type_long_integer, 0, 0.f },
+	{ "local_player_log_level", _hs_type_long_integer, 0, 0.f },
+	{ "remote_player_log_level", _hs_type_long_integer, 0, 0.f },
+	{ "speed_hack_detection", _hs_type_boolean, 1, 0.f },
+	{ "speed_hack_log_level", _hs_type_long_integer, 0, 0.f },
+	{ "sv_client_action_queue_limit", _hs_type_long_integer, 2, 0.f },
+	{ "sv_client_action_queue_tick_limit", _hs_type_long_integer, 6, 0.f },
+	{ "cl_remote_player_action_queue_limit", _hs_type_long_integer, 2, 0.f },
+	{ "cl_remote_player_action_queue_tick_limit", _hs_type_long_integer, 6, 0.f },
+	{ "transport_dumping", _hs_type_boolean, 0, 0.f },
+};
+
+/* the ones the loaded map's scripts name, in the order they name them, and
+while its scripts load (opensauce_script_globals_collect), how many more
+there is room for (NONE: none taken) */
+static short halo_pc_script_globals_used[NUMBEROF(halo_pc_script_globals)];
+static short halo_pc_script_globals_used_count = 0;
+static short halo_pc_script_globals_room = NONE;
 
 static boolean opensauce_script_functions_ready = FALSE;
 
@@ -757,10 +832,6 @@ static boolean opensauce_script_data(
 	else if (!strcmp(name, "ai_actor_is_transforming"))
 		*value = opensauce_transforms_actor_is_transforming(arguments[0]);
 #endif
-	/* (Halo PC's: the music's and the other sounds' gain for this map, each
-	machine's own: opensauce_map.c) */
-	else if (!strcmp(name, "sound_set_music_gain") || !strcmp(name, "sound_set_effects_gain"))
-		opensauce_map_set_sound_gain(name[10] == 'm', opensauce_real_argument(arguments[0]));
 	else if (!strcmp(name, "physics_set_gravity"))
 	{
 		real scale = opensauce_real_argument(arguments[0]);
@@ -927,10 +998,30 @@ long opensauce_script_function_find(
 	return NONE;
 }
 
-short opensauce_script_global_count(
+static short opensauce_script_global_count_own(
 	void)
 {
 	return opensauce_map_active() ? (short)NUMBEROF(opensauce_script_globals) : 0;
+}
+
+void opensauce_script_globals_reset(
+	void)
+{
+	halo_pc_script_globals_used_count = 0;
+	halo_pc_script_globals_room = NONE;
+}
+
+void opensauce_script_globals_collect(
+	short room)
+{
+	halo_pc_script_globals_room = room;
+}
+
+/* (OpenSauce's on its maps, then Halo PC's the map's scripts name) */
+short opensauce_script_global_count(
+	void)
+{
+	return (short)(opensauce_script_global_count_own() + halo_pc_script_globals_used_count);
 }
 
 short opensauce_script_global_find(
@@ -938,10 +1029,31 @@ short opensauce_script_global_find(
 {
 	short index;
 
-	for (index = 0; name && index < opensauce_script_global_count(); index++)
+	if (!name)
+		return NONE;
+	for (index = 0; index < opensauce_script_global_count_own(); index++)
 	{
 		if (!_stricmp(opensauce_script_globals[index].name, name))
 			return index;
+	}
+	for (index = 0; index < halo_pc_script_globals_used_count; index++)
+	{
+		if (!_stricmp(halo_pc_script_globals[halo_pc_script_globals_used[index]].name, name))
+			return (short)(opensauce_script_global_count_own() + index);
+	}
+	/* (one the map's scripts name as they load, while there is room) */
+	if (halo_pc_script_globals_room > 0)
+	{
+		for (index = 0; index < (short)NUMBEROF(halo_pc_script_globals); index++)
+		{
+			if (!_stricmp(halo_pc_script_globals[index].name, name))
+			{
+				halo_pc_script_globals_used[halo_pc_script_globals_used_count] = index;
+				halo_pc_script_globals_room--;
+				error(_error_silent, "this map's scripts: Halo PC's global %s kept for them", name);
+				return (short)(opensauce_script_global_count_own() + halo_pc_script_globals_used_count++);
+			}
+		}
 	}
 	return NONE;
 }
@@ -949,20 +1061,44 @@ short opensauce_script_global_find(
 short opensauce_script_global_type(
 	short index)
 {
-	return index >= 0 && index < opensauce_script_global_count() ? opensauce_script_globals[index].type :
-		_hs_unparsed;
+	short own = opensauce_script_global_count_own();
+
+	if (index >= 0 && index < own)
+		return opensauce_script_globals[index].type;
+	if (index >= own && index < own + halo_pc_script_globals_used_count)
+		return halo_pc_script_globals[halo_pc_script_globals_used[index - own]].type;
+	return _hs_unparsed;
 }
 
 char const *opensauce_script_global_name(
 	short index)
 {
-	return index >= 0 && index < opensauce_script_global_count() ? opensauce_script_globals[index].name : "";
+	short own = opensauce_script_global_count_own();
+
+	if (index >= 0 && index < own)
+		return opensauce_script_globals[index].name;
+	if (index >= own && index < own + halo_pc_script_globals_used_count)
+		return halo_pc_script_globals[halo_pc_script_globals_used[index - own]].name;
+	return "";
 }
 
 long opensauce_script_global_initial(
 	short index)
 {
-	return index >= 0 && index < opensauce_script_global_count() ? opensauce_script_globals[index].initial : 0;
+	short own = opensauce_script_global_count_own();
+
+	if (index >= 0 && index < own)
+		return opensauce_script_globals[index].initial;
+	if (index >= own && index < own + halo_pc_script_globals_used_count)
+	{
+		short global = halo_pc_script_globals_used[index - own];
+		long value = halo_pc_script_globals[global].initial;
+
+		if (halo_pc_script_globals[global].type == _hs_type_real)
+			memcpy(&value, &halo_pc_script_globals[global].initial_real, sizeof(value));
+		return value;
+	}
+	return 0;
 }
 
 void opensauce_scripts_map_unloaded(

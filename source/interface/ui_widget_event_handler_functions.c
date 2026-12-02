@@ -3764,6 +3764,23 @@ boolean ui_widget_event_handler_function_invoke(
 	{
 		return result;
 	}
+	/* port: the PC version numbers its own functions on from the Xbox's 102,
+	and a Custom Edition main menu map's QUIT confirmation runs its "main
+	menu quit game" (107), which quits as the port's menus' own does ("port
+	quit game", the first of theirs). Only the main menu's map (ui) may quit
+	the game this way */
+	if (function_index == PC_MAIN_MENU_QUIT_GAME_FUNCTION)
+	{
+		char const *map_name = cache_file_loaded_map_name();
+
+		if (map_name && !csstrcmp(map_name, "ui"))
+		{
+			extern boolean pc_menu_event_function_invoke(struct widget_instance *widget, struct event_record *event,
+				long function_index, boolean *widget_deleted);
+
+			return pc_menu_event_function_invoke(widget, event, 0, widget_deleted);
+		}
+	}
 	error(2, "invalid event_handler_function");
 	return FALSE;
 }

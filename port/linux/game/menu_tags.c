@@ -49,6 +49,10 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 #include "halo_map_packs.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
+#include "halo_port_features.h"
+#ifdef HALO_PORT_MODERN_LIGHTING
+#include "../src/modern_lighting.h"
+#endif
 #ifdef HALO_GAME_BROWSER
 #include "gametype_files.h"
 #endif
@@ -894,6 +898,22 @@ static long spinner_split(struct halo_menu_widget const *widget, boolean values,
 	long widths[MAXIMUM_STRINGS], heights[MAXIMUM_STRINGS];
 	long added, index;
 
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (Video Setup's MODERN LIGHTING rows while bgfx draws: one choice,
+	UNAVAILABLE, whose value is the setting's own, so that it keeps it for
+	OpenGL; the help line says why, modern_lighting.c) */
+	if (widget->setting && halo_ml_setting_is_lighting(widget->setting) && halo_ml_unavailable())
+	{
+		char const *own = values ? config_string(widget->setting) : "UNAVAILABLE";
+		char *piece = allocate((long)strlen(own) + 1);
+
+		if (!piece)
+			return count;
+		strcpy(piece, own);
+		pieces[0] = piece;
+		return 1;
+	}
+#endif
 	if (widget->setting && !strcmp(widget->setting, "audio.device"))
 	{
 		char const *names[MAXIMUM_STRINGS];
@@ -3775,7 +3795,7 @@ boolean pc_menu_button_key_cap(
 		return TRUE;
 	if (button >= 0)
 	{
-		float size = (float)(y1 - y0) * 0.62f;
+		float size = UI_PROMPT_BUTTON_SIZE;
 		float width = ui_overlay_button_width(button, size);
 		unsigned int shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
 
@@ -3819,7 +3839,7 @@ boolean pc_menu_keyboard_prompt(
 		return FALSE;
 	if (which == NONE || moderation_screen_active())
 		return TRUE;
-	size = (float)(y1 - y0) * 0.62f;
+	size = UI_PROMPT_BUTTON_SIZE;
 	width = ui_overlay_button_width(button, size);
 	ui_overlay_button(button, size, (float)x1 - width, (float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFFFF);
 	return TRUE;
@@ -3830,6 +3850,23 @@ boolean pc_menu_keyboard_prompt(
 	(void)x1;
 	(void)y1;
 	return FALSE;
+#endif
+}
+
+/* the width pc_menu_keyboard_prompt draws which's prompt at (0 for B, 1
+for A), or 0 where the menus' prompts do not stand for the pictures */
+short pc_menu_keyboard_prompt_width(
+	long which)
+{
+#ifdef HALO_GAME_BROWSER
+	boolean modern = menu_tags.loaded && menu_tags.chupathingy;
+
+	if (!halo_keyboard_prompts() && !modern)
+		return 0;
+	return (short)ceilf(ui_overlay_button_width(which == 0 ? UI_BUTTON_B : UI_BUTTON_A, UI_PROMPT_BUTTON_SIZE));
+#else
+	(void)which;
+	return 0;
 #endif
 }
 
@@ -3901,7 +3938,7 @@ short pc_menu_button_key_cap_left(
 
 	if (button >= 0)
 	{
-		float left = (float)x1 - ui_overlay_button_width(button, (float)(y1 - y0) * 0.62f);
+		float left = (float)x1 - ui_overlay_button_width(button, UI_PROMPT_BUTTON_SIZE);
 
 		return (short)floorf(left);
 	}
