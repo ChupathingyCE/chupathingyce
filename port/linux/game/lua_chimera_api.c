@@ -1275,7 +1275,7 @@ static unsigned long long lua_folder_bytes(
 
 /* whether a file of length more bytes would put the script's data folder
 past what it may hold */
-static boolean lua_data_folder_full(
+static boolean lua_file_data_full(
 	lua_State *state,
 	size_t length)
 {
@@ -1294,7 +1294,7 @@ static int lua_create_directory(
 	size_t index;
 
 	lua_file_path(state, "create_directory", lua_gettop(state), 1, 1, path, sizeof(path));
-	if (lua_data_folder_full(state, 0))
+	if (lua_file_data_full(state, 0))
 	{
 		lua_pushboolean(state, 0);
 		return 1;
@@ -1387,7 +1387,7 @@ static int lua_write_file(
 	/* (no more than LUA_MAXIMUM_DATA_FOLDER in its data folder; and not
 	through a link) */
 	{
-		if (lua_path_kind(path) == 3 || lua_data_folder_full(state, length))
+		if (lua_path_kind(path) == 3 || lua_file_data_full(state, length))
 		{
 			char key[LUA_SCRIPT_NAME_LENGTH + 16];
 
