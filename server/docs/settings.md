@@ -195,7 +195,8 @@ What works:
   has them.
 - Shield and health on their HUD, deaths and the respawn countdown.
 - The scoreboard: kills, assists, betrayals, deaths, suicides and each game
-  type's scores, each team's in a team game.
+  type's scores, each team's in a team game, and every player's ping (a
+  Custom Edition player's is their connection's round trip).
 - Slayer, Capture the Flag, Oddball, King of the Hill and Race, free for
   all or in teams, with the game type's own settings (score, respawn, radar
   and the rest), and its HUD messages and announcer sounds (a flag taken
@@ -225,7 +226,6 @@ Not yet:
 - Oddball, King of the Hill and Race are not yet played with a real Custom
   Edition client on our server (their messages are checked against
   captures of Custom Edition's own server).
-- Every player's ping shows as 0 on their scoreboard.
 - A join between games waits up to 12 seconds for the next one. On an
   empty server, their player goes into the lobby and a game starts after a
   short countdown.
