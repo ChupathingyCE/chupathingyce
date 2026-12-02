@@ -45,6 +45,10 @@ void opensauce_script_globals_collect(short room);
 /* an OpenSauce map's tags loaded: its runtime values (runtime_integer_*,
 runtime_vector_*) claimed in the game state, all 0 */
 void opensauce_scripts_map_loaded(void);
+/* a new game of the map (game_initialize_for_new_map: its start, Restart
+Level, a revert with no checkpoint, a playlist's next game): the runtime
+values all 0 again, as OpenSauce's InitializeForNewMap */
+void opensauce_scripts_initialize_for_new_map(void);
 /* a map unloaded: what the functions kept starts over */
 void opensauce_scripts_map_unloaded(void);
 /* a game state loaded (a checkpoint's revert, a saved game): the runtime
@@ -64,6 +68,7 @@ static __inline long opensauce_script_global_initial(short index) { (void)index;
 static __inline void opensauce_script_globals_reset(void) { }
 static __inline void opensauce_script_globals_collect(short room) { (void)room; }
 static __inline void opensauce_scripts_map_loaded(void) { }
+static __inline void opensauce_scripts_initialize_for_new_map(void) { }
 static __inline void opensauce_scripts_map_unloaded(void) { }
 static __inline void opensauce_scripts_game_state_loaded(void) { }
 

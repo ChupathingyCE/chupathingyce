@@ -443,12 +443,13 @@ load puts back the values saved with it: here they ride in the game
 state's unused tail (game_state_port_cpu_region), past the 80 bytes the
 lightmap and sky sets take (opensauce_bsp_sets.c), claimed only while an
 OpenSauce map is loaded and given back as they were when it unloads, so no
-other map's game state changes by a byte */
+other map's game state changes by a byte. A new game of the map (its start,
+Restart Level, a revert with no checkpoint, a playlist's next game) starts
+them at 0 again, as OpenSauce's InitializeForNewMap does */
 enum
 {
 	OPENSAUCE_RUNTIME_VALUE_COUNT = 64,
 	OPENSAUCE_RUNTIME_MARK = 0x6F737276, /* 'osrv' */
-	OPENSAUCE_RUNTIME_OFFSET = 128,
 };
 
 struct opensauce_runtime_values
@@ -457,6 +458,10 @@ struct opensauce_runtime_values
 	long integers[OPENSAUCE_RUNTIME_VALUE_COUNT];
 	real vectors[OPENSAUCE_RUNTIME_VALUE_COUNT][3];
 };
+
+typedef char opensauce_runtime_values_fit[
+	OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET + OPENSAUCE_GAME_STATE_BSP_SETS_BYTES <=
+		OPENSAUCE_GAME_STATE_RUNTIME_OFFSET ? 1 : -1];
 
 static struct
 {
@@ -1248,7 +1253,9 @@ static boolean opensauce_runtime_vector_operation(
 	{
 		real magnitude = (real)sqrt(vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]);
 
-		/* (OpenSauce's Normalize leaves a zero vector as it is) */
+		/* (a zero vector is left as it is: OpenSauce's Normalize divides by
+		its magnitude, 0, and leaves NaNs; kept apart here on purpose, as a
+		NaN would spread into whatever object takes the vector) */
 		if (magnitude > 0.0f)
 		{
 			vector[0] /= magnitude;
@@ -1484,9 +1491,15 @@ static boolean opensauce_script_more(
 		*value = game_connection() == _game_connection_network_server;
 	else if (!strcmp(name, "machine_is_dedi"))
 	{
-		char const *dedicated = getenv("HALO_DEDICATED");
+		/* (the dedicated server: server/src/dedicated.c, in the builds with
+		the game list, as every server build is) */
+#ifdef HALO_GAME_BROWSER
+		boolean dedicated_server_active(void);
 
-		*value = game_connection() == _game_connection_network_server && dedicated && dedicated[0];
+		*value = game_connection() == _game_connection_network_server && dedicated_server_active();
+#else
+		*value = FALSE;
+#endif
 	}
 	else if (!strcmp(name, "volume_test_player_team") || !strcmp(name, "volume_test_player_team_all"))
 	{
@@ -2093,7 +2106,7 @@ void opensauce_scripts_map_loaded(
 	if (!opensauce_map_active())
 		return;
 	image = game_state_port_cpu_region(&used, &capacity);
-	offset = ((used + 15) & ~15UL) + OPENSAUCE_RUNTIME_OFFSET;
+	offset = ((used + 15) & ~15UL) + OPENSAUCE_GAME_STATE_RUNTIME_OFFSET;
 	if (image && offset + sizeof(struct opensauce_runtime_values) <= capacity)
 	{
 		opensauce_runtime.values = (struct opensauce_runtime_values *)(image + offset);
@@ -2105,6 +2118,15 @@ void opensauce_scripts_map_loaded(
 			"a checkpoint");
 		opensauce_runtime.values = &opensauce_runtime.fallback;
 	}
+	memset(opensauce_runtime.values, 0, sizeof(*opensauce_runtime.values));
+	opensauce_runtime.values->mark = OPENSAUCE_RUNTIME_MARK;
+}
+
+void opensauce_scripts_initialize_for_new_map(
+	void)
+{
+	if (!opensauce_runtime.values)
+		return;
 	memset(opensauce_runtime.values, 0, sizeof(*opensauce_runtime.values));
 	opensauce_runtime.values->mark = OPENSAUCE_RUNTIME_MARK;
 }
