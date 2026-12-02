@@ -49,6 +49,7 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 #include "halo_map_packs.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
+#include "hud_buttons.h" /* port: hud_buttons_view_origin */
 #include "halo_port_features.h"
 #ifdef HALO_PORT_MODERN_LIGHTING
 #include "../src/modern_lighting.h"
@@ -2024,6 +2025,14 @@ static boolean pause_coop_joined;
 /* (a screen whose list only loses those rows, gaining none of the menus':
 two players' split screen pause screen in a joined co-op game) */
 static boolean pause_rows_only;
+/* (a multiplayer game's pause screens with this machine's players in split
+screen: their lists are for a view half the screen high or less, and
+SETTINGS and CONTROLS open screens made for the whole screen, which would be
+cut to the player's view; those rows are left out, #1419) */
+static boolean pause_split_views;
+
+/* (menu_functions.c's) */
+unsigned char pc_menu_split_players(void);
 
 /* whether the button is one of the campaign's pause rows that restart:
 REVERT TO SAVED and RESTART LEVEL, one player's or two players' (split
@@ -2120,7 +2129,7 @@ static boolean pause_list_patch(struct cache_file_tag_instance *instances, struc
 	boolean moderation = !pause_rows_only && pause_moderation_offered(end_game);
 	struct ui_widget_child_reference *children = xbox_pointer(list->child_widgets.address);
 	long count = list->child_widgets.count, child;
-	boolean controls = !pause_rows_only && pause_controls_offered();
+	boolean controls = !pause_rows_only && !pause_split_views && pause_controls_offered();
 	/* (the Xbox's menus have none of ours: the Controls screen, by code) */
 	long controls_widget = !controls || !build.menus ? NONE :
 		widget_named(menus_chosen() == _menus_chupathingy ? PAUSE_CONTROLS_SCREEN_CHUPATHINGY : PAUSE_CONTROLS_SCREEN);
@@ -2591,6 +2600,9 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 		struct tag_block const *screens = tag_get('Soul', collection);
 		long screen;
 
+		pause_split_views = pc_menu_split_players() != 0;
+		if (pause_split_views)
+			settings = FALSE;
 		for (screen = 0; screen < screens->count; screen++)
 		{
 			long screen_tag = XBOX_POINTER(struct tag_reference const, screens->address)[screen].index;
@@ -2601,11 +2613,13 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 					&box_grown);
 			}
 		}
+		pause_split_views = FALSE;
 	}
 	if (patched_list != NONE)
 	{
 		platform_log("menus: the pause menu has%s%s%s%s%s%s", change_teams ? " CHANGE TEAMS" : "",
-			settings ? " SETTINGS" : "", pause_controls_offered() ? " CONTROLS" : "",
+			settings ? " SETTINGS" : "",
+			pause_controls_offered() && (solo_screen != NONE || !pc_menu_split_players()) ? " CONTROLS" : "",
 			pause_guide_offered() ? " DELTA" : "",
 			solo_screen == NONE && pause_moderation_offered(host) ? " MODERATION" : "",
 			host && solo_screen == NONE ? " END GAME" : "");
@@ -3798,9 +3812,11 @@ boolean pc_menu_button_key_cap(
 		float size = UI_PROMPT_BUTTON_SIZE;
 		float width = ui_overlay_button_width(button, size);
 		unsigned int shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
+		float x = (float)x1 - width, y = (float)y0 + ((float)(y1 - y0) - size) * 0.5f;
 
-		ui_overlay_button(button, size, (float)x1 - width,
-			(float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFF00 | shade);
+		/* (in the player's own view: split screen) */
+		hud_buttons_view_origin(&x, &y);
+		ui_overlay_button(button, size, x, y, 0xFFFFFF00 | shade);
 		return TRUE;
 	}
 #else
@@ -3841,7 +3857,12 @@ boolean pc_menu_keyboard_prompt(
 		return TRUE;
 	size = UI_PROMPT_BUTTON_SIZE;
 	width = ui_overlay_button_width(button, size);
-	ui_overlay_button(button, size, (float)x1 - width, (float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFFFF);
+	{
+		float x = (float)x1 - width, y = (float)y0 + ((float)(y1 - y0) - size) * 0.5f;
+
+		hud_buttons_view_origin(&x, &y);
+		ui_overlay_button(button, size, x, y, 0xFFFFFFFF);
+	}
 	return TRUE;
 #else
 	(void)which;
@@ -3911,7 +3932,12 @@ short pc_menu_text_key_cap(
 	if (moderation_screen_active())
 		return (short)ceilf(width);
 	shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
-	ui_overlay_key(label, size, (float)x, (float)y0 + height * 0.47f - size * 0.5f, 0xFFFFFF00 | shade);
+	{
+		float key_x = (float)x, key_y = (float)y0 + height * 0.47f - size * 0.5f;
+
+		hud_buttons_view_origin(&key_x, &key_y);
+		ui_overlay_key(label, size, key_x, key_y, 0xFFFFFF00 | shade);
+	}
 	return (short)ceilf(width);
 #else
 	(void)key_text;
