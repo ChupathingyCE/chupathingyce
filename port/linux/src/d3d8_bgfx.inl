@@ -227,8 +227,12 @@ BOOL xgpu_bgfx;
 its uniforms' table, Metal (macOS) its own language, which it reflects */
 static BOOL bg_vulkan;
 /* Direct3D 11 (Windows, with display.renderer = "d3d11"): the shaders as Metal's GLSL, through SPIRV-Cross to HLSL and
-d3dcompiler_47 to DXBC (bg_hlsl, bg_dxbc), in the container Vulkan's go in */
+d3dcompiler_47 to DXBC (bg_hlsl, bg_dxbc), in the container Vulkan's go in.
+Direct3D 12 (display.renderer = "d3d12") takes the same DXBC, so bg_d3d11 is
+set for it too, and bg_d3d12 tells the two apart where they differ (the
+cache's folder, the log) */
 static BOOL bg_d3d11;
+static BOOL bg_d3d12;
 
 #define BG_SHADER_BUCKETS 1024
 #define BG_TEXTURE_BUCKETS 4096
@@ -1211,7 +1215,7 @@ static BOOL bg_dxbc_available(void)
 		platform_log("bgfx: d3dcompiler_47.dll %s", bg_d3d_compiler_identity);
 	}
 	if (!bg_d3d_compiler)
-		platform_log("bgfx: Direct3D 11 needs d3dcompiler_47.dll, which is missing");
+		platform_log("bgfx: Direct3D %s needs d3dcompiler_47.dll, which is missing", bg_d3d12 ? "12" : "11");
 	return bg_d3d_compiler != NULL;
 }
 
@@ -1770,7 +1774,7 @@ static int bg_compiler_threads(void)
 /* the backend's name in the cache: its folder, and part of its versions */
 static const char *bg_backend_folder(void)
 {
-	return bg_vulkan ? "vulkan" : bg_d3d11 ? "d3d11" : "metal";
+	return bg_vulkan ? "vulkan" : bg_d3d12 ? "d3d12" : bg_d3d11 ? "d3d11" : "metal";
 }
 
 /* the cache's folder, emptied of its oldest entries past its size */
@@ -3533,7 +3537,11 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 {
 	DWORD data = resource[1], format_word = resource[3], size_word = resource[4];
 	BOOL palettized = ((format_word & D3DFORMAT_FORMAT_MASK) >> D3DFORMAT_FORMAT_SHIFT) == 0x0b;
-	unsigned long hash = bg_palette_hash(palette);
+	/* (only a palettized texture's pixels depend on the stage's palette: a
+	stage keeps the last one set, and hashing its 1 KB for every texture the
+	game binds was a third of the game thread's time on bgfx, game issue
+	#1802) */
+	unsigned long hash = palettized ? bg_palette_hash(palette) : 0;
 	unsigned long bucket = (unsigned long)(bg_hash(&data, sizeof(data), bg_hash(&format_word, sizeof(format_word),
 		bg_hash(&size_word, sizeof(size_word), 14695981039346656037ULL))) % BG_TEXTURE_BUCKETS);
 	struct bg_texture *entry;
@@ -5305,7 +5313,8 @@ static unsigned long bg_reset_flags(void)
 		static BOOL said;
 
 		if (!said)
-			platform_log("tuning: present=adaptive is not in bgfx's Direct3D 11 yet: each frame waits for the display");
+			platform_log("tuning: present=adaptive is not in bgfx's Direct3D %s yet: each frame waits for the display",
+				bg_d3d12 ? "12" : "11");
 		said = TRUE;
 	}
 	bgfx_max_anisotropy = value >= 16 ? 16 : value >= 8 ? 8 : value >= 4 ? 4 : value >= 2 ? 2 : 0;
@@ -7376,12 +7385,32 @@ static BOOL bg_formats_choose(void)
 	return FALSE;
 }
 
+/* HALO_BGFX_RENDER_THREAD=1 (game issue #1802, for testing): bgfx draws on
+a thread of its own, the game's next frame meanwhile, rather than on the
+game's thread as each frame is submitted. Read once, at bgfx's first start */
+static BOOL bg_render_thread_wanted(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+	{
+		const char *value = getenv("HALO_BGFX_RENDER_THREAD");
+
+		wanted = value && atoi(value) > 0;
+		if (wanted)
+			platform_log("bgfx: drawing on a thread of its own (HALO_BGFX_RENDER_THREAD)");
+	}
+	return wanted != 0;
+}
+
 static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 {
 	bgfx_init_t init;
 
-	/* (drawn on this thread: bgfx renders as each frame is submitted) */
-	bgfx_render_frame(-1);
+	/* (drawn on this thread: bgfx renders as each frame is submitted, unless
+	bg_render_thread_wanted) */
+	if (!bg_render_thread_wanted())
+		bgfx_render_frame(-1);
 	bgfx_init_ctor(&init);
 	init.type = type;
 	{
@@ -7389,6 +7418,17 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 
 #if defined(__APPLE__)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, NULL);
+		/* (bgfx's own thread is given the window's Metal layer, made here on
+		the main thread: given the window, it would make the layer on the main
+		thread, which waits for it in bgfx_init) */
+		if (bg_render_thread_wanted())
+		{
+			static SDL_MetalView view;
+
+			if (!view)
+				view = SDL_Metal_CreateView(bg.window);
+			init.swapChain.nwh = view ? SDL_Metal_GetLayer(view) : NULL;
+		}
 #elif defined(_WIN32)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
 #elif defined(HALO_ANDROID)
@@ -7409,7 +7449,8 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 #endif
 	}
 	bg_vulkan = type == BGFX_RENDERER_TYPE_VULKAN;
-	bg_d3d11 = type == BGFX_RENDERER_TYPE_DIRECT3D11;
+	bg_d3d12 = type == BGFX_RENDERER_TYPE_DIRECT3D12;
+	bg_d3d11 = type == BGFX_RENDERER_TYPE_DIRECT3D11 || bg_d3d12;
 	init.swapChain.width = (uint32_t)width;
 	init.swapChain.height = (uint32_t)height;
 	init.reset = (uint32_t)bg_reset_flags();
@@ -7454,8 +7495,8 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	}
 #endif
 #ifdef _WIN32
-	/* (Direct3D 11's shaders are compiled at run time, by Windows' own
-	compiler) */
+	/* (Direct3D 11's and 12's shaders are compiled at run time, by Windows'
+	own compiler) */
 	if (bg_d3d11 && !bg_dxbc_available())
 		return FALSE;
 #endif
@@ -7482,15 +7523,15 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		bgfx_shutdown();
 		return FALSE;
 	}
-	/* (Direct3D 11 falls back to Windows' software renderer, WARP, on a GPU
-	it can't use, a feature level 10 laptop say: OpenGL is faster there.
-	bgfx names it by Microsoft's IDs, 1414 and 008c, or the software
+	/* (Direct3D 11 and 12 fall back to Windows' software renderer, WARP, on
+	a GPU they can't use, a feature level 10 laptop say: OpenGL is faster
+	there. bgfx names it by Microsoft's IDs, 1414 and 008c, or the software
 	rasterizer's) */
 	if (bg_d3d11 && (bgfx_get_caps()->vendorId == BGFX_PCI_ID_SOFTWARE_RASTERIZER ||
 		(bgfx_get_caps()->vendorId == 0x1414 && bgfx_get_caps()->deviceId == 0x008c) ||
 		strstr(bgfx_gpu_name, "Basic Render Driver")))
 	{
-		platform_log("bgfx: Direct3D 11 would draw in software (%s), so OpenGL",
+		platform_log("bgfx: Direct3D %s would draw in software (%s), so OpenGL", bg_d3d12 ? "12" : "11",
 			*bgfx_gpu_name ? bgfx_gpu_name : "WARP");
 		bgfx_shutdown();
 		return FALSE;
@@ -7547,8 +7588,9 @@ static BOOL bg_initialize(void)
 	SDL_GetWindowSizeInPixels(bg.window, &width, &height);
 
 	{
-		/* the renderer: Metal on macOS, Vulkan elsewhere; Direct3D 11 on
-		Windows only with display.renderer = "d3d11", which is for testing.
+		/* the renderer: Metal on macOS, Vulkan elsewhere; Direct3D 11 or 12
+		on Windows only with display.renderer = "d3d11" or "d3d12", which are
+		for testing.
 		One that does not start leaves the game to OpenGL
 		(platform_video_reopen_for_gl), with a fresh window */
 		bgfx_renderer_type_t type;
@@ -7557,6 +7599,7 @@ static BOOL bg_initialize(void)
 		type = BGFX_RENDERER_TYPE_METAL;
 #elif defined(_WIN32)
 		type = strcmp(config_string("display.renderer"), "d3d11") == 0 ? BGFX_RENDERER_TYPE_DIRECT3D11 :
+			strcmp(config_string("display.renderer"), "d3d12") == 0 ? BGFX_RENDERER_TYPE_DIRECT3D12 :
 			BGFX_RENDERER_TYPE_VULKAN;
 #else
 		type = BGFX_RENDERER_TYPE_VULKAN;
