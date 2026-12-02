@@ -227,8 +227,12 @@ BOOL xgpu_bgfx;
 its uniforms' table, Metal (macOS) its own language, which it reflects */
 static BOOL bg_vulkan;
 /* Direct3D 11 (Windows, with display.renderer = "d3d11"): the shaders as Metal's GLSL, through SPIRV-Cross to HLSL and
-d3dcompiler_47 to DXBC (bg_hlsl, bg_dxbc), in the container Vulkan's go in */
+d3dcompiler_47 to DXBC (bg_hlsl, bg_dxbc), in the container Vulkan's go in.
+Direct3D 12 (display.renderer = "d3d12") takes the same DXBC, so bg_d3d11 is
+set for it too, and bg_d3d12 tells the two apart where they differ (the
+cache's folder, the log) */
 static BOOL bg_d3d11;
+static BOOL bg_d3d12;
 
 #define BG_SHADER_BUCKETS 1024
 #define BG_TEXTURE_BUCKETS 4096
@@ -1211,7 +1215,7 @@ static BOOL bg_dxbc_available(void)
 		platform_log("bgfx: d3dcompiler_47.dll %s", bg_d3d_compiler_identity);
 	}
 	if (!bg_d3d_compiler)
-		platform_log("bgfx: Direct3D 11 needs d3dcompiler_47.dll, which is missing");
+		platform_log("bgfx: Direct3D %s needs d3dcompiler_47.dll, which is missing", bg_d3d12 ? "12" : "11");
 	return bg_d3d_compiler != NULL;
 }
 
@@ -1770,7 +1774,7 @@ static int bg_compiler_threads(void)
 /* the backend's name in the cache: its folder, and part of its versions */
 static const char *bg_backend_folder(void)
 {
-	return bg_vulkan ? "vulkan" : bg_d3d11 ? "d3d11" : "metal";
+	return bg_vulkan ? "vulkan" : bg_d3d12 ? "d3d12" : bg_d3d11 ? "d3d11" : "metal";
 }
 
 /* the cache's folder, emptied of its oldest entries past its size */
@@ -5305,7 +5309,8 @@ static unsigned long bg_reset_flags(void)
 		static BOOL said;
 
 		if (!said)
-			platform_log("tuning: present=adaptive is not in bgfx's Direct3D 11 yet: each frame waits for the display");
+			platform_log("tuning: present=adaptive is not in bgfx's Direct3D %s yet: each frame waits for the display",
+				bg_d3d12 ? "12" : "11");
 		said = TRUE;
 	}
 	bgfx_max_anisotropy = value >= 16 ? 16 : value >= 8 ? 8 : value >= 4 ? 4 : value >= 2 ? 2 : 0;
@@ -7407,7 +7412,8 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 #endif
 	}
 	bg_vulkan = type == BGFX_RENDERER_TYPE_VULKAN;
-	bg_d3d11 = type == BGFX_RENDERER_TYPE_DIRECT3D11;
+	bg_d3d12 = type == BGFX_RENDERER_TYPE_DIRECT3D12;
+	bg_d3d11 = type == BGFX_RENDERER_TYPE_DIRECT3D11 || bg_d3d12;
 	init.swapChain.width = (uint32_t)width;
 	init.swapChain.height = (uint32_t)height;
 	init.reset = (uint32_t)bg_reset_flags();
@@ -7452,8 +7458,8 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	}
 #endif
 #ifdef _WIN32
-	/* (Direct3D 11's shaders are compiled at run time, by Windows' own
-	compiler) */
+	/* (Direct3D 11's and 12's shaders are compiled at run time, by Windows'
+	own compiler) */
 	if (bg_d3d11 && !bg_dxbc_available())
 		return FALSE;
 #endif
@@ -7480,15 +7486,15 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		bgfx_shutdown();
 		return FALSE;
 	}
-	/* (Direct3D 11 falls back to Windows' software renderer, WARP, on a GPU
-	it can't use, a feature level 10 laptop say: OpenGL is faster there.
-	bgfx names it by Microsoft's IDs, 1414 and 008c, or the software
+	/* (Direct3D 11 and 12 fall back to Windows' software renderer, WARP, on
+	a GPU they can't use, a feature level 10 laptop say: OpenGL is faster
+	there. bgfx names it by Microsoft's IDs, 1414 and 008c, or the software
 	rasterizer's) */
 	if (bg_d3d11 && (bgfx_get_caps()->vendorId == BGFX_PCI_ID_SOFTWARE_RASTERIZER ||
 		(bgfx_get_caps()->vendorId == 0x1414 && bgfx_get_caps()->deviceId == 0x008c) ||
 		strstr(bgfx_gpu_name, "Basic Render Driver")))
 	{
-		platform_log("bgfx: Direct3D 11 would draw in software (%s), so OpenGL",
+		platform_log("bgfx: Direct3D %s would draw in software (%s), so OpenGL", bg_d3d12 ? "12" : "11",
 			*bgfx_gpu_name ? bgfx_gpu_name : "WARP");
 		bgfx_shutdown();
 		return FALSE;
@@ -7545,8 +7551,9 @@ static BOOL bg_initialize(void)
 	SDL_GetWindowSizeInPixels(bg.window, &width, &height);
 
 	{
-		/* the renderer: Metal on macOS, Vulkan elsewhere; Direct3D 11 on
-		Windows only with display.renderer = "d3d11", which is for testing.
+		/* the renderer: Metal on macOS, Vulkan elsewhere; Direct3D 11 or 12
+		on Windows only with display.renderer = "d3d11" or "d3d12", which are
+		for testing.
 		One that does not start leaves the game to OpenGL
 		(platform_video_reopen_for_gl), with a fresh window */
 		bgfx_renderer_type_t type;
@@ -7555,6 +7562,7 @@ static BOOL bg_initialize(void)
 		type = BGFX_RENDERER_TYPE_METAL;
 #elif defined(_WIN32)
 		type = strcmp(config_string("display.renderer"), "d3d11") == 0 ? BGFX_RENDERER_TYPE_DIRECT3D11 :
+			strcmp(config_string("display.renderer"), "d3d12") == 0 ? BGFX_RENDERER_TYPE_DIRECT3D12 :
 			BGFX_RENDERER_TYPE_VULKAN;
 #else
 		type = BGFX_RENDERER_TYPE_VULKAN;
