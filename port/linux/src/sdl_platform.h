@@ -117,6 +117,10 @@ BOOL platform_video_reopen_for_gl(void);
 ES, or on the phone's own Vulkan driver, for good */
 void platform_offer_opengl_es(void);
 void platform_offer_system_driver(const char *driver);
+/* display.vk_driver's start note, for both of Android's Vulkan renderers
+(sdl_platform.c): the driver to open, and the note taken back */
+const char *platform_vk_driver_begin(void);
+void platform_vk_driver_note_clear(void);
 #endif
 /* display.renderer chooses bgfx: "bgfx", or on Windows "d3d11" or "d3d12"
 (bgfx on Direct3D 11 or 12) */

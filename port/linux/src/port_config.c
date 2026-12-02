@@ -869,7 +869,7 @@ static const struct config_setting config_settings[] =
 		"Vulkan\"."
 #ifdef HALO_BGFX
 		" \"bgfx\" draws with Vulkan through bgfx, the desktop's renderer, to\n"
-		"test (on the phone's own driver; OpenGL ES if it cannot start)."
+		"test (over display.vk_driver too; OpenGL ES if it cannot start)."
 #endif
 		},
 	{ "display.vk_driver", _config_string, "\"\"", "HALO_VK_DRIVER", _environment_value, _platform_android,
