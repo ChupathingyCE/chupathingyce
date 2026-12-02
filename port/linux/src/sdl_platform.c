@@ -2043,10 +2043,14 @@ static const char *platform_bgfx_name(void)
 {
 #if defined(__APPLE__)
 	return "Metal";
-#elif defined(_WIN32)
+#else
+	if (strcmp(config_string("display.renderer"), "bgfx-gl") == 0)
+		return "OpenGL";
+#ifdef _WIN32
 	return strcmp(config_string("display.renderer"), "d3d11") == 0 ? "Direct3D 11" : "Vulkan";
 #else
 	return "Vulkan";
+#endif
 #endif
 }
 
@@ -2059,17 +2063,25 @@ BOOL platform_bgfx_chosen(void)
 	if (strcmp(renderer, "d3d11") == 0)
 		return TRUE;
 #endif
+#ifndef __APPLE__
+	/* (bgfx's own OpenGL renderer: Windows and Linux) */
+	if (strcmp(renderer, "bgfx-gl") == 0)
+		return TRUE;
+#endif
 	/* (a value this build doesn't have, such as "vulkan", which only
 	Android reads: OpenGL draws, and the log says so once) */
 	if (!said && strcmp(renderer, "bgfx") && strcmp(renderer, "gl"))
 	{
 		said = TRUE;
-#ifdef _WIN32
-		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\" or \"d3d11\"): "
+#if defined(_WIN32)
+		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\", \"d3d11\" or \"bgfx-gl\"): "
 			"drawing with OpenGL", renderer);
-#else
+#elif defined(__APPLE__)
 		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\" or \"bgfx\"): drawing with OpenGL",
 			renderer);
+#else
+		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\" or \"bgfx-gl\"): "
+			"drawing with OpenGL", renderer);
 #endif
 	}
 	return strcmp(renderer, "bgfx") == 0;

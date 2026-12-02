@@ -42,8 +42,11 @@ BGFX_PATCHES = sorted(Path("tools/bgfx-patches").glob("*.patch"))
 # uniform space grows as needed.
 # (and not its NvOptimusEnablement and AmdPowerXpressRequestHighPerformance:
 # the Windows builds export their own, port/windows/src)
+# Its OpenGL renderer keeps the other backends' conventions, a top-left origin
+# and depth from 0 to 1, so the same shaders draw on it (d3d8_bgfx.inl, bg_gl).
 BGFX_DEFINES = ["-DBGFX_CONFIG_MAX_OCCLUSION_QUERIES=4096", "-DBGFX_CONFIG_MAX_VERTEX_BUFFERS=16384",
-                "-DBGFX_CONFIG_MAX_INDEX_BUFFERS=16384", "-DBGFX_CONFIG_PREFER_DISCRETE_GPU=0"]
+                "-DBGFX_CONFIG_MAX_INDEX_BUFFERS=16384", "-DBGFX_CONFIG_PREFER_DISCRETE_GPU=0",
+                "-DBGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS=1"]
 # bgfx's renderers, all off but the platform's
 BGFX_RENDERERS = ["AGC", "DIRECT3D11", "DIRECT3D12", "GNM", "METAL", "NVN", "OPENGL", "OPENGLES", "VULKAN",
                   "WEBGPU"]
@@ -168,8 +171,10 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     label = target.name.upper()
     compat = {"macos": "osx", "linux": "linux", "windows": "msvc"}[target.platform]
     # (Windows: Vulkan, and Direct3D 11 for computers whose Vulkan does
-    # not start)
-    renderers = {"macos": ["METAL"], "linux": ["VULKAN"], "windows": ["VULKAN", "DIRECT3D11"]}[target.platform]
+    # not start; Windows and Linux: OpenGL, bgfx's own, display.renderer =
+    # "bgfx-gl". bgfx has no OpenGL on macOS)
+    renderers = {"macos": ["METAL"], "linux": ["VULKAN", "OPENGL"],
+                 "windows": ["VULKAN", "DIRECT3D11", "OPENGL"]}[target.platform]
     platform_flags = {
         "macos": [],
         "linux": ["-fno-strict-aliasing"],
