@@ -2217,7 +2217,24 @@ static struct
 	wchar_t keyboard_text[XBOX_MAP_SEARCH_LENGTH];
 	boolean keyboard;
 	unsigned long serial;
+	/* ONLINE CO-OP's: the campaign's levels alone (ui_map_list_view_set_campaign) */
+	boolean campaign_only;
 } xbox_map_search;
+
+/* the view of the search's words, NULL for none */
+static void xbox_map_search_view(char const *search)
+{
+	if (xbox_map_search.campaign_only)
+		ui_map_list_view_set_campaign(search);
+	else
+		ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, search);
+}
+
+/* the rows the view has */
+static long xbox_map_search_rows(void)
+{
+	return xbox_map_search.campaign_only ? ui_map_list_count_with_campaign() : ui_map_list_count();
+}
 
 static boolean xbox_map_select_list(struct widget_instance *widget)
 {
@@ -2225,9 +2242,11 @@ static boolean xbox_map_select_list(struct widget_instance *widget)
 		!strcmp(tag_get_name(widget->definition_tag_index), XBOX_MAP_SELECT_LIST);
 }
 
-/* the list opened: all its maps again (another chooser's view let go of) */
-void ui_widget_port_xbox_map_search_reset(void)
+/* the list opened: all its maps again (another chooser's view let go of),
+or the campaign's levels alone */
+void ui_widget_port_xbox_map_search_reset(boolean campaign_only)
 {
+	xbox_map_search.campaign_only = campaign_only;
 	xbox_map_search.search[0] = 0;
 	xbox_map_search.keyboard = FALSE;
 #ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
@@ -2244,7 +2263,7 @@ void ui_widget_port_xbox_map_search_reset(void)
 		}
 	}
 #endif
-	ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
+	xbox_map_search_view(xbox_map_search.search);
 }
 
 /* Y and B on the list; TRUE when taken */
@@ -2269,7 +2288,7 @@ static boolean xbox_map_search_event(struct widget_instance *widget, struct even
 	if (event->data.button.index == _widget_event_b_button && xbox_map_search.search[0])
 	{
 		xbox_map_search.search[0] = 0;
-		ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, NULL);
+		xbox_map_search_view(NULL);
 		ui_play_audio_feedback_sound(_ui_audio_feedback_back);
 		return TRUE;
 	}
@@ -2297,18 +2316,19 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 				xbox_map_search.search[index] = character < 0x80 ? (char)character : '?';
 			}
 			xbox_map_search.search[index] = 0;
-			ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
-			if (!ui_map_list_count())
+			xbox_map_search_view(xbox_map_search.search);
+			if (!xbox_map_search_rows())
 			{
 				snprintf(xbox_map_search.search, sizeof(xbox_map_search.search), "%s", before);
-				ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
+				xbox_map_search_view(xbox_map_search.search);
 				ui_play_audio_feedback_sound(_ui_audio_feedback_flag_failure);
 			}
 		}
 	}
 	if (xbox_map_search.serial != ui_map_list_view_serial() && xbox_map_select_list(list_widget))
 	{
-		boolean with_campaign = list_widget->parameters.list.number_of_items > ui_map_list_count();
+		boolean with_campaign = xbox_map_search.campaign_only ||
+			list_widget->parameters.list.number_of_items > ui_map_list_count();
 
 		xbox_map_search.serial = ui_map_list_view_serial();
 		list_widget->parameters.list.list_items = ui_map_list_names();

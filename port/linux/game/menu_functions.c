@@ -3230,6 +3230,10 @@ boolean pc_menus_coop_first_take(void)
 	return first;
 }
 
+/* the game hosted from ONLINE CO-OP, until the Multiplayer menu is back:
+its Select Map lists the campaign's levels alone (#1736) */
+static boolean pc_menus_coop_host;
+
 boolean pc_menus_coop_online(void)
 {
 	/* (not on the original Xbox, which hosts no network co-op: Delta's
@@ -3238,11 +3242,19 @@ boolean pc_menus_coop_online(void)
 	boolean browser_screen_create_coop_game(void);
 
 	pc_menus_coop_first = TRUE;
+	pc_menus_coop_host = TRUE;
 	if (browser_screen_create_coop_game())
 		return TRUE;
 	pc_menus_coop_first = FALSE;
+	pc_menus_coop_host = FALSE;
 #endif
 	return campaign_fail();
+}
+
+/* the Multiplayer menu again, or another game hosted */
+void pc_menus_coop_host_end(void)
+{
+	pc_menus_coop_host = FALSE;
 }
 
 /* ---------- Controls Setup: the keyboard and mouse's controls
@@ -8740,6 +8752,12 @@ menus' map list has them (map_list_update) */
 boolean pc_menus_host_cooperative_shown(void)
 {
 	return pc_menus_chupathingy() && global_network_game_server_get() != NULL && !network_game_is_splitscreen_local();
+}
+
+/* whether it lists them alone: the game was hosted from ONLINE CO-OP */
+boolean pc_menus_host_cooperative_only(void)
+{
+	return pc_menus_coop_host && pc_menus_host_cooperative_shown();
 }
 
 /* a campaign level chosen there: the network co-op game set up at the

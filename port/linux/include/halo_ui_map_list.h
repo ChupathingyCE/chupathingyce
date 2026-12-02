@@ -59,6 +59,10 @@ enum
 map's package's ModInfo.json and CampaignInfo.json (its title, author and
 words), letters in any case */
 void ui_map_list_view_set(short source, short sort, char const *search);
+/* the view of the campaign's co-op levels alone, for ONLINE CO-OP's Select
+Map: they are the rows from the first (ui_map_list_count is 0), searched by
+name; the next ui_map_list_view_set lets it go */
+void ui_map_list_view_set_campaign(char const *search);
 /* whether the lists offer MCC maps now: not while hosting a network game */
 boolean ui_map_list_mcc_offered(void);
 /* changes with each new view or list, for a list widget to take its rows again */

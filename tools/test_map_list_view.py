@@ -3,7 +3,8 @@ view): which maps a view shows and in what order, with the list's own
 functions compiled against a small stand-in list, no maps or game needed.
 MCC maps are left out of the rows while a network game is hosted. The
 Workshop item the Delta Guide's PLAY hands over (mcc_maps_set_first_item)
-leads the rows, whatever the view."""
+leads the rows, whatever the view. ONLINE CO-OP's view lists the campaign's
+levels alone (#1736)."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -38,7 +39,7 @@ static char *ui_map_list_names_array[MAXIMUM_MAP_LIST];
 static long ui_map_list_count_value, ui_map_list_found_multiplayer, ui_map_list_found_campaign_end;
 static long ui_map_list_multiplayer_count, ui_map_list_campaign_end;
 #define ROW(row) (&ui_map_list[ui_map_list_view[row]])
-static struct { short source, sort; char search[48]; unsigned long serial;
+static struct { short source, sort; char search[48]; boolean campaign_only; unsigned long serial;
 	boolean present[NUMBER_OF_UI_MAP_LIST_SOURCES]; } view;
 static boolean hosting, view_mcc_offered;
 boolean ui_map_list_mcc_offered(void) { return !hosting; }
@@ -78,6 +79,14 @@ static void set(short source, short sort, char const *search)
 	view.source = source;
 	view.sort = sort;
 	snprintf(view.search, sizeof(view.search), "%s", search);
+	view.campaign_only = FALSE;
+	view_apply();
+}
+
+static void set_campaign(char const *search)
+{
+	set(_ui_map_list_source_all, _ui_map_list_sort_default, search);
+	view.campaign_only = TRUE;
 	view_apply();
 }
 
@@ -106,6 +115,15 @@ int main(void)
 	hosting = TRUE;
 	set(_ui_map_list_source_all, _ui_map_list_sort_default, "");
 	show("hosting");
+	set_campaign("");
+	show("coop");
+	printf("coop_names: %s %s\n", ui_map_list_names_array[0], ui_map_list_names_array[1]);
+	set_campaign("A1");
+	show("coop_search");
+	set_campaign("gulch");
+	show("coop_search_none");
+	set(_ui_map_list_source_all, _ui_map_list_sort_default, "");
+	show("coop_let_go");
 	hosting = FALSE;
 	ui_map_list_count_value = 0;
 	add("bloodgulch", _ui_map_list_source_xbox, 1);
@@ -182,6 +200,18 @@ def test_show_and_search_narrow_the_multiplayer_rows(output):
 
 def test_no_mcc_maps_while_hosting_a_network_game(output):
     assert rows(output, "hosting") == ["bloodgulch", "timberland", "Damnation", "|", "a10"]
+
+
+def test_online_coop_lists_the_campaign_levels_alone(output):
+    """#1736: ONLINE CO-OP's Select Map listed the multiplayer maps before the campaign's levels"""
+    # (the levels from the first row, no multiplayer rows before them)
+    assert rows(output, "coop") == ["|", "a10"]
+    assert rows(output, "coop_names")[0] == "a10"
+    # (searched by name)
+    assert rows(output, "coop_search") == ["|", "a10"]
+    assert rows(output, "coop_search_none") == []
+    # (the next view lets it go)
+    assert rows(output, "coop_let_go") == rows(output, "hosting")
 
 
 def test_the_item_play_handed_over_is_all_the_rows(output):

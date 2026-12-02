@@ -1456,6 +1456,8 @@ static struct
 {
 	short source, sort;
 	char search[48];
+	/* the campaign's co-op levels alone (ui_map_list_view_set_campaign) */
+	boolean campaign_only;
 	unsigned long serial;
 	boolean present[NUMBER_OF_UI_MAP_LIST_SOURCES];
 	long package_text_count;
@@ -1713,6 +1715,15 @@ static boolean view_campaign_row(struct ui_map_entry const *entry)
 {
 	if (entry->source == _ui_map_list_source_mcc && !ui_map_list_mcc_offered())
 		return FALSE;
+	/* (the campaign's levels alone are searched by name) */
+	if (view.campaign_only && view.search[0])
+	{
+		char name[DISPLAY_NAME_LENGTH * 2];
+
+		view_entry_name(entry, name, sizeof(name));
+		if (!view_contains(name, view.search) && !view_contains(entry->map_name, view.search))
+			return FALSE;
+	}
 	return !view_item_only || view_item_entry(entry);
 }
 
@@ -1731,7 +1742,8 @@ static void view_apply(void)
 	{
 		view.present[_ui_map_list_source_all] = TRUE;
 		view.present[ui_map_list[entry].source] = TRUE;
-		if (view_matches(&ui_map_list[entry]))
+		/* (none with the campaign's levels alone: they lead the rows) */
+		if (!view.campaign_only && view_matches(&ui_map_list[entry]))
 			ui_map_list_view[rows++] = (short)entry;
 	}
 	shown = rows;
@@ -1804,6 +1816,17 @@ void ui_map_list_view_set(
 	view.source = (short)PIN(source, 0, NUMBER_OF_UI_MAP_LIST_SOURCES - 1);
 	view.sort = (short)PIN(sort, 0, NUMBER_OF_UI_MAP_LIST_SORTS - 1);
 	snprintf(view.search, sizeof(view.search), "%s", search ? search : "");
+	view.campaign_only = FALSE;
+	view_apply();
+}
+
+void ui_map_list_view_set_campaign(
+	char const *search)
+{
+	view.source = _ui_map_list_source_all;
+	view.sort = _ui_map_list_sort_default;
+	snprintf(view.search, sizeof(view.search), "%s", search ? search : "");
+	view.campaign_only = TRUE;
 	view_apply();
 }
 

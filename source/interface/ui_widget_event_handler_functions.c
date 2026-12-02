@@ -951,6 +951,8 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 /* port: network co-op from the Chupathingy menus' Select Map
 (port/linux/game/menu_functions.c) */
 boolean pc_menus_host_cooperative_shown(void);
+boolean pc_menus_host_cooperative_only(void);
+void pc_menus_coop_host_end(void);
 boolean pc_menus_coop_first_take(void);
 boolean pc_menus_host_cooperative_choose(struct widget_instance *widget, char const *map_name,
 	boolean *widget_deleted);
@@ -1835,7 +1837,7 @@ long ui_map_list_lookup(
 
 	if (!map_name)
 		return NONE;
-	if (!ui_map_list_count())
+	if (!ui_map_list_count_all())
 		ui_map_list_refresh(event_handler_functions.multiplayer_levels);
 	row = ui_map_list_find(map_name);
 	if (row == NONE && strncmp(missing, map_name, sizeof(missing) - 1))
@@ -2220,6 +2222,8 @@ static boolean multiplayer_type_menu_initialize(
 	come back to */
 	network_game_cancel(widget, event, widget_deleted);
 	network_game_accept_remote_connections(FALSE);
+	/* (and ONLINE CO-OP's game is over: menu_functions.c) */
+	pc_menus_coop_host_end();
 #endif
 	/* port: and no co-op player's controller, which one player with one
 	gamepad gives back to the keyboard's (xinput_sdl.c's port_gamepad): its
@@ -3189,11 +3193,15 @@ static boolean multiplayer_level_list_initialize(
 
 #ifndef HALO_XBOX_CONSOLE
 	/* (all the maps, in the list's order: the Xbox menus' search starts
-	empty, ui_widget.c) */
+	empty, ui_widget.c; ONLINE CO-OP's, the campaign's levels alone) */
 	{
-		extern void ui_widget_port_xbox_map_search_reset(void);
+		extern void ui_widget_port_xbox_map_search_reset(boolean campaign_only);
+		boolean campaign_only = FALSE;
 
-		ui_widget_port_xbox_map_search_reset();
+#ifdef HALO_GAME_BROWSER
+		campaign_only = pc_menus_host_cooperative_only();
+#endif
+		ui_widget_port_xbox_map_search_reset(campaign_only);
 	}
 #endif
 	ui_map_list_refresh(event_handler_functions.multiplayer_levels);
@@ -6581,7 +6589,7 @@ short ui_widget_port_multiplayer_maps(
 #ifdef HALO_MAP_LIST
 	short level_count;
 
-	if (last_used || !ui_map_list_count())
+	if (last_used || !ui_map_list_count_all())
 		ui_map_list_refresh(event_handler_functions.multiplayer_levels);
 	level_count = (short)ui_map_list_count();
 	*names = (char const *const *)ui_map_list_names();
