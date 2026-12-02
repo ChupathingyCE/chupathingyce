@@ -2298,7 +2298,8 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 			}
 			xbox_map_search.search[index] = 0;
 			ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
-			if (!ui_map_list_count())
+			/* (a co-op game's list: its levels) */
+			if (!(ui_map_list_coop_only_shown() ? ui_map_list_count_with_campaign() : ui_map_list_count()))
 			{
 				snprintf(xbox_map_search.search, sizeof(xbox_map_search.search), "%s", before);
 				ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
