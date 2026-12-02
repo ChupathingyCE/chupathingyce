@@ -25,7 +25,7 @@ map, an OpenSauce map and an SPV3 one.
 | Stubbs | Any map played in Stubbs mode. |
 
 The log names each map's kinds as it loads: `map kind: b30: xbox`,
-`map kind: spv3a10: custom edition, opensauce, spv3`.
+`map kind: spv3a10@ce: custom edition, opensauce, spv3`.
 
 ## Who reads which
 
