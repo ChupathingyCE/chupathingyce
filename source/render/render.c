@@ -774,7 +774,13 @@ static boolean render_sky_late_enabled(
 
 	if (enabled < 0)
 	{
+		/* (the switch is the desktop's: a console has no environment) */
+#if !(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE))
 		char const *setting = getenv("HALO_SKY_LATE");
+#else
+		char const *setting = NULL;
+#endif
 
 		enabled = halo_d3d_sky_late_supported() && (!setting || atoi(setting) != 0);
 	}
