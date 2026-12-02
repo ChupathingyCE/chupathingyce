@@ -141,6 +141,7 @@ def test_classic_query(server, query):
     assert keys["teamplay"] == "1"
     assert keys["gamevariant"] == "Team Slayer"
     assert keys["fraglimit"] == "50"
+    assert keys["player_flags"] == "1128271876,2" and keys["game_flags"] == "26"
     assert keys["bridge"] == "chupathingy"
     assert keys["bridge_version"] == "0.0.0-test"
     assert keys["chimera"] == "optional"
@@ -282,3 +283,13 @@ def test_encipher_matches_capture():
     # (a challenge from the real master (Custom Edition's, 20 characters):
     # its last group short, zero-filled and written whole, no '=')
     assert challenge_response(b"xSG7Cm6qc0632b5a08fe") == b"7yDP+7El21rL4jMZbxpiOCJ9sZ4A"
+
+
+def test_rules_panel_flags_match_capture(harness):
+    # (Custom Edition 1.0.10's own server, its built-in Slayer, answered a
+    # status query with player_flags 1128271876,2 and game_flags 26)
+    out = subprocess.run([str(harness), "statusflags"], capture_output=True, text=True, check=True).stdout.split("\n")
+    assert out[0] == "1128271876,2 26"
+    first = int(out[1].split(",")[0])
+    # (friendly fire off clears bits 25 and 26; team balance sets bit 29)
+    assert first == (1128271876 & ~(3 << 25)) | (1 << 29)

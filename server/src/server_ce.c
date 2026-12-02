@@ -439,11 +439,11 @@ radar); objective indicator; odd man out; respawn growth, respawn time and
 suicide penalty (ticks); lives; health; score; weapons; each team's
 vehicles; vehicle respawn; friendly fire; its penalty (ticks); team
 balance; time limit (ticks) */
-static void settings_from_variant(
-	struct ce_game_settings *settings)
+static void settings_from(
+	struct ce_game_settings *settings,
+	struct game_variant const *variant,
+	struct game_variant_options const *options)
 {
-	struct game_variant const *variant = game_engine_get_variant();
-	struct game_variant_options const *options = game_variant_options_get();
 	struct universal_variant const *universal;
 	unsigned int flags;
 	char name[sizeof(settings->variant_name)];
@@ -508,6 +508,12 @@ static void settings_from_variant(
 		snprintf(settings->variant_name, sizeof(settings->variant_name), "%s", "Race");
 	else if (universal->teams)
 		snprintf(settings->variant_name, sizeof(settings->variant_name), "%s", "Team Slayer");
+}
+
+static void settings_from_variant(
+	struct ce_game_settings *settings)
+{
+	settings_from(settings, game_engine_get_variant(), game_variant_options_get());
 }
 
 /* a team as a Custom Edition client takes it (its team tables hold 16): in a
@@ -3028,6 +3034,22 @@ void server_ce_machine_dropped(
 	if (client->peer != NONE)
 		ce_transport_kick(client->peer, CE_REJECT_KICKED);
 	leave_client(client);
+}
+
+void server_ce_status_flags(
+	struct game_variant const *variant,
+	struct game_variant_options const *options,
+	char *player_flags,
+	int size,
+	unsigned long *game_flags)
+{
+	struct ce_game_settings settings;
+	unsigned int flags;
+
+	ce_game_settings_slayer(&settings);
+	settings_from(&settings, variant, options);
+	ce_status_flags(&settings, player_flags, size, &flags);
+	*game_flags = flags;
 }
 
 unsigned long server_ce_input_time(

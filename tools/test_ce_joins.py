@@ -733,7 +733,7 @@ def test_team_slayer():
     again as players come, go or change teams), and a second client told
     its own machine number, so it finds its player in that roster"""
     source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
-    variant = _function(source, "static void settings_from_variant")
+    variant = _function(source, "static void settings_from")
     assert "settings->universal[0] = universal->teams ? 1 : 0;" in variant
     assert "settings->universal[15] = (unsigned int)universal->score_to_win;" in variant
     assert "!engine_told(variant->game_engine_index)" in variant
@@ -776,7 +776,7 @@ def test_ctf_reaches_custom_edition():
     source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
     assert "engine == game_engine_slayer || engine == game_engine_ctf" in _function(source, "static boolean engine_told")
     assert "csmemcpy(settings->engine_variant, &variant->game_engine_variant," in _function(
-        source, "static void settings_from_variant")
+        source, "static void settings_from")
     assert "object->object.owner_team_index == NONE ? 0xffff" in _function(source, "static void put_object_start")
     assert "ce_payload_put_ctf_update(&payload" in _function(source, "static void send_scores")
     assert "ce_payload_put_unit_drop_weapon(reliable" in _function(source, "static void update_items")

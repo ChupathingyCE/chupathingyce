@@ -250,6 +250,11 @@ static int status_pairs(const struct gamespy_status *status, const char *gamever
 	PAIR_NUMBER("teamplay", status->teamplay ? 1 : 0);
 	PAIR_TEXT("gamevariant", status->gamevariant);
 	PAIR_NUMBER("fraglimit", status->fraglimit);
+	if (status->player_flags[0])
+	{
+		PAIR_TEXT("player_flags", status->player_flags);
+		PAIR_NUMBER("game_flags", status->game_flags);
+	}
 	/* what answers: a client that knows the key can tell this server from a
 	Custom Edition one */
 	PAIR_TEXT("bridge", "chupathingy");
