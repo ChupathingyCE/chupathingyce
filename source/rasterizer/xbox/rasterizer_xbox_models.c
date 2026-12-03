@@ -136,6 +136,7 @@ long rasterizer_frame_statistics_count_static_vertices(
 
 #include "needler_lighting.h" /* port: port/linux/game/needler_lighting.c */
 #include "ammo_counter_lighting.h" /* port: port/linux/game/ammo_counter_lighting.c */
+#include "opensauce_shader_extensions.h" /* port: port/linux/game/opensauce_shader_extensions.c */
 
 /* ---------- constants */
 
@@ -2397,6 +2398,9 @@ void _rasterizer_model_draw(
 
 				/* port: the Assault Rifle screen's draw brighter (Light effects) */
 				ammo_counter_lighting_draw_begin(shader, pixel_shader.rgb_outputs[7]);
+				/* port: an OpenSauce map's normal maps, specular maps and
+				specular lighting for this shader (bgfx) */
+				opensauce_shader_extensions_model_begin(shader);
 
 				IDirect3DDevice8_SetRenderState(
 					global_d3d_device,
@@ -2488,6 +2492,7 @@ void _rasterizer_model_draw(
 				}
 				/* port: the screen's output as it was, before the fog or the next material */
 				ammo_counter_lighting_draw_end();
+				opensauce_shader_extensions_model_end();
 			}
 
 			if (local_environment_fog_screen_flag)

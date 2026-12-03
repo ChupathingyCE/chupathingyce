@@ -64,13 +64,15 @@ enum
 	_slot_mcc_bump_attenuation,
 	_slot_hdr,
 	_slot_text_fields,
-	_slot_last = _slot_text_fields
+	_slot_opensauce_model,
+	_slot_opensauce_lightmap,
+	_slot_last = _slot_opensauce_lightmap
 };
 
 /* (a field added to nv2a_pixel_shader_key needs a slot here: the key's last
-field is text_fields, with no more than padding after it) */
+field is opensauce_lightmap, with no more than padding after it) */
 typedef char pixel_key_slots_assert[sizeof(struct nv2a_pixel_shader_key) -
-	offsetof(struct nv2a_pixel_shader_key, text_fields) <= sizeof(unsigned long) ? 1 : -1];
+	offsetof(struct nv2a_pixel_shader_key, opensauce_lightmap) <= sizeof(unsigned long) ? 1 : -1];
 
 static unsigned char *slot_byte(struct nv2a_pixel_shader_key *key, unsigned long slot)
 {
@@ -93,6 +95,8 @@ static unsigned char *slot_byte(struct nv2a_pixel_shader_key *key, unsigned long
 	case _slot_mcc_bump_attenuation: return &key->mcc_bump_attenuation;
 	case _slot_hdr: return &key->hdr;
 	case _slot_text_fields: return &key->text_fields;
+	case _slot_opensauce_model: return &key->opensauce_model;
+	case _slot_opensauce_lightmap: return &key->opensauce_lightmap;
 	}
 	return NULL;
 }

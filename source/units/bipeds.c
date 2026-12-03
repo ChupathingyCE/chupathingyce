@@ -277,6 +277,7 @@ symbols in this file:
 #include "structures/structure_bsp_definitions.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "mcc_script_effects.h" /* port: MCC campaign effects and host-owned possession */
 #include "mcc_movement.h" /* port: MCC weapon-authored movement penalties */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
@@ -4355,11 +4356,17 @@ boolean biped_update(
 	{
 		struct object_datum *parent = object_get(biped->object.parent_object_index);
 
-		if (parent->object.type==_object_type_vehicle)
+		/* port: OpenSauce lets bipeds have seats: on an OpenSauce map a
+		biped's rider is updated as a vehicle's, as OpenSauce has it
+		(port/linux/game/opensauce_units.c) */
+		if (parent->object.type==_object_type_vehicle || opensauce_units_rides_biped(biped_index))
 		{
-			struct unit_datum *vehicle = vehicle_get(biped->object.parent_object_index);
+			struct unit_datum *vehicle = parent->object.type==_object_type_vehicle ?
+				vehicle_get(biped->object.parent_object_index) : unit_get(biped->object.parent_object_index);
 
-			biped_vehicle_speech(biped_index);
+			/* (a vehicle's passengers' dialogue: a biped's riders have none) */
+			if (parent->object.type==_object_type_vehicle)
+				biped_vehicle_speech(biped_index);
 			if (TEST_FLAG(biped->unit.control_flags, _unit_control_action_bit))
 				unit_try_and_exit_seat(biped_index);
 
@@ -4544,6 +4551,10 @@ boolean biped_update(
 		biped_falling_danger(biped_index);
 		biped_check_discard(biped_index);
 	}
+
+	/* port: a seated player's melee from a seat that allows it, OpenSauce's
+	(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+	opensauce_units_biped_seated_melee(biped_index);
 
 	HALO_PERF_BEGIN(_halo_perf_bipeds_animation);
 	if (unit_update_animation(biped_index, &animation)==1)

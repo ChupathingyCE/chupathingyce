@@ -633,6 +633,9 @@ boolean cache_file_tags_are_ce(void);
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#endif
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -3651,6 +3654,31 @@ static boolean goal_matches_player(
 	return result;
 }
 
+#if HALO_MPBOTS
+/* port: the nav points a player is shown (goal_matches_player), up to
+maximum of them: where the multiplayer bots go (port/linux/game/mpbots.c): the
+flag to take or the base to bring it to, the hill, the ball, the race's
+next point. How many. */
+long game_engine_port_player_goals(
+	long player_index,
+	real_point3d *positions,
+	long maximum)
+{
+	struct player_datum *player = player_try_and_get(player_index);
+	long goal_index;
+	long count = 0;
+
+	if (!player)
+		return 0;
+	for (goal_index = 0; goal_index < (long)NUMBEROF(global_goal) && count < maximum; goal_index++)
+	{
+		if (goal_matches_player(player, player_index, goal_index))
+			positions[count++] = global_goal[goal_index].position;
+	}
+	return count;
+}
+#endif
+
 static boolean nearby_vehicle(
 	long player_index,
 	struct player_starting_location const *starting_location)
@@ -6308,6 +6336,17 @@ static void game_engine_report_game(
 	/* (a game everyone left, the dedicated server's to end: no report) */
 	if (count == 0)
 		return;
+#if HALO_MPBOTS
+	/* port: nor a game the multiplayer bots played in (port/linux/game/
+	mpbots.c): the game list keeps the scores of people */
+	if (mpbots_game_has_bots())
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("Game list: no report of the game (bots played in it)");
+		return;
+	}
+#endif
 	game_stats_game_extra(TRUE, extra, sizeof(extra));
 	browser_report_game(
 		teams,
