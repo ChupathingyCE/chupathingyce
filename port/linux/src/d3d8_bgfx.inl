@@ -5641,9 +5641,30 @@ static void bg_rd_hash_draw(const struct nv2a_pixel_shader_key *pixel_key, const
 	int stage, reg;
 
 	bg_rd_pixel_variant(pixel_key, &variant);
-	rd_pixel_variant_hash(&variant, variant_hash);
-	bg_rd_pipeline_key(state, stencil, back_stencil, variant_hash, &key);
-	bg_rd_draw_values(&record, vertex_count, indices ? index_count : 0);
+	/* (HALO_RD_HASH_FAULT, tools/test_rd_hash.py: one part lowered wrong on
+	purpose, which the rd_ hash must show and the draw hash must not) */
+	{
+		static int fault = -1;
+
+		if (fault < 0)
+		{
+			const char *name = getenv("HALO_RD_HASH_FAULT");
+
+			fault = !name ? 0 : !strcmp(name, "variant") ? 1 : !strcmp(name, "key") ? 2 : !strcmp(name, "record") ? 3 :
+				0;
+			if (fault)
+				platform_log("rd hash: lowering the %s wrong on purpose (HALO_RD_HASH_FAULT)", name);
+		}
+		if (fault == 1)
+			variant.texture_kind[0] ^= 1;
+		rd_pixel_variant_hash(&variant, variant_hash);
+		bg_rd_pipeline_key(state, stencil, back_stencil, variant_hash, &key);
+		bg_rd_draw_values(&record, vertex_count, indices ? index_count : 0);
+		if (fault == 2)
+			key.front_face ^= 3;
+		if (fault == 3)
+			record.samplers[0].lod_bias += 0.5f;
+	}
 	hash = draw_hash_bytes(hash, &key, sizeof(key));
 	hash = draw_hash_word(hash, vertex_shader ? vertex_shader->hash : 0);
 	hash = draw_hash_word(hash, fragment_shader ? fragment_shader->hash : 0);
