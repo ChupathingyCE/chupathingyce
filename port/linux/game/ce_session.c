@@ -86,6 +86,8 @@ static struct
 	struct ce_join_identity identity;
 	/* the game as ours, and whether it is up */
 	struct network_game game;
+	/* the game made from the settings (the map loads with it), and up */
+	boolean game_made;
 	boolean game_up;
 	boolean loaded_told;
 	/* what the server sent since the last summary in the log */
@@ -343,9 +345,12 @@ static void begin_game(void)
 	long index;
 
 	game_from_settings(&session.join.settings, session.join.machine);
+	/* (the game's own code asks for it while the map loads) */
+	session.game_made = TRUE;
 	game_connection_set(_game_connection_network_client);
 	if (!network_game_create_game_objects(&session.game))
 	{
+		session.game_made = FALSE;
 		say("Custom Edition server: this map can't be loaded here");
 		ce_session_leave();
 		return;
@@ -368,8 +373,10 @@ static void end_game(void)
 	if (session.game_up)
 	{
 		session.game_up = FALSE;
+		session.game_made = FALSE;
 		network_game_end_and_load_ui(&session.game);
 	}
+	session.game_made = FALSE;
 	game_connection_set(_game_connection_local);
 }
 
@@ -494,7 +501,7 @@ boolean ce_session_active(void)
 
 struct network_game *ce_session_game(void)
 {
-	return session.active && session.game_up ? &session.game : NULL;
+	return session.active && session.game_made ? &session.game : NULL;
 }
 
 void ce_session_console(char const *arguments)
