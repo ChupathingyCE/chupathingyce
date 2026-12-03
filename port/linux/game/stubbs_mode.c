@@ -323,6 +323,12 @@ enum
 	HALO_ANIMATION_SIZE = 0xB4,
 	STUBBS_ANIMATION_SIZE = 0xBC,
 	STUBBS_ANIMATION_INSERT_OFFSET = 0x38,
+	/* Halo's loop frame (a short at 0x2E) is, in Stubbs's, the number of
+	the animation's permutation, the N of its name's "&N" (every one of
+	a10's 793 animations: it is 0 on all the others, airborne ones too).
+	As a loop frame it made those loop and never end, a punch striking
+	on every lap; Stubbs's animations loop as Halo's with none */
+	HALO_ANIMATION_LOOP_FRAME_OFFSET = 0x2E,
 	/* a unit seat's weapons (0xBC, as Halo's): Halo's animations block (of
 	animation indices) is, in Stubbs, a block of 0x1C-byte sets, each with
 	such a block at 0x10 (reclaimer: animations_extended). The first set's
@@ -632,6 +638,7 @@ static long stubbs_animation_convert(unsigned char *base, unsigned long size, un
 			memmove(to + STUBBS_ANIMATION_INSERT_OFFSET,
 				from + STUBBS_ANIMATION_INSERT_OFFSET + STUBBS_ANIMATION_INSERT_SIZE,
 				HALO_ANIMATION_SIZE - STUBBS_ANIMATION_INSERT_OFFSET);
+			memset(to + HALO_ANIMATION_LOOP_FRAME_OFFSET, 0, 2);
 		}
 	}
 	if (!count || count > 0x1000)
