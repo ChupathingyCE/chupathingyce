@@ -634,6 +634,13 @@ static BOOL prep_wait_over(double now)
 by Metal or Vulkan as bgfx draws the frame) */
 #define PREP_PIPELINES_A_FRAME 96
 
+/* (qsort's: the parser zeroes each key before it fills it, so equal keys
+are equal bytes) */
+static int prep_pipeline_order(const void *a, const void *b)
+{
+	return memcmp(a, b, sizeof(struct xgpu_pipeline_key));
+}
+
 static void prep_pipelines_free(void)
 {
 	xgpu_pipeline_key_list_free(&prep.pipelines);
@@ -724,6 +731,7 @@ static void prep_frame(void)
 				prep.pipelines_made, prep.pipelines.count, prep_seconds() - prep.started);
 			prep.loading = FALSE;
 			prep_pipelines_free();
+			bg_pipelines_warmed();
 		}
 		return;
 	}
@@ -833,6 +841,19 @@ static void prep_begin(const char *map, BOOL loading)
 		fclose(file);
 	}
 #ifdef HALO_BGFX
+	/* (each once: the stock list's and the map's own may both have one) */
+	if (prep.pipelines.count > 1)
+	{
+		unsigned long index, kept = 0;
+
+		qsort(prep.pipelines.keys, prep.pipelines.count, sizeof(prep.pipelines.keys[0]), prep_pipeline_order);
+		for (index = 0; index < prep.pipelines.count; index++)
+		{
+			if (!kept || prep_pipeline_order(&prep.pipelines.keys[kept - 1], &prep.pipelines.keys[index]))
+				prep.pipelines.keys[kept++] = prep.pipelines.keys[index];
+		}
+		prep.pipelines.count = kept;
+	}
 	if (prep.pipelines.count)
 		prep.pipeline_done = calloc(prep.pipelines.count, 1);
 	if (!prep.pipeline_done)
