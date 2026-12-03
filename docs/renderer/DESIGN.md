@@ -549,6 +549,11 @@ A moved file no longer has the retail object's shape: its Direct3D 8 calls
 come through the backend's inline functions, not the retail build's
 out-of-line wrappers, so it drops out of retail object matching.
 
+**Paused 12-03**, at interface 1.9: groups 1 to 3 have moved, and in group
+4 the models and active camouflage; the shadows' move waits on a branch
+(`renderer-native-shadows`), and `models/models.c` (a static buffer read
+back on the CPU, which the interface has no form for yet) is next.
+
 The 29 files that call Direct3D 8 to draw, in the order they move. Leaf passes go
 first so the pattern gets proved, the dynamic geometry next, then the
 biggest passes, and resource creation last.
@@ -570,7 +575,13 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`,
    `interface/missing_maps_screen.c` (a console's screen for missing
    maps: it draws to the primary target and needs its size, which come
-   with the targets)
+   with the targets). When the targets move, the screen copies that the
+   moved files still make through `rasterizer_xbox.c`'s helpers (bind the
+   primary target as a texture, draw into the secondary, switch back)
+   become interface calls: end and resolve the pass, begin a new one
+   without loading, and resume the primary. The test case is
+   `rasterizer_active_camouflage_cache_primary_render_target`
+   (`rasterizer_xbox_active_camouflage.c`).
 8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources),
    `bink/bink_playback.c` (its frames are a texture where it is, over memory
    of its own: registering one, and where its Direct3D 8 header lives,
