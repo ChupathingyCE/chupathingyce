@@ -242,7 +242,7 @@ Software rendering is fine for looks and says nothing about frame time,
 which is measured on real GPUs before a platform's default changes.
 
 bgfx's shaders are compiled for each backend (`tools/bgfx_shader_check.py`)
-in `main`'s full build.
+in the nightly.
 
 `tools/picture_check.py` checks bgfx too: `--renderer bgfx
 --reference-renderer gl` compares the build drawing with bgfx against the

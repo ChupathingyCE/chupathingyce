@@ -3,9 +3,8 @@
 | Workflow | When | What |
 |---|---|---|
 | PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, and the 64-bit Linux server with its start checks. `ci-ok` sums them up |
-| Main build (`main-build.yml`) | every three hours, and by hand | starts Build on `main` when `main` has moved since its last full build |
-| Build (`build.yml`) | `main`'s full build; the nightly, test builds and releases (started by the release workflows); pushes to release branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
-| No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds, releases and `main`'s full build don't need a rerun by hand |
+| Build (`build.yml`) | the nightly, test builds and releases (started by the release workflows); pushes to release branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
+| No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
 | Fuzz (`fuzz.yml`) | every night, and by hand | fuzzes the host's parsers, the Steam readers and the map loader |
 | Server image (`server-image.yml`) | each release | pushes the server's container image |
 | board status (`board-status.yml`) | issue and pull request events | keeps the Roadmap board's Status in step, and labels a pull request's areas (`.github/labeler.yml`) when it is opened or reopened (not on later pushes) |
@@ -20,7 +19,9 @@ GitHub doesn't run a pull request's checks while it has merge conflicts: merge `
 
 ## main
 
-Pushes to `main` don't build. Every three hours, Main build checks whether `main` has moved since its last full build (a nightly, test build or release run that built `main`'s head counts; one of an older commit doesn't) and, if so, starts Build on `main`, release builds only. A newer full build cancels an older one still running, so `main` is built once for however many merges landed. To build `main` now: Actions, Main build, with force (or `gh workflow run main-build.yml -f force=true`). If `main`'s full build fails, the fix goes in as a new pull request. If it failed only because GitHub gave a job no runner (macOS's runners run short at busy hours), No runner runs those jobs again once.
+Pushes to `main` don't build. The nightly is `main`'s full build: ChupathingyCE/command starts Build on `main`'s head every night that `main` changed, and it builds every platform. A break on another platform shows up at the nightly at worst. When the nightly fails, someone looks into why, and the fix goes in as a new pull request. If it failed only because GitHub gave a job no runner (macOS's runners run short at busy hours), No runner runs those jobs again once.
+
+To build `main` sooner, start Build by hand on it: `gh workflow run build.yml --ref main -f debug=false`.
 
 A nightly, test build or release is built by its own Build run of that exact commit, with debug builds and symbols, and published only when every platform built and passed (ChupathingyCE/command checks each job).
 
@@ -40,7 +41,7 @@ A new test goes in only when it guards against a break that has really happened 
 ## Shared steps and caches
 
 - The steps the jobs share are composite actions in `.github/actions/`: the Linux toolchain (`apt`), the caches, the Windows toolchain, the server's start checks, the tests and the artifact uploads. Build takes them from its own commit, so a run that builds an older commit (a release branch's) still has them.
-- Compile caches (ccache) and downloads are saved only by `main`'s full build. Pull requests and other runs only restore them, so every run starts from `main`'s newest. After each full build of `main`, the `cache-prune` job deletes `main`'s older cache generations (never the newest) and anything pull requests left behind, which keeps the repository under GitHub's 10 GB cache limit. A nightly's, test build's or release's run restores no cache and saves none.
+- Compile caches (ccache) and downloads are saved by the nightly, at the end of each job that passed, and by a Build run by hand on `main`'s head. Pull requests and other runs only restore them, so every run starts from `main`'s newest. After a run that saved them, the `cache-prune` job deletes `main`'s older cache generations (never the newest) and anything pull requests left behind, which keeps the repository under GitHub's 10 GB cache limit. A nightly, test build or release restores no cache: what gets signed is built from a clean checkout.
 - The Linux jobs' Ubuntu packages (clang 22 from apt.llvm.org, the cross compilers, the test tools) are cached the same way, per runner image. With `main`'s cache a job installs them without downloading anything. Without it, apt downloads first, each try with a time limit, and a try that fails starts the next from another Ubuntu mirror. apt.llvm.org's key is checked against the one pinned in `.github/actions/apt/install.sh`.
 - Artifacts are kept for three days. A pull request's 32-bit Linux build and 64-bit Linux server can be downloaded from its run to test.
 - Tags don't build: releases and nightlies are built before they're tagged.

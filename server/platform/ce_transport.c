@@ -16,22 +16,9 @@ One UDP port carries everything, GameSpy Transport 2 style:
     count in the sequence: 01 and 02 are each side's 0, 03 and 04 their 1;
   - anything else from a connected client is an unreliable payload (one
     that would start FE FE is sent as FE FE FE FE ...).
-  - a challenge is 32 characters 0x21 to 0x7e with a parity rule; its
-    answer is worked from it and a fixed key, character by character,
-    except positions 0 and 13 (anything);
-  - the key agreement is Diffie-Hellman modulo 65537, base 3; the secret, as
-    16 big-endian bytes, is the key of a 32-round TEA (little-endian words)
-    over each payload in 8-byte blocks, a last partial block covered by
-    enciphering the last 8 bytes again, a payload under 8 bytes as it is.
-    A CRC32 (reflected, no final inversion; little-endian) ends each
-    payload before it is enciphered.
-
-A payload is a bit stream, least significant bit first: 11 bits of its
-length in bytes, then messages, each a bit 0 and a 16-bit header (4 bits
-of flags, 0xc, and the message's size with the header in bytes), then the
-message's bytes (a version byte, its fields, its type last), or a bit 1
-and the game's other stream (state and object updates; not read here).
-Fields are big-endian.
+The challenge and its answer, the key agreement, the cipher and the
+framing of game messages in a payload are the shared wire's
+(port/linux/src/ce_wire.c), which our client's side uses too.
 
 A connection goes: handshake, the server's new client challenge (type 4:
 the challenge and the map's name), the client's join request (type 14),
@@ -68,6 +55,9 @@ enum
 	TYPE_ACK = 0x64,
 	TYPE_CLOSED = 0x68,
 
+	/* a client's ping (its time), and the server's answer */
+	MESSAGE_CLIENT_PING = 1,
+	MESSAGE_SERVER_PONG = 3,
 	MESSAGE_NEW_CLIENT_CHALLENGE = 4,
 	MESSAGE_MACHINE_REJECTED = 6,
 	/* "the game is ending: hold up", Custom Edition's own server's answer
@@ -75,12 +65,10 @@ enum
 	MESSAGE_GAME_IS_ENDING_HOLDUP = 7,
 	MESSAGE_JOIN_GAME_REQUEST = 14,
 	MESSAGE_MAP_IS_PRECACHED = 21,
-	MESSAGE_VERSION = 1,
-	/* a game message's header flags */
-	MESSAGE_FLAGS = 0xc,
+	MESSAGE_VERSION = CE_MESSAGE_VERSION,
 
-	MODULUS = 65537,
-	GENERATOR = 3,
+	MODULUS = CE_MODULUS,
+	GENERATOR = CE_GENERATOR,
 
 	/* client updates kept for the game, at most (a client sends at most 64
 	before one is taken) */
@@ -94,6 +82,9 @@ enum
 	/* reliable messages not yet acknowledged, at most, and their resends */
 	OUTGOING = 8,
 	RESEND_MILLISECONDS = 1000,
+	/* pongs to one client, at most one this often (its pings come every
+	3 seconds) */
+	PONG_MILLISECONDS = 250,
 	/* a connection with nothing heard from it this long is dropped */
 	IDLE_MILLISECONDS = 30000,
 	/* and a refused one this long after the refusal */
@@ -117,7 +108,6 @@ enum
 	PEER_ACCEPTED,
 };
 
-static const char transport_key[] = "3b8dd8995f7c40a9a5c5b7dd5b481341";
 static const char join_protocol[] = "message in a bot";
 
 /* every public function holds it: the listing's thread and the game's both call in */
@@ -157,6 +147,9 @@ struct peer
 	int precached;
 	int loaded;
 	unsigned int keep_alive_time;
+	/* the last pong sent, and when */
+	int ponged;
+	unsigned int pong_time;
 	/* the round trip to the client (milliseconds, smoothed; -1: none yet),
 	from its acknowledgements of reliable messages sent once */
 	int round_trip;
@@ -204,19 +197,7 @@ static struct
 
 static unsigned int next_random(void)
 {
-	/* (xorshift; challenges and exponents need no more) */
-	unsigned int x = transport.random ? transport.random : 0x9e3779b9u;
-
-	x ^= x << 13;
-	x ^= x >> 17;
-	x ^= x << 5;
-	transport.random = x;
-	return x;
-}
-
-static unsigned char random_character(void)
-{
-	return (unsigned char)(next_random() % 93 + 0x21);
+	return ce_random(&transport.random);
 }
 
 static void say(const char *format, const char *a)
@@ -225,321 +206,18 @@ static void say(const char *format, const char *a)
 		transport.notice(format, a);
 }
 
-static unsigned int read_u16(const unsigned char *data)
-{
-	return ((unsigned int)data[0] << 8) | data[1];
-}
-
-static void write_u16(unsigned char *data, unsigned int value)
-{
-	data[0] = (unsigned char)(value >> 8);
-	data[1] = (unsigned char)value;
-}
-
-/* ---------- the challenge */
-
-int ce_challenge_valid(const unsigned char challenge[CE_CHALLENGE_SIZE])
-{
-	unsigned int first = challenge[0];
-	unsigned int parity = 0;
-	int index;
-
-	for (index = 1; index < CE_CHALLENGE_SIZE; index++)
-	{
-		unsigned int previous = challenge[index - 1];
-
-		parity ^= (((previous ^ first) ^ (unsigned int)index) & 1) ^ (previous < first ? 1 : 0) ^ (first < 0x4f ? 1 : 0);
-		if ((challenge[index] & 1) != parity)
-			return 0;
-	}
-	return 1;
-}
-
 static void new_challenge(unsigned char challenge[CE_CHALLENGE_SIZE])
 {
-	unsigned int parity = 0;
-	int index;
-
-	challenge[0] = random_character();
-	for (index = 1; index < CE_CHALLENGE_SIZE; index++)
-	{
-		unsigned int previous = challenge[index - 1];
-		unsigned char character = random_character();
-
-		parity ^= (((previous ^ challenge[0]) ^ (unsigned int)index) & 1) ^ (previous < challenge[0] ? 1 : 0) ^
-			(challenge[0] < 0x4f ? 1 : 0);
-		if ((character & 1) != parity)
-			character++;
-		challenge[index] = character;
-	}
+	ce_challenge_new(&transport.random, challenge);
 }
 
+/* (the shared wire's answer, its free characters from the transport's
+numbers) */
 void ce_challenge_response(const unsigned char challenge[CE_CHALLENGE_SIZE], unsigned char response[CE_CHALLENGE_SIZE])
 {
-	int key_length = (int)strlen(transport_key);
-	int valid = ce_challenge_valid(challenge);
-	int index;
-
-	for (index = 0; index < CE_CHALLENGE_SIZE; index++)
-	{
-		int earlier, picked, value;
-
-		if (!valid || index == 0 || index == 13)
-		{
-			response[index] = random_character();
-			continue;
-		}
-		earlier = (index == 1 || index == 14) ? challenge[index] : challenge[index - 1];
-		picked = (transport_key[(challenge[index] + index) % key_length] + challenge[index] * index) & 31;
-		value = challenge[picked] ^ transport_key[(earlier * index * 0x4647) % key_length];
-		if (value < 0)
-			value = -value;
-		response[index] = (unsigned char)(value % 93 + 0x21);
-	}
+	ce_challenge_answer(challenge, response, &transport.random);
 }
 
-int ce_response_matches(const unsigned char expected[CE_CHALLENGE_SIZE], const unsigned char response[CE_CHALLENGE_SIZE])
-{
-	int index;
-
-	for (index = 0; index < CE_CHALLENGE_SIZE; index++)
-	{
-		if (index != 0 && index != 13 && expected[index] != response[index])
-			return 0;
-	}
-	return 1;
-}
-
-/* ---------- the key and the cipher */
-
-unsigned int ce_power(unsigned int base, unsigned int exponent)
-{
-	unsigned long long result = 1;
-	unsigned long long square = base % MODULUS;
-
-	while (exponent)
-	{
-		if (exponent & 1)
-			result = result * square % MODULUS;
-		square = square * square % MODULUS;
-		exponent >>= 1;
-	}
-	return (unsigned int)result;
-}
-
-void ce_key_from_secret(unsigned int secret, unsigned int key[4])
-{
-	unsigned char bytes[16];
-	int index;
-
-	memset(bytes, 0, sizeof(bytes));
-	bytes[12] = (unsigned char)(secret >> 24);
-	bytes[13] = (unsigned char)(secret >> 16);
-	bytes[14] = (unsigned char)(secret >> 8);
-	bytes[15] = (unsigned char)secret;
-	for (index = 0; index < 4; index++)
-	{
-		key[index] = (unsigned int)bytes[index * 4] | ((unsigned int)bytes[index * 4 + 1] << 8) |
-			((unsigned int)bytes[index * 4 + 2] << 16) | ((unsigned int)bytes[index * 4 + 3] << 24);
-	}
-}
-
-static unsigned int read_u32_le(const unsigned char *data)
-{
-	return (unsigned int)data[0] | ((unsigned int)data[1] << 8) | ((unsigned int)data[2] << 16) |
-		((unsigned int)data[3] << 24);
-}
-
-static void write_u32_le(unsigned char *data, unsigned int value)
-{
-	data[0] = (unsigned char)value;
-	data[1] = (unsigned char)(value >> 8);
-	data[2] = (unsigned char)(value >> 16);
-	data[3] = (unsigned char)(value >> 24);
-}
-
-static void encipher_block(const unsigned int key[4], unsigned char *block)
-{
-	unsigned int v0 = read_u32_le(block), v1 = read_u32_le(block + 4);
-	unsigned int sum = 0;
-	int round;
-
-	for (round = 0; round < 32; round++)
-	{
-		sum += 0x9e3779b9u;
-		v0 += ((v1 << 4) + key[0]) ^ (v1 + sum) ^ ((v1 >> 5) + key[1]);
-		v1 += ((v0 << 4) + key[2]) ^ (v0 + sum) ^ ((v0 >> 5) + key[3]);
-	}
-	write_u32_le(block, v0);
-	write_u32_le(block + 4, v1);
-}
-
-static void decipher_block(const unsigned int key[4], unsigned char *block)
-{
-	unsigned int v0 = read_u32_le(block), v1 = read_u32_le(block + 4);
-	unsigned int sum = 0xc6ef3720u;
-	int round;
-
-	for (round = 0; round < 32; round++)
-	{
-		v1 -= ((v0 << 4) + key[2]) ^ (v0 + sum) ^ ((v0 >> 5) + key[3]);
-		v0 -= ((v1 << 4) + key[0]) ^ (v1 + sum) ^ ((v1 >> 5) + key[1]);
-		sum -= 0x9e3779b9u;
-	}
-	write_u32_le(block, v0);
-	write_u32_le(block + 4, v1);
-}
-
-unsigned int ce_crc32(const unsigned char *data, int length)
-{
-	unsigned int crc = 0xffffffffu;
-	int index, bit;
-
-	for (index = 0; index < length; index++)
-	{
-		crc ^= data[index];
-		for (bit = 0; bit < 8; bit++)
-			crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1)));
-	}
-	return crc;
-}
-
-int ce_seal(const unsigned int key[4], const unsigned char *payload, int length, unsigned char *out, int size)
-{
-	int total = length + 4;
-	int offset;
-
-	if (length < 0 || total > size)
-		return 0;
-	memcpy(out, payload, (size_t)length);
-	write_u32_le(out + length, ce_crc32(payload, length));
-	if (total >= 8)
-	{
-		for (offset = 0; offset + 8 <= total; offset += 8)
-			encipher_block(key, out + offset);
-		if (total % 8)
-			encipher_block(key, out + total - 8);
-	}
-	return total;
-}
-
-int ce_open(const unsigned int key[4], const unsigned char *data, int length, unsigned char *out, int size)
-{
-	int offset;
-
-	if (length < 4 || length > size)
-		return -1;
-	memcpy(out, data, (size_t)length);
-	if (length >= 8)
-	{
-		if (length % 8)
-			decipher_block(key, out + length - 8);
-		for (offset = 0; offset + 8 <= length; offset += 8)
-			decipher_block(key, out + offset);
-	}
-	if (read_u32_le(out + length - 4) != ce_crc32(out, length - 4))
-		return -1;
-	return length - 4;
-}
-
-/* ---------- the bit stream */
-
-struct bits
-{
-	unsigned char *data;
-	int size;
-	int position;
-};
-
-static int read_bits(struct bits *bits, int count, unsigned int *value)
-{
-	int index;
-
-	if (bits->position + count > bits->size * 8)
-		return 0;
-	*value = 0;
-	for (index = 0; index < count; index++, bits->position++)
-		*value |= (unsigned int)((bits->data[bits->position >> 3] >> (bits->position & 7)) & 1) << index;
-	return 1;
-}
-
-static int write_bits(struct bits *bits, int count, unsigned int value)
-{
-	int index;
-
-	if (bits->position + count > bits->size * 8)
-		return 0;
-	for (index = 0; index < count; index++, bits->position++)
-	{
-		unsigned char mask = (unsigned char)(1 << (bits->position & 7));
-
-		if ((value >> index) & 1)
-			bits->data[bits->position >> 3] |= mask;
-		else
-			bits->data[bits->position >> 3] &= (unsigned char)~mask;
-	}
-	return 1;
-}
-
-int ce_payload_messages(const unsigned char *payload, int length,
-	void (*visit)(void *context, const unsigned char *message, int message_length), void *context)
-{
-	struct bits bits;
-	unsigned int total, kind, header;
-	int count = 0;
-
-	bits.data = (unsigned char *)payload;
-	bits.size = length;
-	bits.position = 0;
-	if (!read_bits(&bits, 11, &total) || (int)total != length)
-		return -1;
-	while (bits.size * 8 - bits.position >= 17)
-	{
-		unsigned char message[CE_PACKET_SIZE];
-		int size, index;
-
-		read_bits(&bits, 1, &kind);
-		/* (the other stream runs to the payload's end) */
-		if (kind)
-			break;
-		read_bits(&bits, 16, &header);
-		size = (int)(header >> 4) - 2;
-		if (size < 2 || size > (int)sizeof(message) || bits.position + size * 8 > bits.size * 8)
-			return -1;
-		for (index = 0; index < size; index++)
-		{
-			unsigned int byte;
-
-			read_bits(&bits, 8, &byte);
-			message[index] = (unsigned char)byte;
-		}
-		if (visit)
-			visit(context, message, size);
-		count++;
-	}
-	return count;
-}
-
-int ce_payload_from_message(const unsigned char *message, int message_length, unsigned char *out, int size)
-{
-	struct bits bits;
-	int total_bits = 11 + 1 + 16 + message_length * 8;
-	int total = (total_bits + 7) / 8;
-	int index;
-
-	if (message_length < 2 || message_length + 2 > 0xfff || total > size || total > 0x7ff)
-		return 0;
-	memset(out, 0, (size_t)total);
-	bits.data = out;
-	bits.size = total;
-	bits.position = 0;
-	write_bits(&bits, 11, (unsigned int)total);
-	write_bits(&bits, 1, 0);
-	write_bits(&bits, 16, MESSAGE_FLAGS | ((unsigned int)(message_length + 2) << 4));
-	for (index = 0; index < message_length; index++)
-		write_bits(&bits, 8, message[index]);
-	return total;
-}
 
 /* ---------- messages */
 
@@ -587,7 +265,7 @@ static void wide_text(const unsigned char *data, int count, char *out)
 
 	for (index = 0; index < count; index++)
 	{
-		unsigned int character = read_u16(data + index * 2);
+		unsigned int character = ce_read_u16(data + index * 2);
 
 		if (!character)
 			break;
@@ -657,7 +335,7 @@ static void send_control(struct peer *peer, int type)
 	packet[2] = (unsigned char)type;
 	if (type == TYPE_ACK)
 	{
-		write_u16(packet + 3, peer->in_sequence);
+		ce_write_u16(packet + 3, peer->in_sequence);
 		send_raw(peer, packet, 5);
 	}
 	else
@@ -686,8 +364,8 @@ static int send_payload(struct peer *peer, const unsigned char *payload, int pay
 	slot->packet[0] = 0xfe;
 	slot->packet[1] = 0xfe;
 	slot->packet[2] = TYPE_DATA;
-	write_u16(slot->packet + 3, peer->out_sequence);
-	write_u16(slot->packet + 5, peer->in_sequence);
+	ce_write_u16(slot->packet + 3, peer->out_sequence);
+	ce_write_u16(slot->packet + 5, peer->in_sequence);
 	slot->length = 7 + sealed;
 	slot->sequence = peer->out_sequence;
 	slot->sent_time = now;
@@ -927,8 +605,8 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 	reply[0] = 0xfe;
 	reply[1] = 0xfe;
 	reply[2] = TYPE_SERVER_CHALLENGE;
-	write_u16(reply + 3, 0);
-	write_u16(reply + 5, peer->in_sequence);
+	ce_write_u16(reply + 3, 0);
+	ce_write_u16(reply + 5, peer->in_sequence);
 	ce_challenge_response(packet + 7, reply + 7);
 	memcpy(reply + 7 + CE_CHALLENGE_SIZE, peer->challenge, CE_CHALLENGE_SIZE);
 	peer->handshake_length = 7 + 2 * CE_CHALLENGE_SIZE;
@@ -974,7 +652,7 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 		forget(peer);
 		return;
 	}
-	version = read_u32_le(packet + 7 + CE_CHALLENGE_SIZE + 16);
+	version = ce_read_u32_le(packet + 7 + CE_CHALLENGE_SIZE + 16);
 	if (version != CE_CLIENT_VERSION)
 	{
 		say("ce: a Custom Edition client of another version was turned away%s", "");
@@ -1005,8 +683,8 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 	reply[0] = 0xfe;
 	reply[1] = 0xfe;
 	reply[2] = TYPE_ACCEPT;
-	write_u16(reply + 3, 1);
-	write_u16(reply + 5, peer->in_sequence);
+	ce_write_u16(reply + 3, 1);
+	ce_write_u16(reply + 5, peer->in_sequence);
 	reply[7 + 13] = (unsigned char)(server_value >> 16);
 	reply[7 + 14] = (unsigned char)(server_value >> 8);
 	reply[7 + 15] = (unsigned char)server_value;
@@ -1048,13 +726,77 @@ static int read_updates(struct peer *peer, const unsigned char *payload, int pay
 	return count;
 }
 
+/* a client's pings (message 1: its own time) in a payload, each answered
+at once with a pong (message 3: its time back and ours), unreliably, as
+Custom Edition's own server does, joined or not (it answers while it holds
+a client up too); its game shows the round trip. At most one a quarter
+second a client */
+struct pings
+{
+	unsigned int times[4];
+	int count;
+};
+
+static void ping_found(void *context, const unsigned char *message, int length)
+{
+	struct pings *pings = context;
+
+	if (length == 6 && message[0] == MESSAGE_VERSION && message[5] == MESSAGE_CLIENT_PING &&
+		pings->count < (int)(sizeof(pings->times) / sizeof(pings->times[0])))
+	{
+		pings->times[pings->count++] = ((unsigned int)message[1] << 24) | ((unsigned int)message[2] << 16) |
+			((unsigned int)message[3] << 8) | message[4];
+	}
+}
+
+static void answer_pings(struct peer *peer, const unsigned char *payload, int payload_length, unsigned int now)
+{
+	struct pings pings;
+	unsigned char pong[10], out[32];
+
+	pings.count = 0;
+	ce_payload_messages(payload, payload_length, ping_found, &pings);
+	if (!pings.count || (peer->ponged && now - peer->pong_time < PONG_MILLISECONDS))
+		return;
+	peer->ponged = 1;
+	peer->pong_time = now;
+	pong[0] = MESSAGE_VERSION;
+	pong[1] = (unsigned char)(pings.times[0] >> 24);
+	pong[2] = (unsigned char)(pings.times[0] >> 16);
+	pong[3] = (unsigned char)(pings.times[0] >> 8);
+	pong[4] = (unsigned char)pings.times[0];
+	pong[5] = (unsigned char)(now >> 24);
+	pong[6] = (unsigned char)(now >> 16);
+	pong[7] = (unsigned char)(now >> 8);
+	pong[8] = (unsigned char)now;
+	pong[9] = MESSAGE_SERVER_PONG;
+	send_unreliable(peer, out, ce_payload_from_message(pong, sizeof(pong), out, sizeof(out)));
+}
+
+/* an unreliable payload from a client with a key (its updates once in the
+game, its pings at any time) */
+static void unreliable_payload(struct peer *peer, const unsigned char *data, int length, unsigned int now)
+{
+	unsigned char payload[CE_PACKET_SIZE];
+	int payload_length;
+
+	if (peer->state == PEER_CHALLENGED || peer->state == PEER_FREE)
+		return;
+	payload_length = ce_open(peer->key, data, length, payload, sizeof(payload));
+	if (payload_length <= 0)
+		return;
+	answer_pings(peer, payload, payload_length, now);
+	if (peer->state == PEER_ACCEPTED)
+		peer->updates += read_updates(peer, payload, payload_length);
+}
+
 static void reliable_data(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
 {
 	unsigned char payload[CE_PACKET_SIZE];
-	unsigned int sequence = read_u16(packet + 3);
+	unsigned int sequence = ce_read_u16(packet + 3);
 	int payload_length;
 
-	acknowledged(peer, read_u16(packet + 5), now);
+	acknowledged(peer, ce_read_u16(packet + 5), now);
 	if (sequence != peer->in_sequence)
 	{
 		/* (one already had, or one too early: the client sends it again) */
@@ -1137,16 +879,8 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 			peer = find_peer(from);
 			if (peer)
 			{
-				unsigned char payload[CE_PACKET_SIZE];
-				int payload_length;
-
 				peer->heard_time = now_milliseconds;
-				if (peer->state == PEER_ACCEPTED)
-				{
-					payload_length = ce_open(peer->key, packet + 2, length - 2, payload, sizeof(payload));
-					if (payload_length > 0)
-						peer->updates += read_updates(peer, payload, payload_length);
-				}
+				unreliable_payload(peer, packet + 2, length - 2, now_milliseconds);
 			}
 			return peer != NULL;
 		}
@@ -1171,7 +905,7 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 			break;
 		case TYPE_ACK:
 			if (length >= 5)
-				acknowledged(peer, read_u16(packet + 3), now_milliseconds);
+				acknowledged(peer, ce_read_u16(packet + 3), now_milliseconds);
 			break;
 		case TYPE_CLOSED:
 			forget(peer);
@@ -1183,16 +917,8 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 	peer = find_peer(from);
 	if (peer)
 	{
-		unsigned char payload[CE_PACKET_SIZE];
-		int payload_length;
-
 		peer->heard_time = now_milliseconds;
-		if (peer->state == PEER_ACCEPTED)
-		{
-			payload_length = ce_open(peer->key, packet, length, payload, sizeof(payload));
-			if (payload_length > 0)
-				peer->updates += read_updates(peer, payload, payload_length);
-		}
+		unreliable_payload(peer, packet, length, now_milliseconds);
 		return 1;
 	}
 	return 0;
