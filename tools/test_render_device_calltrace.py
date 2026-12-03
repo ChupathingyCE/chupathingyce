@@ -99,7 +99,7 @@ class Tree:
         line = run(["ninja", "-t", "commands", f"{self.build}/obj/{path[:-2]}.o"]).stdout.strip().split("\n")[-1]
         words = shlex.split(line)
         # (past a launcher, ccache, to the compiler)
-        while words and not Path(words[0]).name.startswith(("clang", "gcc", "cc")):
+        while words and Path(words[0]).name in ("ccache", "sccache", "distcc"):
             words = words[1:]
         words = words[1:]
         kept, skip, source = [], 0, None
