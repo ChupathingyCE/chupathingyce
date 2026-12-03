@@ -200,7 +200,8 @@ static void reset(int loss_percent, int accept)
 	memset(&identity, 0, sizeof(identity));
 	snprintf(identity.name, sizeof(identity.name), "Chupa");
 	ce_join_new_key(random, identity.key);
-	ce_join_start(&join, &identity, client_send, map_checksum, on_event, NULL, NULL, 42u + (unsigned int)loss_percent, now);
+	CHECK(ce_join_start(&join, &identity, client_send, map_checksum, on_event, NULL, NULL, 42u + (unsigned int)loss_percent,
+		now));
 }
 
 static int run_until(int state, int ticks)
@@ -227,11 +228,12 @@ static int from_hex(const char *hex, unsigned char *out, int size)
 static void test_answer_and_request_match_capture(void)
 {
 	/* (our capture of the 1.0.10 client's join: bloodgulch, challenge
-	"pcrhxfj", its request; the key field and name are its own) */
+	"pcrhxfj", its request, with its CD key field (number, nonce,
+	digest) replaced by made-up digits) */
 	static const char captured[] =
-		"016d65737361676520696e206120626f740000000000000000000000000000000000003562663339306337323432336161663064653066"
-		"616532616534313836366636373863623661633365656262353061363834623035373464333939656432313963376161643166320001"
-		"000000000000000000000000000000000000000000000000ffffffff0000ffff1328905c0e";
+		"016d65737361676520696e206120626f740000000000000000000000000000000000003031323334353637383961626364656630313233"
+		"34353637383961626364656631323334616263646665646362613938373635343332313066656463626139383736353433323130000100"
+		"0000000000000000000000000000000000000000000000ffffffff0000ffff1328905c0e";
 	unsigned char real[146], ours[146];
 	struct ce_join_identity identity;
 	int index;
@@ -240,7 +242,7 @@ static void test_answer_and_request_match_capture(void)
 	CHECK(from_hex(captured, real, sizeof(real)) == 146);
 	memset(&identity, 0, sizeof(identity));
 	memcpy(identity.key, real + 35, 32);
-	CHECK(ce_join_request(&identity, 0x1328905cu, 0x78cb6ac3u, "pcrhxfj", ours) == 146);
+	CHECK(ce_join_request(&identity, 0x1328905cu, 0x1234abcdu, "pcrhxfj", ours) == 146);
 	/* (all but the digest: the nonce, our number, the layout around them) */
 	CHECK(!memcmp(ours, real, 35 + 40));
 	CHECK(!memcmp(ours + 107, real + 107, 146 - 107));
@@ -388,6 +390,52 @@ static void test_map_checksum_bounds(void)
 	CHECK(ce_map_checksum_memory(map, sizeof(map), &checksum) == CE_MAP_CHECKSUM_NONE);
 	CHECK(ce_map_checksum_memory(map, 100, &checksum) == CE_MAP_CHECKSUM_NONE);
 	CHECK(ce_map_crc32(0, (const unsigned char *)"123456789", 9) == 0xcbf43926u);
+}
+
+static void put32(unsigned char *at, unsigned int value)
+{
+	at[0] = (unsigned char)value;
+	at[1] = (unsigned char)(value >> 8);
+	at[2] = (unsigned char)(value >> 16);
+	at[3] = (unsigned char)(value >> 24);
+}
+
+static void test_map_checksum_parts(void)
+{
+	static unsigned char map[8192];
+	unsigned int checksum, index;
+	const unsigned int tag_data = 4096, address = 0x40440000u;
+
+	/* (a small map of our own: tag data, one scenario tag, one BSP) */
+	memset(map, 0, sizeof(map));
+	memcpy(map, "daeh", 4);
+	put32(map + 4, 609);
+	put32(map + 16, tag_data);
+	put32(map + 20, 4096);
+	put32(map + 0x64, 0x12345678u);
+	put32(map + tag_data, address + 64);
+	put32(map + tag_data + 4, 0xe1740000u);
+	put32(map + tag_data + 12, 1);
+	put32(map + tag_data + 20, 2048);
+	put32(map + tag_data + 32, 512);
+	put32(map + tag_data + 64 + 12, 0xe1740000u);
+	put32(map + tag_data + 64 + 20, address + 256);
+	put32(map + tag_data + 256 + 0x5a4, 1);
+	put32(map + tag_data + 256 + 0x5a8, address + 2048 + 0x700);
+	put32(map + tag_data + 2048 + 0x700, 2560);
+	put32(map + tag_data + 2048 + 0x704, 512);
+	CHECK(ce_map_checksum_memory(map, sizeof(map), &checksum) == CE_MAP_CHECKSUM_COMPUTED);
+	CHECK(checksum == ~ce_map_crc32(ce_map_crc32(ce_map_crc32(0, map + 2560, 512), map + 2048, 512), map + tag_data, 4096));
+	/* (a BSP list naming the whole file again and again: not followed past
+	the file's size, its header's number taken) */
+	put32(map + tag_data + 256 + 0x5a4, 64);
+	for (index = 0; index < 64; index++)
+	{
+		put32(map + tag_data + 1800 + index * 32, 0);
+		put32(map + tag_data + 1800 + index * 32 + 4, sizeof(map));
+	}
+	put32(map + tag_data + 256 + 0x5a8, address + 1800);
+	CHECK(ce_map_checksum_memory(map, sizeof(map), &checksum) == CE_MAP_CHECKSUM_HEADER && checksum == 0x12345678u);
 }
 
 /* ---------- joins */
@@ -546,6 +594,45 @@ static void test_reconnect(void)
 	CHECK(connections == 2 && events[CE_JOIN_EVENT_BEGIN] == 2);
 }
 
+static void test_bad_keys(void)
+{
+	static const char *const keys[] = {
+		"00000000000000000000000000000000", "0123456789ABCDEF0123456789abcdef", "0123456789abcdef0123456789abcde",
+		"0123456789abcdef0123456789abcdeg", "",
+	};
+	struct ce_join_identity identity;
+	unsigned int index;
+
+	for (index = 0; index < sizeof(keys) / sizeof(keys[0]); index++)
+	{
+		memset(&identity, 0, sizeof(identity));
+		snprintf(identity.key, sizeof(identity.key), "%s", keys[index]);
+		to_server.count = 0;
+		CHECK(!ce_join_start(&join, &identity, client_send, map_checksum, on_event, NULL, NULL, 1, now));
+		CHECK(join.state == CE_JOIN_ENDED && join.ended_reason == CE_JOIN_BAD_KEY && to_server.count == 0);
+	}
+}
+
+static void test_unsafe_map_names(void)
+{
+	static const char *const names[] = { "../bloodgulch", ".bloodgulch", "blood..gulch", "c:bloodgulch", "blood gulch",
+		"maps/bloodgulch", "maps\\bloodgulch" };
+	unsigned int index;
+
+	for (index = 0; index < sizeof(names) / sizeof(names[0]); index++)
+	{
+		reset(0, 1);
+		ce_transport_set_game("test", names[index], 16);
+		CHECK(run_until(CE_JOIN_ENDED, 300));
+		CHECK(join.ended_reason == CE_JOIN_NO_MAP && events[CE_JOIN_EVENT_MAP] == 0);
+	}
+	/* (a dot inside is a name's own) */
+	reset(0, 1);
+	ce_transport_set_game("test", "blood.gulch_2-b", 16);
+	CHECK(run_until(CE_JOIN_ENDED, 300));
+	CHECK(join.ended_reason == CE_JOIN_NO_MAP && !strcmp(join.map, "blood.gulch_2-b") && events[CE_JOIN_EVENT_MAP] == 1);
+}
+
 static void test_no_server(void)
 {
 	reset(0, 1);
@@ -565,6 +652,9 @@ int main(void)
 	test_answer_and_request_match_capture();
 	test_reader_reads_captured_settings();
 	test_map_checksum_bounds();
+	test_map_checksum_parts();
+	test_bad_keys();
+	test_unsafe_map_names();
 	test_join(0);
 	test_join(20);
 	test_refused();
