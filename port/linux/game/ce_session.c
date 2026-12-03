@@ -129,7 +129,7 @@ static struct
 	boolean replay_due;
 	/* counts, for the log: updates sent, replays run, their ticks, and
 	corrections not run (by why) */
-	long updates_sent, replays_run, replay_ticks, replays_refused[CE_REPLAY_NONE + 1], vehicle_corrections;
+	long updates_sent, updates_firing, replays_run, replay_ticks, replays_refused[CE_REPLAY_NONE + 1], vehicle_corrections;
 	/* where the server first had our player, and the farthest it has had
 	it from there since (it moves us from our input alone); and the server's
 	word on our weapons' rounds, the first few */
@@ -459,6 +459,8 @@ static void input_send(long unit_index)
 		session.have_next_state ? &session.next_state : NULL,
 		session.have_next_state ? (int)sizeof(session.next_state) : 0);
 	session.updates_sent++;
+	if (session.input.action.control_flags & FLAG(_unit_control_weapon_primary_trigger_bit))
+		session.updates_firing++;
 	/* (the next update starts from here) */
 	session.have_next_state = unit_index != NONE && ce_replay_snapshot(unit_index, &session.next_state);
 }
@@ -890,9 +892,9 @@ void ce_session_update(void)
 			char objects[256];
 
 			ce_objects_summary(objects, (int)sizeof(objects));
-			platform_log("%s; %s; input %ld sent, %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
+			platform_log("%s; %s; input %ld sent (%ld firing), %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
 				"%ld vehicle, not run %ld/%ld/%ld; the server moved us %.1f at most", line, objects,
-				session.updates_sent, ce_input_untaken(&session.input), session.correction.replays,
+				session.updates_sent, session.updates_firing, ce_input_untaken(&session.input), session.correction.replays,
 				session.correction.ignored, session.replays_run, session.replay_ticks, session.vehicle_corrections,
 				session.replays_refused[CE_REPLAY_NOT_ON_FOOT], session.replays_refused[CE_REPLAY_NO_STATE],
 				session.replays_refused[CE_REPLAY_TOO_LONG], session.farthest);
