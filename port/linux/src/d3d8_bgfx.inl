@@ -660,6 +660,10 @@ static struct
 	BOOL hdr_probe_pending;
 	int hdr_probes_black, hdr_probe_frames;
 	BOOL hdr_probe_done, tone_map_refused, wide_msaa_refused;
+	/* the check's steps after a black 3D view (bg_hdr_probe_read): HDR's
+	back buffer drawn without multisampling, then HDR off, for the start */
+	int hdr_black_step;
+	BOOL hdr_msaa_black, hdr_float_black;
 	bgfx_texture_handle_t sdr_copy;
 	bgfx_frame_buffer_handle_t sdr_copy_framebuffer;
 	unsigned long sdr_copy_width, sdr_copy_height;
@@ -2949,6 +2953,9 @@ static int bg_screen_samples(void)
 		said = TRUE;
 		return 0;
 	}
+	/* (nor where the HDR check saw the 3D view black with it: bg_hdr_probe_read) */
+	if (hdr.active && bg.wide_targets && bg.hdr_msaa_black)
+		return 0;
 	samples = anti_aliasing_values[anti_aliasing_value].samples;
 	caps = bgfx_get_caps();
 	/* (the most samples up to the setting's that both the color and the
@@ -6469,7 +6476,7 @@ static void bg_output_encoding_set(void)
 
 static BOOL bg_hdr_targets(void)
 {
-	return bg.wide_targets;
+	return bg.wide_targets && !bg.hdr_float_black;
 }
 
 /* a window's 3D view (the game's x0, y0 to x1, y1 on the screen) in the
@@ -6504,18 +6511,38 @@ and after it (from the back buffer, before the HUD), and the log says
 which was black. A picture that the tone mapping turned black is drawn
 without it for the rest of the start (bg.tone_map_refused): the curve only
 rolls off what is past white, so the view is then as drawn, its highlights
-clipped. A view black before the tone mapping is the scene's own, and is
-only logged. Every BG_HDR_PROBE_FRAMES tone-mapped frames, at most
-BG_HDR_PROBE_TRIES times */
+clipped. A view black before the tone mapping in BG_HDR_PROBE_TRIES checks
+is the scene's own (the black world on Direct3D 11 with HDR, on an Intel
+Arc and an AMD RX 9070 XT, both multisampled, where Vulkan on the same PC
+drew it): the view is then drawn without multisampling while HDR is on
+(bg_screen_samples), and checked BG_HDR_STEP_TRIES more times; still black,
+HDR is off for the rest of the start. The log says which step drew it, so
+that a player sees the world either way and the next log says what was at
+fault. Every BG_HDR_PROBE_FRAMES tone-mapped frames, never on the main
+menu (its view's middle is space, black by itself) */
 #define BG_HDR_PROBE_FRAMES 120
 #define BG_HDR_PROBE_TRIES 10
+#define BG_HDR_STEP_TRIES 3
+
+/* whether the map drawn now is the main menu's (ui) */
+static BOOL bg_hdr_probe_menu(void)
+{
+	const char *name = bg_jobs.map, *slash;
+
+	for (slash = name; *slash; slash++)
+	{
+		if (*slash == '\\' || *slash == '/')
+			name = slash + 1;
+	}
+	return strcmp(name, "ui") == 0;
+}
 
 static BOOL bg_hdr_probe_due(const unsigned short rect[4])
 {
 	int index;
 
-	if (bg.hdr_probe_done || bg.hdr_probe_pending || !bg_map_seen || rect[2] < BG_HDR_PROBE_SIZE ||
-		rect[3] < BG_HDR_PROBE_SIZE || ++bg.hdr_probe_frames % BG_HDR_PROBE_FRAMES != 0)
+	if (bg.hdr_probe_done || bg.hdr_probe_pending || !bg_map_seen || bg_hdr_probe_menu() ||
+		rect[2] < BG_HDR_PROBE_SIZE || rect[3] < BG_HDR_PROBE_SIZE || ++bg.hdr_probe_frames % BG_HDR_PROBE_FRAMES != 0)
 		return FALSE;
 	for (index = 0; index < 2; index++)
 	{
@@ -6597,25 +6624,55 @@ static void bg_hdr_probe_read(void)
 	bg.hdr_probe_pending = FALSE;
 	bg_hdr_probe_measure(bg.hdr_probe_pixels[0], before, &before_brightest, &before_not_finite);
 	bg_hdr_probe_measure(bg.hdr_probe_pixels[1], after, &after_brightest, &after_not_finite);
+	/* (HALO_BGFX_TEST_HDR_BLACK: the view taken as black, "msaa" while
+	multisampled and "always", a test of the steps below) */
+	{
+		const char *test = getenv("HALO_BGFX_TEST_HDR_BLACK");
+
+		if (test && (strcmp(test, "always") == 0 || (strcmp(test, "msaa") == 0 && !bg.hdr_msaa_black)))
+		{
+			before[0] = before[1] = before[2] = before_brightest = 0.0f;
+			before_not_finite = 0;
+		}
+	}
 	if (before_brightest > 0.02f || before_not_finite)
 	{
 		BOOL black = after_brightest < 0.002f;
 
 		bg.hdr_probe_done = TRUE;
 		platform_log("bgfx: HDR check: the 3D view's middle is %.3f %.3f %.3f before tone mapping (%d channels not a "
-			"number) and %.3f %.3f %.3f after (%d)%s", before[0], before[1], before[2], before_not_finite, after[0],
+			"number) and %.3f %.3f %.3f after (%d)%s%s", before[0], before[1], before[2], before_not_finite, after[0],
 			after[1], after[2], after_not_finite,
-			black ? ": the tone mapping turned it black, so it is left out for this start" : "");
+			black ? ": the tone mapping turned it black, so it is left out for this start" : "",
+			bg.hdr_msaa_black ? "; drawn without multisampling, which it was black with: kept so for this start" : "");
 		if (black)
 			bg.tone_map_refused = TRUE;
 		return;
 	}
-	if (++bg.hdr_probes_black >= BG_HDR_PROBE_TRIES)
+	if (++bg.hdr_probes_black < (bg.hdr_black_step ? BG_HDR_STEP_TRIES : BG_HDR_PROBE_TRIES))
+		return;
+	bg.hdr_probes_black = 0;
+	bg.hdr_probe_frames = 0;
+	if (!bg.hdr_black_step++)
 	{
-		bg.hdr_probe_done = TRUE;
+		int samples = bg_screen_samples();
+
 		platform_log("bgfx: HDR check: the 3D view's middle was black before tone mapping in %d checks (%.3f %.3f %.3f "
-			"the last): the scene itself draws black", BG_HDR_PROBE_TRIES, before[0], before[1], before[2]);
+			"the last): the scene itself draws black%s", BG_HDR_PROBE_TRIES, before[0], before[1], before[2],
+			samples > 1 ? ", so HDR's back buffer is drawn without multisampling for this start" : "");
+		if (samples > 1)
+		{
+			bg.hdr_msaa_black = TRUE;
+			return;
+		}
 	}
+	bg.hdr_probe_done = TRUE;
+	bg.hdr_float_black = TRUE;
+	/* (d3d8_gl.c's hdr_read reads the settings again, and finds no HDR
+	targets: bg_hdr_targets) */
+	hdr.read_at = (unsigned long)-1;
+	platform_log("bgfx: HDR check: the 3D view drew black%s with HDR's RGBA16F back buffer, so HDR is off for this "
+		"start", bg.hdr_msaa_black ? " without multisampling too" : "");
 }
 
 /* display.hdr's tone mapping over a window's 3D view (the game's x0, y0 to
