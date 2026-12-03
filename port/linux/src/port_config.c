@@ -6574,6 +6574,8 @@ int config_set(const char *name, const char *value)
 ("true", "60", "1.5", "all"): its line there is changed (or added, or the
 line at its default taken out of its comment, now that the player chose
 it), the rest of the file kept as it is */
+void (*config_renderer_written)(void);
+
 int config_write(const char *name, const char *value)
 {
 	const char *dot = strchr(name, '.');
@@ -6657,6 +6659,10 @@ int config_write(const char *name, const char *value)
 	free(changed);
 	free(text);
 	free(string_line);
+	/* (any pick on the RENDERER row, OpenGL's included, gives every bgfx
+	backend another try: game issue #2206) */
+	if (succeeded && config_renderer_written && !strcmp(name, "display.renderer"))
+		config_renderer_written();
 	return succeeded;
 }
 
@@ -7207,6 +7213,9 @@ int config_reset(const char *name)
 	pthread_mutex_unlock(&config_lock);
 	free(changed);
 	free(text);
+	/* (the RENDERER row reset to its default: config_write's) */
+	if (config_renderer_written && !strcmp(name, "display.renderer"))
+		config_renderer_written();
 	return succeeded;
 }
 

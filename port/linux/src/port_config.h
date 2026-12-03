@@ -28,6 +28,9 @@ const char *config_string(const char *name);
 /* sets a setting from its value as text ("true", "60", "1.5", "all"), and
 writes it into config.toml (only its line changes); 1 on success */
 int config_write(const char *name, const char *value);
+/* called after display.renderer is written, whatever its value (the game's
+renderer record, sdl_platform.c); NULL in builds without one */
+extern void (*config_renderer_written)(void);
 int config_write_boolean(const char *name, int value);
 /* sets a setting for this run only, as its environment variable does
 (config.toml is not changed); 1 on success */
