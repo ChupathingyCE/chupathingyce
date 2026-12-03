@@ -7,7 +7,8 @@ ce_map_checksum.c), its player's updates (ce_input.c) and corrections
 made-up clock with packets lost on the way (port/linux/tests/
 ce_client_test.c, ce_join_test.c, ce_input_test.c,
 ce_correction_test.c, the game settings' clean-up in ce_settings_test.c, and the object and
-player deltas as read in ce_objects_read_test.c); and the payload reader against its oracle
+player deltas as read in ce_objects_read_test.c, and the server's word on
+the game in ce_game_state_test.c); and the payload reader against its oracle
 (tools/ce_delta_oracle.py). Nothing goes on a network.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
@@ -35,6 +36,8 @@ TESTS = {
     "ce_settings_test": [ROOT / "port" / "linux" / "tests" / "ce_settings_test.c", SRC / "ce_settings.c"],
     "ce_objects_read_test": [ROOT / "port" / "linux" / "tests" / "ce_objects_read_test.c", SRC / "ce_objects_read.c",
                              SRC / "ce_reader.c", SRC / "ce_deltas.c"],
+    "ce_game_state_test": [ROOT / "port" / "linux" / "tests" / "ce_game_state_test.c", SRC / "ce_game_state.c",
+                           SRC / "ce_reader.c", SRC / "ce_deltas.c"],
     "ce_correction_test": [ROOT / "port" / "linux" / "tests" / "ce_correction_test.c", SRC / "ce_correction.c",
                            SRC / "ce_input.c", SRC / "ce_reader.c", SRC / "ce_deltas.c"],
 }

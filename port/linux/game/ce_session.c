@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 
 #include "chat.h"
+#include "ce_game.h"
 #include "ce_objects.h"
 #include "ce_replay.h"
 #include "game/game.h"
@@ -673,6 +674,7 @@ static void begin_game(void)
 		return;
 	}
 	ce_objects_begin(NONE);
+	ce_game_begin();
 	input_begin();
 	for (index = 0; index < CE_GAME_PLAYERS; index++)
 	{
@@ -886,11 +888,22 @@ static void on_delta(void *context, const struct ce_delta *delta)
 			ce_objects_delta(delta);
 		break;
 	default:
-		/* (the objects and players: ce_objects.c) */
-		if (session.game_up)
+		/* (the game itself: ce_game.c; the objects and players:
+		ce_objects.c) */
+		if (session.game_up && !ce_game_delta(delta))
 			ce_objects_delta(delta);
 		break;
 	}
+}
+
+/* the game's mode, which the reader gives on its own (a whole delta 22) */
+static void on_postgame_mode(void *context, unsigned int mode)
+{
+	(void)context;
+	session.deltas++;
+	session.by_type[22]++;
+	if (session.game_up)
+		ce_game_mode(mode);
 }
 
 static void on_payload(void *context, const unsigned char *payload, int length, int reliable)
@@ -901,6 +914,7 @@ static void on_payload(void *context, const unsigned char *payload, int length, 
 	(void)reliable;
 	csmemset(&visitor, 0, sizeof(visitor));
 	visitor.delta = on_delta;
+	visitor.postgame_mode = on_postgame_mode;
 	visitor.compact = session.join.compact;
 	ce_read_server_payload(payload, length, &visitor, NULL);
 	session.payloads++;
@@ -1071,11 +1085,12 @@ void ce_session_update(void)
 		}
 		if (session.summary_time)
 		{
-			char objects[256];
+			char objects[256], game[160];
 
 			ce_objects_summary(objects, (int)sizeof(objects));
-			platform_log("%s; %s; input %ld sent (%ld firing), %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
-				"%ld vehicle, not run %ld/%ld/%ld; the server moved us %.1f at most", line, objects,
+			ce_game_summary(game, (int)sizeof(game));
+			platform_log("%s; %s; %s; input %ld sent (%ld firing), %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
+				"%ld vehicle, not run %ld/%ld/%ld; the server moved us %.1f at most", line, objects, game,
 				session.updates_sent, session.updates_firing, ce_input_untaken(&session.input), session.correction.replays,
 				session.correction.ignored, session.replays_run, session.replay_ticks, session.vehicle_corrections,
 				session.replays_refused[CE_REPLAY_NOT_ON_FOOT], session.replays_refused[CE_REPLAY_NO_STATE],
