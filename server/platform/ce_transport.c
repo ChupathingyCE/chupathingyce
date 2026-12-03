@@ -100,10 +100,15 @@ enum
 	PONG_MILLISECONDS = 250,
 	/* a connection with nothing heard from it this long is dropped */
 	IDLE_MILLISECONDS = 30000,
-	/* and one in the game still loading its map (joined, not yet loaded),
-	this long: a slow computer or a big map can take a while, and a
-	client's game may say little or nothing while it loads */
+	/* and one in the game still loading its map (its join's answer, the
+	game's settings and begin game, acknowledged; not yet loaded), this
+	long: a slow computer or a big map can take a while, and a client's game
+	may say little or nothing while it loads */
 	LOADING_IDLE_MILLISECONDS = 120000,
+	/* and one taken into the game that hasn't acknowledged its settings
+	yet, this long, as Custom Edition's own server lets it go (15 s on the
+	rig): frozen, crashed, or never there */
+	UNACKNOWLEDGED_IDLE_MILLISECONDS = 15000,
 	/* and a refused one this long after the refusal */
 	REFUSED_MILLISECONDS = 5000,
 	/* and one told to hold up this long after (Custom Edition's own server
@@ -175,6 +180,11 @@ struct peer
 	unsigned int resend_time;
 	/* told to hold up (between games): closed HOLD_UP_MILLISECONDS later */
 	int held;
+	/* the game's answer to its join (its settings and begin game): the
+	reliable packet that carried it, waiting; acknowledged */
+	unsigned int accept_sequence;
+	int accept_waiting;
+	int settings_acknowledged;
 	int joined;
 	int precached;
 	int loaded;
@@ -510,6 +520,13 @@ static int acknowledged(struct peer *peer, unsigned int next_expected, unsigned 
 		{
 			slot->used = 0;
 			freed++;
+			/* (the game's settings and begin game, acknowledged: the client
+			goes on to load the map) */
+			if (peer->accept_waiting && slot->sequence == peer->accept_sequence)
+			{
+				peer->accept_waiting = 0;
+				peer->settings_acknowledged = 1;
+			}
 			/* (a message sent once: its round trip, smoothed, as a ping) */
 			if (!slot->resent && now - slot->sent_time < RESEND_MILLISECONDS)
 			{
@@ -712,6 +729,7 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 		forget(peer);
 		return;
 	}
+	peer->heard_time = now;
 	version = ce_read_u32_le(packet + 7 + CE_CHALLENGE_SIZE + 16);
 	if (version != CE_CLIENT_VERSION)
 	{
@@ -845,6 +863,7 @@ static void unreliable_payload(struct peer *peer, const unsigned char *data, int
 	payload_length = ce_open(peer->key, data, length, payload, sizeof(payload));
 	if (payload_length <= 0)
 		return;
+	peer->heard_time = now;
 	answer_pings(peer, payload, payload_length, now);
 	if (peer->state == PEER_ACCEPTED)
 		peer->updates += read_updates(peer, payload, payload_length);
@@ -860,6 +879,7 @@ static int take_reliable(struct peer *peer, const unsigned char *packet, int len
 	payload_length = ce_open(peer->key, packet + 7, length - 7, payload, sizeof(payload));
 	if (payload_length < 0)
 		return 0;
+	peer->heard_time = now;
 	peer->in_sequence = (peer->in_sequence + 1) & 0xffff;
 	if (peer->state == PEER_ACCEPTED)
 	{
@@ -951,6 +971,7 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 		place and asks for nothing) */
 		if (ce_open(peer->key, packet + 7, length - 7, payload, sizeof(payload)) < 0)
 			return;
+		peer->heard_time = now;
 
 		for (index = 0; index < EARLY_PACKETS; index++)
 		{
@@ -1020,10 +1041,7 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 		{
 			peer = find_peer(from);
 			if (peer)
-			{
-				peer->heard_time = now_milliseconds;
 				unreliable_payload(peer, packet + 2, length - 2, now_milliseconds);
-			}
 			return peer != NULL;
 		}
 		if (packet[2] == TYPE_CLIENT_CHALLENGE)
@@ -1035,12 +1053,10 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 		if (!peer)
 			return packet[2] == TYPE_DATA || packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_ACK ||
 				packet[2] == TYPE_CLOSED;
-		/* (heard from: a response or data, or an acknowledgement that frees
-		one of our waiting packets (below: only the real client, which read
-		them, knows what to acknowledge); not a bare or repeated
-		acknowledgement or a resend ask, which anyone can send unsealed) */
-		if (packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_DATA)
-			peer->heard_time = now_milliseconds;
+		/* (heard from only by a packet that opens with the connection's
+		key, or the right answer to our challenge: acknowledgements, resend
+		asks and closes are unsealed, and anyone who knows a player's address
+		can send them, or junk) */
 		switch (packet[2])
 		{
 		case TYPE_CLIENT_RESPONSE:
@@ -1051,8 +1067,8 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 				reliable_data(peer, packet, length, now_milliseconds);
 			break;
 		case TYPE_ACK:
-			if (length >= 5 && acknowledged(peer, ce_read_u16(packet + 3), now_milliseconds) > 0)
-				peer->heard_time = now_milliseconds;
+			if (length >= 5)
+				acknowledged(peer, ce_read_u16(packet + 3), now_milliseconds);
 			break;
 		case TYPE_RESEND:
 			/* (the client asks for one of ours again: the one it names,
@@ -1070,11 +1086,21 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 	peer = find_peer(from);
 	if (peer)
 	{
-		peer->heard_time = now_milliseconds;
 		unreliable_payload(peer, packet, length, now_milliseconds);
 		return 1;
 	}
 	return 0;
+}
+
+/* how long a connection is kept without a word from it (a packet that
+opens with its key): in the game and loading, with its settings
+acknowledged, LOADING_IDLE_MILLISECONDS; taken into the game, its settings
+not acknowledged, UNACKNOWLEDGED_IDLE_MILLISECONDS; else IDLE_MILLISECONDS */
+static unsigned int idle_limit(const struct peer *peer)
+{
+	if (peer->state == PEER_ACCEPTED && !peer->loaded)
+		return peer->settings_acknowledged ? LOADING_IDLE_MILLISECONDS : UNACKNOWLEDGED_IDLE_MILLISECONDS;
+	return IDLE_MILLISECONDS;
 }
 
 static void ce_transport_update_locked(unsigned int now_milliseconds)
@@ -1087,8 +1113,7 @@ static void ce_transport_update_locked(unsigned int now_milliseconds)
 
 		if (peer->state == PEER_FREE)
 			continue;
-		if (now_milliseconds - peer->heard_time >
-			(peer->state == PEER_ACCEPTED && !peer->loaded ? LOADING_IDLE_MILLISECONDS : IDLE_MILLISECONDS) ||
+		if (now_milliseconds - peer->heard_time > idle_limit(peer) ||
 			(peer->state == PEER_REFUSED && !peer->held && (all_acknowledged(peer) ||
 			now_milliseconds - peer->refused_time > REFUSED_MILLISECONDS)) ||
 			(peer->state == PEER_REFUSED && peer->held && now_milliseconds - peer->refused_time > HOLD_UP_MILLISECONDS))
@@ -1222,9 +1247,15 @@ int ce_transport_accept(int peer, const unsigned char *payload, int length)
 	accepted = game_peer(peer);
 	if (accepted && accepted->awaiting)
 	{
+		unsigned int sequence = accepted->out_sequence;
+
 		accepted->awaiting = 0;
 		accepted->state = PEER_ACCEPTED;
-		send_payload(accepted, payload, length, transport.now);
+		if (send_payload(accepted, payload, length, transport.now))
+		{
+			accepted->accept_sequence = sequence;
+			accepted->accept_waiting = 1;
+		}
 		say("ce: a Custom Edition player was taken into the game%s", "");
 		taken = 1;
 	}

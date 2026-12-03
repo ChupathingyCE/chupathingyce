@@ -682,24 +682,24 @@ def test_resend_asks_are_limited(harness):  # noqa: F811
     finally:
         server.stop()
     transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
-    assert "if (packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_DATA)\n\t\t\tpeer->heard_time = now_milliseconds;" \
-        in transport
+    # (only a packet that opens with the key counts as hearing from the
+    # client: test_loading_clients_are_kept)
+    assert "peer->heard_time = now_milliseconds;" not in transport
 
 
 def test_loading_clients_are_kept():
-    """a client in the game still loading its map is kept 120 seconds
-    without a word (a slow computer or a big map; others 30), and an
-    acknowledgement that frees one of our waiting packets counts as hearing
-    from it (only the real client knows what to acknowledge), where a bare
-    or repeated one, or a resend ask, doesn't (anyone can send those)"""
+    """how long a silent client is kept (its behavior is tested on a made-up
+    clock in port/linux/tests/ce_client_test.c, test_silent_clients): 120 s
+    while it loads, once it acknowledged its settings and begin game; 15 s
+    before that, as Custom Edition's own server; 30 s otherwise. Only a
+    packet that opens with the connection's key counts as hearing from it
+    (acknowledgements, resend asks and closes are unsealed: anyone can
+    forge them)"""
     transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
     assert "LOADING_IDLE_MILLISECONDS = 120000," in transport
-    assert "(peer->state == PEER_ACCEPTED && !peer->loaded ? LOADING_IDLE_MILLISECONDS : IDLE_MILLISECONDS)" in transport
-    assert "if (length >= 5 && acknowledged(peer, ce_read_u16(packet + 3), now_milliseconds) > 0)\n" \
-        "\t\t\t\tpeer->heard_time = now_milliseconds;" in transport
-    start = transport.index("static int acknowledged(")
-    body = transport[start:transport.index("\n}\n", start)]
-    assert "freed++;" in body and "return freed;" in body
+    assert "UNACKNOWLEDGED_IDLE_MILLISECONDS = 15000," in transport
+    assert "now_milliseconds - peer->heard_time > idle_limit(peer)" in transport
+    assert transport.count("peer->heard_time = now_milliseconds;") == 0
 
 
 def test_pings_are_answered(harness):  # noqa: F811
