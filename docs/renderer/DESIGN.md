@@ -32,10 +32,16 @@ The game itself knows all of this when it draws. The interface lets it say so.
 
 ## What stays fixed
 
-- The look. Xbox content (the original Xbox maps, Stubbs, Halo CE+ Xbox)
-  draws as retail. That is proved by the draw-hash gate and picture checks,
-  not by imitating the Xbox's API or hardware. The renderer is platform code,
-  not content.
+- The default is the best look we can give. HDR, high-resolution targets,
+  real anti-aliasing, better filtering and lighting, and room for
+  higher-resolution assets are part of the design, not added on later. Making
+  things that are already on screen look better can be on by default. New
+  things on screen (effects that were never there) go behind a toggle.
+- The retail look stays one setting away, and it is exact. Xbox content (the
+  original Xbox maps, Stubbs, Halo CE+ Xbox) in the retail look draws as
+  retail. The draw-hash gate and picture checks run in that look and prove
+  it. Nothing imitates the Xbox's API or hardware to get there. The renderer
+  is platform code, not content.
 - Per-content looks are material choices. Custom Edition maps draw the way
   Halo PC draws them, and MCC content the way MCC does. Each is a shader or
   material variant chosen by the content's profile. None of them is an
@@ -134,7 +140,30 @@ is built by the backend from the settings at start and on a settings
 change, never per frame. The original Xbox has none of these stages, except
 the game's own screen effects, which stay as the game draws them.
 
-### Shaders and materials
+### Two looks, one pipeline
+
+The retail look and the best look aren't two renderers. They use the same
+passes, the same draw calls from the game, the same pipeline keys and the
+same backend. A look is a small, fixed set of choices the backend reads
+when it builds things, never per draw:
+
+| Choice | Retail look | Best look (default) |
+| --- | --- | --- |
+| Scene target | the game's size, RGBA8 | the display's size or above, RGBA16F |
+| Anti-aliasing | none | MSAA, or SMAA/FXAA |
+| Texture filtering | the game's filters | anisotropic, trilinear |
+| Lighting | per vertex, as the game sets it | per pixel, the light effects |
+| Assets | the map's | higher-resolution replacements where present |
+| Post | the game's screen effects only | tone mapping and HDR output, then those effects |
+| New effects (glow, shadows, AO) | off | off, each its own toggle |
+
+Each choice changes how a target is made, which shader variant a key
+picks (an option bit in the shader key, such as per-pixel lighting), or
+which stages the post chain has. None of them changes what the game hands
+over. So the draw hash, taken at the interface, is the same in both looks.
+The picture differs only in the best look, where it is meant to. The gate
+checks pictures in the retail look, pixel for pixel against the last build.
+
 
 A `rd_program` comes from a shader key: the game's pass, the content's
 profile (Xbox, Halo PC, MCC, OpenSauce) and the options (fog, per-pixel
@@ -274,12 +303,12 @@ and no other platform.
 
 ## Gates, for every step
 
-- The draw hash (`tools/draw_hash.py`, #1553), on b30 and d40 at least, with
-  `--repeat`. Below the Direct3D 8 line (steps 2, 3, 4a) the `stream` and
+- The draw hash (`tools/draw_hash.py`, #1553), in the retail look, on b30
+  and d40 at least, with `--repeat`. Below the Direct3D 8 line (steps 2, 3, 4a) the `stream` and
   `set` hashes must be identical. Once files move, the hash is taken at the
   `rd_` line too (an `rd_` draw hash, added in 4a). A moved file must give
   the same `rd_` hash as its unmoved self.
-- Pictures: bgfx before and after, pixel for pixel on Metal and on lavapipe
+- Pictures in the retail look: bgfx before and after, pixel for pixel on Metal and on lavapipe
   (`debug.screenshot_every` under `debug.fixed_step`, or
   `tools/picture_check.py`). OpenGL unchanged.
 - The determinism replay identical.
