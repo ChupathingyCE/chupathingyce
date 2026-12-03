@@ -33,6 +33,12 @@ void stubbs_mode_log(char const *format, ...);
 the schema check: nothing outside Stubbs mode */
 void stubbs_mode_convert_tags(void *tag_cache, unsigned long tag_data_size);
 
+/* whether the map just read still has its script nodes in Stubbs's
+numbering: TRUE once after each stubbs_mode_convert_tags in Stubbs mode
+(hs_compile.c renumbers them as the scripts are first postprocessed, and
+not again when the same map is reset or reverted) */
+boolean stubbs_mode_script_types_pending(void);
+
 /* how stubbs_mode_convert_tags reads the open map's file (cache_files.c):
 TRUE once size bytes at offset are in buffer */
 void stubbs_mode_set_file_reader(boolean (*read)(long offset, long size, void *buffer));
