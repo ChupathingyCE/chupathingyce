@@ -68,6 +68,9 @@ enum
 	TYPE_ACK = 0x64,
 	TYPE_CLOSED = 0x68,
 
+	/* a client's ping (its time), and the server's answer */
+	MESSAGE_CLIENT_PING = 1,
+	MESSAGE_SERVER_PONG = 3,
 	MESSAGE_NEW_CLIENT_CHALLENGE = 4,
 	MESSAGE_MACHINE_REJECTED = 6,
 	/* "the game is ending: hold up", Custom Edition's own server's answer
@@ -94,6 +97,9 @@ enum
 	/* reliable messages not yet acknowledged, at most, and their resends */
 	OUTGOING = 8,
 	RESEND_MILLISECONDS = 1000,
+	/* pongs to one client, at most one this often (its pings come every
+	3 seconds) */
+	PONG_MILLISECONDS = 250,
 	/* a connection with nothing heard from it this long is dropped */
 	IDLE_MILLISECONDS = 30000,
 	/* and a refused one this long after the refusal */
@@ -155,6 +161,9 @@ struct peer
 	int precached;
 	int loaded;
 	unsigned int keep_alive_time;
+	/* the last pong sent, and when */
+	int ponged;
+	unsigned int pong_time;
 	/* the game was told of the join (events), and when */
 	int game_known;
 	int awaiting;
@@ -1029,6 +1038,70 @@ static int read_updates(struct peer *peer, const unsigned char *payload, int pay
 	return count;
 }
 
+/* a client's pings (message 1: its own time) in a payload, each answered
+at once with a pong (message 3: its time back and ours), unreliably, as
+Custom Edition's own server does, joined or not (it answers while it holds
+a client up too); its game shows the round trip. At most one a quarter
+second a client */
+struct pings
+{
+	unsigned int times[4];
+	int count;
+};
+
+static void ping_found(void *context, const unsigned char *message, int length)
+{
+	struct pings *pings = context;
+
+	if (length == 6 && message[0] == MESSAGE_VERSION && message[5] == MESSAGE_CLIENT_PING &&
+		pings->count < (int)(sizeof(pings->times) / sizeof(pings->times[0])))
+	{
+		pings->times[pings->count++] = ((unsigned int)message[1] << 24) | ((unsigned int)message[2] << 16) |
+			((unsigned int)message[3] << 8) | message[4];
+	}
+}
+
+static void answer_pings(struct peer *peer, const unsigned char *payload, int payload_length, unsigned int now)
+{
+	struct pings pings;
+	unsigned char pong[10], out[32];
+
+	pings.count = 0;
+	ce_payload_messages(payload, payload_length, ping_found, &pings);
+	if (!pings.count || (peer->ponged && now - peer->pong_time < PONG_MILLISECONDS))
+		return;
+	peer->ponged = 1;
+	peer->pong_time = now;
+	pong[0] = MESSAGE_VERSION;
+	pong[1] = (unsigned char)(pings.times[0] >> 24);
+	pong[2] = (unsigned char)(pings.times[0] >> 16);
+	pong[3] = (unsigned char)(pings.times[0] >> 8);
+	pong[4] = (unsigned char)pings.times[0];
+	pong[5] = (unsigned char)(now >> 24);
+	pong[6] = (unsigned char)(now >> 16);
+	pong[7] = (unsigned char)(now >> 8);
+	pong[8] = (unsigned char)now;
+	pong[9] = MESSAGE_SERVER_PONG;
+	send_unreliable(peer, out, ce_payload_from_message(pong, sizeof(pong), out, sizeof(out)));
+}
+
+/* an unreliable payload from a client with a key (its updates once in the
+game, its pings at any time) */
+static void unreliable_payload(struct peer *peer, const unsigned char *data, int length, unsigned int now)
+{
+	unsigned char payload[CE_PACKET_SIZE];
+	int payload_length;
+
+	if (peer->state == PEER_CHALLENGED || peer->state == PEER_FREE)
+		return;
+	payload_length = ce_open(peer->key, data, length, payload, sizeof(payload));
+	if (payload_length <= 0)
+		return;
+	answer_pings(peer, payload, payload_length, now);
+	if (peer->state == PEER_ACCEPTED)
+		peer->updates += read_updates(peer, payload, payload_length);
+}
+
 static void reliable_data(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
 {
 	unsigned char payload[CE_PACKET_SIZE];
@@ -1118,16 +1191,8 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 			peer = find_peer(from);
 			if (peer)
 			{
-				unsigned char payload[CE_PACKET_SIZE];
-				int payload_length;
-
 				peer->heard_time = now_milliseconds;
-				if (peer->state == PEER_ACCEPTED)
-				{
-					payload_length = ce_open(peer->key, packet + 2, length - 2, payload, sizeof(payload));
-					if (payload_length > 0)
-						peer->updates += read_updates(peer, payload, payload_length);
-				}
+				unreliable_payload(peer, packet + 2, length - 2, now_milliseconds);
 			}
 			return peer != NULL;
 		}
@@ -1164,16 +1229,8 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 	peer = find_peer(from);
 	if (peer)
 	{
-		unsigned char payload[CE_PACKET_SIZE];
-		int payload_length;
-
 		peer->heard_time = now_milliseconds;
-		if (peer->state == PEER_ACCEPTED)
-		{
-			payload_length = ce_open(peer->key, packet, length, payload, sizeof(payload));
-			if (payload_length > 0)
-				peer->updates += read_updates(peer, payload, payload_length);
-		}
+		unreliable_payload(peer, packet, length, now_milliseconds);
 		return 1;
 	}
 	return 0;
