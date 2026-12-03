@@ -483,5 +483,10 @@ secrets, the link's credential and the TLS key). A moderator acting badly
 within their role (the audit file shows it). A LAN game is not encrypted;
 internet play goes through the invite tunnel, which is.
 
-**Defaults.** The panel and API off; when on, the loopback address; no
-default password; no moderators; no link.
+**Defaults.** The panel and API on, at the loopback address only
+(`127.0.0.1:8080`, this machine; `HALO_DEDICATED_CONTROL=off` turns them
+off); no default password; no moderators; no link. On a machine others
+log in to, anyone on it can reach the panel: until the owner account is
+made, the setup code (printed at start, and in `control_setup_code.txt`,
+readable by the server's user only) is what makes it, and it runs out
+after a day.
