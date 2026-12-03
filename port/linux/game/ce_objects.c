@@ -108,7 +108,8 @@ enum
 static struct
 {
 	boolean up;
-	int our_player;
+	/* our player's roster slot */
+	int our_slot;
 	/* each number's object, NONE for none */
 	long object[CE_OBJECTS];
 	/* each server player number's roster slot (player_create), NONE: its
@@ -231,6 +232,17 @@ static void axes_make(real_vector3d *forward, real_vector3d *up)
 	up->i /= length;
 	up->j /= length;
 	up->k /= length;
+}
+
+/* whether the server's player number is ours (by its roster slot) */
+static boolean ours(int number)
+{
+	int slot;
+
+	if (number < 0 || number >= CE_PLAYERS)
+		return FALSE;
+	slot = ce_objects.slot[number] != NONE ? ce_objects.slot[number] : number;
+	return slot == ce_objects.our_slot;
 }
 
 /* ---------- objects */
@@ -515,9 +527,14 @@ static void move(long object_index, real_point3d const *position, real_vector3d 
 	real_vector3d valid_forward = forward ? *forward : object->object.forward;
 	real_vector3d valid_up = up ? *up : object->object.up;
 
-	/* (one carried goes with its carrier) */
-	if (object->object.parent_object_index != NONE)
+	/* (one carried goes with its carrier, and one in a unit's inventory
+is out of the world: the server's updates of its weapons say where the
+unit is) */
+	if (object->object.parent_object_index != NONE ||
+		!TEST_FLAG(object->object.flags, _object_connected_to_map_bit))
+	{
 		return;
+	}
 	axes_make(&valid_forward, &valid_up);
 	network_objects_reconcile(object_index, position, &valid_forward, &valid_up, velocity, angular_velocity,
 		CE_BLEND_DISTANCE);
@@ -621,7 +638,7 @@ static void player_spawn_delta(const struct ce_delta *delta)
 		refuse(delta, "a spawn");
 		return;
 	}
-	platform_log("ce objects: player %u spawned%s", number, (int)number == ce_objects.our_player ? " (ours)" : "");
+	platform_log("ce objects: player %u spawned%s", number, ours((int)number) ? " (ours)" : "");
 	player = player_get(player_index);
 	if (player->unit_index != NONE && player->unit_index != unit_index)
 		network_player_detach_unit(player_index);
@@ -731,7 +748,7 @@ static void remote_action(long player_index, int number, const struct ce_delta *
 		action->desired_grenade_index = value == CE_NO_GRENADE ? NONE : (short)value;
 	action->desired_zoom_level = NONE;
 	/* (ours is our own input's) */
-	if (number == ce_objects.our_player)
+	if (ours(number))
 		return;
 	control_flags = (unsigned short)action->control_flags;
 	ce_objects.action_number[number]++;
@@ -751,7 +768,7 @@ static void remote_place(long player_index, int number, const struct ce_delta *d
 	boolean have_velocity = FALSE, have_angular = FALSE;
 
 	/* (ours: its corrections are the next step's) */
-	if (number == ce_objects.our_player || object_index == NONE || !object_try_and_get(object_index))
+	if (ours(number) || object_index == NONE || !object_try_and_get(object_index))
 		return;
 	if (vehicle_field != NONE)
 	{
@@ -818,7 +835,7 @@ void ce_objects_begin(int our_player)
 
 	csmemset(&ce_objects, 0, sizeof(ce_objects));
 	ce_objects.up = TRUE;
-	ce_objects.our_player = our_player;
+	ce_objects.our_slot = our_player;
 	for (index = 0; index < CE_OBJECTS; index++)
 		ce_objects.object[index] = NONE;
 	for (index = 0; index < CE_PLAYERS; index++)
