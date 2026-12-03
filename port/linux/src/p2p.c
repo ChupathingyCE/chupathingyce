@@ -1503,13 +1503,56 @@ static void stun_received(const unsigned char *packet, int size, const struct so
 	}
 }
 
-int p2p_local_candidates(struct p2p_candidate *candidates, int maximum_count)
+/* whether an address is one this machine is reached at from outside its
+network: the public address set, the router's (UPnP) or STUN's */
+static int own_public_address(unsigned long address)
+{
+	int index;
+
+	if (!address)
+		return 0;
+	if (public_active() && p2p.public_address == address)
+		return 1;
+	if (p2p.upnp_forwarded && p2p.upnp_candidate.address == address)
+		return 1;
+	for (index = 0; index < p2p.stun_count; index++)
+	{
+		if (p2p.stun[index].has_mapped && p2p.stun[index].mapped.address == address)
+			return 1;
+	}
+	return 0;
+}
+
+/* whether this machine knows any address it is reached at from outside */
+static int public_address_known(void)
+{
+	int index;
+
+	if ((public_active() && p2p.public_address) || p2p.upnp_forwarded)
+		return 1;
+	for (index = 0; index < p2p.stun_count; index++)
+	{
+		if (p2p.stun[index].has_mapped)
+			return 1;
+	}
+	return 0;
+}
+
+int p2p_local_candidates(struct p2p_candidate *candidates, int maximum_count, const struct p2p_candidate *peer,
+	int peer_count)
 {
 	unsigned long lan = posix_local_ipv4_address();
 	int count = 0;
 	int index;
+	int same_network = !public_address_known();
 
-	if (lan && count < maximum_count)
+	/* (the address on the home network goes only to a machine behind the
+	same public address, which may need it where the router does not loop
+	back; or where no public address is known, as there is nothing else to
+	give. Anyone else gets the public ones alone) */
+	for (index = 0; index < peer_count && !same_network; index++)
+		same_network = own_public_address(peer[index].address);
+	if (lan && same_network && count < maximum_count)
 	{
 		candidates[count].address = lan;
 		candidates[count++].port = p2p.tunnel_port;
@@ -3887,6 +3930,7 @@ int p2p_probe_request_heard(const unsigned char *message, int size, unsigned cha
 {
 	struct p2p_probe_address addresses[P2P_PROBE_MAXIMUM_ADDRESSES];
 	struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
+	struct p2p_candidate prober[P2P_MAXIMUM_CANDIDATES];
 	unsigned char text[P2P_PROBE_MAXIMUM_MESSAGE + 32];
 	unsigned char id[P2P_PROBE_ID_SIZE];
 	int count, index, answer_size, text_size;
@@ -3908,7 +3952,13 @@ int p2p_probe_request_heard(const unsigned char *message, int size, unsigned cha
 	}
 	if (!p2p_probe_host_request(&probe.host, p2p_now(), id, addresses, count))
 		return 0;
-	count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+	/* (the prober's addresses say whether it is on this network) */
+	for (index = 0; index < count && index < P2P_MAXIMUM_CANDIDATES; index++)
+	{
+		prober[index].address = addresses[index].address;
+		prober[index].port = addresses[index].port;
+	}
+	count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES, prober, index);
 	if (count > P2P_PROBE_MAXIMUM_ADDRESSES)
 		count = P2P_PROBE_MAXIMUM_ADDRESSES;
 	for (index = 0; index < count; index++)
@@ -4032,7 +4082,8 @@ static void update_probes(void)
 			struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
 			struct p2p_probe_address addresses[P2P_PROBE_MAXIMUM_ADDRESSES];
 			unsigned char message[P2P_PROBE_MAXIMUM_MESSAGE];
-			int candidate_count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+			/* (whether the host is on this network is not known yet) */
+			int candidate_count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES, NULL, 0);
 			int size;
 
 			if (candidate_count > P2P_PROBE_MAXIMUM_ADDRESSES)

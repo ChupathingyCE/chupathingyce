@@ -207,9 +207,12 @@ int posix_hardware_id_source(char *text, int size)
 	return 0;
 }
 
+/* (p2p_tunnel_check.c sets it: the machine's address on its network) */
+static posix_ulong local_ipv4 = 0x0100007F;
+
 posix_ulong posix_local_ipv4_address(void)
 {
-	return 0x0100007F;
+	return local_ipv4;
 }
 
 int posix_register_url_scheme(const char *scheme, const char *description)
