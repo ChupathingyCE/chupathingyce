@@ -638,15 +638,27 @@ static boolean stubbs_function_object_flags(
 
 (apply_impulse <volume> <cutscene flag> <speed> <rate> <damage>): the
 levels run it every tick where something should carry what stands in a
-volume: a40's air vents blow the hand up into the duct and along it, a60's
-escalators carry the people on them. As in the retail game, every biped and
-vehicle in the volume (with no parent) is pushed toward moving at <speed>
-world units a tick the way the flag faces: its velocity gains the difference
-times <rate>. A biped also takes the damage effect (the tubes' lift: no
-damage, a tint and a sound); a vehicle is set spinning a little, at random,
-as a thrown object is. The retail game keeps a living biped's push apart
-from its own velocity and lets it slip; here the push is added to its
-velocity and it slips. */
+volume: a40's air vents blow the hand along the duct and down out of it,
+a60's escalators carry the people on them. As in the retail game, every
+biped and vehicle in the volume (with no parent) is pushed toward moving at
+<speed> world units a tick the way the flag faces: it gains the difference
+times <rate>. What the retail game does with the push, by kind:
+- a special biped: no push (it still takes the damage effect);
+- a dead biped: its limp body stops, the push is added to its velocity
+whole, it is airborne and slipping, and it spins a little at random (the
+retail game's own biped accelerate, which unlike Halo's does not halve the
+push or turn the biped to face it);
+- a living biped: the retail game keeps the push in a field of its own and
+lets the biped slip; here the push goes into its velocity and it slips;
+- every pushed biped takes the damage effect (the tubes' lift: no damage, a
+tint and a sound);
+- a vehicle: the push is added to its velocity and it spins a little at
+random, as a thrown object does.
+The rate is held to 0..1 and the speed to a few world units a tick, so a
+map's script can't fling things out of the world (the levels use 0.125 and
+0.2, 0.09 and 0.2). */
+
+#define STUBBS_IMPULSE_MAXIMUM_SPEED 4.0f
 
 static void stubbs_apply_impulse(
 	short volume,
@@ -667,6 +679,8 @@ static void stubbs_apply_impulse(
 	{
 		return;
 	}
+	speed = PIN(speed, -STUBBS_IMPULSE_MAXIMUM_SPEED, STUBBS_IMPULSE_MAXIMUM_SPEED);
+	rate = PIN(rate, 0.0f, 1.0f);
 	flag = TAG_BLOCK_GET_ELEMENT(&scenario->cutscene_flags, flag_index, struct scenario_cutscene_flag);
 	cosine_pitch = cosine(flag->facing.pitch);
 	target.i = cosine(flag->facing.yaw) * cosine_pitch * speed;
@@ -684,20 +698,31 @@ static void stubbs_apply_impulse(
 		}
 		subtract_vectors3d(&target, &object->object.translational_velocity, &push);
 		scale_vector3d(&push, rate, &push);
-		add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
-		SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
 		if (object->object.type == _object_type_biped)
 		{
 			struct biped_datum *biped = biped_get(iterator.index);
+			boolean dead = TEST_FLAG(object->object.damage_flags, _object_dead_bit);
 
-			/* (a living one slips along; a dead or special one is thrown,
-			as Halo's biped_accelerate throws one) */
-			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
-				TEST_FLAG(unit_definition_get(object->definition_index)->unit.flags, _unit_is_special_bit))
+			boolean special = TEST_FLAG(unit_definition_get(object->definition_index)->unit.flags, _unit_is_special_bit);
+
+			if (!special && dead)
+				biped_stop_limp_body_physics(iterator.index);
+			if (!special)
 			{
-				SET_FLAG(biped->biped.flags, _biped_airborne_bit, TRUE);
+				add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
+				SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+				SET_FLAG(biped->biped.flags, _biped_slipping_bit, TRUE);
 			}
-			SET_FLAG(biped->biped.flags, _biped_slipping_bit, TRUE);
+			if (!special && dead)
+			{
+				real_vector3d axis;
+
+				SET_FLAG(biped->biped.flags, _biped_airborne_bit, TRUE);
+				cross_product3d(global_up3d, &push, &axis);
+				normalize3d(&axis);
+				scale_vector3d(&axis, real_random() * magnitude3d(&push) * (_pi / 2), &axis);
+				add_vectors3d(&object->object.angular_velocity, &axis, &object->object.angular_velocity);
+			}
 			if (damage_definition_index != NONE)
 			{
 				struct damage_data damage;
@@ -712,6 +737,8 @@ static void stubbs_apply_impulse(
 		{
 			real_vector3d spin;
 
+			add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
+			SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
 			random_direction3d(&spin);
 			scale_vector3d(&spin, magnitude3d(&push) * real_random() * (_pi / 2), &spin);
 			add_vectors3d(&object->object.angular_velocity, &spin, &object->object.angular_velocity);
