@@ -118,3 +118,26 @@ int ce_settings_clean(const struct ce_game_settings *settings, const char *chall
 	}
 	return CE_SETTINGS_OK;
 }
+
+int ce_settings_roster_changes(const struct ce_settings_clean *before, const struct ce_settings_clean *after,
+	struct ce_roster_change out[CE_ROSTER_CHANGES])
+{
+	int count = 0, pass, index;
+
+	/* (those who left first: a slot is free before another takes it) */
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (index = 0; index < CE_SETTINGS_PLAYERS; index++)
+		{
+			const struct ce_settings_player *was = &before->players[index], *now = &after->players[index];
+			int same = was->present && now->present && was->machine == now->machine;
+
+			if (same || (pass == 0 ? !was->present : !now->present))
+				continue;
+			out[count].slot = index;
+			out[count].change = pass == 0 ? CE_ROSTER_LEFT : CE_ROSTER_JOINED;
+			count++;
+		}
+	}
+	return count;
+}

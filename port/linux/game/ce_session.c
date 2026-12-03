@@ -85,6 +85,7 @@ void game_connection_set(short connection);
 const char *platform_save_root(void);
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 void platform_log(char const *format, ...);
+void network_player_detach_unit(long player_index);
 
 enum
 {
@@ -109,7 +110,9 @@ static struct
 	struct ce_join_identity identity;
 	/* the game as ours, and whether it is up */
 	struct network_game game;
-	/* the game made from the settings (the map loads with it), and up */
+	/* the game made from the settings (the map loads with it), and up; the
+	settings as clean as our game has them (its roster: who is in) */
+	struct ce_settings_clean clean;
 	boolean game_made;
 	boolean game_up;
 	boolean loaded_told;
@@ -515,6 +518,116 @@ static void correction_run(void)
 		session.replays_refused[result]++;
 }
 
+/* ---------- players who join or leave the game in progress */
+
+/* the last slot with a player, plus one (as game_from_settings counts) */
+static void roster_count(void)
+{
+	int index;
+
+	session.game.player_count = 0;
+	for (index = 0; index < CE_SETTINGS_PLAYERS; index++)
+	{
+		if (network_player_is_valid(&session.game.players[index]))
+			session.game.player_count = (short)(index + 1);
+	}
+}
+
+/* a player who joined the game in progress, at the server's slot: in our
+game as a network client adds one (network_game_client_add_player_to_game),
+so the server's word on that player (a spawn, actions) has someone to go to */
+static void roster_joined(int slot, struct ce_settings_player const *joined)
+{
+	struct network_player *player = &session.game.players[slot];
+	long player_index;
+
+	if (network_player_is_valid(player))
+		return;
+	csmemset(player, 0, sizeof(*player));
+	wide_from(player->name, NUMBEROF(player->name), joined->name);
+	player->primary_color_index = (short)joined->color;
+	player->icon_index = NONE;
+	player->machine_index = (char)joined->machine;
+	player->controller_index = 0;
+	player->team_index = (char)joined->team;
+	player->player_list_index = (char)slot;
+	if (!network_game_spawn_player(player))
+	{
+		network_game_invalidate_player(player);
+		platform_log("ce session: a player who joined couldn't be added (slot %d)", slot);
+		return;
+	}
+	/* (the datum is the slot: network_game_spawn_player) */
+	player->player_list_index = (char)slot;
+	player_index = unstrip_player_index(slot);
+	if (player_index == NONE)
+		return;
+	game_engine_player_added(player_index);
+	update_client_add_player(player_index);
+	platform_log("ce session: a player joined (slot %d, team %d)", slot, joined->team);
+}
+
+/* a player who left: no longer the machine's, out at the next tick as a
+network client's (network_game_client_remove_player); the unit stays the
+server's until it deletes it */
+static void roster_left(int slot)
+{
+	struct network_player *player = &session.game.players[slot];
+	long player_index;
+
+	if (!network_player_is_valid(player))
+		return;
+	player_index = unstrip_player_index(slot);
+	ce_objects_player_left(slot);
+	if (player_index != NONE)
+	{
+		struct player_datum *datum = player_get(player_index);
+
+		if (datum->unit_index != NONE)
+			network_player_detach_unit(player_index);
+		datum->quit_out_of_game_time = game_time_get() + 1;
+		machine_remove_player(player_index);
+	}
+	network_game_invalidate_player(player);
+	platform_log("ce session: a player left (slot %d)", slot);
+}
+
+/* the roster as the server has it now (a settings update, a player made):
+those who joined since are added, those who left go. Our own slot stays as
+the game began (the server moving us is not followed) */
+static void roster_follow(void)
+{
+	struct ce_settings_clean clean;
+	struct ce_roster_change changes[CE_ROSTER_CHANGES];
+	int count, index;
+
+	if (!session.game_up || ce_settings_clean(&session.join.settings, session.join.map, &clean) != CE_SETTINGS_OK)
+		return;
+	count = ce_settings_roster_changes(&session.clean, &clean, changes);
+	for (index = 0; index < count; index++)
+	{
+		int slot = changes[index].slot;
+		struct ce_settings_player const *was = &session.clean.players[slot], *now = &clean.players[slot];
+
+		if ((was->present && was->machine == session.join.machine) || (now->present && now->machine == session.join.machine))
+		{
+			platform_log("ce session: the server moved our slot (%d): not followed", slot);
+			continue;
+		}
+		if (changes[index].change == CE_ROSTER_LEFT)
+		{
+			roster_left(slot);
+			csmemset(&session.clean.players[slot], 0, sizeof(session.clean.players[slot]));
+		}
+		else
+		{
+			roster_joined(slot, now);
+			session.clean.players[slot] = *now;
+		}
+	}
+	roster_count();
+}
+
 /* the game begins: the map loaded and the game started, as a client's */
 static void begin_game(void)
 {
@@ -530,6 +643,7 @@ static void begin_game(void)
 		return;
 	}
 	game_from_settings(&session.join.settings, &clean, session.join.machine);
+	session.clean = clean;
 	/* (the game's own code asks for it while the map loads) */
 	session.game_made = TRUE;
 	game_connection_set(_game_connection_network_client);
@@ -584,6 +698,8 @@ static void on_event(void *context, int event, const struct ce_join *join)
 	case CE_JOIN_EVENT_SETTINGS:
 		platform_log("ce session: settings: \"%s\", %s, %s, %d players", join->settings.name, join->settings.map,
 			join->settings.variant_name, join->settings.player_count);
+		/* (in the game: who joined or left since) */
+		roster_follow();
 		break;
 	case CE_JOIN_EVENT_BEGIN:
 		platform_log("ce session: the server begins the game: loading the map");
@@ -723,6 +839,13 @@ static void on_delta(void *context, const struct ce_delta *delta)
 		text_of(delta, 0, text, sizeof(text));
 		if (text[0])
 			say(text);
+		break;
+	case 7:
+		/* (a player made: its slot is ours to have, from the roster the
+		server sent before it) */
+		roster_follow();
+		if (session.game_up)
+			ce_objects_delta(delta);
 		break;
 	default:
 		/* (the objects and players: ce_objects.c) */
