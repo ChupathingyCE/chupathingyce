@@ -19,9 +19,6 @@
 #include "../src/port_config.h"
 #include <stdlib.h>
 #include <string.h>
-#define BCDEC_STATIC
-#define BCDEC_IMPLEMENTATION
-#include "../../third_party/bcdec/bcdec.h"
 #include "../../third_party/zlib/zlib_prefixed.h"
 #include "mcc_host_memory.h"
 #include "content_bitmap_format.h"
@@ -330,19 +327,10 @@ static void mcc_bitmap_decode(unsigned char const *input,uint32_t *output,
             uint32_t texels[16];
             unsigned dx,dy;
             if (!x && !(y & 63u)) mcc_loading_pulse();
-            /* (DXT by bcdec's decoder, which rounds its mixed colors otherwise
-             * than the renderer's; BC7 by the game's one, content_bitmap_format.c,
-             * which gives the texels bcdec_bc7 gave) */
+            /* (DXT and BC7 by the game's decoders, content_bitmap_format.c:
+             * DXT rounded as a PC's GPU does, as MCC draws it) */
             if (format<=16) {
-                unsigned char rgba[64];
-                unsigned n;
-                if (format==14) bcdec_bc1(input,rgba,16);
-                else if (format==15) bcdec_bc2(input,rgba,16);
-                else bcdec_bc3(input,rgba,16);
-                for (n=0;n<16;n++) {
-                    unsigned char const *p=rgba+n*4;
-                    texels[n]=p[2]|((uint32_t)p[1]<<8)|((uint32_t)p[0]<<16)|((uint32_t)p[3]<<24);
-                }
+                content_dxt_decode_block(format,input,_content_dxt_rounding_pc,texels);
             } else content_bc7_decode_block(input,texels);
             input+=step;
             for (dy=0;dy<4 && y+dy<height;dy++) for (dx=0;dx<4 && x+dx<width;dx++) {
