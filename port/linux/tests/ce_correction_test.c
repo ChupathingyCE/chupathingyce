@@ -123,6 +123,11 @@ static void test_player(void)
 	/* (a position that is not a number: not used) */
 	result = ce_correction_update(&correction, local(1, 5, NAN, 20.0f, 3.0f), position, &taken);
 	CHECK(result == CE_CORRECTION_IGNORED && near(position[0], 18.0f));
+	/* (nor one far out of the world: no overflow into our position) */
+	result = ce_correction_update(&correction, local(1, 5, 3.0e38f, 20.0f, 3.0f), position, &taken);
+	CHECK(result == CE_CORRECTION_IGNORED && near(position[0], 18.0f));
+	result = ce_correction_update(&correction, local(1, 5, 18.5f, -5001.0f, 3.0f), position, &taken);
+	CHECK(result == CE_CORRECTION_IGNORED && near(position[1], 20.0f));
 }
 
 static void test_vehicle(void)

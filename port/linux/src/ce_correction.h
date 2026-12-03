@@ -36,7 +36,7 @@ enum
 
 	/* what a server's update did */
 	/* not used: older than one already taken, not a local player update,
-	or not a number */
+	or a position that is not a number or out of the world */
 	CE_CORRECTION_IGNORED = 0,
 	/* our prediction was right (within CE_CORRECTION_TINY_DISTANCE) */
 	CE_CORRECTION_NONE,
@@ -51,6 +51,8 @@ enum
 the server's position is taken at once */
 #define CE_CORRECTION_TINY_DISTANCE 0.01f
 #define CE_CORRECTION_SNAP_DISTANCE 1.5f
+/* a position further out on any axis is not used (nor a prediction) */
+#define CE_CORRECTION_WORLD 5000.0f
 
 /* a vehicle's motion, as the game's numbers */
 struct ce_correction_motion

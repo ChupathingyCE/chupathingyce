@@ -30,11 +30,25 @@ void ce_correction_reset(struct ce_correction *correction)
 	correction->newest = -1;
 }
 
+/* a place in the world: each axis a number within -5000 to 5000 world
+units (all a whole position on the wire can say) */
+static int in_world(const float vector[3])
+{
+	int axis;
+
+	for (axis = 0; axis < 3; axis++)
+	{
+		if (!isfinite(vector[axis]) || vector[axis] > CE_CORRECTION_WORLD || vector[axis] < -CE_CORRECTION_WORLD)
+			return 0;
+	}
+	return 1;
+}
+
 void ce_correction_predicted(struct ce_correction *correction, int update_id, const float position[3])
 {
 	int id = update_id & (CE_CORRECTION_UPDATE_IDS - 1);
 
-	if (!isfinite(position[0]) || !isfinite(position[1]) || !isfinite(position[2]))
+	if (!in_world(position))
 		return;
 	memcpy(correction->predicted[id], position, sizeof(correction->predicted[id]));
 	correction->have[id] = 1;
@@ -54,10 +68,6 @@ static int number(const struct ce_delta *delta, int index, unsigned int *value)
 	return 1;
 }
 
-static int finite3(const float vector[3])
-{
-	return isfinite(vector[0]) && isfinite(vector[1]) && isfinite(vector[2]);
-}
 
 /* the vehicle's motion from a local player vehicle update: 1, or 0 */
 static int vehicle_motion(struct ce_correction *correction, const struct ce_delta *delta,
@@ -87,7 +97,7 @@ static int vehicle_motion(struct ce_correction *correction, const struct ce_delt
 		return 0;
 	if (delta->field[7].form != CE_FORM_NOT_SENT && !ce_delta_direction(delta, 7, motion->up))
 		return 0;
-	return finite3(motion->position);
+	return in_world(motion->position);
 }
 
 int ce_correction_update(struct ce_correction *correction, const struct ce_delta *delta, float position[3],
@@ -124,7 +134,7 @@ int ce_correction_update(struct ce_correction *correction, const struct ce_delta
 	memcpy(server, correction->have[id] ? correction->predicted[id] : position, sizeof(server));
 	if (delta->type == LOCAL_PLAYER_UPDATE)
 	{
-		if (delta->field[2].form != CE_FORM_NOT_SENT && (ce_delta_reals(delta, 2, server) != 3 || !finite3(server)))
+		if (delta->field[2].form != CE_FORM_NOT_SENT && (ce_delta_reals(delta, 2, server) != 3 || !in_world(server)))
 		{
 			correction->ignored++;
 			return CE_CORRECTION_IGNORED;
