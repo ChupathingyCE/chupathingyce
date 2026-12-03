@@ -86,6 +86,45 @@ struct shader_model_definition
 	struct shader_model_properties model;
 };
 
+/* (a transparent geometry group, as the file has it on a 32-bit build; a
+64-bit one's header has its own) */
+#ifndef HALO_64BIT
+struct transparent_geometry_group
+{
+	unsigned long geometry_flags;
+	long object_index;
+	long source_object_index;
+	struct shader *shader;
+	short shader_permutation_index;
+	word pad12;
+	struct render_model_effect effect;
+	real_vector2d model_base_map_scale;
+	long dynamic_triangle_buffer_index;
+	struct triangle_buffer const *triangle_buffer;
+	long first_triangle_index;
+	long triangle_count;
+	long dynamic_vertex_buffer_index;
+	struct vertex_buffer const *vertex_buffer;
+	struct bitmap_data const *lightmap;
+	real_matrix4x3 const *node_matrices;
+	short node_matrix_count;
+	word pad66;
+	struct render_lighting const *lighting;
+	struct render_animation const *animation;
+	real z_sort;
+	real_point3d centroid;
+	real_plane3d plane;
+	long sorted_index;
+	short previous_group_presorted_index;
+	short next_group_presorted_index;
+	long active_camouflage_transparent_source_object_index;
+	boolean sort_last;
+	boolean cortana_hack;
+	byte pad9E[2];
+};
+
+#endif
+
 /* ---------- the game's functions it calls, logged */
 
 static real depth_minimum = 0.0f, depth_maximum = 1.0f;
