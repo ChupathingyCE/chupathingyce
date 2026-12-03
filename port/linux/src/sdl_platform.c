@@ -1975,6 +1975,56 @@ on the phone's own driver and asks whether to keep it. A run nobody can
 answer (platform_run_is_quiet) logs it only. */
 static BOOL platform_vulkan_offer_pending, platform_vulkan_driver_offer_pending;
 static char platform_vulkan_driver_skipped[160];
+/* the start note's path while a start with a driver archive is under way */
+static char platform_vk_note_path[512];
+
+/* A driver archive (display.vk_driver) is code the game runs, and one that
+crashes would crash every start: a note is left while a start with one is
+under way, and taken back once frames are drawn (platform_vk_driver_note_clear).
+A start that finds the note runs on the phone's own driver and asks whether
+to keep it (platform_offer_system_driver). Both of Android's Vulkan
+renderers start this way (d3d8_vk.inl, d3d8_bgfx.inl): the driver to open */
+const char *platform_vk_driver_begin(void)
+{
+	const char *driver = config_string("display.vk_driver");
+	FILE *note;
+
+	platform_vk_note_path[0] = 0;
+	if (!driver || !driver[0])
+		return "";
+	snprintf(platform_vk_note_path, sizeof(platform_vk_note_path), "%s/vk_start.txt", platform_save_root());
+	note = fopen(platform_vk_note_path, "r");
+	if (note)
+	{
+		char last[160] = "";
+
+		if (fgets(last, sizeof(last), note))
+			last[strcspn(last, "\r\n")] = 0;
+		fclose(note);
+		platform_log("vulkan: the last start with the driver %s never got as far as drawing; the phone's own "
+			"driver this time", last[0] ? last : driver);
+		platform_offer_system_driver(last[0] ? last : driver);
+		platform_vk_note_path[0] = 0;
+		return "";
+	}
+	if ((note = fopen(platform_vk_note_path, "w")) != NULL)
+	{
+		fprintf(note, "%s\n", driver);
+		fclose(note);
+	}
+	else
+		platform_vk_note_path[0] = 0;
+	return driver;
+}
+
+/* the start drew its frames, or did not start at all (not a crash, which the
+note would blame the driver for): the note goes */
+void platform_vk_driver_note_clear(void)
+{
+	if (platform_vk_note_path[0])
+		remove(platform_vk_note_path);
+	platform_vk_note_path[0] = 0;
+}
 
 void platform_offer_opengl_es(void)
 {
@@ -2044,10 +2094,13 @@ static const char *platform_bgfx_name(void)
 #if defined(__APPLE__)
 	return "Metal";
 #else
+#if !defined(HALO_ANDROID) && !defined(__FreeBSD__)
 	if (strcmp(config_string("display.renderer"), "bgfx-gl") == 0)
 		return "OpenGL";
+#endif
 #ifdef _WIN32
-	return strcmp(config_string("display.renderer"), "d3d11") == 0 ? "Direct3D 11" : "Vulkan";
+	return strcmp(config_string("display.renderer"), "d3d11") == 0 ? "Direct3D 11" :
+		strcmp(config_string("display.renderer"), "d3d12") == 0 ? "Direct3D 12" : "Vulkan";
 #else
 	return "Vulkan";
 #endif
@@ -2060,23 +2113,27 @@ BOOL platform_bgfx_chosen(void)
 	static BOOL said;
 
 #ifdef _WIN32
-	if (strcmp(renderer, "d3d11") == 0)
+	if (strcmp(renderer, "d3d11") == 0 || strcmp(renderer, "d3d12") == 0)
 		return TRUE;
 #endif
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(HALO_ANDROID) && !defined(__FreeBSD__)
 	/* (bgfx's own OpenGL renderer: Windows and Linux) */
 	if (strcmp(renderer, "bgfx-gl") == 0)
 		return TRUE;
 #endif
 	/* (a value this build doesn't have, such as "vulkan", which only
 	Android reads: OpenGL draws, and the log says so once) */
+#ifdef HALO_ANDROID
+	if (strcmp(renderer, "vulkan") == 0)
+		return FALSE;
+#endif
 	if (!said && strcmp(renderer, "bgfx") && strcmp(renderer, "gl"))
 	{
 		said = TRUE;
 #if defined(_WIN32)
-		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\", \"d3d11\" or \"bgfx-gl\"): "
-			"drawing with OpenGL", renderer);
-#elif defined(__APPLE__)
+		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\", \"d3d11\", \"d3d12\" or "
+			"\"bgfx-gl\"): drawing with OpenGL", renderer);
+#elif defined(__APPLE__) || defined(HALO_ANDROID) || defined(__FreeBSD__)
 		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\" or \"bgfx\"): drawing with OpenGL",
 			renderer);
 #else
@@ -2138,6 +2195,23 @@ static float platform_refresh_rate(void)
 #else
 	return 0.0f;
 #endif
+}
+
+/* with V-Sync on, the rate display.max_fps holds the frames to: a limit
+under the display's refresh rate (60 at 120 Hz, #1675), 0 for the display's
+own (AUTO, NONE, or a limit at or over the refresh rate). The Android
+guest's SDL knows no refresh rate: 60, as AUTO takes it */
+static float platform_vsync_held_rate(long maximum)
+{
+	float refresh = platform_refresh_rate();
+
+#ifdef HALO_ANDROID
+	if (refresh <= 0.0f)
+		refresh = 60.0f;
+#endif
+	if (refresh <= 0.0f || maximum <= 0 || (float)maximum >= refresh - 1.0f)
+		return 0.0f;
+	return (float)maximum;
 }
 
 /* ---------- display.vrr (vrr.h)
@@ -2278,7 +2352,30 @@ static int platform_swap_interval(int vsync, long maximum)
 #endif
 
 	if (vsync)
+	{
+		/* (a limit under the refresh rate that divides it, within a frame a
+		second: each frame shown for that many refreshes, 60 at 120 Hz for
+		2, as the Xbox's own presentation interval; elsewhere the clock
+		holds it, frame_interval_ns. Not with SDL's Wayland driver, which
+		takes any interval above 1 as 1, nor with adaptive's late frames) */
+		float held = platform_vsync_held_rate(maximum);
+		const char *video = SDL_GetCurrentVideoDriver();
+
+		if (held > 0.0f && !platform_present_adaptive() && !(video && !strcmp(video, "wayland")))
+		{
+			float refresh = platform_refresh_rate();
+			int whole;
+
+			for (whole = 2; whole <= 4; whole++)
+			{
+				float apart = refresh / (float)whole - held;
+
+				if (apart >= -1.0f && apart <= 1.0f)
+					return whole;
+			}
+		}
 		return platform_present_adaptive() ? -1 : 1;
+	}
 #ifdef SWAP_INTERVAL_IN_STEP
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
@@ -2337,8 +2434,15 @@ static void platform_swap_interval_apply(BOOL force, int vsync, long maximum)
 	{
 		platform_log("frame rate: a swap interval of %d refused (%s): the clock paces the frames", interval,
 			SDL_GetError());
-		interval = 0;
-		SDL_GL_SetSwapInterval(0);
+		/* (with V-Sync, each frame still waits for the display) */
+		interval = vsync && interval > 1 && SDL_GL_SetSwapInterval(1) ? 1 : 0;
+		if (!interval)
+			SDL_GL_SetSwapInterval(0);
+	}
+	else if (interval > 1 && vsync)
+	{
+		platform_log("frame rate: display.max_fps %ld with V-Sync at the display's %.2f Hz, each frame for %d "
+			"refreshes", maximum, (double)platform_refresh_rate(), interval);
 	}
 	else if (interval > 0 && !vsync)
 	{
@@ -2417,6 +2521,23 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	OpenGL context, whose Metal layer (macOS) or Vulkan surface bgfx draws
 	into; unless it could not start before (platform_video_reopen_for_gl) */
 	xgpu_bgfx = !platform_bgfx_refused && platform_bgfx_chosen();
+#endif
+#if defined(HALO_ANDROID) && defined(HALO_BGFX)
+	{
+		/* (the phone's first choice, in the log once: a tester build starts
+		on bgfx by default, and the lines after say whether it got going) */
+		static BOOL said;
+
+		if (!said)
+			platform_log("renderer: display.renderer = \"%s\"%s", config_string("display.renderer"),
+#ifdef HALO_BGFX_TESTER
+				" (a bgfx tester build: \"bgfx\" by default, OpenGL ES if it cannot start)"
+#else
+				""
+#endif
+				);
+		said = TRUE;
+	}
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend draws instead (d3d8_vk.inl): a window without an
@@ -2507,7 +2628,11 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 			/* (a GL window's surface is stretched over the screen by the system,
 			but a Vulkan swapchain is shown as it is: without high pixel density
 			its images are the size of the window in points) */
+#ifdef HALO_BGFX
+			(xgpu_vulkan || xgpu_bgfx ? SDL_WINDOW_HIGH_PIXEL_DENSITY : SDL_WINDOW_OPENGL) |
+#else
 			(xgpu_vulkan ? SDL_WINDOW_HIGH_PIXEL_DENSITY : SDL_WINDOW_OPENGL) |
+#endif
 #else
 			SDL_WINDOW_OPENGL |
 #endif
@@ -2709,18 +2834,34 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	return TRUE;
 }
 
+/* (bg_start's question, platform_offer_opengl below) */
+static BOOL platform_opengl_offer_pending;
+
 #ifdef HALO_BGFX
 /* bgfx did not start (d3d8_bgfx.inl, bg_initialize): the window again,
 with an OpenGL context, for the OpenGL renderer, so that a computer whose
 Vulkan (or Metal) is missing or broken still shows the game */
-BOOL platform_video_reopen_for_gl(void)
+static BOOL platform_bgfx_reopen_for_gl(void)
 {
 	/* (the one asked for and the one drawing, plainly: the reason is the
 	line before, bg_start's) */
-	platform_log("renderer: asked for %s (bgfx, display.renderer = \"%s\"), which did not start: drawing with OpenGL "
-		"for this start; the setting stays as it is", platform_bgfx_name(), config_string("display.renderer"));
+	platform_log("renderer: asked for %s (bgfx, display.renderer = \"%s\"), which did not start: drawing with %s "
+		"for this start; the setting stays as it is", platform_bgfx_name(), config_string("display.renderer"),
+#ifdef HALO_ANDROID
+		"OpenGL ES"
+#else
+		"OpenGL"
+#endif
+		);
 	platform_bgfx_refused = TRUE;
 	xgpu_bgfx = FALSE;
+#ifdef HALO_VULKAN
+	/* (Android: the same question as its own Vulkan renderer's fallback,
+	whether to stay on OpenGL ES; once, so not when bg_start has asked it
+	already, for a last start that never got going) */
+	if (!platform_opengl_offer_pending)
+		platform_offer_opengl_es();
+#endif
 	if (platform_window)
 	{
 		SDL_DestroyWindow(platform_window);
@@ -2728,12 +2869,23 @@ BOOL platform_video_reopen_for_gl(void)
 	}
 	return platform_video_initialize(0, 0);
 }
+#ifndef HALO_VULKAN
+BOOL platform_video_reopen_for_gl(void)
+{
+	return platform_bgfx_reopen_for_gl();
+}
+#endif
 #endif
 #ifdef HALO_VULKAN
 /* the Vulkan backend did not start (d3d8_vk.inl, vk_initialize): the window
-again, with an OpenGL ES context, for the OpenGL renderer */
+again, with an OpenGL ES context, for the OpenGL renderer (or bgfx did,
+which Android has beside it) */
 BOOL platform_video_reopen_for_gl(void)
 {
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		return platform_bgfx_reopen_for_gl();
+#endif
 	platform_log("renderer: Vulkan did not start, so OpenGL ES");
 	platform_vulkan_refused = TRUE;
 	xgpu_vulkan = FALSE;
@@ -2875,17 +3027,31 @@ static Uint64 frame_interval_ns(void)
 #endif
 	}
 	vrr_applied = vrr;
-#if defined(__APPLE__) && !defined(HALO_IOS)
-	/* (macOS's OpenGL: the context's swap interval does not hold a window's
-	frames to the display, 120 frames a second at 60 Hz on an M4 with V-Sync
-	on, half of them never shown; with V-Sync the clock holds them to the
-	refresh rate, as the Metal renderer's waits do) */
-	if (vsync && !vrr && platform_gl_context)
+	if (vsync && !vrr)
 	{
-		rate = platform_refresh_rate();
-		return rate > 0.0f ? (Uint64)(1e9f / rate) : 0;
-	}
+		/* (a limit under the refresh rate holds the frames with V-Sync on
+		too, on every renderer, #1675: OpenGL's whole swap interval where
+		one fits, platform_swap_interval, else the clock; bgfx's has no
+		interval above 1, so its frames are held by the clock) */
+		rate = platform_vsync_held_rate(maximum);
+#if !defined(__APPLE__) || defined(HALO_IOS)
+		if (platform_gl_context)
+		{
+			platform_swap_interval_apply(FALSE, vsync, maximum);
+			if (platform_interval > 1)
+				return 0;
+		}
+#else
+		/* (macOS's OpenGL: the context's swap interval does not hold a
+		window's frames to the display, 120 frames a second at 60 Hz on an
+		M4 with V-Sync on, half of them never shown; with V-Sync the clock
+		holds them to the refresh rate, as the Metal renderer's waits do) */
+		if (rate <= 0.0f && platform_gl_context)
+			rate = platform_refresh_rate();
 #endif
+		if (rate > 0.0f)
+			return (Uint64)(1e9f / rate);
+	}
 	if (vrr)
 	{
 		/* (VRR's ceiling, or display.max_fps under it; vsync alone where
@@ -3569,8 +3735,8 @@ static void platform_show_pending_message(void)
 start draws with OpenGL (on Windows, Direct3D 11 when it starts), and once
 the game's window is up the player is asked whether to stay on that for
 good. display.renderer changes only on a yes; a no leaves it, so the next start tries Vulkan again and asks again if
-it fails. A run nobody can answer (platform_run_is_quiet) logs it only */
-static BOOL platform_opengl_offer_pending;
+it fails. A run nobody can answer (platform_run_is_quiet) logs it only
+(platform_opengl_offer_pending: declared above, with bgfx's fallback) */
 
 void platform_offer_opengl(void)
 {
@@ -3586,8 +3752,13 @@ static void platform_opengl_offer(void)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
 	};
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
+#ifdef HALO_ANDROID
+		"Vulkan didn't get going last time, so the game is using OpenGL ES for now.\n\n"
+		"Switch to OpenGL ES for good? You can change it later in config.toml (display.renderer).",
+#else
 		"Vulkan didn't get going last time, so the game is using OpenGL for now.\n\n"
 		"Switch to OpenGL for good? You can change it later on the RENDERER row of the display settings.",
+#endif
 		2, buttons, NULL };
 	BOOL pending;
 	int answer = 0;

@@ -949,8 +949,10 @@ jobs:
           usesh: true
           sync: rsync
           envs: "BUILD_DEBUG HALO_VERSION HALO_RELEASE_BUILD HALO_COMMIT CI_COMPILER_LAUNCHER CCACHE_DIR CCACHE_BASEDIR CCACHE_MAXSIZE"
+          # (git: tools/bgfx_build.py fetches bgfx at its pinned commits;
+          # libxcb, libX11 and wayland: the headers bgfx's Vulkan surfaces need)
           prepare: |
-            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache
+            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache git libxcb libX11 wayland
           run: |
             set -e
             freebsd-version
@@ -1378,9 +1380,10 @@ jobs:
           key: gradle-${{ hashFiles('port/android/**/*.gradle*', 'port/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
 
-      # bgfx's sources, which the configure fetches although this job does
-      # not build the renderer (the linux64, windows64 and macos jobs save
-      # them)
+      # bgfx's sources, for the app's bgfx renderer (tools/android64_build.py;
+      # the linux64, windows64 and macos jobs save them). A bgfx tester
+      # build's version (tools/version.py) makes it the app's default, and
+      # the debug app below is the testers' APK
       - uses: actions/cache/restore@v4
         if: env.CACHE_RESTORE == 'true'
         with:

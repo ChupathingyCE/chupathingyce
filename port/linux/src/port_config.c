@@ -128,6 +128,15 @@ struct config_setting
 #define DEFAULT_FULLSCREEN "true"
 #endif
 
+/* tuning.present_mode's builds: not the Mac's, where neither OpenGL nor
+Metal shows a late frame at once (sdl_platform.c's platform_present_mode),
+so that its file has no line that does nothing */
+#if defined(__APPLE__) && !defined(HALO_IOS)
+#define PRESENT_MODE_BUILDS _platform_android
+#else
+#define PRESENT_MODE_BUILDS _platform_all
+#endif
+
 /* display.hud_safe_zone's default: "auto" (the Xbox's margins in a game
 alone, Halo PC's in split screen) on the desktop and Android; the Xbox's own
 ("xbox") on the consoles, which play on televisions that overscan, where
@@ -350,11 +359,13 @@ static const struct config_setting config_settings[] =
 	{ "display.vsync", _config_boolean, "true", "HALO_NO_VSYNC", _environment_set_is_false, _platform_all,
 		"Wait for the display between frames (V-Sync)." },
 	{ "display.max_fps", _config_integer, "0", "HALO_MAX_FPS", _environment_value, _platform_all,
-		"The frame rate limit when V-Sync is off. 0 is twice the display's\n"
-		"refresh rate. -1 is no limit. No limit can hang some Intel graphics,\n"
-		"and it heats up a phone. Under gamescope (the Steam Deck's Game Mode),\n"
-		"the display's refresh rate or a whole fraction of it (60 at 60 Hz, or\n"
-		"30) keeps the frames in step with the display, as V-Sync does." },
+		"The frame rate limit. 0 is twice the display's refresh rate. -1 is no\n"
+		"limit. No limit can hang some Intel graphics, and it heats up a phone.\n"
+		"With V-Sync on, a limit under the refresh rate holds too (60 at\n"
+		"120 Hz), and one at or over it is the display's rate. Under gamescope\n"
+		"(the Steam Deck's Game Mode), the display's refresh rate or a whole\n"
+		"fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the\n"
+		"display, as V-Sync does." },
 	{ "display.vrr", _config_string, "\"off\"", "HALO_VRR", _environment_value, _platform_desktop,
 		"For a variable refresh display (G-SYNC, FreeSync). \"on\" shows the\n"
 		"frames with V-Sync and holds them 3 a second under the refresh rate\n"
@@ -780,6 +791,10 @@ static const struct config_setting config_settings[] =
 		"a stick or touch moves it." },
 	{ "display.far_clip_distance", _config_real, "1024.0", "HALO_FAR_CLIP_DISTANCE", _environment_value, _platform_all,
 		"How far the world is drawn, up to 10000. The Xbox used 1024." },
+	{ "display.custom_edition_far_clip", _config_boolean, "true", "HALO_CUSTOM_EDITION_FAR_CLIP", _environment_value,
+		_platform_all,
+		"Draw Custom Edition and HaloMD maps to 2250, as Chimera does.\n"
+		"Off keeps 1024, as Halo PC did. The Xbox's maps keep theirs." },
 	{ "display.full_model_detail", _config_boolean, "false", "HALO_FULL_MODEL_DETAIL", _environment_value,
 		_platform_all,
 		"Draw every model at full detail at any distance." },
@@ -888,11 +903,29 @@ static const struct config_setting config_settings[] =
 		"Read when Chupathingy starts." },
 #endif
 #ifdef HALO_VULKAN
+#if defined(HALO_BGFX) && defined(HALO_BGFX_TESTER)
+	/* (a bgfx tester build's, tools/version.py: bgfx by default on the phone
+	too, OpenGL ES if it cannot start. Only that build's default: a release
+	or nightly reading the same file still follows its own, OpenGL ES) */
+	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_android,
+		"How the game draws. This is a bgfx tester build: \"bgfx\" is the default\n"
+		"here, Vulkan through bgfx, the desktop's renderer (over display.vk_driver;\n"
+		"OpenGL ES if it cannot start). \"gl\" is OpenGL ES over the phone's driver,\n"
+		"the default of the other builds, and \"vulkan\" the Vulkan renderer. Takes\n"
+		"effect the next time the game starts. See the Android README, \"Graphics:\n"
+		"OpenGL ES and Vulkan\"." },
+#else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_android,
 		"How the game draws: \"gl\" (OpenGL ES over the phone's driver) or \"vulkan\"\n"
 		"(over display.vk_driver; OpenGL ES if Vulkan cannot start). Takes effect the\n"
 		"next time the game starts. See the Android README, \"Graphics: OpenGL ES and\n"
-		"Vulkan\"." },
+		"Vulkan\"."
+#ifdef HALO_BGFX
+		" \"bgfx\" draws with Vulkan through bgfx, the desktop's renderer, to\n"
+		"test (over display.vk_driver too; OpenGL ES if it cannot start)."
+#endif
+		},
+#endif
 	{ "display.vk_driver", _config_string, "\"\"", "HALO_VK_DRIVER", _environment_value, _platform_android,
 		"The Vulkan driver the Vulkan renderer runs on: empty for the phone's own;\n"
 		"\"auto\" for Turnip, the open-source driver, on an Adreno GPU (the app\n"
@@ -901,19 +934,32 @@ static const struct config_setting config_settings[] =
 		"that does not load is logged and the phone's own is used." },
 #endif
 #ifdef HALO_BGFX
+/* (the phone's display.renderer is its own, above: one entry a build) */
+#ifndef HALO_VULKAN
+#ifdef HALO_BGFX_TESTER
+	/* (a bgfx tester build's, tools/version.py: bgfx by default, OpenGL one
+	choice away on the RENDERER row. Only that build's default: a release or
+	nightly reading the same file still follows its own, OpenGL) */
+	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_desktop,
+		"What draws the game. This is a bgfx tester build: \"bgfx\" is the\n"
+		"default here, Metal on macOS, Vulkan on Windows and Linux. \"gl\" is\n"
+		"OpenGL, the default of the other builds.\n"
+#else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_desktop,
 		"What draws the game. \"gl\" is OpenGL, the default. \"bgfx\" is a new\n"
 		"renderer we are testing: Metal on macOS, Vulkan on Windows and Linux\n"
 		"(the menu's VULKAN (BGFX, TESTING) or METAL (BGFX, TESTING)).\n"
+#endif
 #ifdef _WIN32
 		"On Windows, \"d3d11\" draws with Direct3D 11 instead, for testing on\n"
-		"computers whose Vulkan is missing or bad.\n"
+		"computers whose Vulkan is missing or bad, and \"d3d12\" with Direct3D 12.\n"
 #endif
 #ifndef __APPLE__
 		"\"bgfx-gl\" draws with bgfx's own OpenGL renderer, for testing.\n"
 #endif
 		"If it can't start, the game draws with OpenGL. Set \"gl\" to go back.\n"
 		"Read when Chupathingy starts." },
+#endif
 #ifdef HALO_METAL_ASK
 	{ "display.metal_asked", _config_boolean, "false", "HALO_METAL_ASKED", _environment_value, _platform_desktop,
 		"Chupathingy sets this after it asks once whether to go from Metal\n"
@@ -921,9 +967,24 @@ static const struct config_setting config_settings[] =
 #endif
 #if defined(__APPLE__) && !defined(HALO_IOS)
 	{ "display.metal_hud", _config_boolean, "false", "HALO_METAL_HUD", _environment_set_is_true, _platform_desktop,
-		"Show Apple's Metal Performance HUD over the game: frame rate, frame\n"
-		"time and GPU time, drawn by macOS. Read when Chupathingy starts." },
+		"With the Metal renderer, show Apple's Metal Performance HUD over the\n"
+		"game: frame rate, frame time and GPU time, drawn by macOS. OpenGL\n"
+		"shows none. Read when Chupathingy starts." },
 #endif
+	/* (on in a bgfx tester build, tools/version.py) */
+#ifdef HALO_BGFX_TESTER
+#define BGFX_TELEMETRY_DEFAULT "true"
+#else
+#define BGFX_TELEMETRY_DEFAULT "false"
+#endif
+	{ "debug.bgfx_telemetry", _config_boolean, BGFX_TELEMETRY_DEFAULT, "HALO_BGFX_TELEMETRY", _environment_value,
+		_platform_desktop,
+		"With the bgfx renderer, log its numbers to debug.txt for a bug report:\n"
+		"the renderer and GPU at the start, then each minute how many textures,\n"
+		"buffers, programs and uniforms are in use against bgfx's limits, the\n"
+		"frame times, and the shaders and pipelines made while playing; and one\n"
+		"loud line the first time bgfx cannot make one of them. On in the bgfx\n"
+		"tester builds. Read when Chupathingy starts." },
 	{ "display.crt_filter", _config_boolean, "false", "HALO_CRT_FILTER", _environment_set_is_true, _platform_desktop,
 		"Put a CRT look over the picture: scanlines, curvature and a phosphor\n"
 		"mask. Only the bgfx renderer has it for now." },
@@ -956,12 +1017,12 @@ static const struct config_setting config_settings[] =
 		"setting you set yourself wins over the preset. Only how the game looks\n"
 		"changes, never how it plays. Changes at once." },
 	{ "tuning.present_mode", _config_string, "\"vblank\"", "HALO_PRESENT_MODE", _environment_value,
-		_platform_all | _platform_xbox,
+		PRESENT_MODE_BUILDS | _platform_xbox,
 		"With V-Sync on: \"vblank\" waits for the display before every frame.\n"
 		"\"adaptive\" shows a frame that missed the display at once, with a tear,\n"
 		"instead of waiting for the next. OpenGL and Vulkan on Windows, Linux\n"
-		"and Android, and the original Xbox. Direct3D 11 and the Mac wait, as\n"
-		"the log says. Takes effect at the next start." },
+		"and Android, and the original Xbox. Direct3D 11 waits, as the log\n"
+		"says. Takes effect at the next start." },
 	/* (the drawing's knobs: render.c's render_tuning, which holds them in
 	network games) */
 	{ "tuning.particle_thinning", _config_integer, "1", "HALO_PARTICLE_THINNING", _environment_value,
@@ -2405,9 +2466,18 @@ static const struct config_setting config_settings[] =
 	{ "debug.gpu_stats", _config_boolean, "false", "HALO_GPU_STATS", _environment_set_is_true, _platform_all,
 		"Log the renderer's draw counts once a second." },
 	{ "debug.gpu_trace_frame", _config_integer, "-1", "HALO_GPU_TRACE", _environment_value, _platform_all,
-		"Log every draw of this frame. -1 for none." },
+		"Log every draw of this frame (OpenGL), and write its draw list\n"
+		"(OpenGL and bgfx, as debug.gpu_draw_list's). -1 for none." },
 	{ "debug.gpu_trace_constants", _config_boolean, "false", "HALO_GPU_TRACE_CONSTANTS", _environment_set_is_true, _platform_all,
 		"With debug.gpu_trace_frame, also log the vertex shader constants." },
+	{ "debug.gpu_draw_list", _config_boolean, "false", "HALO_GPU_DRAW_LIST", _environment_set_is_true, _platform_all,
+		"The console's draw_list command: the next frame's draws, one line each\n"
+		"with its shaders, textures, states, primitives and whether it was\n"
+		"drawn, to logs/draw-list-<name>.txt. OpenGL and bgfx write the same\n"
+		"form: tools/draw_hash.py lists compares two." },
+	{ "debug.gpu_capture", _config_boolean, "false", "HALO_GPU_CAPTURE", _environment_set_is_true, _platform_all,
+		"With bgfx on Metal, a draw list's frame is also captured for Xcode\n"
+		"(a .gputrace beside it). Start the game with MTL_CAPTURE_ENABLED=1." },
 #ifndef HALO_CONSOLE_NO_DRAW_HASH
 	{ "debug.draw_hash", _config_boolean, "false", "HALO_DRAW_HASH", _environment_value, _platform_all,
 		"Log a hash of everything the renderer is given each frame (the draws in\n"
@@ -2422,9 +2492,11 @@ static const struct config_setting config_settings[] =
 		"tick of a map, with its parts' hashes. -1 for none." },
 #endif
 	{ "debug.gpu_skip_vertex_shaders", _config_string, "\"\"", "HALO_GPU_SKIP_VS", _environment_value, _platform_all,
-		"Ids of vertex shaders not to draw with, separated by commas." },
+		"Ids of vertex shaders not to draw with, separated by commas (OpenGL\n"
+		"and bgfx)." },
 	{ "debug.gpu_dump_shaders", _config_string, "\"\"", "HALO_GPU_DUMP_SHADERS", _environment_value, _platform_all,
-		"A folder to write the generated GLSL to. Leave it empty for none." },
+		"A folder to write the generated GLSL to (bgfx: also as rewritten for\n"
+		"its compiler, and Metal's source). Leave it empty for none." },
 	{ "debug.gpu_debug_expression", _config_string, "\"\"", "HALO_GPU_DEBUG_EXPR", _environment_value, _platform_all,
 		"A GLSL expression every pixel shader shows instead of its result." },
 	{ "debug.gpu_debug_texture0", _config_boolean, "false", "HALO_GPU_DEBUG_T0", _environment_set_is_true, _platform_all,
@@ -3723,33 +3795,6 @@ enum
 	CONFIG_INDEX_GUESSES = 64
 };
 static long config_index_guesses[CONFIG_INDEX_GUESSES];
-
-/* the first setting named twice in this build's table, or its environment
-variable twice (a second entry is never read: config_setting_index finds
-the first), into name: 1, else 0. tools/test_port_config.py checks every
-kind of build has none */
-int config_duplicate_setting(char *name, size_t size)
-{
-	size_t index, other;
-
-	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
-	{
-		for (other = index + 1; other < NUMBER_OF_CONFIG_SETTINGS; other++)
-		{
-			const char *variable = config_settings[index].environment;
-
-			if (strcmp(config_settings[index].name, config_settings[other].name) &&
-				(!variable || !config_settings[other].environment ||
-				strcmp(variable, config_settings[other].environment)))
-			{
-				continue;
-			}
-			snprintf(name, size, "%s", config_settings[other].name);
-			return 1;
-		}
-	}
-	return 0;
-}
 
 static long config_setting_index(const char *name)
 {

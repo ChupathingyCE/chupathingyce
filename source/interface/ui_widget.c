@@ -1524,6 +1524,10 @@ short pc_menu_button_key_cap_left(
 	short y0,
 	short x1,
 	short y1);
+/* port: whether that key cap is the smaller one, a panel's prompt's (the
+pause menu's, a question's) */
+boolean pc_menu_button_key_cap_small(
+	long bitmap_tag_index);
 #endif
 /* port: the row of the bitmap draw_bitmap_in_rect starts from (a frame the
 menus place, pc_menu_frame_placement; a piece of the name entry's
@@ -2300,9 +2304,13 @@ boolean pc_menus_host_cooperative_shown(void);
 
 /* the rows the list shows: the view's maps, and when this machine hosts
 network co-op, the campaign's levels the search matches after them (as
-ui_widget_event_handler_functions.c's list had them when it opened) */
+ui_widget_event_handler_functions.c's list had them when it opened); in
+ONLINE CO-OP's view (ui_map_list_coop_only) the levels alone */
 static long xbox_map_list_rows(void)
 {
+	/* (ONLINE CO-OP's list: its levels alone) */
+	if (ui_map_list_coop_only_shown())
+		return ui_map_list_count_with_campaign();
 #ifdef HALO_GAME_BROWSER
 	if (pc_menus_host_cooperative_shown())
 		return ui_map_list_count_with_campaign();
@@ -2664,9 +2672,10 @@ boolean ui_widgets_take_input(
 	return ui_widgets_active() || virtual_keyboard_active() || ui_widget_screens_of_code_active();
 }
 
-#ifdef HALO_GUIDE
+#if defined(HALO_GUIDE) || defined(HALO_ANDROID)
 /* port: the game paused (or let go) as a menu that pauses it does, for the
-Guide over a game on this machine alone (port/linux/game/guide.c) */
+Guide over a game on this machine alone (port/linux/game/guide.c) and the
+Android touch controls' Options (port/linux/game/touch_game.c) */
 void ui_widgets_port_pause_game(
 	boolean pause)
 {
@@ -2996,6 +3005,15 @@ void ui_widget_delete(
 #ifndef HALO_XBOX_CONSOLE
 	/* port: the pointer's targets must not keep it (#1498) */
 	ui_mouse_forget_widget(widget);
+#endif
+#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+	/* port: a co-op game's Select Map list closing takes its view, the
+	campaign's levels alone, with it (ui_widget_event_handler_functions.c) */
+	{
+		extern void ui_widget_port_level_list_deleted(struct widget_instance *widget);
+
+		ui_widget_port_level_list_deleted(widget);
+	}
 #endif
 	dispose_pointer(widget_memory_pool, widget);
 	for (widget_index = 0;
@@ -4558,6 +4576,19 @@ boolean ui_widget_online_games_create_coop_game(
 	void)
 {
 	return ui_widget_online_games_create_game_at(online_games.coop ? COOP_ITEM_POSITION : ONLINE_GAMES_POSITION);
+}
+
+/* whether the map select opening is ONLINE CO-OP's: the screen under it in
+the first player's history is the Multiplayer menu on ONLINE CO-OP, as on
+the way in and back from GAME SETUP */
+boolean ui_widget_port_map_select_over_coop(
+	void)
+{
+	struct widget_stack_node *under = widget_globals.widget_stack[0];
+
+	return online_games.coop && under && under->data.previous_widget_tag != NONE &&
+		under->data.previous_widget_tag == tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN) &&
+		under->data.focused_child_index == COOP_ITEM_POSITION;
 }
 #endif
 
@@ -9336,6 +9367,56 @@ static short ui_widget_port_key_cap_overflow(
 	return overflow;
 }
 
+/* port: how far right the pieces of a line of small key caps (a panel's
+prompts: the pause menu's "BKSP =CANCEL  ENTER =SELECT") move back when its
+first key cap starts left of the group the line is in: the caps moved it
+left past the panel's border (#2276). Half as far as the cap reaches past
+the group, so that the line's extra width is shared by both of its ends
+(all of it to the right ran into the panel's other border). The line is the
+one from y0 to y1 among parent's children; 0 when its first piece is not a
+small key cap, or parent has no width of its own */
+static short ui_widget_port_key_cap_inset(
+	struct widget_instance *parent,
+	short y0,
+	short y1)
+{
+	struct ui_widget_definition *parent_definition = ui_widget_definition_get(parent->definition_tag_index);
+	struct ui_widget_definition *first_definition = NULL;
+	struct widget_instance *sibling;
+	short line_x0 = SHORT_MAX;
+	short overflow = 0;
+	short reach;
+
+	if (parent_definition->bounds.x1 <= parent_definition->bounds.x0)
+		return 0;
+	for (sibling = parent->child; sibling; sibling = sibling->next)
+	{
+		struct ui_widget_definition *definition = ui_widget_definition_get(sibling->definition_tag_index);
+		short x0 = (short)(definition->bounds.x0 + sibling->horizontal_offset);
+
+		if (!sibling->visible ||
+			y0 < definition->bounds.y0 + sibling->vertical_offset - 8 ||
+			y1 > definition->bounds.y1 + sibling->vertical_offset + 8)
+		{
+			continue;
+		}
+		if (x0 < line_x0)
+		{
+			line_x0 = x0;
+			first_definition = definition;
+		}
+	}
+	if (!first_definition || first_definition->background_bitmap.index == NONE ||
+		!pc_menu_button_key_cap_small(first_definition->background_bitmap.index))
+	{
+		return 0;
+	}
+	for (sibling = parent->child; sibling; sibling = sibling->next)
+		overflow = (short)(overflow + ui_widget_port_key_cap_overflow(sibling, 0, 0, (short)(line_x0 - 2), y0, y1));
+	reach = (short)(line_x0 - overflow);
+	return reach < parent_definition->bounds.x0 ? (short)((parent_definition->bounds.x0 - reach + 1) / 2) : 0;
+}
+
 /* port: how far left a prompt's pieces move for the key caps to their
 right: a key cap wider than the button's picture it stands for reaches
 left of it (ENTER's, for A), and touched the words before it ("=BACK"):
@@ -9367,6 +9448,9 @@ static short ui_widget_port_key_cap_shift(
 		if (within)
 			shift = (short)(shift - ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x1, child_y0, child_y1));
 	}
+	/* (a panel's line kept inside it) */
+	if (!within)
+		shift = (short)(shift - ui_widget_port_key_cap_inset(parent, child_y0, child_y1));
 	return shift;
 }
 #endif
@@ -9502,10 +9586,12 @@ static void widget_instance_render_recursive(
 		 * widened symmetrically below, before the centering offset is
 		 * added. Only flat fills (the dims, and the menus' vertical
 		 * gradient, at most 16 texels wide): a picture is drawn texel for
-		 * texel, so wider bounds would shift it (the loading screen). */
+		 * texel, so wider bounds would shift it (the loading screen). A
+		 * two player split screen's view is 240 high, and its pause
+		 * menu's dim covers that (#1419). */
 		boolean widen_to_screen =
 			bounds.x0 <= 0 && bounds.y0 <= 0 &&
-			bounds.x1 >= 640 && bounds.y1 >= 480 &&
+			bounds.x1 >= 640 && (bounds.y1 >= 480 || (local_player_count() > 1 && bounds.y1 >= 240)) &&
 			bitmap->width <= 16 &&
 			halo_screen_width() > 640;
 

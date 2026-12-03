@@ -16084,15 +16084,10 @@ short hs_find_function_by_name(
 		if (stubbs_index != NONE)
 			return (short)(hs_function_table_count + stubbs_index);
 	}
-#endif
-	for (function_index = 0; function_index<hs_function_table_count; function_index++)
-	{
-		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
-			return function_index;
-	}
-#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* (OpenSauce's after Halo's, on an OpenSauce map only: none shares a
-	name with one of Halo's) */
+	/* (OpenSauce's before Halo's, on an OpenSauce map only: a few share a
+	name with the H1A or Halo PC ones Halo's table has, and an OpenSauce
+	map's scripts mean OpenSauce's, as physics_get_gravity, whose H1A
+	answer is a scale and OpenSauce's the gravity itself) */
 	{
 		long opensauce_index = opensauce_script_function_find(name);
 
@@ -16100,6 +16095,11 @@ short hs_find_function_by_name(
 			return (short)(hs_function_table_count + stubbs_function_count() + opensauce_index);
 	}
 #endif
+	for (function_index = 0; function_index<hs_function_table_count; function_index++)
+	{
+		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
+			return function_index;
+	}
 
 	return NONE;
 }
@@ -17593,11 +17593,11 @@ HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_berserk_evaluate, ai_scripting_berser
 HS_EVALUATE_VOID_LONG_UNSIGNED_SHORT(ai_scripting_set_team_evaluate, ai_scripting_set_team)
 HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_allow_charge_evaluate, ai_scripting_allow_charge)
 HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_allow_dormant_evaluate, ai_scripting_allow_dormant)
-HS_EVALUATE_VOID_FROM_ARGUMENTS(director_script_camera_evaluate, struct hs_arguments_boolean, (director_script_camera(arguments->value)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_absolute_evaluate, struct hs_arguments_short_word, (scripted_camera_set_absolute(arguments->value0, arguments->value1)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_evaluate, struct hs_arguments_word_word_long, (scripted_camera_set(arguments->value0, arguments->value1, arguments->value2)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_animation_evaluate, struct hs_arguments_long_string, (scripted_camera_set_animation(arguments->value0, xbox_pointer(arguments->value1))))
-HS_EVALUATE_VOID_LONG(scripted_camera_set_first_person_evaluate, scripted_camera_set_first_person)
+HS_EVALUATE_VOID_FROM_ARGUMENTS(director_script_camera_evaluate, struct hs_arguments_boolean, (scripted_camera_control_from_script(arguments->value)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_absolute_evaluate, struct hs_arguments_short_word, (scripted_camera_set_absolute_from_script(arguments->value0, arguments->value1)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_evaluate, struct hs_arguments_word_word_long, (scripted_camera_set_from_script(arguments->value0, arguments->value1, arguments->value2)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_animation_evaluate, struct hs_arguments_long_string, (scripted_camera_set_animation_from_script(arguments->value0, xbox_pointer(arguments->value1))))
+HS_EVALUATE_VOID_LONG(scripted_camera_set_first_person_evaluate, scripted_camera_set_first_person_from_script)
 HS_EVALUATE_VOID_LONG(scripted_camera_set_dead_evaluate, scripted_camera_set_dead)
 HS_EVALUATE_VOID_FROM_ARGUMENTS(game_time_set_speed_evaluate, struct hs_arguments_real, (game_time_set_speed(arguments->value)))
 HS_EVALUATE_VOID_STRING(game_set_game_variant_from_name_evaluate, game_set_game_variant_from_name)
@@ -18198,6 +18198,30 @@ static boolean hs_compile_and_evaluate_command(
 				name[length++] = *text++;
 			name[length] = 0;
 			capture_request_screenshot_named(name);
+			return TRUE;
+		}
+	}
+#endif
+#if defined(HALO_CAPTURE) && !defined(HALO_CONSOLE_NO_GPU_TRACE)
+	/* port: "draw_list" and "draw_list <name>": the next frame's draws
+	written out, a line each, with debug.gpu_draw_list on (d3d8_gl.c's draw
+	list; tools/draw_hash.py lists). It changes nothing of the game */
+	{
+		char const *text = hs_host_player_command(expression, "draw_list");
+
+		if (text)
+		{
+			const char *xgpu_draw_list_request(const char *name);
+			char name[64];
+			long length = 0;
+
+			while (*text == ' ' || *text == '\t' || *text == '"')
+				text++;
+			while (*text && *text != ' ' && *text != '\t' && *text != '"' && *text != ')' &&
+				length < (long)sizeof(name) - 1)
+				name[length++] = *text++;
+			name[length] = 0;
+			console_printf(FALSE, "%s", xgpu_draw_list_request(name));
 			return TRUE;
 		}
 	}
