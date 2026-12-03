@@ -4642,7 +4642,7 @@ void network_objects_new_game(
 	}
 }
 
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 /* ---------- a Custom Edition server's objects (ce_objects.c) */
 
 /* A Custom Edition server numbers its objects on the wire, not by our

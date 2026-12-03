@@ -32,7 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cseries.h"
 #include "ce_objects.h"
 
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 
 #include "game/game.h"
 #include "game/players.h"
@@ -51,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "network_distributed.h"
 #include "../src/ce_deltas.h"
 #include "../src/ce_input.h"
+#include "../src/ce_objects_read.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -117,7 +118,7 @@ static struct
 	int slot[CE_PLAYERS];
 	/* each player's last action (a partial update keeps the rest), and
 	the updates relayed */
-	struct player_action action[CE_PLAYERS];
+	struct ce_remote_action action[CE_PLAYERS];
 	long action_number[CE_PLAYERS];
 	/* statistics, for the log */
 	long made, refused, deleted;
@@ -150,23 +151,6 @@ static boolean place_valid(real_point3d const *point)
 {
 	return fabsf(point->x) <= CE_WORLD_BOUND && fabsf(point->y) <= CE_WORLD_BOUND &&
 		fabsf(point->z) <= CE_WORLD_BOUND;
-}
-
-/* a field's point (raw reals; a partial one's components not sent kept
-from point) */
-static boolean point_of(const struct ce_delta *delta, int field, real_point3d *point)
-{
-	float values[3];
-
-	values[0] = point->x;
-	values[1] = point->y;
-	values[2] = point->z;
-	if (ce_delta_reals(delta, field, values) != 3)
-		return FALSE;
-	point->x = values[0];
-	point->y = values[1];
-	point->z = values[2];
-	return place_valid(point);
 }
 
 /* a field's position (whole, or an offset from point) */
@@ -299,39 +283,63 @@ long ce_objects_object(int number)
 	return number > 0 && number < CE_OBJECTS && ce_objects.up ? ce_objects.object[number] : NONE;
 }
 
-/* the fields every new object starts with: definition, number, owner team
-and player; the definition must be a tag of group */
-static boolean placement_start(const struct ce_delta *delta, long group, struct object_placement_data *placement,
-	unsigned int *number)
+/* a new object's placement: its definition (a tag of group), owner team
+and player, place, axes and motion as read */
+static boolean placement_start(struct ce_object_new const *read, long group, struct object_placement_data *placement)
 {
-	unsigned int definition, team, player;
-
-	if (!word_of(delta, 0, &definition) || !word_of(delta, 1, number) || *number == 0 || *number >= CE_OBJECTS ||
-		!tag_index_is_group((long)definition, group))
-	{
+	if (!tag_index_is_group((long)read->definition, group))
 		return FALSE;
+	object_placement_data_new(placement, (long)read->definition, NONE);
+	if (read->owner_team != -1)
+		placement->owner_team_index = (short)read->owner_team;
+	if (read->owner_player != -1)
+		placement->owner_player_index = ce_objects_player(read->owner_player);
+	if (read->have_position)
+	{
+		placement->position.x = read->position[0];
+		placement->position.y = read->position[1];
+		placement->position.z = read->position[2];
 	}
-	object_placement_data_new(placement, (long)definition, NONE);
-	if (word_of(delta, 2, &team) && team < 0xffff && team < 16)
-		placement->owner_team_index = (short)team;
-	if (word_of(delta, 3, &player))
-		placement->owner_player_index = ce_objects_player((int)player);
+	if (read->have_forward)
+	{
+		placement->forward.i = read->forward[0];
+		placement->forward.j = read->forward[1];
+		placement->forward.k = read->forward[2];
+	}
+	if (read->have_up)
+	{
+		placement->up.i = read->up[0];
+		placement->up.j = read->up[1];
+		placement->up.k = read->up[2];
+	}
+	if (read->have_velocity)
+	{
+		placement->translational_velocity.i = read->velocity[0];
+		placement->translational_velocity.j = read->velocity[1];
+		placement->translational_velocity.k = read->velocity[2];
+	}
+	if (read->have_angular_velocity)
+	{
+		placement->angular_velocity.i = read->angular_velocity[0];
+		placement->angular_velocity.j = read->angular_velocity[1];
+		placement->angular_velocity.k = read->angular_velocity[2];
+	}
 	return TRUE;
 }
 
 /* made at its number (whatever had it gone): the object, or NONE */
-static long make(unsigned int number, struct object_placement_data *placement)
+static long make(int number, struct object_placement_data *placement)
 {
 	long object_index;
 
-	forget(number);
+	forget((unsigned int)number);
 	axes_make(&placement->forward, &placement->up);
 	object_index = network_objects_foreign_new(placement);
 	if (object_index == NONE)
 	{
 		ce_objects.refused++;
 		if (ce_objects.refused <= 16)
-			platform_log("ce objects: object %u couldn't be made", number);
+			platform_log("ce objects: object %d couldn't be made", number);
 		return NONE;
 	}
 	ce_objects.object[number] = object_index;
@@ -339,7 +347,9 @@ static long make(unsigned int number, struct object_placement_data *placement)
 	return object_index;
 }
 
-static void weapon_rounds(long weapon_index, int magazine, unsigned int total, unsigned int loaded, boolean have_loaded)
+/* a magazine's rounds as the server has them (within what the weapon's
+magazine holds) */
+static void weapon_rounds(long weapon_index, int magazine, int total, boolean have_loaded, int loaded)
 {
 	struct weapon_datum *weapon = (struct weapon_datum *)object_try_and_get_and_verify_type(weapon_index,
 		_object_mask_weapon);
@@ -362,150 +372,66 @@ static void weapon_rounds(long weapon_index, int magazine, unsigned int total, u
 		state->rounds_loaded = (short)MIN((long)loaded, (long)magazine_definition->rounds_loaded_maximum);
 }
 
-static void weapon_age(long weapon_index, unsigned int age)
+static void weapon_age(long weapon_index, real age)
 {
 	struct weapon_datum *weapon = (struct weapon_datum *)object_try_and_get_and_verify_type(weapon_index,
 		_object_mask_weapon);
 
 	if (weapon)
-		weapon->weapon.age = (real)(age & 63) / 63.0f;
+		weapon->weapon.age = age;
 }
 
-/* a unit's grenades (two counts of 3 bits) and vitality (body 3 bits of 1,
-shield 6 of 3) */
-static void unit_state(long unit_index, const struct ce_delta *delta, int grenades_field, int body_field,
-	int shield_field)
+/* a unit's grenades and vitality, those had */
+static void unit_state(long unit_index, boolean have_grenades, int const grenades[2], boolean have_body, real body,
+	boolean have_shield, real shield)
 {
 	struct unit_datum *unit = (struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
-	unsigned int value;
 
 	if (!unit)
 		return;
-	if (word_of(delta, grenades_field, &value))
+	if (have_grenades)
 	{
-		unit->unit.grenade_counts[0] = (char)(value & 7);
-		unit->unit.grenade_counts[1] = (char)(value >> 3 & 7);
+		unit->unit.grenade_counts[0] = (char)grenades[0];
+		unit->unit.grenade_counts[1] = (char)grenades[1];
 	}
-	if (word_of(delta, body_field, &value))
-		unit->object.body_vitality = (real)(value & 7) / 7.0f;
-	if (word_of(delta, shield_field, &value))
-		unit->object.shield_vitality = (real)(value & 63) / 21.0f;
+	if (have_body)
+		unit->object.body_vitality = body;
+	if (have_shield)
+		unit->object.shield_vitality = shield;
 }
 
 static void object_new_delta(const struct ce_delta *delta)
 {
+	static long const groups[] = { VEHICLE_DEFINITION_TAG, BIPED_DEFINITION_TAG, PROJECTILE_DEFINITION_TAG,
+		EQUIPMENT_DEFINITION_TAG, WEAPON_DEFINITION_TAG };
+	struct ce_object_new read;
 	struct object_placement_data placement;
-	unsigned int number, value;
 	long object_index;
-	real_point3d position = { 0.0f, 0.0f, 0.0f };
+	int magazine, index;
 
-	switch (delta->type)
+	if (!ce_object_new_read(delta, &read))
 	{
-	case DELTA_VEHICLE_NEW:
-		if (!placement_start(delta, VEHICLE_DEFINITION_TAG, &placement, &number) || !point_of(delta, 10, &position))
-			break;
-		placement.position = position;
-		direction_of(delta, 11, &placement.forward);
-		direction_of(delta, 12, &placement.up);
-		velocity_of(delta, 13, &placement.translational_velocity);
-		velocity_of(delta, 14, &placement.angular_velocity);
-		make(number, &placement);
-		return;
-	case DELTA_BIPED_NEW:
-	{
-		int count, index;
-		const unsigned int *colors;
-
-		if (!placement_start(delta, BIPED_DEFINITION_TAG, &placement, &number) || !point_of(delta, 11, &position))
-			break;
-		placement.position = position;
-		direction_of(delta, 5, &placement.forward);
-		direction_of(delta, 6, &placement.up);
-		velocity_of(delta, 12, &placement.translational_velocity);
-		colors = ce_delta_value(delta, 7, &count);
-		if (colors && count == 12)
-		{
-			for (index = 0; index < 12; index++)
-			{
-				float color;
-
-				csmemcpy(&color, &colors[index], sizeof(color));
-				if (!(color >= 0.0f && color <= 1.0f))
-					color = 1.0f;
-				((real *)placement.change_colors)[index] = color;
-			}
-		}
-		object_index = make(number, &placement);
-		if (object_index != NONE)
-			unit_state(object_index, delta, 13, 14, 15);
+		refuse(delta, "a new object's number or place");
 		return;
 	}
-	case DELTA_PROJECTILE_NEW:
-		if (!placement_start(delta, PROJECTILE_DEFINITION_TAG, &placement, &number) || !position_of(delta, 9, &position))
-			break;
-		placement.position = position;
-		direction_of(delta, 5, &placement.forward);
-		direction_of(delta, 6, &placement.up);
-		velocity_of(delta, 7, &placement.angular_velocity);
-		velocity_of(delta, 10, &placement.translational_velocity);
-		make(number, &placement);
-		return;
-	case DELTA_EQUIPMENT_NEW:
-		if (!placement_start(delta, EQUIPMENT_DEFINITION_TAG, &placement, &number) || !point_of(delta, 9, &position))
-			break;
-		placement.position = position;
-		direction_of(delta, 6, &placement.forward);
-		direction_of(delta, 7, &placement.up);
-		velocity_of(delta, 10, &placement.translational_velocity);
-		velocity_of(delta, 11, &placement.angular_velocity);
-		make(number, &placement);
-		return;
-	case DELTA_WEAPON_NEW:
-	{
-		unsigned int total[2] = { 0, 0 }, loaded[2] = { 0, 0 };
-		int magazine;
-
-		if (!placement_start(delta, WEAPON_DEFINITION_TAG, &placement, &number))
-			break;
-		/* (a held weapon has no place of its own: its holder's, given at
-		the spawn) */
-		point_of(delta, 9, &position);
-		placement.position = position;
-		direction_of(delta, 6, &placement.forward);
-		direction_of(delta, 7, &placement.up);
-		velocity_of(delta, 10, &placement.translational_velocity);
-		object_index = make(number, &placement);
-		if (object_index == NONE)
-			return;
-		for (magazine = 0; magazine < 2; magazine++)
-		{
-			boolean have_loaded = word_of(delta, 14 + magazine, &loaded[magazine]);
-
-			if (word_of(delta, 11 + magazine, &total[magazine]))
-				weapon_rounds(object_index, magazine, total[magazine], loaded[magazine], have_loaded);
-		}
-		if (word_of(delta, 13, &value))
-			weapon_age(object_index, value);
-		return;
-	}
-	case DELTA_NETGAME_EQUIPMENT_NEW:
+	if (read.type == DELTA_NETGAME_EQUIPMENT_NEW)
 	{
 		struct scenario *scenario = global_scenario_get();
 		struct scenario_netgame_equipment *equipment;
-		unsigned int definition, item;
 
-		if (!word_of(delta, 0, &number) || number == 0 || number >= CE_OBJECTS || !word_of(delta, 1, &definition) ||
-			!word_of(delta, 2, &item) || !scenario || (long)item >= scenario->netgame_equipment.count ||
-			(!tag_index_is_group((long)definition, WEAPON_DEFINITION_TAG) &&
-				!tag_index_is_group((long)definition, EQUIPMENT_DEFINITION_TAG)))
+		if (!scenario || read.netgame_item >= scenario->netgame_equipment.count ||
+			(!tag_index_is_group((long)read.definition, WEAPON_DEFINITION_TAG) &&
+				!tag_index_is_group((long)read.definition, EQUIPMENT_DEFINITION_TAG)))
 		{
-			break;
+			refuse(delta, "a netgame item's definition or place");
+			return;
 		}
-		equipment = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_equipment, item, struct scenario_netgame_equipment);
-		object_placement_data_new(&placement, (long)definition, NONE);
+		equipment = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_equipment, read.netgame_item,
+			struct scenario_netgame_equipment);
+		object_placement_data_new(&placement, (long)read.definition, NONE);
 		placement.position = equipment->position;
 		vector3d_from_angle(&placement.forward, equipment->facing);
-		object_index = make(number, &placement);
+		object_index = make(read.number, &placement);
 		if (object_index != NONE)
 		{
 			object_set_garbage(object_index, FALSE);
@@ -514,8 +440,32 @@ static void object_new_delta(const struct ce_delta *delta)
 		}
 		return;
 	}
+	index = read.type - DELTA_VEHICLE_NEW;
+	if (index < 0 || index >= (int)NUMBEROF(groups) || !placement_start(&read, groups[index], &placement))
+	{
+		refuse(delta, "a new object's definition");
+		return;
 	}
-	refuse(delta, "a new object's number, definition or place");
+	if (read.have_colors)
+		csmemcpy(placement.change_colors, read.colors, MIN(sizeof(placement.change_colors), sizeof(read.colors)));
+	object_index = make(read.number, &placement);
+	if (object_index == NONE)
+		return;
+	if (read.type == DELTA_BIPED_NEW)
+	{
+		unit_state(object_index, read.have_grenades, read.grenades, read.have_body, read.body, read.have_shield,
+			read.shield);
+	}
+	if (read.type == DELTA_WEAPON_NEW)
+	{
+		for (magazine = 0; magazine < 2; magazine++)
+		{
+			if (read.have_total[magazine])
+				weapon_rounds(object_index, magazine, read.total[magazine], read.have_loaded[magazine], read.loaded[magazine]);
+		}
+		if (read.have_age)
+			weapon_age(object_index, read.age);
+	}
 }
 
 /* an object moved: to its place (a partial update's: what it had kept),
@@ -542,80 +492,88 @@ unit is) */
 
 static void object_update_delta(const struct ce_delta *delta)
 {
-	real_point3d position;
-	real_vector3d velocity, angular_velocity, forward, up;
-	boolean have_velocity, have_angular, have_place;
+	static unsigned long const masks[] = { _object_mask_projectile, _object_mask_equipment, _object_mask_weapon,
+		_object_mask_biped, _object_mask_vehicle };
+	struct ce_object_update read;
+	struct object_datum *object;
 	long object_index;
-	unsigned int value;
+	int index = delta->type - DELTA_PROJECTILE_UPDATE;
+	float last[3] = { 0.0f, 0.0f, 0.0f };
+	unsigned int number = 0;
 
-	switch (delta->type)
+	/* (the object first: an offset is from its place now) */
+	if (index >= 0 && index < (int)NUMBEROF(masks))
 	{
-	case DELTA_PROJECTILE_UPDATE:
-		object_index = object_field(delta, 0, _object_mask_projectile);
-		if (object_index == NONE)
-			break;
-		position = object_get(object_index)->object.position;
-		have_place = position_of(delta, 4, &position);
-		have_velocity = velocity_of(delta, 5, &velocity);
-		if (have_place)
-			move(object_index, &position, NULL, NULL, have_velocity ? &velocity : NULL, NULL);
+		int count;
+		const unsigned int *value = ce_delta_value(delta, delta->type == DELTA_VEHICLE_UPDATE ? 2 : 0, &count);
+
+		if (value && count == 1)
+			number = *value;
+	}
+	object_index = index >= 0 && index < (int)NUMBEROF(masks) ? object_of(number, masks[index]) : NONE;
+	if (object_index == NONE)
+	{
+		refuse(delta, "an update of an object we don't have");
 		return;
-	case DELTA_EQUIPMENT_UPDATE:
-	case DELTA_WEAPON_UPDATE:
-		object_index = object_field(delta, 0, delta->type == DELTA_WEAPON_UPDATE ? _object_mask_weapon :
-			_object_mask_equipment);
-		if (object_index == NONE)
-			break;
-		position = object_get(object_index)->object.position;
-		have_place = point_of(delta, 4, &position);
-		have_velocity = velocity_of(delta, 5, &velocity);
-		have_angular = delta->type == DELTA_EQUIPMENT_UPDATE && velocity_of(delta, 6, &angular_velocity);
-		if (have_place)
-			move(object_index, &position, NULL, NULL, have_velocity ? &velocity : NULL,
-				have_angular ? &angular_velocity : NULL);
-		if (delta->type == DELTA_WEAPON_UPDATE)
+	}
+	object = object_get(object_index);
+	last[0] = object->object.position.x;
+	last[1] = object->object.position.y;
+	last[2] = object->object.position.z;
+	if (!ce_object_update_read(delta, last, &read))
+	{
+		refuse(delta, "an update's object number");
+		return;
+	}
+	if (read.have_position)
+	{
+		real_point3d position;
+		real_vector3d velocity, angular_velocity, forward = object->object.forward, up = object->object.up;
+
+		position.x = read.position[0];
+		position.y = read.position[1];
+		position.z = read.position[2];
+		velocity.i = read.velocity[0];
+		velocity.j = read.velocity[1];
+		velocity.k = read.velocity[2];
+		angular_velocity.i = read.angular_velocity[0];
+		angular_velocity.j = read.angular_velocity[1];
+		angular_velocity.k = read.angular_velocity[2];
+		if (read.have_forward)
 		{
-			struct weapon_datum *weapon = weapon_get(object_index);
-
-			if (word_of(delta, 6, &value))
-				weapon_rounds(object_index, 0, value, (unsigned int)weapon->weapon.magazines[0].rounds_loaded, FALSE);
-			if (word_of(delta, 7, &value))
-				weapon_rounds(object_index, 1, value, (unsigned int)weapon->weapon.magazines[1].rounds_loaded, FALSE);
-			if (word_of(delta, 8, &value))
-				weapon_age(object_index, value);
+			forward.i = read.forward[0];
+			forward.j = read.forward[1];
+			forward.k = read.forward[2];
 		}
-		return;
-	case DELTA_BIPED_UPDATE:
-		object_index = object_field(delta, 0, _object_mask_biped);
-		if (object_index == NONE)
-			break;
-		unit_state(object_index, delta, 5, 6, 7);
-		return;
-	case DELTA_VEHICLE_UPDATE:
+		if (read.have_up)
+		{
+			up.i = read.up[0];
+			up.j = read.up[1];
+			up.k = read.up[2];
+		}
+		move(object_index, &position, &forward, &up, read.have_velocity ? &velocity : NULL,
+			read.have_angular_velocity ? &angular_velocity : NULL);
+	}
+	if (read.have_at_rest)
+		SET_FLAG(object->object.flags, _object_at_rest_bit, read.at_rest ? TRUE : FALSE);
+	if (read.type == DELTA_WEAPON_UPDATE)
 	{
-		struct object_datum *object;
+		struct weapon_datum *weapon = weapon_get(object_index);
+		int magazine;
 
-		object_index = object_field(delta, 2, _object_mask_vehicle);
-		if (object_index == NONE)
-			break;
-		object = object_get(object_index);
-		position = object->object.position;
-		forward = object->object.forward;
-		up = object->object.up;
-		have_place = position_of(delta, 6, &position);
-		have_velocity = velocity_of(delta, 7, &velocity);
-		have_angular = velocity_of(delta, 8, &angular_velocity);
-		direction_of(delta, 9, &forward);
-		direction_of(delta, 10, &up);
-		if (have_place)
-			move(object_index, &position, &forward, &up, have_velocity ? &velocity : NULL,
-				have_angular ? &angular_velocity : NULL);
-		if (word_of(delta, 5, &value))
-			SET_FLAG(object->object.flags, _object_at_rest_bit, value ? TRUE : FALSE);
-		return;
+		for (magazine = 0; magazine < 2; magazine++)
+		{
+			if (read.have_total[magazine])
+				weapon_rounds(object_index, magazine, read.total[magazine], FALSE, weapon->weapon.magazines[magazine].rounds_loaded);
+		}
+		if (read.have_age)
+			weapon_age(object_index, read.age);
 	}
+	if (read.type == DELTA_BIPED_UPDATE)
+	{
+		unit_state(object_index, read.have_grenades, read.grenades, read.have_body, read.body, read.have_shield,
+			read.shield);
 	}
-	refuse(delta, "an update of an object we don't have");
 }
 
 /* ---------- players */
@@ -630,16 +588,27 @@ static void player_spawn_delta(const struct ce_delta *delta)
 	if (!word_of(delta, 0, &number))
 		return;
 	player_index = ce_objects_player((int)number);
-	unit_index = object_field(delta, 1, _object_mask_unit);
+	/* (a player spawns as a biped: a vehicle is no player's body) */
+	unit_index = object_field(delta, 1, _object_mask_biped);
 	if (player_index == NONE || unit_index == NONE)
 	{
 		platform_log("ce objects: spawn of player %u refused: %s", number,
-			player_index == NONE ? "no such player here" : "no such unit");
+			player_index == NONE ? "no such player here" : "no such biped");
 		refuse(delta, "a spawn");
 		return;
 	}
 	platform_log("ce objects: player %u spawned%s", number, ours((int)number) ? " (ours)" : "");
 	player = player_get(player_index);
+	/* (no two players share a unit: another player's goes from them first) */
+	{
+		long holder_index = unit_get(unit_index)->unit.player_index;
+
+		if (holder_index != NONE && holder_index != player_index && player_try_and_get(holder_index) &&
+			player_get(holder_index)->unit_index == unit_index)
+		{
+			network_player_detach_unit(holder_index);
+		}
+	}
 	if (player->unit_index != NONE && player->unit_index != unit_index)
 		network_player_detach_unit(player_index);
 	if (player->unit_index != unit_index)
@@ -675,85 +644,38 @@ static short weapon_slot(long unit_index, long weapon_index)
 	return NONE;
 }
 
-/* control flags of 10 bits (CE_INPUT_SENT_FLAGS), back to the unit's 15 */
-static unsigned long control_flags_from(unsigned int bits)
+/* a remote player's action (ce_objects_read.c keeps the fields a partial
+update didn't send), relayed to its unit as our netcode's are */
+static void remote_action(long player_index, const struct ce_delta *delta)
 {
-	unsigned long flags = 0;
-	int flag, sent = 0;
-
-	for (flag = 0; flag < 16; flag++)
-	{
-		if (!(CE_INPUT_SENT_FLAGS >> flag & 1))
-			continue;
-		if (bits >> sent & 1)
-			flags |= 1ul << flag;
-		sent++;
-	}
-	return flags;
-}
-
-/* a throttle of 4 bits (2 a component, left/right first: the low bit -1,
-the high +1) */
-static void throttle_from(unsigned int bits, real_vector2d *throttle)
-{
-	float values[2] = { 0.0f, 0.0f };
-	float length;
-	int component;
-
-	for (component = 1; component >= 0; component--)
-	{
-		if (bits & 1)
-			values[component] = -1.0f;
-		if (bits & 2)
-			values[component] = 1.0f;
-		bits >>= 2;
-	}
-	length = (float)sqrt(values[0] * values[0] + values[1] * values[1]);
-	if (length > 0.0001f)
-	{
-		values[0] /= length;
-		values[1] /= length;
-	}
-	throttle->i = values[0];
-	throttle->j = values[1];
-}
-
-/* a remote player's action: the fields from first on (ticks, flags,
-facing, throttle, trigger, weapon, grenade), on the last it had */
-static void remote_action(long player_index, int number, const struct ce_delta *delta, int first)
-{
-	struct player_action *action = &ce_objects.action[number];
+	struct player_action action;
+	struct ce_remote_action *kept;
 	unsigned short control_flags;
-	real_vector3d facing;
-	unsigned int value;
+	unsigned int player;
+	int count;
+	const unsigned int *value = ce_delta_value(delta, 0, &count);
 
-	if (word_of(delta, first + 1, &value))
-		action->control_flags = control_flags_from(value);
-	if (direction_of(delta, first + 2, &facing))
-	{
-		real yaw = (real)atan2(facing.j, facing.i);
-
-		if (yaw < 0.0f)
-			yaw += (real)(2.0 * 3.14159265358979323846);
-		action->desired_facing.yaw = yaw;
-		action->desired_facing.pitch = (real)asin(PIN(facing.k, -1.0f, 1.0f));
-	}
-	if (word_of(delta, first + 3, &value))
-		throttle_from(value, &action->throttle);
-	if (word_of(delta, first + 4, &value))
-		action->primary_trigger = value ? 1.0f : 0.0f;
-	if (word_of(delta, first + 5, &value))
-		action->desired_weapon_index = value == CE_NO_WEAPON ? NONE : (short)value;
-	if (word_of(delta, first + 6, &value))
-		action->desired_grenade_index = value == CE_NO_GRENADE ? NONE : (short)value;
-	action->desired_zoom_level = NONE;
-	/* (ours is our own input's) */
-	if (ours(number))
+	/* (read onto the player's own kept action: its number first) */
+	if (!value || count != 1 || *value >= CE_PLAYERS)
 		return;
-	control_flags = (unsigned short)action->control_flags;
-	ce_objects.action_number[number]++;
+	player = *value;
+	kept = &ce_objects.action[player];
+	if (ce_remote_action_read(delta, kept) < 0 || ours((int)player))
+		return;
+	csmemset(&action, 0, sizeof(action));
+	action.control_flags = kept->control_flags;
+	action.desired_facing.yaw = kept->yaw;
+	action.desired_facing.pitch = kept->pitch;
+	action.throttle.i = kept->forward;
+	action.throttle.j = kept->left;
+	action.primary_trigger = kept->primary_trigger ? 1.0f : 0.0f;
+	action.desired_weapon_index = kept->weapon < 0 ? NONE : (short)kept->weapon;
+	action.desired_grenade_index = kept->grenade < 0 ? NONE : (short)kept->grenade;
+	action.desired_zoom_level = NONE;
+	control_flags = (unsigned short)action.control_flags;
+	ce_objects.action_number[player]++;
 	update_client_handle_relayed_action((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index),
-		ce_objects.action_number[number], action, &control_flags, 1);
+		ce_objects.action_number[player], &action, &control_flags, 1);
 }
 
 /* a remote player's place: its unit's (field position), or its vehicle's
@@ -808,7 +730,7 @@ static void remote_player_delta(const struct ce_delta *delta)
 	{
 	case DELTA_REMOTE_PLAYER_ACTION:
 	case DELTA_SUPER_REMOTE_PLAYERS_ACTION:
-		remote_action(player_index, (int)number, delta, 3);
+		remote_action(player_index, delta);
 		break;
 	case DELTA_REMOTE_PLAYER_POSITION:
 		remote_place(player_index, (int)number, delta, NONE, 3);
@@ -817,11 +739,11 @@ static void remote_player_delta(const struct ce_delta *delta)
 		remote_place(player_index, (int)number, delta, 3, 4);
 		break;
 	case DELTA_REMOTE_PLAYER_TOTAL_BIPED:
-		remote_action(player_index, (int)number, delta, 4);
+		remote_action(player_index, delta);
 		remote_place(player_index, (int)number, delta, NONE, 11);
 		break;
 	case DELTA_REMOTE_PLAYER_TOTAL_VEHICLE:
-		remote_action(player_index, (int)number, delta, 4);
+		remote_action(player_index, delta);
 		remote_place(player_index, (int)number, delta, 11, 12);
 		break;
 	}
@@ -841,9 +763,7 @@ void ce_objects_begin(int our_player)
 	for (index = 0; index < CE_PLAYERS; index++)
 	{
 		ce_objects.slot[index] = NONE;
-		ce_objects.action[index].desired_weapon_index = NONE;
-		ce_objects.action[index].desired_grenade_index = NONE;
-		ce_objects.action[index].desired_zoom_level = NONE;
+		ce_remote_action_reset(&ce_objects.action[index]);
 	}
 }
 
