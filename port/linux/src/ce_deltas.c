@@ -524,6 +524,125 @@ const unsigned int *ce_delta_value(const struct ce_delta *delta, int index, int 
 	return delta->word + delta->field[index].first;
 }
 
+static int write_numbers(struct ce_bits *bits, const struct ce_delta *delta, const struct ce_delta_field *field,
+	int width, int only_sent)
+{
+	int index;
+
+	for (index = 0; index < field->count; index++)
+	{
+		if (only_sent && !delta->word_sent[field->first + index])
+			continue;
+		if (!ce_bits_write(bits, width, delta->word[field->first + index]))
+			return 0;
+	}
+	return 1;
+}
+
+static int write_field(struct ce_bits *bits, const struct ce_delta *delta, const struct ce_delta_field *field,
+	int partial, int compact)
+{
+	const struct ce_field_encoding *encoding = &ce_field_encodings[field->type];
+	int index;
+
+	switch (encoding->kind)
+	{
+	case CE_KIND_BITS:
+		return field->count == 1 && field->form == CE_FORM_WHOLE && write_numbers(bits, delta, field, encoding->bits, 0);
+	case CE_KIND_POINT:
+	case CE_KIND_ARRAY:
+		if (field->count != encoding->count)
+			return 0;
+		if (!partial)
+			return field->form == CE_FORM_WHOLE && write_numbers(bits, delta, field, encoding->bits, 0);
+		for (index = 0; index < field->count; index++)
+		{
+			if (!ce_bits_write(bits, 1, field->form == CE_FORM_SOME ? delta->word_sent[field->first + index] : 1))
+				return 0;
+		}
+		return write_numbers(bits, delta, field, encoding->bits, field->form == CE_FORM_SOME);
+	case CE_KIND_VELOCITY:
+		if (field->count != 3 || (partial && field->form != CE_FORM_WHOLE))
+			return 0;
+		if (!partial && !ce_bits_write(bits, 1, field->form == CE_FORM_ZERO))
+			return 0;
+		if (field->form == CE_FORM_ZERO)
+			return 1;
+		return field->form == CE_FORM_WHOLE &&
+			write_numbers(bits, delta, field, compact ? COMPACT_VELOCITY_BITS : VELOCITY_BITS, 0);
+	case CE_KIND_POSITION:
+		if (field->count != 3 || (!partial && field->form != CE_FORM_WHOLE))
+			return 0;
+		if (partial && !ce_bits_write(bits, 1, field->form == CE_FORM_WHOLE))
+			return 0;
+		if (field->form == CE_FORM_OFFSET)
+		{
+			for (index = 0; index < 3; index++)
+			{
+				unsigned int number = delta->word[field->first + index];
+
+				if (!ce_bits_write(bits, 1, number >> OFFSET_BITS & 1) ||
+					!ce_bits_write(bits, OFFSET_BITS, number & ((1u << OFFSET_BITS) - 1)))
+				{
+					return 0;
+				}
+			}
+			return 1;
+		}
+		return field->form == CE_FORM_WHOLE &&
+			write_numbers(bits, delta, field, compact ? COMPACT_POSITION_BITS : POSITION_BITS, 0);
+	case CE_KIND_NORMAL:
+		return field->count == 2 && field->form == CE_FORM_WHOLE &&
+			write_numbers(bits, delta, field, compact ? encoding->bits : DIRECTION_BITS, 0);
+	case CE_KIND_TEXT:
+		return field->count <= encoding->count && field->form == CE_FORM_WHOLE &&
+			ce_bits_write(bits, width_for(encoding->count), field->count) &&
+			write_numbers(bits, delta, field, encoding->bits, 0);
+	}
+	return 0;
+}
+
+int ce_delta_write(struct ce_bits *bits, const struct ce_delta *delta, int compact)
+{
+	const struct ce_delta_definition *definition;
+	int index;
+
+	if (!delta || !ce_delta_readable(delta->type))
+		return 0;
+	definition = &ce_delta_definitions[delta->type];
+	if (delta->fields != definition->header_fields + definition->body_fields || delta->words < 0 ||
+		delta->words > CE_DELTA_WORDS)
+	{
+		return 0;
+	}
+	for (index = 0; index < delta->fields; index++)
+	{
+		const struct ce_delta_field *field = &delta->field[index];
+
+		if (field->type != definition->fields[index] || field->first + field->count > delta->words ||
+			(field->form == CE_FORM_NOT_SENT && (!delta->partial || index < definition->header_fields)))
+		{
+			return 0;
+		}
+	}
+	for (index = definition->header_fields; delta->partial && index < delta->fields; index++)
+	{
+		if (!ce_bits_write(bits, 1, delta->field[index].form != CE_FORM_NOT_SENT))
+			return 0;
+	}
+	for (index = 0; index < delta->fields; index++)
+	{
+		if (delta->field[index].form == CE_FORM_NOT_SENT)
+			continue;
+		if (!write_field(bits, delta, &delta->field[index], delta->partial && index >= definition->header_fields,
+			compact))
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
 /* ---------- numbers into the game's */
 
 /* a number of width bits over 0 to 1 */
