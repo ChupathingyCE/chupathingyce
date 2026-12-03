@@ -66,12 +66,10 @@ family that has it answers:
    name the OpenSauce module doesn't have; then Halo PC's functions that
    only scripts call (`set_digital_forward_throttle` and the like).
 3. Stubbs', in Stubbs mode only.
-4. Halo's own.
-5. OpenSauce's, on an OpenSauce map only. `bit_test` returns a boolean
-   there. Today a name both have, as `physics_get_gravity`, is answered by
-   Halo's (a scale). Once #2223 lands, OpenSauce's comes before Halo's on
-   its maps, and `physics_get_gravity` gives OpenSauce's answer (the gravity
-   itself).
+4. OpenSauce's, on an OpenSauce map only. `bit_test` returns a boolean
+   there. A name both OpenSauce and Halo have, as `physics_get_gravity`, is
+   OpenSauce's on its maps: it gives the gravity itself, not Halo's scale.
+5. Halo's own.
 
 MCC and OpenSauce are never on the same map, so their versions of `bit_test`,
 `bit_toggle`, `abs_real`, `physics_set_gravity` and
@@ -81,7 +79,7 @@ A Chimera script's `execute_script` uses the same lookup as the map's own
 scripts. On an OpenSauce map, OpenSauce's functions are the OpenSauce
 module's, the same ones the map's scripts call. The Lua layer's own versions
 of a few of them (`lua_opensauce.c`) only stand in for one the module doesn't
-have yet. Once #2223 lands, the module has every one of them.
+have. The module has every one of them now, so they are never used.
 
 **Script globals.** Halo's own globals come first, then the map's, then
 OpenSauce's on its maps. `f0` to `f5` are one set of values: what a map's script
@@ -96,12 +94,11 @@ run first and a Chimera script's `tick` callback runs after them (its
 draws. Turning off `display.opensauce_post_processing` hides it whatever
 either one sets.
 
-**HUD.** Once #2235 lands, OpenSauce's HUD rules (its gelo flags: hiding
-health, shields and the motion sensor while zoomed) apply to the HUD's
-meters, whatever tags a Chimera script has changed them to. Once a Chimera
-script's `hud_message` and `draw_text` draw (#2107; today they do nothing),
-that text is the script's own: those flags never hide it, as Chimera's text
-on Halo PC was never hidden by OpenSauce's.
+**HUD.** OpenSauce's HUD rules (its gelo flags: hiding health, shields and
+the motion sensor while zoomed) apply to the HUD's meters, whatever tags a
+Chimera script has changed them to. A Chimera script's `hud_message` and
+`draw_text` text is the script's own: those flags never hide it, as
+Chimera's text on Halo PC was never hidden by OpenSauce's.
 
 **First-person legs.** A map whose scripts draw legs (SPV3's `fp_legs.lua`)
 draws its own. Once the game's first-person legs option lands (#1783), it

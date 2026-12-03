@@ -6,21 +6,22 @@ name: Build
 # artifacts. tools/ci_build.py does each build. Pull requests are not built
 # here: pr.yml has their quick checks (docs/ci.md).
 #
-# When it runs:
-# - main's full build: started by main-build.yml every three hours when main
-#   has moved since its last full build, or by hand on main with no commit
-#   and no version. A newer one cancels an older one still going, so main is
-#   built once for however many merges landed. Release builds only, and the
-#   only run that saves the caches (compiles, downloads, Ubuntu's packages)
-#   that every other run restores; cache-prune then drops main's older ones;
+# When it runs (pushes to main build nothing):
 # - ChupathingyCE/command's nightly, test builds and releases: started with
 #   a commit (on main or a release branch: the gate job) and a version
 #   (tools/version.py), with debug builds (the debug input) and symbols.
-#   Never canceled. They restore no cache and save none: what gets signed
-#   is built from a clean checkout. command checks every job before it
-#   publishes anything (its tools/public_build.py), so the job names stay;
-# - every push to a release branch, and a branch started by hand
-#   (gh workflow run build.yml --ref <branch>).
+#   Never canceled. They restore no cache: what gets signed is built from
+#   a clean checkout. command checks every job before it publishes
+#   anything (its tools/public_build.py), so the job names stay. The
+#   nightly is main's full build: when it fails, someone looks into it;
+# - every push to a release branch, and any branch started by hand
+#   (gh workflow run build.yml --ref <branch>; on main with no commit and
+#   no version, a newer one cancels an older one still going).
+#
+# The caches (compiles, downloads, Ubuntu's packages) that the other runs
+# restore are saved by the nightly, at the end of each job that passed,
+# and by a run started by hand on main's head; cache-prune then drops
+# main's older ones.
 #
 # The steps the jobs share are actions in .github/actions/, taken from this
 # workflow's own commit (checked out to .ci), so a run that builds an older
@@ -52,17 +53,17 @@ on:
         type: string
         default: ""
       debug:
-        description: Debug builds too (the nightly's and the test builds'; main's full build has none)
+        description: Debug builds too (the nightly's and the test builds')
         type: boolean
         default: true
 
 # (a run started with a version is named for it, so that the release
-# workflows find their run; main's full build is named so that
-# main-build.yml finds it)
+# workflows find their run; a run by hand on main is named so that
+# rerun-unacquired.yml tells it apart)
 run-name: ${{ inputs.version && format('Build {0} at {1} {2}', inputs.version, inputs.commit, inputs.request) || (github.event_name == 'workflow_dispatch' && inputs.commit == '' && github.ref == 'refs/heads/main') && 'Full build of main' || '' }}
 
-# (main's full builds share a group, and so do a release branch's pushes: the
-# newer cancels the older. A run started with a commit or a version, or on
+# (runs by hand on main with no commit and no version share a group, and so
+# do a release branch's pushes: the newer cancels the older. A run started with a commit or a version, or on
 # another branch, has a group of its own)
 concurrency:
   group: ${{ (github.event_name == 'workflow_dispatch' && (inputs.version != '' || inputs.commit != '' || github.ref != 'refs/heads/main')) && format('build-dispatch-{0}', github.run_id) || format('build-{0}', github.ref) }}
@@ -80,10 +81,11 @@ env:
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_BASEDIR: ${{ github.workspace }}
   CCACHE_MAXSIZE: 1G
-  # (restored by every run that builds no version; saved only by main's
-  # full build: a run on main of main's own head, with no version)
+  # (restored by every run that builds no version; saved by a run on main
+  # of main's own head that is the nightly or has no version. The nightly
+  # restores nothing: it only saves, at the end)
   CACHE_RESTORE: ${{ inputs.version == '' && 'true' || 'false' }}
-  CACHE_SAVE: ${{ github.ref == 'refs/heads/main' && inputs.version == '' && (inputs.commit == '' || inputs.commit == github.sha) && 'true' || 'false' }}
+  CACHE_SAVE: ${{ github.ref == 'refs/heads/main' && (inputs.version == '' || contains(inputs.version, '-nightly.')) && (inputs.commit == '' || inputs.commit == github.sha) && 'true' || 'false' }}
 
 jobs:
   gate:
@@ -639,12 +641,13 @@ jobs:
           release-path: chupathingyce-macos-release.tar
 
   cache-prune:
-    # After main's full build: main's older generations of each cache (a
+    # After a run that saved main's caches (the nightly's, or one by hand on
+    # main's head): main's older generations of each cache (a
     # key that ends in a commit or a file hash) are deleted, and every cache
     # a pull request left. main's newest of each is always kept, so the
     # repository stays under its 10 GB and main's are not the ones evicted.
     needs: [linux, linux-tests, linux64, freebsd64, server, server-windows, android64, windows, windows64, macos]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version == '' && inputs.commit == '' && github.repository == 'ChupathingyCE/chupathingyce' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.version == '' || contains(inputs.version, '-nightly.')) && (inputs.commit == '' || inputs.commit == github.sha) && github.repository == 'ChupathingyCE/chupathingyce' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
