@@ -118,8 +118,15 @@ few, it stands for. The header has the full list:
   front face, fill mode, line width, alpha to coverage.
 - **The pixel variant** (what picks the shader a translating backend makes):
   alpha test and its compare, fog and its mode, each stage's alpha kill,
-  color sign, texture coordinate index and color key, the pixel shader's
-  texture modes, dot mapping and input textures.
+  color sign, texture coordinate index, color key and the kind of texture it
+  samples (2D, cube or volume, filled at the draw from the samplers'
+  textures), the pixel shader's texture modes, dot mapping and input
+  textures, the combiner words the game wrote after setting the program,
+  and an extensions word. The extensions word carries what only the game's
+  code or content knows of a draw: the HDR glow kind (`halo_hdr_draw_kind`),
+  OpenSauce's model and lightmap bits, and an MCC map's bump attenuation.
+  The backend's own choices from the settings (per-pixel lighting, room
+  above white, multisampling) stay out of it.
 - **Per-draw values:** stencil reference, blend constant, alpha reference,
   fog color and range, depth bias amounts, texture factor, the combiners'
   and final combiner's constants, samplers, the stages' bump environment and
@@ -165,9 +172,12 @@ words, in the order of the Xbox's pixel shader render states. The game also
 writes a few of those words after setting a program (`rd_set_pixel_word`).
 The Xbox makes both as they are. The desktop translates them through
 `nv2a_vsh.c` and `nv2a_psh.c` as today. The pixel variant (above) is what
-picks the translated shader, as `xgpu_program_key` does today: its hash is
-in the pipeline key, so a cache or warm-up never hands back the shader of
-another variant.
+picks the translated shader, as `xgpu_program_key` does today. Its 64-bit
+hash is in the pipeline key. The hash only names the variant: a backend
+keeps each pipeline's whole variant and compares it on a hit, so two
+variants that hash alike still get their own shaders. Words the game didn't
+write after setting the program are left out of the hash, so equal
+variants always hash equal.
 Each backend then takes its own last step: SPIR-V to Metal, HLSL or GLSL for
 bgfx; HLSL for the 360; CafeGLSL for the Wii U; UAM for the Switch. A
 software renderer reads the same words.
@@ -245,7 +255,10 @@ Xbox runs no post steps.
   the end of a description, or a capability. An existing backend still
   builds, warning-free: a console's backend header states the minor version
   it implements (`RD_BACKEND_MINOR`), and a later minor version's calls are
-  declared only for a backend that implements them.
+  declared only for a backend that implements them. Game code that calls
+  one does so inside the same `#if`. The contract test has a permanent
+  fixture for this: an older backend builds warning-free, a newer one
+  without the new call fails, and a call outside its `#if` fails.
 - **Major raise:** changing a call's form, a layout, or a value. That's the
   change console repositories have to follow.
 
