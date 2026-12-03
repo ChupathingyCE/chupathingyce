@@ -189,6 +189,8 @@ def test_qr2_listed_keys_and_echo(server):
     # (and the players' numbers, a 2-byte count first; the teams' count: none)
     reply = server.query(b"\xfe\xfd\x00ABCD\x01\x08\x02\x15\x18\x01\x1c")
     assert reply == b"\x00ABCD3\x00\x00\x03Player1\x00\x00Player2\x0021\x00Player3\x0022\x00\x00\x00"
+    # (the Rules panel's keys by number: player_flags, game_flags)
+    assert server.query(b"\xfe\xfd\x00ABCD\x02\x34\x35\x00\x00") == b"\x00ABCD1128271876,2\x0026\x00"
     # (a list cut short: no answer)
     with pytest.raises(socket.timeout):
         server.query(b"\xfe\xfd\x00ABCD\x04hostname\x00\x00\x00", timeout=0.3)
