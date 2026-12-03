@@ -523,13 +523,17 @@ The gate for each move, in two parts:
    `tools/tests/draw_hash_forms/bloodgulch.json` holds every form (draw
    hash and `rd_` hash) each tick took over 31 base runs, and
    `tools/draw_hash.py inside` requires three runs or more of the moved
-   build. It fails on a tick outside the forms in every run, and on any
-   one run with more ticks outside than a base run left out of the others
-   had (`max_outside_per_run` in the fixture, 2: 29 of the 31 base runs
-   have 0 to 2, and the two that took a course no other run took have 10
-   and 130). The first rule alone misses a change seen only on the draws
-   that vary, which lands on other ticks in each run; the second catches
-   it, since noise touches a tick or two. (Two base runs share a tick
+   build. It fails on a tick outside the forms in every run, and when at
+   least two of the runs have more ticks outside than a base run left out
+   of the others had (`max_outside_per_run` in the fixture, 2: 29 of the
+   31 base runs have 0 to 2, and the two that took a course no other run
+   took have 10 and 130). The first rule alone misses a change seen only
+   on the draws that vary, which lands on other ticks in each run; the
+   second catches it, since noise touches a tick or two and a real change
+   shows in every run. One run over the count alone isn't a fail: 2 of 31
+   base runs took a course no other took, so a run takes a course the
+   fixture lacks about 6.5% of the time (2/31), and one of three runs would
+   about 18% of the time (1 - (29/31)^3); two of three, about 1%. (Two base runs share a tick
    outside in 4 of 465 pairs, so one run's tick outside isn't a verdict.)
    A tick outside is traced draw by draw before anything is called
    noise, and a move that touches streamed geometry (models, particles)
