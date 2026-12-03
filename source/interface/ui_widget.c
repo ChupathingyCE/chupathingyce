@@ -11693,17 +11693,19 @@ void process_ui_widgets(
 	return;
 }
 
-#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
-/* port: the screen the Delta Guide's Workshop PLAY opened
-(port/linux/game/menu_functions.c): the first player's screen now, and
-whether a screen is still up or behind the one up (its history, which back
-returns to) */
+/* port: the first player's screen now (port/linux/game/menu_functions.c:
+the Delta Guide's Workshop PLAY, the split screen setup's check). Outside
+HALO_GUIDE: every build of menu_functions.c calls it, the servers' too */
 long ui_widget_port_active_screen_tag(
 	void)
 {
 	return widget_globals.active_widgets[0] ? widget_globals.active_widgets[0]->definition_tag_index : NONE;
 }
 
+#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
+/* port: the screen the Delta Guide's Workshop PLAY opened
+(port/linux/game/menu_functions.c): whether a screen is still up or behind
+the one up (its history, which back returns to) */
 boolean ui_widget_port_screen_shown_or_behind(
 	long tag)
 {
