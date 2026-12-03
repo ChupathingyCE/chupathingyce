@@ -368,6 +368,7 @@ symbols in this file:
 #include "interface/attract_mode.h"
 #include "interface/interface.h"
 #include "interface/marketing_and_strategic_business_development.h"
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 #include "interface/player_ui.h"
 #include "interface/terminal.h"
 #include "saved games/player_profile.h"
@@ -1864,6 +1865,24 @@ short main_get_current_solo_level(
 	return main_get_solo_level_from_name(main_globals.soloplayer_map_name);
 }
 
+/* port: whether the map being played is a campaign's, whose checkpoint
+"save and quit" keeps in the profile: one of the campaign's levels, or an
+OpenSauce map whose scenario is a solo one (an SPV3 mission), as Halo PC
+keeps every solo map's checkpoint in the profile's savegame.bin. Other
+Halo PC maps stay as they were; a multiplayer map played alone has none. */
+boolean main_current_map_is_campaign(
+	void)
+{
+	struct scenario *scenario;
+
+	if (main_get_current_solo_level() != NONE)
+		return TRUE;
+	if (stubbs_mode_active() || !opensauce_map_active())
+		return FALSE;
+	scenario = global_scenario_try_and_get();
+	return scenario && scenario->type == _scenario_type_solo;
+}
+
 char const *main_get_solo_level_name(
 	short level)
 {
@@ -3131,10 +3150,14 @@ void main_set_map_name(
 	pack has is the pack's: its menus name cex_museum, which is
 	cex_museum@cex here (port/linux/game/map_packs.c) */
 	void map_pack_menus_map_name(char const *map_name, char *name, long size);
+	char const *map_pack_menus(void);
 	char pack_map_name[NUMBEROF(main_globals.soloplayer_map_name)];
 
 	map_pack_menus_map_name(map_name, pack_map_name, sizeof(pack_map_name));
 	map_name = pack_map_name;
+	/* (a level they start is played as player 1's profile: player_ui.c) */
+	if (map_pack_menus() && _stricmp(map_name, "ui"))
+		player_ui_assign_player1_profile();
 #endif
 	main_globals.want_to_be_at_main_menu = FALSE;
 	/* port: (the name a refused change goes back to: main_map_change_failed) */
