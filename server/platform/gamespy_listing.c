@@ -889,9 +889,18 @@ static void *listing_thread(void *unused)
 				&from_size);
 			int reply_length;
 
-			if (length <= 0)
+			if (length < 0)
+			{
+				int error = host_socket_errno();
+
+				/* (one too big for the buffer, or Windows' word that an
+				earlier datagram found no one, is passed over: the rest
+				behind it are still read) */
+				if (error == EMSGSIZE || error == ECONNRESET)
+					continue;
 				break;
-			if (from_size != sizeof(from) || from.sin_family != AF_INET)
+			}
+			if (length == 0 || from_size != sizeof(from) || from.sin_family != AF_INET)
 				continue;
 			if (master_packet(packet, (int)length, &from))
 				continue;
