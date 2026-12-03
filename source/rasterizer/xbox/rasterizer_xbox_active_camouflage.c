@@ -296,6 +296,10 @@ void rasterizer_active_camouflage_set_visibility(
 	return;
 }
 
+/* (the screen copied into the secondary target through rasterizer_xbox.c's
+target helpers: when the targets move (group 7, docs/renderer/DESIGN.md),
+this becomes the interface's end and resolve of the pass, a new pass
+without loading, and the primary resumed; this is its test case) */
 void rasterizer_active_camouflage_cache_primary_render_target(
 	void)
 {
