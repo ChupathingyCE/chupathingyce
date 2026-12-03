@@ -87,6 +87,8 @@ struct ce_correction_motion
 	float up[3];
 };
 
+/* (one is about 67 KB: keep it in static or heap storage, never on the
+stack) */
 struct ce_correction
 {
 	/* the records, oldest first */

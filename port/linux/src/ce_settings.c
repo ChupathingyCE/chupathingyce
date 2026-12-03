@@ -12,6 +12,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <string.h>
 
+enum
+{
+	/* the universal variant's fields (in the wire's order: ce_messages.c) */
+	UNIVERSAL_FRIENDLY_FIRE_PENALTY = 21,
+	UNIVERSAL_TIME_LIMIT = 23,
+	TICKS_A_SECOND = 30,
+	/* a 16-bit signed number's most */
+	SHORT_MOST = 32767,
+};
+
 /* a text of at most size bytes (terminated or not) into out (out_size,
 terminated): printable ASCII, anything else '?' */
 static void printable_copy(char *out, size_t out_size, const char *text, size_t size)
@@ -85,6 +95,12 @@ int ce_settings_clean(const struct ce_game_settings *settings, const char *chall
 		settings->maximum_players > CE_SETTINGS_PLAYERS ? CE_SETTINGS_PLAYERS : settings->maximum_players;
 	clean->difficulty = settings->difficulty >= 0 && settings->difficulty < CE_SETTINGS_DIFFICULTIES ?
 		settings->difficulty : 1;
+	/* (the wire's ticks, unsigned: a number too big for the game's 16 bits
+	is its most) */
+	clean->friendly_fire_penalty = settings->universal[UNIVERSAL_FRIENDLY_FIRE_PENALTY] / TICKS_A_SECOND >
+		SHORT_MOST ? SHORT_MOST : (int)(settings->universal[UNIVERSAL_FRIENDLY_FIRE_PENALTY] / TICKS_A_SECOND);
+	clean->time_limit = settings->universal[UNIVERSAL_TIME_LIMIT] / (60 * TICKS_A_SECOND) > SHORT_MOST ?
+		SHORT_MOST : (int)(settings->universal[UNIVERSAL_TIME_LIMIT] / (60 * TICKS_A_SECOND));
 	/* (the roster: each slot, its player or empty) */
 	for (index = 0; index < CE_SETTINGS_PLAYERS && index < CE_GAME_PLAYERS && index < settings->player_count; index++)
 	{

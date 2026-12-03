@@ -84,6 +84,10 @@ struct ce_settings_clean
 	int difficulty;
 	/* the last slot with a player, plus one (0 to 16) */
 	int player_count;
+	/* the team game's friendly fire penalty (seconds) and the time limit
+	(minutes, 0 for none): each 0 to 32767, as the game's 16 bits hold */
+	int friendly_fire_penalty;
+	int time_limit;
 	struct ce_settings_player players[CE_SETTINGS_PLAYERS];
 };
 

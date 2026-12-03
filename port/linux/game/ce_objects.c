@@ -49,6 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "network_distributed.h"
+#include "../src/ce_correction.h"
 #include "../src/ce_deltas.h"
 #include "../src/ce_input.h"
 #include "../src/ce_objects_read.h"
@@ -118,10 +119,14 @@ static struct
 	int slot[CE_PLAYERS];
 	/* each player's last action (a partial update keeps the rest), and
 	the updates relayed */
-	struct ce_remote_action action[CE_PLAYERS];
+	struct ce_remote_player players[CE_PLAYERS];
 	long action_number[CE_PLAYERS];
 	/* statistics, for the log */
 	long made, refused, deleted;
+	/* our own actions as the server relays them back (it has them from our
+	updates): all, those moving, those with the trigger's or the grenade's
+	control flag */
+	long ours_relayed, ours_moving, ours_firing, ours_throwing;
 } ce_objects;
 
 void platform_log(char const *format, ...);
@@ -644,24 +649,34 @@ static short weapon_slot(long unit_index, long weapon_index)
 	return NONE;
 }
 
-/* a remote player's action (ce_objects_read.c keeps the fields a partial
-update didn't send), relayed to its unit as our netcode's are */
+/* a remote player's action (ce_objects_read.c: a partial update's fields
+not sent are its baseline's), relayed to its unit as our netcode's are */
 static void remote_action(long player_index, const struct ce_delta *delta)
 {
 	struct player_action action;
 	struct ce_remote_action *kept;
 	unsigned short control_flags;
-	unsigned int player;
-	int count;
-	const unsigned int *value = ce_delta_value(delta, 0, &count);
+	int player;
 
-	/* (read onto the player's own kept action: its number first) */
-	if (!value || count != 1 || *value >= CE_PLAYERS)
+	/* (onto the baseline the update names: ce_objects_read.c) */
+	player = ce_remote_action_take(ce_objects.players, delta);
+	if (player < 0)
 		return;
-	player = *value;
-	kept = &ce_objects.action[player];
-	if (ce_remote_action_read(delta, kept) < 0 || ours((int)player))
+	kept = &ce_objects.players[player].action;
+	/* (ours, as the server has it from our updates: counted, for the log;
+	our unit is our own input's, and the retail client takes none of these
+	for its own player) */
+	if (ours((int)player))
+	{
+		ce_objects.ours_relayed++;
+		if (kept->control_flags & FLAG(_unit_control_weapon_primary_trigger_bit))
+			ce_objects.ours_firing++;
+		if (kept->control_flags & FLAG(_unit_control_throw_grenade_bit))
+			ce_objects.ours_throwing++;
+		if (fabsf(kept->forward) > 0.5f || fabsf(kept->left) > 0.5f)
+			ce_objects.ours_moving++;
 		return;
+	}
 	csmemset(&action, 0, sizeof(action));
 	action.control_flags = kept->control_flags;
 	action.desired_facing.yaw = kept->yaw;
@@ -763,7 +778,7 @@ void ce_objects_begin(int our_player)
 	for (index = 0; index < CE_PLAYERS; index++)
 	{
 		ce_objects.slot[index] = NONE;
-		ce_remote_action_reset(&ce_objects.action[index]);
+		ce_remote_player_reset(&ce_objects.players[index]);
 	}
 }
 
@@ -845,10 +860,57 @@ boolean ce_objects_delta(const struct ce_delta *delta)
 	return FALSE;
 }
 
+boolean ce_objects_correct_vehicle(long unit_index, struct ce_correction_motion const *motion)
+{
+	struct unit_datum *unit;
+	long vehicle_index;
+	real_point3d position;
+	real_vector3d velocity, angular_velocity, forward, up;
+
+	if (!ce_objects.up || motion->vehicle <= 0 || motion->vehicle >= CE_OBJECTS ||
+		!object_try_and_get_and_verify_type(unit_index, _object_mask_unit))
+	{
+		return FALSE;
+	}
+	unit = unit_get(unit_index);
+	vehicle_index = object_of((unsigned int)motion->vehicle, _object_mask_vehicle);
+	/* (that vehicle, and we drive it: retail corrects only its driver) */
+	if (vehicle_index == NONE || unit->object.parent_object_index != vehicle_index ||
+		unit_get(vehicle_index)->unit.driver_object_index != unit_index)
+	{
+		return FALSE;
+	}
+	position.x = motion->position[0];
+	position.y = motion->position[1];
+	position.z = motion->position[2];
+	velocity.i = motion->velocity[0];
+	velocity.j = motion->velocity[1];
+	velocity.k = motion->velocity[2];
+	angular_velocity.i = motion->angular_velocity[0];
+	angular_velocity.j = motion->angular_velocity[1];
+	angular_velocity.k = motion->angular_velocity[2];
+	forward.i = motion->forward[0];
+	forward.j = motion->forward[1];
+	forward.k = motion->forward[2];
+	up.i = motion->up[0];
+	up.j = motion->up[1];
+	up.k = motion->up[2];
+	/* (a direction the server hasn't sent yet: the vehicle's own) */
+	if (forward.i * forward.i + forward.j * forward.j + forward.k * forward.k < 0.25f)
+		forward = object_get(vehicle_index)->object.forward;
+	if (up.i * up.i + up.j * up.j + up.k * up.k < 0.25f)
+		up = object_get(vehicle_index)->object.up;
+	if (!place_valid(&position))
+		return FALSE;
+	move(vehicle_index, &position, &forward, &up, &velocity, &angular_velocity);
+	return TRUE;
+}
+
 void ce_objects_summary(char *out, int size)
 {
-	snprintf(out, (size_t)size, "objects %ld made, %ld deleted, %ld refused", ce_objects.made, ce_objects.deleted,
-		ce_objects.refused);
+	snprintf(out, (size_t)size, "objects %ld made, %ld deleted, %ld refused; our actions as the server relays them: "
+		"%ld, %ld moving, %ld firing, %ld throwing", ce_objects.made, ce_objects.deleted, ce_objects.refused,
+		ce_objects.ours_relayed, ce_objects.ours_moving, ce_objects.ours_firing, ce_objects.ours_throwing);
 }
 
 void ce_objects_update(void)
@@ -895,6 +957,13 @@ long ce_objects_player(int number)
 {
 	(void)number;
 	return NONE;
+}
+
+boolean ce_objects_correct_vehicle(long unit_index, struct ce_correction_motion const *motion)
+{
+	(void)unit_index;
+	(void)motion;
+	return FALSE;
 }
 
 #endif

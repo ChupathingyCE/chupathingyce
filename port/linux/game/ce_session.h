@@ -35,8 +35,11 @@ void ce_session_console(char const *arguments);
 /* a console line (typed, or init.txt's): ce_connect <address>[:port] or
 ce_disconnect, done and TRUE; anything else FALSE */
 boolean ce_session_command(char const *line);
-/* each frame: the server's packets, the join's timers */
+/* each frame: the server's packets, the join's timers, and a correction
+of our player's place (one at most) */
 void ce_session_update(void);
+/* each game tick, after it: our player's input to the server */
+void ce_session_tick(void);
 /* leave the server (the console's ce_disconnect, or quitting) */
 void ce_session_leave(void);
 

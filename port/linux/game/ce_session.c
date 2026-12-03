@@ -18,6 +18,16 @@ from taking the connection back, and our own netcode's sends off).
 What the server says in the game is read (port/linux/src/ce_reader.c):
 this step shows chat lines and the message of the day.
 
+Our player's input goes to the server each game tick (ce_session_tick:
+port/linux/src/ce_input.c's client updates, one at most a tick), and each
+update sent is kept with our biped's state as it began
+(port/linux/src/ce_correction.c). The server's word on where our player is
+(35, 36 in a vehicle) puts the biped there and runs the updates since
+again (ce_replay.c), as the retail client does: at most one replay a frame
+(the newest word), never more than CE_REPLAY_TICKS ticks, and never from
+inside a game tick, so a replay sends nothing. What we send is our
+player's wishes only: a correction never changes them.
+
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -32,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "chat.h"
 #include "ce_objects.h"
+#include "ce_replay.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/local_players.h"
@@ -43,6 +54,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "saved games/saved_game_files.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_game_manager.h"
+#include "game/player_queues_new.h"
+#include "../src/ce_correction.h"
+#include "../src/ce_input.h"
 #include "../src/ce_join.h"
 #include "../src/ce_map_checksum.h"
 #include "../src/ce_reader.h"
@@ -50,6 +64,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/port_config.h"
 #include "../src/posix.h"
 
+#include <math.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,6 +93,11 @@ enum
 	CE_PACKET = 2048,
 	/* the chat line shown: its characters, at most */
 	CE_LINE = 300,
+	/* a client update's payload, at most (about 18 bytes) */
+	CE_INPUT_PAYLOAD = 64,
+	/* one replay's ticks, at most (3 seconds: a longer one is a link
+	that is gone, and the server's word too old to run from) */
+	CE_REPLAY_TICKS = 90,
 };
 
 static struct
@@ -97,6 +117,26 @@ static struct
 	unsigned int summary_time;
 	int payloads, deltas, by_type[64];
 	boolean leaving;
+	/* our input, the records of what went (with our biped's state; about
+	67 KB: static, never on the stack), the state the next update starts
+	from, and a correction to run this frame */
+	struct ce_input input;
+	struct ce_correction correction;
+	struct ce_replay_state next_state;
+	boolean have_next_state;
+	long state_unit_index;
+	long last_input_tick;
+	boolean replay_due;
+	/* counts, for the log: updates sent, replays run, their ticks, and
+	corrections not run (by why) */
+	long updates_sent, updates_firing, replays_run, replay_ticks, replays_refused[CE_REPLAY_NONE + 1], vehicle_corrections;
+	/* where the server first had our player, and the farthest it has had
+	it from there since (it moves us from our input alone); and the server's
+	word on our weapons' rounds, the first few */
+	float first_position[3];
+	boolean have_first_position;
+	float farthest;
+	int weapon_words;
 } session;
 
 /* ---------- helpers */
@@ -340,10 +380,10 @@ static void game_from_settings(struct ce_game_settings const *settings, struct c
 		game->variant_options.radar_players = _radar_players_friends;
 	if (universal->teams)
 	{
-		game->variant_options.friendly_fire_penalty = (short)(settings->universal[21] / TICKS_PER_SECOND);
+		game->variant_options.friendly_fire_penalty = (short)clean->friendly_fire_penalty;
 		game->variant_options.auto_team_balance = settings->universal[22] ? TRUE : FALSE;
 	}
-	game->variant_options.time_limit = (short)(settings->universal[23] / (60 * TICKS_PER_SECOND));
+	game->variant_options.time_limit = (short)clean->time_limit;
 	game->maximum_players = (byte)clean->maximum_players;
 	game->difficulty = (short)clean->difficulty;
 	game->random_seed = settings->random_seed;
@@ -382,6 +422,99 @@ static void game_from_settings(struct ce_game_settings const *settings, struct c
 	game->machine_count = (short)MIN(CE_SETTINGS_MACHINES, (int)NUMBEROF(game->machines));
 }
 
+/* ---------- our input and the server's corrections */
+
+/* a new game's (or connection's): nothing sent, nothing kept */
+static void input_begin(void)
+{
+	ce_input_reset(&session.input);
+	ce_correction_reset(&session.correction);
+	session.have_next_state = FALSE;
+	session.state_unit_index = NONE;
+	session.last_input_tick = NONE;
+	session.replay_due = FALSE;
+}
+
+/* our player's unit (NONE: none) */
+static long our_unit(void)
+{
+	long player_index = local_player_get_player_index(0);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	return player ? player->unit_index : NONE;
+}
+
+/* our player's unit now: when it isn't the one the records were kept for
+(a spawn, a death), they are forgotten at once, before any correction can
+run one of them on another biped */
+static long unit_follow(void)
+{
+	long unit_index = our_unit();
+
+	if (unit_index != session.state_unit_index)
+	{
+		ce_correction_reset(&session.correction);
+		session.state_unit_index = unit_index;
+		session.have_first_position = FALSE;
+		session.replay_due = FALSE;
+		session.have_next_state = unit_index != NONE && ce_replay_snapshot(unit_index, &session.next_state);
+	}
+	return unit_index;
+}
+
+/* the update for the ticks since the last, if there is one to send: sent
+reliably, then kept with the state its ticks began from */
+static void input_send(long unit_index)
+{
+	unsigned char payload[CE_INPUT_PAYLOAD];
+	int length = ce_input_payload(&session.input, payload, (int)sizeof(payload));
+	int update_id = session.input.next_id, ticks = (int)session.input.pending.ticks;
+
+	if (length <= 0 || !ce_join_send(&session.join, payload, length, 1, now_milliseconds()))
+		return;
+	ce_input_sent(&session.input);
+	ce_correction_sent(&session.correction, update_id, ticks, &session.input.action,
+		session.have_next_state ? &session.next_state : NULL,
+		session.have_next_state ? (int)sizeof(session.next_state) : 0);
+	session.updates_sent++;
+	if (session.input.action.control_flags & FLAG(_unit_control_weapon_primary_trigger_bit))
+		session.updates_firing++;
+	/* (the next update starts from here) */
+	session.have_next_state = unit_index != NONE && ce_replay_snapshot(unit_index, &session.next_state);
+}
+
+/* the server's word on where our player is, the newest of the frame: run
+from it (a vehicle's: its motion taken) */
+static void correction_run(void)
+{
+	long unit_index = unit_follow();
+	real_point3d position;
+	int result, ticks;
+
+	session.replay_due = FALSE;
+	if (unit_index == NONE)
+		return;
+	if (session.correction.in_vehicle)
+	{
+		/* (retail runs the vehicle's ticks again too; for now its motion is
+		taken as the server's, glided to) */
+		if (ce_objects_correct_vehicle(unit_index, &session.correction.vehicle))
+			session.vehicle_corrections++;
+		return;
+	}
+	position.x = session.correction.position[0];
+	position.y = session.correction.position[1];
+	position.z = session.correction.position[2];
+	result = ce_replay_run(unit_index, &session.correction, &position, CE_REPLAY_TICKS, &ticks);
+	if (result == CE_REPLAY_RAN)
+	{
+		session.replays_run++;
+		session.replay_ticks += ticks;
+	}
+	else
+		session.replays_refused[result]++;
+}
+
 /* the game begins: the map loaded and the game started, as a client's */
 static void begin_game(void)
 {
@@ -408,6 +541,7 @@ static void begin_game(void)
 		return;
 	}
 	ce_objects_begin(NONE);
+	input_begin();
 	for (index = 0; index < CE_GAME_PLAYERS; index++)
 	{
 		struct network_player *player = &session.game.players[index];
@@ -527,6 +661,61 @@ static void on_delta(void *context, const struct ce_delta *delta)
 		name = value && count == 1 ? roster_name((int)*value) : NULL;
 		snprintf(line, sizeof(line), "%s: %s", name && name[0] ? name : "Server", text);
 		say(line);
+		break;
+	}
+	case 35:
+	case 36:
+	{
+		/* (where the server has our player, and the update of ours it is at;
+		run once the frame's payloads are read) */
+		int taken;
+
+		if (!session.game_up)
+			break;
+		/* (records of another unit (a spawn just now) are forgotten first) */
+		unit_follow();
+		if (ce_correction_update(&session.correction, delta, &taken) == CE_CORRECTION_REPLAY)
+			session.replay_due = TRUE;
+		if (taken >= 0)
+		{
+			float distance = 0.f;
+			int axis;
+
+			ce_input_taken(&session.input, taken);
+			if (!session.have_first_position)
+			{
+				csmemcpy(session.first_position, session.correction.position, sizeof(session.first_position));
+				session.have_first_position = TRUE;
+			}
+			for (axis = 0; axis < 3; axis++)
+			{
+				float part = session.correction.position[axis] - session.first_position[axis];
+
+				distance += part * part;
+			}
+			distance = (float)sqrt(distance);
+			if (distance > session.farthest)
+				session.farthest = distance;
+		}
+		break;
+	}
+	case 3:
+	{
+		/* (the server's word on a weapon of ours: its rounds, in the log a
+		few times, so a test run shows the server saw us fire) */
+		long weapon_index = (value = ce_delta_value(delta, 0, &count)) && count == 1 ?
+			ce_objects_object((int)*value) : NONE;
+		long unit_index = our_unit();
+
+		if (weapon_index != NONE && unit_index != NONE && session.weapon_words < 12 &&
+			object_get(weapon_index)->object.parent_object_index == unit_index &&
+			(value = ce_delta_value(delta, 6, &count)) && count == 1)
+		{
+			session.weapon_words++;
+			platform_log("ce session: the server has our weapon at %u rounds", *value);
+		}
+		if (session.game_up)
+			ce_objects_delta(delta);
 		break;
 	}
 	case 54:
@@ -693,6 +882,9 @@ void ce_session_update(void)
 	}
 	if (!session.active)
 		return;
+	/* (one replay a frame, outside the game's ticks) */
+	if (session.replay_due && session.game_up)
+		correction_run();
 	ce_join_tick(&session.join, now);
 	if (session.game_up)
 		ce_objects_update();
@@ -717,15 +909,40 @@ void ce_session_update(void)
 		}
 		if (session.summary_time)
 		{
-			char objects[128];
+			char objects[256];
 
 			ce_objects_summary(objects, (int)sizeof(objects));
-			platform_log("%s; %s", line, objects);
+			platform_log("%s; %s; input %ld sent (%ld firing), %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
+				"%ld vehicle, not run %ld/%ld/%ld; the server moved us %.1f at most", line, objects,
+				session.updates_sent, session.updates_firing, ce_input_untaken(&session.input), session.correction.replays,
+				session.correction.ignored, session.replays_run, session.replay_ticks, session.vehicle_corrections,
+				session.replays_refused[CE_REPLAY_NOT_ON_FOOT], session.replays_refused[CE_REPLAY_NO_STATE],
+				session.replays_refused[CE_REPLAY_TOO_LONG], session.farthest);
 		}
 		session.summary_time = now ? now : 1;
 		session.payloads = session.deltas = 0;
 		csmemset(session.by_type, 0, sizeof(session.by_type));
 	}
+}
+
+void ce_session_tick(void)
+{
+	struct player_action action;
+	struct ce_input_action input_action;
+	unsigned short control_flags[DISTRIBUTED_INPUT_HISTORY];
+	long tick, unit_index;
+
+	if (!session.active || !session.game_up || session.join.state != CE_JOIN_PLAYING)
+		return;
+	unit_index = unit_follow();
+	/* (this tick's action: the newest counts) */
+	if (update_client_distributed_input(0, &tick, &action, control_flags) && tick != session.last_input_tick)
+	{
+		session.last_input_tick = tick;
+		ce_replay_action_from(&action, &input_action);
+		ce_input_tick(&session.input, &input_action);
+	}
+	input_send(unit_index);
 }
 
 void ce_session_leave(void)
@@ -760,6 +977,10 @@ boolean ce_session_command(char const *line)
 }
 
 void ce_session_update(void)
+{
+}
+
+void ce_session_tick(void)
 {
 }
 
