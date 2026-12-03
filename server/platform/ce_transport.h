@@ -131,6 +131,14 @@ it left out filled in): 1, else 0 */
 int ce_transport_next_update(int peer, struct ce_client_update *update);
 /* how many of the client's updates wait to be played */
 int ce_transport_pending_updates(int peer);
+/* the round trip to a client in the game, in milliseconds (smoothed, from
+its acknowledgements): -1 when none is known yet */
+int ce_transport_ping(int peer);
+/* the players' pings its keep-alives carry from now on (struct ce_ping,
+ce_messages.h; at most CE_PING_ENTRIES; none: one entry of 0, as before
+the game says) */
+struct ce_ping;
+void ce_transport_set_pings(int peer, const struct ce_ping *pings, int count);
 /* the client told it's closed (a kick or the game leaving it) */
 void ce_transport_drop(int peer);
 /* a client in the game sent away with a reason (CE_REJECT_*: its game
