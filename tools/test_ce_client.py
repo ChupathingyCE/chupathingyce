@@ -32,7 +32,7 @@ TESTS = {
     "ce_input_test": [ROOT / "port" / "linux" / "tests" / "ce_input_test.c", SRC / "ce_input.c", SRC / "ce_reader.c",
                       SRC / "ce_deltas.c"],
     "ce_correction_test": [ROOT / "port" / "linux" / "tests" / "ce_correction_test.c", SRC / "ce_correction.c",
-                           SRC / "ce_reader.c", SRC / "ce_deltas.c"],
+                           SRC / "ce_input.c", SRC / "ce_reader.c", SRC / "ce_deltas.c"],
 }
 
 

@@ -2,7 +2,7 @@
 CE_CORRECTION.C
 
 Our player's position against a Custom Edition 1.0.10 server's word on
-it (ce_correction.h).
+it, as the retail client takes it (ce_correction.h).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -18,16 +18,39 @@ enum
 {
 	LOCAL_PLAYER_UPDATE = 35,
 	LOCAL_VEHICLE_UPDATE = 36,
-	/* the sequence number's range (5 bits): a newer one is up to half
-	of it ahead */
+	/* the sequence number's range (5 bits): a newer one is 1 to 15 ahead
+	(the retail client's own test) */
 	SEQUENCES = 32,
+	SEQUENCE_AHEAD = 16,
 };
 
 void ce_correction_reset(struct ce_correction *correction)
 {
 	memset(correction, 0, sizeof(*correction));
 	correction->sequence = -1;
-	correction->newest = -1;
+	correction->taken = -1;
+}
+
+void ce_correction_sent(struct ce_correction *correction, int update_id, int ticks,
+	const struct ce_input_action *action)
+{
+	struct ce_correction_record *record;
+
+	if (!correction)
+		return;
+	/* (full: the oldest goes; numbers repeat only after 64) */
+	if (correction->count == CE_CORRECTION_RECORDS)
+	{
+		memmove(correction->records, correction->records + 1,
+			(CE_CORRECTION_RECORDS - 1) * sizeof(correction->records[0]));
+		correction->count--;
+	}
+	record = &correction->records[correction->count++];
+	memset(record, 0, sizeof(*record));
+	record->update_id = update_id & (CE_CORRECTION_RECORDS - 1);
+	record->ticks = ticks;
+	if (action)
+		record->action = *action;
 }
 
 /* a place in the world: each axis a number within -5000 to 5000 world
@@ -44,19 +67,6 @@ static int in_world(const float vector[3])
 	return 1;
 }
 
-void ce_correction_predicted(struct ce_correction *correction, int update_id, const float position[3])
-{
-	int id = update_id & (CE_CORRECTION_UPDATE_IDS - 1);
-
-	if (!in_world(position))
-		return;
-	memcpy(correction->predicted[id], position, sizeof(correction->predicted[id]));
-	correction->have[id] = 1;
-	correction->newest = id;
-	/* (the number half the range back is from long ago: forgotten) */
-	correction->have[(id + CE_CORRECTION_UPDATE_IDS / 2) % CE_CORRECTION_UPDATE_IDS] = 0;
-}
-
 static int number(const struct ce_delta *delta, int index, unsigned int *value)
 {
 	int count;
@@ -68,9 +78,8 @@ static int number(const struct ce_delta *delta, int index, unsigned int *value)
 	return 1;
 }
 
-
 /* the vehicle's motion from a local player vehicle update: 1, or 0 */
-static int vehicle_motion(struct ce_correction *correction, const struct ce_delta *delta,
+static int vehicle_motion(const struct ce_correction *correction, const struct ce_delta *delta,
 	struct ce_correction_motion *motion)
 {
 	unsigned int vehicle;
@@ -78,12 +87,13 @@ static int vehicle_motion(struct ce_correction *correction, const struct ce_delt
 	*motion = correction->vehicle;
 	if (!number(delta, 2, &vehicle))
 		return 0;
-	/* (a new vehicle: its last motion is not this one's) */
+	/* (a new vehicle: its last motion is not this one's, so its position
+	must come whole) */
 	if (!correction->have_vehicle || motion->vehicle != (int)vehicle)
 	{
 		memset(motion, 0, sizeof(*motion));
 		motion->vehicle = (int)vehicle;
-		if (delta->field[3].form == CE_FORM_OFFSET)
+		if (delta->field[3].form != CE_FORM_WHOLE)
 			return 0;
 	}
 	/* (each part sent; one not sent keeps the last) */
@@ -100,117 +110,98 @@ static int vehicle_motion(struct ce_correction *correction, const struct ce_delt
 	return in_world(motion->position);
 }
 
-int ce_correction_update(struct ce_correction *correction, const struct ce_delta *delta, float position[3],
-	int *taken)
+static int ignore(struct ce_correction *correction)
+{
+	correction->ignored++;
+	return CE_CORRECTION_IGNORED;
+}
+
+int ce_correction_update(struct ce_correction *correction, const struct ce_delta *delta, int *taken)
 {
 	struct ce_correction_motion motion;
 	unsigned int sequence, update_id;
-	float server[3], error[3], distance;
-	int id, axis, step;
+	float position[3];
+	int index, found = -1;
 
 	if (taken)
 		*taken = -1;
-	if (!correction || !delta || !position ||
-		(delta->type != LOCAL_PLAYER_UPDATE && delta->type != LOCAL_VEHICLE_UPDATE) ||
+	if (!correction)
+		return CE_CORRECTION_IGNORED;
+	if (!delta || (delta->type != LOCAL_PLAYER_UPDATE && delta->type != LOCAL_VEHICLE_UPDATE) ||
 		!number(delta, 0, &sequence) || !number(delta, 1, &update_id))
 	{
-		if (correction)
-			correction->ignored++;
-		return CE_CORRECTION_IGNORED;
+		return ignore(correction);
 	}
-	/* (sent unreliably: one older than the last taken comes too late) */
+	/* (sent unreliably: one not 1 to 15 ahead of the last is late; after
+	CE_CORRECTION_LATE_RETAKE late ones in a row, ours: the next is taken
+	anyway, so a long loss doesn't stop corrections until the numbers come
+	round) */
 	if (correction->sequence >= 0)
 	{
 		int ahead = ((int)sequence - correction->sequence + SEQUENCES) % SEQUENCES;
 
-		if (!ahead || ahead >= SEQUENCES / 2)
+		if ((!ahead || ahead >= SEQUENCE_AHEAD) && correction->late < CE_CORRECTION_LATE_RETAKE)
 		{
-			correction->ignored++;
-			return CE_CORRECTION_IGNORED;
+			correction->late++;
+			return ignore(correction);
 		}
 	}
-	id = (int)update_id & (CE_CORRECTION_UPDATE_IDS - 1);
-	/* (the server's position: what it sent, any part not sent as we had it) */
-	memcpy(server, correction->have[id] ? correction->predicted[id] : position, sizeof(server));
+	/* (the server's position; a part a partial update doesn't send stays
+	as the server last said) */
+	memcpy(position, correction->position, sizeof(position));
+	memset(&motion, 0, sizeof(motion));
 	if (delta->type == LOCAL_PLAYER_UPDATE)
 	{
-		if (delta->field[2].form != CE_FORM_NOT_SENT && (ce_delta_reals(delta, 2, server) != 3 || !in_world(server)))
+		if (delta->field[2].form != CE_FORM_NOT_SENT &&
+			(ce_delta_reals(delta, 2, position) != 3 || !in_world(position)))
 		{
-			correction->ignored++;
-			return CE_CORRECTION_IGNORED;
+			return ignore(correction);
 		}
 	}
 	else
 	{
 		if (!vehicle_motion(correction, delta, &motion))
-		{
-			correction->ignored++;
-			return CE_CORRECTION_IGNORED;
-		}
+			return ignore(correction);
+		memcpy(position, motion.position, sizeof(position));
+	}
+	/* (kept as the server's last word, records or not, as the retail
+	client keeps it) */
+	correction->sequence = (int)sequence;
+	correction->late = 0;
+	memcpy(correction->position, position, sizeof(position));
+	if (delta->type == LOCAL_VEHICLE_UPDATE)
+	{
 		correction->vehicle = motion;
 		correction->have_vehicle = 1;
-		memcpy(server, motion.position, sizeof(server));
 	}
-	correction->sequence = (int)sequence;
 	if (taken)
-		*taken = id;
-	memcpy(correction->server_position, server, sizeof(server));
-	if (!correction->have[id])
+		*taken = (int)update_id;
+	/* (the update named, on record: else nothing to run from) */
+	for (index = 0; index < correction->count; index++)
 	{
-		/* (nothing to compare with: the server's position, at once) */
-		memcpy(position, server, sizeof(server));
-		memset(correction->pending, 0, sizeof(correction->pending));
-		correction->pending_ticks = 0;
-		correction->snaps++;
-		return CE_CORRECTION_SNAP;
+		if (correction->records[index].update_id == (int)update_id)
+			found = index;
 	}
-	for (axis = 0; axis < 3; axis++)
-		error[axis] = server[axis] - correction->predicted[id][axis];
-	distance = sqrtf(error[0] * error[0] + error[1] * error[1] + error[2] * error[2]);
-	if (distance < CE_CORRECTION_TINY_DISTANCE)
-		return CE_CORRECTION_NONE;
-	/* (this update's prediction and every later one move by the error) */
-	memcpy(correction->predicted[id], server, sizeof(server));
-	for (step = 1; step < CE_CORRECTION_UPDATE_IDS / 2; step++)
-	{
-		int later = (id + step) % CE_CORRECTION_UPDATE_IDS;
-
-		if (!correction->have[later])
-			break;
-		for (axis = 0; axis < 3; axis++)
-			correction->predicted[later][axis] += error[axis];
-		if (later == correction->newest)
-			break;
-	}
-	if (distance > CE_CORRECTION_SNAP_DISTANCE)
-	{
-		for (axis = 0; axis < 3; axis++)
-			position[axis] += error[axis] + correction->pending[axis];
-		memset(correction->pending, 0, sizeof(correction->pending));
-		correction->pending_ticks = 0;
-		correction->snaps++;
-		return CE_CORRECTION_SNAP;
-	}
-	for (axis = 0; axis < 3; axis++)
-		correction->pending[axis] += error[axis];
-	correction->pending_ticks = CE_CORRECTION_SMOOTH_TICKS;
-	correction->smoothed++;
-	return CE_CORRECTION_SMOOTH;
+	if (found < 0)
+		return ignore(correction);
+	/* (the records before it are done with) */
+	memmove(correction->records, correction->records + found,
+		(size_t)(correction->count - found) * sizeof(correction->records[0]));
+	correction->count -= found;
+	correction->taken = (int)update_id;
+	correction->in_vehicle = delta->type == LOCAL_VEHICLE_UPDATE;
+	correction->replays++;
+	return CE_CORRECTION_REPLAY;
 }
 
-void ce_correction_step(struct ce_correction *correction, float offset[3])
+int ce_correction_replays(const struct ce_correction *correction)
 {
-	int axis;
+	return correction && correction->taken >= 0 ? correction->count : 0;
+}
 
-	for (axis = 0; axis < 3; axis++)
-	{
-		offset[axis] = 0.0f;
-		if (correction->pending_ticks > 0)
-		{
-			offset[axis] = correction->pending[axis] / (float)correction->pending_ticks;
-			correction->pending[axis] -= offset[axis];
-		}
-	}
-	if (correction->pending_ticks > 0)
-		correction->pending_ticks--;
+const struct ce_correction_record *ce_correction_replay(const struct ce_correction *correction, int index)
+{
+	if (!correction || index < 0 || index >= ce_correction_replays(correction))
+		return NULL;
+	return &correction->records[index];
 }
