@@ -6,7 +6,7 @@ ce_map_checksum.c), its player's updates (ce_input.c) and corrections
 (server/platform/ce_transport.c, ce_messages.c), in one process on a
 made-up clock with packets lost on the way (port/linux/tests/
 ce_client_test.c, ce_join_test.c, ce_input_test.c,
-ce_correction_test.c); and the payload reader against its oracle
+ce_correction_test.c, and the game settings' clean-up in ce_settings_test.c); and the payload reader against its oracle
 (tools/ce_delta_oracle.py). Nothing goes on a network.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
@@ -31,6 +31,7 @@ TESTS = {
                      SRC / "ce_map_checksum.c"],
     "ce_input_test": [ROOT / "port" / "linux" / "tests" / "ce_input_test.c", SRC / "ce_input.c", SRC / "ce_reader.c",
                       SRC / "ce_deltas.c"],
+    "ce_settings_test": [ROOT / "port" / "linux" / "tests" / "ce_settings_test.c", SRC / "ce_settings.c"],
     "ce_correction_test": [ROOT / "port" / "linux" / "tests" / "ce_correction_test.c", SRC / "ce_correction.c",
                            SRC / "ce_input.c", SRC / "ce_reader.c", SRC / "ce_deltas.c"],
 }

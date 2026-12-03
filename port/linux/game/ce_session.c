@@ -28,7 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cseries.h"
 #include "ce_session.h"
 
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 
 #include "chat.h"
 #include "game/game.h"
@@ -45,6 +45,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/ce_join.h"
 #include "../src/ce_map_checksum.h"
 #include "../src/ce_reader.h"
+#include "../src/ce_settings.h"
 #include "../src/port_config.h"
 #include "../src/posix.h"
 
@@ -159,25 +160,56 @@ static void say(char const *text)
 
 /* the install's CD key field number: made once, kept in the save root
 (a random number, never a key) */
+/* a key as kept: 32 hex digits, not all zero (a failed draw) */
+static boolean identity_key_valid(char const *key)
+{
+	boolean nonzero = FALSE;
+	int index;
+
+	for (index = 0; index < 32; index++)
+	{
+		char character = key[index];
+
+		if (!((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f') ||
+			(character >= 'A' && character <= 'F')))
+		{
+			return FALSE;
+		}
+		if (character != '0')
+			nonzero = TRUE;
+	}
+	return nonzero && !key[32];
+}
+
 static boolean identity_key(char key[33])
 {
 	char path[1024];
 	unsigned char random[16];
 	FILE *file;
+	boolean drawn = FALSE;
 	int index;
 
 	snprintf(path, sizeof(path), "%s/ce_client_identity.txt", platform_save_root());
 	file = fopen(path, "r");
 	if (file)
 	{
-		boolean read = fscanf(file, "%32s", key) == 1 && strlen(key) == 32;
+		boolean read = fscanf(file, "%32s", key) == 1 && identity_key_valid(key);
 
 		fclose(file);
 		if (read)
 			return TRUE;
 	}
+	/* (a new one, kept only if the draw gave something: all zero is a
+	failed draw, never written) */
 	csmemset(random, 0, sizeof(random));
 	posix_random_bytes(random, sizeof(random));
+	for (index = 0; index < (int)sizeof(random); index++)
+	{
+		if (random[index])
+			drawn = TRUE;
+	}
+	if (!drawn)
+		return FALSE;
 	ce_join_new_key(random, key);
 	file = fopen(path, "w");
 	if (file)
@@ -185,12 +217,7 @@ static boolean identity_key(char key[33])
 		fprintf(file, "%s\n", key);
 		fclose(file);
 	}
-	for (index = 0; index < 32; index++)
-	{
-		if (key[index] != '0')
-			return TRUE;
-	}
-	return FALSE;
+	return TRUE;
 }
 
 /* our name in the server's game: the profile player one last used (as
@@ -263,22 +290,27 @@ static void wide_from(wchar_t *out, int size, char const *text)
 /* the server's settings as our network game: the map, the game type (Halo
 PC's engine variant starts as ours: its first bytes are ours), the
 universal settings (server_ce.c's settings_from, read back) and the roster */
-static void game_from_settings(struct ce_game_settings const *settings, int our_machine)
+static void game_from_settings(struct ce_game_settings const *settings, struct ce_settings_clean const *clean,
+	int our_machine)
 {
 	struct network_game *game = &session.game;
 	struct universal_variant *universal;
 	unsigned int flags = settings->universal[4];
 	int index;
 
+	/* (every number our tables are indexed by comes from clean: the map
+	is the challenge's, the game type one Custom Edition has, the roster in
+	range, ce_settings.c; the game type's own fields are made safe as the
+	game starts, game_engine_variant_cleanup) */
 	csmemset(game, 0, sizeof(*game));
-	wide_from(game->name, NUMBEROF(game->name), settings->name);
-	snprintf(game->map.name, sizeof(game->map.name), "%s@ce", settings->map);
+	wide_from(game->name, NUMBEROF(game->name), clean->name);
+	snprintf(game->map.name, sizeof(game->map.name), "%s@ce", clean->map);
 	game->map.version = settings->map_version;
-	game->variant.game_engine_index = settings->engine;
+	game->variant.game_engine_index = clean->engine;
 	csmemcpy(&game->variant.game_engine_variant, settings->engine_variant,
 		MIN(sizeof(game->variant.game_engine_variant), sizeof(settings->engine_variant)));
 	wide_from(game->variant.human_readable_game_description, NUMBEROF(game->variant.human_readable_game_description),
-		settings->variant_name);
+		clean->variant_name);
 	universal = &game->variant.universal_variant;
 	universal->teams = settings->universal[0] ? TRUE : FALSE;
 	if (flags & 1u << 0)
@@ -311,8 +343,8 @@ static void game_from_settings(struct ce_game_settings const *settings, int our_
 		game->variant_options.auto_team_balance = settings->universal[22] ? TRUE : FALSE;
 	}
 	game->variant_options.time_limit = (short)(settings->universal[23] / (60 * TICKS_PER_SECOND));
-	game->maximum_players = (byte)settings->maximum_players;
-	game->difficulty = (short)settings->difficulty;
+	game->maximum_players = (byte)clean->maximum_players;
+	game->difficulty = (short)clean->difficulty;
 	game->random_seed = settings->random_seed;
 	game->number_of_games_played = settings->games_played;
 	/* (every slot empty first: a zeroed one would read as a player on
@@ -323,36 +355,47 @@ static void game_from_settings(struct ce_game_settings const *settings, int our_
 		game->players[index].controller_index = NONE;
 	}
 	/* (each machine of the roster, ours among them) */
-	for (index = 0; index < CE_GAME_PLAYERS && index < settings->player_count; index++)
+	for (index = 0; index < CE_SETTINGS_PLAYERS && index < clean->player_count; index++)
 	{
-		struct ce_network_player const *slot = &settings->players[index];
+		struct ce_settings_player const *slot = &clean->players[index];
 		struct network_player *player = &game->players[index];
 
-		if (!slot->name[0])
+		if (!slot->present)
 			continue;
 		wide_from(player->name, NUMBEROF(player->name), slot->name);
 		player->primary_color_index = (short)slot->color;
-		player->icon_index = (short)slot->icon;
+		/* (a Custom Edition icon means nothing here: none, as our own
+		client's network players have) */
+		player->icon_index = NONE;
 		player->machine_index = (char)slot->machine;
 		player->controller_index = 0;
 		player->team_index = (char)slot->team;
 		player->player_list_index = (char)index;
 		game->player_count = (short)(index + 1);
 	}
-	for (index = 0; index < CE_GAME_PLAYERS; index++)
+	for (index = 0; index < CE_SETTINGS_MACHINES && index < (int)NUMBEROF(game->machines); index++)
 	{
 		game->machines[index].machine_index = (char)index;
 		wide_from(game->machines[index].name, NUMBEROF(game->machines[index].name), index == our_machine ? "us" : "");
 	}
-	game->machine_count = CE_GAME_PLAYERS;
+	game->machine_count = (short)MIN(CE_SETTINGS_MACHINES, (int)NUMBEROF(game->machines));
 }
 
 /* the game begins: the map loaded and the game started, as a client's */
 static void begin_game(void)
 {
+	struct ce_settings_clean clean;
 	long index;
+	int refused = ce_settings_clean(&session.join.settings, session.join.map, &clean);
 
-	game_from_settings(&session.join.settings, session.join.machine);
+	if (refused != CE_SETTINGS_OK)
+	{
+		say(refused == CE_SETTINGS_ENGINE ? "Custom Edition server: a game type Custom Edition doesn't have" :
+			"Custom Edition server: its game is on another map than it named");
+		ce_session_leave();
+		return;
+	}
+	game_from_settings(&session.join.settings, &clean, session.join.machine);
 	/* (the game's own code asks for it while the map loads) */
 	session.game_made = TRUE;
 	game_connection_set(_game_connection_network_client);
