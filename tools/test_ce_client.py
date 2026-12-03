@@ -1,10 +1,11 @@
 """Runs the C tests of our client's side of Halo Custom Edition 1.0.10's
 connection (port/linux/src/ce_client.c, with the shared wire in
-ce_wire.c) and of its join (ce_join.c, ce_reader.c, ce_deltas.c,
-ce_map_checksum.c) against our dedicated server's side of the same wire
-(server/platform/ce_transport.c, ce_messages.c), in one process on a
-made-up clock with packets lost on the way (port/linux/tests/
-ce_client_test.c, ce_join_test.c); and the payload reader against its
+ce_wire.c), its join (ce_join.c, ce_reader.c, ce_deltas.c,
+ce_map_checksum.c) and its player's updates (ce_input.c) against our
+dedicated server's side of the same wire (server/platform/
+ce_transport.c, ce_messages.c), in one process on a made-up clock with
+packets lost on the way (port/linux/tests/ce_client_test.c,
+ce_join_test.c, ce_input_test.c); and the payload reader against its
 oracle (tools/ce_delta_oracle.py). Nothing goes on a network.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
@@ -27,6 +28,8 @@ TESTS = {
     "ce_client_test": [ROOT / "port" / "linux" / "tests" / "ce_client_test.c"],
     "ce_join_test": [ROOT / "port" / "linux" / "tests" / "ce_join_test.c", SRC / "ce_join.c", SRC / "ce_reader.c", SRC / "ce_deltas.c",
                      SRC / "ce_map_checksum.c"],
+    "ce_input_test": [ROOT / "port" / "linux" / "tests" / "ce_input_test.c", SRC / "ce_input.c", SRC / "ce_reader.c",
+                      SRC / "ce_deltas.c"],
 }
 
 
