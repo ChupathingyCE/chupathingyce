@@ -5,7 +5,8 @@ The message deltas of a Custom Edition 1.0.10 server's object stream, read
 field by field (ce_deltas.c): every delta type's fields in the wire's
 order, how each kind of field is sent, and a reader that takes one delta
 off a payload's bit stream into a ce_delta (each field's numbers as sent,
-not yet turned into the game's own).
+not yet turned into the game's own), and its writer, the reverse (for our
+client's own deltas, and to check the reader).
 
 The fields' order and names are those of Kornner Studios' OpenSauce
 (Halo1_CE.message_delta_definitions.xml, GPL-3.0). How each kind of field
@@ -208,6 +209,10 @@ int ce_delta_readable(int type);
 when it breaks a rule (a text longer than its field holds) or runs past
 the end of bits (then what bits has left is not to be read further) */
 int ce_delta_read(struct ce_bits *bits, int type, int partial, int compact, struct ce_delta *delta);
+/* a delta's fields as ce_delta_read takes them (its type and the entries'
+count are the caller's to write first): 1, or 0 when the delta isn't one
+ce_delta_read could have given or bits has no room */
+int ce_delta_write(struct ce_bits *bits, const struct ce_delta *delta, int compact);
 /* a field's numbers (index: in the definition's order), or NULL when it
 was not sent */
 const unsigned int *ce_delta_value(const struct ce_delta *delta, int index, int *count);
