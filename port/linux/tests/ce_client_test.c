@@ -565,6 +565,135 @@ static void test_resends_spread(void)
 	ce_client_close(&client);
 }
 
+/* ---------- how long a silent client is kept */
+
+/* the server's clock on with no word from the client (the server's own
+packets dropped on the way): whether the client was let go by then (its
+LEFT event) */
+static int silent_until(unsigned int until, int bare_acks, int junk)
+{
+	struct ce_event event;
+	unsigned int step = 0;
+
+	to_client.count = 0;
+	to_server.count = 0;
+	while ((int)(until - now) > 0)
+	{
+		now += 500;
+		step++;
+		/* (what anyone can send in its name: a bare, repeated
+		acknowledgement, and junk that doesn't open with the key, every
+		2.5 s) */
+		if (step % 5 == 0)
+		{
+			unsigned char packet[40];
+
+			if (bare_acks)
+			{
+				static const unsigned char ack[5] = { 0xfe, 0xfe, 0x64, 0x00, 0x02 };
+
+				ce_transport_packet(ack, sizeof(ack), &client_address, now);
+			}
+			if (junk)
+			{
+				memset(packet, 0x5a, sizeof(packet));
+				packet[0] = 0xfe;
+				packet[1] = 0xfe;
+				packet[2] = 0x00;
+				packet[3] = 0x00;
+				packet[4] = (unsigned char)(step & 0xff);
+				ce_transport_packet(packet, sizeof(packet), &client_address, now);
+				ce_transport_packet(packet + 8, sizeof(packet) - 8, &client_address, now);
+			}
+		}
+		ce_transport_update(now);
+		to_client.count = 0;
+		while (ce_transport_next_event(&event))
+		{
+			if (event.type == CE_EVENT_LEFT)
+				return 1;
+		}
+	}
+	return 0;
+}
+
+/* a client joined and taken into the game: its join's answer acknowledged
+(acknowledge_answer) or never delivered; loaded (loaded) or not. The
+clock's time when it last said anything, 0 when the join failed */
+static unsigned int joined(int acknowledge_answer, int loaded, struct ce_event *event)
+{
+	unsigned char payload[CE_PACKET_SIZE];
+	static const unsigned char begin[] = { 1, 0, 0, 0, 0, CE_MESSAGE_BEGIN_GAME };
+	int length;
+
+	reset(0, 1);
+	ce_client_start(&client, client_send, client_payload, NULL, 77, now);
+	if (!wait_for(connected, 400) || !wait_for(has_payload, 400))
+		return 0;
+	length = join_payload(payload, sizeof(payload));
+	if (length <= 0 || !ce_client_send(&client, payload, length, 1, now) || !next_event(CE_EVENT_JOIN, event))
+		return 0;
+	length = ce_payload_from_message(begin, sizeof(begin), payload, sizeof(payload));
+	if (!ce_transport_accept(event->peer, payload, length))
+		return 0;
+	if (!acknowledge_answer)
+	{
+		/* (its answer lost on the way, every time: never acknowledged) */
+		to_client.count = 0;
+		return now;
+	}
+	if (!wait_for(all_acknowledged, 200))
+		return 0;
+	/* (the answer delivered and acknowledged) */
+	tick();
+	tick();
+	tick();
+	if (loaded)
+	{
+		static const unsigned char message[] = { 1, CE_MESSAGE_CLIENT_LOADED };
+
+		if (!ce_client_send_message(&client, message, sizeof(message), now) || !next_event(CE_EVENT_LOADED, event))
+			return 0;
+		tick();
+		tick();
+	}
+	return now;
+}
+
+static void test_silent_clients(void)
+{
+	struct ce_event event;
+	unsigned int last;
+
+	/* (taken into the game, its settings and begin game acknowledged, still
+	loading: kept 120 s; by the server's own clock, from a moment no later
+	than its last word) */
+	last = joined(1, 0, &event);
+	CHECK(last != 0);
+	CHECK(!silent_until(last + 118000, 0, 0));
+	CHECK(silent_until(last + 121000, 0, 0));
+	/* (its settings never acknowledged: let go after 15 s, as Custom
+	Edition's own server lets it go) */
+	last = joined(0, 0, &event);
+	CHECK(last != 0);
+	CHECK(!silent_until(last + 14000, 0, 0));
+	CHECK(silent_until(last + 16000, 0, 0));
+	/* (loaded, then silent: 30 s) */
+	last = joined(1, 1, &event);
+	CHECK(last != 0);
+	CHECK(!silent_until(last + 28000, 0, 0));
+	CHECK(silent_until(last + 31000, 0, 0));
+	/* (bare repeated acknowledgements and junk in its name keep nothing
+	alive: still 30 s after it loaded, and 120 s while loading) */
+	last = joined(1, 1, &event);
+	CHECK(last != 0);
+	CHECK(silent_until(last + 31000, 1, 1));
+	last = joined(1, 0, &event);
+	CHECK(last != 0);
+	CHECK(!silent_until(last + 118000, 1, 1));
+	CHECK(silent_until(last + 121000, 1, 1));
+}
+
 int main(void)
 {
 	test_capture_values();
@@ -578,6 +707,7 @@ int main(void)
 	test_wrong_answer();
 	test_lost_and_odd_packets();
 	test_resends_spread();
+	test_silent_clients();
 	ce_transport_stop();
 	if (failures)
 	{
