@@ -28,6 +28,10 @@ int p2p_join_invite(const char *text);
 /* p2p_join_invite for the invite of a public game without a password (a
 listing's), which a player in it shares on Discord too (discord.show_join) */
 int p2p_join_listed_invite(const char *text);
+/* what the game list says of a listed game's host (its invite, the code
+alone or a link): whether it speaks join signaling's version 5 (1 yes, -1
+no, 0 the list doesn't say), which decides the versions it is asked in */
+void p2p_note_listed_host(const char *invite, int speaks_v5);
 /* an invite link opened from outside the game (a link clicked while it was
 closed or running, Discord's Join): joined from the main menu through Online
 Games once the menus are up, in a game as p2p_join_invite (p2p.c) */

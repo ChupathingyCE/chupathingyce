@@ -215,6 +215,12 @@ enum delta_capability
 	without it (OpenCE's, an older build) counts as ready. A player host
 	offers it while its lobby is up; a dedicated server never does */
 	_delta_capability_lobby_ready = 26,
+	/* not a capability of Delta Peer's but the host's word that it speaks
+	join signaling's version 5 (port/linux/src/p2p_signal_v5.c; the spec's
+	signal-v5.md), so that a joiner asks it in 5 alone. Announced on Delta
+	List alone, never offered in a HELLO or WELCOME. The signed table's
+	switch for it turns version 5 off: neither announced nor answered */
+	_delta_capability_signal_v5 = 27,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };

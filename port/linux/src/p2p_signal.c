@@ -51,6 +51,20 @@ both and answers in kind, asks in both until the host answers one, and has
 no WebRTC: a browser cannot reach it nor it a browser, and native builds
 reach each other over the UDP tunnel whatever the version.
 
+Version 5 (p2p_signal_v5.c; the spec's signal-v5.md) is an extension of
+this shared signaling, spoken only between machines that both have it: the
+joiner's first JOIN (a HELLO) carries its key and nonce and no addresses,
+the host's ACCEPT carries its addresses boxed with a key only that joiner
+can work out (from their X25519 secret, the invite's token and both
+nonces), and the joiner's addresses go boxed the same way in its proof. So
+another holder of the invite, watching the brokers, reads no address of
+either. A joiner asks a host known to speak it (its listing's flag, the
+game list's bit 27, an answer in 5 earlier in the run) in 5 alone; a host
+known not to, in 3 and 4 as before; one it knows nothing of (a pasted
+invite), in 5 first and in 3 and 4 too after V5_FALLBACK_TIME without an
+answer in 5. A host answers each version in kind, and never answers a
+session's request in another version than the session's.
+
 Their tunnel's keys come from their X25519 shared secret and the two
 nonces, and never travel: another holder of the invite reads the messages
 but cannot work them out, and cannot answer as the host (whose key must
@@ -88,6 +102,12 @@ answered it in a while.
 #include "port_config.h"
 #include "p2p_internal.h"
 #include "p2p_probe.h"
+#ifndef P2P_SIGNAL_NO_V5
+/* (version 5: P2P_SIGNAL_NO_V5 builds a machine of versions 3 and 4 alone,
+as before it, which the tests play against) */
+#include "p2p_signal_v5.h"
+#define P2P_SIGNAL_V5 1
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -190,6 +210,12 @@ enum
 	/* the reads of a broker's messages in one pass of the thread, whose
 	tunnels a flood of them would otherwise starve */
 	MAXIMUM_BROKER_READS = 8,
+	/* a joiner that knows nothing of whether the host speaks version 5 (a
+	pasted invite) asks in it alone this long, then in 3 and 4 too */
+	V5_FALLBACK_TIME = 2000,
+	/* the hosts known to speak version 5 or not (their listings, the game
+	list, an answer), by key hash */
+	MAXIMUM_KNOWN_HOSTS = 32,
 };
 
 enum
@@ -236,6 +262,11 @@ enum
 	another native build's tunnel is plain UDP all the same) */
 	MESSAGE_VERSION_ADDRESSES = 3,
 	MESSAGE_VERSION_WEBRTC = 4,
+	/* 5 (p2p_signal_v5.c; the spec's signal-v5.md): no addresses in the
+	first JOIN, and the rest's boxed with keys only the joiner and the host
+	have, so another holder of the invite reads none of them. Asked in and
+	answered by machines that speak it alone; 3 and 4 are as they were */
+	MESSAGE_VERSION_SEALED = 5,
 	/* a version 4 message's WebRTC: none, a native build's (its certificate's
 	hash and, when it has them, ICE's credentials) or a browser's (with its
 	addresses' mDNS names); OpenCE's p2p_internal.h */
@@ -329,6 +360,13 @@ struct joiner
 	unsigned char answered_nonces[ASKER_NONCES][NONCE_SIZE];
 	signed char answered_nonce_brokers[ASKER_NONCES];
 	unsigned long answered_nonce_times[ASKER_NONCES];
+	/* (an asker's) whether each was a version 5 request: 3 and 4 share their
+	slots as before, 5 has its own, so that a HELLO sent in another's key
+	never keeps that key's older requests from their answers */
+	unsigned char answered_nonce_sealed[ASKER_NONCES];
+	/* (a joiner's) the version its session was made in: a JOIN of another
+	(5 for 3 or 4, or the reverse) is not answered for it */
+	unsigned char version;
 	int used;
 };
 
@@ -420,6 +458,22 @@ static struct
 	JOIN goes in both */
 	int join_version;
 	unsigned char join_host_nonce[NONCE_SIZE];
+	/* the invite's token (version 5's keys take it); what is known of
+	whether the host speaks version 5 (1 it does, -1 it does not, 0
+	nothing); when the first HELLO went out to a ready broker (0: not yet),
+	from which an unknown host is asked in 3 and 4 too after
+	V5_FALLBACK_TIME */
+	unsigned char join_token[P2P_TOKEN_SIZE];
+	int join_v5;
+	unsigned long join_v5_time;
+	/* the hosts known to speak version 5 or not (p2p_signal_note_host) */
+	struct
+	{
+		unsigned char hash[P2P_KEY_HASH_SIZE];
+		signed char speaks;
+	} known_hosts[MAXIMUM_KNOWN_HOSTS];
+	int known_host_count;
+	int next_known_host;
 } signalling;
 
 static int elapsed(unsigned long since, unsigned long time)
@@ -1122,11 +1176,107 @@ static void send_join_version(int version)
 	publish_everywhere(signalling.join_host_topic, sealed, size);
 }
 
+#ifdef P2P_SIGNAL_V5
+/* a version 5 JOIN: the HELLO (a key and a nonce, no addresses) until the
+host answered in 5, then the PROOF, this machine's addresses boxed with the
+request's proof key */
+static void send_join_v5(void)
+{
+	unsigned char message[P2P_V5_BOXED_SIZE];
+	unsigned char sealed[P2P_V5_BOXED_SIZE + P2P_SEAL_OVERHEAD];
+	int size;
+
+	if (signalling.join_answered && signalling.join_version == MESSAGE_VERSION_SEALED)
+	{
+		struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
+		struct p2p_v5_keys keys;
+		unsigned char box_nonce[P2P_V5_BOX_NONCE_SIZE];
+		int count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+
+		p2p_v5_keys(signalling.join_base, signalling.join_token, p2p_public_key(), signalling.join_host_public,
+			signalling.join_nonce, signalling.join_host_nonce, &keys);
+		posix_random_bytes(box_nonce, sizeof(box_nonce));
+		size = p2p_v5_put_boxed(message, 0, p2p_public_key(), signalling.join_nonce, signalling.join_host_nonce,
+			keys.proof, box_nonce, candidates, count);
+		memset(&keys, 0, sizeof(keys));
+	}
+	else
+	{
+		p2p_v5_put_hello(message, p2p_public_key(), signalling.join_nonce);
+		size = P2P_V5_HELLO_SIZE;
+	}
+	size = p2p_seal(signalling.join_key, message, size, sealed);
+	publish_everywhere(signalling.join_host_topic, sealed, size);
+}
+
+/* what is known of whether the host whose key has this hash speaks
+version 5: 1 it does, -1 it does not, 0 nothing */
+static int known_host(const unsigned char *hash)
+{
+	int index;
+
+	for (index = 0; index < signalling.known_host_count; index++)
+	{
+		if (!memcmp(signalling.known_hosts[index].hash, hash, P2P_KEY_HASH_SIZE))
+			return signalling.known_hosts[index].speaks;
+	}
+	return 0;
+}
+
+static void note_known_host(const unsigned char *hash, int speaks)
+{
+	int index;
+
+	for (index = 0; index < signalling.known_host_count; index++)
+	{
+		if (!memcmp(signalling.known_hosts[index].hash, hash, P2P_KEY_HASH_SIZE))
+			break;
+	}
+	if (index == signalling.known_host_count)
+	{
+		if (signalling.known_host_count < MAXIMUM_KNOWN_HOSTS)
+		{
+			signalling.known_host_count++;
+		}
+		else
+		{
+			index = signalling.next_known_host;
+			signalling.next_known_host = (signalling.next_known_host + 1) % MAXIMUM_KNOWN_HOSTS;
+		}
+		memcpy(signalling.known_hosts[index].hash, hash, P2P_KEY_HASH_SIZE);
+	}
+	/* (a host heard to speak it, in the run, is never taken back: no list
+	can push its joins down to 3 and 4) */
+	else if (signalling.known_hosts[index].speaks > 0)
+	{
+		return;
+	}
+	signalling.known_hosts[index].speaks = (signed char)(speaks > 0 ? 1 : speaks < 0 ? -1 : 0);
+}
+#endif
+
 /* the JOIN, in the version the host answered in; until it answers, in both
 (a host reads its own alone: OpenCE's of network version 26 or newer reads
-4, older builds 3) */
+4, older builds 3). A machine of version 5 asks a host known to speak it in
+5 alone, one known not to in 3 and 4 as before, and one it knows nothing of
+in 5, then in 3 and 4 too if no answer in 5 came in V5_FALLBACK_TIME */
 static void send_join(void)
 {
+#ifdef P2P_SIGNAL_V5
+	if (signalling.join_version == MESSAGE_VERSION_SEALED ||
+		(!signalling.join_version && signalling.join_v5 >= 0 && p2p_signal_v5_allowed()))
+	{
+		send_join_v5();
+		if (!signalling.join_v5_time && p2p_signal_connected())
+			signalling.join_v5_time = p2p_now();
+		if (signalling.join_version || signalling.join_v5 > 0 || !signalling.join_v5_time ||
+			!elapsed(signalling.join_v5_time, V5_FALLBACK_TIME))
+		{
+			signalling.join_sent_time = p2p_now();
+			return;
+		}
+	}
+#endif
 	if (signalling.join_version)
 	{
 		send_join_version(signalling.join_version);
@@ -1191,26 +1341,47 @@ static int request_used(const unsigned char *request)
 }
 
 /* the host's answer to a request, through the broker it came through, in
-the request's version */
+the request's version (5: its addresses boxed with the request's accept
+key, from the joiner's key and both nonces) */
 static void send_accept(struct broker *broker, int version, const unsigned char *identifier,
-	const unsigned char *nonce, const unsigned char *host_nonce, const unsigned char *base, int proven)
+	const unsigned char *public_key, const unsigned char *nonce, const unsigned char *host_nonce,
+	const unsigned char *base, int proven)
 {
 	unsigned char answer[MAXIMUM_MESSAGE_SIZE];
 	unsigned char sealed[MAXIMUM_MESSAGE_SIZE + P2P_SEAL_OVERHEAD];
 	char topic[TOPIC_SIZE];
 	int size = 0;
 
-	answer[size++] = _message_accept;
-	answer[size++] = (unsigned char)version;
-	memcpy(answer + size, p2p_public_key(), P2P_KEY_SIZE);
-	size += P2P_KEY_SIZE;
-	memcpy(answer + size, nonce, NONCE_SIZE);
-	size += NONCE_SIZE;
-	memcpy(answer + size, host_nonce, NONCE_SIZE);
-	size += NONCE_SIZE;
-	size += put_addresses(answer + size, version);
-	message_tag(base, "accept", answer, size, answer + size);
-	size += TAG_SIZE;
+#ifdef P2P_SIGNAL_V5
+	if (version == MESSAGE_VERSION_SEALED)
+	{
+		struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
+		struct p2p_v5_keys keys;
+		unsigned char box_nonce[P2P_V5_BOX_NONCE_SIZE];
+		int count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+
+		p2p_v5_keys(base, signalling.host_token, public_key, p2p_public_key(), nonce, host_nonce, &keys);
+		posix_random_bytes(box_nonce, sizeof(box_nonce));
+		size = p2p_v5_put_boxed(answer, 1, p2p_public_key(), nonce, host_nonce, keys.accept, box_nonce,
+			candidates, count);
+		memset(&keys, 0, sizeof(keys));
+	}
+	else
+#endif
+	{
+		(void)public_key;
+		answer[size++] = _message_accept;
+		answer[size++] = (unsigned char)version;
+		memcpy(answer + size, p2p_public_key(), P2P_KEY_SIZE);
+		size += P2P_KEY_SIZE;
+		memcpy(answer + size, nonce, NONCE_SIZE);
+		size += NONCE_SIZE;
+		memcpy(answer + size, host_nonce, NONCE_SIZE);
+		size += NONCE_SIZE;
+		size += put_addresses(answer + size, version);
+		message_tag(base, "accept", answer, size, answer + size);
+		size += TAG_SIZE;
+	}
 	size = p2p_seal(signalling.host_key, answer, size, sealed);
 	make_topic(signalling.host_token, "joiner", identifier, topic);
 	/* (a proven joiner's first: its session is made; others ask again) */
@@ -1218,8 +1389,42 @@ static void send_accept(struct broker *broker, int version, const unsigned char 
 		broker_publish(broker, topic, sealed, size);
 }
 
+/* whether a proven request's proof is right (its host nonce already
+checked), with the pair base: version 3 and 4's tag, or version 5's box,
+which holds its addresses (else they were read with the request); and its
+session's secret */
+static int proof_right(int version, const unsigned char *base, const unsigned char *public_key,
+	const unsigned char *nonce, const unsigned char *host_nonce, const unsigned char *message, int size,
+	struct p2p_candidate *candidates, int *count, unsigned char *secret)
+{
+#ifdef P2P_SIGNAL_V5
+	if (version == MESSAGE_VERSION_SEALED)
+	{
+		struct p2p_v5_keys keys;
+		int right;
+
+		(void)size;
+		p2p_v5_keys(base, signalling.host_token, public_key, p2p_public_key(), nonce, host_nonce, &keys);
+		right = p2p_v5_open_boxed(message, keys.proof, candidates, count);
+		if (right && secret)
+			memcpy(secret, keys.session, P2P_SHA256_SIZE);
+		memset(&keys, 0, sizeof(keys));
+		return right;
+	}
+#endif
+	(void)version;
+	(void)public_key;
+	(void)candidates;
+	(void)count;
+	if (!tag_right(base, "join", message, size))
+		return 0;
+	if (secret)
+		session_secret(base, nonce, host_nonce, secret);
+	return 1;
+}
+
 /* the host: a joiner asked (through broker); with a proof (the host's
-nonce, and a tag) once the host answered it */
+nonce, and a tag; in version 5, a box) once the host answered it */
 static void join_received(struct broker *broker, const unsigned char *message, int size)
 {
 	struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
@@ -1230,36 +1435,68 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 	unsigned char secret[P2P_SHA256_SIZE];
 	const unsigned char *public_key = message + 2;
 	const unsigned char *nonce = public_key + P2P_KEY_SIZE;
+	/* (where a proof's host nonce is) */
+	const unsigned char *proof_nonce = NULL;
 	int fixed = 2 + P2P_KEY_SIZE + NONCE_SIZE;
 	int version = message[1];
+	int sealed_version = version == MESSAGE_VERSION_SEALED;
 	int broker_index = (int)(broker - signalling.brokers);
 	struct joiner *joiner;
 	struct used_request *used;
 	int proven;
-	int count;
+	int count = 0;
 	int webrtc;
 	int read;
 
-	if (size < fixed + 1)
-		return;
-	read = get_addresses(message + fixed, size - fixed, version, candidates, &count, &webrtc);
-	/* (a browser, which only WebRTC reaches, cannot join: it is not
-	answered) */
-	if (read < 0 || webrtc == WEBRTC_BROWSER)
-		return;
-	proven = size - fixed - read;
-	if (proven != 0 && proven != PROOF_SIZE)
-		return;
+#ifdef P2P_SIGNAL_V5
+	if (sealed_version)
+	{
+		/* (a HELLO, no addresses; or a PROOF, whose addresses are boxed) */
+		if (!p2p_signal_v5_allowed())
+			return;
+		if (p2p_v5_get_hello(message, size, &public_key, &nonce))
+		{
+			proven = 0;
+		}
+		else if (p2p_v5_get_boxed(message, size, 0, &public_key, &nonce, &proof_nonce))
+		{
+			proven = 1;
+		}
+		else
+		{
+			return;
+		}
+	}
+	else
+#endif
+	{
+		if (sealed_version || size < fixed + 1)
+			return;
+		read = get_addresses(message + fixed, size - fixed, version, candidates, &count, &webrtc);
+		/* (a browser, which only WebRTC reaches, cannot join: it is not
+		answered) */
+		if (read < 0 || webrtc == WEBRTC_BROWSER)
+			return;
+		proven = size - fixed - read;
+		if (proven != 0 && proven != PROOF_SIZE)
+			return;
+		if (proven)
+			proof_nonce = message + size - PROOF_SIZE;
+	}
 	p2p_identifier_for(public_key, identifier);
 	joiner = find_joiner(signalling.joiners, MAXIMUM_JOINERS, public_key, nonce);
 	if (joiner)
 	{
 		/* a request a session was made from, again (through another broker,
 		or repeated until the tunnel reaches the host): that session's
-		answer, while it lasts; never another. The addresses only from a
-		proof (anyone can send the rest) */
-		if (proven && (memcmp(message + size - PROOF_SIZE, joiner->host_nonce, NONCE_SIZE) ||
-			!tag_right(joiner->base, "join", message, size)))
+		answer, while it lasts; never another, nor in another version (5 for
+		3 or 4, or the reverse). The addresses only from a proof (anyone can
+		send the rest) */
+		if ((joiner->version == MESSAGE_VERSION_SEALED) != sealed_version)
+			return;
+		if (proven && (memcmp(proof_nonce, joiner->host_nonce, NONCE_SIZE) ||
+			!proof_right(version, joiner->base, public_key, nonce, joiner->host_nonce, message, size,
+			candidates, &count, NULL)))
 		{
 			return;
 		}
@@ -1272,7 +1509,8 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 		}
 		joiner->answered_time = p2p_now();
 		joiner->answered_broker_times[broker_index] = joiner->answered_time;
-		send_accept(broker, version, identifier, joiner->nonce, joiner->host_nonce, joiner->base, proven);
+		send_accept(broker, version, identifier, public_key, joiner->nonce, joiner->host_nonce, joiner->base,
+			proven);
 		return;
 	}
 	memcpy(request, identifier, P2P_IDENTIFIER_SIZE);
@@ -1285,7 +1523,8 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 		the request), and nothing else: the host keeps nothing of it that it
 		needs. A request's once each ANSWER_INTERVAL (a key's with another
 		nonce too: anyone may send its key with theirs, which must not keep
-		its own out), and few in all */
+		its own out), and few in all. Version 5's requests and the older
+		ones' are counted apart */
 		struct joiner *asker = find_joiner(signalling.askers, MAXIMUM_ASKERS, public_key, NULL);
 		int slot = 0;
 
@@ -1296,7 +1535,8 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 			for (index = 0; index < ASKER_NONCES; index++)
 			{
 				if (!memcmp(asker->answered_nonces[index], nonce, NONCE_SIZE) &&
-					asker->answered_nonce_brokers[index] == broker_index)
+					asker->answered_nonce_brokers[index] == broker_index &&
+					asker->answered_nonce_sealed[index] == sealed_version)
 				{
 					slot = index;
 					break;
@@ -1332,16 +1572,18 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 		memcpy(asker->answered_nonces[slot], nonce, NONCE_SIZE);
 		asker->answered_nonce_brokers[slot] = (signed char)broker_index;
 		asker->answered_nonce_times[slot] = asker->answered_time;
+		asker->answered_nonce_sealed[slot] = (unsigned char)sealed_version;
 		host_nonce_for(public_key, nonce, p2p_now() / HOST_NONCE_PERIOD, host_nonce);
-		send_accept(broker, version, identifier, nonce, host_nonce, asker->base, 0);
+		send_accept(broker, version, identifier, public_key, nonce, host_nonce, asker->base, 0);
 		return;
 	}
 	/* proven: with a nonce the host answered the request with lately, and a
-	tag only the key's holder can make. A new session (p2p.c turns it away
-	while another with that machine lives) */
-	memcpy(host_nonce, message + size - PROOF_SIZE, NONCE_SIZE);
+	tag (a box) only the key's holder can make. A new session (p2p.c turns
+	it away while another with that machine lives) */
+	memcpy(host_nonce, proof_nonce, NONCE_SIZE);
 	if (!host_nonce_current(public_key, nonce, host_nonce) || p2p_peer_turned_away(identifier, 0) ||
-		!joiner_base(public_key, base) || !tag_right(base, "join", message, size))
+		!joiner_base(public_key, base) ||
+		!proof_right(version, base, public_key, nonce, host_nonce, message, size, candidates, &count, secret))
 	{
 		return;
 	}
@@ -1350,7 +1592,6 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 	used = &signalling.used_requests[signalling.used_request_next];
 	if (signalling.used_request_count == MAXIMUM_USED_REQUESTS && !elapsed(used->time, USED_REQUEST_TIME))
 		return;
-	session_secret(base, nonce, host_nonce, secret);
 	if (!p2p_peer_offered(identifier, secret, candidates, count, 0))
 		return;
 	memcpy(used->request, request, sizeof(request));
@@ -1366,11 +1607,12 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 	memcpy(joiner->host_nonce, host_nonce, NONCE_SIZE);
 	memcpy(joiner->base, base, P2P_SHA256_SIZE);
 	memcpy(joiner->secret, secret, P2P_SHA256_SIZE);
+	joiner->version = (unsigned char)version;
 	joiner->answered_time = p2p_now();
 	memset(joiner->answered_broker_times, 0, sizeof(joiner->answered_broker_times));
 	joiner->answered_broker_times[broker_index] = joiner->answered_time;
 	joiner->used = 1;
-	send_accept(broker, version, identifier, nonce, host_nonce, base, 1);
+	send_accept(broker, version, identifier, public_key, nonce, host_nonce, base, 1);
 }
 
 /* the joiner: the host answered */
@@ -1433,6 +1675,67 @@ static void accept_received(const unsigned char *message, int size)
 	send_join();
 }
 
+#ifdef P2P_SIGNAL_V5
+/* the joiner: the host answered in version 5. Taken only for this request
+(its nonce), from the invite's host (its key's hash) and when its box opens
+with the request's accept key, which only that host can have made; the
+first answer holds, as in 3 and 4. Once one was taken the older versions'
+answers are not, and the host is known to speak 5 for the run */
+static void accept_v5_received(const unsigned char *message, int size)
+{
+	struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
+	unsigned char hash[P2P_KEY_HASH_SIZE];
+	const unsigned char *host_public;
+	const unsigned char *nonce;
+	const unsigned char *host_nonce;
+	struct p2p_v5_keys keys;
+	int count;
+	int offered;
+
+	if (!p2p_signal_v5_allowed() || !p2p_v5_get_boxed(message, size, 1, &host_public, &nonce, &host_nonce) ||
+		memcmp(nonce, signalling.join_nonce, NONCE_SIZE))
+	{
+		return;
+	}
+	/* (answered in 3 or 4 already: that version is the join's) */
+	if (signalling.join_version && signalling.join_version != MESSAGE_VERSION_SEALED)
+		return;
+	if (signalling.join_answered && (memcmp(host_public, signalling.join_host_public, P2P_KEY_SIZE) ||
+		memcmp(host_nonce, signalling.join_host_nonce, NONCE_SIZE)))
+	{
+		return;
+	}
+	p2p_key_hash(host_public, hash);
+	if (memcmp(hash, signalling.join_host_hash, P2P_KEY_HASH_SIZE))
+		return;
+	if (!signalling.join_has_base || memcmp(signalling.join_host_public, host_public, P2P_KEY_SIZE))
+	{
+		if (!pair_base(p2p_public_key(), host_public, host_public, signalling.join_base))
+			return;
+		memcpy(signalling.join_host_public, host_public, P2P_KEY_SIZE);
+		signalling.join_has_base = 1;
+	}
+	p2p_v5_keys(signalling.join_base, signalling.join_token, p2p_public_key(), host_public, nonce, host_nonce,
+		&keys);
+	if (!p2p_v5_open_boxed(message, keys.accept, candidates, &count))
+	{
+		memset(&keys, 0, sizeof(keys));
+		return;
+	}
+	note_known_host(signalling.join_host_hash, 1);
+	signalling.join_v5 = 1;
+	offered = p2p_peer_offered(signalling.join_host, keys.session, candidates, count, 1);
+	memset(&keys, 0, sizeof(keys));
+	if (!offered || signalling.join_answered)
+		return;
+	memcpy(signalling.join_host_nonce, host_nonce, NONCE_SIZE);
+	signalling.join_answered = 1;
+	signalling.join_version = MESSAGE_VERSION_SEALED;
+	/* the proof, at once */
+	send_join();
+}
+#endif
+
 /* a PROBE on the host's topic (p2p_probe.c): answered through the broker it
 came through, while the bucket has room past what proven joiners and the
 listing need (the prober asks again) */
@@ -1483,7 +1786,11 @@ static void publish_received(struct broker *broker, const char *topic, const uns
 	{
 		message_size = p2p_open(signalling.host_key, payload, size, message);
 		if (message_size >= 2 && message[0] == _message_join &&
-			(message[1] == MESSAGE_VERSION_ADDRESSES || message[1] == MESSAGE_VERSION_WEBRTC))
+			(message[1] == MESSAGE_VERSION_ADDRESSES || message[1] == MESSAGE_VERSION_WEBRTC
+#ifdef P2P_SIGNAL_V5
+			|| message[1] == MESSAGE_VERSION_SEALED
+#endif
+			))
 		{
 			join_received(broker, message, message_size);
 		}
@@ -1521,6 +1828,12 @@ static void publish_received(struct broker *broker, const char *topic, const uns
 		{
 			accept_received(message, message_size);
 		}
+#ifdef P2P_SIGNAL_V5
+		else if (message_size >= 2 && message[0] == _message_accept && message[1] == MESSAGE_VERSION_SEALED)
+		{
+			accept_v5_received(message, message_size);
+		}
+#endif
 	}
 }
 
@@ -2105,6 +2418,13 @@ void p2p_signal_join(const unsigned char *host_hash, const unsigned char *token)
 	memcpy(signalling.join_host_hash, host_hash, P2P_KEY_HASH_SIZE);
 	p2p_identifier_from_hash(host_hash, signalling.join_host);
 	derive(token, "seal", NULL, signalling.join_key);
+	memcpy(signalling.join_token, token, P2P_TOKEN_SIZE);
+#ifdef P2P_SIGNAL_V5
+	signalling.join_v5 = known_host(host_hash);
+#else
+	signalling.join_v5 = -1;
+#endif
+	signalling.join_v5_time = 0;
 	make_topic(token, "host", signalling.join_host, signalling.join_host_topic);
 	make_topic(token, "joiner", p2p_identifier(), signalling.join_topic);
 	/* (new each time: the host makes one session of a request) */
@@ -2158,6 +2478,31 @@ void p2p_signal_probe_topic(const unsigned char *reply)
 		strcpy(signalling.probe_topic, topic);
 		sync_all_topics();
 	}
+}
+
+void p2p_signal_note_host(const unsigned char *host_hash, int speaks_v5)
+{
+#ifdef P2P_SIGNAL_V5
+	note_known_host(host_hash, speaks_v5);
+	/* (the host being joined, not yet answered: asked as now known) */
+	if (signalling.joining && !signalling.join_version &&
+		!memcmp(host_hash, signalling.join_host_hash, P2P_KEY_HASH_SIZE))
+	{
+		signalling.join_v5 = known_host(host_hash);
+	}
+#else
+	(void)host_hash;
+	(void)speaks_v5;
+#endif
+}
+
+int p2p_signal_v5_spoken(void)
+{
+#ifdef P2P_SIGNAL_V5
+	return p2p_signal_v5_allowed();
+#else
+	return 0;
+#endif
 }
 
 void p2p_signal_stop_joining(void)

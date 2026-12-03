@@ -8,12 +8,13 @@ rest arrives: 0, as the bytes of a broker's connection (MQTT 5 or 3.1.1,
 packets cut anywhere); 1, 2 and 3, as a message published on the host's
 topic, the prober's reply topic and the joiner's, with the sealing taken
 off (a message nobody opened is dropped before it is read, which no input
-can pass: the harness opens anything, and takes any proof for right, so
-that the readers behind them are reached).
+can pass: the harness opens anything, version 5's boxes too, and takes any
+proof for right, so that the readers behind them are reached).
 */
 
 #define p2p_open fuzz_open
 #define p2p_equal fuzz_equal
+#define p2p_v5_open_boxed fuzz_v5_open_boxed
 
 #include "../src/p2p_signal.c"
 
@@ -21,6 +22,35 @@ that the readers behind them are reached).
 
 #undef p2p_open
 #undef p2p_equal
+#undef p2p_v5_open_boxed
+
+int p2p_signal_v5_allowed(void)
+{
+	return 1;
+}
+
+/* (version 5's boxes, opened whatever their key: the box's bytes taken as
+its plaintext, so that the readers behind it are reached) */
+int fuzz_v5_open_boxed(const unsigned char *message, const unsigned char *key, struct p2p_candidate *candidates,
+	int *count)
+{
+	const unsigned char *plaintext = message + P2P_V5_HEADER_SIZE + P2P_V5_BOX_NONCE_SIZE;
+	int index;
+
+	(void)key;
+	if (plaintext[0] > P2P_V5_MAXIMUM_CANDIDATES)
+		return 0;
+	*count = plaintext[0];
+	for (index = 0; index < *count; index++)
+	{
+		unsigned int address;
+
+		memcpy(&address, plaintext + 1 + index * 6, 4);
+		candidates[index].address = address;
+		memcpy(&candidates[index].port, plaintext + 1 + index * 6 + 4, 2);
+	}
+	return 1;
+}
 
 static unsigned long clock_now = 5000000;
 

@@ -144,6 +144,17 @@ void p2p_signal_lobby_query(void)
 {
 }
 
+void p2p_signal_note_host(const unsigned char *host_hash, int speaks_v5)
+{
+	(void)host_hash;
+	(void)speaks_v5;
+}
+
+int p2p_signal_v5_spoken(void)
+{
+	return 1;
+}
+
 void p2p_signal_lobby_quit(void)
 {
 }

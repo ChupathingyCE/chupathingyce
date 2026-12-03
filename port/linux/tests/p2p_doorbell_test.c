@@ -35,6 +35,11 @@ with why.
 #undef p2p_open
 #undef p2p_equal
 
+int p2p_signal_v5_allowed(void)
+{
+	return 1;
+}
+
 
 unsigned long p2p_now(void)
 {

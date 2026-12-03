@@ -36,6 +36,11 @@ broker connected more often than its retries allow.
 #undef p2p_open
 #undef p2p_equal
 
+int p2p_signal_v5_allowed(void)
+{
+	return 1;
+}
+
 enum
 {
 	_behavior_stays_up,

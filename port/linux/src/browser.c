@@ -2787,9 +2787,11 @@ static void host_fields(char *form, int size, const struct hosted_game *game)
 	form_add(form, size, "arch", build_architecture());
 	form_add(form, size, "build", updater_version());
 	/* (Delta Peer's, and whether this host answers Online Games' pings:
-	p2p_probe.c, announced here alone) */
+	p2p_probe.c, and speaks join signaling's version 5: p2p_signal_v5.c,
+	announced here alone) */
 	snprintf(text, sizeof(text), "%08x", (unsigned int)game->delta.capabilities |
 		(delta_capability_disabled(_delta_capability_ping) ? 0u : 1u << _delta_capability_ping) |
+		(p2p_signal_v5_spoken() ? 1u << _delta_capability_signal_v5 : 0u) |
 		(config_boolean("network.host_cheats") ? 1u << _delta_capability_host_cheats : 0u));
 	form_add(form, size, "capabilities", text);
 	/* (joins locked: sv_lock, a moderator's LOCK; the list shows it) */
@@ -4970,6 +4972,15 @@ static void add_known(struct browser_game *games, int count)
 		that answers pings), else an estimate */
 		games[index].ping = (short)(invite_identifier(games[index].invite, identifier) ? p2p_peer_ping(identifier) : -1);
 		games[index].ping_estimated = 0;
+		/* (whether its host speaks join signaling's version 5: a host the list
+		says nothing of, from a list without the hosts' protocols, is left
+		unknown) */
+		if (!games[index].direct)
+		{
+			p2p_note_listed_host(games[index].invite,
+				(games[index].capabilities & 1ul << _delta_capability_signal_v5) ? 1 :
+				games[index].protocol != BROWSER_PROTOCOL_UNKNOWN ? -1 : 0);
+		}
 		if (games[index].ping < 0 && (games[index].capabilities & 1ul << _delta_capability_ping))
 			games[index].ping = (short)p2p_probe_ping(games[index].invite, 1);
 		if (games[index].ping < 0 && games[index].region[0])
