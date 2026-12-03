@@ -60,7 +60,7 @@ symbols in this file:
 #include "cseries/errors.h"
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_geometry.h"
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox.h"
 
 /* ---------- constants */
@@ -70,6 +70,28 @@ symbols in this file:
 /* ---------- prototypes */
 
 /* ---------- globals */
+
+/* ---------- private code */
+
+/* A buffer's hardware format is its Direct3D 8 buffer, which the files not
+yet moved draw from (rasterizer_xbox_draw_primitives.c): the transitional
+backend's handle is the value the hardware format holds
+(render_device_d3d8.h), on a 32-bit build the buffer's pointer, which a
+vertex buffer keeps as its Xbox address */
+static rd_buffer hardware_format_buffer(
+	unsigned long hardware_format_bits)
+{
+	rd_buffer buffer;
+
+	buffer.id = (uint32_t)hardware_format_bits;
+	return buffer;
+}
+
+#ifdef HALO_64BIT
+#define HARDWARE_FORMAT_BITS(hardware_format) (hardware_format)
+#else
+#define HARDWARE_FORMAT_BITS(hardware_format) ((uintptr_t)(hardware_format))
+#endif
 
 /* ---------- public code */
 
@@ -94,11 +116,9 @@ boolean rasterizer_vertex_buffer_new(
 	void const *vertices,
 	long buffer_size)
 {
-	D3DVertexBuffer *d3d_vertex_buffer = NULL;
-	byte *locked_vertices;
+	rd_buffer d3d_vertex_buffer = { 0 };
 	boolean success;
 	short vertex_size;
-	long result;
 
 	success = TRUE;
 	vertex_size = rasterizer_geometry_get_vertex_size(vertex_type);
@@ -111,73 +131,27 @@ boolean rasterizer_vertex_buffer_new(
 		success = FALSE;
 	else if (success)
 	{
-		result = IDirect3DDevice8_CreateVertexBuffer(
-			global_d3d_device,
-			buffer_size,
-			D3DUSAGE_WRITEONLY,
-			0,
-			D3DPOOL_MANAGED,
-			&d3d_vertex_buffer);
-		if (result >= 0)
-		{
-			success = TRUE;
-		}
-		else
-		{
+		/* made and, with vertices, written (locked, copied, unlocked) */
+		if (vertices)
+			rasterizer_globals.current_lock_operation = _rasterizer_lock_vertexbuffer_new;
+		d3d_vertex_buffer = rd_buffer_make(_rd_buffer_static, _rd_buffer_vertices, buffer_size, vertices);
+		rasterizer_globals.current_lock_operation = _rasterizer_lock_none;
+		if (!d3d_vertex_buffer.id)
 			success = FALSE;
-			rasterizer_error(
-				result,
-				"IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, 0, RASTERIZER_STATIC_BUFFER_POOL, &d3d_vertex_buffer)");
-		}
-		if (!d3d_vertex_buffer)
-			success = FALSE;
-		if (!d3d_vertex_buffer || !success)
-			d3d_vertex_buffer = NULL;
 	}
 
 	if (vertices && success)
 	{
-		rasterizer_globals.current_lock_operation = _rasterizer_lock_vertexbuffer_new;
-		IDirect3DVertexBuffer8_Lock(
-			d3d_vertex_buffer,
-			0,
-			buffer_size,
-			&locked_vertices,
-			0);
-		rasterizer_globals.current_lock_operation = _rasterizer_lock_none;
-
-		if (!locked_vertices)
-			success = FALSE;
-		if (!success)
-		{
-			locked_vertices = NULL;
-		}
-		else
-		{
-			csmemcpy(locked_vertices, vertices, buffer_size);
-			result = IDirect3DVertexBuffer8_Unlock(d3d_vertex_buffer);
-			if (result >= 0)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					result,
-					"IDirect3DVertexBuffer8_Unlock(d3d_vertex_buffer)");
-			}
-
-			vertex_buffer->count = count;
-			vertex_buffer->offset = 0;
+		vertex_buffer->count = count;
+		vertex_buffer->offset = 0;
 #ifdef HALO_64BIT
-			vertex_buffer->base_address = xbox_address((void *)vertices);
+		vertex_buffer->base_address = xbox_address((void *)vertices);
+		vertex_buffer->hardware_format = d3d_vertex_buffer.id;
 #else
-			vertex_buffer->base_address = (void *)vertices;
+		vertex_buffer->base_address = (void *)vertices;
+		vertex_buffer->hardware_format = xbox_address((void *)(uintptr_t)d3d_vertex_buffer.id);
 #endif
-			vertex_buffer->type = (short)vertex_type;
-			vertex_buffer->hardware_format = xbox_address(d3d_vertex_buffer);
-		}
+		vertex_buffer->type = (short)vertex_type;
 	}
 
 	if (!success)
@@ -194,8 +168,7 @@ void rasterizer_vertex_buffer_delete(
 {
 	if (vertex_buffer && vertex_buffer->hardware_format)
 	{
-		IDirect3DVertexBuffer8_Release(
-			(D3DVertexBuffer *)xbox_pointer(vertex_buffer->hardware_format));
+		rd_buffer_free(hardware_format_buffer(HARDWARE_FORMAT_BITS(vertex_buffer->hardware_format)));
 		vertex_buffer->hardware_format = 0;
 	}
 
@@ -208,11 +181,9 @@ boolean rasterizer_triangle_buffer_new(
 	long count,
 	void const *triangles)
 {
-	D3DIndexBuffer *d3d_index_buffer = NULL;
-	byte *locked_triangles;
+	rd_buffer d3d_index_buffer = { 0 };
 	boolean success;
 	long buffer_size;
-	long result;
 
 	success = TRUE;
 	buffer_size = 0;
@@ -246,70 +217,21 @@ boolean rasterizer_triangle_buffer_new(
 	}
 	else
 	{
-		if (success)
-		{
-			result = IDirect3DDevice8_CreateIndexBuffer(
-				global_d3d_device,
-				buffer_size,
-				D3DUSAGE_WRITEONLY,
-				D3DFMT_INDEX16,
-				D3DPOOL_MANAGED,
-				&d3d_index_buffer);
-			if (result >= 0)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					result,
-					"IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, D3DFMT_INDEX16, RASTERIZER_STATIC_BUFFER_POOL, &d3d_index_buffer)");
-			}
-			if (!d3d_index_buffer)
-				success = FALSE;
-			if (!success)
-				d3d_index_buffer = NULL;
-		}
+		/* made, locked, copied and unlocked */
+		d3d_index_buffer = rd_buffer_make(_rd_buffer_static, _rd_buffer_indices16, buffer_size, triangles);
+		if (!d3d_index_buffer.id)
+			success = FALSE;
 
 		if (success)
 		{
-			IDirect3DIndexBuffer8_Lock(
-				d3d_index_buffer,
-				0,
-				buffer_size,
-				&locked_triangles,
-				0);
-			if (!locked_triangles)
-				success = FALSE;
-			if (!success)
-				locked_triangles = NULL;
-		}
-
-		if (success)
-		{
-			csmemcpy(locked_triangles, triangles, buffer_size);
-			result = IDirect3DIndexBuffer8_Unlock(d3d_index_buffer);
-			if (result >= 0)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					result,
-					"IDirect3DIndexBuffer8_Unlock(d3d_index_buffer)");
-			}
-
 			triangle_buffer->type = triangle_type;
 			triangle_buffer->count = count;
 #ifdef HALO_64BIT
 			triangle_buffer->base_address = xbox_address((void *)triangles);
-			triangle_buffer->hardware_format = xbox_address(d3d_index_buffer);
+			triangle_buffer->hardware_format = d3d_index_buffer.id;
 #else
 			triangle_buffer->base_address = (void *)triangles;
-			triangle_buffer->hardware_format = d3d_index_buffer;
+			triangle_buffer->hardware_format = (void *)(uintptr_t)d3d_index_buffer.id;
 #endif
 		}
 		else
@@ -327,8 +249,7 @@ void rasterizer_triangle_buffer_delete(
 {
 	if (triangle_buffer && triangle_buffer->hardware_format)
 	{
-		IDirect3DIndexBuffer8_Release(
-			(D3DIndexBuffer *)xbox_pointer(triangle_buffer->hardware_format));
+		rd_buffer_free(hardware_format_buffer(HARDWARE_FORMAT_BITS(triangle_buffer->hardware_format)));
 		triangle_buffer->hardware_format = 0;
 	}
 

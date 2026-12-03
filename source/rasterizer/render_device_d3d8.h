@@ -23,7 +23,7 @@ native backends, with the Direct3D 8 front end turned around onto them,
 come once rasterizer_xbox.c has moved.
 
 A call this backend has no Direct3D 8 form for yet logs an error and does
-nothing (targets, passes, programs, buffers, textures where they are,
+nothing (targets, passes, programs, ring buffers, textures where they are,
 queries): the files that need them move later, with them.
 
 A texture is the Direct3D 8 texture the game's files not yet moved bind
@@ -142,13 +142,78 @@ RD_API void *rd_frame_alloc(uint32_t bytes, uint32_t *offset)
 
 /* ---------- buffers, layouts, textures, targets, programs */
 
+/* A handle: what a Direct3D 8 resource's Xbox-layout field holds for it
+(a bitmap's or a buffer's hardware format), the resource's Xbox address on
+a 64-bit build and its pointer on a 32-bit one; xbox_pointer reads it */
+static inline uint32_t rd_d3d8_handle(void *pointer)
+{
+#ifdef HALO_64BIT
+	return xbox_address(pointer);
+#else
+	return (uint32_t)(uintptr_t)pointer;
+#endif
+}
+
+/* Only a static buffer: made write-only in the managed pool, and its data
+locked in whole, copied and unlocked, as rasterizer_vertex_buffer_new and
+rasterizer_triangle_buffer_new made them (16-bit indices). None if a step
+fails; a failed call's line goes to the log as it did */
 RD_API rd_buffer rd_buffer_make(uint32_t kind, uint32_t use, uint32_t bytes, const void *data)
 {
-	rd_buffer none = { 0 };
+	rd_buffer buffer = { 0 };
+	void *made = NULL;
+	BYTE *locked = NULL;
+	long result;
 
-	(void)kind; (void)use; (void)bytes; (void)data;
-	rd_d3d8_unsupported("rd_buffer_make");
-	return none;
+	if (kind != _rd_buffer_static)
+	{
+		rd_d3d8_unsupported("rd_buffer_make (but a static buffer)");
+		return buffer;
+	}
+	switch (use)
+	{
+	case _rd_buffer_vertices:
+		result = IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY, 0,
+			D3DPOOL_MANAGED, (D3DVertexBuffer **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, 0, RASTERIZER_STATIC_BUFFER_POOL, &d3d_vertex_buffer)");
+		if (result < 0 || !made || !data)
+			break;
+		IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)made, 0, bytes, &locked, 0);
+		if (!locked)
+			return buffer;
+		memcpy(locked, data, bytes);
+		result = IDirect3DVertexBuffer8_Unlock((D3DVertexBuffer *)made);
+		if (result < 0)
+		{
+			rasterizer_error(result, "IDirect3DVertexBuffer8_Unlock(d3d_vertex_buffer)");
+			return buffer;
+		}
+		break;
+	case _rd_buffer_indices16:
+		result = IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY, D3DFMT_INDEX16,
+			D3DPOOL_MANAGED, (D3DIndexBuffer **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, D3DFMT_INDEX16, RASTERIZER_STATIC_BUFFER_POOL, &d3d_index_buffer)");
+		if (result < 0 || !made || !data)
+			break;
+		IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)made, 0, bytes, &locked, 0);
+		if (!locked)
+			return buffer;
+		memcpy(locked, data, bytes);
+		result = IDirect3DIndexBuffer8_Unlock((D3DIndexBuffer *)made);
+		if (result < 0)
+		{
+			rasterizer_error(result, "IDirect3DIndexBuffer8_Unlock(d3d_index_buffer)");
+			return buffer;
+		}
+		break;
+	default:
+		rd_d3d8_unsupported("rd_buffer_make (a buffer use)");
+		return buffer;
+	}
+	buffer.id = rd_d3d8_handle(result < 0 ? NULL : made);
+	return buffer;
 }
 
 RD_API void rd_buffer_update(rd_buffer buffer, uint32_t offset, uint32_t bytes, const void *data)
@@ -157,10 +222,11 @@ RD_API void rd_buffer_update(rd_buffer buffer, uint32_t offset, uint32_t bytes, 
 	rd_d3d8_unsupported("rd_buffer_update");
 }
 
+/* (a vertex or index buffer's Release, which both are) */
 RD_API void rd_buffer_free(rd_buffer buffer)
 {
-	(void)buffer;
-	rd_d3d8_unsupported("rd_buffer_free");
+	if (buffer.id)
+		D3DResource_Release((D3DResource *)xbox_pointer(buffer.id));
 }
 
 RD_API int rd_ring_write(rd_buffer ring, uint32_t bytes, struct rd_ring_space *space)
@@ -184,16 +250,11 @@ RD_API rd_layout rd_layout_make(const struct rd_vertex_element *elements, uint32
 	return layout;
 }
 
-/* a texture's handle: the value a bitmap's hardware format holds for it */
 static inline rd_texture rd_d3d8_texture(void *pointer)
 {
 	rd_texture texture;
 
-#ifdef HALO_64BIT
-	texture.id = xbox_address(pointer);
-#else
-	texture.id = (uint32_t)(uintptr_t)pointer;
-#endif
+	texture.id = rd_d3d8_handle(pointer);
 	return texture;
 }
 
