@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
 
 static struct ce_remote_action actions[CE_OBJECTS_PLAYERS];
+static struct ce_remote_player players[CE_OBJECTS_PLAYERS];
 
 static void check_place(const float point[3])
 {
@@ -122,6 +123,16 @@ static void delta(void *context, const struct ce_delta *read)
 	index = ce_object_deletion_read(read);
 	if (index < 0 || index >= CE_OBJECTS_NUMBERS)
 		__builtin_trap();
+	/* (an action taken onto its baseline, as the game takes them: the
+number in range, the action's choices in range) */
+	index = ce_remote_action_take(players, read);
+	if (index >= CE_OBJECTS_PLAYERS || (index >= 0 && (players[index].action.weapon < -1 ||
+		players[index].action.weapon > 3 || players[index].action.grenade < -1 || players[index].action.grenade > 1 ||
+		(players[index].action.control_flags & ~0x7fffu) || players[index].baseline_id < -1 ||
+		players[index].baseline_id > 1)))
+	{
+		__builtin_trap();
+	}
 	/* (an action onto the player's kept one, as the game keeps them) */
 	if (read->fields > 0 && read->field[0].form != CE_FORM_NOT_SENT && read->field[0].count == 1)
 	{
@@ -152,6 +163,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	visitor.delta = delta;
 	if (!length)
 		return 0;
+	{
+		int index;
+
+		for (index = 0; index < CE_OBJECTS_PLAYERS; index++)
+			ce_remote_player_reset(&players[index]);
+	}
 	/* (the compact motion half the time) */
 	visitor.compact = data[0] >> 1 & 1;
 	memcpy(payload, data, (size_t)length);

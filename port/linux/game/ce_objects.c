@@ -119,7 +119,7 @@ static struct
 	int slot[CE_PLAYERS];
 	/* each player's last action (a partial update keeps the rest), and
 	the updates relayed */
-	struct ce_remote_action action[CE_PLAYERS];
+	struct ce_remote_player players[CE_PLAYERS];
 	long action_number[CE_PLAYERS];
 	/* statistics, for the log */
 	long made, refused, deleted;
@@ -649,24 +649,20 @@ static short weapon_slot(long unit_index, long weapon_index)
 	return NONE;
 }
 
-/* a remote player's action (ce_objects_read.c keeps the fields a partial
-update didn't send), relayed to its unit as our netcode's are */
+/* a remote player's action (ce_objects_read.c: a partial update's fields
+not sent are its baseline's), relayed to its unit as our netcode's are */
 static void remote_action(long player_index, const struct ce_delta *delta)
 {
 	struct player_action action;
 	struct ce_remote_action *kept;
 	unsigned short control_flags;
-	unsigned int player;
-	int count;
-	const unsigned int *value = ce_delta_value(delta, 0, &count);
+	int player;
 
-	/* (read onto the player's own kept action: its number first) */
-	if (!value || count != 1 || *value >= CE_PLAYERS)
+	/* (onto the baseline the update names: ce_objects_read.c) */
+	player = ce_remote_action_take(ce_objects.players, delta);
+	if (player < 0)
 		return;
-	player = *value;
-	kept = &ce_objects.action[player];
-	if (ce_remote_action_read(delta, kept) < 0)
-		return;
+	kept = &ce_objects.players[player].action;
 	/* (ours, as the server has it from our updates: counted, for the log;
 	our unit is our own input's) */
 	if (ours((int)player))
@@ -781,7 +777,7 @@ void ce_objects_begin(int our_player)
 	for (index = 0; index < CE_PLAYERS; index++)
 	{
 		ce_objects.slot[index] = NONE;
-		ce_remote_action_reset(&ce_objects.action[index]);
+		ce_remote_player_reset(&ce_objects.players[index]);
 	}
 }
 
