@@ -88,6 +88,9 @@ static struct
 	struct network_game game;
 	boolean game_up;
 	boolean loaded_told;
+	/* what the server sent since the last summary in the log */
+	unsigned int summary_time;
+	int payloads, deltas, by_type[64];
 	boolean leaving;
 } session;
 
@@ -355,6 +358,7 @@ static void begin_game(void)
 			local_player_set_player_index(0, unstrip_player_index(player->player_list_index));
 	}
 	session.game_up = TRUE;
+	platform_log("ce session: the game begins on %s (our machine %d)", session.game.map.name, session.join.machine);
 	game_time_start();
 	game_initial_pulse();
 }
@@ -441,6 +445,9 @@ static void on_delta(void *context, const struct ce_delta *delta)
 	int count;
 
 	(void)context;
+	session.deltas++;
+	if (delta->type >= 0 && delta->type < 64)
+		session.by_type[delta->type]++;
 	switch (delta->type)
 	{
 	case 15:
@@ -474,6 +481,7 @@ static void on_payload(void *context, const unsigned char *payload, int length, 
 	visitor.delta = on_delta;
 	visitor.compact = session.join.compact;
 	ce_read_server_payload(payload, length, &visitor, NULL);
+	session.payloads++;
 }
 
 /* ---------- public code */
@@ -616,7 +624,28 @@ void ce_session_update(void)
 	ce_join_tick(&session.join, now);
 	/* (the map up: the server told, once) */
 	if (session.game_up && session.join.state == CE_JOIN_LOADING)
+	{
 		ce_join_loaded(&session.join, now);
+		platform_log("ce session: our map is loaded (the server told)");
+	}
+	/* (every 10 s: what the server sent, by delta type) */
+	if (now - session.summary_time >= 10000)
+	{
+		char line[400];
+		int length, type;
+
+		length = snprintf(line, sizeof(line), "ce session: %d payloads, %d deltas:", session.payloads, session.deltas);
+		for (type = 0; type < 64 && length > 0 && length < (int)sizeof(line) - 12; type++)
+		{
+			if (session.by_type[type])
+				length += snprintf(line + length, sizeof(line) - (size_t)length, " %d:%d", type, session.by_type[type]);
+		}
+		if (session.summary_time && (session.payloads || session.game_up))
+			platform_log("%s", line);
+		session.summary_time = now ? now : 1;
+		session.payloads = session.deltas = 0;
+		csmemset(session.by_type, 0, sizeof(session.by_type));
+	}
 }
 
 void ce_session_leave(void)
