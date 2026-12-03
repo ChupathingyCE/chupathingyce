@@ -291,7 +291,7 @@ geometry into buffers it reuses as rings, so most of those draws are of a
 range never drawn again, and keeping each on the GPU made and let go of
 thousands of vertex buffers a second (up to bgfx's limit). A range drawn
 for the first time streams through the frame's transient vertices, as
-immediate draws do; it is kept only once it is drawn again in a later frame.
+immediate draws do; it is kept from its second draw on.
 A kept range not drawn for BG_VERTEX_UNUSED_SECONDS is let go (seconds, so
 that a 180 Hz display keeps what a 60 Hz one does), and one only seen once,
 after BG_VERTEX_SEEN_FRAMES. No more than BG_VERTEX_KEPT_MAXIMUM are kept at
@@ -302,8 +302,8 @@ range at its first draw, as before */
 #define BG_VERTEX_SEEN_FRAMES 60
 #define BG_VERTEX_KEPT_MAXIMUM 8192
 /* a kept range the game writes again (now and then, not each frame) is
-moved to a dynamic vertex buffer and converted into it in place at each
-write, rather than let go and made again: b30 has ranges written every
+moved, at its second write, to a dynamic vertex buffer and converted into
+it in place at each write, rather than let go and made again: b30 has ranges written every
 few frames, each of which made a new buffer each time. At most
 BG_VERTEX_DYNAMIC_MAXIMUM of them (bgfx has 4096 dynamic vertex buffers) */
 #define BG_VERTEX_DYNAMIC_MAXIMUM 2048
@@ -700,6 +700,11 @@ static struct
 	unsigned long stat_vertex_made, stat_vertex_dropped, minute_vertex_made, minute_vertex_dropped;
 	/* and the kept ranges converted again in place (BG_VERTEX_DYNAMIC_MAXIMUM) */
 	unsigned long stat_vertex_updated, minute_vertex_updated;
+	/* a map's first frame drawn through every shader (render_enumerate.c):
+	its draws, those left out for room (bg_enumerate_room), and the
+	pipelines bgfx had made when it was done, to count those made in play */
+	unsigned long enumerate_drawn, enumerate_skipped;
+	unsigned long pipelines_made, pipelines_at_map;
 	unsigned long stat_cached_vertices, stat_streamed_vertices;
 	/* this frame's shader and vertex work (bg_frame_account) */
 	struct
@@ -4379,10 +4384,10 @@ struct bg_vertex_entry
 	bgfx_dynamic_vertex_buffer_handle_t dynamic;
 	unsigned long generation;
 	unsigned long used_frame, rewritten_frame, volatile_frame;
-	/* the frame it was first drawn in, and the time of its last draw */
-	unsigned long seen_frame;
+	/* the time of its last draw, its draws (up to 2) and the times it was
+	written again (up to 2) */
 	double used_seconds;
-	unsigned char rewrites;
+	unsigned char rewrites, draws, rewritten;
 };
 
 /* the declaration's registers that come from streams this draw */
@@ -4519,6 +4524,12 @@ static BOOL bg_vertex_attributes_match(const struct bg_vertex_entry *entry, unsi
 	return TRUE;
 }
 
+#ifdef HALO_SHADER_PREP
+/* (port/linux/game/render_enumerate.c: a map's first frame is being drawn
+through every shader, unseen) */
+int render_enumerate_active(void);
+#endif
+
 /* the draw's vertices kept on the GPU, converted again if the game wrote
 them: a vertex buffer, or a dynamic one in *dynamic_out; neither when they
 are to stream (outside the contiguous window, rewritten often, or no room) */
@@ -4603,19 +4614,27 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		entry->provided = provided;
 		entry->buffer = none;
 		entry->dynamic = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
-		entry->seen_frame = bg.frame;
 		entry->next = bg.vertex_buckets[hash];
 		bg.vertex_buckets[hash] = entry;
 	}
 	previous_use = entry->used_frame;
 	entry->used_frame = bg.frame;
 	entry->used_seconds = bg.vertex_now;
+	if (entry->draws < 2)
+		entry->draws++;
 	if (entry->volatile_frame && bg.frame - entry->volatile_frame < BG_VERTEX_VOLATILE_FRAMES)
 		return none;
-	/* (a range not yet drawn in an earlier frame streams, and so does one
-	past the most kept: #2322) */
+	/* (a range drawn for the first time streams, and so does one past the
+	most kept: #2322. Kept at its first draw in a map's first frame drawn
+	through every shader in each fog, which would otherwise stream each
+	range six times and run out of the half of the transient buffer it has:
+	bg_enumerate_room) */
 	if (!bg.vertex_keep_every && !bg_vertex_entry_kept(entry) &&
-		(entry->seen_frame == bg.frame || bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM))
+		((entry->draws < 2
+#ifdef HALO_SHADER_PREP
+			&& !render_enumerate_active()
+#endif
+		) || bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM))
 		return none;
 	for (stream = 0; stream < 16; stream++)
 	{
@@ -4661,7 +4680,12 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 			entry->rewrites = 0;
 			return none;
 		}
-		if (bg.vertex_keep_every || (!BGFX_HANDLE_IS_VALID(entry->dynamic) &&
+		if (entry->rewritten < 2)
+			entry->rewritten++;
+		/* (made again in a buffer of its own the first time, moved to a
+		dynamic one only from the second: a map loaded again into the same
+		addresses is written once) */
+		if (bg.vertex_keep_every || entry->rewritten < 2 || (!BGFX_HANDLE_IS_VALID(entry->dynamic) &&
 			bg.vertex_dynamic >= BG_VERTEX_DYNAMIC_MAXIMUM))
 			bg_vertex_entry_release(entry);
 		else
@@ -4733,10 +4757,6 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 /* ---------- drawing */
 
 #ifdef HALO_SHADER_PREP
-/* (port/linux/game/render_enumerate.c: a map's first frame is being drawn
-through every shader, unseen) */
-int render_enumerate_active(void);
-
 /* whether a draw of the pass through every shader leaves the frame that is
 shown half of the uniform space and of the transient buffers there were
 when the pass started */
@@ -5080,8 +5100,11 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		draw_list_skip("shader prep's room");
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
+		bg.enumerate_skipped++;
 		return;
 	}
+	if (render_enumerate_active())
+		bg.enumerate_drawn++;
 #endif
 	if (!BGFX_HANDLE_IS_VALID(handle) || (!native && !generated) || bg.uniform_bytes + uniform_bytes > BG_UNIFORM_BUDGET)
 	{
@@ -7586,6 +7609,7 @@ static void bg_present(void)
 #ifdef __APPLE__
 		bg.account.libraries += bgfx_mtl_stats.libraries - before.libraries;
 		bg.account.pipelines += bgfx_mtl_stats.pipelines - before.pipelines;
+		bg.pipelines_made += bgfx_mtl_stats.pipelines - before.pipelines;
 		bg.account.library_seconds += bgfx_mtl_stats.library_seconds - before.library_seconds;
 		bg.account.pipeline_seconds += bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds;
 		bgfx_telemetry_compiles_add(&bg_telemetry.metal_libraries, bgfx_mtl_stats.libraries - before.libraries,
@@ -7673,12 +7697,12 @@ static void bg_present(void)
 			"%u views, %lu KB uniforms; "
 			"GPU %.2f ms, frame %.2f ms; %lu visibility tests, %lu seen, %lu waited; in bgfx_frame %.2f ms; vertices %lu cached, %lu streamed, "
 			"cache %lu MB, %lu ranges kept (%lu made, %lu let go, %lu converted again in place), %u vertex buffers, "
-			"%u dynamic", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
+			"%u dynamic; %lu pipelines since the map's first frame", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
 			(unsigned)bg.present_view + 1, bg.uniform_bytes / 1024, gpu, cpu, bg.stat_tests / 60, bg.stat_seen / 60,
 			bg.stat_waited / 60, bg.stat_frame_wait * 1000.0 / 60.0, bg.stat_cached_vertices / 60,
 			bg.stat_streamed_vertices / 60, bg.vertex_cache_bytes >> 20, bg.vertex_kept, bg.stat_vertex_made,
 			bg.stat_vertex_dropped, bg.stat_vertex_updated, (unsigned)stats->numVertexBuffers,
-			(unsigned)stats->numDynamicVertexBuffers);
+			(unsigned)stats->numDynamicVertexBuffers, bg.pipelines_made - bg.pipelines_at_map);
 		bg.stat_vertex_made = bg.stat_vertex_dropped = bg.stat_vertex_updated = 0;
 		bg.stat_frame_wait = 0.0;
 		bg.stat_cached_vertices = bg.stat_streamed_vertices = 0;
@@ -7686,6 +7710,15 @@ static void bg_present(void)
 	}
 	platform_video_swap();
 	bg_window_update();
+	/* (the map's first frame drawn through every shader: what it drew and
+	left out, and the pipelines made in play counted from here) */
+	if (bg.enumerate_drawn || bg.enumerate_skipped)
+	{
+		platform_log("bgfx: the pass through every shader drew %lu draws and left out %lu for room",
+			bg.enumerate_drawn, bg.enumerate_skipped);
+		bg.enumerate_drawn = bg.enumerate_skipped = 0;
+		bg.pipelines_at_map = bg.pipelines_made;
+	}
 	/* the next frame's */
 	bg.vertex_now = stats_seconds();
 	if (bg.frame % 60 == 0)
@@ -7788,6 +7821,7 @@ static uint32_t bg_callback_cache_read_size(bgfx_callback_interface_t *self, uin
 	bg_pipelines.made++;
 	bg_pipelines.frame_made++;
 	bg.account.pipelines++;
+	bg.pipelines_made++;
 	if (!*bg_jobs.folder)
 		return 0;
 	bg_pipeline_path(path, sizeof(path), id);

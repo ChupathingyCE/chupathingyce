@@ -590,6 +590,14 @@ static void dynamic_vertex_buffer_note(const D3DVertexBuffer *buffer, unsigned l
 			return;
 		}
 	}
+	{
+		static BOOL said;
+
+		if (!said)
+			platform_log("Direct3D: more than %d dynamic vertex buffers; the rest are drawn as any other",
+				DYNAMIC_VERTEX_BUFFERS);
+		said = TRUE;
+	}
 }
 
 /* (D3DResource_Release) */
