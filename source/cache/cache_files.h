@@ -95,6 +95,9 @@ build without them */
 #ifdef HALO_CUSTOM_EDITION
 boolean cache_file_tags_are_ce(void);
 #define CACHE_FILE_TAGS_ARE_CE() cache_file_tags_are_ce()
+/* port: the loaded Custom Edition map's own tags, as its file has them
+(the game adds its menus' after them): 0 for another map */
+long cache_file_ce_own_tag_count(void);
 #else
 #define CACHE_FILE_TAGS_ARE_CE() FALSE
 #endif

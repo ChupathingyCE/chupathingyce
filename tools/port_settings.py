@@ -26,7 +26,8 @@ ON_OFF = [("ON", "true"), ("OFF", "false")]
 SENSITIVITIES = [(f"{value:g}", f"{value:g}") for value in (0.1, 0.15, 0.25, 0.4, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4)]
 VOLUMES = [(str(step), f"{step / 10:g}") for step in range(11)]
 # how fast a zoomed view turns, on top of the zoom's own slowing
-ZOOM_SENSITIVITIES = [(f"{round(value * 100)}%", f"{value:g}") for value in (0.25, 0.5, 0.75, 1, 1.25, 1.5, 2)]
+# (5% steps, #1422; a value set by hand between them shows as the nearest)
+ZOOM_SENSITIVITIES = [(f"{percent}%", f"{percent / 100:g}") for percent in range(25, 205, 5)]
 RETICLE_SIZES = [(f"{round(value * 100)}%", f"{value:g}") for value in (0.5, 0.75, 1, 1.25, 1.5, 2)]
 
 # A row that does something rather than set a setting (A runs its function,
@@ -75,9 +76,9 @@ SCREENS = {
         # (rows in the place of the row before them: Window Size in
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
-        # the desktop's)
+        # the desktop's; the consoles' frame rate in the others')
         "same_place": ["display.window_size", "resolution_android", "display.interpolation",
-                       "anti_aliasing_android"],
+                       "anti_aliasing_android", "max_fps_console"],
         # (rows written but placed on no page: Smooth Motion, which Frame
         # Rate sets on every platform, kept so the rows after it keep their
         # strings)
@@ -114,7 +115,13 @@ SCREENS = {
              [("30 (XBOX)", "30"), ("AUTO", "0"), ("60", "60"), ("120", "120"), ("144", "144"),
               ("165", "165"), ("240", "240"), ("NONE", "-1")],
              "The frame rate limit; 30 is the Xbox's. Auto is twice\nthe display's refresh rate.",
-             None),
+             NOT_CONSOLE),
+            # (the Xbox 360 and the Wii U always wait for the TV and have no
+            # limiter: there a number above the TV's rate is the same as AUTO,
+            # #1675)
+            ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("AUTO", "0")],
+             "The frame rate; 30 is the Xbox's. Auto is the TV's.",
+             CONSOLE, "max_fps_console"),
             ("SMOOTH MOTION:", "display.interpolation", ON_OFF,
              "Draw a frame for every display refresh.", "android"),
             ("ANTI-ALIASING:", "display.anti_aliasing",
@@ -208,6 +215,10 @@ SCREENS = {
                 ("SAFE ZONES:", "display.hud_safe_zone",
                  [("ON", "xbox"), ("SINGLE SCREEN", "auto"), ("OFF", "pc")],
                  "Keep the HUD in from the edges, as on the Xbox.\nSingle Screen skips it in split screen.", None),
+                # (MCC maps' corners and edge centers in that frame too:
+                # mcc_hud_draw.c's mcc_hud_anchor_point; no MCC maps on consoles)
+                ("MCC SAFE ZONES:", "display.mcc_hud_safe_zone", ON_OFF,
+                 "Keep MCC maps' HUDs inside the safe zones too.", "desktop android"),
                 # (the ~ key's console: terminal.c's drop-down one, or the
                 # Xbox's lines at the bottom)
                 ("CONSOLE:", "display.console_style", [("DROP-DOWN", "dropdown"), ("CLASSIC", "classic")],
@@ -265,6 +276,25 @@ SCREENS = {
                 ("HUD BRIGHTNESS:", "display.hdr_ui_nits",
                  [("SAME", "0")] + [(f"{value}", f"{value}") for value in (80, 100, 120, 160, 200, 250, 300, 400, 500)],
                  "The HUD's and menus' white on an HDR display,\nin nits.", "desktop"),
+            ]),
+            # (port/linux/src/modern_lighting.c,
+            # live, no restart. Its row shows what is on (VALUED_LINKS,
+            # menu_functions.c's lighting_link_show); a GPU without ray
+            # tracing, or a renderer not OpenGL, shows NOT SUPPORTED:
+            # menu_tags.c's spinner_split)
+            ("lighting", "MODERN LIGHTING", "Ray tracing and glow. Off looks like the Xbox.", [
+                ("GLOW:", "display.glow", [("OFF", "off"), ("ON", "on")],
+                 "A soft glow around lights and bright things.\nOff looks like the Xbox.", "desktop"),
+                ("GLOW STRENGTH:", "display.glow_intensity",
+                 [("50%", "0.225"), ("75%", "0.34"), ("100%", "0.45"), ("125%", "0.56"), ("150%", "0.68"), ("200%", "0.9")],
+                 "How strong the glow is.", "desktop"),
+                ("RAY TRACING:", "display.ray_tracing",
+                 [("OFF", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
+                 "Ray-traced sun shadows of characters and vehicles,\nand AO. Off looks like the Xbox.", "desktop"),
+                ("RT QUALITY:", "display.ray_tracing_quality",
+                 [("AUTO", "auto"), ("LOW", "low"), ("MEDIUM", "medium"), ("HIGH", "high")],
+                 "How much ray tracing costs. Lower is faster and softer.\nAuto is Medium on laptops and handhelds, High elsewhere.",
+                 "desktop", "rt_quality"),
             ]),
         ],
     },
@@ -614,13 +644,26 @@ def _action_row(base: str, row: Action, key: str, label_index: int) -> list:
     return lines
 
 
-def _link_row(base: str, key: str, label_index: int) -> list:
-    """a row that opens a nested list (VIEWS): its label alone"""
+# the nested lists whose row shows a value beside its label, what is set in
+# it (a text menu_functions.c sets: MODERN LIGHTING's, lighting_link_show)
+VALUED_LINKS = {"lighting"}
+
+
+def _link_row(base: str, key: str, label_index: int, valued: bool = False) -> list:
+    """a row that opens a nested list (VIEWS): its label alone, or with
+    valued its value too"""
+    children = [f'<child{attributes([("widget", f"{base}/{key}_label")])}/>']
+    if valued:
+        children.append(f'<child{attributes([("widget", f"{base}/{key}_value"), ("x", 320), ("y", 1)])}/>')
     lines = _widget(f"{base}/op_{key}", [("width", 512), ("height", 28), ("flags", "pass_unhandled_to_focused_child"),
                                          ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
                     ['<on event="a" run="port settings view"/>', '<on event="start" run="port settings view"/>',
-                     '<on event="left_mouse" run="mouse emit accept event"/>',
-                     f'<child{attributes([("widget", f"{base}/{key}_label")])}/>'])
+                     '<on event="left_mouse" run="mouse emit accept event"/>'] + children)
+    if valued:
+        lines += _widget(f"{base}/{key}_value",
+                         [("type", "text"), ("controller", 1), ("width", 170), ("height", 22), ("font", "ui\\large_ui"),
+                          ("color", "#FF2896FF"), ("align", "center"), ("text_y", 3), ("text_flags", "no_focus_test")],
+                         [])
     lines += _widget(f"{base}/{key}_label",
                      [("type", "text"), ("controller", 1), ("width", 300), ("height", 22),
                       ("string_list", f"{base}/labels"), ("string_index", label_index), ("font", "ui\\large_ui"),
@@ -672,7 +715,9 @@ def _console_places(rows: list) -> list:
         shown = {other_place for _, other_platform, other_place in part if _on_console(other_platform)}
         higher = sum(1 for empty in taken - shown if empty < place)
         if higher and _on_console(platform):
-            packed.append((widget, _off_console(platform), place))
+            # (a row on the consoles alone has no other child)
+            if _off_console(platform):
+                packed.append((widget, _off_console(platform), place))
             packed.append((widget, CONSOLE, place - higher))
         else:
             packed.append((widget, platform, place))
@@ -709,7 +754,7 @@ def _setting_rows(base: str, spec: dict) -> tuple:
                 names = {name for names in platforms for name in names.split()}
                 platform = " ".join(name for name in [*NOT_CONSOLE.split(), CONSOLE] if name in names)
             rows.append((f"{base}/op_{key}", platform, place))
-            extra += _link_row(base, key, label_index)
+            extra += _link_row(base, key, label_index, view in VALUED_LINKS)
         else:
             _, row, key, place, label_index = entry
             if row[1] not in spec.get("unplaced", ()):
@@ -964,7 +1009,7 @@ CHUPATHINGY_ONLY = {
         "help_top": 376,
         "rows": [
             ("SHARE MY PROFILE:", "network.share_profile", ON_OFF,
-             "Show your Delta name to Chupathingy players.", None),
+             "Show your verified Delta name to Chupathingy players.", None),
             ("RECORD GAMES I JOIN:", "network.report_joined_games", ON_OFF,
              "Report the games you join.", None),
             ("RECORD GAMES I HOST:", "network.report_hosted_games", ON_OFF,
@@ -1079,6 +1124,7 @@ def replaced(folder: str) -> bool:
 # ---------- multiplayer (PLAN.md section 11)
 
 MT = "main_menu/multiplayer_type_select"
+PM = "main_menu/profile_manager"
 
 # strings added to the PC version's lists: (at, strings) of each list. Slayer's
 # kills to win goes up to 500, for big games (the Xbox editor's are
@@ -1342,6 +1388,19 @@ WIDGET_PATCHES = {
         f"{MT}/join_game/join_game_button_refresh": f"{MT}/join_game/button_clipboard",
         f"{MT}/join_game/join_game_button_update": f"{MT}/join_game/join_game_button_refresh",
     }},
+    # (the profile's "Delta:" line under the Spartan, and DELTA, Delta
+    # Profile, between DELETE and OK: their widgets are _profile_manager_extras';
+    # the buttons narrower to fit five)
+    f"{PM}/player_profile_extended_desc": {"children": [
+        f'<child widget="{PM}/delta_line" x="428" y="296"/>',
+    ]},
+    f"{PM}/profile_manager_button_bar": {
+        "insert_before": {f"{PM}/profile_manager_button_ok": [
+            f'<child widget="{PM}/profile_manager_button_delta" x="246" y="1"/>']},
+        "offsets": {f"{PM}/profile_manager_button_new": (6, 1), f"{PM}/profile_manager_button_delete": (126, 1),
+                    f"{PM}/profile_manager_button_ok": (366, 1), "common_button_back": (486, 1)},
+    },
+    **{f"{PM}/profile_manager_button_{name}": {"set": {"width": 116}} for name in ("new", "delete", "ok")},
 }
 
 # frames added after a PC bitmap's (by our names): (the Xbox map's bitmap,
@@ -1721,7 +1780,7 @@ HOST_OPTIONS = {
         ("FOLLOW CAMERA:", "network.allow_follow_camera", [("OFF", "false"), ("ALLOWED", "true")],
          "Let players watch others while they wait to respawn.", None),
         ("PORT:", "network.tunnel_port", [("RANDOM", "0")] + [(str(port), str(port)) for port in range(2302, 2311)],
-         "The UDP port for hosting. Forward it on your\nrouter if friends can't join.",
+         "The UDP port for hosting. Forward it if friends can't join.",
          None),
     ],
 }
@@ -2047,6 +2106,23 @@ def _map_kind() -> list:
     return lines
 
 
+def _profile_manager_extras() -> list:
+    """the profile manager's widgets of the port's (WIDGET_PATCHES places
+    them): a Halo profile's "Delta:" line (menu_functions.c), and DELTA,
+    Delta Profile (port/linux/game/profile_screen.c; hidden with
+    display.delta_profile or without a game list: menu_functions.c)"""
+    lines = _widget(f"{PM}/delta_line", [("type", "text"), ("controller", 1), ("width", 150), ("height", 20),
+                                         ("font", "ui\\small_ui"), ("color", "#FF2896FF"), ("align", "center")], [])
+    lines += _widget(f"{PM}/profile_manager_button_delta",
+                     [("type", "text"), ("width", 116), ("height", 24), ("bitmap", "bitmaps/text_button_background"),
+                      ("text", "DELTA"), ("font", "ui\\small_ui"), ("color", "#FFFFFFFF"), ("align", "center"),
+                      ("text_y", 2)],
+                     ['<on event="a" run="port delta profile open"/>',
+                      '<on event="start" run="port delta profile open"/>',
+                      '<on event="left_mouse" run="port delta profile open"/>'])
+    return lines
+
+
 def multiplayer_files() -> dict:
     """the port's multiplayer widgets: the browser's additions, the server
     settings, the lobby"""
@@ -2074,5 +2150,9 @@ def generated_files() -> dict:
     checks the committed ones are the same)"""
     files = {f"ce/{name}": "\n".join(lines) for name, lines in [*settings_files().items(),
                                                                  *multiplayer_files().items()]}
+    files["ce/main_menu.profile_manager.port.xml"] = "\n".join(
+        ['<?xml version="1.0" encoding="UTF-8"?>',
+         "<!-- The port's widgets of the profile manager, in the PC version's style (tools/port_settings.py) -->",
+         "<menus>", *_profile_manager_extras(), "</menus>", ""])
     files["chupathingy/settings_pages.xml"] = "\n".join(chupathingy_settings_pages())
     return files

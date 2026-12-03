@@ -218,11 +218,14 @@ Custom Edition's resource maps, port/linux/game/ce_resources.c) */
 #define CACHE_FILE_VERSION_IS_PC(version) \
 	((version) == CACHE_FILE_CE_VERSION || (version) == CACHE_FILE_RETAIL_VERSION)
 #define CE_TAG_CACHE_BASE 0x40440000U
-/* port: Custom Edition's, or OpenSauce's larger one in SPV3 mode with its
-window mapped (port/linux/game/spv3_mode.c) */
+/* port: Custom Edition's, or OpenSauce's larger one for a map read with its
+memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "spv3_mode.h"
 #include "opensauce.h"
-#define CE_TAG_CACHE_SIZE ((unsigned int)spv3_mode_tag_cache_size(0x01700000UL))
+#include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
+#include "opensauce_maps.h"
+#define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
+#define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
 /* what its load reads, against what was checked when it was opened
 (port/linux/game/ce_map_checks.c) */
 boolean ce_map_loaded_tags_unchanged(void const *tag_data, unsigned long size);
@@ -257,6 +260,9 @@ struct cache_file_ce_tag_header
 
 /* (whether the map being loaded, or loaded, is one: tag_groups.c) */
 boolean cache_file_is_ce;
+/* port: the loaded Custom Edition map's own tags, before the game adds its
+menus' (cache_file_ce_own_tag_count) */
+static long cache_file_ce_own_tags;
 
 #endif
 
@@ -622,6 +628,12 @@ boolean cache_file_tags_are_ce(
 {
 	return cache_file_globals.tags_loaded && cache_file_is_ce;
 }
+
+long cache_file_ce_own_tag_count(
+	void)
+{
+	return cache_file_tags_are_ce() ? cache_file_ce_own_tags : 0;
+}
 #endif
 
 /* port: the tag cache the map's tags are read into, and its size: a Custom
@@ -885,6 +897,13 @@ long tag_loaded(
 	0x7FFF, and the walk never ended) */
 	long absolute_index;
 	long result = NONE;
+
+	/* port: an empty tag reference (its name NULL, its index NONE) names no
+	tag; _stricmp read through the NULL name (a seat HUD reference left empty
+	in a mixed map's vehicle, as the PC rocket Warthog's on Xbox maps). From
+	jz-k's halo-64 d3245ad */
+	if (!name)
+		return NONE;
 
 	if (cache_file_globals.tags_loaded)
 	{
@@ -1184,7 +1203,8 @@ boolean cache_file_header_verify(
 		header->tag_data_offset < 0 ||
 		header->tag_data_size < 0 ||
 #ifdef HALO_CUSTOM_EDITION
-		header->tag_data_size > (CACHE_FILE_VERSION_IS_PC(header->version) ? (long)CE_TAG_CACHE_SIZE : TAG_CACHE_SIZE) ||
+		header->tag_data_size > (CACHE_FILE_VERSION_IS_PC(header->version) ?
+			(long)opensauce_maps_header_tag_cache_size(header, CE_TAG_CACHE_STOCK_SIZE) : TAG_CACHE_SIZE) ||
 #else
 		header->tag_data_size > TAG_CACHE_SIZE ||
 #endif
@@ -1997,6 +2017,9 @@ long scenario_tags_load(
 #ifdef HALO_CUSTOM_EDITION
 		/* port: a Custom Edition map's tags, in their own tag cache */
 		cache_file_is_ce = CACHE_FILE_VERSION_IS_PC(cache_file_globals.header.version);
+		/* port: on Chimera's list of maps made for Halo PC's look, or not
+		(port/linux/game/ce_gearbox_maps.c): found once its tags are read */
+		ce_gearbox_maps_clear();
 		if (cache_file_is_ce && cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE))
 		{
 			struct cache_file_ce_tag_header *ce_header;
@@ -2071,6 +2094,10 @@ long scenario_tags_load(
 			}
 			cache_file_globals.tag_header = tag_cache_base_address;
 			global_tag_instances = xbox_pointer(ce_header->tag_instances);
+			/* port: by its name and its tag header's checksum, before its
+			tags are converted (port/linux/game/ce_gearbox_maps.c) */
+			ce_gearbox_maps_select(cache_file_globals.header.name, cache_file_globals.header.version,
+				ce_header->checksum);
 			cache_file_globals.tags_loaded = TRUE;
 			CACHE_FILE_TAG_COUNT_FOLLOW(TRUE);
 			error(_error_silent, "Custom Edition map %s: %ld tags, %ld model parts (%ld bytes of model data)",
@@ -2305,6 +2332,7 @@ long scenario_tags_load(
 					scenario_tags_unload();
 					return NONE;
 				}
+				cache_file_ce_own_tags = ce_header->tag_count;
 			}
 			/* port: the pause menu's rows, as a stock map's get them
 			(port/linux/game/menu_tags.c: Halo PC's CHANGE SETTINGS and GAME

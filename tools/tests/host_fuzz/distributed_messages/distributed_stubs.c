@@ -236,8 +236,14 @@ long hud_weapon_port_set_script_flags(void);
 long hud_weapon_port_set_script_flags(void) { return 0; }
 long line_of_sight_explosion(void);
 long line_of_sight_explosion(void) { return 0; }
+long line_of_sight_log_allowed(void);
+long line_of_sight_log_allowed(void) { return 0; }
 long line_of_sight_shot(void);
 long line_of_sight_shot(void) { return 0; }
+long line_of_sight_summary_due(void);
+long line_of_sight_summary_due(void) { return 0; }
+long line_of_sight_verdict(void);
+long line_of_sight_verdict(void) { return 0; }
 long main_get_window_count(void);
 long main_get_window_count(void) { return 0; }
 long main_menu_is_active(void);
@@ -588,3 +594,14 @@ long network_game_server_map_share_machine(void) { return 0; }
 /* (network_damage.c asks whether Stubbs mode is on: stubbs_mode.c) */
 unsigned char stubbs_mode_active(void);
 unsigned char stubbs_mode_active(void) { return 0; }
+/* (bans' addresses, kept as a keyed hash: no key here) */
+long platform_translate_path(void);
+long platform_translate_path(void) { return 0; }
+long posix_browser_ban_key(void);
+long posix_browser_ban_key(void) { return 0; }
+long content_sha256_begin(void);
+long content_sha256_begin(void) { return 0; }
+long content_sha256_add(void);
+long content_sha256_add(void) { return 0; }
+long content_sha256_end(void);
+long content_sha256_end(void) { return 0; }

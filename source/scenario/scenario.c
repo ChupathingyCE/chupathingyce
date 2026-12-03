@@ -197,6 +197,10 @@ symbols in this file:
 #include "structures/structure_bsp_definitions.h"
 #include "units/units.h"
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
+#include "opensauce_bsp_sets.h" /* port: port/linux/game/opensauce_bsp_sets.c */
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+#include "physics/point_leaf_cache.h"
+#endif
 
 /* ---------- constants */
 
@@ -543,6 +547,9 @@ long scenario_get_sky_definition_index(
 			struct tag_reference);
 
 		definition_index = sky_reference->index;
+		/* port: an OpenSauce map's sky set's sky for this index
+		(port/linux/game/opensauce_bsp_sets.c); any other map, the scenario's */
+		definition_index = opensauce_bsp_sets_sky(sky_index, definition_index);
 	}
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: a Forge layout's sky in place of the map's
@@ -844,16 +851,62 @@ short scenario_get_structure_reference_index_from_tag_index(
 	return result;
 }
 
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+static void scenario_location_from_leaf(struct location *location);
+
+/* port: scenario_location_from_point with the leaf found by
+point_leaf_cache.c, the walk's own answer: the point physics' points (#2054) */
+void scenario_location_from_point_keyed(
+	struct location *location,
+	const real_point3d *point,
+	long key)
+{
+	location->leaf_index = point_leaf_cache_leaf_from_point(key, point);
+	scenario_location_from_leaf(location);
+
+	return;
+}
+
+/* port: and with the point's cell kept for a particle yet to be made */
+void scenario_location_from_point_seed(
+	struct location *location,
+	const real_point3d *point,
+	struct point_leaf_cell *seed)
+{
+	location->leaf_index = point_leaf_cache_seed(point, seed);
+	scenario_location_from_leaf(location);
+
+	return;
+}
+#endif
+
 void scenario_location_from_point(
 	struct location *location,
 	const real_point3d *point)
 {
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+	location->leaf_index = bsp3d_test_point(
+		global_bsp3d_get(),
+		0,
+		point);
+	scenario_location_from_leaf(location);
+
+	return;
+}
+
+/* port: the rest of scenario_location_from_point: the leaf's cluster */
+static void scenario_location_from_leaf(
+	struct location *location)
+{
+	long cluster_index;
+#else
 	long cluster_index;
 
 	location->leaf_index = bsp3d_test_point(
 		global_bsp3d_get(),
 		0,
 		point);
+#endif
 
 	if (location->leaf_index == NONE)
 	{
@@ -1209,6 +1262,9 @@ boolean scenario_switch_structure_bsp(
 			/* port: cache buckets while the newly current bsp's tags are loaded */
 			structure_culling_load_settings();
 			structure_culling_structure_bsp_loaded();
+			/* port: an OpenSauce map's lightmap and sky sets chosen for this
+			bsp (port/linux/game/opensauce_bsp_sets.c); any other map, none */
+			opensauce_bsp_sets_structure_bsp_loaded(structure_bsp_index);
 
 			if (had_old_structure_bsp)
 			{
