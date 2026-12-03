@@ -55,96 +55,178 @@ The game itself knows all of this when it draws. The interface lets it say so.
 
 ## The interface
 
-One header, `source/rasterizer/render_device.h`, prefix `rd_`. It is C,
-plain types only, no pointers into a backend's memory, and no host-pointer
-sizes in anything that could cross a guest and host line (the Switch's
-records), so handles are 32-bit numbers.
+One header, `source/rasterizer/render_device.h`, prefix `rd_`. The header
+is the reference: this section says why it's shaped as it is. It is C, with
+plain types of fixed sizes. Handles are 32-bit numbers, 0 for none, and
+nothing a backend may record holds a pointer, so a record can cross the
+Switch's guest-to-host line.
 
 ### Objects and lifetimes
 
 | Object | Lifetime | Made | Notes |
 | --- | --- | --- | --- |
-| `rd_buffer` static | until freed | at map load (BSP, models, the game's own buffers) | uploaded once. The CPU copy may go once it is on the GPU |
-| `rd_buffer` ring | the session | at start (the game's dynamic vertex and index buffers) | `rd_ring_write(ring, bytes)` gives space valid until the frame two on. Never cached, never watched |
-| frame memory | one frame | `rd_frame_alloc(bytes)` | immediate-mode draws, generated indices, one-off quads |
-| `rd_texture` | until freed | at load or on demand | texels as the content has them (DXT, linear ARGB), unswizzled above the line. A per-texture byte order |
-| `rd_target` | until freed | by size and format | color (RGBA8, RGBA16F) or depth. Resolve and copy are explicit |
-| `rd_program` | the session | from a shader key | see "Shaders and materials" |
-| `rd_pipeline` | the session | from a pipeline key, ahead of time | see below |
+| `rd_buffer` static | until freed | at map load (BSP, models, the game's own buffers) | `rd_buffer_update` where the game writes one again (a map reloaded into the same memory, a stream it rewrites) |
+| `rd_buffer` ring | the session | at start (the game's dynamic vertex and index buffers) | `rd_ring_write` gives space for `RD_FRAMES_IN_FLIGHT` frames. Never cached, never watched |
+| frame memory | one frame | `rd_frame_alloc` | immediate-mode vertices, generated indices, a record's constants. Drawn from as the buffer `RD_FRAME_MEMORY`, by offset |
+| `rd_texture` | until freed | `rd_texture_register`, where the content is | the game's memory, as the content laid it out: a Halo bitmap format, swizzled or linear, P8 with its palette, its byte order. `rd_texture_written` when the game writes it again |
+| `rd_target` | until freed | `rd_target_make` | color (ARGB8, RGBA16F) or depth, with samples. `rd_target_resolve` and `rd_target_copy` are explicit, and `rd_target_read` reads pixels back without waiting |
+| `rd_program` | the session | `rd_program_make` | see "Shaders and materials" |
+| `rd_layout` | the session | `rd_layout_make` | a vertex layout's elements, made once |
+| `rd_pipeline` | the session | from a pipeline key, ahead of time where it can be | see below |
 
-Vertex formats are the game's own (float2-4, D3DCOLOR, short2/4 with and
-without normalization, ubyte4n, the 11:11:10 normal), with a stride and a byte
-order per stream: map data is little-endian as the cache file has it, and
-data the CPU writes is in the processor's order. So the 360 and Wii U read
-map data in place and nobody stages 256-byte vertices.
+Freed resources and written memory stay valid for `RD_FRAMES_IN_FLIGHT`
+frames after their last use (2 on the Xbox and bgfx). A backend that keeps
+more frames in flight keeps them longer itself.
+
+### Byte order
+
+Data is handed over as the game laid it out and never converted first. What
+a map's cache file holds (vertices, indices, bitmaps) is little-endian, and
+what the processor writes is in its own order. Each stream, each index
+buffer binding and each texture says which it is. Every element of a stream
+has the stream's order, which suits Xenos (its fetch constants swap per
+stream) as well as GX2 (its formats swap). So the 360 and Wii U read map
+data in place, and nobody stages 256-byte vertices.
+
+The contract test pins layouts and values on big-endian PowerPC, but
+offsets don't depend on byte order. The byte-order rules themselves are
+checked by running a console backend against known data, when the first
+one exists.
+
+### Values
+
+The setters take OpenGL's numbers, which are also the original Xbox's
+Direct3D 8 values (`D3DBLEND_SRCALPHA` is `GL_SRC_ALPHA`, 0x302). Where
+OpenGL has none, they take the Xbox's own lists (primitives, texture
+addressing and filters, texture stage states). So the Xbox's backend passes
+every value on as it is, with no lookup. The pipeline key keeps each value
+in a byte, as a small code from the header's `rd_*_code` helpers: that
+lookup belongs to the backends that build keys, never the Xbox's. Target
+formats are small codes with 0 for none. Textures keep their content's
+format.
 
 ### State and pipelines
 
-The game sets state with setters at the granularity it already uses, and a
-draw draws with all of it. The setters exist so the original Xbox costs
-nothing: there each one is the Direct3D 8 call it stands for, so the game
-keeps setting state exactly as it does today (see `render_device.h` for the
-full list):
+The game sets state through setters at the granularity it already uses,
+and a draw draws with all of it. This is what lets the original Xbox stay
+at (nearly) zero cost: there each setter is the Direct3D 8 call, or the
+few, it stands for. The header has the full list:
+- **Pipeline state:** program, layout, blend and alpha blend, color write,
+  depth and depth-bias enable, stencil front and back, cull and front face,
+  fill mode, line width, alpha to coverage.
+- **Per-draw values:** stencil reference, blend constant, depth bias
+  amounts, alpha test, fog, texture factor, the combiners' and final
+  combiner's constants, the pixel shader's texture modes, samplers and
+  texture stage state, vertex constants (registers -96 to 95, the Xbox's
+  numbering), streams, indices.
+- **Within a pass:** viewport with depth range, scissor, clears with
+  rectangles.
 
-    rd_set_blend(enabled, source, destination, operation); rd_set_alpha_blend(...);
-    rd_set_depth(test, write, compare); rd_set_depth_bias(constant, slope);
-    rd_set_stencil(...); rd_set_cull(cull); rd_set_color_write(channels);
-    rd_set_program(program); rd_set_layout(layout); rd_set_sampler(stage, &sampler);
-    rd_set_constants(first, vectors, count);
-    rd_set_streams(streams, count); rd_set_indices(buffer, offset);
-    rd_draw(primitive, first, count); rd_draw_indexed(primitive, first_index, count, base_vertex);
+On a modern backend the setters only note what changed. At a draw, the
+pipeline part becomes an `rd_pipeline_key`: a packed, fixed-size struct
+(program and layout ids; primitive, cull, front face, fill, color write,
+blend, depth, stencil front and back, line width, alpha to coverage, depth
+bias enable; the targets' formats, count and samples), hashed once when it
+changes and looked up in the backend's table. Every backend that builds
+pipelines uses the same key type (bgfx, and later Xenos, GX2 and deko3d).
 
-On a modern backend the setters only write a small state block with dirty
-bits. At a draw, the block's pipeline part becomes an `rd_pipeline_key`: a
-packed, fixed-size struct (blend, depth, stencil, cull, color mask,
-primitive, vertex layout id, program id, target formats, samples; the
-stencil reference, blend constant and depth bias go with each draw instead),
-hashed once when it changes and looked up in the backend's table.
-The same key type is used by every backend that builds pipelines (bgfx, and
-later Xenos, GX2 and deko3d), so the shipped warm-up lists have one format:
-for each map family (stock Xbox, Custom Edition, MCC, SPV3), the keys seen
-in play, built at load under the loading screen. A key missing from the list
-is built when it is first needed, logged, and added to the player's own
-cache.
+Ids in a key are numbers within one session. So a warm-up list, shipped per
+map family (stock Xbox, Custom Edition, MCC, SPV3) or kept by the player,
+never stores keys: it stores each pipeline's shader key and layout with its
+state, as #2330's `s` lines do, and the backend makes the key again when it
+reads the list at the loading screen. A pipeline the list doesn't have is
+made when first needed, logged, and added to the player's own list.
 
-On the original Xbox the setters inline to the Direct3D 8 calls the game
-makes today (`D3DDevice_SetRenderState` and its kin). Nothing is packed and
-nothing is looked up there. The order of calls is the game's, so the
-draw hash can't tell the two apart.
+Where the game sets one state of a group, such as one stencil operation,
+the Xbox's backend keeps the group's other states to set them again. That's
+near zero cost, not zero, and it will be measured on the console before any
+file moves.
 
-### Draws, passes and records
+### Shaders and materials
 
-`rd_pass_begin(color, depth, viewport, clear...)` and `rd_pass_end` bracket
-work for one set of targets, which is a bgfx view, an EDRAM tile pass on the
-360, and a render pass on Vulkan. The game's frame is a fixed list of
-passes: the world, the first-person view, the motion sensor, mirrors and
-water, shadows, the screen effects, the HUD and the menus. The pass order is
-the game's, as today.
+A program is the game's: its vertex program (the Xbox's microcode words)
+and its pixel shader (the register combiners' state, as the game hands it to
+`SetPixelShaderProgram`). `rd_program_make` takes both words, plus the
+forms the game draws it in (immediate, lit per pixel, depth bias, the Light
+effects'). The Xbox makes it as it is. The desktop translates it through
+`nv2a_vsh.c` and `nv2a_psh.c` as today, and the pixel-side state the
+setters carry (alpha test, fog, constants, texture stages, texture modes)
+goes into the translated program's key, as `xgpu_program_key` has it today.
+Each backend then takes its own last step: SPIR-V to Metal, HLSL or GLSL for
+bgfx; HLSL for the 360; CafeGLSL for the Wii U; UAM for the Switch. A
+software renderer reads the same words.
+
+A look's options (per-pixel lighting, room above white) are the backend's
+choices from the settings, never the game's. They aren't part of the `rd_`
+draw hash, so the hash is the same in both looks. Later, pass by pass, an
+authored shader can replace a translated one, as long as the picture checks
+prove it gives the same pixels on Xbox content. The Halo PC and MCC variants
+live beside it as their own programs.
+
+### Passes and records
+
+`rd_pass_begin` takes a description: up to four color targets
+(`rd_capabilities` says how many a backend has) and a depth target, and
+what to do with each one's pixels as the pass begins (keep, clear, anything)
+and ends (keep, discard). A tiled GPU (the Switch's, a phone's, the 360's
+EDRAM) uses those to avoid memory traffic. On bgfx a pass is a view, on
+Vulkan a render pass, and on the 360 an EDRAM tile pass. The game's frame
+is a fixed list of passes (the world, the first-person view, the motion
+sensor, mirrors and water, shadows, the screen effects, the HUD and the
+menus), in the game's order, as today.
 
 A backend may record draws instead of submitting them at once. The record
 (`rd_draw_record`) is what a backend that builds pipelines makes of the
-setters' state at a draw. It's modeled on the Switch's `dk_commands.h`:
-pipeline id, samplers, a constant block offset into frame memory, streams,
-indices and counts. It is fixed-size and contains no pointers, which suits multithreaded submission
-(#1802) and the Switch's guest-to-host handoff.
+setters' state at a draw. It's modeled on the Switch's `dk_commands.h`: the
+pipeline id, the indices (from a buffer or frame memory), the vertex and
+pixel constants in frame memory by offset, the per-draw values, the
+viewport, depth range and scissor, the pass number and query slot, up to
+four streams (Halo's draws use 1 to 4) and four samplers. It is 252 bytes
+with no pointers, which suits multithreaded submission (#1802) and the
+Switch's guest-to-host handoff. Passes are recorded with their targets
+beside the draws.
 
-### Visibility tests
+### Visibility tests, timers, read-back, markers
 
-`rd_query_begin(slot)` / `rd_query_end(slot)` / `rd_query_result(slot,
-&samples)`. Results arrive a frame or more later and are never waited for,
-as now (lens flares, the Library's lights).
+- Visibility tests: `rd_query_begin` / `rd_query_end` / `rd_query_result`.
+  Results come a frame or more later and are never waited for, as now (lens
+  flares, the Library's lights).
+- GPU timers (the frame profiler) and pixel read-back (screenshots, picture
+  checks, the HDR check) work the same way: slots, read later, never waited
+  for.
+- Markers (`rd_marker_push` / `rd_marker_pop`) name draws in GPU captures
+  (Xcode, RenderDoc, PIX), and do nothing elsewhere.
 
 ### HDR and post
 
-The scene draws into an `rd_target` (RGBA8, or RGBA16F with display.hdr).
-After the world passes, the backend runs a short, fixed chain: content
-post-processing (OpenSauce's, only inside OpenSauce and SPV3 maps), the
-game's own screen effects, then tone mapping and the HDR10 output,
-anti-aliasing (MSAA resolve, FXAA or SMAA), the HUD and menus, the overlay,
-and the present. Each stage reads one target and writes the next. The chain
-is built by the backend from the settings at start and on a settings
-change, never per frame. The original Xbox has none of these stages, except
-the game's own screen effects, which stay as the game draws them.
+The scene draws into an `rd_target`: ARGB8, or RGBA16F with display.hdr.
+The game's own screen effects stay the game's draws, in its order. The
+port's own steps run where the game marks them with `rd_post`:
+- `_rd_post_view_done`, after each 3D view: tone mapping, anti-aliasing
+  (MSAA resolve, FXAA or SMAA) and OpenSauce's post-processing (only inside
+  OpenSauce and SPV3 maps), before the screen effects and the HUD.
+- `_rd_post_frame_done`, before the port's overlay.
+
+The steps each one runs are built by the backend from the settings, at
+start and on a settings change, never per frame. `rd_frame_end` presents
+the picture in the output's encoding: SDR, HDR10 or scRGB. The original
+Xbox runs no post steps.
+
+### Growing it
+
+`render_device.h` has a major and a minor version.
+- **Minor raise:** adding a call, a value at the end of a list, a field at
+  the end of a description, or a capability. An existing backend still
+  builds.
+- **Major raise:** changing a call's form, a layout, or a value. That's the
+  change console repositories have to follow.
+
+Descriptions start with their size, so a backend can tell an older caller's
+description from a newer one. What only some backends can do (compute,
+more color targets, two-sided stencil, BC7 read as it is, GPU timers) goes
+in `rd_capabilities`, and the game asks before it uses it. That's how the
+modern paths (bgfx's HDR, MSAA resolve, compute later) can grow without
+breaking the consoles.
 
 ### Two looks, one pipeline
 
@@ -163,35 +245,29 @@ when it builds things, never per draw:
 | Post | the game's screen effects only | tone mapping and HDR output, then those effects |
 | New effects (glow, shadows, AO) | off | off, each its own toggle |
 
-Each choice changes how a target is made, which shader variant a key
-picks (an option bit in the shader key, such as per-pixel lighting), or
-which stages the post chain has. None of them changes what the game hands
-over. So the draw hash, taken at the interface, is the same in both looks.
+Each choice changes how a target is made, which shader variant a program
+is translated to (an option the backend picks, such as per-pixel lighting),
+or which steps `rd_post` runs. None of them changes what the game hands
+over, and the `rd_` draw hash leaves look options out. So the draw hash,
+taken at the interface, is the same in both looks.
 The picture differs only in the best look, where it is meant to. The gate
 checks pictures in the retail look, pixel for pixel against the last build.
 
 
-A `rd_program` comes from a shader key: the game's pass, the content's
-profile (Xbox, Halo PC, MCC, OpenSauce) and the options (fog, per-pixel
-lighting, HDR, alpha-to-coverage). During the migration, the key for an Xbox
-pass is the NV2A vertex program and combiner state the game sets today. The
-existing translators (`nv2a_vsh.c`, `nv2a_psh.c`) turn it into GLSL, and
-each backend takes its own last step (SPIR-V to Metal, HLSL or GLSL for
-bgfx; HLSL for the 360; CafeGLSL for the Wii U; UAM for the Switch). Later,
-a pass by pass, an authored shader can replace the translated one, as long
-as the picture checks prove it gives the same pixels on Xbox content. The
-Halo PC and MCC variants live beside it as their own keys. The original Xbox
-keeps its microcode as it is.
 
 ## Backends
 
 The backend is chosen at compile time. There are no function pointers, no
 virtual calls and no extra indirection per draw.
 
-- `render_device.h` declares every call. If `RD_BACKEND_HEADER` is defined
-  (by the build), it is included at the end, and it may define each call as
-  `static inline`. Otherwise the calls are ordinary functions, linked from
-  the one backend the build compiles.
+- `render_device.h` declares every call, always, with `RD_API` in front.
+  If `RD_BACKEND_HEADER` is defined (by the build), `RD_API` is
+  `static inline` and that header, included at the end, defines every call.
+  The declarations check its definitions: a call in another form fails to
+  compile, and a missing one is a static function never defined. Otherwise
+  `RD_API` is empty, and the calls are ordinary functions linked from the
+  one backend the build compiles.
+- Every call is made from one thread, the one that draws.
 - The desktop and Android builds compile `port/linux/src/rd_bgfx.c` (the
   bgfx backend). The frozen OpenGL path stays behind the Direct3D 8 front end
   (below) until it is retired, so it needs no `rd_` backend of its own.
@@ -209,11 +285,23 @@ virtual calls and no extra indirection per draw.
 | Legacy PC (JackT) | a software backend, if the per-pass shader keys suit it | his port |
 
 The original Xbox's rules:
-- Each call compiles to the Direct3D 8 call the game makes today, or to
-  nothing. There's no per-frame allocation and no table and no copy, and it
-  adds no memory against the 64 MB target (300 KB free at join).
+- Each call compiles to the Direct3D 8 call, or the few, the game makes
+  today. The values are the Xbox's own, so nothing is looked up. Where the
+  game sets one state of a group, the backend keeps the group's others:
+  near zero cost, measured before a file moves. There's no per-frame
+  allocation, and it adds no memory against the 64 MB target (300 KB free
+  at join).
+- Textures stay where they are: `rd_texture_register` hands the cache's
+  swizzled memory (P8 with its palette, 8- and 16-bit formats) to Direct3D 8
+  as it is, with no copy.
 - Ring buffers are the game's own dynamic Direct3D buffers, locked with
   NOOVERWRITE as now. Pipeline keys aren't built there.
+- Its compiler (clang, gnu89, Microsoft compatibility with the 2003
+  compiler) takes the header's `stdint.h`, `static inline` and
+  `_Static_assert`. The contract test builds with those flags.
+- What it does with Direct3D 8 outside drawing (InsertCallback,
+  KickPushBuffer and fences, PersistDisplay, the vertical blank callback)
+  stays in its platform code.
 - Gate: the Xbox build compiles at every step (`ninja xbox`, or the
   self-hosted SDK runner), its image and fixed memory do not grow (the boot
   heap lines in debug.txt), and its frame times do not drop on hardware
@@ -230,14 +318,18 @@ desktop and Android backends. Each console repository pins main as a
 submodule and implements the interface in its own tree. This means fewer
 console `#ifdef`s in main's renderer path.
 
-- Interface changes: `render_device.h` carries `RD_INTERFACE_VERSION`. A
-  backend states the version it implements
-  (`_Static_assert(RD_INTERFACE_VERSION == 3, ...)` in its header or source).
-  A console repo that bumps its submodule past a change fails to compile
-  right away, at the line that names the change. The contract test
-  (`tools/test_render_device.py`) compiles the header with a stub backend for
-  little- and big-endian, 32- and 64-bit targets, and checks the record and key layouts'
-  sizes and offsets. It runs on every pull request, with no SDK needed.
+- Interface changes: `render_device.h` carries `RD_INTERFACE_MAJOR` and
+  `RD_INTERFACE_MINOR`. A backend states what it implements
+  (`_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 0, ...)`).
+  A console repo that bumps its submodule past a major change fails to
+  compile right away, at that line. A minor change still builds.
+- The contract test (`tools/test_render_device.py`) compiles a stub backend
+  both ways (backend header, and plain functions) for 64-bit and 32-bit,
+  little- and big-endian targets, with the original Xbox's flags among
+  them. It pins every layout's size and field offsets and every list's
+  values, and checks that every declared call is defined and used. It runs
+  on every pull request, needs no SDK, and fails without clang rather than
+  skipping.
 - Changes flow one way, from main into the console repos, as now.
 
 What would move out of main later, once each console's backend exists
@@ -253,7 +345,7 @@ What would move out of main later, once each console's backend exists
   checks in eleven files (`rasterizer_xbox.c` has 18,
   `rasterizer_xbox_screen_effect.c` 13). The ones that pick a code path by
   platform become backend calls, and the ones about budgets become
-  capability queries (`rd_caps`).
+  capability queries (`rd_capabilities`).
 
 ## Migration
 
@@ -298,8 +390,8 @@ OpenGL fallback needs them.
 | Step | What | Fixes |
 | --- | --- | --- |
 | 1 | This document | |
-| 2 | Dynamic geometry streams per frame: the vertex cache keeps a range only after a second frame's draw, never keeps the game's dynamic buffers, and caps its count | #2322, part of #1367 |
-| 3 | Pipeline keys built ahead of time from a shipped list per map family | the first-run hitches in #1367 |
+| 2 | Dynamic geometry streams per frame: the vertex cache keeps a range from its second draw on (the same frame counts; the shader prep pass keeps at the first), never keeps the game's dynamic buffers, converts rewritten ranges in place, and caps its count | #2322, part of #1367 |
+| 3 | Pipelines made at the loading screen from a shipped list per map family (shader keys with their state), and the shader prep pass's repeats skipped | the first-run hitches in #1367 |
 | 4a | `render_device.h` and its contract test (nothing calls it yet) | |
 | 4b | The bgfx backend under the Direct3D 8 front end: each draw becomes an `rd_` draw record, and the `rd_` draw hash is taken from it (no file moved) | |
 | 4c... | One calling file per pull request, in the order above | |
