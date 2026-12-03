@@ -58,6 +58,7 @@ same datum index (identifier and all), so that any message can name one:
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "mcc_seats.h"
+#include "opensauce_units.h"
 #include "units/biped_definitions.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicle_datum.h"
@@ -4297,6 +4298,10 @@ void network_objects_set_seat(
 		if (!vehicle)
 		{
 			vehicle = mcc_seat_parent(vehicle_index);
+			/* (and on an OpenSauce map a biped's seats, OpenSauce's:
+			opensauce_units.c) */
+			if (!vehicle)
+				vehicle = opensauce_units_seat_parent(vehicle_index);
 			if (vehicle && (TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
 				!unit_has_animation_to_enter_seat(unit_index, vehicle_index, seat_index)))
 				return;

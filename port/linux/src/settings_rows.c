@@ -726,7 +726,7 @@ const char *settings_row_label(const struct settings_row *row)
 int settings_row_unavailable(const struct settings_row *row)
 {
 #ifdef HALO_PORT_MODERN_LIGHTING
-	return halo_ml_setting_is_lighting(row->key) && halo_ml_unavailable();
+	return halo_ml_setting_unavailable(row->key);
 #else
 	(void)row;
 	return 0;
@@ -800,9 +800,9 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		return;
 	}
 #ifdef HALO_PORT_MODERN_LIGHTING
-	/* (bgfx draws: UNAVAILABLE, settings_row_note says why; the setting
-	keeps its value for OpenGL) */
-	if (halo_ml_setting_is_lighting(row->key) && halo_ml_unavailable())
+	/* (bgfx draws, a ray tracing row: UNAVAILABLE, settings_row_note says
+	why; the setting keeps its value for OpenGL) */
+	if (halo_ml_setting_unavailable(row->key))
 	{
 		snprintf(text, (size_t)size, "UNAVAILABLE");
 		return;
@@ -882,7 +882,7 @@ void settings_row_change(const struct settings_row *row, int step)
 	}
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (UNAVAILABLE: nothing to change, settings_row_note says why) */
-	if (halo_ml_setting_is_lighting(row->key) && halo_ml_unavailable())
+	if (halo_ml_setting_unavailable(row->key))
 		return;
 #endif
 	values_of(row, &values);

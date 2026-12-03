@@ -416,11 +416,12 @@ static const struct config_setting config_settings[] =
 		"and one. \"auto\" (the default): medium on an integrated GPU (an\n"
 		"APU), high on others. Live, drawing only." },
 	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_desktop,
-		"A bloom (the OpenGL renderer). \"off\" (the default) draws as the Xbox\n"
+		"A bloom (OpenGL and bgfx). \"off\" (the default) draws as the Xbox\n"
 		"does. \"on\": the lights, the self-lit surfaces, plasma and muzzle\n"
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
 		"display.glow_threshold without it); \"shafts\": and the sky's light\n"
-		"streaked toward the sun. Live, drawing only." },
+		"streaked toward the sun (OpenGL; bgfx draws it as \"on\"). Live,\n"
+		"drawing only." },
 	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
 		"display.glow's strength, 0 to 4 (0.45, the default, is GLOW STRENGTH's\n"
 		"100%: subtle)." },
@@ -437,6 +438,14 @@ static const struct config_setting config_settings[] =
 		"bloom, tone mapping, depth of field, ambient occlusion, visor and the\n"
 		"rest of its effects), with the OpenGL renderer. Only maps that have it\n"
 		"change; false draws them without it, for performance." },
+	{ "display.opensauce_shaders", _config_boolean, "true", "HALO_OPENSAUCE_SHADERS", _environment_value,
+		_platform_desktop,
+		"Draw the shader extensions an OpenSauce map's model shaders carry\n"
+		"(SPV3's look: their normal maps, detail normal maps, specular maps\n"
+		"and specular lighting), lit for each pixel, and their BSPs'\n"
+		"directional lightmaps, with the bgfx renderer.\n"
+		"Only maps that have them change; false draws them without, as the\n"
+		"OpenGL renderer does. Read as a map loads." },
 	{ "display.hdr_output", _config_boolean, "false", "HALO_HDR_OUTPUT", _environment_value, _platform_desktop,
 		"With display.hdr, send HDR to a display that has it (the operating\n"
 		"system's HDR must be on): the bgfx renderer's HDR10 swap chain, or\n"
@@ -1638,6 +1647,17 @@ static const struct config_setting config_settings[] =
 		"In games you host (and games you play alone), a shot fired while\n"
 		"turned around in mid-air goes where you aim (the \"180 glitch\" fixed).\n"
 		"Off plays as the Xbox did: the shot leaves at an angle." },
+#if HALO_MPBOTS
+	/* ---- the multiplayer bots (port/linux/game/mpbots.c, mpbots_lobby.c) */
+	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
+		"Computer players (bots) in a split screen multiplayer game: 0 (the\n"
+		"default) to 15 join its lobby with the players, as far as the game\n"
+		"has room." },
+	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value, _platform_all,
+		"In a split screen team game: \"even\" puts the bots on both teams,\n"
+		"evening them with the players; \"against\" puts them all on the team\n"
+		"the players are not on." },
+#endif
 #ifdef HALO_PORT_VOICE
 	/* ---- voice chat in games you host (port/linux/game/voice_game.c) */
 	{ "network.voice", _config_boolean, "true", "HALO_NET_VOICE", _environment_value, _platform_all,
@@ -2046,6 +2066,12 @@ static const struct config_setting config_settings[] =
 		"computer's account name. Off, your home folder is written as ~\n"
 		"(%USERPROFILE% on Windows). Don't post a debug.txt written with this\n"
 		"on. Takes effect at the next start." },
+#ifdef HALO_LUA
+	{ "debug.lua_sandbox_all", _config_boolean, "false", "HALO_LUA_SANDBOX_ALL", _environment_set_is_true,
+		_platform_desktop,
+		"Run every Chimera script in a map's own scripts' sandbox, for\n"
+		"testing what those scripts may do (tools/test_lua_sandbox.py)." },
+#endif
 	{ "debug.show_all_games", _config_boolean, "false", "HALO_SHOW_ALL_GAMES", _environment_set_is_true,
 		_platform_all,
 		"Online Games and the Server Browser list every game, those this build\n"
@@ -2779,6 +2805,10 @@ static const struct
 	{ "game", 0,
 		"How games play. The bomb settings are for Bomb and Grifball games you\n"
 		"host." },
+#if HALO_MPBOTS
+	{ "mpbots", 0,
+		"Computer players (bots) in split screen games. Off by default." },
+#endif
 #ifdef HALO_LUA
 	{ "lua", 0,
 		"Mods' Lua scripts made for Chimera." },
@@ -3210,10 +3240,13 @@ starting alone (game.start_with_one_player); 4, Headphone 3D on; 5, the
 Xbox's multiplayer by default (v0.9.0: no names above heads, no follow
 camera, no team changes in games you host); 6, the Xbox's own resampler
 (v0.9.1a); 7, the original Xbox's 4:3 picture (v0.9.2); 8, the Xbox's sound
-level (audio.loudness, v0.9.2); 9, Chimera's Lua scripts on (lua.scripts,
-v0.9.3). A file answered for an earlier generation is asked about the later
-ones only */
-#define CONFIG_DEFAULTS_GENERATION 9
+level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
+(#2204, not in yet); 10, Chimera's Lua scripts on (lua.scripts, v0.9.3).
+#2204, landing after this, then needs 11: a question comes only for a
+generation newer than the one a file answered, so a 9 after 10 would never
+be asked. A file answered for an earlier generation is asked about the
+later ones only */
+#define CONFIG_DEFAULTS_GENERATION 10
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -3798,6 +3831,35 @@ enum
 };
 static long config_index_guesses[CONFIG_INDEX_GUESSES];
 
+#ifdef HALO_PORT_CONFIG_TEST
+/* (tools/test_port_config.py's build only) whether a setting or an
+environment variable is declared twice (a second entry is never read:
+config_setting_index finds the first), into name: 1, else 0. The test
+checks every kind of build has none */
+int config_duplicate_setting(char *name, size_t size)
+{
+	size_t index, other;
+
+	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
+	{
+		for (other = index + 1; other < NUMBER_OF_CONFIG_SETTINGS; other++)
+		{
+			const char *variable = config_settings[index].environment;
+
+			if (strcmp(config_settings[index].name, config_settings[other].name) &&
+				(!variable || !config_settings[other].environment ||
+				strcmp(variable, config_settings[other].environment)))
+			{
+				continue;
+			}
+			snprintf(name, size, "%s", config_settings[other].name);
+			return 1;
+		}
+	}
+	return 0;
+}
+#endif
+
 static long config_setting_index(const char *name)
 {
 	size_t index;
@@ -3964,7 +4026,7 @@ static const struct
 	/* Chimera's Lua scripts off, the default until 0.9.3 ran them, global
 	and a map's own, as Chimera does (a file that names false keeps them
 	off) */
-	{ "lua.scripts", "false", 0, "Chimera scripts on: your Lua scripts and maps' own run, sandboxed", 9 },
+	{ "lua.scripts", "false", 0, "Chimera scripts on: your Lua scripts and maps' own run, sandboxed", 10 },
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))
@@ -5089,6 +5151,9 @@ static const struct
 	/* (two numbers, "24 18", are taken too: the log line for anything else
 	is hud_draw.c's hud_safe_zone_margins) */
 	{ "display.hud_safe_zone", { "xbox", "pc", "auto", NULL }, NULL },
+#if HALO_MPBOTS
+	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
+#endif
 	/* (the log line for another word is config_tuning_apply's, which uses the default) */
 	{ "tuning.preset", { "retail", "lan-party", "potato", NULL }, NULL },
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },

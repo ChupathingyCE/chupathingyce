@@ -33,6 +33,7 @@ Conventions carried over from the Xbox:
 #include "thread_stop.h"
 #include "xgpu_tone_map.h"
 #include "modern_lighting.h"
+#include "opensauce_shader_extensions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -89,6 +90,9 @@ is HDR10 */
 static BOOL bg_hdr_targets(void);
 static void bg_tone_map(short x0, short y0, short x1, short y1);
 static BOOL bg_hdr10(void);
+/* display.glow's bloom over a window's 3D view (modern_lighting.c's
+halo_ml_bloom, drawn by bgfx) */
+static void bg_glow(short x0, short y0, short x1, short y1);
 #ifndef HALO_CONSOLE_NO_GPU_TRACE
 /* the draw list's frame (the tracing section): 0 its start, 1 its end, 2
 the next frame's end */
@@ -786,8 +790,10 @@ struct vertex_shader_object
 	unsigned char plasma_tried;
 #ifdef HALO_BGFX
 	/* as shader[], lit_shader[] and their Light effects forms, the bgfx
-	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4] */
-	void *bg_shader[8];
+	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4 + world * 8],
+	world the lit form that hands on the world position for OpenSauce's
+	shader extensions too */
+	void *bg_shader[16];
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -5174,6 +5180,46 @@ static BOOL per_pixel_lighting(void)
 	return enabled;
 }
 
+/* an OpenSauce map's model shader extensions for the model draws until the
+next call (opensauce_shader_extensions.h): drawn by bgfx alone
+(d3d8_bgfx.inl's bg_opensauce_model), never by OpenGL */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_model;
+
+void xgpu_opensauce_model_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_model.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_model.draw = *draw;
+}
+
+/* the same for an environment shader's lightmap draws: a BSP's directional
+lightmaps (d3d8_bgfx.inl's bg_opensauce_lightmap) */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_lightmap;
+
+void xgpu_opensauce_lightmap_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_lightmap.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_lightmap.draw = *draw;
+}
+
+int xgpu_opensauce_model_supported(void)
+{
+#ifdef HALO_BGFX
+	return xgpu_bgfx ? 1 : 0;
+#else
+	return 0;
+#endif
+}
+
 /* the vertex constant register of each of the per-pixel lighting's
 (XGPU_MODEL_LIGHT_COUNT) */
 static unsigned long model_light_register(int light)
@@ -7244,9 +7290,12 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	GLint corners[4];
 
 #ifdef HALO_BGFX
-	/* (bgfx's: a pass of its own, d3d8_bgfx.inl) */
+	/* (bgfx's: passes of its own, d3d8_bgfx.inl; display.glow's bloom first,
+	over the light past white, or over the 8-bit view without display.hdr) */
 	if (bg_active())
 	{
+		if (halo_ml_glow_on())
+			bg_glow(x0, y0, x1, y1);
 		if (hdr.active)
 			bg_tone_map(x0, y0, x1, y1);
 		return;

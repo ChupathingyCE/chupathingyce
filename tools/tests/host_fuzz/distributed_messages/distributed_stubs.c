@@ -544,6 +544,8 @@ void *matrix4x3_transform_vector(void);
 void *matrix4x3_transform_vector(void) { return distributed_stubs_zero; }
 void *mcc_seat_parent(void);
 void *mcc_seat_parent(void) { return 0; }
+void *opensauce_units_seat_parent(void);
+void *opensauce_units_seat_parent(void) { return 0; }
 void *network_game_get_game(void);
 void *network_game_get_game(void) { return distributed_stubs_zero; }
 void *network_game_server_machine_hardware_id(void);

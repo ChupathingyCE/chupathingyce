@@ -148,9 +148,10 @@ FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
 LATEST = ["audio.resampling", "audio.loudness", "lua.scripts"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
-# the eighth, audio.loudness, and the ninth, lua.scripts (the builds with
-# Lua's only), are all asked after the fifth)
-GENERATION = "9"
+# the eighth, audio.loudness, and the tenth, lua.scripts (the builds with
+# Lua's only; the ninth is kept for the bgfx renderer's, #2204), are all
+# asked after the fifth)
+GENERATION = "10"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -253,7 +254,7 @@ def build(cc, kind, directory):
 	(source / "SDL3/SDL.h").write_text(STUB_SDL)
 	program = directory / f"port_config_test_{kind}"
 	subprocess.run([cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_DARWIN_C_SOURCE", "-Wall", "-Werror", "-g",
-		*DEFINES[kind], "-I", str(source), "-I", str(ROOT / "port/third_party/tomlc17"),
+		"-DHALO_PORT_CONFIG_TEST", *DEFINES[kind], "-I", str(source), "-I", str(ROOT / "port/third_party/tomlc17"),
 		str(source / "port_config.c"), str(ROOT / "tools/tests/port_config_test.c"),
 		str(ROOT / "port/third_party/tomlc17/tomlc17.c"), "-lpthread", "-o", str(program)],
 		check=True)
