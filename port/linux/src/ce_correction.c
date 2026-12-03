@@ -32,7 +32,7 @@ void ce_correction_reset(struct ce_correction *correction)
 }
 
 void ce_correction_sent(struct ce_correction *correction, int update_id, int ticks,
-	const struct ce_input_action *action)
+	const struct ce_input_action *action, const void *state, int state_size)
 {
 	struct ce_correction_record *record;
 
@@ -48,9 +48,15 @@ void ce_correction_sent(struct ce_correction *correction, int update_id, int tic
 	record = &correction->records[correction->count++];
 	memset(record, 0, sizeof(*record));
 	record->update_id = update_id & (CE_CORRECTION_RECORDS - 1);
-	record->ticks = ticks;
+	record->ticks = ticks < 0 ? 0 : ticks > CE_CORRECTION_TICKS ? CE_CORRECTION_TICKS : ticks;
 	if (action)
 		record->action = *action;
+	if (state && state_size > 0 && state_size <= CE_CORRECTION_STATE_SIZE)
+	{
+		memcpy(record->state, state, (size_t)state_size);
+		record->state_size = state_size;
+	}
+	correction->sent_since_replay++;
 }
 
 /* a place in the world: each axis a number within -5000 to 5000 world
@@ -182,7 +188,9 @@ int ce_correction_update(struct ce_correction *correction, const struct ce_delta
 		if (correction->records[index].update_id == (int)update_id)
 			found = index;
 	}
-	if (found < 0)
+	/* (the same update as the last replay, nothing sent since: nothing new
+	to run) */
+	if (found < 0 || ((int)update_id == correction->taken && !correction->sent_since_replay))
 		return ignore(correction);
 	/* (the records before it are done with) */
 	memmove(correction->records, correction->records + found,
@@ -190,6 +198,7 @@ int ce_correction_update(struct ce_correction *correction, const struct ce_delta
 	correction->count -= found;
 	correction->taken = (int)update_id;
 	correction->in_vehicle = delta->type == LOCAL_VEHICLE_UPDATE;
+	correction->sent_since_replay = 0;
 	correction->replays++;
 	return CE_CORRECTION_REPLAY;
 }
