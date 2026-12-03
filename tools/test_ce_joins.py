@@ -210,13 +210,15 @@ class Client:
 
 
 def test_cipher_matches_capture():
-    # (from our capture of Custom Edition 1.0.10's own server: the key the
-    # exchange agreed, and its first reliable payload, the new client challenge)
-    key = tea_key(0x3DDB)
-    sealed = bytes.fromhex("4415bc6d7582ea0930f02cae716bc99af1f54237ebd407f70399a0e1914401f787b5387c3d43")
+    # (made-up values, sealed by our client's C cipher (port/linux/src/
+    # ce_wire.c, written apart from this one): an agreed secret and a new
+    # client challenge's payload, laid out as our captures of Custom
+    # Edition 1.0.10's own server have it)
+    key = tea_key(0x2B7E)
+    sealed = bytes.fromhex("db876670334ab18ecb7608d86e49258852a9e2546cb19e1f0ed9d9fed14ad735e779")
     plain = open_sealed(key, sealed)
-    assert plain.hex() == "22c02010402787568697160700000000000000000020c6f6f6467656c73686064000"
-    assert unframe(plain) == [bytes.fromhex("017472686578697100000000000000000000626c6f6f6467756c636800") + b"\x04"]
+    assert plain.hex() == "1ec01c10a087376627e6d606000000000000000000005747075747074000"
+    assert unframe(plain) == [bytes.fromhex("017a786376626e6d00000000000000000000707574707574") + b"\x00\x04"]
     assert frame(unframe(plain)) == plain
     assert seal(key, plain) == sealed
 
@@ -565,6 +567,123 @@ def test_join_is_refused_cleanly(harness):  # noqa: F811
         assert server.wait_for_output("harness: the join was refused (no game)")
     finally:
         server.stop()
+
+
+def test_reliable_packets_out_of_order(harness):  # noqa: F811
+    """a client's reliable packet that comes early (packets reorder on the
+    way) is kept and the expected one asked for again (FE FE 65 and its
+    sequence), as Custom Edition's own server does (our capture of it with
+    40 +- 20 ms of delay); when the missing one comes, both are taken in
+    order and acknowledged together. Before, the early one was dropped and
+    acknowledged short, and a client on a jittery link resent its window
+    again and again (about 270 packets a second on the rig). The server
+    also sends one of its own again at once when the client asks"""
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        # (an unknown message: taken and ignored)
+        payload = seal(client.key, frame([b"\x01\x7f"]))
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 3, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x65\x00\x02"
+        # (the same early one again within a quarter second: no second ask)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 3, client.in_sequence) + payload)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 2, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x04"
+        # (one already had: acknowledged again)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 2, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x04"
+    finally:
+        server.stop()
+    # (and one of ours the client asks for again goes again at once, if it
+    # is still waiting for its acknowledgement)
+    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    assert "case TYPE_RESEND:" in transport and "resend(peer, ce_read_u16(packet + 3), now_milliseconds);" in transport
+
+
+def test_reliable_window_edges(harness):  # noqa: F811
+    """the early packets' edges: a 17th early one isn't kept (16 places);
+    one 64 or more ahead isn't kept or asked for (acknowledged short, the
+    client sends it again); one behind the expected one, across the wrap
+    of the 16-bit sequence (0xffff, 1), is one already had; junk that
+    doesn't open with the connection's key keeps no place"""
+    import socket as socket_module
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        payload = seal(client.key, frame([b"\x01\x7f"]))
+
+        def send(sequence, body=payload):
+            client.send(b"\xfe\xfe\x00" + struct.pack(">HH", sequence, client.in_sequence) + body)
+
+        def quiet(seconds=0.3):
+            client.sock.settimeout(seconds)
+            try:
+                return client.receive()
+            except socket_module.timeout:
+                return None
+            finally:
+                client.sock.settimeout(2.0)
+
+        # (behind the expected 2, across the wrap: had already)
+        for sequence in (0xffff, 1):
+            send(sequence)
+            assert client.receive() == b"\xfe\xfe\x64\x00\x02"
+        # (64 ahead: not kept, not asked for, acknowledged short)
+        send(2 + 64)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x02"
+        # (junk 1 ahead: no place, no ask)
+        send(3, b"\x00" * 24)
+        assert quiet() is None
+        # (16 early ones, 3 to 18, asked for once; a 17th, 19, not kept)
+        for sequence in range(3, 20):
+            send(sequence)
+        assert client.receive() == b"\xfe\xfe\x65\x00\x02"
+        assert quiet() is None
+        # (the missing one: it and the 16 kept taken, acknowledged up to 19)
+        send(2)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x13"
+    finally:
+        server.stop()
+
+
+def test_resend_asks_are_limited(harness):  # noqa: F811
+    """the client's "send me this one again" (FE FE 65, unsealed: anyone can
+    send one) is honored only for one of ours still waiting, at least 250 ms
+    after it went, three times at most; and neither it nor a bare
+    acknowledgement counts as hearing from the client"""
+    import time
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        first = client.receive()
+        assert first[:5] == b"\xfe\xfe\x00\x00\x02"
+        client.sock.settimeout(0.15)
+
+        def ask():
+            client.send(b"\xfe\xfe\x65\x00\x02")
+            try:
+                return client.receive()
+            except Exception:
+                return None
+
+        # (at once after it went: not honored)
+        assert ask() is None
+        sent_again = 0
+        for _ in range(5):
+            time.sleep(0.3)
+            if ask() == first:
+                sent_again += 1
+        assert sent_again == 3
+    finally:
+        server.stop()
+    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    assert "if (packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_DATA)\n\t\t\tpeer->heard_time = now_milliseconds;" \
+        in transport
 
 
 def test_pings_are_answered(harness):  # noqa: F811

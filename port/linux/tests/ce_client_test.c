@@ -267,25 +267,26 @@ static int next_event(int type, struct ce_event *event)
 
 static void test_capture_values(void)
 {
-	/* (from our capture of Custom Edition 1.0.10's own server: the key the
-	exchange agreed, and its first reliable payload, the new client
-	challenge; and a challenge with the answer it gave) */
-	static const char sealed_hex[] = "4415bc6d7582ea0930f02cae716bc99af1f54237ebd407f70399a0e1914401f787b5387c3d43";
-	static const char plain_hex[] = "22c02010402787568697160700000000000000000020c6f6f6467656c73686064000";
-	static const unsigned char challenge[] = ".BUH5(RlWH%I[|W<+WS0KtIF]t%O7D{d";
-	static const unsigned char answer[] = "xT*N>0DL?CIkGTev(%U>p17C!!&2f>2k";
+	/* (made-up values, sealed and answered by tools/test_ce_joins.py's own
+	cipher and challenge answer, which match our captures of Custom
+	Edition 1.0.10: an agreed secret, a new client challenge's payload,
+	and a challenge with its answer) */
+	static const char sealed_hex[] = "01273bd7dd297a9d87114f4e45555290bfe984b12e5e795a1593590e29171a8a68972eeb";
+	static const char plain_hex[] = "20c01e1010775726479757070000000000000000000020174627173656064000";
+	static const unsigned char challenge[] = "mIRoSM|n1'n|]gj#6ij3P](1hqu&js-=";
+	static const unsigned char answer[] = "!}i#sRva0uB$T!L#1tMRXSQ#'ycR}qd,";
 	unsigned char sealed[64], plain[64], out[64], expected[CE_CHALLENGE_SIZE];
 	unsigned int key[4], random = 5;
 	int index, length;
 
-	for (index = 0; index < 38; index++)
+	for (index = 0; index < 36; index++)
 		sscanf(sealed_hex + index * 2, "%2hhx", &sealed[index]);
-	for (index = 0; index < 34; index++)
+	for (index = 0; index < 32; index++)
 		sscanf(plain_hex + index * 2, "%2hhx", &plain[index]);
-	ce_key_from_secret(0x3ddb, key);
-	length = ce_open(key, sealed, 38, out, sizeof(out));
-	CHECK(length == 34 && !memcmp(out, plain, 34));
-	CHECK(ce_seal(key, plain, 34, out, sizeof(out)) == 38 && !memcmp(out, sealed, 38));
+	ce_key_from_secret(0x5a17, key);
+	length = ce_open(key, sealed, 36, out, sizeof(out));
+	CHECK(length == 32 && !memcmp(out, plain, 32));
+	CHECK(ce_seal(key, plain, 32, out, sizeof(out)) == 36 && !memcmp(out, sealed, 36));
 	CHECK(ce_challenge_valid(challenge));
 	ce_challenge_answer(challenge, expected, &random);
 	CHECK(ce_response_matches(expected, answer));

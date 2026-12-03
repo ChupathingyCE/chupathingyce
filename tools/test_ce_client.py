@@ -73,9 +73,10 @@ def test_reader_matches_oracle(tmp_path):
                SRC / "ce_wire.c"]
     flags = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-g"]
     build = subprocess.run([cc, *flags, "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                            *map(str, sources), "-o", str(binary)], capture_output=True, text=True)
+                            *map(str, sources), "-lm", "-o", str(binary)], capture_output=True, text=True)
     if build.returncode != 0:
-        build = subprocess.run([cc, *flags, *map(str, sources), "-o", str(binary)], capture_output=True, text=True)
+        build = subprocess.run([cc, *flags, *map(str, sources), "-lm", "-o", str(binary)], capture_output=True,
+                               text=True)
     assert build.returncode == 0, build.stdout + build.stderr
     rng = ce_delta_oracle.random.Random(2327)
     payloads = [(index & 1, ce_delta_oracle.random_payload(rng, index & 1, broken=index % 3 == 0))
