@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 7, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 8, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -254,6 +254,8 @@ RD_VALUE(NUMBER_OF_RD_BUFFER_KINDS, 2);
 RD_VALUE(_rd_buffer_vertices, 0);
 RD_VALUE(_rd_buffer_indices16, 1);
 RD_VALUE(NUMBER_OF_RD_BUFFER_USES, 2);
+RD_VALUE(_rd_map_discard, 0);
+RD_VALUE(_rd_map_no_overwrite, 0x80);
 RD_VALUE(_rd_vertex_none, 0);
 RD_VALUE(_rd_vertex_float1, 1);
 RD_VALUE(_rd_vertex_float2, 2);
@@ -429,7 +431,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 7);
+RD_VALUE(RD_INTERFACE_MINOR, 8);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
@@ -510,6 +512,12 @@ void rd_contract_calls(void)
 #if RD_BACKEND_MINOR >= 5
 	rd_buffer_unmap(buffer, _rd_buffer_vertices);
 #endif
+#if RD_BACKEND_MINOR >= 8
+	rd_buffer_map_as(buffer, _rd_buffer_vertices, 16, 16, _rd_map_no_overwrite, &mapped);
+#endif
+#if RD_BACKEND_MINOR >= 8
+	rd_buffer_register(_rd_buffer_vertices, NULL, 64);
+#endif
 	(void)rd_ring_write(buffer, 16, &space);
 	(void)rd_layout_make(&element, 1);
 	texture_source.format = 14;
@@ -580,6 +588,9 @@ void rd_contract_calls(void)
 	rd_set_depth_bias_amounts(0.0f, 0.0f);
 #if RD_BACKEND_MINOR >= 6
 	rd_set_z_bias(2);
+#endif
+#if RD_BACKEND_MINOR >= 8
+	rd_set_vertex_attribute_as(9, _rd_vertex_ubyte4n, &offset);
 #endif
 	rd_set_texture_factor(0);
 	rd_set_pixel_constants(0, 0, 0);
