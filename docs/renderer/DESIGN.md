@@ -80,21 +80,26 @@ map data in place and nobody stages 256-byte vertices.
 
 ### State and pipelines
 
-The game sets state with setters at the granularity it already uses:
+The game sets state with setters at the granularity it already uses, and a
+draw draws with all of it. The setters exist so the original Xbox costs
+nothing: there each one is the Direct3D 8 call it stands for, so the game
+keeps setting state exactly as it does today (see `render_device.h` for the
+full list):
 
-    rd_set_blend(rd, source, destination, operation, color_write);
-    rd_set_depth(rd, test, write, function, bias, slope_bias);
-    rd_set_stencil(rd, ...); rd_set_cull(rd, mode); rd_set_alpha_test(rd, function, reference);
-    rd_set_program(rd, program); rd_set_sampler(rd, stage, texture, address, filter, ...);
-    rd_set_constants(rd, first, vectors, count);
-    rd_set_streams(rd, layout, streams, count); rd_set_indices(rd, buffer, offset);
-    rd_draw(rd, primitive, first, count); rd_draw_indexed(rd, primitive, first_index, count, base_vertex);
+    rd_set_blend(enabled, source, destination, operation); rd_set_alpha_blend(...);
+    rd_set_depth(test, write, compare); rd_set_depth_bias(constant, slope);
+    rd_set_stencil(...); rd_set_cull(cull); rd_set_color_write(channels);
+    rd_set_program(program); rd_set_layout(layout); rd_set_sampler(stage, &sampler);
+    rd_set_constants(first, vectors, count);
+    rd_set_streams(streams, count); rd_set_indices(buffer, offset);
+    rd_draw(primitive, first, count); rd_draw_indexed(primitive, first_index, count, base_vertex);
 
 On a modern backend the setters only write a small state block with dirty
 bits. At a draw, the block's pipeline part becomes an `rd_pipeline_key`: a
-packed, fixed-size struct (blend, depth, stencil, cull, color mask, alpha
-test, primitive class, vertex layout id, program id, target formats,
-samples), hashed once when it changes and looked up in the backend's table.
+packed, fixed-size struct (blend, depth, stencil, cull, color mask,
+primitive, vertex layout id, program id, target formats, samples; the
+stencil reference, blend constant and depth bias go with each draw instead),
+hashed once when it changes and looked up in the backend's table.
 The same key type is used by every backend that builds pipelines (bgfx, and
 later Xenos, GX2 and deko3d), so the shipped warm-up lists have one format:
 for each map family (stock Xbox, Custom Edition, MCC, SPV3), the keys seen
@@ -109,7 +114,7 @@ draw hash can't tell the two apart.
 
 ### Draws, passes and records
 
-`rd_pass_begin(rd, color, depth, viewport, clear)` and `rd_pass_end` bracket
+`rd_pass_begin(color, depth, viewport, clear...)` and `rd_pass_end` bracket
 work for one set of targets, which is a bgfx view, an EDRAM tile pass on the
 360, and a render pass on Vulkan. The game's frame is a fixed list of
 passes: the world, the first-person view, the motion sensor, mirrors and
@@ -117,9 +122,10 @@ water, shadows, the screen effects, the HUD and the menus. The pass order is
 the game's, as today.
 
 A backend may record draws instead of submitting them at once. The record
-is modeled on the Switch's `dk_commands.h`: pipeline id, bindings, a
-constant block offset into frame memory, streams, indices and counts. It is
-fixed-size and contains no pointers, which suits multithreaded submission
+(`rd_draw_record`) is what a backend that builds pipelines makes of the
+setters' state at a draw. It's modeled on the Switch's `dk_commands.h`:
+pipeline id, samplers, a constant block offset into frame memory, streams,
+indices and counts. It is fixed-size and contains no pointers, which suits multithreaded submission
 (#1802) and the Switch's guest-to-host handoff.
 
 ### Visibility tests
@@ -230,7 +236,7 @@ console `#ifdef`s in main's renderer path.
   A console repo that bumps its submodule past a change fails to compile
   right away, at the line that names the change. The contract test
   (`tools/test_render_device.py`) compiles the header with a stub backend for
-  a little- and a big-endian target, and checks the record and key layouts'
+  little- and big-endian, 32- and 64-bit targets, and checks the record and key layouts'
   sizes and offsets. It runs on every pull request, with no SDK needed.
 - Changes flow one way, from main into the console repos, as now.
 
@@ -257,7 +263,7 @@ Until every calling file has moved, `d3d8_gl.c` stays the Direct3D 8 front
 end the unmoved files call. Its device state is lowered at each draw into
 `rd_` calls on the bgfx backend, just as `d3d8_bgfx.inl` reads it today. So
 moved and unmoved files draw through the same backend in the same frame.
-Lowering the D3D8 front end onto `rd_` is the first refactor (step 4a), with
+Lowering the D3D8 front end onto `rd_` is the first refactor (step 4b), with
 no file moved yet.
 
 The 31 files that call Direct3D 8, in the order they move. Leaf passes go
@@ -294,8 +300,9 @@ OpenGL fallback needs them.
 | 1 | This document | |
 | 2 | Dynamic geometry streams per frame: the vertex cache keeps a range only after a second frame's draw, never keeps the game's dynamic buffers, and caps its count | #2322, part of #1367 |
 | 3 | Pipeline keys built ahead of time from a shipped list per map family | the first-run hitches in #1367 |
-| 4a | `render_device.h`, the contract test, and the bgfx backend under the Direct3D 8 front end (no file moved) | |
-| 4b... | One calling file per pull request, in the order above | |
+| 4a | `render_device.h` and its contract test (nothing calls it yet) | |
+| 4b | The bgfx backend under the Direct3D 8 front end: each draw becomes an `rd_` draw record, and the `rd_` draw hash is taken from it (no file moved) | |
+| 4c... | One calling file per pull request, in the order above | |
 | later | Native vertex layouts (no 256-byte staging), console backends, OpenGL retired | #1803, #1805 |
 
 Steps 2 and 3 stay below the Direct3D 8 line. They change no game file
@@ -304,9 +311,9 @@ and no other platform.
 ## Gates, for every step
 
 - The draw hash (`tools/draw_hash.py`, #1553), in the retail look, on b30
-  and d40 at least, with `--repeat`. Below the Direct3D 8 line (steps 2, 3, 4a) the `stream` and
+  and d40 at least, with `--repeat`. Below the Direct3D 8 line (steps 2, 3, 4a, 4b) the `stream` and
   `set` hashes must be identical. Once files move, the hash is taken at the
-  `rd_` line too (an `rd_` draw hash, added in 4a). A moved file must give
+  `rd_` line too (an `rd_` draw hash, added in 4b). A moved file must give
   the same `rd_` hash as its unmoved self.
 - Pictures in the retail look: bgfx before and after, pixel for pixel on Metal and on lavapipe
   (`debug.screenshot_every` under `debug.fixed_step`, or
@@ -323,7 +330,7 @@ and no other platform.
 ## Open questions
 
 - JackT's software renderer: does a per-pass shader key suit it, or does
-  it sit at `rasterizer.h` instead? Ask before step 4a fixes the key.
+  it sit at `rasterizer.h` instead? Ask before step 4c moves the first file.
 - The Switch's record layout: it's thelinkin3000's renderer, so he decides
   whether `host_dk.c` adopts the shared record.
 - The 360's GPU-side stall (53-75 ms late in the hangar) has to be profiled
