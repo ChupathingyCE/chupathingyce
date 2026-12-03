@@ -68,7 +68,7 @@ Switch's guest-to-host line.
 | `rd_buffer` static | until freed | at map load (BSP, models, the game's own buffers) | `rd_buffer_update` where the game writes one again (a map reloaded into the same memory, a stream it rewrites) |
 | `rd_buffer` ring | the session | at start (the game's dynamic vertex and index buffers) | `rd_ring_write` gives space for `RD_FRAMES_IN_FLIGHT` frames. Never cached, never watched |
 | frame memory | one frame | `rd_frame_alloc` | immediate-mode vertices, generated indices, a record's constants. Drawn from as the buffer `RD_FRAME_MEMORY`, by offset |
-| `rd_texture` | until freed | `rd_texture_register`, where the content is | the game's memory, as the content laid it out: a Halo bitmap format, swizzled or linear, P8 with its palette, its byte order. `rd_texture_written` when the game writes it again, at `RD_PALETTE_LEVEL` for a P8 texture's palette (the game has one, the bump maps'; on the Xbox it's set on the stage the texture is sampled on) |
+| `rd_texture` | until freed | `rd_texture_register`, where the content is | the game's memory, as the content laid it out: a Halo bitmap format, swizzled or linear, P8 with its palette, its byte order. `rd_texture_written` when the game writes it again, at `RD_PALETTE_LEVEL` for a P8 texture's palette (the game has one, the bump maps'; on the Xbox it's set on the stage the texture is sampled on). Or one the backend keeps the texels of (the game's bitmaps made at run time): registered with none, each level written through `rd_texture_map` and `rd_texture_unmap` (1.3) |
 | `rd_target` | until freed | `rd_target_make` | the Xbox's own formats (ARGB8, R5G6B5 for shadows, D24S8 and its floating-point D24S8), RGBA16F for HDR; linear or not; samples; mip levels, each drawn as its own attachment. `rd_target_resolve` (into a chosen texture and level, cleared after if asked, as Xenos resolves) and `rd_target_copy` are explicit, and `rd_target_read` reads pixels back without waiting |
 | `rd_vertex_program`, `rd_pixel_program` | the session | `rd_vertex_program_make`, `rd_pixel_program_make` | made and set apart, as the game does; see "Shaders and materials" |
 | `rd_layout` | the session | `rd_layout_make` | a vertex layout's elements, made once |
@@ -224,9 +224,11 @@ refuses a draw with more.
 
 ### Visibility tests, timers, read-back, markers
 
-- Visibility tests: `rd_query_begin` / `rd_query_end` / `rd_query_result`.
-  Results come a frame or more later and are never waited for, as now (lens
-  flares, the Library's lights).
+- Visibility tests: `rd_query_begin` / `rd_query_end` / `rd_query_result`,
+  and from 1.7 `rd_query_finish` / `rd_query_poll`. Results come a frame or
+  more later and are never waited for, as now (lens flares, the Library's
+  lights); the original Xbox polls for its counts in the same frame, as it
+  always has.
 - GPU timers (the frame profiler) and pixel read-back (screenshots, picture
   checks, the HDR check) work the same way: slots, read later, never waited
   for.
@@ -416,37 +418,81 @@ stages.
    - A draw from frame memory is replayed as the game's immediate mode
      (Begin, SetVertexData, End), so the ring only holds one draw, and
      what `rd_frame_alloc` gives is valid until the next allocation, not
-     for `RD_FRAMES_IN_FLIGHT` frames.
+     for `RD_FRAMES_IN_FLIGHT` frames. An element can be held (1.6): given
+     only at the vertices that say so, as immediate mode's registers keep
+     a color from one vertex to the next. The ring is 256 bytes in a
+     console's build and 8 KB with the developer's debug tools (the debug
+     line strips).
    - A call with no Direct3D 8 form yet (targets, passes, programs,
-     buffers, textures, queries) logs an error and does nothing. Each gets
-     one when the first file that needs it moves.
+     ring buffers, textures where they are) logs an error and does
+     nothing. Each gets one when the first file that needs it moves.
+   - A visibility test is the Xbox's, its slot the test's index. 1.7 adds
+     the two calls the lens flares read them back with: the end that says
+     whether it failed (`rd_query_finish`), and a read that never waits
+     (`rd_query_poll`: known, pending, or the failure's code, with the
+     number of the test the count is of). A console that waits for a count
+     (the original Xbox's) polls until it's known, as before.
+   - A texture or a static buffer is the Direct3D 8 resource the files not
+     yet moved bind or draw from (a bitmap's or a buffer's hardware
+     format): its handle is the value that field holds. A static buffer is
+     made with no data, then mapped, written and unmapped (1.5), which here
+     is the buffer made, locked, copied into and unlocked as
+     `rasterizer_xbox_hardware_geometry.c` did.
+     The textures the game makes at run time (`rasterizer_bitmap_new`) are
+     ones the backend keeps the texels of: registered with none, then each
+     level mapped, written and unmapped (1.3), which here is the managed
+     texture made, locked and unlocked as before.
 
    A moved file writes exactly the states it wrote before, no more. Where
    an `rd_` setter covers more state than the file set, it uses that
    setter's parts form, which sets only the parts named: the sampler's
-   (1.1), and the cull, depth, blend and texture stage's (1.2). Nothing a
+   (1.1), the cull, depth, blend and texture stage's (1.2), and the alpha
+   test's (1.4). Nothing a
    file didn't set changes for the draws after it, whatever the context.
    Depth-bias amounts are passed shaped like the game's z bias, so they go
-   through `D3DRS_ZBIAS` as before.
+   through `D3DRS_ZBIAS` as before, and a z bias that varies is set as the
+   whole number it is (`rd_set_z_bias`, 1.6).
 2. **Later: native backends.** Once `rasterizer_xbox.c` has moved, the
    bgfx backend implements `rd_` itself and the Direct3D 8 front end is
    turned around onto it, for the frozen OpenGL fallback only. Each
    console's backend follows in its own repository.
 
-The gate for each move: the `rd_` hash before and after identical on a10,
-b30 and d40 (the screens that draw the moved file's draws among them), and
-the draw hash too, on the ticks where two runs of the unmoved build agree.
+The gate for each move, in two parts:
 
-The 31 files that call Direct3D 8, in the order they move. Leaf passes go
+1. **The call trace (the primary gate).** `tools/test_render_device_calltrace.py`
+   builds the file as it was before its move (a copy kept in
+   `tools/tests/render_device/calltrace/base/`) and as it is, links each
+   with the same logging stand-in for the Direct3D 8 layer (the port
+   header's inline locks and unlocks included) and a driver that runs the
+   file's paths with fixed inputs and injected failures (failed and empty
+   creates, failed locks and unlocks), and requires the two traces to be
+   identical: every resource made, lock, copy, unlock, render and texture
+   stage state, constant and release, in order, the game's lock operation
+   at each, and the render states at the end. This shows the move is exact
+   for every path, including those no map reaches in a test run (menus,
+   cube and volume textures, failed calls). Its `--self-test` shows it
+   catches one-line changes (a state in the wrong slot, an unlock dropped,
+   a lock flag, a field written wrong, the lock operation). It runs in CI's
+   Linux tests, against the 32-bit Linux build. A moved file adds its
+   driver and its copy from before the move.
+2. **The A/B (end to end).** The `rd_` hash before and after identical on
+   a10, b30 and d40 (and a level that draws the file's draws, if those
+   three don't), and the draw hash too, on the ticks where two runs of the
+   unmoved build agree.
+
+A moved file no longer has the retail object's shape: its Direct3D 8 calls
+come through the backend's inline functions, not the retail build's
+out-of-line wrappers, so it drops out of retail object matching.
+
+The 29 files that call Direct3D 8 to draw, in the order they move. Leaf passes go
 first so the pattern gets proved, the dynamic geometry next, then the
 biggest passes, and resource creation last.
 
 1. `rasterizer_xbox_text.c`, `rasterizer_xbox_hardware_bitmaps.c`,
    `rasterizer_xbox_plasma_energy.c`, `rasterizer_xbox_hardware_geometry.c`,
-   `rasterizer_xbox_debug.c`, `rasterizer_xbox_profile.c`
+   `rasterizer_xbox_debug.c`
 2. `rasterizer_xbox_widgets.c`, `rasterizer_xbox_motion_sensor.c`,
-   `interface/missing_maps_screen.c`,
-   `interface/marketing_and_strategic_business_development.c`, `bink/bink_playback.c`
+   `interface/missing_maps_screen.c`, `bink/bink_playback.c`
 3. `rasterizer_xbox_draw_primitives.c`, `rasterizer_xbox_dynavobgeom.c`,
    `rasterizer_xbox_decals.c`, `rasterizer_xbox_detail_objects.c` (the
    rings: their buffers become `rd_` rings here)
@@ -459,6 +505,19 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_vertex_shaders_initialize.c`,
    `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`
 8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources)
+
+`interface/marketing_and_strategic_business_development.c` stays on
+Direct3D 8 as platform code too. Its only Direct3D 8 call is
+`PersistDisplay`, which keeps the picture on the screen while the console
+starts another program (the dashboard, the demos), and render_device.h
+already leaves that to the original Xbox's platform code.
+
+`rasterizer_xbox_profile.c` stays on Direct3D 8 as platform code. Its only
+Direct3D 8 call is `InsertCallback`, which runs its own callbacks when the
+GPU reaches a point; the original Xbox keeps that in its platform code (as
+above), and the port runs them at once. When the native backends arrive,
+the profiler is rewritten onto `rd_timer_*` as a feature of its own, since
+that changes what it measures; it isn't a move.
 
 When the last file has moved, the Direct3D 8 front end and the memory watch
 are no longer used on the desktop. They stay only as long as the frozen

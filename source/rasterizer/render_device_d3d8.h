@@ -16,15 +16,22 @@ render_device.h, and its draws go where they went before:
 So a moved file's state and the state the game's other files set (the
 blend function, textures, vertex and pixel shaders, all in
 rasterizer_xbox.c until it moves) meet on one device, as they did. A moved
-file writes exactly the states it wrote before: the parts setters (1.1 and
-1.2) write only the parts named, so nothing it didn't set is changed for
+file writes exactly the states it wrote before: the parts setters (1.1,
+1.2 and 1.4) write only the parts named, so nothing it didn't set is changed for
 the draws after it. The
 native backends, with the Direct3D 8 front end turned around onto them,
 come once rasterizer_xbox.c has moved.
 
 A call this backend has no Direct3D 8 form for yet logs an error and does
-nothing (targets, passes, programs, buffers, textures, queries): the files
-that need them move later, with them.
+nothing (targets, passes, programs, ring buffers, textures where they
+are): the files that need them move later, with them. A visibility test is
+the Xbox's, its slot the test's index.
+
+A texture is the Direct3D 8 texture the game's files not yet moved bind
+(rasterizer_xbox.c, a bitmap's hardware format): its handle is the value a
+bitmap's hardware format holds, the texture's Xbox address (xbox_pointer
+reads it), and only the textures the backend keeps the texels of (the
+Xbox's managed ones) are made here.
 
 Included before render_device.h, and before anything that includes it.
 */
@@ -32,7 +39,7 @@ Included before render_device.h, and before anything that includes it.
 #ifndef RENDER_DEVICE_H
 
 #define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
-#define RD_BACKEND_MINOR 2
+#define RD_BACKEND_MINOR 7
 #include "rasterizer/render_device.h"
 
 #elif !defined(RENDER_DEVICE_D3D8_H)
@@ -45,27 +52,47 @@ Included before render_device.h, and before anything that includes it.
 #include <string.h>
 #include <xtl.h>
 #include "cseries/errors.h"
+#include "cseries/xbox_address.h"
 
-_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 2, "render_device.h changed: see its history");
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 7, "render_device.h changed: see its history");
+_Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
+	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
+	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
+	"the cube faces are the Xbox's");
 
-extern void *global_d3d_device;
+extern D3DDevice *global_d3d_device;
+
+/* (the game's, in rasterizer_xbox_errors.c: a failed call's line in the log) */
+void rasterizer_error(long error_result, char const *format, ...);
 
 /* frame memory: a ring the size of the largest draw a moved file makes from
-it (a text character, four vertices: 96 bytes on a 64-bit build; it grows
-as files move). Every draw from it is made at once (rd_draw replays it as
-the game's immediate mode), so it only has to hold one draw, and it wraps:
-unlike the interface's frame memory, what rd_frame_alloc gives is valid
-only until the next allocation, not for RD_FRAMES_IN_FLIGHT frames */
+it. Every draw from it is made at once (rd_draw replays it as the game's
+immediate mode), so it only has to hold one draw, and it wraps: unlike the
+interface's frame memory, what rd_frame_alloc gives is valid only until the
+next allocation, not for RD_FRAMES_IN_FLIGHT frames. The largest: a text
+character (four vertices, 96 bytes on a 64-bit build), and with the
+developer's debug tools, a debug line strip (rasterizer_xbox_debug.c, 12
+bytes a point: the profile graph's, up to 512 points), with room to spare.
+A console's build leaves the debug tools out, profile graph included, and
+its ring holds a strip of 21 points; a longer one isn't drawn (and logs) */
+#ifdef HALO_CONSOLE_NO_DEBUG_TOOLS
 #define RD_D3D8_FRAME_BYTES 256
-#define RD_D3D8_LAYOUTS 8
+#else
+#define RD_D3D8_FRAME_BYTES 8192
+#endif
+/* the layouts the moved files make, their elements one after another: as
+many as they make between them (each makes its own once), with room to
+spare */
+#define RD_D3D8_LAYOUTS 16
+#define RD_D3D8_LAYOUT_ELEMENTS 48
 
 struct rd_d3d8_state
 {
 	unsigned char frame[RD_D3D8_FRAME_BYTES];
 	uint32_t frame_used;
-	struct rd_vertex_element layouts[RD_D3D8_LAYOUTS][RD_VERTEX_REGISTERS];
-	uint8_t layout_counts[RD_D3D8_LAYOUTS];
-	uint32_t layout_count, layout;
+	struct rd_vertex_element elements[RD_D3D8_LAYOUT_ELEMENTS];
+	uint8_t layout_first[RD_D3D8_LAYOUTS], layout_counts[RD_D3D8_LAYOUTS];
+	uint32_t layout_count, element_count, layout;
 	struct rd_stream stream;
 };
 
@@ -115,26 +142,72 @@ RD_API void rd_frame_end(rd_target picture, uint32_t output)
 	rd_d3d8_unsupported("rd_frame_end");
 }
 
+/* (render_device_d3d8.c, one copy for every moved file) */
+void *rd_d3d8_frame_alloc(uint32_t bytes, uint32_t *offset);
+rd_layout rd_d3d8_layout_make(const struct rd_vertex_element *elements, uint32_t count);
+
 RD_API void *rd_frame_alloc(uint32_t bytes, uint32_t *offset)
 {
-	if (bytes > RD_D3D8_FRAME_BYTES)
-		return NULL;
-	if (rd_d3d8.frame_used + bytes > RD_D3D8_FRAME_BYTES)
-		rd_d3d8.frame_used = 0;
-	*offset = rd_d3d8.frame_used;
-	rd_d3d8.frame_used += (bytes + 15) & ~15u;
-	return rd_d3d8.frame + *offset;
+	return rd_d3d8_frame_alloc(bytes, offset);
 }
 
 /* ---------- buffers, layouts, textures, targets, programs */
 
+/* A handle: what a Direct3D 8 resource's Xbox-layout field holds for it
+(a bitmap's or a buffer's hardware format), the resource's Xbox address on
+a 64-bit build and its pointer on a 32-bit one; xbox_pointer reads it */
+static inline uint32_t rd_d3d8_handle(void *pointer)
+{
+#ifdef HALO_64BIT
+	return xbox_address(pointer);
+#else
+	return (uint32_t)(uintptr_t)pointer;
+#endif
+}
+
+/* Only a static buffer: made write-only in the managed pool (16-bit
+indices), as rasterizer_vertex_buffer_new and rasterizer_triangle_buffer_new
+made them, none if that fails; a failed call's line goes to the log as it
+did. Its data, if given, written through rd_buffer_map and rd_buffer_unmap */
 RD_API rd_buffer rd_buffer_make(uint32_t kind, uint32_t use, uint32_t bytes, const void *data)
 {
-	rd_buffer none = { 0 };
+	rd_buffer buffer = { 0 };
+	void *made = NULL;
+	void *mapped;
+	long result;
 
-	(void)kind; (void)use; (void)bytes; (void)data;
-	rd_d3d8_unsupported("rd_buffer_make");
-	return none;
+	if (kind != _rd_buffer_static)
+	{
+		rd_d3d8_unsupported("rd_buffer_make (but a static buffer)");
+		return buffer;
+	}
+	switch (use)
+	{
+	case _rd_buffer_vertices:
+		result = IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY, 0,
+			D3DPOOL_MANAGED, (D3DVertexBuffer **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, 0, RASTERIZER_STATIC_BUFFER_POOL, &d3d_vertex_buffer)");
+		break;
+	case _rd_buffer_indices16:
+		result = IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY, D3DFMT_INDEX16,
+			D3DPOOL_MANAGED, (D3DIndexBuffer **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, D3DFMT_INDEX16, RASTERIZER_STATIC_BUFFER_POOL, &d3d_index_buffer)");
+		break;
+	default:
+		rd_d3d8_unsupported("rd_buffer_make (a buffer use)");
+		return buffer;
+	}
+	buffer.id = rd_d3d8_handle(result < 0 ? NULL : made);
+	if (buffer.id && data)
+	{
+		if (!rd_buffer_map(buffer, use, 0, bytes, &mapped))
+			return buffer;
+		memcpy(mapped, data, bytes);
+		rd_buffer_unmap(buffer, use);
+	}
+	return buffer;
 }
 
 RD_API void rd_buffer_update(rd_buffer buffer, uint32_t offset, uint32_t bytes, const void *data)
@@ -143,10 +216,57 @@ RD_API void rd_buffer_update(rd_buffer buffer, uint32_t offset, uint32_t bytes, 
 	rd_d3d8_unsupported("rd_buffer_update");
 }
 
+/* (a vertex or index buffer's Release, which both are) */
 RD_API void rd_buffer_free(rd_buffer buffer)
 {
-	(void)buffer;
-	rd_d3d8_unsupported("rd_buffer_free");
+	if (buffer.id)
+		D3DResource_Release((D3DResource *)xbox_pointer(buffer.id));
+}
+
+/* The buffer locked from offset with no flags, as the game's static buffers
+were (its pointer is what the lock gave), and unlocked */
+RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data)
+{
+	BYTE *locked = NULL;
+
+	switch (use)
+	{
+	case _rd_buffer_vertices:
+		IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)xbox_pointer(buffer.id), offset, bytes, &locked, 0);
+		break;
+	case _rd_buffer_indices16:
+		IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)xbox_pointer(buffer.id), offset, bytes, &locked, 0);
+		break;
+	default:
+		rd_d3d8_unsupported("rd_buffer_map (a buffer use)");
+		break;
+	}
+	*data = locked;
+	return locked != NULL;
+}
+
+/* (a failed unlock's line goes to the log as it did) */
+RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use)
+{
+	long result;
+
+	switch (use)
+	{
+	case _rd_buffer_vertices:
+		result = IDirect3DVertexBuffer8_Unlock((D3DVertexBuffer *)xbox_pointer(buffer.id));
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DVertexBuffer8_Unlock(d3d_vertex_buffer)");
+		break;
+	case _rd_buffer_indices16:
+		result = IDirect3DIndexBuffer8_Unlock((D3DIndexBuffer *)xbox_pointer(buffer.id));
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DIndexBuffer8_Unlock(d3d_index_buffer)");
+		break;
+	default:
+		rd_d3d8_unsupported("rd_buffer_unmap (a buffer use)");
+		return 0;
+	}
+	return result >= 0;
 }
 
 RD_API int rd_ring_write(rd_buffer ring, uint32_t bytes, struct rd_ring_space *space)
@@ -157,26 +277,63 @@ RD_API int rd_ring_write(rd_buffer ring, uint32_t bytes, struct rd_ring_space *s
 
 RD_API rd_layout rd_layout_make(const struct rd_vertex_element *elements, uint32_t count)
 {
-	rd_layout layout = { 0 };
-
-	if (rd_d3d8.layout_count >= RD_D3D8_LAYOUTS || count > RD_VERTEX_REGISTERS)
-	{
-		rd_d3d8_unsupported("rd_layout_make (past the backend's layouts)");
-		return layout;
-	}
-	memcpy(rd_d3d8.layouts[rd_d3d8.layout_count], elements, count * sizeof(*elements));
-	rd_d3d8.layout_counts[rd_d3d8.layout_count] = (uint8_t)count;
-	layout.id = ++rd_d3d8.layout_count;
-	return layout;
+	return rd_d3d8_layout_make(elements, count);
 }
 
+static inline rd_texture rd_d3d8_texture(void *pointer)
+{
+	rd_texture texture;
+
+	texture.id = rd_d3d8_handle(pointer);
+	return texture;
+}
+
+/* Only a texture the backend keeps the texels of (texels NULL): made in the
+managed pool, with the Halo bitmap format's Direct3D 8 format, as
+rasterizer_bitmap_new made them. A failed call's line goes to the log as it
+did */
 RD_API rd_texture rd_texture_register(const struct rd_texture_source *source)
 {
-	rd_texture none = { 0 };
+	static D3DFORMAT const formats[NUMBER_OF_RD_TEXTURE_FORMATS - 1] =
+	{
+		D3DFMT_A8, D3DFMT_L8, D3DFMT_AL8, D3DFMT_A8L8, D3DFMT_UNKNOWN, D3DFMT_UNKNOWN, D3DFMT_R5G6B5,
+		D3DFMT_UNKNOWN, D3DFMT_A1R5G5B5, D3DFMT_A4R4G4B4, D3DFMT_X8R8G8B8, D3DFMT_A8R8G8B8, D3DFMT_UNKNOWN,
+		D3DFMT_UNKNOWN, D3DFMT_DXT1, D3DFMT_DXT3, D3DFMT_DXT5, D3DFMT_P8,
+	};
+	void *made = NULL;
+	long result;
 
-	(void)source;
-	rd_d3d8_unsupported("rd_texture_register");
-	return none;
+	if (source->texels || source->format >= NUMBER_OF_RD_TEXTURE_FORMATS - 1)
+	{
+		rd_d3d8_unsupported("rd_texture_register (but one it keeps the texels of, in a Halo bitmap format)");
+		return rd_d3d8_texture(NULL);
+	}
+	switch (source->kind)
+	{
+	case _rd_texture_2d:
+		result = IDirect3DDevice8_CreateTexture(global_d3d_device, source->width, source->height, source->levels,
+			0, formats[source->format], D3DPOOL_MANAGED, (IDirect3DTexture8 **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateTexture(global_d3d_device, bitmap->width, bitmap->height, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DTexture8*)bitmap->hardware_format)");
+		break;
+	case _rd_texture_volume:
+		result = IDirect3DDevice8_CreateVolumeTexture(global_d3d_device, source->width, source->height,
+			source->depth, source->levels, 0, formats[source->format], D3DPOOL_MANAGED,
+			(IDirect3DVolumeTexture8 **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateVolumeTexture(global_d3d_device, bitmap->width, bitmap->height, bitmap->depth, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DVolumeTexture8*)bitmap->hardware_format)");
+		break;
+	case _rd_texture_cube:
+		result = IDirect3DDevice8_CreateCubeTexture(global_d3d_device, source->width, source->levels, 0,
+			formats[source->format], D3DPOOL_MANAGED, (IDirect3DCubeTexture8 **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateCubeTexture(global_d3d_device, bitmap->width, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DCubeTexture8*)bitmap->hardware_format)");
+		break;
+	default:
+		rd_d3d8_unsupported("rd_texture_register (a texture kind)");
+		return rd_d3d8_texture(NULL);
+	}
+	return rd_d3d8_texture(result < 0 ? NULL : made);
 }
 
 RD_API void rd_texture_written(rd_texture texture, uint32_t level, uint32_t first_row, uint32_t last_row)
@@ -187,8 +344,67 @@ RD_API void rd_texture_written(rd_texture texture, uint32_t level, uint32_t firs
 
 RD_API void rd_texture_free(rd_texture texture)
 {
-	(void)texture;
-	rd_d3d8_unsupported("rd_texture_free");
+	if (texture.id)
+		IDirect3DBaseTexture8_Release((IDirect3DBaseTexture8 *)xbox_pointer(texture.id));
+}
+
+/* A level locked and unlocked as rasterizer_bitmap_changed did: the whole
+level, D3DLOCK_NOOVERWRITE */
+RD_API int rd_texture_map(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level,
+	struct rd_texture_mapping *mapping)
+{
+	D3DLOCKED_RECT rectangle;
+	D3DLOCKED_BOX box;
+	long result;
+
+	switch (kind)
+	{
+	case _rd_texture_2d:
+		result = IDirect3DTexture8_LockRect((IDirect3DTexture8 *)xbox_pointer(texture.id), level, &rectangle, NULL,
+			D3DLOCK_NOOVERWRITE);
+		break;
+	case _rd_texture_cube:
+		result = IDirect3DCubeTexture8_LockRect((IDirect3DCubeTexture8 *)xbox_pointer(texture.id),
+			(D3DCUBEMAP_FACES)face, level, &rectangle, NULL, D3DLOCK_NOOVERWRITE);
+		break;
+	case _rd_texture_volume:
+		result = IDirect3DVolumeTexture8_LockBox((IDirect3DVolumeTexture8 *)xbox_pointer(texture.id), level, &box,
+			NULL, D3DLOCK_NOOVERWRITE);
+		if (result >= 0)
+		{
+			mapping->row_bytes = box.RowPitch;
+			mapping->slice_bytes = box.SlicePitch;
+			mapping->texels = box.pBits;
+		}
+		return result >= 0;
+	default:
+		rd_d3d8_unsupported("rd_texture_map (a texture kind)");
+		return 0;
+	}
+	if (result >= 0)
+	{
+		mapping->row_bytes = rectangle.Pitch;
+		mapping->slice_bytes = 0;
+		mapping->texels = rectangle.pBits;
+	}
+	return result >= 0;
+}
+
+RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level)
+{
+	switch (kind)
+	{
+	case _rd_texture_2d:
+		return IDirect3DTexture8_UnlockRect((IDirect3DTexture8 *)xbox_pointer(texture.id), level) >= 0;
+	case _rd_texture_cube:
+		return IDirect3DCubeTexture8_UnlockRect((IDirect3DCubeTexture8 *)xbox_pointer(texture.id),
+			(D3DCUBEMAP_FACES)face, level) >= 0;
+	case _rd_texture_volume:
+		return IDirect3DVolumeTexture8_UnlockBox((IDirect3DVolumeTexture8 *)xbox_pointer(texture.id), level) >= 0;
+	default:
+		rd_d3d8_unsupported("rd_texture_unmap (a texture kind)");
+		return 0;
+	}
 }
 
 RD_API rd_target rd_target_make(const struct rd_target_description *description)
@@ -445,11 +661,20 @@ RD_API void rd_set_alpha_to_coverage(int enabled)
 		rd_d3d8_unsupported("rd_set_alpha_to_coverage");
 }
 
+RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compare, uint32_t reference)
+{
+	if (parts & _rd_alpha_test_enable_bit)
+		rd_d3d8_state(D3DRS_ALPHATESTENABLE, enabled != 0);
+	if (parts & _rd_alpha_test_compare_bit)
+		rd_d3d8_state(D3DRS_ALPHAFUNC, compare);
+	if (parts & _rd_alpha_test_reference_bit)
+		rd_d3d8_state(D3DRS_ALPHAREF, reference);
+}
+
 RD_API void rd_set_alpha_test(int enabled, uint32_t compare, uint32_t reference)
 {
-	rd_d3d8_state(D3DRS_ALPHATESTENABLE, enabled != 0);
-	rd_d3d8_state(D3DRS_ALPHAFUNC, compare);
-	rd_d3d8_state(D3DRS_ALPHAREF, reference);
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_compare_bit | _rd_alpha_test_reference_bit,
+		enabled, compare, reference);
 }
 
 RD_API void rd_set_fog(int enabled, uint32_t mode, uint32_t color, float start, float end, float density)
@@ -538,6 +763,11 @@ RD_API void rd_set_depth_bias_amounts(float constant, float slope)
 	}
 }
 
+RD_API void rd_set_z_bias(uint32_t bias)
+{
+	rd_d3d8_state(D3DRS_ZBIAS, bias);
+}
+
 RD_API void rd_set_texture_factor(uint32_t argb)
 {
 	rd_d3d8_state(D3DRS_TEXTUREFACTOR, argb);
@@ -593,9 +823,16 @@ RD_API void rd_set_constants(int32_t first, const float *vectors, uint32_t count
 	IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, first, vectors, count);
 }
 
+/* (a value whose last two are 0 and 1 as the two-value form, which gives
+the register those: the game's own call for a pair. It goes by the value,
+so a four-value call of (x, y, 0, 1) a moved file made before comes out as
+the pair in its call trace, with the same register; and a z of -0 as +0) */
 RD_API void rd_set_vertex_attribute(uint32_t reg, const float value[4])
 {
-	IDirect3DDevice8_SetVertexData4f(global_d3d_device, reg, value[0], value[1], value[2], value[3]);
+	if (value[2] == 0.0f && value[3] == 1.0f)
+		IDirect3DDevice8_SetVertexData2f(global_d3d_device, reg, value[0], value[1]);
+	else
+		IDirect3DDevice8_SetVertexData4f(global_d3d_device, reg, value[0], value[1], value[2], value[3]);
 }
 
 /* (one stream: a draw from frame memory) */
@@ -615,71 +852,16 @@ RD_API void rd_set_indices(rd_buffer buffer, uint32_t offset, uint32_t byte_orde
 
 /* ---------- draws */
 
-/* one element of a vertex as SetVertexData */
-static inline void rd_d3d8_vertex_element(const struct rd_vertex_element *element, const unsigned char *vertex)
-{
-	float values[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-	DWORD color;
-
-	switch (element->format)
-	{
-	case _rd_vertex_color:
-		memcpy(&color, vertex + element->offset, sizeof(color));
-		IDirect3DDevice8_SetVertexDataColor(global_d3d_device, element->reg, color);
-		return;
-	case _rd_vertex_float2:
-		memcpy(values, vertex + element->offset, 2 * sizeof(float));
-		IDirect3DDevice8_SetVertexData2f(global_d3d_device, element->reg, values[0], values[1]);
-		return;
-	case _rd_vertex_float1:
-	case _rd_vertex_float3:
-	case _rd_vertex_float4:
-		memcpy(values, vertex + element->offset, element->format * sizeof(float));
-		IDirect3DDevice8_SetVertexData4f(global_d3d_device, element->reg, values[0], values[1], values[2], values[3]);
-		return;
-	default:
-		rd_d3d8_unsupported("rd_draw (a vertex format)");
-	}
-}
+/* (the replay: render_device_d3d8.c, one copy for every moved file) */
+void rd_d3d8_replay(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count);
 
 /* A draw from frame memory, made as the game's immediate mode: Begin, each
 vertex's elements as SetVertexData (register 0, the position, last: writing
-it ends a vertex), End */
+it ends a vertex), End. The layouts are made at run time, so the replay
+can't fold into its callers: it is one function, not an inline in each */
 RD_API void rd_draw(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count)
 {
-	const struct rd_vertex_element *elements;
-	uint32_t count, vertex, index;
-
-	if (rd_d3d8.stream.buffer.id != RD_FRAME_MEMORY || !rd_d3d8.layout || rd_d3d8.layout > rd_d3d8.layout_count)
-	{
-		rd_d3d8_unsupported("rd_draw (but from frame memory)");
-		return;
-	}
-	if (rd_d3d8.stream.offset > RD_D3D8_FRAME_BYTES || rd_d3d8.stream.stride * (first_vertex + vertex_count) >
-		RD_D3D8_FRAME_BYTES - rd_d3d8.stream.offset)
-	{
-		rd_d3d8_unsupported("rd_draw (a stream past the frame memory)");
-		return;
-	}
-	elements = rd_d3d8.layouts[rd_d3d8.layout - 1];
-	count = rd_d3d8.layout_counts[rd_d3d8.layout - 1];
-	IDirect3DDevice8_Begin(global_d3d_device, (D3DPRIMITIVETYPE)primitive);
-	for (vertex = first_vertex; vertex < first_vertex + vertex_count; vertex++)
-	{
-		const unsigned char *data = rd_d3d8.frame + rd_d3d8.stream.offset + vertex * rd_d3d8.stream.stride;
-
-		for (index = 0; index < count; index++)
-		{
-			if (elements[index].reg != 0)
-				rd_d3d8_vertex_element(&elements[index], data);
-		}
-		for (index = 0; index < count; index++)
-		{
-			if (elements[index].reg == 0)
-				rd_d3d8_vertex_element(&elements[index], data);
-		}
-	}
-	IDirect3DDevice8_End(global_d3d_device);
+	rd_d3d8_replay(primitive, first_vertex, vertex_count);
 }
 
 RD_API void rd_draw_indexed(uint32_t primitive, uint32_t first_index, uint32_t index_count, uint32_t base_vertex)
@@ -695,22 +877,47 @@ RD_API void rd_pipeline_prepare(const struct rd_pipeline_key *key, const struct 
 
 /* ---------- queries, timers, markers */
 
+/* A visibility test: the Xbox's (its index the slot) */
 RD_API void rd_query_begin(uint32_t slot)
 {
 	(void)slot;
-	rd_d3d8_unsupported("rd_query_begin");
+	IDirect3DDevice8_BeginVisibilityTest(global_d3d_device);
 }
 
 RD_API void rd_query_end(uint32_t slot)
 {
-	(void)slot;
-	rd_d3d8_unsupported("rd_query_end");
+	IDirect3DDevice8_EndVisibilityTest(global_d3d_device, slot);
+}
+
+/* (a failed end's line goes to the log as rasterizer_xbox_widgets.c's did) */
+RD_API int rd_query_finish(uint32_t slot)
+{
+	HRESULT result = IDirect3DDevice8_EndVisibilityTest(global_d3d_device, slot);
+
+	if (result < 0)
+		rasterizer_error(result, "IDirect3DDevice8_EndVisibilityTest(global_d3d_device, index)");
+	return result >= 0;
+}
+
+/* The count and its time stamp as GetVisibilityTestResult gives them (the
+Direct3D 8 front end's stamp is the test's number); pending while it says
+the test is incomplete, and its code if it failed */
+RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test)
+{
+	ULONGLONG stamp = 0;
+	HRESULT result = IDirect3DDevice8_GetVisibilityTestResult(global_d3d_device, slot, (UINT *)samples, &stamp);
+
+	*test = (uint32_t)stamp;
+	if (result == D3DERR_TESTINCOMPLETE)
+		return 0;
+	return result >= 0 ? 1 : (int)result;
 }
 
 RD_API int rd_query_result(uint32_t slot, uint32_t *samples)
 {
-	(void)slot; (void)samples;
-	return 0;
+	uint32_t test;
+
+	return rd_query_poll(slot, samples, &test) > 0;
 }
 
 RD_API void rd_timer_begin(uint32_t slot)

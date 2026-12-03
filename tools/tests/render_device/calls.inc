@@ -7,6 +7,7 @@
 	struct rd_ring_space space;
 	struct rd_vertex_element element = { 0, 0, _rd_vertex_float3, 0, 0, 0 };
 	struct rd_texture_source texture_source = { RD_SIZE(struct rd_texture_source) };
+	struct rd_texture_mapping mapping = { RD_SIZE(struct rd_texture_mapping) };
 	struct rd_target_description target_description = { RD_SIZE(struct rd_target_description), _rd_target_argb8,
 		640, 480, 1, 0, 1 };
 	struct rd_pass_description pass = { RD_SIZE(struct rd_pass_description) };
@@ -19,7 +20,8 @@
 	rd_vertex_program vertex_program;
 	rd_pixel_program pixel_program;
 	uint16_t rectangle[4] = { 0, 0, 640, 480 }, at[2] = { 0, 0 };
-	uint32_t offset, samples, microseconds, pixels[4];
+	uint32_t offset, samples, test, microseconds, pixels[4];
+	void *mapped = NULL;
 	float vector[4] = { 0 };
 
 	rd_capabilities_get(&capabilities);
@@ -35,12 +37,18 @@
 	(void)rd_frame_alloc(16, &offset);
 	buffer = rd_buffer_make(_rd_buffer_ring, _rd_buffer_vertices, 64, NULL);
 	rd_buffer_update(buffer, 0, 0, NULL);
+	(void)mapped;
+	rd_buffer_map(buffer, _rd_buffer_vertices, 0, 16, &mapped);
+	rd_buffer_unmap(buffer, _rd_buffer_vertices);
 	(void)rd_ring_write(buffer, 16, &space);
 	(void)rd_layout_make(&element, 1);
 	texture_source.format = 14;
 	texture_source.layout = _rd_texture_swizzled_bit | _rd_texture_little_endian_bit;
 	texture = rd_texture_register(&texture_source);
 	rd_texture_written(texture, RD_PALETTE_LEVEL, 0, 0);
+	(void)mapping;
+	rd_texture_map(texture, _rd_texture_cube, _rd_cube_face_negative_z, 0, &mapping);
+	rd_texture_unmap(texture, _rd_texture_cube, _rd_cube_face_negative_z, 0);
 	target = rd_target_make(&target_description);
 	(void)rd_target_texture(target);
 	resolve.texture = texture;
@@ -77,6 +85,7 @@
 	rd_set_line_width(1.0f);
 	rd_set_alpha_to_coverage(0);
 	rd_set_alpha_test(1, _rd_compare_greater, 0x7f);
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, 0, _rd_compare_always, 0);
 	rd_set_fog(0, _rd_fog_linear, 0, 0.0f, 1.0f, 0.0f);
 	rd_set_pixel_modes(0, 0, 0);
 	rd_set_texture_stage(0, &texture_stage);
@@ -85,6 +94,7 @@
 	rd_set_stencil_reference(0);
 	rd_set_blend_constant(0);
 	rd_set_depth_bias_amounts(0.0f, 0.0f);
+	rd_set_z_bias(2);
 	rd_set_texture_factor(0);
 	rd_set_pixel_constants(0, 0, 0);
 	rd_set_final_constants(0, 0);
@@ -104,6 +114,10 @@
 	rd_query_end(0);
 	rd_marker_pop();
 	(void)rd_query_result(0, &samples);
+	rd_query_begin(1);
+	rd_query_finish(1);
+	rd_query_poll(1, &samples, &test);
+	(void)test;
 	(void)rd_timer_result(0, &microseconds);
 	rd_post(_rd_post_view_done, target);
 	rd_pipeline_prepare(&key, &variant);

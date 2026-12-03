@@ -1068,6 +1068,18 @@ static boolean stubbs_weapon_hud_convert(unsigned char *definition)
 	return TRUE;
 }
 
+/* (stubbs_mode_script_types_pending) */
+static boolean stubbs_script_types_pending;
+
+boolean stubbs_mode_script_types_pending(
+	void)
+{
+	boolean pending = stubbs_script_types_pending;
+
+	stubbs_script_types_pending = FALSE;
+	return pending;
+}
+
 void stubbs_mode_set_file_reader(
 	boolean (*read)(long offset, long size, void *buffer))
 {
@@ -1090,6 +1102,8 @@ void stubbs_mode_convert_tags(
 	stubbs_animation_effects = 0;
 	stubbs_unit_damage_animations = 0;
 
+	/* (none left over from a map whose scripts never ran) */
+	stubbs_script_types_pending = FALSE;
 	if (!stubbs_mode_active() || tag_data_size < 0x28)
 		return;
 	memcpy(&instances, base, 4);
@@ -1114,6 +1128,9 @@ void stubbs_mode_convert_tags(
 		stubbs_mode_log("the tag header is not Stubbs's: nothing converted");
 		return;
 	}
+	/* (the map's script nodes are Stubbs's numbering until hs_compile.c
+	renumbers them, once; a Halo map read in Stubbs mode has Halo's) */
+	stubbs_script_types_pending = TRUE;
 	stubbs_tags_index_start = instances - STUBBS_XBOX_TAG_CACHE_BASE;
 	stubbs_tags_index_end = stubbs_tags_index_start + count * 0x20;
 	for (index = 0; index < count; index++)

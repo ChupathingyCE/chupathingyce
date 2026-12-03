@@ -427,4 +427,66 @@ RD_API void rd_set_texture_stage_parts(uint32_t stage, uint32_t parts, const str
 }
 #endif
 
+#if RD_BACKEND_MINOR >= 3
+RD_API int rd_texture_map(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level, struct rd_texture_mapping *mapping)
+{
+	(void)texture; (void)kind; (void)face; (void)level; (void)mapping;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 3
+RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level)
+{
+	(void)texture; (void)kind; (void)face; (void)level;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 4
+RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compare, uint32_t reference)
+{
+	(void)parts; (void)enabled; (void)compare; (void)reference;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 5
+RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data)
+{
+	(void)buffer; (void)use; (void)offset; (void)bytes; (void)data;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 5
+RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use)
+{
+	(void)buffer; (void)use;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 6
+RD_API void rd_set_z_bias(uint32_t bias)
+{
+	(void)bias;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 7
+RD_API int rd_query_finish(uint32_t slot)
+{
+	(void)slot;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 7
+RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test)
+{
+	(void)slot; (void)samples; (void)test;
+	return 0;
+}
+#endif
+
 #endif

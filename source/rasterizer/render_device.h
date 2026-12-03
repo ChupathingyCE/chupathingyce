@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 2
+#define RD_INTERFACE_MINOR 7
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -230,11 +230,26 @@ enum
 #define RD_VERTEX_STREAMS 16
 #define RD_VERTEX_REGISTERS 16
 
-/* an element: the register it feeds, from which stream, where in a vertex */
+/* an element: the register it feeds, from which stream, its format and
+flags (_rd_vertex_element_*_bit; 0 before 1.6), where in a vertex */
 struct rd_vertex_element
 {
-	uint8_t reg, stream, format, pad;
+	uint8_t reg, stream, format, flags;
 	uint16_t offset, pad2;
+};
+
+/* (1.6) held: every vertex has the element's value (frame memory is a
+whole vertex stream, as any backend draws it), and the byte after the value
+says whether that vertex gives it anew (nonzero) or holds the value before
+it, as immediate mode's registers hold (0: the caller writes the value
+held). The first vertex gives every held element. A backend that replays
+immediate mode (the Direct3D 8 one) writes the element only where it is
+given, so a color set once for several vertices is set once; others read
+the value and ignore the byte. For rasterizer_xbox_debug.c's lines,
+triangles and line strips */
+enum
+{
+	_rd_vertex_element_held_bit = 1 << 0
 };
 
 /* a stream for a draw: a buffer (or RD_FRAME_MEMORY), where its first vertex
@@ -303,6 +318,39 @@ struct rd_texture_source
 	/* the texels (the game's memory) and, for P8, its 256 colors (ARGB) */
 	const void *texels;
 	const uint32_t *palette;
+};
+
+/* A texture the backend keeps the texels of is registered with none
+(texels NULL), then written level by level through a mapping (1.3): each
+level, each face of a cube map, mapped, written as the texture's layout
+says, and unmapped. texels NULL means that only from 1.3 on: a caller
+that registers one uses rd_texture_map, so it builds only against a 1.3
+backend. A swizzled level is written as one block, in the Xbox's swizzled
+order (row_bytes unused); rows, and a compressed format's rows of blocks,
+row_bytes apart. The original Xbox's Direct3D 8 keeps them so (its
+managed textures, locked and unlocked), and the game's bitmaps made at run
+time are written so: the text's character cache, the menus' and HUD's own
+bitmaps (rasterizer_bitmap_changed swizzles them in) */
+
+/* a cube map's faces (the Xbox's D3DCUBEMAP_FACES) */
+enum
+{
+	_rd_cube_face_positive_x = 0,
+	_rd_cube_face_negative_x = 1,
+	_rd_cube_face_positive_y = 2,
+	_rd_cube_face_negative_y = 3,
+	_rd_cube_face_positive_z = 4,
+	_rd_cube_face_negative_z = 5,
+	NUMBER_OF_RD_CUBE_FACES = 6
+};
+
+/* where a mapped level is written (rd_texture_map) */
+struct rd_texture_mapping
+{
+	uint32_t size;
+	/* its rows, and a volume's slices, that many bytes apart */
+	uint32_t row_bytes, slice_bytes;
+	void *texels;
 };
 
 /* ---------- targets: the Xbox's own (rasterizer_xbox.c makes each of them) */
@@ -826,6 +874,14 @@ enum
 	_rd_stage_all = 0xff
 };
 
+/* the parts of the alpha test rd_set_alpha_test_parts sets (1.4) */
+enum
+{
+	_rd_alpha_test_enable_bit = 1 << 0,
+	_rd_alpha_test_compare_bit = 1 << 1,
+	_rd_alpha_test_reference_bit = 1 << 2
+};
+
 /* a stage's other state, which the pixel shader reads: the Xbox's texture
 stage states (D3DTSS_ALPHAKILL, COLORKEYOP, COLORKEYCOLOR, COLORSIGN,
 TEXCOORDINDEX, BUMPENVMAT00 to 11, BUMPENVLSCALE, BUMPENVLOFFSET). The first
@@ -1142,6 +1198,62 @@ RD_API void rd_set_depth_parts(uint32_t parts, int test, int write, uint32_t com
 RD_API void rd_set_blend_parts(uint32_t parts, int enabled, uint32_t source, uint32_t destination,
 	uint32_t operation);
 RD_API void rd_set_texture_stage_parts(uint32_t stage, uint32_t parts, const struct rd_texture_stage *texture_stage);
+#endif
+
+#if RD_BACKEND_MINOR >= 3
+/* (1.3) a level of a texture the backend keeps the texels of (registered
+with none), and of a cube map one face (_rd_cube_face_*; 0 otherwise),
+mapped to be written: nonzero, with mapping filled in, or 0 if it can't be.
+kind is the kind it was registered as (_rd_texture_2d, _cube, _volume), so
+a backend needn't keep it. Written as the texture's layout says, then
+unmapped: nonzero, or 0 if that failed */
+RD_API int rd_texture_map(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level,
+	struct rd_texture_mapping *mapping);
+RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level);
+#endif
+
+#if RD_BACKEND_MINOR >= 4
+/* (1.4) only the parts of the alpha test named (_rd_alpha_test_*_bit), the
+others as they were */
+RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compare, uint32_t reference);
+#endif
+
+#if RD_BACKEND_MINOR >= 5
+/* (1.5) a static buffer made with no data, written by the caller: bytes
+from offset mapped (nonzero, with *data where to write them; 0 and NULL if
+they can't be), written, and unmapped (nonzero, or 0 if that failed). use
+is what it was made for, so a backend needn't keep it. As the game makes
+its static vertex and index buffers (rasterizer_xbox_hardware_geometry.c) */
+RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data);
+RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use);
+#endif
+
+#if RD_BACKEND_MINOR >= 6
+/* (1.6) the depth bias as the game's z bias, a whole number: a constant of
+-bias and a slope of a quarter of that (the Xbox's D3DRS_ZBIAS). As the
+debug drawing sets the developer's z bias (rasterizer_xbox_debug.c) */
+RD_API void rd_set_z_bias(uint32_t bias);
+#endif
+
+#if RD_BACKEND_MINOR >= 7
+/* (1.7) a visibility test read back as the game reads it
+(rasterizer_xbox_widgets.c's lens flares):
+- rd_query_finish: rd_query_end, and nonzero, or 0 if the test couldn't be
+  ended;
+- rd_query_poll: the slot's count as it stands, never waited for: 1 once it
+  is known, 0 while it isn't, or the backend's own negative code if reading
+  it failed (for the log). Wherever it returns, *samples is the count the
+  backend has for the slot and *test the number of the test that count is
+  of (the backend numbers the tests as they end, from 1, wrapping at 2^32
+  and never 0). A backend that doesn't number them gives whatever stamp it
+  has, or 0: the original Xbox's is its hardware time stamp, cut to 32
+  bits. Only the port's counts read it (rasterizer_lights.c, builds that
+  never wait).
+A console that waits for a count (the original Xbox's) polls until it is
+known, so a backend there (Xenos, GX2) has to move the GPU along on a poll
+that finds it pending (a kick or a flush), or the wait never ends */
+RD_API int rd_query_finish(uint32_t slot);
+RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test);
 #endif
 
 /* (a later minor version's calls go here, each inside

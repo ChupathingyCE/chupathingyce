@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 2, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 7, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -56,6 +56,7 @@ RD_LAYOUT_SIZE(struct rd_vertex_element, 8);
 RD_AT(struct rd_vertex_element, reg, 0);
 RD_AT(struct rd_vertex_element, stream, 1);
 RD_AT(struct rd_vertex_element, format, 2);
+RD_AT(struct rd_vertex_element, flags, 3);
 RD_AT(struct rd_vertex_element, offset, 4);
 RD_LAYOUT_SIZE(struct rd_stream, 12);
 RD_AT(struct rd_stream, buffer, 0);
@@ -71,6 +72,9 @@ RD_AT(struct rd_texture_source, height, 20);
 RD_AT(struct rd_texture_source, depth, 24);
 RD_AT(struct rd_texture_source, levels, 28);
 RD_AT(struct rd_texture_source, pitch, 32);
+RD_AT(struct rd_texture_mapping, size, 0);
+RD_AT(struct rd_texture_mapping, row_bytes, 4);
+RD_AT(struct rd_texture_mapping, slice_bytes, 8);
 RD_LAYOUT_SIZE(struct rd_target_description, 28);
 RD_AT(struct rd_target_description, size, 0);
 RD_AT(struct rd_target_description, format, 4);
@@ -263,6 +267,7 @@ RD_VALUE(_rd_vertex_short4n, 9);
 RD_VALUE(_rd_vertex_ubyte4n, 10);
 RD_VALUE(_rd_vertex_normpacked3, 11);
 RD_VALUE(NUMBER_OF_RD_VERTEX_FORMATS, 12);
+RD_VALUE(_rd_vertex_element_held_bit, 1 << 0);
 RD_VALUE(_rd_texture_2d, 0);
 RD_VALUE(_rd_texture_cube, 1);
 RD_VALUE(_rd_texture_volume, 2);
@@ -275,6 +280,13 @@ RD_VALUE(_rd_texture_pc_multipurpose_bit, 1 << 4);
 RD_VALUE(_rd_texture_pc_meter_bit, 1 << 5);
 RD_VALUE(_rd_texture_format_bc7, 18);
 RD_VALUE(NUMBER_OF_RD_TEXTURE_FORMATS, 19);
+RD_VALUE(_rd_cube_face_positive_x, 0);
+RD_VALUE(_rd_cube_face_negative_x, 1);
+RD_VALUE(_rd_cube_face_positive_y, 2);
+RD_VALUE(_rd_cube_face_negative_y, 3);
+RD_VALUE(_rd_cube_face_positive_z, 4);
+RD_VALUE(_rd_cube_face_negative_z, 5);
+RD_VALUE(NUMBER_OF_RD_CUBE_FACES, 6);
 RD_VALUE(_rd_target_none, 0);
 RD_VALUE(_rd_target_argb8, 1);
 RD_VALUE(_rd_target_rgba16f, 2);
@@ -395,6 +407,9 @@ RD_VALUE(_rd_stage_bump_matrix_bit, 1 << 5);
 RD_VALUE(_rd_stage_bump_scale_bit, 1 << 6);
 RD_VALUE(_rd_stage_bump_offset_bit, 1 << 7);
 RD_VALUE(_rd_stage_all, 0xff);
+RD_VALUE(_rd_alpha_test_enable_bit, 1 << 0);
+RD_VALUE(_rd_alpha_test_compare_bit, 1 << 1);
+RD_VALUE(_rd_alpha_test_reference_bit, 1 << 2);
 RD_VALUE(_rd_command_pass_begin, 0);
 RD_VALUE(_rd_command_pass_end, 1);
 RD_VALUE(_rd_command_clear, 2);
@@ -414,7 +429,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 2);
+RD_VALUE(RD_INTERFACE_MINOR, 7);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
@@ -458,6 +473,7 @@ void rd_contract_calls(void)
 	struct rd_ring_space space;
 	struct rd_vertex_element element = { 0, 0, _rd_vertex_float3, 0, 0, 0 };
 	struct rd_texture_source texture_source = { RD_SIZE(struct rd_texture_source) };
+	struct rd_texture_mapping mapping = { RD_SIZE(struct rd_texture_mapping) };
 	struct rd_target_description target_description = { RD_SIZE(struct rd_target_description), _rd_target_argb8,
 		640, 480, 1, 0, 1 };
 	struct rd_pass_description pass = { RD_SIZE(struct rd_pass_description) };
@@ -470,7 +486,8 @@ void rd_contract_calls(void)
 	rd_vertex_program vertex_program;
 	rd_pixel_program pixel_program;
 	uint16_t rectangle[4] = { 0, 0, 640, 480 }, at[2] = { 0, 0 };
-	uint32_t offset, samples, microseconds, pixels[4];
+	uint32_t offset, samples, test, microseconds, pixels[4];
+	void *mapped = NULL;
 	float vector[4] = { 0 };
 
 	rd_capabilities_get(&capabilities);
@@ -486,12 +503,26 @@ void rd_contract_calls(void)
 	(void)rd_frame_alloc(16, &offset);
 	buffer = rd_buffer_make(_rd_buffer_ring, _rd_buffer_vertices, 64, NULL);
 	rd_buffer_update(buffer, 0, 0, NULL);
+	(void)mapped;
+#if RD_BACKEND_MINOR >= 5
+	rd_buffer_map(buffer, _rd_buffer_vertices, 0, 16, &mapped);
+#endif
+#if RD_BACKEND_MINOR >= 5
+	rd_buffer_unmap(buffer, _rd_buffer_vertices);
+#endif
 	(void)rd_ring_write(buffer, 16, &space);
 	(void)rd_layout_make(&element, 1);
 	texture_source.format = 14;
 	texture_source.layout = _rd_texture_swizzled_bit | _rd_texture_little_endian_bit;
 	texture = rd_texture_register(&texture_source);
 	rd_texture_written(texture, RD_PALETTE_LEVEL, 0, 0);
+	(void)mapping;
+#if RD_BACKEND_MINOR >= 3
+	rd_texture_map(texture, _rd_texture_cube, _rd_cube_face_negative_z, 0, &mapping);
+#endif
+#if RD_BACKEND_MINOR >= 3
+	rd_texture_unmap(texture, _rd_texture_cube, _rd_cube_face_negative_z, 0);
+#endif
 	target = rd_target_make(&target_description);
 	(void)rd_target_texture(target);
 	resolve.texture = texture;
@@ -534,6 +565,9 @@ void rd_contract_calls(void)
 	rd_set_line_width(1.0f);
 	rd_set_alpha_to_coverage(0);
 	rd_set_alpha_test(1, _rd_compare_greater, 0x7f);
+#if RD_BACKEND_MINOR >= 4
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, 0, _rd_compare_always, 0);
+#endif
 	rd_set_fog(0, _rd_fog_linear, 0, 0.0f, 1.0f, 0.0f);
 	rd_set_pixel_modes(0, 0, 0);
 	rd_set_texture_stage(0, &texture_stage);
@@ -544,6 +578,9 @@ void rd_contract_calls(void)
 	rd_set_stencil_reference(0);
 	rd_set_blend_constant(0);
 	rd_set_depth_bias_amounts(0.0f, 0.0f);
+#if RD_BACKEND_MINOR >= 6
+	rd_set_z_bias(2);
+#endif
 	rd_set_texture_factor(0);
 	rd_set_pixel_constants(0, 0, 0);
 	rd_set_final_constants(0, 0);
@@ -565,6 +602,14 @@ void rd_contract_calls(void)
 	rd_query_end(0);
 	rd_marker_pop();
 	(void)rd_query_result(0, &samples);
+	rd_query_begin(1);
+#if RD_BACKEND_MINOR >= 7
+	rd_query_finish(1);
+#endif
+#if RD_BACKEND_MINOR >= 7
+	rd_query_poll(1, &samples, &test);
+#endif
+	(void)test;
 	(void)rd_timer_result(0, &microseconds);
 	rd_post(_rd_post_view_done, target);
 	rd_pipeline_prepare(&key, &variant);

@@ -27,6 +27,11 @@ and return none, 0 or false.
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "cutscene/cinematics.h"
+#include "interface/first_person_weapons.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
+#include "effects/effects.h"
 #include "units/bipeds.h"
 #include "models/model_definitions.h"
 #include "objects/object_types.h"
@@ -638,15 +643,27 @@ static boolean stubbs_function_object_flags(
 
 (apply_impulse <volume> <cutscene flag> <speed> <rate> <damage>): the
 levels run it every tick where something should carry what stands in a
-volume: a40's air vents blow the hand up into the duct and along it, a60's
-escalators carry the people on them. As in the retail game, every biped and
-vehicle in the volume (with no parent) is pushed toward moving at <speed>
-world units a tick the way the flag faces: its velocity gains the difference
-times <rate>. A biped also takes the damage effect (the tubes' lift: no
-damage, a tint and a sound); a vehicle is set spinning a little, at random,
-as a thrown object is. The retail game keeps a living biped's push apart
-from its own velocity and lets it slip; here the push is added to its
-velocity and it slips. */
+volume: a40's air vents blow the hand along the duct and down out of it,
+a60's escalators carry the people on them. As in the retail game, every
+biped and vehicle in the volume (with no parent) is pushed toward moving at
+<speed> world units a tick the way the flag faces: it gains the difference
+times <rate>. What the retail game does with the push, by kind:
+- a special biped: no push (it still takes the damage effect);
+- a dead biped: its limp body stops, the push is added to its velocity
+whole, it is airborne and slipping, and it spins a little at random (the
+retail game's own biped accelerate, which unlike Halo's does not halve the
+push or turn the biped to face it);
+- a living biped: the retail game keeps the push in a field of its own and
+lets the biped slip; here the push goes into its velocity and it slips;
+- every pushed biped takes the damage effect (the tubes' lift: no damage, a
+tint and a sound);
+- a vehicle: the push is added to its velocity and it spins a little at
+random, as a thrown object does.
+The rate is held to 0..1 and the speed to a few world units a tick, so a
+map's script can't fling things out of the world (the levels use 0.125 and
+0.2, 0.09 and 0.2). */
+
+#define STUBBS_IMPULSE_MAXIMUM_SPEED 4.0f
 
 static void stubbs_apply_impulse(
 	short volume,
@@ -667,6 +684,8 @@ static void stubbs_apply_impulse(
 	{
 		return;
 	}
+	speed = PIN(speed, -STUBBS_IMPULSE_MAXIMUM_SPEED, STUBBS_IMPULSE_MAXIMUM_SPEED);
+	rate = PIN(rate, 0.0f, 1.0f);
 	flag = TAG_BLOCK_GET_ELEMENT(&scenario->cutscene_flags, flag_index, struct scenario_cutscene_flag);
 	cosine_pitch = cosine(flag->facing.pitch);
 	target.i = cosine(flag->facing.yaw) * cosine_pitch * speed;
@@ -684,20 +703,31 @@ static void stubbs_apply_impulse(
 		}
 		subtract_vectors3d(&target, &object->object.translational_velocity, &push);
 		scale_vector3d(&push, rate, &push);
-		add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
-		SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
 		if (object->object.type == _object_type_biped)
 		{
 			struct biped_datum *biped = biped_get(iterator.index);
+			boolean dead = TEST_FLAG(object->object.damage_flags, _object_dead_bit);
 
-			/* (a living one slips along; a dead or special one is thrown,
-			as Halo's biped_accelerate throws one) */
-			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
-				TEST_FLAG(unit_definition_get(object->definition_index)->unit.flags, _unit_is_special_bit))
+			boolean special = TEST_FLAG(unit_definition_get(object->definition_index)->unit.flags, _unit_is_special_bit);
+
+			if (!special && dead)
+				biped_stop_limp_body_physics(iterator.index);
+			if (!special)
 			{
-				SET_FLAG(biped->biped.flags, _biped_airborne_bit, TRUE);
+				add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
+				SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+				SET_FLAG(biped->biped.flags, _biped_slipping_bit, TRUE);
 			}
-			SET_FLAG(biped->biped.flags, _biped_slipping_bit, TRUE);
+			if (!special && dead)
+			{
+				real_vector3d axis;
+
+				SET_FLAG(biped->biped.flags, _biped_airborne_bit, TRUE);
+				cross_product3d(global_up3d, &push, &axis);
+				normalize3d(&axis);
+				scale_vector3d(&axis, real_random() * magnitude3d(&push) * (_pi / 2), &axis);
+				add_vectors3d(&object->object.angular_velocity, &axis, &object->object.angular_velocity);
+			}
 			if (damage_definition_index != NONE)
 			{
 				struct damage_data damage;
@@ -712,6 +742,8 @@ static void stubbs_apply_impulse(
 		{
 			real_vector3d spin;
 
+			add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
+			SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
 			random_direction3d(&spin);
 			scale_vector3d(&spin, magnitude3d(&push) * real_random() * (_pi / 2), &spin);
 			add_vectors3d(&object->object.angular_velocity, &spin, &object->object.angular_velocity);
@@ -736,6 +768,144 @@ static boolean stubbs_function_push(
 	memcpy(&speed, &arguments[2], sizeof(speed));
 	memcpy(&rate, &arguments[3], sizeof(rate));
 	stubbs_apply_impulse((short)arguments[0], (short)arguments[1], speed, rate, arguments[4]);
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* (cache_files.c) */
+boolean tag_index_is_group(long tag_index, long group_tag);
+
+/* ---------- the scripts' weapons and effects
+
+(unit_set_weapon <unit> <object definition>): c50 swaps the weapon of
+Monday's desk (its cannon, then the double barrel), c30 gives Dr. Wye his
+backpack, and the cinematics empty their actors' hands with none. As in the
+retail game, every weapon the unit has goes first, the one in its hands
+too, and then the new weapon (only a weapon tag is made) is put in its
+hands. (Halo's unit_delete_all_weapons keeps the one in hand, so the
+weapons are deleted here, none of them dropped.)
+
+(effect_new_on_object <effect> <object>): the cinematics' pistol shots and
+b10's match. As in the retail game, the effect starts on the object (no
+marker), at full scale. */
+
+static void stubbs_unit_delete_weapons(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index == NONE)
+			continue;
+		/* (the one in hand put away first, as unit_drop_weapon does) */
+		if (slot == unit->unit.current_weapon_index)
+			first_person_weapon_message_from_unit(unit_index, 13);
+		object_delete(weapon_index);
+		unit->unit.weapon_object_indices[slot] = NONE;
+	}
+	unit->unit.current_weapon_index = NONE;
+	unit->unit.desired_weapon_index = NONE;
+}
+
+static boolean stubbs_function_spawn(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	boolean set_weapon = !_stricmp(name, "unit_set_weapon");
+
+	if (!set_weapon && _stricmp(name, "effect_new_on_object"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	if (set_weapon)
+	{
+		long unit_index = arguments[0];
+		long definition_index = arguments[1];
+
+		/* (with none, the weapons go; with a weapon tag, they go and it
+		comes) */
+		if (unit_index != NONE && unit_try_and_get(unit_index) &&
+			(definition_index == NONE || tag_index_is_group(definition_index, WEAPON_DEFINITION_TAG)))
+		{
+			stubbs_unit_delete_weapons(unit_index);
+		}
+		if (unit_index != NONE && unit_try_and_get(unit_index) && definition_index != NONE &&
+			tag_index_is_group(definition_index, WEAPON_DEFINITION_TAG))
+		{
+			struct object_placement_data placement;
+			long weapon_index;
+
+			object_placement_data_new(&placement, definition_index, unit_index);
+			weapon_index = object_new(&placement);
+			if (weapon_index != NONE &&
+				(object_get(weapon_index)->object.type != _object_type_weapon ||
+				!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_replace)))
+			{
+				object_delete(weapon_index);
+			}
+		}
+	}
+	else if (arguments[0] != NONE && arguments[1] != NONE && object_try_and_get(arguments[1]))
+		effect_new_from_object(arguments[0], NONE, arguments[1], NONE, 1.f, 1.f, NULL, NULL);
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* ---------- the scripts' titles
+
+(cinematic_clear_title <title>): a10's opening film countdown sets a title a
+tick and clears it before the next. As in the retail game, the first queued
+title of that name ends: one with a fade out starts fading out now, one
+without leaves the screen at once. */
+
+static boolean stubbs_function_title(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	short slot;
+
+	if (_stricmp(name, "cinematic_clear_title"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	for (slot = 0; cinematic_globals && arguments[0] != NONE && slot < (short)(sizeof(cinematic_globals->queued_titles) / sizeof(*cinematic_globals->queued_titles)); slot++)
+	{
+		struct cinematic_title *queued = &cinematic_globals->queued_titles[slot];
+		real fade_in_time, up_time, fade_out_time;
+
+		if (queued->title_index != (short)arguments[0])
+			continue;
+		if (cinematic_title_get_times(queued->title_index, &fade_in_time, &up_time, &fade_out_time) &&
+			fade_out_time != 0.f)
+		{
+			/* (the retail game's time is fade_in + up + 1, on its own
+			timing, which counts the up time after the fade in; the
+			titles here are drawn on Halo's, which counts it from the
+			start, so the same moment is up + 1) */
+			real start = up_time + 1.f;
+
+			(void)fade_in_time;
+			start = PIN(start, 0.f, 32767.f);
+			if ((real)queued->time < start)
+				queued->time = (short)start;
+			break;
+		}
+		queued->title_index = NONE;
+		queued->time = NONE;
+		break;
+	}
 	hs_return(thread_index, 0);
 	return TRUE;
 }
@@ -944,6 +1114,10 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_query(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_push(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_spawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_title(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{
