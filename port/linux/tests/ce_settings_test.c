@@ -113,6 +113,20 @@ static void test_ranges(void)
 	CHECK(clean.player_count == 5);
 	settings.maximum_players = 0;
 	CHECK(ce_settings_clean(&settings, "bloodgulch", &clean) == CE_SETTINGS_OK && clean.maximum_players == 1);
+	/* (the friendly fire penalty and time limit in the game's 16 bits:
+	never negative, at most 32767) */
+	settings.universal[21] = 0xffffffffu;
+	settings.universal[23] = 0xffffffffu;
+	CHECK(ce_settings_clean(&settings, "bloodgulch", &clean) == CE_SETTINGS_OK &&
+		clean.friendly_fire_penalty == 32767 && clean.time_limit == 32767);
+	settings.universal[21] = 5 * 30;
+	settings.universal[23] = 10 * 60 * 30;
+	CHECK(ce_settings_clean(&settings, "bloodgulch", &clean) == CE_SETTINGS_OK &&
+		clean.friendly_fire_penalty == 5 && clean.time_limit == 10);
+	settings.universal[21] = 32768u * 30;
+	settings.universal[23] = 0;
+	CHECK(ce_settings_clean(&settings, "bloodgulch", &clean) == CE_SETTINGS_OK &&
+		clean.friendly_fire_penalty == 32767 && clean.time_limit == 0);
 }
 
 int main(void)

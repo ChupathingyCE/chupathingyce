@@ -380,10 +380,10 @@ static void game_from_settings(struct ce_game_settings const *settings, struct c
 		game->variant_options.radar_players = _radar_players_friends;
 	if (universal->teams)
 	{
-		game->variant_options.friendly_fire_penalty = (short)(settings->universal[21] / TICKS_PER_SECOND);
+		game->variant_options.friendly_fire_penalty = (short)clean->friendly_fire_penalty;
 		game->variant_options.auto_team_balance = settings->universal[22] ? TRUE : FALSE;
 	}
-	game->variant_options.time_limit = (short)(settings->universal[23] / (60 * TICKS_PER_SECOND));
+	game->variant_options.time_limit = (short)clean->time_limit;
 	game->maximum_players = (byte)clean->maximum_players;
 	game->difficulty = (short)clean->difficulty;
 	game->random_seed = settings->random_seed;
