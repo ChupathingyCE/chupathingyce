@@ -28,8 +28,11 @@ its new client challenge: 1, never seen from Custom Edition's own
 server): narrower positions, velocities and directions.
 
 What a server sends is anyone's: every count and length is checked, and
-nothing is read past the payload.
+nothing is read past the payload. The numbers are as sent: reals come
+through ce_delta_real/ce_delta_reals (which refuse a value that is not a
+number or infinite), and texts are raw, for whatever shows them to clean.
 
+SPDX-FileCopyrightText: 2005-2012 Kornner Studios
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -44,7 +47,8 @@ enum
 {
 	/* delta types 0 to 56 (a type is 6 bits on the wire: 57 to 63 are none) */
 	CE_DELTA_TYPES = 57,
-	/* a delta's fields, header and body, at most (21, player_score_update: 18) */
+	/* room for a delta's fields, header and body (the most any has is 18:
+	21, player_score_update) */
 	CE_DELTA_FIELDS = 20,
 	/* a delta's numbers, at most (15, hud_chat: two numbers and 255
 	characters) */
@@ -127,7 +131,8 @@ enum ce_field_kind
 	/* count elements, each a 32-bit number */
 	CE_KIND_ARRAY,
 	/* a length (enough bits for count) and that many characters of bits
-	each */
+	each, raw: any value a character's bits hold (control characters,
+	format codes), for whatever shows the text to clean */
 	CE_KIND_TEXT,
 	/* the game settings' own parts: read only in the whole game settings
 	(ce_reader.c) */
@@ -217,8 +222,12 @@ const unsigned int *ce_delta_value(const struct ce_delta *delta, int index, int 
 /* a field's numbers as the game's, as the retail client turns them (each:
 1, or 0 when the field wasn't sent or isn't of that kind) */
 /* a point or vector's reals into out (2 or 3 of them; a partial delta's
-components not sent are left as they were): how many */
+components not sent are left as they were): how many, or 0 (out left as
+it was) when one sent is not a number or infinite */
 int ce_delta_reals(const struct ce_delta *delta, int index, float *out);
+/* a real field's (CE_FIELD_REAL: a scale, an angle, a speed): 0 when it
+is not a number or infinite. Read reals with these, not from the words */
+int ce_delta_real(const struct ce_delta *delta, int index, float *out);
 /* a position in world units; an offset is added to what position holds
 (the last position) */
 int ce_delta_position(const struct ce_delta *delta, int index, float position[3]);

@@ -503,8 +503,7 @@ static void test_reader_reads_object_stream(void)
 	/* (player_score_update, slayer_update, unit_kill, object_deletion) */
 	CHECK(read_deltas[3].type == CE_DELTA_PLAYER_STATISTICS && *value_of(&read_deltas[3], 0, 1) == 6 &&
 		*value_of(&read_deltas[3], 1, 1) == 9 && *value_of(&read_deltas[3], 10, 1) == 4);
-	memcpy(&real, value_of(&read_deltas[3], 17, 1), sizeof(real));
-	CHECK(real == 1.5f);
+	CHECK(ce_delta_real(&read_deltas[3], 17, &real) && real == 1.5f);
 	CHECK(read_deltas[4].type == CE_DELTA_SLAYER_SCORES && (value = value_of(&read_deltas[4], 1, 16)) &&
 		value[15] == 115);
 	CHECK(read_deltas[5].type == CE_DELTA_UNIT_KILLED && *value_of(&read_deltas[5], 11, 1) == 150);
@@ -771,6 +770,37 @@ static void test_reader_numbers(void)
 	CHECK(ce_delta_direction(&read_deltas[0], 9, got) && got[0] == 0.0f && got[1] == 0.0f && got[2] == 1.0f);
 	CHECK(ce_delta_direction(&read_deltas[0], 10, got) && got[2] == -1.0f);
 	read_compact = 0;
+
+	/* (reals that are not numbers, or infinite, from a server: refused, and
+	what the caller had is kept) */
+	hand_begin();
+	put(1, 1);
+	put(1, 1);
+	put(48, 6);
+	put(3, 2);
+	put(9, 9);
+	put(7, 3);
+	put(0x3f800000, 32);
+	put(0x7fc00000, 32);
+	put(0x40000000, 32);
+	put(1, 1);
+	put(0, 1);
+	put(CE_DELTA_UNIT_KILLED, 6);
+	put(9, 9);
+	put(0, 7);
+	put(0xffff, 16);
+	put(0x7f800000, 32);
+	put(0, 32);
+	put(0, 32);
+	put(0, 32);
+	length = hand_end();
+	CHECK(read_payload(hand_payload, length) == 2 && read_delta_count == 2);
+	last[0] = last[1] = last[2] = 4.0f;
+	CHECK(!ce_delta_reals(&read_deltas[0], 1, last) && last[0] == 4.0f && last[1] == 4.0f && last[2] == 4.0f);
+	CHECK(!ce_delta_real(&read_deltas[1], 9, &last[0]) && last[0] == 4.0f);
+	CHECK(ce_delta_reals(&read_deltas[1], 10, got) == 2 && got[0] == 0.0f);
+	/* (not a real field) */
+	CHECK(!ce_delta_real(&read_deltas[1], 0, &last[0]));
 }
 
 static void test_map_checksum_bounds(void)

@@ -12,6 +12,7 @@ read from the retail client's field readers, and the whole was checked
 by reading every server payload of our captures of Custom Edition's own
 server to its end (tools/ce_delta_oracle.py).
 
+SPDX-FileCopyrightText: 2005-2012 Kornner Studios
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -542,18 +543,48 @@ static const struct ce_delta_field *field_of(const struct ce_delta *delta, int i
 	return &delta->field[index];
 }
 
+/* a real's 32 bits as a float: 1, or 0 when it is not a number or infinite
+(a server can send any bits) */
+static int finite_real(unsigned int bits, float *out)
+{
+	float value;
+
+	memcpy(&value, &bits, sizeof(value));
+	if (!isfinite(value))
+		return 0;
+	*out = value;
+	return 1;
+}
+
+int ce_delta_real(const struct ce_delta *delta, int index, float *out)
+{
+	const struct ce_delta_field *field = field_of(delta, index, CE_KIND_BITS);
+
+	if (!field || !out || field->type != CE_FIELD_REAL || field->count != 1)
+		return 0;
+	return finite_real(delta->word[field->first], out);
+}
+
 int ce_delta_reals(const struct ce_delta *delta, int index, float *out)
 {
 	const struct ce_delta_field *field = field_of(delta, index, CE_KIND_POINT);
+	float values[3];
 	int component;
 
-	if (!field || !out)
+	if (!field || !out || field->count > 3)
 		return 0;
+	/* (all or nothing: one component not a number and out is left as it
+	was) */
 	for (component = 0; component < field->count; component++)
 	{
-		if (delta->word_sent[field->first + component])
-			memcpy(&out[component], &delta->word[field->first + component], sizeof(float));
+		values[component] = out[component];
+		if (delta->word_sent[field->first + component] &&
+			!finite_real(delta->word[field->first + component], &values[component]))
+		{
+			return 0;
+		}
 	}
+	memcpy(out, values, (size_t)field->count * sizeof(float));
 	return field->count;
 }
 
