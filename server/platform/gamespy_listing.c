@@ -224,7 +224,7 @@ struct pair
 
 enum
 {
-	MAXIMUM_PAIRS = 20,
+	MAXIMUM_PAIRS = 24,
 };
 
 /* the server's keys, in the stock server's order, then this server's own */
@@ -232,10 +232,11 @@ static int status_pairs(const struct gamespy_status *status, const char *gamever
 {
 	int count = 0;
 
-#define PAIR_TEXT(name, text) (pairs[count].key = (name), copy_text(pairs[count].value, GAMESPY_TEXT_SIZE, (text)), \
-	clean_text(pairs[count].value), count++)
-#define PAIR_NUMBER(name, number) (pairs[count].key = (name), snprintf(pairs[count].value, GAMESPY_TEXT_SIZE, "%d", \
-	(number)), count++)
+/* (a pair past MAXIMUM_PAIRS is left out, never written past the array) */
+#define PAIR_TEXT(name, text) (count < MAXIMUM_PAIRS ? (pairs[count].key = (name), \
+	copy_text(pairs[count].value, GAMESPY_TEXT_SIZE, (text)), clean_text(pairs[count].value), count++) : count)
+#define PAIR_NUMBER(name, number) (count < MAXIMUM_PAIRS ? (pairs[count].key = (name), \
+	snprintf(pairs[count].value, GAMESPY_TEXT_SIZE, "%d", (number)), count++) : count)
 	PAIR_TEXT("hostname", status->hostname);
 	PAIR_TEXT("gamever", gamever);
 	PAIR_TEXT("hostport", "");
