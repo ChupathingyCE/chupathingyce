@@ -3,10 +3,10 @@ STUB_BACKEND.H
 
 A backend of stubs for render_device.h (tools/test_render_device.py), made
 from its declarations: every call, doing nothing. Included at the end of
-render_device.h as a console's backend header is (RD_BACKEND_HEADER), its
-calls static inline (RD_API); or built as ordinary functions
-(RD_STUB_FUNCTIONS, RD_API empty). Either way each definition is checked
-against the header's declaration.
+render_device.h as a console's backend header is (RD_BACKEND_HEADER, with
+RD_BACKEND_MINOR), its calls static inline (RD_API); or built as ordinary
+functions (RD_STUB_FUNCTIONS, RD_API empty). Either way each definition is
+checked against the header's declaration.
 */
 
 #ifndef RD_STUB_BACKEND_H
@@ -100,9 +100,9 @@ RD_API rd_texture rd_target_texture(rd_target target)
 	return none;
 }
 
-RD_API void rd_target_resolve(rd_target target, const uint16_t rectangle[4])
+RD_API void rd_target_resolve(rd_target target, const struct rd_resolve *resolve)
 {
-	(void)target; (void)rectangle;
+	(void)target; (void)resolve;
 }
 
 RD_API void rd_target_copy(rd_target from, rd_target to, const uint16_t rectangle[4], const uint16_t at[2])
@@ -126,15 +126,28 @@ RD_API void rd_target_free(rd_target target)
 	(void)target;
 }
 
-RD_API rd_program rd_program_make(const struct rd_program_source *source)
+RD_API rd_vertex_program rd_vertex_program_make(const struct rd_vertex_program_source *source)
 {
-	rd_program none = { 0 };
+	rd_vertex_program none = { 0 };
 
 	(void)source;
 	return none;
 }
 
-RD_API void rd_program_free(rd_program program)
+RD_API void rd_vertex_program_free(rd_vertex_program program)
+{
+	(void)program;
+}
+
+RD_API rd_pixel_program rd_pixel_program_make(const uint32_t *words)
+{
+	rd_pixel_program none = { 0 };
+
+	(void)words;
+	return none;
+}
+
+RD_API void rd_pixel_program_free(rd_pixel_program program)
 {
 	(void)program;
 }
@@ -168,9 +181,19 @@ RD_API void rd_post(uint32_t step, rd_target target)
 	(void)step; (void)target;
 }
 
-RD_API void rd_set_program(rd_program program)
+RD_API void rd_set_vertex_program(rd_vertex_program program)
 {
 	(void)program;
+}
+
+RD_API void rd_set_pixel_program(rd_pixel_program program)
+{
+	(void)program;
+}
+
+RD_API void rd_set_pixel_word(uint32_t word, uint32_t value)
+{
+	(void)word; (void)value;
 }
 
 RD_API void rd_set_layout(rd_layout layout)
@@ -233,6 +256,26 @@ RD_API void rd_set_alpha_to_coverage(int enabled)
 	(void)enabled;
 }
 
+RD_API void rd_set_alpha_test(int enabled, uint32_t compare, uint32_t reference)
+{
+	(void)enabled; (void)compare; (void)reference;
+}
+
+RD_API void rd_set_fog(int enabled, uint32_t mode, uint32_t color, float start, float end, float density)
+{
+	(void)enabled; (void)mode; (void)color; (void)start; (void)end; (void)density;
+}
+
+RD_API void rd_set_pixel_modes(uint32_t texture_modes, uint32_t dot_mapping, uint32_t input_texture)
+{
+	(void)texture_modes; (void)dot_mapping; (void)input_texture;
+}
+
+RD_API void rd_set_texture_stage(uint32_t stage, const struct rd_texture_stage *texture_stage)
+{
+	(void)stage; (void)texture_stage;
+}
+
 RD_API void rd_set_stencil_reference(uint32_t reference)
 {
 	(void)reference;
@@ -246,16 +289,6 @@ RD_API void rd_set_blend_constant(uint32_t argb)
 RD_API void rd_set_depth_bias_amounts(float constant, float slope)
 {
 	(void)constant; (void)slope;
-}
-
-RD_API void rd_set_alpha_test(int enabled, uint32_t compare, uint32_t reference)
-{
-	(void)enabled; (void)compare; (void)reference;
-}
-
-RD_API void rd_set_fog(int enabled, uint32_t color)
-{
-	(void)enabled; (void)color;
 }
 
 RD_API void rd_set_texture_factor(uint32_t argb)
@@ -273,24 +306,19 @@ RD_API void rd_set_final_constants(uint32_t constant0, uint32_t constant1)
 	(void)constant0; (void)constant1;
 }
 
-RD_API void rd_set_pixel_modes(uint32_t texture_modes, uint32_t dot_mapping, uint32_t input_texture)
-{
-	(void)texture_modes; (void)dot_mapping; (void)input_texture;
-}
-
 RD_API void rd_set_sampler(uint32_t stage, const struct rd_sampler *sampler)
 {
 	(void)stage; (void)sampler;
 }
 
-RD_API void rd_set_texture_stage(uint32_t stage, const struct rd_texture_stage *texture_stage)
-{
-	(void)stage; (void)texture_stage;
-}
-
 RD_API void rd_set_constants(int32_t first, const float *vectors, uint32_t count)
 {
 	(void)first; (void)vectors; (void)count;
+}
+
+RD_API void rd_set_vertex_attribute(uint32_t reg, const float value[4])
+{
+	(void)reg; (void)value;
 }
 
 RD_API void rd_set_streams(const struct rd_stream *streams, uint32_t count)
@@ -313,9 +341,9 @@ RD_API void rd_draw_indexed(uint32_t primitive, uint32_t first_index, uint32_t i
 	(void)primitive; (void)first_index; (void)index_count; (void)base_vertex;
 }
 
-RD_API void rd_pipeline_prepare(const struct rd_pipeline_key *key)
+RD_API void rd_pipeline_prepare(const struct rd_pipeline_key *key, const struct rd_pixel_variant *variant)
 {
-	(void)key;
+	(void)key; (void)variant;
 }
 
 RD_API void rd_query_begin(uint32_t slot)

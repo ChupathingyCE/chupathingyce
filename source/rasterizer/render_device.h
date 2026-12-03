@@ -11,12 +11,14 @@ when it is built, with no indirection at a call.
 Every call is declared below with RD_API in front:
 
 - A console port's build.py (in its own repository) defines
-  RD_BACKEND_HEADER. RD_API is then "static inline", and that header,
-  included at the end of this one, defines every call. The declarations
-  here check its definitions: a call whose form differs fails to compile, and
-  one it leaves out is a static function never defined (an error with
-  -Werror, a warning without). The original Xbox's header defines each call
-  as the Direct3D 8 call, or the few, it stands for.
+  RD_BACKEND_HEADER, and RD_BACKEND_MINOR, the minor version its backend
+  implements. RD_API is then "static inline", and that header, included at
+  the end of this one, defines every call up to its minor version. The
+  declarations here check its definitions: a call whose form differs fails to
+  compile, and one it leaves out is a static function never defined (an
+  error with -Werror). Calls of a later minor version than the backend's
+  aren't declared for it at all, so a backend still builds, warning-free,
+  until it moves up.
 - Without it, RD_API is empty and the calls are ordinary functions of the
   one backend the build links (the desktop's and Android's: bgfx).
 
@@ -29,15 +31,15 @@ A backend checks itself against the version it was written for:
 	_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 0, "render_device.h: see its history");
 
 A change that breaks backends (a call's form, a layout, a value moved)
-raises the major version and sets the minor to 0. One that only adds (a call,
-a value at the end of a list, a field at the end of a description, a
-capability) raises the minor: an existing backend still builds against it,
-and defines the new call when it next moves. Descriptions given to a call
-start with their size (RD_SIZE), so a backend tells an older caller's from a
-newer one's. What a backend can do beyond the common ground (compute, more
-color targets, two-sided stencil) it says in rd_capabilities, and the game
-asks before it uses it: that is where the renderer grows without breaking
-the consoles.
+raises the major version and sets the minor to 0. One that only adds raises
+the minor: a call (declared inside "#if RD_BACKEND_MINOR >= n"), a value at
+the end of a list, a field at the end of a description, a capability. An
+existing backend still builds, and implements the addition when it moves up.
+Descriptions given to a call start with their size (RD_SIZE), so a backend
+tells an older caller's from a newer one's. What a backend can do beyond the
+common ground (compute, more color targets, two-sided stencil) it says in
+rd_capabilities, and the game asks before it uses it: that is where the
+renderer grows without breaking the consoles.
 
 tools/test_render_device.py checks the layouts and the value of every list,
 on 64-bit and 32-bit, little- and big-endian targets, with the original
@@ -58,12 +60,13 @@ a stream has the stream's order.
 The values the setters take are OpenGL's numbers, which are the original
 Xbox's Direct3D 8 values too (D3DBLEND_SRCALPHA is 0x302, GL_SRC_ALPHA's;
 D3DCMP_LESS is GL_LESS), and the Xbox's own lists where OpenGL has none
-(primitives, texture addressing and filters, texture stage states). So the
-Xbox's backend passes them on as they are. The pipeline key keeps each in a
-byte instead, as a small code (rd_blend_code and the others below): a lookup
-the backends that build keys do, never the Xbox's. Target formats are small
-codes too, 0 for none. Textures keep the format their content gives (a Halo
-bitmap's, content_bitmap_format.h).
+(primitives, texture addressing and filters, texture stage states, the
+pixel shader's render states). So the Xbox's backend passes them on as they
+are. The pipeline key keeps each in a byte instead, as a small code
+(rd_blend_code and the others below): a lookup the backends that build keys
+do, never the Xbox's. Target formats are small codes too, 0 for none.
+Textures keep the format their content gives (a Halo bitmap's,
+content_bitmap_format.h).
 
 ---------- not part of it
 
@@ -90,8 +93,18 @@ after.
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
+#ifndef RD_BACKEND_MINOR
+#error "a backend header says which minor version it implements: RD_BACKEND_MINOR"
+#endif
 #else
 #define RD_API
+#endif
+/* (the backend the build links implements the interface as it is) */
+#ifndef RD_BACKEND_MINOR
+#define RD_BACKEND_MINOR RD_INTERFACE_MINOR
+#endif
+#if RD_BACKEND_MINOR > RD_INTERFACE_MINOR
+#error "the backend implements a minor version this render_device.h doesn't have yet"
 #endif
 
 /* frames that a frame's memory, a ring's bytes, and a freed resource stay
@@ -111,7 +124,8 @@ caller's version had */
 typedef struct { uint32_t id; } rd_buffer;
 typedef struct { uint32_t id; } rd_texture;
 typedef struct { uint32_t id; } rd_target;
-typedef struct { uint32_t id; } rd_program;
+typedef struct { uint32_t id; } rd_vertex_program;
+typedef struct { uint32_t id; } rd_pixel_program;
 typedef struct { uint32_t id; } rd_pipeline;
 /* a vertex layout: the elements of rd_layout_make, made once */
 typedef struct { uint32_t id; } rd_layout;
@@ -119,6 +133,8 @@ typedef struct { uint32_t id; } rd_layout;
 /* the frame's memory (rd_frame_alloc) as a buffer: streams and indices
 drawn from it by offset */
 #define RD_FRAME_MEMORY 0xffffffffu
+/* an offset into the frame's memory for none */
+#define RD_NO_OFFSET 0xffffffffu
 
 /* ---------- what a backend can do (rd_capabilities) */
 
@@ -137,6 +153,12 @@ enum
 	_rd_capability_compute_bit = 1 << 4,
 	/* BC7 textures read as they are, not decoded first */
 	_rd_capability_bc7_bit = 1 << 5,
+	/* the 16-bit and floating-point depth targets as they are, not in
+	another format with the same behavior */
+	_rd_capability_xbox_target_formats_bit = 1 << 6,
+	/* records of its commands (rd_command) for a backend that plays a frame
+	later */
+	_rd_capability_records_bit = 1 << 7,
 };
 
 struct rd_capabilities
@@ -144,7 +166,7 @@ struct rd_capabilities
 	uint32_t size;
 	uint32_t flags;
 	/* the most samples a target has, the most color targets a pass has, the
-	largest texture's side, the most visibility test slots */
+	largest texture's side, the most visibility test and read-back slots */
 	uint32_t maximum_samples, maximum_color_targets, maximum_texture_size, query_slots;
 	/* bytes of frame memory a frame has */
 	uint32_t frame_memory;
@@ -181,7 +203,8 @@ struct rd_ring_space
 
 /* ---------- vertices: the formats Halo's own content uses (console_renderer.h's).
 A Custom Edition or MCC map's other formats are converted before they come
-here */
+here. Immediate mode (the game's Begin, SetVertexData and End) is vertices
+the game writes into frame memory and draws from there */
 
 enum
 {
@@ -229,7 +252,10 @@ it out. The original Xbox's backend hands that memory to its Direct3D 8 as
 it is (swizzled, P8 with its palette, 8- and 16-bit formats): no copy and no
 memory of its own, for the 64 MB budget. Another backend reads it, converts
 it as it needs (the unswizzle and decoders of xbox_textures.c and
-content_bitmap_format.c), and reads it again where rd_texture_written says */
+content_bitmap_format.c), and reads it again where rd_texture_written says.
+A P8 texture's palette is the texture's; the Xbox's backend sets it on the
+stage the texture is sampled on (its Direct3D 8 keeps palettes by stage).
+The game has one: the bump maps' */
 
 enum
 {
@@ -263,6 +289,9 @@ enum
 	NUMBER_OF_RD_TEXTURE_FORMATS = 19
 };
 
+/* rd_texture_written's level for a P8 texture's palette */
+#define RD_PALETTE_LEVEL 0xffffffffu
+
 struct rd_texture_source
 {
 	uint32_t size;
@@ -274,7 +303,7 @@ struct rd_texture_source
 	const uint32_t *palette;
 };
 
-/* ---------- targets */
+/* ---------- targets: the Xbox's own (rasterizer_xbox.c makes each of them) */
 
 enum
 {
@@ -283,8 +312,15 @@ enum
 	/* with room above white (display.hdr) */
 	_rd_target_rgba16f = 2,
 	_rd_target_depth24_stencil8 = 3,
-	NUMBER_OF_RD_TARGET_FORMATS = 4
+	/* the shadow maps' */
+	_rd_target_r5g6b5 = 4,
+	/* the Xbox's floating-point depth (its floating-point z-buffer) */
+	_rd_target_depth24f_stencil8 = 5,
+	NUMBER_OF_RD_TARGET_FORMATS = 6
 };
+
+/* A backend without the last two (_rd_capability_xbox_target_formats_bit)
+makes argb8 and depth24_stencil8 in their place and draws alike */
 
 enum
 {
@@ -293,12 +329,16 @@ enum
 	_rd_target_readable_bit = 1 << 0,
 	/* drawn, then shown: the window's (the back buffer) */
 	_rd_target_shown_bit = 1 << 1,
+	/* rows, not swizzled (the Xbox's secondary target: D3DFMT_LIN_*) */
+	_rd_target_linear_bit = 1 << 2,
 };
 
 struct rd_target_description
 {
 	uint32_t size;
 	uint32_t format, width, height, samples, flags;
+	/* mip levels, each drawn as its own attachment (the water's) */
+	uint32_t levels;
 };
 
 /* the color targets a pass may have at once (rd_capabilities says how many
@@ -326,14 +366,33 @@ enum
 	_rd_store_discard = 1,
 };
 
+/* a pass's targets: each color target and the depth target, the level of
+each drawn into, and what is done with their pixels. No pointers: recorded
+as it is */
 struct rd_pass_description
 {
 	uint32_t size;
 	rd_target color[RD_COLOR_TARGETS];
 	rd_target depth;
+	uint8_t color_level[RD_COLOR_TARGETS], depth_level, pad0[3];
 	uint8_t color_load[RD_COLOR_TARGETS], color_store[RD_COLOR_TARGETS];
-	uint8_t depth_load, depth_store, pad[2];
+	uint8_t depth_load, depth_store, pad1[2];
 	uint32_t clear_color;
+	float clear_depth;
+	uint32_t clear_stencil;
+};
+
+/* a target's samples resolved into a texture's level (the 360's EDRAM out
+to memory), then cleared there if asked, as Xenos resolves */
+struct rd_resolve
+{
+	uint32_t size;
+	/* the target's pixels (x0, y0, x1, y1), into texture's level at at */
+	uint16_t rectangle[4], at[2];
+	rd_texture texture;
+	uint32_t level;
+	/* then cleared: flags 1 color, 2 depth, 4 stencil; to these values */
+	uint32_t clear_flags, clear_color;
 	float clear_depth;
 	uint32_t clear_stencil;
 };
@@ -350,24 +409,28 @@ enum
 
 /* ---------- programs
 
-A program is the game's: its vertex program (the Xbox's microcode words) and
-its pixel shader (the register combiners' state, as the game hands it to
-SetPixelShaderProgram: D3DPIXELSHADERDEF's words). A backend translates them
-(the desktop's through nv2a_vsh.c and nv2a_psh.c, as today) or, on the
-Xbox, makes them as they are. The pixel side's other state (alpha test,
-fog, constants, texture stages, texture modes) is set with the setters below
-and goes into a translated program's key there, as xgpu_program_key has it
-today. A look's options (per-pixel lighting, room above white) are the
-backend's choices from the settings: never the game's, and never part of
+The game's two programs, made and set apart, as it does: its vertex program
+(the Xbox's microcode words) and its pixel shader (the register combiners'
+words, D3DPIXELSHADERDEF's: the order of the Xbox's pixel shader render
+states, D3DRS_PSALPHAINPUTS0 0 to D3DRS_PSFINALCOMBINERCONSTANTS 56). A
+backend pairs them at a draw. It translates them (the desktop's through
+nv2a_vsh.c and nv2a_psh.c, as today) or, on the Xbox, makes them as they
+are. The game also writes a few combiner words after it sets a pixel shader
+(rd_set_pixel_word), and sets the pixel side's other state with the setters
+below. What of that state picks the shader a translating backend makes is
+the pixel variant (struct rd_pixel_variant): its hash is part of the
+pipeline key. A look's options (per-pixel lighting, room above white) are
+the backend's choices from the settings: never the game's, and never part of
 the rd_ draw hash. A software renderer reads the same words */
 
-struct rd_program_source
+/* the pixel shader's words (D3DRS_PS_MAX) */
+#define RD_PIXEL_WORDS 57
+
+struct rd_vertex_program_source
 {
 	uint32_t size;
-	const uint32_t *vertex_words;
-	uint32_t vertex_word_count;
-	const uint32_t *pixel_words;
-	uint32_t pixel_word_count;
+	const uint32_t *words;
+	uint32_t word_count;
 	/* the forms the game draws it in (xgpu_shader_keys.h's bits: immediate,
 	lit for each pixel, depth bias, the Light effects') */
 	uint32_t forms;
@@ -442,6 +505,15 @@ enum
 	_rd_fill_solid = 0x1b02,
 };
 
+/* fog modes: the Xbox's D3DFOGMODE */
+enum
+{
+	_rd_fog_none = 0,
+	_rd_fog_exponential = 1,
+	_rd_fog_exponential_squared = 2,
+	_rd_fog_linear = 3,
+};
+
 /* primitives: the Xbox's D3DPRIMITIVETYPE. A backend whose GPU has no fans or
 quads makes their indices itself */
 enum
@@ -458,19 +530,69 @@ enum
 /* the color channels written: bits 1 red, 2 green, 4 blue, 8 alpha */
 #define RD_WRITE_ALL 0xf
 
+/* ---------- the pixel variant
+
+The pixel side's state that picks the shader a translating backend makes
+from a pixel program (its key there, as xgpu_program_key has it): the alpha
+test, fog, each stage's alpha kill, color sign, texture coordinate index and
+color key, the pixel shader's texture modes, dot mapping and input textures,
+and the combiner words the game wrote after setting the program. The
+setters fill it; rd_pixel_variant_hash names it in a pipeline key, and
+rd_pipeline_prepare is given it to make the shader ahead of time */
+
+#define RD_TEXTURE_STAGES 4
+
+struct rd_pixel_variant
+{
+	uint32_t size;
+	uint32_t alpha_test, alpha_compare, fog, fog_mode;
+	uint32_t alpha_kill[RD_TEXTURE_STAGES], color_sign[RD_TEXTURE_STAGES];
+	uint32_t texture_coordinate_index[RD_TEXTURE_STAGES], color_key_operation[RD_TEXTURE_STAGES];
+	uint32_t texture_modes, dot_mapping, input_texture;
+	/* the combiner words written after the program was set: which, and to
+	what (the program's own where a bit is clear) */
+	uint32_t word_mask[2];
+	uint32_t words[RD_PIXEL_WORDS];
+};
+
+/* the variant's hash (FNV-1a, 32 bits, of its words: the same on every
+machine) */
+static inline uint32_t rd_pixel_variant_hash(const struct rd_pixel_variant *variant)
+{
+	const uint32_t *words = &variant->alpha_test;
+	size_t index, count = (sizeof(*variant) - sizeof(variant->size)) / sizeof(uint32_t);
+	uint32_t hash = 2166136261u;
+
+	for (index = 0; index < count; index++)
+	{
+		uint32_t word = words[index];
+		int byte;
+
+		for (byte = 0; byte < 4; byte++)
+		{
+			hash = (hash ^ ((word >> (8 * byte)) & 0xff)) * 16777619u;
+		}
+	}
+	return hash;
+}
+
 /* ---------- the pipeline key
 
 Everything a pipeline is made of, packed: equal keys are equal bytes, so a
 backend hashes and compares them as bytes. What goes with each draw instead:
 the stencil reference, the blend constant, the alpha reference, the depth
-bias's amounts, the viewport and scissor. Handles are numbers within one
-session, so a warm-up list stores the program's shader key and the layout's
-elements, and the backend makes the key again when it reads one. Built from
-rd_pipeline_key_clear, its values the codes below */
+bias's amounts, the viewport and scissor, constants. Handles are numbers
+within one session, so a warm-up list stores the programs' shader keys, the
+pixel variant and the layout's elements, and the backend makes the key again
+when it reads one. Built from rd_pipeline_key_clear, its values the codes
+below */
 
 struct rd_pipeline_key
 {
-	rd_program program;
+	rd_vertex_program vertex_program;
+	rd_pixel_program pixel_program;
+	/* rd_pixel_variant_hash of the draw's pixel variant */
+	uint32_t pixel_variant;
 	rd_layout layout;
 	/* rd_primitive_code, rd_cull_code, channels of color target 0, flags */
 	uint8_t primitive, cull, color_write, flags;
@@ -486,6 +608,8 @@ struct rd_pipeline_key
 	/* the targets' formats (rd_target formats), then their samples (1: one) */
 	uint8_t color_format[RD_COLOR_TARGETS];
 	uint8_t depth_format, samples, color_count, pad;
+	/* (room for a later minor version's state: 0 until then) */
+	uint8_t reserved[4];
 };
 
 enum
@@ -569,10 +693,9 @@ static inline uint8_t rd_primitive_code(uint32_t primitive)
 
 /* ---------- samplers and texture stages */
 
-#define RD_TEXTURE_STAGES 4
-
 struct rd_sampler
 {
+	uint32_t size;
 	rd_texture texture;
 	/* addressing u, v, w: the Xbox's D3DTADDRESS (1 wrap, 2 mirror, 3 clamp,
 	4 border, 5 clamp to edge) */
@@ -587,25 +710,88 @@ struct rd_sampler
 
 /* a stage's other state, which the pixel shader reads: the Xbox's texture
 stage states (D3DTSS_ALPHAKILL, COLORKEYOP, COLORKEYCOLOR, COLORSIGN,
-TEXCOORDINDEX, BUMPENVMAT00 to 11, BUMPENVLSCALE, BUMPENVLOFFSET) */
+TEXCOORDINDEX, BUMPENVMAT00 to 11, BUMPENVLSCALE, BUMPENVLOFFSET). The first
+four of alpha kill, color sign, coordinate index and color key operation are
+in the pixel variant; the rest go with each draw */
 struct rd_texture_stage
 {
+	uint32_t size;
 	uint32_t alpha_kill, color_key_operation, color_key_color, color_sign;
 	uint32_t texture_coordinate_index;
 	float bump_matrix[4], bump_scale, bump_offset;
 };
 
-/* ---------- draw records
+/* ---------- records
 
 What a backend that builds pipelines (bgfx, and later Xenos, GX2, deko3d)
-makes of the setters' state at each draw, as a backend that plays its draws
-later (the Switch's) records them: no pointers; constants in the frame's
-memory by offset; the pass it is in by number, the passes recorded with
-their targets beside the draws. The original Xbox's backend has none: its
-setters are the Direct3D 8 calls themselves */
+makes of the calls, as a backend that plays a frame later (the Switch's)
+records them (_rd_capability_records_bit): a list of commands, each a kind
+and the number of its record in that kind's list, all without pointers. The
+original Xbox's backend has none: its setters are the Direct3D 8 calls
+themselves */
 
-/* the streams a recorded draw keeps (Halo's draws use 1 to 4) */
+enum
+{
+	_rd_command_pass_begin = 0, /* an rd_pass_description */
+	_rd_command_pass_end = 1,
+	_rd_command_clear = 2, /* an rd_clear_record */
+	_rd_command_resolve = 3, /* an rd_resolve_record */
+	_rd_command_copy = 4, /* an rd_copy_record */
+	_rd_command_query_begin = 5, /* the slot in index */
+	_rd_command_query_end = 6,
+	_rd_command_timer_begin = 7,
+	_rd_command_timer_end = 8,
+	_rd_command_post = 9, /* an rd_post_record */
+	_rd_command_marker_push = 10, /* the name in the frame's memory, at index */
+	_rd_command_marker_pop = 11,
+	_rd_command_draw = 12, /* an rd_draw_record */
+	NUMBER_OF_RD_COMMANDS = 13
+};
+
+struct rd_command
+{
+	uint16_t kind, pad;
+	uint32_t index;
+};
+
+struct rd_clear_record
+{
+	uint32_t flags, color, stencil;
+	float depth;
+	/* the rectangles (x0, y0, x1, y1 each) in the frame's memory, or none:
+	the viewport */
+	uint32_t rectangles_offset, rectangle_count;
+	uint16_t viewport[4];
+};
+
+struct rd_resolve_record
+{
+	rd_target target;
+	struct rd_resolve resolve;
+};
+
+struct rd_copy_record
+{
+	rd_target from, to;
+	uint16_t rectangle[4], at[2];
+};
+
+struct rd_post_record
+{
+	uint32_t step;
+	rd_target target;
+};
+
+/* the streams a recorded draw keeps (Halo's draws use 1 to 4): a backend
+that records draws refuses a draw of more */
 #define RD_RECORD_STREAMS 4
+
+/* a stage's values that go with each draw */
+struct rd_stage_values
+{
+	float bump_matrix[4], bump_scale, bump_offset;
+	uint32_t color_key_color;
+};
 
 struct rd_draw_record
 {
@@ -615,19 +801,26 @@ struct rd_draw_record
 	uint32_t indices_offset, index_count;
 	uint32_t first_vertex, vertex_count, base_vertex;
 	/* in the frame's memory: vectors of four floats from register
-	first_vertex_constant (-96 to 95), and the combiners' constants as ARGB
-	words (two a stage, then the final combiner's two) */
+	first_vertex_constant (-96 to 95); the combiners' constants as ARGB words
+	(two a stage, then the final combiner's two); the registers no stream
+	feeds (rd_set_vertex_attribute), four floats each for the registers in
+	attribute_mask; and the stages' values (an rd_stage_values a stage, or
+	RD_NO_OFFSET: the bump environment's, which only the water sets) */
 	uint32_t vertex_constants_offset, vertex_constants_count;
 	int32_t first_vertex_constant;
 	uint32_t pixel_constants_offset, pixel_constants_count;
+	uint32_t attributes_offset;
+	uint16_t attribute_mask, pass;
 	uint32_t stencil_reference, blend_constant, alpha_reference, fog_color, texture_factor;
+	float fog_start, fog_end, fog_density;
 	float depth_bias, slope_bias;
 	uint16_t viewport[4], scissor[4];
 	float depth_range[2];
-	uint16_t pass;
 	/* the visibility test it counts into, or -1 */
 	int16_t query_slot;
-	uint8_t stream_count, sampler_count, index_byte_order, scissor_enabled;
+	uint8_t stream_count, sampler_count;
+	uint8_t index_byte_order, scissor_enabled, pad[2];
+	uint32_t stage_values_offset;
 	struct rd_stream streams[RD_RECORD_STREAMS];
 	struct rd_sampler samplers[RD_TEXTURE_STAGES];
 };
@@ -652,8 +845,10 @@ pipelines the setters only note what changed, and the draw looks its
 pipeline up by key (made ahead of time where it can be: rd_pipeline_prepare).
 On the original Xbox each setter is the Direct3D 8 call, or the few, it
 stands for. Where the game sets one state of a group (one stencil
-operation), the Xbox's backend keeps the group's others to set them again:
-near zero cost, not zero, to be measured on the console before a file moves */
+operation), the Xbox's backend keeps the group's others to set them again;
+and immediate mode becomes frame memory and a draw where the Xbox wrote its
+vertices into the push buffer: near zero cost, not zero, both to be measured
+on the console before a file moves */
 
 /* what this backend can do */
 RD_API void rd_capabilities_get(struct rd_capabilities *capabilities);
@@ -681,17 +876,19 @@ RD_API rd_layout rd_layout_make(const struct rd_vertex_element *elements, uint32
 /* textures, where they are */
 RD_API rd_texture rd_texture_register(const struct rd_texture_source *source);
 /* its texels written again: a level's rows first_row to last_row (both 0:
-the whole texture), or its palette */
+the whole texture), or its palette (RD_PALETTE_LEVEL) */
 RD_API void rd_texture_written(rd_texture texture, uint32_t level, uint32_t first_row, uint32_t last_row);
 RD_API void rd_texture_free(rd_texture texture);
 
 /* targets */
 RD_API rd_target rd_target_make(const struct rd_target_description *description);
-/* a color target's pixels as a texture, resolved first if they need it */
+/* a color target's pixels as a texture (all its levels), resolved first if
+they need it */
 RD_API rd_texture rd_target_texture(rd_target target);
-/* its samples resolved now (on a GPU that resolves out of tile memory, the
-360's EDRAM, where the game wants it: else rd_target_texture does it) */
-RD_API void rd_target_resolve(rd_target target, const uint16_t rectangle[4]);
+/* its samples resolved now, into a texture's level, and cleared there if
+asked (on the 360, out of EDRAM; else rd_target_texture does it when no
+resolve was asked for) */
+RD_API void rd_target_resolve(rd_target target, const struct rd_resolve *resolve);
 /* a rectangle (x0, y0, x1, y1) of a target's pixels into another's, at at
 (the game's CopyRects) */
 RD_API void rd_target_copy(rd_target from, rd_target to, const uint16_t rectangle[4], const uint16_t at[2]);
@@ -704,9 +901,12 @@ ARGB, or four halves for RGBA16F) */
 RD_API int rd_target_read_result(uint32_t slot, void *pixels, uint32_t bytes);
 RD_API void rd_target_free(rd_target target);
 
-/* programs */
-RD_API rd_program rd_program_make(const struct rd_program_source *source);
-RD_API void rd_program_free(rd_program program);
+/* programs, each the game's */
+RD_API rd_vertex_program rd_vertex_program_make(const struct rd_vertex_program_source *source);
+RD_API void rd_vertex_program_free(rd_vertex_program program);
+/* from the combiners' RD_PIXEL_WORDS words */
+RD_API rd_pixel_program rd_pixel_program_make(const uint32_t *words);
+RD_API void rd_pixel_program_free(rd_pixel_program program);
 
 /* a pass: the targets the draws that follow go to, and what is done with
 their pixels as it begins and ends */
@@ -725,7 +925,11 @@ RD_API void rd_set_scissor(int enabled, const uint16_t rectangle[4]);
 RD_API void rd_post(uint32_t step, rd_target target);
 
 /* the pipeline's state */
-RD_API void rd_set_program(rd_program program);
+RD_API void rd_set_vertex_program(rd_vertex_program program);
+RD_API void rd_set_pixel_program(rd_pixel_program program);
+/* one of the pixel program's words (0 to RD_PIXEL_WORDS - 1, the Xbox's
+pixel shader render state) written after it was set: until it is set again */
+RD_API void rd_set_pixel_word(uint32_t word, uint32_t value);
 RD_API void rd_set_layout(rd_layout layout);
 RD_API void rd_set_blend(int enabled, uint32_t source, uint32_t destination, uint32_t operation);
 RD_API void rd_set_alpha_blend(uint32_t source, uint32_t destination, uint32_t operation);
@@ -741,6 +945,13 @@ RD_API void rd_set_cull(uint32_t cull, uint32_t front_face);
 RD_API void rd_set_fill(uint32_t fill);
 RD_API void rd_set_line_width(float width);
 RD_API void rd_set_alpha_to_coverage(int enabled);
+/* the pixel variant's state (and the reference, which goes with each draw) */
+RD_API void rd_set_alpha_test(int enabled, uint32_t compare, uint32_t reference);
+RD_API void rd_set_fog(int enabled, uint32_t mode, uint32_t color, float start, float end, float density);
+/* the pixel shader's texture modes, dot mapping and input textures (the
+Xbox's D3DRS_PSTEXTUREMODES, PSDOTMAPPING, PSINPUTTEXTURE) */
+RD_API void rd_set_pixel_modes(uint32_t texture_modes, uint32_t dot_mapping, uint32_t input_texture);
+RD_API void rd_set_texture_stage(uint32_t stage, const struct rd_texture_stage *texture_stage);
 
 /* what goes with each draw */
 RD_API void rd_set_stencil_reference(uint32_t reference);
@@ -748,21 +959,20 @@ RD_API void rd_set_blend_constant(uint32_t argb);
 /* the game's D3DRS_ZBIAS converted: in the depth buffer's units of 2^-24,
 and per unit of slope */
 RD_API void rd_set_depth_bias_amounts(float constant, float slope);
-RD_API void rd_set_alpha_test(int enabled, uint32_t compare, uint32_t reference);
-RD_API void rd_set_fog(int enabled, uint32_t color);
 RD_API void rd_set_texture_factor(uint32_t argb);
 /* the combiners' constants as ARGB words: a stage's two (stage 0 to 7), and
 the final combiner's */
 RD_API void rd_set_pixel_constants(uint32_t stage, uint32_t constant0, uint32_t constant1);
 RD_API void rd_set_final_constants(uint32_t constant0, uint32_t constant1);
-/* the pixel shader's texture modes, dot mapping and input textures (the
-Xbox's D3DRS_PSTEXTUREMODES, PSDOTMAPPING, PSINPUTTEXTURE) */
-RD_API void rd_set_pixel_modes(uint32_t texture_modes, uint32_t dot_mapping, uint32_t input_texture);
 RD_API void rd_set_sampler(uint32_t stage, const struct rd_sampler *sampler);
-RD_API void rd_set_texture_stage(uint32_t stage, const struct rd_texture_stage *texture_stage);
 /* vectors of four floats from register first: -96 to 95, as the Xbox's
 192-constant mode numbers them */
 RD_API void rd_set_constants(int32_t first, const float *vectors, uint32_t count);
+/* the value a register no stream feeds reads in every vertex (the game's
+SetVertexData outside Begin and End) */
+RD_API void rd_set_vertex_attribute(uint32_t reg, const float value[4]);
+/* at most RD_VERTEX_STREAMS; a backend that records draws takes
+RD_RECORD_STREAMS */
 RD_API void rd_set_streams(const struct rd_stream *streams, uint32_t count);
 /* a buffer of 16-bit indices (or RD_FRAME_MEMORY), where, in which byte order */
 RD_API void rd_set_indices(rd_buffer buffer, uint32_t offset, uint32_t byte_order);
@@ -772,8 +982,9 @@ RD_API void rd_draw(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_c
 RD_API void rd_draw_indexed(uint32_t primitive, uint32_t first_index, uint32_t index_count, uint32_t base_vertex);
 
 /* a pipeline made now, unseen, if this backend makes them (the loading
-screen's warm-up); nothing on one that doesn't */
-RD_API void rd_pipeline_prepare(const struct rd_pipeline_key *key);
+screen's warm-up), with the pixel variant its key names; nothing on one that
+doesn't */
+RD_API void rd_pipeline_prepare(const struct rd_pipeline_key *key, const struct rd_pixel_variant *variant);
 
 /* visibility tests: a test's draws are counted into its slot, read a frame or
 more later, never waited for */
@@ -792,6 +1003,9 @@ RD_API int rd_timer_result(uint32_t slot, uint32_t *microseconds);
 PIX); nothing elsewhere */
 RD_API void rd_marker_push(const char *name);
 RD_API void rd_marker_pop(void);
+
+/* (a later minor version's calls go here, each inside
+#if RD_BACKEND_MINOR >= its minor) */
 
 #ifdef RD_BACKEND_HEADER
 #include RD_BACKEND_HEADER

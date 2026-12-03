@@ -2,18 +2,19 @@
 CONTRACT.C
 
 render_device.h's contract, the same on every target a backend is built for
-(tools/test_render_device.py builds this for several):
+(tools/test_render_device.py builds this for several; made by
+tools/tests/render_device/make_contract.py from the header, then kept):
 
-- the layouts: a record or key a backend writes on one is read alike on
-  another, and a list of pipeline keys names the same fields everywhere;
-- the values of every list and constant: a backend's tables stay right, and
+- the layouts of every structure without pointers: a record, key or
+  description a backend writes on one target is read alike on another;
+  those that hold pointers (rd_texture_source, rd_vertex_program_source,
+  rd_ring_space: never recorded) differ between 32- and 64-bit targets, and
+  only their fields before the first pointer are pinned;
+- the value of every list and constant: a backend's tables stay right, and
   a value moved is a major version (RD_INTERFACE_MAJOR);
-- every call, so that a backend missing one, or defining one in another
-  form, fails here (the test checks that every declared call is used).
-
-The descriptions that hold pointers (rd_texture_source, rd_program_source,
-rd_ring_space) differ in size between 32- and 64-bit targets: never
-recorded, only their fields before the pointers are pinned.
+- every call (calls.inc), so that a backend missing one, or defining one in
+  another form, fails here (the test also checks every declared call is
+  used).
 */
 
 #include <stddef.h>
@@ -38,60 +39,198 @@ RD_CHECK(RD_INTERFACE_MINOR == 0, "the minor version this contract is for");
 RD_LAYOUT_SIZE(rd_buffer, 4);
 RD_LAYOUT_SIZE(rd_texture, 4);
 RD_LAYOUT_SIZE(rd_target, 4);
-RD_LAYOUT_SIZE(rd_program, 4);
+RD_LAYOUT_SIZE(rd_vertex_program, 4);
+RD_LAYOUT_SIZE(rd_pixel_program, 4);
 RD_LAYOUT_SIZE(rd_pipeline, 4);
 RD_LAYOUT_SIZE(rd_layout, 4);
 
 RD_LAYOUT_SIZE(struct rd_capabilities, 28);
+RD_AT(struct rd_capabilities, size, 0);
+RD_AT(struct rd_capabilities, flags, 4);
+RD_AT(struct rd_capabilities, maximum_samples, 8);
+RD_AT(struct rd_capabilities, maximum_color_targets, 12);
+RD_AT(struct rd_capabilities, maximum_texture_size, 16);
+RD_AT(struct rd_capabilities, query_slots, 20);
 RD_AT(struct rd_capabilities, frame_memory, 24);
-
 RD_LAYOUT_SIZE(struct rd_vertex_element, 8);
+RD_AT(struct rd_vertex_element, reg, 0);
+RD_AT(struct rd_vertex_element, stream, 1);
+RD_AT(struct rd_vertex_element, format, 2);
 RD_AT(struct rd_vertex_element, offset, 4);
 RD_LAYOUT_SIZE(struct rd_stream, 12);
+RD_AT(struct rd_stream, buffer, 0);
+RD_AT(struct rd_stream, offset, 4);
 RD_AT(struct rd_stream, stride, 8);
 RD_AT(struct rd_stream, byte_order, 10);
-
+RD_AT(struct rd_texture_source, size, 0);
 RD_AT(struct rd_texture_source, format, 4);
+RD_AT(struct rd_texture_source, layout, 8);
+RD_AT(struct rd_texture_source, kind, 12);
+RD_AT(struct rd_texture_source, width, 16);
+RD_AT(struct rd_texture_source, height, 20);
+RD_AT(struct rd_texture_source, depth, 24);
+RD_AT(struct rd_texture_source, levels, 28);
 RD_AT(struct rd_texture_source, pitch, 32);
-RD_LAYOUT_SIZE(struct rd_target_description, 24);
-RD_LAYOUT_SIZE(struct rd_pass_description, 48);
+RD_LAYOUT_SIZE(struct rd_target_description, 28);
+RD_AT(struct rd_target_description, size, 0);
+RD_AT(struct rd_target_description, format, 4);
+RD_AT(struct rd_target_description, width, 8);
+RD_AT(struct rd_target_description, height, 12);
+RD_AT(struct rd_target_description, samples, 16);
+RD_AT(struct rd_target_description, flags, 20);
+RD_AT(struct rd_target_description, levels, 24);
+RD_LAYOUT_SIZE(struct rd_pass_description, 56);
+RD_AT(struct rd_pass_description, size, 0);
+RD_AT(struct rd_pass_description, color, 4);
 RD_AT(struct rd_pass_description, depth, 20);
-RD_AT(struct rd_pass_description, color_load, 24);
-RD_AT(struct rd_pass_description, depth_load, 32);
-RD_AT(struct rd_pass_description, clear_color, 36);
-RD_AT(struct rd_program_source, vertex_words, sizeof(void *) == 8 ? 8 : 4);
-
-RD_LAYOUT_SIZE(struct rd_pipeline_key, 40);
-RD_AT(struct rd_pipeline_key, layout, 4);
-RD_AT(struct rd_pipeline_key, primitive, 8);
-RD_AT(struct rd_pipeline_key, blend_source, 12);
-RD_AT(struct rd_pipeline_key, line_width, 15);
-RD_AT(struct rd_pipeline_key, alpha_source, 16);
-RD_AT(struct rd_pipeline_key, front_face, 19);
-RD_AT(struct rd_pipeline_key, depth_compare, 20);
-RD_AT(struct rd_pipeline_key, stencil_operations, 24);
-RD_AT(struct rd_pipeline_key, back_stencil_compare, 30);
-RD_AT(struct rd_pipeline_key, color_format, 32);
-RD_AT(struct rd_pipeline_key, depth_format, 36);
-RD_AT(struct rd_pipeline_key, color_count, 38);
-
-RD_LAYOUT_SIZE(struct rd_sampler, 24);
-RD_AT(struct rd_sampler, border, 12);
-RD_AT(struct rd_sampler, top_level, 20);
-RD_LAYOUT_SIZE(struct rd_texture_stage, 44);
-
-RD_LAYOUT_SIZE(struct rd_draw_record, 252);
+RD_AT(struct rd_pass_description, color_level, 24);
+RD_AT(struct rd_pass_description, depth_level, 28);
+RD_AT(struct rd_pass_description, color_load, 32);
+RD_AT(struct rd_pass_description, color_store, 36);
+RD_AT(struct rd_pass_description, depth_load, 40);
+RD_AT(struct rd_pass_description, depth_store, 41);
+RD_AT(struct rd_pass_description, clear_color, 44);
+RD_AT(struct rd_pass_description, clear_depth, 48);
+RD_AT(struct rd_pass_description, clear_stencil, 52);
+RD_LAYOUT_SIZE(struct rd_resolve, 40);
+RD_AT(struct rd_resolve, size, 0);
+RD_AT(struct rd_resolve, rectangle, 4);
+RD_AT(struct rd_resolve, at, 12);
+RD_AT(struct rd_resolve, texture, 16);
+RD_AT(struct rd_resolve, level, 20);
+RD_AT(struct rd_resolve, clear_flags, 24);
+RD_AT(struct rd_resolve, clear_color, 28);
+RD_AT(struct rd_resolve, clear_depth, 32);
+RD_AT(struct rd_resolve, clear_stencil, 36);
+RD_AT(struct rd_vertex_program_source, size, 0);
+RD_LAYOUT_SIZE(struct rd_pixel_variant, 332);
+RD_AT(struct rd_pixel_variant, size, 0);
+RD_AT(struct rd_pixel_variant, alpha_test, 4);
+RD_AT(struct rd_pixel_variant, alpha_compare, 8);
+RD_AT(struct rd_pixel_variant, fog, 12);
+RD_AT(struct rd_pixel_variant, fog_mode, 16);
+RD_AT(struct rd_pixel_variant, alpha_kill, 20);
+RD_AT(struct rd_pixel_variant, color_sign, 36);
+RD_AT(struct rd_pixel_variant, texture_coordinate_index, 52);
+RD_AT(struct rd_pixel_variant, color_key_operation, 68);
+RD_AT(struct rd_pixel_variant, texture_modes, 84);
+RD_AT(struct rd_pixel_variant, dot_mapping, 88);
+RD_AT(struct rd_pixel_variant, input_texture, 92);
+RD_AT(struct rd_pixel_variant, word_mask, 96);
+RD_AT(struct rd_pixel_variant, words, 104);
+RD_LAYOUT_SIZE(struct rd_pipeline_key, 52);
+RD_AT(struct rd_pipeline_key, vertex_program, 0);
+RD_AT(struct rd_pipeline_key, pixel_program, 4);
+RD_AT(struct rd_pipeline_key, pixel_variant, 8);
+RD_AT(struct rd_pipeline_key, layout, 12);
+RD_AT(struct rd_pipeline_key, primitive, 16);
+RD_AT(struct rd_pipeline_key, cull, 17);
+RD_AT(struct rd_pipeline_key, color_write, 18);
+RD_AT(struct rd_pipeline_key, flags, 19);
+RD_AT(struct rd_pipeline_key, blend_source, 20);
+RD_AT(struct rd_pipeline_key, blend_destination, 21);
+RD_AT(struct rd_pipeline_key, blend_operation, 22);
+RD_AT(struct rd_pipeline_key, line_width, 23);
+RD_AT(struct rd_pipeline_key, alpha_source, 24);
+RD_AT(struct rd_pipeline_key, alpha_destination, 25);
+RD_AT(struct rd_pipeline_key, alpha_operation, 26);
+RD_AT(struct rd_pipeline_key, front_face, 27);
+RD_AT(struct rd_pipeline_key, depth_compare, 28);
+RD_AT(struct rd_pipeline_key, stencil_compare, 29);
+RD_AT(struct rd_pipeline_key, stencil_read_mask, 30);
+RD_AT(struct rd_pipeline_key, stencil_write_mask, 31);
+RD_AT(struct rd_pipeline_key, stencil_operations, 32);
+RD_AT(struct rd_pipeline_key, back_stencil_compare, 38);
+RD_AT(struct rd_pipeline_key, more_flags, 39);
+RD_AT(struct rd_pipeline_key, color_format, 40);
+RD_AT(struct rd_pipeline_key, depth_format, 44);
+RD_AT(struct rd_pipeline_key, samples, 45);
+RD_AT(struct rd_pipeline_key, color_count, 46);
+RD_LAYOUT_SIZE(struct rd_sampler, 28);
+RD_AT(struct rd_sampler, size, 0);
+RD_AT(struct rd_sampler, texture, 4);
+RD_AT(struct rd_sampler, address, 8);
+RD_AT(struct rd_sampler, magnify, 11);
+RD_AT(struct rd_sampler, minify, 12);
+RD_AT(struct rd_sampler, mip, 13);
+RD_AT(struct rd_sampler, anisotropy, 14);
+RD_AT(struct rd_sampler, border, 16);
+RD_AT(struct rd_sampler, lod_bias, 20);
+RD_AT(struct rd_sampler, top_level, 24);
+RD_LAYOUT_SIZE(struct rd_texture_stage, 48);
+RD_AT(struct rd_texture_stage, size, 0);
+RD_AT(struct rd_texture_stage, alpha_kill, 4);
+RD_AT(struct rd_texture_stage, color_key_operation, 8);
+RD_AT(struct rd_texture_stage, color_key_color, 12);
+RD_AT(struct rd_texture_stage, color_sign, 16);
+RD_AT(struct rd_texture_stage, texture_coordinate_index, 20);
+RD_AT(struct rd_texture_stage, bump_matrix, 24);
+RD_AT(struct rd_texture_stage, bump_scale, 40);
+RD_AT(struct rd_texture_stage, bump_offset, 44);
+RD_LAYOUT_SIZE(struct rd_command, 8);
+RD_AT(struct rd_command, kind, 0);
+RD_AT(struct rd_command, index, 4);
+RD_LAYOUT_SIZE(struct rd_clear_record, 32);
+RD_AT(struct rd_clear_record, flags, 0);
+RD_AT(struct rd_clear_record, color, 4);
+RD_AT(struct rd_clear_record, stencil, 8);
+RD_AT(struct rd_clear_record, depth, 12);
+RD_AT(struct rd_clear_record, rectangles_offset, 16);
+RD_AT(struct rd_clear_record, rectangle_count, 20);
+RD_AT(struct rd_clear_record, viewport, 24);
+RD_LAYOUT_SIZE(struct rd_resolve_record, 44);
+RD_AT(struct rd_resolve_record, target, 0);
+RD_AT(struct rd_resolve_record, resolve, 4);
+RD_LAYOUT_SIZE(struct rd_copy_record, 20);
+RD_AT(struct rd_copy_record, from, 0);
+RD_AT(struct rd_copy_record, to, 4);
+RD_AT(struct rd_copy_record, rectangle, 8);
+RD_AT(struct rd_copy_record, at, 16);
+RD_LAYOUT_SIZE(struct rd_post_record, 8);
+RD_AT(struct rd_post_record, step, 0);
+RD_AT(struct rd_post_record, target, 4);
+RD_LAYOUT_SIZE(struct rd_stage_values, 28);
+RD_AT(struct rd_stage_values, bump_matrix, 0);
+RD_AT(struct rd_stage_values, bump_scale, 16);
+RD_AT(struct rd_stage_values, bump_offset, 20);
+RD_AT(struct rd_stage_values, color_key_color, 24);
+RD_LAYOUT_SIZE(struct rd_draw_record, 292);
+RD_AT(struct rd_draw_record, pipeline, 0);
 RD_AT(struct rd_draw_record, indices, 4);
+RD_AT(struct rd_draw_record, indices_offset, 8);
+RD_AT(struct rd_draw_record, index_count, 12);
+RD_AT(struct rd_draw_record, first_vertex, 16);
+RD_AT(struct rd_draw_record, vertex_count, 20);
+RD_AT(struct rd_draw_record, base_vertex, 24);
+RD_AT(struct rd_draw_record, vertex_constants_offset, 28);
+RD_AT(struct rd_draw_record, vertex_constants_count, 32);
 RD_AT(struct rd_draw_record, first_vertex_constant, 36);
-RD_AT(struct rd_draw_record, stencil_reference, 48);
-RD_AT(struct rd_draw_record, depth_bias, 68);
-RD_AT(struct rd_draw_record, viewport, 76);
-RD_AT(struct rd_draw_record, depth_range, 92);
-RD_AT(struct rd_draw_record, pass, 100);
-RD_AT(struct rd_draw_record, query_slot, 102);
-RD_AT(struct rd_draw_record, stream_count, 104);
-RD_AT(struct rd_draw_record, streams, 108);
-RD_AT(struct rd_draw_record, samplers, 156);
+RD_AT(struct rd_draw_record, pixel_constants_offset, 40);
+RD_AT(struct rd_draw_record, pixel_constants_count, 44);
+RD_AT(struct rd_draw_record, attributes_offset, 48);
+RD_AT(struct rd_draw_record, attribute_mask, 52);
+RD_AT(struct rd_draw_record, pass, 54);
+RD_AT(struct rd_draw_record, stencil_reference, 56);
+RD_AT(struct rd_draw_record, blend_constant, 60);
+RD_AT(struct rd_draw_record, alpha_reference, 64);
+RD_AT(struct rd_draw_record, fog_color, 68);
+RD_AT(struct rd_draw_record, texture_factor, 72);
+RD_AT(struct rd_draw_record, fog_start, 76);
+RD_AT(struct rd_draw_record, fog_end, 80);
+RD_AT(struct rd_draw_record, fog_density, 84);
+RD_AT(struct rd_draw_record, depth_bias, 88);
+RD_AT(struct rd_draw_record, slope_bias, 92);
+RD_AT(struct rd_draw_record, viewport, 96);
+RD_AT(struct rd_draw_record, scissor, 104);
+RD_AT(struct rd_draw_record, depth_range, 112);
+RD_AT(struct rd_draw_record, query_slot, 120);
+RD_AT(struct rd_draw_record, stream_count, 122);
+RD_AT(struct rd_draw_record, sampler_count, 123);
+RD_AT(struct rd_draw_record, index_byte_order, 124);
+RD_AT(struct rd_draw_record, scissor_enabled, 125);
+RD_AT(struct rd_draw_record, stage_values_offset, 128);
+RD_AT(struct rd_draw_record, streams, 132);
+RD_AT(struct rd_draw_record, samplers, 180);
 
 /* ---------- values (every list's, and the constants') */
 
@@ -101,6 +240,8 @@ RD_VALUE(_rd_capability_wide_targets_bit, 1 << 2);
 RD_VALUE(_rd_capability_timers_bit, 1 << 3);
 RD_VALUE(_rd_capability_compute_bit, 1 << 4);
 RD_VALUE(_rd_capability_bc7_bit, 1 << 5);
+RD_VALUE(_rd_capability_xbox_target_formats_bit, 1 << 6);
+RD_VALUE(_rd_capability_records_bit, 1 << 7);
 RD_VALUE(_rd_buffer_static, 0);
 RD_VALUE(_rd_buffer_ring, 1);
 RD_VALUE(NUMBER_OF_RD_BUFFER_KINDS, 2);
@@ -136,9 +277,12 @@ RD_VALUE(_rd_target_none, 0);
 RD_VALUE(_rd_target_argb8, 1);
 RD_VALUE(_rd_target_rgba16f, 2);
 RD_VALUE(_rd_target_depth24_stencil8, 3);
-RD_VALUE(NUMBER_OF_RD_TARGET_FORMATS, 4);
+RD_VALUE(_rd_target_r5g6b5, 4);
+RD_VALUE(_rd_target_depth24f_stencil8, 5);
+RD_VALUE(NUMBER_OF_RD_TARGET_FORMATS, 6);
 RD_VALUE(_rd_target_readable_bit, 1 << 0);
 RD_VALUE(_rd_target_shown_bit, 1 << 1);
+RD_VALUE(_rd_target_linear_bit, 1 << 2);
 RD_VALUE(_rd_load_keep, 0);
 RD_VALUE(_rd_load_clear, 1);
 RD_VALUE(_rd_load_any, 2);
@@ -189,6 +333,10 @@ RD_VALUE(_rd_cull_counterclockwise, 0x901);
 RD_VALUE(_rd_fill_point, 0x1b00);
 RD_VALUE(_rd_fill_wireframe, 0x1b01);
 RD_VALUE(_rd_fill_solid, 0x1b02);
+RD_VALUE(_rd_fog_none, 0);
+RD_VALUE(_rd_fog_exponential, 1);
+RD_VALUE(_rd_fog_exponential_squared, 2);
+RD_VALUE(_rd_fog_linear, 3);
 RD_VALUE(_rd_primitive_points, 1);
 RD_VALUE(_rd_primitive_lines, 2);
 RD_VALUE(_rd_primitive_line_strip, 4);
@@ -204,6 +352,20 @@ RD_VALUE(_rd_pipeline_two_sided_stencil_bit, 1 << 4);
 RD_VALUE(_rd_pipeline_wireframe_bit, 1 << 5);
 RD_VALUE(_rd_pipeline_alpha_to_coverage_bit, 1 << 6);
 RD_VALUE(_rd_pipeline_depth_bias_bit, 1 << 7);
+RD_VALUE(_rd_command_pass_begin, 0);
+RD_VALUE(_rd_command_pass_end, 1);
+RD_VALUE(_rd_command_clear, 2);
+RD_VALUE(_rd_command_resolve, 3);
+RD_VALUE(_rd_command_copy, 4);
+RD_VALUE(_rd_command_query_begin, 5);
+RD_VALUE(_rd_command_query_end, 6);
+RD_VALUE(_rd_command_timer_begin, 7);
+RD_VALUE(_rd_command_timer_end, 8);
+RD_VALUE(_rd_command_post, 9);
+RD_VALUE(_rd_command_marker_push, 10);
+RD_VALUE(_rd_command_marker_pop, 11);
+RD_VALUE(_rd_command_draw, 12);
+RD_VALUE(NUMBER_OF_RD_COMMANDS, 13);
 RD_VALUE(_rd_post_view_done, 0);
 RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
@@ -213,16 +375,24 @@ RD_VALUE(RD_INTERFACE_MINOR, 0);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
+RD_VALUE(RD_NO_OFFSET, 0xffffffffu);
 RD_VALUE(RD_VERTEX_STREAMS, 16);
 RD_VALUE(RD_VERTEX_REGISTERS, 16);
+RD_VALUE(RD_PALETTE_LEVEL, 0xffffffffu);
 RD_VALUE(RD_COLOR_TARGETS, 4);
+RD_VALUE(RD_PIXEL_WORDS, 57);
 RD_VALUE(RD_WRITE_ALL, 0xf);
 RD_VALUE(RD_TEXTURE_STAGES, 4);
 RD_VALUE(RD_RECORD_STREAMS, 4);
 
-/* (each code fits the byte a key keeps it in, and the setters' values give
-the codes the key's comments promise) */
-RD_CHECK(NUMBER_OF_RD_TARGET_FORMATS <= 256 && NUMBER_OF_RD_VERTEX_FORMATS <= 256, "a list past a byte");
+/* ---------- a later minor version's call, as the header adds one: declared
+only for a backend that implements it, so an older backend builds without
+a warning (tools/test_render_device.py builds this with GCC's
+-Wunused-function as an error) */
+
+#if RD_BACKEND_MINOR >= RD_INTERFACE_MINOR + 1
+RD_API void rd_contract_later_call(void);
+#endif
 
 /* ---------- every call */
 
@@ -231,20 +401,24 @@ void rd_contract_calls(void)
 {
 	struct rd_capabilities capabilities = { RD_SIZE(struct rd_capabilities) };
 	struct rd_pipeline_key key;
-	struct rd_sampler sampler = { { 0 } };
-	struct rd_texture_stage texture_stage = { 0 };
+	struct rd_pixel_variant variant = { RD_SIZE(struct rd_pixel_variant) };
+	struct rd_sampler sampler = { RD_SIZE(struct rd_sampler) };
+	struct rd_texture_stage texture_stage = { RD_SIZE(struct rd_texture_stage) };
 	struct rd_stream stream = { { RD_FRAME_MEMORY }, 0, 32, RD_LITTLE_ENDIAN, 0 };
 	struct rd_ring_space space;
 	struct rd_vertex_element element = { 0, 0, _rd_vertex_float3, 0, 0, 0 };
 	struct rd_texture_source texture_source = { RD_SIZE(struct rd_texture_source) };
 	struct rd_target_description target_description = { RD_SIZE(struct rd_target_description), _rd_target_argb8,
-		640, 480, 1, 0 };
+		640, 480, 1, 0, 1 };
 	struct rd_pass_description pass = { RD_SIZE(struct rd_pass_description) };
-	struct rd_program_source program_source = { RD_SIZE(struct rd_program_source) };
+	struct rd_resolve resolve = { RD_SIZE(struct rd_resolve) };
+	struct rd_vertex_program_source vertex_source = { RD_SIZE(struct rd_vertex_program_source) };
+	uint32_t pixel_words[RD_PIXEL_WORDS] = { 0 };
 	rd_buffer buffer;
 	rd_target target;
 	rd_texture texture;
-	rd_program program;
+	rd_vertex_program vertex_program;
+	rd_pixel_program pixel_program;
 	uint16_t rectangle[4] = { 0, 0, 640, 480 }, at[2] = { 0, 0 };
 	uint32_t offset, samples, microseconds, pixels[4];
 	float vector[4] = { 0 };
@@ -257,6 +431,7 @@ void rd_contract_calls(void)
 	key.stencil_operations[0] = rd_stencil_code(_rd_stencil_keep);
 	key.cull = rd_cull_code(_rd_cull_clockwise);
 	key.primitive = rd_primitive_code(_rd_primitive_triangles);
+	key.pixel_variant = rd_pixel_variant_hash(&variant);
 	rd_frame_begin();
 	(void)rd_frame_alloc(16, &offset);
 	buffer = rd_buffer_make(_rd_buffer_ring, _rd_buffer_vertices, 64, NULL);
@@ -266,14 +441,17 @@ void rd_contract_calls(void)
 	texture_source.format = 14;
 	texture_source.layout = _rd_texture_swizzled_bit | _rd_texture_little_endian_bit;
 	texture = rd_texture_register(&texture_source);
-	rd_texture_written(texture, 0, 0, 0);
+	rd_texture_written(texture, RD_PALETTE_LEVEL, 0, 0);
 	target = rd_target_make(&target_description);
 	(void)rd_target_texture(target);
-	rd_target_resolve(target, rectangle);
+	resolve.texture = texture;
+	resolve.clear_flags = 1;
+	rd_target_resolve(target, &resolve);
 	rd_target_copy(target, target, rectangle, at);
 	rd_target_read(target, rectangle, 0);
 	(void)rd_target_read_result(0, pixels, sizeof(pixels));
-	program = rd_program_make(&program_source);
+	vertex_program = rd_vertex_program_make(&vertex_source);
+	pixel_program = rd_pixel_program_make(pixel_words);
 	pass.color[0] = target;
 	pass.color_load[0] = _rd_load_clear;
 	pass.depth_store = _rd_store_discard;
@@ -281,7 +459,9 @@ void rd_contract_calls(void)
 	rd_clear(1, rectangle, 1, 0, 1.0f, 0);
 	rd_set_viewport(0, 0, 640, 480, 0.0f, 1.0f);
 	rd_set_scissor(0, rectangle);
-	rd_set_program(program);
+	rd_set_vertex_program(vertex_program);
+	rd_set_pixel_program(pixel_program);
+	rd_set_pixel_word(0, 0);
 	rd_set_layout(key.layout);
 	rd_set_blend(1, _rd_blend_source_alpha, _rd_blend_inverse_source_alpha, _rd_blend_add);
 	rd_set_alpha_blend(_rd_blend_one, _rd_blend_zero, _rd_blend_add);
@@ -294,19 +474,20 @@ void rd_contract_calls(void)
 	rd_set_fill(_rd_fill_solid);
 	rd_set_line_width(1.0f);
 	rd_set_alpha_to_coverage(0);
+	rd_set_alpha_test(1, _rd_compare_greater, 0x7f);
+	rd_set_fog(0, _rd_fog_linear, 0, 0.0f, 1.0f, 0.0f);
+	rd_set_pixel_modes(0, 0, 0);
+	rd_set_texture_stage(0, &texture_stage);
 	rd_set_stencil_reference(0);
 	rd_set_blend_constant(0);
 	rd_set_depth_bias_amounts(0.0f, 0.0f);
-	rd_set_alpha_test(1, _rd_compare_greater, 0x7f);
-	rd_set_fog(0, 0);
 	rd_set_texture_factor(0);
 	rd_set_pixel_constants(0, 0, 0);
 	rd_set_final_constants(0, 0);
-	rd_set_pixel_modes(0, 0, 0);
 	sampler.texture = texture;
 	rd_set_sampler(0, &sampler);
-	rd_set_texture_stage(0, &texture_stage);
 	rd_set_constants(-96, vector, 1);
+	rd_set_vertex_attribute(3, vector);
 	rd_set_streams(&stream, 1);
 	rd_set_indices(buffer, 0, RD_LITTLE_ENDIAN);
 	rd_marker_push("contract");
@@ -320,10 +501,11 @@ void rd_contract_calls(void)
 	(void)rd_query_result(0, &samples);
 	(void)rd_timer_result(0, &microseconds);
 	rd_post(_rd_post_view_done, target);
-	rd_pipeline_prepare(&key);
+	rd_pipeline_prepare(&key, &variant);
 	rd_pass_end();
 	rd_frame_end(target, _rd_output_sdr);
-	rd_program_free(program);
+	rd_vertex_program_free(vertex_program);
+	rd_pixel_program_free(pixel_program);
 	rd_buffer_free(buffer);
 	rd_texture_free(texture);
 	rd_target_free(target);
