@@ -27,8 +27,8 @@ struct network_game;
 /* a session is under way (connecting, loading or in the game): the game's
 own network client is not used meanwhile */
 boolean ce_session_active(void);
-/* the session's game (its settings as our network game), while the game is
-up; else NULL */
+/* the session's game (its settings as our network game), from the start
+of its map's load until the game ends; else NULL */
 struct network_game *ce_session_game(void);
 /* the console's ce_connect <address>[:port] (port 2302 if none) */
 void ce_session_console(char const *arguments);
