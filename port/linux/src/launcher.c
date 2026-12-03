@@ -344,7 +344,9 @@ static struct
 	int shown;
 	int open_on_maps;
 	int done;
-	/* the player pressed something here (closing_from_setup) */
+	/* the player did something here that changed what it shows: focus
+	moved, a screen or dialog opened, a setting changed (closing_from_setup;
+	a quit or a stray click is not that, used_check) */
 	int used;
 
 	/* the first start: the game folder, which may change ("I already have a
@@ -3504,13 +3506,53 @@ static void dialog_input(int button)
 	}
 }
 
+static void input_taken(int button);
+
+/* what the screen shows, before an input: used_check compares it after */
+struct used_state
+{
+	int screen, section, in_panel, selected, dialog;
+	unsigned long changes;
+};
+
+static void used_state_read(struct used_state *state)
+{
+	/* (padding included: used_check compares the whole struct) */
+	memset(state, 0, sizeof(*state));
+	state->screen = launcher.screen;
+	state->section = launcher.section;
+	state->in_panel = launcher.in_panel;
+	state->selected = launcher.selected;
+	state->dialog = launcher.dialog;
+	state->changes = config_changes();
+}
+
+static void used_check(const struct used_state *before)
+{
+	struct used_state after;
+
+	used_state_read(&after);
+	if (memcmp(before, &after, sizeof(after)) != 0)
+		launcher.used = 1;
+}
+
 static void input(int button)
 {
-	const struct row *row;
+	struct used_state before;
 
 	if (button == _button_none)
 		return;
-	launcher.used = 1;
+	used_state_read(&before);
+	input_taken(button);
+	/* (B, Escape and a right click only go back: what a player facing a
+	window with no picture presses to get out, #1046) */
+	if (button != _button_b)
+		used_check(&before);
+}
+
+static void input_taken(int button)
+{
+	const struct row *row;
 	if (launcher.dialog)
 	{
 		dialog_input(button);
@@ -3888,9 +3930,14 @@ static void events(void)
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 			platform_input_scheme_used(NULL);
-			launcher.used = 1;
 			if (event.button.button == SDL_BUTTON_LEFT)
+			{
+				struct used_state before;
+
+				used_state_read(&before);
 				point_at(event.button.x, event.button.y, 1);
+				used_check(&before);
+			}
 			else if (event.button.button == SDL_BUTTON_RIGHT)
 				input(_button_b);
 			break;

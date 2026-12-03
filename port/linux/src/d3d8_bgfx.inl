@@ -6411,6 +6411,11 @@ static BOOL bg_hdr10(void)
 
 static void bg_swap_chain_made(void);
 static BOOL bg_swap_chain_flip(int width, int height, BOOL hdr10);
+static double bg_seconds_now(void);
+/* when the game last asked for a swap chain: the ones bgfx makes by itself
+just after, as a window is resized, are not counted against the start
+(bg_swap_chain_check) */
+static double bg_asked_at;
 
 static void bg_window_update(void)
 {
@@ -6488,6 +6493,7 @@ static void bg_window_update(void)
 #endif
 		bgfx_reset((uint32_t)flags, &swap_chain);
 		bg.swap_chains_asked++;
+		bg_asked_at = bg_seconds_now();
 		bg_swap_chain_made();
 	}
 	bg.swap_hdr10 = hdr10;
@@ -7774,16 +7780,16 @@ static void bg_callback_screen_shot(bgfx_callback_interface_t *self, const char 
 Each start of a bgfx backend other than Metal (Vulkan; Direct3D 11 and 12 on
 Windows; bgfx's OpenGL) is made with a note in the save root
 (bgfx-<word>.starting) that the game takes away once its first map (the
-main menu's, or the one a command line starts on) has drawn BG_START_FRAMES
-steady frames: frames in a row with no swap chain made again in between
-(bg_frame_out). The setup screen's frames never count for that. A start the
-player closes before then takes it away too: from the game, once
-BG_START_FRAMES steady frames of its own have gone out, a loading screen's,
-the intro's (xgpu_bgfx_closing, game issue #1970); from the setup screen,
-once the player has used it and it has drawn as many (xgpu_bgfx_setup_closing,
-#2323); and the setup screen's own restart (xgpu_bgfx_start_note_clear,
-#1665). A start that never showed a steady picture leaves it whichever way
-it is closed (#1046).
+main menu's, or the one a command line starts on) has drawn steadily:
+BG_START_FRAMES frames in a row over BG_START_SECONDS at least, with no swap
+chain made again in between (bg_frame_out, bg_steady). The setup screen's
+frames never count for that. A start the player closes before then takes
+it away too: from the game, once its own frames have been steady as long, a
+loading screen's, the intro's (xgpu_bgfx_closing, game issue #1970); from
+the setup screen, once the player has used it and it has drawn steadily
+while shown (xgpu_bgfx_setup_closing, #2323); and the setup screen's own
+restart (xgpu_bgfx_start_note_clear, #1665). A start that never showed a
+steady picture leaves it whichever way it is closed (#1046).
 
 A note still there at the next start says the last one crashed, hung or
 looped before it got going: a driver that refused a pipeline, a GPU fault, a
@@ -7792,19 +7798,24 @@ swap chain that never presented (#1046) or that was made again and again
 out, and the start goes on to the next one (bg_initialize: Vulkan, then
 Direct3D 11 on Windows, then bgfx's OpenGL, then the OpenGL path). One in
 the record stays out at later starts too, rather than looping again every
-other start: until the player picks a renderer on the RENDERER row (the
-record holds the display.renderer it was made under, and one made under
-another is dropped), or answers the question the game then asks
-(platform_offer_renderer) with Try again. A backend that gets going is taken
-out of the record.
+other start, and each of those starts asks again whether to try it
+(platform_offer_renderer: Try again). Any write of display.renderer, a pick
+on the RENDERER row of any renderer, OpenGL's included, takes the record
+away (sdl_platform.c, config_renderer_written), and so does a record made
+under another display.renderer than the game has now. A backend that gets
+going is taken out of it.
 
 The note is written before the backend is touched at all, and kept on the
 disk (posix_sync) with the log's lines until BG_START_FRAMES steady frames
-are out (platform_log_durable): a driver that hangs or resets the computer's
+of the game's are out (platform_log_durable): a driver that hangs or resets the computer's
 graphics as it starts leaves both behind it, rather than a restart losing
 them. HALO_BGFX_START_NOTE=off leaves the notes and the record out (a test
 of the renderer that quits early). */
 #define BG_START_FRAMES 60
+#define BG_START_SECONDS 5.0
+/* the swap chains bgfx makes by itself this soon after one the game asked
+for are not counted against the start (bg_swap_chain_check) */
+#define BG_ASKED_GRACE 1.0
 /* the swap chains bgfx may make that the game did not ask for before a
 start's note goes (bg_swap_chain_check) */
 #define BG_START_SWAP_CHAINS 30
@@ -7816,7 +7827,7 @@ as many the start ends (bg_swap_chain_flip) */
 #define BG_FLIP_SECONDS 10.0
 
 const char *platform_save_root(void);
-void platform_offer_renderer(const char *failed_name, const char *failed_word);
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier);
 int posix_sync(int descriptor);
 
 static BOOL bg_start_note_wanted(void)
@@ -8014,33 +8025,61 @@ void xgpu_bgfx_start_note_clear(void)
 			bg_backend_names[backend]);
 }
 
-/* the frames in a row since a swap chain was last made: the game's
+/* a steady stretch: frames in a row since a swap chain was last made, and
+when the stretch began. Steady takes BG_START_FRAMES of them over at least
+BG_START_SECONDS, so that a loop coming back every second or two never
+counts as steady (bg_steady). Three of them: the game's frames
 (bg_frame_out), the game's since its first map loaded, and the setup
-screen's (xgpu_bgfx_launcher_frame) */
-static unsigned long bg_steady_frames, bg_map_steady_frames, bg_setup_steady_frames;
+screen's while its window is shown (xgpu_bgfx_launcher_frame) */
+struct bg_steady_stretch
+{
+	unsigned long frames;
+	double since;
+};
+
+static struct bg_steady_stretch bg_steady_game, bg_steady_map, bg_steady_setup;
+
+static double bg_seconds_now(void)
+{
+	return (double)SDL_GetTicks() / 1000.0;
+}
+
+static void bg_steady_frame(struct bg_steady_stretch *stretch)
+{
+	if (!stretch->frames)
+		stretch->since = bg_seconds_now();
+	if (stretch->frames < ULONG_MAX)
+		stretch->frames++;
+}
+
+static BOOL bg_steady(const struct bg_steady_stretch *stretch)
+{
+	return stretch->frames >= BG_START_FRAMES && bg_seconds_now() - stretch->since >= BG_START_SECONDS;
+}
 
 static void bg_swap_chain_made(void)
 {
-	bg_steady_frames = bg_map_steady_frames = bg_setup_steady_frames = 0;
+	bg_steady_game.frames = bg_steady_map.frames = bg_steady_setup.frames = 0;
 }
 
-/* a start that cannot get going ends here, its note left (written again if
-it went already), so that the next start goes without this backend */
+/* a start that cannot get going ends here, its note left, so that the next
+start goes without this backend. Only while the note is there: a start that
+got going is never ended, the game in it may be a match (the callers give up
+HDR10 then, and log) */
 static void bg_start_end(const char *why)
 {
-	int backend = bg_noted_backend >= 0 ? bg_noted_backend : bg_backend_now();
+	int backend = bg_noted_backend;
 
 	platform_log_durable(TRUE);
 #if !defined(__APPLE__) && !defined(HALO_ANDROID)
-	if (backend >= 0 && bg_start_note_wanted())
+	if (BG_START_NOTED && bg_start_note_wanted())
 	{
-		if (!BG_START_NOTED)
-			bg_start_note(backend);
 		platform_log("bgfx: %s: this start ends, and the next one goes without %s", why, bg_backend_names[backend]);
 		/* (at once: the note stays, and nothing more is asked of the driver) */
 		_Exit(EXIT_FAILURE);
 	}
 #endif
+	(void)backend;
 	{
 		static BOOL said;
 
@@ -8056,9 +8095,10 @@ flashed black until the computer was restarted). bgfx makes the swap chain
 again each time the driver says it is out of date or suboptimal, and nothing
 else ends that. While the start's note is there, the swap chains bgfx made
 past its first that the game did not ask for (bg_window_update's resets) are
-counted. Past BG_START_SWAP_CHAINS an HDR10 one gives way to SDR for the
-start, and an SDR one then ends the start (bg_start_end). Each frame, the
-game's and the setup screen's */
+counted, but for those within BG_ASKED_GRACE of one the game asked for (a
+window being resized makes a few). Past BG_START_SWAP_CHAINS an HDR10 one
+gives way to SDR for the start, and an SDR one then ends the start
+(bg_start_end). Each frame, the game's and the setup screen's */
 extern int bgfx_vk_swapchains_made;
 
 static void bg_swap_chain_check(void)
@@ -8073,9 +8113,12 @@ static void bg_swap_chain_check(void)
 		seen = bgfx_vk_swapchains_made;
 		bg_swap_chain_made();
 	}
-	if (!BG_START_NOTED)
-		return;
 	unasked = bgfx_vk_swapchains_made - 1 - bg.swap_chains_asked - allowed;
+	if (unasked > 0 && (!BG_START_NOTED || bg_seconds_now() - bg_asked_at < BG_ASKED_GRACE))
+	{
+		allowed += unasked;
+		return;
+	}
 	if (unasked <= BG_START_SWAP_CHAINS)
 		return;
 	allowed += unasked;
@@ -8091,29 +8134,32 @@ static void bg_swap_chain_check(void)
 		char why[160];
 
 		snprintf(why, sizeof(why), "Vulkan made the swap chain again %d times that the game did not ask for before "
-			"the first map drew %d steady frames (the driver keeps refusing it)", unasked, BG_START_FRAMES);
+			"the first map drew steadily (the driver keeps refusing it)", unasked);
 		bg_start_end(why);
 	}
 }
 
 /* the game asks for a swap chain (bg_window_update) at the size and format
-it had two before, A to B and back to A: a window or a display going back
-and forth, which shows as the screen flashing black and the window coming
-and going (game issue #2206, where Direct3D 11 did it as Vulkan had: an HDR
-display switching in and out of HDR as the HDR10 swap chain comes and goes
-would). The game asks for each of those swap chains, so
-bg_swap_chain_check never counts them. At BG_FLIPS within BG_FLIP_SECONDS an
-HDR10 swap chain gives way to SDR for the start; at twice as many the start
-ends (bg_start_end). FALSE once HDR10 was given up here (the caller's
-hdr10 is then SDR) */
+it had two before, A to B and back to A: a display going back and forth,
+which shows as the screen flashing black and the window coming and going
+(game issue #2206, where Direct3D 11 did it as Vulkan had: an HDR display
+switching in and out of HDR as the HDR10 swap chain comes and goes would).
+The game asks for each of those swap chains, so bg_swap_chain_check never
+counts them. A change of size alone counts only in a fullscreen window, as
+a player resizing a window may go back and forth. At BG_FLIPS within
+BG_FLIP_SECONDS an HDR10 swap chain gives way to SDR for the start; at twice
+as many, while the start's note is there, the start ends (bg_start_end),
+and after it only the log says so. FALSE once HDR10 was given up here (the
+caller's hdr10 is then SDR) */
 static BOOL bg_swap_chain_flip(int width, int height, BOOL hdr10)
 {
 	static int before[3] = { -1, -1, -1 };
 	static int flips;
 	static double since;
-	double now = (double)SDL_GetTicks() / 1000.0;
+	double now = bg_seconds_now();
 	BOOL flip = width == before[0] && height == before[1] && (int)hdr10 == before[2] &&
-		(width != bg.window_width || height != bg.window_height || hdr10 != bg.swap_hdr10);
+		(width != bg.window_width || height != bg.window_height || hdr10 != bg.swap_hdr10) &&
+		(hdr10 != bg.swap_hdr10 || (SDL_GetWindowFlags(bg.window) & SDL_WINDOW_FULLSCREEN));
 
 	before[0] = bg.window_width;
 	before[1] = bg.window_height;
@@ -8146,27 +8192,26 @@ static BOOL bg_swap_chain_flip(int width, int height, BOOL hdr10)
 	return TRUE;
 }
 
-/* a frame of the game's went out to the window: the note goes at the
-BG_START_FRAMES'th steady one after the first map loaded, and the backend
-leaves the record */
+/* a frame of the game's went out to the window: the note goes once the
+first map has drawn steadily (bg_steady), and the backend leaves the
+record */
 static void bg_frame_out(void)
 {
 	bg_swap_chain_check();
-	if (bg_steady_frames < ULONG_MAX)
-		bg_steady_frames++;
-	if (bg_map_seen && bg_map_steady_frames < ULONG_MAX)
-		bg_map_steady_frames++;
+	bg_steady_frame(&bg_steady_game);
+	if (bg_map_seen)
+		bg_steady_frame(&bg_steady_map);
 #ifdef HALO_ANDROID
 	/* (a driver archive's start got as far as drawing, as d3d8_vk.inl's) */
-	if (bg_vulkan && bg_steady_frames == 30)
+	if (bg_vulkan && bg_steady_game.frames == 30)
 		platform_vk_driver_note_clear();
 #endif
 	if (!BG_START_NOTED)
 		return;
 	/* (frames are going out: the log's lines as before) */
-	if (bg_steady_frames == BG_START_FRAMES)
+	if (bg_steady_game.frames == BG_START_FRAMES)
 		platform_log_durable(FALSE);
-	if (bg_map_steady_frames >= BG_START_FRAMES)
+	if (bg_steady(&bg_steady_map))
 	{
 		int backend = bg_noted_backend;
 
@@ -8176,41 +8221,41 @@ static void bg_frame_out(void)
 }
 
 /* the player closes the game (platform_exit_window_closed: the window's
-close button, Quit, a quit signal read): a start that has drawn
-BG_START_FRAMES steady frames of the game's, before its first map has, was
-not one that didn't get going, and its note goes (game issue #1970). A
-crash, a renderer that hung (the events are read on the thread that
-presents, so one stuck in a frame never reads the close) or a start closed
-sooner still leaves it; the setup screen's close is
+close button, Quit, a quit signal read): a start whose game drew steadily,
+before its first map did, was not one that didn't get going, and its note
+goes (game issue #1970). A crash, a renderer that hung (the events are read
+on the thread that presents, so one stuck in a frame never reads the close)
+or a start closed sooner still leaves it; the setup screen's close is
 xgpu_bgfx_setup_closing's */
 void xgpu_bgfx_closing(void)
 {
 	int backend = bg_noted_backend;
 
-	if (!BG_START_NOTED || !bg_start_note_wanted() || bg_steady_frames < BG_START_FRAMES)
+	if (!BG_START_NOTED || !bg_start_note_wanted() || !bg_steady(&bg_steady_game))
 		return;
 	if (bg_start_note_take_back())
 	{
-		platform_log("bgfx: closed after %s drew %d steady frames, so the next start tries it again",
-			bg_backend_names[backend], BG_START_FRAMES);
+		platform_log("bgfx: closed after %s drew steadily, so the next start tries it again", bg_backend_names[backend]);
 		bg_failed_forget(backend);
 	}
 }
 
 /* the setup screen closes the game (its QUIT, Welcome's QUIT, the window
-closed: launcher.c), used, the player having pressed something on it: a
-start whose setup screen drew BG_START_FRAMES steady frames was seen, and
-moved through, and is not one that didn't get going (game issue #2323: a
-player who sent their logs from it and quit was moved off Vulkan). One the
-player never used, or that never drew steadily, still leaves its note: a
-window that shows no picture is closed that way too (#1046) */
+closed: launcher.c), used: the player did something on it that changed
+what it shows (focus moved, a screen or dialog opened, a setting changed),
+which a quit or a stray click does not. A start whose setup screen drew
+steadily while shown, and was moved through, is not one that didn't get
+going (game issue #2323: a player who sent their logs from it and quit was
+moved off Vulkan). One the player never used, or that never drew steadily,
+still leaves its note: a window that shows no picture is closed that way
+too (#1046) */
 void xgpu_bgfx_setup_closing(int used)
 {
 	int backend = bg_noted_backend;
 
 	if (!BG_START_NOTED || !bg_start_note_wanted())
 		return;
-	if (!used || bg_setup_steady_frames < BG_START_FRAMES)
+	if (!used || !bg_steady(&bg_steady_setup))
 	{
 		platform_log("bgfx: the setup screen closed before it %s, so this %s start's note stays",
 			used ? "drew steadily" : "was used", bg_backend_names[backend]);
@@ -8218,8 +8263,8 @@ void xgpu_bgfx_setup_closing(int used)
 	}
 	if (bg_start_note_take_back())
 	{
-		platform_log("bgfx: the setup screen was used and closed after %s drew %d steady frames, so the next start "
-			"tries it again", bg_backend_names[backend], BG_START_FRAMES);
+		platform_log("bgfx: the setup screen was used and closed after %s drew steadily, so the next start tries it "
+			"again", bg_backend_names[backend]);
 		bg_failed_forget(backend);
 	}
 }
@@ -8235,8 +8280,12 @@ BOOL xgpu_bgfx_launcher_frame(unsigned int color, int x, int y, int width, int h
 		return FALSE;
 	bg_swap_chain_check();
 	bg_window_update();
-	if (bg_setup_steady_frames < ULONG_MAX)
-		bg_setup_steady_frames++;
+	/* (counted while the window is shown: frames a hidden, minimized or
+	covered window takes were never seen) */
+	if (SDL_GetWindowFlags(bg.window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED))
+		bg_steady_setup.frames = 0;
+	else
+		bg_steady_frame(&bg_steady_setup);
 	bgfx_set_view_frame_buffer(0, (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE);
 	bgfx_set_view_rect(0, 0, 0, (uint16_t)bg.window_width, (uint16_t)bg.window_height, 0.0f, 1.0f);
 	bgfx_set_view_clear(0, BGFX_CLEAR_COLOR, color, 1.0f, 0);
@@ -9686,7 +9735,7 @@ static BOOL bg_initialize(void)
 			};
 			const char *renderer = config_string("display.renderer");
 			BOOL noting = bg_start_note_wanted(), failed[NUMBER_OF_BG_BACKENDS];
-			int chain[NUMBER_OF_BG_BACKENDS], count = 0, index, offered = -1;
+			int chain[NUMBER_OF_BG_BACKENDS], count = 0, index, offered = -1, earlier = -1;
 
 			if (strcmp(renderer, "bgfx-gl") != 0)
 			{
@@ -9731,15 +9780,18 @@ static BOOL bg_initialize(void)
 					failed[backend] = TRUE;
 					bg_failed_write(failed);
 					offered = backend;
-					platform_log("bgfx: the last %s start closed, hung or looped before its first map drew %d steady "
-						"frames, so %s for this start; %s is left out until a renderer is picked again", name,
-						BG_START_FRAMES, next, name);
+					platform_log("bgfx: the last %s start closed, hung or looped before its first map drew steadily, "
+						"so %s for this start; %s is left out until it is tried again or a renderer is picked on the "
+						"RENDERER row", name, next, name);
 					continue;
 				}
 				if (failed[backend])
 				{
 					platform_log("bgfx: %s is left out (an earlier start of it did not get going), so %s for this start; "
-						"picking a renderer on the RENDERER row tries it again", name, next);
+						"Try again in the question, or a renderer picked on the RENDERER row, tries it again", name,
+						next);
+					if (earlier < 0)
+						earlier = backend;
 					continue;
 				}
 				if (noting)
@@ -9756,9 +9808,12 @@ static BOOL bg_initialize(void)
 						next);
 				}
 			}
-			/* (the question, once the window is up: stay on what draws now) */
+			/* (the question, once the window is up: stay on what draws now, or
+			try the other again; asked at each start while one is left out) */
 			if (offered >= 0)
-				platform_offer_renderer(bg_backend_names[offered], bg_backend_words[offered]);
+				platform_offer_renderer(bg_backend_names[offered], bg_backend_words[offered], FALSE);
+			else if (earlier >= 0)
+				platform_offer_renderer(bg_backend_names[earlier], bg_backend_words[earlier], TRUE);
 		}
 #endif
 		if (!started)

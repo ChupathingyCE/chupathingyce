@@ -2507,11 +2507,32 @@ BOOL platform_video_hdr(float *sdr_white, float *headroom)
 	return enabled;
 }
 
+#ifdef HALO_BGFX
+/* the RENDERER row written, to any value: the record of the bgfx backends
+that did not get going (d3d8_bgfx.inl, bgfx-failed.txt) goes, so each is
+tried again (game issue #2206). Here, not in the bgfx renderer, which a
+player on OpenGL never starts */
+const char *platform_save_root(void);
+
+static void platform_renderer_record_clear(void)
+{
+	char path[1024];
+
+	if (snprintf(path, sizeof(path), "%s/bgfx-failed.txt", platform_save_root()) >= (int)sizeof(path))
+		return;
+	if (remove(path) == 0)
+		platform_log("bgfx: display.renderer changed, so every bgfx backend left out is tried again");
+}
+#endif
+
 BOOL platform_video_initialize(unsigned long width, unsigned long height)
 {
 	int version;
 	char title[64];
 
+#ifdef HALO_BGFX
+	config_renderer_written = platform_renderer_record_clear;
+#endif
 	if (platform_window)
 		return TRUE;
 	if (!platform_sdl_initialize())
@@ -3744,10 +3765,14 @@ declared above, with bgfx's fallback). The buttons' labels are short: a
 system box on Windows cuts off a long one (game issue #2441) */
 
 static char platform_offer_failed_name[32], platform_offer_failed_word[16];
+/* (left out since an earlier start, not the last one: asked again at each
+start while it is, so that Try again is always within reach) */
+static BOOL platform_offer_earlier;
 
-void platform_offer_renderer(const char *failed_name, const char *failed_word)
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier)
 {
 	pthread_mutex_lock(&platform_message_lock);
+	platform_offer_earlier = earlier != 0;
 	snprintf(platform_offer_failed_name, sizeof(platform_offer_failed_name), "%s", failed_name);
 	snprintf(platform_offer_failed_word, sizeof(platform_offer_failed_word), "%s", failed_word);
 	platform_opengl_offer_pending = TRUE;
@@ -3766,7 +3791,7 @@ static void platform_opengl_offer(void)
 		NULL };
 	char failed[32], word[16], message[512];
 	const char *name = "OpenGL", *setting = "gl";
-	BOOL pending;
+	BOOL pending, earlier;
 	int answer = _answer_none;
 
 	pthread_mutex_lock(&platform_message_lock);
@@ -3774,6 +3799,7 @@ static void platform_opengl_offer(void)
 	platform_opengl_offer_pending = FALSE;
 	snprintf(failed, sizeof(failed), "%s", platform_offer_failed_name[0] ? platform_offer_failed_name : "Vulkan");
 	snprintf(word, sizeof(word), "%s", platform_offer_failed_word[0] ? platform_offer_failed_word : "vulkan");
+	earlier = platform_offer_earlier;
 	pthread_mutex_unlock(&platform_message_lock);
 	if (!pending)
 		return;
@@ -3791,9 +3817,19 @@ static void platform_opengl_offer(void)
 		platform_log("bgfx: %s for this start; display.renderer stays as it is (no one to ask)", name);
 		return;
 	}
-	snprintf(message, sizeof(message), "%s didn't get going last time, so the game is using %s.\n\n"
-		"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
-		"of the display settings.", failed, name, name, failed);
+	/* (bgfx's OpenGL is not on the RENDERER row: no Switch to it) */
+	if (!strcmp(setting, "bgfx-gl"))
+	{
+		snprintf(message, sizeof(message), "%s didn't get going %s, so the game is using %s.\n\n"
+			"Try %s again at the next start? You can pick a renderer on the RENDERER row of the display settings.",
+			failed, earlier ? "at an earlier start" : "last time", name, failed);
+		question.buttons = buttons + 1;
+		question.numbuttons = 2;
+	}
+	else
+		snprintf(message, sizeof(message), "%s didn't get going %s, so the game is using %s.\n\n"
+			"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
+			"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
 	question.message = message;
 #ifdef HALO_ANDROID
 	if (!SDL_ShowMessageBox(&question, &answer))
@@ -3825,8 +3861,8 @@ static void platform_opengl_offer(void)
 	}
 #endif
 	else
-		platform_log("bgfx: the player kept their renderer setting; %s stays left out until a renderer is picked on "
-			"the RENDERER row", failed);
+		platform_log("bgfx: the player kept their renderer setting; %s stays left out, and is asked about again "
+			"at the next start, until it is tried again or a renderer is picked on the RENDERER row", failed);
 }
 
 /* ---------- events */
