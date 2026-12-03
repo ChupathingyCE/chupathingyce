@@ -37,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players.h"
 #include "interface/terminal.h"
 #include "interface/player_ui.h"
+#include "interface/ui_widget.h"
 #include "saved games/player_profile.h"
 #include "saved games/saved_game_files.h"
 #include "networking/network_client_manager.h"
@@ -363,6 +364,9 @@ static void begin_game(void)
 			local_player_set_player_index(0, unstrip_player_index(player->player_list_index));
 	}
 	session.game_up = TRUE;
+	/* (the menus closed, as a network client's game starts:
+	network_game_client_game_has_started) */
+	ui_widgets_close_all();
 	platform_log("ce session: the game begins on %s (our machine %d)", session.game.map.name, session.join.machine);
 	game_time_start();
 	game_initial_pulse();
