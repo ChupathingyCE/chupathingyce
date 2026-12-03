@@ -271,10 +271,14 @@ static const struct settings_row settings_rows[] =
 	{ _in_audio, "REVERB", "audio.reverb", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio, "DOPPLER", "audio.doppler", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "HIT SOUNDS", "audio.hit_sounds", _kind_toggle, NULL, NULL, 0, 0 },
-	{ _in_audio | _in_guide, "MODS", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_audio | _in_guide, "MODS FOLDER", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
 	/* (lua.scripts: the builds without Lua leave it out, as a key they
 	have not) */
 	{ _in_guide, "CHIMERA SCRIPTS", "lua.scripts", _kind_toggle, NULL, NULL, 0, 0 },
+	/* (OpenSauce's looks, drawn only on maps that carry them; a build
+	without the key leaves the row out) */
+	{ _in_guide, "OPENSAUCE EFFECTS", "display.opensauce_post_processing", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "OPENSAUCE SHADERS", "display.opensauce_shaders", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio, "BUFFER SIZE", "audio.buffer_frames", _kind_choices, buffer_choices, NULL, 1, 0 },
 	{ _in_audio, "RESAMPLING", "audio.resampling", _kind_words, NULL, NULL, 0, 0 },
 
@@ -627,7 +631,7 @@ const struct settings_row *settings_row_for_key(const char *key)
 
 static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 {
-	"DISPLAY", "SOUND", "GAME", "GUIDE", "ABOUT",
+	"DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "ABOUT",
 };
 
 static const char *const display_lines[] =
@@ -652,10 +656,18 @@ static const char *const sound_lines[] =
 };
 static const char *const game_lines[] =
 {
-	"game.forge", "game.mods", "lua.scripts",
+	"game.forge",
 	"#CAPTURE", "clips.enabled", "clips.seconds",
 	"#WORKSHOP", "game.workshop_steam", "paths.steam_downloads", "game.workshop_maps", "network.workshop_downloads",
 	"game.mcc_campaigns",
+	NULL
+};
+/* (every switch for mods in one place: Chimera's scripts and the mods
+folder, then OpenSauce's looks, which only its maps draw) */
+static const char *const mods_lines[] =
+{
+	"lua.scripts", "game.mods",
+	"#OPENSAUCE", "display.opensauce_post_processing", "display.opensauce_shaders",
 	NULL
 };
 static const char *const guide_lines[] =
@@ -675,7 +687,7 @@ static const char *const about_lines[] =
 };
 static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 {
-	display_lines, sound_lines, game_lines, guide_lines, about_lines,
+	display_lines, sound_lines, game_lines, mods_lines, guide_lines, about_lines,
 };
 
 const char *const *settings_page_names(void)
