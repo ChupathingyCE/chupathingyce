@@ -597,10 +597,11 @@ void player_ui_activate_all_solo_levels(
 	return;
 }
 
-/* port: a level started from a map pack's own menus (SPV3's) is played
-as player 1's profile: the one in use, else the one used last, else the
-first, as Halo PC plays as the profile chosen last. Those menus never ask
-for one, as the Xbox's do, and without one player 1 had none: the
+/* port: a level started from SPV3's menus is played as player 1's
+profile: the one in use, else the one used last, else the first, as Halo
+PC plays as the profile chosen last (the profiles of SPV3 mode's own save
+folder: spv3_mode.c). Those menus never ask for one, as the Xbox's do, and
+without one player 1 had none: the
 checkpoint "save and quit" keeps, and the saved game a level's start
 takes, are the profile's (game_state_xbox.c), so neither was. FALSE if
 there is no profile. */

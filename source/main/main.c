@@ -408,6 +408,7 @@ symbols in this file:
 #include "mcc_main.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "halt_facts.h" /* port: the halt screen's facts */
 #include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
 #ifdef HALO_GUIDE
@@ -3156,13 +3157,13 @@ void main_set_map_name(
 	pack has is the pack's: its menus name cex_museum, which is
 	cex_museum@cex here (port/linux/game/map_packs.c) */
 	void map_pack_menus_map_name(char const *map_name, char *name, long size);
-	char const *map_pack_menus(void);
 	char pack_map_name[NUMBEROF(main_globals.soloplayer_map_name)];
 
 	map_pack_menus_map_name(map_name, pack_map_name, sizeof(pack_map_name));
 	map_name = pack_map_name;
-	/* (a level they start is played as player 1's profile: player_ui.c) */
-	if (map_pack_menus() && _stricmp(map_name, "ui"))
+	/* (a level SPV3's menus start is played as player 1's profile:
+	player_ui.c. Other packs' menus pick one as the Xbox's do) */
+	if (spv3_mode_active() && _stricmp(map_name, "ui"))
 		player_ui_assign_player1_profile();
 #endif
 	main_globals.want_to_be_at_main_menu = FALSE;
