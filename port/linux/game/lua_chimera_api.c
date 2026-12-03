@@ -9,7 +9,8 @@ that a script behaves as it does under Chimera.
 Adapted from Chimera (github.com/SnowyMouse/chimera, by Snowy Mouse, its
 current developers Aerocatia and Cambidd, and its contributors), its
 src/chimera/lua: lua_callback.cpp (set_callback, the callbacks and their
-priorities, the command callback's block), lua_game.cpp (console_out,
+priorities, the command and rcon message callbacks' block, the precamera
+callback's camera, by JerryBrick), lua_game.cpp (console_out,
 execute_script, get_tag, get_object, get_player, get_dynamic_player,
 spawn_object, delete_object, ticks, tick_rate, get_global, set_global,
 set_timer, stop_timer, and the timers' checks from lua_callback.cpp and
@@ -113,10 +114,13 @@ static char const *const lua_callback_names[number_of_lua_callbacks] =
 	"unload",
 };
 
-/* the ones the game calls; the rest are taken and logged once */
+/* the ones the game calls. The rest (map preload, spawn, prespawn) are
+taken and logged once: Chimera takes them too and never calls them
+(lua_callback.cpp's setup_callbacks), so a script waits on them in vain
+there as well */
 static boolean const lua_callback_called[number_of_lua_callbacks] =
 {
-	TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE,
+	TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE,
 };
 
 /* ---------- private code */
@@ -230,7 +234,8 @@ static int lua_set_callback(
 		char key[96];
 
 		snprintf(key, sizeof(key), "callback %s", lua_callback_names[callback]);
-		lua_log_once(key, "%s: the \"%s\" callback is not called yet", script->name, lua_callback_names[callback]);
+		lua_log_once(key, "%s: the \"%s\" callback is never called (nor by Chimera)", script->name,
+			lua_callback_names[callback]);
 	}
 	csstrncpy(script->callbacks[callback].function, function_name, LUA_FUNCTION_NAME_LENGTH - 1);
 	script->callbacks[callback].function[LUA_FUNCTION_NAME_LENGTH - 1] = 0;
@@ -1789,6 +1794,103 @@ boolean lua_chimera_api_call_allow(
 		}
 	}
 	return allow;
+}
+
+/* (lua_callback.cpp's camera_callback: each script's precamera, at each
+priority, given the camera and giving it back changed, a number at a time;
+the final priority's answer is not taken) */
+void lua_chimera_api_precamera(
+	float position[3],
+	float *field_of_view,
+	float forward[3],
+	float up[3])
+{
+	short priority;
+
+	for (priority = 0; priority < number_of_lua_priorities; priority++)
+	{
+		int index;
+
+		for (index = 0; index < lua_script_count; index++)
+		{
+			struct lua_script *script = &lua_scripts[index];
+			struct lua_script_callback const *entry = &script->callbacks[_lua_callback_precamera];
+			lua_State *state = script->state;
+			float *values[10];
+			char where[LUA_SCRIPT_NAME_LENGTH + 32];
+			short value;
+
+			if (!script->loaded || !entry->function[0] || entry->priority != priority)
+				continue;
+			values[0] = &position[0];
+			values[1] = &position[1];
+			values[2] = &position[2];
+			values[3] = field_of_view;
+			values[4] = &forward[0];
+			values[5] = &forward[1];
+			values[6] = &forward[2];
+			values[7] = &up[0];
+			values[8] = &up[1];
+			values[9] = &up[2];
+			snprintf(where, sizeof(where), "%s (%s)", script->name, lua_callback_names[_lua_callback_precamera]);
+			lua_getglobal(state, entry->function);
+			for (value = 0; value < 10; value++)
+				lua_pushnumber(state, *values[value]);
+			if (lua_pcall_logged(state, 10, 10, where) != LUA_OK)
+				continue;
+			if (priority != _lua_priority_final)
+			{
+				float given[10];
+
+				/* (a number that is not finite is not taken; nor a field of
+				view outside (0, pi), nor a forward or up of no length:
+				they would wreck the view) */
+				for (value = 0; value < 10; value++)
+				{
+					given[value] = *values[value];
+					if (lua_isnumber(state, value - 10))
+					{
+						lua_Number number = lua_tonumber(state, value - 10);
+
+						if (number == number && number < 1.0e30 && number > -1.0e30)
+							given[value] = (float)number;
+					}
+				}
+				if (!(given[3] > 0.f && given[3] < 3.14159265f))
+					given[3] = *values[3];
+				if (given[4] * given[4] + given[5] * given[5] + given[6] * given[6] < 1.0e-12f)
+				{
+					given[4] = *values[4];
+					given[5] = *values[5];
+					given[6] = *values[6];
+				}
+				if (given[7] * given[7] + given[8] * given[8] + given[9] * given[9] < 1.0e-12f)
+				{
+					given[7] = *values[7];
+					given[8] = *values[8];
+					given[9] = *values[9];
+				}
+				/* (nor a forward and up along one line: no view) */
+				{
+					float cross_x = given[5] * given[9] - given[6] * given[8];
+					float cross_y = given[6] * given[7] - given[4] * given[9];
+					float cross_z = given[4] * given[8] - given[5] * given[7];
+					float forward_length = given[4] * given[4] + given[5] * given[5] + given[6] * given[6];
+					float up_length = given[7] * given[7] + given[8] * given[8] + given[9] * given[9];
+
+					if (cross_x * cross_x + cross_y * cross_y + cross_z * cross_z <
+						1.0e-6f * forward_length * up_length)
+					{
+						for (value = 4; value < 10; value++)
+							given[value] = *values[value];
+					}
+				}
+				for (value = 0; value < 10; value++)
+					*values[value] = given[value];
+			}
+			lua_pop(state, 10);
+		}
+	}
 }
 
 /* (lua_callback.cpp's check_timers: real time since the last check, at
