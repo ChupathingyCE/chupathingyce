@@ -276,7 +276,7 @@ long ce_objects_player(int number)
 	data_iterator_new(&iterator, player_data);
 	while (data_iterator_next(&iterator))
 	{
-		if (iterator.absolute_index == slot)
+		if (DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) == slot)
 			return iterator.datum_index;
 	}
 	return NONE;
