@@ -147,9 +147,25 @@ static void bg_telemetry_counts(char *text, size_t size)
 
 /* a handle bgfx did not make (out of handles, most likely): the first of
 its kind logged loudly, with the counts then */
+/* the vertex buffers a map had (game issue #1367: on an RX 9070 XT the
+stutter followed the vertex buffers made and let go, up to bgfx's 16384,
+which #2328 cut): the most alive at once, plain and dynamic, of the frames
+since it loaded; the minute's most (bgfx telemetry's handles line); the
+ranges made, let go and converted again; and the buffers bgfx would not
+make. Logged when the next map loads (bg_vertex_map_log), so that a log
+shows the churn map by map rather than only each minute's last frame */
+static struct
+{
+	unsigned int most, dynamic_most, minute_most, minute_dynamic_most;
+	unsigned long made, dropped, updated, failed, frames;
+} bg_vertex_map;
+
 static void bg_telemetry_failure(int kind)
 {
 	char counts[600];
+
+	if (kind == _bg_kind_vertex_buffer || kind == _bg_kind_dynamic_vertex_buffer)
+		bg_vertex_map.failed++;
 
 	if (!bg_telemetry.on || !bgfx_telemetry_first_failure(&bg_telemetry.failed, kind))
 		return;
@@ -2559,6 +2575,48 @@ static void bg_pipelines_log(const char *map)
 	memset(&bg_pipelines, 0, sizeof(bg_pipelines));
 }
 
+/* after bgfx_frame: the vertex buffers alive in the frame bgfx last drew
+(its stats), for the map's and the minute's most (bg_vertex_map) */
+static void bg_vertex_map_frame(void)
+{
+	const bgfx_stats_t *stats = bgfx_get_stats();
+	unsigned int plain = (unsigned int)stats->numVertexBuffers, dynamic = (unsigned int)stats->numDynamicVertexBuffers;
+
+	bg_vertex_map.frames++;
+	if (plain > bg_vertex_map.most)
+		bg_vertex_map.most = plain;
+	if (dynamic > bg_vertex_map.dynamic_most)
+		bg_vertex_map.dynamic_most = dynamic;
+	if (plain > bg_vertex_map.minute_most)
+		bg_vertex_map.minute_most = plain;
+	if (dynamic > bg_vertex_map.minute_dynamic_most)
+		bg_vertex_map.minute_dynamic_most = dynamic;
+}
+
+/* the map that was drawn until now: its vertex buffers (game issue #1367),
+and its counts started again for the next */
+static void bg_vertex_map_log(const char *map)
+{
+	const bgfx_caps_limits_t *limits = &bgfx_get_caps()->limits;
+
+	if (*map && bg_vertex_map.frames)
+		platform_log("bgfx: %s had at most %u of %u vertex buffers and %u of %u dynamic ones at once; %lu ranges made, "
+			"%lu let go and %lu converted again in %lu frames; %lu vertex buffers bgfx would not make", map,
+			bg_vertex_map.most, (unsigned)limits->maxVertexBuffers, bg_vertex_map.dynamic_most,
+			(unsigned)limits->maxDynamicVertexBuffers, bg_vertex_map.made, bg_vertex_map.dropped, bg_vertex_map.updated,
+			bg_vertex_map.frames, bg_vertex_map.failed);
+	bg_vertex_map.most = bg_vertex_map.dynamic_most = 0;
+	bg_vertex_map.made = bg_vertex_map.dropped = bg_vertex_map.updated = 0;
+	bg_vertex_map.failed = bg_vertex_map.frames = 0;
+}
+
+/* the game ends: the map drawn until then (bg_vertex_map_log), from the
+exit's handlers (bg_initialize) */
+static void bg_vertex_map_at_exit(void)
+{
+	bg_vertex_map_log(bg_jobs.map);
+}
+
 /* after bgfx_frame: the frame that spent the most on pipelines so far */
 static void bg_pipelines_frame_end(void)
 {
@@ -2596,8 +2654,10 @@ static void bg_warm(void)
 		bg_map_seen = TRUE;
 		/* (the last map's textures, if no texture was asked for since: #2028) */
 		bg_texture_cache_trim();
-		/* (the last map's pipelines: its name is still bg_jobs.map) */
+		/* (the last map's pipelines and vertex buffers: its name is still
+		bg_jobs.map) */
 		bg_pipelines_log(bg_jobs.map);
+		bg_vertex_map_log(bg_jobs.map);
 		/* the list of the map now loaded */
 		if (bg_jobs.pairs_file)
 			fclose(bg_jobs.pairs_file);
@@ -4545,6 +4605,7 @@ static void bg_vertex_entry_release(struct bg_vertex_entry *entry)
 	bg.vertex_kept--;
 	bg.stat_vertex_dropped++;
 	bg.minute_vertex_dropped++;
+	bg_vertex_map.dropped++;
 }
 
 static void bg_vertex_entry_free(struct bg_vertex_entry *entry)
@@ -4808,6 +4869,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		bgfx_update_dynamic_vertex_buffer(entry->dynamic, 0, memory);
 		bg.stat_vertex_updated++;
 		bg.minute_vertex_updated++;
+		bg_vertex_map.updated++;
 		*dynamic_out = entry->dynamic;
 		return none;
 	}
@@ -4821,6 +4883,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 			bg.vertex_kept++;
 			bg.stat_vertex_made++;
 			bg.minute_vertex_made++;
+			bg_vertex_map.made++;
 		}
 		*dynamic_out = entry->dynamic;
 		return none;
@@ -4832,6 +4895,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		bg.vertex_kept++;
 		bg.stat_vertex_made++;
 		bg.minute_vertex_made++;
+		bg_vertex_map.made++;
 	}
 	return entry->buffer;
 }
@@ -8418,9 +8482,12 @@ static void bg_telemetry_frame(double now)
 	bg_telemetry_settings();
 	platform_log("bgfx telemetry: handles: %s", counts);
 	platform_log("bgfx telemetry: vertex cache: %lu ranges kept (%lu converted in place), %lu MB; %lu made, %lu let go "
-		"and %lu converted again in the last %.0f s", bg.vertex_kept, bg.vertex_dynamic, bg.vertex_cache_bytes >> 20,
-		bg.minute_vertex_made, bg.minute_vertex_dropped, bg.minute_vertex_updated, BG_TELEMETRY_PERIOD);
+		"and %lu converted again in the last %.0f s; at most %u vertex buffers and %u dynamic ones at once",
+		bg.vertex_kept, bg.vertex_dynamic, bg.vertex_cache_bytes >> 20, bg.minute_vertex_made,
+		bg.minute_vertex_dropped, bg.minute_vertex_updated, BG_TELEMETRY_PERIOD, bg_vertex_map.minute_most,
+		bg_vertex_map.minute_dynamic_most);
 	bg.minute_vertex_made = bg.minute_vertex_dropped = bg.minute_vertex_updated = 0;
+	bg_vertex_map.minute_most = bg_vertex_map.minute_dynamic_most = 0;
 	platform_log("bgfx telemetry: frames: %lu in the last %.0f s on %s, min %.2f avg %.2f p99 %.2f max %.2f ms, "
 		"%lu of %.0f ms or more", bg_telemetry.frames.count, BG_TELEMETRY_PERIOD, map, bg_telemetry.frames.min_ms,
 		bgfx_telemetry_frames_average(&bg_telemetry.frames),
@@ -8629,6 +8696,7 @@ static void bg_present(void)
 	}
 	frame_end = stats_seconds();
 	bg.stat_frame_wait += frame_end - frame_start;
+	bg_vertex_map_frame();
 	bg_telemetry_frame(frame_end);
 	bg.account.frame_seconds += frame_end - frame_start;
 	bg_pipelines_frame_end();
@@ -9515,6 +9583,7 @@ static BOOL bg_initialize(void)
 	}
 
 	bg_telemetry_start(width, height);
+	atexit(bg_vertex_map_at_exit);
 	glslang_initialize_process();
 	bg_cache_start();
 	{
