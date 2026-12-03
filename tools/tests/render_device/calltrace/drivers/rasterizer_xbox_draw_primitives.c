@@ -9,8 +9,10 @@ draw: dynamic vertices as lines, triangles, quads and a strip, past the
 most a draw takes; dynamic and static triangles with dynamic and static
 vertices (from a ring's middle, a static strip, two static streams, the spare unlit ring on an
 odd frame, an environment with its lightmap, each vertex type's
-layout), with too many triangles, a vertex type past the tables, and
-none; and the rings disposed.
+layout, the uncompressed environment and model, which have none), with too
+many triangles, a vertex type past the tables, and none; and the rings
+disposed. Each draw names its vertex type (d3d8_log_draw_type) for the
+layout check, outside the trace.
 */
 
 #include "cseries.h"
@@ -23,7 +25,12 @@ void trace(char const *format, ...);
 void d3d8_log_begin(void);
 void d3d8_log_end(void);
 extern int d3d8_log_fail_lock_at, d3d8_log_lock_count, d3d8_log_fail_create, d3d8_log_create_null;
-extern int d3d8_log_fail_create_at, d3d8_log_create_count;
+extern int d3d8_log_fail_create_at, d3d8_log_create_count, d3d8_log_draw_type;
+
+/* the vertex type the draw after it draws (the layout check's) */
+#define AS(type, draw) (d3d8_log_draw_type = (type), (draw))
+/* an environment with its lightmap in a second stream */
+#define ENVIRONMENT_LIGHTMAP NUMBER_OF_RASTERIZER_VERTEX_TYPES
 
 struct rasterizer_debug_options rasterizer_debug_options;
 struct rasterizer_window_begin_parameters global_window_parameters;
@@ -55,9 +62,13 @@ short main_get_window_count(void)
 	return window_count;
 }
 
+/* rasterizer_geometry.c's sizes (the layout check reads them from there and
+compares each stride) */
 long rasterizer_geometry_get_vertex_size(short type)
 {
-	return 12 + 4 * type;
+	static short const sizes[NUMBER_OF_RASTERIZER_VERTEX_TYPES] = { 56, 32, 20, 8, 68, 32, 24, 36, 20, 16, 16, 8 };
+
+	return type >= 0 && type < NUMBER_OF_RASTERIZER_VERTEX_TYPES ? sizes[type] : 12 + 4 * type;
 }
 
 /* a static buffer as rasterizer_xbox_hardware_geometry.c makes one: its
@@ -108,7 +119,7 @@ static void vertices(long index, char const *what)
 
 int main(void)
 {
-	struct vertex_buffer static_vertex_buffers[7];
+	struct vertex_buffer static_vertex_buffers[9];
 	struct triangle_buffer static_triangle_buffers[2];
 	long triangle_indices[4], vertex_indices[6];
 	short window;
@@ -144,6 +155,8 @@ int main(void)
 	static_vertices(&static_vertex_buffers[4], _rasterizer_vertex_type_dynamic_screen, 40);
 	static_vertices(&static_vertex_buffers[5], _rasterizer_vertex_type_decal, 40);
 	static_vertices(&static_vertex_buffers[6], _rasterizer_vertex_type_detail_object, 40);
+	static_vertices(&static_vertex_buffers[7], _rasterizer_vertex_type_environment_uncompressed, 40);
+	static_vertices(&static_vertex_buffers[8], _rasterizer_vertex_type_model_uncompressed, 40);
 	static_triangles(&static_triangle_buffers[0], _triangle_buffer_type_triangles, 12000);
 	static_triangles(&static_triangle_buffers[1], _triangle_buffer_type_precompiled_strip, 50);
 
@@ -192,41 +205,44 @@ int main(void)
 		rasterizer_globals.current_lock_operation = 0;
 
 		trace("== draws, frame %d\n", window);
-		rasterizer_draw_dynamic_vertices(0, 200, vertex_indices[0], 2);
-		rasterizer_draw_dynamic_vertices(1, 3, vertex_indices[1], 3);
-		rasterizer_draw_dynamic_vertices(5, 100, vertex_indices[0], 4);
-		rasterizer_draw_dynamic_vertices(0, 1, vertex_indices[1], 6);
-		rasterizer_draw_dynamic_vertices(0, 12000, vertex_indices[2], 2);
-		rasterizer_draw_dynamic_vertices(0, 5, NONE, 3);
-		rasterizer_draw(NULL, triangle_indices[0], 2, 18, NULL, vertex_indices[0]);
-		rasterizer_draw(NULL, triangle_indices[1], 0, 10500, NULL, vertex_indices[2]);
-		rasterizer_draw(NULL, triangle_indices[2], 0, 7, NULL, vertex_indices[1]);
-		rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 9, NULL, vertex_indices[1]);
-		rasterizer_draw(NULL, triangle_indices[0], 0, 20, &static_vertex_buffers[0], NONE);
-		rasterizer_draw(NULL, triangle_indices[0], 5, 40, &static_vertex_buffers[1], NONE);
-		rasterizer_draw(NULL, triangle_indices[0], 0, 4, &static_vertex_buffers[2], NONE);
-		rasterizer_draw(NULL, triangle_indices[1], 0, 10500, &static_vertex_buffers[0], NONE);
-		rasterizer_draw(&static_triangle_buffers[0], NONE, 0, 11000, NULL, vertex_indices[3]);
-		rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 60, NULL, vertex_indices[0]);
-		rasterizer_draw(&static_triangle_buffers[0], NONE, 0, 10001, &static_vertex_buffers[1], NONE);
-		rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 40, &static_vertex_buffers[0], NONE);
-		rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 4, &static_vertex_buffers[2], NONE);
-		rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[0], 1, 12, &static_vertex_buffers[0],
-			&static_vertex_buffers[1]);
-		rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[1], 0, 10500, &static_vertex_buffers[1],
-			&static_vertex_buffers[0]);
-		rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[0], 0, 4, &static_vertex_buffers[0],
-			&static_vertex_buffers[2]);
-		rasterizer_draw_dynamic_triangles_static_vertices2(NONE, 0, 4, &static_vertex_buffers[0],
-			&static_vertex_buffers[1]);
+		AS(_rasterizer_vertex_type_dynamic_unlit, rasterizer_draw_dynamic_vertices(0, 200, vertex_indices[0], 2));
+		AS(_rasterizer_vertex_type_dynamic_unlit, rasterizer_draw_dynamic_vertices(1, 3, vertex_indices[1], 3));
+		AS(_rasterizer_vertex_type_dynamic_unlit, rasterizer_draw_dynamic_vertices(5, 100, vertex_indices[0], 4));
+		AS(_rasterizer_vertex_type_dynamic_unlit, rasterizer_draw_dynamic_vertices(0, 1, vertex_indices[1], 6));
+		AS(_rasterizer_vertex_type_debug, rasterizer_draw_dynamic_vertices(0, 12000, vertex_indices[2], 2));
+		AS(NONE, rasterizer_draw_dynamic_vertices(0, 5, NONE, 3));
+		AS(_rasterizer_vertex_type_dynamic_unlit, rasterizer_draw(NULL, triangle_indices[0], 2, 18, NULL, vertex_indices[0]));
+		AS(_rasterizer_vertex_type_debug, rasterizer_draw(NULL, triangle_indices[1], 0, 10500, NULL, vertex_indices[2]));
+		AS(_rasterizer_vertex_type_dynamic_unlit, rasterizer_draw(NULL, triangle_indices[2], 0, 7, NULL, vertex_indices[1]));
+		AS(_rasterizer_vertex_type_dynamic_unlit, rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 9, NULL, vertex_indices[1]));
+		AS(_rasterizer_vertex_type_environment_compressed, rasterizer_draw(NULL, triangle_indices[0], 0, 20, &static_vertex_buffers[0], NONE));
+		AS(_rasterizer_vertex_type_model_compressed, rasterizer_draw(NULL, triangle_indices[0], 5, 40, &static_vertex_buffers[1], NONE));
+		AS(40, rasterizer_draw(NULL, triangle_indices[0], 0, 4, &static_vertex_buffers[2], NONE));
+		AS(_rasterizer_vertex_type_environment_compressed, rasterizer_draw(NULL, triangle_indices[1], 0, 10500, &static_vertex_buffers[0], NONE));
+		AS(_rasterizer_vertex_type_model_compressed, rasterizer_draw(&static_triangle_buffers[0], NONE, 0, 11000, NULL, vertex_indices[3]));
+		AS(_rasterizer_vertex_type_dynamic_unlit, rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 60, NULL, vertex_indices[0]));
+		AS(_rasterizer_vertex_type_model_compressed, rasterizer_draw(&static_triangle_buffers[0], NONE, 0, 10001, &static_vertex_buffers[1], NONE));
+		AS(_rasterizer_vertex_type_environment_compressed, rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 40, &static_vertex_buffers[0], NONE));
+		AS(40, rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 4, &static_vertex_buffers[2], NONE));
+		AS(_rasterizer_vertex_type_environment_compressed, rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[0], 1, 12, &static_vertex_buffers[0],
+			&static_vertex_buffers[1]));
+		AS(_rasterizer_vertex_type_model_compressed, rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[1], 0, 10500, &static_vertex_buffers[1],
+			&static_vertex_buffers[0]));
+		AS(_rasterizer_vertex_type_environment_compressed, rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[0], 0, 4, &static_vertex_buffers[0],
+			&static_vertex_buffers[2]));
+		AS(_rasterizer_vertex_type_environment_compressed, rasterizer_draw_dynamic_triangles_static_vertices2(NONE, 0, 4, &static_vertex_buffers[0],
+			&static_vertex_buffers[1]));
 		/* (an environment with its lightmap: the two-stream layout; and each
-		other vertex type's) */
-		rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[0], 0, 6, &static_vertex_buffers[0],
-			&static_vertex_buffers[3]);
-		rasterizer_draw(NULL, triangle_indices[0], 0, 3, &static_vertex_buffers[4], NONE);
-		rasterizer_draw(&static_triangle_buffers[0], NONE, 0, 5, &static_vertex_buffers[5], NONE);
-		rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 7, &static_vertex_buffers[6], NONE);
-		rasterizer_draw(NULL, triangle_indices[0], 0, 2, &static_vertex_buffers[3], NONE);
+		other vertex type's, the uncompressed ones with none) */
+		AS(ENVIRONMENT_LIGHTMAP, rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[0], 0, 6,
+			&static_vertex_buffers[0], &static_vertex_buffers[3]));
+		AS(_rasterizer_vertex_type_dynamic_screen, rasterizer_draw(NULL, triangle_indices[0], 0, 3, &static_vertex_buffers[4], NONE));
+		AS(_rasterizer_vertex_type_decal, rasterizer_draw(&static_triangle_buffers[0], NONE, 0, 5, &static_vertex_buffers[5], NONE));
+		AS(_rasterizer_vertex_type_detail_object, rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 7, &static_vertex_buffers[6], NONE));
+		AS(_rasterizer_vertex_type_environment_lightmap_compressed, rasterizer_draw(NULL, triangle_indices[0], 0, 2, &static_vertex_buffers[3], NONE));
+		AS(_rasterizer_vertex_type_environment_uncompressed, rasterizer_draw(NULL, triangle_indices[0], 0, 2, &static_vertex_buffers[7], NONE));
+		AS(_rasterizer_vertex_type_model_uncompressed, rasterizer_draw(&static_triangle_buffers[0], NONE, 0, 3, &static_vertex_buffers[8], NONE));
+		d3d8_log_draw_type = -1;
 	}
 
 	trace("== dispose\n");

@@ -11,6 +11,7 @@ sprites than the draw holds); and the ring disposed.
 #include "cseries.h"
 #include "bitmaps/bitmap_group.h"
 #include "rasterizer/rasterizer.h"
+#include "rasterizer/rasterizer_geometry.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
@@ -23,6 +24,7 @@ void trace(char const *format, ...);
 void d3d8_log_begin(void);
 void d3d8_log_end(void);
 void *d3d8_log_game_memory(unsigned long bytes);
+extern int d3d8_log_draw_type;
 extern int d3d8_log_fail_lock_at, d3d8_log_lock_count, d3d8_log_fail_create;
 
 struct rasterizer_debug_options rasterizer_debug_options;
@@ -214,6 +216,8 @@ int main(void)
 	long index;
 
 	d3d8_log_begin();
+	/* (every draw's vertex type, for the layout check) */
+	d3d8_log_draw_type = _rasterizer_vertex_type_detail_object;
 
 	/* the scenario's palette: collections 10, 11 and 12 */
 	palette = block(&the_scenario.detail_object_collection_palette, 3, 0x30);

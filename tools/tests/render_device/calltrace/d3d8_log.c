@@ -300,13 +300,47 @@ void __stdcall D3DDevice_SetVertexShaderConstant(int first, const void *data, un
 
 /* ---------- streams and draws */
 
+/* the vertex type a driver says it draws next (none: -1), and each stream's
+stride: for the layout check, outside the trace */
+int d3d8_log_draw_type = -1;
+static unsigned int d3d8_log_strides[2];
+
+/* outside the trace: a draw from a buffer, its vertex type (as the driver
+said), the layout it set and its streams' strides (the harness checks the
+layout against the vertex shader declarations) */
+static void d3d8_log_note_layout(void)
+{
+	uint32_t index;
+
+	trace_note("draw type %d strides %u %u layout", d3d8_log_draw_type, d3d8_log_strides[0], d3d8_log_strides[1]);
+	if (rd_d3d8.layout && rd_d3d8.layout <= rd_d3d8.layout_count)
+	{
+		for (index = 0; index < rd_d3d8.layout_counts[rd_d3d8.layout - 1]; index++)
+		{
+			struct rd_vertex_element const *element =
+				&rd_d3d8.elements[rd_d3d8.layout_first[rd_d3d8.layout - 1] + index];
+
+			trace_note(" %u:%u:%u:%u", (unsigned)element->reg, (unsigned)element->stream,
+				(unsigned)element->format, (unsigned)element->offset);
+		}
+	}
+	else
+	{
+		trace_note(" none");
+	}
+	trace_note("\n");
+}
+
 void __stdcall D3DDevice_SetStreamSource(unsigned int stream, D3DVertexBuffer *buffer, unsigned int stride)
 {
+	if (stream < 2)
+		d3d8_log_strides[stream] = stride;
 	trace("SetStreamSource %u %ld %u\n", stream, d3d8_log_place(buffer), stride);
 }
 
 void __stdcall D3DDevice_DrawVertices(D3DPRIMITIVETYPE type, unsigned int first, unsigned int count)
 {
+	d3d8_log_note_layout();
 	trace("DrawVertices %d %u %u\n", type, first, count);
 }
 
@@ -322,6 +356,7 @@ void __stdcall D3DDevice_SetIndices(D3DIndexBuffer *buffer, unsigned int base_ve
 
 void __stdcall D3DDevice_DrawIndexedVertices(D3DPRIMITIVETYPE type, unsigned int count, const unsigned short *indices)
 {
+	d3d8_log_note_layout();
 	trace("DrawIndexedVertices %d %u %ld\n", type, count, d3d8_log_place(indices));
 }
 

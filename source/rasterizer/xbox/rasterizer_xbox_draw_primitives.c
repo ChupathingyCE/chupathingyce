@@ -1710,8 +1710,11 @@ static rd_buffer draw_primitives_hardware_format_buffer(
 /* the layout a vertex type's vertices are drawn with: its vertex shader
 declaration's elements (rasterizer_xbox_vertex_shaders_initialize.c), made
 once for each declaration at its first draw; NUMBER_OF_RASTERIZER_VERTEX_TYPES,
-an environment's with a lightmap's in a second stream. A lightmap's alone and
-the dynamic lit vertices (never drawn) have none */
+an environment's with a lightmap's in a second stream. A lightmap's alone, the
+dynamic lit vertices (never drawn) and the uncompressed environment and model
+(compressed before they're drawn; no declaration reads them) have none, so a
+native backend refuses a stray draw of one rather than misread it.
+tools/test_render_device_calltrace.py checks each against its declaration */
 static DRAW_PRIMITIVES_NOINLINE rd_layout draw_primitives_layout(
 	short vertex_type)
 {
@@ -1776,7 +1779,7 @@ static DRAW_PRIMITIVES_NOINLINE rd_layout draw_primitives_layout(
 	/* (each vertex type's; and past them, the environment's with a lightmap) */
 	static signed char const vertex_type_layouts[NUMBER_OF_RASTERIZER_VERTEX_TYPES + 1] =
 	{
-		_layout_environment, _layout_environment, NONE, NONE, _layout_model, _layout_model,
+		NONE, _layout_environment, NONE, NONE, NONE, _layout_model,
 		_layout_unlit, NONE, _layout_screen, _layout_debug, _layout_decal, _layout_detail_object,
 		_layout_environment_lightmap
 	};
