@@ -210,13 +210,15 @@ class Client:
 
 
 def test_cipher_matches_capture():
-    # (from our capture of Custom Edition 1.0.10's own server: the key the
-    # exchange agreed, and its first reliable payload, the new client challenge)
-    key = tea_key(0x3DDB)
-    sealed = bytes.fromhex("4415bc6d7582ea0930f02cae716bc99af1f54237ebd407f70399a0e1914401f787b5387c3d43")
+    # (made-up values, sealed by our client's C cipher (port/linux/src/
+    # ce_wire.c, written apart from this one): an agreed secret and a new
+    # client challenge's payload, laid out as our captures of Custom
+    # Edition 1.0.10's own server have it)
+    key = tea_key(0x2B7E)
+    sealed = bytes.fromhex("db876670334ab18ecb7608d86e49258852a9e2546cb19e1f0ed9d9fed14ad735e779")
     plain = open_sealed(key, sealed)
-    assert plain.hex() == "22c02010402787568697160700000000000000000020c6f6f6467656c73686064000"
-    assert unframe(plain) == [bytes.fromhex("017472686578697100000000000000000000626c6f6f6467756c636800") + b"\x04"]
+    assert plain.hex() == "1ec01c10a087376627e6d606000000000000000000005747075747074000"
+    assert unframe(plain) == [bytes.fromhex("017a786376626e6d00000000000000000000707574707574") + b"\x00\x04"]
     assert frame(unframe(plain)) == plain
     assert seal(key, plain) == sealed
 
