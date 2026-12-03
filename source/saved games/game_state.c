@@ -237,7 +237,10 @@ static game_state_after_load_proc after_load_procs[] =
 	opensauce_transforms_game_state_loaded,
 	/* port: an OpenSauce map's lightmap and sky sets as they were saved
 	(port/linux/game/opensauce_bsp_sets.c) */
-	opensauce_bsp_sets_game_state_loaded
+	opensauce_bsp_sets_game_state_loaded,
+	/* port: an OpenSauce map's scripts' runtime values as they were saved
+	(port/linux/game/opensauce_scripts.c) */
+	opensauce_scripts_game_state_loaded
 };
 
 /* ---------- public code */
@@ -1249,6 +1252,15 @@ void game_state_try_and_load_from_persistent_storage(
 #endif
 
 	return;
+}
+
+boolean game_state_core_loadable(
+	const char *name)
+{
+	struct game_state_header header;
+
+	return game_state_read_core_header(name, &header, sizeof(header)) &&
+		game_state_header_valid(&header, FALSE);
 }
 
 void game_state_load_core(

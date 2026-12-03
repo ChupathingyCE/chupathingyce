@@ -40,6 +40,7 @@ it is here.
 #include "opensauce_transforms.h"
 #include "opensauce_bsp_sets.h"
 #include "game/game_globals.h"
+#include "game/players.h"
 #include "scenario/scenario.h"
 
 #include <stdarg.h>
@@ -65,9 +66,21 @@ enum
 	YELO_SCRIPTED_WIDGETS_OFFSET = 0x68,
 	YELO_GRAVITY_SCALE_OFFSET = 0x84,
 	YELO_PLAYER_SPEED_SCALE_OFFSET = 0x88,
+	YELO_NETWORKING_FLAGS_OFFSET = 0xA0,
 	YELO_GAMEPLAY_FLAGS_OFFSET = 0xB8,
+	/* its gameplay flags': prohibit multi-team vehicles */
+	_yelo_gameplay_prohibit_multiteam_vehicles_bit = 0,
 	YELO_SIZE = 0x138,
 	GELO_FLAGS_OFFSET = 0x02,
+	/* its flags (project_yellow_globals_flags): the HUD's three hidden
+	when zoomed, the stun jumping penalty, and grenade chain reactions in
+	multiplayer, which OpenSauce's own code leaves undone (a TODO there),
+	so here too */
+	_gelo_hide_health_when_zoomed_bit = 0,
+	_gelo_hide_shield_when_zoomed_bit,
+	_gelo_hide_motion_sensor_when_zoomed_bit,
+	_gelo_stun_jumping_penalty_bit,
+	_gelo_grenade_chain_reactions_in_multiplayer_bit,
 	GELO_SCRIPTED_WIDGETS_OFFSET = 0x98,
 	GELO_PLAYER_UNITS_OFFSET = 0xA4,
 	GELO_SCRIPTING_OFFSET = 0xC4,
@@ -119,10 +132,9 @@ static struct
 	real gravity_before;
 	/* (camouflage past 1 said once a map) */
 	boolean camouflage_logged;
-	/* Halo PC's music and effects gains, as the map's scripts set them
-	(opensauce_map_set_sound_gain): 1 until they do */
-	real music_gain;
-	real effects_gain;
+	/* Halo PC's master, music and effects gains, as the map's scripts set
+	them (opensauce_map_set_sound_gain), on any map: 1 until they do */
+	real sound_gains[NUMBER_OF_OPENSAUCE_SOUND_GAINS];
 	boolean sound_gains_set;
 	/* the loaded map's tags, project_yellow and project_yellow_globals,
 	for the scripted widgets (opensauce_map_scripted_widget): NULL until
@@ -197,6 +209,17 @@ static long opensauce_block_count(
 	long offset)
 {
 	return (long)content_u32(root + offset);
+}
+
+/* the map's project_yellow_globals' flags (0 for none) */
+static word opensauce_gelo_flags(
+	void)
+{
+	word flags = 0;
+
+	if (opensauce_globals.active && opensauce_globals.gelo_root)
+		memcpy(&flags, opensauce_globals.gelo_root + GELO_FLAGS_OFFSET, sizeof(flags));
+	return flags;
 }
 
 static void opensauce_gravity_restore(
@@ -296,6 +319,8 @@ void opensauce_map_tags_loaded(
 		return;
 	/* (its post-processing tags: opensauce_postprocess.c) */
 	opensauce_postprocess_tags_loaded(tag_instances, tag_count);
+	/* (its scripts' runtime values: opensauce_scripts.c) */
+	opensauce_scripts_map_loaded();
 #ifdef OPENSAUCE_TRANSFORMS
 	/* (its actor variant transforms: opensauce_transforms.c) */
 	opensauce_transforms_tags_loaded(tag_instances, tag_count);
@@ -321,13 +346,23 @@ void opensauce_map_tags_loaded(
 	opensauce_globals.yelo_root = yelo_root;
 	memcpy(&gravity_scale, yelo_root + YELO_GRAVITY_SCALE_OFFSET, sizeof(gravity_scale));
 	memcpy(&player_speed_scale, yelo_root + YELO_PLAYER_SPEED_SCALE_OFFSET, sizeof(player_speed_scale));
-	opensauce_log("project_yellow v%d: %ld scripted widgets, gameplay flags 0x%lx, "
+	/* (the gameplay flags' one, prohibit multi-team vehicles, is this game's
+	rule whatever the map asks: a player never boards a vehicle an enemy is
+	in, units.c's unit_can_enter_seat. The networking flags have none
+	OpenSauce defines, and the player speed scale only its tools check) */
+	opensauce_log("project_yellow v%d: %ld scripted widgets, gameplay flags 0x%lx%s, networking flags 0x%lx%s, "
 		"game globals override %s (built into the map by OpenSauce's tools), player speed scale %.3f%s",
 		(int)*(short const *)(yelo_root + YELO_VERSION_OFFSET),
 		opensauce_block_count(yelo_root, YELO_SCRIPTED_WIDGETS_OFFSET),
 		(unsigned long)content_u32(yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET),
+		TEST_FLAG(content_u32(yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET), _yelo_gameplay_prohibit_multiteam_vehicles_bit) ?
+			" (prohibit multi-team vehicles: always so here)" : "",
+		(unsigned long)content_u32(yelo_root + YELO_NETWORKING_FLAGS_OFFSET),
+		content_u32(yelo_root + YELO_NETWORKING_FLAGS_OFFSET) ? " (none OpenSauce defines: nothing to do)" : "",
 		opensauce_reference_index(yelo_root, YELO_GAME_GLOBALS_OFFSET) != 0xFFFFFFFFUL ? "set" : "none",
-		(double)player_speed_scale, player_speed_scale != 1.0f ? " (not honored: OpenSauce reads none at run time)" : "");
+		(double)player_speed_scale,
+		player_speed_scale != 1.0f ? " (OpenSauce's game reads none at run time: its tools check it, so neither does "
+		"this one)" : "");
 
 	/* the gravity scale, as OpenSauce honors it: above 0 and not 1, up to
 	its tag's 2 */
@@ -350,9 +385,11 @@ void opensauce_map_tags_loaded(
 		gelo_root = xbox_pointer(gelo->address);
 		opensauce_globals.gelo_root = gelo_root;
 		scripting_count = opensauce_block_count(gelo_root, GELO_SCRIPTING_OFFSET);
-		opensauce_log("project_yellow_globals: flags 0x%04x (not honored yet), %ld scripted widgets, "
-			"%ld multiplayer player units (not used), %s OpenSauce script definitions (scripts resolve by name)",
-			(unsigned int)*(word const *)(gelo_root + GELO_FLAGS_OFFSET),
+		opensauce_log("project_yellow_globals: flags 0x%04x (the HUD hidden when zoomed and the stun jumping "
+			"penalty honored; grenade chain reactions in multiplayer left undone, as OpenSauce leaves them), "
+			"%ld scripted widgets, %ld multiplayer player units (not used), %s OpenSauce script definitions "
+			"(scripts resolve by name)",
+			(unsigned int)opensauce_gelo_flags(),
 			opensauce_block_count(gelo_root, GELO_SCRIPTED_WIDGETS_OFFSET),
 			opensauce_block_count(gelo_root, GELO_PLAYER_UNITS_OFFSET),
 			scripting_count > 0 ? "has" : "no");
@@ -371,6 +408,33 @@ void opensauce_map_set_gravity_scale(
 	}
 	global_gravity = OPENSAUCE_STOCK_GRAVITY * scale;
 	opensauce_log("gravity scaled by %.3f by its scripts (physics_set_gravity)", (double)scale);
+}
+
+long opensauce_map_hud_hidden_when_zoomed(
+	short local_player_index)
+{
+	word flags = opensauce_gelo_flags();
+	long hidden = 0;
+
+	if (!(flags & (FLAG(_gelo_hide_health_when_zoomed_bit) | FLAG(_gelo_hide_shield_when_zoomed_bit) |
+		FLAG(_gelo_hide_motion_sensor_when_zoomed_bit))))
+	{
+		return 0;
+	}
+	/* (zoomed: any zoom level, as OpenSauce reads the player's) */
+	if (local_player_index == NONE || player_control_get_zoom_level(local_player_index) < 0)
+		return 0;
+	SET_FLAG(hidden, _opensauce_hud_hidden_health_bit, TEST_FLAG(flags, _gelo_hide_health_when_zoomed_bit));
+	SET_FLAG(hidden, _opensauce_hud_hidden_shield_bit, TEST_FLAG(flags, _gelo_hide_shield_when_zoomed_bit));
+	SET_FLAG(hidden, _opensauce_hud_hidden_motion_sensor_bit,
+		TEST_FLAG(flags, _gelo_hide_motion_sensor_when_zoomed_bit));
+	return hidden;
+}
+
+boolean opensauce_map_stun_jumping_penalty(
+	void)
+{
+	return TEST_FLAG(opensauce_gelo_flags(), _gelo_stun_jumping_penalty_bit) != 0;
 }
 
 float opensauce_map_drawn_camouflage(
@@ -448,37 +512,44 @@ boolean opensauce_map_four_grenades(
 }
 
 void opensauce_map_set_sound_gain(
-	boolean music,
+	short gain_index,
 	float gain)
 {
-	real *field;
+	static char const *const names[NUMBER_OF_OPENSAUCE_SOUND_GAINS] = { "master", "music", "effects" };
+	short index;
 
-	if (!opensauce_globals.active)
+	if (gain_index < 0 || gain_index >= NUMBER_OF_OPENSAUCE_SOUND_GAINS)
 		return;
 	/* (Halo PC's range: 0 to 1, and anything else of it NaN taken as 1) */
 	if (!(gain >= 0.0f))
 		gain = gain < 0.0f ? 0.0f : 1.0f;
 	if (gain > 1.0f)
 		gain = 1.0f;
-	field = music ? &opensauce_globals.music_gain : &opensauce_globals.effects_gain;
 	if (!opensauce_globals.sound_gains_set)
 	{
-		opensauce_globals.music_gain = 1.0f;
-		opensauce_globals.effects_gain = 1.0f;
+		for (index = 0; index < NUMBER_OF_OPENSAUCE_SOUND_GAINS; index++)
+			opensauce_globals.sound_gains[index] = 1.0f;
 		opensauce_globals.sound_gains_set = TRUE;
 	}
-	if (*field != gain)
-		opensauce_log("%s gain %.2f by its scripts (%s)", music ? "music" : "effects", (double)gain,
-			music ? "sound_set_music_gain" : "sound_set_effects_gain");
-	*field = gain;
+	if (opensauce_globals.sound_gains[gain_index] != gain)
+		error(_error_silent, "this map's scripts: %s gain %.2f (sound_set_%s_gain)", names[gain_index], (double)gain,
+			names[gain_index]);
+	opensauce_globals.sound_gains[gain_index] = gain;
+}
+
+float opensauce_map_script_sound_gain(
+	short gain_index)
+{
+	if (gain_index < 0 || gain_index >= NUMBER_OF_OPENSAUCE_SOUND_GAINS || !opensauce_globals.sound_gains_set)
+		return 1.0f;
+	return opensauce_globals.sound_gains[gain_index];
 }
 
 float opensauce_map_sound_gain(
 	boolean music)
 {
-	if (!opensauce_globals.active || !opensauce_globals.sound_gains_set)
-		return 1.0f;
-	return music ? opensauce_globals.music_gain : opensauce_globals.effects_gain;
+	return opensauce_map_script_sound_gain(_opensauce_sound_gain_master) *
+		opensauce_map_script_sound_gain(music ? _opensauce_sound_gain_music : _opensauce_sound_gain_effects);
 }
 
 void opensauce_map_unloaded(

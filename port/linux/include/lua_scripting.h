@@ -53,6 +53,10 @@ the player's own body below the first-person view that way (SPV3's
 first-person legs), so display.first_person_legs leaves it to the map
 (port/linux/game/first_person_body.c) */
 boolean lua_scripting_map_poses_objects(void);
+/* the text scripts' draw_text asked for this frame, drawn in the first local
+player's HUD (hud.c's hud_draw_screen, after the HUD's messages): Chimera's
+draw_text (lua_chimera_text.c) */
+void lua_scripting_draw_text(short local_player_index);
 
 #else
 
@@ -67,6 +71,7 @@ static __inline boolean lua_scripting_command(char const *command) { (void)comma
 #define lua_scripting_hs_function_find(name) ((void)sizeof(name), (short)-1)
 #define lua_scripting_object_posed(object_index) ((void)sizeof(object_index), (boolean)0)
 #define lua_scripting_map_poses_objects() ((boolean)0)
+#define lua_scripting_draw_text(local_player_index) ((void)sizeof(local_player_index))
 
 #endif
 

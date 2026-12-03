@@ -165,6 +165,14 @@ developer tools (HALO_CONSOLE_DEBUG_TOOLS) only */
 #define HALO_CONSOLE_NO_GPU_TRACE
 #endif
 
+/* the draw-stream hash (port/linux/src/d3d8_draw_hash.inl, debug.draw_hash,
+#1553): a developer's tool, in a console's build with its developer tools
+(HALO_CONSOLE_DEBUG_TOOLS) only; the switch also leaves out its two
+settings */
+#if !defined(HALO_CONSOLE_DEBUG_TOOLS) && !defined(HALO_CONSOLE_NO_DRAW_HASH)
+#define HALO_CONSOLE_NO_DRAW_HASH
+#endif
+
 /* the debug camera flown by mouse and keyboard (source/camera/director.c,
 halo_linux_debug_camera_input in port/linux/src/xinput_sdl.c): a console
 has no mouse, and its controller flies the camera as before */
@@ -367,6 +375,18 @@ HALO_CONSOLE_NO_RAGDOLLS */
 	!(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
 	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER))
 #define HALO_PORT_RAGDOLLS
+#endif
+
+/* Ray tracing and glow
+(port/linux/src/modern_lighting.c), their MODERN LIGHTING pages in Video
+Setup and the Guide's SETTINGS: the 64-bit desktop
+builds, where modern_lighting.c is (a machine without ray queries, or not
+on OpenGL, shows NOT SUPPORTED); not the Mac's or iOS's, whose OpenGL has
+none of it (modern_lighting.c's stubs) */
+#if defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_ANDROID) && !defined(__APPLE__) && \
+	!(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER))
+#define HALO_PORT_MODERN_LIGHTING
 #endif
 
 /* a profile (blam.sav) written whole or not at all: to blam.sav.tmp, flushed

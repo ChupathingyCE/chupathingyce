@@ -1071,6 +1071,12 @@ boolean hs_runtime_waiting_on_call(
 	return !TEST_FLAG(caller->flags, _hs_syntax_node_script_bit) && caller->function_index == _hs_function_sleep_until;
 }
 
+boolean hs_runtime_thread_is_console(
+	long thread_index)
+{
+	return thread_index != NONE && hs_thread_get(thread_index)->type==_hs_thread_type_console_command;
+}
+
 /* port: a map's own script global by its name (the case kept), for a Lua
 script's get_global and set_global (port/linux/game/lua_chimera_api.c, as
 Chimera's read_global): its type, _hs_unparsed for none, and where its
@@ -1730,6 +1736,18 @@ static long hs_find_thread_by_name(
 	}
 
 	return NONE;
+}
+
+/* port: whether a map's script has started (H1A's script_started, hs.c): its
+thread there and, a dormant script's, woken (a dormant one's sleeps until
+NONE-1 until it is: hs_runtime_initialize_for_new_map); a finished one has
+started too */
+boolean hs_script_started(
+	short script_index)
+{
+	long thread_index = script_index != NONE ? hs_find_thread_by_script(script_index) : NONE;
+
+	return thread_index != NONE && hs_thread_get(thread_index)->sleep_until != NONE-1;
 }
 
 static long hs_find_thread_by_script(
