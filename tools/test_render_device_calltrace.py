@@ -31,8 +31,9 @@ visibility test read as known, a pair written as four values, a layout's
 elements read from another's, a border color dropped, a mirrored map
 wrapped, a blend constant written after the operation, a lock flag changed
 to a discard and back, a byte value's order, a registration dropped, a
-value chosen by its numbers, a ring's usage) must give a trace that
-differs.
+value chosen by its numbers, a ring's usage, a frame's first lock without
+its wait, an indexed draw's base, a strip's count) must give a trace
+that differs.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
 build/linux or build/linux64; the first there is, or --build). The traces
@@ -128,6 +129,16 @@ MUTATIONS = [
      "\t\t\t\t0, D3DPOOL_DEFAULT, (D3DVertexBuffer **)&made);",
      "result = IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY,\n"
      "\t\t\t\t0, D3DPOOL_DEFAULT, (D3DVertexBuffer **)&made);", "a ring made without its dynamic usage"),
+    ("rasterizer_xbox_draw_primitives", "source/rasterizer/xbox/rasterizer_xbox_draw_primitives.c",
+     "\t\t\t\tgroup->first_lock ? _rd_map_discard : _rd_map_no_overwrite,",
+     "\t\t\t\t_rd_map_no_overwrite,", "a frame's first vertex lock without its wait"),
+    ("rasterizer_xbox_draw_primitives", BACKEND_SOURCE,
+     "IDirect3DDevice8_SetIndices(global_d3d_device, (D3DIndexBuffer *)xbox_pointer(rd_d3d8.indices.id), base_vertex);",
+     "IDirect3DDevice8_SetIndices(global_d3d_device, (D3DIndexBuffer *)xbox_pointer(rd_d3d8.indices.id), 0);",
+     "an indexed draw's base vertex dropped"),
+    ("rasterizer_xbox_draw_primitives", BACKEND_SOURCE,
+     "(index_count - D3DPRIMITIVETOVERTEXCOUNT[primitive][1]) / D3DPRIMITIVETOVERTEXCOUNT[primitive][0]",
+     "index_count / D3DPRIMITIVETOVERTEXCOUNT[primitive][0]", "a strip's primitives counted as its indices"),
 ]
 
 

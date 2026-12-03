@@ -549,6 +549,49 @@ When the last file has moved, the Direct3D 8 front end and the memory watch
 are no longer used on the desktop. They stay only as long as the frozen
 OpenGL fallback needs them.
 
+### Rings: the dynamic geometry
+
+The game writes its moving geometry (particles, the debug lines, models'
+vertices made on the CPU, the dynamic triangles) into rings it lays
+out itself (`rasterizer_xbox_draw_primitives.c`): one ring of 16-bit indices
+and one of vertices per vertex type, each a `_rd_buffer_ring`. The game hands
+out a frame's room in each from its start, in order (a buffer's start vertex
+and count), and draws from those offsets: a draw's first vertex, an indexed
+draw's first index and base vertex. That bookkeeping stays the game's.
+What the interface adds is what each write means:
+
+- The frame's first write into a ring is a start, `_rd_map_discard`: no
+  draw made after it reads what the ring held before. Each later write that
+  frame is `_rd_map_no_overwrite`: bytes no draw already made reads.
+  Each window of a split screen starts the triangles over; with the split
+  screen's shared vertices (`splitscreen_VB_optimization_enabled`), a later
+  window writes its vertices after the earlier windows' room with no start,
+  and without it each window starts them over too.
+- The original Xbox's backend (and the transitional one) locks the ring with
+  the game's own flags: none at a start, which waits for the GPU to be done
+  with the buffer, and `D3DLOCK_READONLY` after, which doesn't wait. The
+  game's lock operation (`rasterizer_globals.current_lock_operation`) is set
+  around each lock as before. So the Xbox makes exactly the calls it made.
+- A native backend never waits and never watches memory. At a start it
+  gives the ring new memory: the next of `RD_FRAMES_IN_FLIGHT` + 1 copies,
+  or the next stretch of one large transient buffer, the size the ring was
+  made with. Writes after it land in that memory at the game's offsets, and
+  a draw's stream or indices from the ring read the memory of the ring's
+  latest start. Nothing is cached by address and nothing is converted per
+  draw: a ring is a stream as the game laid it out, so a backend uploads
+  the bytes written (or writes them in place, in memory the GPU reads) and
+  binds them with the vertex layout. This is what ends #2322's churn: the
+  Direct3D 8 front end had to guess from addresses that the game was
+  rewriting one buffer, and made a GPU buffer per draw.
+- The ring of unlit vertices has a spare the game writes on odd frames
+  instead (`fps_accumulation_frame_index`): two rings, each with its own
+  starts.
+- `rd_ring_write`, where the backend lays a ring out itself, stays for
+  callers that have no offsets of their own; the game's rings don't use it.
+- A buffer that is rewritten whole now and then, like the detail objects'
+  vertices at each new cell, is a ring too: a start, and drawn from until
+  the next.
+
 ### Steps
 
 | Step | What | Fixes |

@@ -94,6 +94,8 @@ struct rd_d3d8_state
 	uint8_t layout_first[RD_D3D8_LAYOUTS], layout_counts[RD_D3D8_LAYOUTS];
 	uint32_t layout_count, element_count, layout;
 	struct rd_stream stream;
+	/* (the indices rd_set_indices named, set with the draw's base) */
+	rd_buffer indices;
 };
 
 /* (one for every moved file: render_device_d3d8.c) */
@@ -874,29 +876,16 @@ RD_API void rd_set_vertex_attribute(uint32_t reg, const float value[4])
 		IDirect3DDevice8_SetVertexData4f(global_d3d_device, reg, value[0], value[1], value[2], value[3]);
 }
 
+/* (render_device_d3d8.c: one copy for every moved file) */
+void rd_d3d8_set_streams(const struct rd_stream *streams, uint32_t count);
+
 /* A stream from frame memory is kept for the draw's replay (one stream);
 one from a buffer is SetStreamSource at once, as the game set its buffers.
 Direct3D 8 has no stream offset: a buffer's is 0, and the draw's first
 vertex (or its indices' base) says where */
 RD_API void rd_set_streams(const struct rd_stream *streams, uint32_t count)
 {
-	uint32_t index;
-
-	if (count)
-		rd_d3d8.stream = streams[0];
-	for (index = 0; index < count; index++)
-	{
-		if (streams[index].buffer.id == RD_FRAME_MEMORY)
-		{
-			if (count > 1)
-				rd_d3d8_unsupported("rd_set_streams (frame memory and others)");
-		}
-		else if (streams[index].offset)
-			rd_d3d8_unsupported("rd_set_streams (a buffer from an offset)");
-		else
-			IDirect3DDevice8_SetStreamSource(global_d3d_device, index,
-				(D3DVertexBuffer *)xbox_pointer(streams[index].buffer.id), streams[index].stride);
-	}
+	rd_d3d8_set_streams(streams, count);
 }
 
 /* (render_device_d3d8.c: one copy of the writer for every moved file) */
@@ -909,10 +898,16 @@ RD_API void rd_set_vertex_attribute_as(uint32_t reg, uint32_t format, const void
 	rd_d3d8_vertex_attribute(reg, format, value);
 }
 
+/* Kept for the draw: Direct3D 8 takes the indices with the base vertex,
+which comes with the draw (SetIndices, then the draw, as the game made
+them). Direct3D 8 has no index offset: it is 0, and the draw's first index
+says where */
 RD_API void rd_set_indices(rd_buffer buffer, uint32_t offset, uint32_t byte_order)
 {
-	(void)buffer; (void)offset; (void)byte_order;
-	rd_d3d8_unsupported("rd_set_indices");
+	(void)byte_order;
+	if (offset)
+		rd_d3d8_unsupported("rd_set_indices (from an offset)");
+	rd_d3d8.indices = buffer;
 }
 
 /* ---------- draws */
@@ -933,10 +928,15 @@ RD_API void rd_draw(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_c
 	rd_d3d8_replay(primitive, first_vertex, vertex_count);
 }
 
+/* (render_device_d3d8.c: one copy for every moved file) */
+void rd_d3d8_draw_indexed(uint32_t primitive, uint32_t first_index, uint32_t index_count, uint32_t base_vertex);
+
+/* SetIndices with the draw's base vertex, then DrawIndexedPrimitive with the
+primitives the indices make (the count it turns back into indices), as
+the game drew: the vertex range it takes is unused, as on the Xbox */
 RD_API void rd_draw_indexed(uint32_t primitive, uint32_t first_index, uint32_t index_count, uint32_t base_vertex)
 {
-	(void)primitive; (void)first_index; (void)index_count; (void)base_vertex;
-	rd_d3d8_unsupported("rd_draw_indexed");
+	rd_d3d8_draw_indexed(primitive, first_index, index_count, base_vertex);
 }
 
 RD_API void rd_pipeline_prepare(const struct rd_pipeline_key *key, const struct rd_pixel_variant *variant)
