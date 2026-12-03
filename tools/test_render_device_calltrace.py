@@ -93,7 +93,9 @@ class Tree:
         self.build = build
         self.flags, self.rewrite = self.flags_for("source/rasterizer/xbox/rasterizer_xbox_hardware_geometry.c")
         self.target = [flag for flag in self.flags if flag.startswith(("--target", "-m32", "-m64", "--sysroot"))]
-        self.link = self.target + (["-fuse-ld=lld", "-lm"] if sys.platform.startswith("linux") else [])
+        # (the game's objects are built without position independence, as
+        # its own link is: no PIE)
+        self.link = self.target + (["-fuse-ld=lld", "-no-pie", "-lm"] if sys.platform.startswith("linux") else [])
 
     def flags_for(self, path):
         line = run(["ninja", "-t", "commands", f"{self.build}/obj/{path[:-2]}.o"]).stdout.strip().split("\n")[-1]
