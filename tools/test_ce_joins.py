@@ -686,6 +686,22 @@ def test_resend_asks_are_limited(harness):  # noqa: F811
         in transport
 
 
+def test_loading_clients_are_kept():
+    """a client in the game still loading its map is kept 120 seconds
+    without a word (a slow computer or a big map; others 30), and an
+    acknowledgement that frees one of our waiting packets counts as hearing
+    from it (only the real client knows what to acknowledge), where a bare
+    or repeated one, or a resend ask, doesn't (anyone can send those)"""
+    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    assert "LOADING_IDLE_MILLISECONDS = 120000," in transport
+    assert "(peer->state == PEER_ACCEPTED && !peer->loaded ? LOADING_IDLE_MILLISECONDS : IDLE_MILLISECONDS)" in transport
+    assert "if (length >= 5 && acknowledged(peer, ce_read_u16(packet + 3), now_milliseconds) > 0)\n" \
+        "\t\t\t\tpeer->heard_time = now_milliseconds;" in transport
+    start = transport.index("static int acknowledged(")
+    body = transport[start:transport.index("\n}\n", start)]
+    assert "freed++;" in body and "return freed;" in body
+
+
 def test_pings_are_answered(harness):  # noqa: F811
     """A client's ping (message 1: its time, unreliable) is answered at once
     with a pong (message 3: its time back and the server's), as our

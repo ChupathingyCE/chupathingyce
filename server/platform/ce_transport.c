@@ -100,6 +100,10 @@ enum
 	PONG_MILLISECONDS = 250,
 	/* a connection with nothing heard from it this long is dropped */
 	IDLE_MILLISECONDS = 30000,
+	/* and one in the game still loading its map (joined, not yet loaded),
+	this long: a slow computer or a big map can take a while, and a
+	client's game may say little or nothing while it loads */
+	LOADING_IDLE_MILLISECONDS = 120000,
 	/* and a refused one this long after the refusal */
 	REFUSED_MILLISECONDS = 5000,
 	/* and one told to hold up this long after (Custom Edition's own server
@@ -491,9 +495,11 @@ static void forget(struct peer *peer)
 	peer->state = PEER_FREE;
 }
 
-static void acknowledged(struct peer *peer, unsigned int next_expected, unsigned int now)
+/* our reliable packets an acknowledgement frees: how many (only the real
+client, which read them, can free one) */
+static int acknowledged(struct peer *peer, unsigned int next_expected, unsigned int now)
 {
-	int index;
+	int index, freed = 0;
 
 	for (index = 0; index < OUTGOING; index++)
 	{
@@ -503,6 +509,7 @@ static void acknowledged(struct peer *peer, unsigned int next_expected, unsigned
 		if (slot->used && ((next_expected - slot->sequence - 1) & 0xffff) < 0x8000)
 		{
 			slot->used = 0;
+			freed++;
 			/* (a message sent once: its round trip, smoothed, as a ping) */
 			if (!slot->resent && now - slot->sent_time < RESEND_MILLISECONDS)
 			{
@@ -512,6 +519,7 @@ static void acknowledged(struct peer *peer, unsigned int next_expected, unsigned
 			}
 		}
 	}
+	return freed;
 }
 
 /* a reliable packet of ours sent again at the client's asking, if it is
@@ -1027,8 +1035,10 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 		if (!peer)
 			return packet[2] == TYPE_DATA || packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_ACK ||
 				packet[2] == TYPE_CLOSED;
-		/* (heard from: a response or data, not a bare acknowledgement or
-		resend ask, which anyone can send unsealed) */
+		/* (heard from: a response or data, or an acknowledgement that frees
+		one of our waiting packets (below: only the real client, which read
+		them, knows what to acknowledge); not a bare or repeated
+		acknowledgement or a resend ask, which anyone can send unsealed) */
 		if (packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_DATA)
 			peer->heard_time = now_milliseconds;
 		switch (packet[2])
@@ -1041,8 +1051,8 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 				reliable_data(peer, packet, length, now_milliseconds);
 			break;
 		case TYPE_ACK:
-			if (length >= 5)
-				acknowledged(peer, ce_read_u16(packet + 3), now_milliseconds);
+			if (length >= 5 && acknowledged(peer, ce_read_u16(packet + 3), now_milliseconds) > 0)
+				peer->heard_time = now_milliseconds;
 			break;
 		case TYPE_RESEND:
 			/* (the client asks for one of ours again: the one it names,
@@ -1077,7 +1087,8 @@ static void ce_transport_update_locked(unsigned int now_milliseconds)
 
 		if (peer->state == PEER_FREE)
 			continue;
-		if (now_milliseconds - peer->heard_time > IDLE_MILLISECONDS ||
+		if (now_milliseconds - peer->heard_time >
+			(peer->state == PEER_ACCEPTED && !peer->loaded ? LOADING_IDLE_MILLISECONDS : IDLE_MILLISECONDS) ||
 			(peer->state == PEER_REFUSED && !peer->held && (all_acknowledged(peer) ||
 			now_milliseconds - peer->refused_time > REFUSED_MILLISECONDS)) ||
 			(peer->state == PEER_REFUSED && peer->held && now_milliseconds - peer->refused_time > HOLD_UP_MILLISECONDS))
