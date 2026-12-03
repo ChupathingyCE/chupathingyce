@@ -65,11 +65,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/posix.h"
 
 #include <math.h>
-#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
 
 /* the install's number is kept by host path in the save root, not under
@@ -86,8 +84,25 @@ const char *platform_save_root(void);
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 void platform_log(char const *format, ...);
 
+/* an IPv4 address as the port's sockets take one (port/linux/src/posix.h:
+Winsock's layout, which posix_net.c turns into the host's): the family,
+then the port and the address in network order. Laid out here, so this
+file needs no system socket header (the Windows and server builds have
+other ones) */
+struct ce_address
+{
+	unsigned short family;
+	unsigned char port[2];
+	unsigned char address[4];
+	unsigned char zero[8];
+};
+
 enum
 {
+	/* (the sockets' numbers for IPv4 and datagrams: the same on every
+	host the port builds for) */
+	CE_ADDRESS_FAMILY = 2,
+	CE_SOCKET_DATAGRAM = 2,
 	/* a Custom Edition server's port, when none is given */
 	CE_DEFAULT_PORT = 2302,
 	CE_PACKET = 2048,
@@ -104,7 +119,7 @@ static struct
 {
 	boolean active;
 	int socket;
-	struct sockaddr_in server;
+	struct ce_address server;
 	struct ce_join join;
 	struct ce_join_identity identity;
 	/* the game as ours, and whether it is up */
@@ -142,7 +157,7 @@ static struct
 /* ---------- helpers */
 
 /* a dotted IPv4 address into address (network order): TRUE, or FALSE */
-static boolean ipv4_parse(char const *text, struct in_addr *address)
+static boolean ipv4_parse(char const *text, unsigned char address[4])
 {
 	unsigned char bytes[4];
 	int index;
@@ -162,7 +177,7 @@ static boolean ipv4_parse(char const *text, struct in_addr *address)
 		bytes[index] = (unsigned char)value;
 		text++;
 	}
-	csmemcpy(&address->s_addr, bytes, sizeof(bytes));
+	csmemcpy(address, bytes, sizeof(bytes));
 	return TRUE;
 }
 
@@ -762,7 +777,7 @@ void ce_session_console(char const *arguments)
 	char host[256];
 	char const *colon;
 	unsigned long port = CE_DEFAULT_PORT;
-	struct in_addr address;
+	unsigned char address[4];
 	unsigned int now = now_milliseconds();
 
 	if (!config_boolean("network.ce_servers"))
@@ -785,26 +800,26 @@ void ce_session_console(char const *arguments)
 		port = strtoul(colon + 1, NULL, 10);
 		host[colon - host] = 0;
 	}
-	if (!host[0] || !ipv4_parse(host, &address) || !port || port > 65535)
+	if (!host[0] || !ipv4_parse(host, address) || !port || port > 65535)
 	{
 		reply("ce_connect <address>[:port]: an IPv4 address");
 		return;
 	}
 	csmemset(&session, 0, sizeof(session));
-	session.socket = posix_socket(AF_INET, SOCK_DGRAM, 0);
+	session.socket = posix_socket(CE_ADDRESS_FAMILY, CE_SOCKET_DATAGRAM, 0);
 	if (session.socket < 0)
 	{
 		reply("ce_connect: no socket");
 		return;
 	}
 	posix_socket_set_nonblocking(session.socket, 1);
-	session.server.sin_family = AF_INET;
-	session.server.sin_addr = address;
+	session.server.family = CE_ADDRESS_FAMILY;
+	csmemcpy(session.server.address, address, sizeof(session.server.address));
 	{
 		/* (network order: big-endian) */
 		unsigned char order[2] = { (unsigned char)(port >> 8), (unsigned char)port };
 
-		csmemcpy(&session.server.sin_port, order, sizeof(order));
+		csmemcpy(session.server.port, order, sizeof(order));
 	}
 	our_name(session.identity.name, sizeof(session.identity.name));
 	if (!identity_key(session.identity.key))
@@ -869,14 +884,15 @@ void ce_session_update(void)
 	now = now_milliseconds();
 	while (session.active && session.socket >= 0)
 	{
-		struct sockaddr_in from;
+		struct ce_address from;
 		int from_length = (int)sizeof(from);
 
 		received = posix_socket_recvfrom(session.socket, packet, (int)sizeof(packet), 0, &from, &from_length);
 		if (received <= 0)
 			break;
 		/* (only the server's) */
-		if (from.sin_addr.s_addr != session.server.sin_addr.s_addr || from.sin_port != session.server.sin_port)
+		if (csmemcmp(from.address, session.server.address, sizeof(from.address)) ||
+			csmemcmp(from.port, session.server.port, sizeof(from.port)))
 			continue;
 		ce_join_packet(&session.join, packet, received, now);
 	}
