@@ -403,7 +403,22 @@ void ce_payload_put_slayer_scores(struct ce_payload *payload, const int players[
 void ce_payload_put_player_statistics(struct ce_payload *payload, int player,
 	const struct ce_player_statistics *statistics);
 /* the server's keep-alive delta: one entry */
-void ce_payload_put_server_keep_alive(struct ce_payload *payload, int index, unsigned int value);
+/* a player's ping as the server's keep-alive carries it: the player's
+number in the client's roster (0 to 15) and milliseconds */
+struct ce_ping
+{
+	int player;
+	unsigned int ping;
+};
+
+enum
+{
+	CE_PING_ENTRIES = 16,
+};
+
+/* the server's keep-alive (53): each entry a player's ping, up to
+CE_PING_ENTRIES (none: a single entry of player 0, ping 0) */
+void ce_payload_put_server_keep_alive(struct ce_payload *payload, const struct ce_ping *pings, int count);
 /* the payload's length in bytes (written in its first 11 bits), or 0 */
 /* where the game is past its end (CE_DELTA_POSTGAME_MODE) */
 /* a game type's state (CE_DELTA_ODDBALL_UPDATE, ...): its numbers in order */

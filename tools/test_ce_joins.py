@@ -365,6 +365,19 @@ def test_keep_alive_matches_capture(harness):  # noqa: F811
     out = subprocess.run([str(harness), "keepalive"], capture_output=True, text=True, check=True).stdout.strip()
     # (the first keep-alive Custom Edition 1.0.10's server sent after a join)
     assert out == "08a8060000000000"
+    # (later ones carry the players' pings: our capture of Custom Edition
+    # 1.0.10's server, player 0 at 599 and 102 milliseconds; its last byte's
+    # unused bits are whatever its buffer held, so 63 bits are compared)
+    for player, ping, captured in ((0, 599, "08a806802b010080"), (0, 102, "08a8060033000000")):
+        out = subprocess.run([str(harness), "keepalive", str(player), str(ping)], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        assert bits_of(out)[:63] == bits_of(captured)[:63]
+    # (and one entry each for more players, the count less one in 4 bits)
+    out = subprocess.run([str(harness), "keepalive", "0", "40", "3", "125"], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    bits = bits_of(out)
+    assert bits[19:23] == "1000" and int(bits[23:31][::-1], 2) == 0 and int(bits[31:63][::-1], 2) == 40
+    assert int(bits[63:71][::-1], 2) == 3 and int(bits[71:103][::-1], 2) == 125
 
 
 def bits_of(hex_text):

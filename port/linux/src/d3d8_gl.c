@@ -57,6 +57,9 @@ static void prep_vertex_program_made(struct vertex_shader_object *object);
 static void prep_note(unsigned long *noted, struct vertex_shader_object *object, BOOL immediate, BOOL lit,
 	BOOL plasma, BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel);
 static void prep_present(void);
+static void prep_note_pipeline(struct vertex_shader_object *object, BOOL immediate, BOOL lit, BOOL plasma,
+	BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel,
+	unsigned long long state, unsigned long long stencil, unsigned long target);
 #endif
 
 #ifdef HALO_BGFX
@@ -86,6 +89,9 @@ is HDR10 */
 static BOOL bg_hdr_targets(void);
 static void bg_tone_map(short x0, short y0, short x1, short y1);
 static BOOL bg_hdr10(void);
+/* display.glow's bloom over a window's 3D view (modern_lighting.c's
+halo_ml_bloom, drawn by bgfx) */
+static void bg_glow(short x0, short y0, short x1, short y1);
 #ifndef HALO_CONSOLE_NO_GPU_TRACE
 /* the draw list's frame (the tracing section): 0 its start, 1 its end, 2
 the next frame's end */
@@ -7241,9 +7247,12 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	GLint corners[4];
 
 #ifdef HALO_BGFX
-	/* (bgfx's: a pass of its own, d3d8_bgfx.inl) */
+	/* (bgfx's: passes of its own, d3d8_bgfx.inl; display.glow's bloom first,
+	over the light past white, or over the 8-bit view without display.hdr) */
 	if (bg_active())
 	{
+		if (halo_ml_glow_on())
+			bg_glow(x0, y0, x1, y1);
 		if (hdr.active)
 			bg_tone_map(x0, y0, x1, y1);
 		return;

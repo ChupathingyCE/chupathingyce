@@ -416,11 +416,12 @@ static const struct config_setting config_settings[] =
 		"and one. \"auto\" (the default): medium on an integrated GPU (an\n"
 		"APU), high on others. Live, drawing only." },
 	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_desktop,
-		"A bloom (the OpenGL renderer). \"off\" (the default) draws as the Xbox\n"
+		"A bloom (OpenGL and bgfx). \"off\" (the default) draws as the Xbox\n"
 		"does. \"on\": the lights, the self-lit surfaces, plasma and muzzle\n"
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
 		"display.glow_threshold without it); \"shafts\": and the sky's light\n"
-		"streaked toward the sun. Live, drawing only." },
+		"streaked toward the sun (OpenGL; bgfx draws it as \"on\"). Live,\n"
+		"drawing only." },
 	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
 		"display.glow's strength, 0 to 4 (0.45, the default, is GLOW STRENGTH's\n"
 		"100%: subtle)." },

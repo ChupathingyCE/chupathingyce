@@ -1722,6 +1722,13 @@ static boolean draw_string_icons_for_menus = FALSE;
 /* port: and the keyboard's keys in them drawn as key caps (a menu text
 box's text: widget_instance_render_text_box) */
 static boolean draw_string_key_caps = FALSE;
+#ifdef HALO_GAME_BROWSER
+/* port: draw_string_and_hack_in_icons draws nothing, but adds up how much
+wider its key caps make the text than the controller's buttons in their
+place would (widget_instance_render_text_box centres a prompt by it) */
+static boolean draw_string_measuring = FALSE;
+static short draw_string_key_caps_wider = 0;
+#endif
 short draw_string_and_hack_in_icons_end_x = 0;
 #ifndef HALO_XBOX_CONSOLE
 /* port: the text box being drawn whose own gap holds a key cap, and how much
@@ -2229,6 +2236,23 @@ static boolean xbox_map_select_list(struct widget_instance *widget)
 		!strcmp(tag_get_name(widget->definition_tag_index), XBOX_MAP_SELECT_LIST);
 }
 
+/* the list, or a widget it is in (its screen, which takes a button before
+the list does: a B the screen has no handler for goes back before the list
+sees it) */
+static boolean xbox_map_select_list_within(struct widget_instance *widget)
+{
+	struct widget_instance *child;
+
+	if (xbox_map_select_list(widget))
+		return TRUE;
+	for (child = widget ? widget->child : NULL; child; child = child->next)
+	{
+		if (xbox_map_select_list_within(child))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the list opened: all its maps again (another chooser's view let go of) */
 void ui_widget_port_xbox_map_search_reset(void)
 {
@@ -2251,13 +2275,13 @@ void ui_widget_port_xbox_map_search_reset(void)
 	ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
 }
 
-/* Y and B on the list; TRUE when taken */
+/* Y and B on the list's screen; TRUE when taken */
 static boolean xbox_map_search_event(struct widget_instance *widget, struct event_record *event)
 {
 	short index;
 
-	if (event->type != _event_type_button || event->data.button.value != 1 || !xbox_map_select_list(widget) ||
-		virtual_keyboard_active())
+	if (event->type != _event_type_button || event->data.button.value != 1 || virtual_keyboard_active() ||
+		!xbox_map_select_list_within(widget))
 	{
 		return FALSE;
 	}
@@ -2280,8 +2304,29 @@ static boolean xbox_map_search_event(struct widget_instance *widget, struct even
 	return FALSE;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port/linux/game/menu_functions.c */
+boolean pc_menus_host_cooperative_shown(void);
+#endif
+
+/* the rows the list shows: the view's maps, and when this machine hosts
+network co-op, the campaign's levels the search matches after them (as
+ui_widget_event_handler_functions.c's list had them when it opened); in
+ONLINE CO-OP's view (ui_map_list_coop_only) the levels alone */
+static long xbox_map_list_rows(void)
+{
+	/* (ONLINE CO-OP's list: its levels alone) */
+	if (ui_map_list_coop_only_shown())
+		return ui_map_list_count_with_campaign();
+#ifdef HALO_GAME_BROWSER
+	if (pc_menus_host_cooperative_shown())
+		return ui_map_list_count_with_campaign();
+#endif
+	return ui_map_list_count();
+}
+
 /* each frame the list shows (its cards' update): the keyboard's words
-taken, and the list's maps the view's (a search that matches none is not
+taken, and the list's rows the view's (a search that matches none is not
 kept: the cards need one) */
 void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 {
@@ -2302,8 +2347,7 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 			}
 			xbox_map_search.search[index] = 0;
 			ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
-			/* (a co-op game's list: its levels) */
-			if (!(ui_map_list_coop_only_shown() ? ui_map_list_count_with_campaign() : ui_map_list_count()))
+			if (!xbox_map_list_rows())
 			{
 				snprintf(xbox_map_search.search, sizeof(xbox_map_search.search), "%s", before);
 				ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
@@ -2313,12 +2357,9 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 	}
 	if (xbox_map_search.serial != ui_map_list_view_serial() && xbox_map_select_list(list_widget))
 	{
-		boolean with_campaign = list_widget->parameters.list.number_of_items > ui_map_list_count();
-
 		xbox_map_search.serial = ui_map_list_view_serial();
 		list_widget->parameters.list.list_items = ui_map_list_names();
-		list_widget->parameters.list.number_of_items = (short)(with_campaign ?
-			ui_map_list_count_with_campaign() : ui_map_list_count());
+		list_widget->parameters.list.number_of_items = (short)xbox_map_list_rows();
 		if (list_widget->parameters.list.selected_index >= list_widget->parameters.list.number_of_items)
 			list_widget->parameters.list.selected_index = 0;
 	}
@@ -5490,6 +5531,9 @@ static void render_state_text(
 	draw_unicode_string_compute_bounds(bounds, text, &text_bounds, cursor_bounds);
 	cursor_bounds->x0 -= 3;
 	text_bounds.x0 = bounds->x0;
+#ifdef HALO_GAME_BROWSER
+	if (!draw_string_measuring)
+#endif
 	rasterizer_draw_unicode_string(&text_bounds, NULL, NULL, 0, text);
 	bounds->y0 = cursor_bounds->y0;
 
@@ -5575,11 +5619,18 @@ static void render_state_bitmap(
 	if (bitmap && _texture_cache_bitmap_get_hardware_format(
 		(struct bitmap_data *)bitmap, FALSE, TRUE))
 	{
+#ifdef HALO_GAME_BROWSER
+		/* (measured: draw_string_measuring) */
+		if (!draw_string_measuring)
+#endif
 		if (mcc_hud_icon_draw(bitmap_group_index, bitmap, clip, cursor_bounds, color, icon, TRUE))
 			return;
 		scale = hud_globals_get_scale(local_player_count() > 1) * glyph_scale;
 		point.x = (short)(icon->offset.x * scale + cursor_bounds->x0 + 1.0f);
 		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f);
+#ifdef HALO_GAME_BROWSER
+		if (!draw_string_measuring)
+#endif
 		hud_draw_bitmap_direct(
 			bitmap,
 			_hud_anchor_bottom_left,
@@ -5651,6 +5702,11 @@ void draw_string_and_hack_in_icons(
 		{
 			short remapped_icon_type;
 			short icon_index;
+#ifdef HALO_GAME_BROWSER
+			/* (draw_string_measuring: a key cap, the button in its place
+			measured too) */
+			boolean measured_cap = FALSE;
+#endif
 
 			current = icon_spec + wcslen(icon_names[icon_type]);
 			/* port: the keyboard's key, "[E]", in place of the controller's
@@ -5671,7 +5727,7 @@ void draw_string_and_hack_in_icons(
 
 #ifdef HALO_GAME_BROWSER
 					/* (a menu's text: the key as a key cap, as the menus'
-					footers draw theirs) */
+					footers draw theirs; measured: its width alone) */
 					if (draw_string_key_caps)
 					{
 						real_argb_color text_color;
@@ -5682,14 +5738,24 @@ void draw_string_and_hack_in_icons(
 							(short)(cursor_bounds.x0 + 2),
 							cursor_bounds.y0,
 							cursor_bounds.y1,
-							text_color.alpha);
+							draw_string_measuring ? -1.0f : text_color.alpha);
 					}
-#endif
-					if (cap_width > 0)
-						cursor_bounds.x0 = (short)(cursor_bounds.x0 + 2 + cap_width - 4);
+					/* (measured: the cap's width, less the button's measured in
+					its place below) */
+					if (cap_width > 0 && draw_string_measuring)
+					{
+						draw_string_key_caps_wider = (short)(draw_string_key_caps_wider + 2 + cap_width - 4);
+						measured_cap = TRUE;
+					}
 					else
-						render_state_text(bounds, &cursor_bounds, key_text);
-					continue;
+#endif
+					{
+						if (cap_width > 0)
+							cursor_bounds.x0 = (short)(cursor_bounds.x0 + 2 + cap_width - 4);
+						else
+							render_state_text(bounds, &cursor_bounds, key_text);
+						continue;
+					}
 				}
 			}
 			remapped_icon_type = remap_sticks_for_local_player(
@@ -5772,11 +5838,20 @@ void draw_string_and_hack_in_icons(
 				icon_color.red *= text_color.alpha;
 				icon_color.green *= text_color.alpha;
 				icon_color.blue *= text_color.alpha;
+#ifdef HALO_GAME_BROWSER
+				{
+					short before = cursor_bounds.x0;
+#endif
 				render_state_bitmap(
 					bounds,
 					&cursor_bounds,
 					(real_argb_color_to_pixel32(&icon_color) & 0x00ffffff) | alpha,
 					icon);
+#ifdef HALO_GAME_BROWSER
+					if (measured_cap)
+						draw_string_key_caps_wider = (short)(draw_string_key_caps_wider - (cursor_bounds.x0 - before));
+				}
+#endif
 				bounds->x0++;
 				icon->flags = saved_flags;
 				icon->width_offset = saved_width_offset;
@@ -7286,6 +7361,30 @@ static void widget_instance_render_text_box(
 	{
 		draw_string_icons_for_menus = TRUE;
 		draw_string_key_caps = TRUE;
+#ifdef HALO_GAME_BROWSER
+		/* port: a prompt whose words are set to sit centred with the
+		controller's button in them (the split screen setup's "Press A to
+		Join"): moved left by half of how much wider its key caps make it, so
+		"Press ENTER to Join" is centred as "Press A to Join" is */
+		{
+			char const *prompt_name = tag_get_name(widget->definition_tag_index);
+			size_t prompt_name_length = prompt_name ? strlen(prompt_name) : 0;
+			static char const centred_prompt[] = "\\press_start_to_join";
+
+			if (justification == _text_justification_left && prompt_name_length >= sizeof(centred_prompt) - 1 &&
+				!csstrcmp(prompt_name + prompt_name_length - (sizeof(centred_prompt) - 1), centred_prompt))
+			{
+				rectangle2d measured = bounds;
+
+				draw_string_measuring = TRUE;
+				draw_string_key_caps_wider = 0;
+				draw_string_and_hack_in_icons(&measured, &clip, NULL, 0, drawn, FALSE);
+				draw_string_measuring = FALSE;
+				if (draw_string_key_caps_wider > 0)
+					bounds.x0 = (short)(bounds.x0 - draw_string_key_caps_wider / 2);
+			}
+		}
+#endif
 		draw_string_and_hack_in_icons(&bounds, &clip, NULL, 0, drawn, FALSE);
 		draw_string_key_caps = FALSE;
 		draw_string_icons_for_menus = FALSE;
@@ -7603,7 +7702,12 @@ enum ui_mouse_target_kind
 	/* a tab of a screen of ours, which the d-pad never reaches (the
 	Chupathingy menus' game type editor's, named tab_...): a click sends
 	its A to it, which opens its page */
-	_ui_mouse_target_tab
+	_ui_mouse_target_tab,
+	/* the mouse's player's box of the split screen setup's SELECT PROFILE
+	(a box for each controller, the first player's the keyboard and mouse's):
+	a click in it, but on its profile's name and arrows (a value), sends its
+	A to it, which joins, picks the profile shown or starts the game (#852) */
+	_ui_mouse_target_player_box
 };
 
 struct ui_mouse_target
@@ -7771,12 +7875,12 @@ static void ui_debug_draw_targets(
 			/* in the order of enum ui_mouse_target_kind; the band's two sides
 			share orange, which no other kind uses */
 			static pixel32 const colors[] = { 0xc000ff00, 0xc04080ff, 0xc0ffff00, 0xc0ff0000, 0xc0ff8000, 0xc0ff8000,
-				0x8000ffff, 0xc0ff00ff };
+				0x8000ffff, 0xc0ff00ff, 0x80ffffff };
 			short kind = ui_mouse_targets[index].kind;
 
 			if (kind == NONE)
 				continue;
-			ui_debug_draw_outline(&ui_mouse_targets[index].bounds, colors[PIN(kind, 0, 7)]);
+			ui_debug_draw_outline(&ui_mouse_targets[index].bounds, colors[PIN(kind, 0, 8)]);
 		}
 	}
 	ui_debug_draw_mark(&ui_debug_down_mark, 0xffff00ff);
@@ -7970,6 +8074,20 @@ static boolean ui_mouse_widget_is_tab(
 	return FALSE;
 }
 
+static boolean ui_mouse_widget_handles_a(
+	struct widget_instance *widget);
+
+/* whether a widget is the mouse's player's box of the split screen setup's
+SELECT PROFILE (4way_profile_select's qtr_screen_..., the first
+controller's, with an A of its own) */
+static boolean ui_mouse_widget_is_player_box(
+	struct widget_instance *widget)
+{
+	return widget->local_player_index == 0 && widget->parent &&
+		widget_instance_can_receive_events(widget) && ui_mouse_widget_handles_a(widget) &&
+		strstr(tag_get_name(widget->definition_tag_index), "\\4way_profile_select\\qtr_screen_") != NULL;
+}
+
 /* notes a target that steps a list by one, unless it is empty or the
 targets are full */
 static void ui_mouse_note_list_step(
@@ -8089,6 +8207,11 @@ static void ui_mouse_note_target(
 	{
 		return;
 	}
+	/* (another player's part of a screen every player shares, the split
+	screen setup's SELECT PROFILE: the mouse is the first player's, and its
+	presses are theirs) */
+	if (widget->local_player_index > 0 && widget_instance_get_topmost_parent(widget)->local_player_index == NONE)
+		return;
 	bounds.x0 += offset.x;
 	bounds.x1 += offset.x;
 	bounds.y0 += offset.y;
@@ -8166,6 +8289,10 @@ static void ui_mouse_note_target(
 	else if (ui_mouse_widget_is_tab(widget))
 	{
 		kind = _ui_mouse_target_tab;
+	}
+	else if (ui_mouse_widget_is_player_box(widget))
+	{
+		kind = _ui_mouse_target_player_box;
 	}
 	else
 	{
@@ -8354,6 +8481,19 @@ static void ui_mouse_widen_values(
 				left = MAX(left, is_value ? (short)((beside_box->x1 + box->x0) / 2) : beside_box->x1);
 			else if (beside_box->x0 >= box->x1)
 				right = MIN(right, is_value ? (short)((box->x1 + beside_box->x0) / 2) : beside_box->x0);
+		}
+		/* (and within a player's box of the split screen setup that holds
+		it: the next box is another player's) */
+		for (other = 0; other < ui_mouse_target_count; other++)
+		{
+			rectangle2d const *holder = &noted[other];
+
+			if (ui_mouse_targets[other].kind == _ui_mouse_target_player_box &&
+				holder->x0 <= box->x0 && holder->x1 >= box->x1 && holder->y0 <= box->y0 && holder->y1 >= box->y1)
+			{
+				left = MAX(left, holder->x0);
+				right = MIN(right, holder->x1);
+			}
 		}
 		value->bounds.x0 = MIN(left, box->x0);
 		value->bounds.x1 = MAX(right, box->x1);
@@ -8865,11 +9005,11 @@ static void ui_debug_log_click(
 {
 	/* in the order of enum ui_mouse_target_kind */
 	static char const *const kinds[] = { "item", "value", "list slot", "button", "list back", "list forward", "row",
-		"tab" };
+		"tab", "player box" };
 
 	if (target)
 	{
-		char const *kind = kinds[PIN(target->kind, 0, 7)];
+		char const *kind = kinds[PIN(target->kind, 0, 8)];
 		char const *name = tag_get_name(target->widget->definition_tag_index);
 
 		/* a value steps by the side of its split the tap is on, and once
@@ -8901,7 +9041,7 @@ static void ui_debug_log_targets(
 	void)
 {
 	static char const *const kinds[] = { "item", "value", "list slot", "button", "list back", "list forward", "row",
-		"tab" };
+		"tab", "player box" };
 	static long last_screen = NONE;
 	static long last_count = NONE;
 	struct widget_instance *screen;
@@ -8925,7 +9065,7 @@ static void ui_debug_log_targets(
 		struct ui_mouse_target const *target = &ui_mouse_targets[index];
 
 		platform_log("touch targets:   %s %s [%d,%d,%d,%d]",
-			target->kind == NONE ? "deleted" : kinds[PIN(target->kind, 0, 7)],
+			target->kind == NONE ? "deleted" : kinds[PIN(target->kind, 0, 8)],
 			target->widget ? tag_get_name(target->widget->definition_tag_index) : "-",
 			target->bounds.x0, target->bounds.y0, target->bounds.x1, target->bounds.y1);
 	}
@@ -9229,6 +9369,10 @@ static void ui_widgets_process_mouse(
 					break;
 				case _ui_mouse_target_button:
 					ui_mouse_press(target->button_index);
+					break;
+				case _ui_mouse_target_player_box:
+					/* (its A, as the key's =SELECT gives it) */
+					ui_mouse_press(_gamepad_analog_button_a);
 					break;
 				case _ui_mouse_target_tab:
 				{
