@@ -467,6 +467,10 @@ stages.
      one fails on a native backend instead of reading garbage. A value
      a register no stream feeds can be given in a vertex format (1.8), as
      the game's SetVertexData4ub, 4f, 2s and Color give it.
+   - A word of the pixel shader written over the one the game's helper set
+     (`rd_set_pixel_word`: the models' combiner words, constants and fog
+     colors between draws) is the Xbox's pixel shader render state of that
+     number, written as the file wrote it.
 
    A moved file writes exactly the states it wrote before, no more. Where
    an `rd_` setter covers more state than the file set, it uses that
@@ -518,12 +522,23 @@ The gate for each move, in two parts:
    takes a rarer course from tick 380 on. There the A/B is a set check:
    `tools/tests/draw_hash_forms/bloodgulch.json` holds every form (draw
    hash and `rd_` hash) each tick took over 31 base runs, and
-   `tools/draw_hash.py inside` requires two runs or more of the moved
-   build to stay inside it, failing on a tick outside in every run. (A
-   single base run left out of the others lands outside on about one tick
-   in four runs, and two base runs share such a tick in 4 of 465 pairs,
-   so one run's tick outside isn't a verdict.) A tick outside in every run
-   is traced draw by draw before anything is called noise. The forms are
+   `tools/draw_hash.py inside` requires three runs or more of the moved
+   build. It fails on a tick outside the forms in every run, and when at
+   least two of the runs have more ticks outside than a base run left out
+   of the others had (`max_outside_per_run` in the fixture, 2: 29 of the
+   31 base runs have 0 to 2, and the two that took a course no other run
+   took have 10 and 130). The first rule alone misses a change seen only
+   on the draws that vary, which lands on other ticks in each run; the
+   second catches it, since noise touches a tick or two and a real change
+   shows in every run. One run over the count alone isn't a fail: 2 of 31
+   base runs took a course no other took, so a run takes a course the
+   fixture lacks about 6.5% of the time (2/31), and one of three runs would
+   about 18% of the time (1 - (29/31)^3); two of three, about 1%. (Two base runs share a tick
+   outside in 4 of 465 pairs, so one run's tick outside isn't a verdict.)
+   A tick outside is traced draw by draw before anything is called
+   noise, and a move that touches streamed geometry (models, particles)
+   traces every run's ticks outside, not only those the rules fail on.
+   The forms are
    the unmoved build's: a change that draws differently anywhere on the
    map (a shader, the loader) records them again
    (`tools/draw_hash.py forms`, 8 base runs or more, some of them two at
@@ -533,6 +548,11 @@ The gate for each move, in two parts:
 A moved file no longer has the retail object's shape: its Direct3D 8 calls
 come through the backend's inline functions, not the retail build's
 out-of-line wrappers, so it drops out of retail object matching.
+
+**Paused 12-03**, at interface 1.9: groups 1 to 3 have moved, and in group
+4 the models and active camouflage; the shadows' move waits on a branch
+(`renderer-native-shadows`), and `models/models.c` (a static buffer read
+back on the CPU, which the interface has no form for yet) is next.
 
 The 29 files that call Direct3D 8 to draw, in the order they move. Leaf passes go
 first so the pattern gets proved, the dynamic geometry next, then the
@@ -555,7 +575,13 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`,
    `interface/missing_maps_screen.c` (a console's screen for missing
    maps: it draws to the primary target and needs its size, which come
-   with the targets)
+   with the targets). When the targets move, the screen copies that the
+   moved files still make through `rasterizer_xbox.c`'s helpers (bind the
+   primary target as a texture, draw into the secondary, switch back)
+   become interface calls: end and resolve the pass, begin a new one
+   without loading, and resume the primary. The test case is
+   `rasterizer_active_camouflage_cache_primary_render_target`
+   (`rasterizer_xbox_active_camouflage.c`).
 8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources),
    `bink/bink_playback.c` (its frames are a texture where it is, over memory
    of its own: registering one, and where its Direct3D 8 header lives,

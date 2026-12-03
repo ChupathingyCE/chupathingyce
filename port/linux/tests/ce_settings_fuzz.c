@@ -31,6 +31,39 @@ static void check_text(const char *text, size_t size)
 		__builtin_trap();
 }
 
+/* each change in range and true of the two rosters, the leavers first,
+no slot twice of a kind */
+static void roster_check(const struct ce_settings_clean *before, const struct ce_settings_clean *after,
+	const struct ce_roster_change *changes, int count)
+{
+	int index, seen[2][CE_SETTINGS_PLAYERS], joined = 0;
+
+	memset(seen, 0, sizeof(seen));
+	if (count < 0 || count > CE_ROSTER_CHANGES)
+		__builtin_trap();
+	for (index = 0; index < count; index++)
+	{
+		int slot = changes[index].slot, kind = changes[index].change;
+		const struct ce_settings_player *was, *now;
+
+		if (slot < 0 || slot >= CE_SETTINGS_PLAYERS || (kind != CE_ROSTER_LEFT && kind != CE_ROSTER_JOINED) ||
+			seen[kind - 1][slot]++)
+		{
+			__builtin_trap();
+		}
+		was = &before->players[slot];
+		now = &after->players[slot];
+		if (kind == CE_ROSTER_JOINED)
+			joined = 1;
+		else if (joined)
+			__builtin_trap();
+		if (kind == CE_ROSTER_LEFT ? !was->present : !now->present)
+			__builtin_trap();
+		if (was->present && now->present && was->machine == now->machine && !strcmp(was->name, now->name))
+			__builtin_trap();
+	}
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	struct ce_game_settings settings;
@@ -81,6 +114,25 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		{
 			__builtin_trap();
 		}
+	}
+	/* (the roster's changes, from these settings to the same with the
+	players read from the input's other end, and back) */
+	{
+		struct ce_game_settings other = settings;
+		struct ce_settings_clean later;
+		struct ce_roster_change changes[CE_ROSTER_CHANGES];
+		size_t offset = size / 2, length = size - size / 2;
+
+		if (length > sizeof(other.players))
+			length = sizeof(other.players);
+		memcpy(other.players, data + offset, length);
+		other.player_count = size ? (int)(data[offset % size] % 20) : 0;
+		if (ce_settings_clean(&other, map, &later) != CE_SETTINGS_OK)
+			__builtin_trap();
+		roster_check(&clean, &later, changes, ce_settings_roster_changes(&clean, &later, changes));
+		roster_check(&later, &clean, changes, ce_settings_roster_changes(&later, &clean, changes));
+		if (ce_settings_roster_changes(&clean, &clean, changes) != 0)
+			__builtin_trap();
 	}
 	return 0;
 }

@@ -22,6 +22,8 @@ and return none, 0 or false.
 #include "objects/damage.h"
 #include "objects/objects.h"
 #include "ai/ai_script.h"
+#include "ai/actions.h"
+#include "ai/actors.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "units/unit_definitions.h"
@@ -999,6 +1001,78 @@ static boolean stubbs_function_activation(
 	return TRUE;
 }
 
+/* ---------- the scripted flee
+
+(ai_begin_flee <ai> <keep> <ticks>), (ai_begin_flee_with_cower_chance <ai>
+<keep> <ticks> <cower> <chance>) and (ai_end_flee <ai>): civilians and
+inmates panic and run (a40's lineup, a50, a60's mall, b30's lecture, c40,
+c50). As the retail Stubbs game does it, each actor of the ai is set to flee
+(source/ai/action_flee.c, action_flee_setup_stubbs_scripted): it runs to a
+place to flee to, or with none it cowers in place for a moment by a chance
+(the script's, or the actor's own), or else runs blindly. It keeps fleeing
+for the ticks given, or with keep until ai_end_flee; with cower it never
+looks for a place to run to. ai_end_flee ends the forced time. */
+
+enum
+{
+	/* (keep: the retail game's forced time is its counter's largest, which
+	runs out after half an hour; ours is a signed short) */
+	STUBBS_FLEE_KEEP_TICKS = SHORT_MAX,
+};
+
+static boolean stubbs_function_flee(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct ai_script_actor_reference_iterator iterator;
+	struct actor_datum *actor;
+	long *arguments;
+	boolean end = !_stricmp(name, "ai_end_flee");
+	boolean with_chance = !_stricmp(name, "ai_begin_flee_with_cower_chance");
+
+	if (!end && !with_chance && _stricmp(name, "ai_begin_flee"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	if (arguments[0] != NONE)
+	{
+		ai_index_actor_iterator_new(arguments[0], &iterator);
+		for (actor = ai_index_actor_iterator_next(&iterator); actor; actor = ai_index_actor_iterator_next(&iterator))
+		{
+			if (end)
+			{
+				if (actor->state.action == _actor_action_flee)
+					actor->state.action_data.flee.forced_flee_ticks = 0;
+			}
+			else
+			{
+				struct action_state_data state;
+				boolean keep = (boolean)(arguments[1] & 0xFF);
+				short ticks = (short)arguments[2];
+				boolean cower = with_chance && (arguments[3] & 0xFF);
+				real chance = 0.0f;
+				real chance_used;
+
+				if (with_chance)
+					csmemcpy(&chance, &arguments[4], sizeof(chance));
+				if (!action_flee_setup_stubbs_scripted(iterator.actor_index, cower, with_chance, chance, &state.flee,
+					&chance_used))
+				{
+					continue;
+				}
+				state.flee.forced_flee_ticks = keep ? STUBBS_FLEE_KEEP_TICKS : MAX(ticks, 0);
+				actor_action_change(iterator.actor_index, _actor_action_flee, &state);
+				action_flee_stubbs_scripted_begun(iterator.actor_index, chance_used);
+			}
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 #ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
 void stubbs_functions_activation_initialize(
 	void)
@@ -1276,6 +1350,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_title(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_activation(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_flee(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{

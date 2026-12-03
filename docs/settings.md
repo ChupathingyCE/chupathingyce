@@ -116,7 +116,7 @@ A few people look for most:
 | `clips.enabled`, `clips.seconds`, `controls.clip` | `clips.enabled = true` keeps the last `clips.seconds` (30 by default, 5 to 120) of the game, picture and sound, in memory, and `controls.clip` (`"F10"`) saves them as an MP4 in `clips/` beside `maps/`. Off by default; when off it costs nothing. Read at start. Desktop only. CLIPS and CLIP LENGTH under Settings > GAME (the Guide's and the setup screen's) change the first two. |
 | `controls.forge_*` | Forge's monitor's keys, used only while you fly as the monitor (so they can share keys with the game's): `forge_up` (`"Space"`), `forge_down` (`"Left Ctrl, C"`), `forge_fast` (`"Left Shift"`), `forge_grab` (`"Mouse Left"`), `forge_rotate` (`"Mouse Right"`, held), `forge_nearer` and `forge_farther` (`"Wheel Down"`, `"Wheel Up"`), `forge_copy` (`"F"`), `forge_delete` (`"Delete, X"`), `forge_upright` (`"U"`), `forge_speed` (`"Q"`), `forge_nudge` (`"N"`), `forge_menu` (`"E"`) and `forge_monitor` (`"M"`, monitor or Spartan). The movement keys fly and the mouse looks. Desktop only. See [forge.md](forge.md). |
 | `network.browser_url` | The game list Online Games shows (stats.chupathingy.org). |
-| `network.networks_trust`, `network.networks_block` | Other networks whose players show as verified, as `Name:domain` (in a narrow column, the name and a `:`). By default a game checks the names of its own network (chupathingy.org) and the networks in the signed list of networks. `networks_trust` adds networks of your own, for private or test networks: each a domain and 1 to 4 root keys of 64 hex digits, separated by spaces, and networks separated by commas (`"example.org <key> <key>"`), 16 at most. `networks_block` takes domains you don't want checked, separated by commas; your own network can't be removed. Both empty by default. config.toml only. Desktop, Android and the dedicated server. |
+| `network.networks_trust`, `network.networks_block` | Other networks whose players show as verified, as `Name:domain` (in a narrow column, the name and a `:`). By default a game checks the names of its own network (chupathingy.org) and the networks in the signed list of networks. The signed list isn't out yet, so for now that's chupathingy.org alone, plus any networks you add here. `networks_trust` adds networks of your own, for private or test networks: each a domain and 1 to 4 root keys of 64 hex digits, separated by spaces, and networks separated by commas (`"example.org <key> <key>"`), 16 at most. `networks_block` takes domains you don't want checked, separated by commas; your own network can't be removed. Both empty by default. config.toml only. Desktop, Android and the dedicated server. |
 | `network.copy_to_clipboard` | `false` (the default) leaves the clipboard alone; `true` puts the invite link of a game you host on it. The log shows only the start of the link (a dedicated server's log shows all of it). |
 | `network.host_public` | Whether games you host are listed for everyone (true, the default) or only joinable by invite (false). Anyone with a game's invite can find the host's internet address, and a listed game's invite is public: see [privacy.md](privacy.md#your-internet-address). |
 | `network.direct_ip_host` | `false` (the default): games you host answer game searches from your local network and internet play only. `true`: they also answer searches from internet addresses, no more than four answers a second, so a player who joins by your address (DIRECT IP, `connect`) finds your game at once. Off, that player still joins, after about 5 seconds. DIRECT IP HOST in the setup screen's Network settings. |
@@ -156,6 +156,64 @@ environment variable for one run (the file lists each one's name), which
 overrides the file.
 
 Every setting, with its environment variable and default, is in [port/linux/README.md](../port/linux/README.md#settings).
+
+## Look
+
+`display.look` picks how the game looks: `"chupathingy"` (the default) or
+`"xbox"`. Video Setup's LOOK row, the setup screen and the Delta Guide's
+settings change it.
+
+- `"chupathingy"` is the best this port draws: every setting below at its
+  own default.
+- `"xbox"` is the original game's look: the settings below that differ go
+  back to the Xbox's.
+
+A look fills in only the settings you haven't set yourself, so you can
+still turn any of them on or off on top of it, and yours wins. It changes
+only what you see, never how the game plays, and neither look hides
+anything about play. It's separate from `[tuning]`, which is about
+frame rate; where a `[tuning]` preset sets one of the same settings (Potato
+sets 128 shadows), the preset's value wins.
+
+The original Xbox, the Xbox 360 and the Wii U start at `"xbox"`; the
+computers, Android and the Switch start at `"chupathingy"`. The log says the look and its settings when the game
+starts and at each map (`look: at=boot`, `look: at=map`), and each change
+(`look: change`). The table is made from the code by `tools/look_table.py`
+(`tools/test_look_table.py` checks it).
+
+<!-- look table: made by tools/look_table.py, don't edit by hand -->
+
+| Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox look shows |
+| --- | --- | --- | --- | --- | --- |
+| `display.shadow_resolution` | desktop, Android | `256` | the default | `128` | Objects' shadows drawn into the Xbox's 128-pixel maps, with their soft, stepped edges. |
+| `display.light_effects` | desktop | `auto` | the default | `off` | No light from shots, muzzle flashes and glowing things: the Xbox's own lighting. |
+| `display.doors_block_light` | desktop, Android | `true` | the default | `false` | A light in the next room shines through a closed door, as on the Xbox. |
+| `display.scoreboard_background` | desktop, Android, original Xbox | `true` | the default | `false` | No panel behind the scoreboard's text, as on the Xbox. |
+| `display.high_res_hud` | desktop, Android | `true` | the default | `false` | The HUD drawn from the maps' own pictures. |
+| `display.high_res_text` | desktop, Android | `true` | the default | `false` | The menus' and the HUD's text in the maps' own bitmap fonts. |
+| `display.hud_safe_zone` | desktop, Android, original Xbox | `auto` | the default | `xbox` | The HUD 48 and 36 in from the screen's edges in split screen too. |
+
+<!-- end of look table -->
+
+A look only sets what a build has and draws. On the consoles that start at
+`"xbox"`, that is:
+
+- Original Xbox: no panel behind the scoreboard. Its shadows, lighting and
+  text are the Xbox's already, and its HUD margins are the Xbox's by
+  default.
+- Xbox 360: shadows at 128 (256 before), light through closed doors, no
+  panel behind the scoreboard, and the maps' own fonts for the text. It has
+  no Light effects and no high-res HUD pictures, so those stay as they are,
+  and its HUD margins are the Xbox's by default.
+- Wii U: shadows at 128 (256 before), light through closed doors and no
+  panel behind the scoreboard. It draws the maps' own text and HUD and has
+  no Light effects, so those stay as they are, and its HUD margins are the
+  Xbox's by default.
+
+Left out on purpose: the resolution, anti-aliasing, filtering, the frame
+rate and smooth motion change how sharp and smooth the picture is, not
+what it looks like, and the menus have their own setting
+(`display.menus`).
 
 ## Tuning
 

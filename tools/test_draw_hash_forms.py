@@ -28,6 +28,8 @@ def test_fixtures():
     for path in FIXTURES:
         fixture = json.loads(path.read_text())
         assert fixture["runs"] >= 8 and fixture["map"] == path.stem and fixture["revision"]
+        # (each run left out once, and the most a run may have outside among them)
+        assert len(fixture["left_out"]) == fixture["runs"] and fixture["max_outside_per_run"] in fixture["left_out"]
         assert all(forms and all(len(form.split("/")) == 4 for form in forms) for forms in fixture["forms"].values())
         # (every tick from 1, none missing)
         assert sorted(map(int, fixture["forms"])) == list(range(1, len(fixture["forms"]) + 1))

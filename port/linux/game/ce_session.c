@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 
 #include "chat.h"
+#include "ce_game.h"
 #include "ce_objects.h"
 #include "ce_replay.h"
 #include "game/game.h"
@@ -65,11 +66,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/posix.h"
 
 #include <math.h>
-#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
 
 /* the install's number is kept by host path in the save root, not under
@@ -85,9 +84,27 @@ void game_connection_set(short connection);
 const char *platform_save_root(void);
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 void platform_log(char const *format, ...);
+void network_player_detach_unit(long player_index);
+
+/* an IPv4 address as the port's sockets take one (port/linux/src/posix.h:
+Winsock's layout, which posix_net.c turns into the host's): the family,
+then the port and the address in network order. Laid out here, so this
+file needs no system socket header (the Windows and server builds have
+other ones) */
+struct ce_address
+{
+	unsigned short family;
+	unsigned char port[2];
+	unsigned char address[4];
+	unsigned char zero[8];
+};
 
 enum
 {
+	/* (the sockets' numbers for IPv4 and datagrams: the same on every
+	host the port builds for) */
+	CE_ADDRESS_FAMILY = 2,
+	CE_SOCKET_DATAGRAM = 2,
 	/* a Custom Edition server's port, when none is given */
 	CE_DEFAULT_PORT = 2302,
 	CE_PACKET = 2048,
@@ -104,12 +121,14 @@ static struct
 {
 	boolean active;
 	int socket;
-	struct sockaddr_in server;
+	struct ce_address server;
 	struct ce_join join;
 	struct ce_join_identity identity;
 	/* the game as ours, and whether it is up */
 	struct network_game game;
-	/* the game made from the settings (the map loads with it), and up */
+	/* the game made from the settings (the map loads with it), and up; the
+	settings as clean as our game has them (its roster: who is in) */
+	struct ce_settings_clean clean;
 	boolean game_made;
 	boolean game_up;
 	boolean loaded_told;
@@ -142,7 +161,7 @@ static struct
 /* ---------- helpers */
 
 /* a dotted IPv4 address into address (network order): TRUE, or FALSE */
-static boolean ipv4_parse(char const *text, struct in_addr *address)
+static boolean ipv4_parse(char const *text, unsigned char address[4])
 {
 	unsigned char bytes[4];
 	int index;
@@ -162,7 +181,7 @@ static boolean ipv4_parse(char const *text, struct in_addr *address)
 		bytes[index] = (unsigned char)value;
 		text++;
 	}
-	csmemcpy(&address->s_addr, bytes, sizeof(bytes));
+	csmemcpy(address, bytes, sizeof(bytes));
 	return TRUE;
 }
 
@@ -515,6 +534,119 @@ static void correction_run(void)
 		session.replays_refused[result]++;
 }
 
+/* ---------- players who join or leave the game in progress */
+
+/* the last slot with a player, plus one (as game_from_settings counts) */
+static void roster_count(void)
+{
+	int index;
+
+	session.game.player_count = 0;
+	for (index = 0; index < CE_SETTINGS_PLAYERS; index++)
+	{
+		if (network_player_is_valid(&session.game.players[index]))
+			session.game.player_count = (short)(index + 1);
+	}
+}
+
+/* a player who joined the game in progress, at the server's slot: in our
+game as a network client adds one (network_game_client_add_player_to_game),
+so the server's word on that player (a spawn, actions) has someone to go to.
+TRUE when added (else the next roster tries again) */
+static boolean roster_joined(int slot, struct ce_settings_player const *joined)
+{
+	struct network_player *player = &session.game.players[slot];
+	long player_index;
+
+	if (network_player_is_valid(player))
+		return FALSE;
+	csmemset(player, 0, sizeof(*player));
+	wide_from(player->name, NUMBEROF(player->name), joined->name);
+	player->primary_color_index = (short)joined->color;
+	player->icon_index = NONE;
+	player->machine_index = (char)joined->machine;
+	player->controller_index = 0;
+	player->team_index = (char)joined->team;
+	player->player_list_index = (char)slot;
+	if (!network_game_spawn_player(player))
+	{
+		network_game_invalidate_player(player);
+		platform_log("ce session: a player who joined couldn't be added (slot %d)", slot);
+		return FALSE;
+	}
+	/* (the datum is the slot: network_game_spawn_player) */
+	player->player_list_index = (char)slot;
+	player_index = unstrip_player_index(slot);
+	if (player_index == NONE)
+		return FALSE;
+	game_engine_player_added(player_index);
+	update_client_add_player(player_index);
+	platform_log("ce session: a player joined (slot %d, team %d)", slot, joined->team);
+	return TRUE;
+}
+
+/* a player who left: no longer the machine's, and out of the game at once
+(quit, with no unit: its slot is free for the next player there,
+network_game_spawn_player, even one given the same machine number in the
+same update); the unit stays the server's until it deletes it */
+static void roster_left(int slot)
+{
+	struct network_player *player = &session.game.players[slot];
+	long player_index;
+
+	if (!network_player_is_valid(player))
+		return;
+	player_index = unstrip_player_index(slot);
+	ce_objects_player_left(slot);
+	if (player_index != NONE)
+	{
+		struct player_datum *datum = player_get(player_index);
+
+		if (datum->unit_index != NONE)
+			network_player_detach_unit(player_index);
+		datum->quit_out_of_game_time = game_time_get();
+		datum->quit_out_of_game = TRUE;
+		machine_remove_player(player_index);
+	}
+	network_game_invalidate_player(player);
+	platform_log("ce session: a player left (slot %d)", slot);
+}
+
+/* the roster as the server has it now (a settings update, a player made):
+those who joined since are added, those who left go. Our own slot stays as
+the game began (the server moving us is not followed) */
+static void roster_follow(void)
+{
+	struct ce_settings_clean clean;
+	struct ce_roster_change changes[CE_ROSTER_CHANGES];
+	int count, index;
+
+	if (!session.game_up || ce_settings_clean(&session.join.settings, session.join.map, &clean) != CE_SETTINGS_OK)
+		return;
+	count = ce_settings_roster_changes(&session.clean, &clean, changes);
+	for (index = 0; index < count; index++)
+	{
+		int slot = changes[index].slot;
+		struct ce_settings_player const *was = &session.clean.players[slot], *now = &clean.players[slot];
+
+		if ((was->present && was->machine == session.join.machine) || (now->present && now->machine == session.join.machine))
+		{
+			platform_log("ce session: the server moved our slot (%d): not followed", slot);
+			continue;
+		}
+		if (changes[index].change == CE_ROSTER_LEFT)
+		{
+			roster_left(slot);
+			csmemset(&session.clean.players[slot], 0, sizeof(session.clean.players[slot]));
+		}
+		/* (a join is had only once added: one that failed is tried again on
+		the next roster) */
+		else if (roster_joined(slot, now))
+			session.clean.players[slot] = *now;
+	}
+	roster_count();
+}
+
 /* the game begins: the map loaded and the game started, as a client's */
 static void begin_game(void)
 {
@@ -530,6 +662,7 @@ static void begin_game(void)
 		return;
 	}
 	game_from_settings(&session.join.settings, &clean, session.join.machine);
+	session.clean = clean;
 	/* (the game's own code asks for it while the map loads) */
 	session.game_made = TRUE;
 	game_connection_set(_game_connection_network_client);
@@ -541,6 +674,7 @@ static void begin_game(void)
 		return;
 	}
 	ce_objects_begin(NONE);
+	ce_game_begin();
 	input_begin();
 	for (index = 0; index < CE_GAME_PLAYERS; index++)
 	{
@@ -563,6 +697,10 @@ static void begin_game(void)
 
 static void end_game(void)
 {
+	/* (a local game's connection first, as the game's own client leaves
+	(network_game_client_end_frame): the menus' map loads as one, else its
+	game runs as a network client's with none, and the next tick halts) */
+	game_connection_set(_game_connection_local);
 	if (session.game_up)
 	{
 		session.game_up = FALSE;
@@ -570,7 +708,6 @@ static void end_game(void)
 		network_game_end_and_load_ui(&session.game);
 	}
 	session.game_made = FALSE;
-	game_connection_set(_game_connection_local);
 }
 
 static void on_event(void *context, int event, const struct ce_join *join)
@@ -584,6 +721,25 @@ static void on_event(void *context, int event, const struct ce_join *join)
 	case CE_JOIN_EVENT_SETTINGS:
 		platform_log("ce session: settings: \"%s\", %s, %s, %d players", join->settings.name, join->settings.map,
 			join->settings.variant_name, join->settings.player_count);
+		{
+			/* (the roster's slots as sent: slot, machine and list index) */
+			char line[256];
+			int length = snprintf(line, sizeof(line), "ce session: roster:"), index;
+
+			for (index = 0; index < CE_GAME_PLAYERS && length > 0 && length < (int)sizeof(line) - 24; index++)
+			{
+				struct ce_network_player const *slot = &join->settings.players[index];
+
+				if (slot->name[0] || (slot->machine >= 0 && slot->machine < 16))
+				{
+					length += snprintf(line + length, sizeof(line) - (size_t)length, " %d:m%d/l%d%s", index, slot->machine,
+						slot->list_index, slot->name[0] ? "" : "(no name)");
+				}
+			}
+			platform_log("%s", line);
+		}
+		/* (in the game: who joined or left since) */
+		roster_follow();
 		break;
 	case CE_JOIN_EVENT_BEGIN:
 		platform_log("ce session: the server begins the game: loading the map");
@@ -724,12 +880,30 @@ static void on_delta(void *context, const struct ce_delta *delta)
 		if (text[0])
 			say(text);
 		break;
-	default:
-		/* (the objects and players: ce_objects.c) */
+	case 7:
+		/* (a player made: its slot is ours to have, from the roster the
+		server sent before it) */
+		roster_follow();
 		if (session.game_up)
 			ce_objects_delta(delta);
 		break;
+	default:
+		/* (the game itself: ce_game.c; the objects and players:
+		ce_objects.c) */
+		if (session.game_up && !ce_game_delta(delta))
+			ce_objects_delta(delta);
+		break;
 	}
+}
+
+/* the game's mode, which the reader gives on its own (a whole delta 22) */
+static void on_postgame_mode(void *context, unsigned int mode)
+{
+	(void)context;
+	session.deltas++;
+	session.by_type[22]++;
+	if (session.game_up)
+		ce_game_mode(mode);
 }
 
 static void on_payload(void *context, const unsigned char *payload, int length, int reliable)
@@ -740,6 +914,7 @@ static void on_payload(void *context, const unsigned char *payload, int length, 
 	(void)reliable;
 	csmemset(&visitor, 0, sizeof(visitor));
 	visitor.delta = on_delta;
+	visitor.postgame_mode = on_postgame_mode;
 	visitor.compact = session.join.compact;
 	ce_read_server_payload(payload, length, &visitor, NULL);
 	session.payloads++;
@@ -762,7 +937,7 @@ void ce_session_console(char const *arguments)
 	char host[256];
 	char const *colon;
 	unsigned long port = CE_DEFAULT_PORT;
-	struct in_addr address;
+	unsigned char address[4];
 	unsigned int now = now_milliseconds();
 
 	if (!config_boolean("network.ce_servers"))
@@ -785,26 +960,26 @@ void ce_session_console(char const *arguments)
 		port = strtoul(colon + 1, NULL, 10);
 		host[colon - host] = 0;
 	}
-	if (!host[0] || !ipv4_parse(host, &address) || !port || port > 65535)
+	if (!host[0] || !ipv4_parse(host, address) || !port || port > 65535)
 	{
 		reply("ce_connect <address>[:port]: an IPv4 address");
 		return;
 	}
 	csmemset(&session, 0, sizeof(session));
-	session.socket = posix_socket(AF_INET, SOCK_DGRAM, 0);
+	session.socket = posix_socket(CE_ADDRESS_FAMILY, CE_SOCKET_DATAGRAM, 0);
 	if (session.socket < 0)
 	{
 		reply("ce_connect: no socket");
 		return;
 	}
 	posix_socket_set_nonblocking(session.socket, 1);
-	session.server.sin_family = AF_INET;
-	session.server.sin_addr = address;
+	session.server.family = CE_ADDRESS_FAMILY;
+	csmemcpy(session.server.address, address, sizeof(session.server.address));
 	{
 		/* (network order: big-endian) */
 		unsigned char order[2] = { (unsigned char)(port >> 8), (unsigned char)port };
 
-		csmemcpy(&session.server.sin_port, order, sizeof(order));
+		csmemcpy(session.server.port, order, sizeof(order));
 	}
 	our_name(session.identity.name, sizeof(session.identity.name));
 	if (!identity_key(session.identity.key))
@@ -869,14 +1044,15 @@ void ce_session_update(void)
 	now = now_milliseconds();
 	while (session.active && session.socket >= 0)
 	{
-		struct sockaddr_in from;
+		struct ce_address from;
 		int from_length = (int)sizeof(from);
 
 		received = posix_socket_recvfrom(session.socket, packet, (int)sizeof(packet), 0, &from, &from_length);
 		if (received <= 0)
 			break;
 		/* (only the server's) */
-		if (from.sin_addr.s_addr != session.server.sin_addr.s_addr || from.sin_port != session.server.sin_port)
+		if (csmemcmp(from.address, session.server.address, sizeof(from.address)) ||
+			csmemcmp(from.port, session.server.port, sizeof(from.port)))
 			continue;
 		ce_join_packet(&session.join, packet, received, now);
 	}
@@ -909,11 +1085,12 @@ void ce_session_update(void)
 		}
 		if (session.summary_time)
 		{
-			char objects[256];
+			char objects[256], game[160];
 
 			ce_objects_summary(objects, (int)sizeof(objects));
-			platform_log("%s; %s; input %ld sent (%ld firing), %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
-				"%ld vehicle, not run %ld/%ld/%ld; the server moved us %.1f at most", line, objects,
+			ce_game_summary(game, (int)sizeof(game));
+			platform_log("%s; %s; %s; input %ld sent (%ld firing), %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
+				"%ld vehicle, not run %ld/%ld/%ld; the server moved us %.1f at most", line, objects, game,
 				session.updates_sent, session.updates_firing, ce_input_untaken(&session.input), session.correction.replays,
 				session.correction.ignored, session.replays_run, session.replay_ticks, session.vehicle_corrections,
 				session.replays_refused[CE_REPLAY_NOT_ON_FOOT], session.replays_refused[CE_REPLAY_NO_STATE],

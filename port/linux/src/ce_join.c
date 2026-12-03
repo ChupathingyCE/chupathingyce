@@ -167,7 +167,7 @@ int ce_join_request(const struct ce_join_identity *identity, int machine, unsign
 
 /* ---------- the session */
 
-static void tell(struct ce_join *join, int event)
+static void ce_join_tell(struct ce_join *join, int event)
 {
 	if (join->event)
 		join->event(join->context, event, join);
@@ -180,7 +180,7 @@ static void end(struct ce_join *join, int reason)
 	ce_client_close(&join->client);
 	join->state = CE_JOIN_ENDED;
 	join->ended_reason = reason;
-	tell(join, CE_JOIN_EVENT_ENDED);
+	ce_join_tell(join, CE_JOIN_EVENT_ENDED);
 }
 
 /* the connection closed by us, to connect again at a time */
@@ -190,7 +190,7 @@ static void wait_then_connect(struct ce_join *join, unsigned int delay)
 	join->state = CE_JOIN_WAITING;
 	join->wait_until = join->now + delay;
 	join->have_settings = 0;
-	tell(join, CE_JOIN_EVENT_WAITING);
+	ce_join_tell(join, CE_JOIN_EVENT_WAITING);
 }
 
 static void send_join(struct ce_join *join, const unsigned char *message, int length)
@@ -221,7 +221,7 @@ static void send_join(struct ce_join *join, const unsigned char *message, int le
 		join->map[map_length++] = (char)character;
 	}
 	join->map[map_length] = 0;
-	tell(join, CE_JOIN_EVENT_MAP);
+	ce_join_tell(join, CE_JOIN_EVENT_MAP);
 	if (!map_length || !join->map_checksum || !join->map_checksum(join->context, join->map, &checksum))
 	{
 		end(join, CE_JOIN_NO_MAP);
@@ -291,7 +291,7 @@ static void on_message(void *context, const unsigned char *message, int length)
 			join->state = CE_JOIN_LOADING;
 			join->hold_ups = 0;
 			join->game_over = 0;
-			tell(join, CE_JOIN_EVENT_BEGIN);
+			ce_join_tell(join, CE_JOIN_EVENT_BEGIN);
 		}
 		break;
 	case MESSAGE_SERVER_PONG:
@@ -302,7 +302,7 @@ static void on_message(void *context, const unsigned char *message, int length)
 			if (round_trip < PING_MOST)
 			{
 				join->ping = (int)round_trip;
-				tell(join, CE_JOIN_EVENT_PING);
+				ce_join_tell(join, CE_JOIN_EVENT_PING);
 			}
 		}
 		break;
@@ -310,7 +310,7 @@ static void on_message(void *context, const unsigned char *message, int length)
 		if (!join->game_over && (join->state == CE_JOIN_PLAYING || join->state == CE_JOIN_LOADING))
 		{
 			join->game_over = 1;
-			tell(join, CE_JOIN_EVENT_GAME_OVER);
+			ce_join_tell(join, CE_JOIN_EVENT_GAME_OVER);
 		}
 		break;
 	case MESSAGE_RECONNECT:
@@ -336,7 +336,7 @@ static void on_settings(void *context, const struct ce_game_settings *settings)
 		return;
 	join->settings = *settings;
 	join->have_settings = 1;
-	tell(join, CE_JOIN_EVENT_SETTINGS);
+	ce_join_tell(join, CE_JOIN_EVENT_SETTINGS);
 }
 
 static void on_payload(void *context, const unsigned char *payload, int length, int reliable)

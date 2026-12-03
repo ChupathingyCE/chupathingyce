@@ -39,7 +39,10 @@ elements read from another's, a border color dropped, a mirrored map
 wrapped, a blend constant written after the operation, a lock flag changed
 to a discard and back, a byte value's order, a registration dropped, a
 value chosen by its numbers, a ring's usage, a frame's first lock without
-its wait, an indexed draw's base, a strip's count) must give a trace
+its wait, an indexed draw's base, a strip's count, a pixel shader word in
+the next one's state, a decal's depth written, a cube map's third
+addressing dropped, the texture modes' word in render state 54, the
+camouflage's screen copy read wrong, its depth pass writing color) must give a trace
 that differs, and each of a few changes to a layout (an offset, a format, a
 stream, a vertex type given another's) must fail the layout check.
 
@@ -147,6 +150,24 @@ MUTATIONS = [
     ("rasterizer_xbox_draw_primitives", BACKEND_SOURCE,
      "(index_count - D3DPRIMITIVETOVERTEXCOUNT[primitive][1]) / D3DPRIMITIVETOVERTEXCOUNT[primitive][0]",
      "index_count / D3DPRIMITIVETOVERTEXCOUNT[primitive][0]", "a strip's primitives counted as its indices"),
+    ("rasterizer_xbox_models", BACKEND,
+     "rd_d3d8_state((D3DRENDERSTATETYPE)(D3DRS_PSALPHAINPUTS0 + word), value);",
+     "rd_d3d8_state((D3DRENDERSTATETYPE)(D3DRS_PSALPHAINPUTS0 + word + 1), value);",
+     "a pixel shader word written to the next one's state"),
+    ("rasterizer_xbox_models", "source/rasterizer/xbox/rasterizer_xbox_models.c",
+     "TRUE, !alpha_blended_decal, _rd_compare_less_equal);", "TRUE, TRUE, _rd_compare_less_equal);",
+     "an alpha blended decal's depth written"),
+    ("rasterizer_xbox_models", "source/rasterizer/xbox/rasterizer_xbox_models.c",
+     "rd_set_sampler_parts(3, MODELS_SAMPLER_CUBE_PARTS, &models_clamp_linear);",
+     "rd_set_sampler_parts(3, MODELS_SAMPLER_PARTS, &models_clamp_linear);", "a cube map's third addressing dropped"),
+    ("rasterizer_xbox_models", BACKEND,
+     "\tif (word == RD_PIXEL_WORD_TEXTURE_MODES)\n\t\trd_d3d8_state(D3DRS_PSTEXTUREMODES, value);\n\telse if",
+     "\tif", "the texture modes' word written to render state 54"),
+    ("rasterizer_xbox_active_camouflage", "source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c",
+     "{ 0, 0, _rd_vertex_short2, 0, 2 * sizeof(short), 0 },", "{ 0, 0, _rd_vertex_short2, 0, 0, 0 },",
+     "the screen copy's positions read from its texture coordinates"),
+    ("rasterizer_xbox_active_camouflage", "source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c",
+     "\t\t\trd_set_color_write(0);\n", "\t\t\trd_set_color_write(0x7);\n", "a cloaked model's depth pass writing color"),
 ]
 
 
