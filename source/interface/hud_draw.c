@@ -2158,6 +2158,12 @@ void hud_draw_bitmap_direct(
 
 	csmemset(stack_buffer, 0x62, sizeof(stack_buffer));
 
+	/* port: no bitmap (a HUD number's digit whose sprite is bad or missing,
+	reported once by hud_retrieve_bitmap_and_bounding_rect) is not drawn: a
+	release build carried on past the asserts and read it here */
+	if (!bitmap)
+		return;
+
 	default_clip.x0 = 0.0f;
 	default_clip.x1 = 1.0f;
 	default_clip.y0 = 0.0f;
@@ -2539,7 +2545,7 @@ void hud_draw_numbers(
 					match_assert(
 						"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 						515,
-						!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+						!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 						hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 					hud_draw_bitmap_direct(
 						number_bitmap,
@@ -2581,7 +2587,7 @@ void hud_draw_numbers(
 						match_assert(
 							"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 							539,
-							!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+							!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 							hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 						hud_draw_bitmap_direct(
 							number_bitmap,
@@ -2617,7 +2623,7 @@ void hud_draw_numbers(
 						match_assert(
 							"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 							556,
-							!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+							!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 							hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 						hud_draw_bitmap_direct(
 							number_bitmap,
@@ -2655,7 +2661,7 @@ void hud_draw_numbers(
 					match_assert(
 						"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 						575,
-						!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+						!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 						hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 					hud_draw_bitmap_direct(
 						number_bitmap,
@@ -2689,7 +2695,7 @@ void hud_draw_numbers(
 					match_assert(
 						"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 						595,
-						!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+						!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 						hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 					hud_draw_bitmap_direct(
 						number_bitmap,
