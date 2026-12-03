@@ -141,9 +141,16 @@ def variant_hash_failures():
                                capture_output=True, text=True)
         if built.returncode:
             return [f"hash_check.c:\n{built.stderr.strip()}"]
-        result = subprocess.run([str(program)], capture_output=True, text=True).stdout.strip()
+        lines = subprocess.run([str(program)], capture_output=True, text=True).stdout.split()
     expected = f"{hash_value:016x}"
-    return [] if result == expected else [f"rd_pixel_variant_hash gave {result}, FNV-1a gives {expected}"]
+    found = [] if lines[:1] == [expected] else [f"rd_pixel_variant_hash gave {lines[:1]}, FNV-1a gives {expected}"]
+    # (and two draws apart only in constant words share a variant; apart in a
+    # combiner input, they don't)
+    if lines[1:2] != ["1"]:
+        found.append("rd_pixel_variant_hash: two draws apart only in a constant word have different variants")
+    if lines[2:3] != ["1"]:
+        found.append("rd_pixel_variant_hash: two draws apart in a combiner input share a variant")
+    return found
 
 
 def failures():

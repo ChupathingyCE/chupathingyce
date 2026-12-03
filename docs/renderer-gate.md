@@ -227,11 +227,12 @@ hashes: two runs' traces show which draws differ and in which part.
 A map that draws differently from run to run in one build (bloodgulch: what
 streams in on its own time) is judged by its forms instead: `forms` records
 every form each tick took over several base runs into a fixture
-(`tools/tests/draw_hash_forms/`), and `inside` requires two runs or more of
-the changed build to take one of them at every tick
-(docs/renderer/DESIGN.md, Migration):
+(`tools/tests/draw_hash_forms/`), and `inside` requires three runs or more
+of the changed build: no tick outside the forms in every run, and no run
+with more ticks outside than a base run had (docs/renderer/DESIGN.md,
+Migration):
 
-    python3 tools/draw_hash.py inside tools/tests/draw_hash_forms/bloodgulch.json run-1.log run-2.log
+    python3 tools/draw_hash.py inside tools/tests/draw_hash_forms/bloodgulch.json run-1.log run-2.log run-3.log
 
 ## The verdict
 

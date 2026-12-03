@@ -105,7 +105,9 @@ static inline void rd_lower_pixel_variant(const struct rd_lower_input *input, st
 		(input->opensauce_lightmap << RD_EXTENSION_OPENSAUCE_LIGHTMAP_SHIFT & RD_EXTENSION_OPENSAUCE_LIGHTMAP_MASK) |
 		(input->mcc_bump_attenuation ? RD_EXTENSION_MCC_BUMP_ATTENUATION : 0);
 	/* (the combiner words go with the pixel program: the game's, as it set
-	them, render states 0 to RD_PIXEL_WORDS - 1) */
+	them, render states 0 to RD_PIXEL_WORDS - 1. The constant words among
+	them, RD_PIXEL_CONSTANT_WORD, are never the variant's: they're values
+	with each draw, so no word_mask bit is set for them here or anywhere) */
 }
 
 /* the key for a draw of primitive type (the game's D3DPRIMITIVETYPE, fans

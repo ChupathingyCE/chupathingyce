@@ -71,13 +71,14 @@ requires every tick of a changed build's runs to take one of those forms:
         --out tools/tests/draw_hash_forms/bloodgulch.json base-*.log
     python3 tools/draw_hash.py inside tools/tests/draw_hash_forms/bloodgulch.json moved-*.log
 
-Give inside two runs or more of the changed build: it fails on a tick
-outside the forms in every run. (A base run, too, now and then takes a form
-no other drew: about one tick in four runs, and about one run in twenty
-takes a rarer course from tick 380 on, so one run's ticks outside aren't a
-verdict.) A tick outside in every run is a form no base run drew: trace
-that tick's draws (HALO_DRAW_HASH_TRACE) before calling it noise, and record
-more base runs if it is. The forms are the base build's: a change elsewhere that
+Give inside three runs or more of the changed build. It fails on a tick
+outside the forms in every run, and when two runs or more have more ticks
+outside than a base run left out of the others had (max_outside_per_run,
+in the fixture; one run over it alone may be a rarer course). (A base run, too, now and then takes a form no other drew: about
+one tick in four runs, and about one run in twenty takes a rarer course
+from tick 380 on, so one run's tick outside isn't a verdict.) Either way,
+trace the ticks outside (HALO_DRAW_HASH_TRACE) before calling them noise,
+and record more base runs if they are. The forms are the base build's: a change elsewhere that
 draws differently (a shader, a map's loader) needs them recorded again.
 
 Like tools/renderer_gate.py, run needs HALO_DATA_ROOT_SCRIPT (a script that
@@ -292,9 +293,16 @@ def command_forms(arguments):
         return 1
     forms = {str(tick): sorted({form(run[tick]) for run in runs}) for tick in ticks}
     steady = sum(1 for found in forms.values() if len(found) == 1)
+    # (each run left out of the others: how many of its ticks fall outside
+    # their forms. The most a run may have outside is the largest of these
+    # but for runs that took a course no other run took, --lone of them)
+    left_out = sorted(sum(1 for tick in ticks if form(run[tick]) not in
+                          {form(other[tick]) for other in runs[:index] + runs[index + 1:]})
+                      for index, run in enumerate(runs))
+    most = left_out[-1 - arguments.lone] if len(left_out) > arguments.lone else 0
     fixture = {"map": arguments.map, "revision": arguments.revision, "runs": len(runs),
                "settings": "bgfx, debug.fixed_step, display.interpolation, 640x480",
-               "steady": steady, "forms": forms}
+               "steady": steady, "left_out": left_out, "max_outside_per_run": most, "forms": forms}
     Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
     # (a tick a line)
     lines = [f'  "{tick}": {json.dumps(forms[str(tick)])}' for tick in ticks]
@@ -304,7 +312,8 @@ def command_forms(arguments):
     for found in forms.values():
         counts[len(found)] = counts.get(len(found), 0) + 1
     print(f"forms: {arguments.map}, {len(runs)} runs, ticks 1-{ticks[-1]}: {steady} steady; "
-          f"forms per tick: {', '.join(f'{count} with {number}' for number, count in sorted(counts.items()))}")
+          f"forms per tick: {', '.join(f'{count} with {number}' for number, count in sorted(counts.items()))}; "
+          f"left out one at a time, ticks outside: {left_out}; the most a run may have: {most}")
     return 0
 
 
@@ -318,11 +327,16 @@ def inside(fixture, frames):
 
 
 def command_inside(arguments):
-    """each run's ticks outside the forms; the verdict: the ticks outside in
-    every run given (a base run, too, now and then draws a form the fixture's
-    runs never drew: a rare one, at one tick in one run)"""
+    """each run's ticks outside the forms. It fails on a tick outside in
+    every run given, and when two runs or more have more ticks outside than
+    a base run left out of the others had (the fixture's
+    max_outside_per_run): a change seen only on draws that vary from run to
+    run lands on other ticks in each run, which the first rule misses. (One
+    run over it alone is let pass: a run now and then takes a rarer course
+    no base run took, which puts it far over)"""
     fixture = json.loads(Path(arguments.fixture).read_text())
-    everywhere = None
+    most = fixture.get("max_outside_per_run", 0)
+    everywhere, too_many = None, []
     for path in arguments.logs:
         outside, common = inside(fixture, parse(Path(path).read_text(errors="replace")))
         if not common:
@@ -331,14 +345,26 @@ def command_inside(arguments):
         print(f"{path}: {len(common)} ticks, {len(outside)} outside the forms of {fixture['runs']} base runs"
               + (f": ticks {ranges(outside)}" if outside else ""))
         everywhere = set(outside) if everywhere is None else everywhere & set(outside)
-    if len(arguments.logs) < 2:
-        print("inside: give two runs or more of the changed build (a single run's rare forms aren't a verdict)")
-        return 1 if everywhere else 0
+        if len(outside) > most:
+            too_many.append(path)
+    worst = 0
+    if len(arguments.logs) < arguments.runs:
+        print(f"inside: give {arguments.runs} runs or more of the changed build (one run's rare forms aren't a verdict)")
+        worst = 1
     if everywhere:
         print(f"inside: OUTSIDE in every run: ticks {ranges(sorted(everywhere))} (trace them)")
-        return 1
-    print(f"inside: every tick is one of the forms in at least one of {len(arguments.logs)} runs")
-    return 0
+        worst = 1
+    if len(too_many) >= 2:
+        print(f"inside: MORE THAN {most} ticks outside (the most a base run had) in {', '.join(too_many)} "
+              "(trace them)")
+        worst = 1
+    elif too_many:
+        print(f"inside: one run over {most} ticks outside, {too_many[0]}: a rarer course, as base runs take "
+              f"now and then ({fixture.get('left_out', [])[-3:]} for the base runs most outside); trace it")
+    if not worst:
+        print(f"inside: every tick is one of the forms in at least one of {len(arguments.logs)} runs, "
+              f"and no two runs have more than {most} outside")
+    return worst
 
 
 def command_compare(arguments):
@@ -442,9 +468,12 @@ def main():
     forms.add_argument("--map", required=True)
     forms.add_argument("--revision", required=True, help="the revision the runs were built from")
     forms.add_argument("--ticks", type=int, help="only ticks up to this one")
+    forms.add_argument("--lone", type=int, default=0,
+                       help="runs that took a course no other run took, left out of the most a run may have outside")
     inside_parser = commands.add_parser("inside", help="check that each tick of runs is one of a fixture's forms")
     inside_parser.add_argument("fixture")
     inside_parser.add_argument("logs", nargs="+")
+    inside_parser.add_argument("--runs", type=int, default=3, help="the fewest runs of the changed build (3)")
     arguments = parser.parse_args()
     if arguments.command == "forms":
         return command_forms(arguments)

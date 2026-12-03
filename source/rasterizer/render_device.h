@@ -505,6 +505,9 @@ the rd_ draw hash. A software renderer reads the same words */
 
 /* the pixel shader's words (D3DRS_PS_MAX) */
 #define RD_PIXEL_WORDS 57
+/* (the texture modes' word, D3DPIXELSHADERDEF's PSTextureModes: the only
+one whose Xbox render state isn't its number, D3DRS_PSTEXTUREMODES) */
+#define RD_PIXEL_WORD_TEXTURE_MODES 54
 
 struct rd_vertex_program_source
 {
@@ -617,8 +620,14 @@ from a pixel program (its key there, as xgpu_program_key has it): the alpha
 test, fog, each stage's alpha kill, color sign, texture coordinate index,
 color key and the kind of texture it samples, the pixel shader's texture
 modes, dot mapping and input textures, the combiner words the game wrote
-after setting the program, and what only the game's code knows of the draw
-(extensions). The setters fill it, and a draw the stages' kinds from its
+after setting the program (its inputs, outputs, counts and modes), and
+what only the game's code knows of the draw (extensions). The constant
+words (D3DRS_PSCONSTANT0_0 to 1_7 and the final combiner's two:
+RD_PIXEL_CONSTANT_WORD) are per-draw values, as rd_set_pixel_constants and
+rd_set_final_constants give them, even when the game writes one through
+rd_set_pixel_word: never part of the variant, so no pipeline is keyed on a
+tint. A backend takes them with the draw (as uniforms), and the variant's
+hash leaves their slots out even where their mask bits are set. The setters fill it, and a draw the stages' kinds from its
 samplers' textures; rd_pixel_variant_hash names it in a pipeline key (64
 bits), and rd_pipeline_prepare is given it to make the shader ahead of time.
 
@@ -678,20 +687,31 @@ static inline void rd_hash_word(uint32_t hash[2], uint32_t word)
 	}
 }
 
+/* whether a pixel program word is a constant (a value with each draw, not
+part of the variant): the combiners' two per stage (words 10 to 25) and
+the final combiner's two (43 and 44) */
+#define RD_PIXEL_CONSTANT_WORD(word) (((word) >= 10 && (word) <= 25) || (word) == 43 || (word) == 44)
+/* (their bits in word_mask[0] and [1]) */
+#define RD_PIXEL_CONSTANT_MASK0 0x03fffc00u
+#define RD_PIXEL_CONSTANT_MASK1 0x00001800u
+
 /* the variant's hash, 64 bits in hash[0] (low) and hash[1] (high): the same
-on every machine. The combiner words whose mask bit is clear aren't hashed */
+on every machine. The combiner words whose mask bit is clear aren't hashed,
+nor the constant words (RD_PIXEL_CONSTANT_WORD), nor their mask bits */
 static inline void rd_pixel_variant_hash(const struct rd_pixel_variant *variant, uint32_t hash[2])
 {
 	const uint32_t *words = &variant->alpha_test;
-	size_t index, count = (size_t)(variant->words - words);
+	size_t index, count = (size_t)(variant->word_mask - words);
 
 	hash[0] = 0x84222325u;
 	hash[1] = 0xcbf29ce4u;
 	for (index = 0; index < count; index++)
 		rd_hash_word(hash, words[index]);
+	rd_hash_word(hash, variant->word_mask[0] & ~RD_PIXEL_CONSTANT_MASK0);
+	rd_hash_word(hash, variant->word_mask[1] & ~RD_PIXEL_CONSTANT_MASK1);
 	for (index = 0; index < RD_PIXEL_WORDS; index++)
 	{
-		if (variant->word_mask[index / 32] & (1u << (index % 32)))
+		if ((variant->word_mask[index / 32] & (1u << (index % 32))) && !RD_PIXEL_CONSTANT_WORD(index))
 			rd_hash_word(hash, variant->words[index]);
 	}
 }
