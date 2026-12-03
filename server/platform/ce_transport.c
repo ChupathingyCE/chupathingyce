@@ -180,6 +180,10 @@ static struct
 	int accept;
 	/* between games: a connection is told to hold up (ce_transport_set_hold_up) */
 	int hold_up;
+	/* the addresses (host byte order) of clients told to reconnect for the
+	next game: never held up */
+	unsigned int returning[CE_MAXIMUM_PEERS];
+	int returning_count;
 	unsigned int random;
 	struct ce_event events[CE_EVENTS];
 	int event_first;
@@ -914,6 +918,19 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 	say("ce: a Custom Edition client is connecting%s", "");
 }
 
+/* whether an address (host byte order) is a client's told to reconnect */
+static int returning(unsigned int address)
+{
+	int index;
+
+	for (index = 0; index < transport.returning_count; index++)
+	{
+		if (transport.returning[index] == address)
+			return 1;
+	}
+	return 0;
+}
+
 static void client_response(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
 {
 	unsigned char challenge_message[200];
@@ -981,7 +998,7 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 
 	/* (between games: "hold up" in its place, as Custom Edition's own server
 	answers a connection while its game's end shows or it waits for the next) */
-	if (transport.hold_up)
+	if (transport.hold_up && !returning(ntohl(peer->address.sin_addr.s_addr)))
 	{
 		hold_up(peer, now);
 		say("ce: a Custom Edition client connecting between games was told to hold up%s", "");
@@ -1225,10 +1242,19 @@ void ce_transport_set_game(const char *name, const char *map, int maximum_player
 	pthread_mutex_unlock(&transport_mutex);
 }
 
-void ce_transport_set_hold_up(int hold_up)
+void ce_transport_set_hold_up(int hold_up, const unsigned long *returning_addresses, int count)
 {
+	int index;
+
+	if (count < 0 || !returning_addresses)
+		count = 0;
+	if (count > CE_MAXIMUM_PEERS)
+		count = CE_MAXIMUM_PEERS;
 	pthread_mutex_lock(&transport_mutex);
 	transport.hold_up = hold_up ? 1 : 0;
+	for (index = 0; index < count; index++)
+		transport.returning[index] = (unsigned int)returning_addresses[index];
+	transport.returning_count = count;
 	pthread_mutex_unlock(&transport_mutex);
 }
 

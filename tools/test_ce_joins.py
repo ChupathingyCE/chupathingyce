@@ -674,10 +674,12 @@ def test_join_between_games_holds_up():
     # idle after its game: accept, message 7, close at 6.7 s)
     start = transport.index("static void client_response(struct peer *peer")
     respond = transport[start:transport.index("\n}\n", start)]
-    assert respond.index("if (transport.hold_up)") < respond.index("ce_message_new_client_challenge(")
+    assert respond.index("if (transport.hold_up && ") < respond.index("ce_message_new_client_challenge(")
     assert "HOLD_UP_MILLISECONDS = 6600," in transport
     assert "ce_transport_set_hold_up(status.state != _dedicated_state_in_game && " \
-        "status.state != _dedicated_state_lobby);" in source
+        "status.state != _dedicated_state_lobby,\n\t\t\treturning, count);" in source
+    # (never a client told to reconnect, back from its address)
+    assert "if (transport.hold_up && !returning(ntohl(peer->address.sin_addr.s_addr)))" in transport
 
 
 def test_lone_player_starts_a_team_game():
