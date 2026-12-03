@@ -344,6 +344,8 @@ static struct
 	int shown;
 	int open_on_maps;
 	int done;
+	/* the player pressed something here (closing_from_setup) */
+	int used;
 
 	/* the first start: the game folder, which may change ("I already have a
 	maps folder") */
@@ -3021,16 +3023,29 @@ static int executable_path(char *path, size_t size)
 }
 
 /* this screen starts the game again for a setting that needs it (#1665):
-a bgfx Vulkan start it closes that way isn't taken for one that didn't get
-going. Only these restarts clear it: Quit, Welcome's QUIT (B, Escape) and
-the window closed leave the note, since a Vulkan window that never shows a
-picture is left those ways too, and its next start must still go to OpenGL
-(#1046) */
+a bgfx start it closes that way isn't taken for one that didn't get going.
+Quit, Welcome's QUIT (B, Escape) and the window closed clear it only when
+the player used this screen (closing_from_setup), since a window that never
+shows a picture is left those ways too, and its next start must still go
+without that backend (#1046) */
 static void closing_on_purpose(void)
 {
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
 		xgpu_bgfx_start_note_clear();
+#endif
+}
+
+/* this screen closes the game (Quit, Welcome's QUIT, the window closed): a
+bgfx start the player could see and move through is not one that didn't
+get going, so its note goes once the screen drew steadily (game issue
+#2323: a tester who sent their logs and quit here was moved off Vulkan at
+the next start). One the player never used still leaves it (#1046) */
+static void closing_from_setup(void)
+{
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		xgpu_bgfx_setup_closing(launcher.used);
 #endif
 }
 
@@ -3356,6 +3371,7 @@ static void back(void)
 	{
 	case _screen_welcome:
 		platform_log("launcher: quit from Welcome");
+		closing_from_setup();
 		exit(EXIT_SUCCESS);
 	case _screen_map_list:
 		launcher.screen = _screen_family;
@@ -3494,6 +3510,7 @@ static void input(int button)
 
 	if (button == _button_none)
 		return;
+	launcher.used = 1;
 	if (launcher.dialog)
 	{
 		dialog_input(button);
@@ -3522,6 +3539,7 @@ static void input(int button)
 				if (button == _button_a)
 				{
 					platform_log("launcher: quit");
+					closing_from_setup();
 					exit(EXIT_SUCCESS);
 				}
 				break;
@@ -3810,6 +3828,7 @@ static void events(void)
 		{
 		case SDL_EVENT_QUIT:
 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+			closing_from_setup();
 			platform_exit_window_closed();
 			break;
 		case SDL_EVENT_KEY_DOWN:
@@ -3869,6 +3888,7 @@ static void events(void)
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 			platform_input_scheme_used(NULL);
+			launcher.used = 1;
 			if (event.button.button == SDL_BUTTON_LEFT)
 				point_at(event.button.x, event.button.y, 1);
 			else if (event.button.button == SDL_BUTTON_RIGHT)
