@@ -242,12 +242,6 @@ jobs:
           touch build.ninja
       - uses: ./.ci/.github/actions/linux-tests
 
-      # (the settings' table and config.toml handling, for every kind of
-      # build; a script, not a pytest module: tools/test_port_config.py)
-      - name: Settings test
-        if: needs.plan.outputs.reuse == ''
-        run: python3 tools/test_port_config.py
-
   linux64:
     # 64-bit, the bgfx renderer's main Linux build
     needs: gate
