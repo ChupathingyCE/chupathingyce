@@ -841,9 +841,8 @@ static boolean stubbs_function_spawn(
 
 (cinematic_clear_title <title>): a10's opening film countdown sets a title a
 tick and clears it before the next. As in the retail game, the first queued
-title of that name ends: one with a fade out starts fading out now (its time
-moved on to the end of its fade in and up time, and a tick), one without
-leaves the screen at once. */
+title of that name ends: one with a fade out starts fading out now, one
+without leaves the screen at once. */
 
 static boolean stubbs_function_title(
 	char const *name,
@@ -862,29 +861,24 @@ static boolean stubbs_function_title(
 	for (slot = 0; cinematic_globals && arguments[0] != NONE && slot < (short)(sizeof(cinematic_globals->queued_titles) / sizeof(*cinematic_globals->queued_titles)); slot++)
 	{
 		struct cinematic_title *queued = &cinematic_globals->queued_titles[slot];
-		struct scenario *scenario = global_scenario_get();
+		real fade_in_time, up_time, fade_out_time;
 
 		if (queued->title_index != (short)arguments[0])
 			continue;
-		if (scenario && VALID_INDEX(queued->title_index, scenario->cutscene_chapter_titles.count))
+		if (cinematic_title_get_times(queued->title_index, &fade_in_time, &up_time, &fade_out_time) &&
+			fade_out_time != 0.f)
 		{
-			/* (a title's fade in, up and fade out times: cinematics.c's
-			scenario_cutscene_title, 0x60 bytes) */
-			unsigned char const *title = (unsigned char const *)tag_block_get_element_with_size(
-				&scenario->cutscene_chapter_titles, queued->title_index, 0x60);
-			real fade_in_time, up_time, fade_out_time;
+			/* (the retail game's time is fade_in + up + 1, on its own
+			timing, which counts the up time after the fade in; the
+			titles here are drawn on Halo's, which counts it from the
+			start, so the same moment is up + 1) */
+			real start = up_time + 1.f;
 
-			memcpy(&fade_in_time, title + 0x44, sizeof(real));
-			memcpy(&up_time, title + 0x48, sizeof(real));
-			memcpy(&fade_out_time, title + 0x4C, sizeof(real));
-			if (fade_out_time != 0.f)
-			{
-				real end = fade_in_time + up_time + 1.f;
-
-				if ((real)queued->time < end)
-					queued->time = (short)end;
-				break;
-			}
+			(void)fade_in_time;
+			start = PIN(start, 0.f, 32767.f);
+			if ((real)queued->time < start)
+				queued->time = (short)start;
+			break;
 		}
 		queued->title_index = NONE;
 		queued->time = NONE;
