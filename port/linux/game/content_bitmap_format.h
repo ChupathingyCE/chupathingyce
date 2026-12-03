@@ -58,7 +58,7 @@ enum
 and DXT5's color blocks always have four colors, as GPUs decode them;
 DXT1's three-color blocks have a transparent black. Every value is read a
 byte at a time, so a big-endian build decodes a block as a little-endian
-one does */
+one does. format must be one of the three */
 void content_dxt_decode_block(int format, const unsigned char *block, int rounding, uint32_t texels[16]);
 
 /* one BC7 4x4 block's 16 texels, row by row, as 32-bit ARGB words (alpha in

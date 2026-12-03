@@ -853,8 +853,9 @@ BOOL xgpu_mcc_texture_upload(GLuint texture, GLenum target, const struct xgpu_te
 			{
 #ifdef HALO_ANDROID
 				if (decode_compressed)
+					/* (an MCC texture: rounded as MCC draws it, whatever its flags) */
 					dxt_decode_level(information.kind, source, (unsigned long)width, (unsigned long)height,
-						(unsigned long)depth, dxt_rounding(description), converted);
+						(unsigned long)depth, _content_dxt_rounding_pc, converted);
 				else
 #endif
 				if (!decode_level(description, level, source, palette, converted))
