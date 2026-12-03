@@ -2319,6 +2319,11 @@ static const struct config_setting config_settings[] =
 	{ "debug.determinism_seed", _config_integer, "1", "HALO_DETERMINISM_SEED", _environment_value, _platform_all,
 		"With debug.determinism: the game's random seed. A replay uses its\n"
 		"recording's." },
+	{ "debug.ce_replay_check", _config_boolean, "false", "HALO_CE_REPLAY_CHECK", _environment_value,
+		_platform_desktop,
+		"The Custom Edition correction check (tools/test_ce_replay.py): every\n"
+		"half second the first player's biped is run again from a snapshot and\n"
+		"the log says how far that is from the game's own run." },
 	{ "debug.test_gamepads", _config_integer, "0", "HALO_TEST_GAMEPADS", _environment_value, _platform_desktop,
 		"Virtual gamepads for split screen tests, up to 4. 0 for none.\n"
 		"debug.test_input's \"menu:\" script presses their buttons and sticks as\n"

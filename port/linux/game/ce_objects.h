@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cseries.h"
 
 struct ce_delta;
+struct ce_correction_motion;
 
 /* the game is up (its map loaded, our player in place): nothing from the
 server yet. our_player: this machine's player's number on the server */
@@ -33,5 +34,9 @@ void ce_objects_update(void);
 long ce_objects_object(int number);
 /* our player for the server's player number (NONE: none) */
 long ce_objects_player(int number);
+/* the server's word on the vehicle our unit drives (local player vehicle
+update, 36): its motion taken, glided to as other objects' are. TRUE when
+our unit drives that vehicle */
+boolean ce_objects_correct_vehicle(long unit_index, struct ce_correction_motion const *motion);
 
 #endif

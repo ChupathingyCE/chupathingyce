@@ -49,6 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "network_distributed.h"
+#include "../src/ce_correction.h"
 #include "../src/ce_deltas.h"
 #include "../src/ce_input.h"
 
@@ -925,6 +926,52 @@ boolean ce_objects_delta(const struct ce_delta *delta)
 	return FALSE;
 }
 
+boolean ce_objects_correct_vehicle(long unit_index, struct ce_correction_motion const *motion)
+{
+	struct unit_datum *unit;
+	long vehicle_index;
+	real_point3d position;
+	real_vector3d velocity, angular_velocity, forward, up;
+
+	if (!ce_objects.up || motion->vehicle <= 0 || motion->vehicle >= CE_OBJECTS ||
+		!object_try_and_get_and_verify_type(unit_index, _object_mask_unit))
+	{
+		return FALSE;
+	}
+	unit = unit_get(unit_index);
+	vehicle_index = object_of((unsigned int)motion->vehicle, _object_mask_vehicle);
+	/* (that vehicle, and we drive it: retail corrects only its driver) */
+	if (vehicle_index == NONE || unit->object.parent_object_index != vehicle_index ||
+		unit_get(vehicle_index)->unit.driver_object_index != unit_index)
+	{
+		return FALSE;
+	}
+	position.x = motion->position[0];
+	position.y = motion->position[1];
+	position.z = motion->position[2];
+	velocity.i = motion->velocity[0];
+	velocity.j = motion->velocity[1];
+	velocity.k = motion->velocity[2];
+	angular_velocity.i = motion->angular_velocity[0];
+	angular_velocity.j = motion->angular_velocity[1];
+	angular_velocity.k = motion->angular_velocity[2];
+	forward.i = motion->forward[0];
+	forward.j = motion->forward[1];
+	forward.k = motion->forward[2];
+	up.i = motion->up[0];
+	up.j = motion->up[1];
+	up.k = motion->up[2];
+	/* (a direction the server hasn't sent yet: the vehicle's own) */
+	if (forward.i * forward.i + forward.j * forward.j + forward.k * forward.k < 0.25f)
+		forward = object_get(vehicle_index)->object.forward;
+	if (up.i * up.i + up.j * up.j + up.k * up.k < 0.25f)
+		up = object_get(vehicle_index)->object.up;
+	if (!place_valid(&position))
+		return FALSE;
+	move(vehicle_index, &position, &forward, &up, &velocity, &angular_velocity);
+	return TRUE;
+}
+
 void ce_objects_summary(char *out, int size)
 {
 	snprintf(out, (size_t)size, "objects %ld made, %ld deleted, %ld refused", ce_objects.made, ce_objects.deleted,
@@ -975,6 +1022,13 @@ long ce_objects_player(int number)
 {
 	(void)number;
 	return NONE;
+}
+
+boolean ce_objects_correct_vehicle(long unit_index, struct ce_correction_motion const *motion)
+{
+	(void)unit_index;
+	(void)motion;
+	return FALSE;
 }
 
 #endif
