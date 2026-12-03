@@ -60,6 +60,10 @@ short lua_scripting_hs_function_find(char const *name);
 last tick (a Chimera script that poses an object, as SPV3's first-person
 legs): the frame draws them as set, not blended from the ticks' */
 boolean lua_scripting_object_posed(long object_index);
+/* the text scripts' draw_text asked for this frame, drawn in the first local
+player's HUD (hud.c's hud_draw_screen, after the HUD's messages): Chimera's
+draw_text (lua_chimera_text.c) */
+void lua_scripting_draw_text(short local_player_index);
 
 #else
 
@@ -82,6 +86,7 @@ static __inline void lua_scripting_precamera(float position[3], float *field_of_
 #define lua_scripting_hs_function(index) ((void)sizeof(index), (struct hs_function_definition *)0)
 #define lua_scripting_hs_function_find(name) ((void)sizeof(name), (short)-1)
 #define lua_scripting_object_posed(object_index) ((void)sizeof(object_index), (boolean)0)
+#define lua_scripting_draw_text(local_player_index) ((void)sizeof(local_player_index))
 
 #endif
 

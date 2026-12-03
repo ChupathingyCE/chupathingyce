@@ -81,6 +81,7 @@ machine (their datum identifiers need not be).
 #include "mcc_network_messages.h"
 #include "net_monitor.h"
 #include "network_rules.h"
+#include "content_sha256.h"
 #include "../src/delta_chat_bridge.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/server_names.h"
@@ -4034,9 +4035,12 @@ static boolean distributed_shield_effects_heard = FALSE;
 sends and drops unread */
 #define DISTRIBUTED_CLIENT_BUILD_KIND 92
 
-/* the distributed message kinds this game has seen that this build does not
-know, a bit a kind (each said in the log once a game) */
+/* the distributed message kinds this game has seen from a client that this
+build does not know, a bit a kind (each said in the log once a game) */
 static byte distributed_unknown_kinds_seen[32];
+/* ... and from a host, a bit a kind: each said in the log once a run, however
+many games a host sends it in */
+static byte distributed_host_unknown_kinds_seen[32];
 /* (the host) the client machines whose OpenCE vote this game has dropped, a
 bit a machine: each told once, and logged once */
 static byte distributed_vote_machines_told[(HALO_PORT_MAXIMUM_NETWORK_MACHINES + 7) / 8];
@@ -4075,8 +4079,8 @@ static boolean distributed_kind_known(
 NONE) or a client: dropped, as ever. A kind the layout of the sender's
 version lists (network_rules.h: built in, or a signed legacy table's facts)
 is one such a machine sends that a machine without it drops; another is said
-in the log, once a game, as the sign of a newer host's change this build and
-its table do not know. */
+in the log, as the sign of a newer host's change this build and its table do
+not know: once a game from a client, once a run from a host. */
 static void distributed_unknown_kind(
 	long machine_index,
 	byte type)
@@ -4084,6 +4088,7 @@ static void distributed_unknown_kind(
 	struct network_rules_layout layout;
 	unsigned int version = machine_index == NONE ? network_game_client_host_network_version() :
 		(unsigned int)delta_legacy_announce();
+	byte *seen;
 
 	/* (OpenCE's client_build, a player's build, repository and mods: dropped
 	unread and unlogged, and never sent: docs/delta/versioning.md, "Never send message
@@ -4113,9 +4118,10 @@ static void distributed_unknown_kind(
 	network_rules.h, "other projects' hosts") */
 	if (machine_index == NONE && network_rules_fork_drops(network_game_client_host_fork_get(), type))
 		return;
-	if (distributed_unknown_kinds_seen[type >> 3] & (1 << (type & 7)))
+	seen = machine_index == NONE ? distributed_host_unknown_kinds_seen : distributed_unknown_kinds_seen;
+	if (seen[type >> 3] & (1 << (type & 7)))
 		return;
-	distributed_unknown_kinds_seen[type >> 3] |= (byte)(1 << (type & 7));
+	seen[type >> 3] |= (byte)(1 << (type & 7));
 	network_rules_layout(version, &layout);
 	if (!network_rules_layout_drops(&layout, type))
 	{
@@ -4944,6 +4950,107 @@ boolean network_distributed_address_full(
 		TRUE : FALSE;
 }
 
+/* (the computers' hosts and the dedicated server keep bans' addresses as a
+keyed hash; a console's own storage keeps them as they are) */
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
+/* (browser_http.h's, posix_browser.c: a key read from the file at path, or
+made there (random) the first time, readable by this user alone) */
+int posix_browser_ban_key(const char *path, unsigned char *key, int size);
+/* (the platform's: an Xbox path as this machine's, xbox_files.c) */
+void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+
+/* the key CHEATERS_FILE's and BANS_FILE's addresses are kept with, as a
+keyed hash (distributed_ban_address) */
+#define BAN_ADDRESSES_KEY_FILE "d:\\ban_addresses.key"
+
+enum
+{
+	BAN_ADDRESS_KEY_SIZE = 32,
+	/* the hash's bytes kept */
+	BAN_ADDRESS_TAG_SIZE = 16,
+};
+
+/* the key (BAN_ADDRESSES_KEY_FILE), read or made once a run: TRUE, else
+FALSE (addresses are kept as they are, as before) */
+static boolean distributed_ban_key(
+	unsigned char *key)
+{
+	static int state;
+	static unsigned char cached[BAN_ADDRESS_KEY_SIZE];
+
+	if (!state)
+	{
+		char path[1024];
+
+		platform_translate_path(BAN_ADDRESSES_KEY_FILE, path, sizeof(path));
+		state = posix_browser_ban_key(path, cached, BAN_ADDRESS_KEY_SIZE) ? 1 : -1;
+		if (state < 0)
+			error(_error_log, "could not read or make %s: bans keep addresses as they are", BAN_ADDRESSES_KEY_FILE);
+	}
+	if (state > 0)
+		csmemcpy(key, cached, BAN_ADDRESS_KEY_SIZE);
+	return state > 0;
+}
+
+/* HMAC-SHA-256 (RFC 2104) of text with the key */
+static void distributed_ban_hmac(
+	unsigned char const *key,
+	char const *text,
+	unsigned char *digest)
+{
+	struct content_sha256 context;
+	unsigned char pad[64];
+	unsigned char inner[CONTENT_SHA256_SIZE];
+	short index;
+
+	for (index = 0; index < 64; index++)
+		pad[index] = (unsigned char)((index < BAN_ADDRESS_KEY_SIZE ? key[index] : 0) ^ 0x36);
+	content_sha256_begin(&context);
+	content_sha256_add(&context, pad, sizeof(pad));
+	content_sha256_add(&context, text, strlen(text));
+	content_sha256_end(&context, inner);
+	for (index = 0; index < 64; index++)
+		pad[index] = (unsigned char)((index < BAN_ADDRESS_KEY_SIZE ? key[index] : 0) ^ 0x5C);
+	content_sha256_begin(&context);
+	content_sha256_add(&context, pad, sizeof(pad));
+	content_sha256_add(&context, inner, sizeof(inner));
+	content_sha256_end(&context, digest);
+}
+#endif
+
+/* (the host) an address as CHEATERS_FILE and BANS_FILE keep it: a keyed
+hash ("h1:" and hex), so that the files name no one's address, where the
+key can be had; else (and "unknown") as it is */
+static void distributed_ban_address(
+	char const *address,
+	char *text,
+	long size)
+{
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
+	unsigned char key[BAN_ADDRESS_KEY_SIZE];
+
+	if (address[0] >= '0' && address[0] <= '9' && distributed_ban_key(key))
+	{
+		static char const digits[] = "0123456789abcdef";
+		unsigned char digest[CONTENT_SHA256_SIZE];
+		long length = 0;
+		short index;
+
+		distributed_ban_hmac(key, address, digest);
+		length = snprintf(text, size, "h1:");
+		for (index = 0; index < BAN_ADDRESS_TAG_SIZE && length + 2 < size; index++)
+		{
+			text[length++] = digits[digest[index] >> 4];
+			text[length++] = digits[digest[index] & 15];
+		}
+		text[length] = 0;
+		csmemset(key, 0, sizeof(key));
+		return;
+	}
+#endif
+	snprintf(text, size, "%s", address);
+}
+
 /* (the host) a client machine's address as text (distributed_address_text) */
 static void distributed_machine_address_text(
 	long machine_index,
@@ -4987,7 +5094,8 @@ static void distributed_write_player_record(
 	char hardware_id[40] = "";
 	char kept_names[96];
 	char kept_reason[96];
-	char kept_address[32];
+	char hashed_address[48];
+	char kept_address[48];
 	char when[32] = "";
 	time_t now = time(NULL);
 	struct tm *local = localtime(&now);
@@ -5003,7 +5111,8 @@ static void distributed_write_player_record(
 		p2p_hardware_id_sanitize(hardware_id, 33, network_game_server_machine_hardware_id(machine_index));
 	distributed_printable(kept_names, sizeof(kept_names), names);
 	distributed_printable(kept_reason, sizeof(kept_reason), reason);
-	distributed_printable(kept_address, sizeof(kept_address), address);
+	distributed_ban_address(address, hashed_address, sizeof(hashed_address));
+	distributed_printable(kept_address, sizeof(kept_address), hashed_address);
 	if (local)
 		strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", local);
 	file = fopen(file_name, "a");
@@ -5259,6 +5368,7 @@ boolean network_distributed_banned(
 	char const *hardware_id)
 {
 	char text[32];
+	char hashed[48];
 	char line[512];
 	char kept_hardware_id[40];
 	FILE *file;
@@ -5272,12 +5382,18 @@ boolean network_distributed_banned(
 	file = fopen(BANS_FILE, "r");
 	if (!file)
 		return FALSE;
+	/* (a line's address as kept, or as written by hand: either is taken) */
+	if (text[0] && strcmp(text, "unknown"))
+		distributed_ban_address(text, hashed, sizeof(hashed));
+	else
+		hashed[0] = 0;
 	while (!banned && fgets(line, sizeof(line), file))
 	{
 		unsigned long until = distributed_ban_until(line);
 		char const *ip = strstr(line, "ip=");
 		char const *hwid = strstr(line, "hwid=");
 		size_t length = csstrlen(text);
+		size_t hashed_length = csstrlen(hashed);
 		size_t hardware_id_length = csstrlen(kept_hardware_id);
 
 		/* (not a comment, nor a ban for a while that is over) */
@@ -5288,6 +5404,12 @@ boolean network_distributed_banned(
 		if (length && ip && !strncmp(ip + 3, text, length) &&
 			(ip[3 + length] == '\t' || ip[3 + length] == '\n' || ip[3 + length] == '\r' ||
 				ip[3 + length] == ' ' || ip[3 + length] == 0))
+		{
+			banned = TRUE;
+		}
+		if (hashed_length && ip && !strncmp(ip + 3, hashed, hashed_length) &&
+			(ip[3 + hashed_length] == '\t' || ip[3 + hashed_length] == '\n' || ip[3 + hashed_length] == '\r' ||
+				ip[3 + hashed_length] == ' ' || ip[3 + hashed_length] == 0))
 		{
 			banned = TRUE;
 		}
