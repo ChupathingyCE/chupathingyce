@@ -283,6 +283,160 @@ static void test_action_baselines(void)
 	CHECK(ce_remote_action_take(players, &delta) == -1);
 }
 
+/* a field's one word set by hand (a hostile server's) */
+static void put_word(struct ce_delta *delta, int field, unsigned int value)
+{
+	delta->word[delta->field[field].first] = value;
+}
+
+static void test_player_create(void)
+{
+	unsigned char out[64];
+	struct ce_payload payload;
+	struct ce_player_create read;
+	struct ce_delta hostile;
+
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_player_add(&payload, 3, 0xec700003u, 17, 1);
+	read_back(&payload, out);
+	CHECK(delta_count == 1 && deltas[0].type == CE_OBJECTS_PLAYER_CREATE);
+	CHECK(ce_player_create_read(&deltas[0], &read) == 1 && read.slot == 3 && read.number == 17 && read.team == 1);
+	/* (a slot past the roster's 16: refused; a team past 15: none) */
+	hostile = deltas[0];
+	put_word(&hostile, 0, 16);
+	CHECK(ce_player_create_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_word(&hostile, 0, 255);
+	CHECK(ce_player_create_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_word(&hostile, 2, 32);
+	CHECK(ce_player_create_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_word(&hostile, 3, 0xffffffffu);
+	CHECK(ce_player_create_read(&hostile, &read) == 1 && read.team == -1);
+	/* (another delta: not one) */
+	hostile = deltas[0];
+	hostile.type = CE_OBJECTS_PLAYER_SPAWN;
+	CHECK(ce_player_create_read(&hostile, &read) == 0);
+}
+
+static void test_player_spawn(void)
+{
+	unsigned char out[128];
+	struct ce_payload payload;
+	struct ce_player_spawn spawn;
+	struct ce_player_spawn_read read;
+	struct ce_delta hostile;
+
+	memset(&spawn, 0, sizeof(spawn));
+	spawn.player = 5;
+	spawn.biped = 40;
+	spawn.team = 1;
+	spawn.weapons[0] = 41;
+	spawn.weapons[1] = 42;
+	spawn.unknown_mediums[0] = 1;
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_player_spawn(&payload, &spawn);
+	read_back(&payload, out);
+	CHECK(delta_count == 1 && deltas[0].type == CE_OBJECTS_PLAYER_SPAWN);
+	CHECK(ce_player_spawn_read(&deltas[0], &read) == 1);
+	CHECK(read.number == 5 && read.biped == 40 && read.weapons[0] == 41 && read.weapons[1] == 42 &&
+		read.weapons[2] == 0 && read.weapons[3] == 0 && read.weapon == 1);
+	/* (on foot: no vehicle, no seat) */
+	CHECK(read.vehicle == 0 && read.seat == -1);
+	/* (in a vehicle's seat) */
+	spawn.unknown_object = 60;
+	spawn.unknown_medium = 2;
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_player_spawn(&payload, &spawn);
+	read_back(&payload, out);
+	CHECK(ce_player_spawn_read(&deltas[0], &read) == 1 && read.vehicle == 60 && read.seat == 2);
+	/* (a seat past any vehicle's: no seat, and no vehicle with it) */
+	hostile = deltas[0];
+	put_word(&hostile, 4, 0xffff);
+	CHECK(ce_player_spawn_read(&hostile, &read) == 1 && read.vehicle == 0 && read.seat == -1);
+	/* (no biped (0): refused; a weapon index past 3: the unit's own) */
+	hostile = deltas[0];
+	put_word(&hostile, 1, 0);
+	CHECK(ce_player_spawn_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_word(&hostile, 9, 7);
+	CHECK(ce_player_spawn_read(&hostile, &read) == 1 && read.weapon == -1);
+	hostile = deltas[0];
+	put_word(&hostile, 9, 0xffff);
+	CHECK(ce_player_spawn_read(&hostile, &read) == 1 && read.weapon == -1);
+	/* (a player number past 31, or a weapon's number past 511: refused, none) */
+	hostile = deltas[0];
+	put_word(&hostile, 0, 40);
+	CHECK(ce_player_spawn_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_word(&hostile, 6, 600);
+	CHECK(ce_player_spawn_read(&hostile, &read) == 1 && read.weapons[1] == 0);
+}
+
+static void test_remote_places(void)
+{
+	unsigned char out[256];
+	struct ce_payload payload;
+	struct ce_vehicle_motion motion;
+	struct ce_remote_place read;
+	struct ce_delta hostile;
+	float position[3] = { 50.0f, -60.0f, 2.5f }, last[3] = { 0.0f, 0.0f, 0.0f };
+	float forward[3] = { 0.0f, 1.0f, 0.0f }, up[3] = { 0.0f, 0.0f, 1.0f };
+
+	/* (on foot) */
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_remote_player_position(&payload, 9, 4, 1, position);
+	read_back(&payload, out);
+	CHECK(delta_count == 1 && deltas[0].type == CE_OBJECTS_REMOTE_POSITION);
+	CHECK(ce_remote_place_vehicle(&deltas[0]) == 0);
+	CHECK(ce_remote_place_read(&deltas[0], last, &read) == 1 && read.number == 9 && read.vehicle == 0 &&
+		NEAR(read.position[0], 50.0f) && NEAR(read.position[1], -60.0f) && NEAR(read.position[2], 2.5f));
+	CHECK(!read.have_velocity && !read.have_forward);
+	/* (the wire's whole positions can't pass the world's edge: its largest
+	is the edge, taken) */
+	hostile = deltas[0];
+	put_word(&hostile, 3, 0x7fffffffu);
+	CHECK(ce_remote_place_read(&hostile, last, &read) == 1 && read.position[0] <= 5000.0f);
+	hostile = deltas[0];
+	put_word(&hostile, 0, 32);
+	CHECK(ce_remote_place_read(&hostile, last, &read) == 0);
+	/* (a whole position doesn't depend on where the unit is now, even
+	nowhere) */
+	{
+		float lost[3] = { NAN, INFINITY, 0.0f };
+
+		CHECK(ce_remote_place_read(&deltas[0], lost, &read) == 1 && NEAR(read.position[0], 50.0f) &&
+			isfinite(read.position[1]));
+	}
+	/* (driving) */
+	memset(&motion, 0, sizeof(motion));
+	memcpy(motion.position, position, sizeof(position));
+	motion.velocity[0] = 3.0f;
+	motion.angular_velocity[2] = 0.5f;
+	ce_direction(forward, motion.forward);
+	ce_direction(up, motion.up);
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_remote_vehicle_position(&payload, 9, 5, 2, 77, &motion);
+	read_back(&payload, out);
+	CHECK(delta_count == 1 && deltas[0].type == CE_OBJECTS_REMOTE_VEHICLE);
+	CHECK(ce_remote_place_vehicle(&deltas[0]) == 77);
+	CHECK(ce_remote_place_read(&deltas[0], last, &read) == 1 && read.vehicle == 77 && NEAR(read.position[1], -60.0f));
+	CHECK(read.have_velocity && NEAR(read.velocity[0], 3.0f) && read.have_angular_velocity);
+	CHECK(read.have_forward && NEAR(read.forward[1], 1.0f) && read.have_up && NEAR(read.up[2], 1.0f));
+	/* (no vehicle (0) or one past 511: not taken) */
+	hostile = deltas[0];
+	put_word(&hostile, 3, 0);
+	CHECK(ce_remote_place_vehicle(&hostile) == 0 && ce_remote_place_read(&hostile, last, &read) == 0);
+	hostile = deltas[0];
+	put_word(&hostile, 3, 512);
+	CHECK(ce_remote_place_read(&hostile, last, &read) == 0);
+	/* (other deltas: not places) */
+	hostile = deltas[0];
+	hostile.type = CE_OBJECTS_BIPED_UPDATE;
+	CHECK(ce_remote_place_read(&hostile, last, &read) == 0 && ce_remote_place_vehicle(&hostile) == 0);
+}
+
 int main(void)
 {
 	test_biped();
@@ -290,6 +444,9 @@ int main(void)
 	test_deletion();
 	test_actions();
 	test_action_baselines();
+	test_player_create();
+	test_player_spawn();
+	test_remote_places();
 	if (failures)
 	{
 		fprintf(stderr, "%d failed\n", failures);

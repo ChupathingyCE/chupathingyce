@@ -437,3 +437,96 @@ int ce_remote_action_read(const struct ce_delta *delta, struct ce_remote_action 
 		action->grenade = value <= 1 ? (int)value : -1;
 	return (int)player;
 }
+
+/* ---------- players */
+
+int ce_player_create_read(const struct ce_delta *delta, struct ce_player_create *out)
+{
+	unsigned int slot, number, team;
+
+	memset(out, 0, sizeof(*out));
+	if (delta->type != CE_OBJECTS_PLAYER_CREATE || !word_of(delta, 0, &slot) || !word_of(delta, 2, &number) ||
+		slot >= CE_OBJECTS_SLOTS || number >= CE_OBJECTS_PLAYERS)
+	{
+		return 0;
+	}
+	out->slot = (int)slot;
+	out->number = (int)number;
+	out->team = word_of(delta, 3, &team) && team < CE_OBJECTS_TEAMS ? (int)team : -1;
+	return 1;
+}
+
+int ce_player_spawn_read(const struct ce_delta *delta, struct ce_player_spawn_read *out)
+{
+	unsigned int number, value;
+	int index;
+
+	memset(out, 0, sizeof(*out));
+	out->seat = -1;
+	out->weapon = -1;
+	if (delta->type != CE_OBJECTS_PLAYER_SPAWN || !word_of(delta, 0, &number) || number >= CE_OBJECTS_PLAYERS ||
+		!(out->biped = number_of(delta, 1)))
+	{
+		return 0;
+	}
+	out->number = (int)number;
+	/* (a seat only with its vehicle) */
+	out->vehicle = number_of(delta, 3);
+	if (out->vehicle && word_of(delta, 4, &value) && value < CE_OBJECTS_SEATS)
+		out->seat = (int)value;
+	else
+		out->vehicle = 0;
+	for (index = 0; index < CE_OBJECTS_WEAPONS; index++)
+		out->weapons[index] = number_of(delta, 5 + index);
+	if (word_of(delta, 9, &value) && value < CE_OBJECTS_WEAPONS)
+		out->weapon = (int)value;
+	return 1;
+}
+
+int ce_remote_place_vehicle(const struct ce_delta *delta)
+{
+	if (delta->type == CE_OBJECTS_REMOTE_VEHICLE)
+		return number_of(delta, 3);
+	if (delta->type == CE_OBJECTS_REMOTE_TOTAL_VEHICLE)
+		return number_of(delta, 11);
+	return 0;
+}
+
+int ce_remote_place_read(const struct ce_delta *delta, const float last[3], struct ce_remote_place *out)
+{
+	unsigned int number;
+	int position_field;
+
+	memset(out, 0, sizeof(*out));
+	switch (delta->type)
+	{
+	case CE_OBJECTS_REMOTE_POSITION:
+		position_field = 3;
+		break;
+	case CE_OBJECTS_REMOTE_VEHICLE:
+		position_field = 4;
+		break;
+	case CE_OBJECTS_REMOTE_TOTAL_BIPED:
+		position_field = 11;
+		break;
+	case CE_OBJECTS_REMOTE_TOTAL_VEHICLE:
+		position_field = 12;
+		break;
+	default:
+		return 0;
+	}
+	if (!word_of(delta, 0, &number) || number >= CE_OBJECTS_PLAYERS)
+		return 0;
+	out->number = (int)number;
+	if (delta->type == CE_OBJECTS_REMOTE_VEHICLE || delta->type == CE_OBJECTS_REMOTE_TOTAL_VEHICLE)
+	{
+		if (!(out->vehicle = ce_remote_place_vehicle(delta)))
+			return 0;
+		out->have_velocity = velocity_of(delta, position_field + 1, out->velocity);
+		out->have_angular_velocity = velocity_of(delta, position_field + 2, out->angular_velocity);
+		out->have_forward = direction_of(delta, position_field + 3, out->forward);
+		out->have_up = direction_of(delta, position_field + 4, out->up);
+	}
+	memcpy(out->position, last, sizeof(out->position));
+	return position_of(delta, position_field, out->position);
+}
