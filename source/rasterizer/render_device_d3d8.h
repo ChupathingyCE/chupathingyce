@@ -253,7 +253,8 @@ RD_API void rd_texture_written(rd_texture texture, uint32_t level, uint32_t firs
 
 RD_API void rd_texture_free(rd_texture texture)
 {
-	IDirect3DBaseTexture8_Release((IDirect3DBaseTexture8 *)xbox_pointer(texture.id));
+	if (texture.id)
+		IDirect3DBaseTexture8_Release((IDirect3DBaseTexture8 *)xbox_pointer(texture.id));
 }
 
 /* A level locked and unlocked as rasterizer_bitmap_changed did: the whole

@@ -308,7 +308,11 @@ struct rd_texture_source
 /* A texture the backend keeps the texels of is registered with none
 (texels NULL), then written level by level through a mapping (1.3): each
 level, each face of a cube map, mapped, written as the texture's layout
-says, and unmapped. The original Xbox's Direct3D 8 keeps them so (its
+says, and unmapped. texels NULL means that only from 1.3 on: a caller
+that registers one uses rd_texture_map, so it builds only against a 1.3
+backend. A swizzled level is written as one block, in the Xbox's swizzled
+order (row_bytes unused); rows, and a compressed format's rows of blocks,
+row_bytes apart. The original Xbox's Direct3D 8 keeps them so (its
 managed textures, locked and unlocked), and the game's bitmaps made at run
 time are written so: the text's character cache, the menus' and HUD's own
 bitmaps (rasterizer_bitmap_changed swizzles them in) */
