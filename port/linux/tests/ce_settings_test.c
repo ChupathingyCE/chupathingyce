@@ -204,6 +204,26 @@ static void test_roster(void)
 	CHECK(ce_settings_clean(&settings, "bloodgulch", &after) == CE_SETTINGS_OK);
 	count = ce_settings_roster_changes(&before, &after, changes);
 	CHECK(count == 1 && changes[0].slot == 2 && changes[0].change == CE_ROSTER_LEFT);
+	/* (a player leaves and comes back to the same slot with the same
+	machine and name, an update apart: gone, then joined; and a join the
+	game couldn't take, not recorded, is a join again on the next roster) */
+	{
+		struct ce_game_settings back;
+		struct ce_settings_clean full, gap;
+
+		make(&back);
+		back.players[0].machine = 0;
+		seat(&back, 1, 4);
+		CHECK(ce_settings_clean(&back, "bloodgulch", &full) == CE_SETTINGS_OK);
+		memset(&back.players[1], 0, sizeof(back.players[1]));
+		CHECK(ce_settings_clean(&back, "bloodgulch", &gap) == CE_SETTINGS_OK);
+		count = ce_settings_roster_changes(&full, &gap, changes);
+		CHECK(count == 1 && changes[0].slot == 1 && changes[0].change == CE_ROSTER_LEFT);
+		count = ce_settings_roster_changes(&gap, &full, changes);
+		CHECK(count == 1 && changes[0].slot == 1 && changes[0].change == CE_ROSTER_JOINED);
+		count = ce_settings_roster_changes(&gap, &full, changes);
+		CHECK(count == 1 && changes[0].slot == 1 && changes[0].change == CE_ROSTER_JOINED);
+	}
 	/* (all sixteen in, then all out: at most the table's size) */
 	memset(&before, 0, sizeof(before));
 	for (count = 0; count < CE_SETTINGS_PLAYERS; count++)

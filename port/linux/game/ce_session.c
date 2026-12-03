@@ -536,14 +536,15 @@ static void roster_count(void)
 
 /* a player who joined the game in progress, at the server's slot: in our
 game as a network client adds one (network_game_client_add_player_to_game),
-so the server's word on that player (a spawn, actions) has someone to go to */
-static void roster_joined(int slot, struct ce_settings_player const *joined)
+so the server's word on that player (a spawn, actions) has someone to go to.
+TRUE when added (else the next roster tries again) */
+static boolean roster_joined(int slot, struct ce_settings_player const *joined)
 {
 	struct network_player *player = &session.game.players[slot];
 	long player_index;
 
 	if (network_player_is_valid(player))
-		return;
+		return FALSE;
 	csmemset(player, 0, sizeof(*player));
 	wide_from(player->name, NUMBEROF(player->name), joined->name);
 	player->primary_color_index = (short)joined->color;
@@ -556,21 +557,23 @@ static void roster_joined(int slot, struct ce_settings_player const *joined)
 	{
 		network_game_invalidate_player(player);
 		platform_log("ce session: a player who joined couldn't be added (slot %d)", slot);
-		return;
+		return FALSE;
 	}
 	/* (the datum is the slot: network_game_spawn_player) */
 	player->player_list_index = (char)slot;
 	player_index = unstrip_player_index(slot);
 	if (player_index == NONE)
-		return;
+		return FALSE;
 	game_engine_player_added(player_index);
 	update_client_add_player(player_index);
 	platform_log("ce session: a player joined (slot %d, team %d)", slot, joined->team);
+	return TRUE;
 }
 
-/* a player who left: no longer the machine's, out at the next tick as a
-network client's (network_game_client_remove_player); the unit stays the
-server's until it deletes it */
+/* a player who left: no longer the machine's, and out of the game at once
+(quit, with no unit: its slot is free for the next player there,
+network_game_spawn_player, even one given the same machine number in the
+same update); the unit stays the server's until it deletes it */
 static void roster_left(int slot)
 {
 	struct network_player *player = &session.game.players[slot];
@@ -586,7 +589,8 @@ static void roster_left(int slot)
 
 		if (datum->unit_index != NONE)
 			network_player_detach_unit(player_index);
-		datum->quit_out_of_game_time = game_time_get() + 1;
+		datum->quit_out_of_game_time = game_time_get();
+		datum->quit_out_of_game = TRUE;
 		machine_remove_player(player_index);
 	}
 	network_game_invalidate_player(player);
@@ -620,11 +624,10 @@ static void roster_follow(void)
 			roster_left(slot);
 			csmemset(&session.clean.players[slot], 0, sizeof(session.clean.players[slot]));
 		}
-		else
-		{
-			roster_joined(slot, now);
+		/* (a join is had only once added: one that failed is tried again on
+		the next roster) */
+		else if (roster_joined(slot, now))
 			session.clean.players[slot] = *now;
-		}
 	}
 	roster_count();
 }
