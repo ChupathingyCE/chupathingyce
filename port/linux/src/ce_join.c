@@ -4,8 +4,9 @@ CE_JOIN.C
 Our client joining a Custom Edition 1.0.10 server (ce_join.h), as our
 captures of the 1.0.10 client joining Custom Edition's own server show it:
 
-  server  new client challenge (4): a 7-letter challenge, at 13 our machine
-          number, from 18 the map's name
+  server  new client challenge (4): a 7-letter challenge, at 9 whether it
+          sends the compact motion, at 13 our machine number, from 18
+          the map's name
   client  join request (14) and map is precached (21) in one payload
   server  game settings (delta 33) and begin game (10), or machine
           rejected (6) with a reason, or "the game is ending, hold up" (7)
@@ -198,6 +199,7 @@ static void send_join(struct ce_join *join, const unsigned char *message, int le
 
 	memcpy(challenge, message + 1, 7);
 	join->machine = message[13];
+	join->compact = message[9] == 1;
 	/* (the map's name: from 18 to its NUL, printable) */
 	while (18 + map_length < length - 1 && message[18 + map_length] && map_length < CE_JOIN_MAP_SIZE - 1)
 	{
@@ -340,6 +342,7 @@ static void on_payload(void *context, const unsigned char *payload, int length, 
 	memset(&visitor, 0, sizeof(visitor));
 	visitor.message = on_message;
 	visitor.game_settings = on_settings;
+	visitor.compact = join->compact;
 	ce_read_server_payload(payload, length, &visitor, join);
 	/* (the game's stream, for the game) */
 	if (join->payload && (join->state == CE_JOIN_LOADING || join->state == CE_JOIN_PLAYING))

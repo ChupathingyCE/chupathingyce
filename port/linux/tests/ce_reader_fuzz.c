@@ -2,9 +2,10 @@
 CE_READER_FUZZ.C
 
 libFuzzer's entry for our client's reader of a Custom Edition server's
-payloads (port/linux/src/ce_reader.c): each input one payload, its length
-field set to match half the time (so the messages and deltas in it are
-read). Built by tools/test_host_fuzz.py (target ce_reader).
+payloads (port/linux/src/ce_reader.c, ce_deltas.c): each input one
+payload, its length field set to match half the time (so the messages and
+deltas in it are read), the compact motion half the time. Built by
+tools/test_host_fuzz.py (target ce_reader).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -42,6 +43,28 @@ static void settings(void *context, const struct ce_game_settings *game)
 	}
 }
 
+static void delta(void *context, const struct ce_delta *read)
+{
+	int index;
+
+	(void)context;
+	if (read->type < 0 || read->type >= CE_DELTA_TYPES || read->fields > CE_DELTA_FIELDS ||
+		read->words > CE_DELTA_WORDS || read->entry >= read->entries || read->entries > CE_DELTA_SUPER_ENTRIES)
+	{
+		__builtin_trap();
+	}
+	for (index = 0; index < read->fields; index++)
+	{
+		const struct ce_delta_field *field = &read->field[index];
+
+		/* (every field's numbers within the delta's) */
+		if (field->first + field->count > read->words)
+			__builtin_trap();
+		if (field->count)
+			seen += read->word[field->first + field->count - 1];
+	}
+}
+
 static void keep_alive(void *context, int count, const int slots[CE_KEEP_ALIVE_ENTRIES],
 	const unsigned int values[CE_KEEP_ALIVE_ENTRIES])
 {
@@ -61,8 +84,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	visitor.message = message;
 	visitor.game_settings = settings;
 	visitor.server_keep_alive = keep_alive;
+	visitor.delta = delta;
 	if (!length)
 		return 0;
+	/* (the compact motion half the time) */
+	visitor.compact = data[0] >> 1 & 1;
 	memcpy(payload, data, (size_t)length);
 	if (data[0] & 1 && length >= 2)
 	{

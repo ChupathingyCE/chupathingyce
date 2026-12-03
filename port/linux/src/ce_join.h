@@ -139,6 +139,9 @@ struct ce_join
 	/* the server's map and our machine number in its roster */
 	char map[CE_JOIN_MAP_SIZE];
 	int machine;
+	/* the server sends the compact motion (its challenge's byte 9 is 1;
+	Custom Edition's own server sends 0): for ce_reader_visitor's compact */
+	int compact;
 	struct ce_game_settings settings;
 	int have_settings;
 	unsigned int asked_time;
