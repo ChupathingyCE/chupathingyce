@@ -48,6 +48,7 @@ it is here.
 #include <stdio.h>
 #include <string.h>
 #include "content_bytes.h"
+#include "map_kind.h"
 
 /* ---------- constants */
 
@@ -274,15 +275,11 @@ void opensauce_map_opened(
 	char const *map_name)
 {
 	opensauce_gravity_restore();
-#ifdef HALO_CONSOLE_NO_TAG_VALIDATE
-	/* (a build without the tag validator, a console's, can't check a map's
-	tags against OpenSauce's layout: its OpenSauce maps play as Custom
-	Edition maps, as they did before this module) */
-	(void)cache_header;
-	opensauce_globals.active = FALSE;
-#else
-	opensauce_globals.active = opensauce_header_read(cache_header, &opensauce_globals.header);
-#endif
+	/* (whether it is OpenSauce's is the map's kind, decided as it opened:
+	map_kind.c, which leaves it Custom Edition's in a build without the tag
+	validator, a console's) */
+	opensauce_globals.active = map_kind_is(MAP_KIND_OPENSAUCE) &&
+		opensauce_header_read(cache_header, &opensauce_globals.header);
 	snprintf(opensauce_globals.map_name, sizeof(opensauce_globals.map_name), "%s", map_name ? map_name : "");
 	if (opensauce_globals.active)
 	{
@@ -297,7 +294,7 @@ void opensauce_map_opened(
 boolean opensauce_map_active(
 	void)
 {
-	return opensauce_globals.active;
+	return map_kind_is(MAP_KIND_OPENSAUCE);
 }
 
 struct opensauce_header const *opensauce_map_header(

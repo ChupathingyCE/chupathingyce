@@ -2804,7 +2804,8 @@ symbols in this file:
 #include "networking/network_game_globals.h"
 #ifdef HALO_CUSTOM_EDITION
 #include "game/game_engine.h"
-#include "halo_map_families.h" /* port: map_is_downloaded */
+#include "halo_map_families.h"
+#include "map_kind.h" /* port: whether the map was downloaded */
 #endif
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
@@ -15290,8 +15291,9 @@ static void hs_scenario_functions_check(
 	csmemset(hs_scenario_skipped_nodes, 0, sizeof(hs_scenario_skipped_nodes));
 
 #ifdef HALO_CUSTOM_EDITION
-	/* (a downloaded map's are held to tighter rules: halo_map_families.h) */
-	hs_scenario_downloaded = map_is_downloaded(cache_file_loaded_map_name());
+	/* (a downloaded map's are held to tighter rules: halo_map_families.h;
+	whether it is one is its kind, map_kind.h) */
+	hs_scenario_downloaded = map_kind_is(MAP_KIND_DOWNLOADED);
 	if (hs_scenario_downloaded)
 	{
 		error(_error_silent, "%s is a downloaded map: its scripts may call and set less", cache_file_loaded_map_name());

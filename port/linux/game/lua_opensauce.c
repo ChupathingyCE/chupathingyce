@@ -58,17 +58,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
+#include "map_kind.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* ---------- constants */
-
-/* OpenSauce's header in a Custom Edition cache's padding (as
-ce_map_checks.c reads it) */
-#define OPENSAUCE_HEADER_OFFSET 0x70
-#define OPENSAUCE_HEADER_SIGNATURE 'yelo'
 
 /* the rasterizer's debug options in haloce.exe 1.0.10, and the fields of
 them Twiddlings answers, at OpenSauce's offsets */
@@ -307,13 +303,8 @@ static struct opensauce_field const *opensauce_field_at(
 boolean lua_opensauce_map(
 	void)
 {
-	byte const *header = (byte const *)cache_file_loaded_header();
-	unsigned int signature;
-
-	if (!header)
-		return FALSE;
-	memcpy(&signature, header + OPENSAUCE_HEADER_OFFSET, sizeof(signature));
-	return signature == (unsigned int)OPENSAUCE_HEADER_SIGNATURE;
+	/* (the map's kind, decided as it opened: map_kind.h) */
+	return map_kind_is(MAP_KIND_OPENSAUCE);
 }
 
 int twiddlings_opensauce_access(
