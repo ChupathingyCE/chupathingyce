@@ -338,6 +338,9 @@ unsigned long platform_contiguous_block_size(const void *address);
 #endif
 /* write guest memory like DMA does, ignoring its page protection */
 void platform_contiguous_write(void *destination, const void *source, size_t size);
+/* whether a physical address is in a vertex buffer the game made as dynamic
+(D3DUSAGE_DYNAMIC: rewritten each frame; d3d8_resources.c) */
+BOOL d3d8_dynamic_vertex_data(unsigned long address);
 #ifdef HALO_WINDOW_REBASE
 /* A physical address is an offset into the window, but the game also hands
 these the window's addresses, as the data was linked or as they are where
@@ -365,7 +368,6 @@ leaves one already moved. */
 void *xbox_heap_allocate(size_t size, BOOL zero);
 void xbox_heap_free(void *pointer);
 size_t xbox_heap_capacity(void *pointer);
-BOOL xbox_heap_contains(const void *pointer);
 
 /* debug.fixed_step (xbox_kernel.c): whether the performance counter moves a
 thirtieth of a second at each frame presented, and the present that moves

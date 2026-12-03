@@ -791,6 +791,10 @@ static const struct config_setting config_settings[] =
 		"a stick or touch moves it." },
 	{ "display.far_clip_distance", _config_real, "1024.0", "HALO_FAR_CLIP_DISTANCE", _environment_value, _platform_all,
 		"How far the world is drawn, up to 10000. The Xbox used 1024." },
+	{ "display.custom_edition_far_clip", _config_boolean, "true", "HALO_CUSTOM_EDITION_FAR_CLIP", _environment_value,
+		_platform_all,
+		"Draw Custom Edition and HaloMD maps to 2250, as Chimera does.\n"
+		"Off keeps 1024, as Halo PC did. The Xbox's maps keep theirs." },
 	{ "display.full_model_detail", _config_boolean, "false", "HALO_FULL_MODEL_DETAIL", _environment_value,
 		_platform_all,
 		"Draw every model at full detail at any distance." },
@@ -1456,7 +1460,7 @@ static const struct config_setting config_settings[] =
 		"debug.txt always has every line." },
 	{ "game.pack_menus", _config_string, "\"\"", "HALO_PACK_MENUS", _environment_value, _platform_all | _platform_xbox,
 		"Play with a map pack's own menus, named by the pack's folder. \"cex\"\n"
-		"uses maps_cex/ui.map, the menus of Halo CE+. Leave it empty for the\n"
+		"uses maps_cex/ui.map, the menus of Halo CE+ Xbox. Leave it empty for the\n"
 		"game's own menus. Restart Chupathingy after a change." },
 	{ "game.downloaded_maps", _config_string, "\"\"", "HALO_DOWNLOADED_MAPS", _environment_value,
 		_platform_all | _platform_server,
@@ -1865,7 +1869,7 @@ static const struct config_setting config_settings[] =
 	{ "launcher.default_mode", _config_string, "\"vanilla\"", "HALO_LAUNCHER_DEFAULT_MODE", _environment_value,
 		_platform_desktop,
 		"The way to play when launcher.mode_choice is \"default\": \"vanilla\",\n"
-		"or a pack's id like \"cex\" for Halo CE+." },
+		"or a pack's id like \"cex\" for Halo CE+ Xbox." },
 
 #ifndef HALO_CONSOLE_NO_UPDATER
 	/* ---- update */
@@ -3791,33 +3795,6 @@ enum
 	CONFIG_INDEX_GUESSES = 64
 };
 static long config_index_guesses[CONFIG_INDEX_GUESSES];
-
-/* the first setting named twice in this build's table, or its environment
-variable twice (a second entry is never read: config_setting_index finds
-the first), into name: 1, else 0. tools/test_port_config.py checks every
-kind of build has none */
-int config_duplicate_setting(char *name, size_t size)
-{
-	size_t index, other;
-
-	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
-	{
-		for (other = index + 1; other < NUMBER_OF_CONFIG_SETTINGS; other++)
-		{
-			const char *variable = config_settings[index].environment;
-
-			if (strcmp(config_settings[index].name, config_settings[other].name) &&
-				(!variable || !config_settings[other].environment ||
-				strcmp(variable, config_settings[other].environment)))
-			{
-				continue;
-			}
-			snprintf(name, size, "%s", config_settings[other].name);
-			return 1;
-		}
-	}
-	return 0;
-}
 
 static long config_setting_index(const char *name)
 {
