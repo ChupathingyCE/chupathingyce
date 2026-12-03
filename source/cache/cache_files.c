@@ -308,6 +308,10 @@ typedef char verify_cache_file_header_size[
 d3d8_gl.c, when it wants it) */
 void (*cache_file_map_loaded_hook)(char const *map_name);
 
+/* port: the maps' tags let go of so far, which starts tag_get's log of
+empty tag references afresh for each map */
+static unsigned long tag_get_empty_references_map;
+
 /* ---------- prototypes */
 
 static struct cache_file_tag_instance *cache_get_tag_instance(
@@ -769,6 +773,7 @@ void scenario_tags_unload(
 	{
 		mcc_cache_tags_unload();
 		cache_file_globals.tags_loaded = FALSE;
+		tag_get_empty_references_map++;
 		CACHE_FILE_TAG_COUNT_FOLLOW(FALSE);
 		global_tag_instances = NULL;
 		return;
@@ -789,6 +794,7 @@ void scenario_tags_unload(
 #endif
 	tags_header_deregister_vertex_and_index_buffers(cache_file_globals.tag_header);
 	cache_file_globals.tags_loaded = FALSE;
+	tag_get_empty_references_map++;
 	CACHE_FILE_TAG_COUNT_FOLLOW(FALSE);
 	global_tag_instances = NULL;
 
@@ -2787,7 +2793,11 @@ void scenario_structure_bsp_unload(
 }
 
 /* (the name in parentheses: on the consoles it is also the inline form's
-macro, tag_groups.h) */
+macro, tag_groups.h; port: never inlined, so that the caller it logs for an
+empty tag reference is the real one, with link-time optimization too) */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
 void *(tag_get)(
 	long group_tag,
 	long tag_index)
@@ -2798,22 +2808,34 @@ void *(tag_get)(
 
 	/* port: a reference that names no tag (NONE, an empty tag reference)
 	read as a tag: which group was asked for and where from, once for each
-	group, in a release build too (its asserts below say neither), so a
-	player's log says which reader it was (debug.txt's reference address
-	places the address in the build) */
+	group and caller in a map, in a release build too (its asserts below say
+	neither), so a player's log says which reader it was (debug.txt's
+	reference address places the address in the build) */
 	if ((short)tag_index < 0 && cache_file_globals.tags_loaded)
 	{
-		static long logged_groups[8];
+		static struct
+		{
+			long group_tag;
+			void *caller;
+		} logged[16];
+		static unsigned long logged_map;
+		void *caller = __builtin_return_address(0);
 		short index;
 
-		for (index = 0; index < NUMBEROF(logged_groups) && logged_groups[index] &&
-			logged_groups[index] != group_tag; index++)
-			;
-		if (index < NUMBEROF(logged_groups) && logged_groups[index] != group_tag)
+		if (logged_map != tag_get_empty_references_map)
 		{
-			logged_groups[index] = group_tag;
+			logged_map = tag_get_empty_references_map;
+			csmemset(logged, 0, sizeof(logged));
+		}
+		for (index = 0; index < NUMBEROF(logged) && logged[index].caller &&
+			(logged[index].group_tag != group_tag || logged[index].caller != caller); index++)
+			;
+		if (index < NUMBEROF(logged) && !logged[index].caller)
+		{
+			logged[index].group_tag = group_tag;
+			logged[index].caller = caller;
 			error(_error_silent, "tag_get: an empty '%s' tag reference (%08lx) asked from %p",
-				tag_to_string(group_tag, expected_group), (unsigned long)tag_index, __builtin_return_address(0));
+				tag_to_string(group_tag, expected_group), (unsigned long)tag_index, caller);
 		}
 	}
 	tag_instance = cache_get_tag_instance(tag_index);
