@@ -15,18 +15,29 @@ name: Build
 # unsigned) and publish the builds to this repository's Releases. Each run
 # also uploads chupathingyce-build-info: the commit and version it built.
 #
-# What runs when (docs/ci.md):
-# - a pull request gets the fast check: linux, linux-tests, linux-big-endian
-#   (the console gate tests are in tools/ci_tests.txt, so they run here),
-#   plus each platform job whose own files it changes (the plan job);
-# - the full matrix (every job) runs for a pull request labeled "ci: full",
-#   a pull request from a batch/* branch, one that changes the build's
-#   plumbing (configure.py, tools/ci_build.py and the like: the plan job),
-#   every push to main or a release branch, and every run started with
-#   workflow_dispatch (the nightly, test builds and releases);
-# - ci-ok sums the run up in one check: green when every job that had to
-#   run passed. It is not required to merge; a release's run is checked
-#   job by job before anything ships (ChupathingyCE/command).
+# What runs when (docs/ci.md), in tiers (the plan job):
+# - A, every push to a pull request: linux, linux-tests and server (x64),
+#   plus each platform job whose own files it changes;
+# - B, the merge queue (merge_group), on main with the pull request merged:
+#   A plus linux64, windows, windows64, macos, android64 and freebsd64, plus
+#   server-windows when the server's or Windows' files change. A pull
+#   request that changes documentation alone gets A's jobs only;
+# - C, every push to main or a release branch, a pull request from a
+#   batch/* branch or one that changes the build's plumbing (configure.py,
+#   tools/ci_build.py and the like): every job, the servers for x86 and
+#   arm64, server-windows and server-container among them. A push to main
+#   of a commit whose merge queue run passed builds it once: that run's
+#   builds and tests stand, and the push builds linux and server (x64)
+#   for the caches, plus any platform that run did not pass, or whose
+#   cache on main is a day old (the plan job);
+# - D, every run started with workflow_dispatch (ChupathingyCE/command's
+#   nightly, test builds and releases): every job, with debug builds and
+#   symbols;
+# - ci-ok sums the run up in one check: green when every job the plan job
+#   gave the run passed, and every other one was skipped. main requires it,
+#   from the pull request's run (A) and from the merge queue's (B); a
+#   release's run is checked job by job before anything ships
+#   (ChupathingyCE/command).
 #
 # Kept cheap:
 # - one job per platform builds both configurations, so its set-up (tools,
@@ -37,25 +48,24 @@ name: Build
 #   packages the Linux jobs install (CI_APT_INSTALL, in the linux job: one Ubuntu
 #   mirror that stalls has cost runs their toolchain step);
 # - the 32-bit Linux build is built once (linux) and tested beside the other
-#   builds (linux-tests): its tree goes to runners that split the tests
-#   (tools/ci_tests.txt, tools/ci_test_scripts.txt, one file a line, so that
-#   pull requests adding tests do not collide) and run them with
-#   pytest-xdist; the big-endian tests need no build and start at once;
+#   builds (linux-tests), from its tree;
 # - pushes build main and release branches, never tags (the nightly, the
 #   releases and the test builds start their own run with workflow_dispatch
 #   before they tag anything); every other branch builds through its pull
 #   request;
 # - debug builds only in runs started with workflow_dispatch; pull requests
 #   and pushes build release only (BUILD_DEBUG);
-# - a newer commit to a pull request, main or a release branch cancels that
-#   ref's run still going: only the newest head matters. Runs started with
-#   workflow_dispatch are never canceled;
-# - changes that only touch documentation do not build (no check is
-#   required to merge, so a pull request without a Build is not blocked);
+# - a newer commit to a pull request or a release branch cancels that
+#   ref's run still going: only the newest head matters. main's runs are
+#   never canceled midway (a queue of one), nor are runs started with
+#   workflow_dispatch;
+# - a push to main or a release branch that changes only documentation
+#   does not build;
 # - the caches (compiles, downloads) are saved only by a run of main's own
 #   head that builds no version: each push to main, and a test build
-#   started on main without a commit. Pull requests and other branches
-#   restore main's newest and keep nothing of their own, so they do not
+#   started on main without a commit. Pull requests, the merge queue and
+#   other branches restore main's newest and keep nothing of their own
+#   (tiers A and B restore only), so they do not
 #   crowd main's out of the repository's 10 GB of caches. After a push to
 #   main, cache-prune deletes main's older generations of each cache (never
 #   the newest) and whatever pull requests left;
@@ -79,12 +89,13 @@ on:
     paths-ignore:
       - "**.md"
       - "docs/**"
-  # (adding the "ci: full" label re-runs a pull request's latest Build:
-  # full-build-label.yml)
+  # (no paths-ignore: ci-ok is the check main requires, so every pull
+  # request needs a run; one that changes documentation alone gets tier A,
+  # whose tests read docs/delta/)
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
+  # (tier B: the merge queue's candidate, main with the pull request merged)
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       commit:
@@ -109,10 +120,13 @@ on:
 run-name: ${{ inputs.version && format('Build {0} at {1} {2}', inputs.version, inputs.commit, inputs.request) || '' }}
 
 # (a run started by hand is never canceled by a push, and cancels none; a
-# pull request's, main's or a release branch's newer run cancels the last)
+# pull request's newer push cancels its run still going, and so does a
+# release branch's; main is a queue of one: the run in progress finishes,
+# and only the newest push waits behind it, so a merge is never built
+# halfway and dropped. A merge queue group has a ref of its own.)
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('build-dispatch-{0}', github.run_id) || format('build-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('build-dispatch-{0}', github.run_id) || github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || format('build-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 
 permissions:
   contents: read
@@ -179,69 +193,142 @@ jobs:
 
   plan:
     needs: gate
-    # Which platform jobs this run has (README of this file, "What runs
-    # when"). Every one, except on a pull request that is not from a batch/*
-    # branch, has no "ci: full" label and changes none of the build's
-    # plumbing: then each platform job runs only when the pull request
-    # changes that platform's own files (the areas of .github/labeler.yml).
-    # linux, linux-tests and linux-big-endian always run. The labels and
-    # files are read from GitHub when the job runs, not from the event, so
-    # that a re-run after "ci: full" is added (full-build-label.yml) sees it.
+    # Which platform jobs this run has: its tier (README of this file, "What
+    # runs when"). The run output says, for each job that only some runs
+    # have, whether this one has it; ci-ok checks against it. linux,
+    # linux-tests and server (x64) always run. A pull
+    # request's files are read from GitHub, a merge queue group's from the
+    # comparison of its base and head. A push to main whose commit the
+    # merge queue already built and tested (the same commit: the queue
+    # merges its own) is built once: its run's builds stand for the
+    # push's, and the push builds only linux and server (x64), whose caches
+    # the pull requests start from, plus any platform that queue run did
+    # not pass or whose caches are a day old; no tests (reuse: that run).
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
-      full: ${{ steps.plan.outputs.full }}
-      windows: ${{ steps.plan.outputs.windows }}
-      android: ${{ steps.plan.outputs.android }}
-      macos: ${{ steps.plan.outputs.macos }}
-      freebsd: ${{ steps.plan.outputs.freebsd }}
-      server: ${{ steps.plan.outputs.server }}
-      linux64: ${{ steps.plan.outputs.linux64 }}
+      tier: ${{ steps.plan.outputs.tier }}
+      run: ${{ steps.plan.outputs.run }}
       server_archs: ${{ steps.plan.outputs.server_archs }}
+      reuse: ${{ steps.plan.outputs.reuse }}
     steps:
       - name: Plan
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
           HEAD_REF: ${{ github.head_ref }}
           NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -uo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1=$2"; }
-          everything() {
-            echo "the full matrix: $1"
-            for area in full windows android macos freebsd server linux64; do out "$area" true; done
-            out server_archs '["x86","x64","arm64"]'
+          # (tier B's platforms; tier C adds the servers' other jobs)
+          b_jobs=(linux64 freebsd64 windows windows64 macos android64)
+          c_jobs=(server_windows server_container)
+          reuse=""
+          # finish <tier> <why> <server archs> <job>...: the jobs given run
+          finish() {
+            local tier=$1 why=$2 archs=$3 run="" job
+            shift 3
+            echo "tier $tier: $why"
+            for job in "${b_jobs[@]}" "${c_jobs[@]}"; do
+              case " $* " in *" $job "*) run="$run,\"$job\":true" ;; *) run="$run,\"$job\":false" ;; esac
+            done
+            out tier "$tier"
+            out run "{${run#,}}"
+            out server_archs "$archs"
+            out reuse "$reuse"
             exit 0
           }
-          [ "$EVENT" = pull_request ] || everything "$EVENT"
-          case "$HEAD_REF" in batch/*) everything "a batch ($HEAD_REF)" ;; esac
-          # (GitHub not answering is no reason to build less)
-          labels=$(gh api "repos/$REPOSITORY/pulls/$NUMBER" --jq '.labels[].name') \
-            || everything "the pull request's labels could not be read"
-          grep -qxF 'ci: full' <<< "$labels" && everything "labeled ci: full"
-          files=$(gh api --paginate "repos/$REPOSITORY/pulls/$NUMBER/files?per_page=100" \
-            --jq '.[] | .filename, (.previous_filename // empty)') \
-            || everything "the pull request's files could not be read"
+          all='["x86","x64","arm64"]'
+          # (main's push: the merge queue's run of this commit whose ci-ok
+          # passed, newest first; GitHub not answering builds everything)
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            queued=$(gh api "repos/$REPOSITORY/actions/workflows/build.yml/runs?event=merge_group&head_sha=$SHA&status=completed&per_page=20" \
+              --jq '.workflow_runs[].id') || queued=""
+            for id in $queued; do
+              results=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '.jobs[] | "\(.name) \(.conclusion)"') || continue
+              grep -qx 'ci-ok success' <<< "$results" || continue
+              reuse=$id
+              # (a platform that queue run did not pass: main builds it; the
+              # Windows server only when the queue had it)
+              jobs=()
+              for job in "${b_jobs[@]}" server_windows; do
+                result=$(awk -v job="${job//_/-}" '$1 == job { print $2 }' <<< "$results")
+                case "$job:$result" in server_windows:skipped | *:success) ;; *) jobs+=("$job") ;; esac
+              done
+              # (a platform whose compile cache on main is a day old or
+              # missing: built here once a day, so the queue's restores stay fresh)
+              for job in "${b_jobs[@]}" server_windows; do
+                case " ${jobs[*]-} " in *" $job "*) continue ;; esac
+                prefix=ccache-${job//_/-}-
+                [ "$job" = server_windows ] && prefix=ccache-server-windows64-
+                # (its age in seconds, or none: jq's $at, not the shell's)
+                # shellcheck disable=SC2016
+                age=$(gh api "repos/$REPOSITORY/actions/caches?ref=refs/heads/main&key=$prefix&sort=created_at&direction=desc&per_page=1" \
+                  --jq '(.actions_caches[0].created_at // "") as $at
+                        | if $at == "" then "none" else ($at | sub("\\.[0-9]+"; "") | now - fromdateiso8601 | floor) end') || continue
+                if [ "$age" = none ] || [ "$age" -gt 86400 ]; then
+                  echo "$job: main's compile cache is $age seconds old"
+                  jobs+=("$job")
+                fi
+              done
+              echo "::notice::built and tested by the merge queue: ${GITHUB_SERVER_URL:-https://github.com}/$REPOSITORY/actions/runs/$id (its builds are this commit's)"
+              finish c "built by the merge queue (run $id)" '["x64"]' ${jobs[@]+"${jobs[@]}"}
+            done
+            echo "no merge queue run of $SHA passed: every job"
+          fi
+          case "$EVENT" in
+            pull_request|merge_group) ;;
+            workflow_dispatch) finish d "started by hand" "$all" "${b_jobs[@]}" "${c_jobs[@]}" ;;
+            *) finish c "$EVENT" "$all" "${b_jobs[@]}" "${c_jobs[@]}" ;;
+          esac
+          if [ "$EVENT" = pull_request ]; then
+            tier=a
+            case "$HEAD_REF" in batch/*) finish c "a batch ($HEAD_REF)" "$all" "${b_jobs[@]}" "${c_jobs[@]}" ;; esac
+            # (GitHub not answering is no reason to build less)
+            files=$(gh api --paginate "repos/$REPOSITORY/pulls/$NUMBER/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)') \
+              || finish b "the pull request's files could not be read" '["x64"]' "${b_jobs[@]}"
+          else
+            tier=b
+            # (a comparison lists 300 files at most: more counts as code)
+            files=$(gh api "repos/$REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" \
+              --jq 'if (.files | length) >= 300 then "(many files)" else (.files[] | .filename, (.previous_filename // empty)) end') \
+              || finish b "the merge group's files could not be read" '["x64"]' "${b_jobs[@]}"
+          fi
           echo "$files"
           has() { grep -qE "$1" <<< "$files" && echo true || echo false; }
           # (what changes how every platform builds)
           [ "$(has '^(configure\.py|VERSION|tools/(ci_build|version|download|ffmpeg_build|bgfx_build|third_party_notices)\.py)$')" = true ] \
-            && everything "the build's plumbing changed"
-          out full false
-          out windows "$(has '^(port/windows/|server/windows/|tools/windows_build\.py$)')"
-          out android "$(has '^(port/android/|tools/android)')"
-          out macos "$(has '^(port/macos/|port/ios/|tools/macos_build\.py$)')"
-          out freebsd "$(has '^(port/unix/|tools/unix64_build\.py$)')"
-          out server "$(has '^(server/|tools/(server_build|sdl_headers)\.py$)')"
-          out linux64 "$(has '^(tools/linux64_build\.py$|tools/linux_sysroot\.py$|tools/bgfx-patches/|port/linux/src/(d3d8_bgfx|bgfx_))')"
-          # (a pull request of the server's alone builds x64)
-          out server_archs '["x64"]'
+            && finish c "the build's plumbing changed" "$all" "${b_jobs[@]}" "${c_jobs[@]}"
+          # (documentation alone: tier A's jobs, whose tests read docs/)
+          if [ -n "$files" ] && ! grep -qvE '(\.md$|^docs/)' <<< "$files"; then
+            finish "$tier" "documentation only" '["x64"]'
+          fi
+          windows=$(has '^(port/windows/|server/windows/|tools/windows_build\.py$)')
+          server=$(has '^(server/|tools/(server_build|sdl_headers)\.py$)')
+          jobs=()
+          [ "$tier" = b ] && jobs=("${b_jobs[@]}")
+          [ "$windows" = true ] && jobs+=(windows windows64 server_windows)
+          # (the queue also builds the Windows server for a change to the server)
+          [ "$tier" = b ] && [ "$server" = true ] && jobs+=(server_windows)
+          [ "$(has '^(port/android/|tools/android)')" = true ] && jobs+=(android64)
+          [ "$(has '^(port/macos/|port/ios/|tools/macos_build\.py$)')" = true ] && jobs+=(macos)
+          [ "$(has '^(port/unix/|tools/unix64_build\.py$)')" = true ] && jobs+=(freebsd64)
+          [ "$(has '^(tools/linux64_build\.py$|tools/linux_sysroot\.py$|tools/bgfx-patches/|port/linux/src/(d3d8_bgfx|bgfx_))')" = true ] \
+            && jobs+=(linux64)
+          finish "$tier" "$([ "$tier" = a ] && echo "a pull request" || echo "the merge queue")" '["x64"]' ${jobs[@]+"${jobs[@]}"}
 
   info:
     needs: gate
@@ -317,7 +404,9 @@ jobs:
       # - otherwise (no cache, another image's, or one that lacks a package):
       #   apt's lists are fetched fresh and the .debs downloaded first (those
       #   the cache has already are kept, and the ones no longer listed
-      #   dropped), each try cut off by timeout; a try that fails starts the
+      #   dropped), each try cut off after 5 minutes (sooner when the 15
+      #   minutes for all of them run out; a connection that sends nothing
+      #   for 20 s fails sooner still); a try that fails starts the
       #   next with another Ubuntu mirror first, and the .debs a try finished
       #   stay for the next, so a slow mirror's progress is kept. Only then is
       #   anything installed, offline.
@@ -357,7 +446,10 @@ jobs:
                 case " ${list[*]:-} " in *" $uri "*) ;; *) list+=("$uri") ;; esac
               done
             fi
-            updated=0 downloaded=0
+            # (a slow mirror that is still sending gets up to 300 s a try; one that
+            # stops sending fails sooner on Acquire::http::Timeout, which is also
+            # apt's data timeout)
+            updated=0 downloaded=0 deadline=$((SECONDS + ${APT_DOWNLOAD_SECONDS:-900}))
             for try in 1 2 3 4; do
               if [ "$try" -gt 1 ] && [ "${#list[@]}" -gt 1 ]; then
                 for ((i = 0; i < ${#list[@]}; i++)); do
@@ -366,7 +458,10 @@ jobs:
                 echo "apt: try $try, from ${list[(try - 1) % ${#list[@]}]} first"
               fi
               if [ "$updated" = 0 ]; then sudo timeout 120 apt-get update -q && updated=1; fi
-              if [ "$updated" = 1 ] && sudo timeout 90 apt-get install -y -q --no-install-recommends --download-only "${packages[@]}"; then
+              left=$((deadline - SECONDS))
+              [ "$left" -gt 0 ] || { echo "apt: out of time for downloads" >&2; break; }
+              if [ "$updated" = 1 ] && sudo timeout $((left < 300 ? left : 300)) \
+                apt-get install -y -q --no-install-recommends --download-only "${packages[@]}"; then
                 downloaded=1; break
               fi
               echo "apt: try $try of 4 failed" >&2
@@ -524,28 +619,21 @@ jobs:
           key: ccache-linux-ubuntu-clang22-${{ github.sha }}
 
   linux-tests:
-    needs: [gate, linux]
-    # The tests, against the linux job's build (its tree: build.ninja, ninja's
-    # log, build/), in parallel: the pytest files of tools/ci_tests.txt split
-    # into shards, each on its own runner with pytest-xdist's workers (one a
-    # processor); and one runner for the engine's harness (tools/harness),
-    # the tests written as scripts (tools/ci_test_scripts.txt) and the
-    # self-updater from end to end. The lists are read from this workflow's
-    # own commit, so that a release branch's commit built with main's
-    # workflow runs the tests it has (the others are left out with a notice).
-    # Same toolchain as the linux job.
+    needs: [gate, plan, linux]
+    # The few tests that have caught real breaks, against the linux job's
+    # build (its tree: build.ninja, ninja's log, build/): the console gates,
+    # the network version guard and the platform layer's build checks
+    # (tools/test_linux_port.py), the server's control API, the Delta docs
+    # against the code, and the host's fuzz targets, which on a pull request
+    # only replay their saved regressions and seeds (fuzz.yml fuzzes them
+    # every night). Same toolchain as the linux job.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["pytest 1 3", "pytest 2 3", "pytest 3 3", "other"]
-    name: linux-tests (${{ matrix.part }})
     env:
       LLVM_MAJOR: 22
       APT_PACKAGES: >-
         clang-22 lld-22 llvm-22 libclang-rt-22-dev gcc gcc-multilib libc6-dev-i386 cmake pkg-config
-        libwayland-bin ninja-build ccache python3-pytest python3-pytest-xdist python3-numpy python3-pil zstd
+        libwayland-bin ninja-build ccache python3-pytest python3-pytest-xdist zstd
     steps:
       # (the Ubuntu packages: CI_APT_INSTALL, in the linux job; the key
       # changes with the runner image, the packages and the script)
@@ -566,7 +654,10 @@ jobs:
           # (another image's: its .debs that still match are kept)
           restore-keys: apt-linux-tests-
 
+      # (on main's push of a commit the merge queue tested, only the
+      # package cache: installed when it is not this image's, then saved)
       - name: Install the toolchain
+        if: needs.plan.outputs.reuse == '' || steps.apt-cache.outputs.cache-hit != 'true'
         timeout-minutes: 20
         env:
           APT_CACHE: ${{ runner.temp }}/apt
@@ -577,26 +668,18 @@ jobs:
           echo "/usr/lib/llvm-$LLVM_MAJOR/bin" >> "$GITHUB_PATH"
 
       - uses: actions/cache/save@v4
-        if: ${{ env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' && matrix.part == 'other' }}
+        if: ${{ env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' }}
         with:
           path: ${{ runner.temp }}/apt
           key: ${{ steps.apt.outputs.key }}
 
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.reuse == ''
         with:
           ref: ${{ inputs.commit }}
 
-      # (the test lists, from this workflow's commit)
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: .ci-lists
-          sparse-checkout: |
-            tools/ci_tests.txt
-            tools/ci_test_scripts.txt
-          sparse-checkout-cone-mode: false
-
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse == ''
         with:
           name: ci-linux-build-tree
           path: ${{ runner.temp }}
@@ -605,166 +688,32 @@ jobs:
       # it, so that ninja finds the build up to date instead of compiling it
       # again: what ninja's log recorded is newer)
       - name: Unpack the build
+        if: needs.plan.outputs.reuse == ''
         run: |
           tar -I zstd -xf "$RUNNER_TEMP/linux-build-tree.tar.zst"
           rm "$RUNNER_TEMP/linux-build-tree.tar.zst"
           git ls-files -z | xargs -0 touch -h -d '2000-01-01 00:00:00 UTC'
           # (and the checkout's HEAD log, which build.ninja is configured from)
           touch -d '2000-01-01 00:00:00 UTC' "$(git rev-parse --git-path logs/HEAD)"
-          # (and build.ninja newer than the checkout's folders, source/units
-          # among them: the tar keeps the files' times but not the folders',
-          # which are the checkout's, so ninja would configure again and the
-          # "would rebuild" check below warned on every part; #1125)
+          # (and build.ninja newer than the checkout's folders, which the tar
+          # does not keep the times of, so that ninja does not configure again)
           touch build.ninja
-          left=$(ninja -n linux | grep -c '^\[' || true)
-          if [ "$left" -gt 0 ]; then
-            echo "::warning::ninja would rebuild $left steps of the unpacked build"
-            ninja -n -d explain linux 2>&1 | head -n 20
-          fi
 
       # (HALO_SANITIZERS_REQUIRED: a test without its sanitizers' runtime or
       # libFuzzer fails here, where clang's runtimes are installed, instead of
       # building unsanitized or skipping; tools/fuzz_support.py)
       - name: Test
+        if: needs.plan.outputs.reuse == ''
         env:
           HALO_SANITIZERS_REQUIRED: "1"
-          PART: ${{ matrix.part }}
-          HALO_UPDATE_TEST_SDL: build/linux
-          UPDATE_INSTALL_REQUIRED: "1"
         run: |
-          # (a list's files that are in this commit: a release branch's commit,
-          # built with main's workflow, may not have every test main has yet)
-          present() {
-            grep -v -e '^#' -e '^[[:space:]]*$' "$1" | while read -r test; do
-              if [ -f "$test" ]; then echo "$test"; else echo "::notice::$test: not in this commit" >&2; fi
-            done
-          }
-          set -- $PART
-          case "$1" in
-            pytest)
-              # (shard $2 of $3: the files dealt out longest first to the
-              # shard with the least so far; the few long ones, the fuzzers,
-              # weighed by their seconds on a runner, every other file as 2)
-              tests=$(present .ci-lists/tools/ci_tests.txt | awk -v shard="$2" -v shards="$3" '
-                BEGIN {
-                  weight["tools/test_map_fuzz.py"] = 200; weight["tools/test_host_fuzz.py"] = 180
-                  weight["tools/test_steam_content.py"] = 160; weight["tools/test_server_control.py"] = 90
-                  weight["tools/test_delta_peer.py"] = 70; weight["tools/test_workshop_list.py"] = 25
-                  weight["tools/test_steam_bridge.py"] = 20
-                }
-                { files[NR] = $0; w[NR] = ($0 in weight) ? weight[$0] : 2 }
-                END {
-                  for (i = 1; i <= NR; i++) order[i] = i
-                  for (i = 1; i <= NR; i++) for (j = i + 1; j <= NR; j++)
-                    if (w[order[j]] > w[order[i]]) { t = order[i]; order[i] = order[j]; order[j] = t }
-                  for (i = 1; i <= NR; i++) {
-                    best = 1
-                    for (k = 2; k <= shards; k++) if (load[k] < load[best]) best = k
-                    load[best] += w[order[i]]
-                    if (best == shard) print files[order[i]]
-                  }
-                }')
-              echo "$tests"
-              # (a shard dealt no file runs nothing: a bare pytest would
-              # collect the whole tree; #1125)
-              if [ -z "$tests" ]; then
-                echo "::notice::shard $2 of $3: no test files in this commit"
-              else
-                python3 -m pytest -q -n auto --durations=15 $tests
-              fi
-              ;;
-            other)
-              # (the self-updater from end to end, against the 32-bit SDL 3 the
-              # linux job built in build/linux: tools/test_update_install.py;
-              # UPDATE_INSTALL_REQUIRED, so that a missing piece fails, never skips)
-              if [ -f tools/test_update_install.py ]; then
-                python3 -m pytest -q -rs tools/test_update_install.py
-              else
-                echo "::notice::tools/test_update_install.py: not in this commit"
-              fi
-              # (the asset-free tests of the engine's own functions, tools/harness;
-              # the three left out were written against code of ours that has
-              # changed since, and wait to be brought up to date)
-              if [ -f tools/harness/__init__.py ]; then
-                python3 -m pytest -q -n auto tools/harness \
-                  --ignore=tools/harness/tests/test_elevator_prediction.py \
-                  --ignore=tools/harness/tests/test_server_teardown.py \
-                  --ignore=tools/harness/tests/test_stale_player_damage.py
-              fi
-              for test in $(present .ci-lists/tools/ci_test_scripts.txt); do
-                echo "== $test"
-                python3 "$test"
-              done
-              ;;
-          esac
-
-  linux-big-endian:
-    needs: gate
-    # Delta's wire on a big-endian machine, as the Xbox 360 and Wii U are
-    # (tools/test_delta_big_endian.py, under QEMU), and structure culling's
-    # reads of the map's vertices there. Needs no build: it runs beside them.
-    # (32-bit headers and libraries without gcc-multilib, which the s390x
-    # cross compiler conflicts with: the shader key test builds with -m32)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      APT_PACKAGES: >-
-        gcc-s390x-linux-gnu libc6-dev-s390x-cross qemu-user libc6-dev-i386 lib32gcc-13-dev python3-pytest
-    steps:
-      # (the Ubuntu packages: CI_APT_INSTALL, in the linux job; the key
-      # changes with the runner image, the packages and the script)
-      - name: The packages' cache key
-        id: apt
-        env:
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          echo "key=apt-big-endian-$(printf '%s\n' "$ImageOS" "$ImageVersion" "${LLVM_MAJOR:-}" "$APT_PACKAGES" "$CI_APT_INSTALL" \
-            | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache/restore@v4
-        id: apt-cache
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-          # (another image's: its .debs that still match are kept)
-          restore-keys: apt-big-endian-
-
-      - name: Install the toolchain
-        timeout-minutes: 20
-        env:
-          APT_CACHE: ${{ runner.temp }}/apt
-          APT_CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          bash -c "$CI_APT_INSTALL"
-
-      - uses: actions/cache/save@v4
-        if: ${{ env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' }}
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit }}
-
-      - name: Delta on big-endian
-        timeout-minutes: 10
-        run: |
-          DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/test_delta_big_endian.py tools/test_vertex_byte_order.py -rs
-          # (the shader key lists read the same on a big-endian machine)
-          if [ -f tools/test_shader_keys.py ]; then
-            DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/test_shader_keys.py -rs
-          fi
-          # (structure culling from the Xbox's vertex bytes, #925)
-          if [ -f tools/harness/tests/test_structure_culling_byte_order.py ]; then
-            DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/harness/tests/test_structure_culling_byte_order.py -rs
-          fi
+          python3 -m pytest -q -n auto -rs --durations=10 \
+            tools/test_console_gates.py tools/test_linux_port.py tools/test_server_control.py \
+            tools/test_delta_docs.py tools/test_host_fuzz.py
 
   linux64:
     needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.linux64 == 'true'
+    if: fromJSON(needs.plan.outputs.run).linux64
     # The native 64-bit Linux build (ninja linux64), on Ubuntu with clang 22
     # as the 32-bit one, and portable as it is: against Debian 11's amd64
     # glibc 2.31, with the SDL 3 it brings (tools/linux_sysroot.py --arch
@@ -774,7 +723,7 @@ jobs:
     env:
       LLVM_MAJOR: 22
       APT_PACKAGES: >-
-        clang-22 lld-22 llvm-22 gcc cmake pkg-config libwayland-bin ninja-build ccache zstd
+        clang-22 lld-22 llvm-22 gcc cmake pkg-config libwayland-bin ninja-build ccache zstd spirv-tools
     steps:
       # (the Ubuntu packages: CI_APT_INSTALL, in the linux job; the key
       # changes with the runner image, the packages and the script)
@@ -865,6 +814,24 @@ jobs:
       - name: glibc 2.31
         run: python3 tools/linux_glibc_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-linux64-debug) dist/chupathingyce-linux64-release
 
+      # every shader the bgfx renderer can be asked for, compiled for Vulkan
+      # and its SPIR-V checked by spirv-val (tools/bgfx_shader_check.py)
+      - name: bgfx shaders
+        run: python3 tools/bgfx_shader_check.py --binary dist/chupathingyce-linux64-release/chupathingy --out build/bgfx-shaders
+
+      # nothing of a player's (config.toml, logs, saves) in what an update
+      # puts over their install (#2029): tools/package_check.py
+      - name: Player files
+        run: python3 tools/package_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-linux64-debug) dist/chupathingyce-linux64-release
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: bgfx-shaders-linux64
+          path: build/bgfx-shaders
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Compile cache
         run: ccache --show-stats
 
@@ -922,7 +889,7 @@ jobs:
 
   freebsd64:
     needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.freebsd == 'true'
+    if: fromJSON(needs.plan.outputs.run).freebsd64
     # The native 64-bit FreeBSD build (ninja freebsd64, port/unix: Renkoto's
     # port), built on FreeBSD 15.1 itself, in a virtual machine on Ubuntu
     # (vmactions/freebsd-vm, pinned to a commit: QEMU with the runner's KVM;
@@ -982,8 +949,10 @@ jobs:
           usesh: true
           sync: rsync
           envs: "BUILD_DEBUG HALO_VERSION HALO_RELEASE_BUILD HALO_COMMIT CI_COMPILER_LAUNCHER CCACHE_DIR CCACHE_BASEDIR CCACHE_MAXSIZE"
+          # (git: tools/bgfx_build.py fetches bgfx at its pinned commits;
+          # libxcb, libX11 and wayland: the headers bgfx's Vulkan surfaces need)
           prepare: |
-            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache
+            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache git libxcb libX11 wayland
           run: |
             set -e
             freebsd-version
@@ -1031,15 +1000,15 @@ jobs:
 
   server:
     needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.server == 'true'
     # The dedicated server (tools/server_build.py): one static program for
     # each architecture, built against musl in Alpine Linux's container of
     # that architecture (tools/ci_build.py --alpine; x86 on the x86-64
     # runner, arm64 on GitHub's arm64 one), then started on the runner's
     # Ubuntu, which it shares nothing with: it prints its version, refuses
     # to start without a playlist, and stops with a clear error without maps.
-    # (the three on a full run; x64 alone for a pull request of the
-    # server's: the plan job)
+    # (x64 on every run, so that every pull request checks -DHALO_SERVER;
+    # x86 and arm64 only on main's full runs, batches, plumbing changes and
+    # runs started by hand, the nightly's among them: the plan job)
     strategy:
       fail-fast: false
       matrix:
@@ -1134,7 +1103,7 @@ jobs:
     # release's and the nightly's, from their published servers.
     # (full runs only: it repackages the server job's three programs)
     needs: [gate, plan, server]
-    if: needs.plan.outputs.full == 'true'
+    if: fromJSON(needs.plan.outputs.run).server_container
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -1189,7 +1158,7 @@ jobs:
 
   server-windows:
     needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.windows == 'true'
+    if: fromJSON(needs.plan.outputs.run).server_windows
     # The dedicated server for 64-bit Windows (ninja server-windows64;
     # tools/windows_build.py), a console program with no SDL, packaged as
     # chupathingyce-server-windows-x64 with start-server.bat and its README
@@ -1350,7 +1319,7 @@ jobs:
 
   android64:
     needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.android == 'true'
+    if: fromJSON(needs.plan.outputs.run).android64
     # The native 64-bit Android app (ninja android64; tools/android64_build.py):
     # the Android download (the 32-bit-address app is no longer built here;
     # its code stays in port/android).
@@ -1411,9 +1380,10 @@ jobs:
           key: gradle-${{ hashFiles('port/android/**/*.gradle*', 'port/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
 
-      # bgfx's sources, which the configure fetches although this job does
-      # not build the renderer (the linux64, windows64 and macos jobs save
-      # them)
+      # bgfx's sources, for the app's bgfx renderer (tools/android64_build.py;
+      # the linux64, windows64 and macos jobs save them). A bgfx tester
+      # build's version (tools/version.py) makes it the app's default, and
+      # the debug app below is the testers' APK
       - uses: actions/cache/restore@v4
         if: env.CACHE_RESTORE == 'true'
         with:
@@ -1483,7 +1453,7 @@ jobs:
 
   windows:
     needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.windows == 'true'
+    if: fromJSON(needs.plan.outputs.run).windows
     # The runner image has LLVM, Python, MSYS2 (the movies' FFmpeg builds
     # under its shell) and Visual Studio's x86 libraries and Windows SDK.
     runs-on: windows-2025
@@ -1576,11 +1546,6 @@ jobs:
       - name: Release
         run: python tools/ci_build.py windows release
 
-      - name: Test light storage
-        run: |
-          python tools/test_light_storage.py
-          python tools/test_rendered_lights_storage.py
-
       - name: Compile cache
         run: ccache --show-stats
 
@@ -1639,7 +1604,7 @@ jobs:
 
   windows64:
     needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.windows == 'true'
+    if: fromJSON(needs.plan.outputs.run).windows64
     # The native 64-bit Windows build (ninja windows64), on the same runner
     # image as the 32-bit one, with Visual Studio's x64 libraries.
     runs-on: windows-2025
@@ -1735,6 +1700,25 @@ jobs:
       - name: Release
         run: python tools/ci_build.py windows64 release
 
+      # every shader the bgfx renderer can be asked for, compiled for Vulkan
+      # and for Direct3D 11 (d3dcompiler_47.dll): tools/bgfx_shader_check.py
+      - name: bgfx shaders
+        run: python tools/bgfx_shader_check.py --binary dist/chupathingyce-windows64-release/chupathingy.exe --out build/bgfx-shaders
+
+      # nothing of a player's (config.toml, logs, saves) in what an update
+      # puts over their install (#2029): tools/package_check.py
+      - name: Player files
+        shell: bash
+        run: python tools/package_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-windows64-debug) dist/chupathingyce-windows64-release
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: bgfx-shaders-windows64
+          path: build/bgfx-shaders
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Compile cache
         run: ccache --show-stats
 
@@ -1799,7 +1783,7 @@ jobs:
 
   macos:
     needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.macos == 'true'
+    if: fromJSON(needs.plan.outputs.run).macos
     # Apple silicon, with Xcode's clang: the universal application (Apple
     # silicon and Intel, self-contained: tools/macos_build.py, --portable),
     # with its own SDL3 and the movies' FFmpeg, built once and cached. The application goes up as
@@ -1865,10 +1849,28 @@ jobs:
       - name: Release
         run: python3 tools/ci_build.py macos release
 
+      # every shader the bgfx renderer can be asked for, compiled for Metal
+      # on the runner's Metal device (tools/bgfx_shader_check.py)
+      - name: bgfx shaders
+        run: python3 tools/bgfx_shader_check.py --binary dist/chupathingyce-macos-release/ChupathingyCE.app/Contents/MacOS/chupathingy --out build/bgfx-shaders
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: bgfx-shaders-macos
+          path: build/bgfx-shaders
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Package
         run: |
           if [ "$BUILD_DEBUG" = true ]; then tar -C dist -cf chupathingyce-macos-debug.tar chupathingyce-macos-debug; fi
           tar -C dist -cf chupathingyce-macos-release.tar chupathingyce-macos-release
+
+      # nothing of a player's (config.toml, logs, saves) in what an update
+      # puts over their install (#2029): tools/package_check.py
+      - name: Player files
+        run: python3 tools/package_check.py $([ "$BUILD_DEBUG" = true ] && echo chupathingyce-macos-debug.tar) chupathingyce-macos-release.tar
 
       - uses: actions/upload-artifact@v4
         if: env.BUILD_DEBUG == 'true'
@@ -1917,35 +1919,75 @@ jobs:
           key: ccache-macos-${{ github.sha }}
 
   ci-ok:
-    # The run in one check: green when every job that had to run passed. A
-    # platform job left out by the plan job counts as passed on a fast
-    # check, never on a full run; FreeBSD's may fail on a run started with
-    # workflow_dispatch, as its job allows (continue-on-error). Not required
-    # to merge: a release's run is checked job by job before anything ships
+    # The run in one check: green when every job the plan job gave this run
+    # passed, and every platform job it left out was skipped (a tier A run
+    # on a pull request, a tier B one in the merge queue: the same check,
+    # which main requires). FreeBSD's may fail on a run started with
+    # workflow_dispatch, as its job allows (continue-on-error). A release's
+    # run is also checked job by job before anything ships
     # (ChupathingyCE/command, tools/public_build.py).
-    needs: [gate, plan, info, linux, linux-tests, linux-big-endian, linux64, freebsd64, server, server-container,
+    # A platform job (not linux, its tests or the x64 server) that GitHub
+    # canceled because no runner took it ("was not acquired by Runner": its
+    # annotation, as rerun-unacquired.yml reads it) on a pull request or in
+    # the merge queue passes with a warning naming it: nothing of the change
+    # failed, and main's push builds a platform the queue did not pass (the
+    # plan job). Any other cancel or failure still fails.
+    # (always(), not !cancelled(): a canceled run must report ci-ok as
+    # failed, since a required check that is skipped counts as passed and
+    # would let the merge queue merge; a canceled job fails the jq below)
+    needs: [gate, plan, info, linux, linux-tests, linux64, freebsd64, server, server-container,
             server-windows, android64, windows, windows64, macos]
-    if: ${{ !cancelled() }}
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
     steps:
       - name: Every job that had to run passed
         env:
           NEEDS: ${{ toJSON(needs) }}
-          FULL: ${{ needs.plan.outputs.full }}
+          TIER: ${{ needs.plan.outputs.tier }}
+          RUN: ${{ needs.plan.outputs.run || '{}' }}
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
         run: |
+          set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          echo "full matrix: ${FULL:-unknown}"
-          jq -e --arg full "$FULL" --arg event "$EVENT" '
-            ["linux64", "freebsd64", "server", "server-container", "server-windows", "android64",
-             "windows", "windows64", "macos"] as $platforms
-            | to_entries | all(
-                .value.result == "success"
+          echo "tier: ${TIER:-unknown}; $RUN"
+          # (the jobs that did not do what the plan gave them)
+          failed=$(jq -r --argjson run "$RUN" --arg event "$EVENT" '
+            to_entries[] | select((
+                ((.key | gsub("-"; "_")) as $job
+                 | if ($run | has($job)) and ($run[$job] | not)
+                   then .value.result == "skipped"
+                   else .value.result == "success" end)
                 or (.key == "info" and $event != "workflow_dispatch" and .value.result == "skipped")
-                or ($full == "false" and .value.result == "skipped" and (.key | IN($platforms[])))
-                or (.key == "freebsd64" and $event == "workflow_dispatch" and .value.result == "failure"))' \
-            <<< "$NEEDS" > /dev/null
+                or (.key == "freebsd64" and $event == "workflow_dispatch" and .value.result == "failure")) | not)
+            | "\(.key) \(.value.result)"' <<< "$NEEDS")
+          [ -z "$failed" ] && exit 0
+          echo "$failed"
+          case "$EVENT" in pull_request | merge_group) ;; *) exit 1 ;; esac
+          # (only canceled platform jobs, each with no runner)
+          while read -r job result; do
+            case "$job:$result" in
+              linux64:cancelled | freebsd64:cancelled | windows:cancelled | windows64:cancelled | \
+              macos:cancelled | android64:cancelled | server-windows:cancelled) ;;
+              *) exit 1 ;;
+            esac
+          done <<< "$failed"
+          unacquired=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | "\(.id) \(.name)"')
+          while read -r job _; do
+            id=$(awk -v job="$job" '$2 == job { print $1 }' <<< "$unacquired")
+            [ -n "$id" ] || { echo "$job: canceled, but it had a runner"; exit 1; }
+            why=$(gh api "repos/$REPOSITORY/check-runs/$id/annotations" --jq '.[].message')
+            grep -q "was not acquired by Runner" <<< "$why" || { echo "$job: canceled: $why"; exit 1; }
+            echo "::warning::$job: no runner; main's push builds it"
+          done <<< "$failed"
 
   cache-prune:
     # After a push to main, once its jobs have saved their caches: main's

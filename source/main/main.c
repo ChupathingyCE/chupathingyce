@@ -381,6 +381,7 @@ symbols in this file:
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h" /* port: a co-op game's level won */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "camera/director.h"
 #include "units/units.h" /* port: the vehicle field of view */
 #include "units/unit_definitions.h" /* port: a zoomed view's width */
@@ -848,6 +849,11 @@ boolean debug_frame_rate = FALSE;
 boolean display_framerate = FALSE;
 boolean display_vblank_deltas = FALSE;
 boolean display_precache_progress = FALSE;
+/* (packed, so placed anywhere: the render windows in it are read with the instructions that need
+a 4-byte aligned address, which a 32-bit ARM kernel without an alignment trap does not forgive) */
+#ifdef HALO_ANDROID32
+__attribute__((aligned(4)))
+#endif
 struct _screenshot_and_framerate_globals global_screenshot_count = { 0 };
 boolean debug_render_freeze;
 
@@ -1608,6 +1614,17 @@ static real far_clip_distance_floor(
 {
 	static unsigned long read_at = (unsigned long)-1;
 	static real distance = 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: display.custom_edition_far_clip: a Custom Edition or HaloMD
+	map drawn to Chimera's far clip, 1026 * 1.34^5 / 1.97 (about 2250),
+	which it gives every map (Chimera's fix/extend_limits.cpp, SnowyMouse;
+	GPL-3.0). On by default; off keeps Halo PC's 1024. The Xbox's maps
+	keep theirs */
+	static real const chimera_far_clip_distance = 1026.0f * 1.34f * 1.34f * 1.34f * 1.34f * 1.34f / 1.97f;
+	static boolean custom_edition_far_clip = TRUE;
+	static boolean logged = FALSE;
+	extern int config_boolean(char const *name);
+#endif
 
 	if (read_at != config_changes())
 	{
@@ -1615,7 +1632,23 @@ static real far_clip_distance_floor(
 
 		read_at = config_changes();
 		distance = valid_real(value) ? PIN(value, 1024.0f, 10000.0f) : 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+		custom_edition_far_clip = config_boolean("display.custom_edition_far_clip") != 0;
+		logged = FALSE;
+#endif
 	}
+#ifdef HALO_CUSTOM_EDITION
+	if (custom_edition_far_clip && cache_file_tags_are_ce() && distance < chimera_far_clip_distance)
+	{
+		if (!logged)
+		{
+			logged = TRUE;
+			error(_error_silent, "Custom Edition map: drawn to %.2f world units (display.custom_edition_far_clip)",
+				chimera_far_clip_distance);
+		}
+		return chimera_far_clip_distance;
+	}
+#endif
 
 	return distance;
 }
@@ -3035,7 +3068,16 @@ static void main_won_map_private(
 
 		main_globals.won_map = FALSE;
 		level = game ? main_get_solo_level_from_name(game->map.name) : NONE;
+		/* port: the level from the network game's map, on its difficulty, in
+		every local player's profile (coop_progress.c). The solo map name
+		player_profile_save_level_completed reads is never set by a network
+		game: it recorded nothing, or a level played alone before. The
+		original Xbox's build has no coop_progress.c: as before there */
+#ifdef HALO_XBOX_CONSOLE
 		player_profile_save_level_completed(0);
+#else
+		coop_progress_host_won(level, game ? game->difficulty : NONE);
+#endif
 		network_game_server_port_cooperative_won(level != NONE ?
 			main_get_solo_level_name((level + 1) % NUMBER_OF_SINGLE_PLAYER_LEVELS) : NULL);
 		return;

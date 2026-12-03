@@ -138,6 +138,7 @@ symbols in this file:
 #include "tag_byte_swap.h"
 #endif
 #include "scenario/scenario_definitions.h"
+#include "scenario/scenario.h"
 #include "sound/sound_manager.h"
 #include "tag_schema.h"
 #include "halo_map_families.h"
@@ -165,6 +166,12 @@ enum
 /* ---------- macros */
 
 #define STRUCTURE_BSP_TAG 'sbsp'
+#ifndef HALO_CONSOLE_NO_FORGE
+extern unsigned long cache_files_reserved_after_tags;
+#define CACHE_FILES_RESERVED_AFTER_TAGS cache_files_reserved_after_tags
+#else
+#define CACHE_FILES_RESERVED_AFTER_TAGS 0
+#endif
 #define CACHE_FILE_TAG_HEADER_SIGNATURE 'tags'
 #define CACHE_FILE_STRUCTURE_BSP_HEADER_SIGNATURE 'sbsp'
 #define CACHE_FILE_HEADER_SIGNATURE 'head'
@@ -211,11 +218,14 @@ Custom Edition's resource maps, port/linux/game/ce_resources.c) */
 #define CACHE_FILE_VERSION_IS_PC(version) \
 	((version) == CACHE_FILE_CE_VERSION || (version) == CACHE_FILE_RETAIL_VERSION)
 #define CE_TAG_CACHE_BASE 0x40440000U
-/* port: Custom Edition's, or OpenSauce's larger one in SPV3 mode with its
-window mapped (port/linux/game/spv3_mode.c) */
+/* port: Custom Edition's, or OpenSauce's larger one for a map read with its
+memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "spv3_mode.h"
 #include "opensauce.h"
-#define CE_TAG_CACHE_SIZE ((unsigned int)spv3_mode_tag_cache_size(0x01700000UL))
+#include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
+#include "opensauce_maps.h"
+#define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
+#define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
 /* what its load reads, against what was checked when it was opened
 (port/linux/game/ce_map_checks.c) */
 boolean ce_map_loaded_tags_unchanged(void const *tag_data, unsigned long size);
@@ -250,6 +260,9 @@ struct cache_file_ce_tag_header
 
 /* (whether the map being loaded, or loaded, is one: tag_groups.c) */
 boolean cache_file_is_ce;
+/* port: the loaded Custom Edition map's own tags, before the game adds its
+menus' (cache_file_ce_own_tag_count) */
+static long cache_file_ce_own_tags;
 
 #endif
 
@@ -615,6 +628,12 @@ boolean cache_file_tags_are_ce(
 {
 	return cache_file_globals.tags_loaded && cache_file_is_ce;
 }
+
+long cache_file_ce_own_tag_count(
+	void)
+{
+	return cache_file_tags_are_ce() ? cache_file_ce_own_tags : 0;
+}
 #endif
 
 /* port: the tag cache the map's tags are read into, and its size: a Custom
@@ -697,8 +716,25 @@ void scenario_tags_unload(
 		hud_hires_tags_unloaded();
 	}
 #endif
+#ifdef HALO_DEVELOPER_FLAMES
+	/* port: and the developer flames this map's flame sprite (developer_flames.c) */
+	{
+		extern void developer_flames_tags_unloaded(void);
+
+		developer_flames_tags_unloaded();
+	}
+#endif
 	sound_cache_close();
 	texture_cache_close();
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* port: Forge's AI characters go first, the last tags added, after the
+	caches that read from them (port/linux/game/forge_ai_tags.c) */
+	{
+		extern void forge_ai_tags_map_unloaded(void);
+
+		forge_ai_tags_map_unloaded();
+	}
+#endif
 #ifdef HALO_CONSOLE_MARKER_LOOKUPS
 	/* port: model_find_marker's remembered answers were this map's */
 	model_marker_lookups_forget();
@@ -759,6 +795,49 @@ void scenario_tags_unload(
 	return;
 }
 
+#ifndef HALO_CONSOLE_NO_FORGE
+/* port: (Forge's AI characters on a multiplayer map, port/linux/game/forge_ai_tags.c)
+the tag cache's bytes past the map's tags that they hold, which a structure
+bsp's load leaves as they are */
+unsigned long cache_files_reserved_after_tags;
+
+/* the tag cache's room past an Xbox map's tags, before its structure bsps,
+16-byte aligned: its start and its size (0: none) */
+void *cache_files_tag_room(
+	unsigned long *size)
+{
+	struct scenario *scenario;
+	byte *base = physical_memory_get_tag_cache_base_address();
+	unsigned long start = ((unsigned long)cache_file_globals.header.tag_data_size + 15) & ~15UL;
+	unsigned long end = 0x01600000;
+	long index;
+
+	*size = 0;
+	if (!cache_file_globals.tags_loaded || mcc_cache_tags_loaded() || global_scenario_index == NONE
+#ifdef HALO_CUSTOM_EDITION
+		|| cache_file_is_ce
+#endif
+		)
+	{
+		return NULL;
+	}
+	scenario = global_scenario_get();
+	for (index = 0; index < scenario->structure_bsp_references.count; index++)
+	{
+		struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
+			&scenario->structure_bsp_references, index, struct scenario_structure_bsp_reference);
+		unsigned long offset = (unsigned long)((byte *)xbox_pointer(reference->base_address) - base);
+
+		if (offset >= start && offset < end)
+			end = offset;
+	}
+	if (end <= start)
+		return NULL;
+	*size = end - start;
+	return base + start;
+}
+#endif
+
 /* port: the loaded tags' table, and its tags' count, for the menus' tags
 (port/linux/game/menu_tags.c), which a copy with theirs added replaces */
 void *cache_files_tag_instances(
@@ -818,6 +897,13 @@ long tag_loaded(
 	0x7FFF, and the walk never ended) */
 	long absolute_index;
 	long result = NONE;
+
+	/* port: an empty tag reference (its name NULL, its index NONE) names no
+	tag; _stricmp read through the NULL name (a seat HUD reference left empty
+	in a mixed map's vehicle, as the PC rocket Warthog's on Xbox maps). From
+	jz-k's halo-64 d3245ad */
+	if (!name)
+		return NONE;
 
 	if (cache_file_globals.tags_loaded)
 	{
@@ -1117,7 +1203,8 @@ boolean cache_file_header_verify(
 		header->tag_data_offset < 0 ||
 		header->tag_data_size < 0 ||
 #ifdef HALO_CUSTOM_EDITION
-		header->tag_data_size > (CACHE_FILE_VERSION_IS_PC(header->version) ? (long)CE_TAG_CACHE_SIZE : TAG_CACHE_SIZE) ||
+		header->tag_data_size > (CACHE_FILE_VERSION_IS_PC(header->version) ?
+			(long)opensauce_maps_header_tag_cache_size(header, CE_TAG_CACHE_STOCK_SIZE) : TAG_CACHE_SIZE) ||
 #else
 		header->tag_data_size > TAG_CACHE_SIZE ||
 #endif
@@ -1930,6 +2017,9 @@ long scenario_tags_load(
 #ifdef HALO_CUSTOM_EDITION
 		/* port: a Custom Edition map's tags, in their own tag cache */
 		cache_file_is_ce = CACHE_FILE_VERSION_IS_PC(cache_file_globals.header.version);
+		/* port: on Chimera's list of maps made for Halo PC's look, or not
+		(port/linux/game/ce_gearbox_maps.c): found once its tags are read */
+		ce_gearbox_maps_clear();
 		if (cache_file_is_ce && cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE))
 		{
 			struct cache_file_ce_tag_header *ce_header;
@@ -2004,6 +2094,10 @@ long scenario_tags_load(
 			}
 			cache_file_globals.tag_header = tag_cache_base_address;
 			global_tag_instances = xbox_pointer(ce_header->tag_instances);
+			/* port: by its name and its tag header's checksum, before its
+			tags are converted (port/linux/game/ce_gearbox_maps.c) */
+			ce_gearbox_maps_select(cache_file_globals.header.name, cache_file_globals.header.version,
+				ce_header->checksum);
 			cache_file_globals.tags_loaded = TRUE;
 			CACHE_FILE_TAG_COUNT_FOLLOW(TRUE);
 			error(_error_silent, "Custom Edition map %s: %ld tags, %ld model parts (%ld bytes of model data)",
@@ -2238,6 +2332,7 @@ long scenario_tags_load(
 					scenario_tags_unload();
 					return NONE;
 				}
+				cache_file_ce_own_tags = ce_header->tag_count;
 			}
 			/* port: the pause menu's rows, as a stock map's get them
 			(port/linux/game/menu_tags.c: Halo PC's CHANGE SETTINGS and GAME
@@ -2383,6 +2478,15 @@ long scenario_tags_load(
 				hud_hires_tags_loaded(cache_file_globals.tag_header->scenario_tag_index);
 			}
 #endif
+#ifdef HALO_DEVELOPER_FLAMES
+			/* port: the map's flame sprite, for a verified developer's helmet
+			(port/linux/game/developer_flames.c) */
+			{
+				extern void developer_flames_tags_loaded(void);
+
+				developer_flames_tags_loaded();
+			}
+#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_ONLINE_GAMES)
 			/* the Multiplayer menu's ONLINE GAMES (interface/ui_widget.c) */
 			{
@@ -2398,6 +2502,15 @@ long scenario_tags_load(
 				extern void mods_tags_loaded(char const *map_name);
 
 				mods_tags_loaded(stripped_scenario_name);
+			}
+#endif
+#ifndef HALO_CONSOLE_NO_FORGE
+			/* port: Forge's AI characters on a multiplayer map, brought in from
+			the player's own campaign maps, last (port/linux/game/forge_ai_tags.c) */
+			{
+				extern void forge_ai_tags_loaded(char const *scenario_name);
+
+				forge_ai_tags_loaded(scenario_name);
 			}
 #endif
 			result = cache_file_globals.tag_header->scenario_tag_index;
@@ -2470,9 +2583,9 @@ boolean scenario_structure_bsp_load(
 	if (!cache_file_is_ce)
 #endif
 	csmemset(
-		tag_cache_base_address + cache_file_globals.header.tag_data_size,
+		tag_cache_base_address + cache_file_globals.header.tag_data_size + CACHE_FILES_RESERVED_AFTER_TAGS,
 		0xCD,
-		0x01600000 - cache_file_globals.header.tag_data_size);
+		0x01600000 - cache_file_globals.header.tag_data_size - CACHE_FILES_RESERVED_AFTER_TAGS);
 	{
 		boolean read_complete;
 

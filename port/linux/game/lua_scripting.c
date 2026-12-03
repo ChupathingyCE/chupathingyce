@@ -3,7 +3,7 @@ LUA_SCRIPTING.C
 
 Mods' Lua scripts written for Chimera's Lua API (lua_scripting.h), so that
 what modders wrote for Chimera carries over: SPV3's HUD, legs and skulls,
-and anyone's own. Off unless lua.scripts is on.
+and anyone's own. Off unless lua.scripts is on, but for SPV3 mode's own.
 
 Where scripts are, as Chimera lays out its lua folder, in the data folder
 (the one holding maps/):
@@ -12,7 +12,10 @@ Where scripts are, as Chimera lays out its lua folder, in the data folder
   lua\modules\                  what require and loadfile find
   lua\data\                     what io.open reads and writes
 and a map pack's own (game.pack_menus, as "spv3"), loaded while its menus
-are in use, the same folders under lua\<pack>\. Each script has a Lua state
+are in use, the same folders under lua\<pack>\. The ones above run only
+with lua.scripts on; SPV3 mode's own (lua\spv3\, which the setup screen's
+installer fills) run in that mode without it, sandboxed the same, since
+SPV3 is made to play with them. Each script has a Lua state
 of its own (Lua 5.4, port/third_party/lua) and Chimera's API
 (lua_chimera_api.c); its memory reads and writes go through Twiddlings
 (lua_twiddlings.c).
@@ -50,7 +53,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "lua_opensauce.h"
 #include "lua_scripting.h"
 #include "lua_twiddlings.h"
-#include "lualib.h"
+#include "spv3_mode.h"
+#include "../src/spv3_installer.h"
+#include "../../third_party/lua/lualib.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -94,6 +99,9 @@ static struct
 	boolean announced;
 	boolean globals_loaded;
 	char pack[32];
+	/* SPV3 mode's own scripts running without lua.scripts: only the files
+	the installer writes, unchanged, are read (lua_read_file) */
+	boolean known_files_only;
 	/* hashes of what lua_log_once has logged */
 	unsigned long long logged[LUA_LOG_ONCE_SLOTS];
 	int logged_count;
@@ -276,6 +284,26 @@ static char *lua_read_file(
 	{
 		buffer[length] = 0;
 		*size = (unsigned int)length;
+		/* (without lua.scripts, SPV3 mode reads only SPV3's own files as
+		the installer wrote them: d:\lua\spv3\... must be one of its list,
+		at its size and CRC-32) */
+		if (lua_globals.known_files_only)
+		{
+			char const *relative = xbox_path;
+
+			if (!_strnicmp(relative, "d:\\", 3) || !_strnicmp(relative, "d:/", 3))
+				relative += 3;
+			if (!spv3_installer_known_lua(relative, buffer, (unsigned long long)length))
+			{
+				char key[LUA_PATH_LENGTH * 2 + 16];
+
+				snprintf(key, sizeof(key), "unknown %s", relative);
+				lua_log_once(key, "%s: not one of SPV3's own files as installed (lua.scripts is off): not run",
+					relative);
+				free(buffer);
+				return NULL;
+			}
+		}
 	}
 	return buffer;
 }
@@ -310,6 +338,97 @@ static boolean lua_jail_path(
 	}
 	path[length] = 0;
 	return TRUE;
+}
+
+static void lua_make_folders(char const *xbox_path);
+
+/* whether each name in a relative path is one Windows can have: none of
+its devices (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9, with or
+without an extension), and none ending in a dot or a space ("." and ".."
+are the jail's to refuse) */
+static boolean lua_portable_names(
+	char const *relative)
+{
+	static char const *const devices[] = { "con", "prn", "aux", "nul" };
+	char const *start = relative;
+
+	while (*start)
+	{
+		char name[8];
+		size_t length = strcspn(start, "/\\"), base = 0;
+		short index;
+
+		if (length && (start[length - 1] == '.' || start[length - 1] == ' ') &&
+			!(length == 1 && start[0] == '.') && !(length == 2 && start[0] == '.' && start[1] == '.'))
+		{
+			return FALSE;
+		}
+		/* (its name before any extension, in lower case) */
+		while (base < length && start[base] != '.' && base < sizeof(name) - 1)
+		{
+			name[base] = (char)(start[base] >= 'A' && start[base] <= 'Z' ? start[base] + 32 : start[base]);
+			base++;
+		}
+		name[base] = 0;
+		if (base == 3 || base == 4)
+		{
+			for (index = 0; index < (short)NUMBEROF(devices); index++)
+			{
+				if (base == 3 && !strcmp(name, devices[index]))
+					return FALSE;
+			}
+			if (base == 4 && (!strncmp(name, "com", 3) || !strncmp(name, "lpt", 3)) && name[3] >= '1' &&
+				name[3] <= '9')
+			{
+				return FALSE;
+			}
+		}
+		start += length;
+		if (*start)
+			start++;
+	}
+	return TRUE;
+}
+
+boolean lua_script_data_path(
+	lua_State *state,
+	char const *relative,
+	char *path,
+	size_t size)
+{
+	struct lua_script *script = lua_script_from_state(state);
+	char folder[LUA_PATH_LENGTH + LUA_SCRIPT_NAME_LENGTH + 32];
+	char name[LUA_SCRIPT_NAME_LENGTH];
+	size_t length;
+
+	snprintf(name, sizeof(name), "%s", script->name);
+	length = strlen(name);
+	if (length > 4 && name[length - 4] == '.')
+		name[length - 4] = 0;
+	snprintf(folder, sizeof(folder), "%s\\data\\%s\\%s", script->root,
+		script->kind == _lua_script_map ? "map" : "global", name);
+	lua_make_folders(folder);
+	CreateDirectoryA(folder, NULL);
+	if (!relative[0] || !strcmp(relative, ".") || !strcmp(relative, "./") || !strcmp(relative, ".\\"))
+	{
+		if (strlen(folder) + 1 > size)
+			return FALSE;
+		snprintf(path, size, "%s", folder);
+		return TRUE;
+	}
+	if (!lua_portable_names(relative))
+		return FALSE;
+	/* (no deeper than 16 folders down: the folder's quota counts no further) */
+	{
+		char const *cursor;
+		int depth = 0;
+
+		for (cursor = relative; *cursor; cursor++)
+			depth += *cursor == '/' || *cursor == '\\';
+		if (depth > 16)
+			return FALSE;
+	}
+	return lua_jail_path(folder, relative, path, size);
 }
 
 /* the leading lua\ of a path relative to the game folder dropped */
@@ -831,8 +950,17 @@ void lua_scripting_map_load(
 	char pack[sizeof(lua_globals.pack)];
 	char map[0x20 + 1];
 	int index;
+	boolean all = lua_enabled();
 
-	if (!lua_enabled())
+	lua_chimera_api_map_changed();
+
+	/* (SPV3 mode's own scripts run in that mode without lua.scripts: the
+	pack's alone, not the player's global or map ones) */
+	lua_current_pack(pack, sizeof(pack));
+	if (!all && !(spv3_mode_active() && !strcmp(pack, "spv3")))
+		pack[0] = 0;
+	lua_globals.known_files_only = !all;
+	if (!all && !pack[0])
 	{
 		if (lua_script_count)
 		{
@@ -847,15 +975,19 @@ void lua_scripting_map_load(
 	if (!lua_globals.announced)
 	{
 		lua_globals.announced = TRUE;
-		lua_log("on: %s, Chimera's Lua API %.3f, scripts from the data folder's lua\\", LUA_RELEASE,
-			LUA_CHIMERA_API_VERSION);
+		lua_log("on: %s, Chimera's Lua API %.3f, scripts from the data folder's lua\\%s", LUA_RELEASE,
+			LUA_CHIMERA_API_VERSION, all ? "" : "spv3 (SPV3 mode's own; lua.scripts is off)");
 	}
-	if (!lua_globals.globals_loaded)
+	if (all && !lua_globals.globals_loaded)
 	{
 		lua_globals.globals_loaded = TRUE;
 		lua_load_global_scripts(LUA_ROOT, _lua_script_global);
 	}
-	lua_current_pack(pack, sizeof(pack));
+	else if (!all && lua_globals.globals_loaded)
+	{
+		lua_close_kind(_lua_script_global);
+		lua_globals.globals_loaded = FALSE;
+	}
 	if (strcmp(pack, lua_globals.pack))
 	{
 		lua_close_kind(_lua_script_pack);
@@ -884,7 +1016,8 @@ void lua_scripting_map_load(
 	}
 	if (map[0] && !strpbrk(map, "\\/:."))
 	{
-		lua_load_map_script(LUA_ROOT, map);
+		if (all)
+			lua_load_map_script(LUA_ROOT, map);
 		if (lua_globals.pack[0])
 		{
 			char root[LUA_PATH_LENGTH];
@@ -905,6 +1038,7 @@ void lua_scripting_map_load(
 void lua_scripting_map_unload(
 	void)
 {
+	lua_chimera_text_clear();
 	if (lua_script_count)
 		lua_close_kind(_lua_script_map);
 }
@@ -936,6 +1070,8 @@ void lua_scripting_tick(
 void lua_scripting_preframe(
 	void)
 {
+	/* (draw_text's texts last a frame: the scripts ask again in this one) */
+	lua_chimera_text_clear();
 	if (lua_script_count)
 		lua_chimera_api_call(_lua_callback_preframe);
 }
