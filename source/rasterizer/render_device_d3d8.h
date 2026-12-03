@@ -38,7 +38,7 @@ Included before render_device.h, and before anything that includes it.
 #ifndef RENDER_DEVICE_H
 
 #define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
-#define RD_BACKEND_MINOR 5
+#define RD_BACKEND_MINOR 6
 #include "rasterizer/render_device.h"
 
 #elif !defined(RENDER_DEVICE_D3D8_H)
@@ -53,7 +53,7 @@ Included before render_device.h, and before anything that includes it.
 #include "cseries/errors.h"
 #include "cseries/xbox_address.h"
 
-_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 5, "render_device.h changed: see its history");
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 6, "render_device.h changed: see its history");
 _Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
 	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
 	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
@@ -65,12 +65,18 @@ extern D3DDevice *global_d3d_device;
 void rasterizer_error(long error_result, char const *format, ...);
 
 /* frame memory: a ring the size of the largest draw a moved file makes from
-it (a text character, four vertices: 96 bytes on a 64-bit build; it grows
-as files move). Every draw from it is made at once (rd_draw replays it as
-the game's immediate mode), so it only has to hold one draw, and it wraps:
-unlike the interface's frame memory, what rd_frame_alloc gives is valid
-only until the next allocation, not for RD_FRAMES_IN_FLIGHT frames */
+it. Every draw from it is made at once (rd_draw replays it as the game's
+immediate mode), so it only has to hold one draw, and it wraps: unlike the
+interface's frame memory, what rd_frame_alloc gives is valid only until the
+next allocation, not for RD_FRAMES_IN_FLIGHT frames. The largest: a text
+character (four vertices, 96 bytes on a 64-bit build), and with the
+developer's debug tools, a debug line strip (rasterizer_xbox_debug.c: 511
+points of 12 bytes), which a console's build leaves out */
+#ifdef HALO_CONSOLE_NO_DEBUG_TOOLS
 #define RD_D3D8_FRAME_BYTES 256
+#else
+#define RD_D3D8_FRAME_BYTES 6144
+#endif
 #define RD_D3D8_LAYOUTS 8
 
 struct rd_d3d8_state
@@ -762,6 +768,11 @@ RD_API void rd_set_depth_bias_amounts(float constant, float slope)
 	}
 }
 
+RD_API void rd_set_z_bias(uint32_t bias)
+{
+	rd_d3d8_state(D3DRS_ZBIAS, bias);
+}
+
 RD_API void rd_set_texture_factor(uint32_t argb)
 {
 	rd_d3d8_state(D3DRS_TEXTUREFACTOR, argb);
@@ -843,6 +854,7 @@ RD_API void rd_set_indices(rd_buffer buffer, uint32_t offset, uint32_t byte_orde
 static inline void rd_d3d8_vertex_element(const struct rd_vertex_element *element, const unsigned char *vertex)
 {
 	float values[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	short shorts[2];
 	DWORD color;
 
 	switch (element->format)
@@ -855,6 +867,10 @@ static inline void rd_d3d8_vertex_element(const struct rd_vertex_element *elemen
 		memcpy(values, vertex + element->offset, 2 * sizeof(float));
 		IDirect3DDevice8_SetVertexData2f(global_d3d_device, element->reg, values[0], values[1]);
 		return;
+	case _rd_vertex_short2:
+		memcpy(shorts, vertex + element->offset, sizeof(shorts));
+		IDirect3DDevice8_SetVertexData2s(global_d3d_device, element->reg, shorts[0], shorts[1]);
+		return;
 	case _rd_vertex_float1:
 	case _rd_vertex_float3:
 	case _rd_vertex_float4:
@@ -864,6 +880,21 @@ static inline void rd_d3d8_vertex_element(const struct rd_vertex_element *elemen
 	default:
 		rd_d3d8_unsupported("rd_draw (a vertex format)");
 	}
+}
+
+/* the bytes of an element's value (the formats rd_d3d8_vertex_element takes) */
+static inline uint32_t rd_d3d8_vertex_bytes(uint32_t format)
+{
+	return format == _rd_vertex_color || format == _rd_vertex_short2 ? 4 : format * (uint32_t)sizeof(float);
+}
+
+/* whether a vertex gives an element: always, but a held one (1.6) only at
+the first vertex and where the byte after its value is nonzero */
+static inline int rd_d3d8_vertex_gives(const struct rd_vertex_element *element, const unsigned char *vertex,
+	int first)
+{
+	return first || !(element->flags & _rd_vertex_element_held_bit) ||
+		vertex[element->offset + rd_d3d8_vertex_bytes(element->format)] != 0;
 }
 
 /* A draw from frame memory, made as the game's immediate mode: Begin, each
@@ -894,12 +925,12 @@ RD_API void rd_draw(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_c
 
 		for (index = 0; index < count; index++)
 		{
-			if (elements[index].reg != 0)
+			if (elements[index].reg != 0 && rd_d3d8_vertex_gives(&elements[index], data, vertex == first_vertex))
 				rd_d3d8_vertex_element(&elements[index], data);
 		}
 		for (index = 0; index < count; index++)
 		{
-			if (elements[index].reg == 0)
+			if (elements[index].reg == 0 && rd_d3d8_vertex_gives(&elements[index], data, vertex == first_vertex))
 				rd_d3d8_vertex_element(&elements[index], data);
 		}
 	}

@@ -252,6 +252,38 @@ void __stdcall D3DDevice_SetVertexShaderConstant(int first, const void *data, un
 	trace("\n");
 }
 
+/* ---------- immediate mode */
+
+void __stdcall D3DDevice_Begin(D3DPRIMITIVETYPE type)
+{
+	trace("Begin %d\n", type);
+}
+
+void __stdcall D3DDevice_End(void)
+{
+	trace("End\n");
+}
+
+void __stdcall D3DDevice_SetVertexData2f(int reg, float a, float b)
+{
+	trace("SetVertexData2f %d %a %a\n", reg, (double)a, (double)b);
+}
+
+void __stdcall D3DDevice_SetVertexData2s(int reg, short a, short b)
+{
+	trace("SetVertexData2s %d %d %d\n", reg, a, b);
+}
+
+void __stdcall D3DDevice_SetVertexData4f(int reg, float a, float b, float c, float d)
+{
+	trace("SetVertexData4f %d %a %a %a %a\n", reg, (double)a, (double)b, (double)c, (double)d);
+}
+
+void __stdcall D3DDevice_SetVertexDataColor(int reg, D3DCOLOR color)
+{
+	trace("SetVertexDataColor %d %08x\n", reg, (unsigned)color);
+}
+
 /* the simple render states' values at the end */
 void d3d8_log_end(void)
 {
