@@ -2016,6 +2016,11 @@ static const struct config_setting config_settings[] =
 		"(20 world units, about 60 m), \"medium\" (35 world units, about 105 m)\n"
 		"or \"far\" (60 world units, about 180 m: the default). GRAB RANGE in the\n"
 		"Forge menu's OPTIONS. See docs/forge.md." },
+	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_desktop,
+		"Forge's full object list: the Forge menu lists every object the map's\n"
+		"tags have (DEVICES and BIPEDS too), and OTHER MAPS brings objects in\n"
+		"from the other maps in your maps folder (a Banshee on Blood Gulch).\n"
+		"FULL OBJECT LIST in the Forge menu's OPTIONS. See docs/forge.md." },
 	{ "game.forge_held_facing", _config_string, "\"keep\"", "HALO_FORGE_HELD_FACING", _environment_value,
 		_platform_desktop,
 		"What Forge's monitor holds: \"keep\" keeps the facing it was grabbed\n"
