@@ -56,6 +56,11 @@ Included before render_device.h, and before anything that includes it.
 
 _Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 9, "render_device.h changed: see its history");
 _Static_assert(D3DRS_PSALPHAINPUTS0 == 0 && D3DRS_PS_MAX == RD_PIXEL_WORDS, "the pixel words are the pixel shader render states");
+/* (54, the texture modes' word, is the one number in that range that is no
+pixel shader state: the Xbox's is D3DRS_PSTEXTUREMODES, further on) */
+_Static_assert(D3DRS_PSCOMBINERCOUNT == RD_PIXEL_WORD_TEXTURE_MODES - 1 &&
+	D3DRS_PSDOTMAPPING == RD_PIXEL_WORD_TEXTURE_MODES + 1 && D3DRS_PSTEXTUREMODES >= RD_PIXEL_WORDS,
+	"the texture modes' word is D3DRS_PSTEXTUREMODES");
 _Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
 	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
 	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
@@ -593,10 +598,12 @@ RD_API void rd_set_pixel_program(rd_pixel_program program)
 
 /* A word is the Xbox's pixel shader render state of its number (D3DRS_PS*,
 D3DPIXELSHADERDEF's order), written as the game wrote it over the pixel
-shader it set */
+shader it set; the texture modes' is D3DRS_PSTEXTUREMODES */
 RD_API void rd_set_pixel_word(uint32_t word, uint32_t value)
 {
-	if (word < RD_PIXEL_WORDS)
+	if (word == RD_PIXEL_WORD_TEXTURE_MODES)
+		rd_d3d8_state(D3DRS_PSTEXTUREMODES, value);
+	else if (word < RD_PIXEL_WORDS)
 		rd_d3d8_state((D3DRENDERSTATETYPE)(D3DRS_PSALPHAINPUTS0 + word), value);
 	else
 		rd_d3d8_unsupported("rd_set_pixel_word (past the pixel shader's words)");

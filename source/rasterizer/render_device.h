@@ -505,6 +505,9 @@ the rd_ draw hash. A software renderer reads the same words */
 
 /* the pixel shader's words (D3DRS_PS_MAX) */
 #define RD_PIXEL_WORDS 57
+/* (the texture modes' word, D3DPIXELSHADERDEF's PSTextureModes: the only
+one whose Xbox render state isn't its number, D3DRS_PSTEXTUREMODES) */
+#define RD_PIXEL_WORD_TEXTURE_MODES 54
 
 struct rd_vertex_program_source
 {
