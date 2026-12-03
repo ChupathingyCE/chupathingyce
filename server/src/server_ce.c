@@ -84,12 +84,6 @@ enum
 	PAYLOAD_SIZE = 1200,
 	/* a client's own biped's place, this often */
 	LOCAL_UPDATE_TICKS = 15,
-	/* another player's place, this often (its actions go every tick, and
-	its client moves that player by them in between), and a vehicle's that
-	it drives: Custom Edition's own server's rates (its
-	remote_player_position_update_rate and remote_player_vehicle_update_rate) */
-	REMOTE_POSITION_TICKS = 30,
-	REMOTE_VEHICLE_TICKS = 15,
 	/* a client's updates waiting, at most, before they are played faster */
 	CAUGHT_UP_UPDATES = 2,
 	/* a biped's vitality and grenades, at most this often */
@@ -176,12 +170,9 @@ struct ce_client
 	long item_tick[NETWORK_OBJECTS + 1];
 	/* each player's vehicle and seat as it was told (NONE: on foot) */
 	long vehicle_sent[TRACKED_PLAYERS];
-	/* each other player's place as told last: when (game ticks; NONE: not
-	yet for its unit), and its sequence number (3 bits, one a place told) */
-	long position_tick[TRACKED_PLAYERS];
-	unsigned char position_sequence[TRACKED_PLAYERS];
-	long position_unit[TRACKED_PLAYERS];
-	long position_parent[TRACKED_PLAYERS];
+	/* when each other player's place is told, and its sequence number
+	(ce_place_due, ce_messages.h) */
+	struct ce_place_state place[TRACKED_PLAYERS];
 	short seat_sent[TRACKED_PLAYERS];
 	/* in a free for all, the team each player has on its wire (ffa_teams):
 	given once, kept while the player stays in its roster, so a player's
@@ -1029,10 +1020,7 @@ static void client_reset(
 		client->unit_sent[index] = NONE;
 		client->body[index] = NONE;
 		client->vehicle_sent[index] = NONE;
-		client->position_tick[index] = NONE;
-		client->position_unit[index] = NONE;
-		client->position_parent[index] = NONE;
-		client->position_sequence[index] = 0;
+		ce_place_reset(&client->place[index]);
 	}
 	for (index = 0; index <= NETWORK_OBJECTS; index++)
 		client->item[index] = NONE;
@@ -2258,25 +2246,6 @@ static void update_seat(
 	client->seat_sent[absolute] = seat;
 }
 
-/* whether another player's place is due on a client's wire (rate ticks
-since it was told last, or not told yet for its unit) */
-static boolean position_due(
-	struct ce_client const *client,
-	long absolute,
-	long rate)
-{
-	return client->position_tick[absolute] == NONE || game_time_get() - client->position_tick[absolute] >= rate ||
-		game_time_get() < client->position_tick[absolute];
-}
-
-static void position_told(
-	struct ce_client *client,
-	long absolute)
-{
-	client->position_tick[absolute] = game_time_get();
-	client->position_sequence[absolute] = (unsigned char)((client->position_sequence[absolute] + 1) & 7);
-}
-
 static void update_client(
 	struct ce_client *client)
 {
@@ -2287,6 +2256,9 @@ static void update_client(
 	long own_player = client_player(client);
 	boolean any = FALSE;
 	int length, list;
+	/* (the players whose places this tick's payload carries) */
+	long told[TRACKED_PLAYERS];
+	int told_count = 0, index;
 
 	send_roster(client);
 	ce_payload_begin(&payload, out, sizeof(out));
@@ -2407,41 +2379,36 @@ static void update_client(
 			actions.grenade = unit->unit.current_grenade_index < 0 ? 0 : unit->unit.current_grenade_index & 3;
 			ce_payload_put_remote_player_actions(&payload, &actions);
 			/* (driving: the vehicle's place and motion; riding in another
-			seat: the vehicle's own updates carry it. Each at its own rate,
-			and at once for a new unit, or one that got in or out) */
-			if (player->unit_index != client->position_unit[absolute] ||
-				unit->object.parent_object_index != client->position_parent[absolute])
-			{
-				client->position_unit[absolute] = player->unit_index;
-				client->position_parent[absolute] = unit->object.parent_object_index;
-				client->position_tick[absolute] = NONE;
-			}
+			seat: the vehicle's own updates carry it. At Custom Edition's
+			rates, or at once: ce_place_due. Marked told once the payload is
+			made: an overflowed one told nothing) */
+			position[0] = unit->object.position.x;
+			position[1] = unit->object.position.y;
+			position[2] = unit->object.position.z;
 			if (unit->object.parent_object_index != NONE)
 			{
 				long vehicle_index = unit->object.parent_object_index;
 				int vehicle_number = network_object(vehicle_index, FALSE);
-
-				if (vehicle_number && client->item[vehicle_number] == vehicle_index &&
+				boolean driving = vehicle_number && client->item[vehicle_number] == vehicle_index &&
 					TEST_FLAG(_object_mask_vehicle, object_get(vehicle_index)->object.type) &&
-					unit_get(vehicle_index)->unit.driver_object_index == player->unit_index &&
-					position_due(client, absolute, REMOTE_VEHICLE_TICKS))
+					unit_get(vehicle_index)->unit.driver_object_index == player->unit_index;
+
+				if (ce_place_due(&client->place[absolute], game_time_get(), player->unit_index, vehicle_index,
+					unit->unit.parent_seat_index, position, driving) && driving)
 				{
 					struct ce_vehicle_motion motion;
 
 					vehicle_motion(vehicle_index, &motion);
 					ce_payload_put_remote_vehicle_position(&payload, actions.player, client->update_id,
-						client->position_sequence[absolute], vehicle_number, &motion);
-					position_told(client, absolute);
+						client->place[absolute].sequence, vehicle_number, &motion);
+					told[told_count++] = absolute;
 				}
 			}
-			else if (position_due(client, absolute, REMOTE_POSITION_TICKS))
+			else if (ce_place_due(&client->place[absolute], game_time_get(), player->unit_index, NONE, -1, position, FALSE))
 			{
-				position[0] = unit->object.position.x;
-				position[1] = unit->object.position.y;
-				position[2] = unit->object.position.z;
 				ce_payload_put_remote_player_position(&payload, actions.player, client->update_id,
-					client->position_sequence[absolute], position);
-				position_told(client, absolute);
+					client->place[absolute].sequence, position);
+				told[told_count++] = absolute;
 			}
 			any = TRUE;
 		}
@@ -2454,6 +2421,9 @@ static void update_client(
 		length = ce_payload_end(&payload);
 		ce_transport_send(client->peer, out, length, FALSE);
 		client->update_id = (client->update_id + 1) & 63;
+		/* (the places it carried: told) */
+		for (index = 0; length > 0 && index < told_count; index++)
+			ce_place_told(&client->place[told[index]], game_time_get());
 	}
 	update_items(client, &reliable);
 	data_iterator_new(&iterator, player_data);

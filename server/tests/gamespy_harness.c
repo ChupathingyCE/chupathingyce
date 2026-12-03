@@ -10,6 +10,9 @@ the masters the last heartbeat). Its notices go to standard output.
   gamespy_harness map <map>     (the map's name as Custom Edition has it)
   gamespy_harness statusflags   (the Rules panel's status keys for Custom
                                  Edition's built-in Slayer, and a team one)
+  gamespy_harness places        (when another player's place is told, tick
+                                 by tick, through a run, a teleport, a
+                                 vehicle, a seat change and a respawn)
   gamespy_harness spawn         (a player's first spawn, as hex)
   gamespy_harness keepalive [<player> <ping>]...
                                 (the server's keep-alive payload, as hex:
@@ -123,6 +126,35 @@ int main(int argc, char **argv)
 		settings.universal[22] = 1;
 		ce_status_flags(&settings, flags, sizeof(flags), &game_flags);
 		printf("%s %u\n", flags, game_flags);
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[1], "places"))
+	{
+		/* (another player's place on a client's wire, tick by tick: it runs
+		on foot, is moved 20 units at tick 70 (a teleporter), drives a
+		vehicle from tick 100, moves to its passenger seat at 130, gets out
+		at 160, and has a new unit (a respawn) at 175. One line per place
+		told: the tick and its sequence number) */
+		struct ce_place_state state;
+		long tick;
+
+		ce_place_reset(&state);
+		for (tick = 0; tick < 240; tick++)
+		{
+			float position[3] = { 0.07f * (float)tick, 0.0f, 0.0f };
+			long unit = tick < 175 ? 1 : 2;
+			long parent = tick >= 100 && tick < 160 ? 9 : -1;
+			int seat = parent == -1 ? -1 : tick < 130 ? 0 : 1;
+			int driving = parent != -1 && seat == 0;
+
+			if (tick >= 70)
+				position[0] += 20.0f;
+			if (ce_place_due(&state, tick, unit, parent, seat, position, driving) && (parent == -1 || driving))
+			{
+				printf("%ld %d\n", tick, state.sequence);
+				ce_place_told(&state, tick);
+			}
+		}
 		return 0;
 	}
 	if (argc == 2 && !strcmp(argv[1], "direction"))
