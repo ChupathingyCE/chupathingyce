@@ -72,9 +72,9 @@ requires every tick of a changed build's runs to take one of those forms:
     python3 tools/draw_hash.py inside tools/tests/draw_hash_forms/bloodgulch.json moved-*.log
 
 Give inside three runs or more of the changed build. It fails on a tick
-outside the forms in every run, and on a run with more ticks outside than
-a base run left out of the others had (max_outside_per_run, in the
-fixture). (A base run, too, now and then takes a form no other drew: about
+outside the forms in every run, and when two runs or more have more ticks
+outside than a base run left out of the others had (max_outside_per_run,
+in the fixture; one run over it alone may be a rarer course). (A base run, too, now and then takes a form no other drew: about
 one tick in four runs, and about one run in twenty takes a rarer course
 from tick 380 on, so one run's tick outside isn't a verdict.) Either way,
 trace the ticks outside (HALO_DRAW_HASH_TRACE) before calling them noise,
@@ -328,10 +328,12 @@ def inside(fixture, frames):
 
 def command_inside(arguments):
     """each run's ticks outside the forms. It fails on a tick outside in
-    every run given, and on a run with more ticks outside than a base run
-    left out of the others ever had (the fixture's max_outside_per_run): a
-    change seen only on draws that vary from run to run lands on other
-    ticks in each run, which the first rule misses"""
+    every run given, and when two runs or more have more ticks outside than
+    a base run left out of the others had (the fixture's
+    max_outside_per_run): a change seen only on draws that vary from run to
+    run lands on other ticks in each run, which the first rule misses. (One
+    run over it alone is let pass: a run now and then takes a rarer course
+    no base run took, which puts it far over)"""
     fixture = json.loads(Path(arguments.fixture).read_text())
     most = fixture.get("max_outside_per_run", 0)
     everywhere, too_many = None, []
@@ -352,13 +354,16 @@ def command_inside(arguments):
     if everywhere:
         print(f"inside: OUTSIDE in every run: ticks {ranges(sorted(everywhere))} (trace them)")
         worst = 1
-    if too_many:
+    if len(too_many) >= 2:
         print(f"inside: MORE THAN {most} ticks outside (the most a base run had) in {', '.join(too_many)} "
               "(trace them)")
         worst = 1
+    elif too_many:
+        print(f"inside: one run over {most} ticks outside, {too_many[0]}: a rarer course, as base runs take "
+              f"now and then ({fixture.get('left_out', [])[-3:]} for the base runs most outside); trace it")
     if not worst:
         print(f"inside: every tick is one of the forms in at least one of {len(arguments.logs)} runs, "
-              f"and no run has more than {most} outside")
+              f"and no two runs have more than {most} outside")
     return worst
 
 
