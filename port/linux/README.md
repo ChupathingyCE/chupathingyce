@@ -1428,7 +1428,8 @@ Only machines with the invite can find the game:
   connection were also ahead for ten seconds, the host drops and bans the
   player: each player sees who in red on the console, and the host adds a
   line to `cheaters.txt` and `bans.txt` (beside `debug.txt`) with the
-  address and hardware id of the player, and the Discord name and id that
+  address (as a keyed hash, its key in `ban_addresses.key` beside them) and
+  hardware id of the player, and the Discord name and id that
   the game of the player told it, marked `(self-reported)` (a player can
   change these). The host refuses a machine whose address or hardware id is
   in `bans.txt`. If only the player's datagrams were ahead, the host does

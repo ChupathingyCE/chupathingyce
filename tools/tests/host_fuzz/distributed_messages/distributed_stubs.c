@@ -594,3 +594,14 @@ long network_game_server_map_share_machine(void) { return 0; }
 /* (network_damage.c asks whether Stubbs mode is on: stubbs_mode.c) */
 unsigned char stubbs_mode_active(void);
 unsigned char stubbs_mode_active(void) { return 0; }
+/* (bans' addresses, kept as a keyed hash: no key here) */
+long platform_translate_path(void);
+long platform_translate_path(void) { return 0; }
+long posix_browser_private_key(void);
+long posix_browser_private_key(void) { return 0; }
+long content_sha256_begin(void);
+long content_sha256_begin(void) { return 0; }
+long content_sha256_add(void);
+long content_sha256_add(void) { return 0; }
+long content_sha256_end(void);
+long content_sha256_end(void) { return 0; }
