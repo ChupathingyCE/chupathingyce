@@ -54,6 +54,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <sys/socket.h>
 #include <time.h>
 
+/* the install's number is kept by host path in the save root, not under
+the game's Xbox paths (port/linux/include/stdio.h sends fopen through
+xbox_files.c, which puts every path under the data root) */
+#ifdef fopen
+#undef fopen
+#endif
+
 /* (elsewhere in the port) */
 unsigned long system_milliseconds(void);
 void game_connection_set(short connection);
@@ -126,6 +133,14 @@ static void printable(char *text)
 	}
 }
 
+/* the console's answer, also in the log (an init.txt run has no one to
+read the screen) */
+static void reply(char const *text)
+{
+	terminal_printf(NULL, "%s", text);
+	platform_log("ce session: %s", text);
+}
+
 static void say(char const *text)
 {
 	char line[CE_LINE];
@@ -155,14 +170,8 @@ static boolean identity_key(char key[33])
 		if (read)
 			return TRUE;
 	}
-	file = fopen("/dev/urandom", "rb");
-	if (!file || fread(random, 1, sizeof(random), file) != sizeof(random))
-	{
-		if (file)
-			fclose(file);
-		return FALSE;
-	}
-	fclose(file);
+	csmemset(random, 0, sizeof(random));
+	posix_random_bytes(random, sizeof(random));
 	ce_join_new_key(random, key);
 	file = fopen(path, "w");
 	if (file)
@@ -489,12 +498,12 @@ void ce_session_console(char const *arguments)
 
 	if (!config_boolean("network.ce_servers"))
 	{
-		terminal_printf(NULL, "ce_connect: Custom Edition servers are off (network.ce_servers)");
+		reply("ce_connect: Custom Edition servers are off (network.ce_servers)");
 		return;
 	}
 	if (session.active)
 	{
-		terminal_printf(NULL, "ce_connect: already joined (ce_disconnect first)");
+		reply("ce_connect: already joined (ce_disconnect first)");
 		return;
 	}
 	while (*arguments == ' ' || *arguments == '\t')
@@ -509,14 +518,14 @@ void ce_session_console(char const *arguments)
 	}
 	if (!host[0] || !ipv4_parse(host, &address) || !port || port > 65535)
 	{
-		terminal_printf(NULL, "ce_connect <address>[:port]: an IPv4 address");
+		reply("ce_connect <address>[:port]: an IPv4 address");
 		return;
 	}
 	csmemset(&session, 0, sizeof(session));
 	session.socket = posix_socket(AF_INET, SOCK_DGRAM, 0);
 	if (session.socket < 0)
 	{
-		terminal_printf(NULL, "ce_connect: no socket");
+		reply("ce_connect: no socket");
 		return;
 	}
 	posix_socket_set_nonblocking(session.socket, 1);
@@ -531,7 +540,7 @@ void ce_session_console(char const *arguments)
 	our_name(session.identity.name, sizeof(session.identity.name));
 	if (!identity_key(session.identity.key))
 	{
-		terminal_printf(NULL, "ce_connect: couldn't make this install's number");
+		reply("ce_connect: couldn't make this install's number");
 		posix_socket_close(session.socket);
 		session.socket = -1;
 		return;
@@ -543,10 +552,10 @@ void ce_session_console(char const *arguments)
 		session.active = FALSE;
 		posix_socket_close(session.socket);
 		session.socket = -1;
-		terminal_printf(NULL, "ce_connect: couldn't start");
+		reply("ce_connect: couldn't start");
 		return;
 	}
-	terminal_printf(NULL, "ce_connect: joining the Custom Edition server");
+	reply("ce_connect: joining the Custom Edition server");
 }
 
 boolean ce_session_command(char const *line)
