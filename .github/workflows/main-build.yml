@@ -7,13 +7,13 @@ name: Main build
 # requests start from; a newer one cancels an older one still going.
 # Pushes to main build nothing themselves.
 #
-# main's head has had its full build when a Build started by hand on main
-# (this one's, or a nightly's, test build's or release's, from
-# ChupathingyCE/command) ran there or is running, other than one that was
-# canceled. When main's own full build of the head failed only because
-# GitHub gave a job no runner ("was not acquired by Runner": macOS at busy
-# hours), its failed jobs run again, once. Started by hand with force, it
-# builds whatever ran before.
+# main's head has had its full build when Build ran on main as "Full build
+# of main" at that head, or built exactly that commit as a version (a
+# nightly's, test build's or release's: "Build <version> at <commit>"), or
+# is doing so, other than a run that was canceled. A test build of an
+# older commit doesn't count. Started by hand with force, it builds
+# whatever ran before. (rerun-unacquired.yml runs a full build's jobs
+# again when no runner took them.)
 on:
   schedule:
     - cron: "41 */3 * * *"
@@ -37,7 +37,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
-      checks: read
       contents: read
     steps:
       - name: Start Build on main if main has moved
@@ -50,29 +49,14 @@ jobs:
           head=$(gh api "repos/$REPOSITORY/commits/main" --jq .sha)
           echo "main is at $head"
           if [ "$FORCE" != true ]; then
-            # (Build's runs started by hand on main at this head, newest
-            # first: any not canceled)
-            read -r id status conclusion attempt title < <(gh api \
-              "repos/$REPOSITORY/actions/workflows/build.yml/runs?event=workflow_dispatch&branch=main&head_sha=$head&per_page=20" \
-              --jq '[.workflow_runs[] | select(.conclusion != "cancelled")][0] // {} | "\(.id) \(.status) \(.conclusion) \(.run_attempt) \(.display_title)"') || true
-            if [ -n "${id:-}" ] && [ "$id" != null ]; then
-              echo "main's head has had a full build: run $id ($status, $conclusion): $title"
-              if [ "$status" = completed ] && [ "$conclusion" = failure ] && [ "$attempt" = 1 ] \
-                && [ "$title" = "Full build of main" ]; then
-                # (its failed jobs: each canceled with no runner, or nothing to do)
-                failed=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-                  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.conclusion) \(.runner_name // "")"')
-                while read -r job result runner; do
-                  [ -n "$job" ] || continue
-                  if [ "$result" != cancelled ] || [ -n "$runner" ] \
-                    || ! gh api "repos/$REPOSITORY/check-runs/$job/annotations" --jq '.[].message' | grep -q "was not acquired by Runner"; then
-                    echo "it failed: the fix goes in as a pull request"
-                    exit 0
-                  fi
-                done <<< "$failed"
-                echo "::notice::no runner took some of run $id's jobs: running them again"
-                gh run rerun "$id" --failed -R "$REPOSITORY"
-              fi
+            # (Build's runs started by hand on main at this head that built
+            # it, newest first: any not canceled)
+            built=$(gh api "repos/$REPOSITORY/actions/workflows/build.yml/runs?event=workflow_dispatch&branch=main&head_sha=$head&per_page=50" \
+              --jq '[.workflow_runs[] | select(.conclusion != "cancelled")
+                     | select(.display_title == "Full build of main" or (.display_title | test(" at '"$head"'( |$)")))][0]
+                    // empty | "\(.id) \(.status) \(.conclusion): \(.display_title)"')
+            if [ -n "$built" ]; then
+              echo "main's head has had its full build: run $built"
               exit 0
             fi
           fi

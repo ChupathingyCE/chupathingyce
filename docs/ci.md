@@ -5,9 +5,10 @@
 | PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, and the 64-bit Linux server with its start checks. `ci-ok` sums them up |
 | Main build (`main-build.yml`) | every three hours, and by hand | starts Build on `main` when `main` has moved since its last full build |
 | Build (`build.yml`) | `main`'s full build; the nightly, test builds and releases (started by the release workflows); pushes to release branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
+| No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds, releases and `main`'s full build don't need a rerun by hand |
 | Fuzz (`fuzz.yml`) | every night, and by hand | fuzzes the host's parsers, the Steam readers and the map loader |
 | Server image (`server-image.yml`) | each release | pushes the server's container image |
-| board status (`board-status.yml`) | issue and pull request events | keeps the Roadmap board's Status in step, and labels a new pull request's areas (`.github/labeler.yml`) |
+| board status (`board-status.yml`) | issue and pull request events | keeps the Roadmap board's Status in step, and labels a pull request's areas (`.github/labeler.yml`) when it is opened or reopened (not on later pushes) |
 
 ## Pull requests
 
@@ -19,7 +20,7 @@ GitHub doesn't run a pull request's checks while it has merge conflicts: merge `
 
 ## main
 
-Pushes to `main` don't build. Every three hours, Main build checks whether `main` has moved since its last full build (a nightly, test build or release run of `main`'s head counts) and, if so, starts Build on `main`, release builds only. A newer full build cancels an older one still running, so `main` is built once for however many merges landed. To build `main` now: Actions, Main build, with force (or `gh workflow run main-build.yml -f force=true`). If `main`'s full build fails, the fix goes in as a new pull request. If it failed only because GitHub gave a job no runner (macOS's runners run short at busy hours), Main build runs its failed jobs again once, at its next check.
+Pushes to `main` don't build. Every three hours, Main build checks whether `main` has moved since its last full build (a nightly, test build or release run that built `main`'s head counts; one of an older commit doesn't) and, if so, starts Build on `main`, release builds only. A newer full build cancels an older one still running, so `main` is built once for however many merges landed. To build `main` now: Actions, Main build, with force (or `gh workflow run main-build.yml -f force=true`). If `main`'s full build fails, the fix goes in as a new pull request. If it failed only because GitHub gave a job no runner (macOS's runners run short at busy hours), No runner runs those jobs again once.
 
 A nightly, test build or release is built by its own Build run of that exact commit, with debug builds and symbols, and published only when every platform built and passed (ChupathingyCE/command checks each job).
 
