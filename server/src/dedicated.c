@@ -103,6 +103,8 @@ void host_rules_set_player_names(boolean allowed);
 void host_rules_set_follow_camera(boolean allowed);
 void host_rules_set_late_join_hold(boolean wait);
 void host_rules_set_air_turn_aim(boolean fixed);
+/* (OpenSauce's multiplayer maps hosted online, port/linux/include/opensauce_maps.h) */
+void opensauce_maps_set_online_hosting(int on);
 #ifdef HALO_SERVER
 /* (the shared ban lists', server_bans.h) */
 void server_bans_set_sharing(int sharing);
@@ -700,6 +702,23 @@ static void initialize(
 		host_rules_set_air_turn_aim(on);
 		if (on)
 			error(_error_silent, "dedicated: shots fired while turned in mid-air go where the player aims");
+	}
+	/* OpenSauce's multiplayer maps (maps_os) hosted online: off unless true,
+	1, yes or on. A game on one is played only by Chupathingy players whose
+	file is the server's; the others are dropped from it with a line */
+	{
+		char const *hosted = getenv("HALO_DEDICATED_OPENSAUCE_MAPS");
+		boolean on;
+
+		if (hosted && hosted[0])
+			on = !_stricmp(hosted, "true") || !strcmp(hosted, "1") || !_stricmp(hosted, "yes") ||
+				!_stricmp(hosted, "on");
+		else
+			on = settings.set[SERVER_SETTING_OPENSAUCE_MAPS] && settings.values[SERVER_SETTING_OPENSAUCE_MAPS];
+		opensauce_maps_set_online_hosting(on);
+		if (on)
+			error(_error_silent, "dedicated: OpenSauce multiplayer maps hosted, for Chupathingy players with the "
+				"server's file of the map");
 	}
 #ifdef HALO_SERVER
 	{

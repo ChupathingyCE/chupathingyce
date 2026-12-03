@@ -479,11 +479,12 @@ symbols in this file:
 #include "cache/cache_files.h"
 #include "memory/data.h"
 #include "halo_map_families.h" /* port: map_family_parse */
+#include "opensauce_maps.h" /* port: opensauce_maps_host_needs_delta */
 #ifdef HALO_GAME_BROWSER
 #include "../../port/linux/src/browser.h"
 #include "../../port/linux/game/party_teams.h"
-#include "../../port/linux/game/network_rules.h" /* port: the game modes' rules (docs/modes.md) */
 #endif
+#include "../../port/linux/game/network_rules.h" /* port: the game modes' rules (docs/modes.md; every build's) */
 #include "interface/player_ui.h"
 #include "tag_files/tag_files.h"
 #include "halo_map_families.h" /* port: map_family_wire_name */
@@ -491,6 +492,9 @@ symbols in this file:
 #include <time.h>
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c (a console's empty ones) */
+#ifdef HALO_ARK
+#include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
+#endif
 #ifdef HALO_GAME_BROWSER
 #include "map_share.h" /* port: map sharing's downloading machines (port/linux/game/map_share_host.c) */
 /* port: OpenCE's MCC admission holds (port/linux/game/network_distributed.c,
@@ -1513,15 +1517,23 @@ each lobby frame, and undone as hosting ends; said once if this build can't */
 /* (network_server_message_handler.c) */
 unsigned network_game_server_machine_joined_number(struct network_game_server *server,
 	struct network_game_server_client_machine *machine);
+#ifdef HALO_GAME_BROWSER
+boolean dedicated_server_active(void); /* (server/src/dedicated.c) */
+long dedicated_playlist_count(void);
+char const *dedicated_playlist_map(long entry);
+#else
+/* (no dedicated server in a build without the game browser: server/src is
+left out) */
+#define dedicated_server_active() FALSE
+#define dedicated_playlist_count() 0L
+#define dedicated_playlist_map(entry) ((void)(entry), (char const *)NULL)
+#endif
 #if defined(HALO_MCC) && HALO_MCC
 #include "delta.h" /* the capabilities */
 char const *config_string(char const *name);
 int delta_peer_game_machine_lacks(int machine_index, int capability);
 int delta_legacy_host_game_at(int version); /* (port/linux/src/delta.c) */
 int delta_legacy_mcc_version(void);
-boolean dedicated_server_active(void); /* (server/src/dedicated.c) */
-long dedicated_playlist_count(void);
-char const *dedicated_playlist_map(long entry);
 static int network_game_server_mcc_asked = -1;
 static void network_game_server_port_cooperative_apply(struct network_game_server *server, short difficulty);
 /* (when the number changed: the record is sent again a little later, which
@@ -1591,7 +1603,8 @@ void network_game_server_mcc_playlist_changed(
 /* port: a host's lobby moving to or from an MCC map changes the number its
 game is played at: how many machines in it would not follow (no Delta with
 mcc_maps), which leave. The host is asked first (invite_prompt_ask), unless
-it is a dedicated server or a test */
+it is a dedicated server or a test, or the build has no game browser, whose
+overlay asks */
 static long network_game_server_mcc_would_drop(
 	struct network_game_server *server,
 	char const *map_name)
@@ -1599,6 +1612,9 @@ static long network_game_server_mcc_would_drop(
 	boolean want = mcc_level_name(map_name);
 	long index, count = 0;
 
+#ifndef HALO_GAME_BROWSER
+	return 0;
+#endif
 	if (dedicated_server_active() || config_string("debug.network_test")[0] ||
 		want == (network_game_server_mcc_asked > 0))
 	{
@@ -2720,6 +2736,16 @@ boolean network_game_server_accept_client_machine_into_game(
 			network_game_server_refusal_code = _rejection_code_game_is_closed;
 			return FALSE;
 		}
+#ifdef HALO_ARK
+		/* (and none in Project Ark, which hosts no online games yet:
+		port/linux/game/ark_mode.c) */
+		if (ark_mode_active() && !network_game_server_client_machine_is_local(server, machine) &&
+			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS && ark_mode_remote_machine_refused())
+		{
+			network_game_server_refusal_code = _rejection_code_game_is_closed;
+			return FALSE;
+		}
+#endif
 		/* (and not one the host banned: its address or hardware id in
 		bans.txt) */
 		/* (the host's own client, which connects from 127.0.0.1, never) */
@@ -7180,6 +7206,7 @@ static void network_game_server_delta_frame(
 }
 
 void network_distributed_host_notice(char const *text);
+void distributed_send_notice_to_machine(long machine_index, char const *text);
 
 /* whether the game is played only between Delta machines: a Bomb game type,
 or a pack's map of a build the cache files do not list (cache_files.c,
@@ -7191,6 +7218,9 @@ static boolean network_game_server_delta_only(
 		cache_files_map_needs_delta(server->game.map.name) ||
 		/* (an MCC map: its Delta machines must have mcc_maps) */
 		mcc_level_name(server->game.map.name) ||
+		/* (an OpenSauce map hosted for the internet: its machines must have
+		the host's file, opensauce_maps.h) */
+		opensauce_maps_host_needs_delta(server->game.map.name) ||
 		/* (a game of the game modes layer: its machines must have the mode,
 		or be OpenCE's at a number that carries it: docs/modes.md) */
 		network_game_server_modes_needed(server) != 0;
@@ -7230,6 +7260,13 @@ static void network_game_server_delta_refusals(
 		boolean bomb = !under_floor && server->game.variant.game_engine_index == game_engine_bomb;
 		boolean mcc_map = !under_floor && !bomb && mcc_level_name(server->game.map.name);
 		boolean pack_map = !under_floor && !bomb && !mcc_map && cache_files_map_needs_delta(server->game.map.name);
+		/* (port: an OpenSauce map hosted for the internet, played only
+		between Delta machines, each of which checks that its file is the
+		host's (Delta Peer's MAP) and leaves if it is not: an OpenSauce map
+		that asks for something is read only by this game, and an OpenCE
+		machine cannot say which file it has: opensauce_maps.h) */
+		boolean opensauce_map = !under_floor && !bomb && !mcc_map && !pack_map &&
+			opensauce_maps_host_needs_delta(server->game.map.name);
 		/* (port: the number the game is played at changed since the machine
 		joined, as an MCC map's game at the MCC number does: only a Delta machine with
 		mcc_maps follows it, HOST_NUMBER; any other leaves with a notice) */
@@ -7241,7 +7278,7 @@ static void network_game_server_delta_refusals(
 		unsigned modes_needed = bomb || under_floor ? 0 : network_game_server_modes_needed(server);
 		int mode_refusal = NETWORK_RULES_MODE_PLAYS;
 
-		if ((!under_floor && !bomb && !pack_map && !mcc_map && !number_changed && !modes_needed) ||
+		if ((!under_floor && !bomb && !pack_map && !mcc_map && !opensauce_map && !number_changed && !modes_needed) ||
 			!network_game_server_client_machine_is_joined_to_game(server, machine) ||
 			network_game_server_client_machine_is_local(server, machine) ||
 			/* (port: nor a virtual machine, a Custom Edition client's: it
@@ -7265,13 +7302,13 @@ static void network_game_server_delta_refusals(
 				delta_peer_game_machine_modes(machine->machine_index), (unsigned)delta_legacy_announce());
 			/* (a machine that plays the mode goes on to the other checks, or
 			stays, when there are none) */
-			if (mode_refusal == NETWORK_RULES_MODE_PLAYS && !pack_map && !mcc_map)
+			if (mode_refusal == NETWORK_RULES_MODE_PLAYS && !pack_map && !mcc_map && !opensauce_map)
 				continue;
 		}
 		/* (still in its window, with only the mode to judge: wait for it; an
 		OpenCE machine never says HELLO and is judged by the number once the
 		window is over) */
-		else if (modes_needed && !number_changed && !pack_map && !mcc_map)
+		else if (modes_needed && !number_changed && !pack_map && !mcc_map && !opensauce_map)
 		{
 			continue;
 		}
@@ -7286,7 +7323,7 @@ static void network_game_server_delta_refusals(
 					!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_game_modes),
 					delta_peer_game_machine_modes(machine->machine_index), (unsigned)delta_legacy_announce());
 			}
-			if (!bomb && !pack_map && !mcc_map && mode_refusal == NETWORK_RULES_MODE_PLAYS)
+			if (!bomb && !pack_map && !mcc_map && !opensauce_map && mode_refusal == NETWORK_RULES_MODE_PLAYS)
 				continue;
 		}
 		/* (bomb_traits: a Grifball test build 2 or 3 says TRAITS as 18) */
@@ -7296,6 +7333,13 @@ static void network_game_server_delta_refusals(
 			continue;
 		}
 		if (!number_changed && pack_map && mode_refusal == NETWORK_RULES_MODE_PLAYS &&
+			!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_platform))
+		{
+			continue;
+		}
+		/* (an OpenSauce map: a Delta machine stays, and checks its file
+		itself, delta_peer_game.c) */
+		if (!number_changed && opensauce_map && mode_refusal == NETWORK_RULES_MODE_PLAYS &&
 			!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_platform))
 		{
 			continue;
@@ -7314,6 +7358,10 @@ static void network_game_server_delta_refusals(
 		if (refused_addresses[index] == address && address)
 			continue;
 		refused_addresses[index] = address;
+		/* (an OpenSauce map's: the machine's player told why, in its own
+		chat, as the host's notice every client shows, before it goes) */
+		if (opensauce_map && !number_changed && mode_refusal == NETWORK_RULES_MODE_PLAYS)
+			distributed_send_notice_to_machine(machine->machine_index, OPENSAUCE_MAPS_NEEDS_CHUPATHINGY);
 		if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
 		{
 			char names[96];
@@ -7384,6 +7432,16 @@ static void network_game_server_delta_refusals(
 					"have MCC maps (Chupathingy 0.9.1 or later on a computer)", names[0] ? names : "A player");
 				network_event("mcc: client machine #%ld is a Delta machine without mcc_maps: dropped",
 					(long)machine->machine_index);
+			}
+			else if (opensauce_map)
+			{
+				char file[64];
+
+				map_family_parse(server->game.map.name, file, sizeof(file));
+				snprintf(notice, sizeof(notice), "%s cannot play %s: this map needs Chupathingy",
+					names[0] ? names : "A player", file);
+				network_event("map: client machine #%ld is not a Delta machine, and %s is an OpenSauce map: dropped",
+					(long)machine->machine_index, server->game.map.name);
 			}
 			else if (pack_map)
 			{
@@ -7466,9 +7524,13 @@ boolean network_game_server_map_share_game(
 	*in_progress = server->state == _network_game_server_state_ingame;
 	return TRUE;
 }
+#endif
 
+#if defined(HALO_GAME_BROWSER) || (defined(HALO_MCC) && HALO_MCC)
 /* a client machine that joined the game (not the host's own): the address
-its connection comes from (IPv4, first byte highest) */
+its connection comes from (IPv4, first byte highest). Map sharing's, and
+MCC's admission's (network_distributed.c), which a build without the game
+browser has too */
 boolean network_game_server_map_share_machine(
 	long machine_index,
 	unsigned long *address)
@@ -7631,4 +7693,37 @@ void network_game_server_port_remove_virtual_machine(
 		network_game_server_remove_client_machine_from_game(server, &server->client_machines[machine_index]);
 	network_game_server_client_machine_addresses[machine_index] = 0;
 	network_game_server_kick_pending[machine_index] = _kick_none;
+}
+
+/* port: how many machines in the game this machine hosts lack a Delta
+capability (a machine without Delta lacks them all): 0 when it hosts no
+game. OpenSauce's biped seats ask it (port/linux/game/opensauce_units.c) */
+long network_game_server_machines_lacking(
+	short capability)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	long index, count = 0;
+
+	if (!server)
+		return 0;
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		struct network_game_server_client_machine *machine = &server->client_machines[index];
+
+		if (!network_game_server_client_machine_is_joined_to_game(server, machine) ||
+			network_game_server_client_machine_is_local(server, machine) ||
+			machine->machine_index < 0 || machine->machine_index >= MAXIMUM_NETWORK_MACHINE_COUNT)
+		{
+			continue;
+		}
+#if defined(HALO_MCC) && HALO_MCC
+		if (!delta_peer_game_machine_lacks(machine->machine_index, capability))
+			continue;
+#else
+		/* (a build without Delta's game hooks: no machine agreed to anything) */
+		(void)capability;
+#endif
+		count++;
+	}
+	return count;
 }

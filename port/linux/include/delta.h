@@ -65,7 +65,8 @@ registry. */
 #define DELTA_PROJECT_OURS 1
 #define DELTA_PROJECTS(X) \
 	X(_delta_project_chupathingy, 1, "chupathingy", "Chupathingy") \
-	X(_delta_project_content_evolved, 2, "content_evolved", "Content Evolved")
+	X(_delta_project_content_evolved, 2, "content_evolved", "Content Evolved") \
+	X(_delta_project_gulchce, 3, "gulchce", "GulchCE")
 
 /* The old layout, which hosts before the tag wrote (0.7.5a to 0.8.0h, wires
 to chupa-38a) and which readers still take when there is no tag, so that a
@@ -237,6 +238,20 @@ enum delta_capability
 	without it (OpenCE's, an older build) counts as ready. A player host
 	offers it while its lobby is up; a dedicated server never does */
 	_delta_capability_lobby_ready = 26,
+	/* a game's third and fourth grenade counts (docs/delta/peer.md, Grenade
+	counts): an OpenSauce map's globals may list four grenade types (SPV3's
+	cluster and anti-matter grenades), and the game's messages carry two
+	counts a unit. The host sends every unit's third and fourth counts
+	(GRENADE_COUNTS) to each client that agreed to it; a machine without it
+	plays as it always did, and its third and fourth counts stay its own */
+	_delta_capability_grenade_counts = 27,
+	/* OpenSauce's seats on bipeds (docs/delta/peer.md, Biped seats): on an
+	OpenSauce map a unit may ride a biped's seat, which the game's seat
+	messages name as they name a vehicle's. A machine without it drops such
+	a seat entry, so a host lets units take a biped's seat, and sends its AI
+	into one, only while every machine in its game has it. No message of
+	its own */
+	_delta_capability_biped_seats = 28,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };
@@ -655,7 +670,7 @@ in the build that enforces it, as a host and a dedicated server alike.
 tools/delta_table.py refuses a row that requires a name not listed here. */
 #define DELTA_HOST_PROTECTIONS(X) \
 	X(hit_report_checks, 1) /* each client's hit report checked before the host deals it (network_damage.c): the reporter's own player, damage of a weapon they hold or lately held, a grenade the host saw them throw or the vehicle they drive, the target near where the host had it when the shooter saw it (a second back at most), within the weapon's reach, no more hits than the weapon fires */ \
-	X(hit_line_of_sight, 1) /* a reported hit refused when the host sees the shot blocked between shooter and target (network_damage.c, network.hit_line_of_sight, on by default on hosts and dedicated servers): from 0.9.0 */ \
+	X(hit_line_of_sight, 1) /* each reported hit checked for a line between shooter and target (network_damage.c): from 0.9.0. Until the check's rewrite (#2022) it is checked and logged; refused only when network.hit_line_of_sight enforces (off by default). Counted as had either way, so hosts announce what the table proves as before (tools/test_delta.py) */ \
 	X(address_machine_limit, 0) /* a limit on the machines joined from one address (OpenCE's refusal 13): 0.9.0 has it (network.max_machines_per_address), off by default on a player's host, so 0 until hosts and dedicated servers alike enforce it */ \
 	X(map_votes, 0) /* the host runs OpenCE's map votes (messages 94 and 95): in no build yet */
 /* the most names a row's "requires" may give */

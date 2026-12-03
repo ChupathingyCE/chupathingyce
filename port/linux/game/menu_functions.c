@@ -121,6 +121,10 @@ their handlers open opens.
 #include "../../../server/src/server_gametype_variant.h"
 #include "../src/gametype_folder.h"
 #include "gametype_files.h"
+#include "halo_port_features.h"
+#ifdef HALO_PORT_MODERN_LIGHTING
+#include "../src/modern_lighting.h"
+#endif
 #endif
 
 #include <stdlib.h>
@@ -171,6 +175,8 @@ int config_boolean(char const *name);
 boolean ui_widget_port_dispatch_event(struct widget_instance *widget, short event_type, short controller_index,
 	boolean *deleted);
 void ui_widget_port_go_back(struct widget_instance *widget);
+/* (ui_widget.c: a text box in the port's words, settings_help) */
+void ui_widget_port_text_override_set(struct widget_instance *box, wchar_t const *text);
 short ui_widget_port_list_index(struct widget_instance *list_widget);
 boolean ui_widget_port_saved_game(char const **map_name, short *level, short *difficulty);
 short main_get_solo_level_from_name(char const *name);
@@ -423,6 +429,12 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 				config_text("display.interpolation", interpolation, sizeof(interpolation));
 			if (!strcmp(interpolation, "false"))
 				snprintf(text, size, "30");
+#ifdef HALO_CONSOLE_MENU_PLATFORM
+			/* (the Xbox 360 and the Wii U: their screens wait for the TV,
+			with no limiter, so every other number is AUTO there, #1675) */
+			else
+				snprintf(text, size, "0");
+#endif
 		}
 		return TRUE;
 	}
@@ -1910,6 +1922,41 @@ static void install_update_show(struct widget_instance *list, char const *view)
 	text_set(named(row, "install_update_value", 0), text);
 }
 
+#ifdef HALO_PORT_MODERN_LIGHTING
+/* a spinner's value shown now (a choice not saved yet), by its setting's
+key; NULL if the list has none */
+static char const *spinner_value_now(struct widget_instance *list, char const *spinner_name)
+{
+	struct widget_instance *spinner = named(list, spinner_name, 0);
+	struct pc_menu_setting *setting = spinner ? pc_menu_setting_get(spinner->definition_tag_index) : NULL;
+	short selected = spinner ? spinner->parameters.list.selected_index : NONE;
+
+	if (!setting || selected < 0 || selected >= setting->value_count)
+		return NULL;
+	return setting->values[selected];
+}
+
+/* Video Setup's MODERN LIGHTING row: what
+its list has on (the ray tracing's mode, else GLOW, else OFF), as its
+spinners show it now */
+static void lighting_link_show(struct widget_instance *list)
+{
+	struct widget_instance *row = named(list, "op_link_lighting", 0);
+	char const *ray_tracing, *glow;
+	char value[32];
+	wchar_t text[32];
+
+	if (!row)
+		return;
+	ray_tracing = spinner_value_now(list, "ray_tracing_spinner");
+	glow = spinner_value_now(list, "glow_spinner");
+	halo_ml_settings_summary_of(ray_tracing ? ray_tracing : config_string("display.ray_tracing"),
+		glow ? glow : config_string("display.glow"), value, sizeof(value));
+	help_wrapped(text, value, NUMBEROF(text));
+	text_set(named(row, "link_lighting_value", 0), text);
+}
+#endif
+
 /* (network_game_globals.c's, as declared below for the lobby) */
 void *global_network_game_server_get(void);
 void *global_network_game_client_get(void);
@@ -1982,6 +2029,29 @@ static void settings_help(struct widget_instance *list)
 		return;
 	}
 	help->parameters.text_box.string_list_index = index;
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (MODERN LIGHTING's rows: why one can't be on here, in place of its
+	help, RAY TRACING: NO RAY TRACING ON THIS GPU and so on) */
+	{
+		static wchar_t lighting_help[NETWORK_HELP_LENGTH];
+		char const *note = NULL;
+
+		if (row && (!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality") ||
+			!strcmp(row->name, "op_glow") || !strcmp(row->name, "op_glow_intensity")))
+		{
+			note = halo_ml_setting_note(!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality") ?
+				"display.ray_tracing" :
+				!strcmp(row->name, "op_glow") ? "display.glow" : "display.glow_intensity");
+		}
+		if (note)
+		{
+			help_wrapped(lighting_help, note, NUMBEROF(lighting_help));
+			ui_widget_port_text_override_set(help, lighting_help);
+		}
+		else
+			ui_widget_port_text_override_set(help, NULL);
+	}
+#endif
 }
 
 /* Video Setup's Resolution and Window Size, in the one row's place
@@ -2261,6 +2331,19 @@ static void views_show(struct widget_instance *list, char const *view)
 		if (!strcmp(child->name, "op_ragdolls"))
 			child->visible = FALSE;
 #endif
+#ifdef HALO_PORT_MODERN_LIGHTING
+		/* (RAY TRACING and RT QUALITY where ray tracing can't run at all:
+		the last rows of their view, so no gap) */
+		if ((!strcmp(child->name, "op_ray_tracing") || !strcmp(child->name, "op_rt_quality")) &&
+			!halo_ml_ray_tracing_shown())
+		{
+			child->visible = FALSE;
+		}
+#else
+		/* (MODERN LIGHTING, in a build without it: 32-bit, macOS) */
+		if (!strncmp(child->name, "op_link_lighting", 16))
+			child->visible = FALSE;
+#endif
 	}
 	views_scroll(list, view);
 	if (list->focused_child && !list->focused_child->visible)
@@ -2276,6 +2359,9 @@ static void views_show(struct widget_instance *list, char const *view)
 		visible_set(named(screen, "cancel", 0), !strcmp(view, "main"));
 		visible_set(named(screen, "back", 0), strcmp(view, "main") != 0);
 	}
+#ifdef HALO_PORT_MODERN_LIGHTING
+	lighting_link_show(list);
+#endif
 #ifdef MENU_INSTALL_UPDATE
 	/* (INSTALL UPDATE, in UPDATES, only with a version to install) */
 	install_update_show(list, view);
@@ -3071,9 +3157,6 @@ Multiplayer go back to one player (main_menu_initialize,
 multiplayer_type_menu_initialize).
 With one gamepad, it is player 2's (pc_menu_split_players) */
 
-/* (ONLINE's: Select Map opens on the campaign's first level: coop_online) */
-static boolean pc_menus_coop_first;
-
 /* "port coop begin": two players, player 1 on its profile (campaign_profile)
 and the controller that chose co-op */
 static boolean coop_begin(short controller)
@@ -3082,8 +3165,6 @@ static boolean coop_begin(short controller)
 
 	player_spawn_count = 1;
 	player_ui_reset_single_player_local_player_controllers();
-	/* (a level preselected by ONLINE that Select Map never took) */
-	pc_menus_coop_first = FALSE;
 	if (!campaign_profile(controller, &profile))
 		return campaign_fail();
 	player_spawn_count = 2;
@@ -3140,16 +3221,9 @@ static boolean coop_player2_choose(short controller)
 
 /* the Multiplayer menu's ONLINE CO-OP (ui_widget.c): network co-op, through
 the host flow Online Games' CREATE GAME opens (Select Map, GAME SETUP, the
-lobby), with Select Map on the campaign's first level
-(pc_menus_coop_first_take). #1252 */
-boolean pc_menus_coop_first_take(void)
-{
-	boolean first = pc_menus_coop_first;
-
-	pc_menus_coop_first = FALSE;
-	return first;
-}
-
+lobby), with Select Map on the campaign's levels alone, the first chosen
+(ui_widget_port_map_select_over_coop: the Multiplayer menu on ONLINE CO-OP
+under it). #1252 */
 boolean pc_menus_coop_online(void)
 {
 	/* (not on the original Xbox, which hosts no network co-op: Delta's
@@ -3157,10 +3231,8 @@ boolean pc_menus_coop_online(void)
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_XBOX_CONSOLE)
 	boolean browser_screen_create_coop_game(void);
 
-	pc_menus_coop_first = TRUE;
 	if (browser_screen_create_coop_game())
 		return TRUE;
-	pc_menus_coop_first = FALSE;
 #endif
 	return campaign_fail();
 }
@@ -7190,6 +7262,38 @@ unsigned char pc_menu_split_players(void)
 		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
 }
 
+/* the split screen setup's SELECT PROFILE: a box for each controller,
+whose A joins its player */
+#define SPLIT_SETUP_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\4way_profile_select\\4way_start2join_screen"
+
+/* (xinput_sdl.c) whether the split screen setup's SELECT PROFILE is up.
+Asked on every input poll while one gamepad is connected, in game too, so it
+looks at the screen that is up (one name compare) rather than walking every
+tag with tag_loaded. ui_widget_port_active_screen_tag is built only with the
+Guide (ui_widget.c): the desktop and Android. The dedicated servers and the
+consoles, which have no keyboard player to set apart, say no */
+unsigned char pc_menu_split_setup_shown(void)
+{
+#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
+	extern long ui_widget_port_active_screen_tag(void);
+	extern char *tag_get_name(long tag_index);
+	extern unsigned long tag_get_group_tag(long tag_index);
+	long tag = ui_widget_port_active_screen_tag();
+
+	return tag != NONE && tag_get_group_tag(tag) == 'DeLa' && !_stricmp(tag_get_name(tag), SPLIT_SETUP_SCREEN);
+#else
+	return FALSE;
+#endif
+}
+
+/* (xinput_sdl.c) whether the controller has joined multiplayer on this
+machine, or plays in the network game */
+unsigned char pc_menu_controller_joined(short controller)
+{
+	return controller >= 0 && controller < MAXIMUM_LOCAL_PLAYERS && lobby_controller_playing(controller);
+}
+
 /* the lobby's widget that has the focus (the one a press goes to) */
 static struct widget_instance *focused_leaf(struct widget_instance *widget)
 {
@@ -8529,7 +8633,7 @@ static wchar_t const *const host_row_labels[NUMBER_OF_HOST_ROWS] =
 {
 	L"GAME NAME:", L"MAX PLAYERS:", L"PUBLIC LOBBY:", L"PASSWORD:", L"PORT:", L"GAME TYPE:", L"TEAM SWITCHING:",
 	L"TEAM SWITCH MARGIN:", L"CHAT FILTER:", L"MOUSE AIM ASSIST:", L"PLAYER NAMES:",
-	L"FOLLOW CAMERA:", L"180 GLITCH:", L"OPENCE WELCOME:", L"HOST RULES", L"START GAME",
+	L"FOLLOW CAMERA:", L"180 GLITCH:", L"LEGACY WELCOME:", L"HOST RULES", L"START GAME",
 };
 
 /* the editor's pages, by their screens' names */
@@ -8862,7 +8966,7 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_password:
 		return L"Required to join from the game list.";
 	case _host_row_port:
-		return host_help_with_status(L"The UDP port for hosting. Forward it on your router if friends can't join.",
+		return host_help_with_status(L"The UDP port for hosting. Forward it if friends can't join.",
 			with_status, NUMBEROF(with_status));
 	case _host_row_game_type:
 		if (hosting_cooperative())
@@ -8889,10 +8993,10 @@ static wchar_t const *host_setup_help(short row)
 		return host_setup.air_turn_aim ? L"Shots after a mid-air turn go where players aim." :
 			L"Shots after a mid-air turn leave at an angle, as on the Xbox.";
 	case _host_row_opence_welcome:
-		return host_setup.opence_welcome ? L"OpenCE players get one line about Chupathingy." :
-			L"OpenCE players get no line from you.";
+		return host_setup.opence_welcome ? L"Legacy players get one line about Chupathingy." :
+			L"Legacy players get no line from you.";
 	case _host_row_rules:
-		return L"Team switching, chat filter, aim assist, player names, follow camera, 180 glitch, OpenCE welcome.";
+		return L"Team switching, chat filter, aim assist, player names, follow camera, 180 glitch, Legacy welcome.";
 	case _host_row_start:
 		return host_help_with_status(L"Open the lobby.", with_status, NUMBEROF(with_status));
 	}

@@ -401,7 +401,8 @@ as hex only. A player dropped for cheating (on its stream's word, as
 above), and one the host bans with the
 console's `ban <player name>` (Tab completes the name; the host's alone), is
 added to `bans.txt` beside `debug.txt` (a line each, as in `cheaters.txt`,
-with `ip=` and `hwid=`): the host refuses a machine joining whose address or
+with `ip=`, the address as a keyed hash on a computer, and `hwid=`): the
+host refuses a machine joining whose address or
 hardware id is in it (a line taken out unbans). Both are as the player's
 machine tells them: anyone with administrator or root access can change
 them, and players behind one address share it. The console's `kick <player
@@ -627,7 +628,8 @@ a pregame keep-alive every five seconds from the host
      unit or vehicle: the host keeps a second of where they were) or of
      where it is (more for a fast one; also for one that is no longer a
      player's, a body or a vehicle left); a line of sight to the target
-     where the shooter saw it (`network.hit_line_of_sight`, on by default):
+     where the shooter saw it (`network.hit_line_of_sight`; off by default since
+     0.9.3, when a hit without one is dealt and logged, not refused):
      for a shot, from where the host had the shooter between the tick the
      report was made at and now, and before that for as long as the
      projectile flies (their view, their head, or the gun of the vehicle

@@ -233,14 +233,17 @@ The buttons at the top of the screen:
     vibration setting of the game's profile), aiming with the phone's
     gyroscope (off by default; its motion goes through the same filter as
     a controller's gyro aim, `port/linux/src/gyro_aim.c`, with the
-    default deadzone of 0.75 degrees a second: `input.gyro_deadzone` and
-    the other `input.gyro_*` settings are the controllers'), "Hide or add
+    default deadzone of 0.75 degrees a second, and turns the view by
+    `input.gyro_sensitivity_*` and `input.gyro_invert_*` as a controller's
+    does; `input.gyro_aim`, `input.gyro_horizontal_axis` and
+    `input.gyro_deadzone` are the controllers' only), "Hide or add
     buttons" (hide a button, add a copy of a button) and "Edit buttons
     size".
   - "Edit buttons layout": drag the controls to new positions, then push
     "Save and exit". "Export" and "Import" write and read a layout file
     with the file picker of the system.
-  - "Look sensitivity".
+  - "Look sensitivity": the swipe's. The gyroscope has its own
+    (`input.gyro_sensitivity_*`).
 
 The app keeps the layout in its own preferences, not in `config.toml`.
 Removing the app's data or the app removes the layout.
@@ -411,6 +414,19 @@ also uses Turnip, the open-source Vulkan driver, which the launcher downloads
 once into the game's data folder. [VULKAN.md](VULKAN.md) has the settings,
 what is not drawn with it yet, and how it is built. The renderer is
 thelinkin3000's (PR #152).
+
+`renderer = "bgfx"` tries the desktop's bgfx renderer on the phone's Vulkan
+driver instead. It is there to test whether Android can share one Vulkan
+renderer with the desktop. It runs on the same driver as the
+Vulkan renderer (`vk_driver`, Turnip included, with the same check that the
+driver asked for is the one that loaded and the same start note), and falls
+back to OpenGL ES with the same question if it can't start.
+
+The bgfx tester builds (versions like `0.9.3-bgfx.3`) start on `"bgfx"` by
+default, as the desktop tester builds do. `renderer = "gl"` goes back to
+OpenGL ES. `logs/debug.txt` names the renderer asked for and, in a
+`renderer=` line, the one that drew (`bgfx-vulkan`, or `gl` after a
+fallback). Every other build keeps OpenGL ES as its default.
 
 ## Widescreen
 

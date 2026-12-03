@@ -153,14 +153,14 @@ are filled and changed by port/linux/game/menu_functions.c ("port host
 		<on event="back" run="port host back"/>
 		<child widget="chupathingy/host/header_game_setup"/>
 		<child widget="chupathingy/host/setup_list"/>
-		<child widget="chupathingy/prompts/x" x="20" y="414"/>
-		<child widget="chupathingy/prompts/defaults" x="42" y="414"/>
-		<child widget="chupathingy/prompts/y" x="180" y="414"/>
-		<child widget="chupathingy/prompts/edit_game_type" x="202" y="414"/>
-		<child widget="chupathingy/prompts/b" x="400" y="414"/>
-		<child widget="chupathingy/prompts/back" x="422" y="414"/>
-		<child widget="chupathingy/prompts/a" x="510" y="414"/>
-		<child widget="chupathingy/prompts/accept" x="532" y="414"/>
+		<child widget="chupathingy/prompts/x" x="47" y="414"/>
+		<child widget="chupathingy/prompts/defaults" x="69" y="414"/>
+		<child widget="chupathingy/prompts/y" x="199" y="414"/>
+		<child widget="chupathingy/prompts/edit_game_type" x="221" y="414"/>
+		<child widget="chupathingy/prompts/b" x="410" y="414"/>
+		<child widget="chupathingy/prompts/back" x="432" y="414"/>
+		<child widget="chupathingy/prompts/a" x="516" y="414"/>
+		<child widget="chupathingy/prompts/accept" x="538" y="414"/>
 	</widget>
 	<!-- Split screen's GAME SETUP (menu_tags.c points its gametype's choice
 	here): the game type and the bots, the same list as GAME SETUP's, with
@@ -281,11 +281,11 @@ are filled and changed by port/linux/game/menu_functions.c ("port host
 		<child widget="chupathingy/host/tab_weapons_off" x="260" y="72"/>
 		<child widget="chupathingy/host/tab_vehicles_off" x="363" y="72"/>
 		<child widget="chupathingy/host/tab_indicators_off" x="466" y="72"/>
-		<child widget="chupathingy/prompts/x" x="40" y="414"/>
-		<child widget="chupathingy/prompts/defaults" x="62" y="414"/>
-		<child widget="chupathingy/prompts/white" x="196" y="414"/>
-		<child widget="chupathingy/prompts/black" x="218" y="414"/>
-		<child widget="chupathingy/prompts/page" x="240" y="414"/>
+		<child widget="chupathingy/prompts/x" x="54" y="414"/>
+		<child widget="chupathingy/prompts/defaults" x="76" y="414"/>
+		<child widget="chupathingy/prompts/white" x="206" y="414"/>
+		<child widget="chupathingy/prompts/black" x="228" y="414"/>
+		<child widget="chupathingy/prompts/page" x="250" y="414"/>
 		<child widget="chupathingy/prompts/b" x="372" y="414"/>
 		<child widget="chupathingy/prompts/back" x="394" y="414"/>
 		<child widget="chupathingy/prompts/a" x="478" y="414"/>
@@ -305,11 +305,11 @@ are filled and changed by port/linux/game/menu_functions.c ("port host
 		<child widget="chupathingy/host/tab_weapons_off" x="260" y="72"/>
 		<child widget="chupathingy/host/tab_vehicles_off" x="363" y="72"/>
 		<child widget="chupathingy/host/tab_indicators_off" x="466" y="72"/>
-		<child widget="chupathingy/prompts/x" x="40" y="414"/>
-		<child widget="chupathingy/prompts/defaults" x="62" y="414"/>
-		<child widget="chupathingy/prompts/white" x="196" y="414"/>
-		<child widget="chupathingy/prompts/black" x="218" y="414"/>
-		<child widget="chupathingy/prompts/page" x="240" y="414"/>
+		<child widget="chupathingy/prompts/x" x="54" y="414"/>
+		<child widget="chupathingy/prompts/defaults" x="76" y="414"/>
+		<child widget="chupathingy/prompts/white" x="206" y="414"/>
+		<child widget="chupathingy/prompts/black" x="228" y="414"/>
+		<child widget="chupathingy/prompts/page" x="250" y="414"/>
 		<child widget="chupathingy/prompts/b" x="372" y="414"/>
 		<child widget="chupathingy/prompts/back" x="394" y="414"/>
 		<child widget="chupathingy/prompts/a" x="478" y="414"/>
@@ -329,11 +329,11 @@ are filled and changed by port/linux/game/menu_functions.c ("port host
 		<child widget="chupathingy/host/tab_weapons_on" x="260" y="72"/>
 		<child widget="chupathingy/host/tab_vehicles_off" x="363" y="72"/>
 		<child widget="chupathingy/host/tab_indicators_off" x="466" y="72"/>
-		<child widget="chupathingy/prompts/x" x="40" y="414"/>
-		<child widget="chupathingy/prompts/defaults" x="62" y="414"/>
-		<child widget="chupathingy/prompts/white" x="196" y="414"/>
-		<child widget="chupathingy/prompts/black" x="218" y="414"/>
-		<child widget="chupathingy/prompts/page" x="240" y="414"/>
+		<child widget="chupathingy/prompts/x" x="54" y="414"/>
+		<child widget="chupathingy/prompts/defaults" x="76" y="414"/>
+		<child widget="chupathingy/prompts/white" x="206" y="414"/>
+		<child widget="chupathingy/prompts/black" x="228" y="414"/>
+		<child widget="chupathingy/prompts/page" x="250" y="414"/>
 		<child widget="chupathingy/prompts/b" x="372" y="414"/>
 		<child widget="chupathingy/prompts/back" x="394" y="414"/>
 		<child widget="chupathingy/prompts/a" x="478" y="414"/>
@@ -353,11 +353,11 @@ are filled and changed by port/linux/game/menu_functions.c ("port host
 		<child widget="chupathingy/host/tab_weapons_off" x="260" y="72"/>
 		<child widget="chupathingy/host/tab_vehicles_on" x="363" y="72"/>
 		<child widget="chupathingy/host/tab_indicators_off" x="466" y="72"/>
-		<child widget="chupathingy/prompts/x" x="40" y="414"/>
-		<child widget="chupathingy/prompts/defaults" x="62" y="414"/>
-		<child widget="chupathingy/prompts/white" x="196" y="414"/>
-		<child widget="chupathingy/prompts/black" x="218" y="414"/>
-		<child widget="chupathingy/prompts/page" x="240" y="414"/>
+		<child widget="chupathingy/prompts/x" x="54" y="414"/>
+		<child widget="chupathingy/prompts/defaults" x="76" y="414"/>
+		<child widget="chupathingy/prompts/white" x="206" y="414"/>
+		<child widget="chupathingy/prompts/black" x="228" y="414"/>
+		<child widget="chupathingy/prompts/page" x="250" y="414"/>
 		<child widget="chupathingy/prompts/b" x="372" y="414"/>
 		<child widget="chupathingy/prompts/back" x="394" y="414"/>
 		<child widget="chupathingy/prompts/a" x="478" y="414"/>
@@ -377,11 +377,11 @@ are filled and changed by port/linux/game/menu_functions.c ("port host
 		<child widget="chupathingy/host/tab_weapons_off" x="260" y="72"/>
 		<child widget="chupathingy/host/tab_vehicles_off" x="363" y="72"/>
 		<child widget="chupathingy/host/tab_indicators_on" x="466" y="72"/>
-		<child widget="chupathingy/prompts/x" x="40" y="414"/>
-		<child widget="chupathingy/prompts/defaults" x="62" y="414"/>
-		<child widget="chupathingy/prompts/white" x="196" y="414"/>
-		<child widget="chupathingy/prompts/black" x="218" y="414"/>
-		<child widget="chupathingy/prompts/page" x="240" y="414"/>
+		<child widget="chupathingy/prompts/x" x="54" y="414"/>
+		<child widget="chupathingy/prompts/defaults" x="76" y="414"/>
+		<child widget="chupathingy/prompts/white" x="206" y="414"/>
+		<child widget="chupathingy/prompts/black" x="228" y="414"/>
+		<child widget="chupathingy/prompts/page" x="250" y="414"/>
 		<child widget="chupathingy/prompts/b" x="372" y="414"/>
 		<child widget="chupathingy/prompts/back" x="394" y="414"/>
 		<child widget="chupathingy/prompts/a" x="478" y="414"/>

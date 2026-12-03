@@ -99,7 +99,10 @@ debug.network_test_split_leave has a host with split screen players
 (debug.network_test_local_players) take them out one by one as the game goes
 on, the last first, as Quit on their pause menu does, and with :rejoin join
 each again half that time later, as a player joining the game in progress
-(for #1325, the crash some time after a split screen player leaves).
+(for #1325, the crash some time after a split screen player leaves); with
+:first, player 2 first, so the next game's players are not the first
+controllers in a row; a joining machine with split screen players (join and
+debug.network_test_local_players) takes its own out the same way.
 
 Called from the main loop every frame (main.c).
 */
@@ -113,6 +116,7 @@ network_test_update, which does nothing there */
 #include "bink/bink_playback.h"
 #include "interface/player_ui.h"
 #include "interface/ui_widget.h"
+#include "interface/ui_widget_definitions.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_server_manager.h"
@@ -233,6 +237,7 @@ static struct
 	controller who left last (0 none waiting), and those out of the game */
 	real split_leave_seconds;
 	boolean split_rejoin;
+	boolean split_first;
 	long split_leave_time;
 	long split_rejoin_time;
 	short split_left;
@@ -264,7 +269,7 @@ static struct
 	/* debug.network_test_place: where the first local player is put, facing
 	which way (degrees), when (seconds); debug.network_test_camouflage: when
 	every player gets active camouflage, for 20 seconds */
-	char place[96];
+	char place[400];
 	boolean placed;
 	real camouflage_time;
 	real melee_interval;
@@ -484,6 +489,7 @@ static void network_test_read_settings(
 		{
 			network_test.split_leave_seconds = split_seconds;
 			network_test.split_rejoin = strstr(split_leave, ":rejoin") != NULL;
+			network_test.split_first = strstr(split_leave, ":first") != NULL;
 		}
 	}
 	network_test.team_change_interval = (real)config_real("debug.network_test_team_change");
@@ -791,7 +797,8 @@ static void network_test_shoot(
 		}
 		/* (a shot only with a clear line from the shooter's camera to the
 		target, as a player's is; with debug.network_test_shoot_walls through
-		what is between too, which the host refuses: network.hit_line_of_sight) */
+		what is between too, which the host logs, or refuses with
+		network.hit_line_of_sight on) */
 		in_sight = TRUE;
 		if (!melee && global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH)
 		{
@@ -1268,41 +1275,59 @@ static void network_test_fall(
 /* debug.network_test_place = "<x> <y> <z> <yaw> <pitch>[@<seconds>]": the
 first local player put there, facing that way, that many seconds in (1 if not
 given), once: pictures of one place (a camouflaged weapon against a wall,
-OpenH1 #875) */
+OpenH1 #875). More places after it, split by ";", put the next local players
+(split screen) there, at the first's time: several players posed for a
+picture (developer flames side by side) */
 static void network_test_place(
 	void)
 {
-	float x, y, z, yaw, pitch, seconds = 1.0f;
+	float seconds = 1.0f;
 	char const *at;
-	long player_index = local_player_get_player_index(0);
-	struct player_datum *player;
-	real_point3d position;
-	real_vector3d facing;
+	char const *text = network_test.place;
+	short local_player_index;
 
-	if (network_test.placed || !network_test.place[0] ||
-		sscanf(network_test.place, "%f %f %f %f %f", &x, &y, &z, &yaw, &pitch) != 5)
-	{
+	if (network_test.placed || !network_test.place[0])
 		return;
-	}
 	at = strchr(network_test.place, '@');
 	if (at)
 		seconds = (float)atof(at + 1);
-	if (game_time_get() < (long)(seconds * TICKS_PER_SECOND) || player_index == NONE)
+	if (game_time_get() < (long)(seconds * TICKS_PER_SECOND))
 		return;
-	player = player_get(player_index);
-	if (player->unit_index == NONE)
-		return;
+	for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS && text; local_player_index++)
+	{
+		float x, y, z, yaw, pitch;
+		long player_index = local_player_get_player_index(local_player_index);
+		struct player_datum *player;
+		real_point3d position;
+		real_vector3d facing;
+
+		if (sscanf(text, "%f %f %f %f %f", &x, &y, &z, &yaw, &pitch) != 5)
+			break;
+		text = strchr(text, ';');
+		if (text)
+			text++;
+		if (player_index == NONE)
+			continue;
+		player = player_get(player_index);
+		if (player->unit_index == NONE)
+		{
+			/* (the first not yet in the game: tried again next tick) */
+			if (!local_player_index)
+				return;
+			continue;
+		}
+		position.x = x;
+		position.y = y;
+		position.z = z;
+		object_set_position(player->unit_index, &position, NULL, NULL);
+		facing.i = cosf(yaw * 0.017453292f) * cosf(pitch * 0.017453292f);
+		facing.j = sinf(yaw * 0.017453292f) * cosf(pitch * 0.017453292f);
+		facing.k = sinf(pitch * 0.017453292f);
+		player_control_set_facing(local_player_index, &facing);
+		platform_log("network test: place: local player %d put at (%.2f %.2f %.2f), facing %.1f %.1f",
+			local_player_index, x, y, z, yaw, pitch);
+	}
 	network_test.placed = TRUE;
-	position.x = x;
-	position.y = y;
-	position.z = z;
-	object_set_position(player->unit_index, &position, NULL, NULL);
-	facing.i = cosf(yaw * 0.017453292f) * cosf(pitch * 0.017453292f);
-	facing.j = sinf(yaw * 0.017453292f) * cosf(pitch * 0.017453292f);
-	facing.k = sinf(pitch * 0.017453292f);
-	player_control_set_facing(0, &facing);
-	platform_log("network test: place: the first local player put at (%.2f %.2f %.2f), facing %.1f %.1f",
-		x, y, z, yaw, pitch);
 }
 
 /* debug.network_test_camouflage: every player keeps active camouflage from
@@ -1469,7 +1494,9 @@ static void network_test_split_update(
 	long now = game_time_get();
 	short controller;
 
-	if (network_test.local_players < 2 || network_test.local_players_added < network_test.local_players ||
+	/* (a joining machine's players are all joined in its lobby) */
+	if (network_test.local_players < 2 ||
+		(network_test.mode == _network_test_host && network_test.local_players_added < network_test.local_players) ||
 		interval <= 0 || now < interval || !global_network_game_client_get())
 	{
 		return;
@@ -1480,10 +1507,24 @@ static void network_test_split_update(
 	if (now >= network_test.split_leave_time)
 	{
 		network_test.split_leave_time = now + interval;
-		for (controller = network_test.local_players - 1; controller > 0; controller--)
+		/* (with :first, player 2 first, the players after them staying) */
+		if (network_test.split_first)
 		{
-			if (!network_test.split_out[controller])
-				break;
+			for (controller = 1; controller < network_test.local_players; controller++)
+			{
+				if (!network_test.split_out[controller])
+					break;
+			}
+			if (controller >= network_test.local_players)
+				controller = 0;
+		}
+		else
+		{
+			for (controller = network_test.local_players - 1; controller > 0; controller--)
+			{
+				if (!network_test.split_out[controller])
+					break;
+			}
 		}
 		if (controller > 0)
 		{
@@ -1515,6 +1556,29 @@ static void network_test_split_update(
 		}
 		network_test.split_left = 0;
 	}
+}
+
+/* the server and client the fast setup makes (player_ui.c), without the
+lobby screen it opens first: for menus that have none */
+static boolean network_test_server_without_lobby(
+	void)
+{
+	ui_widgets_close_all();
+	dispose_global_network_game_server();
+	dispose_global_network_game_client();
+	game_connection_set(_game_connection_local);
+	game_engine_playlist_initialize();
+	network_game_accept_remote_connections(TRUE);
+	if (create_global_network_game_server() && create_global_network_game_client())
+	{
+		game_engine_playlist_begin();
+		game_connection_set(_game_connection_network_server);
+		return TRUE;
+	}
+	dispose_global_network_game_server();
+	dispose_global_network_game_client();
+	network_game_accept_remote_connections(FALSE);
+	return FALSE;
 }
 
 void network_test_update(
@@ -1690,8 +1754,11 @@ void network_test_update(
 	{
 		network_test.logged_time = game_time_get();
 		network_test_log_players();
-		if (network_test.mode == _network_test_host && network_test.split_leave_seconds > 0.0f)
+		if ((network_test.mode == _network_test_host || network_test.mode == _network_test_join) &&
+			network_test.split_leave_seconds > 0.0f)
+		{
 			network_test_split_update();
+		}
 		if (network_test.shoot_interval > 0.0f &&
 			game_time_get() % MAX(1, (long)(network_test.shoot_interval * TICKS_PER_SECOND)) < TICKS_PER_SECOND)
 		{
@@ -2018,7 +2085,19 @@ void network_test_update(
 				exit(2);
 			}
 			main_set_multiplayer_map_name(map);
-			player_ui_fast_setup_network_server();
+			/* (a map pack's own menus, SPV3's, have no lobby screen for the
+			fast setup to open, and it went back to the main menu without a
+			server: the server is made as it makes it, without the screen,
+			which the test doesn't need) */
+			if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) != NONE)
+			{
+				player_ui_fast_setup_network_server();
+			}
+			else if (network_test_server_without_lobby())
+			{
+				platform_log("network test: these menus have no lobby screen; hosted without one");
+			}
 			if (network_test.local)
 				network_game_accept_remote_connections(FALSE);
 			platform_log("network test: hosting %s", map);
@@ -2061,7 +2140,12 @@ void network_test_update(
 					if (!(mcc_level_name(path) ?
 						ui_widget_port_mcc_cooperative_level_choose(path, _game_difficulty_level_normal) :
 						ui_widget_port_cooperative_level_choose(path, _game_difficulty_level_normal)))
-						platform_log("network test: %s is not a campaign level, for co-op", path);
+					{
+						/* (and the test stopped: started, the game had no map
+						set, and loading none halted) */
+						platform_log("network test: not hosted: %s is not a campaign level, for co-op", path);
+						exit(2);
+					}
 					platform_log("network test: game %d, co-op", network_test.variant_index + 1);
 				}
 				else

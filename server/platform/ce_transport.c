@@ -16,22 +16,9 @@ One UDP port carries everything, GameSpy Transport 2 style:
     count in the sequence: 01 and 02 are each side's 0, 03 and 04 their 1;
   - anything else from a connected client is an unreliable payload (one
     that would start FE FE is sent as FE FE FE FE ...).
-  - a challenge is 32 characters 0x21 to 0x7e with a parity rule; its
-    answer is worked from it and a fixed key, character by character,
-    except positions 0 and 13 (anything);
-  - the key agreement is Diffie-Hellman modulo 65537, base 3; the secret, as
-    16 big-endian bytes, is the key of a 32-round TEA (little-endian words)
-    over each payload in 8-byte blocks, a last partial block covered by
-    enciphering the last 8 bytes again, a payload under 8 bytes as it is.
-    A CRC32 (reflected, no final inversion; little-endian) ends each
-    payload before it is enciphered.
-
-A payload is a bit stream, least significant bit first: 11 bits of its
-length in bytes, then messages, each a bit 0 and a 16-bit header (4 bits
-of flags, 0xc, and the message's size with the header in bytes), then the
-message's bytes (a version byte, its fields, its type last), or a bit 1
-and the game's other stream (state and object updates; not read here).
-Fields are big-endian.
+The challenge and its answer, the key agreement, the cipher and the
+framing of game messages in a payload are the shared wire's
+(port/linux/src/ce_wire.c), which our client's side uses too.
 
 A connection goes: handshake, the server's new client challenge (type 4:
 the challenge and the map's name), the client's join request (type 14),
@@ -66,18 +53,25 @@ enum
 	TYPE_CLIENT_RESPONSE = 0x03,
 	TYPE_ACCEPT = 0x04,
 	TYPE_ACK = 0x64,
+	/* "send me this one again" (the next expected sequence): Custom Edition's
+	own server's answer to a reliable packet that came early */
+	TYPE_RESEND = 0x65,
 	TYPE_CLOSED = 0x68,
 
+	/* a client's ping (its time), and the server's answer */
+	MESSAGE_CLIENT_PING = 1,
+	MESSAGE_SERVER_PONG = 3,
 	MESSAGE_NEW_CLIENT_CHALLENGE = 4,
 	MESSAGE_MACHINE_REJECTED = 6,
+	/* "the game is ending: hold up", Custom Edition's own server's answer
+	to a join while its game's end shows */
+	MESSAGE_GAME_IS_ENDING_HOLDUP = 7,
 	MESSAGE_JOIN_GAME_REQUEST = 14,
 	MESSAGE_MAP_IS_PRECACHED = 21,
-	MESSAGE_VERSION = 1,
-	/* a game message's header flags */
-	MESSAGE_FLAGS = 0xc,
+	MESSAGE_VERSION = CE_MESSAGE_VERSION,
 
-	MODULUS = 65537,
-	GENERATOR = 3,
+	MODULUS = CE_MODULUS,
+	GENERATOR = CE_GENERATOR,
 
 	/* client updates kept for the game, at most (a client sends at most 64
 	before one is taken) */
@@ -88,13 +82,51 @@ enum
 	AWAITING_MILLISECONDS = 14000,
 	/* the server's keep-alive to a client in the game */
 	KEEP_ALIVE_MILLISECONDS = 3000,
+	/* a client's reliable packets that came early (ahead of the one
+	expected, as packets reorder on the way), kept to take in order, at most;
+	and how far ahead one may be */
+	EARLY_PACKETS = 16,
+	EARLY_WINDOW = 64,
+	/* a resend asked for the same packet again, at most this often; and
+	one of ours sent again at the client's asking at most this soon after it
+	went, and this many times (the ask is unsealed: anyone can send one) */
+	RESEND_ASK_MILLISECONDS = 250,
+	RESEND_ASKS = 3,
 	/* reliable messages not yet acknowledged, at most, and their resends */
 	OUTGOING = 8,
 	RESEND_MILLISECONDS = 1000,
+	/* pongs to one client, at most one this often (its pings come every
+	3 seconds) */
+	PONG_MILLISECONDS = 250,
 	/* a connection with nothing heard from it this long is dropped */
 	IDLE_MILLISECONDS = 30000,
+	/* and one in the game still loading its map (its join's answer, the
+	game's settings and begin game, acknowledged; not yet loaded), this
+	long: a slow computer or a big map can take a while, and a client's game
+	may say little or nothing while it loads */
+	LOADING_IDLE_MILLISECONDS = 120000,
+	/* and one taken into the game that hasn't acknowledged its settings
+	yet, this long, as Custom Edition's own server lets it go (15 s on the
+	rig): frozen, crashed, or never there */
+	UNACKNOWLEDGED_IDLE_MILLISECONDS = 15000,
 	/* and a refused one this long after the refusal */
 	REFUSED_MILLISECONDS = 5000,
+	/* and one told to hold up this long after (Custom Edition's own server
+	closes it about 6.6 seconds after; its client shows "Waiting for new
+	game..." meanwhile) */
+	HOLD_UP_MILLISECONDS = 6600,
+	/* a close (unsealed) from a connected client: it goes this long after,
+	unless something sealed comes from it meanwhile (a client that closed
+	says nothing more) */
+	CLOSE_MILLISECONDS = 2000,
+	/* connections still in the handshake from one address, at most (a new
+	one there takes the place of its oldest); its handshake answered again
+	at most this often; and the handshakes answered to one address a
+	second, at most */
+	HANDSHAKES_PER_ADDRESS = 2,
+	HANDSHAKE_AGAIN_MILLISECONDS = 250,
+	HANDSHAKE_ANSWERS_PER_SECOND = 4,
+	HANDSHAKE_ADDRESS_PLACES = 64,
 };
 
 enum
@@ -110,7 +142,6 @@ enum
 	PEER_ACCEPTED,
 };
 
-static const char transport_key[] = "3b8dd8995f7c40a9a5c5b7dd5b481341";
 static const char join_protocol[] = "message in a bot";
 
 /* every public function holds it: the listing's thread and the game's both call in */
@@ -121,6 +152,18 @@ struct outgoing
 	int used;
 	unsigned int sequence;
 	unsigned int sent_time;
+	/* sent again (its acknowledgement then times nothing), and how often
+	at the client's asking (FE FE 65) */
+	int resent;
+	int asked;
+	int length;
+	unsigned char packet[CE_PACKET_SIZE + 16];
+};
+
+struct early
+{
+	int used;
+	unsigned int sequence;
 	int length;
 	unsigned char packet[CE_PACKET_SIZE + 16];
 };
@@ -136,16 +179,42 @@ struct peer
 	/* the server's handshake packet, sent again when the client repeats its own */
 	unsigned char handshake[96];
 	int handshake_length;
+	unsigned int handshake_time;
+	/* a close came (unsealed), when; and its last sealed word then */
+	int closing;
+	unsigned int closing_time;
+	unsigned int closing_heard;
 	unsigned int exponent;
 	unsigned int key[4];
 	/* the next sequence to send, and the next one expected */
 	unsigned int out_sequence;
 	unsigned int in_sequence;
 	struct outgoing outgoing[OUTGOING];
+	/* reliable packets that came early, and the resend asked last (the
+	sequence, when; 0 time: none) */
+	struct early early[EARLY_PACKETS];
+	unsigned int resend_sequence;
+	unsigned int resend_time;
+	/* told to hold up (between games): closed HOLD_UP_MILLISECONDS later */
+	int held;
+	/* the game's answer to its join (its settings and begin game): the
+	reliable packet that carried it, waiting; acknowledged */
+	unsigned int accept_sequence;
+	int accept_waiting;
+	int settings_acknowledged;
 	int joined;
 	int precached;
 	int loaded;
 	unsigned int keep_alive_time;
+	/* the last pong sent, and when */
+	int ponged;
+	unsigned int pong_time;
+	/* the round trip to the client (milliseconds, smoothed; -1: none yet),
+	from its acknowledgements of reliable messages sent once */
+	int round_trip;
+	/* the players' pings its keep-alives carry (the game's: ce_transport_set_pings) */
+	struct ce_ping pings[CE_PING_ENTRIES];
+	int ping_count;
 	/* the game was told of the join (events), and when */
 	int game_known;
 	int awaiting;
@@ -169,31 +238,32 @@ static struct
 	char name[CE_TEXT_SIZE];
 	int maximum_players;
 	int accept;
+	/* between games: a connection is told to hold up (ce_transport_set_hold_up) */
+	int hold_up;
+	/* the addresses (host byte order) of clients told to reconnect for the
+	next game: never held up */
+	unsigned int returning[CE_MAXIMUM_PEERS];
+	int returning_count;
 	unsigned int random;
 	struct ce_event events[CE_EVENTS];
 	int event_first;
 	int event_count;
 	unsigned int now;
 	struct peer peers[CE_MAXIMUM_PEERS];
+	/* handshakes answered by address (a hash's place: addresses that share
+	one share its count), in the second they count for */
+	struct
+	{
+		unsigned int second;
+		int answers;
+	} handshake_places[HANDSHAKE_ADDRESS_PLACES];
 } transport;
 
 /* ---------- small things */
 
 static unsigned int next_random(void)
 {
-	/* (xorshift; challenges and exponents need no more) */
-	unsigned int x = transport.random ? transport.random : 0x9e3779b9u;
-
-	x ^= x << 13;
-	x ^= x >> 17;
-	x ^= x << 5;
-	transport.random = x;
-	return x;
-}
-
-static unsigned char random_character(void)
-{
-	return (unsigned char)(next_random() % 93 + 0x21);
+	return ce_random(&transport.random);
 }
 
 static void say(const char *format, const char *a)
@@ -202,321 +272,18 @@ static void say(const char *format, const char *a)
 		transport.notice(format, a);
 }
 
-static unsigned int read_u16(const unsigned char *data)
-{
-	return ((unsigned int)data[0] << 8) | data[1];
-}
-
-static void write_u16(unsigned char *data, unsigned int value)
-{
-	data[0] = (unsigned char)(value >> 8);
-	data[1] = (unsigned char)value;
-}
-
-/* ---------- the challenge */
-
-int ce_challenge_valid(const unsigned char challenge[CE_CHALLENGE_SIZE])
-{
-	unsigned int first = challenge[0];
-	unsigned int parity = 0;
-	int index;
-
-	for (index = 1; index < CE_CHALLENGE_SIZE; index++)
-	{
-		unsigned int previous = challenge[index - 1];
-
-		parity ^= (((previous ^ first) ^ (unsigned int)index) & 1) ^ (previous < first ? 1 : 0) ^ (first < 0x4f ? 1 : 0);
-		if ((challenge[index] & 1) != parity)
-			return 0;
-	}
-	return 1;
-}
-
 static void new_challenge(unsigned char challenge[CE_CHALLENGE_SIZE])
 {
-	unsigned int parity = 0;
-	int index;
-
-	challenge[0] = random_character();
-	for (index = 1; index < CE_CHALLENGE_SIZE; index++)
-	{
-		unsigned int previous = challenge[index - 1];
-		unsigned char character = random_character();
-
-		parity ^= (((previous ^ challenge[0]) ^ (unsigned int)index) & 1) ^ (previous < challenge[0] ? 1 : 0) ^
-			(challenge[0] < 0x4f ? 1 : 0);
-		if ((character & 1) != parity)
-			character++;
-		challenge[index] = character;
-	}
+	ce_challenge_new(&transport.random, challenge);
 }
 
+/* (the shared wire's answer, its free characters from the transport's
+numbers) */
 void ce_challenge_response(const unsigned char challenge[CE_CHALLENGE_SIZE], unsigned char response[CE_CHALLENGE_SIZE])
 {
-	int key_length = (int)strlen(transport_key);
-	int valid = ce_challenge_valid(challenge);
-	int index;
-
-	for (index = 0; index < CE_CHALLENGE_SIZE; index++)
-	{
-		int earlier, picked, value;
-
-		if (!valid || index == 0 || index == 13)
-		{
-			response[index] = random_character();
-			continue;
-		}
-		earlier = (index == 1 || index == 14) ? challenge[index] : challenge[index - 1];
-		picked = (transport_key[(challenge[index] + index) % key_length] + challenge[index] * index) & 31;
-		value = challenge[picked] ^ transport_key[(earlier * index * 0x4647) % key_length];
-		if (value < 0)
-			value = -value;
-		response[index] = (unsigned char)(value % 93 + 0x21);
-	}
+	ce_challenge_answer(challenge, response, &transport.random);
 }
 
-int ce_response_matches(const unsigned char expected[CE_CHALLENGE_SIZE], const unsigned char response[CE_CHALLENGE_SIZE])
-{
-	int index;
-
-	for (index = 0; index < CE_CHALLENGE_SIZE; index++)
-	{
-		if (index != 0 && index != 13 && expected[index] != response[index])
-			return 0;
-	}
-	return 1;
-}
-
-/* ---------- the key and the cipher */
-
-unsigned int ce_power(unsigned int base, unsigned int exponent)
-{
-	unsigned long long result = 1;
-	unsigned long long square = base % MODULUS;
-
-	while (exponent)
-	{
-		if (exponent & 1)
-			result = result * square % MODULUS;
-		square = square * square % MODULUS;
-		exponent >>= 1;
-	}
-	return (unsigned int)result;
-}
-
-void ce_key_from_secret(unsigned int secret, unsigned int key[4])
-{
-	unsigned char bytes[16];
-	int index;
-
-	memset(bytes, 0, sizeof(bytes));
-	bytes[12] = (unsigned char)(secret >> 24);
-	bytes[13] = (unsigned char)(secret >> 16);
-	bytes[14] = (unsigned char)(secret >> 8);
-	bytes[15] = (unsigned char)secret;
-	for (index = 0; index < 4; index++)
-	{
-		key[index] = (unsigned int)bytes[index * 4] | ((unsigned int)bytes[index * 4 + 1] << 8) |
-			((unsigned int)bytes[index * 4 + 2] << 16) | ((unsigned int)bytes[index * 4 + 3] << 24);
-	}
-}
-
-static unsigned int read_u32_le(const unsigned char *data)
-{
-	return (unsigned int)data[0] | ((unsigned int)data[1] << 8) | ((unsigned int)data[2] << 16) |
-		((unsigned int)data[3] << 24);
-}
-
-static void write_u32_le(unsigned char *data, unsigned int value)
-{
-	data[0] = (unsigned char)value;
-	data[1] = (unsigned char)(value >> 8);
-	data[2] = (unsigned char)(value >> 16);
-	data[3] = (unsigned char)(value >> 24);
-}
-
-static void encipher_block(const unsigned int key[4], unsigned char *block)
-{
-	unsigned int v0 = read_u32_le(block), v1 = read_u32_le(block + 4);
-	unsigned int sum = 0;
-	int round;
-
-	for (round = 0; round < 32; round++)
-	{
-		sum += 0x9e3779b9u;
-		v0 += ((v1 << 4) + key[0]) ^ (v1 + sum) ^ ((v1 >> 5) + key[1]);
-		v1 += ((v0 << 4) + key[2]) ^ (v0 + sum) ^ ((v0 >> 5) + key[3]);
-	}
-	write_u32_le(block, v0);
-	write_u32_le(block + 4, v1);
-}
-
-static void decipher_block(const unsigned int key[4], unsigned char *block)
-{
-	unsigned int v0 = read_u32_le(block), v1 = read_u32_le(block + 4);
-	unsigned int sum = 0xc6ef3720u;
-	int round;
-
-	for (round = 0; round < 32; round++)
-	{
-		v1 -= ((v0 << 4) + key[2]) ^ (v0 + sum) ^ ((v0 >> 5) + key[3]);
-		v0 -= ((v1 << 4) + key[0]) ^ (v1 + sum) ^ ((v1 >> 5) + key[1]);
-		sum -= 0x9e3779b9u;
-	}
-	write_u32_le(block, v0);
-	write_u32_le(block + 4, v1);
-}
-
-unsigned int ce_crc32(const unsigned char *data, int length)
-{
-	unsigned int crc = 0xffffffffu;
-	int index, bit;
-
-	for (index = 0; index < length; index++)
-	{
-		crc ^= data[index];
-		for (bit = 0; bit < 8; bit++)
-			crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1)));
-	}
-	return crc;
-}
-
-int ce_seal(const unsigned int key[4], const unsigned char *payload, int length, unsigned char *out, int size)
-{
-	int total = length + 4;
-	int offset;
-
-	if (length < 0 || total > size)
-		return 0;
-	memcpy(out, payload, (size_t)length);
-	write_u32_le(out + length, ce_crc32(payload, length));
-	if (total >= 8)
-	{
-		for (offset = 0; offset + 8 <= total; offset += 8)
-			encipher_block(key, out + offset);
-		if (total % 8)
-			encipher_block(key, out + total - 8);
-	}
-	return total;
-}
-
-int ce_open(const unsigned int key[4], const unsigned char *data, int length, unsigned char *out, int size)
-{
-	int offset;
-
-	if (length < 4 || length > size)
-		return -1;
-	memcpy(out, data, (size_t)length);
-	if (length >= 8)
-	{
-		if (length % 8)
-			decipher_block(key, out + length - 8);
-		for (offset = 0; offset + 8 <= length; offset += 8)
-			decipher_block(key, out + offset);
-	}
-	if (read_u32_le(out + length - 4) != ce_crc32(out, length - 4))
-		return -1;
-	return length - 4;
-}
-
-/* ---------- the bit stream */
-
-struct bits
-{
-	unsigned char *data;
-	int size;
-	int position;
-};
-
-static int read_bits(struct bits *bits, int count, unsigned int *value)
-{
-	int index;
-
-	if (bits->position + count > bits->size * 8)
-		return 0;
-	*value = 0;
-	for (index = 0; index < count; index++, bits->position++)
-		*value |= (unsigned int)((bits->data[bits->position >> 3] >> (bits->position & 7)) & 1) << index;
-	return 1;
-}
-
-static int write_bits(struct bits *bits, int count, unsigned int value)
-{
-	int index;
-
-	if (bits->position + count > bits->size * 8)
-		return 0;
-	for (index = 0; index < count; index++, bits->position++)
-	{
-		unsigned char mask = (unsigned char)(1 << (bits->position & 7));
-
-		if ((value >> index) & 1)
-			bits->data[bits->position >> 3] |= mask;
-		else
-			bits->data[bits->position >> 3] &= (unsigned char)~mask;
-	}
-	return 1;
-}
-
-int ce_payload_messages(const unsigned char *payload, int length,
-	void (*visit)(void *context, const unsigned char *message, int message_length), void *context)
-{
-	struct bits bits;
-	unsigned int total, kind, header;
-	int count = 0;
-
-	bits.data = (unsigned char *)payload;
-	bits.size = length;
-	bits.position = 0;
-	if (!read_bits(&bits, 11, &total) || (int)total != length)
-		return -1;
-	while (bits.size * 8 - bits.position >= 17)
-	{
-		unsigned char message[CE_PACKET_SIZE];
-		int size, index;
-
-		read_bits(&bits, 1, &kind);
-		/* (the other stream runs to the payload's end) */
-		if (kind)
-			break;
-		read_bits(&bits, 16, &header);
-		size = (int)(header >> 4) - 2;
-		if (size < 2 || size > (int)sizeof(message) || bits.position + size * 8 > bits.size * 8)
-			return -1;
-		for (index = 0; index < size; index++)
-		{
-			unsigned int byte;
-
-			read_bits(&bits, 8, &byte);
-			message[index] = (unsigned char)byte;
-		}
-		if (visit)
-			visit(context, message, size);
-		count++;
-	}
-	return count;
-}
-
-int ce_payload_from_message(const unsigned char *message, int message_length, unsigned char *out, int size)
-{
-	struct bits bits;
-	int total_bits = 11 + 1 + 16 + message_length * 8;
-	int total = (total_bits + 7) / 8;
-	int index;
-
-	if (message_length < 2 || message_length + 2 > 0xfff || total > size || total > 0x7ff)
-		return 0;
-	memset(out, 0, (size_t)total);
-	bits.data = out;
-	bits.size = total;
-	bits.position = 0;
-	write_bits(&bits, 11, (unsigned int)total);
-	write_bits(&bits, 1, 0);
-	write_bits(&bits, 16, MESSAGE_FLAGS | ((unsigned int)(message_length + 2) << 4));
-	for (index = 0; index < message_length; index++)
-		write_bits(&bits, 8, message[index]);
-	return total;
-}
 
 /* ---------- messages */
 
@@ -564,7 +331,7 @@ static void wide_text(const unsigned char *data, int count, char *out)
 
 	for (index = 0; index < count; index++)
 	{
-		unsigned int character = read_u16(data + index * 2);
+		unsigned int character = ce_read_u16(data + index * 2);
 
 		if (!character)
 			break;
@@ -632,9 +399,9 @@ static void send_control(struct peer *peer, int type)
 	packet[0] = 0xfe;
 	packet[1] = 0xfe;
 	packet[2] = (unsigned char)type;
-	if (type == TYPE_ACK)
+	if (type == TYPE_ACK || type == TYPE_RESEND)
 	{
-		write_u16(packet + 3, peer->in_sequence);
+		ce_write_u16(packet + 3, peer->in_sequence);
 		send_raw(peer, packet, 5);
 	}
 	else
@@ -663,11 +430,13 @@ static int send_payload(struct peer *peer, const unsigned char *payload, int pay
 	slot->packet[0] = 0xfe;
 	slot->packet[1] = 0xfe;
 	slot->packet[2] = TYPE_DATA;
-	write_u16(slot->packet + 3, peer->out_sequence);
-	write_u16(slot->packet + 5, peer->in_sequence);
+	ce_write_u16(slot->packet + 3, peer->out_sequence);
+	ce_write_u16(slot->packet + 5, peer->in_sequence);
 	slot->length = 7 + sealed;
 	slot->sequence = peer->out_sequence;
 	slot->sent_time = now;
+	slot->resent = 0;
+	slot->asked = 0;
 	slot->used = 1;
 	peer->out_sequence = (peer->out_sequence + 1) & 0xffff;
 	send_raw(peer, slot->packet, slot->length);
@@ -698,12 +467,12 @@ static void send_unreliable(struct peer *peer, const unsigned char *payload, int
 
 static void send_keep_alive(struct peer *peer, unsigned int now)
 {
-	unsigned char out[32];
+	unsigned char out[128];
 	struct ce_payload payload;
 
 	peer->keep_alive_time = now;
 	ce_payload_begin(&payload, out, sizeof(out));
-	ce_payload_put_server_keep_alive(&payload, 0, 0);
+	ce_payload_put_server_keep_alive(&payload, peer->pings, peer->ping_count);
 	send_unreliable(peer, out, ce_payload_end(&payload));
 }
 
@@ -760,9 +529,11 @@ static void forget(struct peer *peer)
 	peer->state = PEER_FREE;
 }
 
-static void acknowledged(struct peer *peer, unsigned int next_expected)
+/* our reliable packets an acknowledgement frees: how many (only the real
+client, which read them, can free one) */
+static int acknowledged(struct peer *peer, unsigned int next_expected, unsigned int now)
 {
-	int index;
+	int index, freed = 0;
 
 	for (index = 0; index < OUTGOING; index++)
 	{
@@ -770,7 +541,48 @@ static void acknowledged(struct peer *peer, unsigned int next_expected)
 
 		/* (a sequence before the next expected one, allowing for the wrap) */
 		if (slot->used && ((next_expected - slot->sequence - 1) & 0xffff) < 0x8000)
+		{
 			slot->used = 0;
+			freed++;
+			/* (the game's settings and begin game, acknowledged: the client
+			goes on to load the map) */
+			if (peer->accept_waiting && slot->sequence == peer->accept_sequence)
+			{
+				peer->accept_waiting = 0;
+				peer->settings_acknowledged = 1;
+			}
+			/* (a message sent once: its round trip, smoothed, as a ping) */
+			if (!slot->resent && now - slot->sent_time < RESEND_MILLISECONDS)
+			{
+				int sample = (int)(now - slot->sent_time);
+
+				peer->round_trip = peer->round_trip < 0 ? sample : (peer->round_trip * 7 + sample + 4) / 8;
+			}
+		}
+	}
+	return freed;
+}
+
+/* a reliable packet of ours sent again at the client's asking, if it is
+still waiting, went at least RESEND_ASK_MILLISECONDS ago, and was not sent
+again this way RESEND_ASKS times already (its regular resends go on) */
+static void resend(struct peer *peer, unsigned int sequence, unsigned int now)
+{
+	int index;
+
+	for (index = 0; index < OUTGOING; index++)
+	{
+		struct outgoing *slot = &peer->outgoing[index];
+
+		if (slot->used && slot->sequence == sequence && now - slot->sent_time >= RESEND_ASK_MILLISECONDS &&
+			slot->asked < RESEND_ASKS)
+		{
+			slot->asked++;
+			slot->sent_time = now;
+			slot->resent = 1;
+			send_raw(peer, slot->packet, slot->length);
+			return;
+		}
 	}
 }
 
@@ -794,6 +606,19 @@ static void refuse(struct peer *peer, int reason, unsigned int now)
 	send_message(peer, message, length, now);
 	peer->state = PEER_REFUSED;
 	peer->refused_time = now;
+}
+
+/* a join answered "the game is ending, hold up" (its data four zero bytes,
+as Custom Edition's own server sends it), the connection closed once that
+is acknowledged, as a refusal's */
+static void hold_up(struct peer *peer, unsigned int now)
+{
+	static const unsigned char message[] = { MESSAGE_VERSION, 0, 0, 0, 0, MESSAGE_GAME_IS_ENDING_HOLDUP };
+
+	send_message(peer, message, (int)sizeof(message), now);
+	peer->state = PEER_REFUSED;
+	peer->refused_time = now;
+	peer->held = 1;
 }
 
 static void message_received(void *context, const unsigned char *message, int length)
@@ -828,6 +653,42 @@ static void message_received(void *context, const unsigned char *message, int le
 	}
 }
 
+/* a handshake's answer to address may go now: 1 (counted), else 0 */
+static int handshake_answer_allowed(const struct sockaddr_in *address, unsigned int now)
+{
+	unsigned int place = ((unsigned int)address->sin_addr.s_addr * 2654435761u) >> 26;
+	unsigned int second = now / 1000;
+
+	if (transport.handshake_places[place].second != second)
+	{
+		transport.handshake_places[place].second = second;
+		transport.handshake_places[place].answers = 0;
+	}
+	if (transport.handshake_places[place].answers >= HANDSHAKE_ANSWERS_PER_SECOND)
+		return 0;
+	transport.handshake_places[place].answers++;
+	return 1;
+}
+
+/* the place of the handshake from address's host left longest, when it
+has HANDSHAKES_PER_ADDRESS of them; else -1 */
+static int handshake_of_address(const struct sockaddr_in *address, unsigned int now)
+{
+	int index, count = 0, oldest = -1;
+
+	for (index = 0; index < CE_MAXIMUM_PEERS; index++)
+	{
+		const struct peer *peer = &transport.peers[index];
+
+		if (peer->state != PEER_CHALLENGED || peer->address.sin_addr.s_addr != address->sin_addr.s_addr)
+			continue;
+		count++;
+		if (oldest < 0 || now - peer->heard_time > now - transport.peers[oldest].heard_time)
+			oldest = index;
+	}
+	return count >= HANDSHAKES_PER_ADDRESS ? oldest : -1;
+}
+
 static void client_challenge(const unsigned char *packet, int length, const struct sockaddr_in *address, unsigned int now)
 {
 	struct peer *peer = find_peer(address);
@@ -838,17 +699,29 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 		return;
 	if (peer && peer->state == PEER_CHALLENGED)
 	{
-		/* (the client's challenge again: the same answer) */
-		if (peer->handshake_length)
+		/* (the client's challenge again: the same answer, not too often) */
+		if (peer->handshake_length && now - peer->handshake_time >= HANDSHAKE_AGAIN_MILLISECONDS &&
+			handshake_answer_allowed(address, now))
+		{
+			peer->handshake_time = now;
 			send_raw(peer, peer->handshake, peer->handshake_length);
+		}
 		return;
 	}
+	if (!handshake_answer_allowed(address, now))
+		return;
 	/* (a new connection from an address that had one: the client was
 	restarted without closing the old one, which is gone) */
 	if (peer)
 		forget(peer);
-	for (index = 0; index < CE_MAXIMUM_PEERS && transport.peers[index].state != PEER_FREE; index++)
-		;
+	/* (one address holds a few places in the handshake at most: its next
+	takes its own oldest) */
+	index = handshake_of_address(address, now);
+	if (index < 0)
+	{
+		for (index = 0; index < CE_MAXIMUM_PEERS && transport.peers[index].state != PEER_FREE; index++)
+			;
+	}
 	/* (none free: the place of the challenge left unanswered longest. A
 	first packet is anyone's, from any address: challenges alone never keep
 	a player out) */
@@ -873,6 +746,7 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 	peer->state = PEER_CHALLENGED;
 	peer->address = *address;
 	peer->heard_time = now;
+	peer->round_trip = -1;
 	peer->in_sequence = 1;
 	new_challenge(peer->challenge);
 	ce_challenge_response(peer->challenge, peer->expected);
@@ -880,14 +754,36 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 	reply[0] = 0xfe;
 	reply[1] = 0xfe;
 	reply[2] = TYPE_SERVER_CHALLENGE;
-	write_u16(reply + 3, 0);
-	write_u16(reply + 5, peer->in_sequence);
+	ce_write_u16(reply + 3, 0);
+	ce_write_u16(reply + 5, peer->in_sequence);
 	ce_challenge_response(packet + 7, reply + 7);
 	memcpy(reply + 7 + CE_CHALLENGE_SIZE, peer->challenge, CE_CHALLENGE_SIZE);
 	peer->handshake_length = 7 + 2 * CE_CHALLENGE_SIZE;
 	peer->out_sequence = 1;
+	peer->handshake_time = now;
 	send_raw(peer, reply, peer->handshake_length);
 	say("ce: a Custom Edition client is connecting%s", "");
+}
+
+/* whether an address (host byte order) is a client's told to reconnect */
+static int returning(unsigned int address)
+{
+	int index;
+
+	for (index = 0; index < transport.returning_count; index++)
+	{
+		if (transport.returning[index] == address)
+			return 1;
+	}
+	return 0;
+}
+
+/* a key agreement value of small order (its fourth power 1) */
+static int weak_value(unsigned int value)
+{
+	unsigned long long square = (unsigned long long)value * value % MODULUS;
+
+	return square * square % MODULUS == 1;
 }
 
 static void client_response(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
@@ -914,7 +810,8 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 		forget(peer);
 		return;
 	}
-	version = read_u32_le(packet + 7 + CE_CHALLENGE_SIZE + 16);
+	peer->heard_time = now;
+	version = ce_read_u32_le(packet + 7 + CE_CHALLENGE_SIZE + 16);
 	if (version != CE_CLIENT_VERSION)
 	{
 		say("ce: a Custom Edition client of another version was turned away%s", "");
@@ -930,7 +827,10 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 		if (packet[7 + CE_CHALLENGE_SIZE + index])
 			client_value = 0;
 	}
-	if (client_value == 0 || client_value >= MODULUS)
+	/* (and one of the four whose fourth power is 1: 1, 256, 65281 and
+	65536, which would make the shared number one of those four whatever the
+	server's) */
+	if (client_value == 0 || client_value >= MODULUS || weak_value(client_value))
 	{
 		send_control(peer, TYPE_CLOSED);
 		forget(peer);
@@ -945,8 +845,8 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 	reply[0] = 0xfe;
 	reply[1] = 0xfe;
 	reply[2] = TYPE_ACCEPT;
-	write_u16(reply + 3, 1);
-	write_u16(reply + 5, peer->in_sequence);
+	ce_write_u16(reply + 3, 1);
+	ce_write_u16(reply + 5, peer->in_sequence);
 	reply[7 + 13] = (unsigned char)(server_value >> 16);
 	reply[7 + 14] = (unsigned char)(server_value >> 8);
 	reply[7 + 15] = (unsigned char)server_value;
@@ -955,6 +855,14 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 	peer->state = PEER_CONNECTED;
 	send_raw(peer, reply, peer->handshake_length);
 
+	/* (between games: "hold up" in its place, as Custom Edition's own server
+	answers a connection while its game's end shows or it waits for the next) */
+	if (transport.hold_up && !returning(ntohl(peer->address.sin_addr.s_addr)))
+	{
+		hold_up(peer, now);
+		say("ce: a Custom Edition client connecting between games was told to hold up%s", "");
+		return;
+	}
 	/* (the challenge: 7 lowercase letters) */
 	for (index = 0; index < 7; index++)
 		challenge_text[index] = (char)('a' + next_random() % 26);
@@ -980,22 +888,82 @@ static int read_updates(struct peer *peer, const unsigned char *payload, int pay
 	return count;
 }
 
-static void reliable_data(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
+/* a client's pings (message 1: its own time) in a payload, each answered
+at once with a pong (message 3: its time back and ours), unreliably, as
+Custom Edition's own server does, joined or not (it answers while it holds
+a client up too); its game shows the round trip. At most one a quarter
+second a client */
+struct pings
+{
+	unsigned int times[4];
+	int count;
+};
+
+static void ping_found(void *context, const unsigned char *message, int length)
+{
+	struct pings *pings = context;
+
+	if (length == 6 && message[0] == MESSAGE_VERSION && message[5] == MESSAGE_CLIENT_PING &&
+		pings->count < (int)(sizeof(pings->times) / sizeof(pings->times[0])))
+	{
+		pings->times[pings->count++] = ((unsigned int)message[1] << 24) | ((unsigned int)message[2] << 16) |
+			((unsigned int)message[3] << 8) | message[4];
+	}
+}
+
+static void answer_pings(struct peer *peer, const unsigned char *payload, int payload_length, unsigned int now)
+{
+	struct pings pings;
+	unsigned char pong[10], out[32];
+
+	pings.count = 0;
+	ce_payload_messages(payload, payload_length, ping_found, &pings);
+	if (!pings.count || (peer->ponged && now - peer->pong_time < PONG_MILLISECONDS))
+		return;
+	peer->ponged = 1;
+	peer->pong_time = now;
+	pong[0] = MESSAGE_VERSION;
+	pong[1] = (unsigned char)(pings.times[0] >> 24);
+	pong[2] = (unsigned char)(pings.times[0] >> 16);
+	pong[3] = (unsigned char)(pings.times[0] >> 8);
+	pong[4] = (unsigned char)pings.times[0];
+	pong[5] = (unsigned char)(now >> 24);
+	pong[6] = (unsigned char)(now >> 16);
+	pong[7] = (unsigned char)(now >> 8);
+	pong[8] = (unsigned char)now;
+	pong[9] = MESSAGE_SERVER_PONG;
+	send_unreliable(peer, out, ce_payload_from_message(pong, sizeof(pong), out, sizeof(out)));
+}
+
+/* an unreliable payload from a client with a key (its updates once in the
+game, its pings at any time) */
+static void unreliable_payload(struct peer *peer, const unsigned char *data, int length, unsigned int now)
 {
 	unsigned char payload[CE_PACKET_SIZE];
-	unsigned int sequence = read_u16(packet + 3);
 	int payload_length;
 
-	acknowledged(peer, read_u16(packet + 5));
-	if (sequence != peer->in_sequence)
-	{
-		/* (one already had, or one too early: the client sends it again) */
-		send_control(peer, TYPE_ACK);
+	if (peer->state == PEER_CHALLENGED || peer->state == PEER_FREE)
 		return;
-	}
+	payload_length = ce_open(peer->key, data, length, payload, sizeof(payload));
+	if (payload_length <= 0)
+		return;
+	peer->heard_time = now;
+	answer_pings(peer, payload, payload_length, now);
+	if (peer->state == PEER_ACCEPTED)
+		peer->updates += read_updates(peer, payload, payload_length);
+}
+
+/* the expected reliable packet, taken: 1, else 0 (one that doesn't open:
+not taken, the client sends it again) */
+static int take_reliable(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
+{
+	unsigned char payload[CE_PACKET_SIZE];
+	int payload_length;
+
 	payload_length = ce_open(peer->key, packet + 7, length - 7, payload, sizeof(payload));
 	if (payload_length < 0)
-		return;
+		return 0;
+	peer->heard_time = now;
 	peer->in_sequence = (peer->in_sequence + 1) & 0xffff;
 	if (peer->state == PEER_ACCEPTED)
 	{
@@ -1015,8 +983,7 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 			peer->awaiting = 1;
 			peer->awaiting_time = now;
 			push_event(peer, CE_EVENT_JOIN);
-			send_control(peer, TYPE_ACK);
-			return;
+			return 1;
 		}
 		if (peer->joined && !transport.accept)
 		{
@@ -1026,11 +993,101 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 			snprintf(reason, sizeof(reason), "%d", CE_REJECT_UNKNOWN);
 			refuse(peer, CE_REJECT_UNKNOWN, now);
 			say("ce: the join was refused (reason %s): Custom Edition players can't play here yet", reason);
-			return;
+			/* (refused: no acknowledgement of its own, as before) */
+			return 2;
 		}
 	}
+	return 1;
+}
+
+/* a reliable packet: the expected one taken, and those that came early
+after it, in order; one that came early kept (and the expected one asked
+for again, as Custom Edition's own server asks: once, then again only
+after a while); one already had acknowledged again */
+static void reliable_data(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
+{
+	unsigned int sequence = ce_read_u16(packet + 3);
+	unsigned int ahead = (sequence - peer->in_sequence) & 0xffff;
+	int index, taken;
+
+	acknowledged(peer, ce_read_u16(packet + 5), now);
+	if (ahead == 0)
+	{
+		int took = take_reliable(peer, packet, length, now);
+
+		if (took != 1)
+			return;
+		/* (and the early ones that follow it) */
+		do
+		{
+			taken = 0;
+			for (index = 0; index < EARLY_PACKETS && peer->state != PEER_FREE; index++)
+			{
+				struct early *early = &peer->early[index];
+
+				if (early->used && early->sequence == peer->in_sequence)
+				{
+					early->used = 0;
+					took = take_reliable(peer, early->packet, early->length, now);
+					if (took == 2)
+						return;
+					if (!took)
+						break;
+					taken = 1;
+				}
+			}
+		} while (taken);
+		/* (any left behind the expected one now: already taken) */
+		for (index = 0; index < EARLY_PACKETS; index++)
+		{
+			if (peer->early[index].used && ((peer->early[index].sequence - peer->in_sequence) & 0xffff) >= EARLY_WINDOW)
+				peer->early[index].used = 0;
+		}
+		send_control(peer, TYPE_ACK);
+		return;
+	}
+	if (ahead < EARLY_WINDOW && length <= (int)sizeof(peer->early[0].packet))
+	{
+		unsigned char payload[CE_PACKET_SIZE];
+		int free_slot = -1;
+
+		/* (only one that opens with the connection's key: junk keeps no
+		place and asks for nothing) */
+		if (ce_open(peer->key, packet + 7, length - 7, payload, sizeof(payload)) < 0)
+			return;
+		peer->heard_time = now;
+
+		for (index = 0; index < EARLY_PACKETS; index++)
+		{
+			if (peer->early[index].used && peer->early[index].sequence == sequence)
+				break;
+			if (!peer->early[index].used && free_slot < 0)
+				free_slot = index;
+		}
+		if (index == EARLY_PACKETS && free_slot >= 0)
+		{
+			struct early *early = &peer->early[free_slot];
+
+			early->used = 1;
+			early->sequence = sequence;
+			early->length = length;
+			memcpy(early->packet, packet, (size_t)length);
+		}
+		if (peer->resend_sequence != peer->in_sequence || !peer->resend_time ||
+			now - peer->resend_time >= RESEND_ASK_MILLISECONDS)
+		{
+			peer->resend_sequence = peer->in_sequence;
+			peer->resend_time = now ? now : 1;
+			send_control(peer, TYPE_RESEND);
+		}
+		return;
+	}
+	/* (one already had: acknowledged again; one far ahead: the client
+	sends it again) */
 	send_control(peer, TYPE_ACK);
 }
+
+
 
 /* ---------- public code */
 
@@ -1068,18 +1125,7 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 		{
 			peer = find_peer(from);
 			if (peer)
-			{
-				unsigned char payload[CE_PACKET_SIZE];
-				int payload_length;
-
-				peer->heard_time = now_milliseconds;
-				if (peer->state == PEER_ACCEPTED)
-				{
-					payload_length = ce_open(peer->key, packet + 2, length - 2, payload, sizeof(payload));
-					if (payload_length > 0)
-						peer->updates += read_updates(peer, payload, payload_length);
-				}
-			}
+				unreliable_payload(peer, packet + 2, length - 2, now_milliseconds);
 			return peer != NULL;
 		}
 		if (packet[2] == TYPE_CLIENT_CHALLENGE)
@@ -1091,7 +1137,10 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 		if (!peer)
 			return packet[2] == TYPE_DATA || packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_ACK ||
 				packet[2] == TYPE_CLOSED;
-		peer->heard_time = now_milliseconds;
+		/* (heard from only by a packet that opens with the connection's
+		key, or the right answer to our challenge: acknowledgements, resend
+		asks and closes are unsealed, and anyone who knows a player's address
+		can send them, or junk) */
 		switch (packet[2])
 		{
 		case TYPE_CLIENT_RESPONSE:
@@ -1103,10 +1152,25 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 			break;
 		case TYPE_ACK:
 			if (length >= 5)
-				acknowledged(peer, read_u16(packet + 3));
+				acknowledged(peer, ce_read_u16(packet + 3), now_milliseconds);
+			break;
+		case TYPE_RESEND:
+			/* (the client asks for one of ours again: the one it names,
+			at once) */
+			if (length >= 5)
+				resend(peer, ce_read_u16(packet + 3), now_milliseconds);
 			break;
 		case TYPE_CLOSED:
-			forget(peer);
+			/* (still in the handshake: gone. Connected, a close is unsealed:
+			it goes once nothing sealed has followed it for a while) */
+			if (peer->state == PEER_CHALLENGED)
+				forget(peer);
+			else if (!peer->closing)
+			{
+				peer->closing = 1;
+				peer->closing_time = now_milliseconds;
+				peer->closing_heard = peer->heard_time;
+			}
 			break;
 		}
 		return 1;
@@ -1115,19 +1179,21 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 	peer = find_peer(from);
 	if (peer)
 	{
-		unsigned char payload[CE_PACKET_SIZE];
-		int payload_length;
-
-		peer->heard_time = now_milliseconds;
-		if (peer->state == PEER_ACCEPTED)
-		{
-			payload_length = ce_open(peer->key, packet, length, payload, sizeof(payload));
-			if (payload_length > 0)
-				peer->updates += read_updates(peer, payload, payload_length);
-		}
+		unreliable_payload(peer, packet, length, now_milliseconds);
 		return 1;
 	}
 	return 0;
+}
+
+/* how long a connection is kept without a word from it (a packet that
+opens with its key): in the game and loading, with its settings
+acknowledged, LOADING_IDLE_MILLISECONDS; taken into the game, its settings
+not acknowledged, UNACKNOWLEDGED_IDLE_MILLISECONDS; else IDLE_MILLISECONDS */
+static unsigned int idle_limit(const struct peer *peer)
+{
+	if (peer->state == PEER_ACCEPTED && !peer->loaded)
+		return peer->settings_acknowledged ? LOADING_IDLE_MILLISECONDS : UNACKNOWLEDGED_IDLE_MILLISECONDS;
+	return IDLE_MILLISECONDS;
 }
 
 static void ce_transport_update_locked(unsigned int now_milliseconds)
@@ -1140,9 +1206,19 @@ static void ce_transport_update_locked(unsigned int now_milliseconds)
 
 		if (peer->state == PEER_FREE)
 			continue;
-		if (now_milliseconds - peer->heard_time > IDLE_MILLISECONDS ||
-			(peer->state == PEER_REFUSED && (all_acknowledged(peer) ||
-			now_milliseconds - peer->refused_time > REFUSED_MILLISECONDS)))
+		/* (a close: something sealed since takes it back; nothing, and it
+		goes) */
+		if (peer->closing && peer->heard_time != peer->closing_heard)
+			peer->closing = 0;
+		if (peer->closing && now_milliseconds - peer->closing_time >= CLOSE_MILLISECONDS)
+		{
+			forget(peer);
+			continue;
+		}
+		if (now_milliseconds - peer->heard_time > idle_limit(peer) ||
+			(peer->state == PEER_REFUSED && !peer->held && (all_acknowledged(peer) ||
+			now_milliseconds - peer->refused_time > REFUSED_MILLISECONDS)) ||
+			(peer->state == PEER_REFUSED && peer->held && now_milliseconds - peer->refused_time > HOLD_UP_MILLISECONDS))
 		{
 			send_control(peer, TYPE_CLOSED);
 			forget(peer);
@@ -1163,6 +1239,7 @@ static void ce_transport_update_locked(unsigned int now_milliseconds)
 			if (outgoing->used && now_milliseconds - outgoing->sent_time >= RESEND_MILLISECONDS)
 			{
 				outgoing->sent_time = now_milliseconds;
+				outgoing->resent = 1;
 				send_raw(peer, outgoing->packet, outgoing->length);
 			}
 		}
@@ -1183,21 +1260,28 @@ static void ce_transport_stop_locked(void)
 	}
 }
 
-static int ce_transport_peer_count_locked(void)
-{
-	int index, count = 0;
-
-	for (index = 0; index < CE_MAXIMUM_PEERS; index++)
-		count += transport.peers[index].state != PEER_FREE;
-	return count;
-}
-
 /* ---------- the locked entries */
 
 void ce_transport_set_game(const char *name, const char *map, int maximum_players)
 {
 	pthread_mutex_lock(&transport_mutex);
 	ce_transport_set_game_locked(name, map, maximum_players);
+	pthread_mutex_unlock(&transport_mutex);
+}
+
+void ce_transport_set_hold_up(int hold_up, const unsigned long *returning_addresses, int count)
+{
+	int index;
+
+	if (count < 0 || !returning_addresses)
+		count = 0;
+	if (count > CE_MAXIMUM_PEERS)
+		count = CE_MAXIMUM_PEERS;
+	pthread_mutex_lock(&transport_mutex);
+	transport.hold_up = hold_up ? 1 : 0;
+	for (index = 0; index < count; index++)
+		transport.returning[index] = (unsigned int)returning_addresses[index];
+	transport.returning_count = count;
 	pthread_mutex_unlock(&transport_mutex);
 }
 
@@ -1233,16 +1317,6 @@ void ce_transport_stop(void)
 	pthread_mutex_unlock(&transport_mutex);
 }
 
-int ce_transport_peer_count(void)
-{
-	int result;
-
-	pthread_mutex_lock(&transport_mutex);
-	result = ce_transport_peer_count_locked();
-	pthread_mutex_unlock(&transport_mutex);
-	return result;
-}
-
 int ce_transport_next_event(struct ce_event *event)
 {
 	int found = 0;
@@ -1275,9 +1349,15 @@ int ce_transport_accept(int peer, const unsigned char *payload, int length)
 	accepted = game_peer(peer);
 	if (accepted && accepted->awaiting)
 	{
+		unsigned int sequence = accepted->out_sequence;
+
 		accepted->awaiting = 0;
 		accepted->state = PEER_ACCEPTED;
-		send_payload(accepted, payload, length, transport.now);
+		if (send_payload(accepted, payload, length, transport.now))
+		{
+			accepted->accept_sequence = sequence;
+			accepted->accept_waiting = 1;
+		}
 		say("ce: a Custom Edition player was taken into the game%s", "");
 		taken = 1;
 	}
@@ -1307,6 +1387,20 @@ void ce_transport_refuse(int peer, int reason)
 	{
 		refused->awaiting = 0;
 		refuse(refused, reason, transport.now);
+	}
+	pthread_mutex_unlock(&transport_mutex);
+}
+
+void ce_transport_hold_up(int peer)
+{
+	struct peer *held;
+
+	pthread_mutex_lock(&transport_mutex);
+	held = game_peer(peer);
+	if (held && held->awaiting)
+	{
+		held->awaiting = 0;
+		hold_up(held, transport.now);
 	}
 	pthread_mutex_unlock(&transport_mutex);
 }
@@ -1396,6 +1490,38 @@ int ce_transport_next_update(int peer, struct ce_client_update *update)
 	}
 	pthread_mutex_unlock(&transport_mutex);
 	return found;
+}
+
+int ce_transport_ping(int peer)
+{
+	struct peer *source;
+	int ping = -1;
+
+	pthread_mutex_lock(&transport_mutex);
+	source = game_peer(peer);
+	if (source && source->state == PEER_ACCEPTED)
+		ping = source->round_trip;
+	pthread_mutex_unlock(&transport_mutex);
+	return ping;
+}
+
+void ce_transport_set_pings(int peer, const struct ce_ping *pings, int count)
+{
+	struct peer *source;
+
+	if (count < 0)
+		count = 0;
+	if (count > CE_PING_ENTRIES)
+		count = CE_PING_ENTRIES;
+	pthread_mutex_lock(&transport_mutex);
+	source = game_peer(peer);
+	if (source && source->state == PEER_ACCEPTED)
+	{
+		if (count)
+			memcpy(source->pings, pings, sizeof(*pings) * (size_t)count);
+		source->ping_count = count;
+	}
+	pthread_mutex_unlock(&transport_mutex);
 }
 
 int ce_transport_pending_updates(int peer)
