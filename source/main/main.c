@@ -412,7 +412,7 @@ symbols in this file:
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
 #endif
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 #include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
 #define MAIN_CE_SESSION_ACTIVE() ce_session_active()
 #else
@@ -4778,7 +4778,7 @@ void main_loop(
 			/* port: a Custom Edition server's game (ce_session.c, off unless
 			network.ce_servers): its own connection, pumped here; the game's
 			own network client sits it out (it would take the connection back) */
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 			ce_session_update();
 #endif
 			connection = main_globals.connection;

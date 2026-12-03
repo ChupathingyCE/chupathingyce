@@ -4597,7 +4597,7 @@ void network_distributed_tick(
 
 	/* port: a Custom Edition server's game (ce_session.c): its host speaks
 	Custom Edition's wire, not ours; none of our own netcode's sends */
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 	if (ce_session_active())
 		return;
 #endif
