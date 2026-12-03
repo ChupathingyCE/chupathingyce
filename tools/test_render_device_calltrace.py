@@ -19,6 +19,10 @@ render states at the end.
     python3 tools/test_render_device_calltrace.py [file ...] [--base <revision>] [--build build/macos]
     python3 tools/test_render_device_calltrace.py --self-test
 
+Run for every file, it also sums the layouts each moved file made (and
+their elements) against the room the transitional backend has for them,
+since every moved file shares one pool.
+
 --self-test proves the gate fails when it should: each of a few one-line
 changes to a moved file or to the backend (a state written to the wrong
 slot, an unlock dropped, a lock flag changed, a field written wrong, the
@@ -35,6 +39,7 @@ tests in CI, against the 32-bit Linux build).
 import argparse
 import difflib
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -51,7 +56,7 @@ BACKEND_SOURCE = "source/rasterizer/render_device_d3d8.c"
 LIBRARY = {"memset", "memcpy", "memmove", "exit", "printf", "vprintf", "fflush", "mmap", "pow",
            "floor", "ceil", "fabs", "sqrt", "fmod", "floorf", "ceilf", "fabsf", "sqrtf", "fmodf",
            "__stack_chk_fail", "__stack_chk_guard", "__stack_chk_fail_local", "trace", "trace_map", "trace_pow",
-           "trace_cos", "trace_sin"}
+           "trace_cos", "trace_sin", "trace_note"}
 
 # (a release build's link-time optimization and profiles: the objects here
 # are ordinary ones, read by nm)
@@ -182,8 +187,10 @@ def build_and_run(tree, name, version, source, work, common, include=None):
     run(["clang", *tree.target, "-w", "-c", str(work / f"{version}-stubs.c"), "-o", str(work / f"{version}-stubs.o")])
     run(["clang", *tree.link[:len(tree.target)], *map(str, objects), str(work / f"{version}-stubs.o"),
          "-o", str(work / version), *tree.link[len(tree.target):]])
-    text = run([str(work / version)], timeout=120).stdout
+    process = run([str(work / version)], timeout=120)
+    text = process.stdout
     (work / f"{version}.txt").write_text(text)
+    (work / f"{version}.notes").write_text(process.stderr)
     return text
 
 
@@ -230,6 +237,40 @@ def trace(tree, name, base=None):
     if stubs:
         print(f"{name}: the trace reached {stubs} stub(s): the driver needs a stand-in")
     return False
+
+
+# the moved files with no driver (moved before the call trace was): the
+# layouts and elements each makes, counted by hand
+UNTRACED_LAYOUTS = {"source/rasterizer/xbox/rasterizer_xbox_text.c": (1, 3)}
+
+
+def layout_room(tree, names):
+    """every moved file's layouts and their elements, as its driver made
+    them (each file makes its own once, and the driver runs all its paths),
+    summed against the transitional backend's room for them: all moved files
+    share one pool"""
+    header = (ROOT / BACKEND).read_text()
+    room = {kind: int(re.search(rf"#define {macro} (\d+)", header).group(1))
+            for kind, macro in (("layouts", "RD_D3D8_LAYOUTS"), ("elements", "RD_D3D8_LAYOUT_ELEMENTS"))}
+    used = {"layouts": 0, "elements": 0}
+    moved = run(["git", "grep", "-l", '#include "rasterizer/render_device_d3d8.h"', "--", "source", "port"]).stdout.split()
+    uncounted = [path for path in moved if not path.endswith(("render_device_d3d8.c", "render_device_d3d8.h"))
+                 and Path(path).stem not in names and path not in UNTRACED_LAYOUTS]
+    if uncounted:
+        print(f"layouts: moved files with no driver and no count: {uncounted} (give each a driver)")
+        return False
+    for layouts, elements in UNTRACED_LAYOUTS.values():
+        used["layouts"] += layouts
+        used["elements"] += elements
+    for name in names:
+        notes = (ROOT / tree.build / "calltrace" / name / "new.notes").read_text()
+        found = re.search(r"layouts (\d+) elements (\d+)", notes)
+        used["layouts"] += int(found.group(1))
+        used["elements"] += int(found.group(2))
+    fits = all(used[kind] <= room[kind] for kind in room)
+    print(f"layouts: the moved files make {used['layouts']} of {room['layouts']}, with "
+          f"{used['elements']} of {room['elements']} elements{'' if fits else ': PAST THE ROOM'}")
+    return fits
 
 
 def self_test(tree):
@@ -289,6 +330,7 @@ def tree_or_fail():
 def test_calltrace():
     tree = tree_or_fail()
     assert all([trace(tree, name) for name in drivers()])
+    assert layout_room(tree, drivers())
 
 
 def test_self_test():
@@ -309,6 +351,8 @@ def main():
     if arguments.self_test:
         sys.exit(0 if self_test(tree) else 1)
     results = [trace(tree, name, arguments.base) for name in (arguments.files or drivers())]
+    if not arguments.files:
+        results.append(layout_room(tree, drivers()))
     sys.exit(0 if all(results) else 1)
 
 

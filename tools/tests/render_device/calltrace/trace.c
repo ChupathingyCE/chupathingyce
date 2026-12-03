@@ -21,6 +21,17 @@ void trace(char const *format, ...)
 	fflush(stdout);
 }
 
+/* a note outside the trace (stderr): what the harness checks across files,
+such as the layouts each moved file makes */
+void trace_note(char const *format, ...)
+{
+	va_list arguments;
+
+	va_start(arguments, format);
+	vfprintf(stderr, format, arguments);
+	va_end(arguments);
+}
+
 /* memory at a fixed host address (inside the Xbox address window, so that
 xbox_address takes what the stand-ins make) */
 void *trace_map(unsigned long long at, unsigned long bytes)

@@ -11,9 +11,10 @@ builds of a file give the same lines for the same calls.
 
 #include "cseries.h"
 #include "rasterizer/rasterizer.h"
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 
 void trace(char const *format, ...);
+void trace_note(char const *format, ...);
 void *trace_map(unsigned long long at, unsigned long bytes);
 
 /* ---------- the block resources and their memory are made in */
@@ -330,10 +331,14 @@ long __stdcall D3DDevice_GetVisibilityTestResult(unsigned long index, unsigned i
 	return d3d8_log_fail_read ? D3D8_LOG_FAILED : S_OK;
 }
 
-/* the simple render states' values at the end */
+/* the simple render states' values at the end; and, outside the trace, the
+layouts the file made (the harness sums every moved file's against the
+backend's room) */
 void d3d8_log_end(void)
 {
 	int state;
+
+	trace_note("layouts %u elements %u\n", (unsigned)rd_d3d8.layout_count, (unsigned)rd_d3d8.element_count);
 
 	trace("render states:");
 	for (state = 0; state < D3DRS_MAX; state++)
