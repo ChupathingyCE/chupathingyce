@@ -131,6 +131,13 @@ void lua_log_error(lua_State *state, char const *where);
 /* a line in the console (and debug.txt), white unless given a color */
 void lua_console_line(real_argb_color const *color, char const *text);
 
+/* the Xbox path (d:\...) of relative in the script's own data folder for
+Chimera's file functions, data\<script type>\<script's name without its
+.lua>\ under its root (lua_filesystem.cpp's), the folder made if it is not
+there; "" or "." is the folder itself. FALSE for a path that would leave
+it (an absolute path, a drive, any "..") */
+boolean lua_script_data_path(lua_State *state, char const *relative, char *path, size_t size);
+
 /* TRUE while a script's execute_script compiles and runs its expression:
 the functions only it may name are found then (lua_scripting_hs_function_find) */
 extern boolean lua_execute_script_running;
@@ -145,6 +152,8 @@ void lua_chimera_api_register(lua_State *state);
 /* the variables that change (map, local_player_index, server_type,
 gametype), refreshed before map load and each pretick */
 void lua_chimera_api_refresh(lua_State *state);
+/* a map was loaded: map_is_protected is found anew for it */
+void lua_chimera_api_map_changed(void);
 /* runs a script's chunk: the API's version check; FALSE (logged) when it
 failed */
 boolean lua_chimera_api_run(struct lua_script *script, char const *chunk, unsigned int size);
@@ -152,6 +161,9 @@ boolean lua_chimera_api_run(struct lua_script *script, char const *chunk, unsign
 void lua_chimera_api_call(enum lua_callback callback);
 /* the "command" and "rcon message" callbacks: FALSE when one blocked it */
 boolean lua_chimera_api_call_allow(enum lua_callback callback, char const *text);
+/* the "precamera" callback: the camera (the view's position, its field of
+view in radians, its forward and up), changed as the scripts give it back */
+void lua_chimera_api_precamera(float position[3], float *field_of_view, float forward[3], float up[3]);
 /* every script's timers whose time has come are called (Chimera checks
 them at each tick and each frame) */
 void lua_chimera_api_timers(void);

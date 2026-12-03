@@ -9,14 +9,17 @@ that a script behaves as it does under Chimera.
 Adapted from Chimera (github.com/SnowyMouse/chimera, by Snowy Mouse, its
 current developers Aerocatia and Cambidd, and its contributors), its
 src/chimera/lua: lua_callback.cpp (set_callback, the callbacks and their
-priorities, the command callback's block), lua_game.cpp (console_out,
+priorities, the command and rcon message callbacks' block, the precamera
+callback's camera, by JerryBrick), lua_game.cpp (console_out,
 execute_script, get_tag, get_object, get_player, get_dynamic_player,
 spawn_object, delete_object, ticks, tick_rate, get_global, set_global,
 set_timer, stop_timer, and the timers' checks from lua_callback.cpp and
 lua_script.cpp), lua_io.cpp (read_* and write_*,
 read_bit, write_bit, read_string8, write_string8), lua_script.cpp (running
-a script and its version check) and lua_variables.cpp (the script's
-variables), each GPL-3.0-only. Rewritten in C for this game: memory goes
+a script and its version check), lua_variables.cpp (the script's
+variables, by JerryBrick), lua_filesystem.cpp (the file functions, by
+JerryBrick, MangoFizz and Aerocatia) and src/chimera/halo_data/map.cpp
+(map_is_protected, by Snowy Mouse (as Kavawuvi) and JerryBrick), each GPL-3.0-only. Rewritten in C for this game: memory goes
 through Twiddlings (lua_twiddlings.c), never to an address as given, and
 what the game does not do yet is logged once and answered with nil.
 
@@ -44,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "lua_twiddlings.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -67,9 +71,30 @@ fast timer thousands, which are let go */
 /* Chimera's timers' arguments as they were before its API 2.03: text */
 #define LUA_TIMER_TYPED_ARGUMENTS_VERSION 2.03
 
+/* the largest file read_file reads, and the most a script's data folder
+holds (write_file) */
+#define LUA_MAXIMUM_READ_FILE (16u * 1024u * 1024u)
+#define LUA_MAXIMUM_DATA_FOLDER (64u * 1024u * 1024u)
+/* ... how deep its folders go, and how many files and folders it holds */
+#define LUA_MAXIMUM_DATA_DEPTH 16
+#define LUA_MAXIMUM_DATA_ENTRIES 10000
+/* Halo PC's scenario: its structure BSPs block, and each one's BSP tag's
+handle (map.cpp) */
+#define LUA_SCENARIO_BSPS_OFFSET 0x5A4
+#define LUA_SCENARIO_BSP_SIZE 0x20
+#define LUA_SCENARIO_BSP_TAG_INDEX_OFFSET 0x1C
+#define LUA_MAXIMUM_SCENARIO_BSPS 32
+
 /* ---------- globals */
 
 extern struct game_variant game_variant_global;
+
+/* map_is_protected, found once a map (lua_chimera_api_map_changed) */
+static struct
+{
+	boolean known;
+	boolean protected_map;
+} lua_map_protection;
 
 /* the callbacks' names, as set_callback takes them (an underscore is a
 space: "map_load" is "map load") */
@@ -89,10 +114,13 @@ static char const *const lua_callback_names[number_of_lua_callbacks] =
 	"unload",
 };
 
-/* the ones the game calls; the rest are taken and logged once */
+/* the ones the game calls. The rest (map preload, spawn, prespawn) are
+taken and logged once: Chimera takes them too and never calls them
+(lua_callback.cpp's setup_callbacks), so a script waits on them in vain
+there as well */
 static boolean const lua_callback_called[number_of_lua_callbacks] =
 {
-	TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE,
+	TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE,
 };
 
 /* ---------- private code */
@@ -206,7 +234,8 @@ static int lua_set_callback(
 		char key[96];
 
 		snprintf(key, sizeof(key), "callback %s", lua_callback_names[callback]);
-		lua_log_once(key, "%s: the \"%s\" callback is not called yet", script->name, lua_callback_names[callback]);
+		lua_log_once(key, "%s: the \"%s\" callback is never called (nor by Chimera)", script->name,
+			lua_callback_names[callback]);
 	}
 	csstrncpy(script->callbacks[callback].function, function_name, LUA_FUNCTION_NAME_LENGTH - 1);
 	script->callbacks[callback].function[LUA_FUNCTION_NAME_LENGTH - 1] = 0;
@@ -1057,6 +1086,478 @@ static void lua_register_memory(
 	lua_register(state, "write_string", lua_write_string8);
 }
 
+/* ---------- map_is_protected (map.cpp) */
+
+/* the tag groups a Custom Edition map's tags may be of, unprotected: every
+one Halo PC's tools build but the parents (item, model, object, shader,
+unit), which no tag is of */
+static unsigned long const lua_map_groups[] =
+{
+	'actr', 'actv', 'ant!', 'antr', 'bipd', 'bitm', 'boom', 'cdmg', 'coll', 'colo', 'cont', 'ctrl', 'deca', 'DeLa',
+	'devc', 'devi', 'dobc', 'effe', 'eqip', 'flag', 'fog ', 'font', 'foot', 'garb', 'glw!', 'grhi', 'hmt ', 'hud#',
+	'hudg', 'itmc', 'jpt!', 'lens', 'elec', 'lifi', 'ligh', 'lsnd', 'mach', 'matg', 'metr', 'mgs2', 'mod2', 'mply',
+	'ngpr', 'part', 'pctl', 'phys', 'plac', 'pphy', 'proj', 'rain', 'sbsp', 'scen', 'scex', 'schi', 'scnr', 'senv',
+	'sgla', 'sky ', 'smet', 'snd!', 'snde', 'soso', 'sotr', 'Soul', 'spla', 'ssce', 'str#', 'swat', 'tagc', 'trak',
+	'udlg', 'unhi', 'ustr', 'vcky', 'vehi', 'weap', 'wind', 'wphi',
+};
+
+struct lua_tag_name
+{
+	unsigned long group;
+	char const *path;
+};
+
+static int lua_compare_tag_names(
+	void const *a,
+	void const *b)
+{
+	struct lua_tag_name const *first = (struct lua_tag_name const *)a;
+	struct lua_tag_name const *second = (struct lua_tag_name const *)b;
+
+	if (first->group != second->group)
+		return first->group < second->group ? -1 : 1;
+	return strcmp(first->path, second->path);
+}
+
+/* whether the loaded map's tags were hidden from tools, as map protectors
+do: a tag of no group a map is built with, a path that is empty, out of the
+tag data or the same as another tag's of its group, a scenario that is not
+one, or a BSP the scenario does not name. Chimera compares each path with
+every other; sorted here, the same answer */
+static boolean lua_map_is_protected(
+	void)
+{
+	unsigned int count, index;
+	long scenario_tag_index;
+	unsigned long group;
+	unsigned int data, scenario_data = 0, bsp_count = 0, bsp_block = 0;
+	char const *path;
+	struct lua_tag_name *names;
+	boolean protected_map = FALSE;
+
+	if (!twiddlings_tag_index_count(&count, &scenario_tag_index))
+		return FALSE;
+	if (!twiddlings_tag_entry((unsigned int)scenario_tag_index & 0xFFFF, &group, &scenario_data, &path) ||
+		group != 'scnr')
+	{
+		return TRUE;
+	}
+	twiddlings_tag_data_read(scenario_data + LUA_SCENARIO_BSPS_OFFSET, &bsp_count, sizeof(bsp_count));
+	twiddlings_tag_data_read(scenario_data + LUA_SCENARIO_BSPS_OFFSET + 4, &bsp_block, sizeof(bsp_block));
+	/* (no more than a scenario holds) */
+	if (bsp_count > LUA_MAXIMUM_SCENARIO_BSPS)
+		return TRUE;
+	names = (struct lua_tag_name *)malloc((size_t)(count ? count : 1) * sizeof(*names));
+	if (!names)
+		return FALSE;
+	for (index = 0; index < count && !protected_map; index++)
+	{
+		short group_index;
+
+		if (!twiddlings_tag_entry(index, &group, &data, &path) || !path || !path[0])
+		{
+			protected_map = TRUE;
+			break;
+		}
+		if (group == 'sbsp')
+		{
+			unsigned int bsp;
+			boolean named = FALSE;
+
+			for (bsp = 0; bsp < bsp_count && !named; bsp++)
+			{
+				unsigned short bsp_tag_index = 0xFFFF;
+
+				twiddlings_tag_data_read(bsp_block + bsp * LUA_SCENARIO_BSP_SIZE + LUA_SCENARIO_BSP_TAG_INDEX_OFFSET,
+					&bsp_tag_index, sizeof(bsp_tag_index));
+				named = bsp_tag_index == index;
+			}
+			if (!named)
+			{
+				protected_map = TRUE;
+				break;
+			}
+		}
+		names[index].group = group;
+		names[index].path = path;
+		/* (Invader's stand-ins for tags left out: no data, any group) */
+		if (data == 0xFFFFFFFFu && group != 'sbsp')
+		{
+			names[index].group = 0;
+			continue;
+		}
+		for (group_index = 0; group_index < (short)NUMBEROF(lua_map_groups); group_index++)
+		{
+			if (group == lua_map_groups[group_index])
+				break;
+		}
+		if (group_index == (short)NUMBEROF(lua_map_groups))
+			protected_map = TRUE;
+	}
+	if (!protected_map)
+	{
+		qsort(names, count, sizeof(*names), lua_compare_tag_names);
+		for (index = 1; index < count && !protected_map; index++)
+		{
+			protected_map = names[index].group && names[index].group == names[index - 1].group &&
+				!strcmp(names[index].path, names[index - 1].path);
+		}
+	}
+	free(names);
+	return protected_map;
+}
+
+/* ---------- files (lua_filesystem.cpp): in the script's own data folder
+alone (lua_script_data_path) */
+
+/* the argument's path in the script's data folder, or a Lua error for one
+outside it, as Chimera gives */
+static void lua_file_path(
+	lua_State *state,
+	char const *function,
+	int arguments,
+	int minimum,
+	int maximum,
+	char *path,
+	size_t size)
+{
+	char const *relative;
+
+	if (arguments < minimum || arguments > maximum)
+	{
+		luaL_error(state, "wrong number of arguments in %s", function);
+		return;
+	}
+	relative = luaL_checkstring(state, 1);
+	if (!lua_script_data_path(state, relative, path, size))
+	{
+		char key[LUA_PATH_LENGTH + 32];
+
+		snprintf(key, sizeof(key), "%s %s", function, relative);
+		lua_log_once(key, "%s: %s: %s is outside the script's data folder, or a name Windows can't have: refused",
+			lua_script_from_state(state)->name, function, relative);
+		luaL_error(state, "%s: the path is outside the script's data folder, or a name Windows can't have",
+			function);
+	}
+}
+
+/* (port/linux/src: posix.h, and the game's path's host path) */
+int posix_is_link(const char *path);
+void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+
+/* whether an Xbox path is a link (to anywhere): never followed into */
+static boolean lua_path_is_link(
+	char const *path)
+{
+	char host_path[1024];
+
+	platform_translate_path(path, host_path, sizeof(host_path));
+	return posix_is_link(host_path) ? TRUE : FALSE;
+}
+
+/* 0: nothing there; 1: a file; 2: a folder; 3: a link (left alone) */
+static int lua_path_kind(
+	char const *path)
+{
+	DWORD attributes = GetFileAttributesA(path);
+
+	if (attributes != (DWORD)-1 && lua_path_is_link(path))
+		return 3;
+	if (attributes == (DWORD)-1)
+		return 0;
+	return (attributes & FILE_ATTRIBUTE_DIRECTORY) ? 2 : 1;
+}
+
+/* a folder and everything in it */
+static boolean lua_remove_folder(
+	char const *path,
+	int depth)
+{
+	WIN32_FIND_DATAA data;
+	char pattern[LUA_PATH_LENGTH * 2 + 8];
+	HANDLE find;
+	boolean removed = TRUE;
+
+	if (depth > 32)
+		return FALSE;
+	snprintf(pattern, sizeof(pattern), "%s\\*", path);
+	find = FindFirstFileA(pattern, &data);
+	if (find != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			char inside[LUA_PATH_LENGTH * 2 + 8];
+
+			if (!strcmp(data.cFileName, ".") || !strcmp(data.cFileName, ".."))
+				continue;
+			snprintf(inside, sizeof(inside), "%s\\%s", path, data.cFileName);
+			/* (a link, the link alone: what it leads to is left) */
+			if (lua_path_is_link(inside))
+				removed = DeleteFileA(inside) && removed;
+			else if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+				removed = lua_remove_folder(inside, depth + 1) && removed;
+			else
+				removed = DeleteFileA(inside) && removed;
+		} while (FindNextFileA(find, &data));
+		CloseHandle(find);
+	}
+	return RemoveDirectoryA(path) && removed;
+}
+
+/* the bytes of the files in a folder and those in it (links not
+followed), stopping once past limit; a folder deeper than
+LUA_MAXIMUM_DATA_DEPTH, or more than LUA_MAXIMUM_DATA_ENTRIES files and
+folders, counts as past it */
+static unsigned long long lua_folder_bytes(
+	char const *path,
+	int depth,
+	unsigned long long limit,
+	long *entries)
+{
+	WIN32_FIND_DATAA data;
+	char pattern[LUA_PATH_LENGTH * 2 + 8];
+	HANDLE find;
+	unsigned long long total = 0;
+
+	if (depth > LUA_MAXIMUM_DATA_DEPTH)
+		return limit + 1;
+	snprintf(pattern, sizeof(pattern), "%s\\*", path);
+	find = FindFirstFileA(pattern, &data);
+	if (find == INVALID_HANDLE_VALUE)
+		return 0;
+	do
+	{
+		char inside[LUA_PATH_LENGTH * 2 + 8];
+
+		if (!strcmp(data.cFileName, ".") || !strcmp(data.cFileName, ".."))
+			continue;
+		if (++*entries > LUA_MAXIMUM_DATA_ENTRIES)
+		{
+			total = limit + 1;
+			break;
+		}
+		snprintf(inside, sizeof(inside), "%s\\%s", path, data.cFileName);
+		if (lua_path_is_link(inside))
+			continue;
+		if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			total += lua_folder_bytes(inside, depth + 1, limit, entries);
+		else
+			total += ((unsigned long long)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+	} while (total <= limit && FindNextFileA(find, &data));
+	CloseHandle(find);
+	return total;
+}
+
+/* whether a file of length more bytes would put the script's data folder
+past what it may hold */
+static boolean lua_file_data_full(
+	lua_State *state,
+	size_t length)
+{
+	char folder[LUA_PATH_LENGTH * 2];
+	long entries = 0;
+
+	return !lua_script_data_path(state, "", folder, sizeof(folder)) ||
+		lua_folder_bytes(folder, 0, LUA_MAXIMUM_DATA_FOLDER, &entries) + length > LUA_MAXIMUM_DATA_FOLDER;
+}
+
+/* create_directory(path): it and the folders above it */
+static int lua_create_directory(
+	lua_State *state)
+{
+	char path[LUA_PATH_LENGTH * 2];
+	size_t index;
+
+	lua_file_path(state, "create_directory", lua_gettop(state), 1, 1, path, sizeof(path));
+	if (lua_file_data_full(state, 0))
+	{
+		lua_pushboolean(state, 0);
+		return 1;
+	}
+	for (index = 0; path[index]; index++)
+	{
+		if (path[index] == '\\' && index > 3)
+		{
+			path[index] = 0;
+			CreateDirectoryA(path, NULL);
+			path[index] = '\\';
+		}
+	}
+	lua_pushboolean(state, CreateDirectoryA(path, NULL) ? 1 : 0);
+	return 1;
+}
+
+/* remove_directory(path): it and all in it; false for none */
+static int lua_remove_directory(
+	lua_State *state)
+{
+	char path[LUA_PATH_LENGTH * 2];
+
+	lua_file_path(state, "remove_directory", lua_gettop(state), 1, 1, path, sizeof(path));
+	lua_pushboolean(state, lua_path_kind(path) == 2 && lua_remove_folder(path, 0));
+	return 1;
+}
+
+/* list_directory(path): its files' and folders' names (a folder's ending
+in \), or false for no folder */
+static int lua_list_directory(
+	lua_State *state)
+{
+	char path[LUA_PATH_LENGTH * 2], pattern[LUA_PATH_LENGTH * 2 + 8];
+	WIN32_FIND_DATAA data;
+	HANDLE find;
+	lua_Integer entry = 1;
+
+	lua_file_path(state, "list_directory", lua_gettop(state), 1, 1, path, sizeof(path));
+	if (lua_path_kind(path) != 2)
+	{
+		lua_pushboolean(state, 0);
+		return 1;
+	}
+	lua_newtable(state);
+	snprintf(pattern, sizeof(pattern), "%s\\*", path);
+	find = FindFirstFileA(pattern, &data);
+	if (find == INVALID_HANDLE_VALUE)
+		return 1;
+	do
+	{
+		if (!strcmp(data.cFileName, ".") || !strcmp(data.cFileName, ".."))
+			continue;
+		if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			lua_pushfstring(state, "%s\\", data.cFileName);
+		else
+			lua_pushstring(state, data.cFileName);
+		lua_rawseti(state, -2, entry++);
+	} while (FindNextFileA(find, &data));
+	CloseHandle(find);
+	return 1;
+}
+
+/* directory_exists(path) */
+static int lua_directory_exists(
+	lua_State *state)
+{
+	char path[LUA_PATH_LENGTH * 2];
+
+	lua_file_path(state, "directory_exists", lua_gettop(state), 1, 1, path, sizeof(path));
+	lua_pushboolean(state, lua_path_kind(path) == 2);
+	return 1;
+}
+
+/* write_file(path, text, [append]): whether it was written */
+static int lua_write_file(
+	lua_State *state)
+{
+	char path[LUA_PATH_LENGTH * 2];
+	int arguments = lua_gettop(state);
+	size_t length;
+	char const *text;
+	boolean append;
+	FILE *file;
+	boolean written = FALSE;
+
+	lua_file_path(state, "write_file", arguments, 2, 3, path, sizeof(path));
+	text = luaL_checklstring(state, 2, &length);
+	append = arguments == 3 && lua_isboolean(state, 3) && lua_toboolean(state, 3);
+	/* (no more than LUA_MAXIMUM_DATA_FOLDER in its data folder; and not
+	through a link) */
+	{
+		if (lua_path_kind(path) == 3 || lua_file_data_full(state, length))
+		{
+			char key[LUA_SCRIPT_NAME_LENGTH + 16];
+
+			snprintf(key, sizeof(key), "full %s", lua_script_from_state(state)->name);
+			lua_log_once(key, "%s: write_file: its data folder would hold more than %u MB: not written",
+				lua_script_from_state(state)->name, LUA_MAXIMUM_DATA_FOLDER >> 20);
+			lua_pushboolean(state, 0);
+			return 1;
+		}
+	}
+	/* (the game's fopen takes an Xbox path: port/linux/include/stdio.h) */
+	file = fopen(path, append ? "ab" : "wb");
+	if (file)
+	{
+		written = fwrite(text, 1, length, file) == length;
+		written = fclose(file) == 0 && written;
+	}
+	lua_pushboolean(state, written);
+	return 1;
+}
+
+/* read_file(path): its text (a final line's end left off, as Chimera
+reads it a line at a time), or nil */
+static int lua_read_file(
+	lua_State *state)
+{
+	char path[LUA_PATH_LENGTH * 2];
+	FILE *file;
+	long length;
+	char *buffer;
+
+	lua_file_path(state, "read_file", lua_gettop(state), 1, 1, path, sizeof(path));
+	file = lua_path_kind(path) == 1 ? fopen(path, "rb") : NULL;
+	if (!file)
+	{
+		lua_pushnil(state);
+		return 1;
+	}
+	if (fseek(file, 0, SEEK_END) != 0 || (length = ftell(file)) < 0 ||
+		(unsigned long)length > LUA_MAXIMUM_READ_FILE || fseek(file, 0, SEEK_SET) != 0 ||
+		!(buffer = (char *)malloc((size_t)length + 1)))
+	{
+		fclose(file);
+		lua_pushnil(state);
+		return 1;
+	}
+	if (fread(buffer, 1, (size_t)length, file) != (size_t)length)
+	{
+		free(buffer);
+		fclose(file);
+		lua_pushnil(state);
+		return 1;
+	}
+	fclose(file);
+	/* (Chimera's getline: a \r\n read as text is \n; the last line's end
+	dropped) */
+	{
+		long from, to = 0;
+
+		for (from = 0; from < length; from++)
+		{
+			if (buffer[from] == '\r' && from + 1 < length && buffer[from + 1] == '\n')
+				continue;
+			buffer[to++] = buffer[from];
+		}
+		if (to > 0 && buffer[to - 1] == '\n')
+			to--;
+		lua_pushlstring(state, buffer, (size_t)to);
+	}
+	free(buffer);
+	return 1;
+}
+
+/* delete_file(path): whether a file was there and is gone */
+static int lua_delete_file(
+	lua_State *state)
+{
+	char path[LUA_PATH_LENGTH * 2];
+
+	lua_file_path(state, "delete_file", lua_gettop(state), 1, 1, path, sizeof(path));
+	lua_pushboolean(state, lua_path_kind(path) == 1 && DeleteFileA(path));
+	return 1;
+}
+
+/* file_exists(path): a file (not a folder) */
+static int lua_file_exists(
+	lua_State *state)
+{
+	char path[LUA_PATH_LENGTH * 2];
+
+	lua_file_path(state, "file_exists", lua_gettop(state), 1, 1, path, sizeof(path));
+	lua_pushboolean(state, lua_path_kind(path) == 1);
+	return 1;
+}
+
 /* ---------- public code */
 
 void lua_chimera_api_register(
@@ -1065,8 +1566,6 @@ void lua_chimera_api_register(
 	static char const *const unsupported[] =
 	{
 		"draw_text", "hud_message", "load_ui_widget", "create_font_override", "execute_chimera_command",
-		"create_directory", "remove_directory", "list_directory", "directory_exists",
-		"write_file", "read_file", "delete_file", "file_exists",
 	};
 	short index;
 
@@ -1088,6 +1587,14 @@ void lua_chimera_api_register(
 	lua_register(state, "set_global", lua_set_global);
 	lua_register(state, "set_timer", lua_set_timer);
 	lua_register(state, "stop_timer", lua_stop_timer);
+	lua_register(state, "create_directory", lua_create_directory);
+	lua_register(state, "remove_directory", lua_remove_directory);
+	lua_register(state, "list_directory", lua_list_directory);
+	lua_register(state, "directory_exists", lua_directory_exists);
+	lua_register(state, "write_file", lua_write_file);
+	lua_register(state, "read_file", lua_read_file);
+	lua_register(state, "delete_file", lua_delete_file);
+	lua_register(state, "file_exists", lua_file_exists);
 	lua_register_memory(state);
 	for (index = 0; index < (short)NUMBEROF(unsupported); index++)
 		lua_register_unsupported(state, unsupported[index]);
@@ -1105,6 +1612,7 @@ void lua_chimera_api_refresh(
 	char const *map = "";
 	void const *header = cache_file_loaded_header();
 	boolean engine = game_time_initialized() && game_engine_running();
+	char const *server = "none";
 	char name[0x20 + 1];
 
 	if (game_time_initialized() && local_player_exists(0) && local_player_get_player_index(0) != NONE)
@@ -1127,15 +1635,49 @@ void lua_chimera_api_refresh(
 	lua_pushstring(state, map);
 	lua_setglobal(state, "map");
 
-	lua_pushboolean(state, FALSE);
+	/* (found once a map: lua_chimera_api_map_changed) */
+	if (!lua_map_protection.known && header)
+	{
+		lua_map_protection.known = TRUE;
+		lua_map_protection.protected_map = lua_map_is_protected();
+	}
+	lua_pushboolean(state, header && lua_map_protection.protected_map);
 	lua_setglobal(state, "map_is_protected");
 
-	/* (a game type's game is the player's own here: "local", whose game
-	type Chimera leaves nil; a campaign is "none") */
-	lua_pushstring(state, engine ? "local" : "none");
+	/* (Chimera's: "dedicated" joined to another machine's game, whatever
+	that machine is; "local" for a game of the player's own, hosted or
+	not; "none" with no game type running, a campaign. The game type is
+	nil in a local game, as Chimera leaves it, and nil for one Halo PC has
+	not, Bomb) */
+	if (game_time_initialized() && game_connection() == _game_connection_network_client)
+		server = "dedicated";
+	else if (engine)
+		server = "local";
+	lua_pushstring(state, server);
 	lua_setglobal(state, "server_type");
-	lua_pushnil(state);
+	if (strcmp(server, "local") && engine)
+	{
+		switch (game_variant_global.game_engine_index)
+		{
+		case game_engine_ctf: lua_pushstring(state, "ctf"); break;
+		case game_engine_slayer: lua_pushstring(state, "slayer"); break;
+		case game_engine_king: lua_pushstring(state, "king"); break;
+		case game_engine_oddball: lua_pushstring(state, "oddball"); break;
+		case game_engine_race: lua_pushstring(state, "race"); break;
+		default: lua_pushnil(state); break;
+		}
+	}
+	else
+	{
+		lua_pushnil(state);
+	}
 	lua_setglobal(state, "gametype");
+}
+
+void lua_chimera_api_map_changed(
+	void)
+{
+	lua_map_protection.known = FALSE;
 }
 
 /* (lua_script.cpp's load_lua_script, after the state is made) */
@@ -1252,6 +1794,103 @@ boolean lua_chimera_api_call_allow(
 		}
 	}
 	return allow;
+}
+
+/* (lua_callback.cpp's camera_callback: each script's precamera, at each
+priority, given the camera and giving it back changed, a number at a time;
+the final priority's answer is not taken) */
+void lua_chimera_api_precamera(
+	float position[3],
+	float *field_of_view,
+	float forward[3],
+	float up[3])
+{
+	short priority;
+
+	for (priority = 0; priority < number_of_lua_priorities; priority++)
+	{
+		int index;
+
+		for (index = 0; index < lua_script_count; index++)
+		{
+			struct lua_script *script = &lua_scripts[index];
+			struct lua_script_callback const *entry = &script->callbacks[_lua_callback_precamera];
+			lua_State *state = script->state;
+			float *values[10];
+			char where[LUA_SCRIPT_NAME_LENGTH + 32];
+			short value;
+
+			if (!script->loaded || !entry->function[0] || entry->priority != priority)
+				continue;
+			values[0] = &position[0];
+			values[1] = &position[1];
+			values[2] = &position[2];
+			values[3] = field_of_view;
+			values[4] = &forward[0];
+			values[5] = &forward[1];
+			values[6] = &forward[2];
+			values[7] = &up[0];
+			values[8] = &up[1];
+			values[9] = &up[2];
+			snprintf(where, sizeof(where), "%s (%s)", script->name, lua_callback_names[_lua_callback_precamera]);
+			lua_getglobal(state, entry->function);
+			for (value = 0; value < 10; value++)
+				lua_pushnumber(state, *values[value]);
+			if (lua_pcall_logged(state, 10, 10, where) != LUA_OK)
+				continue;
+			if (priority != _lua_priority_final)
+			{
+				float given[10];
+
+				/* (a number that is not finite is not taken; nor a field of
+				view outside (0, pi), nor a forward or up of no length:
+				they would wreck the view) */
+				for (value = 0; value < 10; value++)
+				{
+					given[value] = *values[value];
+					if (lua_isnumber(state, value - 10))
+					{
+						lua_Number number = lua_tonumber(state, value - 10);
+
+						if (number == number && number < 1.0e30 && number > -1.0e30)
+							given[value] = (float)number;
+					}
+				}
+				if (!(given[3] > 0.f && given[3] < 3.14159265f))
+					given[3] = *values[3];
+				if (given[4] * given[4] + given[5] * given[5] + given[6] * given[6] < 1.0e-12f)
+				{
+					given[4] = *values[4];
+					given[5] = *values[5];
+					given[6] = *values[6];
+				}
+				if (given[7] * given[7] + given[8] * given[8] + given[9] * given[9] < 1.0e-12f)
+				{
+					given[7] = *values[7];
+					given[8] = *values[8];
+					given[9] = *values[9];
+				}
+				/* (nor a forward and up along one line: no view) */
+				{
+					float cross_x = given[5] * given[9] - given[6] * given[8];
+					float cross_y = given[6] * given[7] - given[4] * given[9];
+					float cross_z = given[4] * given[8] - given[5] * given[7];
+					float forward_length = given[4] * given[4] + given[5] * given[5] + given[6] * given[6];
+					float up_length = given[7] * given[7] + given[8] * given[8] + given[9] * given[9];
+
+					if (cross_x * cross_x + cross_y * cross_y + cross_z * cross_z <
+						1.0e-6f * forward_length * up_length)
+					{
+						for (value = 4; value < 10; value++)
+							given[value] = *values[value];
+					}
+				}
+				for (value = 0; value < 10; value++)
+					*values[value] = given[value];
+			}
+			lua_pop(state, 10);
+		}
+	}
 }
 
 /* (lua_callback.cpp's check_timers: real time since the last check, at
