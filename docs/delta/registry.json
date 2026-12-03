@@ -387,6 +387,13 @@
       "status": "proposal",
       "ports_never_send": false,
       "note": "OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released"
+    },
+    {
+      "bit": 29,
+      "name": "signal_v5",
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "join signaling's version 5 spoken by a listed host; Delta List only, never in a HELLO or WELCOME; built in Chupathingy, not released"
     }
   ],
   "wires": {

@@ -107,6 +107,7 @@ never carries: retired ones, and the game list's own.
 | 26 | `lobby_ready` | in use |  |  |
 | 27 | `grenade_counts` | in use |  |  |
 | 28 | `biped_seats` | proposal |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released |
+| 29 | `signal_v5` | proposal |  | join signaling's version 5 spoken by a listed host; Delta List only, never in a HELLO or WELCOME; built in Chupathingy, not released |
 
 ## Wire IDs
 
