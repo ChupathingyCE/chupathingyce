@@ -31,6 +31,15 @@ void display_assert(char *information, char *file, long line, boolean fatal)
 	(void)file;
 }
 
+#ifdef HALO_RELEASE
+/* (a release build's asserts) */
+void release_assert_failed(char const *information, char const *file, long line, boolean fatal)
+{
+	trace("assert %s %ld %d\n", information ? information : "", line, fatal);
+	(void)file;
+}
+#endif
+
 void system_exit(long code)
 {
 	trace("system_exit %ld\n", code);
