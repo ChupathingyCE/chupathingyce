@@ -68,9 +68,9 @@ Switch's guest-to-host line.
 | `rd_buffer` static | until freed | at map load (BSP, models, the game's own buffers) | `rd_buffer_update` where the game writes one again (a map reloaded into the same memory, a stream it rewrites) |
 | `rd_buffer` ring | the session | at start (the game's dynamic vertex and index buffers) | `rd_ring_write` gives space for `RD_FRAMES_IN_FLIGHT` frames. Never cached, never watched |
 | frame memory | one frame | `rd_frame_alloc` | immediate-mode vertices, generated indices, a record's constants. Drawn from as the buffer `RD_FRAME_MEMORY`, by offset |
-| `rd_texture` | until freed | `rd_texture_register`, where the content is | the game's memory, as the content laid it out: a Halo bitmap format, swizzled or linear, P8 with its palette, its byte order. `rd_texture_written` when the game writes it again |
-| `rd_target` | until freed | `rd_target_make` | color (ARGB8, RGBA16F) or depth, with samples. `rd_target_resolve` and `rd_target_copy` are explicit, and `rd_target_read` reads pixels back without waiting |
-| `rd_program` | the session | `rd_program_make` | see "Shaders and materials" |
+| `rd_texture` | until freed | `rd_texture_register`, where the content is | the game's memory, as the content laid it out: a Halo bitmap format, swizzled or linear, P8 with its palette, its byte order. `rd_texture_written` when the game writes it again, at `RD_PALETTE_LEVEL` for a P8 texture's palette (the game has one, the bump maps'; on the Xbox it's set on the stage the texture is sampled on) |
+| `rd_target` | until freed | `rd_target_make` | the Xbox's own formats (ARGB8, R5G6B5 for shadows, D24S8 and its floating-point D24S8), RGBA16F for HDR; linear or not; samples; mip levels, each drawn as its own attachment. `rd_target_resolve` (into a chosen texture and level, cleared after if asked, as Xenos resolves) and `rd_target_copy` are explicit, and `rd_target_read` reads pixels back without waiting |
+| `rd_vertex_program`, `rd_pixel_program` | the session | `rd_vertex_program_make`, `rd_pixel_program_make` | made and set apart, as the game does; see "Shaders and materials" |
 | `rd_layout` | the session | `rd_layout_make` | a vertex layout's elements, made once |
 | `rd_pipeline` | the session | from a pipeline key, ahead of time where it can be | see below |
 
@@ -98,7 +98,8 @@ one exists.
 The setters take OpenGL's numbers, which are also the original Xbox's
 Direct3D 8 values (`D3DBLEND_SRCALPHA` is `GL_SRC_ALPHA`, 0x302). Where
 OpenGL has none, they take the Xbox's own lists (primitives, texture
-addressing and filters, texture stage states). So the Xbox's backend passes
+addressing and filters, texture stage states, the pixel shader's render
+states). So the Xbox's backend passes
 every value on as it is, with no lookup. The pipeline key keeps each value
 in a byte, as a small code from the header's `rd_*_code` helpers: that
 lookup belongs to the backends that build keys, never the Xbox's. Target
@@ -111,47 +112,62 @@ The game sets state through setters at the granularity it already uses,
 and a draw draws with all of it. This is what lets the original Xbox stay
 at (nearly) zero cost: there each setter is the Direct3D 8 call, or the
 few, it stands for. The header has the full list:
-- **Pipeline state:** program, layout, blend and alpha blend, color write,
-  depth and depth-bias enable, stencil front and back, cull and front face,
-  fill mode, line width, alpha to coverage.
-- **Per-draw values:** stencil reference, blend constant, depth bias
-  amounts, alpha test, fog, texture factor, the combiners' and final
-  combiner's constants, the pixel shader's texture modes, samplers and
-  texture stage state, vertex constants (registers -96 to 95, the Xbox's
-  numbering), streams, indices.
+- **Pipeline state:** vertex and pixel programs, the pixel program's words
+  the game writes after setting it, layout, blend and alpha blend, color
+  write, depth and depth-bias enable, stencil front and back, cull and
+  front face, fill mode, line width, alpha to coverage.
+- **The pixel variant** (what picks the shader a translating backend makes):
+  alpha test and its compare, fog and its mode, each stage's alpha kill,
+  color sign, texture coordinate index and color key, the pixel shader's
+  texture modes, dot mapping and input textures.
+- **Per-draw values:** stencil reference, blend constant, alpha reference,
+  fog color and range, depth bias amounts, texture factor, the combiners'
+  and final combiner's constants, samplers, the stages' bump environment and
+  color key colors, vertex constants (registers -96 to 95, the Xbox's
+  numbering), the values of registers no stream feeds (the game's
+  SetVertexData outside Begin and End), streams, indices.
 - **Within a pass:** viewport with depth range, scissor, clears with
   rectangles.
 
 On a modern backend the setters only note what changed. At a draw, the
 pipeline part becomes an `rd_pipeline_key`: a packed, fixed-size struct
-(program and layout ids; primitive, cull, front face, fill, color write,
-blend, depth, stencil front and back, line width, alpha to coverage, depth
-bias enable; the targets' formats, count and samples), hashed once when it
+(vertex and pixel program and layout ids; the pixel variant's hash;
+primitive, cull, front face, fill, color write, blend, depth, stencil front
+and back, line width, alpha to coverage, depth bias enable; the targets'
+formats, count and samples; reserved room), hashed once when it
 changes and looked up in the backend's table. Every backend that builds
 pipelines uses the same key type (bgfx, and later Xenos, GX2 and deko3d).
 
 Ids in a key are numbers within one session. So a warm-up list, shipped per
 map family (stock Xbox, Custom Edition, MCC, SPV3) or kept by the player,
-never stores keys: it stores each pipeline's shader key and layout with its
-state, as #2330's `s` lines do, and the backend makes the key again when it
-reads the list at the loading screen. A pipeline the list doesn't have is
+never stores keys: it stores each pipeline's shader key, pixel variant and
+layout with its state, as #2330's `s` lines do, and the backend makes the key
+again when it reads the list at the loading screen. `rd_pipeline_prepare`
+takes the key and the pixel variant, so it makes the shader the key names. A pipeline the list doesn't have is
 made when first needed, logged, and added to the player's own list.
 
-Where the game sets one state of a group, such as one stencil operation,
-the Xbox's backend keeps the group's other states to set them again. That's
-near zero cost, not zero, and it will be measured on the console before any
-file moves.
+Two things on the Xbox cost a little, and both are measured on the console
+before a file moves:
+- Where the game sets one state of a group, such as one stencil operation,
+  the Xbox's backend keeps the group's other states to set them again.
+- Immediate mode (`Begin`, `SetVertexData`, `End`) becomes vertices in frame
+  memory and a draw, where the Xbox wrote them straight into its push
+  buffer.
 
 ### Shaders and materials
 
-A program is the game's: its vertex program (the Xbox's microcode words)
-and its pixel shader (the register combiners' state, as the game hands it to
-`SetPixelShaderProgram`). `rd_program_make` takes both words, plus the
-forms the game draws it in (immediate, lit per pixel, depth bias, the Light
-effects'). The Xbox makes it as it is. The desktop translates it through
-`nv2a_vsh.c` and `nv2a_psh.c` as today, and the pixel-side state the
-setters carry (alpha test, fog, constants, texture stages, texture modes)
-goes into the translated program's key, as `xgpu_program_key` has it today.
+The game's two programs are made and set apart, as the game does
+(`SelectVertexShader` and `SetPixelShaderProgram` at different times), and a
+backend pairs them at a draw. A vertex program is the Xbox's microcode
+words, plus the forms the game draws it in (immediate, lit per pixel, depth
+bias, the Light effects'). A pixel program is the register combiners' 57
+words, in the order of the Xbox's pixel shader render states. The game also
+writes a few of those words after setting a program (`rd_set_pixel_word`).
+The Xbox makes both as they are. The desktop translates them through
+`nv2a_vsh.c` and `nv2a_psh.c` as today. The pixel variant (above) is what
+picks the translated shader, as `xgpu_program_key` does today: its hash is
+in the pipeline key, so a cache or warm-up never hands back the shader of
+another variant.
 Each backend then takes its own last step: SPIR-V to Metal, HLSL or GLSL for
 bgfx; HLSL for the 360; CafeGLSL for the Wii U; UAM for the Switch. A
 software renderer reads the same words.
@@ -175,16 +191,26 @@ is a fixed list of passes (the world, the first-person view, the motion
 sensor, mirrors and water, shadows, the screen effects, the HUD and the
 menus), in the game's order, as today.
 
-A backend may record draws instead of submitting them at once. The record
-(`rd_draw_record`) is what a backend that builds pipelines makes of the
-setters' state at a draw. It's modeled on the Switch's `dk_commands.h`: the
-pipeline id, the indices (from a buffer or frame memory), the vertex and
-pixel constants in frame memory by offset, the per-draw values, the
-viewport, depth range and scissor, the pass number and query slot, up to
-four streams (Halo's draws use 1 to 4) and four samplers. It is 252 bytes
-with no pointers, which suits multithreaded submission (#1802) and the
-Switch's guest-to-host handoff. Passes are recorded with their targets
-beside the draws.
+A backend may record a frame instead of submitting it at once
+(`_rd_capability_records_bit`). The record is a list of commands, each a
+kind and the number of its record: pass begin (the pass description itself)
+and end, clear, resolve, copy, query and timer begin and end, post, marker
+push and pop, and draw. Nothing in them is a pointer. That suits
+multithreaded submission (#1802) and the Switch's guest-to-host handoff.
+
+The draw record (`rd_draw_record`) is modeled on the Switch's
+`dk_commands.h`. It holds:
+- the pipeline id;
+- the indices, from a buffer or frame memory;
+- in frame memory by offset: the vertex and pixel constants, the values of
+  registers no stream feeds, and the stages' bump environment and color key
+  values (only the water sets those, so it's usually none);
+- the per-draw values, the viewport, depth range and scissor;
+- the pass number and query slot;
+- up to four streams and four samplers.
+
+It is 292 bytes. Halo's draws use 1 to 4 streams; a backend that records
+refuses a draw with more.
 
 ### Visibility tests, timers, read-back, markers
 
@@ -217,12 +243,16 @@ Xbox runs no post steps.
 `render_device.h` has a major and a minor version.
 - **Minor raise:** adding a call, a value at the end of a list, a field at
   the end of a description, or a capability. An existing backend still
-  builds.
+  builds, warning-free: a console's backend header states the minor version
+  it implements (`RD_BACKEND_MINOR`), and a later minor version's calls are
+  declared only for a backend that implements them.
 - **Major raise:** changing a call's form, a layout, or a value. That's the
   change console repositories have to follow.
 
-Descriptions start with their size, so a backend can tell an older caller's
-description from a newer one. What only some backends can do (compute,
+Descriptions start with their size (samplers and texture stages too), so a
+backend can tell an older caller's description from a newer one. The
+pipeline key keeps four reserved bytes and a byte of flags for a later minor
+version's state. What only some backends can do (compute,
 more color targets, two-sided stencil, BC7 read as it is, GPU timers) goes
 in `rd_capabilities`, and the game asks before it uses it. That's how the
 modern paths (bgfx's HDR, MSAA resolve, compute later) can grow without
@@ -320,16 +350,18 @@ console `#ifdef`s in main's renderer path.
 
 - Interface changes: `render_device.h` carries `RD_INTERFACE_MAJOR` and
   `RD_INTERFACE_MINOR`. A backend states what it implements
-  (`_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 0, ...)`).
-  A console repo that bumps its submodule past a major change fails to
-  compile right away, at that line. A minor change still builds.
+  (`_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 0, ...)`),
+  and its build defines `RD_BACKEND_MINOR`. A console repo that bumps its
+  submodule past a major change fails to compile right away, at that line.
+  A minor change still builds, with no new warnings.
 - The contract test (`tools/test_render_device.py`) compiles a stub backend
   both ways (backend header, and plain functions) for 64-bit and 32-bit,
   little- and big-endian targets, with the original Xbox's flags among
-  them. It pins every layout's size and field offsets and every list's
-  values, and checks that every declared call is defined and used. It runs
-  on every pull request, needs no SDK, and fails without clang rather than
-  skipping.
+  them, and with GCC (the host's, devkitPPC's) where there is one, with
+  unused-function warnings as errors. It pins every layout's size and field
+  offsets and every list's values, and checks that every declared call is
+  defined and used. It runs on every pull request, needs no SDK, and fails
+  without clang rather than skipping.
 - Changes flow one way, from main into the console repos, as now.
 
 What would move out of main later, once each console's backend exists
