@@ -418,10 +418,13 @@ stages.
      what `rd_frame_alloc` gives is valid until the next allocation, not
      for `RD_FRAMES_IN_FLIGHT` frames.
    - A call with no Direct3D 8 form yet (targets, passes, programs,
-     buffers, textures where they are, queries) logs an error and does
+     ring buffers, textures where they are, queries) logs an error and does
      nothing. Each gets one when the first file that needs it moves.
-   - A texture is the Direct3D 8 texture the files not yet moved bind (a
-     bitmap's hardware format): its handle is the value that field holds.
+   - A texture or a static buffer is the Direct3D 8 resource the files not
+     yet moved bind or draw from (a bitmap's or a buffer's hardware
+     format): its handle is the value that field holds. A static buffer is
+     made, locked, copied into and unlocked in `rd_buffer_make`, as
+     `rasterizer_xbox_hardware_geometry.c` made them.
      The textures the game makes at run time (`rasterizer_bitmap_new`) are
      ones the backend keeps the texels of: registered with none, then each
      level mapped, written and unmapped (1.3), which here is the managed
@@ -440,9 +443,26 @@ stages.
    turned around onto it, for the frozen OpenGL fallback only. Each
    console's backend follows in its own repository.
 
-The gate for each move: the `rd_` hash before and after identical on a10,
-b30 and d40 (the screens that draw the moved file's draws among them), and
-the draw hash too, on the ticks where two runs of the unmoved build agree.
+The gate for each move, in two parts:
+
+1. **The call trace (the primary gate).** `tools/test_render_device_calltrace.py`
+   builds the file as it was and as it is, links each with the same logging
+   stand-in for the Direct3D 8 layer and a driver that runs the file's paths
+   with fixed inputs (`tools/tests/render_device/calltrace/`: one driver per
+   moved file, its failure paths included), and requires the two traces to
+   be identical: every resource made, lock, copy, render and texture stage
+   state, constant and release, in order, and the render states at the end.
+   This shows the move is exact for every path, including those no map
+   reaches in a test run (menus, cube and volume textures, failed calls).
+   A moved file adds a driver.
+2. **The A/B (end to end).** The `rd_` hash before and after identical on
+   a10, b30 and d40 (and a level that draws the file's draws, if those
+   three don't), and the draw hash too, on the ticks where two runs of the
+   unmoved build agree.
+
+A moved file no longer has the retail object's shape: its Direct3D 8 calls
+come through the backend's inline functions, not the retail build's
+out-of-line wrappers, so it drops out of retail object matching.
 
 The 31 files that call Direct3D 8, in the order they move. Leaf passes go
 first so the pattern gets proved, the dynamic geometry next, then the
