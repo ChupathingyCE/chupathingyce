@@ -386,6 +386,7 @@ static void on_event(void *context, int event, const struct ce_join *join)
 			join->settings.variant_name, join->settings.player_count);
 		break;
 	case CE_JOIN_EVENT_BEGIN:
+		platform_log("ce session: the server begins the game: loading the map");
 		begin_game();
 		break;
 	case CE_JOIN_EVENT_GAME_OVER:
@@ -634,13 +635,14 @@ void ce_session_update(void)
 		char line[400];
 		int length, type;
 
-		length = snprintf(line, sizeof(line), "ce session: %d payloads, %d deltas:", session.payloads, session.deltas);
+		length = snprintf(line, sizeof(line), "ce session: state %d, game %s; %d payloads, %d deltas:",
+			session.join.state, session.game_up ? "up" : "not up", session.payloads, session.deltas);
 		for (type = 0; type < 64 && length > 0 && length < (int)sizeof(line) - 12; type++)
 		{
 			if (session.by_type[type])
 				length += snprintf(line + length, sizeof(line) - (size_t)length, " %d:%d", type, session.by_type[type]);
 		}
-		if (session.summary_time && (session.payloads || session.game_up))
+		if (session.summary_time)
 			platform_log("%s", line);
 		session.summary_time = now ? now : 1;
 		session.payloads = session.deltas = 0;
