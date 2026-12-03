@@ -286,6 +286,27 @@ BG_VERTEX_VOLATILE_FRAMES) */
 #define BG_VERTEX_BUCKETS 4096
 #define BG_VERTEX_CACHE_BUDGET (512UL << 20)
 #define BG_VERTEX_UNUSED_FRAMES 300
+/* which ranges are kept (game issue #2322): the game writes its moving
+geometry into buffers it reuses as rings, so most of those draws are of a
+range never drawn again, and keeping each on the GPU made and let go of
+thousands of vertex buffers a second (up to bgfx's limit). A range drawn
+for the first time streams through the frame's transient vertices, as
+immediate draws do; it is kept only once it is drawn again in a later frame.
+A kept range not drawn for BG_VERTEX_UNUSED_SECONDS is let go (seconds, so
+that a 180 Hz display keeps what a 60 Hz one does), and one only seen once,
+after BG_VERTEX_SEEN_FRAMES. No more than BG_VERTEX_KEPT_MAXIMUM are kept at
+once, well under bgfx's vertex buffers (16384), which the other buffers
+share; past it, a range streams. HALO_BGFX_VERTEX_CACHE=every keeps every
+range at its first draw, as before */
+#define BG_VERTEX_UNUSED_SECONDS 10.0
+#define BG_VERTEX_SEEN_FRAMES 60
+#define BG_VERTEX_KEPT_MAXIMUM 8192
+/* a kept range the game writes again (now and then, not each frame) is
+moved to a dynamic vertex buffer and converted into it in place at each
+write, rather than let go and made again: b30 has ranges written every
+few frames, each of which made a new buffer each time. At most
+BG_VERTEX_DYNAMIC_MAXIMUM of them (bgfx has 4096 dynamic vertex buffers) */
+#define BG_VERTEX_DYNAMIC_MAXIMUM 2048
 #define BG_VERTEX_REWRITE_FRAMES 2
 #define BG_VERTEX_VOLATILE_REWRITES 4
 #define BG_VERTEX_VOLATILE_FRAMES 600
@@ -669,6 +690,16 @@ static struct
 	/* vertices converted once and kept on the GPU (bg_vertex_cache_get) */
 	struct bg_vertex_entry *vertex_buckets[BG_VERTEX_BUCKETS];
 	unsigned long vertex_cache_bytes;
+	/* the ranges kept on the GPU, the frame's time (stats_seconds) for
+	their use, and HALO_BGFX_VERTEX_CACHE=every's (BG_VERTEX_UNUSED_SECONDS) */
+	unsigned long vertex_kept, vertex_dynamic;
+	double vertex_now;
+	BOOL vertex_keep_every;
+	/* the ranges made and let go since debug.gpu_stats's last line, and
+	since the telemetry's last minute */
+	unsigned long stat_vertex_made, stat_vertex_dropped, minute_vertex_made, minute_vertex_dropped;
+	/* and the kept ranges converted again in place (BG_VERTEX_DYNAMIC_MAXIMUM) */
+	unsigned long stat_vertex_updated, minute_vertex_updated;
 	unsigned long stat_cached_vertices, stat_streamed_vertices;
 	/* this frame's shader and vertex work (bg_frame_account) */
 	struct
@@ -4343,8 +4374,14 @@ struct bg_vertex_entry
 	unsigned short provided;
 	float attributes[XGPU_VERTEX_ATTRIBUTE_COUNT][4];
 	bgfx_vertex_buffer_handle_t buffer;
+	/* or, once the game has written it again, a buffer it is converted into
+	in place (BG_VERTEX_DYNAMIC_MAXIMUM) */
+	bgfx_dynamic_vertex_buffer_handle_t dynamic;
 	unsigned long generation;
 	unsigned long used_frame, rewritten_frame, volatile_frame;
+	/* the frame it was first drawn in, and the time of its last draw */
+	unsigned long seen_frame;
+	double used_seconds;
 	unsigned char rewrites;
 };
 
@@ -4396,14 +4433,50 @@ static void bg_vertices_convert(unsigned char *data, const struct vertex_shader_
 	}
 }
 
-static void bg_vertex_entry_free(struct bg_vertex_entry *entry)
+/* whether a range is kept on the GPU */
+static BOOL bg_vertex_entry_kept(const struct bg_vertex_entry *entry)
 {
-	if (BGFX_HANDLE_IS_VALID(entry->buffer))
+	return BGFX_HANDLE_IS_VALID(entry->buffer) || BGFX_HANDLE_IS_VALID(entry->dynamic);
+}
+
+/* a kept range's buffer let go (earlier draws keep it until the frame is
+done) */
+static void bg_vertex_entry_release(struct bg_vertex_entry *entry)
+{
+	if (BGFX_HANDLE_IS_VALID(entry->dynamic))
+	{
+		bgfx_destroy_dynamic_vertex_buffer(entry->dynamic);
+		entry->dynamic = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
+		bg.vertex_dynamic--;
+	}
+	else
 	{
 		bgfx_destroy_vertex_buffer(entry->buffer);
-		bg.vertex_cache_bytes -= entry->vertex_count * BG_VERTEX_BYTES;
+		entry->buffer = (bgfx_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
 	}
+	bg.vertex_cache_bytes -= entry->vertex_count * BG_VERTEX_BYTES;
+	bg.vertex_kept--;
+	bg.stat_vertex_dropped++;
+	bg.minute_vertex_dropped++;
+}
+
+static void bg_vertex_entry_free(struct bg_vertex_entry *entry)
+{
+	if (bg_vertex_entry_kept(entry))
+		bg_vertex_entry_release(entry);
 	free(entry);
+}
+
+/* whether a range is to be let go (bg_vertex_cache_trim) */
+static BOOL bg_vertex_entry_unused(const struct bg_vertex_entry *entry)
+{
+	if (bg.vertex_keep_every)
+		return bg.frame - entry->used_frame > BG_VERTEX_UNUSED_FRAMES;
+	if (bg_vertex_entry_kept(entry))
+		return bg.vertex_now - entry->used_seconds > BG_VERTEX_UNUSED_SECONDS;
+	/* (one that streams: kept as long as it is drawn, so that a range the
+	game keeps rewriting stays known as one) */
+	return bg.frame - entry->used_frame > BG_VERTEX_SEEN_FRAMES;
 }
 
 /* drops the ranges not drawn from for a while (bg_present) */
@@ -4419,7 +4492,7 @@ static void bg_vertex_cache_trim(void)
 		{
 			struct bg_vertex_entry *entry = *link;
 
-			if (bg.frame - entry->used_frame > BG_VERTEX_UNUSED_FRAMES)
+			if (bg_vertex_entry_unused(entry))
 			{
 				*link = entry->next;
 				bg_vertex_entry_free(entry);
@@ -4447,17 +4520,20 @@ static BOOL bg_vertex_attributes_match(const struct bg_vertex_entry *entry, unsi
 }
 
 /* the draw's vertices kept on the GPU, converted again if the game wrote
-them; invalid when they are to stream (outside the contiguous window,
-rewritten often, or no room) */
+them: a vertex buffer, or a dynamic one in *dynamic_out; neither when they
+are to stream (outside the contiguous window, rewritten often, or no room) */
 static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shader_object *declaration,
-	unsigned long first, unsigned long vertex_count)
+	unsigned long first, unsigned long vertex_count, bgfx_dynamic_vertex_buffer_handle_t *dynamic_out)
 {
 	bgfx_vertex_buffer_handle_t none = BGFX_INVALID_HANDLE;
+	unsigned long previous_use;
+	BOOL to_dynamic = FALSE;
 	unsigned long address[16], stride[16], stream, index, hash, generation = 0;
 	unsigned short provided = bg_vertex_provided(declaration);
 	struct bg_vertex_entry *entry;
 	const bgfx_memory_t *memory;
 
+	*dynamic_out = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
 	memset(address, 0, sizeof(address));
 	memset(stride, 0, sizeof(stride));
 	for (index = 0; index < declaration->element_count; index++)
@@ -4468,6 +4544,10 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		stream = element->stream;
 		if (!device.streams[stream].data || element->type == D3DVSDT_NONE || address[stream])
 			continue;
+		/* (a buffer the game rewrites each frame, made as dynamic: streams
+		for the frame, never kept or watched; #2322) */
+		if (!bg.vertex_keep_every && d3d8_dynamic_vertex_data(device.streams[stream].data))
+			return none;
 		stride[stream] = device.streams[stream].stride;
 		address[stream] = (unsigned long)XBOX_ADDRESS(PLATFORM_PHYSICAL_TO_VIRTUAL(device.streams[stream].data)) +
 			first * stride[stream];
@@ -4522,11 +4602,20 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		entry->vertex_count = vertex_count;
 		entry->provided = provided;
 		entry->buffer = none;
+		entry->dynamic = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
+		entry->seen_frame = bg.frame;
 		entry->next = bg.vertex_buckets[hash];
 		bg.vertex_buckets[hash] = entry;
 	}
+	previous_use = entry->used_frame;
 	entry->used_frame = bg.frame;
+	entry->used_seconds = bg.vertex_now;
 	if (entry->volatile_frame && bg.frame - entry->volatile_frame < BG_VERTEX_VOLATILE_FRAMES)
+		return none;
+	/* (a range not yet drawn in an earlier frame streams, and so does one
+	past the most kept: #2322) */
+	if (!bg.vertex_keep_every && !bg_vertex_entry_kept(entry) &&
+		(entry->seen_frame == bg.frame || bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM))
 		return none;
 	for (stream = 0; stream < 16; stream++)
 	{
@@ -4548,28 +4637,42 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 			generation = ~0UL;
 		}
 	}
-	if (BGFX_HANDLE_IS_VALID(entry->buffer) && generation <= entry->generation)
-		return entry->buffer;
-	if (BGFX_HANDLE_IS_VALID(entry->buffer))
+	if (bg_vertex_entry_kept(entry) && generation <= entry->generation)
 	{
-		/* rewritten */
+		*dynamic_out = entry->dynamic;
+		return entry->buffer;
+	}
+	if (bg_vertex_entry_kept(entry))
+	{
+		/* rewritten: one drawn earlier this frame from what it held then,
+		which a conversion in place would change under that draw, streams
+		this time; the next frame's draw converts it */
+		if (!bg.vertex_keep_every && previous_use == bg.frame)
+			return none;
 		if (bg.frame - entry->rewritten_frame <= BG_VERTEX_REWRITE_FRAMES)
 			entry->rewrites++;
 		else
 			entry->rewrites = 1;
 		entry->rewritten_frame = bg.frame;
-		/* (earlier draws keep the old one until the frame is done) */
-		bgfx_destroy_vertex_buffer(entry->buffer);
-		bg.vertex_cache_bytes -= entry->vertex_count * BG_VERTEX_BYTES;
-		entry->buffer = none;
 		if (entry->rewrites >= BG_VERTEX_VOLATILE_REWRITES)
 		{
+			bg_vertex_entry_release(entry);
 			entry->volatile_frame = bg.frame;
 			entry->rewrites = 0;
 			return none;
 		}
+		if (bg.vertex_keep_every || (!BGFX_HANDLE_IS_VALID(entry->dynamic) &&
+			bg.vertex_dynamic >= BG_VERTEX_DYNAMIC_MAXIMUM))
+			bg_vertex_entry_release(entry);
+		else
+		{
+			if (BGFX_HANDLE_IS_VALID(entry->buffer))
+				bg_vertex_entry_release(entry);
+			to_dynamic = TRUE;
+		}
 	}
-	if (bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES > BG_VERTEX_CACHE_BUDGET)
+	if (!BGFX_HANDLE_IS_VALID(entry->dynamic) &&
+		bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES > BG_VERTEX_CACHE_BUDGET)
 		return none;
 	/* protect first, so a write racing with the conversion is noticed */
 	generation = 0;
@@ -4593,10 +4696,37 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		bg_vertices_convert(memory->data, declaration, first, vertex_count);
 		bg.account.vertex_seconds += stats_seconds() - start;
 	}
-	entry->buffer = bgfx_create_vertex_buffer(memory, &bg.layout, BGFX_BUFFER_NONE);
 	entry->generation = generation;
+	if (BGFX_HANDLE_IS_VALID(entry->dynamic))
+	{
+		bgfx_update_dynamic_vertex_buffer(entry->dynamic, 0, memory);
+		bg.stat_vertex_updated++;
+		bg.minute_vertex_updated++;
+		*dynamic_out = entry->dynamic;
+		return none;
+	}
+	if (to_dynamic)
+	{
+		entry->dynamic = bgfx_create_dynamic_vertex_buffer_mem(memory, &bg.layout, BGFX_BUFFER_NONE);
+		if (BGFX_HANDLE_IS_VALID(entry->dynamic))
+		{
+			bg.vertex_dynamic++;
+			bg.vertex_cache_bytes += vertex_count * BG_VERTEX_BYTES;
+			bg.vertex_kept++;
+			bg.stat_vertex_made++;
+			bg.minute_vertex_made++;
+		}
+		*dynamic_out = entry->dynamic;
+		return none;
+	}
+	entry->buffer = bgfx_create_vertex_buffer(memory, &bg.layout, BGFX_BUFFER_NONE);
 	if (BGFX_HANDLE_IS_VALID(entry->buffer))
+	{
 		bg.vertex_cache_bytes += vertex_count * BG_VERTEX_BYTES;
+		bg.vertex_kept++;
+		bg.stat_vertex_made++;
+		bg.minute_vertex_made++;
+	}
 	return entry->buffer;
 }
 
@@ -4838,6 +4968,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bgfx_transient_vertex_buffer_t vertices;
 	bgfx_transient_index_buffer_t generated_indices;
 	bgfx_vertex_buffer_handle_t cached = BGFX_INVALID_HANDLE, own_vertices = BGFX_INVALID_HANDLE;
+	bgfx_dynamic_vertex_buffer_handle_t cached_dynamic = BGFX_INVALID_HANDLE;
 	bgfx_index_buffer_handle_t own_indices = BGFX_INVALID_HANDLE;
 	float texture_scale[4][4];
 	unsigned short rect[4];
@@ -4937,13 +5068,14 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	if (bg.uniform_bytes + uniform_bytes > BG_UNIFORM_BUDGET)
 		bg_log_once("more draws than a frame's uniform space holds");
 	if (!immediate && BGFX_HANDLE_IS_VALID(handle))
-		cached = bg_vertex_cache_get(declaration, first, vertex_count);
+		cached = bg_vertex_cache_get(declaration, first, vertex_count, &cached_dynamic);
 #ifdef HALO_SHADER_PREP
 	/* (a map's first frame drawn first through every shader, unseen, leaves
 	half of the frame's uniform space and transient buffers to the frame that
 	is shown: past it, its draws are left out) */
 	if (BGFX_HANDLE_IS_VALID(handle) && render_enumerate_active() &&
-		!bg_enumerate_room(uniform_bytes, BGFX_HANDLE_IS_VALID(cached) ? 0 : vertex_count, generated))
+		!bg_enumerate_room(uniform_bytes,
+			BGFX_HANDLE_IS_VALID(cached) || BGFX_HANDLE_IS_VALID(cached_dynamic) ? 0 : vertex_count, generated))
 	{
 		draw_list_skip("shader prep's room");
 		bgfx_discard(BGFX_DISCARD_ALL);
@@ -4970,7 +5102,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	let go after its submit (bgfx keeps them until the frame is drawn), as
 	OpenGL streams any amount. Slower than the transient ones, so only past
 	them; left out only if bgfx has no buffer left to give */
-	if (!BGFX_HANDLE_IS_VALID(cached) &&
+	if (!BGFX_HANDLE_IS_VALID(cached) && !BGFX_HANDLE_IS_VALID(cached_dynamic) &&
 		bgfx_get_avail_transient_vertex_buffer((uint32_t)(vertex_count + BG_OVERLAY_RESERVE_VERTICES), &bg.layout) <
 			vertex_count + BG_OVERLAY_RESERVE_VERTICES)
 	{
@@ -5027,6 +5159,11 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	if (BGFX_HANDLE_IS_VALID(cached))
 	{
 		bgfx_set_vertex_buffer(0, cached, 0, (uint32_t)vertex_count);
+		bg.stat_cached_vertices += vertex_count;
+	}
+	else if (BGFX_HANDLE_IS_VALID(cached_dynamic))
+	{
+		bgfx_set_dynamic_vertex_buffer(0, cached_dynamic, 0, (uint32_t)vertex_count);
 		bg.stat_cached_vertices += vertex_count;
 	}
 	else if (BGFX_HANDLE_IS_VALID(own_vertices))
@@ -7260,6 +7397,10 @@ static void bg_telemetry_frame(double now)
 	bg_telemetry_counts(counts, sizeof(counts));
 	bg_telemetry_settings();
 	platform_log("bgfx telemetry: handles: %s", counts);
+	platform_log("bgfx telemetry: vertex cache: %lu ranges kept (%lu converted in place), %lu MB; %lu made, %lu let go "
+		"and %lu converted again in the last %.0f s", bg.vertex_kept, bg.vertex_dynamic, bg.vertex_cache_bytes >> 20,
+		bg.minute_vertex_made, bg.minute_vertex_dropped, bg.minute_vertex_updated, BG_TELEMETRY_PERIOD);
+	bg.minute_vertex_made = bg.minute_vertex_dropped = bg.minute_vertex_updated = 0;
 	platform_log("bgfx telemetry: frames: %lu in the last %.0f s on %s, min %.2f avg %.2f p99 %.2f max %.2f ms, "
 		"%lu of %.0f ms or more", bg_telemetry.frames.count, BG_TELEMETRY_PERIOD, map, bg_telemetry.frames.min_ms,
 		bgfx_telemetry_frames_average(&bg_telemetry.frames),
@@ -7531,19 +7672,24 @@ static void bg_present(void)
 		platform_log("bgfx frame %lu: %lu draws, %lu skipped (%lu for transient room), %lu past the transient room, "
 			"%u views, %lu KB uniforms; "
 			"GPU %.2f ms, frame %.2f ms; %lu visibility tests, %lu seen, %lu waited; in bgfx_frame %.2f ms; vertices %lu cached, %lu streamed, "
-			"cache %lu MB", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
+			"cache %lu MB, %lu ranges kept (%lu made, %lu let go, %lu converted again in place), %u vertex buffers, "
+			"%u dynamic", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
 			(unsigned)bg.present_view + 1, bg.uniform_bytes / 1024, gpu, cpu, bg.stat_tests / 60, bg.stat_seen / 60,
 			bg.stat_waited / 60, bg.stat_frame_wait * 1000.0 / 60.0, bg.stat_cached_vertices / 60,
-			bg.stat_streamed_vertices / 60, bg.vertex_cache_bytes >> 20);
+			bg.stat_streamed_vertices / 60, bg.vertex_cache_bytes >> 20, bg.vertex_kept, bg.stat_vertex_made,
+			bg.stat_vertex_dropped, bg.stat_vertex_updated, (unsigned)stats->numVertexBuffers,
+			(unsigned)stats->numDynamicVertexBuffers);
+		bg.stat_vertex_made = bg.stat_vertex_dropped = bg.stat_vertex_updated = 0;
 		bg.stat_frame_wait = 0.0;
 		bg.stat_cached_vertices = bg.stat_streamed_vertices = 0;
 		bg.drawn = bg.skipped = bg.stat_starved = bg.stat_overflow = bg.stat_tests = bg.stat_seen = bg.stat_waited = 0;
 	}
 	platform_video_swap();
 	bg_window_update();
+	/* the next frame's */
+	bg.vertex_now = stats_seconds();
 	if (bg.frame % 60 == 0)
 		bg_vertex_cache_trim();
-	/* the next frame's */
 	bg.frame++;
 	bg.uniform_bytes = 0;
 	bg.view = 0;
@@ -8041,6 +8187,15 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 			platform_log("bgfx: transient buffers of %d MB of vertices, %d KB of indices (HALO_BGFX_TRANSIENT_MB)",
 				atoi(transient), atoi(transient) << 7);
 		}
+	}
+	/* (HALO_BGFX_VERTEX_CACHE=every: every range kept at its first draw, as
+	before #2322, to compare) */
+	{
+		const char *keep = getenv("HALO_BGFX_VERTEX_CACHE");
+
+		bg.vertex_keep_every = keep && !strcmp(keep, "every");
+		if (bg.vertex_keep_every)
+			platform_log("bgfx: every vertex range kept at its first draw (HALO_BGFX_VERTEX_CACHE=every)");
 	}
 	init.callback = &bg_callback;
 	if (!init.swapChain.nwh)
