@@ -66,6 +66,9 @@ enum
 	TYPE_CLIENT_RESPONSE = 0x03,
 	TYPE_ACCEPT = 0x04,
 	TYPE_ACK = 0x64,
+	/* "send me this one again" (the next expected sequence): Custom Edition's
+	own server's answer to a reliable packet that came early */
+	TYPE_RESEND = 0x65,
 	TYPE_CLOSED = 0x68,
 
 	/* a client's ping (its time), and the server's answer */
@@ -94,6 +97,13 @@ enum
 	AWAITING_MILLISECONDS = 14000,
 	/* the server's keep-alive to a client in the game */
 	KEEP_ALIVE_MILLISECONDS = 3000,
+	/* a client's reliable packets that came early (ahead of the one
+	expected, as packets reorder on the way), kept to take in order, at most;
+	and how far ahead one may be */
+	EARLY_PACKETS = 16,
+	EARLY_WINDOW = 64,
+	/* a resend asked for the same packet again, at most this often */
+	RESEND_ASK_MILLISECONDS = 250,
 	/* reliable messages not yet acknowledged, at most, and their resends */
 	OUTGOING = 8,
 	RESEND_MILLISECONDS = 1000,
@@ -140,6 +150,14 @@ struct outgoing
 	unsigned char packet[CE_PACKET_SIZE + 16];
 };
 
+struct early
+{
+	int used;
+	unsigned int sequence;
+	int length;
+	unsigned char packet[CE_PACKET_SIZE + 16];
+};
+
 struct peer
 {
 	int state;
@@ -157,6 +175,11 @@ struct peer
 	unsigned int out_sequence;
 	unsigned int in_sequence;
 	struct outgoing outgoing[OUTGOING];
+	/* reliable packets that came early, and the resend asked last (the
+	sequence, when; 0 time: none) */
+	struct early early[EARLY_PACKETS];
+	unsigned int resend_sequence;
+	unsigned int resend_time;
 	/* told to hold up (between games): closed HOLD_UP_MILLISECONDS later */
 	int held;
 	int joined;
@@ -664,7 +687,7 @@ static void send_control(struct peer *peer, int type)
 	packet[0] = 0xfe;
 	packet[1] = 0xfe;
 	packet[2] = (unsigned char)type;
-	if (type == TYPE_ACK)
+	if (type == TYPE_ACK || type == TYPE_RESEND)
 	{
 		write_u16(packet + 3, peer->in_sequence);
 		send_raw(peer, packet, 5);
@@ -812,6 +835,25 @@ static void acknowledged(struct peer *peer, unsigned int next_expected, unsigned
 
 				peer->round_trip = peer->round_trip < 0 ? sample : (peer->round_trip * 7 + sample + 4) / 8;
 			}
+		}
+	}
+}
+
+/* a reliable packet of ours sent again at once, if it is still waiting */
+static void resend(struct peer *peer, unsigned int sequence, unsigned int now)
+{
+	int index;
+
+	for (index = 0; index < OUTGOING; index++)
+	{
+		struct outgoing *slot = &peer->outgoing[index];
+
+		if (slot->used && slot->sequence == sequence)
+		{
+			slot->sent_time = now;
+			slot->resent = 1;
+			send_raw(peer, slot->packet, slot->length);
+			return;
 		}
 	}
 }
@@ -1121,22 +1163,16 @@ static void unreliable_payload(struct peer *peer, const unsigned char *data, int
 		peer->updates += read_updates(peer, payload, payload_length);
 }
 
-static void reliable_data(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
+/* the expected reliable packet, taken: 1, else 0 (one that doesn't open:
+not taken, the client sends it again) */
+static int take_reliable(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
 {
 	unsigned char payload[CE_PACKET_SIZE];
-	unsigned int sequence = read_u16(packet + 3);
 	int payload_length;
 
-	acknowledged(peer, read_u16(packet + 5), now);
-	if (sequence != peer->in_sequence)
-	{
-		/* (one already had, or one too early: the client sends it again) */
-		send_control(peer, TYPE_ACK);
-		return;
-	}
 	payload_length = ce_open(peer->key, packet + 7, length - 7, payload, sizeof(payload));
 	if (payload_length < 0)
-		return;
+		return 0;
 	peer->in_sequence = (peer->in_sequence + 1) & 0xffff;
 	if (peer->state == PEER_ACCEPTED)
 	{
@@ -1156,8 +1192,7 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 			peer->awaiting = 1;
 			peer->awaiting_time = now;
 			push_event(peer, CE_EVENT_JOIN);
-			send_control(peer, TYPE_ACK);
-			return;
+			return 1;
 		}
 		if (peer->joined && !transport.accept)
 		{
@@ -1167,11 +1202,88 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 			snprintf(reason, sizeof(reason), "%d", CE_REJECT_UNKNOWN);
 			refuse(peer, CE_REJECT_UNKNOWN, now);
 			say("ce: the join was refused (reason %s): Custom Edition players can't play here yet", reason);
-			return;
+			return 1;
 		}
 	}
+	return 1;
+}
+
+/* a reliable packet: the expected one taken, and those that came early
+after it, in order; one that came early kept (and the expected one asked
+for again, as Custom Edition's own server asks: once, then again only
+after a while); one already had acknowledged again */
+static void reliable_data(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
+{
+	unsigned int sequence = read_u16(packet + 3);
+	unsigned int ahead = (sequence - peer->in_sequence) & 0xffff;
+	int index, taken;
+
+	acknowledged(peer, read_u16(packet + 5), now);
+	if (ahead == 0)
+	{
+		if (!take_reliable(peer, packet, length, now))
+			return;
+		/* (and the early ones that follow it) */
+		do
+		{
+			taken = 0;
+			for (index = 0; index < EARLY_PACKETS && peer->state != PEER_FREE; index++)
+			{
+				struct early *early = &peer->early[index];
+
+				if (early->used && early->sequence == peer->in_sequence)
+				{
+					early->used = 0;
+					if (!take_reliable(peer, early->packet, early->length, now))
+						break;
+					taken = 1;
+				}
+			}
+		} while (taken);
+		/* (any left behind the expected one now: already taken) */
+		for (index = 0; index < EARLY_PACKETS; index++)
+		{
+			if (peer->early[index].used && ((peer->early[index].sequence - peer->in_sequence) & 0xffff) >= EARLY_WINDOW)
+				peer->early[index].used = 0;
+		}
+		send_control(peer, TYPE_ACK);
+		return;
+	}
+	if (ahead < EARLY_WINDOW && length <= (int)sizeof(peer->early[0].packet))
+	{
+		int free_slot = -1;
+
+		for (index = 0; index < EARLY_PACKETS; index++)
+		{
+			if (peer->early[index].used && peer->early[index].sequence == sequence)
+				break;
+			if (!peer->early[index].used && free_slot < 0)
+				free_slot = index;
+		}
+		if (index == EARLY_PACKETS && free_slot >= 0)
+		{
+			struct early *early = &peer->early[free_slot];
+
+			early->used = 1;
+			early->sequence = sequence;
+			early->length = length;
+			memcpy(early->packet, packet, (size_t)length);
+		}
+		if (peer->resend_sequence != peer->in_sequence || !peer->resend_time ||
+			now - peer->resend_time >= RESEND_ASK_MILLISECONDS)
+		{
+			peer->resend_sequence = peer->in_sequence;
+			peer->resend_time = now ? now : 1;
+			send_control(peer, TYPE_RESEND);
+		}
+		return;
+	}
+	/* (one already had: acknowledged again; one far ahead: the client
+	sends it again) */
 	send_control(peer, TYPE_ACK);
 }
+
+
 
 /* ---------- public code */
 
@@ -1237,6 +1349,12 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 		case TYPE_ACK:
 			if (length >= 5)
 				acknowledged(peer, read_u16(packet + 3), now_milliseconds);
+			break;
+		case TYPE_RESEND:
+			/* (the client asks for one of ours again: the one it names,
+			at once) */
+			if (length >= 5)
+				resend(peer, read_u16(packet + 3), now_milliseconds);
 			break;
 		case TYPE_CLOSED:
 			forget(peer);

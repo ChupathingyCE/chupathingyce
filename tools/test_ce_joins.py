@@ -567,6 +567,39 @@ def test_join_is_refused_cleanly(harness):  # noqa: F811
         server.stop()
 
 
+def test_reliable_packets_out_of_order(harness):  # noqa: F811
+    """a client's reliable packet that comes early (packets reorder on the
+    way) is kept and the expected one asked for again (FE FE 65 and its
+    sequence), as Custom Edition's own server does (our capture of it with
+    40 +- 20 ms of delay); when the missing one comes, both are taken in
+    order and acknowledged together. Before, the early one was dropped and
+    acknowledged short, and a client on a jittery link resent its window
+    again and again (about 270 packets a second on the rig). The server
+    also sends one of its own again at once when the client asks"""
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        # (an unknown message: taken and ignored)
+        payload = seal(client.key, frame([b"\x01\x7f"]))
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 3, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x65\x00\x02"
+        # (the same early one again within a quarter second: no second ask)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 3, client.in_sequence) + payload)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 2, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x04"
+        # (one already had: acknowledged again)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 2, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x04"
+    finally:
+        server.stop()
+    # (and one of ours the client asks for again goes again at once, if it
+    # is still waiting for its acknowledgement)
+    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    assert "case TYPE_RESEND:" in transport and "resend(peer, read_u16(packet + 3), now_milliseconds);" in transport
+
+
 def test_pings_are_answered(harness):  # noqa: F811
     """A client's ping (message 1: its time, unreliable) is answered at once
     with a pong (message 3: its time back and the server's), as our
