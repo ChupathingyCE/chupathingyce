@@ -115,6 +115,18 @@ enum
 	closes it about 6.6 seconds after; its client shows "Waiting for new
 	game..." meanwhile) */
 	HOLD_UP_MILLISECONDS = 6600,
+	/* a close (unsealed) from a connected client: it goes this long after,
+	unless something sealed comes from it meanwhile (a client that closed
+	says nothing more) */
+	CLOSE_MILLISECONDS = 2000,
+	/* connections still in the handshake from one address, at most (a new
+	one there takes the place of its oldest); its handshake answered again
+	at most this often; and the handshakes answered to one address a
+	second, at most */
+	HANDSHAKES_PER_ADDRESS = 2,
+	HANDSHAKE_AGAIN_MILLISECONDS = 250,
+	HANDSHAKE_ANSWERS_PER_SECOND = 4,
+	HANDSHAKE_ADDRESS_PLACES = 64,
 };
 
 enum
@@ -167,6 +179,11 @@ struct peer
 	/* the server's handshake packet, sent again when the client repeats its own */
 	unsigned char handshake[96];
 	int handshake_length;
+	unsigned int handshake_time;
+	/* a close came (unsealed), when; and its last sealed word then */
+	int closing;
+	unsigned int closing_time;
+	unsigned int closing_heard;
 	unsigned int exponent;
 	unsigned int key[4];
 	/* the next sequence to send, and the next one expected */
@@ -233,6 +250,13 @@ static struct
 	int event_count;
 	unsigned int now;
 	struct peer peers[CE_MAXIMUM_PEERS];
+	/* handshakes answered by address (a hash's place: addresses that share
+	one share its count), in the second they count for */
+	struct
+	{
+		unsigned int second;
+		int answers;
+	} handshake_places[HANDSHAKE_ADDRESS_PLACES];
 } transport;
 
 /* ---------- small things */
@@ -629,6 +653,42 @@ static void message_received(void *context, const unsigned char *message, int le
 	}
 }
 
+/* a handshake's answer to address may go now: 1 (counted), else 0 */
+static int handshake_answer_allowed(const struct sockaddr_in *address, unsigned int now)
+{
+	unsigned int place = ((unsigned int)address->sin_addr.s_addr * 2654435761u) >> 26;
+	unsigned int second = now / 1000;
+
+	if (transport.handshake_places[place].second != second)
+	{
+		transport.handshake_places[place].second = second;
+		transport.handshake_places[place].answers = 0;
+	}
+	if (transport.handshake_places[place].answers >= HANDSHAKE_ANSWERS_PER_SECOND)
+		return 0;
+	transport.handshake_places[place].answers++;
+	return 1;
+}
+
+/* the place of the handshake from address's host left longest, when it
+has HANDSHAKES_PER_ADDRESS of them; else -1 */
+static int handshake_of_address(const struct sockaddr_in *address, unsigned int now)
+{
+	int index, count = 0, oldest = -1;
+
+	for (index = 0; index < CE_MAXIMUM_PEERS; index++)
+	{
+		const struct peer *peer = &transport.peers[index];
+
+		if (peer->state != PEER_CHALLENGED || peer->address.sin_addr.s_addr != address->sin_addr.s_addr)
+			continue;
+		count++;
+		if (oldest < 0 || now - peer->heard_time > now - transport.peers[oldest].heard_time)
+			oldest = index;
+	}
+	return count >= HANDSHAKES_PER_ADDRESS ? oldest : -1;
+}
+
 static void client_challenge(const unsigned char *packet, int length, const struct sockaddr_in *address, unsigned int now)
 {
 	struct peer *peer = find_peer(address);
@@ -639,17 +699,29 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 		return;
 	if (peer && peer->state == PEER_CHALLENGED)
 	{
-		/* (the client's challenge again: the same answer) */
-		if (peer->handshake_length)
+		/* (the client's challenge again: the same answer, not too often) */
+		if (peer->handshake_length && now - peer->handshake_time >= HANDSHAKE_AGAIN_MILLISECONDS &&
+			handshake_answer_allowed(address, now))
+		{
+			peer->handshake_time = now;
 			send_raw(peer, peer->handshake, peer->handshake_length);
+		}
 		return;
 	}
+	if (!handshake_answer_allowed(address, now))
+		return;
 	/* (a new connection from an address that had one: the client was
 	restarted without closing the old one, which is gone) */
 	if (peer)
 		forget(peer);
-	for (index = 0; index < CE_MAXIMUM_PEERS && transport.peers[index].state != PEER_FREE; index++)
-		;
+	/* (one address holds a few places in the handshake at most: its next
+	takes its own oldest) */
+	index = handshake_of_address(address, now);
+	if (index < 0)
+	{
+		for (index = 0; index < CE_MAXIMUM_PEERS && transport.peers[index].state != PEER_FREE; index++)
+			;
+	}
 	/* (none free: the place of the challenge left unanswered longest. A
 	first packet is anyone's, from any address: challenges alone never keep
 	a player out) */
@@ -688,6 +760,7 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 	memcpy(reply + 7 + CE_CHALLENGE_SIZE, peer->challenge, CE_CHALLENGE_SIZE);
 	peer->handshake_length = 7 + 2 * CE_CHALLENGE_SIZE;
 	peer->out_sequence = 1;
+	peer->handshake_time = now;
 	send_raw(peer, reply, peer->handshake_length);
 	say("ce: a Custom Edition client is connecting%s", "");
 }
@@ -703,6 +776,14 @@ static int returning(unsigned int address)
 			return 1;
 	}
 	return 0;
+}
+
+/* a key agreement value of small order (its fourth power 1) */
+static int weak_value(unsigned int value)
+{
+	unsigned long long square = (unsigned long long)value * value % MODULUS;
+
+	return square * square % MODULUS == 1;
 }
 
 static void client_response(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
@@ -746,7 +827,10 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 		if (packet[7 + CE_CHALLENGE_SIZE + index])
 			client_value = 0;
 	}
-	if (client_value == 0 || client_value >= MODULUS)
+	/* (and one of the four whose fourth power is 1: 1, 256, 65281 and
+	65536, which would make the shared number one of those four whatever the
+	server's) */
+	if (client_value == 0 || client_value >= MODULUS || weak_value(client_value))
 	{
 		send_control(peer, TYPE_CLOSED);
 		forget(peer);
@@ -1077,7 +1161,16 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 				resend(peer, ce_read_u16(packet + 3), now_milliseconds);
 			break;
 		case TYPE_CLOSED:
-			forget(peer);
+			/* (still in the handshake: gone. Connected, a close is unsealed:
+			it goes once nothing sealed has followed it for a while) */
+			if (peer->state == PEER_CHALLENGED)
+				forget(peer);
+			else if (!peer->closing)
+			{
+				peer->closing = 1;
+				peer->closing_time = now_milliseconds;
+				peer->closing_heard = peer->heard_time;
+			}
 			break;
 		}
 		return 1;
@@ -1113,6 +1206,15 @@ static void ce_transport_update_locked(unsigned int now_milliseconds)
 
 		if (peer->state == PEER_FREE)
 			continue;
+		/* (a close: something sealed since takes it back; nothing, and it
+		goes) */
+		if (peer->closing && peer->heard_time != peer->closing_heard)
+			peer->closing = 0;
+		if (peer->closing && now_milliseconds - peer->closing_time >= CLOSE_MILLISECONDS)
+		{
+			forget(peer);
+			continue;
+		}
 		if (now_milliseconds - peer->heard_time > idle_limit(peer) ||
 			(peer->state == PEER_REFUSED && !peer->held && (all_acknowledged(peer) ||
 			now_milliseconds - peer->refused_time > REFUSED_MILLISECONDS)) ||
