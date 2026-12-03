@@ -422,7 +422,7 @@
     },
     {
       "name": "bgfx, bx and bimg",
-      "use": "The bgfx renderer (display.renderer = \"bgfx\") of the 64-bit desktop builds.",
+      "use": "The bgfx renderer (display.renderer = \"bgfx\") of the 64-bit desktop builds and Android.",
       "source": "https://github.com/bkaradzic/bgfx, https://github.com/bkaradzic/bx, https://github.com/bkaradzic/bimg (tools/bgfx_build.py)",
       "copyright": [
         "Copyright 2010-2026 Branimir Karadzic"
@@ -510,7 +510,7 @@
     },
     {
       "name": "Vulkan headers",
-      "use": "The bgfx renderer's Vulkan back end (Linux and Windows): the Khronos Vulkan headers bgfx carries, compiled in.",
+      "use": "The bgfx renderer's Vulkan back end (Linux, FreeBSD and Windows): the Khronos Vulkan headers bgfx carries, compiled in.",
       "source": "https://github.com/KhronosGroup/Vulkan-Headers (as bgfx carries them, 3rdparty/khronos/vulkan-local)",
       "copyright": [
         "Copyright 2014-2026 The Khronos Group Inc."

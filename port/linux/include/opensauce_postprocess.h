@@ -146,6 +146,24 @@ void opensauce_postprocess_set_variable_integer(short effect, short variable, lo
 void opensauce_postprocess_set_variable_real(short effect, short variable, const float values[4], float time);
 void opensauce_postprocess_bloom_set_maximum_color(const float color[3], float time);
 void opensauce_postprocess_bloom_set_exposure(float exposure, float time);
+void opensauce_postprocess_bloom_set_size(float size, float time);
+void opensauce_postprocess_bloom_set_mix_amount(float mix_amount, float time);
+void opensauce_postprocess_bloom_set_minimum_color(const float color[3], float time);
+/* an effect's or an effect instance's index by its name in the collection
+(NONE for none); a script variable's of an effect by its name (NONE) */
+short opensauce_postprocess_effect_index(const char *name);
+short opensauce_postprocess_instance_index(const char *name);
+short opensauce_postprocess_variable_index(short effect, const char *name);
+/* an instance's fade: -1 none under way, 1 fading in, 0 fading out (0 for
+no instance, as OpenSauce answers) */
+short opensauce_postprocess_instance_fade_direction(short instance);
+/* whether an effect's shaders loaded and it can be drawn */
+int opensauce_postprocess_effect_valid(short effect);
+void opensauce_postprocess_set_variable_boolean(short effect, short variable, int value, float time);
+/* a shader of an effect's turned on or off */
+void opensauce_postprocess_set_shader_instance_active(short effect, short shader_instance, int active);
+/* pp_load and pp_unload: the map's post-processing drawn again, or not */
+void opensauce_postprocess_set_loaded(int loaded);
 /* whether a map's post-processing is drawn (for the script functions'
 logging) */
 int opensauce_postprocess_active(void);

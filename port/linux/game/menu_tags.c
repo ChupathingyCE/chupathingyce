@@ -49,6 +49,7 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 #include "halo_map_packs.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
+#include "hud_buttons.h" /* port: hud_buttons_view_origin */
 #include "halo_port_features.h"
 #ifdef HALO_PORT_MODERN_LIGHTING
 #include "../src/modern_lighting.h"
@@ -2024,6 +2025,14 @@ static boolean pause_coop_joined;
 /* (a screen whose list only loses those rows, gaining none of the menus':
 two players' split screen pause screen in a joined co-op game) */
 static boolean pause_rows_only;
+/* (a multiplayer game's pause screens with this machine's players in split
+screen: their lists are for a view half the screen high or less, and
+SETTINGS and CONTROLS open screens made for the whole screen, which would be
+cut to the player's view; those rows are left out, #1419) */
+static boolean pause_split_views;
+
+/* (menu_functions.c's) */
+unsigned char pc_menu_split_players(void);
 
 /* whether the button is one of the campaign's pause rows that restart:
 REVERT TO SAVED and RESTART LEVEL, one player's or two players' (split
@@ -2120,7 +2129,7 @@ static boolean pause_list_patch(struct cache_file_tag_instance *instances, struc
 	boolean moderation = !pause_rows_only && pause_moderation_offered(end_game);
 	struct ui_widget_child_reference *children = xbox_pointer(list->child_widgets.address);
 	long count = list->child_widgets.count, child;
-	boolean controls = !pause_rows_only && pause_controls_offered();
+	boolean controls = !pause_rows_only && !pause_split_views && pause_controls_offered();
 	/* (the Xbox's menus have none of ours: the Controls screen, by code) */
 	long controls_widget = !controls || !build.menus ? NONE :
 		widget_named(menus_chosen() == _menus_chupathingy ? PAUSE_CONTROLS_SCREEN_CHUPATHINGY : PAUSE_CONTROLS_SCREEN);
@@ -2591,6 +2600,9 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 		struct tag_block const *screens = tag_get('Soul', collection);
 		long screen;
 
+		pause_split_views = pc_menu_split_players() != 0;
+		if (pause_split_views)
+			settings = FALSE;
 		for (screen = 0; screen < screens->count; screen++)
 		{
 			long screen_tag = XBOX_POINTER(struct tag_reference const, screens->address)[screen].index;
@@ -2601,11 +2613,13 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 					&box_grown);
 			}
 		}
+		pause_split_views = FALSE;
 	}
 	if (patched_list != NONE)
 	{
 		platform_log("menus: the pause menu has%s%s%s%s%s%s", change_teams ? " CHANGE TEAMS" : "",
-			settings ? " SETTINGS" : "", pause_controls_offered() ? " CONTROLS" : "",
+			settings ? " SETTINGS" : "",
+			pause_controls_offered() && (solo_screen != NONE || !pc_menu_split_players()) ? " CONTROLS" : "",
 			pause_guide_offered() ? " DELTA" : "",
 			solo_screen == NONE && pause_moderation_offered(host) ? " MODERATION" : "",
 			host && solo_screen == NONE ? " END GAME" : "");
@@ -2840,10 +2854,12 @@ System Link's list ends with a DIRECT IP row, and X opens it too: the
 Custom Edition menus' DIRECT IP screen, a game joined by its address
 (port/linux/game/direct_join.c). X's prompt, "X =DIRECT IP"
 (chupathingy/prompts.xml), sits left of CREATE GAME's in the screen's
-button bar. A handler and a child are added to the Xbox's screen as it
-loads; the Xbox menus keep it as it is (display.menus "xbox"). The handler
-goes where the screen's Y (CREATE GAME) is handled. The row is the list's
-code, for the list pc_menus_direct_ip_list names: its text and place
+button bar where the list has no DIRECT IP row (where it has, the row says
+it, and a fourth prompt ran off a 4:3 screen with the keyboard's key caps).
+A handler, and that child, are added to the Xbox's screen as it loads; the
+Xbox menus keep it as it is (display.menus "xbox"). The handler goes where
+the screen's Y (CREATE GAME) is handled. The row is the list's code, for
+the list pc_menus_direct_ip_list names: its text and place
 (ui_widget_game_data_input_functions.c, server_list_menu_update) and its A
 (ui_widget_event_handler_functions.c). */
 
@@ -2869,6 +2885,20 @@ static boolean handles_event(struct ui_widget_definition const *definition, shor
 	for (index = 0; index < definition->event_handlers.count; index++)
 	{
 		if (handlers[index].event_type == event_type)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* definition's handler of event_type opens the widget widget_tag */
+static boolean handler_opens(struct ui_widget_definition const *definition, short event_type, long widget_tag)
+{
+	struct ui_widget_event_handler_reference const *handlers = xbox_pointer(definition->event_handlers.address);
+	long index;
+
+	for (index = 0; index < definition->event_handlers.count; index++)
+	{
+		if (handlers[index].event_type == event_type && handlers[index].widget_tag.index == widget_tag)
 			return TRUE;
 	}
 	return FALSE;
@@ -2920,11 +2950,8 @@ static void system_link_direct_ip_patch(void)
 		menu_tags.system_link_direct_ip_screen = direct_ip;
 	}
 	/* (added already: this map's tags were patched) */
-	for (index = 0; index < screen->child_widgets.count; index++)
-	{
-		if (children[index].widget_tag.index == prompt)
-			return;
-	}
+	if (handler_opens(handler_owner, SYSTEM_LINK_EVENT_X, direct_ip))
+		return;
 	/* "Looking for games..." a row lower, under the DIRECT IP row, which is
 	the list's first while no game is found */
 	if (menu_tags.system_link_direct_ip && handler_owner->extended_description_widget.index != NONE)
@@ -2948,8 +2975,7 @@ static void system_link_direct_ip_patch(void)
 	}
 	handlers = xbox_pointer(handler_owner->event_handlers.address);
 	grown_handlers = allocate((handler_owner->event_handlers.count + 1) * (long)sizeof(*grown_handlers));
-	grown_children = allocate((screen->child_widgets.count + 1) * (long)sizeof(*grown_children));
-	if (!grown_handlers || !grown_children)
+	if (!grown_handlers)
 		return;
 	if (handler_owner->event_handlers.count)
 		memcpy(grown_handlers, handlers, handler_owner->event_handlers.count * sizeof(*grown_handlers));
@@ -2964,6 +2990,15 @@ static void system_link_direct_ip_patch(void)
 	}
 	handler_owner->event_handlers.address = XBOX_ADDRESS(grown_handlers);
 	handler_owner->event_handlers.count++;
+	/* (the prompt: only without the row) */
+	if (menu_tags.system_link_direct_ip)
+	{
+		platform_log("menus: System Link has DIRECT IP (its row and X)");
+		return;
+	}
+	grown_children = allocate((screen->child_widgets.count + 1) * (long)sizeof(*grown_children));
+	if (!grown_children)
+		return;
 	memcpy(grown_children, children, screen->child_widgets.count * sizeof(*grown_children));
 	{
 		struct ui_widget_child_reference *added = &grown_children[screen->child_widgets.count];
@@ -2976,7 +3011,7 @@ static void system_link_direct_ip_patch(void)
 	}
 	screen->child_widgets.address = XBOX_ADDRESS(grown_children);
 	screen->child_widgets.count++;
-	platform_log("menus: System Link has DIRECT IP (%s)", menu_tags.system_link_direct_ip ? "its row and X" : "X");
+	platform_log("menus: System Link has DIRECT IP (X and its prompt)");
 }
 
 /* System Link's list that ends with a DIRECT IP row (the Chupathingy menus'),
@@ -3726,9 +3761,12 @@ where the picture ends, so that the words after it stay clear. */
 
 #ifdef HALO_GAME_BROWSER
 /* the button (UI_BUTTON_A...) a prompt's picture is drawn as a key cap
-for, or -1 when it is drawn as it is */
+for, or -1 when it is drawn as it is; size (when not NULL) the cap's size:
+UI_PROMPT_BUTTON_SIZE_SMALL for the smaller pictures (the pause menu's and
+the questions', "a_butn_sm"), UI_PROMPT_BUTTON_SIZE for the rest */
 static int pc_menu_key_cap_button(
-	long bitmap_tag_index)
+	long bitmap_tag_index,
+	float *size)
 {
 	static struct
 	{
@@ -3770,7 +3808,11 @@ static int pc_menu_key_cap_button(
 		size_t length = strlen(buttons[index].name);
 
 		if (!strncmp(last, buttons[index].name, length) && (!last[length] || !strcmp(last + length, "_sm")))
+		{
+			if (size)
+				*size = last[length] ? UI_PROMPT_BUTTON_SIZE_SMALL : UI_PROMPT_BUTTON_SIZE;
 			return buttons[index].button;
+		}
 	}
 	return -1;
 }
@@ -3786,7 +3828,8 @@ boolean pc_menu_button_key_cap(
 {
 #ifdef HALO_GAME_BROWSER
 	extern boolean moderation_screen_active(void);
-	int button = pc_menu_key_cap_button(bitmap_tag_index);
+	float size = UI_PROMPT_BUTTON_SIZE;
+	int button = pc_menu_key_cap_button(bitmap_tag_index, &size);
 
 	(void)x0;
 	/* (the Moderation screen over the menu: the menu's key caps hidden with
@@ -3795,12 +3838,13 @@ boolean pc_menu_button_key_cap(
 		return TRUE;
 	if (button >= 0)
 	{
-		float size = UI_PROMPT_BUTTON_SIZE;
 		float width = ui_overlay_button_width(button, size);
 		unsigned int shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
+		float x = (float)x1 - width, y = (float)y0 + ((float)(y1 - y0) - size) * 0.5f;
 
-		ui_overlay_button(button, size, (float)x1 - width,
-			(float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFF00 | shade);
+		/* (in the player's own view: split screen) */
+		hud_buttons_view_origin(&x, &y);
+		ui_overlay_button(button, size, x, y, 0xFFFFFF00 | shade);
 		return TRUE;
 	}
 #else
@@ -3841,7 +3885,12 @@ boolean pc_menu_keyboard_prompt(
 		return TRUE;
 	size = UI_PROMPT_BUTTON_SIZE;
 	width = ui_overlay_button_width(button, size);
-	ui_overlay_button(button, size, (float)x1 - width, (float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFFFF);
+	{
+		float x = (float)x1 - width, y = (float)y0 + ((float)(y1 - y0) - size) * 0.5f;
+
+		hud_buttons_view_origin(&x, &y);
+		ui_overlay_button(button, size, x, y, 0xFFFFFFFF);
+	}
 	return TRUE;
 #else
 	(void)which;
@@ -3911,7 +3960,12 @@ short pc_menu_text_key_cap(
 	if (moderation_screen_active())
 		return (short)ceilf(width);
 	shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
-	ui_overlay_key(label, size, (float)x, (float)y0 + height * 0.47f - size * 0.5f, 0xFFFFFF00 | shade);
+	{
+		float key_x = (float)x, key_y = (float)y0 + height * 0.47f - size * 0.5f;
+
+		hud_buttons_view_origin(&key_x, &key_y);
+		ui_overlay_key(label, size, key_x, key_y, 0xFFFFFF00 | shade);
+	}
 	return (short)ceilf(width);
 #else
 	(void)key_text;
@@ -3920,6 +3974,22 @@ short pc_menu_text_key_cap(
 	(void)y1;
 	(void)alpha;
 	return 0;
+#endif
+}
+
+/* whether the key cap pc_menu_button_key_cap draws for a prompt's picture
+is the smaller one (the pause menu's and the questions', which sit in a
+panel: ui_widget.c keeps their line inside it) */
+boolean pc_menu_button_key_cap_small(
+	long bitmap_tag_index)
+{
+#ifdef HALO_GAME_BROWSER
+	float size = UI_PROMPT_BUTTON_SIZE;
+
+	return pc_menu_key_cap_button(bitmap_tag_index, &size) >= 0 && size == UI_PROMPT_BUTTON_SIZE_SMALL;
+#else
+	(void)bitmap_tag_index;
+	return FALSE;
 #endif
 }
 
@@ -3934,11 +4004,12 @@ short pc_menu_button_key_cap_left(
 	short y1)
 {
 #ifdef HALO_GAME_BROWSER
-	int button = pc_menu_key_cap_button(bitmap_tag_index);
+	float size = UI_PROMPT_BUTTON_SIZE;
+	int button = pc_menu_key_cap_button(bitmap_tag_index, &size);
 
 	if (button >= 0)
 	{
-		float left = (float)x1 - ui_overlay_button_width(button, UI_PROMPT_BUTTON_SIZE);
+		float left = (float)x1 - ui_overlay_button_width(button, size);
 
 		return (short)floorf(left);
 	}

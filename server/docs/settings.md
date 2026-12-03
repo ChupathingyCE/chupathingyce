@@ -205,7 +205,8 @@ What works:
   Custom Edition client's game holds). Each of them is a machine of its own
   in the game, so the other players see them as any other player.
 - Weapon and grenade switching and zoom.
-- Weapons and equipment on the ground, picking them up and dropping them.
+- Weapons and equipment on the ground, picking them up and dropping them,
+  and their coming back on their spawns: an item no one took stays put.
 - Vehicles: getting in and out of seats, and driving.
 - A welcome line in their chat a minute into their first game (`ce_welcome`), and `sv_say`.
 - The end of a game and the next one: the scores come up on their screen,
@@ -229,7 +230,6 @@ Not yet:
 - A join between games waits up to 12 seconds for the next one. On an
   empty server, their player goes into the lobby and a game starts after a
   short countdown.
-- Weapons and equipment coming back (respawning) on the ground.
 - Checked live only in part: a Chupathingy player in a vehicle as Custom
   Edition players see it, and swapping weapons.
 
