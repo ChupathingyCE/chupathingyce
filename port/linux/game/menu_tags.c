@@ -900,10 +900,10 @@ static long spinner_split(struct halo_menu_widget const *widget, boolean values,
 	long added, index;
 
 #ifdef HALO_PORT_MODERN_LIGHTING
-	/* (Video Setup's MODERN LIGHTING rows while bgfx draws: one choice,
+	/* (Video Setup's RAY TRACING rows while bgfx draws: one choice,
 	UNAVAILABLE, whose value is the setting's own, so that it keeps it for
 	OpenGL; the help line says why, modern_lighting.c) */
-	if (widget->setting && halo_ml_setting_is_lighting(widget->setting) && halo_ml_unavailable())
+	if (widget->setting && halo_ml_setting_unavailable(widget->setting))
 	{
 		char const *own = values ? config_string(widget->setting) : "UNAVAILABLE";
 		char *piece = allocate((long)strlen(own) + 1);
