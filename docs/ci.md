@@ -33,6 +33,7 @@ Only tests that have caught a real break run in CI, and the server start checks 
 - `tools/test_server_control.py`: the dedicated server's control API;
 - `tools/test_delta_docs.py`: the Delta docs against the code;
 - `tools/test_host_fuzz.py`: the host's fuzz targets, replaying their saved inputs only.
+- `tools/test_port_config.py`: the settings' table and `config.toml` handling, for every kind of build (it stopped compiling once without anyone seeing).
 
 A new test goes in only when it guards against a break that has really happened and could happen again. Fuzz looks for new crashes every night, on `main`, never on someone else's pull request.
 
