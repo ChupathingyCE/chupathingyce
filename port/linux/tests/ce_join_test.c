@@ -505,8 +505,12 @@ static void test_join(int loss_percent)
 	CHECK(sent_pings >= 5 && sent_pings <= 8);
 	CHECK(sent_keep_alives >= 5 && sent_keep_alives <= 8);
 	CHECK(join.state == CE_JOIN_PLAYING);
-	/* (a pong: the round trip) */
+	/* (our server answers each ping: a round trip measured) */
+	CHECK(events[CE_JOIN_EVENT_PING] >= 5 && join.ping >= 0 && join.ping < 1000);
+	/* (a pong of our own: its round trip) */
 	{
+		int pings_before = events[CE_JOIN_EVENT_PING];
+
 		unsigned char pong[10] = { 1 }, payload[32], packet[64];
 		int length, sealed;
 
@@ -523,7 +527,7 @@ static void test_join(int loss_percent)
 			sealed += 2;
 		}
 		ce_join_packet(&join, packet, sealed, now);
-		CHECK(join.ping == 120 && events[CE_JOIN_EVENT_PING] == 1);
+		CHECK(join.ping == 120 && events[CE_JOIN_EVENT_PING] == pings_before + 1);
 	}
 	ce_join_leave(&join);
 	CHECK(join.state == CE_JOIN_ENDED && join.ended_reason == CE_JOIN_LEFT);
