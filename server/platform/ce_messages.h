@@ -403,7 +403,22 @@ void ce_payload_put_slayer_scores(struct ce_payload *payload, const int players[
 void ce_payload_put_player_statistics(struct ce_payload *payload, int player,
 	const struct ce_player_statistics *statistics);
 /* the server's keep-alive delta: one entry */
-void ce_payload_put_server_keep_alive(struct ce_payload *payload, int index, unsigned int value);
+/* a player's ping as the server's keep-alive carries it: the player's
+number in the client's roster (0 to 15) and milliseconds */
+struct ce_ping
+{
+	int player;
+	unsigned int ping;
+};
+
+enum
+{
+	CE_PING_ENTRIES = 16,
+};
+
+/* the server's keep-alive (53): each entry a player's ping, up to
+CE_PING_ENTRIES (none: a single entry of player 0, ping 0) */
+void ce_payload_put_server_keep_alive(struct ce_payload *payload, const struct ce_ping *pings, int count);
 /* the payload's length in bytes (written in its first 11 bits), or 0 */
 /* where the game is past its end (CE_DELTA_POSTGAME_MODE) */
 /* a game type's state (CE_DELTA_ODDBALL_UPDATE, ...): its numbers in order */
@@ -424,5 +439,10 @@ int ce_payload_end(struct ce_payload *payload);
 /* a free-for-all Slayer game's settings, as Custom Edition's own server
 sends them (name, map and players to fill in) */
 void ce_game_settings_slayer(struct ce_game_settings *settings);
+/* a game's settings as Custom Edition 1.0.10's servers put them in their
+status replies, for its server list's Rules panel: player_flags ("<n>,<n>":
+the universal settings, packed) and game_flags (the game type, 1 CTF to 5
+Race, and its own settings, packed) */
+void ce_status_flags(const struct ce_game_settings *settings, char *player_flags, int size, unsigned int *game_flags);
 
 #endif
