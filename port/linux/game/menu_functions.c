@@ -108,6 +108,10 @@ their handlers open opens.
 #include "halo_map_families.h"
 #include "halo_server_browser.h"
 #include "halo_join_reasons.h"
+#ifdef HALO_GAME_BROWSER
+#include "direct_join.h"
+#include "../src/direct_address.h"
+#endif
 /* (the multiplayer maps past the Xbox's: ui_map_list.c) */
 #include "halo_ui_map_list.h"
 #include "mcc_maps.h"
@@ -117,6 +121,10 @@ their handlers open opens.
 #include "../../../server/src/server_gametype_variant.h"
 #include "../src/gametype_folder.h"
 #include "gametype_files.h"
+#include "halo_port_features.h"
+#ifdef HALO_PORT_MODERN_LIGHTING
+#include "../src/modern_lighting.h"
+#endif
 #endif
 
 #include <stdlib.h>
@@ -167,6 +175,8 @@ int config_boolean(char const *name);
 boolean ui_widget_port_dispatch_event(struct widget_instance *widget, short event_type, short controller_index,
 	boolean *deleted);
 void ui_widget_port_go_back(struct widget_instance *widget);
+/* (ui_widget.c: a text box in the port's words, settings_help) */
+void ui_widget_port_text_override_set(struct widget_instance *box, wchar_t const *text);
 short ui_widget_port_list_index(struct widget_instance *list_widget);
 boolean ui_widget_port_saved_game(char const **map_name, short *level, short *difficulty);
 short main_get_solo_level_from_name(char const *name);
@@ -419,6 +429,12 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 				config_text("display.interpolation", interpolation, sizeof(interpolation));
 			if (!strcmp(interpolation, "false"))
 				snprintf(text, size, "30");
+#ifdef HALO_CONSOLE_MENU_PLATFORM
+			/* (the Xbox 360 and the Wii U: their screens wait for the TV,
+			with no limiter, so every other number is AUTO there, #1675) */
+			else
+				snprintf(text, size, "0");
+#endif
 		}
 		return TRUE;
 	}
@@ -1906,6 +1922,41 @@ static void install_update_show(struct widget_instance *list, char const *view)
 	text_set(named(row, "install_update_value", 0), text);
 }
 
+#ifdef HALO_PORT_MODERN_LIGHTING
+/* a spinner's value shown now (a choice not saved yet), by its setting's
+key; NULL if the list has none */
+static char const *spinner_value_now(struct widget_instance *list, char const *spinner_name)
+{
+	struct widget_instance *spinner = named(list, spinner_name, 0);
+	struct pc_menu_setting *setting = spinner ? pc_menu_setting_get(spinner->definition_tag_index) : NULL;
+	short selected = spinner ? spinner->parameters.list.selected_index : NONE;
+
+	if (!setting || selected < 0 || selected >= setting->value_count)
+		return NULL;
+	return setting->values[selected];
+}
+
+/* Video Setup's MODERN LIGHTING row: what
+its list has on (the ray tracing's mode, else GLOW, else OFF), as its
+spinners show it now */
+static void lighting_link_show(struct widget_instance *list)
+{
+	struct widget_instance *row = named(list, "op_link_lighting", 0);
+	char const *ray_tracing, *glow;
+	char value[32];
+	wchar_t text[32];
+
+	if (!row)
+		return;
+	ray_tracing = spinner_value_now(list, "ray_tracing_spinner");
+	glow = spinner_value_now(list, "glow_spinner");
+	halo_ml_settings_summary_of(ray_tracing ? ray_tracing : config_string("display.ray_tracing"),
+		glow ? glow : config_string("display.glow"), value, sizeof(value));
+	help_wrapped(text, value, NUMBEROF(text));
+	text_set(named(row, "link_lighting_value", 0), text);
+}
+#endif
+
 /* (network_game_globals.c's, as declared below for the lobby) */
 void *global_network_game_server_get(void);
 void *global_network_game_client_get(void);
@@ -1978,6 +2029,29 @@ static void settings_help(struct widget_instance *list)
 		return;
 	}
 	help->parameters.text_box.string_list_index = index;
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (MODERN LIGHTING's rows: why one can't be on here, in place of its
+	help, RAY TRACING: NO RAY TRACING ON THIS GPU and so on) */
+	{
+		static wchar_t lighting_help[NETWORK_HELP_LENGTH];
+		char const *note = NULL;
+
+		if (row && (!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality") ||
+			!strcmp(row->name, "op_glow") || !strcmp(row->name, "op_glow_intensity")))
+		{
+			note = halo_ml_setting_note(!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality") ?
+				"display.ray_tracing" :
+				!strcmp(row->name, "op_glow") ? "display.glow" : "display.glow_intensity");
+		}
+		if (note)
+		{
+			help_wrapped(lighting_help, note, NUMBEROF(lighting_help));
+			ui_widget_port_text_override_set(help, lighting_help);
+		}
+		else
+			ui_widget_port_text_override_set(help, NULL);
+	}
+#endif
 }
 
 /* Video Setup's Resolution and Window Size, in the one row's place
@@ -2257,6 +2331,19 @@ static void views_show(struct widget_instance *list, char const *view)
 		if (!strcmp(child->name, "op_ragdolls"))
 			child->visible = FALSE;
 #endif
+#ifdef HALO_PORT_MODERN_LIGHTING
+		/* (RAY TRACING and RT QUALITY where ray tracing can't run at all:
+		the last rows of their view, so no gap) */
+		if ((!strcmp(child->name, "op_ray_tracing") || !strcmp(child->name, "op_rt_quality")) &&
+			!halo_ml_ray_tracing_shown())
+		{
+			child->visible = FALSE;
+		}
+#else
+		/* (MODERN LIGHTING, in a build without it: 32-bit, macOS) */
+		if (!strncmp(child->name, "op_link_lighting", 16))
+			child->visible = FALSE;
+#endif
 	}
 	views_scroll(list, view);
 	if (list->focused_child && !list->focused_child->visible)
@@ -2272,6 +2359,9 @@ static void views_show(struct widget_instance *list, char const *view)
 		visible_set(named(screen, "cancel", 0), !strcmp(view, "main"));
 		visible_set(named(screen, "back", 0), strcmp(view, "main") != 0);
 	}
+#ifdef HALO_PORT_MODERN_LIGHTING
+	lighting_link_show(list);
+#endif
 #ifdef MENU_INSTALL_UPDATE
 	/* (INSTALL UPDATE, in UPDATES, only with a version to install) */
 	install_update_show(list, view);
@@ -3067,9 +3157,6 @@ Multiplayer go back to one player (main_menu_initialize,
 multiplayer_type_menu_initialize).
 With one gamepad, it is player 2's (pc_menu_split_players) */
 
-/* (ONLINE's: Select Map opens on the campaign's first level: coop_online) */
-static boolean pc_menus_coop_first;
-
 /* "port coop begin": two players, player 1 on its profile (campaign_profile)
 and the controller that chose co-op */
 static boolean coop_begin(short controller)
@@ -3078,8 +3165,6 @@ static boolean coop_begin(short controller)
 
 	player_spawn_count = 1;
 	player_ui_reset_single_player_local_player_controllers();
-	/* (a level preselected by ONLINE that Select Map never took) */
-	pc_menus_coop_first = FALSE;
 	if (!campaign_profile(controller, &profile))
 		return campaign_fail();
 	player_spawn_count = 2;
@@ -3136,16 +3221,9 @@ static boolean coop_player2_choose(short controller)
 
 /* the Multiplayer menu's ONLINE CO-OP (ui_widget.c): network co-op, through
 the host flow Online Games' CREATE GAME opens (Select Map, GAME SETUP, the
-lobby), with Select Map on the campaign's first level
-(pc_menus_coop_first_take). #1252 */
-boolean pc_menus_coop_first_take(void)
-{
-	boolean first = pc_menus_coop_first;
-
-	pc_menus_coop_first = FALSE;
-	return first;
-}
-
+lobby), with Select Map on the campaign's levels alone, the first chosen
+(ui_widget_port_map_select_over_coop: the Multiplayer menu on ONLINE CO-OP
+under it). #1252 */
 boolean pc_menus_coop_online(void)
 {
 	/* (not on the original Xbox, which hosts no network co-op: Delta's
@@ -3153,10 +3231,8 @@ boolean pc_menus_coop_online(void)
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_XBOX_CONSOLE)
 	boolean browser_screen_create_coop_game(void);
 
-	pc_menus_coop_first = TRUE;
 	if (browser_screen_create_coop_game())
 		return TRUE;
-	pc_menus_coop_first = FALSE;
 #endif
 	return campaign_fail();
 }
@@ -4146,6 +4222,7 @@ boolean ui_widget_port_open(struct widget_instance *widget, char const *name, bo
 boolean network_game_client_advertised_game_in_progress(void *client, struct advertised_game *game);
 #ifdef HALO_GAME_BROWSER
 boolean network_game_client_advertised_game_opence_server(void *client, struct advertised_game *game);
+char const *network_game_client_advertised_game_project(void *client, struct advertised_game *game);
 #endif
 boolean ui_widget_port_join(struct widget_instance *widget, void *advertised_game, char const *lobby_name,
 	boolean *widget_deleted);
@@ -6555,6 +6632,197 @@ static boolean password_screen_edit(struct widget_instance *row, boolean *widget
 	return TRUE;
 }
 
+/* ---- the Custom Edition menus' DIRECT IP (and the Chupathingy menus', which
+System Link's X opens: menu_tags.c): a game joined by its address, as
+direct_join.c joins it. SERVER ADDRESS takes the address (the keyboard
+types into it; a controller gets the on-screen keyboard), shown as stars
+once entered (a host name as it is). The PC version's PASSWORD row is
+RECENT here (a system link join has no password): A goes through the
+addresses joined before, by their names (Saved server 1, ...), never the
+addresses; one chosen is what JOIN joins. The help line says how the join
+goes (direct_join_status) */
+
+#ifdef HALO_GAME_BROWSER
+#define DIRECT_IP_KEYBOARD_LENGTH 32
+/* the help line's characters before it wraps (its box: the screen's own
+help's widest line) */
+#define DIRECT_IP_HELP_LINE 50
+#define DIRECT_IP_HELP "pc\\main_menu\\multiplayer_type_select\\direct_ip\\cap_direct_ip_options"
+
+static struct
+{
+	/* the address typed (never shown again once entered) */
+	char text[DIRECT_JOIN_TEXT_SIZE];
+	/* the recent address chosen (NONE: the one typed) */
+	short recent;
+	/* the on-screen keyboard up for it, and its text */
+	boolean keyboard;
+	wchar_t keyboard_text[DIRECT_IP_KEYBOARD_LENGTH];
+} direct_ip;
+
+static void direct_ip_typed(char const *text)
+{
+	snprintf(direct_ip.text, sizeof(direct_ip.text), "%s", text);
+	if (text[0])
+		direct_ip.recent = NONE;
+}
+
+/* "direct ip connect init" */
+static boolean direct_ip_initialize(void)
+{
+	csmemset(direct_ip.text, 0, sizeof(direct_ip.text));
+	direct_ip.keyboard = FALSE;
+	/* (the last one joined, ready for JOIN: a LAN party's host again) */
+	direct_ip.recent = direct_join_saved_count() ? 0 : NONE;
+	direct_join_screen_alive();
+	return TRUE;
+}
+
+/* "direct ip connect update": the rows' values, the help line */
+static void direct_ip_update(struct widget_instance *list)
+{
+	struct widget_instance *address_row = named(list, "op_server_address", 0);
+	struct widget_instance *help = list->parameters.list.extended_description;
+	char name[DIRECT_JOIN_NAME_SIZE + 16];
+	wchar_t text[DIRECT_JOIN_STATUS_SIZE];
+	short index;
+
+	direct_join_screen_alive();
+	/* (the on-screen keyboard's words, once it closes with them) */
+	if (direct_ip.keyboard && !virtual_keyboard_active())
+	{
+		direct_ip.keyboard = FALSE;
+		if (virtual_keyboard_last_exit_saved_text())
+		{
+			char typed[DIRECT_IP_KEYBOARD_LENGTH];
+
+			for (index = 0; direct_ip.keyboard_text[index] && index < DIRECT_IP_KEYBOARD_LENGTH - 1; index++)
+				typed[index] = direct_ip.keyboard_text[index] < 0x80 ? (char)direct_ip.keyboard_text[index] : '?';
+			typed[index] = 0;
+			direct_ip_typed(typed);
+			csmemset(typed, 0, sizeof(typed));
+		}
+		csmemset(direct_ip.keyboard_text, 0, sizeof(direct_ip.keyboard_text));
+	}
+	if (direct_ip.recent >= direct_join_saved_count())
+		direct_ip.recent = NONE;
+	if (text_field_editing(address_row))
+		text_field_show(named(list, "server_address_value_label", 0), "", TRUE);
+	else
+	{
+		if (direct_ip.recent != NONE)
+			direct_join_saved_name(direct_ip.recent, name, sizeof(name));
+		else
+			direct_address_shown(direct_ip.text, name, sizeof(name));
+		text_field_show(named(list, "server_address_value_label", 0), name, FALSE);
+	}
+	if (direct_ip.recent == NONE || !direct_join_saved_name(direct_ip.recent, name, sizeof(name)))
+		snprintf(name, sizeof(name), "NONE");
+	text_field_show(named(list, "server_password_value_label", 0), name, FALSE);
+	/* (how the join goes, else the screen's own line) */
+	if (help)
+	{
+		char const *status = direct_join_status();
+
+		if (status[0])
+		{
+			short used = 0, line = 0;
+			char const *word = status;
+
+			/* (wrapped at a space before the box's edge, a line break as
+			the menus' strings have it: a refusal's sentence is never cut) */
+			while (*word && used < DIRECT_JOIN_STATUS_SIZE - 3)
+			{
+				short length = (short)strcspn(word, " ");
+
+				if (line && line + 1 + length > DIRECT_IP_HELP_LINE)
+				{
+					text[used++] = L'\r';
+					text[used++] = L'\n';
+					line = 0;
+				}
+				else if (line)
+				{
+					text[used++] = L' ';
+					line++;
+				}
+				for (index = 0; index < length && used < DIRECT_JOIN_STATUS_SIZE - 3; index++)
+					text[used++] = (wchar_t)(unsigned char)word[index];
+				line = (short)(line + length);
+				word += length;
+				while (*word == ' ')
+					word++;
+			}
+			text[used] = 0;
+		}
+		else
+			string_get(DIRECT_IP_HELP, 0, text);
+		text_set_length(named(help, "direct_ip_help_text", 0), text, DIRECT_JOIN_STATUS_SIZE);
+	}
+}
+
+/* "direct ip edit field": A on SERVER ADDRESS types an address (a new one:
+the one before is never shown to edit), on RECENT the next saved one */
+static boolean direct_ip_edit(struct widget_instance *widget)
+{
+	struct widget_instance *screen = screen_of(widget);
+	struct widget_instance *row = named(screen, "op_server_address", 0);
+
+	if (widget->name && strstr(widget->name, "password"))
+	{
+		short count = direct_join_saved_count();
+
+		if (!count)
+			return campaign_fail();
+		direct_ip.recent = direct_ip.recent == NONE ? 0 : direct_ip.recent + 1 < count ? direct_ip.recent + 1 : NONE;
+		if (direct_ip.recent != NONE)
+			csmemset(direct_ip.text, 0, sizeof(direct_ip.text));
+		ui_play_audio_feedback_sound(SOUND_FORWARD);
+		return TRUE;
+	}
+	if (!row)
+		return FALSE;
+	if (text_field_editing(row))
+	{
+		text_field_end(TRUE);
+		return TRUE;
+	}
+	if (direct_join_active())
+		direct_join_cancel();
+	/* (the keys type already; a controller gets the on-screen keyboard) */
+	if (ui_overlay_keyboard())
+	{
+		text_field_begin(row, "", DIRECT_JOIN_TEXT_SIZE - 1, direct_ip_typed);
+		return TRUE;
+	}
+	csmemset(direct_ip.keyboard_text, 0, sizeof(direct_ip.keyboard_text));
+	direct_ip.keyboard = virtual_keyboard_launch_plain(direct_ip.keyboard_text, sizeof(direct_ip.keyboard_text),
+		L"Address");
+	return direct_ip.keyboard;
+}
+
+/* "direct ip connect go" on DIRECT IP's JOIN: the address typed, else the
+recent one chosen, joined (direct_join.c says how it goes) */
+static boolean direct_ip_go(struct widget_instance *widget)
+{
+	struct widget_instance *row = named(screen_of(widget), "op_server_address", 0);
+	boolean started;
+
+	if (row && text_field_editing(row))
+		text_field_end(TRUE);
+	if (direct_join_active())
+		return TRUE;
+	if (!direct_ip.text[0] && direct_ip.recent != NONE)
+		started = direct_join_saved_start(direct_ip.recent);
+	else
+		started = direct_join_start(direct_ip.text);
+	if (!started)
+		return campaign_fail();
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+	return TRUE;
+}
+#endif
+
 /* "gamespy screen update": the games' rows (name, map, gametype, players),
 the one chosen's line, the counts over the titles (the PC version's: its
 players, page, servers) */
@@ -6626,14 +6894,25 @@ static void browser_update(struct widget_instance *list)
 		text[NUMBEROF(text) - 1] = 0;
 		text_set(named(list, "ticker_player_info", 0), text);
 		/* (an OpenCE dedicated server's game, by its advertisement: the
-		lists' neutral label) */
+		lists' neutral label; or the project of a host of another project's
+		code, by its Delta tag) */
 		text[0] = 0;
 #ifdef HALO_GAME_BROWSER
-		if (multiplayer.mode != _multiplayer_mode_server_browser && multiplayer.game_count &&
-			network_game_client_advertised_game_opence_server(global_network_game_client_get(),
-				multiplayer.games[multiplayer.game_chosen]))
+		if (multiplayer.mode != _multiplayer_mode_server_browser && multiplayer.game_count)
 		{
-			usnprintf(text, NUMBEROF(text) - 1, L"%s", JOIN_WIDE(HOST_LABEL_OPENCE_SERVER));
+			struct advertised_game *chosen = multiplayer.games[multiplayer.game_chosen];
+			char const *project = network_game_client_advertised_game_project(global_network_game_client_get(), chosen);
+
+			if (network_game_client_advertised_game_opence_server(global_network_game_client_get(), chosen))
+				usnprintf(text, NUMBEROF(text) - 1, L"%s", JOIN_WIDE(HOST_LABEL_OPENCE_SERVER));
+			else if (project)
+			{
+				int index;
+
+				for (index = 0; project[index] && index < (int)NUMBEROF(text) - 1; index++)
+					text[index] = (wchar_t)(unsigned char)project[index];
+				text[index] = 0;
+			}
 		}
 #endif
 		text[NUMBEROF(text) - 1] = 0;
@@ -6981,6 +7260,38 @@ unsigned char pc_menu_split_players(void)
 {
 	return player_spawn_count >= 2 || lobby_join.adding || lobby_join.controller != NONE ||
 		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
+}
+
+/* the split screen setup's SELECT PROFILE: a box for each controller,
+whose A joins its player */
+#define SPLIT_SETUP_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\4way_profile_select\\4way_start2join_screen"
+
+/* (xinput_sdl.c) whether the split screen setup's SELECT PROFILE is up.
+Asked on every input poll while one gamepad is connected, in game too, so it
+looks at the screen that is up (one name compare) rather than walking every
+tag with tag_loaded. ui_widget_port_active_screen_tag is built only with the
+Guide (ui_widget.c): the desktop and Android. The dedicated servers and the
+consoles, which have no keyboard player to set apart, say no */
+unsigned char pc_menu_split_setup_shown(void)
+{
+#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
+	extern long ui_widget_port_active_screen_tag(void);
+	extern char *tag_get_name(long tag_index);
+	extern unsigned long tag_get_group_tag(long tag_index);
+	long tag = ui_widget_port_active_screen_tag();
+
+	return tag != NONE && tag_get_group_tag(tag) == 'DeLa' && !_stricmp(tag_get_name(tag), SPLIT_SETUP_SCREEN);
+#else
+	return FALSE;
+#endif
+}
+
+/* (xinput_sdl.c) whether the controller has joined multiplayer on this
+machine, or plays in the network game */
+unsigned char pc_menu_controller_joined(short controller)
+{
+	return controller >= 0 && controller < MAXIMUM_LOCAL_PLAYERS && lobby_controller_playing(controller);
 }
 
 /* the lobby's widget that has the focus (the one a press goes to) */
@@ -8322,7 +8633,7 @@ static wchar_t const *const host_row_labels[NUMBER_OF_HOST_ROWS] =
 {
 	L"GAME NAME:", L"MAX PLAYERS:", L"PUBLIC LOBBY:", L"PASSWORD:", L"PORT:", L"GAME TYPE:", L"TEAM SWITCHING:",
 	L"TEAM SWITCH MARGIN:", L"CHAT FILTER:", L"MOUSE AIM ASSIST:", L"PLAYER NAMES:",
-	L"FOLLOW CAMERA:", L"180 GLITCH:", L"OPENCE WELCOME:", L"HOST RULES", L"START GAME",
+	L"FOLLOW CAMERA:", L"180 GLITCH:", L"LEGACY WELCOME:", L"HOST RULES", L"START GAME",
 };
 
 /* the editor's pages, by their screens' names */
@@ -8655,7 +8966,7 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_password:
 		return L"Required to join from the game list.";
 	case _host_row_port:
-		return host_help_with_status(L"The UDP port for hosting. Forward it on your router if friends can't join.",
+		return host_help_with_status(L"The UDP port for hosting. Forward it if friends can't join.",
 			with_status, NUMBEROF(with_status));
 	case _host_row_game_type:
 		if (hosting_cooperative())
@@ -8682,10 +8993,10 @@ static wchar_t const *host_setup_help(short row)
 		return host_setup.air_turn_aim ? L"Shots after a mid-air turn go where players aim." :
 			L"Shots after a mid-air turn leave at an angle, as on the Xbox.";
 	case _host_row_opence_welcome:
-		return host_setup.opence_welcome ? L"OpenCE players get one line about Chupathingy." :
-			L"OpenCE players get no line from you.";
+		return host_setup.opence_welcome ? L"Legacy players get one line about Chupathingy." :
+			L"Legacy players get no line from you.";
 	case _host_row_rules:
-		return L"Team switching, chat filter, aim assist, player names, follow camera, 180 glitch, OpenCE welcome.";
+		return L"Team switching, chat filter, aim assist, player names, follow camera, 180 glitch, Legacy welcome.";
 	case _host_row_start:
 		return host_help_with_status(L"Open the lobby.", with_status, NUMBEROF(with_status));
 	}
@@ -10398,8 +10709,23 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "direct ip connect go"))
 		{
+#ifdef HALO_GAME_BROWSER
+			/* (DIRECT IP's JOIN; else Direct Link's PASTE LINK) */
+			if (widget->name && strstr(widget->name, "direct_ip"))
+				return direct_ip_go(widget);
+#endif
 			return direct_link_from_clipboard();
 		}
+#ifdef HALO_GAME_BROWSER
+		else if (!strcmp(name, "direct ip connect init"))
+		{
+			return direct_ip_initialize();
+		}
+		else if (!strcmp(name, "direct ip edit field"))
+		{
+			return direct_ip_edit(widget);
+		}
+#endif
 		else if (!strcmp(name, "join controller to mp game"))
 		{
 			return multiplayer_host(widget, event, controller, widget_deleted);
@@ -10706,6 +11032,10 @@ void pc_menu_game_data_function_invoke(
 		server_settings_update(widget);
 	else if (!strcmp(name, "port password update"))
 		password_screen_update(widget);
+#ifdef HALO_GAME_BROWSER
+	else if (!strcmp(name, "direct ip connect update"))
+		direct_ip_update(widget);
+#endif
 	else if (!strcmp(name, "gamespy screen update"))
 		browser_update(widget);
 	else if (!strcmp(name, "gt edit list update"))

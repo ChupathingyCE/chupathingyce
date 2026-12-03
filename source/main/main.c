@@ -381,8 +381,11 @@ symbols in this file:
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h" /* port: a co-op game's level won */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "camera/director.h"
 #include "units/units.h" /* port: the vehicle field of view */
+#include "units/unit_definitions.h" /* port: a zoomed view's width */
+#include "items/weapons.h" /* port: a zoomed view's width */
 #include "camera/observer.h"
 #include "cutscene/cinematics.h"
 #include "effects/player_effects.h"
@@ -405,8 +408,15 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "halt_facts.h" /* port: the halt screen's facts */
+#include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
+#endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define MAIN_CE_SESSION_ACTIVE() ce_session_active()
+#else
+#define MAIN_CE_SESSION_ACTIVE() FALSE
 #endif
 
 /* port: the main loop's stage, for the console's bring-up watchdog
@@ -720,6 +730,10 @@ void network_test_update(boolean main_menu_loaded, real seconds);
 void audio_probe_update(unsigned char main_menu_loaded, float seconds);
 void team_change_update(void);
 #endif
+#if HALO_MPBOTS
+/* port/linux/game/mpbots_lobby.c */
+void mpbots_lobby_update(void);
+#endif
 #ifdef HALO_GAME_BROWSER
 void host_rules_update(void);
 void party_teams_update(void);
@@ -846,6 +860,11 @@ boolean debug_frame_rate = FALSE;
 boolean display_framerate = FALSE;
 boolean display_vblank_deltas = FALSE;
 boolean display_precache_progress = FALSE;
+/* (packed, so placed anywhere: the render windows in it are read with the instructions that need
+a 4-byte aligned address, which a 32-bit ARM kernel without an alignment trap does not forgive) */
+#ifdef HALO_ANDROID32
+__attribute__((aligned(4)))
+#endif
 struct _screenshot_and_framerate_globals global_screenshot_count = { 0 };
 boolean debug_render_freeze;
 
@@ -1279,9 +1298,9 @@ unsigned long config_changes(void);
 
 /* port: display.field_of_view, the first-person view's width in degrees
 (the Xbox's 70, 50 to 120), as the scale of the tangent of the camera's half
-angle: the unit's and each zoom level's view widen or narrow together, so a
-scope magnifies as much as before. Only what is drawn changes; the observer,
-aim and the game's state keep the original angles. */
+angle. A zoomed view is drawn at the Xbox's own width
+(local_view_zoom_weight). Only what is drawn changes; the observer, aim and
+the game's state keep the original angles. */
 static real first_person_field_of_view_scale(
 	void)
 {
@@ -1352,12 +1371,47 @@ static boolean local_player_seated(
 (local_view_field_of_view_update): what set_window_camera_values widens
 the view by and the reticle is sized by, so both are the same frame's */
 static real local_view_scales[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { 1.f, 1.f, 1.f, 1.f };
+/* how much of the widening each keeps this frame (local_view_zoom_weight) */
+static real local_view_zoom_weights[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { 1.f, 1.f, 1.f, 1.f };
 /* how far each is into a vehicle's view, 0 on foot to 1 seated, and when */
 static real local_view_vehicle_weights[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 static unsigned long local_view_times[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 
 /* the time getting in or out eases the view between the two widths over */
 #define VEHICLE_VIEW_EASE_MILLISECONDS 500
+
+/* port: how much of display.field_of_view's widening a first-person view
+on foot keeps at the observer's field of view: all of it at the unit's own
+width, none at the weapon's first zoom level or closer, and in between while
+the zoom eases in or out. A zoomed view is drawn at the Xbox's width: the
+scope's mask, its reticle and its ticks are drawn at the Xbox's size, and
+the world inside them has to be too, or the reticle no longer covers what
+it did and its marks don't line up with the target (#1666). In a seat, or
+without a weapon that zooms, all of it, as before. */
+static real local_view_zoom_weight(
+	short local_player_index,
+	real field_of_view)
+{
+	long unit_index = player_control_get_unit_index(local_player_index);
+	struct unit_datum *unit;
+	long weapon_index;
+	real unit_field_of_view;
+	real zoomed;
+
+	if (unit_index == NONE || local_player_seated(local_player_index))
+		return 1.f;
+	unit = unit_get(unit_index);
+	weapon_index = unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index);
+	if (weapon_index == NONE)
+		return 1.f;
+	/* (a zoom level's view is the unit's angle over its magnification:
+	weapon_get_field_of_view) */
+	zoomed = 1.f / weapon_get_zoom_magnification(weapon_index, 0);
+	unit_field_of_view = unit_definition_get(unit->definition_index)->unit.camera_field_of_view;
+	if (!(zoomed < 1.f) || !(unit_field_of_view > 0.f) || !valid_real(field_of_view))
+		return 1.f;
+	return PIN((field_of_view / unit_field_of_view - zoomed) / (1.f - zoomed), 0.f, 1.f);
+}
 
 /* port: the local player's view scale, once a frame: in first person
 display.field_of_view's; in a vehicle's seat display.vehicle_field_of_view's,
@@ -1366,7 +1420,8 @@ or out, turning back from where it is if that reverses; the game's own
 in any other view (a scripted camera, death), which also ends an ease, so
 a respawn starts at the view on foot at once */
 static real local_view_field_of_view_update(
-	short local_player_index)
+	short local_player_index,
+	real field_of_view)
 {
 	short perspective;
 	unsigned long now = system_milliseconds();
@@ -1399,6 +1454,14 @@ static real local_view_field_of_view_update(
 	that the game shows in third person starts at the game's own) */
 	on_foot = perspective == _director_perspective_first_person ? first_person_field_of_view_scale() : 1.f;
 	local_view_scales[local_player_index] = on_foot + (vehicle_field_of_view_scale(perspective) - on_foot) * weight;
+	/* (zoomed: the Xbox's width; at the Xbox's 70 nothing to take back) */
+	local_view_zoom_weights[local_player_index] = 1.f;
+	if (local_view_scales[local_player_index] != 1.f && perspective == _director_perspective_first_person)
+	{
+		weight = local_view_zoom_weight(local_player_index, field_of_view);
+		local_view_zoom_weights[local_player_index] = weight;
+		local_view_scales[local_player_index] = 1.f + (local_view_scales[local_player_index] - 1.f) * weight;
+	}
 
 	return local_view_scales[local_player_index];
 }
@@ -1429,7 +1492,17 @@ real first_person_weapon_projection_scale(
 		}
 	}
 
-	return weapon_scale > 0.0f ? first_person_field_of_view_scale() / weapon_scale : 1.0f;
+	if (weapon_scale > 0.0f)
+	{
+		real view_scale = first_person_field_of_view_scale();
+
+		/* (the world's frustum it is drawn in is narrowed back as far
+		while a zoom eases out: local_view_zoom_weight) */
+		if (render.local_player_index >= 0 && render.local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+			view_scale = 1.0f + (view_scale - 1.0f) * local_view_zoom_weights[render.local_player_index];
+		return view_scale / weapon_scale;
+	}
+	return 1.0f;
 }
 
 /* port: display.crosshair_position (#508), how far down (in the window's
@@ -1552,6 +1625,17 @@ static real far_clip_distance_floor(
 {
 	static unsigned long read_at = (unsigned long)-1;
 	static real distance = 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: display.custom_edition_far_clip: a Custom Edition or HaloMD
+	map drawn to Chimera's far clip, 1026 * 1.34^5 / 1.97 (about 2250),
+	which it gives every map (Chimera's fix/extend_limits.cpp, SnowyMouse;
+	GPL-3.0). On by default; off keeps Halo PC's 1024. The Xbox's maps
+	keep theirs */
+	static real const chimera_far_clip_distance = 1026.0f * 1.34f * 1.34f * 1.34f * 1.34f * 1.34f / 1.97f;
+	static boolean custom_edition_far_clip = TRUE;
+	static boolean logged = FALSE;
+	extern int config_boolean(char const *name);
+#endif
 
 	if (read_at != config_changes())
 	{
@@ -1559,7 +1643,23 @@ static real far_clip_distance_floor(
 
 		read_at = config_changes();
 		distance = valid_real(value) ? PIN(value, 1024.0f, 10000.0f) : 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+		custom_edition_far_clip = config_boolean("display.custom_edition_far_clip") != 0;
+		logged = FALSE;
+#endif
 	}
+#ifdef HALO_CUSTOM_EDITION
+	if (custom_edition_far_clip && cache_file_tags_are_ce() && distance < chimera_far_clip_distance)
+	{
+		if (!logged)
+		{
+			logged = TRUE;
+			error(_error_silent, "Custom Edition map: drawn to %.2f world units (display.custom_edition_far_clip)",
+				chimera_far_clip_distance);
+		}
+		return chimera_far_clip_distance;
+	}
+#endif
 
 	return distance;
 }
@@ -1606,7 +1706,7 @@ void set_window_camera_values(
 		/* port: display.field_of_view, in first person, and
 		display.vehicle_field_of_view in a vehicle's seat */
 		if (window->local_player_index != NONE)
-			field_of_view_tangent *= local_view_field_of_view_update(window->local_player_index);
+			field_of_view_tangent *= local_view_field_of_view_update(window->local_player_index, observer->field_of_view);
 		window->rasterizer_camera.position = observer->position;
 		window->rasterizer_camera.forward = observer->forward;
 		window->rasterizer_camera.up = observer->up;
@@ -2124,6 +2224,17 @@ static void main_change_map_name(
 
 	if (main_globals.frame_start_milliseconds >= main_globals.map_change_load_timer)
 	{
+		/* port: a movie still playing is stopped before the map under it is
+		let go, without going back to the main menu (the map being loaded is
+		where the player goes). The menus stop the attract movie with any
+		button, but a map_name typed at the console during it changed the map
+		under the movie: the map was unloaded while the movie played
+		(scenario_unload's assert), and the next map's load found the texture
+		cache's memory still the movie's. A map that has to be copied into the
+		cache first stopped it already (game_precache_new_map); one that was
+		there, or an MCC map, did not (#1284) */
+		if (bink_playback_stop_for_texture_cache())
+			error(_error_silent, "map change: stopped the movie that was playing");
 		/* port: the map copied into the cache before anything of this game
 		is left, as the main menu's map is (main_load_ui_scenario): a map
 		whose copy fails (its file cut short or damaged) is refused and the
@@ -2968,7 +3079,16 @@ static void main_won_map_private(
 
 		main_globals.won_map = FALSE;
 		level = game ? main_get_solo_level_from_name(game->map.name) : NONE;
+		/* port: the level from the network game's map, on its difficulty, in
+		every local player's profile (coop_progress.c). The solo map name
+		player_profile_save_level_completed reads is never set by a network
+		game: it recorded nothing, or a level played alone before. The
+		original Xbox's build has no coop_progress.c: as before there */
+#ifdef HALO_XBOX_CONSOLE
 		player_profile_save_level_completed(0);
+#else
+		coop_progress_host_won(level, game ? game->difficulty : NONE);
+#endif
 		network_game_server_port_cooperative_won(level != NONE ?
 			main_get_solo_level_name((level + 1) % NUMBER_OF_SINGLE_PLAYER_LEVELS) : NULL);
 		return;
@@ -4308,6 +4428,18 @@ static void main_game_render(
 #ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
 			observer = render_interpolation_camera(window->local_player_index, observer);
 #endif
+			/* port: Chimera scripts' "precamera" (lua_scripting.h), the
+			first view's camera, as Chimera has one: a copy, as they change
+			it, drawn this frame alone */
+			if (window_index == 0 && observer && lua_scripting_precamera_wanted())
+			{
+				static struct observer_result lua_camera;
+
+				lua_camera = *observer;
+				lua_scripting_precamera(&lua_camera.position.x, &lua_camera.field_of_view, &lua_camera.forward.i,
+					&lua_camera.up.i);
+				observer = &lua_camera;
+			}
 		}
 		else
 		{
@@ -4580,6 +4712,12 @@ void main_loop(
 			/* changing teams during a game (port/linux/game/team_change.c) */
 			team_change_update();
 #endif
+#if HALO_MPBOTS
+			/* the multiplayer bots joining and leaving a split screen game's
+			lobby (port/linux/game/mpbots_lobby.c) */
+			MAIN_STAGE("mpbots_lobby_update");
+			mpbots_lobby_update();
+#endif
 #ifdef HALO_GAME_BROWSER
 			/* the host's rules for its players' extras (port/linux/game/host_rules.c) */
 			host_rules_update();
@@ -4637,8 +4775,17 @@ void main_loop(
 				previous_network_frame_milliseconds = now;
 			}
 			HALO_PERF_BEGIN(_halo_perf_network);
+			/* port: a Custom Edition server's game (ce_session.c, off unless
+			network.ce_servers): its own connection, pumped here; the game's
+			own network client sits it out (it would take the connection back) */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+			ce_session_update();
+#endif
 			connection = main_globals.connection;
-			if (connection==_game_connection_network_client)
+			if (MAIN_CE_SESSION_ACTIVE())
+			{
+			}
+			else if (connection==_game_connection_network_client)
 			{
 				if (!network_game_client_start_frame())
 				{
@@ -4742,7 +4889,8 @@ void main_loop(
 
 					HALO_PERF_BEGIN(_halo_perf_network);
 					connection = main_globals.connection;
-					if (connection>_game_connection_local && connection<=_game_connection_network_server && !network_game_client_end_frame())
+					if (connection>_game_connection_local && connection<=_game_connection_network_server && !MAIN_CE_SESSION_ACTIVE() &&
+						!network_game_client_end_frame())
 					{
 						display_error_when_main_menu_loaded(1);
 						MAIN_STAGE("network_game_abort");

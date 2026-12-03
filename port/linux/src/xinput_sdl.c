@@ -75,6 +75,10 @@ extern unsigned char network_aim_assist_blocked(void);
 /* port/linux/game/menu_functions.c: two or more players on this machine
 (co-op, or split screen in a network game) */
 extern unsigned char pc_menu_split_players(void);
+/* ... whether the split screen setup's SELECT PROFILE is up, and whether a
+controller has joined multiplayer on this machine (or plays in its game) */
+extern unsigned char pc_menu_split_setup_shown(void);
+extern unsigned char pc_menu_controller_joined(short controller);
 
 /* ---------- device tables */
 
@@ -168,7 +172,7 @@ int halo_linux_mouse_look(short gamepad_index, float *yaw, float *pitch)
 	mouse_pending_y = 0.0f;
 	mouse_polls_unconsumed = 0;
 	pthread_mutex_unlock(&mouse_lock);
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* the touch controls' swipe; it is not the mouse's aiming
 	(halo_linux_mouse_aiming), so a thumb keeps the stick's magnetism */
 	touch_input_look(scale, yaw, pitch);
@@ -1173,6 +1177,24 @@ int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up,
 	return middle;
 }
 
+/* whether Forge is on (game.forge): its monitor's keys are read only then */
+static BOOL forge_keys_wanted(void)
+{
+#ifdef HALO_CONSOLE_NO_FORGE
+	return FALSE;
+#else
+	static BOOL on;
+	static unsigned long read_at = (unsigned long)-1;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		on = config_boolean("game.forge") != 0;
+	}
+	return on;
+#endif
+}
+
 /* in the game: the actions held, and the controller's Start and Back for
 the pause menu and the scoreboard */
 static void keyboard_controls(const struct platform_input_state *input, XINPUT_GAMEPAD *pad)
@@ -1210,14 +1232,18 @@ static void keyboard_controls(const struct platform_input_state *input, XINPUT_G
 	if (held & (1UL << HALO_KEYBOARD_SCOREBOARD))
 		pad->wButtons |= XINPUT_GAMEPAD_BACK;
 	keyboard_actions_held = held;
-	/* (Forge's keys: the monitor's, which only Forge reads) */
+	/* (Forge's keys: the monitor's, which only Forge reads, and only while
+	Forge is on) */
 	held = 0;
-	for (action = 0; action < NUMBER_OF_HALO_FORGE_KEYS; action++)
+	if (forge_keys_wanted())
 	{
-		for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
+		for (action = 0; action < NUMBER_OF_HALO_FORGE_KEYS; action++)
 		{
-			if (input_held(input, forge_bindings[action][slot]))
-				held |= 1UL << action;
+			for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
+			{
+				if (input_held(input, forge_bindings[action][slot]))
+					held |= 1UL << action;
+			}
 		}
 	}
 	forge_keys_held = held;
@@ -2346,16 +2372,48 @@ static BOOL gamepad_idle(SDL_Gamepad *gamepad)
 	return TRUE;
 }
 
+/* the split screen setup's SELECT PROFILE (a box for each controller):
+player 1 joined there with the keyboard or the mouse, not with the one
+gamepad, which is then its own controller, player 2's to join (#852); and
+whether player 1 had joined there at the last poll. Told apart by the
+gamepad: used in the second before player 1 joined, it was the one that
+joined; else the keyboard's Enter or a click of the mouse did (which goes
+to the menus straight, not through here: ui_widget.c) */
+static BOOL keyboard_joined_setup;
+static BOOL setup_player_1_joined;
+static Uint64 lone_gamepad_used_ms;
+
+/* whether the one gamepad is apart from the keyboard's controller while
+nobody else plays here: the keyboard joined the split screen setup as
+player 1, or the gamepad joined it (or plays) as player 2 */
+static BOOL lone_gamepad_apart(SDL_Gamepad *gamepad)
+{
+	BOOL joined = pc_menu_split_setup_shown() && pc_menu_controller_joined(0);
+	Uint64 now = SDL_GetTicks();
+
+	if (!gamepad_idle(gamepad))
+		lone_gamepad_used_ms = now;
+	if (!joined)
+		keyboard_joined_setup = FALSE;
+	else if (!setup_player_1_joined)
+		keyboard_joined_setup = !lone_gamepad_used_ms || now - lone_gamepad_used_ms > 1000;
+	setup_player_1_joined = joined;
+	return keyboard_joined_setup || pc_menu_controller_joined(1);
+}
+
 /* the gamepad of a port: the first shares port 0 with the keyboard, but for
-two or more players with one gamepad (co-op, split screen), port 1 has it
-(the keyboard's player is 1, the gamepad's 2). It changes port only at rest:
+two or more players with one gamepad (co-op, split screen, the keyboard's
+player in the split screen setup: lone_gamepad_apart), port 1 has it (the
+keyboard's player is 1, the gamepad's 2). It changes port only at rest:
 a button held across the change would be pressed again on the other port
 (the B that leaves a profile screen leaving the game as player 1's) */
 static SDL_Gamepad *port_gamepad(SDL_Gamepad *gamepads[PORT_COUNT], int count, int port)
 {
 	if (count == 1 && gamepads[0])
 	{
-		BOOL split = pc_menu_split_players() != 0;
+		/* (lone_gamepad_apart asked every time: it follows the joins) */
+		BOOL apart = lone_gamepad_apart(gamepads[0]);
+		BOOL split = pc_menu_split_players() != 0 || apart;
 
 		if (split != lone_gamepad_split && gamepad_idle(gamepads[0]))
 			lone_gamepad_split = split;
@@ -3081,7 +3139,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 #endif
 		test_input_gamepad(&state->Gamepad);
 		touch_input_gamepad(&state->Gamepad);
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 		touch_input_controls(&state->Gamepad, input.menus);
 #endif
 #ifdef HALO_GUIDE
@@ -3164,7 +3222,7 @@ DWORD WINAPI XInputSetState(HANDLE device, PXINPUT_FEEDBACK feedback)
 	feedback->Header.dwStatus = ERROR_SUCCESS;
 	if (port < 0)
 		return ERROR_DEVICE_NOT_CONNECTED;
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* the phone vibrates for the touch controls' player */
 	if (port == 0)
 		touch_input_rumble(feedback->Rumble.wLeftMotorSpeed, feedback->Rumble.wRightMotorSpeed);

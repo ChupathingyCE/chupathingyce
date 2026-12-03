@@ -60,7 +60,8 @@ int workshop_browser_id_valid(const char *text)
 /* one item's object into item: 1 when it is sound JSON (kept or not: *kept) */
 static int read_item(struct json *json, struct workshop_browser_item *item, int *kept)
 {
-	static char text[LONGEST_TEXT];
+	/* (each call's own: the Workshop reads answers on several threads at once) */
+	char text[LONGEST_TEXT];
 	char key[32];
 	int has_title = 0;
 
@@ -192,41 +193,288 @@ int workshop_browser_read_list(const char *text, int length, struct workshop_bro
 
 /* ---------- Steam's own details (ISteamRemoteStorage/GetPublishedFileDetails) */
 
-/* a description made plain: BBCode's [tags] out, line ends as spaces */
-static void plain_description(char *out, int size, const char *text)
+/* a name's tag of Steam's BBCode at text ("[b]", "[/url]", "[url=...]"):
+its length, or 0 when it is not one (a "[H1]" of a title's is, so is
+"[h1]": Steam's headings) */
+static int bbcode_tag(const char *text)
 {
+	static const char *const names[] = {"b", "i", "u", "s", "strike", "spoiler", "noparse", "hr", "h1", "h2", "h3",
+		"url", "img", "previewyoutube", "list", "olist", "*", "quote", "code", "table", "tr", "th", "td"};
+	const char *at = text + 1, *end;
+	int index;
+
+	if (*at == '/')
+		at++;
+	for (index = 0; index < (int)(sizeof(names) / sizeof(names[0])); index++)
+	{
+		size_t length = strlen(names[index]), letter;
+
+		for (letter = 0; letter < length; letter++)
+		{
+			char c = at[letter];
+
+			if ((c >= 'A' && c <= 'Z' ? c + 32 : c) != names[index][letter])
+				break;
+		}
+		if (letter < length || (at[length] != ']' && at[length] != '=' && at[length] != ' '))
+			continue;
+		/* (its end within 512 bytes, a [url=...]'s address and all: never a
+		scan of the whole text for each "[") */
+		for (end = at + length; *end && *end != ']' && end - text < 512; end++)
+			;
+		return *end == ']' ? (int)(end - text) + 1 : 0;
+	}
+	return 0;
+}
+
+/* whether text starts with name, any case (0: it does, as strncmp says) */
+static int names_match(const char *text, const char *name)
+{
+	for (; *name; text++, name++)
+	{
+		if ((*text >= 'A' && *text <= 'Z' ? *text + 32 : *text) != *name)
+			return 1;
+	}
+	return 0;
+}
+
+/* a description made plain: Steam's BBCode tags out ([url=...]'s words
+kept; a picture's or a video's address dropped with its tags), its line
+breaks kept (the Guide's page shows its paragraphs). Longer than size: cut
+whole characters, ending "..."; so too when more (the text came cut) */
+static void plain_description(char *out, int size, const char *text, int more)
+{
+	/* (a picture's or a video's tag found unclosed once: not looked for
+	again, the text read once whatever its tags) */
+	int unclosed[2] = {0, 0};
 	int length = 0;
 
-	while (*text && length < size - 1)
+	if (size < 4)
 	{
-		if (*text == '[')
-		{
-			const char *close = strchr(text, ']');
+		if (size > 0)
+			out[0] = 0;
+		return;
+	}
+	while (*text)
+	{
+		int tag;
 
-			/* (an image's or a link's address goes with its tags) */
-			if (close && close - text < 16)
+		if (*text == '[' && (tag = bbcode_tag(text)) > 0)
+		{
+			char lower[16];
+			int index;
+
+			for (index = 0; index < 15 && text[1 + index] && text[1 + index] != ']' && text[1 + index] != '=' &&
+				text[1 + index] != ' '; index++)
+				lower[index] = (char)(text[1 + index] >= 'A' && text[1 + index] <= 'Z' ? text[1 + index] + 32 :
+					text[1 + index]);
+			lower[index] = 0;
+			/* (a list's item or a rule starts a line) */
+			if ((!strcmp(lower, "*") || !strcmp(lower, "hr")) && length > 0 && out[length - 1] != '\n' &&
+				length < size - 1)
+				out[length++] = '\n';
+			text += tag;
+			/* (nothing to read in a picture or a video: up to its closing tag) */
+			if ((!strcmp(lower, "img") && !unclosed[0]) || (!strcmp(lower, "previewyoutube") && !unclosed[1]))
 			{
-				int image = !strncmp(text, "[img]", 5) || !strncmp(text, "[IMG]", 5);
+				const char *close;
 
-				text = close + 1;
-				if (image && (close = strstr(text, "[/")) != NULL)
-					text = strchr(close, ']') ? strchr(close, ']') + 1 : close;
-				continue;
+				for (close = text; *close; close++)
+				{
+					if (close[0] == '[' && close[1] == '/' && (tag = bbcode_tag(close)) > 0 &&
+						(int)strlen(lower) + 3 == tag && !names_match(close + 2, lower))
+					{
+						text = close + tag;
+						break;
+					}
+				}
+				if (!*close)
+					unclosed[lower[0] == 'p'] = 1;
 			}
+			continue;
 		}
-		if (*text == '\r' || *text == '\n' || *text == '\t')
+		if (*text == '\r')
 		{
-			if (length > 0 && out[length - 1] != ' ')
-				out[length++] = ' ';
 			text++;
 			continue;
 		}
-		out[length++] = *text++;
+		if (length >= size - 1)
+		{
+			more = 1;
+			break;
+		}
+		out[length++] = *text == '\t' ? ' ' : *text;
+		text++;
 	}
-	/* (not inside a UTF-8 character) */
-	while (length > 0 && (((unsigned char)out[length - 1]) & 0xC0) == 0xC0)
-		length--;
+	if (more)
+	{
+		/* (room for the dots, then back to a character's start) */
+		int written = length;
+
+		if (length > size - 4)
+			length = size - 4;
+		while (length > 0 && length < written && (((unsigned char)out[length]) & 0xC0) == 0x80)
+			length--;
+		while (length > 0 && (out[length - 1] == ' ' || out[length - 1] == '\n'))
+			length--;
+		memcpy(out + length, "...", 3);
+		length += 3;
+	}
+	else
+	{
+		/* (a last character cut short: out) */
+		int start = length;
+
+		while (start > 0 && length - start < 4 && (((unsigned char)out[start - 1]) & 0xC0) == 0x80)
+			start--;
+		if (start > 0 && ((unsigned char)out[start - 1]) >= 0xC0)
+		{
+			unsigned char lead = (unsigned char)out[start - 1];
+			int need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
+
+			if (length - (start - 1) < need)
+				length = start - 1;
+		}
+	}
 	out[length] = 0;
+}
+
+/* a code point as UTF-8 at out: its length (0: no room) */
+static int code_point_utf8(char *out, int room, unsigned long code)
+{
+	if (code < 0x80 && room >= 1)
+	{
+		out[0] = (char)code;
+		return 1;
+	}
+	if (code < 0x800 && room >= 2)
+	{
+		out[0] = (char)(0xC0 | (code >> 6));
+		out[1] = (char)(0x80 | (code & 0x3F));
+		return 2;
+	}
+	if (code >= 0x800 && code < 0x10000 && room >= 3)
+	{
+		out[0] = (char)(0xE0 | (code >> 12));
+		out[1] = (char)(0x80 | ((code >> 6) & 0x3F));
+		out[2] = (char)(0x80 | (code & 0x3F));
+		return 3;
+	}
+	if (code >= 0x10000 && room >= 4)
+	{
+		out[0] = (char)(0xF0 | (code >> 18));
+		out[1] = (char)(0x80 | ((code >> 12) & 0x3F));
+		out[2] = (char)(0x80 | ((code >> 6) & 0x3F));
+		out[3] = (char)(0x80 | (code & 0x3F));
+		return 4;
+	}
+	return 0;
+}
+
+/* four hex digits at at: their value, or -1 */
+static long hex_four(const char *at, const char *end)
+{
+	long value = 0;
+	int index;
+
+	if (end - at < 4)
+		return -1;
+	for (index = 0; index < 4; index++)
+	{
+		int digit = hex_digit(at[index]);
+
+		if (digit < 0)
+			return -1;
+		value = value * 16 + digit;
+	}
+	return value;
+}
+
+/* a long string (a description) read into text, as much as fits, whole
+characters (*more: it went on); any \u escape, a pair of them too, as its
+character (a lone half: U+FFFD); a broken escape or a control character as
+a space. 0 only when it isn't a JSON string or doesn't end */
+static int long_string(struct json *json, char *text, int size, int *more)
+{
+	int length = 0;
+
+	*more = 0;
+	if (!take(json, '"'))
+		return 0;
+	while (json->at < json->end)
+	{
+		unsigned char c = (unsigned char)*json->at++;
+		char piece[4];
+		int count = 1;
+
+		if (c == '"')
+		{
+			text[length] = 0;
+			return 1;
+		}
+		/* (a control character, never in sound JSON: a space, the rest of
+		the document still read) */
+		piece[0] = c < 0x20 ? ' ' : (char)c;
+		if (c == '\\')
+		{
+			if (json->at >= json->end)
+				return 0;
+			c = (unsigned char)*json->at++;
+			switch (c)
+			{
+			case '"': case '\\': case '/': piece[0] = (char)c; break;
+			case 'n': piece[0] = '\n'; break;
+			case 't': piece[0] = '\t'; break;
+			case 'r': piece[0] = '\r'; break;
+			case 'b': case 'f': piece[0] = ' '; break;
+			case 'u':
+			{
+				long code = hex_four(json->at, json->end), low;
+
+				/* (not four hex digits: a space, what follows read as it is) */
+				if (code < 0)
+				{
+					piece[0] = ' ';
+					break;
+				}
+				json->at += 4;
+				if (code >= 0xD800 && code < 0xDC00 && json->end - json->at >= 6 && json->at[0] == '\\' &&
+					json->at[1] == 'u' && (low = hex_four(json->at + 2, json->end)) >= 0xDC00 && low < 0xE000)
+				{
+					json->at += 6;
+					code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+				}
+				else if (code >= 0xD800 && code < 0xE000)
+					code = 0xFFFD;
+				/* (a control character: a space, as a tab is) */
+				if (code < 0x20 && code != '\n' && code != '\r')
+					code = ' ';
+				count = code_point_utf8(piece, 4, (unsigned long)code);
+				break;
+			}
+			/* (an escape JSON hasn't: a space) */
+			default: piece[0] = ' '; break;
+			}
+		}
+		else if (c >= 0x80)
+		{
+			/* (a raw UTF-8 character: kept whole, or not at all) */
+			int need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1, index;
+
+			for (index = 1; index < need && json->at < json->end && ((unsigned char)*json->at & 0xC0) == 0x80;
+				index++)
+				piece[index] = *json->at++;
+			count = index;
+		}
+		if (*more || length + count > size - 1)
+		{
+			*more = 1;
+			continue;
+		}
+		memcpy(text + length, piece, (size_t)count);
+		length += count;
+	}
+	return 0;
 }
 
 static int lenient_string(struct json *json, char *text, int size);
@@ -296,9 +544,10 @@ static int lenient_string(struct json *json, char *text, int size)
 }
 
 /* one publishedfiledetails object; *kept when it is a Halo CE item of MCC's */
-static int read_details_item(struct json *json, struct workshop_browser_item *item, int *kept)
+static int read_details_fields(struct json *json, struct workshop_browser_item *item, int *kept, char **full)
 {
-	static char text[LONGEST_TEXT * 4];
+	/* (each call's own: the Workshop reads answers on several threads at once) */
+	char text[LONGEST_TEXT * 4];
 	char key[32];
 	long long number, result = 0, app = 0;
 	int halo1 = 0, campaign = 0, multiplayer = 0;
@@ -323,7 +572,10 @@ static int read_details_item(struct json *json, struct workshop_browser_item *it
 				!strcmp(key, "description") || !strcmp(key, "file_size") || !strcmp(key, "preview_url") ||
 				!strcmp(key, "creator")))
 			{
-				if (!lenient_string(json, text, (int)sizeof(text)))
+				int more = 0;
+
+				if (!strcmp(key, "description") ? !long_string(json, text, (int)sizeof(text), &more) :
+					!lenient_string(json, text, (int)sizeof(text)))
 					return 0;
 				if (!strcmp(key, "publishedfileid"))
 					copy_cut(item->id, sizeof(item->id), workshop_browser_id_valid(text) ? text : "");
@@ -332,7 +584,23 @@ static int read_details_item(struct json *json, struct workshop_browser_item *it
 				else if (!strcmp(key, "title"))
 					copy_cut(item->title, sizeof(item->title), text);
 				else if (!strcmp(key, "description"))
-					plain_description(item->description, sizeof(item->description), text);
+				{
+					plain_description(item->description, (int)sizeof(item->description), text, more);
+					/* (the whole of it, for the item's page, when asked for) */
+					if (full)
+					{
+						char *whole = malloc(WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE), *smaller;
+
+						free(*full);
+						*full = NULL;
+						if (whole)
+						{
+							plain_description(whole, WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE, text, more);
+							smaller = realloc(whole, strlen(whole) + 1);
+							*full = smaller ? smaller : whole;
+						}
+					}
+				}
 				else if (!strcmp(key, "preview_url"))
 				{
 					/* (Steam's own picture host, https, a plain address: nothing else is fetched) */
@@ -387,7 +655,26 @@ static int read_details_item(struct json *json, struct workshop_browser_item *it
 	return 1;
 }
 
-int workshop_browser_read_details(const char *text, int length, struct workshop_browser_item *items, int maximum)
+/* one publishedfiledetails object; *kept when it is a Halo CE item of MCC's,
+its whole plain description in *full (full: NULL, not asked for; the
+caller's to free; NULL when there is none) */
+static int read_details_item(struct json *json, struct workshop_browser_item *item, int *kept, char **full)
+{
+	int sound;
+
+	if (full)
+		*full = NULL;
+	sound = read_details_fields(json, item, kept, full);
+	if (full && (!sound || !*kept))
+	{
+		free(*full);
+		*full = NULL;
+	}
+	return sound;
+}
+
+static int read_details_document(const char *text, int length, struct workshop_browser_item *items, int maximum,
+	char **full)
 {
 	struct json json;
 	char key[32];
@@ -418,12 +705,19 @@ int workshop_browser_read_details(const char *text, int length, struct workshop_
 					do
 					{
 						struct workshop_browser_item item;
+						char *whole = NULL;
 						int kept;
 
-						if (!read_details_item(&json, &item, &kept))
+						if (!read_details_item(&json, &item, &kept, full ? &whole : NULL))
 							return -1;
 						if (kept && count < maximum)
+						{
+							if (full)
+								full[count] = whole;
 							items[count++] = item;
+						}
+						else
+							free(whole);
 					} while (take(&json, ','));
 					if (!take(&json, ']'))
 						return -1;
@@ -438,6 +732,34 @@ int workshop_browser_read_details(const char *text, int length, struct workshop_
 	if (!take(&json, '}'))
 		return -1;
 	return found ? count : -1;
+}
+
+int workshop_browser_read_details_full(const char *text, int length, struct workshop_browser_item *items,
+	int maximum, char **full)
+{
+	int count, index;
+
+	if (full)
+	{
+		for (index = 0; index < maximum; index++)
+			full[index] = NULL;
+	}
+	count = read_details_document(text, length, items, maximum, full);
+	/* (a document that broke off: nothing of it kept) */
+	if (count < 0 && full)
+	{
+		for (index = 0; index < maximum; index++)
+		{
+			free(full[index]);
+			full[index] = NULL;
+		}
+	}
+	return count;
+}
+
+int workshop_browser_read_details(const char *text, int length, struct workshop_browser_item *items, int maximum)
+{
+	return workshop_browser_read_details_full(text, length, items, maximum, NULL);
 }
 
 /* the item ids of the page's links to items, each once, in the page's order
@@ -598,10 +920,38 @@ static int unicode_escape(const char *at, const char *end, const char *pair, uns
 	return 4;
 }
 
+/* the length of the UTF-8 character at at (before end): 1 to 4, or 0 where
+it is not one (a byte that starts none, a byte after it that does not go on
+one, an overlong form, a surrogate, past U+10FFFF) */
+static int utf8_length(const char *at, const char *end)
+{
+	unsigned char lead = (unsigned char)at[0], second;
+	int count, index;
+
+	if (lead < 0x80)
+		return 1;
+	count = lead >= 0xC2 && lead <= 0xDF ? 2 : lead >= 0xE0 && lead <= 0xEF ? 3 : lead >= 0xF0 && lead <= 0xF4 ? 4 : 0;
+	if (!count || end - at < count)
+		return 0;
+	for (index = 1; index < count; index++)
+	{
+		if (((unsigned char)at[index] & 0xC0) != 0x80)
+			return 0;
+	}
+	second = (unsigned char)at[1];
+	if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second > 0x9F) || (lead == 0xF0 && second < 0x90) ||
+		(lead == 0xF4 && second > 0x8F))
+	{
+		return 0;
+	}
+	return count;
+}
+
 /* a string of the page's data, which sits in a script's string: its quotes
 \", its own escapes doubled (\\\" a quote, \\\\ a backslash, \\u a
 character) and the script's \u too. Read from at (past its opening \") into
-out, cut whole characters to size; 1 when it ended where it should */
+out, cut whole characters to size; 1 when it ended where it should. A byte
+that is not valid UTF-8 is read as '?', as a lone surrogate's \u is */
 static int page_string(const char *at, const char *end, char *out, int size)
 {
 	int length = 0, full = 0;
@@ -614,10 +964,16 @@ static int page_string(const char *at, const char *end, char *out, int size)
 		if (*at != '\\')
 		{
 			unsigned char lead = (unsigned char)*at;
-			int count = lead < 0x80 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 0;
+			int count = utf8_length(at, end);
 
-			if (*at == '"' || !count || end - at < count)
+			if (*at == '"')
 				return 0;
+			if (!count)
+			{
+				utf8_put(out, &length, size, &full, '?');
+				at++;
+				continue;
+			}
 			if (lead >= 0x20 && !full && length + count <= size - 1)
 			{
 				memcpy(out + length, at, (size_t)count);
@@ -645,7 +1001,7 @@ static int page_string(const char *at, const char *end, char *out, int size)
 			utf8_put(out, &length, size, &full, '/');
 			at += 2;
 			continue;
-		case 'n': case 'r': case 't':
+		case 'n': case 'r': case 't': case 'b': case 'f':
 			utf8_put(out, &length, size, &full, ' ');
 			at += 2;
 			continue;
@@ -667,7 +1023,7 @@ static int page_string(const char *at, const char *end, char *out, int size)
 			utf8_put(out, &length, size, &full, code);
 			at += 3 + taken;
 		}
-		else if (at[2] == '/' || at[2] == 'n' || at[2] == 'r' || at[2] == 't')
+		else if (at[2] == '/' || at[2] == 'n' || at[2] == 'r' || at[2] == 't' || at[2] == 'b' || at[2] == 'f')
 		{
 			utf8_put(out, &length, size, &full, at[2] == '/' ? '/' : ' ');
 			at += 3;
@@ -678,12 +1034,55 @@ static int page_string(const char *at, const char *end, char *out, int size)
 	return 0;
 }
 
+/* the end of the page's array whose first item is at (past its "["): its
+closing "]", found as the data's brackets nest, the brackets inside its
+strings left out (the page's data sits in a script's string: a data string
+is between \" and \", and a quote inside one is \\\"); end if it has none */
+static const char *page_array_end(const char *at, const char *end)
+{
+	int depth = 1, in_string = 0, escaped = 0;
+
+	while (at < end)
+	{
+		char character = *at;
+
+		/* (the script's escapes: \" a quote, \\ a backslash, \uXXXX and
+		the others a character that is no bracket) */
+		if (character == '\\')
+		{
+			if (end - at < 2)
+				return end;
+			character = at[1] == '"' || at[1] == '\\' ? at[1] : 'x';
+			at += at[1] == 'u' ? (end - at >= 6 ? 6 : end - at) : 2;
+		}
+		else
+			at++;
+		if (in_string)
+		{
+			if (escaped)
+				escaped = 0;
+			else if (character == '\\')
+				escaped = 1;
+			else if (character == '"')
+				in_string = 0;
+			continue;
+		}
+		if (character == '"')
+			in_string = 1;
+		else if (character == '[')
+			depth++;
+		else if (character == ']' && !--depth)
+			return at - 1;
+	}
+	return end;
+}
+
 int workshop_browser_read_browse_authors(const char *text, int length, struct workshop_browser_author *authors,
 	int maximum)
 {
 	static const char item_key[] = "\\\"publishedfileid\\\":\\\"", creator_key[] = "\\\",\\\"creator\\\":\\\"";
 	static const char player_key[] = "\\\"steamid\\\":\\\"", name_key[] = "\\\"persona_name\\\":\\\"";
-	const char *end, *at, *results, *players;
+	const char *end, *at, *results, *results_end, *players;
 	int count = 0, index;
 
 	if (!text || length <= 0 || maximum <= 0)
@@ -693,19 +1092,21 @@ int workshop_browser_read_browse_authors(const char *text, int length, struct wo
 	else on the page, such as an item named in a description, is taken) */
 	if (!(results = find_in(text, end, "\\\"results\\\":[")))
 		return 0;
-	for (at = results; count < maximum && (at = find_in(at, end, item_key)) != NULL;)
+	/* (nor an id and creator after the list: up to its "]") */
+	results_end = page_array_end(results + sizeof("\\\"results\\\":[") - 1, end);
+	for (at = results; count < maximum && (at = find_in(at, results_end, item_key)) != NULL;)
 	{
 		struct workshop_browser_author *author = &authors[count];
 		int digits;
 
 		at += sizeof(item_key) - 1;
-		if (!(digits = digits_at(at, end, author->id, (int)sizeof(author->id))))
+		if (!(digits = digits_at(at, results_end, author->id, (int)sizeof(author->id))))
 			continue;
 		at += digits;
-		if ((size_t)(end - at) < sizeof(creator_key) - 1 || memcmp(at, creator_key, sizeof(creator_key) - 1))
+		if ((size_t)(results_end - at) < sizeof(creator_key) - 1 || memcmp(at, creator_key, sizeof(creator_key) - 1))
 			continue;
 		at += sizeof(creator_key) - 1;
-		if (!digits_at(at, end, author->creator, (int)sizeof(author->creator)))
+		if (!digits_at(at, results_end, author->creator, (int)sizeof(author->creator)))
 			continue;
 		author->name[0] = 0;
 		for (index = 0; index < count && strcmp(authors[index].id, author->id); index++)

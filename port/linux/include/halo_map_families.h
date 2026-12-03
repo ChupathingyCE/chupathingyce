@@ -163,7 +163,7 @@ unsigned long map_family_color(short family);
 
 /* the folder a player puts a family's maps in, as the menus tell them
 ("maps_ce", "maps_md", "maps_pc"; "maps" for the Xbox's; a pack's is
-maps_<pack>, map_pack_folder) */
+maps_<pack>) */
 char const *map_family_folder(short family);
 
 /* a family's name in logs and messages ("Custom Edition", "HaloMD",
@@ -190,9 +190,6 @@ void map_downloaded_mark(char const *map_name);
 map downloader's maps: port/linux/src/map_download.c) */
 void map_downloaded_remember(char const *map_name);
 
-/* whether the first two dwords of a file are an MCC Halo CE map's header
-(cache version 13; every build) */
-boolean map_family_header_is_mcc(unsigned long const *header);
 
 #ifdef HALO_CUSTOM_EDITION
 /* a family's cache version: 609 for Custom Edition's, 7 for HaloMD's and

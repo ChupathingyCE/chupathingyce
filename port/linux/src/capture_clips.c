@@ -13,9 +13,11 @@ the window as shown, overlay and all, capture.c; a clip stays the game's
 frame: the bgfx renderer can read the window only by waiting for the GPU,
 which a frame of every clip cannot afford.)
 
-One thread encodes: the picture with the system's hardware H.264 encoder
-where FFmpeg can drive it (VideoToolbox on macOS), else FFmpeg's own MPEG-4
-Part 2 at no more than 1280x720 and 30 frames a second; the sound as AAC.
+One thread encodes: the picture as H.264 with the system's encoder where
+FFmpeg can drive it (the hardware's through VideoToolbox on macOS, at up to
+1920x1080 and 60 frames a second; Windows's own through Media Foundation, at
+up to 1280x720 and 30), else FFmpeg's own MPEG-4 Part 2 at up to 1280x720
+and 30, which browsers and Discord don't play; the sound as AAC.
 What it encodes goes to a list of packets, cut a picture group at a time
 from the front so that the oldest kept starts on a key frame. Saving copies
 the list and writes the file on a thread of its own, so the encoder never
@@ -86,12 +88,15 @@ struct clip_save
 	char name[160];
 };
 
+/* (clips' locks, apart from it: their initializers are not zeros, and would
+put the whole of it in the data segment instead of bss) */
+static pthread_mutex_t clips_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t clips_wake = PTHREAD_COND_INITIALIZER;
+
 static struct
 {
 	/* 0 not looked at yet, 1 off, 2 on, 3 failed to start, 4 starting */
 	volatile int state;
-	pthread_mutex_t lock;
-	pthread_cond_t wake;
 
 	/* the renderer's side */
 	double next_time;
@@ -126,7 +131,9 @@ static struct
 	unsigned long bytes, most_bytes;
 	unsigned long seconds;
 	int fps;
-} clips = { 0, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
+	/* the system's H.264 encoder that opened, or NULL for MPEG-4 Part 2 */
+	const char *h264;
+} clips;
 
 static double now_seconds(void)
 {
@@ -165,6 +172,14 @@ static AVCodecContext *video_open(const char *name, long width, long height, int
 		av_opt_set_int(context->priv_data, "allow_sw", 0, 0);
 		context->profile = AV_PROFILE_H264_HIGH;
 	}
+	else if (!strcmp(name, "h264_mf"))
+	{
+		/* (Windows's own encoder, the software one every Windows but the
+		N editions has: the hardware ones are each their own driver's,
+		left alone) */
+		av_opt_set_int(context->priv_data, "hw_encoding", 0, 0);
+		context->profile = AV_PROFILE_H264_HIGH;
+	}
 	else
 	{
 		/* (MPEG-4 Part 2: its quality kept up within the rate) */
@@ -183,29 +198,43 @@ static int encoders_open(void)
 {
 	const AVCodec *aac;
 
-	/* the hardware's H.264 at up to 1920x1080 and 60 a second, else MPEG-4
-	Part 2 at up to 1280x720 and 30 */
-	clips.max_width = 1920;
-	clips.max_height = 1080;
-	clips.fps = 60;
+	/* the system's H.264 (the hardware's at up to 1920x1080 and 60 a second
+	on macOS, Windows's own at up to 1280x720 and 30), else MPEG-4 Part 2 at
+	up to 1280x720 and 30. Each is opened at the most it will be asked for
+	and closed again: the real size is the first frame's, video_ready */
+	clips.max_width = 1280;
+	clips.max_height = 720;
+	clips.fps = 30;
 	clips.video = NULL;
-#ifdef __APPLE__
+	clips.h264 = NULL;
 	if (!config_boolean("debug.clips_software"))
+	{
+#if defined(__APPLE__)
 		clips.video = video_open("h264_videotoolbox", 1920, 1080, 60, AV_PIX_FMT_NV12, 12000000);
+		if (clips.video)
+		{
+			clips.h264 = "h264_videotoolbox";
+			clips.max_width = 1920;
+			clips.max_height = 1080;
+			clips.fps = 60;
+			platform_log("clips: H.264 (VideoToolbox), up to 1920x1080 at 60 a second");
+		}
+#elif defined(_WIN32)
+		clips.video = video_open("h264_mf", 1280, 720, 30, AV_PIX_FMT_NV12, 6000000);
+		if (clips.video)
+		{
+			clips.h264 = "h264_mf";
+			platform_log("clips: H.264 (Media Foundation), up to 1280x720 at 30 a second");
+		}
 #endif
+	}
 	if (clips.video)
 	{
-		/* (opened at the most it will be asked for; the real size is the
-		first frame's, below) */
 		avcodec_free_context(&clips.video);
 		clips.video = NULL;
-		platform_log("clips: H.264 (VideoToolbox), up to 1920x1080 at 60 a second");
 	}
 	else
 	{
-		clips.max_width = 1280;
-		clips.max_height = 720;
-		clips.fps = 30;
 		platform_log("clips: MPEG-4 Part 2 (software), up to 1280x720 at 30 a second");
 	}
 	clips.frame_seconds = 1.0 / clips.fps;
@@ -247,9 +276,12 @@ static int video_ready(long width, long height)
 	height &= ~1L;
 	if (width < 16 || height < 16)
 		return 0;
-	if (clips.fps == 60)
-		clips.video = video_open("h264_videotoolbox", width, height, 60, AV_PIX_FMT_NV12,
-			width * height >= 1920L * 1080L ? 12000000 : 8000000);
+	if (clips.h264)
+	{
+		long bit_rate = clips.fps == 60 ? (width * height >= 1920L * 1080L ? 12000000 : 8000000) : 6000000;
+
+		clips.video = video_open(clips.h264, width, height, clips.fps, AV_PIX_FMT_NV12, bit_rate);
+	}
 	if (!clips.video)
 	{
 		if (width > 1280 || height > 720)
@@ -718,7 +750,7 @@ static void *encoder_main(void *unused)
 	clips.start = now_seconds();
 	clips.next_time = clips.start;
 	__atomic_store_n(&clips.state, 2, __ATOMIC_RELEASE);
-	pthread_mutex_lock(&clips.lock);
+	pthread_mutex_lock(&clips_lock);
 	for (;;)
 	{
 		struct clip_frame frame;
@@ -737,7 +769,7 @@ static void *encoder_main(void *unused)
 				deadline.tv_sec++;
 				deadline.tv_nsec -= 1000000000L;
 			}
-			pthread_cond_timedwait(&clips.wake, &clips.lock, &deadline);
+			pthread_cond_timedwait(&clips_wake, &clips_lock, &deadline);
 		}
 		if (clips.frame_count)
 		{
@@ -752,7 +784,7 @@ static void *encoder_main(void *unused)
 			snprintf(name, sizeof(name), "%s", clips.save_name);
 			save = 1;
 		}
-		pthread_mutex_unlock(&clips.lock);
+		pthread_mutex_unlock(&clips_lock);
 		encode_sound();
 		if (have_frame)
 			encode_picture(&frame);
@@ -764,7 +796,7 @@ static void *encoder_main(void *unused)
 			logged = clips.most_bytes >> 23;
 			platform_log("clips: up to %lu MB kept", clips.most_bytes >> 20);
 		}
-		pthread_mutex_lock(&clips.lock);
+		pthread_mutex_lock(&clips_lock);
 	}
 	return NULL;
 }
@@ -813,9 +845,9 @@ int capture_clip_frame_due(long source_width, long source_height, long *width, l
 	/* (a frame late starts the count again from now) */
 	clips.next_time = now - clips.next_time > clips.frame_seconds ? now + clips.frame_seconds :
 		clips.next_time + clips.frame_seconds;
-	pthread_mutex_lock(&clips.lock);
+	pthread_mutex_lock(&clips_lock);
 	room = clips.frame_count < CLIP_FRAMES;
-	pthread_mutex_unlock(&clips.lock);
+	pthread_mutex_unlock(&clips_lock);
 	if (!room || source_width < 16 || source_height < 16)
 		return 0;
 	*width = source_width;
@@ -846,7 +878,7 @@ int capture_clip_frame_lend(const unsigned char *pixels, long width, long height
 	int taken = 0;
 
 	*released = 0;
-	pthread_mutex_lock(&clips.lock);
+	pthread_mutex_lock(&clips_lock);
 	if (clips.state == 2 && clips.frame_count < CLIP_FRAMES && pixels)
 	{
 		struct clip_frame *frame = &clips.frames[clips.frame_count++];
@@ -858,10 +890,10 @@ int capture_clip_frame_lend(const unsigned char *pixels, long width, long height
 		frame->bgra = bgra;
 		frame->time = time;
 		frame->released = released;
-		pthread_cond_signal(&clips.wake);
+		pthread_cond_signal(&clips_wake);
 		taken = 1;
 	}
-	pthread_mutex_unlock(&clips.lock);
+	pthread_mutex_unlock(&clips_lock);
 	if (!taken)
 		*released = 1;
 	return taken;
@@ -906,20 +938,31 @@ void capture_request_clip(void)
 {
 	char name[160];
 
-	if (clips.state != 2)
+	switch (clips.state)
 	{
-		capture_notice("Clips are off", "clips.enabled in config.toml");
+	case 2:
+		break;
+	case 3:
+		capture_notice("Clip not saved", "The video encoder didn't start");
+		return;
+	case 4:
+		capture_notice("Clip not saved", "Clips are still starting");
+		return;
+	default:
+		/* (turned on in Settings since the game started: clips_on looks once) */
+		capture_notice("Clips are off", config_boolean("clips.enabled") ? "They start after a restart" :
+			"Settings > Game > Clips");
 		return;
 	}
 	/* (made here, on the game's thread, as every other of platform_folder's
 	callers) */
 	platform_folder(_port_folder_clips);
 	capture_file_name(name, sizeof(name));
-	pthread_mutex_lock(&clips.lock);
+	pthread_mutex_lock(&clips_lock);
 	snprintf(clips.save_name, sizeof(clips.save_name), "%s", name);
 	clips.save_wanted = 1;
-	pthread_cond_signal(&clips.wake);
-	pthread_mutex_unlock(&clips.lock);
+	pthread_cond_signal(&clips_wake);
+	pthread_mutex_unlock(&clips_lock);
 }
 
 #else

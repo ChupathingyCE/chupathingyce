@@ -11,6 +11,7 @@ Default puts them back.
 */
 
 #include "halo_console_features.h"
+#include "halo_port_features.h"
 #include "launcher.h"
 
 #if defined(HALO_GUIDE) || defined(HALO_LAUNCHER)
@@ -19,6 +20,9 @@ Default puts them back.
 #include "steam_client_bridge.h"
 #include "workshop_decisions.h"
 #include "port_config.h"
+#ifdef HALO_PORT_MODERN_LIGHTING
+#include "modern_lighting.h"
+#endif
 
 #include <ctype.h>
 #include <stdio.h>
@@ -65,6 +69,13 @@ enum
 	_in_network = 1 << SETTINGS_GROUP_NETWORK,
 	_in_updates = 1 << SETTINGS_GROUP_UPDATES,
 	_in_guide = 1 << SETTINGS_GROUP_GUIDE,
+	_in_lighting = 1 << SETTINGS_GROUP_LIGHTING,
+};
+
+enum
+{
+	/* (a row's restart: 1 everywhere, or this) */
+	_restart_in_game = 2,
 };
 
 struct settings_row
@@ -77,7 +88,8 @@ struct settings_row
 	value in capitals) */
 	const char *const *choices;
 	const char *const *names;
-	/* a change shows after a restart */
+	/* a change shows after a restart (_restart_in_game: only once the
+	game is running, the Guide's; the setup screen comes before it) */
 	int restart;
 	/* a change shows at once on the window (platform_display_apply) */
 	int window;
@@ -86,14 +98,35 @@ struct settings_row
 #ifdef HALO_BGFX
 /* (OpenGL is the default; bgfx's are still being tested, and their names
 say so, as config.toml's help does) */
-#ifdef __APPLE__
+#ifdef HALO_BGFX_TESTER
+/* (a bgfx tester build's, tools/version.py: bgfx is its default, OpenGL one
+choice away) */
+#ifdef HALO_ANDROID
+/* (and the phone's own Vulkan renderer, display.renderer = "vulkan") */
+static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
+static const char *const renderer_names[] = { "OPENGL ES", "VULKAN (BGFX, DEFAULT)", "VULKAN", NULL };
+#elif defined(__APPLE__)
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "METAL (BGFX, DEFAULT)", NULL };
+#elif defined(_WIN32)
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", "D3D12 (BGFX)", NULL };
+#else
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", NULL };
+#endif
+#elif defined(HALO_ANDROID)
+static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
+static const char *const renderer_names[] = { "OPENGL ES (DEFAULT)", "VULKAN (BGFX, TESTING)", "VULKAN (TESTING)", NULL };
+#elif defined(__APPLE__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, TESTING)", NULL };
 #elif defined(_WIN32)
-/* ("d3d11": bgfx on Direct3D 11, for testing; each falls back to
-OpenGL) */
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", NULL };
-static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)", NULL };
+/* ("d3d11" and "d3d12": bgfx on Direct3D 11 or 12, for testing; each falls
+back to OpenGL) */
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
+static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)",
+	"D3D12 (BGFX, TESTING)", NULL };
 #else
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", NULL };
@@ -147,6 +180,22 @@ static const char *const reticle_size_names[] = { "50%", "75%", "100%", "125%", 
 /* the crosshair's place (display.crosshair_position) */
 static const char *const crosshair_position_choices[] = { "retail", "lowered", NULL };
 static const char *const crosshair_position_names[] = { "XBOX", "LOWERED", NULL };
+/* clips.seconds' (capture_clips.c keeps 5 to 120) */
+static const char *const clip_length_choices[] = { "10", "15", "30", "60", "90", "120", NULL };
+static const char *const clip_length_names[] = { "10 SECONDS", "15 SECONDS", "30 SECONDS", "60 SECONDS", "90 SECONDS",
+	"120 SECONDS", NULL };
+#ifdef HALO_PORT_MODERN_LIGHTING
+/* Display.ray_tracing's ("gi" is "ao"'s:
+modern_lighting.c), display.glow's ("shafts" is on, with the sun's shafts:
+config.toml alone) and display.glow_intensity's, as Video Setup's Advanced
+shows them (tools/port_settings.py) */
+static const char *const ray_tracing_choices[] = { "off", "shadows", "ao", NULL };
+static const char *const ray_tracing_names[] = { "OFF", "SHADOWS", "SHADOWS + AO", NULL };
+static const char *const rt_quality_choices[] = { "auto", "low", "medium", "high", NULL };
+static const char *const glow_choices[] = { "off", "on", NULL };
+static const char *const glow_strength_choices[] = { "0.225", "0.34", "0.45", "0.56", "0.68", "0.9", NULL };
+static const char *const glow_strength_names[] = { "50%", "75%", "100%", "125%", "150%", "200%", NULL };
+#endif
 static const char *const theme_names[] = { "HALO BLUE", "DASHBOARD GREEN", "VISOR ORANGE", "LIVE ORANGE", "CHUPATHINGY RED", NULL };
 
 static const struct settings_row settings_rows[] =
@@ -190,6 +239,20 @@ static const struct settings_row settings_rows[] =
 	{ _in_display, "LIGHT EFFECTS", "display.light_effects", _kind_choices, light_effects_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "CAMO WEAPON FIX", "display.camo_weapon_fix", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PLASMA SPARKS", "display.plasma_sparks", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_display | _in_guide, "DEVELOPER FLAMES", "display.developer_flames", _kind_toggle, NULL, NULL, 0, 0 },
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (Video Setup's MODERN LIGHTING list; in the Guide's
+	SETTINGS, its DISPLAY page's MODERN LIGHTING block: rows that change
+	the settings live, as Video Setup's do. The Guide once had one row that
+	was to open a page of its own, which nothing opened) */
+	{ _in_lighting | _in_guide, "GLOW", "display.glow", _kind_choices, glow_choices, NULL, 0, 0 },
+	{ _in_lighting | _in_guide, "GLOW STRENGTH", "display.glow_intensity", _kind_choices, glow_strength_choices,
+	  glow_strength_names, 0, 0 },
+	{ _in_lighting | _in_guide, "RAY TRACING", "display.ray_tracing", _kind_choices, ray_tracing_choices,
+	  ray_tracing_names, 0, 0 },
+	{ _in_lighting | _in_guide, "RT QUALITY", "display.ray_tracing_quality", _kind_choices, rt_quality_choices, NULL,
+	  0, 0 },
+#endif
 #ifdef HALO_PORT_RAGDOLLS
 	{ _in_display | _in_guide, "RAGDOLLS", "display.ragdolls", _kind_toggle, NULL, NULL, 0, 0 },
 #endif
@@ -208,7 +271,14 @@ static const struct settings_row settings_rows[] =
 	{ _in_audio, "REVERB", "audio.reverb", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio, "DOPPLER", "audio.doppler", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "HIT SOUNDS", "audio.hit_sounds", _kind_toggle, NULL, NULL, 0, 0 },
-	{ _in_audio | _in_guide, "MODS", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_audio | _in_guide, "MODS FOLDER", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
+	/* (lua.scripts: the builds without Lua leave it out, as a key they
+	have not) */
+	{ _in_guide, "CHIMERA SCRIPTS", "lua.scripts", _kind_toggle, NULL, NULL, 0, 0 },
+	/* (OpenSauce's looks, drawn only on maps that carry them; a build
+	without the key leaves the row out) */
+	{ _in_guide, "OPENSAUCE EFFECTS", "display.opensauce_post_processing", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "OPENSAUCE SHADERS", "display.opensauce_shaders", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio, "BUFFER SIZE", "audio.buffer_frames", _kind_choices, buffer_choices, NULL, 1, 0 },
 	{ _in_audio, "RESAMPLING", "audio.resampling", _kind_words, NULL, NULL, 0, 0 },
 
@@ -218,6 +288,7 @@ static const struct settings_row settings_rows[] =
 	/* (the setup screen's help line for it is the disclaimer: launcher.c) */
 	{ _in_network, "MAPS FROM HOSTS", "network.map_downloads_from_host", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network, "LIST MY GAMES", "network.list_hosted_games", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_network, "DIRECT IP HOST", "network.direct_ip_host", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "HOSTED GAME STATS", "network.report_hosted_games", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "JOINED GAME STATS", "network.report_joined_games", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "DELTA STATS", "network.report_events", _kind_toggle, NULL, NULL, 0, 0 },
@@ -231,6 +302,10 @@ static const struct settings_row settings_rows[] =
 	folders, and named so: settings_row_label) */
 	{ _in_guide, "WORKSHOP MAPS", "game.workshop_maps", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "MAPS WHEN JOINING", "network.workshop_downloads", _kind_words, NULL, NULL, 0, 0 },
+	/* (clips start once, with the game: capture_clips.c) */
+	{ _in_guide, "CLIPS", "clips.enabled", _kind_toggle, NULL, NULL, _restart_in_game, 0 },
+	{ _in_guide, "CLIP LENGTH", "clips.seconds", _kind_choices, clip_length_choices, clip_length_names,
+	  _restart_in_game, 0 },
 	{ _in_guide, "MISSION ORDER", "game.mcc_campaigns", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "FORGE", "game.forge", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
@@ -286,6 +361,15 @@ static int same(const char *a, const char *b)
 			return 0;
 	}
 	return *a == *b;
+}
+
+/* the same number written two ways ("2" and "2.00") */
+static int same_number(const char *a, const char *b)
+{
+	char *a_end, *b_end;
+	double x = strtod(a, &a_end), y = strtod(b, &b_end);
+
+	return a_end != a && !*a_end && b_end != b && !*b_end && x - y < 0.0001 && y - x < 0.0001;
 }
 
 static void current(const char *key, char *text, int size)
@@ -470,35 +554,166 @@ static int display_windowed(void)
 	return same(mode, "windowed");
 }
 
+/* whether a row shows in this build now: its key this build's, and the
+rows that depend on something only where it is */
+static int row_shown(int row)
+{
+	if (config_setting_kind(settings_rows[row].key) < 0)
+		return 0;
+	/* (Steam's link: where the built-in Steam download is, and something opens it) */
+	if ((settings_rows[row].kind == _kind_steam_link || settings_rows[row].kind == _kind_folder) &&
+		(!steam_link_available() || !steam_link_action))
+	{
+		return 0;
+	}
+	/* (Workshop maps: where the Guide has WORKSHOP, MCC on this computer) */
+	if (!workshop_offered && !strcmp(settings_rows[row].key, "game.workshop_maps"))
+		return 0;
+	/* (Resolution and Window Size in one place, as Video Setup has them:
+	Window Size in a window, where Resolution does nothing, and
+	Resolution otherwise) */
+	if ((settings_rows[row].kind == _kind_window_sizes && !display_windowed()) ||
+		(settings_rows[row].kind == _kind_resolutions && display_windowed()))
+	{
+		return 0;
+	}
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	/* (Metal HUD: with the Metal renderer, the one Apple's HUD draws over;
+	nothing shows over OpenGL) */
+	if (!strcmp(settings_rows[row].key, "display.metal_hud"))
+	{
+		char renderer[VALUE_SIZE];
+
+		current("display.renderer", renderer, sizeof(renderer));
+		if (!same(renderer, "bgfx"))
+			return 0;
+	}
+#endif
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (ray tracing where it can't run at all: no rows. While bgfx draws
+	they show, UNAVAILABLE) */
+	if ((!strcmp(settings_rows[row].key, "display.ray_tracing") ||
+		!strcmp(settings_rows[row].key, "display.ray_tracing_quality")) && !halo_ml_ray_tracing_shown())
+	{
+		return 0;
+	}
+#endif
+	return 1;
+}
+
 const struct settings_row *settings_row_at(int group, int index)
 {
 	int row;
 
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
-		if (!(settings_rows[row].groups & (1u << group)) || config_setting_kind(settings_rows[row].key) < 0)
+		if (!(settings_rows[row].groups & (1u << group)) || !row_shown(row))
 			continue;
-		/* (Steam's link: where the built-in Steam download is, and something opens it) */
-		if ((settings_rows[row].kind == _kind_steam_link || settings_rows[row].kind == _kind_folder) &&
-			(!steam_link_available() || !steam_link_action))
-		{
-			continue;
-		}
-		/* (Workshop maps: where the Guide has WORKSHOP, MCC on this computer) */
-		if (!workshop_offered && !strcmp(settings_rows[row].key, "game.workshop_maps"))
-			continue;
-		/* (Resolution and Window Size in one place, as Video Setup has them:
-		Window Size in a window, where Resolution does nothing, and
-		Resolution otherwise) */
-		if ((settings_rows[row].kind == _kind_window_sizes && !display_windowed()) ||
-			(settings_rows[row].kind == _kind_resolutions && display_windowed()))
-		{
-			continue;
-		}
 		if (!index--)
 			return &settings_rows[row];
 	}
 	return NULL;
+}
+
+const struct settings_row *settings_row_for_key(const char *key)
+{
+	int row;
+
+	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
+	{
+		if (!strcmp(settings_rows[row].key, key) && row_shown(row))
+			return &settings_rows[row];
+	}
+	return NULL;
+}
+
+/* ---------- the Guide's SETTINGS pages (settings_rows.h) */
+
+static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
+{
+	"DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "ABOUT",
+};
+
+static const char *const display_lines[] =
+{
+	"#MENUS", "display.menus", "display.theme", "delta.guide_background",
+	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
+	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
+	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
+	"display.developer_flames",
+	/* (Video Setup's MODERN LIGHTING list;
+	a build without has no such rows, and no caption) */
+	"#MODERN LIGHTING", "display.glow", "display.glow_intensity", "display.ray_tracing", "display.ray_tracing_quality",
+	NULL
+};
+static const char *const sound_lines[] =
+{
+	"audio.hit_sounds",
+	"#VOICE", "audio.voice_chat", "audio.voice_channel", "audio.voice_positional", "display.voice_speakers",
+	"#VOLUME", "audio.voice_volume", "audio.voice_volume_party", "audio.voice_volume_team",
+	"audio.voice_volume_proximity", "audio.voice_volume_everyone",
+	NULL
+};
+static const char *const game_lines[] =
+{
+	"game.forge",
+	"#CAPTURE", "clips.enabled", "clips.seconds",
+	"#WORKSHOP", "game.workshop_steam", "paths.steam_downloads", "game.workshop_maps", "network.workshop_downloads",
+	"game.mcc_campaigns",
+	NULL
+};
+/* (every switch for mods in one place: Chimera's scripts and the mods
+folder, then OpenSauce's looks, which only its maps draw) */
+static const char *const mods_lines[] =
+{
+	"lua.scripts", "game.mods",
+	"#OPENSAUCE", "display.opensauce_post_processing", "display.opensauce_shaders",
+	NULL
+};
+static const char *const guide_lines[] =
+{
+	"#OPENING", "controls.delta", "controls.delta_button", "delta.menu_item",
+	"#CONTROLLER", "delta.confirm_button", "delta.rumble",
+	"#NOTIFICATIONS", "delta.notify_in_game", "delta.notify_online",
+	"#PRIVACY", "network.share_presence",
+	"#DEVICES", "@devices", "@link",
+	NULL
+};
+static const char *const about_lines[] =
+{
+	"#CHUPATHINGY", "=version", "=platform", "@setup", "@about",
+	"#LOGS", "@logs0", "@logs1",
+	NULL
+};
+static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
+{
+	display_lines, sound_lines, game_lines, mods_lines, guide_lines, about_lines,
+};
+
+const char *const *settings_page_names(void)
+{
+	return page_names;
+}
+
+const char *const *settings_page_lines(int page)
+{
+	return page >= 0 && page < NUMBER_OF_SETTINGS_PAGES ? page_lines[page] : NULL;
+}
+
+int settings_key_page(const char *key)
+{
+	int page;
+	const char *const *line;
+
+	for (page = 0; page < NUMBER_OF_SETTINGS_PAGES; page++)
+	{
+		for (line = page_lines[page]; *line; line++)
+		{
+			if (!strcmp(*line, key))
+				return page;
+		}
+	}
+	return -1;
 }
 
 const char *settings_row_label(const struct settings_row *row)
@@ -506,6 +721,16 @@ const char *settings_row_label(const struct settings_row *row)
 	if (WORKSHOP_OWN_ITEMS_ALWAYS_LISTED && !strcmp(row->key, "game.workshop_maps"))
 		return "STEAM'S MCC MAPS";
 	return row->label;
+}
+
+int settings_row_unavailable(const struct settings_row *row)
+{
+#ifdef HALO_PORT_MODERN_LIGHTING
+	return halo_ml_setting_unavailable(row->key);
+#else
+	(void)row;
+	return 0;
+#endif
 }
 
 int settings_row_arrows(const struct settings_row *row)
@@ -528,7 +753,12 @@ const char *settings_row_key(const struct settings_row *row)
 
 int settings_row_restart(const struct settings_row *row)
 {
-	return row->restart;
+	return row->restart == 1;
+}
+
+int settings_row_restart_in_game(const struct settings_row *row)
+{
+	return row->restart != 0;
 }
 
 void settings_row_value(const struct settings_row *row, char *text, int size)
@@ -569,7 +799,23 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "%s", folder && folder[0] ? folder : "DATA FOLDER");
 		return;
 	}
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (bgfx draws, a ray tracing row: UNAVAILABLE, settings_row_note says
+	why; the setting keeps its value for OpenGL) */
+	if (halo_ml_setting_unavailable(row->key))
+	{
+		snprintf(text, (size_t)size, "UNAVAILABLE");
+		return;
+	}
+#endif
 	current(row->key, value, sizeof(value));
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (the values config.toml alone has: shown as the row's own) */
+	if (!strcmp(row->key, "display.ray_tracing") && same(value, "gi"))
+		snprintf(value, sizeof(value), "ao");
+	if (!strcmp(row->key, "display.glow") && same(value, "shafts"))
+		snprintf(value, sizeof(value), "on");
+#endif
 	/* (empty: what the setting does without a value) */
 	if (!value[0] && !strcmp(row->key, "display.mode"))
 		snprintf(value, sizeof(value), "%s", config_boolean("display.fullscreen") ? "borderless" : "windowed");
@@ -583,7 +829,7 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 	values_of(row, &values);
 	for (index = 0; index < values.count; index++)
 	{
-		if (same(values.value[index], value))
+		if (same(values.value[index], value) || same_number(values.value[index], value))
 		{
 			snprintf(text, (size_t)size, "%s", values.name[index]);
 			return;
@@ -596,6 +842,16 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		return;
 	}
 	shown(value, text, size);
+}
+
+const char *settings_row_note(const struct settings_row *row)
+{
+#ifdef HALO_PORT_MODERN_LIGHTING
+	return halo_ml_setting_note(row->key);
+#else
+	(void)row;
+	return NULL;
+#endif
 }
 
 void settings_row_change(const struct settings_row *row, int step)
@@ -624,15 +880,26 @@ void settings_row_change(const struct settings_row *row, int step)
 		preset_set(preset == _preset_potato ? _preset_default : _preset_potato);
 		return;
 	}
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (UNAVAILABLE: nothing to change, settings_row_note says why) */
+	if (halo_ml_setting_unavailable(row->key))
+		return;
+#endif
 	values_of(row, &values);
 	if (!values.count)
 		return;
 	current(row->key, value, sizeof(value));
 	if (!strcmp(row->key, "display.menus") && (same(value, "gearbox") || same(value, "pc")))
 		snprintf(value, sizeof(value), "xbox");
+#ifdef HALO_PORT_MODERN_LIGHTING
+	if (!strcmp(row->key, "display.ray_tracing") && same(value, "gi"))
+		snprintf(value, sizeof(value), "ao");
+	if (!strcmp(row->key, "display.glow") && same(value, "shafts"))
+		snprintf(value, sizeof(value), "on");
+#endif
 	for (index = 0; index < values.count; index++)
 	{
-		if (same(values.value[index], value))
+		if (same(values.value[index], value) || same_number(values.value[index], value))
 			found = index;
 	}
 	if (found < 0)

@@ -36,6 +36,10 @@ the SDK headers are read, exactly as game code sees them. */
 /* prints PLATFORM_LOG_PREFIX <message> to stderr (build_identity.h) */
 void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
+/* nonzero: each line platform_log writes is on the disk before it returns,
+until 0 (xbox_kernel.c) */
+void platform_log_durable(int on);
+
 /* reports an SDK entry point the Linux port does not implement, once per
 name; the caller then behaves as a failing or empty call */
 void platform_unimplemented(const char *name);
@@ -262,10 +266,19 @@ console's own memory (cseries/xbox_address.h) */
 #define PLATFORM_CONTIGUOUS_MAXIMUM PLATFORM_CONTIGUOUS_SIZE
 #else
 /* the desktop builds' (Linux, macOS, Windows) and the native 64-bit
-Android build's: four times a 128 MB
-development kit's, for their larger texture cache (halo_port_capacity.h);
-port/windows/src/win32_memory_watch.c has the same */
+Android build's: four times a 128 MB development kit's, for their larger
+texture cache (halo_port_capacity.h), and eight times in the 64-bit builds,
+whose window is in their own Xbox address space and backed only where it is
+written (xbox_memory.c): the 64-bit desktop clients and Android's, not the
+dedicated server, iOS and tvOS (their memory limits) or a console port; the
+same test as halo_port_capacity.h's texture cache, and
+port/windows/src/win32_memory_watch.c has the same (tools/test_texture_cache_platforms.py) */
+#if defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && \
+	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS)
+#define PLATFORM_CONTIGUOUS_SIZE 0x40000000U
+#else
 #define PLATFORM_CONTIGUOUS_SIZE 0x20000000U
+#endif
 #define PLATFORM_CONTIGUOUS_MAXIMUM PLATFORM_CONTIGUOUS_SIZE
 #endif
 #define PLATFORM_ANY_PHYSICAL_ADDRESS 0xffffffffU
@@ -274,8 +287,6 @@ port/windows/src/win32_memory_watch.c has the same */
 /* the console's: reserves size bytes of address space, uncommitted (the
 memory mapping calls commit them), and returns where; NULL if it cannot */
 void *platform_xbox_window_reserve(unsigned int size);
-/* reserves the window now if it is not yet (xbox_memory.c does at start-up) */
-void platform_xbox_window_ensure(void);
 /* a host pointer's Xbox address, unchecked */
 #define PLATFORM_XBOX_OFFSET(pointer) \
 	((unsigned long long)(unsigned int)((uintptr_t)(pointer) - xbox_address_space_base))
@@ -327,6 +338,9 @@ unsigned long platform_contiguous_block_size(const void *address);
 #endif
 /* write guest memory like DMA does, ignoring its page protection */
 void platform_contiguous_write(void *destination, const void *source, size_t size);
+/* whether a physical address is in a vertex buffer the game made as dynamic
+(D3DUSAGE_DYNAMIC: rewritten each frame; d3d8_resources.c) */
+BOOL d3d8_dynamic_vertex_data(unsigned long address);
 #ifdef HALO_WINDOW_REBASE
 /* A physical address is an offset into the window, but the game also hands
 these the window's addresses, as the data was linked or as they are where
@@ -354,7 +368,12 @@ leaves one already moved. */
 void *xbox_heap_allocate(size_t size, BOOL zero);
 void xbox_heap_free(void *pointer);
 size_t xbox_heap_capacity(void *pointer);
-BOOL xbox_heap_contains(const void *pointer);
+
+/* debug.fixed_step (xbox_kernel.c): whether the performance counter moves a
+thirtieth of a second at each frame presented, and the present that moves
+it (d3d8_gl.c) */
+int platform_fixed_step(void);
+void platform_fixed_step_frame(void);
 
 /* ---------- guest memory write tracking (memory_watch.c)
 

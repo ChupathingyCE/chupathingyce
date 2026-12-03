@@ -267,6 +267,8 @@ symbols in this file:
 #include "render/render_debug.h"
 #include "players.h"
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "player_queues_new.h"
 #include "objects/objects.h"
 #include "saved games/game_state.h"
@@ -287,6 +289,9 @@ symbols in this file:
 #include "networking/network_messages.h"
 #endif
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#endif
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -617,6 +622,10 @@ void players_initialize_for_new_map(
 		machine_to_player_table,
 		NONE,
 		sizeof(machine_to_player_table));
+#if HALO_MPBOTS
+	/* port: the multiplayer bots' map (port/linux/game/mpbots.c) */
+	mpbots_initialize_for_new_map();
+#endif
 
 	return;
 }
@@ -624,6 +633,9 @@ void players_initialize_for_new_map(
 void players_dispose_from_old_map(
 	void)
 {
+#if HALO_MPBOTS
+	mpbots_dispose_from_old_map();
+#endif
 	data_make_invalid(player_data);
 	data_make_invalid(team_data);
 
@@ -1192,13 +1204,21 @@ boolean valid_real_vector2d(
 	return valid_real(vector->i) && valid_real(vector->j);
 }
 
-static void machine_add_player(
+static boolean machine_add_player(
 	long machine_index,
 	long player_index)
 {
 	long *machine_player_list;
 	long machine_player_index;
 
+	/* port: a machine the table has (a network player's comes from the
+	host's game record) */
+	if (DATUM_INDEX_TO_ABSOLUTE_INDEX(machine_index) < 0 ||
+		DATUM_INDEX_TO_ABSOLUTE_INDEX(machine_index) >= MAXIMUM_NETWORK_MACHINE_COUNT)
+	{
+		error(_error_silent, "failed to create a player: no machine #%ld", machine_index);
+		return FALSE;
+	}
 	machine_player_list =
 		machine_to_player_table[DATUM_INDEX_TO_ABSOLUTE_INDEX(machine_index)];
 	for (machine_player_index = 0;
@@ -1214,15 +1234,15 @@ static void machine_add_player(
 
 	if (machine_player_index == MAXIMUM_LOCAL_PLAYERS)
 	{
-		display_assert(
-			"failed to create a player",
-			"c:\\halo\\SOURCE\\game\\players.c",
-			240,
-			TRUE);
-		system_exit(-1);
+		/* port: a machine with no room for another player is refused one
+		(player_new makes none), rather than the process ended (240: "failed
+		to create a player"). A network client makes the players the host's
+		messages name, and those need not keep to four a machine */
+		error(_error_silent, "failed to create a player: machine #%ld has no room for another", machine_index);
+		return FALSE;
 	}
 
-	return;
+	return TRUE;
 }
 
 /* port: a player who left the game in progress is no longer its machine's
@@ -1301,7 +1321,14 @@ long player_new(
 			csmemcpy(&player->network_player_data, network_player, sizeof(struct network_player));
 	}
 
-	machine_add_player(machine_index, player_index);
+	/* port: no player where its machine has no room (machine_add_player):
+	the callers take NONE as a player that could not be added */
+	if (!machine_add_player(machine_index, player_index))
+	{
+		if (player_index != NONE)
+			player_delete(player_index);
+		return NONE;
+	}
 
 	return player_index;
 }
@@ -1489,7 +1516,14 @@ static void player_spawn(
 				struct game_globals_player_information);
 			if (player_information->player_unit.index != NONE)
 			{
+#ifndef HALO_CONSOLE_NO_FORGE
+				/* port: a campaign mission's globals have no multiplayer
+				information (a Forge game on one, port/linux/game/forge_ai.inc):
+				its players are the campaign's unit */
+				if (game_engine_running() && game_globals->multiplayer_information.count > 0)
+#else
 				if (game_engine_running())
+#endif
 				{
 					multiplayer_information = TAG_BLOCK_GET_ELEMENT(
 						&game_globals->multiplayer_information,
@@ -1896,6 +1930,10 @@ static void players_compute_combined_pvs(
 					activating_cluster_index),
 				combined_pvs);
 		}
+		/* port: the Stubbs scripts' activation list (Stubbs mode only:
+		port/linux/game/stubbs_functions.c) */
+		if (stubbs_mode_active())
+			stubbs_functions_activation_pvs(combined_pvs);
 	}
 	else
 	{
@@ -4518,7 +4556,8 @@ void player_add_equipment(
 	if (unit_index != NONE && starting_profile_index != NONE)
 	{
 		unit = unit_try_and_get(unit_index);
-		if (unit->unit.player_index != NONE)
+		/* port: a unit deleted since the script had it is none (#1861) */
+		if (unit && unit->unit.player_index != NONE)
 		{
 			scenario = global_scenario_get();
 			starting_profile = TAG_BLOCK_GET_ELEMENT(
@@ -4674,6 +4713,11 @@ void players_update_before_game(
 	if (update_client_dequeue(actions))
 #endif
 	{
+#if HALO_MPBOTS
+		/* port: the multiplayer bots' controls this tick
+		(port/linux/game/mpbots.c), in place of what their queues held */
+		mpbots_update_actions(actions);
+#endif
 		data_iterator_new(&iterator, player_data);
 		while (player = data_iterator_next(&iterator))
 		{

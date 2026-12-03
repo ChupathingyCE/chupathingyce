@@ -23,16 +23,16 @@ addresses are documentation and private ranges, compared in memory only.
 0 when every check held, 1 with why.
 */
 
-#define p2p_open fuzz_open_unused
-
 #include "../src/p2p_signal.c"
 
-#undef p2p_open
 
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/random.h>
+#endif
 
 /* ---------- the machines */
 
@@ -298,9 +298,13 @@ int p2p_shared_secret(const unsigned char *public_key, unsigned char *shared)
 	return !p2p_equal(shared, zero, P2P_KEY_SIZE);
 }
 
-int p2p_local_candidates(struct p2p_candidate *candidates, int maximum_count)
+int p2p_local_candidates(struct p2p_candidate *candidates, int maximum_count, const struct p2p_candidate *peer,
+	int peer_count)
 {
 	int index;
+
+	(void)peer;
+	(void)peer_count;
 
 	for (index = 0; index < 2 && index < maximum_count; index++)
 		candidates[index] = machines[current].candidates[index];

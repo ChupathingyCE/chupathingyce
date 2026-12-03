@@ -947,11 +947,13 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #ifdef HALO_GAME_BROWSER
 /* port: network co-op from the Chupathingy menus' Select Map
 (port/linux/game/menu_functions.c) */
 boolean pc_menus_host_cooperative_shown(void);
-boolean pc_menus_coop_first_take(void);
+/* (ui_widget.c: ONLINE CO-OP's map select) */
+boolean ui_widget_port_map_select_over_coop(void);
 boolean pc_menus_host_cooperative_choose(struct widget_instance *widget, char const *map_name,
 	boolean *widget_deleted);
 #endif
@@ -1988,6 +1990,45 @@ static boolean create_and_begin_editing_new_gametype_profile(
 	return result;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port: whether the Chupathingy menus' DIRECT IP row (System Link's last,
+server_list_menu_update) is the one chosen */
+static boolean system_link_direct_ip_chosen(
+	struct widget_instance *widget)
+{
+	return pc_menus_direct_ip_list() != NONE && widget->definition_tag_index == pc_menus_direct_ip_list() &&
+		widget->parameters.list.number_of_items > 0 &&
+		widget->parameters.list.selected_index == widget->parameters.list.number_of_items - 1;
+}
+
+/* port: its screen, opened as X's handler opens it (menu_tags.c): B comes
+back to System Link */
+static boolean system_link_direct_ip_open(
+	struct widget_instance *widget,
+	boolean *widget_deleted)
+{
+	struct widget_instance *topmost_parent = widget_instance_get_topmost_parent(widget);
+
+	if (pc_menus_direct_ip_screen() == NONE)
+		return FALSE;
+	ui_play_audio_feedback_sound(2);
+	if (!ui_widget_load_by_name_or_tag(
+		NULL,
+		pc_menus_direct_ip_screen(),
+		NULL,
+		widget->local_player_index,
+		topmost_parent->definition_tag_index,
+		widget->parent ? widget->parent->definition_tag_index : NONE,
+		(short)widget_instance_get_child_index_from_parent(widget)))
+	{
+		error(2, "event handler failed to spawn widget");
+		return FALSE;
+	}
+	*widget_deleted = TRUE;
+	return TRUE;
+}
+#endif
+
 static boolean network_game_join_game_from_server_list(
 	struct widget_instance *widget,
 	struct event_record *event,
@@ -2011,6 +2052,12 @@ static boolean network_game_join_game_from_server_list(
 			if ((word)generated_count > (word)zero)
 			{
 				server = ((byte **)widget->parameters.list.list_items)[widget->parameters.list.selected_index];
+#ifdef HALO_GAME_BROWSER
+				/* port: the Chupathingy menus' DIRECT IP, the list's last row
+				(server_list_menu_update): its screen, as X opens it */
+				if (!server && system_link_direct_ip_chosen(widget))
+					return system_link_direct_ip_open(widget, widget_deleted);
+#endif
 				/* (an entry can have no server behind it, as seen with some other
 				LAN games on an unknown level; pressing A on it does nothing) */
 				if (!server)
@@ -2850,6 +2897,13 @@ static boolean start_network_game_if_no_advertised_servers(
 
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 4593,
 		widget->type == 3, "expected a column list for server list");
+#ifdef HALO_GAME_BROWSER
+	/* port: the Chupathingy menus' DIRECT IP row (chosen whenever the list
+	has no games): its A opens DIRECT IP (network_game_join_game_from_server_list),
+	not a new game; Y still starts one */
+	if (system_link_direct_ip_chosen(widget))
+		return FALSE;
+#endif
 	if (widget->parameters.list.number_of_items == 0)
 	{
 		client = global_network_game_client_get();
@@ -3122,6 +3176,25 @@ static boolean create_and_begin_editing_new_player_profile(
 	return result;
 }
 
+#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+/* port: the co-op game's Select Map list up (NULL for none), whose view is
+the campaign's levels alone (ui_map_list_coop_only) */
+static struct widget_instance *coop_level_list;
+
+/* a widget deleted (ui_widget_delete): with the co-op list, the list's view
+as every other has it, the maps and the levels after them. Whatever closes
+it (B, the level chosen, the game started or left, a disconnect), the
+lobby and the other menus' map lists count the maps again */
+void ui_widget_port_level_list_deleted(
+	struct widget_instance *widget)
+{
+	if (!widget || widget != coop_level_list)
+		return;
+	coop_level_list = NULL;
+	ui_map_list_coop_only(FALSE);
+}
+#endif
+
 static boolean multiplayer_level_list_initialize(
 	struct widget_instance *widget,
 	struct event_record *event,
@@ -3134,7 +3207,17 @@ static boolean multiplayer_level_list_initialize(
 	Edition maps */
 	short level_count;
 	char **level_names;
+#ifdef HALO_GAME_BROWSER
+	/* (ONLINE CO-OP's: a co-op game's, menu_functions.c) */
+	boolean coop = ui_widget_port_map_select_over_coop() && pc_menus_host_cooperative_shown();
+#endif
 
+#ifdef HALO_GAME_BROWSER
+	/* (a co-op game's list has the campaign's levels alone while it's up,
+	#1736; any other the maps and, when hosting, the levels after them) */
+	coop_level_list = coop ? widget : NULL;
+	ui_map_list_coop_only(coop);
+#endif
 #ifndef HALO_XBOX_CONSOLE
 	/* (all the maps, in the list's order: the Xbox menus' search starts
 	empty, ui_widget.c) */
@@ -3186,9 +3269,9 @@ static boolean multiplayer_level_list_initialize(
 		widget->parameters.list.selected_index = 0;
 #endif
 #ifdef HALO_GAME_BROWSER
-	/* port: from the co-op screen's ONLINE: on the campaign's first level,
-	after the multiplayer maps (menu_functions.c's coop_online) */
-	if (pc_menus_coop_first_take() && pc_menus_host_cooperative_shown())
+	/* port: ONLINE CO-OP's: on the campaign's first level (menu_functions.c's
+	pc_menus_coop_online), the list the levels alone */
+	if (coop)
 	{
 		char const *first_level = main_get_solo_level_name(0);
 		short row;
@@ -3682,6 +3765,59 @@ boolean ui_widget_event_handler_function_invoke(
 	{
 		return result;
 	}
+	/* port: the PC version numbers its own functions on from the Xbox's 102,
+	and a Custom Edition main menu map's QUIT confirmation runs its "main
+	menu quit game" (107), which quits as the port's menus' own does ("port
+	quit game", the first of theirs). Only the main menu's map (ui) may quit
+	the game this way */
+	if (function_index == PC_MAIN_MENU_QUIT_GAME_FUNCTION)
+	{
+		char const *map_name = cache_file_loaded_map_name();
+
+		if (map_name && !csstrcmp(map_name, "ui"))
+		{
+			extern boolean pc_menu_event_function_invoke(struct widget_instance *widget, struct event_record *event,
+				long function_index, boolean *widget_deleted);
+
+			return pc_menu_event_function_invoke(widget, event, 0, widget_deleted);
+		}
+	}
+	/* port: and the PC version's functions that only press a button for the
+	mouse, by the PC's own numbers: SPV3's menus' BACK buttons run "mouse
+	emit back event" (109), and their rows "mouse emit accept event" (108)
+	on a click. They run as the port's menus' own of the same names, which
+	press the button. SPV3's own menus only (SPV3 mode) */
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	if (spv3_mode_own_ui_open(cache_file_loaded_map_name()))
+	{
+		static struct
+		{
+			word pc_function_index;
+			char const *name;
+		} const pc_button_functions[] =
+		{
+			{ 108, "mouse emit accept event" },
+			{ 109, "mouse emit back event" },
+		};
+		extern char const *pc_menu_function_name(long function_index);
+		extern boolean pc_menu_event_function_invoke(struct widget_instance *widget, struct event_record *event,
+			long function_index, boolean *widget_deleted);
+		long button_function;
+		long port_index;
+		char const *name;
+
+		for (button_function = 0; button_function < (long)NUMBEROF(pc_button_functions); button_function++)
+		{
+			if (pc_button_functions[button_function].pc_function_index != function_index)
+				continue;
+			for (port_index = 0; (name = pc_menu_function_name(port_index)) != NULL; port_index++)
+			{
+				if (!strcmp(name, pc_button_functions[button_function].name))
+					return pc_menu_event_function_invoke(widget, event, port_index, widget_deleted);
+			}
+		}
+	}
+#endif
 	error(2, "invalid event_handler_function");
 	return FALSE;
 }

@@ -1071,6 +1071,12 @@ boolean hs_runtime_waiting_on_call(
 	return !TEST_FLAG(caller->flags, _hs_syntax_node_script_bit) && caller->function_index == _hs_function_sleep_until;
 }
 
+boolean hs_runtime_thread_is_console(
+	long thread_index)
+{
+	return thread_index != NONE && hs_thread_get(thread_index)->type==_hs_thread_type_console_command;
+}
+
 /* port: a map's own script global by its name (the case kept), for a Lua
 script's get_global and set_global (port/linux/game/lua_chimera_api.c, as
 Chimera's read_global): its type, _hs_unparsed for none, and where its
@@ -1337,6 +1343,11 @@ void hs_runtime_port_shift_sleep_times(
 	}
 }
 
+#ifndef HALO_CONSOLE_NO_FORGE
+/* port/linux/game/forge.h's */
+boolean forge_mission_off(void);
+#endif
+
 void hs_runtime_update(
 	void)
 {
@@ -1358,6 +1369,12 @@ void hs_runtime_update(
 			/* port: a court's scripts, off in a Bomb game, which plays the
 			court's game itself (game_engine_bomb.c, bomb_courts) */
 			if (thread->type==_hs_thread_type_script && game_engine_bomb_scripts_off())
+				continue;
+#endif
+#ifndef HALO_CONSOLE_NO_FORGE
+			/* port: a campaign mission's scripts, off in a Forge game on it
+			(port/linux/game/forge_ai.inc), which places its own AI */
+			if (thread->type==_hs_thread_type_script && forge_mission_off())
 				continue;
 #endif
 			if (thread->sleep_until>=0 && thread->sleep_until<=time)
@@ -1719,6 +1736,18 @@ static long hs_find_thread_by_name(
 	}
 
 	return NONE;
+}
+
+/* port: whether a map's script has started (H1A's script_started, hs.c): its
+thread there and, a dormant script's, woken (a dormant one's sleeps until
+NONE-1 until it is: hs_runtime_initialize_for_new_map); a finished one has
+started too */
+boolean hs_script_started(
+	short script_index)
+{
+	long thread_index = script_index != NONE ? hs_find_thread_by_script(script_index) : NONE;
+
+	return thread_index != NONE && hs_thread_get(thread_index)->sleep_until != NONE-1;
 }
 
 static long hs_find_thread_by_script(
@@ -2620,10 +2649,17 @@ void hs_evaluate_object_cast_up(
 	}
 	else if (*object_index!=NONE)
 	{
-		struct object_datum *object = object_get(*object_index);
+		/* port: an object a script kept after it was deleted casts to
+		none, as a none object does, rather than halting the game
+		(#1829); a live object is cast as before */
+		struct object_datum *object = object_try_and_get(*object_index);
 		short object_type = function_index-_hs_function_inspect;
 
-		if (TEST_FLAG((short)hs_object_type_masks[object_type], object->object.type))
+		if (!object)
+		{
+			hs_return(thread_index, NONE);
+		}
+		else if (TEST_FLAG((short)hs_object_type_masks[object_type], object->object.type))
 		{
 			hs_return(thread_index, *object_index);
 		}

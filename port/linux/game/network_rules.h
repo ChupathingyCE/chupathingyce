@@ -280,10 +280,6 @@ int network_rules_settings_size(unsigned version);
 version sends: of a known version only its own size, of one not known
 either size */
 int network_rules_settings_size_taken(unsigned version, unsigned total_size);
-/* a record of version 35 on (NETWORK_RULES_SETTINGS_EXTENDED_SIZE bytes, as
-the wire has it) made the older layout in place: the 16 further option bytes
-into extended, and the local data moved up after the first 0x1C */
-void network_rules_settings_fold_options(uint8_t *record, uint8_t *extended);
 
 /* the further options of a gametype that has none of its own (an older
 host's, an older saved file's) */
@@ -371,13 +367,6 @@ host of 34 on does not, nor a Delta machine that takes 35's record from the
 host (one that may be of 34 alone, joined by an invitation, is taken to
 report: then the damage is lost, never dealt twice) */
 int network_rules_host_static_damage_reported(unsigned announce, unsigned delta_version);
-/* the bytes offset to offset + length of the record of 35's layout made
-from the older one (record, NETWORK_RULES_SETTINGS_SIZE bytes as the wire
-has it) and the 16 further option bytes (extended), into out: the older
-record's bytes but its last 4, then the further ones, then those 4 (its
-local data) */
-void network_rules_settings_extended_copy(uint8_t const *record, uint8_t const *extended, int offset, int length,
-	uint8_t *out);
 
 /* ---------- layouts: a host's version's facts, built in and from the table
 
@@ -556,10 +545,6 @@ own machine (hosting), which joined its game at home, always the number
 it announces, whose record its server writes it at every send; another
 machine its host's (joined, NETWORK_RULES_VERSION_UNKNOWN when not known) */
 unsigned network_rules_client_settings_version(unsigned joined, int hosting, unsigned announce);
-/* ... and what joined becomes when a record of the newer options came
-(at_least, 35): a host not known is at least that, but never on the host's
-own machine, whose version is its announced one */
-unsigned network_rules_client_noted_version(unsigned joined, int hosting, unsigned at_least);
 /* (a client) the version to send its join request again as, once, when the
 host was not told it (joined NETWORK_RULES_VERSION_UNKNOWN: an address
 joined without an advertisement), it is not its own host's machine, and the
@@ -673,6 +658,103 @@ bytes of local data, then zeros */
 void network_rules_settings_layout_copy(uint8_t const *record, uint8_t const *extended, int options_size,
 	int offset, int length, uint8_t *out);
 
+/* ---------- other projects' hosts on an OpenCE number
+
+Another project's build that announces an OpenCE number but writes some of
+its own bytes: its plain games are played (its settings record read by its
+own layout), its other games are refused before joining, with the reason in
+the player's words. Each is a row of facts, told apart by its own marks:
+its modded games' advertisement word in the version's place, and its plain
+games' record, whose options are longer than the number's at the same
+number. Nothing here reads an OpenCE host's or a Delta host's bytes any
+differently: a row's marks are ones neither ever sends.
+
+Content Evolved (halo-content-evolved, from its author's own code, by his
+permission of 2026-11-24): a modded game (randomized, a campaign with
+skulls, a Tag Injector profile's, and every Firefight game) advertises
+0xFF00 | its mod version in the version's place and the OpenCE number at
+the reserved bytes' 24 and 25; its flags 0x08 to 0x40 and bytes 3 to 23
+then are the mod's (never our MCC flag, MCC version or Delta tag). Its
+plain games advertise the OpenCE number as OpenCE does, and send a settings
+record whose gametype options are 0x58 bytes (OpenCE's 0x2C, then 0x2C of
+Firefight's), the record otherwise the number's: 13,244 bytes at 44. In
+those options, the byte at 0x2B is its take on Infection or Gun Game (1
+Floodfection, 2 Tag Gun Game); its engine 6 is Firefight (ours is Bomb).
+In plain games its host also sends distributed kinds 160 to 167 (its third
+person policy, game privacy and platforms among them), which a machine
+without them drops. */
+enum
+{
+	NETWORK_RULES_FORK_NONE = -1,
+	NETWORK_RULES_FORK_CONTENT_EVOLVED = 0,
+	NUMBER_OF_NETWORK_RULES_FORKS
+};
+
+/* a mark of a fork's game and what it is to a player */
+struct network_rules_fork_mark
+{
+	/* the advertised flag bit (flags), the engine (engines), the options'
+	byte's value (option_values); 0 ends a list */
+	unsigned value;
+	/* "Firefight", "skulls"... and whether it is said as many */
+	char const *name;
+	uint8_t plural;
+};
+
+struct network_rules_fork
+{
+	/* the project's name, as the player reads it */
+	char const *name;
+	/* its modded games' advertisement: the version word under mask is
+	mark, the OpenCE number at base_version_at (a little-endian word) */
+	unsigned modded_mask;
+	unsigned modded_mark;
+	int base_version_at;
+	/* its plain games' record: at version alone (its hosts' number; another
+	is not taken for it), the gametype options options_size bytes, the record
+	otherwise the number's layout */
+	unsigned version;
+	int options_size;
+	/* the distributed kinds its host sends that this build drops */
+	unsigned dropped_first;
+	unsigned dropped_last;
+	/* its engines, modded flags (the most telling first) and the values of
+	its options' byte (at option_at in the options) that this build does not
+	play, each with its name */
+	struct network_rules_fork_mark engines[2];
+	struct network_rules_fork_mark flags[5];
+	int option_at;
+	struct network_rules_fork_mark option_values[3];
+	/* a modded game of none of those marks */
+	char const *modded_name;
+};
+
+/* a row (NULL for none), and its name ("" for none) */
+struct network_rules_fork const *network_rules_fork_get(int fork);
+char const *network_rules_fork_name(int fork);
+/* the fork whose modded game an advertisement's reserved bytes (size of
+them) say, its OpenCE number in *base_version (may be NULL); or
+NETWORK_RULES_FORK_NONE */
+int network_rules_fork_advertised(uint8_t const *reserved, int size, unsigned *base_version);
+/* the fork whose plain game's record a host of the version (its row's
+version exactly, never NETWORK_RULES_VERSION_UNKNOWN) sends as total_size
+bytes, where the version's own layout has another size; or
+NETWORK_RULES_FORK_NONE */
+int network_rules_fork_settings(unsigned version, unsigned total_size);
+/* the options' bytes of that record (0 for no fork), and where in them the
+byte of its option_values is (-1 for none) */
+int network_rules_fork_options_size(int fork);
+int network_rules_fork_option_at(int fork);
+/* whether a fork's host sends kind in its plain games, which this build drops */
+int network_rules_fork_drops(int fork, unsigned kind);
+/* why this build does not play a fork's game, as one sentence in text (size
+bytes): its engine (-1 for not known), whether it is a modded one (its
+advertisement's mark) and its advertised flags, and its options' byte (-1:
+not read). Returns text, or NULL when it plays the game (a plain game of an
+engine and option this build has) */
+char const *network_rules_fork_refusal(int fork, long engine, int modded, unsigned flags, int option_value,
+	char *text, int size);
+
 /* ---------- a host's budget for a client machine's lobby messages */
 
 /* the lobby messages a client machine may send its host in a burst (its
@@ -718,5 +800,52 @@ limit maximum (0 or less: no limit), the addresses of the count machines in
 the game already in others: 1 if maximum or more of them have its
 address, it not a local network's */
 int network_rules_address_full(uint32_t address, uint32_t const *others, int count, long maximum);
+
+/* ---------- a game with a password: joins from the internet */
+
+/* whether a machine joining from an IPv4 address (host byte order) is on a
+network of the host's own, where a game with a password takes a join as a
+LAN game does: a local network's (network_rules_address_is_local), or
+100.64/10's: internet play's peers, who reached the host through its locked
+invite, which only the password opens (p2p.c), and private networks such as
+Tailscale's. Any other address is the internet's */
+int network_rules_address_joins_as_lan(uint32_t address);
+
+/* whether a host refuses a machine joining from address (host byte order)
+for the password (_rejection_code_bad_password): the game has one
+(has_password), and the machine came from the internet straight to the
+game's port, not through the invite. A game without a password: never */
+int network_rules_join_password_refused(uint32_t address, int has_password);
+
+/* ---------- a game search from the internet */
+
+/* a host's answers to the game searches of internet addresses: four at
+once, then four a second, for all of them together */
+#define NETWORK_RULES_SEARCH_BURST 4
+#define NETWORK_RULES_SEARCH_PER_SECOND 4
+
+/* the host's one budget for them (zero: full) */
+struct network_rules_search_budget
+{
+	/* the answers it may still send, in thousandths */
+	uint32_t tokens;
+	/* (milliseconds) when tokens was last brought up to date */
+	uint32_t time;
+	/* whether it was started (time and tokens set) */
+	uint8_t started;
+};
+
+/* whether a host answers, at the searcher's own address, a game search
+from address (IPv4, host byte order) that came from a port other than the
+game's client port (a second copy of the game on one computer, which the
+broadcast answer does not reach), at now (milliseconds, any clock that
+wraps at 2^32). A local network's search, or internet play's peer's
+(network_rules_address_joins_as_lan), is answered as ever. An internet
+address's only when the host allows it (direct_ip_host:
+network.direct_ip_host, off by default), never a multicast or broadcast
+address's, and within budget, which it takes from: 0 if the search goes
+unanswered */
+int network_rules_search_answered(uint32_t address, int direct_ip_host, uint32_t now,
+	struct network_rules_search_budget *budget);
 
 #endif /* __NETWORK_RULES_H */

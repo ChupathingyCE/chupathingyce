@@ -860,7 +860,8 @@ machine takes the record of its own newest version (its HELLO's) or the
 host's, whichever is older: a build before 35 the old record whatever this
 host announces. Which machine is which is known only once its HELLO has
 come, so while this host speaks Delta and announces 35 or later a machine is
-sent no record until its HELLO or the handshake's window (4 s) is over; then
+sent no record until its HELLO or the handshake's window (4 s; 1.5 s for a
+machine whose join had no mark) is over; then
 the size is the machine's for as long as it is connected. Under 35 every
 machine takes the old record at once, as before. The further options are
 the defaults: this host plays none of OpenCE's own game types. A version
@@ -874,6 +875,9 @@ void network_rules_settings_layout_copy(unsigned char const *record, unsigned ch
 int network_rules_host_static_damage_reported(unsigned announce, unsigned delta_version);
 void network_rules_extended_options_default(unsigned char *options);
 #include "../../port/linux/game/network_rules.h" /* port: the game modes' rules (docs/modes.md) */
+/* (port/linux/src/port_config.c's: network.direct_ip_host, a game search answered at an
+internet address) */
+int config_boolean(char const *name);
 #ifdef HALO_GAME_BROWSER
 int delta_peer_hosting_delta(void);
 /* (the advertisement's game engine, as delta.h's DELTA_ADVERTISED_KIND_ENGINE
@@ -897,6 +901,14 @@ enum
 	/* how long a machine's record waits for its HELLO (delta_peer.h's
 	DELTA_PEER_HANDSHAKE_TIME) */
 	NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT = 4000,
+	/* ... and an unmarked machine's (a Delta build from before the join
+	mark, or OpenCE's, which never says HELLO): such a build says HELLO the
+	first frame after the host's acceptance reaches it, and again every
+	DELTA_PEER_HELLO_INTERVAL (500 ms), so its HELLO comes a round trip and
+	a frame or two after the record was first asked for. 1.5 s still hears
+	it with one HELLO lost on a link of up to about 900 ms round trip, or
+	two lost up to about 400 ms, and holds an OpenCE player no longer */
+	NETWORK_GAME_SERVER_SETTINGS_UNMARKED_WAIT = 1500,
 };
 
 typedef char network_game_server_settings_size_assert[
@@ -1038,11 +1050,13 @@ static long network_game_server_settings_layout(
 		is OpenCE's, or a Delta build from before the mark, waited for only
 		if a HELLO it may say could change its record: the oldest version a
 		Delta build reading this host's advertisement says, from the tag
-		on, takes the host's record unless the host announces newer) */
+		on, takes the host's record unless the host announces newer; the
+		unmarked wait is the shorter one) */
 		waiting = delta_peer_hosting_delta() &&
-			now - entry->since < NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT &&
-			(entry->marked || network_rules_host_hello_matters(announce,
-				delta_peer_advertised_old_layout() ? 0 : DELTA_TAG_OLDEST_LEGACY));
+			(entry->marked ? now - entry->since < NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT :
+				now - entry->since < NETWORK_GAME_SERVER_SETTINGS_UNMARKED_WAIT &&
+				network_rules_host_hello_matters(announce,
+					delta_peer_advertised_old_layout() ? 0 : DELTA_TAG_OLDEST_LEGACY));
 #endif
 	}
 	entry->size = network_rules_host_settings_size(announce, delta_version, waiting);
@@ -1121,17 +1135,9 @@ boolean network_game_server_send_game_settings_to_client_machine(
 	void const *game,
 	long game_size)
 {
-#ifdef HALO_MCC_NETWORK
-	struct network_game mcc_settings; /* port: fingerprint extension, no host record mutation */
-#endif
 	long options = 0;
 	long size = network_game_server_settings_layout(server, machine, &options);
 	long slot;
-
-#ifdef HALO_MCC_NETWORK
-	game = mcc_identity_host_settings(game, game_size, &mcc_settings); /* port: MCC admission */
-	if (!game) return FALSE;
-#endif
 
 	/* (waited for: sent once its size is known) */
 	if (!size)
@@ -1476,18 +1482,10 @@ boolean network_game_server_send_game_settings_to_all_machines(
 	void const *game,
 	long game_size)
 {
-#ifdef HALO_MCC_NETWORK
-	struct network_game mcc_settings; /* port: fingerprint extension, no host record mutation */
-#endif
 	long machine_index;
 	long wire_size = game_size;
 	void const *wire;
 	boolean result = TRUE;
-
-#ifdef HALO_MCC_NETWORK
-	game = mcc_identity_host_settings(game, game_size, &mcc_settings); /* port: MCC admission */
-	if (!game) return FALSE;
-#endif
 
 	match_assert(
 		"c:\\halo\\SOURCE\\networking\\network_server_message_handler.c",
@@ -2143,6 +2141,36 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 		at that port, every time, and does not take the time of the
 		broadcast */
 		boolean direct = source_address->port && source_address->port != NETWORK_GAME_CLIENT_PORT;
+		/* port: and only when it came from a local network, or internet
+		play's peer, or else when the host allows internet addresses' searches
+		(network.direct_ip_host, off by default), no more than four answers a
+		second for all of them (network_rules.h). A search left unanswered
+		takes nothing else */
+		static struct network_rules_search_budget search_budget;
+
+		if (direct &&
+			(source_address->address_length != IPV4_ADDRESS_LENGTH ||
+			!network_rules_search_answered((uint32_t)source_address->address.long_words[0],
+				config_boolean("network.direct_ip_host"), (uint32_t)now, &search_budget)))
+		{
+			return TRUE;
+		}
+
+		/* port: a search from the client port of an internet address (a
+		player joining this host by its address, Direct IP:
+		port/linux/game/direct_join.c), which the broadcast never reaches, is
+		answered at its address by the same rule, on the same budget: only
+		when the host allows it (network.direct_ip_host; off, the player
+		still joins, after direct_join.c's DIRECT_JOIN_AFTER). Left
+		unanswered, it takes the broadcast's answer as ever */
+		if (!direct && source_address->port && source_address->address_length == IPV4_ADDRESS_LENGTH &&
+			source_address->address.long_words[0] && source_address->address.long_words[0] != NONE &&
+			!network_rules_address_joins_as_lan((uint32_t)source_address->address.long_words[0]) &&
+			network_rules_search_answered((uint32_t)source_address->address.long_words[0],
+				config_boolean("network.direct_ip_host"), (uint32_t)now, &search_budget))
+		{
+			direct = TRUE;
+		}
 
 		/* (the time taken only by a search answered) */
 		if (game && !direct && last_advertised_time && now - last_advertised_time < GAME_ADVERTISEMENT_INTERVAL)

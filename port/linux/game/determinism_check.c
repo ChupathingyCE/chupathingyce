@@ -49,6 +49,27 @@ the tick loop (game_time.c).
 #include "host_rules.h"
 #include "math/real_math.h"
 
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+/* debug.fixed_step (xbox_kernel.c, for debug.draw_hash): each game of a
+repeatable run starts from the same random numbers: the game's seed
+(debug.determinism_seed, as a determinism check's games) and the effects'
+local seed, which the game takes from the clock when it starts
+(random_math.c) and the menus and loading screens then use up over a number
+of frames that differs from run to run */
+static void determinism_fixed_step_seeds(
+	unsigned long *random_seed)
+{
+	extern int platform_fixed_step(void);
+	extern unsigned long *get_global_local_random_seed_address(void);
+	extern long config_integer(char const *name);
+
+	if (!platform_fixed_step())
+		return;
+	*random_seed = (unsigned long)config_integer("debug.determinism_seed");
+	*get_global_local_random_seed_address() = 0x2342;
+}
+#endif
+
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 
 #include <stdio.h>
@@ -259,6 +280,9 @@ static boolean determinism_active(
 void determinism_check_game_load(
 	unsigned long *random_seed)
 {
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	determinism_fixed_step_seeds(random_seed);
+#endif
 	if (determinism_active())
 		*random_seed = determinism_globals.seed;
 }
@@ -471,9 +495,18 @@ long determinism_check_ticks_done(
 	return -1;
 }
 
+boolean determinism_check_replaying(
+	void)
+{
+	return FALSE;
+}
+
 void determinism_check_game_load(
 	unsigned long *random_seed)
 {
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	determinism_fixed_step_seeds(random_seed);
+#endif
 	(void)random_seed;
 }
 

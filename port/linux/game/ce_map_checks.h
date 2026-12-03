@@ -29,11 +29,12 @@ enum
 	CE_DIGEST_SIZE = 32,
 };
 
-/* (and its size: Custom Edition's, or OpenSauce's in SPV3 mode with its
-window mapped, port/linux/game/spv3_mode.c) */
+/* (and its size: Custom Edition's, or OpenSauce's for a map read with its
+memory upgrades, port/linux/game/opensauce_maps.c) */
+#include "opensauce_maps.h"
 #include "spv3_mode.h"
 #define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01700000UL
-#define CE_IMAGE_TAG_CACHE_SIZE (spv3_mode_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
+#define CE_IMAGE_TAG_CACHE_SIZE (opensauce_maps_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
 
 /* the room above the tag cache for the port's converted models and level
 (port/linux/src/platform.h): its size, 0 if it is not mapped, and always 0
@@ -199,6 +200,11 @@ boolean ce_room_add(unsigned long *bytes, unsigned long more, char const *what);
 it was accepted): the map, and the reason when ce_refusal_explain gave one */
 char const *ce_map_refusal_message(void);
 
+/* whether the map ce_map_check refused last is to be asked about again, its
+refusal not kept: an OpenSauce map joined from a host whose file of it is
+not known yet (opensauce_maps.h, _opensauce_online_wait) */
+boolean ce_map_refusal_retry(void);
+
 /* whether a map is being checked (ce_map_check) rather than loaded */
 boolean ce_map_checking(void);
 
@@ -258,6 +264,23 @@ boolean ce_map_loaded_unchanged(void);
 /* what copying the map being checked's resource maps' tags in wrote,
 hashed (ce_resources.c) */
 void ce_resources_digest(byte const digest[CE_DIGEST_SIZE]);
+
+/* A map's checksum as Halo PC computes it: the CRC-32 of its structure BSPs
+(in the scenario's order), its model data and its tag data, as the map
+file holds them (c20's map checksum; Invader's calculate_map_crc and MEK's
+map_crc32_calculator.py, GPL-3.0, describe the same rule). The header's
+own value is whatever the tool that wrote the map put there, and map tools
+can set it to anything. ce_map_crc32_add adds size bytes to a CRC begun at
+0 (zlib's crc32 rule: the result of each call is the CRC-32 of everything
+added so far; zlib's own, the port's copy). ce_map_checked_crc32 gives the computed one of the map open in the form
+Halo's tools write it in the header (the CRC-32 without its final
+inversion: zlib's, every bit flipped), FALSE when it was not computed (the
+original Xbox, CE_MAP_HASHED) */
+unsigned long ce_map_crc32_add(unsigned long crc, void const *data, unsigned long size);
+boolean ce_map_checked_crc32(unsigned long *crc);
+/* (a map opened unchecked, on a 64 MB console: cache_files_windows.c) the
+map open's checksum not known, rather than the last checked map's */
+void ce_map_checked_crc32_forget(void);
 
 /* whether the map open changed since it was checked (a load found so): it
 is opened, and checked, again (cache_files_windows.c) */
@@ -320,8 +343,9 @@ void ce_model_data_end(struct ce_model_data *data);
 
 /* the model data's SHA-256: of it whole, or read through its first window
 (begun: ce_model_data_begin), which is then moved on; FALSE if it could
-not all be read */
-boolean ce_model_data_digest(struct ce_model_data *data, byte digest[CE_DIGEST_SIZE]);
+not all be read. With crc, the bytes are also added to *crc
+(ce_map_crc32_add) */
+boolean ce_model_data_digest(struct ce_model_data *data, byte digest[CE_DIGEST_SIZE], unsigned long *crc);
 
 #endif
 

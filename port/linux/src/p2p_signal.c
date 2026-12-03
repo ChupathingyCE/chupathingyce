@@ -59,7 +59,7 @@ can work out (from their X25519 secret, the invite's token and both
 nonces), and the joiner's addresses go boxed the same way in its proof. So
 another holder of the invite, watching the brokers, reads no address of
 either. A joiner asks a host known to speak it (its listing's flag, the
-game list's bit 27, an answer in 5 earlier in the run) in 5 alone; a host
+game list's bit 29, an answer in 5 earlier in the run) in 5 alone; a host
 known not to, in 3 and 4 as before; one it knows nothing of (a pasted
 invite), in 5 first and in 3 and 4 too after V5_FALLBACK_TIME without an
 answer in 5. A host answers each version in kind, and never answers a
@@ -474,6 +474,10 @@ static struct
 	} known_hosts[MAXIMUM_KNOWN_HOSTS];
 	int known_host_count;
 	int next_known_host;
+	/* the addresses in the host's first answer (its JOINs' home network
+	address goes to a host behind the same public address alone) */
+	struct p2p_candidate join_host_candidates[P2P_MAXIMUM_CANDIDATES];
+	int join_host_candidate_count;
 } signalling;
 
 static int elapsed(unsigned long since, unsigned long time)
@@ -963,13 +967,13 @@ static void broker_connect(struct broker *broker)
 
 /* ---------- addresses */
 
-/* this machine's addresses, for a message of the version: the count, each
-address and port, and (version 4) its WebRTC, none; returns the bytes
-written */
-static int put_addresses(unsigned char *message, int version)
+/* this machine's addresses, for a message of the version to a machine that
+gave the addresses peer (peer_count of them): the count, each address and
+port, and (version 4) its WebRTC, none; returns the bytes written */
+static int put_addresses(unsigned char *message, int version, const struct p2p_candidate *peer, int peer_count)
 {
 	struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
-	int count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+	int count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES, peer, peer_count);
 	int size;
 	int index;
 
@@ -1162,7 +1166,9 @@ static void send_join_version(int version)
 	size += P2P_KEY_SIZE;
 	memcpy(message + size, signalling.join_nonce, NONCE_SIZE);
 	size += NONCE_SIZE;
-	size += put_addresses(message + size, version);
+	/* (the host's addresses, once it answered) */
+	size += put_addresses(message + size, version, signalling.join_host_candidates,
+		signalling.join_answered ? signalling.join_host_candidate_count : 0);
 	/* answered: the proof that this machine holds its key, of which the host
 	makes the session */
 	if (signalling.join_answered)
@@ -1177,6 +1183,20 @@ static void send_join_version(int version)
 }
 
 #ifdef P2P_SIGNAL_V5
+/* whether a broker is ready (version 5's fallback to 3 and 4 is timed from
+the first HELLO that went out to one) */
+static int p2p_signal_connected(void)
+{
+	int index;
+
+	for (index = 0; index < signalling.broker_count; index++)
+	{
+		if (signalling.brokers[index].state == _broker_ready)
+			return 1;
+	}
+	return 0;
+}
+
 /* a version 5 JOIN: the HELLO (a key and a nonce, no addresses) until the
 host answered in 5, then the PROOF, this machine's addresses boxed with the
 request's proof key */
@@ -1191,7 +1211,8 @@ static void send_join_v5(void)
 		struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
 		struct p2p_v5_keys keys;
 		unsigned char box_nonce[P2P_V5_BOX_NONCE_SIZE];
-		int count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+		int count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES, signalling.join_host_candidates,
+			signalling.join_host_candidate_count);
 
 		p2p_v5_keys(signalling.join_base, signalling.join_token, p2p_public_key(), signalling.join_host_public,
 			signalling.join_nonce, signalling.join_host_nonce, &keys);
@@ -1345,7 +1366,7 @@ the request's version (5: its addresses boxed with the request's accept
 key, from the joiner's key and both nonces) */
 static void send_accept(struct broker *broker, int version, const unsigned char *identifier,
 	const unsigned char *public_key, const unsigned char *nonce, const unsigned char *host_nonce,
-	const unsigned char *base, int proven)
+	const unsigned char *base, int proven, const struct p2p_candidate *candidates, int count)
 {
 	unsigned char answer[MAXIMUM_MESSAGE_SIZE];
 	unsigned char sealed[MAXIMUM_MESSAGE_SIZE + P2P_SEAL_OVERHEAD];
@@ -1355,15 +1376,15 @@ static void send_accept(struct broker *broker, int version, const unsigned char 
 #ifdef P2P_SIGNAL_V5
 	if (version == MESSAGE_VERSION_SEALED)
 	{
-		struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
+		struct p2p_candidate own[P2P_MAXIMUM_CANDIDATES];
 		struct p2p_v5_keys keys;
 		unsigned char box_nonce[P2P_V5_BOX_NONCE_SIZE];
-		int count = p2p_local_candidates(candidates, P2P_MAXIMUM_CANDIDATES);
+		int own_count = p2p_local_candidates(own, P2P_MAXIMUM_CANDIDATES, NULL, 0);
 
 		p2p_v5_keys(base, signalling.host_token, public_key, p2p_public_key(), nonce, host_nonce, &keys);
 		posix_random_bytes(box_nonce, sizeof(box_nonce));
 		size = p2p_v5_put_boxed(answer, 1, p2p_public_key(), nonce, host_nonce, keys.accept, box_nonce,
-			candidates, count);
+			own, own_count);
 		memset(&keys, 0, sizeof(keys));
 	}
 	else
@@ -1378,7 +1399,7 @@ static void send_accept(struct broker *broker, int version, const unsigned char 
 		size += NONCE_SIZE;
 		memcpy(answer + size, host_nonce, NONCE_SIZE);
 		size += NONCE_SIZE;
-		size += put_addresses(answer + size, version);
+		size += put_addresses(answer + size, version, candidates, count);
 		message_tag(base, "accept", answer, size, answer + size);
 		size += TAG_SIZE;
 	}
@@ -1510,7 +1531,7 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 		joiner->answered_time = p2p_now();
 		joiner->answered_broker_times[broker_index] = joiner->answered_time;
 		send_accept(broker, version, identifier, public_key, joiner->nonce, joiner->host_nonce, joiner->base,
-			proven);
+			proven, candidates, count);
 		return;
 	}
 	memcpy(request, identifier, P2P_IDENTIFIER_SIZE);
@@ -1574,7 +1595,7 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 		asker->answered_nonce_times[slot] = asker->answered_time;
 		asker->answered_nonce_sealed[slot] = (unsigned char)sealed_version;
 		host_nonce_for(public_key, nonce, p2p_now() / HOST_NONCE_PERIOD, host_nonce);
-		send_accept(broker, version, identifier, public_key, nonce, host_nonce, asker->base, 0);
+		send_accept(broker, version, identifier, public_key, nonce, host_nonce, asker->base, 0, candidates, count);
 		return;
 	}
 	/* proven: with a nonce the host answered the request with lately, and a
@@ -1612,7 +1633,7 @@ static void join_received(struct broker *broker, const unsigned char *message, i
 	memset(joiner->answered_broker_times, 0, sizeof(joiner->answered_broker_times));
 	joiner->answered_broker_times[broker_index] = joiner->answered_time;
 	joiner->used = 1;
-	send_accept(broker, version, identifier, public_key, nonce, host_nonce, base, 1);
+	send_accept(broker, version, identifier, public_key, nonce, host_nonce, base, 1, candidates, count);
 }
 
 /* the joiner: the host answered */
@@ -1669,6 +1690,8 @@ static void accept_received(const unsigned char *message, int size)
 	if (!p2p_peer_offered(signalling.join_host, secret, candidates, count, 1) || signalling.join_answered)
 		return;
 	memcpy(signalling.join_host_nonce, host_nonce, NONCE_SIZE);
+	memcpy(signalling.join_host_candidates, candidates, (size_t)count * sizeof(*candidates));
+	signalling.join_host_candidate_count = count;
 	signalling.join_answered = 1;
 	signalling.join_version = version;
 	/* the proof, at once */
@@ -1729,6 +1752,8 @@ static void accept_v5_received(const unsigned char *message, int size)
 	if (!offered || signalling.join_answered)
 		return;
 	memcpy(signalling.join_host_nonce, host_nonce, NONCE_SIZE);
+	memcpy(signalling.join_host_candidates, candidates, (size_t)count * sizeof(*candidates));
+	signalling.join_host_candidate_count = count;
 	signalling.join_answered = 1;
 	signalling.join_version = MESSAGE_VERSION_SEALED;
 	/* the proof, at once */
@@ -2352,18 +2377,6 @@ void p2p_signal_update(const int *read, int read_count, const int *write, int wr
 	}
 	if (signalling.joining && elapsed(signalling.join_sent_time, JOIN_INTERVAL))
 		send_join();
-}
-
-int p2p_signal_connected(void)
-{
-	int index;
-
-	for (index = 0; index < signalling.broker_count; index++)
-	{
-		if (signalling.brokers[index].state == _broker_ready)
-			return 1;
-	}
-	return 0;
 }
 
 void p2p_signal_reconnect(void)
