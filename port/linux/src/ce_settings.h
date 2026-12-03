@@ -14,7 +14,9 @@ colors index our tables; the map's name names a file. So:
   - the game type must be one Custom Edition has (1 to 5: CTF, Slayer,
     Oddball, King of the Hill, Race), else refused (6 would be our Bomb);
   - the most players at most 16; the difficulty one of the four;
-  - a roster slot with no name, or on a machine past 15, is empty;
+  - every roster slot is read (the server's count is how many players
+    there are, and one who left leaves a gap); a slot with no name, or on
+    a machine past 15, is empty;
   - a team past 15 becomes the slot's own (a free-for-all's); a color
     past the table, the first; names only printable characters.
 
@@ -96,5 +98,32 @@ checked it): CE_SETTINGS_OK and clean filled, or a refusal (clean then
 holds nothing to use) */
 int ce_settings_clean(const struct ce_game_settings *settings, const char *challenge_map,
 	struct ce_settings_clean *clean);
+
+/* a roster slot's change between two settings of one game */
+enum
+{
+	/* its player left (the slot is empty now, or another machine's) */
+	CE_ROSTER_LEFT = 1,
+	/* a player joined there (it was empty, or another machine's) */
+	CE_ROSTER_JOINED,
+
+	/* the changes there can be, at most: each slot left and joined */
+	CE_ROSTER_CHANGES = 2 * CE_SETTINGS_PLAYERS,
+};
+
+struct ce_roster_change
+{
+	/* 0 to 15 */
+	int slot;
+	int change;
+};
+
+/* how the roster went from before to after (both from ce_settings_clean):
+a slot's player is its machine and name (a slot another machine or name
+has now is one player gone and another come: Custom Edition's server gives
+a newcomer the machine number of one who left). The players who left first, then those who
+joined, each by slot: their count (0 to CE_ROSTER_CHANGES) in out */
+int ce_settings_roster_changes(const struct ce_settings_clean *before, const struct ce_settings_clean *after,
+	struct ce_roster_change out[CE_ROSTER_CHANGES]);
 
 #endif

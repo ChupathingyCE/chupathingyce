@@ -286,6 +286,24 @@ long ce_objects_player(int number)
 	return NONE;
 }
 
+void ce_objects_player_left(int slot)
+{
+	int number;
+
+	if (!ce_objects.up)
+		return;
+	for (number = 0; number < CE_PLAYERS; number++)
+	{
+		int at = ce_objects.slot[number] != NONE ? ce_objects.slot[number] : number;
+
+		if (at != slot)
+			continue;
+		ce_objects.slot[number] = NONE;
+		ce_remote_player_reset(&ce_objects.players[number]);
+		ce_objects.action_number[number] = 0;
+	}
+}
+
 long ce_objects_object(int number)
 {
 	return number > 0 && number < CE_OBJECTS && ce_objects.up ? ce_objects.object[number] : NONE;
@@ -955,6 +973,11 @@ void ce_objects_summary(char *out, int size)
 
 void ce_objects_update(void)
 {
+}
+
+void ce_objects_player_left(int slot)
+{
+	(void)slot;
 }
 
 long ce_objects_object(int number)

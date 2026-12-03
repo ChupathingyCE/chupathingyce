@@ -101,8 +101,11 @@ int ce_settings_clean(const struct ce_game_settings *settings, const char *chall
 		SHORT_MOST ? SHORT_MOST : (int)(settings->universal[UNIVERSAL_FRIENDLY_FIRE_PENALTY] / TICKS_A_SECOND);
 	clean->time_limit = settings->universal[UNIVERSAL_TIME_LIMIT] / (60 * TICKS_A_SECOND) > SHORT_MOST ?
 		SHORT_MOST : (int)(settings->universal[UNIVERSAL_TIME_LIMIT] / (60 * TICKS_A_SECOND));
-	/* (the roster: each slot, its player or empty) */
-	for (index = 0; index < CE_SETTINGS_PLAYERS && index < CE_GAME_PLAYERS && index < settings->player_count; index++)
+	/* (the roster: each slot, its player or empty. Every slot, whatever the
+	count says: Custom Edition's server keeps its players in their slots, so
+	one who left leaves a gap, and its count is how many there are, not the
+	last slot) */
+	for (index = 0; index < CE_SETTINGS_PLAYERS && index < CE_GAME_PLAYERS; index++)
 	{
 		const struct ce_network_player *slot = &settings->players[index];
 		struct ce_settings_player *player = &clean->players[index];
@@ -117,4 +120,28 @@ int ce_settings_clean(const struct ce_game_settings *settings, const char *chall
 		clean->player_count = index + 1;
 	}
 	return CE_SETTINGS_OK;
+}
+
+int ce_settings_roster_changes(const struct ce_settings_clean *before, const struct ce_settings_clean *after,
+	struct ce_roster_change out[CE_ROSTER_CHANGES])
+{
+	int count = 0, pass, index;
+
+	/* (those who left first: a slot is free before another takes it) */
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (index = 0; index < CE_SETTINGS_PLAYERS; index++)
+		{
+			const struct ce_settings_player *was = &before->players[index], *now = &after->players[index];
+			int same = was->present && now->present && was->machine == now->machine &&
+				strcmp(was->name, now->name) == 0;
+
+			if (same || (pass == 0 ? !was->present : !now->present))
+				continue;
+			out[count].slot = index;
+			out[count].change = pass == 0 ? CE_ROSTER_LEFT : CE_ROSTER_JOINED;
+			count++;
+		}
+	}
+	return count;
 }
