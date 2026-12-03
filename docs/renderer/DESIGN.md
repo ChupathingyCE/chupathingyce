@@ -416,7 +416,11 @@ stages.
    - A draw from frame memory is replayed as the game's immediate mode
      (Begin, SetVertexData, End), so the ring only holds one draw, and
      what `rd_frame_alloc` gives is valid until the next allocation, not
-     for `RD_FRAMES_IN_FLIGHT` frames.
+     for `RD_FRAMES_IN_FLIGHT` frames. An element can be held (1.6): given
+     only at the vertices that say so, as immediate mode's registers keep
+     a color from one vertex to the next. The ring is 256 bytes in a
+     console's build and 6 KB with the developer's debug tools (the debug
+     line strips).
    - A call with no Direct3D 8 form yet (targets, passes, programs,
      ring buffers, textures where they are, queries) logs an error and does
      nothing. Each gets one when the first file that needs it moves.
@@ -438,7 +442,8 @@ stages.
    test's (1.4). Nothing a
    file didn't set changes for the draws after it, whatever the context.
    Depth-bias amounts are passed shaped like the game's z bias, so they go
-   through `D3DRS_ZBIAS` as before.
+   through `D3DRS_ZBIAS` as before, and a z bias that varies is set as the
+   whole number it is (`rd_set_z_bias`, 1.6).
 2. **Later: native backends.** Once `rasterizer_xbox.c` has moved, the
    bgfx backend implements `rd_` itself and the Direct3D 8 front end is
    turned around onto it, for the frozen OpenGL fallback only. Each
@@ -471,13 +476,13 @@ A moved file no longer has the retail object's shape: its Direct3D 8 calls
 come through the backend's inline functions, not the retail build's
 out-of-line wrappers, so it drops out of retail object matching.
 
-The 31 files that call Direct3D 8, in the order they move. Leaf passes go
+The 30 files that call Direct3D 8 to draw, in the order they move. Leaf passes go
 first so the pattern gets proved, the dynamic geometry next, then the
 biggest passes, and resource creation last.
 
 1. `rasterizer_xbox_text.c`, `rasterizer_xbox_hardware_bitmaps.c`,
    `rasterizer_xbox_plasma_energy.c`, `rasterizer_xbox_hardware_geometry.c`,
-   `rasterizer_xbox_debug.c`, `rasterizer_xbox_profile.c`
+   `rasterizer_xbox_debug.c`
 2. `rasterizer_xbox_widgets.c`, `rasterizer_xbox_motion_sensor.c`,
    `interface/missing_maps_screen.c`,
    `interface/marketing_and_strategic_business_development.c`, `bink/bink_playback.c`
@@ -493,6 +498,13 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_vertex_shaders_initialize.c`,
    `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`
 8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources)
+
+`rasterizer_xbox_profile.c` stays on Direct3D 8 as platform code. Its only
+Direct3D 8 call is `InsertCallback`, which runs its own callbacks when the
+GPU reaches a point; the original Xbox keeps that in its platform code (as
+above), and the port runs them at once. When the native backends arrive,
+the profiler is rewritten onto `rd_timer_*` as a feature of its own, since
+that changes what it measures; it isn't a move.
 
 When the last file has moved, the Direct3D 8 front end and the memory watch
 are no longer used on the desktop. They stay only as long as the frozen

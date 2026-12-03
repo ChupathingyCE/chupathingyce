@@ -94,6 +94,7 @@
 	rd_set_stencil_reference(0);
 	rd_set_blend_constant(0);
 	rd_set_depth_bias_amounts(0.0f, 0.0f);
+	rd_set_z_bias(2);
 	rd_set_texture_factor(0);
 	rd_set_pixel_constants(0, 0, 0);
 	rd_set_final_constants(0, 0);
