@@ -11,6 +11,28 @@ from frame memory, one copy for them all.
 
 struct rd_d3d8_state rd_d3d8;
 
+void rd_d3d8_unsupported(const char *call)
+{
+	error(2, "render_device_d3d8.h: %s has no Direct3D 8 form yet", call);
+}
+
+/* The layouts ran out: every moved file's are made once, and
+tools/test_render_device_calltrace.py checks that they fit between them,
+so this is a new layout no one counted. Said once, and a halt where asserts
+are built; without them, the draws with no layout are dropped */
+static void rd_d3d8_no_layout(void)
+{
+	static int said;
+
+	if (!said)
+	{
+		said = 1;
+		error(2, "### ERROR render_device_d3d8: no layout: the backend's %d layouts of %d elements in all ran out",
+			RD_D3D8_LAYOUTS, RD_D3D8_LAYOUT_ELEMENTS);
+	}
+	vassert(FALSE, "render_device_d3d8: no layout (RD_D3D8_LAYOUTS, RD_D3D8_LAYOUT_ELEMENTS)");
+}
+
 /* ---------- frame memory and layouts */
 
 void *rd_d3d8_frame_alloc(uint32_t bytes, uint32_t *offset)
@@ -31,7 +53,7 @@ rd_layout rd_d3d8_layout_make(const struct rd_vertex_element *elements, uint32_t
 	if (rd_d3d8.layout_count >= RD_D3D8_LAYOUTS || count > RD_VERTEX_REGISTERS ||
 		count > RD_D3D8_LAYOUT_ELEMENTS - rd_d3d8.element_count)
 	{
-		rd_d3d8_unsupported("rd_layout_make (past the backend's layouts)");
+		rd_d3d8_no_layout();
 		return layout;
 	}
 	memcpy(rd_d3d8.elements + rd_d3d8.element_count, elements, count * sizeof(*elements));
@@ -97,9 +119,14 @@ void rd_d3d8_replay(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_c
 	const struct rd_vertex_element *elements;
 	uint32_t count, vertex, index;
 
-	if (rd_d3d8.stream.buffer.id != RD_FRAME_MEMORY || !rd_d3d8.layout || rd_d3d8.layout > rd_d3d8.layout_count)
+	if (rd_d3d8.stream.buffer.id != RD_FRAME_MEMORY)
 	{
 		rd_d3d8_unsupported("rd_draw (but from frame memory)");
+		return;
+	}
+	if (!rd_d3d8.layout || rd_d3d8.layout > rd_d3d8.layout_count)
+	{
+		rd_d3d8_no_layout();
 		return;
 	}
 	if (rd_d3d8.stream.offset > RD_D3D8_FRAME_BYTES || rd_d3d8.stream.stride * (first_vertex + vertex_count) >

@@ -491,8 +491,7 @@ biggest passes, and resource creation last.
 1. `rasterizer_xbox_text.c`, `rasterizer_xbox_hardware_bitmaps.c`,
    `rasterizer_xbox_plasma_energy.c`, `rasterizer_xbox_hardware_geometry.c`,
    `rasterizer_xbox_debug.c`
-2. `rasterizer_xbox_widgets.c`, `rasterizer_xbox_motion_sensor.c`,
-   `interface/missing_maps_screen.c`, `bink/bink_playback.c`
+2. `rasterizer_xbox_widgets.c`, `rasterizer_xbox_motion_sensor.c`
 3. `rasterizer_xbox_draw_primitives.c`, `rasterizer_xbox_dynavobgeom.c`,
    `rasterizer_xbox_decals.c`, `rasterizer_xbox_detail_objects.c` (the
    rings: their buffers become `rd_` rings here)
@@ -503,8 +502,15 @@ biggest passes, and resource creation last.
 6. `rasterizer_xbox_transparent_geometry.c`, `rasterizer_xbox_screen_effect.c`
 7. `rasterizer_xbox.c` (device start, frame, targets),
    `rasterizer_xbox_vertex_shaders_initialize.c`,
-   `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`
-8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources)
+   `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`,
+   `interface/missing_maps_screen.c` (a console's screen for missing
+   maps: it draws to the primary target and needs its size, which come
+   with the targets)
+8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources),
+   `bink/bink_playback.c` (its frames are a texture where it is, over memory
+   of its own: registering one, and where its Direct3D 8 header lives,
+   inside the Xbox's address window on a 64-bit build, are decided with the
+   texture cache's)
 
 `interface/marketing_and_strategic_business_development.c` stays on
 Direct3D 8 as platform code too. Its only Direct3D 8 call is

@@ -99,10 +99,8 @@ struct rd_d3d8_state
 /* (one for every moved file: render_device_d3d8.c) */
 extern struct rd_d3d8_state rd_d3d8;
 
-static inline void rd_d3d8_unsupported(const char *call)
-{
-	error(2, "render_device_d3d8.h: %s has no Direct3D 8 form yet", call);
-}
+/* (render_device_d3d8.c: one copy of its line for every moved file) */
+void rd_d3d8_unsupported(const char *call);
 
 static inline DWORD rd_d3d8_float_word(float value)
 {
