@@ -7678,6 +7678,8 @@ for the next frame's processing (ui_widgets_process_mouse), which forgets
 them: widgets can be deleted from then on. */
 
 #define UI_MOUSE_MAXIMUM_TARGETS 96
+/* a widget's left or top this far out is none (ui_mouse_note_target) */
+#define UI_MOUSE_NO_EDGE -1000
 
 enum ui_mouse_target_kind
 {
@@ -8221,6 +8223,21 @@ static void ui_mouse_note_target(
 			return;
 		}
 	}
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	/* port: SPV3's menus give their rows and buttons no left or top edge
+	(bounds from -1000 or -10000), and each is drawn from its own corner out
+	to its right and bottom edges. Its whole box reached over the rest of the
+	screen, and the last noted, a BACK button, took every click on the skull
+	screen. Its target is where it's drawn. SPV3's own menus only */
+	if ((definition->bounds.x0 <= UI_MOUSE_NO_EDGE || definition->bounds.y0 <= UI_MOUSE_NO_EDGE) &&
+		spv3_mode_own_ui_open(cache_file_loaded_map_name()))
+	{
+		if (definition->bounds.x0 <= UI_MOUSE_NO_EDGE)
+			bounds.x0 = MIN(0, bounds.x1);
+		if (definition->bounds.y0 <= UI_MOUSE_NO_EDGE)
+			bounds.y0 = MIN(0, bounds.y1);
+	}
+#endif
 	bounds.x0 += offset.x;
 	bounds.x1 += offset.x;
 	bounds.y0 += offset.y;
