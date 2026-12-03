@@ -102,6 +102,9 @@ enum
 	REJOIN_WAIT_MILLISECONDS = 45000,
 	/* the welcome line, this long after a client first has the map loaded */
 	WELCOME_DELAY_MILLISECONDS = 60000,
+	/* the players' pings its keep-alives carry (every 3 seconds), made again
+	this often */
+	PING_TICKS = 30,
 };
 
 /* where a client is between games */
@@ -251,6 +254,8 @@ struct ce_client
 	unsigned long phase_time;
 	int postgame_sent;
 	unsigned long keep_alive_time;
+	/* when its keep-alives' pings were last made (game ticks) */
+	long pings_tick;
 };
 
 static struct
@@ -2539,6 +2544,53 @@ static boolean between_games(
 
 /* ---------- public code */
 
+static struct ce_client *client_of_player(long player_index);
+long distributed_player_ping(short player_index);
+
+long server_ce_player_ping(
+	long player_index)
+{
+	struct ce_client *client = client_of_player(player_index);
+	int ping;
+
+	if (!client || client->peer == NONE)
+		return NONE;
+	ping = ce_transport_ping(client->peer);
+	return ping < 0 ? NONE : ping;
+}
+
+/* each player's ping, by its slot in the roster a client was told, for
+its keep-alives to carry (its scoreboard's ping column, as Custom
+Edition's own server sends it): a Custom Edition player's its client's
+round trip, any other's the game's (the host's own players, and any not
+known yet: 0) */
+static void send_pings(
+	struct ce_client *client)
+{
+	struct ce_ping pings[CE_PING_ENTRIES];
+	int count = 0;
+	int slot;
+
+	if (client->peer == NONE)
+		return;
+	for (slot = 0; slot < client->roster_count && count < CE_PING_ENTRIES; slot++)
+	{
+		long player_index = client->roster_players[slot];
+		long ping;
+
+		if (player_index == NONE || !datum_try_and_get(player_data, player_index))
+			continue;
+		ping = server_ce_player_ping(player_index);
+		if (ping == NONE)
+			ping = distributed_player_ping((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
+		pings[count].player = slot;
+		pings[count].ping = ping == NONE || ping < 0 ? 0 : (unsigned int)ping;
+		count++;
+	}
+	ce_transport_set_pings(client->peer, pings, count);
+	client->pings_tick = game_time_get();
+}
+
 void server_ce_update(
 	void)
 {
@@ -2696,6 +2748,11 @@ void server_ce_update(
 			(client->phase == CE_PHASE_ENDED && game_engine_postgame_mode() != 0)))
 		{
 			update_client(client);
+			if (client->pings_tick == 0 || game_time_get() - client->pings_tick >= PING_TICKS ||
+				game_time_get() < client->pings_tick)
+			{
+				send_pings(client);
+			}
 		}
 	}
 }
