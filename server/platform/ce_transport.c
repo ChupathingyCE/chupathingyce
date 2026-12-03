@@ -102,8 +102,11 @@ enum
 	and how far ahead one may be */
 	EARLY_PACKETS = 16,
 	EARLY_WINDOW = 64,
-	/* a resend asked for the same packet again, at most this often */
+	/* a resend asked for the same packet again, at most this often; and
+	one of ours sent again at the client's asking at most this soon after it
+	went, and this many times (the ask is unsealed: anyone can send one) */
 	RESEND_ASK_MILLISECONDS = 250,
+	RESEND_ASKS = 3,
 	/* reliable messages not yet acknowledged, at most, and their resends */
 	OUTGOING = 8,
 	RESEND_MILLISECONDS = 1000,
@@ -144,8 +147,10 @@ struct outgoing
 	int used;
 	unsigned int sequence;
 	unsigned int sent_time;
-	/* sent again (its acknowledgement then times nothing) */
+	/* sent again (its acknowledgement then times nothing), and how often
+	at the client's asking (FE FE 65) */
 	int resent;
+	int asked;
 	int length;
 	unsigned char packet[CE_PACKET_SIZE + 16];
 };
@@ -724,6 +729,7 @@ static int send_payload(struct peer *peer, const unsigned char *payload, int pay
 	slot->sequence = peer->out_sequence;
 	slot->sent_time = now;
 	slot->resent = 0;
+	slot->asked = 0;
 	slot->used = 1;
 	peer->out_sequence = (peer->out_sequence + 1) & 0xffff;
 	send_raw(peer, slot->packet, slot->length);
@@ -839,7 +845,9 @@ static void acknowledged(struct peer *peer, unsigned int next_expected, unsigned
 	}
 }
 
-/* a reliable packet of ours sent again at once, if it is still waiting */
+/* a reliable packet of ours sent again at the client's asking, if it is
+still waiting, went at least RESEND_ASK_MILLISECONDS ago, and was not sent
+again this way RESEND_ASKS times already (its regular resends go on) */
 static void resend(struct peer *peer, unsigned int sequence, unsigned int now)
 {
 	int index;
@@ -848,8 +856,10 @@ static void resend(struct peer *peer, unsigned int sequence, unsigned int now)
 	{
 		struct outgoing *slot = &peer->outgoing[index];
 
-		if (slot->used && slot->sequence == sequence)
+		if (slot->used && slot->sequence == sequence && now - slot->sent_time >= RESEND_ASK_MILLISECONDS &&
+			slot->asked < RESEND_ASKS)
 		{
+			slot->asked++;
 			slot->sent_time = now;
 			slot->resent = 1;
 			send_raw(peer, slot->packet, slot->length);
@@ -1202,7 +1212,8 @@ static int take_reliable(struct peer *peer, const unsigned char *packet, int len
 			snprintf(reason, sizeof(reason), "%d", CE_REJECT_UNKNOWN);
 			refuse(peer, CE_REJECT_UNKNOWN, now);
 			say("ce: the join was refused (reason %s): Custom Edition players can't play here yet", reason);
-			return 1;
+			/* (refused: no acknowledgement of its own, as before) */
+			return 2;
 		}
 	}
 	return 1;
@@ -1221,7 +1232,9 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 	acknowledged(peer, read_u16(packet + 5), now);
 	if (ahead == 0)
 	{
-		if (!take_reliable(peer, packet, length, now))
+		int took = take_reliable(peer, packet, length, now);
+
+		if (took != 1)
 			return;
 		/* (and the early ones that follow it) */
 		do
@@ -1234,7 +1247,10 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 				if (early->used && early->sequence == peer->in_sequence)
 				{
 					early->used = 0;
-					if (!take_reliable(peer, early->packet, early->length, now))
+					took = take_reliable(peer, early->packet, early->length, now);
+					if (took == 2)
+						return;
+					if (!took)
 						break;
 					taken = 1;
 				}
@@ -1251,7 +1267,13 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 	}
 	if (ahead < EARLY_WINDOW && length <= (int)sizeof(peer->early[0].packet))
 	{
+		unsigned char payload[CE_PACKET_SIZE];
 		int free_slot = -1;
+
+		/* (only one that opens with the connection's key: junk keeps no
+		place and asks for nothing) */
+		if (ce_open(peer->key, packet + 7, length - 7, payload, sizeof(payload)) < 0)
+			return;
 
 		for (index = 0; index < EARLY_PACKETS; index++)
 		{
@@ -1336,7 +1358,10 @@ static int ce_transport_packet_locked(const unsigned char *packet, int length, c
 		if (!peer)
 			return packet[2] == TYPE_DATA || packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_ACK ||
 				packet[2] == TYPE_CLOSED;
-		peer->heard_time = now_milliseconds;
+		/* (heard from: a response or data, not a bare acknowledgement or
+		resend ask, which anyone can send unsealed) */
+		if (packet[2] == TYPE_CLIENT_RESPONSE || packet[2] == TYPE_DATA)
+			peer->heard_time = now_milliseconds;
 		switch (packet[2])
 		{
 		case TYPE_CLIENT_RESPONSE:
