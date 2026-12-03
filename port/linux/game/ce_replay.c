@@ -44,7 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cseries.h"
 
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 
 #include "ce_replay.h"
 #include "game/game.h"

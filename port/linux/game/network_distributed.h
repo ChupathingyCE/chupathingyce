@@ -388,7 +388,7 @@ moves); TRUE when it was put there */
 boolean network_objects_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
 	real blend_distance);
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 /* a Custom Edition server's objects (port/linux/game/ce_objects.c): one
 made as the host's (NONE: it couldn't be), one deleted on its word, and each
 tick the others of the server's kinds removed */

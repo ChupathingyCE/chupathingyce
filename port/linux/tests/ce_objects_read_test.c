@@ -1,0 +1,215 @@
+/*
+CE_OBJECTS_READ_TEST.C
+
+Tests of how our client reads a Custom Edition server's object and player
+deltas (port/linux/src/ce_objects_read.c): objects and actions written by
+our own dedicated server's writers (server/platform/ce_messages.c) read
+back, and fields made hostile by hand refused or left out. Run by
+tools/test_ce_client.py.
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "../src/ce_objects_read.h"
+#include "../src/ce_reader.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(condition) \
+	do \
+	{ \
+		if (!(condition)) \
+		{ \
+			fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+			failures++; \
+		} \
+	} while (0)
+
+#define NEAR(a, b) (fabsf((a) - (b)) < 0.01f)
+
+static struct ce_delta deltas[8];
+static int delta_count;
+
+static void keep(void *context, const struct ce_delta *delta)
+{
+	(void)context;
+	if (delta_count < 8)
+		deltas[delta_count++] = *delta;
+}
+
+/* the payload's deltas, read as our client reads them */
+static void read_back(struct ce_payload *payload, unsigned char *out)
+{
+	struct ce_reader_visitor visitor;
+	int length = ce_payload_end(payload);
+
+	memset(&visitor, 0, sizeof(visitor));
+	visitor.delta = keep;
+	delta_count = 0;
+	CHECK(ce_read_server_payload(out, length, &visitor, NULL) >= 0);
+}
+
+static void put_float(struct ce_delta *delta, int field, int component, float value)
+{
+	memcpy(&delta->word[delta->field[field].first + component], &value, sizeof(value));
+}
+
+static void test_biped(void)
+{
+	unsigned char out[512];
+	struct ce_payload payload;
+	struct ce_biped_create biped;
+	struct ce_object_new read;
+	struct ce_delta hostile;
+	float up[3] = { 0.0f, 0.0f, 1.0f }, forward[3] = { 1.0f, 0.0f, 0.0f };
+	int index;
+
+	memset(&biped, 0, sizeof(biped));
+	biped.object.definition = 0xe1740123u;
+	biped.object.object = 7;
+	biped.object.owner = 1;
+	biped.object.player = 2;
+	biped.object.position[0] = 10.0f;
+	biped.object.position[1] = 20.0f;
+	biped.object.position[2] = 3.0f;
+	ce_direction(forward, biped.object.forward);
+	ce_direction(up, biped.object.up);
+	for (index = 0; index < 12; index++)
+		biped.change_colors[index] = 0.5f;
+	biped.grenades[0] = 2;
+	biped.grenades[1] = 3;
+	biped.body = 7;
+	biped.shield = 21;
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_biped_create(&payload, &biped);
+	read_back(&payload, out);
+	CHECK(delta_count == 1 && deltas[0].type == CE_OBJECTS_BIPED_NEW);
+	CHECK(ce_object_new_read(&deltas[0], &read) == 1);
+	CHECK(read.definition == 0xe1740123u && read.number == 7 && read.owner_team == 1 && read.owner_player == 2);
+	CHECK(read.have_position && NEAR(read.position[0], 10.0f) && NEAR(read.position[1], 20.0f) &&
+		NEAR(read.position[2], 3.0f));
+	CHECK(read.have_up && NEAR(read.up[2], 1.0f) && read.have_forward && NEAR(read.forward[0], 1.0f));
+	CHECK(read.have_colors && NEAR(read.colors[5], 0.5f));
+	CHECK(read.have_grenades && read.grenades[0] == 2 && read.grenades[1] == 3);
+	CHECK(read.have_body && NEAR(read.body, 1.0f) && read.have_shield && NEAR(read.shield, 1.0f));
+	/* (hostile: object number 0, a place out of the world or not a number,
+	a color past 1, a team past 15) */
+	hostile = deltas[0];
+	hostile.word[hostile.field[1].first] = 0;
+	CHECK(ce_object_new_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_float(&hostile, 11, 0, 6000.0f);
+	CHECK(ce_object_new_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_float(&hostile, 11, 1, NAN);
+	CHECK(ce_object_new_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_float(&hostile, 7, 3, 7.0f);
+	hostile.word[hostile.field[2].first] = 0xffff;
+	CHECK(ce_object_new_read(&hostile, &read) == 1 && NEAR(read.colors[3], 1.0f) && read.owner_team == -1);
+}
+
+static void test_weapon(void)
+{
+	unsigned char out[512];
+	struct ce_payload payload;
+	struct ce_weapon_create weapon;
+	struct ce_object_new read;
+
+	memset(&weapon, 0, sizeof(weapon));
+	weapon.object.definition = 0xe1740200u;
+	weapon.object.object = 511;
+	weapon.object.owner = 0xffff;
+	weapon.baseline = 1;
+	weapon.ammunition[0] = 120;
+	weapon.magazine[0] = 60;
+	weapon.age = 63;
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_weapon_create(&payload, &weapon);
+	read_back(&payload, out);
+	CHECK(delta_count == 1 && deltas[0].type == CE_OBJECTS_WEAPON_NEW);
+	CHECK(ce_object_new_read(&deltas[0], &read) == 1);
+	CHECK(read.number == 511 && read.owner_team == -1);
+	CHECK(read.have_total[0] && read.total[0] == 120 && read.have_loaded[0] && read.loaded[0] == 60);
+	CHECK(read.have_age && NEAR(read.age, 1.0f));
+}
+
+static void test_deletion(void)
+{
+	unsigned char out[64];
+	struct ce_payload payload;
+
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_object_delete(&payload, 300);
+	read_back(&payload, out);
+	CHECK(delta_count == 1 && ce_object_deletion_read(&deltas[0]) == 300);
+	deltas[0].word[deltas[0].field[0].first] = 0;
+	CHECK(ce_object_deletion_read(&deltas[0]) == 0);
+}
+
+static void test_actions(void)
+{
+	unsigned char out[256];
+	struct ce_payload payload;
+	struct ce_remote_actions actions;
+	struct ce_remote_action action;
+	float facing[3] = { 0.0f, 1.0f, 0.0f };
+
+	memset(&actions, 0, sizeof(actions));
+	actions.player = 3;
+	actions.ticks = 1;
+	actions.control_flags = 1u << 0 | 1u << 14;
+	ce_direction(facing, actions.facing);
+	actions.throttle = 2;
+	actions.primary_trigger = 1;
+	/* (out of range: weapon 5, grenade 2) */
+	actions.weapon = 5;
+	actions.grenade = 2;
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_remote_player_actions(&payload, &actions);
+	read_back(&payload, out);
+	CHECK(delta_count == 1);
+	ce_remote_action_reset(&action);
+	action.weapon = 1;
+	action.grenade = 0;
+	CHECK(ce_remote_action_read(&deltas[0], &action) == 3);
+	CHECK(action.control_flags == (1u << 0 | 1u << 14));
+	CHECK(NEAR(action.yaw, 1.5708f) && NEAR(action.pitch, 0.0f));
+	CHECK(action.primary_trigger == 1);
+	/* (a bad choice doesn't stay: none) */
+	CHECK(action.weapon == -1 && action.grenade == -1);
+	/* (none on the wire, 7 and 3, is none too; 0 to 3 and 0 to 1 stay) */
+	actions.weapon = 2;
+	actions.grenade = 1;
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_remote_player_actions(&payload, &actions);
+	read_back(&payload, out);
+	CHECK(ce_remote_action_read(&deltas[0], &action) == 3 && action.weapon == 2 && action.grenade == 1);
+	actions.weapon = 7;
+	actions.grenade = 3;
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_remote_player_actions(&payload, &actions);
+	read_back(&payload, out);
+	CHECK(ce_remote_action_read(&deltas[0], &action) == 3 && action.weapon == -1 && action.grenade == -1);
+}
+
+int main(void)
+{
+	test_biped();
+	test_weapon();
+	test_deletion();
+	test_actions();
+	if (failures)
+	{
+		fprintf(stderr, "%d failed\n", failures);
+		return 1;
+	}
+	printf("ok\n");
+	return 0;
+}

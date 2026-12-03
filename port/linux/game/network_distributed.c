@@ -78,7 +78,7 @@ machine (their datum identifiers need not be).
 #include "host_evidence.h"
 #include "conduct_rules.h"
 #include "ce_session.h"
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 /* (ce_replay.c) */
 void ce_replay_check_tick(void);
 #endif
@@ -4601,7 +4601,7 @@ void network_distributed_tick(
 
 	/* port: a Custom Edition server's game (ce_session.c): its host speaks
 	Custom Edition's wire, not ours; none of our own netcode's sends */
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 	/* (debug.ce_replay_check's, in any game: off, nothing) */
 	ce_replay_check_tick();
 	if (ce_session_active())

@@ -14,8 +14,9 @@ The state's fields are the ones the retail client keeps, each by its
 name in our layout (the PC's offsets differ: see the table in ce_replay.c).
 It stays in this process and this build, so the bytes are its own.
 
-Only in builds with the game browser and Custom Edition maps
-(HALO_GAME_BROWSER, HALO_CUSTOM_EDITION).
+Only in desktop builds with the game browser and Custom Edition maps
+(HALO_GAME_BROWSER, HALO_CUSTOM_EDITION; not the consoles), as the
+session's.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
