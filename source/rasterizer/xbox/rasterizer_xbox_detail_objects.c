@@ -434,11 +434,26 @@ void _rasterizer_detail_objects_begin(
 	rasterizer_set_pixel_shader(&pixel_shader);
 
 	{
+		/* (a detail object's vertex: its position and color as three
+		normalized bytes each, and its sprite, as the vertex shader's
+		declaration reads them) */
+		static struct rd_vertex_element const elements[3] =
+		{
+			{ 0, 0, _rd_vertex_ubyte3n, 0, offsetof(struct detail_object_vertex, position), 0 },
+			{ 9, 0, _rd_vertex_ubyte3n, 0, offsetof(struct detail_object_vertex, color), 0 },
+			{ 8, 0, _rd_vertex_short1, 0, offsetof(struct detail_object_vertex, sprite), 0 },
+		};
+		static rd_layout layout;
 		struct rd_stream stream;
 
+		if (!layout.id)
+		{
+			layout = rd_layout_make(elements, NUMBEROF(elements));
+		}
 		csmemset(&stream, 0, sizeof(stream));
 		stream.buffer = local_vertex_buffer;
 		stream.stride = sizeof(struct detail_object_vertex);
+		rd_set_layout(layout);
 		rd_set_streams(&stream, 1);
 	}
 

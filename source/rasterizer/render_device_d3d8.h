@@ -278,8 +278,9 @@ rd_buffer rd_d3d8_buffer_register(uint32_t use, void *memory);
 /* A vertex buffer over the caller's memory: a Direct3D 8 header made in
 the game's heap, its data the memory's address, and registered there, as
 rasterizer_xbox_decals.c made its vertex cache's. Its handle is the
-header's, which rd_buffer_free releases (its memory stays the game's, as
-before) */
+header's, which rd_buffer_free releases: the header itself is never freed
+(Direct3D 8 frees only what it made), as the decals' never was, and the
+memory stays the game's */
 RD_API rd_buffer rd_buffer_register(uint32_t use, void *memory, uint32_t bytes)
 {
 	(void)bytes;

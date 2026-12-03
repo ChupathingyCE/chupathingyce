@@ -588,11 +588,24 @@ void _rasterizer_decals_begin(
 	pixel_shader.final_combiner_inputs_abcd = 0xc;
 	pixel_shader.final_combiner_inputs_efg = 0x1c00;
 	{
+		/* (the decal vertex: its position, and its texture coordinates as two
+		normalized shorts, as the vertex shader's declaration reads them) */
+		static struct rd_vertex_element const elements[2] =
+		{
+			{ 0, 0, _rd_vertex_float3, 0, offsetof(struct decal_vertex, position), 0 },
+			{ 4, 0, _rd_vertex_short2n, 0, offsetof(struct decal_vertex, texcoord), 0 },
+		};
+		static rd_layout layout;
 		struct rd_stream stream;
 
+		if (!layout.id)
+		{
+			layout = rd_layout_make(elements, NUMBEROF(elements));
+		}
 		csmemset(&stream, 0, sizeof(stream));
 		stream.buffer = local_vertex_buffer;
 		stream.stride = sizeof(struct decal_vertex);
+		rd_set_layout(layout);
 		rd_set_streams(&stream, 1);
 	}
 

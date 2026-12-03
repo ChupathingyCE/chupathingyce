@@ -453,9 +453,12 @@ stages.
      lock flags, so the game's locks keep their flags exactly.
    - A stream from a buffer is SetStreamSource at once, from offset 0 (the
      draw's first vertex, or its indices' base, says where), and a draw
-     from it is DrawVertices, the call DrawPrimitive makes. Until
-     `rasterizer_xbox.c` moves, a draw from a buffer takes its layout from
-     the vertex shader's declaration, which the game's helper sets. A value
+     from it is DrawVertices, the call DrawPrimitive makes. A draw from a
+     buffer always sets its layout, so that its stream can be read on its
+     own by a native backend, even though the transitional backend draws it
+     with the vertex shader's declaration, which the game's helper sets
+     until `rasterizer_xbox.c` moves. The layout counts in the pool like
+     any other. A value
      a register no stream feeds can be given in a vertex format (1.8), as
      the game's SetVertexData4ub, 4f, 2s and Color give it.
 
