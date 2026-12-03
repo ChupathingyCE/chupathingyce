@@ -423,8 +423,9 @@ stages.
    - A texture or a static buffer is the Direct3D 8 resource the files not
      yet moved bind or draw from (a bitmap's or a buffer's hardware
      format): its handle is the value that field holds. A static buffer is
-     made, locked, copied into and unlocked in `rd_buffer_make`, as
-     `rasterizer_xbox_hardware_geometry.c` made them.
+     made with no data, then mapped, written and unmapped (1.5), which here
+     is the buffer made, locked, copied into and unlocked as
+     `rasterizer_xbox_hardware_geometry.c` did.
      The textures the game makes at run time (`rasterizer_bitmap_new`) are
      ones the backend keeps the texels of: registered with none, then each
      level mapped, written and unmapped (1.3), which here is the managed
@@ -446,15 +447,21 @@ stages.
 The gate for each move, in two parts:
 
 1. **The call trace (the primary gate).** `tools/test_render_device_calltrace.py`
-   builds the file as it was and as it is, links each with the same logging
-   stand-in for the Direct3D 8 layer and a driver that runs the file's paths
-   with fixed inputs (`tools/tests/render_device/calltrace/`: one driver per
-   moved file, its failure paths included), and requires the two traces to
-   be identical: every resource made, lock, copy, render and texture stage
-   state, constant and release, in order, and the render states at the end.
-   This shows the move is exact for every path, including those no map
-   reaches in a test run (menus, cube and volume textures, failed calls).
-   A moved file adds a driver.
+   builds the file as it was before its move (a copy kept in
+   `tools/tests/render_device/calltrace/base/`) and as it is, links each
+   with the same logging stand-in for the Direct3D 8 layer (the port
+   header's inline locks and unlocks included) and a driver that runs the
+   file's paths with fixed inputs and injected failures (failed and empty
+   creates, failed locks and unlocks), and requires the two traces to be
+   identical: every resource made, lock, copy, unlock, render and texture
+   stage state, constant and release, in order, the game's lock operation
+   at each, and the render states at the end. This shows the move is exact
+   for every path, including those no map reaches in a test run (menus,
+   cube and volume textures, failed calls). Its `--self-test` shows it
+   catches one-line changes (a state in the wrong slot, an unlock dropped,
+   a lock flag, a field written wrong, the lock operation). It runs in CI's
+   Linux tests, against the 32-bit Linux build. A moved file adds its
+   driver and its copy from before the move.
 2. **The A/B (end to end).** The `rd_` hash before and after identical on
    a10, b30 and d40 (and a level that draws the file's draws, if those
    three don't), and the draw hash too, on the ticks where two runs of the

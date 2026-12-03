@@ -76,8 +76,8 @@ symbols in this file:
 /* A buffer's hardware format is its Direct3D 8 buffer, which the files not
 yet moved draw from (rasterizer_xbox_draw_primitives.c): the transitional
 backend's handle is the value the hardware format holds
-(render_device_d3d8.h), on a 32-bit build the buffer's pointer, which a
-vertex buffer keeps as its Xbox address */
+(render_device_d3d8.h). On a 32-bit build that is the buffer's pointer, which
+a vertex buffer keeps as its Xbox address */
 static rd_buffer hardware_format_buffer(
 	unsigned long hardware_format_bits)
 {
@@ -117,6 +117,7 @@ boolean rasterizer_vertex_buffer_new(
 	long buffer_size)
 {
 	rd_buffer d3d_vertex_buffer = { 0 };
+	void *locked_vertices = NULL;
 	boolean success;
 	short vertex_size;
 
@@ -131,27 +132,47 @@ boolean rasterizer_vertex_buffer_new(
 		success = FALSE;
 	else if (success)
 	{
-		/* made and, with vertices, written (locked, copied, unlocked) */
-		if (vertices)
-			rasterizer_globals.current_lock_operation = _rasterizer_lock_vertexbuffer_new;
-		d3d_vertex_buffer = rd_buffer_make(_rd_buffer_static, _rd_buffer_vertices, buffer_size, vertices);
-		rasterizer_globals.current_lock_operation = _rasterizer_lock_none;
+		/* (a failed create's line logged by the backend, as here before) */
+		d3d_vertex_buffer = rd_buffer_make(_rd_buffer_static, _rd_buffer_vertices, buffer_size, NULL);
 		if (!d3d_vertex_buffer.id)
 			success = FALSE;
 	}
 
+	/* (as retail: a buffer made with no vertices isn't kept, and one whose
+	lock fails isn't freed; both leak, for a later cleanup to free on
+	purpose) */
 	if (vertices && success)
 	{
-		vertex_buffer->count = count;
-		vertex_buffer->offset = 0;
+		rasterizer_globals.current_lock_operation = _rasterizer_lock_vertexbuffer_new;
+		rd_buffer_map(d3d_vertex_buffer, _rd_buffer_vertices, 0, buffer_size, &locked_vertices);
+		rasterizer_globals.current_lock_operation = _rasterizer_lock_none;
+
+		if (!locked_vertices)
+			success = FALSE;
+		if (!success)
+		{
+			locked_vertices = NULL;
+		}
+		else
+		{
+			csmemcpy(locked_vertices, vertices, buffer_size);
+			/* (a failed unlock's line logged by the backend) */
+			success = rd_buffer_unmap(d3d_vertex_buffer, _rd_buffer_vertices) ? TRUE : FALSE;
+
+			vertex_buffer->count = count;
+			vertex_buffer->offset = 0;
 #ifdef HALO_64BIT
-		vertex_buffer->base_address = xbox_address((void *)vertices);
-		vertex_buffer->hardware_format = d3d_vertex_buffer.id;
+			vertex_buffer->base_address = xbox_address((void *)vertices);
 #else
-		vertex_buffer->base_address = (void *)vertices;
-		vertex_buffer->hardware_format = xbox_address((void *)(uintptr_t)d3d_vertex_buffer.id);
+			vertex_buffer->base_address = (void *)vertices;
 #endif
-		vertex_buffer->type = (short)vertex_type;
+			vertex_buffer->type = (short)vertex_type;
+#ifdef HALO_64BIT
+			vertex_buffer->hardware_format = d3d_vertex_buffer.id;
+#else
+			vertex_buffer->hardware_format = xbox_address((void *)(uintptr_t)d3d_vertex_buffer.id);
+#endif
+		}
 	}
 
 	if (!success)
@@ -182,6 +203,7 @@ boolean rasterizer_triangle_buffer_new(
 	void const *triangles)
 {
 	rd_buffer d3d_index_buffer = { 0 };
+	void *locked_triangles = NULL;
 	boolean success;
 	long buffer_size;
 
@@ -217,13 +239,30 @@ boolean rasterizer_triangle_buffer_new(
 	}
 	else
 	{
-		/* made, locked, copied and unlocked */
-		d3d_index_buffer = rd_buffer_make(_rd_buffer_static, _rd_buffer_indices16, buffer_size, triangles);
-		if (!d3d_index_buffer.id)
-			success = FALSE;
+		if (success)
+		{
+			/* (a failed create's line logged by the backend, as here before) */
+			d3d_index_buffer = rd_buffer_make(_rd_buffer_static, _rd_buffer_indices16, buffer_size, NULL);
+			if (!d3d_index_buffer.id)
+				success = FALSE;
+		}
 
 		if (success)
 		{
+			/* (as retail: a buffer whose lock fails isn't freed, and leaks) */
+			rd_buffer_map(d3d_index_buffer, _rd_buffer_indices16, 0, buffer_size, &locked_triangles);
+			if (!locked_triangles)
+				success = FALSE;
+			if (!success)
+				locked_triangles = NULL;
+		}
+
+		if (success)
+		{
+			csmemcpy(locked_triangles, triangles, buffer_size);
+			/* (a failed unlock's line logged by the backend) */
+			success = rd_buffer_unmap(d3d_index_buffer, _rd_buffer_indices16) ? TRUE : FALSE;
+
 			triangle_buffer->type = triangle_type;
 			triangle_buffer->count = count;
 #ifdef HALO_64BIT

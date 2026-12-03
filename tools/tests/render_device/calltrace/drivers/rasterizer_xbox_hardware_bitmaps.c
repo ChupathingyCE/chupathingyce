@@ -2,7 +2,8 @@
 The call trace's driver for rasterizer_xbox_hardware_bitmaps.c: every bitmap
 type (2D, volume, cube map), formats of 1, 2 and 4 bytes a texel and DXT,
 compressed and not, then a failed and an empty create and a lock failing at
-each of the first three, through new, changed and delete.
+each of the first three, then an unlock failing at each of the first three,
+through new, changed and delete.
 */
 
 #include "cseries.h"
@@ -16,6 +17,7 @@ long d3d8_log_place(void const *pointer);
 void d3d8_log_begin(void);
 void d3d8_log_end(void);
 extern int d3d8_log_fail_create, d3d8_log_create_null, d3d8_log_fail_lock_at, d3d8_log_lock_count;
+extern int d3d8_log_fail_unlock_at, d3d8_log_unlock_count;
 
 static unsigned char source_texels[1 << 16];
 
@@ -101,9 +103,10 @@ static void bitmap_trace(short type, short format, unsigned short flags)
 #else
 	bitmap.base_address = (void *)0x1234;
 #endif
-	trace("== type %d format %d flags %d fail_create %d create_null %d fail_lock_at %d\n", type, format, flags,
-		d3d8_log_fail_create, d3d8_log_create_null, d3d8_log_fail_lock_at);
+	trace("== type %d format %d flags %d fail_create %d create_null %d fail_lock_at %d fail_unlock_at %d\n", type,
+		format, flags, d3d8_log_fail_create, d3d8_log_create_null, d3d8_log_fail_lock_at, d3d8_log_fail_unlock_at);
 	d3d8_log_lock_count = 0;
+	d3d8_log_unlock_count = 0;
 	success = rasterizer_bitmap_new(&bitmap);
 	trace("new %d hardware format %ld mipmaps %d\n", success, d3d8_log_place(xbox_pointer(bitmap.hardware_format)),
 		bitmap.mipmap_count);
@@ -133,6 +136,10 @@ int main(void)
 		bitmap_trace(type, 11, 0);
 	d3d8_log_create_null = 0;
 	for (d3d8_log_fail_lock_at = 0; d3d8_log_fail_lock_at < 3; d3d8_log_fail_lock_at++)
+		for (type = 0; type < 3; type++)
+			bitmap_trace(type, 11, 0);
+	d3d8_log_fail_lock_at = -1;
+	for (d3d8_log_fail_unlock_at = 0; d3d8_log_fail_unlock_at < 3; d3d8_log_fail_unlock_at++)
 		for (type = 0; type < 3; type++)
 			bitmap_trace(type, 11, 0);
 	d3d8_log_end();

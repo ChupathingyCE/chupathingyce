@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 4
+#define RD_INTERFACE_MINOR 5
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -1201,6 +1201,16 @@ RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, ui
 /* (1.4) only the parts of the alpha test named (_rd_alpha_test_*_bit), the
 others as they were */
 RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compare, uint32_t reference);
+#endif
+
+#if RD_BACKEND_MINOR >= 5
+/* (1.5) a static buffer made with no data, written by the caller: bytes
+from offset mapped (nonzero, with *data where to write them; 0 and NULL if
+they can't be), written, and unmapped (nonzero, or 0 if that failed). use
+is what it was made for, so a backend needn't keep it. As the game makes
+its static vertex and index buffers (rasterizer_xbox_hardware_geometry.c) */
+RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data);
+RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use);
 #endif
 
 /* (a later minor version's calls go here, each inside

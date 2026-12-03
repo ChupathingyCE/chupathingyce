@@ -38,7 +38,7 @@ Included before render_device.h, and before anything that includes it.
 #ifndef RENDER_DEVICE_H
 
 #define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
-#define RD_BACKEND_MINOR 4
+#define RD_BACKEND_MINOR 5
 #include "rasterizer/render_device.h"
 
 #elif !defined(RENDER_DEVICE_D3D8_H)
@@ -53,7 +53,7 @@ Included before render_device.h, and before anything that includes it.
 #include "cseries/errors.h"
 #include "cseries/xbox_address.h"
 
-_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 4, "render_device.h changed: see its history");
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 5, "render_device.h changed: see its history");
 _Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
 	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
 	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
@@ -154,15 +154,15 @@ static inline uint32_t rd_d3d8_handle(void *pointer)
 #endif
 }
 
-/* Only a static buffer: made write-only in the managed pool, and its data
-locked in whole, copied and unlocked, as rasterizer_vertex_buffer_new and
-rasterizer_triangle_buffer_new made them (16-bit indices). None if a step
-fails; a failed call's line goes to the log as it did */
+/* Only a static buffer: made write-only in the managed pool (16-bit
+indices), as rasterizer_vertex_buffer_new and rasterizer_triangle_buffer_new
+made them, none if that fails; a failed call's line goes to the log as it
+did. Its data, if given, written through rd_buffer_map and rd_buffer_unmap */
 RD_API rd_buffer rd_buffer_make(uint32_t kind, uint32_t use, uint32_t bytes, const void *data)
 {
 	rd_buffer buffer = { 0 };
 	void *made = NULL;
-	BYTE *locked = NULL;
+	void *mapped;
 	long result;
 
 	if (kind != _rd_buffer_static)
@@ -177,42 +177,25 @@ RD_API rd_buffer rd_buffer_make(uint32_t kind, uint32_t use, uint32_t bytes, con
 			D3DPOOL_MANAGED, (D3DVertexBuffer **)&made);
 		if (result < 0)
 			rasterizer_error(result, "IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, 0, RASTERIZER_STATIC_BUFFER_POOL, &d3d_vertex_buffer)");
-		if (result < 0 || !made || !data)
-			break;
-		IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)made, 0, bytes, &locked, 0);
-		if (!locked)
-			return buffer;
-		memcpy(locked, data, bytes);
-		result = IDirect3DVertexBuffer8_Unlock((D3DVertexBuffer *)made);
-		if (result < 0)
-		{
-			rasterizer_error(result, "IDirect3DVertexBuffer8_Unlock(d3d_vertex_buffer)");
-			return buffer;
-		}
 		break;
 	case _rd_buffer_indices16:
 		result = IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY, D3DFMT_INDEX16,
 			D3DPOOL_MANAGED, (D3DIndexBuffer **)&made);
 		if (result < 0)
 			rasterizer_error(result, "IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, D3DFMT_INDEX16, RASTERIZER_STATIC_BUFFER_POOL, &d3d_index_buffer)");
-		if (result < 0 || !made || !data)
-			break;
-		IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)made, 0, bytes, &locked, 0);
-		if (!locked)
-			return buffer;
-		memcpy(locked, data, bytes);
-		result = IDirect3DIndexBuffer8_Unlock((D3DIndexBuffer *)made);
-		if (result < 0)
-		{
-			rasterizer_error(result, "IDirect3DIndexBuffer8_Unlock(d3d_index_buffer)");
-			return buffer;
-		}
 		break;
 	default:
 		rd_d3d8_unsupported("rd_buffer_make (a buffer use)");
 		return buffer;
 	}
 	buffer.id = rd_d3d8_handle(result < 0 ? NULL : made);
+	if (buffer.id && data)
+	{
+		if (!rd_buffer_map(buffer, use, 0, bytes, &mapped))
+			return buffer;
+		memcpy(mapped, data, bytes);
+		rd_buffer_unmap(buffer, use);
+	}
 	return buffer;
 }
 
@@ -227,6 +210,52 @@ RD_API void rd_buffer_free(rd_buffer buffer)
 {
 	if (buffer.id)
 		D3DResource_Release((D3DResource *)xbox_pointer(buffer.id));
+}
+
+/* The buffer locked from offset with no flags, as the game's static buffers
+were (its pointer is what the lock gave), and unlocked */
+RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data)
+{
+	BYTE *locked = NULL;
+
+	switch (use)
+	{
+	case _rd_buffer_vertices:
+		IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)xbox_pointer(buffer.id), offset, bytes, &locked, 0);
+		break;
+	case _rd_buffer_indices16:
+		IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)xbox_pointer(buffer.id), offset, bytes, &locked, 0);
+		break;
+	default:
+		rd_d3d8_unsupported("rd_buffer_map (a buffer use)");
+		break;
+	}
+	*data = locked;
+	return locked != NULL;
+}
+
+/* (a failed unlock's line goes to the log as it did) */
+RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use)
+{
+	long result;
+
+	switch (use)
+	{
+	case _rd_buffer_vertices:
+		result = IDirect3DVertexBuffer8_Unlock((D3DVertexBuffer *)xbox_pointer(buffer.id));
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DVertexBuffer8_Unlock(d3d_vertex_buffer)");
+		break;
+	case _rd_buffer_indices16:
+		result = IDirect3DIndexBuffer8_Unlock((D3DIndexBuffer *)xbox_pointer(buffer.id));
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DIndexBuffer8_Unlock(d3d_index_buffer)");
+		break;
+	default:
+		rd_d3d8_unsupported("rd_buffer_unmap (a buffer use)");
+		return 0;
+	}
+	return result >= 0;
 }
 
 RD_API int rd_ring_write(rd_buffer ring, uint32_t bytes, struct rd_ring_space *space)

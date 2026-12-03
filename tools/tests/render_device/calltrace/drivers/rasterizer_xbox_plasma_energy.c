@@ -76,12 +76,25 @@ void rasterizer_transparent_geometry_group_draw__internal(struct transparent_geo
 
 void rasterizer_plasma_energy_draw(struct transparent_geometry_group const *group);
 
+/* the group's fields the plasma reads: its permutation (the bitmap sequence)
+and runtime parameters, where the shared group has them on a 64-bit build,
+and as the Xbox laid them out on a 32-bit one */
+#ifdef HALO_64BIT
+#define GROUP_SEQUENCE_OFFSET offsetof(struct transparent_geometry_group, shader_permutation_index)
+#define GROUP_RUNTIME_OFFSET offsetof(struct transparent_geometry_group, animation)
+#define GROUP_BYTES sizeof(struct transparent_geometry_group)
+#else
+#define GROUP_SEQUENCE_OFFSET 0x10
+#define GROUP_RUNTIME_OFFSET 0x6C
+#define GROUP_BYTES 0x70
+#endif
+
 int main(void)
 {
 	static real const colors[4][3] = { { 0.5f, 0.25f, 1.0f }, { 1, 0, 0 }, { 0, 1, 0 }, { 0.75f, 0.5f, 0.25f } };
 	static real const exponents[4] = { 0.5f, 0.75f, 2.0f, 0.125f };
 	void const *runtime[2];
-	struct transparent_geometry_group group;
+	union { void *align; byte bytes[GROUP_BYTES]; } group;
 	byte *plasma = shader_memory.bytes + sizeof(struct shader);
 	int index, pass;
 
@@ -100,12 +113,12 @@ int main(void)
 	for (pass = 0; pass < 3; pass++)
 	{
 		csmemset(&group, 0, sizeof(group));
-		group.shader_permutation_index = 5;
+		*(short *)(group.bytes + GROUP_SEQUENCE_OFFSET) = 5;
 		if (pass == 1)
-			*(void const **)((byte *)&group + offsetof(struct transparent_geometry_group, animation)) = runtime;
+			*(void const **)(group.bytes + GROUP_RUNTIME_OFFSET) = runtime;
 		rasterizer_debug_options.plasma_energy_enabled = pass < 2;
 		trace("== pass %d\n", pass);
-		rasterizer_plasma_energy_draw(&group);
+		rasterizer_plasma_energy_draw((struct transparent_geometry_group const *)group.bytes);
 	}
 	d3d8_log_end();
 	return 0;
