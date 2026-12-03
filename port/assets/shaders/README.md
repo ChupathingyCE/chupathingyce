@@ -55,7 +55,8 @@ s <vertex code> <flags> <packed mask> <pixel key number> <state> <stencil> <targ
   coverage alpha, 118 per-pixel lighting, 119 the alpha test's samples, 120
   point thresholds, 121 the Light effects, 122 an MCC map's bump
   attenuation, 123 display.hdr's glow (a draw brightened past white), 124
-  the high-res text's distance fields (texture 0 is their atlas). A
+  the high-res text's distance fields (texture 0 is their atlas), 125 an
+  OpenSauce map's model shader extensions (their parts' bits). A
   new field takes the next number, and a number is never used again, so
   an older list still reads: a slot a build doesn't know is skipped, and a
   field a list doesn't give is 0.

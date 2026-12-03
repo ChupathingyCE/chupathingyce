@@ -478,6 +478,9 @@ static struct vertex_shader_object *prep_key_here(const struct xgpu_program_key 
 #ifndef HALO_GL_ES
 	key->count_samples = 0;
 #endif
+	/* (an OpenSauce model shader's extensions: their own forms, made as
+	they are drawn, never ahead) */
+	key->opensauce_model = 0;
 	/* (as prepare_draw draws it here: the Light effects' form only of a
 	program they light while one of their settings is on, per-pixel
 	lighting only where it is on) */

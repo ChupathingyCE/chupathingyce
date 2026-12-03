@@ -158,6 +158,12 @@ struct nv2a_vertex_lighting
 	unsigned long normal_instruction, normal_register;
 	/* (with the point lights only) */
 	unsigned long position_instruction, position_register;
+	/* the world position the clip-space position is made from (the
+	product with the world-to-clip rows c[-96] to c[-93]), found in any
+	program: handed on too (as xWorldPosition) where world_wanted asks, for
+	OpenSauce's shader extensions (opensauce_shader_extensions.h) */
+	BOOL world_found, world_wanted;
+	unsigned long world_instruction, world_register;
 };
 
 /* finds them in a model lighting program, checking that it lights its

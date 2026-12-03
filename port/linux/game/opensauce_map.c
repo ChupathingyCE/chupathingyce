@@ -39,6 +39,7 @@ it is here.
 #include "opensauce_postprocess.h"
 #include "opensauce_transforms.h"
 #include "opensauce_bsp_sets.h"
+#include "opensauce_shader_extensions.h"
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "scenario/scenario.h"
@@ -329,6 +330,10 @@ void opensauce_map_tags_loaded(
 	/* (its BSPs' lightmap and sky sets: opensauce_bsp_sets.c) */
 	opensauce_bsp_sets_tags_loaded(tag_instances, tag_count, scenario_tag_index);
 #endif
+#ifdef OPENSAUCE_SHADER_EXTENSIONS
+	/* (its model shaders' extensions: opensauce_shader_extensions.c) */
+	opensauce_shader_extensions_tags_loaded(tag_instances, tag_count);
+#endif
 	/* (the scenario's first reference, its unused structure bsp's, is
 	OpenSauce's project_yellow: not in the scenario's schema, so checked
 	here) */
@@ -570,6 +575,9 @@ void opensauce_map_unloaded(
 #endif
 #ifdef OPENSAUCE_BSP_SETS
 		opensauce_bsp_sets_map_unloaded();
+#endif
+#ifdef OPENSAUCE_SHADER_EXTENSIONS
+		opensauce_shader_extensions_map_unloaded();
 #endif
 	}
 	opensauce_globals.active = FALSE;
