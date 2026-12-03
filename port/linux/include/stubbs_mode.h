@@ -51,4 +51,14 @@ boolean stubbs_mode_owns_data(void const *address, long size);
 rewritten where Halo's differs, before its schema check */
 void stubbs_mode_convert_structure_bsp(void *bsp_base, unsigned long size);
 
+/* Stubbs's scripted flee's panic types (ai_begin_flee and
+ai_begin_flee_with_cower_chance, source/ai/action_flee.c): past Halo's own,
+the first the retail game's number for it, the second ours for a flee told
+to cower (one that never looks for a place to run to) */
+enum
+{
+	STUBBS_PANIC_SCRIPTED = 19,
+	STUBBS_PANIC_SCRIPTED_COWER,
+};
+
 #endif
