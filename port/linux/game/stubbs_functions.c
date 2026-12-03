@@ -27,6 +27,7 @@ and return none, 0 or false.
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "cutscene/cinematics.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "effects/effects.h"
@@ -836,6 +837,63 @@ static boolean stubbs_function_spawn(
 	return TRUE;
 }
 
+/* ---------- the scripts' titles
+
+(cinematic_clear_title <title>): a10's opening film countdown sets a title a
+tick and clears it before the next. As in the retail game, the first queued
+title of that name ends: one with a fade out starts fading out now (its time
+moved on to the end of its fade in and up time, and a tick), one without
+leaves the screen at once. */
+
+static boolean stubbs_function_title(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	short slot;
+
+	if (_stricmp(name, "cinematic_clear_title"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	for (slot = 0; cinematic_globals && arguments[0] != NONE && slot < (short)(sizeof(cinematic_globals->queued_titles) / sizeof(*cinematic_globals->queued_titles)); slot++)
+	{
+		struct cinematic_title *queued = &cinematic_globals->queued_titles[slot];
+		struct scenario *scenario = global_scenario_get();
+
+		if (queued->title_index != (short)arguments[0])
+			continue;
+		if (scenario && VALID_INDEX(queued->title_index, scenario->cutscene_chapter_titles.count))
+		{
+			/* (a title's fade in, up and fade out times: cinematics.c's
+			scenario_cutscene_title, 0x60 bytes) */
+			unsigned char const *title = (unsigned char const *)tag_block_get_element_with_size(
+				&scenario->cutscene_chapter_titles, queued->title_index, 0x60);
+			real fade_in_time, up_time, fade_out_time;
+
+			memcpy(&fade_in_time, title + 0x44, sizeof(real));
+			memcpy(&up_time, title + 0x48, sizeof(real));
+			memcpy(&fade_out_time, title + 0x4C, sizeof(real));
+			if (fade_out_time != 0.f)
+			{
+				real end = fade_in_time + up_time + 1.f;
+
+				if ((real)queued->time < end)
+					queued->time = (short)end;
+				break;
+			}
+		}
+		queued->title_index = NONE;
+		queued->time = NONE;
+		break;
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -1042,6 +1100,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_push(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_spawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_title(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{
