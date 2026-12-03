@@ -42,8 +42,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "tools/tests/render_device/calltrace"
 BACKEND = "source/rasterizer/render_device_d3d8.h"
-# (the C library the stand-ins use: never stubbed)
+# (the C library the stand-ins use, and the exact IEEE functions the game
+# takes from it as they are (port/include/halo_math.h), which some targets
+# inline and others call (floor on 32-bit x86): never stubbed)
 LIBRARY = {"memset", "memcpy", "memmove", "exit", "printf", "vprintf", "fflush", "mmap", "pow",
+           "floor", "ceil", "fabs", "sqrt", "fmod", "floorf", "ceilf", "fabsf", "sqrtf", "fmodf",
            "__stack_chk_fail", "__stack_chk_guard", "__stack_chk_fail_local", "trace", "trace_map", "trace_pow",
            "trace_cos", "trace_sin"}
 
