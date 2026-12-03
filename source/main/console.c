@@ -64,6 +64,7 @@ symbols in this file:
 #include "math/real_math.h"
 #include "lua_scripting.h"
 #include "spv3_mode.h" /* port: SPV3's initc.txt (port/linux/game/spv3_mode.c) */
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
 #ifdef HALO_GAME_BROWSER
 /* port: connect (port/linux/game/direct_join.c) */
 void direct_join_console(char const *arguments);
@@ -546,6 +547,39 @@ static boolean console_process_command(
 			terminal_echo_command(arguments[strspn(arguments, " \t")] ? "connect ..." : "connect");
 			direct_join_console(arguments);
 			csmemset(arguments, 0, sizeof(arguments));
+			return TRUE;
+		}
+	}
+#endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+	/* port: ce_connect <address>[:port] and ce_disconnect, a Halo Custom
+	Edition 1.0.10 server's game (port/linux/game/ce_session.c): only with
+	network.ce_servers on */
+	{
+		char const *trimmed = command;
+
+		while (*trimmed == ' ' || *trimmed == '(')
+			trimmed++;
+		if (!strncmp(trimmed, "ce_connect", 10) && (trimmed[10] == ' ' || trimmed[10] == '\t' || !trimmed[10]))
+		{
+			char arguments[300];
+			long length;
+
+			csstrncpy(arguments, trimmed + 10, sizeof(arguments) - 1);
+			arguments[sizeof(arguments) - 1] = 0;
+			for (length = (long)strlen(arguments); length > 0 &&
+				(arguments[length - 1] == ')' || arguments[length - 1] == ' '); length--)
+			{
+				arguments[length - 1] = 0;
+			}
+			terminal_echo_command("ce_connect ...");
+			ce_session_console(arguments);
+			return TRUE;
+		}
+		if (!strncmp(trimmed, "ce_disconnect", 13) && (trimmed[13] == ' ' || trimmed[13] == ')' || !trimmed[13]))
+		{
+			terminal_echo_command("ce_disconnect");
+			ce_session_leave();
 			return TRUE;
 		}
 	}

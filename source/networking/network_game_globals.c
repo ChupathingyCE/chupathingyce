@@ -111,6 +111,7 @@ symbols in this file:
 #include "network_game_manager.h"
 #include "network_game_globals.h"
 #include "network_server_manager_internal.h"
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
 #ifdef HALO_64BIT
 #include "cseries/cseries_windows.h"
 #endif
@@ -391,7 +392,12 @@ struct network_game *network_game_get_game(
 	if (global_network_game_client)
 		return network_game_client_get_game(global_network_game_client);
 
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+	/* port: a Custom Edition server's game, as ours (ce_session.c) */
+	return ce_session_game();
+#else
 	return NULL;
+#endif
 }
 
 boolean network_game_player_is_local(
