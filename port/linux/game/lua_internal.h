@@ -201,6 +201,8 @@ void lua_chimera_api_precamera(float position[3], float *field_of_view, float fo
 /* every script's timers whose time has come are called (Chimera checks
 them at each tick and each frame) */
 void lua_chimera_api_timers(void);
+/* a map's game ends: what its sandboxed scripts changed for it put back */
+void lua_chimera_api_map_unload(void);
 /* the loaded scripts (lua_scripting.c) */
 extern struct lua_script lua_scripts[LUA_MAXIMUM_SCRIPTS];
 

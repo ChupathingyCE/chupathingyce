@@ -40,8 +40,11 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "hs/hs.h"
+#include "interface/ui_widget.h"
+#include "interface/ui_widget_definitions.h"
 #include "interface/hud_messaging.h"
 #include "main/console.h"
+#include "main/main.h"
 #include "memory/data.h"
 #include "objects/objects.h"
 
@@ -73,6 +76,18 @@ fast timer thousands, which are let go */
 #define LUA_MAXIMUM_TIMER_CALLS 100
 /* Chimera's timers' arguments as they were before its API 2.03: text */
 #define LUA_TIMER_TYPED_ARGUMENTS_VERSION 2.03
+
+/* a tag's path at most, and Halo PC's tag index's instance: its group and
+its path's address */
+#define LUA_TAG_PATH_LENGTH 256
+#define LUA_TAG_INSTANCE_GROUP_OFFSET 0x0
+#define LUA_TAG_INSTANCE_NAME_OFFSET 0x10
+/* a sandboxed script's (a map's own) wait between two load_ui_widget calls
+that open a widget (ticks), and the widgets it may not open: the
+stock menus (the main menu, pause, settings, controls, quitting are all
+under ui\shell\) */
+#define LUA_SANDBOX_WIDGET_INTERVAL_TICKS (2 * TICKS_PER_SECOND)
+#define LUA_SANDBOX_WIDGET_REFUSED_PREFIX "ui\\shell\\"
 
 /* the largest file read_file reads, and the most a script's data folder
 holds (write_file) */
@@ -352,6 +367,189 @@ static int lua_console_is_open(
 {
 	lua_pushboolean(state, console_is_active());
 	return 1;
+}
+
+/* each script's last widget opened (a game tick), for a sandboxed script's
+wait between two */
+static long lua_load_ui_widget_ticks[LUA_MAXIMUM_SCRIPTS];
+
+/* whether this script may open the widget now: a sandboxed script (a map's
+own) never opens a stock menu, nor any while a menu is open for that
+player, nor two within LUA_SANDBOX_WIDGET_INTERVAL_TICKS. Global scripts
+may, as under Chimera */
+static boolean lua_load_ui_widget_allowed(
+	lua_State *state,
+	char const *path,
+	short local_player_index)
+{
+	struct lua_script *script = lua_script_from_state(state);
+	long slot = (long)(script - lua_scripts);
+	char const *reason = NULL;
+	long now = game_time_initialized() ? game_time_get() : 0;
+
+	if (!script->sandbox)
+		return TRUE;
+	if (!_strnicmp(path, LUA_SANDBOX_WIDGET_REFUSED_PREFIX, strlen(LUA_SANDBOX_WIDGET_REFUSED_PREFIX)))
+		reason = "a stock menu";
+	else if (ui_widgets_active_for_local_player(local_player_index))
+		reason = "a menu already open";
+	else if (slot >= 0 && slot < LUA_MAXIMUM_SCRIPTS && lua_load_ui_widget_ticks[slot] &&
+		now >= lua_load_ui_widget_ticks[slot] && now - lua_load_ui_widget_ticks[slot] < LUA_SANDBOX_WIDGET_INTERVAL_TICKS)
+	{
+		reason = "too soon after the last";
+	}
+	if (reason)
+	{
+		char key[96];
+
+		snprintf(key, sizeof(key), "sandbox load_ui_widget %s", reason);
+		lua_log_once(key, "%s: load_ui_widget refused for a map's script: %s", script->name, reason);
+		return FALSE;
+	}
+	if (slot >= 0 && slot < LUA_MAXIMUM_SCRIPTS)
+		lua_load_ui_widget_ticks[slot] = now ? now : 1;
+	return TRUE;
+}
+
+/* load_ui_widget(path or tag id): the menu widget opened, as Chimera's
+(menu.cpp: its load_ui_widget, the game's function found by Sledmine) opens
+it, for the first local player; TRUE when the map has that widget and it
+opened.
+Chimera's lua_game.cpp, by JerryBrick */
+static int lua_load_ui_widget(
+	lua_State *state)
+{
+	char path[LUA_TAG_PATH_LENGTH];
+	boolean loaded = FALSE;
+	short local_player_index;
+
+	if (lua_gettop(state) != 1)
+		return lua_wrong_arguments(state, "load_ui_widget");
+	path[0] = 0;
+	if (lua_type(state, 1) == LUA_TNUMBER)
+	{
+		/* (a tag id: its path, from the tag index as Halo PC has it) */
+		unsigned int instance = twiddlings_tag_instance_address((long)(unsigned int)lua_tointeger(state, 1));
+		unsigned int group = 0, name = 0;
+
+		if (instance && twiddlings_read(instance + LUA_TAG_INSTANCE_GROUP_OFFSET, &group, sizeof(group)) &&
+			group == UI_WIDGET_DEFINITION_TAG &&
+			twiddlings_read(instance + LUA_TAG_INSTANCE_NAME_OFFSET, &name, sizeof(name)))
+		{
+			twiddlings_read_string(name, path, sizeof(path));
+		}
+	}
+	else if (lua_type(state, 1) == LUA_TSTRING)
+	{
+		snprintf(path, sizeof(path), "%s", lua_tostring(state, 1));
+	}
+	else
+	{
+		return luaL_error(state, "invalid argument %d in %s", 1, "load_ui_widget");
+	}
+	local_player_index = local_player_get_next(NONE);
+	if (path[0] && local_player_index != NONE && tag_loaded(UI_WIDGET_DEFINITION_TAG, path) != NONE &&
+		lua_load_ui_widget_allowed(state, path, local_player_index))
+	{
+		loaded = ui_widget_load_by_name_or_tag(path, NONE, NULL, local_player_index, NONE, NONE, NONE) != NULL;
+	}
+	lua_pushboolean(state, loaded);
+	return 1;
+}
+
+/* create_font_override(font tag, family, size, weight, shadow x, shadow y,
+offset x, offset y): Chimera draws the font's text with a system font
+instead (draw_text.cpp's override_custom_font). The game draws only fonts
+from tags, so the map's own font stays, said once. Chimera's lua_game.cpp,
+by Snowy Mouse */
+static int lua_create_font_override(
+	lua_State *state)
+{
+	char key[96];
+
+	if (lua_gettop(state) != 8)
+		return lua_wrong_arguments(state, "create_font_override");
+	snprintf(key, sizeof(key), "create_font_override %s", luaL_checkstring(state, 2));
+	lua_log_once(key, "%s: create_font_override: the font tag's own font is drawn, not the system font %s",
+		lua_script_from_state(state)->name, lua_tostring(state, 2));
+	return 0;
+}
+
+/* the frame rate counter as it was before a sandboxed script (a map's own)
+changed it, put back when the map ends */
+static boolean lua_framerate_changed_by_sandbox;
+static boolean lua_framerate_before_sandbox;
+
+/* the commands execute_chimera_command takes, as Chimera's list has them
+(lua_game.cpp): a command starts with one of these */
+static char const *const lua_chimera_commands[] =
+{
+	"chimera_show_fps",
+	"chimera_block_zoom_blur",
+	"chimera_devmode",
+	"chimera_budget",
+	"chimera_af",
+	"chimera_block_hold_f1",
+	"chimera_fov",
+	"chimera_mouse_sensitivity",
+};
+
+/* execute_chimera_command(command, save) (lua_game.cpp, by Sledmine): one
+of Chimera's commands. The game does the ones it has itself, for this run
+only (save is not kept: the player's settings are theirs); the others are
+refused, said once */
+static int lua_execute_chimera_command(
+	lua_State *state)
+{
+	char const *command;
+	char const *argument;
+	boolean whole_name;
+	short index;
+	char key[96];
+
+	if (lua_gettop(state) != 2)
+		return lua_wrong_arguments(state, "execute_chimera_command");
+	command = luaL_checkstring(state, 1);
+	for (index = 0; index < (short)NUMBEROF(lua_chimera_commands); index++)
+	{
+		if (!strncmp(command, lua_chimera_commands[index], strlen(lua_chimera_commands[index])))
+			break;
+	}
+	/* (the command is not repeated: a script's text is never logged as it
+	is) */
+	if (index == (short)NUMBEROF(lua_chimera_commands))
+		return luaL_error(state, "execute_chimera_command: that command cannot be executed from a script");
+	argument = command + strlen(lua_chimera_commands[index]);
+	whole_name = !*argument || *argument == ' ';
+	while (*argument == ' ')
+		argument++;
+	/* chimera_show_fps [true|false]: the game's own frame rate counter */
+	if (whole_name && !strcmp(lua_chimera_commands[index], "chimera_show_fps"))
+	{
+		boolean shown = display_framerate;
+
+		if (!strcmp(argument, "true") || !strcmp(argument, "1") || !strcmp(argument, "on"))
+			shown = TRUE;
+		else if (!strcmp(argument, "false") || !strcmp(argument, "0") || !strcmp(argument, "off"))
+			shown = FALSE;
+		if (shown != display_framerate)
+		{
+			/* (a map's script's change lasts its map: lua_chimera_api_map_unload) */
+			if (lua_script_from_state(state)->sandbox && !lua_framerate_changed_by_sandbox)
+			{
+				lua_framerate_changed_by_sandbox = TRUE;
+				lua_framerate_before_sandbox = display_framerate;
+			}
+			display_framerate = shown;
+			lua_log("%s: execute_chimera_command: chimera_show_fps %s (the frame rate counter, for this run)",
+				lua_script_from_state(state)->name, shown ? "on" : "off");
+		}
+		return 0;
+	}
+	snprintf(key, sizeof(key), "execute_chimera_command %s", lua_chimera_commands[index]);
+	lua_log_once(key, "%s: execute_chimera_command: %s refused: the game has no such setting for scripts",
+		lua_script_from_state(state)->name, lua_chimera_commands[index]);
+	return 0;
 }
 
 /* execute_script(expression): one of the game's script functions or
@@ -1563,6 +1761,17 @@ static int lua_file_exists(
 
 /* ---------- public code */
 
+/* a map's game ends: what its sandboxed scripts changed for it is put back */
+void lua_chimera_api_map_unload(
+	void)
+{
+	if (lua_framerate_changed_by_sandbox)
+	{
+		display_framerate = lua_framerate_before_sandbox;
+		lua_framerate_changed_by_sandbox = FALSE;
+	}
+}
+
 void lua_chimera_api_register(
 	lua_State *state)
 {
@@ -1590,6 +1799,9 @@ void lua_chimera_api_register(
 	lua_register(state, "set_global", lua_set_global);
 	lua_register(state, "set_timer", lua_set_timer);
 	lua_register(state, "stop_timer", lua_stop_timer);
+	lua_register(state, "load_ui_widget", lua_load_ui_widget);
+	lua_register(state, "create_font_override", lua_create_font_override);
+	lua_register(state, "execute_chimera_command", lua_execute_chimera_command);
 	lua_register(state, "create_directory", lua_create_directory);
 	lua_register(state, "remove_directory", lua_remove_directory);
 	lua_register(state, "list_directory", lua_list_directory);
