@@ -669,6 +669,15 @@ def test_join_between_games_holds_up():
     transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
     assert "MESSAGE_GAME_IS_ENDING_HOLDUP = 7," in transport
     assert "{ MESSAGE_VERSION, 0, 0, 0, 0, MESSAGE_GAME_IS_ENDING_HOLDUP }" in transport
+    # (a connection between games is told so in place of the challenge, and
+    # closed 6.6 seconds later: our capture of Custom Edition's own server,
+    # idle after its game: accept, message 7, close at 6.7 s)
+    start = transport.index("static void client_response(struct peer *peer")
+    respond = transport[start:transport.index("\n}\n", start)]
+    assert respond.index("if (transport.hold_up)") < respond.index("ce_message_new_client_challenge(")
+    assert "HOLD_UP_MILLISECONDS = 6600," in transport
+    assert "ce_transport_set_hold_up(status.state != _dedicated_state_in_game && " \
+        "status.state != _dedicated_state_lobby);" in source
 
 
 def test_lone_player_starts_a_team_game():

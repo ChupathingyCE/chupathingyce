@@ -2623,6 +2623,9 @@ void server_ce_update(
 		}
 	}
 	dedicated_server_get_status(&status);
+	/* (between games a client that connects is told to hold up, as Custom
+	Edition's own server tells it) */
+	ce_transport_set_hold_up(status.state != _dedicated_state_in_game && status.state != _dedicated_state_lobby);
 	/* (a new game: its objects' wire numbers start over) */
 	if (status.state != _dedicated_state_in_game)
 		ce.between_games = TRUE;

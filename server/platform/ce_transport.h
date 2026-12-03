@@ -92,6 +92,11 @@ void ce_transport_set_game(const char *name, const char *map, int maximum_player
 /* 1: the game answers each join (ce_transport_accept or
 ce_transport_refuse); 0: each is refused at once */
 void ce_transport_set_accept(int accept);
+/* 1 between games (a game's end showing, the next map loading): a client
+that connects is told "the game is ending, hold up" in place of the join's
+challenge, and closed 6.6 seconds later, as Custom Edition's own server
+does; 0 (the default) in a game or its lobby */
+void ce_transport_set_hold_up(int hold_up);
 /* a packet from address (a struct sockaddr_in): 1 when it is Custom
 Edition's join wire (handled), else 0 (the listing's to answer) */
 int ce_transport_packet(const unsigned char *packet, int length, const void *address, unsigned int now_milliseconds);
