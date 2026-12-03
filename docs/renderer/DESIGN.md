@@ -394,14 +394,45 @@ What would move out of main later, once each console's backend exists
 
 ## Migration
 
-### The Direct3D 8 front end, meanwhile
+### The Direct3D 8 front end, meanwhile: the transitional backend
 
-Until every calling file has moved, `d3d8_gl.c` stays the Direct3D 8 front
-end the unmoved files call. Its device state is lowered at each draw into
-`rd_` calls on the bgfx backend, just as `d3d8_bgfx.inl` reads it today. So
-moved and unmoved files draw through the same backend in the same frame.
-Lowering the D3D8 front end onto `rd_` is the first refactor (step 4b), with
-no file moved yet.
+Until `rasterizer_xbox.c` moves (group 7), every calling file shares one
+device with the files not yet moved: a moved file sets some of a draw's
+state, and `rasterizer_xbox.c`'s helpers set the rest (the blend function,
+the textures, the vertex and pixel shaders). So the files move in two
+stages.
+
+1. **Now: the transitional backend.** A moved file includes
+   `source/rasterizer/render_device_d3d8.h` instead of `render_device.h`.
+   It's a backend header (every call static inline) that makes each `rd_`
+   call as the game's own Direct3D 8 calls.
+   - On the original Xbox those are the Xbox's Direct3D 8: the same calls
+     the file made before, at no cost, and no memory but a 4 KB frame
+     memory ring per moved file.
+   - Everywhere else they go to the Direct3D 8 front end (`d3d8_gl.c`)
+     and the backend under it (bgfx, OpenGL, a console's), as the unmoved
+     files' do. No console repository changes for a move.
+   - A draw from frame memory is replayed as the game's immediate mode
+     (Begin, SetVertexData, End).
+   - A call with no Direct3D 8 form yet (targets, passes, programs,
+     buffers, textures, queries) logs an error and does nothing. Each gets
+     one when the first file that needs it moves.
+
+   Where an `rd_` setter covers more state than the file set, the file
+   passes what the game leaves there at that point. It's measured on a10,
+   b30 and d40, and the gate proves it: the `rd_` hash and the draw hash
+   stay the same. Where that value differs from draw to draw, the interface
+   gets a narrower setter in a minor version (1.1: `rd_set_sampler_parts`,
+   for a stage's w addressing under the text). Each such case is noted in
+   the moved file.
+2. **Later: native backends.** Once `rasterizer_xbox.c` has moved, the
+   bgfx backend implements `rd_` itself and the Direct3D 8 front end is
+   turned around onto it, for the frozen OpenGL fallback only. Each
+   console's backend follows in its own repository.
+
+The gate for each move: the `rd_` hash before and after identical on a10,
+b30 and d40 (the screens that draw the moved file's draws among them), and
+the draw hash too, on the ticks where two runs of the unmoved build agree.
 
 The 31 files that call Direct3D 8, in the order they move. Leaf passes go
 first so the pattern gets proved, the dynamic geometry next, then the
@@ -438,9 +469,9 @@ OpenGL fallback needs them.
 | 2 | Dynamic geometry streams per frame: the vertex cache keeps a range from its second draw on (the same frame counts; the shader prep pass keeps at the first), never keeps the game's dynamic buffers, converts rewritten ranges in place, and caps its count | #2322, part of #1367 |
 | 3 | Pipelines made at the loading screen from a shipped list per map family (shader keys with their state), and the shader prep pass's repeats skipped | the first-run hitches in #1367 |
 | 4a | `render_device.h` and its contract test (nothing calls it yet) | |
-| 4b | The bgfx backend under the Direct3D 8 front end: each draw becomes an `rd_` draw record, and the `rd_` draw hash is taken from it (no file moved) | |
-| 4c... | One calling file per pull request, in the order above | |
-| later | Native vertex layouts (no 256-byte staging), console backends, OpenGL retired | #1803, #1805 |
+| 4b | Each draw the Direct3D 8 front end hands bgfx lowered to what `render_device.h` describes, and the `rd_` draw hash taken from it (no file moved) | |
+| 4c... | One calling file per pull request, in the order above, through the transitional backend (`render_device_d3d8.h`) | |
+| later | Native backends (bgfx's `rd_`, the front end turned around onto it), native vertex layouts (no 256-byte staging), console backends, OpenGL retired | #1803, #1805 |
 
 Steps 2 and 3 stay below the Direct3D 8 line. They change no game file
 and no other platform.
@@ -467,7 +498,9 @@ and no other platform.
 ## Open questions
 
 - JackT's software renderer: does a per-pass shader key suit it, or does
-  it sit at `rasterizer.h` instead? Ask before step 4c moves the first file.
+  it sit at `rasterizer.h` instead? Still to be asked. The files move
+  without waiting for it: a per-pass key it needs can come in a minor
+  version.
 - The Switch's record layout: it's thelinkin3000's renderer, so he decides
   whether `host_dk.c` adopts the shared record.
 - The 360's GPU-side stall (53-75 ms late in the hangar) has to be profiled

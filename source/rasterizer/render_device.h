@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 0
+#define RD_INTERFACE_MINOR 1
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -752,6 +752,44 @@ struct rd_sampler
 	uint32_t top_level;
 };
 
+/* a sampler's addressing (the Xbox's D3DTADDRESS) and filters (its
+D3DTEXTUREFILTERTYPE) */
+enum
+{
+	_rd_address_wrap = 1,
+	_rd_address_mirror = 2,
+	_rd_address_clamp = 3,
+	_rd_address_border = 4,
+	_rd_address_clamp_to_edge = 5
+};
+
+enum
+{
+	_rd_filter_none = 0,
+	_rd_filter_point = 1,
+	_rd_filter_linear = 2,
+	_rd_filter_anisotropic = 3,
+	_rd_filter_quincunx = 4,
+	_rd_filter_gaussian_cubic = 5
+};
+
+/* the parts of a sampler rd_set_sampler_parts sets (1.1) */
+enum
+{
+	_rd_sampler_texture_bit = 1 << 0,
+	_rd_sampler_address_u_bit = 1 << 1,
+	_rd_sampler_address_v_bit = 1 << 2,
+	_rd_sampler_address_w_bit = 1 << 3,
+	_rd_sampler_magnify_bit = 1 << 4,
+	_rd_sampler_minify_bit = 1 << 5,
+	_rd_sampler_mip_bit = 1 << 6,
+	_rd_sampler_anisotropy_bit = 1 << 7,
+	_rd_sampler_border_bit = 1 << 8,
+	_rd_sampler_lod_bias_bit = 1 << 9,
+	_rd_sampler_top_level_bit = 1 << 10,
+	_rd_sampler_all = 0x7ff
+};
+
 /* a stage's other state, which the pixel shader reads: the Xbox's texture
 stage states (D3DTSS_ALPHAKILL, COLORKEYOP, COLORKEYCOLOR, COLORSIGN,
 TEXCOORDINDEX, BUMPENVMAT00 to 11, BUMPENVLSCALE, BUMPENVLOFFSET). The first
@@ -1049,6 +1087,14 @@ RD_API int rd_timer_result(uint32_t slot, uint32_t *microseconds);
 PIX); nothing elsewhere */
 RD_API void rd_marker_push(const char *name);
 RD_API void rd_marker_pop(void);
+
+#if RD_BACKEND_MINOR >= 1
+/* (1.1) only the parts of a stage's sampler named (_rd_sampler_*_bit), the
+others as they were: for a calling file that sets some of a sampler while
+the game's files not yet moved set the rest, where what they leave there
+differs from draw to draw (a stage's w addressing under the text) */
+RD_API void rd_set_sampler_parts(uint32_t stage, uint32_t parts, const struct rd_sampler *sampler);
+#endif
 
 /* (a later minor version's calls go here, each inside
 #if RD_BACKEND_MINOR >= its minor) */

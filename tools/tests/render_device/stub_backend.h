@@ -392,4 +392,11 @@ RD_API void rd_marker_pop(void)
 {
 }
 
+#if RD_BACKEND_MINOR >= 1
+RD_API void rd_set_sampler_parts(uint32_t stage, uint32_t parts, const struct rd_sampler *sampler)
+{
+	(void)stage; (void)parts; (void)sampler;
+}
+#endif
+
 #endif

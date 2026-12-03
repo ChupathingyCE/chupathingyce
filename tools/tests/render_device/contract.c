@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 0, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 1, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -354,6 +354,29 @@ RD_VALUE(_rd_pipeline_two_sided_stencil_bit, 1 << 4);
 RD_VALUE(_rd_pipeline_wireframe_bit, 1 << 5);
 RD_VALUE(_rd_pipeline_alpha_to_coverage_bit, 1 << 6);
 RD_VALUE(_rd_pipeline_depth_bias_bit, 1 << 7);
+RD_VALUE(_rd_address_wrap, 1);
+RD_VALUE(_rd_address_mirror, 2);
+RD_VALUE(_rd_address_clamp, 3);
+RD_VALUE(_rd_address_border, 4);
+RD_VALUE(_rd_address_clamp_to_edge, 5);
+RD_VALUE(_rd_filter_none, 0);
+RD_VALUE(_rd_filter_point, 1);
+RD_VALUE(_rd_filter_linear, 2);
+RD_VALUE(_rd_filter_anisotropic, 3);
+RD_VALUE(_rd_filter_quincunx, 4);
+RD_VALUE(_rd_filter_gaussian_cubic, 5);
+RD_VALUE(_rd_sampler_texture_bit, 1 << 0);
+RD_VALUE(_rd_sampler_address_u_bit, 1 << 1);
+RD_VALUE(_rd_sampler_address_v_bit, 1 << 2);
+RD_VALUE(_rd_sampler_address_w_bit, 1 << 3);
+RD_VALUE(_rd_sampler_magnify_bit, 1 << 4);
+RD_VALUE(_rd_sampler_minify_bit, 1 << 5);
+RD_VALUE(_rd_sampler_mip_bit, 1 << 6);
+RD_VALUE(_rd_sampler_anisotropy_bit, 1 << 7);
+RD_VALUE(_rd_sampler_border_bit, 1 << 8);
+RD_VALUE(_rd_sampler_lod_bias_bit, 1 << 9);
+RD_VALUE(_rd_sampler_top_level_bit, 1 << 10);
+RD_VALUE(_rd_sampler_all, 0x7ff);
 RD_VALUE(_rd_command_pass_begin, 0);
 RD_VALUE(_rd_command_pass_end, 1);
 RD_VALUE(_rd_command_clear, 2);
@@ -373,7 +396,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 0);
+RD_VALUE(RD_INTERFACE_MINOR, 1);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
@@ -496,6 +519,9 @@ void rd_contract_calls(void)
 	rd_set_final_constants(0, 0);
 	sampler.texture = texture;
 	rd_set_sampler(0, &sampler);
+#if RD_BACKEND_MINOR >= 1
+	rd_set_sampler_parts(0, _rd_sampler_address_u_bit | _rd_sampler_minify_bit, &sampler);
+#endif
 	rd_set_constants(-96, vector, 1);
 	rd_set_vertex_attribute(3, vector);
 	rd_set_streams(&stream, 1);

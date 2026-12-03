@@ -86,6 +86,7 @@
 	rd_set_final_constants(0, 0);
 	sampler.texture = texture;
 	rd_set_sampler(0, &sampler);
+	rd_set_sampler_parts(0, _rd_sampler_address_u_bit | _rd_sampler_minify_bit, &sampler);
 	rd_set_constants(-96, vector, 1);
 	rd_set_vertex_attribute(3, vector);
 	rd_set_streams(&stream, 1);

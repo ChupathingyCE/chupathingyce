@@ -14,9 +14,25 @@ T = R / "tools/tests/render_device"
 hdr = H.read_text()
 
 # ---------- stub
-decls = re.findall(r'^RD_API ([^;]+?)\s*;', hdr, re.S | re.M)
+minor = int(re.search(r'#define RD_INTERFACE_MINOR (\d+)', hdr).group(1))
+# (each call with the minor version that added it: a later minor version's
+# calls are declared inside "#if RD_BACKEND_MINOR >= n")
+decls = []
+gate = 0
+for line in hdr.split('\n'):
+    m = re.match(r'#if RD_BACKEND_MINOR >= (\d+)$', line)
+    if m:
+        gate = int(m.group(1))
+    elif line.startswith('#endif'):
+        gate = 0
+    elif line.startswith('RD_API '):
+        decls.append([line[len('RD_API '):], gate])
+    elif decls and not decls[-1][0].rstrip().endswith(';'):
+        decls[-1][0] += ' ' + line.strip()
+decls = [(d.rstrip().rstrip(';'), g) for d, g in decls]
+gates = {}
 out = []
-for d in decls:
+for d, g in decls:
     d = ' '.join(d.split())
     m = re.match(r'(.+?)\b(rd_[a-z_]+)\((.*)\)$', d)
     ret, name, args = m.group(1).strip(), m.group(2), m.group(3)
@@ -31,6 +47,9 @@ for d in decls:
         line = f'RD_API int {name}({args})\n{{\n\t{body}\n\treturn 0;\n}}'
     else:
         line = f'RD_API void {name}({args})\n{{\n' + (f'\t{body}\n' if body else '') + '}'
+    if g:
+        line = f'#if RD_BACKEND_MINOR >= {g}\n{line}\n#endif'
+        gates[name] = g
     out.append(line)
 (T / "stub_backend.h").write_text('''/*
 STUB_BACKEND.H
@@ -114,6 +133,10 @@ defs = re.findall(r'^#define (RD_[A-Z_]+) (\S+)', hdr, re.M)
 defpins = '\n'.join(f'RD_VALUE({n}, {v});' for n, v in defs if n not in ('RD_API', 'RD_SIZE', 'RD_BACKEND_MINOR') and not v.startswith('('))
 
 calls = (T / 'calls.inc').read_text()
+# (a later minor version's calls only where the backend has them)
+calls = '\n'.join(f'#if RD_BACKEND_MINOR >= {gates[m.group(1)]}\n{line}\n#endif'
+                  if (m := re.match(r'\s*(rd_[a-z_]+)\(', line)) and m.group(1) in gates else line
+                  for line in calls.split('\n'))
 (T / 'contract.c').write_text(f'''/*
 CONTRACT.C
 
@@ -148,7 +171,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 0, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == {minor}, "the minor version this contract is for");
 
 /* ---------- layouts */
 
