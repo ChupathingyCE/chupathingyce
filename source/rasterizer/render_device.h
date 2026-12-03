@@ -641,6 +641,8 @@ struct rd_pipeline_key
 	/* color, then alpha: rd_blend_code, rd_blend_operation_code; lines'
 	width in pixels */
 	uint8_t blend_source, blend_destination, blend_operation, line_width;
+	/* front_face: the winding of a front face, in rd_cull_code's codes (1
+	clockwise, 2 counterclockwise) */
 	uint8_t alpha_source, alpha_destination, alpha_operation, front_face;
 	/* rd_compare_code */
 	uint8_t depth_compare, stencil_compare, stencil_read_mask, stencil_write_mask;
