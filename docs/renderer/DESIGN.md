@@ -467,6 +467,10 @@ stages.
      one fails on a native backend instead of reading garbage. A value
      a register no stream feeds can be given in a vertex format (1.8), as
      the game's SetVertexData4ub, 4f, 2s and Color give it.
+   - A word of the pixel shader written over the one the game's helper set
+     (`rd_set_pixel_word`: the models' combiner words, constants and fog
+     colors between draws) is the Xbox's pixel shader render state of that
+     number, written as the file wrote it.
 
    A moved file writes exactly the states it wrote before, no more. Where
    an `rd_` setter covers more state than the file set, it uses that

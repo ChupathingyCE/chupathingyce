@@ -55,6 +55,7 @@ Included before render_device.h, and before anything that includes it.
 #include "cseries/xbox_address.h"
 
 _Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 9, "render_device.h changed: see its history");
+_Static_assert(D3DRS_PSALPHAINPUTS0 == 0 && D3DRS_PS_MAX == RD_PIXEL_WORDS, "the pixel words are the pixel shader render states");
 _Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
 	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
 	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
@@ -589,10 +590,15 @@ RD_API void rd_set_pixel_program(rd_pixel_program program)
 	rd_d3d8_unsupported("rd_set_pixel_program");
 }
 
+/* A word is the Xbox's pixel shader render state of its number (D3DRS_PS*,
+D3DPIXELSHADERDEF's order), written as the game wrote it over the pixel
+shader it set */
 RD_API void rd_set_pixel_word(uint32_t word, uint32_t value)
 {
-	(void)word; (void)value;
-	rd_d3d8_unsupported("rd_set_pixel_word");
+	if (word < RD_PIXEL_WORDS)
+		rd_d3d8_state((D3DRENDERSTATETYPE)(D3DRS_PSALPHAINPUTS0 + word), value);
+	else
+		rd_d3d8_unsupported("rd_set_pixel_word (past the pixel shader's words)");
 }
 
 RD_API void rd_set_layout(rd_layout layout)
