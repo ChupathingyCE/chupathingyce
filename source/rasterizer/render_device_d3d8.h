@@ -593,10 +593,12 @@ RD_API void rd_set_pixel_program(rd_pixel_program program)
 
 /* A word is the Xbox's pixel shader render state of its number (D3DRS_PS*,
 D3DPIXELSHADERDEF's order), written as the game wrote it over the pixel
-shader it set */
+shader it set; the texture modes' is D3DRS_PSTEXTUREMODES */
 RD_API void rd_set_pixel_word(uint32_t word, uint32_t value)
 {
-	if (word < RD_PIXEL_WORDS)
+	if (word == RD_PIXEL_WORD_TEXTURE_MODES)
+		rd_d3d8_state(D3DRS_PSTEXTUREMODES, value);
+	else if (word < RD_PIXEL_WORDS)
 		rd_d3d8_state((D3DRENDERSTATETYPE)(D3DRS_PSALPHAINPUTS0 + word), value);
 	else
 		rd_d3d8_unsupported("rd_set_pixel_word (past the pixel shader's words)");
