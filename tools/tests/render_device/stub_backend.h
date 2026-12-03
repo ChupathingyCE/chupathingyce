@@ -466,4 +466,11 @@ RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use)
 }
 #endif
 
+#if RD_BACKEND_MINOR >= 6
+RD_API void rd_set_z_bias(uint32_t bias)
+{
+	(void)bias;
+}
+#endif
+
 #endif

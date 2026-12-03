@@ -22,7 +22,8 @@ render states at the end.
 --self-test proves the gate fails when it should: each of a few one-line
 changes to a moved file or to the backend (a state written to the wrong
 slot, an unlock dropped, a lock flag changed, a field written wrong, the
-lock operation reset early) must give a trace that differs.
+lock operation not set, a held color written at every vertex) must give a
+trace that differs.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
 build/linux or build/linux64; the first there is, or --build). The traces
@@ -70,6 +71,9 @@ MUTATIONS = [
     ("rasterizer_xbox_hardware_geometry", "source/rasterizer/xbox/rasterizer_xbox_hardware_geometry.c",
      "\t\trasterizer_globals.current_lock_operation = _rasterizer_lock_vertexbuffer_new;\n",
      "", "the lock operation not set"),
+    ("rasterizer_xbox_debug", "source/rasterizer/xbox/rasterizer_xbox_debug.c",
+     "{ 9, 0, _rd_vertex_float4, _rd_vertex_element_held_bit, offsetof(struct debug_vertex, color), 0 },",
+     "{ 9, 0, _rd_vertex_float4, 0, offsetof(struct debug_vertex, color), 0 },", "a held color written at every vertex"),
 ]
 
 
@@ -165,6 +169,7 @@ def build_and_run(tree, name, version, source, work, common, include=None):
 def common_objects(tree, name, work, include=None):
     common = []
     for part, source in (("d3d8_log", HERE / "d3d8_log.c"), ("game_log", HERE / "game_log.c"),
+                         ("render_device_d3d8", ROOT / "source/rasterizer/render_device_d3d8.c"),
                          ("driver", HERE / "drivers" / f"{name}.c")):
         tree.compile(source, work / f"{part}.o", work, include)
         common.append(work / f"{part}.o")

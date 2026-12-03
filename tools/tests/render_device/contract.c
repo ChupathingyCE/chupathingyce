@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 5, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 6, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -56,6 +56,7 @@ RD_LAYOUT_SIZE(struct rd_vertex_element, 8);
 RD_AT(struct rd_vertex_element, reg, 0);
 RD_AT(struct rd_vertex_element, stream, 1);
 RD_AT(struct rd_vertex_element, format, 2);
+RD_AT(struct rd_vertex_element, flags, 3);
 RD_AT(struct rd_vertex_element, offset, 4);
 RD_LAYOUT_SIZE(struct rd_stream, 12);
 RD_AT(struct rd_stream, buffer, 0);
@@ -266,6 +267,7 @@ RD_VALUE(_rd_vertex_short4n, 9);
 RD_VALUE(_rd_vertex_ubyte4n, 10);
 RD_VALUE(_rd_vertex_normpacked3, 11);
 RD_VALUE(NUMBER_OF_RD_VERTEX_FORMATS, 12);
+RD_VALUE(_rd_vertex_element_held_bit, 1 << 0);
 RD_VALUE(_rd_texture_2d, 0);
 RD_VALUE(_rd_texture_cube, 1);
 RD_VALUE(_rd_texture_volume, 2);
@@ -427,7 +429,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 5);
+RD_VALUE(RD_INTERFACE_MINOR, 6);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
@@ -576,6 +578,9 @@ void rd_contract_calls(void)
 	rd_set_stencil_reference(0);
 	rd_set_blend_constant(0);
 	rd_set_depth_bias_amounts(0.0f, 0.0f);
+#if RD_BACKEND_MINOR >= 6
+	rd_set_z_bias(2);
+#endif
 	rd_set_texture_factor(0);
 	rd_set_pixel_constants(0, 0, 0);
 	rd_set_final_constants(0, 0);

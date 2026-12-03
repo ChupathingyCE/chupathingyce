@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 5
+#define RD_INTERFACE_MINOR 6
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -230,11 +230,26 @@ enum
 #define RD_VERTEX_STREAMS 16
 #define RD_VERTEX_REGISTERS 16
 
-/* an element: the register it feeds, from which stream, where in a vertex */
+/* an element: the register it feeds, from which stream, its format and
+flags (_rd_vertex_element_*_bit; 0 before 1.6), where in a vertex */
 struct rd_vertex_element
 {
-	uint8_t reg, stream, format, pad;
+	uint8_t reg, stream, format, flags;
 	uint16_t offset, pad2;
+};
+
+/* (1.6) held: every vertex has the element's value (frame memory is a
+whole vertex stream, as any backend draws it), and the byte after the value
+says whether that vertex gives it anew (nonzero) or holds the value before
+it, as immediate mode's registers hold (0: the caller writes the value
+held). The first vertex gives every held element. A backend that replays
+immediate mode (the Direct3D 8 one) writes the element only where it is
+given, so a color set once for several vertices is set once; others read
+the value and ignore the byte. For rasterizer_xbox_debug.c's lines,
+triangles and line strips */
+enum
+{
+	_rd_vertex_element_held_bit = 1 << 0
 };
 
 /* a stream for a draw: a buffer (or RD_FRAME_MEMORY), where its first vertex
@@ -1211,6 +1226,13 @@ is what it was made for, so a backend needn't keep it. As the game makes
 its static vertex and index buffers (rasterizer_xbox_hardware_geometry.c) */
 RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data);
 RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use);
+#endif
+
+#if RD_BACKEND_MINOR >= 6
+/* (1.6) the depth bias as the game's z bias, a whole number: a constant of
+-bias and a slope of a quarter of that (the Xbox's D3DRS_ZBIAS). As the
+debug drawing sets the developer's z bias (rasterizer_xbox_debug.c) */
+RD_API void rd_set_z_bias(uint32_t bias);
 #endif
 
 /* (a later minor version's calls go here, each inside

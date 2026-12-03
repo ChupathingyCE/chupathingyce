@@ -45,17 +45,23 @@ void system_exit(long code)
 	trace("system_exit %ld\n", code);
 }
 
-/* (where the copy went: a place in d3d8_log.c's block, or the lock memory's) */
+/* (a copy into the Direct3D 8 layer's memory, d3d8_log.c's block or lock
+memory, by its place there; copies elsewhere, such as a moved file's into
+frame memory, aren't Direct3D 8 calls and aren't logged) */
 void *csmemcpy(void *destination, void const *source, unsigned long size)
 {
 	unsigned char *to = destination;
 	unsigned char const *from = source;
 	unsigned long index;
+	long place = d3d8_log_place(destination);
 
-	trace("csmemcpy %ld %lu", d3d8_log_place(destination), size);
-	for (index = 0; index < size && index < 16; index++)
-		trace(" %02x", from[index]);
-	trace("\n");
+	if (place >= 0)
+	{
+		trace("csmemcpy %ld %lu", place, size);
+		for (index = 0; index < size && index < 16; index++)
+			trace(" %02x", from[index]);
+		trace("\n");
+	}
 	for (index = 0; index < size; index++)
 		to[index] = from[index];
 	return destination;
