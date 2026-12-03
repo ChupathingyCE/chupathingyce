@@ -430,7 +430,8 @@ stages.
    A moved file writes exactly the states it wrote before, no more. Where
    an `rd_` setter covers more state than the file set, it uses that
    setter's parts form, which sets only the parts named: the sampler's
-   (1.1), and the cull, depth, blend and texture stage's (1.2). Nothing a
+   (1.1), the cull, depth, blend and texture stage's (1.2), and the alpha
+   test's (1.4). Nothing a
    file didn't set changes for the draws after it, whatever the context.
    Depth-bias amounts are passed shaped like the game's z bias, so they go
    through `D3DRS_ZBIAS` as before.

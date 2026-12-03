@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 3, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 4, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -405,6 +405,9 @@ RD_VALUE(_rd_stage_bump_matrix_bit, 1 << 5);
 RD_VALUE(_rd_stage_bump_scale_bit, 1 << 6);
 RD_VALUE(_rd_stage_bump_offset_bit, 1 << 7);
 RD_VALUE(_rd_stage_all, 0xff);
+RD_VALUE(_rd_alpha_test_enable_bit, 1 << 0);
+RD_VALUE(_rd_alpha_test_compare_bit, 1 << 1);
+RD_VALUE(_rd_alpha_test_reference_bit, 1 << 2);
 RD_VALUE(_rd_command_pass_begin, 0);
 RD_VALUE(_rd_command_pass_end, 1);
 RD_VALUE(_rd_command_clear, 2);
@@ -424,7 +427,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 3);
+RD_VALUE(RD_INTERFACE_MINOR, 4);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
@@ -552,6 +555,9 @@ void rd_contract_calls(void)
 	rd_set_line_width(1.0f);
 	rd_set_alpha_to_coverage(0);
 	rd_set_alpha_test(1, _rd_compare_greater, 0x7f);
+#if RD_BACKEND_MINOR >= 4
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, 0, _rd_compare_always, 0);
+#endif
 	rd_set_fog(0, _rd_fog_linear, 0, 0.0f, 1.0f, 0.0f);
 	rd_set_pixel_modes(0, 0, 0);
 	rd_set_texture_stage(0, &texture_stage);

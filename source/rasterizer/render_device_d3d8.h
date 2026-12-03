@@ -16,8 +16,8 @@ render_device.h, and its draws go where they went before:
 So a moved file's state and the state the game's other files set (the
 blend function, textures, vertex and pixel shaders, all in
 rasterizer_xbox.c until it moves) meet on one device, as they did. A moved
-file writes exactly the states it wrote before: the parts setters (1.1 and
-1.2) write only the parts named, so nothing it didn't set is changed for
+file writes exactly the states it wrote before: the parts setters (1.1,
+1.2 and 1.4) write only the parts named, so nothing it didn't set is changed for
 the draws after it. The
 native backends, with the Direct3D 8 front end turned around onto them,
 come once rasterizer_xbox.c has moved.
@@ -38,7 +38,7 @@ Included before render_device.h, and before anything that includes it.
 #ifndef RENDER_DEVICE_H
 
 #define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
-#define RD_BACKEND_MINOR 3
+#define RD_BACKEND_MINOR 4
 #include "rasterizer/render_device.h"
 
 #elif !defined(RENDER_DEVICE_D3D8_H)
@@ -53,7 +53,7 @@ Included before render_device.h, and before anything that includes it.
 #include "cseries/errors.h"
 #include "cseries/xbox_address.h"
 
-_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 3, "render_device.h changed: see its history");
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 4, "render_device.h changed: see its history");
 _Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
 	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
 	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
@@ -253,7 +253,8 @@ RD_API void rd_texture_written(rd_texture texture, uint32_t level, uint32_t firs
 
 RD_API void rd_texture_free(rd_texture texture)
 {
-	IDirect3DBaseTexture8_Release((IDirect3DBaseTexture8 *)xbox_pointer(texture.id));
+	if (texture.id)
+		IDirect3DBaseTexture8_Release((IDirect3DBaseTexture8 *)xbox_pointer(texture.id));
 }
 
 /* A level locked and unlocked as rasterizer_bitmap_changed did: the whole
@@ -569,11 +570,20 @@ RD_API void rd_set_alpha_to_coverage(int enabled)
 		rd_d3d8_unsupported("rd_set_alpha_to_coverage");
 }
 
+RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compare, uint32_t reference)
+{
+	if (parts & _rd_alpha_test_enable_bit)
+		rd_d3d8_state(D3DRS_ALPHATESTENABLE, enabled != 0);
+	if (parts & _rd_alpha_test_compare_bit)
+		rd_d3d8_state(D3DRS_ALPHAFUNC, compare);
+	if (parts & _rd_alpha_test_reference_bit)
+		rd_d3d8_state(D3DRS_ALPHAREF, reference);
+}
+
 RD_API void rd_set_alpha_test(int enabled, uint32_t compare, uint32_t reference)
 {
-	rd_d3d8_state(D3DRS_ALPHATESTENABLE, enabled != 0);
-	rd_d3d8_state(D3DRS_ALPHAFUNC, compare);
-	rd_d3d8_state(D3DRS_ALPHAREF, reference);
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_compare_bit | _rd_alpha_test_reference_bit,
+		enabled, compare, reference);
 }
 
 RD_API void rd_set_fog(int enabled, uint32_t mode, uint32_t color, float start, float end, float density)

@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 3
+#define RD_INTERFACE_MINOR 4
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -308,7 +308,11 @@ struct rd_texture_source
 /* A texture the backend keeps the texels of is registered with none
 (texels NULL), then written level by level through a mapping (1.3): each
 level, each face of a cube map, mapped, written as the texture's layout
-says, and unmapped. The original Xbox's Direct3D 8 keeps them so (its
+says, and unmapped. texels NULL means that only from 1.3 on: a caller
+that registers one uses rd_texture_map, so it builds only against a 1.3
+backend. A swizzled level is written as one block, in the Xbox's swizzled
+order (row_bytes unused); rows, and a compressed format's rows of blocks,
+row_bytes apart. The original Xbox's Direct3D 8 keeps them so (its
 managed textures, locked and unlocked), and the game's bitmaps made at run
 time are written so: the text's character cache, the menus' and HUD's own
 bitmaps (rasterizer_bitmap_changed swizzles them in) */
@@ -855,6 +859,14 @@ enum
 	_rd_stage_all = 0xff
 };
 
+/* the parts of the alpha test rd_set_alpha_test_parts sets (1.4) */
+enum
+{
+	_rd_alpha_test_enable_bit = 1 << 0,
+	_rd_alpha_test_compare_bit = 1 << 1,
+	_rd_alpha_test_reference_bit = 1 << 2
+};
+
 /* a stage's other state, which the pixel shader reads: the Xbox's texture
 stage states (D3DTSS_ALPHAKILL, COLORKEYOP, COLORKEYCOLOR, COLORSIGN,
 TEXCOORDINDEX, BUMPENVMAT00 to 11, BUMPENVLSCALE, BUMPENVLOFFSET). The first
@@ -1183,6 +1195,12 @@ unmapped: nonzero, or 0 if that failed */
 RD_API int rd_texture_map(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level,
 	struct rd_texture_mapping *mapping);
 RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level);
+#endif
+
+#if RD_BACKEND_MINOR >= 4
+/* (1.4) only the parts of the alpha test named (_rd_alpha_test_*_bit), the
+others as they were */
+RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compare, uint32_t reference);
 #endif
 
 /* (a later minor version's calls go here, each inside
