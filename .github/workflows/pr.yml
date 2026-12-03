@@ -5,8 +5,8 @@ name: PR
 # dedicated server (-DHALO_SERVER) and its start checks. ci-ok sums them up;
 # main requires it. Only GitHub's Linux runners, so a run never waits on a
 # macOS, Windows or console runner, and ci-ok always reports, failed or
-# canceled included. Every platform is built on main's full build
-# (build.yml, started by main-build.yml), and on any branch by hand
+# canceled included. Every platform is built by the nightly (build.yml,
+# started by ChupathingyCE/command), and on any branch by hand
 # (gh workflow run build.yml --ref <branch>). Release builds only; the
 # caches are main's, restored and never saved here.
 on:
