@@ -5431,79 +5431,92 @@ draws through render_device.h, its draws must give the same rd_ hash as
 before it moved. The content is hashed as the game laid it out (the vertex
 bytes the draw reads, the textures' bytes), never by address or handle */
 
-/* bgfx's compares (none, less, less or equal, equal, greater or equal,
-greater, not equal, never, always) and stencil operations (zero, keep,
-replace, increment wrapping, increment, decrement wrapping, decrement,
-invert) as the interface's values */
-static const uint32_t bg_rd_compares[9] =
+/* the game's render state: its D3D8 values are the interface's (OpenGL's
+numbers), so each goes through the key's code as a backend receives it. The
+Xbox's Direct3D 8 has one-sided stencil only, so the back's is the front's */
+static uint32_t bg_rd_state(D3DRENDERSTATETYPE state)
 {
-	_rd_compare_always, _rd_compare_less, _rd_compare_less_equal, _rd_compare_equal, _rd_compare_greater_equal,
-	_rd_compare_greater, _rd_compare_not_equal, _rd_compare_never, _rd_compare_always,
-};
-
-static const uint32_t bg_rd_stencil_operations[8] =
-{
-	_rd_stencil_zero, _rd_stencil_keep, _rd_stencil_replace, _rd_stencil_increment,
-	_rd_stencil_increment_saturate, _rd_stencil_decrement, _rd_stencil_decrement_saturate, _rd_stencil_invert,
-};
-
-static uint8_t bg_rd_compare(unsigned value)
-{
-	return rd_compare_code(value < 9 ? bg_rd_compares[value] : _rd_compare_always);
+	return D3D__RenderState[state];
 }
 
-static uint8_t bg_rd_stencil(uint32_t word, uint32_t mask, unsigned shift)
+/* the target format as the game made the surface (D3DFMT_*) */
+static uint8_t bg_rd_target_format(const D3DSurface *surface)
 {
-	return rd_stencil_code(bg_rd_stencil_operations[((word & mask) >> shift) & 7]);
+	DWORD format;
+
+	if (!surface || !surface->Data)
+		return _rd_target_none;
+	format = (surface->Format >> D3DFORMAT_FORMAT_SHIFT) & 0xff;
+	switch (format)
+	{
+	case D3DFMT_R5G6B5:
+	case D3DFMT_LIN_R5G6B5:
+		return _rd_target_r5g6b5;
+	case D3DFMT_D24S8:
+	case D3DFMT_LIN_D24S8:
+		return _rd_target_depth24_stencil8;
+	case D3DFMT_F24S8:
+	case D3DFMT_LIN_F24S8:
+		return _rd_target_depth24f_stencil8;
+	default:
+		return _rd_target_argb8;
+	}
 }
 
-/* the draw's pixel variant, from the device's state as the draw's pixel key
-(key) has it */
-static void bg_rd_pixel_variant(const struct nv2a_pixel_shader_key *key, struct rd_pixel_variant *variant)
+/* the kind of texture a stage samples, as the game bound it */
+static uint32_t bg_rd_texture_kind(int stage)
 {
-	const DWORD *rs = D3D__RenderState;
+	const D3DBaseTexture *texture = device.textures[stage];
+	struct xgpu_texture_description description;
+
+	if (!texture || !texture->Data)
+		return _rd_texture_2d;
+	xgpu_texture_describe(texture->Format, texture->Size, &description);
+	return description.cube_map ? _rd_texture_cube : description.depth > 1 ? _rd_texture_volume : _rd_texture_2d;
+}
+
+/* the draw's pixel variant, from the game's state, and its content's facts */
+static void bg_rd_pixel_variant(struct rd_pixel_variant *variant)
+{
+	uint32_t opensauce_model = xgpu_opensauce_model.active ? xgpu_opensauce_model.draw.features : 0;
+	uint32_t opensauce_lightmap = !xgpu_opensauce_model.active && xgpu_opensauce_lightmap.active ?
+		xgpu_opensauce_lightmap.draw.features : 0;
 	int stage;
 
 	memset(variant, 0, sizeof(*variant));
 	variant->size = RD_SIZE(struct rd_pixel_variant);
-	variant->alpha_test = rs[D3DRS_ALPHATESTENABLE] != 0;
-	variant->alpha_compare = variant->alpha_test ? rs[D3DRS_ALPHAFUNC] : 0;
-	variant->fog = rs[D3DRS_FOGENABLE] != 0;
-	variant->fog_mode = variant->fog ? rs[D3DRS_FOGTABLEMODE] : 0;
+	variant->alpha_test = bg_rd_state(D3DRS_ALPHATESTENABLE) != 0;
+	variant->alpha_compare = variant->alpha_test ? bg_rd_state(D3DRS_ALPHAFUNC) : 0;
+	variant->fog = bg_rd_state(D3DRS_FOGENABLE) != 0;
+	variant->fog_mode = variant->fog ? bg_rd_state(D3DRS_FOGTABLEMODE) : 0;
 	for (stage = 0; stage < RD_TEXTURE_STAGES; stage++)
 	{
 		variant->alpha_kill[stage] = D3D__TextureState[stage][D3DTSS_ALPHAKILL];
 		variant->color_sign[stage] = D3D__TextureState[stage][D3DTSS_COLORSIGN];
 		variant->texture_coordinate_index[stage] = D3D__TextureState[stage][D3DTSS_TEXCOORDINDEX];
 		variant->color_key_operation[stage] = D3D__TextureState[stage][D3DTSS_COLORKEYOP];
-		variant->texture_kind[stage] = key->sampler_type[stage] == _xgpu_sampler_cube ? _rd_texture_cube :
-			key->sampler_type[stage] == _xgpu_sampler_3d ? _rd_texture_volume : _rd_texture_2d;
+		variant->texture_kind[stage] = bg_rd_texture_kind(stage);
 	}
-	variant->texture_modes = rs[D3DRS_PSTEXTUREMODES];
-	variant->dot_mapping = rs[D3DRS_PSDOTMAPPING];
-	variant->input_texture = rs[D3DRS_PSINPUTTEXTURE];
-	/* (what only the game's code knows: its HDR kind; the content's
-	OpenSauce and MCC bits, as the pixel key has them) */
+	variant->texture_modes = bg_rd_state(D3DRS_PSTEXTUREMODES);
+	variant->dot_mapping = bg_rd_state(D3DRS_PSDOTMAPPING);
+	variant->input_texture = bg_rd_state(D3DRS_PSINPUTTEXTURE);
+	/* (what only the game's code and its content know: the HDR kind, set
+	whether or not HDR is on; OpenSauce's and MCC's bits) */
 	variant->extensions = ((uint32_t)hdr.kind << RD_EXTENSION_HDR_KIND_SHIFT & RD_EXTENSION_HDR_KIND_MASK) |
-		((uint32_t)key->opensauce_model << RD_EXTENSION_OPENSAUCE_MODEL_SHIFT & RD_EXTENSION_OPENSAUCE_MODEL_MASK) |
-		((uint32_t)key->opensauce_lightmap << RD_EXTENSION_OPENSAUCE_LIGHTMAP_SHIFT &
-			RD_EXTENSION_OPENSAUCE_LIGHTMAP_MASK) |
-		(key->mcc_bump_attenuation ? RD_EXTENSION_MCC_BUMP_ATTENUATION : 0);
-	/* (the combiner words: the program's own, here; the game's later writes
-	to them are part of the program the Direct3D 8 layer reads) */
+		(opensauce_model << RD_EXTENSION_OPENSAUCE_MODEL_SHIFT & RD_EXTENSION_OPENSAUCE_MODEL_MASK) |
+		(opensauce_lightmap << RD_EXTENSION_OPENSAUCE_LIGHTMAP_SHIFT & RD_EXTENSION_OPENSAUCE_LIGHTMAP_MASK) |
+		(mcc_environment_shader_active() ? RD_EXTENSION_MCC_BUMP_ATTENUATION : 0);
+	/* (the combiner words: the game's own, hashed with the program; its
+	later writes to them are part of what the Direct3D 8 layer hands over) */
 }
 
-/* a draw's pipeline key, from bgfx's state and stencil as bg_state made
-them, the device's state, and the targets bound. The programs are left 0:
-a session's numbers, which the rd_ draw hash takes by their shaders */
-static void bg_rd_pipeline_key(uint64_t state, uint32_t stencil, uint32_t back_stencil, const uint32_t variant[2],
-	struct rd_pipeline_key *key)
+/* a draw's pipeline key, from the game's state, its primitive and the
+targets it set. The programs are left 0 (a session's numbers): the rd_ draw
+hash takes them by the game's own identity */
+static void bg_rd_pipeline_key(D3DPRIMITIVETYPE type, const uint32_t variant[2], struct rd_pipeline_key *key)
 {
-	unsigned blend = (unsigned)((state & BGFX_STATE_BLEND_MASK) >> BGFX_STATE_BLEND_SHIFT);
-	unsigned equation = (unsigned)((state & BGFX_STATE_BLEND_EQUATION_MASK) >> BGFX_STATE_BLEND_EQUATION_SHIFT);
-	unsigned depth = (unsigned)((state & BGFX_STATE_DEPTH_TEST_MASK) >> BGFX_STATE_DEPTH_TEST_SHIFT);
-	unsigned primitive = (unsigned)((state & BGFX_STATE_PT_MASK) >> BGFX_STATE_PT_SHIFT);
-	float line_width;
+	DWORD write = bg_rd_state(D3DRS_COLORWRITEENABLE);
+	float line_width = dword_to_float(bg_rd_state(D3DRS_LINEWIDTH));
 	int side;
 
 	rd_pipeline_key_clear(key);
@@ -5512,90 +5525,79 @@ static void bg_rd_pipeline_key(uint64_t state, uint32_t stencil, uint32_t back_s
 		key->pixel_variant[0] = variant[0];
 		key->pixel_variant[1] = variant[1];
 	}
-	key->primitive = rd_primitive_code(primitive == 1 ? _rd_primitive_triangle_strip : primitive == 2 ?
-		_rd_primitive_lines : primitive == 3 ? _rd_primitive_line_strip : primitive == 4 ? _rd_primitive_points :
-		_rd_primitive_triangles);
-	key->cull = rd_cull_code((state & BGFX_STATE_CULL_MASK) == BGFX_STATE_CULL_CW ? _rd_cull_clockwise :
-		(state & BGFX_STATE_CULL_MASK) == BGFX_STATE_CULL_CCW ? _rd_cull_counterclockwise : _rd_cull_none);
-	key->front_face = rd_cull_code(D3D__RenderState[D3DRS_FRONTFACE]);
-	key->color_write = (uint8_t)((state & BGFX_STATE_WRITE_R ? 1 : 0) | (state & BGFX_STATE_WRITE_G ? 2 : 0) |
-		(state & BGFX_STATE_WRITE_B ? 4 : 0) | (state & BGFX_STATE_WRITE_A ? 8 : 0));
-	line_width = dword_to_float(D3D__RenderState[D3DRS_LINEWIDTH]);
+	key->primitive = rd_primitive_code((uint32_t)type);
+	key->cull = rd_cull_code(bg_rd_state(D3DRS_CULLMODE));
+	key->front_face = rd_cull_code(bg_rd_state(D3DRS_FRONTFACE));
+	key->color_write = (uint8_t)((write & D3DCOLORWRITEENABLE_RED ? 1 : 0) | (write & D3DCOLORWRITEENABLE_GREEN ? 2 : 0) |
+		(write & D3DCOLORWRITEENABLE_BLUE ? 4 : 0) | (write & D3DCOLORWRITEENABLE_ALPHA ? 8 : 0));
+	/* (whole pixels) */
 	key->line_width = (uint8_t)(line_width >= 1.0f && line_width < 255.0f ? line_width : 1.0f);
-	if (blend)
+	if (bg_rd_state(D3DRS_ALPHABLENDENABLE))
 	{
-		/* (bgfx's factors are the key's codes, from 1) */
+		/* (the Xbox's Direct3D 8 blends alpha as it blends color) */
 		key->flags |= _rd_pipeline_blend_bit;
-		key->blend_source = (uint8_t)((blend & 0xf) - 1);
-		key->blend_destination = (uint8_t)(((blend >> 4) & 0xf) - 1);
-		key->alpha_source = (uint8_t)(((blend >> 8) & 0xf) - 1);
-		key->alpha_destination = (uint8_t)(((blend >> 12) & 0xf) - 1);
-		key->blend_operation = (uint8_t)(equation & 0x7);
-		key->alpha_operation = (uint8_t)((equation >> 3) & 0x7);
+		key->blend_source = key->alpha_source = rd_blend_code(bg_rd_state(D3DRS_SRCBLEND));
+		key->blend_destination = key->alpha_destination = rd_blend_code(bg_rd_state(D3DRS_DESTBLEND));
+		key->blend_operation = key->alpha_operation = rd_blend_operation_code(bg_rd_state(D3DRS_BLENDOP));
 	}
-	if (depth)
+	if (bg_rd_state(D3DRS_ZENABLE))
 	{
 		key->flags |= _rd_pipeline_depth_test_bit;
-		key->depth_compare = bg_rd_compare(depth);
+		key->depth_compare = rd_compare_code(bg_rd_state(D3DRS_ZFUNC));
 	}
-	if (state & BGFX_STATE_WRITE_Z)
+	if (bg_rd_state(D3DRS_ZWRITEENABLE))
 		key->flags |= _rd_pipeline_depth_write_bit;
-	if (D3D__RenderState[D3DRS_SOLIDOFFSETENABLE])
+	if (bg_rd_state(D3DRS_SOLIDOFFSETENABLE))
 		key->flags |= _rd_pipeline_depth_bias_bit;
-	if (state & BGFX_STATE_BLEND_ALPHA_TO_COVERAGE)
-		key->flags |= _rd_pipeline_alpha_to_coverage_bit;
-	if (D3D__RenderState[D3DRS_FILLMODE] == D3DFILL_WIREFRAME)
+	if (bg_rd_state(D3DRS_FILLMODE) == D3DFILL_WIREFRAME)
 		key->flags |= _rd_pipeline_wireframe_bit;
-	if (stencil != BGFX_STENCIL_NONE && (stencil & BGFX_STENCIL_TEST_MASK))
+	if (bg_rd_state(D3DRS_STENCILENABLE))
 	{
 		key->flags |= _rd_pipeline_stencil_bit;
-		key->stencil_compare = bg_rd_compare((stencil & BGFX_STENCIL_TEST_MASK) >> BGFX_STENCIL_TEST_SHIFT);
-		key->stencil_read_mask = (uint8_t)((stencil & BGFX_STENCIL_FUNC_RMASK_MASK) >> BGFX_STENCIL_FUNC_RMASK_SHIFT);
-		key->stencil_write_mask = (uint8_t)D3D__RenderState[D3DRS_STENCILWRITEMASK];
+		key->stencil_compare = key->back_stencil_compare = rd_compare_code(bg_rd_state(D3DRS_STENCILFUNC));
+		key->stencil_read_mask = (uint8_t)bg_rd_state(D3DRS_STENCILMASK);
+		key->stencil_write_mask = (uint8_t)bg_rd_state(D3DRS_STENCILWRITEMASK);
 		for (side = 0; side < 2; side++)
 		{
-			key->stencil_operations[side * 3 + 0] = bg_rd_stencil(stencil, BGFX_STENCIL_OP_FAIL_S_MASK,
-				BGFX_STENCIL_OP_FAIL_S_SHIFT);
-			key->stencil_operations[side * 3 + 1] = bg_rd_stencil(stencil, BGFX_STENCIL_OP_FAIL_Z_MASK,
-				BGFX_STENCIL_OP_FAIL_Z_SHIFT);
-			key->stencil_operations[side * 3 + 2] = bg_rd_stencil(stencil, BGFX_STENCIL_OP_PASS_Z_MASK,
-				BGFX_STENCIL_OP_PASS_Z_SHIFT);
+			key->stencil_operations[side * 3 + 0] = rd_stencil_code(bg_rd_state(D3DRS_STENCILFAIL));
+			key->stencil_operations[side * 3 + 1] = rd_stencil_code(bg_rd_state(D3DRS_STENCILZFAIL));
+			key->stencil_operations[side * 3 + 2] = rd_stencil_code(bg_rd_state(D3DRS_STENCILPASS));
 		}
-		/* (the Xbox's Direct3D 8 has one-sided stencil: the back's word
-		here holds bgfx's write mask, bg_state) */
-		key->back_stencil_compare = key->stencil_compare;
 	}
-	(void)back_stencil;
-	key->color_format[0] = (uint8_t)(!bg.target_color ? _rd_target_none :
-		bg.target_color->wide ? _rd_target_rgba16f : _rd_target_argb8);
-	key->color_count = (uint8_t)(bg.target_color ? 1 : 0);
-	key->depth_format = (uint8_t)(bg.target_depth ? _rd_target_depth24_stencil8 : _rd_target_none);
-	key->samples = (uint8_t)(bg.target_samples > 1 ? bg.target_samples : 1);
+	/* (the game's targets, in its formats; alpha to coverage and samples are
+	the port's anti-aliasing, a look, not the game's) */
+	key->color_format[0] = bg_rd_target_format(device.render_target);
+	key->color_count = (uint8_t)(key->color_format[0] != _rd_target_none);
+	key->depth_format = bg_rd_target_format(device.depth_stencil);
 }
 
 /* the values a draw record has besides its key, its handles and its
-memory's offsets, as this draw has them */
+memory's offsets, from the game's state */
 static void bg_rd_draw_values(struct rd_draw_record *record, unsigned long vertex_count, unsigned long index_count)
 {
-	const DWORD *rs = D3D__RenderState;
 	int stage;
 
 	memset(record, 0, sizeof(*record));
 	record->vertex_count = (uint32_t)vertex_count;
 	record->index_count = (uint32_t)index_count;
-	record->stencil_reference = rs[D3DRS_STENCILREF] & 0xff;
-	record->blend_constant = rs[D3DRS_BLENDCOLOR];
-	record->alpha_reference = rs[D3DRS_ALPHAREF];
-	record->fog_color = rs[D3DRS_FOGCOLOR];
-	record->texture_factor = rs[D3DRS_TEXTUREFACTOR];
-	record->fog_start = dword_to_float(rs[D3DRS_FOGSTART]);
-	record->fog_end = dword_to_float(rs[D3DRS_FOGEND]);
-	record->fog_density = dword_to_float(rs[D3DRS_FOGDENSITY]);
-	record->depth_bias = bg_depth_bias[1];
-	record->slope_bias = bg_depth_bias[0];
-	memcpy(record->viewport, bg.view_rect, sizeof(record->viewport));
-	record->depth_range[0] = bg_depth_range[0];
-	record->depth_range[1] = bg_depth_range[0] + bg_depth_range[1];
+	record->stencil_reference = bg_rd_state(D3DRS_STENCILREF) & 0xff;
+	record->blend_constant = bg_rd_state(D3DRS_BLENDCOLOR);
+	record->alpha_reference = bg_rd_state(D3DRS_ALPHAREF);
+	record->fog_color = bg_rd_state(D3DRS_FOGCOLOR);
+	record->texture_factor = bg_rd_state(D3DRS_TEXTUREFACTOR);
+	record->fog_start = dword_to_float(bg_rd_state(D3DRS_FOGSTART));
+	record->fog_end = dword_to_float(bg_rd_state(D3DRS_FOGEND));
+	record->fog_density = dword_to_float(bg_rd_state(D3DRS_FOGDENSITY));
+	/* (the game's: D3DRS_POLYGONOFFSETZOFFSET and ZSLOPESCALE as it set them) */
+	record->depth_bias = dword_to_float(bg_rd_state(D3DRS_POLYGONOFFSETZOFFSET));
+	record->slope_bias = dword_to_float(bg_rd_state(D3DRS_POLYGONOFFSETZSLOPESCALE));
+	/* (the viewport in the game's units, not the target's pixels) */
+	record->viewport[0] = (uint16_t)device.viewport.X;
+	record->viewport[1] = (uint16_t)device.viewport.Y;
+	record->viewport[2] = (uint16_t)device.viewport.Width;
+	record->viewport[3] = (uint16_t)device.viewport.Height;
+	record->depth_range[0] = device.viewport.MinZ;
+	record->depth_range[1] = device.viewport.MaxZ;
 	record->query_slot = -1;
 	for (stage = 0; stage < RD_TEXTURE_STAGES; stage++)
 	{
@@ -5622,13 +5624,47 @@ static uint64_t draw_hash_texture_pixels(const D3DBaseTexture *texture);
 unsigned char game_time_initialized(void);
 long game_time_get(void);
 
-/* a draw into the frame's rd_ hash, as render_device.h has it: its pipeline
-key with its pixel variant (the programs by their shaders' hashes, not their
-handles), the values its draw record has, the vertex and pixel constants,
-the values of the registers no stream feeds, its textures' bytes, and the
-vertex bytes and indices it reads */
-static void bg_rd_hash_draw(const struct nv2a_pixel_shader_key *pixel_key, const struct bg_shader *vertex_shader,
-	const struct bg_shader *fragment_shader, uint64_t state, uint32_t stencil, uint32_t back_stencil,
+/* HALO_RD_HASH_FAULT (tools/test_rd_hash.py): one part of the lowering made
+wrong on purpose, which the rd_ hash must show and the draw hash must not.
+Each changes one field of the key, the variant or the record */
+static const char *const bg_rd_faults[] =
+{
+	"none", "blend_source", "blend_operation", "cull", "front_face", "color_write", "depth_compare",
+	"stencil_operation", "back_stencil", "line_width", "color_format", "texture_kind", "alpha_compare",
+	"extensions", "fog_end", "viewport", "depth_range", "sampler_filter", "stencil_reference", "constants",
+	"attribute", "program",
+};
+
+static int bg_rd_fault(void)
+{
+	static int fault = -1;
+
+	if (fault < 0)
+	{
+		const char *name = getenv("HALO_RD_HASH_FAULT");
+		int index;
+
+		fault = 0;
+		for (index = 1; name && index < (int)(sizeof(bg_rd_faults) / sizeof(bg_rd_faults[0])); index++)
+		{
+			if (!strcmp(name, bg_rd_faults[index]))
+				fault = index;
+		}
+		if (fault)
+			platform_log("rd hash: lowering %s wrong on purpose (HALO_RD_HASH_FAULT)", bg_rd_faults[fault]);
+	}
+	return fault;
+}
+
+/* a draw the game handed over into the frame's rd_ hash (at the top of
+bg_draw, whether or not bgfx then draws it), as render_device.h has it: its
+pipeline key with its pixel variant; its programs by the game's identity
+(the vertex program's code and its immediate form, the combiners' words);
+the values its draw record holds; the device's vertex constants; the values
+of the registers no stream feeds; its textures' bytes; the vertex bytes and
+indices it reads. Nothing in it is a look's or the window's: no translated
+shader, no target pixels, no samples or room above white */
+static void bg_rd_hash_draw(D3DPRIMITIVETYPE type, const struct vertex_shader_object *program,
 	const struct vertex_shader_object *declaration, BOOL immediate, unsigned long first, unsigned long vertex_count,
 	const WORD *indices, unsigned long index_count)
 {
@@ -5638,42 +5674,54 @@ static void bg_rd_hash_draw(const struct nv2a_pixel_shader_key *pixel_key, const
 	uint32_t variant_hash[2];
 	uint64_t hash = DRAW_HASH_SEED;
 	unsigned short provided = immediate ? 0xffff : bg_vertex_provided(declaration);
-	int stage, reg;
+	int stage, reg, fault = bg_rd_fault();
+	float constants_fault[4] = { 0.5f, 0.0f, 0.0f, 0.0f };
 
-	bg_rd_pixel_variant(pixel_key, &variant);
-	/* (HALO_RD_HASH_FAULT, tools/test_rd_hash.py: one part lowered wrong on
-	purpose, which the rd_ hash must show and the draw hash must not) */
+	bg_rd_pixel_variant(&variant);
+	if (fault == 11)
+		variant.texture_kind[0] ^= 1;
+	if (fault == 12)
+		variant.alpha_compare ^= 1;
+	if (fault == 13)
+		variant.extensions ^= RD_EXTENSION_MCC_BUMP_ATTENUATION;
+	rd_pixel_variant_hash(&variant, variant_hash);
+	bg_rd_pipeline_key(type, variant_hash, &key);
+	bg_rd_draw_values(&record, vertex_count, indices ? index_count : 0);
+	switch (fault)
 	{
-		static int fault = -1;
-
-		if (fault < 0)
-		{
-			const char *name = getenv("HALO_RD_HASH_FAULT");
-
-			fault = !name ? 0 : !strcmp(name, "variant") ? 1 : !strcmp(name, "key") ? 2 : !strcmp(name, "record") ? 3 :
-				0;
-			if (fault)
-				platform_log("rd hash: lowering the %s wrong on purpose (HALO_RD_HASH_FAULT)", name);
-		}
-		if (fault == 1)
-			variant.texture_kind[0] ^= 1;
-		rd_pixel_variant_hash(&variant, variant_hash);
-		bg_rd_pipeline_key(state, stencil, back_stencil, variant_hash, &key);
-		bg_rd_draw_values(&record, vertex_count, indices ? index_count : 0);
-		if (fault == 2)
-			key.front_face ^= 3;
-		if (fault == 3)
-			record.samplers[0].lod_bias += 0.5f;
+	case 1: key.blend_source ^= 1; break;
+	case 2: key.blend_operation ^= 1; break;
+	case 3: key.cull ^= 3; break;
+	case 4: key.front_face ^= 3; break;
+	case 5: key.color_write ^= 1; break;
+	case 6: key.depth_compare ^= 1; break;
+	case 7: key.stencil_operations[0] ^= 1; break;
+	case 8: key.stencil_operations[4] ^= 1; break;
+	case 9: key.line_width ^= 2; break;
+	case 10: key.color_format[0] ^= 1; break;
+	case 14: record.fog_end += 1.0f; break;
+	case 15: record.viewport[0] ^= 1; break;
+	case 16: record.depth_range[1] += 0.5f; break;
+	case 17: record.samplers[0].minify ^= 1; break;
+	case 18: record.stencil_reference ^= 1; break;
 	}
 	hash = draw_hash_bytes(hash, &key, sizeof(key));
-	hash = draw_hash_word(hash, vertex_shader ? vertex_shader->hash : 0);
-	hash = draw_hash_word(hash, fragment_shader ? fragment_shader->hash : 0);
+	hash = draw_hash_word(hash, program->code_hash ^ (fault == 21 ? 1 : 0));
+	hash = draw_hash_word(hash, (uint64_t)immediate);
+	hash = draw_hash_bytes(hash, D3D__RenderState, D3DRS_PS_MAX * sizeof(DWORD));
 	hash = draw_hash_bytes(hash, &record, sizeof(record));
-	hash = draw_hash_bytes(hash, &bg_uniforms, sizeof(bg_uniforms));
+	hash = draw_hash_floats(hash, &device.constants[0][0], XGPU_VERTEX_CONSTANT_COUNT * 4);
+	if (fault == 19)
+		hash = draw_hash_floats(hash, constants_fault, 4);
 	for (reg = 0; reg < XGPU_VERTEX_ATTRIBUTE_COUNT; reg++)
 	{
 		if (!(provided & (1U << reg)))
-			hash = draw_hash_floats(hash, device.attributes[reg], 4);
+		{
+			/* (the fault: the first such register's value) */
+			hash = draw_hash_floats(hash, fault == 20 ? constants_fault : device.attributes[reg], 4);
+			if (fault == 20)
+				fault = 0;
+		}
 	}
 	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 	{
@@ -5760,6 +5808,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		draw_list_skip("skip list");
 		return;
 	}
+	/* (as render_device.h has it, before anything here decides not to draw
+	it: debug.draw_hash's rd_ hash) */
+	if (draw_hash_enabled())
+		bg_rd_hash_draw(type, program, declaration, immediate, first, vertex_count, indices, index_count);
 	/* (the mipmapped copies of the render targets it samples, made before
 	any of its state is set: they draw) */
 	bg_composites_prepare();
@@ -6004,9 +6056,6 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	{
 		bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_ALL);
 	}
-	if (draw_hash_enabled())
-		bg_rd_hash_draw(&key, vertex_shader, fragment_shader, state, stencil, back_stencil, declaration, immediate,
-			first, vertex_count, indices, index_count);
 #ifdef HALO_SHADER_PREP
 	/* (the pipeline it is drawn with, into the map's list: made at its
 	loading screen next time) */
@@ -6097,11 +6146,6 @@ static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOL
 	DWORD channels = flags & D3DCLEAR_TARGET;
 	BOOL has_depth, done;
 
-	if (!bg_bind_targets(&has_depth))
-	{
-		draw_list_skip("no target");
-		return;
-	}
 	/* (as a pass's clear, into the rd_ draw hash: what is cleared, to what,
 	where, in which target) */
 	if (draw_hash_enabled())
@@ -6109,7 +6153,7 @@ static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOL
 		uint64_t hash = draw_hash_word(DRAW_HASH_SEED, 0xc1ea);
 		struct rd_pipeline_key target;
 
-		bg_rd_pipeline_key(0, BGFX_STENCIL_NONE, BGFX_STENCIL_NONE, NULL, &target);
+		bg_rd_pipeline_key(D3DPT_TRIANGLELIST, NULL, &target);
 		hash = draw_hash_word(hash, flags);
 		hash = draw_hash_word(hash, color);
 		hash = draw_hash_floats(hash, &z, 1);
@@ -6117,7 +6161,17 @@ static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOL
 		hash = draw_hash_word(hash, (uint64_t)target.color_format[0] | (uint64_t)target.depth_format << 8 |
 			(uint64_t)target.samples << 16);
 		hash = draw_hash_bytes(hash, rectangles, rectangles ? count * sizeof(*rectangles) : 0);
+		/* (no rectangles: the viewport, in the game's units) */
+		hash = draw_hash_word(hash, (uint64_t)device.viewport.X | (uint64_t)device.viewport.Y << 16 |
+			(uint64_t)device.viewport.Width << 32 | (uint64_t)device.viewport.Height << 48);
+		hash = draw_hash_floats(hash, &device.viewport.MinZ, 1);
+		hash = draw_hash_floats(hash, &device.viewport.MaxZ, 1);
 		draw_hash_frame_add(&bg_rd_frame, draw_hash_finish(hash), 1);
+	}
+	if (!bg_bind_targets(&has_depth))
+	{
+		draw_list_skip("no target");
+		return;
 	}
 	if (channels == D3DCLEAR_TARGET)
 		clear |= BGFX_CLEAR_COLOR;

@@ -177,13 +177,35 @@ picture) or `different`. What to expect:
   Then the picture decides.
 
 On bgfx a second line each frame has the `rd_` hash: the same draws as the
-renderer interface (`source/rasterizer/render_device.h`) has them, taken in
-the backend. Each draw is lowered to its pipeline key and pixel variant and
-the values its draw record holds, then hashed with its constants, its
-textures' bytes and the vertex bytes and indices it reads. Programs are
-named by their shaders and buffers by their bytes, never by handles or
-addresses. `tools/draw_hash.py` compares it with the others where both runs
-have it. A calling file moved onto the interface must leave it as it was.
+renderer interface (`source/rasterizer/render_device.h`) has them. Every
+draw and clear the game hands over is hashed at the top of the backend's
+draw, before anything decides not to draw it (a shader still compiling, the
+shader prep pass, room, no target). Each is lowered from the game's own
+state, not from what bgfx made of it:
+- its pipeline key and pixel variant, from the game's render and texture
+  stage states, its primitive and its targets' formats;
+- its programs by the game's identity (the vertex program's code, its
+  immediate form, the combiners' words);
+- the values its draw record holds, with the viewport in the game's units;
+- the device's vertex constants and the values of registers no stream feeds;
+- its textures' bytes, and the vertex bytes and indices it reads.
+
+Nothing of a look or of the window is in it: no translated shader, no
+target pixels, no samples, no room above white. So it is the same in the
+retail look and the best look, at any size, and a calling file moved onto
+the interface must leave it as it was. `tools/draw_hash.py` compares it with
+the others where both runs have it.
+
+`tools/test_rd_hash.py` checks the hash itself, on a10:
+- each of 21 parts of the lowering made wrong on purpose
+  (`HALO_RD_HASH_FAULT`) moves the rd_ hash on every steady tick that drew,
+  and leaves the draw hash as it was;
+- the look and the window changed (display.hdr, 4x multisampling,
+  per-pixel lighting, another size) leave the rd_ hash as it was.
+
+The gate runs both with `--rd-hash` and counts them in its verdict. They
+also run alone: `python3 tools/test_rd_hash.py --binary <build>` (it needs
+`HALO_DATA_ROOT_SCRIPT`, as the gate does).
 
 `debug.draw_hash_trace` logs every draw of one tick's frame with its parts'
 hashes: two runs' traces show which draws differ and in which part.
