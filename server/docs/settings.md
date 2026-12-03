@@ -214,6 +214,11 @@ What works:
   client reconnects, as it does on Custom Edition's own servers) and keep
   their place. They are let go when the next map is not a Custom Edition
   map, or when they don't come back within 45 seconds.
+- A join between games (the scores showing, the next map loading) is
+  answered as Custom Edition's own server answers it: their game shows
+  "Waiting for new game..." and the connection closes a few seconds later,
+  so they join again once the next game plays. On an empty server, their
+  player goes into the lobby and a game starts after a short countdown.
 - `sv_kick` and `sv_ban` (a ban is by their address). The bans, the limit
   on players from one address (`max_machines_per_address`) and the
   betrayal and AFK limits apply to them too: warnings go in their chat. The
@@ -227,9 +232,6 @@ Not yet:
   Edition client on our server (their messages are checked against
   captures of Custom Edition's own server).
 - Every player's ping shows as 0 on their scoreboard.
-- A join between games waits up to 12 seconds for the next one. On an
-  empty server, their player goes into the lobby and a game starts after a
-  short countdown.
 - Checked live only in part: a Chupathingy player in a vehicle as Custom
   Edition players see it, and swapping weapons.
 
