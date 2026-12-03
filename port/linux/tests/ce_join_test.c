@@ -259,6 +259,10 @@ static int read_keep_alive_count;
 static int read_keep_alive_slots[CE_KEEP_ALIVE_ENTRIES];
 static unsigned int read_keep_alive_values[CE_KEEP_ALIVE_ENTRIES];
 static int read_unknown = -1;
+/* (the deltas read, in turn) */
+static struct ce_delta read_deltas[24];
+static int read_delta_count;
+static int read_compact;
 
 static void read_message(void *context, const unsigned char *message, int length)
 {
@@ -290,6 +294,13 @@ static void read_unknown_delta(void *context, int type, int some_fields)
 	read_unknown = type;
 }
 
+static void read_delta(void *context, const struct ce_delta *delta)
+{
+	(void)context;
+	if (read_delta_count < 24)
+		read_deltas[read_delta_count++] = *delta;
+}
+
 static int read_payload(const unsigned char *payload, int length)
 {
 	struct ce_reader_visitor visitor;
@@ -298,12 +309,24 @@ static int read_payload(const unsigned char *payload, int length)
 	visitor.message = read_message;
 	visitor.game_settings = read_game_settings;
 	visitor.server_keep_alive = read_keep_alive;
+	visitor.delta = read_delta;
 	visitor.unknown_delta = read_unknown_delta;
+	visitor.compact = read_compact;
 	read_message_count = 0;
 	read_settings_count = 0;
 	read_keep_alive_count = 0;
+	read_delta_count = 0;
 	read_unknown = -1;
 	return ce_read_server_payload(payload, length, &visitor, NULL);
+}
+
+/* a delta's field's numbers, when it has count of them (else NULL) */
+static const unsigned int *value_of(const struct ce_delta *delta, int index, int count)
+{
+	int has;
+	const unsigned int *value = ce_delta_value(delta, index, &has);
+
+	return value && has == count ? value : NULL;
 }
 
 static void test_reader_reads_captured_settings(void)
@@ -344,7 +367,7 @@ static void test_reader_reads_captured_settings(void)
 	ce_payload_put_postgame_mode(&writer, 2);
 	ce_payload_put_chat(&writer, CE_CHAT_SERVER, CE_CHAT_NO_PLAYER, "hello");
 	length = ce_payload_end(&writer);
-	CHECK(read_payload(out, length) == 3);
+	CHECK(read_payload(out, length) == 4);
 	CHECK(read_settings_count == 1 && !strcmp(read_settings.name, "a server") &&
 		!strcmp(read_settings.map, "dangercanyon"));
 	CHECK(!strcmp(read_settings.players[3].name, "Someone") && read_settings.players[3].team == 1);
@@ -352,8 +375,11 @@ static void test_reader_reads_captured_settings(void)
 	CHECK(read_settings.random_seed == written.random_seed);
 	CHECK(read_keep_alive_count == 2 && read_keep_alive_slots[0] == 5 && read_keep_alive_values[0] == 77 &&
 		read_keep_alive_slots[1] == 9 && read_keep_alive_values[1] == 140);
-	/* (the chat delta isn't known yet: the payload stops there) */
-	CHECK(read_unknown == CE_DELTA_CHAT);
+	/* (the chat line: its kind, no player, its characters) */
+	CHECK(read_unknown == -1 && read_delta_count == 1 && read_deltas[0].type == CE_DELTA_CHAT);
+	CHECK(*value_of(&read_deltas[0], 0, 1) == CE_CHAT_SERVER && *value_of(&read_deltas[0], 1, 1) == CE_CHAT_NO_PLAYER);
+	CHECK(value_of(&read_deltas[0], 2, 5) && value_of(&read_deltas[0], 2, 5)[0] == 'h' &&
+		value_of(&read_deltas[0], 2, 5)[4] == 'o');
 	/* (cut anywhere, or its length wrong: no harm, no more than was there) */
 	for (cut = 1; cut < length; cut++)
 	{
@@ -361,9 +387,270 @@ static void test_reader_reads_captured_settings(void)
 
 		out[0] = (unsigned char)((out[0] & 0) | (cut & 0xff));
 		out[1] = (unsigned char)((out[1] & 0xf8) | ((cut >> 8) & 7));
-		CHECK(read_payload(out, at) <= 3);
+		CHECK(read_payload(out, at) <= 4);
 	}
 	CHECK(read_payload(out, 0) == -1);
+}
+
+/* a payload's bits, written by hand: the length's 11 bits first */
+static struct ce_bits hand;
+static unsigned char hand_payload[256];
+
+static void hand_begin(void)
+{
+	memset(hand_payload, 0, sizeof(hand_payload));
+	ce_bits_begin(&hand, hand_payload, sizeof(hand_payload));
+	ce_bits_write(&hand, 11, 0);
+}
+
+static void put(unsigned int value, int count)
+{
+	ce_bits_write(&hand, count, value);
+}
+
+static int hand_end(void)
+{
+	int length = (hand.position + 7) / 8;
+
+	hand_payload[0] = (unsigned char)length;
+	hand_payload[1] = (unsigned char)((hand_payload[1] & 0xf8) | ((length >> 8) & 7));
+	return length;
+}
+
+static void test_reader_reads_object_stream(void)
+{
+	unsigned char out[CE_PACKET_SIZE];
+	struct ce_payload writer;
+	struct ce_weapon_create weapon;
+	struct ce_vehicle_update vehicle;
+	struct ce_remote_actions actions;
+	struct ce_player_statistics statistics;
+	int players[CE_GAME_PLAYERS], teams[CE_GAME_PLAYERS];
+	const unsigned int *value;
+	float real;
+	int length, index;
+
+	/* (what our server writes, the object stream's every kind it sends,
+	reads back field for field) */
+	memset(&weapon, 0, sizeof(weapon));
+	weapon.object.definition = 0xe1740123u;
+	weapon.object.object = 300;
+	weapon.object.owner = 0xffff;
+	weapon.object.position[0] = 12.5f;
+	weapon.baseline = 2;
+	weapon.ammunition[0] = 132;
+	weapon.magazine[0] = 32;
+	weapon.age = 63;
+	memset(&vehicle, 0, sizeof(vehicle));
+	vehicle.object = 17;
+	vehicle.baseline = 3;
+	vehicle.time = 123456;
+	vehicle.motion.velocity[1] = 2.0f;
+	vehicle.motion.forward[0] = 0x12345;
+	vehicle.motion.up[1] = 0xfffff;
+	memset(&actions, 0, sizeof(actions));
+	actions.player = 3;
+	actions.update_id = 41;
+	actions.control_flags = 1u << 14;
+	actions.facing[1] = 0xabcde;
+	actions.weapon = 7;
+	memset(&statistics, 0, sizeof(statistics));
+	statistics.kills[0] = 9;
+	statistics.deaths = 4;
+	statistics.speed_multiplier = 1.5f;
+	for (index = 0; index < CE_GAME_PLAYERS; index++)
+	{
+		players[index] = index;
+		teams[index] = 100 + index;
+	}
+	ce_payload_begin(&writer, out, sizeof(out));
+	ce_payload_put_weapon_create(&writer, &weapon);
+	ce_payload_put_vehicle_update(&writer, &vehicle);
+	ce_payload_put_remote_player_actions(&writer, &actions);
+	ce_payload_put_player_statistics(&writer, 6, &statistics);
+	ce_payload_put_slayer_scores(&writer, players, teams);
+	ce_payload_put_unit_killed(&writer, 300, 150);
+	ce_payload_put_object_delete(&writer, 300);
+	length = ce_payload_end(&writer);
+	read_compact = 0;
+	CHECK(read_payload(out, length) == 7 && read_delta_count == 7 && read_unknown == -1);
+	/* (weapon_new: its definition, object, position's x, velocity none,
+	rounds, age, rounds loaded) */
+	CHECK(read_deltas[0].type == CE_DELTA_WEAPON_CREATE && !read_deltas[0].partial);
+	CHECK((value = value_of(&read_deltas[0], 0, 1)) && *value == 0xe1740123u);
+	CHECK((value = value_of(&read_deltas[0], 1, 1)) && *value == 300);
+	CHECK((value = value_of(&read_deltas[0], 9, 3)));
+	memcpy(&real, value, sizeof(real));
+	CHECK(real == 12.5f);
+	CHECK(read_deltas[0].field[10].form == CE_FORM_ZERO);
+	CHECK(*value_of(&read_deltas[0], 11, 1) == 132 && *value_of(&read_deltas[0], 13, 1) == 63 &&
+		*value_of(&read_deltas[0], 14, 1) == 32);
+	/* (vehicle_update: header, then the whole motion) */
+	CHECK(read_deltas[1].type == CE_DELTA_VEHICLE_UPDATE);
+	CHECK(*value_of(&read_deltas[1], 1, 1) == 3 && *value_of(&read_deltas[1], 2, 1) == 17 &&
+		*value_of(&read_deltas[1], 3, 1) == 123456);
+	CHECK(read_deltas[1].field[7].form == CE_FORM_WHOLE && read_deltas[1].field[8].form == CE_FORM_ZERO);
+	CHECK((value = value_of(&read_deltas[1], 7, 3)) && value[1] > value[0] && value[0] == value[2]);
+	CHECK((value = value_of(&read_deltas[1], 9, 2)) && value[0] == 0x12345);
+	CHECK((value = value_of(&read_deltas[1], 10, 2)) && value[1] == 0xfffff);
+	/* (remote_player_action_update: 10 control flags, the last the 15th) */
+	CHECK(read_deltas[2].type == CE_DELTA_REMOTE_PLAYER_ACTIONS);
+	CHECK(*value_of(&read_deltas[2], 0, 1) == 3 && *value_of(&read_deltas[2], 1, 1) == 41);
+	CHECK(*value_of(&read_deltas[2], 4, 1) == 1u << 9);
+	CHECK((value = value_of(&read_deltas[2], 5, 2)) && value[1] == 0xabcde);
+	CHECK(*value_of(&read_deltas[2], 8, 1) == 7);
+	/* (player_score_update, slayer_update, unit_kill, object_deletion) */
+	CHECK(read_deltas[3].type == CE_DELTA_PLAYER_STATISTICS && *value_of(&read_deltas[3], 0, 1) == 6 &&
+		*value_of(&read_deltas[3], 1, 1) == 9 && *value_of(&read_deltas[3], 10, 1) == 4);
+	memcpy(&real, value_of(&read_deltas[3], 17, 1), sizeof(real));
+	CHECK(real == 1.5f);
+	CHECK(read_deltas[4].type == CE_DELTA_SLAYER_SCORES && (value = value_of(&read_deltas[4], 1, 16)) &&
+		value[15] == 115);
+	CHECK(read_deltas[5].type == CE_DELTA_UNIT_KILLED && *value_of(&read_deltas[5], 11, 1) == 150);
+	CHECK(read_deltas[6].type == CE_DELTA_OBJECT_DELETE && *value_of(&read_deltas[6], 0, 1) == 300);
+	/* (cut anywhere: never more than was there) */
+	for (index = 2; index < length; index++)
+	{
+		out[0] = (unsigned char)index;
+		out[1] = (unsigned char)((out[1] & 0xf8) | ((index >> 8) & 7));
+		CHECK(read_payload(out, index) <= 7);
+	}
+
+	/* (a partial vehicle update: the body's bits, the header whole, an
+	offset position, velocities with no bit first, a direction) */
+	hand_begin();
+	put(1, 1);
+	put(1, 1);
+	put(CE_DELTA_VEHICLE_UPDATE, 6);
+	put(0x1e, 6); /* (at rest no, then position, both velocities, forward; not up) */
+	put(4, 8);
+	put(5, 8);
+	put(17, 9);
+	put(999, 32);
+	put(0, 1);
+	put(0, 1); /* (an offset) */
+	put(1, 1);
+	put(7, 9);
+	put(0, 1);
+	put(511, 9);
+	put(0, 1);
+	put(0, 9);
+	put(0x7fffffff, 31);
+	put(0, 31);
+	put(1, 31);
+	put(1, 31);
+	put(2, 31);
+	put(3, 31);
+	put(0xfffff, 20);
+	put(1, 20);
+	length = hand_end();
+	CHECK(read_payload(hand_payload, length) == 1 && read_delta_count == 1 && read_deltas[0].partial);
+	CHECK(read_deltas[0].field[5].form == CE_FORM_NOT_SENT && read_deltas[0].field[10].form == CE_FORM_NOT_SENT);
+	CHECK(read_deltas[0].field[6].form == CE_FORM_OFFSET && (value = value_of(&read_deltas[0], 6, 3)) &&
+		value[0] == (1u << 9 | 7) && value[1] == 511 && value[2] == 0);
+	CHECK((value = value_of(&read_deltas[0], 7, 3)) && value[0] == 0x7fffffff && value[2] == 1);
+	CHECK((value = value_of(&read_deltas[0], 8, 3)) && value[2] == 3);
+	CHECK((value = value_of(&read_deltas[0], 9, 2)) && value[0] == 0xfffff && value[1] == 1);
+
+	/* (a partial weapon update: its position's components, each a bit
+	first; only y sent) */
+	hand_begin();
+	put(1, 1);
+	put(1, 1);
+	put(CE_DELTA_WEAPON_UPDATE, 6);
+	put(0x1, 5); /* (position only) */
+	put(300, 9);
+	put(2, 8);
+	put(1, 8);
+	put(0, 1);
+	put(2, 3); /* (y only) */
+	put(0x41200000, 32);
+	length = hand_end();
+	CHECK(read_payload(hand_payload, length) == 1 && read_deltas[0].field[4].form == CE_FORM_SOME);
+	CHECK((value = value_of(&read_deltas[0], 4, 3)) && value[1] == 0x41200000 &&
+		!read_deltas[0].word_sent[read_deltas[0].field[4].first] &&
+		read_deltas[0].word_sent[read_deltas[0].field[4].first + 1]);
+
+	/* (the compact motion: a whole vehicle update's position 25 bits a
+	number, velocities 16, directions 8) */
+	hand_begin();
+	put(1, 1);
+	put(0, 1);
+	put(CE_DELTA_VEHICLE_UPDATE, 6);
+	put(0, 8);
+	put(1, 8);
+	put(17, 9);
+	put(5, 32);
+	put(1, 1);
+	put(1, 1);
+	put(0x1ffffff, 25);
+	put(1, 25);
+	put(2, 25);
+	put(0, 1);
+	put(0xffff, 16);
+	put(0, 16);
+	put(0x8000, 16);
+	put(1, 1);
+	put(0xab, 8);
+	put(0xcd, 8);
+	put(0x12, 8);
+	put(0x34, 8);
+	length = hand_end();
+	read_compact = 1;
+	CHECK(read_payload(hand_payload, length) == 1 && read_delta_count == 1);
+	CHECK((value = value_of(&read_deltas[0], 6, 3)) && value[0] == 0x1ffffff && value[2] == 2);
+	CHECK((value = value_of(&read_deltas[0], 7, 3)) && value[0] == 0xffff && value[2] == 0x8000);
+	CHECK(read_deltas[0].field[8].form == CE_FORM_ZERO);
+	CHECK((value = value_of(&read_deltas[0], 10, 2)) && value[0] == 0x12 && value[1] == 0x34);
+	/* (the same bits read as the full motion run out) */
+	read_compact = 0;
+	CHECK(read_payload(hand_payload, length) == -1);
+
+	/* (other players' actions, as entries; the message of the day; a text
+	too long for its field breaks the payload) */
+	hand_begin();
+	put(1, 1);
+	put(1, 1);
+	put(38, 6);
+	put(1, 4);
+	for (index = 0; index < 2; index++)
+	{
+		put(0, 7);
+		put((unsigned int)index + 4, 5);
+		put(9, 6);
+		put(0, 1);
+	}
+	put(1, 1);
+	put(0, 1);
+	put(54, 6);
+	put(2, 8);
+	put('h', 8);
+	put('i', 8);
+	put(1, 1);
+	put(0, 1);
+	put(55, 6);
+	put(9, 4);
+	length = hand_end();
+	CHECK(read_payload(hand_payload, length) == -1 && read_delta_count == 3);
+	CHECK(read_deltas[0].type == 38 && read_deltas[0].entry == 0 && read_deltas[0].entries == 2 &&
+		*value_of(&read_deltas[0], 0, 1) == 4 && read_deltas[0].field[3].form == CE_FORM_NOT_SENT);
+	CHECK(read_deltas[1].entry == 1 && *value_of(&read_deltas[1], 0, 1) == 5);
+	CHECK(read_deltas[2].type == 54 && (value = value_of(&read_deltas[2], 0, 2)) && value[1] == 'i');
+
+	/* (types past the definitions, and partial game settings: not read,
+	the payload stops there) */
+	hand_begin();
+	put(1, 1);
+	put(0, 1);
+	put(57, 6);
+	length = hand_end();
+	CHECK(read_payload(hand_payload, length) == 0 && read_unknown == 57);
+	hand_begin();
+	put(1, 1);
+	put(1, 1);
+	put(CE_DELTA_GAME_SETTINGS, 6);
+	length = hand_end();
+	CHECK(read_payload(hand_payload, length) == 0 && read_unknown == CE_DELTA_GAME_SETTINGS);
 }
 
 static void test_map_checksum_bounds(void)
@@ -655,6 +942,7 @@ int main(void)
 {
 	test_answer_and_request_match_capture();
 	test_reader_reads_captured_settings();
+	test_reader_reads_object_stream();
 	test_map_checksum_bounds();
 	test_map_checksum_parts();
 	test_bad_keys();

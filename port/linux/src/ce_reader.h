@@ -7,10 +7,13 @@ its message deltas, read into the same records our dedicated server
 writes them from (server/platform/ce_messages.h, the layouts checked
 against our captures of Custom Edition's own server).
 
-A delta carries no length, so one this reader doesn't know ends the
-payload: what follows it is left unread (unknown_delta says which). It
-knows the game settings (33), the server's keep-alive (53) and the
-game's end (22) for now; the object stream comes next.
+The game settings (33), the server's keep-alive (53) and the game's end
+(22) come to their own callbacks, read into records; every other delta
+(the object stream: objects, players, scores, chat, the message of the
+day) comes to delta as its fields' numbers, read by ce_deltas.c. A delta
+carries no length, so one this reader can't read (a type past the
+definitions, or partial game settings) ends the payload: what follows it
+is left unread (unknown_delta says which).
 
 What a server sends is anyone's: every length and count is checked, and a
 payload that breaks a rule stops where it breaks.
@@ -24,6 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #define CE_READER_H
 
 #include "../../../server/platform/ce_messages.h"
+#include "ce_deltas.h"
 
 enum
 {
@@ -41,9 +45,15 @@ struct ce_reader_visitor
 	void (*server_keep_alive)(void *context, int count, const int slots[CE_KEEP_ALIVE_ENTRIES],
 		const unsigned int values[CE_KEEP_ALIVE_ENTRIES]);
 	void (*postgame_mode)(void *context, unsigned int mode);
+	/* any other delta, its fields read (each entry of one sent as
+	entries, in turn) */
+	void (*delta)(void *context, const struct ce_delta *delta);
 	/* a delta not read (the rest of the payload is left): its type, and
 	whether it sent only some fields */
 	void (*unknown_delta)(void *context, int type, int some_fields);
+	/* (not a callback) the server sends the compact motion: its new
+	client challenge said so (ce_join.h's compact) */
+	int compact;
 };
 
 /* a server's payload, each thing in it to the visitor: how many were read,

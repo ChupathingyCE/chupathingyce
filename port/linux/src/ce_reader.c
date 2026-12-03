@@ -2,9 +2,9 @@
 CE_READER.C
 
 Our client's reader of a Custom Edition 1.0.10 server's payloads
-(ce_reader.h). The layouts are the ones our dedicated server writes
-(server/platform/ce_messages.c, which describes the bit stream), read
-back field for field.
+(ce_reader.h). The game settings, keep-alive and game's end are read in
+the layouts our dedicated server writes (server/platform/ce_messages.c,
+which describes the bit stream); every other delta by ce_deltas.c.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -197,6 +197,28 @@ int ce_read_server_payload(const unsigned char *payload, int length, const struc
 				return -1;
 			if (visitor && visitor->postgame_mode)
 				visitor->postgame_mode(context, mode);
+		}
+		else if (ce_delta_readable((int)type))
+		{
+			struct ce_delta delta;
+			unsigned int less_one = 0;
+			int entry;
+
+			/* (a delta sent as entries: their count, less one, first) */
+			if (type == CE_DELTA_SUPER_REMOTE_PLAYERS_ACTIONS || type == CE_DELTA_SERVER_KEEP_ALIVE)
+			{
+				if (!get(&bits, 4, &less_one))
+					return -1;
+			}
+			for (entry = 0; entry <= (int)less_one; entry++)
+			{
+				if (!ce_delta_read(&bits, (int)type, (int)some_fields, visitor ? visitor->compact : 0, &delta))
+					return -1;
+				delta.entry = entry;
+				delta.entries = (int)less_one + 1;
+				if (visitor && visitor->delta)
+					visitor->delta(context, &delta);
+			}
 		}
 		else
 		{
