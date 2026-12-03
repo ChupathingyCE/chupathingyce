@@ -19,6 +19,18 @@ network game's host); a client plays what its host sends.
 
 struct unit_datum;
 
+/* the animation state functions of units.c for OpenSauce's own states
+(boarding, ejecting, mounted: past the game's), one property at a time
+(declared on every build: units.c names them, and the stubs below take them) */
+enum
+{
+	_opensauce_unit_state_interruptable = 0,
+	_opensauce_unit_state_loops,
+	_opensauce_unit_state_weapon_ik,
+	_opensauce_unit_state_vehicle_ik,
+	_opensauce_unit_state_busy,
+};
+
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 #define OPENSAUCE_UNITS
 
@@ -47,16 +59,6 @@ boolean opensauce_units_can_enter_seat(
 	short seat_index,
 	long *occupant_unit_index);
 
-/* the animation state functions of units.c for OpenSauce's own states
-(boarding, ejecting, mounted: past the game's), one property at a time */
-enum
-{
-	_opensauce_unit_state_interruptable = 0,
-	_opensauce_unit_state_loops,
-	_opensauce_unit_state_weapon_ik,
-	_opensauce_unit_state_vehicle_ik,
-	_opensauce_unit_state_busy,
-};
 boolean opensauce_units_state_property(
 	short state,
 	short property,
