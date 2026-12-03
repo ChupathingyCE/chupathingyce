@@ -1,0 +1,7 @@
+{
+  "about": "our client's reader of a Custom Edition server's payloads: data packets and the deltas it knows (game settings, the server's keep-alive, the game's end), stopping at one it doesn't",
+  "harness": "port/linux/tests/ce_reader_fuzz.c",
+  "sources": ["port/linux/src/ce_reader.c", "port/linux/src/ce_wire.c"],
+  "flags": ["-std=gnu11"],
+  "max_len": 1400
+}
