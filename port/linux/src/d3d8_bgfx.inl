@@ -658,6 +658,9 @@ static struct
 	bgfx_texture_handle_t glow_levels[BG_GLOW_LEVELS];
 	bgfx_frame_buffer_handle_t glow_framebuffers[BG_GLOW_LEVELS];
 	unsigned long glow_width, glow_height;
+	/* (they could not all be made at glow_width x glow_height: no bloom
+	until the back buffer's size or format changes) */
+	BOOL glow_failed;
 	/* the swap chains the game asked bgfx for (bg_window_update's resets),
 	and an HDR10 one given up for this start (bg_swap_chain_check) */
 	int swap_chains_asked;
@@ -6340,18 +6343,11 @@ static void bg_glow_level_size(unsigned long width, unsigned long height, int le
 	size[1] = (uint16_t)(level_height > 1 ? level_height : 1);
 }
 
-/* the textures the bloom draws in, for a back buffer of this size and
-format (its copy: bgfx's blit copies between one format only); FALSE if
-they cannot be made */
-static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wide)
+/* frees the bloom's textures and framebuffers */
+static void bg_glow_textures_free(void)
 {
 	int level;
 
-	if (BGFX_HANDLE_IS_VALID(bg.glow_copy) && bg.glow_width == width && bg.glow_height == height &&
-		bg.glow_wide == wide)
-	{
-		return TRUE;
-	}
 	if (BGFX_HANDLE_IS_VALID(bg.glow_copy))
 		bgfx_destroy_texture(bg.glow_copy);
 	bg.glow_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
@@ -6364,26 +6360,48 @@ static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wid
 		bg.glow_framebuffers[level] = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
 		bg.glow_levels[level] = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	}
+}
+
+/* the textures the bloom draws in, for a back buffer of this size and
+format (its copy: bgfx's blit copies between one format only); FALSE if
+they cannot be made. Any one missing frees them all, so no pass draws into
+an invalid handle (an invalid framebuffer is the back buffer to bgfx), and
+they are tried again only when the back buffer's size or format changes */
+static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wide)
+{
+	int level;
+	BOOL same = bg.glow_width == width && bg.glow_height == height && bg.glow_wide == wide;
+
+	if (same && BGFX_HANDLE_IS_VALID(bg.glow_copy))
+		return TRUE;
+	if (same && bg.glow_failed)
+		return FALSE;
+	bg_glow_textures_free();
 	bg.glow_width = width;
 	bg.glow_height = height;
 	bg.glow_wide = wide;
+	bg.glow_failed = FALSE;
 	bg.glow_copy = bgfx_create_texture_2d((uint16_t)width, (uint16_t)height, false, 1,
 		wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
 		BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
-	if (!BGFX_HANDLE_IS_VALID(bg.glow_copy))
-		return FALSE;
-	for (level = 0; level < BG_GLOW_LEVELS; level++)
+	for (level = 0; BGFX_HANDLE_IS_VALID(bg.glow_copy) && level < BG_GLOW_LEVELS; level++)
 	{
 		uint16_t size[2];
 
 		bg_glow_level_size(width, height, level, size);
 		bg.glow_levels[level] = bgfx_create_texture_2d(size[0], size[1], false, 1, BGFX_TEXTURE_FORMAT_RGBA16F,
 			BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
-		if (!BGFX_HANDLE_IS_VALID(bg.glow_levels[level]))
-			return FALSE;
-		bg.glow_framebuffers[level] = bgfx_create_frame_buffer_from_handles(1, &bg.glow_levels[level], false);
+		if (BGFX_HANDLE_IS_VALID(bg.glow_levels[level]))
+			bg.glow_framebuffers[level] = bgfx_create_frame_buffer_from_handles(1, &bg.glow_levels[level], false);
 		if (!BGFX_HANDLE_IS_VALID(bg.glow_framebuffers[level]))
-			return FALSE;
+			break;
+	}
+	if (level < BG_GLOW_LEVELS)
+	{
+		bg_glow_textures_free();
+		bg.glow_failed = TRUE;
+		bg_log_once("display.glow's textures could not be made, no glow at this size");
+		return FALSE;
 	}
 	return TRUE;
 }
@@ -8906,6 +8924,7 @@ static BOOL bg_initialize(void)
 	bg.tone_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	bg.glow = (bgfx_uniform_handle_t)BGFX_INVALID_HANDLE;
 	bg.glow_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	bg.glow_failed = FALSE;
 	for (index = 0; index < 4; index++)
 		bg.glow_programs[index] = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	for (index = 0; index < BG_GLOW_LEVELS; index++)

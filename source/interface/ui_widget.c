@@ -1725,7 +1725,7 @@ static boolean draw_string_key_caps = FALSE;
 #ifdef HALO_GAME_BROWSER
 /* port: draw_string_and_hack_in_icons draws nothing, but adds up how much
 wider its key caps make the text than the controller's buttons in their
-place would (widget_instance_render_text_box centres a prompt by it) */
+place would (widget_instance_render_text_box centers a prompt by it) */
 static boolean draw_string_measuring = FALSE;
 static short draw_string_key_caps_wider = 0;
 #endif
@@ -7362,17 +7362,17 @@ static void widget_instance_render_text_box(
 		draw_string_icons_for_menus = TRUE;
 		draw_string_key_caps = TRUE;
 #ifdef HALO_GAME_BROWSER
-		/* port: a prompt whose words are set to sit centred with the
+		/* port: a prompt whose words are set to sit centered with the
 		controller's button in them (the split screen setup's "Press A to
 		Join"): moved left by half of how much wider its key caps make it, so
-		"Press ENTER to Join" is centred as "Press A to Join" is */
+		"Press ENTER to Join" is centered as "Press A to Join" is */
 		{
 			char const *prompt_name = tag_get_name(widget->definition_tag_index);
 			size_t prompt_name_length = prompt_name ? strlen(prompt_name) : 0;
-			static char const centred_prompt[] = "\\press_start_to_join";
+			static char const centered_prompt[] = "\\press_start_to_join";
 
-			if (justification == _text_justification_left && prompt_name_length >= sizeof(centred_prompt) - 1 &&
-				!csstrcmp(prompt_name + prompt_name_length - (sizeof(centred_prompt) - 1), centred_prompt))
+			if (justification == _text_justification_left && prompt_name_length >= sizeof(centered_prompt) - 1 &&
+				!csstrcmp(prompt_name + prompt_name_length - (sizeof(centered_prompt) - 1), centered_prompt))
 			{
 				rectangle2d measured = bounds;
 
@@ -8209,9 +8209,18 @@ static void ui_mouse_note_target(
 	}
 	/* (another player's part of a screen every player shares, the split
 	screen setup's SELECT PROFILE: the mouse is the first player's, and its
-	presses are theirs) */
-	if (widget->local_player_index > 0 && widget_instance_get_topmost_parent(widget)->local_player_index == NONE)
-		return;
+	presses are theirs. Only that screen: other shared screens keep their
+	clicks) */
+	if (widget->local_player_index > 0)
+	{
+		struct widget_instance *top = widget_instance_get_topmost_parent(widget);
+
+		if (top->local_player_index == NONE &&
+			strstr(tag_get_name(top->definition_tag_index), "\\4way_profile_select\\") != NULL)
+		{
+			return;
+		}
+	}
 	bounds.x0 += offset.x;
 	bounds.x1 += offset.x;
 	bounds.y0 += offset.y;
