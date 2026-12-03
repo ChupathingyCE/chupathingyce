@@ -316,6 +316,13 @@ static void game_from_settings(struct ce_game_settings const *settings, int our_
 	game->difficulty = (short)settings->difficulty;
 	game->random_seed = settings->random_seed;
 	game->number_of_games_played = settings->games_played;
+	/* (every slot empty first: a zeroed one would read as a player on
+	machine 0, network_player_is_valid) */
+	for (index = 0; index < (int)NUMBEROF(game->players); index++)
+	{
+		game->players[index].machine_index = NONE;
+		game->players[index].controller_index = NONE;
+	}
 	/* (each machine of the roster, ours among them) */
 	for (index = 0; index < CE_GAME_PLAYERS && index < settings->player_count; index++)
 	{
