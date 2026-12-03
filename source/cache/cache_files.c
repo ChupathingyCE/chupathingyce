@@ -223,6 +223,7 @@ Custom Edition's resource maps, port/linux/game/ce_resources.c) */
 memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "spv3_mode.h"
 #include "opensauce.h"
+#include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
@@ -258,6 +259,9 @@ struct cache_file_ce_tag_header
 	unsigned long signature;
 };
 
+/* port: the loaded Custom Edition map's own tags, before the game adds its
+menus' (cache_file_ce_own_tag_count) */
+static long cache_file_ce_own_tags;
 
 #endif
 
@@ -622,6 +626,12 @@ boolean cache_file_tags_are_ce(
 	void)
 {
 	return cache_file_globals.tags_loaded && map_kind_is(MAP_KIND_HALO_PC);
+}
+
+long cache_file_ce_own_tag_count(
+	void)
+{
+	return cache_file_tags_are_ce() ? cache_file_ce_own_tags : 0;
 }
 #endif
 
@@ -2015,6 +2025,9 @@ long scenario_tags_load(
 			cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE);
 		map_kind_open(&cache_file_globals.header, cache_file_globals.header.version, stripped_scenario_name,
 			halo_pc_verified);
+		/* port: on Chimera's list of maps made for Halo PC's look, or not
+		(port/linux/game/ce_gearbox_maps.c): found once its tags are read */
+		ce_gearbox_maps_clear();
 		if (halo_pc_verified)
 		{
 			struct cache_file_ce_tag_header *ce_header;
@@ -2089,6 +2102,10 @@ long scenario_tags_load(
 			}
 			cache_file_globals.tag_header = tag_cache_base_address;
 			global_tag_instances = xbox_pointer(ce_header->tag_instances);
+			/* port: by its name and its tag header's checksum, before its
+			tags are converted (port/linux/game/ce_gearbox_maps.c) */
+			ce_gearbox_maps_select(cache_file_globals.header.name, cache_file_globals.header.version,
+				ce_header->checksum);
 			cache_file_globals.tags_loaded = TRUE;
 			CACHE_FILE_TAG_COUNT_FOLLOW(TRUE);
 			error(_error_silent, "Custom Edition map %s: %ld tags, %ld model parts (%ld bytes of model data)",
@@ -2323,6 +2340,7 @@ long scenario_tags_load(
 					scenario_tags_unload();
 					return NONE;
 				}
+				cache_file_ce_own_tags = ce_header->tag_count;
 			}
 			/* port: the pause menu's rows, as a stock map's get them
 			(port/linux/game/menu_tags.c: Halo PC's CHANGE SETTINGS and GAME

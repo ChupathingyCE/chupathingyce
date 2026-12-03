@@ -283,8 +283,6 @@ void steam_link_start(void);
 /* STEAM_LINK_*, the QR's text while WAITING or SCANNED, the error's word when FAILED */
 int steam_link_poll(char *qr_text, int size, char *error, int error_size);
 void steam_link_cancel(void);
-/* where the link's token is kept, in words ("the macOS Keychain", "a private file in the data folder") */
-const char *steam_link_store(void);
 /* 0 when the link's token is only in the private file (not encrypted) */
 int steam_link_store_secure(void);
 /* a dedicated server's (sv_workshop_get): an item downloaded into the

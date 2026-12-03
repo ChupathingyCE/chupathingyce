@@ -16086,15 +16086,10 @@ short hs_find_function_by_name(
 		if (stubbs_index != NONE)
 			return (short)(hs_function_table_count + stubbs_index);
 	}
-#endif
-	for (function_index = 0; function_index<hs_function_table_count; function_index++)
-	{
-		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
-			return function_index;
-	}
-#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* (OpenSauce's after Halo's, on an OpenSauce map only: none shares a
-	name with one of Halo's) */
+	/* (OpenSauce's before Halo's, on an OpenSauce map only: a few share a
+	name with the H1A or Halo PC ones Halo's table has, and an OpenSauce
+	map's scripts mean OpenSauce's, as physics_get_gravity, whose H1A
+	answer is a scale and OpenSauce's the gravity itself) */
 	{
 		long opensauce_index = opensauce_script_function_find(name);
 
@@ -16102,6 +16097,11 @@ short hs_find_function_by_name(
 			return (short)(hs_function_table_count + stubbs_function_count() + opensauce_index);
 	}
 #endif
+	for (function_index = 0; function_index<hs_function_table_count; function_index++)
+	{
+		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
+			return function_index;
+	}
 
 	return NONE;
 }
