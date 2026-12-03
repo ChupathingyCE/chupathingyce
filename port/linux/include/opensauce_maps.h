@@ -29,9 +29,11 @@ desktop's (spv3_mode_active, launcher.c and xbox_heap.c's list) */
 mapped: by the heap at its first allocation (port/linux/src/xbox_heap.c) */
 extern int opensauce_tag_window;
 
-/* a cache header's scenario type (16 bits at 0x60), a multiplayer map's
-(scenario_definitions.h's _scenario_type_multiplayer) */
+/* a cache header's scenario type (16 bits at 0x60): a campaign map's and a
+multiplayer map's (scenario_definitions.h's _scenario_type_solo and
+_scenario_type_multiplayer) */
 #define OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET 0x60
+#define OPENSAUCE_MAPS_SCENARIO_SOLO 0
 #define OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER 1
 
 /* the folder of OpenSauce maps beside maps_ce: <name>.yelo (or .map) is
@@ -307,6 +309,14 @@ int opensauce_maps_host_needs_delta(char const *map_name);
 OpenSauce map whose header asks for something (delta_peer_game.c: what a
 map that differs from the host's is told) */
 int opensauce_maps_named_flagged(char const *map_name);
+
+/* (the host) whether a level refused for co-op as no campaign level of the
+game's (a Halo PC map's) is let through: network.opensauce_coop on (off by
+default), and the map's file an OpenSauce campaign map's (OpenSauce's
+header, a solo scenario). Said in the log when it is. Only the level check:
+what co-op needs kept in step on such a map (its scripts' own state, actor
+transforms, the third and fourth grenade counts) is not all done yet */
+int opensauce_maps_cooperative_level(char const *map_name);
 
 /* (a client) what a game joined from the internet whose map can't be loaded
 tells the player, when the host is a Delta one and this machine's file of
