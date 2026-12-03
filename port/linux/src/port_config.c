@@ -2323,7 +2323,9 @@ static const struct config_setting config_settings[] =
 		_platform_desktop,
 		"The Custom Edition correction check (tools/test_ce_replay.py): every\n"
 		"half second the first player's biped is run again from a snapshot and\n"
-		"the log says how far that is from the game's own run." },
+		"the log says how far that is from the game's own run. It changes the\n"
+		"game it checks: only in a solo game, never with other players or on a\n"
+		"Custom Edition server." },
 	{ "debug.test_gamepads", _config_integer, "0", "HALO_TEST_GAMEPADS", _environment_value, _platform_desktop,
 		"Virtual gamepads for split screen tests, up to 4. 0 for none.\n"
 		"debug.test_input's \"menu:\" script presses their buttons and sticks as\n"

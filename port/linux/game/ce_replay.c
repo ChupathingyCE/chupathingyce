@@ -47,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 
 #include "ce_replay.h"
+#include "ce_session.h"
 #include "game/game.h"
 #include "game/players.h"
 #include "game/player_queues_new.h"
@@ -112,6 +113,9 @@ boolean ce_replay_snapshot(long unit_index, struct ce_replay_state *state)
 	state->landing = biped->biped.landing;
 	state->crouch = biped->biped.crouch;
 	state->ground_plane = biped->biped.ground_plane;
+	state->unit_index = unit_index;
+	state->definition_index = biped->definition_index;
+	state->parent_object_index = biped->object.parent_object_index;
 	return TRUE;
 }
 
@@ -215,6 +219,14 @@ int ce_replay_run(long unit_index, struct ce_correction const *correction, real_
 		struct ce_replay_state state;
 
 		csmemcpy(&state, first->state, sizeof(state));
+		/* (this biped's, on foot then too) */
+		if (state.unit_index != unit_index || state.definition_index != biped->definition_index ||
+			state.parent_object_index != NONE ||
+			state.unit_animation.state == _unit_state_entering_seat ||
+			state.unit_animation.state == _unit_state_exiting_seat)
+		{
+			return CE_REPLAY_NO_STATE;
+		}
 		restore(biped, &state);
 	}
 	object_translate(unit_index, position, NULL);
@@ -239,7 +251,10 @@ player's biped is followed for CHECK_TICKS ticks from a snapshot, then put
 back and run again through the records as a correction would, at its own
 position: the replay's end should be the live run's. Each check's distance
 goes to the log, then the live state is put back. A run where the biped was
-hurt isn't checked (a hit's push isn't the biped's own movement). */
+hurt isn't checked (a hit's push isn't the biped's own movement). It runs
+inside the tick and puts back only the state and position (not the up
+vector, the spin, the unit's control): a test's only, never in a Custom
+Edition session or a game with other players. */
 static struct
 {
 	int enabled;
@@ -252,6 +267,21 @@ static struct
 	long checks, refused, hurt;
 	real worst;
 } check;
+
+/* one player in the game (the check changes the game it checks: never
+one with others in it) */
+static boolean solo_game(void)
+{
+	struct data_iterator iterator;
+	int players = 0;
+
+	if (!player_data)
+		return FALSE;
+	data_iterator_new(&iterator, player_data);
+	while (data_iterator_next(&iterator))
+		players++;
+	return players == 1;
+}
 
 void ce_replay_check_tick(void)
 {
@@ -266,7 +296,7 @@ void ce_replay_check_tick(void)
 
 	if (!check.enabled)
 		check.enabled = config_boolean("debug.ce_replay_check") ? 1 : -1;
-	if (check.enabled < 0 || !game_in_progress())
+	if (check.enabled < 0 || !game_in_progress() || ce_session_active() || !solo_game())
 		return;
 	player_index = local_player_get_player_index(0);
 	unit_index = player_index != NONE ? player_get(player_index)->unit_index : NONE;

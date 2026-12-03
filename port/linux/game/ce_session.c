@@ -444,6 +444,24 @@ static long our_unit(void)
 	return player ? player->unit_index : NONE;
 }
 
+/* our player's unit now: when it isn't the one the records were kept for
+(a spawn, a death), they are forgotten at once, before any correction can
+run one of them on another biped */
+static long unit_follow(void)
+{
+	long unit_index = our_unit();
+
+	if (unit_index != session.state_unit_index)
+	{
+		ce_correction_reset(&session.correction);
+		session.state_unit_index = unit_index;
+		session.have_first_position = FALSE;
+		session.replay_due = FALSE;
+		session.have_next_state = unit_index != NONE && ce_replay_snapshot(unit_index, &session.next_state);
+	}
+	return unit_index;
+}
+
 /* the update for the ticks since the last, if there is one to send: sent
 reliably, then kept with the state its ticks began from */
 static void input_send(long unit_index)
@@ -469,7 +487,7 @@ static void input_send(long unit_index)
 from it (a vehicle's: its motion taken) */
 static void correction_run(void)
 {
-	long unit_index = our_unit();
+	long unit_index = unit_follow();
 	real_point3d position;
 	int result, ticks;
 
@@ -654,6 +672,8 @@ static void on_delta(void *context, const struct ce_delta *delta)
 
 		if (!session.game_up)
 			break;
+		/* (records of another unit (a spawn just now) are forgotten first) */
+		unit_follow();
 		if (ce_correction_update(&session.correction, delta, &taken) == CE_CORRECTION_REPLAY)
 			session.replay_due = TRUE;
 		if (taken >= 0)
@@ -914,15 +934,7 @@ void ce_session_tick(void)
 
 	if (!session.active || !session.game_up || session.join.state != CE_JOIN_PLAYING)
 		return;
-	unit_index = our_unit();
-	/* (a new biped: what was kept was the last one's) */
-	if (unit_index != session.state_unit_index)
-	{
-		ce_correction_reset(&session.correction);
-		session.state_unit_index = unit_index;
-		session.have_first_position = FALSE;
-		session.have_next_state = unit_index != NONE && ce_replay_snapshot(unit_index, &session.next_state);
-	}
+	unit_index = unit_follow();
 	/* (this tick's action: the newest counts) */
 	if (update_client_distributed_input(0, &tick, &action, control_flags) && tick != session.last_input_tick)
 	{

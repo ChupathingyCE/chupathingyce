@@ -61,6 +61,12 @@ struct ce_replay_state
 	short landing;
 	real crouch;
 	real_plane3d ground_plane;
+	/* ours, not retail's: whose state it is (the unit, its definition) and
+	whether it sat in something, so a state is never put on another biped
+	(a respawn's) or a seated one on a biped on foot */
+	long unit_index;
+	long definition_index;
+	long parent_object_index;
 };
 
 enum
@@ -70,7 +76,9 @@ enum
 	CE_REPLAY_RAN = 0,
 	/* not on foot, or entering or leaving a seat (retail leaves those) */
 	CE_REPLAY_NOT_ON_FOOT,
-	/* the first record has no state of this build's size */
+	/* the first record has no state of this build's size, or one of
+	another unit (or definition), or one taken in a seat or entering or
+	leaving one */
 	CE_REPLAY_NO_STATE,
 	/* more ticks than the cap: nothing changed */
 	CE_REPLAY_TOO_LONG,
@@ -89,7 +97,10 @@ ticks: how many ran. One of the CE_REPLAY_ values */
 int ce_replay_run(long unit_index, struct ce_correction const *correction, real_point3d const *position,
 	int maximum_ticks, int *ticks);
 
-/* debug.ce_replay_check: each game tick, in any game */
+/* debug.ce_replay_check: each game tick of a solo game played here (never
+in a Custom Edition session, nor a game with other players). It runs a
+replay inside the tick and puts back only the state and the position, so
+it changes the game it checks: a test's only */
 void ce_replay_check_tick(void);
 
 #endif
