@@ -416,11 +416,12 @@ static const struct config_setting config_settings[] =
 		"and one. \"auto\" (the default): medium on an integrated GPU (an\n"
 		"APU), high on others. Live, drawing only." },
 	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_desktop,
-		"A bloom (the OpenGL renderer). \"off\" (the default) draws as the Xbox\n"
+		"A bloom (OpenGL and bgfx). \"off\" (the default) draws as the Xbox\n"
 		"does. \"on\": the lights, the self-lit surfaces, plasma and muzzle\n"
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
 		"display.glow_threshold without it); \"shafts\": and the sky's light\n"
-		"streaked toward the sun. Live, drawing only." },
+		"streaked toward the sun (OpenGL; bgfx draws it as \"on\"). Live,\n"
+		"drawing only." },
 	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
 		"display.glow's strength, 0 to 4 (0.45, the default, is GLOW STRENGTH's\n"
 		"100%: subtle)." },
@@ -791,6 +792,10 @@ static const struct config_setting config_settings[] =
 		"a stick or touch moves it." },
 	{ "display.far_clip_distance", _config_real, "1024.0", "HALO_FAR_CLIP_DISTANCE", _environment_value, _platform_all,
 		"How far the world is drawn, up to 10000. The Xbox used 1024." },
+	{ "display.custom_edition_far_clip", _config_boolean, "true", "HALO_CUSTOM_EDITION_FAR_CLIP", _environment_value,
+		_platform_all,
+		"Draw Custom Edition and HaloMD maps to 2250, as Chimera does.\n"
+		"Off keeps 1024, as Halo PC did. The Xbox's maps keep theirs." },
 	{ "display.full_model_detail", _config_boolean, "false", "HALO_FULL_MODEL_DETAIL", _environment_value,
 		_platform_all,
 		"Draw every model at full detail at any distance." },
@@ -1456,7 +1461,7 @@ static const struct config_setting config_settings[] =
 		"debug.txt always has every line." },
 	{ "game.pack_menus", _config_string, "\"\"", "HALO_PACK_MENUS", _environment_value, _platform_all | _platform_xbox,
 		"Play with a map pack's own menus, named by the pack's folder. \"cex\"\n"
-		"uses maps_cex/ui.map, the menus of Halo CE+. Leave it empty for the\n"
+		"uses maps_cex/ui.map, the menus of Halo CE+ Xbox. Leave it empty for the\n"
 		"game's own menus. Restart Chupathingy after a change." },
 	{ "game.downloaded_maps", _config_string, "\"\"", "HALO_DOWNLOADED_MAPS", _environment_value,
 		_platform_all | _platform_server,
@@ -1876,7 +1881,7 @@ static const struct config_setting config_settings[] =
 	{ "launcher.default_mode", _config_string, "\"vanilla\"", "HALO_LAUNCHER_DEFAULT_MODE", _environment_value,
 		_platform_desktop,
 		"The way to play when launcher.mode_choice is \"default\": \"vanilla\",\n"
-		"or a pack's id like \"cex\" for Halo CE+." },
+		"or a pack's id like \"cex\" for Halo CE+ Xbox." },
 
 #ifndef HALO_CONSOLE_NO_UPDATER
 	/* ---- update */

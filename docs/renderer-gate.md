@@ -191,26 +191,27 @@ The runs are as fixed as they can be: a fixed tick, a fixed window size,
 V-Sync off, no network, muted, their own home, save and data folders. On
 Linux, `--xvfb` gives every copy its own display.
 
-`.github/workflows/renderer-gate.yml` runs the pictures half every Monday on
-main and by hand (Actions, Renderer gate, with a few maps if you like): the
-64-bit Linux build, bgfx on lavapipe against OpenGL on llvmpipe, with
-`--repeat-first`, the report in the run's summary and the pictures as an
-artifact for two weeks. Software rendering is fine for looks and says
-nothing about frame time, which is measured on real GPUs before a platform's
-default changes.
+No CI job runs the pictures half now: GitHub's own runners have no maps, and
+the maps never go into a cache, an artifact or a download, so it runs by
+hand on a machine of ours that has them (the weekly workflow for it was
+removed while that self-hosted runner is parked; it is in git history). On
+Linux, with Xvfb, Mesa's lavapipe and llvmpipe, and Python 3 with numpy and
+Pillow, bgfx on lavapipe against OpenGL on llvmpipe:
 
-GitHub's own runners have no maps, and the maps never go into a cache, an
-artifact or a download. So the job runs only on a machine of ours that has
-them: the repository variable `RENDERER_GATE_RUNNER` names its runner's
-labels as JSON (`["self-hosted", "linux", "halo-maps"]`), and while it is
-unset the job is skipped. The runner sets `HALO_GATE_MAPS` (the stock Xbox
-maps' folder), `HALO_DATA_ROOT_SCRIPT` (the script that makes a data root of
-links to them) and, for the Custom Edition views, `HALO_GATE_MAPS_CE`; it
-needs Xvfb, Mesa's lavapipe and llvmpipe, and Python 3 with numpy and Pillow.
+```sh
+python3 configure.py --pgo=off && ninja linux64
+HALO_DATA_ROOT_SCRIPT=<script that makes a data root of links to the maps> \
+python3 tools/renderer_gate.py --binary build/linux64/chupathingy --out gate \
+  --xvfb :90 --env HALO_VULKAN_BLOCKLIST=false --maps <stock Xbox maps> \
+  [--maps-ce <Custom Edition maps>] --repeat-first \
+  --platform "Linux (bgfx on lavapipe, OpenGL on llvmpipe)"
+```
 
-The checks that need no maps run on every pull request: bgfx's shaders
-compiled for each backend (`tools/bgfx_shader_check.py`), and the gate's own
-comparison (`tools/test_renderer_gate.py`).
+Software rendering is fine for looks and says nothing about frame time,
+which is measured on real GPUs before a platform's default changes.
+
+bgfx's shaders are compiled for each backend (`tools/bgfx_shader_check.py`)
+in `main`'s full build.
 
 `tools/picture_check.py` checks bgfx too: `--renderer bgfx
 --reference-renderer gl` compares the build drawing with bgfx against the

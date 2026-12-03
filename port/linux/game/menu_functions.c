@@ -7262,6 +7262,27 @@ unsigned char pc_menu_split_players(void)
 		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
 }
 
+/* the split screen setup's SELECT PROFILE: a box for each controller,
+whose A joins its player */
+#define SPLIT_SETUP_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\4way_profile_select\\4way_start2join_screen"
+
+/* (xinput_sdl.c) whether the split screen setup's SELECT PROFILE is up */
+unsigned char pc_menu_split_setup_shown(void)
+{
+	extern long ui_widget_port_active_screen_tag(void);
+	long tag = tag_loaded('DeLa', SPLIT_SETUP_SCREEN);
+
+	return tag != NONE && ui_widget_port_active_screen_tag() == tag;
+}
+
+/* (xinput_sdl.c) whether the controller has joined multiplayer on this
+machine, or plays in the network game */
+unsigned char pc_menu_controller_joined(short controller)
+{
+	return controller >= 0 && controller < MAXIMUM_LOCAL_PLAYERS && lobby_controller_playing(controller);
+}
+
 /* the lobby's widget that has the focus (the one a press goes to) */
 static struct widget_instance *focused_leaf(struct widget_instance *widget)
 {
