@@ -473,4 +473,20 @@ RD_API void rd_set_z_bias(uint32_t bias)
 }
 #endif
 
+#if RD_BACKEND_MINOR >= 7
+RD_API int rd_query_finish(uint32_t slot)
+{
+	(void)slot;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 7
+RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test)
+{
+	(void)slot; (void)samples; (void)test;
+	return 0;
+}
+#endif
+
 #endif

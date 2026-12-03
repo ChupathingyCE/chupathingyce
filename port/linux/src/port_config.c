@@ -1766,6 +1766,11 @@ static const struct config_setting config_settings[] =
 	{ "network.report_hosted_games", _config_boolean, "true", "HALO_NET_REPORT_HOSTED", _environment_value,
 		_platform_all | _platform_server,
 		"Send the stats of games you host to the game list." },
+	{ "network.ce_servers", _config_boolean, "false", "HALO_NET_CE_SERVERS", _environment_value,
+		_platform_desktop,
+		"Experimental: let the console's ce_connect <address> join a Halo\n"
+		"Custom Edition 1.0.10 server (a server you run yourself, for now).\n"
+		"Not finished: no menu, and only part of the game works yet." },
 	{ "network.map_share", _config_boolean, "false", "HALO_NET_MAP_SHARE", _environment_value,
 		_platform_all | _platform_server,
 		"Hand the Custom Edition map your game is on to players who join\n"

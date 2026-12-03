@@ -224,9 +224,11 @@ refuses a draw with more.
 
 ### Visibility tests, timers, read-back, markers
 
-- Visibility tests: `rd_query_begin` / `rd_query_end` / `rd_query_result`.
-  Results come a frame or more later and are never waited for, as now (lens
-  flares, the Library's lights).
+- Visibility tests: `rd_query_begin` / `rd_query_end` / `rd_query_result`,
+  and from 1.7 `rd_query_finish` / `rd_query_poll`. Results come a frame or
+  more later and are never waited for, as now (lens flares, the Library's
+  lights); the original Xbox polls for its counts in the same frame, as it
+  always has.
 - GPU timers (the frame profiler) and pixel read-back (screenshots, picture
   checks, the HDR check) work the same way: slots, read later, never waited
   for.
@@ -419,11 +421,17 @@ stages.
      for `RD_FRAMES_IN_FLIGHT` frames. An element can be held (1.6): given
      only at the vertices that say so, as immediate mode's registers keep
      a color from one vertex to the next. The ring is 256 bytes in a
-     console's build and 6 KB with the developer's debug tools (the debug
+     console's build and 8 KB with the developer's debug tools (the debug
      line strips).
    - A call with no Direct3D 8 form yet (targets, passes, programs,
-     ring buffers, textures where they are, queries) logs an error and does
+     ring buffers, textures where they are) logs an error and does
      nothing. Each gets one when the first file that needs it moves.
+   - A visibility test is the Xbox's, its slot the test's index. 1.7 adds
+     the two calls the lens flares read them back with: the end that says
+     whether it failed (`rd_query_finish`), and a read that never waits
+     (`rd_query_poll`: known, pending, or the failure's code, with the
+     number of the test the count is of). A console that waits for a count
+     (the original Xbox's) polls until it's known, as before.
    - A texture or a static buffer is the Direct3D 8 resource the files not
      yet moved bind or draw from (a bitmap's or a buffer's hardware
      format): its handle is the value that field holds. A static buffer is
@@ -476,7 +484,7 @@ A moved file no longer has the retail object's shape: its Direct3D 8 calls
 come through the backend's inline functions, not the retail build's
 out-of-line wrappers, so it drops out of retail object matching.
 
-The 30 files that call Direct3D 8 to draw, in the order they move. Leaf passes go
+The 29 files that call Direct3D 8 to draw, in the order they move. Leaf passes go
 first so the pattern gets proved, the dynamic geometry next, then the
 biggest passes, and resource creation last.
 
@@ -484,8 +492,7 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_plasma_energy.c`, `rasterizer_xbox_hardware_geometry.c`,
    `rasterizer_xbox_debug.c`
 2. `rasterizer_xbox_widgets.c`, `rasterizer_xbox_motion_sensor.c`,
-   `interface/missing_maps_screen.c`,
-   `interface/marketing_and_strategic_business_development.c`, `bink/bink_playback.c`
+   `interface/missing_maps_screen.c`, `bink/bink_playback.c`
 3. `rasterizer_xbox_draw_primitives.c`, `rasterizer_xbox_dynavobgeom.c`,
    `rasterizer_xbox_decals.c`, `rasterizer_xbox_detail_objects.c` (the
    rings: their buffers become `rd_` rings here)
@@ -498,6 +505,12 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_vertex_shaders_initialize.c`,
    `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`
 8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources)
+
+`interface/marketing_and_strategic_business_development.c` stays on
+Direct3D 8 as platform code too. Its only Direct3D 8 call is
+`PersistDisplay`, which keeps the picture on the screen while the console
+starts another program (the dashboard, the demos), and render_device.h
+already leaves that to the original Xbox's platform code.
 
 `rasterizer_xbox_profile.c` stays on Direct3D 8 as platform code. Its only
 Direct3D 8 call is `InsertCallback`, which runs its own callbacks when the

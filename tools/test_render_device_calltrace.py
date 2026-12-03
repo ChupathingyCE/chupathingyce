@@ -22,8 +22,10 @@ render states at the end.
 --self-test proves the gate fails when it should: each of a few one-line
 changes to a moved file or to the backend (a state written to the wrong
 slot, an unlock dropped, a lock flag changed, a field written wrong, the
-lock operation not set, a held color written at every vertex) must give a
-trace that differs.
+lock operation not set, a held color written at every vertex, an incomplete
+visibility test read as known, a pair written as four values, a layout's
+elements read from another's, a border color dropped) must give a trace
+that differs.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
 build/linux or build/linux64; the first there is, or --build). The traces
@@ -41,9 +43,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "tools/tests/render_device/calltrace"
 BACKEND = "source/rasterizer/render_device_d3d8.h"
-# (the C library the stand-ins use: never stubbed)
+# (the backend's one copy of its state and its replay)
+BACKEND_SOURCE = "source/rasterizer/render_device_d3d8.c"
+# (the C library the stand-ins use, and the exact IEEE functions the game
+# takes from it as they are (port/include/halo_math.h), which some targets
+# inline and others call (floor on 32-bit x86): never stubbed)
 LIBRARY = {"memset", "memcpy", "memmove", "exit", "printf", "vprintf", "fflush", "mmap", "pow",
-           "__stack_chk_fail", "__stack_chk_guard", "__stack_chk_fail_local", "trace", "trace_map", "trace_pow"}
+           "floor", "ceil", "fabs", "sqrt", "fmod", "floorf", "ceilf", "fabsf", "sqrtf", "fmodf",
+           "__stack_chk_fail", "__stack_chk_guard", "__stack_chk_fail_local", "trace", "trace_map", "trace_pow",
+           "trace_cos", "trace_sin"}
 
 # (a release build's link-time optimization and profiles: the objects here
 # are ordinary ones, read by nm)
@@ -74,6 +82,19 @@ MUTATIONS = [
     ("rasterizer_xbox_debug", "source/rasterizer/xbox/rasterizer_xbox_debug.c",
      "{ 9, 0, _rd_vertex_float4, _rd_vertex_element_held_bit, offsetof(struct debug_vertex, color), 0 },",
      "{ 9, 0, _rd_vertex_float4, 0, offsetof(struct debug_vertex, color), 0 },", "a held color written at every vertex"),
+    ("rasterizer_xbox_widgets", "source/rasterizer/xbox/rasterizer_xbox_widgets.c",
+     "vertices[index].color_given = index == 0;", "vertices[index].color_given = TRUE;",
+     "a sprite's color given at every corner"),
+    ("rasterizer_xbox_widgets", BACKEND,
+     "\tif (result == D3DERR_TESTINCOMPLETE)\n\t\treturn 0;\n", "", "an incomplete visibility test read as known"),
+    ("rasterizer_xbox_widgets", BACKEND,
+     "\tif (value[2] == 0.0f && value[3] == 1.0f)", "\tif (0)", "a pair written as four values"),
+    ("rasterizer_xbox_motion_sensor", BACKEND_SOURCE,
+     "rd_d3d8.layout_first[rd_d3d8.layout_count] = (uint8_t)rd_d3d8.element_count;",
+     "rd_d3d8.layout_first[rd_d3d8.layout_count] = 0;", "a layout's elements read from the first layout's"),
+    ("rasterizer_xbox_motion_sensor", "source/rasterizer/xbox/rasterizer_xbox_motion_sensor.c",
+     "motion_sensor_sampler(_rd_sampler_border_bit, 0, 0x46000000, 0);",
+     "motion_sensor_sampler(_rd_sampler_border_bit, 0, 0, 0);", "the sweep's border color dropped"),
 ]
 
 
@@ -166,10 +187,10 @@ def build_and_run(tree, name, version, source, work, common, include=None):
     return text
 
 
-def common_objects(tree, name, work, include=None):
+def common_objects(tree, name, work, include=None, backend_source=None):
     common = []
     for part, source in (("d3d8_log", HERE / "d3d8_log.c"), ("game_log", HERE / "game_log.c"),
-                         ("render_device_d3d8", ROOT / "source/rasterizer/render_device_d3d8.c"),
+                         ("render_device_d3d8", backend_source or ROOT / BACKEND_SOURCE),
                          ("driver", HERE / "drivers" / f"{name}.c")):
         tree.compile(source, work / f"{part}.o", work, include)
         common.append(work / f"{part}.o")
@@ -235,6 +256,11 @@ def self_test(tree):
             common = common_objects(tree, name, mutant, include=mutant)
             after = build_and_run(tree, name, "mutant", ROOT / f"source/rasterizer/xbox/{name}.c", mutant, common,
                                   include=mutant)
+        elif path == BACKEND_SOURCE:
+            source = mutant / Path(path).name
+            source.write_text(text.replace(old, new))
+            common = common_objects(tree, name, mutant, backend_source=source)
+            after = build_and_run(tree, name, "mutant", ROOT / f"source/rasterizer/xbox/{name}.c", mutant, common)
         else:
             source = mutant / Path(path).name
             source.write_text(text.replace(old, new))

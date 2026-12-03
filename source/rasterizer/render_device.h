@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 6
+#define RD_INTERFACE_MINOR 7
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -1233,6 +1233,27 @@ RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use);
 -bias and a slope of a quarter of that (the Xbox's D3DRS_ZBIAS). As the
 debug drawing sets the developer's z bias (rasterizer_xbox_debug.c) */
 RD_API void rd_set_z_bias(uint32_t bias);
+#endif
+
+#if RD_BACKEND_MINOR >= 7
+/* (1.7) a visibility test read back as the game reads it
+(rasterizer_xbox_widgets.c's lens flares):
+- rd_query_finish: rd_query_end, and nonzero, or 0 if the test couldn't be
+  ended;
+- rd_query_poll: the slot's count as it stands, never waited for: 1 once it
+  is known, 0 while it isn't, or the backend's own negative code if reading
+  it failed (for the log). Wherever it returns, *samples is the count the
+  backend has for the slot and *test the number of the test that count is
+  of (the backend numbers the tests as they end, from 1, wrapping at 2^32
+  and never 0). A backend that doesn't number them gives whatever stamp it
+  has, or 0: the original Xbox's is its hardware time stamp, cut to 32
+  bits. Only the port's counts read it (rasterizer_lights.c, builds that
+  never wait).
+A console that waits for a count (the original Xbox's) polls until it is
+known, so a backend there (Xenos, GX2) has to move the GPU along on a poll
+that finds it pending (a kick or a flush), or the wait never ends */
+RD_API int rd_query_finish(uint32_t slot);
+RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test);
 #endif
 
 /* (a later minor version's calls go here, each inside

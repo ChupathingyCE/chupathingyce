@@ -1,3 +1,5 @@
+/* (the call trace's copy of this file from before its move onto
+render_device.h: source/rasterizer/xbox/rasterizer_xbox_plasma_energy.c at 6cdcd4063^1) */
 /*
 RASTERIZER_XBOX_PLASMA_ENERGY.C
 
