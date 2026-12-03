@@ -5196,6 +5196,21 @@ void xgpu_opensauce_model_draw(struct opensauce_model_draw const *draw)
 		xgpu_opensauce_model.draw = *draw;
 }
 
+/* the same for an environment shader's lightmap draws: a BSP's directional
+lightmaps (d3d8_bgfx.inl's bg_opensauce_lightmap) */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_lightmap;
+
+void xgpu_opensauce_lightmap_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_lightmap.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_lightmap.draw = *draw;
+}
+
 int xgpu_opensauce_model_supported(void)
 {
 #ifdef HALO_BGFX

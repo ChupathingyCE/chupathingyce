@@ -442,7 +442,8 @@ static const struct config_setting config_settings[] =
 		_platform_desktop,
 		"Draw the shader extensions an OpenSauce map's model shaders carry\n"
 		"(SPV3's look: their normal maps, detail normal maps, specular maps\n"
-		"and specular lighting), lit for each pixel, with the bgfx renderer.\n"
+		"and specular lighting), lit for each pixel, and their BSPs'\n"
+		"directional lightmaps, with the bgfx renderer.\n"
 		"Only maps that have them change; false draws them without, as the\n"
 		"OpenGL renderer does. Read as a map loads." },
 	{ "display.hdr_output", _config_boolean, "false", "HALO_HDR_OUTPUT", _environment_value, _platform_desktop,

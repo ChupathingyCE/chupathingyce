@@ -15,7 +15,8 @@ draws every map as before.
 
 /* ---------- what a model draw hands the renderer */
 
-/* the extension's parts (OpenSauce's shader_extension_usage bits 0 to 3) */
+/* the extension's parts (OpenSauce's shader_extension_usage bits 0 to 3; 4 is the directional
+lightmaps') */
 enum
 {
 	_opensauce_model_normal_map_bit = 0,
@@ -66,6 +67,13 @@ OpenSauce shader's with these parts (NULL: none). Only bgfx draws them */
 void xgpu_opensauce_model_draw(
 	struct opensauce_model_draw const *draw);
 
+/* the same for an environment shader's lightmap draws: a BSP's directional
+lightmaps (OpenSauce's lighting shader). textures[0] to [2] are the three
+directional lightmaps; _opensauce_model_normal_map_bit, the shader's bump map
+bends the light they give (rows[_opensauce_model_row_normal]'s first two) */
+void xgpu_opensauce_lightmap_draw(
+	struct opensauce_model_draw const *draw);
+
 /* whether the renderer draws them (bgfx's) */
 int xgpu_opensauce_model_supported(
 	void);
@@ -98,10 +106,29 @@ void opensauce_shader_extensions_model_begin(
 void opensauce_shader_extensions_model_end(
 	void);
 
+struct bitmap_data;
+
+/* the lightmap page the environment's next lightmap draws are lit from
+(rasterizer_xbox_environment.c: one of the current BSP's lightmap bitmaps,
+NULL for none) */
+void opensauce_shader_extensions_lightmap_page(
+	struct bitmap_data const *lightmap_bitmap);
+
+/* an environment shader's lightmap draw (rasterizer_xbox_environment.c):
+the current BSP's directional lightmaps for its page handed to the renderer
+for it, where the shader and the BSP's lightmap set have them */
+void opensauce_shader_extensions_lightmap_begin(
+	struct shader const *shader);
+void opensauce_shader_extensions_lightmap_end(
+	void);
+
 #else
 
 #define opensauce_shader_extensions_model_begin(shader) ((void)(shader))
 #define opensauce_shader_extensions_model_end() ((void)0)
+#define opensauce_shader_extensions_lightmap_page(lightmap_bitmap) ((void)(lightmap_bitmap))
+#define opensauce_shader_extensions_lightmap_begin(shader) ((void)(shader))
+#define opensauce_shader_extensions_lightmap_end() ((void)0)
 
 #endif
 

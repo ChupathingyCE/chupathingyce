@@ -182,7 +182,8 @@ static const char *output_mapping(unsigned long flags)
 
 /* ---------- one general combiner stage */
 
-static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage, BOOL mcc_bump)
+static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage, BOOL mcc_bump,
+	BOOL directional_lightmap)
 {
 	DWORD combiner_count = state[D3DRS_PSCOMBINERCOUNT];
 	BOOL unique_c0 = (combiner_count & 0x1000) != 0;
@@ -214,6 +215,11 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 
 		if (mcc_bump && !alpha && inputs == 0x484B0A01 && (flags & 0x02))
 			mcc_environment_shader_emit(text);
+		/* (an OpenSauce map's directional lightmaps: the lightmap pass's
+		bump map against the light's incident direction left out, the
+		directions standing for it: opensauce_lightmap) */
+		else if (directional_lightmap && !alpha && inputs == 0x484B0A01 && (flags & 0x02))
+			xgpu_text_append(text, "\t\tvec3 cAB = vec3(1.0);\n");
 		else if (!alpha && (flags & 0x02))
 			xgpu_text_append(text, "\t\tvec3 cAB = vec3(dot(cA, cB));\n");
 		else
@@ -845,6 +851,51 @@ static void opensauce_model_end(struct xgpu_text *text, const struct nv2a_pixel_
 		key->sampler_type[2] != _xgpu_sampler_none && stage_mode(key, 2) != _mode_none ? "t2.r" : "1.0");
 }
 
+/* ---------- OpenSauce's directional lightmaps
+
+An OpenSauce map's BSP may have, in its lightmap set, three directional
+lightmaps besides the standard one, which an environment shader asking for
+them draws its lightmap pass from (opensauce_shader_extensions.c says how,
+from OpenSauce's environment_lightmap_normal.fx): texture 2's lightmap is
+their sum, each weighed by how the normal faces its direction (Half-Life 2's
+basis, y turned), the weights squared and summed to one; the normal the
+shader's bump map (texture 0), its x and y scaled by os_model[0].x and its z
+by os_model[0].y, or the surface's. The lightmap pass's own dot product of
+the bump map and the incident direction is left out (combiner_stage). */
+
+static void opensauce_lightmap_declarations(struct xgpu_text *text)
+{
+	xgpu_text_append(text,
+		"uniform vec4 os_model[8];\n"
+		"uniform sampler2D os_tex0;\nuniform sampler2D os_tex1;\nuniform sampler2D os_tex2;\n"
+		"vec3 opensauce_directional_lightmap(vec3 n, vec2 uv)\n"
+		"{\n"
+		"\tn.y = -n.y;\n"
+		"\tvec3 weight = clamp(vec3(dot(vec3(0.81649658, 0.0, 0.57735027), n),\n"
+		"\t\tdot(vec3(-0.40824829, 0.70710678, 0.57735027), n), dot(vec3(-0.40824829, -0.70710678, 0.57735027), n)),\n"
+		"\t\t0.0, 1.0);\n"
+		"\tweight *= weight;\n"
+		"\treturn (texture(os_tex0, uv).rgb * weight.x + texture(os_tex1, uv).rgb * weight.y +\n"
+		"\t\ttexture(os_tex2, uv).rgb * weight.z) / max(dot(weight, vec3(1.0)), 1.0e-6);\n"
+		"}\n");
+}
+
+/* after the texture stages: texture 2's lightmap from the three */
+static void opensauce_lightmap_stage(struct xgpu_text *text, const struct nv2a_pixel_shader_key *key)
+{
+	xgpu_text_append(text, "\t{\n\t\tvec3 n = vec3(0.0, 0.0, 1.0);\n");
+	if ((key->opensauce_lightmap & OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit)) &&
+		key->sampler_type[0] != _xgpu_sampler_none && stage_mode(key, 0) != _mode_none)
+	{
+		xgpu_text_append(text,
+			"\t\tn = normalize(t0.rgb * 2.0 - 1.0) * vec3(os_model[0].x, os_model[0].x, os_model[0].y);\n");
+	}
+	/* (the lightmap's coordinates as texture 2's lookup reads them) */
+	xgpu_text_append(text,
+		"\t\tt2.rgb = opensauce_directional_lightmap(n, xT2.xy / (xT2.w != 0.0 ? xT2.w : 1.0) * texture_scale[2].xy);\n"
+		"\t}\n");
+}
+
 char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 {
 	const DWORD *state = key->combiner_state;
@@ -890,6 +941,8 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 #endif
 	for (stage = 0; stage < 4; stage++)
 		xgpu_text_append(&text, "uniform %s tex%d;\n", sampler_declaration(key->sampler_type[stage]), stage);
+	if (key->opensauce_lightmap)
+		opensauce_lightmap_declarations(&text);
 	if (key->opensauce_model && key->per_pixel_lighting)
 		opensauce_model_declarations(&text, key);
 	else if (key->per_pixel_lighting)
@@ -925,6 +978,8 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 		texture_stage(&text, key, stage);
 	if (key->opensauce_model && key->per_pixel_lighting)
 		opensauce_model_reflection(&text, key);
+	if (key->opensauce_lightmap && stage_mode(key, 2) == _mode_project2d)
+		opensauce_lightmap_stage(&text, key);
 
 	/* the fog register: rgb is the fog color, alpha the fog factor */
 	if (key->fog_enable)
@@ -955,7 +1010,8 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 		"\tvec4 r1 = vec4(0.0);\n");
 
 	for (stage = 0; stage < (int)combiner_count; stage++)
-		combiner_stage(&text, state, stage, key->mcc_bump_attenuation);
+		combiner_stage(&text, state, stage, key->mcc_bump_attenuation,
+			key->opensauce_lightmap && stage_mode(key, 2) == _mode_project2d);
 	if (key->opensauce_model && key->per_pixel_lighting)
 		opensauce_model_end(&text, key);
 
