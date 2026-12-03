@@ -200,7 +200,9 @@ static int split_words(const char *line, char words[][WORD_SIZE], int count)
 	return found;
 }
 
-/* the key TOTP secrets are sealed with (control_account_totp_key) */
+/* the keys made of the one TOTP secrets are sealed with
+(control_account_totp_key): one for the nonces' hash, one for the seal */
+static uint8_t totp_nonce_key[CONTROL_TOTP_KEY_BYTES];
 static uint8_t totp_key[CONTROL_TOTP_KEY_BYTES];
 static int has_totp_key;
 
@@ -208,9 +210,16 @@ void control_account_totp_key(const uint8_t *key)
 {
 	has_totp_key = key != NULL;
 	if (key)
-		memcpy(totp_key, key, sizeof(totp_key));
+	{
+		crypto_blake2b_keyed(totp_nonce_key, sizeof(totp_nonce_key), key, CONTROL_TOTP_KEY_BYTES,
+			(const uint8_t *)"totp nonce", 10);
+		crypto_blake2b_keyed(totp_key, sizeof(totp_key), key, CONTROL_TOTP_KEY_BYTES, (const uint8_t *)"totp seal", 9);
+	}
 	else
+	{
+		crypto_wipe(totp_nonce_key, sizeof(totp_nonce_key));
 		crypto_wipe(totp_key, sizeof(totp_key));
+	}
 }
 
 /* a TOTP secret sealed for an account's line (its id the additional data),
@@ -223,7 +232,7 @@ static void totp_seal(const struct control_account *account, char text[CONTROL_T
 	crypto_blake2b_ctx context;
 	uint8_t digest[64];
 
-	crypto_blake2b_keyed_init(&context, sizeof(digest), totp_key, sizeof(totp_key));
+	crypto_blake2b_keyed_init(&context, sizeof(digest), totp_nonce_key, sizeof(totp_nonce_key));
 	crypto_blake2b_update(&context, (const uint8_t *)account->id, strlen(account->id));
 	crypto_blake2b_update(&context, account->totp_secret, CONTROL_TOTP_SECRET_BYTES);
 	crypto_blake2b_final(&context, digest);

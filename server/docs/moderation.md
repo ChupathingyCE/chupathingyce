@@ -360,7 +360,11 @@ sealed with the key in `control_totp.key` (made at the first start, readable
 by its owner alone). A copy of the accounts file without that key gives
 no one a second factor's codes. To keep the key out of the data folder's
 backups, set `HALO_DEDICATED_CONTROL_TOTP_KEY_FILE` to a file elsewhere (a
-secrets mount, say). Older accounts files with secrets in clear are
+secrets mount, say; make that key yourself, `openssl rand -hex 32`). If
+the key is missing while the accounts file has sealed secrets, or where
+that setting points, the server makes no new key: it says so, leaves out
+the accounts with a second factor, and refuses account changes until the
+key is back. Older accounts files with secrets in clear are
 sealed at the next start. Back up both, and keep the backups private.
 
 ### One person in the panel and in the game

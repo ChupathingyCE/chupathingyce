@@ -290,6 +290,9 @@ static struct
 	/* the file's lines that were nothing it takes (it is then not written:
 	changes refuse) */
 	int skipped;
+	/* the second factors' key could not be read where one must be
+	(load_totp_key): changes refuse */
+	int totp_key_missing;
 	/* the first owner's setup code (while there is no owner): its hash, and
 	until when it is good */
 	int setup_active;
@@ -696,9 +699,47 @@ static void forget_expired_invites(void)
 
 static int write_accounts(char *problem, size_t problem_size);
 
+/* whether the accounts file has a second factor sealed (a line of an
+account whose TOTP word begins "s") */
+static int accounts_have_sealed(void)
+{
+	char path[1024];
+	char line[CONTROL_ACCOUNT_LINE + 2];
+	FILE *file;
+	int found = 0;
+
+	accounts_path(path, sizeof(path));
+	file = fopen(path, "r");
+	if (!file)
+		return 0;
+	while (!found && fgets(line, sizeof(line), file))
+	{
+		const char *word = line;
+		int index;
+
+		if (strncmp(line, "v1 account ", 11))
+			continue;
+		/* (the tenth word) */
+		for (index = 0; index < 9 && word; index++)
+		{
+			word = strchr(word, ' ');
+			if (word)
+				word++;
+		}
+		found = word && word[0] == 's';
+	}
+	crypto_wipe(line, sizeof(line));
+	fclose(file);
+	return found;
+}
+
 /* the key the second factors are sealed with (TOTP_KEY_FILE): read, or
 made (random, readable by the server's user only) where there is none;
-1, else 0 (they are kept in clear, as before) */
+1, else 0 (they are kept in clear, as before). None is made where the
+key's file was set (HALO_DEDICATED_CONTROL_TOTP_KEY_FILE), or the accounts
+file has secrets sealed already: a key missing there is a mount or a
+backup gone, and a new one opens nothing. Then account changes refuse
+(panel.totp_key_missing) until it is back */
 static int load_totp_key(void)
 {
 	const char *setting = getenv("HALO_DEDICATED_CONTROL_TOTP_KEY_FILE");
@@ -732,6 +773,13 @@ static int load_totp_key(void)
 		fclose(file);
 		if (!ok)
 			notice("%s is not a key (64 hex digits): second factors are kept in clear", path);
+	}
+	else if ((setting && setting[0]) || accounts_have_sealed())
+	{
+		panel.totp_key_missing = 1;
+		notice("ERROR: %s, the key the control panel's second factors are sealed with, cannot be read (%s). "
+			"No new key is made: put the key back and restart. Accounts with a second factor are left out, and "
+			"account changes refuse until then", path, strerror(errno));
 	}
 	else if (random_bytes(key, sizeof(key)))
 	{
@@ -834,6 +882,12 @@ static int write_accounts(char *problem, size_t problem_size)
 	int fd;
 	FILE *out;
 
+	if (panel.totp_key_missing)
+	{
+		snprintf(problem, problem_size, "the second factors' key (%s) is missing: put it back, and restart the "
+			"server, before accounts are changed", TOTP_KEY_FILE);
+		return 0;
+	}
 	if (panel.skipped)
 	{
 		snprintf(problem, problem_size, "%s has lines it does not take (the log says which): fix them, and restart "
