@@ -243,7 +243,12 @@ enum
 	_rd_vertex_ubyte4n = 10,
 	/* the Xbox's 11:11:10 normal */
 	_rd_vertex_normpacked3 = 11,
-	NUMBER_OF_RD_VERTEX_FORMATS = 12
+	/* (1.8) three unsigned bytes, each read as 0 to 1 (the Xbox's PBYTE3: the
+	detail objects' position and color) */
+	_rd_vertex_ubyte3n = 12,
+	/* (1.8) one short, read as it is (the detail objects' sprite) */
+	_rd_vertex_short1 = 13,
+	NUMBER_OF_RD_VERTEX_FORMATS = 14
 };
 
 #define RD_VERTEX_STREAMS 16
@@ -1283,10 +1288,16 @@ rd_buffer_free) and which the caller writes itself, each time between
 rd_buffer_map_as and rd_buffer_unmap of the bytes it writes (the map gives
 the caller's own memory back). A backend that draws from memory of its own
 copies what is unmapped. None if it can't be made. As the decals keep their
-vertices (rasterizer_xbox_decals.c: a cache in the game state's memory) */
+vertices (rasterizer_xbox_decals.c: a cache in the game state's memory).
+A registered buffer can't be given new memory, since the memory is the
+caller's: a backend with memory of its own keeps its copy, and at a
+_rd_map_discard it waits for the draws already made from that copy or
+moves to another copy of its own */
 RD_API rd_buffer rd_buffer_register(uint32_t use, void *memory, uint32_t bytes);
 /* (1.8) bytes from offset mapped as rd_buffer_map maps them, saying how
-(_rd_map_*): a ring's, a static buffer's or a registered one's */
+(_rd_map_*): a ring's, a static buffer's or a registered one's. One map of a
+buffer at a time: rd_buffer_unmap names no bytes, so a backend that copies
+what was written keeps the last map's range until its unmap */
 RD_API int rd_buffer_map_as(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, uint32_t how,
 	void **data);
 /* (1.8) the value a register no stream feeds reads, in a vertex format
