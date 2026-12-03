@@ -150,9 +150,6 @@ static void draw_hash_present(const uint64_t *picture);
 
 void d3d8_surface_initialize(D3DSurface *surface, D3DFORMAT format, unsigned long width, unsigned long height);
 void d3d8_surface_resize(D3DSurface *surface, D3DFORMAT format, unsigned long width, unsigned long height);
-/* (d3d8_resources.c) whether a physical address is in a vertex buffer the
-game made as dynamic */
-BOOL d3d8_dynamic_vertex_data(unsigned long address);
 
 /* port/linux/game/stats_log.c: display.stats_log's line names the renderer the
 driver reports, once the context exists (gl_initialize below) */
