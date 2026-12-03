@@ -4952,10 +4952,6 @@ boolean network_distributed_address_full(
 /* (the computers' hosts and the dedicated server keep bans' addresses as a
 keyed hash; a console's own storage keeps them as they are) */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
-#define DISTRIBUTED_HASHED_BAN_ADDRESSES
-#endif
-
-#ifdef DISTRIBUTED_HASHED_BAN_ADDRESSES
 /* (browser_http.h's, posix_browser.c: a key read from the file at path, or
 made there (random) the first time, readable by this user alone) */
 int posix_browser_private_key(const char *path, unsigned char *key, int size);
@@ -5029,7 +5025,7 @@ static void distributed_ban_address(
 	char *text,
 	long size)
 {
-#ifdef DISTRIBUTED_HASHED_BAN_ADDRESSES
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
 	unsigned char key[BAN_ADDRESS_KEY_SIZE];
 
 	if (address[0] >= '0' && address[0] <= '9' && distributed_ban_key(key))
