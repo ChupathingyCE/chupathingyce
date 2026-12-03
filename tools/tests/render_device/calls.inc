@@ -20,7 +20,7 @@
 	rd_vertex_program vertex_program;
 	rd_pixel_program pixel_program;
 	uint16_t rectangle[4] = { 0, 0, 640, 480 }, at[2] = { 0, 0 };
-	uint32_t offset, samples, microseconds, pixels[4];
+	uint32_t offset, samples, test, microseconds, pixels[4];
 	void *mapped = NULL;
 	float vector[4] = { 0 };
 
@@ -114,6 +114,10 @@
 	rd_query_end(0);
 	rd_marker_pop();
 	(void)rd_query_result(0, &samples);
+	rd_query_begin(1);
+	rd_query_finish(1);
+	rd_query_poll(1, &samples, &test);
+	(void)test;
 	(void)rd_timer_result(0, &microseconds);
 	rd_post(_rd_post_view_done, target);
 	rd_pipeline_prepare(&key, &variant);

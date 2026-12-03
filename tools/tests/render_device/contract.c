@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 6, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 7, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -429,7 +429,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 6);
+RD_VALUE(RD_INTERFACE_MINOR, 7);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
@@ -486,7 +486,7 @@ void rd_contract_calls(void)
 	rd_vertex_program vertex_program;
 	rd_pixel_program pixel_program;
 	uint16_t rectangle[4] = { 0, 0, 640, 480 }, at[2] = { 0, 0 };
-	uint32_t offset, samples, microseconds, pixels[4];
+	uint32_t offset, samples, test, microseconds, pixels[4];
 	void *mapped = NULL;
 	float vector[4] = { 0 };
 
@@ -602,6 +602,14 @@ void rd_contract_calls(void)
 	rd_query_end(0);
 	rd_marker_pop();
 	(void)rd_query_result(0, &samples);
+	rd_query_begin(1);
+#if RD_BACKEND_MINOR >= 7
+	rd_query_finish(1);
+#endif
+#if RD_BACKEND_MINOR >= 7
+	rd_query_poll(1, &samples, &test);
+#endif
+	(void)test;
 	(void)rd_timer_result(0, &microseconds);
 	rd_post(_rd_post_view_done, target);
 	rd_pipeline_prepare(&key, &variant);

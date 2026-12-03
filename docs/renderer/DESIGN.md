@@ -224,9 +224,11 @@ refuses a draw with more.
 
 ### Visibility tests, timers, read-back, markers
 
-- Visibility tests: `rd_query_begin` / `rd_query_end` / `rd_query_result`.
-  Results come a frame or more later and are never waited for, as now (lens
-  flares, the Library's lights).
+- Visibility tests: `rd_query_begin` / `rd_query_end` / `rd_query_result`,
+  and from 1.7 `rd_query_finish` / `rd_query_poll`. Results come a frame or
+  more later and are never waited for, as now (lens flares, the Library's
+  lights); the original Xbox polls for its counts in the same frame, as it
+  always has.
 - GPU timers (the frame profiler) and pixel read-back (screenshots, picture
   checks, the HDR check) work the same way: slots, read later, never waited
   for.
@@ -419,11 +421,17 @@ stages.
      for `RD_FRAMES_IN_FLIGHT` frames. An element can be held (1.6): given
      only at the vertices that say so, as immediate mode's registers keep
      a color from one vertex to the next. The ring is 256 bytes in a
-     console's build and 6 KB with the developer's debug tools (the debug
+     console's build and 8 KB with the developer's debug tools (the debug
      line strips).
    - A call with no Direct3D 8 form yet (targets, passes, programs,
-     ring buffers, textures where they are, queries) logs an error and does
+     ring buffers, textures where they are) logs an error and does
      nothing. Each gets one when the first file that needs it moves.
+   - A visibility test is the Xbox's, its slot the test's index. 1.7 adds
+     the two calls the lens flares read them back with: the end that says
+     whether it failed (`rd_query_finish`), and a read that never waits
+     (`rd_query_poll`: known, pending, or the failure's code, with the
+     number of the test the count is of). A console that waits for a count
+     (the original Xbox's) polls until it's known, as before.
    - A texture or a static buffer is the Direct3D 8 resource the files not
      yet moved bind or draw from (a bitmap's or a buffer's hardware
      format): its handle is the value that field holds. A static buffer is
