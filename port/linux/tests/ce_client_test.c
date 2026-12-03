@@ -721,9 +721,44 @@ static void test_closes_checked(void)
 			left |= event.type == CE_EVENT_LEFT;
 	}
 	CHECK(!left && client.state == CE_CLIENT_CONNECTED);
+	/* (the same for a first packet of a new connection from its address:
+	kept while it talks) */
+	{
+		unsigned char challenge[7 + CE_CHALLENGE_SIZE];
+		unsigned int random = 5;
+
+		memset(challenge, 0, sizeof(challenge));
+		challenge[0] = 0xfe;
+		challenge[1] = 0xfe;
+		challenge[2] = 0x01;
+		ce_challenge_new(&random, challenge + 7);
+		ce_transport_packet(challenge, sizeof(challenge), &client_address, now);
+		for (index = 0; index < 300; index++)
+		{
+			static const unsigned char keep_alive[] = { 1, 0, 0, 0, 0, CE_MESSAGE_POSTGAME_KEEP_ALIVE };
+			unsigned char payload[64];
+			int length = ce_payload_from_message(keep_alive, sizeof(keep_alive), payload, sizeof(payload));
+
+			if (index % 10 == 0)
+				ce_client_send(&client, payload, length, 0, now);
+			tick();
+			while (ce_transport_next_event(&event))
+				left |= event.type == CE_EVENT_LEFT;
+		}
+		CHECK(!left && client.state == CE_CLIENT_CONNECTED);
+	}
 	/* (a close, then nothing: gone within a few seconds) */
 	ce_client_close(&client);
 	CHECK(next_event(CE_EVENT_LEFT, &event));
+	/* (a client restarted on the same address and port, its old
+	connection silent: the old one goes, and the new one is answered once it
+	has) */
+	last = joined(1, 1, &event);
+	CHECK(last != 0);
+	to_server.count = 0;
+	to_client.count = 0;
+	ce_client_start(&client, client_send, client_payload, NULL, 33, now);
+	CHECK(wait_for(connected, 400));
 	/* (in the handshake: a close ends it, and the next challenge is
 	answered as a new one) */
 	reset(0, 1);
@@ -760,10 +795,21 @@ static void test_handshakes_limited(void)
 		ce_transport_packet(challenge, sizeof(challenge), &squatter, now);
 	}
 	answers = to_client.count;
-	CHECK(answers == 4);
+	CHECK(answers == 8);
+	/* (another address the same moment: its own count) */
+	{
+		struct sockaddr_in other = squatter;
+
+		other.sin_addr.s_addr = htonl(0x0a000003);
+		other.sin_port = htons(4999);
+		ce_challenge_new(&random, challenge + 7);
+		ce_transport_packet(challenge, sizeof(challenge), &other, now);
+		CHECK(to_client.count == answers + 1);
+	}
 	to_client.count = 0;
-	/* (and the same port's challenge again and again: answered again a few
+	/* (and a pending one's challenge again and again: answered again a few
 	times a second at most) */
+	squatter.sin_port = htons(4000);
 	for (second = 0; second < 3; second++)
 	{
 		now = (now / 1000 + 1) * 1000;
@@ -786,6 +832,9 @@ static void test_handshakes_limited(void)
 			ce_transport_packet(challenge, sizeof(challenge), &squatter, now);
 		}
 	}
+	/* (the server's clock on: what it closes goes to their addresses, not
+	this harness's one client) */
+	ce_transport_update(now);
 	to_client.count = 0;
 	ce_client_start(&client, client_send, client_payload, NULL, 41, now);
 	CHECK(wait_for(connected, 400));
@@ -825,6 +874,216 @@ static void test_weak_values(void)
 	CHECK(wait_for(connected, 400));
 }
 
+/* ---------- many clients from one address */
+
+enum
+{
+	MANY = 8,
+};
+
+static struct ce_client many[MANY];
+static struct queue many_to_server[MANY], many_to_client[MANY];
+
+static int many_index(const void *address)
+{
+	const struct sockaddr_in *to = address;
+	int index = (int)ntohs(to->sin_port) - 4100;
+
+	return index >= 0 && index < MANY ? index : -1;
+}
+
+static void many_server_send(void *context, const void *address, const unsigned char *packet, int length)
+{
+	int index = many_index(address);
+
+	(void)context;
+	if (index >= 0)
+		push(&many_to_client[index], packet, length);
+}
+
+static void many_client_send(void *context, const unsigned char *packet, int length)
+{
+	push(&many_to_server[(int)(long)context], packet, length);
+}
+
+static void many_tick(int talking)
+{
+	static struct queue taken;
+	struct sockaddr_in address = client_address;
+	int index, packet;
+
+	for (index = 0; index < MANY; index++)
+	{
+		address.sin_port = htons((unsigned short)(4100 + index));
+		taken = many_to_server[index];
+		many_to_server[index].count = 0;
+		for (packet = 0; packet < taken.count; packet++)
+			ce_transport_packet(taken.packets[packet].data, taken.packets[packet].length, &address, now);
+		taken = many_to_client[index];
+		many_to_client[index].count = 0;
+		for (packet = 0; packet < taken.count; packet++)
+			ce_client_packet(&many[index], taken.packets[packet].data, taken.packets[packet].length, now);
+	}
+	now += TICK;
+	ce_transport_update(now);
+	for (index = 0; index < MANY; index++)
+	{
+		/* (a connected client's keep-alives, while it talks) */
+		if (talking && many[index].state == CE_CLIENT_CONNECTED && (now / TICK) % 10 == (unsigned int)index)
+		{
+			static const unsigned char keep_alive[] = { 1, 0, 0, 0, 0, CE_MESSAGE_POSTGAME_KEEP_ALIVE };
+			unsigned char payload[64];
+			int length = ce_payload_from_message(keep_alive, sizeof(keep_alive), payload, sizeof(payload));
+
+			ce_client_send(&many[index], payload, length, 0, now);
+		}
+		if (talking || many[index].state != CE_CLIENT_CONNECTED)
+			ce_client_tick(&many[index], now);
+	}
+}
+
+static int many_connected(void)
+{
+	int index, count = 0;
+
+	for (index = 0; index < MANY; index++)
+		count += many[index].state == CE_CLIENT_CONNECTED;
+	return count;
+}
+
+/* eight players behind one address, in a game, told to reconnect for the
+next one: their old connections go quiet, and a second later all eight
+start again from the same ports at once. All are back within a few
+seconds */
+static void test_many_reconnect_together(void)
+{
+	int index, ticks;
+
+	ce_transport_stop();
+	ce_transport_start(many_server_send, NULL, notice);
+	ce_transport_set_game("test", "bloodgulch", 16);
+	ce_transport_set_accept(1);
+	loss = 0;
+	now += 100000;
+	memset(many_to_server, 0, sizeof(many_to_server));
+	memset(many_to_client, 0, sizeof(many_to_client));
+	for (index = 0; index < MANY; index++)
+		ce_client_start(&many[index], many_client_send, NULL, (void *)(long)index, 200u + (unsigned int)index, now);
+	for (ticks = 0; ticks < 600 && many_connected() < MANY; ticks++)
+		many_tick(1);
+	CHECK(many_connected() == MANY);
+	for (ticks = 0; ticks < 60; ticks++)
+		many_tick(1);
+	/* (told to reconnect: a second of quiet, then all at once) */
+	for (ticks = 0; ticks < 1000 / TICK; ticks++)
+		many_tick(0);
+	for (index = 0; index < MANY; index++)
+	{
+		many_to_server[index].count = 0;
+		many_to_client[index].count = 0;
+		ce_client_start(&many[index], many_client_send, NULL, (void *)(long)index, 300u + (unsigned int)index, now);
+	}
+	for (ticks = 0; ticks < 5000 / TICK && many_connected() < MANY; ticks++)
+		many_tick(1);
+	fprintf(stderr, "many: %d of %d back in %d ms\n", many_connected(), MANY, ticks * TICK);
+	CHECK(many_connected() == MANY);
+}
+
+/* the server's reliable data packets sent in the next milliseconds, the
+client hearing none of them */
+static int server_resends(unsigned int milliseconds)
+{
+	unsigned int end = now + milliseconds;
+	int index, count = 0;
+
+	to_client.count = 0;
+	to_server.count = 0;
+	while (now < end)
+	{
+		now += TICK;
+		ce_transport_update(now);
+		for (index = 0; index < to_client.count; index++)
+			count += to_client.packets[index].length > 7 && to_client.packets[index].data[2] == 0x00;
+		to_client.count = 0;
+	}
+	return count;
+}
+
+/* an acknowledgement past what was sent frees nothing; and one in a data
+packet that doesn't open, nothing either */
+static void test_acknowledgements_checked(void)
+{
+	struct ce_event event;
+	unsigned char payload[16], packet[64];
+	unsigned int last;
+	int length;
+
+	last = joined(1, 1, &event);
+	CHECK(last != 0);
+	CHECK(wait_for(all_acknowledged, 200));
+	/* (a message of ours outstanding: the client's acknowledgements
+	held back) */
+	length = ce_payload_from_message((const unsigned char[]){ 1, 0, 0, 0, 0, CE_MESSAGE_POSTGAME_KEEP_ALIVE }, 6, payload,
+		sizeof(payload));
+	CHECK(ce_transport_send(event.peer, payload, length, 1));
+	to_client.count = 0;
+	/* (a bare acknowledgement far past what was sent) */
+	packet[0] = 0xfe;
+	packet[1] = 0xfe;
+	packet[2] = 0x64;
+	packet[3] = 0x70;
+	packet[4] = 0x00;
+	ce_transport_packet(packet, 5, &client_address, now);
+	/* (a data packet naming every sequence acknowledged, that doesn't
+	open) */
+	memset(packet, 0x41, sizeof(packet));
+	packet[0] = 0xfe;
+	packet[1] = 0xfe;
+	packet[2] = 0x00;
+	packet[3] = 0x00;
+	packet[4] = 0x02;
+	packet[5] = 0x7f;
+	packet[6] = 0xff;
+	ce_transport_packet(packet, sizeof(packet), &client_address, now);
+	/* (still outstanding: sent again within a second and a bit) */
+	CHECK(server_resends(1500) >= 1);
+}
+
+/* a close, then only packets that don't open with the connection's key
+(data and unreliable junk, bare acknowledgements): none takes the close
+back, and the connection goes */
+static void test_close_not_taken_back_by_junk(void)
+{
+	static const unsigned char close_packet[3] = { 0xfe, 0xfe, 0x68 };
+	struct ce_event event;
+	unsigned char junk[48];
+	int index, left = 0;
+
+	CHECK(joined(1, 1, &event) != 0);
+	CHECK(wait_for(all_acknowledged, 200));
+	ce_transport_packet(close_packet, sizeof(close_packet), &client_address, now);
+	for (index = 0; index < 120 && !left; index++)
+	{
+		memset(junk, 0x40 + index, sizeof(junk));
+		junk[0] = 0xfe;
+		junk[1] = 0xfe;
+		junk[2] = 0x00;
+		junk[3] = 0x00;
+		junk[4] = (unsigned char)index;
+		ce_transport_packet(junk, sizeof(junk), &client_address, now);
+		ce_transport_packet(junk + 8, sizeof(junk) - 8, &client_address, now);
+		junk[2] = 0x64;
+		ce_transport_packet(junk, 5, &client_address, now);
+		now += TICK;
+		ce_transport_update(now);
+		to_client.count = 0;
+		to_server.count = 0;
+		while (ce_transport_next_event(&event))
+			left |= event.type == CE_EVENT_LEFT;
+	}
+	CHECK(left && index * TICK < 3000);
+}
+
 int main(void)
 {
 	test_capture_values();
@@ -842,6 +1101,9 @@ int main(void)
 	test_closes_checked();
 	test_handshakes_limited();
 	test_weak_values();
+	test_many_reconnect_together();
+	test_acknowledgements_checked();
+	test_close_not_taken_back_by_junk();
 	ce_transport_stop();
 	if (failures)
 	{

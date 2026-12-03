@@ -121,12 +121,20 @@ enum
 	CLOSE_MILLISECONDS = 2000,
 	/* connections still in the handshake from one address, at most (a new
 	one there takes the place of its oldest); its handshake answered again
-	at most this often; and the handshakes answered to one address a
-	second, at most */
-	HANDSHAKES_PER_ADDRESS = 2,
+	at most this often; the new handshakes answered to one address a second,
+	at most, counted by its exact address (the addresses kept: one not seen
+	this second gives its place to another) */
+	HANDSHAKES_PER_ADDRESS = 8,
 	HANDSHAKE_AGAIN_MILLISECONDS = 250,
-	HANDSHAKE_ANSWERS_PER_SECOND = 4,
+	HANDSHAKE_ANSWERS_PER_SECOND = 8,
 	HANDSHAKE_ADDRESS_PLACES = 64,
+	/* and the new handshakes answered a second in all, at most (the
+	GameSpy socket's own replies are counted apart: neither keeps the other
+	from being answered) */
+	HANDSHAKE_ANSWERS_IN_ALL = 400,
+	/* a connection quiet this long is one its client has left when a new
+	connection's first packet comes from the same address and port */
+	RESTARTED_QUIET_MILLISECONDS = 500,
 };
 
 enum
@@ -254,9 +262,12 @@ static struct
 	one share its count), in the second they count for */
 	struct
 	{
+		unsigned int address;
 		unsigned int second;
 		int answers;
 	} handshake_places[HANDSHAKE_ADDRESS_PLACES];
+	unsigned int handshake_second;
+	int handshake_answers;
 } transport;
 
 /* ---------- small things */
@@ -535,6 +546,10 @@ static int acknowledged(struct peer *peer, unsigned int next_expected, unsigned 
 {
 	int index, freed = 0;
 
+	/* (only up to what was sent: one past it acknowledges nothing) */
+	if (((peer->out_sequence - next_expected) & 0xffff) >= 0x8000)
+		return 0;
+
 	for (index = 0; index < OUTGOING; index++)
 	{
 		struct outgoing *slot = &peer->outgoing[index];
@@ -653,12 +668,41 @@ static void message_received(void *context, const unsigned char *message, int le
 	}
 }
 
-/* a handshake's answer to address may go now: 1 (counted), else 0 */
+/* a new handshake's answer to address may go now: 1 (counted), else 0.
+Counted by the exact address: one address's count is never another's */
 static int handshake_answer_allowed(const struct sockaddr_in *address, unsigned int now)
 {
-	unsigned int place = ((unsigned int)address->sin_addr.s_addr * 2654435761u) >> 26;
-	unsigned int second = now / 1000;
+	unsigned int key = (unsigned int)address->sin_addr.s_addr, second = now / 1000 + 1;
+	int index, place = -1;
 
+	if (transport.handshake_second != second)
+	{
+		transport.handshake_second = second;
+		transport.handshake_answers = 0;
+	}
+	if (transport.handshake_answers >= HANDSHAKE_ANSWERS_IN_ALL)
+		return 0;
+
+	for (index = 0; index < HANDSHAKE_ADDRESS_PLACES; index++)
+	{
+		if (transport.handshake_places[index].second && transport.handshake_places[index].address == key)
+		{
+			place = index;
+			break;
+		}
+	}
+	/* (a new address: a place not used this second, else the one used
+	longest ago) */
+	if (place < 0)
+	{
+		for (index = 0; index < HANDSHAKE_ADDRESS_PLACES; index++)
+		{
+			if (place < 0 || transport.handshake_places[index].second < transport.handshake_places[place].second)
+				place = index;
+		}
+		transport.handshake_places[place].address = key;
+		transport.handshake_places[place].second = 0;
+	}
 	if (transport.handshake_places[place].second != second)
 	{
 		transport.handshake_places[place].second = second;
@@ -667,6 +711,7 @@ static int handshake_answer_allowed(const struct sockaddr_in *address, unsigned 
 	if (transport.handshake_places[place].answers >= HANDSHAKE_ANSWERS_PER_SECOND)
 		return 0;
 	transport.handshake_places[place].answers++;
+	transport.handshake_answers++;
 	return 1;
 }
 
@@ -699,19 +744,31 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 		return;
 	if (peer && peer->state == PEER_CHALLENGED)
 	{
-		/* (the client's challenge again: the same answer, not too often) */
-		if (peer->handshake_length && now - peer->handshake_time >= HANDSHAKE_AGAIN_MILLISECONDS &&
-			handshake_answer_allowed(address, now))
+		/* (the client's challenge again: the same answer, not too often;
+		its place is had, so the new handshakes' count is not this one's) */
+		if (peer->handshake_length && now - peer->handshake_time >= HANDSHAKE_AGAIN_MILLISECONDS)
 		{
 			peer->handshake_time = now;
 			send_raw(peer, peer->handshake, peer->handshake_length);
 		}
 		return;
 	}
+	/* (a new connection from an address and port that has one: the client
+	was restarted or reconnects, and the old one is gone. A first packet is
+	unsealed, so an old one still talking goes as a close does, once nothing
+	sealed follows; the client's next challenge is answered then) */
+	if (peer && now - peer->heard_time < RESTARTED_QUIET_MILLISECONDS)
+	{
+		if (!peer->closing)
+		{
+			peer->closing = 1;
+			peer->closing_time = now;
+			peer->closing_heard = peer->heard_time;
+		}
+		return;
+	}
 	if (!handshake_answer_allowed(address, now))
 		return;
-	/* (a new connection from an address that had one: the client was
-	restarted without closing the old one, which is gone) */
 	if (peer)
 		forget(peer);
 	/* (one address holds a few places in the handshake at most: its next
@@ -964,6 +1021,8 @@ static int take_reliable(struct peer *peer, const unsigned char *packet, int len
 	if (payload_length < 0)
 		return 0;
 	peer->heard_time = now;
+	/* (its acknowledgement of ours: only from a packet that opens) */
+	acknowledged(peer, ce_read_u16(packet + 5), now);
 	peer->in_sequence = (peer->in_sequence + 1) & 0xffff;
 	if (peer->state == PEER_ACCEPTED)
 	{
@@ -1010,7 +1069,6 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 	unsigned int ahead = (sequence - peer->in_sequence) & 0xffff;
 	int index, taken;
 
-	acknowledged(peer, ce_read_u16(packet + 5), now);
 	if (ahead == 0)
 	{
 		int took = take_reliable(peer, packet, length, now);
@@ -1056,6 +1114,7 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 		if (ce_open(peer->key, packet + 7, length - 7, payload, sizeof(payload)) < 0)
 			return;
 		peer->heard_time = now;
+		acknowledged(peer, ce_read_u16(packet + 5), now);
 
 		for (index = 0; index < EARLY_PACKETS; index++)
 		{
@@ -1082,8 +1141,15 @@ static void reliable_data(struct peer *peer, const unsigned char *packet, int le
 		}
 		return;
 	}
-	/* (one already had: acknowledged again; one far ahead: the client
-	sends it again) */
+	/* (one already had: acknowledged again, and its acknowledgement of ours
+	taken if it opens; one far ahead: the client sends it again) */
+	if (length <= CE_PACKET_SIZE + 16)
+	{
+		unsigned char payload[CE_PACKET_SIZE];
+
+		if (ce_open(peer->key, packet + 7, length - 7, payload, sizeof(payload)) >= 0)
+			acknowledged(peer, ce_read_u16(packet + 5), now);
+	}
 	send_control(peer, TYPE_ACK);
 }
 
