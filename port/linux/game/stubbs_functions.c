@@ -868,11 +868,11 @@ static boolean stubbs_function_spawn(
 the objects that can be seen from one cluster awake besides the players'
 (object_pvs_set_camera, object_pvs_set_object); the retail Stubbs game keeps
 a list of camera points and objects instead, and each one's cluster wakes
-the objects it can see. The list is kept here: an object gone drops out, as
-in the retail game, and a full list takes no more. The retail game keeps it
-in the game state, so a revert brings back the checkpoint's list; here a
-revert, a reset or a new map clears it (the scripts add the cameras again at
-the next cutscene). */
+the objects it can see. As in the retail game the list is in the game state,
+so a saved game and a revert bring it back as it was; a new map or a reset
+starts it empty. An object gone drops out, and a full list takes no more.
+The list is allocated only in Stubbs mode (which a process keeps from its
+start), so Halo's game state is laid out as before. */
 
 enum
 {
@@ -881,28 +881,19 @@ enum
 	_stubbs_activation_camera_point,
 };
 
-static struct
+struct stubbs_activation_list
 {
-	short type;
-	long index;
-} stubbs_activations[MAXIMUM_STUBBS_ACTIVATIONS];
-static short stubbs_activation_count;
-static unsigned long stubbs_activation_revert_count;
-static long stubbs_activation_game_time;
-
-/* (a revert, a reset or a new map since the list was last looked at: it is
-cleared) */
-static void stubbs_activation_check_current(
-	void)
-{
-	if (stubbs_activation_revert_count != game_state_port_revert_count() ||
-		game_time_get() < stubbs_activation_game_time)
+	short count;
+	short pad;
+	struct
 	{
-		stubbs_activation_count = 0;
-	}
-	stubbs_activation_revert_count = game_state_port_revert_count();
-	stubbs_activation_game_time = game_time_get();
-}
+		short type;
+		short pad;
+		long index;
+	} entries[MAXIMUM_STUBBS_ACTIVATIONS];
+};
+
+static struct stubbs_activation_list *stubbs_activations;
 
 static boolean stubbs_function_activation(
 	char const *name,
@@ -926,17 +917,16 @@ static boolean stubbs_function_activation(
 	arguments = type != NONE ? hs_macro_function_evaluate(function_index, thread_index, initialize) : no_arguments;
 	if (!arguments)
 		return TRUE;
-	stubbs_activation_check_current();
-	if (type == NONE)
-		stubbs_activation_count = 0;
-	else if (arguments[0] != NONE)
+	if (stubbs_activations && type == NONE)
+		stubbs_activations->count = 0;
+	else if (stubbs_activations && arguments[0] != NONE)
 	{
-		if (stubbs_activation_count < MAXIMUM_STUBBS_ACTIVATIONS)
+		if (stubbs_activations->count < MAXIMUM_STUBBS_ACTIVATIONS)
 		{
-			stubbs_activations[stubbs_activation_count].type = type;
-			stubbs_activations[stubbs_activation_count].index = type == _stubbs_activation_camera_point ?
+			stubbs_activations->entries[stubbs_activations->count].type = type;
+			stubbs_activations->entries[stubbs_activations->count].index = type == _stubbs_activation_camera_point ?
 				(short)arguments[0] : arguments[0];
-			stubbs_activation_count++;
+			stubbs_activations->count++;
 		}
 		else
 		{
@@ -954,6 +944,23 @@ static boolean stubbs_function_activation(
 }
 
 #ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+void stubbs_functions_activation_initialize(
+	void)
+{
+	if (!stubbs_mode_active())
+		return;
+	stubbs_activations = game_state_malloc("stubbs activations", "list", sizeof(*stubbs_activations));
+	csmemset(stubbs_activations, 0, sizeof(*stubbs_activations));
+	stubbs_mode_log("the objects' activation list: %d entries in the game state", MAXIMUM_STUBBS_ACTIVATIONS);
+}
+
+void stubbs_functions_activation_initialize_for_new_map(
+	void)
+{
+	if (stubbs_activations)
+		stubbs_activations->count = 0;
+}
+
 void stubbs_functions_activation_pvs(
 	unsigned long *pvs)
 {
@@ -961,29 +968,28 @@ void stubbs_functions_activation_pvs(
 	struct structure_bsp *structure_bsp = global_structure_bsp_get();
 	short index = 0;
 
-	stubbs_activation_check_current();
-	if (!scenario || !structure_bsp)
+	if (!stubbs_activations || !scenario || !structure_bsp)
 		return;
-	while (index < stubbs_activation_count)
+	while (index < stubbs_activations->count)
 	{
 		short cluster_index = NONE;
+		long entry_index = stubbs_activations->entries[index].index;
 
-		if (stubbs_activations[index].type == _stubbs_activation_camera_point)
+		if (stubbs_activations->entries[index].type == _stubbs_activation_camera_point)
 		{
-			if (VALID_INDEX(stubbs_activations[index].index, scenario->cutscene_camera_points.count))
+			if (VALID_INDEX(entry_index, scenario->cutscene_camera_points.count))
 			{
 				struct scenario_cutscene_camera_point *point = TAG_BLOCK_GET_ELEMENT(
-					&scenario->cutscene_camera_points, stubbs_activations[index].index,
-					struct scenario_cutscene_camera_point);
+					&scenario->cutscene_camera_points, entry_index, struct scenario_cutscene_camera_point);
 				struct location location;
 
 				scenario_location_from_point(&location, &point->position);
 				cluster_index = location.cluster_index;
 			}
 		}
-		else if (object_try_and_get(stubbs_activations[index].index))
+		else if (object_try_and_get(entry_index))
 		{
-			struct object_datum *root = object_get(object_get_ultimate_parent(stubbs_activations[index].index));
+			struct object_datum *root = object_get(object_get_ultimate_parent(entry_index));
 
 			if (TEST_FLAG(root->object.flags, _object_connected_to_map_bit))
 				cluster_index = root->object.location.cluster_index;
@@ -991,7 +997,7 @@ void stubbs_functions_activation_pvs(
 		else
 		{
 			/* (an object gone: out of the list) */
-			stubbs_activations[index] = stubbs_activations[--stubbs_activation_count];
+			stubbs_activations->entries[index] = stubbs_activations->entries[--stubbs_activations->count];
 			continue;
 		}
 		if (VALID_INDEX(cluster_index, structure_bsp->clusters.count))
