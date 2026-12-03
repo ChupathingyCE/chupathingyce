@@ -20,9 +20,16 @@ void error(short priority, char const *format, ...)
 	trace("error %d %s\n", priority, format);
 }
 
+/* (the failed call it names, to its arguments, and its code: how a file
+spelled the call's arguments in its line isn't a Direct3D 8 call, and a
+buffer the backend makes logs its own spelling) */
 void rasterizer_error(long error_result, char const *format, ...)
 {
-	trace("rasterizer_error %ld %s\n", error_result, format);
+	int length = 0;
+
+	while (format[length] && format[length] != '(')
+		length++;
+	trace("rasterizer_error %ld %.*s\n", error_result, length, format);
 }
 
 void display_assert(char *information, char *file, long line, boolean fatal)
