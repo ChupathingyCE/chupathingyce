@@ -181,14 +181,18 @@ renderer interface (`source/rasterizer/render_device.h`) has them. Every
 draw and clear the game hands over is hashed at the top of the backend's
 draw, before anything decides not to draw it (a shader still compiling, the
 shader prep pass, room, no target). Each is lowered from the game's own
-state, not from what bgfx made of it:
+state, not from what bgfx made of it (`port/linux/src/rd_lower.h`):
 - its pipeline key and pixel variant, from the game's render and texture
   stage states, its primitive and its targets' formats;
-- its programs by the game's identity (the vertex program's code, its
-  immediate form, the combiners' words);
-- the values its draw record holds, with the viewport in the game's units;
-- the device's vertex constants and the values of registers no stream feeds;
-- its textures' bytes, and the vertex bytes and indices it reads.
+- its programs by the game's identity (the vertex program's code, the
+  combiners' words);
+- the values its draw record holds, with the viewport in the game's units,
+  and each stage's values (the water's bump environment, the color key);
+- the device's vertex constants;
+- its textures' bytes, its indices, and its vertices in one form: four
+  floats a register, decoded from the game's vertex formats, the values no
+  stream feeds included. A draw from the game's immediate mode and the same
+  draw from its own vertices in frame memory hash the same.
 
 Nothing of a look or of the window is in it: no translated shader, no
 target pixels, no samples, no room above white. So it is the same in the
@@ -197,7 +201,7 @@ the interface must leave it as it was. `tools/draw_hash.py` compares it with
 the others where both runs have it.
 
 `tools/test_rd_hash.py` checks the hash itself, on a10:
-- each of 21 parts of the lowering made wrong on purpose
+- each of 22 parts of the lowering made wrong on purpose
   (`HALO_RD_HASH_FAULT`) moves the rd_ hash on every steady tick that drew,
   and leaves the draw hash as it was;
 - the look and the window changed (display.hdr, 4x multisampling,
@@ -206,6 +210,16 @@ the others where both runs have it.
 The gate runs both with `--rd-hash` and counts them in its verdict. They
 also run alone: `python3 tools/test_rd_hash.py --binary <build>` (it needs
 `HALO_DATA_ROOT_SCRIPT`, as the gate does).
+
+Those faults are made after the lowering, so they show the hash covers
+each part, not that every input reaches the right part.
+`tools/test_rd_lower.py` checks that, with no maps and no game, in the pull
+requests' tests: it compiles the lowering against stub state, sets each
+render state, each stage's texture stage states and each other input in
+turn, and checks the fields that changed against
+`tools/tests/rd_lower/expected.txt`. The inputs that land nowhere are listed
+there, each with its reason. A dropped input, or one read into the wrong
+field, fails it.
 
 `debug.draw_hash_trace` logs every draw of one tick's frame with its parts'
 hashes: two runs' traces show which draws differ and in which part.
@@ -234,7 +248,7 @@ python3 configure.py --pgo=off && ninja linux64
 HALO_DATA_ROOT_SCRIPT=<script that makes a data root of links to the maps> \
 python3 tools/renderer_gate.py --binary build/linux64/chupathingy --out gate \
   --xvfb :90 --env HALO_VULKAN_BLOCKLIST=false --maps <stock Xbox maps> \
-  [--maps-ce <Custom Edition maps>] --repeat-first \
+  [--maps-ce <Custom Edition maps>] --repeat-first --rd-hash \
   --platform "Linux (bgfx on lavapipe, OpenGL on llvmpipe)"
 ```
 

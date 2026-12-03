@@ -35,7 +35,7 @@ import draw_hash  # noqa: E402
 FAULTS = ("blend_source", "blend_operation", "cull", "front_face", "color_write", "depth_compare",
           "stencil_operation", "back_stencil", "line_width", "color_format", "texture_kind", "alpha_compare",
           "extensions", "fog_end", "viewport", "depth_range", "sampler_filter", "stencil_reference", "constants",
-          "attribute", "program")
+          "attribute", "program", "stage_values")
 # (these touch only the draws that have such a part: the rd hash must move on
 # some ticks, not every one)
 SOME_DRAWS = ("attribute",)
