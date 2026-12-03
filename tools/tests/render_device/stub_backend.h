@@ -399,4 +399,32 @@ RD_API void rd_set_sampler_parts(uint32_t stage, uint32_t parts, const struct rd
 }
 #endif
 
+#if RD_BACKEND_MINOR >= 2
+RD_API void rd_set_cull_parts(uint32_t parts, uint32_t cull, uint32_t front_face)
+{
+	(void)parts; (void)cull; (void)front_face;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 2
+RD_API void rd_set_depth_parts(uint32_t parts, int test, int write, uint32_t compare)
+{
+	(void)parts; (void)test; (void)write; (void)compare;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 2
+RD_API void rd_set_blend_parts(uint32_t parts, int enabled, uint32_t source, uint32_t destination, uint32_t operation)
+{
+	(void)parts; (void)enabled; (void)source; (void)destination; (void)operation;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 2
+RD_API void rd_set_texture_stage_parts(uint32_t stage, uint32_t parts, const struct rd_texture_stage *texture_stage)
+{
+	(void)stage; (void)parts; (void)texture_stage;
+}
+#endif
+
 #endif

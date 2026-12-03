@@ -171,14 +171,14 @@ void rasterizer_text_begin(
 			24,
 			!parameters->map[1] || !parameters->meter_parameters);
 
-		/* (where a setter sets more than this file did, the rest is what the
-		game leaves there when the text begins: the front face clockwise, no
-		depth writes, a less-or-equal depth compare. The blend's factors and
-		operation are the framebuffer blend function's, set next) */
-		rd_set_cull(_rd_cull_none, _rd_cull_clockwise);
+		/* (only the parts this file sets: the front face, depth writes and
+		compare are the game's other files', the blend's factors and
+		operation the framebuffer blend function's, set next. No z bias:
+		the enables off, and amounts of a z bias of 0) */
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
 		rd_set_color_write(1 | 2 | 4);
-		rd_set_blend(TRUE, _rd_blend_one, _rd_blend_zero, _rd_blend_add);
-		rd_set_depth(FALSE, FALSE, _rd_compare_less_equal);
+		rd_set_blend_parts(_rd_blend_enable_bit, TRUE, 0, 0, 0);
+		rd_set_depth_parts(_rd_depth_test_bit, FALSE, FALSE, 0);
 		rd_set_depth_bias(FALSE);
 		rd_set_depth_bias_amounts(0.0f, 0.0f);
 		rasterizer_set_framebuffer_blend_function(
@@ -344,16 +344,15 @@ maps_done:
 		}
 
 		rasterizer_set_pixel_shader(&pixel_shader);
-		rd_set_cull(_rd_cull_counterclockwise, _rd_cull_clockwise);
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 		rasterizer_set_vertex_shader_permutation(4, 8, FALSE);
 		{
 			struct rd_texture_stage texture_stage;
 
-			/* (no alpha kill; the rest as the game leaves stage 0 here: no
-			color key or sign, its own coordinates, no bump environment) */
+			/* (no alpha kill; the stage's other state as it was) */
 			csmemset(&texture_stage, 0, sizeof(texture_stage));
 			texture_stage.size = RD_SIZE(struct rd_texture_stage);
-			rd_set_texture_stage(0, &texture_stage);
+			rd_set_texture_stage_parts(0, _rd_stage_alpha_kill_bit, &texture_stage);
 		}
 	}
 

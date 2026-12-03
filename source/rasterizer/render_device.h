@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 1
+#define RD_INTERFACE_MINOR 2
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -790,6 +790,42 @@ enum
 	_rd_sampler_all = 0x7ff
 };
 
+/* the parts of the cull, depth, blend and texture stage state their parts
+setters set (1.2) */
+enum
+{
+	_rd_cull_mode_bit = 1 << 0,
+	_rd_cull_front_face_bit = 1 << 1
+};
+
+enum
+{
+	_rd_depth_test_bit = 1 << 0,
+	_rd_depth_write_bit = 1 << 1,
+	_rd_depth_compare_bit = 1 << 2
+};
+
+enum
+{
+	_rd_blend_enable_bit = 1 << 0,
+	_rd_blend_source_bit = 1 << 1,
+	_rd_blend_destination_bit = 1 << 2,
+	_rd_blend_operation_bit = 1 << 3
+};
+
+enum
+{
+	_rd_stage_alpha_kill_bit = 1 << 0,
+	_rd_stage_color_key_operation_bit = 1 << 1,
+	_rd_stage_color_key_color_bit = 1 << 2,
+	_rd_stage_color_sign_bit = 1 << 3,
+	_rd_stage_texture_coordinate_index_bit = 1 << 4,
+	_rd_stage_bump_matrix_bit = 1 << 5,
+	_rd_stage_bump_scale_bit = 1 << 6,
+	_rd_stage_bump_offset_bit = 1 << 7,
+	_rd_stage_all = 0xff
+};
+
 /* a stage's other state, which the pixel shader reads: the Xbox's texture
 stage states (D3DTSS_ALPHAKILL, COLORKEYOP, COLORKEYCOLOR, COLORSIGN,
 TEXCOORDINDEX, BUMPENVMAT00 to 11, BUMPENVLSCALE, BUMPENVLOFFSET). The first
@@ -1094,6 +1130,18 @@ others as they were: for a calling file that sets some of a sampler while
 the game's files not yet moved set the rest, where what they leave there
 differs from draw to draw (a stage's w addressing under the text) */
 RD_API void rd_set_sampler_parts(uint32_t stage, uint32_t parts, const struct rd_sampler *sampler);
+#endif
+
+#if RD_BACKEND_MINOR >= 2
+/* (1.2) only the parts named (_rd_cull_*_bit, _rd_depth_*_bit,
+_rd_blend_*_bit, _rd_stage_*_bit), the others as they were: a moved file
+sets exactly what it set before, while the files not yet moved set the
+rest */
+RD_API void rd_set_cull_parts(uint32_t parts, uint32_t cull, uint32_t front_face);
+RD_API void rd_set_depth_parts(uint32_t parts, int test, int write, uint32_t compare);
+RD_API void rd_set_blend_parts(uint32_t parts, int enabled, uint32_t source, uint32_t destination,
+	uint32_t operation);
+RD_API void rd_set_texture_stage_parts(uint32_t stage, uint32_t parts, const struct rd_texture_stage *texture_stage);
 #endif
 
 /* (a later minor version's calls go here, each inside

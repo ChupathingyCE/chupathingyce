@@ -407,24 +407,27 @@ stages.
    It's a backend header (every call static inline) that makes each `rd_`
    call as the game's own Direct3D 8 calls.
    - On the original Xbox those are the Xbox's Direct3D 8: the same calls
-     the file made before, at no cost, and no memory but a 4 KB frame
-     memory ring per moved file.
+     the file made before, at no cost. Its only memory is one frame memory
+     ring the size of the largest draw a moved file makes from it, and one
+     layout table, for all moved files (`render_device_d3d8.c`).
    - Everywhere else they go to the Direct3D 8 front end (`d3d8_gl.c`)
      and the backend under it (bgfx, OpenGL, a console's), as the unmoved
      files' do. No console repository changes for a move.
    - A draw from frame memory is replayed as the game's immediate mode
-     (Begin, SetVertexData, End).
+     (Begin, SetVertexData, End), so the ring only holds one draw, and
+     what `rd_frame_alloc` gives is valid until the next allocation, not
+     for `RD_FRAMES_IN_FLIGHT` frames.
    - A call with no Direct3D 8 form yet (targets, passes, programs,
      buffers, textures, queries) logs an error and does nothing. Each gets
      one when the first file that needs it moves.
 
-   Where an `rd_` setter covers more state than the file set, the file
-   passes what the game leaves there at that point. It's measured on a10,
-   b30 and d40, and the gate proves it: the `rd_` hash and the draw hash
-   stay the same. Where that value differs from draw to draw, the interface
-   gets a narrower setter in a minor version (1.1: `rd_set_sampler_parts`,
-   for a stage's w addressing under the text). Each such case is noted in
-   the moved file.
+   A moved file writes exactly the states it wrote before, no more. Where
+   an `rd_` setter covers more state than the file set, it uses that
+   setter's parts form, which sets only the parts named: the sampler's
+   (1.1), and the cull, depth, blend and texture stage's (1.2). Nothing a
+   file didn't set changes for the draws after it, whatever the context.
+   Depth-bias amounts are passed shaped like the game's z bias, so they go
+   through `D3DRS_ZBIAS` as before.
 2. **Later: native backends.** Once `rasterizer_xbox.c` has moved, the
    bgfx backend implements `rd_` itself and the Direct3D 8 front end is
    turned around onto it, for the frozen OpenGL fallback only. Each
