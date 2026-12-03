@@ -10,6 +10,7 @@ builds of a file give the same lines for the same calls.
 */
 
 #include "cseries.h"
+#include "rasterizer/rasterizer.h"
 #include <xtl.h>
 
 void trace(char const *format, ...);
@@ -21,9 +22,14 @@ void *trace_map(unsigned long long at, unsigned long bytes);
 
 static unsigned char *d3d8_log_block;
 static unsigned long d3d8_log_used;
-/* what a test sets: the next create fails, or makes nothing; the lock at
-this count fails (none: -1) */
+/* what a test sets: the next create fails, or makes nothing; the lock or
+unlock at this count fails (none: -1) */
 int d3d8_log_fail_create, d3d8_log_create_null, d3d8_log_fail_lock_at = -1, d3d8_log_lock_count;
+int d3d8_log_fail_unlock_at = -1, d3d8_log_unlock_count;
+
+/* (each create, lock and unlock line ends with the game's lock operation
+then, rasterizer_globals.current_lock_operation) */
+#define D3D8_LOG_OPERATION ((int)rasterizer_globals.current_lock_operation)
 
 DWORD D3D__RenderState[D3DRS_MAX];
 D3DDevice *global_d3d_device;
@@ -87,8 +93,8 @@ int __stdcall D3DDevice_CreateTexture(unsigned int width, unsigned int height, u
 	unsigned int usage, D3DFORMAT format, unsigned int pool, D3DTexture **texture)
 {
 	*texture = d3d8_log_resource(0);
-	trace("CreateTexture %u %u %u %u %d %u -> %ld\n", width, height, levels, usage, format, pool,
-		d3d8_log_place(*texture));
+	trace("CreateTexture %u %u %u %u %d %u -> %ld op %d\n", width, height, levels, usage, format, pool,
+		d3d8_log_place(*texture), D3D8_LOG_OPERATION);
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
@@ -96,8 +102,8 @@ int __stdcall D3DDevice_CreateVolumeTexture(unsigned int width, unsigned int hei
 	unsigned int levels, unsigned int usage, D3DFORMAT format, unsigned int pool, D3DVolumeTexture **texture)
 {
 	*texture = d3d8_log_resource(0);
-	trace("CreateVolumeTexture %u %u %u %u %u %d %u -> %ld\n", width, height, depth, levels, usage, format, pool,
-		d3d8_log_place(*texture));
+	trace("CreateVolumeTexture %u %u %u %u %u %d %u -> %ld op %d\n", width, height, depth, levels, usage, format, pool,
+		d3d8_log_place(*texture), D3D8_LOG_OPERATION);
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
@@ -105,7 +111,8 @@ int __stdcall D3DDevice_CreateCubeTexture(unsigned int edge, unsigned int levels
 	D3DFORMAT format, unsigned int pool, D3DCubeTexture **texture)
 {
 	*texture = d3d8_log_resource(0);
-	trace("CreateCubeTexture %u %u %u %d %u -> %ld\n", edge, levels, usage, format, pool, d3d8_log_place(*texture));
+	trace("CreateCubeTexture %u %u %u %d %u -> %ld op %d\n", edge, levels, usage, format, pool, d3d8_log_place(*texture),
+		D3D8_LOG_OPERATION);
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
@@ -113,7 +120,8 @@ int __stdcall D3DDevice_CreateVertexBuffer(unsigned int length, unsigned int usa
 	unsigned int pool, D3DVertexBuffer **buffer)
 {
 	*buffer = d3d8_log_resource(length);
-	trace("CreateVertexBuffer %u %u %u %u -> %ld\n", length, usage, fvf, pool, d3d8_log_place(*buffer));
+	trace("CreateVertexBuffer %u %u %u %u -> %ld op %d\n", length, usage, fvf, pool, d3d8_log_place(*buffer),
+		D3D8_LOG_OPERATION);
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
@@ -121,7 +129,8 @@ int __stdcall D3DDevice_CreateIndexBuffer(unsigned int length, unsigned int usag
 	unsigned int pool, D3DIndexBuffer **buffer)
 {
 	*buffer = d3d8_log_resource(length);
-	trace("CreateIndexBuffer %u %u %d %u -> %ld\n", length, usage, format, pool, d3d8_log_place(*buffer));
+	trace("CreateIndexBuffer %u %u %d %u -> %ld op %d\n", length, usage, format, pool, d3d8_log_place(*buffer),
+		D3D8_LOG_OPERATION);
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
@@ -130,7 +139,8 @@ int __stdcall D3DDevice_CreateIndexBuffer(unsigned int length, unsigned int usag
 void __stdcall D3DTexture_LockRect(D3DTexture *texture, UINT level, D3DLOCKED_RECT *locked, const RECT *rectangle,
 	DWORD flags)
 {
-	trace("LockRect %ld %u %d %u\n", d3d8_log_place(texture), level, rectangle != NULL, (unsigned)flags);
+	trace("LockRect %ld %u %d %u op %d\n", d3d8_log_place(texture), level, rectangle != NULL, (unsigned)flags,
+		D3D8_LOG_OPERATION);
 	locked->pBits = d3d8_log_lock_fails() ? NULL : d3d8_log_locked + level * 1024;
 	locked->Pitch = 77;
 }
@@ -138,7 +148,8 @@ void __stdcall D3DTexture_LockRect(D3DTexture *texture, UINT level, D3DLOCKED_RE
 void __stdcall D3DCubeTexture_LockRect(D3DCubeTexture *texture, D3DCUBEMAP_FACES face, UINT level,
 	D3DLOCKED_RECT *locked, const RECT *rectangle, DWORD flags)
 {
-	trace("CubeLockRect %ld %d %u %d %u\n", d3d8_log_place(texture), face, level, rectangle != NULL, (unsigned)flags);
+	trace("CubeLockRect %ld %d %u %d %u op %d\n", d3d8_log_place(texture), face, level, rectangle != NULL,
+		(unsigned)flags, D3D8_LOG_OPERATION);
 	locked->pBits = d3d8_log_lock_fails() ? NULL : d3d8_log_locked + level * 1024 + face * 128;
 	locked->Pitch = 77;
 }
@@ -146,7 +157,8 @@ void __stdcall D3DCubeTexture_LockRect(D3DCubeTexture *texture, D3DCUBEMAP_FACES
 void __stdcall D3DVolumeTexture_LockBox(D3DVolumeTexture *texture, UINT level, D3DLOCKED_BOX *locked,
 	const D3DBOX *box, DWORD flags)
 {
-	trace("LockBox %ld %u %d %u\n", d3d8_log_place(texture), level, box != NULL, (unsigned)flags);
+	trace("LockBox %ld %u %d %u op %d\n", d3d8_log_place(texture), level, box != NULL, (unsigned)flags,
+		D3D8_LOG_OPERATION);
 	locked->pBits = d3d8_log_lock_fails() ? NULL : d3d8_log_locked + level * 8192;
 	locked->RowPitch = 77;
 	locked->SlicePitch = 1000;
@@ -154,8 +166,24 @@ void __stdcall D3DVolumeTexture_LockBox(D3DVolumeTexture *texture, UINT level, D
 
 void __stdcall D3DVertexBuffer_Lock(D3DVertexBuffer *buffer, UINT offset, UINT size, BYTE **data, DWORD flags)
 {
-	trace("VertexBufferLock %ld %u %u %u\n", d3d8_log_place(buffer), offset, size, (unsigned)flags);
+	trace("VertexBufferLock %ld %u %u %u op %d\n", d3d8_log_place(buffer), offset, size, (unsigned)flags,
+		D3D8_LOG_OPERATION);
 	*data = d3d8_log_lock_fails() ? NULL : (BYTE *)xbox_pointer(((struct D3DResource *)buffer)->Data) + offset;
+}
+
+/* the header's inline index lock and unlocks (D3D8_CALLTRACE) */
+void d3d8_calltrace_index_lock(void const *buffer, UINT offset, UINT size, DWORD flags, BYTE **data)
+{
+	trace("IndexBufferLock %ld %u %u %u op %d\n", d3d8_log_place(buffer), offset, size, (unsigned)flags,
+		D3D8_LOG_OPERATION);
+	if (d3d8_log_lock_fails())
+		*data = NULL;
+}
+
+HRESULT d3d8_calltrace_unlock(char const *call, void const *resource, UINT face, UINT level)
+{
+	trace("%s %ld %u %u op %d\n", call, d3d8_log_place(resource), face, level, D3D8_LOG_OPERATION);
+	return d3d8_log_unlock_count++ == d3d8_log_fail_unlock_at ? E_FAIL : S_OK;
 }
 
 unsigned int __stdcall D3DResource_Release(D3DResource *resource)

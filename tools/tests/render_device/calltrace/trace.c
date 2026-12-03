@@ -6,6 +6,7 @@ built without the game's headers: the game's prefix header reroutes the C
 library (memset to csmemset, printf), which the stand-ins below replace.
 */
 
+#define _GNU_SOURCE
 #include <stdarg.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -24,7 +25,11 @@ void trace(char const *format, ...)
 xbox_address takes what the stand-ins make) */
 void *trace_map(unsigned long long at, unsigned long bytes)
 {
+#ifdef MAP_FIXED_NOREPLACE
+	return mmap((void *)at, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+#else
 	return mmap((void *)at, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+#endif
 }
 
 /* (the game's pow is its own: halo_pow) */
