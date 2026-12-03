@@ -323,6 +323,12 @@ enum
 	HALO_ANIMATION_SIZE = 0xB4,
 	STUBBS_ANIMATION_SIZE = 0xBC,
 	STUBBS_ANIMATION_INSERT_OFFSET = 0x38,
+	/* Halo's loop frame (a short at 0x2E) is, in Stubbs's, the number of
+	the animation's permutation, the N of its name's "&N" (every one of
+	a10's 793 animations: it is 0 on all the others, airborne ones too).
+	As a loop frame it made those loop and never end, a punch striking
+	on every lap; Stubbs's animations loop as Halo's with none */
+	HALO_ANIMATION_LOOP_FRAME_OFFSET = 0x2E,
 	/* a unit seat's weapons (0xBC, as Halo's): Halo's animations block (of
 	animation indices) is, in Stubbs, a block of 0x1C-byte sets, each with
 	such a block at 0x10 (reclaimer: animations_extended). The first set's
@@ -330,6 +336,12 @@ enum
 	ANIMATION_UNIT_SEAT_WEAPONS_OFFSET = 0x58,
 	ANIMATION_UNIT_WEAPON_SIZE = 0xBC,
 	ANIMATION_UNIT_WEAPON_ANIMATIONS_OFFSET = 0x98,
+	/* and its aiming screen (0x18 bytes: yaw and pitch per frame, frame
+	counts): Halo's at 0x60 with 0x20 unused after it, Stubbs's after the
+	0x20 at 0x80 (reclaimer: the weapon's pad, then right_yaw_per_frame) */
+	HALO_ANIMATION_UNIT_WEAPON_AIMING_OFFSET = 0x60,
+	STUBBS_ANIMATION_UNIT_WEAPON_AIMING_OFFSET = 0x80,
+	ANIMATION_UNIT_WEAPON_AIMING_SIZE = 0x18,
 	STUBBS_ANIMATION_SET_SIZE = 0x1C,
 	STUBBS_ANIMATION_SET_ANIMATIONS_OFFSET = 0x10,
 	STUBBS_ANIMATION_INSERT_SIZE = 0x08,
@@ -626,6 +638,7 @@ static long stubbs_animation_convert(unsigned char *base, unsigned long size, un
 			memmove(to + STUBBS_ANIMATION_INSERT_OFFSET,
 				from + STUBBS_ANIMATION_INSERT_OFFSET + STUBBS_ANIMATION_INSERT_SIZE,
 				HALO_ANIMATION_SIZE - STUBBS_ANIMATION_INSERT_OFFSET);
+			memset(to + HALO_ANIMATION_LOOP_FRAME_OFFSET, 0, 2);
 		}
 	}
 	if (!count || count > 0x1000)
@@ -648,10 +661,18 @@ static long stubbs_animation_convert(unsigned char *base, unsigned long size, un
 			stubbs_host(base, size, weapons_address, weapon_count * ANIMATION_UNIT_WEAPON_SIZE) : NULL;
 		for (weapon_index = 0; weapons && weapon_index < weapon_count; weapon_index++)
 		{
-			unsigned char *block = weapons + weapon_index * ANIMATION_UNIT_WEAPON_SIZE +
-				ANIMATION_UNIT_WEAPON_ANIMATIONS_OFFSET;
+			unsigned char *weapon = weapons + weapon_index * ANIMATION_UNIT_WEAPON_SIZE;
+			unsigned char *block = weapon + ANIMATION_UNIT_WEAPON_ANIMATIONS_OFFSET;
 			unsigned long set_count, sets_address;
 			unsigned char *first_set;
+
+			/* (its aiming screen where Halo reads it, Halo's unused bytes
+			after it cleared) */
+			memmove(weapon + HALO_ANIMATION_UNIT_WEAPON_AIMING_OFFSET, weapon + STUBBS_ANIMATION_UNIT_WEAPON_AIMING_OFFSET,
+				ANIMATION_UNIT_WEAPON_AIMING_SIZE);
+			memset(weapon + HALO_ANIMATION_UNIT_WEAPON_AIMING_OFFSET + ANIMATION_UNIT_WEAPON_AIMING_SIZE, 0,
+				ANIMATION_UNIT_WEAPON_ANIMATIONS_OFFSET - HALO_ANIMATION_UNIT_WEAPON_AIMING_OFFSET -
+				ANIMATION_UNIT_WEAPON_AIMING_SIZE);
 
 			memcpy(&set_count, block, 4);
 			memcpy(&sets_address, block + 4, 4);

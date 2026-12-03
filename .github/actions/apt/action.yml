@@ -28,7 +28,8 @@ runs:
         echo "LLVM_MAJOR=$llvm" >> "$GITHUB_ENV"
         echo "key=apt-$PRESET-$(printf '%s\n' "$ImageOS" "$ImageVersion" "$packages" | cat - "$SCRIPT" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
-    # (saved by main's full build only: build.yml's CACHE_SAVE)
+    # (saved at the end of a job that passed, when build.yml's CACHE_SAVE
+    # says so; a run that restores nothing, the nightly, only looks it up)
     - if: env.CACHE_SAVE == 'true'
       id: cache
       uses: actions/cache@v4
@@ -36,6 +37,7 @@ runs:
         path: ${{ runner.temp }}/apt
         key: ${{ steps.apt.outputs.key }}
         restore-keys: apt-${{ inputs.preset }}-
+        lookup-only: ${{ env.CACHE_RESTORE != 'true' }}
     - if: env.CACHE_SAVE != 'true' && env.CACHE_RESTORE == 'true'
       id: restore
       uses: actions/cache/restore@v4
@@ -48,7 +50,7 @@ runs:
       shell: bash
       env:
         APT_CACHE: ${{ runner.temp }}/apt
-        APT_CACHE_HIT: ${{ steps.cache.outputs.cache-hit || steps.restore.outputs.cache-hit }}
+        APT_CACHE_HIT: ${{ env.CACHE_RESTORE == 'true' && (steps.cache.outputs.cache-hit || steps.restore.outputs.cache-hit) || '' }}
       run: |
         timeout 1200 bash "$GITHUB_ACTION_PATH/install.sh"
         echo "/usr/lib/llvm-$LLVM_MAJOR/bin" >> "$GITHUB_PATH"

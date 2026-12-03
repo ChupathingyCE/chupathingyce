@@ -153,6 +153,7 @@ enum
 	_tab_display,
 	_tab_sound,
 	_tab_game,
+	_tab_mods,
 	_tab_guide,
 	_tab_network,
 	_tab_paths,
@@ -161,8 +162,8 @@ enum
 	NUMBER_OF_TABS
 };
 
-static const char *const tab_names[NUMBER_OF_TABS] = { "DISPLAY", "SOUND", "GAME", "GUIDE", "NETWORK", "PATHS",
-	"UPDATES", "ALL" };
+static const char *const tab_names[NUMBER_OF_TABS] = { "DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "NETWORK",
+	"PATHS", "UPDATES", "ALL" };
 
 enum
 {
@@ -1605,6 +1606,9 @@ static void settings_rows_build(void)
 		break;
 	case _tab_game:
 		page_rows(SETTINGS_PAGE_GAME, -1);
+		break;
+	case _tab_mods:
+		page_rows(SETTINGS_PAGE_MODS, -1);
 		break;
 	case _tab_guide:
 		page_rows(SETTINGS_PAGE_GUIDE, -1);
