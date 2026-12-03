@@ -55,6 +55,11 @@ compile them; a number is its function at any time */
 #define LUA_HS_FUNCTION_FIRST 0x7400
 struct hs_function_definition *lua_scripting_hs_function(short index);
 short lua_scripting_hs_function_find(char const *name);
+/* whether a sandboxed script's execute_script names a function or global
+it may not (crash, core_save, game_speed, ...): hs_find_function_by_name and
+hs_find_global_by_name find none then, so the expression does not compile,
+however it hides the name */
+boolean lua_scripting_hs_function_refused(char const *name);
 
 /* whether a script's preframe set this object's node matrices since the
 last tick (a Chimera script that poses an object, as SPV3's first-person
@@ -85,6 +90,7 @@ static __inline void lua_scripting_precamera(float position[3], float *field_of_
 }
 #define lua_scripting_hs_function(index) ((void)sizeof(index), (struct hs_function_definition *)0)
 #define lua_scripting_hs_function_find(name) ((void)sizeof(name), (short)-1)
+#define lua_scripting_hs_function_refused(name) ((void)sizeof(name), (boolean)0)
 #define lua_scripting_object_posed(object_index) ((void)sizeof(object_index), (boolean)0)
 #define lua_scripting_draw_text(local_player_index) ((void)sizeof(local_player_index))
 

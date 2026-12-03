@@ -15942,6 +15942,9 @@ short hs_find_global_by_name(
 {
 	short global_index;
 
+	/* port: nor a global it may not name (lua_scripting.h) */
+	if (lua_scripting_hs_function_refused(name))
+		return NONE;
 	for (global_index = 0; global_index<hs_external_global_count; global_index++)
 	{
 		if (_stricmp(name, hs_global_external_get(global_index)->name) == 0)
@@ -16062,6 +16065,10 @@ short hs_find_function_by_name(
 {
 	short function_index;
 
+	/* port: a function a Lua script's execute_script may not name
+	(lua_scripting.h) is none */
+	if (lua_scripting_hs_function_refused(name))
+		return NONE;
 	{
 		short mcc_index = mcc_script_find(name);
 		if (mcc_index != NONE)

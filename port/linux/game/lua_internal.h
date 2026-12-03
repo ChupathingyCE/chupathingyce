@@ -79,7 +79,8 @@ enum lua_script_kind
 	/* lua/<pack>/scripts/global, while that pack's menus are in use */
 	_lua_script_pack,
 	/* lua/scripts/map/<map>.lua (or the pack's), while that map is loaded */
-	_lua_script_map
+	_lua_script_map,
+	number_of_lua_script_kinds
 };
 
 /* a script's timer (set_timer): its function called each interval_ms of
@@ -114,12 +115,40 @@ struct lua_script
 	struct lua_timer timers[LUA_MAXIMUM_TIMERS];
 	short timer_count;
 	long next_timer_id;
+	/* while a call into it runs (lua_script_pcall): the time it must end
+	by (system_milliseconds), else 0 */
+	unsigned long deadline;
+	/* it ran past that: no more calls; closed at the next tick */
+	boolean stopped;
+	/* the milliseconds its calls took since the last tick began; and over
+	every tick, the ticks, and the most in one (logged when it closes) */
+	unsigned long tick_spent;
+	unsigned long window_start;
+	unsigned long time_spent;
+	unsigned long ticks;
+	unsigned long tick_peak;
 };
 
 /* ---------- lua_scripting.c */
 
 /* the script of a Lua state (every state is one of ours) */
 struct lua_script *lua_script_from_state(lua_State *state);
+/* text (NUL terminated, in a buffer of size bytes) with every IP address
+in it but loopback and unspecified written as a tag (addr#3f2a9c, the
+log's: port/linux/src/log_address.h; whole only with debug.log_addresses),
+in place: what a script prints, wherever it shows */
+void lua_redact(char *text, size_t size);
+/* every call into a script (its chunk, a callback, a timer): lua_pcall's,
+held to a time (a second; its chunk's first run, five), past which the
+script is stopped with an error and closed at the next tick, so that a
+script that never returns, a map's own that came with a download, cannot
+hang the game */
+int lua_script_pcall(lua_State *state, int arguments, int results);
+/* whether a script's data folder (an Xbox path) holds more than a script
+may write (64 MB): its writes are refused then */
+boolean lua_data_folder_full(char const *folder);
+/* the script a call into which runs now (lua_script_pcall), else NULL */
+extern struct lua_script *lua_running_script;
 /* a line in debug.txt, "lua: ..." */
 void lua_log(char const *format, ...) __attribute__((format(printf, 1, 2)));
 /* the same, only the first time this key is given (a function name, an
@@ -157,6 +186,11 @@ void lua_chimera_api_map_changed(void);
 /* runs a script's chunk: the API's version check; FALSE (logged) when it
 failed */
 boolean lua_chimera_api_run(struct lua_script *script, char const *chunk, unsigned int size);
+/* the loaded map's own script, as Chimera finds it: in the cache header's
+padding (its address in the tag data at 0x310, its size at 0x314), only
+where it lies in the tag data. Its text (malloc'd, NUL terminated: free()
+it) and size, or NULL */
+char *lua_chimera_api_embedded_script(char const *map, unsigned int *size);
 /* calls every script's callback of this kind, in Chimera's priority order */
 void lua_chimera_api_call(enum lua_callback callback);
 /* the "command" and "rcon message" callbacks: FALSE when one blocked it */
