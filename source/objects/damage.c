@@ -837,6 +837,27 @@ void object_set_melee_attack_inhibited(
 	return;
 }
 
+/* port: a shield's stun time in ticks, as the Xbox works it out: the
+product in the x87's wider precision, cut to a 64-bit integer by its _ftol
+(fistp qword), of which the short keeps the low 16 bits. A cast straight to
+short is undefined past 32767 ticks and differs by CPU: x86-64 gives 0, so a
+shield whose stun time is "never" (SPV3's Brute bosses, 1e10 seconds)
+recharged in full on the next tick and the Brute could not be hurt; arm64
+gave -1. Smaller values now agree with the Xbox too: the old float product
+could round a fraction of a second to one tick more (0.7 s gave 21, the Xbox
+20). Every stock map's stun times are whole seconds, which give the same
+ticks either way */
+static short damage_shield_stun_ticks(
+	real seconds)
+{
+	double ticks = (double)seconds * TICKS_PER_SECOND;
+
+	if (!(ticks > -9.2e18 && ticks < 9.2e18))
+		return 0;
+
+	return (short)(long long)ticks;
+}
+
 static void object_damage_shield(
 	long object_index,
 	struct damage_resistance const *damage_resistance,
@@ -1028,7 +1049,7 @@ static void object_damage_shield(
 		object->object.shield_vitality == 0.f)
 	{
 		object->object.shield_stun_ticks =
-			(short)(damage_resistance->shield_stun_time * TICKS_PER_SECOND);
+			damage_shield_stun_ticks(damage_resistance->shield_stun_time);
 	}
 
 	*shield_damage_reference = shield_damage;
