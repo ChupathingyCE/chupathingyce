@@ -691,12 +691,15 @@ its 25 pairs of blending functions (add, dot, multiply, multiply 2x, subtract
 for each of the two), but one place too early: it draws the pair before the
 one the tag asks for, and for add then add the first map alone. Chimera
 fixes the order for every map and keeps Halo PC's order only for a list of
-older Custom Edition maps (matched by name and tag checksum). OpenSauce maps
-(SPV3's) were made against Halo PC's order, so we keep it for them: their
-overlays are drawn with the pair Halo PC draws (SPV3's dynamic reticles drew
-a flat square at the crosshair with the pair asked for). FALSE, and the overlay drawn as the Xbox draws it, for any
-other map. Two map overlays are left as they are: Halo PC's second pair
-there reads a texture stage nothing set. */
+older Custom Edition maps (matched by name and tag checksum), and so do we:
+those on its list that rely on it (port/linux/game/ce_gearbox_maps.c, from
+Chimera's fix/multitexture_overlay_fix.cpp by SnowyMouse, Aerocatia and
+Cambidd; GPL-3.0). OpenSauce maps (SPV3's) were made against Halo PC's
+order, so we keep it for them too: their overlays are drawn with the pair
+Halo PC draws (SPV3's dynamic reticles drew a flat square at the crosshair
+with the pair asked for). FALSE, and the overlay drawn as the Xbox draws
+it, for any other map. Two map overlays are left as they are: Halo PC's
+second pair there reads a texture stage nothing set. */
 static boolean hud_multitexture_overlay_gearbox_pair(
 	short const blending_function[2],
 	short pc_blending_function[2],
@@ -719,19 +722,22 @@ static boolean hud_multitexture_overlay_gearbox_pair(
 		_hud_multitexture_overlay_blend_function_multiply2x,
 		_hud_multitexture_overlay_blend_function_subtract,
 	};
-	static boolean logged = FALSE;
+	/* (said once for each map loaded: ce_gearbox_maps_loads) */
+	static unsigned long logged_load = 0;
+	boolean listed = ce_gearbox_map_relies_on(_ce_look_gearbox_multitexture_blend_modes);
 	short pair;
 
-	if (!opensauce_map_active() ||
+	if ((!opensauce_map_active() && !listed) ||
 		blending_function[0] < 0 || blending_function[0] >= NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS ||
 		blending_function[1] < 0 || blending_function[1] >= NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS)
 	{
 		return FALSE;
 	}
-	if (!logged)
+	if (logged_load != ce_gearbox_maps_loads())
 	{
-		logged = TRUE;
-		error(_error_silent, "OpenSauce map: HUD multitexture overlays drawn with Halo PC's blending functions");
+		logged_load = ce_gearbox_maps_loads();
+		error(_error_silent, "%s: HUD multitexture overlays drawn with Halo PC's blending functions",
+			listed ? "Custom Edition map on Chimera's list" : "OpenSauce map");
 	}
 	pair = place[blending_function[0]] * NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS +
 		place[blending_function[1]] - 1;
