@@ -383,13 +383,22 @@ static void test_join_taken(int loss_percent)
 	{
 		int unreliable = 0;
 
+		/* (ours too, unreliable, as a joined client sends its keep-alive:
+		a bare acknowledgement doesn't tell the server we're there) */
+		static const unsigned char keep_alive[2] = { 2, 0 };
+
 		payload_count = 0;
 		for (index = 0; index < 400; index++)
+		{
+			if (index % 90 == 0)
+				ce_client_send(&client, keep_alive, sizeof(keep_alive), 0, now);
 			tick();
+		}
 		for (index = 0; index < payload_count; index++)
 			unreliable += !payload_reliable[index];
 		CHECK(unreliable > 0);
 	}
+
 	/* (reliable payloads to the server: every one acknowledged) */
 	for (sent = 0, index = 0; sent < 60 && index < 3000; index++)
 	{
