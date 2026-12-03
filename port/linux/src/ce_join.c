@@ -48,6 +48,16 @@ enum
 	MESSAGE_GAME_OVER = 25,
 	MESSAGE_CLIENT_LOADED = 26,
 	MESSAGE_RECONNECT = 33,
+	/* a client leaving the game: its player's removal (the player as the
+	game settings' roster has it), then its leave (our capture of the 1.0.10
+	client quitting a game: both in one reliable payload, then the close once
+	the server has acknowledged it) */
+	MESSAGE_REMOVE_PLAYER = 29,
+	MESSAGE_LEAVING = 30,
+	REMOVE_PLAYER_SIZE = 34,
+	LEAVING_SIZE = 6,
+	/* the leave's acknowledgement waited for, at most */
+	LEAVE_MILLISECONDS = 1000,
 
 	DELTA_CLIENT_KEEP_ALIVE = 52,
 
@@ -465,6 +475,16 @@ void ce_join_tick(struct ce_join *join, unsigned int now)
 	ce_client_tick(&join->client, now);
 	if (join->state == CE_JOIN_ENDED || join->state == CE_JOIN_WAITING)
 		return;
+	/* (leaving: closed once the server has our leave, or after a while) */
+	if (join->leaving)
+	{
+		if (!ce_client_unacknowledged(&join->client) || now - join->leave_time >= LEAVE_MILLISECONDS ||
+			join->client.state == CE_CLIENT_CLOSED)
+		{
+			end(join, CE_JOIN_LEFT);
+		}
+		return;
+	}
 	if (join->client.state == CE_CLIENT_CLOSED)
 	{
 		join->connection_reason = join->client.closed_reason;
@@ -503,12 +523,83 @@ void ce_join_loaded(struct ce_join *join, unsigned int now)
 int ce_join_send(struct ce_join *join, const unsigned char *payload, int length, int reliable, unsigned int now)
 {
 	join->now = now;
-	if (join->state != CE_JOIN_PLAYING)
+	if (join->state != CE_JOIN_PLAYING || join->leaving)
 		return 0;
 	return ce_client_send(&join->client, payload, length, reliable, now);
 }
 
+/* our player's removal, as the 1.0.10 client sends it: the version, the
+name (12 big-endian 16-bit characters), color, icon (none), machine,
+controller, team and roster slot, then the type */
+static int remove_player_message(const struct ce_join *join, unsigned char out[REMOVE_PLAYER_SIZE])
+{
+	int slot, index;
+
+	for (slot = 0; slot < CE_GAME_PLAYERS; slot++)
+	{
+		const struct ce_network_player *player = &join->settings.players[slot];
+
+		if (!player->name[0] || player->machine != join->machine)
+			continue;
+		memset(out, 0, REMOVE_PLAYER_SIZE);
+		out[0] = CE_MESSAGE_VERSION;
+		for (index = 0; index < 12 && player->name[index]; index++)
+			out[2 + index * 2] = (unsigned char)player->name[index];
+		out[25] = (unsigned char)((unsigned int)player->color >> 8);
+		out[26] = (unsigned char)player->color;
+		out[27] = 0xff;
+		out[28] = 0xff;
+		out[29] = (unsigned char)player->machine;
+		out[30] = (unsigned char)player->controller;
+		out[31] = (unsigned char)player->team;
+		out[32] = (unsigned char)slot;
+		out[REMOVE_PLAYER_SIZE - 1] = MESSAGE_REMOVE_PLAYER;
+		return 1;
+	}
+	return 0;
+}
+
 void ce_join_leave(struct ce_join *join)
 {
-	end(join, CE_JOIN_LEFT);
+	unsigned char remove[REMOVE_PLAYER_SIZE], leaving[LEAVING_SIZE] = { CE_MESSAGE_VERSION, 0, 0, 0, 0, MESSAGE_LEAVING };
+	unsigned char payload[CE_PACKET_SIZE];
+	struct ce_bits bits;
+	int index, have_player;
+
+	/* (in a game: said first, as the 1.0.10 client says it, and the close
+	once the server has it (ce_join_tick); else closed at once) */
+	if (join->leaving || (join->state != CE_JOIN_PLAYING && join->state != CE_JOIN_LOADING))
+	{
+		if (!join->leaving)
+			end(join, CE_JOIN_LEFT);
+		return;
+	}
+	have_player = remove_player_message(join, remove);
+	memset(payload, 0, sizeof(payload));
+	ce_bits_begin(&bits, payload, sizeof(payload));
+	ce_bits_write(&bits, 11, 0);
+	if (have_player)
+	{
+		ce_bits_write(&bits, 1, 0);
+		ce_bits_write(&bits, 16, CE_MESSAGE_FLAGS | ((REMOVE_PLAYER_SIZE + 2) << 4));
+		for (index = 0; index < REMOVE_PLAYER_SIZE; index++)
+			ce_bits_write(&bits, 8, remove[index]);
+	}
+	ce_bits_write(&bits, 1, 0);
+	ce_bits_write(&bits, 16, CE_MESSAGE_FLAGS | ((LEAVING_SIZE + 2) << 4));
+	for (index = 0; index < LEAVING_SIZE; index++)
+		ce_bits_write(&bits, 8, leaving[index]);
+	{
+		int total = (bits.position + 7) / 8;
+
+		bits.position = 0;
+		ce_bits_write(&bits, 11, (unsigned int)total);
+		if (!ce_client_send(&join->client, payload, total, 1, join->now))
+		{
+			end(join, CE_JOIN_LEFT);
+			return;
+		}
+	}
+	join->leaving = 1;
+	join->leave_time = join->now;
 }
