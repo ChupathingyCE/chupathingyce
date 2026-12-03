@@ -72,6 +72,8 @@ void const *cache_file_loaded_header(
 	void);
 char const *cache_files_build_region(
 	char const *build);
+unsigned long cache_files_build_tag_cache_size(
+	char const *build);
 char const *cache_files_multiplayer_region(
 	char build[0x20]);
 boolean cache_files_map_plays_multiplayer(

@@ -712,6 +712,16 @@ server's, which has no player) */
 #define HALO_GUIDE 1
 #endif
 
+/* the Xbox's 22 MB tag cache only (source/cache/physical_memory_map.h,
+TAG_CACHE_MAXIMUM_SIZE): every console, where the Japanese release's 288 KB
+more is a decision per console; a map of that build is refused, plainly
+(cache_files.c, cache_file_header_verify). The desktops and Android reserve
+the larger one */
+#if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_XBOX_TAG_CACHE)
+#define HALO_CONSOLE_XBOX_TAG_CACHE 1
+#endif
+
 /* the plain missing maps screen (missing_maps_screen.c): every console; the
 desktops check the maps before the game starts (sdl_platform.c) */
 #if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \

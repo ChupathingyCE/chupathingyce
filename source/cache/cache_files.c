@@ -447,6 +447,50 @@ static struct cache_file_tag_instance *cache_empty_tag_instance(
 	return &empty_tag_instance;
 }
 
+/* port: the tag cache a released build's Xbox maps are linked for, at the
+Xbox's address (physical_memory_map.h): its 22 MB, or more for a build
+listed here, whose executable made it larger (its tags are where an NTSC
+map's are; its structure bsps load to the top of the larger cache). A map's
+header names its build, so it can claim only one of these sizes */
+static struct
+{
+	char const *build;
+	unsigned long tag_cache_size;
+} const cache_file_build_tag_cache_sizes[] =
+{
+	/* the Japanese release's (its executable makes and protects 0x1648000
+	bytes at 0x803A6000; the NTSC and PAL releases', 0x1600000) */
+	{ "01.03.14.0009", 0x1648000 },
+};
+
+/* the tag cache a build's Xbox maps are linked for (build is a cache file
+header's, which need not end it): TAG_CACHE_SIZE unless it is listed above.
+It may be more than this build's tag cache (TAG_CACHE_MAXIMUM_SIZE, a
+console's): cache_file_header_verify refuses such a map */
+unsigned long cache_files_build_tag_cache_size(
+	char const *build)
+{
+	short index;
+
+	for (index = 0; index < NUMBEROF(cache_file_build_tag_cache_sizes); index++)
+	{
+		if (!csstrncmp(build, cache_file_build_tag_cache_sizes[index].build, sizeof(cache_file_globals.header.build)))
+			return cache_file_build_tag_cache_sizes[index].tag_cache_size;
+	}
+
+	return TAG_CACHE_SIZE;
+}
+
+/* the tag cache the open Xbox map's tags and structure bsps are checked
+against: its build's, never more than this build's tag cache */
+static unsigned long cache_file_tag_cache_size(
+	void)
+{
+	unsigned long size = cache_files_build_tag_cache_size(cache_file_globals.header.build);
+
+	return size < TAG_CACHE_MAXIMUM_SIZE ? size : TAG_CACHE_MAXIMUM_SIZE;
+}
+
 /* port: whether count elements of element_size bytes at address all lie in
 the region_size bytes at region (no elements always do): a map's pointers
 and counts are checked so before anything follows them */
@@ -539,7 +583,7 @@ static boolean cache_file_tag_header_verify(
 				xbox_pointer(tag_instances[absolute_index].base_address) : NULL;
 
 			if (base_address &&
-				!cache_file_region_contains(tag_header, TAG_CACHE_SIZE, base_address, 1, 1))
+				!cache_file_region_contains(tag_header, cache_file_tag_cache_size(), base_address, 1, 1))
 			{
 				problem = "tag data address";
 			}
@@ -566,11 +610,12 @@ static boolean cache_file_structure_bsp_reference_verify(
 	byte *tag_cache_base_address = physical_memory_get_tag_cache_base_address();
 	long tag_data_size = cache_file_globals.header.tag_data_size;
 	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(reference->structure_bsp.index);
+	unsigned long tag_cache_size = cache_file_tag_cache_size();
 	long read_size;
 
 	if (reference->file_offset < 0 ||
 		reference->file_size < (long)sizeof(struct cache_file_structure_bsp_header) ||
-		reference->file_size > TAG_CACHE_SIZE ||
+		(unsigned long)reference->file_size > tag_cache_size ||
 		reference->file_offset > cache_file_globals.header.file_length - reference->file_size)
 	{
 		error(
@@ -586,7 +631,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 	read_size = (reference->file_size + CACHE_FILE_SECTOR_SIZE - 1) & ~(CACHE_FILE_SECTOR_SIZE - 1);
 	if (!cache_file_region_contains(
 		tag_cache_base_address + tag_data_size,
-		TAG_CACHE_SIZE - tag_data_size,
+		tag_cache_size - tag_data_size,
 		xbox_pointer(reference->base_address),
 		read_size,
 		1))
@@ -649,7 +694,7 @@ void *cache_files_tag_cache(
 		return xbox_pointer(CE_TAG_CACHE_BASE);
 	}
 #endif
-	*size = TAG_CACHE_SIZE;
+	*size = cache_file_tag_cache_size();
 
 	return physical_memory_get_tag_cache_base_address();
 }
@@ -809,7 +854,7 @@ void *cache_files_tag_room(
 	struct scenario *scenario;
 	byte *base = physical_memory_get_tag_cache_base_address();
 	unsigned long start = ((unsigned long)cache_file_globals.header.tag_data_size + 15) & ~15UL;
-	unsigned long end = 0x01600000;
+	unsigned long end = cache_file_tag_cache_size();
 	long index;
 
 	*size = 0;
@@ -933,9 +978,10 @@ void cache_files_enable_writes(
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), 0x01600000, PAGE_READWRITE);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), TAG_CACHE_MAXIMUM_SIZE, PAGE_READWRITE);
 #else
-	XPhysicalProtect((void *)0x803A6000, 0x01600000, PAGE_READWRITE);
+	/* port: (all of it: a map of a build with a larger one may load next) */
+	XPhysicalProtect((void *)0x803A6000, TAG_CACHE_MAXIMUM_SIZE, PAGE_READWRITE);
 #endif
 
 	return;
@@ -946,9 +992,11 @@ void cache_files_disable_writes(
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), 0x01600000, PAGE_READONLY);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), TAG_CACHE_MAXIMUM_SIZE, PAGE_READONLY);
 #else
-	XPhysicalProtect((void *)0x803A6000, 0x01600000, PAGE_READONLY);
+	/* port: (all of it: past the map's build's tag cache, nothing is
+	written either) */
+	XPhysicalProtect((void *)0x803A6000, TAG_CACHE_MAXIMUM_SIZE, PAGE_READONLY);
 #endif
 	XPhysicalProtect(
 		xbox_pointer(cache_file_globals.tag_header->vertex_buffers),
@@ -1198,15 +1246,32 @@ boolean cache_file_header_verify(
 	to whole sectors still fits, the cache being whole sectors). Checked
 	without overflow: the offset and size are each checked first. A
 	Custom Edition map's goes in a larger tag cache of its own, and is
-	checked further against its file before it is opened: ce_map_checks.c */
+	checked further against its file before it is opened: ce_map_checks.c.
+	An Xbox map's tag cache is its build's (cache_files_build_tag_cache_size):
+	one of a build whose tag cache is larger than this build's (the
+	Japanese release's, on a console) cannot load, and says so */
+	if (header->version == 5 &&
+		cache_files_build_tag_cache_size(header->build) > TAG_CACHE_MAXIMUM_SIZE)
+	{
+		error(
+			_error_silent,
+			"the map '%s' cannot load: its build (%.32s) needs a %lu KB tag cache, more than this one's %lu KB",
+			scenario_name,
+			header->build,
+			cache_files_build_tag_cache_size(header->build) / 1024,
+			(unsigned long)TAG_CACHE_MAXIMUM_SIZE / 1024);
+
+		return FALSE;
+	}
 	if (header->file_length < (long)sizeof(struct cache_file_header) ||
 		header->tag_data_offset < 0 ||
 		header->tag_data_size < 0 ||
 #ifdef HALO_CUSTOM_EDITION
 		header->tag_data_size > (CACHE_FILE_VERSION_IS_PC(header->version) ?
-			(long)opensauce_maps_header_tag_cache_size(header, CE_TAG_CACHE_STOCK_SIZE) : TAG_CACHE_SIZE) ||
+			(long)opensauce_maps_header_tag_cache_size(header, CE_TAG_CACHE_STOCK_SIZE) :
+			(long)cache_files_build_tag_cache_size(header->build)) ||
 #else
-		header->tag_data_size > TAG_CACHE_SIZE ||
+		header->tag_data_size > (long)cache_files_build_tag_cache_size(header->build) ||
 #endif
 		header->tag_data_offset > header->file_length - header->tag_data_size)
 	{
@@ -2366,7 +2431,8 @@ long scenario_tags_load(
 #endif
 		if (cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE))
 		{
-			csmemset(tag_cache_base_address, 0xCD, 0x01600000);
+			/* port: (as much as the map's build's tag cache is) */
+			csmemset(tag_cache_base_address, 0xCD, cache_file_tag_cache_size());
 			cache_file_read(
 				NONE,
 				cache_file_globals.header.tag_data_offset,
@@ -2430,9 +2496,10 @@ long scenario_tags_load(
 			anything reads it (port/linux/game/tag_validate.c): a map whose
 			tags' pointers cannot be trusted is refused; what can be
 			corrected is */
-			if (!tag_validate_tags(
+			if (!tag_validate_tags_in(
 				tag_cache_base_address,
 				cache_file_globals.header.tag_data_size,
+				cache_file_tag_cache_size(),
 				cache_file_globals.header.file_length,
 				scenario_name))
 			{
@@ -2596,7 +2663,7 @@ boolean scenario_structure_bsp_load(
 	csmemset(
 		tag_cache_base_address + cache_file_globals.header.tag_data_size + CACHE_FILES_RESERVED_AFTER_TAGS,
 		0xCD,
-		0x01600000 - cache_file_globals.header.tag_data_size - CACHE_FILES_RESERVED_AFTER_TAGS);
+		cache_file_tag_cache_size() - cache_file_globals.header.tag_data_size - CACHE_FILES_RESERVED_AFTER_TAGS);
 	{
 		boolean read_complete;
 
