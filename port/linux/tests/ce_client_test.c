@@ -694,6 +694,137 @@ static void test_silent_clients(void)
 	CHECK(silent_until(last + 121000, 1, 1));
 }
 
+/* a close is unsealed: from a connected client that keeps talking, it
+changes nothing; from one that then says nothing, the connection goes a
+little later; still in the handshake, at once */
+static void test_closes_checked(void)
+{
+	static const unsigned char close_packet[3] = { 0xfe, 0xfe, 0x68 };
+	struct ce_event event;
+	unsigned int last;
+	int index, left = 0;
+
+	last = joined(1, 1, &event);
+	CHECK(last != 0);
+	/* (a close in its name, then its pings and keep-alives as ever: kept) */
+	ce_transport_packet(close_packet, sizeof(close_packet), &client_address, now);
+	for (index = 0; index < 300; index++)
+	{
+		static const unsigned char keep_alive[] = { 1, 0, 0, 0, 0, CE_MESSAGE_POSTGAME_KEEP_ALIVE };
+		unsigned char payload[64];
+		int length = ce_payload_from_message(keep_alive, sizeof(keep_alive), payload, sizeof(payload));
+
+		if (index % 10 == 0)
+			ce_client_send(&client, payload, length, 0, now);
+		tick();
+		while (ce_transport_next_event(&event))
+			left |= event.type == CE_EVENT_LEFT;
+	}
+	CHECK(!left && client.state == CE_CLIENT_CONNECTED);
+	/* (a close, then nothing: gone within a few seconds) */
+	ce_client_close(&client);
+	CHECK(next_event(CE_EVENT_LEFT, &event));
+	/* (in the handshake: a close ends it, and the next challenge is
+	answered as a new one) */
+	reset(0, 1);
+	ce_client_start(&client, client_send, client_payload, NULL, 31, now);
+	CHECK(to_server.count == 1);
+	tick();
+	CHECK(to_client.count == 0 && client.state != CE_CLIENT_CHALLENGING);
+	to_server.count = 0;
+	ce_transport_packet(close_packet, sizeof(close_packet), &client_address, now);
+	ce_client_start(&client, client_send, client_payload, NULL, 32, now);
+	CHECK(wait_for(connected, 400));
+}
+
+/* one address's handshakes: a few answered a second, a few places held */
+static void test_handshakes_limited(void)
+{
+	struct sockaddr_in squatter = client_address;
+	unsigned char challenge[7 + CE_CHALLENGE_SIZE];
+	unsigned int random = 99;
+	int index, answers = 0, second;
+
+	reset(0, 1);
+	squatter.sin_addr.s_addr = htonl(0x0a000002);
+	memset(challenge, 0, sizeof(challenge));
+	challenge[0] = 0xfe;
+	challenge[1] = 0xfe;
+	challenge[2] = 0x01;
+	/* (twenty from one address, each from another port, in one moment) */
+	now = (now / 1000 + 1) * 1000;
+	for (index = 0; index < 20; index++)
+	{
+		squatter.sin_port = htons((unsigned short)(4000 + index));
+		ce_challenge_new(&random, challenge + 7);
+		ce_transport_packet(challenge, sizeof(challenge), &squatter, now);
+	}
+	answers = to_client.count;
+	CHECK(answers == 4);
+	to_client.count = 0;
+	/* (and the same port's challenge again and again: answered again a few
+	times a second at most) */
+	for (second = 0; second < 3; second++)
+	{
+		now = (now / 1000 + 1) * 1000;
+		for (index = 0; index < 40; index++)
+		{
+			ce_transport_packet(challenge, sizeof(challenge), &squatter, now + (unsigned int)index * 20);
+		}
+	}
+	CHECK(to_client.count <= 3 * 4);
+	to_client.count = 0;
+	/* (seconds of it, from many ports: the others' places stay theirs, and
+	a player from another address gets in) */
+	for (second = 0; second < 40; second++)
+	{
+		now += 1000;
+		for (index = 0; index < 8; index++)
+		{
+			squatter.sin_port = htons((unsigned short)(5000 + second * 8 + index));
+			ce_challenge_new(&random, challenge + 7);
+			ce_transport_packet(challenge, sizeof(challenge), &squatter, now);
+		}
+	}
+	to_client.count = 0;
+	ce_client_start(&client, client_send, client_payload, NULL, 41, now);
+	CHECK(wait_for(connected, 400));
+}
+
+/* a key agreement value of small order is turned away */
+static void test_weak_values(void)
+{
+	static const unsigned int weak[] = { 1, 256, 65281, 65536 };
+	int index;
+
+	for (index = 0; index < (int)(sizeof(weak) / sizeof(weak[0])); index++)
+	{
+		unsigned char *response;
+		int closed = 0, packet;
+
+		reset(0, 1);
+		ce_client_start(&client, client_send, client_payload, NULL, 51 + (unsigned int)index, now);
+		tick();
+		/* (the client's answer on its way: its value made weak) */
+		CHECK(to_server.count == 1 && to_server.packets[0].data[2] == 0x03);
+		if (to_server.count != 1)
+			continue;
+		response = to_server.packets[0].data + 7 + CE_CHALLENGE_SIZE;
+		response[13] = (unsigned char)(weak[index] >> 16);
+		response[14] = (unsigned char)(weak[index] >> 8);
+		response[15] = (unsigned char)weak[index];
+		ce_transport_packet(to_server.packets[0].data, to_server.packets[0].length, &client_address, now);
+		to_server.count = 0;
+		for (packet = 0; packet < to_client.count; packet++)
+			closed |= to_client.packets[packet].length == 3 && to_client.packets[packet].data[2] == 0x68;
+		CHECK(closed);
+	}
+	/* (an ordinary one still joins) */
+	reset(0, 1);
+	ce_client_start(&client, client_send, client_payload, NULL, 60, now);
+	CHECK(wait_for(connected, 400));
+}
+
 int main(void)
 {
 	test_capture_values();
@@ -708,6 +839,9 @@ int main(void)
 	test_lost_and_odd_packets();
 	test_resends_spread();
 	test_silent_clients();
+	test_closes_checked();
+	test_handshakes_limited();
+	test_weak_values();
 	ce_transport_stop();
 	if (failures)
 	{
