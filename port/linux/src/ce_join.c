@@ -203,7 +203,11 @@ static void send_join(struct ce_join *join, const unsigned char *message, int le
 	{
 		unsigned char character = message[18 + map_length];
 
-		if (character < 0x20 || character >= 0x7f || character == '/' || character == '\\')
+		/* (a name the server chose, used to find a file: letters, digits,
+		'_', '-' and '.', never first, never two together) */
+		if (!((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+			(character >= '0' && character <= '9') || character == '_' || character == '-' ||
+			(character == '.' && map_length > 0 && join->map[map_length - 1] != '.')))
 		{
 			end(join, CE_JOIN_NO_MAP);
 			return;
@@ -358,7 +362,23 @@ static void start_connection(struct ce_join *join)
 	ce_client_start(&join->client, client_send, on_payload, join, ce_random(&join->random), join->now);
 }
 
-void ce_join_start(struct ce_join *join, const struct ce_join_identity *identity, ce_join_send_function send,
+/* the install's number: 32 lowercase hex digits, not all zero */
+static int key_valid(const char *key)
+{
+	int index, nonzero = 0;
+
+	for (index = 0; index < 32; index++)
+	{
+		char digit = key[index];
+
+		if (!((digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f')))
+			return 0;
+		nonzero |= digit != '0';
+	}
+	return key[32] == 0 && nonzero;
+}
+
+int ce_join_start(struct ce_join *join, const struct ce_join_identity *identity, ce_join_send_function send,
 	ce_join_map_function map_checksum, ce_join_event_function event, ce_join_payload_function payload,
 	void *context, unsigned int seed, unsigned int now)
 {
@@ -376,7 +396,14 @@ void ce_join_start(struct ce_join *join, const struct ce_join_identity *identity
 	join->now = now;
 	join->ping = -1;
 	ce_random(&join->random);
+	if (!key_valid(join->identity.key))
+	{
+		join->state = CE_JOIN_ENDED;
+		join->ended_reason = CE_JOIN_BAD_KEY;
+		return 0;
+	}
 	start_connection(join);
+	return 1;
 }
 
 void ce_join_packet(struct ce_join *join, const unsigned char *packet, int length, unsigned int now)

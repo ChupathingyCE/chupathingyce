@@ -121,13 +121,17 @@ static int read_u32(const struct map *map, unsigned long offset, unsigned int *v
 	return 1;
 }
 
-/* the CRC continued over a part of the file */
-static int crc_range(const struct map *map, unsigned long offset, unsigned long length, unsigned int *crc)
+/* the CRC continued over a part of the file; *budget the bytes still
+allowed (all the parts together no more than the file: a map whose list
+names one part many times is none) */
+static int crc_range(const struct map *map, unsigned long offset, unsigned long length, unsigned int *crc,
+	unsigned long *budget)
 {
 	unsigned char chunk[CHUNK];
 
-	if (offset > map->size || length > map->size - offset)
+	if (offset > map->size || length > map->size - offset || length > *budget)
 		return 0;
+	*budget -= length;
 	while (length)
 	{
 		unsigned long step = length < CHUNK ? length : CHUNK;
@@ -160,6 +164,7 @@ static int computed(const struct map *map, unsigned int *checksum)
 {
 	unsigned int tag_data, tag_data_size, tag_array, scenario_id, tag_count, model_offset, model_size;
 	unsigned int bsp_count, bsp_address, crc = 0;
+	unsigned long budget = map->size;
 	unsigned long array_offset, scenario_offset = 0, list_offset = 0;
 	unsigned int index;
 	int found = 0;
@@ -207,12 +212,14 @@ static int computed(const struct map *map, unsigned int *checksum)
 		unsigned int start, size;
 
 		if (!read_u32(map, list_offset + (unsigned long)index * BSP_SIZE, &start) ||
-			!read_u32(map, list_offset + (unsigned long)index * BSP_SIZE + 4, &size) || !crc_range(map, start, size, &crc))
+			!read_u32(map, list_offset + (unsigned long)index * BSP_SIZE + 4, &size) ||
+			!crc_range(map, start, size, &crc, &budget))
 		{
 			return 0;
 		}
 	}
-	if (!crc_range(map, model_offset, model_size, &crc) || !crc_range(map, tag_data, tag_data_size, &crc))
+	if (!crc_range(map, model_offset, model_size, &crc, &budget) ||
+		!crc_range(map, tag_data, tag_data_size, &crc, &budget))
 		return 0;
 	*checksum = ~crc;
 	return 1;

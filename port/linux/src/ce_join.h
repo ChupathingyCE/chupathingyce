@@ -78,6 +78,9 @@ enum
 	CE_JOIN_CONNECTION,
 	/* ce_join_leave */
 	CE_JOIN_LEFT,
+	/* the identity's key isn't 32 hex digits (ce_join_new_key's), or is
+	all zero: not started */
+	CE_JOIN_BAD_KEY,
 };
 
 /* what happened, for the caller */
@@ -159,8 +162,9 @@ int ce_join_request(const struct ce_join_identity *identity, unsigned int answer
 	const char challenge[7], unsigned char out[146]);
 
 /* a join started (seed: any random number; now: the caller's clock in
-milliseconds) */
-void ce_join_start(struct ce_join *join, const struct ce_join_identity *identity, ce_join_send_function send,
+milliseconds): 1, else 0 (the identity's key isn't one: ended, nothing
+sent) */
+int ce_join_start(struct ce_join *join, const struct ce_join_identity *identity, ce_join_send_function send,
 	ce_join_map_function map_checksum, ce_join_event_function event, ce_join_payload_function payload,
 	void *context, unsigned int seed, unsigned int now);
 /* a packet from the server's address */
