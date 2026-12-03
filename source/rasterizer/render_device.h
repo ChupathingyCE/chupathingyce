@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 7
+#define RD_INTERFACE_MINOR 8
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -181,8 +181,11 @@ enum
 	/* made once (a level's structure, a model's parts), uploaded once, and
 	again only where rd_buffer_update says */
 	_rd_buffer_static = 0,
-	/* the session's: written again each frame, as a ring (the game's
-	dynamic vertex and index buffers); never cached nor watched */
+	/* the session's: written again from a start, over and over, as a ring
+	(the game's dynamic vertex and index buffers, each frame; the detail
+	objects', at each new cell): the space rd_ring_write gives, or from 1.8
+	the caller's own offsets, mapped with _rd_map_discard at each start and
+	_rd_map_no_overwrite after it. Never cached nor watched */
 	_rd_buffer_ring = 1,
 	NUMBER_OF_RD_BUFFER_KINDS = 2
 };
@@ -192,6 +195,22 @@ enum
 	_rd_buffer_vertices = 0,
 	_rd_buffer_indices16 = 1,
 	NUMBER_OF_RD_BUFFER_USES = 2
+};
+
+/* how a buffer's bytes are mapped (1.8, rd_buffer_map_as): the values are
+the original Xbox's lock flags, which its Direct3D 8 takes as they are */
+enum
+{
+	/* a start: no draw made after it reads what the buffer held before it
+	(a ring's first bytes each time it starts over). The Xbox waits for the
+	GPU to be done with the buffer here (its lock with no flags); a backend
+	with memory of its own gives the buffer new memory and nothing waits.
+	rd_buffer_map maps this way */
+	_rd_map_discard = 0,
+	/* bytes no draw already made reads (a ring's after its start, a cache's
+	free room): written where they are, and nothing waits (the Xbox's
+	D3DLOCK_READONLY, which there only leaves the wait out) */
+	_rd_map_no_overwrite = 0x80
 };
 
 /* a ring's space, written by the caller (data) and drawn from at (buffer,
@@ -224,7 +243,12 @@ enum
 	_rd_vertex_ubyte4n = 10,
 	/* the Xbox's 11:11:10 normal */
 	_rd_vertex_normpacked3 = 11,
-	NUMBER_OF_RD_VERTEX_FORMATS = 12
+	/* (1.8) three unsigned bytes, each read as 0 to 1 (the Xbox's PBYTE3: the
+	detail objects' position and color) */
+	_rd_vertex_ubyte3n = 12,
+	/* (1.8) one short, read as it is (the detail objects' sprite) */
+	_rd_vertex_short1 = 13,
+	NUMBER_OF_RD_VERTEX_FORMATS = 14
 };
 
 #define RD_VERTEX_STREAMS 16
@@ -1254,6 +1278,33 @@ known, so a backend there (Xenos, GX2) has to move the GPU along on a poll
 that finds it pending (a kick or a flush), or the wait never ends */
 RD_API int rd_query_finish(uint32_t slot);
 RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test);
+#endif
+
+#if RD_BACKEND_MINOR >= 8
+/* (1.8) a buffer over the caller's memory, where it is, as a texture is
+registered: bytes of a use (_rd_buffer_vertices, _rd_buffer_indices16) at
+memory, which stays the caller's for as long as the buffer (until
+rd_buffer_free) and which the caller writes itself, each time between
+rd_buffer_map_as and rd_buffer_unmap of the bytes it writes (the map gives
+the caller's own memory back). A backend that draws from memory of its own
+copies what is unmapped. None if it can't be made. As the decals keep their
+vertices (rasterizer_xbox_decals.c: a cache in the game state's memory).
+A registered buffer can't be given new memory, since the memory is the
+caller's: a backend with memory of its own keeps its copy, and at a
+_rd_map_discard it waits for the draws already made from that copy or
+moves to another copy of its own */
+RD_API rd_buffer rd_buffer_register(uint32_t use, void *memory, uint32_t bytes);
+/* (1.8) bytes from offset mapped as rd_buffer_map maps them, saying how
+(_rd_map_*): a ring's, a static buffer's or a registered one's. One map of a
+buffer at a time: rd_buffer_unmap names no bytes, so a backend that copies
+what was written keeps the last map's range until its unmap */
+RD_API int rd_buffer_map_as(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, uint32_t how,
+	void **data);
+/* (1.8) the value a register no stream feeds reads, in a vertex format
+(_rd_vertex_float1 to _float4, _color, _short2, _ubyte4n; a float format's
+missing values 0, 0, 1): as the game gives it (SetVertexData4f, 2f, 4ub, 2s
+and Color), where rd_set_vertex_attribute takes four floats */
+RD_API void rd_set_vertex_attribute_as(uint32_t reg, uint32_t format, const void *value);
 #endif
 
 /* (a later minor version's calls go here, each inside

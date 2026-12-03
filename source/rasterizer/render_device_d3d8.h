@@ -39,7 +39,7 @@ Included before render_device.h, and before anything that includes it.
 #ifndef RENDER_DEVICE_H
 
 #define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
-#define RD_BACKEND_MINOR 7
+#define RD_BACKEND_MINOR 8
 #include "rasterizer/render_device.h"
 
 #elif !defined(RENDER_DEVICE_D3D8_H)
@@ -54,7 +54,7 @@ Included before render_device.h, and before anything that includes it.
 #include "cseries/errors.h"
 #include "cseries/xbox_address.h"
 
-_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 7, "render_device.h changed: see its history");
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 8, "render_device.h changed: see its history");
 _Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
 	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
 	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
@@ -221,19 +221,21 @@ RD_API void rd_buffer_free(rd_buffer buffer)
 		D3DResource_Release((D3DResource *)xbox_pointer(buffer.id));
 }
 
-/* The buffer locked from offset with no flags, as the game's static buffers
-were (its pointer is what the lock gave), and unlocked */
-RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data)
+/* The buffer locked from offset with how as its lock flags (the interface's
+_rd_map_* are the Xbox's: no flags, which waits, or D3DLOCK_READONLY, which
+doesn't): its pointer is what the lock gave. Unlocked by rd_buffer_unmap */
+RD_API int rd_buffer_map_as(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, uint32_t how,
+	void **data)
 {
 	BYTE *locked = NULL;
 
 	switch (use)
 	{
 	case _rd_buffer_vertices:
-		IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)xbox_pointer(buffer.id), offset, bytes, &locked, 0);
+		IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)xbox_pointer(buffer.id), offset, bytes, &locked, how);
 		break;
 	case _rd_buffer_indices16:
-		IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)xbox_pointer(buffer.id), offset, bytes, &locked, 0);
+		IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)xbox_pointer(buffer.id), offset, bytes, &locked, how);
 		break;
 	default:
 		rd_d3d8_unsupported("rd_buffer_map (a buffer use)");
@@ -241,6 +243,27 @@ RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32
 	}
 	*data = locked;
 	return locked != NULL;
+}
+
+/* (with no flags, as the game's static buffers were locked) */
+RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data)
+{
+	return rd_buffer_map_as(buffer, use, offset, bytes, _rd_map_discard, data);
+}
+
+/* (render_device_d3d8.c: its header made once for every moved file) */
+rd_buffer rd_d3d8_buffer_register(uint32_t use, void *memory);
+
+/* A vertex buffer over the caller's memory: a Direct3D 8 header made in
+the game's heap, its data the memory's address, and registered there, as
+rasterizer_xbox_decals.c made its vertex cache's. Its handle is the
+header's, which rd_buffer_free releases: the header itself is never freed
+(Direct3D 8 frees only what it made), as the decals' never was, and the
+memory stays the game's */
+RD_API rd_buffer rd_buffer_register(uint32_t use, void *memory, uint32_t bytes)
+{
+	(void)bytes;
+	return rd_d3d8_buffer_register(use, memory);
 }
 
 /* (a failed unlock's line goes to the log as it did) */
@@ -833,13 +856,39 @@ RD_API void rd_set_vertex_attribute(uint32_t reg, const float value[4])
 		IDirect3DDevice8_SetVertexData4f(global_d3d_device, reg, value[0], value[1], value[2], value[3]);
 }
 
-/* (one stream: a draw from frame memory) */
+/* A stream from frame memory is kept for the draw's replay (one stream);
+one from a buffer is SetStreamSource at once, as the game set its buffers.
+Direct3D 8 has no stream offset: a buffer's is 0, and the draw's first
+vertex (or its indices' base) says where */
 RD_API void rd_set_streams(const struct rd_stream *streams, uint32_t count)
 {
-	if (count > 1)
-		rd_d3d8_unsupported("rd_set_streams (more than one)");
+	uint32_t index;
+
 	if (count)
 		rd_d3d8.stream = streams[0];
+	for (index = 0; index < count; index++)
+	{
+		if (streams[index].buffer.id == RD_FRAME_MEMORY)
+		{
+			if (count > 1)
+				rd_d3d8_unsupported("rd_set_streams (frame memory and others)");
+		}
+		else if (streams[index].offset)
+			rd_d3d8_unsupported("rd_set_streams (a buffer from an offset)");
+		else
+			IDirect3DDevice8_SetStreamSource(global_d3d_device, index,
+				(D3DVertexBuffer *)xbox_pointer(streams[index].buffer.id), streams[index].stride);
+	}
+}
+
+/* (render_device_d3d8.c: one copy of the writer for every moved file) */
+void rd_d3d8_vertex_attribute(uint32_t reg, uint32_t format, const void *value);
+
+/* As the SetVertexData call of the format: 4f (a pair of floats, 2f), 4ub,
+2s, Color */
+RD_API void rd_set_vertex_attribute_as(uint32_t reg, uint32_t format, const void *value)
+{
+	rd_d3d8_vertex_attribute(reg, format, value);
 }
 
 RD_API void rd_set_indices(rd_buffer buffer, uint32_t offset, uint32_t byte_order)
@@ -853,10 +902,14 @@ RD_API void rd_set_indices(rd_buffer buffer, uint32_t offset, uint32_t byte_orde
 /* (the replay: render_device_d3d8.c, one copy for every moved file) */
 void rd_d3d8_replay(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count);
 
-/* A draw from frame memory, made as the game's immediate mode: Begin, each
-vertex's elements as SetVertexData (register 0, the position, last: writing
-it ends a vertex), End. The layouts are made at run time, so the replay
-can't fold into its callers: it is one function, not an inline in each */
+/* A draw from a buffer is DrawVertices, the call DrawPrimitive makes (the
+vertex count from the primitives'); its layout is the vertex shader's
+declaration, which the game's helpers set (rasterizer_xbox.c, until it
+moves). A draw from frame memory is made as the game's immediate mode:
+Begin, each vertex's elements as SetVertexData (register 0, the position,
+last: writing it ends a vertex), End. The layouts are made at run time, so
+the replay can't fold into its callers: it is one function, not an inline
+in each */
 RD_API void rd_draw(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count)
 {
 	rd_d3d8_replay(primitive, first_vertex, vertex_count);

@@ -71,6 +71,29 @@ static void *d3d8_log_alloc(unsigned long bytes)
 	return memory;
 }
 
+/* the game's own memory, apart from the resources': its heap (debug_malloc,
+a registered buffer's header) and the memory a driver hands the file as
+the game's (game state, caches), each in a place of its own in the block,
+so that which of the two is asked first doesn't move the other */
+static unsigned long d3d8_log_heap_used = D3D8_LOG_BYTES / 2, d3d8_log_game_used = D3D8_LOG_BYTES / 4;
+
+void *debug_malloc(unsigned int size, boolean clear, char const *file, long line)
+{
+	void *memory = d3d8_log_block + d3d8_log_heap_used;
+
+	(void)clear; (void)file; (void)line;
+	d3d8_log_heap_used += (size + 63) & ~63ul;
+	return memory;
+}
+
+void *d3d8_log_game_memory(unsigned long bytes)
+{
+	void *memory = d3d8_log_block + d3d8_log_game_used;
+
+	d3d8_log_game_used += (bytes + 63) & ~63ul;
+	return memory;
+}
+
 /* a resource with its data after it */
 static void *d3d8_log_resource(unsigned long bytes)
 {
@@ -187,6 +210,13 @@ HRESULT d3d8_calltrace_unlock(char const *call, void const *resource, UINT face,
 	return d3d8_log_unlock_count++ == d3d8_log_fail_unlock_at ? E_FAIL : S_OK;
 }
 
+/* (a resource registered where its data is: the data's place, after base) */
+void __stdcall D3DResource_Register(D3DResource *resource, void *base)
+{
+	trace("Register %ld %ld data %ld\n", d3d8_log_place(resource), d3d8_log_place(base),
+		d3d8_log_place(xbox_pointer(((struct D3DResource *)resource)->Data)));
+}
+
 unsigned long __stdcall D3DResource_Release(D3DResource *resource)
 {
 	trace("Release %ld\n", d3d8_log_place(resource));
@@ -258,6 +288,18 @@ void __stdcall D3DDevice_SetVertexShaderConstant(int first, const void *data, un
 	trace("\n");
 }
 
+/* ---------- streams and draws */
+
+void __stdcall D3DDevice_SetStreamSource(unsigned int stream, D3DVertexBuffer *buffer, unsigned int stride)
+{
+	trace("SetStreamSource %u %ld %u\n", stream, d3d8_log_place(buffer), stride);
+}
+
+void __stdcall D3DDevice_DrawVertices(D3DPRIMITIVETYPE type, unsigned int first, unsigned int count)
+{
+	trace("DrawVertices %d %u %u\n", type, first, count);
+}
+
 /* ---------- immediate mode */
 
 void __stdcall D3DDevice_Begin(D3DPRIMITIVETYPE type)
@@ -283,6 +325,12 @@ void __stdcall D3DDevice_SetVertexData2s(int reg, short a, short b)
 void __stdcall D3DDevice_SetVertexData4f(int reg, float a, float b, float c, float d)
 {
 	trace("SetVertexData4f %d %a %a %a %a\n", reg, (double)a, (double)b, (double)c, (double)d);
+}
+
+void __stdcall D3DDevice_SetVertexData4ub(int reg, unsigned char a, unsigned char b, unsigned char c,
+	unsigned char d)
+{
+	trace("SetVertexData4ub %d %u %u %u %u\n", reg, a, b, c, d);
 }
 
 void __stdcall D3DDevice_SetVertexDataColor(int reg, D3DCOLOR color)

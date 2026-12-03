@@ -442,6 +442,25 @@ stages.
      ones the backend keeps the texels of: registered with none, then each
      level mapped, written and unmapped (1.3), which here is the managed
      texture made, locked and unlocked as before.
+   - A buffer can be registered where it is (1.8), over the game's own
+     memory, as the decals keep their vertex cache in the game state: here a
+     Direct3D 8 header in the game's heap, registered over that memory, as
+     the file made it. A buffer's bytes are mapped saying how (1.8): a
+     start (`_rd_map_discard`, the Xbox's lock with no flags, which waits
+     for the GPU; a native backend gives the buffer new memory instead) or
+     bytes no draw already made reads (`_rd_map_no_overwrite`, the Xbox's
+     read-only lock, which leaves the wait out). The values are the Xbox's
+     lock flags, so the game's locks keep their flags exactly.
+   - A stream from a buffer is SetStreamSource at once, from offset 0 (the
+     draw's first vertex, or its indices' base, says where), and a draw
+     from it is DrawVertices, the call DrawPrimitive makes. A draw from a
+     buffer always sets its layout, so that its stream can be read on its
+     own by a native backend, even though the transitional backend draws it
+     with the vertex shader's declaration, which the game's helper sets
+     until `rasterizer_xbox.c` moves. The layout counts in the pool like
+     any other. A value
+     a register no stream feeds can be given in a vertex format (1.8), as
+     the game's SetVertexData4ub, 4f, 2s and Color give it.
 
    A moved file writes exactly the states it wrote before, no more. Where
    an `rd_` setter covers more state than the file set, it uses that
@@ -474,7 +493,11 @@ The gate for each move, in two parts:
    catches one-line changes (a state in the wrong slot, an unlock dropped,
    a lock flag, a field written wrong, the lock operation). It runs in CI's
    Linux tests, against the 32-bit Linux build. A moved file adds its
-   driver and its copy from before the move.
+   driver and its copy from before the move. The driver reaches every
+   kind of draw the file makes: a file makes each layout lazily, at its
+   first draw of that kind, and the call trace sums the layouts the
+   drivers made against the transitional backend's one pool, so a draw
+   kind a driver misses is a layout the sum doesn't count.
 2. **The A/B (end to end).** The `rd_` hash before and after identical on
    a10, b30 and d40 (and a level that draws the file's draws, if those
    three don't), and the draw hash too, on the ticks where two runs of the

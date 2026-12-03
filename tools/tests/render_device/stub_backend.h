@@ -489,4 +489,29 @@ RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test)
 }
 #endif
 
+#if RD_BACKEND_MINOR >= 8
+RD_API rd_buffer rd_buffer_register(uint32_t use, void *memory, uint32_t bytes)
+{
+	rd_buffer none = { 0 };
+
+	(void)use; (void)memory; (void)bytes;
+	return none;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 8
+RD_API int rd_buffer_map_as(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, uint32_t how, void **data)
+{
+	(void)buffer; (void)use; (void)offset; (void)bytes; (void)how; (void)data;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 8
+RD_API void rd_set_vertex_attribute_as(uint32_t reg, uint32_t format, const void *value)
+{
+	(void)reg; (void)format; (void)value;
+}
+#endif
+
 #endif

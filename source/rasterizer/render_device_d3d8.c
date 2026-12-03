@@ -2,8 +2,9 @@
 RENDER_DEVICE_D3D8.C
 
 The transitional backend's state (render_device_d3d8.h): one frame memory
-ring and one layout table for every moved file, and the replay of a draw
-from frame memory, one copy for them all.
+ring and one layout table for every moved file; the replay of a draw from
+frame memory, a draw from a buffer, the SetVertexData writer and a
+registered buffer's header, one copy for them all.
 */
 
 #include "cseries.h"
@@ -64,44 +65,93 @@ rd_layout rd_d3d8_layout_make(const struct rd_vertex_element *elements, uint32_t
 	return layout;
 }
 
+/* ---------- buffers */
+
+/* rd_buffer_register: a vertex buffer's Direct3D 8 header in the game's
+heap (on a 64-bit build, inside the Xbox's address window, as the handle
+needs), its data the memory's address, registered where it is: as
+rasterizer_xbox_decals.c made its vertex cache's. None if the header can't
+be made */
+rd_buffer rd_d3d8_buffer_register(uint32_t use, void *memory)
+{
+	rd_buffer buffer = { 0 };
+	D3DVertexBuffer *header;
+
+	if (use != _rd_buffer_vertices)
+	{
+		rd_d3d8_unsupported("rd_buffer_register (but vertices)");
+		return buffer;
+	}
+	header = debug_malloc(sizeof(D3DVertexBuffer), FALSE, __FILE__, __LINE__);
+	if (!header)
+		return buffer;
+	header->Common = 1;
+#ifdef HALO_64BIT
+	header->Data = xbox_address(memory);
+#else
+	header->Data = (unsigned long)memory;
+#endif
+	header->Lock = 0;
+	IDirect3DVertexBuffer8_Register(header, NULL);
+	buffer.id = rd_d3d8_handle(header);
+	return buffer;
+}
+
 /* ---------- draws */
 
-/* one element of a vertex as SetVertexData */
-static void rd_d3d8_vertex_element(const struct rd_vertex_element *element, const unsigned char *vertex)
+/* a value in a vertex format as SetVertexData: a register no stream feeds
+(rd_set_vertex_attribute_as), or one element of a vertex (the replay) */
+static void rd_d3d8_vertex_value(uint32_t reg, uint32_t format, const unsigned char *value)
 {
 	float values[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 	short shorts[2];
 	DWORD color;
 
-	switch (element->format)
+	switch (format)
 	{
 	case _rd_vertex_color:
-		memcpy(&color, vertex + element->offset, sizeof(color));
-		IDirect3DDevice8_SetVertexDataColor(global_d3d_device, element->reg, color);
+		memcpy(&color, value, sizeof(color));
+		IDirect3DDevice8_SetVertexDataColor(global_d3d_device, reg, color);
 		return;
 	case _rd_vertex_float2:
-		memcpy(values, vertex + element->offset, 2 * sizeof(float));
-		IDirect3DDevice8_SetVertexData2f(global_d3d_device, element->reg, values[0], values[1]);
+		memcpy(values, value, 2 * sizeof(float));
+		IDirect3DDevice8_SetVertexData2f(global_d3d_device, reg, values[0], values[1]);
 		return;
 	case _rd_vertex_short2:
-		memcpy(shorts, vertex + element->offset, sizeof(shorts));
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, element->reg, shorts[0], shorts[1]);
+		memcpy(shorts, value, 2 * sizeof(short));
+		IDirect3DDevice8_SetVertexData2s(global_d3d_device, reg, shorts[0], shorts[1]);
+		return;
+	case _rd_vertex_ubyte4n:
+		IDirect3DDevice8_SetVertexData4ub(global_d3d_device, reg, value[0], value[1], value[2], value[3]);
 		return;
 	case _rd_vertex_float1:
 	case _rd_vertex_float3:
 	case _rd_vertex_float4:
-		memcpy(values, vertex + element->offset, element->format * sizeof(float));
-		IDirect3DDevice8_SetVertexData4f(global_d3d_device, element->reg, values[0], values[1], values[2], values[3]);
+		memcpy(values, value, format * sizeof(float));
+		IDirect3DDevice8_SetVertexData4f(global_d3d_device, reg, values[0], values[1], values[2], values[3]);
 		return;
 	default:
-		rd_d3d8_unsupported("rd_draw (a vertex format)");
+		rd_d3d8_unsupported("SetVertexData (a vertex format)");
 	}
 }
 
-/* the bytes of an element's value (the formats rd_d3d8_vertex_element takes) */
+void rd_d3d8_vertex_attribute(uint32_t reg, uint32_t format, const void *value)
+{
+	rd_d3d8_vertex_value(reg, format, value);
+}
+
+/* the bytes of an element's value (the formats rd_d3d8_vertex_value takes) */
 static uint32_t rd_d3d8_vertex_bytes(uint32_t format)
 {
-	return format == _rd_vertex_color || format == _rd_vertex_short2 ? 4 : format * (uint32_t)sizeof(float);
+	switch (format)
+	{
+	case _rd_vertex_color:
+	case _rd_vertex_short2:
+	case _rd_vertex_ubyte4n:
+		return 4;
+	default:
+		return format * (uint32_t)sizeof(float);
+	}
 }
 
 /* whether a vertex gives an element anew: always, but a held one (1.6)
@@ -113,7 +163,7 @@ static int rd_d3d8_vertex_gives(const struct rd_vertex_element *element, const u
 		vertex[element->offset + rd_d3d8_vertex_bytes(element->format)] != 0;
 }
 
-/* rd_draw's replay */
+/* rd_draw: from a buffer, DrawVertices; from frame memory, the replay */
 void rd_d3d8_replay(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count)
 {
 	const struct rd_vertex_element *elements;
@@ -121,7 +171,7 @@ void rd_d3d8_replay(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_c
 
 	if (rd_d3d8.stream.buffer.id != RD_FRAME_MEMORY)
 	{
-		rd_d3d8_unsupported("rd_draw (but from frame memory)");
+		IDirect3DDevice8_DrawVertices(global_d3d_device, (D3DPRIMITIVETYPE)primitive, first_vertex, vertex_count);
 		return;
 	}
 	if (!rd_d3d8.layout || rd_d3d8.layout > rd_d3d8.layout_count)
@@ -145,12 +195,12 @@ void rd_d3d8_replay(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_c
 		for (index = 0; index < count; index++)
 		{
 			if (elements[index].reg != 0 && rd_d3d8_vertex_gives(&elements[index], data, vertex == first_vertex))
-				rd_d3d8_vertex_element(&elements[index], data);
+				rd_d3d8_vertex_value(elements[index].reg, elements[index].format, data + elements[index].offset);
 		}
 		for (index = 0; index < count; index++)
 		{
 			if (elements[index].reg == 0 && rd_d3d8_vertex_gives(&elements[index], data, vertex == first_vertex))
-				rd_d3d8_vertex_element(&elements[index], data);
+				rd_d3d8_vertex_value(elements[index].reg, elements[index].format, data + elements[index].offset);
 		}
 	}
 	IDirect3DDevice8_End(global_d3d_device);

@@ -40,6 +40,8 @@
 	(void)mapped;
 	rd_buffer_map(buffer, _rd_buffer_vertices, 0, 16, &mapped);
 	rd_buffer_unmap(buffer, _rd_buffer_vertices);
+	rd_buffer_map_as(buffer, _rd_buffer_vertices, 16, 16, _rd_map_no_overwrite, &mapped);
+	rd_buffer_register(_rd_buffer_vertices, NULL, 64);
 	(void)rd_ring_write(buffer, 16, &space);
 	(void)rd_layout_make(&element, 1);
 	texture_source.format = 14;
@@ -95,6 +97,7 @@
 	rd_set_blend_constant(0);
 	rd_set_depth_bias_amounts(0.0f, 0.0f);
 	rd_set_z_bias(2);
+	rd_set_vertex_attribute_as(9, _rd_vertex_ubyte4n, &offset);
 	rd_set_texture_factor(0);
 	rd_set_pixel_constants(0, 0, 0);
 	rd_set_final_constants(0, 0);
