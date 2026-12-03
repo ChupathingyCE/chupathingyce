@@ -1,0 +1,60 @@
+name: Main build
+
+# main's full build, once for however many merges landed: every three hours,
+# when main has moved since its last full build, this starts Build
+# (build.yml) on main with no commit, no version and no debug builds. That
+# run builds every platform (tier D) and saves main's caches, which the
+# pull requests start from. A newer one cancels an older one still going
+# (build.yml's concurrency). Pushes to main build nothing themselves.
+#
+# "Moved" means: no Build started by hand on main (this one's, or a
+# nightly's, a test build's or a release's, ChupathingyCE/command's) has
+# run at main's head, or is running there, other than one that was
+# canceled. Started by hand (Actions tab, or gh workflow run main-build.yml)
+# it checks the same, unless force is set; Build started by hand on main
+# with no inputs is the same full build without the check.
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if main's head has had a full build
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: main-build
+  cancel-in-progress: false
+
+jobs:
+  start:
+    if: github.repository == 'ChupathingyCE/chupathingyce'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Start Build on main if main has moved
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$REPOSITORY/commits/main" --jq .sha)
+          echo "main is at $head"
+          if [ "$FORCE" != true ]; then
+            # (Build's runs started by hand on main at this head: any not canceled)
+            built=$(gh api "repos/$REPOSITORY/actions/workflows/build.yml/runs?event=workflow_dispatch&branch=main&head_sha=$head&per_page=20" \
+              --jq '[.workflow_runs[] | select(.conclusion != "cancelled")] | .[0] | if . then "\(.id) \(.status) \(.conclusion) \(.display_title)" else "" end')
+            if [ -n "$built" ]; then
+              echo "main's head already has a full build: $built"
+              exit 0
+            fi
+          fi
+          gh workflow run build.yml -R "$REPOSITORY" --ref main -f debug=false
+          echo "::notice::started Build on main at $head"

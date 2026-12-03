@@ -16,28 +16,24 @@ name: Build
 # also uploads chupathingyce-build-info: the commit and version it built.
 #
 # What runs when (docs/ci.md), in tiers (the plan job):
-# - A, every push to a pull request: linux, linux-tests and server (x64),
-#   plus each platform job whose own files it changes;
-# - B, the merge queue (merge_group), on main with the pull request merged:
-#   A plus linux64, windows, windows64, macos, android64 and freebsd64, plus
-#   server-windows when the server's or Windows' files change. A pull
-#   request that changes documentation alone gets A's jobs only;
-# - C, every push to main or a release branch, a pull request from a
-#   batch/* branch or one that changes the build's plumbing (configure.py,
-#   tools/ci_build.py and the like): every job, the servers for x86 and
-#   arm64, server-windows and server-container among them. A push to main
-#   of a commit whose merge queue run passed builds it once: that run's
-#   builds and tests stand, and the push builds linux and server (x64)
-#   for the caches, plus any platform that run did not pass, or whose
-#   cache on main is a day old (the plan job);
-# - D, every run started with workflow_dispatch (ChupathingyCE/command's
-#   nightly, test builds and releases): every job, with debug builds and
-#   symbols;
+# - A, every push to a pull request: the quick checks, linux, linux-tests
+#   and server (x64), and nothing else, whatever files it changes. A
+#   pull request merges once they pass; there is no merge queue;
+# - C, every push to a release branch: every job, the servers for x86 and
+#   arm64, server-windows and server-container among them;
+# - D, every run started with workflow_dispatch: every job. main's full
+#   build is one of these, started by main-build.yml every three hours when
+#   main has moved since its last full build (or by hand, with no commit
+#   and no version): a newer one cancels an older one still going, so main
+#   is built once for however many merges landed in between. Pushes to
+#   main build nothing. ChupathingyCE/command's nightly, test builds and
+#   releases are runs of this kind too, started with a commit and a
+#   version, with debug builds (the debug input; main's full build has
+#   none) and symbols;
 # - ci-ok sums the run up in one check: green when every job the plan job
-#   gave the run passed, and every other one was skipped. main requires it,
-#   from the pull request's run (A) and from the merge queue's (B); a
-#   release's run is checked job by job before anything ships
-#   (ChupathingyCE/command).
+#   gave the run passed, and every other one was skipped. main requires it
+#   from the pull request's run (A); a release's run is checked job by job
+#   before anything ships (ChupathingyCE/command).
 #
 # Kept cheap:
 # - one job per platform builds both configurations, so its set-up (tools,
@@ -49,26 +45,26 @@ name: Build
 #   mirror that stalls has cost runs their toolchain step);
 # - the 32-bit Linux build is built once (linux) and tested beside the other
 #   builds (linux-tests), from its tree;
-# - pushes build main and release branches, never tags (the nightly, the
-#   releases and the test builds start their own run with workflow_dispatch
-#   before they tag anything); every other branch builds through its pull
-#   request;
-# - debug builds only in runs started with workflow_dispatch; pull requests
-#   and pushes build release only (BUILD_DEBUG);
+# - pushes build release branches only, never main or tags (main's full
+#   build is debounced, above; the nightly, the releases and the test
+#   builds start their own run with workflow_dispatch before they tag
+#   anything); every other branch builds through its pull request, or by
+#   hand (gh workflow run build.yml --ref <branch>: every platform);
+# - debug builds only in runs started with workflow_dispatch whose debug
+#   input is true (its default, for ChupathingyCE/command's runs); pull
+#   requests, pushes and main's full build build release only (BUILD_DEBUG);
 # - a newer commit to a pull request or a release branch cancels that
-#   ref's run still going: only the newest head matters. main's runs are
-#   never canceled midway (a queue of one), nor are runs started with
-#   workflow_dispatch;
-# - a push to main or a release branch that changes only documentation
-#   does not build;
+#   ref's run still going: only the newest head matters. So does a newer
+#   full build of main. A run started with a commit or a version (the
+#   nightly's, a release's) is never canceled, and cancels none;
+# - a push to a release branch that changes only documentation does not
+#   build;
 # - the caches (compiles, downloads) are saved only by a run of main's own
-#   head that builds no version: each push to main, and a test build
-#   started on main without a commit. Pull requests, the merge queue and
-#   other branches restore main's newest and keep nothing of their own
-#   (tiers A and B restore only), so they do not
-#   crowd main's out of the repository's 10 GB of caches. After a push to
-#   main, cache-prune deletes main's older generations of each cache (never
-#   the newest) and whatever pull requests left;
+#   head that builds no version: main's full build. Pull requests and
+#   other branches restore main's newest and keep nothing of their own,
+#   so they do not crowd main's out of the repository's 10 GB of caches.
+#   After main's full build, cache-prune deletes main's older generations
+#   of each cache (never the newest) and whatever pull requests left;
 # - a release's, a testing build's or a nightly's run (one started with a
 #   version: what gets signed) restores no cache and saves none: it builds
 #   from a clean checkout and fresh downloads, whatever a cache holds;
@@ -81,9 +77,9 @@ name: Build
 #   the only runs a release takes;
 # - artifacts are kept for three days.
 on:
+  # (release branches only: main's full build is main-build.yml's)
   push:
     branches:
-      - main
       - "release-*"
       - "release/**"
     paths-ignore:
@@ -93,9 +89,6 @@ on:
   # request needs a run; one that changes documentation alone gets tier A,
   # whose tests read docs/delta/)
   pull_request:
-  # (tier B: the merge queue's candidate, main with the pull request merged)
-  merge_group:
-    types: [checks_requested]
   workflow_dispatch:
     inputs:
       commit:
@@ -114,19 +107,25 @@ on:
         description: An ID that the caller finds this run by (in its name)
         type: string
         default: ""
+      debug:
+        description: Debug builds too (the nightly's and the test builds'; main's full build has none)
+        type: boolean
+        default: true
 
 # (a run started with a version is named for it, so that the release
-# workflows find their run; the others keep GitHub's name)
-run-name: ${{ inputs.version && format('Build {0} at {1} {2}', inputs.version, inputs.commit, inputs.request) || '' }}
+# workflows find their run; main's full build (main-build.yml, or by hand
+# on main with no commit and no version) is named so that
+# rerun-unacquired.yml tells it apart; the others keep GitHub's name)
+run-name: ${{ inputs.version && format('Build {0} at {1} {2}', inputs.version, inputs.commit, inputs.request) || (github.event_name == 'workflow_dispatch' && inputs.commit == '' && github.ref == 'refs/heads/main') && 'Full build of main' || '' }}
 
-# (a run started by hand is never canceled by a push, and cancels none; a
-# pull request's newer push cancels its run still going, and so does a
-# release branch's; main is a queue of one: the run in progress finishes,
-# and only the newest push waits behind it, so a merge is never built
-# halfway and dropped. A merge queue group has a ref of its own.)
+# (a pull request's newer push cancels its run still going, and so does a
+# release branch's, and so does a newer full build of main: main is built
+# once for however many merges landed. A run started with a commit or a
+# version, or on another branch, has a group of its own: never canceled,
+# and it cancels none)
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('build-dispatch-{0}', github.run_id) || github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || format('build-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
+  group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && (inputs.version != '' || inputs.commit != '' || github.ref != 'refs/heads/main')) && format('build-dispatch-{0}', github.run_id) || format('build-{0}', github.ref) }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -135,17 +134,19 @@ env:
   # (empty unless started with a version: VERSION's -dev, tools/version.py)
   HALO_VERSION: ${{ inputs.version }}
   HALO_RELEASE_BUILD: ${{ inputs.release && '1' || '0' }}
-  # debug builds only for releases, nightlies and test builds (a run started
-  # with workflow_dispatch, as ChupathingyCE/command does); pull requests
-  # and pushes build release only
-  BUILD_DEBUG: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
+  # debug builds only for nightlies, test builds and (until
+  # ChupathingyCE/command asks for none) releases: runs started with
+  # workflow_dispatch whose debug input is true, its default; pull
+  # requests, pushes and main's full build build release only
+  BUILD_DEBUG: ${{ github.event_name == 'workflow_dispatch' && inputs.debug && 'true' || 'false' }}
   CI_COMPILER_LAUNCHER: ccache
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_BASEDIR: ${{ github.workspace }}
   CCACHE_MAXSIZE: 1G
   # the caches (README of this file, "Kept cheap"): restored by every run
   # that builds no version; saved only by a run on main that builds main's
-  # own head (no commit given, or that commit) and no version
+  # own head (no commit given, or that commit) and no version: main's full
+  # build
   CACHE_RESTORE: ${{ inputs.version == '' && 'true' || 'false' }}
   CACHE_SAVE: ${{ github.ref == 'refs/heads/main' && inputs.version == '' && (inputs.commit == '' || inputs.commit == github.sha) && 'true' || 'false' }}
   # apt.llvm.org's signing key (6084F3CF814B57C1CF12EFD515CF4D18AF4F7421)
@@ -196,139 +197,41 @@ jobs:
     # Which platform jobs this run has: its tier (README of this file, "What
     # runs when"). The run output says, for each job that only some runs
     # have, whether this one has it; ci-ok checks against it. linux,
-    # linux-tests and server (x64) always run. A pull
-    # request's files are read from GitHub, a merge queue group's from the
-    # comparison of its base and head. A push to main whose commit the
-    # merge queue already built and tested (the same commit: the queue
-    # merges its own) is built once: its run's builds stand for the
-    # push's, and the push builds only linux and server (x64), whose caches
-    # the pull requests start from, plus any platform that queue run did
-    # not pass or whose caches are a day old; no tests (reuse: that run).
+    # linux-tests and server (x64) always run. A pull request gets those
+    # three alone (tier A), whatever files it changes: every platform is
+    # built on main's full build, and on a branch started by hand.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: read
+    permissions: {}
     outputs:
       tier: ${{ steps.plan.outputs.tier }}
       run: ${{ steps.plan.outputs.run }}
       server_archs: ${{ steps.plan.outputs.server_archs }}
-      reuse: ${{ steps.plan.outputs.reuse }}
     steps:
       - name: Plan
         id: plan
         env:
-          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          SHA: ${{ github.sha }}
-          HEAD_REF: ${{ github.head_ref }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-          REPOSITORY: ${{ github.repository }}
         run: |
           set -uo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1=$2"; }
-          # (tier B's platforms; tier C adds the servers' other jobs)
-          b_jobs=(linux64 freebsd64 windows windows64 macos android64)
-          c_jobs=(server_windows server_container)
-          reuse=""
-          # finish <tier> <why> <server archs> <job>...: the jobs given run
+          # (the platforms, and the servers' other jobs)
+          jobs=(linux64 freebsd64 windows windows64 macos android64 server_windows server_container)
+          # finish <tier> <why> <server archs> <true|false>: every job above, or none
           finish() {
-            local tier=$1 why=$2 archs=$3 run="" job
-            shift 3
-            echo "tier $tier: $why"
-            for job in "${b_jobs[@]}" "${c_jobs[@]}"; do
-              case " $* " in *" $job "*) run="$run,\"$job\":true" ;; *) run="$run,\"$job\":false" ;; esac
-            done
-            out tier "$tier"
+            local run="" job
+            echo "tier $1: $2"
+            for job in "${jobs[@]}"; do run="$run,\"$job\":$4"; done
+            out tier "$1"
             out run "{${run#,}}"
-            out server_archs "$archs"
-            out reuse "$reuse"
+            out server_archs "$3"
             exit 0
           }
-          all='["x86","x64","arm64"]'
-          # (main's push: the merge queue's run of this commit whose ci-ok
-          # passed, newest first; GitHub not answering builds everything)
-          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
-            queued=$(gh api "repos/$REPOSITORY/actions/workflows/build.yml/runs?event=merge_group&head_sha=$SHA&status=completed&per_page=20" \
-              --jq '.workflow_runs[].id') || queued=""
-            for id in $queued; do
-              results=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-                --jq '.jobs[] | "\(.name) \(.conclusion)"') || continue
-              grep -qx 'ci-ok success' <<< "$results" || continue
-              reuse=$id
-              # (a platform that queue run did not pass: main builds it; the
-              # Windows server only when the queue had it)
-              jobs=()
-              for job in "${b_jobs[@]}" server_windows; do
-                result=$(awk -v job="${job//_/-}" '$1 == job { print $2 }' <<< "$results")
-                case "$job:$result" in server_windows:skipped | *:success) ;; *) jobs+=("$job") ;; esac
-              done
-              # (a platform whose compile cache on main is a day old or
-              # missing: built here once a day, so the queue's restores stay fresh)
-              for job in "${b_jobs[@]}" server_windows; do
-                case " ${jobs[*]-} " in *" $job "*) continue ;; esac
-                prefix=ccache-${job//_/-}-
-                [ "$job" = server_windows ] && prefix=ccache-server-windows64-
-                # (its age in seconds, or none: jq's $at, not the shell's)
-                # shellcheck disable=SC2016
-                age=$(gh api "repos/$REPOSITORY/actions/caches?ref=refs/heads/main&key=$prefix&sort=created_at&direction=desc&per_page=1" \
-                  --jq '(.actions_caches[0].created_at // "") as $at
-                        | if $at == "" then "none" else ($at | sub("\\.[0-9]+"; "") | now - fromdateiso8601 | floor) end') || continue
-                if [ "$age" = none ] || [ "$age" -gt 86400 ]; then
-                  echo "$job: main's compile cache is $age seconds old"
-                  jobs+=("$job")
-                fi
-              done
-              echo "::notice::built and tested by the merge queue: ${GITHUB_SERVER_URL:-https://github.com}/$REPOSITORY/actions/runs/$id (its builds are this commit's)"
-              finish c "built by the merge queue (run $id)" '["x64"]' ${jobs[@]+"${jobs[@]}"}
-            done
-            echo "no merge queue run of $SHA passed: every job"
-          fi
           case "$EVENT" in
-            pull_request|merge_group) ;;
-            workflow_dispatch) finish d "started by hand" "$all" "${b_jobs[@]}" "${c_jobs[@]}" ;;
-            *) finish c "$EVENT" "$all" "${b_jobs[@]}" "${c_jobs[@]}" ;;
+            pull_request) finish a "a pull request: the quick checks" '["x64"]' false ;;
+            workflow_dispatch) finish d "started by hand" '["x86","x64","arm64"]' true ;;
+            *) finish c "$EVENT" '["x86","x64","arm64"]' true ;;
           esac
-          if [ "$EVENT" = pull_request ]; then
-            tier=a
-            case "$HEAD_REF" in batch/*) finish c "a batch ($HEAD_REF)" "$all" "${b_jobs[@]}" "${c_jobs[@]}" ;; esac
-            # (GitHub not answering is no reason to build less)
-            files=$(gh api --paginate "repos/$REPOSITORY/pulls/$NUMBER/files?per_page=100" \
-              --jq '.[] | .filename, (.previous_filename // empty)') \
-              || finish b "the pull request's files could not be read" '["x64"]' "${b_jobs[@]}"
-          else
-            tier=b
-            # (a comparison lists 300 files at most: more counts as code)
-            files=$(gh api "repos/$REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" \
-              --jq 'if (.files | length) >= 300 then "(many files)" else (.files[] | .filename, (.previous_filename // empty)) end') \
-              || finish b "the merge group's files could not be read" '["x64"]' "${b_jobs[@]}"
-          fi
-          echo "$files"
-          has() { grep -qE "$1" <<< "$files" && echo true || echo false; }
-          # (what changes how every platform builds)
-          [ "$(has '^(configure\.py|VERSION|tools/(ci_build|version|download|ffmpeg_build|bgfx_build|third_party_notices)\.py)$')" = true ] \
-            && finish c "the build's plumbing changed" "$all" "${b_jobs[@]}" "${c_jobs[@]}"
-          # (documentation alone: tier A's jobs, whose tests read docs/)
-          if [ -n "$files" ] && ! grep -qvE '(\.md$|^docs/)' <<< "$files"; then
-            finish "$tier" "documentation only" '["x64"]'
-          fi
-          windows=$(has '^(port/windows/|server/windows/|tools/windows_build\.py$)')
-          server=$(has '^(server/|tools/server_build\.py$)')
-          jobs=()
-          [ "$tier" = b ] && jobs=("${b_jobs[@]}")
-          [ "$windows" = true ] && jobs+=(windows windows64 server_windows)
-          # (the queue also builds the Windows server for a change to the server)
-          [ "$tier" = b ] && [ "$server" = true ] && jobs+=(server_windows)
-          [ "$(has '^(port/android/|tools/android)')" = true ] && jobs+=(android64)
-          [ "$(has '^(port/macos/|port/ios/|tools/macos_build\.py$)')" = true ] && jobs+=(macos)
-          [ "$(has '^(port/unix/|tools/unix64_build\.py$)')" = true ] && jobs+=(freebsd64)
-          [ "$(has '^(tools/linux64_build\.py$|tools/linux_sysroot\.py$|tools/bgfx-patches/|port/linux/src/(d3d8_bgfx|bgfx_))')" = true ] \
-            && jobs+=(linux64)
-          finish "$tier" "$([ "$tier" = a ] && echo "a pull request" || echo "the merge queue")" '["x64"]' ${jobs[@]+"${jobs[@]}"}
 
   info:
     needs: gate
@@ -654,10 +557,7 @@ jobs:
           # (another image's: its .debs that still match are kept)
           restore-keys: apt-linux-tests-
 
-      # (on main's push of a commit the merge queue tested, only the
-      # package cache: installed when it is not this image's, then saved)
       - name: Install the toolchain
-        if: needs.plan.outputs.reuse == '' || steps.apt-cache.outputs.cache-hit != 'true'
         timeout-minutes: 20
         env:
           APT_CACHE: ${{ runner.temp }}/apt
@@ -674,12 +574,10 @@ jobs:
           key: ${{ steps.apt.outputs.key }}
 
       - uses: actions/checkout@v4
-        if: needs.plan.outputs.reuse == ''
         with:
           ref: ${{ inputs.commit }}
 
       - uses: actions/download-artifact@v4
-        if: needs.plan.outputs.reuse == ''
         with:
           name: ci-linux-build-tree
           path: ${{ runner.temp }}
@@ -688,7 +586,6 @@ jobs:
       # it, so that ninja finds the build up to date instead of compiling it
       # again: what ninja's log recorded is newer)
       - name: Unpack the build
-        if: needs.plan.outputs.reuse == ''
         run: |
           tar -I zstd -xf "$RUNNER_TEMP/linux-build-tree.tar.zst"
           rm "$RUNNER_TEMP/linux-build-tree.tar.zst"
@@ -703,7 +600,6 @@ jobs:
       # libFuzzer fails here, where clang's runtimes are installed, instead of
       # building unsanitized or skipping; tools/fuzz_support.py)
       - name: Test
-        if: needs.plan.outputs.reuse == ''
         env:
           HALO_SANITIZERS_REQUIRED: "1"
         run: |
@@ -1007,8 +903,8 @@ jobs:
     # Ubuntu, which it shares nothing with: it prints its version, refuses
     # to start without a playlist, and stops with a clear error without maps.
     # (x64 on every run, so that every pull request checks -DHALO_SERVER;
-    # x86 and arm64 only on main's full runs, batches, plumbing changes and
-    # runs started by hand, the nightly's among them: the plan job)
+    # x86 and arm64 only on main's full build, release branches and runs
+    # started by hand, the nightly's among them: the plan job)
     strategy:
       fail-fast: false
       matrix:
@@ -1920,29 +1816,24 @@ jobs:
 
   ci-ok:
     # The run in one check: green when every job the plan job gave this run
-    # passed, and every platform job it left out was skipped (a tier A run
-    # on a pull request, a tier B one in the merge queue: the same check,
-    # which main requires). FreeBSD's may fail on a run started with
+    # passed, and every platform job it left out was skipped. main requires
+    # it from a pull request's run, which has only gate, plan, linux,
+    # linux-tests and server (x64): the platform jobs are skipped as soon as
+    # the plan job has run, so ci-ok never waits on a macOS, Windows or
+    # other runner. FreeBSD's may fail on a run started with
     # workflow_dispatch, as its job allows (continue-on-error). A release's
     # run is also checked job by job before anything ships
-    # (ChupathingyCE/command, tools/public_build.py).
-    # A platform job (not linux, its tests or the x64 server) that GitHub
-    # canceled because no runner took it ("was not acquired by Runner": its
-    # annotation, as rerun-unacquired.yml reads it) on a pull request or in
-    # the merge queue passes with a warning naming it: nothing of the change
-    # failed, and main's push builds a platform the queue did not pass (the
-    # plan job). Any other cancel or failure still fails.
+    # (ChupathingyCE/command, tools/public_build.py). On a full build, a
+    # platform job that no runner took fails ci-ok, and rerun-unacquired.yml
+    # runs it again once.
     # (always(), not !cancelled(): a canceled run must report ci-ok as
-    # failed, since a required check that is skipped counts as passed and
-    # would let the merge queue merge; a canceled job fails the jq below)
+    # failed, since a required check that is skipped counts as passed; a
+    # canceled job fails the jq below)
     needs: [gate, plan, info, linux, linux-tests, linux64, freebsd64, server, server-container,
             server-windows, android64, windows, windows64, macos]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      actions: read
-      checks: read
     steps:
       - name: Every job that had to run passed
         env:
@@ -1950,10 +1841,6 @@ jobs:
           TIER: ${{ needs.plan.outputs.tier }}
           RUN: ${{ needs.plan.outputs.run || '{}' }}
           EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
@@ -1970,27 +1857,10 @@ jobs:
             | "\(.key) \(.value.result)"' <<< "$NEEDS")
           [ -z "$failed" ] && exit 0
           echo "$failed"
-          case "$EVENT" in pull_request | merge_group) ;; *) exit 1 ;; esac
-          # (only canceled platform jobs, each with no runner)
-          while read -r job result; do
-            case "$job:$result" in
-              linux64:cancelled | freebsd64:cancelled | windows:cancelled | windows64:cancelled | \
-              macos:cancelled | android64:cancelled | server-windows:cancelled) ;;
-              *) exit 1 ;;
-            esac
-          done <<< "$failed"
-          unacquired=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | "\(.id) \(.name)"')
-          while read -r job _; do
-            id=$(awk -v job="$job" '$2 == job { print $1 }' <<< "$unacquired")
-            [ -n "$id" ] || { echo "$job: canceled, but it had a runner"; exit 1; }
-            why=$(gh api "repos/$REPOSITORY/check-runs/$id/annotations" --jq '.[].message')
-            grep -q "was not acquired by Runner" <<< "$why" || { echo "$job: canceled: $why"; exit 1; }
-            echo "::warning::$job: no runner; main's push builds it"
-          done <<< "$failed"
+          exit 1
 
   cache-prune:
-    # After a push to main, once its jobs have saved their caches: main's
+    # After main's full build, once its jobs have saved their caches: main's
     # older generations of each cache (a key that ends in a commit or a
     # file hash, ccache-linux-ubuntu-clang22-<commit> say) are deleted, and
     # every cache a pull request left (refs/pull/...). main's newest of
@@ -1998,7 +1868,7 @@ jobs:
     # without a hash) is left alone, so the repository stays under its
     # 10 GB and main's compile caches are not the ones evicted.
     needs: [gate, linux, linux64, freebsd64, server, server-windows, android64, windows, windows64, macos]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ChupathingyCE/chupathingyce' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version == '' && inputs.commit == '' && github.repository == 'ChupathingyCE/chupathingyce' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
