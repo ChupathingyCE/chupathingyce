@@ -59,9 +59,6 @@ enum
 	_kind_steam_link,
 	/* a folder: shown, changed in config.toml ("" the data folder's own) */
 	_kind_folder,
-	/* a page of rows of its own (page_action opens it): its value what they
-	are set to (the Guide's MODERN LIGHTING) */
-	_kind_page,
 };
 
 enum
@@ -101,14 +98,35 @@ struct settings_row
 #ifdef HALO_BGFX
 /* (OpenGL is the default; bgfx's are still being tested, and their names
 say so, as config.toml's help does) */
-#ifdef __APPLE__
+#ifdef HALO_BGFX_TESTER
+/* (a bgfx tester build's, tools/version.py: bgfx is its default, OpenGL one
+choice away) */
+#ifdef HALO_ANDROID
+/* (and the phone's own Vulkan renderer, display.renderer = "vulkan") */
+static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
+static const char *const renderer_names[] = { "OPENGL ES", "VULKAN (BGFX, DEFAULT)", "VULKAN", NULL };
+#elif defined(__APPLE__)
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "METAL (BGFX, DEFAULT)", NULL };
+#elif defined(_WIN32)
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", "D3D12 (BGFX)", NULL };
+#else
+static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", NULL };
+#endif
+#elif defined(HALO_ANDROID)
+static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
+static const char *const renderer_names[] = { "OPENGL ES (DEFAULT)", "VULKAN (BGFX, TESTING)", "VULKAN (TESTING)", NULL };
+#elif defined(__APPLE__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, TESTING)", NULL };
 #elif defined(_WIN32)
-/* ("d3d11": bgfx on Direct3D 11, for testing; each falls back to
-OpenGL) */
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", NULL };
-static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)", NULL };
+/* ("d3d11" and "d3d12": bgfx on Direct3D 11 or 12, for testing; each falls
+back to OpenGL) */
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
+static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)",
+	"D3D12 (BGFX, TESTING)", NULL };
 #else
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", NULL };
@@ -552,6 +570,18 @@ static int row_shown(int row)
 	{
 		return 0;
 	}
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	/* (Metal HUD: with the Metal renderer, the one Apple's HUD draws over;
+	nothing shows over OpenGL) */
+	if (!strcmp(settings_rows[row].key, "display.metal_hud"))
+	{
+		char renderer[VALUE_SIZE];
+
+		current("display.renderer", renderer, sizeof(renderer));
+		if (!same(renderer, "bgfx"))
+			return 0;
+	}
+#endif
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (ray tracing where it can't run at all: no rows. While bgfx draws
 	they show, UNAVAILABLE) */
@@ -690,22 +720,11 @@ int settings_row_unavailable(const struct settings_row *row)
 
 int settings_row_arrows(const struct settings_row *row)
 {
-	/* (STEAM ACCOUNT, WORKSHOP FOLDER and a page open something: no values to step through) */
-	return row->kind != _kind_steam_link && row->kind != _kind_folder && row->kind != _kind_page;
+	/* (STEAM ACCOUNT and WORKSHOP FOLDER open something: no values to step through) */
+	return row->kind != _kind_steam_link && row->kind != _kind_folder;
 }
 
 static void (*folder_action)(void);
-static void (*page_action)(void);
-
-void settings_rows_set_page_action(void (*action)(void))
-{
-	page_action = action;
-}
-
-int settings_row_is_page(const struct settings_row *row)
-{
-	return row->kind == _kind_page;
-}
 
 void settings_rows_set_folder_action(void (*action)(void))
 {
@@ -765,14 +784,6 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "%s", folder && folder[0] ? folder : "DATA FOLDER");
 		return;
 	}
-#ifdef HALO_PORT_MODERN_LIGHTING
-	/* (MODERN LIGHTING: what its page has on, OFF when nothing) */
-	if (row->kind == _kind_page)
-	{
-		halo_ml_settings_summary(text, size);
-		return;
-	}
-#endif
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (bgfx draws: UNAVAILABLE, settings_row_note says why; the setting
 	keeps its value for OpenGL) */
@@ -846,12 +857,6 @@ void settings_row_change(const struct settings_row *row, int step)
 			folder_action();
 		return;
 	}
-	if (row->kind == _kind_page)
-	{
-		if (page_action)
-			page_action();
-		return;
-	}
 	if (row->kind == _kind_preset)
 	{
 		/* (Default and Potato: from Custom, a step goes to one of them) */
@@ -894,7 +899,7 @@ void settings_row_change(const struct settings_row *row, int step)
 
 void settings_row_reset(const struct settings_row *row)
 {
-	if (row->kind == _kind_steam_link || row->kind == _kind_page)
+	if (row->kind == _kind_steam_link)
 		return;
 	if (row->kind == _kind_preset)
 		preset_set(_preset_default);

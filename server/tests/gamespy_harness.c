@@ -8,8 +8,12 @@ the masters the last heartbeat). Its notices go to standard output.
 
   gamespy_harness <port> <masters> <gamever> <players> [joins]
   gamespy_harness map <map>     (the map's name as Custom Edition has it)
+  gamespy_harness statusflags   (the Rules panel's status keys for Custom
+                                 Edition's built-in Slayer, and a team one)
   gamespy_harness spawn         (a player's first spawn, as hex)
-  gamespy_harness keepalive     (the server's keep-alive payload, as hex)
+  gamespy_harness keepalive [<player> <ping>]...
+                                (the server's keep-alive payload, as hex:
+                                 those players' pings, or none)
   gamespy_harness settings      (a game settings payload, as hex: the one
                                  our capture of Custom Edition's server has)
   gamespy_harness chat <kind> <player> <text>
@@ -103,6 +107,24 @@ int main(int argc, char **argv)
 		}
 		return 0;
 	}
+	if (argc == 2 && !strcmp(argv[1], "statusflags"))
+	{
+		struct ce_game_settings settings;
+		char flags[32];
+		unsigned int game_flags;
+
+		/* (Custom Edition's built-in Slayer, as its server sends it) */
+		ce_game_settings_slayer(&settings);
+		ce_status_flags(&settings, flags, sizeof(flags), &game_flags);
+		printf("%s %u\n", flags, game_flags);
+		/* (and its Team Slayer: teams, team balance on, friendly fire off) */
+		settings.universal[0] = 1;
+		settings.universal[20] = 0;
+		settings.universal[22] = 1;
+		ce_status_flags(&settings, flags, sizeof(flags), &game_flags);
+		printf("%s %u\n", flags, game_flags);
+		return 0;
+	}
 	if (argc == 2 && !strcmp(argv[1], "direction"))
 	{
 		static const float vectors[3][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f } };
@@ -181,14 +203,22 @@ int main(int argc, char **argv)
 		printf("\n");
 		return 0;
 	}
-	if (argc == 2 && !strcmp(argv[1], "keepalive"))
+	if (argc >= 2 && !strcmp(argv[1], "keepalive") && argc % 2 == 0)
 	{
 		struct ce_payload payload;
-		unsigned char out[32];
+		struct ce_ping pings[CE_PING_ENTRIES];
+		unsigned char out[128];
 		int length;
+		int count = 0;
 
+		/* (keepalive [player ping]...: those entries; none: the first one) */
+		for (index = 2; index + 1 < argc && count < CE_PING_ENTRIES; index += 2, count++)
+		{
+			pings[count].player = atoi(argv[index]);
+			pings[count].ping = (unsigned int)strtoul(argv[index + 1], NULL, 10);
+		}
 		ce_payload_begin(&payload, out, sizeof(out));
-		ce_payload_put_server_keep_alive(&payload, 0, 0);
+		ce_payload_put_server_keep_alive(&payload, count ? pings : NULL, count);
 		length = ce_payload_end(&payload);
 		for (index = 0; index < length; index++)
 			printf("%02x", out[index]);
@@ -480,6 +510,8 @@ int main(int argc, char **argv)
 	status.maxplayers = 16;
 	status.teamplay = 1;
 	status.fraglimit = 50;
+	snprintf(status.player_flags, sizeof(status.player_flags), "1128271876,2");
+	status.game_flags = 26;
 	status.playing = 1;
 	players = atoi(argv[4]);
 	if (players > GAMESPY_MAXIMUM_PLAYERS + 4)

@@ -97,6 +97,8 @@ public final class TouchControls extends View implements SensorEventListener, In
     private final AudioAttributes rumbleAttributes = new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
     private static native int nativeRumble();
+    /** Options (and the screens it opens) or the layout editor is up: the game pauses (host_touch.c) */
+    private static native void nativeOverlayOpen(boolean open);
     /** reads what the game says every frame: when to show, and the rumble */
     private final Runnable poll = new Runnable() {
         public void run() {
@@ -247,6 +249,7 @@ public final class TouchControls extends View implements SensorEventListener, In
     }
 
     private void publish() {
+        nativeOverlayOpen(editing || optionsOpen);
         if (editing || optionsOpen) {
             nativeState(0, 0, 0, 0, 0, 0, 0);
             return;
