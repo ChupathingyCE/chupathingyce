@@ -81,6 +81,7 @@
 	rd_set_line_width(1.0f);
 	rd_set_alpha_to_coverage(0);
 	rd_set_alpha_test(1, _rd_compare_greater, 0x7f);
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, 0, _rd_compare_always, 0);
 	rd_set_fog(0, _rd_fog_linear, 0, 0.0f, 1.0f, 0.0f);
 	rd_set_pixel_modes(0, 0, 0);
 	rd_set_texture_stage(0, &texture_stage);

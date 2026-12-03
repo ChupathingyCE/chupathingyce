@@ -443,4 +443,11 @@ RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, ui
 }
 #endif
 
+#if RD_BACKEND_MINOR >= 4
+RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compare, uint32_t reference)
+{
+	(void)parts; (void)enabled; (void)compare; (void)reference;
+}
+#endif
+
 #endif

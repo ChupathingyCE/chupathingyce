@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 3
+#define RD_INTERFACE_MINOR 4
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -855,6 +855,14 @@ enum
 	_rd_stage_all = 0xff
 };
 
+/* the parts of the alpha test rd_set_alpha_test_parts sets (1.4) */
+enum
+{
+	_rd_alpha_test_enable_bit = 1 << 0,
+	_rd_alpha_test_compare_bit = 1 << 1,
+	_rd_alpha_test_reference_bit = 1 << 2
+};
+
 /* a stage's other state, which the pixel shader reads: the Xbox's texture
 stage states (D3DTSS_ALPHAKILL, COLORKEYOP, COLORKEYCOLOR, COLORSIGN,
 TEXCOORDINDEX, BUMPENVMAT00 to 11, BUMPENVLSCALE, BUMPENVLOFFSET). The first
@@ -1183,6 +1191,12 @@ unmapped: nonzero, or 0 if that failed */
 RD_API int rd_texture_map(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level,
 	struct rd_texture_mapping *mapping);
 RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level);
+#endif
+
+#if RD_BACKEND_MINOR >= 4
+/* (1.4) only the parts of the alpha test named (_rd_alpha_test_*_bit), the
+others as they were */
+RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compare, uint32_t reference);
 #endif
 
 /* (a later minor version's calls go here, each inside
