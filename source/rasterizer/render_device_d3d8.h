@@ -83,10 +83,11 @@ its ring holds a strip of 21 points; a longer one isn't drawn (and logs) */
 #endif
 /* the layouts the moved files make, their elements one after another: as
 many as they make between them (each makes its own once; the dynamic
-geometry one for each vertex declaration it draws), with room to spare
-(tools/test_render_device_calltrace.py sums them) */
-#define RD_D3D8_LAYOUTS 24
-#define RD_D3D8_LAYOUT_ELEMENTS 80
+geometry one for each vertex declaration it draws), with room to spare,
+sized once for the groups still to move (tools/test_render_device_calltrace.py
+sums them) */
+#define RD_D3D8_LAYOUTS 32
+#define RD_D3D8_LAYOUT_ELEMENTS 128
 
 struct rd_d3d8_state
 {
