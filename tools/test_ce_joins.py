@@ -1018,12 +1018,16 @@ def test_other_players_places_at_custom_editions_rates(harness):  # noqa: F811
     # (on foot every 30; the teleport at 70 at once, then 30 on from it;
     # driving from 100 every 15; the passenger seat from 130 tells nothing;
     # out at 160 and a new unit at 175 at once; then every 30)
-    assert ticks == [0, 30, 60, 70, 100, 115, 160, 175, 205, 235]
+    # (the vehicle's teleport at 110 at once too, then 15 on from it)
+    assert ticks == [0, 30, 60, 70, 100, 110, 125, 160, 175, 205, 235]
     # (one sequence number a place, 0 to 7 and round again)
-    assert [sequence for _, sequence in told] == [0, 1, 2, 3, 4, 5, 6, 7, 0, 1]
+    assert [sequence for _, sequence in told] == [0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2]
     source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
     update = _function(source, "static void update_client")
     assert "ce_place_due(&client->place[absolute]" in update
+    # (the place the jump is judged by is the unit's in the world, not its
+    # seat's, which is relative to the vehicle)
+    assert "object_get_origin(player->unit_index, &origin);" in update
     # (marked told only once the payload carrying it was made)
     assert update.index("length = ce_payload_end(&payload);") < update.index("ce_place_told(")
     assert "for (index = 0; length > 0 && index < told_count; index++)" in update

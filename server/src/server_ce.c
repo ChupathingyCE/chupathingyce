@@ -2381,10 +2381,17 @@ static void update_client(
 			/* (driving: the vehicle's place and motion; riding in another
 			seat: the vehicle's own updates carry it. At Custom Edition's
 			rates, or at once: ce_place_due. Marked told once the payload is
-			made: an overflowed one told nothing) */
-			position[0] = unit->object.position.x;
-			position[1] = unit->object.position.y;
-			position[2] = unit->object.position.z;
+			made: an overflowed one told nothing. Its place in the world: a
+			seated unit's own is its seat's, relative to the vehicle, which
+			doesn't show the vehicle's jumps) */
+			{
+				real_point3d origin;
+
+				object_get_origin(player->unit_index, &origin);
+				position[0] = origin.x;
+				position[1] = origin.y;
+				position[2] = origin.z;
+			}
 			if (unit->object.parent_object_index != NONE)
 			{
 				long vehicle_index = unit->object.parent_object_index;

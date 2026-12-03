@@ -132,8 +132,9 @@ int main(int argc, char **argv)
 	{
 		/* (another player's place on a client's wire, tick by tick: it runs
 		on foot, is moved 20 units at tick 70 (a teleporter), drives a
-		vehicle from tick 100, moves to its passenger seat at 130, gets out
-		at 160, and has a new unit (a respawn) at 175. One line per place
+		vehicle from tick 100 (which a teleporter moves 30 units at 110),
+		moves to its passenger seat at 130, gets out at 160, and has a new
+		unit (a respawn) at 175. One line per place
 		told: the tick and its sequence number) */
 		struct ce_place_state state;
 		long tick;
@@ -149,6 +150,10 @@ int main(int argc, char **argv)
 
 			if (tick >= 70)
 				position[0] += 20.0f;
+			/* (and the vehicle it drives goes through a teleporter at 110:
+			its place in the world jumps too) */
+			if (tick >= 110)
+				position[1] += 30.0f;
 			if (ce_place_due(&state, tick, unit, parent, seat, position, driving) && (parent == -1 || driving))
 			{
 				printf("%ld %d\n", tick, state.sequence);
