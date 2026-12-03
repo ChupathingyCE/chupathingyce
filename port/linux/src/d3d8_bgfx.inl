@@ -452,6 +452,10 @@ struct bg_fragment
 	struct bg_shader *shader;
 };
 
+/* the pipelines a program remembers having put in the map's list
+(bg_pipeline_note) */
+#define BG_PIPELINES_SEEN 8
+
 struct bg_program
 {
 	struct bg_program *next;
@@ -463,6 +467,11 @@ struct bg_program
 #ifdef HALO_SHADER_PREP
 	/* the map whose shader key list has it (d3d8_shader_prep.inl) */
 	unsigned long noted;
+	/* and the pipelines it was drawn with that the list has (the last few:
+	bg_pipeline_note) */
+	unsigned long pipelines_noted;
+	uint64_t pipelines_seen[BG_PIPELINES_SEEN];
+	unsigned char pipelines_seen_count, pipelines_seen_next;
 #endif
 };
 
@@ -490,6 +499,21 @@ struct bg_texture
 };
 
 /* a render target: a surface's address, its size and kind, at a scale */
+/* the kinds of target a pipeline is made for, as the pipelines' list
+records them (bg_target_kinds): what they are, not their format or samples,
+which follow the settings where the list is read (bg_warm_target) */
+enum
+{
+	_bg_target_none,
+	/* one of the game's own size, not multisampled (a shadow map, the
+	water's ripples) */
+	_bg_target_plain,
+	/* of the screen's pixels, multisampled with display.anti_aliasing */
+	_bg_target_screen,
+	/* the back buffer: also RGBA16F with display.hdr */
+	_bg_target_back_buffer,
+};
+
 struct bg_target
 {
 	struct bg_target *next;
@@ -505,6 +529,8 @@ struct bg_target
 	/* a multisampled depth buffer that can be read (resolved by bgfx: its
 	samples' first), for OpenSauce's post-processing (bg_depth_readable) */
 	BOOL readable;
+	/* its kind, for the pipelines' list (bg_target_kinds) */
+	unsigned char kind;
 	bgfx_texture_handle_t texture;
 	unsigned long last_rendered, written;
 };
@@ -703,7 +729,7 @@ static struct
 	/* a map's first frame drawn through every shader (render_enumerate.c):
 	its draws, those left out for room (bg_enumerate_room), and the
 	pipelines bgfx had made when it was done, to count those made in play */
-	unsigned long enumerate_drawn, enumerate_skipped;
+	unsigned long enumerate_drawn, enumerate_skipped, enumerate_repeats;
 	unsigned long pipelines_made, pipelines_at_map;
 	unsigned long stat_cached_vertices, stat_streamed_vertices;
 	/* this frame's shader and vertex work (bg_frame_account) */
@@ -2979,6 +3005,11 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 	entry->samples = samples;
 	entry->wide = wide;
 	entry->readable = readable;
+	entry->kind = (unsigned char)(!depth && surface->Data == device.back_buffer.Data &&
+		width == (unsigned long)halo_screen_width() && height == SCREEN_HEIGHT ? _bg_target_back_buffer :
+		width == (unsigned long)halo_screen_width() && height == SCREEN_HEIGHT ? _bg_target_screen :
+		!depth && width == SECONDARY_TARGET_WIDTH && height == SECONDARY_TARGET_HEIGHT ? _bg_target_screen :
+		_bg_target_plain);
 	entry->pixel_width = (unsigned long)(width * scale[0] + 0.5f);
 	entry->pixel_height = (unsigned long)(height * scale[1] + 0.5f);
 	entry->texture = bgfx_create_texture_2d((uint16_t)entry->pixel_width, (uint16_t)entry->pixel_height, false, 1,
@@ -4757,6 +4788,44 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 /* ---------- drawing */
 
 #ifdef HALO_SHADER_PREP
+/* whether a draw of the pass through every shader has the pipeline of one
+it drew already: its program, state, stencil and frame buffer (the pass's
+table, made again at each frame it draws in) */
+#define BG_ENUMERATE_SLOTS 32768
+
+static BOOL bg_enumerate_repeat(bgfx_program_handle_t program, uint64_t state, uint32_t stencil,
+	uint32_t back_stencil)
+{
+	static uint64_t *slots;
+	static unsigned long frame = ~0UL, used;
+	uint64_t key = state;
+	unsigned long index;
+
+	key = (key ^ ((uint64_t)program.idx << 48 ^ (uint64_t)bg.framebuffer.idx << 32)) * 1099511628211ULL;
+	key = (key ^ (stencil | (uint64_t)back_stencil << 32)) * 1099511628211ULL;
+	key |= 1;
+	if (!slots && !(slots = calloc(BG_ENUMERATE_SLOTS, sizeof(*slots))))
+		return FALSE;
+	if (frame != bg.frame)
+	{
+		frame = bg.frame;
+		memset(slots, 0, BG_ENUMERATE_SLOTS * sizeof(*slots));
+		used = 0;
+	}
+	for (index = (unsigned long)(key >> 17) % BG_ENUMERATE_SLOTS; slots[index]; index = (index + 1) % BG_ENUMERATE_SLOTS)
+	{
+		if (slots[index] == key)
+			return TRUE;
+	}
+	/* (a full table draws the rest) */
+	if (used < BG_ENUMERATE_SLOTS / 2)
+	{
+		slots[index] = key;
+		used++;
+	}
+	return FALSE;
+}
+
 /* whether a draw of the pass through every shader leaves the frame that is
 shown half of the uniform space and of the transient buffers there were
 when the pass started */
@@ -4977,6 +5046,164 @@ static void bg_shader_skipped(struct vertex_shader_object *program, BOOL immedia
 		fragment->failed ? "the pixel shader failed" : "their program failed");
 }
 
+#ifdef HALO_SHADER_PREP
+/* the kinds of the targets bound (bg_bind_targets), as the pipelines' list
+has them: the color target's, and the depth buffer's four bits up */
+static unsigned long bg_target_kinds(void)
+{
+	return (bg.target_color ? bg.target_color->kind : _bg_target_none) |
+		(unsigned long)(bg.target_depth ? bg.target_depth->kind : _bg_target_none) << 4;
+}
+
+/* a draw's pipeline into the map's list (d3d8_shader_prep.inl), the first
+time the map draws its program with it: each program remembers the last
+few it has put there, and the list's writer drops the rest it has had */
+static void bg_pipeline_note(struct bg_program *entry, struct vertex_shader_object *program, BOOL immediate,
+	const struct nv2a_pixel_shader_key *key, BOOL plasma, BOOL depth_bias, unsigned long packed_mask, uint64_t state,
+	uint32_t stencil, uint32_t back_stencil)
+{
+	unsigned long target = bg_target_kinds();
+	uint64_t pipeline_stencil = stencil | (uint64_t)back_stencil << 32, seen;
+	unsigned char index;
+
+	/* (multisampling follows the target where the list is read) */
+	state &= ~BGFX_STATE_MSAA;
+	seen = (state * 1099511628211ULL ^ pipeline_stencil) * 1099511628211ULL ^ target;
+	if (entry->pipelines_noted != shader_prep_serial)
+	{
+		entry->pipelines_noted = shader_prep_serial;
+		entry->pipelines_seen_count = entry->pipelines_seen_next = 0;
+	}
+	for (index = 0; index < entry->pipelines_seen_count; index++)
+	{
+		if (entry->pipelines_seen[index] == seen)
+			return;
+	}
+	entry->pipelines_seen[entry->pipelines_seen_next] = seen;
+	entry->pipelines_seen_next = (unsigned char)((entry->pipelines_seen_next + 1) % BG_PIPELINES_SEEN);
+	if (entry->pipelines_seen_count < BG_PIPELINES_SEEN)
+		entry->pipelines_seen_count++;
+	prep_note_pipeline(program, immediate, key->per_pixel_lighting != 0, plasma, depth_bias, packed_mask, key,
+		state, pipeline_stencil, target);
+}
+#endif
+
+#ifdef HALO_SHADER_PREP
+/* the views the listed pipelines are made in at a loading screen
+(bg_pipeline_warm): of bgfx's 4096, 16 the frame never uses
+(BG_MAXIMUM_VIEWS), drawn last, one for each kind of frame buffer of their
+own (a view has one frame buffer a frame, whatever is set last) */
+#define BG_WARM_VIEW 4000
+#define BG_WARM_SIZE 16
+
+/* a frame buffer of these kinds of target (bg_target_kinds) as this
+machine's settings make them: their formats and samples, and the depth
+buffer's readability (bg_target_get) */
+static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int *samples_out)
+{
+	static struct
+	{
+		bgfx_frame_buffer_handle_t handle;
+		bgfx_texture_handle_t textures[2];
+		int samples;
+		BOOL wide, readable, made;
+	} buffers[4][4];
+	unsigned long color = kinds & 0xf, depth = (kinds >> 4) & 0xf;
+	int samples;
+	BOOL wide, readable;
+
+	*samples_out = 0;
+	if (color > _bg_target_back_buffer || depth > _bg_target_screen || (!color && !depth) ||
+		(kinds >> 8) != 0)
+		return (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+	samples = color >= _bg_target_screen || depth == _bg_target_screen ? bg_screen_samples() : 0;
+	/* (a frame buffer's attachments have the same samples: bg_bind_targets) */
+	if (color && depth && (color >= _bg_target_screen) != (depth == _bg_target_screen) && samples > 1)
+		return (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+	wide = color == _bg_target_back_buffer && hdr.active && bg.wide_targets;
+	readable = depth && samples > 1 && bg_depth_readable;
+	if (buffers[color][depth].made && (buffers[color][depth].samples != samples ||
+		buffers[color][depth].wide != wide || buffers[color][depth].readable != readable))
+	{
+		if (BGFX_HANDLE_IS_VALID(buffers[color][depth].handle))
+			bgfx_destroy_frame_buffer(buffers[color][depth].handle);
+		buffers[color][depth].made = FALSE;
+	}
+	if (!buffers[color][depth].made)
+	{
+		bgfx_texture_handle_t attachments[2];
+		uint8_t count = 0;
+
+		if (color)
+			attachments[count++] = bgfx_create_texture_2d(BG_WARM_SIZE, BG_WARM_SIZE, false, 1,
+				wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+				bg_samples_flags(samples, FALSE) | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
+		if (depth)
+			attachments[count++] = bgfx_create_texture_2d(BG_WARM_SIZE, BG_WARM_SIZE, false, 1, bg.depth_format,
+				bg_samples_flags(samples, !readable) | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
+		buffers[color][depth].made = TRUE;
+		buffers[color][depth].samples = samples;
+		buffers[color][depth].wide = wide;
+		buffers[color][depth].readable = readable;
+		buffers[color][depth].handle = BGFX_HANDLE_IS_VALID(attachments[0]) &&
+			(count < 2 || BGFX_HANDLE_IS_VALID(attachments[1])) ?
+			bgfx_create_frame_buffer_from_handles(count, attachments, true) :
+			(bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+	}
+	*samples_out = samples;
+	return buffers[color][depth].handle;
+}
+
+/* a listed pipeline made (d3d8_shader_prep.inl, at a loading screen): one
+draw of the program with the state into a small frame buffer of the
+target's kinds, of a triangle with no area, which makes the pipeline and
+draws nothing. 1 if drawn, 0 if there is no room left this frame, -1 if
+it can't be (a kind of target this machine does not make, no program) */
+static int bg_pipeline_warm(struct bg_shader *vertex, struct bg_shader *fragment,
+	const struct nv2a_pixel_shader_key *key, BOOL plasma, uint64_t state, uint64_t stencil, unsigned long kinds)
+{
+	bgfx_program_handle_t program = bg_program_get(vertex, fragment);
+	bgfx_frame_buffer_handle_t frame_buffer;
+	bgfx_transient_vertex_buffer_t vertices;
+	unsigned long uniform_bytes = ((vertex->uniform_size + 255) & ~255UL) + ((fragment->uniform_size + 255) & ~255UL);
+	bgfx_view_id_t view;
+	int samples, stage;
+
+	if (!BGFX_HANDLE_IS_VALID(program))
+		return -1;
+	frame_buffer = bg_warm_frame_buffer(kinds, &samples);
+	if (!BGFX_HANDLE_IS_VALID(frame_buffer))
+		return -1;
+	/* (the shown frame's room first: the uniform space and transient
+	vertices, as the pass through every shader leaves them) */
+	if (bg.uniform_bytes + uniform_bytes > BG_UNIFORM_BUDGET / 2 ||
+		bgfx_get_avail_transient_vertex_buffer(3 + BG_OVERLAY_RESERVE_VERTICES, &bg.layout) < 3 + BG_OVERLAY_RESERVE_VERTICES)
+		return 0;
+	bg.uniform_bytes += uniform_bytes;
+	view = (bgfx_view_id_t)(BG_WARM_VIEW + (kinds & 0x3) * 4 + ((kinds >> 4) & 0x3));
+	bgfx_set_view_frame_buffer(view, frame_buffer);
+	bgfx_set_view_rect(view, 0, 0, BG_WARM_SIZE, BG_WARM_SIZE, 0.0f, 1.0f);
+	bgfx_set_view_clear(view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
+	bgfx_alloc_transient_vertex_buffer(&vertices, 3, &bg.layout);
+	memset(vertices.data, 0, 3 * BG_VERTEX_BYTES);
+	bgfx_set_transient_vertex_buffer(0, &vertices, 0, 3);
+	/* (every sampler the program has, with a texture of its type) */
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		bgfx_texture_handle_t blank = key->sampler_type[stage] == _xgpu_sampler_cube ? bg.blank_cube :
+			key->sampler_type[stage] == _xgpu_sampler_3d ? bg.blank_volume : bg.blank;
+
+		bgfx_set_texture((uint8_t)stage, bg.samplers[stage], BGFX_HANDLE_IS_VALID(blank) ? blank : bg.blank, UINT32_MAX);
+	}
+	if (plasma)
+		bg_plasma_apply_textures();
+	bgfx_set_state((state & ~BGFX_STATE_MSAA) | (samples > 1 ? BGFX_STATE_MSAA : 0), 0);
+	bgfx_set_stencil((uint32_t)stencil, (uint32_t)(stencil >> 32));
+	bgfx_submit(view, program, 0, BGFX_DISCARD_ALL);
+	return 1;
+}
+#endif
+
 static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, unsigned long vertex_count,
 	const WORD *indices, unsigned long index_count, unsigned long rebase)
 {
@@ -4989,6 +5216,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bgfx_transient_index_buffer_t generated_indices;
 	bgfx_vertex_buffer_handle_t cached = BGFX_INVALID_HANDLE, own_vertices = BGFX_INVALID_HANDLE;
 	bgfx_dynamic_vertex_buffer_handle_t cached_dynamic = BGFX_INVALID_HANDLE;
+	struct bg_program *drawn_program = NULL;
 	bgfx_index_buffer_handle_t own_indices = BGFX_INVALID_HANDLE;
 	float texture_scale[4][4];
 	unsigned short rect[4];
@@ -5065,6 +5293,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 
 		flags = has_depth && D3D__RenderState[D3DRS_SOLIDOFFSETENABLE] ? _bg_shader_depth_bias : 0;
 		entry = bg_draw_program(program, immediate, &key, flags, &plasma_mask, &failed);
+		drawn_program = entry;
 
 		handle = entry ? entry->program : (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 #ifdef HALO_SHADER_PREP
@@ -5090,9 +5319,24 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	if (!immediate && BGFX_HANDLE_IS_VALID(handle))
 		cached = bg_vertex_cache_get(declaration, first, vertex_count, &cached_dynamic);
 #ifdef HALO_SHADER_PREP
-	/* (a map's first frame drawn first through every shader, unseen, leaves
-	half of the frame's uniform space and transient buffers to the frame that
-	is shown: past it, its draws are left out) */
+	/* (a map's first frame drawn first through every shader, unseen, is
+	there to make the pipelines: a draw with a program, state and target an
+	earlier draw of the pass had makes none, so it is left out, leaving its
+	room to those that do. b30 has 13,965 such draws, most of them a part's
+	other levels of detail and permutations, and its uniform space ran out
+	after 4,014) */
+	if (BGFX_HANDLE_IS_VALID(handle) && render_enumerate_active() &&
+		bg_enumerate_repeat(handle, bg_state(has_depth, &stencil, &back_stencil, &rgba) |
+			(wire ? BGFX_STATE_PT_LINES : bg_topology(type)), stencil, back_stencil))
+	{
+		draw_list_skip("shader prep's repeat");
+		bgfx_discard(BGFX_DISCARD_ALL);
+		bg.skipped++;
+		bg.enumerate_repeats++;
+		return;
+	}
+	/* (and it leaves half of the frame's uniform space and transient
+	buffers to the frame that is shown: past it, its draws are left out) */
 	if (BGFX_HANDLE_IS_VALID(handle) && render_enumerate_active() &&
 		!bg_enumerate_room(uniform_bytes,
 			BGFX_HANDLE_IS_VALID(cached) || BGFX_HANDLE_IS_VALID(cached_dynamic) ? 0 : vertex_count, generated))
@@ -5237,6 +5481,13 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	{
 		bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_ALL);
 	}
+#ifdef HALO_SHADER_PREP
+	/* (the pipeline it is drawn with, into the map's list: made at its
+	loading screen next time) */
+	if (drawn_program)
+		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
+			declaration->packed_mask, state, stencil, back_stencil);
+#endif
 	/* (bgfx lets them go once the frame that drew from them is done) */
 	if (BGFX_HANDLE_IS_VALID(own_vertices))
 		bgfx_destroy_vertex_buffer(own_vertices);
@@ -7712,11 +7963,11 @@ static void bg_present(void)
 	bg_window_update();
 	/* (the map's first frame drawn through every shader: what it drew and
 	left out, and the pipelines made in play counted from here) */
-	if (bg.enumerate_drawn || bg.enumerate_skipped)
+	if (bg.enumerate_drawn || bg.enumerate_skipped || bg.enumerate_repeats)
 	{
-		platform_log("bgfx: the pass through every shader drew %lu draws and left out %lu for room",
-			bg.enumerate_drawn, bg.enumerate_skipped);
-		bg.enumerate_drawn = bg.enumerate_skipped = 0;
+		platform_log("bgfx: the pass through every shader drew %lu draws, left out %lu that repeated a pipeline "
+			"and %lu for room", bg.enumerate_drawn, bg.enumerate_repeats, bg.enumerate_skipped);
+		bg.enumerate_drawn = bg.enumerate_skipped = bg.enumerate_repeats = 0;
 		bg.pipelines_at_map = bg.pipelines_made;
 	}
 	/* the next frame's */
