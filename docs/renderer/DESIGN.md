@@ -458,7 +458,13 @@ stages.
      own by a native backend, even though the transitional backend draws it
      with the vertex shader's declaration, which the game's helper sets
      until `rasterizer_xbox.c` moves. The layout counts in the pool like
-     any other. A value
+     any other. Each layout is checked against the vertex shader
+     declaration of its vertex type (register, format, offset, stream),
+     and each stream's stride against the type's size, by the call trace
+     (below), since nothing else reads it yet. A vertex type with no
+     declaration of its own (the uncompressed environment and model, which
+     are compressed before they're drawn) has no layout, so a stray draw of
+     one fails on a native backend instead of reading garbage. A value
      a register no stream feeds can be given in a vertex format (1.8), as
      the game's SetVertexData4ub, 4f, 2s and Color give it.
 
@@ -497,7 +503,11 @@ The gate for each move, in two parts:
    kind of draw the file makes: a file makes each layout lazily, at its
    first draw of that kind, and the call trace sums the layouts the
    drivers made against the transitional backend's one pool, so a draw
-   kind a driver misses is a layout the sum doesn't count.
+   kind a driver misses is a layout the sum doesn't count. Each draw from
+   a buffer also notes, outside the trace, its vertex type (which the
+   driver names), its layout and its strides, and the call trace checks
+   them against `vertex_shader_declarations` and
+   `rasterizer_vertex_type_sizes`.
 2. **The A/B (end to end).** The `rd_` hash before and after identical on
    a10, b30 and d40 (and a level that draws the file's draws, if those
    three don't), and the draw hash too, on the ticks where two runs of the
@@ -576,11 +586,20 @@ What the interface adds is what each write means:
   game's lock operation (`rasterizer_globals.current_lock_operation`) is set
   around each lock as before. So the Xbox makes exactly the calls it made.
 - A native backend never waits and never watches memory. At a start it
-  gives the ring new memory: the next of `RD_FRAMES_IN_FLIGHT` + 1 copies,
-  or the next stretch of one large transient buffer, the size the ring was
-  made with. Writes after it land in that memory at the game's offsets, and
-  a draw's stream or indices from the ring read the memory of the ring's
-  latest start. Nothing is cached by address and nothing is converted per
+  gives the ring new memory, the size the ring was made with. A ring can
+  start more than once in a frame: each window of a split screen starts
+  the triangles over, and without the shared vertices the vertex rings
+  too, so up to 4 starts in one frame. So each start takes fresh space
+  from a per-frame transient pool, or a ring keeps (the most starts in a
+  frame) x (`RD_FRAMES_IN_FLIGHT` + 1) copies, which is 4 x
+  (`RD_FRAMES_IN_FLIGHT` + 1) with the split screen. Only
+  `RD_FRAMES_IN_FLIGHT` + 1 copies is too few: a frame's 4th start would
+  reuse the copy its 1st start's draws still read. Writes after a start
+  land in its memory at the game's offsets. A draw's stream or indices
+  from the ring capture the memory of the ring's latest start **when the
+  draw is made**, not when it is submitted, so a later start in the same
+  frame doesn't move the draws made before it. Nothing is cached by
+  address and nothing is converted per
   draw: a ring is a stream as the game laid it out, so a backend uploads
   the bytes written (or writes them in place, in memory the GPU reads) and
   binds them with the vertex layout. This is what ends #2322's churn: the
