@@ -58,7 +58,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
 	ce_correction_reset(&correction);
 	for (id = 0; id < 8; id++)
-		ce_correction_sent(&correction, id, 1, NULL);
+		ce_correction_sent(&correction, id, 1, NULL, NULL, 0);
 	memset(&visitor, 0, sizeof(visitor));
 	visitor.delta = delta;
 	while (at < size)

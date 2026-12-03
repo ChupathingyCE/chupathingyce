@@ -13,13 +13,20 @@ the player's action). When the server's word comes, it:
     last one taken (sent unreliably: a late one);
   - drops it if it has no record of the update named (nothing to start
     from), and otherwise forgets the records before that update;
-  - puts the player where the server says, and runs that update and
-    every later one again at once, tick by tick, from their records.
+  - puts the player back as it was when that update began (the record
+    holds the unit's whole movement state then: velocities, its control
+    and animation state, and its vehicle's), then where the server says,
+    and runs that update and every later one again at once, tick by
+    tick, from their records.
 There is no threshold and no smoothing: the replayed result stands at
-once. One rule here is ours, not retail's: after CE_CORRECTION_LATE_RETAKE
-words in a row dropped as late, the next one is taken anyway (retail waits
-for the 5-bit numbers to come round after a long loss). This module keeps
-the records and says what to replay; the game does the running. A correction moves only the player (and its vehicle):
+once. Two rules here are ours, not retail's: after
+CE_CORRECTION_LATE_RETAKE words in a row dropped as late, the next one is
+taken anyway (retail waits for the 5-bit numbers to come round after a
+long loss); and a word naming the update the last replay started from,
+with no update sent since, is dropped (nothing new to run: a server can't
+make us replay over and over). This module keeps the records (the game's
+state as opaque bytes) and says what to replay; the game does the
+running. A correction moves only the player (and its vehicle):
 never the facing, and never what our client sends (the server moves the
 player from our wishes alone), so it can't look like a warp or an
 aimbot's turn to a server's checks (SAPP's antiwarp, aimbot_ban).
@@ -41,6 +48,10 @@ enum
 	CE_CORRECTION_RECORDS = 64,
 	/* late words in a row before the next is taken anyway (ours) */
 	CE_CORRECTION_LATE_RETAKE = 8,
+	/* the game's state kept with a record, at most (bytes) */
+	CE_CORRECTION_STATE_SIZE = 1024,
+	/* the ticks one update covers, at most (5 bits) */
+	CE_CORRECTION_TICKS = 31,
 
 	/* what a server's update did */
 	/* not used: late, not a local player update, an update of ours not on
@@ -60,6 +71,9 @@ struct ce_correction_record
 	int update_id;
 	int ticks;
 	struct ce_input_action action;
+	/* the game's state of our unit (and vehicle) as the update began */
+	int state_size;
+	unsigned char state[CE_CORRECTION_STATE_SIZE];
 };
 
 /* a vehicle's motion, as the game's numbers */
@@ -88,16 +102,19 @@ struct ce_correction
 	struct ce_correction_motion vehicle;
 	int in_vehicle;
 	int have_vehicle;
+	/* updates sent since the last replay */
+	int sent_since_replay;
 	/* counts: replays, and words not used */
 	int replays;
 	int ignored;
 };
 
 void ce_correction_reset(struct ce_correction *correction);
-/* an update of ours went (its number, the ticks it covers and the action),
-in the order sent */
+/* an update of ours went (its number, the ticks it covers (0 to 31), the
+action, and the game's state as it began: state_size bytes, at most
+CE_CORRECTION_STATE_SIZE, else none kept), in the order sent */
 void ce_correction_sent(struct ce_correction *correction, int update_id, int ticks,
-	const struct ce_input_action *action);
+	const struct ce_input_action *action, const void *state, int state_size);
 /* a local player update (35) or local player vehicle update (36), read
 (ce_reader.c): CE_CORRECTION_REPLAY (the server's position in
 correction->position, its vehicle's motion in correction->vehicle when
