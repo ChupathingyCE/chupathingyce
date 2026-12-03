@@ -1068,6 +1068,18 @@ static boolean stubbs_weapon_hud_convert(unsigned char *definition)
 	return TRUE;
 }
 
+/* (stubbs_mode_script_types_pending) */
+static boolean stubbs_script_types_pending;
+
+boolean stubbs_mode_script_types_pending(
+	void)
+{
+	boolean pending = stubbs_script_types_pending;
+
+	stubbs_script_types_pending = FALSE;
+	return pending;
+}
+
 void stubbs_mode_set_file_reader(
 	boolean (*read)(long offset, long size, void *buffer))
 {
@@ -1092,6 +1104,9 @@ void stubbs_mode_convert_tags(
 
 	if (!stubbs_mode_active() || tag_data_size < 0x28)
 		return;
+	/* (the map's script nodes are Stubbs's numbering until hs_compile.c
+	renumbers them, once) */
+	stubbs_script_types_pending = TRUE;
 	memcpy(&instances, base, 4);
 	memcpy(&count, base + 0x0C, 4);
 	stubbs_tags_base = base;
