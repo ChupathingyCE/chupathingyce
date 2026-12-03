@@ -63,13 +63,16 @@
 	rd_set_pixel_word(0, 0);
 	rd_set_layout(key.layout);
 	rd_set_blend(1, _rd_blend_source_alpha, _rd_blend_inverse_source_alpha, _rd_blend_add);
+	rd_set_blend_parts(_rd_blend_enable_bit, 1, _rd_blend_one, _rd_blend_zero, _rd_blend_add);
 	rd_set_alpha_blend(_rd_blend_one, _rd_blend_zero, _rd_blend_add);
 	rd_set_color_write(RD_WRITE_ALL);
 	rd_set_depth(1, 1, _rd_compare_less_equal);
+	rd_set_depth_parts(_rd_depth_test_bit, 0, 0, _rd_compare_less_equal);
 	rd_set_depth_bias(0);
 	rd_set_stencil(0, _rd_compare_always, 0xff, 0xff, _rd_stencil_keep, _rd_stencil_keep, _rd_stencil_keep);
 	rd_set_back_stencil(0, _rd_compare_always, _rd_stencil_keep, _rd_stencil_keep, _rd_stencil_keep);
 	rd_set_cull(_rd_cull_none, _rd_cull_counterclockwise);
+	rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, _rd_cull_clockwise);
 	rd_set_fill(_rd_fill_solid);
 	rd_set_line_width(1.0f);
 	rd_set_alpha_to_coverage(0);
@@ -77,6 +80,7 @@
 	rd_set_fog(0, _rd_fog_linear, 0, 0.0f, 1.0f, 0.0f);
 	rd_set_pixel_modes(0, 0, 0);
 	rd_set_texture_stage(0, &texture_stage);
+	rd_set_texture_stage_parts(0, _rd_stage_alpha_kill_bit, &texture_stage);
 	rd_set_pixel_extensions(RD_EXTENSION_MCC_BUMP_ATTENUATION);
 	rd_set_stencil_reference(0);
 	rd_set_blend_constant(0);
@@ -86,6 +90,7 @@
 	rd_set_final_constants(0, 0);
 	sampler.texture = texture;
 	rd_set_sampler(0, &sampler);
+	rd_set_sampler_parts(0, _rd_sampler_address_u_bit | _rd_sampler_minify_bit, &sampler);
 	rd_set_constants(-96, vector, 1);
 	rd_set_vertex_attribute(3, vector);
 	rd_set_streams(&stream, 1);

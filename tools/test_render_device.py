@@ -12,9 +12,11 @@ only: nothing is linked or run) for:
 - 32-bit big-endian PowerPC (the Xbox 360's and the Wii U's byte order: the
   layouts' sizes and alignment there; byte order itself only a run shows);
 
-each two ways: with a backend header (RD_BACKEND_HEADER), as a console
-port's, every call static inline (tools/tests/render_device/stub_backend.h);
-and with the calls as ordinary functions. Either way the stub's definitions
+each three ways: with a backend header (RD_BACKEND_HEADER), as a console
+port's, every call static inline (tools/tests/render_device/stub_backend.h),
+at the header's minor version and at minor version 0 (a backend that hasn't
+taken a later minor version's calls); and with the calls as ordinary
+functions. Either way the stub's definitions
 compile against the header's declarations. GCC builds it too where there is
 one (the host's, devkitPPC's), with -Wunused-function an error in the
 backend header's way: an undefined call, or a later minor version's call
@@ -54,8 +56,11 @@ TARGETS = {
 # (a backend header's mode with every warning a console build may make an
 # error: a call declared and left undefined, or an unused declaration of a
 # later minor version, fails it)
+MINOR = int(re.search(r"#define RD_INTERFACE_MINOR (\d+)", HEADER.read_text()).group(1))
 MODES = {
-    "backend header": ['-DRD_BACKEND_HEADER="stub_backend.h"', "-DRD_BACKEND_MINOR=0"],
+    "backend header": ['-DRD_BACKEND_HEADER="stub_backend.h"', f"-DRD_BACKEND_MINOR={MINOR}"],
+    # (a backend still at the first minor version, built against this header)
+    "backend header, minor 0": ['-DRD_BACKEND_HEADER="stub_backend.h"', "-DRD_BACKEND_MINOR=0"],
     "functions": ["-DRD_STUB_FUNCTIONS", "-Wno-unused-function"],
 }
 
