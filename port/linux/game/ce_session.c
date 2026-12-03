@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 
 #include "chat.h"
+#include "ce_objects.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/local_players.h"
@@ -406,12 +407,16 @@ static void begin_game(void)
 		ce_session_leave();
 		return;
 	}
+	ce_objects_begin(NONE);
 	for (index = 0; index < CE_GAME_PLAYERS; index++)
 	{
 		struct network_player *player = &session.game.players[index];
 
 		if (network_player_is_valid(player) && player->machine_index == session.join.machine)
+		{
 			local_player_set_player_index(0, unstrip_player_index(player->player_list_index));
+			ce_objects_begin((int)index);
+		}
 	}
 	session.game_up = TRUE;
 	/* (the menus closed, as a network client's game starts:
@@ -427,7 +432,7 @@ static void end_game(void)
 	if (session.game_up)
 	{
 		session.game_up = FALSE;
-		session.game_made = FALSE;
+		ce_objects_end();
 		network_game_end_and_load_ui(&session.game);
 	}
 	session.game_made = FALSE;
@@ -531,6 +536,9 @@ static void on_delta(void *context, const struct ce_delta *delta)
 			say(text);
 		break;
 	default:
+		/* (the objects and players: ce_objects.c) */
+		if (session.game_up)
+			ce_objects_delta(delta);
 		break;
 	}
 }
@@ -686,6 +694,8 @@ void ce_session_update(void)
 	if (!session.active)
 		return;
 	ce_join_tick(&session.join, now);
+	if (session.game_up)
+		ce_objects_update();
 	/* (the map up: the server told, once) */
 	if (session.game_up && session.join.state == CE_JOIN_LOADING)
 	{
@@ -706,7 +716,12 @@ void ce_session_update(void)
 				length += snprintf(line + length, sizeof(line) - (size_t)length, " %d:%d", type, session.by_type[type]);
 		}
 		if (session.summary_time)
-			platform_log("%s", line);
+		{
+			char objects[128];
+
+			ce_objects_summary(objects, (int)sizeof(objects));
+			platform_log("%s; %s", line, objects);
+		}
 		session.summary_time = now ? now : 1;
 		session.payloads = session.deltas = 0;
 		csmemset(session.by_type, 0, sizeof(session.by_type));
