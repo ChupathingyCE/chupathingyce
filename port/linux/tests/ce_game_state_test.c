@@ -293,6 +293,67 @@ static void test_mode_and_kill(void)
 	CHECK(ce_unit_kill_read(&deltas[0], &kill) == 0);
 }
 
+static void test_hud_messages(void)
+{
+	unsigned char out[128];
+	struct ce_payload payload;
+	struct ce_hud_message read;
+	struct ce_hud_death death;
+	struct ce_delta hostile;
+	unsigned int message;
+
+	/* (killed by a player: the killer's handle, as our server writes it) */
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_hud_message(&payload, 2, CE_HUD_KILLED_BY_PLAYER, 0xe8a40001u);
+	read_back(&payload, out);
+	CHECK(delta_count == 1 && deltas[0].type == CE_GAME_STATE_HUD_MESSAGE);
+	CHECK(ce_hud_message_read(&deltas[0], &read) == 1 && read.number == 2 && read.message == CE_HUD_KILLED_BY_PLAYER &&
+		read.handle == 0xe8a40001u);
+	CHECK(ce_hud_death_of(&read, &death) == 1 && death.kind == CE_HUD_DEATH_KILLED_BY &&
+		death.handle == 0xe8a40001u && !death.friendly_fire && !death.by_vehicle);
+	/* (each of the game's messages that tell a death) */
+	read.handle = 0xe8a40001u;
+	for (message = 0; message < 32; message++)
+	{
+		int expected;
+
+		read.message = (int)message;
+		expected = message == 1 || message == 2 || message == 3 ? CE_HUD_DEATH_DIED :
+			message == 4 || message == 5 ? CE_HUD_DEATH_KILLED_BY :
+			message == 6 ? CE_HUD_DEATH_SELF :
+			message >= 7 && message <= 19 ? CE_HUD_DEATH_KILLED : CE_HUD_DEATH_NONE;
+		CHECK(ce_hud_death_of(&read, &death) == (expected != CE_HUD_DEATH_NONE) && death.kind == expected);
+		CHECK(death.friendly_fire == (message == 5 || message == 13));
+		CHECK(death.by_vehicle == (message == 3));
+		CHECK(death.handle == (expected == CE_HUD_DEATH_KILLED_BY || expected == CE_HUD_DEATH_KILLED ?
+			0xe8a40001u : 0));
+	}
+	/* (a kill that names no player: none) */
+	read.handle = 0;
+	read.message = CE_HUD_KILLED_BY_PLAYER;
+	CHECK(ce_hud_death_of(&read, &death) == 0);
+	read.message = CE_HUD_KILLED_ENEMY;
+	CHECK(ce_hud_death_of(&read, &death) == 0);
+	read.message = CE_HUD_KILLED_BY_SELF;
+	CHECK(ce_hud_death_of(&read, &death) == 1 && death.kind == CE_HUD_DEATH_SELF);
+	/* (a plain number or none where a handle goes: no handle) */
+	hostile = deltas[0];
+	put_word(&hostile, 2, 0, 5);
+	CHECK(ce_hud_message_read(&hostile, &read) == 1 && read.handle == 0);
+	put_word(&hostile, 2, 0, 0xffffffffu);
+	CHECK(ce_hud_message_read(&hostile, &read) == 1 && read.handle == 0);
+	/* (a message past the most, a player past 31, another delta: refused) */
+	hostile = deltas[0];
+	put_word(&hostile, 1, 0, CE_GAME_STATE_HUD_MESSAGES);
+	CHECK(ce_hud_message_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	put_word(&hostile, 0, 0, 32);
+	CHECK(ce_hud_message_read(&hostile, &read) == 0);
+	hostile = deltas[0];
+	hostile.type = CE_GAME_STATE_UNIT_KILL;
+	CHECK(ce_hud_message_read(&hostile, &read) == 0);
+}
+
 static void test_action_results(void)
 {
 	unsigned char out[128];
@@ -361,6 +422,7 @@ int main(void)
 	test_oddball_king_race();
 	test_statistics();
 	test_mode_and_kill();
+	test_hud_messages();
 	test_action_results();
 	test_reloads();
 	if (failures)

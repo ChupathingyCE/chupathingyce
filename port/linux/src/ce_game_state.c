@@ -283,3 +283,61 @@ int ce_reload_read(const struct ce_delta *delta, struct ce_reload *out)
 	}
 	return 1;
 }
+
+int ce_hud_message_read(const struct ce_delta *delta, struct ce_hud_message *out)
+{
+	unsigned int number, message, handle;
+
+	memset(out, 0, sizeof(*out));
+	if (delta->type != CE_GAME_STATE_HUD_MESSAGE || !word_of(delta, 0, &number) || number >= CE_GAME_STATE_PLAYERS ||
+		!word_of(delta, 1, &message) || message >= CE_GAME_STATE_HUD_MESSAGES)
+	{
+		return 0;
+	}
+	out->number = (int)number;
+	out->message = (int)message;
+	/* (a player's handle has its salt in the upper half; a plain number
+	there, or none (NONE: all bits), names no player) */
+	if (word_of(delta, 2, &handle) && (handle >> 16) != 0 && handle != 0xffffffffu)
+		out->handle = handle;
+	return 1;
+}
+
+int ce_hud_death_of(const struct ce_hud_message *message, struct ce_hud_death *out)
+{
+	memset(out, 0, sizeof(*out));
+	switch (message->message)
+	{
+	case CE_HUD_KILLED_BY_UNKNOWN:
+	case CE_HUD_KILLED_BY_BIPED:
+		out->kind = CE_HUD_DEATH_DIED;
+		return 1;
+	case CE_HUD_KILLED_BY_VEHICLE:
+		out->kind = CE_HUD_DEATH_DIED;
+		out->by_vehicle = 1;
+		return 1;
+	case CE_HUD_KILLED_BY_SELF:
+		out->kind = CE_HUD_DEATH_SELF;
+		return 1;
+	case CE_HUD_KILLED_BY_PLAYER:
+	case CE_HUD_KILLED_BY_FRIENDLY_FIRE:
+		if (!message->handle)
+			return 0;
+		out->kind = CE_HUD_DEATH_KILLED_BY;
+		out->handle = message->handle;
+		out->friendly_fire = message->message == CE_HUD_KILLED_BY_FRIENDLY_FIRE;
+		return 1;
+	}
+	/* (a kill's own: killed an enemy, a friend, a double kill to a killing
+	spree, each with a score or not) */
+	if (message->message >= CE_HUD_DOUBLE_KILL && message->message <= CE_HUD_KILLED_ENEMY_WITH_SCORE)
+	{
+		if (!message->handle)
+			return 0;
+		out->kind = CE_HUD_DEATH_KILLED;
+		out->handle = message->handle;
+		out->friendly_fire = message->message == CE_HUD_KILLED_FRIENDLY;
+		return 1;
+	}
+	return 0;
+}

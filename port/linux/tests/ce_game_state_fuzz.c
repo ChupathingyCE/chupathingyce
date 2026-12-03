@@ -35,6 +35,8 @@ static void delta(void *context, const struct ce_delta *read)
 	struct ce_unit_kill kill;
 	struct ce_player_action_result result;
 	struct ce_reload reload;
+	struct ce_hud_message message;
+	struct ce_hud_death death;
 	int index;
 
 	(void)context;
@@ -92,6 +94,20 @@ static void delta(void *context, const struct ce_delta *read)
 		in_range(result.object, 0, CE_GAME_STATE_OBJECTS - 1);
 		in_range(result.seat, -1, CE_GAME_STATE_SEATS - 1);
 		in_range(result.dropped, 0, CE_GAME_STATE_OBJECTS - 1);
+	}
+	if (ce_hud_message_read(read, &message))
+	{
+		in_range(message.number, 0, CE_GAME_STATE_PLAYERS - 1);
+		in_range(message.message, 0, CE_GAME_STATE_HUD_MESSAGES - 1);
+		if ((message.handle && !(message.handle >> 16)) || message.handle == 0xffffffffu)
+			__builtin_trap();
+		if (ce_hud_death_of(&message, &death))
+		{
+			in_range(death.kind, CE_HUD_DEATH_DIED, CE_HUD_DEATH_KILLED);
+			/* (a kill names its other player) */
+			if ((death.kind == CE_HUD_DEATH_KILLED_BY || death.kind == CE_HUD_DEATH_KILLED) != (death.handle != 0))
+				__builtin_trap();
+		}
 	}
 	if (ce_reload_read(read, &reload))
 	{

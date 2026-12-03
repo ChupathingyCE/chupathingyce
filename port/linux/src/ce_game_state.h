@@ -5,8 +5,9 @@ A Custom Edition 1.0.10 server's word on the game itself, read into plain
 numbers in the ranges our game takes (ce_game_state.c), for the game's side
 (port/linux/game/ce_game.c): the game type's scores and state (16 to 20),
 a player's statistics (21), the game's end (22), a unit killed (12), what
-a player's action did (10: a pickup, a swap, a seat) and a weapon's
-reloads (43 to 46). Pure: no game state, so it is tested and fuzzed on its
+a player's action did (10: a pickup, a swap, a seat), a weapon's
+reloads (43 to 46) and a message on a player's HUD (24), which names who
+killed whom. Pure: no game state, so it is tested and fuzzed on its
 own (port/linux/tests/ce_game_state_test.c, ce_game_state_fuzz.c).
 
 What a server sends is anyone's. Here:
@@ -17,7 +18,10 @@ What a server sends is anyone's. Here:
   - the game's mode is 0 to 3 (else not taken), a respawn time 0 to
     CE_GAME_STATE_RESPAWN_TICKS ticks, a speed 0 to 10 (else 1);
   - an action's result one of the game's twelve (else refused), a seat 0
-    to 63 (else none), a magazine 0 or 1 (else refused).
+    to 63 (else none), a magazine 0 or 1 (else refused);
+  - a HUD message's number below CE_GAME_STATE_HUD_MESSAGES (else
+    refused); a player it names is a handle the server gave in a player's
+    create (7), its upper half never 0 (else none).
 A delta that breaks a rule its use needs is refused whole; a field that
 breaks one is left out (not had) or put in range.
 
@@ -43,6 +47,7 @@ enum
 	CE_GAME_STATE_RACE = 20,
 	CE_GAME_STATE_STATISTICS = 21,
 	CE_GAME_STATE_MODE = 22,
+	CE_GAME_STATE_HUD_MESSAGE = 24,
 	CE_GAME_STATE_RELOAD_START = 43,
 	CE_GAME_STATE_RELOAD_PICKUP = 44,
 	CE_GAME_STATE_RELOAD_FINISH = 45,
@@ -62,6 +67,40 @@ enum
 	/* the game's action results (players.h: reload to flip vehicle) */
 	CE_GAME_STATE_ACTION_RESULTS = 12,
 	CE_GAME_STATE_SEATS = 64,
+	/* the HUD messages a server may send (the game's own, then the game
+	types'), at most */
+	CE_GAME_STATE_HUD_MESSAGES = 256,
+};
+
+/* the HUD messages that tell a death (the game's own numbers, the same on
+Custom Edition's wire: game_engine.c's enum game_engine_message) */
+enum
+{
+	CE_HUD_KILLED_BY_UNKNOWN = 1,
+	CE_HUD_KILLED_BY_BIPED = 2,
+	CE_HUD_KILLED_BY_VEHICLE = 3,
+	CE_HUD_KILLED_BY_PLAYER = 4,
+	CE_HUD_KILLED_BY_FRIENDLY_FIRE = 5,
+	CE_HUD_KILLED_BY_SELF = 6,
+	CE_HUD_DOUBLE_KILL = 7,
+	CE_HUD_KILLED_ENEMY = 8,
+	CE_HUD_KILLED_FRIENDLY = 13,
+	CE_HUD_KILLED_ENEMY_WITH_SCORE = 19,
+};
+
+/* what a HUD message tells of a death */
+enum
+{
+	/* none */
+	CE_HUD_DEATH_NONE = 0,
+	/* the player it is shown to died, no player's kill */
+	CE_HUD_DEATH_DIED,
+	/* the player it is shown to killed themself */
+	CE_HUD_DEATH_SELF,
+	/* the player it is shown to was killed by the one it names */
+	CE_HUD_DEATH_KILLED_BY,
+	/* the player it is shown to killed the one it names */
+	CE_HUD_DEATH_KILLED,
 };
 
 /* a game type's state (16 to 20): each part had or not, by the type */
@@ -155,6 +194,29 @@ struct ce_reload
 	int total, have_loaded, loaded;
 };
 
+/* a message on a player's HUD (24) */
+struct ce_hud_message
+{
+	/* the player it is shown to: 0 to 31 */
+	int number;
+	/* 0 to CE_GAME_STATE_HUD_MESSAGES - 1 */
+	int message;
+	/* the handle of the player it names, or 0: none */
+	unsigned int handle;
+};
+
+/* the death a HUD message tells */
+struct ce_hud_death
+{
+	/* CE_HUD_DEATH_* */
+	int kind;
+	/* the other player (KILLED_BY: the killer, KILLED: the dead): a
+	handle, never 0 */
+	unsigned int handle;
+	int friendly_fire;
+	int by_vehicle;
+};
+
 /* a game type's state: 1 and out filled, or 0 (not one) */
 int ce_game_type_state_read(const struct ce_delta *delta, struct ce_game_type_state *out);
 /* a player's statistics: 1 and out filled, or 0 (not one, or no player) */
@@ -173,5 +235,11 @@ int ce_action_result_read(const struct ce_delta *delta, struct ce_player_action_
 /* a reload: 1 and out filled, or 0 (not one, no weapon, or a magazine past
 the second) */
 int ce_reload_read(const struct ce_delta *delta, struct ce_reload *out);
+/* a HUD message: 1 and out filled, or 0 (not one, no player, or a message
+past the most) */
+int ce_hud_message_read(const struct ce_delta *delta, struct ce_hud_message *out);
+/* the death a HUD message tells: 1 and out filled, or 0 (none, or a kill
+that names no player) */
+int ce_hud_death_of(const struct ce_hud_message *message, struct ce_hud_death *out);
 
 #endif
