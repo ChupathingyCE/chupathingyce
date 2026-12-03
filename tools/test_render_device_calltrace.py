@@ -44,6 +44,10 @@ BACKEND = "source/rasterizer/render_device_d3d8.h"
 LIBRARY = {"memset", "memcpy", "memmove", "exit", "printf", "vprintf", "fflush", "mmap", "pow",
            "__stack_chk_fail", "__stack_chk_guard", "__stack_chk_fail_local", "trace", "trace_map", "trace_pow"}
 
+# (a release build's link-time optimization and profiles: the objects here
+# are ordinary ones, read by nm)
+UNWANTED = ("-flto", "-fprofile-use", "-fprofile-instr-use", "-fprofile-sample-use")
+
 # --self-test: (the driver run, the file changed: the moved file's path or
 # the backend, the text replaced, its replacement, what it shows)
 MUTATIONS = [
@@ -93,7 +97,11 @@ class Tree:
 
     def flags_for(self, path):
         line = run(["ninja", "-t", "commands", f"{self.build}/obj/{path[:-2]}.o"]).stdout.strip().split("\n")[-1]
-        words = shlex.split(line)[1:]
+        words = shlex.split(line)
+        # (past a launcher, ccache, to the compiler)
+        while words and not Path(words[0]).name.startswith(("clang", "gcc", "cc")):
+            words = words[1:]
+        words = words[1:]
         kept, skip, source = [], 0, None
         for word in words:
             if skip:
@@ -102,7 +110,7 @@ class Tree:
                 skip = 0
             elif word in ("-c", "-o", "-MF"):
                 skip = word
-            elif word != "-MMD":
+            elif word != "-MMD" and not word.startswith(UNWANTED):
                 kept.append(word)
         return kept + ["-DD3D8_CALLTRACE"], bool(source and "/lp64/" in source)
 
