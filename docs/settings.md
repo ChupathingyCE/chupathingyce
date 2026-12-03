@@ -36,9 +36,9 @@ A few people look for most:
 | `display.mode` | `"fullscreen"`, `"borderless"` or `"windowed"`. F11 switches between a window and the whole screen. When it is set, `display.fullscreen` is ignored; when it is empty, `display.fullscreen = true` is borderless and `false` a window. |
 | `display.window_scale` | The window's size, as a multiple of 640x480. |
 | `display.refresh_rate` | Fullscreen's refresh rate in Hz, the nearest the display has. 0 (the default) keeps the display's own. It only works on Windows and X11. Wayland, gamescope and the Mac keep their own rate. config.toml only for now. |
-| `display.vsync`, `display.max_fps` | Vertical sync, and a frame rate cap with V-Sync off (0 for twice the display's refresh rate, -1 for none). On the Steam Deck in Game Mode (under gamescope), a cap at the display's refresh rate or a whole fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the display, so they don't judder. Everywhere else a cap with V-Sync off works as before. |
+| `display.vsync`, `display.max_fps` | Vertical sync, and a frame rate cap (0 for twice the display's refresh rate, -1 for none). With V-Sync on, a cap under the display's refresh rate holds too (60 at 120 Hz): OpenGL shows each frame for a whole number of refreshes where the cap divides the refresh rate, and the clock holds it elsewhere and on bgfx; a cap at or over the refresh rate is the display's rate. On the Steam Deck in Game Mode (under gamescope), a cap at the display's refresh rate or a whole fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the display, so they don't judder. Everywhere else a cap with V-Sync off works as before. |
 | `display.vrr` | For a variable refresh display (G-SYNC, FreeSync): `"on"` shows the frames with V-Sync and holds them 3 a second under the refresh rate (117 at 120 Hz, or `display.max_fps` where that is lower), so each frame shows as soon as it is ready, with no tearing and no V-Sync lag. `"auto"` turns it on only where the system says VRR is active (gamescope, or a Linux desktop whose display has it on); on Windows and the Mac it stays off, so choose `"on"` there. `"off"` (the default) changes nothing. VARIABLE REFRESH in the display settings. Based on work by goatbutt and the OpenH1 team. Desktop only. |
-| `display.renderer` | What draws the game: `"gl"` (OpenGL, the default), `"bgfx"` (Vulkan, or Metal on a Mac) or, on Windows, `"d3d11"` (Direct3D 11). The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"gl"` (OpenGL ES, the default) or `"vulkan"` to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
+| `display.renderer` | What draws the game: `"gl"` (OpenGL, the default), `"bgfx"` (Vulkan, or Metal on a Mac) or, on Windows, `"d3d11"` (Direct3D 11) or `"d3d12"` (Direct3D 12). On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing (config.toml only). The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"gl"` (OpenGL ES, the default; the bgfx tester builds start on `"bgfx"`), or `"vulkan"` or `"bgfx"` to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
 | `display.light_effects` | Light from shots, muzzle flashes and glowing things, blocked by walls: `"auto"` (the default), `"high"`, `"low"` or `"off"` (the Xbox's own lighting). LIGHT EFFECTS in the display settings. Based on chestahh's dynamic lighting in GulchCE. Desktop only. |
 | `display.prepare_shaders` | `true` (the default) makes a map's shaders while its loading screen is up, so the game doesn't stutter the first time it draws something. `false` makes each one when it's first needed; the map's list is still kept for when it's on. |
 | `display.medals` | `true` shows your medals in the kill feed as you earn them. Off by default, as Halo shows none. Your service record counts them either way. |
@@ -55,6 +55,7 @@ A few people look for most:
 | `display.field_of_view` | How wide the first-person view is, in degrees: 70 (the Xbox's) by default, 50 to 120. |
 | `display.reticle_scale` | The reticle's size, `0.5` to `2.0`; `1.0` (the default) is the Xbox's. Video Setup, View: Reticle Size. |
 | `display.crosshair_position` | Where the crosshair and your aim sit: `"retail"` (the default, as on the Xbox) or `"lowered"` (a tenth of the view's height below the middle, as later Halo games do). The view moves with it, so shots still go where the crosshair is. While you're zoomed, the view snaps back to centered and the scope sits in the middle, by design (Halo 3 does the same). The Guide and the setup screen: Crosshair. |
+| `display.custom_edition_far_clip` | `true` (the default) draws Custom Edition and HaloMD maps to 2250, as Chimera does, so big maps don't cut off in the distance. `false` keeps 1024, as Halo PC did. The Xbox's maps keep theirs. Drawing only. config.toml only. |
 | `display.hud_safe_zone` | How far the HUD sits from the screen's edges: `"xbox"` (48 in from the sides and 36 from the top and bottom of a 640x480 screen, as on the Xbox), `"pc"` (8 in, as Halo PC), `"auto"` (the default on PCs, Macs and Android: the Xbox's in a game alone, Halo PC's in split screen) or two numbers, `"24 18"` (8 to 48 from the sides, 8 to 36 from the top and bottom). Other than `"xbox"`, each split screen view is laid out in its own middle: its HUD sits the same distance in from all four of its edges, and its crosshair, aim, weapon and timer are in the view's middle, so every view looks the same. On the Xbox they sit a little off each view's middle, toward the screen's center, and `"xbox"` keeps that. This replaces `display.crosshair_position = "centered"`: a settings file with it is changed to `"retail"` (and `"xbox"` here to `"auto"`), and the log says so. Only what is drawn changes. Like Chimera's `chimera_safe_zones`. The consoles (the original Xbox, the Xbox 360, the Wii U, the Switch) keep `"xbox"` as their default: they play on TVs that overscan, where tighter margins can push the HUD off the picture. Settings: Interface > Safe Zones (On, Single Screen, Off). |
 | `display.mcc_hud_safe_zone` | `true` keeps an MCC map's HUD in `display.hud_safe_zone`'s frame, corners and edge centers alike, as a stock map's; `false` (the default) keeps MCC's own frame, nearer the edges. Desktop and Android. Settings: Interface > MCC Safe Zones. |
 | `display.first_person_weapon` | `false` hides your weapon and arms in first person; `true` (the default) draws them. Video Setup, View: Weapon Model. |
@@ -94,8 +95,8 @@ A few people look for most:
 | `audio.voice_volume`, `audio.voice_volume_party`, `_team`, `_proximity`, `_everyone` | Voices' volume, and each channel's, from 0.0 to 2.0. A channel at 0 is off: the host sends you none of it. |
 | `audio.voice_input_device`, `audio.voice_open_mic_level`, `audio.voice_positional` | The microphone (empty for the system's), how loud you must be for open mic to send, and whether proximity voices use the game's 3D sound (else a plain pan and fade). |
 | `display.voice_speakers` | Show who is talking in voice chat, small, at the top right (on by default). Your own channel shows there while you talk either way. |
-| `audio.hit_sounds` | `true`: a short tone when your shot hits another player in multiplayer, as Halo PC had. `false` (the default) is the Xbox's: none. The tone is the map's own "ting"; on maps without one (the Xbox's), the ting from your own Custom Edition `sounds.map` in `maps_ce`, else `audio.hit_sound_file`, else none. Audio Setup: Hit Sounds. |
-| `audio.hit_sound_file` | A sound file (WAV 16-bit PCM, or Ogg Vorbis, any length; its first 2 seconds play) for hit sounds on maps without a ting, when Custom Edition's `sounds.map` is not in `maps_ce`. A name alone means a file in `data/sounds` next to the maps folder. Empty (the default): none. |
+| `audio.hit_sounds` | `true`: a short tone when your shot hits another player in multiplayer, as Halo PC had. `false` (the default) is the Xbox's: none. The tone is the map's own "ting"; on maps without one (the Xbox's), the ting from your own Custom Edition `sounds.map` in `maps_ce`, else Halo PC's own `sounds.map` in `maps_pc`, else `audio.hit_sound_file`, else none. Audio Setup: Hit Sounds. |
+| `audio.hit_sound_file` | A sound file (WAV 16-bit PCM, or Ogg Vorbis, any length; its first 2 seconds play) for hit sounds on maps without a ting, when neither Custom Edition's `sounds.map` (in `maps_ce`) nor Halo PC's (in `maps_pc`) is there. A name alone means a file in `data/sounds` next to the maps folder. Empty (the default): none. |
 | `audio.doppler` | Moving sounds shift in pitch as on the Xbox (on by default). |
 | `audio.reverb` | Sounds echo to match the place you are in, as the Xbox's reverb did (on by default; off on the slowest consoles). |
 | `input.mouse_sensitivity`, `input.invert_mouse` | Mouse aim. |
@@ -161,7 +162,7 @@ only what is drawn. Leave it alone and nothing changes.
 | Setting | What it does |
 | --- | --- |
 | `tuning.preset` | `"retail"` (the default) changes nothing. `"lan-party"` caps the lights and particles of a big firefight (16 lights, 4 with shine, 2048 particles, particles moved once a tick) and shows a late frame at once (`present_mode = "adaptive"`). `"potato"` is the setup screen's POTATO: 8 lights, 2 with shine, 1024 particles, smaller shadows, no anti-aliasing, the Xbox's own lighting and the picture drawn at 640x480. A preset never raises a build's own limit. The original Xbox has presets of its own: see below. |
-| `tuning.present_mode` | With V-Sync on: `"vblank"` (the default) waits for the display before every frame. `"adaptive"` shows a frame that missed the display at once, with a tear, rather than a whole refresh later. OpenGL and Vulkan (bgfx's, and the Android Vulkan renderer's FIFO_RELAXED) on Windows, Linux and Android, and the original Xbox. Direct3D 11 and the Mac wait, and the log says so. Read at start. |
+| `tuning.present_mode` | With V-Sync on: `"vblank"` (the default) waits for the display before every frame. `"adaptive"` shows a frame that missed the display at once, with a tear, rather than a whole refresh later. OpenGL and Vulkan (bgfx's, and the Android Vulkan renderer's FIFO_RELAXED) on Windows, Linux and Android, and the original Xbox. Direct3D 11 waits, and the log says so. Not in the Mac's config.toml: neither OpenGL nor Metal there can. Read at start. |
 | `tuning.particle_thinning` | Draws one in this many of the loose particles in the world (sparks, debris, dust, the puffs of explosions), from 1 to 4. `1` (the default) draws every one. Particles on a weapon, player or vehicle are always drawn, and every particle still moves as before. |
 | `tuning.effects` | `"full"` (the default) draws every pass. `"reduced"` leaves out the shine of lights, metal and water, the reflections and mirrors, and the grass on the ground. `"minimal"` also leaves out decals, rain and snow. Lens flares (like a charging plasma pistol's glow) and contrails (like an overcharged bolt's trail) are always drawn. |
 | `tuning.shadow_pixels` | How big an object must look on screen, in pixels across, to cast a shadow, from 30 to 400. `30` (the default) is the Xbox's. Higher keeps only the shadows of near objects. |
@@ -285,20 +286,26 @@ testers' `console.perf_log` lines show what they'd save.
 
 OpenGL draws the game by default. The 64-bit Windows, Mac and Linux builds
 also have bgfx, a newer renderer we're testing. It uses Metal on a Mac and
-Vulkan on Windows and Linux. On Windows you can also try Direct3D 11.
+Vulkan on Windows and Linux. On Windows you can also try Direct3D 11 or
+Direct3D 12.
 
 To switch:
 
 1. Open the display settings (in the game, or on the setup screen's
    DISPLAY tab).
-2. Pick OPENGL, VULKAN, METAL or DIRECT3D 11 on the RENDERER row.
+2. Pick OPENGL, VULKAN, METAL, D3D11 or D3D12 on the RENDERER row.
 3. Restart the game.
 
-Or set `renderer` under `[display]` in `config.toml` to `"gl"`, `"bgfx"`
-or `"d3d11"`. For one run only, start the game with the environment
+Or set `renderer` under `[display]` in `config.toml` to `"gl"`, `"bgfx"`,
+`"d3d11"` or `"d3d12"`. For one run only, start the game with the environment
 variable `HALO_RENDERER=bgfx`.
 
-If bgfx or Direct3D 11 can't start, the game uses OpenGL and says so in
+On Windows and Linux, `"bgfx-gl"` tries bgfx with its own OpenGL backend
+instead of Vulkan. It needs OpenGL 4.3. It's only in `config.toml` for now,
+while we test it.
+
+If bgfx, Direct3D 11 or Direct3D 12 can't start, on Windows and Linux the game tries
+bgfx's own OpenGL next, then the OpenGL renderer, and says so in
 `logs/debug.txt`. The line `renderer=` in `debug.txt` says what drew the
 game, and the line starting `bgfx:` names the backend and the graphics card.
 Your setting stays as it is, so the next start tries bgfx again.
@@ -317,16 +324,23 @@ reason. To try Vulkan anyway, set `vulkan_blocklist = false` under
 
 On Windows, when Vulkan can't start, is skipped, or closed or hung the last
 time before its first map was drawn, the game tries Direct3D 11 for that
-start, then OpenGL. If Direct3D 11 closed or hung the last time it stood in
-for Vulkan, the next start goes straight to OpenGL. Picking DIRECT3D 11
-yourself still falls back to OpenGL only.
+start, then bgfx's OpenGL, then OpenGL. If Direct3D 11 closed or hung the
+last time it stood in for Vulkan, the next start goes straight to OpenGL.
+Picking D3D11 or D3D12 yourself falls back to bgfx's OpenGL, then OpenGL.
 
 If the game shows a blank screen or closes right away on bgfx, go back to
 OpenGL. See [Help](help.md#blank-screen-or-a-crash-at-start).
 
 What we know is different from OpenGL:
 
-- The 32-bit builds, Android, FreeBSD and the consoles don't have it. Android has a Vulkan renderer of its own to test.
+- The CRT filter (`display.crt_filter`) is bgfx only.
+- With SPV3 on Vulkan, Direct3D 11 or Direct3D 12 and MSAA on, its effects
+  that need depth don't draw. See [SPV3](spv3.md#what-works-and-what-doesnt-yet).
+- The 32-bit builds and the consoles don't have it. FreeBSD has it on
+  Vulkan, as Linux does. On Android, `renderer = "bgfx"` tries it on the
+  phone's Vulkan driver, next to Android's own Vulkan renderer. The bgfx
+  tester builds start on it by default. See
+  [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan).
 
 If OpenGL crashes or stutters on Linux with Mesa drivers, try
 `gl_buffer_ring = true` under `[display]` (`HALO_GL_BUFFER_RING=true` for one
