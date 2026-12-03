@@ -3,5 +3,6 @@
   "harness": "port/linux/tests/ce_deltas_fuzz.c",
   "sources": ["port/linux/src/ce_deltas.c", "port/linux/src/ce_wire.c"],
   "flags": ["-std=gnu11", "-DCE_DELTA_GROUP=2"],
+  "libraries": ["-lm"],
   "max_len": 1402
 }
