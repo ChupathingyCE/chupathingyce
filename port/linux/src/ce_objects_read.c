@@ -334,50 +334,60 @@ static void throttle_from(unsigned int bits, float *forward, float *left)
 
 void ce_remote_player_reset(struct ce_remote_player *player)
 {
-	ce_remote_action_reset(&player->baseline[0]);
-	ce_remote_action_reset(&player->baseline[1]);
+	ce_remote_action_reset(&player->baseline);
 	ce_remote_action_reset(&player->action);
 	player->baseline_id = -1;
+	player->last_update = -1;
 }
 
 int ce_remote_action_take(struct ce_remote_player *players, const struct ce_delta *delta)
 {
 	struct ce_remote_player *player;
 	struct ce_remote_action action;
-	unsigned int number, baseline_id = 0;
+	unsigned int number, update_id, baseline_id;
+	int first;
 
-	if (!word_of(delta, 0, &number) || number >= CE_OBJECTS_PLAYERS)
-		return -1;
-	player = &players[number];
-	if (delta->type != CE_OBJECTS_REMOTE_ACTION && delta->type != CE_OBJECTS_SUPER_REMOTE_ACTION)
+	if ((delta->type != CE_OBJECTS_REMOTE_ACTION && delta->type != CE_OBJECTS_SUPER_REMOTE_ACTION &&
+		delta->type != CE_OBJECTS_REMOTE_TOTAL_BIPED && delta->type != CE_OBJECTS_REMOTE_TOTAL_VEHICLE) ||
+		!word_of(delta, 0, &number) || number >= CE_OBJECTS_PLAYERS || !word_of(delta, 1, &update_id) ||
+		!word_of(delta, 2, &baseline_id))
 	{
-		/* (a total update: onto the newest) */
-		action = player->action;
-		if (ce_remote_action_read(delta, &action) < 0)
-			return -1;
-		player->action = action;
-		return (int)number;
+		return -1;
 	}
-	word_of(delta, 2, &baseline_id);
+	player = &players[number];
+	update_id &= 63;
 	baseline_id &= 1;
 	if (!delta->partial)
 	{
+		/* (stateless: the new baseline) */
 		ce_remote_action_reset(&action);
 		if (ce_remote_action_read(delta, &action) < 0)
 			return -1;
-		player->baseline[baseline_id] = action;
+		player->baseline = action;
+		player->baseline_id = (int)baseline_id;
 	}
 	else
 	{
-		/* (a new baseline id: the server's new baseline is the last action) */
-		if (player->baseline_id >= 0 && (int)baseline_id != player->baseline_id)
-			player->baseline[baseline_id] = player->action;
-		action = player->baseline[baseline_id];
+		int ahead;
+
+		/* (incremental: on the baseline it names, newer than the last) */
+		if ((int)baseline_id != player->baseline_id)
+			return -1;
+		if (player->last_update >= 0)
+		{
+			ahead = ((int)update_id - player->last_update + 64) % 64;
+			if (!ahead || ahead > 31)
+				return -1;
+		}
+		action = player->baseline;
 		if (ce_remote_action_read(delta, &action) < 0)
 			return -1;
 	}
+	first = player->last_update < 0;
+	player->last_update = (int)update_id;
+	if (first)
+		return -1;
 	player->action = action;
-	player->baseline_id = (int)baseline_id;
 	return (int)number;
 }
 

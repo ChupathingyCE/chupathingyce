@@ -200,9 +200,9 @@ static void test_actions(void)
 }
 
 /* a super remote players action update (38) for player 2: whole or
-partial, with its baseline id, and its control flags (the wire's 10 bits)
-or none sent (-1) */
-static void action_update(struct ce_delta *delta, int partial, int baseline_id, int flags)
+partial, its update number and baseline id, and its control flags (the
+wire's 10 bits) or none sent (-1) */
+static void action_update(struct ce_delta *delta, int partial, int update_id, int baseline_id, int flags)
 {
 	int index;
 
@@ -218,7 +218,7 @@ static void action_update(struct ce_delta *delta, int partial, int baseline_id, 
 		delta->field[index].form = CE_FORM_WHOLE;
 		delta->field[index].count = 1;
 		delta->field[index].first = (unsigned short)delta->words;
-		delta->word[delta->words++] = index == 0 ? 2u : index == 2 ? (unsigned int)baseline_id : 7u;
+		delta->word[delta->words++] = index == 0 ? 2u : index == 1 ? (unsigned int)update_id : (unsigned int)baseline_id;
 	}
 	if (flags >= 0)
 	{
@@ -243,27 +243,40 @@ static void test_action_baselines(void)
 
 	for (index = 0; index < CE_OBJECTS_PLAYERS; index++)
 		ce_remote_player_reset(&players[index]);
-	/* (whole, firing: baseline 0) */
-	action_update(&delta, 0, 0, 1 << 6);
+	/* (the first update only sets where the numbers start; a partial one
+	with no baseline yet is thrown away) */
+	action_update(&delta, 1, 1, 0, 1 << 6);
+	CHECK(ce_remote_action_take(players, &delta) == -1);
+	action_update(&delta, 0, 1, 0, 0);
+	CHECK(ce_remote_action_take(players, &delta) == -1 && players[2].baseline_id == 0);
+	/* (whole: baseline 0, not firing) */
+	action_update(&delta, 0, 2, 0, 0);
+	CHECK(ce_remote_action_take(players, &delta) == 2 && !trigger(players));
+	/* (partial, firing; then the flags left out: the baseline's, released,
+	not the last update's firing) */
+	action_update(&delta, 1, 3, 0, 1 << 6);
 	CHECK(ce_remote_action_take(players, &delta) == 2 && trigger(players));
-	/* (partial on baseline 0, the flags left out: still the baseline's) */
-	action_update(&delta, 1, 0, -1);
+	action_update(&delta, 1, 4, 0, -1);
+	CHECK(ce_remote_action_take(players, &delta) == 2 && !trigger(players));
+	/* (another baseline id than ours: thrown away, the action as it was) */
+	action_update(&delta, 1, 5, 1, 1 << 6);
+	CHECK(ce_remote_action_take(players, &delta) == -1 && !trigger(players));
+	/* (an update not ahead of the last: thrown away) */
+	action_update(&delta, 1, 4, 0, 1 << 6);
+	CHECK(ce_remote_action_take(players, &delta) == -1);
+	action_update(&delta, 1, 4 + 32, 0, 1 << 6);
+	CHECK(ce_remote_action_take(players, &delta) == -1);
+	/* (a whole update, firing, as baseline 1 (whole ones aren't held to the
+	order): the partial ones on it keep firing until one releases it; the
+	numbers wrap from 63 to 0) */
+	action_update(&delta, 0, 62, 1, 1 << 6);
+	CHECK(ce_remote_action_take(players, &delta) == 2 && trigger(players) && players[2].baseline_id == 1);
+	action_update(&delta, 1, 63, 1, -1);
 	CHECK(ce_remote_action_take(players, &delta) == 2 && trigger(players));
-	/* (a new baseline id: the last action is its baseline; released) */
-	action_update(&delta, 1, 1, 0);
+	action_update(&delta, 1, 1, 1, 0);
 	CHECK(ce_remote_action_take(players, &delta) == 2 && !trigger(players));
-	/* (the flags left out against baseline 1: its firing; the server sends
-	the release each time until a new baseline) */
-	action_update(&delta, 1, 1, -1);
+	action_update(&delta, 1, 2, 1, -1);
 	CHECK(ce_remote_action_take(players, &delta) == 2 && trigger(players));
-	action_update(&delta, 1, 1, 0);
-	CHECK(ce_remote_action_take(players, &delta) == 2 && !trigger(players));
-	/* (baseline 0 again, from the last action: released, left out stays so,
-	not the old baseline 0's firing) */
-	action_update(&delta, 1, 0, -1);
-	CHECK(ce_remote_action_take(players, &delta) == 2 && !trigger(players));
-	action_update(&delta, 1, 0, -1);
-	CHECK(ce_remote_action_take(players, &delta) == 2 && !trigger(players));
 	/* (another player's untouched; a number past 31 is none) */
 	CHECK(!players[3].action.control_flags && players[3].baseline_id == -1);
 	delta.word[delta.field[0].first] = 40;

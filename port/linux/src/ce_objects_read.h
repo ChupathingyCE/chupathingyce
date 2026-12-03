@@ -147,28 +147,28 @@ int ce_remote_action_read(const struct ce_delta *delta, struct ce_remote_action 
 /* a fresh action: nothing pressed, no choices */
 void ce_remote_action_reset(struct ce_remote_action *action);
 
-/* a player's actions as the server sends them: a whole action update (37,
-38) is the baseline its id (one bit) names; a partial one is that
-baseline with the fields it sends, the rest the baseline's (not the last
-update's: a field put back as the baseline had it isn't sent). When the id
-changes, the server has a new baseline: the last action, as our rig's
-captures of a 1.0.10 server show (its trigger then follows what the
-player sent; read onto the last update, it stayed on). A total update (41,
-42) comes whole and leaves the baselines alone */
+/* a player's actions as the retail 1.0.10 client takes them (37, 38, 41,
+42 alike): a whole update ("stateless") is the player's baseline, with the
+baseline id (one bit) it carries; a partial one ("incremental") is that
+baseline with the fields it sends, the rest the baseline's (never the last
+update's), and is thrown away when it names another baseline id or an
+update not 1 to 31 ahead of the last taken. The first update only sets
+where the numbers start (retail queues no action from it) */
 struct ce_remote_player
 {
-	struct ce_remote_action baseline[2];
-	/* the newest action */
-	struct ce_remote_action action;
-	/* the last action update's baseline id (-1: none yet) */
+	struct ce_remote_action baseline;
+	/* the baseline's id (-1: none yet), the last update taken (-1: none) */
 	int baseline_id;
+	int last_update;
+	/* the newest action taken */
+	struct ce_remote_action action;
 };
 
 void ce_remote_player_reset(struct ce_remote_player *player);
-/* a remote player's action (37, 38, 41, 42) taken into players (indexed
-by the player's number, CE_OBJECTS_PLAYERS of them): its number (0 to
-31), the action in players[number].action, or -1 (not one, or no
-player) */
+/* a remote player's action update taken into players (indexed by the
+player's number, CE_OBJECTS_PLAYERS of them): its number (0 to 31), the
+action in players[number].action; or -1 (not one, no player, or thrown
+away as the retail client throws it away) */
 int ce_remote_action_take(struct ce_remote_player *players, const struct ce_delta *delta);
 
 #endif

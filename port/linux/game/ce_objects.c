@@ -664,7 +664,8 @@ static void remote_action(long player_index, const struct ce_delta *delta)
 		return;
 	kept = &ce_objects.players[player].action;
 	/* (ours, as the server has it from our updates: counted, for the log;
-	our unit is our own input's) */
+	our unit is our own input's, and the retail client takes none of these
+	for its own player) */
 	if (ours((int)player))
 	{
 		ce_objects.ours_relayed++;
