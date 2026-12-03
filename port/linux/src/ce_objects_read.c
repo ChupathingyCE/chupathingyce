@@ -442,7 +442,7 @@ int ce_remote_action_read(const struct ce_delta *delta, struct ce_remote_action 
 
 int ce_player_create_read(const struct ce_delta *delta, struct ce_player_create *out)
 {
-	unsigned int slot, number, team;
+	unsigned int slot, number, team, handle;
 
 	memset(out, 0, sizeof(*out));
 	if (delta->type != CE_OBJECTS_PLAYER_CREATE || !word_of(delta, 0, &slot) || !word_of(delta, 2, &number) ||
@@ -453,6 +453,9 @@ int ce_player_create_read(const struct ce_delta *delta, struct ce_player_create 
 	out->slot = (int)slot;
 	out->number = (int)number;
 	out->team = word_of(delta, 3, &team) && team < CE_OBJECTS_TEAMS ? (int)team : -1;
+	/* (a handle has its salt in the upper half: one without names no one) */
+	if (word_of(delta, 1, &handle) && (handle >> 16) != 0 && handle != 0xffffffffu)
+		out->handle = handle;
 	return 1;
 }
 

@@ -3,7 +3,8 @@ CE_GAME.C
 
 A Custom Edition 1.0.10 server's word on the game itself, in our game
 (ce_game.h): the game type's scores and state, the players' statistics,
-the game's end, units killed, what players' actions did, and reloads.
+the game's end, units killed, who killed whom (a HUD message names the
+killer), what players' actions did, and reloads.
 
 The numbers are read in range first (port/linux/src/ce_game_state.c). Our
 game runs as a network client's (ce_session.c), whose game engine counts
@@ -46,6 +47,7 @@ void game_engine_ctf_set_state(long const scores[2], long flag_swap_timer);
 void game_engine_oddball_set_state(long const *team_scores, long const *individual_scores, long count,
 	long const ball_owners[MAXIMUM_ODDBALLS]);
 void game_engine_king_set_scores(long const *scores, long count);
+void game_engine_king_set_hill(long hill_id, boolean sound);
 void game_engine_race_set_state(long const *team_laps, long const *first_flags, long const *lap_flags, long count,
 	unsigned long lap_completed_value, long rally_flag);
 long game_engine_write_network_state(byte *buffer, long size);
@@ -53,19 +55,34 @@ void game_engine_read_network_state(byte const *buffer, long size);
 long game_engine_postgame_mode(void);
 void network_objects_foreign_set_weapon(long unit_index, short weapon_slot, long weapon_index);
 void network_objects_set_seat(long unit_index, long vehicle_index, short seat_index);
+/* network_distributed.c's: how a player died, for the death the game
+shows (its killer by absolute index, 0xff: none) */
+void distributed_set_death(short dead_player_index, byte killing_player_index, boolean friendly_fire,
+	boolean killed_by_vehicle);
 
 enum
 {
 	SLOTS = CE_GAME_STATE_SLOTS,
 	/* the game's state as a host sends it, at most (game_engine.h) */
 	STATE_SIZE = GAME_ENGINE_MAXIMUM_NETWORK_STATE_SIZE + 4,
+	/* (network_distributed.h's NO_PLAYER) */
+	NO_KILLER = 0xff,
+	/* a HUD message's word on a death holds for a kill this soon after */
+	DEATH_TOLD_TICKS = 2 * TICKS_PER_SECOND,
+	PLAYERS = CE_GAME_STATE_PLAYERS,
 };
 
 static struct
 {
 	/* counts, for the log */
-	long states, statistics, kills, results, reloads, refused;
+	long states, statistics, kills, results, reloads, refused, deaths_told;
 	int mode;
+	/* King of the Hill: the hill had (first: none yet) */
+	boolean have_hill;
+	int hill;
+	/* by our player's absolute index: when a HUD message told its death
+	(NONE: not since its last) */
+	long death_told_time[PLAYERS];
 } ce_game;
 
 static void refuse(const struct ce_delta *delta, char const *why)
@@ -150,6 +167,15 @@ static void game_type_state(const struct ce_delta *delta)
 		for (index = 0; index < SLOTS; index++)
 			team[index] = (long)read.team[index] * TICKS_PER_SECOND;
 		game_engine_king_set_scores(team, SLOTS);
+		/* (the hill the server has; the first is no move) */
+		if (read.hill >= 0)
+		{
+			if (!ce_game.have_hill || read.hill != ce_game.hill)
+				platform_log("ce game: the hill is %d", read.hill);
+			game_engine_king_set_hill(read.hill, ce_game.have_hill);
+			ce_game.have_hill = TRUE;
+			ce_game.hill = read.hill;
+		}
 		ce_game.states++;
 		return;
 	case CE_GAME_STATE_RACE:
@@ -235,6 +261,22 @@ static void unit_killed(const struct ce_delta *delta)
 	/* (its player's wait to spawn again, as the server counts it) */
 	if (unit->unit.player_index != NONE && player_try_and_get(unit->unit.player_index) && read.respawn_ticks >= 0)
 		player_get(unit->unit.player_index)->respawn_timer = read.respawn_ticks;
+	/* (a player's death the server's HUD message didn't name a killer
+	for: a death of no player's, not one of its own) */
+	if (unit->unit.player_index != NONE && player_try_and_get(unit->unit.player_index) &&
+		!TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
+
+		if (absolute < PLAYERS)
+		{
+			long told = ce_game.death_told_time[absolute];
+
+			if (told == NONE || game_time_get() - told > DEATH_TOLD_TICKS)
+				distributed_set_death((short)absolute, NO_KILLER, FALSE, FALSE);
+			ce_game.death_told_time[absolute] = NONE;
+		}
+	}
 	if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 	{
 		/* (the statistics are the server's: a player's unit dies with none
@@ -245,6 +287,65 @@ static void unit_killed(const struct ce_delta *delta)
 			unit_kill(unit_index);
 	}
 	ce_game.kills++;
+}
+
+/* a message on a player's HUD: who killed whom, for the death our game
+shows (its own message: game_engine_player_killed); the message itself
+is our game's to show */
+static void hud_message(const struct ce_delta *delta)
+{
+	struct ce_hud_message read;
+	struct ce_hud_death death;
+	long shown_to, other, dead, killer;
+
+	if (!ce_hud_message_read(delta, &read))
+	{
+		refuse(delta, "a HUD message of no player");
+		return;
+	}
+	if (!ce_hud_death_of(&read, &death))
+		return;
+	if ((shown_to = ce_objects_player(read.number)) == NONE)
+	{
+		refuse(delta, "a HUD message to no player here");
+		return;
+	}
+	other = death.handle ? ce_objects_player_handle(death.handle) : NONE;
+	switch (death.kind)
+	{
+	case CE_HUD_DEATH_SELF:
+		dead = killer = shown_to;
+		break;
+	case CE_HUD_DEATH_KILLED_BY:
+		dead = shown_to;
+		killer = other;
+		break;
+	case CE_HUD_DEATH_KILLED:
+		dead = other;
+		killer = shown_to;
+		break;
+	default:
+		dead = shown_to;
+		killer = NONE;
+		break;
+	}
+	if (dead == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(dead) >= PLAYERS)
+	{
+		refuse(delta, "a death of no player here");
+		return;
+	}
+	/* (a killer the roster doesn't have here: no player's kill) */
+	distributed_set_death((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(dead),
+		killer != NONE && DATUM_INDEX_TO_ABSOLUTE_INDEX(killer) < PLAYERS ?
+			(byte)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer) : (byte)NO_KILLER,
+		death.friendly_fire ? TRUE : FALSE, death.by_vehicle ? TRUE : FALSE);
+	ce_game.death_told_time[DATUM_INDEX_TO_ABSOLUTE_INDEX(dead)] = game_time_get();
+	ce_game.deaths_told++;
+	if (ce_game.deaths_told <= 8)
+	{
+		platform_log("ce game: message %d: player %ld died, killer %ld", read.message,
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(dead), killer != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer) : -1L);
+	}
 }
 
 /* the slot of a unit's weapons holding weapon_index (NONE: none) */
@@ -364,7 +465,11 @@ static void game_mode(long mode)
 
 void ce_game_begin(void)
 {
+	int index;
+
 	csmemset(&ce_game, 0, sizeof(ce_game));
+	for (index = 0; index < PLAYERS; index++)
+		ce_game.death_told_time[index] = NONE;
 }
 
 boolean ce_game_delta(const struct ce_delta *delta)
@@ -387,6 +492,9 @@ boolean ce_game_delta(const struct ce_delta *delta)
 	case CE_GAME_STATE_UNIT_KILL:
 		unit_killed(delta);
 		return TRUE;
+	case CE_GAME_STATE_HUD_MESSAGE:
+		hud_message(delta);
+		return TRUE;
 	case CE_GAME_STATE_ACTION_RESULT:
 		action_result(delta);
 		return TRUE;
@@ -408,8 +516,8 @@ void ce_game_mode(unsigned int mode)
 void ce_game_summary(char *out, int size)
 {
 	snprintf(out, (size_t)size, "game: %ld states, %ld statistics, %ld kills, %ld action results, %ld reloads, "
-		"%ld refused, mode %d", ce_game.states, ce_game.statistics, ce_game.kills, ce_game.results, ce_game.reloads,
-		ce_game.refused, ce_game.mode);
+		"%ld deaths told, %ld refused, mode %d", ce_game.states, ce_game.statistics, ce_game.kills, ce_game.results,
+		ce_game.reloads, ce_game.deaths_told, ce_game.refused, ce_game.mode);
 }
 
 #else

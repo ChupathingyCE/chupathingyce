@@ -136,7 +136,7 @@ static void delta(void *context, const struct ce_delta *read)
 
 		if (ce_player_create_read(read, &create) && (create.slot < 0 || create.slot >= CE_OBJECTS_SLOTS ||
 			create.number < 0 || create.number >= CE_OBJECTS_PLAYERS || create.team < -1 ||
-			create.team >= CE_OBJECTS_TEAMS))
+			create.team >= CE_OBJECTS_TEAMS || (create.handle && !(create.handle >> 16)) || create.handle == 0xffffffffu))
 		{
 			__builtin_trap();
 		}

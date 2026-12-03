@@ -184,6 +184,9 @@ struct ce_player_create
 	int number;
 	/* 0 to 15, or -1: none */
 	int team;
+	/* the server's handle for the player (a HUD message names players by
+	it), or 0: none */
+	unsigned int handle;
 };
 
 /* a player's spawn (8): its biped, its seat and its weapons */
