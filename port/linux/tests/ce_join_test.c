@@ -1000,7 +1000,11 @@ static void test_join(int loss_percent)
 		}
 		CHECK(join.state == CE_JOIN_ENDED && ticks * TICK >= 900 && ticks * TICK <= 1100);
 	}
-	/* (no more of our updates while leaving) */
+	/* (outside a game, still joining: closed at once) */
+	reset(0, 1);
+	CHECK(run_until(CE_JOIN_ASKING, 600));
+	ce_join_leave(&join);
+	CHECK(join.state == CE_JOIN_ENDED && join.ended_reason == CE_JOIN_LEFT);
 }
 
 /* the leave's payload among what went to the server: its messages 29 (our
