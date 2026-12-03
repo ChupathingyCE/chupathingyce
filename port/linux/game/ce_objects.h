@@ -25,6 +25,8 @@ void ce_objects_begin(int our_player);
 void ce_objects_end(void);
 /* one of the server's deltas: TRUE when it was one of these */
 boolean ce_objects_delta(const struct ce_delta *delta);
+/* its counts, for the log */
+void ce_objects_summary(char *out, int size);
 /* each frame, while the game is up */
 void ce_objects_update(void);
 /* the object the server numbers so (NONE: none) */

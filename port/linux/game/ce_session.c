@@ -673,7 +673,12 @@ void ce_session_update(void)
 				length += snprintf(line + length, sizeof(line) - (size_t)length, " %d:%d", type, session.by_type[type]);
 		}
 		if (session.summary_time)
-			platform_log("%s", line);
+		{
+			char objects[128];
+
+			ce_objects_summary(objects, (int)sizeof(objects));
+			platform_log("%s; %s", line, objects);
+		}
 		session.summary_time = now ? now : 1;
 		session.payloads = session.deltas = 0;
 		csmemset(session.by_type, 0, sizeof(session.by_type));

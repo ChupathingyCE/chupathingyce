@@ -53,6 +53,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/ce_input.h"
 
 #include <math.h>
+#include <stdio.h>
 
 /* (elsewhere in the port) */
 boolean tag_index_is_group(long tag_index, long group_tag);
@@ -122,6 +123,14 @@ static struct
 } ce_objects;
 
 void platform_log(char const *format, ...);
+
+/* a refusal: counted, and the first few in the log (why) */
+static void refuse(const struct ce_delta *delta, char const *why)
+{
+	ce_objects.refused++;
+	if (ce_objects.refused <= 16)
+		platform_log("ce objects: delta %d refused: %s", delta->type, why);
+}
 
 /* ---------- reading */
 
@@ -309,6 +318,8 @@ static long make(unsigned int number, struct object_placement_data *placement)
 	if (object_index == NONE)
 	{
 		ce_objects.refused++;
+		if (ce_objects.refused <= 16)
+			platform_log("ce objects: object %u couldn't be made", number);
 		return NONE;
 	}
 	ce_objects.object[number] = object_index;
@@ -492,7 +503,7 @@ static void object_new_delta(const struct ce_delta *delta)
 		return;
 	}
 	}
-	ce_objects.refused++;
+	refuse(delta, "a new object's number, definition or place");
 }
 
 /* an object moved: to its place (a partial update's: what it had kept),
@@ -587,7 +598,7 @@ static void object_update_delta(const struct ce_delta *delta)
 		return;
 	}
 	}
-	ce_objects.refused++;
+	refuse(delta, "an update of an object we don't have");
 }
 
 /* ---------- players */
@@ -605,9 +616,12 @@ static void player_spawn_delta(const struct ce_delta *delta)
 	unit_index = object_field(delta, 1, _object_mask_unit);
 	if (player_index == NONE || unit_index == NONE)
 	{
-		ce_objects.refused++;
+		platform_log("ce objects: spawn of player %u refused: %s", number,
+			player_index == NONE ? "no such player here" : "no such unit");
+		refuse(delta, "a spawn");
 		return;
 	}
+	platform_log("ce objects: player %u spawned%s", number, (int)number == ce_objects.our_player ? " (ours)" : "");
 	player = player_get(player_index);
 	if (player->unit_index != NONE && player->unit_index != unit_index)
 		network_player_detach_unit(player_index);
@@ -858,7 +872,10 @@ boolean ce_objects_delta(const struct ce_delta *delta)
 	case DELTA_PLAYER_CREATE:
 		/* (a roster slot's player number) */
 		if (word_of(delta, 0, &value) && word_of(delta, 2, &number) && number < CE_PLAYERS && value < CE_PLAYERS)
+		{
 			ce_objects.slot[number] = (int)value;
+			platform_log("ce objects: player %u is the roster's %u", number, value);
+		}
 		return TRUE;
 	case DELTA_PLAYER_SPAWN:
 		player_spawn_delta(delta);
@@ -891,6 +908,12 @@ boolean ce_objects_delta(const struct ce_delta *delta)
 	return FALSE;
 }
 
+void ce_objects_summary(char *out, int size)
+{
+	snprintf(out, (size_t)size, "objects %ld made, %ld deleted, %ld refused", ce_objects.made, ce_objects.deleted,
+		ce_objects.refused);
+}
+
 void ce_objects_update(void)
 {
 	if (!ce_objects.up || !game_in_progress())
@@ -913,6 +936,12 @@ boolean ce_objects_delta(const struct ce_delta *delta)
 {
 	(void)delta;
 	return FALSE;
+}
+
+void ce_objects_summary(char *out, int size)
+{
+	if (size > 0)
+		out[0] = 0;
 }
 
 void ce_objects_update(void)
