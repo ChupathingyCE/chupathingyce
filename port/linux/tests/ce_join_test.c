@@ -334,7 +334,11 @@ static void test_reader_reads_captured_settings(void)
 	written.players[3].team = 1;
 	ce_payload_begin(&writer, out, sizeof(out));
 	ce_payload_put_game_settings(&writer, &written);
-	ce_payload_put_server_keep_alive(&writer, 5, 77);
+	{
+		static const struct ce_ping pings[2] = { { 5, 77 }, { 9, 140 } };
+
+		ce_payload_put_server_keep_alive(&writer, pings, 2);
+	}
 	ce_payload_put_postgame_mode(&writer, 2);
 	ce_payload_put_chat(&writer, CE_CHAT_SERVER, CE_CHAT_NO_PLAYER, "hello");
 	length = ce_payload_end(&writer);
@@ -344,7 +348,8 @@ static void test_reader_reads_captured_settings(void)
 	CHECK(!strcmp(read_settings.players[3].name, "Someone") && read_settings.players[3].team == 1);
 	CHECK(!memcmp(read_settings.universal, written.universal, sizeof(written.universal)));
 	CHECK(read_settings.random_seed == written.random_seed);
-	CHECK(read_keep_alive_count == 1 && read_keep_alive_slots[0] == 5 && read_keep_alive_values[0] == 77);
+	CHECK(read_keep_alive_count == 2 && read_keep_alive_slots[0] == 5 && read_keep_alive_values[0] == 77 &&
+		read_keep_alive_slots[1] == 9 && read_keep_alive_values[1] == 140);
 	/* (the chat delta isn't known yet: the payload stops there) */
 	CHECK(read_unknown == CE_DELTA_CHAT);
 	/* (cut anywhere, or its length wrong: no harm, no more than was there) */
