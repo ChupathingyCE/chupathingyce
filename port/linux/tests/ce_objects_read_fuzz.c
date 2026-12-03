@@ -123,6 +123,56 @@ static void delta(void *context, const struct ce_delta *read)
 	index = ce_object_deletion_read(read);
 	if (index < 0 || index >= CE_OBJECTS_NUMBERS)
 		__builtin_trap();
+	/* (players: a slot, a number, a spawn's objects and seat, a remote
+	player's place, each in range) */
+	{
+		struct ce_player_create create;
+		struct ce_player_spawn_read spawn;
+		struct ce_remote_place place;
+		/* (where the unit is now: sometimes at the world's edge, so an offset
+		can pass it) */
+		float last[3] = { read->type & 1 ? 4999.0f : 0.0f, -4999.0f, 0.0f };
+		int weapon, vehicle;
+
+		if (ce_player_create_read(read, &create) && (create.slot < 0 || create.slot >= CE_OBJECTS_SLOTS ||
+			create.number < 0 || create.number >= CE_OBJECTS_PLAYERS || create.team < -1 ||
+			create.team >= CE_OBJECTS_TEAMS))
+		{
+			__builtin_trap();
+		}
+		if (ce_player_spawn_read(read, &spawn))
+		{
+			if (spawn.number < 0 || spawn.number >= CE_OBJECTS_PLAYERS || spawn.biped < 1 ||
+				spawn.biped >= CE_OBJECTS_NUMBERS || spawn.vehicle < 0 || spawn.vehicle >= CE_OBJECTS_NUMBERS ||
+				(spawn.vehicle ? spawn.seat < 0 || spawn.seat >= CE_OBJECTS_SEATS : spawn.seat != -1) ||
+				spawn.weapon < -1 || spawn.weapon >= CE_OBJECTS_WEAPONS)
+			{
+				__builtin_trap();
+			}
+			for (weapon = 0; weapon < CE_OBJECTS_WEAPONS; weapon++)
+			{
+				if (spawn.weapons[weapon] < 0 || spawn.weapons[weapon] >= CE_OBJECTS_NUMBERS)
+					__builtin_trap();
+			}
+		}
+		vehicle = ce_remote_place_vehicle(read);
+		if (vehicle < 0 || vehicle >= CE_OBJECTS_NUMBERS)
+			__builtin_trap();
+		if (ce_remote_place_read(read, last, &place))
+		{
+			if (place.number < 0 || place.number >= CE_OBJECTS_PLAYERS || place.vehicle != vehicle)
+				__builtin_trap();
+			check_place(place.position);
+			if (place.have_velocity)
+				check_finite(place.velocity);
+			if (place.have_angular_velocity)
+				check_finite(place.angular_velocity);
+			if (place.have_forward)
+				check_unit(place.forward);
+			if (place.have_up)
+				check_unit(place.up);
+		}
+	}
 	/* (an action taken onto its baseline, as the game takes them: the
 number in range, the action's choices in range) */
 	index = ce_remote_action_take(players, read);

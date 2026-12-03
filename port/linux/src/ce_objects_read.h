@@ -49,6 +49,15 @@ enum
 	CE_OBJECTS_PROJECTILE_NEW = 30,
 	CE_OBJECTS_EQUIPMENT_NEW = 31,
 	CE_OBJECTS_WEAPON_NEW = 32,
+	CE_OBJECTS_PLAYER_CREATE = 7,
+	CE_OBJECTS_PLAYER_SPAWN = 8,
+	CE_OBJECTS_REMOTE_POSITION = 39,
+	CE_OBJECTS_REMOTE_VEHICLE = 40,
+	/* a roster's slots */
+	CE_OBJECTS_SLOTS = 16,
+	/* a unit's weapons, and a vehicle's seats, at most */
+	CE_OBJECTS_WEAPONS = 4,
+	CE_OBJECTS_SEATS = 64,
 	CE_OBJECTS_REMOTE_ACTION = 37,
 	CE_OBJECTS_SUPER_REMOTE_ACTION = 38,
 	CE_OBJECTS_REMOTE_TOTAL_BIPED = 41,
@@ -165,6 +174,62 @@ struct ce_remote_player
 };
 
 void ce_remote_player_reset(struct ce_remote_player *player);
+
+/* a player made (7): its number on the wire for a roster slot */
+struct ce_player_create
+{
+	/* 0 to 15 */
+	int slot;
+	/* 0 to 31 */
+	int number;
+	/* 0 to 15, or -1: none */
+	int team;
+};
+
+/* a player's spawn (8): its biped, its seat and its weapons */
+struct ce_player_spawn_read
+{
+	/* 0 to 31 */
+	int number;
+	/* the biped: 1 to 511 */
+	int biped;
+	/* the vehicle it spawns in (1 to 511) and its seat (0 to 63), or 0
+	and -1: none */
+	int vehicle;
+	int seat;
+	/* each weapon slot's weapon (1 to 511), or 0: none */
+	int weapons[CE_OBJECTS_WEAPONS];
+	/* the weapon held: 0 to 3, or -1: the unit's own choice */
+	int weapon;
+};
+
+/* a remote player's place (39 to 42): its unit's position, or its
+vehicle's motion */
+struct ce_remote_place
+{
+	/* 0 to 31 */
+	int number;
+	/* the vehicle (1 to 511), or 0: on foot */
+	int vehicle;
+	/* within the world */
+	float position[3];
+	/* a vehicle's: finite velocities, unit directions, each or not had */
+	int have_velocity, have_angular_velocity, have_forward, have_up;
+	float velocity[3], angular_velocity[3], forward[3], up[3];
+};
+
+/* a player made: 1 and out filled, or 0 (a slot or number out of range) */
+int ce_player_create_read(const struct ce_delta *delta, struct ce_player_create *out);
+/* a spawn: 1 and out filled, or 0 (no player, or no biped) */
+int ce_player_spawn_read(const struct ce_delta *delta, struct ce_player_spawn_read *out);
+/* a remote place's vehicle (40, 42): its number (1 to 511), or 0 (on foot,
+or none) */
+int ce_remote_place_vehicle(const struct ce_delta *delta);
+/* a remote place: last is where the unit (or the vehicle,
+ce_remote_place_vehicle) is now, for a position sent as an offset. 1 and
+out filled, or 0 (not one, no player, no vehicle where one is named, or
+no place within the world) */
+int ce_remote_place_read(const struct ce_delta *delta, const float last[3], struct ce_remote_place *out);
 /* a remote player's action update taken into players (indexed by the
 player's number, CE_OBJECTS_PLAYERS of them): its number (0 to 31), the
 action in players[number].action; or -1 (not one, no player, or thrown
