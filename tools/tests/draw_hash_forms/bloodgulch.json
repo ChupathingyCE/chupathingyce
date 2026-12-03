@@ -1,4 +1,4 @@
-{"map": "bloodgulch", "revision": "23ae4e64f (19 runs) and the three builds before it, each move between them exact (12 runs)", "runs": 31, "settings": "bgfx, debug.fixed_step, display.interpolation, 640x480", "steady": 357, "forms": {
+{"left_out": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 10, 130], "map": "bloodgulch", "max_outside_per_run": 2, "revision": "23ae4e64f (19 runs) and the three builds before it, each move between them exact (12 runs)", "runs": 31, "settings": "bgfx, debug.fixed_step, display.interpolation, 640x480", "steady": 357, "forms": {
   "1": ["7128711309b04320/4b7eda6f0bbd0dfe/dc60a08ffe810f28/0a9ab7097d174f32"],
   "2": ["a3639ef091234b98/cee2ac87d4d81b4c/91714bb1a7107fb1/d6038cb6713e8a15"],
   "3": ["f476ac5ec94ac73c/956efbcbbbfcb0fe/cbfb23a9dffcf450/d54569034ccc387e"],
