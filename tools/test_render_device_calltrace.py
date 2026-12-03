@@ -41,9 +41,9 @@ to a discard and back, a byte value's order, a registration dropped, a
 value chosen by its numbers, a ring's usage, a frame's first lock without
 its wait, an indexed draw's base, a strip's count, a pixel shader word in
 the next one's state, a decal's depth written, a cube map's third
-addressing dropped, the camouflage's screen copy read wrong, its depth pass
-writing color, the texture modes' word in the wrong state, a corner of
-the shadow map's quad moved) must give a trace
+addressing dropped, the texture modes' word in render state 54, the
+camouflage's screen copy read wrong, its depth pass writing color, a
+corner of the shadow map's quad moved) must give a trace
 that differs, and each of a few changes to a layout (an offset, a format, a
 stream, a vertex type given another's) must fail the layout check.
 
@@ -161,14 +161,14 @@ MUTATIONS = [
     ("rasterizer_xbox_models", "source/rasterizer/xbox/rasterizer_xbox_models.c",
      "rd_set_sampler_parts(3, MODELS_SAMPLER_CUBE_PARTS, &models_clamp_linear);",
      "rd_set_sampler_parts(3, MODELS_SAMPLER_PARTS, &models_clamp_linear);", "a cube map's third addressing dropped"),
+    ("rasterizer_xbox_models", BACKEND,
+     "\tif (word == RD_PIXEL_WORD_TEXTURE_MODES)\n\t\trd_d3d8_state(D3DRS_PSTEXTUREMODES, value);\n\telse if",
+     "\tif", "the texture modes' word written to render state 54"),
     ("rasterizer_xbox_active_camouflage", "source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c",
      "{ 0, 0, _rd_vertex_short2, 0, 2 * sizeof(short), 0 },", "{ 0, 0, _rd_vertex_short2, 0, 0, 0 },",
      "the screen copy's positions read from its texture coordinates"),
     ("rasterizer_xbox_active_camouflage", "source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c",
      "\t\t\trd_set_color_write(0);\n", "\t\t\trd_set_color_write(0x7);\n", "a cloaked model's depth pass writing color"),
-    ("rasterizer_xbox_shadows", BACKEND,
-     "\tif (word == RD_PIXEL_WORD_TEXTURE_MODES)\n\t\trd_d3d8_state(D3DRS_PSTEXTUREMODES, value);\n\telse if",
-     "\tif", "the texture modes' word written to render state 54"),
     ("rasterizer_xbox_shadows", "source/rasterizer/xbox/rasterizer_xbox_shadows.c",
      "\t\t{ { 1, 1 }, { 0.9921875f, -0.9921875f } },", "\t\t{ { 1, 1 }, { 0.9921875f, 0.9921875f } },",
      "a corner of the shadow map's quad moved"),

@@ -652,6 +652,12 @@ int main(void)
 	parameters.effect.modifier_shader = NULL;
 	_rasterizer_models_end();
 
+	/* (the backend's pixel words past the file's: the texture modes', whose
+	state isn't its number, and the last) */
+	trace("== the texture modes' and the last pixel word\n");
+	rd_set_pixel_word(RD_PIXEL_WORD_TEXTURE_MODES, 0x21);
+	rd_set_pixel_word(RD_PIXEL_WORDS - 1, 0x3);
+
 	d3d8_log_end();
 	return 0;
 }
