@@ -147,6 +147,7 @@ symbols in this file:
 #include "game/game_modes.h" /* port: SWAT's headshots (docs/modes.md) */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -602,7 +603,10 @@ void object_deplete_body(
 				unit = (struct unit_datum *)object_get(unit_index);
 				if (unit->object.type == _object_type_biped &&
 					(unit->unit.player_index == NONE || !cheat.deathless_player) &&
-					unit->unit.parent_seat_index != NONE)
+					unit->unit.parent_seat_index != NONE &&
+					/* port: unless its seat says it lives on, OpenSauce's
+					(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+					!opensauce_units_rider_survives(unit_index))
 				{
 					unit_kill(unit_index);
 				}

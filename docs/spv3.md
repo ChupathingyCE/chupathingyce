@@ -136,6 +136,7 @@ What works:
   d40.
 - All four grenade types, cluster and anti-matter included.
 - Enemies transform as SPV3 says, such as the Flood taking over Marines.
+- Seats on characters, such as your allies riding with you on d30 Evolved.
 - Its movies, at start and in the credits.
 
 Not working yet:

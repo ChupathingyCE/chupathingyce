@@ -473,6 +473,7 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "units/unit_definitions.h"
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -4550,19 +4551,21 @@ static void ai_scripting_go_to_vehicle_internal(
 	if (ai_reference == NONE || vehicle == NULL)
 		return;
 #ifdef HALO_CUSTOM_EDITION
-	/* port: an OpenSauce map's scripts send AI into a biped's seats
-	(OpenSauce lets bipeds have seats: SPV3's d30); the AI's vehicle code
-	here takes vehicles only, so the order is passed over and said once,
-	until biped seats are supported (port/linux/game/opensauce_map.c) */
-	if (!TEST_FLAG(_object_mask_vehicle, vehicle->object.type) && cache_file_tags_are_ce())
+	/* port: OpenSauce lets bipeds have seats, and an OpenSauce map's
+	scripts send AI into them (SPV3's d30): on an OpenSauce map they go,
+	while every machine in the game takes a biped's seats
+	(port/linux/game/opensauce_units.c). Otherwise the order to a biped is
+	passed over and said once */
+	if (!TEST_FLAG(_object_mask_vehicle, vehicle->object.type) && cache_file_tags_are_ce() &&
+		!opensauce_units_biped_seats_allowed())
 	{
 		static boolean logged = FALSE;
 
 		if (!logged)
 		{
 			logged = TRUE;
-			error(_error_silent, "AI sent into the seats of a unit that isn't a vehicle (a biped's seats): not "
-				"supported yet, passed over");
+			error(_error_silent, "AI sent into the seats of a unit that isn't a vehicle (a biped's seats): passed "
+				"over (not an OpenSauce map, or a machine in the game without biped seats)");
 		}
 		return;
 	}

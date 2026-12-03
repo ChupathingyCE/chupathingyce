@@ -502,6 +502,24 @@ long opensauce_map_scripted_widget(
 	return tag_index;
 }
 
+boolean opensauce_map_tag_is_group(
+	long tag_index,
+	unsigned long group_tag)
+{
+	if (!opensauce_globals.active || !opensauce_globals.tag_instances || tag_index == NONE)
+		return FALSE;
+	return opensauce_tag_get(opensauce_globals.tag_instances, opensauce_globals.tag_count,
+		(unsigned long)tag_index, group_tag, 4) != NULL;
+}
+
+unsigned long opensauce_map_gameplay_flags(
+	void)
+{
+	if (!opensauce_globals.active || !opensauce_globals.yelo_root)
+		return 0;
+	return content_u32(opensauce_globals.yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET);
+}
+
 boolean opensauce_map_four_grenades(
 	void)
 {
