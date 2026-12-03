@@ -484,7 +484,7 @@ A moved file no longer has the retail object's shape: its Direct3D 8 calls
 come through the backend's inline functions, not the retail build's
 out-of-line wrappers, so it drops out of retail object matching.
 
-The 30 files that call Direct3D 8 to draw, in the order they move. Leaf passes go
+The 29 files that call Direct3D 8 to draw, in the order they move. Leaf passes go
 first so the pattern gets proved, the dynamic geometry next, then the
 biggest passes, and resource creation last.
 
@@ -492,8 +492,7 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_plasma_energy.c`, `rasterizer_xbox_hardware_geometry.c`,
    `rasterizer_xbox_debug.c`
 2. `rasterizer_xbox_widgets.c`, `rasterizer_xbox_motion_sensor.c`,
-   `interface/missing_maps_screen.c`,
-   `interface/marketing_and_strategic_business_development.c`, `bink/bink_playback.c`
+   `interface/missing_maps_screen.c`, `bink/bink_playback.c`
 3. `rasterizer_xbox_draw_primitives.c`, `rasterizer_xbox_dynavobgeom.c`,
    `rasterizer_xbox_decals.c`, `rasterizer_xbox_detail_objects.c` (the
    rings: their buffers become `rd_` rings here)
@@ -506,6 +505,12 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_vertex_shaders_initialize.c`,
    `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`
 8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources)
+
+`interface/marketing_and_strategic_business_development.c` stays on
+Direct3D 8 as platform code too. Its only Direct3D 8 call is
+`PersistDisplay`, which keeps the picture on the screen while the console
+starts another program (the dashboard, the demos), and render_device.h
+already leaves that to the original Xbox's platform code.
 
 `rasterizer_xbox_profile.c` stays on Direct3D 8 as platform code. Its only
 Direct3D 8 call is `InsertCallback`, which runs its own callbacks when the
