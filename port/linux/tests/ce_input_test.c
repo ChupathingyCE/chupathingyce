@@ -77,6 +77,16 @@ static int fields_sent(const unsigned char *payload, int length)
 	return sent;
 }
 
+/* an update written and sent (ce_input_sent after it) */
+static int send_one(struct ce_input *input, unsigned char *payload, int size)
+{
+	int length = ce_input_payload(input, payload, size);
+
+	if (length > 0)
+		ce_input_sent(input);
+	return length;
+}
+
 static void test_updates_read_back(void)
 {
 	struct ce_input input;
@@ -88,7 +98,7 @@ static void test_updates_read_back(void)
 	memset(&server_view, 0, sizeof(server_view));
 	ce_input_reset(&input);
 	/* (nothing until a tick) */
-	CHECK(!ce_input_payload(&input, payload, sizeof(payload)));
+	CHECK(!send_one(&input, payload, sizeof(payload)));
 	memset(&action, 0, sizeof(action));
 	/* (jump, crouch and the flashlight among the 15: crouch, bit 0, and the
 	melee, bit 6, are sent; bit 2 isn't) */
@@ -102,7 +112,7 @@ static void test_updates_read_back(void)
 	action.grenade = CE_INPUT_NONE;
 	action.zoom = CE_INPUT_NONE;
 	ce_input_tick(&input, &action);
-	length = ce_input_payload(&input, payload, sizeof(payload));
+	length = send_one(&input, payload, sizeof(payload));
 	CHECK(length > 0 && server_reads(payload, length) == 1);
 	CHECK(server_view.update_id == 0 && server_view.ticks == 1);
 	CHECK(server_view.control_flags == (1u << 0 | 1u << 6 | 1u << 14));
@@ -115,30 +125,62 @@ static void test_updates_read_back(void)
 	CHECK(fields_sent(payload, length) == 9);
 	/* (the same again: only its number) */
 	ce_input_tick(&input, &action);
-	length = ce_input_payload(&input, payload, sizeof(payload));
+	length = send_one(&input, payload, sizeof(payload));
 	CHECK(fields_sent(payload, length) == 0 && server_reads(payload, length) == 1 && server_view.update_id == 1);
 	CHECK(server_view.yaw == 1.25f && server_view.weapon == 1);
 	/* (turning: only the yaw) */
 	action.yaw = 7.0f;
 	ce_input_tick(&input, &action);
-	length = ce_input_payload(&input, payload, sizeof(payload));
+	length = send_one(&input, payload, sizeof(payload));
 	CHECK(fields_sent(payload, length) == 1 && server_reads(payload, length) == 1);
 	CHECK(fabsf(server_view.yaw - (7.0f - 6.2831853f)) < 0.0001f);
 	/* (a stall of 40 ticks: one update covering 31, then steady again) */
 	for (index = 0; index < 40; index++)
 		ce_input_tick(&input, &action);
-	length = ce_input_payload(&input, payload, sizeof(payload));
+	length = send_one(&input, payload, sizeof(payload));
 	CHECK(server_reads(payload, length) == 1 && server_view.ticks == CE_INPUT_TICKS);
-	CHECK(!ce_input_payload(&input, payload, sizeof(payload)));
+	CHECK(!send_one(&input, payload, sizeof(payload)));
 	ce_input_tick(&input, &action);
-	length = ce_input_payload(&input, payload, sizeof(payload));
+	length = send_one(&input, payload, sizeof(payload));
 	CHECK(server_reads(payload, length) == 1 && server_view.ticks == 1);
-	/* (a facing that is no number goes as 0, which a server takes) */
+	/* (a facing that is no number: the last one sent, unchanged, so not
+	sent again) */
 	action.yaw = NAN;
 	action.pitch = INFINITY;
 	ce_input_tick(&input, &action);
+	length = send_one(&input, payload, sizeof(payload));
+	CHECK(fields_sent(payload, length) == 0 && server_reads(payload, length) == 1);
+	CHECK(fabsf(server_view.yaw - (7.0f - 6.2831853f)) < 0.0001f && server_view.pitch == -0.5f);
+}
+
+static void test_failed_send(void)
+{
+	struct ce_input input;
+	struct ce_input_action action;
+	unsigned char payload[64];
+	int length;
+
+	memset(&server_view, 0, sizeof(server_view));
+	memset(&action, 0, sizeof(action));
+	action.weapon = action.grenade = action.zoom = CE_INPUT_NONE;
+	ce_input_reset(&input);
+	ce_input_tick(&input, &action);
+	length = send_one(&input, payload, sizeof(payload));
+	CHECK(length > 0 && server_reads(payload, length) == 1 && server_view.update_id == 0);
+	/* (written, but the send failed (its slots full): not counted; three
+	ticks later the update covers all four and keeps its number) */
+	ce_input_tick(&input, &action);
+	CHECK(ce_input_payload(&input, payload, sizeof(payload)) > 0 && input.next_id == 1 && ce_input_untaken(&input) == 1);
+	ce_input_tick(&input, &action);
+	ce_input_tick(&input, &action);
+	ce_input_tick(&input, &action);
 	length = ce_input_payload(&input, payload, sizeof(payload));
-	CHECK(server_reads(payload, length) == 1 && server_view.yaw == 0.0f && server_view.pitch == 0.0f);
+	CHECK(length > 0 && server_reads(payload, length) == 1 && server_view.update_id == 1 && server_view.ticks == 4);
+	ce_input_sent(&input);
+	CHECK(input.next_id == 2 && ce_input_untaken(&input) == 2);
+	/* (sent twice by mistake: counted once) */
+	ce_input_sent(&input);
+	CHECK(input.next_id == 2 && ce_input_untaken(&input) == 2);
 }
 
 static void test_untaken(void)
@@ -152,15 +194,20 @@ static void test_untaken(void)
 	for (index = 0; index < 80; index++)
 	{
 		ce_input_tick(&input, NULL);
-		if (ce_input_payload(&input, payload, sizeof(payload)))
+		if (send_one(&input, payload, sizeof(payload)))
 			sent++;
 	}
 	CHECK(sent == CE_INPUT_UNTAKEN && ce_input_untaken(&input) == CE_INPUT_UNTAKEN);
+	/* (with 63 untaken, the next number is the only one never sent: not
+	taken. The one after it goes round to the oldest untaken, 0) */
+	ce_input_taken(&input, input.next_id);
+	CHECK(ce_input_untaken(&input) == CE_INPUT_UNTAKEN && input.taken == -1);
+	CHECK((input.next_id + 1) % CE_INPUT_UPDATE_IDS == 0);
 	/* (the server took up to update 59: 3 left untaken, sending again) */
 	ce_input_taken(&input, 59);
 	CHECK(ce_input_untaken(&input) == 3 && input.taken == 59);
 	ce_input_tick(&input, NULL);
-	CHECK(ce_input_payload(&input, payload, sizeof(payload)) > 0 && ce_input_untaken(&input) == 4);
+	CHECK(send_one(&input, payload, sizeof(payload)) > 0 && ce_input_untaken(&input) == 4);
 	/* (an older number, or the same: nothing changes) */
 	ce_input_taken(&input, 40);
 	ce_input_taken(&input, 59);
@@ -171,13 +218,18 @@ static void test_untaken(void)
 	for (index = 0; index < 5; index++)
 	{
 		ce_input_tick(&input, NULL);
-		CHECK(ce_input_payload(&input, payload, sizeof(payload)) > 0);
+		CHECK(send_one(&input, payload, sizeof(payload)) > 0);
 	}
 	ce_input_taken(&input, 2);
 	CHECK(ce_input_untaken(&input) == 2 && input.next_id == 5);
+	/* (a number never sent: the next one, with 63 untaken or with 2) */
+	ce_input_taken(&input, input.next_id);
+	CHECK(ce_input_untaken(&input) == 2);
+	ce_input_taken(&input, (input.next_id + 1) % CE_INPUT_UPDATE_IDS);
+	CHECK(ce_input_untaken(&input) == 2);
 	/* (no room in out: nothing sent, nothing lost) */
 	ce_input_tick(&input, NULL);
-	CHECK(!ce_input_payload(&input, payload, 4) && ce_input_untaken(&input) == 2);
+	CHECK(!send_one(&input, payload, 4) && ce_input_untaken(&input) == 2);
 }
 
 static void test_wire_numbers(void)
@@ -205,6 +257,7 @@ static void test_wire_numbers(void)
 int main(void)
 {
 	test_updates_read_back();
+	test_failed_send();
 	test_untaken();
 	test_wire_numbers();
 	if (failures)

@@ -134,8 +134,10 @@ static void now_update(const struct ce_input *input, struct ce_input_update *upd
 	}
 	if (isfinite(pitch))
 		pitch = pitch > (float)(PI / 2.0) ? (float)(PI / 2.0) : pitch < (float)(-PI / 2.0) ? (float)(-PI / 2.0) : pitch;
-	update->yaw = ce_input_facing(yaw);
-	update->pitch = ce_input_facing(pitch);
+	/* (a facing that is not a number: the last one sent again; a jump to
+	0 would look like an aimbot's turn) */
+	update->yaw = isfinite(yaw) ? ce_input_facing(yaw) : input->last.yaw;
+	update->pitch = isfinite(pitch) ? ce_input_facing(pitch) : input->last.pitch;
 	update->throttle = ce_input_throttle(action->forward, action->left);
 	update->primary_trigger = action->primary_trigger ? 1 : 0;
 	update->weapon = action->weapon >= 0 && action->weapon <= 3 ? (unsigned int)action->weapon : NO_WEAPON;
@@ -208,9 +210,19 @@ int ce_input_payload(struct ce_input *input, unsigned char *out, int size)
 	length = (bits.position + 7) / 8;
 	ce_bits_begin(&bits, out, size);
 	ce_bits_write(&bits, LENGTH_BITS, (unsigned int)length);
-	input->last = update;
+	/* (kept until ce_input_sent says it went) */
+	input->pending = update;
+	input->have_pending = 1;
+	return length;
+}
+
+void ce_input_sent(struct ce_input *input)
+{
+	if (!input || !input->have_pending)
+		return;
+	input->last = input->pending;
+	input->have_pending = 0;
 	input->next_id = (input->next_id + 1) % CE_INPUT_UPDATE_IDS;
 	input->ticks = 0;
 	input->untaken++;
-	return length;
 }
