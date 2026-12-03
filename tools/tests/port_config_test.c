@@ -42,6 +42,9 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 #include <time.h>
 #include <unistd.h>
 
+/* (port_config.c, built with HALO_PORT_CONFIG_TEST for this test) */
+int config_duplicate_setting(char *name, size_t size);
+
 void platform_log(const char *format, ...)
 {
 	va_list arguments;
