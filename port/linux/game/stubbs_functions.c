@@ -27,6 +27,9 @@ and return none, 0 or false.
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "saved games/game_state.h"
+#include "structures/structure_bsp_definitions.h"
+#include "structures/structures.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "effects/effects.h"
@@ -836,6 +839,149 @@ static boolean stubbs_function_spawn(
 	return TRUE;
 }
 
+/* ---------- the objects' activation
+
+(object_activation_add_camera <camera point>), (object_activation_add_object
+<object>), (object_activation_clear): every level's cutscenes. Halo keeps
+the objects that can be seen from one cluster awake besides the players'
+(object_pvs_set_camera, object_pvs_set_object); the retail Stubbs game keeps
+a list of camera points and objects instead, and each one's cluster wakes
+the objects it can see. The list is kept here: an object gone drops out, as
+in the retail game, and a full list takes no more. The retail game keeps it
+in the game state, so a revert brings back the checkpoint's list; here a
+revert, a reset or a new map clears it (the scripts add the cameras again at
+the next cutscene). */
+
+enum
+{
+	MAXIMUM_STUBBS_ACTIVATIONS = 32,
+	_stubbs_activation_object = 0,
+	_stubbs_activation_camera_point,
+};
+
+static struct
+{
+	short type;
+	long index;
+} stubbs_activations[MAXIMUM_STUBBS_ACTIVATIONS];
+static short stubbs_activation_count;
+static unsigned long stubbs_activation_revert_count;
+static long stubbs_activation_game_time;
+
+/* (a revert, a reset or a new map since the list was last looked at: it is
+cleared) */
+static void stubbs_activation_check_current(
+	void)
+{
+	if (stubbs_activation_revert_count != game_state_port_revert_count() ||
+		game_time_get() < stubbs_activation_game_time)
+	{
+		stubbs_activation_count = 0;
+	}
+	stubbs_activation_revert_count = game_state_port_revert_count();
+	stubbs_activation_game_time = game_time_get();
+}
+
+static boolean stubbs_function_activation(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	static long no_arguments[1];
+	long *arguments;
+	short type;
+
+	if (!_stricmp(name, "object_activation_add_camera"))
+		type = _stubbs_activation_camera_point;
+	else if (!_stricmp(name, "object_activation_add_object"))
+		type = _stubbs_activation_object;
+	else if (!_stricmp(name, "object_activation_clear"))
+		type = NONE;
+	else
+		return FALSE;
+	/* (none to read for clear, which has no arguments) */
+	arguments = type != NONE ? hs_macro_function_evaluate(function_index, thread_index, initialize) : no_arguments;
+	if (!arguments)
+		return TRUE;
+	stubbs_activation_check_current();
+	if (type == NONE)
+		stubbs_activation_count = 0;
+	else if (arguments[0] != NONE)
+	{
+		if (stubbs_activation_count < MAXIMUM_STUBBS_ACTIVATIONS)
+		{
+			stubbs_activations[stubbs_activation_count].type = type;
+			stubbs_activations[stubbs_activation_count].index = type == _stubbs_activation_camera_point ?
+				(short)arguments[0] : arguments[0];
+			stubbs_activation_count++;
+		}
+		else
+		{
+			static boolean logged;
+
+			if (!logged)
+			{
+				logged = TRUE;
+				stubbs_mode_log("the objects' activation list is full (%d): no more taken", MAXIMUM_STUBBS_ACTIVATIONS);
+			}
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+void stubbs_functions_activation_pvs(
+	unsigned long *pvs)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct structure_bsp *structure_bsp = global_structure_bsp_get();
+	short index = 0;
+
+	stubbs_activation_check_current();
+	if (!scenario || !structure_bsp)
+		return;
+	while (index < stubbs_activation_count)
+	{
+		short cluster_index = NONE;
+
+		if (stubbs_activations[index].type == _stubbs_activation_camera_point)
+		{
+			if (VALID_INDEX(stubbs_activations[index].index, scenario->cutscene_camera_points.count))
+			{
+				struct scenario_cutscene_camera_point *point = TAG_BLOCK_GET_ELEMENT(
+					&scenario->cutscene_camera_points, stubbs_activations[index].index,
+					struct scenario_cutscene_camera_point);
+				struct location location;
+
+				scenario_location_from_point(&location, &point->position);
+				cluster_index = location.cluster_index;
+			}
+		}
+		else if (object_try_and_get(stubbs_activations[index].index))
+		{
+			struct object_datum *root = object_get(object_get_ultimate_parent(stubbs_activations[index].index));
+
+			if (TEST_FLAG(root->object.flags, _object_connected_to_map_bit))
+				cluster_index = root->object.location.cluster_index;
+		}
+		else
+		{
+			/* (an object gone: out of the list) */
+			stubbs_activations[index] = stubbs_activations[--stubbs_activation_count];
+			continue;
+		}
+		if (VALID_INDEX(cluster_index, structure_bsp->clusters.count))
+		{
+			bit_vector_or((short)structure_bsp->clusters.count, pvs,
+				structure_bsp_get_cluster_pvs(structure_bsp, cluster_index), pvs);
+		}
+		index++;
+	}
+}
+#endif
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -1042,6 +1188,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_push(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_spawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_activation(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{
