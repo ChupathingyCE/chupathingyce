@@ -1,3 +1,5 @@
+/* (the call trace's copy of this file from before its move onto
+render_device.h: source/rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.c at e04229126^1) */
 /*
 RASTERIZER_XBOX_HARDWARE_BITMAPS.C
 

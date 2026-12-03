@@ -472,7 +472,8 @@ D3DINLINE void __stdcall D3DDevice_EndScene(void)
 /* the renderer interface's call trace (tools/test_render_device_calltrace.py):
 the inline locks and unlocks logged, and their failures injected, by its
 stand-in (tools/tests/render_device/calltrace/d3d8_log.c); no other build
-defines it */
+defines it, and d3d8_gl.c, which every game build using this header compiles,
+stops one that does */
 HRESULT d3d8_calltrace_unlock(char const *call, void const *resource, UINT face, UINT level);
 void d3d8_calltrace_index_lock(void const *buffer, UINT offset, UINT size, DWORD flags, BYTE **data);
 #endif
