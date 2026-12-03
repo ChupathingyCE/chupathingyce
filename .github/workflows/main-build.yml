@@ -3,16 +3,17 @@ name: Main build
 # main's full build, once for however many merges landed: every three hours,
 # when main has moved since its last full build, this starts Build
 # (build.yml) on main with no commit, no version and no debug builds. That
-# run builds every platform (tier D) and saves main's caches, which the
-# pull requests start from. A newer one cancels an older one still going
-# (build.yml's concurrency). Pushes to main build nothing themselves.
+# run builds every platform and saves main's caches, which the pull
+# requests start from; a newer one cancels an older one still going.
+# Pushes to main build nothing themselves.
 #
-# "Moved" means: no Build started by hand on main (this one's, or a
-# nightly's, a test build's or a release's, ChupathingyCE/command's) has
-# run at main's head, or is running there, other than one that was
-# canceled. Started by hand (Actions tab, or gh workflow run main-build.yml)
-# it checks the same, unless force is set; Build started by hand on main
-# with no inputs is the same full build without the check.
+# main's head has had its full build when a Build started by hand on main
+# (this one's, or a nightly's, test build's or release's, from
+# ChupathingyCE/command) ran there or is running, other than one that was
+# canceled. When main's own full build of the head failed only because
+# GitHub gave a job no runner ("was not acquired by Runner": macOS at busy
+# hours), its failed jobs run again, once. Started by hand with force, it
+# builds whatever ran before.
 on:
   schedule:
     - cron: "41 */3 * * *"
@@ -36,6 +37,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
+      checks: read
       contents: read
     steps:
       - name: Start Build on main if main has moved
@@ -48,11 +50,29 @@ jobs:
           head=$(gh api "repos/$REPOSITORY/commits/main" --jq .sha)
           echo "main is at $head"
           if [ "$FORCE" != true ]; then
-            # (Build's runs started by hand on main at this head: any not canceled)
-            built=$(gh api "repos/$REPOSITORY/actions/workflows/build.yml/runs?event=workflow_dispatch&branch=main&head_sha=$head&per_page=20" \
-              --jq '[.workflow_runs[] | select(.conclusion != "cancelled")] | .[0] | if . then "\(.id) \(.status) \(.conclusion) \(.display_title)" else "" end')
-            if [ -n "$built" ]; then
-              echo "main's head already has a full build: $built"
+            # (Build's runs started by hand on main at this head, newest
+            # first: any not canceled)
+            read -r id status conclusion attempt title < <(gh api \
+              "repos/$REPOSITORY/actions/workflows/build.yml/runs?event=workflow_dispatch&branch=main&head_sha=$head&per_page=20" \
+              --jq '[.workflow_runs[] | select(.conclusion != "cancelled")][0] // {} | "\(.id) \(.status) \(.conclusion) \(.run_attempt) \(.display_title)"') || true
+            if [ -n "${id:-}" ] && [ "$id" != null ]; then
+              echo "main's head has had a full build: run $id ($status, $conclusion): $title"
+              if [ "$status" = completed ] && [ "$conclusion" = failure ] && [ "$attempt" = 1 ] \
+                && [ "$title" = "Full build of main" ]; then
+                # (its failed jobs: each canceled with no runner, or nothing to do)
+                failed=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.conclusion) \(.runner_name // "")"')
+                while read -r job result runner; do
+                  [ -n "$job" ] || continue
+                  if [ "$result" != cancelled ] || [ -n "$runner" ] \
+                    || ! gh api "repos/$REPOSITORY/check-runs/$job/annotations" --jq '.[].message' | grep -q "was not acquired by Runner"; then
+                    echo "it failed: the fix goes in as a pull request"
+                    exit 0
+                  fi
+                done <<< "$failed"
+                echo "::notice::no runner took some of run $id's jobs: running them again"
+                gh run rerun "$id" --failed -R "$REPOSITORY"
+              fi
               exit 0
             fi
           fi
