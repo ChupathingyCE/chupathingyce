@@ -28,7 +28,8 @@ changes to a moved file or to the backend (a state written to the wrong
 slot, an unlock dropped, a lock flag changed, a field written wrong, the
 lock operation not set, a held color written at every vertex, an incomplete
 visibility test read as known, a pair written as four values, a layout's
-elements read from another's, a border color dropped) must give a trace
+elements read from another's, a border color dropped, a mirrored map
+wrapped, a blend constant written after the operation) must give a trace
 that differs.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
@@ -100,6 +101,13 @@ MUTATIONS = [
     ("rasterizer_xbox_motion_sensor", "source/rasterizer/xbox/rasterizer_xbox_motion_sensor.c",
      "motion_sensor_sampler(_rd_sampler_border_bit, 0, 0x46000000, 0);",
      "motion_sensor_sampler(_rd_sampler_border_bit, 0, 0, 0);", "the sweep's border color dropped"),
+    ("rasterizer_xbox_dynavobgeom", "source/rasterizer/xbox/rasterizer_xbox_dynavobgeom.c",
+     "parameters->map_wrapped[map_index] == 2 ? _rd_address_mirror :",
+     "parameters->map_wrapped[map_index] == 2 ? _rd_address_wrap :", "a mirrored map wrapped"),
+    ("rasterizer_xbox_dynavobgeom", "source/rasterizer/xbox/rasterizer_xbox_dynavobgeom.c",
+     "\t\trd_set_blend_constant(meter->tint_color);\n\t\trd_set_blend_parts(_rd_blend_operation_bit, 0, 0, 0, _rd_blend_add);",
+     "\t\trd_set_blend_parts(_rd_blend_operation_bit, 0, 0, 0, _rd_blend_add);\n\t\trd_set_blend_constant(meter->tint_color);",
+     "a meter's blend constant after its operation"),
 ]
 
 
