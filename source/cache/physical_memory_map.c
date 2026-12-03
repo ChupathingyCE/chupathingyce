@@ -187,7 +187,7 @@ void physical_memory_verify(
 	unsigned long page_status;
 
 	for (address = physical_memory_map_globals.tag_cache_base_address;
-		address < (byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_SIZE;
+		address < (byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_MAXIMUM_SIZE;
 		address += 0x1000)
 	{
 		page_status = XQueryMemoryProtect(address);

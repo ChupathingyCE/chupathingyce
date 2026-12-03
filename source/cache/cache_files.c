@@ -465,7 +465,7 @@ static struct
 
 /* the tag cache a build's Xbox maps are linked for (build is a cache file
 header's, which need not end it): TAG_CACHE_SIZE unless it is listed above.
-It may be more than this build's tag cache (TAG_CACHE_MAXIMUM_SIZE, the
+It may be more than this build's tag cache (TAG_CACHE_MAXIMUM_SIZE, a
 console's): cache_file_header_verify refuses such a map */
 unsigned long cache_files_build_tag_cache_size(
 	char const *build)
@@ -992,10 +992,11 @@ void cache_files_disable_writes(
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), cache_file_tag_cache_size(), PAGE_READONLY);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), TAG_CACHE_MAXIMUM_SIZE, PAGE_READONLY);
 #else
-	/* port: (as much as the map's build's is) */
-	XPhysicalProtect((void *)0x803A6000, cache_file_tag_cache_size(), PAGE_READONLY);
+	/* port: (all of it: past the map's build's tag cache, nothing is
+	written either) */
+	XPhysicalProtect((void *)0x803A6000, TAG_CACHE_MAXIMUM_SIZE, PAGE_READONLY);
 #endif
 	XPhysicalProtect(
 		xbox_pointer(cache_file_globals.tag_header->vertex_buffers),
@@ -1248,7 +1249,7 @@ boolean cache_file_header_verify(
 	checked further against its file before it is opened: ce_map_checks.c.
 	An Xbox map's tag cache is its build's (cache_files_build_tag_cache_size):
 	one of a build whose tag cache is larger than this build's (the
-	Japanese release's, on the console) cannot load, and says so */
+	Japanese release's, on a console) cannot load, and says so */
 	if (header->version == 5 &&
 		cache_files_build_tag_cache_size(header->build) > TAG_CACHE_MAXIMUM_SIZE)
 	{

@@ -17,11 +17,11 @@ structure bsps against (cache_files.c) */
 /* port: the most a released build's maps use of it, at the same address:
 the Japanese release's (01.03.14.0009), whose executable made it 0x48000
 bytes (288 KB) larger, its maps' structure bsps loading to the top of that
-(cache_files.c, cache_files_build_tag_cache_size). The native builds commit
-it, which ends below their game state (halo_port_capacity.h); the console
-keeps the Xbox's 22 MB (its 64 MB: port/xbox), and refuses those maps
-plainly */
-#ifdef HALO_XBOX_CONSOLE
+(cache_files.c, cache_files_build_tag_cache_size). The desktops and Android
+commit it, which ends below their game state (halo_port_capacity.h); the
+consoles keep the Xbox's 22 MB (HALO_CONSOLE_XBOX_TAG_CACHE,
+halo_console_features.h), and refuse those maps plainly */
+#ifdef HALO_CONSOLE_XBOX_TAG_CACHE
 #define TAG_CACHE_MAXIMUM_SIZE TAG_CACHE_SIZE
 #else
 #define TAG_CACHE_MAXIMUM_SIZE 0x1648000
