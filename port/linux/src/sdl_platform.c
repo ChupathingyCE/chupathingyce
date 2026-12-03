@@ -3817,19 +3817,11 @@ static void platform_opengl_offer(void)
 		platform_log("bgfx: %s for this start; display.renderer stays as it is (no one to ask)", name);
 		return;
 	}
-	/* (bgfx's OpenGL is not on the RENDERER row: no Switch to it) */
-	if (!strcmp(setting, "bgfx-gl"))
-	{
-		snprintf(message, sizeof(message), "%s didn't get going %s, so the game is using %s.\n\n"
-			"Try %s again at the next start? You can pick a renderer on the RENDERER row of the display settings.",
-			failed, earlier ? "at an earlier start" : "last time", name, failed);
-		question.buttons = buttons + 1;
-		question.numbuttons = 2;
-	}
-	else
-		snprintf(message, sizeof(message), "%s didn't get going %s, so the game is using %s.\n\n"
-			"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
-			"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
+	/* (bgfx's OpenGL, "bgfx-gl", is on the RENDERER row too: Switch keeps
+	it, and the question stops) */
+	snprintf(message, sizeof(message), "%s didn't get going %s, so the game is using %s.\n\n"
+		"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
+		"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
 	question.message = message;
 #ifdef HALO_ANDROID
 	if (!SDL_ShowMessageBox(&question, &answer))

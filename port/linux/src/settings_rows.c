@@ -109,11 +109,17 @@ static const char *const renderer_names[] = { "OPENGL ES", "VULKAN (BGFX, DEFAUL
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL", "METAL (BGFX, DEFAULT)", NULL };
 #elif defined(_WIN32)
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
-static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", "D3D12 (BGFX)", NULL };
-#else
+/* ("bgfx-gl": bgfx's own OpenGL, Windows and Linux only, d3d8_bgfx.inl's
+BG_HAS_GL) */
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", "D3D12 (BGFX)",
+	"OPENGL (BGFX)", NULL };
+#elif defined(__FreeBSD__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", NULL };
+#else
+static const char *const renderer_choices[] = { "gl", "bgfx", "bgfx-gl", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "OPENGL (BGFX)", NULL };
 #endif
 #elif defined(HALO_ANDROID)
 static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
@@ -124,12 +130,17 @@ static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, 
 #elif defined(_WIN32)
 /* ("d3d11" and "d3d12": bgfx on Direct3D 11 or 12, for testing; each falls
 back to OpenGL) */
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)",
-	"D3D12 (BGFX, TESTING)", NULL };
-#else
+	"D3D12 (BGFX, TESTING)", "OPENGL (BGFX, TESTING)", NULL };
+#elif defined(__FreeBSD__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", NULL };
+#else
+/* ("bgfx-gl": bgfx's own OpenGL, as on Windows) */
+static const char *const renderer_choices[] = { "gl", "bgfx", "bgfx-gl", NULL };
+static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "OPENGL (BGFX, TESTING)",
+	NULL };
 #endif
 #endif
 /* (Gearbox's menus, "gearbox" or the older "pc", are no longer one: such a
