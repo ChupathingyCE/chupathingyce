@@ -175,6 +175,13 @@ static void game_type_state(const struct ce_delta *delta)
 
 /* ---------- players */
 
+/* a count (0 to 65535 on the wire) as the game's 16 bits hold it: never
+negative */
+static short count_short(int count)
+{
+	return (short)(count < 0 ? 0 : count > 32767 ? 32767 : count);
+}
+
 static void statistics(const struct ce_delta *delta)
 {
 	struct ce_player_statistics_read read;
@@ -190,19 +197,19 @@ static void statistics(const struct ce_delta *delta)
 	player = player_get(player_index);
 	for (index = 0; index < 4; index++)
 	{
-		player->statistics.kills[index] = (short)read.kills[index];
-		player->statistics.assists[index] = (short)read.assists[index];
+		player->statistics.kills[index] = count_short(read.kills[index]);
+		player->statistics.assists[index] = count_short(read.assists[index]);
 	}
-	player->statistics.friendly_fire_kills = (short)read.betrayals;
-	player->statistics.deaths = (short)read.deaths;
-	player->statistics.suicides = (short)read.suicides;
+	player->statistics.friendly_fire_kills = count_short(read.betrayals);
+	player->statistics.deaths = count_short(read.deaths);
+	player->statistics.suicides = count_short(read.suicides);
 	{
 		/* (the game type's own three, as the server's writer reads them:
 		the first shorts of the union) */
 		short *specific = (short *)&player->statistics.multiplayer_statistics;
 
 		for (index = 0; index < 3; index++)
-			specific[index] = (short)read.game_specific[index];
+			specific[index] = count_short(read.game_specific[index]);
 		/* (the ball's and the hill's time: seconds on the wire) */
 		if (engine_type() == game_engine_oddball || engine_type() == game_engine_king)
 			specific[0] = (short)MIN((long)read.game_specific[0] * TICKS_PER_SECOND, 32767L);
