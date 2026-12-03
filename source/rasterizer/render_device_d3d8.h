@@ -163,10 +163,13 @@ static inline uint32_t rd_d3d8_handle(void *pointer)
 #endif
 }
 
-/* Only a static buffer: made write-only in the managed pool (16-bit
-indices), as rasterizer_vertex_buffer_new and rasterizer_triangle_buffer_new
-made them, none if that fails; a failed call's line goes to the log as it
-did. Its data, if given, written through rd_buffer_map and rd_buffer_unmap */
+/* A static buffer: made write-only in the managed pool (16-bit indices), as
+rasterizer_vertex_buffer_new and rasterizer_triangle_buffer_new made them,
+none if that fails; its data, if given, written through rd_buffer_map and
+rd_buffer_unmap. A ring: made dynamic and write-only in the default pool,
+as the game's dynamic buffers were (rasterizer_xbox_draw_primitives.c, the
+detail objects'), and written through rd_buffer_map_as. A failed call's
+line goes to the log, as it did */
 RD_API rd_buffer rd_buffer_make(uint32_t kind, uint32_t use, uint32_t bytes, const void *data)
 {
 	rd_buffer buffer = { 0 };
@@ -174,20 +177,36 @@ RD_API rd_buffer rd_buffer_make(uint32_t kind, uint32_t use, uint32_t bytes, con
 	void *mapped;
 	long result;
 
-	if (kind != _rd_buffer_static)
+	if (kind != _rd_buffer_static && kind != _rd_buffer_ring)
 	{
-		rd_d3d8_unsupported("rd_buffer_make (but a static buffer)");
+		rd_d3d8_unsupported("rd_buffer_make (a buffer kind)");
 		return buffer;
 	}
 	switch (use)
 	{
 	case _rd_buffer_vertices:
+		if (kind == _rd_buffer_ring)
+		{
+			result = IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,
+				0, D3DPOOL_DEFAULT, (D3DVertexBuffer **)&made);
+			if (result < 0)
+				rasterizer_error(result, "IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, RASTERIZER_DYNAMIC_BUFFER_USAGE, 0, RASTERIZER_DYNAMIC_BUFFER_POOL, &d3d_vertex_buffer)");
+			break;
+		}
 		result = IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY, 0,
 			D3DPOOL_MANAGED, (D3DVertexBuffer **)&made);
 		if (result < 0)
 			rasterizer_error(result, "IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, buffer_size, RASTERIZER_STATIC_BUFFER_USAGE, 0, RASTERIZER_STATIC_BUFFER_POOL, &d3d_vertex_buffer)");
 		break;
 	case _rd_buffer_indices16:
+		if (kind == _rd_buffer_ring)
+		{
+			result = IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, bytes, D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,
+				D3DFMT_INDEX16, D3DPOOL_DEFAULT, (D3DIndexBuffer **)&made);
+			if (result < 0)
+				rasterizer_error(result, "IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, bytes, RASTERIZER_DYNAMIC_BUFFER_USAGE, D3DFMT_INDEX16, RASTERIZER_DYNAMIC_BUFFER_POOL, &d3d_index_buffer)");
+			break;
+		}
 		result = IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY, D3DFMT_INDEX16,
 			D3DPOOL_MANAGED, (D3DIndexBuffer **)&made);
 		if (result < 0)

@@ -30,8 +30,9 @@ lock operation not set, a held color written at every vertex, an incomplete
 visibility test read as known, a pair written as four values, a layout's
 elements read from another's, a border color dropped, a mirrored map
 wrapped, a blend constant written after the operation, a lock flag changed
-to a discard, a byte value's order, a registration dropped) must give a
-trace that differs.
+to a discard and back, a byte value's order, a registration dropped, a
+value chosen by its numbers, a ring's usage) must give a trace that
+differs.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
 build/linux or build/linux64; the first there is, or --build). The traces
@@ -117,6 +118,16 @@ MUTATIONS = [
      "a byte value's last two swapped"),
     ("rasterizer_xbox_decals", BACKEND_SOURCE,
      "\tIDirect3DVertexBuffer8_Register(header, NULL);\n", "", "a buffer where it is left unregistered"),
+    ("rasterizer_xbox_detail_objects", "source/rasterizer/xbox/rasterizer_xbox_detail_objects.c",
+     "rd_set_vertex_attribute_as(2, _rd_vertex_float4, cell_position);",
+     "rd_set_vertex_attribute(2, cell_position);", "a cell's position given as a value chosen by its numbers"),
+    ("rasterizer_xbox_detail_objects", "source/rasterizer/xbox/rasterizer_xbox_detail_objects.c",
+     "\t\t_rd_map_discard,\n", "\t\t_rd_map_no_overwrite,\n", "a ring's start mapped with no overwrite"),
+    ("rasterizer_xbox_detail_objects", BACKEND,
+     "result = IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,\n"
+     "\t\t\t\t0, D3DPOOL_DEFAULT, (D3DVertexBuffer **)&made);",
+     "result = IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY,\n"
+     "\t\t\t\t0, D3DPOOL_DEFAULT, (D3DVertexBuffer **)&made);", "a ring made without its dynamic usage"),
 ]
 
 
