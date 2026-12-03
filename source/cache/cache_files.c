@@ -2794,8 +2794,29 @@ void *(tag_get)(
 {
 	char expected_group[16];
 	char returned_group[16];
+	struct cache_file_tag_instance *tag_instance;
 
-	struct cache_file_tag_instance *tag_instance = cache_get_tag_instance(tag_index);
+	/* port: a reference that names no tag (NONE, an empty tag reference)
+	read as a tag: which group was asked for and where from, once for each
+	group, in a release build too (its asserts below say neither), so a
+	player's log says which reader it was (debug.txt's reference address
+	places the address in the build) */
+	if ((short)tag_index < 0 && cache_file_globals.tags_loaded)
+	{
+		static long logged_groups[8];
+		short index;
+
+		for (index = 0; index < NUMBEROF(logged_groups) && logged_groups[index] &&
+			logged_groups[index] != group_tag; index++)
+			;
+		if (index < NUMBEROF(logged_groups) && logged_groups[index] != group_tag)
+		{
+			logged_groups[index] = group_tag;
+			error(_error_silent, "tag_get: an empty '%s' tag reference (%08lx) asked from %p",
+				tag_to_string(group_tag, expected_group), (unsigned long)tag_index, __builtin_return_address(0));
+		}
+	}
+	tag_instance = cache_get_tag_instance(tag_index);
 	match_vassert(
 		"c:\\halo\\SOURCE\\cache\\cache_files.c",
 		298,
