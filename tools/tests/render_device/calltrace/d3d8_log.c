@@ -241,6 +241,11 @@ void __fastcall D3DDevice_SetTextureState_Deferred(unsigned long stage, D3DTEXTU
 	trace("SetTextureState_Deferred %u %d %u\n", (unsigned)stage, type, (unsigned)value);
 }
 
+void __stdcall D3DDevice_SetTextureState_BorderColor(unsigned long stage, unsigned long value)
+{
+	trace("SetTextureState_BorderColor %u %08x\n", (unsigned)stage, (unsigned)value);
+}
+
 void __stdcall D3DDevice_SetVertexShaderConstant(int first, const void *data, unsigned long count)
 {
 	const float *values = data;

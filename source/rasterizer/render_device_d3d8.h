@@ -80,15 +80,19 @@ its ring holds a strip of 21 points; a longer one isn't drawn (and logs) */
 #else
 #define RD_D3D8_FRAME_BYTES 8192
 #endif
-#define RD_D3D8_LAYOUTS 8
+/* the layouts the moved files make, their elements one after another: as
+many as they make between them (each makes its own once), with room to
+spare */
+#define RD_D3D8_LAYOUTS 16
+#define RD_D3D8_LAYOUT_ELEMENTS 48
 
 struct rd_d3d8_state
 {
 	unsigned char frame[RD_D3D8_FRAME_BYTES];
 	uint32_t frame_used;
-	struct rd_vertex_element layouts[RD_D3D8_LAYOUTS][RD_VERTEX_REGISTERS];
-	uint8_t layout_counts[RD_D3D8_LAYOUTS];
-	uint32_t layout_count, layout;
+	struct rd_vertex_element elements[RD_D3D8_LAYOUT_ELEMENTS];
+	uint8_t layout_first[RD_D3D8_LAYOUTS], layout_counts[RD_D3D8_LAYOUTS];
+	uint32_t layout_count, element_count, layout;
 	struct rd_stream stream;
 };
 
@@ -138,15 +142,13 @@ RD_API void rd_frame_end(rd_target picture, uint32_t output)
 	rd_d3d8_unsupported("rd_frame_end");
 }
 
+/* (render_device_d3d8.c, one copy for every moved file) */
+void *rd_d3d8_frame_alloc(uint32_t bytes, uint32_t *offset);
+rd_layout rd_d3d8_layout_make(const struct rd_vertex_element *elements, uint32_t count);
+
 RD_API void *rd_frame_alloc(uint32_t bytes, uint32_t *offset)
 {
-	if (bytes > RD_D3D8_FRAME_BYTES)
-		return NULL;
-	if (rd_d3d8.frame_used + bytes > RD_D3D8_FRAME_BYTES)
-		rd_d3d8.frame_used = 0;
-	*offset = rd_d3d8.frame_used;
-	rd_d3d8.frame_used += (bytes + 15) & ~15u;
-	return rd_d3d8.frame + *offset;
+	return rd_d3d8_frame_alloc(bytes, offset);
 }
 
 /* ---------- buffers, layouts, textures, targets, programs */
@@ -275,17 +277,7 @@ RD_API int rd_ring_write(rd_buffer ring, uint32_t bytes, struct rd_ring_space *s
 
 RD_API rd_layout rd_layout_make(const struct rd_vertex_element *elements, uint32_t count)
 {
-	rd_layout layout = { 0 };
-
-	if (rd_d3d8.layout_count >= RD_D3D8_LAYOUTS || count > RD_VERTEX_REGISTERS)
-	{
-		rd_d3d8_unsupported("rd_layout_make (past the backend's layouts)");
-		return layout;
-	}
-	memcpy(rd_d3d8.layouts[rd_d3d8.layout_count], elements, count * sizeof(*elements));
-	rd_d3d8.layout_counts[rd_d3d8.layout_count] = (uint8_t)count;
-	layout.id = ++rd_d3d8.layout_count;
-	return layout;
+	return rd_d3d8_layout_make(elements, count);
 }
 
 static inline rd_texture rd_d3d8_texture(void *pointer)
@@ -832,7 +824,9 @@ RD_API void rd_set_constants(int32_t first, const float *vectors, uint32_t count
 }
 
 /* (a value whose last two are 0 and 1 as the two-value form, which gives
-the register those: the game's own call for a pair) */
+the register those: the game's own call for a pair. It goes by the value,
+so a four-value call of (x, y, 0, 1) a moved file made before comes out as
+the pair in its call trace, with the same register; and a z of -0 as +0) */
 RD_API void rd_set_vertex_attribute(uint32_t reg, const float value[4])
 {
 	if (value[2] == 0.0f && value[3] == 1.0f)
@@ -858,91 +852,16 @@ RD_API void rd_set_indices(rd_buffer buffer, uint32_t offset, uint32_t byte_orde
 
 /* ---------- draws */
 
-/* one element of a vertex as SetVertexData */
-static inline void rd_d3d8_vertex_element(const struct rd_vertex_element *element, const unsigned char *vertex)
-{
-	float values[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-	short shorts[2];
-	DWORD color;
-
-	switch (element->format)
-	{
-	case _rd_vertex_color:
-		memcpy(&color, vertex + element->offset, sizeof(color));
-		IDirect3DDevice8_SetVertexDataColor(global_d3d_device, element->reg, color);
-		return;
-	case _rd_vertex_float2:
-		memcpy(values, vertex + element->offset, 2 * sizeof(float));
-		IDirect3DDevice8_SetVertexData2f(global_d3d_device, element->reg, values[0], values[1]);
-		return;
-	case _rd_vertex_short2:
-		memcpy(shorts, vertex + element->offset, sizeof(shorts));
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, element->reg, shorts[0], shorts[1]);
-		return;
-	case _rd_vertex_float1:
-	case _rd_vertex_float3:
-	case _rd_vertex_float4:
-		memcpy(values, vertex + element->offset, element->format * sizeof(float));
-		IDirect3DDevice8_SetVertexData4f(global_d3d_device, element->reg, values[0], values[1], values[2], values[3]);
-		return;
-	default:
-		rd_d3d8_unsupported("rd_draw (a vertex format)");
-	}
-}
-
-/* the bytes of an element's value (the formats rd_d3d8_vertex_element takes) */
-static inline uint32_t rd_d3d8_vertex_bytes(uint32_t format)
-{
-	return format == _rd_vertex_color || format == _rd_vertex_short2 ? 4 : format * (uint32_t)sizeof(float);
-}
-
-/* whether a vertex gives an element anew: always, but a held one (1.6)
-only at the first vertex and where the byte after its value is nonzero */
-static inline int rd_d3d8_vertex_gives(const struct rd_vertex_element *element, const unsigned char *vertex,
-	int first)
-{
-	return first || !(element->flags & _rd_vertex_element_held_bit) ||
-		vertex[element->offset + rd_d3d8_vertex_bytes(element->format)] != 0;
-}
+/* (the replay: render_device_d3d8.c, one copy for every moved file) */
+void rd_d3d8_replay(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count);
 
 /* A draw from frame memory, made as the game's immediate mode: Begin, each
 vertex's elements as SetVertexData (register 0, the position, last: writing
-it ends a vertex), End */
+it ends a vertex), End. The layouts are made at run time, so the replay
+can't fold into its callers: it is one function, not an inline in each */
 RD_API void rd_draw(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count)
 {
-	const struct rd_vertex_element *elements;
-	uint32_t count, vertex, index;
-
-	if (rd_d3d8.stream.buffer.id != RD_FRAME_MEMORY || !rd_d3d8.layout || rd_d3d8.layout > rd_d3d8.layout_count)
-	{
-		rd_d3d8_unsupported("rd_draw (but from frame memory)");
-		return;
-	}
-	if (rd_d3d8.stream.offset > RD_D3D8_FRAME_BYTES || rd_d3d8.stream.stride * (first_vertex + vertex_count) >
-		RD_D3D8_FRAME_BYTES - rd_d3d8.stream.offset)
-	{
-		rd_d3d8_unsupported("rd_draw (a stream past the frame memory)");
-		return;
-	}
-	elements = rd_d3d8.layouts[rd_d3d8.layout - 1];
-	count = rd_d3d8.layout_counts[rd_d3d8.layout - 1];
-	IDirect3DDevice8_Begin(global_d3d_device, (D3DPRIMITIVETYPE)primitive);
-	for (vertex = first_vertex; vertex < first_vertex + vertex_count; vertex++)
-	{
-		const unsigned char *data = rd_d3d8.frame + rd_d3d8.stream.offset + vertex * rd_d3d8.stream.stride;
-
-		for (index = 0; index < count; index++)
-		{
-			if (elements[index].reg != 0 && rd_d3d8_vertex_gives(&elements[index], data, vertex == first_vertex))
-				rd_d3d8_vertex_element(&elements[index], data);
-		}
-		for (index = 0; index < count; index++)
-		{
-			if (elements[index].reg == 0 && rd_d3d8_vertex_gives(&elements[index], data, vertex == first_vertex))
-				rd_d3d8_vertex_element(&elements[index], data);
-		}
-	}
-	IDirect3DDevice8_End(global_d3d_device);
+	rd_d3d8_replay(primitive, first_vertex, vertex_count);
 }
 
 RD_API void rd_draw_indexed(uint32_t primitive, uint32_t first_index, uint32_t index_count, uint32_t base_vertex)

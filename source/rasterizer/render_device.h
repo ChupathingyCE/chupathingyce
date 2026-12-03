@@ -1245,8 +1245,13 @@ RD_API void rd_set_z_bias(uint32_t bias);
   it failed (for the log). Wherever it returns, *samples is the count the
   backend has for the slot and *test the number of the test that count is
   of (the backend numbers the tests as they end, from 1, wrapping at 2^32
-  and never 0; 0 if it doesn't number them). A console that waits for a
-  count (the original Xbox's) polls until it is known */
+  and never 0). A backend that doesn't number them gives whatever stamp it
+  has, or 0: the original Xbox's is its hardware time stamp, cut to 32
+  bits. Only the port's counts read it (rasterizer_lights.c, builds that
+  never wait).
+A console that waits for a count (the original Xbox's) polls until it is
+known, so a backend there (Xenos, GX2) has to move the GPU along on a poll
+that finds it pending (a kick or a flush), or the wait never ends */
 RD_API int rd_query_finish(uint32_t slot);
 RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test);
 #endif
