@@ -224,6 +224,15 @@ field, fails it.
 `debug.draw_hash_trace` logs every draw of one tick's frame with its parts'
 hashes: two runs' traces show which draws differ and in which part.
 
+A map that draws differently from run to run in one build (bloodgulch: what
+streams in on its own time) is judged by its forms instead: `forms` records
+every form each tick took over several base runs into a fixture
+(`tools/tests/draw_hash_forms/`), and `inside` requires two runs or more of
+the changed build to take one of them at every tick
+(docs/renderer/DESIGN.md, Migration):
+
+    python3 tools/draw_hash.py inside tools/tests/draw_hash_forms/bloodgulch.json run-1.log run-2.log
+
 ## The verdict
 
 `PASS` needs every default view to match, bgfx to have drawn every map

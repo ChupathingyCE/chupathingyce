@@ -60,6 +60,26 @@ first draw they differ on, part by part, and how many more do:
 (lines starting with # are a renderer's own notes and are not compared;
 --outcome compares only what each renderer did with each draw).
 
+forms and inside: a map whose runs of one build differ from run to run
+(bloodgulch: what streams in on its own time changes some draws' vertices)
+can't be judged by "two runs agree". forms records, from several runs of
+the build before a change (8 or so), every form each tick's frame took:
+its draw hash and rd_ hash, a fixture kept in the repository. inside then
+requires every tick of a changed build's runs to take one of those forms:
+
+    python3 tools/draw_hash.py forms --map bloodgulch --revision <base> \
+        --out tools/tests/draw_hash_forms/bloodgulch.json base-*.log
+    python3 tools/draw_hash.py inside tools/tests/draw_hash_forms/bloodgulch.json moved-*.log
+
+Give inside two runs or more of the changed build: it fails on a tick
+outside the forms in every run. (A base run, too, now and then takes a form
+no other drew: about one tick in four runs, and about one run in twenty
+takes a rarer course from tick 380 on, so one run's ticks outside aren't a
+verdict.) A tick outside in every run is a form no base run drew: trace
+that tick's draws (HALO_DRAW_HASH_TRACE) before calling it noise, and record
+more base runs if it is. The forms are the base build's: a change elsewhere that
+draws differently (a shader, a map's loader) needs them recorded again.
+
 Like tools/renderer_gate.py, run needs HALO_DATA_ROOT_SCRIPT (a script that
 makes a data root of links to your maps) and Xvfb on Linux; it never needs
 numpy. Documented in docs/renderer-gate.md (Draw hashes).
@@ -255,6 +275,72 @@ def command_run(arguments):
     return worst
 
 
+# ---------- forms: the set of forms each tick takes over several runs
+
+def form(frame):
+    """a tick's frame as one word: its draw hash and its rd_ hash"""
+    return "/".join([frame["stream"], frame["set"], frame.get("rd_stream") or "-", frame.get("rd_set") or "-"])
+
+
+def command_forms(arguments):
+    runs = [by_tick(parse(Path(path).read_text(errors="replace"))) for path in arguments.logs]
+    ticks = sorted(set.intersection(*[set(run) for run in runs])) if runs else []
+    if arguments.ticks:
+        ticks = [tick for tick in ticks if tick <= arguments.ticks]
+    if not ticks:
+        print("forms: the runs have no ticks in common")
+        return 1
+    forms = {str(tick): sorted({form(run[tick]) for run in runs}) for tick in ticks}
+    steady = sum(1 for found in forms.values() if len(found) == 1)
+    fixture = {"map": arguments.map, "revision": arguments.revision, "runs": len(runs),
+               "settings": "bgfx, debug.fixed_step, display.interpolation, 640x480",
+               "steady": steady, "forms": forms}
+    Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
+    # (a tick a line)
+    lines = [f'  "{tick}": {json.dumps(forms[str(tick)])}' for tick in ticks]
+    head = json.dumps({name: value for name, value in fixture.items() if name != "forms"}, sort_keys=True)
+    Path(arguments.out).write_text(head[:-1] + ', "forms": {\n' + ",\n".join(lines) + "\n}}\n")
+    counts = {}
+    for found in forms.values():
+        counts[len(found)] = counts.get(len(found), 0) + 1
+    print(f"forms: {arguments.map}, {len(runs)} runs, ticks 1-{ticks[-1]}: {steady} steady; "
+          f"forms per tick: {', '.join(f'{count} with {number}' for number, count in sorted(counts.items()))}")
+    return 0
+
+
+def inside(fixture, frames):
+    """the ticks of one run outside the fixture's forms (draw hash or rd_
+    hash), and the ticks it has in common with it"""
+    run = by_tick(frames)
+    common = [tick for tick in sorted(run) if str(tick) in fixture["forms"]]
+    outside = [tick for tick in common if form(run[tick]) not in fixture["forms"][str(tick)]]
+    return outside, common
+
+
+def command_inside(arguments):
+    """each run's ticks outside the forms; the verdict: the ticks outside in
+    every run given (a base run, too, now and then draws a form the fixture's
+    runs never drew: a rare one, at one tick in one run)"""
+    fixture = json.loads(Path(arguments.fixture).read_text())
+    everywhere = None
+    for path in arguments.logs:
+        outside, common = inside(fixture, parse(Path(path).read_text(errors="replace")))
+        if not common:
+            print(f"{path}: no ticks in common with the forms")
+            return 1
+        print(f"{path}: {len(common)} ticks, {len(outside)} outside the forms of {fixture['runs']} base runs"
+              + (f": ticks {ranges(outside)}" if outside else ""))
+        everywhere = set(outside) if everywhere is None else everywhere & set(outside)
+    if len(arguments.logs) < 2:
+        print("inside: give two runs or more of the changed build (a single run's rare forms aren't a verdict)")
+        return 1 if everywhere else 0
+    if everywhere:
+        print(f"inside: OUTSIDE in every run: ticks {ranges(sorted(everywhere))} (trace them)")
+        return 1
+    print(f"inside: every tick is one of the forms in at least one of {len(arguments.logs)} runs")
+    return 0
+
+
 def command_compare(arguments):
     first = parse(Path(arguments.first).read_text(errors="replace"))
     second = parse(Path(arguments.second).read_text(errors="replace"))
@@ -350,7 +436,20 @@ def main():
     lists.add_argument("first")
     lists.add_argument("second")
     lists.add_argument("--outcome", action="store_true", help="compare only what each renderer did with each draw")
+    forms = commands.add_parser("forms", help="record each tick's forms over several runs of one build")
+    forms.add_argument("logs", nargs="+")
+    forms.add_argument("--out", required=True, help="the fixture to write")
+    forms.add_argument("--map", required=True)
+    forms.add_argument("--revision", required=True, help="the revision the runs were built from")
+    forms.add_argument("--ticks", type=int, help="only ticks up to this one")
+    inside_parser = commands.add_parser("inside", help="check that each tick of runs is one of a fixture's forms")
+    inside_parser.add_argument("fixture")
+    inside_parser.add_argument("logs", nargs="+")
     arguments = parser.parse_args()
+    if arguments.command == "forms":
+        return command_forms(arguments)
+    if arguments.command == "inside":
+        return command_inside(arguments)
     if arguments.command == "run":
         return command_run(arguments)
     if arguments.command == "lists":

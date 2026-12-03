@@ -512,6 +512,23 @@ The gate for each move, in two parts:
    a10, b30 and d40 (and a level that draws the file's draws, if those
    three don't), and the draw hash too, on the ticks where two runs of the
    unmoved build agree.
+   bloodgulch (solo, 600 ticks) varies from run to run in one build: what
+   streams in on its own time changes some draws' vertex data, so about a
+   third of its ticks take two to nine forms, and now and then a whole run
+   takes a rarer course from tick 380 on. There the A/B is a set check:
+   `tools/tests/draw_hash_forms/bloodgulch.json` holds every form (draw
+   hash and `rd_` hash) each tick took over 31 base runs, and
+   `tools/draw_hash.py inside` requires two runs or more of the moved
+   build to stay inside it, failing on a tick outside in every run. (A
+   single base run left out of the others lands outside on about one tick
+   in four runs, and two base runs share such a tick in 4 of 465 pairs,
+   so one run's tick outside isn't a verdict.) A tick outside in every run
+   is traced draw by draw before anything is called noise. The forms are
+   the unmoved build's: a change that draws differently anywhere on the
+   map (a shader, the loader) records them again
+   (`tools/draw_hash.py forms`, 8 base runs or more, some of them two at
+   a time: ten runs one at a time took none of the rarer courses, and one
+   of six run in pairs did).
 
 A moved file no longer has the retail object's shape: its Direct3D 8 calls
 come through the backend's inline functions, not the retail build's
