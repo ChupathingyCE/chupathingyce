@@ -127,6 +127,9 @@ static struct
 	updates): all, those moving, those with the trigger's or the grenade's
 	control flag */
 	long ours_relayed, ours_moving, ours_firing, ours_throwing;
+	/* other players' actions taken (and those firing), and action updates
+	thrown away (another baseline, an old update, the first one) */
+	long others_taken, others_firing, actions_dropped;
 } ce_objects;
 
 void platform_log(char const *format, ...);
@@ -661,7 +664,10 @@ static void remote_action(long player_index, const struct ce_delta *delta)
 	/* (onto the baseline the update names: ce_objects_read.c) */
 	player = ce_remote_action_take(ce_objects.players, delta);
 	if (player < 0)
+	{
+		ce_objects.actions_dropped++;
 		return;
+	}
 	kept = &ce_objects.players[player].action;
 	/* (ours, as the server has it from our updates: counted, for the log;
 	our unit is our own input's, and the retail client takes none of these
@@ -677,6 +683,9 @@ static void remote_action(long player_index, const struct ce_delta *delta)
 			ce_objects.ours_moving++;
 		return;
 	}
+	ce_objects.others_taken++;
+	if (kept->control_flags & FLAG(_unit_control_weapon_primary_trigger_bit))
+		ce_objects.others_firing++;
 	csmemset(&action, 0, sizeof(action));
 	action.control_flags = kept->control_flags;
 	action.desired_facing.yaw = kept->yaw;
@@ -909,8 +918,9 @@ boolean ce_objects_correct_vehicle(long unit_index, struct ce_correction_motion 
 void ce_objects_summary(char *out, int size)
 {
 	snprintf(out, (size_t)size, "objects %ld made, %ld deleted, %ld refused; our actions as the server relays them: "
-		"%ld, %ld moving, %ld firing, %ld throwing", ce_objects.made, ce_objects.deleted, ce_objects.refused,
-		ce_objects.ours_relayed, ce_objects.ours_moving, ce_objects.ours_firing, ce_objects.ours_throwing);
+		"%ld, %ld moving, %ld firing, %ld throwing; others' %ld (%ld firing), %ld thrown away", ce_objects.made,
+		ce_objects.deleted, ce_objects.refused, ce_objects.ours_relayed, ce_objects.ours_moving, ce_objects.ours_firing,
+		ce_objects.ours_throwing, ce_objects.others_taken, ce_objects.others_firing, ce_objects.actions_dropped);
 }
 
 void ce_objects_update(void)
