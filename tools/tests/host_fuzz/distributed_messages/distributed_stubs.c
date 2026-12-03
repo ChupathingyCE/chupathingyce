@@ -597,8 +597,8 @@ unsigned char stubbs_mode_active(void) { return 0; }
 /* (bans' addresses, kept as a keyed hash: no key here) */
 long platform_translate_path(void);
 long platform_translate_path(void) { return 0; }
-long posix_browser_private_key(void);
-long posix_browser_private_key(void) { return 0; }
+long posix_browser_ban_key(void);
+long posix_browser_ban_key(void) { return 0; }
 long content_sha256_begin(void);
 long content_sha256_begin(void) { return 0; }
 long content_sha256_add(void);

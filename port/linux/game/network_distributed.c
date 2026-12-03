@@ -4954,7 +4954,7 @@ keyed hash; a console's own storage keeps them as they are) */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
 /* (browser_http.h's, posix_browser.c: a key read from the file at path, or
 made there (random) the first time, readable by this user alone) */
-int posix_browser_private_key(const char *path, unsigned char *key, int size);
+int posix_browser_ban_key(const char *path, unsigned char *key, int size);
 /* (the platform's: an Xbox path as this machine's, xbox_files.c) */
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 
@@ -4982,7 +4982,7 @@ static boolean distributed_ban_key(
 		char path[1024];
 
 		platform_translate_path(BAN_ADDRESSES_KEY_FILE, path, sizeof(path));
-		state = posix_browser_private_key(path, cached, BAN_ADDRESS_KEY_SIZE) ? 1 : -1;
+		state = posix_browser_ban_key(path, cached, BAN_ADDRESS_KEY_SIZE) ? 1 : -1;
 		if (state < 0)
 			error(_error_log, "could not read or make %s: bans keep addresses as they are", BAN_ADDRESSES_KEY_FILE);
 	}
