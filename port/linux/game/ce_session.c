@@ -44,7 +44,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/port_config.h"
 #include "../src/posix.h"
 
-#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
@@ -82,6 +81,31 @@ static struct
 } session;
 
 /* ---------- helpers */
+
+/* a dotted IPv4 address into address (network order): TRUE, or FALSE */
+static boolean ipv4_parse(char const *text, struct in_addr *address)
+{
+	unsigned char bytes[4];
+	int index;
+
+	for (index = 0; index < 4; index++)
+	{
+		unsigned long value = 0;
+		int digits = 0;
+
+		while (*text >= '0' && *text <= '9' && digits < 4)
+		{
+			value = value * 10 + (unsigned long)(*text++ - '0');
+			digits++;
+		}
+		if (!digits || value > 255 || (index < 3 ? *text != '.' : *text != 0))
+			return FALSE;
+		bytes[index] = (unsigned char)value;
+		text++;
+	}
+	csmemcpy(&address->s_addr, bytes, sizeof(bytes));
+	return TRUE;
+}
 
 static unsigned int now_milliseconds(void)
 {
@@ -451,7 +475,7 @@ void ce_session_console(char const *arguments)
 		port = strtoul(colon + 1, NULL, 10);
 		host[colon - host] = 0;
 	}
-	if (!host[0] || !inet_aton(host, &address) || !port || port > 65535)
+	if (!host[0] || !ipv4_parse(host, &address) || !port || port > 65535)
 	{
 		terminal_printf(NULL, "ce_connect <address>[:port]: an IPv4 address");
 		return;
