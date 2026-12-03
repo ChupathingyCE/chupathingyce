@@ -731,6 +731,10 @@ static struct
 	pipelines bgfx had made when it was done, to count those made in play */
 	unsigned long enumerate_drawn, enumerate_skipped, enumerate_repeats;
 	unsigned long pipelines_made, pipelines_at_map;
+	/* the last frame that made listed pipelines, and whether their views
+	are to be reset once a frame has not (bg_pipelines_warmed) */
+	unsigned long warm_frame;
+	BOOL warm_reset_pending;
 	unsigned long stat_cached_vertices, stat_streamed_vertices;
 	/* this frame's shader and vertex work (bg_frame_account) */
 	struct
@@ -5154,6 +5158,16 @@ static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int 
 	return buffers[color][depth].handle;
 }
 
+/* the loading screen's listed pipelines are made: their views go back to
+how bgfx starts them (no frame buffer, rect or clear), after the last
+frame that drew into them (bg_present). A view's settings are the frame's,
+whenever they are set, so reset in the frame of the last draws they sent
+those draws to the window, and made pipelines nobody uses */
+static void bg_pipelines_warmed(void)
+{
+	bg.warm_reset_pending = TRUE;
+}
+
 /* a listed pipeline made (d3d8_shader_prep.inl, at a loading screen): one
 draw of the program with the state into a small frame buffer of the
 target's kinds, of a triangle with no area, which makes the pipeline and
@@ -5200,6 +5214,7 @@ static int bg_pipeline_warm(struct bg_shader *vertex, struct bg_shader *fragment
 	bgfx_set_state((state & ~BGFX_STATE_MSAA) | (samples > 1 ? BGFX_STATE_MSAA : 0), 0);
 	bgfx_set_stencil((uint32_t)stencil, (uint32_t)(stencil >> 32));
 	bgfx_submit(view, program, 0, BGFX_DISCARD_ALL);
+	bg.warm_frame = bg.frame;
 	return 1;
 }
 #endif
@@ -5316,15 +5331,14 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		((vertex_shader->uniform_size + 255) & ~255UL) + ((fragment_shader->uniform_size + 255) & ~255UL) : 0;
 	if (bg.uniform_bytes + uniform_bytes > BG_UNIFORM_BUDGET)
 		bg_log_once("more draws than a frame's uniform space holds");
-	if (!immediate && BGFX_HANDLE_IS_VALID(handle))
-		cached = bg_vertex_cache_get(declaration, first, vertex_count, &cached_dynamic);
 #ifdef HALO_SHADER_PREP
 	/* (a map's first frame drawn first through every shader, unseen, is
 	there to make the pipelines: a draw with a program, state and target an
 	earlier draw of the pass had makes none, so it is left out, leaving its
 	room to those that do. b30 has 13,965 such draws, most of them a part's
 	other levels of detail and permutations, and its uniform space ran out
-	after 4,014) */
+	after 4,014. Before the vertex cache, so a range only such a draw has is
+	neither converted nor kept) */
 	if (BGFX_HANDLE_IS_VALID(handle) && render_enumerate_active() &&
 		bg_enumerate_repeat(handle, bg_state(has_depth, &stencil, &back_stencil, &rgba) |
 			(wire ? BGFX_STATE_PT_LINES : bg_topology(type)), stencil, back_stencil))
@@ -5335,6 +5349,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bg.enumerate_repeats++;
 		return;
 	}
+#endif
+	if (!immediate && BGFX_HANDLE_IS_VALID(handle))
+		cached = bg_vertex_cache_get(declaration, first, vertex_count, &cached_dynamic);
+#ifdef HALO_SHADER_PREP
 	/* (and it leaves half of the frame's uniform space and transient
 	buffers to the frame that is shown: past it, its draws are left out) */
 	if (BGFX_HANDLE_IS_VALID(handle) && render_enumerate_active() &&
@@ -7855,6 +7873,16 @@ static void bg_present(void)
 
 		frame_number = bgfx_frame(BGFX_FRAME_NONE);
 		bg_frame_out();
+#ifdef HALO_SHADER_PREP
+		if (bg.warm_reset_pending && bg.warm_frame != bg.frame)
+		{
+			bgfx_view_id_t view;
+
+			for (view = BG_WARM_VIEW; view < BG_WARM_VIEW + 16; view++)
+				bgfx_reset_view(view);
+			bg.warm_reset_pending = FALSE;
+		}
+#endif
 		if (bg.hdr_probe_pending && frame_number >= bg.hdr_probe_ready)
 			bg_hdr_probe_read();
 #ifdef __APPLE__
