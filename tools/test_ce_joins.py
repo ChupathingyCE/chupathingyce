@@ -1000,3 +1000,21 @@ class JoinServer(Server):
                 return True
             time.sleep(0.05)
         return False
+
+
+def test_other_players_places_at_custom_editions_rates():
+    """another player's place goes to a Custom Edition client once a second
+    (a vehicle it drives: twice a second), each with its own 3-bit sequence
+    number, as Custom Edition's own server sends them
+    (remote_player_position_update_rate 30, remote_player_vehicle_update_rate
+    15); its actions still go every tick, and its client moves that player by
+    them in between. A new unit, or one that gets in or out, is told at once"""
+    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    assert "REMOTE_POSITION_TICKS = 30," in source and "REMOTE_VEHICLE_TICKS = 15," in source
+    update = _function(source, "static void update_client")
+    assert "position_due(client, absolute, REMOTE_POSITION_TICKS)" in update
+    assert "position_due(client, absolute, REMOTE_VEHICLE_TICKS)" in update
+    assert "client->position_sequence[absolute], position);" in update
+    assert "client->sequence" not in source
+    told = _function(source, "static void position_told")
+    assert "(client->position_sequence[absolute] + 1) & 7" in told
