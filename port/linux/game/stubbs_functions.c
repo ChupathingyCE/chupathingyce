@@ -27,6 +27,7 @@ and return none, 0 or false.
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "interface/first_person_weapons.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "effects/effects.h"
@@ -777,13 +778,37 @@ boolean tag_index_is_group(long tag_index, long group_tag);
 
 (unit_set_weapon <unit> <object definition>): c50 swaps the weapon of
 Monday's desk (its cannon, then the double barrel), c30 gives Dr. Wye his
-backpack. As in the retail game, the weapon is made and put in the unit's
-hands in place of what it holds (only a weapon tag is made). With none (the cinematics' actors) the
-retail game takes the unit's weapons away; that is not done here yet.
+backpack, and the cinematics empty their actors' hands with none. As in the
+retail game, every weapon the unit has goes first, the one in its hands
+too, and then the new weapon (only a weapon tag is made) is put in its
+hands. (Halo's unit_delete_all_weapons keeps the one in hand, so the
+weapons are deleted here, none of them dropped.)
 
 (effect_new_on_object <effect> <object>): the cinematics' pistol shots and
 b10's match. As in the retail game, the effect starts on the object (no
 marker), at full scale. */
+
+static void stubbs_unit_delete_weapons(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index == NONE)
+			continue;
+		/* (the one in hand put away first, as unit_drop_weapon does) */
+		if (slot == unit->unit.current_weapon_index)
+			first_person_weapon_message_from_unit(unit_index, 13);
+		object_delete(weapon_index);
+		unit->unit.weapon_object_indices[slot] = NONE;
+	}
+	unit->unit.current_weapon_index = NONE;
+	unit->unit.desired_weapon_index = NONE;
+}
 
 static boolean stubbs_function_spawn(
 	char const *name,
@@ -804,17 +829,14 @@ static boolean stubbs_function_spawn(
 		long unit_index = arguments[0];
 		long definition_index = arguments[1];
 
-		if (definition_index == NONE)
+		/* (with none, the weapons go; with a weapon tag, they go and it
+		comes) */
+		if (unit_index != NONE && unit_try_and_get(unit_index) &&
+			(definition_index == NONE || tag_index_is_group(definition_index, WEAPON_DEFINITION_TAG)))
 		{
-			static boolean logged;
-
-			if (!logged)
-			{
-				logged = TRUE;
-				stubbs_mode_log("script function unit_set_weapon with none does nothing yet");
-			}
+			stubbs_unit_delete_weapons(unit_index);
 		}
-		else if (unit_index != NONE && unit_try_and_get(unit_index) &&
+		if (unit_index != NONE && unit_try_and_get(unit_index) && definition_index != NONE &&
 			tag_index_is_group(definition_index, WEAPON_DEFINITION_TAG))
 		{
 			struct object_placement_data placement;
