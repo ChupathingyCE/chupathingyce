@@ -81,6 +81,22 @@ int ce_payload_messages(const unsigned char *payload, int length,
 /* one message as a payload: its length, or 0 */
 int ce_payload_from_message(const unsigned char *message, int message_length, unsigned char *out, int size);
 
+/* a bit stream, least significant bit first (a payload's own) */
+struct ce_bits
+{
+	unsigned char *data;
+	int size;
+	int position;
+};
+
+void ce_bits_begin(struct ce_bits *bits, unsigned char *data, int size);
+/* bits not yet read or written */
+int ce_bits_left(const struct ce_bits *bits);
+/* count bits (0 to 32): 1, else 0 when they run past the end (nothing read
+or written) */
+int ce_bits_read(struct ce_bits *bits, int count, unsigned int *value);
+int ce_bits_write(struct ce_bits *bits, int count, unsigned int value);
+
 /* big-endian 16-bit and little-endian 32-bit numbers */
 unsigned int ce_read_u16(const unsigned char *data);
 void ce_write_u16(unsigned char *data, unsigned int value);

@@ -269,18 +269,23 @@ int ce_open(const unsigned int key[4], const unsigned char *data, int length, un
 
 /* ---------- the bit stream */
 
-struct bits
+void ce_bits_begin(struct ce_bits *bits, unsigned char *data, int size)
 {
-	unsigned char *data;
-	int size;
-	int position;
-};
+	bits->data = data;
+	bits->size = size > 0 ? size : 0;
+	bits->position = 0;
+}
 
-static int read_bits(struct bits *bits, int count, unsigned int *value)
+int ce_bits_left(const struct ce_bits *bits)
+{
+	return bits->size * 8 - bits->position;
+}
+
+int ce_bits_read(struct ce_bits *bits, int count, unsigned int *value)
 {
 	int index;
 
-	if (bits->position + count > bits->size * 8)
+	if (count < 0 || count > 32 || bits->position + count > bits->size * 8)
 		return 0;
 	*value = 0;
 	for (index = 0; index < count; index++, bits->position++)
@@ -288,11 +293,11 @@ static int read_bits(struct bits *bits, int count, unsigned int *value)
 	return 1;
 }
 
-static int write_bits(struct bits *bits, int count, unsigned int value)
+int ce_bits_write(struct ce_bits *bits, int count, unsigned int value)
 {
 	int index;
 
-	if (bits->position + count > bits->size * 8)
+	if (count < 0 || count > 32 || bits->position + count > bits->size * 8)
 		return 0;
 	for (index = 0; index < count; index++, bits->position++)
 	{
@@ -309,25 +314,25 @@ static int write_bits(struct bits *bits, int count, unsigned int value)
 int ce_payload_messages(const unsigned char *payload, int length,
 	void (*visit)(void *context, const unsigned char *message, int message_length), void *context)
 {
-	struct bits bits;
+	struct ce_bits bits;
 	unsigned int total, kind, header;
 	int count = 0;
 
 	bits.data = (unsigned char *)payload;
 	bits.size = length;
 	bits.position = 0;
-	if (!read_bits(&bits, 11, &total) || (int)total != length)
+	if (!ce_bits_read(&bits, 11, &total) || (int)total != length)
 		return -1;
 	while (bits.size * 8 - bits.position >= 17)
 	{
 		unsigned char message[CE_PACKET_SIZE];
 		int size, index;
 
-		read_bits(&bits, 1, &kind);
+		ce_bits_read(&bits, 1, &kind);
 		/* (the other stream runs to the payload's end) */
 		if (kind)
 			break;
-		read_bits(&bits, 16, &header);
+		ce_bits_read(&bits, 16, &header);
 		size = (int)(header >> 4) - 2;
 		if (size < 2 || size > (int)sizeof(message) || bits.position + size * 8 > bits.size * 8)
 			return -1;
@@ -335,7 +340,7 @@ int ce_payload_messages(const unsigned char *payload, int length,
 		{
 			unsigned int byte;
 
-			read_bits(&bits, 8, &byte);
+			ce_bits_read(&bits, 8, &byte);
 			message[index] = (unsigned char)byte;
 		}
 		if (visit)
@@ -347,7 +352,7 @@ int ce_payload_messages(const unsigned char *payload, int length,
 
 int ce_payload_from_message(const unsigned char *message, int message_length, unsigned char *out, int size)
 {
-	struct bits bits;
+	struct ce_bits bits;
 	int total_bits = 11 + 1 + 16 + message_length * 8;
 	int total = (total_bits + 7) / 8;
 	int index;
@@ -358,10 +363,10 @@ int ce_payload_from_message(const unsigned char *message, int message_length, un
 	bits.data = out;
 	bits.size = total;
 	bits.position = 0;
-	write_bits(&bits, 11, (unsigned int)total);
-	write_bits(&bits, 1, 0);
-	write_bits(&bits, 16, CE_MESSAGE_FLAGS | ((unsigned int)(message_length + 2) << 4));
+	ce_bits_write(&bits, 11, (unsigned int)total);
+	ce_bits_write(&bits, 1, 0);
+	ce_bits_write(&bits, 16, CE_MESSAGE_FLAGS | ((unsigned int)(message_length + 2) << 4));
 	for (index = 0; index < message_length; index++)
-		write_bits(&bits, 8, message[index]);
+		ce_bits_write(&bits, 8, message[index]);
 	return total;
 }
