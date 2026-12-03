@@ -243,12 +243,15 @@ static void test_answer_and_request_match_capture(void)
 	CHECK(from_hex(captured, real, sizeof(real)) == 146);
 	memset(&identity, 0, sizeof(identity));
 	memcpy(identity.key, real + 35, 32);
-	CHECK(ce_join_request(&identity, 0x1328905cu, 0x1234abcdu, "pcrhxfj", ours) == 146);
+	CHECK(ce_join_request(&identity, 0, 0x1328905cu, 0x1234abcdu, "pcrhxfj", ours) == 146);
 	/* (all but the digest: the nonce, our number, the layout around them) */
 	CHECK(!memcmp(ours, real, 35 + 40));
 	CHECK(!memcmp(ours + 107, real + 107, 146 - 107));
 	for (index = 35; index < 107; index++)
 		CHECK((ours[index] >= '0' && ours[index] <= '9') || (ours[index] >= 'a' && ours[index] <= 'f'));
+	/* (a second machine names itself: the server refuses one that doesn't) */
+	CHECK(ce_join_request(&identity, 1, 0x1328905cu, 0x1234abcdu, "pcrhxfj", ours) == 146);
+	CHECK(ours[137] == 1 && ours[138] == 0 && ours[136] == 0xff && ours[139] == 0xff);
 }
 
 /* what the reader gave */
