@@ -126,7 +126,7 @@ void rasterizer_set_pixel_shader(
 
 /* ---------- globals */
 
-extern void *global_d3d_device;
+/* (global_d3d_device: render_device_d3d8.h) */
 extern struct pixel_shader_definition pixel_shader;
 
 /* ---------- public code */

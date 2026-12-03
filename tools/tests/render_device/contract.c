@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 2, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 3, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -71,6 +71,9 @@ RD_AT(struct rd_texture_source, height, 20);
 RD_AT(struct rd_texture_source, depth, 24);
 RD_AT(struct rd_texture_source, levels, 28);
 RD_AT(struct rd_texture_source, pitch, 32);
+RD_AT(struct rd_texture_mapping, size, 0);
+RD_AT(struct rd_texture_mapping, row_bytes, 4);
+RD_AT(struct rd_texture_mapping, slice_bytes, 8);
 RD_LAYOUT_SIZE(struct rd_target_description, 28);
 RD_AT(struct rd_target_description, size, 0);
 RD_AT(struct rd_target_description, format, 4);
@@ -275,6 +278,13 @@ RD_VALUE(_rd_texture_pc_multipurpose_bit, 1 << 4);
 RD_VALUE(_rd_texture_pc_meter_bit, 1 << 5);
 RD_VALUE(_rd_texture_format_bc7, 18);
 RD_VALUE(NUMBER_OF_RD_TEXTURE_FORMATS, 19);
+RD_VALUE(_rd_cube_face_positive_x, 0);
+RD_VALUE(_rd_cube_face_negative_x, 1);
+RD_VALUE(_rd_cube_face_positive_y, 2);
+RD_VALUE(_rd_cube_face_negative_y, 3);
+RD_VALUE(_rd_cube_face_positive_z, 4);
+RD_VALUE(_rd_cube_face_negative_z, 5);
+RD_VALUE(NUMBER_OF_RD_CUBE_FACES, 6);
 RD_VALUE(_rd_target_none, 0);
 RD_VALUE(_rd_target_argb8, 1);
 RD_VALUE(_rd_target_rgba16f, 2);
@@ -414,7 +424,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 2);
+RD_VALUE(RD_INTERFACE_MINOR, 3);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
@@ -458,6 +468,7 @@ void rd_contract_calls(void)
 	struct rd_ring_space space;
 	struct rd_vertex_element element = { 0, 0, _rd_vertex_float3, 0, 0, 0 };
 	struct rd_texture_source texture_source = { RD_SIZE(struct rd_texture_source) };
+	struct rd_texture_mapping mapping = { RD_SIZE(struct rd_texture_mapping) };
 	struct rd_target_description target_description = { RD_SIZE(struct rd_target_description), _rd_target_argb8,
 		640, 480, 1, 0, 1 };
 	struct rd_pass_description pass = { RD_SIZE(struct rd_pass_description) };
@@ -492,6 +503,13 @@ void rd_contract_calls(void)
 	texture_source.layout = _rd_texture_swizzled_bit | _rd_texture_little_endian_bit;
 	texture = rd_texture_register(&texture_source);
 	rd_texture_written(texture, RD_PALETTE_LEVEL, 0, 0);
+	(void)mapping;
+#if RD_BACKEND_MINOR >= 3
+	rd_texture_map(texture, _rd_texture_cube, _rd_cube_face_negative_z, 0, &mapping);
+#endif
+#if RD_BACKEND_MINOR >= 3
+	rd_texture_unmap(texture, _rd_texture_cube, _rd_cube_face_negative_z, 0);
+#endif
 	target = rd_target_make(&target_description);
 	(void)rd_target_texture(target);
 	resolve.texture = texture;

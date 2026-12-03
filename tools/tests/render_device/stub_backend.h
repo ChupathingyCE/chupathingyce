@@ -427,4 +427,20 @@ RD_API void rd_set_texture_stage_parts(uint32_t stage, uint32_t parts, const str
 }
 #endif
 
+#if RD_BACKEND_MINOR >= 3
+RD_API int rd_texture_map(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level, struct rd_texture_mapping *mapping)
+{
+	(void)texture; (void)kind; (void)face; (void)level; (void)mapping;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 3
+RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level)
+{
+	(void)texture; (void)kind; (void)face; (void)level;
+	return 0;
+}
+#endif
+
 #endif

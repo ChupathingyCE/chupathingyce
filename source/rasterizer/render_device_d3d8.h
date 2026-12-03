@@ -23,8 +23,14 @@ native backends, with the Direct3D 8 front end turned around onto them,
 come once rasterizer_xbox.c has moved.
 
 A call this backend has no Direct3D 8 form for yet logs an error and does
-nothing (targets, passes, programs, buffers, textures, queries): the files
-that need them move later, with them.
+nothing (targets, passes, programs, buffers, textures where they are,
+queries): the files that need them move later, with them.
+
+A texture is the Direct3D 8 texture the game's files not yet moved bind
+(rasterizer_xbox.c, a bitmap's hardware format): its handle is the value a
+bitmap's hardware format holds, the texture's Xbox address (xbox_pointer
+reads it), and only the textures the backend keeps the texels of (the
+Xbox's managed ones) are made here.
 
 Included before render_device.h, and before anything that includes it.
 */
@@ -32,7 +38,7 @@ Included before render_device.h, and before anything that includes it.
 #ifndef RENDER_DEVICE_H
 
 #define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
-#define RD_BACKEND_MINOR 2
+#define RD_BACKEND_MINOR 3
 #include "rasterizer/render_device.h"
 
 #elif !defined(RENDER_DEVICE_D3D8_H)
@@ -45,10 +51,18 @@ Included before render_device.h, and before anything that includes it.
 #include <string.h>
 #include <xtl.h>
 #include "cseries/errors.h"
+#include "cseries/xbox_address.h"
 
-_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 2, "render_device.h changed: see its history");
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 3, "render_device.h changed: see its history");
+_Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
+	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
+	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
+	"the cube faces are the Xbox's");
 
-extern void *global_d3d_device;
+extern D3DDevice *global_d3d_device;
+
+/* (the game's, in rasterizer_xbox_errors.c: a failed call's line in the log) */
+void rasterizer_error(long error_result, char const *format, ...);
 
 /* frame memory: a ring the size of the largest draw a moved file makes from
 it (a text character, four vertices: 96 bytes on a 64-bit build; it grows
@@ -170,13 +184,65 @@ RD_API rd_layout rd_layout_make(const struct rd_vertex_element *elements, uint32
 	return layout;
 }
 
+/* a texture's handle: the value a bitmap's hardware format holds for it */
+static inline rd_texture rd_d3d8_texture(void *pointer)
+{
+	rd_texture texture;
+
+#ifdef HALO_64BIT
+	texture.id = xbox_address(pointer);
+#else
+	texture.id = (uint32_t)(uintptr_t)pointer;
+#endif
+	return texture;
+}
+
+/* Only a texture the backend keeps the texels of (texels NULL): made in the
+managed pool, with the Halo bitmap format's Direct3D 8 format, as
+rasterizer_bitmap_new made them. A failed call's line goes to the log as it
+did */
 RD_API rd_texture rd_texture_register(const struct rd_texture_source *source)
 {
-	rd_texture none = { 0 };
+	static D3DFORMAT const formats[NUMBER_OF_RD_TEXTURE_FORMATS - 1] =
+	{
+		D3DFMT_A8, D3DFMT_L8, D3DFMT_AL8, D3DFMT_A8L8, D3DFMT_UNKNOWN, D3DFMT_UNKNOWN, D3DFMT_R5G6B5,
+		D3DFMT_UNKNOWN, D3DFMT_A1R5G5B5, D3DFMT_A4R4G4B4, D3DFMT_X8R8G8B8, D3DFMT_A8R8G8B8, D3DFMT_UNKNOWN,
+		D3DFMT_UNKNOWN, D3DFMT_DXT1, D3DFMT_DXT3, D3DFMT_DXT5, D3DFMT_P8,
+	};
+	void *made = NULL;
+	long result;
 
-	(void)source;
-	rd_d3d8_unsupported("rd_texture_register");
-	return none;
+	if (source->texels || source->format >= NUMBER_OF_RD_TEXTURE_FORMATS - 1)
+	{
+		rd_d3d8_unsupported("rd_texture_register (but one it keeps the texels of, in a Halo bitmap format)");
+		return rd_d3d8_texture(NULL);
+	}
+	switch (source->kind)
+	{
+	case _rd_texture_2d:
+		result = IDirect3DDevice8_CreateTexture(global_d3d_device, source->width, source->height, source->levels,
+			0, formats[source->format], D3DPOOL_MANAGED, (IDirect3DTexture8 **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateTexture(global_d3d_device, bitmap->width, bitmap->height, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DTexture8*)bitmap->hardware_format)");
+		break;
+	case _rd_texture_volume:
+		result = IDirect3DDevice8_CreateVolumeTexture(global_d3d_device, source->width, source->height,
+			source->depth, source->levels, 0, formats[source->format], D3DPOOL_MANAGED,
+			(IDirect3DVolumeTexture8 **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateVolumeTexture(global_d3d_device, bitmap->width, bitmap->height, bitmap->depth, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DVolumeTexture8*)bitmap->hardware_format)");
+		break;
+	case _rd_texture_cube:
+		result = IDirect3DDevice8_CreateCubeTexture(global_d3d_device, source->width, source->levels, 0,
+			formats[source->format], D3DPOOL_MANAGED, (IDirect3DCubeTexture8 **)&made);
+		if (result < 0)
+			rasterizer_error(result, "IDirect3DDevice8_CreateCubeTexture(global_d3d_device, bitmap->width, bitmap->mipmap_count+1, 0, rasterizer_bitmap_format_table[bitmap->format], D3DPOOL_MANAGED, &(IDirect3DCubeTexture8*)bitmap->hardware_format)");
+		break;
+	default:
+		rd_d3d8_unsupported("rd_texture_register (a texture kind)");
+		return rd_d3d8_texture(NULL);
+	}
+	return rd_d3d8_texture(result < 0 ? NULL : made);
 }
 
 RD_API void rd_texture_written(rd_texture texture, uint32_t level, uint32_t first_row, uint32_t last_row)
@@ -187,8 +253,66 @@ RD_API void rd_texture_written(rd_texture texture, uint32_t level, uint32_t firs
 
 RD_API void rd_texture_free(rd_texture texture)
 {
-	(void)texture;
-	rd_d3d8_unsupported("rd_texture_free");
+	IDirect3DBaseTexture8_Release((IDirect3DBaseTexture8 *)xbox_pointer(texture.id));
+}
+
+/* A level locked and unlocked as rasterizer_bitmap_changed did: the whole
+level, D3DLOCK_NOOVERWRITE */
+RD_API int rd_texture_map(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level,
+	struct rd_texture_mapping *mapping)
+{
+	D3DLOCKED_RECT rectangle;
+	D3DLOCKED_BOX box;
+	long result;
+
+	switch (kind)
+	{
+	case _rd_texture_2d:
+		result = IDirect3DTexture8_LockRect((IDirect3DTexture8 *)xbox_pointer(texture.id), level, &rectangle, NULL,
+			D3DLOCK_NOOVERWRITE);
+		break;
+	case _rd_texture_cube:
+		result = IDirect3DCubeTexture8_LockRect((IDirect3DCubeTexture8 *)xbox_pointer(texture.id),
+			(D3DCUBEMAP_FACES)face, level, &rectangle, NULL, D3DLOCK_NOOVERWRITE);
+		break;
+	case _rd_texture_volume:
+		result = IDirect3DVolumeTexture8_LockBox((IDirect3DVolumeTexture8 *)xbox_pointer(texture.id), level, &box,
+			NULL, D3DLOCK_NOOVERWRITE);
+		if (result >= 0)
+		{
+			mapping->row_bytes = box.RowPitch;
+			mapping->slice_bytes = box.SlicePitch;
+			mapping->texels = box.pBits;
+		}
+		return result >= 0;
+	default:
+		rd_d3d8_unsupported("rd_texture_map (a texture kind)");
+		return 0;
+	}
+	if (result >= 0)
+	{
+		mapping->row_bytes = rectangle.Pitch;
+		mapping->slice_bytes = 0;
+		mapping->texels = rectangle.pBits;
+	}
+	return result >= 0;
+}
+
+RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level)
+{
+	switch (kind)
+	{
+	case _rd_texture_2d:
+		return IDirect3DTexture8_UnlockRect((IDirect3DTexture8 *)xbox_pointer(texture.id), level) >= 0;
+	case _rd_texture_cube:
+		return IDirect3DCubeTexture8_UnlockRect((IDirect3DCubeTexture8 *)xbox_pointer(texture.id),
+			(D3DCUBEMAP_FACES)face, level) >= 0;
+	case _rd_texture_volume:
+		return IDirect3DVolumeTexture8_UnlockBox((IDirect3DVolumeTexture8 *)xbox_pointer(texture.id), level) >= 0;
+	default:
+		rd_d3d8_unsupported("rd_texture_unmap (a texture kind)");
+		return 0;
+	}
 }
 
 RD_API rd_target rd_target_make(const struct rd_target_description *description)
