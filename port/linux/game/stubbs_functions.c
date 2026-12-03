@@ -27,6 +27,8 @@ and return none, 0 or false.
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "effects/effects.h"
+#include "items/weapons.h"
 #include "models/model_definitions.h"
 #include "objects/object_types.h"
 #include "game/game.h"
@@ -633,6 +635,68 @@ static boolean stubbs_function_object_flags(
 	return TRUE;
 }
 
+/* ---------- the scripts' weapons and effects
+
+(unit_set_weapon <unit> <object definition>): c50 swaps the weapon of
+Monday's desk (its cannon, then the double barrel), c30 gives Dr. Wye his
+backpack. As in the retail game, the weapon is made and put in the unit's
+hands in place of what it holds. With none (the cinematics' actors) the
+retail game takes the unit's weapons away; that is not done here yet.
+
+(effect_new_on_object <effect> <object>): the cinematics' pistol shots and
+b10's match. As in the retail game, the effect starts on the object (no
+marker), at full scale. */
+
+static boolean stubbs_function_spawn(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	boolean set_weapon = !_stricmp(name, "unit_set_weapon");
+
+	if (!set_weapon && _stricmp(name, "effect_new_on_object"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	if (set_weapon)
+	{
+		long unit_index = arguments[0];
+		long definition_index = arguments[1];
+
+		if (definition_index == NONE)
+		{
+			static boolean logged;
+
+			if (!logged)
+			{
+				logged = TRUE;
+				stubbs_mode_log("script function unit_set_weapon with none does nothing yet");
+			}
+		}
+		else if (unit_index != NONE && unit_try_and_get(unit_index))
+		{
+			struct object_placement_data placement;
+			long weapon_index;
+
+			object_placement_data_new(&placement, definition_index, unit_index);
+			weapon_index = object_new(&placement);
+			if (weapon_index != NONE &&
+				(object_get(weapon_index)->object.type != _object_type_weapon ||
+				!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_replace)))
+			{
+				object_delete(weapon_index);
+			}
+		}
+	}
+	else if (arguments[0] != NONE && arguments[1] != NONE && object_try_and_get(arguments[1]))
+		effect_new_from_object(arguments[0], NONE, arguments[1], NONE, 1.f, 1.f, NULL, NULL);
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -835,6 +899,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_action_test(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_query(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_spawn(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{
