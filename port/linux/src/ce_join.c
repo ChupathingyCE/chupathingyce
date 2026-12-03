@@ -124,7 +124,7 @@ static void put_wide(unsigned char *out, const char *text, int most)
 	}
 }
 
-int ce_join_request(const struct ce_join_identity *identity, unsigned int answer, unsigned int nonce,
+int ce_join_request(const struct ce_join_identity *identity, int machine, unsigned int answer, unsigned int nonce,
 	const char challenge[7], unsigned char out[146])
 {
 	unsigned char mixed[33 + 8 + 7];
@@ -152,8 +152,12 @@ int ce_join_request(const struct ce_join_identity *identity, unsigned int answer
 		put_hex(field + 40 + index * 8, ce_crc32(mixed, 48));
 	}
 	out[108] = 1;
+	/* (the player: name, color and icon (none), the machine the server gave
+	us (its challenge's byte 13: the server refuses a join that names
+	another one, as "game full"), controller 0, team and list slot none) */
 	put_wide(out + 109, identity->name, 12);
 	memset(out + 133, 0xff, 4);
+	out[137] = (unsigned char)machine;
 	out[139] = 0xff;
 	out[140] = 0xff;
 	write_u32_be(out + 141, answer);
@@ -223,7 +227,8 @@ static void send_join(struct ce_join *join, const unsigned char *message, int le
 		end(join, CE_JOIN_NO_MAP);
 		return;
 	}
-	ce_join_request(&join->identity, ce_join_answer(checksum, challenge), ce_random(&join->random), challenge, request);
+	ce_join_request(&join->identity, join->machine, ce_join_answer(checksum, challenge), ce_random(&join->random),
+		challenge, request);
 	memset(precached, 0, sizeof(precached));
 	precached[0] = CE_MESSAGE_VERSION;
 	memcpy(precached + 1, join->map, (size_t)map_length);

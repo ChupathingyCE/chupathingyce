@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
 
 static struct ce_correction correction;
+static unsigned char state[CE_CORRECTION_STATE_SIZE + 8];
 
 static void delta(void *context, const struct ce_delta *read)
 {
@@ -57,8 +58,26 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	int id;
 
 	ce_correction_reset(&correction);
+	/* (each record's state of a size the input picks, from a little below
+	nothing to a little past the most: kept whole when 1 to the most, else
+	none) */
 	for (id = 0; id < 8; id++)
-		ce_correction_sent(&correction, id, 1, NULL, NULL, 0);
+	{
+		const struct ce_correction_record *record;
+		int state_size = 0, kept;
+
+		if (at + 2 <= size)
+		{
+			state_size = (int)((data[at] << 8 | data[at + 1]) % (CE_CORRECTION_STATE_SIZE + 17)) - 8;
+			at += 2;
+		}
+		memset(state, id + 1, sizeof(state));
+		ce_correction_sent(&correction, id, 1, NULL, state, state_size);
+		kept = state_size > 0 && state_size <= CE_CORRECTION_STATE_SIZE ? state_size : 0;
+		record = &correction.records[correction.count - 1];
+		if (record->state_size != kept || (kept && memcmp(record->state, state, (size_t)kept)))
+			__builtin_trap();
+	}
 	memset(&visitor, 0, sizeof(visitor));
 	visitor.delta = delta;
 	while (at < size)
