@@ -123,6 +123,9 @@ static struct
 	long action_number[CE_PLAYERS];
 	/* statistics, for the log */
 	long made, refused, deleted;
+	/* our own actions as the server relays them back (it has them from our
+	updates): all, those moving, those firing */
+	long ours_relayed, ours_moving, ours_firing;
 } ce_objects;
 
 void platform_log(char const *format, ...);
@@ -661,8 +664,19 @@ static void remote_action(long player_index, const struct ce_delta *delta)
 		return;
 	player = *value;
 	kept = &ce_objects.action[player];
-	if (ce_remote_action_read(delta, kept) < 0 || ours((int)player))
+	if (ce_remote_action_read(delta, kept) < 0)
 		return;
+	/* (ours, as the server has it from our updates: counted, for the log;
+	our unit is our own input's) */
+	if (ours((int)player))
+	{
+		ce_objects.ours_relayed++;
+		if (kept->primary_trigger || (kept->control_flags & FLAG(_unit_control_weapon_primary_trigger_bit)))
+			ce_objects.ours_firing++;
+		if (fabsf(kept->forward) > 0.5f || fabsf(kept->left) > 0.5f)
+			ce_objects.ours_moving++;
+		return;
+	}
 	csmemset(&action, 0, sizeof(action));
 	action.control_flags = kept->control_flags;
 	action.desired_facing.yaw = kept->yaw;
@@ -894,8 +908,9 @@ boolean ce_objects_correct_vehicle(long unit_index, struct ce_correction_motion 
 
 void ce_objects_summary(char *out, int size)
 {
-	snprintf(out, (size_t)size, "objects %ld made, %ld deleted, %ld refused", ce_objects.made, ce_objects.deleted,
-		ce_objects.refused);
+	snprintf(out, (size_t)size, "objects %ld made, %ld deleted, %ld refused; our actions as the server relays them: "
+		"%ld, %ld moving, %ld firing", ce_objects.made, ce_objects.deleted, ce_objects.refused, ce_objects.ours_relayed,
+		ce_objects.ours_moving, ce_objects.ours_firing);
 }
 
 void ce_objects_update(void)

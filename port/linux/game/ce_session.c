@@ -887,7 +887,7 @@ void ce_session_update(void)
 		}
 		if (session.summary_time)
 		{
-			char objects[128];
+			char objects[256];
 
 			ce_objects_summary(objects, (int)sizeof(objects));
 			platform_log("%s; %s; input %ld sent, %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
