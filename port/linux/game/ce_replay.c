@@ -166,16 +166,16 @@ static void control(long unit_index, struct ce_input_action const *action)
 	real_euler_angles2d facing;
 
 	csmemset(&control_data, 0, sizeof(control_data));
-	facing.yaw = isfinite(action->yaw) ? action->yaw : 0.f;
-	facing.pitch = isfinite(action->pitch) ? action->pitch : 0.f;
+	facing.yaw = __builtin_isfinite(action->yaw) ? action->yaw : 0.f;
+	facing.pitch = __builtin_isfinite(action->pitch) ? action->pitch : 0.f;
 	if (unit->unit.player_index != NONE)
 		player_aiming_vector_from_facing(unit->unit.player_index, &control_data.aiming_vector, &facing);
 	else
 		vector3d_from_euler_angles2d(&control_data.aiming_vector, &facing);
 	control_data.control_flags = (word)action->control_flags;
 	control_data.facing_vector = control_data.looking_vector = control_data.aiming_vector;
-	control_data.throttle.i = isfinite(action->forward) ? PIN(action->forward, -1.f, 1.f) : 0.f;
-	control_data.throttle.j = isfinite(action->left) ? PIN(action->left, -1.f, 1.f) : 0.f;
+	control_data.throttle.i = __builtin_isfinite(action->forward) ? PIN(action->forward, -1.f, 1.f) : 0.f;
+	control_data.throttle.j = __builtin_isfinite(action->left) ? PIN(action->left, -1.f, 1.f) : 0.f;
 	control_data.throttle.k = 0.f;
 	control_data.primary_trigger = action->primary_trigger ? 1.f : 0.f;
 	control_data.animation_state = _unit_animation_state_in_combat;
