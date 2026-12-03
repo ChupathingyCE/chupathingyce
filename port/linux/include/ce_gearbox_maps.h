@@ -42,8 +42,9 @@ enum ce_look
 
 /* ---------- prototypes */
 
-#ifndef HALO_CUSTOM_EDITION
-/* (no Custom Edition maps: none relies on anything) */
+#if !defined(HALO_CUSTOM_EDITION) || defined(HALO_CONSOLE_NO_CE_GEARBOX_MAPS)
+/* (no Custom Edition maps, or no list of them, HALO_CONSOLE_NO_CE_GEARBOX_MAPS
+(halo_console_features.h): none relies on anything) */
 #define ce_gearbox_maps_clear() ((void)0)
 #define ce_gearbox_maps_select(map_name, cache_version, tags_checksum) ((void)0)
 #define ce_gearbox_map_relies_on(look) ((void)(look), FALSE)

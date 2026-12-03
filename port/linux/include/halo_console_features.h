@@ -452,6 +452,18 @@ HALO_CONSOLE_XBOX_MAP_SIZES
 	is b40's 74): 39 KB less. A map past either limit loses only what is
 	past it: the lens flares past it (said once in debug.txt), or those
 	vehicles' respawn
+HALO_CONSOLE_POINT_LEAF_CELLS
+	how many particles, and how many contrail points, have a cell in the
+	collision caches' point-leaf cache (source/physics/point_leaf_cache.h,
+	HALO_CONSOLE_COLLISION_CACHES): the original Xbox's 256 of each, 16 KB
+	of statics, not its whole pools' 1,024 (64 KB). A particle or contrail
+	point past them walks the BSP each time, as it would with no cache
+HALO_CONSOLE_NO_CE_GEARBOX_MAPS
+	no list of the Custom Edition maps made against Halo PC's look
+	(port/linux/game/ce_gearbox_maps.c, about 10 KB of tables): the
+	original Xbox, where every Custom Edition map gets the default look.
+	The file stays in the build and compiles to nothing, so the build's
+	source list needs no change
 HALO_CONSOLE_NO_HALOMD_MAPS
 	a console that plays Custom Edition maps but not HaloMD's, named in
 	the message a HaloMD map gets ("the Xbox"): the menus' map list leaves
@@ -635,6 +647,8 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_POINT_LEAF_CELLS 256
+#define HALO_CONSOLE_NO_CE_GEARBOX_MAPS 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
 #endif
