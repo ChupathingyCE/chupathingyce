@@ -36,6 +36,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/local_players.h"
 #include "game/players.h"
 #include "interface/terminal.h"
+#include "interface/player_ui.h"
+#include "saved games/player_profile.h"
+#include "saved games/saved_game_files.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_game_manager.h"
 #include "../src/ce_join.h"
@@ -46,6 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <netinet/in.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <time.h>
@@ -172,6 +176,34 @@ static boolean identity_key(char key[33])
 			return TRUE;
 	}
 	return FALSE;
+}
+
+/* our name in the server's game: the profile player one last used (as
+direct_join.c picks it), printable ASCII; HALO_CE_NAME for a test run */
+static void our_name(char *out, int size)
+{
+	struct player_profile profile;
+	long profile_index = player_ui_get_player1_last_used_profile_index();
+	char const *test_name = getenv("HALO_CE_NAME");
+	int index;
+
+	snprintf(out, (size_t)size, "%s", "Player");
+	if (test_name && test_name[0])
+	{
+		snprintf(out, (size_t)size, "%s", test_name);
+		printable(out);
+		return;
+	}
+	if (profile_index == NONE || !TEST_FLAG(profile_index, _saved_game_file_index_valid_bit) ||
+		!player_profile_get(profile_index, &profile))
+	{
+		return;
+	}
+	for (index = 0; index < size - 1 && index < (int)NUMBEROF(profile.player_name) && profile.player_name[index]; index++)
+		out[index] = (char)(profile.player_name[index] < 0x80 ? profile.player_name[index] : '?');
+	if (index)
+		out[index] = 0;
+	printable(out);
 }
 
 /* ---------- the join's callbacks */
@@ -496,11 +528,7 @@ void ce_session_console(char const *arguments)
 
 		csmemcpy(&session.server.sin_port, order, sizeof(order));
 	}
-	{
-		char const *name = getenv("HALO_CE_NAME");
-
-		snprintf(session.identity.name, sizeof(session.identity.name), "%s", name && name[0] ? name : "Chupathingy");
-	}
+	our_name(session.identity.name, sizeof(session.identity.name));
 	if (!identity_key(session.identity.key))
 	{
 		terminal_printf(NULL, "ce_connect: couldn't make this install's number");
