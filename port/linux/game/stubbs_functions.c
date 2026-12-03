@@ -27,6 +27,7 @@ and return none, 0 or false.
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "units/bipeds.h"
 #include "models/model_definitions.h"
 #include "objects/object_types.h"
 #include "game/game.h"
@@ -633,6 +634,112 @@ static boolean stubbs_function_object_flags(
 	return TRUE;
 }
 
+/* ---------- the scripts' pushes
+
+(apply_impulse <volume> <cutscene flag> <speed> <rate> <damage>): the
+levels run it every tick where something should carry what stands in a
+volume: a40's air vents blow the hand up into the duct and along it, a60's
+escalators carry the people on them. As in the retail game, every biped and
+vehicle in the volume (with no parent) is pushed toward moving at <speed>
+world units a tick the way the flag faces: its velocity gains the difference
+times <rate>. A biped also takes the damage effect (the tubes' lift: no
+damage, a tint and a sound); a vehicle is set spinning a little, at random,
+as a thrown object is. The retail game keeps a living biped's push apart
+from its own velocity and lets it slip; here the push is added to its
+velocity and it slips. */
+
+static void stubbs_apply_impulse(
+	short volume,
+	short flag_index,
+	real speed,
+	real rate,
+	long damage_definition_index)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct scenario_cutscene_flag const *flag;
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real_vector3d target;
+	real cosine_pitch;
+
+	if (!scenario || volume == NONE || !VALID_INDEX(flag_index, scenario->cutscene_flags.count) ||
+		!valid_real(speed) || !valid_real(rate))
+	{
+		return;
+	}
+	flag = TAG_BLOCK_GET_ELEMENT(&scenario->cutscene_flags, flag_index, struct scenario_cutscene_flag);
+	cosine_pitch = cosine(flag->facing.pitch);
+	target.i = cosine(flag->facing.yaw) * cosine_pitch * speed;
+	target.j = sine(flag->facing.yaw) * cosine_pitch * speed;
+	target.k = sine(flag->facing.pitch) * speed;
+	object_iterator_new(&iterator, FLAG(_object_type_biped) | FLAG(_object_type_vehicle), 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		real_vector3d push;
+
+		if (object->object.parent_object_index != NONE ||
+			!scenario_trigger_volume_test_object(volume, iterator.index))
+		{
+			continue;
+		}
+		subtract_vectors3d(&target, &object->object.translational_velocity, &push);
+		scale_vector3d(&push, rate, &push);
+		add_vectors3d(&object->object.translational_velocity, &push, &object->object.translational_velocity);
+		SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+		if (object->object.type == _object_type_biped)
+		{
+			struct biped_datum *biped = biped_get(iterator.index);
+
+			/* (a living one slips along; a dead or special one is thrown,
+			as Halo's biped_accelerate throws one) */
+			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+				TEST_FLAG(unit_definition_get(object->definition_index)->unit.flags, _unit_is_special_bit))
+			{
+				SET_FLAG(biped->biped.flags, _biped_airborne_bit, TRUE);
+			}
+			SET_FLAG(biped->biped.flags, _biped_slipping_bit, TRUE);
+			if (damage_definition_index != NONE)
+			{
+				struct damage_data damage;
+
+				damage_data_new(&damage, damage_definition_index);
+				damage.origin = object->object.bounding_sphere_center;
+				damage.epicenter = object->object.bounding_sphere_center;
+				object_cause_damage(&damage, iterator.index, NONE, NONE, NONE, NULL);
+			}
+		}
+		else
+		{
+			real_vector3d spin;
+
+			random_direction3d(&spin);
+			scale_vector3d(&spin, magnitude3d(&push) * real_random() * (_pi / 2), &spin);
+			add_vectors3d(&object->object.angular_velocity, &spin, &object->object.angular_velocity);
+		}
+	}
+}
+
+static boolean stubbs_function_push(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	real speed, rate;
+
+	if (_stricmp(name, "apply_impulse"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	memcpy(&speed, &arguments[2], sizeof(speed));
+	memcpy(&rate, &arguments[3], sizeof(rate));
+	stubbs_apply_impulse((short)arguments[0], (short)arguments[1], speed, rate, arguments[4]);
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -835,6 +942,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_action_test(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_query(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_push(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{
