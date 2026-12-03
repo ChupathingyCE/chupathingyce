@@ -43,6 +43,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "tools/tests/render_device/calltrace"
 BACKEND = "source/rasterizer/render_device_d3d8.h"
+# (the backend's one copy of its state and its replay)
+BACKEND_SOURCE = "source/rasterizer/render_device_d3d8.c"
 # (the C library the stand-ins use: never stubbed)
 LIBRARY = {"memset", "memcpy", "memmove", "exit", "printf", "vprintf", "fflush", "mmap", "pow",
            "__stack_chk_fail", "__stack_chk_guard", "__stack_chk_fail_local", "trace", "trace_map", "trace_pow",
@@ -84,7 +86,7 @@ MUTATIONS = [
      "\tif (result == D3DERR_TESTINCOMPLETE)\n\t\treturn 0;\n", "", "an incomplete visibility test read as known"),
     ("rasterizer_xbox_widgets", BACKEND,
      "\tif (value[2] == 0.0f && value[3] == 1.0f)", "\tif (0)", "a pair written as four values"),
-    ("rasterizer_xbox_motion_sensor", BACKEND,
+    ("rasterizer_xbox_motion_sensor", BACKEND_SOURCE,
      "rd_d3d8.layout_first[rd_d3d8.layout_count] = (uint8_t)rd_d3d8.element_count;",
      "rd_d3d8.layout_first[rd_d3d8.layout_count] = 0;", "a layout's elements read from the first layout's"),
     ("rasterizer_xbox_motion_sensor", "source/rasterizer/xbox/rasterizer_xbox_motion_sensor.c",
@@ -182,10 +184,10 @@ def build_and_run(tree, name, version, source, work, common, include=None):
     return text
 
 
-def common_objects(tree, name, work, include=None):
+def common_objects(tree, name, work, include=None, backend_source=None):
     common = []
     for part, source in (("d3d8_log", HERE / "d3d8_log.c"), ("game_log", HERE / "game_log.c"),
-                         ("render_device_d3d8", ROOT / "source/rasterizer/render_device_d3d8.c"),
+                         ("render_device_d3d8", backend_source or ROOT / BACKEND_SOURCE),
                          ("driver", HERE / "drivers" / f"{name}.c")):
         tree.compile(source, work / f"{part}.o", work, include)
         common.append(work / f"{part}.o")
@@ -251,6 +253,11 @@ def self_test(tree):
             common = common_objects(tree, name, mutant, include=mutant)
             after = build_and_run(tree, name, "mutant", ROOT / f"source/rasterizer/xbox/{name}.c", mutant, common,
                                   include=mutant)
+        elif path == BACKEND_SOURCE:
+            source = mutant / Path(path).name
+            source.write_text(text.replace(old, new))
+            common = common_objects(tree, name, mutant, backend_source=source)
+            after = build_and_run(tree, name, "mutant", ROOT / f"source/rasterizer/xbox/{name}.c", mutant, common)
         else:
             source = mutant / Path(path).name
             source.write_text(text.replace(old, new))
