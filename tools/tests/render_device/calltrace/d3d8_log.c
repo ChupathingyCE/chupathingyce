@@ -89,8 +89,8 @@ static int d3d8_log_lock_fails(void)
 
 /* ---------- resources */
 
-int __stdcall D3DDevice_CreateTexture(unsigned int width, unsigned int height, unsigned int levels,
-	unsigned int usage, D3DFORMAT format, unsigned int pool, D3DTexture **texture)
+long __stdcall D3DDevice_CreateTexture(unsigned int width, unsigned int height, unsigned int levels,
+	unsigned long usage, D3DFORMAT format, unsigned long pool, D3DTexture **texture)
 {
 	*texture = d3d8_log_resource(0);
 	trace("CreateTexture %u %u %u %u %d %u -> %ld op %d\n", width, height, levels, usage, format, pool,
@@ -98,8 +98,8 @@ int __stdcall D3DDevice_CreateTexture(unsigned int width, unsigned int height, u
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
-int __stdcall D3DDevice_CreateVolumeTexture(unsigned int width, unsigned int height, unsigned int depth,
-	unsigned int levels, unsigned int usage, D3DFORMAT format, unsigned int pool, D3DVolumeTexture **texture)
+long __stdcall D3DDevice_CreateVolumeTexture(unsigned int width, unsigned int height, unsigned int depth,
+	unsigned int levels, unsigned long usage, D3DFORMAT format, unsigned long pool, D3DVolumeTexture **texture)
 {
 	*texture = d3d8_log_resource(0);
 	trace("CreateVolumeTexture %u %u %u %u %u %d %u -> %ld op %d\n", width, height, depth, levels, usage, format, pool,
@@ -107,8 +107,8 @@ int __stdcall D3DDevice_CreateVolumeTexture(unsigned int width, unsigned int hei
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
-int __stdcall D3DDevice_CreateCubeTexture(unsigned int edge, unsigned int levels, unsigned int usage,
-	D3DFORMAT format, unsigned int pool, D3DCubeTexture **texture)
+long __stdcall D3DDevice_CreateCubeTexture(unsigned int edge, unsigned int levels, unsigned long usage,
+	D3DFORMAT format, unsigned long pool, D3DCubeTexture **texture)
 {
 	*texture = d3d8_log_resource(0);
 	trace("CreateCubeTexture %u %u %u %d %u -> %ld op %d\n", edge, levels, usage, format, pool, d3d8_log_place(*texture),
@@ -116,8 +116,8 @@ int __stdcall D3DDevice_CreateCubeTexture(unsigned int edge, unsigned int levels
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
-int __stdcall D3DDevice_CreateVertexBuffer(unsigned int length, unsigned int usage, unsigned int fvf,
-	unsigned int pool, D3DVertexBuffer **buffer)
+long __stdcall D3DDevice_CreateVertexBuffer(unsigned int length, unsigned long usage, unsigned long fvf,
+	unsigned long pool, D3DVertexBuffer **buffer)
 {
 	*buffer = d3d8_log_resource(length);
 	trace("CreateVertexBuffer %u %u %u %u -> %ld op %d\n", length, usage, fvf, pool, d3d8_log_place(*buffer),
@@ -125,8 +125,8 @@ int __stdcall D3DDevice_CreateVertexBuffer(unsigned int length, unsigned int usa
 	return d3d8_log_fail_create ? -1 : 0;
 }
 
-int __stdcall D3DDevice_CreateIndexBuffer(unsigned int length, unsigned int usage, D3DFORMAT format,
-	unsigned int pool, D3DIndexBuffer **buffer)
+long __stdcall D3DDevice_CreateIndexBuffer(unsigned int length, unsigned long usage, D3DFORMAT format,
+	unsigned long pool, D3DIndexBuffer **buffer)
 {
 	*buffer = d3d8_log_resource(length);
 	trace("CreateIndexBuffer %u %u %d %u -> %ld op %d\n", length, usage, format, pool, d3d8_log_place(*buffer),
@@ -186,7 +186,7 @@ HRESULT d3d8_calltrace_unlock(char const *call, void const *resource, UINT face,
 	return d3d8_log_unlock_count++ == d3d8_log_fail_unlock_at ? E_FAIL : S_OK;
 }
 
-unsigned int __stdcall D3DResource_Release(D3DResource *resource)
+unsigned long __stdcall D3DResource_Release(D3DResource *resource)
 {
 	trace("Release %ld\n", d3d8_log_place(resource));
 	return 0;
@@ -194,7 +194,7 @@ unsigned int __stdcall D3DResource_Release(D3DResource *resource)
 
 /* ---------- state */
 
-#define D3D8_LOG_STATE(name) void __stdcall name(unsigned int value) { trace(#name " %u\n", value); }
+#define D3D8_LOG_STATE(name) void __stdcall name(unsigned long value) { trace(#name " %u\n", (unsigned)value); }
 
 D3D8_LOG_STATE(D3DDevice_SetRenderState_BackFillMode)
 D3D8_LOG_STATE(D3DDevice_SetRenderState_CullMode)
@@ -225,27 +225,28 @@ D3D8_LOG_STATE(D3DDevice_SetRenderState_YuvEnable)
 D3D8_LOG_STATE(D3DDevice_SetRenderState_ZBias)
 D3D8_LOG_STATE(D3DDevice_SetRenderState_ZEnable)
 
-void __fastcall D3DDevice_SetRenderState_Simple(unsigned int method, unsigned int value)
+void __fastcall D3DDevice_SetRenderState_Simple(unsigned long method, unsigned long value)
 {
-	trace("SetRenderState_Simple %u %u\n", method, value);
+	trace("SetRenderState_Simple %u %u\n", (unsigned)method, (unsigned)value);
 }
 
-void __fastcall D3DDevice_SetRenderState_Deferred(D3DRENDERSTATETYPE state, unsigned int value)
+void __fastcall D3DDevice_SetRenderState_Deferred(D3DRENDERSTATETYPE state, unsigned long value)
 {
-	trace("SetRenderState_Deferred %d %u\n", state, value);
+	trace("SetRenderState_Deferred %d %u\n", state, (unsigned)value);
 }
 
-void __fastcall D3DDevice_SetTextureState_Deferred(unsigned int stage, D3DTEXTURESTAGESTATETYPE type, unsigned int value)
+void __fastcall D3DDevice_SetTextureState_Deferred(unsigned long stage, D3DTEXTURESTAGESTATETYPE type,
+	unsigned long value)
 {
-	trace("SetTextureState_Deferred %u %d %u\n", stage, type, value);
+	trace("SetTextureState_Deferred %u %d %u\n", (unsigned)stage, type, (unsigned)value);
 }
 
-void __stdcall D3DDevice_SetVertexShaderConstant(int first, const void *data, unsigned int count)
+void __stdcall D3DDevice_SetVertexShaderConstant(int first, const void *data, unsigned long count)
 {
 	const float *values = data;
 	unsigned int index;
 
-	trace("SetVertexShaderConstant %d %u", first, count);
+	trace("SetVertexShaderConstant %d %u", first, (unsigned)count);
 	for (index = 0; index < count * 4; index++)
 		trace(" %a", (double)values[index]);
 	trace("\n");

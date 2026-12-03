@@ -52,7 +52,7 @@ void *csmemcpy(void *destination, void const *source, unsigned long size)
 	return destination;
 }
 
-void *csmemset(void *destination, int value, unsigned long size)
+void *csmemset(void *destination, long value, unsigned long size)
 {
 	unsigned char *to = destination;
 
