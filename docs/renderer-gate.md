@@ -176,6 +176,15 @@ picture) or `different`. What to expect:
   on b30, where the moved sky draws get slightly different vertex constants.
   Then the picture decides.
 
+On bgfx a second line each frame has the `rd_` hash: the same draws as the
+renderer interface (`source/rasterizer/render_device.h`) has them, taken in
+the backend. Each draw is lowered to its pipeline key and pixel variant and
+the values its draw record holds, then hashed with its constants, its
+textures' bytes and the vertex bytes and indices it reads. Programs are
+named by their shaders and buffers by their bytes, never by handles or
+addresses. `tools/draw_hash.py` compares it with the others where both runs
+have it. A calling file moved onto the interface must leave it as it was.
+
 `debug.draw_hash_trace` logs every draw of one tick's frame with its parts'
 hashes: two runs' traces show which draws differ and in which part.
 
