@@ -14,13 +14,9 @@ The list (ce_gearbox_maps.inc, written by tools/ce_gearbox_maps.py from
 Chimera's map_hacks_config.json) and how a map is found on it are ported
 from Chimera (fix/map_hacks/map_hacks.cpp), Copyright SnowyMouse; the list
 by Aerocatia and Cambidd. GPL-3.0-only.
-
-Not on a console that leaves the list out (HALO_CONSOLE_NO_CE_GEARBOX_MAPS,
-the original Xbox): its Custom Edition maps all get the default look, and
-this file compiles to nothing.
 */
 
-#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE_NO_CE_GEARBOX_MAPS)
+#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE_NO_CE_GEARBOX_MAPS) /* (halo_console_features.h) */
 
 #include "cseries.h"
 #include "errors.h"
