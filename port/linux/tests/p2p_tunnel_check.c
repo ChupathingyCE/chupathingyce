@@ -165,6 +165,30 @@ static void check_pings_to_unanswered_addresses(void)
 	p2p_peer_offered(joiner2, secret, others, 2, 0);
 	peer = find_peer(joiner2);
 	check(peer && peer->candidate_count == 2, "a machine behind the same public address is reached inside it too");
+
+	/* (one that knows no public address of its own gives only its home
+	address: it is reached there, as two machines on one network whose
+	router does not loop back need) */
+	{
+		static const unsigned char joiner3[P2P_IDENTIFIER_SIZE] = { 0x41, 0x42, 0x43 };
+		struct p2p_candidate home = { 0, 0x4444 };
+		struct p2p_candidate late = { 0, 0x5555 };
+
+		home.address = inside;
+		memset(secret, 0x79, sizeof(secret));
+		p2p_peer_offered(joiner3, secret, &home, 1, 0);
+		peer = find_peer(joiner3);
+		check(peer && peer->candidate_count == 1 && peer->candidates[0].address == inside,
+			"a machine with no public address is reached at its home address");
+		/* (an address that comes late gets the fast rounds again) */
+		if (peer)
+		{
+			peer->punch_rounds = MAXIMUM_PUNCH_ROUNDS;
+			late.address = 0x0D6433C6;
+			p2p_peer_reoffered(joiner3, secret, &late, 1);
+			check(peer->punch_rounds == 0, "a new address starts the rounds of pings again");
+		}
+	}
 }
 
 int main(void)

@@ -1052,13 +1052,22 @@ static int own_public_address(unsigned long address);
 static int public_address_known(void);
 
 /* whether a peer that gave these addresses (and those it gave before) is
-behind this machine's public address, or no public address is known
-here: then the addresses inside its network are worth reaching */
+behind this machine's public address, or knows no public address of its
+own (it gave none outside a network, as p2p_local_candidates does then),
+or no public address is known here: then the addresses inside its network
+are worth reaching */
 static int peer_on_this_network(const struct peer *peer, const struct p2p_candidate *candidates, int count)
 {
+	int outside = 0;
 	int index;
 
 	if (!public_address_known())
+		return 1;
+	for (index = 0; index < count; index++)
+		outside |= candidate_usable(&candidates[index]) && !address_inside(candidates[index].address);
+	for (index = 0; index < peer->candidate_count; index++)
+		outside |= !address_inside(peer->candidates[index].address);
+	if (!outside)
 		return 1;
 	for (index = 0; index < count; index++)
 	{
@@ -1100,6 +1109,9 @@ static void add_candidates(struct peer *peer, const struct p2p_candidate *candid
 			peer->candidates[peer->candidate_count++] = candidates[index];
 		else
 			peer->candidates[P2P_MAXIMUM_CANDIDATES - 1] = candidates[index];
+		/* (a new address, a late UPnP one say, gets the fast rounds too) */
+		peer->punch_rounds = 0;
+		peer->sent_time = 0;
 	}
 }
 
