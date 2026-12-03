@@ -1297,3 +1297,18 @@ void game_engine_king_network_state_byte_swap(
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, hill_point_count, hill_timer, sizeof(long));
 }
 #endif
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* port: a Custom Edition server's King of the Hill scores (port/linux/
+game/ce_game.c): ticks, by team (a free-for-all's player its own), count
+of them */
+void game_engine_king_set_scores(
+	long const *scores,
+	long count)
+{
+	long index;
+
+	for (index = 0; index < count && index < (long)NUMBEROF(king_globals.score); index++)
+		king_globals.score[index] = scores[index];
+}
+#endif

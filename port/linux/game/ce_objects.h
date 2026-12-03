@@ -34,6 +34,11 @@ void ce_objects_update(void);
 long ce_objects_object(int number);
 /* our player for the server's player number (NONE: none) */
 long ce_objects_player(int number);
+/* our player at a roster slot (0 to 15; NONE: none) */
+long ce_objects_slot_player(int slot);
+/* a weapon's magazine's rounds as the server has them (held to what the
+weapon's magazine holds) */
+void ce_objects_weapon_rounds(long weapon_index, int magazine, int total, boolean have_loaded, int loaded);
 /* the server's word on the vehicle our unit drives (local player vehicle
 update, 36): its motion taken, glided to as other objects' are. TRUE when
 our unit drives that vehicle */

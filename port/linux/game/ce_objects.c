@@ -286,6 +286,29 @@ long ce_objects_player(int number)
 	return NONE;
 }
 
+static void weapon_rounds(long weapon_index, int magazine, int total, boolean have_loaded, int loaded);
+
+long ce_objects_slot_player(int slot)
+{
+	struct data_iterator iterator;
+
+	if (!ce_objects.up || slot < 0 || slot >= CE_PLAYERS || !player_data)
+		return NONE;
+	data_iterator_new(&iterator, player_data);
+	while (data_iterator_next(&iterator))
+	{
+		if (DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) == slot)
+			return iterator.datum_index;
+	}
+	return NONE;
+}
+
+void ce_objects_weapon_rounds(long weapon_index, int magazine, int total, boolean have_loaded, int loaded)
+{
+	if (ce_objects.up && magazine >= 0 && total >= 0 && loaded >= 0)
+		weapon_rounds(weapon_index, magazine, total, have_loaded, loaded);
+}
+
 long ce_objects_object(int number)
 {
 	return number > 0 && number < CE_OBJECTS && ce_objects.up ? ce_objects.object[number] : NONE;
@@ -955,6 +978,21 @@ void ce_objects_summary(char *out, int size)
 
 void ce_objects_update(void)
 {
+}
+
+long ce_objects_slot_player(int slot)
+{
+	(void)slot;
+	return NONE;
+}
+
+void ce_objects_weapon_rounds(long weapon_index, int magazine, int total, boolean have_loaded, int loaded)
+{
+	(void)weapon_index;
+	(void)magazine;
+	(void)total;
+	(void)have_loaded;
+	(void)loaded;
 }
 
 long ce_objects_object(int number)
