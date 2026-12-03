@@ -108,6 +108,9 @@ int ce_transport_next_event(struct ce_event *event);
 when the join is gone (refused for waiting too long, or the client left) */
 int ce_transport_accept(int peer, const unsigned char *payload, int length);
 void ce_transport_refuse(int peer, int reason);
+/* a join answered "the game is ending, hold up" (Custom Edition's own
+server's answer while its game's end shows) and the connection closed */
+void ce_transport_hold_up(int peer);
 /* 1 while a join waits for the game's answer */
 int ce_transport_awaiting(int peer);
 /* a payload to a client in the game: 1 when sent */

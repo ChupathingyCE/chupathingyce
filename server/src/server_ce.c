@@ -1222,10 +1222,15 @@ static boolean join(
 		error(_error_silent, "ce: a Custom Edition player was turned away: too many players from their address");
 		return TRUE;
 	}
-	/* (between games: it waits for the next game to start; in an empty
-	server's lobby its player is added there, so a game starts for it) */
+	/* (between games: "the game is ending, hold up" at once, as Custom
+	Edition's own server answers a join while its game's end shows; in an
+	empty server's lobby its player is added there, so a game starts for it) */
 	if (status.state != _dedicated_state_in_game && status.state != _dedicated_state_lobby)
-		return FALSE;
+	{
+		ce_transport_hold_up(event->peer);
+		error(_error_silent, "ce: a Custom Edition player's join between games: told to hold up");
+		return TRUE;
+	}
 	/* (a map its client doesn't have: Custom Edition players play Custom
 	Edition maps only) */
 	if (!map_playable(status.map))

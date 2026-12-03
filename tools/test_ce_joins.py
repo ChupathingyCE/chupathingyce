@@ -654,6 +654,23 @@ def test_joins_held_to_host_limits():
     assert "if (game->player_count >= 16 && server_ce_players_present())" in manager
 
 
+def test_join_between_games_holds_up():
+    """a Custom Edition join while a game's end shows (or the next map
+    loads) is answered at once, as Custom Edition's own server answers it:
+    "the game is ending, hold up" (message 7, four zero bytes; our capture of
+    its server: 010000000007), and the connection closed. A client back for
+    the next game (told to reconnect) and a join to an empty server's lobby
+    are not: they wait for their game, as before"""
+    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    join = _function(source, "static boolean join")
+    between = join[join.index("status.state != _dedicated_state_in_game && status.state != _dedicated_state_lobby"):]
+    assert between.index("ce_transport_hold_up(event->peer);") < between.index("return TRUE;")
+    assert join.index("CE_PHASE_RECONNECTING") < join.index("ce_transport_hold_up(event->peer);")
+    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    assert "MESSAGE_GAME_IS_ENDING_HOLDUP = 7," in transport
+    assert "{ MESSAGE_VERSION, 0, 0, 0, 0, MESSAGE_GAME_IS_ENDING_HOLDUP }" in transport
+
+
 def test_lone_player_starts_a_team_game():
     """a Custom Edition player alone in an empty team game's lobby gets a
     game: its client gives up on a join in about 15 seconds, so the lobby

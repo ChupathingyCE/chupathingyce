@@ -70,6 +70,9 @@ enum
 
 	MESSAGE_NEW_CLIENT_CHALLENGE = 4,
 	MESSAGE_MACHINE_REJECTED = 6,
+	/* "the game is ending: hold up", Custom Edition's own server's answer
+	to a join while its game's end shows */
+	MESSAGE_GAME_IS_ENDING_HOLDUP = 7,
 	MESSAGE_JOIN_GAME_REQUEST = 14,
 	MESSAGE_MAP_IS_PRECACHED = 21,
 	MESSAGE_VERSION = 1,
@@ -796,6 +799,18 @@ static void refuse(struct peer *peer, int reason, unsigned int now)
 	peer->refused_time = now;
 }
 
+/* a join answered "the game is ending, hold up" (its data four zero bytes,
+as Custom Edition's own server sends it), the connection closed once that
+is acknowledged, as a refusal's */
+static void hold_up(struct peer *peer, unsigned int now)
+{
+	static const unsigned char message[] = { MESSAGE_VERSION, 0, 0, 0, 0, MESSAGE_GAME_IS_ENDING_HOLDUP };
+
+	send_message(peer, message, (int)sizeof(message), now);
+	peer->state = PEER_REFUSED;
+	peer->refused_time = now;
+}
+
 static void message_received(void *context, const unsigned char *message, int length)
 {
 	struct peer *peer = context;
@@ -1288,6 +1303,20 @@ void ce_transport_refuse(int peer, int reason)
 	{
 		refused->awaiting = 0;
 		refuse(refused, reason, transport.now);
+	}
+	pthread_mutex_unlock(&transport_mutex);
+}
+
+void ce_transport_hold_up(int peer)
+{
+	struct peer *held;
+
+	pthread_mutex_lock(&transport_mutex);
+	held = game_peer(peer);
+	if (held && held->awaiting)
+	{
+		held->awaiting = 0;
+		hold_up(held, transport.now);
 	}
 	pthread_mutex_unlock(&transport_mutex);
 }
