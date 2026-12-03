@@ -160,6 +160,13 @@ void lua_log_error(lua_State *state, char const *where);
 /* a line in the console (and debug.txt), white unless given a color */
 void lua_console_line(real_argb_color const *color, char const *text);
 
+/* the Xbox path (d:\...) of relative in the script's own data folder for
+Chimera's file functions, data\<script type>\<script's name without its
+.lua>\ under its root (lua_filesystem.cpp's), the folder made if it is not
+there; "" or "." is the folder itself. FALSE for a path that would leave
+it (an absolute path, a drive, any "..") */
+boolean lua_script_data_path(lua_State *state, char const *relative, char *path, size_t size);
+
 /* TRUE while a script's execute_script compiles and runs its expression:
 the functions only it may name are found then (lua_scripting_hs_function_find) */
 extern boolean lua_execute_script_running;
@@ -174,6 +181,8 @@ void lua_chimera_api_register(lua_State *state);
 /* the variables that change (map, local_player_index, server_type,
 gametype), refreshed before map load and each pretick */
 void lua_chimera_api_refresh(lua_State *state);
+/* a map was loaded: map_is_protected is found anew for it */
+void lua_chimera_api_map_changed(void);
 /* runs a script's chunk: the API's version check; FALSE (logged) when it
 failed */
 boolean lua_chimera_api_run(struct lua_script *script, char const *chunk, unsigned int size);
@@ -191,6 +200,13 @@ them at each tick and each frame) */
 void lua_chimera_api_timers(void);
 /* the loaded scripts (lua_scripting.c) */
 extern struct lua_script lua_scripts[LUA_MAXIMUM_SCRIPTS];
+
+/* ---------- lua_chimera_text.c */
+
+/* draw_text: the script's text, drawn this frame */
+int lua_chimera_draw_text(lua_State *state);
+/* the frame's texts dropped (a frame's start, a map's end) */
+void lua_chimera_text_clear(void);
 extern int lua_script_count;
 
 #endif

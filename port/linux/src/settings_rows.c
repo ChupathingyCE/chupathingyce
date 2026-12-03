@@ -59,9 +59,6 @@ enum
 	_kind_steam_link,
 	/* a folder: shown, changed in config.toml ("" the data folder's own) */
 	_kind_folder,
-	/* a page of rows of its own (page_action opens it): its value what they
-	are set to (the Guide's MODERN LIGHTING) */
-	_kind_page,
 };
 
 enum
@@ -726,22 +723,11 @@ int settings_row_unavailable(const struct settings_row *row)
 
 int settings_row_arrows(const struct settings_row *row)
 {
-	/* (STEAM ACCOUNT, WORKSHOP FOLDER and a page open something: no values to step through) */
-	return row->kind != _kind_steam_link && row->kind != _kind_folder && row->kind != _kind_page;
+	/* (STEAM ACCOUNT and WORKSHOP FOLDER open something: no values to step through) */
+	return row->kind != _kind_steam_link && row->kind != _kind_folder;
 }
 
 static void (*folder_action)(void);
-static void (*page_action)(void);
-
-void settings_rows_set_page_action(void (*action)(void))
-{
-	page_action = action;
-}
-
-int settings_row_is_page(const struct settings_row *row)
-{
-	return row->kind == _kind_page;
-}
 
 void settings_rows_set_folder_action(void (*action)(void))
 {
@@ -801,14 +787,6 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "%s", folder && folder[0] ? folder : "DATA FOLDER");
 		return;
 	}
-#ifdef HALO_PORT_MODERN_LIGHTING
-	/* (MODERN LIGHTING: what its page has on, OFF when nothing) */
-	if (row->kind == _kind_page)
-	{
-		halo_ml_settings_summary(text, size);
-		return;
-	}
-#endif
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (bgfx draws: UNAVAILABLE, settings_row_note says why; the setting
 	keeps its value for OpenGL) */
@@ -882,12 +860,6 @@ void settings_row_change(const struct settings_row *row, int step)
 			folder_action();
 		return;
 	}
-	if (row->kind == _kind_page)
-	{
-		if (page_action)
-			page_action();
-		return;
-	}
 	if (row->kind == _kind_preset)
 	{
 		/* (Default and Potato: from Custom, a step goes to one of them) */
@@ -930,7 +902,7 @@ void settings_row_change(const struct settings_row *row, int step)
 
 void settings_row_reset(const struct settings_row *row)
 {
-	if (row->kind == _kind_steam_link || row->kind == _kind_page)
+	if (row->kind == _kind_steam_link)
 		return;
 	if (row->kind == _kind_preset)
 		preset_set(_preset_default);
