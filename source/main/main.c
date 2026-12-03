@@ -1880,14 +1880,21 @@ Halo PC maps stay as they were; a multiplayer map played alone has none. */
 boolean main_current_map_is_campaign(
 	void)
 {
-	struct scenario *scenario;
-
 	if (main_get_current_solo_level() != NONE)
 		return TRUE;
-	if (stubbs_mode_active() || !opensauce_map_active())
-		return FALSE;
-	scenario = global_scenario_try_and_get();
-	return scenario && scenario->type == _scenario_type_solo;
+#ifdef HALO_CUSTOM_EDITION
+	{
+		struct scenario *scenario;
+
+		if (stubbs_mode_active() || !opensauce_map_active())
+			return FALSE;
+		scenario = global_scenario_try_and_get();
+		return scenario && scenario->type == _scenario_type_solo;
+	}
+#else
+	/* (OpenSauce maps are Custom Edition maps: a build without them has none) */
+	return FALSE;
+#endif
 }
 
 char const *main_get_solo_level_name(
