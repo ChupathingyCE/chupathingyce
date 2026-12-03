@@ -59,7 +59,7 @@ static void roster_check(const struct ce_settings_clean *before, const struct ce
 			__builtin_trap();
 		if (kind == CE_ROSTER_LEFT ? !was->present : !now->present)
 			__builtin_trap();
-		if (was->present && now->present && was->machine == now->machine)
+		if (was->present && now->present && was->machine == now->machine && !strcmp(was->name, now->name))
 			__builtin_trap();
 	}
 }

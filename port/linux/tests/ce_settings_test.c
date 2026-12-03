@@ -162,12 +162,33 @@ static void test_roster(void)
 	/* (and gone again) */
 	count = ce_settings_roster_changes(&after, &before, changes);
 	CHECK(count == 1 && changes[0].slot == 1 && changes[0].change == CE_ROSTER_LEFT);
-	/* (a name or team changed on the same machine: the same player) */
+	/* (a team or color changed: the same player) */
 	before = after;
 	settings.players[1].team = 1;
-	strcpy(settings.players[1].name, "Renamed");
+	settings.players[1].color = 5;
 	CHECK(ce_settings_clean(&settings, "bloodgulch", &after) == CE_SETTINGS_OK);
 	CHECK(ce_settings_roster_changes(&before, &after, changes) == 0);
+	/* (another name on the same machine: a newcomer given the machine
+	number of one who left, in one update) */
+	strcpy(settings.players[1].name, "Newcomer");
+	CHECK(ce_settings_clean(&settings, "bloodgulch", &after) == CE_SETTINGS_OK);
+	count = ce_settings_roster_changes(&before, &after, changes);
+	CHECK(count == 2 && changes[0].change == CE_ROSTER_LEFT && changes[1].change == CE_ROSTER_JOINED &&
+		changes[0].slot == 1 && changes[1].slot == 1);
+	before = after;
+	/* (the count is how many, not the last slot: a gap at slot 0, two
+	players after it, counted 2) */
+	{
+		struct ce_game_settings gap = settings;
+		struct ce_settings_clean read;
+
+		memset(&gap.players[0], 0, sizeof(gap.players[0]));
+		seat(&gap, 3, 7);
+		gap.player_count = 2;
+		CHECK(ce_settings_clean(&gap, "bloodgulch", &read) == CE_SETTINGS_OK);
+		CHECK(!read.players[0].present && read.players[1].present && !read.players[2].present &&
+			read.players[3].present && read.player_count == 4);
+	}
 	/* (slot 1 another machine's now, slot 2 new: the leaver first) */
 	seat(&settings, 1, 5);
 	seat(&settings, 2, 6);

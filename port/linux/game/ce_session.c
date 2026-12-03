@@ -698,6 +698,23 @@ static void on_event(void *context, int event, const struct ce_join *join)
 	case CE_JOIN_EVENT_SETTINGS:
 		platform_log("ce session: settings: \"%s\", %s, %s, %d players", join->settings.name, join->settings.map,
 			join->settings.variant_name, join->settings.player_count);
+		{
+			/* (the roster's slots as sent: slot, machine and list index) */
+			char line[256];
+			int length = snprintf(line, sizeof(line), "ce session: roster:"), index;
+
+			for (index = 0; index < CE_GAME_PLAYERS && length > 0 && length < (int)sizeof(line) - 24; index++)
+			{
+				struct ce_network_player const *slot = &join->settings.players[index];
+
+				if (slot->name[0] || (slot->machine >= 0 && slot->machine < 16))
+				{
+					length += snprintf(line + length, sizeof(line) - (size_t)length, " %d:m%d/l%d%s", index, slot->machine,
+						slot->list_index, slot->name[0] ? "" : "(no name)");
+				}
+			}
+			platform_log("%s", line);
+		}
 		/* (in the game: who joined or left since) */
 		roster_follow();
 		break;
