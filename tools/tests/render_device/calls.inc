@@ -21,6 +21,7 @@
 	rd_pixel_program pixel_program;
 	uint16_t rectangle[4] = { 0, 0, 640, 480 }, at[2] = { 0, 0 };
 	uint32_t offset, samples, microseconds, pixels[4];
+	void *mapped = NULL;
 	float vector[4] = { 0 };
 
 	rd_capabilities_get(&capabilities);
@@ -36,6 +37,9 @@
 	(void)rd_frame_alloc(16, &offset);
 	buffer = rd_buffer_make(_rd_buffer_ring, _rd_buffer_vertices, 64, NULL);
 	rd_buffer_update(buffer, 0, 0, NULL);
+	(void)mapped;
+	rd_buffer_map(buffer, _rd_buffer_vertices, 0, 16, &mapped);
+	rd_buffer_unmap(buffer, _rd_buffer_vertices);
 	(void)rd_ring_write(buffer, 16, &space);
 	(void)rd_layout_make(&element, 1);
 	texture_source.format = 14;

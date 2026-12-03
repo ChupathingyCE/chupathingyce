@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 4, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 5, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -427,7 +427,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 4);
+RD_VALUE(RD_INTERFACE_MINOR, 5);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);
@@ -485,6 +485,7 @@ void rd_contract_calls(void)
 	rd_pixel_program pixel_program;
 	uint16_t rectangle[4] = { 0, 0, 640, 480 }, at[2] = { 0, 0 };
 	uint32_t offset, samples, microseconds, pixels[4];
+	void *mapped = NULL;
 	float vector[4] = { 0 };
 
 	rd_capabilities_get(&capabilities);
@@ -500,6 +501,13 @@ void rd_contract_calls(void)
 	(void)rd_frame_alloc(16, &offset);
 	buffer = rd_buffer_make(_rd_buffer_ring, _rd_buffer_vertices, 64, NULL);
 	rd_buffer_update(buffer, 0, 0, NULL);
+	(void)mapped;
+#if RD_BACKEND_MINOR >= 5
+	rd_buffer_map(buffer, _rd_buffer_vertices, 0, 16, &mapped);
+#endif
+#if RD_BACKEND_MINOR >= 5
+	rd_buffer_unmap(buffer, _rd_buffer_vertices);
+#endif
 	(void)rd_ring_write(buffer, 16, &space);
 	(void)rd_layout_make(&element, 1);
 	texture_source.format = 14;

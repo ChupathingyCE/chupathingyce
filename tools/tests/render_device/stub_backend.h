@@ -450,4 +450,20 @@ RD_API void rd_set_alpha_test_parts(uint32_t parts, int enabled, uint32_t compar
 }
 #endif
 
+#if RD_BACKEND_MINOR >= 5
+RD_API int rd_buffer_map(rd_buffer buffer, uint32_t use, uint32_t offset, uint32_t bytes, void **data)
+{
+	(void)buffer; (void)use; (void)offset; (void)bytes; (void)data;
+	return 0;
+}
+#endif
+
+#if RD_BACKEND_MINOR >= 5
+RD_API int rd_buffer_unmap(rd_buffer buffer, uint32_t use)
+{
+	(void)buffer; (void)use;
+	return 0;
+}
+#endif
+
 #endif
