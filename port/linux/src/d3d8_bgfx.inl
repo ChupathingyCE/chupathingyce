@@ -674,7 +674,9 @@ static struct
 	uint16_t hdr_probe_pixels[2][BG_HDR_PROBE_SIZE * BG_HDR_PROBE_SIZE * 4];
 	uint32_t hdr_probe_ready;
 	BOOL hdr_probe_pending;
-	int hdr_probes_black, hdr_probe_frames;
+	int hdr_probes_black;
+	/* (when the next check is due, in seconds: bg_hdr_probe_due) */
+	double hdr_probe_next;
 	BOOL hdr_probe_done, tone_map_refused, wide_msaa_refused;
 	/* the check's steps after a black 3D view (bg_hdr_probe_read): HDR's
 	back buffer drawn without multisampling, then HDR off, for the start */
@@ -2656,6 +2658,10 @@ static void bg_warm(void)
 		bg_jobs.warm_pending = FALSE;
 		pthread_mutex_unlock(&bg_jobs.lock);
 		bg_map_seen = TRUE;
+		/* (the HDR check's count starts again: one map's dark end and the
+		next one's start are not added up) */
+		bg.hdr_probes_black = 0;
+		bg.hdr_probe_next = 0.0;
 		/* (the last map's textures, if no texture was asked for since: #2028) */
 		bg_texture_cache_trim();
 		/* (the last map's pipelines and vertex buffers: its name is still
@@ -6582,11 +6588,37 @@ drew it): the view is then drawn without multisampling while HDR is on
 (bg_screen_samples), and checked BG_HDR_STEP_TRIES more times; still black,
 HDR is off for the rest of the start. The log says which step drew it, so
 that a player sees the world either way and the next log says what was at
-fault. Every BG_HDR_PROBE_FRAMES tone-mapped frames, never on the main
-menu (its view's middle is space, black by itself) */
-#define BG_HDR_PROBE_FRAMES 120
+fault. A check counts toward that only when the view is black outright
+(its brightest channel at most BG_HDR_PROBE_BLACK), not merely dark. One
+every BG_HDR_PROBE_SECONDS, whatever the frame rate; never on the main
+menu (its view's middle is space, black by itself), in a cinematic or
+while the screen fades (both black on purpose), and the count starts again
+on each map */
+#define BG_HDR_PROBE_SECONDS 2.0
+#define BG_HDR_PROBE_BLACK 0.001f
 #define BG_HDR_PROBE_TRIES 10
 #define BG_HDR_STEP_TRIES 3
+
+/* the engine's own (port/linux/game has its headers; d3d8_gl.c does not):
+a cinematic playing, the scripts' screen fade and the game's time */
+unsigned char cinematic_in_progress(void);
+void player_effect_port_screen_fade_get(void *color, short *ticks, unsigned char *fading_out, long *start_time);
+long game_time_get(void);
+
+/* whether the view is dark on purpose now: a cinematic, or a screen fade
+under way or faded out (mcc_campaign.c's test of it) */
+static BOOL bg_hdr_probe_dark_on_purpose(void)
+{
+	float color[3];
+	short ticks;
+	unsigned char fading_out;
+	long start;
+
+	if (cinematic_in_progress())
+		return TRUE;
+	player_effect_port_screen_fade_get(color, &ticks, &fading_out, &start);
+	return ticks >= 0 && (fading_out || game_time_get() - start <= ticks);
+}
 
 /* whether the map drawn now is the main menu's (ui) */
 static BOOL bg_hdr_probe_menu(void)
@@ -6605,8 +6637,13 @@ static BOOL bg_hdr_probe_due(const unsigned short rect[4])
 {
 	int index;
 
+	double now = stats_seconds();
+
 	if (bg.hdr_probe_done || bg.hdr_probe_pending || !bg_map_seen || bg_hdr_probe_menu() ||
-		rect[2] < BG_HDR_PROBE_SIZE || rect[3] < BG_HDR_PROBE_SIZE || ++bg.hdr_probe_frames % BG_HDR_PROBE_FRAMES != 0)
+		rect[2] < BG_HDR_PROBE_SIZE || rect[3] < BG_HDR_PROBE_SIZE || now < bg.hdr_probe_next)
+		return FALSE;
+	bg.hdr_probe_next = now + BG_HDR_PROBE_SECONDS;
+	if (bg_hdr_probe_dark_on_purpose())
 		return FALSE;
 	for (index = 0; index < 2; index++)
 	{
@@ -6713,10 +6750,12 @@ static void bg_hdr_probe_read(void)
 			bg.tone_map_refused = TRUE;
 		return;
 	}
+	/* (dark but not black: neither a picture nor a count) */
+	if (before_brightest > BG_HDR_PROBE_BLACK)
+		return;
 	if (++bg.hdr_probes_black < (bg.hdr_black_step ? BG_HDR_STEP_TRIES : BG_HDR_PROBE_TRIES))
 		return;
 	bg.hdr_probes_black = 0;
-	bg.hdr_probe_frames = 0;
 	if (!bg.hdr_black_step++)
 	{
 		int samples = bg_screen_samples();
