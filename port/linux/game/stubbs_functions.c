@@ -924,7 +924,11 @@ the objects it can see. As in the retail game the list is in the game state,
 so a saved game and a revert bring it back as it was; a new map or a reset
 starts it empty. An object gone drops out, and a full list takes no more.
 The list is allocated only in Stubbs mode (which a process keeps from its
-start), so Halo's game state is laid out as before. */
+start), so Halo's game state is laid out as before.
+The retail game's list holds 4 entries of 8 bytes, and an add doesn't skip
+one already in it. Ours holds 32 on purpose (no Xbox limits on desktop): a
+cutscene that adds more than 4 keeps them all here. As in the retail game
+an add is not checked against the list. */
 
 enum
 {
