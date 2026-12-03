@@ -16,7 +16,7 @@ runs:
       run: |
         python3 -m pytest -q -n auto -rs --durations=10 \
           tools/test_console_gates.py tools/test_linux_port.py tools/test_server_control.py \
-          tools/test_delta_docs.py tools/test_host_fuzz.py
+          tools/test_delta_docs.py tools/test_host_fuzz.py tools/test_ce_client.py
     # (the settings' table and config.toml handling, for every kind of
     # build; a script, not a pytest module: tools/test_port_config.py)
     - shell: bash
