@@ -74,8 +74,12 @@ long breakable_surface_port_break(void);
 long breakable_surface_port_break(void) { return 0; }
 long build_message_header(void);
 long build_message_header(void) { return 0; }
+void ce_replay_check_tick(void);
+void ce_replay_check_tick(void) { }
 long ce_session_active(void);
 long ce_session_active(void) { return 0; }
+void ce_session_tick(void);
+void ce_session_tick(void) { }
 long chat_bridge_message(void);
 long chat_bridge_message(void) { return 0; }
 long chat_host_console_notice(void);

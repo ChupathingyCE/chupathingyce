@@ -63,6 +63,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/port_config.h"
 #include "../src/posix.h"
 
+#include <math.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,6 +129,13 @@ static struct
 	/* counts, for the log: updates sent, replays run, their ticks, and
 	corrections not run (by why) */
 	long updates_sent, replays_run, replay_ticks, replays_refused[CE_REPLAY_NONE + 1], vehicle_corrections;
+	/* where the server first had our player, and the farthest it has had
+	it from there since (it moves us from our input alone); and the server's
+	word on our weapons' rounds, the first few */
+	float first_position[3];
+	boolean have_first_position;
+	float farthest;
+	int weapon_words;
 } session;
 
 /* ---------- helpers */
@@ -604,7 +612,45 @@ static void on_delta(void *context, const struct ce_delta *delta)
 		if (ce_correction_update(&session.correction, delta, &taken) == CE_CORRECTION_REPLAY)
 			session.replay_due = TRUE;
 		if (taken >= 0)
+		{
+			float distance = 0.f;
+			int axis;
+
 			ce_input_taken(&session.input, taken);
+			if (!session.have_first_position)
+			{
+				csmemcpy(session.first_position, session.correction.position, sizeof(session.first_position));
+				session.have_first_position = TRUE;
+			}
+			for (axis = 0; axis < 3; axis++)
+			{
+				float part = session.correction.position[axis] - session.first_position[axis];
+
+				distance += part * part;
+			}
+			distance = (float)sqrt(distance);
+			if (distance > session.farthest)
+				session.farthest = distance;
+		}
+		break;
+	}
+	case 3:
+	{
+		/* (the server's word on a weapon of ours: its rounds, in the log a
+		few times, so a test run shows the server saw us fire) */
+		long weapon_index = (value = ce_delta_value(delta, 0, &count)) && count == 1 ?
+			ce_objects_object((int)*value) : NONE;
+		long unit_index = our_unit();
+
+		if (weapon_index != NONE && unit_index != NONE && session.weapon_words < 12 &&
+			object_get(weapon_index)->object.parent_object_index == unit_index &&
+			(value = ce_delta_value(delta, 6, &count)) && count == 1)
+		{
+			session.weapon_words++;
+			platform_log("ce session: the server has our weapon at %u rounds", *value);
+		}
+		if (session.game_up)
+			ce_objects_delta(delta);
 		break;
 	}
 	case 54:
@@ -802,11 +848,11 @@ void ce_session_update(void)
 
 			ce_objects_summary(objects, (int)sizeof(objects));
 			platform_log("%s; %s; input %ld sent, %d untaken; corrections %d taken, %d not used, %ld run (%ld ticks), "
-				"%ld vehicle, not run %ld/%ld/%ld", line, objects, session.updates_sent,
-				ce_input_untaken(&session.input), session.correction.replays, session.correction.ignored,
-				session.replays_run, session.replay_ticks, session.vehicle_corrections,
+				"%ld vehicle, not run %ld/%ld/%ld; the server moved us %.1f at most", line, objects,
+				session.updates_sent, ce_input_untaken(&session.input), session.correction.replays,
+				session.correction.ignored, session.replays_run, session.replay_ticks, session.vehicle_corrections,
 				session.replays_refused[CE_REPLAY_NOT_ON_FOOT], session.replays_refused[CE_REPLAY_NO_STATE],
-				session.replays_refused[CE_REPLAY_TOO_LONG]);
+				session.replays_refused[CE_REPLAY_TOO_LONG], session.farthest);
 		}
 		session.summary_time = now ? now : 1;
 		session.payloads = session.deltas = 0;
@@ -829,6 +875,7 @@ void ce_session_tick(void)
 	{
 		ce_correction_reset(&session.correction);
 		session.state_unit_index = unit_index;
+		session.have_first_position = FALSE;
 		session.have_next_state = unit_index != NONE && ce_replay_snapshot(unit_index, &session.next_state);
 	}
 	/* (this tick's action: the newest counts) */
