@@ -1524,8 +1524,8 @@ short pc_menu_button_key_cap_left(
 	short y0,
 	short x1,
 	short y1);
-/* port: whether that key cap is one of the smaller ones, the pause menus'
-and the questions' (port/linux/game/menu_tags.c) */
+/* port: whether that key cap is the smaller one, a panel's prompt's (the
+pause menu's, a question's) */
 boolean pc_menu_button_key_cap_small(
 	long bitmap_tag_index);
 #endif
@@ -2302,7 +2302,8 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 			}
 			xbox_map_search.search[index] = 0;
 			ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
-			if (!ui_map_list_count())
+			/* (a co-op game's list: its levels) */
+			if (!(ui_map_list_coop_only_shown() ? ui_map_list_count_with_campaign() : ui_map_list_count()))
 			{
 				snprintf(xbox_map_search.search, sizeof(xbox_map_search.search), "%s", before);
 				ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
@@ -2637,9 +2638,10 @@ boolean ui_widgets_take_input(
 	return ui_widgets_active() || virtual_keyboard_active() || ui_widget_screens_of_code_active();
 }
 
-#ifdef HALO_GUIDE
+#if defined(HALO_GUIDE) || defined(HALO_ANDROID)
 /* port: the game paused (or let go) as a menu that pauses it does, for the
-Guide over a game on this machine alone (port/linux/game/guide.c) */
+Guide over a game on this machine alone (port/linux/game/guide.c) and the
+Android touch controls' Options (port/linux/game/touch_game.c) */
 void ui_widgets_port_pause_game(
 	boolean pause)
 {
@@ -9331,6 +9333,56 @@ static short ui_widget_port_key_cap_overflow(
 	return overflow;
 }
 
+/* port: how far right the pieces of a line of small key caps (a panel's
+prompts: the pause menu's "BKSP =CANCEL  ENTER =SELECT") move back when its
+first key cap starts left of the group the line is in: the caps moved it
+left past the panel's border (#2276). Half as far as the cap reaches past
+the group, so that the line's extra width is shared by both of its ends
+(all of it to the right ran into the panel's other border). The line is the
+one from y0 to y1 among parent's children; 0 when its first piece is not a
+small key cap, or parent has no width of its own */
+static short ui_widget_port_key_cap_inset(
+	struct widget_instance *parent,
+	short y0,
+	short y1)
+{
+	struct ui_widget_definition *parent_definition = ui_widget_definition_get(parent->definition_tag_index);
+	struct ui_widget_definition *first_definition = NULL;
+	struct widget_instance *sibling;
+	short line_x0 = SHORT_MAX;
+	short overflow = 0;
+	short reach;
+
+	if (parent_definition->bounds.x1 <= parent_definition->bounds.x0)
+		return 0;
+	for (sibling = parent->child; sibling; sibling = sibling->next)
+	{
+		struct ui_widget_definition *definition = ui_widget_definition_get(sibling->definition_tag_index);
+		short x0 = (short)(definition->bounds.x0 + sibling->horizontal_offset);
+
+		if (!sibling->visible ||
+			y0 < definition->bounds.y0 + sibling->vertical_offset - 8 ||
+			y1 > definition->bounds.y1 + sibling->vertical_offset + 8)
+		{
+			continue;
+		}
+		if (x0 < line_x0)
+		{
+			line_x0 = x0;
+			first_definition = definition;
+		}
+	}
+	if (!first_definition || first_definition->background_bitmap.index == NONE ||
+		!pc_menu_button_key_cap_small(first_definition->background_bitmap.index))
+	{
+		return 0;
+	}
+	for (sibling = parent->child; sibling; sibling = sibling->next)
+		overflow = (short)(overflow + ui_widget_port_key_cap_overflow(sibling, 0, 0, (short)(line_x0 - 2), y0, y1));
+	reach = (short)(line_x0 - overflow);
+	return reach < parent_definition->bounds.x0 ? (short)((parent_definition->bounds.x0 - reach + 1) / 2) : 0;
+}
+
 /* port: how far left a prompt's pieces move for the key caps to their
 right: a key cap wider than the button's picture it stands for reaches
 left of it (ENTER's, for A), and touched the words before it ("=BACK"):
@@ -9354,40 +9406,18 @@ static short ui_widget_port_key_cap_shift(
 	short child_y1 = (short)(child_definition->bounds.y1 + child->vertical_offset);
 	short shift = 0;
 
-	short small_overflow = 0;
-
 	for (sibling = parent->child; sibling; sibling = sibling->next)
 	{
-		if (sibling != child)
-		{
-			shift = (short)(shift + ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x0, child_y0, child_y1));
-			if (within)
-				shift = (short)(shift - ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x1, child_y0, child_y1));
-		}
-		/* (the smaller key caps on the line, the piece's own too) */
-		if (!within && sibling->visible)
-		{
-			struct ui_widget_definition *sibling_definition = ui_widget_definition_get(sibling->definition_tag_index);
-			short x0 = (short)(sibling_definition->bounds.x0 + sibling->horizontal_offset);
-			short y0 = (short)(sibling_definition->bounds.y0 + sibling->vertical_offset);
-			short y1 = (short)(sibling_definition->bounds.y1 + sibling->vertical_offset);
-
-			if (sibling_definition->background_bitmap.index != NONE && child_y0 >= y0 - 8 && child_y1 <= y1 + 8 &&
-				pc_menu_button_key_cap_small(sibling_definition->background_bitmap.index))
-			{
-				short left = pc_menu_button_key_cap_left(sibling_definition->background_bitmap.index, x0, y0,
-					(short)(sibling_definition->bounds.x1 + sibling->horizontal_offset), y1);
-
-				if (left < x0)
-					small_overflow = (short)(small_overflow + x0 - left);
-			}
-		}
+		if (sibling == child)
+			continue;
+		shift = (short)(shift + ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x0, child_y0, child_y1));
+		if (within)
+			shift = (short)(shift - ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x1, child_y0, child_y1));
 	}
-	/* (a line of the smaller key caps, the pause menus' and the questions',
-	sits in a box with little room left of it: it grows by half as much to
-	each side, all of it moving right by half of what its key caps add, so
-	that BKSP's stays inside the box) */
-	return (short)(shift - small_overflow / 2);
+	/* (a panel's line kept inside it) */
+	if (!within)
+		shift = (short)(shift - ui_widget_port_key_cap_inset(parent, child_y0, child_y1));
+	return shift;
 }
 #endif
 
