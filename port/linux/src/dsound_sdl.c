@@ -94,8 +94,8 @@ sound - at 1024, up to 2.7 ms of the Switch's game thread for each such call
 in a busy firefight) */
 #define MIX_CHUNK_FRAMES 256
 
-#define XBOX_ADPCM_BLOCK_BYTES 36
-#define XBOX_ADPCM_BLOCK_SAMPLES 64
+#define XBOX_ADPCM_BLOCK_BYTES CONTENT_XBOX_ADPCM_BLOCK_BYTES
+#define XBOX_ADPCM_BLOCK_SAMPLES CONTENT_XBOX_ADPCM_BLOCK_SAMPLES
 
 /* the resampler (resampling) */
 #define RESAMPLER_ZERO_CROSSINGS 16
@@ -424,7 +424,8 @@ between channels; 64 samples per channel. The header's sample is the block's
 first, and the nibbles code the 63 after it: the 64th nibble only pads the
 block (the maps' sounds always have 0 there), and decoding it in place of the
 header's sample put a wrong sample in every 64, a buzz at 344 Hz in 22 kHz
-sounds. */
+sounds. The block decoder is content_audio.c's (content_xbox_adpcm_decode),
+the hit tone's too; the consoles' below is the same loop from tables. */
 #ifdef HALO_CONSOLE_DECODE_IN_MIXER
 /* IMA ADPCM's expansion from tables (HALO_CONSOLE_DECODE_IN_MIXER): the
 difference each nibble makes at each step index and the step index it leads
@@ -534,31 +535,10 @@ static short *decode_adpcm(const unsigned char *source, unsigned long size, unsi
 #else
 	for (block = 0; block < blocks; block++)
 	{
-		const unsigned char *data = source + block * block_bytes;
-		short *output = samples + block * XBOX_ADPCM_BLOCK_SAMPLES * channels;
-
 		for (channel = 0; channel < channels; channel++)
 		{
-			const unsigned char *header = data + channel * 4;
-			int predictor = (short)(header[0] | (header[1] << 8));
-			int index = header[2] > 88 ? 88 : header[2];
-			unsigned long group, byte;
-
-			output[channel] = (short)predictor;
-			for (group = 0; group < 8; group++)
-			{
-				const unsigned char *nibbles = data + 4 * channels + (group * channels + channel) * 4;
-
-				for (byte = 0; byte < 4; byte++)
-				{
-					/* nibble n codes sample n + 1 */
-					unsigned long sample = group * 8 + byte * 2 + 1;
-
-					output[sample * channels + channel] = (short)content_ima_expand(nibbles[byte] & 0xf, &predictor, &index);
-					if (sample + 1 < XBOX_ADPCM_BLOCK_SAMPLES)
-						output[(sample + 1) * channels + channel] = (short)content_ima_expand(nibbles[byte] >> 4, &predictor, &index);
-				}
-			}
+			content_xbox_adpcm_decode(source + block * block_bytes, (int)channels, (int)channel,
+				samples + block * XBOX_ADPCM_BLOCK_SAMPLES * channels + channel, (long)channels);
 		}
 	}
 #endif

@@ -274,9 +274,17 @@ int posix_socket_getsockname(int socket, void *address, int *address_length)
 	return 0;
 }
 
+/* (p2p_tunnel_check.c's: the errors the next reads fail with, in turn,
+and how many reads there were; with none queued a read would block, as
+the fuzzer has it) */
+static int queued_errors[512];
+static int queued_error_count, queued_error_next;
+static int last_error = WSAEWOULDBLOCK;
+static unsigned long reads;
+
 int posix_socket_last_error(void)
 {
-	return WSAEWOULDBLOCK;
+	return last_error;
 }
 
 int posix_socket_listen(int socket, int backlog)
@@ -303,6 +311,8 @@ int posix_socket_recvfrom(int socket, void *buffer, int length, int flags, void 
 	(void)flags;
 	(void)address;
 	(void)address_length;
+	reads++;
+	last_error = queued_error_next < queued_error_count ? queued_errors[queued_error_next++] : WSAEWOULDBLOCK;
 	return -1;
 }
 

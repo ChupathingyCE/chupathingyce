@@ -4650,17 +4650,6 @@ int delta_peer_machine(const struct delta_peer *peer, int machine_index, struct 
 	return 1;
 }
 
-int delta_peer_room_has(const struct delta_peer *peer, int capability)
-{
-	if (capability < 0 || capability >= 32)
-		return 0;
-	if (peer->mode == _mode_client && peer->client_state != _delta_peer_client_delta)
-		return 0;
-	if (peer->mode == _mode_off)
-		return 0;
-	return (peer->room_capabilities & CAPABILITY(capability)) != 0;
-}
-
 int delta_peer_room_coop(const struct delta_peer *peer)
 {
 	int index;

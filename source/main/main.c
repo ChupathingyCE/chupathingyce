@@ -1618,6 +1618,17 @@ static real far_clip_distance_floor(
 {
 	static unsigned long read_at = (unsigned long)-1;
 	static real distance = 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: display.custom_edition_far_clip: a Custom Edition or HaloMD
+	map drawn to Chimera's far clip, 1026 * 1.34^5 / 1.97 (about 2250),
+	which it gives every map (Chimera's fix/extend_limits.cpp, SnowyMouse;
+	GPL-3.0). On by default; off keeps Halo PC's 1024. The Xbox's maps
+	keep theirs */
+	static real const chimera_far_clip_distance = 1026.0f * 1.34f * 1.34f * 1.34f * 1.34f * 1.34f / 1.97f;
+	static boolean custom_edition_far_clip = TRUE;
+	static boolean logged = FALSE;
+	extern int config_boolean(char const *name);
+#endif
 
 	if (read_at != config_changes())
 	{
@@ -1625,7 +1636,23 @@ static real far_clip_distance_floor(
 
 		read_at = config_changes();
 		distance = valid_real(value) ? PIN(value, 1024.0f, 10000.0f) : 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+		custom_edition_far_clip = config_boolean("display.custom_edition_far_clip") != 0;
+		logged = FALSE;
+#endif
 	}
+#ifdef HALO_CUSTOM_EDITION
+	if (custom_edition_far_clip && cache_file_tags_are_ce() && distance < chimera_far_clip_distance)
+	{
+		if (!logged)
+		{
+			logged = TRUE;
+			error(_error_silent, "Custom Edition map: drawn to %.2f world units (display.custom_edition_far_clip)",
+				chimera_far_clip_distance);
+		}
+		return chimera_far_clip_distance;
+	}
+#endif
 
 	return distance;
 }
