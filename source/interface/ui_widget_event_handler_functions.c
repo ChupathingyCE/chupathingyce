@@ -2193,8 +2193,9 @@ static boolean pause_game_quit_to_main_menu(
 		return TRUE;
 	}
 	/* port: a multiplayer map played alone (New Game's MULTIPLAYER maps) is
-	not saved, so it never takes the place of the campaign's saved game */
-	if (main_get_current_solo_level() != NONE)
+	not saved, so it never takes the place of the campaign's saved game; an
+	OpenSauce map's campaign (SPV3's missions) is, as Halo PC keeps it */
+	if (main_current_map_is_campaign())
 		game_state_save_to_persistent_storage();
 	main_goto_main_menu();
 	return TRUE;
