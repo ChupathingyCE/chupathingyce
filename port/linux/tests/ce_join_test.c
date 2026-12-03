@@ -143,6 +143,8 @@ static void game(void)
 			snprintf(settings.name, sizeof(settings.name), "test server");
 			snprintf(settings.map, sizeof(settings.map), "bloodgulch");
 			snprintf(settings.players[0].name, sizeof(settings.players[0].name), "%s", event.name);
+			settings.players[0].machine = event.peer;
+			settings.player_count = 1;
 			ce_payload_begin(&payload, out, sizeof(out));
 			ce_payload_put_game_settings(&payload, &settings);
 			ce_payload_put_message(&payload, begin_game, sizeof(begin_game));
@@ -211,6 +213,8 @@ static int run_until(int state, int ticks)
 		tick();
 	return join.state == state;
 }
+
+static int leave_messages_sent(void);
 
 /* ---------- known values */
 
@@ -969,8 +973,82 @@ static void test_join(int loss_percent)
 		ce_join_packet(&join, packet, sealed, now);
 		CHECK(join.ping == 120 && events[CE_JOIN_EVENT_PING] == pings_before + 1);
 	}
+	/* (leaving a game: our player's removal and the leave first, as the
+	1.0.10 client sends them, then the close once the server has them) */
+	to_server.count = 0;
+	ce_join_leave(&join);
+	CHECK(join.state != CE_JOIN_ENDED && join.leaving);
+	CHECK(leave_messages_sent());
+	CHECK(run_until(CE_JOIN_ENDED, 40));
+	CHECK(join.ended_reason == CE_JOIN_LEFT);
+	CHECK(to_server.count >= 1 && to_server.packets[to_server.count - 1].length == 3 &&
+		to_server.packets[to_server.count - 1].data[2] == 0x68);
+	/* (and with the server gone silent: closed after a second all the same) */
+	reset(0, 1);
+	CHECK(run_until(CE_JOIN_PLAYING, 1200));
+	ce_join_leave(&join);
+	{
+		int ticks = 0;
+
+		while (join.state != CE_JOIN_ENDED && ticks < 100)
+		{
+			to_server.count = 0;
+			to_client.count = 0;
+			now += TICK;
+			ce_join_tick(&join, now);
+			ticks++;
+		}
+		CHECK(join.state == CE_JOIN_ENDED && ticks * TICK >= 900 && ticks * TICK <= 1100);
+	}
+	/* (outside a game, still joining: closed at once) */
+	reset(0, 1);
+	CHECK(run_until(CE_JOIN_ASKING, 600));
 	ce_join_leave(&join);
 	CHECK(join.state == CE_JOIN_ENDED && join.ended_reason == CE_JOIN_LEFT);
+}
+
+/* the leave's payload among what went to the server: its messages 29 (our
+player, by name) and 30 */
+static int leave_types[4], leave_count;
+static char leave_name[13];
+
+static void leave_message(void *context, const unsigned char *message, int length)
+{
+	(void)context;
+	if (leave_count < 4)
+		leave_types[leave_count++] = message[length - 1];
+	if (message[length - 1] == 29 && length == 34)
+	{
+		int index;
+
+		for (index = 0; index < 12; index++)
+			leave_name[index] = (char)message[2 + index * 2];
+		leave_name[12] = 0;
+	}
+}
+
+static int leave_messages_sent(void)
+{
+	int index;
+
+	for (index = 0; index < to_server.count; index++)
+	{
+		const struct queued *packet = &to_server.packets[index];
+		unsigned char payload[CE_PACKET_SIZE];
+		int length;
+
+		if (packet->length < 8 || packet->data[0] != 0xfe || packet->data[1] != 0xfe || packet->data[2] != 0x00)
+			continue;
+		length = ce_open(join.client.key, packet->data + 7, packet->length - 7, payload, sizeof(payload));
+		if (length <= 0)
+			continue;
+		leave_count = 0;
+		leave_name[0] = 0;
+		ce_payload_messages(payload, length, leave_message, NULL);
+		if (leave_count == 2 && leave_types[0] == 29 && leave_types[1] == 30 && leave_name[0])
+			return 1;
+	}
+	return 0;
 }
 
 static void test_refused(void)

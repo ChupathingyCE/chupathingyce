@@ -154,6 +154,10 @@ struct ce_join
 	int hold_ups;
 	/* the game over (until the next game's reconnect) */
 	int game_over;
+	/* leaving: our leave sent (ce_join_leave), closed once the server has
+	it or after a second (ce_join_tick) */
+	int leaving;
+	unsigned int leave_time;
 };
 
 /* a new CD key field number (32 hex digits into key) from 16 random bytes */
@@ -179,7 +183,10 @@ void ce_join_tick(struct ce_join *join, unsigned int now);
 void ce_join_loaded(struct ce_join *join, unsigned int now);
 /* a payload of ours in the game (the player's updates): 1 when on its way */
 int ce_join_send(struct ce_join *join, const unsigned char *payload, int length, int reliable, unsigned int now);
-/* gone: the server told */
+/* leave: in a game, the server told first as the 1.0.10 client tells it
+(our player's removal and the leave, reliably), and the connection closed
+once it has them (ce_join_tick, within a second: keep ticking until
+CE_JOIN_ENDED); else closed at once */
 void ce_join_leave(struct ce_join *join);
 
 #endif
