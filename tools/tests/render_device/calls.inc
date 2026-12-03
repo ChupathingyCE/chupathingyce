@@ -30,7 +30,7 @@
 	key.stencil_operations[0] = rd_stencil_code(_rd_stencil_keep);
 	key.cull = rd_cull_code(_rd_cull_clockwise);
 	key.primitive = rd_primitive_code(_rd_primitive_triangles);
-	key.pixel_variant = rd_pixel_variant_hash(&variant);
+	rd_pixel_variant_hash(&variant, key.pixel_variant);
 	rd_frame_begin();
 	(void)rd_frame_alloc(16, &offset);
 	buffer = rd_buffer_make(_rd_buffer_ring, _rd_buffer_vertices, 64, NULL);
@@ -77,6 +77,7 @@
 	rd_set_fog(0, _rd_fog_linear, 0, 0.0f, 1.0f, 0.0f);
 	rd_set_pixel_modes(0, 0, 0);
 	rd_set_texture_stage(0, &texture_stage);
+	rd_set_pixel_extensions(RD_EXTENSION_MCC_BUMP_ATTENUATION);
 	rd_set_stencil_reference(0);
 	rd_set_blend_constant(0);
 	rd_set_depth_bias_amounts(0.0f, 0.0f);

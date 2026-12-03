@@ -18,7 +18,11 @@ and with the calls as ordinary functions. Either way the stub's definitions
 compile against the header's declarations. GCC builds it too where there is
 one (the host's, devkitPPC's), with -Wunused-function an error in the
 backend header's way: an undefined call, or a later minor version's call
-declared for a backend that doesn't implement it, fails. The test also checks that the
+declared for a backend that doesn't implement it, fails. And the fixture for
+a later minor version (tools/tests/render_device/minor_fixture.c) builds
+against a copy of the header one minor version on: an older backend builds
+warning-free, a newer one without the new call fails, and game code calling
+it outside its #if fails. The test also checks that the
 contract uses every call the header declares, and that the stub defines
 them all.
 
@@ -33,6 +37,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -78,6 +83,64 @@ def declared_calls():
     return re.findall(r"^RD_API [^;(]*?\b(rd_[a-z_]+)\(", HEADER.read_text(), re.M)
 
 
+def minor_version_failures(compiler):
+    """the later-minor-version fixture (tools/tests/render_device/minor_fixture.c),
+    built with compiler against a copy of the header one minor version on"""
+    found = []
+    header = HEADER.read_text()
+    minor = int(re.search(r"#define RD_INTERFACE_MINOR (\d+)", header).group(1))
+    later = minor + 1
+    header = header.replace(f"#define RD_INTERFACE_MINOR {minor}", f"#define RD_INTERFACE_MINOR {later}")
+    marker = "/* (a later minor version's calls go here"
+    assert marker in header
+    header = header.replace(marker, f"#if RD_BACKEND_MINOR >= {later}\nRD_API void rd_fixture_later_call(int value);\n"
+                            f"#endif\n\n{marker}")
+    cases = [
+        ("an older backend", [f"-DRD_BACKEND_MINOR={minor}"], True),
+        ("a newer backend without the call", [f"-DRD_BACKEND_MINOR={later}"], False),
+        ("a newer backend with the call", [f"-DRD_BACKEND_MINOR={later}", "-DRD_FIXTURE_DEFINES_LATER_CALL"], True),
+        ("an older backend, called outside its #if", [f"-DRD_BACKEND_MINOR={minor}", "-DRD_FIXTURE_UNGATED_CALL"],
+         False),
+    ]
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / "rasterizer").mkdir()
+        (Path(folder) / "rasterizer" / "render_device.h").write_text(header)
+        for name, flags, builds in cases:
+            command = [compiler, "-std=gnu89", "-ffreestanding", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",
+                       "-Wno-missing-field-initializers", "-Wimplicit-function-declaration",
+                       '-DRD_BACKEND_HEADER="minor_fixture_backend.h"', *flags, f"-I{folder}", f"-I{TESTS}",
+                       str(TESTS / "minor_fixture.c")]
+            result = subprocess.run(command, capture_output=True, text=True)
+            if (result.returncode == 0) != builds:
+                found.append(f"{compiler}, a later minor version, {name}: "
+                             f"{'should build' if builds else 'should fail'}\n{result.stderr.strip()}")
+    return found
+
+
+def variant_hash_failures():
+    """rd_pixel_variant_hash on this machine (tools/tests/render_device/hash_check.c)
+    against 64-bit FNV-1a computed here: the same on every machine"""
+    # (hash_check.c's variant, field by field in the struct's order: alpha
+    # test, compare, fog, mode; each stage's alpha kill, color sign,
+    # coordinate index, color key, texture kind; texture modes, dot mapping,
+    # input textures; extensions; the word mask; the one word it names)
+    words = [1, 0x204, 0, 0, *[0] * 4, *[0] * 4, *[0] * 4, *[0] * 4, 0, 0, 1, 0, 0, 0, 0, 0x01000010, 1 << 5, 0,
+             0xdeadbeef]
+    hash_value = 0xcbf29ce484222325
+    for word in words:
+        for byte in range(4):
+            hash_value = ((hash_value ^ ((word >> (8 * byte)) & 0xff)) * 0x100000001b3) & 0xffffffffffffffff
+    with tempfile.TemporaryDirectory() as folder:
+        program = Path(folder) / "hash_check"
+        built = subprocess.run(["clang", f"-I{ROOT / 'source'}", str(TESTS / "hash_check.c"), "-o", str(program)],
+                               capture_output=True, text=True)
+        if built.returncode:
+            return [f"hash_check.c:\n{built.stderr.strip()}"]
+        result = subprocess.run([str(program)], capture_output=True, text=True).stdout.strip()
+    expected = f"{hash_value:016x}"
+    return [] if result == expected else [f"rd_pixel_variant_hash gave {result}, FNV-1a gives {expected}"]
+
+
 def failures():
     found = []
     calls = declared_calls()
@@ -98,6 +161,12 @@ def failures():
             result = compile_contract(["-std=gnu89", *flags], compiler)
             if result.returncode:
                 found.append(f"{compiler}, {mode}:\n{result.stderr.strip()}")
+        found += minor_version_failures(compiler)
+    if not gcc_compilers():
+        # (clang doesn't warn of a static call declared and left undefined
+        # while unused: the fixture's other cases still hold)
+        found += [problem for problem in minor_version_failures("clang") if "without the call" not in problem]
+    found += variant_hash_failures()
     return found, len(calls)
 
 

@@ -35,6 +35,8 @@ raises the major version and sets the minor to 0. One that only adds raises
 the minor: a call (declared inside "#if RD_BACKEND_MINOR >= n"), a value at
 the end of a list, a field at the end of a description, a capability. An
 existing backend still builds, and implements the addition when it moves up.
+Game code that calls a later minor version's call does so inside the same
+"#if RD_BACKEND_MINOR >= n": for an older backend the call isn't declared.
 Descriptions given to a call start with their size (RD_SIZE), so a backend
 tells an older caller's from a newer one's. What a backend can do beyond the
 common ground (compute, more color targets, two-sided stencil) it says in
@@ -534,11 +536,32 @@ enum
 
 The pixel side's state that picks the shader a translating backend makes
 from a pixel program (its key there, as xgpu_program_key has it): the alpha
-test, fog, each stage's alpha kill, color sign, texture coordinate index and
-color key, the pixel shader's texture modes, dot mapping and input textures,
-and the combiner words the game wrote after setting the program. The
-setters fill it; rd_pixel_variant_hash names it in a pipeline key, and
-rd_pipeline_prepare is given it to make the shader ahead of time */
+test, fog, each stage's alpha kill, color sign, texture coordinate index,
+color key and the kind of texture it samples, the pixel shader's texture
+modes, dot mapping and input textures, the combiner words the game wrote
+after setting the program, and what only the game's code knows of the draw
+(extensions). The setters fill it, and a draw the stages' kinds from its
+samplers' textures; rd_pixel_variant_hash names it in a pipeline key (64
+bits), and rd_pipeline_prepare is given it to make the shader ahead of time.
+
+The hash only names a variant: a backend keeps each pipeline's whole
+variant and compares it on a hit, so two variants of the same hash never
+share a shader. A word the game didn't write after setting the program (its
+mask bit clear) is 0 in the variant, and isn't hashed.
+
+A look's options (per-pixel lighting, room above white, multisampling) are
+the backend's choices from the settings, never part of the variant */
+
+/* extensions: what only the game's code knows of a draw, and its content
+(OpenSauce's maps, MCC's), which picks the shader as the rest of the
+variant does */
+#define RD_EXTENSION_HDR_KIND_MASK 0x000000ffu /* halo_hdr_draw_kind's HALO_HDR_KIND_* bits */
+#define RD_EXTENSION_HDR_KIND_SHIFT 0
+#define RD_EXTENSION_OPENSAUCE_MODEL_MASK 0x0000ff00u /* _opensauce_model_*_bit, each a bit */
+#define RD_EXTENSION_OPENSAUCE_MODEL_SHIFT 8
+#define RD_EXTENSION_OPENSAUCE_LIGHTMAP_MASK 0x00ff0000u /* nv2a_pixel_shader_key.opensauce_lightmap */
+#define RD_EXTENSION_OPENSAUCE_LIGHTMAP_SHIFT 16
+#define RD_EXTENSION_MCC_BUMP_ATTENUATION 0x01000000u /* an MCC map's environment bump attenuation */
 
 #define RD_TEXTURE_STAGES 4
 
@@ -548,32 +571,51 @@ struct rd_pixel_variant
 	uint32_t alpha_test, alpha_compare, fog, fog_mode;
 	uint32_t alpha_kill[RD_TEXTURE_STAGES], color_sign[RD_TEXTURE_STAGES];
 	uint32_t texture_coordinate_index[RD_TEXTURE_STAGES], color_key_operation[RD_TEXTURE_STAGES];
+	/* _rd_texture_2d, _cube or _volume: what each stage's texture is */
+	uint32_t texture_kind[RD_TEXTURE_STAGES];
 	uint32_t texture_modes, dot_mapping, input_texture;
+	/* RD_EXTENSION_* */
+	uint32_t extensions;
 	/* the combiner words written after the program was set: which, and to
 	what (the program's own where a bit is clear) */
 	uint32_t word_mask[2];
 	uint32_t words[RD_PIXEL_WORDS];
 };
 
-/* the variant's hash (FNV-1a, 32 bits, of its words: the same on every
-machine) */
-static inline uint32_t rd_pixel_variant_hash(const struct rd_pixel_variant *variant)
+/* (FNV-1a, 64 bits, in two 32-bit halves: a word's four bytes in) */
+static inline void rd_hash_word(uint32_t hash[2], uint32_t word)
+{
+	int byte;
+
+	for (byte = 0; byte < 4; byte++)
+	{
+		/* (hash ^= byte; hash *= 0x100000001b3, the halves carried by hand:
+		the same on every machine and with any compiler) */
+		uint32_t low = hash[0] ^ ((word >> (8 * byte)) & 0xff), high = hash[1];
+		uint32_t product_low = (low & 0xffffu) * 0x1b3u;
+		uint32_t middle = (low >> 16) * 0x1b3u + (product_low >> 16);
+
+		hash[1] = high * 0x1b3u + (middle >> 16) + (low << 8);
+		hash[0] = (product_low & 0xffffu) | (middle << 16);
+	}
+}
+
+/* the variant's hash, 64 bits in hash[0] (low) and hash[1] (high): the same
+on every machine. The combiner words whose mask bit is clear aren't hashed */
+static inline void rd_pixel_variant_hash(const struct rd_pixel_variant *variant, uint32_t hash[2])
 {
 	const uint32_t *words = &variant->alpha_test;
-	size_t index, count = (sizeof(*variant) - sizeof(variant->size)) / sizeof(uint32_t);
-	uint32_t hash = 2166136261u;
+	size_t index, count = (size_t)(variant->words - words);
 
+	hash[0] = 0x84222325u;
+	hash[1] = 0xcbf29ce4u;
 	for (index = 0; index < count; index++)
+		rd_hash_word(hash, words[index]);
+	for (index = 0; index < RD_PIXEL_WORDS; index++)
 	{
-		uint32_t word = words[index];
-		int byte;
-
-		for (byte = 0; byte < 4; byte++)
-		{
-			hash = (hash ^ ((word >> (8 * byte)) & 0xff)) * 16777619u;
-		}
+		if (variant->word_mask[index / 32] & (1u << (index % 32)))
+			rd_hash_word(hash, variant->words[index]);
 	}
-	return hash;
 }
 
 /* ---------- the pipeline key
@@ -591,8 +633,8 @@ struct rd_pipeline_key
 {
 	rd_vertex_program vertex_program;
 	rd_pixel_program pixel_program;
-	/* rd_pixel_variant_hash of the draw's pixel variant */
-	uint32_t pixel_variant;
+	/* rd_pixel_variant_hash of the draw's pixel variant: low, high */
+	uint32_t pixel_variant[2];
 	rd_layout layout;
 	/* rd_primitive_code, rd_cull_code, channels of color target 0, flags */
 	uint8_t primitive, cull, color_write, flags;
@@ -952,6 +994,8 @@ RD_API void rd_set_fog(int enabled, uint32_t mode, uint32_t color, float start, 
 Xbox's D3DRS_PSTEXTUREMODES, PSDOTMAPPING, PSINPUTTEXTURE) */
 RD_API void rd_set_pixel_modes(uint32_t texture_modes, uint32_t dot_mapping, uint32_t input_texture);
 RD_API void rd_set_texture_stage(uint32_t stage, const struct rd_texture_stage *texture_stage);
+/* the draws' extensions (RD_EXTENSION_*) until set again */
+RD_API void rd_set_pixel_extensions(uint32_t extensions);
 
 /* what goes with each draw */
 RD_API void rd_set_stencil_reference(uint32_t reference);

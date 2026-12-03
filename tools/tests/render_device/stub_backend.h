@@ -276,6 +276,11 @@ RD_API void rd_set_texture_stage(uint32_t stage, const struct rd_texture_stage *
 	(void)stage; (void)texture_stage;
 }
 
+RD_API void rd_set_pixel_extensions(uint32_t extensions)
+{
+	(void)extensions;
+}
+
 RD_API void rd_set_stencil_reference(uint32_t reference)
 {
 	(void)reference;
