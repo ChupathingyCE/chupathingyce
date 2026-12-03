@@ -282,7 +282,7 @@ void ce_client_packet(struct ce_client *client, const unsigned char *packet, int
 
 void ce_client_tick(struct ce_client *client, unsigned int now)
 {
-	int index;
+	int index, resent;
 
 	if (client->state == CE_CLIENT_CHALLENGING || client->state == CE_CLIENT_RESPONDING)
 	{
@@ -308,18 +308,30 @@ void ce_client_tick(struct ce_client *client, unsigned int now)
 		closed(client, CE_CLIENT_LOST);
 		return;
 	}
-	for (index = 0; index < CE_CLIENT_OUTGOING; index++)
+	/* (overdue payloads, the longest waiting first, a few a tick: after a
+	stall they go out spread over ticks, not all at once, so a server's
+	packet limit (SAPP's packet_limit) never sees a burst) */
+	for (resent = 0; resent < CE_CLIENT_RESENDS_PER_TICK; resent++)
 	{
-		struct ce_client_outgoing *slot = &client->outgoing[index];
+		struct ce_client_outgoing *oldest = NULL;
 
-		if (slot->used && now - slot->sent_time >= CE_CLIENT_RESEND_MILLISECONDS)
+		for (index = 0; index < CE_CLIENT_OUTGOING; index++)
 		{
-			slot->sent_time = now;
-			/* (with what we expect now) */
-			ce_write_u16(slot->packet + 5, client->in_sequence);
-			client->resends++;
-			send_raw(client, slot->packet, slot->length);
+			struct ce_client_outgoing *slot = &client->outgoing[index];
+
+			if (slot->used && now - slot->sent_time >= CE_CLIENT_RESEND_MILLISECONDS &&
+				(!oldest || now - slot->sent_time > now - oldest->sent_time))
+			{
+				oldest = slot;
+			}
 		}
+		if (!oldest)
+			break;
+		oldest->sent_time = now;
+		/* (with what we expect now) */
+		ce_write_u16(oldest->packet + 5, client->in_sequence);
+		client->resends++;
+		send_raw(client, oldest->packet, oldest->length);
 	}
 }
 
