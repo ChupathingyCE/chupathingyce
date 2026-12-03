@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 2
+#define RD_INTERFACE_MINOR 3
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -303,6 +303,35 @@ struct rd_texture_source
 	/* the texels (the game's memory) and, for P8, its 256 colors (ARGB) */
 	const void *texels;
 	const uint32_t *palette;
+};
+
+/* A texture the backend keeps the texels of is registered with none
+(texels NULL), then written level by level through a mapping (1.3): each
+level, each face of a cube map, mapped, written as the texture's layout
+says, and unmapped. The original Xbox's Direct3D 8 keeps them so (its
+managed textures, locked and unlocked), and the game's bitmaps made at run
+time are written so: the text's character cache, the menus' and HUD's own
+bitmaps (rasterizer_bitmap_changed swizzles them in) */
+
+/* a cube map's faces (the Xbox's D3DCUBEMAP_FACES) */
+enum
+{
+	_rd_cube_face_positive_x = 0,
+	_rd_cube_face_negative_x = 1,
+	_rd_cube_face_positive_y = 2,
+	_rd_cube_face_negative_y = 3,
+	_rd_cube_face_positive_z = 4,
+	_rd_cube_face_negative_z = 5,
+	NUMBER_OF_RD_CUBE_FACES = 6
+};
+
+/* where a mapped level is written (rd_texture_map) */
+struct rd_texture_mapping
+{
+	uint32_t size;
+	/* its rows, and a volume's slices, that many bytes apart */
+	uint32_t row_bytes, slice_bytes;
+	void *texels;
 };
 
 /* ---------- targets: the Xbox's own (rasterizer_xbox.c makes each of them) */
@@ -1142,6 +1171,18 @@ RD_API void rd_set_depth_parts(uint32_t parts, int test, int write, uint32_t com
 RD_API void rd_set_blend_parts(uint32_t parts, int enabled, uint32_t source, uint32_t destination,
 	uint32_t operation);
 RD_API void rd_set_texture_stage_parts(uint32_t stage, uint32_t parts, const struct rd_texture_stage *texture_stage);
+#endif
+
+#if RD_BACKEND_MINOR >= 3
+/* (1.3) a level of a texture the backend keeps the texels of (registered
+with none), and of a cube map one face (_rd_cube_face_*; 0 otherwise),
+mapped to be written: nonzero, with mapping filled in, or 0 if it can't be.
+kind is the kind it was registered as (_rd_texture_2d, _cube, _volume), so
+a backend needn't keep it. Written as the texture's layout says, then
+unmapped: nonzero, or 0 if that failed */
+RD_API int rd_texture_map(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level,
+	struct rd_texture_mapping *mapping);
+RD_API int rd_texture_unmap(rd_texture texture, uint32_t kind, uint32_t face, uint32_t level);
 #endif
 
 /* (a later minor version's calls go here, each inside

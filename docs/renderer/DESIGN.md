@@ -68,7 +68,7 @@ Switch's guest-to-host line.
 | `rd_buffer` static | until freed | at map load (BSP, models, the game's own buffers) | `rd_buffer_update` where the game writes one again (a map reloaded into the same memory, a stream it rewrites) |
 | `rd_buffer` ring | the session | at start (the game's dynamic vertex and index buffers) | `rd_ring_write` gives space for `RD_FRAMES_IN_FLIGHT` frames. Never cached, never watched |
 | frame memory | one frame | `rd_frame_alloc` | immediate-mode vertices, generated indices, a record's constants. Drawn from as the buffer `RD_FRAME_MEMORY`, by offset |
-| `rd_texture` | until freed | `rd_texture_register`, where the content is | the game's memory, as the content laid it out: a Halo bitmap format, swizzled or linear, P8 with its palette, its byte order. `rd_texture_written` when the game writes it again, at `RD_PALETTE_LEVEL` for a P8 texture's palette (the game has one, the bump maps'; on the Xbox it's set on the stage the texture is sampled on) |
+| `rd_texture` | until freed | `rd_texture_register`, where the content is | the game's memory, as the content laid it out: a Halo bitmap format, swizzled or linear, P8 with its palette, its byte order. `rd_texture_written` when the game writes it again, at `RD_PALETTE_LEVEL` for a P8 texture's palette (the game has one, the bump maps'; on the Xbox it's set on the stage the texture is sampled on). Or one the backend keeps the texels of (the game's bitmaps made at run time): registered with none, each level written through `rd_texture_map` and `rd_texture_unmap` (1.3) |
 | `rd_target` | until freed | `rd_target_make` | the Xbox's own formats (ARGB8, R5G6B5 for shadows, D24S8 and its floating-point D24S8), RGBA16F for HDR; linear or not; samples; mip levels, each drawn as its own attachment. `rd_target_resolve` (into a chosen texture and level, cleared after if asked, as Xenos resolves) and `rd_target_copy` are explicit, and `rd_target_read` reads pixels back without waiting |
 | `rd_vertex_program`, `rd_pixel_program` | the session | `rd_vertex_program_make`, `rd_pixel_program_make` | made and set apart, as the game does; see "Shaders and materials" |
 | `rd_layout` | the session | `rd_layout_make` | a vertex layout's elements, made once |
@@ -418,8 +418,14 @@ stages.
      what `rd_frame_alloc` gives is valid until the next allocation, not
      for `RD_FRAMES_IN_FLIGHT` frames.
    - A call with no Direct3D 8 form yet (targets, passes, programs,
-     buffers, textures, queries) logs an error and does nothing. Each gets
-     one when the first file that needs it moves.
+     buffers, textures where they are, queries) logs an error and does
+     nothing. Each gets one when the first file that needs it moves.
+   - A texture is the Direct3D 8 texture the files not yet moved bind (a
+     bitmap's hardware format): its handle is the value that field holds.
+     The textures the game makes at run time (`rasterizer_bitmap_new`) are
+     ones the backend keeps the texels of: registered with none, then each
+     level mapped, written and unmapped (1.3), which here is the managed
+     texture made, locked and unlocked as before.
 
    A moved file writes exactly the states it wrote before, no more. Where
    an `rd_` setter covers more state than the file set, it uses that

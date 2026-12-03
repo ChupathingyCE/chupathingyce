@@ -7,6 +7,7 @@
 	struct rd_ring_space space;
 	struct rd_vertex_element element = { 0, 0, _rd_vertex_float3, 0, 0, 0 };
 	struct rd_texture_source texture_source = { RD_SIZE(struct rd_texture_source) };
+	struct rd_texture_mapping mapping = { RD_SIZE(struct rd_texture_mapping) };
 	struct rd_target_description target_description = { RD_SIZE(struct rd_target_description), _rd_target_argb8,
 		640, 480, 1, 0, 1 };
 	struct rd_pass_description pass = { RD_SIZE(struct rd_pass_description) };
@@ -41,6 +42,9 @@
 	texture_source.layout = _rd_texture_swizzled_bit | _rd_texture_little_endian_bit;
 	texture = rd_texture_register(&texture_source);
 	rd_texture_written(texture, RD_PALETTE_LEVEL, 0, 0);
+	(void)mapping;
+	rd_texture_map(texture, _rd_texture_cube, _rd_cube_face_negative_z, 0, &mapping);
+	rd_texture_unmap(texture, _rd_texture_cube, _rd_cube_face_negative_z, 0);
 	target = rd_target_make(&target_description);
 	(void)rd_target_texture(target);
 	resolve.texture = texture;
