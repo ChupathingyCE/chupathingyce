@@ -12,6 +12,13 @@ With debug.draw_hash on, the game logs a line each frame
 - set: the same draws in any order (a change that only moves draws keeps it);
 - picture: the frame's colours as drawn (OpenGL only).
 
+On bgfx a second line each frame has the rd_ hash: the same draws as the
+renderer interface has them (source/rasterizer/render_device.h: each draw's
+pipeline key and what goes with it, its constants, textures and vertices),
+taken in the backend rather than at the Direct3D 8 layer. Where both runs
+have it, its stream and set count with the others: a calling file moved
+onto the interface must leave them as they were.
+
 run: one build, started with settings A and with settings B (environment
 variables: a runtime switch of the change under test, off against on),
 on each --map, as a repeatable run (debug.fixed_step: every frame one tick,
@@ -69,23 +76,31 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# (bgfx: the same draws as render_device.h has them, d3d8_bgfx.inl's
+# bg_rd_hash_draw)
+RD_LINE = re.compile(r"rd hash: frame (\d+) tick -?\d+ draws \d+ clears \d+ stream ([0-9a-f]{16}) set ([0-9a-f]{16})")
 LINE = re.compile(r"draw hash: frame (\d+) tick (-?\d+) draws (\d+) clears (\d+) stream ([0-9a-f]{16}) "
                   r"set ([0-9a-f]{16}) picture ([0-9a-f]{16}|-)")
 
 
 def parse(text):
     """The frames' lines of a log, in order: dicts of frame, tick, draws,
-    clears, stream, set, picture (None for "-")"""
+    clears, stream, set, picture (None for "-"), and the frame's rd_ hash
+    line's stream and set (bgfx only; None without one)"""
+    rd = {int(match.group(1)): (match.group(2), match.group(3)) for match in RD_LINE.finditer(text)}
     frames = []
     for match in LINE.finditer(text):
         frame, tick, draws, clears, stream, draw_set, picture = match.groups()
+        rd_stream, rd_set = rd.get(int(frame), (None, None))
         frames.append({"frame": int(frame), "tick": int(tick), "draws": int(draws), "clears": int(clears),
-                       "stream": stream, "set": draw_set, "picture": None if picture == "-" else picture})
+                       "stream": stream, "set": draw_set, "picture": None if picture == "-" else picture,
+                       "rd_stream": rd_stream, "rd_set": rd_set})
     return frames
 
 
 def key(frame):
-    return (frame["draws"], frame["clears"], frame["stream"], frame["set"], frame["picture"])
+    return (frame["draws"], frame["clears"], frame["stream"], frame["set"], frame["picture"], frame.get("rd_stream"),
+            frame.get("rd_set"))
 
 
 def settled(frames, still):
@@ -106,9 +121,14 @@ def verdict(first, second):
         return "no hash"
     pictures = first["picture"] is not None and second["picture"] is not None
     same_picture = pictures and first["picture"] == second["picture"]
-    if first["stream"] == second["stream"] and first["set"] == second["set"] and (same_picture or not pictures):
+    # (the rd_ hashes, where both runs have them, count with the others)
+    rd = first.get("rd_set") is not None and second.get("rd_set") is not None
+    same_rd_stream = not rd or first["rd_stream"] == second["rd_stream"]
+    same_rd_set = not rd or first["rd_set"] == second["rd_set"]
+    if (first["stream"] == second["stream"] and first["set"] == second["set"] and same_rd_stream and same_rd_set and
+            (same_picture or not pictures)):
         return "same"
-    if first["set"] == second["set"] and (same_picture or not pictures):
+    if first["set"] == second["set"] and same_rd_set and (same_picture or not pictures):
         return "same draws"
     if same_picture:
         return "same picture"
@@ -119,7 +139,7 @@ def describe(frame):
     if frame is None:
         return "none"
     return (f"draws {frame['draws']} clears {frame['clears']} stream {frame['stream']} set {frame['set']} "
-            f"picture {frame['picture'] or '-'}")
+            f"picture {frame['picture'] or '-'} rd {frame.get('rd_stream') or '-'} {frame.get('rd_set') or '-'}")
 
 
 # ---------- running the game
