@@ -19,11 +19,9 @@
 #include "../src/port_config.h"
 #include <stdlib.h>
 #include <string.h>
-#define BCDEC_STATIC
-#define BCDEC_IMPLEMENTATION
-#include "../../third_party/bcdec/bcdec.h"
 #include "../../third_party/zlib/zlib_prefixed.h"
 #include "mcc_host_memory.h"
+#include "content_bitmap_format.h"
 
 /* port: GulchCE's dedicated server switch (config_server_mode_enabled); ours
 is HALO_DEDICATED, which runs no renderer */
@@ -284,14 +282,10 @@ static int mcc_bitmap_usages(struct mcc_runtime *runtime,struct mcc_textures *te
     return 1;
 }
 
+/* (an uncompressed format's bytes per pixel: content_bitmap_format.h) */
 static int mcc_bitmap_bytes(short format)
 {
-    switch (format) {
-        case 0: case 1: case 2: case 17: return 1;
-        case 3: case 6: case 8: case 9: return 2;
-        case 10: case 11: return 4;
-        default: return 0;
-    }
+    return content_bitmap_format_bytes(format);
 }
 
 static uint32_t mcc_pixel(unsigned char const *source,int format)
@@ -330,17 +324,17 @@ static void mcc_bitmap_decode(unsigned char const *input,uint32_t *output,
     if (format>=14 && format!=17) {
         unsigned step=format==14 ? 8 : 16;
         for (y=0;y<height;y+=4) for (x=0;x<width;x+=4) {
-            unsigned char rgba[64];
+            uint32_t texels[16];
             unsigned dx,dy;
             if (!x && !(y & 63u)) mcc_loading_pulse();
-            if (format==14) bcdec_bc1(input,rgba,16);
-            else if (format==15) bcdec_bc2(input,rgba,16);
-            else if (format==16) bcdec_bc3(input,rgba,16);
-            else bcdec_bc7(input,rgba,16);
+            /* (DXT and BC7 by the game's decoders, content_bitmap_format.c:
+             * DXT rounded as a PC's GPU does, as MCC draws it) */
+            if (format<=16) {
+                content_dxt_decode_block(format,input,_content_dxt_rounding_pc,texels);
+            } else content_bc7_decode_block(input,texels);
             input+=step;
             for (dy=0;dy<4 && y+dy<height;dy++) for (dx=0;dx<4 && x+dx<width;dx++) {
-                unsigned char const *p=rgba+(dy*4+dx)*4;
-                uint32_t color=p[2]|((uint32_t)p[1]<<8)|((uint32_t)p[0]<<16)|((uint32_t)p[3]<<24);
+                uint32_t color=texels[dy*4+dx];
                 output[(y+dy)*width+x+dx]=mcc_channels(color,usage);
             }
         }
@@ -721,12 +715,6 @@ int mcc_bitmaps_read(struct mcc_runtime *runtime,long tag,uint32_t offset,uint32
     return 0;
 }
 
-uint32_t mcc_bitmaps_stream_end(struct mcc_runtime *runtime)
-{
-    struct mcc_textures *textures=runtime->bitmaps;
-    return textures && textures->stream_end ? MCC_BITMAP_BASE+textures->stream_end : (uint32_t)runtime->source.size;
-}
-
 int mcc_bitmaps_contains(struct mcc_runtime *runtime,uint32_t offset,uint32_t bytes)
 {
     struct mcc_textures *textures=runtime->bitmaps;
@@ -808,7 +796,7 @@ int mcc_bitmaps_source_crc(struct mcc_runtime *runtime,struct bitmap_data const 
     return 0;
 }
 
-#ifndef HALO_GLES
+#ifndef HALO_GL_ES
 static int mcc_bitmap_prepare_order(void const *left,void const *right)
 {
     struct mcc_texture const *a=*(struct mcc_texture const *const *)left;
@@ -821,7 +809,7 @@ static int mcc_bitmap_prepare_order(void const *left,void const *right)
  * Register through the existing adapter; no Xbox/CE bitmap cache is touched. */
 void mcc_bitmaps_prepare_gpu(struct mcc_runtime *runtime)
 {
-#ifndef HALO_GLES
+#ifndef HALO_GL_ES
     struct mcc_textures *textures=runtime ? runtime->bitmaps : NULL;
     struct mcc_texture **ordered;
     long megabytes=config_integer("display.mcc_texture_prepare_mb");

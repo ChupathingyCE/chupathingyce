@@ -4,9 +4,7 @@ windows64``).
 Like the Linux build (tools/linux_build.py), it compiles the game sources
 with clang for 32-bit x86 Windows (i686-pc-windows-msvc), adds the platform layer shared with
 Linux (``port/linux/src``) and the Windows parts in ``port/windows``, and
-links ``build/windows/chupathingy.exe`` with lld (and the small
-``halo.exe`` beside it that starts it, for what started the game by its old
-name: port/linux/src/rename_stub.h). It is generated only when
+links ``build/windows/chupathingy.exe`` with lld. It is generated only when
 configure.py runs on Windows. See port/windows/README.md for the design.
 
 ``ninja windows64`` compiles the same units for x64 Windows
@@ -532,7 +530,13 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     use_jolt = not target.server and getattr(sln, "with_ragdolls", True)
     abi = " ".join(target.abi_flags + [march_flag(sln)] + (["-DHALO_RELEASE"] if getattr(sln, "port_release", False)
                                                            else ["-fstack-protector-strong"])
-                   + game_browser_defines(sln) + (["-DHALO_JOLT"] if use_jolt else []))
+                   + game_browser_defines(sln) + (["-DHALO_JOLT"] if use_jolt else [])
+                   # configure.py --window-rebase: the 32-bit build's memory
+                   # window wherever it fits (port/linux/src/xbox_memory.c),
+                   # as Chupathingy32 ships it, since 32-bit Windows keeps
+                   # 0x80000000 up for itself (source/cseries/xbox_address.h)
+                   + (["-DHALO_WINDOW_REBASE"] if target is WINDOWS32 and getattr(sln, "window_rebase", False)
+                      else []))
     sdl_include = SDL_DIR / "include"
     # the movies' FFmpeg (port/linux/src/bink_ffmpeg.c), static, built with
     # the same clang for the same target (tools/ffmpeg_build.py); with
@@ -560,6 +564,9 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     libs = " ".join(
         ([] if target.server else [_quote(sdl_lib / "SDL3.lib")])
         + [str(library) for library in bgfx_libraries]
+        # (bgfx's OpenGL renderer sets the window's pixel format and swaps
+        # its buffers with GDI's functions)
+        + (["-lgdi32"] if use_bgfx else [])
         + ffmpeg_libs
         + [f"-l{lib}" for lib in config.get("libraries", [])]
     )
@@ -615,7 +622,12 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             if source.as_posix() not in excluded:
                 add_object(source, game_cflags)
         for source in sorted(Path(linux_config["game_sources"]).glob("*.c")):
-            add_object(source, game_cflags)
+            if source.name == "mpbots.c":
+                # (the bots' path searches on a thread of their own: the
+                # pthreads the platform layer has, win32_posix.c)
+                add_object(source, f"{game_cflags} -I{posix_include}")
+            else:
+                add_object(source, game_cflags)
         # the dedicated server's director, with the game browser (server/)
         if getattr(sln, "game_browser", False):
             for source in sorted(Path("server/src").glob("*.c")):
@@ -833,29 +845,5 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     # internet play's MQTT brokers, a file beside the game (network.brokers_file)
     brokers = build / "brokers.txt"
     n.build(outputs=brokers, rule=f"{prefix}_copy", inputs=Path("port/assets/network/brokers.txt"))
-    # halo.exe, which starts chupathingy.exe, for shortcuts, Steam entries and
-    # scripts made for the old name, and the updaters from before the rename,
-    # which start halo.exe again (port/rename_stub/halo_stub.c, with the game's
-    # icon; TODO(after 0.9.x): remove)
-    stub = build / "halo.exe"
-    stub_resource = build / "halo_stub.res"
-    stub_object = build / "stub" / "halo_stub.o"
-    n.rule(
-        name=f"{prefix}_stub_rc",
-        command=f"${prefix}_rc /nologo /D HALO_RENAME_STUB /I {build} /I {PORT_DIR} /FO $out $in",
-        description=f"{label} RC $out",
-    )
-    n.build(outputs=stub_resource, rule=f"{prefix}_stub_rc", inputs=PORT_DIR / "halo.rc",
-            implicit=[PORT_DIR / "halo.ico", resource_header])
-    n.build(outputs=stub_object, rule=f"{prefix}_cc", inputs=Path("port/rename_stub/halo_stub.c"),
-            variables={"cflags": " ".join([f"--target={target.triple}", "-O2", "-g", "-gcodeview", *WIN32_FLAGS,
-                                           "-DUNICODE", "-D_UNICODE", "-D_CRT_SECURE_NO_WARNINGS",
-                                           f"-I{LINUX_DIR / 'src'}"])})
-    stub_subsystem = "WINDOWS" if getattr(sln, "port_release", False) else "CONSOLE"
-    n.build(outputs=stub, rule=f"{prefix}_link", inputs=[stub_object, stub_resource],
-            variables={"ldflags": " ".join([f"--target={target.triple}", "-fuse-ld=lld", "-g",
-                                            f"-Wl,/SUBSYSTEM:{stub_subsystem}",
-                                            "-Wl,/ENTRY:wWinMainCRTStartup"]),
-                       "libs": "-luser32"})
-    n.build(outputs=prefix, rule="phony", inputs=[output, stub, sdl_dll, brokers])
+    n.build(outputs=prefix, rule="phony", inputs=[output, sdl_dll, brokers])
     n.newline()

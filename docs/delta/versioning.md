@@ -88,7 +88,11 @@ and sends it the record of the older of that and
   machine name, which the host clears), or any machine when a build that
   may still join without the mark could say an older version with another
   record (a host that also advertises the old layout, or one announcing
-  past its own built-in number with a longer record). An OpenCE player
+  past its own built-in number with a longer record). Such an unmarked
+  machine is held for 1.5 seconds at most, not 4: a build from before the
+  mark says HELLO as soon as the host's acceptance reaches it and again
+  every 500 ms, so 1.5 seconds hears it even with a HELLO lost, and an
+  OpenCE player waits no longer than that. An OpenCE player
   joining a host of ours otherwise starts at once. To serve OpenCE players of an older number
   and a newer one at once, run two hosts, one announcing each: a local
   table (`network.legacy_table`, below) sets a server's number.
@@ -813,8 +817,9 @@ the newest version a Delta client's
 HELLO says it reads (the table's newest fact past 38), so that our hosts send
 it that version's record, the largest shield effects value a client takes,
 and which unknown kinds are expected (a kind neither the build nor the table
-knows is dropped too, and said in the log once a game, as the sign of a
-change the table has not caught up with). The table only adds: nothing in it
+knows is dropped too, and said in the log, once a game from a client and
+once a run from a host, as the sign of a change the table has not caught up
+with). The table only adds: nothing in it
 can make a build read past a buffer, shrink what it reads, or handle a kind
 it handles differently, and a layout the host doesn't actually have ends the
 join cleanly rather than playing on.
@@ -913,12 +918,16 @@ So a row can say what hosting it takes:
 
 - **The names** are `DELTA_HOST_PROTECTIONS` in `delta.h`, each with
   whether the build has it. A build marks a name as had when its hosts
-  and dedicated servers enforce it by default. 0.9.0 marks two:
+  and dedicated servers enforce it by default (`hit_line_of_sight` aside
+  until #2022, below). 0.9.0 marks two:
   `hit_report_checks` (the host checks each client's hit report: its own
   player, a weapon of theirs, the target where the host had it, within
   reach, no faster than the weapon fires; `network_damage.c`) and
-  `hit_line_of_sight` (the host refuses hits with no line of sight,
-  `network.hit_line_of_sight`, on by default). `address_machine_limit` and
+  `hit_line_of_sight` (the host checks hits for a line of sight). Until
+  the check's rewrite (#2022), `hit_line_of_sight` is checked and logged;
+  refused only when `network.hit_line_of_sight` enforces (off by default
+  from 0.9.3). The build still counts it as had, so a row that requires it
+  is hosted as before: a 0.9.3 host on `chupa-44b` announces 44, not 32. `address_machine_limit` and
   `map_votes` are named so a row can require them, and no build marks them
   as had yet. 0.9.0 can limit the machines from one address,
 but that is off by default on a

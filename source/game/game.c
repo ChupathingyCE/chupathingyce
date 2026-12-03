@@ -121,6 +121,8 @@ struct game_options;
 #include "cseries/cseries.h"
 #include "game/game.h"
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "ai/ai.h"
 #include "bink/bink_playback.h"
 #include "bungie_net/network/transport.h"
@@ -196,6 +198,10 @@ struct game_options;
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "lua_scripting.h" /* port: mods' Lua scripts (port/linux/game/lua_scripting.c) */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "opensauce_bsp_sets.h" /* port: port/linux/game/opensauce_bsp_sets.c */
+#include "opensauce_scripts.h" /* port: port/linux/game/opensauce_scripts.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -324,6 +330,10 @@ void game_initialize(
 	player_ui_initialize();
 	bink_playback_initialize();
 	progress_bar_initialize();
+	/* port: the Stubbs scripts' activation list, in the game state, in
+	Stubbs mode only (port/linux/game/stubbs_functions.c) */
+	if (stubbs_mode_active())
+		stubbs_functions_activation_initialize();
 
 	return;
 }
@@ -379,6 +389,16 @@ void game_tick(
 	seconds_per_tick = game_globals->players_are_double_speed
 		? 1.0f / (2 * TICKS_PER_SECOND)
 		: 1.0f / TICKS_PER_SECOND;
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* port: a Forge game's or a layout's effects started when due and its
+	decals laid (port/linux/game/forge_effects.inc); nothing in any other
+	game */
+	{
+		extern void forge_effects_tick(void);
+
+		forge_effects_tick();
+	}
+#endif
 	HALO_PERF_BEGIN(_halo_perf_tick_effects);
 	effects_update(seconds_per_tick);
 	HALO_PERF_END(_halo_perf_tick_effects);
@@ -411,6 +431,14 @@ void game_tick(
 	}
 #endif
 	recorded_animations_update();
+	/* port: an OpenSauce map's actor variant transforms step on, before the
+	objects, as OpenSauce's do (port/linux/game/opensauce_transforms.c); any
+	other map, nothing */
+	opensauce_transforms_update();
+	/* port: OpenSauce's seat boarding and mounted states, before the
+	objects, as OpenSauce's (port/linux/game/opensauce_units.c); any other
+	map, nothing */
+	opensauce_units_update();
 	HALO_PERF_BEGIN(_halo_perf_tick_objects);
 	objects_update();
 	HALO_PERF_END(_halo_perf_tick_objects);
@@ -720,12 +748,21 @@ void game_initialize_for_new_map(
 	real_math_reset_precision();
 	rasterizer_initialize_for_new_map();
 	game_state_initialize_for_new_map();
+	/* port: an OpenSauce map's scripts' runtime values and its BSPs' sets
+	start over with each new game of it, as OpenSauce's do, before the
+	scenario loads a BSP or the scripts run (port/linux/game/opensauce_scripts.c,
+	opensauce_bsp_sets.c); nothing for any other map */
+	opensauce_scripts_initialize_for_new_map();
+	opensauce_bsp_sets_initialize_for_new_map();
 	game_time_initialize_for_new_map();
 	interface_initialize_for_new_map();
 	game_allegiance_initialize_for_new_map();
 	players_initialize_for_new_map();
 	scenario_initialize_for_new_map();
 	objects_initialize_for_new_map();
+	/* port: (Stubbs mode only: port/linux/game/stubbs_functions.c) */
+	if (stubbs_mode_active())
+		stubbs_functions_activation_initialize_for_new_map();
 	/* nothing of the distributed netcode's carried into the new game
 	(port/linux/game/network_distributed.c), before anything of the map
 	makes an object: a client makes the map's objects, and the game type's
@@ -918,6 +955,15 @@ static boolean game_precache_map(
 	unsigned long hold_milliseconds = blocking ? game_loading_screen_hold_milliseconds(map_name) : 0;
 	unsigned long hold_start = system_milliseconds();
 
+	/* port: an MCC level's own loading screen, which shows while it is
+	converted (game_load: mcc_loading_begin), is the one held for the
+	least time, instead of a timed screen before it (#1240) */
+	if (hold_milliseconds > 0 && mcc_level_name(map_name))
+	{
+		mcc_loading_hold(hold_milliseconds);
+		hold_milliseconds = 0;
+	}
+
 	if (!cache_files_precache_map_loaded(map_name))
 	{
 		if (cache_files_precache_in_progress() &&
@@ -945,6 +991,7 @@ static boolean game_precache_map(
 			if (mcc_level_name(map_name))
 			{
 				error(_error_silent, "mcc: %s can't be loaded; not waiting for it", map_name);
+				mcc_loading_hold(0);
 				return FALSE;
 			}
 			error(
