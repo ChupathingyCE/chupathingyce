@@ -18,6 +18,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/ce_map_checksum.h"
 #include "../../../server/platform/ce_transport.h"
 
+#include <math.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -653,6 +654,125 @@ static void test_reader_reads_object_stream(void)
 	CHECK(read_payload(hand_payload, length) == 0 && read_unknown == CE_DELTA_GAME_SETTINGS);
 }
 
+static int near(const float *a, const float *b, int count, float within)
+{
+	int index;
+
+	for (index = 0; index < count; index++)
+	{
+		if (fabsf(a[index] - b[index]) > within)
+			return 0;
+	}
+	return 1;
+}
+
+static void test_reader_numbers(void)
+{
+	static const float forward[3] = { 0.6f, -0.8f, 0.0f }, up[3] = { 0.0f, 0.0f, 1.0f };
+	unsigned char out[CE_PACKET_SIZE];
+	struct ce_payload writer;
+	struct ce_vehicle_update vehicle;
+	struct ce_weapon_create weapon;
+	float got[3], last[3];
+	int length;
+
+	/* (what our server writes, as the game's numbers again: a vehicle's
+	position, velocities and directions, a weapon's place) */
+	memset(&vehicle, 0, sizeof(vehicle));
+	vehicle.object = 5;
+	vehicle.motion.position[0] = 12.5f;
+	vehicle.motion.position[1] = -300.25f;
+	vehicle.motion.position[2] = 1000.0f;
+	vehicle.motion.velocity[0] = 1.0f;
+	vehicle.motion.velocity[1] = -2.0f;
+	vehicle.motion.velocity[2] = 99.0f;
+	vehicle.motion.angular_velocity[2] = 0.5f;
+	ce_direction(forward, vehicle.motion.forward);
+	ce_direction(up, vehicle.motion.up);
+	memset(&weapon, 0, sizeof(weapon));
+	weapon.object.object = 7;
+	weapon.object.position[0] = -1.25f;
+	weapon.object.position[1] = 3.0f;
+	weapon.object.position[2] = 0.5f;
+	ce_payload_begin(&writer, out, sizeof(out));
+	ce_payload_put_vehicle_update(&writer, &vehicle);
+	ce_payload_put_weapon_create(&writer, &weapon);
+	length = ce_payload_end(&writer);
+	read_compact = 0;
+	CHECK(read_payload(out, length) == 2 && read_delta_count == 2);
+	CHECK(ce_delta_position(&read_deltas[0], 6, got) && near(got, vehicle.motion.position, 3, 0.001f));
+	CHECK(ce_delta_velocity(&read_deltas[0], 7, got) && near(got, vehicle.motion.velocity, 3, 0.0001f));
+	CHECK(ce_delta_velocity(&read_deltas[0], 8, got) && near(got, vehicle.motion.angular_velocity, 3, 0.0001f));
+	CHECK(ce_delta_direction(&read_deltas[0], 9, got) && near(got, forward, 3, 0.0001f));
+	CHECK(ce_delta_direction(&read_deltas[0], 10, got) && near(got, up, 3, 0.0001f));
+	/* (a field of another kind, or none) */
+	CHECK(!ce_delta_velocity(&read_deltas[0], 6, got) && !ce_delta_position(&read_deltas[0], 40, got));
+	CHECK(ce_delta_reals(&read_deltas[1], 9, got) == 3 && near(got, weapon.object.position, 3, 0.0f));
+	/* (its velocity: none) */
+	CHECK(ce_delta_velocity(&read_deltas[1], 10, got) && got[0] == 0.0f && got[1] == 0.0f && got[2] == 0.0f);
+
+	/* (a partial update's offset, onto the last position: -8 on x, +8 * 7 /
+	511 on y, nothing on z) */
+	hand_begin();
+	put(1, 1);
+	put(1, 1);
+	put(39, 6);
+	put(1, 1);
+	put(2, 5);
+	put(3, 6);
+	put(1, 3);
+	put(0, 1);
+	put(1, 1);
+	put(511, 9);
+	put(0, 1);
+	put(7, 9);
+	put(0, 1);
+	put(0, 9);
+	length = hand_end();
+	CHECK(read_payload(hand_payload, length) == 1 && read_delta_count == 1);
+	last[0] = 10.0f;
+	last[1] = 20.0f;
+	last[2] = 30.0f;
+	CHECK(ce_delta_position(&read_deltas[0], 3, last));
+	CHECK(fabsf(last[0] - 2.0f) < 0.0001f && fabsf(last[1] - (20.0f + 8.0f * 7.0f / 511.0f)) < 0.0001f &&
+		last[2] == 30.0f);
+
+	/* (the compact motion: 25-bit positions, 16-bit velocities, 8-bit angles) */
+	hand_begin();
+	put(1, 1);
+	put(0, 1);
+	put(CE_DELTA_VEHICLE_UPDATE, 6);
+	put(0, 8);
+	put(1, 8);
+	put(17, 9);
+	put(5, 32);
+	put(1, 1);
+	put(1, 1);
+	put(0x1ffffff, 25);
+	put(0, 25);
+	put(0x1000000, 25);
+	put(0, 1);
+	put(0xffff, 16);
+	put(0, 16);
+	put(0x8000, 16);
+	put(1, 1);
+	put(0, 8);
+	put(0, 8);
+	put(0xff, 8);
+	put(0, 8);
+	length = hand_end();
+	read_compact = 1;
+	CHECK(read_payload(hand_payload, length) == 1 && read_delta_count == 1);
+	CHECK(ce_delta_position(&read_deltas[0], 6, got) && got[0] == 5000.0f && got[1] == -5000.0f &&
+		fabsf(got[2]) < 0.001f);
+	CHECK(ce_delta_velocity(&read_deltas[0], 7, got) && got[0] == 100.0f && got[1] == -100.0f &&
+		fabsf(got[2]) < 0.01f);
+	/* (straight up; straight down) */
+	CHECK(ce_delta_direction(&read_deltas[0], 9, got) && got[0] == 0.0f && got[1] == 0.0f && got[2] == 1.0f);
+	CHECK(ce_delta_direction(&read_deltas[0], 10, got) && got[2] == -1.0f);
+	read_compact = 0;
+}
+
 static void test_map_checksum_bounds(void)
 {
 	static unsigned char map[4096];
@@ -943,6 +1063,7 @@ int main(void)
 	test_answer_and_request_match_capture();
 	test_reader_reads_captured_settings();
 	test_reader_reads_object_stream();
+	test_reader_numbers();
 	test_map_checksum_bounds();
 	test_map_checksum_parts();
 	test_bad_keys();

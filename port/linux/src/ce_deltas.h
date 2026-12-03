@@ -193,6 +193,8 @@ struct ce_delta
 	came (else 0 and 1) */
 	int entry;
 	int entries;
+	/* read in the compact motion */
+	int compact;
 	int fields;
 	struct ce_delta_field field[CE_DELTA_FIELDS];
 	int words;
@@ -211,5 +213,18 @@ int ce_delta_read(struct ce_bits *bits, int type, int partial, int compact, stru
 /* a field's numbers (index: in the definition's order), or NULL when it
 was not sent */
 const unsigned int *ce_delta_value(const struct ce_delta *delta, int index, int *count);
+
+/* a field's numbers as the game's, as the retail client turns them (each:
+1, or 0 when the field wasn't sent or isn't of that kind) */
+/* a point or vector's reals into out (2 or 3 of them; a partial delta's
+components not sent are left as they were): how many */
+int ce_delta_reals(const struct ce_delta *delta, int index, float *out);
+/* a position in world units; an offset is added to what position holds
+(the last position) */
+int ce_delta_position(const struct ce_delta *delta, int index, float position[3]);
+/* a velocity, per tick (none: zero) */
+int ce_delta_velocity(const struct ce_delta *delta, int index, float velocity[3]);
+/* a direction, a unit vector */
+int ce_delta_direction(const struct ce_delta *delta, int index, float direction[3]);
 
 #endif

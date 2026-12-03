@@ -19,6 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ce_deltas.h"
 
+#include <math.h>
 #include <string.h>
 
 enum
@@ -32,6 +33,11 @@ enum
 	COMPACT_VELOCITY_BITS = 16,
 	DIRECTION_BITS = 20,
 };
+
+/* a whole position's range, each axis (-5000 to 5000 world units), and an
+offset's (-8 to 8) */
+#define POSITION_RANGE 10000.0
+#define OFFSET_RANGE 8.0
 
 #define BITS(width) { CE_KIND_BITS, width, 0 }
 
@@ -476,6 +482,7 @@ int ce_delta_read(struct ce_bits *bits, int type, int partial, int compact, stru
 	delta->partial = partial ? 1 : 0;
 	delta->entry = 0;
 	delta->entries = 1;
+	delta->compact = compact ? 1 : 0;
 	delta->fields = definition->header_fields + definition->body_fields;
 	delta->words = 0;
 	/* (a partial delta: its body's bits first) */
@@ -514,4 +521,108 @@ const unsigned int *ce_delta_value(const struct ce_delta *delta, int index, int 
 	if (count)
 		*count = delta->field[index].count;
 	return delta->word + delta->field[index].first;
+}
+
+/* ---------- numbers into the game's */
+
+/* a number of width bits over 0 to 1 */
+static double fraction(unsigned int number, int width)
+{
+	return (double)number / (double)((1u << width) - 1u);
+}
+
+/* a field's, when it is of kind and was sent */
+static const struct ce_delta_field *field_of(const struct ce_delta *delta, int index, int kind)
+{
+	if (!delta || index < 0 || index >= delta->fields || delta->field[index].form == CE_FORM_NOT_SENT ||
+		delta->field[index].type >= CE_FIELD_TYPES || ce_field_encodings[delta->field[index].type].kind != kind)
+	{
+		return NULL;
+	}
+	return &delta->field[index];
+}
+
+int ce_delta_reals(const struct ce_delta *delta, int index, float *out)
+{
+	const struct ce_delta_field *field = field_of(delta, index, CE_KIND_POINT);
+	int component;
+
+	if (!field || !out)
+		return 0;
+	for (component = 0; component < field->count; component++)
+	{
+		if (delta->word_sent[field->first + component])
+			memcpy(&out[component], &delta->word[field->first + component], sizeof(float));
+	}
+	return field->count;
+}
+
+int ce_delta_position(const struct ce_delta *delta, int index, float position[3])
+{
+	const struct ce_delta_field *field = field_of(delta, index, CE_KIND_POSITION);
+	int axis;
+
+	if (!field || !position)
+		return 0;
+	for (axis = 0; axis < 3; axis++)
+	{
+		unsigned int number = delta->word[field->first + axis];
+
+		if (field->form == CE_FORM_OFFSET)
+		{
+			/* (a sign and 9 bits of 8 world units, onto the last) */
+			double offset = fraction(number & ((1u << OFFSET_BITS) - 1), OFFSET_BITS) * OFFSET_RANGE;
+
+			position[axis] += (float)(number >> OFFSET_BITS & 1 ? -offset : offset);
+		}
+		else
+		{
+			position[axis] = (float)(fraction(number, delta->compact ? COMPACT_POSITION_BITS : POSITION_BITS) *
+				POSITION_RANGE - POSITION_RANGE / 2);
+		}
+	}
+	return 1;
+}
+
+int ce_delta_velocity(const struct ce_delta *delta, int index, float velocity[3])
+{
+	const struct ce_delta_field *field = field_of(delta, index, CE_KIND_VELOCITY);
+	double range;
+	int axis;
+
+	if (!field || !velocity)
+		return 0;
+	range = ce_field_encodings[field->type].bits;
+	for (axis = 0; axis < 3; axis++)
+	{
+		velocity[axis] = field->form == CE_FORM_ZERO ? 0.0f : (float)(fraction(delta->word[field->first + axis],
+			delta->compact ? COMPACT_VELOCITY_BITS : VELOCITY_BITS) * 2.0 * range - range);
+	}
+	return 1;
+}
+
+/* (a sine or cosine this near 0 is 0) */
+static double flush(double value)
+{
+	return value < 0.0001 && value > -0.0001 ? 0.0 : value;
+}
+
+int ce_delta_direction(const struct ce_delta *delta, int index, float direction[3])
+{
+	const struct ce_delta_field *field = field_of(delta, index, CE_KIND_NORMAL);
+	const double pi = 3.14159265358979323846;
+	double from_up, around;
+	int width;
+
+	if (!field || !direction)
+		return 0;
+	width = delta->compact ? ce_field_encodings[field->type].bits : DIRECTION_BITS;
+	/* (two angles: from straight up, 0 to pi; around, 0 to 2 pi from the y
+	axis's negative side) */
+	from_up = fraction(delta->word[field->first], width) * pi;
+	around = fraction(delta->word[field->first + 1], width) * 2.0 * pi - pi / 2.0;
+	direction[0] = (float)(flush(cos(around)) * flush(sin(from_up)));
+	direction[1] = (float)(flush(sin(around)) * flush(sin(from_up)));
+	direction[2] = (float)flush(cos(from_up));
+	return 1;
 }

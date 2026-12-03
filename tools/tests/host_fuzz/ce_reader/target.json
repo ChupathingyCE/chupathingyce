@@ -3,5 +3,6 @@
   "harness": "port/linux/tests/ce_reader_fuzz.c",
   "sources": ["port/linux/src/ce_reader.c", "port/linux/src/ce_deltas.c", "port/linux/src/ce_wire.c"],
   "flags": ["-std=gnu11"],
+  "libraries": ["-lm"],
   "max_len": 1400
 }
