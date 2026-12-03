@@ -47,3 +47,68 @@ stay as the names the code calls, and each one now reads the map's kind.
 A map's kinds stand from its open until the next map opens. The OpenSauce
 and MCC kinds are the exception: each ends when its module lets go of the
 map as it unloads, as those checks always did.
+
+## Who wins where two families meet
+
+On Halo PC, Chimera and OpenSauce were made apart, and a map that needed both
+could have them step on each other. Here both run on the same game, so each
+place they meet has one rule. SPV3 is the case that matters most: its levels
+are OpenSauce maps, and its HUD, legs and skulls are Chimera scripts.
+
+**Script functions.** A name is looked up in this order, and the first
+family that has it answers:
+
+1. MCC's, on an MCC map only. `bit_test` returns a long there, and
+   `player_effect_set_max_vibrate` is `player_effect_set_max_rumble`.
+2. While a Chimera script's `execute_script` runs, the Lua layer's own two
+   sets (`lua_scripting.c`'s `lua_scripting_hs_function_find`): first its
+   stand-ins for OpenSauce's functions, on an OpenSauce map and only for a
+   name the OpenSauce module doesn't have; then Halo PC's functions that
+   only scripts call (`set_digital_forward_throttle` and the like).
+3. Stubbs', in Stubbs mode only.
+4. Halo's own.
+5. OpenSauce's, on an OpenSauce map only. `bit_test` returns a boolean
+   there. Today a name both have, as `physics_get_gravity`, is answered by
+   Halo's (a scale). Once #2223 lands, OpenSauce's comes before Halo's on
+   its maps, and `physics_get_gravity` gives OpenSauce's answer (the gravity
+   itself).
+
+MCC and OpenSauce are never on the same map, so their versions of `bit_test`,
+`bit_toggle`, `abs_real`, `physics_set_gravity` and
+`objects_distance_to_object` never meet.
+
+A Chimera script's `execute_script` uses the same lookup as the map's own
+scripts. On an OpenSauce map, OpenSauce's functions are the OpenSauce
+module's, the same ones the map's scripts call. The Lua layer's own versions
+of a few of them (`lua_opensauce.c`) only stand in for one the module doesn't
+have yet. Once #2223 lands, the module has every one of them.
+
+**Script globals.** Halo's own globals come first, then the map's, then
+OpenSauce's on its maps. `f0` to `f5` are one set of values: what a map's script
+sets, a Chimera script reads through Twiddlings at OpenSauce's addresses for
+them, and the other way around.
+
+**Post-processing.** There is one post-processing state per map, the
+OpenSauce module's, and it's the one that's drawn. The map's scripts and a
+Chimera script's `pp_*` calls both change it. Within a tick, the map's scripts
+run first and a Chimera script's `tick` callback runs after them (its
+`pretick` before them), so a script's change in `tick` is what that tick
+draws. Turning off `display.opensauce_post_processing` hides it whatever
+either one sets.
+
+**HUD.** Once #2235 lands, OpenSauce's HUD rules (its gelo flags: hiding
+health, shields and the motion sensor while zoomed) apply to the HUD's
+meters, whatever tags a Chimera script has changed them to. Once a Chimera
+script's `hud_message` and `draw_text` draw (#2107; today they do nothing),
+that text is the script's own: those flags never hide it, as Chimera's text
+on Halo PC was never hidden by OpenSauce's.
+
+**First-person legs.** A map whose scripts draw legs (SPV3's `fp_legs.lua`)
+draws its own. Once the game's first-person legs option lands (#1783), it
+stays off on those maps, so there are never two pairs. On `spv3b30_evolved`, SPV3's script
+logs `invalid tag in spawn_object` once and draws no legs. That map has no
+legs tag for its player (SPV3's other levels do), and Chimera gives the same
+error there.
+
+**Gravity.** `physics_set_gravity` scales the game's gravity on OpenSauce's
+maps (put back when the map unloads), and MCC's on MCC maps.
