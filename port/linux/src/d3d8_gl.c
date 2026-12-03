@@ -57,6 +57,9 @@ static void prep_vertex_program_made(struct vertex_shader_object *object);
 static void prep_note(unsigned long *noted, struct vertex_shader_object *object, BOOL immediate, BOOL lit,
 	BOOL plasma, BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel);
 static void prep_present(void);
+static void prep_note_pipeline(struct vertex_shader_object *object, BOOL immediate, BOOL lit, BOOL plasma,
+	BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel,
+	unsigned long long state, unsigned long long stencil, unsigned long target);
 #endif
 
 #ifdef HALO_BGFX
