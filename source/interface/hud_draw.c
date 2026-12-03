@@ -2385,6 +2385,30 @@ static boolean hud_digits_elsewhere_allowed(
 	}
 	return TRUE;
 }
+
+/* port: a HUD number's width (characters of it) and its digits' height,
+before the HUD's scale, in its placement offset's units: for an OpenSauce
+map's waypoint labels (hud_nav_points.c). FALSE without the HUD's digits */
+boolean hud_numbers_unscaled_size(
+	short characters,
+	real *width,
+	real *height)
+{
+	long hud_number_index = interface_get_tag_index(_interface_hud_digits);
+	struct hud_number_definition const *hud_number;
+	struct bitmap_data const *bitmap = NULL;
+	real_rectangle2d const *clip = NULL;
+
+	if (hud_number_index == NONE)
+		return FALSE;
+	hud_number = hud_number_definition_get(hud_number_index);
+	hud_retrieve_bitmap_and_bounding_rect(hud_number->number_bitmap.index, 0, 0, &bitmap, &clip);
+	if (!bitmap)
+		return FALSE;
+	*width = (real)characters*hud_number->screen_width;
+	*height = (clip ? clip->y1 - clip->y0 : 1.0f)*bitmap->height*hud_bitmap_group_scale(hud_number->number_bitmap.index);
+	return TRUE;
+}
 #else
 #define hud_digits_elsewhere_allowed(source_bitmap, number_bitmap) FALSE
 #endif
