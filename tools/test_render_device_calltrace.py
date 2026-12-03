@@ -23,8 +23,9 @@ render states at the end.
 changes to a moved file or to the backend (a state written to the wrong
 slot, an unlock dropped, a lock flag changed, a field written wrong, the
 lock operation not set, a held color written at every vertex, an incomplete
-visibility test read as known, a pair written as four values) must give a
-trace that differs.
+visibility test read as known, a pair written as four values, a layout's
+elements read from another's, a border color dropped) must give a trace
+that differs.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
 build/linux or build/linux64; the first there is, or --build). The traces
@@ -83,6 +84,12 @@ MUTATIONS = [
      "\tif (result == D3DERR_TESTINCOMPLETE)\n\t\treturn 0;\n", "", "an incomplete visibility test read as known"),
     ("rasterizer_xbox_widgets", BACKEND,
      "\tif (value[2] == 0.0f && value[3] == 1.0f)", "\tif (0)", "a pair written as four values"),
+    ("rasterizer_xbox_motion_sensor", BACKEND,
+     "rd_d3d8.layout_first[rd_d3d8.layout_count] = (uint8_t)rd_d3d8.element_count;",
+     "rd_d3d8.layout_first[rd_d3d8.layout_count] = 0;", "a layout's elements read from the first layout's"),
+    ("rasterizer_xbox_motion_sensor", "source/rasterizer/xbox/rasterizer_xbox_motion_sensor.c",
+     "motion_sensor_sampler(_rd_sampler_border_bit, 0, 0x46000000, 0);",
+     "motion_sensor_sampler(_rd_sampler_border_bit, 0, 0, 0);", "the sweep's border color dropped"),
 ]
 
 

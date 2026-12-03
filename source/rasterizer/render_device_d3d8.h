@@ -80,15 +80,19 @@ its ring holds a strip of 21 points; a longer one isn't drawn (and logs) */
 #else
 #define RD_D3D8_FRAME_BYTES 8192
 #endif
-#define RD_D3D8_LAYOUTS 8
+/* the layouts the moved files make, their elements one after another: as
+many as they make between them (each makes its own once), with room to
+spare */
+#define RD_D3D8_LAYOUTS 16
+#define RD_D3D8_LAYOUT_ELEMENTS 48
 
 struct rd_d3d8_state
 {
 	unsigned char frame[RD_D3D8_FRAME_BYTES];
 	uint32_t frame_used;
-	struct rd_vertex_element layouts[RD_D3D8_LAYOUTS][RD_VERTEX_REGISTERS];
-	uint8_t layout_counts[RD_D3D8_LAYOUTS];
-	uint32_t layout_count, layout;
+	struct rd_vertex_element elements[RD_D3D8_LAYOUT_ELEMENTS];
+	uint8_t layout_first[RD_D3D8_LAYOUTS], layout_counts[RD_D3D8_LAYOUTS];
+	uint32_t layout_count, element_count, layout;
 	struct rd_stream stream;
 };
 
@@ -277,13 +281,16 @@ RD_API rd_layout rd_layout_make(const struct rd_vertex_element *elements, uint32
 {
 	rd_layout layout = { 0 };
 
-	if (rd_d3d8.layout_count >= RD_D3D8_LAYOUTS || count > RD_VERTEX_REGISTERS)
+	if (rd_d3d8.layout_count >= RD_D3D8_LAYOUTS || count > RD_VERTEX_REGISTERS ||
+		count > RD_D3D8_LAYOUT_ELEMENTS - rd_d3d8.element_count)
 	{
 		rd_d3d8_unsupported("rd_layout_make (past the backend's layouts)");
 		return layout;
 	}
-	memcpy(rd_d3d8.layouts[rd_d3d8.layout_count], elements, count * sizeof(*elements));
+	memcpy(rd_d3d8.elements + rd_d3d8.element_count, elements, count * sizeof(*elements));
+	rd_d3d8.layout_first[rd_d3d8.layout_count] = (uint8_t)rd_d3d8.element_count;
 	rd_d3d8.layout_counts[rd_d3d8.layout_count] = (uint8_t)count;
+	rd_d3d8.element_count += count;
 	layout.id = ++rd_d3d8.layout_count;
 	return layout;
 }
@@ -924,7 +931,7 @@ RD_API void rd_draw(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_c
 		rd_d3d8_unsupported("rd_draw (a stream past the frame memory)");
 		return;
 	}
-	elements = rd_d3d8.layouts[rd_d3d8.layout - 1];
+	elements = rd_d3d8.elements + rd_d3d8.layout_first[rd_d3d8.layout - 1];
 	count = rd_d3d8.layout_counts[rd_d3d8.layout - 1];
 	IDirect3DDevice8_Begin(global_d3d_device, (D3DPRIMITIVETYPE)primitive);
 	for (vertex = first_vertex; vertex < first_vertex + vertex_count; vertex++)
