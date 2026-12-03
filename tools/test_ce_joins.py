@@ -567,6 +567,39 @@ def test_join_is_refused_cleanly(harness):  # noqa: F811
         server.stop()
 
 
+def test_pings_are_answered(harness):  # noqa: F811
+    """A client's ping (message 1: its time, unreliable) is answered at once
+    with a pong (message 3: its time back and the server's), as our
+    capture of Custom Edition 1.0.10's server shows (01 4f40411c 01 ->
+    01 4f40411c 4f4041b6 03), before a join is taken too."""
+    import time
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        client.send(b"\xfe\xfe\x64" + struct.pack(">H", client.in_sequence))
+        pongs = []
+        for attempt in range(3):
+            ping = bytes.fromhex("014f40411c01")
+            sealed = seal(client.key, frame([ping]))
+            client.send(b"\xfe\xfe" + sealed if sealed[:2] == b"\xfe\xfe" else sealed)
+            deadline = time.time() + 2
+            while time.time() < deadline and not pongs:
+                packet = client.receive()
+                if packet[:2] == b"\xfe\xfe" and packet[2:4] != b"\xfe\xfe":
+                    continue
+                body = packet[2:] if packet[:2] == b"\xfe\xfe" else packet
+                pongs += [m for m in unframe(open_sealed(client.key, body)) if m[-1] == 3]
+            if pongs:
+                break
+            time.sleep(0.3)
+        assert pongs and len(pongs[0]) == 10
+        assert pongs[0][:5] == bytes.fromhex("014f40411c") and pongs[0][0] == 1
+    finally:
+        server.stop()
+
+
 def test_wrong_answer_closes(harness):  # noqa: F811
     server = JoinServer(harness)
     client = Client(server.port)
