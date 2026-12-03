@@ -163,6 +163,36 @@ static int rd_d3d8_vertex_gives(const struct rd_vertex_element *element, const u
 		vertex[element->offset + rd_d3d8_vertex_bytes(element->format)] != 0;
 }
 
+/* rd_set_streams */
+void rd_d3d8_set_streams(const struct rd_stream *streams, uint32_t count)
+{
+	uint32_t index;
+
+	if (count)
+		rd_d3d8.stream = streams[0];
+	for (index = 0; index < count; index++)
+	{
+		if (streams[index].buffer.id == RD_FRAME_MEMORY)
+		{
+			if (count > 1)
+				rd_d3d8_unsupported("rd_set_streams (frame memory and others)");
+		}
+		else if (streams[index].offset)
+			rd_d3d8_unsupported("rd_set_streams (a buffer from an offset)");
+		else
+			IDirect3DDevice8_SetStreamSource(global_d3d_device, index,
+				(D3DVertexBuffer *)xbox_pointer(streams[index].buffer.id), streams[index].stride);
+	}
+}
+
+/* rd_draw_indexed */
+void rd_d3d8_draw_indexed(uint32_t primitive, uint32_t first_index, uint32_t index_count, uint32_t base_vertex)
+{
+	IDirect3DDevice8_SetIndices(global_d3d_device, (D3DIndexBuffer *)xbox_pointer(rd_d3d8.indices.id), base_vertex);
+	IDirect3DDevice8_DrawIndexedPrimitive(global_d3d_device, (D3DPRIMITIVETYPE)primitive, 0, 0, first_index,
+		(index_count - D3DPRIMITIVETOVERTEXCOUNT[primitive][1]) / D3DPRIMITIVETOVERTEXCOUNT[primitive][0]);
+}
+
 /* rd_draw: from a buffer, DrawVertices; from frame memory, the replay */
 void rd_d3d8_replay(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count)
 {

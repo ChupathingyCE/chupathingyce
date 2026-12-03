@@ -32,7 +32,7 @@ tools/tests/render_device/make_contract.py from the header, then kept):
 /* ---------- versions */
 
 RD_CHECK(RD_INTERFACE_MAJOR == 1, "the major version this contract is for");
-RD_CHECK(RD_INTERFACE_MINOR == 8, "the minor version this contract is for");
+RD_CHECK(RD_INTERFACE_MINOR == 9, "the minor version this contract is for");
 
 /* ---------- layouts */
 
@@ -270,7 +270,9 @@ RD_VALUE(_rd_vertex_ubyte4n, 10);
 RD_VALUE(_rd_vertex_normpacked3, 11);
 RD_VALUE(_rd_vertex_ubyte3n, 12);
 RD_VALUE(_rd_vertex_short1, 13);
-RD_VALUE(NUMBER_OF_RD_VERTEX_FORMATS, 14);
+RD_VALUE(_rd_vertex_ubyte2n, 14);
+RD_VALUE(_rd_vertex_short1n, 15);
+RD_VALUE(NUMBER_OF_RD_VERTEX_FORMATS, 16);
 RD_VALUE(_rd_vertex_element_held_bit, 1 << 0);
 RD_VALUE(_rd_texture_2d, 0);
 RD_VALUE(_rd_texture_cube, 1);
@@ -433,7 +435,7 @@ RD_VALUE(_rd_post_frame_done, 1);
 RD_VALUE(NUMBER_OF_RD_POSTS, 2);
 
 RD_VALUE(RD_INTERFACE_MAJOR, 1);
-RD_VALUE(RD_INTERFACE_MINOR, 8);
+RD_VALUE(RD_INTERFACE_MINOR, 9);
 RD_VALUE(RD_FRAMES_IN_FLIGHT, 2);
 RD_VALUE(RD_LITTLE_ENDIAN, 1);
 RD_VALUE(RD_FRAME_MEMORY, 0xffffffffu);

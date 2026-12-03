@@ -21,7 +21,14 @@ render states at the end.
 
 Run for every file, it also sums the layouts each moved file made (and
 their elements) against the room the transitional backend has for them,
-since every moved file shares one pool.
+since every moved file shares one pool. And it checks the layout of every
+draw from a buffer against the vertex shader declaration of its vertex type
+(rasterizer_xbox_vertex_shaders_initialize.c): each element's register,
+format, offset and stream, and each stream's stride against the vertex
+type's size (rasterizer_geometry.c). The transitional backend draws buffers
+with the declaration, not the layout, so nothing else reads the layouts
+until a native backend does. A vertex type with no declaration of its own
+(the uncompressed environment and model, a lightmap alone) must have none.
 
 --self-test proves the gate fails when it should: each of a few one-line
 changes to a moved file or to the backend (a state written to the wrong
@@ -31,8 +38,10 @@ visibility test read as known, a pair written as four values, a layout's
 elements read from another's, a border color dropped, a mirrored map
 wrapped, a blend constant written after the operation, a lock flag changed
 to a discard and back, a byte value's order, a registration dropped, a
-value chosen by its numbers, a ring's usage) must give a trace that
-differs.
+value chosen by its numbers, a ring's usage, a frame's first lock without
+its wait, an indexed draw's base, a strip's count) must give a trace
+that differs, and each of a few changes to a layout (an offset, a format, a
+stream, a vertex type given another's) must fail the layout check.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
 build/linux or build/linux64; the first there is, or --build). The traces
@@ -128,7 +137,149 @@ MUTATIONS = [
      "\t\t\t\t0, D3DPOOL_DEFAULT, (D3DVertexBuffer **)&made);",
      "result = IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, bytes, D3DUSAGE_WRITEONLY,\n"
      "\t\t\t\t0, D3DPOOL_DEFAULT, (D3DVertexBuffer **)&made);", "a ring made without its dynamic usage"),
+    ("rasterizer_xbox_draw_primitives", "source/rasterizer/xbox/rasterizer_xbox_draw_primitives.c",
+     "\t\t\t\tgroup->first_lock ? _rd_map_discard : _rd_map_no_overwrite,",
+     "\t\t\t\t_rd_map_no_overwrite,", "a frame's first vertex lock without its wait"),
+    ("rasterizer_xbox_draw_primitives", BACKEND_SOURCE,
+     "IDirect3DDevice8_SetIndices(global_d3d_device, (D3DIndexBuffer *)xbox_pointer(rd_d3d8.indices.id), base_vertex);",
+     "IDirect3DDevice8_SetIndices(global_d3d_device, (D3DIndexBuffer *)xbox_pointer(rd_d3d8.indices.id), 0);",
+     "an indexed draw's base vertex dropped"),
+    ("rasterizer_xbox_draw_primitives", BACKEND_SOURCE,
+     "(index_count - D3DPRIMITIVETOVERTEXCOUNT[primitive][1]) / D3DPRIMITIVETOVERTEXCOUNT[primitive][0]",
+     "index_count / D3DPRIMITIVETOVERTEXCOUNT[primitive][0]", "a strip's primitives counted as its indices"),
 ]
+
+
+# --self-test: changes to a layout the layout check must catch (the driver
+# run, the file changed, the text replaced, its replacement, what it shows)
+LAYOUT_MUTATIONS = [
+    ("rasterizer_xbox_draw_primitives", "source/rasterizer/xbox/rasterizer_xbox_draw_primitives.c",
+     "{ 4, 0, _rd_vertex_short2n, 0, 24, 0 },", "{ 4, 0, _rd_vertex_short2n, 0, 26, 0 },",
+     "a model's texture coordinates at the wrong offset"),
+    ("rasterizer_xbox_draw_primitives", "source/rasterizer/xbox/rasterizer_xbox_draw_primitives.c",
+     "{ 5, 0, _rd_vertex_ubyte2n, 0, 28, 0 },", "{ 5, 0, _rd_vertex_short1, 0, 28, 0 },",
+     "a model's node indices in the wrong format"),
+    ("rasterizer_xbox_draw_primitives", "source/rasterizer/xbox/rasterizer_xbox_draw_primitives.c",
+     "{ 8, 1, _rd_vertex_short2n, 0, 4, 0 },", "{ 8, 0, _rd_vertex_short2n, 0, 4, 0 },",
+     "a lightmap's coordinates read from the first stream"),
+    ("rasterizer_xbox_draw_primitives", "source/rasterizer/xbox/rasterizer_xbox_draw_primitives.c",
+     "\t\tNONE, _layout_environment, NONE, NONE, NONE, _layout_model,",
+     "\t\t_layout_environment, _layout_environment, NONE, NONE, NONE, _layout_model,",
+     "the uncompressed environment given the compressed one's layout"),
+    ("rasterizer_xbox_decals", "source/rasterizer/xbox/rasterizer_xbox_decals.c",
+     "{ 4, 0, _rd_vertex_short2n, 0, offsetof(struct decal_vertex, texcoord), 0 },",
+     "{ 4, 0, _rd_vertex_float2, 0, offsetof(struct decal_vertex, texcoord), 0 },",
+     "a decal's texture coordinates in the wrong format"),
+]
+
+# each vertex type a buffer is drawn with and its vertex shader declaration
+# (its byte offset in vertex_shader_declarations, the one the shaders that
+# draw that type are given); NUMBER_OF_RASTERIZER_VERTEX_TYPES (12) is an
+# environment with its lightmap in a second stream. Every other type has no
+# layout
+VERTEX_TYPE_DECLARATIONS = {
+    1: 0xC4,   # environment (compressed)
+    5: 0x78,   # model (compressed)
+    6: 0x34,   # dynamic unlit
+    8: 0x64,   # dynamic screen
+    9: 0x00,   # debug
+    10: 0x10,  # decal
+    11: 0x20,  # detail object
+    12: 0x9C,  # environment (compressed) with its lightmap
+}
+# the types with none that a driver must draw, so the check sees them refused
+VERTEX_TYPES_WITHOUT = {0, 3, 4}
+# each Direct3D 8 declaration type's rd_ format, by name
+VSDT_FORMATS = {"FLOAT1": "float1", "FLOAT2": "float2", "FLOAT3": "float3", "FLOAT4": "float4",
+                "D3DCOLOR": "color", "SHORT1": "short1", "SHORT2": "short2", "SHORT4": "short4",
+                "NORMSHORT1": "short1n", "NORMSHORT2": "short2n", "NORMSHORT4": "short4n",
+                "NORMPACKED3": "normpacked3", "PBYTE2": "ubyte2n", "PBYTE3": "ubyte3n", "PBYTE4": "ubyte4n"}
+FORMAT_BYTES = {"float1": 4, "float2": 8, "float3": 12, "float4": 16, "color": 4, "short1": 2, "short2": 4,
+                "short4": 8, "short1n": 2, "short2n": 4, "short4n": 8, "normpacked3": 4, "ubyte2n": 2,
+                "ubyte3n": 3, "ubyte4n": 4}
+
+
+def declarations():
+    """vertex_shader_declarations decoded: by byte offset, the set of
+    (register, stream, rd_ format number, offset) elements and each stream's
+    size"""
+    vsdt = {int(value, 16): name for name, value in
+            re.findall(r"#define D3DVSDT_(\w+) (0x[0-9A-Fa-f]+)", (ROOT / "port/include/xdk/xdk_d3d8.h").read_text())}
+    formats = {name: int(value) for name, value in
+               re.findall(r"_rd_vertex_(\w+) = (\d+)", (ROOT / "source/rasterizer/render_device.h").read_text())}
+    text = (ROOT / "source/rasterizer/xbox/rasterizer_xbox_vertex_shaders_initialize.c").read_text()
+    table = re.search(r"vertex_shader_declarations\[\] =\s*\{(.*?)\};", text, re.S).group(1)
+    words = [int(word, 16) for word in re.findall(r"0x[0-9A-Fa-f]+", table)]
+    decoded, start, current = {}, 0, None
+    for index, word in enumerate(words):
+        if current is None:
+            current, stream, offsets, start = (set(), {}), 0, {}, index * 4
+        if word == 0xFFFFFFFF:
+            decoded[start] = current
+            current = None
+        elif word & 0xF0000000 == 0x20000000:
+            stream = word & 0xF
+            offsets[stream] = 0
+        elif word & 0xF0000000 == 0x40000000:
+            name = VSDT_FORMATS[vsdt[(word >> 16) & 0xFF]]
+            current[0].add((word & 0xFF, stream, formats[name], offsets[stream]))
+            offsets[stream] += FORMAT_BYTES[name]
+            current[1][stream] = offsets[stream]
+        else:
+            raise ValueError(f"a declaration word not decoded: {word:#x}")
+    return decoded
+
+
+def vertex_type_sizes():
+    text = (ROOT / "source/rasterizer/rasterizer_geometry.c").read_text()
+    table = re.search(r"rasterizer_vertex_type_sizes\[\]=\s*\{(.*?)\};", text, re.S).group(1)
+    return [int(size) for size in re.findall(r"\d+", table)]
+
+
+def layout_check(notes_by_file):
+    """each draw from a buffer's layout (the notes d3d8_log.c makes at the
+    draw) against its vertex type's declaration, and its strides against the
+    type's size"""
+    decoded = declarations()
+    sizes = vertex_type_sizes()
+    problems, drawn = [], set()
+    for name, notes in notes_by_file.items():
+        for line in notes.splitlines():
+            found = re.match(r"draw type (-?\d+) strides (\d+) (\d+) layout (.*)", line)
+            if not found:
+                continue
+            kind, strides, layout = int(found.group(1)), (int(found.group(2)), int(found.group(3))), found.group(4)
+            drawn.add(kind)
+            if kind == -1:
+                problems.append(f"{name}: a draw from a buffer whose driver didn't name its vertex type")
+                continue
+            if kind not in VERTEX_TYPE_DECLARATIONS:
+                if layout != "none":
+                    problems.append(f"{name}: vertex type {kind} has no declaration but was drawn with {layout}")
+                continue
+            if layout == "none":
+                problems.append(f"{name}: vertex type {kind} drawn with no layout")
+                continue
+            elements = {tuple(int(part) for part in element.split(":")) for element in layout.split()}
+            wanted, stream_sizes = decoded[VERTEX_TYPE_DECLARATIONS[kind]]
+            if elements != wanted:
+                problems.append(f"{name}: vertex type {kind}'s layout {sorted(elements)} isn't its declaration's "
+                                f"({VERTEX_TYPE_DECLARATIONS[kind]:#x}): {sorted(wanted)}")
+            # (stream 0 the type's vertices, or an environment's; stream 1 a lightmap's)
+            type_sizes = {0: sizes[1 if kind == 12 else kind], 1: sizes[3]}
+            for stream, size in stream_sizes.items():
+                if not strides[stream] == size == type_sizes[stream]:
+                    problems.append(f"{name}: vertex type {kind}'s stream {stream}: stride {strides[stream]}, "
+                                    f"declaration {size}, the type's size {type_sizes[stream]}")
+    missing = (set(VERTEX_TYPE_DECLARATIONS) | VERTEX_TYPES_WITHOUT) - drawn
+    if missing:
+        problems.append(f"no driver draws vertex types {sorted(missing)}")
+    for problem in sorted(set(problems))[:20]:
+        print(f"layout check: {problem}")
+    if not problems:
+        print(f"layout check: {len(drawn)} vertex types' draws match their declarations "
+              f"({len(VERTEX_TYPE_DECLARATIONS)} with layouts)")
+    return not problems
 
 
 def run(command, **options):
@@ -301,6 +452,38 @@ def layout_room(tree, names):
     return fits
 
 
+def layout_notes(tree, names, folder="calltrace"):
+    return {name: (ROOT / tree.build / folder / name / "new.notes").read_text() for name in names}
+
+
+def layout_self_test(tree):
+    """each layout mutation must fail the layout check, the others' notes as
+    they are"""
+    results = []
+    # (the other files' notes: from their own traces, made first if need be)
+    for other in drivers():
+        if not (ROOT / tree.build / "calltrace" / other / "new.notes").is_file():
+            trace(tree, other)
+    for index, (name, path, old, new, what) in enumerate(LAYOUT_MUTATIONS):
+        text = (ROOT / path).read_text()
+        if text.count(old) != 1:
+            print(f"layout self-test {index}: {what}: its text isn't in {path} once (update LAYOUT_MUTATIONS)")
+            results.append(False)
+            continue
+        work = ROOT / tree.build / "calltrace-self-test" / name / f"layout{index}"
+        work.mkdir(parents=True, exist_ok=True)
+        source = work / Path(path).name
+        source.write_text(text.replace(old, new))
+        common = common_objects(tree, name, work)
+        build_and_run(tree, name, "new", source, work, common)
+        notes = layout_notes(tree, drivers())
+        notes[name] = (work / "new.notes").read_text()
+        caught = not layout_check(notes)
+        print(f"layout self-test {index}: {what} ({name}): {'caught' if caught else 'NOT CAUGHT'}")
+        results.append(caught)
+    return all(results)
+
+
 def self_test(tree):
     results = []
     bases = {}
@@ -338,7 +521,7 @@ def self_test(tree):
         caught = before != after
         print(f"self-test {index}: {what} ({name}): {'caught' if caught else 'NOT CAUGHT'}")
         results.append(caught)
-    return all(results)
+    return all(results) and layout_self_test(tree)
 
 
 def drivers():
@@ -359,6 +542,7 @@ def test_calltrace():
     tree = tree_or_fail()
     assert all([trace(tree, name) for name in drivers()])
     assert layout_room(tree, drivers())
+    assert layout_check(layout_notes(tree, drivers()))
 
 
 def test_self_test():
@@ -381,6 +565,7 @@ def main():
     results = [trace(tree, name, arguments.base) for name in (arguments.files or drivers())]
     if not arguments.files:
         results.append(layout_room(tree, drivers()))
+        results.append(layout_check(layout_notes(tree, drivers())))
     sys.exit(0 if all(results) else 1)
 
 

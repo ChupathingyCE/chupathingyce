@@ -19,7 +19,7 @@ void *trace_map(unsigned long long at, unsigned long bytes);
 
 /* ---------- the block resources and their memory are made in */
 
-#define D3D8_LOG_BYTES (1 << 22)
+#define D3D8_LOG_BYTES (1 << 24)
 
 static unsigned char *d3d8_log_block;
 static unsigned long d3d8_log_used;
@@ -27,6 +27,16 @@ static unsigned long d3d8_log_used;
 unlock at this count fails (none: -1) */
 int d3d8_log_fail_create, d3d8_log_create_null, d3d8_log_fail_lock_at = -1, d3d8_log_lock_count;
 int d3d8_log_fail_unlock_at = -1, d3d8_log_unlock_count;
+/* (and the create at this count fails, none: -1) */
+int d3d8_log_fail_create_at = -1, d3d8_log_create_count;
+
+static long d3d8_log_create_result(void)
+{
+	int fails = d3d8_log_fail_create || d3d8_log_create_count == d3d8_log_fail_create_at;
+
+	d3d8_log_create_count++;
+	return fails ? -1 : 0;
+}
 
 /* (each create, lock and unlock line ends with the game's lock operation
 then, rasterizer_globals.current_lock_operation) */
@@ -75,7 +85,7 @@ static void *d3d8_log_alloc(unsigned long bytes)
 a registered buffer's header) and the memory a driver hands the file as
 the game's (game state, caches), each in a place of its own in the block,
 so that which of the two is asked first doesn't move the other */
-static unsigned long d3d8_log_heap_used = D3D8_LOG_BYTES / 2, d3d8_log_game_used = D3D8_LOG_BYTES / 4;
+static unsigned long d3d8_log_heap_used = D3D8_LOG_BYTES / 8 * 7, d3d8_log_game_used = D3D8_LOG_BYTES / 4 * 3;
 
 void *debug_malloc(unsigned int size, boolean clear, char const *file, long line)
 {
@@ -119,7 +129,7 @@ long __stdcall D3DDevice_CreateTexture(unsigned int width, unsigned int height, 
 	*texture = d3d8_log_resource(0);
 	trace("CreateTexture %u %u %u %u %d %u -> %ld op %d\n", width, height, levels, usage, format, pool,
 		d3d8_log_place(*texture), D3D8_LOG_OPERATION);
-	return d3d8_log_fail_create ? -1 : 0;
+	return d3d8_log_create_result();
 }
 
 long __stdcall D3DDevice_CreateVolumeTexture(unsigned int width, unsigned int height, unsigned int depth,
@@ -128,7 +138,7 @@ long __stdcall D3DDevice_CreateVolumeTexture(unsigned int width, unsigned int he
 	*texture = d3d8_log_resource(0);
 	trace("CreateVolumeTexture %u %u %u %u %u %d %u -> %ld op %d\n", width, height, depth, levels, usage, format, pool,
 		d3d8_log_place(*texture), D3D8_LOG_OPERATION);
-	return d3d8_log_fail_create ? -1 : 0;
+	return d3d8_log_create_result();
 }
 
 long __stdcall D3DDevice_CreateCubeTexture(unsigned int edge, unsigned int levels, unsigned long usage,
@@ -137,7 +147,7 @@ long __stdcall D3DDevice_CreateCubeTexture(unsigned int edge, unsigned int level
 	*texture = d3d8_log_resource(0);
 	trace("CreateCubeTexture %u %u %u %d %u -> %ld op %d\n", edge, levels, usage, format, pool, d3d8_log_place(*texture),
 		D3D8_LOG_OPERATION);
-	return d3d8_log_fail_create ? -1 : 0;
+	return d3d8_log_create_result();
 }
 
 long __stdcall D3DDevice_CreateVertexBuffer(unsigned int length, unsigned long usage, unsigned long fvf,
@@ -146,7 +156,7 @@ long __stdcall D3DDevice_CreateVertexBuffer(unsigned int length, unsigned long u
 	*buffer = d3d8_log_resource(length);
 	trace("CreateVertexBuffer %u %u %u %u -> %ld op %d\n", length, usage, fvf, pool, d3d8_log_place(*buffer),
 		D3D8_LOG_OPERATION);
-	return d3d8_log_fail_create ? -1 : 0;
+	return d3d8_log_create_result();
 }
 
 long __stdcall D3DDevice_CreateIndexBuffer(unsigned int length, unsigned long usage, D3DFORMAT format,
@@ -155,7 +165,7 @@ long __stdcall D3DDevice_CreateIndexBuffer(unsigned int length, unsigned long us
 	*buffer = d3d8_log_resource(length);
 	trace("CreateIndexBuffer %u %u %d %u -> %ld op %d\n", length, usage, format, pool, d3d8_log_place(*buffer),
 		D3D8_LOG_OPERATION);
-	return d3d8_log_fail_create ? -1 : 0;
+	return d3d8_log_create_result();
 }
 
 /* (the lock memory: a level's, a face's or a slice's own place in it) */
@@ -290,14 +300,64 @@ void __stdcall D3DDevice_SetVertexShaderConstant(int first, const void *data, un
 
 /* ---------- streams and draws */
 
+/* the vertex type a driver says it draws next (none: -1), and each stream's
+stride: for the layout check, outside the trace */
+int d3d8_log_draw_type = -1;
+static unsigned int d3d8_log_strides[2];
+
+/* outside the trace: a draw from a buffer, its vertex type (as the driver
+said), the layout it set and its streams' strides (the harness checks the
+layout against the vertex shader declarations) */
+static void d3d8_log_note_layout(void)
+{
+	uint32_t index;
+
+	trace_note("draw type %d strides %u %u layout", d3d8_log_draw_type, d3d8_log_strides[0], d3d8_log_strides[1]);
+	if (rd_d3d8.layout && rd_d3d8.layout <= rd_d3d8.layout_count)
+	{
+		for (index = 0; index < rd_d3d8.layout_counts[rd_d3d8.layout - 1]; index++)
+		{
+			struct rd_vertex_element const *element =
+				&rd_d3d8.elements[rd_d3d8.layout_first[rd_d3d8.layout - 1] + index];
+
+			trace_note(" %u:%u:%u:%u", (unsigned)element->reg, (unsigned)element->stream,
+				(unsigned)element->format, (unsigned)element->offset);
+		}
+	}
+	else
+	{
+		trace_note(" none");
+	}
+	trace_note("\n");
+}
+
 void __stdcall D3DDevice_SetStreamSource(unsigned int stream, D3DVertexBuffer *buffer, unsigned int stride)
 {
+	if (stream < 2)
+		d3d8_log_strides[stream] = stride;
 	trace("SetStreamSource %u %ld %u\n", stream, d3d8_log_place(buffer), stride);
 }
 
 void __stdcall D3DDevice_DrawVertices(D3DPRIMITIVETYPE type, unsigned int first, unsigned int count)
 {
+	d3d8_log_note_layout();
 	trace("DrawVertices %d %u %u\n", type, first, count);
+}
+
+/* (the indices' data where the device draws them from: D3D__IndexData, as
+the Xbox's SetIndices leaves it) */
+WORD *D3D__IndexData;
+
+void __stdcall D3DDevice_SetIndices(D3DIndexBuffer *buffer, unsigned int base_vertex)
+{
+	D3D__IndexData = buffer ? (WORD *)xbox_pointer(((struct D3DResource *)buffer)->Data) : NULL;
+	trace("SetIndices %ld %u\n", d3d8_log_place(buffer), base_vertex);
+}
+
+void __stdcall D3DDevice_DrawIndexedVertices(D3DPRIMITIVETYPE type, unsigned int count, const unsigned short *indices)
+{
+	d3d8_log_note_layout();
+	trace("DrawIndexedVertices %d %u %ld\n", type, count, d3d8_log_place(indices));
 }
 
 /* ---------- immediate mode */

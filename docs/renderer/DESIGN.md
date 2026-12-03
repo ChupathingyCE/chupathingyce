@@ -458,7 +458,13 @@ stages.
      own by a native backend, even though the transitional backend draws it
      with the vertex shader's declaration, which the game's helper sets
      until `rasterizer_xbox.c` moves. The layout counts in the pool like
-     any other. A value
+     any other. Each layout is checked against the vertex shader
+     declaration of its vertex type (register, format, offset, stream),
+     and each stream's stride against the type's size, by the call trace
+     (below), since nothing else reads it yet. A vertex type with no
+     declaration of its own (the uncompressed environment and model, which
+     are compressed before they're drawn) has no layout, so a stray draw of
+     one fails on a native backend instead of reading garbage. A value
      a register no stream feeds can be given in a vertex format (1.8), as
      the game's SetVertexData4ub, 4f, 2s and Color give it.
 
@@ -497,11 +503,32 @@ The gate for each move, in two parts:
    kind of draw the file makes: a file makes each layout lazily, at its
    first draw of that kind, and the call trace sums the layouts the
    drivers made against the transitional backend's one pool, so a draw
-   kind a driver misses is a layout the sum doesn't count.
+   kind a driver misses is a layout the sum doesn't count. Each draw from
+   a buffer also notes, outside the trace, its vertex type (which the
+   driver names), its layout and its strides, and the call trace checks
+   them against `vertex_shader_declarations` and
+   `rasterizer_vertex_type_sizes`.
 2. **The A/B (end to end).** The `rd_` hash before and after identical on
    a10, b30 and d40 (and a level that draws the file's draws, if those
    three don't), and the draw hash too, on the ticks where two runs of the
    unmoved build agree.
+   bloodgulch (solo, 600 ticks) varies from run to run in one build: what
+   streams in on its own time changes some draws' vertex data, so about a
+   third of its ticks take two to nine forms, and now and then a whole run
+   takes a rarer course from tick 380 on. There the A/B is a set check:
+   `tools/tests/draw_hash_forms/bloodgulch.json` holds every form (draw
+   hash and `rd_` hash) each tick took over 31 base runs, and
+   `tools/draw_hash.py inside` requires two runs or more of the moved
+   build to stay inside it, failing on a tick outside in every run. (A
+   single base run left out of the others lands outside on about one tick
+   in four runs, and two base runs share such a tick in 4 of 465 pairs,
+   so one run's tick outside isn't a verdict.) A tick outside in every run
+   is traced draw by draw before anything is called noise. The forms are
+   the unmoved build's: a change that draws differently anywhere on the
+   map (a shader, the loader) records them again
+   (`tools/draw_hash.py forms`, 8 base runs or more, some of them two at
+   a time: ten runs one at a time took none of the rarer courses, and one
+   of six run in pairs did).
 
 A moved file no longer has the retail object's shape: its Direct3D 8 calls
 come through the backend's inline functions, not the retail build's
@@ -551,6 +578,58 @@ that changes what it measures; it isn't a move.
 When the last file has moved, the Direct3D 8 front end and the memory watch
 are no longer used on the desktop. They stay only as long as the frozen
 OpenGL fallback needs them.
+
+### Rings: the dynamic geometry
+
+The game writes its moving geometry (particles, the debug lines, models'
+vertices made on the CPU, the dynamic triangles) into rings it lays
+out itself (`rasterizer_xbox_draw_primitives.c`): one ring of 16-bit indices
+and one of vertices per vertex type, each a `_rd_buffer_ring`. The game hands
+out a frame's room in each from its start, in order (a buffer's start vertex
+and count), and draws from those offsets: a draw's first vertex, an indexed
+draw's first index and base vertex. That bookkeeping stays the game's.
+What the interface adds is what each write means:
+
+- The frame's first write into a ring is a start, `_rd_map_discard`: no
+  draw made after it reads what the ring held before. Each later write that
+  frame is `_rd_map_no_overwrite`: bytes no draw already made reads.
+  Each window of a split screen starts the triangles over; with the split
+  screen's shared vertices (`splitscreen_VB_optimization_enabled`), a later
+  window writes its vertices after the earlier windows' room with no start,
+  and without it each window starts them over too.
+- The original Xbox's backend (and the transitional one) locks the ring with
+  the game's own flags: none at a start, which waits for the GPU to be done
+  with the buffer, and `D3DLOCK_READONLY` after, which doesn't wait. The
+  game's lock operation (`rasterizer_globals.current_lock_operation`) is set
+  around each lock as before. So the Xbox makes exactly the calls it made.
+- A native backend never waits and never watches memory. At a start it
+  gives the ring new memory, the size the ring was made with. A ring can
+  start more than once in a frame: each window of a split screen starts
+  the triangles over, and without the shared vertices the vertex rings
+  too, so up to 4 starts in one frame. So each start takes fresh space
+  from a per-frame transient pool, or a ring keeps (the most starts in a
+  frame) x (`RD_FRAMES_IN_FLIGHT` + 1) copies, which is 4 x
+  (`RD_FRAMES_IN_FLIGHT` + 1) with the split screen. Only
+  `RD_FRAMES_IN_FLIGHT` + 1 copies is too few: a frame's 4th start would
+  reuse the copy its 1st start's draws still read. Writes after a start
+  land in its memory at the game's offsets. A draw's stream or indices
+  from the ring capture the memory of the ring's latest start **when the
+  draw is made**, not when it is submitted, so a later start in the same
+  frame doesn't move the draws made before it. Nothing is cached by
+  address and nothing is converted per
+  draw: a ring is a stream as the game laid it out, so a backend uploads
+  the bytes written (or writes them in place, in memory the GPU reads) and
+  binds them with the vertex layout. This is what ends #2322's churn: the
+  Direct3D 8 front end had to guess from addresses that the game was
+  rewriting one buffer, and made a GPU buffer per draw.
+- The ring of unlit vertices has a spare the game writes on odd frames
+  instead (`fps_accumulation_frame_index`): two rings, each with its own
+  starts.
+- `rd_ring_write`, where the backend lays a ring out itself, stays for
+  callers that have no offsets of their own; the game's rings don't use it.
+- A buffer that is rewritten whole now and then, like the detail objects'
+  vertices at each new cell, is a ring too: a start, and drawn from until
+  the next.
 
 ### Steps
 

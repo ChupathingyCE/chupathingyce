@@ -91,7 +91,7 @@ after.
 #include <stdint.h>
 
 #define RD_INTERFACE_MAJOR 1
-#define RD_INTERFACE_MINOR 8
+#define RD_INTERFACE_MINOR 9
 
 #ifdef RD_BACKEND_HEADER
 #define RD_API static inline
@@ -248,7 +248,13 @@ enum
 	_rd_vertex_ubyte3n = 12,
 	/* (1.8) one short, read as it is (the detail objects' sprite) */
 	_rd_vertex_short1 = 13,
-	NUMBER_OF_RD_VERTEX_FORMATS = 14
+	/* (1.9) two unsigned bytes, each read as 0 to 1 (the Xbox's PBYTE2: a
+	compressed model vertex's node indices) */
+	_rd_vertex_ubyte2n = 14,
+	/* (1.9) one short, read as -1 to 1 (the Xbox's NORMSHORT1: a compressed
+	model vertex's node weight) */
+	_rd_vertex_short1n = 15,
+	NUMBER_OF_RD_VERTEX_FORMATS = 16
 };
 
 #define RD_VERTEX_STREAMS 16

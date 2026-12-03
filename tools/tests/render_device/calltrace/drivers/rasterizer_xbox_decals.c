@@ -13,6 +13,7 @@ decals; and the cache disposed.
 #include "memory/data.h"
 #include "memory/lruv_cache.h"
 #include "rasterizer/rasterizer.h"
+#include "rasterizer/rasterizer_geometry.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
@@ -21,6 +22,7 @@ void trace(char const *format, ...);
 void d3d8_log_begin(void);
 void d3d8_log_end(void);
 void *d3d8_log_game_memory(unsigned long bytes);
+extern int d3d8_log_draw_type;
 extern int d3d8_log_fail_lock_at, d3d8_log_lock_count;
 
 struct rasterizer_debug_options rasterizer_debug_options;
@@ -221,6 +223,8 @@ int main(void)
 	void *vertices;
 
 	d3d8_log_begin();
+	/* (every draw's vertex type, for the layout check) */
+	d3d8_log_draw_type = _rasterizer_vertex_type_decal;
 	for (index = 0; index < DRIVER_DEFINITIONS; index++)
 	{
 		*(short *)(definitions[index] + 0xc0) = blends[index];
