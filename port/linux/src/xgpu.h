@@ -430,6 +430,9 @@ void xgpu_bgfx_try_again(const char *word);
 /* the bgfx backend drawing now: its name, and the display.renderer value
 that picks it */
 void xgpu_bgfx_backend_now(const char **name, const char **setting);
+/* whether the view is dark on purpose now: a cinematic, or the scripts'
+screen fade (port/linux/game/view_dark.c) */
+int xgpu_view_dark_on_purpose(void);
 /* the overlay's quads (ui_overlay.c) over the window's picture at Present
 (plasma_shift: the plasma's second map's place, then its threads' color;
 cellwall: the cellwall's motion, side and front tints, ui_overlay_cellwall;

@@ -146,8 +146,6 @@ static void bg_telemetry_counts(char *text, size_t size)
 			(long long)(stats->gpuMemoryMax >> 20));
 }
 
-/* a handle bgfx did not make (out of handles, most likely): the first of
-its kind logged loudly, with the counts then */
 /* the vertex buffers a map had (game issue #1367: on an RX 9070 XT the
 stutter followed the vertex buffers made and let go, up to bgfx's 16384,
 which #2328 cut): the most alive at once, plain and dynamic, of the frames
@@ -155,12 +153,26 @@ since it loaded; the minute's most (bgfx telemetry's handles line); the
 ranges made, let go and converted again; and the buffers bgfx would not
 make. Logged when the next map loads (bg_vertex_map_log), so that a log
 shows the churn map by map rather than only each minute's last frame */
-static struct
+struct bg_vertex_counts
 {
 	unsigned int most, dynamic_most, minute_most, minute_dynamic_most;
 	unsigned long made, dropped, updated, failed, frames;
-} bg_vertex_map;
+};
+static struct bg_vertex_counts bg_vertex_map;
+/* the counts as the last frame left them, and their map, for the line at
+the game's end (bg_vertex_map_at_exit): exit can come from another thread
+while this one still draws, so that line reads this copy, under its lock,
+never the counts themselves */
+static struct
+{
+	pthread_mutex_t lock;
+	struct bg_vertex_counts counts;
+	char map[64];
+	BOOL logged;
+} bg_vertex_map_last = { PTHREAD_MUTEX_INITIALIZER };
 
+/* a handle bgfx did not make (out of handles, most likely): the first of
+its kind logged loudly, with the counts then */
 static void bg_telemetry_failure(int kind)
 {
 	char counts[600];
@@ -2593,6 +2605,17 @@ static void bg_pipelines_log(const char *map)
 	memset(&bg_pipelines, 0, sizeof(bg_pipelines));
 }
 
+/* the counts and the map now, copied for the line at the game's end
+(bg_vertex_map_last) */
+static void bg_vertex_map_keep(void)
+{
+	pthread_mutex_lock(&bg_vertex_map_last.lock);
+	bg_vertex_map_last.counts = bg_vertex_map;
+	memcpy(bg_vertex_map_last.map, bg_jobs.map, sizeof(bg_vertex_map_last.map));
+	bg_vertex_map_last.map[sizeof(bg_vertex_map_last.map) - 1] = 0;
+	pthread_mutex_unlock(&bg_vertex_map_last.lock);
+}
+
 /* after bgfx_frame: the vertex buffers alive in the frame bgfx last drew
 (its stats), for the map's and the minute's most (bg_vertex_map) */
 static void bg_vertex_map_frame(void)
@@ -2609,30 +2632,52 @@ static void bg_vertex_map_frame(void)
 		bg_vertex_map.minute_most = plain;
 	if (dynamic > bg_vertex_map.minute_dynamic_most)
 		bg_vertex_map.minute_dynamic_most = dynamic;
+	bg_vertex_map_keep();
 }
 
-/* the map that was drawn until now: its vertex buffers (game issue #1367),
-and its counts started again for the next */
-static void bg_vertex_map_log(const char *map)
+/* a map's vertex buffers line (game issue #1367) */
+static void bg_vertex_map_line(const char *map, const struct bg_vertex_counts *counts)
 {
 	const bgfx_caps_limits_t *limits = &bgfx_get_caps()->limits;
 
-	if (*map && bg_vertex_map.frames)
+	if (*map && counts->frames)
 		platform_log("bgfx: %s had at most %u of %u vertex buffers and %u of %u dynamic ones at once; %lu ranges made, "
 			"%lu let go and %lu converted again in %lu frames; %lu vertex buffers bgfx would not make", map,
-			bg_vertex_map.most, (unsigned)limits->maxVertexBuffers, bg_vertex_map.dynamic_most,
-			(unsigned)limits->maxDynamicVertexBuffers, bg_vertex_map.made, bg_vertex_map.dropped, bg_vertex_map.updated,
-			bg_vertex_map.frames, bg_vertex_map.failed);
+			counts->most, (unsigned)limits->maxVertexBuffers, counts->dynamic_most,
+			(unsigned)limits->maxDynamicVertexBuffers, counts->made, counts->dropped, counts->updated, counts->frames,
+			counts->failed);
+}
+
+/* the map that was drawn until now: its vertex buffers, and its counts
+started again for the next */
+static void bg_vertex_map_log(const char *map)
+{
+	bg_vertex_map_line(map, &bg_vertex_map);
 	bg_vertex_map.most = bg_vertex_map.dynamic_most = 0;
 	bg_vertex_map.made = bg_vertex_map.dropped = bg_vertex_map.updated = 0;
 	bg_vertex_map.failed = bg_vertex_map.frames = 0;
+	/* (so that the game's end does not log this map again) */
+	bg_vertex_map_keep();
 }
 
-/* the game ends: the map drawn until then (bg_vertex_map_log), from the
-exit's handlers (bg_initialize) */
+/* the game ends: the map drawn until then, as the last frame left it
+(bg_vertex_map_last), once. From the exit's handlers (bg_initialize), and
+before a start that does not get going ends (bg_start_end's _Exit, which
+runs no handlers) */
 static void bg_vertex_map_at_exit(void)
 {
-	bg_vertex_map_log(bg_jobs.map);
+	struct bg_vertex_counts counts;
+	char map[sizeof(bg_vertex_map_last.map)];
+	BOOL logged;
+
+	pthread_mutex_lock(&bg_vertex_map_last.lock);
+	counts = bg_vertex_map_last.counts;
+	memcpy(map, bg_vertex_map_last.map, sizeof(map));
+	logged = bg_vertex_map_last.logged;
+	bg_vertex_map_last.logged = TRUE;
+	pthread_mutex_unlock(&bg_vertex_map_last.lock);
+	if (!logged)
+		bg_vertex_map_line(map, &counts);
 }
 
 /* after bgfx_frame: the frame that spent the most on pipelines so far */
@@ -6642,25 +6687,12 @@ on each map */
 #define BG_HDR_PROBE_TRIES 10
 #define BG_HDR_STEP_TRIES 3
 
-/* the engine's own (port/linux/game has its headers; d3d8_gl.c does not):
-a cinematic playing, the scripts' screen fade and the game's time */
-unsigned char cinematic_in_progress(void);
-void player_effect_port_screen_fade_get(void *color, short *ticks, unsigned char *fading_out, long *start_time);
-long game_time_get(void);
-
 /* whether the view is dark on purpose now: a cinematic, or a screen fade
-under way or faded out (mcc_campaign.c's test of it) */
+under way or faded out (xgpu.h's, from port/linux/game, which has the
+engine's headers) */
 static BOOL bg_hdr_probe_dark_on_purpose(void)
 {
-	float color[3];
-	short ticks;
-	unsigned char fading_out;
-	long start;
-
-	if (cinematic_in_progress())
-		return TRUE;
-	player_effect_port_screen_fade_get(color, &ticks, &fading_out, &start);
-	return ticks >= 0 && (fading_out || game_time_get() - start <= ticks);
+	return xgpu_view_dark_on_purpose() != 0;
 }
 
 /* whether the map drawn now is the main menu's (ui) */
@@ -8235,6 +8267,8 @@ static void bg_start_end(const char *why)
 	if (BG_START_NOTED && bg_start_note_wanted())
 	{
 		platform_log("bgfx: %s: this start ends, and the next one goes without %s", why, bg_backend_names[backend]);
+		/* (the map's vertex buffers line first: _Exit runs no exit handlers) */
+		bg_vertex_map_at_exit();
 		/* (at once: the note stays, and nothing more is asked of the driver) */
 		_Exit(EXIT_FAILURE);
 	}
@@ -10027,7 +10061,16 @@ static BOOL bg_initialize(void)
 	}
 
 	bg_telemetry_start(width, height);
-	atexit(bg_vertex_map_at_exit);
+	{
+		/* (once, should bgfx start again) */
+		static BOOL registered;
+
+		if (!registered)
+		{
+			registered = TRUE;
+			atexit(bg_vertex_map_at_exit);
+		}
+	}
 	glslang_initialize_process();
 	bg_cache_start();
 	{
