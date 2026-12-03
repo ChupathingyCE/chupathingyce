@@ -677,6 +677,10 @@ static void begin_game(void)
 
 static void end_game(void)
 {
+	/* (a local game's connection first, as the game's own client leaves
+	(network_game_client_end_frame): the menus' map loads as one, else its
+	game runs as a network client's with none, and the next tick halts) */
+	game_connection_set(_game_connection_local);
 	if (session.game_up)
 	{
 		session.game_up = FALSE;
@@ -684,7 +688,6 @@ static void end_game(void)
 		network_game_end_and_load_ui(&session.game);
 	}
 	session.game_made = FALSE;
-	game_connection_set(_game_connection_local);
 }
 
 static void on_event(void *context, int event, const struct ce_join *join)
