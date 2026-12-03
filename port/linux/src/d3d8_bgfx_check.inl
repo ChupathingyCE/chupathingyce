@@ -11,8 +11,9 @@ found on a machine that draws with it.
 What it compiles, through the very functions a draw's shaders go through
 (bg_vulkan_glsl, bg_compile):
 
-- the port's own: the present's blit, HDR tone mapping, the copy, the CRT
-  filter, the overlay, FXAA and SMAA's three passes;
+- the port's own: the present's blit, HDR tone mapping, display.glow's four
+  passes, the copy, the CRT filter, the overlay, FXAA and SMAA's three
+  passes;
 - each of the game's vertex programs (rasterizer_xbox_vertex_shaders.c's
   table), as bg_vertex_shader translates them;
 - the pixel shader of every key in the stock maps' list
@@ -210,6 +211,10 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 	bg_check_shader(bg_blit_vertex_source, FALSE, 0, "blit_vertex");
 	bg_check_shader(bg_blit_fragment_source, TRUE, 0, "blit_pixel");
 	bg_check_shader(bg_tone_map_fragment_source, TRUE, 0, "tone_map_pixel");
+	bg_check_shader(bg_glow_bright_fragment_source, TRUE, 0, "glow_bright_pixel");
+	bg_check_shader(bg_glow_down_fragment_source, TRUE, 0, "glow_down_pixel");
+	bg_check_shader(bg_glow_up_fragment_source, TRUE, 0, "glow_up_pixel");
+	bg_check_shader(bg_glow_combine_fragment_source, TRUE, 0, "glow_combine_pixel");
 	bg_check_shader(bg_copy_fragment_source, TRUE, 0, "copy_pixel");
 	bg_check_shader(bg_crt_fragment_source, TRUE, 0, "crt_pixel");
 	bg_check_shader(bg_overlay_vertex_source, FALSE, 0, "overlay_vertex");

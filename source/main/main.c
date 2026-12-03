@@ -408,6 +408,7 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "halt_facts.h" /* port: the halt screen's facts */
+#include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
 #endif
@@ -722,6 +723,10 @@ typedef char screenshot_and_framerate_globals_framerate_samples_offset_assert[
 void network_test_update(boolean main_menu_loaded, real seconds);
 void audio_probe_update(unsigned char main_menu_loaded, float seconds);
 void team_change_update(void);
+#endif
+#if HALO_MPBOTS
+/* port/linux/game/mpbots_lobby.c */
+void mpbots_lobby_update(void);
 #endif
 #ifdef HALO_GAME_BROWSER
 void host_rules_update(void);
@@ -4417,6 +4422,18 @@ static void main_game_render(
 #ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
 			observer = render_interpolation_camera(window->local_player_index, observer);
 #endif
+			/* port: Chimera scripts' "precamera" (lua_scripting.h), the
+			first view's camera, as Chimera has one: a copy, as they change
+			it, drawn this frame alone */
+			if (window_index == 0 && observer && lua_scripting_precamera_wanted())
+			{
+				static struct observer_result lua_camera;
+
+				lua_camera = *observer;
+				lua_scripting_precamera(&lua_camera.position.x, &lua_camera.field_of_view, &lua_camera.forward.i,
+					&lua_camera.up.i);
+				observer = &lua_camera;
+			}
 		}
 		else
 		{
@@ -4688,6 +4705,12 @@ void main_loop(
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
 			team_change_update();
+#endif
+#if HALO_MPBOTS
+			/* the multiplayer bots joining and leaving a split screen game's
+			lobby (port/linux/game/mpbots_lobby.c) */
+			MAIN_STAGE("mpbots_lobby_update");
+			mpbots_lobby_update();
 #endif
 #ifdef HALO_GAME_BROWSER
 			/* the host's rules for its players' extras (port/linux/game/host_rules.c) */
