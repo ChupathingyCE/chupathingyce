@@ -22,7 +22,8 @@ render states at the end.
 --self-test proves the gate fails when it should: each of a few one-line
 changes to a moved file or to the backend (a state written to the wrong
 slot, an unlock dropped, a lock flag changed, a field written wrong, the
-lock operation not set, a held color written at every vertex) must give a
+lock operation not set, a held color written at every vertex, an incomplete
+visibility test read as known, a pair written as four values) must give a
 trace that differs.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
@@ -43,7 +44,8 @@ HERE = ROOT / "tools/tests/render_device/calltrace"
 BACKEND = "source/rasterizer/render_device_d3d8.h"
 # (the C library the stand-ins use: never stubbed)
 LIBRARY = {"memset", "memcpy", "memmove", "exit", "printf", "vprintf", "fflush", "mmap", "pow",
-           "__stack_chk_fail", "__stack_chk_guard", "__stack_chk_fail_local", "trace", "trace_map", "trace_pow"}
+           "__stack_chk_fail", "__stack_chk_guard", "__stack_chk_fail_local", "trace", "trace_map", "trace_pow",
+           "trace_cos", "trace_sin"}
 
 # (a release build's link-time optimization and profiles: the objects here
 # are ordinary ones, read by nm)
@@ -74,6 +76,13 @@ MUTATIONS = [
     ("rasterizer_xbox_debug", "source/rasterizer/xbox/rasterizer_xbox_debug.c",
      "{ 9, 0, _rd_vertex_float4, _rd_vertex_element_held_bit, offsetof(struct debug_vertex, color), 0 },",
      "{ 9, 0, _rd_vertex_float4, 0, offsetof(struct debug_vertex, color), 0 },", "a held color written at every vertex"),
+    ("rasterizer_xbox_widgets", "source/rasterizer/xbox/rasterizer_xbox_widgets.c",
+     "vertices[index].color_given = index == 0;", "vertices[index].color_given = TRUE;",
+     "a sprite's color given at every corner"),
+    ("rasterizer_xbox_widgets", BACKEND,
+     "\tif (result == D3DERR_TESTINCOMPLETE)\n\t\treturn 0;\n", "", "an incomplete visibility test read as known"),
+    ("rasterizer_xbox_widgets", BACKEND,
+     "\tif (value[2] == 0.0f && value[3] == 1.0f)", "\tif (0)", "a pair written as four values"),
 ]
 
 
