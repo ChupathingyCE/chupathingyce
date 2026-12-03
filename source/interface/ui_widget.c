@@ -8209,9 +8209,18 @@ static void ui_mouse_note_target(
 	}
 	/* (another player's part of a screen every player shares, the split
 	screen setup's SELECT PROFILE: the mouse is the first player's, and its
-	presses are theirs) */
-	if (widget->local_player_index > 0 && widget_instance_get_topmost_parent(widget)->local_player_index == NONE)
-		return;
+	presses are theirs. Only that screen: other shared screens keep their
+	clicks) */
+	if (widget->local_player_index > 0)
+	{
+		struct widget_instance *top = widget_instance_get_topmost_parent(widget);
+
+		if (top->local_player_index == NONE &&
+			strstr(tag_get_name(top->definition_tag_index), "\\4way_profile_select\\") != NULL)
+		{
+			return;
+		}
+	}
 	bounds.x0 += offset.x;
 	bounds.x1 += offset.x;
 	bounds.y0 += offset.y;
