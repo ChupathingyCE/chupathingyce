@@ -482,8 +482,10 @@ static void on_delta(void *context, const struct ce_delta *delta)
 		break;
 	}
 	case 54:
+		/* (a server with no message of the day sends an empty one) */
 		text_of(delta, 0, text, sizeof(text));
-		say(text);
+		if (text[0])
+			say(text);
 		break;
 	default:
 		break;
