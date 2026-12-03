@@ -23,8 +23,9 @@ native backends, with the Direct3D 8 front end turned around onto them,
 come once rasterizer_xbox.c has moved.
 
 A call this backend has no Direct3D 8 form for yet logs an error and does
-nothing (targets, passes, programs, ring buffers, textures where they are,
-queries): the files that need them move later, with them.
+nothing (targets, passes, programs, ring buffers, textures where they
+are): the files that need them move later, with them. A visibility test is
+the Xbox's, its slot the test's index.
 
 A texture is the Direct3D 8 texture the game's files not yet moved bind
 (rasterizer_xbox.c, a bitmap's hardware format): its handle is the value a
@@ -38,7 +39,7 @@ Included before render_device.h, and before anything that includes it.
 #ifndef RENDER_DEVICE_H
 
 #define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
-#define RD_BACKEND_MINOR 6
+#define RD_BACKEND_MINOR 7
 #include "rasterizer/render_device.h"
 
 #elif !defined(RENDER_DEVICE_D3D8_H)
@@ -53,7 +54,7 @@ Included before render_device.h, and before anything that includes it.
 #include "cseries/errors.h"
 #include "cseries/xbox_address.h"
 
-_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 6, "render_device.h changed: see its history");
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 7, "render_device.h changed: see its history");
 _Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
 	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
 	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
@@ -830,9 +831,14 @@ RD_API void rd_set_constants(int32_t first, const float *vectors, uint32_t count
 	IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, first, vectors, count);
 }
 
+/* (a value whose last two are 0 and 1 as the two-value form, which gives
+the register those: the game's own call for a pair) */
 RD_API void rd_set_vertex_attribute(uint32_t reg, const float value[4])
 {
-	IDirect3DDevice8_SetVertexData4f(global_d3d_device, reg, value[0], value[1], value[2], value[3]);
+	if (value[2] == 0.0f && value[3] == 1.0f)
+		IDirect3DDevice8_SetVertexData2f(global_d3d_device, reg, value[0], value[1]);
+	else
+		IDirect3DDevice8_SetVertexData4f(global_d3d_device, reg, value[0], value[1], value[2], value[3]);
 }
 
 /* (one stream: a draw from frame memory) */
@@ -952,22 +958,47 @@ RD_API void rd_pipeline_prepare(const struct rd_pipeline_key *key, const struct 
 
 /* ---------- queries, timers, markers */
 
+/* A visibility test: the Xbox's (its index the slot) */
 RD_API void rd_query_begin(uint32_t slot)
 {
 	(void)slot;
-	rd_d3d8_unsupported("rd_query_begin");
+	IDirect3DDevice8_BeginVisibilityTest(global_d3d_device);
 }
 
 RD_API void rd_query_end(uint32_t slot)
 {
-	(void)slot;
-	rd_d3d8_unsupported("rd_query_end");
+	IDirect3DDevice8_EndVisibilityTest(global_d3d_device, slot);
+}
+
+/* (a failed end's line goes to the log as rasterizer_xbox_widgets.c's did) */
+RD_API int rd_query_finish(uint32_t slot)
+{
+	HRESULT result = IDirect3DDevice8_EndVisibilityTest(global_d3d_device, slot);
+
+	if (result < 0)
+		rasterizer_error(result, "IDirect3DDevice8_EndVisibilityTest(global_d3d_device, index)");
+	return result >= 0;
+}
+
+/* The count and its time stamp as GetVisibilityTestResult gives them (the
+Direct3D 8 front end's stamp is the test's number); pending while it says
+the test is incomplete, and its code if it failed */
+RD_API int rd_query_poll(uint32_t slot, uint32_t *samples, uint32_t *test)
+{
+	ULONGLONG stamp = 0;
+	HRESULT result = IDirect3DDevice8_GetVisibilityTestResult(global_d3d_device, slot, (UINT *)samples, &stamp);
+
+	*test = (uint32_t)stamp;
+	if (result == D3DERR_TESTINCOMPLETE)
+		return 0;
+	return result >= 0 ? 1 : (int)result;
 }
 
 RD_API int rd_query_result(uint32_t slot, uint32_t *samples)
 {
-	(void)slot; (void)samples;
-	return 0;
+	uint32_t test;
+
+	return rd_query_poll(slot, samples, &test) > 0;
 }
 
 RD_API void rd_timer_begin(uint32_t slot)

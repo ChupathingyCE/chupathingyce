@@ -39,3 +39,18 @@ double trace_pow(double base, double exponent)
 
 	return pow(base, exponent);
 }
+
+/* (and its cos and sin: halo_cos and halo_sin) */
+double trace_cos(double angle)
+{
+	extern double cos(double);
+
+	return cos(angle);
+}
+
+double trace_sin(double angle)
+{
+	extern double sin(double);
+
+	return sin(angle);
+}

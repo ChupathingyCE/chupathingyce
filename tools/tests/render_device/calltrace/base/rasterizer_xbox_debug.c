@@ -1,3 +1,5 @@
+/* (the call trace's copy of this file from before its move onto
+render_device.h: source/rasterizer/xbox/rasterizer_xbox_debug.c at 5d0046845) */
 /*
 RASTERIZER_XBOX_DEBUG.C
 */

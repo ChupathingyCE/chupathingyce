@@ -1,3 +1,5 @@
+/* (the call trace's copy of this file from before its move onto
+render_device.h: source/rasterizer/xbox/rasterizer_xbox_hardware_geometry.c at 5b3f804e4) */
 /*
 RASTERIZER_XBOX_HARDWARE_GEOMETRY.C
 

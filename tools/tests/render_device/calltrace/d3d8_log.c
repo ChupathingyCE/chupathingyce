@@ -284,6 +284,47 @@ void __stdcall D3DDevice_SetVertexDataColor(int reg, D3DCOLOR color)
 	trace("SetVertexDataColor %d %08x\n", reg, (unsigned)color);
 }
 
+/* ---------- visibility tests */
+
+/* what a test sets: the end at this count fails (none: -1); each read is
+incomplete this many times before it gives its count, and then fails if
+d3d8_log_fail_read is set. Every read writes a count and a stamp */
+int d3d8_log_fail_end_at = -1, d3d8_log_end_count, d3d8_log_incomplete_reads, d3d8_log_fail_read;
+static unsigned int d3d8_log_read_count;
+
+/* (a failure's code negative on every word size: D3DERR_INVALIDCALL's) */
+#define D3D8_LOG_FAILED ((long)(int)0x8876086c)
+
+void __stdcall D3DDevice_BeginVisibilityTest(void)
+{
+	trace("BeginVisibilityTest\n");
+}
+
+long __stdcall D3DDevice_EndVisibilityTest(unsigned long index)
+{
+	int fails = d3d8_log_end_count++ == d3d8_log_fail_end_at;
+
+	trace("EndVisibilityTest %lu%s\n", index, fails ? " (fails)" : "");
+	return fails ? D3D8_LOG_FAILED : S_OK;
+}
+
+long __stdcall D3DDevice_GetVisibilityTestResult(unsigned long index, unsigned int *result,
+	unsigned long long *stamp)
+{
+	d3d8_log_read_count++;
+	*result = 100 + (unsigned int)index * 10 + d3d8_log_read_count;
+	*stamp = 7000 + d3d8_log_read_count;
+	if (d3d8_log_incomplete_reads > 0)
+	{
+		d3d8_log_incomplete_reads--;
+		trace("GetVisibilityTestResult %lu (incomplete)\n", index);
+		return D3DERR_TESTINCOMPLETE;
+	}
+	trace("GetVisibilityTestResult %lu -> %u at %llu%s\n", index, *result, *stamp,
+		d3d8_log_fail_read ? " (fails)" : "");
+	return d3d8_log_fail_read ? D3D8_LOG_FAILED : S_OK;
+}
+
 /* the simple render states' values at the end */
 void d3d8_log_end(void)
 {
