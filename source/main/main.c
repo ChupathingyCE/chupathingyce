@@ -411,7 +411,12 @@ symbols in this file:
 #include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
+#endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
 #include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define MAIN_CE_SESSION_ACTIVE() ce_session_active()
+#else
+#define MAIN_CE_SESSION_ACTIVE() FALSE
 #endif
 
 /* port: the main loop's stage, for the console's bring-up watchdog
@@ -4773,9 +4778,11 @@ void main_loop(
 			/* port: a Custom Edition server's game (ce_session.c, off unless
 			network.ce_servers): its own connection, pumped here; the game's
 			own network client sits it out (it would take the connection back) */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
 			ce_session_update();
+#endif
 			connection = main_globals.connection;
-			if (ce_session_active())
+			if (MAIN_CE_SESSION_ACTIVE())
 			{
 			}
 			else if (connection==_game_connection_network_client)
@@ -4882,7 +4889,7 @@ void main_loop(
 
 					HALO_PERF_BEGIN(_halo_perf_network);
 					connection = main_globals.connection;
-					if (connection>_game_connection_local && connection<=_game_connection_network_server && !ce_session_active() &&
+					if (connection>_game_connection_local && connection<=_game_connection_network_server && !MAIN_CE_SESSION_ACTIVE() &&
 						!network_game_client_end_frame())
 					{
 						display_error_when_main_menu_loaded(1);

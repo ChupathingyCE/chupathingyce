@@ -4597,8 +4597,10 @@ void network_distributed_tick(
 
 	/* port: a Custom Edition server's game (ce_session.c): its host speaks
 	Custom Edition's wire, not ours; none of our own netcode's sends */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
 	if (ce_session_active())
 		return;
+#endif
 	if (game_time_get() == distributed_last_sent_time)
 		return;
 	distributed_last_sent_time = game_time_get();

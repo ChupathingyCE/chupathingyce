@@ -549,6 +549,37 @@ void ce_session_console(char const *arguments)
 	terminal_printf(NULL, "ce_connect: joining the Custom Edition server");
 }
 
+boolean ce_session_command(char const *line)
+{
+	char const *trimmed = line;
+
+	while (*trimmed == ' ' || *trimmed == '\t' || *trimmed == '(')
+		trimmed++;
+	if (!strncmp(trimmed, "ce_connect", 10) && (trimmed[10] == ' ' || trimmed[10] == '\t' || !trimmed[10]))
+	{
+		char arguments[300];
+		size_t length;
+
+		snprintf(arguments, sizeof(arguments), "%s", trimmed + 10);
+		for (length = strlen(arguments); length > 0 &&
+			(arguments[length - 1] == ')' || arguments[length - 1] == ' ' || arguments[length - 1] == '\t'); length--)
+		{
+			arguments[length - 1] = 0;
+		}
+		terminal_echo_command("ce_connect ...");
+		ce_session_console(arguments);
+		return TRUE;
+	}
+	if (!strncmp(trimmed, "ce_disconnect", 13) &&
+		(trimmed[13] == ' ' || trimmed[13] == '\t' || trimmed[13] == ')' || !trimmed[13]))
+	{
+		terminal_echo_command("ce_disconnect");
+		ce_session_leave();
+		return TRUE;
+	}
+	return FALSE;
+}
+
 void ce_session_update(void)
 {
 	unsigned char packet[CE_PACKET];
@@ -602,6 +633,12 @@ struct network_game *ce_session_game(void)
 void ce_session_console(char const *arguments)
 {
 	(void)arguments;
+}
+
+boolean ce_session_command(char const *line)
+{
+	(void)line;
+	return FALSE;
 }
 
 void ce_session_update(void)

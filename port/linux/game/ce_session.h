@@ -32,6 +32,9 @@ up; else NULL */
 struct network_game *ce_session_game(void);
 /* the console's ce_connect <address>[:port] (port 2302 if none) */
 void ce_session_console(char const *arguments);
+/* a console line (typed, or init.txt's): ce_connect <address>[:port] or
+ce_disconnect, done and TRUE; anything else FALSE */
+boolean ce_session_command(char const *line);
 /* each frame: the server's packets, the join's timers */
 void ce_session_update(void);
 /* leave the server (the console's ce_disconnect, or quitting) */
