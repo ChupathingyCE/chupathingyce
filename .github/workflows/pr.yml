@@ -39,7 +39,7 @@ jobs:
           preset: linux32
       - uses: ./.github/actions/caches
         with:
-          name: linux
+          name: linux-ubuntu-clang22
           downloads: |
             build/downloads
             build/linux/third_party

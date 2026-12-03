@@ -184,7 +184,7 @@ jobs:
           preset: linux32
       - uses: ./.ci/.github/actions/caches
         with:
-          name: linux
+          name: linux-ubuntu-clang22
           downloads: |
             build/downloads
             build/linux/third_party
@@ -255,7 +255,7 @@ jobs:
           preset: linux64
       - uses: ./.ci/.github/actions/caches
         with:
-          name: linux64
+          name: linux64-ubuntu-clang22
           downloads: |
             build/downloads
             build/linux64/third_party
