@@ -27,6 +27,7 @@ and return none, 0 or false.
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "cutscene/cinematics.h"
 #include "interface/first_person_weapons.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
@@ -858,6 +859,57 @@ static boolean stubbs_function_spawn(
 	return TRUE;
 }
 
+/* ---------- the scripts' titles
+
+(cinematic_clear_title <title>): a10's opening film countdown sets a title a
+tick and clears it before the next. As in the retail game, the first queued
+title of that name ends: one with a fade out starts fading out now, one
+without leaves the screen at once. */
+
+static boolean stubbs_function_title(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	short slot;
+
+	if (_stricmp(name, "cinematic_clear_title"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	for (slot = 0; cinematic_globals && arguments[0] != NONE && slot < (short)(sizeof(cinematic_globals->queued_titles) / sizeof(*cinematic_globals->queued_titles)); slot++)
+	{
+		struct cinematic_title *queued = &cinematic_globals->queued_titles[slot];
+		real fade_in_time, up_time, fade_out_time;
+
+		if (queued->title_index != (short)arguments[0])
+			continue;
+		if (cinematic_title_get_times(queued->title_index, &fade_in_time, &up_time, &fade_out_time) &&
+			fade_out_time != 0.f)
+		{
+			/* (the retail game's time is fade_in + up + 1, on its own
+			timing, which counts the up time after the fade in; the
+			titles here are drawn on Halo's, which counts it from the
+			start, so the same moment is up + 1) */
+			real start = up_time + 1.f;
+
+			(void)fade_in_time;
+			start = PIN(start, 0.f, 32767.f);
+			if ((real)queued->time < start)
+				queued->time = (short)start;
+			break;
+		}
+		queued->title_index = NONE;
+		queued->time = NONE;
+		break;
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -1064,6 +1116,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_push(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_spawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_title(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{
