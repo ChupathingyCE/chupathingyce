@@ -22,11 +22,18 @@ and return none, 0 or false.
 #include "objects/damage.h"
 #include "objects/objects.h"
 #include "ai/ai_script.h"
+#include "ai/actions.h"
+#include "ai/actors.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "units/unit_definitions.h"
 #include "game/players.h"
 #include "units/units.h"
+#include "saved games/game_state.h"
+#include "structures/structure_bsp_definitions.h"
+#include "structures/structures.h"
+#include "cutscene/cinematics.h"
+#include "interface/first_person_weapons.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "effects/effects.h"
@@ -777,13 +784,37 @@ boolean tag_index_is_group(long tag_index, long group_tag);
 
 (unit_set_weapon <unit> <object definition>): c50 swaps the weapon of
 Monday's desk (its cannon, then the double barrel), c30 gives Dr. Wye his
-backpack. As in the retail game, the weapon is made and put in the unit's
-hands in place of what it holds (only a weapon tag is made). With none (the cinematics' actors) the
-retail game takes the unit's weapons away; that is not done here yet.
+backpack, and the cinematics empty their actors' hands with none. As in the
+retail game, every weapon the unit has goes first, the one in its hands
+too, and then the new weapon (only a weapon tag is made) is put in its
+hands. (Halo's unit_delete_all_weapons keeps the one in hand, so the
+weapons are deleted here, none of them dropped.)
 
 (effect_new_on_object <effect> <object>): the cinematics' pistol shots and
 b10's match. As in the retail game, the effect starts on the object (no
 marker), at full scale. */
+
+static void stubbs_unit_delete_weapons(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index == NONE)
+			continue;
+		/* (the one in hand put away first, as unit_drop_weapon does) */
+		if (slot == unit->unit.current_weapon_index)
+			first_person_weapon_message_from_unit(unit_index, 13);
+		object_delete(weapon_index);
+		unit->unit.weapon_object_indices[slot] = NONE;
+	}
+	unit->unit.current_weapon_index = NONE;
+	unit->unit.desired_weapon_index = NONE;
+}
 
 static boolean stubbs_function_spawn(
 	char const *name,
@@ -804,17 +835,14 @@ static boolean stubbs_function_spawn(
 		long unit_index = arguments[0];
 		long definition_index = arguments[1];
 
-		if (definition_index == NONE)
+		/* (with none, the weapons go; with a weapon tag, they go and it
+		comes) */
+		if (unit_index != NONE && unit_try_and_get(unit_index) &&
+			(definition_index == NONE || tag_index_is_group(definition_index, WEAPON_DEFINITION_TAG)))
 		{
-			static boolean logged;
-
-			if (!logged)
-			{
-				logged = TRUE;
-				stubbs_mode_log("script function unit_set_weapon with none does nothing yet");
-			}
+			stubbs_unit_delete_weapons(unit_index);
 		}
-		else if (unit_index != NONE && unit_try_and_get(unit_index) &&
+		if (unit_index != NONE && unit_try_and_get(unit_index) && definition_index != NONE &&
 			tag_index_is_group(definition_index, WEAPON_DEFINITION_TAG))
 		{
 			struct object_placement_data placement;
@@ -835,6 +863,282 @@ static boolean stubbs_function_spawn(
 	hs_return(thread_index, 0);
 	return TRUE;
 }
+
+/* ---------- the scripts' titles
+
+(cinematic_clear_title <title>): a10's opening film countdown sets a title a
+tick and clears it before the next. As in the retail game, the first queued
+title of that name ends: one with a fade out starts fading out now, one
+without leaves the screen at once. */
+
+static boolean stubbs_function_title(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	short slot;
+
+	if (_stricmp(name, "cinematic_clear_title"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	for (slot = 0; cinematic_globals && arguments[0] != NONE && slot < (short)(sizeof(cinematic_globals->queued_titles) / sizeof(*cinematic_globals->queued_titles)); slot++)
+	{
+		struct cinematic_title *queued = &cinematic_globals->queued_titles[slot];
+		real fade_in_time, up_time, fade_out_time;
+
+		if (queued->title_index != (short)arguments[0])
+			continue;
+		if (cinematic_title_get_times(queued->title_index, &fade_in_time, &up_time, &fade_out_time) &&
+			fade_out_time != 0.f)
+		{
+			/* (the retail game's time is fade_in + up + 1, on its own
+			timing, which counts the up time after the fade in; the
+			titles here are drawn on Halo's, which counts it from the
+			start, so the same moment is up + 1) */
+			real start = up_time + 1.f;
+
+			(void)fade_in_time;
+			start = PIN(start, 0.f, 32767.f);
+			if ((real)queued->time < start)
+				queued->time = (short)start;
+			break;
+		}
+		queued->title_index = NONE;
+		queued->time = NONE;
+		break;
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* ---------- the objects' activation
+
+(object_activation_add_camera <camera point>), (object_activation_add_object
+<object>), (object_activation_clear): every level's cutscenes. Halo keeps
+the objects that can be seen from one cluster awake besides the players'
+(object_pvs_set_camera, object_pvs_set_object); the retail Stubbs game keeps
+a list of camera points and objects instead, and each one's cluster wakes
+the objects it can see. As in the retail game the list is in the game state,
+so a saved game and a revert bring it back as it was; a new map or a reset
+starts it empty. An object gone drops out, and a full list takes no more.
+The list is allocated only in Stubbs mode (which a process keeps from its
+start), so Halo's game state is laid out as before.
+The retail game's list holds 4 entries of 8 bytes, and an add doesn't skip
+one already in it. Ours holds 32 on purpose (no Xbox limits on desktop): a
+cutscene that adds more than 4 keeps them all here. As in the retail game
+an add is not checked against the list. */
+
+enum
+{
+	MAXIMUM_STUBBS_ACTIVATIONS = 32,
+	_stubbs_activation_object = 0,
+	_stubbs_activation_camera_point,
+};
+
+struct stubbs_activation_list
+{
+	short count;
+	short pad;
+	struct
+	{
+		short type;
+		short pad;
+		long index;
+	} entries[MAXIMUM_STUBBS_ACTIVATIONS];
+};
+
+static struct stubbs_activation_list *stubbs_activations;
+
+static boolean stubbs_function_activation(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	static long no_arguments[1];
+	long *arguments;
+	short type;
+
+	if (!_stricmp(name, "object_activation_add_camera"))
+		type = _stubbs_activation_camera_point;
+	else if (!_stricmp(name, "object_activation_add_object"))
+		type = _stubbs_activation_object;
+	else if (!_stricmp(name, "object_activation_clear"))
+		type = NONE;
+	else
+		return FALSE;
+	/* (none to read for clear, which has no arguments) */
+	arguments = type != NONE ? hs_macro_function_evaluate(function_index, thread_index, initialize) : no_arguments;
+	if (!arguments)
+		return TRUE;
+	if (stubbs_activations && type == NONE)
+		stubbs_activations->count = 0;
+	else if (stubbs_activations && arguments[0] != NONE)
+	{
+		if (stubbs_activations->count < MAXIMUM_STUBBS_ACTIVATIONS)
+		{
+			stubbs_activations->entries[stubbs_activations->count].type = type;
+			stubbs_activations->entries[stubbs_activations->count].index = type == _stubbs_activation_camera_point ?
+				(short)arguments[0] : arguments[0];
+			stubbs_activations->count++;
+		}
+		else
+		{
+			static boolean logged;
+
+			if (!logged)
+			{
+				logged = TRUE;
+				stubbs_mode_log("the objects' activation list is full (%d): no more taken", MAXIMUM_STUBBS_ACTIVATIONS);
+			}
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* ---------- the scripted flee
+
+(ai_begin_flee <ai> <keep> <ticks>), (ai_begin_flee_with_cower_chance <ai>
+<keep> <ticks> <cower> <chance>) and (ai_end_flee <ai>): civilians and
+inmates panic and run (a40's lineup, a50, a60's mall, b30's lecture, c40,
+c50). As the retail Stubbs game does it, each actor of the ai is set to flee
+(source/ai/action_flee.c, action_flee_setup_stubbs_scripted): it runs to a
+place to flee to, or with none it cowers in place for a moment by a chance
+(the script's, or the actor's own), or else runs blindly. It keeps fleeing
+for the ticks given, or with keep until ai_end_flee; with cower it never
+looks for a place to run to. ai_end_flee ends the forced time. */
+
+enum
+{
+	/* (keep: the retail game's forced time is its counter's largest, which
+	runs out after half an hour; ours is a signed short) */
+	STUBBS_FLEE_KEEP_TICKS = SHORT_MAX,
+};
+
+static boolean stubbs_function_flee(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct ai_script_actor_reference_iterator iterator;
+	struct actor_datum *actor;
+	long *arguments;
+	boolean end = !_stricmp(name, "ai_end_flee");
+	boolean with_chance = !_stricmp(name, "ai_begin_flee_with_cower_chance");
+
+	if (!end && !with_chance && _stricmp(name, "ai_begin_flee"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	if (arguments[0] != NONE)
+	{
+		ai_index_actor_iterator_new(arguments[0], &iterator);
+		for (actor = ai_index_actor_iterator_next(&iterator); actor; actor = ai_index_actor_iterator_next(&iterator))
+		{
+			if (end)
+			{
+				if (actor->state.action == _actor_action_flee)
+					actor->state.action_data.flee.forced_flee_ticks = 0;
+			}
+			else
+			{
+				struct action_state_data state;
+				boolean keep = (boolean)(arguments[1] & 0xFF);
+				short ticks = (short)arguments[2];
+				boolean cower = with_chance && (arguments[3] & 0xFF);
+				real chance = 0.0f;
+				real chance_used;
+
+				if (with_chance)
+					csmemcpy(&chance, &arguments[4], sizeof(chance));
+				if (!action_flee_setup_stubbs_scripted(iterator.actor_index, cower, with_chance, chance, &state.flee,
+					&chance_used))
+				{
+					continue;
+				}
+				state.flee.forced_flee_ticks = keep ? STUBBS_FLEE_KEEP_TICKS : MAX(ticks, 0);
+				actor_action_change(iterator.actor_index, _actor_action_flee, &state);
+				action_flee_stubbs_scripted_begun(iterator.actor_index, chance_used);
+			}
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+void stubbs_functions_activation_initialize(
+	void)
+{
+	if (!stubbs_mode_active())
+		return;
+	stubbs_activations = game_state_malloc("stubbs activations", "list", sizeof(*stubbs_activations));
+	csmemset(stubbs_activations, 0, sizeof(*stubbs_activations));
+	stubbs_mode_log("the objects' activation list: %d entries in the game state", MAXIMUM_STUBBS_ACTIVATIONS);
+}
+
+void stubbs_functions_activation_initialize_for_new_map(
+	void)
+{
+	if (stubbs_activations)
+		stubbs_activations->count = 0;
+}
+
+void stubbs_functions_activation_pvs(
+	unsigned long *pvs)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct structure_bsp *structure_bsp = global_structure_bsp_get();
+	short index = 0;
+
+	if (!stubbs_activations || !scenario || !structure_bsp)
+		return;
+	while (index < stubbs_activations->count)
+	{
+		short cluster_index = NONE;
+		long entry_index = stubbs_activations->entries[index].index;
+
+		if (stubbs_activations->entries[index].type == _stubbs_activation_camera_point)
+		{
+			if (VALID_INDEX(entry_index, scenario->cutscene_camera_points.count))
+			{
+				struct scenario_cutscene_camera_point *point = TAG_BLOCK_GET_ELEMENT(
+					&scenario->cutscene_camera_points, entry_index, struct scenario_cutscene_camera_point);
+				struct location location;
+
+				scenario_location_from_point(&location, &point->position);
+				cluster_index = location.cluster_index;
+			}
+		}
+		else if (object_try_and_get(entry_index))
+		{
+			struct object_datum *root = object_get(object_get_ultimate_parent(entry_index));
+
+			if (TEST_FLAG(root->object.flags, _object_connected_to_map_bit))
+				cluster_index = root->object.location.cluster_index;
+		}
+		else
+		{
+			/* (an object gone: out of the list) */
+			stubbs_activations->entries[index] = stubbs_activations->entries[--stubbs_activations->count];
+			continue;
+		}
+		if (VALID_INDEX(cluster_index, structure_bsp->clusters.count))
+		{
+			bit_vector_or((short)structure_bsp->clusters.count, pvs,
+				structure_bsp_get_cluster_pvs(structure_bsp, cluster_index), pvs);
+		}
+		index++;
+	}
+}
+#endif
 
 /* ---------- the questions the scripts ask about objects
 
@@ -1042,6 +1346,12 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_push(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_spawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_title(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_activation(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_flee(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{

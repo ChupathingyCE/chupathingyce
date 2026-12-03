@@ -69,7 +69,8 @@ static const struct ce_delta *local(int sequence, int update_id, float x, float 
 
 static void test_player(void)
 {
-	struct ce_correction correction;
+	/* (about 67 KB: never on the stack) */
+	static struct ce_correction correction;
 	struct ce_input_action action;
 	const struct ce_correction_record *record;
 	int taken, index;
@@ -133,11 +134,25 @@ static void test_player(void)
 	CHECK(correction.records[correction.count - 1].ticks == CE_CORRECTION_TICKS);
 	ce_correction_sent(&correction, 2, -4, &action, &correction, CE_CORRECTION_STATE_SIZE + 1);
 	CHECK(correction.records[correction.count - 1].ticks == 0 && !correction.records[correction.count - 1].state_size);
+	/* (a state of exactly the most is kept whole) */
+	{
+		static unsigned char state[CE_CORRECTION_STATE_SIZE];
+		const struct ce_correction_record *record;
+
+		for (index = 0; index < CE_CORRECTION_STATE_SIZE; index++)
+			state[index] = (unsigned char)(index * 7 + 1);
+		ce_correction_sent(&correction, 3, 1, &action, state, CE_CORRECTION_STATE_SIZE);
+		record = &correction.records[correction.count - 1];
+		CHECK(record->state_size == CE_CORRECTION_STATE_SIZE && !memcmp(record->state, state, sizeof(state)));
+		ce_correction_sent(&correction, 4, 1, &action, state, 0);
+		CHECK(!correction.records[correction.count - 1].state_size);
+	}
 }
 
 static void test_vehicle(void)
 {
-	struct ce_correction correction;
+	/* (about 67 KB: never on the stack) */
+	static struct ce_correction correction;
 	struct ce_vehicle_motion motion;
 	unsigned char out[128];
 	struct ce_payload writer;

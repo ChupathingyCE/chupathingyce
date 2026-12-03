@@ -160,8 +160,9 @@ struct ce_join
 void ce_join_new_key(const unsigned char random[16], char key[33]);
 /* the answer to a server's challenge (7 characters) with the map's checksum */
 unsigned int ce_join_answer(unsigned int checksum, const char challenge[7]);
-/* the join request (146 bytes into out): its length */
-int ce_join_request(const struct ce_join_identity *identity, unsigned int answer, unsigned int nonce,
+/* the join request (146 bytes into out) for our machine number (the
+challenge's): its length */
+int ce_join_request(const struct ce_join_identity *identity, int machine, unsigned int answer, unsigned int nonce,
 	const char challenge[7], unsigned char out[146]);
 
 /* a join started (seed: any random number; now: the caller's clock in

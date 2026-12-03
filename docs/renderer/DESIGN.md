@@ -570,7 +570,13 @@ biggest passes, and resource creation last.
    `rasterizer_xbox_vertex_shaders_runtime.c`, `interface/progress_bar.c`,
    `interface/missing_maps_screen.c` (a console's screen for missing
    maps: it draws to the primary target and needs its size, which come
-   with the targets)
+   with the targets). When the targets move, the screen copies that the
+   moved files still make through `rasterizer_xbox.c`'s helpers (bind the
+   primary target as a texture, draw into the secondary, switch back)
+   become interface calls: end and resolve the pass, begin a new one
+   without loading, and resume the primary. The test case is
+   `rasterizer_active_camouflage_cache_primary_render_target`
+   (`rasterizer_xbox_active_camouflage.c`).
 8. `cache/xbox_texture_cache.c`, `cache/cache_files_windows.c` (resources),
    `bink/bink_playback.c` (its frames are a texture where it is, over memory
    of its own: registering one, and where its Direct3D 8 header lives,
