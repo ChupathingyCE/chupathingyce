@@ -37,7 +37,7 @@ each time whether to send your `config.toml` too. Addresses are taken out first.
 Discord with your report.
 
 **Play** lists the ways you can play: Vanilla Halo, and each map pack that has its own menus (a `maps_<pack>` folder
-with its `ui.map`, such as Halo CE+ in `maps_cex`). Stubbs the Zombie is there too, as an early test, if you put
+with its `ui.map`, such as Halo CE+ Xbox in `maps_cex`). Stubbs the Zombie is there too, as an early test, if you put
 your own Stubbs Xbox maps in `maps_stubbs`. Once you have more than one, the game asks once whether to pick
 each time or always play the one you have. **Start in this mode** changes that later, and X makes the selected mode
 the default. `--play` starts the default mode without asking, and `--mode cex` (or `--mode vanilla`) starts that one.
@@ -288,6 +288,13 @@ wrong textures in their busiest views. See [port/android/README.md](../port/andr
 
 Where the game keeps its logs, cache and your own fonts: [docs/install.md](install.md#where-your-files-go).
 
+### Map scripts
+
+Some Custom Edition maps carry a Lua script made for Chimera inside the map
+(Bigass is one). It runs by default, sandboxed, like your own Chimera
+scripts. CHIMERA SCRIPTS (`lua.scripts`) turns them all off. See
+[chimera-lua.md](chimera-lua.md).
+
 ## HaloMD maps
 
 Chupathingy also plays HaloMD's multiplayer maps (the Mac Halo community's
@@ -329,22 +336,22 @@ confused with the retail ones:
 
 | Folder | Pack | Played online as |
 | --- | --- | --- |
-| `maps_cex` (also `maps_ceplus`, `maps_ce+`) | Halo CE+ | `<name>@cex` (`bloodgulch@cex`) |
+| `maps_cex` (also `maps_ceplus`, `maps_ce+`) | Halo CE+ Xbox | `<name>@cex` (`bloodgulch@cex`) |
 | `maps_<name>` | any other pack | `<file>@<name>` |
 
 To install a pack, copy the contents of the pack's `maps` folder, its
-`maplist.txt` included, into its folder: for Halo CE+, into `maps_cex`. Leave
+`maplist.txt` included, into its folder: for Halo CE+ Xbox, into `maps_cex`. Leave
 your retail maps in `maps`. Chupathingy doesn't host or ship pack files: get
 the pack from its release page. A pack isn't its folder's name: a map the
 library knows is its pack's in any `maps_*` folder, so players whose folders
 are called differently still play together.
 
 The pack's maps appear in the multiplayer map lists after the others, marked
-with the pack's tag ([CE+]) and named by the library of known packs
+with the pack's tag ([CE+X]) and named by the library of known packs
 ([port/assets/maps](../port/assets/maps/README.md)), by the pack's `maplist.txt`, or by their file names.
-Online they show as "Abyss" with a CE+ badge, and a player joins only with
+Online they show as "Abyss" with a CE+X badge, and a player joins only with
 the same version of the pack's map: one without it is told which pack and
-folder it needs ("This game uses Halo CE+'s Abyss (bloodgulch.map in
+folder it needs ("This game uses Halo CE+ Xbox's Abyss (bloodgulch.map in
 maps_cex)"). OpenCE and older Chupathingy builds can't join these games.
 
 Some packs' maps were built by another build of the Xbox's tools than the
@@ -357,8 +364,17 @@ The pack's own `ui.map` isn't used: the game's menus stay the game's. To play
 with the pack's own menus instead, set `game.pack_menus = "cex"` in
 `config.toml` and restart. With the pack's menus, the game plays the pack's
 own movies too: put them in a `bink` folder beside its `ui.map`
-(`maps_cex/bink/intro.bik`, `credits.bik`, `attract1.bik` and so on). A movie
-the pack doesn't have plays from the game's own `bink` folder. A pack folder
+(`maps_cex/bink/intro.bik`, `credits.bik`, `attract1.bik` and so on).
+
+For each movie, the game looks in this order and plays the first it finds:
+
+1. The pack's `bink` folder, the movie in your language (`intro_de.bik`).
+2. The pack's `bink` folder, the movie without a language (`intro.bik`).
+3. The game's own `bink` folder, as without a pack.
+
+So a pack can bring only the movies it changes and use the game's for the
+rest. A movie that's in none of them is skipped. SPV3 works the same way, from
+`maps_spv3/bink` ([docs/spv3.md](spv3.md)). A pack folder
 needs a name of 1 to 8 letters and digits, other than `ce`, `md`, `pc`, `de`,
 `fr`, `es` and `it`.
 
@@ -372,3 +388,33 @@ item's whole folder. The details are on
 
 SPV3's maps go in `maps_spv3`, beside `maps`. It's early, and it has its
 own page: [docs/spv3.md](spv3.md).
+
+## OpenSauce maps
+
+Maps built with OpenSauce (`.yelo` files, and `.map` files built with its
+tools) go in `maps_os`, beside `maps`. They play with the bitmaps.map,
+sounds.map and loc.map in `maps_ce`. It's early, on the 64-bit desktop
+builds only:
+
+- campaigns show in Load Level with the Custom Edition maps, and play
+  alone or over system link; they aren't listed online yet;
+- a multiplayer map that asks for OpenSauce's memory upgrades plays alone
+  and over system link. Online, a dedicated server hosts it with
+  `opensauce_maps` on ([server settings](../server/docs/settings.md)),
+  for Chupathingy players with the server's copy of that map only: a
+  player without Chupathingy is told "This map needs Chupathingy", and a
+  player with another copy "You need <map> (this exact version)";
+- a map named like one in `maps_ce` is played from `maps_ce`;
+- a map that asks for OpenSauce's mod data files (its own bitmaps, sounds
+  and loc files) plays with the ones in `maps_ce` when everything it uses is
+  in them, as maps whose files are a renamed copy of the stock ones are;
+  otherwise it's refused with "This map needs its <set> data files." The
+  game doesn't read a set's own files yet;
+- a map that asks for OpenSauce's protection or game state upgrades is
+  refused, and the log says why;
+- a mod with its own menus (its `ui.yelo`) goes in its own folder,
+  `maps_<name>`, with its maps and resource maps, and shows as a mode in
+  Play, like a map pack. Its menus' scripts may do no more than any map's.
+
+SPV3 goes in `maps_spv3` (above). Bring your own copies, and report what
+breaks with your debug.txt.

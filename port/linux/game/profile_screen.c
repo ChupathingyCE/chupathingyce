@@ -194,7 +194,7 @@ struct privacy_row
 static struct privacy_row const privacy_rows[] =
 {
 	{ "SHARE MY PROFILE", _privacy_game, "network.share_profile", { "false", "true" }, { "OFF", "ON" },
-		"Show your Delta name to Chupathingy players." },
+		"Show your verified Delta name to Chupathingy players." },
 	{ "RECORD GAMES I JOIN", _privacy_game, "network.report_joined_games", { "true", "false" }, { "ON", "OFF" },
 		"Report the games you join." },
 	{ "RECORD GAMES I HOST", _privacy_game, "network.report_hosted_games", { "true", "false" }, { "ON", "OFF" },
@@ -1823,7 +1823,7 @@ enum
 	QR_X = 382, QR_Y = 150, QR_WIDTH = 138,
 };
 
-#define PROMPT_BUTTON 18.0f
+#define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define SMALL_BUTTON 14.0f
 #define SMALL_TEXT 9.5f

@@ -141,7 +141,8 @@ allow each one in `config.toml`: `allow_player_names`,
 
 Your game also protects itself while others are in it:
 
-- Hits through walls are refused (`hit_line_of_sight`).
+- Hits that look like they went through a wall are written to your log,
+  and refused if you turn on `hit_line_of_sight` (off by default for now).
 - In a public internet game, your own console can't cheat or change the
   game (`host_cheats`). Online Games shows "Host cheats on" when you allow it.
 - The console and cheats can make only so many objects in each game
@@ -157,10 +158,11 @@ Most homes need nothing. If your friends still can't get in, forward **UDP 2302*
 
 The campaign can be hosted for friends over the Internet:
 
-1. Multiplayer > **CREATE GAME** > **INTERNET**.
-2. On the map list, switch the chooser in the top row from MULTIPLAYER to
-   **SINGLEPLAYER**, then pick a level and a difficulty.
-3. Continue to **Server Setup** (friendly fire, extra enemies, player
+1. Multiplayer > **ONLINE CO-OP** (Chupathingy menus). The map list opens
+   on the campaign's first level; pick a level and a difficulty.
+   Or Multiplayer > **CREATE GAME** > **INTERNET**, and switch the chooser
+   in the top row from MULTIPLAYER to **SINGLEPLAYER**.
+2. Continue to **Server Setup** (friendly fire, extra enemies, player
    collisions and listing are set there) and start the game.
 
 Friends join it like any other game. The CO-OP CAMPAIGN entry of the

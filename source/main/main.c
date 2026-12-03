@@ -368,6 +368,7 @@ symbols in this file:
 #include "interface/attract_mode.h"
 #include "interface/interface.h"
 #include "interface/marketing_and_strategic_business_development.h"
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 #include "interface/player_ui.h"
 #include "interface/terminal.h"
 #include "saved games/player_profile.h"
@@ -407,9 +408,17 @@ symbols in this file:
 #include "mcc_main.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "halt_facts.h" /* port: the halt screen's facts */
+#include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
+#endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define MAIN_CE_SESSION_ACTIVE() ce_session_active()
+#else
+#define MAIN_CE_SESSION_ACTIVE() FALSE
 #endif
 
 /* port: the main loop's stage, for the console's bring-up watchdog
@@ -723,6 +732,10 @@ void network_test_update(boolean main_menu_loaded, real seconds);
 void audio_probe_update(unsigned char main_menu_loaded, float seconds);
 void team_change_update(void);
 #endif
+#if HALO_MPBOTS
+/* port/linux/game/mpbots_lobby.c */
+void mpbots_lobby_update(void);
+#endif
 #ifdef HALO_GAME_BROWSER
 void host_rules_update(void);
 void party_teams_update(void);
@@ -849,6 +862,11 @@ boolean debug_frame_rate = FALSE;
 boolean display_framerate = FALSE;
 boolean display_vblank_deltas = FALSE;
 boolean display_precache_progress = FALSE;
+/* (packed, so placed anywhere: the render windows in it are read with the instructions that need
+a 4-byte aligned address, which a 32-bit ARM kernel without an alignment trap does not forgive) */
+#ifdef HALO_ANDROID32
+__attribute__((aligned(4)))
+#endif
 struct _screenshot_and_framerate_globals global_screenshot_count = { 0 };
 boolean debug_render_freeze;
 
@@ -1609,6 +1627,17 @@ static real far_clip_distance_floor(
 {
 	static unsigned long read_at = (unsigned long)-1;
 	static real distance = 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: display.custom_edition_far_clip: a Custom Edition or HaloMD
+	map drawn to Chimera's far clip, 1026 * 1.34^5 / 1.97 (about 2250),
+	which it gives every map (Chimera's fix/extend_limits.cpp, SnowyMouse;
+	GPL-3.0). On by default; off keeps Halo PC's 1024. The Xbox's maps
+	keep theirs */
+	static real const chimera_far_clip_distance = 1026.0f * 1.34f * 1.34f * 1.34f * 1.34f * 1.34f / 1.97f;
+	static boolean custom_edition_far_clip = TRUE;
+	static boolean logged = FALSE;
+	extern int config_boolean(char const *name);
+#endif
 
 	if (read_at != config_changes())
 	{
@@ -1616,7 +1645,23 @@ static real far_clip_distance_floor(
 
 		read_at = config_changes();
 		distance = valid_real(value) ? PIN(value, 1024.0f, 10000.0f) : 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+		custom_edition_far_clip = config_boolean("display.custom_edition_far_clip") != 0;
+		logged = FALSE;
+#endif
 	}
+#ifdef HALO_CUSTOM_EDITION
+	if (custom_edition_far_clip && cache_file_tags_are_ce() && distance < chimera_far_clip_distance)
+	{
+		if (!logged)
+		{
+			logged = TRUE;
+			error(_error_silent, "Custom Edition map: drawn to %.2f world units (display.custom_edition_far_clip)",
+				chimera_far_clip_distance);
+		}
+		return chimera_far_clip_distance;
+	}
+#endif
 
 	return distance;
 }
@@ -1825,6 +1870,24 @@ short main_get_current_solo_level(
 	void)
 {
 	return main_get_solo_level_from_name(main_globals.soloplayer_map_name);
+}
+
+/* port: whether the map being played is a campaign's, whose checkpoint
+"save and quit" keeps in the profile: one of the campaign's levels, or an
+OpenSauce map whose scenario is a solo one (an SPV3 mission), as Halo PC
+keeps every solo map's checkpoint in the profile's savegame.bin. Other
+Halo PC maps stay as they were; a multiplayer map played alone has none. */
+boolean main_current_map_is_campaign(
+	void)
+{
+	struct scenario *scenario;
+
+	if (main_get_current_solo_level() != NONE)
+		return TRUE;
+	if (stubbs_mode_active() || !opensauce_map_active())
+		return FALSE;
+	scenario = global_scenario_try_and_get();
+	return scenario && scenario->type == _scenario_type_solo;
 }
 
 char const *main_get_solo_level_name(
@@ -3098,6 +3161,10 @@ void main_set_map_name(
 
 	map_pack_menus_map_name(map_name, pack_map_name, sizeof(pack_map_name));
 	map_name = pack_map_name;
+	/* (a level SPV3's menus start is played as player 1's profile:
+	player_ui.c. Other packs' menus pick one as the Xbox's do) */
+	if (spv3_mode_active() && _stricmp(map_name, "ui"))
+		player_ui_assign_player1_profile();
 #endif
 	main_globals.want_to_be_at_main_menu = FALSE;
 	/* port: (the name a refused change goes back to: main_map_change_failed) */
@@ -4385,6 +4452,18 @@ static void main_game_render(
 #ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
 			observer = render_interpolation_camera(window->local_player_index, observer);
 #endif
+			/* port: Chimera scripts' "precamera" (lua_scripting.h), the
+			first view's camera, as Chimera has one: a copy, as they change
+			it, drawn this frame alone */
+			if (window_index == 0 && observer && lua_scripting_precamera_wanted())
+			{
+				static struct observer_result lua_camera;
+
+				lua_camera = *observer;
+				lua_scripting_precamera(&lua_camera.position.x, &lua_camera.field_of_view, &lua_camera.forward.i,
+					&lua_camera.up.i);
+				observer = &lua_camera;
+			}
 		}
 		else
 		{
@@ -4657,6 +4736,12 @@ void main_loop(
 			/* changing teams during a game (port/linux/game/team_change.c) */
 			team_change_update();
 #endif
+#if HALO_MPBOTS
+			/* the multiplayer bots joining and leaving a split screen game's
+			lobby (port/linux/game/mpbots_lobby.c) */
+			MAIN_STAGE("mpbots_lobby_update");
+			mpbots_lobby_update();
+#endif
 #ifdef HALO_GAME_BROWSER
 			/* the host's rules for its players' extras (port/linux/game/host_rules.c) */
 			host_rules_update();
@@ -4714,8 +4799,17 @@ void main_loop(
 				previous_network_frame_milliseconds = now;
 			}
 			HALO_PERF_BEGIN(_halo_perf_network);
+			/* port: a Custom Edition server's game (ce_session.c, off unless
+			network.ce_servers): its own connection, pumped here; the game's
+			own network client sits it out (it would take the connection back) */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+			ce_session_update();
+#endif
 			connection = main_globals.connection;
-			if (connection==_game_connection_network_client)
+			if (MAIN_CE_SESSION_ACTIVE())
+			{
+			}
+			else if (connection==_game_connection_network_client)
 			{
 				if (!network_game_client_start_frame())
 				{
@@ -4819,7 +4913,8 @@ void main_loop(
 
 					HALO_PERF_BEGIN(_halo_perf_network);
 					connection = main_globals.connection;
-					if (connection>_game_connection_local && connection<=_game_connection_network_server && !network_game_client_end_frame())
+					if (connection>_game_connection_local && connection<=_game_connection_network_server && !MAIN_CE_SESSION_ACTIVE() &&
+						!network_game_client_end_frame())
 					{
 						display_error_when_main_menu_loaded(1);
 						MAIN_STAGE("network_game_abort");

@@ -283,11 +283,18 @@ boolean mcc_hud_anchor_point(short anchor, struct hud_placement_definition const
      * player's frame from its viewport; leave the small split-screen seam
      * inset alone. Cap the correction at 5% of the 480p screen so zoom
      * layouts retain their extra inset. Centre anchors use the native path. */
-    frame=*window;
-    frame.x0-=mcc_hud_frame_inset(window->x0-viewport->x0,horizontal_inset);
-    frame.x1+=mcc_hud_frame_inset(viewport->x1-window->x1,horizontal_inset);
-    frame.y0-=mcc_hud_frame_inset(window->y0-viewport->y0,24);
-    frame.y1+=mcc_hud_frame_inset(viewport->y1-window->y1,24);
+    /* With display.mcc_hud_safe_zone (off by default), the corners and edge
+     * centers sit in display.hud_safe_zone's frame instead, as a stock map's
+     * corners do (hud_safe_zone_bounds). */
+    if (config_boolean("display.mcc_hud_safe_zone")) {
+        hud_safe_zone_bounds(&frame);
+    } else {
+        frame=*window;
+        frame.x0-=mcc_hud_frame_inset(window->x0-viewport->x0,horizontal_inset);
+        frame.x1+=mcc_hud_frame_inset(viewport->x1-window->x1,horizontal_inset);
+        frame.y0-=mcc_hud_frame_inset(window->y0-viewport->y0,24);
+        frame.y1+=mcc_hud_frame_inset(viewport->y1-window->y1,24);
+    }
     if (anchor<4) {
         x=(anchor&1 ? frame.x1 : frame.x0)+placement->offset.x*scale*(anchor&1 ? -1 : 1);
         y=(anchor&2 ? frame.y1 : frame.y0)+placement->offset.y*scale*(anchor&2 ? -1 : 1);

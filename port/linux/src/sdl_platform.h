@@ -97,9 +97,12 @@ enum
 	PLATFORM_IMPORT_XBOX_DISC,
 	PLATFORM_IMPORT_HALO_PC_DISC,
 	PLATFORM_IMPORT_CE_INSTALLER,
+	PLATFORM_IMPORT_SPV3,
 };
 int platform_import_kind(const char *path);
 BOOL platform_import_start(int kind, const char *image, const char *destination, char *error, int error_size);
+/* the import under way stopped (SPV3's install; the others run to their end) */
+void platform_import_cancel(void);
 BOOL platform_import_poll(char *file, int file_size, unsigned long long *done, unsigned long long *total,
 	BOOL *succeeded, char *error, int error_size);
 
@@ -114,9 +117,14 @@ BOOL platform_video_reopen_for_gl(void);
 ES, or on the phone's own Vulkan driver, for good */
 void platform_offer_opengl_es(void);
 void platform_offer_system_driver(const char *driver);
+/* display.vk_driver's start note, for both of Android's Vulkan renderers
+(sdl_platform.c): the driver to open, and the note taken back */
+const char *platform_vk_driver_begin(void);
+void platform_vk_driver_note_clear(void);
 #endif
-/* display.renderer chooses bgfx: "bgfx", or on Windows "d3d11" (bgfx on
-Direct3D 11) */
+/* display.renderer chooses bgfx: "bgfx", or on Windows "d3d11" or "d3d12"
+(bgfx on Direct3D 11 or 12), or on Windows and Linux "bgfx-gl" (bgfx's
+own OpenGL) */
 BOOL platform_bgfx_chosen(void);
 #endif
 #ifndef HALO_ANDROID

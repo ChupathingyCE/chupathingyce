@@ -645,6 +645,8 @@ symbols in this file:
 
 #include "cseries.h"
 #include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "units.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 
@@ -986,6 +988,7 @@ static boolean unit_animation_set_state(
 
 static boolean unit_vectors_are_valid(long unit_index);
 static void unit_throw_grenade_release(long unit_index, boolean premature);
+static boolean unit_weapon_prevents_grenade_throwing(long unit_index, long weapon_index);
 
 static void unit_seat_update(long object_index);
 
@@ -2189,17 +2192,29 @@ short unit_add_grenade_type_to_inventory(
 	if (mcc_grenades_active()) return mcc_grenades_add(unit_index, grenade_type, grenade_count);
 	struct unit_datum *unit = unit_get(unit_index);
 
-	/* port: OpenSauce's maps may give an actor variant one of its four
-	grenade types; in SPV3 mode the two Halo has are taken and the others
-	passed over, logged (port/linux/game/spv3_mode.c) */
-	if (spv3_mode_active() && !VALID_INDEX(grenade_type, NUMBER_OF_UNIT_GRENADE_TYPES))
+#ifdef HALO_CUSTOM_EDITION
+	/* port: an OpenSauce map may give an actor variant one of its four
+	grenade types. With its globals listing them, the extra types' layer
+	above has them (port/linux/game/mcc_grenades.c); without, a third or
+	fourth is given none, logged (in SPV3 mode as its correction:
+	port/linux/game/spv3_mode.c) */
+	if (opensauce_map_active() && !VALID_INDEX(grenade_type, NUMBER_OF_UNIT_GRENADE_TYPES))
 	{
+		static boolean opensauce_grenade_type_logged = FALSE;
 		char what[80];
 
-		snprintf(what, sizeof(what), "grenade type %d (OpenSauce has four, Halo two) not given", grenade_type);
-		spv3_mode_note_correction(what);
+		snprintf(what, sizeof(what), "grenade type %d (OpenSauce has four, the map's globals two) not given",
+			grenade_type);
+		if (spv3_mode_active())
+			spv3_mode_note_correction(what);
+		else if (!opensauce_grenade_type_logged)
+		{
+			opensauce_grenade_type_logged = TRUE;
+			error(_error_silent, "OpenSauce map: %s", what);
+		}
 		return 0;
 	}
+#endif
 	match_assert("c:\\halo\\SOURCE\\units\\units.c", 7309, grenade_count>=0);
 	match_assert("c:\\halo\\SOURCE\\units\\units.c", 7310, (grenade_type >= 0) && (grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES));
 
@@ -3092,11 +3107,18 @@ boolean unit_can_enter_seat(
 	short seat_index,
 	long *occupant_unit_index)
 {
-	struct unit_datum *unit = unit_get(unit_index);
-	struct unit_datum *target_unit = unit_get(target_unit_index);
+	struct unit_datum *unit;
+	struct unit_datum *target_unit;
 	long occupant_index = NONE;
 	boolean result = TRUE;
 	long child_object_index;
+
+	/* port: OpenSauce's seat access and boarding seats, on an OpenSauce map
+	only (port/linux/game/opensauce_units.c) */
+	if (opensauce_units_active())
+		return opensauce_units_can_enter_seat(unit_index, target_unit_index, seat_index, occupant_unit_index);
+	unit = unit_get(unit_index);
+	target_unit = unit_get(target_unit_index);
 
 	if (unit_index==target_unit_index)
 	{
@@ -4408,6 +4430,22 @@ void unit_port_play_user_animation(
 	object_compute_node_matrices_recursive(unit_index);
 }
 
+/* port: an OpenSauce map's actor variant transforms
+(port/linux/game/opensauce_transforms.c), as OpenSauce's do: the new actor's
+unit readies its weapon at once (an energy sword not readied goes off), and
+a rider moved to the new unit stands idle */
+void unit_port_ready_desired_weapon(
+	long unit_index)
+{
+	unit_ready_desired_weapon(unit_index, TRUE);
+}
+
+void unit_port_animation_set_idle(
+	long unit_index)
+{
+	unit_animation_set_state(unit_index, _unit_state_idle);
+}
+
 boolean unit_melee_attack_begin(
 	long unit_index,
 	boolean continuous,
@@ -4595,7 +4633,7 @@ boolean unit_throw_grenade_begin(
 			option), whose loadout of none throws grenades */
 			if ((weapon_index == NONE && unit->unit.parent_seat_index == NONE &&
 					game_engine_running() && game_variant_options_get()->loadout == _loadout_custom) ||
-				(weapon_index != NONE && !weapon_prevents_grenade_throwing(weapon_index)))
+				(weapon_index != NONE && !unit_weapon_prevents_grenade_throwing(unit_index, weapon_index)))
 			{
 				struct animation_graph *animation_graph;
 				struct animation *animation;
@@ -8191,6 +8229,11 @@ static boolean unit_animation_state_interruptable(
 {
 	boolean result = TRUE;
 
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_interruptable, desired_state);
+
 	switch (animation->state)
 	{
 	case _unit_state_ai_impulse:
@@ -8250,6 +8293,11 @@ static boolean unit_animation_state_loops(
 {
 	boolean result = TRUE;
 
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_loops, NONE);
+
 	switch (animation->state)
 	{
 	case _unit_state_gesture:
@@ -8280,6 +8328,11 @@ static boolean unit_animation_weapon_ik(
 	struct unit_animation *animation)
 {
 	boolean result = animation->soft_ping_animation.index==NONE;
+
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_weapon_ik, NONE);
 
 	if (animation->action)
 	{
@@ -8322,6 +8375,11 @@ static boolean unit_animation_vehicle_ik(
 {
 	boolean result = TRUE;
 
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_vehicle_ik, NONE);
+
 	switch (animation->state)
 	{
 	case _unit_state_hard_ping:
@@ -8345,6 +8403,11 @@ static boolean unit_animation_busy(
 	struct unit_animation *animation)
 {
 	boolean result = FALSE;
+
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_busy, NONE);
 
 	switch (animation->state)
 	{
@@ -10405,7 +10468,14 @@ static short unit_animation_update(
 	struct animation_state *animation)
 {
 	long sound_index;
-	short result = animation_update_internal(
+	short result;
+
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	/* port: Stubbs's animations' effects (Stubbs mode only: port/linux/game/stubbs_engine.c) */
+	if (stubbs_mode_active())
+		stubbs_engine_animation_effect(unit_index, animation_graph_index, animation);
+#endif
+	result = animation_update_internal(
 		1,
 		animation_graph_index,
 		animation,
@@ -10586,7 +10656,15 @@ short unit_update_animation(
 			switch (unit->unit.animation.state)
 			{
 			case _unit_state_throw_grenade:
-				unit_throw_grenade_release(unit_index, FALSE);
+				/* port: a seat's grenade planted, OpenSauce's seat damage
+				(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+				if (!opensauce_units_seated_grenade_release(unit_index))
+					unit_throw_grenade_release(unit_index, FALSE);
+				break;
+			case _unit_state_user_animation:
+				/* port: an OpenSauce transform's key frame actions (only on
+				an OpenSauce map: port/linux/game/opensauce_transforms.c) */
+				opensauce_transforms_unit_animation_event(unit_index, FALSE);
 				break;
 			case _unit_state_melee_attack:
 			case _unit_state_melee_airborne:
@@ -10601,6 +10679,10 @@ short unit_update_animation(
 					FALSE);
 				break;
 			default:
+				/* port: OpenSauce's states' key frame actions (only on an
+				OpenSauce map: port/linux/game/opensauce_units.c) */
+				if (unit->unit.animation.state>=NUMBER_OF_UNIT_STATES)
+					opensauce_units_animation_key_frame(unit_index, FALSE);
 				break;
 			}
 		}
@@ -10608,6 +10690,12 @@ short unit_update_animation(
 		{
 			switch (unit->unit.animation.state)
 			{
+			case _unit_state_user_animation:
+				/* port: an OpenSauce transform's stage ends with its
+				animation (port/linux/game/opensauce_transforms.c) */
+				opensauce_transforms_unit_animation_event(unit_index, TRUE);
+				break;
+
 			case _unit_state_leap_start:
 				result = TRUE;
 				desired_state = _unit_state_leap_airborne;
@@ -10704,6 +10792,10 @@ short unit_update_animation(
 				break;
 
 			default:
+				/* port: OpenSauce's states' final key frame (only on an
+				OpenSauce map: port/linux/game/opensauce_units.c) */
+				if (unit->unit.animation.state>=NUMBER_OF_UNIT_STATES)
+					opensauce_units_animation_key_frame(unit_index, TRUE);
 				break;
 			}
 
@@ -12475,4 +12567,42 @@ boolean unit_release_item(
 	}
 
 	return FALSE;
+}
+
+/* port: whether a unit's weapon keeps it from throwing a grenade: the
+weapon's, or on an OpenSauce map a seated unit's seat's (OpenSauce's seat
+damage: port/linux/game/opensauce_units.c) */
+static boolean unit_weapon_prevents_grenade_throwing(
+	long unit_index,
+	long weapon_index)
+{
+	short seat_prevents = opensauce_units_seat_prevents_grenade(unit_index, weapon_index);
+
+	if (seat_prevents != NONE)
+		return seat_prevents ? TRUE : FALSE;
+	return weapon_prevents_grenade_throwing(weapon_index);
+}
+
+/* port: for OpenSauce's unit extensions (port/linux/game/opensauce_units.c),
+the animation functions of this file it needs */
+boolean unit_animation_state_interruptable_external(
+	long unit_index,
+	short desired_state)
+{
+	return unit_animation_state_interruptable(&unit_get(unit_index)->unit.animation, desired_state);
+}
+
+boolean unit_animation_set_state_external(
+	long unit_index,
+	short new_state)
+{
+	return unit_animation_set_state(unit_index, new_state);
+}
+
+void unit_set_animation_external(
+	long unit_index,
+	long animation_graph_index,
+	short animation_index)
+{
+	unit_set_animation(unit_index, animation_graph_index, animation_index);
 }

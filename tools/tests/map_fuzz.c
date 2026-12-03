@@ -66,6 +66,9 @@ give Xbox addresses) is poisoned between allocations for AddressSanitizer.
 
 #include "cseries.h"
 #include "cseries_windows.h"
+#ifdef MAP_FUZZ_CE
+#include "ce_gearbox_maps.h"
+#endif
 
 #include <setjmp.h>
 #include <stdarg.h>
@@ -215,6 +218,7 @@ extern unsigned long (*tag_validate_room_proc)(unsigned long size);
 #endif
 
 boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long tag_data_offset, long tag_data_size);
+char const *ce_map_refusal_message(void);
 unsigned long ce_map_checked_tags_tail(void);
 long ce_map_header_tag_data_size(long version, long file_length, long tag_data_offset, long tag_data_size);
 boolean ce_map_bsp_reference_checked(void const *reference);
@@ -465,6 +469,14 @@ char const *cache_files_map_directory(void)
 unsigned long system_milliseconds(void)
 {
 	return 0;
+}
+
+/* (sound_manager.c's, for ce_resources.c's decoded sounds: none plays here) */
+boolean sound_definition_playing(long definition_index);
+boolean sound_definition_playing(long definition_index)
+{
+	(void)definition_index;
+	return FALSE;
 }
 
 void system_exit(long code)
@@ -1346,6 +1358,22 @@ static void fuzz_ce_load(unsigned char const *data, struct map_header const *hea
 	memset(tag_cache + header->tag_data_size, 0, tags_tail);
 	instances = xbox_pointer(tag_instances);
 	fuzz_tags_are_ce = TRUE;
+	/* (Chimera's list of maps made for Halo PC's look, ce_gearbox_maps.c:
+	the map looked for by its own name and tag checksum, as the game does;
+	then, so that what a listed map's flags do is reached with every input,
+	a listed name without its brackets, and a listed map whose bitmaps' HUD
+	scale flags are cleared, ce_hud.c) */
+	{
+		unsigned long tags_checksum;
+
+		memcpy(&tags_checksum, tag_cache + 8, 4);
+		ce_gearbox_maps_select(header->name, header->version, tags_checksum);
+		if (!ce_gearbox_map_relies_on(_ce_look_disable_bitmap_hud_scale_flags))
+		{
+			ce_gearbox_maps_select("cexice_land", 609, 4053519473UL);
+			ce_gearbox_maps_select("frogfoot v1.1", 609, 4231359426UL);
+		}
+	}
 
 	scenario = xbox_pointer(instances[scenario_tag_index & 0xFFFF].base_address);
 	memcpy(&bsp_count, scenario + SCENARIO_BSPS_OFFSET, 4);
@@ -1576,7 +1604,8 @@ static void fuzz_ce(unsigned char const *data, size_t size)
 	}
 	else if (fuzz_verbose)
 	{
-		fprintf(stderr, "map_fuzz: the map was refused by its checks\n");
+		/* (and what the player is shown) */
+		fprintf(stderr, "map_fuzz: the map was refused by its checks\nmap_fuzz: shown: %s\n", ce_map_refusal_message());
 	}
 	fuzz_exit_armed = FALSE;
 	fuzz_tags_are_ce = FALSE;
@@ -2009,18 +2038,60 @@ boolean pc_menu_owns(unsigned long address, long size)
 	return FALSE;
 }
 
-/* (SPV3 mode, spv3_mode.c, not in the harness: always off, so the checks
-see Custom Edition's own limits) */
+#include "opensauce.h"
+#include "opensauce_maps.h"
+#include "opensauce_mod_sets.h"
+/* (SPV3 mode, spv3_mode.c, and OpenSauce's larger tag window,
+opensauce_maps.c, not in the harness: always off, so the checks see Custom
+Edition's own limits. A mod data set alone is accepted as opensauce_maps.c
+accepts it, its name read by opensauce_mod_sets.c, which is in the harness,
+and its resources checked against the stock files: ce_resources.c) */
 boolean spv3_mode_active(void) { return FALSE; }
-unsigned long spv3_mode_tag_cache_size(unsigned long custom_edition_size) { return custom_edition_size; }
-boolean spv3_mode_accepts_opensauce(char const *map_name, unsigned short flags)
+unsigned long opensauce_maps_tag_cache_size(unsigned long custom_edition_size) { return custom_edition_size; }
+boolean opensauce_maps_accepts_header(char const *map_name, unsigned short flags)
+{
+	(void)map_name;
+#ifdef MAP_FUZZ_CE
+	return flags == (1 << _opensauce_header_uses_mod_data_files_bit) && opensauce_mod_set_accepted();
+#else
+	(void)flags;
+	return FALSE;
+#endif
+}
+void opensauce_maps_check_started(void) { }
+void opensauce_maps_session_now(struct opensauce_maps_session *session)
+{
+	memset(session, 0, sizeof(*session));
+}
+boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
+	struct opensauce_maps_session const *session)
 {
 	(void)map_name;
 	(void)flags;
+	(void)session;
+	return TRUE;
+}
+short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
+	struct opensauce_maps_session const *session)
+{
+	(void)map_name;
+	(void)flags;
+	(void)multiplayer;
+	(void)session;
+	return _opensauce_online_allowed;
+}
+void opensauce_maps_check_done(void) { }
+void spv3_mode_log(char const *format, ...) { (void)format; }
+
+/* (an OpenSauce map's log, opensauce_survey.c, not in the harness: nothing
+logged) */
+boolean opensauce_survey_wanted(void const *cache_header)
+{
+	(void)cache_header;
 	return FALSE;
 }
-void spv3_mode_survey(char const *map_name, void const *cache_header, void const *tags, unsigned long tag_data_size,
-	unsigned long file_size)
+void opensauce_survey_map(char const *map_name, void const *cache_header, void const *tags,
+	unsigned long tag_data_size, unsigned long file_size)
 {
 	(void)map_name;
 	(void)cache_header;
@@ -2028,18 +2099,27 @@ void spv3_mode_survey(char const *map_name, void const *cache_header, void const
 	(void)tag_data_size;
 	(void)file_size;
 }
-void spv3_mode_log(char const *format, ...) { (void)format; }
-void spv3_mode_note_resource_miss(char const *kind, char const *tag_name)
+void opensauce_survey_checked(char const *map_name, char const *refusal)
+{
+	(void)map_name;
+	(void)refusal;
+}
+void opensauce_survey_note_resource_miss(char const *kind, char const *tag_name)
 {
 	(void)kind;
 	(void)tag_name;
 }
 
-/* (tag_validate.c asks whether tag data is Stubbs the Zombie's own:
-stubbs_mode.c, not in the harness) */
+/* (tag_validate.c asks whether tag data is Stubbs the Zombie's own, and
+whether Stubbs mode is on for its layout: stubbs_mode.c, not in the
+harness) */
 boolean stubbs_mode_owns_data(void const *address, long size)
 {
 	(void)address;
 	(void)size;
+	return FALSE;
+}
+boolean stubbs_mode_active(void)
+{
 	return FALSE;
 }

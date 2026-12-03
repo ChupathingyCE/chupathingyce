@@ -1458,6 +1458,8 @@ static struct
 	char search[48];
 	unsigned long serial;
 	boolean present[NUMBER_OF_UI_MAP_LIST_SOURCES];
+	/* (ui_map_list_coop_only) the campaign's levels alone */
+	boolean coop_only;
 	long package_text_count;
 	struct
 	{
@@ -1619,10 +1621,21 @@ static boolean view_item_entry(struct ui_map_entry const *entry)
 	return entry->source == _ui_map_list_source_mcc && mcc_maps_level_first(entry->map_name);
 }
 
-static boolean view_matches(struct ui_map_entry const *entry)
+/* whether the view's search (none: every entry) matches an entry */
+static boolean view_search_matches(struct ui_map_entry const *entry)
 {
 	char name[DISPLAY_NAME_LENGTH * 2];
 
+	if (!view.search[0])
+		return TRUE;
+	view_entry_name(entry, name, sizeof(name));
+	if (view_contains(name, view.search) || view_contains(entry->map_name, view.search))
+		return TRUE;
+	return entry->source == _ui_map_list_source_mcc && view_contains(view_package_text(entry->map_name), view.search);
+}
+
+static boolean view_matches(struct ui_map_entry const *entry)
+{
 	if (entry->source == _ui_map_list_source_mcc && !ui_map_list_mcc_offered())
 		return FALSE;
 	/* (the item's maps: shown whatever the view, and nothing else) */
@@ -1630,12 +1643,7 @@ static boolean view_matches(struct ui_map_entry const *entry)
 		return view_item_entry(entry);
 	if (view.source != _ui_map_list_source_all && entry->source != view.source)
 		return FALSE;
-	if (!view.search[0])
-		return TRUE;
-	view_entry_name(entry, name, sizeof(name));
-	if (view_contains(name, view.search) || view_contains(entry->map_name, view.search))
-		return TRUE;
-	return entry->source == _ui_map_list_source_mcc && view_contains(view_package_text(entry->map_name), view.search);
+	return view_search_matches(entry);
 }
 
 /* when an entry's file was written, as a number that grows with it (0: not known) */
@@ -1705,15 +1713,18 @@ static int view_compare(void const *a, void const *b)
 	return order ? order : *(short const *)a - *(short const *)b;
 }
 
-/* the rows: the view's multiplayer maps, the campaign's co-op levels, the
-multiplayer maps the view leaves out, then the MCC campaign maps */
+/* the rows: the view's multiplayer maps, the campaign's co-op levels its
+search matches, the multiplayer maps and co-op levels the view leaves out,
+then the MCC campaign maps */
 static boolean view_mcc_offered = TRUE;
 
 static boolean view_campaign_row(struct ui_map_entry const *entry)
 {
 	if (entry->source == _ui_map_list_source_mcc && !ui_map_list_mcc_offered())
 		return FALSE;
-	return !view_item_only || view_item_entry(entry);
+	if (view_item_only)
+		return view_item_entry(entry);
+	return view_search_matches(entry);
 }
 
 static void view_apply(void)
@@ -1731,7 +1742,7 @@ static void view_apply(void)
 	{
 		view.present[_ui_map_list_source_all] = TRUE;
 		view.present[ui_map_list[entry].source] = TRUE;
-		if (view_matches(&ui_map_list[entry]))
+		if (!view.coop_only && view_matches(&ui_map_list[entry]))
 			ui_map_list_view[rows++] = (short)entry;
 	}
 	shown = rows;
@@ -1752,8 +1763,8 @@ static void view_apply(void)
 			}
 		}
 	}
-	/* (the campaign's rows, less MCC's while they aren't offered, and only
-	the item's with its maps alone) */
+	/* (the campaign's rows, less MCC's while they aren't offered, only
+	the item's with its maps alone, and only those the search matches) */
 	for (entry = ui_map_list_found_multiplayer; entry < ui_map_list_found_campaign_end; entry++)
 	{
 		if (view_campaign_row(&ui_map_list[entry]))
@@ -1794,6 +1805,22 @@ static void view_refresh(
 	{
 		view_apply();
 	}
+}
+
+void ui_map_list_coop_only(
+	boolean only)
+{
+	if (!only == !view.coop_only)
+		return;
+	view.coop_only = only ? TRUE : FALSE;
+	if (ui_map_list_count_value)
+		view_apply();
+}
+
+boolean ui_map_list_coop_only_shown(
+	void)
+{
+	return view.coop_only;
 }
 
 void ui_map_list_view_set(
