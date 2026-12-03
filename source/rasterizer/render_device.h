@@ -238,11 +238,15 @@ struct rd_vertex_element
 	uint16_t offset, pad2;
 };
 
-/* (1.6) held: as immediate mode's registers hold their value, the element
-is given at the draw's first vertex, and at a later one only where the byte
-after its value is nonzero; at the others the vertex has the value last
-given. For immediate-mode drawing that sets a color once for several
-vertices (rasterizer_xbox_debug.c's lines and triangles) */
+/* (1.6) held: every vertex has the element's value (frame memory is a
+whole vertex stream, as any backend draws it), and the byte after the value
+says whether that vertex gives it anew (nonzero) or holds the value before
+it, as immediate mode's registers hold (0: the caller writes the value
+held). The first vertex gives every held element. A backend that replays
+immediate mode (the Direct3D 8 one) writes the element only where it is
+given, so a color set once for several vertices is set once; others read
+the value and ignore the byte. For rasterizer_xbox_debug.c's lines,
+triangles and line strips */
 enum
 {
 	_rd_vertex_element_held_bit = 1 << 0

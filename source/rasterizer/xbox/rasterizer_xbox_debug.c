@@ -22,9 +22,9 @@ RASTERIZER_XBOX_DEBUG.C
 
 /* ---------- structures */
 
-/* a debug vertex in frame memory: its color held from the vertex before
-where it isn't given (as immediate mode's registers hold), then its
-position */
+/* a debug vertex in frame memory: its color (where it isn't given, the
+one held from the vertex before, as immediate mode's registers hold: the
+given byte says which; render_device.h, 1.6), then its position */
 struct debug_vertex
 {
 	real color[4];
@@ -45,6 +45,7 @@ struct debug_screenspace_vertex
 
 static void debug_vertex_set(
 	struct debug_vertex *vertex,
+	struct debug_vertex const *previous,
 	real_rgb_color const *color,
 	real_point3d const *point);
 static void debug_draw(
@@ -160,8 +161,8 @@ void _rasterizer_debug_immediate_line(
 		117,
 		global_d3d_device);
 
-	debug_vertex_set(&vertices[0], color0, p0);
-	debug_vertex_set(&vertices[1], color1, p1);
+	debug_vertex_set(&vertices[0], NULL, color0, p0);
+	debug_vertex_set(&vertices[1], &vertices[0], color1, p1);
 	debug_draw(_rd_primitive_lines, 2, vertices);
 
 	return;
@@ -186,9 +187,9 @@ void _rasterizer_debug_immediate_triangle(
 		140,
 		global_d3d_device);
 
-	debug_vertex_set(&vertices[0], color0, p0);
-	debug_vertex_set(&vertices[1], color1, p1);
-	debug_vertex_set(&vertices[2], color2, p2);
+	debug_vertex_set(&vertices[0], NULL, color0, p0);
+	debug_vertex_set(&vertices[1], &vertices[0], color1, p1);
+	debug_vertex_set(&vertices[2], &vertices[1], color2, p2);
 	debug_draw(_rd_primitive_triangles, 3, vertices);
 
 	return;
@@ -320,10 +321,11 @@ void _rasterizer_debug_immediate_linestrip_screenspace(
 
 /* ---------- private code */
 
-/* a vertex: its color, if given (held from the vertex before otherwise),
-and its position, each with w 1 */
+/* a vertex: its color, if given, or the color held from the vertex before
+(the first vertex always gives one), and its position, each with w 1 */
 static void debug_vertex_set(
 	struct debug_vertex *vertex,
+	struct debug_vertex const *previous,
 	real_rgb_color const *color,
 	real_point3d const *point)
 {
@@ -335,6 +337,10 @@ static void debug_vertex_set(
 		vertex->color[2] = color->blue;
 		vertex->color[3] = 1.0f;
 		vertex->color_given = TRUE;
+	}
+	else if (previous)
+	{
+		csmemcpy(vertex->color, previous->color, sizeof(vertex->color));
 	}
 	vertex->position[0] = point->x;
 	vertex->position[1] = point->y;
@@ -378,9 +384,9 @@ static void debug_draw(
 	rd_draw(primitive, 0, vertex_count);
 }
 
-/* screen-space points, the first color_count of them with their colors and
-the rest holding the last, as immediate mode: Begin, the color (register 9)
-where given, each position (register 0), End */
+/* screen-space points, the first color_count of them (at least one) giving
+their colors and the rest holding the last, as immediate mode: Begin, the
+color (register 9) where given, each position (register 0), End */
 static void debug_draw_screenspace(
 	short primitive,
 	short vertex_count,
@@ -414,10 +420,10 @@ static void debug_draw_screenspace(
 		vertices[index].position[0] = points[index].x;
 		vertices[index].position[1] = points[index].y;
 	}
-	for (index = 0; index < color_count && index < vertex_count; index++)
+	for (index = 0; index < vertex_count; index++)
 	{
-		vertices[index].color = colors[index];
-		vertices[index].color_given = TRUE;
+		vertices[index].color = colors[index < color_count ? index : color_count - 1];
+		vertices[index].color_given = index < color_count;
 	}
 	stream.buffer.id = RD_FRAME_MEMORY;
 	stream.offset = offset;

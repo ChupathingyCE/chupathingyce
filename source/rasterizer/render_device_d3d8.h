@@ -70,12 +70,14 @@ immediate mode), so it only has to hold one draw, and it wraps: unlike the
 interface's frame memory, what rd_frame_alloc gives is valid only until the
 next allocation, not for RD_FRAMES_IN_FLIGHT frames. The largest: a text
 character (four vertices, 96 bytes on a 64-bit build), and with the
-developer's debug tools, a debug line strip (rasterizer_xbox_debug.c: 511
-points of 12 bytes), which a console's build leaves out */
+developer's debug tools, a debug line strip (rasterizer_xbox_debug.c, 12
+bytes a point: the profile graph's, up to 512 points), with room to spare.
+A console's build leaves the debug tools out, profile graph included, and
+its ring holds a strip of 21 points; a longer one isn't drawn (and logs) */
 #ifdef HALO_CONSOLE_NO_DEBUG_TOOLS
 #define RD_D3D8_FRAME_BYTES 256
 #else
-#define RD_D3D8_FRAME_BYTES 6144
+#define RD_D3D8_FRAME_BYTES 8192
 #endif
 #define RD_D3D8_LAYOUTS 8
 
@@ -888,8 +890,8 @@ static inline uint32_t rd_d3d8_vertex_bytes(uint32_t format)
 	return format == _rd_vertex_color || format == _rd_vertex_short2 ? 4 : format * (uint32_t)sizeof(float);
 }
 
-/* whether a vertex gives an element: always, but a held one (1.6) only at
-the first vertex and where the byte after its value is nonzero */
+/* whether a vertex gives an element anew: always, but a held one (1.6)
+only at the first vertex and where the byte after its value is nonzero */
 static inline int rd_d3d8_vertex_gives(const struct rd_vertex_element *element, const unsigned char *vertex,
 	int first)
 {
