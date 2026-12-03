@@ -700,6 +700,7 @@ struct widget_instance;
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
+#include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #ifndef HALO_CONSOLE_NO_CONTROLS
 /* port: Controller Buttons asking for a button (menu_functions.c) */
 boolean pc_menu_controller_capture(void);
@@ -6434,7 +6435,11 @@ void display_scenario_help(
 		csstrncpy(scenario_name, tag_get_name(global_scenario_index), sizeof(scenario_name) - 1);
 		scenario_name[sizeof(scenario_name) - 1] = 0;
 		strlwr(scenario_name);
-		if (strstr(scenario_name, "a10"))
+		/* port: Stubbs mode's twelve levels, a screen each
+		(port/linux/game/stubbs_campaign.c) */
+		if (stubbs_mode_active())
+			widget_name = stubbs_campaign_help_screen(scenario_name);
+		else if (strstr(scenario_name, "a10"))
 			widget_name = "ui\\shell\\solo_game\\player_help\\player_help_screen_a10";
 		else if (strstr(scenario_name, "a30"))
 			widget_name = "ui\\shell\\solo_game\\player_help\\player_help_screen_a30";
@@ -6455,6 +6460,8 @@ void display_scenario_help(
 		else if (strstr(scenario_name, "d40"))
 			widget_name = "ui\\shell\\solo_game\\player_help\\player_help_screen_d40";
 		else
+			widget_name = NULL;
+		if (!widget_name)
 		{
 			error(_error_silent, "can't display scenario help; unknown scenario is active '%s'", scenario_name);
 
@@ -7020,10 +7027,14 @@ static boolean ui_widget_port_text_wrap(
 #ifndef HALO_XBOX_CONSOLE
 /* port: text with its first gap (two spaces or more, where a picture sits)
 wider by at least `width` in the font drawn with, in buffer; the text as it
-is when it has no gap or the buffer is too small */
+is when it has no gap or the buffer is too small. The box's right edge moves
+right by as much as the text grows: the text box was moved left by the
+width (ui_widget_port_key_cap_shift) and the words after the gap stay where
+they were, so a box as narrow as its text (the help screens' "PRESS  TO
+CONTINUE") cut off its last letter (#2371) */
 static wchar_t const *ui_widget_port_text_widen_gap(
 	wchar_t const *text,
-	rectangle2d const *bounds,
+	rectangle2d *bounds,
 	short width,
 	wchar_t *buffer,
 	long count)
@@ -7053,6 +7064,7 @@ static wchar_t const *ui_widget_port_text_widen_gap(
 	for (index = 0; index < spaces; index++)
 		buffer[start + index] = L' ';
 	csmemcpy(buffer + start + spaces, text + start, (length - start + 1) * sizeof(wchar_t));
+	bounds->x1 = (short)(bounds->x1 + spaces * space_width);
 	return buffer;
 }
 #endif

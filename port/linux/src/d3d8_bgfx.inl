@@ -54,6 +54,8 @@ FreeBSD's or Android's (tools/bgfx_build.py) */
 #include "text_hires.h"
 #include "ui_overlay_cellwall.h"
 #include "bgfx_telemetry.h"
+#include "rasterizer/render_device.h"
+#include "rd_lower.h"
 #include "build_identity.h"
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -5416,6 +5418,235 @@ static int bg_pipeline_warm(struct bg_shader *vertex, struct bg_shader *fragment
 }
 #endif
 
+/* ---------- the draw as render_device.h has it (docs/renderer/DESIGN.md)
+
+Each draw lowered to the interface's pipeline key and the values that go
+with it, and with debug.draw_hash hashed (the rd_ draw hash): a line each
+frame beside the draw hash's,
+
+	rd hash: frame <n> tick <t> draws <d> clears <c> stream <hex> set <hex>
+
+tools/draw_hash.py compares it too. It is taken from what the backend draws,
+not from what the game handed the Direct3D 8 layer: once a calling file
+draws through render_device.h, its draws must give the same rd_ hash as
+before it moved. The content is hashed as the game laid it out (the vertex
+bytes the draw reads, the textures' bytes), never by address or handle */
+
+/* the kind of texture a stage samples, as the game bound it */
+static uint32_t bg_rd_texture_kind(int stage)
+{
+	const D3DBaseTexture *texture = device.textures[stage];
+	struct xgpu_texture_description description;
+
+	if (!texture || !texture->Data)
+		return _rd_texture_2d;
+	xgpu_texture_describe(texture->Format, texture->Size, &description);
+	return description.cube_map ? _rd_texture_cube : description.depth > 1 ? _rd_texture_volume : _rd_texture_2d;
+}
+
+/* a target's format as the game made the surface (D3DFMT_*), or none */
+static uint32_t bg_rd_surface_format(const D3DSurface *surface)
+{
+	return surface && surface->Data ? (surface->Format >> D3DFORMAT_FORMAT_SHIFT) & 0xff : RD_LOWER_NO_TARGET;
+}
+
+/* what rd_lower.h lowers: the game's state as it stands, and its content's
+facts (the HDR kind, set whether or not HDR is on; OpenSauce's and MCC's
+bits) */
+static void bg_rd_input(struct rd_lower_input *input)
+{
+	int stage;
+
+	memcpy(input->render_state, D3D__RenderState, sizeof(input->render_state));
+	for (stage = 0; stage < RD_TEXTURE_STAGES; stage++)
+	{
+		memcpy(input->stage_state[stage], D3D__TextureState[stage], sizeof(input->stage_state[stage]));
+		input->texture_kind[stage] = bg_rd_texture_kind(stage);
+	}
+	input->viewport[0] = device.viewport.X;
+	input->viewport[1] = device.viewport.Y;
+	input->viewport[2] = device.viewport.Width;
+	input->viewport[3] = device.viewport.Height;
+	input->minimum_z = device.viewport.MinZ;
+	input->maximum_z = device.viewport.MaxZ;
+	input->color_format = bg_rd_surface_format(device.render_target);
+	input->depth_format = bg_rd_surface_format(device.depth_stencil);
+	input->hdr_kind = (uint32_t)hdr.kind;
+	input->opensauce_model = xgpu_opensauce_model.active ? xgpu_opensauce_model.draw.features : 0;
+	input->opensauce_lightmap = !xgpu_opensauce_model.active && xgpu_opensauce_lightmap.active ?
+		xgpu_opensauce_lightmap.draw.features : 0;
+	input->mcc_bump_attenuation = mcc_environment_shader_active() != 0;
+}
+
+/* a draw's pipeline key from the game's state (the clear's targets) */
+static void bg_rd_pipeline_key(D3DPRIMITIVETYPE type, const uint32_t variant[2], struct rd_pipeline_key *key)
+{
+	struct rd_lower_input input;
+
+	bg_rd_input(&input);
+	rd_lower_pipeline_key(&input, (uint32_t)type, variant, key);
+}
+
+/* the frame's rd_ draw hash (debug.draw_hash) */
+static struct draw_hash_frame bg_rd_frame = { DRAW_HASH_SEED, 0, 0, 0 };
+
+/* (d3d8_draw_hash.inl's) */
+static uint64_t draw_hash_texture_pixels(const D3DBaseTexture *texture);
+unsigned char game_time_initialized(void);
+long game_time_get(void);
+
+/* HALO_RD_HASH_FAULT (tools/test_rd_hash.py): one part of the lowering made
+wrong on purpose, which the rd_ hash must show and the draw hash must not.
+Each changes one field of the key, the variant or the record */
+static const char *const bg_rd_faults[] =
+{
+	"none", "blend_source", "blend_operation", "cull", "front_face", "color_write", "depth_compare",
+	"stencil_operation", "back_stencil", "line_width", "color_format", "texture_kind", "alpha_compare",
+	"extensions", "fog_end", "viewport", "depth_range", "sampler_filter", "stencil_reference", "constants",
+	"attribute", "program", "stage_values",
+};
+
+static int bg_rd_fault(void)
+{
+	static int fault = -1;
+
+	if (fault < 0)
+	{
+		const char *name = getenv("HALO_RD_HASH_FAULT");
+		int index;
+
+		fault = 0;
+		for (index = 1; name && index < (int)(sizeof(bg_rd_faults) / sizeof(bg_rd_faults[0])); index++)
+		{
+			if (!strcmp(name, bg_rd_faults[index]))
+				fault = index;
+		}
+		if (fault)
+			platform_log("rd hash: lowering %s wrong on purpose (HALO_RD_HASH_FAULT)", bg_rd_faults[fault]);
+	}
+	return fault;
+}
+
+/* a draw the game handed over into the frame's rd_ hash (at the top of
+bg_draw, whether or not bgfx then draws it), as render_device.h has it: its
+pipeline key with its pixel variant; its programs by the game's identity
+(the vertex program's code, the combiners' words); the values its draw
+record holds and its stages' values; the device's vertex constants; its
+textures' bytes; its vertices, each in one form (four floats a register, as
+the vertex program reads them, the values no stream feeds included) and its
+indices. So a draw from the game's immediate mode and the same draw from its
+own vertices in frame memory hash the same. Nothing in it is a look's or the
+window's: no translated shader, no target pixels, no samples or room above
+white */
+static void bg_rd_hash_draw(D3DPRIMITIVETYPE type, const struct vertex_shader_object *program,
+	const struct vertex_shader_object *declaration, BOOL immediate, unsigned long first, unsigned long vertex_count,
+	const WORD *indices, unsigned long index_count)
+{
+	static unsigned char *canonical;
+	static unsigned long canonical_count;
+	struct rd_lower_input input;
+	struct rd_pixel_variant variant;
+	struct rd_pipeline_key key;
+	struct rd_draw_record record;
+	struct rd_stage_values stage_values[RD_TEXTURE_STAGES];
+	uint32_t variant_hash[2];
+	uint64_t hash = DRAW_HASH_SEED;
+	const unsigned char *vertices;
+	int stage, fault = bg_rd_fault();
+	float constants_fault[4] = { 0.5f, 0.0f, 0.0f, 0.0f };
+
+	bg_rd_input(&input);
+	rd_lower_pixel_variant(&input, &variant);
+	if (fault == 11)
+		variant.texture_kind[0] ^= 1;
+	if (fault == 12)
+		variant.alpha_compare ^= 1;
+	if (fault == 13)
+		variant.extensions ^= RD_EXTENSION_MCC_BUMP_ATTENUATION;
+	rd_pixel_variant_hash(&variant, variant_hash);
+	rd_lower_pipeline_key(&input, (uint32_t)type, variant_hash, &key);
+	rd_lower_draw_values(&input, (uint32_t)vertex_count, indices ? (uint32_t)index_count : 0, &record);
+	rd_lower_stage_values(&input, stage_values);
+	switch (fault)
+	{
+	case 1: key.blend_source ^= 1; break;
+	case 2: key.blend_operation ^= 1; break;
+	case 3: key.cull ^= 3; break;
+	case 4: key.front_face ^= 3; break;
+	case 5: key.color_write ^= 1; break;
+	case 6: key.depth_compare ^= 1; break;
+	case 7: key.stencil_operations[0] ^= 1; break;
+	case 8: key.stencil_operations[4] ^= 1; break;
+	case 9: key.line_width ^= 2; break;
+	case 10: key.color_format[0] ^= 1; break;
+	case 14: record.fog_end += 1.0f; break;
+	case 15: record.viewport[0] ^= 1; break;
+	case 16: record.depth_range[1] += 0.5f; break;
+	case 17: record.samplers[0].minify ^= 1; break;
+	case 18: record.stencil_reference ^= 1; break;
+	case 22: stage_values[0].bump_scale += 1.0f; break;
+	}
+	hash = draw_hash_bytes(hash, &key, sizeof(key));
+	hash = draw_hash_word(hash, program->code_hash ^ (fault == 21 ? 1 : 0));
+	hash = draw_hash_bytes(hash, D3D__RenderState, D3DRS_PS_MAX * sizeof(DWORD));
+	hash = draw_hash_bytes(hash, &record, sizeof(record));
+	hash = draw_hash_bytes(hash, stage_values, sizeof(stage_values));
+	hash = draw_hash_floats(hash, &device.constants[0][0], XGPU_VERTEX_CONSTANT_COUNT * 4);
+	if (fault == 19)
+		hash = draw_hash_floats(hash, constants_fault, 4);
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		const D3DBaseTexture *texture = device.textures[stage];
+
+		hash = draw_hash_word(hash, texture && texture->Data ? draw_hash_texture_pixels(texture) : 0);
+	}
+	if (immediate)
+		vertices = (const unsigned char *)device.immediate_vertices;
+	else
+	{
+		unsigned short provided = bg_vertex_provided(declaration);
+		int reg;
+
+		if (canonical_count < vertex_count)
+		{
+			unsigned char *grown = realloc(canonical, vertex_count * BG_VERTEX_BYTES);
+
+			if (!grown)
+				return;
+			canonical = grown;
+			canonical_count = vertex_count;
+		}
+		bg_vertices_convert(canonical, declaration, first, vertex_count);
+		/* (the fault: the first register no stream feeds, in the first
+		vertex) */
+		for (reg = 0; fault == 20 && reg < XGPU_VERTEX_ATTRIBUTE_COUNT; reg++)
+		{
+			if (!(provided & (1U << reg)))
+			{
+				memcpy(canonical + reg * 16, constants_fault, sizeof(constants_fault));
+				break;
+			}
+		}
+		vertices = canonical;
+	}
+	hash = draw_hash_word(hash, vertex_count);
+	hash = draw_hash_floats(hash, (const float *)vertices, vertex_count * XGPU_VERTEX_ATTRIBUTE_COUNT * 4);
+	if (indices)
+		hash = draw_hash_bytes(hash, indices, index_count * sizeof(WORD));
+	draw_hash_frame_add(&bg_rd_frame, draw_hash_finish(hash), 0);
+}
+
+/* the frame's line (bg_present) */
+static void bg_rd_hash_present(void)
+{
+	long tick = game_time_initialized() ? game_time_get() : -1;
+
+	platform_log("rd hash: frame %lu tick %ld draws %lu clears %lu stream %016llx set %016llx", device.frame, tick,
+		bg_rd_frame.draws, bg_rd_frame.clears, (unsigned long long)bg_rd_frame.stream,
+		(unsigned long long)bg_rd_frame.set);
+	draw_hash_frame_begin(&bg_rd_frame);
+}
+
 static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, unsigned long vertex_count,
 	const WORD *indices, unsigned long index_count, unsigned long rebase)
 {
@@ -5458,6 +5689,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		draw_list_skip("skip list");
 		return;
 	}
+	/* (as render_device.h has it, before anything here decides not to draw
+	it: debug.draw_hash's rd_ hash) */
+	if (draw_hash_enabled())
+		bg_rd_hash_draw(type, program, declaration, immediate, first, vertex_count, indices, index_count);
 	/* (the mipmapped copies of the render targets it samples, made before
 	any of its state is set: they draw) */
 	bg_composites_prepare();
@@ -5792,6 +6027,28 @@ static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOL
 	DWORD channels = flags & D3DCLEAR_TARGET;
 	BOOL has_depth, done;
 
+	/* (as a pass's clear, into the rd_ draw hash: what is cleared, to what,
+	where, in which target) */
+	if (draw_hash_enabled())
+	{
+		uint64_t hash = draw_hash_word(DRAW_HASH_SEED, 0xc1ea);
+		struct rd_pipeline_key target;
+
+		bg_rd_pipeline_key(D3DPT_TRIANGLELIST, NULL, &target);
+		hash = draw_hash_word(hash, flags);
+		hash = draw_hash_word(hash, color);
+		hash = draw_hash_floats(hash, &z, 1);
+		hash = draw_hash_word(hash, stencil);
+		hash = draw_hash_word(hash, (uint64_t)target.color_format[0] | (uint64_t)target.depth_format << 8 |
+			(uint64_t)target.samples << 16);
+		hash = draw_hash_bytes(hash, rectangles, rectangles ? count * sizeof(*rectangles) : 0);
+		/* (no rectangles: the viewport, in the game's units) */
+		hash = draw_hash_word(hash, (uint64_t)device.viewport.X | (uint64_t)device.viewport.Y << 16 |
+			(uint64_t)device.viewport.Width << 32 | (uint64_t)device.viewport.Height << 48);
+		hash = draw_hash_floats(hash, &device.viewport.MinZ, 1);
+		hash = draw_hash_floats(hash, &device.viewport.MaxZ, 1);
+		draw_hash_frame_add(&bg_rd_frame, draw_hash_finish(hash), 1);
+	}
 	if (!bg_bind_targets(&has_depth))
 	{
 		draw_list_skip("no target");
@@ -8344,6 +8601,8 @@ static void bg_present(void)
 
 		frame_number = bgfx_frame(BGFX_FRAME_NONE);
 		bg_frame_out();
+		if (draw_hash_enabled())
+			bg_rd_hash_present();
 #ifdef HALO_SHADER_PREP
 		if (bg.warm_reset_pending && bg.warm_frame != bg.frame)
 		{

@@ -7270,15 +7270,21 @@ whose A joins its player */
 /* (xinput_sdl.c) whether the split screen setup's SELECT PROFILE is up.
 Asked on every input poll while one gamepad is connected, in game too, so it
 looks at the screen that is up (one name compare) rather than walking every
-tag with tag_loaded */
+tag with tag_loaded. ui_widget_port_active_screen_tag is built only with the
+Guide (ui_widget.c): the desktop and Android. The dedicated servers and the
+consoles, which have no keyboard player to set apart, say no */
 unsigned char pc_menu_split_setup_shown(void)
 {
+#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
 	extern long ui_widget_port_active_screen_tag(void);
 	extern char *tag_get_name(long tag_index);
 	extern unsigned long tag_get_group_tag(long tag_index);
 	long tag = ui_widget_port_active_screen_tag();
 
 	return tag != NONE && tag_get_group_tag(tag) == 'DeLa' && !_stricmp(tag_get_name(tag), SPLIT_SETUP_SCREEN);
+#else
+	return FALSE;
+#endif
 }
 
 /* (xinput_sdl.c) whether the controller has joined multiplayer on this
