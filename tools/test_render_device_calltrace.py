@@ -29,8 +29,9 @@ slot, an unlock dropped, a lock flag changed, a field written wrong, the
 lock operation not set, a held color written at every vertex, an incomplete
 visibility test read as known, a pair written as four values, a layout's
 elements read from another's, a border color dropped, a mirrored map
-wrapped, a blend constant written after the operation) must give a trace
-that differs.
+wrapped, a blend constant written after the operation, a lock flag changed
+to a discard, a byte value's order, a registration dropped) must give a
+trace that differs.
 
 It needs a built tree, whose compiler flags it takes (build/macos,
 build/linux or build/linux64; the first there is, or --build). The traces
@@ -108,6 +109,14 @@ MUTATIONS = [
      "\t\trd_set_blend_constant(meter->tint_color);\n\t\trd_set_blend_parts(_rd_blend_operation_bit, 0, 0, 0, _rd_blend_add);",
      "\t\trd_set_blend_parts(_rd_blend_operation_bit, 0, 0, 0, _rd_blend_add);\n\t\trd_set_blend_constant(meter->tint_color);",
      "a meter's blend constant after its operation"),
+    ("rasterizer_xbox_decals", "source/rasterizer/xbox/rasterizer_xbox_decals.c",
+     "\t\t_rd_map_no_overwrite,\n", "\t\t_rd_map_discard,\n", "a cache block mapped with a discard"),
+    ("rasterizer_xbox_decals", BACKEND_SOURCE,
+     "IDirect3DDevice8_SetVertexData4ub(global_d3d_device, reg, value[0], value[1], value[2], value[3]);",
+     "IDirect3DDevice8_SetVertexData4ub(global_d3d_device, reg, value[0], value[1], value[3], value[2]);",
+     "a byte value's last two swapped"),
+    ("rasterizer_xbox_decals", BACKEND_SOURCE,
+     "\tIDirect3DVertexBuffer8_Register(header, NULL);\n", "", "a buffer where it is left unregistered"),
 ]
 
 
