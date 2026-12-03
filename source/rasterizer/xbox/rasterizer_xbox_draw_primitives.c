@@ -241,6 +241,16 @@ enum
 
 /* ---------- macros */
 
+/* (one copy of the stream and its layout for every draw, not one in each:
+it is the same few calls) */
+#if defined(__GNUC__) || defined(__clang__)
+#define DRAW_PRIMITIVES_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define DRAW_PRIMITIVES_NOINLINE __declspec(noinline)
+#else
+#define DRAW_PRIMITIVES_NOINLINE
+#endif
+
 #ifdef HALO_64BIT
 #define HARDWARE_FORMAT_BITS(hardware_format) (hardware_format)
 #else
@@ -315,7 +325,10 @@ static rd_buffer dynamic_vertex_group_get_d3d_vertex_buffer(
 	struct dynamic_vertex_group const *group);
 static rd_buffer draw_primitives_hardware_format_buffer(
 	uintptr_t hardware_format_bits);
-static void draw_primitives_stream(
+static DRAW_PRIMITIVES_NOINLINE rd_layout draw_primitives_layout(
+	short vertex_type);
+static DRAW_PRIMITIVES_NOINLINE void draw_primitives_stream(
+	short vertex_type,
 	rd_buffer buffer,
 	long vertex_size,
 	uint32_t byte_order);
@@ -1047,7 +1060,7 @@ void rasterizer_draw_dynamic_vertices(
 			local_primitive_count = RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND;
 		}
 
-		draw_primitives_stream(d3d_vertex_buffer, vertex_size, 0);
+		draw_primitives_stream(dynamic_vertex_buffer->type, d3d_vertex_buffer, vertex_size, 0);
 
 		HALO_PERF_COUNT(_halo_perf_draws, 1);
 		rd_draw(
@@ -1148,7 +1161,7 @@ void rasterizer_draw_dynamic_triangles_dynamic_vertices(
 
 		local_triangle_count = MIN(triangle_count, RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND);
 
-		draw_primitives_stream(d3d_vertex_buffer, vertex_size, 0);
+		draw_primitives_stream(dynamic_vertex_buffer->type, d3d_vertex_buffer, vertex_size, 0);
 
 		rd_set_indices(dynamic_triangles.d3d_index_buffer, 0, 0);
 
@@ -1241,6 +1254,7 @@ void rasterizer_draw_dynamic_triangles_static_vertices(
 		}
 
 		draw_primitives_stream(
+			vertex_buffer->type,
 			draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(vertex_buffer->hardware_format)),
 			vertex_size,
 			RD_LITTLE_ENDIAN);
@@ -1353,6 +1367,11 @@ void rasterizer_draw_dynamic_triangles_static_vertices2(
 			streams[1].buffer = draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(vertex_buffer1->hardware_format));
 			streams[1].stride = (uint16_t)vertex_size1;
 			streams[1].byte_order = RD_LITTLE_ENDIAN;
+			/* (a lightmap's second stream: the two-stream declaration) */
+			rd_set_layout(draw_primitives_layout(
+				vertex_buffer1->type == _rasterizer_vertex_type_environment_lightmap_uncompressed ||
+				vertex_buffer1->type == _rasterizer_vertex_type_environment_lightmap_compressed ?
+					NUMBER_OF_RASTERIZER_VERTEX_TYPES : vertex_buffer0->type));
 			rd_set_streams(streams, 2);
 		}
 
@@ -1458,7 +1477,7 @@ void rasterizer_draw_static_triangles_dynamic_vertices(
 			local_triangle_count = RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND;
 		}
 
-		draw_primitives_stream(d3d_vertex_buffer, vertex_size, 0);
+		draw_primitives_stream(dynamic_vertex_buffer->type, d3d_vertex_buffer, vertex_size, 0);
 
 		rd_set_indices(
 			draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(triangle_buffer->hardware_format)),
@@ -1563,6 +1582,7 @@ void rasterizer_draw_static_triangles_static_vertices(
 		}
 
 		draw_primitives_stream(
+			vertex_buffer->type,
 			draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(vertex_buffer->hardware_format)),
 			vertex_size,
 			RD_LITTLE_ENDIAN);
@@ -1687,13 +1707,106 @@ static rd_buffer draw_primitives_hardware_format_buffer(
 	return buffer;
 }
 
-/* stream 0: a buffer, from its start */
-static void draw_primitives_stream(
+/* the layout a vertex type's vertices are drawn with: its vertex shader
+declaration's elements (rasterizer_xbox_vertex_shaders_initialize.c), made
+once for each declaration at its first draw; NUMBER_OF_RASTERIZER_VERTEX_TYPES,
+an environment's with a lightmap's in a second stream. A lightmap's alone and
+the dynamic lit vertices (never drawn) have none */
+static DRAW_PRIMITIVES_NOINLINE rd_layout draw_primitives_layout(
+	short vertex_type)
+{
+	enum
+	{
+		_layout_environment,
+		_layout_environment_lightmap,
+		_layout_model,
+		_layout_unlit,
+		_layout_screen,
+		_layout_debug,
+		_layout_decal,
+		_layout_detail_object,
+		NUMBER_OF_DRAW_PRIMITIVES_LAYOUTS
+	};
+	static struct rd_vertex_element const elements[] =
+	{
+		/* environment: position, normal, binormal, tangent, texture coordinates */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 1, 0, _rd_vertex_normpacked3, 0, 12, 0 },
+		{ 2, 0, _rd_vertex_normpacked3, 0, 16, 0 },
+		{ 3, 0, _rd_vertex_normpacked3, 0, 20, 0 },
+		{ 4, 0, _rd_vertex_float2, 0, 24, 0 },
+		/* environment, and its lightmap's normal and coordinates in stream 1 */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 1, 0, _rd_vertex_normpacked3, 0, 12, 0 },
+		{ 2, 0, _rd_vertex_normpacked3, 0, 16, 0 },
+		{ 3, 0, _rd_vertex_normpacked3, 0, 20, 0 },
+		{ 4, 0, _rd_vertex_float2, 0, 24, 0 },
+		{ 7, 1, _rd_vertex_normpacked3, 0, 0, 0 },
+		{ 8, 1, _rd_vertex_short2n, 0, 4, 0 },
+		/* model: position, normal, binormal, tangent, texture coordinates,
+		node indices, node weight */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 1, 0, _rd_vertex_normpacked3, 0, 12, 0 },
+		{ 2, 0, _rd_vertex_normpacked3, 0, 16, 0 },
+		{ 3, 0, _rd_vertex_normpacked3, 0, 20, 0 },
+		{ 4, 0, _rd_vertex_short2n, 0, 24, 0 },
+		{ 5, 0, _rd_vertex_ubyte2n, 0, 28, 0 },
+		{ 6, 0, _rd_vertex_short1n, 0, 30, 0 },
+		/* unlit: position, texture coordinates, color */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 4, 0, _rd_vertex_float2, 0, 12, 0 },
+		{ 9, 0, _rd_vertex_color, 0, 20, 0 },
+		/* screen: position, texture coordinates, color */
+		{ 0, 0, _rd_vertex_float2, 0, 0, 0 },
+		{ 4, 0, _rd_vertex_float2, 0, 8, 0 },
+		{ 9, 0, _rd_vertex_color, 0, 16, 0 },
+		/* debug: position, color */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 9, 0, _rd_vertex_color, 0, 12, 0 },
+		/* decal: position, texture coordinates */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 4, 0, _rd_vertex_short2n, 0, 12, 0 },
+		/* detail object: position, color, sprite */
+		{ 0, 0, _rd_vertex_ubyte3n, 0, 0, 0 },
+		{ 9, 0, _rd_vertex_ubyte3n, 0, 3, 0 },
+		{ 8, 0, _rd_vertex_short1, 0, 6, 0 },
+	};
+	static uint8_t const firsts[NUMBER_OF_DRAW_PRIMITIVES_LAYOUTS] = { 0, 5, 12, 19, 22, 25, 27, 29 };
+	static uint8_t const counts[NUMBER_OF_DRAW_PRIMITIVES_LAYOUTS] = { 5, 7, 7, 3, 3, 2, 2, 3 };
+	/* (each vertex type's; and past them, the environment's with a lightmap) */
+	static signed char const vertex_type_layouts[NUMBER_OF_RASTERIZER_VERTEX_TYPES + 1] =
+	{
+		_layout_environment, _layout_environment, NONE, NONE, _layout_model, _layout_model,
+		_layout_unlit, NONE, _layout_screen, _layout_debug, _layout_decal, _layout_detail_object,
+		_layout_environment_lightmap
+	};
+	static rd_layout layouts[NUMBER_OF_DRAW_PRIMITIVES_LAYOUTS];
+	rd_layout none = { 0 };
+	short index = VALID_INDEX(vertex_type, NUMBER_OF_RASTERIZER_VERTEX_TYPES + 1) ?
+		vertex_type_layouts[vertex_type] : NONE;
+
+	if (index == NONE)
+	{
+		return none;
+	}
+	if (!layouts[index].id)
+	{
+		layouts[index] = rd_layout_make(elements + firsts[index], counts[index]);
+	}
+
+	return layouts[index];
+}
+
+/* stream 0: a buffer, from its start, with its vertex type's layout */
+static DRAW_PRIMITIVES_NOINLINE void draw_primitives_stream(
+	short vertex_type,
 	rd_buffer buffer,
 	long vertex_size,
 	uint32_t byte_order)
 {
 	struct rd_stream stream;
+
+	rd_set_layout(draw_primitives_layout(vertex_type));
 
 	stream.buffer = buffer;
 	stream.offset = 0;

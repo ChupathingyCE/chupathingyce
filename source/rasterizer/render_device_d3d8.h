@@ -39,7 +39,7 @@ Included before render_device.h, and before anything that includes it.
 #ifndef RENDER_DEVICE_H
 
 #define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
-#define RD_BACKEND_MINOR 8
+#define RD_BACKEND_MINOR 9
 #include "rasterizer/render_device.h"
 
 #elif !defined(RENDER_DEVICE_D3D8_H)
@@ -54,7 +54,7 @@ Included before render_device.h, and before anything that includes it.
 #include "cseries/errors.h"
 #include "cseries/xbox_address.h"
 
-_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 8, "render_device.h changed: see its history");
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 9, "render_device.h changed: see its history");
 _Static_assert(D3DCUBEMAP_FACE_POSITIVE_X == _rd_cube_face_positive_x && D3DCUBEMAP_FACE_NEGATIVE_X == _rd_cube_face_negative_x &&
 	D3DCUBEMAP_FACE_POSITIVE_Y == _rd_cube_face_positive_y && D3DCUBEMAP_FACE_NEGATIVE_Y == _rd_cube_face_negative_y &&
 	D3DCUBEMAP_FACE_POSITIVE_Z == _rd_cube_face_positive_z && D3DCUBEMAP_FACE_NEGATIVE_Z == _rd_cube_face_negative_z,
@@ -81,10 +81,11 @@ its ring holds a strip of 21 points; a longer one isn't drawn (and logs) */
 #define RD_D3D8_FRAME_BYTES 8192
 #endif
 /* the layouts the moved files make, their elements one after another: as
-many as they make between them (each makes its own once), with room to
-spare */
-#define RD_D3D8_LAYOUTS 16
-#define RD_D3D8_LAYOUT_ELEMENTS 48
+many as they make between them (each makes its own once; the dynamic
+geometry one for each vertex declaration it draws), with room to spare
+(tools/test_render_device_calltrace.py sums them) */
+#define RD_D3D8_LAYOUTS 24
+#define RD_D3D8_LAYOUT_ELEMENTS 80
 
 struct rd_d3d8_state
 {

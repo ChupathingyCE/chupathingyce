@@ -8,7 +8,8 @@ lock failing, with no lock operation, with none) and unlocked; and every
 draw: dynamic vertices as lines, triangles, quads and a strip, past the
 most a draw takes; dynamic and static triangles with dynamic and static
 vertices (from a ring's middle, a static strip, two static streams, the spare unlit ring on an
-odd frame), with too many triangles, a vertex type past the tables, and
+odd frame, an environment with its lightmap, each vertex type's
+layout), with too many triangles, a vertex type past the tables, and
 none; and the rings disposed.
 */
 
@@ -107,7 +108,7 @@ static void vertices(long index, char const *what)
 
 int main(void)
 {
-	struct vertex_buffer static_vertex_buffers[3];
+	struct vertex_buffer static_vertex_buffers[7];
 	struct triangle_buffer static_triangle_buffers[2];
 	long triangle_indices[4], vertex_indices[6];
 	short window;
@@ -139,6 +140,10 @@ int main(void)
 	static_vertices(&static_vertex_buffers[0], _rasterizer_vertex_type_environment_compressed, 300);
 	static_vertices(&static_vertex_buffers[1], _rasterizer_vertex_type_model_compressed, 300);
 	static_vertices(&static_vertex_buffers[2], 40, 10);
+	static_vertices(&static_vertex_buffers[3], _rasterizer_vertex_type_environment_lightmap_compressed, 300);
+	static_vertices(&static_vertex_buffers[4], _rasterizer_vertex_type_dynamic_screen, 40);
+	static_vertices(&static_vertex_buffers[5], _rasterizer_vertex_type_decal, 40);
+	static_vertices(&static_vertex_buffers[6], _rasterizer_vertex_type_detail_object, 40);
 	static_triangles(&static_triangle_buffers[0], _triangle_buffer_type_triangles, 12000);
 	static_triangles(&static_triangle_buffers[1], _triangle_buffer_type_precompiled_strip, 50);
 
@@ -214,6 +219,14 @@ int main(void)
 			&static_vertex_buffers[2]);
 		rasterizer_draw_dynamic_triangles_static_vertices2(NONE, 0, 4, &static_vertex_buffers[0],
 			&static_vertex_buffers[1]);
+		/* (an environment with its lightmap: the two-stream layout; and each
+		other vertex type's) */
+		rasterizer_draw_dynamic_triangles_static_vertices2(triangle_indices[0], 0, 6, &static_vertex_buffers[0],
+			&static_vertex_buffers[3]);
+		rasterizer_draw(NULL, triangle_indices[0], 0, 3, &static_vertex_buffers[4], NONE);
+		rasterizer_draw(&static_triangle_buffers[0], NONE, 0, 5, &static_vertex_buffers[5], NONE);
+		rasterizer_draw(&static_triangle_buffers[1], NONE, 0, 7, &static_vertex_buffers[6], NONE);
+		rasterizer_draw(NULL, triangle_indices[0], 0, 2, &static_vertex_buffers[3], NONE);
 	}
 
 	trace("== dispose\n");
