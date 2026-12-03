@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
 
 #include "chat.h"
+#include "ce_objects.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/local_players.h"
@@ -338,12 +339,16 @@ static void begin_game(void)
 		ce_session_leave();
 		return;
 	}
+	ce_objects_begin(NONE);
 	for (index = 0; index < CE_GAME_PLAYERS; index++)
 	{
 		struct network_player *player = &session.game.players[index];
 
 		if (network_player_is_valid(player) && player->machine_index == session.join.machine)
+		{
 			local_player_set_player_index(0, unstrip_player_index(player->player_list_index));
+			ce_objects_begin((int)index);
+		}
 	}
 	session.game_up = TRUE;
 	game_time_start();
@@ -355,6 +360,7 @@ static void end_game(void)
 	if (session.game_up)
 	{
 		session.game_up = FALSE;
+		ce_objects_end();
 		network_game_end_and_load_ui(&session.game);
 	}
 	game_connection_set(_game_connection_local);
@@ -451,6 +457,9 @@ static void on_delta(void *context, const struct ce_delta *delta)
 		say(text);
 		break;
 	default:
+		/* (the objects and players: ce_objects.c) */
+		if (session.game_up)
+			ce_objects_delta(delta);
 		break;
 	}
 }
@@ -605,6 +614,8 @@ void ce_session_update(void)
 	if (!session.active)
 		return;
 	ce_join_tick(&session.join, now);
+	if (session.game_up)
+		ce_objects_update();
 	/* (the map up: the server told, once) */
 	if (session.game_up && session.join.state == CE_JOIN_LOADING)
 		ce_join_loaded(&session.join, now);
