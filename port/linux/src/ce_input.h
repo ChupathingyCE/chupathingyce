@@ -16,7 +16,8 @@ The update holds the player's wishes, never its position: the server
 moves the player. So that a server's checks (SAPP's antiwarp, aimbot_ban)
 see what a stock client sends: updates go out steadily, a stall sends one
 update covering the ticks missed (never a burst), and the facing sent is
-the player's own, never changed by corrections.
+the player's own, never changed by corrections (one that is not a number
+sends the last facing again).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -86,8 +87,11 @@ struct ce_input
 	/* the newest action */
 	struct ce_input_action action;
 	int have_action;
-	/* the last update sent (the next is against it) */
+	/* the last update sent (the next is against it), and the one written
+	by ce_input_payload and not yet sent */
 	struct ce_input_update last;
+	struct ce_input_update pending;
+	int have_pending;
 	/* updates sent that the server hasn't said it took */
 	int untaken;
 };
@@ -103,12 +107,17 @@ void ce_input_taken(struct ce_input *input, int update_id);
 int ce_input_untaken(const struct ce_input *input);
 /* the update for the ticks since the last one, as a payload into out
 (reliable): its length, or 0 when there is nothing to send (no tick, or
-CE_INPUT_UNTAKEN untaken) */
+CE_INPUT_UNTAKEN untaken). Nothing counts as sent until ce_input_sent: a
+send that fails (the connection's reliable slots full) leaves the input
+as it was, and the next payload covers the ticks since the last update
+that went */
 int ce_input_payload(struct ce_input *input, unsigned char *out, int size);
+/* the payload from ce_input_payload went out (ce_join_send said 1) */
+void ce_input_sent(struct ce_input *input);
 
 /* the wire's numbers: the 10 control bits from the unit's flags; the
 throttle's 4 bits; a facing's real (one that is not a number, or not
-within a turn, is sent as 0) */
+within a turn, is 0; ce_input_payload sends the last facing for those) */
 unsigned int ce_input_control_bits(unsigned int control_flags);
 unsigned int ce_input_throttle(float forward, float left);
 unsigned int ce_input_facing(float angle);

@@ -383,13 +383,22 @@ static void test_join_taken(int loss_percent)
 	{
 		int unreliable = 0;
 
+		/* (ours too, unreliable, as a joined client sends its keep-alive:
+		a bare acknowledgement doesn't tell the server we're there) */
+		static const unsigned char keep_alive[2] = { 2, 0 };
+
 		payload_count = 0;
 		for (index = 0; index < 400; index++)
+		{
+			if (index % 90 == 0)
+				ce_client_send(&client, keep_alive, sizeof(keep_alive), 0, now);
 			tick();
+		}
 		for (index = 0; index < payload_count; index++)
 			unreliable += !payload_reliable[index];
 		CHECK(unreliable > 0);
 	}
+
 	/* (reliable payloads to the server: every one acknowledged) */
 	for (sent = 0, index = 0; sent < 60 && index < 3000; index++)
 	{
@@ -524,6 +533,38 @@ static void test_lost_and_odd_packets(void)
 	CHECK(!ce_client_send(&client, payload, length, 1, now));
 }
 
+static void test_resends_spread(void)
+{
+	unsigned char payload[16];
+	int index, ticks, total = 0, most = 0;
+
+	reset(0, 1);
+	ce_client_start(&client, client_send, client_payload, NULL, 7, now);
+	CHECK(wait_for(connected, 20));
+	memset(payload, 0, sizeof(payload));
+	payload[0] = sizeof(payload);
+	/* (the reliable slots filled while the server is silent: the next send
+	fails) */
+	for (index = 0; index < CE_CLIENT_OUTGOING; index++)
+		CHECK(ce_client_send(&client, payload, sizeof(payload), 1, now));
+	CHECK(!ce_client_send(&client, payload, sizeof(payload), 1, now));
+	to_server.count = 0;
+	/* (a stall of 2 s, then ticks again: every overdue one is sent again,
+	a few a tick, never all at once) */
+	now += 2000;
+	for (ticks = 0; ticks < 12; ticks++)
+	{
+		to_server.count = 0;
+		ce_client_tick(&client, now);
+		if (to_server.count > most)
+			most = to_server.count;
+		total += to_server.count;
+		now += TICK;
+	}
+	CHECK(most == CE_CLIENT_RESENDS_PER_TICK && total == CE_CLIENT_OUTGOING);
+	ce_client_close(&client);
+}
+
 int main(void)
 {
 	test_capture_values();
@@ -536,6 +577,7 @@ int main(void)
 	test_no_answer();
 	test_wrong_answer();
 	test_lost_and_odd_packets();
+	test_resends_spread();
 	ce_transport_stop();
 	if (failures)
 	{

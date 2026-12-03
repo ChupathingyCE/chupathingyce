@@ -36,6 +36,9 @@ enum
 	/* a handshake packet, and a reliable payload not acknowledged, sent
 	again this often */
 	CE_CLIENT_RESEND_MILLISECONDS = 1000,
+	/* reliable payloads sent again in one tick, at most (the longest
+	waiting first) */
+	CE_CLIENT_RESENDS_PER_TICK = 4,
 	/* no answer to the handshake this long: given up */
 	CE_CLIENT_CONNECT_MILLISECONDS = 10000,
 	/* nothing heard from the server this long: the connection is lost */
