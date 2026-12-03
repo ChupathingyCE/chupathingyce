@@ -9954,14 +9954,24 @@ static void widget_instance_render_recursive(
 	}
 	if (render_children)
 	{
+		/* port: a list's focused row is drawn after its other rows, so its
+		highlight is on top: rows are often placed closer than their height
+		(28 high, 24 apart), and the next row covered the highlight's bottom
+		edge. The rows are drawn as before otherwise */
+		boolean list = widget->type == _ui_widget_type_spinner_list ||
+			widget->type == _ui_widget_type_column_list;
+		struct widget_instance *focused_last = list ? widget->focused_child : NULL;
+		short pass;
+
+		for (pass = 0; pass < 2; pass++)
 		for (child = widget->child; child; child = child->next)
 		{
 			point2d child_offset = offset;
 
+			if ((child == focused_last) != (pass == 1))
+				continue;
 			focus = child == widget->focused_child;
-			use_nifty_plasma_fx = focus &&
-				(widget->type == _ui_widget_type_spinner_list ||
-				widget->type == _ui_widget_type_column_list);
+			use_nifty_plasma_fx = focus && list;
 #ifndef HALO_XBOX_CONSOLE
 			child_offset.x = (short)(child_offset.x - ui_widget_port_key_cap_shift(widget, child, FALSE));
 			/* (a text with a key cap in a gap of its own: the gap widened
@@ -10385,20 +10395,30 @@ static void widget_instance_render_column_list(
 	if (TEST_FLAG(definition->list_flags, _list_items_generated_in_code))
 	{
 		struct widget_instance *child;
+		struct widget_instance *selected = NULL;
 		long item_index = 0;
 
+		/* port: the selected item after the others, its highlight on top
+		(widget_instance_render_recursive's rows) */
 		for (child = widget->child; child; child = child->next)
 		{
 			if (item_index >= widget->parameters.list.number_of_items)
 				break;
-			widget_instance_render_recursive(
-				child,
-				clip_rect,
-				offset,
-				focus,
-				item_index == widget->parameters.list.selected_index);
+			if (item_index == widget->parameters.list.selected_index)
+				selected = child;
+			else
+			{
+				widget_instance_render_recursive(
+					child,
+					clip_rect,
+					offset,
+					focus,
+					FALSE);
+			}
 			item_index++;
 		}
+		if (selected)
+			widget_instance_render_recursive(selected, clip_rect, offset, focus, TRUE);
 	}
 	widget->parameters.list.last_list_tab_direction = 0;
 
