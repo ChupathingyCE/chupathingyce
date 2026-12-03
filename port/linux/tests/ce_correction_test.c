@@ -82,8 +82,10 @@ static void test_player(void)
 	/* (our updates 0 to 5, the fourth covering 3 ticks) */
 	for (index = 0; index <= 5; index++)
 	{
+		unsigned char state[4] = { (unsigned char)index, 1, 2, 3 };
+
 		action.forward = (float)index;
-		ce_correction_sent(&correction, index, index == 3 ? 3 : 1, &action);
+		ce_correction_sent(&correction, index, index == 3 ? 3 : 1, &action, state, sizeof(state));
 	}
 	/* (the server is at update 3: there, and 3, 4, 5 run again; 0 to 2
 	forgotten) */
@@ -91,6 +93,8 @@ static void test_player(void)
 	CHECK(taken == 3 && correction.position[0] == 13.0f && ce_correction_replays(&correction) == 3);
 	CHECK((record = ce_correction_replay(&correction, 0)) && record->update_id == 3 && record->ticks == 3 &&
 		record->action.forward == 3.0f);
+	/* (with the game's state as that update began) */
+	CHECK(record && record->state_size == 4 && record->state[0] == 3 && record->state[3] == 3);
 	CHECK((record = ce_correction_replay(&correction, 2)) && record->update_id == 5);
 	CHECK(!ce_correction_replay(&correction, 3) && !ce_correction_replay(&correction, -1));
 	/* (a late word, by its sequence number: not used, and nothing kept) */
@@ -100,24 +104,35 @@ static void test_player(void)
 	CHECK(ce_correction_update(&correction, local(18, 5, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_IGNORED);
 	CHECK(ce_correction_update(&correction, local(17, 5, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_REPLAY);
 	CHECK(ce_correction_replays(&correction) == 1);
+	/* (the same update again with nothing sent since: nothing new to run;
+	once one more is sent it is taken again) */
+	CHECK(ce_correction_update(&correction, local(18, 5, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_IGNORED);
+	ce_correction_sent(&correction, 6, 1, &action, NULL, 0);
 	/* (sequence numbers go round: 31, then 0) */
 	CHECK(ce_correction_update(&correction, local(31, 5, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_REPLAY);
+	ce_correction_sent(&correction, 7, 1, &action, NULL, 0);
 	CHECK(ce_correction_update(&correction, local(0, 5, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_REPLAY);
+	ce_correction_sent(&correction, 8, 1, &action, NULL, 0);
 	/* (a long loss: 8 late words in a row, then the next is taken) */
 	for (index = 0; index < CE_CORRECTION_LATE_RETAKE; index++)
 		CHECK(ce_correction_update(&correction, local(20, 5, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_IGNORED);
 	CHECK(ce_correction_update(&correction, local(20, 5, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_REPLAY);
 	CHECK(correction.late == 0 && correction.sequence == 20);
-	CHECK(ce_correction_update(&correction, local(21, 5, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_REPLAY);
+	CHECK(ce_correction_update(&correction, local(21, 6, 15.0f, 20.0f, 3.0f), &taken) == CE_CORRECTION_REPLAY);
 	/* (a position that is not a number, or far out of the world: not used) */
 	CHECK(ce_correction_update(&correction, local(22, 5, NAN, 20.0f, 3.0f), &taken) == CE_CORRECTION_IGNORED);
 	CHECK(ce_correction_update(&correction, local(22, 5, 3.0e38f, 20.0f, 3.0f), &taken) == CE_CORRECTION_IGNORED);
 	CHECK(ce_correction_update(&correction, local(22, 5, 15.0f, -5001.0f, 3.0f), &taken) == CE_CORRECTION_IGNORED);
 	CHECK(correction.position[0] == 15.0f && correction.position[1] == 20.0f);
 	/* (64 records at most: the oldest goes) */
-	for (index = 6; index < 6 + 70; index++)
-		ce_correction_sent(&correction, index, 1, &action);
-	CHECK(correction.count == CE_CORRECTION_RECORDS && correction.records[0].update_id == (6 + 70 - 64) % 64);
+	for (index = 9; index < 9 + 70; index++)
+		ce_correction_sent(&correction, index, 1, &action, NULL, 0);
+	CHECK(correction.count == CE_CORRECTION_RECORDS && correction.records[0].update_id == (9 + 70 - 64) % 64);
+	/* (ticks within 0 to 31; a state too big is not kept) */
+	ce_correction_sent(&correction, 1, 99, &action, NULL, 0);
+	CHECK(correction.records[correction.count - 1].ticks == CE_CORRECTION_TICKS);
+	ce_correction_sent(&correction, 2, -4, &action, &correction, CE_CORRECTION_STATE_SIZE + 1);
+	CHECK(correction.records[correction.count - 1].ticks == 0 && !correction.records[correction.count - 1].state_size);
 }
 
 static void test_vehicle(void)
@@ -130,8 +145,8 @@ static void test_vehicle(void)
 	int taken;
 
 	ce_correction_reset(&correction);
-	ce_correction_sent(&correction, 12, 1, NULL);
-	ce_correction_sent(&correction, 13, 1, NULL);
+	ce_correction_sent(&correction, 12, 1, NULL, NULL, 0);
+	ce_correction_sent(&correction, 13, 1, NULL, NULL, 0);
 	memset(&motion, 0, sizeof(motion));
 	motion.position[0] = 30.0f;
 	motion.position[1] = -40.0f;

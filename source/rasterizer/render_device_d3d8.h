@@ -1,0 +1,741 @@
+/*
+RENDER_DEVICE_D3D8.H
+
+The transitional backend of render_device.h (docs/renderer/DESIGN.md,
+Migration): its calls made as the game's own Direct3D 8 calls. A calling
+file that has moved onto the interface includes this instead of
+render_device.h, and its draws go where they went before:
+
+- on the original Xbox, to the Xbox's Direct3D 8, every call static inline:
+  the same calls the file made before, at no cost, and no memory but one
+  small frame memory ring and layout table for all moved files
+  (render_device_d3d8.c);
+- everywhere else, to the Direct3D 8 front end (d3d8_gl.c) and the backend
+  under it (bgfx, OpenGL, a console's), as the files not yet moved draw.
+
+So a moved file's state and the state the game's other files set (the
+blend function, textures, vertex and pixel shaders, all in
+rasterizer_xbox.c until it moves) meet on one device, as they did. A moved
+file writes exactly the states it wrote before: the parts setters (1.1 and
+1.2) write only the parts named, so nothing it didn't set is changed for
+the draws after it. The
+native backends, with the Direct3D 8 front end turned around onto them,
+come once rasterizer_xbox.c has moved.
+
+A call this backend has no Direct3D 8 form for yet logs an error and does
+nothing (targets, passes, programs, buffers, textures, queries): the files
+that need them move later, with them.
+
+Included before render_device.h, and before anything that includes it.
+*/
+
+#ifndef RENDER_DEVICE_H
+
+#define RD_BACKEND_HEADER "rasterizer/render_device_d3d8.h"
+#define RD_BACKEND_MINOR 2
+#include "rasterizer/render_device.h"
+
+#elif !defined(RENDER_DEVICE_D3D8_H)
+#define RENDER_DEVICE_D3D8_H
+
+#ifndef RD_BACKEND_HEADER
+#error "render_device_d3d8.h goes before render_device.h"
+#endif
+
+#include <string.h>
+#include <xtl.h>
+#include "cseries/errors.h"
+
+_Static_assert(RD_INTERFACE_MAJOR == 1 && RD_INTERFACE_MINOR >= 2, "render_device.h changed: see its history");
+
+extern void *global_d3d_device;
+
+/* frame memory: a ring the size of the largest draw a moved file makes from
+it (a text character, four vertices: 96 bytes on a 64-bit build; it grows
+as files move). Every draw from it is made at once (rd_draw replays it as
+the game's immediate mode), so it only has to hold one draw, and it wraps:
+unlike the interface's frame memory, what rd_frame_alloc gives is valid
+only until the next allocation, not for RD_FRAMES_IN_FLIGHT frames */
+#define RD_D3D8_FRAME_BYTES 256
+#define RD_D3D8_LAYOUTS 8
+
+struct rd_d3d8_state
+{
+	unsigned char frame[RD_D3D8_FRAME_BYTES];
+	uint32_t frame_used;
+	struct rd_vertex_element layouts[RD_D3D8_LAYOUTS][RD_VERTEX_REGISTERS];
+	uint8_t layout_counts[RD_D3D8_LAYOUTS];
+	uint32_t layout_count, layout;
+	struct rd_stream stream;
+};
+
+/* (one for every moved file: render_device_d3d8.c) */
+extern struct rd_d3d8_state rd_d3d8;
+
+static inline void rd_d3d8_unsupported(const char *call)
+{
+	error(2, "render_device_d3d8.h: %s has no Direct3D 8 form yet", call);
+}
+
+static inline DWORD rd_d3d8_float_word(float value)
+{
+	DWORD word;
+
+	memcpy(&word, &value, sizeof(word));
+	return word;
+}
+
+static inline void rd_d3d8_state(D3DRENDERSTATETYPE state, DWORD value)
+{
+	IDirect3DDevice8_SetRenderState(global_d3d_device, state, value);
+}
+
+static inline void rd_d3d8_stage_state(uint32_t stage, D3DTEXTURESTAGESTATETYPE state, DWORD value)
+{
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, state, value);
+}
+
+/* ---------- the frame */
+
+RD_API void rd_capabilities_get(struct rd_capabilities *capabilities)
+{
+	memset(capabilities, 0, sizeof(*capabilities));
+	capabilities->size = RD_SIZE(struct rd_capabilities);
+}
+
+RD_API void rd_frame_begin(void)
+{
+	rd_d3d8.frame_used = 0;
+}
+
+RD_API void rd_frame_end(rd_target picture, uint32_t output)
+{
+	(void)picture;
+	(void)output;
+	rd_d3d8_unsupported("rd_frame_end");
+}
+
+RD_API void *rd_frame_alloc(uint32_t bytes, uint32_t *offset)
+{
+	if (bytes > RD_D3D8_FRAME_BYTES)
+		return NULL;
+	if (rd_d3d8.frame_used + bytes > RD_D3D8_FRAME_BYTES)
+		rd_d3d8.frame_used = 0;
+	*offset = rd_d3d8.frame_used;
+	rd_d3d8.frame_used += (bytes + 15) & ~15u;
+	return rd_d3d8.frame + *offset;
+}
+
+/* ---------- buffers, layouts, textures, targets, programs */
+
+RD_API rd_buffer rd_buffer_make(uint32_t kind, uint32_t use, uint32_t bytes, const void *data)
+{
+	rd_buffer none = { 0 };
+
+	(void)kind; (void)use; (void)bytes; (void)data;
+	rd_d3d8_unsupported("rd_buffer_make");
+	return none;
+}
+
+RD_API void rd_buffer_update(rd_buffer buffer, uint32_t offset, uint32_t bytes, const void *data)
+{
+	(void)buffer; (void)offset; (void)bytes; (void)data;
+	rd_d3d8_unsupported("rd_buffer_update");
+}
+
+RD_API void rd_buffer_free(rd_buffer buffer)
+{
+	(void)buffer;
+	rd_d3d8_unsupported("rd_buffer_free");
+}
+
+RD_API int rd_ring_write(rd_buffer ring, uint32_t bytes, struct rd_ring_space *space)
+{
+	(void)ring; (void)bytes; (void)space;
+	return 0;
+}
+
+RD_API rd_layout rd_layout_make(const struct rd_vertex_element *elements, uint32_t count)
+{
+	rd_layout layout = { 0 };
+
+	if (rd_d3d8.layout_count >= RD_D3D8_LAYOUTS || count > RD_VERTEX_REGISTERS)
+	{
+		rd_d3d8_unsupported("rd_layout_make (past the backend's layouts)");
+		return layout;
+	}
+	memcpy(rd_d3d8.layouts[rd_d3d8.layout_count], elements, count * sizeof(*elements));
+	rd_d3d8.layout_counts[rd_d3d8.layout_count] = (uint8_t)count;
+	layout.id = ++rd_d3d8.layout_count;
+	return layout;
+}
+
+RD_API rd_texture rd_texture_register(const struct rd_texture_source *source)
+{
+	rd_texture none = { 0 };
+
+	(void)source;
+	rd_d3d8_unsupported("rd_texture_register");
+	return none;
+}
+
+RD_API void rd_texture_written(rd_texture texture, uint32_t level, uint32_t first_row, uint32_t last_row)
+{
+	(void)texture; (void)level; (void)first_row; (void)last_row;
+	rd_d3d8_unsupported("rd_texture_written");
+}
+
+RD_API void rd_texture_free(rd_texture texture)
+{
+	(void)texture;
+	rd_d3d8_unsupported("rd_texture_free");
+}
+
+RD_API rd_target rd_target_make(const struct rd_target_description *description)
+{
+	rd_target none = { 0 };
+
+	(void)description;
+	rd_d3d8_unsupported("rd_target_make");
+	return none;
+}
+
+RD_API rd_texture rd_target_texture(rd_target target)
+{
+	rd_texture none = { 0 };
+
+	(void)target;
+	rd_d3d8_unsupported("rd_target_texture");
+	return none;
+}
+
+RD_API void rd_target_resolve(rd_target target, const struct rd_resolve *resolve)
+{
+	(void)target; (void)resolve;
+	rd_d3d8_unsupported("rd_target_resolve");
+}
+
+RD_API void rd_target_copy(rd_target from, rd_target to, const uint16_t rectangle[4], const uint16_t at[2])
+{
+	(void)from; (void)to; (void)rectangle; (void)at;
+	rd_d3d8_unsupported("rd_target_copy");
+}
+
+RD_API void rd_target_read(rd_target target, const uint16_t rectangle[4], uint32_t slot)
+{
+	(void)target; (void)rectangle; (void)slot;
+	rd_d3d8_unsupported("rd_target_read");
+}
+
+RD_API int rd_target_read_result(uint32_t slot, void *pixels, uint32_t bytes)
+{
+	(void)slot; (void)pixels; (void)bytes;
+	return 0;
+}
+
+RD_API void rd_target_free(rd_target target)
+{
+	(void)target;
+	rd_d3d8_unsupported("rd_target_free");
+}
+
+RD_API rd_vertex_program rd_vertex_program_make(const struct rd_vertex_program_source *source)
+{
+	rd_vertex_program none = { 0 };
+
+	(void)source;
+	rd_d3d8_unsupported("rd_vertex_program_make");
+	return none;
+}
+
+RD_API void rd_vertex_program_free(rd_vertex_program program)
+{
+	(void)program;
+	rd_d3d8_unsupported("rd_vertex_program_free");
+}
+
+RD_API rd_pixel_program rd_pixel_program_make(const uint32_t *words)
+{
+	rd_pixel_program none = { 0 };
+
+	(void)words;
+	rd_d3d8_unsupported("rd_pixel_program_make");
+	return none;
+}
+
+RD_API void rd_pixel_program_free(rd_pixel_program program)
+{
+	(void)program;
+	rd_d3d8_unsupported("rd_pixel_program_free");
+}
+
+/* ---------- passes */
+
+RD_API void rd_pass_begin(const struct rd_pass_description *description)
+{
+	(void)description;
+	rd_d3d8_unsupported("rd_pass_begin");
+}
+
+RD_API void rd_pass_end(void)
+{
+	rd_d3d8_unsupported("rd_pass_end");
+}
+
+RD_API void rd_clear(uint32_t flags, const uint16_t *rectangles, uint32_t rectangle_count, uint32_t color,
+	float depth, uint32_t stencil)
+{
+	(void)flags; (void)rectangles; (void)rectangle_count; (void)color; (void)depth; (void)stencil;
+	rd_d3d8_unsupported("rd_clear");
+}
+
+RD_API void rd_set_viewport(uint16_t x, uint16_t y, uint16_t width, uint16_t height, float minimum_z,
+	float maximum_z)
+{
+	D3DVIEWPORT8 viewport;
+
+	viewport.X = x;
+	viewport.Y = y;
+	viewport.Width = width;
+	viewport.Height = height;
+	viewport.MinZ = minimum_z;
+	viewport.MaxZ = maximum_z;
+	IDirect3DDevice8_SetViewport(global_d3d_device, &viewport);
+}
+
+RD_API void rd_set_scissor(int enabled, const uint16_t rectangle[4])
+{
+	(void)enabled; (void)rectangle;
+	rd_d3d8_unsupported("rd_set_scissor");
+}
+
+RD_API void rd_post(uint32_t step, rd_target target)
+{
+	(void)step; (void)target;
+	rd_d3d8_unsupported("rd_post");
+}
+
+/* ---------- the pipeline's state, as the game's render and texture stage
+states (the interface's values are the Xbox's) */
+
+RD_API void rd_set_vertex_program(rd_vertex_program program)
+{
+	(void)program;
+	rd_d3d8_unsupported("rd_set_vertex_program");
+}
+
+RD_API void rd_set_pixel_program(rd_pixel_program program)
+{
+	(void)program;
+	rd_d3d8_unsupported("rd_set_pixel_program");
+}
+
+RD_API void rd_set_pixel_word(uint32_t word, uint32_t value)
+{
+	(void)word; (void)value;
+	rd_d3d8_unsupported("rd_set_pixel_word");
+}
+
+RD_API void rd_set_layout(rd_layout layout)
+{
+	rd_d3d8.layout = layout.id;
+}
+
+RD_API void rd_set_blend_parts(uint32_t parts, int enabled, uint32_t source, uint32_t destination,
+	uint32_t operation)
+{
+	if (parts & _rd_blend_enable_bit)
+		rd_d3d8_state(D3DRS_ALPHABLENDENABLE, enabled != 0);
+	if (parts & _rd_blend_source_bit)
+		rd_d3d8_state(D3DRS_SRCBLEND, source);
+	if (parts & _rd_blend_destination_bit)
+		rd_d3d8_state(D3DRS_DESTBLEND, destination);
+	if (parts & _rd_blend_operation_bit)
+		rd_d3d8_state(D3DRS_BLENDOP, operation);
+}
+
+RD_API void rd_set_blend(int enabled, uint32_t source, uint32_t destination, uint32_t operation)
+{
+	rd_set_blend_parts(_rd_blend_enable_bit | _rd_blend_source_bit | _rd_blend_destination_bit |
+		_rd_blend_operation_bit, enabled, source, destination, operation);
+}
+
+/* (the Xbox's Direct3D 8 blends alpha as it blends color) */
+RD_API void rd_set_alpha_blend(uint32_t source, uint32_t destination, uint32_t operation)
+{
+	(void)source; (void)destination; (void)operation;
+	rd_d3d8_unsupported("rd_set_alpha_blend");
+}
+
+RD_API void rd_set_color_write(uint32_t channels)
+{
+	rd_d3d8_state(D3DRS_COLORWRITEENABLE, (channels & 1 ? D3DCOLORWRITEENABLE_RED : 0) |
+		(channels & 2 ? D3DCOLORWRITEENABLE_GREEN : 0) | (channels & 4 ? D3DCOLORWRITEENABLE_BLUE : 0) |
+		(channels & 8 ? D3DCOLORWRITEENABLE_ALPHA : 0));
+}
+
+RD_API void rd_set_depth_parts(uint32_t parts, int test, int write, uint32_t compare)
+{
+	if (parts & _rd_depth_test_bit)
+		rd_d3d8_state(D3DRS_ZENABLE, test != 0);
+	if (parts & _rd_depth_write_bit)
+		rd_d3d8_state(D3DRS_ZWRITEENABLE, write != 0);
+	if (parts & _rd_depth_compare_bit)
+		rd_d3d8_state(D3DRS_ZFUNC, compare);
+}
+
+RD_API void rd_set_depth(int test, int write, uint32_t compare)
+{
+	rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_write_bit | _rd_depth_compare_bit, test, write, compare);
+}
+
+RD_API void rd_set_depth_bias(int enabled)
+{
+	rd_d3d8_state(D3DRS_SOLIDOFFSETENABLE, enabled != 0);
+	rd_d3d8_state(D3DRS_WIREFRAMEOFFSETENABLE, enabled != 0);
+	rd_d3d8_state(D3DRS_POINTOFFSETENABLE, enabled != 0);
+}
+
+RD_API void rd_set_stencil(int enabled, uint32_t compare, uint32_t read_mask, uint32_t write_mask, uint32_t fail,
+	uint32_t depth_fail, uint32_t pass)
+{
+	rd_d3d8_state(D3DRS_STENCILENABLE, enabled != 0);
+	rd_d3d8_state(D3DRS_STENCILFUNC, compare);
+	rd_d3d8_state(D3DRS_STENCILMASK, read_mask);
+	rd_d3d8_state(D3DRS_STENCILWRITEMASK, write_mask);
+	rd_d3d8_state(D3DRS_STENCILFAIL, fail);
+	rd_d3d8_state(D3DRS_STENCILZFAIL, depth_fail);
+	rd_d3d8_state(D3DRS_STENCILPASS, pass);
+}
+
+/* (one-sided stencil only, as the Xbox's Direct3D 8 has it) */
+RD_API void rd_set_back_stencil(int two_sided, uint32_t compare, uint32_t fail, uint32_t depth_fail, uint32_t pass)
+{
+	(void)compare; (void)fail; (void)depth_fail; (void)pass;
+	if (two_sided)
+		rd_d3d8_unsupported("rd_set_back_stencil (two-sided)");
+}
+
+RD_API void rd_set_cull_parts(uint32_t parts, uint32_t cull, uint32_t front_face)
+{
+	if (parts & _rd_cull_mode_bit)
+		rd_d3d8_state(D3DRS_CULLMODE, cull);
+	if (parts & _rd_cull_front_face_bit)
+		rd_d3d8_state(D3DRS_FRONTFACE, front_face);
+}
+
+RD_API void rd_set_cull(uint32_t cull, uint32_t front_face)
+{
+	rd_set_cull_parts(_rd_cull_mode_bit | _rd_cull_front_face_bit, cull, front_face);
+}
+
+RD_API void rd_set_fill(uint32_t fill)
+{
+	rd_d3d8_state(D3DRS_FILLMODE, fill);
+}
+
+RD_API void rd_set_line_width(float width)
+{
+	rd_d3d8_state(D3DRS_LINEWIDTH, rd_d3d8_float_word(width));
+}
+
+RD_API void rd_set_alpha_to_coverage(int enabled)
+{
+	if (enabled)
+		rd_d3d8_unsupported("rd_set_alpha_to_coverage");
+}
+
+RD_API void rd_set_alpha_test(int enabled, uint32_t compare, uint32_t reference)
+{
+	rd_d3d8_state(D3DRS_ALPHATESTENABLE, enabled != 0);
+	rd_d3d8_state(D3DRS_ALPHAFUNC, compare);
+	rd_d3d8_state(D3DRS_ALPHAREF, reference);
+}
+
+RD_API void rd_set_fog(int enabled, uint32_t mode, uint32_t color, float start, float end, float density)
+{
+	rd_d3d8_state(D3DRS_FOGENABLE, enabled != 0);
+	rd_d3d8_state(D3DRS_FOGTABLEMODE, mode);
+	rd_d3d8_state(D3DRS_FOGCOLOR, color);
+	rd_d3d8_state(D3DRS_FOGSTART, rd_d3d8_float_word(start));
+	rd_d3d8_state(D3DRS_FOGEND, rd_d3d8_float_word(end));
+	rd_d3d8_state(D3DRS_FOGDENSITY, rd_d3d8_float_word(density));
+}
+
+RD_API void rd_set_pixel_modes(uint32_t texture_modes, uint32_t dot_mapping, uint32_t input_texture)
+{
+	rd_d3d8_state(D3DRS_PSTEXTUREMODES, texture_modes);
+	rd_d3d8_state(D3DRS_PSDOTMAPPING, dot_mapping);
+	rd_d3d8_state(D3DRS_PSINPUTTEXTURE, input_texture);
+}
+
+RD_API void rd_set_texture_stage_parts(uint32_t stage, uint32_t parts, const struct rd_texture_stage *texture_stage)
+{
+	if (parts & _rd_stage_alpha_kill_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_ALPHAKILL, texture_stage->alpha_kill);
+	if (parts & _rd_stage_color_key_operation_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_COLORKEYOP, texture_stage->color_key_operation);
+	if (parts & _rd_stage_color_key_color_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_COLORKEYCOLOR, texture_stage->color_key_color);
+	if (parts & _rd_stage_color_sign_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_COLORSIGN, texture_stage->color_sign);
+	if (parts & _rd_stage_texture_coordinate_index_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_TEXCOORDINDEX, texture_stage->texture_coordinate_index);
+	if (parts & _rd_stage_bump_matrix_bit)
+	{
+		rd_d3d8_stage_state(stage, D3DTSS_BUMPENVMAT00, rd_d3d8_float_word(texture_stage->bump_matrix[0]));
+		rd_d3d8_stage_state(stage, D3DTSS_BUMPENVMAT01, rd_d3d8_float_word(texture_stage->bump_matrix[1]));
+		rd_d3d8_stage_state(stage, D3DTSS_BUMPENVMAT10, rd_d3d8_float_word(texture_stage->bump_matrix[2]));
+		rd_d3d8_stage_state(stage, D3DTSS_BUMPENVMAT11, rd_d3d8_float_word(texture_stage->bump_matrix[3]));
+	}
+	if (parts & _rd_stage_bump_scale_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_BUMPENVLSCALE, rd_d3d8_float_word(texture_stage->bump_scale));
+	if (parts & _rd_stage_bump_offset_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_BUMPENVLOFFSET, rd_d3d8_float_word(texture_stage->bump_offset));
+}
+
+RD_API void rd_set_texture_stage(uint32_t stage, const struct rd_texture_stage *texture_stage)
+{
+	rd_set_texture_stage_parts(stage, _rd_stage_all, texture_stage);
+}
+
+/* (the Direct3D 8 front end works the extensions out from the game's state
+itself) */
+RD_API void rd_set_pixel_extensions(uint32_t extensions)
+{
+	(void)extensions;
+}
+
+/* ---------- what goes with each draw */
+
+RD_API void rd_set_stencil_reference(uint32_t reference)
+{
+	rd_d3d8_state(D3DRS_STENCILREF, reference);
+}
+
+RD_API void rd_set_blend_constant(uint32_t argb)
+{
+	rd_d3d8_state(D3DRS_BLENDCOLOR, argb);
+}
+
+/* The Direct3D 8 way to set them is the game's z bias: amounts that are one
+(a constant of -bias, a slope of a quarter of that, as
+D3DDevice_SetRenderState_ZBias makes them) go through D3DRS_ZBIAS, which
+leaves the device's state as the game's own call did; others are written as
+they are, which leaves D3DRS_ZBIAS's slot as it was (stale: a moved file passes
+amounts shaped like a z bias, as the game's z biases all are).
+(The z bias also sets the enables, as rd_set_depth_bias does) */
+RD_API void rd_set_depth_bias_amounts(float constant, float slope)
+{
+	float bias = -constant;
+
+	if (bias >= 0.0f && bias < 65536.0f && (float)(DWORD)bias == bias && slope == constant * 0.25f)
+		rd_d3d8_state(D3DRS_ZBIAS, (DWORD)bias);
+	else
+	{
+		rd_d3d8_state(D3DRS_POLYGONOFFSETZOFFSET, rd_d3d8_float_word(constant));
+		rd_d3d8_state(D3DRS_POLYGONOFFSETZSLOPESCALE, rd_d3d8_float_word(slope));
+	}
+}
+
+RD_API void rd_set_texture_factor(uint32_t argb)
+{
+	rd_d3d8_state(D3DRS_TEXTUREFACTOR, argb);
+}
+
+RD_API void rd_set_pixel_constants(uint32_t stage, uint32_t constant0, uint32_t constant1)
+{
+	rd_d3d8_state((D3DRENDERSTATETYPE)(D3DRS_PSCONSTANT0_0 + stage), constant0);
+	rd_d3d8_state((D3DRENDERSTATETYPE)(D3DRS_PSCONSTANT1_0 + stage), constant1);
+}
+
+RD_API void rd_set_final_constants(uint32_t constant0, uint32_t constant1)
+{
+	rd_d3d8_state(D3DRS_PSFINALCOMBINERCONSTANT0, constant0);
+	rd_d3d8_state(D3DRS_PSFINALCOMBINERCONSTANT1, constant1);
+}
+
+RD_API void rd_set_sampler_parts(uint32_t stage, uint32_t parts, const struct rd_sampler *sampler)
+{
+	if ((parts & _rd_sampler_texture_bit) && sampler->texture.id)
+		rd_d3d8_unsupported("rd_set_sampler_parts (a texture)");
+	if (parts & _rd_sampler_address_u_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_ADDRESSU, sampler->address[0]);
+	if (parts & _rd_sampler_address_v_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_ADDRESSV, sampler->address[1]);
+	if (parts & _rd_sampler_address_w_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_ADDRESSW, sampler->address[2]);
+	if (parts & _rd_sampler_magnify_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_MAGFILTER, sampler->magnify);
+	if (parts & _rd_sampler_minify_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_MINFILTER, sampler->minify);
+	if (parts & _rd_sampler_mip_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_MIPFILTER, sampler->mip);
+	if (parts & _rd_sampler_anisotropy_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_MAXANISOTROPY, sampler->anisotropy);
+	if (parts & _rd_sampler_border_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_BORDERCOLOR, sampler->border);
+	if (parts & _rd_sampler_lod_bias_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_MIPMAPLODBIAS, rd_d3d8_float_word(sampler->lod_bias));
+	if (parts & _rd_sampler_top_level_bit)
+		rd_d3d8_stage_state(stage, D3DTSS_MAXMIPLEVEL, sampler->top_level);
+}
+
+/* (the texture, while the game's files not yet moved bind them, only as
+none) */
+RD_API void rd_set_sampler(uint32_t stage, const struct rd_sampler *sampler)
+{
+	rd_set_sampler_parts(stage, _rd_sampler_all & ~(sampler->texture.id ? 0 : _rd_sampler_texture_bit), sampler);
+}
+
+RD_API void rd_set_constants(int32_t first, const float *vectors, uint32_t count)
+{
+	IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, first, vectors, count);
+}
+
+RD_API void rd_set_vertex_attribute(uint32_t reg, const float value[4])
+{
+	IDirect3DDevice8_SetVertexData4f(global_d3d_device, reg, value[0], value[1], value[2], value[3]);
+}
+
+/* (one stream: a draw from frame memory) */
+RD_API void rd_set_streams(const struct rd_stream *streams, uint32_t count)
+{
+	if (count > 1)
+		rd_d3d8_unsupported("rd_set_streams (more than one)");
+	if (count)
+		rd_d3d8.stream = streams[0];
+}
+
+RD_API void rd_set_indices(rd_buffer buffer, uint32_t offset, uint32_t byte_order)
+{
+	(void)buffer; (void)offset; (void)byte_order;
+	rd_d3d8_unsupported("rd_set_indices");
+}
+
+/* ---------- draws */
+
+/* one element of a vertex as SetVertexData */
+static inline void rd_d3d8_vertex_element(const struct rd_vertex_element *element, const unsigned char *vertex)
+{
+	float values[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	DWORD color;
+
+	switch (element->format)
+	{
+	case _rd_vertex_color:
+		memcpy(&color, vertex + element->offset, sizeof(color));
+		IDirect3DDevice8_SetVertexDataColor(global_d3d_device, element->reg, color);
+		return;
+	case _rd_vertex_float2:
+		memcpy(values, vertex + element->offset, 2 * sizeof(float));
+		IDirect3DDevice8_SetVertexData2f(global_d3d_device, element->reg, values[0], values[1]);
+		return;
+	case _rd_vertex_float1:
+	case _rd_vertex_float3:
+	case _rd_vertex_float4:
+		memcpy(values, vertex + element->offset, element->format * sizeof(float));
+		IDirect3DDevice8_SetVertexData4f(global_d3d_device, element->reg, values[0], values[1], values[2], values[3]);
+		return;
+	default:
+		rd_d3d8_unsupported("rd_draw (a vertex format)");
+	}
+}
+
+/* A draw from frame memory, made as the game's immediate mode: Begin, each
+vertex's elements as SetVertexData (register 0, the position, last: writing
+it ends a vertex), End */
+RD_API void rd_draw(uint32_t primitive, uint32_t first_vertex, uint32_t vertex_count)
+{
+	const struct rd_vertex_element *elements;
+	uint32_t count, vertex, index;
+
+	if (rd_d3d8.stream.buffer.id != RD_FRAME_MEMORY || !rd_d3d8.layout || rd_d3d8.layout > rd_d3d8.layout_count)
+	{
+		rd_d3d8_unsupported("rd_draw (but from frame memory)");
+		return;
+	}
+	if (rd_d3d8.stream.offset > RD_D3D8_FRAME_BYTES || rd_d3d8.stream.stride * (first_vertex + vertex_count) >
+		RD_D3D8_FRAME_BYTES - rd_d3d8.stream.offset)
+	{
+		rd_d3d8_unsupported("rd_draw (a stream past the frame memory)");
+		return;
+	}
+	elements = rd_d3d8.layouts[rd_d3d8.layout - 1];
+	count = rd_d3d8.layout_counts[rd_d3d8.layout - 1];
+	IDirect3DDevice8_Begin(global_d3d_device, (D3DPRIMITIVETYPE)primitive);
+	for (vertex = first_vertex; vertex < first_vertex + vertex_count; vertex++)
+	{
+		const unsigned char *data = rd_d3d8.frame + rd_d3d8.stream.offset + vertex * rd_d3d8.stream.stride;
+
+		for (index = 0; index < count; index++)
+		{
+			if (elements[index].reg != 0)
+				rd_d3d8_vertex_element(&elements[index], data);
+		}
+		for (index = 0; index < count; index++)
+		{
+			if (elements[index].reg == 0)
+				rd_d3d8_vertex_element(&elements[index], data);
+		}
+	}
+	IDirect3DDevice8_End(global_d3d_device);
+}
+
+RD_API void rd_draw_indexed(uint32_t primitive, uint32_t first_index, uint32_t index_count, uint32_t base_vertex)
+{
+	(void)primitive; (void)first_index; (void)index_count; (void)base_vertex;
+	rd_d3d8_unsupported("rd_draw_indexed");
+}
+
+RD_API void rd_pipeline_prepare(const struct rd_pipeline_key *key, const struct rd_pixel_variant *variant)
+{
+	(void)key; (void)variant;
+}
+
+/* ---------- queries, timers, markers */
+
+RD_API void rd_query_begin(uint32_t slot)
+{
+	(void)slot;
+	rd_d3d8_unsupported("rd_query_begin");
+}
+
+RD_API void rd_query_end(uint32_t slot)
+{
+	(void)slot;
+	rd_d3d8_unsupported("rd_query_end");
+}
+
+RD_API int rd_query_result(uint32_t slot, uint32_t *samples)
+{
+	(void)slot; (void)samples;
+	return 0;
+}
+
+RD_API void rd_timer_begin(uint32_t slot)
+{
+	(void)slot;
+}
+
+RD_API void rd_timer_end(uint32_t slot)
+{
+	(void)slot;
+}
+
+RD_API int rd_timer_result(uint32_t slot, uint32_t *microseconds)
+{
+	(void)slot; (void)microseconds;
+	return 0;
+}
+
+RD_API void rd_marker_push(const char *name)
+{
+	(void)name;
+}
+
+RD_API void rd_marker_pop(void)
+{
+}
+
+#endif
