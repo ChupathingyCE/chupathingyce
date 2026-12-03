@@ -54,6 +54,7 @@ machine (their datum identifiers need not be).
 
 #include "cseries.h"
 #include "mcc_cache.h"
+#include "lua_scripting.h"
 #include "cseries/errors.h"
 #include "cache/cache_files.h"
 #include "devices/devices.h"
@@ -6323,6 +6324,11 @@ static void distributed_handle_message(
 			if (text[index] < 32 || text[index] > 126)
 				text[index] = '?';
 		}
+		/* (Chimera scripts' "rcon message", which Halo PC's rcon answers
+		printed on the console are: one may hide it, as a map's script
+		hides the lines its server sends it) */
+		if (!lua_scripting_rcon_message(text))
+			break;
 		console_warning("%s", text);
 #ifdef HALO_PORT_CHAT
 		/* (in the chat too, as an OpenCE host's own players see it) */

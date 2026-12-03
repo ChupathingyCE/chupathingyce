@@ -161,6 +161,9 @@ boolean lua_chimera_api_run(struct lua_script *script, char const *chunk, unsign
 void lua_chimera_api_call(enum lua_callback callback);
 /* the "command" and "rcon message" callbacks: FALSE when one blocked it */
 boolean lua_chimera_api_call_allow(enum lua_callback callback, char const *text);
+/* the "precamera" callback: the camera (the view's position, its field of
+view in radians, its forward and up), changed as the scripts give it back */
+void lua_chimera_api_precamera(float position[3], float *field_of_view, float forward[3], float up[3]);
 /* every script's timers whose time has come are called (Chimera checks
 them at each tick and each frame) */
 void lua_chimera_api_timers(void);

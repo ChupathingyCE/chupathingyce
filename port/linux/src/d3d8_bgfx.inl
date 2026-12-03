@@ -273,6 +273,9 @@ static BOOL bg_d3d11_fallback;
 #define BG_TARGET_BUCKETS 256
 /* views a frame may use (bgfx allows 4096); the last is the present's */
 #define BG_MAXIMUM_VIEWS 1023
+/* display.glow's bloom textures (bg_glow): half the back buffer's size, then
+halved again for each (modern_lighting.c's BLOOM_LEVELS) */
+#define BG_GLOW_LEVELS 7
 /* the square in the middle of the 3D view display.hdr's check reads
 (bg_hdr_probe), in pixels */
 #define BG_HDR_PROBE_SIZE 32
@@ -645,6 +648,19 @@ static struct
 	bgfx_texture_handle_t sdr_copy;
 	bgfx_frame_buffer_handle_t sdr_copy_framebuffer;
 	unsigned long sdr_copy_width, sdr_copy_height;
+	/* display.glow's bloom (bg_glow): its programs (bright, down, up,
+	combine) and uniform, its copy of the back buffer (of the back buffer's
+	format and size) and its levels, made for that size */
+	bgfx_program_handle_t glow_programs[4];
+	bgfx_uniform_handle_t glow;
+	bgfx_texture_handle_t glow_copy;
+	BOOL glow_wide;
+	bgfx_texture_handle_t glow_levels[BG_GLOW_LEVELS];
+	bgfx_frame_buffer_handle_t glow_framebuffers[BG_GLOW_LEVELS];
+	unsigned long glow_width, glow_height;
+	/* (they could not all be made at glow_width x glow_height: no bloom
+	until the back buffer's size or format changes) */
+	BOOL glow_failed;
 	/* the swap chains the game asked bgfx for (bg_window_update's resets),
 	and an HDR10 one given up for this start (bg_swap_chain_check) */
 	int swap_chains_asked;
@@ -6236,6 +6252,274 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 	}
 }
 
+/* ---------- display.glow's bloom (game issue #2036)
+
+modern_lighting.c's bloom for OpenGL (halo_ml_bloom), drawn by bgfx: the
+light past display.glow_threshold of a window's 3D view taken into a texture
+of half the back buffer's size, halved six more times, added back up level
+by level, and added to the view, scaled by display.glow_intensity
+(halo_ml_glow_parameters). Before display.hdr's tone mapping (bg_tone_map),
+or over the 8-bit view without it, as OpenGL draws it. The shaders are
+modern_lighting.c's bloom_*_source, in bgfx's names (tex0, tex1, xT0,
+fragment_color); every pass finds its texels from gl_FragCoord in its
+target's own pixels, as the tone mapping does, so that each backend's
+targets read the same way round. Not here: "shafts", the sky's light
+streaked toward the sun (it needs OpenGL's copy of the depth buffer): bgfx
+draws "shafts" as "on". */
+
+static const char bg_glow_bright_fragment_source[] =
+	"in vec4 xT0;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform vec4 glow;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"vec3 past_white(vec2 uv)\n"
+	"{\n"
+	"\tvec3 c = pow(max(textureLod(tex0, uv, 0.0).rgb, vec3(0.0)), vec3(2.2));\n"
+	"\tfloat l = max(c.r, max(c.g, c.b));\n"
+	"\tfloat knee = clamp(l - glow.x + glow.y, 0.0, 2.0 * glow.y);\n"
+	"\tknee = knee * knee / (4.0 * glow.y + 1e-4);\n"
+	"\treturn c * max(knee, l - glow.x) / max(l, 1e-4);\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"\tvec2 texel = 1.0 / vec2(textureSize(tex0, 0));\n"
+	"\tvec2 uv = (floor(gl_FragCoord.xy) * 2.0 + 1.0) * texel;\n"
+	"\tfragment_color = vec4((past_white(uv + texel * vec2(-0.5, -0.5)) + past_white(uv + texel * vec2(0.5, -0.5)) +\n"
+	"\t\tpast_white(uv + texel * vec2(-0.5, 0.5)) + past_white(uv + texel * vec2(0.5, 0.5))) * 0.25, 1.0);\n"
+	"}\n";
+
+static const char bg_glow_down_fragment_source[] =
+	"in vec4 xT0;\n"
+	"uniform sampler2D tex0;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"void main()\n"
+	"{\n"
+	"\tvec2 texel = 1.0 / vec2(textureSize(tex0, 0));\n"
+	"\tvec2 uv = (floor(gl_FragCoord.xy) * 2.0 + 1.0) * texel;\n"
+	"\tvec3 c = textureLod(tex0, uv, 0.0).rgb * 0.5;\n"
+	"\tc += (textureLod(tex0, uv + texel * vec2(-1.0, -1.0), 0.0).rgb + textureLod(tex0, uv + texel * vec2(1.0, -1.0), 0.0).rgb +\n"
+	"\t\ttextureLod(tex0, uv + texel * vec2(-1.0, 1.0), 0.0).rgb + textureLod(tex0, uv + texel * vec2(1.0, 1.0), 0.0).rgb) * 0.125;\n"
+	"\tfragment_color = vec4(c, 1.0);\n"
+	"}\n";
+
+static const char bg_glow_up_fragment_source[] =
+	"in vec4 xT0;\n"
+	"uniform sampler2D tex0;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"void main()\n"
+	"{\n"
+	"\tvec2 texel = 1.0 / vec2(textureSize(tex0, 0));\n"
+	"\tvec2 uv = (gl_FragCoord.xy * 0.5) * texel;\n"
+	"\tvec3 c = textureLod(tex0, uv, 0.0).rgb * 4.0;\n"
+	"\tc += (textureLod(tex0, uv + texel * vec2(-1.0, 0.0), 0.0).rgb + textureLod(tex0, uv + texel * vec2(1.0, 0.0), 0.0).rgb +\n"
+	"\t\ttextureLod(tex0, uv + texel * vec2(0.0, -1.0), 0.0).rgb + textureLod(tex0, uv + texel * vec2(0.0, 1.0), 0.0).rgb) * 2.0;\n"
+	"\tc += textureLod(tex0, uv + texel * vec2(-1.0, -1.0), 0.0).rgb + textureLod(tex0, uv + texel * vec2(1.0, -1.0), 0.0).rgb +\n"
+	"\t\ttextureLod(tex0, uv + texel * vec2(-1.0, 1.0), 0.0).rgb + textureLod(tex0, uv + texel * vec2(1.0, 1.0), 0.0).rgb;\n"
+	"\tfragment_color = vec4(c / 16.0, 1.0);\n"
+	"}\n";
+
+/* (alpha kept: the game keeps values of its own in destination alpha) */
+static const char bg_glow_combine_fragment_source[] =
+	"in vec4 xT0;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex1;\n"
+	"uniform vec4 glow;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"void main()\n"
+	"{\n"
+	"\tvec4 color = texelFetch(tex0, ivec2(gl_FragCoord.xy), 0);\n"
+	"\tvec3 c = pow(max(color.rgb, vec3(0.0)), vec3(2.2));\n"
+	"\tvec2 uv = gl_FragCoord.xy / vec2(textureSize(tex0, 0));\n"
+	"\tc += textureLod(tex1, uv, 0.0).rgb * glow.z;\n"
+	"\tfragment_color = vec4(pow(c, vec3(1.0 / 2.2)), color.a);\n"
+	"}\n";
+
+/* a level's size, from the back buffer's */
+static void bg_glow_level_size(unsigned long width, unsigned long height, int level, uint16_t size[2])
+{
+	unsigned long level_width = width >> (level + 1), level_height = height >> (level + 1);
+
+	size[0] = (uint16_t)(level_width > 1 ? level_width : 1);
+	size[1] = (uint16_t)(level_height > 1 ? level_height : 1);
+}
+
+/* frees the bloom's textures and framebuffers */
+static void bg_glow_textures_free(void)
+{
+	int level;
+
+	if (BGFX_HANDLE_IS_VALID(bg.glow_copy))
+		bgfx_destroy_texture(bg.glow_copy);
+	bg.glow_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	for (level = 0; level < BG_GLOW_LEVELS; level++)
+	{
+		if (BGFX_HANDLE_IS_VALID(bg.glow_framebuffers[level]))
+			bgfx_destroy_frame_buffer(bg.glow_framebuffers[level]);
+		if (BGFX_HANDLE_IS_VALID(bg.glow_levels[level]))
+			bgfx_destroy_texture(bg.glow_levels[level]);
+		bg.glow_framebuffers[level] = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+		bg.glow_levels[level] = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	}
+}
+
+/* the textures the bloom draws in, for a back buffer of this size and
+format (its copy: bgfx's blit copies between one format only); FALSE if
+they cannot be made. Any one missing frees them all, so no pass draws into
+an invalid handle (an invalid framebuffer is the back buffer to bgfx), and
+they are tried again only when the back buffer's size or format changes */
+static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wide)
+{
+	int level;
+	BOOL same = bg.glow_width == width && bg.glow_height == height && bg.glow_wide == wide;
+
+	if (same && BGFX_HANDLE_IS_VALID(bg.glow_copy))
+		return TRUE;
+	if (same && bg.glow_failed)
+		return FALSE;
+	bg_glow_textures_free();
+	bg.glow_width = width;
+	bg.glow_height = height;
+	bg.glow_wide = wide;
+	bg.glow_failed = FALSE;
+	bg.glow_copy = bgfx_create_texture_2d((uint16_t)width, (uint16_t)height, false, 1,
+		wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+		BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
+	for (level = 0; BGFX_HANDLE_IS_VALID(bg.glow_copy) && level < BG_GLOW_LEVELS; level++)
+	{
+		uint16_t size[2];
+
+		bg_glow_level_size(width, height, level, size);
+		bg.glow_levels[level] = bgfx_create_texture_2d(size[0], size[1], false, 1, BGFX_TEXTURE_FORMAT_RGBA16F,
+			BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
+		if (BGFX_HANDLE_IS_VALID(bg.glow_levels[level]))
+			bg.glow_framebuffers[level] = bgfx_create_frame_buffer_from_handles(1, &bg.glow_levels[level], false);
+		if (!BGFX_HANDLE_IS_VALID(bg.glow_framebuffers[level]))
+			break;
+	}
+	if (level < BG_GLOW_LEVELS)
+	{
+		bg_glow_textures_free();
+		bg.glow_failed = TRUE;
+		bg_log_once("display.glow's textures could not be made, no glow at this size");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* a view of its own for one of the bloom's passes, into framebuffer over
+rect (x, y, width, height) */
+static void bg_glow_view(bgfx_frame_buffer_handle_t framebuffer, uint16_t x, uint16_t y, uint16_t width,
+	uint16_t height)
+{
+	bg.view++;
+	bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
+	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
+	bgfx_set_view_frame_buffer(bg.view, framebuffer);
+	bgfx_set_view_rect(bg.view, x, y, width, height, 0.0f, 1.0f);
+	bg.view_framebuffer = framebuffer;
+	bg.view_rect[0] = x;
+	bg.view_rect[1] = y;
+	bg.view_rect[2] = width;
+	bg.view_rect[3] = height;
+}
+
+/* display.glow's bloom over a window's 3D view (the game's x0, y0 to x1, y1
+on the screen), as halo_ml_bloom draws it: the back buffer copied (bgfx
+reads no target a draw goes into), the light past the threshold of all of
+it into the first level, the levels halved and added back up, and the sum
+added to the window's rectangle, each pass in a view of its own; the next
+draw's view is a new one (bg_view_set) */
+static void bg_glow(short x0, short y0, short x1, short y1)
+{
+	struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+	bgfx_frame_buffer_handle_t framebuffer;
+	uint64_t sampler = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+	unsigned short rect[4];
+	uint16_t size[2];
+	float glow[4], threshold, knee, intensity;
+	int level, index;
+
+	if (!back_buffer || !BGFX_HANDLE_IS_VALID(bg.full_quad) || !BGFX_HANDLE_IS_VALID(bg.glow) ||
+		!bg_window_rect(back_buffer, x0, y0, x1, y1, rect))
+	{
+		return;
+	}
+	for (index = 0; index < 4; index++)
+	{
+		if (!BGFX_HANDLE_IS_VALID(bg.glow_programs[index]))
+			return;
+	}
+	framebuffer = bg_framebuffer_get(back_buffer, NULL);
+	if (!BGFX_HANDLE_IS_VALID(framebuffer) ||
+		!bg_glow_textures(back_buffer->pixel_width, back_buffer->pixel_height, back_buffer->wide))
+	{
+		return;
+	}
+	/* (the copy's view, a pass's for each level down and up, the combine's;
+	and the view after them that the next draw takes) */
+	if (bg.view + 2 * BG_GLOW_LEVELS + 2 >= BG_MAXIMUM_VIEWS)
+	{
+		bg_log_once("more views than a frame has");
+		return;
+	}
+	halo_ml_glow_parameters(&threshold, &knee, &intensity);
+	if (bg.view_used)
+	{
+		bg.view++;
+		bg.view_used = FALSE;
+	}
+	/* the copy, in a view before the passes': bgfx blits as a view starts */
+	bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
+	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
+	bg_blit_2d(bg.view, bg.glow_copy, 0, back_buffer->texture, (uint16_t)bg.glow_width, (uint16_t)bg.glow_height);
+
+	/* the light past the threshold, halved */
+	bg_glow_level_size(bg.glow_width, bg.glow_height, 0, size);
+	bg_glow_view(bg.glow_framebuffers[0], 0, 0, size[0], size[1]);
+	glow[0] = threshold;
+	glow[1] = knee;
+	glow[2] = glow[3] = 0.0f;
+	bgfx_set_uniform(bg.glow, glow, 1);
+	bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
+	bgfx_set_texture(0, bg.samplers[0], bg.glow_copy, sampler);
+	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP, 0);
+	bgfx_submit(bg.view, bg.glow_programs[0], 0, BGFX_DISCARD_ALL);
+
+	/* halved again, level by level */
+	for (level = 1; level < BG_GLOW_LEVELS; level++)
+	{
+		bg_glow_level_size(bg.glow_width, bg.glow_height, level, size);
+		bg_glow_view(bg.glow_framebuffers[level], 0, 0, size[0], size[1]);
+		bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
+		bgfx_set_texture(0, bg.samplers[0], bg.glow_levels[level - 1], sampler);
+		bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP, 0);
+		bgfx_submit(bg.view, bg.glow_programs[1], 0, BGFX_DISCARD_ALL);
+	}
+	/* and added back up: each level gets the one below it */
+	for (level = BG_GLOW_LEVELS - 1; level > 0; level--)
+	{
+		bg_glow_level_size(bg.glow_width, bg.glow_height, level - 1, size);
+		bg_glow_view(bg.glow_framebuffers[level - 1], 0, 0, size[0], size[1]);
+		bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
+		bgfx_set_texture(0, bg.samplers[0], bg.glow_levels[level], sampler);
+		bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP | BGFX_STATE_BLEND_ADD, 0);
+		bgfx_submit(bg.view, bg.glow_programs[2], 0, BGFX_DISCARD_ALL);
+	}
+
+	/* the sum into the window's rectangle (the levels summed: each
+	level's share of the intensity) */
+	bg_glow_view(framebuffer, rect[0], rect[1], rect[2], rect[3]);
+	glow[0] = glow[1] = glow[3] = 0.0f;
+	glow[2] = intensity / (float)(BG_GLOW_LEVELS - 2);
+	bgfx_set_uniform(bg.glow, glow, 1);
+	bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
+	bgfx_set_texture(0, bg.samplers[0], bg.glow_copy, sampler);
+	bgfx_set_texture(1, bg.samplers[1], bg.glow_levels[0], sampler);
+	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_PT_TRISTRIP, 0);
+	bgfx_submit(bg.view, bg.glow_programs[3], 0, BGFX_DISCARD_ALL);
+	bg.view_used = TRUE;
+}
+
 /* ---------- display.anti_aliasing's FXAA and SMAA
 
 The OpenGL path's passes (xgpu_post.c), from the same shader text: FXAA
@@ -8638,6 +8922,16 @@ static BOOL bg_initialize(void)
 	bg.blit = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	bg.tone_map = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	bg.tone_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	bg.glow = (bgfx_uniform_handle_t)BGFX_INVALID_HANDLE;
+	bg.glow_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	bg.glow_failed = FALSE;
+	for (index = 0; index < 4; index++)
+		bg.glow_programs[index] = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
+	for (index = 0; index < BG_GLOW_LEVELS; index++)
+	{
+		bg.glow_levels[index] = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+		bg.glow_framebuffers[index] = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+	}
 	bg.hdr_probe[0] = bg.hdr_probe[1] = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	bg.sdr_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	bg.sdr_copy_framebuffer = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
@@ -8841,6 +9135,8 @@ static BOOL bg_initialize(void)
 		them by) */
 		bg.tone = bgfx_create_uniform("tone", BGFX_UNIFORM_TYPE_VEC4, 1);
 		bg.output_encoding = bgfx_create_uniform("output_encoding", BGFX_UNIFORM_TYPE_VEC4, 1);
+		/* (and display.glow's, bg_glow) */
+		bg.glow = bgfx_create_uniform("glow", BGFX_UNIFORM_TYPE_VEC4, 1);
 		/* (and display.anti_aliasing's, bg_anti_alias) */
 		bg.anti_alias_metrics = bgfx_create_uniform("metrics", BGFX_UNIFORM_TYPE_VEC4, 1);
 		bg.anti_alias_bounds = bgfx_create_uniform("bounds", BGFX_UNIFORM_TYPE_VEC4, 1);
@@ -8851,6 +9147,26 @@ static BOOL bg_initialize(void)
 		fragment = bg_shader_get(bg_tone_map_fragment_source, TRUE, 0, "HDR tone mapping pixel", TRUE);
 		if (!vertex->failed && !fragment->failed)
 			bg.tone_map = bgfx_create_program(vertex->shader, fragment->shader, false);
+		/* display.glow's (bg_glow) */
+		{
+			static const char *const glow_sources[4] =
+			{
+				bg_glow_bright_fragment_source, bg_glow_down_fragment_source, bg_glow_up_fragment_source,
+				bg_glow_combine_fragment_source
+			};
+			static const char *const glow_names[4] =
+			{
+				"glow threshold pixel", "glow down pixel", "glow up pixel", "glow combine pixel"
+			};
+			int glow_index;
+
+			for (glow_index = 0; glow_index < 4; glow_index++)
+			{
+				fragment = bg_shader_get(glow_sources[glow_index], TRUE, 0, glow_names[glow_index], TRUE);
+				if (!vertex->failed && !fragment->failed)
+					bg.glow_programs[glow_index] = bgfx_create_program(vertex->shader, fragment->shader, false);
+			}
+		}
 		fragment = bg_shader_get(bg_copy_fragment_source, TRUE, 0, "copy pixel", TRUE);
 		if (!vertex->failed && !fragment->failed)
 			bg.copy = bgfx_create_program(vertex->shader, fragment->shader, false);
