@@ -64,7 +64,7 @@ jobs:
         with:
           name: server-x64
           downloads: build/server/third_party
-          downloads-key: ${{ hashFiles('tools/server_build.py') }}
+          downloads-key: ${{ hashFiles('tools/server_build.py', 'tools/sdl_headers.py') }}
       - name: Build
         run: python3 tools/ci_build.py server-x64 release --alpine
       - name: glibc 2.31
