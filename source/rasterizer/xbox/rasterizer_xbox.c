@@ -399,6 +399,7 @@ symbols in this file:
 #include "rasterizer/common/rasterizer_common.h"
 #include "cseries/errors.h"
 #include "rasterizer/rasterizer.h"
+#include "rasterizer/stereoscopy.h"
 #include "rasterizer/rasterizer_cinematics.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/rasterizer_lights.h"
@@ -2310,6 +2311,11 @@ void _rasterizer_frame_begin(
 	rasterizer_frame_statistics_begin();
 	rasterizer_water_set_visibility_for_frame(FALSE);
 	rasterizer_lights_begin_for_new_frame();
+#ifdef HALO_STEREOSCOPY
+	/* Both eyes draw the same frame's decals and texture updates. */
+	if (halo_stereo_eye == 2)
+		return;
+#endif
 	texture_cache_idle();
 	IDirect3DDevice8_SetRenderState(
 		global_d3d_device,
@@ -2950,6 +2956,14 @@ width; only its x and y, the depth as before */
 						vertex_constants[column][row] += center * (1.0f - scale);
 				}
 			}
+#ifdef HALO_STEREOSCOPY
+			if (halo_stereo_eye)
+			{
+				real separation = halo_stereo_eye == 1 ? -halo_stereo_separation : halo_stereo_separation;
+
+				vertex_constants[0][3] += separation * halo_stereo_convergence * (scale - 1.0f);
+			}
+#endif
 		}
 	}
 	vertex_constants[4][0] = global_window_parameters.camera.position.x;

@@ -70,6 +70,30 @@ static void prep_note_pipeline(struct vertex_shader_object *object, BOOL immedia
 	unsigned long long state, unsigned long long stencil, unsigned long target);
 #endif
 
+#include "stereo_layout.h"
+
+#ifdef HALO_STEREOSCOPY
+int halo_stereo_eye;
+float halo_stereo_separation;
+float halo_stereo_convergence;
+float halo_stereo_aim_offset;
+
+static int stereo_mode(void)
+{
+	const char *mode = config_string("display.stereoscopy_mode");
+
+	if (!strcmp(mode, "half_sbs"))
+		return _stereoscopy_half_sbs;
+	if (!strcmp(mode, "full_sbs"))
+		return _stereoscopy_full_sbs;
+	if (!strcmp(mode, "half_tab"))
+		return _stereoscopy_half_tab;
+	if (!strcmp(mode, "full_tab"))
+		return _stereoscopy_full_tab;
+	return _stereoscopy_off;
+}
+#endif
+
 #ifdef HALO_BGFX
 /* the bgfx test backend in place of OpenGL (display.renderer = "bgfx";
 d3d8_bgfx.inl, at the end of this file, which shares the device's state) */
@@ -90,6 +114,10 @@ static void bg_visibility_begin(void);
 static BOOL bg_visibility_end(DWORD index, unsigned long number);
 static UINT bg_visibility_result(DWORD index, unsigned long *number);
 static BOOL bg_back_buffer_size(int *width, int *height, int *pixel_width, int *pixel_height);
+#ifdef HALO_STEREOSCOPY
+static int bg_stereo_begin(int mode, int eyes);
+static void bg_stereo_pointer_rects(int eyes[2][4]);
+#endif
 static const char *bg_renderer_name(void);
 /* display.hdr's (xgpu_tone_map.h): whether the renderer draws into half
 floats, the tone mapping of a window's 3D view, and whether the swap chain
@@ -605,9 +633,42 @@ static void screen_mode_choose(long *width, float scale[2])
 #endif
 #else
 	long display_width, display_height;
+#ifdef HALO_STEREOSCOPY
+	int stereo = halo_stereo_available() ? stereo_mode() : _stereoscopy_off;
+#endif
 
 	*width = 640;
 	scale[0] = scale[1] = 1.0f;
+#ifdef HALO_STEREOSCOPY
+	if (stereo != _stereoscopy_off)
+	{
+		if (!platform_screen_mode(&display_width, &display_height))
+		{
+			int drawable_width, drawable_height;
+
+			platform_video_drawable_size(&drawable_width, &drawable_height);
+			display_width = drawable_width;
+			display_height = drawable_height;
+		}
+		if (display_width > 0 && display_height > 0)
+		{
+			float ratio, fit;
+
+			stereo_target_eye_size(stereo, &display_width, &display_height);
+			ratio = (float)display_width / (float)display_height;
+			*width = ratio >= 14.0f / 9.0f ? 854 : 640;
+			fit = fminf((float)display_width / *width, (float)display_height / SCREEN_HEIGHT);
+			if (strcmp(config_string("display.resolution_scaling"), "original") == 0)
+				fit = 1.0f;
+			if (anti_aliasing() == _anti_aliasing_ssaa)
+				fit *= 2.0f;
+			if (maximum_target_size > 0)
+				fit = fminf(fit, (float)maximum_target_size / *width);
+			scale[0] = scale[1] = fit;
+			return;
+		}
+	}
+#endif
 	if (platform_screen_mode(&display_width, &display_height) && display_width > 0 && display_height > 0)
 	{
 		long wanted = (SCREEN_HEIGHT * display_width + display_height / 2) / display_height;
@@ -920,8 +981,31 @@ struct render_target_entry
 	/* the back buffer or its depth buffer, which the 3D view is drawn into:
 	multisampled with multisampling (render_target_multisample) */
 	BOOL screen_buffer;
-	enum render_target_kind kind;
+		enum render_target_kind kind;
+#ifdef HALO_STEREOSCOPY
+	int eye;
+#endif
 };
+
+#ifdef HALO_STEREOSCOPY
+static struct
+{
+	struct render_target_entry *eyes[2];
+	struct render_target_entry packed;
+	struct stereo_layout layout;
+	int pointer[2][4];
+	unsigned long frame;
+	int mode;
+	GLuint program, sampler;
+	GLint rects, max_size;
+	BOOL failed;
+} gl_stereo;
+
+static int render_target_eye(enum render_target_kind kind)
+{
+	return kind == _render_target_screen || kind == _render_target_secondary ? halo_stereo_eye : 0;
+}
+#endif
 
 /* every draw looks up its targets and whether its textures are render
 targets, of which there are dozens */
@@ -1923,7 +2007,11 @@ static struct render_target_entry *render_target_get(const D3DSurface *surface)
 		if (recent_render_targets[slot].entry && recent_render_targets[slot].data == surface->Data &&
 			recent_render_targets[slot].format == surface->Format && recent_render_targets[slot].size == surface->Size &&
 			recent_render_targets[slot].screen_width == screen && recent_render_targets[slot].scale[0] == screen_scale[0] &&
-			recent_render_targets[slot].scale[1] == screen_scale[1])
+			recent_render_targets[slot].scale[1] == screen_scale[1]
+#ifdef HALO_STEREOSCOPY
+			&& recent_render_targets[slot].entry->eye == render_target_eye(recent_render_targets[slot].entry->kind)
+#endif
+			)
 		{
 			return recent_render_targets[slot].entry;
 		}
@@ -1943,12 +2031,21 @@ static struct render_target_entry *render_target_get(const D3DSurface *surface)
 	{
 		if (entry->target.data == surface->Data && entry->target.width == width &&
 			entry->target.height == height && entry->target.depth == depth &&
-			entry->target.scale[0] == scale[0] && entry->target.scale[1] == scale[1])
+			entry->target.scale[0] == scale[0] && entry->target.scale[1] == scale[1]
+#ifdef HALO_STEREOSCOPY
+			&& entry->eye == render_target_eye(kind)
+#endif
+			)
 		{
 			return render_target_remember(surface, screen, entry);
 		}
 	}
 	entry = calloc(1, sizeof(*entry));
+	if (!entry)
+		return NULL;
+#ifdef HALO_STEREOSCOPY
+	entry->eye = render_target_eye(kind);
+#endif
 	entry->target.data = surface->Data;
 	entry->target.width = width;
 	entry->target.height = height;
@@ -1998,6 +2095,10 @@ struct xgpu_render_target *xgpu_render_target_find(unsigned long data)
 
 	for (entry = *render_target_bucket(data); entry; entry = entry->next_in_bucket)
 	{
+#ifdef HALO_STEREOSCOPY
+		if (entry->eye != render_target_eye(entry->kind))
+			continue;
+#endif
 		if (entry->target.data == data && !entry->target.depth && (!best || entry->last_rendered > best->last_rendered))
 			best = entry;
 	}
@@ -2906,6 +3007,9 @@ static BOOL ui_point_view_get(struct ui_point_view *view)
 			return FALSE;
 		platform_video_window_size(&view->window_width, &view->window_height);
 		platform_video_drawable_size(&view->pixel_width, &view->pixel_height);
+#ifdef HALO_STEREOSCOPY
+		bg_stereo_pointer_rects(view->stereo_eyes);
+#endif
 		view->screen_width = halo_screen_width();
 		return TRUE;
 	}
@@ -2944,6 +3048,9 @@ static BOOL ui_point_view_get(struct ui_point_view *view)
 	view->target_height = (int)back_buffer->target.height;
 	view->gl_width = (int)back_buffer->target.gl_width;
 	view->gl_height = (int)back_buffer->target.gl_height;
+#ifdef HALO_STEREOSCOPY
+	memcpy(view->stereo_eyes, gl_stereo.pointer, sizeof(view->stereo_eyes));
+#endif
 	view->screen_width = halo_screen_width();
 	return TRUE;
 }
@@ -4407,6 +4514,10 @@ static void render_target_delete(struct render_target_entry *entry)
 		}
 	}
 	glDeleteTextures(1, &entry->target.texture);
+#ifdef HALO_STEREOSCOPY
+	if (gl_stereo.eyes[0] == entry || gl_stereo.eyes[1] == entry)
+		gl_stereo.eyes[0] = gl_stereo.eyes[1] = NULL;
+#endif
 	free(entry);
 }
 
@@ -8115,6 +8226,247 @@ void halo_test_screenshot(void)
 	test_screenshot_requested = TRUE;
 }
 
+#ifdef HALO_STEREOSCOPY
+static BOOL gl_stereo_initialize(void)
+{
+	static const char vertex_source[] =
+		"#version 330 core\n"
+		"uniform vec4 eye_rects[2];\n"
+		"out vec2 uv;\n"
+		"flat out int eye;\n"
+		"void main() {\n"
+		"  eye = gl_InstanceID;\n"
+		"  uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
+		"  vec4 rect = eye_rects[eye];\n"
+		"  gl_Position = vec4((rect.xy + uv * rect.zw) * 2.0 - 1.0, 0.0, 1.0);\n"
+		"}\n";
+	static const char fragment_source[] =
+		"#version 330 core\n"
+		"uniform sampler2D left_eye, right_eye;\n"
+		"in vec2 uv;\n"
+		"flat in int eye;\n"
+		"out vec4 color;\n"
+		"void main() {\n"
+		"  color = eye == 0 ? texture(left_eye, uv) : texture(right_eye, uv);\n"
+		"}\n";
+	GLint linked = 0;
+	GLuint vertex, fragment, program;
+
+	if (gl_stereo.program || gl_stereo.failed)
+		return !gl_stereo.failed;
+	vertex = xgpu_compile_shader(GL_VERTEX_SHADER, vertex_source, "stereo packing vertex");
+	fragment = xgpu_compile_shader(GL_FRAGMENT_SHADER, fragment_source, "stereo packing fragment");
+	program = glCreateProgram();
+	if (vertex && fragment && program)
+	{
+		glAttachShader(program, vertex);
+		glAttachShader(program, fragment);
+		glLinkProgram(program);
+		glGetProgramiv(program, GL_LINK_STATUS, &linked);
+	}
+	if (vertex)
+		glDeleteShader(vertex);
+	if (fragment)
+		glDeleteShader(fragment);
+	if (!linked)
+	{
+		if (program)
+			glDeleteProgram(program);
+		gl_stereo.failed = TRUE;
+		platform_log("OpenGL: cannot link the stereo packing program");
+		return FALSE;
+	}
+	gl_stereo.program = program;
+	gl_stereo.rects = glGetUniformLocation(program, "eye_rects");
+	glUseProgram(program);
+	glUniform1i(glGetUniformLocation(program, "left_eye"), 0);
+	glUniform1i(glGetUniformLocation(program, "right_eye"), 1);
+	xgpu_gl_state_invalidate();
+
+	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &gl_stereo.max_size);
+	glGenSamplers(1, &gl_stereo.sampler);
+	glSamplerParameteri(gl_stereo.sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glSamplerParameteri(gl_stereo.sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glSamplerParameteri(gl_stereo.sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glSamplerParameteri(gl_stereo.sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	return TRUE;
+}
+
+static BOOL gl_stereo_prepare(int mode, const struct xgpu_render_target *eye)
+{
+	struct xgpu_render_target *packed = &gl_stereo.packed.target;
+	struct stereo_layout *layout = &gl_stereo.layout;
+	long width, height;
+
+	if (!platform_screen_mode(&width, &height))
+	{
+		int w, h;
+
+		platform_video_drawable_size(&w, &h);
+		width = w;
+		height = h;
+	}
+	if (width < 2 || height < 2 || !gl_stereo_initialize())
+		return FALSE;
+	stereo_target_eye_size(mode, &width, &height);
+	stereo_layout_make(layout, mode, (int)width, (int)height,
+		eye->width > 640 ? 16 : 4, eye->width > 640 ? 9 : 3);
+	if (layout->width > gl_stereo.max_size || layout->height > gl_stereo.max_size)
+		return FALSE;
+	if (!packed->texture || packed->gl_width != (unsigned long)layout->width ||
+		packed->gl_height != (unsigned long)layout->height || packed->format != eye->format)
+	{
+		GLint previous;
+
+		if (packed->texture)
+		{
+			framebuffers_forget(packed->texture, FALSE);
+			glDeleteTextures(1, &packed->texture);
+		}
+		packed->gl_width = layout->width;
+		packed->gl_height = layout->height;
+		packed->format = eye->format;
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+		glGenTextures(1, &packed->texture);
+		glBindTexture(GL_TEXTURE_2D, packed->texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+		render_target_storage(packed);
+		glBindTexture(GL_TEXTURE_2D, (GLuint)previous);
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(packed->texture, 0));
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			framebuffers_forget(packed->texture, FALSE);
+			glDeleteTextures(1, &packed->texture);
+			packed->texture = 0;
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+int halo_stereo_available(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+		return TRUE;
+#endif
+	return device.gl_ready && glDrawArraysInstanced;
+}
+
+static float stereo_setting(const char *key)
+{
+	double value = config_real(key);
+
+	return value == value ? (float)fmax(0.0, fmin(100.0, value)) : 20.0f;
+}
+
+int halo_stereo_begin(void)
+{
+	int mode = stereo_mode();
+	int eyes = 0;
+
+	if (mode != _stereoscopy_off)
+	{
+		halo_stereo_separation = stereo_setting("display.stereoscopy_separation") * 0.001f;
+		halo_stereo_convergence = stereo_setting("display.stereoscopy_convergence") * 0.02f;
+		eyes = halo_stereo_separation == 0.0f ? 1 : 2;
+	}
+#ifdef HALO_BGFX
+	if (bg_active())
+		return bg_stereo_begin(mode, eyes);
+#endif
+	gl_stereo.frame = device.frame;
+	gl_stereo.mode = _stereoscopy_off;
+	if (!eyes || !halo_stereo_available())
+		return 0;
+	halo_stereo_eye = 1;
+	gl_stereo.eyes[0] = render_target_get(&device.back_buffer);
+	halo_stereo_eye = eyes;
+	gl_stereo.eyes[1] = eyes == 1 ? gl_stereo.eyes[0] : render_target_get(&device.back_buffer);
+	halo_stereo_eye = 0;
+	if (!gl_stereo.eyes[0] || !gl_stereo.eyes[1] || !gl_stereo_prepare(mode, &gl_stereo.eyes[0]->target))
+		return 0;
+	gl_stereo.mode = mode;
+	return eyes;
+}
+
+static struct render_target_entry *gl_stereo_pack(struct render_target_entry *mono)
+{
+	struct render_target_entry *eyes[2] = { mono, mono };
+	const struct stereo_layout *layout = &gl_stereo.layout;
+	float rects[2][4];
+
+	memset(gl_stereo.pointer, 0, sizeof(gl_stereo.pointer));
+	if (gl_stereo.frame == device.frame && gl_stereo.mode != _stereoscopy_off &&
+		gl_stereo.eyes[0] && gl_stereo.eyes[1])
+	{
+		memcpy(eyes, gl_stereo.eyes, sizeof(eyes));
+	}
+	else
+	{
+		/* Loading and other callers that present without rendering a scene. */
+		int mode = stereo_mode();
+
+		if (mode == _stereoscopy_off || !halo_stereo_available() || !gl_stereo_prepare(mode, &mono->target))
+			return mono;
+	}
+
+	render_target_resolve(&eyes[0]->target);
+	render_target_resolve(&eyes[1]->target);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(gl_stereo.packed.target.texture, 0));
+	glViewport(0, 0, layout->width, layout->height);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_BLEND);
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+#ifndef HALO_GL_NO_CLIP_CONTROL
+	if (glClipControl)
+		glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
+#endif
+	glUseProgram(gl_stereo.program);
+	for (int eye = 0; eye < 2; eye++)
+	{
+		for (int coordinate = 0; coordinate < 4; coordinate++)
+			rects[eye][coordinate] = (float)layout->eye[eye][coordinate] /
+				(coordinate & 1 ? layout->height : layout->width);
+		glActiveTexture(GL_TEXTURE0 + eye);
+		glBindTexture(GL_TEXTURE_2D, eyes[eye]->target.texture);
+		glBindSampler(eye, gl_stereo.sampler);
+	}
+	glUniform4fv(gl_stereo.rects, 2, rects[0]);
+	glBindVertexArray(device.vertex_array);
+	glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 2);
+#ifndef HALO_GL_NO_CLIP_CONTROL
+	if (glClipControl)
+		glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE);
+#endif
+	xgpu_gl_state_invalidate();
+	gl_check_errors("stereo packing");
+	return &gl_stereo.packed;
+}
+
+static void gl_stereo_pointer_rects(int x, int y, int width, int height)
+{
+	const struct stereo_layout *layout = &gl_stereo.layout;
+
+	for (int eye = 0; eye < 2; eye++)
+	{
+		const int *rect = layout->eye[eye];
+		int *out = gl_stereo.pointer[eye];
+
+		out[0] = x + (int)((long long)rect[0] * width / layout->width);
+		out[1] = y + (int)((long long)rect[1] * height / layout->height);
+		out[2] = (int)((long long)rect[2] * width / layout->width);
+		out[3] = (int)((long long)rect[3] * height / layout->height);
+	}
+}
+#endif
+
 void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destination_rectangle,
 	void *unused, void *unused2)
 {
@@ -8161,6 +8513,10 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 				(unsigned long)device.back_buffer.Format, window_width, window_height);
 		}
 	}
+#ifdef HALO_STEREOSCOPY
+	if (back_buffer)
+		back_buffer = gl_stereo_pack(back_buffer);
+#endif
 	if (back_buffer)
 	{
 		int window_width, window_height, width, height, x, y;
@@ -8228,6 +8584,10 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		}
 		x = (window_width - width) / 2;
 		y = (window_height - height) / 2;
+#endif
+#ifdef HALO_STEREOSCOPY
+		if (back_buffer == &gl_stereo.packed)
+			gl_stereo_pointer_rects(x, window_height - y - height, width, height);
 #endif
 		/* (the lookup can create a framebuffer and bind it to both targets,
 		so it comes before the window is bound as the draw target) */
@@ -8308,7 +8668,12 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 			hdr_window_encoding(encoding);
 			ui_overlay_set_output(encoding);
 		}
-		ui_overlay_present(x, y, width, height, window_width, window_height);
+#ifdef HALO_STEREOSCOPY
+		if (back_buffer == &gl_stereo.packed)
+			ui_overlay_present_stereo(gl_stereo.pointer, halo_screen_width(), window_width, window_height);
+		else
+#endif
+			ui_overlay_present(x, y, width, height, window_width, window_height);
 #endif
 #ifndef HALO_GL_ES
 		/* the picture's alpha is the render target's, which the game uses

@@ -47,6 +47,27 @@ int ui_point_from_window(struct ui_point_view const *view, float window_x, float
 	*x = *y = -1;
 	if (!picture_rectangle(view, &left, &top, &width, &height))
 		return 0;
+	if (view->stereo_eyes[0][2] > 0 && view->stereo_eyes[0][3] > 0)
+	{
+		float pixel_x = window_x * view->pixel_width / view->window_width;
+		float pixel_y = window_y * view->pixel_height / view->window_height;
+		int eye;
+
+		for (eye = 0; eye < 2; eye++)
+		{
+			const int *rect = view->stereo_eyes[eye];
+
+			if (pixel_x >= rect[0] && pixel_y >= rect[1] &&
+				pixel_x < rect[0] + rect[2] && pixel_y < rect[1] + rect[3])
+				break;
+		}
+		if (eye == 2)
+			return 0;
+		left = view->stereo_eyes[eye][0];
+		top = view->stereo_eyes[eye][1];
+		width = view->stereo_eyes[eye][2];
+		height = view->stereo_eyes[eye][3];
+	}
 	screen_x = (window_x * view->pixel_width / view->window_width - left) * (float)view->target_width / (float)width;
 	screen_y = (window_y * view->pixel_height / view->window_height - top) * (float)view->target_height / (float)height;
 	*x = (short)floorf(screen_x - (float)(view->screen_width - 640) / 2.0f);
@@ -61,6 +82,13 @@ int ui_point_to_window(struct ui_point_view const *view, short x, short y, float
 
 	if (!picture_rectangle(view, &left, &top, &width, &height))
 		return 0;
+	if (view->stereo_eyes[0][2] > 0 && view->stereo_eyes[0][3] > 0)
+	{
+		left = view->stereo_eyes[0][0];
+		top = view->stereo_eyes[0][1];
+		width = view->stereo_eyes[0][2];
+		height = view->stereo_eyes[0][3];
+	}
 	screen_x = (float)x + 0.5f + (float)(view->screen_width - 640) / 2.0f;
 	screen_y = (float)y + 0.5f;
 	*window_x = (screen_x * (float)width / (float)view->target_width + left) * view->window_width / view->pixel_width;

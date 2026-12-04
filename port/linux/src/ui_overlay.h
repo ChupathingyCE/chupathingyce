@@ -428,5 +428,6 @@ the window, x and y its lower left corner in GL's window coordinates) */
 d3d8_gl.c): x 2 for a floating-point window's linear light */
 void ui_overlay_set_output(const float encoding[4]);
 void ui_overlay_present(int x, int y, int width, int height, int window_width, int window_height);
+void ui_overlay_present_stereo(const int eyes[2][4], long screen_width, int window_width, int window_height);
 
 #endif

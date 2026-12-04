@@ -553,6 +553,8 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     # the bgfx renderer (tools/bgfx_build.py): its libraries, and the define
     # and headers of the platform units (d3d8_gl.c, sdl_platform.c)
     use_bgfx = target.bgfx and not target.server and bgfx_available(sln)
+    if target.triple == WINDOWS64.triple and not target.server:
+        abi += " -DHALO_STEREOSCOPY"
     bgfx_libraries = bgfx_build(n, BgfxTarget(
         name=prefix, platform="windows", cc=f"{compile_launcher(sln)}{cc}",
         target_flags=[f"--target={target.triple}", "-gcodeview", march_flag(sln)],

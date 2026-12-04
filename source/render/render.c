@@ -82,6 +82,11 @@ symbols in this file:
 #include "game.h"
 #include "game_engine.h"
 #include "interface/first_person_weapons.h"
+#include "rasterizer/stereoscopy.h"
+#ifdef HALO_STEREOSCOPY
+#include "physics/collisions.h"
+#include "game/players.h"
+#endif
 #include "interface/interface.h"
 #include "editor_stubs.h"
 #include "render_debug.h"
@@ -125,6 +130,10 @@ enum
 {
 	_render_planar_fog_mode_fully_fogged = 2,
 };
+
+#ifdef HALO_STEREOSCOPY
+static real_point3d stereo_camera_center;
+#endif
 
 /* ---------- macros */
 
@@ -858,7 +867,21 @@ static void render_window(
 #endif
 		render_sky();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
-		first_person_weapon_render_update();
+#ifdef HALO_STEREOSCOPY
+		if (halo_stereo_eye && local_player_index != NONE)
+		{
+			if (halo_stereo_eye == 1)
+			{
+				real_point3d eye_position = render.camera.position;
+
+				render.camera.position = stereo_camera_center;
+				first_person_weapon_render_update();
+				render.camera.position = eye_position;
+			}
+		}
+		else
+#endif
+			first_person_weapon_render_update();
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		/* port: the first-person weapon's transparent parts are drawn
 		among the opaque scene, blended over the sky where nothing else is:
@@ -1112,6 +1135,80 @@ static void render_window(
 	return;
 }
 
+#ifdef HALO_STEREOSCOPY
+/* With the eye displaced along view X, clip X becomes
+   x + eye * separation * (w - convergence). Moving the camera as well as
+   the bounds gives BSP culling, mirrors and CPU-projected sprites that same view. */
+static void render_stereo_displace_camera(
+	struct render_camera *camera,
+	const real_rectangle2d *bounds,
+	real separation)
+{
+	real_vector3d right;
+	real width = (real)(camera->viewport_bounds.x1 - camera->viewport_bounds.x0);
+	real height = (real)(camera->viewport_bounds.y1 - camera->viewport_bounds.y0);
+	real inverse_projection_x;
+
+	if (separation == 0.0f || width <= 0.0f || height <= 0.0f ||
+		!(camera->vertical_field_of_view > 0.0f && camera->vertical_field_of_view < _pi))
+		return;
+	inverse_projection_x = (bounds->x1 - bounds->x0) * 0.5f *
+		width / height * tangent(camera->vertical_field_of_view * 0.5f);
+	cross_product3d(&camera->forward, &camera->up, &right);
+	normalize3d(&right);
+	point_from_line3d(&camera->position, &right,
+		separation * halo_stereo_convergence * inverse_projection_x, &camera->position);
+}
+
+short halo_stereo_aim_pixels(void)
+{
+	real offset = halo_stereo_eye ? PIN(halo_stereo_aim_offset, -3276.0f, 3276.0f) : 0.0f;
+
+	return (short)(offset + (offset < 0.0f ? -0.5f : 0.5f));
+}
+
+static void render_stereo_player(struct render_window *window, real_rectangle2d *bounds)
+{
+	static real aim_inverse_depth[MAXIMUM_WINDOWS];
+	struct render_camera *camera = &window->rasterizer_camera;
+	real separation = halo_stereo_eye == 1 ? -halo_stereo_separation : halo_stereo_separation;
+	real shift = separation * (bounds->x1 - bounds->x0) * 0.5f;
+	real window_width = (real)(camera->viewport_bounds.x1 - camera->viewport_bounds.x0);
+
+	if (halo_stereo_eye == 1)
+	{
+		long player_index = local_player_get_player_index(window->local_player_index);
+		struct player_datum *player = player_index == NONE ? NULL : player_get(player_index);
+
+		aim_inverse_depth[render.window_index] = 0.0f;
+		if (player && player->unit_index != NONE && separation != 0.0f)
+		{
+			real_vector3d ray;
+			struct collision_result hit;
+
+			scale_vector3d(&camera->forward, camera->z_far, &ray);
+			if (collision_test_vector(_collision_test_for_projectiles_flags, &camera->position,
+				&ray, object_get_ultimate_parent(player->unit_index), &hit))
+			{
+				real_vector3d to_hit;
+				real depth;
+
+				vector_from_points3d(&camera->position, &hit.point, &to_hit);
+				depth = dot_product3d(&camera->forward, &to_hit);
+				aim_inverse_depth[render.window_index] = 1.0f / MAX(depth, MAX(camera->z_near, 0.001f));
+			}
+		}
+	}
+	stereo_camera_center = window->render_camera.position;
+	halo_stereo_aim_offset = separation * (1.0f - halo_stereo_convergence *
+		aim_inverse_depth[render.window_index]) * window_width * 0.5f;
+	render_stereo_displace_camera(&window->render_camera, bounds, separation);
+	render_stereo_displace_camera(camera, bounds, separation);
+	bounds->x0 -= shift;
+	bounds->x1 -= shift;
+}
+#endif
+
 static void render_player_frame(
 	struct render_window *window,
 	const point2d *screenshot_combined_index)
@@ -1125,6 +1222,13 @@ static void render_player_frame(
 
 	camera = &window->render_camera;
 	has_mirror = FALSE;
+#ifdef HALO_STEREOSCOPY
+	if (halo_stereo_eye)
+	{
+		render_camera_build_frustum_bounds(camera, &frustum_bounds);
+		render_stereo_player(window, &frustum_bounds);
+	}
+#endif
 
 	HALO_PERF_RENDER_PART(_halo_perf_render_setup);
 	structure_visibility_find_camera(camera);
@@ -1259,7 +1363,10 @@ static void render_player_frame(
 			&window->rasterizer_camera.window_bounds,
 			sizeof(rectangle2d)));
 
-	render_camera_build_frustum_bounds(camera, &frustum_bounds);
+#ifdef HALO_STEREOSCOPY
+	if (!halo_stereo_eye)
+#endif
+		render_camera_build_frustum_bounds(camera, &frustum_bounds);
 
 	/* port: display.crosshair_position, the aim point drawn lower (or in the
 	middle of a split screen's view): the view's bounds moved up as far, so
@@ -1381,32 +1488,21 @@ static void render_player_frame(
 	return;
 }
 
-void render_frame(
+static void render_frame_eye(
 	struct render_window *windoze,
 	short window_count,
 	const point2d *screenshot_page_index,
 	const point2d *screenshot_index,
-	struct bitmap_data *screenshot_bitmap,
-	real time_delta_since_tick_sec)
+	const struct rasterizer_frame_begin_parameters *parameters)
 {
-	struct rasterizer_frame_begin_parameters parameters;
 	short window_index;
 	struct render_window *window;
 	point2d screenshot_combined_index;
-
-	render.frame_index++;
-	render.time_delta_since_tick_sec = time_delta_since_tick_sec;
-	memset(&parameters, 0, sizeof(parameters));
-	/* port: [tuning]'s drawing knobs, for this frame */
-	render_tuning_update();
-	HALO_PERF_RENDER_PART(_halo_perf_render_begin);
-#ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
-	/* continuous between ticks (render_interpolation.c) */
-	parameters.game_time_sec = render_interpolation_game_time_sec(game_time_get());
-#else
-	parameters.game_time_sec = (real)game_time_get() * (1.0f / TICKS_PER_SECOND);
+#ifdef HALO_STEREOSCOPY
+	struct render_window eye_window;
 #endif
-	rasterizer_frame_begin(&parameters);
+
+	rasterizer_frame_begin(parameters);
 	rasterizer_windows_begin();
 
 	for (window_index = 0; window_index < window_count; window_index++)
@@ -1414,6 +1510,14 @@ void render_frame(
 		long window_type;
 
 		window = &windoze[window_index];
+#ifdef HALO_STEREOSCOPY
+		if (halo_stereo_eye)
+		{
+			eye_window = *window;
+			window = &eye_window;
+			halo_stereo_aim_offset = 0.0f;
+		}
+#endif
 		render.window_index = window_index;
 		if (window->console_window)
 		{
@@ -1456,3 +1560,38 @@ void render_frame(
 }
 
 /* ---------- private code */
+
+void render_frame(
+	struct render_window *windoze,
+	short window_count,
+	const point2d *screenshot_page_index,
+	const point2d *screenshot_index,
+	struct bitmap_data *screenshot_bitmap,
+	real time_delta_since_tick_sec)
+{
+	struct rasterizer_frame_begin_parameters parameters;
+
+	render.frame_index++;
+	render.time_delta_since_tick_sec = time_delta_since_tick_sec;
+	memset(&parameters, 0, sizeof(parameters));
+	render_tuning_update();
+	HALO_PERF_RENDER_PART(_halo_perf_render_begin);
+#ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
+	parameters.game_time_sec = render_interpolation_game_time_sec(game_time_get());
+#else
+	parameters.game_time_sec = (real)game_time_get() * (1.0f / TICKS_PER_SECOND);
+#endif
+#ifdef HALO_STEREOSCOPY
+	{
+		int eyes = screenshot_bitmap ? 0 : halo_stereo_begin();
+
+		for (halo_stereo_eye = 1; halo_stereo_eye <= eyes; halo_stereo_eye++)
+			render_frame_eye(windoze, window_count, NULL, NULL, &parameters);
+		halo_stereo_eye = 0;
+		halo_stereo_aim_offset = 0.0f;
+		if (eyes)
+			return;
+	}
+#endif
+	render_frame_eye(windoze, window_count, screenshot_page_index, screenshot_index, &parameters);
+}

@@ -19,6 +19,7 @@ are the controller's button icons (a texture array, a layer each).
 #include "port_config.h"
 #include "text_hires.h"
 #include "gl.h"
+#include "rasterizer/stereoscopy.h"
 #include "xgpu.h"
 #include "ui_font.h"
 #include "ui_overlay.h"
@@ -147,6 +148,9 @@ static struct
 	GLint y_flip_location;
 #endif
 	GLint scale_location, atlas_location, icons_location, picture_location, cutouts_location, window_height_location, output_location;
+#ifdef HALO_STEREOSCOPY
+	GLint eye_transform_location, eye_bounds_location;
+#endif
 	/* the picture (ui_overlay_picture): the serial and pixels last given,
 	and the serial in the texture */
 	int picture_serial, picture_width, picture_height, picture_uploaded;
@@ -1443,6 +1447,10 @@ static const char vertex_source[] =
 	"in vec2 edge;\n"
 	"in vec4 color;\n"
 	"uniform vec2 scale;\n"
+#ifdef HALO_STEREOSCOPY
+	"uniform vec4 eye_transform;\n"
+	"flat out vec2 eye_offset;\n"
+#endif
 #ifdef HALO_CONSOLE_GLES2
 	"uniform float y_flip;\n"
 #endif
@@ -1456,7 +1464,14 @@ static const char vertex_source[] =
 	"\tv_shape = shape;\n"
 	"\tv_edge = edge;\n"
 	"\tv_color = color;\n"
+#ifdef HALO_STEREOSCOPY
+	"\tvec2 p = position;\n"
+	"\teye_offset = float(gl_InstanceID) * eye_transform.zw;\n"
+	"\tif (eye_transform.x > 0.0) p.x = p.x * eye_transform.x + eye_transform.y;\n"
+	"\tgl_Position = vec4((p + eye_offset) * scale - vec2(1.0, -1.0), 0.0, 1.0);\n"
+#else
 	"\tgl_Position = vec4(position * scale - vec2(1.0, -1.0), 0.0, 1.0);\n"
+#endif
 #ifdef HALO_CONSOLE_GLES2
 	"\tgl_Position.y *= y_flip;\n"
 #endif
@@ -1481,6 +1496,10 @@ static const char fragment_source[] =
 	"uniform vec4 plasma_thread;\n"
 	"uniform vec4 cutouts[4];\n"
 	"uniform float window_height;\n"
+#ifdef HALO_STEREOSCOPY
+	"uniform vec4 eye_transform, eye_bounds;\n"
+	"flat in vec2 eye_offset;\n"
+#endif
 #ifdef HALO_CONSOLE_GLES2
 	"uniform float y_flip;\n"
 #else
@@ -1501,6 +1520,13 @@ static const char fragment_source[] =
 	"\tvec2 p = vec2(gl_FragCoord.x, y_flip < 0.0 ? gl_FragCoord.y : window_height - gl_FragCoord.y);\n"
 #else
 	"\tvec2 p = vec2(gl_FragCoord.x, window_height - gl_FragCoord.y);\n"
+#endif
+#ifdef HALO_STEREOSCOPY
+	"\tif (eye_transform.x > 0.0) {\n"
+	"\t\tp -= eye_offset;\n"
+	"\t\tif (any(lessThan(p, eye_bounds.xy)) || any(greaterThanEqual(p, eye_bounds.zw))) discard;\n"
+	"\t\tp.x = (p.x - eye_transform.y) / eye_transform.x;\n"
+	"\t}\n"
 #endif
 	"\tfor (int i = 0; i < 4; i++)\n"
 	"\t\tif (p.x >= cutouts[i].x && p.y >= cutouts[i].y && p.x < cutouts[i].z && p.y < cutouts[i].w)\n"
@@ -1704,6 +1730,10 @@ static int set_up(void)
 	overlay.cutouts_location = glGetUniformLocation(overlay.program, "cutouts");
 	overlay.output_location = glGetUniformLocation(overlay.program, "output_encoding");
 	overlay.window_height_location = glGetUniformLocation(overlay.program, "window_height");
+#ifdef HALO_STEREOSCOPY
+	overlay.eye_transform_location = glGetUniformLocation(overlay.program, "eye_transform");
+	overlay.eye_bounds_location = glGetUniformLocation(overlay.program, "eye_bounds");
+#endif
 
 	{
 	GLint saved_vertex_array = 0, saved_array_buffer = 0, saved_texture = 0;
@@ -2135,6 +2165,31 @@ void ui_overlay_set_output(const float encoding[4])
 	memcpy(overlay_output, encoding, sizeof(overlay_output));
 }
 
+#ifdef HALO_STEREOSCOPY
+static float overlay_eye_transform[4];
+static float overlay_eye_bounds[4];
+
+void ui_overlay_present_stereo(const int eyes[2][4], long screen_width, int window_width, int window_height)
+{
+	const int *left = eyes[0];
+	float center = left[0] + left[2] * 0.5f;
+
+	if (left[2] > 0 && left[3] > 0)
+	{
+		overlay_eye_transform[0] = (float)left[2] * LAYOUT_HEIGHT / ((float)left[3] * screen_width);
+		overlay_eye_transform[1] = center * (1.0f - overlay_eye_transform[0]);
+		overlay_eye_transform[2] = eyes[1][0] - left[0];
+		overlay_eye_transform[3] = eyes[1][1] - left[1];
+		overlay_eye_bounds[0] = left[0];
+		overlay_eye_bounds[1] = left[1];
+		overlay_eye_bounds[2] = left[0] + left[2];
+		overlay_eye_bounds[3] = left[1] + left[3];
+	}
+	ui_overlay_present(left[0], window_height - left[1] - left[3], left[2], left[3], window_width, window_height);
+	memset(overlay_eye_transform, 0, sizeof(overlay_eye_transform));
+}
+#endif
+
 void ui_overlay_present(int x, int y, int width, int height, int window_width, int window_height)
 {
 	float scale, origin_x, origin_y;
@@ -2474,7 +2529,14 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	glBindBuffer(GL_ARRAY_BUFFER, overlay.vertex_buffer);
 	glBufferData(GL_ARRAY_BUFFER, sizeof(overlay.vertices), NULL, GL_STREAM_DRAW);
 	glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)count * (GLsizeiptr)sizeof(struct vertex), overlay.vertices);
-	glDrawArrays(GL_TRIANGLES, 0, count);
+#ifdef HALO_STEREOSCOPY
+	glUniform4fv(overlay.eye_transform_location, 1, overlay_eye_transform);
+	glUniform4fv(overlay.eye_bounds_location, 1, overlay_eye_bounds);
+	if (overlay_eye_transform[0] > 0.0f)
+		glDrawArraysInstanced(GL_TRIANGLES, 0, count, 2);
+	else
+#endif
+		glDrawArrays(GL_TRIANGLES, 0, count);
 
 	glBindVertexArray((GLuint)saved_vertex_array);
 	glBindBuffer(GL_ARRAY_BUFFER, (GLuint)saved_array_buffer);
