@@ -107,6 +107,7 @@ How Delta's versions meet the game protocol's: [versioning.md](versioning.md).
 | 26 | `lobby_ready` | the game lobby's READY: a client says whether its player is ready (LOBBY_READY), the host says who is and whether it started the countdown (LOBBY_STATE); see "Lobby ready". A player host offers it while its lobby is up; a dedicated server never does. A machine without it counts as ready |
 | 27 | `grenade_counts` | a unit's third and fourth grenade counts (GRENADE_COUNTS), which the game's messages leave out: an OpenSauce map may list four grenade types. A host sends them only to clients that agreed to it; see "Grenade counts" |
 | 28 | `biped_seats` | OpenSauce's seats on bipeds: on an OpenSauce map a unit may ride a biped's seat, which the game's own seat messages name. No message of its own. Room-wide while it matters: a host lets a unit take a biped's seat only while every machine in its game has it; see "Biped seats" |
+| 29 | `signal_v5` | proposal: not Delta Peer's: a listed host's word that it speaks join signaling's version 5, so a joiner asks it in 5 alone. On Delta List only, never offered in a HELLO or WELCOME |
 
 `platform` is the one capability a port needs for plain cross-play. Bits 5
 and 9 were retired before use: never set them. Bits 12 (`ping`) and 18

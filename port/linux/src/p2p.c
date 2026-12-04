@@ -3969,6 +3969,22 @@ static void probe_send(const struct p2p_probe_address *to, const unsigned char *
 	posix_socket_sendto(p2p.tunnel_socket, packet, P2P_PROBE_PACKET_SIZE, 0, &address, sizeof(address));
 }
 
+int p2p_signal_v5_allowed(void)
+{
+	return !delta_capability_disabled(_delta_capability_signal_v5);
+}
+
+void p2p_note_listed_host(const char *invite, int speaks_v5)
+{
+	unsigned char hash[P2P_KEY_HASH_SIZE], token[P2P_TOKEN_SIZE], check[P2P_INVITE_CHECK_SIZE];
+
+	if (!invite || p2p_parse_invite(invite, hash, token, check) <= 0)
+		return;
+	pthread_mutex_lock(&p2p_lock);
+	p2p_signal_note_host(hash, speaks_v5);
+	pthread_mutex_unlock(&p2p_lock);
+}
+
 /* whether pings are allowed at all: the legacy table can turn them off */
 static int probe_allowed(void)
 {

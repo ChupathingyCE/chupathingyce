@@ -133,6 +133,11 @@ listed or not: one that was shared before may not join any more; under
 p2p_lock */
 void p2p_new_invite_for_password(const unsigned char *join_key);
 
+/* whether join signaling's version 5 may be spoken (p2p_signal_v5.c): the
+signed legacy table can turn it off (Delta's per-capability switch, bit 29);
+a fork without that answers 1 */
+int p2p_signal_v5_allowed(void);
+
 /* ---------- p2p.c: pings before joining (p2p_probe.c), under p2p_lock */
 
 /* a PROBE the host heard on its topic, opened: its answer (signed; the
@@ -163,6 +168,15 @@ asks anew, with a new nonce (as after the session with the host ended
 before the tunnel reached it: the host makes one session of a request) */
 void p2p_signal_join(const unsigned char *host_hash, const unsigned char *token);
 void p2p_signal_stop_joining(void);
+/* what a listing or the game list says of whether the host whose key has
+this hash speaks signaling's version 5: 1 it does (it is asked in 5 alone),
+-1 it does not (in 3 and 4 alone, as before), 0 nothing (in 5 first, then in
+3 and 4 too). A host heard to speak it is never taken back in the run; under
+p2p_lock */
+void p2p_signal_note_host(const unsigned char *host_hash, int speaks_v5);
+/* whether this machine speaks version 5 now (built with it, and allowed),
+which its listing and its game list announcement say */
+int p2p_signal_v5_spoken(void);
 /* a PROBE to the host whose key has this hash, of the invite with this
 token: sealed and published once on every broker (p2p_probe.c resends) */
 void p2p_signal_probe(const unsigned char *host_hash, const unsigned char *token, const unsigned char *message,

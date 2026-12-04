@@ -13,7 +13,7 @@ false details:
 
 	"HL", format 1, the lobby version (2: HALO_PORT_NETWORK_VERSION; browsers
 	hide others), flags (open, under way, teams, closed, password,
-	dedicated as OpenCE's 39 says it, dedicated), sequence (4: newest wins), Unix time (4), the Ed25519 key
+	dedicated as OpenCE's 39 says it, signaling version 5, dedicated), sequence (4: newest wins), Unix time (4), the Ed25519 key
 	(32), the invite's token (16; a password's game's sealed with the
 	password's key, 56: p2p_seal_token; a tombstone's zero), players, most
 	players, the gametype's engine (1 each), the game's name,
@@ -93,6 +93,10 @@ enum
 	(HALO_PORT_ADVERTISED_DEDICATED_VERSION); either bit lists a game as
 	dedicated */
 	_listing_dedicated_opence = 32,
+	/* the host speaks join signaling's version 5 (p2p_signal_v5.c; the
+	spec's signal-v5.md), so a joiner asks it in 5 alone. Browsers that don't
+	know the bit take no notice of it */
+	_listing_signal_v5 = 64,
 	/* a dedicated server's game, nobody playing at the host (ChupathingyCE's;
 	OpenCE's browsers take no notice of a bit they don't know) */
 	_listing_dedicated = 128,
@@ -308,6 +312,8 @@ static int listing_make(unsigned char *bytes, int flags)
 		flags |= _listing_password;
 	if ((flags & _listing_dedicated) && version >= HALO_PORT_ADVERTISED_DEDICATED_VERSION)
 		flags |= _listing_dedicated_opence;
+	if (!(flags & _listing_closed) && p2p_signal_v5_spoken())
+		flags |= _listing_signal_v5;
 	bytes[size++] = 'H';
 	bytes[size++] = 'L';
 	bytes[size++] = LISTING_FORMAT;
@@ -755,6 +761,8 @@ static void listing_take(const struct queued *queued, const struct listing *list
 		memcpy(game->key_hash, queued->key_hash, P2P_KEY_HASH_SIZE);
 		game->used = 1;
 	}
+	/* (signed by the host: whether it speaks signaling's version 5) */
+	p2p_signal_note_host(queued->key_hash, (listing->flags & _listing_signal_v5) ? 1 : -1);
 	game->sequence = listing->sequence;
 	game->heard_time = p2p_now();
 	memcpy(game->payload, queued->payload, (size_t)queued->size);

@@ -91,6 +91,9 @@ void p2p_signal_lobby_publish(const unsigned char *listing, int size, int closin
 	publish_count++;
 }
 void p2p_signal_lobby_quit(void) {}
+/* (join signaling's version 5: not spoken here, so listings are as before) */
+void p2p_signal_note_host(const unsigned char *host_hash, int speaks_v5) { (void)host_hash; (void)speaks_v5; }
+int p2p_signal_v5_spoken(void) { return 0; }
 
 /* the p2p thread's calls: under p2p_lock, as there (p2p_lobby_update lets
 go of it while it checks signatures) */
