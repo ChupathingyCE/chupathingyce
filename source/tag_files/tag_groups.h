@@ -267,3 +267,4 @@ static __inline__ void *tag_get_fast(
 /* ---------- public code */
 
 #endif // __TAG_GROUPS_H
+long tag_loaded_near(long group_tag, const char *name, long hint_index);
