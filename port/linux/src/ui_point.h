@@ -31,6 +31,8 @@ struct ui_point_view
 	top left (platform_video_present_area); a width or height of 0 is the
 	whole window */
 	int area_left, area_top, area_width, area_height;
+	/* The two presented eye rectangles, or zero for mono. */
+	int stereo_eyes[2][4];
 };
 
 /* a point of the window in the menus' coordinates; 0 and -1, -1 when the

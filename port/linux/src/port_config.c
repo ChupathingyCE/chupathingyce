@@ -518,6 +518,14 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_xbox,
 		"Size the reticle to the field of view, so it matches the weapon's\n"
 		"spread on screen. It makes no difference at 70." },
+#ifdef HALO_STEREOSCOPY
+	{ "display.stereoscopy_mode", _config_string, "\"off\"", "HALO_STEREOSCOPY_MODE", _environment_value,
+		_platform_desktop, "\"off\", \"half_sbs\", \"full_sbs\", \"half_tab\" or \"full_tab\". Desktop OpenGL and bgfx." },
+	{ "display.stereoscopy_separation", _config_real, "20.0", "HALO_STEREOSCOPY_SEPARATION", _environment_value,
+		_platform_desktop, "Stereo separation, from 0 to 100. Each unit gives 0.1% of an eye's width in distant disparity." },
+	{ "display.stereoscopy_convergence", _config_real, "20.0", "HALO_STEREOSCOPY_CONVERGENCE", _environment_value,
+		_platform_desktop, "Stereo convergence, from 0 to 100. Fifty units on the slider equal one world view-depth unit." },
+#endif
 	{ "display.reticle_scale", _config_real, "1.0", "HALO_RETICLE_SCALE", _environment_value, _platform_all,
 		"The reticle's size, 0.5 to 2. 1 is the Xbox's." },
 	{ "display.crosshair_position", _config_string, "\"retail\"", "HALO_CROSSHAIR_POSITION", _environment_value,
@@ -5182,6 +5190,7 @@ static const struct
 	{ "display.opence_empty_servers", { "folded", "shown", NULL }, "\"folded\"" },
 	{ "display.texture_decode", { "auto", "gpu", "cpu", NULL }, "\"auto\"" },
 	/* ("centered" is retired: config_retire_centered_crosshair) */
+	{ "display.stereoscopy_mode", { "off", "half_sbs", "full_sbs", "half_tab", "full_tab", NULL }, "\"off\"" },
 	{ "display.crosshair_position", { "retail", "lowered", NULL }, "\"retail\"" },
 	/* (two numbers, "24 18", are taken too: the log line for anything else
 	is hud_draw.c's hud_safe_zone_margins) */

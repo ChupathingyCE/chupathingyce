@@ -166,7 +166,7 @@ def generate_macos_build(n: Writer, sln: Any) -> None:
             compressed_maps=True,
             lua=True,
             jolt=getattr(sln, "with_ragdolls", True),
-            target_flags=[target],
+            target_flags=[target, "-DHALO_STEREOSCOPY"],
             game_flags=MACOS_GAME_FLAGS,
             posix_flags=MACOS_POSIX_FLAGS,
             host_include=f"{sdl_include}-idirafter {HOMEBREW / 'include'}",

@@ -65,14 +65,13 @@ SCREENS = {
     "video_settings": {
         "screen": "video_settings_screen",
         "header": ("header_profile_video_settings", f"{PE}/video_settings/header_profile_video_settings"),
-        # (24, Controls Setup's, with the help line a little lower than the
-        # other screens' for the desktop's main list: its six places and
-        # five links end at 341: tools/test_settings_layout.py)
+        # Match Controls Setup's spacing. The desktop's main list scrolls
+        # above the help line when all of its links are available.
         "spacing": 24,
         "help_top": 368,
         # (nested lists of more rows than fit above the help line, which
         # menu_functions.c scrolls: views_scroll)
-        "scrolls": ["interface"],
+        "scrolls": ["main", "interface"],
         # (rows in the place of the row before them: Window Size in
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
@@ -280,6 +279,14 @@ SCREENS = {
                 ("HUD BRIGHTNESS:", "display.hdr_ui_nits",
                  [("SAME", "0")] + [(f"{value}", f"{value}") for value in (80, 100, 120, 160, 200, 250, 300, 400, 500)],
                  "The HUD's and menus' white on an HDR display,\nin nits.", "desktop"),
+            ]),
+            ("stereoscopy", "STEREOSCOPY", "Stereoscopic 3D on desktop OpenGL and bgfx.", [
+                Action("STEREOSCOPIC 3D MODE:", "stereo_mode", "port stereo settings edit",
+                       "Left and Right change the stereo layout.", "desktop"),
+                Action("SEPARATION:", "stereo_separation", "port stereo settings edit",
+                       "Left and Right adjust separation (0 to 100).", "desktop"),
+                Action("CONVERGENCE:", "stereo_convergence", "port stereo settings edit",
+                       "Left and Right adjust convergence (0 to 100).", "desktop"),
             ]),
             # (port/linux/src/modern_lighting.c,
             # live, no restart. Its row shows what is on (VALUED_LINKS,
@@ -631,10 +638,14 @@ def _action_row(base: str, row: Action, key: str, label_index: int) -> list:
     """an Action's row: its label, and its value (a text of its own, which
     its function sets)"""
     label, _, run, _, platform, *_ = row
+    steps = []
+    if run == "port stereo settings edit":
+        steps = [f'<on event="{event}" run="port stereo settings {direction}"/>'
+                 for direction in ("left", "right") for event in (direction, f"stick_{direction}")]
     lines = _widget(f"{base}/op_{key}", [("width", 512), ("height", 28), ("flags", "pass_unhandled_to_focused_child"),
                                          ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF"),
                                          ("platform", platform)],
-                    [f'<on event="a" run="{run}"/>', f'<on event="start" run="{run}"/>',
+                    [f'<on event="a" run="{run}"/>', f'<on event="start" run="{run}"/>', *steps,
                      '<on event="left_mouse" run="mouse emit accept event"/>',
                      f'<child{attributes([("widget", f"{base}/{key}_label")])}/>',
                      f'<child{attributes([("widget", f"{base}/{key}_value"), ("x", 320), ("y", 1)])}/>'])

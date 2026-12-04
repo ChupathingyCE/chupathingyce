@@ -84,6 +84,7 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "rasterizer/rasterizer_widgets.h"
 #include "rasterizer/rasterizer.h"
+#include "rasterizer/stereoscopy.h"
 #include "rasterizer/rasterizer_transparent_geometry.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "halo_perf_log.h" /* port: console.perf_log */
@@ -830,16 +831,24 @@ long _rasterizer_widget_submit_occlusion_test(
 			pixel_count = MAX(0, (x1 - x0) * (y1 - y0));
 			if (pixel_count > 0)
 			{
+				real offset_x = 0.0f, offset_y = 0.0f;
+
+#ifdef HALO_STEREOSCOPY
+				/* Keep the tested area centered on each eye's projected marker.
+				Flooring the corners can shift a two-pixel probe nearly an
+				entire pixel onto the geometry next to the light. */
+				if (halo_stereo_eye)
+				{
+					offset_x = PIN(projected_center.x - (x0 + x1) * 0.5f, 0.0f, 1.0f);
+					offset_y = PIN(projected_center.y - (y0 + y1) * 0.5f, 0.0f, 1.0f);
+				}
+#endif
 				HALO_PERF_COUNT(_halo_perf_visibility_tests, 1);
 				rd_query_begin(index);
-				corners[0][0] = (real)x0;
-				corners[0][1] = (real)y0;
-				corners[1][0] = (real)x1;
-				corners[1][1] = (real)y0;
-				corners[2][0] = (real)x1;
-				corners[2][1] = (real)y1;
-				corners[3][0] = (real)x0;
-				corners[3][1] = (real)y1;
+				corners[0][0] = corners[3][0] = (real)x0 + offset_x;
+				corners[1][0] = corners[2][0] = (real)x1 + offset_x;
+				corners[0][1] = corners[1][1] = (real)y0 + offset_y;
+				corners[2][1] = corners[3][1] = (real)y1 + offset_y;
 				corners[0][2] = corners[1][2] = corners[2][2] = corners[3][2] = projected_center.z;
 				corners[0][3] = corners[1][3] = corners[2][3] = corners[3][3] = 1.0f;
 				widget_draw(&layout, elements, 1, corners, sizeof(corners[0]), 4);

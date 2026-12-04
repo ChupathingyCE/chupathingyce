@@ -56,6 +56,7 @@ symbols in this file:
 #include "cseries/errors.h"
 #include "bitmaps/bitmap_group.h"
 #include "main/main.h" /* port: first_person_reticle_scale */
+#include "rasterizer/stereoscopy.h"
 #include "cache/texture_cache.h"
 #include "game/game.h"
 #include "game/game_globals.h"
@@ -991,6 +992,12 @@ static void crosshairs_draw(
 		&render.camera.viewport_bounds,
 		&render.camera.window_bounds);
 
+#ifdef HALO_STEREOSCOPY
+	short pixels = halo_stereo_aim_pixels();
+
+	render.camera.window_bounds.x0 += pixels;
+	render.camera.window_bounds.x1 += pixels;
+#endif
 	render.camera.window_bounds.y0 += aim_offset;
 	render.camera.window_bounds.y1 += aim_offset;
 	csmemset(

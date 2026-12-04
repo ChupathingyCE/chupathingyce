@@ -96,6 +96,7 @@ symbols in this file:
 #include "bitmaps/bitmap_group.h"
 #include "cseries/errors.h"
 #include "interface/hud_draw.h"
+#include "rasterizer/stereoscopy.h"
 #include "bitmaps/bitmaps_inlines.h"
 #include "main/main.h"
 #include "math/integer_math.h"
@@ -436,6 +437,16 @@ static void rasterizer_screen_effect_set_texture_transforms(
 			global_window_parameters.camera.viewport_bounds.y1) / 2 -
 			(global_window_parameters.camera.window_bounds.y1 +
 			global_window_parameters.camera.window_bounds.y0) / 2;
+
+#ifdef HALO_STEREOSCOPY
+		if (halo_stereo_eye && parameters->convolution_mask)
+		{
+			if (convolution_bitmap == parameters->convolution_mask)
+				constants[0][3] -= halo_stereo_aim_offset * convolution_scale.i * mask_aspect;
+			if (scanline_bitmap == parameters->convolution_mask)
+				constants[2][3] -= halo_stereo_aim_offset * scanline_scale.i;
+		}
+#endif
 
 		if (convolution_bitmap == &viewport_map)
 		{

@@ -83,6 +83,7 @@ symbols in this file:
 #include "interface/hud_unit.h"
 #include "interface/unit_hud_interface_definition.h"
 #include "render/render.h"
+#include "rasterizer/stereoscopy.h"
 #include "saved games/game_state.h"
 #include "tag_files/tag_groups.h"
 #include "units/unit_definitions.h"
@@ -950,6 +951,12 @@ void hud_render_unit_interface(
 				if (hud_definition->background.interface_bitmap.index != NONE)
 				{
 					short draw_flags = 0;
+#ifdef HALO_STEREOSCOPY
+					/* The Warthog driver's sight is a centered unit HUD background. */
+					short aim_pixels = hud_unit->object.type == _object_type_vehicle &&
+						hud_definition->absolute_placement.corner == _hud_anchor_center ?
+						halo_stereo_aim_pixels() : 0;
+#endif
 
 					SET_FLAG(
 						draw_flags,
@@ -959,12 +966,20 @@ void hud_render_unit_interface(
 						draw_flags,
 						_hud_draw_in_multiplayer_bit,
 						local_player_count() > 1);
+#ifdef HALO_STEREOSCOPY
+					render.camera.window_bounds.x0 += aim_pixels;
+					render.camera.window_bounds.x1 += aim_pixels;
+#endif
 					hud_draw_static_element(
 						local_player_index,
 						&hud_definition->absolute_placement,
 						&hud_definition->background,
 						draw_flags,
 						NONE);
+#ifdef HALO_STEREOSCOPY
+					render.camera.window_bounds.x0 -= aim_pixels;
+					render.camera.window_bounds.x1 -= aim_pixels;
+#endif
 				}
 
 				if (game_engine_has_shield(player_index) &&

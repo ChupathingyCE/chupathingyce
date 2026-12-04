@@ -315,6 +315,11 @@ static int bg_noted_backend = -1;
 #define BG_TARGET_BUCKETS 256
 /* views a frame may use (bgfx allows 4096); the last is the present's */
 #define BG_MAXIMUM_VIEWS 1023
+#ifdef HALO_STEREOSCOPY
+#define BG_CAPTURE_VIEWS 1
+#else
+#define BG_CAPTURE_VIEWS 0
+#endif
 /* display.glow's bloom textures (bg_glow): half the back buffer's size, then
 halved again for each (modern_lighting.c's BLOOM_LEVELS) */
 #define BG_GLOW_LEVELS 7
@@ -587,6 +592,9 @@ struct bg_target
 	BOOL readable;
 	/* its kind, for the pipelines' list (bg_target_kinds) */
 	unsigned char kind;
+#ifdef HALO_STEREOSCOPY
+	unsigned char eye;
+#endif
 	bgfx_texture_handle_t texture;
 	unsigned long last_rendered, written;
 };
@@ -623,6 +631,16 @@ static struct
 {
 	BOOL ready;
 	SDL_Window *window;
+#ifdef HALO_STEREOSCOPY
+	int stereo_mode;
+	unsigned long stereo_frame, stereo_attempt_frame, stereo_capture_frame;
+	struct bg_target *stereo_eyes[2];
+	int stereo_pointer[2][4];
+	bgfx_program_handle_t stereo_blit;
+	bgfx_uniform_handle_t stereo_rect[2];
+	bgfx_frame_buffer_handle_t stereo_capture_framebuffer;
+	struct bg_target stereo_capture;
+#endif
 	/* the depth buffers' format, the first of bg_depth_formats the renderer
 	draws into, and whether it has a stencil (bg_formats_choose) */
 	bgfx_texture_format_t depth_format;
@@ -779,6 +797,9 @@ static struct
 	bgfx_vertex_layout_t overlay_layout;
 	bgfx_texture_handle_t overlay_atlas, overlay_icons, overlay_picture, overlay_plasma, overlay_medals;
 	bgfx_uniform_handle_t overlay_uniforms[5], overlay_samplers[5];
+#ifdef HALO_STEREOSCOPY
+	bgfx_uniform_handle_t overlay_eye_transform;
+#endif
 	BOOL overlay_medals_ready;
 	int overlay_picture_serial, overlay_plasma_serial;
 	BOOL overlay_failed, overlay_uniforms_made;
@@ -3020,7 +3041,7 @@ static void bg_view_set(bgfx_frame_buffer_handle_t framebuffer, const unsigned s
 	if (bg.view_used && (new_view || framebuffer.idx != bg.view_framebuffer.idx ||
 		memcmp(rect, bg.view_rect, sizeof(bg.view_rect))))
 	{
-		if (bg.view + 2 < BG_MAXIMUM_VIEWS)
+		if (bg.view + 2 + BG_CAPTURE_VIEWS < BG_MAXIMUM_VIEWS)
 			bg.view++;
 		else
 			bg_log_once("more views than a frame has");
@@ -3140,6 +3161,9 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 	float scale[2] = { 1.0f, 1.0f };
 	BOOL depth, wide = FALSE, readable;
 	int samples = 0;
+#ifdef HALO_STEREOSCOPY
+	int eye = 0;
+#endif
 
 	if (!surface || !surface->Data)
 		return NULL;
@@ -3166,6 +3190,17 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 		scale[0] = (float)halo_shadow_map_scale();
 		scale[1] = scale[0];
 	}
+#ifdef HALO_STEREOSCOPY
+	/* The frame's screen outputs persist between the two scene passes.
+	   Other targets are reused in GPU submission order. */
+	if (scale[0] != 1.0f || scale[1] != 1.0f || samples > 1 ||
+		(width == (unsigned long)halo_screen_width() && height == SCREEN_HEIGHT) ||
+		(!depth && width == SECONDARY_TARGET_WIDTH && height == SECONDARY_TARGET_HEIGHT))
+	{
+		if (!surface_is_shadow_map(surface))
+			eye = halo_stereo_eye;
+	}
+#endif
 	readable = depth && samples > 1 && bg_depth_readable;
 	for (entry = *bg_target_bucket(surface->Data); entry; entry = entry->next)
 	{
@@ -3173,10 +3208,19 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 		no target: what would draw into it is left out) */
 		if (entry->data == surface->Data && entry->width == width && entry->height == height && entry->depth == depth &&
 			entry->scale[0] == scale[0] && entry->scale[1] == scale[1] && entry->samples == samples &&
-			entry->wide == wide && entry->readable == readable)
+			entry->wide == wide && entry->readable == readable
+#ifdef HALO_STEREOSCOPY
+			&& entry->eye == eye
+#endif
+			)
 			return BGFX_HANDLE_IS_VALID(entry->texture) ? entry : NULL;
 	}
 	entry = calloc(1, sizeof(*entry));
+	if (!entry)
+		return NULL;
+#ifdef HALO_STEREOSCOPY
+	entry->eye = (unsigned char)eye;
+#endif
 	entry->data = surface->Data;
 	entry->width = width;
 	entry->height = height;
@@ -3231,12 +3275,44 @@ static struct bg_target *bg_target_find(DWORD data)
 
 	for (entry = *bg_target_bucket(data); entry; entry = entry->next)
 	{
+#ifdef HALO_STEREOSCOPY
+		if (entry->eye != halo_stereo_eye && (entry->eye || entry->kind != _bg_target_plain))
+			continue;
+#endif
 		if (entry->data == data && !entry->depth && entry->last_rendered &&
 			(!best || entry->last_rendered > best->last_rendered))
 			best = entry;
 	}
 	return best;
 }
+
+#ifdef HALO_STEREOSCOPY
+static int bg_stereo_begin(int mode, int eyes)
+{
+	bg.stereo_mode = _stereoscopy_off;
+	bg.stereo_attempt_frame = device.frame;
+	if (mode == _stereoscopy_off)
+		return 0;
+	if (!BGFX_HANDLE_IS_VALID(bg.stereo_blit))
+	{
+		bg_log_once("stereoscopy needs a working presentation shader; using mono");
+		return 0;
+	}
+	halo_stereo_eye = 1;
+	bg.stereo_eyes[0] = bg_target_get(&device.back_buffer);
+	halo_stereo_eye = eyes;
+	bg.stereo_eyes[1] = eyes == 1 ? bg.stereo_eyes[0] : bg_target_get(&device.back_buffer);
+	halo_stereo_eye = 0;
+	if (!bg.stereo_eyes[0] || !bg.stereo_eyes[1])
+	{
+		bg_log_once("stereoscopy could not allocate both eye targets; using mono");
+		return 0;
+	}
+	bg.stereo_mode = mode;
+	bg.stereo_frame = device.frame;
+	return eyes;
+}
+#endif
 
 static bgfx_frame_buffer_handle_t bg_framebuffer_get(struct bg_target *color, struct bg_target *depth)
 {
@@ -3423,7 +3499,7 @@ static BOOL bg_composite_copy(bgfx_frame_buffer_handle_t framebuffer, unsigned l
 		return FALSE;
 	if (bg.view_used)
 	{
-		if (bg.view + 2 >= BG_MAXIMUM_VIEWS)
+		if (bg.view + 2 + BG_CAPTURE_VIEWS >= BG_MAXIMUM_VIEWS)
 		{
 			bg_log_once("more views than a frame has");
 			return FALSE;
@@ -6255,6 +6331,12 @@ static BOOL bg_visibility_end(DWORD index, unsigned long number)
 		return FALSE;
 	bg.test_active = FALSE;
 	index %= VISIBILITY_TEST_SLOTS;
+#ifdef HALO_STEREOSCOPY
+	/* A skipped flare draw leaves no query. Keep the eye's last result.
+	   The transparent geometry counter (last slot) still counts empty draws. */
+	if (halo_stereo_eye && !bg.test_count && index != VISIBILITY_TEST_SLOTS - 1)
+		return FALSE;
+#endif
 	count = bg.tests[index].pending_count;
 	if (count == BG_TESTS_PENDING)
 	{
@@ -6360,6 +6442,41 @@ static const char bg_blit_fragment_source[] =
 	"\t\tcolor = pq_encode(color, output_encoding);\n"
 	"\tfragment_color = vec4(color, 1.0);\n"
 	"}\n";
+
+#ifdef HALO_STEREOSCOPY
+static const char bg_stereo_vertex_source[] =
+	"layout(location = 0) in vec4 a_position;\n"
+	"layout(location = 1) in vec4 a_normal;\n"
+	"out vec4 xT0;\n"
+	"uniform vec4 stereo_left;\n"
+	"uniform vec4 stereo_right;\n"
+	"void main()\n"
+	"{\n"
+	"#if __VERSION__ >= 450\n"
+	"	int eye = gl_InstanceIndex;\n"
+	"#else\n"
+	"	int eye = gl_InstanceID;\n"
+	"#endif\n"
+	"	vec4 rect = eye == 0 ? stereo_left : stereo_right;\n"
+	"	vec2 center = vec2(2.0, -2.0) * (rect.xy + rect.zw * 0.5) + vec2(-1.0, 1.0);\n"
+	"	gl_Position = vec4(a_position.xy * rect.zw + center, 0.0, 1.0);\n"
+	"	xT0 = vec4(a_normal.xy, float(eye), 0.0);\n"
+	"}\n";
+
+static const char bg_stereo_fragment_source[] =
+	"in vec4 xT0;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex1;\n"
+	"uniform vec4 output_encoding;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	XGPU_PQ_ENCODE_GLSL
+	"void main()\n"
+	"{\n"
+	"	vec3 color = xT0.z < 0.5 ? texture(tex0, xT0.xy).rgb : texture(tex1, xT0.xy).rgb;\n"
+	"	if (output_encoding.x > 0.5) color = pq_encode(color, output_encoding);\n"
+	"	fragment_color = vec4(color, 1.0);\n"
+	"}\n";
+#endif
 
 /* display.hdr's tone mapping (xgpu_tone_map.h) over a window's 3D view: the
 pixel's own texel of the back buffer's copy, drawn back into the back
@@ -6885,7 +7002,7 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 		return;
 	if (bg.view_used)
 	{
-		if (bg.view + 4 >= BG_MAXIMUM_VIEWS)
+		if (bg.view + 4 + BG_CAPTURE_VIEWS >= BG_MAXIMUM_VIEWS)
 		{
 			bg_log_once("more views than a frame has");
 			return;
@@ -7136,7 +7253,7 @@ static void bg_glow(short x0, short y0, short x1, short y1)
 	}
 	/* (the copy's view, a pass's for each level down and up, the combine's;
 	and the view after them that the next draw takes) */
-	if (bg.view + 2 * BG_GLOW_LEVELS + 2 >= BG_MAXIMUM_VIEWS)
+	if (bg.view + 2 * BG_GLOW_LEVELS + 2 + BG_CAPTURE_VIEWS >= BG_MAXIMUM_VIEWS)
 	{
 		bg_log_once("more views than a frame has");
 		return;
@@ -7442,7 +7559,7 @@ static void bg_anti_alias(BOOL smaa, short x0, short y0, short x1, short y1)
 		return;
 	if (bg.view_used)
 		bg.view++;
-	if (bg.view + 5 >= BG_MAXIMUM_VIEWS)
+	if (bg.view + 5 + BG_CAPTURE_VIEWS >= BG_MAXIMUM_VIEWS)
 	{
 		bg_log_once("more views than a frame has");
 		return;
@@ -7530,6 +7647,135 @@ static bgfx_texture_handle_t bg_sdr_source(struct bg_target *back_buffer)
 	return bg.sdr_copy;
 }
 
+#ifdef HALO_STEREOSCOPY
+static void bg_stereo_pointer_rects(int eyes[2][4])
+{
+	memcpy(eyes, bg.stereo_pointer, sizeof(bg.stereo_pointer));
+}
+
+static BOOL bg_stereo_layout(struct stereo_layout *layout)
+{
+	long width, height;
+	const struct bg_target *eye = bg.stereo_eyes[0];
+
+	if (bg.stereo_mode == _stereoscopy_off || bg.stereo_frame != device.frame)
+		return FALSE;
+	if (!platform_screen_mode(&width, &height))
+	{
+		width = bg.window_width;
+		height = bg.window_height;
+	}
+	if (width < 2 || height < 2)
+		return FALSE;
+	stereo_target_eye_size(bg.stereo_mode, &width, &height);
+	stereo_layout_make(layout, bg.stereo_mode, (int)width, (int)height,
+		eye->width > 640 ? 16 : 4, eye->width > 640 ? 9 : 3);
+	return TRUE;
+}
+
+static void bg_stereo_compose(bgfx_view_id_t view, bgfx_frame_buffer_handle_t framebuffer,
+	const struct stereo_layout *layout, const int rect[4], BOOL capture)
+{
+	int eye;
+
+	bgfx_set_view_mode(view, BGFX_VIEW_MODE_SEQUENTIAL);
+	bgfx_set_view_frame_buffer(view, framebuffer);
+	bgfx_set_view_rect(view, (uint16_t)rect[0], (uint16_t)rect[1], (uint16_t)rect[2], (uint16_t)rect[3], 0.0f, 1.0f);
+	bgfx_set_view_clear(view, BGFX_CLEAR_COLOR, 0x000000ff, 1.0f, 0);
+	for (eye = 0; eye < 2; eye++)
+	{
+		const int *area = layout->eye[eye];
+		float parameters[4] = { (float)area[0] / layout->width, (float)area[1] / layout->height,
+			(float)area[2] / layout->width, (float)area[3] / layout->height };
+
+		bgfx_set_uniform(bg.stereo_rect[eye], parameters, 1);
+		bgfx_set_texture((uint8_t)eye, bg.samplers[eye], bg.stereo_eyes[eye]->texture,
+			BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+	}
+	if (capture)
+	{
+		float encoding[4];
+
+		xgpu_tone_map_encoding(encoding, _xgpu_hdr_output_sdr, 0.0f, &hdr.tone_mapping);
+		bgfx_set_uniform(bg.output_encoding, encoding, 1);
+	}
+	else
+		bg_output_encoding_set();
+	bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
+	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP, 0);
+	bgfx_set_instance_count(2);
+	bgfx_submit(view, bg.stereo_blit, 0, BGFX_DISCARD_ALL);
+}
+
+static struct bg_target *bg_stereo_capture_target(void)
+{
+	struct stereo_layout layout;
+	int area[4] = { 0, 0, 0, 0 };
+
+	if (!bg_stereo_layout(&layout))
+		return bg_target_get(&device.back_buffer);
+	if (bg.stereo_capture_frame == device.frame)
+		return &bg.stereo_capture;
+	if (layout.width > maximum_target_size || layout.height > maximum_target_size)
+	{
+		bg_log_once("stereoscopic capture exceeds the GPU's maximum texture size");
+		return NULL;
+	}
+	if (!BGFX_HANDLE_IS_VALID(bg.stereo_capture_framebuffer) ||
+		bg.stereo_capture.pixel_width != (unsigned long)layout.width ||
+		bg.stereo_capture.pixel_height != (unsigned long)layout.height)
+	{
+		if (BGFX_HANDLE_IS_VALID(bg.stereo_capture_framebuffer))
+			bgfx_destroy_frame_buffer(bg.stereo_capture_framebuffer);
+		if (BGFX_HANDLE_IS_VALID(bg.stereo_capture.texture))
+			bgfx_destroy_texture(bg.stereo_capture.texture);
+		bg.stereo_capture_framebuffer = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+		bg.stereo_capture.pixel_width = (unsigned long)layout.width;
+		bg.stereo_capture.pixel_height = (unsigned long)layout.height;
+		bg.stereo_capture.texture = bgfx_create_texture_2d((uint16_t)layout.width, (uint16_t)layout.height, false, 1,
+			BGFX_TEXTURE_FORMAT_BGRA8, BGFX_TEXTURE_RT, NULL, 0);
+		if (BGFX_HANDLE_IS_VALID(bg.stereo_capture.texture))
+			bg.stereo_capture_framebuffer = bgfx_create_frame_buffer_from_handles(1, &bg.stereo_capture.texture, false);
+	}
+	if (!BGFX_HANDLE_IS_VALID(bg.stereo_capture_framebuffer))
+		return NULL;
+	area[2] = layout.width;
+	area[3] = layout.height;
+	bg_stereo_compose(bg.present_view - 2, bg.stereo_capture_framebuffer, &layout, area, TRUE);
+	bg.stereo_capture_frame = device.frame;
+	return &bg.stereo_capture;
+}
+
+static BOOL bg_stereo_present(bgfx_view_id_t view, int letterbox[4])
+{
+	struct stereo_layout layout;
+	int eye, coordinate;
+	int window[4] = { 0, 0, bg.window_width, bg.window_height };
+
+	memset(bg.stereo_pointer, 0, sizeof(bg.stereo_pointer));
+	if (!bg_stereo_layout(&layout))
+		return FALSE;
+	stereo_fit(bg.window_width, bg.window_height, layout.width, layout.height, letterbox);
+	for (eye = 0; eye < 2; eye++)
+	{
+		for (coordinate = 0; coordinate < 4; coordinate++)
+		{
+			int axis = coordinate & 1;
+			int extent = axis ? layout.height : layout.width;
+			int value = (int)((long long)layout.eye[eye][coordinate] * letterbox[axis + 2] / extent);
+
+			bg.stereo_pointer[eye][coordinate] = coordinate < 2 ? value + letterbox[axis] : value;
+		}
+		/* Use these same rectangles for presentation and pointer mapping. */
+		memcpy(layout.eye[eye], bg.stereo_pointer[eye], sizeof(layout.eye[eye]));
+	}
+	layout.width = bg.window_width;
+	layout.height = bg.window_height;
+	bg_stereo_compose(view, (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE, &layout, window, FALSE);
+	return TRUE;
+}
+#endif
+
 /* the back buffer into the window, letterboxed to its shape: the rectangle
 it fills */
 static void bg_blit(unsigned short view, int letterbox[4])
@@ -7608,7 +7854,13 @@ static const char bg_overlay_vertex_source[] =
 	"layout(location = 1) in vec4 a_normal;\n"
 	"layout(location = 3) in vec2 a_bitangent;\n"
 	"layout(location = 4) in vec4 a_color0;\n"
+#ifdef HALO_STEREOSCOPY
+	"uniform vec4 scale_v4;\n"
+	"uniform vec4 overlay_eye_transform;\n"
+	"out vec4 xT3;\n"
+#else
 	"uniform vec2 scale;\n"
+#endif
 	"out vec4 xT0;\n"
 	"out vec4 xT1;\n"
 	"out vec4 xT2;\n"
@@ -7619,13 +7871,27 @@ static const char bg_overlay_vertex_source[] =
 	"\txT1 = a_normal;\n"
 	"\txT2 = vec4(a_bitangent, 0.0, 0.0);\n"
 	"\txD0 = a_color0;\n"
+#ifdef HALO_STEREOSCOPY
+	"#if __VERSION__ >= 450\n"
+	"	float eye = float(gl_InstanceIndex);\n"
+	"#else\n"
+	"	float eye = float(gl_InstanceID);\n"
+	"#endif\n"
+	"	xT3 = vec4(scale_v4.zw * eye, overlay_eye_transform.xy);\n"
+	"	vec2 position = vec2(a_position.x * xT3.z + xT3.w, a_position.y) + xT3.xy;\n"
+	"	gl_Position = vec4(position * scale_v4.xy - vec2(1.0, -1.0), 0.0, 1.0);\n"
+#else
 	"\tgl_Position = vec4(a_position * scale - vec2(1.0, -1.0), 0.0, 1.0);\n"
+#endif
 	"}\n";
 
 static const char bg_overlay_fragment_source[] =
 	"in vec4 xT0;\n"
 	"in vec4 xT1;\n"
 	"in vec4 xT2;\n"
+#ifdef HALO_STEREOSCOPY
+	"in vec4 xT3;\n"
+#endif
 	"in vec4 xD0;\n"
 	"uniform sampler2D atlas;\n"
 	"uniform sampler2DArray icons;\n"
@@ -7646,6 +7912,10 @@ static const char bg_overlay_fragment_source[] =
 	"{\n"
 	"\tfloat alpha;\n"
 	"\tvec2 p = gl_FragCoord.xy;\n"
+#ifdef HALO_STEREOSCOPY
+	"	p -= xT3.xy;\n"
+	"	p.x = (p.x - xT3.w) / xT3.z;\n"
+#endif
 	"\tfor (int i = 0; i < 4; i++)\n"
 	"\t\tif (p.x >= cutouts[i].x && p.y >= cutouts[i].y && p.x < cutouts[i].z && p.y < cutouts[i].w)\n"
 	"\t\t\tdiscard;\n"
@@ -7760,6 +8030,9 @@ static BOOL bg_overlay_prepare(int atlas_size, const unsigned char *icons, int i
 		bg.overlay_uniforms[2] = bgfx_create_uniform("plasma_shift", BGFX_UNIFORM_TYPE_VEC4, 1);
 		bg.overlay_uniforms[3] = bgfx_create_uniform("plasma_thread", BGFX_UNIFORM_TYPE_VEC4, 1);
 		bg.overlay_uniforms[4] = bgfx_create_uniform("cellwall_parameters", BGFX_UNIFORM_TYPE_VEC4, 3);
+#ifdef HALO_STEREOSCOPY
+		bg.overlay_eye_transform = bgfx_create_uniform("overlay_eye_transform", BGFX_UNIFORM_TYPE_VEC4, 1);
+#endif
 		for (index = 0; index < 5; index++)
 			bg.overlay_samplers[index] = bgfx_create_uniform(samplers[index], BGFX_UNIFORM_TYPE_SAMPLER, 1);
 		bg.overlay_uniforms_made = TRUE;
@@ -7854,6 +8127,9 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 {
 	bgfx_transient_vertex_buffer_t buffer;
 	float scale[4];
+#ifdef HALO_STEREOSCOPY
+	float eye_transform[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+#endif
 
 	/* (the rows ui_overlay.c wrote this frame, kept until they go up: it
 	forgets them once this returns, drawn or not, and a glyph never sent
@@ -7946,6 +8222,23 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 	scale[0] = 2.0f / (float)window_width;
 	scale[1] = -2.0f / (float)window_height;
 	scale[2] = scale[3] = 0.0f;
+#ifdef HALO_STEREOSCOPY
+	if (bg.stereo_pointer[0][2] > 0 && bg.stereo_pointer[0][3] > 0 && bg.stereo_frame == device.frame)
+	{
+		const int *left = bg.stereo_pointer[0];
+		const struct bg_target *picture = bg.stereo_eyes[0];
+		float center = (float)left[0] + (float)left[2] * 0.5f;
+
+		/* The overlay lays out its 480 lines with square pixels. Map its X
+		   coordinates about the eye center to the scene's packed scale. */
+		eye_transform[0] = ((float)left[2] * picture->height) / ((float)left[3] * picture->width);
+		eye_transform[1] = center * (1.0f - eye_transform[0]);
+		scale[2] = (float)(bg.stereo_pointer[1][0] - left[0]);
+		scale[3] = (float)(bg.stereo_pointer[1][1] - left[1]);
+		bgfx_set_instance_count(2);
+	}
+	bgfx_set_uniform(bg.overlay_eye_transform, eye_transform, 1);
+#endif
 	bgfx_set_uniform(bg.overlay_uniforms[0], scale, 1);
 	bgfx_set_uniform(bg.overlay_uniforms[1], cutouts, 4);
 	bgfx_set_uniform(bg.overlay_uniforms[2], plasma_shift, 1);
@@ -8737,25 +9030,49 @@ static void bg_shot_taken(uint32_t width, uint32_t height, uint32_t pitch, bgfx_
 read, 2 lent) */
 static void bg_clip_start(void)
 {
-	struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
-	long width, height;
+	struct bg_target *back_buffer = NULL;
+	long width, height, source_width, source_height;
 	double time;
 	int index;
+#ifdef HALO_STEREOSCOPY
+	struct stereo_layout layout;
+	BOOL stereo = bg_stereo_layout(&layout);
+#endif
 
 	for (index = 0; index < 3; index++)
 	{
 		if (bg.clip[index].state == 2 && __atomic_load_n(&bg.clip[index].released, __ATOMIC_ACQUIRE))
 			bg.clip[index].state = 0;
 	}
-	if (!back_buffer || !capture_clip_frame_due((long)back_buffer->pixel_width, (long)back_buffer->pixel_height,
-		&width, &height, &time))
+#ifdef HALO_STEREOSCOPY
+	if (stereo)
 	{
-		return;
+		source_width = layout.width;
+		source_height = layout.height;
 	}
+	else
+#endif
+	{
+		back_buffer = bg_target_get(&device.back_buffer);
+		if (!back_buffer)
+			return;
+		source_width = (long)back_buffer->pixel_width;
+		source_height = (long)back_buffer->pixel_height;
+	}
+	if (!capture_clip_frame_due(source_width, source_height, &width, &height, &time))
+		return;
 	for (index = 0; index < 3 && bg.clip[index].state; index++)
 		;
 	if (index == 3)
 		return;
+#ifdef HALO_STEREOSCOPY
+	if (stereo)
+	{
+		back_buffer = bg_stereo_capture_target();
+		if (!back_buffer)
+			return;
+	}
+#endif
 	if (!BGFX_HANDLE_IS_VALID(bg.clip[index].texture) || bg.clip[index].width != back_buffer->pixel_width ||
 		bg.clip[index].height != back_buffer->pixel_height)
 	{
@@ -9062,13 +9379,42 @@ static void bg_present(void)
 	bg_warm();
 	/* (the view before the present's is the SDR copy's: bg_sdr_source) */
 	bg.present_view = (unsigned short)(bg.view + 2);
+#ifdef HALO_STEREOSCOPY
+	if (bg.stereo_attempt_frame != device.frame && BGFX_HANDLE_IS_VALID(bg.stereo_blit))
+	{
+		bg.stereo_mode = stereo_mode();
+		if (bg.stereo_mode != _stereoscopy_off)
+		{
+			struct bg_target *mono = bg_target_get(&device.back_buffer);
+
+			if (mono)
+			{
+				bg.stereo_eyes[0] = bg.stereo_eyes[1] = mono;
+				bg.stereo_frame = device.frame;
+			}
+			else
+				bg.stereo_mode = _stereoscopy_off;
+		}
+	}
+	if (bg.stereo_mode != _stereoscopy_off && bg.stereo_frame == device.frame)
+		bg.present_view++;
+#endif
 	if ((window = bg_window_due()) != FALSE)
 	{
-		bg_blit(bg.present_view, letterbox);
+#ifdef HALO_STEREOSCOPY
+		if (!bg_stereo_present(bg.present_view, letterbox))
+#endif
+			bg_blit(bg.present_view, letterbox);
 #ifdef HALO_GAME_BROWSER
 		/* the overlay's screens, over the picture at the window's resolution
 		(ui_overlay.c; its y from the window's bottom, as OpenGL's) */
-		ui_overlay_present(letterbox[0], bg.window_height - (letterbox[1] + letterbox[3]), letterbox[2], letterbox[3],
+		const int *overlay = letterbox;
+
+#ifdef HALO_STEREOSCOPY
+		if (bg.stereo_pointer[0][2] > 0 && bg.stereo_pointer[0][3] > 0)
+			overlay = bg.stereo_pointer[0];
+#endif
+		ui_overlay_present(overlay[0], bg.window_height - (overlay[1] + overlay[3]), overlay[2], overlay[3],
 			bg.window_width, bg.window_height);
 #endif
 	}
@@ -9088,9 +9434,15 @@ static void bg_present(void)
 		/* the game's frame, as the OpenGL path's (frameNNNNN.bmp: copied from
 		the back buffer and read back once the GPU has it), or with
 		debug.screenshot_window the window as shown (windowNNNNN.bmp) */
-		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+		BOOL window_shot = config_boolean("debug.screenshot_window") || bg.capture_pending;
+		struct bg_target *back_buffer = window_shot ? NULL :
+#ifdef HALO_STEREOSCOPY
+			bg_stereo_capture_target();
+#else
+			bg_target_get(&device.back_buffer);
+#endif
 
-		if (config_boolean("debug.screenshot_window") || !back_buffer || bg.capture_pending)
+		if (!back_buffer)
 		{
 			snprintf(path, sizeof(path), "%s/window%05lu.bmp", config_string("debug.screenshot_directory"), device.frame);
 			bgfx_request_screen_shot((bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE, path);
@@ -9108,11 +9460,16 @@ static void bg_present(void)
 	window's; the ask waits for one that does) */
 	if (window && letterbox[2] > 0 && letterbox[3] > 0 && !bg.shot_pending && capture_screenshot_take())
 	{
-		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
-
 		/* (an HDR10 window cannot be read as 8 bits: the shot is the game's
 		frame, read back as the debug captures are, without the overlay) */
-		if (bg.swap_hdr10 && back_buffer && !bg.capture_pending && bg_capture_frame(back_buffer))
+		struct bg_target *back_buffer = bg.swap_hdr10 && !bg.capture_pending ?
+#ifdef HALO_STEREOSCOPY
+			bg_stereo_capture_target() : NULL;
+#else
+			bg_target_get(&device.back_buffer) : NULL;
+#endif
+
+		if (back_buffer && bg_capture_frame(back_buffer))
 		{
 			bg.capture_for_shot = TRUE;
 			bg.shot_pending = TRUE;
@@ -9874,6 +10231,12 @@ static BOOL bg_initialize(void)
 	bg.window = platform_sdl_window();
 	bg.view = 0;
 	bg.blit = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
+#ifdef HALO_STEREOSCOPY
+	bg.stereo_blit = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
+	bg.stereo_attempt_frame = bg.stereo_capture_frame = ~0UL;
+	bg.stereo_capture_framebuffer = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+	bg.stereo_capture.texture = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+#endif
 	bg.tone_map = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	bg.tone_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	bg.glow = (bgfx_uniform_handle_t)BGFX_INVALID_HANDLE;
@@ -10153,6 +10516,16 @@ static BOOL bg_initialize(void)
 		fragment = bg_shader_get(bg_blit_fragment_source, TRUE, 0, "blit pixel", TRUE);
 		if (!vertex->failed && !fragment->failed)
 			bg.blit = bgfx_create_program(vertex->shader, fragment->shader, false);
+#ifdef HALO_STEREOSCOPY
+		struct bg_shader *stereo_vertex;
+
+		bg.stereo_rect[0] = bgfx_create_uniform("stereo_left", BGFX_UNIFORM_TYPE_VEC4, 1);
+		bg.stereo_rect[1] = bgfx_create_uniform("stereo_right", BGFX_UNIFORM_TYPE_VEC4, 1);
+		stereo_vertex = bg_shader_get(bg_stereo_vertex_source, FALSE, 0, "stereo presentation vertex", TRUE);
+		fragment = bg_shader_get(bg_stereo_fragment_source, TRUE, 0, "stereo presentation pixel", TRUE);
+		if (!stereo_vertex->failed && !fragment->failed)
+			bg.stereo_blit = bgfx_create_program(stereo_vertex->shader, fragment->shader, false);
+#endif
 		fragment = bg_shader_get(bg_tone_map_fragment_source, TRUE, 0, "HDR tone mapping pixel", TRUE);
 		if (!vertex->failed && !fragment->failed)
 			bg.tone_map = bgfx_create_program(vertex->shader, fragment->shader, false);

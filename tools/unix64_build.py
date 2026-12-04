@@ -240,7 +240,7 @@ def generate_unix64_build(n: Writer, sln: Any) -> None:
                          + ui_fonts_build(n, name, build_dir / "generated" / "ui_fonts.c", sln))
     lp64_host = Lp64Host(
         name=name,
-        target_flags=[target, march_flag(sln)],
+        target_flags=[target, march_flag(sln), "-DHALO_STEREOSCOPY"],
         # (the game's units: the C library's restriction, and port/unix's prefix, ahead of halo_linux_prefix.h)
         game_flags=lp64_game_flags([*host.c_library_flags, "-include", str(UNIX_PREFIX)]),
         # (the platform units')

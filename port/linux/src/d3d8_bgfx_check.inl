@@ -306,6 +306,10 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 
 	bg_check_shader(bg_blit_vertex_source, FALSE, 0, "blit_vertex");
 	bg_check_shader(bg_blit_fragment_source, TRUE, 0, "blit_pixel");
+#ifdef HALO_STEREOSCOPY
+	bg_check_shader(bg_stereo_vertex_source, FALSE, 0, "stereo_vertex");
+	bg_check_shader(bg_stereo_fragment_source, TRUE, 0, "stereo_pixel");
+#endif
 	bg_check_shader(bg_tone_map_fragment_source, TRUE, 0, "tone_map_pixel");
 	bg_check_shader(bg_glow_bright_fragment_source, TRUE, 0, "glow_bright_pixel");
 	bg_check_shader(bg_glow_down_fragment_source, TRUE, 0, "glow_down_pixel");

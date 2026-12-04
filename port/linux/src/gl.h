@@ -240,6 +240,7 @@ context has the extension, never required (gl_functions.c). On ES 3.0 and
 	X(glVertexAttrib4fv) \
 	X(glVertexAttribI4ui) \
 	X(glDrawArrays) \
+	X(glDrawArraysInstanced) \
 	X(glDrawElements) \
 	X(glDrawElementsBaseVertex) \
 	X(glCreateShader) \
@@ -484,6 +485,7 @@ pointers, sees the declarations without these aliases */
 #define glVertexAttrib4fv halo_glVertexAttrib4fv
 #define glVertexAttribI4ui halo_glVertexAttribI4ui
 #define glDrawArrays halo_glDrawArrays
+#define glDrawArraysInstanced halo_glDrawArraysInstanced
 #define glDrawElements halo_glDrawElements
 #define glDrawElementsBaseVertex halo_glDrawElementsBaseVertex
 #define glCreateShader halo_glCreateShader
