@@ -1635,6 +1635,10 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"In games you host, tell each OpenCE player once, in their chat, that\n"
 		"this is a Chupathingy game. Chupathingy players never see it." },
+	{ "network.opensauce_coop", _config_boolean, "false", "HALO_NET_OPENSAUCE_COOP", _environment_value,
+		_platform_desktop,
+		"Let OpenSauce campaign maps (SPV3's missions) be hosted for co-op.\n"
+		"Not everything they need is kept in step between the players yet." },
 	{ "network.keep_parties_together", _config_boolean, "true", "HALO_NET_KEEP_PARTIES_TOGETHER", _environment_value,
 		_platform_all,
 		"In team games you host, put a party's players on one team when the\n"
