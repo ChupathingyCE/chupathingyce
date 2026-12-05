@@ -801,6 +801,8 @@ struct vertex_shader_object
 	world the lit form that hands on the world position for OpenSauce's
 	shader extensions too */
 	void *bg_shader[16];
+	unsigned short bg_inputs_used;
+	BOOL bg_inputs_used_known;
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions

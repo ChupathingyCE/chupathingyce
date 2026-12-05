@@ -554,7 +554,7 @@ void WINAPI D3DSurface_LockRect(D3DSurface *surface, D3DLOCKED_RECT *locked, CON
 writes its moving geometry into, again each frame, as rings): their storage,
 so that a renderer streams their draws for the frame rather than keeping
 each on the GPU (d3d8_dynamic_vertex_data; game issue #2322) */
-#define DYNAMIC_VERTEX_BUFFERS 16
+#define DYNAMIC_VERTEX_BUFFERS 64
 
 static struct
 {
@@ -600,11 +600,61 @@ static void dynamic_vertex_buffer_note(const D3DVertexBuffer *buffer, unsigned l
 	}
 }
 
+#ifdef HALO_XBOX_UWP
+#define UWP_TRACKED_VERTEX_BUFFERS 256
+static struct
+{
+	const D3DVertexBuffer *buffer;
+	unsigned long length;
+} uwp_tracked_vbs[UWP_TRACKED_VERTEX_BUFFERS];
+
+static void uwp_tracked_vb_note(const D3DVertexBuffer *buffer, unsigned long length)
+{
+	int index;
+
+	for (index = 0; index < UWP_TRACKED_VERTEX_BUFFERS; index++)
+	{
+		if (!uwp_tracked_vbs[index].buffer)
+		{
+			uwp_tracked_vbs[index].buffer = buffer;
+			uwp_tracked_vbs[index].length = length;
+			return;
+		}
+	}
+}
+
+static unsigned long uwp_tracked_vb_length(const D3DVertexBuffer *buffer)
+{
+	int index;
+
+	for (index = 0; index < UWP_TRACKED_VERTEX_BUFFERS; index++)
+	{
+		if (uwp_tracked_vbs[index].buffer == buffer)
+			return uwp_tracked_vbs[index].length;
+	}
+	return 0;
+}
+
+static void uwp_tracked_vb_forget(const D3DVertexBuffer *buffer)
+{
+	int index;
+
+	for (index = 0; index < UWP_TRACKED_VERTEX_BUFFERS; index++)
+	{
+		if (uwp_tracked_vbs[index].buffer == buffer)
+			memset(&uwp_tracked_vbs[index], 0, sizeof(uwp_tracked_vbs[index]));
+	}
+}
+#endif
+
 /* (D3DResource_Release) */
 static void dynamic_vertex_buffer_forget(const D3DVertexBuffer *buffer)
 {
 	int index;
 
+#ifdef HALO_XBOX_UWP
+	uwp_tracked_vb_forget(buffer);
+#endif
 	for (index = 0; index < DYNAMIC_VERTEX_BUFFERS; index++)
 	{
 		if (dynamic_vertex_buffers[index].buffer == buffer)
@@ -637,6 +687,9 @@ HRESULT WINAPI D3DDevice_CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf,
 	}
 	buffer->Common = D3DCOMMON_TYPE_VERTEXBUFFER | D3DCOMMON_D3DCREATED | 1;
 	buffer->Data = PLATFORM_VIRTUAL_TO_PHYSICAL(memory);
+#ifdef HALO_XBOX_UWP
+	uwp_tracked_vb_note(buffer, length);
+#endif
 	if (usage & D3DUSAGE_DYNAMIC)
 		dynamic_vertex_buffer_note(buffer, length);
 	*result = buffer;
@@ -667,6 +720,31 @@ void WINAPI D3DVertexBuffer_Lock(D3DVertexBuffer *buffer, UINT offset, UINT size
 	(void)flags;
 #endif
 	*data = buffer->Data ? (BYTE *)resource_data(buffer->Data) + offset : NULL;
+#ifdef HALO_XBOX_UWP
+	if (*data && !(flags & D3DLOCK_READONLY) && (buffer->Common & D3DCOMMON_D3DCREATED) &&
+		!d3d8_dynamic_vertex_data(buffer->Data))
+	{
+		static const D3DVertexBuffer *last_locked;
+		static int lock_streak;
+		if (last_locked == buffer)
+		{
+			if (++lock_streak >= 3)
+			{
+				unsigned long len = uwp_tracked_vb_length(buffer);
+				if (!len && size)
+					len = offset + size;
+				if (len)
+					dynamic_vertex_buffer_note(buffer, len);
+				lock_streak = 0;
+			}
+		}
+		else
+		{
+			last_locked = buffer;
+			lock_streak = 1;
+		}
+	}
+#endif
 #ifdef HALO_CONSOLE_NO_WRITE_WATCH
 	/* as lock_level: the vertex mirror (d3d8_gl.c) cannot see the write
 	coming, so the lock says it (the detail objects - grass - rebuild their
