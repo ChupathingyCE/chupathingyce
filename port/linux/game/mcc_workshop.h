@@ -3,6 +3,10 @@
 #ifndef MCC_WORKSHOP_H
 #define MCC_WORKSHOP_H
 
+#ifndef HALO_MCC
+#include "../include/halo_port_features.h"
+#endif
+
 #include <stddef.h> /* wchar_t */
 
 #define MCC_WORKSHOP_ID_SIZE 24
@@ -64,4 +68,21 @@ int mcc_workshop_host_item(char const name[128], struct mcc_workshop_item *item)
 /* The joiner's text; title is the host's, or the level's readable name. */
 void mcc_workshop_refusal_text(enum mcc_workshop_refusal kind, struct mcc_workshop_item const *item,
     char const *level, char *text, unsigned size);
+
+#if defined(HALO_MCC) && !HALO_MCC
+/* no MCC maps in this build (HALO_MCC, halo_port_features.h): the hooks
+the shared code calls do nothing, their arguments unevaluated */
+#define mcc_workshop_parse_sidecar(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
+#define mcc_workshop_package_folder(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
+#define mcc_workshop_local_item(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
+#define mcc_workshop_title_from_level(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), (void)0)
+#define mcc_workshop_wire_pack(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), (void)0)
+#define mcc_workshop_wire_unpack(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
+#define mcc_workshop_listing(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
+#define mcc_workshop_map_title(a0, a1, a2, a3, a4) \
+    ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), 0)
+#define mcc_workshop_host_item(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
+#define mcc_workshop_refusal_text(a0, a1, a2, a3, a4) \
+    ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), (void)0)
+#endif
 #endif

@@ -113,7 +113,11 @@ static void load_certificates(void)
 		certificates_loaded = 1;
 		return;
 	}
-#ifdef _WIN32
+#if defined(HALO_XBOX_UWP)
+	/* Xbox UWP AppContainer cannot call CertOpenSystemStoreW (crypt32);
+	   certificates can still be supplied via SSL_CERT_FILE above. */
+	(void)index;
+#elif defined(_WIN32)
 	/* Windows' certificate authorities: its store's (a certificate it
 	cannot read skipped) */
 	{
@@ -1166,6 +1170,26 @@ int posix_browser_private_key(const char *path, unsigned char *key, int size)
 	for (attempt = 0; attempt < 3; attempt++)
 	{
 		DWORD done = 0;
+#ifdef HALO_XBOX_UWP
+		CREATEFILE2_EXTENDED_PARAMETERS read_params = { sizeof(read_params), FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OPEN_REPARSE_POINT, 0, NULL, NULL };
+		HANDLE file = CreateFile2(wide, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, &read_params);
+		int ok;
+
+		if (file != INVALID_HANDLE_VALUE)
+		{
+			FILE_BASIC_INFO basic_info;
+
+			ok = GetFileInformationByHandleEx(file, FileBasicInfo, &basic_info, sizeof(basic_info)) &&
+				!(basic_info.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) &&
+				ReadFile(file, key, (DWORD)size, &done, NULL) && done == (DWORD)size;
+			CloseHandle(file);
+			return ok;
+		}
+		if (GetLastError() != ERROR_FILE_NOT_FOUND)
+			return 0;
+		CREATEFILE2_EXTENDED_PARAMETERS write_params = { sizeof(write_params), FILE_ATTRIBUTE_NORMAL, 0, 0, NULL, NULL };
+		file = CreateFile2(wide, GENERIC_WRITE, 0, CREATE_NEW, &write_params);
+#else
 		HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
 			FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
 		int ok;
@@ -1183,6 +1207,7 @@ int posix_browser_private_key(const char *path, unsigned char *key, int size)
 		if (GetLastError() != ERROR_FILE_NOT_FOUND)
 			return 0;
 		file = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+#endif
 		/* (another copy of the game made it first: read that one) */
 		if (file == INVALID_HANDLE_VALUE)
 			continue;
@@ -1222,7 +1247,14 @@ int posix_browser_replace_key(const char *path, const unsigned char *key, int si
 	if (!wide_path(path, wide, 1024) || !wide_path(temporary, wide_temporary, 1100))
 		return 0;
 	DeleteFileW(wide_temporary);
+#ifdef HALO_XBOX_UWP
+	{
+		CREATEFILE2_EXTENDED_PARAMETERS params = { sizeof(params), FILE_ATTRIBUTE_NORMAL, 0, 0, NULL, NULL };
+		file = CreateFile2(wide_temporary, GENERIC_WRITE, 0, CREATE_NEW, &params);
+	}
+#else
 	file = CreateFileW(wide_temporary, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+#endif
 	if (file == INVALID_HANDLE_VALUE)
 		return 0;
 	ok = WriteFile(file, key, (DWORD)size, &done, NULL) && done == (DWORD)size && FlushFileBuffers(file);

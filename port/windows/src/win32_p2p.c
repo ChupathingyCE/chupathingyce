@@ -1,3 +1,64 @@
+#ifdef HALO_XBOX_UWP
+#include <windows.h>
+#include <bcrypt.h>
+#include <stdio.h>
+#include <string.h>
+#include "posix.h"
+
+int uwp_xb1_get_local_root(char *buffer, size_t size);
+
+int posix_command_line_argument(int index, char *buffer, posix_ulong size)
+{
+	if (index != 0 || !buffer || !size)
+		return 0;
+	snprintf(buffer, (size_t)size, "chupathingyce_xb1");
+	return 1;
+}
+
+int posix_shift_key_held(void) { return 0; }
+posix_ulong posix_process_id(void) { return (posix_ulong)GetCurrentProcessId(); }
+int posix_register_url_scheme(const char *scheme, const char *description) { (void)scheme; (void)description; return 0; }
+int posix_register_discord_launch(const char *application) { (void)application; return 0; }
+int posix_hardware_id_source(char *text, int size) { (void)text; (void)size; return 0; }
+int posix_discord_connect(void) { return -1; }
+int posix_discord_write(int handle, const void *buffer, int length) { (void)handle; (void)buffer; (void)length; return -1; }
+int posix_discord_read(int handle, void *buffer, int length) { (void)handle; (void)buffer; (void)length; return -1; }
+void posix_discord_close(int handle) { (void)handle; }
+
+int posix_user_secret(unsigned char *secret, int size)
+{
+	char root[512], path[640];
+	wchar_t wide[640];
+	HANDLE file;
+	DWORD done = 0;
+	CREATEFILE2_EXTENDED_PARAMETERS params = { sizeof(params), FILE_ATTRIBUTE_NORMAL, 0, 0, NULL, NULL };
+
+	if (!secret || size <= 0)
+		return 0;
+	if (!uwp_xb1_get_local_root(root, sizeof(root)))
+		return BCRYPT_SUCCESS(BCryptGenRandom(NULL, secret, (ULONG)size, BCRYPT_USE_SYSTEM_PREFERRED_RNG)) ? 1 : 0;
+	snprintf(path, sizeof(path), "%s\\halo-ce-universal.key", root);
+	if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 640))
+		return 0;
+	file = CreateFile2(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, &params);
+	if (file != INVALID_HANDLE_VALUE)
+	{
+		BOOL ok = ReadFile(file, secret, (DWORD)size, &done, NULL) && done == (DWORD)size;
+		CloseHandle(file);
+		if (ok)
+			return 1;
+	}
+	if (!BCRYPT_SUCCESS(BCryptGenRandom(NULL, secret, (ULONG)size, BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
+		return 0;
+	file = CreateFile2(wide, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, &params);
+	if (file != INVALID_HANDLE_VALUE)
+	{
+		WriteFile(file, secret, (DWORD)size, &done, NULL);
+		CloseHandle(file);
+	}
+	return 1;
+}
+#else
 /*
 WIN32_P2P.C
 
@@ -373,3 +434,5 @@ void posix_discord_close(int handle)
 		discord_pipes[handle] = NULL;
 	}
 }
+
+#endif

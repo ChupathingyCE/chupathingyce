@@ -19,6 +19,10 @@ handle SDL gives its window, as a pointer: sdl_platform.c sees no Windows
 headers) */
 void win32_window_borderless_styles(void *window_handle)
 {
+#ifdef HALO_XBOX_UWP
+	(void)window_handle;
+	return;
+#else
 	HWND window = (HWND)window_handle;
 	LONG_PTR style;
 	LONG_PTR without_popup;
@@ -34,4 +38,5 @@ void win32_window_borderless_styles(void *window_handle)
 		SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0,
 			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
 	}
+#endif
 }

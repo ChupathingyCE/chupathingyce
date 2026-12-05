@@ -114,8 +114,13 @@ unsigned long xbox_memory_free(void);
 void xbox_memory_log_point(const char *where);
 #endif
 
+#ifdef HALO_XBOX_UWP
+int halo_uwp_main(
+	void)
+#else
 int main(
 	void)
+#endif
 {
 #ifdef HALO_XBOX_CONSOLE
 	boolean preinitialized;

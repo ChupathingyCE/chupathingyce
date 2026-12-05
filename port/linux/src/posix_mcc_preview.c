@@ -38,6 +38,10 @@ static int component(const char *part)
 
 int posix_mcc_preview_read(const char *root, const char *relative, void *buffer, posix_ulong capacity)
 {
+#ifdef HALO_XBOX_UWP
+    (void)root; (void)relative; (void)buffer; (void)capacity;
+    return 0;
+#else
     char part[128]; const char *cursor = relative;
     int result = 0;
 #ifdef _WIN32
@@ -131,4 +135,5 @@ done:
     if (directory >= 0) close(directory);
 #endif
     return result;
+#endif
 }
