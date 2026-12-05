@@ -631,7 +631,10 @@ static int file_whole(const char *path, const struct sc_file *file)
 /* whether path is a link (or, on Windows, a reparse point): never written through */
 static int is_link(const char *path)
 {
-#ifdef _WIN32
+#ifdef HALO_XBOX_UWP
+	(void)path;
+	return 0;
+#elif defined(_WIN32)
 	DWORD attributes = GetFileAttributesA(path);
 
 	return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT);

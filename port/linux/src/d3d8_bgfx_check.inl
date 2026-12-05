@@ -95,7 +95,7 @@ static BOOL bg_check_shader(const char *glsl, BOOL fragment, int flags, const ch
 		error = strdup("the translator made no GLSL");
 		source = NULL;
 	}
-	else if ((source = bg_vulkan_glsl(glsl, fragment, flags, NULL)) == NULL)
+	else if ((source = bg_vulkan_glsl(glsl, fragment, flags, NULL, NULL)) == NULL)
 	{
 		error = strdup("its GLSL could not be rewritten for bgfx");
 	}

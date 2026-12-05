@@ -1625,11 +1625,13 @@ since SDL sets its styles again on a change of focus or mode */
 #ifdef _WIN32
 static void platform_borderless_styles(void)
 {
+#ifndef HALO_XBOX_UWP
 	if (platform_window && platform_fullscreen_requested && platform_display_mode() == _display_mode_borderless)
 	{
 		win32_window_borderless_styles(SDL_GetPointerProperty(SDL_GetWindowProperties(platform_window),
 			SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL));
 	}
+#endif
 }
 #endif
 
@@ -2109,6 +2111,9 @@ static const char *platform_bgfx_name(void)
 
 BOOL platform_bgfx_chosen(void)
 {
+#ifdef HALO_XBOX_UWP
+	return TRUE;
+#else
 	const char *renderer = config_string("display.renderer");
 	static BOOL said;
 
@@ -2142,6 +2147,7 @@ BOOL platform_bgfx_chosen(void)
 #endif
 	}
 	return strcmp(renderer, "bgfx") == 0;
+#endif
 }
 #endif
 

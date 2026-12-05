@@ -61,8 +61,8 @@ BGFX_RENDERERS = ["AGC", "DIRECT3D11", "DIRECT3D12", "GNM", "METAL", "NVN", "OPE
 # macOS, HLSL for Direct3D 11 on Windows
 SPIRV_CROSS_COMMON = ["spirv_cfg.cpp", "spirv_cross.cpp", "spirv_cross_parsed_ir.cpp", "spirv_cross_util.cpp",
                       "spirv_glsl.cpp", "spirv_parser.cpp", "spirv_cross_c.cpp"]
-SPIRV_CROSS_UNITS = {"macos": SPIRV_CROSS_COMMON + ["spirv_msl.cpp"], "windows": SPIRV_CROSS_COMMON + ["spirv_hlsl.cpp"]}
-SPIRV_CROSS_BACKENDS = {"macos": "-DSPIRV_CROSS_C_API_MSL=1", "windows": "-DSPIRV_CROSS_C_API_HLSL=1"}
+SPIRV_CROSS_UNITS = {"macos": SPIRV_CROSS_COMMON + ["spirv_msl.cpp"], "windows": SPIRV_CROSS_COMMON + ["spirv_hlsl.cpp"], "windows_uwp": SPIRV_CROSS_COMMON + ["spirv_hlsl.cpp"]}
+SPIRV_CROSS_BACKENDS = {"macos": "-DSPIRV_CROSS_C_API_MSL=1", "windows": "-DSPIRV_CROSS_C_API_HLSL=1", "windows_uwp": "-DSPIRV_CROSS_C_API_HLSL=1"}
 
 
 def bgfx_wanted(sln: Any) -> bool:
@@ -180,7 +180,7 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     prefix = f"{target.name}_bgfx"
     label = target.name.upper()
     # (bx's headers for a C library short of what it expects: none on Android)
-    compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "freebsd": "freebsd",
+    compat = {"macos": "osx", "linux": "linux", "windows": "msvc", "windows_uwp": "msvc", "freebsd": "freebsd",
               "android": None}[target.platform]
     # (Windows: Vulkan, and Direct3D 11 and 12 for computers whose Vulkan
     # does not start; Windows and Linux: OpenGL, bgfx's own, display.renderer =
@@ -189,6 +189,7 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     # (FreeBSD: Vulkan as on Linux, Mesa's drivers; tools/bgfx-patches/0009)
     renderers = {"macos": ["METAL"], "linux": ["VULKAN", "OPENGL"],
                  "windows": ["VULKAN", "DIRECT3D11", "DIRECT3D12", "OPENGL"],
+                 "windows_uwp": ["DIRECT3D11"],
                  "freebsd": ["VULKAN"], "android": ["VULKAN"]}[target.platform]
     platform_flags = {
         "macos": [],
@@ -205,11 +206,16 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
         # 12's are newer than the Windows SDK's)
         "windows": ["-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN",
                     f"-I{bgfx / '3rdparty/directx-headers/include/directx'}"],
+        "windows_uwp": ["-DWINAPI_FAMILY=WINAPI_FAMILY_APP", "-D_WIN32_WINNT=0x0A00", "-DBGFX_CONFIG_VIDEO=0",
+                        "-DBGFX_CONFIG_BLIT_FALLBACK=0", "-DBGFX_CONFIG_MIP_GEN_FALLBACK=0",
+                        "-fms-runtime-lib=dll",
+                        "-D_CRT_SECURE_NO_WARNINGS", "-D_HAS_EXCEPTIONS=0", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN",
+                        f"-I{bgfx / '3rdparty/directx-headers/include/directx'}"],
     }[target.platform]
     common = " ".join([
         # (line tables only: a crash's calls are named, and the executable,
         # which keeps its debug information, stays near its size)
-        *target.target_flags, "-O2", "-gline-tables-only", "-std=c++20", "-fno-exceptions", "-fno-rtti", "-w",
+        *target.target_flags, *(["-O3", "-fomit-frame-pointer"] if target.platform == "windows_uwp" else ["-O2"]), "-gline-tables-only", "-std=c++20", "-fno-exceptions", "-fno-rtti", "-w",
         *platform_flags,
         "-DBX_CONFIG_DEBUG=0", f"-I{bx / 'include'}", *([f"-I{bx / 'include/compat' / compat}"] if compat else []), f"-I{bx / '3rdparty'}",
         f"-I{bimg / 'include'}", f"-I{bimg / '3rdparty/astc-encoder/include'}",
@@ -225,17 +231,18 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
     ])
     # (glslang without its HLSL front end or SPIRV-Tools' optimiser, the
     # build's own threads: GLSL to SPIR-V only)
-    glslang_os = "Windows" if target.platform == "windows" else "Unix"
+    glslang_os = "Windows" if target.platform in ("windows", "windows_uwp") else "Unix"
     glslang_sources = sorted(
         source for source in [*(glslang / "glslang").rglob("*.cpp"), *(glslang / "SPIRV").rglob("*.cpp")]
         if "HLSL" not in source.parts and "OSDependent" not in source.parts)
     glslang_sources.append(glslang / "glslang/OSDependent" / glslang_os / "ossource.cpp")
     # (bx's x86 code needs SSE 4.2, its minimum there: bx, bimg and bgfx only,
     # which run only with the bgfx renderer; the game keeps its baseline)
-    simd = {"macos": "-Xarch_x86_64 -msse4.2", "android": ""}.get(target.platform, "-msse4.2")
+    simd = {"macos": "-Xarch_x86_64 -msse4.2", "android": "", "windows_uwp": ""}.get(target.platform, "-msse4.2")
     units = {
         "bx": ([bx / "src/amalgamated.cpp"], f"-x c++ {simd}"),
-        "bimg": ([bimg / "src/image.cpp", bimg / "src/image_encode_wic.cpp",
+        "bimg": ([bimg / "src/image.cpp",
+                  *([] if target.platform == "windows_uwp" else [bimg / "src/image_encode_wic.cpp"]),
                   *sorted((bimg / "3rdparty/astc-encoder/source").glob("*.cpp"))], f"-x c++ {simd}"),
         "bgfx": ([bgfx / "src/amalgamated.cpp"], f"{bgfx_flags} {simd}"),
         "glslang": (glslang_sources, f"-x c++ -std=c++17 -fno-strict-aliasing -I{glslang} -I{glslang.parent}"),
@@ -245,7 +252,7 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
         # shader HLSL can't express fails alone instead of ending the game;
         # macOS keeps the assertions it has shipped with)
         errors = ("-fexceptions -fcxx-exceptions -U_HAS_EXCEPTIONS -D_HAS_EXCEPTIONS=1"
-                  if target.platform == "windows" else "-DSPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS")
+                  if target.platform in ("windows", "windows_uwp") else "-DSPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS")
         units["spirv-cross"] = ([spirv_cross / name for name in SPIRV_CROSS_UNITS[target.platform]],
                                 f"-x c++ {errors} -DSPIRV_CROSS_C_API_GLSL=1 "
                                 f"{SPIRV_CROSS_BACKENDS[target.platform]} -I{spirv_cross / 'include'}")

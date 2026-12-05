@@ -5,6 +5,15 @@ Registered Steam installations for the MCC Workshop catalog. This Windows-facing
 unit keeps the Windows SDK separate from the Xbox-facing platform headers.
 */
 
+#ifdef HALO_XBOX_UWP
+#include "steam_workshop.h"
+
+int steam_workshop_windows_roots(char (*paths)[STEAM_WORKSHOP_PATH_SIZE], int maximum)
+{
+	(void)paths; (void)maximum;
+	return 0;
+}
+#else
 #include <windows.h>
 #include "steam_workshop.h"
 
@@ -37,3 +46,4 @@ int steam_workshop_windows_roots(char (*paths)[STEAM_WORKSHOP_PATH_SIZE], int ma
 		count++;
 	return count;
 }
+#endif

@@ -189,7 +189,7 @@ The 64-bit desktop builds take 2 samples a pixel (on an M4 at 1920x1080,
 multiplies) and 256 (about nothing); the 32-bit builds, for older
 computers, and Android, whose picture is 480 lines, 256 and no
 anti-aliasing. The server draws nothing: the Xbox's. */
-#if defined(HALO_SERVER)
+#if defined(HALO_SERVER) || defined(HALO_XBOX_UWP)
 #define DEFAULT_ANTI_ALIASING "\"off\""
 #define DEFAULT_SHADOW_RESOLUTION "128"
 #elif defined(HALO_64BIT) && !defined(HALO_ANDROID)
@@ -245,6 +245,8 @@ keep fewer (the Switch's particles, HALO_CONSOLE_PARTICLE_TICKS and
 HALO_CONSOLE_LIGHT_LIMITS); the desktop has the Xbox's look, unlimited */
 #if defined(HALO_CONSOLE_PARTICLE_LIMIT)
 #define DEFAULT_PARTICLE_LIMIT HALO_CONSOLE_PARTICLE_LIMIT
+#elif defined(HALO_XBOX_UWP)
+#define DEFAULT_PARTICLE_LIMIT "512"
 #elif defined(HALO_XBOX_CONSOLE)
 /* (the original Xbox's own pool, which holds no more: particles.c) */
 #define DEFAULT_PARTICLE_LIMIT "1024"
@@ -253,12 +255,12 @@ HALO_CONSOLE_LIGHT_LIMITS); the desktop has the Xbox's look, unlimited */
 #else
 #define DEFAULT_PARTICLE_LIMIT "4096"
 #endif
-#ifdef HALO_CONSOLE_PARTICLE_TICKS
+#if defined(HALO_CONSOLE_PARTICLE_TICKS) || defined(HALO_XBOX_UWP)
 #define DEFAULT_PARTICLE_TICKS "true"
 #else
 #define DEFAULT_PARTICLE_TICKS "false"
 #endif
-#ifdef HALO_CONSOLE_LIGHT_LIMITS
+#if defined(HALO_CONSOLE_LIGHT_LIMITS) || defined(HALO_XBOX_UWP)
 #define DEFAULT_DYNAMIC_LIGHT_LIMIT "8"
 #define DEFAULT_SPECULAR_LIGHT_LIMIT "2"
 #else
@@ -625,7 +627,12 @@ static const struct config_setting config_settings[] =
 		"Draw the text and titles of the menus and the HUD with sharp,\n"
 		"high-res fonts." },
 #ifndef HALO_CONSOLE_NO_TEXT_FIELDS
-	{ "display.high_res_text_fields", _config_boolean, "true", "HALO_HIGH_RES_TEXT_FIELDS", _environment_value,
+#ifdef HALO_XBOX_UWP
+#define DEFAULT_HIGH_RES_TEXT_FIELDS "false"
+#else
+#define DEFAULT_HIGH_RES_TEXT_FIELDS "true"
+#endif
+	{ "display.high_res_text_fields", _config_boolean, DEFAULT_HIGH_RES_TEXT_FIELDS, "HALO_HIGH_RES_TEXT_FIELDS", _environment_value,
 		_platform_all,
 		"With display.high_res_text: draw each letter from a distance field,\n"
 		"sharp at any size and any resolution. false draws the letters as\n"
@@ -963,7 +970,10 @@ static const struct config_setting config_settings[] =
 #ifdef HALO_BGFX
 /* (the phone's display.renderer is its own, above: one entry a build) */
 #ifndef HALO_VULKAN
-#ifdef HALO_BGFX_TESTER
+#ifdef HALO_XBOX_UWP
+	{ "display.renderer", _config_string, "\"d3d11\"", "HALO_RENDERER", _environment_value, _platform_desktop,
+		"What draws the game on Xbox One UWP: Direct3D 11 (FL 10_1) through bgfx.\n"
+#elif defined(HALO_BGFX_TESTER)
 	/* (a bgfx tester build's, tools/version.py: bgfx by default, OpenGL one
 	choice away on the RENDERER row. Only that build's default: a release or
 	nightly reading the same file still follows its own, OpenGL) */
@@ -3026,7 +3036,7 @@ static void config_path(char *path, size_t size)
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 	char folder[1024];
 #endif
-#if defined(__APPLE__) && !defined(HALO_XBOX_CONSOLE)
+#if (defined(__APPLE__) || defined(HALO_XBOX_UWP)) && !defined(HALO_XBOX_CONSOLE)
 	const char *save_root = getenv("HALO_SAVE_ROOT");
 
 	/* (a copy given a save root of its own, a test's, keeps its settings

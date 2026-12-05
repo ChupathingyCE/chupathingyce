@@ -1562,7 +1562,11 @@ int mbedtls_x509_crt_parse_path(mbedtls_x509_crt *chain, const char *path)
         return MBEDTLS_ERR_X509_BAD_INPUT_DATA;
     }
 
+#ifdef HALO_XBOX_UWP
+    hFind = FindFirstFileExW(szDir, FindExInfoBasic, &file_data, FindExSearchNameMatch, NULL, 0);
+#else
     hFind = FindFirstFileW(szDir, &file_data);
+#endif
     if (hFind == INVALID_HANDLE_VALUE) {
         return MBEDTLS_ERR_X509_FILE_IO_ERROR;
     }

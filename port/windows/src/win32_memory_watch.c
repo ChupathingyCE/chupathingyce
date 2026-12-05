@@ -1,3 +1,129 @@
+#ifdef HALO_XBOX_UWP
+/*
+Xbox One UWP write tracking using hardware GetWriteWatch / ResetWriteWatch on the
+MEM_WRITE_WATCH 4 GB Xbox address space reservation (AddVectoredExceptionHandler
+is unavailable inside an Xbox AppContainer).
+*/
+#include <windows.h>
+
+#define PLATFORM_CONTIGUOUS_BASE 0x80000000UL
+#define PLATFORM_CONTIGUOUS_SIZE 0x40000000UL
+#define WATCH_PAGE_SIZE 0x1000UL
+#define WATCH_PAGE_COUNT (PLATFORM_CONTIGUOUS_SIZE / WATCH_PAGE_SIZE)
+
+#include "../../../source/cseries/xbox_address.h"
+
+static unsigned long watch_address(const void *pointer)
+{
+	unsigned long long offset = (unsigned long long)(ULONG_PTR)pointer - XBOX_ADDRESS_SPACE_BASE;
+	return offset < XBOX_ADDRESS_SPACE_SIZE ? (unsigned long)offset : 0;
+}
+
+static volatile LONG page_generation[WATCH_PAGE_COUNT];
+static volatile LONG current_generation = 1;
+static PVOID watch_written[WATCH_PAGE_COUNT];
+static SRWLOCK watch_lock = SRWLOCK_INIT;
+static BOOL watch_active;
+
+static BOOL in_window(unsigned long address)
+{
+	return address >= PLATFORM_CONTIGUOUS_BASE && address - PLATFORM_CONTIGUOUS_BASE < PLATFORM_CONTIGUOUS_SIZE;
+}
+
+static unsigned long page_index(unsigned long address)
+{
+	return (address - PLATFORM_CONTIGUOUS_BASE) / WATCH_PAGE_SIZE;
+}
+
+static void watch_refresh(void)
+{
+	ULONG_PTR count = WATCH_PAGE_COUNT;
+	DWORD granularity = 0;
+	ULONG_PTR i;
+
+	if (!watch_active)
+		return;
+	AcquireSRWLockExclusive(&watch_lock);
+	{
+		void *base = xbox_pointer(PLATFORM_CONTIGUOUS_BASE);
+		if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, base, PLATFORM_CONTIGUOUS_SIZE,
+			watch_written, &count, &granularity) == 0 && count > 0)
+		{
+			LONG gen = InterlockedIncrement(&current_generation);
+			for (i = 0; i < count; i++)
+			{
+				unsigned long addr = watch_address(watch_written[i]);
+				if (in_window(addr))
+					page_generation[page_index(addr)] = gen;
+			}
+		}
+	}
+	ReleaseSRWLockExclusive(&watch_lock);
+}
+
+void memory_watch_begin_frame(void)
+{
+	watch_refresh();
+}
+
+void memory_watch_initialize(void)
+{
+	watch_active = TRUE;
+	watch_refresh();
+}
+
+void memory_watch_protect(unsigned long address, unsigned long size)
+{
+	(void)address; (void)size;
+}
+
+unsigned long memory_watch_serial(void)
+{
+	return (unsigned long)current_generation;
+}
+
+unsigned long memory_watch_generation(unsigned long address, unsigned long size)
+{
+	unsigned long first, last, page, newest = 0;
+	if (!size || !in_window(address))
+		return 0;
+	first = page_index(address);
+	if (size > PLATFORM_CONTIGUOUS_SIZE - (address - PLATFORM_CONTIGUOUS_BASE))
+		size = PLATFORM_CONTIGUOUS_SIZE - (address - PLATFORM_CONTIGUOUS_BASE);
+	last = page_index(address + size - 1);
+	if (last >= WATCH_PAGE_COUNT)
+		last = WATCH_PAGE_COUNT - 1;
+	for (page = first; page <= last; page++)
+	{
+		if ((unsigned long)page_generation[page] > newest)
+			newest = (unsigned long)page_generation[page];
+	}
+	return newest;
+}
+
+void memory_watch_prepare_write(void *address, unsigned long size)
+{
+	(void)address; (void)size;
+}
+
+void memory_watch_forget(void *address, unsigned long size)
+{
+	unsigned long start = watch_address(address);
+	unsigned long first, last, page;
+
+	if (!size || !in_window(start))
+		return;
+	first = page_index(start);
+	if (size > PLATFORM_CONTIGUOUS_SIZE - (start - PLATFORM_CONTIGUOUS_BASE))
+		size = PLATFORM_CONTIGUOUS_SIZE - (start - PLATFORM_CONTIGUOUS_BASE);
+	last = page_index(start + size - 1);
+	if (last >= WATCH_PAGE_COUNT)
+		last = WATCH_PAGE_COUNT - 1;
+	for (page = first; page <= last; page++)
+		page_generation[page] = InterlockedIncrement(&current_generation);
+	ResetWriteWatch(xbox_pointer(start), size);
+}
+#else
 /*
 WIN32_MEMORY_WATCH.C
 
@@ -210,3 +336,5 @@ void memory_watch_forget(void *address, unsigned long size)
 		page_generation[page] = InterlockedIncrement(&current_generation);
 	}
 }
+
+#endif

@@ -1,0 +1,15 @@
+diff --git a/src/renderer_d3d11.cpp b/src/renderer_d3d11.cpp
+index c196d53..2c2fc22 100644
+--- a/src/renderer_d3d11.cpp
++++ b/src/renderer_d3d11.cpp
+@@ -1026,6 +1026,10 @@ namespace bgfx { namespace d3d11
+ 					D3D_FEATURE_LEVEL_12_0,
+ 					D3D_FEATURE_LEVEL_11_1,
+ 					D3D_FEATURE_LEVEL_11_0,
++#if BX_PLATFORM_WINRT
++					D3D_FEATURE_LEVEL_10_1,
++					D3D_FEATURE_LEVEL_10_0,
++#endif
+ 				};
+ 
+ 				HRESULT hr = S_OK;

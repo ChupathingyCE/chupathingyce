@@ -98,6 +98,30 @@ void sc_secret_delete(const char *account)
 	CFRelease(item);
 }
 
+#elif defined(HALO_XBOX_UWP)
+
+const char *sc_secret_store_name(void)
+{
+	return "unavailable on Xbox UWP";
+}
+
+int sc_secret_put(const char *account, const char *token)
+{
+	(void)account; (void)token;
+	return 0;
+}
+
+int sc_secret_get(const char *account, char *token, size_t size)
+{
+	(void)account; (void)token; (void)size;
+	return 0;
+}
+
+void sc_secret_delete(const char *account)
+{
+	(void)account;
+}
+
 #elif defined(_WIN32)
 
 #include <windows.h>
