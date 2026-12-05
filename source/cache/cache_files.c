@@ -995,8 +995,11 @@ long tag_loaded_near(
 	{
 		struct cache_file_tag_instance *tag_instance = &global_tag_instances[absolute_index];
 
-		if (tag_instance->tag_index == hint_index && tag_instance->group_tag == group_tag &&
-			!_stricmp(name, xbox_pointer(tag_instance->name)))
+		char const *instance_name = xbox_pointer(tag_instance->name);
+
+		/* (a reference or a tag with no name falls through to tag_loaded) */
+		if (name && instance_name && tag_instance->tag_index == hint_index &&
+			tag_instance->group_tag == group_tag && !_stricmp(name, instance_name))
 		{
 			return hint_index;
 		}

@@ -219,6 +219,8 @@ static __inline__ void *tag_block_get_element_fast(
 /* ---------- prototypes/CACHE_FILES.C */
 
 long tag_loaded(long group_tag, const char *name);
+/* port: tag_loaded, trying the reference's own index first (cache_files.c) */
+long tag_loaded_near(long group_tag, const char *name, long hint_index);
 
 void *tag_get(long group_tag, long tag_index);
 
@@ -267,4 +269,3 @@ static __inline__ void *tag_get_fast(
 /* ---------- public code */
 
 #endif // __TAG_GROUPS_H
-long tag_loaded_near(long group_tag, const char *name, long hint_index);
