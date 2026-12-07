@@ -11,7 +11,18 @@ and removed without following links. steamcmd isn't used here.
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
 */
-#if !defined(HALO_MCC) || HALO_MCC /* Halo MCC maps (halo_port_features.h): a console builds this to nothing */
+#if defined(HALO_XBOX_UWP)
+#include <windows.h>
+#include "steam_client_bridge.h"
+
+void *steam_bridge_platform_library_open(const char *path) { (void)path; return NULL; }
+void *steam_bridge_platform_library_symbol(void *library, const char *name) { (void)library; (void)name; return NULL; }
+void steam_bridge_platform_set_app_id(const char *app_id) { (void)app_id; }
+void steam_bridge_platform_sleep(int milliseconds) { Sleep((DWORD)milliseconds); }
+int steam_bridge_platform_client_blocked(void) { return 1; }
+int steam_bridge_platform_is_folder(const char *path) { (void)path; return 0; }
+int steam_bridge_platform_remove_folder(const char *path) { (void)path; return 0; }
+#elif !defined(HALO_MCC) || HALO_MCC /* Halo MCC maps (halo_port_features.h): a console builds this to nothing */
 
 #include <windows.h>
 #include <stdio.h>

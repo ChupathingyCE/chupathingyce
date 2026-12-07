@@ -4415,7 +4415,17 @@ static void main_game_render(
 	MAIN_STAGE("render: sound_render");
 	HALO_PERF_BEGIN(_halo_perf_sound);
 	HALO_PERF_BEGIN(_halo_perf_render_sound);
+#ifdef HALO_XBOX_UWP
+	{
+		double uwp_perf_now(void);
+		void uwp_perf_sound_add(double seconds);
+		double uwp_snd_t0 = uwp_perf_now();
+		sound_render();
+		uwp_perf_sound_add(uwp_perf_now() - uwp_snd_t0);
+	}
+#else
 	sound_render();
+#endif
 	HALO_PERF_END(_halo_perf_render_sound);
 	HALO_PERF_END(_halo_perf_sound);
 	force_single_screen = game_engine_force_single_screen();
@@ -4722,6 +4732,12 @@ void main_loop(
 
 		MAIN_STAGE("profile_frame_start");
 		profile_frame_start();
+#ifdef HALO_XBOX_UWP
+		{
+			double uwp_perf_now(void);
+			void uwp_perf_inp_add(double seconds);
+			double uwp_inp_t0 = uwp_perf_now();
+#endif
 		MAIN_STAGE("input_frame_begin");
 		input_frame_begin();
 		MAIN_STAGE("input_update");
@@ -4737,6 +4753,10 @@ void main_loop(
 		shell_idle();
 		MAIN_STAGE("event_manager_update");
 		event_manager_update();
+#ifdef HALO_XBOX_UWP
+			uwp_perf_inp_add(uwp_perf_now() - uwp_inp_t0);
+		}
+#endif
 		MAIN_STAGE("telnet_console_process");
 		telnet_console_process();
 
@@ -4859,6 +4879,12 @@ void main_loop(
 
 			MAIN_STAGE("main_update_time");
 			main_update_time();
+#ifdef HALO_XBOX_UWP
+			{
+				double uwp_perf_now(void);
+				void uwp_perf_ui_add(double seconds);
+				double uwp_ui_t0 = uwp_perf_now();
+#endif
 			MAIN_STAGE("process_ui_widgets");
 			process_ui_widgets();
 #ifdef HALO_GAME_BROWSER
@@ -4880,6 +4906,10 @@ void main_loop(
 				MAIN_STAGE("game_list_claims_update");
 				game_list_claims_update();
 				discord_game_update();
+			}
+#endif
+#ifdef HALO_XBOX_UWP
+				uwp_perf_ui_add(uwp_perf_now() - uwp_ui_t0);
 			}
 #endif
 #ifdef HALO_PORT_GAME_REPORTS
@@ -4927,6 +4957,12 @@ void main_loop(
 					player_control_update((real)main_globals.halt_time_scale*main_globals.seconds_elapsed);
 
 					HALO_PERF_BEGIN(_halo_perf_network);
+#ifdef HALO_XBOX_UWP
+					{
+						double uwp_perf_now(void);
+						void uwp_perf_net_add(double seconds);
+						double uwp_net_t0 = uwp_perf_now();
+#endif
 					connection = main_globals.connection;
 					if (connection>_game_connection_local && connection<=_game_connection_network_server && !MAIN_CE_SESSION_ACTIVE() &&
 						!network_game_client_end_frame())
@@ -4935,6 +4971,10 @@ void main_loop(
 						MAIN_STAGE("network_game_abort");
 						network_game_abort();
 					}
+#ifdef HALO_XBOX_UWP
+						uwp_perf_net_add(uwp_perf_now() - uwp_net_t0);
+					}
+#endif
 					HALO_PERF_END(_halo_perf_network);
 
 					MAIN_STAGE("game_time_update");
@@ -4995,13 +5035,33 @@ void main_loop(
 					profile_render_start();
 					MAIN_STAGE("render_interpolation_frame_begin");
 #ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
+#ifdef HALO_XBOX_UWP
+					{
+						double uwp_perf_now(void);
+						void uwp_perf_interp_add(double seconds);
+						double uwp_it0 = uwp_perf_now();
+						render_interpolation_frame_begin();
+						uwp_perf_interp_add(uwp_perf_now() - uwp_it0);
+					}
+#else
 					render_interpolation_frame_begin();
+#endif
 					MAIN_STAGE("main_game_render");
 					HALO_PERF_BEGIN(_halo_perf_render);
 					main_game_render((double)main_globals.seconds_elapsed);
 					HALO_PERF_END(_halo_perf_render);
 					MAIN_STAGE("render_interpolation_frame_end");
+#ifdef HALO_XBOX_UWP
+					{
+						double uwp_perf_now(void);
+						void uwp_perf_interp_add(double seconds);
+						double uwp_it1 = uwp_perf_now();
+						render_interpolation_frame_end();
+						uwp_perf_interp_add(uwp_perf_now() - uwp_it1);
+					}
+#else
 					render_interpolation_frame_end();
+#endif
 					MAIN_STAGE("profile_render_end");
 #else
 					HALO_PERF_BEGIN(_halo_perf_render);
@@ -5029,7 +5089,17 @@ void main_loop(
 
 			MAIN_STAGE("main_rasterizer_throttle");
 			HALO_PERF_BEGIN(_halo_perf_vsync_wait);
+#ifdef HALO_XBOX_UWP
+			{
+				double uwp_perf_now(void);
+				void uwp_perf_swap_add(double seconds);
+				double uwp_thr_t0 = uwp_perf_now();
+				main_rasterizer_throttle();
+				uwp_perf_swap_add(uwp_perf_now() - uwp_thr_t0);
+			}
+#else
 			main_rasterizer_throttle();
+#endif
 			HALO_PERF_END(_halo_perf_vsync_wait);
 
 			if (render_frame && !debug_no_drawing)

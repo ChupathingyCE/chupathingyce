@@ -343,6 +343,11 @@ void determinism_check_game_load(unsigned long *random_seed);
 void game_tick(
 	void)
 {
+#ifdef HALO_XBOX_UWP
+	double uwp_perf_now(void);
+	void uwp_perf_tick_add(double seconds);
+	double uwp_tick_t0 = uwp_perf_now();
+#endif
 	real seconds_per_tick;
 
 	profile_tick_start();
@@ -459,6 +464,9 @@ void game_tick(
 	profile_exit(game_update_section);
 	collision_log_end_period();
 	profile_tick_end();
+#ifdef HALO_XBOX_UWP
+	uwp_perf_tick_add(uwp_perf_now() - uwp_tick_t0);
+#endif
 
 	return;
 }

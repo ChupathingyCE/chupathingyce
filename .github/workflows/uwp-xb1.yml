@@ -1,0 +1,43 @@
+name: Build Xbox One UWP (D3D11 FL 10_1)
+
+on:
+  push:
+    branches: [UWP-XB1]
+    paths:
+      - "port/uwp-xb1/**"
+      - "tools/*uwp_xb1*"
+      - "tools/with_uwp_msvc.ps1"
+      - ".github/workflows/uwp-xb1.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: uwp-xb1-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-uwp-xb1:
+    name: Build Xbox One UWP x64 (D3D11 FL 10_1)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Checkout UWP-XB1
+        uses: actions/checkout@v7
+
+      - name: Setup, Build, and Package MSIX (Release)
+        shell: pwsh
+        run: |
+          .\tools\setup_uwp_xb1.ps1
+          .\tools\build_uwp_xb1.ps1 -Configuration Release
+          .\tools\package_uwp_xb1.ps1 -Configuration Release
+
+      - name: Upload MSIX + Test Certificate
+        uses: actions/upload-artifact@v7
+        with:
+          name: chupathingyce-xb1-d3d11-msix
+          path: |
+            dist/uwp-xb1/ChupathingyCE-XB1-D3D11.msix
+            dist/uwp-xb1/ChupathingyCE-XB1-D3D11.cer
+          retention-days: 7

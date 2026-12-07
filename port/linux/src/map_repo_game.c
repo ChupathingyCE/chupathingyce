@@ -44,7 +44,10 @@ addresses (never a player's) and why a document or a file was refused.
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#ifdef _WIN32
+#ifdef HALO_XBOX_UWP
+#include "posix.h"
+#define process_id() ((long)posix_process_id())
+#elif defined(_WIN32)
 #include <process.h>
 #define process_id() ((long)_getpid())
 #else

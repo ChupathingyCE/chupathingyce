@@ -493,7 +493,8 @@ D3DINLINE void __stdcall D3DIndexBuffer_Lock(D3DIndexBuffer *buffer, UINT offset
 	d3d8_calltrace_index_lock(buffer, offset, size, flags, data);
 #endif
 #ifdef HALO_CONSOLE_NO_WRITE_WATCH
-	d3d8_index_buffer_locked(buffer, offset, size);
+	if (!(flags & D3DLOCK_READONLY))
+		d3d8_index_buffer_locked(buffer, offset, size);
 #else
 	(void)size;
 #endif

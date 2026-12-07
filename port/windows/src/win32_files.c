@@ -1,3 +1,435 @@
+#ifdef HALO_XBOX_UWP
+/* UWP-safe file system half of port/linux/src/posix.h for Xbox One (WindowsApp.lib) */
+#include <windows.h>
+#include <errno.h>
+#include <io.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "posix.h"
+
+static int fail(void)
+{
+	switch (GetLastError())
+	{
+	case ERROR_FILE_NOT_FOUND:
+	case ERROR_PATH_NOT_FOUND:
+	case ERROR_INVALID_DRIVE:
+	case ERROR_INVALID_NAME:
+	case ERROR_BAD_NETPATH:
+		errno = ENOENT;
+		break;
+	case ERROR_ACCESS_DENIED:
+	case ERROR_SHARING_VIOLATION:
+	case ERROR_LOCK_VIOLATION:
+	case ERROR_WRITE_PROTECT:
+		errno = EACCES;
+		break;
+	case ERROR_ALREADY_EXISTS:
+	case ERROR_FILE_EXISTS:
+		errno = EEXIST;
+		break;
+	case ERROR_DIR_NOT_EMPTY:
+		errno = ENOTEMPTY;
+		break;
+	case ERROR_DISK_FULL:
+	case ERROR_HANDLE_DISK_FULL:
+		errno = ENOSPC;
+		break;
+	case ERROR_INVALID_HANDLE:
+		errno = EBADF;
+		break;
+	default:
+		errno = EIO;
+		break;
+	}
+	return -1;
+}
+
+static int to_wide(const char *path, wchar_t *wide, int cap)
+{
+	int i;
+	if (!path || !*path)
+		return 0;
+	if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, cap))
+		return 0;
+	for (i = 0; wide[i]; i++)
+	{
+		if (wide[i] == L'/')
+			wide[i] = L'\\';
+	}
+	return 1;
+}
+
+static void split64(unsigned long long value, posix_ulong *low, posix_ulong *high)
+{
+	*low = (posix_ulong)(value & 0xffffffffULL);
+	*high = (posix_ulong)(value >> 32);
+}
+
+#define UNIX_EPOCH_INTERVALS 116444736000000000ULL
+
+static void split_intervals(unsigned long long intervals, posix_ulong *seconds, posix_ulong *nanoseconds)
+{
+	if (intervals < UNIX_EPOCH_INTERVALS)
+	{
+		*seconds = 0;
+		*nanoseconds = 0;
+		return;
+	}
+	intervals -= UNIX_EPOCH_INTERVALS;
+	*seconds = (posix_ulong)(intervals / 10000000ULL);
+	*nanoseconds = (posix_ulong)(intervals % 10000000ULL) * 100;
+}
+
+static void split_time(const FILETIME *time, posix_ulong *seconds, posix_ulong *nanoseconds)
+{
+	unsigned long long intervals = ((unsigned long long)time->dwHighDateTime << 32) | time->dwLowDateTime;
+	split_intervals(intervals, seconds, nanoseconds);
+}
+
+static LARGE_INTEGER join_large_time(posix_ulong seconds, posix_ulong nanoseconds)
+{
+	LARGE_INTEGER li;
+	li.QuadPart = (LONGLONG)((unsigned long long)seconds * 10000000ULL + nanoseconds / 100 + UNIX_EPOCH_INTERVALS);
+	return li;
+}
+
+static void fill_information(DWORD attributes, DWORD size_low, DWORD size_high,
+	const FILETIME *creation, const FILETIME *access, const FILETIME *modification,
+	struct posix_file_information *information)
+{
+	memset(information, 0, sizeof(*information));
+	if (attributes & FILE_ATTRIBUTE_DIRECTORY)
+		information->flags |= _posix_file_is_directory;
+	if (attributes & FILE_ATTRIBUTE_READONLY)
+		information->flags |= _posix_file_is_read_only;
+	information->size_low = size_low;
+	information->size_high = size_high;
+	split_time(modification, &information->modification_seconds, &information->modification_nanoseconds);
+	split_time(access, &information->access_seconds, &information->access_nanoseconds);
+	split_time(creation, &information->creation_seconds, &information->creation_nanoseconds);
+}
+
+int posix_stat(const char *path, struct posix_file_information *information)
+{
+	wchar_t wide[1024];
+	WIN32_FILE_ATTRIBUTE_DATA data;
+
+	if (!to_wide(path, wide, 1024))
+	{
+		errno = ENOENT;
+		return -1;
+	}
+	if (!GetFileAttributesExW(wide, GetFileExInfoStandard, &data))
+		return fail();
+	fill_information(data.dwFileAttributes, data.nFileSizeLow, data.nFileSizeHigh,
+		&data.ftCreationTime, &data.ftLastAccessTime, &data.ftLastWriteTime, information);
+	return 0;
+}
+
+int posix_fstat(int descriptor, struct posix_file_information *information)
+{
+	HANDLE handle = (HANDLE)_get_osfhandle(descriptor);
+	FILE_BASIC_INFO basic;
+	FILE_STANDARD_INFO standard;
+
+	if (handle == INVALID_HANDLE_VALUE)
+	{
+		errno = EBADF;
+		return -1;
+	}
+	if (!GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic)) ||
+		!GetFileInformationByHandleEx(handle, FileStandardInfo, &standard, sizeof(standard)))
+		return fail();
+	memset(information, 0, sizeof(*information));
+	if (basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+		information->flags |= _posix_file_is_directory;
+	if (basic.FileAttributes & FILE_ATTRIBUTE_READONLY)
+		information->flags |= _posix_file_is_read_only;
+	split64((unsigned long long)standard.EndOfFile.QuadPart, &information->size_low, &information->size_high);
+	split_intervals((unsigned long long)basic.LastWriteTime.QuadPart,
+		&information->modification_seconds, &information->modification_nanoseconds);
+	split_intervals((unsigned long long)basic.LastAccessTime.QuadPart,
+		&information->access_seconds, &information->access_nanoseconds);
+	split_intervals((unsigned long long)basic.CreationTime.QuadPart,
+		&information->creation_seconds, &information->creation_nanoseconds);
+	return 0;
+}
+
+int posix_set_file_times(const char *path,
+	posix_ulong access_seconds, posix_ulong access_nanoseconds,
+	posix_ulong modification_seconds, posix_ulong modification_nanoseconds)
+{
+	wchar_t wide[1024];
+	CREATEFILE2_EXTENDED_PARAMETERS params = { sizeof(params), FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS, 0, NULL, NULL };
+	HANDLE handle;
+	FILE_BASIC_INFO basic;
+	BOOL result;
+
+	if (!to_wide(path, wide, 1024))
+		return fail();
+	handle = CreateFile2(wide, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, &params);
+	if (handle == INVALID_HANDLE_VALUE)
+		return fail();
+	memset(&basic, 0, sizeof(basic));
+	if (access_seconds)
+		basic.LastAccessTime = join_large_time(access_seconds, access_nanoseconds);
+	if (modification_seconds)
+		basic.LastWriteTime = join_large_time(modification_seconds, modification_nanoseconds);
+	result = SetFileInformationByHandle(handle, FileBasicInfo, &basic, sizeof(basic));
+	CloseHandle(handle);
+	return result ? 0 : fail();
+}
+
+int posix_seek(int descriptor, posix_long offset_low, posix_long offset_high, int whence,
+	posix_ulong *position_low, posix_ulong *position_high)
+{
+	long long offset = (long long)(((unsigned long long)(posix_ulong)offset_high << 32) | (posix_ulong)offset_low);
+	long long result = _lseeki64(descriptor, offset, whence);
+
+	if (result < 0)
+		return -1;
+	split64((unsigned long long)result, position_low, position_high);
+	return 0;
+}
+
+int posix_truncate(int descriptor, posix_ulong size_low, posix_ulong size_high)
+{
+	errno_t error = _chsize_s(descriptor, (long long)(((unsigned long long)size_high << 32) | size_low));
+
+	if (error)
+	{
+		errno = error;
+		return -1;
+	}
+	return 0;
+}
+
+int posix_disk_space(const char *path,
+	posix_ulong *free_low, posix_ulong *free_high,
+	posix_ulong *total_low, posix_ulong *total_high)
+{
+	wchar_t wide[1024];
+	ULARGE_INTEGER available, total;
+
+	if (!to_wide(path, wide, 1024))
+		return fail();
+	if (!GetDiskFreeSpaceExW(wide, &available, &total, NULL))
+		return fail();
+	split64(available.QuadPart, free_low, free_high);
+	split64(total.QuadPart, total_low, total_high);
+	return 0;
+}
+
+int posix_set_read_only(const char *path, int read_only)
+{
+	wchar_t wide[1024];
+	CREATEFILE2_EXTENDED_PARAMETERS params = { sizeof(params), FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS, 0, NULL, NULL };
+	HANDLE handle;
+	FILE_BASIC_INFO basic;
+	BOOL result;
+
+	if (!to_wide(path, wide, 1024))
+		return fail();
+	handle = CreateFile2(wide, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, &params);
+	if (handle == INVALID_HANDLE_VALUE)
+		return fail();
+	if (!GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic)))
+	{
+		CloseHandle(handle);
+		return fail();
+	}
+	basic.FileAttributes = read_only ? (basic.FileAttributes | FILE_ATTRIBUTE_READONLY) : (basic.FileAttributes & ~FILE_ATTRIBUTE_READONLY);
+	basic.CreationTime.QuadPart = 0;
+	basic.LastAccessTime.QuadPart = 0;
+	basic.LastWriteTime.QuadPart = 0;
+	basic.ChangeTime.QuadPart = 0;
+	result = SetFileInformationByHandle(handle, FileBasicInfo, &basic, sizeof(basic));
+	CloseHandle(handle);
+	return result ? 0 : fail();
+}
+
+int posix_is_link(const char *path)
+{
+	wchar_t wide[1024];
+	WIN32_FILE_ATTRIBUTE_DATA data;
+
+	if (!to_wide(path, wide, 1024))
+		return 0;
+	return GetFileAttributesExW(wide, GetFileExInfoStandard, &data) &&
+		(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+int posix_rename_directory(const char *from, const char *to)
+{
+	wchar_t wfrom[1024], wto[1024];
+
+	if (!to_wide(from, wfrom, 1024) || !to_wide(to, wto, 1024))
+		return fail();
+	return MoveFileExW(wfrom, wto, 0) ? 0 : fail();
+}
+
+int posix_sync(int descriptor)
+{
+	return _commit(descriptor);
+}
+
+int posix_replace_file(const char *from, const char *to)
+{
+	wchar_t wfrom[1024], wto[1024];
+	int attempt;
+
+	if (!to_wide(from, wfrom, 1024) || !to_wide(to, wto, 1024))
+		return fail();
+	for (attempt = 0; ; attempt++)
+	{
+		DWORD error;
+		if (MoveFileExW(wfrom, wto, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+			return 0;
+		error = GetLastError();
+		if (attempt >= 10 ||
+			(error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION))
+			break;
+		Sleep(50);
+	}
+	return fail();
+}
+
+int posix_make_directory(const char *path)
+{
+	wchar_t wide[1024];
+
+	if (!to_wide(path, wide, 1024))
+		return fail();
+	return CreateDirectoryW(wide, NULL) ? 0 : fail();
+}
+
+struct directory
+{
+	HANDLE find;
+	WIN32_FIND_DATAW data;
+	BOOL pending;
+};
+
+void *posix_directory_open(const char *path)
+{
+	struct directory *directory = malloc(sizeof(*directory));
+	wchar_t pattern[1028];
+	size_t length;
+
+	if (!directory)
+	{
+		errno = ENOMEM;
+		return NULL;
+	}
+	if (!to_wide(path, pattern, 1024))
+	{
+		free(directory);
+		errno = ENOENT;
+		return NULL;
+	}
+	length = wcslen(pattern);
+	if (length && pattern[length - 1] != L'\\')
+		pattern[length++] = L'\\';
+	pattern[length++] = L'*';
+	pattern[length] = 0;
+	directory->find = FindFirstFileExW(pattern, FindExInfoBasic, &directory->data, FindExSearchNameMatch, NULL, 0);
+	if (directory->find == INVALID_HANDLE_VALUE)
+	{
+		DWORD error = GetLastError();
+		free(directory);
+		if (error == ERROR_FILE_NOT_FOUND)
+		{
+			directory = malloc(sizeof(*directory));
+			if (!directory)
+				return NULL;
+			directory->find = INVALID_HANDLE_VALUE;
+			directory->pending = FALSE;
+			return directory;
+		}
+		SetLastError(error);
+		fail();
+		return NULL;
+	}
+	directory->pending = TRUE;
+	return directory;
+}
+
+int posix_directory_next(void *handle, char *name, posix_ulong name_size)
+{
+	struct directory *directory = handle;
+	char utf8[MAX_PATH * 3];
+
+	if (!directory || directory->find == INVALID_HANDLE_VALUE)
+		return 0;
+	for (;;)
+	{
+		if (!directory->pending && !FindNextFileW(directory->find, &directory->data))
+			return 0;
+		directory->pending = FALSE;
+		if (!wcscmp(directory->data.cFileName, L".") || !wcscmp(directory->data.cFileName, L".."))
+			continue;
+		if (!WideCharToMultiByte(CP_UTF8, 0, directory->data.cFileName, -1, utf8, (int)sizeof(utf8), NULL, NULL))
+			continue;
+		if (strlen(utf8) + 1 > name_size)
+			continue;
+		strcpy(name, utf8);
+		return 1;
+	}
+}
+
+void posix_directory_close(void *handle)
+{
+	struct directory *directory = handle;
+	if (!directory)
+		return;
+	if (directory->find != INVALID_HANDLE_VALUE)
+		FindClose(directory->find);
+	free(directory);
+}
+
+int posix_find_entry_case_insensitive(const char *directory, const char *name,
+	char *result, posix_ulong result_size)
+{
+	char path[1024], utf8[MAX_PATH * 3];
+	wchar_t wpath[1024];
+	WIN32_FIND_DATAW data;
+	HANDLE find;
+	int written;
+
+	if (strpbrk(name, "*?"))
+		return 0;
+	written = *directory ?
+		_snprintf(path, sizeof(path), "%s\\%s", directory, name) :
+		_snprintf(path, sizeof(path), "%s", name);
+	if (written < 0 || written >= (int)sizeof(path) || !to_wide(path, wpath, 1024))
+		return 0;
+	find = FindFirstFileExW(wpath, FindExInfoBasic, &data, FindExSearchNameMatch, NULL, 0);
+	if (find == INVALID_HANDLE_VALUE)
+		return 0;
+	FindClose(find);
+	if (!WideCharToMultiByte(CP_UTF8, 0, data.cFileName, -1, utf8, (int)sizeof(utf8), NULL, NULL))
+		return 0;
+	if (strlen(utf8) + 1 > result_size)
+		return 0;
+	strcpy(result, utf8);
+	return 1;
+}
+
+#ifdef HALO_64BIT
+void posix_describe_address(void *address, char *buffer, posix_ulong size)
+{
+	if (!size)
+		return;
+	_snprintf(buffer, size, "%p", address);
+	buffer[size - 1] = 0;
+}
+#endif
+#else
 /*
 WIN32_FILES.C
 
@@ -385,4 +817,6 @@ void posix_describe_address(void *address, char *buffer, posix_ulong size)
 	}
 	buffer[size - 1] = 0;
 }
+#endif
+
 #endif

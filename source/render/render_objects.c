@@ -283,6 +283,10 @@ static struct profile_section render_objects_section =
 	{ "render_objects", NONE, TRUE };
 static struct profile_section render_object_shadows_section =
 	{ "render_object_shadows", NONE, TRUE };
+#ifdef HALO_XBOX_UWP
+static long uwp_cached_lod_object = NONE;
+static real uwp_cached_lod_pixels = 0.0f;
+#endif
 
 struct data_array *cached_object_render_states;
 
@@ -602,12 +606,14 @@ static void render_object_list(
 					model_effect.modifier_animation.values = NULL;
 					model_effect.modifier_animation.colors = NULL;
 				}
+#ifndef HALO_XBOX_UWP
 				else
 				{
 					/* January copies the parent effect again on this path (a second block copy in
 					   both the PC and Xbox builds) */
 					model_effect = *parent_model_effect;
 				}
+#endif
 			}
 
 			/* (port: nor a melee-only Bomb game's unseen fists,
@@ -620,7 +626,13 @@ static void render_object_list(
 			{
 				struct object_definition *definition =
 					object_definition_get(object->definition_index);
+#ifdef HALO_XBOX_UWP
+				real level_of_detail_pixels = (object_index == uwp_cached_lod_object)
+					? uwp_cached_lod_pixels
+					: object_get_level_of_detail_pixels(object_index);
+#else
 				real level_of_detail_pixels = object_get_level_of_detail_pixels(object_index);
+#endif
 
 				match_assert(
 					"c:\\halo\\SOURCE\\render\\render_objects.c",
@@ -1252,20 +1264,23 @@ static void render_object(
 			does from its own */
 			real shadow_pixels = render_tuning_shadow_pixels();
 
+			level_of_detail_pixels = object_get_level_of_detail_pixels(data->object_index);
+#ifdef HALO_XBOX_UWP
+			uwp_cached_lod_object = data->object_index;
+			uwp_cached_lod_pixels = level_of_detail_pixels;
+#endif
 			if (shadow_pixels > OBJECT_SHADOW_MINIMUM_PIXELS &&
-				object_get_level_of_detail_pixels(data->object_index) <= shadow_pixels)
+				level_of_detail_pixels <= shadow_pixels)
 			{
 				/* (counted only where the Xbox's 30 would have cast one) */
-				if (object_get_level_of_detail_pixels(data->object_index) > OBJECT_SHADOW_MINIMUM_PIXELS)
+				if (level_of_detail_pixels > OBJECT_SHADOW_MINIMUM_PIXELS)
 					render_tuning_count(_render_tuning_shadows_count, 1);
 				return;
 			}
 
 			data->lighting = object_get_cached_render_lighting(
 				data->object_index,
-				object_get_level_of_detail_pixels(data->object_index));
-
-			level_of_detail_pixels = object_get_level_of_detail_pixels(data->object_index);
+				level_of_detail_pixels);
 			shadow_darkness = 1.f - real_rgb_color_brightness(&data->lighting->shadow_color);
 
 			if (level_of_detail_pixels > shadow_pixels &&
@@ -1310,12 +1325,20 @@ static void render_object(
 
 			if (needs_lighting)
 			{
+				real root_lod = object_get_level_of_detail_pixels(data->object_index);
+#ifdef HALO_XBOX_UWP
+				uwp_cached_lod_object = data->object_index;
+				uwp_cached_lod_pixels = root_lod;
+#endif
 				data->lighting = object_get_cached_render_lighting(
 					data->object_index,
-					object_get_level_of_detail_pixels(data->object_index));
+					root_lod);
 			}
 			else
 			{
+#ifdef HALO_XBOX_UWP
+				uwp_cached_lod_object = NONE;
+#endif
 				data->lighting = NULL;
 			}
 

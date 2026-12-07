@@ -1,3 +1,6 @@
+#ifdef HALO_XBOX_UWP
+int crash_reporter_process(void) { return 0; }
+#else
 /*
 WIN32_CRASH.C
 
@@ -1192,3 +1195,5 @@ static void crash_reports_install(void)
 			CloseHandle(uploader);
 	}
 }
+
+#endif

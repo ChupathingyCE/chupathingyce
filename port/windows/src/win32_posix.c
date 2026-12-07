@@ -13,7 +13,9 @@ Xbox memory window uses. Also the process start-up the Windows build needs.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef HALO_XBOX_UWP
 #include <timeapi.h>
+#endif
 
 #include "pthread.h"
 #include "sched.h"
@@ -25,6 +27,12 @@ Xbox memory window uses. Also the process start-up the Windows build needs.
 
 void *win32_system_library(const char *name)
 {
+#ifdef HALO_XBOX_UWP
+	wchar_t wide[MAX_PATH];
+	if (!name || !MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, MAX_PATH))
+		return NULL;
+	return (void *)LoadPackagedLibrary(wide, 0);
+#else
 	wchar_t path[MAX_PATH];
 	UINT length = GetSystemDirectoryW(path, MAX_PATH);
 
@@ -36,10 +44,22 @@ void *win32_system_library(const char *name)
 	if (!MultiByteToWideChar(CP_UTF8, 0, name, -1, path + length, (int)(MAX_PATH - length)))
 		return NULL;
 	return (void *)LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+#endif
+}
+
+void *win32_library_symbol(void *module, const char *name)
+{
+	return module && name ? (void *)GetProcAddress((HMODULE)module, name) : NULL;
 }
 
 void win32_library_identity(void *module, char *text, unsigned long size)
 {
+#ifdef HALO_XBOX_UWP
+	(void)module;
+	if (text && size)
+		snprintf(text, size, "uwp-xb1 native");
+	return;
+#else
 	typedef const char *(__cdecl *wine_version)(void);
 	wchar_t path[MAX_PATH];
 	DWORD handle = 0, length;
@@ -66,6 +86,7 @@ void win32_library_identity(void *module, char *text, unsigned long size)
 	/* (Wine's own DLLs carry Windows-like versions: which one it is too) */
 	snprintf(text, size, "%u.%u.%u.%u %s%s", major, minor, build, revision, wine ? "wine " : "native",
 		wine ? wine() : "");
+#endif
 }
 
 /* laptops with a second, faster GPU (NVIDIA Optimus, AMD switchable
@@ -102,6 +123,9 @@ struct power_throttling_state
 
 static void power_throttling_opt_out(void)
 {
+#ifdef HALO_XBOX_UWP
+	return;
+#else
 	typedef BOOL (WINAPI *set_information_function)(HANDLE, int, void *, DWORD);
 	HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
 	set_information_function set_information = kernel ?
@@ -132,6 +156,7 @@ static void power_throttling_opt_out(void)
 		return;
 	}
 	fprintf(stderr, "power throttling: left to Windows (error %lu)\n", (unsigned long)GetLastError());
+#endif
 }
 
 __attribute__((constructor))
@@ -146,6 +171,7 @@ static void windows_startup(void)
 	are loaded before this runs, from its folder as before. (Looked up, not
 	imported: Windows 7 without KB2533623 has no such call, and an import
 	of one would keep the game from starting there) */
+#ifndef HALO_XBOX_UWP
 	{
 		typedef BOOL (WINAPI *set_directories_proc)(DWORD flags);
 		set_directories_proc set_directories = (set_directories_proc)(void *)GetProcAddress(
@@ -176,6 +202,7 @@ static void windows_startup(void)
 	}
 	/* (after the log is open, so its line lands in halo.log) */
 	power_throttling_opt_out();
+#endif
 }
 
 #ifdef HALO_64BIT
@@ -187,6 +214,10 @@ frame: there is no chain to follow); the return addresses, at most count,
 go to frames. Also the crash reports' (win32_memory_watch.c). */
 int win32_unwind(CONTEXT *context, void **frames, int count)
 {
+#ifdef HALO_XBOX_UWP
+	(void)context; (void)frames; (void)count;
+	return 0;
+#else
 	int captured = 0;
 
 	while (captured < count)
@@ -202,9 +233,13 @@ int win32_unwind(CONTEXT *context, void **frames, int count)
 		}
 		else
 		{
+#ifdef HALO_XBOX_UWP
+			break;
+#else
 			/* a leaf function: the return address is on top of the stack */
 			if (IsBadReadPtr((const void *)context->Rsp, sizeof(DWORD64)))
 				break;
+#endif
 			context->Rip = *(const DWORD64 *)context->Rsp;
 			context->Rsp += sizeof(DWORD64);
 		}
@@ -213,6 +248,7 @@ int win32_unwind(CONTEXT *context, void **frames, int count)
 		frames[captured++] = (void *)context->Rip;
 	}
 	return captured;
+#endif
 }
 
 /* <execinfo.h>'s, for the 64-bit game's stack dumps
@@ -221,11 +257,16 @@ get_return_eip): the return addresses of the calls that led here, the one
 into the caller first */
 __attribute__((noinline)) int backtrace(void **frames, int count)
 {
+#ifdef HALO_XBOX_UWP
+	(void)frames; (void)count;
+	return 0;
+#else
 	CONTEXT context;
 
 	/* (a place in this function: the first frame unwound is its own) */
 	RtlCaptureContext(&context);
 	return win32_unwind(&context, frames, count);
+#endif
 }
 #endif
 
@@ -273,6 +314,49 @@ static DWORD WINAPI thread_main(LPVOID parameter)
 	return 0;
 }
 
+#ifdef HALO_XBOX_UWP
+#define UWP_THREAD_SLOTS 128
+static struct { DWORD id; HANDLE handle; } uwp_threads[UWP_THREAD_SLOTS];
+static SRWLOCK uwp_threads_lock = SRWLOCK_INIT;
+
+static void uwp_thread_store(DWORD id, HANDLE handle)
+{
+	int i;
+	AcquireSRWLockExclusive(&uwp_threads_lock);
+	for (i = 0; i < UWP_THREAD_SLOTS; i++)
+	{
+		if (!uwp_threads[i].handle)
+		{
+			uwp_threads[i].id = id;
+			uwp_threads[i].handle = handle;
+			ReleaseSRWLockExclusive(&uwp_threads_lock);
+			return;
+		}
+	}
+	ReleaseSRWLockExclusive(&uwp_threads_lock);
+	CloseHandle(handle);
+}
+
+static HANDLE uwp_thread_take(DWORD id)
+{
+	int i;
+	HANDLE h = NULL;
+	AcquireSRWLockExclusive(&uwp_threads_lock);
+	for (i = 0; i < UWP_THREAD_SLOTS; i++)
+	{
+		if (uwp_threads[i].handle && uwp_threads[i].id == id)
+		{
+			h = uwp_threads[i].handle;
+			uwp_threads[i].handle = NULL;
+			uwp_threads[i].id = 0;
+			break;
+		}
+	}
+	ReleaseSRWLockExclusive(&uwp_threads_lock);
+	return h;
+}
+#endif
+
 int pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*start)(void *), void *argument)
 {
 	struct thread_start *parameter = malloc(sizeof(*parameter));
@@ -290,15 +374,28 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*
 		free(parameter);
 		return EAGAIN;
 	}
+#ifdef HALO_XBOX_UWP
+	if (attributes && attributes->detached)
+		CloseHandle(handle);
+	else
+		uwp_thread_store(identifier, handle);
+#else
 	/* nothing joins threads: the handle is not needed */
 	CloseHandle(handle);
+#endif
 	*thread = identifier;
 	return 0;
 }
 
 int pthread_detach(pthread_t thread)
 {
+#ifdef HALO_XBOX_UWP
+	HANDLE handle = uwp_thread_take((DWORD)thread);
+	if (handle)
+		CloseHandle(handle);
+#else
 	(void)thread;
+#endif
 	return 0;
 }
 
@@ -306,13 +403,21 @@ int pthread_detach(pthread_t thread)
 to open, and is joined) */
 int pthread_join(pthread_t thread, void **value)
 {
+#ifdef HALO_XBOX_UWP
+	HANDLE handle = uwp_thread_take((DWORD)thread);
+#else
 	HANDLE handle = OpenThread(SYNCHRONIZE, FALSE, (DWORD)thread);
+#endif
 
 	if (value)
 		*value = NULL;
 	if (!handle)
 		return 0;
+#ifdef HALO_XBOX_UWP
+	WaitForSingleObjectEx(handle, INFINITE, FALSE);
+#else
 	WaitForSingleObject(handle, INFINITE);
+#endif
 	CloseHandle(handle);
 	return 0;
 }
@@ -399,7 +504,11 @@ static CRITICAL_SECTION *mutex_section(pthread_mutex_t *mutex)
 
 		if (!created)
 			abort();
+#ifdef HALO_XBOX_UWP
+		InitializeCriticalSectionEx(created, 0, 0);
+#else
 		InitializeCriticalSection(created);
+#endif
 		section = InterlockedCompareExchangePointer(&mutex->section, created, NULL);
 		if (section)
 		{
@@ -514,6 +623,10 @@ one directly would keep the game from starting on Windows 7. Threads that
 race here store the same pointer. */
 static void system_time(FILETIME *now)
 {
+#ifdef HALO_XBOX_UWP
+	GetSystemTimePreciseAsFileTime(now);
+	return;
+#else
 	static system_time_proc volatile proc;
 	system_time_proc get_time = proc;
 
@@ -526,6 +639,7 @@ static void system_time(FILETIME *now)
 		proc = get_time;
 	}
 	get_time(now);
+#endif
 }
 
 int clock_gettime(clockid_t clock, struct timespec *time)
@@ -597,12 +711,19 @@ int sched_yield(void)
 	return 0;
 }
 
+#ifdef HALO_XBOX_UWP
+unsigned long long uwp_xb1_memory_limit_bytes(void);
+#endif
+
 long sysconf(int name)
 {
 	SYSTEM_INFO system;
+#ifndef HALO_XBOX_UWP
 	MEMORYSTATUSEX memory;
-
 	GetSystemInfo(&system);
+#else
+	GetNativeSystemInfo(&system);
+#endif
 	switch (name)
 	{
 	case _SC_PAGESIZE:
@@ -611,10 +732,14 @@ long sysconf(int name)
 		return (long)system.dwNumberOfProcessors;
 	case _SC_PHYS_PAGES:
 	case _SC_AVPHYS_PAGES:
+#ifdef HALO_XBOX_UWP
+		return (long)(uwp_xb1_memory_limit_bytes() / (system.dwPageSize ? system.dwPageSize : 4096));
+#else
 		memory.dwLength = sizeof(memory);
 		if (!GlobalMemoryStatusEx(&memory))
 			return -1;
 		return (long)((name == _SC_PHYS_PAGES ? memory.ullTotalPhys : memory.ullAvailPhys) / system.dwPageSize);
+#endif
 	default:
 		errno = EINVAL;
 		return -1;
@@ -671,12 +796,32 @@ ssize_t readlink(const char *path, char *buffer, size_t size)
 		errno = EINVAL;
 		return -1;
 	}
+#ifdef HALO_XBOX_UWP
+	{
+		wchar_t wide[MAX_PATH];
+		DWORD wlen = GetModuleFileNameW(NULL, wide, MAX_PATH);
+		int ulen;
+		if (!wlen || wlen >= MAX_PATH)
+		{
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+		ulen = WideCharToMultiByte(CP_UTF8, 0, wide, -1, buffer, (int)size, NULL, NULL);
+		if (ulen <= 1 || (size_t)ulen > size)
+		{
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+		length = (DWORD)(ulen - 1);
+	}
+#else
 	length = GetModuleFileNameA(NULL, buffer, (DWORD)size);
 	if (!length || length >= size)
 	{
 		errno = ENAMETOOLONG;
 		return -1;
 	}
+#endif
 	for (index = 0; index < length; index++)
 	{
 		if (buffer[index] == '\\')
@@ -701,8 +846,13 @@ static DWORD windows_protection(int protection)
 	case PROT_READ: return PAGE_READONLY;
 	case PROT_EXEC: return PAGE_EXECUTE;
 	case PROT_READ | PROT_EXEC: return PAGE_EXECUTE_READ;
+#ifdef HALO_XBOX_UWP
+	case PROT_READ | PROT_WRITE | PROT_EXEC:
+	case PROT_WRITE | PROT_EXEC: return PAGE_READWRITE;
+#else
 	case PROT_READ | PROT_WRITE | PROT_EXEC:
 	case PROT_WRITE | PROT_EXEC: return PAGE_EXECUTE_READWRITE;
+#endif
 	default: return PAGE_READWRITE;
 	}
 }
@@ -730,6 +880,16 @@ unsigned long mmap_last_error(char *text, size_t size)
 {
 	DWORD length = 0;
 
+#ifdef HALO_XBOX_UWP
+	(void)length;
+	if (size)
+	{
+		if (mman_windows_error)
+			snprintf(text, size, "Windows error %lu", (unsigned long)mman_windows_error);
+		else
+			text[0] = 0;
+	}
+#else
 	if (size && mman_windows_error)
 	{
 		length = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
@@ -743,6 +903,7 @@ unsigned long mmap_last_error(char *text, size_t size)
 	}
 	if (size)
 		text[length] = 0;
+#endif
 	return mman_windows_error;
 }
 
@@ -770,6 +931,23 @@ void *mmap(void *address, size_t length, int protection, int flags, int descript
 			}
 			return address;
 		}
+#ifdef HALO_XBOX_UWP
+		/* Reserve the 4 GB Xbox address space without MEM_WRITE_WATCH: UWP uses explicit
+		HALO_CONSOLE_NO_WRITE_WATCH notifications to avoid kernel write-watch page tracking */
+		result = VirtualAllocFromApp(address, length, MEM_RESERVE, PAGE_NOACCESS);
+	}
+	else if ((flags & MAP_FIXED) && address_reserved(address))
+	{
+		/* fresh zeroed pages inside a reservation: committing pages that
+		are already committed would keep their contents */
+		VirtualFree(address, length, MEM_DECOMMIT);
+		result = VirtualAllocFromApp(address, length, MEM_COMMIT, windows_protection(protection));
+	}
+	else
+	{
+		result = VirtualAllocFromApp(address, length, MEM_RESERVE | MEM_COMMIT, windows_protection(protection));
+	}
+#else
 		result = VirtualAlloc(address, length, MEM_RESERVE, PAGE_NOACCESS);
 	}
 	else if ((flags & MAP_FIXED) && address_reserved(address))
@@ -783,6 +961,7 @@ void *mmap(void *address, size_t length, int protection, int flags, int descript
 	{
 		result = VirtualAlloc(address, length, MEM_RESERVE | MEM_COMMIT, windows_protection(protection));
 	}
+#endif
 	if (!result)
 	{
 		errno = mman_error();
@@ -818,9 +997,15 @@ int munmap(void *address, size_t length)
 
 int mprotect(void *address, size_t length, int protection)
 {
+#ifdef HALO_XBOX_UWP
+	ULONG previous;
+
+	if (!VirtualProtectFromApp(address, length, windows_protection(protection), &previous))
+#else
 	DWORD previous;
 
 	if (!VirtualProtect(address, length, windows_protection(protection), &previous))
+#endif
 	{
 		errno = mman_error();
 		return -1;

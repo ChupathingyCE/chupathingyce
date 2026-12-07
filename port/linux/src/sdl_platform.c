@@ -1625,11 +1625,13 @@ since SDL sets its styles again on a change of focus or mode */
 #ifdef _WIN32
 static void platform_borderless_styles(void)
 {
+#ifndef HALO_XBOX_UWP
 	if (platform_window && platform_fullscreen_requested && platform_display_mode() == _display_mode_borderless)
 	{
 		win32_window_borderless_styles(SDL_GetPointerProperty(SDL_GetWindowProperties(platform_window),
 			SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL));
 	}
+#endif
 }
 #endif
 
@@ -2109,6 +2111,9 @@ static const char *platform_bgfx_name(void)
 
 BOOL platform_bgfx_chosen(void)
 {
+#ifdef HALO_XBOX_UWP
+	return TRUE;
+#else
 	const char *renderer = config_string("display.renderer");
 	static BOOL said;
 
@@ -2142,6 +2147,7 @@ BOOL platform_bgfx_chosen(void)
 #endif
 	}
 	return strcmp(renderer, "bgfx") == 0;
+#endif
 }
 #endif
 
@@ -3964,6 +3970,11 @@ void platform_pump_events(void)
 #endif
 	if (!platform_window || SDL_GetCurrentThreadID() != platform_event_thread)
 		return;
+#ifdef HALO_XBOX_UWP
+	double uwp_perf_now(void);
+	void uwp_perf_events_add(double seconds);
+	double uwp_evt_t0 = uwp_perf_now();
+#endif
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
 	/* (the game isn't stuck: quit_watchdog) */
 	quit_watchdog_beat();
@@ -4336,6 +4347,9 @@ void platform_pump_events(void)
 	pthread_mutex_unlock(&input_lock);
 	looked_at_clipboard = TRUE;
 	platform_invite_clipboard(look_at_clipboard);
+#ifdef HALO_XBOX_UWP
+	uwp_perf_events_add(uwp_perf_now() - uwp_evt_t0);
+#endif
 }
 
 void platform_menus_set_active(BOOL active)

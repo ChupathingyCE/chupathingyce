@@ -1,3 +1,39 @@
+#ifdef HALO_XBOX_UWP
+#include <windows.h>
+#include <stdio.h>
+#include "update.h"
+
+int update_download(const char *url, const char *path, unsigned long long maximum, update_progress_proc progress,
+	void *context, char *error, int error_size)
+{
+	(void)url; (void)path; (void)maximum; (void)progress; (void)context;
+	if (error && error_size > 0) snprintf(error, (size_t)error_size, "self-update disabled on Xbox UWP");
+	return 0;
+}
+int update_executable_path(char *path, int size)
+{
+	wchar_t wide[MAX_PATH * 2];
+	DWORD length = GetModuleFileNameW(NULL, wide, MAX_PATH * 2);
+	return length > 0 && length < MAX_PATH * 2 &&
+		WideCharToMultiByte(CP_UTF8, 0, wide, -1, path, size, NULL, NULL) > 0;
+}
+int update_appimage_path(char *path, int size) { (void)path; (void)size; return 0; }
+int update_replace_file(const char *path, const char *new_path, const char *old_path) { (void)path; (void)new_path; (void)old_path; return 0; }
+int update_make_executable(const char *path) { (void)path; return 1; }
+void update_delete_file(const char *path) { (void)path; }
+int update_make_directory(const char *path) { (void)path; return 0; }
+int update_launch(const char *path) { (void)path; return 0; }
+int update_launch_with(const char *path, const char *argument) { (void)path; (void)argument; return 0; }
+int update_can_start(const char *path, char *reason, int reason_size)
+{
+	(void)path;
+	if (reason && reason_size > 0) snprintf(reason, (size_t)reason_size, "disabled on Xbox UWP");
+	return 0;
+}
+int update_start_in_place(const char *path) { (void)path; return 0; }
+int update_start_in_place_with(const char *path, const char *argument) { (void)path; (void)argument; return 0; }
+int update_windows_runs_64bit(void) { return 1; }
+#else
 /*
 WIN32_UPDATE.C
 
@@ -329,3 +365,5 @@ int update_windows_runs_64bit(void)
 	}
 #endif
 }
+
+#endif

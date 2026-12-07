@@ -69,6 +69,9 @@ symbols in this file:
 #include "scenario.h"
 #include "structure_bsp_definitions.h"
 #include "effects/player_effects.h"
+#ifdef HALO_XBOX_UWP
+#include "effects/decals.h"
+#endif
 #include "structures/structure_visibility.h"
 #ifdef HALO_SHADER_PREP
 #include "render_enumerate.h" /* port: port/linux/game/render_enumerate.c */
@@ -789,6 +792,19 @@ static boolean render_sky_late_enabled(
 }
 
 #endif
+#ifdef HALO_XBOX_UWP
+static boolean render_visible_clusters_have_decals(short layer)
+{
+	short i;
+	for (i = 0; i < render.rendered_cluster_count; i++)
+	{
+		if (decal_get_first_decal_index(rendered_cluster_get(i)->cluster_index, layer) != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+#endif
+
 static void render_window(
 	short local_player_index,
 	const struct render_camera *camera,
@@ -798,6 +814,18 @@ static void render_window(
 	short rasterizer_target,
 	boolean has_mirror)
 {
+#ifdef HALO_XBOX_UWP
+	double uwp_perf_now(void);
+	void uwp_perf_scene_add(double seconds);
+	void uwp_perf_scene_vis_add(double seconds);
+	void uwp_perf_scene_obj_add(double seconds);
+	void uwp_perf_scene_shd_add(double seconds);
+	void uwp_perf_scene_bsp_add(double seconds);
+	void uwp_perf_scene_fx_add(double seconds);
+	void uwp_perf_scene_hud_add(double seconds);
+	double uwp_scene_t0 = uwp_perf_now();
+	double uwp_pass_t = uwp_scene_t0;
+#endif
 	struct rasterizer_window_begin_parameters parameters;
 	short rendered_cluster_index;
 	/* port: the pass [tuning]'s tuning.effects leaves out (render_tuning_update):
@@ -827,6 +855,13 @@ static void render_window(
 #endif
 	player_effect_get_screen_flash(local_player_index, &parameters.screen_flash);
 	rasterizer_window_begin(&parameters);
+#ifdef HALO_XBOX_UWP
+	{
+		double now = uwp_perf_now();
+		uwp_perf_scene_vis_add(now - uwp_pass_t);
+		uwp_pass_t = now;
+	}
+#endif
 
 	if (!bink_playback_in_progress())
 	{
@@ -890,6 +925,13 @@ static void render_window(
 		/* port: and through every model's parts */
 		render_enumerate_models();
 #endif
+#ifdef HALO_XBOX_UWP
+		{
+			double now = uwp_perf_now();
+			uwp_perf_scene_obj_add(now - uwp_pass_t);
+			uwp_pass_t = now;
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_preprocess();
 		structure_render_lightmaps();
@@ -903,15 +945,33 @@ static void render_window(
 #endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_lens_flares);
 		rasterizer_lens_flares_submit_occlusion_tests();
+#ifdef HALO_XBOX_UWP
+		{
+			double now = uwp_perf_now();
+			uwp_perf_scene_bsp_add(now - uwp_pass_t);
+			uwp_pass_t = now;
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		/* port: display.ray_tracing's
 		traced shadows take the projected ones' place */
 		if (!modern_lighting_replaces_object_shadows())
 			render_object_shadows();
+#ifdef HALO_XBOX_UWP
+		{
+			double now = uwp_perf_now();
+			uwp_perf_scene_shd_add(now - uwp_pass_t);
+			uwp_pass_t = now;
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		lights_render_diffuse();
 
+#ifdef HALO_XBOX_UWP
+		if (decals && render_visible_clusters_have_decals(_decal_layer_light))
+#else
 		if (decals)
+#endif
 		{
 			rasterizer_decals_begin(_decal_layer_light);
 			for (rendered_cluster_index = 0;
@@ -923,7 +983,11 @@ static void render_window(
 			rasterizer_decals_end();
 		}
 
+#ifdef HALO_XBOX_UWP
+		if (decals && render_visible_clusters_have_decals(_decal_layer_alpha_tested))
+#else
 		if (decals)
+#endif
 		{
 			rasterizer_decals_begin(_decal_layer_alpha_tested);
 			for (rendered_cluster_index = 0;
@@ -937,7 +1001,11 @@ static void render_window(
 
 		structure_render_diffuse_texture();
 
+#ifdef HALO_XBOX_UWP
+		if (decals && render_visible_clusters_have_decals(_decal_layer_primary))
+#else
 		if (decals)
+#endif
 		{
 			rasterizer_decals_begin(_decal_layer_primary);
 			for (rendered_cluster_index = 0;
@@ -949,7 +1017,11 @@ static void render_window(
 			rasterizer_decals_end();
 		}
 
+#ifdef HALO_XBOX_UWP
+		if (decals && render_visible_clusters_have_decals(_decal_layer_secondary))
+#else
 		if (decals)
+#endif
 		{
 			rasterizer_decals_begin(_decal_layer_secondary);
 			for (rendered_cluster_index = 0;
@@ -999,6 +1071,13 @@ static void render_window(
 			forge_render_world();
 		}
 #endif
+#ifdef HALO_XBOX_UWP
+		{
+			double now = uwp_perf_now();
+			uwp_perf_scene_bsp_add(now - uwp_pass_t);
+			uwp_pass_t = now;
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_effects);
 		/* port: an OpenSauce map's post-processing before what is alpha
 		blended (port/linux/game/opensauce_postprocess.c; a no-op on every
@@ -1026,7 +1105,11 @@ static void render_window(
 		rasterizer_transparent_geometry_draw(TRUE);
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 
+#ifdef HALO_XBOX_UWP
+		if (decals && render_visible_clusters_have_decals(_decal_layer_water))
+#else
 		if (decals)
+#endif
 		{
 			rasterizer_decals_begin(_decal_layer_water);
 			for (rendered_cluster_index = 0;
@@ -1071,6 +1154,13 @@ static void render_window(
 				rasterizer_camera->viewport_bounds.x1,
 				rasterizer_camera->viewport_bounds.y1);
 		}
+#ifdef HALO_XBOX_UWP
+		{
+			double now = uwp_perf_now();
+			uwp_perf_scene_fx_add(now - uwp_pass_t);
+			uwp_pass_t = now;
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_hud);
 		{
 			rectangle2d bounds;
@@ -1108,6 +1198,17 @@ static void render_window(
 	rasterizer_window_end();
 	HALO_PERF_RENDER_PART(_halo_perf_render_setup);
 	profile_render_window_end();
+#ifdef HALO_XBOX_UWP
+	{
+		double now = uwp_perf_now();
+		{
+			void uwp_perf_rfrm_add(double seconds);
+			uwp_perf_scene_hud_add(now - uwp_pass_t);
+			uwp_perf_scene_add(now - uwp_scene_t0);
+			uwp_perf_rfrm_add(-(now - uwp_scene_t0));
+		}
+	}
+#endif
 
 	return;
 }
@@ -1389,6 +1490,11 @@ void render_frame(
 	struct bitmap_data *screenshot_bitmap,
 	real time_delta_since_tick_sec)
 {
+#ifdef HALO_XBOX_UWP
+	double uwp_perf_now(void);
+	void uwp_perf_rfrm_add(double seconds);
+	double uwp_rfrm_t0 = uwp_perf_now();
+#endif
 	struct rasterizer_frame_begin_parameters parameters;
 	short window_index;
 	struct render_window *window;
@@ -1451,6 +1557,9 @@ void render_frame(
 	rasterizer_windows_end();
 	rasterizer_frame_end();
 	HALO_PERF_RENDER_PART(NONE);
+#ifdef HALO_XBOX_UWP
+	uwp_perf_rfrm_add(uwp_perf_now() - uwp_rfrm_t0);
+#endif
 
 	return;
 }

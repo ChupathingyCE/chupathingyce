@@ -315,6 +315,10 @@ no Steam link, the game's calls doing nothing, their arguments unevaluated */
 #define steam_link_set_armed(a0) ((void)sizeof(a0), (void)0)
 #define steam_link_armed() 0
 #define steam_link_store_secure() 1
+#define steam_link_get(a0) ((void)sizeof(a0), 0)
+#define steam_link_progress(a0, a1, a2, a3, a4) \
+	((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), STEAM_BRIDGE_ITEM_UNKNOWN)
+#define steam_link_qr_text(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), 0)
 #define steam_link_cancel_get(a0) ((void)sizeof(a0), (void)0)
 #define steam_link_discard_follow() ((void)0)
 #define steam_link_unlink() ((void)0)

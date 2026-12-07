@@ -1,0 +1,386 @@
+diff --git a/src/renderer_d3d11.cpp b/src/renderer_d3d11.cpp
+index 238918a..7cf77c9 100644
+--- a/src/renderer_d3d11.cpp
++++ b/src/renderer_d3d11.cpp
+@@ -817,6 +817,7 @@ namespace bgfx { namespace d3d11
+ 			, m_currentProgram(NULL)
+ 			, m_vsChanges(0)
+ 			, m_fsChanges(0)
++			, m_presentElapsed(0)
+ 			, m_rtMsaa(false)
+ 			, m_timerQuerySupport(false)
+ 			, m_directAccessSupport(false)
+@@ -1143,11 +1144,11 @@ namespace bgfx { namespace d3d11
+ 					HRESULT hr = S_OK;
+ 
+ 					m_swapEffect =
+-#if BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS
++#if BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS || BX_PLATFORM_WINRT
+ 						DXGI_SWAP_EFFECT_FLIP_DISCARD
+ #else
+ 						DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
+-#endif // BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS
++#endif // BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS || BX_PLATFORM_WINRT
+ 						;
+ 
+ 					m_swapBufferCount = bx::clamp<uint8_t>(_init.swapChain.numBackBuffers, 2, BGFX_CONFIG_MAX_BACK_BUFFERS);
+@@ -1186,7 +1187,14 @@ namespace bgfx { namespace d3d11
+ 
+ 					m_scd.flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+ 
++#if BX_PLATFORM_WINRT
++					m_scd.maxFrameLatency = 0 == _init.swapChain.maxFrameLatency
++						? 2
++						: bx::min<uint8_t>(_init.swapChain.maxFrameLatency, BGFX_CONFIG_MAX_FRAME_LATENCY)
++						;
++#else
+ 					m_scd.maxFrameLatency = bx::min<uint8_t>(_init.swapChain.maxFrameLatency, BGFX_CONFIG_MAX_FRAME_LATENCY);
++#endif // BX_PLATFORM_WINRT
+ 					m_scd.waitable        = false;
+ 					m_scd.nwh             = _init.swapChain.nwh;
+ 					m_scd.ndt             = _init.swapChain.ndt;
+@@ -1332,7 +1340,11 @@ namespace bgfx { namespace d3d11
+ 					| BGFX_CAPS_TEXTURE_EXTERNAL
+ 					);
+ 
++#if BX_PLATFORM_WINRT
++				m_timerQuerySupport   = false;
++#else
+ 				m_timerQuerySupport   = true;
++#endif // BX_PLATFORM_WINRT
+ 				m_directAccessSupport = 0 != (g_caps.supported & BGFX_CAPS_TEXTURE_DIRECT_ACCESS);
+ 
+ 				g_caps.limits.maxComputeBindings = bx::min(BGFX_MAX_COMPUTE_BINDINGS
+@@ -2469,6 +2481,7 @@ namespace bgfx { namespace d3d11
+ 				if (SUCCEEDED(hr) )
+ 				{
+ 					FrameBufferD3D11& mainFb = mainFrameBuffer();
++					const int64_t presentStart = bx::getHPCounter();
+ 
+ 					if (mainFb.isSwapChain()
+ 					&&  mainFb.m_needPresent)
+@@ -2479,6 +2492,7 @@ namespace bgfx { namespace d3d11
+ 					{
+ 						m_deviceCtx->Flush();
+ 					}
++					m_presentElapsed = bx::getHPCounter() - presentStart;
+ 				}
+ 
+ 				handleDeviceLost(hr);
+@@ -2722,25 +2736,37 @@ namespace bgfx { namespace d3d11
+ 			setShaderUniform(_flags, _regIndex, _val, _numRegs);
+ 		}
+ 
++		static inline void updateConstantBuffer(ID3D11DeviceContext* _deviceCtx, const ShaderD3D11* _shader, const void* _data, uint32_t _dataSize = UINT32_MAX)
++		{
++			if (NULL == _shader || NULL == _shader->m_buffer)
++			{
++				return;
++			}
++#if BX_PLATFORM_WINRT
++			D3D11_MAPPED_SUBRESOURCE mapped;
++			if (SUCCEEDED(_deviceCtx->Map(_shader->m_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped) ) )
++			{
++				const uint32_t copySize = bx::min(_shader->m_bufferSize, _dataSize);
++				bx::memCopy(mapped.pData, _data, copySize);
++				_deviceCtx->Unmap(_shader->m_buffer, 0);
++			}
++#else
++			BX_UNUSED(_dataSize);
++			_deviceCtx->UpdateSubresource(_shader->m_buffer, 0, 0, _data, 0, 0);
++#endif // BX_PLATFORM_WINRT
++		}
++
+ 		void commitShaderConstants()
+ 		{
+ 			if (0 < m_vsChanges)
+ 			{
+-				if (NULL != m_currentProgram->m_vsh->m_buffer)
+-				{
+-					m_deviceCtx->UpdateSubresource(m_currentProgram->m_vsh->m_buffer, 0, 0, m_vsScratch, 0, 0);
+-				}
+-
++				updateConstantBuffer(m_deviceCtx, m_currentProgram->m_vsh, m_vsScratch, sizeof(m_vsScratch) );
+ 				m_vsChanges = 0;
+ 			}
+ 
+ 			if (0 < m_fsChanges)
+ 			{
+-				if (NULL != m_currentProgram->m_fsh->m_buffer)
+-				{
+-					m_deviceCtx->UpdateSubresource(m_currentProgram->m_fsh->m_buffer, 0, 0, m_fsScratch, 0, 0);
+-				}
+-
++				updateConstantBuffer(m_deviceCtx, m_currentProgram->m_fsh, m_fsScratch, sizeof(m_fsScratch) );
+ 				m_fsChanges = 0;
+ 			}
+ 		}
+@@ -4104,7 +4130,7 @@ namespace bgfx { namespace d3d11
+ 				deviceCtx->VSSetShader(vsh->m_vertexShader, NULL, 0);
+ 				deviceCtx->VSSetConstantBuffers(0, 1, &vsh->m_buffer);
+ 				const float mrtClearDepth[4] = { _clear.m_depth };
+-				deviceCtx->UpdateSubresource(vsh->m_buffer, 0, 0, mrtClearDepth, 0, 0);
++				updateConstantBuffer(deviceCtx, vsh, mrtClearDepth, sizeof(mrtClearDepth) );
+ 
+ 				if (clearColor
+ 				&&  NULL != m_currentColor)
+@@ -4138,7 +4164,7 @@ namespace bgfx { namespace d3d11
+ 						}
+ 					}
+ 
+-					deviceCtx->UpdateSubresource(fsh->m_buffer, 0, 0, mrtClearColor, 0, 0);
++					updateConstantBuffer(deviceCtx, fsh, mrtClearColor, sizeof(mrtClearColor) );
+ 				}
+ 				else
+ 				{
+@@ -4323,6 +4349,7 @@ namespace bgfx { namespace d3d11
+ 		uint32_t m_vsChanges;
+ 		uint32_t m_fsChanges;
+ 
++		int64_t m_presentElapsed;
+ 		FrameBufferHandle m_fbh;
+ 		bool m_rtMsaa;
+ 		bool m_timerQuerySupport;
+@@ -4420,9 +4447,11 @@ namespace bgfx { namespace d3d11
+ 	{
+ 		BX_UNUSED(_stride);
+ 
+-		m_uav   = NULL;
+-		m_size  = _size;
+-		m_flags = _flags;
++		m_uav      = NULL;
++		m_size     = _size;
++		m_ringPos  = 0;
++		m_ringBase = 0;
++		m_flags    = _flags;
+ 
+ 		const bool needUav = 0 != (_flags & (BGFX_BUFFER_COMPUTE_WRITE|BGFX_BUFFER_DRAW_INDIRECT) );
+ 		const bool needSrv = 0 != (_flags & BGFX_BUFFER_COMPUTE_READ);
+@@ -4567,6 +4596,34 @@ namespace bgfx { namespace d3d11
+ 		}
+ 	}
+ 
++	void BufferD3D11::updateTransient(uint32_t _size, void* _data)
++	{
++#if BX_PLATFORM_WINRT && !BGFX_CONFIG_RENDERER_DIRECT3D11_USE_STAGING_BUFFER
++		ID3D11DeviceContext* deviceCtx = s_renderD3D11->m_deviceCtx;
++		BX_ASSERT(m_dynamic, "Must be dynamic!");
++		BX_ASSERT(_size <= m_size, "Transient update exceeds buffer size!");
++
++		uint32_t offset = bx::alignUp(m_ringPos, 256);
++		D3D11_MAP mapType = D3D11_MAP_WRITE_NO_OVERWRITE;
++		if (0 == m_ringPos || offset + _size > m_size)
++		{
++			offset  = 0;
++			mapType = D3D11_MAP_WRITE_DISCARD;
++		}
++
++		D3D11_MAPPED_SUBRESOURCE mapped;
++		DX_CHECK(deviceCtx->Map(m_ptr, 0, mapType, 0, &mapped) );
++		bx::memCopy( (uint8_t*)mapped.pData + offset, _data, _size);
++		deviceCtx->Unmap(m_ptr, 0);
++
++		m_ringBase = offset;
++		m_ringPos  = offset + _size;
++#else
++		m_ringBase = 0;
++		update(0, _size, _data, true);
++#endif // BX_PLATFORM_WINRT && !BGFX_CONFIG_RENDERER_DIRECT3D11_USE_STAGING_BUFFER
++	}
++
+ 	void BufferD3D11::update(uint32_t _offset, uint32_t _size, void* _data, bool _discard)
+ 	{
+ 		ID3D11DeviceContext* deviceCtx = s_renderD3D11->m_deviceCtx;
+@@ -4864,15 +4921,22 @@ namespace bgfx { namespace d3d11
+ 		uint16_t size;
+ 		bx::read(&reader, size, bx::ErrorAssert{});
+ 
++		m_bufferSize = 0;
+ 		if (0 < size)
+ 		{
+ 			D3D11_BUFFER_DESC desc;
+ 			desc.ByteWidth = (size + 0xf) & ~0xf;
++#if BX_PLATFORM_WINRT
++			desc.Usage = D3D11_USAGE_DYNAMIC;
++			desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
++#else
+ 			desc.Usage = D3D11_USAGE_DEFAULT;
+ 			desc.CPUAccessFlags = 0;
++#endif // BX_PLATFORM_WINRT
+ 			desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+ 			desc.MiscFlags = 0;
+ 			desc.StructureByteStride = 0;
++			m_bufferSize = desc.ByteWidth;
+ 			DX_CHECK(s_renderD3D11->m_device->CreateBuffer(&desc, NULL, &m_buffer) );
+ 
+ 			BX_TRACE("\tCB size: %d", desc.ByteWidth);
+@@ -7226,7 +7290,7 @@ namespace bgfx { namespace d3d11
+ 
+ 		if (NULL != shader.m_buffer)
+ 		{
+-			deviceCtx->UpdateSubresource(shader.m_buffer, 0, NULL, params, 0, 0);
++			RendererContextD3D11::updateConstantBuffer(deviceCtx, &shader, params, sizeof(params) );
+ 			deviceCtx->CSSetConstantBuffers(0, 1, &shader.m_buffer);
+ 		}
+ 
+@@ -7474,14 +7538,14 @@ namespace bgfx { namespace d3d11
+ 		{
+ 			BGFX_PROFILER_SCOPE("bgfx/Update transient index buffer", kColorResource);
+ 			TransientIndexBuffer* ib = _render->m_transientIb;
+-			m_indexBuffers[ib->handle.idx].update(0, _render->m_iboffset, ib->data, true);
++			m_indexBuffers[ib->handle.idx].updateTransient(_render->m_iboffset, ib->data);
+ 		}
+ 
+ 		if (0 < _render->m_vboffset)
+ 		{
+ 			BGFX_PROFILER_SCOPE("bgfx/Update transient vertex buffer", kColorResource);
+ 			TransientVertexBuffer* vb = _render->m_transientVb;
+-			m_vertexBuffers[vb->handle.idx].update(0, _render->m_vboffset, vb->data, true);
++			m_vertexBuffers[vb->handle.idx].updateTransient(_render->m_vboffset, vb->data);
+ 		}
+ 
+ 		_render->sort();
+@@ -8187,7 +8251,7 @@ namespace bgfx { namespace d3d11
+ 
+ 							buffers[numStreams] = vb.m_ptr;
+ 							strides[numStreams] = stride;
+-							offsets[numStreams] = draw.m_stream[idx].m_startVertex * stride;
++							offsets[numStreams] = vb.m_ringBase + draw.m_stream[idx].m_startVertex * stride;
+ 							layouts[numStreams]   = &layout;
+ 
+ 							numVertices = bx::min(UINT32_MAX == draw.m_numVertices
+@@ -8208,7 +8272,8 @@ namespace bgfx { namespace d3d11
+ 						{
+ 							const VertexBufferD3D11& inst = m_vertexBuffers[draw.m_instanceDataBuffer.idx];
+ 							const uint32_t instStride = draw.m_instanceDataStride;
+-							deviceCtx->IASetVertexBuffers(numStreams, 1, &inst.m_ptr, &instStride, &draw.m_instanceDataOffset);
++							const uint32_t instOffset = inst.m_ringBase + draw.m_instanceDataOffset;
++							deviceCtx->IASetVertexBuffers(numStreams, 1, &inst.m_ptr, &instStride, &instOffset);
+ 							setInputLayout(numStreams, layouts, m_program[currentProgram.idx], uint16_t(instStride/16) );
+ 						}
+ 						else
+@@ -8225,7 +8290,8 @@ namespace bgfx { namespace d3d11
+ 						{
+ 							const VertexBufferD3D11& inst = m_vertexBuffers[draw.m_instanceDataBuffer.idx];
+ 							const uint32_t instStride = draw.m_instanceDataStride;
+-							deviceCtx->IASetVertexBuffers(0, 1, &inst.m_ptr, &instStride, &draw.m_instanceDataOffset);
++							const uint32_t instOffset = inst.m_ringBase + draw.m_instanceDataOffset;
++							deviceCtx->IASetVertexBuffers(0, 1, &inst.m_ptr, &instStride, &instOffset);
+ 							setInputLayout(0, NULL, m_program[currentProgram.idx], uint16_t(instStride/16) );
+ 						}
+ 						else
+@@ -8252,7 +8318,7 @@ namespace bgfx { namespace d3d11
+ 						const IndexBufferD3D11& ib = m_indexBuffers[handle];
+ 						deviceCtx->IASetIndexBuffer(ib.m_ptr
+ 							, draw.isIndex16() ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT
+-							, 0
++							, ib.m_ringBase
+ 							);
+ 					}
+ 					else
+@@ -8458,16 +8524,26 @@ namespace bgfx { namespace d3d11
+ 		perfStats.cpuTimeBegin  = timeBegin;
+ 		perfStats.cpuTimeEnd    = timeEnd;
+ 		perfStats.cpuTimerFreq  = timerFreq;
+-		const TimerQueryD3D11::Result& result = m_gpuTimer.m_result[BGFX_CONFIG_MAX_VIEWS];
+-		perfStats.gpuTimeBegin  = result.m_begin;
+-		perfStats.gpuTimeEnd    = result.m_end;
+-		perfStats.gpuTimerFreq  = result.m_frequency;
++		if (m_timerQuerySupport)
++		{
++			const TimerQueryD3D11::Result& result = m_gpuTimer.m_result[BGFX_CONFIG_MAX_VIEWS];
++			perfStats.gpuTimeBegin  = result.m_begin;
++			perfStats.gpuTimeEnd    = result.m_end;
++			perfStats.gpuTimerFreq  = result.m_frequency;
++			perfStats.gpuFrameNum   = result.m_frameNum;
++		}
++		else
++		{
++			perfStats.gpuTimeBegin  = 0;
++			perfStats.gpuTimeEnd    = 0;
++			perfStats.gpuTimerFreq  = 1;
++			perfStats.gpuFrameNum   = 0;
++		}
+ 		perfStats.numDraw       = statsKeyType[0];
+ 		perfStats.numCompute    = statsKeyType[1];
+ 		perfStats.numBlit       = _render->m_numBlitItems;
+ 		perfStats.numBlitRepack = _render->m_numBlitRepack;
+ 		perfStats.maxGpuLatency = maxGpuLatency;
+-		perfStats.gpuFrameNum   = result.m_frameNum;
+ 		bx::memCopy(perfStats.numPrims, statsNumPrimsRendered, sizeof(perfStats.numPrims) );
+ 		m_nvapi.getMemoryInfo(perfStats.gpuMemoryUsed, perfStats.gpuMemoryMax);
+ 
+@@ -8476,6 +8552,10 @@ namespace bgfx { namespace d3d11
+ 		{
+ 			setLatencyStats(perfStats, latencyReport);
+ 		}
++		else
++		{
++			perfStats.latencyPresent = m_presentElapsed;
++		}
+ 
+ 		if (_render->m_debug & (BGFX_DEBUG_IFH|BGFX_DEBUG_STATS) )
+ 		{
+diff --git a/src/renderer_d3d11.h b/src/renderer_d3d11.h
+index 33c694d..78e0d4a 100644
+--- a/src/renderer_d3d11.h
++++ b/src/renderer_d3d11.h
+@@ -90,6 +90,8 @@ namespace bgfx { namespace d3d11
+ 			, m_uav(NULL)
+ 			, m_srvRaw(NULL)
+ 			, m_uavRaw(NULL)
++			, m_ringPos(0)
++			, m_ringBase(0)
+ 			, m_flags(BGFX_BUFFER_NONE)
+ 			, m_dynamic(false)
+ 		{
+@@ -97,6 +99,7 @@ namespace bgfx { namespace d3d11
+ 
+ 		void create(uint32_t _size, void* _data, uint16_t _flags, uint16_t _stride = 0, bool _vertex = false);
+ 		void update(uint32_t _offset, uint32_t _size, void* _data, bool _discard = false);
++		void updateTransient(uint32_t _size, void* _data);
+ 
+ 		void destroy()
+ 		{
+@@ -104,6 +107,8 @@ namespace bgfx { namespace d3d11
+ 			{
+ 				DX_RELEASE(m_ptr, 0);
+ 				m_dynamic = false;
++				m_ringPos = 0;
++				m_ringBase = 0;
+ 			}
+ 
+ #if BGFX_CONFIG_RENDERER_DIRECT3D11_USE_STAGING_BUFFER
+@@ -127,6 +132,8 @@ namespace bgfx { namespace d3d11
+ 		ID3D11UnorderedAccessView* m_uavRaw;
+ 
+ 		uint32_t m_size;
++		uint32_t m_ringPos;
++		uint32_t m_ringBase;
+ 		uint16_t m_flags;
+ 		bool m_dynamic;
+ 	};
+@@ -151,6 +158,7 @@ namespace bgfx { namespace d3d11
+ 			: m_ptr(NULL)
+ 			, m_code(NULL)
+ 			, m_buffer(NULL)
++			, m_bufferSize(0)
+ 			, m_constantBuffer(NULL)
+ 			, m_hash(0)
+ 			, m_rawSrvMask(0)
+@@ -194,6 +202,7 @@ namespace bgfx { namespace d3d11
+ 			if (NULL != m_buffer)
+ 			{
+ 				DX_RELEASE(m_buffer, 0);
++				m_bufferSize = 0;
+ 			}
+ 
+ 			DX_RELEASE(m_ptr, 0);
+@@ -215,6 +224,7 @@ namespace bgfx { namespace d3d11
+ 		};
+ 		const Memory* m_code;
+ 		ID3D11Buffer* m_buffer;
++		uint32_t m_bufferSize;
+ 		UniformBuffer* m_constantBuffer;
+ 
+ 		PredefinedUniform m_predefined[PredefinedUniform::Count];

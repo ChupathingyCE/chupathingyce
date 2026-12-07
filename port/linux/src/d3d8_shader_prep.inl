@@ -954,7 +954,7 @@ void d3d8_gl_map_loaded(const char *name)
 pipelines are made at a draw, so that they are made before it is shown */
 int halo_gpu_warm_draws(void)
 {
-#ifdef HALO_BGFX
+#if defined(HALO_BGFX) && !defined(HALO_XBOX_UWP)
 	return prep_enabled() && bg_active();
 #else
 	return FALSE;

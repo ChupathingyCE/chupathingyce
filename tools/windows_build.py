@@ -200,6 +200,8 @@ class WindowsTarget:
     bgfx: bool = False
     # the dedicated server (tools/server_build.py's units, no SDL)
     server: bool = False
+    # Xbox One UWP Game Mode + Direct3D 11 FL 10_1 (ninja uwp64)
+    uwp: bool = False
 
     @property
     def build(self) -> Path:
@@ -417,6 +419,49 @@ def inline_export_wrapper(source: Path, build: Path = BUILD) -> Path:
     return wrapper
 
 
+WINDOWS64_UWP = replace(
+    WINDOWS64,
+    name="uwp64",
+    abi_flags=[
+        *WINDOWS64.abi_flags,
+        "-O3",
+        "-fomit-frame-pointer",
+        "-fms-runtime-lib=dll",
+        "-DWINAPI_FAMILY=WINAPI_FAMILY_APP",
+        "-D_WIN32_WINNT=0x0A00",
+        "-DHALO_XBOX_UWP=1",
+        "-DHALO_D3D11_FL10_1=1",
+    ],
+    win32_flags=[
+        *WINDOWS64.win32_flags,
+        "-O3",
+        "-fomit-frame-pointer",
+        "-fms-runtime-lib=dll",
+        "-DWINAPI_FAMILY=WINAPI_FAMILY_APP",
+        "-DHALO_XBOX_UWP=1",
+        "-DHALO_D3D11_FL10_1=1",
+    ],
+    ldflags=[],
+    comment="Xbox One (2013 Jaguar APU) UWP Game Mode + Direct3D 11 FL 10_1 build (ninja uwp64)",
+    uwp=True,
+)
+
+
+def _find_uwp_sdl3_root() -> Optional[Path]:
+    env_root = os.environ.get("HALO_UWP_SDL3_ROOT")
+    candidates = [Path(env_root)] if env_root else []
+    candidates += [
+        Path("build/uwp-xb1-deps/SDL3-uwp"),
+        Path("build/uwp-xb1-deps/SDL-UWP"),
+    ]
+    for candidate in candidates:
+        if (candidate / "include" / "SDL3" / "SDL.h").is_file() and (
+            (candidate / "lib" / "SDL3.lib").is_file() or (candidate / "lib" / "x64" / "SDL3.lib").is_file()
+        ):
+            return candidate
+    return None
+
+
 def generate_windows_build(n: Writer, sln: Any) -> None:
     if sys.platform != "win32" or not PORT_CONFIG.is_file():
         return
@@ -425,7 +470,10 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     except OSError as error:
         print(f"Windows build disabled: cannot fetch SDL3 ({error})", file=sys.stderr)
         return
-    for target in (WINDOWS32, WINDOWS64, WINDOWS64_SERVER):
+    targets = [WINDOWS32, WINDOWS64, WINDOWS64_SERVER]
+    if _find_uwp_sdl3_root() is not None:
+        targets.append(WINDOWS64_UWP)
+    for target in targets:
         generate_windows_target(n, sln, target)
 
 
@@ -444,9 +492,17 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     build = target.build
     tags_header = build / "halo_msvc_tags.h"
     obj_dir = build / "obj"
-    output = build / (f"{SERVER_OUTPUT_NAME}.exe" if target.server else "chupathingy.exe")
+    output = build / (f"{SERVER_OUTPUT_NAME}.exe" if target.server else ("chupathingyce_xb1.exe" if target.uwp else "chupathingy.exe"))
     sdl_dll = build / "SDL3.dll"
-    sdl_lib = SDL_DIR / "lib" / target.sdl_arch
+    uwp_sdl_root = _find_uwp_sdl3_root() if target.uwp else None
+    if target.uwp and uwp_sdl_root is not None:
+        sdl_include = uwp_sdl_root / "include"
+        sdl_lib = (uwp_sdl_root / "lib" / "x64") if (uwp_sdl_root / "lib" / "x64" / "SDL3.lib").is_file() else (uwp_sdl_root / "lib")
+        sdl_bin_dll = (uwp_sdl_root / "bin" / "SDL3.dll") if (uwp_sdl_root / "bin" / "SDL3.dll").is_file() else (sdl_lib / "SDL3.dll")
+    else:
+        sdl_include = SDL_DIR / "include"
+        sdl_lib = SDL_DIR / "lib" / target.sdl_arch
+        sdl_bin_dll = sdl_lib / "SDL3.dll"
     cc = getattr(sln, "windows_cc", None) or "clang"
     rc = getattr(sln, "windows_rc", None) or "llvm-rc"
     prefix_header = PORT_DIR / "include" / "halo_windows_prefix.h"
@@ -476,13 +532,27 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         depfile="$out.d",
         deps="gcc",
     )
-    n.rule(
-        name=f"{prefix}_link",
-        command=f"${prefix}_cc $ldflags -o $out --rsp-quoting=windows @$out.rsp $libs",
-        description=f"{label} LINK $out",
-        rspfile="$out.rsp",
-        rspfile_content="$in_newline",
-    )
+    if target.uwp:
+        n.rule(
+            name=f"{prefix}_cl",
+            command="cl.exe /nologo $clflags /Fo$out /c $in",
+            description=f"{label} CL $out",
+        )
+        n.rule(
+            name=f"{prefix}_link",
+            command="lld-link /NOLOGO $ldflags /OUT:$out @$out.rsp $libs",
+            description=f"{label} LINK $out",
+            rspfile="$out.rsp",
+            rspfile_content="$in_newline",
+        )
+    else:
+        n.rule(
+            name=f"{prefix}_link",
+            command=f"${prefix}_cc $ldflags -o $out --rsp-quoting=windows @$out.rsp $libs",
+            description=f"{label} LINK $out",
+            rspfile="$out.rsp",
+            rspfile_content="$in_newline",
+        )
     # the executable's icon and version information (port/windows/halo.rc),
     # compiled by LLVM's resource compiler and linked in as a .res
     resource = build / "halo.res"
@@ -528,7 +598,8 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     # the ragdolls' Jolt Physics (linux_build.py, JOLT_DIR): the game's, not
     # the dedicated server's, unless configure.py --without-ragdolls
     use_jolt = not target.server and getattr(sln, "with_ragdolls", True)
-    abi = " ".join(target.abi_flags + [march_flag(sln)] + (["-DHALO_RELEASE"] if getattr(sln, "port_release", False)
+    target_march = "-march=btver2 -mtune=btver2" if target.uwp else march_flag(sln)
+    abi = " ".join(target.abi_flags + [target_march] + (["-DHALO_RELEASE"] if getattr(sln, "port_release", False)
                                                            else ["-fstack-protector-strong"])
                    + game_browser_defines(sln) + (["-DHALO_JOLT"] if use_jolt else [])
                    # configure.py --window-rebase: the 32-bit build's memory
@@ -537,7 +608,6 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
                    # 0x80000000 up for itself (source/cseries/xbox_address.h)
                    + (["-DHALO_WINDOW_REBASE"] if target is WINDOWS32 and getattr(sln, "window_rebase", False)
                       else []))
-    sdl_include = SDL_DIR / "include"
     # the movies' FFmpeg (port/linux/src/bink_ffmpeg.c), static, built with
     # the same clang for the same target (tools/ffmpeg_build.py); with
     # configure.py --without-ffmpeg, bink_null.c's stubs skip the movies
@@ -554,32 +624,56 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     # and headers of the platform units (d3d8_gl.c, sdl_platform.c)
     use_bgfx = target.bgfx and not target.server and bgfx_available(sln)
     bgfx_libraries = bgfx_build(n, BgfxTarget(
-        name=prefix, platform="windows", cc=f"{compile_launcher(sln)}{cc}",
-        target_flags=[f"--target={target.triple}", "-gcodeview", march_flag(sln)],
+        name=prefix, platform="windows_uwp" if target.uwp else "windows", cc=f"{compile_launcher(sln)}{cc}",
+        target_flags=[f"--target={target.triple}", "-gcodeview", target_march],
         build_dir=build / "bgfx", archive_command="llvm-ar rcs $out $in",
     )) if use_bgfx else []
     bgfx_cflags = " ".join(bgfx_include_flags()) if use_bgfx else ""
     # (the server links no SDL: server/platform/sdl_headless.c has the few
     # functions it calls)
-    libs = " ".join(
-        ([] if target.server else [_quote(sdl_lib / "SDL3.lib")])
-        + [str(library) for library in bgfx_libraries]
-        # (bgfx's OpenGL renderer sets the window's pixel format and swaps
-        # its buffers with GDI's functions)
-        + (["-lgdi32"] if use_bgfx else [])
-        + ffmpeg_libs
-        + [f"-l{lib}" for lib in config.get("libraries", [])]
-    )
-    # (the linker's map beside the program, chupathingy.map: its functions'
-    # addresses, kept with the symbols, tools/ci_build.py)
-    base_ldflags = list(target.ldflags) + ["-Wl,/MAP"]
-    if getattr(sln, "port_release", False) and not target.server:
-        # no console window (the port's log goes to halo.log instead,
-        # win32_posix.c): under Wine (Proton, gamescope) the console window
-        # can hide the game's window
-        base_ldflags += ["-Wl,/SUBSYSTEM:WINDOWS", "-Wl,/ENTRY:mainCRTStartup"]
+    if target.uwp:
+        vc_tools = os.environ.get("VCToolsInstallDir", "")
+        store_lib = Path(vc_tools) / "lib" / "x64" / "store" if vc_tools else None
+        libs = " ".join(
+            [_quote(sdl_lib / "SDL3.lib")]
+            + [_quote(library) for library in bgfx_libraries]
+            + ["WindowsApp.lib", "runtimeobject.lib", "d3d11.lib", "dxgi.lib", "dxguid.lib",
+               "ws2_32.lib", "iphlpapi.lib", "bcrypt.lib",
+               "msvcrt.lib", "vcruntime.lib", "ucrt.lib"]
+        )
+        base_ldflags = [
+            "/APPCONTAINER",
+            "/SUBSYSTEM:WINDOWS",
+            "/HIGHENTROPYVA:NO",
+            "/STACK:0x800000",
+            "/DYNAMICBASE",
+            "/NXCOMPAT",
+            "/OPT:REF",
+            "/OPT:ICF",
+            "/DEBUG:NONE",
+            f"/LLDMAP:{_quote(build / 'chupathingyce_xb1.map')}",
+            *([f"/LIBPATH:{_quote(store_lib)}"] if store_lib and store_lib.is_dir() else []),
+        ]
     else:
-        base_ldflags += ["-Wl,/SUBSYSTEM:CONSOLE"]
+        libs = " ".join(
+            ([] if target.server else [_quote(sdl_lib / "SDL3.lib")])
+            + [str(library) for library in bgfx_libraries]
+            # (bgfx's OpenGL renderer sets the window's pixel format and swaps
+            # its buffers with GDI's functions)
+            + (["-lgdi32"] if use_bgfx else [])
+            + ffmpeg_libs
+            + [f"-l{lib}" for lib in config.get("libraries", [])]
+        )
+        # (the linker's map beside the program, chupathingy.map: its functions'
+        # addresses, kept with the symbols, tools/ci_build.py)
+        base_ldflags = list(target.ldflags) + ["-Wl,/MAP"]
+        if getattr(sln, "port_release", False) and not target.server:
+            # no console window (the port's log goes to halo.log instead,
+            # win32_posix.c): under Wine (Proton, gamescope) the console window
+            # can hide the game's window
+            base_ldflags += ["-Wl,/SUBSYSTEM:WINDOWS", "-Wl,/ENTRY:mainCRTStartup"]
+        else:
+            base_ldflags += ["-Wl,/SUBSYSTEM:CONSOLE"]
 
     def emit(obj_dir: Path, output: Path, extra_cflags: List[str], extra_ldflags: List[str],
              extra_objects: List[Path], implicit_inputs: List[Path]) -> None:
@@ -713,9 +807,10 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
                 add_object(source, win32_cflags if source.name.startswith("win32_") else platform_cflags)
         # internet play's UPnP (port/third_party/miniupnpc), on Winsock, as
         # its own build has it
-        for source in miniupnpc_sources():
-            add_object(source, " ".join([abi, *WIN32_FLAGS, miniupnpc_include, f"-I{MINIUPNPC_DIR / 'src'}",
-                                         "-D_CRT_SECURE_NO_WARNINGS", "-D_WINSOCK_DEPRECATED_NO_WARNINGS", "-w"]))
+        if not target.uwp:
+            for source in miniupnpc_sources():
+                add_object(source, " ".join([abi, *WIN32_FLAGS, miniupnpc_include, f"-I{MINIUPNPC_DIR / 'src'}",
+                                             "-D_CRT_SECURE_NO_WARNINGS", "-D_WINSOCK_DEPRECATED_NO_WARNINGS", "-w"]))
         for source in embedded_assets:
             add_object(source, platform_cflags)
         # the dedicated server's platform units (server_platform.c and
@@ -769,17 +864,51 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         # the ragdolls' Jolt Physics and its C face, C++ with the C runtime's
         # own C++ library (no exceptions, as bgfx's)
         if use_jolt:
-            jolt_flags = " ".join([f"--target={target.triple}", march_flag(sln), "-gcodeview", "-D_HAS_EXCEPTIONS=0",
+            jolt_flags = " ".join([f"--target={target.triple}", target_march, "-gcodeview", "-D_HAS_EXCEPTIONS=0",
+                                   *(["-fms-runtime-lib=dll", "-DWINAPI_FAMILY=WINAPI_FAMILY_APP"] if target.uwp else []),
                                    "-D_CRT_SECURE_NO_WARNINGS", *(flag for flag in JOLT_CXX_FLAGS
                                                                   if not flag.startswith("-D_GLIBCXX")),
                                    *JOLT_DEFINES, f"-I{JOLT_DIR}"])
             for source in jolt_sources():
                 add_object(source, jolt_flags)
 
+        if target.uwp:
+            uwp_dir = Path("port/uwp-xb1")
+            add_object(uwp_dir / "uwp_xb1_compat.c", f"{win32_cflags} -I{uwp_dir}")
+            host_obj = obj_dir / "port/uwp-xb1/uwp_xb1_host.obj"
+            audio_obj = obj_dir / "port/uwp-xb1/uwp_xb1_audio.obj"
+            winrt_obj = obj_dir / "port/uwp-xb1/winrt_main.obj"
+            uwp_cpp_flags = " ".join([
+                "/TP", "/std:c++20", "/O2", "/Oi", "/Ot", "/arch:AVX", "/MD", "/EHsc", "/permissive-",
+                "/DWINAPI_FAMILY=WINAPI_FAMILY_APP", "/D_WIN32_WINNT=0x0A00",
+                "/DNOMINMAX", "/D_CRT_SECURE_NO_WARNINGS",
+                "/DHALO_XBOX_UWP=1", "/DHALO_D3D11_FL10_1=1", "/DUWP_XB1_USE_SDL3=1",
+                f"/I{_quote(uwp_dir)}", f"/I{_quote(sdl_include)}",
+            ])
+            n.build(
+                outputs=host_obj,
+                rule=f"{prefix}_cl",
+                inputs=uwp_dir / "uwp_xb1_host.cpp",
+                variables={"clflags": uwp_cpp_flags},
+            )
+            n.build(
+                outputs=audio_obj,
+                rule=f"{prefix}_cl",
+                inputs=uwp_dir / "uwp_xb1_audio.cpp",
+                variables={"clflags": uwp_cpp_flags},
+            )
+            n.build(
+                outputs=winrt_obj,
+                rule=f"{prefix}_cl",
+                inputs=uwp_dir / "winrt_main.cpp",
+                variables={"clflags": uwp_cpp_flags},
+            )
+            objects.extend([host_obj, audio_obj, winrt_obj])
+
         n.build(
             outputs=output,
             rule=f"{prefix}_link",
-            inputs=objects + extra_objects + [resource],
+            inputs=objects + extra_objects + ([] if target.uwp else [resource]),
             implicit=[*ffmpeg_inputs, *bgfx_libraries],
             variables={"ldflags": " ".join(base_ldflags + extra_ldflags), "libs": libs},
         )
@@ -835,13 +964,21 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     # link-time optimisation (configure.py --lto)
     lto = lto_mode(sln)
     lto_cflags = [] if lto == "off" else ["-flto=thin" if lto == "thin" else "-flto=full"]
+    if target.uwp:
+        lto_ldflags = (
+            ["/OPT:LLDLTO=3", f"/LLDLTOCACHE:{_quote(build / 'thinlto-cache')}"]
+            if lto == "thin"
+            else (["/OPT:LLDLTO=3"] if lto == "full" else [])
+        )
+    else:
+        lto_ldflags = lto_cflags + [OPTIMISATION] if lto_cflags else []
     emit(obj_dir, output, lto_cflags + profile_use_flags(profile),
-         lto_cflags + [OPTIMISATION] if lto_cflags else [], [], [profile] if profile else [])
+         lto_ldflags, [], [profile] if profile else [])
     if target.server:
         n.build(outputs=prefix, rule="phony", inputs=[output])
         n.newline()
         return
-    n.build(outputs=sdl_dll, rule=f"{prefix}_copy", inputs=sdl_lib / "SDL3.dll")
+    n.build(outputs=sdl_dll, rule=f"{prefix}_copy", inputs=sdl_bin_dll)
     # internet play's MQTT brokers, a file beside the game (network.brokers_file)
     brokers = build / "brokers.txt"
     n.build(outputs=brokers, rule=f"{prefix}_copy", inputs=Path("port/assets/network/brokers.txt"))
