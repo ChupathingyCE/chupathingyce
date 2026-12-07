@@ -899,6 +899,7 @@ static int bgpp_stage_begin(const struct opensauce_pp_frame *frame)
 	struct bg_target *target;
 	unsigned short rect[4];
 
+	bg_batch_flush();
 	if (!bgpp_prepare())
 		return FALSE;
 	ppgl_log_once(5, "a stage begun on bgfx (the map has post-processing)");

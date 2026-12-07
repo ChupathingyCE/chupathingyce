@@ -1,0 +1,902 @@
+diff --git a/src/renderer_d3d11.cpp b/src/renderer_d3d11.cpp
+index 7cf77c9d8..bb277b9ed 100644
+--- a/src/renderer_d3d11.cpp
++++ b/src/renderer_d3d11.cpp
+@@ -1270,6 +1270,64 @@ namespace bgfx { namespace d3d11
+ 				m_deviceCtx1 = NULL;
+ 			}
+ 
++#if BX_PLATFORM_WINRT
++			m_cbRingSupported = false;
++			if (NULL != m_deviceCtx1)
++			{
++				D3D11_FEATURE_DATA_D3D11_OPTIONS opts;
++				bx::memSet(&opts, 0, sizeof(opts) );
++				if (SUCCEEDED(m_device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &opts, sizeof(opts) ) )
++				&&  opts.ConstantBufferOffsetting
++				&&  opts.MapNoOverwriteOnDynamicConstantBuffer)
++				{
++					auto createCbRing = [&](CbRing& _ring, uint32_t _preferredSize) -> bool
++					{
++						const uint32_t sizes[] = { _preferredSize, 2u<<20, 1u<<20, 256u<<10 };
++						for (uint32_t sz : sizes)
++						{
++							if (sz > _preferredSize)
++							{
++								continue;
++							}
++							D3D11_BUFFER_DESC desc = {};
++							desc.ByteWidth      = sz;
++							desc.Usage          = D3D11_USAGE_DYNAMIC;
++							desc.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
++							desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
++							if (SUCCEEDED(m_device->CreateBuffer(&desc, NULL, &_ring.m_ptr) ) && NULL != _ring.m_ptr)
++							{
++								_ring.m_size  = sz;
++								_ring.m_pos   = sz;
++								_ring.m_bound = false;
++								return true;
++							}
++						}
++						return false;
++					};
++
++					if (createCbRing(m_vsCbRing, 8u<<20)
++					&&  createCbRing(m_fsCbRing, 2u<<20) )
++					{
++						m_cbRingSupported = true;
++					}
++					else
++					{
++						DX_RELEASE(m_vsCbRing.m_ptr, 0);
++						DX_RELEASE(m_fsCbRing.m_ptr, 0);
++						m_vsCbRing = {};
++						m_fsCbRing = {};
++					}
++				}
++				BX_TRACE("WinRT D3D11: ConstantBufferOffsetting=%d MapNoOverwriteOnDynamicConstantBuffer=%d cbRing=%d (VS=%uKB PS=%uKB)"
++					, (int)opts.ConstantBufferOffsetting
++					, (int)opts.MapNoOverwriteOnDynamicConstantBuffer
++					, (int)m_cbRingSupported
++					, m_vsCbRing.m_size >> 10
++					, m_fsCbRing.m_size >> 10
++					);
++			}
++#endif // BX_PLATFORM_WINRT
++
+ #if USE_D3D11_DYNAMIC_LIB
+ 			if constexpr (BX_ENABLED(BGFX_CONFIG_DEBUG_ANNOTATION) )
+ 			{
+@@ -1777,6 +1835,11 @@ namespace bgfx { namespace d3d11
+ 			m_agsDll = NULL;
+ 
+ 			m_deviceCtx->ClearState();
++#if BX_PLATFORM_WINRT
++			invalidateCachedPipelineState(true);
++			m_vsTexturesBound = false;
++			m_psTexturesDirty = false;
++#endif // BX_PLATFORM_WINRT
+ 			m_deviceCtx->Flush();
+ 
+ 			m_zeroInitTileCache.invalidate();
+@@ -1794,6 +1857,13 @@ namespace bgfx { namespace d3d11
+ 			m_textures.each([](TextureD3D11& _texture) { _texture.destroy(); });
+ 
+ 			DX_RELEASE(m_uploadRing, 0);
++#if BX_PLATFORM_WINRT
++			DX_RELEASE(m_vsCbRing.m_ptr, 0);
++			DX_RELEASE(m_fsCbRing.m_ptr, 0);
++			m_vsCbRing = {};
++			m_fsCbRing = {};
++			m_cbRingSupported = false;
++#endif // BX_PLATFORM_WINRT
+ 
+ 			DX_RELEASE_I(m_deviceCtx1);
+ 			DX_RELEASE(m_annotation, 1);
+@@ -2342,6 +2412,9 @@ namespace bgfx { namespace d3d11
+ 				| BGFX_STATE_DEPTH_TEST_ALWAYS
+ 				;
+ 
++#if BX_PLATFORM_WINRT
++			invalidateCachedPipelineState(true);
++#endif // BX_PLATFORM_WINRT
+ 			setBlendState(state);
+ 			setDepthStencilState(state);
+ 			setRasterizerState(state);
+@@ -2370,9 +2443,12 @@ namespace bgfx { namespace d3d11
+ 			uint8_t flags = predefined.m_type;
+ 			setShaderUniform(flags, predefined.m_loc, proj, 4);
+ 
+-			commitShaderConstants();
++			commitShaderConstants(true);
+ 			m_textures[_blitter.m_texture.idx].commit(0, BGFX_SAMPLER_INTERNAL_DEFAULT, NULL);
+ 			commitTextureStage();
++#if BX_PLATFORM_WINRT
++			invalidateCachedPipelineState(true);
++#endif // BX_PLATFORM_WINRT
+ 		}
+ 
+ 		void dbgTextRender(TextVideoMemBlitter& _blitter, uint32_t _numIndices) override
+@@ -2507,6 +2583,9 @@ namespace bgfx { namespace d3d11
+ 			m_rasterizerStateCache.invalidate();
+ 			m_samplerStateCache.invalidate();
+ 			m_srvUavLru.invalidate();
++#if BX_PLATFORM_WINRT
++			invalidateCachedPipelineState(true);
++#endif // BX_PLATFORM_WINRT
+ 		}
+ 
+ 		void invalidateCompute()
+@@ -2569,6 +2648,11 @@ namespace bgfx { namespace d3d11
+ 			{
+ 				m_deviceCtx->Flush();
+ 				m_deviceCtx->ClearState();
++#if BX_PLATFORM_WINRT
++				invalidateCachedPipelineState(true);
++				m_vsTexturesBound = false;
++				m_psTexturesDirty = false;
++#endif // BX_PLATFORM_WINRT
+ 				m_dxgi.trim();
+ 				suspend(m_device);
+ 				m_reset |= BGFX_RESET_SUSPEND;
+@@ -2662,6 +2746,11 @@ namespace bgfx { namespace d3d11
+ 
+ 				m_deviceCtx->Flush();
+ 				m_deviceCtx->ClearState();
++#if BX_PLATFORM_WINRT
++				invalidateCachedPipelineState(true);
++				m_vsTexturesBound = false;
++				m_psTexturesDirty = false;
++#endif // BX_PLATFORM_WINRT
+ 
+ 				if (mainFrameBuffer().isSwapChain() )
+ 				{
+@@ -2756,17 +2845,166 @@ namespace bgfx { namespace d3d11
+ #endif // BX_PLATFORM_WINRT
+ 		}
+ 
+-		void commitShaderConstants()
++#if BX_PLATFORM_WINRT
++		void invalidateCachedPipelineState(bool _clearTextures = true)
++		{
++			m_boundVs                = NULL;
++			m_boundPs                = NULL;
++			m_boundVsCb              = NULL;
++			m_boundPsCb              = NULL;
++			m_vsCbRing.m_bound       = false;
++			m_fsCbRing.m_bound       = false;
++			m_lastVsConstSize        = 0;
++			m_lastFsConstSize        = 0;
++			m_lastVsConstShader      = NULL;
++			m_lastFsConstShader      = NULL;
++			m_boundInputLayout       = NULL;
++			m_lastLayoutVsHash       = 0;
++			m_lastLayoutInst         = UINT16_MAX;
++			m_boundBlendState        = NULL;
++			m_boundDepthStencilState = NULL;
++			m_boundStencilRef        = UINT32_MAX;
++			m_boundRasterizerState   = NULL;
++			m_boundVb0               = NULL;
++			m_boundVb0Valid          = false;
++			if (_clearTextures)
++			{
++				bx::memSet(m_boundPsSrv, 0, sizeof(m_boundPsSrv) );
++				bx::memSet(m_boundPsSampler, 0, sizeof(m_boundPsSampler) );
++				m_vsTexturesBound = true;
++				m_psTexturesDirty = true;
++			}
++		}
++
++		void uploadAndBindConstantBuffer(bool _vs, const ShaderD3D11* _shader, const void* _data, uint32_t _dataSize)
++		{
++			if (NULL == _shader || 0 == _shader->m_bufferSize)
++			{
++				return;
++			}
++
++			const uint32_t copySize = bx::min(_shader->m_bufferSize, _dataSize);
++			uint8_t* lastData = _vs ? m_lastVsConst : m_lastFsConst;
++			uint32_t& lastSize = _vs ? m_lastVsConstSize : m_lastFsConstSize;
++			CbRing& ring = _vs ? m_vsCbRing : m_fsCbRing;
++			ID3D11Buffer*& boundCb = _vs ? m_boundVsCb : m_boundPsCb;
++
++			if (m_cbRingSupported)
++			{
++				if (ring.m_bound
++				&&  lastSize == copySize
++				&&  0 == bx::memCmp(lastData, _data, copySize) )
++				{
++					return;
++				}
++
++				const uint32_t alignedSize = bx::alignUp(copySize, 256u);
++				if (alignedSize <= ring.m_size && (alignedSize >> 4) <= 4096u)
++				{
++					uint32_t offset = bx::alignUp(ring.m_pos, 256u);
++					D3D11_MAP mapType = D3D11_MAP_WRITE_NO_OVERWRITE;
++					if (offset + alignedSize > ring.m_size)
++					{
++						offset  = 0;
++						mapType = D3D11_MAP_WRITE_DISCARD;
++					}
++
++					D3D11_MAPPED_SUBRESOURCE mapped;
++					if (SUCCEEDED(m_deviceCtx->Map(ring.m_ptr, 0, mapType, 0, &mapped) ) )
++					{
++						bx::memCopy( (uint8_t*)mapped.pData + offset, _data, copySize);
++						m_deviceCtx->Unmap(ring.m_ptr, 0);
++
++						ring.m_pos = offset + alignedSize;
++						const UINT firstConst = offset >> 4;
++						const UINT numConsts  = alignedSize >> 4;
++						if (_vs)
++						{
++							m_deviceCtx1->VSSetConstantBuffers1(0, 1, &ring.m_ptr, &firstConst, &numConsts);
++						}
++						else
++						{
++							m_deviceCtx1->PSSetConstantBuffers1(0, 1, &ring.m_ptr, &firstConst, &numConsts);
++						}
++
++						ring.m_bound = true;
++						boundCb = ring.m_ptr;
++						bx::memCopy(lastData, _data, copySize);
++						lastSize = copySize;
++						return;
++					}
++				}
++			}
++
++			if (NULL == _shader->m_buffer)
++			{
++				return;
++			}
++
++			const ShaderD3D11*& lastShader = _vs ? m_lastVsConstShader : m_lastFsConstShader;
++			if (lastShader == _shader
++			&&  boundCb == _shader->m_buffer
++			&&  lastSize == copySize
++			&&  0 == bx::memCmp(lastData, _data, copySize) )
++			{
++				return;
++			}
++
++			if (boundCb != _shader->m_buffer)
++			{
++				if (_vs)
++				{
++					m_deviceCtx->VSSetConstantBuffers(0, 1, &_shader->m_buffer);
++				}
++				else
++				{
++					m_deviceCtx->PSSetConstantBuffers(0, 1, &_shader->m_buffer);
++				}
++				boundCb = _shader->m_buffer;
++				ring.m_bound = false;
++			}
++
++			updateConstantBuffer(m_deviceCtx, _shader, _data, copySize);
++			bx::memCopy(lastData, _data, copySize);
++			lastSize = copySize;
++			lastShader = _shader;
++		}
++#endif // BX_PLATFORM_WINRT
++
++		void commitShaderConstants(bool _direct = false)
+ 		{
++			BX_UNUSED(_direct);
+ 			if (0 < m_vsChanges)
+ 			{
++#if BX_PLATFORM_WINRT
++				if (_direct)
++				{
++					updateConstantBuffer(m_deviceCtx, m_currentProgram->m_vsh, m_vsScratch, sizeof(m_vsScratch) );
++				}
++				else
++				{
++					uploadAndBindConstantBuffer(true, m_currentProgram->m_vsh, m_vsScratch, sizeof(m_vsScratch) );
++				}
++#else
+ 				updateConstantBuffer(m_deviceCtx, m_currentProgram->m_vsh, m_vsScratch, sizeof(m_vsScratch) );
++#endif // BX_PLATFORM_WINRT
+ 				m_vsChanges = 0;
+ 			}
+ 
+ 			if (0 < m_fsChanges)
+ 			{
++#if BX_PLATFORM_WINRT
++				if (_direct)
++				{
++					updateConstantBuffer(m_deviceCtx, m_currentProgram->m_fsh, m_fsScratch, sizeof(m_fsScratch) );
++				}
++				else
++				{
++					uploadAndBindConstantBuffer(false, m_currentProgram->m_fsh, m_fsScratch, sizeof(m_fsScratch) );
++				}
++#else
+ 				updateConstantBuffer(m_deviceCtx, m_currentProgram->m_fsh, m_fsScratch, sizeof(m_fsScratch) );
++#endif // BX_PLATFORM_WINRT
+ 				m_fsChanges = 0;
+ 			}
+ 		}
+@@ -2898,6 +3136,16 @@ namespace bgfx { namespace d3d11
+ 
+ 		void setInputLayout(uint8_t _numStreams, const VertexLayout** _layouts, const ProgramD3D11& _program, uint16_t _numInstanceData)
+ 		{
++#if BX_PLATFORM_WINRT
++			if (1 == _numStreams
++			&&  NULL != m_boundInputLayout
++			&&  _layouts[0]->m_hash == m_lastLayoutKeyHash
++			&&  _program.m_vsh->m_hash == m_lastLayoutVsHash
++			&&  _numInstanceData == m_lastLayoutInst)
++			{
++				return;
++			}
++#endif // BX_PLATFORM_WINRT
+ 			bx::HashMurmur2A murmur;
+ 			murmur.begin();
+ 			murmur.add(_numInstanceData);
+@@ -3010,7 +3258,25 @@ namespace bgfx { namespace d3d11
+ 				m_inputLayoutCache.add(layoutHash, inputLayout);
+ 			}
+ 
++#if BX_PLATFORM_WINRT
++			if (m_boundInputLayout != inputLayout)
++			{
++				m_deviceCtx->IASetInputLayout(inputLayout);
++				m_boundInputLayout = inputLayout;
++			}
++			if (1 == _numStreams)
++			{
++				m_lastLayoutKeyHash = _layouts[0]->m_hash;
++				m_lastLayoutVsHash  = _program.m_vsh->m_hash;
++				m_lastLayoutInst    = _numInstanceData;
++			}
++			else
++			{
++				m_lastLayoutInst = UINT16_MAX;
++			}
++#else
+ 			m_deviceCtx->IASetInputLayout(inputLayout);
++#endif // BX_PLATFORM_WINRT
+ 		}
+ 
+ 		void setInputLayout(const VertexLayout& _layout, const ProgramD3D11& _program, uint16_t _numInstanceData)
+@@ -3146,7 +3412,25 @@ namespace bgfx { namespace d3d11
+ 				blendFactor[3] = ( (_rgba    )&0xff)/255.0f;
+ 			}
+ 
++#if BX_PLATFORM_WINRT
++			if (m_boundBlendState != bs
++			||  m_boundSampleMask != _sampleMask
++			||  m_boundBlendFactor[0] != blendFactor[0]
++			||  m_boundBlendFactor[1] != blendFactor[1]
++			||  m_boundBlendFactor[2] != blendFactor[2]
++			||  m_boundBlendFactor[3] != blendFactor[3])
++			{
++				m_deviceCtx->OMSetBlendState(bs, blendFactor, _sampleMask);
++				m_boundBlendState = bs;
++				m_boundSampleMask = _sampleMask;
++				m_boundBlendFactor[0] = blendFactor[0];
++				m_boundBlendFactor[1] = blendFactor[1];
++				m_boundBlendFactor[2] = blendFactor[2];
++				m_boundBlendFactor[3] = blendFactor[3];
++			}
++#else
+ 			m_deviceCtx->OMSetBlendState(bs, blendFactor, _sampleMask);
++#endif // BX_PLATFORM_WINRT
+ 		}
+ 
+ 		void setDepthStencilState(uint64_t _state, uint64_t _stencil = 0)
+@@ -3198,7 +3482,17 @@ namespace bgfx { namespace d3d11
+ 				m_depthStencilStateCache.add(hash, dss);
+ 			}
+ 
++#if BX_PLATFORM_WINRT
++			if (m_boundDepthStencilState != dss
++			||  m_boundStencilRef != ref)
++			{
++				m_deviceCtx->OMSetDepthStencilState(dss, ref);
++				m_boundDepthStencilState = dss;
++				m_boundStencilRef = ref;
++			}
++#else
+ 			m_deviceCtx->OMSetDepthStencilState(dss, ref);
++#endif // BX_PLATFORM_WINRT
+ 		}
+ 
+ 		void setDebugWireframe(bool _wireframe)
+@@ -3207,6 +3501,9 @@ namespace bgfx { namespace d3d11
+ 			{
+ 				m_wireframe = _wireframe;
+ 				m_rasterizerStateCache.invalidate();
++#if BX_PLATFORM_WINRT
++				m_boundRasterizerState = NULL;
++#endif // BX_PLATFORM_WINRT
+ 			}
+ 		}
+ 
+@@ -3287,7 +3584,15 @@ namespace bgfx { namespace d3d11
+ 				m_rasterizerStateCache.add(key, rs);
+ 			}
+ 
++#if BX_PLATFORM_WINRT
++			if (m_boundRasterizerState != rs)
++			{
++				m_deviceCtx->RSSetState(rs);
++				m_boundRasterizerState = rs;
++			}
++#else
+ 			m_deviceCtx->RSSetState(rs);
++#endif // BX_PLATFORM_WINRT
+ 		}
+ 
+ 		ID3D11SamplerState* getSamplerState(uint32_t _flags, const float _rgba[4], uint8_t _lodMin = 0, uint8_t _lodMax = UINT8_MAX)
+@@ -3416,8 +3721,18 @@ namespace bgfx { namespace d3d11
+ 
+ 			ID3D11DeviceContext* deviceCtx = m_deviceCtx;
+ 
++#if BX_PLATFORM_WINRT
++			const bool needVsTex = (NULL == m_currentProgram || NULL == m_currentProgram->m_vsh || m_currentProgram->m_vsh->m_hasSamplers);
++			if (needVsTex || m_vsTexturesBound)
++			{
++				deviceCtx->VSSetShaderResources(0, maxTextureSamplers, m_textureStage.m_srv);
++				deviceCtx->VSSetSamplers(0, maxTextureSamplers, m_textureStage.m_sampler);
++				m_vsTexturesBound = needVsTex;
++			}
++#else
+ 			deviceCtx->VSSetShaderResources(0, maxTextureSamplers, m_textureStage.m_srv);
+ 			deviceCtx->VSSetSamplers(0, maxTextureSamplers, m_textureStage.m_sampler);
++#endif // BX_PLATFORM_WINRT
+ 
+ 			if (m_featureLevel > D3D_FEATURE_LEVEL_11_0)
+ 			{
+@@ -3432,8 +3747,47 @@ namespace bgfx { namespace d3d11
+ 					);
+ 			}
+ 
++#if BX_PLATFORM_WINRT
++			if (m_psTexturesDirty)
++			{
++				deviceCtx->PSSetShaderResources(0, maxTextureSamplers, m_textureStage.m_srv);
++				deviceCtx->PSSetSamplers(0, maxTextureSamplers, m_textureStage.m_sampler);
++				bx::memCopy(m_boundPsSrv, m_textureStage.m_srv, maxTextureSamplers * sizeof(ID3D11ShaderResourceView*) );
++				bx::memCopy(m_boundPsSampler, m_textureStage.m_sampler, maxTextureSamplers * sizeof(ID3D11SamplerState*) );
++				m_psTexturesDirty = false;
++			}
++			else
++			{
++				uint32_t firstSrv = maxTextureSamplers, lastSrv = 0;
++				uint32_t firstSamp = maxTextureSamplers, lastSamp = 0;
++				for (uint32_t ii = 0; ii < maxTextureSamplers; ++ii)
++				{
++					if (m_boundPsSrv[ii] != m_textureStage.m_srv[ii])
++					{
++						m_boundPsSrv[ii] = m_textureStage.m_srv[ii];
++						if (ii < firstSrv) firstSrv = ii;
++						lastSrv = ii;
++					}
++					if (m_boundPsSampler[ii] != m_textureStage.m_sampler[ii])
++					{
++						m_boundPsSampler[ii] = m_textureStage.m_sampler[ii];
++						if (ii < firstSamp) firstSamp = ii;
++						lastSamp = ii;
++					}
++				}
++				if (firstSrv < maxTextureSamplers)
++				{
++					deviceCtx->PSSetShaderResources(firstSrv, lastSrv - firstSrv + 1, &m_textureStage.m_srv[firstSrv]);
++				}
++				if (firstSamp < maxTextureSamplers)
++				{
++					deviceCtx->PSSetSamplers(firstSamp, lastSamp - firstSamp + 1, &m_textureStage.m_sampler[firstSamp]);
++				}
++			}
++#else
+ 			deviceCtx->PSSetShaderResources(0, maxTextureSamplers, m_textureStage.m_srv);
+ 			deviceCtx->PSSetSamplers(0, maxTextureSamplers, m_textureStage.m_sampler);
++#endif // BX_PLATFORM_WINRT
+ 		}
+ 
+ 		void invalidateTextureStage()
+@@ -4006,6 +4360,9 @@ namespace bgfx { namespace d3d11
+ 			deviceCtx->OMSetRenderTargets(BX_COUNTOF(rtv), rtv, dsv);
+ 			deviceCtx->IASetInputLayout(inputLayout);
+ 			deviceCtx->IASetPrimitiveTopology(topology);
++#if BX_PLATFORM_WINRT
++			invalidateCachedPipelineState(true);
++#endif // BX_PLATFORM_WINRT
+ 
+ 			for (uint32_t ii = 0; ii < BX_COUNTOF(rtv); ++ii)
+ 			{
+@@ -4182,6 +4539,9 @@ namespace bgfx { namespace d3d11
+ 
+ 				deviceCtx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+ 				deviceCtx->Draw(4, 0);
++#if BX_PLATFORM_WINRT
++				invalidateCachedPipelineState(false);
++#endif // BX_PLATFORM_WINRT
+ 			}
+ 		}
+ 
+@@ -4349,6 +4709,49 @@ namespace bgfx { namespace d3d11
+ 		uint32_t m_vsChanges;
+ 		uint32_t m_fsChanges;
+ 
++#if BX_PLATFORM_WINRT
++		struct CbRing
++		{
++			ID3D11Buffer* m_ptr   = NULL;
++			uint32_t      m_size  = 0;
++			uint32_t      m_pos   = 0;
++			bool          m_bound = false;
++		};
++		CbRing m_vsCbRing;
++		CbRing m_fsCbRing;
++		bool   m_cbRingSupported = false;
++
++		uint8_t            m_lastVsConst[64<<10];
++		uint8_t            m_lastFsConst[64<<10];
++		uint32_t           m_lastVsConstSize = 0;
++		uint32_t           m_lastFsConstSize = 0;
++		const ShaderD3D11* m_lastVsConstShader = NULL;
++		const ShaderD3D11* m_lastFsConstShader = NULL;
++
++		ID3D11VertexShader*       m_boundVs = NULL;
++		ID3D11PixelShader*        m_boundPs = NULL;
++		ID3D11Buffer*             m_boundVsCb = NULL;
++		ID3D11Buffer*             m_boundPsCb = NULL;
++		ID3D11InputLayout*        m_boundInputLayout = NULL;
++		uint32_t                  m_lastLayoutKeyHash = 0;
++		uint32_t                  m_lastLayoutVsHash = 0;
++		uint16_t                  m_lastLayoutInst = UINT16_MAX;
++		ID3D11BlendState*         m_boundBlendState = NULL;
++		float                     m_boundBlendFactor[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
++		uint32_t                  m_boundSampleMask = 0;
++		ID3D11DepthStencilState*  m_boundDepthStencilState = NULL;
++		uint32_t                  m_boundStencilRef = UINT32_MAX;
++		ID3D11RasterizerState*    m_boundRasterizerState = NULL;
++		ID3D11Buffer*             m_boundVb0 = NULL;
++		uint32_t                  m_boundVb0Stride = 0;
++		uint32_t                  m_boundVb0Offset = 0;
++		bool                      m_boundVb0Valid = false;
++		ID3D11ShaderResourceView* m_boundPsSrv[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS] = {};
++		ID3D11SamplerState*       m_boundPsSampler[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS] = {};
++		bool                      m_vsTexturesBound = false;
++		bool                      m_psTexturesDirty = true;
++#endif // BX_PLATFORM_WINRT
++
+ 		int64_t m_presentElapsed;
+ 		FrameBufferHandle m_fbh;
+ 		bool m_rtMsaa;
+@@ -4769,6 +5172,7 @@ namespace bgfx { namespace d3d11
+ 
+ 		m_numPredefined = 0;
+ 		m_numUniforms = count;
++		m_hasSamplers = false;
+ 
+ 		BX_TRACE("%s Shader consts %d"
+ 			, getShaderTypeName(magic)
+@@ -4846,6 +5250,7 @@ namespace bgfx { namespace d3d11
+ 				else
+ 				{
+ 					kind = "sampler";
++					m_hasSamplers = true;
+ 
+ 					if (regIndex < BX_COUNTOF(m_textureDimension) )
+ 					{
+@@ -7584,6 +7989,10 @@ namespace bgfx { namespace d3d11
+ 
+ 		bool wasCompute     = false;
+ 		bool viewHasScissor = false;
++#if BX_PLATFORM_WINRT
++		bool instanceStreamBound = true;
++		invalidateCachedPipelineState(true);
++#endif // BX_PLATFORM_WINRT
+ 		uint64_t stateMask  = UINT64_MAX;
+ 		Rect viewScissorRect;
+ 		viewScissorRect.clear();
+@@ -7706,6 +8115,12 @@ namespace bgfx { namespace d3d11
+ 
+ 						deviceCtx->VSSetSamplers(0, maxTextureSamplers, s_zero.m_sampler);
+ 						deviceCtx->PSSetSamplers(0, maxTextureSamplers, s_zero.m_sampler);
++#if BX_PLATFORM_WINRT
++						invalidateCachedPipelineState(true);
++						m_vsTexturesBound = false;
++						m_psTexturesDirty = false;
++						instanceStreamBound = false;
++#endif // BX_PLATFORM_WINRT
+ 					}
+ 
+ 					const RenderCompute& compute = renderItem.compute;
+@@ -7746,7 +8161,7 @@ namespace bgfx { namespace d3d11
+ 						if (constantsChanged
+ 						||  program.m_numPredefined > 0)
+ 						{
+-							commitShaderConstants();
++							commitShaderConstants(true);
+ 						}
+ 					}
+ 					BX_UNUSED(programChanged);
+@@ -8032,6 +8447,11 @@ namespace bgfx { namespace d3d11
+ 				}
+ 
+ 				bool programChanged = false;
++#if BX_PLATFORM_WINRT
++				bool vsProgramChanged = false;
++				bool fsProgramChanged = false;
++				const ProgramD3D11* prevProgram = (!resetState) ? m_currentProgram : NULL;
++#endif // BX_PLATFORM_WINRT
+ 				bool constantsChanged = draw.m_uniformBegin < draw.m_uniformEnd;
+ 				rendererUpdateUniforms(this, _render->m_uniformBuffer[draw.m_uniformIdx], draw.m_uniformBegin, draw.m_uniformEnd);
+ 
+@@ -8043,8 +8463,23 @@ namespace bgfx { namespace d3d11
+ 					{
+ 						m_currentProgram = NULL;
+ 
++#if BX_PLATFORM_WINRT
++						if (NULL != m_boundVs)
++						{
++							deviceCtx->VSSetShader(NULL, NULL, 0);
++							m_boundVs = NULL;
++						}
++						if (NULL != m_boundPs)
++						{
++							deviceCtx->PSSetShader(NULL, NULL, 0);
++							m_boundPs = NULL;
++						}
++						vsProgramChanged = true;
++						fsProgramChanged = true;
++#else
+ 						deviceCtx->VSSetShader(NULL, NULL, 0);
+ 						deviceCtx->PSSetShader(NULL, NULL, 0);
++#endif // BX_PLATFORM_WINRT
+ 					}
+ 					else
+ 					{
+@@ -8052,6 +8487,35 @@ namespace bgfx { namespace d3d11
+ 						m_currentProgram = &program;
+ 
+ 						const ShaderD3D11* vsh = program.m_vsh;
++#if BX_PLATFORM_WINRT
++						if (m_boundVs != vsh->m_vertexShader)
++						{
++							deviceCtx->VSSetShader(vsh->m_vertexShader, NULL, 0);
++							m_boundVs = vsh->m_vertexShader;
++							vsProgramChanged = true;
++							if (!m_cbRingSupported && m_boundVsCb != vsh->m_buffer)
++							{
++								deviceCtx->VSSetConstantBuffers(0, 1, &vsh->m_buffer);
++								m_boundVsCb = vsh->m_buffer;
++								m_vsCbRing.m_bound = false;
++							}
++						}
++
++						const ShaderD3D11* fsh = program.m_fsh;
++						ID3D11PixelShader* ps = NULL != fsh ? fsh->m_pixelShader : NULL;
++						if (m_boundPs != ps)
++						{
++							deviceCtx->PSSetShader(ps, NULL, 0);
++							m_boundPs = ps;
++							fsProgramChanged = true;
++							if (NULL != fsh && !m_cbRingSupported && m_boundPsCb != fsh->m_buffer)
++							{
++								deviceCtx->PSSetConstantBuffers(0, 1, &fsh->m_buffer);
++								m_boundPsCb = fsh->m_buffer;
++								m_fsCbRing.m_bound = false;
++							}
++						}
++#else
+ 						deviceCtx->VSSetShader(vsh->m_vertexShader, NULL, 0);
+ 						deviceCtx->VSSetConstantBuffers(0, 1, &vsh->m_buffer);
+ 
+@@ -8065,6 +8529,7 @@ namespace bgfx { namespace d3d11
+ 						{
+ 							deviceCtx->PSSetShader(NULL, NULL, 0);
+ 						}
++#endif // BX_PLATFORM_WINRT
+ 					}
+ 
+ 					programChanged =
+@@ -8075,6 +8540,26 @@ namespace bgfx { namespace d3d11
+ 				{
+ 					ProgramD3D11& program = m_program[currentProgram.idx];
+ 
++#if BX_PLATFORM_WINRT
++					const bool vsConstantsDirty = (draw.m_uniformBegin < draw.m_uniformEnd) || vsProgramChanged || resetState;
++					const bool fsConstantsDirty = (draw.m_uniformBegin < draw.m_uniformEnd) || fsProgramChanged || resetState;
++					if (vsConstantsDirty)
++					{
++						UniformBuffer* vcb = program.m_vsh->m_constantBuffer;
++						if (NULL != vcb)
++						{
++							commit(*vcb);
++						}
++					}
++					if (fsConstantsDirty && NULL != program.m_fsh)
++					{
++						UniformBuffer* fcb = program.m_fsh->m_constantBuffer;
++						if (NULL != fcb)
++						{
++							commit(*fcb);
++						}
++					}
++#else
+ 					if (constantsChanged)
+ 					{
+ 						UniformBuffer* vcb = program.m_vsh->m_constantBuffer;
+@@ -8092,6 +8577,7 @@ namespace bgfx { namespace d3d11
+ 							}
+ 						}
+ 					}
++#endif // BX_PLATFORM_WINRT
+ 
+ 					viewState.setPredefined<4>(this, view, *renderView, program, _render, draw);
+ 
+@@ -8108,6 +8594,36 @@ namespace bgfx { namespace d3d11
+ 					{
+ 						const Binding& bind = renderBind.m_bind[stage];
+ 						Binding& current = currentBind.m_bind[stage];
++#if BX_PLATFORM_WINRT
++						const bool bindChanged = false
++							|| current.m_idx          != bind.m_idx
++							|| current.m_type         != bind.m_type
++							|| current.m_samplerFlags != bind.m_samplerFlags
++							|| current.m_firstLayer   != bind.m_firstLayer
++							|| current.m_numLayers    != bind.m_numLayers
++							|| current.m_firstMip     != bind.m_firstMip
++							|| current.m_numMips      != bind.m_numMips
++							;
++						bool dimChanged = false;
++						if (!bindChanged && programChanged && kInvalidHandle != bind.m_idx)
++						{
++							if (Binding::Texture == bind.m_type)
++							{
++								const TextureDimension::Enum prevDim = NULL != prevProgram
++									? prevProgram->getTextureDimension(stage)
++									: TextureDimension::Count;
++								const TextureDimension::Enum currDim = NULL != m_currentProgram
++									? m_currentProgram->getTextureDimension(stage)
++									: TextureDimension::Count;
++								dimChanged = (prevDim != currDim);
++							}
++							else if (Binding::IndexBuffer == bind.m_type || Binding::VertexBuffer == bind.m_type)
++							{
++								dimChanged = true;
++							}
++						}
++						if (bindChanged || dimChanged)
++#else
+ 						if (current.m_idx          != bind.m_idx
+ 						||  current.m_type         != bind.m_type
+ 						||  current.m_samplerFlags != bind.m_samplerFlags
+@@ -8116,6 +8632,7 @@ namespace bgfx { namespace d3d11
+ 						||  current.m_firstMip     != bind.m_firstMip
+ 						||  current.m_numMips      != bind.m_numMips
+ 						||  programChanged)
++#endif // BX_PLATFORM_WINRT
+ 						{
+ 							ID3D11UnorderedAccessView* const uav     = m_textureStage.m_uav[stage];
+ 							ID3D11ShaderResourceView*  const srv     = m_textureStage.m_srv[stage];
+@@ -8212,8 +8729,14 @@ namespace bgfx { namespace d3d11
+ 
+ 				bool vertexStreamChanged = hasVertexStreamChanged(currentState, draw);
+ 
++#if BX_PLATFORM_WINRT
++				if (vsProgramChanged
++				||  vertexStreamChanged
++				||  resetState)
++#else
+ 				if (programChanged
+ 				||  vertexStreamChanged)
++#endif // BX_PLATFORM_WINRT
+ 				{
+ 					currentState.m_streamMask             = draw.m_streamMask;
+ 					currentState.m_instanceDataBuffer.idx = draw.m_instanceDataBuffer.idx;
+@@ -8266,6 +8789,46 @@ namespace bgfx { namespace d3d11
+ 
+ 					if (0 < numStreams)
+ 					{
++#if BX_PLATFORM_WINRT
++						if (1 == numStreams)
++						{
++							if (!m_boundVb0Valid
++							||  m_boundVb0 != buffers[0]
++							||  m_boundVb0Stride != strides[0]
++							||  m_boundVb0Offset != offsets[0])
++							{
++								deviceCtx->IASetVertexBuffers(0, 1, buffers, strides, offsets);
++								m_boundVb0 = buffers[0];
++								m_boundVb0Stride = strides[0];
++								m_boundVb0Offset = offsets[0];
++								m_boundVb0Valid = true;
++							}
++						}
++						else
++						{
++							deviceCtx->IASetVertexBuffers(0, numStreams, buffers, strides, offsets);
++							m_boundVb0Valid = false;
++						}
++
++						if (isValid(draw.m_instanceDataBuffer) )
++						{
++							const VertexBufferD3D11& inst = m_vertexBuffers[draw.m_instanceDataBuffer.idx];
++							const uint32_t instStride = draw.m_instanceDataStride;
++							const uint32_t instOffset = inst.m_ringBase + draw.m_instanceDataOffset;
++							deviceCtx->IASetVertexBuffers(numStreams, 1, &inst.m_ptr, &instStride, &instOffset);
++							instanceStreamBound = true;
++							setInputLayout(numStreams, layouts, m_program[currentProgram.idx], uint16_t(instStride/16) );
++						}
++						else
++						{
++							if (instanceStreamBound)
++							{
++								deviceCtx->IASetVertexBuffers(numStreams, 1, s_zero.m_buffer, s_zero.m_zero, s_zero.m_zero);
++								instanceStreamBound = false;
++							}
++							setInputLayout(numStreams, layouts, m_program[currentProgram.idx], 0);
++						}
++#else
+ 						deviceCtx->IASetVertexBuffers(0, numStreams, buffers, strides, offsets);
+ 
+ 						if (isValid(draw.m_instanceDataBuffer) )
+@@ -8281,10 +8844,14 @@ namespace bgfx { namespace d3d11
+ 							deviceCtx->IASetVertexBuffers(numStreams, 1, s_zero.m_buffer, s_zero.m_zero, s_zero.m_zero);
+ 							setInputLayout(numStreams, layouts, m_program[currentProgram.idx], 0);
+ 						}
++#endif // BX_PLATFORM_WINRT
+ 					}
+ 					else
+ 					{
+ 						deviceCtx->IASetVertexBuffers(0, 1, s_zero.m_buffer, s_zero.m_zero, s_zero.m_zero);
++#if BX_PLATFORM_WINRT
++						m_boundVb0Valid = false;
++#endif // BX_PLATFORM_WINRT
+ 
+ 						if (isValid(draw.m_instanceDataBuffer) )
+ 						{
+@@ -8296,7 +8863,16 @@ namespace bgfx { namespace d3d11
+ 						}
+ 						else
+ 						{
++#if BX_PLATFORM_WINRT
++							if (NULL != m_boundInputLayout)
++							{
++								deviceCtx->IASetInputLayout(NULL);
++								m_boundInputLayout = NULL;
++								m_lastLayoutInst = UINT16_MAX;
++							}
++#else
+ 							deviceCtx->IASetInputLayout(NULL);
++#endif // BX_PLATFORM_WINRT
+ 						}
+ 					}
+ 				}
+diff --git a/src/renderer_d3d11.h b/src/renderer_d3d11.h
+index 78e0d4ab0..d8677159e 100644
+--- a/src/renderer_d3d11.h
++++ b/src/renderer_d3d11.h
+@@ -165,6 +165,7 @@ namespace bgfx { namespace d3d11
+ 			, m_rawUavMask(0)
+ 			, m_numUniforms(0)
+ 			, m_numPredefined(0)
++			, m_hasSamplers(false)
+ 		{
+ 			bx::memSet(m_textureDimension, uint8_t(TextureDimension::Count), sizeof(m_textureDimension) );
+ 		}
+@@ -198,6 +199,7 @@ namespace bgfx { namespace d3d11
+ 			}
+ 
+ 			m_numPredefined = 0;
++			m_hasSamplers = false;
+ 
+ 			if (NULL != m_buffer)
+ 			{
+@@ -239,6 +241,7 @@ namespace bgfx { namespace d3d11
+ 
+ 		uint16_t m_numUniforms;
+ 		uint8_t m_numPredefined;
++		bool m_hasSamplers;
+ 	};
+ 
+ 	struct ProgramD3D11

@@ -932,13 +932,9 @@ void *mmap(void *address, size_t length, int protection, int flags, int descript
 			return address;
 		}
 #ifdef HALO_XBOX_UWP
-		/* Reserve the 4 GB Xbox address space with MEM_WRITE_WATCH so win32_memory_watch can use GetWriteWatch */
-		if (length == 0x100000000ULL)
-			result = VirtualAllocFromApp(address, length, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_NOACCESS);
-		else
-			result = NULL;
-		if (!result)
-			result = VirtualAllocFromApp(address, length, MEM_RESERVE, PAGE_NOACCESS);
+		/* Reserve the 4 GB Xbox address space without MEM_WRITE_WATCH: UWP uses explicit
+		HALO_CONSOLE_NO_WRITE_WATCH notifications to avoid kernel write-watch page tracking */
+		result = VirtualAllocFromApp(address, length, MEM_RESERVE, PAGE_NOACCESS);
 	}
 	else if ((flags & MAP_FIXED) && address_reserved(address))
 	{

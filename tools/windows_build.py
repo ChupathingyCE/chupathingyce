@@ -540,7 +540,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         )
         n.rule(
             name=f"{prefix}_link",
-            command="link.exe /NOLOGO $ldflags /OUT:$out @$out.rsp $libs",
+            command="lld-link /NOLOGO $ldflags /OUT:$out @$out.rsp $libs",
             description=f"{label} LINK $out",
             rspfile="$out.rsp",
             rspfile_content="$in_newline",
@@ -637,9 +637,9 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         libs = " ".join(
             [_quote(sdl_lib / "SDL3.lib")]
             + [_quote(library) for library in bgfx_libraries]
-            + ["WindowsApp.lib", "d3d11.lib", "dxgi.lib", "dxguid.lib",
+            + ["WindowsApp.lib", "runtimeobject.lib", "d3d11.lib", "dxgi.lib", "dxguid.lib",
                "ws2_32.lib", "iphlpapi.lib", "bcrypt.lib",
-               "vccorlib.lib", "msvcrt.lib", "vcruntime.lib", "ucrt.lib"]
+               "msvcrt.lib", "vcruntime.lib", "ucrt.lib"]
         )
         base_ldflags = [
             "/APPCONTAINER",
@@ -651,9 +651,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             "/OPT:REF",
             "/OPT:ICF",
             "/DEBUG:NONE",
-            f"/MAP:{_quote(build / 'chupathingyce_xb1.map')}",
-            "/WINMD",
-            f"/WINMDFILE:{_quote(build / 'chupathingyce_xb1.winmd')}",
+            f"/LLDMAP:{_quote(build / 'chupathingyce_xb1.map')}",
             *([f"/LIBPATH:{_quote(store_lib)}"] if store_lib and store_lib.is_dir() else []),
         ]
     else:
@@ -903,13 +901,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
                 outputs=winrt_obj,
                 rule=f"{prefix}_cl",
                 inputs=uwp_dir / "winrt_main.cpp",
-                variables={
-                    "clflags": " ".join([
-                        "/TP", "/ZW", "/O2", "/Oi", "/Ot", "/arch:AVX", "/MD", "/EHsc",
-                        "/DWINAPI_FAMILY=WINAPI_FAMILY_APP", "/DNOMINMAX",
-                        f"/I{_quote(sdl_include)}",
-                    ])
-                },
+                variables={"clflags": uwp_cpp_flags},
             )
             objects.extend([host_obj, audio_obj, winrt_obj])
 
@@ -918,7 +910,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             rule=f"{prefix}_link",
             inputs=objects + extra_objects + ([] if target.uwp else [resource]),
             implicit=[*ffmpeg_inputs, *bgfx_libraries],
-            variables={"ldflags": " ".join(base_ldflags + ([] if target.uwp else extra_ldflags)), "libs": libs},
+            variables={"ldflags": " ".join(base_ldflags + extra_ldflags), "libs": libs},
         )
 
     # Profile-guided optimisation: with the committed Windows profile (or
@@ -970,10 +962,18 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         )
 
     # link-time optimisation (configure.py --lto)
-    lto = "off" if target.uwp else lto_mode(sln)
+    lto = lto_mode(sln)
     lto_cflags = [] if lto == "off" else ["-flto=thin" if lto == "thin" else "-flto=full"]
+    if target.uwp:
+        lto_ldflags = (
+            ["/OPT:LLDLTO=3", f"/LLDLTOCACHE:{_quote(build / 'thinlto-cache')}"]
+            if lto == "thin"
+            else (["/OPT:LLDLTO=3"] if lto == "full" else [])
+        )
+    else:
+        lto_ldflags = lto_cflags + [OPTIMISATION] if lto_cflags else []
     emit(obj_dir, output, lto_cflags + profile_use_flags(profile),
-         lto_cflags + [OPTIMISATION] if lto_cflags else [], [], [profile] if profile else [])
+         lto_ldflags, [], [profile] if profile else [])
     if target.server:
         n.build(outputs=prefix, rule="phony", inputs=[output])
         n.newline()

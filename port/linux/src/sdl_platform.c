@@ -3970,6 +3970,11 @@ void platform_pump_events(void)
 #endif
 	if (!platform_window || SDL_GetCurrentThreadID() != platform_event_thread)
 		return;
+#ifdef HALO_XBOX_UWP
+	double uwp_perf_now(void);
+	void uwp_perf_events_add(double seconds);
+	double uwp_evt_t0 = uwp_perf_now();
+#endif
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
 	/* (the game isn't stuck: quit_watchdog) */
 	quit_watchdog_beat();
@@ -4342,6 +4347,9 @@ void platform_pump_events(void)
 	pthread_mutex_unlock(&input_lock);
 	looked_at_clipboard = TRUE;
 	platform_invite_clipboard(look_at_clipboard);
+#ifdef HALO_XBOX_UWP
+	uwp_perf_events_add(uwp_perf_now() - uwp_evt_t0);
+#endif
 }
 
 void platform_menus_set_active(BOOL active)

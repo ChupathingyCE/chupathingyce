@@ -30,6 +30,7 @@ $env:HALO_UWP_SDL3_ROOT = (Resolve-Path $Sdl3Root).Path
 
 Write-Host "Toolchain:"
 & clang --version | Select-Object -First 1
+& lld-link --version | Select-Object -First 1
 & cl.exe 2>&1 | Select-Object -First 1
 & ninja --version
 
@@ -39,7 +40,7 @@ try {
         "configure.py",
         "--portable",
         "--pgo=off",
-        "--lto=off",
+        "--lto=thin",
         "--without-ffmpeg",
         "--without-ragdolls"
     )

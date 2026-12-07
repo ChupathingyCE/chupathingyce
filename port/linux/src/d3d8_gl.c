@@ -160,6 +160,8 @@ static void draw_hash_clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags,
 	DWORD stencil);
 static uint64_t draw_hash_picture(const struct render_target_entry *back_buffer);
 static void draw_hash_present(const uint64_t *picture);
+#else
+#define draw_hash_enabled() 0
 #endif
 
 void d3d8_surface_initialize(D3DSurface *surface, D3DFORMAT format, unsigned long width, unsigned long height);
@@ -2689,6 +2691,12 @@ static void constants_store(unsigned long first, const void *data, unsigned long
 		float fixed[4];
 		unsigned int words[4];
 
+#ifdef HALO_XBOX_UWP
+		/* Fast path: device.constants[] only stores finite values, so an exact
+		16-byte match skips NaN/Inf bit checks, memcpy, and serial updates. */
+		if (memcmp(device.constants[first + index], value, sizeof(device.constants[0])) == 0)
+			continue;
+#endif
 		/* (the source's words tested as they are, with one check of all
 		four exponents: a copy only for a constant with a bad value, so a
 		console's in-order CPU doesn't store floats and load them back) */
@@ -2699,17 +2707,16 @@ static void constants_store(unsigned long first, const void *data, unsigned long
 			memcpy(fixed, values[index], sizeof(fixed));
 			constant_finite(fixed, words, first + index);
 			value = fixed;
+			if (memcmp(device.constants[first + index], value, sizeof(device.constants[0])) == 0)
+				continue;
 		}
-		if (memcmp(device.constants[first + index], value, sizeof(device.constants[0])))
-		{
-			memcpy(device.constants[first + index], value, sizeof(device.constants[0]));
-			constant_serials[first + index] = ++constants_serial;
-			constant_log[constants_serial % CONSTANT_LOG_SIZE] = (unsigned char)(first + index);
-			if (constants_checkpoint_first > first + index)
-				constants_checkpoint_first = first + index;
-			if (constants_checkpoint_last < first + index)
-				constants_checkpoint_last = first + index;
-		}
+		memcpy(device.constants[first + index], value, sizeof(device.constants[0]));
+		constant_serials[first + index] = ++constants_serial;
+		constant_log[constants_serial % CONSTANT_LOG_SIZE] = (unsigned char)(first + index);
+		if (constants_checkpoint_first > first + index)
+			constants_checkpoint_first = first + index;
+		if (constants_checkpoint_last < first + index)
+			constants_checkpoint_last = first + index;
 	}
 }
 

@@ -36,6 +36,7 @@ stencil write mask rides in the back stencil's read mask, as bgfx reads it. The 
 
 #include <SDL3/SDL.h>
 #include <limits.h>
+#include <stddef.h>
 #include <bgfx/c99/bgfx.h>
 #include <glslang/Include/glslang_c_interface.h>
 #include <glslang/Public/resource_limits_c.h>
@@ -321,8 +322,11 @@ halved again for each (modern_lighting.c's BLOOM_LEVELS) */
 /* the square in the middle of the 3D view display.hdr's check reads
 (bg_hdr_probe), in pixels */
 #define BG_HDR_PROBE_SIZE 32
-/* each staged vertex is all sixteen input registers, four floats each */
+/* each staged vertex is all sixteen input registers, four floats each;
+streamed draws reading only registers 0..7 use the compact 8-register layout */
 #define BG_VERTEX_BYTES (XGPU_VERTEX_ATTRIBUTE_COUNT * 16)
+#define BG_VERTEX_COMPACT_REGS 8
+#define BG_VERTEX_COMPACT_BYTES (BG_VERTEX_COMPACT_REGS * 16)
 /* the vertex cache: its buckets, the most it holds, how long an unused
 range stays and how a range the game keeps rewriting is left to stream
 (as the OpenGL path's mirror: rewrites no more than BG_VERTEX_REWRITE_FRAMES
@@ -344,7 +348,7 @@ once, well under bgfx's vertex buffers (16384), which the other buffers
 share; past it, a range streams. HALO_BGFX_VERTEX_CACHE=every keeps every
 range at its first draw, as before */
 #ifdef HALO_XBOX_UWP
-#define BG_VERTEX_UNUSED_SECONDS 8.0
+#define BG_VERTEX_UNUSED_SECONDS 120.0
 #else
 #define BG_VERTEX_UNUSED_SECONDS 10.0
 #endif
@@ -357,11 +361,23 @@ few frames, each of which made a new buffer each time. At most
 BG_VERTEX_DYNAMIC_MAXIMUM of them (bgfx has 4096 dynamic vertex buffers) */
 #ifdef HALO_XBOX_UWP
 #define BG_VERTEX_DYNAMIC_MAXIMUM 256
-#define BG_VERTEX_PROMOTE_DRAWS 12
-#define BG_VERTEX_MIN_CACHE_VERTICES 33
+#define BG_VERTEX_PROMOTE_DRAWS 4
+#define BG_VERTEX_MIN_CACHE_VERTICES 13
 #define BG_VERTEX_REWRITE_FRAMES 2
 #define BG_VERTEX_VOLATILE_REWRITES 2
 #define BG_VERTEX_VOLATILE_FRAMES 600
+#define BG_INDEX_BUCKETS 2048
+#define BG_INDEX_KEPT_MAXIMUM 8192
+#define BG_INDEX_PROMOTE_DRAWS 4
+#define BG_INDEX_REWRITE_FRAMES 2
+#define BG_INDEX_VOLATILE_REWRITES 2
+#define BG_INDEX_VOLATILE_FRAMES 600
+#define BG_INDEX_UNUSED_SECONDS 120.0
+#define BG_INDEX_SEEN_FRAMES 60
+#define BG_BATCH_MAX_VERTS 2048
+#define BG_BATCH_MAX_INDICES 4096
+#define BG_BATCH_DRAW_MAX_VERTS 128
+extern unsigned long memory_watch_generation_since(unsigned long address, unsigned long size, unsigned long known);
 #else
 #define BG_VERTEX_DYNAMIC_MAXIMUM 2048
 #define BG_VERTEX_PROMOTE_DRAWS 2
@@ -643,6 +659,7 @@ static struct
 	bgfx_texture_format_t depth_format;
 	BOOL depth_stencil;
 	bgfx_vertex_layout_t layout;
+	bgfx_vertex_layout_t layout_8;
 	bgfx_uniform_handle_t uniforms[BG_UNIFORM_COUNT];
 	bgfx_uniform_handle_t samplers[4];
 	/* the Light effects' occlusion volumes' (BG_PLASMA_STAGE) */
@@ -2509,16 +2526,22 @@ static struct bg_shader *bg_vertex_shader(struct vertex_shader_object *program, 
 
 static struct bg_shader *bg_fragment_shader_entry(const struct nv2a_pixel_shader_key *key, int flags)
 {
-	static struct bg_fragment *recent[4];
-	static unsigned long recent_next;
+	static struct bg_fragment *recent[8];
 	unsigned long hash, idx;
 	struct bg_fragment **bucket, *entry;
 	char *glsl;
 
-	for (idx = 0; idx < 4; idx++)
+	if (recent[0] && recent[0]->flags == flags && words_equal(&recent[0]->key, key, sizeof(*key)))
+		return recent[0]->shader;
+	for (idx = 1; idx < 8; idx++)
 	{
 		if (recent[idx] && recent[idx]->flags == flags && words_equal(&recent[idx]->key, key, sizeof(*key)))
-			return recent[idx]->shader;
+		{
+			entry = recent[idx];
+			memmove(&recent[1], &recent[0], idx * sizeof(recent[0]));
+			recent[0] = entry;
+			return entry->shader;
+		}
 	}
 	hash = hash_words(key, sizeof(*key)) ^ (unsigned long)flags;
 	bucket = &bg.fragments[hash % BG_SHADER_BUCKETS];
@@ -2526,7 +2549,8 @@ static struct bg_shader *bg_fragment_shader_entry(const struct nv2a_pixel_shader
 	{
 		if (entry->hash == hash && entry->flags == flags && words_equal(&entry->key, key, sizeof(*key)))
 		{
-			recent[recent_next++ & 3] = entry;
+			memmove(&recent[1], &recent[0], 7 * sizeof(recent[0]));
+			recent[0] = entry;
 			return entry->shader;
 		}
 	}
@@ -2544,7 +2568,8 @@ static struct bg_shader *bg_fragment_shader_entry(const struct nv2a_pixel_shader
 	free(glsl);
 	entry->next = *bucket;
 	*bucket = entry;
-	recent[recent_next++ & 3] = entry;
+	memmove(&recent[1], &recent[0], 7 * sizeof(recent[0]));
+	recent[0] = entry;
 	return entry->shader;
 }
 
@@ -3328,12 +3353,65 @@ static bgfx_frame_buffer_handle_t bg_framebuffer_get(struct bg_target *color, st
 	return entry->handle;
 }
 
+#ifdef HALO_XBOX_UWP
+static void bg_batch_flush(void);
+#else
+#define bg_batch_flush() ((void)0)
+#endif
+
+static struct
+{
+	unsigned long frame;
+	const D3DSurface *rt_surface, *ds_surface;
+	DWORD rt_data, rt_format, rt_size;
+	DWORD ds_data, ds_format, ds_size;
+	BOOL hdr_active, depth_readable;
+	int aa_value;
+	struct bg_target *color, *depth;
+	bgfx_frame_buffer_handle_t framebuffer;
+} bg_bind_targets_cache;
+
 /* the targets' frame buffer bound (bind_targets'); FALSE if there is
 nothing to draw into */
 static BOOL bg_bind_targets(BOOL *has_depth)
 {
-	struct bg_target *color = bg_target_get(device.render_target);
-	struct bg_target *depth = bg_target_get(device.depth_stencil);
+	const D3DSurface *rt = device.render_target;
+	const D3DSurface *ds = device.depth_stencil;
+	struct bg_target *color, *depth;
+
+	if (bg_bind_targets_cache.frame == bg.frame + 1 &&
+		bg_bind_targets_cache.rt_surface == rt &&
+		bg_bind_targets_cache.ds_surface == ds &&
+		(!rt || (bg_bind_targets_cache.rt_data == rt->Data &&
+			bg_bind_targets_cache.rt_format == rt->Format &&
+			bg_bind_targets_cache.rt_size == rt->Size)) &&
+		(!ds || (bg_bind_targets_cache.ds_data == ds->Data &&
+			bg_bind_targets_cache.ds_format == ds->Format &&
+			bg_bind_targets_cache.ds_size == ds->Size)) &&
+		bg_bind_targets_cache.hdr_active == hdr.active &&
+		bg_bind_targets_cache.depth_readable == bg_depth_readable &&
+		bg_bind_targets_cache.aa_value == anti_aliasing_value)
+	{
+		color = bg_bind_targets_cache.color;
+		depth = bg_bind_targets_cache.depth;
+		if (color)
+		{
+			color->last_rendered = device.frame + 1;
+			color->written = ++bg.write_serial;
+		}
+		bg.target_color = color;
+		bg.target_depth = depth;
+		bg.target_scale[0] = color ? color->scale[0] : depth->scale[0];
+		bg.target_scale[1] = color ? color->scale[1] : depth->scale[1];
+		bg.target_width = color ? color->pixel_width : depth->pixel_width;
+		bg.target_height = color ? color->pixel_height : depth->pixel_height;
+		bg.target_samples = color ? color->samples : depth->samples;
+		bg.framebuffer = bg_bind_targets_cache.framebuffer;
+		*has_depth = depth != NULL;
+		return TRUE;
+	}
+	color = bg_target_get(rt);
+	depth = bg_target_get(ds);
 
 	if (depth && !depth->depth)
 		depth = NULL;
@@ -3350,7 +3428,10 @@ static BOOL bg_bind_targets(BOOL *has_depth)
 		depth = NULL;
 	}
 	if (!color && !depth)
+	{
+		bg_bind_targets_cache.frame = 0;
 		return FALSE;
+	}
 	if (color)
 	{
 		color->last_rendered = device.frame + 1;
@@ -3367,13 +3448,17 @@ static BOOL bg_bind_targets(BOOL *has_depth)
 	/* (one bgfx would not make: nothing is drawn, rather than into the
 	window) */
 	if (!BGFX_HANDLE_IS_VALID(bg.framebuffer))
+	{
+		bg_bind_targets_cache.frame = 0;
 		return FALSE;
+	}
 	if ((color && color->fresh) || (depth && depth->fresh))
 	{
 		unsigned short rect[4] = { 0, 0, (unsigned short)bg.target_width, (unsigned short)bg.target_height };
 		uint16_t clear = (uint16_t)((color && color->fresh ? BGFX_CLEAR_COLOR : 0) |
 			(depth && depth->fresh ? BGFX_CLEAR_DEPTH | (bg.depth_stencil ? BGFX_CLEAR_STENCIL : 0) : 0));
 
+		bg_batch_flush();
 		bg_view_set(bg.framebuffer, rect, TRUE);
 		bgfx_set_view_clear(bg.view, clear, 0x000000ff, 1.0f, 0);
 		bgfx_touch(bg.view);
@@ -3383,6 +3468,21 @@ static BOOL bg_bind_targets(BOOL *has_depth)
 		if (depth)
 			depth->fresh = FALSE;
 	}
+	bg_bind_targets_cache.frame = bg.frame + 1;
+	bg_bind_targets_cache.rt_surface = rt;
+	bg_bind_targets_cache.ds_surface = ds;
+	bg_bind_targets_cache.rt_data = rt ? rt->Data : 0;
+	bg_bind_targets_cache.rt_format = rt ? rt->Format : 0;
+	bg_bind_targets_cache.rt_size = rt ? rt->Size : 0;
+	bg_bind_targets_cache.ds_data = ds ? ds->Data : 0;
+	bg_bind_targets_cache.ds_format = ds ? ds->Format : 0;
+	bg_bind_targets_cache.ds_size = ds ? ds->Size : 0;
+	bg_bind_targets_cache.hdr_active = hdr.active;
+	bg_bind_targets_cache.depth_readable = bg_depth_readable;
+	bg_bind_targets_cache.aa_value = anti_aliasing_value;
+	bg_bind_targets_cache.color = color;
+	bg_bind_targets_cache.depth = depth;
+	bg_bind_targets_cache.framebuffer = bg.framebuffer;
 	*has_depth = depth != NULL;
 	return TRUE;
 }
@@ -3480,6 +3580,7 @@ static BOOL bg_composite_copy(bgfx_frame_buffer_handle_t framebuffer, unsigned l
 	if (!BGFX_HANDLE_IS_VALID(bg.copy) || !BGFX_HANDLE_IS_VALID(bg.full_quad) || !BGFX_HANDLE_IS_VALID(framebuffer) ||
 		!BGFX_HANDLE_IS_VALID(source))
 		return FALSE;
+	bg_batch_flush();
 	if (bg.view_used)
 	{
 		if (bg.view + 2 >= BG_MAXIMUM_VIEWS)
@@ -4079,7 +4180,11 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 			generation = entry->generation;
 		else
 		{
+#ifdef HALO_XBOX_UWP
+			generation = memory_watch_generation_since(entry->address, entry->size, entry->generation);
+#else
 			generation = memory_watch_generation(entry->address, entry->size);
+#endif
 			entry->checked_serial = watch_ser;
 		}
 	}
@@ -4253,7 +4358,8 @@ static struct
 	const D3DPalette *palette;
 	DWORD palette_data;
 	unsigned long mode;
-	DWORD tss[D3DTSS_MAX];
+	DWORD min_filter, mag_filter, mip_filter, max_aniso;
+	DWORD addr_u, addr_v, addr_w, border_color;
 	bgfx_texture_handle_t handle;
 	uint32_t flags;
 	unsigned char sampler_type;
@@ -4304,6 +4410,7 @@ static void bg_bind_textures(struct nv2a_pixel_shader_key *key, float texture_sc
 		{
 			const D3DPalette *pal = device.palettes[stage];
 			DWORD pal_data = pal ? pal->Data : 0;
+			const DWORD *ts = D3D__TextureState[stage];
 			if (bg_stage_cache[stage].frame == bg.frame + 1 &&
 				bg_stage_cache[stage].texture == texture &&
 				bg_stage_cache[stage].data == texture->Data &&
@@ -4313,7 +4420,14 @@ static void bg_bind_textures(struct nv2a_pixel_shader_key *key, float texture_sc
 				bg_stage_cache[stage].palette == pal &&
 				bg_stage_cache[stage].palette_data == pal_data &&
 				bg_stage_cache[stage].mode == mode &&
-				memcmp(bg_stage_cache[stage].tss, D3D__TextureState[stage], sizeof(bg_stage_cache[stage].tss)) == 0)
+				bg_stage_cache[stage].min_filter == ts[D3DTSS_MINFILTER] &&
+				bg_stage_cache[stage].mag_filter == ts[D3DTSS_MAGFILTER] &&
+				bg_stage_cache[stage].mip_filter == ts[D3DTSS_MIPFILTER] &&
+				bg_stage_cache[stage].max_aniso == ts[D3DTSS_MAXANISOTROPY] &&
+				bg_stage_cache[stage].addr_u == ts[D3DTSS_ADDRESSU] &&
+				bg_stage_cache[stage].addr_v == ts[D3DTSS_ADDRESSV] &&
+				bg_stage_cache[stage].addr_w == ts[D3DTSS_ADDRESSW] &&
+				bg_stage_cache[stage].border_color == ts[D3DTSS_BORDERCOLOR])
 			{
 				key->sampler_type[stage] = bg_stage_cache[stage].sampler_type;
 				bg_stage_textures[stage].handle = bg_stage_cache[stage].handle;
@@ -4423,6 +4537,7 @@ static void bg_bind_textures(struct nv2a_pixel_shader_key *key, float texture_sc
 		else
 		{
 			const D3DPalette *pal = device.palettes[stage];
+			const DWORD *ts = D3D__TextureState[stage];
 			bg_stage_cache[stage].frame = bg.frame + 1;
 			bg_stage_cache[stage].texture = texture;
 			bg_stage_cache[stage].data = texture->Data;
@@ -4432,7 +4547,14 @@ static void bg_bind_textures(struct nv2a_pixel_shader_key *key, float texture_sc
 			bg_stage_cache[stage].palette = pal;
 			bg_stage_cache[stage].palette_data = pal ? pal->Data : 0;
 			bg_stage_cache[stage].mode = mode;
-			memcpy(bg_stage_cache[stage].tss, D3D__TextureState[stage], sizeof(bg_stage_cache[stage].tss));
+			bg_stage_cache[stage].min_filter = ts[D3DTSS_MINFILTER];
+			bg_stage_cache[stage].mag_filter = ts[D3DTSS_MAGFILTER];
+			bg_stage_cache[stage].mip_filter = ts[D3DTSS_MIPFILTER];
+			bg_stage_cache[stage].max_aniso = ts[D3DTSS_MAXANISOTROPY];
+			bg_stage_cache[stage].addr_u = ts[D3DTSS_ADDRESSU];
+			bg_stage_cache[stage].addr_v = ts[D3DTSS_ADDRESSV];
+			bg_stage_cache[stage].addr_w = ts[D3DTSS_ADDRESSW];
+			bg_stage_cache[stage].border_color = ts[D3DTSS_BORDERCOLOR];
 			bg_stage_cache[stage].handle = bg_stage_textures[stage].handle;
 			bg_stage_cache[stage].flags = bg_stage_textures[stage].flags;
 			bg_stage_cache[stage].sampler_type = key->sampler_type[stage];
@@ -4501,7 +4623,7 @@ void xgpu_bgfx_texture_delete(unsigned int name)
 /* ---------- the draw's uniforms (prepare_draw's) */
 
 static BOOL bg_uniforms_cached;
-static float bg_last_c[XGPU_VERTEX_CONSTANT_COUNT][4];
+static unsigned long long bg_last_c_serial;
 static unsigned short bg_last_c_valid;
 static DWORD bg_last_ps_c0[8], bg_last_ps_c1[8];
 static DWORD bg_last_ps_final0, bg_last_ps_final1, bg_last_fog_color;
@@ -4518,7 +4640,39 @@ static float bg_last_vp_scale[4], bg_last_vp_offset[4], bg_last_tex_scale[4][4];
 static void bg_uniforms_reset_cache(void)
 {
 	bg_uniforms_cached = FALSE;
+	bg_last_c_serial = 0;
 	bg_last_c_valid = 0;
+}
+
+/* smallest vertex constant register < limit modified since bg_last_c_serial, or limit if none */
+static unsigned short bg_constants_min_changed(unsigned short limit)
+{
+	unsigned short lowest = limit;
+	unsigned long long delta;
+
+	if (constants_serial == bg_last_c_serial)
+		return limit;
+	delta = constants_serial - bg_last_c_serial;
+	if (delta <= CONSTANT_LOG_SIZE)
+	{
+		unsigned long long s;
+		for (s = bg_last_c_serial + 1; s <= constants_serial; s++)
+		{
+			unsigned short reg = constant_log[s % CONSTANT_LOG_SIZE];
+			if (reg < lowest)
+				lowest = reg;
+		}
+	}
+	else
+	{
+		unsigned short reg;
+		for (reg = 0; reg < limit; reg++)
+		{
+			if (constant_serials[reg] > bg_last_c_serial)
+				return reg;
+		}
+	}
+	return lowest;
 }
 
 static void bg_uniforms_update(float texture_scale[4][4], unsigned short constants_used)
@@ -4531,12 +4685,25 @@ static void bg_uniforms_update(float texture_scale[4][4], unsigned short constan
 	/* 0: vertex shader constants c[0..constants_used] */
 	c_count = (constants_used > 0 && constants_used <= XGPU_VERTEX_CONSTANT_COUNT) ?
 		constants_used : XGPU_VERTEX_CONSTANT_COUNT;
-	if (fresh || c_count > bg_last_c_valid ||
-		memcmp(bg_last_c, device.constants, (size_t)c_count * 16) != 0)
+	if (fresh || c_count > bg_last_c_valid)
 	{
 		bgfx_set_uniform(bg.uniforms[0], device.constants[0], c_count);
-		memcpy(bg_last_c, device.constants, (size_t)c_count * 16);
 		bg_last_c_valid = c_count;
+		bg_last_c_serial = constants_serial;
+	}
+	else if (constants_serial != bg_last_c_serial)
+	{
+		unsigned short min_changed = bg_constants_min_changed(bg_last_c_valid);
+		if (min_changed < c_count)
+		{
+			bgfx_set_uniform(bg.uniforms[0], device.constants[0], c_count);
+			bg_last_c_valid = c_count;
+		}
+		else if (min_changed < bg_last_c_valid)
+		{
+			bg_last_c_valid = min_changed;
+		}
+		bg_last_c_serial = constants_serial;
 	}
 	/* 1: viewport_scale */
 	if (fresh || memcmp(bg_last_vp_scale, device.viewport_scale, sizeof(bg_last_vp_scale)) != 0)
@@ -4721,22 +4888,89 @@ static void bg_uniforms_update(float texture_scale[4][4], unsigned short constan
 	bg_uniforms_cached = TRUE;
 }
 
+#ifdef HALO_XBOX_UWP
+/* TRUE when all 18 standard uniforms match what bg_uniforms_update last sent */
+static BOOL bg_uniforms_unchanged(float texture_scale[4][4], unsigned short constants_used)
+{
+	unsigned short c_count;
+	int stage;
+	float scale;
+
+	if (!bg_uniforms_cached)
+		return FALSE;
+	c_count = (constants_used > 0 && constants_used <= XGPU_VERTEX_CONSTANT_COUNT) ?
+		constants_used : XGPU_VERTEX_CONSTANT_COUNT;
+	if (c_count > bg_last_c_valid)
+		return FALSE;
+	if (constants_serial != bg_last_c_serial && bg_constants_min_changed(c_count) < c_count)
+		return FALSE;
+	if (memcmp(bg_last_vp_scale, device.viewport_scale, sizeof(bg_last_vp_scale)) != 0 ||
+		memcmp(bg_last_vp_offset, device.viewport_offset, sizeof(bg_last_vp_offset)) != 0 ||
+		bg_last_point_size != D3D__RenderState[D3DRS_POINTSIZE] ||
+		bg_last_screen_offset != (float)UI_OFFSET ||
+		memcmp(bg_last_ps_c0, &D3D__RenderState[D3DRS_PSCONSTANT0_0], sizeof(bg_last_ps_c0)) != 0 ||
+		memcmp(bg_last_ps_c1, &D3D__RenderState[D3DRS_PSCONSTANT1_0], sizeof(bg_last_ps_c1)) != 0 ||
+		bg_last_ps_final0 != D3D__RenderState[D3DRS_PSFINALCOMBINERCONSTANT0] ||
+		bg_last_ps_final1 != D3D__RenderState[D3DRS_PSFINALCOMBINERCONSTANT1] ||
+		bg_last_fog_color != D3D__RenderState[D3DRS_FOGCOLOR] ||
+		bg_last_fog_start != D3D__RenderState[D3DRS_FOGSTART] ||
+		bg_last_fog_end != D3D__RenderState[D3DRS_FOGEND] ||
+		bg_last_fog_density != D3D__RenderState[D3DRS_FOGDENSITY] ||
+		bg_last_alpha_ref != (D3D__RenderState[D3DRS_ALPHAREF] & 0xff) ||
+		memcmp(bg_last_tex_scale, texture_scale, sizeof(bg_last_tex_scale)) != 0 ||
+		bg_last_depth_min != device.viewport.MinZ ||
+		bg_last_depth_max != device.viewport.MaxZ)
+		return FALSE;
+	scale = bg.target_scale[0] > bg.target_scale[1] ? bg.target_scale[0] : bg.target_scale[1];
+	if (bg_last_bias_slope != D3D__RenderState[D3DRS_POLYGONOFFSETZSLOPESCALE] ||
+		bg_last_bias_offset != D3D__RenderState[D3DRS_POLYGONOFFSETZOFFSET] ||
+		bg_last_bias_scale != scale)
+		return FALSE;
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		const DWORD *state = D3D__TextureState[stage];
+		if (bg_last_bump_mat[stage][0] != state[D3DTSS_BUMPENVMAT00] ||
+			bg_last_bump_mat[stage][1] != state[D3DTSS_BUMPENVMAT01] ||
+			bg_last_bump_mat[stage][2] != state[D3DTSS_BUMPENVMAT10] ||
+			bg_last_bump_mat[stage][3] != state[D3DTSS_BUMPENVMAT11] ||
+			bg_last_bump_lum[stage][0] != state[D3DTSS_BUMPENVLSCALE] ||
+			bg_last_bump_lum[stage][1] != state[D3DTSS_BUMPENVLOFFSET] ||
+			bg_last_lod_bias[stage] != state[D3DTSS_MIPMAPLODBIAS])
+			return FALSE;
+	}
+	return TRUE;
+}
+#endif
+
 /* ---------- vertices */
 
 /* an element of a stream's vertex as four floats, missing components
 (0, 0, 0, 1) as OpenGL's */
-static void bg_vertex_element(const struct vertex_element *element, const unsigned char *source, float *out)
+static inline void bg_vertex_element(const struct vertex_element *element, const unsigned char *source, float *out)
 {
-	unsigned long count = 0, index;
+	unsigned long count, index;
 
-	out[0] = out[1] = out[2] = 0.0f;
-	out[3] = 1.0f;
 	switch (element->type)
 	{
-	case D3DVSDT_FLOAT1: count = 1; break;
-	case D3DVSDT_FLOAT2: count = 2; break;
-	case D3DVSDT_FLOAT3: case D3DVSDT_FLOAT2H: count = 3; break;
-	case D3DVSDT_FLOAT4: count = 4; break;
+	case D3DVSDT_FLOAT4:
+		memcpy(out, source, 4 * sizeof(float));
+		return;
+	case D3DVSDT_FLOAT3:
+	case D3DVSDT_FLOAT2H:
+		memcpy(out, source, 3 * sizeof(float));
+		out[3] = 1.0f;
+		return;
+	case D3DVSDT_FLOAT2:
+		memcpy(out, source, 2 * sizeof(float));
+		out[2] = 0.0f;
+		out[3] = 1.0f;
+		return;
+	case D3DVSDT_FLOAT1:
+		memcpy(out, source, sizeof(float));
+		out[1] = 0.0f;
+		out[2] = 0.0f;
+		out[3] = 1.0f;
+		return;
 	case D3DVSDT_NORMPACKED3:
 	{
 		/* (nv2a_vsh.c's unpack_normpacked3) */
@@ -4747,41 +4981,53 @@ static void bg_vertex_element(const struct vertex_element *element, const unsign
 		x = (int)(packed << 21) >> 21;
 		y = (int)(packed << 10) >> 21;
 		z = (int)packed >> 22;
-		out[0] = (float)x / 1023.0f;
-		out[1] = (float)y / 1023.0f;
-		out[2] = (float)z / 511.0f;
+		out[0] = (float)x * (1.0f / 1023.0f);
+		out[1] = (float)y * (1.0f / 1023.0f);
+		out[2] = (float)z * (1.0f / 511.0f);
+		out[3] = 1.0f;
 		return;
 	}
 	case D3DVSDT_D3DCOLOR:
-		out[0] = source[2] / 255.0f;
-		out[1] = source[1] / 255.0f;
-		out[2] = source[0] / 255.0f;
-		out[3] = source[3] / 255.0f;
+	{
+		const float inv255 = 1.0f / 255.0f;
+		out[0] = (float)source[2] * inv255;
+		out[1] = (float)source[1] * inv255;
+		out[2] = (float)source[0] * inv255;
+		out[3] = (float)source[3] * inv255;
 		return;
+	}
 	case D3DVSDT_SHORT1: case D3DVSDT_SHORT2: case D3DVSDT_SHORT3: case D3DVSDT_SHORT4:
 	case D3DVSDT_NORMSHORT1: case D3DVSDT_NORMSHORT2: case D3DVSDT_NORMSHORT3: case D3DVSDT_NORMSHORT4:
 	{
 		BOOL normalized = element->type == D3DVSDT_NORMSHORT1 || element->type == D3DVSDT_NORMSHORT2 ||
 			element->type == D3DVSDT_NORMSHORT3 || element->type == D3DVSDT_NORMSHORT4;
 
+		out[0] = out[1] = out[2] = 0.0f;
+		out[3] = 1.0f;
 		count = element->bytes / 2;
 		for (index = 0; index < count; index++)
 		{
 			short value;
 
 			memcpy(&value, source + index * 2, 2);
-			out[index] = normalized ? (value < -32767 ? -1.0f : value / 32767.0f) : (float)value;
+			out[index] = normalized ? (value < -32767 ? -1.0f : (float)value * (1.0f / 32767.0f)) : (float)value;
 		}
 		return;
 	}
 	case D3DVSDT_PBYTE1: case D3DVSDT_PBYTE2: case D3DVSDT_PBYTE3: case D3DVSDT_PBYTE4:
+	{
+		const float inv255 = 1.0f / 255.0f;
+		out[0] = out[1] = out[2] = 0.0f;
+		out[3] = 1.0f;
 		for (index = 0; index < element->bytes; index++)
-			out[index] = source[index] / 255.0f;
-		return;
-	default:
+			out[index] = (float)source[index] * inv255;
 		return;
 	}
-	memcpy(out, source, count * sizeof(float));
+	default:
+		out[0] = out[1] = out[2] = 0.0f;
+		out[3] = 1.0f;
+		return;
+	}
 }
 
 static uint64_t bg_topology(D3DPRIMITIVETYPE type)
@@ -4908,6 +5154,76 @@ static void bg_draw_indices(D3DPRIMITIVETYPE type, BOOL wire, const WORD *source
 		bg_indices(type, source, count, rebase, out);
 }
 
+#ifdef HALO_XBOX_UWP
+/* triangle-list index expansion with an additive base vertex offset (bg_batch) */
+static void bg_indices_offset(D3DPRIMITIVETYPE type, const WORD *source, unsigned long count,
+	unsigned long rebase, WORD base_vertex, WORD *out)
+{
+	unsigned long index;
+
+#define BG_OFF_INDEX(i) ((WORD)((source ? source[i] : (i)) - rebase + base_vertex))
+	switch (type)
+	{
+	case D3DPT_QUADLIST:
+		for (index = 0; index + 3 < count; index += 4)
+		{
+			WORD i0 = BG_OFF_INDEX(index);
+			WORD i2 = BG_OFF_INDEX(index + 2);
+			*out++ = i0;
+			*out++ = BG_OFF_INDEX(index + 1);
+			*out++ = i2;
+			*out++ = i0;
+			*out++ = i2;
+			*out++ = BG_OFF_INDEX(index + 3);
+		}
+		break;
+	case D3DPT_TRIANGLEFAN:
+	case D3DPT_POLYGON:
+		if (count >= 3)
+		{
+			WORD i0 = BG_OFF_INDEX(0);
+			for (index = 1; index + 1 < count; index++)
+			{
+				*out++ = i0;
+				*out++ = BG_OFF_INDEX(index);
+				*out++ = BG_OFF_INDEX(index + 1);
+			}
+		}
+		break;
+	case D3DPT_TRIANGLESTRIP:
+	case D3DPT_QUADSTRIP:
+		if (count >= 3)
+		{
+			for (index = 0; index + 2 < count; index++)
+			{
+				WORD i0 = BG_OFF_INDEX(index);
+				WORD i1 = BG_OFF_INDEX(index + 1);
+				WORD i2 = BG_OFF_INDEX(index + 2);
+				if (index & 1)
+				{
+					*out++ = i0;
+					*out++ = i2;
+					*out++ = i1;
+				}
+				else
+				{
+					*out++ = i0;
+					*out++ = i1;
+					*out++ = i2;
+				}
+			}
+		}
+		break;
+	default:
+		count = (count / 3) * 3;
+		for (index = 0; index < count; index++)
+			*out++ = BG_OFF_INDEX(index);
+		break;
+	}
+#undef BG_OFF_INDEX
+}
+#endif
+
 /* ---------- vertices
 
 Every draw's vertices are converted into one layout, all sixteen input
@@ -4986,17 +5302,21 @@ static unsigned short bg_program_inputs_used(struct vertex_shader_object *progra
 	return mask;
 }
 
-static void bg_vertices_convert(unsigned char *data, const struct vertex_shader_object *declaration,
+static void bg_vertices_convert_strided(unsigned char *data, unsigned long vertex_bytes,
+	unsigned long max_regs, const struct vertex_shader_object *declaration,
 	unsigned long first, unsigned long vertex_count, unsigned short fill_mask)
 {
 	const struct vertex_element *active_elems[XGPU_VERTEX_ATTRIBUTE_COUNT];
-	const unsigned char *active_base[XGPU_VERTEX_ATTRIBUTE_COUNT];
+	const unsigned char *active_ptr[XGPU_VERTEX_ATTRIBUTE_COUNT];
 	unsigned long active_stride[XGPU_VERTEX_ATTRIBUTE_COUNT];
+	unsigned long active_off[XGPU_VERTEX_ATTRIBUTE_COUNT];
 	unsigned long active_count = 0;
-	unsigned long fill_regs[XGPU_VERTEX_ATTRIBUTE_COUNT];
+	unsigned long fill_off[XGPU_VERTEX_ATTRIBUTE_COUNT];
+	const float *fill_src[XGPU_VERTEX_ATTRIBUTE_COUNT];
 	unsigned long fill_count = 0;
 	unsigned short provided = 0;
 	unsigned long vertex, index;
+	unsigned char *dst = data;
 
 	for (index = 0; index < declaration->element_count; index++)
 	{
@@ -5004,39 +5324,48 @@ static void bg_vertices_convert(unsigned char *data, const struct vertex_shader_
 		unsigned long stream = element->stream;
 
 		if (!device.streams[stream].data || element->type == D3DVSDT_NONE ||
-			element->reg >= XGPU_VERTEX_ATTRIBUTE_COUNT || (provided & (1U << element->reg)))
+			element->reg >= max_regs || (provided & (1U << element->reg)))
 			continue;
 		provided |= (unsigned short)(1U << element->reg);
 		active_elems[active_count] = element;
 		active_stride[active_count] = device.streams[stream].stride;
-		active_base[active_count] = (const unsigned char *)PLATFORM_PHYSICAL_TO_VIRTUAL(device.streams[stream].data) +
+		active_off[active_count] = element->reg * 4;
+		active_ptr[active_count] = (const unsigned char *)PLATFORM_PHYSICAL_TO_VIRTUAL(device.streams[stream].data) +
 			first * device.streams[stream].stride + element->offset;
 		active_count++;
 	}
 	fill_mask &= (unsigned short)~provided;
 	if (fill_mask)
 	{
-		for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
+		for (index = 0; index < max_regs; index++)
 		{
 			if (fill_mask & (1U << index))
-				fill_regs[fill_count++] = index;
+			{
+				fill_off[fill_count] = index * 4;
+				fill_src[fill_count] = device.attributes[index];
+				fill_count++;
+			}
 		}
 	}
-	for (vertex = 0; vertex < vertex_count; vertex++)
+	for (vertex = 0; vertex < vertex_count; vertex++, dst += vertex_bytes)
 	{
-		float *out = (float *)(data + vertex * BG_VERTEX_BYTES);
+		float *out = (float *)dst;
 
 		for (index = 0; index < active_count; index++)
 		{
-			const struct vertex_element *element = active_elems[index];
-			bg_vertex_element(element, active_base[index] + vertex * active_stride[index], out + element->reg * 4);
+			bg_vertex_element(active_elems[index], active_ptr[index], out + active_off[index]);
+			active_ptr[index] += active_stride[index];
 		}
 		for (index = 0; index < fill_count; index++)
-		{
-			unsigned long reg = fill_regs[index];
-			memcpy(out + reg * 4, device.attributes[reg], 4 * sizeof(float));
-		}
+			memcpy(out + fill_off[index], fill_src[index], 4 * sizeof(float));
 	}
+}
+
+static void bg_vertices_convert(unsigned char *data, const struct vertex_shader_object *declaration,
+	unsigned long first, unsigned long vertex_count, unsigned short fill_mask)
+{
+	bg_vertices_convert_strided(data, BG_VERTEX_BYTES, XGPU_VERTEX_ATTRIBUTE_COUNT, declaration,
+		first, vertex_count, fill_mask);
 }
 
 /* whether a range is kept on the GPU */
@@ -5080,11 +5409,261 @@ static BOOL bg_vertex_entry_unused(const struct bg_vertex_entry *entry)
 	if (bg.vertex_keep_every)
 		return bg.frame - entry->used_frame > BG_VERTEX_UNUSED_FRAMES;
 	if (bg_vertex_entry_kept(entry))
+	{
+#ifdef HALO_XBOX_UWP
+		double unused_limit = bg.vertex_cache_bytes > (320UL << 20) ? 10.0 : BG_VERTEX_UNUSED_SECONDS;
+		return bg.vertex_now - entry->used_seconds > unused_limit;
+#else
 		return bg.vertex_now - entry->used_seconds > BG_VERTEX_UNUSED_SECONDS;
+#endif
+	}
 	/* (one that streams: kept as long as it is drawn, so that a range the
 	game keeps rewriting stays known as one) */
 	return bg.frame - entry->used_frame > BG_VERTEX_SEEN_FRAMES;
 }
+
+#ifdef HALO_XBOX_UWP
+/* static index buffer & extent cache: eliminates per-draw CPU [min, max] scans
+and per-draw transient index buffer rebase copies for static BSP/model geometry */
+struct bg_index_entry
+{
+	struct bg_index_entry *next;
+	unsigned long address;
+	unsigned long count;
+	unsigned long generated;
+	D3DPRIMITIVETYPE type;
+	WORD minimum, maximum;
+	BOOL has_extent;
+	bgfx_index_buffer_handle_t buffer;
+	unsigned long generation;
+	unsigned long checked_serial;
+	unsigned long used_frame, rewritten_frame, volatile_frame;
+	double used_seconds;
+	unsigned char rewrites, draws;
+};
+
+static struct bg_index_entry *bg_index_buckets[BG_INDEX_BUCKETS];
+static unsigned long bg_index_kept;
+
+static void bg_index_scan(const WORD *indices, unsigned long count, unsigned long *minimum_out,
+	unsigned long *maximum_out)
+{
+	unsigned long low = 0xffff, high = 0, index;
+
+	for (index = 0; index < count; index++)
+	{
+		WORD v = indices[index];
+		if (v < low)
+			low = v;
+		if (v > high)
+			high = v;
+	}
+	*minimum_out = low;
+	*maximum_out = high;
+}
+
+static void bg_index_entry_release(struct bg_index_entry *entry)
+{
+	if (BGFX_HANDLE_IS_VALID(entry->buffer))
+	{
+		bgfx_destroy_index_buffer(entry->buffer);
+		entry->buffer = (bgfx_index_buffer_handle_t)BGFX_INVALID_HANDLE;
+		bg_index_kept--;
+	}
+}
+
+static void bg_index_entry_free(struct bg_index_entry *entry)
+{
+	bg_index_entry_release(entry);
+	free(entry);
+}
+
+static void bg_index_cache_flush_stale(void)
+{
+	unsigned long bucket;
+
+	for (bucket = 0; bucket < BG_INDEX_BUCKETS; bucket++)
+	{
+		struct bg_index_entry **link = &bg_index_buckets[bucket];
+
+		while (*link)
+		{
+			struct bg_index_entry *entry = *link;
+
+			if (entry->used_frame != bg.frame)
+			{
+				*link = entry->next;
+				bg_index_entry_free(entry);
+			}
+			else
+			{
+				link = &entry->next;
+			}
+		}
+	}
+}
+
+static void bg_index_cache_trim(void)
+{
+	static unsigned long cursor;
+	unsigned long scanned, released = 0;
+	unsigned long max_scan = bg_index_kept > 4096 ? 512 : 128;
+	unsigned long budget = bg_index_kept > 4096 ? 256 : 64;
+
+	for (scanned = 0; scanned < max_scan && released < budget; scanned++)
+	{
+		unsigned long bucket = (cursor + scanned) % BG_INDEX_BUCKETS;
+		struct bg_index_entry **link = &bg_index_buckets[bucket];
+
+		while (*link)
+		{
+			struct bg_index_entry *entry = *link;
+			BOOL kept = BGFX_HANDLE_IS_VALID(entry->buffer);
+			BOOL unused = kept ? (bg.vertex_now - entry->used_seconds > BG_INDEX_UNUSED_SECONDS) :
+				(bg.frame - entry->used_frame > BG_INDEX_SEEN_FRAMES);
+
+			if (unused)
+			{
+				*link = entry->next;
+				bg_index_entry_free(entry);
+				if (kept && ++released >= budget)
+					break;
+			}
+			else
+			{
+				link = &entry->next;
+			}
+		}
+	}
+	cursor = (cursor + scanned) % BG_INDEX_BUCKETS;
+}
+
+static bgfx_index_buffer_handle_t bg_index_cache_get(D3DPRIMITIVETYPE type, BOOL wire, const WORD *indices,
+	unsigned long count, unsigned long *minimum_out, unsigned long *maximum_out)
+{
+	bgfx_index_buffer_handle_t none = BGFX_INVALID_HANDLE;
+	unsigned long bytes = count * sizeof(WORD);
+	unsigned long address, hash, watch_ser, generation, previous_use;
+	struct bg_index_entry *entry;
+
+	if (!count || !indices || !platform_is_contiguous((const void *)indices) ||
+		!platform_is_contiguous((const void *)((const unsigned char *)indices + bytes - 1)))
+	{
+		bg_index_scan(indices, count, minimum_out, maximum_out);
+		return none;
+	}
+	address = (unsigned long)XBOX_ADDRESS(indices);
+	if (d3d8_dynamic_index_data(address) ||
+		address < PLATFORM_CONTIGUOUS_BASE ||
+		address - PLATFORM_CONTIGUOUS_BASE + bytes > PLATFORM_CONTIGUOUS_SIZE)
+	{
+		bg_index_scan(indices, count, minimum_out, maximum_out);
+		return none;
+	}
+	hash = (((address >> 1) ^ (count * 2654435761UL) ^ ((unsigned long)type * 40503UL))) % BG_INDEX_BUCKETS;
+	for (entry = bg_index_buckets[hash]; entry; entry = entry->next)
+	{
+		if (entry->address == address && entry->count == count && entry->type == type)
+			break;
+	}
+	if (!entry)
+	{
+		entry = calloc(1, sizeof(*entry));
+		if (!entry)
+		{
+			bg_index_scan(indices, count, minimum_out, maximum_out);
+			return none;
+		}
+		entry->address = address;
+		entry->count = count;
+		entry->type = type;
+		entry->buffer = none;
+		entry->next = bg_index_buckets[hash];
+		bg_index_buckets[hash] = entry;
+	}
+	previous_use = entry->used_frame;
+	entry->used_frame = bg.frame;
+	entry->used_seconds = bg.vertex_now;
+	if (entry->draws < BG_INDEX_PROMOTE_DRAWS)
+		entry->draws++;
+	if (entry->volatile_frame && bg.frame - entry->volatile_frame < BG_INDEX_VOLATILE_FRAMES)
+	{
+		bg_index_scan(indices, count, minimum_out, maximum_out);
+		return none;
+	}
+	watch_ser = memory_watch_serial();
+	if (entry->has_extent && entry->checked_serial == watch_ser)
+		generation = entry->generation;
+	else
+	{
+		generation = memory_watch_generation_since(address, bytes, entry->has_extent ? entry->generation : 0);
+		entry->checked_serial = watch_ser;
+	}
+	if (!entry->has_extent)
+	{
+		unsigned long low, high;
+
+		bg_index_scan(indices, count, &low, &high);
+		entry->minimum = (WORD)low;
+		entry->maximum = (WORD)high;
+		entry->has_extent = TRUE;
+		entry->generation = generation;
+	}
+	else if (generation > entry->generation)
+	{
+		unsigned long low, high;
+
+		bg_index_scan(indices, count, &low, &high);
+		entry->minimum = (WORD)low;
+		entry->maximum = (WORD)high;
+		entry->generation = generation;
+		if (bg.frame - entry->rewritten_frame <= BG_INDEX_REWRITE_FRAMES)
+			entry->rewrites++;
+		else
+			entry->rewrites = 1;
+		entry->rewritten_frame = bg.frame;
+		if (BGFX_HANDLE_IS_VALID(entry->buffer))
+			bg_index_entry_release(entry);
+		if (entry->rewrites >= BG_INDEX_VOLATILE_REWRITES)
+		{
+			entry->volatile_frame = bg.frame;
+			entry->rewrites = 0;
+			*minimum_out = entry->minimum;
+			*maximum_out = entry->maximum;
+			return none;
+		}
+		if (previous_use == bg.frame)
+		{
+			*minimum_out = entry->minimum;
+			*maximum_out = entry->maximum;
+			return none;
+		}
+	}
+	*minimum_out = entry->minimum;
+	*maximum_out = entry->maximum;
+	if (wire)
+		return none;
+	if (BGFX_HANDLE_IS_VALID(entry->buffer))
+		return entry->buffer;
+	if (entry->draws >= BG_INDEX_PROMOTE_DRAWS && bg_index_kept < BG_INDEX_KEPT_MAXIMUM)
+	{
+		unsigned long generated = bg_index_count(type, count);
+		if (generated > 0)
+		{
+			const bgfx_memory_t *memory = bgfx_alloc((uint32_t)(generated * sizeof(WORD)));
+			bg_indices(type, indices, count, entry->minimum, (WORD *)memory->data);
+			entry->buffer = bgfx_create_index_buffer(memory, BGFX_BUFFER_NONE);
+			if (BGFX_HANDLE_IS_VALID(entry->buffer))
+			{
+				entry->generated = generated;
+				bg_index_kept++;
+			}
+			return entry->buffer;
+		}
+	}
+	return none;
+}
+#endif
 
 /* drops the ranges not drawn from for a while (bg_present) */
 static void bg_vertex_cache_flush_stale(void)
@@ -5094,6 +5673,9 @@ static void bg_vertex_cache_flush_stale(void)
 	if (!SDL_GetAtomicInt(&bg_vertices_stale))
 		return;
 	SDL_SetAtomicInt(&bg_vertices_stale, 0);
+#ifdef HALO_XBOX_UWP
+	bg_index_cache_flush_stale();
+#endif
 	for (bucket = 0; bucket < BG_VERTEX_BUCKETS; bucket++)
 	{
 		struct bg_vertex_entry **link = &bg.vertex_buckets[bucket];
@@ -5120,9 +5702,10 @@ static void bg_vertex_cache_trim(void)
 #ifdef HALO_XBOX_UWP
 	static unsigned long cursor;
 	unsigned long scanned, released = 0;
-	unsigned long budget = bg.vertex_kept > 4096 ? 256 : 128;
+	unsigned long max_scan = (bg.vertex_kept > 4096 || bg.vertex_cache_bytes > (256UL << 20)) ? 1024 : 256;
+	unsigned long budget = bg.vertex_kept > 4096 ? 256 : 64;
 
-	for (scanned = 0; scanned < BG_VERTEX_BUCKETS && released < budget; scanned++)
+	for (scanned = 0; scanned < max_scan && released < budget; scanned++)
 	{
 		unsigned long bucket = (cursor + scanned) % BG_VERTEX_BUCKETS;
 		struct bg_vertex_entry **link = &bg.vertex_buckets[bucket];
@@ -5146,6 +5729,7 @@ static void bg_vertex_cache_trim(void)
 		}
 	}
 	cursor = (cursor + scanned) % BG_VERTEX_BUCKETS;
+	bg_index_cache_trim();
 #else
 	unsigned long bucket;
 
@@ -5200,20 +5784,70 @@ them: a vertex buffer, or a dynamic one in *dynamic_out; neither when they
 are to stream (outside the contiguous window, rewritten often, or no room) */
 static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shader_object *declaration,
 	unsigned long first, unsigned long vertex_count, unsigned short inputs_used,
-	bgfx_dynamic_vertex_buffer_handle_t *dynamic_out)
+	bgfx_dynamic_vertex_buffer_handle_t *dynamic_out, unsigned long *start_out)
 {
 	bgfx_vertex_buffer_handle_t none = BGFX_INVALID_HANDLE;
 	unsigned long previous_use;
 	BOOL to_dynamic = FALSE;
 	unsigned long address[16], stride[16], stream, index, hash, generation = 0, watch_ser;
+	unsigned long max_stream = 0;
+	unsigned long cache_first = first, cache_count = vertex_count, start_vertex = 0;
+	unsigned long promote_draws = BG_VERTEX_PROMOTE_DRAWS;
 	unsigned short provided = bg_vertex_provided(declaration);
 	unsigned short needed = (unsigned short)(inputs_used & ~provided);
 	struct bg_vertex_entry *entry;
 	const bgfx_memory_t *memory;
 
 	*dynamic_out = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
+	*start_out = 0;
 	memset(address, 0, sizeof(address));
 	memset(stride, 0, sizeof(stride));
+#ifdef HALO_XBOX_UWP
+	{
+		BOOL all_static = TRUE;
+		BOOL has_stream = FALSE;
+		unsigned long whole_verts = ~0UL;
+		unsigned int seen_streams = 0;
+
+		for (index = 0; index < declaration->element_count; index++)
+		{
+			const struct vertex_element *element = &declaration->elements[index];
+			unsigned long s = element->stream;
+			unsigned long vb_bytes, s_stride, s_verts;
+
+			if (!device.streams[s].data || element->type == D3DVSDT_NONE || (seen_streams & (1U << s)))
+				continue;
+			seen_streams |= (1U << s);
+			has_stream = TRUE;
+			if (!bg.vertex_keep_every && d3d8_dynamic_vertex_data(device.streams[s].data))
+				return none;
+			s_stride = device.streams[s].stride;
+			vb_bytes = s_stride ? d3d8_static_vertex_buffer_size(device.streams[s].data) : 0;
+			if (!vb_bytes)
+			{
+				all_static = FALSE;
+				break;
+			}
+			s_verts = vb_bytes / s_stride;
+			if (s_verts < whole_verts)
+				whole_verts = s_verts;
+		}
+		if (has_stream && all_static && whole_verts >= BG_VERTEX_MIN_CACHE_VERTICES &&
+			whole_verts <= 8192UL && first + vertex_count <= whole_verts &&
+			whole_verts * BG_VERTEX_BYTES <= (2UL << 20) &&
+			bg.vertex_cache_bytes < (384UL << 20))
+		{
+			cache_first = 0;
+			cache_count = whole_verts;
+			start_vertex = first;
+			promote_draws = 2;
+		}
+		else if (vertex_count < BG_VERTEX_MIN_CACHE_VERTICES)
+		{
+			return none;
+		}
+	}
+#endif
 	for (index = 0; index < declaration->element_count; index++)
 	{
 		const struct vertex_element *element = &declaration->elements[index];
@@ -5228,14 +5862,16 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 			return none;
 		stride[stream] = device.streams[stream].stride;
 		address[stream] = (unsigned long)XBOX_ADDRESS(PLATFORM_PHYSICAL_TO_VIRTUAL(device.streams[stream].data)) +
-			first * stride[stream];
+			cache_first * stride[stream];
 		start = address[stream] - PLATFORM_CONTIGUOUS_BASE;
 		if (address[stream] < PLATFORM_CONTIGUOUS_BASE ||
-			start + (stride[stream] ? stride[stream] * vertex_count : 64) > PLATFORM_CONTIGUOUS_SIZE)
+			start + (stride[stream] ? stride[stream] * cache_count : 64) > PLATFORM_CONTIGUOUS_SIZE)
 			return none;
+		if (stream > max_stream)
+			max_stream = stream;
 	}
-	hash = (unsigned long)(uintptr_t)declaration * 31 + vertex_count;
-	for (stream = 0; stream < 16; stream++)
+	hash = (unsigned long)(uintptr_t)declaration * 31 + cache_count;
+	for (stream = 0; stream <= max_stream; stream++)
 		hash = hash * 33 + address[stream];
 	hash = (hash ^ (hash >> 13) ^ (hash >> 23)) % BG_VERTEX_BUCKETS;
 	{
@@ -5244,7 +5880,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 
 		for (entry = bg.vertex_buckets[hash]; entry; entry = entry->next)
 		{
-			if (entry->declaration == declaration && entry->vertex_count == vertex_count &&
+			if (entry->declaration == declaration && entry->vertex_count == cache_count &&
 				entry->provided == provided && entry->element_count == declaration->element_count &&
 				!memcmp(entry->address, address, sizeof(address)) && !memcmp(entry->stride, stride, sizeof(stride)) &&
 				!memcmp(entry->elements, declaration->elements, declaration->element_count * sizeof(entry->elements[0])))
@@ -5278,7 +5914,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		entry->element_count = declaration->element_count;
 		memcpy(entry->address, address, sizeof(address));
 		memcpy(entry->stride, stride, sizeof(stride));
-		entry->vertex_count = vertex_count;
+		entry->vertex_count = cache_count;
 		entry->provided = provided;
 		entry->buffer = none;
 		entry->dynamic = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
@@ -5288,7 +5924,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	previous_use = entry->used_frame;
 	entry->used_frame = bg.frame;
 	entry->used_seconds = bg.vertex_now;
-	if (entry->draws < BG_VERTEX_PROMOTE_DRAWS)
+	if (entry->draws < promote_draws)
 		entry->draws++;
 	if (entry->volatile_frame && bg.frame - entry->volatile_frame < BG_VERTEX_VOLATILE_FRAMES)
 		return none;
@@ -5298,7 +5934,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	range six times and run out of the half of the transient buffer it has:
 	bg_enumerate_room) */
 	if (!bg.vertex_keep_every && !bg_vertex_entry_kept(entry) &&
-		((entry->draws < BG_VERTEX_PROMOTE_DRAWS
+		((entry->draws < promote_draws
 #ifdef HALO_SHADER_PREP
 			&& !render_enumerate_active()
 #endif
@@ -5311,12 +5947,18 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	}
 	else
 	{
-		for (stream = 0; stream < 16; stream++)
+		for (stream = 0; stream <= max_stream; stream++)
 		{
 			if (address[stream])
 			{
+#ifdef HALO_XBOX_UWP
+				unsigned long newest = memory_watch_generation_since(address[stream],
+					stride[stream] ? stride[stream] * cache_count : 64,
+					bg_vertex_entry_kept(entry) ? entry->generation : 0);
+#else
 				unsigned long newest = memory_watch_generation(address[stream],
-					stride[stream] ? stride[stream] * vertex_count : 64);
+					stride[stream] ? stride[stream] * cache_count : 64);
+#endif
 
 				if (newest > generation)
 					generation = newest;
@@ -5342,6 +5984,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	if (bg_vertex_entry_kept(entry) && generation <= entry->generation)
 	{
 		*dynamic_out = entry->dynamic;
+		*start_out = start_vertex;
 		return entry->buffer;
 	}
 	if (bg_vertex_entry_kept(entry))
@@ -5379,15 +6022,15 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		}
 	}
 	if (!BGFX_HANDLE_IS_VALID(entry->dynamic) &&
-		bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES > BG_VERTEX_CACHE_BUDGET)
+		bg.vertex_cache_bytes + cache_count * BG_VERTEX_BYTES > BG_VERTEX_CACHE_BUDGET)
 		return none;
 	/* protect first, so a write racing with the conversion is noticed */
 	generation = 0;
-	for (stream = 0; stream < 16; stream++)
+	for (stream = 0; stream <= max_stream; stream++)
 	{
 		if (address[stream])
 		{
-			unsigned long size = stride[stream] ? stride[stream] * vertex_count : 64;
+			unsigned long size = stride[stream] ? stride[stream] * cache_count : 64;
 			unsigned long newest;
 
 			memory_watch_protect(address[stream], size);
@@ -5396,11 +6039,11 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 				generation = newest;
 		}
 	}
-	memory = bgfx_alloc((uint32_t)(vertex_count * BG_VERTEX_BYTES));
+	memory = bgfx_alloc((uint32_t)(cache_count * BG_VERTEX_BYTES));
 	{
 		double start = stats_seconds();
 
-		bg_vertices_convert(memory->data, declaration, first, vertex_count, entry->attributes_mask);
+		bg_vertices_convert(memory->data, declaration, cache_first, cache_count, entry->attributes_mask);
 		bg.account.vertex_seconds += stats_seconds() - start;
 	}
 	entry->generation = generation;
@@ -5412,6 +6055,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		bg.minute_vertex_updated++;
 		bg_vertex_map.updated++;
 		*dynamic_out = entry->dynamic;
+		*start_out = start_vertex;
 		return none;
 	}
 	if (to_dynamic)
@@ -5420,23 +6064,25 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		if (BGFX_HANDLE_IS_VALID(entry->dynamic))
 		{
 			bg.vertex_dynamic++;
-			bg.vertex_cache_bytes += vertex_count * BG_VERTEX_BYTES;
+			bg.vertex_cache_bytes += cache_count * BG_VERTEX_BYTES;
 			bg.vertex_kept++;
 			bg.stat_vertex_made++;
 			bg.minute_vertex_made++;
 			bg_vertex_map.made++;
 		}
 		*dynamic_out = entry->dynamic;
+		*start_out = start_vertex;
 		return none;
 	}
 	entry->buffer = bgfx_create_vertex_buffer(memory, &bg.layout, BGFX_BUFFER_NONE);
 	if (BGFX_HANDLE_IS_VALID(entry->buffer))
 	{
-		bg.vertex_cache_bytes += vertex_count * BG_VERTEX_BYTES;
+		bg.vertex_cache_bytes += cache_count * BG_VERTEX_BYTES;
 		bg.vertex_kept++;
 		bg.stat_vertex_made++;
 		bg.minute_vertex_made++;
 		bg_vertex_map.made++;
+		*start_out = start_vertex;
 	}
 	return entry->buffer;
 }
@@ -5989,6 +6635,7 @@ static int bg_pipeline_warm(struct bg_shader *vertex, struct bg_shader *fragment
 
 	if (!BGFX_HANDLE_IS_VALID(program))
 		return -1;
+	bg_batch_flush();
 	frame_buffer = bg_warm_frame_buffer(kinds, &samples);
 	if (!BGFX_HANDLE_IS_VALID(frame_buffer))
 		return -1;
@@ -6037,6 +6684,7 @@ draws through render_device.h, its draws must give the same rd_ hash as
 before it moved. The content is hashed as the game laid it out (the vertex
 bytes the draw reads, the textures' bytes), never by address or handle */
 
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
 /* the kind of texture a stage samples, as the game bound it */
 static uint32_t bg_rd_texture_kind(int stage)
 {
@@ -6251,9 +6899,189 @@ static void bg_rd_hash_present(void)
 		(unsigned long long)bg_rd_frame.set);
 	draw_hash_frame_begin(&bg_rd_frame);
 }
+#endif
 
-static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, unsigned long vertex_count,
-	const WORD *indices, unsigned long index_count, unsigned long rebase)
+#ifdef HALO_XBOX_UWP
+static double uwp_bg_draw_sum;
+static double uwp_tick_sum;
+static double uwp_scene_sum;
+static double uwp_sound_sum;
+static double uwp_events_sum;
+static double uwp_vis_sum;
+static double uwp_obj_sum;
+static double uwp_shd_sum;
+static double uwp_bsp_sum;
+static double uwp_fx_sum;
+static double uwp_hud_sum;
+static double uwp_net_sum;
+static double uwp_interp_sum;
+static double uwp_blit_sum;
+static double uwp_trim_sum;
+static double uwp_inp_sum;
+static double uwp_ui_sum;
+static double uwp_rfrm_sum;
+static double uwp_swap_sum;
+static unsigned long uwp_batched_draws;
+
+double uwp_perf_now(void)
+{
+	return stats_seconds();
+}
+
+void uwp_perf_tick_add(double seconds)
+{
+	uwp_tick_sum += seconds;
+}
+
+void uwp_perf_scene_add(double seconds)
+{
+	uwp_scene_sum += seconds;
+}
+
+void uwp_perf_sound_add(double seconds)
+{
+	uwp_sound_sum += seconds;
+}
+
+void uwp_perf_events_add(double seconds)
+{
+	uwp_events_sum += seconds;
+}
+
+void uwp_perf_scene_vis_add(double seconds) { uwp_vis_sum += seconds; }
+void uwp_perf_scene_obj_add(double seconds) { uwp_obj_sum += seconds; }
+void uwp_perf_scene_shd_add(double seconds) { uwp_shd_sum += seconds; }
+void uwp_perf_scene_bsp_add(double seconds) { uwp_bsp_sum += seconds; }
+void uwp_perf_scene_fx_add(double seconds) { uwp_fx_sum += seconds; }
+void uwp_perf_scene_hud_add(double seconds) { uwp_hud_sum += seconds; }
+void uwp_perf_net_add(double seconds) { uwp_net_sum += seconds; }
+void uwp_perf_interp_add(double seconds) { uwp_interp_sum += seconds; }
+void uwp_perf_inp_add(double seconds) { uwp_inp_sum += seconds; }
+void uwp_perf_ui_add(double seconds) { uwp_ui_sum += seconds; }
+void uwp_perf_rfrm_add(double seconds) { uwp_rfrm_sum += seconds; }
+void uwp_perf_swap_add(double seconds) { uwp_swap_sum += seconds; }
+
+/* consecutive small-draw coalescer: merges back-to-back streamed quad/fan/triangle
+draws (decals, text glyphs, HUD quads, sprites, particles) that share identical
+GPU state, textures, and uniforms into a single bgfx triangle-list submit */
+struct bg_batch_key
+{
+	bgfx_program_handle_t program;
+	bgfx_frame_buffer_handle_t framebuffer;
+	unsigned short rect[4];
+	uint64_t state;
+	uint32_t stencil;
+	uint32_t back_stencil;
+	uint32_t rgba;
+	bgfx_texture_handle_t tex_handle[D3DTSS_MAXSTAGES];
+	uint32_t tex_flags[D3DTSS_MAXSTAGES];
+	unsigned char sampler_type[D3DTSS_MAXSTAGES];
+	unsigned char compact;
+};
+
+static struct
+{
+	BOOL active;
+	struct bg_batch_key key;
+	unsigned long vcount;
+	unsigned long icount;
+	unsigned long draws;
+	unsigned char vertices[BG_BATCH_MAX_VERTS * BG_VERTEX_BYTES];
+	WORD indices[BG_BATCH_MAX_INDICES];
+} bg_batch;
+
+static void bg_batch_flush(void)
+{
+	bgfx_transient_vertex_buffer_t tvb;
+	bgfx_transient_index_buffer_t tib;
+	bgfx_vertex_buffer_handle_t own_vb = BGFX_INVALID_HANDLE;
+	bgfx_index_buffer_handle_t own_ib = BGFX_INVALID_HANDLE;
+	const bgfx_vertex_layout_t *layout;
+	unsigned long stride, overlay_reserve, vbytes, ibytes;
+	BOOL starved = FALSE;
+	int stage;
+
+	if (!bg_batch.active)
+		return;
+	bg_batch.active = FALSE;
+	layout = bg_batch.key.compact ? &bg.layout_8 : &bg.layout;
+	stride = bg_batch.key.compact ? BG_VERTEX_COMPACT_BYTES : BG_VERTEX_BYTES;
+	overlay_reserve = (1UL << 20) / stride;
+	vbytes = bg_batch.vcount * stride;
+	ibytes = bg_batch.icount * sizeof(WORD);
+	if (bgfx_get_avail_transient_vertex_buffer((uint32_t)(bg_batch.vcount + overlay_reserve), layout) >=
+		bg_batch.vcount + overlay_reserve)
+	{
+		bgfx_alloc_transient_vertex_buffer(&tvb, (uint32_t)bg_batch.vcount, layout);
+		memcpy(tvb.data, bg_batch.vertices, vbytes);
+		bgfx_set_transient_vertex_buffer(0, &tvb, 0, (uint32_t)bg_batch.vcount);
+	}
+	else
+	{
+		const bgfx_memory_t *mem = bgfx_alloc((uint32_t)vbytes);
+		memcpy(mem->data, bg_batch.vertices, vbytes);
+		own_vb = bgfx_create_vertex_buffer(mem, layout, BGFX_BUFFER_NONE);
+		if (BGFX_HANDLE_IS_VALID(own_vb))
+			bgfx_set_vertex_buffer(0, own_vb, 0, (uint32_t)bg_batch.vcount);
+		else
+			starved = TRUE;
+	}
+	if (!starved)
+	{
+		if (bgfx_get_avail_transient_index_buffer((uint32_t)bg_batch.icount, false) >= bg_batch.icount)
+		{
+			bgfx_alloc_transient_index_buffer(&tib, (uint32_t)bg_batch.icount, false);
+			memcpy(tib.data, bg_batch.indices, ibytes);
+			bgfx_set_transient_index_buffer(&tib, 0, (uint32_t)bg_batch.icount);
+		}
+		else
+		{
+			const bgfx_memory_t *mem = bgfx_alloc((uint32_t)ibytes);
+			memcpy(mem->data, bg_batch.indices, ibytes);
+			own_ib = bgfx_create_index_buffer(mem, BGFX_BUFFER_NONE);
+			if (BGFX_HANDLE_IS_VALID(own_ib))
+				bgfx_set_index_buffer(own_ib, 0, (uint32_t)bg_batch.icount);
+			else
+				starved = TRUE;
+		}
+	}
+	if (starved)
+	{
+		if (BGFX_HANDLE_IS_VALID(own_vb))
+			bgfx_destroy_vertex_buffer(own_vb);
+		if (BGFX_HANDLE_IS_VALID(own_ib))
+			bgfx_destroy_index_buffer(own_ib);
+		bg.stat_starved++;
+		bg.skipped++;
+		bgfx_discard(BGFX_DISCARD_ALL);
+		bg_uniforms_reset_cache();
+		return;
+	}
+	if (BGFX_HANDLE_IS_VALID(own_vb) || BGFX_HANDLE_IS_VALID(own_ib))
+		bg.stat_overflow++;
+	bgfx_set_state(bg_batch.key.state, bg_batch.key.rgba);
+	bgfx_set_stencil(bg_batch.key.stencil, bg_batch.key.back_stencil);
+	bg_view_set(bg_batch.key.framebuffer, bg_batch.key.rect, FALSE);
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		if (bg_d3d11 && bg_batch.key.sampler_type[stage] == _xgpu_sampler_none)
+			continue;
+		bgfx_set_texture((uint8_t)stage, bg.samplers[stage], bg_batch.key.tex_handle[stage],
+			bg_batch.key.tex_flags[stage]);
+	}
+	bgfx_submit(bg.view, bg_batch.key.program, 0, BGFX_DISCARD_ALL);
+	if (BGFX_HANDLE_IS_VALID(own_vb))
+		bgfx_destroy_vertex_buffer(own_vb);
+	if (BGFX_HANDLE_IS_VALID(own_ib))
+		bgfx_destroy_index_buffer(own_ib);
+	bg.stat_streamed_vertices += bg_batch.vcount;
+	bg.view_used = TRUE;
+	bg.drawn++;
+}
+#endif
+
+static void bg_draw_ex(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, unsigned long vertex_count,
+	const WORD *indices, unsigned long index_count, unsigned long rebase, bgfx_index_buffer_handle_t cached_ib)
 {
 	struct vertex_shader_object *program = current_program();
 	struct vertex_shader_object *declaration = device.vertex_shader;
@@ -6268,6 +7096,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bgfx_index_buffer_handle_t own_indices = BGFX_INVALID_HANDLE;
 	float texture_scale[4][4];
 	unsigned short rect[4];
+	unsigned short c_used;
 	unsigned long generated, uniform_bytes;
 	uint32_t stencil, back_stencil, rgba;
 	uint64_t state;
@@ -6277,7 +7106,12 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		type <= D3DPT_POLYGON;
 	unsigned int plasma_mask;
 	int stage, flags = 0;
+#ifdef HALO_XBOX_UWP
+	double uwp_draw_t0 = stats_seconds();
+#endif
 
+	if (wire)
+		cached_ib = (bgfx_index_buffer_handle_t)BGFX_INVALID_HANDLE;
 	if (!vertex_count || !program || !declaration || !program->instructions)
 	{
 		draw_list_skip("no program");
@@ -6294,21 +7128,24 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		draw_list_skip("skip list");
 		return;
 	}
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
 	/* (as render_device.h has it, before anything here decides not to draw
 	it: debug.draw_hash's rd_ hash) */
 	if (draw_hash_enabled())
 		bg_rd_hash_draw(type, program, declaration, immediate, first, vertex_count, indices, index_count);
+#endif
 	/* (the mipmapped copies of the render targets it samples, made before
 	any of its state is set: they draw) */
-	bg_composites_prepare();
+	if (bg.composites)
+		bg_composites_prepare();
 
 	/* the pixel shader's key (prepare_draw's), the textures first: their
 	sampler types are part of it (bgfx keeps what is set until the submit) */
-	memset(&key, 0, sizeof(key));
 	memcpy(key.combiner_state, D3D__RenderState, sizeof(key.combiner_state));
 	memset(&key.combiner_state[D3DRS_PSCONSTANT0_0], 0, 16 * sizeof(DWORD));
 	key.combiner_state[D3DRS_PSFINALCOMBINERCONSTANT0] = 0;
 	key.combiner_state[D3DRS_PSFINALCOMBINERCONSTANT1] = 0;
+	memset(&key.texture_modes, 0, sizeof(key) - offsetof(struct nv2a_pixel_shader_key, texture_modes));
 	key.texture_modes = D3D__RenderState[D3DRS_PSTEXTUREMODES];
 	/* (MCC's alternate bump flag on an environment shader: mcc_environment_shader_gl.c) */
 	key.mcc_bump_attenuation = mcc_environment_shader_active();
@@ -6317,6 +7154,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		!bg_target_rect((float)device.viewport.X, (float)device.viewport.Y, (float)device.viewport.Width,
 			(float)device.viewport.Height, rect))
 	{
+		bg_batch_flush();
 		draw_list_skip("no target");
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
@@ -6384,6 +7222,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bg_enumerate_repeat(handle, bg_state(has_depth, &stencil, &back_stencil, &rgba) |
 			(wire ? BGFX_STATE_PT_LINES : bg_topology(type)), stencil, back_stencil))
 	{
+		bg_batch_flush();
 		draw_list_skip("shader prep's repeat");
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
@@ -6392,19 +7231,18 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 #endif
 	unsigned short inputs_used = bg_program_inputs_used(program);
-#ifdef HALO_XBOX_UWP
-	if (!immediate && BGFX_HANDLE_IS_VALID(handle) && vertex_count >= BG_VERTEX_MIN_CACHE_VERTICES)
-#else
+	unsigned long cached_start = 0;
 	if (!immediate && BGFX_HANDLE_IS_VALID(handle))
-#endif
-		cached = bg_vertex_cache_get(declaration, first, vertex_count, inputs_used, &cached_dynamic);
+		cached = bg_vertex_cache_get(declaration, first, vertex_count, inputs_used, &cached_dynamic, &cached_start);
 #ifdef HALO_SHADER_PREP
 	/* (and it leaves half of the frame's uniform space and transient
 	buffers to the frame that is shown: past it, its draws are left out) */
 	if (BGFX_HANDLE_IS_VALID(handle) && render_enumerate_active() &&
 		!bg_enumerate_room(uniform_bytes,
-			BGFX_HANDLE_IS_VALID(cached) || BGFX_HANDLE_IS_VALID(cached_dynamic) ? 0 : vertex_count, generated))
+			BGFX_HANDLE_IS_VALID(cached) || BGFX_HANDLE_IS_VALID(cached_dynamic) ? 0 : vertex_count,
+			BGFX_HANDLE_IS_VALID(cached_ib) ? 0 : generated))
 	{
+		bg_batch_flush();
 		draw_list_skip("shader prep's room");
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
@@ -6416,6 +7254,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 #endif
 	if (!BGFX_HANDLE_IS_VALID(handle) || (!native && !generated) || bg.uniform_bytes + uniform_bytes > BG_UNIFORM_BUDGET)
 	{
+		bg_batch_flush();
 		if (!BGFX_HANDLE_IS_VALID(handle))
 		{
 			draw_list_skip(failed ? "shader failed" : "shader not made yet");
@@ -6428,25 +7267,153 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bg.skipped++;
 		return;
 	}
+	BOOL compact_stream = !BGFX_HANDLE_IS_VALID(cached) && !BGFX_HANDLE_IS_VALID(cached_dynamic) &&
+		(inputs_used & ~((1U << BG_VERTEX_COMPACT_REGS) - 1U)) == 0;
+	const bgfx_vertex_layout_t *stream_layout = compact_stream ? &bg.layout_8 : &bg.layout;
+	unsigned long stream_stride = compact_stream ? BG_VERTEX_COMPACT_BYTES : BG_VERTEX_BYTES;
+	unsigned long stream_regs = compact_stream ? BG_VERTEX_COMPACT_REGS : XGPU_VERTEX_ATTRIBUTE_COUNT;
+	unsigned long overlay_reserve = (1UL << 20) / stream_stride;
+	c_used = vertex_shader ? vertex_shader->constants_used : XGPU_VERTEX_CONSTANT_COUNT;
+	state = bg_state(has_depth, &stencil, &back_stencil, &rgba) | (wire ? BGFX_STATE_PT_LINES : bg_topology(type));
+
+#ifdef HALO_XBOX_UWP
+	if (!BGFX_HANDLE_IS_VALID(cached) && !BGFX_HANDLE_IS_VALID(cached_dynamic) &&
+		!BGFX_HANDLE_IS_VALID(cached_ib) && !wire && !bg.test_active &&
+		!key.per_pixel_lighting && !plasma_mask && !key.opensauce_model && !key.opensauce_lightmap &&
+		vertex_count <= BG_BATCH_DRAW_MAX_VERTS &&
+		(type == D3DPT_QUADLIST || type == D3DPT_TRIANGLEFAN || type == D3DPT_POLYGON ||
+		 type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP)
+#ifdef HALO_SHADER_PREP
+		&& !render_enumerate_active()
+#endif
+		)
+	{
+		unsigned long raw_count = indices ? index_count : vertex_count;
+		unsigned long batch_icount = (type == D3DPT_TRIANGLELIST) ? (raw_count / 3) * 3 :
+			(type == D3DPT_TRIANGLESTRIP) ? (raw_count >= 3 ? (raw_count - 2) * 3 : 0) :
+			generated;
+		if (batch_icount > 0 && batch_icount <= BG_BATCH_MAX_INDICES)
+		{
+			struct bg_batch_key bkey;
+			unsigned char *dst_verts;
+
+			memset(&bkey, 0, sizeof(bkey));
+			bkey.program = handle;
+			bkey.framebuffer = bg.framebuffer;
+			memcpy(bkey.rect, rect, sizeof(bkey.rect));
+			bkey.state = state & ~BGFX_STATE_PT_MASK;
+			bkey.stencil = stencil;
+			bkey.back_stencil = back_stencil;
+			bkey.rgba = rgba;
+			for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+			{
+				bkey.tex_handle[stage] = bg_stage_textures[stage].handle;
+				bkey.tex_flags[stage] = bg_stage_textures[stage].flags;
+				bkey.sampler_type[stage] = key.sampler_type[stage];
+			}
+			bkey.compact = (unsigned char)(compact_stream != 0);
+
+			if (bg_batch.active &&
+				memcmp(&bg_batch.key, &bkey, sizeof(bkey)) == 0 &&
+				bg_batch.vcount + vertex_count <= BG_BATCH_MAX_VERTS &&
+				bg_batch.icount + batch_icount <= BG_BATCH_MAX_INDICES &&
+				bg_uniforms_unchanged(texture_scale, c_used))
+			{
+				dst_verts = bg_batch.vertices + bg_batch.vcount * stream_stride;
+				if (immediate)
+				{
+					if (compact_stream)
+					{
+						unsigned long v;
+						for (v = 0; v < vertex_count; v++)
+							memcpy(dst_verts + v * BG_VERTEX_COMPACT_BYTES,
+								(const unsigned char *)device.immediate_vertices + v * BG_VERTEX_BYTES,
+								BG_VERTEX_COMPACT_BYTES);
+					}
+					else
+						memcpy(dst_verts, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);
+				}
+				else
+					bg_vertices_convert_strided(dst_verts, stream_stride, stream_regs, declaration, first,
+						vertex_count, inputs_used);
+				bg_indices_offset(type, indices, indices ? index_count : vertex_count, rebase,
+					(WORD)bg_batch.vcount, bg_batch.indices + bg_batch.icount);
+				bg_batch.vcount += vertex_count;
+				bg_batch.icount += batch_icount;
+				bg_batch.draws++;
+				uwp_batched_draws++;
+				uwp_bg_draw_sum += stats_seconds() - uwp_draw_t0;
+				return;
+			}
+			bg_batch_flush();
+			bg.uniform_bytes += uniform_bytes;
+			bg_uniforms_update(texture_scale, c_used);
+			dst_verts = bg_batch.vertices;
+			if (immediate)
+			{
+				if (compact_stream)
+				{
+					unsigned long v;
+					for (v = 0; v < vertex_count; v++)
+						memcpy(dst_verts + v * BG_VERTEX_COMPACT_BYTES,
+							(const unsigned char *)device.immediate_vertices + v * BG_VERTEX_BYTES,
+							BG_VERTEX_COMPACT_BYTES);
+				}
+				else
+					memcpy(dst_verts, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);
+			}
+			else
+				bg_vertices_convert_strided(dst_verts, stream_stride, stream_regs, declaration, first,
+					vertex_count, inputs_used);
+			bg_indices_offset(type, indices, indices ? index_count : vertex_count, rebase, 0, bg_batch.indices);
+			bg_batch.key = bkey;
+			bg_batch.vcount = vertex_count;
+			bg_batch.icount = batch_icount;
+			bg_batch.draws = 1;
+			bg_batch.active = TRUE;
+#ifdef HALO_SHADER_PREP
+			if (drawn_program)
+				bg_pipeline_note(drawn_program, program, immediate, &key, FALSE, flags != 0,
+					declaration->packed_mask, bkey.state, stencil, back_stencil);
+#endif
+			uwp_bg_draw_sum += stats_seconds() - uwp_draw_t0;
+			return;
+		}
+	}
+	bg_batch_flush();
+#endif
+
 	/* a frame whose transient vertices or indices ran out (a map as dense
 	as SPV3's b30, game issue #1801): the draw's own buffers, made for it and
 	let go after its submit (bgfx keeps them until the frame is drawn), as
 	OpenGL streams any amount. Slower than the transient ones, so only past
 	them; left out only if bgfx has no buffer left to give */
 	if (!BGFX_HANDLE_IS_VALID(cached) && !BGFX_HANDLE_IS_VALID(cached_dynamic) &&
-		bgfx_get_avail_transient_vertex_buffer((uint32_t)(vertex_count + BG_OVERLAY_RESERVE_VERTICES), &bg.layout) <
-			vertex_count + BG_OVERLAY_RESERVE_VERTICES)
+		bgfx_get_avail_transient_vertex_buffer((uint32_t)(vertex_count + overlay_reserve), stream_layout) <
+			vertex_count + overlay_reserve)
 	{
-		const bgfx_memory_t *memory = bgfx_alloc((uint32_t)(vertex_count * BG_VERTEX_BYTES));
+		const bgfx_memory_t *memory = bgfx_alloc((uint32_t)(vertex_count * stream_stride));
 
 		if (immediate)
-			memcpy(memory->data, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);
+		{
+			if (compact_stream)
+			{
+				unsigned long v;
+				for (v = 0; v < vertex_count; v++)
+					memcpy(memory->data + v * BG_VERTEX_COMPACT_BYTES,
+						(const unsigned char *)device.immediate_vertices + v * BG_VERTEX_BYTES,
+						BG_VERTEX_COMPACT_BYTES);
+			}
+			else
+				memcpy(memory->data, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);
+		}
 		else
-			bg_vertices_convert(memory->data, declaration, first, vertex_count, inputs_used);
-		own_vertices = bgfx_create_vertex_buffer(memory, &bg.layout, BGFX_BUFFER_NONE);
+			bg_vertices_convert_strided(memory->data, stream_stride, stream_regs, declaration, first, vertex_count, inputs_used);
+		own_vertices = bgfx_create_vertex_buffer(memory, stream_layout, BGFX_BUFFER_NONE);
 		starved = !BGFX_HANDLE_IS_VALID(own_vertices);
 	}
-	if (!starved && generated && bgfx_get_avail_transient_index_buffer((uint32_t)generated, false) < generated)
+	if (!starved && generated && !BGFX_HANDLE_IS_VALID(cached_ib) &&
+		bgfx_get_avail_transient_index_buffer((uint32_t)generated, false) < generated)
 	{
 		const bgfx_memory_t *memory = bgfx_alloc((uint32_t)(generated * sizeof(WORD)));
 
@@ -6489,12 +7456,12 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	all sixteen registers already) */
 	if (BGFX_HANDLE_IS_VALID(cached))
 	{
-		bgfx_set_vertex_buffer(0, cached, 0, (uint32_t)vertex_count);
+		bgfx_set_vertex_buffer(0, cached, (uint32_t)cached_start, (uint32_t)vertex_count);
 		bg.stat_cached_vertices += vertex_count;
 	}
 	else if (BGFX_HANDLE_IS_VALID(cached_dynamic))
 	{
-		bgfx_set_dynamic_vertex_buffer(0, cached_dynamic, 0, (uint32_t)vertex_count);
+		bgfx_set_dynamic_vertex_buffer(0, cached_dynamic, (uint32_t)cached_start, (uint32_t)vertex_count);
 		bg.stat_cached_vertices += vertex_count;
 	}
 	else if (BGFX_HANDLE_IS_VALID(own_vertices))
@@ -6504,15 +7471,28 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 	else
 	{
-		bgfx_alloc_transient_vertex_buffer(&vertices, (uint32_t)vertex_count, &bg.layout);
+		bgfx_alloc_transient_vertex_buffer(&vertices, (uint32_t)vertex_count, stream_layout);
 		if (immediate)
-			memcpy(vertices.data, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);
+		{
+			if (compact_stream)
+			{
+				unsigned long v;
+				for (v = 0; v < vertex_count; v++)
+					memcpy(vertices.data + v * BG_VERTEX_COMPACT_BYTES,
+						(const unsigned char *)device.immediate_vertices + v * BG_VERTEX_BYTES,
+						BG_VERTEX_COMPACT_BYTES);
+			}
+			else
+				memcpy(vertices.data, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);
+		}
 		else
-			bg_vertices_convert(vertices.data, declaration, first, vertex_count, inputs_used);
+			bg_vertices_convert_strided(vertices.data, stream_stride, stream_regs, declaration, first, vertex_count, inputs_used);
 		bgfx_set_transient_vertex_buffer(0, &vertices, 0, (uint32_t)vertex_count);
 		bg.stat_streamed_vertices += vertex_count;
 	}
-	if (BGFX_HANDLE_IS_VALID(own_indices))
+	if (BGFX_HANDLE_IS_VALID(cached_ib))
+		bgfx_set_index_buffer(cached_ib, 0, (uint32_t)generated);
+	else if (BGFX_HANDLE_IS_VALID(own_indices))
 		bgfx_set_index_buffer(own_indices, 0, (uint32_t)generated);
 	else if (generated)
 	{
@@ -6522,10 +7502,9 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bgfx_set_transient_index_buffer(&generated_indices, 0, (uint32_t)generated);
 	}
 
-	bg_uniforms_update(texture_scale, vertex_shader ? vertex_shader->constants_used : XGPU_VERTEX_CONSTANT_COUNT);
+	bg_uniforms_update(texture_scale, c_used);
 	if (key.per_pixel_lighting || plasma_mask)
 		bg_lighting_update(plasma_mask);
-	state = bg_state(has_depth, &stencil, &back_stencil, &rgba) | (wire ? BGFX_STATE_PT_LINES : bg_topology(type));
 	bgfx_set_state(state, rgba);
 	bgfx_set_stencil(stencil, back_stencil);
 	bg_view_set(bg.framebuffer, rect, FALSE);
@@ -6562,6 +7541,17 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bgfx_destroy_index_buffer(own_indices);
 	bg.view_used = TRUE;
 	bg.drawn++;
+#ifdef HALO_XBOX_UWP
+	uwp_bg_draw_sum += stats_seconds() - uwp_draw_t0;
+#endif
+}
+
+static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, unsigned long vertex_count,
+	const WORD *indices, unsigned long index_count, unsigned long rebase)
+{
+	bgfx_index_buffer_handle_t none = BGFX_INVALID_HANDLE;
+
+	bg_draw_ex(type, immediate, first, vertex_count, indices, index_count, rebase, none);
 }
 
 static void bg_draw_vertices(D3DPRIMITIVETYPE type, unsigned long start, unsigned long count)
@@ -6571,20 +7561,35 @@ static void bg_draw_vertices(D3DPRIMITIVETYPE type, unsigned long start, unsigne
 
 static void bg_draw_indexed(D3DPRIMITIVETYPE type, unsigned long count, const WORD *indices)
 {
-	unsigned long minimum = 0xffff, maximum = 0, index;
+	unsigned long minimum = 0xffff, maximum = 0;
 
 	if (!count || !indices)
 		return;
-	for (index = 0; index < count; index++)
+#ifdef HALO_XBOX_UWP
 	{
-		if (indices[index] < minimum)
-			minimum = indices[index];
-		if (indices[index] > maximum)
-			maximum = indices[index];
+		BOOL wire = D3D__RenderState[D3DRS_FILLMODE] == D3DFILL_WIREFRAME && type >= D3DPT_TRIANGLELIST &&
+			type <= D3DPT_POLYGON;
+		bgfx_index_buffer_handle_t cached_ib = bg_index_cache_get(type, wire, indices, count, &minimum, &maximum);
+
+		bg_draw_ex(type, FALSE, device.base_vertex_index + minimum, maximum - minimum + 1, indices, count, minimum,
+			cached_ib);
 	}
-	/* (the vertices from the base vertex on: index i is vertex base + i;
-	the indices are drawn made relative to the first vertex staged) */
-	bg_draw(type, FALSE, device.base_vertex_index + minimum, maximum - minimum + 1, indices, count, minimum);
+#else
+	{
+		unsigned long index;
+
+		for (index = 0; index < count; index++)
+		{
+			if (indices[index] < minimum)
+				minimum = indices[index];
+			if (indices[index] > maximum)
+				maximum = indices[index];
+		}
+		/* (the vertices from the base vertex on: index i is vertex base + i;
+		the indices are drawn made relative to the first vertex staged) */
+		bg_draw(type, FALSE, device.base_vertex_index + minimum, maximum - minimum + 1, indices, count, minimum);
+	}
+#endif
 }
 
 static void bg_draw_immediate(D3DPRIMITIVETYPE type, unsigned long count)
@@ -6638,6 +7643,8 @@ static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOL
 	DWORD channels = flags & D3DCLEAR_TARGET;
 	BOOL has_depth, done;
 
+	bg_batch_flush();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
 	/* (as a pass's clear, into the rd_ draw hash: what is cleared, to what,
 	where, in which target) */
 	if (draw_hash_enabled())
@@ -6660,6 +7667,7 @@ static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOL
 		hash = draw_hash_floats(hash, &device.viewport.MaxZ, 1);
 		draw_hash_frame_add(&bg_rd_frame, draw_hash_finish(hash), 1);
 	}
+#endif
 	if (!bg_bind_targets(&has_depth))
 	{
 		draw_list_skip("no target");
@@ -6716,6 +7724,7 @@ a result it is told is incomplete. */
 
 static void bg_visibility_begin(void)
 {
+	bg_batch_flush();
 	if (bg.test_active)
 		return;
 	bg.test_active = TRUE;
@@ -6729,6 +7738,7 @@ static BOOL bg_visibility_end(DWORD index, unsigned long number)
 {
 	unsigned char count;
 
+	bg_batch_flush();
 	if (!bg.test_active)
 		return FALSE;
 	bg.test_active = FALSE;
@@ -7345,6 +8355,7 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 	float tone[4];
 	BOOL probe;
 
+	bg_batch_flush();
 	if (!back_buffer || !back_buffer->wide || bg.tone_map_refused || !BGFX_HANDLE_IS_VALID(bg.tone_map) ||
 		!BGFX_HANDLE_IS_VALID(bg.full_quad) || !bg_window_rect(back_buffer, x0, y0, x1, y1, rect))
 		return;
@@ -7596,6 +8607,7 @@ static void bg_glow(short x0, short y0, short x1, short y1)
 	float glow[4], threshold, knee, intensity;
 	int level, index;
 
+	bg_batch_flush();
 	if (!back_buffer || !BGFX_HANDLE_IS_VALID(bg.full_quad) || !BGFX_HANDLE_IS_VALID(bg.glow) ||
 		!bg_window_rect(back_buffer, x0, y0, x1, y1, rect))
 	{
@@ -7909,6 +8921,7 @@ static void bg_anti_alias(BOOL smaa, short x0, short y0, short x1, short y1)
 	unsigned short rect[4];
 	const uint32_t clamp = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 
+	bg_batch_flush();
 	/* (made already, as the setting was chosen; a multisampled back buffer
 	is the frame the setting changed in) */
 	if (!bg_anti_alias_prepare(smaa) || !back_buffer || back_buffer->samples > 1 ||
@@ -9535,6 +10548,10 @@ static void bg_present(void)
 	static long screenshot_every = -1;
 	int letterbox[4] = { 0, 0, 0, 0 };
 
+#ifdef HALO_XBOX_UWP
+	double uwp_blit_t0 = stats_seconds();
+#endif
+	bg_batch_flush();
 	if (screenshot_every < 0)
 		screenshot_every = *config_string("debug.screenshot_directory") ? config_integer("debug.screenshot_every") : 0;
 	bg_warm();
@@ -9550,6 +10567,9 @@ static void bg_present(void)
 			bg.window_width, bg.window_height);
 #endif
 	}
+#ifdef HALO_XBOX_UWP
+	uwp_blit_sum += stats_seconds() - uwp_blit_t0;
+#endif
 	/* (debug.test_input's shot too, as the window: xinput_sdl.c) */
 	if (test_screenshot_requested && *config_string("debug.screenshot_directory"))
 	{
@@ -9609,8 +10629,10 @@ static void bg_present(void)
 
 		frame_number = bgfx_frame(BGFX_FRAME_NONE);
 		bg_frame_out();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
 		if (draw_hash_enabled())
 			bg_rd_hash_present();
+#endif
 #ifdef HALO_SHADER_PREP
 		if (bg.warm_reset_pending && bg.warm_frame != bg.frame)
 		{
@@ -9639,8 +10661,141 @@ static void bg_present(void)
 	bg_uniforms_reset_cache();
 #ifdef HALO_XBOX_UWP
 	{
+#ifndef HALO_CONSOLE_NO_WRITE_WATCH
 		extern void memory_watch_begin_frame(void);
+#endif
+		static double uwp_last_end, uwp_window_start, uwp_wait_sum, uwp_worst_dt;
+		static double uwp_rsub_sum, uwp_pres_sum, uwp_wrend_sum;
+		static unsigned long uwp_frames, uwp_drawn_base, uwp_ovf_base;
+#ifndef HALO_CONSOLE_NO_WRITE_WATCH
 		memory_watch_begin_frame();
+#endif
+		if (uwp_last_end > 0.0)
+		{
+			const bgfx_stats_t *st = bgfx_get_stats();
+			double dt = frame_end - uwp_last_end;
+			if (dt > uwp_worst_dt)
+				uwp_worst_dt = dt;
+			uwp_wait_sum += (frame_end - frame_start);
+			if (st && st->cpuTimerFreq > 0)
+			{
+				double to_ms = 1000.0 / (double)st->cpuTimerFreq;
+				if (st->cpuTimeEnd > st->cpuTimeBegin)
+					uwp_rsub_sum += (double)(st->cpuTimeEnd - st->cpuTimeBegin) * to_ms;
+				if (st->latencyPresent > 0)
+					uwp_pres_sum += (double)st->latencyPresent * to_ms;
+				if (st->waitRender > 0)
+					uwp_wrend_sum += (double)st->waitRender * to_ms;
+			}
+			uwp_frames++;
+			if (uwp_frames >= 180 || (frame_end - uwp_window_start) >= 5.0)
+			{
+				double elapsed = frame_end - uwp_window_start;
+				unsigned long draws_delta = bg.drawn >= uwp_drawn_base ? bg.drawn - uwp_drawn_base : bg.drawn;
+				unsigned long ovf_delta = bg.stat_overflow >= uwp_ovf_base ? bg.stat_overflow - uwp_ovf_base : bg.stat_overflow;
+				if (elapsed > 0.0 && uwp_frames > 0)
+				{
+					double avg_ms = (elapsed * 1000.0) / (double)uwp_frames;
+					double wait_ms = (uwp_wait_sum * 1000.0) / (double)uwp_frames;
+					double draw_ms = (uwp_bg_draw_sum * 1000.0) / (double)uwp_frames;
+					double tick_ms = (uwp_tick_sum * 1000.0) / (double)uwp_frames;
+					double scene_total_ms = (uwp_scene_sum * 1000.0) / (double)uwp_frames;
+					double sound_ms = (uwp_sound_sum * 1000.0) / (double)uwp_frames;
+					double events_ms = (uwp_events_sum * 1000.0) / (double)uwp_frames;
+					double scene_ms = scene_total_ms - draw_ms;
+					double other_ms = avg_ms - wait_ms - tick_ms - (scene_total_ms > draw_ms ? scene_total_ms : draw_ms);
+					if (scene_ms < 0.0)
+						scene_ms = 0.0;
+					if (other_ms < 0.0)
+						other_ms = 0.0;
+					platform_log("uwp-perf: %.1f fps (%lu frames in %.2fs, avg=%.1fms worst=%.1fms tick=%.1fms scene=%.1fms draw=%.1fms other=%.1fms snd=%.1fms evt=%.1fms bgfx_wait=%.1fms rsub=%.1fms pres=%.1fms wrend=%.1fms) draws/f=%.0f merged=%.0f ovf=%lu vb=%u dyn=%u kept=%lu vcm=%luMB ib=%lu",
+						(double)uwp_frames / elapsed, uwp_frames, elapsed,
+						avg_ms, uwp_worst_dt * 1000.0,
+						tick_ms, scene_ms, draw_ms, other_ms, sound_ms, events_ms, wait_ms,
+						uwp_rsub_sum / (double)uwp_frames,
+						uwp_pres_sum / (double)uwp_frames,
+						uwp_wrend_sum / (double)uwp_frames,
+						(double)draws_delta / (double)uwp_frames,
+						(double)uwp_batched_draws / (double)uwp_frames,
+						ovf_delta,
+						st ? (unsigned)st->numVertexBuffers : 0u,
+						st ? (unsigned)st->numDynamicVertexBuffers : 0u,
+						bg.vertex_kept,
+						bg.vertex_cache_bytes >> 20,
+						bg_index_kept);
+					platform_log("uwp-perf-detail: vis=%.1fms obj=%.1fms shd=%.1fms bsp=%.1fms fx=%.1fms hud=%.1fms | net=%.1fms inp=%.1fms ui=%.1fms rfrm=%.1fms swap=%.1fms blit=%.1fms trim=%.1fms",
+						(uwp_vis_sum * 1000.0) / (double)uwp_frames,
+						(uwp_obj_sum * 1000.0) / (double)uwp_frames,
+						(uwp_shd_sum * 1000.0) / (double)uwp_frames,
+						(uwp_bsp_sum * 1000.0) / (double)uwp_frames,
+						(uwp_fx_sum * 1000.0) / (double)uwp_frames,
+						(uwp_hud_sum * 1000.0) / (double)uwp_frames,
+						(uwp_net_sum * 1000.0) / (double)uwp_frames,
+						(uwp_inp_sum * 1000.0) / (double)uwp_frames,
+						(uwp_ui_sum * 1000.0) / (double)uwp_frames,
+						(uwp_rfrm_sum * 1000.0) / (double)uwp_frames,
+						(uwp_swap_sum * 1000.0) / (double)uwp_frames,
+						(uwp_blit_sum * 1000.0) / (double)uwp_frames,
+						(uwp_trim_sum * 1000.0) / (double)uwp_frames);
+				}
+				uwp_window_start = frame_end;
+				uwp_frames = 0;
+				uwp_wait_sum = 0.0;
+				uwp_bg_draw_sum = 0.0;
+				uwp_tick_sum = 0.0;
+				uwp_scene_sum = 0.0;
+				uwp_sound_sum = 0.0;
+				uwp_events_sum = 0.0;
+				uwp_vis_sum = 0.0;
+				uwp_obj_sum = 0.0;
+				uwp_shd_sum = 0.0;
+				uwp_bsp_sum = 0.0;
+				uwp_fx_sum = 0.0;
+				uwp_hud_sum = 0.0;
+				uwp_net_sum = 0.0;
+				uwp_interp_sum = 0.0;
+				uwp_blit_sum = 0.0;
+				uwp_trim_sum = 0.0;
+				uwp_inp_sum = 0.0;
+				uwp_ui_sum = 0.0;
+				uwp_rfrm_sum = 0.0;
+				uwp_swap_sum = 0.0;
+				uwp_batched_draws = 0;
+				uwp_rsub_sum = 0.0;
+				uwp_pres_sum = 0.0;
+				uwp_wrend_sum = 0.0;
+				uwp_worst_dt = 0.0;
+				uwp_drawn_base = bg.drawn;
+				uwp_ovf_base = bg.stat_overflow;
+			}
+		}
+		else
+		{
+			uwp_window_start = frame_end;
+			uwp_drawn_base = bg.drawn;
+			uwp_ovf_base = bg.stat_overflow;
+			uwp_bg_draw_sum = 0.0;
+			uwp_tick_sum = 0.0;
+			uwp_scene_sum = 0.0;
+			uwp_sound_sum = 0.0;
+			uwp_events_sum = 0.0;
+			uwp_vis_sum = 0.0;
+			uwp_obj_sum = 0.0;
+			uwp_shd_sum = 0.0;
+			uwp_bsp_sum = 0.0;
+			uwp_fx_sum = 0.0;
+			uwp_hud_sum = 0.0;
+			uwp_net_sum = 0.0;
+			uwp_interp_sum = 0.0;
+			uwp_blit_sum = 0.0;
+			uwp_trim_sum = 0.0;
+			uwp_inp_sum = 0.0;
+			uwp_ui_sum = 0.0;
+			uwp_rfrm_sum = 0.0;
+			uwp_swap_sum = 0.0;
+			uwp_batched_draws = 0;
+		}
+		uwp_last_end = frame_end;
 	}
 #endif
 	bg.stat_frame_wait += frame_end - frame_start;
@@ -9733,8 +10888,17 @@ static void bg_present(void)
 		bg.stat_cached_vertices = bg.stat_streamed_vertices = 0;
 		bg.drawn = bg.skipped = bg.stat_starved = bg.stat_overflow = bg.stat_tests = bg.stat_seen = bg.stat_waited = 0;
 	}
+#ifdef HALO_XBOX_UWP
+	{
+		double uwp_swap_t0 = stats_seconds();
+		platform_video_swap();
+		bg_window_update();
+		uwp_swap_sum += stats_seconds() - uwp_swap_t0;
+	}
+#else
 	platform_video_swap();
 	bg_window_update();
+#endif
 	/* (the map's first frame drawn through every shader: what it drew and
 	left out, and the pipelines made in play counted from here) */
 	if (bg.enumerate_drawn || bg.enumerate_skipped || bg.enumerate_repeats)
@@ -9746,13 +10910,19 @@ static void bg_present(void)
 	}
 	/* the next frame's */
 	bg.vertex_now = stats_seconds();
-	bg_vertex_cache_flush_stale();
 #ifdef HALO_XBOX_UWP
-	if (bg.frame % 15 == 0)
+	{
+		double uwp_trim_t0 = bg.vertex_now;
+		bg_vertex_cache_flush_stale();
+		if (bg.frame % 60 == 0 || ((bg.vertex_kept > 4096 || bg_index_kept > 4096 || bg.vertex_cache_bytes > (320UL << 20)) && bg.frame % 15 == 0))
+			bg_vertex_cache_trim();
+		uwp_trim_sum += stats_seconds() - uwp_trim_t0;
+	}
 #else
+	bg_vertex_cache_flush_stale();
 	if (bg.frame % 60 == 0)
-#endif
 		bg_vertex_cache_trim();
+#endif
 	bg.frame++;
 	bg.uniform_bytes = 0;
 	bg.view = 0;
@@ -10240,8 +11410,8 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	/* (only the renderer asked for: the shaders here are only its) */
 	init.fallback = false;
 #ifdef HALO_XBOX_UWP
-	init.limits.maxTransientVbSize = 96u << 20;
-	init.limits.maxTransientIbSize = 12u << 20;
+	init.limits.maxTransientVbSize = 48u << 20;
+	init.limits.maxTransientIbSize = 8u << 20;
 #else
 	init.limits.maxTransientVbSize = 64u << 20;
 	init.limits.maxTransientIbSize = 8u << 20;
@@ -10582,6 +11752,10 @@ static BOOL bg_initialize(void)
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 		bgfx_vertex_layout_add(&bg.layout, (bgfx_attrib_t)index, 4, BGFX_ATTRIB_TYPE_FLOAT, false, false);
 	bgfx_vertex_layout_end(&bg.layout);
+	bgfx_vertex_layout_begin(&bg.layout_8, BGFX_RENDERER_TYPE_NOOP);
+	for (index = 0; index < BG_VERTEX_COMPACT_REGS; index++)
+		bgfx_vertex_layout_add(&bg.layout_8, (bgfx_attrib_t)index, 4, BGFX_ATTRIB_TYPE_FLOAT, false, false);
+	bgfx_vertex_layout_end(&bg.layout_8);
 	{
 		unsigned char corners[4 * BG_VERTEX_BYTES];
 
