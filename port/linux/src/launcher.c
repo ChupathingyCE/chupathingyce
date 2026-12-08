@@ -1204,6 +1204,11 @@ static void modes_find(void)
 		if (!SDL_strcasecmp(suffix, "ark"))
 			continue;
 #endif
+		/* (nor maps_mcc, Halo MCC's maps: its ui.map is MCC's, and MCC's
+		levels show in the menus as they are. A launcher.default_mode of mcc
+		from before plays Vanilla: mode_default) */
+		if (!SDL_strcasecmp(suffix, "mcc"))
+			continue;
 		snprintf(path, sizeof(path), "%s/%s", launcher.root, name);
 		/* (SPV3, early: its menus are its ui.yelo, a Custom Edition map read
 		with OpenSauce's larger tag window, port/linux/game/spv3_mode.c; only
