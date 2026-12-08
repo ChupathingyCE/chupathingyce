@@ -8,7 +8,8 @@ list of its own, and a change is written with config_write, a reset with
 config_reset (the key follows the version's default again). The PRESET
 row is display.preset: Xbox, Chupathingy or Performance sets the settings
 it names, and it shows CUSTOM once one of them is the player's own
-(port_config.c's config_preset_shown).
+(port_config.c's config_preset_shown). The LIGHTING row is display.lighting,
+a preset of its own the same way (config_lighting_shown).
 */
 
 #include "halo_console_features.h"
@@ -53,7 +54,9 @@ enum
 	_kind_window_sizes,
 	/* "default", then the system's outputs */
 	_kind_audio_devices,
-	/* display.preset: Xbox, Chupathingy, Performance, or CUSTOM shown */
+	/* display.preset (Xbox, Chupathingy, Performance) and display.lighting
+	(Xbox, Enhanced, Max): CUSTOM shown once a setting it sets is the
+	player's own */
 	_kind_preset,
 	/* Steam's link (steam_link_*): the Steam name, or NOT LINKED; a change
 	opens the Guide's Workshop on its link row (LINK's QR, UNLINK) */
@@ -174,8 +177,8 @@ static const char *const background_names[] = { "AUTO", "PLAIN", "CELLWALL", NUL
 /* display.preset's (port_config.c's config_presets_apply), as the row steps
 through them */
 static const char *const preset_choices[] = { "xbox", "chupathingy", "performance", NULL };
-/* display.light_effects' (port/linux/game/lighting_config.c) */
-static const char *const light_effects_choices[] = { "auto", "high", "low", "off", NULL };
+/* display.lighting's (port_config.c's config_lighting_apply) */
+static const char *const lighting_choices[] = { "xbox", "enhanced", "max", NULL };
 /* display.hdr's (d3d8_gl.c, xgpu_tone_map.h): the paper white and the UI's
 white in nits (0 the display's, or the paper white's), the peak in nits (0
 the display's) */
@@ -209,7 +212,6 @@ shows them (tools/port_settings.py) */
 static const char *const ray_tracing_choices[] = { "off", "shadows", "ao", NULL };
 static const char *const ray_tracing_names[] = { "OFF", "SHADOWS", "SHADOWS + AO", NULL };
 static const char *const rt_quality_choices[] = { "auto", "low", "medium", "high", NULL };
-static const char *const glow_choices[] = { "off", "on", NULL };
 static const char *const glow_strength_choices[] = { "0.225", "0.34", "0.45", "0.56", "0.68", "0.9", NULL };
 static const char *const glow_strength_names[] = { "50%", "75%", "100%", "125%", "150%", "200%", NULL };
 #endif
@@ -253,16 +255,15 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "SCOREBOARD ICONS", "display.scoreboard_icons", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PRESET", "display.preset", _kind_preset, preset_choices, NULL, 0, 0 },
-	{ _in_display, "LIGHT EFFECTS", "display.light_effects", _kind_choices, light_effects_choices, NULL, 0, 0 },
+	{ _in_display | _in_guide, "LIGHTING", "display.lighting", _kind_preset, lighting_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "CAMO WEAPON FIX", "display.camo_weapon_fix", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PLASMA SPARKS", "display.plasma_sparks", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "DEVELOPER FLAMES", "display.developer_flames", _kind_toggle, NULL, NULL, 0, 0 },
 #ifdef HALO_PORT_MODERN_LIGHTING
-	/* (Video Setup's MODERN LIGHTING list; in the Guide's
-	SETTINGS, its DISPLAY page's MODERN LIGHTING block: rows that change
-	the settings live, as Video Setup's do. The Guide once had one row that
-	was to open a page of its own, which nothing opened) */
-	{ _in_lighting | _in_guide, "GLOW", "display.glow", _kind_choices, glow_choices, NULL, 0, 0 },
+	/* (in the Guide's SETTINGS, its DISPLAY page's LIGHTING block, under
+	LIGHTING, whose Max turns the glow on: rows that change the settings
+	live, as Video Setup's do. Ray tracing's rows are parked until bgfx
+	draws it: row_shown) */
 	{ _in_lighting | _in_guide, "GLOW STRENGTH", "display.glow_intensity", _kind_choices, glow_strength_choices,
 	  glow_strength_names, 0, 0 },
 	{ _in_lighting | _in_guide, "RAY TRACING", "display.ray_tracing", _kind_choices, ray_tracing_choices,
@@ -486,34 +487,41 @@ static void values_of(const struct settings_row *row, struct values *values)
 
 /* ---------- the preset (display.preset: port_config.c) */
 
-/* the preset shown (its word, or "custom") */
-static const char *preset_now(void)
+/* the preset shown (its word, or "custom"): display.preset's, or
+display.lighting's */
+static const char *preset_now(const char *key)
 {
-	const char *shown = config_preset_shown();
+	const char *shown = strcmp(key, "display.lighting") ? config_preset_shown() : config_lighting_shown();
 
 	return shown ? shown : "custom";
 }
 
+/* a preset chosen: its word written, and its settings back to following it */
+static int preset_choose(const char *key, const char *word)
+{
+	return strcmp(key, "display.lighting") ? config_preset_choose(word) : config_lighting_choose(word);
+}
+
 /* a step from the preset shown: from CUSTOM, the preset it was made from
 again (its settings back to following it), else the next */
-static void preset_step(int step)
+static void preset_step(const struct settings_row *row, int step)
 {
 	char stored[VALUE_SIZE];
 	int index, count, found = 0;
 
-	current("display.preset", stored, sizeof(stored));
-	for (count = 0; preset_choices[count]; count++)
+	current(row->key, stored, sizeof(stored));
+	for (count = 0; row->choices[count]; count++)
 	{
-		if (same(preset_choices[count], stored))
+		if (same(row->choices[count], stored))
 			found = count;
 	}
-	if (same(preset_now(), "custom"))
+	if (same(preset_now(row->key), "custom"))
 	{
-		config_preset_choose(preset_choices[found]);
+		preset_choose(row->key, row->choices[found]);
 		return;
 	}
 	index = ((found + step) % count + count) % count;
-	config_preset_choose(preset_choices[index]);
+	preset_choose(row->key, row->choices[index]);
 }
 
 /* ---------- public code */
@@ -578,10 +586,10 @@ static int row_shown(int row)
 	}
 #endif
 #ifdef HALO_PORT_MODERN_LIGHTING
-	/* (ray tracing where it can't run at all: no rows. While bgfx draws
-	they show, UNAVAILABLE) */
-	if ((!strcmp(settings_rows[row].key, "display.ray_tracing") ||
-		!strcmp(settings_rows[row].key, "display.ray_tracing_quality")) && !halo_ml_ray_tracing_shown())
+	/* (ray tracing: parked until bgfx draws it, its settings in config.toml
+	alone) */
+	if (!strcmp(settings_rows[row].key, "display.ray_tracing") ||
+		!strcmp(settings_rows[row].key, "display.ray_tracing_quality"))
 	{
 		return 0;
 	}
@@ -629,9 +637,9 @@ static const char *const display_lines[] =
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
 	"display.developer_flames",
-	/* (Video Setup's MODERN LIGHTING list;
-	a build without has no such rows, and no caption) */
-	"#MODERN LIGHTING", "display.glow", "display.glow_intensity", "display.ray_tracing", "display.ray_tracing_quality",
+	/* (LIGHTING, then the glow's strength where the build has the glow;
+	ray tracing's rows are parked, row_shown) */
+	"#LIGHTING", "display.lighting", "display.glow_intensity", "display.ray_tracing", "display.ray_tracing_quality",
 	NULL
 };
 static const char *const sound_lines[] =
@@ -757,7 +765,7 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 
 	if (row->kind == _kind_preset)
 	{
-		shown(preset_now(), text, size);
+		shown(preset_now(row->key), text, size);
 		return;
 	}
 	if (row->kind == _kind_steam_link)
@@ -861,7 +869,7 @@ void settings_row_change(const struct settings_row *row, int step)
 	}
 	if (row->kind == _kind_preset)
 	{
-		preset_step(step);
+		preset_step(row, step);
 		return;
 	}
 #ifdef HALO_PORT_MODERN_LIGHTING
@@ -907,11 +915,22 @@ void settings_row_reset(const struct settings_row *row)
 		const char *names[MAXIMUM_VALUES];
 		int count = 0, index;
 
-		while (count < MAXIMUM_VALUES && (names[count] = config_preset_setting(count)) != NULL)
-			count++;
+		if (strcmp(row->key, "display.lighting"))
+		{
+			while (count < MAXIMUM_VALUES && (names[count] = config_preset_setting(count)) != NULL)
+				count++;
+		}
+		else
+		{
+			while (count < MAXIMUM_VALUES && (names[count] = config_lighting_knob(count)) != NULL)
+				count++;
+		}
 		config_reset(row->key);
 		for (index = 0; index < count; index++)
-			config_reset(names[index]);
+		{
+			if (*names[index])
+				config_reset(names[index]);
+		}
 	}
 	else
 		config_reset(row->key);
@@ -962,8 +981,9 @@ int settings_key_change(const char *key, int step)
 	}
 	case CONFIG_KIND_STRING:
 		current(key, value, sizeof(value));
-		/* (display.preset: its settings follow it, as the PRESET row has it) */
-		if (!strcmp(key, "display.preset"))
+		/* (display.preset and display.lighting: their settings follow
+		them, as the PRESET and LIGHTING rows have it) */
+		if (!strcmp(key, "display.preset") || !strcmp(key, "display.lighting"))
 		{
 			for (count = 0; (word = config_setting_word(key, count)) != NULL; count++)
 			{
@@ -971,7 +991,7 @@ int settings_key_change(const char *key, int step)
 					found = count;
 			}
 			index = ((found + step) % count + count) % count;
-			return config_preset_choose(config_setting_word(key, index));
+			return preset_choose(key, config_setting_word(key, index));
 		}
 		for (count = 0; (word = config_setting_word(key, count)) != NULL; count++)
 		{

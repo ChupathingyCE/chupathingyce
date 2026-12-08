@@ -159,6 +159,9 @@ char const *config_string(char const *name);
 /* (display.preset's: port_config.h) */
 char const *config_preset_shown(void);
 int config_preset_choose(char const *preset);
+/* (display.lighting's: port_config.h) */
+char const *config_lighting_shown(void);
+int config_lighting_choose(char const *level);
 void platform_display_apply(void);
 void platform_binding_capture_begin(void);
 int platform_binding_capture_poll(int *input);
@@ -404,6 +407,9 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 		player's own, port_config.c's config_preset_shown) */
 		if (!strcmp(name, "display.preset") && !default_value && config_preset_shown())
 			snprintf(text, size, "%s", config_preset_shown());
+		/* (LIGHTING's the same way: config_lighting_shown) */
+		if (!strcmp(name, "display.lighting") && !default_value && config_lighting_shown())
+			snprintf(text, size, "%s", config_lighting_shown());
 		/* (display.mode empty: display.fullscreen's, as the window has it:
 		sdl_platform.c) */
 		if (!strcmp(name, "display.mode") && !text[0])
@@ -489,6 +495,8 @@ static boolean setting_write(char const *name, char const *value)
 	them as they are) */
 	if (!strcmp(name, "display.preset"))
 		return !strcmp(value, "custom") || config_preset_choose(value);
+	if (!strcmp(name, "display.lighting"))
+		return !strcmp(value, "custom") || config_lighting_choose(value);
 	if (strncmp(name, "profile.", 8))
 		return config_write(name, value);
 	for (index = 0; index < NUMBEROF(profile_settings); index++)
@@ -543,7 +551,7 @@ static boolean setting_save(struct widget_instance *widget)
 		return FALSE;
 	if (widget->parameters.list.selected_index == setting->loaded_index)
 		return TRUE;
-	if (!(strcmp(setting->setting, "display.preset") ?
+	if (!(strcmp(setting->setting, "display.preset") && strcmp(setting->setting, "display.lighting") ?
 		config_write(setting->setting, setting->values[widget->parameters.list.selected_index]) :
 		setting_write(setting->setting, setting->values[widget->parameters.list.selected_index])))
 	{
@@ -1807,8 +1815,9 @@ static struct widget_instance *screen_of(struct widget_instance *widget)
 }
 
 /* "port settings save" (OK): those changed written, and applied: PRESET
-first, which sets the settings it names again, then the others, so that
-one changed with it is the player's own (setting_changed_save_others) */
+first, which sets the settings it names again, then LIGHTING, which sets
+its own, then the others, so that one changed with them is the player's
+own (setting_changed_save_others) */
 static boolean setting_changed_save(struct widget_instance *spinner, struct pc_menu_setting *setting)
 {
 	short index = spinner->parameters.list.selected_index;
@@ -1830,9 +1839,15 @@ static boolean setting_changed_save_preset(struct widget_instance *spinner, stru
 	return strcmp(setting->setting, "display.preset") || setting_changed_save(spinner, setting);
 }
 
+static boolean setting_changed_save_lighting(struct widget_instance *spinner, struct pc_menu_setting *setting)
+{
+	return strcmp(setting->setting, "display.lighting") || setting_changed_save(spinner, setting);
+}
+
 static boolean setting_changed_save_others(struct widget_instance *spinner, struct pc_menu_setting *setting)
 {
-	return !strcmp(setting->setting, "display.preset") || setting_changed_save(spinner, setting);
+	return !strcmp(setting->setting, "display.preset") || !strcmp(setting->setting, "display.lighting") ||
+		setting_changed_save(spinner, setting);
 }
 
 /* "port settings defaults" */
@@ -2356,17 +2371,15 @@ static void views_show(struct widget_instance *list, char const *view)
 		if (!strcmp(child->name, "op_ragdolls"))
 			child->visible = FALSE;
 #endif
-#ifdef HALO_PORT_MODERN_LIGHTING
-		/* (RAY TRACING and RT QUALITY where ray tracing can't run at all:
-		the last rows of their view, so no gap) */
-		if ((!strcmp(child->name, "op_ray_tracing") || !strcmp(child->name, "op_rt_quality")) &&
-			!halo_ml_ray_tracing_shown())
-		{
-			child->visible = FALSE;
-		}
-#else
-		/* (MODERN LIGHTING, in a build without it: 32-bit, macOS) */
+		/* (MODERN LIGHTING, ray tracing's: parked until bgfx draws it, its
+		settings in config.toml alone. The last row of the main list, so no
+		gap) */
 		if (!strncmp(child->name, "op_link_lighting", 16))
+			child->visible = FALSE;
+#ifndef HALO_PORT_MODERN_LIGHTING
+		/* (GLOW STRENGTH, in a build without the glow: 32-bit, macOS. The
+		last row of its view, so no gap) */
+		if (!strcmp(child->name, "op_glow_intensity"))
 			child->visible = FALSE;
 #endif
 	}
@@ -10849,6 +10862,7 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port settings save"))
 		{
 			settings_each(screen_of(widget), setting_changed_save_preset);
+			settings_each(screen_of(widget), setting_changed_save_lighting);
 			settings_each(screen_of(widget), setting_changed_save_others);
 			platform_display_apply();
 		}

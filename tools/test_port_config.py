@@ -1509,7 +1509,7 @@ def test_look(program, directory, defaults, kind):
 		f"look: the defaults changed: {values}")
 	check(len(lines) == 1 and lines[0].startswith("look: at=boot look=chupathingy "), f"look: boot {lines}")
 	check("(" not in lines[0], f"look: the default look marks a knob: {lines[0]}")
-	check({"shadows", "doors_block_light", "scoreboard_panel"} <= set(look_knobs(lines[0])), f"look: {lines[0]}")
+	check({"shadows", "lighting", "scoreboard_panel"} <= set(look_knobs(lines[0])), f"look: {lines[0]}")
 	_, output = case.run("look")
 	summary = re.search(r"^look_summary=(.*)$", output, re.M).group(1)
 	check(f"log: look: at=map {summary}" in output and summary == lines[0][len("look: at=boot "):],
@@ -1533,7 +1533,10 @@ def test_look(program, directory, defaults, kind):
 		check(values["display.light_effects"] == "off", f"look/xbox: {values}")
 	knobs = look_knobs(look_lines(output)[0])
 	check(knobs["look"] == ("xbox", "") and knobs["shadows"] == ("128", "(look)") and
-		knobs["doors_block_light"] == ("true", "(hand)") and knobs["scoreboard_panel"] == ("false", "(look)"),
+		# (the doors set by hand: where there are no Light effects, that is
+		# the Enhanced lighting, the nearest level, config_lighting_from_older)
+		knobs["lighting"] == (("enhanced", "(hand)") if kind in ("android", "console") else ("xbox", "(look)")) and
+		knobs["scoreboard_panel"] == ("false", "(look)"),
 		f"look/xbox: {knobs}")
 	tuning = tuning_knobs(next(line for line in tuning_lines(output) if line.startswith("tuning: at=boot")))
 	check(tuning["shadows"] == ("128", "(look)"), f"look/xbox: tuning says {tuning}")
@@ -1671,7 +1674,7 @@ def test_preset_xbox_and_potato(program, directory, defaults, kind):
 		_, output = case.run("preset")
 		check("preset_shown=custom" in output, f"preset/xbox_potato: shown {output}")
 		text = case.text()
-		check(re.search(r"^doors_block_light = (true|false)$", text, re.M) and
+		check(re.search(r'^lighting = "xbox"$', text, re.M) and
 			re.search(r'^hud_safe_zone = "xbox"$', text, re.M), f"preset/xbox_potato: not written as the player's")
 		check(not re.search(r"^shadow_resolution = ", text, re.M), "preset/xbox_potato: Performance's shadows written")
 		check(not re.search(r"^#? ?look = ", text, re.M), "preset/xbox_potato: display.look left in the file")
@@ -1728,6 +1731,123 @@ def test_steamlink_preset(program, directory):
 		values, _ = case.get("display.preset")
 		check(values["display.preset"] == preset, f"steamlink/{name}: {values}")
 		check(pending(case)[0] == 0, f"steamlink/{name}: asked")
+
+
+def lighting_lines(output):
+	"""The log's lighting: lines, without the test's "log: "."""
+	return [line[len("log: "):] for line in output.splitlines() if line.startswith("log: lighting:")]
+
+
+def test_lighting(program, directory, defaults, kind):
+	"""display.lighting: "enhanced" by default, the settings' own defaults;
+	"xbox" turns the light effects off and lets light through doors; "max"
+	turns per-pixel lighting on (and the glow where there is one). A level
+	chosen sets its settings again; one set by hand after shows CUSTOM. The
+	Xbox preset gives "xbox"; Performance keeps "enhanced" with its own light
+	effects off, unless a level is chosen. A file from before the setting
+	gets the nearest level its hand-set lighting fits, changing nothing else;
+	and the dedicated server has none."""
+	case = Case(program, directory / "lighting")
+	values, output = case.get("display.lighting", "display.doors_block_light", "display.per_pixel_lighting")
+	lines = lighting_lines(output)
+	if kind == "server":
+		check(not lines and "\n# lighting = " not in case.text(), f"lighting/server: {lines}")
+		return
+	effects = kind not in ("android", "console")
+	check('\n# lighting = "enhanced"\n' in case.text(), "lighting: not in a new file")
+	check(values == {"display.lighting": "enhanced", "display.doors_block_light": "true",
+		"display.per_pixel_lighting": "false"}, f"lighting: {values}")
+	check(len(lines) == 1 and lines[0].startswith("lighting: at=boot level=enhanced ") and "(" not in lines[0],
+		f"lighting: boot {lines}")
+	_, output = case.run("lighting")
+	knobs = re.findall(r"^lighting_knob=(.*)$", output, re.M)
+	check(("display.light_effects" in knobs) == effects and "display.doors_block_light" in knobs and
+		"display.per_pixel_lighting" in knobs, f"lighting: knobs {knobs}")
+	check("lighting_shown=enhanced" in output and "log: lighting: at=map level=enhanced" in output, f"lighting: {output}")
+
+	# Max, then a setting by hand: CUSTOM; Max again sets it back
+	_, output = case.run("lighting", "max")
+	check("lighting_shown=max" in output and "preset_shown=custom" in output, f"lighting/max: {output}")
+	values, _ = case.get("display.per_pixel_lighting", "display.doors_block_light")
+	check(values == {"display.per_pixel_lighting": "true", "display.doors_block_light": "true"}, f"lighting/max: {values}")
+	_, output = case.run("write", "display.doors_block_light", "false")
+	check("lighting: change doors_block_light=true->false(hand)" in lighting_lines(output), f"lighting/hand: {output}")
+	_, output = case.run("lighting")
+	check("lighting_shown=custom" in output, f"lighting/hand: {output}")
+	_, output = case.run("lighting", "max")
+	values, _ = case.get("display.doors_block_light")
+	check("lighting_shown=max" in output and values["display.doors_block_light"] == "true", f"lighting/max again: {output}")
+	# Xbox
+	_, output = case.run("lighting", "xbox")
+	values, _ = case.get("display.per_pixel_lighting", "display.doors_block_light", *(["display.light_effects"] if effects else []))
+	check("lighting_shown=xbox" in output and values["display.doors_block_light"] == "false" and
+		values["display.per_pixel_lighting"] == "false" and values.get("display.light_effects", "off") == "off",
+		f"lighting/xbox: {values}")
+	# a preset chosen sets the lighting again
+	_, output = case.run("preset", "chupathingy")
+	_, output = case.run("lighting")
+	check("lighting_shown=enhanced" in output and "preset_shown=chupathingy" in output, f"lighting/preset: {output}")
+	check("\nlighting = " not in case.text(), "lighting/preset: the level left in the file")
+
+	# the Xbox preset gives Xbox; Performance keeps Enhanced, its light effects off
+	case = Case(program, directory / "lighting_presets")
+	case.get("display.lighting")
+	_, output = case.run("preset", "xbox")
+	_, output = case.run("lighting")
+	check("lighting_shown=xbox" in output and "preset_shown=xbox" in output, f"lighting/xbox preset: {output}")
+	_, output = case.run("preset", "performance")
+	values, _ = case.get("display.lighting", *(["display.light_effects"] if effects else []))
+	_, output = case.run("lighting")
+	check(values.get("display.lighting") == "enhanced" and values.get("display.light_effects", "off") == "off",
+		f"lighting/performance: {values}")
+	check(f"lighting_shown={'custom' if effects else 'enhanced'}" in output and "preset_shown=performance" in output,
+		f"lighting/performance: {output}")
+	# (a level chosen comes before Performance's light)
+	_, output = case.run("lighting", "enhanced")
+	values, _ = case.get(*(["display.light_effects"] if effects else ["display.lighting"]))
+	check("lighting_shown=enhanced" in output and values.get("display.light_effects", "auto") == "auto",
+		f"lighting/performance chosen: {output} {values}")
+	check(("preset_shown=custom" if effects else "preset_shown=performance") in output,
+		f"lighting/performance chosen: {output}")
+
+	# files from before display.lighting: the nearest level, nothing else changed
+	cases = [
+		# (these builds have no glow: Max is Enhanced with per-pixel lighting)
+		("per_pixel", {"display.per_pixel_lighting": "true"}, None, "max", "max"),
+	]
+	if effects:
+		cases += [("doors_off", {"display.doors_block_light": "false"}, None, "enhanced", "custom")]
+	if effects:
+		cases += [
+			("retail", {"display.light_effects": '"off"', "display.doors_block_light": "false"}, None, "xbox", "xbox"),
+			("xbox_doors", {"display.doors_block_light": "true"}, '"xbox"', "xbox", "custom"),
+		]
+	else:
+		cases += [("retail", {"display.doors_block_light": "false"}, None, "xbox", "xbox")]
+	for name, knobs_set, preset, level, shown in cases:
+		case = Case(program, directory / f"lighting_old_{name}")
+		text = fresh_file(case, kind)
+		text = re.sub(r"^# How the game is lit\..*?\n# lighting = [^\n]*\n", "", text, count=1, flags=re.M | re.S)
+		check(not re.search(r"^#? ?lighting = ", text, re.M), f"lighting/old/{name}: the old file has display.lighting")
+		if preset:
+			text = re.sub(r"^# preset = .*$", f"preset = {preset}", text, count=1, flags=re.M)
+		for knob, value in knobs_set.items():
+			key = knob.split(".", 1)[1]
+			text, count = re.subn(rf"^# {key} = .*$", f"{key} = {value}", text, count=1, flags=re.M)
+			check(count == 1, f"lighting/old/{name}: no {knob} line")
+		case.path.write_text(text)
+		names = ("display.light_effects", "display.doors_block_light", "display.per_pixel_lighting")
+		values, _ = case.get("display.lighting", *names)
+		check(values["display.lighting"] == level, f"lighting/old/{name}: {values}")
+		for knob, value in knobs_set.items():
+			check(values[knob] == value.strip('"'), f"lighting/old/{name}: the player's {knob} lost: {values}")
+		_, output = case.run("lighting")
+		check(f"lighting_shown={shown}" in output, f"lighting/old/{name}: shown {output}")
+		check(bool(re.search(r"^lighting = ", case.text(), re.M)) == (level != ("xbox" if preset else "enhanced")),
+			f"lighting/old/{name}: {re.findall(r'^.*lighting = .*$', case.text(), re.M)}")
+		text = case.text()
+		case.get("display.lighting")
+		check(case.text() == text, f"lighting/old/{name}: the file changed on the next start")
 
 
 def test_xbox_look(program, directory):
@@ -1917,7 +2037,7 @@ def main():
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
-				test_preset_from_older_files, test_preset_xbox_and_potato):
+				test_preset_from_older_files, test_preset_xbox_and_potato, test_lighting):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
