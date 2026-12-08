@@ -655,8 +655,15 @@ def main():
     arguments = parser.parse_args()
 
     run = Run(arguments)
-    if arguments.forget and run.work.exists():
+    # (a --work folder is only ever one this tool made: it holds the marker,
+    # so --forget and the scratch clean-up never delete anything else)
+    marker = run.work / ".safety-net"
+    if run.work.exists() and any(run.work.iterdir()) and not marker.exists():
+        raise SystemExit(f"safety net: {run.work} isn't a folder this tool made; pick an empty or new --work")
+    if arguments.forget and marker.exists():
         shutil.rmtree(run.work)
+    run.work.mkdir(parents=True, exist_ok=True)
+    marker.touch()
     try:
         run.base, run.head = resolve(arguments)
     except subprocess.CalledProcessError as error:
