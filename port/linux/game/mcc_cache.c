@@ -11,6 +11,7 @@
 #include "scenario/scenario_definitions.h"
 #include "interface/ui_widget.h"
 #include "mcc_cache.h"
+#include "map_kind.h"
 #include "mcc_network_messages.h"
 #include "mcc_identity.h"
 #include "mcc_maps.h"
@@ -348,7 +349,7 @@ void *mcc_runtime_allocate(struct mcc_runtime *runtime, uint32_t bytes)
     return result;
 }
 
-boolean mcc_cache_tags_loaded(void) { return mcc_loaded; }
+boolean mcc_cache_tags_loaded(void) { return map_kind_is(MAP_KIND_MCC); }
 
 short mcc_cache_scenario_type(void)
 {
@@ -376,6 +377,7 @@ void mcc_cache_tags_unload(void)
     mcc_object_names_clear();
     mcc_parameters_dispose();
     mcc_loaded = FALSE;
+    map_kind_mcc_unloaded();
     mcc_texture_cache_dispose();
     mcc_geometry_dispose(&mcc_loaded_cache);
     mcc_audio_dispose(&mcc_loaded_cache);
@@ -410,6 +412,9 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
         runtime->failure,sizeof(runtime->failure));
     if (!mcc_stream) goto failed;
     if (!mcc_package_name(mcc_identity_local_name(name), runtime->level_name)) goto failed;
+    if (identity.flags & ~0x7u)
+        error(_error_silent, "mcc: %s: header flags %08lx have bits this game doesn't know",
+            name ? name : "(unnamed)", (unsigned long)identity.flags);
     /* The virtual streams are disjoint from the on-disk file. */
     problem = "Its file is larger than the MCC loader supports.";
     if (identity.file_length >= 0x50000000u) goto failed;
@@ -486,6 +491,7 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
     problem = "Not enough memory to prepare its scripts. Close other applications and try again.";
     if (!mcc_script_threads_prepare()) goto failed;
     mcc_loaded = TRUE;
+    map_kind_mcc_loaded(cache_file_loaded_map_name());
     mcc_loading_stage(MCC_LOADING_SCENARIO);
     mcc_bitmaps_prepare_gpu(runtime);
     mcc_campaign_begin();

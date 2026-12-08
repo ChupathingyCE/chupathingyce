@@ -63,11 +63,6 @@ something, STEAM ACCOUNT and WORKSHOP FOLDER) */
 settings_row_note why): shown without its arrows */
 int settings_row_unavailable(const struct settings_row *row);
 int settings_row_arrows(const struct settings_row *row);
-/* what a row that opens a page does when changed (the Guide's MODERN
-LIGHTING: its page, SETTINGS_GROUP_LIGHTING's rows) */
-void settings_rows_set_page_action(void (*action)(void));
-/* whether the row opens a page (its value shows what is set there) */
-int settings_row_is_page(const struct settings_row *row);
 /* what WORKSHOP FOLDER does when changed (the Guide: the folder picker) */
 void settings_rows_set_folder_action(void (*action)(void));
 /* what the STEAM row does when changed (the Guide: its Workshop's link row); unset, the row is hidden */
@@ -85,6 +80,9 @@ enum
 	SETTINGS_PAGE_DISPLAY,
 	SETTINGS_PAGE_SOUND,
 	SETTINGS_PAGE_GAME,
+	/* (the mods' switches: Chimera's scripts, the mods folder, OpenSauce's
+	looks) */
+	SETTINGS_PAGE_MODS,
 	SETTINGS_PAGE_GUIDE,
 	SETTINGS_PAGE_ABOUT,
 	NUMBER_OF_SETTINGS_PAGES,

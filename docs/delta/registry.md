@@ -105,6 +105,8 @@ never carries: retired ones, and the game list's own.
 | 24 | `mcc_maps` | in use |  | a room-wide content gate for MCC maps, plus HOST_NUMBER (39). No map identity on the wire: MAP (17) carries families 0 to 4 only, so an MCC map is never identified by hash over Delta Peer |
 | 25 | `game_modes` | in use |  |  |
 | 26 | `lobby_ready` | in use |  |  |
+| 27 | `grenade_counts` | in use |  |  |
+| 28 | `biped_seats` | proposal |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released |
 
 ## Wire IDs
 
@@ -342,6 +344,7 @@ sent; none means any Delta session.
 | 39 | HOST_NUMBER | host to client | `mcc_maps` |
 | 40 | LOBBY_READY | client to host | `lobby_ready` |
 | 41 | LOBBY_STATE | host to client | `lobby_ready` |
+| 42 | GRENADE_COUNTS | host to client | `grenade_counts` |
 
 ## Map families
 

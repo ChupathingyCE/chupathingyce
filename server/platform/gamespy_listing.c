@@ -12,8 +12,9 @@ One UDP socket, on its own thread:
     query form): "\key\value" pairs, then "\final\\queryid\N.1";
   - FE FD 00 <id:4> FF FF FF (QR2's): 00 <id>, then key NUL value NUL pairs,
     a NUL, the players' section (a 2-byte count, the column names, a row
-    each) and the teams' (none). A query for listed keys gets 00 <id>, as
-    the stock server answers it;
+    each) and the teams' (none). A query that lists keys by number (Custom
+    Edition's server browser's) gets 00 <id> and their values alone, in
+    its order, as the stock server answers it;
   - FE FD 02 <data> (QR2's echo, which a LAN browser broadcasts): 05 <data>;
   - each master gets a heartbeat (03 <instance:4>, keys, players, teams) at
     once, every 60 seconds and soon after the state changes, a keep-alive
@@ -56,9 +57,9 @@ enum
 	/* replies a second, at most */
 	REPLIES_PER_SECOND = 200,
 	/* replies a second to one address, at most (a query's source can be
-	anyone's: the server is never turned on one address), and the places
-	kept for it (by a hash of the address: addresses that share a place in
-	the same second share its count) */
+	anyone's: the server is never turned on one address), and the addresses
+	kept for it, each by its exact address (one not seen this second gives
+	its place to another) */
 	REPLIES_PER_ADDRESS = 6,
 	REPLY_ADDRESSES = 256,
 	NOTICES = 16,
@@ -103,6 +104,7 @@ static struct
 	int replies;
 	struct
 	{
+		unsigned int address;
 		time_t second;
 		int replies;
 	} reply_addresses[REPLY_ADDRESSES];
@@ -224,7 +226,7 @@ struct pair
 
 enum
 {
-	MAXIMUM_PAIRS = 20,
+	MAXIMUM_PAIRS = 24,
 };
 
 /* the server's keys, in the stock server's order, then this server's own */
@@ -232,10 +234,11 @@ static int status_pairs(const struct gamespy_status *status, const char *gamever
 {
 	int count = 0;
 
-#define PAIR_TEXT(name, text) (pairs[count].key = (name), copy_text(pairs[count].value, GAMESPY_TEXT_SIZE, (text)), \
-	clean_text(pairs[count].value), count++)
-#define PAIR_NUMBER(name, number) (pairs[count].key = (name), snprintf(pairs[count].value, GAMESPY_TEXT_SIZE, "%d", \
-	(number)), count++)
+/* (a pair past MAXIMUM_PAIRS is left out, never written past the array) */
+#define PAIR_TEXT(name, text) (count < MAXIMUM_PAIRS ? (pairs[count].key = (name), \
+	copy_text(pairs[count].value, GAMESPY_TEXT_SIZE, (text)), clean_text(pairs[count].value), count++) : count)
+#define PAIR_NUMBER(name, number) (count < MAXIMUM_PAIRS ? (pairs[count].key = (name), \
+	snprintf(pairs[count].value, GAMESPY_TEXT_SIZE, "%d", (number)), count++) : count)
 	PAIR_TEXT("hostname", status->hostname);
 	PAIR_TEXT("gamever", gamever);
 	PAIR_TEXT("hostport", "");
@@ -250,6 +253,11 @@ static int status_pairs(const struct gamespy_status *status, const char *gamever
 	PAIR_NUMBER("teamplay", status->teamplay ? 1 : 0);
 	PAIR_TEXT("gamevariant", status->gamevariant);
 	PAIR_NUMBER("fraglimit", status->fraglimit);
+	if (status->player_flags[0])
+	{
+		PAIR_TEXT("player_flags", status->player_flags);
+		PAIR_NUMBER("game_flags", status->game_flags);
+	}
 	/* what answers: a client that knows the key can tell this server from a
 	Custom Edition one */
 	PAIR_TEXT("bridge", "chupathingy");
@@ -326,6 +334,108 @@ static void put_qr2_sections(struct writer *writer, const struct gamespy_status 
 	put_byte(writer, 0);
 }
 
+/* QR2's key numbers: the standard ones, and the four Custom Edition 1.0.10
+registers (51 to 54; player_flags and game_flags are not sent here) */
+static const char *key_name(int number)
+{
+	static const char *const names[] = { NULL, "hostname", "gamename", "gamever", "hostport", "mapname", "gametype",
+		"gamevariant", "numplayers", "numteams", "maxplayers", "gamemode", "teamplay", "fraglimit", "teamfraglimit",
+		"timeelapsed", "timelimit", "roundtime", "roundlimit", "password" };
+
+	if (number > 0 && number < (int)(sizeof(names) / sizeof(names[0])))
+		return names[number];
+	switch (number)
+	{
+	case 51:
+		return "dedicated";
+	case 52:
+		return "player_flags";
+	case 53:
+		return "game_flags";
+	case 54:
+		return "game_classic";
+	}
+	return NULL;
+}
+
+/* a player's value for a QR2 player key number (player_, score_, ping_,
+team_; any other: empty) */
+static void player_value(const struct gamespy_player *player, int number, char *out, int size)
+{
+	copy_text(out, size, "");
+	if (number == 21)
+		player_name(player, out, size);
+	else if (number == 22)
+		snprintf(out, (size_t)size, "%d", player->score);
+	else if (number == 24 && player->ping >= 0)
+		snprintf(out, (size_t)size, "%d", player->ping);
+	else if (number == 25)
+		snprintf(out, (size_t)size, "%d", player->team);
+}
+
+/* the keys a QR2 query lists by number (after its header): their values
+alone, in its order; then, if it lists player keys, the players' count
+and each one's values; and, if team keys, the teams' count (none). As
+Custom Edition 1.0.10's servers answer its server browser. A key not
+known: an empty value. 0: a query cut short */
+static int put_qr2_listed(struct writer *writer, const struct gamespy_status *status, const char *gamever,
+	const unsigned char *keys, int length)
+{
+	struct pair pairs[MAXIMUM_PAIRS];
+	int count = status_pairs(status, gamever, pairs);
+	int position = 0;
+	int key_count, index, pair, row;
+
+	key_count = keys[position++];
+	if (position + key_count > length)
+		return 0;
+	for (index = 0; index < key_count; index++)
+	{
+		const char *name = key_name(keys[position + index]);
+		const char *value = "";
+
+		if (name && !strcmp(name, "gamename"))
+			value = game_name;
+		for (pair = 0; name && pair < count; pair++)
+		{
+			if (!strcmp(pairs[pair].key, name))
+				value = pairs[pair].value;
+		}
+		put_string(writer, value);
+	}
+	position += key_count;
+	if (position >= length)
+		return 1;
+	key_count = keys[position++];
+	if (position + key_count > length)
+		return 0;
+	if (key_count)
+	{
+		int rows = player_rows(status);
+
+		put_byte(writer, rows >> 8);
+		put_byte(writer, rows & 0xff);
+		for (row = 0; row < rows; row++)
+		{
+			for (index = 0; index < key_count; index++)
+			{
+				char value[GAMESPY_SHORT_TEXT_SIZE];
+
+				player_value(&status->players[row], keys[position + index], value, sizeof(value));
+				put_string(writer, value);
+			}
+		}
+	}
+	position += key_count;
+	if (position < length && keys[position])
+	{
+		/* (the teams: none) */
+		put_byte(writer, 0);
+		put_byte(writer, 0);
+	}
+	return 1;
+}
+
 static void put_classic_pair(struct writer *writer, const char *key, const char *value)
 {
 	put_text(writer, "\\");
@@ -353,13 +463,17 @@ int gamespy_reply(const struct gamespy_status *status, const char *gamever, cons
 			put_byte(&writer, 0x05);
 			put_bytes(&writer, query + 3, length - 3);
 		}
-		/* QR2's query: everything, or (keys listed) just the header */
+		/* QR2's query: everything (FF FF FF), or the keys it lists by
+		number, as Custom Edition's server browser asks (a server whose
+		answer has no players' numbers is left out of its list) */
 		else if (query[2] == 0x00 && length >= 7)
 		{
 			put_byte(&writer, 0x00);
 			put_bytes(&writer, query + 3, 4);
 			if (length >= 10 && query[7] == 0xff && query[8] == 0xff && query[9] == 0xff)
 				put_qr2_sections(&writer, status, gamever);
+			else if (length > 7 && !put_qr2_listed(&writer, status, gamever, query + 7, length - 7))
+				return 0;
 		}
 		else
 			return 0;
@@ -520,7 +634,7 @@ void gamespy_challenge_response(const unsigned char *challenge, int length, char
 or 0 */
 int gamespy_reply_allowed(unsigned int address, long now)
 {
-	unsigned int place = (address * 2654435761u) >> 24;
+	int index, place = -1;
 
 	if ((time_t)now != listing.reply_second)
 	{
@@ -529,9 +643,34 @@ int gamespy_reply_allowed(unsigned int address, long now)
 	}
 	if (listing.replies >= REPLIES_PER_SECOND)
 		return 0;
-	/* (a new second starts the place again; within one, another address in
-	the place counts against it too, so taking turns with the place resets
-	nothing) */
+	/* (the address's own count: one address's replies are never another's) */
+	for (index = 0; index < REPLY_ADDRESSES; index++)
+	{
+		if (listing.reply_addresses[index].replies && listing.reply_addresses[index].address == address)
+		{
+			place = index;
+			break;
+		}
+	}
+	/* (a new address: a place not used this second, else the one used
+	longest ago) */
+	if (place < 0)
+	{
+		for (index = 0; index < REPLY_ADDRESSES; index++)
+		{
+			if (!listing.reply_addresses[index].replies ||
+				listing.reply_addresses[index].second != (time_t)now)
+			{
+				place = index;
+				break;
+			}
+		}
+		if (place < 0)
+			place = (int)((address * 2654435761u) >> 24) % REPLY_ADDRESSES;
+		listing.reply_addresses[place].address = address;
+		listing.reply_addresses[place].second = (time_t)now;
+		listing.reply_addresses[place].replies = 0;
+	}
 	if (listing.reply_addresses[place].second != (time_t)now)
 	{
 		listing.reply_addresses[place].second = (time_t)now;
@@ -782,18 +921,26 @@ static void *listing_thread(void *unused)
 				&from_size);
 			int reply_length;
 
-			if (length <= 0)
+			if (length < 0)
+			{
+				int error = host_socket_errno();
+
+				/* (one too big for the buffer, or Windows' word that an
+				earlier datagram found no one, is passed over: the rest
+				behind it are still read) */
+				if (error == EMSGSIZE || error == ECONNRESET)
+					continue;
 				break;
-			if (from_size != sizeof(from) || from.sin_family != AF_INET)
+			}
+			if (length == 0 || from_size != sizeof(from) || from.sin_family != AF_INET)
 				continue;
 			if (master_packet(packet, (int)length, &from))
 				continue;
-			/* (Custom Edition's join wire: its first packet, which is
-			answered, as limited as a query) */
+			/* (Custom Edition's join wire: it limits its own handshake
+			answers, by exact address and in all, apart from the queries'
+			replies, ce_transport.c) */
 			if (joins && have_status)
 			{
-				if (length >= 3 && packet[0] == 0xfe && packet[1] == 0xfe && packet[2] == 0x01 && !reply_allowed(&from))
-					continue;
 				if (ce_transport_packet(packet, (int)length, &from, milliseconds_now()))
 					continue;
 			}

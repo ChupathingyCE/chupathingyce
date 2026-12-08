@@ -233,14 +233,17 @@ The buttons at the top of the screen:
     vibration setting of the game's profile), aiming with the phone's
     gyroscope (off by default; its motion goes through the same filter as
     a controller's gyro aim, `port/linux/src/gyro_aim.c`, with the
-    default deadzone of 0.75 degrees a second: `input.gyro_deadzone` and
-    the other `input.gyro_*` settings are the controllers'), "Hide or add
+    default deadzone of 0.75 degrees a second, and turns the view by
+    `input.gyro_sensitivity_*` and `input.gyro_invert_*` as a controller's
+    does; `input.gyro_aim`, `input.gyro_horizontal_axis` and
+    `input.gyro_deadzone` are the controllers' only), "Hide or add
     buttons" (hide a button, add a copy of a button) and "Edit buttons
     size".
   - "Edit buttons layout": drag the controls to new positions, then push
     "Save and exit". "Export" and "Import" write and read a layout file
     with the file picker of the system.
-  - "Look sensitivity".
+  - "Look sensitivity": the swipe's. The gyroscope has its own
+    (`input.gyro_sensitivity_*`).
 
 The app keeps the layout in its own preferences, not in `config.toml`.
 Removing the app's data or the app removes the layout.
@@ -402,15 +405,24 @@ the full version, for example `0.6.2b-nightly.3`.
 
 ## Graphics: OpenGL ES and Vulkan
 
-The game draws with OpenGL ES by default. A Vulkan renderer is there to try,
-for phones whose OpenGL ES driver draws the game wrongly or slowly: in
-`config.toml`, in the `[display]` section, set `renderer = "vulkan"` and
-start the game again. If Vulkan cannot start, the game uses OpenGL ES, and
-the log says why. On a phone with a Qualcomm Adreno GPU, `vk_driver = "auto"`
-also uses Turnip, the open-source Vulkan driver, which the launcher downloads
-once into the game's data folder. [VULKAN.md](VULKAN.md) has the settings,
-what is not drawn with it yet, and how it is built. The renderer is
-thelinkin3000's (PR #152).
+The 64-bit app draws with bgfx, the desktop's renderer, on the phone's
+Vulkan driver by default (since 0.9.3). It runs on the same driver as the
+Vulkan renderer below (`vk_driver`, Turnip included, with the same check
+that the driver asked for is the one that loaded and the same start note),
+and falls back to OpenGL ES with a question if it can't start.
+`renderer = "gl"` picks OpenGL ES for good. A player who picked a renderer
+before 0.9.3 keeps it. `logs/debug.txt` names the renderer asked for and,
+in a `renderer=` line, the one that drew (`bgfx-vulkan`, or `gl` after a
+fallback).
+
+Android's own Vulkan renderer is there to test: in `config.toml`, in the
+`[display]` section, set `renderer = "vulkan"` and start the game again. If
+Vulkan cannot start, the game uses OpenGL ES, and the log says why. On a
+phone with a Qualcomm Adreno GPU, `vk_driver = "auto"` also uses Turnip,
+the open-source Vulkan driver, which the launcher downloads once into the
+game's data folder. [VULKAN.md](VULKAN.md) has the settings, what is not
+drawn with it yet, and how it is built. The renderer is thelinkin3000's
+(PR #152).
 
 ## Widescreen
 

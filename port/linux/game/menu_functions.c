@@ -429,6 +429,12 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 				config_text("display.interpolation", interpolation, sizeof(interpolation));
 			if (!strcmp(interpolation, "false"))
 				snprintf(text, size, "30");
+#ifdef HALO_CONSOLE_MENU_PLATFORM
+			/* (the Xbox 360 and the Wii U: their screens wait for the TV,
+			with no limiter, so every other number is AUTO there, #1675) */
+			else
+				snprintf(text, size, "0");
+#endif
 		}
 		return TRUE;
 	}
@@ -3151,9 +3157,6 @@ Multiplayer go back to one player (main_menu_initialize,
 multiplayer_type_menu_initialize).
 With one gamepad, it is player 2's (pc_menu_split_players) */
 
-/* (ONLINE's: Select Map opens on the campaign's first level: coop_online) */
-static boolean pc_menus_coop_first;
-
 /* "port coop begin": two players, player 1 on its profile (campaign_profile)
 and the controller that chose co-op */
 static boolean coop_begin(short controller)
@@ -3162,8 +3165,6 @@ static boolean coop_begin(short controller)
 
 	player_spawn_count = 1;
 	player_ui_reset_single_player_local_player_controllers();
-	/* (a level preselected by ONLINE that Select Map never took) */
-	pc_menus_coop_first = FALSE;
 	if (!campaign_profile(controller, &profile))
 		return campaign_fail();
 	player_spawn_count = 2;
@@ -3220,16 +3221,9 @@ static boolean coop_player2_choose(short controller)
 
 /* the Multiplayer menu's ONLINE CO-OP (ui_widget.c): network co-op, through
 the host flow Online Games' CREATE GAME opens (Select Map, GAME SETUP, the
-lobby), with Select Map on the campaign's first level
-(pc_menus_coop_first_take). #1252 */
-boolean pc_menus_coop_first_take(void)
-{
-	boolean first = pc_menus_coop_first;
-
-	pc_menus_coop_first = FALSE;
-	return first;
-}
-
+lobby), with Select Map on the campaign's levels alone, the first chosen
+(ui_widget_port_map_select_over_coop: the Multiplayer menu on ONLINE CO-OP
+under it). #1252 */
 boolean pc_menus_coop_online(void)
 {
 	/* (not on the original Xbox, which hosts no network co-op: Delta's
@@ -3237,10 +3231,8 @@ boolean pc_menus_coop_online(void)
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_XBOX_CONSOLE)
 	boolean browser_screen_create_coop_game(void);
 
-	pc_menus_coop_first = TRUE;
 	if (browser_screen_create_coop_game())
 		return TRUE;
-	pc_menus_coop_first = FALSE;
 #endif
 	return campaign_fail();
 }
@@ -7268,6 +7260,38 @@ unsigned char pc_menu_split_players(void)
 {
 	return player_spawn_count >= 2 || lobby_join.adding || lobby_join.controller != NONE ||
 		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
+}
+
+/* the split screen setup's SELECT PROFILE: a box for each controller,
+whose A joins its player */
+#define SPLIT_SETUP_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\4way_profile_select\\4way_start2join_screen"
+
+/* (xinput_sdl.c) whether the split screen setup's SELECT PROFILE is up.
+Asked on every input poll while one gamepad is connected, in game too, so it
+looks at the screen that is up (one name compare) rather than walking every
+tag with tag_loaded. ui_widget_port_active_screen_tag is built only with the
+Guide (ui_widget.c): the desktop and Android. The dedicated servers and the
+consoles, which have no keyboard player to set apart, say no */
+unsigned char pc_menu_split_setup_shown(void)
+{
+#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
+	extern long ui_widget_port_active_screen_tag(void);
+	extern char *tag_get_name(long tag_index);
+	extern unsigned long tag_get_group_tag(long tag_index);
+	long tag = ui_widget_port_active_screen_tag();
+
+	return tag != NONE && tag_get_group_tag(tag) == 'DeLa' && !_stricmp(tag_get_name(tag), SPLIT_SETUP_SCREEN);
+#else
+	return FALSE;
+#endif
+}
+
+/* (xinput_sdl.c) whether the controller has joined multiplayer on this
+machine, or plays in the network game */
+unsigned char pc_menu_controller_joined(short controller)
+{
+	return controller >= 0 && controller < MAXIMUM_LOCAL_PLAYERS && lobby_controller_playing(controller);
 }
 
 /* the lobby's widget that has the focus (the one a press goes to) */

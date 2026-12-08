@@ -77,18 +77,6 @@ extern real object_light_ambient_base,object_light_ambient_scale;
 extern boolean loud_dialog_hack;
 extern short const hs_external_global_count;
 
-boolean mcc_campaign_global_settable(short index)
-{
-    char const *name;
-    if (!mcc_cache_tags_loaded() || index<0 || index>=hs_external_global_count) return FALSE;
-    name=hs_global_external_get(index)->name;
-    return mcc_script_effect_global(name) || mcc_skull_global(name) || !csstrcasecmp(name,"sound_gain_under_dialog") || !csstrcasecmp(name,"cheat_infinite_ammo") ||
-        !csstrcasecmp(name,"object_light_ambient_base") || !csstrcasecmp(name,"object_light_ambient_scale") ||
-        !csstrcasecmp(name,"loud_dialog_hack") || !csstrcasecmp(name,"ai_debug_ignore_player") ||
-        !csstrcasecmp(name,"rasterizer_screen_flashes") ||
-        !csstrcasecmp(name,"rasterizer_model_lighting_ambient");
-}
-
 static int mcc_campaign_real(real value) { return value>=-1000000.0f && value<=1000000.0f; }
 static real mcc_campaign_argument(long value)
 {
