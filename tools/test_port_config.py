@@ -48,6 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # default is not the same everywhere or changed in this version
 DEFAULTS = {
 	"desktop": {
+		"display.renderer": "bgfx",
 		"display.anti_aliasing": "msaa2x",
 		"display.shadow_resolution": "256",
 		"network.tunnel_port": "2302",
@@ -116,6 +117,7 @@ DEFAULTS = {
 # defaults are its own)
 OLD = {
 	"display.menus": "xbox",
+	"display.renderer": "gl",
 	"display.anti_aliasing": "off",
 	"display.shadow_resolution": "128",
 	"audio.buffer_frames": "512",
@@ -130,7 +132,7 @@ OLD = {
 	"lua.scripts": "false",
 }
 CHANGED = {
-	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts"],
+	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"],
 	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
 	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
 	"server": [],
@@ -145,13 +147,13 @@ SECOND = ["network.tunnel_port"]
 THIRD = ["game.start_with_one_player"]
 FOURTH = ["audio.hrtf"]
 FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
-LATEST = ["audio.resampling", "audio.loudness", "lua.scripts"]
+LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
-# the eighth, audio.loudness, and the tenth, lua.scripts (the builds with
-# Lua's only; the ninth is kept for the bgfx renderer's, #2204), are all
-# asked after the fifth)
-GENERATION = "10"
+# the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
+# only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
+# are all asked after the fifth)
+GENERATION = "11"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -1233,7 +1235,7 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 	case = Case(program, directory / "renderer")
 	fresh_file(case, kind)
 	values, _ = case.get("display.renderer")
-	check(values["display.renderer"] == "gl", f"renderer/{kind}: the default is {values['display.renderer']}")
+	check(values["display.renderer"] == "bgfx", f"renderer/{kind}: the default is {values['display.renderer']}")
 	for chosen in ("bgfx", "d3d11", "d3d12", "gl"):
 		case.run("write", "display.renderer", chosen)
 		values, _ = case.get("display.renderer")
