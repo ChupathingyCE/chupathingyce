@@ -1761,6 +1761,7 @@ def test_lighting(program, directory, defaults, kind):
 		f"lighting: boot {lines}")
 	_, output = case.run("lighting")
 	knobs = re.findall(r"^lighting_knob=(.*)$", output, re.M)
+	glow = "display.glow" in knobs
 	check(("display.light_effects" in knobs) == effects and "display.doors_block_light" in knobs and
 		"display.per_pixel_lighting" in knobs, f"lighting: knobs {knobs}")
 	check("lighting_shown=enhanced" in output and "log: lighting: at=map level=enhanced" in output, f"lighting: {output}")
@@ -1812,8 +1813,9 @@ def test_lighting(program, directory, defaults, kind):
 
 	# files from before display.lighting: the nearest level, nothing else changed
 	cases = [
-		# (these builds have no glow: Max is Enhanced with per-pixel lighting)
-		("per_pixel", {"display.per_pixel_lighting": "true"}, None, "max", "max"),
+		# (without the glow, Max is Enhanced with per-pixel lighting; with it,
+		# Max would turn the glow on, so the file stays Enhanced)
+		("per_pixel", {"display.per_pixel_lighting": "true"}, None, *(("enhanced", "custom") if glow else ("max", "max"))),
 	]
 	if effects:
 		cases += [("doors_off", {"display.doors_block_light": "false"}, None, "enhanced", "custom")]
