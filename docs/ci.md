@@ -61,4 +61,4 @@ It builds the base (where `HEAD` left `origin/main`; `--base` and `--head` take 
 - content hashes of a few Xbox, Custom Edition and MCC maps, where they are (`tools/content_hashes.py`);
 - every compile's flags, paths aside (`ninja -t commands`): a file moved to another folder can change how it compiles.
 
-It prints PASS or FAIL for each, with what differed. The first run against a base takes about 12 minutes on an M-series Mac; a run after that plays and builds only the head (about 6). `--skip draw` or `--renderer gl` cut the slowest part, `--only flags` checks a move in seconds. It can't see what these games and maps don't reach (other levels, network play, menus, consoles), so a cleanup there still needs its own test.
+It prints PASS or FAIL for each, with what differed. The first run against a base takes about 10 minutes on an M-series Mac; a run after that builds, tests and plays only the head (about 4). `--skip draw` or `--renderer gl` cut the slowest part, `--only flags` checks a move in seconds. It can't see what these games and maps don't reach (other levels, network play, menus, consoles), so a cleanup there still needs its own test.
