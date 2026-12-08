@@ -95,6 +95,9 @@ their handlers open opens.
 #include "../src/controller_layout.h"
 /* (Network Setup's INSTALL UPDATE: the self-updater's) */
 #include "../src/update.h"
+#ifdef HALO_GUIDE
+#include "halo_menu_screens.h"
+#endif
 #include "networking/network_connection.h"
 /* (the game list's filter and the campaign levels: every build) */
 #include "../src/browser.h"
@@ -10444,7 +10447,17 @@ static boolean delta_profile_choose(struct widget_instance *widget, boolean *wid
 	short section = delta_menus.section;
 
 	if (section == PROFILE_SCREEN_SECTION_PRIVACY)
+	{
+#ifdef HALO_GUIDE
+		/* (on the overlay, when display.menus_engine says so: menu_screens.c) */
+		if (menu_screens_open_in_place_of(DELTA_PRIVACY_SCREEN_NAME))
+		{
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+			return TRUE;
+		}
+#endif
 		return ui_widget_port_open(widget, DELTA_PRIVACY_SCREEN_NAME, widget_deleted);
+	}
 	if (!profile_screen_section_open(section) || !profile_screen_section_action(section))
 		ui_play_audio_feedback_sound(SOUND_ERROR);
 	return TRUE;
