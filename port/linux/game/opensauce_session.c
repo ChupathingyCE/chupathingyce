@@ -37,6 +37,7 @@ is this machine's file (Delta Peer's MAP, delta_peer_game.c).
 #include "halo_map_families.h"
 #include "main/main.h"
 #include "opensauce.h"
+#include "content_map_header.h"
 #include "../src/p2p.h"
 
 /* (delta_peer_game.c's, port/linux/src/delta_peer.h) */
@@ -88,8 +89,7 @@ static boolean opensauce_session_map_flags(
 	CloseHandle(handle);
 	if (!read)
 		return FALSE;
-	*multiplayer = (header[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET] |
-		(header[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET + 1] << 8)) == OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER;
+	*multiplayer = content_u16le(header + CONTENT_MAP_TYPE_OFFSET) == CONTENT_MAP_TYPE_MULTIPLAYER;
 	if (opensauce_maps_header_local_only(header))
 	{
 		unsigned char const *yelo = header + OPENSAUCE_HEADER_OFFSET;
