@@ -5,9 +5,10 @@ The settings rows shared by the setup screen's Settings and the Guide's
 SETTINGS (settings_rows.h). Each row is a config.toml key: its values are
 the ones port_config.c checks the file against (config_setting_word) or a
 list of its own, and a change is written with config_write, a reset with
-config_reset (the key follows the version's default again). The
-Performance row is a preset: Potato sets the heavy display settings low,
-Default puts them back.
+config_reset (the key follows the version's default again). The PRESET
+row is display.preset: Xbox, Chupathingy or Performance sets the settings
+it names, and it shows CUSTOM once one of them is the player's own
+(port_config.c's config_preset_shown).
 */
 
 #include "halo_console_features.h"
@@ -52,7 +53,7 @@ enum
 	_kind_window_sizes,
 	/* "default", then the system's outputs */
 	_kind_audio_devices,
-	/* the Performance preset */
+	/* display.preset: Xbox, Chupathingy, Performance, or CUSTOM shown */
 	_kind_preset,
 	/* Steam's link (steam_link_*): the Steam name, or NOT LINKED; a change
 	opens the Guide's Workshop on its link row (LINK's QR, UNLINK) */
@@ -170,8 +171,9 @@ static const char *const theme_choices[] = { "blue", "green", "orange", "live", 
 the cellwall with Dashboard Green, the shade with the others) */
 static const char *const background_choices[] = { "auto", "plain", "cellwall", NULL };
 static const char *const background_names[] = { "AUTO", "PLAIN", "CELLWALL", NULL };
-/* display.look's (port_config.c's config_look_apply) */
-static const char *const look_choices[] = { "chupathingy", "xbox", NULL };
+/* display.preset's (port_config.c's config_presets_apply), as the row steps
+through them */
+static const char *const preset_choices[] = { "xbox", "chupathingy", "performance", NULL };
 /* display.light_effects' (port/linux/game/lighting_config.c) */
 static const char *const light_effects_choices[] = { "auto", "high", "low", "off", NULL };
 /* display.hdr's (d3d8_gl.c, xgpu_tone_map.h): the paper white and the UI's
@@ -250,8 +252,7 @@ static const struct settings_row settings_rows[] =
 #endif
 	{ _in_display | _in_guide, "SCOREBOARD ICONS", "display.scoreboard_icons", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
-	{ _in_display | _in_guide, "LOOK", "display.look", _kind_choices, look_choices, NULL, 0, 0 },
-	{ _in_display, "PERFORMANCE", "display.particle_limit", _kind_preset, NULL, NULL, 0, 0 },
+	{ _in_display | _in_guide, "PRESET", "display.preset", _kind_preset, preset_choices, NULL, 0, 0 },
 	{ _in_display, "LIGHT EFFECTS", "display.light_effects", _kind_choices, light_effects_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "CAMO WEAPON FIX", "display.camo_weapon_fix", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PLASMA SPARKS", "display.plasma_sparks", _kind_toggle, NULL, NULL, 0, 0 },
@@ -343,18 +344,6 @@ static const struct settings_row settings_rows[] =
 };
 
 #define NUMBER_OF_SETTINGS_ROWS ((int)(sizeof(settings_rows) / sizeof(settings_rows[0])))
-
-/* the Potato preset: the display's heaviest work turned down. It is
-config.toml's tuning.preset = "potato", whose knobs and values are
-port_config.c's (config_tuning_knob, config_tuning_preset_value) */
-#define POTATO_PRESET "potato"
-
-enum
-{
-	_preset_default,
-	_preset_potato,
-	_preset_custom,
-};
 
 /* ---------- words */
 
@@ -495,60 +484,36 @@ static void values_of(const struct settings_row *row, struct values *values)
 	}
 }
 
-/* ---------- the preset */
+/* ---------- the preset (display.preset: port_config.c) */
 
-/* the Potato preset's knob at index that this build has: its value, NULL
-for one it leaves alone, and its setting in key */
-static const char *potato_value(int index, const char **key)
+/* the preset shown (its word, or "custom") */
+static const char *preset_now(void)
 {
-	*key = config_tuning_knob(index);
-	if (!*key || !**key || config_setting_kind(*key) < 0)
-		return NULL;
-	return config_tuning_preset_value(POTATO_PRESET, *key);
+	const char *shown = config_preset_shown();
+
+	return shown ? shown : "custom";
 }
 
-static int preset_now(void)
+/* a step from the preset shown: from CUSTOM, the preset it was made from
+again (its settings back to following it), else the next */
+static void preset_step(int step)
 {
-	char value[VALUE_SIZE], fallback[VALUE_SIZE];
-	int index, potato_all = 1, defaults_all = 1;
-	const char *key, *potato, *look;
+	char stored[VALUE_SIZE];
+	int index, count, found = 0;
 
-	for (index = 0; config_tuning_knob(index); index++)
+	current("display.preset", stored, sizeof(stored));
+	for (count = 0; preset_choices[count]; count++)
 	{
-		if (!(potato = potato_value(index, &key)))
-			continue;
-		current(key, value, sizeof(value));
-		if (!same(value, potato))
-			potato_all = 0;
-		/* (a knob the look sets has the look's value as its default:
-		display.look's Xbox shadows are not a preset of their own) */
-		look = config_look_value(key);
-		if (look)
-			snprintf(fallback, sizeof(fallback), "%s", look);
-		else if (!config_default(key, fallback, sizeof(fallback)))
-			fallback[0] = '\0';
-		if (!same(value, fallback))
-			defaults_all = 0;
+		if (same(preset_choices[count], stored))
+			found = count;
 	}
-	return defaults_all ? _preset_default : potato_all ? _preset_potato : _preset_custom;
-}
-
-/* Potato: tuning.preset written, and its knobs back to following it;
-Default: the preset and its knobs back to their defaults */
-static void preset_set(int preset)
-{
-	int index;
-	const char *key;
-
-	if (preset == _preset_potato)
-		config_write("tuning.preset", POTATO_PRESET);
-	else
-		config_reset("tuning.preset");
-	for (index = 0; config_tuning_knob(index); index++)
+	if (same(preset_now(), "custom"))
 	{
-		if (potato_value(index, &key))
-			config_reset(key);
+		config_preset_choose(preset_choices[found]);
+		return;
 	}
+	index = ((found + step) % count + count) % count;
+	config_preset_choose(preset_choices[index]);
 }
 
 /* ---------- public code */
@@ -786,14 +751,13 @@ int settings_row_restart_in_game(const struct settings_row *row)
 
 void settings_row_value(const struct settings_row *row, char *text, int size)
 {
-	static const char *const preset_names[] = { "DEFAULT", "POTATO", "CUSTOM" };
 	static struct values values;
 	char value[VALUE_SIZE];
 	int index;
 
 	if (row->kind == _kind_preset)
 	{
-		snprintf(text, (size_t)size, "%s", preset_names[preset_now()]);
+		shown(preset_now(), text, size);
 		return;
 	}
 	if (row->kind == _kind_steam_link)
@@ -897,10 +861,7 @@ void settings_row_change(const struct settings_row *row, int step)
 	}
 	if (row->kind == _kind_preset)
 	{
-		/* (Default and Potato: from Custom, a step goes to one of them) */
-		int preset = preset_now();
-
-		preset_set(preset == _preset_potato ? _preset_default : _preset_potato);
+		preset_step(step);
 		return;
 	}
 #ifdef HALO_PORT_MODERN_LIGHTING
@@ -940,7 +901,18 @@ void settings_row_reset(const struct settings_row *row)
 	if (row->kind == _kind_steam_link)
 		return;
 	if (row->kind == _kind_preset)
-		preset_set(_preset_default);
+	{
+		/* (the preset back to its default, and each setting it sets back
+		to following it) */
+		const char *names[MAXIMUM_VALUES];
+		int count = 0, index;
+
+		while (count < MAXIMUM_VALUES && (names[count] = config_preset_setting(count)) != NULL)
+			count++;
+		config_reset(row->key);
+		for (index = 0; index < count; index++)
+			config_reset(names[index]);
+	}
 	else
 		config_reset(row->key);
 #ifdef HALO_LAUNCHER
@@ -990,6 +962,17 @@ int settings_key_change(const char *key, int step)
 	}
 	case CONFIG_KIND_STRING:
 		current(key, value, sizeof(value));
+		/* (display.preset: its settings follow it, as the PRESET row has it) */
+		if (!strcmp(key, "display.preset"))
+		{
+			for (count = 0; (word = config_setting_word(key, count)) != NULL; count++)
+			{
+				if (same(word, value))
+					found = count;
+			}
+			index = ((found + step) % count + count) % count;
+			return config_preset_choose(config_setting_word(key, index));
+		}
 		for (count = 0; (word = config_setting_word(key, count)) != NULL; count++)
 		{
 			if (same(word, value))

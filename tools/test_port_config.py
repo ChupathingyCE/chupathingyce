@@ -1253,7 +1253,7 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 # value that is not the default
 TUNING_SOURCE = r"(?:\((?:preset|hand|clamped|invalid)\))?"
 TUNING_KNOB = rf"[a-z_]+=[^ ()]+{TUNING_SOURCE}"
-TUNING_SUMMARY = rf"preset=(?:retail|lan-party|potato)(?: {TUNING_KNOB})*"
+TUNING_SUMMARY = rf"preset=(?:xbox|chupathingy|performance)(?: {TUNING_KNOB})*"
 
 
 def tuning_lines(output):
@@ -1280,14 +1280,14 @@ def set_tuning_file(case, kind, values):
 
 
 def test_tuning(program, directory, defaults, kind):
-	"""[tuning]: its section in a new file; retail changes nothing; a preset
-	fills in only the knobs the player left unset, never raises a build's own
-	limit, and the Potato knobs are the setup screen's; a value out of range
+	"""[tuning]: its section in a new file; the default preset changes
+	nothing; Performance fills in only the knobs the player left unset, never
+	raises a build's own limit; a value out of range
 	is held in it and a word that is none of a knob's is its default, each
 	said in the log; the boot, map and change lines keep their form; and the
 	dedicated server has no knobs and says nothing."""
 	case = Case(program, directory / "tuning")
-	values, output = case.get("tuning.preset", "tuning.present_mode", "display.particle_limit")
+	values, output = case.get("display.preset", "tuning.present_mode", "display.particle_limit")
 	lines = tuning_lines(output)
 	if kind == "server":
 		check(not lines, f"tuning/server: lines {lines}")
@@ -1298,19 +1298,19 @@ def test_tuning(program, directory, defaults, kind):
 		# (the Mac's build has no tuning.present_mode in its file or its
 		# knobs: neither of its renderers can, #1667; the other builds below
 		# check the rest)
-		check("\n[tuning]\n" in text and '# preset = "retail"' in text and "present_mode" not in text,
+		check("\n[tuning]\n" in text and '# preset = "chupathingy"' in text and "present_mode" not in text,
 			"tuning/mac: the file's [tuning]")
 		check("present=" not in lines[0], f"tuning/mac: {lines[0]!r}")
 		return
-	check("\n[tuning]\n" in text and '# preset = "retail"' in text and '# present_mode = "vblank"' in text,
+	check("\n[tuning]\n" in text and '# preset = "chupathingy"' in text and '# present_mode = "vblank"' in text,
 		"tuning: not in a new file")
 	check("texture_cache" not in text, "tuning: the original Xbox's texture_cache in another build's file")
-	check(values["tuning.preset"] == "retail" and values["tuning.present_mode"] == "vblank", f"tuning: {values}")
+	check(values["display.preset"] == "chupathingy" and values["tuning.present_mode"] == "vblank", f"tuning: {values}")
 	check(values["display.particle_limit"] == defaults.get("display.particle_limit", "4096"), f"tuning: {values}")
 	check(len(lines) == 2, f"tuning: boot lines {lines}")
 	check(re.fullmatch(rf"tuning: at=boot {TUNING_SUMMARY}", lines[0]), f"tuning: boot line {lines[0]!r}")
 	check(lines[1] == "tuning: differs from the defaults: none", f"tuning: {lines[1]!r}")
-	check("(" not in lines[0], f"tuning: retail marks a knob: {lines[0]}")
+	check("(" not in lines[0], f"tuning: the default preset marks a knob: {lines[0]}")
 	retail = tuning_knobs(lines[0])
 	check({"lights", "specular", "particles", "present"} <= set(retail), f"tuning: knobs {sorted(retail)}")
 	# (the summary function and the map line say the same)
@@ -1320,13 +1320,13 @@ def test_tuning(program, directory, defaults, kind):
 	check(summary == lines[0][len("tuning: at=boot "):], f"tuning: summary {summary!r}")
 	check(len(summary) < 300, f"tuning: summary {len(summary)} long")
 	check(not re.search(r"\d+\.\d+\.\d+\.\d+|/Users/|/home/|\\\\", summary), f"tuning: summary {summary}")
-	potato = dict(re.findall(r"^potato\.([a-z_.]+)=(.*)$", output, re.M))
+	potato = dict(re.findall(r"^performance\.([a-z_.]+)=(.*)$", output, re.M))
 	check(potato.get("display.particle_limit") == "1024" and potato.get("display.dynamic_light_limit") == "8",
-		f"tuning: Potato's knobs {potato}")
+		f"tuning: Performance's knobs {potato}")
 
-	# potato, with the particles set by hand
+	# performance, with the particles set by hand
 	case = Case(program, directory / "tuning_potato")
-	set_tuning_file(case, kind, {"tuning.preset": '"potato"', "display.particle_limit": "512"})
+	set_tuning_file(case, kind, {"display.preset": '"performance"', "display.particle_limit": "512"})
 	values, output = case.get("display.particle_limit", "display.dynamic_light_limit", "display.specular_light_limit",
 		"display.particle_ticks", "display.shadow_resolution")
 	check(values["display.particle_limit"] == "512", f"tuning/potato: the player's 512 lost: {values}")
@@ -1337,9 +1337,9 @@ def test_tuning(program, directory, defaults, kind):
 	lines = tuning_lines(output)
 	knobs = tuning_knobs(lines[0])
 	check(re.fullmatch(rf"tuning: at=boot {TUNING_SUMMARY}", lines[0]), f"tuning/potato: {lines[0]!r}")
-	check(knobs["preset"] == ("potato", "") and knobs["particles"] == ("512", "(hand)"), f"tuning/potato: {knobs}")
+	check(knobs["preset"] == ("performance", "") and knobs["particles"] == ("512", "(hand)"), f"tuning/potato: {knobs}")
 	check(knobs["shadows"] == ("128", "(preset)"), f"tuning/potato: {knobs}")
-	check(lines[1].startswith("tuning: differs from the defaults: preset=potato ") and "particles=512(hand)" in lines[1]
+	check(lines[1].startswith("tuning: differs from the defaults: preset=performance ") and "particles=512(hand)" in lines[1]
 		and "aniso=" not in lines[1], f"tuning/potato: {lines[1]!r}")
 	# (potato sets knobs here: nothing to own up to)
 	check(not any("changes nothing" in line for line in lines), f"tuning/potato: {lines}")
@@ -1348,35 +1348,46 @@ def test_tuning(program, directory, defaults, kind):
 		if name != "display.particle_limit":
 			got, _ = case.get(name)
 			check(got[name] == value, f"tuning/potato: {name} is {got[name]}, not {value}")
+	# (one set by hand: the PRESET row shows CUSTOM)
+	_, output = case.run("preset")
+	check("preset_shown=custom" in output, f"tuning/potato: shown {output}")
 	# the preset changed by the menus: change lines; the knob set by hand stays
-	_, output = case.run("write", "tuning.preset", "lan-party")
+	_, output = case.run("write", "display.preset", "chupathingy")
 	changes = [line for line in tuning_lines(output) if line.startswith("tuning: change")]
-	check("tuning: change preset=potato->lan-party" in changes, f"tuning/change: {changes}")
+	check("tuning: change preset=performance->chupathingy" in changes, f"tuning/change: {changes}")
 	check(all(re.fullmatch(rf"tuning: change (?:preset=[a-z-]+->[a-z-]+|{TUNING_KNOB.replace('=[^ ()]+', '=[^ ()]+->[^ ()]+')})",
 		line) for line in changes), f"tuning/change: {changes}")
 	check(not any(line.startswith("tuning: change particles=") for line in changes), f"tuning/change: {changes}")
 	values, _ = case.get("display.dynamic_light_limit", "display.particle_limit", "display.shadow_resolution",
 		"tuning.present_mode")
 	check(values["display.particle_limit"] == "512" and values["display.shadow_resolution"] == defaults["display.shadow_resolution"],
-		f"tuning/lan-party: {values}")
-	check(values["display.dynamic_light_limit"] == "16" and values["tuning.present_mode"] == "adaptive",
-		f"tuning/lan-party: {values}")
-	# the player's knob back to its default: it follows the preset again
+		f"tuning/chupathingy: {values}")
+	check(values["display.dynamic_light_limit"] == defaults.get("display.dynamic_light_limit", "0") and
+		values["tuning.present_mode"] == "vblank", f"tuning/chupathingy: {values}")
+	# Performance again, then the player's knob back to its default: it follows the preset again
+	case.run("write", "display.preset", "performance")
 	_, output = case.run("reset", "display.particle_limit")
-	check("tuning: change particles=512->2048(preset)" in tuning_lines(output), f"tuning/reset: {tuning_lines(output)}")
+	check("tuning: change particles=512->1024(preset)" in tuning_lines(output), f"tuning/reset: {tuning_lines(output)}")
+	# Performance chosen as the PRESET row does: the player's knobs follow it again, and it shows
+	case.run("write", "display.particle_limit", "512")
+	_, output = case.run("preset", "performance")
+	values, _ = case.get("display.particle_limit")
+	check("preset_shown=performance" in output and values["display.particle_limit"] == "1024",
+		f"tuning/choose: {values} {output}")
+	check("\nparticle_limit" not in case.text(), "tuning/choose: the player's knob kept in the file")
 
 	# out of range and not a word: held, or the default, said once each
 	case = Case(program, directory / "tuning_bad")
-	set_tuning_file(case, kind, {"tuning.preset": '"turbo"', "tuning.present_mode": '"sometimes"',
+	set_tuning_file(case, kind, {"display.preset": '"turbo"', "tuning.present_mode": '"sometimes"',
 		"display.dynamic_light_limit": "-5", "display.particle_limit": "999999"})
-	values, output = case.get("tuning.preset", "tuning.present_mode", "display.dynamic_light_limit",
+	values, output = case.get("display.preset", "tuning.present_mode", "display.dynamic_light_limit",
 		"display.particle_limit")
-	lines = tuning_lines(output)
-	check(values["tuning.preset"] == "retail" and values["tuning.present_mode"] == "vblank", f"tuning/bad: {values}")
+	lines = tuning_lines(output) + [line[len("log: "):] for line in output.splitlines() if line.startswith("log: preset:")]
+	check(values["display.preset"] == "chupathingy" and values["tuning.present_mode"] == "vblank", f"tuning/bad: {values}")
 	check(values["display.dynamic_light_limit"] == "0", f"tuning/bad: {values}")
 	most = int(values["display.particle_limit"])
 	check(0 < most < 999999, f"tuning/bad: {values}")
-	check(sum("tuning.preset" in line and "turbo" in line for line in lines) == 1, f"tuning/bad: {lines}")
+	check(sum("display.preset" in line and "turbo" in line for line in lines) == 1, f"tuning/bad: {lines}")
 	check(sum("present_mode" in line and "sometimes" in line for line in lines) == 1, f"tuning/bad: {lines}")
 	check(sum("display.particle_limit = 999999 is out of" in line for line in lines) == 1, f"tuning/bad: {lines}")
 	knobs = tuning_knobs(next(line for line in lines if line.startswith("tuning: at=boot")))
@@ -1385,7 +1396,8 @@ def test_tuning(program, directory, defaults, kind):
 	# (the file is left as the player wrote it)
 	check('preset = "turbo"' in case.text(), "tuning/bad: the file was changed")
 
-	# the environment is the player's too
+	# the environment is the player's too (tuning.preset's variable, until
+	# v0.9.3, still read: "potato" is Performance)
 	case = Case(program, directory / "tuning_environment")
 	values, output = case.run("get", "display.dynamic_light_limit", "display.particle_limit",
 		environment_extra={"HALO_TUNING_PRESET": "potato", "HALO_PARTICLE_LIMIT": "3000"})
@@ -1467,27 +1479,28 @@ def set_look_file(case, kind, values):
 	case.path.write_text(text)
 
 
-LOOK_SETTINGS = ("display.look", "display.shadow_resolution", "display.doors_block_light",
+LOOK_SETTINGS = ("display.preset", "display.shadow_resolution", "display.doors_block_light",
 	"display.scoreboard_background", "display.high_res_hud", "display.high_res_text", "display.hud_safe_zone")
 
 
 def test_look(program, directory, defaults, kind):
-	"""display.look: "chupathingy" by default, every setting at its own
-	default and nothing marked; "xbox" gives the settings it names the
+	"""display.preset's look: "chupathingy" by default, every setting at its
+	own default and nothing marked; "xbox" gives the settings it names the
 	original game's values, but one the player set keeps theirs; a change in
-	the menus is said in change lines, and a reset follows the default look
-	again; a [tuning] preset's value comes first and the look's is the
-	default under it; another word is the default look, said once; the
-	environment is the player's; and the dedicated server has no look."""
+	the menus is said in change lines, and a reset follows the default
+	preset again; Performance's value comes first and the look's is the
+	default under it; another word is the default preset, said once; the
+	environment is the player's; and the dedicated server has no preset."""
 	case = Case(program, directory / "look")
 	values, output = case.get(*LOOK_SETTINGS)
 	lines = look_lines(output)
 	if kind == "server":
 		check(not lines, f"look/server: lines {lines}")
-		check("\n# look = " not in case.text(), "look/server: display.look in its file")
+		check("\n# preset = " not in case.text(), "look/server: display.preset in its file")
 		return
-	check('\n# look = "chupathingy"\n' in case.text(), "look: not in a new file")
-	check(values["display.look"] == "chupathingy", f"look: {values}")
+	check('\n# preset = "chupathingy"\n' in case.text(), "look: not in a new file")
+	check("\n# look = " not in case.text(), "look: the retired display.look in a new file")
+	check(values["display.preset"] == "chupathingy", f"look: {values}")
 	check(values["display.shadow_resolution"] == defaults["display.shadow_resolution"] and
 		values["display.doors_block_light"] == "true" and values["display.scoreboard_background"] == "true",
 		f"look: the defaults changed: {values}")
@@ -1502,12 +1515,12 @@ def test_look(program, directory, defaults, kind):
 
 	# xbox, with the doors set by hand
 	case = Case(program, directory / "look_xbox")
-	set_look_file(case, kind, {"display.look": '"xbox"', "display.doors_block_light": "true"})
+	set_look_file(case, kind, {"display.preset": '"xbox"', "display.doors_block_light": "true"})
 	values, output = case.get(*LOOK_SETTINGS, "display.light_effects", "display.particle_limit")
 	# (a console that draws the maps' own text and HUD, HALO_CONSOLE_NO_HIRES,
 	# and has no Light effects: the look leaves those as they are)
 	hires = "true" if kind == "console" else "false"
-	check(values["display.look"] == "xbox" and values["display.shadow_resolution"] == "128" and
+	check(values["display.preset"] == "xbox" and values["display.shadow_resolution"] == "128" and
 		values["display.scoreboard_background"] == "false" and values["display.high_res_hud"] == hires and
 		values["display.high_res_text"] == hires and values["display.hud_safe_zone"] == "xbox", f"look/xbox: {values}")
 	check(values["display.doors_block_light"] == "true", f"look/xbox: the player's doors lost: {values}")
@@ -1529,46 +1542,100 @@ def test_look(program, directory, defaults, kind):
 
 	# changed in the menus, then reset: change lines, the hand value kept
 	case = Case(program, directory / "look_change")
-	_, output = case.run("write", "display.look", "xbox")
+	_, output = case.run("write", "display.preset", "xbox")
 	lines = look_lines(output)
 	check("look: change look=chupathingy->xbox" in lines, f"look/change: {lines}")
 	check("look: change scoreboard_panel=true->false(look)" in lines, f"look/change: {lines}")
 	check(f"look: change shadows={defaults['display.shadow_resolution']}->128(look)" in lines, f"look/change: {lines}")
 	_, output = case.run("write", "display.scoreboard_background", "true")
 	check("look: change scoreboard_panel=false->true(hand)" in look_lines(output), f"look/hand: {look_lines(output)}")
-	_, output = case.run("reset", "display.look")
+	_, output = case.run("reset", "display.preset")
 	lines = look_lines(output)
 	check("look: change look=xbox->chupathingy" in lines, f"look/reset: {lines}")
 	values, _ = case.get(*LOOK_SETTINGS)
-	check(values["display.look"] == "chupathingy" and values["display.scoreboard_background"] == "true" and
+	check(values["display.preset"] == "chupathingy" and values["display.scoreboard_background"] == "true" and
 		values["display.shadow_resolution"] == defaults["display.shadow_resolution"], f"look/reset: {values}")
 	# (the hand value, reset, follows the look again)
-	case.run("write", "display.look", "xbox")
+	case.run("write", "display.preset", "xbox")
 	_, output = case.run("reset", "display.scoreboard_background")
 	check("look: change scoreboard_panel=true->false(look)" in look_lines(output), f"look/reset: {look_lines(output)}")
 
-	# a [tuning] preset comes first: potato's shadows under the Chupathingy look
+	# Performance comes first: its shadows under the build's own look
 	case = Case(program, directory / "look_potato")
-	set_look_file(case, kind, {"tuning.preset": '"potato"'})
+	set_look_file(case, kind, {"display.preset": '"performance"'})
 	values, output = case.get("display.shadow_resolution")
 	check(values["display.shadow_resolution"] == "128", f"look/potato: {values}")
 	check(look_knobs(look_lines(output)[0])["shadows"] == ("128", "(tuning)"), f"look/potato: {look_lines(output)}")
 
 	# not a look: the default, said once; the file kept
 	case = Case(program, directory / "look_bad")
-	set_look_file(case, kind, {"display.look": '"retro"'})
-	values, output = case.get("display.look", "display.scoreboard_background")
-	check(values["display.look"] == "chupathingy" and values["display.scoreboard_background"] == "true",
+	set_look_file(case, kind, {"display.preset": '"retro"'})
+	values, output = case.get("display.preset", "display.scoreboard_background")
+	check(values["display.preset"] == "chupathingy" and values["display.scoreboard_background"] == "true",
 		f"look/bad: {values}")
-	check(sum('display.look = "retro"' in line for line in look_lines(output)) == 1, f"look/bad: {look_lines(output)}")
-	check('look = "retro"' in case.text(), "look/bad: the file was changed")
+	check(sum('display.preset = "retro"' in line for line in output.splitlines()) == 1, f"look/bad: {output}")
+	check('preset = "retro"' in case.text(), "look/bad: the file was changed")
 
 	# the environment
 	case = Case(program, directory / "look_environment")
-	values, _ = case.run("get", "display.look", "display.shadow_resolution", "display.scoreboard_background",
+	values, _ = case.run("get", "display.preset", "display.shadow_resolution", "display.scoreboard_background",
 		environment_extra={"HALO_LOOK": "xbox", "HALO_SCOREBOARD_BACKGROUND": "true"})
-	check(values["display.look"] == "xbox" and values["display.shadow_resolution"] == "128" and
+	check(values["display.preset"] == "xbox" and values["display.shadow_resolution"] == "128" and
 		values["display.scoreboard_background"] == "true", f"look/environment: {values}")
+
+
+def old_preset_file(case, kind, look=None, tuning=None, knobs=None):
+	"""A file as v0.9.2 wrote it: display.look and tuning.preset (retired
+	for display.preset) with values, and knobs set by hand."""
+	text = fresh_file(case, kind)
+	text = re.sub(r"^# preset = .*\n", "", text, count=1, flags=re.M)
+	if look:
+		text = text.replace("\n[display]\n", f'\n[display]\n# How the game looks.\nlook = "{look}"\n', 1)
+	if tuning:
+		text = text.replace("\n[tuning]\n", f'\n[tuning]\n# Several of the costliest settings at once.\npreset = "{tuning}"\n', 1)
+	for name, value in (knobs or {}).items():
+		key = name.split(".", 1)[1]
+		text, count = re.subn(rf"^# {key} = .*$", f"{key} = {value}", text, count=1, flags=re.M)
+		check(count == 1, f"preset/old: no {name} line to set")
+	case.path.write_text(text)
+
+
+def test_preset_from_older_files(program, directory, defaults, kind):
+	"""display.look and tuning.preset (until v0.9.3) are display.preset now:
+	look "xbox" is Xbox; tuning.preset "potato" is Performance, over the
+	look; "lan-party" and "retail" leave the look's; a knob set by hand stays
+	set (the PRESET row then shows CUSTOM); the old lines are taken out once,
+	and the next start changes nothing."""
+	if kind == "server":
+		return
+	cases = (
+		("xbox", "xbox", None, {}, "xbox", "xbox"),
+		("potato", None, "potato", {}, "performance", "performance"),
+		("lan_party", None, "lan-party", {}, "chupathingy", "chupathingy"),
+		("retail", "chupathingy", "retail", {}, "chupathingy", "chupathingy"),
+		("xbox_potato", "xbox", "potato", {}, "performance", "performance"),
+		("hand", None, "potato", {"display.particle_limit": "3000"}, "performance", "custom"),
+		("xbox_hand", "xbox", "lan-party", {"display.doors_block_light": "true"}, "xbox", "custom"),
+	)
+	for name, look, tuning, knobs, preset, shown in cases:
+		case = Case(program, directory / f"preset_old_{name}")
+		old_preset_file(case, kind, look, tuning, knobs)
+		values, output = case.get("display.preset", *knobs)
+		check(values["display.preset"] == preset, f"preset/old/{name}: {values}")
+		for knob, value in knobs.items():
+			check(values[knob] == value, f"preset/old/{name}: the player's {knob} lost: {values}")
+		check("unknown setting" not in output, f"preset/old/{name}: {output}")
+		text = case.text()
+		check(not re.search(r"^#? ?look = ", text, re.M), f"preset/old/{name}: display.look left in the file")
+		check(len(re.findall(r"^#? ?preset = ", text, re.M)) == 1, f"preset/old/{name}: preset lines {re.findall(r'^.*preset = .*$', text, re.M)}")
+		check(("\npreset = " in text) == (preset != "chupathingy"), f"preset/old/{name}: {re.findall(r'^.*preset = .*$', text, re.M)}")
+		section = text[text.index("\n[display]\n"):]
+		section = section[:section.index("\n[", 1)]
+		check("preset = " in section, f"preset/old/{name}: display.preset not in [display]")
+		_, output = case.run("preset")
+		check(f"preset_shown={shown}" in output, f"preset/old/{name}: shown {output}")
+		case.get("display.preset")
+		check(case.text() == text, f"preset/old/{name}: the file changed on the next start")
 
 
 def test_xbox_look(program, directory):
@@ -1578,13 +1645,13 @@ def test_xbox_look(program, directory):
 	case = Case(program, directory / "xbox_look")
 	case.path = case.folder / "d:\\config.toml"
 	text = fresh_file(case, "xbox")
-	check('# look = "xbox"' in text, "xbox/look: not in its file")
-	values, output = case.get("display.look", "display.scoreboard_background")
-	check(values == {"display.look": "xbox", "display.scoreboard_background": "false"}, f"xbox/look: {values}")
+	check('# preset = "xbox"' in text, "xbox/look: not in its file")
+	values, output = case.get("display.preset", "display.scoreboard_background")
+	check(values == {"display.preset": "xbox", "display.scoreboard_background": "false"}, f"xbox/look: {values}")
 	lines = look_lines(output)
 	# (its HUD's margins are the Xbox's own already: unmarked)
 	check(lines == ["look: at=boot look=xbox scoreboard_panel=false(look) safe_zone=xbox"], f"xbox/look: {lines}")
-	case.path.write_text(re.sub(r'^# look = .*$', 'look = "chupathingy"', text, flags=re.M))
+	case.path.write_text(re.sub(r'^# preset = .*$', 'preset = "chupathingy"', text, flags=re.M))
 	values, _ = case.get("display.scoreboard_background")
 	check(values["display.scoreboard_background"] == "true", f"xbox/look: chupathingy {values}")
 	case.path.write_text(re.sub(r'^# scoreboard_background = .*$', 'scoreboard_background = true', text, flags=re.M))
@@ -1605,7 +1672,7 @@ def test_xbox_tuning(program, directory):
 	case = Case(program, directory / "xbox_tuning")
 	case.path = case.folder / "d:\\config.toml"
 	text = fresh_file(case, "xbox")
-	for line in ('# preset = "retail"', '# present_mode = "vblank"', '# texture_cache = "auto"', "# particle_limit = 1024"):
+	for line in ('# preset = "xbox"', '# present_mode = "vblank"', '# texture_cache = "auto"', "# particle_limit = 1024"):
 		check(line in text, f"xbox/tuning: no {line}")
 	check("particle_ticks" not in text and "shadow_resolution" not in text and "light_effects" not in text,
 		"xbox/tuning: a desktop knob in the file")
@@ -1614,12 +1681,12 @@ def test_xbox_tuning(program, directory):
 	check(re.fullmatch(rf"tuning: at=boot {TUNING_SUMMARY}", lines[0]), f"xbox/tuning: {lines}")
 	check(set(tuning_knobs(lines[0])) == {"preset", "lights", "specular", "particles", "present", "thinning", "effects",
 		"shadow_pixels", "cull_pixels", "texture_cache"}, f"xbox/tuning: knobs {lines[0]}")
-	check(lines[1] == "tuning: differs from the defaults: none", f"xbox/tuning: retail {lines}")
+	check(lines[1] == "tuning: differs from the defaults: none", f"xbox/tuning: xbox {lines}")
 	own = int(values["display.dynamic_light_limit"])
 	for texture, wanted, source in (('"auto"', "auto", "(hand)"), ('"24"', "24", "(hand)"), ('"4"', "19", "(clamped)"),
 			('"600"', "512", "(clamped)"), ('"lots"', "auto", "(invalid)")):
 		text = re.sub(r"^#? ?texture_cache = .*$", f"texture_cache = {texture}", case.text(), flags=re.M)
-		text = re.sub(r"^#? ?preset = .*$", 'preset = "lan-party"', text, flags=re.M)
+		text = re.sub(r"^#? ?preset = .*$", 'preset = "xbox"', text, flags=re.M)
 		case.path.write_text(text)
 		values, output = case.get("tuning.texture_cache", "display.dynamic_light_limit")
 		knobs = tuning_knobs(next(line for line in tuning_lines(output) if line.startswith("tuning: at=boot")))
@@ -1627,19 +1694,16 @@ def test_xbox_tuning(program, directory):
 			f"xbox/tuning: texture_cache {texture}: {values} {knobs}")
 		differs = next(line for line in tuning_lines(output) if line.startswith("tuning: differs"))
 		check(("texture_cache=" in differs) == (wanted != "auto"), f"xbox/tuning: {differs}")
-		# (lan-party leaves the lights at the console's own: a network game holds them there)
+		# (the Xbox preset leaves the lights at the console's own)
 		lights = int(values["display.dynamic_light_limit"])
 		check(own == 8 and lights == 8 and knobs["lights"][1] != "(preset)", f"xbox/tuning: lights {lights}, own {own}")
 		check(not any("changes nothing" in line for line in tuning_lines(output)), f"xbox/tuning: {tuning_lines(output)}")
 	# each preset's own values on the Xbox, every one marked as the preset's
 	wanted = {
-		'"lan-party"': {"display.dynamic_light_limit": "8", "display.specular_light_limit": "2",
-			"display.particle_limit": "1024", "tuning.particle_thinning": "1", "tuning.effects": "reduced",
-			"tuning.shadow_pixels": "60", "tuning.object_cull_pixels": "4", "tuning.present_mode": "adaptive"},
-		'"potato"': {"display.dynamic_light_limit": "2", "display.specular_light_limit": "1",
+		'"performance"': {"display.dynamic_light_limit": "2", "display.specular_light_limit": "1",
 			"display.particle_limit": "512", "tuning.particle_thinning": "2", "tuning.effects": "minimal",
 			"tuning.shadow_pixels": "120", "tuning.object_cull_pixels": "8", "tuning.present_mode": "adaptive"},
-		'"retail"': {"display.dynamic_light_limit": "8", "display.specular_light_limit": "2",
+		'"xbox"': {"display.dynamic_light_limit": "8", "display.specular_light_limit": "2",
 			"display.particle_limit": "1024", "tuning.particle_thinning": "1", "tuning.effects": "full",
 			"tuning.shadow_pixels": "30", "tuning.object_cull_pixels": "0", "tuning.present_mode": "vblank"},
 	}
@@ -1652,15 +1716,15 @@ def test_xbox_tuning(program, directory):
 		lines = tuning_lines(output)
 		check(not any("changes nothing" in line for line in lines), f"xbox/tuning: {preset}: {lines}")
 		differs = next(line for line in lines if line.startswith("tuning: differs"))
-		if preset == '"retail"':
+		if preset == '"xbox"':
 			check(differs == "tuning: differs from the defaults: none", f"xbox/tuning: {preset}: {differs}")
 		else:
 			check(differs.startswith(f"tuning: differs from the defaults: preset={preset.strip(chr(34))} ") and
-				("lights=" in differs) == (preset == '"potato"') and "(preset)" in differs and "(hand)" not in differs,
+				"lights=" in differs and "(preset)" in differs and "(hand)" not in differs,
 				f"xbox/tuning: {differs}")
-	# the player's own value wins over the Xbox's potato
+	# the player's own value wins over the Xbox's Performance
 	text = re.sub(r"^#? ?particle_limit = .*$", "particle_limit = 768", case.text(), flags=re.M)
-	text = re.sub(r"^#? ?preset = .*$", 'preset = "potato"', text, flags=re.M)
+	text = re.sub(r"^#? ?preset = .*$", 'preset = "performance"', text, flags=re.M)
 	case.path.write_text(text)
 	values, output = case.get("display.particle_limit", "display.dynamic_light_limit")
 	knobs = tuning_knobs(next(line for line in tuning_lines(output) if line.startswith("tuning: at=boot")))
@@ -1753,7 +1817,8 @@ def main():
 				test_start_alone, test_answered_earlier, test_chosen_port_kept, test_file_without_the_settings,
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
-				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look):
+				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
+				test_preset_from_older_files):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
