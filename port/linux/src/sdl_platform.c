@@ -279,7 +279,7 @@ static void old_map_folders_offer(BOOL quiet)
 			return;
 		}
 		snprintf(text, sizeof(text),
-			"Halo PC maps now go in maps_ce (Custom Edition), maps_md (HaloMD) and maps_pc (Halo PC disc).\n\n"
+			"Halo PC maps now go in maps_ce, maps_md and maps_pc.\n\n"
 			"Move your older folders there?\n\n%s\n\n"
 			"Nothing is copied or deleted.",
 			moves);
@@ -2074,8 +2074,8 @@ static void platform_vulkan_offer(void)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
 	};
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
-		"Vulkan didn't get going, so the game is using OpenGL ES for now.\n\n"
-		"Switch to OpenGL ES for good? You can change it later in config.toml (display.renderer).",
+		"Vulkan didn't start. The game is using OpenGL ES for now.\n\n"
+		"Switch to OpenGL ES for good? You can change it later in config.toml.",
 		2, renderer_buttons, NULL };
 	char driver_text[400];
 	BOOL renderer = platform_vulkan_offer_pending, driver = platform_vulkan_driver_offer_pending;
@@ -2087,8 +2087,8 @@ static void platform_vulkan_offer(void)
 	if (driver)
 	{
 		snprintf(driver_text, sizeof(driver_text),
-			"The Vulkan driver %s didn't get as far as drawing the last time, so the game is using the phone's own "
-			"driver for now.\n\nUse the phone's driver for good? You can change it later in config.toml (display.vk_driver).",
+			"The Vulkan driver %s didn't start last time. The game is using the phone's own driver for now.\n\n"
+			"Use the phone's driver for good? You can change it later in config.toml.",
 			platform_vulkan_driver_skipped);
 		question.message = driver_text;
 		question.buttons = driver_buttons;
@@ -3845,7 +3845,7 @@ static void platform_opengl_offer(void)
 	}
 	/* (bgfx's OpenGL, "bgfx-gl", is on the RENDERER row too: Switch keeps
 	it, and the question stops) */
-	snprintf(message, sizeof(message), "%s didn't get going %s, so the game is using %s.\n\n"
+	snprintf(message, sizeof(message), "%s didn't start %s. The game is using %s.\n\n"
 		"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
 		"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
 	question.message = message;

@@ -412,9 +412,9 @@ def test_previous_release_file(program, directory, defaults, kind):
 		count, output = pending(case)
 		check(count == len(changed), f"previous/{answer}: {count} changes, not {len(changed)}: {output}")
 		if "display.anti_aliasing" in changed:
-			check("Smoother edges (2x multisampling)" in output, f"previous/{answer}: no words for anti-aliasing")
+			check("Smoother edges with MSAA 2X" in output, f"previous/{answer}: no words for anti-aliasing")
 		if "display.shadow_resolution" in changed:
-			check("Sharper shadows (256)" in output, f"previous/{answer}: no words for shadows")
+			check("Sharper shadows at 256" in output, f"previous/{answer}: no words for shadows")
 		if not changed:
 			continue
 		case.run("answer", answer)
@@ -522,7 +522,7 @@ def test_answered_first_question(program, directory, defaults, kind):
 		check(count == len(changed), f"answered/{answer}: {count} changes, not {len(changed)}: {output}")
 		# (a console's build keeps its random port)
 		port = "network.tunnel_port" in changed
-		check(("A fixed port for hosting (UDP 2302)" in output) == port, f"answered/{answer}: words for the port: {output}")
+		check(("A fixed port for hosting: UDP 2302" in output) == port, f"answered/{answer}: words for the port: {output}")
 		check("Sharper shadows" not in output, f"answered/{answer}: asked about v0.8.0's changes again")
 		if "audio.hrtf" in changed:
 			check("Headphone 3D on, as the original Xbox did" in output, f"answered/{answer}: no words for Headphone 3D")

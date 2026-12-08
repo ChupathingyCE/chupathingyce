@@ -1819,7 +1819,7 @@ static void build_rows(void)
 			/* (the resource maps every Halo PC family reads are Custom
 			Edition's, in maps_ce, whichever family's page this is) */
 			if (family_needs_resources(family) && family->kind != _family_custom_edition)
-				snprintf(row->help, sizeof(row->help), "Missing in maps_ce: %s (Custom Edition's)", family->missing_names);
+				snprintf(row->help, sizeof(row->help), "Missing in maps_ce: %s", family->missing_names);
 			else
 				snprintf(row->help, sizeof(row->help), "Missing: %s", family->missing_names);
 		}
@@ -2760,7 +2760,7 @@ static void choose(int purpose)
 	static const SDL_DialogFileFilter spv3_filters[] =
 	{
 		{ "SPV3's release", "zip" },
-		{ "SPV3's manifest (in its data folder)", "bin" },
+		{ "SPV3's manifest", "bin" },
 		{ "All files", "*" },
 	};
 
@@ -2768,7 +2768,7 @@ static void choose(int purpose)
 	never show, and the screen would wait for it) */
 	if (updater_gamescope())
 	{
-		set_status(COLOR_AMBER, "Do this in Desktop Mode. Game Mode can't show the file picker.");
+		set_status(COLOR_AMBER, "Do this in Desktop Mode.");
 		return;
 	}
 	launcher.chooser_generation++;

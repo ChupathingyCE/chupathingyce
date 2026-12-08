@@ -128,7 +128,7 @@ int opensauce_maps_join_refusal(
 	if (!opensauce_session_map_flags(map_name, &flags, &multiplayer) || !flags)
 		return 0;
 	map_family_parse(map_name, file, (long)sizeof(file));
-	snprintf(text, (size_t)size, "You need %.63s (this exact version).", file[0] ? file : map_name);
+	snprintf(text, (size_t)size, "You need this exact version of %.63s.", file[0] ? file : map_name);
 	return 1;
 }
 
