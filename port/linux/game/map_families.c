@@ -1255,22 +1255,22 @@ long map_family_stock_need(
 		needed = _map_family_halo_pc;
 	if (needed == _map_family_custom_edition)
 	{
-		snprintf(first, (size_t)first_size, "%s.map: this game needs the Custom Edition file.", display);
+		snprintf(first, (size_t)first_size, "This game needs the Custom Edition %s.map.", display);
 		snprintf(second, (size_t)second_size, "Copy it from the Custom Edition installer\ninto maps_ce, then join again.");
-		snprintf(shown, sizeof(shown), "maps_ce/%s.map (the Custom Edition file)", display);
+		snprintf(shown, sizeof(shown), "maps_ce/%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_MISSING, shown);
 	}
 	else if (needed == _map_family_halo_pc)
 	{
-		snprintf(first, (size_t)first_size, "%s.map: this game needs the Halo PC file.", display);
+		snprintf(first, (size_t)first_size, "This game needs the Halo PC %s.map.", display);
 		snprintf(second, (size_t)second_size, "Copy it from your Halo PC install\ninto maps_pc, then join again.");
-		snprintf(shown, sizeof(shown), "maps_pc/%s.map (the Halo PC file)", display);
+		snprintf(shown, sizeof(shown), "maps_pc/%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_MISSING, shown);
 	}
 	else
 	{
 		snprintf(first, (size_t)first_size, "%s.map comes with Halo PC.", display);
-		snprintf(second, (size_t)second_size, "Copy it from Halo PC (maps_pc) or\nCustom Edition (maps_ce), then join again.");
+		snprintf(second, (size_t)second_size, "Copy it into maps_pc or maps_ce,\nthen join again.");
 		snprintf(shown, sizeof(shown), "%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_FROM_HALO_PC, shown);
 	}

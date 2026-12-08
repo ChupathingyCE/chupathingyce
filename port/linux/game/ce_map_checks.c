@@ -1404,7 +1404,7 @@ boolean ce_map_check(
 		}
 		else if (online == _opensauce_online_needs_host_file)
 		{
-			ce_refusal_explain("You need %.*s (this exact version).", ce_map_file_name_length(map_name), map_name);
+			ce_refusal_explain("You need this exact version of %.*s.", ce_map_file_name_length(map_name), map_name);
 			valid = ce_refuse("it is an OpenSauce map, and this file is not the host's");
 		}
 		else
@@ -1434,7 +1434,7 @@ boolean ce_map_check(
 		}
 		else
 		{
-			snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played: it is damaged or unsupported.", family, ce_map_file_name_length(map_name),
+			snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played. It is damaged or unsupported.", family, ce_map_file_name_length(map_name),
 				map_name);
 		}
 	}
@@ -1513,7 +1513,7 @@ boolean ce_map_check_loaded(
 
 		error(_error_silent, "%s map %s refused as it loaded: %s", family, map_name, ce_refusal);
 		console_warning("%s map %s refused as it loaded: %s", family, map_name, ce_refusal);
-		snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played: it is damaged or unsupported.",
+		snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played. It is damaged or unsupported.",
 			family, ce_map_file_name_length(map_name), map_name);
 	}
 	return valid;

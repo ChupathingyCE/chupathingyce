@@ -4009,8 +4009,8 @@ static const struct
 		"The Chupathingy menus", 0 },
 	/* the Xbox's, until the per-platform defaults of v0.8.0 (a file that
 	names them keeps them) */
-	{ "display.anti_aliasing", "\"off\"", 0, "Smoother edges (2x multisampling)", 0 },
-	{ "display.shadow_resolution", "128", 0, "Sharper shadows (256)", 0 },
+	{ "display.anti_aliasing", "\"off\"", 0, "Smoother edges with MSAA 2X", 0 },
+	{ "display.shadow_resolution", "128", 0, "Sharper shadows at 256", 0 },
 	/* asking to join a copied invite, the default until v0.8.0c: a file
 	that names "ask" keeps it, one that left it commented out follows
 	"never" without a question */
@@ -4019,7 +4019,7 @@ static const struct
 	(the same server, so a file that holds it follows without a question) */
 	{ "network.browser_url", "\"https://halo.milenko.org\"", 1, NULL, 0 },
 #ifdef HALO_ANDROID
-	{ "audio.buffer_frames", "512", 0, "A larger audio buffer (1024)", 0 },
+	{ "audio.buffer_frames", "512", 0, "A larger audio buffer of 1024", 0 },
 #endif
 #ifndef HALO_CONSOLE_NO_DISCORD
 	/* OpenCE's Discord application, which ChupathingyCE kept until v0.7.5c
@@ -4028,7 +4028,7 @@ static const struct
 #endif
 	/* a random port each run, until v0.8.1b gave hosting Halo's 2302 (a file
 	that names 0 keeps it; the consoles and the server keep 0) */
-	{ "network.tunnel_port", "0", 0, "A fixed port for hosting (UDP 2302), to forward on your router", 2 },
+	{ "network.tunnel_port", "0", 0, "A fixed port for hosting: UDP 2302", 2 },
 	/* a game you host waited for a second player, until it started alone by
 	default (a file that names false keeps waiting) */
 	{ "game.start_with_one_player", "false", 0, "Start a game you host alone, without waiting for a second player", 3 },
@@ -4041,7 +4041,7 @@ static const struct
 	/* names above every player's head, the default until v0.9.0 played
 	multiplayer as the Xbox did (a file that names "all" keeps it, where
 	hosts allow it; a console draws none) */
-	{ "display.player_names", "\"all\"", 0, "No names above heads, as on the Xbox (a host can allow them)", 5 },
+	{ "display.player_names", "\"all\"", 0, "No names above heads, as on the Xbox", 5 },
 #endif
 	/* the follow camera during a long respawn wait, the default until
 	v0.9.0 (a file that names "long_waits" keeps it, where hosts allow it) */
@@ -4061,7 +4061,7 @@ static const struct
 	{ "display.widescreen", "\"dashboard\"", 0, "The 4:3 picture, as the original game had", 7 },
 	/* the whole sum, 6 dB over the Xbox's level, the only one until 0.9.2
 	(a file from before the setting is asked; "louder" keeps it) */
-	{ "audio.loudness", "\"louder\"", 0, "Sound at the original Xbox's level, 6 dB quieter", 8 },
+	{ "audio.loudness", "\"louder\"", 0, "Sound at the original Xbox's level", 8 },
 	/* hits with no line of sight refused, the default until 0.9.3 made the
 	check log only while it is reworked (#2022): a file that names true
 	keeps refusing them; one that left it commented out follows */
@@ -4069,7 +4069,7 @@ static const struct
 	/* Chimera's Lua scripts off, the default until 0.9.3 ran them, global
 	and a map's own, as Chimera does (a file that names false keeps them
 	off) */
-	{ "lua.scripts", "false", 0, "Chimera scripts on: your Lua scripts and maps' own run, sandboxed", 10 },
+	{ "lua.scripts", "false", 0, "Chimera Lua scripts on", 10 },
 #ifdef HALO_BGFX_DEFAULT
 	/* OpenGL (OpenGL ES on the phone), the default until 0.9.3 made it bgfx
 	(a file that names "gl", or any other renderer, keeps it) */
