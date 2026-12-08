@@ -2076,6 +2076,10 @@ long scenario_tags_load(
 					return NONE;
 				}
 			}
+			/* port: the renderer's, as on the Xbox path below, so it makes
+			this map's shaders during its loading screen */
+			if (cache_file_map_loaded_hook)
+				cache_file_map_loaded_hook(cache_file_globals.header.name);
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}
 		else
