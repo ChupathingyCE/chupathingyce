@@ -144,10 +144,11 @@ SCREENS = {
             # the light effects, the doors, per-pixel lighting and the glow
             # again; CUSTOM shows once one is the player's own, set in
             # config.toml, and choosing it keeps them: menu_functions.c's
-            # setting_text and setting_write)
+            # setting_text and setting_write. The glow's strength,
+            # display.glow_intensity, is in config.toml alone)
             ("LIGHTING:", "display.lighting",
              [("XBOX", "xbox"), ("ENHANCED", "enhanced"), ("MAX", "max"), ("CUSTOM", "custom")],
-             "Xbox lights it as the original game did.\nMax lights it the most this port can.", None),
+             "Xbox looks like the original.", None),
         ],
         # (rows that open a nested list in the same screen: VIEWS)
         "views": [
@@ -199,12 +200,6 @@ SCREENS = {
                 # HALO_PORT_RAGDOLLS)
                 ("RAGDOLLS:", "display.ragdolls", ON_OFF,
                  "Dead bodies fall limp and come to rest.\nOff looks like the Xbox.", "desktop"),
-                # (the glow LIGHTING's Max turns on: the builds with modern
-                # lighting, menu_functions.c hides it elsewhere. The last row
-                # of its view, so no gap)
-                ("GLOW STRENGTH:", "display.glow_intensity",
-                 [("50%", "0.225"), ("75%", "0.34"), ("100%", "0.45"), ("125%", "0.56"), ("150%", "0.68"), ("200%", "0.9")],
-                 "How strong the glow is.", "desktop"),
             ]),
             # (the menus, text, buttons, HUD and scoreboard in one list:
             # more rows than fit above the help line, so it scrolls:

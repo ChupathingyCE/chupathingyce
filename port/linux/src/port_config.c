@@ -428,9 +428,8 @@ static const struct config_setting config_settings[] =
 		"and the objects' render geometry. \"off\" (the default) draws as the\n"
 		"Xbox does. \"shadows\": the sun's shadows of characters, vehicles and\n"
 		"props, in place of their projected ones. \"ao\": and ambient occlusion\n"
-		"and reflections. Video Setup's MODERN LIGHTING page and the Guide;\n"
-		"UNAVAILABLE while bgfx draws, and not shown where it can't run. Live,\n"
-		"drawing only." },
+		"and reflections. Set here only until bgfx draws it (the menus have no\n"
+		"row for it). Live, drawing only." },
 	{ "display.ray_tracing_quality", _config_string, "\"auto\"", "HALO_RAY_TRACING_QUALITY", _environment_value,
 		_platform_desktop,
 		"What display.ray_tracing costs. \"high\": every pixel traced, four\n"
@@ -449,8 +448,8 @@ static const struct config_setting config_settings[] =
 		"streaked toward the sun (OpenGL; bgfx draws it as \"on\"). Live,\n"
 		"drawing only." },
 	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
-		"display.glow's strength, 0 to 4 (0.45, the default, is GLOW STRENGTH's\n"
-		"100%: subtle)." },
+		"display.glow's strength, 0 to 4 (0.45, the default: subtle). Set here\n"
+		"only; display.lighting's \"max\" turns the glow on." },
 	{ "display.glow_threshold", _config_real, "0.6", "HALO_GLOW_THRESHOLD", _environment_value, _platform_desktop,
 		"The brightness (linear, 1 is white) display.glow starts from." },
 	{ "display.lighting_unit_floor", _config_real, "0.8", "HALO_LIGHTING_UNIT_FLOOR", _environment_value,
@@ -6695,8 +6694,10 @@ static void config_load(void)
 					}
 				}
 			}
+			config_find_new_defaults(text, result.toptab);
 			{
-				/* (the lighting's level, for a file from before it) */
+				/* (the lighting's level, for a file from before it: after
+				config_find_new_defaults, whose old defaults it keeps) */
 				char *levelled = config_lighting_from_older(text, result.toptab);
 				toml_result_t levelled_result;
 
@@ -6718,7 +6719,6 @@ static void config_load(void)
 					}
 				}
 			}
-			config_find_new_defaults(text, result.toptab);
 			for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 			{
 				config_set_from_file(&config_values[index], &config_settings[index], result.toptab);
@@ -8178,13 +8178,20 @@ static char *config_lighting_from_older(const char *text, toml_datum_t table)
 	{
 		return NULL;
 	}
-	if (preset_datum.type == TOML_STRING)
 	{
+		/* (the file's preset, else the old default it keeps until the player
+		is asked: the Steam Link's Chupathingy, config_find_new_defaults) */
+		long preset_index = config_setting_index("display.preset");
+		char word[32] = "";
 		int found;
 
+		if (preset_datum.type == TOML_STRING)
+			snprintf(word, sizeof(word), "%s", preset_datum.u.s);
+		else if (preset_index >= 0 && config_pending[preset_index] && config_pending_old[preset_index])
+			config_unquote(config_pending_old[preset_index], word, sizeof(word));
 		for (found = 0; found < NUMBER_OF_PRESETS; found++)
 		{
-			if (!SDL_strncasecmp(preset_datum.u.s, config_presets[found], strlen(config_presets[found]) + 1))
+			if (!SDL_strncasecmp(word, config_presets[found], strlen(config_presets[found]) + 1))
 				preset = found;
 		}
 	}
@@ -8204,6 +8211,9 @@ static char *config_lighting_from_older(const char *text, toml_datum_t table)
 		datum = toml_seek(table, knob_setting->name);
 		if (datum.type == TOML_UNKNOWN)
 			config_preset_expected(preset, index, now, sizeof(now));
+		/* (an old default kept until the player is asked) */
+		if (datum.type == TOML_UNKNOWN && config_pending[index] && config_pending_old[index])
+			config_unquote(config_pending_old[index], now, sizeof(now));
 		any_hand |= datum.type != TOML_UNKNOWN;
 		for (level = 0; level < NUMBER_OF_LIGHTING_LEVELS; level++)
 		{

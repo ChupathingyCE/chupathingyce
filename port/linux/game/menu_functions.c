@@ -2076,13 +2076,8 @@ static void settings_help(struct widget_instance *list)
 		static wchar_t lighting_help[NETWORK_HELP_LENGTH];
 		char const *note = NULL;
 
-		if (row && (!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality") ||
-			!strcmp(row->name, "op_glow") || !strcmp(row->name, "op_glow_intensity")))
-		{
-			note = halo_ml_setting_note(!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality") ?
-				"display.ray_tracing" :
-				!strcmp(row->name, "op_glow") ? "display.glow" : "display.glow_intensity");
-		}
+		if (row && (!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality")))
+			note = halo_ml_setting_note("display.ray_tracing");
 		/* (MODERN LIGHTING's own row, where its page has no RAY TRACING) */
 		else if (row && !strcmp(row->name, "op_link_lighting") && !halo_ml_ray_tracing_shown())
 			note = "Glow. Off looks like the Xbox.";
@@ -2379,12 +2374,6 @@ static void views_show(struct widget_instance *list, char const *view)
 		gap) */
 		if (!strncmp(child->name, "op_link_lighting", 16))
 			child->visible = FALSE;
-#ifndef HALO_PORT_MODERN_LIGHTING
-		/* (GLOW STRENGTH, in a build without the glow: 32-bit, macOS. The
-		last row of its view, so no gap) */
-		if (!strcmp(child->name, "op_glow_intensity"))
-			child->visible = FALSE;
-#endif
 	}
 	views_scroll(list, view);
 	if (list->focused_child && !list->focused_child->visible)

@@ -205,15 +205,11 @@ static const char *const clip_length_choices[] = { "10", "15", "30", "60", "90",
 static const char *const clip_length_names[] = { "10 SECONDS", "15 SECONDS", "30 SECONDS", "60 SECONDS", "90 SECONDS",
 	"120 SECONDS", NULL };
 #ifdef HALO_PORT_MODERN_LIGHTING
-/* Display.ray_tracing's ("gi" is "ao"'s:
-modern_lighting.c), display.glow's ("shafts" is on, with the sun's shafts:
-config.toml alone) and display.glow_intensity's, as Video Setup's Advanced
-shows them (tools/port_settings.py) */
+/* display.ray_tracing's ("gi" is "ao"'s: modern_lighting.c), as Video
+Setup's MODERN LIGHTING shows them (tools/port_settings.py) */
 static const char *const ray_tracing_choices[] = { "off", "shadows", "ao", NULL };
 static const char *const ray_tracing_names[] = { "OFF", "SHADOWS", "SHADOWS + AO", NULL };
 static const char *const rt_quality_choices[] = { "auto", "low", "medium", "high", NULL };
-static const char *const glow_strength_choices[] = { "0.225", "0.34", "0.45", "0.56", "0.68", "0.9", NULL };
-static const char *const glow_strength_names[] = { "50%", "75%", "100%", "125%", "150%", "200%", NULL };
 #endif
 static const char *const theme_names[] = { "HALO BLUE", "DASHBOARD GREEN", "VISOR ORANGE", "LIVE ORANGE", "CHUPATHINGY RED", NULL };
 
@@ -261,11 +257,8 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "DEVELOPER FLAMES", "display.developer_flames", _kind_toggle, NULL, NULL, 0, 0 },
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (in the Guide's SETTINGS, its DISPLAY page's LIGHTING block, under
-	LIGHTING, whose Max turns the glow on: rows that change the settings
-	live, as Video Setup's do. Ray tracing's rows are parked until bgfx
-	draws it: row_shown) */
-	{ _in_lighting | _in_guide, "GLOW STRENGTH", "display.glow_intensity", _kind_choices, glow_strength_choices,
-	  glow_strength_names, 0, 0 },
+	LIGHTING: ray tracing's rows, parked until bgfx draws it, row_shown.
+	The glow's strength is in config.toml alone) */
 	{ _in_lighting | _in_guide, "RAY TRACING", "display.ray_tracing", _kind_choices, ray_tracing_choices,
 	  ray_tracing_names, 0, 0 },
 	{ _in_lighting | _in_guide, "RT QUALITY", "display.ray_tracing_quality", _kind_choices, rt_quality_choices, NULL,
@@ -637,9 +630,8 @@ static const char *const display_lines[] =
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
 	"display.developer_flames",
-	/* (LIGHTING, then the glow's strength where the build has the glow;
-	ray tracing's rows are parked, row_shown) */
-	"#LIGHTING", "display.lighting", "display.glow_intensity", "display.ray_tracing", "display.ray_tracing_quality",
+	/* (LIGHTING; ray tracing's rows are parked, row_shown) */
+	"#LIGHTING", "display.lighting", "display.ray_tracing", "display.ray_tracing_quality",
 	NULL
 };
 static const char *const sound_lines[] =
@@ -808,8 +800,6 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 	/* (the values config.toml alone has: shown as the row's own) */
 	if (!strcmp(row->key, "display.ray_tracing") && same(value, "gi"))
 		snprintf(value, sizeof(value), "ao");
-	if (!strcmp(row->key, "display.glow") && same(value, "shafts"))
-		snprintf(value, sizeof(value), "on");
 #endif
 	/* (empty: what the setting does without a value) */
 	if (!value[0] && !strcmp(row->key, "display.mode"))
@@ -886,8 +876,6 @@ void settings_row_change(const struct settings_row *row, int step)
 #ifdef HALO_PORT_MODERN_LIGHTING
 	if (!strcmp(row->key, "display.ray_tracing") && same(value, "gi"))
 		snprintf(value, sizeof(value), "ao");
-	if (!strcmp(row->key, "display.glow") && same(value, "shafts"))
-		snprintf(value, sizeof(value), "on");
 #endif
 	for (index = 0; index < values.count; index++)
 	{

@@ -33,6 +33,7 @@ Needs only a C compiler. Usage: test_port_config.py [--cc clang]
 """
 
 import argparse
+import itertools
 import os
 import re
 import resource
@@ -171,6 +172,10 @@ DEFINES = {
 	"steamlink": ["-U__APPLE__", "-DHALO_STEAMLINK", "-DHALO_CONSOLE_PERFORMANCE_MODE", "-DHALO_GAME_BROWSER"],
 	# (the Xbox 360's, whose own look is the Xbox's too: test_old_chupathingy_potato)
 	"x360": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX360_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
+	# (the Wii U's, and a 64-bit Windows or Linux build's, with the glow,
+	# wherever the test runs: test_lighting_older_values)
+	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
+	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
 }
 
 STUB_PLATFORM = """#include <stddef.h>
@@ -1972,6 +1977,70 @@ def test_lighting(program, directory, defaults, kind):
 		check(case.text() == text, f"lighting/old/{name}: the file changed on the next start")
 
 
+# the lighting's settings an older file may have set by hand (test_lighting_older_values)
+LIGHTING_SETTINGS = ("display.light_effects", "display.doors_block_light", "display.per_pixel_lighting", "display.glow",
+	"display.glow_intensity", "display.ray_tracing")
+LIGHTING_HANDS = ({}, {"display.light_effects": '"low"'}, {"display.doors_block_light": "true"},
+	{"display.doors_block_light": "false"}, {"display.per_pixel_lighting": "true"}, {"display.glow": '"on"'},
+	{"display.glow": '"on"', "display.per_pixel_lighting": "true"}, {"display.glow_intensity": "0.9"},
+	{"display.ray_tracing": '"shadows"'}, {"display.light_effects": '"off"', "display.doors_block_light": "false"})
+
+
+def same_value(value, wanted):
+	try:
+		return float(value) == float(wanted)
+	except (TypeError, ValueError):
+		return value == wanted
+
+
+def test_lighting_older_values(program, directory, kind):
+	"""A file from before display.lighting (v0.9.2's: display.look,
+	tuning.preset, the lighting's settings set by hand) keeps every lighting
+	setting what it was: the player's own value, else Performance's where
+	"potato" set one, else the old look's (the Xbox look's lighting is the
+	"xbox" level's, the light effects off and light through doors), else the
+	default. The next start changes nothing."""
+	def preset_case(name, preset):
+		case = Case(program, directory / f"lighting_values_{name}")
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		if preset:
+			set_look_file(case, kind, {"display.preset": f'"{preset}"'})
+		return case
+	case = preset_case("fresh", None)
+	text = fresh_file(case, kind)
+	values, _ = case.get(*LIGHTING_SETTINGS)
+	names = [name for name in LIGHTING_SETTINGS if name in values]
+	# (those an older file could set: the ones its text has)
+	settable = [name for name in names if re.search(rf"^# {name.split('.', 1)[1]} = ", text, re.M)]
+	check("display.doors_block_light" in names, f"lighting/values: {names}")
+	own_xbox = case.get("display.preset")[0]["display.preset"] == "xbox"
+	reference = {preset: preset_case(preset, preset).get(*names)[0] for preset in ("xbox", "chupathingy", "performance")}
+	_, output = preset_case("tuning", None).run("tuning")
+	sets = set(re.findall(r"^performance\.([a-z_.]+)=", output, re.M))
+	for number, (look, tuning, hand) in enumerate(itertools.product((None, "xbox", "chupathingy"), (None, "potato"),
+		LIGHTING_HANDS)):
+		hand = {name: value for name, value in hand.items() if name in settable}
+		label = f"lighting/values/{look}/{tuning}/{'+'.join(hand) or 'none'}"
+		case = preset_case(str(number), None)
+		old_preset_file(case, kind, look, tuning, hand)
+		values, _ = case.get(*names)
+		xbox_look = look == "xbox" or (look is None and own_xbox)
+		for name in names:
+			if name in hand:
+				wanted = hand[name].strip('"')
+			elif tuning == "potato" and name in sets:
+				wanted = reference["performance"][name]
+			else:
+				wanted = reference["xbox" if xbox_look else "chupathingy"][name]
+				if xbox_look and name == "display.doors_block_light":
+					check(wanted == "false", f"{label}: the Xbox look's doors {wanted}")
+			check(same_value(values[name], wanted), f"{label}: {name} is {values[name]}, not {wanted} ({values})")
+		text = case.text()
+		case.get(*names)
+		check(case.text() == text, f"{label}: the file changed on the next start")
+
+
 def test_xbox_look(program, directory):
 	"""The original Xbox starts at the Xbox look: the scoreboard's panel off
 	(its other look setting, the HUD's margins, the Xbox's own already); "chupathingy" turns it on, and a hand value
@@ -2158,6 +2227,14 @@ def main():
 		except AssertionError as error:
 			print(f"FAIL steamlink: test_steamlink_preset: {error}")
 			failures += 1
+		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
+			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
+			try:
+				test_lighting_older_values(program, directory / f"{kind}_lighting" / "cases", kind)
+				print(f"ok   {kind}: test_lighting_older_values")
+			except AssertionError as error:
+				print(f"FAIL {kind}: test_lighting_older_values: {error}")
+				failures += 1
 		for kind in DEFAULTS:
 			program = build(arguments.cc, kind, directory / kind)
 			if kind == "desktop32":
