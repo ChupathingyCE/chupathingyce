@@ -169,6 +169,8 @@ DEFINES = {
 	"xbox": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX_CONSOLE", "-D_strnicmp=strncasecmp"],
 	# (the Steam Link's, a Chupathingy32 build: display.preset only, test_steamlink_preset)
 	"steamlink": ["-U__APPLE__", "-DHALO_STEAMLINK", "-DHALO_CONSOLE_PERFORMANCE_MODE", "-DHALO_GAME_BROWSER"],
+	# (the Xbox 360's, whose own look is the Xbox's too: test_old_chupathingy_potato)
+	"x360": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX360_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 }
 
 STUB_PLATFORM = """#include <stddef.h>
@@ -1679,6 +1681,91 @@ def test_preset_xbox_and_potato(program, directory, defaults, kind):
 		check(case.text() == text, "preset/xbox_potato: the file changed on the next start")
 
 
+def xbox_potato_values(program, directory, kind):
+	"""The settings a preset sets on this build, and the values display.look
+	"xbox" with tuning.preset "potato" gave them (until v0.9.3): Performance's
+	where it set one, the Xbox look's for the rest."""
+	case = Case(program, directory / "xbox_potato_xbox")
+	set_look_file(case, kind, {"display.preset": '"xbox"'})
+	_, output = case.run("preset")
+	names = re.findall(r"^preset_setting=(.*)$", output, re.M)
+	xbox, _ = case.get(*names)
+	case = Case(program, directory / "xbox_potato_performance")
+	set_look_file(case, kind, {"display.preset": '"performance"'})
+	performance, _ = case.get(*names)
+	_, output = case.run("tuning")
+	sets = set(re.findall(r"^performance\.([a-z_.]+)=", output, re.M))
+	return names, {name: performance[name] if name in sets else xbox[name] for name in names}
+
+
+def test_preset_environment(program, directory, defaults, kind):
+	"""HALO_LOOK and HALO_TUNING_PRESET (until v0.9.3) give what they gave:
+	the two together keep the Xbox look's settings under Performance, whether
+	the look comes from the environment or the file; HALO_TUNING_PRESET's
+	other words ("retail", "lan-party") change nothing; HALO_PRESET wins."""
+	if kind == "server":
+		return
+	names, wanted = xbox_potato_values(program, directory / "environment", kind)
+	for name, look, environment in (("both", None, {"HALO_LOOK": "xbox", "HALO_TUNING_PRESET": "potato"}),
+		("file_look", "xbox", {"HALO_TUNING_PRESET": "potato"}), ("file_potato", None, {"HALO_LOOK": "xbox"})):
+		case = Case(program, directory / f"environment_{name}")
+		old_preset_file(case, kind, look, "potato" if name == "file_potato" else None)
+		# (the older file read once first: the environment then changes nothing in it)
+		case.get("display.preset")
+		text = case.text()
+		values, _ = case.run("get", "display.preset", *names, environment_extra=environment)
+		check(values["display.preset"] == "performance", f"preset/environment/{name}: {values}")
+		for setting in names:
+			check(values[setting] == wanted[setting],
+				f"preset/environment/{name}: {setting} is {values[setting]}, not {wanted[setting]} ({values})")
+		check(case.text() == text, f"preset/environment/{name}: the file was changed")
+	for word in ("retail", "lan-party"):
+		for look in (None, "xbox"):
+			case = Case(program, directory / f"environment_{word}_{look}")
+			old_preset_file(case, kind, look)
+			before, _ = case.get("display.preset", *names)
+			values, _ = case.run("get", "display.preset", *names, environment_extra={"HALO_TUNING_PRESET": word})
+			check(values == before, f"preset/environment/{word}/{look}: {before} -> {values}")
+	case = Case(program, directory / "environment_preset_wins")
+	fresh_file(case, kind)
+	values, _ = case.run("get", "display.preset", environment_extra={"HALO_PRESET": "chupathingy",
+		"HALO_LOOK": "xbox", "HALO_TUNING_PRESET": "potato"})
+	check(values["display.preset"] == "chupathingy", f"preset/environment/preset_wins: {values}")
+
+
+def test_old_chupathingy_potato(program, directory, kind):
+	"""On a build whose own look is the Xbox's (the original Xbox, the Xbox
+	360, the Wii U), an older file with display.look "chupathingy" and
+	tuning.preset "potato" keeps the Chupathingy look's settings under
+	Performance (written as the player's: the PRESET row shows CUSTOM)."""
+	case = Case(program, directory / "chupathingy_potato_chupathingy")
+	if kind == "xbox":
+		case.path = case.folder / "d:\\config.toml"
+	set_look_file(case, kind, {"display.preset": '"chupathingy"'})
+	_, output = case.run("preset")
+	names = re.findall(r"^preset_setting=(.*)$", output, re.M)
+	chupathingy, _ = case.get(*names)
+	_, output = case.run("tuning")
+	sets = set(re.findall(r"^performance\.([a-z_.]+)=", output, re.M))
+	case = Case(program, directory / "chupathingy_potato")
+	if kind == "xbox":
+		case.path = case.folder / "d:\\config.toml"
+	old_preset_file(case, kind, "chupathingy", "potato")
+	values, _ = case.get("display.preset", *names)
+	check(values["display.preset"] == "performance", f"{kind}/chupathingy_potato: {values}")
+	kept = [name for name in names if name not in sets]
+	check("display.scoreboard_background" in kept, f"{kind}/chupathingy_potato: {kept}")
+	for name in kept:
+		check(values[name] == chupathingy[name],
+			f"{kind}/chupathingy_potato: {name} is {values[name]}, not {chupathingy[name]} ({values})")
+	_, output = case.run("preset")
+	check("preset_shown=custom" in output, f"{kind}/chupathingy_potato: shown {output}")
+	text = case.text()
+	check(re.search(r"^scoreboard_background = true$", text, re.M), f"{kind}/chupathingy_potato: not written as the player's")
+	case.get("display.preset")
+	check(case.text() == text, f"{kind}/chupathingy_potato: the file changed on the next start")
+
+
 def test_steamlink_preset(program, directory):
 	"""The Steam Link starts at Performance. A file from before (display.look
 	and tuning.preset at their defaults) keeps Chupathingy and is asked once:
@@ -1720,14 +1807,36 @@ def test_steamlink_preset(program, directory):
 		check(bool(re.search(r'^preset = "chupathingy"$', text, re.M)) == (answer == "keep"),
 			f"steamlink/{answer}: preset lines {re.findall(r'^.*preset = .*$', text, re.M)}")
 		check(pending(case)[0] == 0, f"steamlink/{answer}: asked again")
-	for name, look, tuning, preset in (("xbox", "xbox", None, "xbox"), ("potato", None, "potato", "performance")):
-		case = Case(program, directory / f"steamlink_chosen_{name}")
-		old_preset_file(case, "steamlink", look, tuning)
-		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 11", case.text(), flags=re.M)
-		case.path.write_text(text)
-		values, _ = case.get("display.preset")
-		check(values["display.preset"] == preset, f"steamlink/{name}: {values}")
-		check(pending(case)[0] == 0, f"steamlink/{name}: asked")
+	# (Performance mode was no look's until v0.9.3: a file with the Xbox look
+	# keeps it on, written as the player's, and the PRESET row shows CUSTOM)
+	for name, look, tuning, preset, shown in (("xbox", "xbox", None, "xbox", "custom"),
+		("xbox_lan_party", "xbox", "lan-party", "xbox", "custom"), ("xbox_potato", "xbox", "potato", "performance", "custom"),
+		("potato", None, "potato", "performance", "performance")):
+		for answered in (None, "11"):
+			case = Case(program, directory / f"steamlink_chosen_{name}_{answered}")
+			old_preset_file(case, "steamlink", look, tuning)
+			if answered:
+				case.path.write_text(re.sub(r"^# defaults_answered = .*$", f"defaults_answered = {answered}", case.text(), flags=re.M))
+			values, _ = case.get("display.preset", "display.performance_mode")
+			check(values["display.preset"] == preset and values["display.performance_mode"] == "true",
+				f"steamlink/{name}: {values}")
+			check(pending(case)[0] == 0, f"steamlink/{name}: asked")
+			_, output = case.run("preset")
+			check(f"preset_shown={shown}" in output, f"steamlink/{name}: shown {output}")
+			text = case.text()
+			check(bool(re.search(r"^performance_mode = true$", text, re.M)) == (preset == "xbox"),
+				f"steamlink/{name}: performance_mode lines {re.findall(r'^.*performance_mode = .*$', text, re.M)}")
+			case.get("display.preset")
+			check(case.text() == text, f"steamlink/{name}: the file changed on the next start")
+	# (and the same for HALO_LOOK, display.look's variable until v0.9.3)
+	for environment, preset in (({"HALO_LOOK": "xbox"}, "xbox"),
+		({"HALO_LOOK": "xbox", "HALO_TUNING_PRESET": "potato"}, "performance")):
+		case = Case(program, directory / f"steamlink_environment_{preset}")
+		fresh_file(case, "steamlink")
+		values, _ = case.run("get", "display.preset", "display.performance_mode", "display.hud_safe_zone",
+			environment_extra=environment)
+		check(values == {"display.preset": preset, "display.performance_mode": "true", "display.hud_safe_zone": "xbox"},
+			f"steamlink/environment {environment}: {values}")
 
 
 def test_xbox_look(program, directory):
@@ -1900,6 +2009,15 @@ def main():
 			except AssertionError as error:
 				print(f"FAIL xbox: {test.__name__}: {error}")
 				failures += 1
+		for kind in ("xbox", "x360"):
+			if kind != "xbox":
+				program = build(arguments.cc, kind, directory / kind)
+			try:
+				test_old_chupathingy_potato(program, directory / kind / "cases", kind)
+				print(f"ok   {kind}: test_old_chupathingy_potato")
+			except AssertionError as error:
+				print(f"FAIL {kind}: test_old_chupathingy_potato: {error}")
+				failures += 1
 		program = build(arguments.cc, "steamlink", directory / "steamlink")
 		try:
 			test_steamlink_preset(program, directory / "steamlink" / "cases")
@@ -1917,7 +2035,7 @@ def main():
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
-				test_preset_from_older_files, test_preset_xbox_and_potato):
+				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

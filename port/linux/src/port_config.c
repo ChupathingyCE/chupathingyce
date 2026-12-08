@@ -4190,10 +4190,8 @@ static const struct
 	{ "HALO_GUIDE_SECTION", "HALO_DELTA_SECTION" },
 	{ "HALO_GUIDE_ROW", "HALO_DELTA_ROW" },
 	{ "HALO_GUIDE_TEST", "HALO_DELTA_TEST" },
-	/* (display.look's and tuning.preset's, until v0.9.3: the look's word
-	first; "potato" is "performance", config_old_words) */
-	{ "HALO_LOOK", "HALO_PRESET" },
-	{ "HALO_TUNING_PRESET", "HALO_PRESET" },
+	/* (HALO_LOOK and HALO_TUNING_PRESET, display.look's and tuning.preset's
+	until v0.9.3, are read as display.preset by config_old_preset_environment) */
 };
 
 #define NUMBER_OF_CONFIG_ENVIRONMENT_RENAMED (sizeof(config_environment_renamed) / sizeof(config_environment_renamed[0]))
@@ -5012,45 +5010,57 @@ static char *config_retire_centered_crosshair(const char *text, toml_datum_t tab
 	return result;
 }
 
-static char *config_xbox_look_by_hand(char *text, toml_datum_t table);
+static int config_old_look(const char *word);
+static char *config_old_look_by_hand(char *text, toml_datum_t table, int old_look, int potato);
+#ifndef HALO_XBOX_CONSOLE
+static void config_old_preset_environment(void);
+#endif
 
-/* tuning.preset "potato" (until v0.9.3) is display.preset's "performance"
-now: a file with it and no display.preset gets that, with its help text,
-before display.look is forwarded (config_forward_renamed, which then only
-takes the look's lines out: Performance keeps the build's own look). With
-display.look "xbox" too, the Xbox look's settings Performance leaves alone
-are written as the player's own (config_xbox_look_by_hand), so that every
-setting stays what the two gave, and the PRESET row shows CUSTOM. Its
-other words, "retail" and "lan-party", leave the look's preset ("lan-party"
-only capped the lights and particles and showed a late frame at once). Said
-in the log. Returns the new text, or NULL if there was nothing to change */
+/* display.look and tuning.preset (until v0.9.3) are display.preset now.
+tuning.preset "potato" is "performance": a file with it and no
+display.preset gets that, with its help text, before display.look is
+forwarded (config_forward_renamed, which then only takes the look's lines
+out: Performance keeps the build's own look). Its other words, "retail" and
+"lan-party", leave the look's preset ("lan-party" only capped the lights
+and particles and showed a late frame at once). Where the preset's look now
+gives a setting another value than the old look and preset gave it (the
+Xbox look with "potato" on a computer, the Chupathingy look with "potato"
+on the original Xbox, the Xbox 360 and the Wii U, the Steam Link's
+Performance mode under the Xbox look), the old value is written as the
+player's own (config_old_look_by_hand), so that every setting stays what
+it was, and the PRESET row shows CUSTOM. Said in the log. Returns the new
+text, or NULL if there was nothing to change */
 static char *config_retire_tuning_preset(const char *text, toml_datum_t table)
 {
 	toml_datum_t preset = toml_seek(table, "tuning.preset");
+	toml_datum_t look = toml_seek(table, "display.look");
 	long index = config_setting_index("display.preset");
-	char *result;
+	int potato;
+	char *result = NULL, *by_hand;
 
-	if (preset.type != TOML_STRING || index < 0 || toml_seek(table, "display.preset").type != TOML_UNKNOWN)
+	if (index < 0 || toml_seek(table, "display.preset").type != TOML_UNKNOWN)
 		return NULL;
-	if (SDL_strncasecmp(preset.u.s, "potato", 7))
+	potato = preset.type == TOML_STRING && !SDL_strncasecmp(preset.u.s, "potato", 7);
+	if (preset.type == TOML_STRING && !SDL_strncasecmp(preset.u.s, "lan-party", 10))
+		platform_log("settings: tuning.preset = \"lan-party\" is retired; display.preset follows display.look");
+	if (!potato && look.type != TOML_STRING)
+		return NULL;
+	if (potato)
 	{
-		if (!SDL_strncasecmp(preset.u.s, "lan-party", 10))
-			platform_log("settings: tuning.preset = \"lan-party\" is retired; display.preset follows display.look");
+		result = config_text_with_setting(text, &config_settings[index], "\"performance\"");
+		if (!result)
+			result = config_text_with_line(text, "display.preset", "preset = \"performance\"\n");
+		if (result)
+			platform_log("settings: tuning.preset = \"potato\" is retired; it is display.preset = \"performance\" now");
+	}
+	by_hand = config_old_look_by_hand(result ? result : strdup(text), table,
+		config_old_look(look.type == TOML_STRING ? look.u.s : NULL), potato);
+	if (!result && by_hand && !strcmp(by_hand, text))
+	{
+		free(by_hand);
 		return NULL;
 	}
-	result = config_text_with_setting(text, &config_settings[index], "\"performance\"");
-	if (!result)
-		result = config_text_with_line(text, "display.preset", "preset = \"performance\"\n");
-	if (result)
-		platform_log("settings: tuning.preset = \"potato\" is retired; it is display.preset = \"performance\" now");
-	if (result)
-	{
-		toml_datum_t look = toml_seek(table, "display.look");
-
-		if (look.type == TOML_STRING && !SDL_strncasecmp(look.u.s, "xbox", 5))
-			result = config_xbox_look_by_hand(result, table);
-	}
-	return result;
+	return by_hand;
 }
 
 /* a file that holds a setting under its older name (config_renamed): that
@@ -5331,11 +5341,6 @@ static const struct
 	{ "display.match_timer", "false", "off" },
 	{ "display.match_timer", "1", "remaining" },
 	{ "display.match_timer", "0", "off" },
-	/* (tuning.preset's words, until v0.9.3, as HALO_TUNING_PRESET still
-	gives them: config_environment_renamed) */
-	{ "display.preset", "potato", "performance" },
-	{ "display.preset", "lan-party", "chupathingy" },
-	{ "display.preset", "retail", "chupathingy" },
 };
 
 #define NUMBER_OF_CONFIG_OLD_WORDS (sizeof(config_old_words) / sizeof(config_old_words[0]))
@@ -6572,6 +6577,9 @@ static void config_load(void)
 		}
 	}
 #endif
+#ifndef HALO_XBOX_CONSOLE
+	config_old_preset_environment();
+#endif
 	config_check_words();
 	/* (the look and the [tuning] preset filled in, and every knob said once) */
 	config_presets_apply(-1);
@@ -7480,42 +7488,71 @@ const char *config_tuning_preset_value(const char *preset, const char *name)
 
 /* ---------- display.preset (config_presets_apply) */
 
-/* An older file with display.look "xbox" and tuning.preset "potato" (until
-v0.9.3, read as Performance: config_retire_tuning_preset): each setting the
-Xbox look gave a value of its own, that the file leaves unset and
-Performance does not set (where both named one, the preset's came first),
-is written into text as the player's, so that it stays what the two gave.
-Performance mode on the Steam Link is left out: the Xbox look sets it only
-from v0.9.3, and it kept the build's own until then. On a build whose own
-look is the Xbox's, Performance keeps it already. Takes text, returns the
-text to use */
-static char *config_xbox_look_by_hand(char *text, toml_datum_t table)
+/* display.look's word (until v0.9.3) as a look: another word, or none,
+was the build's own look */
+static int config_old_look(const char *word)
 {
-	size_t knob, other;
+	int look;
 
-	if (DEFAULT_LOOK == _look_xbox)
-		return text;
-	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	for (look = 0; word && look < NUMBER_OF_LOOKS; look++)
+	{
+		if (!SDL_strncasecmp(word, config_looks[look], strlen(config_looks[look]) + 1))
+			return look;
+	}
+	return DEFAULT_LOOK;
+}
+
+/* the value a look setting (knob) had before v0.9.3, under old_look with
+tuning.preset "potato" or not, into value as text, when the preset that
+the two are read as now (config_retire_tuning_preset) gives it another;
+whether it does. Performance's own value, where it set one, came first then
+as now; Performance mode on the Steam Link was no look's until v0.9.3, and
+kept the build's own */
+static int config_old_look_value(size_t knob, int old_look, int potato, char *value, size_t size)
+{
+	long index = config_look_setting(knob);
+	int preset = potato ? _preset_performance : old_look == _look_xbox ? _preset_xbox : _preset_chupathingy;
+	const char *old_value, *new_value = config_look_knobs[knob].look[config_preset_look(preset)];
+	size_t other;
+
+	if (index < 0)
+		return 0;
+	old_value = strcmp(config_look_knobs[knob].name, "display.performance_mode") ?
+		config_look_knobs[knob].look[old_look] : NULL;
+	for (other = 0; potato && other < NUMBER_OF_TUNING_KNOBS; other++)
+	{
+		if (config_tuning_setting(other) == index && config_tuning_knob_preset(other, _preset_performance))
+			return 0;
+	}
+	if (old_value == new_value || (old_value && new_value && !strcmp(old_value, new_value)))
+		return 0;
+	if (old_value)
+		snprintf(value, size, "%s", old_value);
+	else
+		config_default_as_text(index, value, size);
+	return 1;
+}
+
+/* An older file's display.look and tuning.preset (config_retire_tuning_preset):
+each look setting the file leaves unset whose value the preset now changes
+(config_old_look_value) is written into text as the player's, so that it
+stays what it was. Takes text, returns the text to use */
+static char *config_old_look_by_hand(char *text, toml_datum_t table, int old_look, int potato)
+{
+	size_t knob;
+
+	for (knob = 0; text && knob < NUMBER_OF_LOOK_KNOBS; knob++)
 	{
 		long index = config_look_setting(knob);
-		const char *value = config_look_knobs[knob].look[_look_xbox];
 		const char *name = config_look_knobs[knob].name;
-		char line[128];
+		char line[128], value[TUNING_VALUE_SIZE * 2];
 		char *next;
-		int performance = 0;
 
-		if (index < 0 || !value || !strcmp(name, "display.performance_mode") ||
-			toml_seek(table, name).type != TOML_UNKNOWN)
+		if (index < 0 || toml_seek(table, name).type != TOML_UNKNOWN ||
+			!config_old_look_value(knob, old_look, potato, value, sizeof(value)))
 		{
 			continue;
 		}
-		for (other = 0; other < NUMBER_OF_TUNING_KNOBS; other++)
-		{
-			if (config_tuning_setting(other) == index && config_tuning_knob_preset(other, _preset_performance))
-				performance = 1;
-		}
-		if (performance)
-			continue;
 		snprintf(line, sizeof(line), config_settings[index].type == _config_string ? "%s = \"%s\"\n" : "%s = %s\n",
 			strchr(name, '.') + 1, value);
 		next = config_text_with_line(text, name, line);
@@ -7523,10 +7560,63 @@ static char *config_xbox_look_by_hand(char *text, toml_datum_t table)
 			continue;
 		free(text);
 		text = next;
-		platform_log("settings: display.look = \"xbox\" with tuning.preset = \"potato\": %s = %s kept", name, value);
+		platform_log("settings: display.look = \"%s\"%s (until v0.9.3): %s = %s kept", config_looks[old_look],
+			potato ? " with tuning.preset = \"potato\"" : "", name, value);
 	}
 	return text;
 }
+
+#ifndef HALO_XBOX_CONSOLE
+/* HALO_LOOK and HALO_TUNING_PRESET, display.look's and tuning.preset's
+variables until v0.9.3, read as display.preset when HALO_PRESET is not set,
+the way an older file's two are (config_retire_tuning_preset): HALO_LOOK
+the look (else the file's preset's), HALO_TUNING_PRESET "potato" (or the
+file's Performance) Performance; its other words change nothing, as
+"retail" did. The look settings whose value would differ from what the two
+gave are set as the player's for this run (config_old_look_value) */
+static void config_old_preset_environment(void)
+{
+	long index = config_setting_index("display.preset");
+	const char *look = getenv("HALO_LOOK"), *tuning = getenv("HALO_TUNING_PRESET");
+	int potato = tuning && !SDL_strncasecmp(tuning, "potato", 7);
+	int file_preset, old_look, preset;
+	size_t knob;
+
+	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM) || getenv("HALO_PRESET") ||
+		(!look && !potato))
+	{
+		return;
+	}
+	for (file_preset = 0; file_preset < NUMBER_OF_PRESETS && SDL_strncasecmp(config_values[index].string,
+		config_presets[file_preset], strlen(config_presets[file_preset]) + 1); file_preset++)
+	{
+	}
+	if (file_preset == NUMBER_OF_PRESETS)
+		file_preset = config_preset_default();
+	old_look = look ? config_old_look(look) : config_preset_look(file_preset);
+	potato = potato || (config_given[index] && file_preset == _preset_performance);
+	preset = potato ? _preset_performance : old_look == _look_xbox ? _preset_xbox : _preset_chupathingy;
+	platform_log("settings: %s%s%s are retired; display.preset = \"%s\" for this run", look ? "HALO_LOOK" : "",
+		look && tuning ? " and " : "", tuning ? "HALO_TUNING_PRESET" : "", config_presets[preset]);
+	config_value_set_text(index, config_presets[preset]);
+	config_given[index] = 1;
+	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	{
+		long setting = config_look_setting(knob);
+		char value[TUNING_VALUE_SIZE * 2];
+
+		if (setting < 0 || config_given[setting] ||
+			!config_old_look_value(knob, old_look, potato, value, sizeof(value)))
+		{
+			continue;
+		}
+		config_value_set_text(setting, value);
+		config_given[setting] = 1;
+		platform_log("settings: display.look = \"%s\"%s (until v0.9.3): %s = %s kept", config_looks[old_look],
+			potato ? " with tuning.preset = \"potato\"" : "", config_look_knobs[knob].name, value);
+	}
+}
+#endif
 
 /* the most settings a preset sets: the look's and the knobs' */
 #define MAXIMUM_PRESET_SETTINGS (NUMBER_OF_LOOK_KNOBS + NUMBER_OF_TUNING_KNOBS)
