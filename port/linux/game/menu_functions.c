@@ -156,6 +156,9 @@ int config_write(char const *name, char const *value);
 int config_boolean(char const *name);
 int config_default(char const *name, char *text, size_t size);
 char const *config_string(char const *name);
+/* (display.preset's: port_config.h) */
+char const *config_preset_shown(void);
+int config_preset_choose(char const *preset);
 void platform_display_apply(void);
 void platform_binding_capture_begin(void);
 int platform_binding_capture_poll(int *input);
@@ -397,6 +400,10 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 	{
 		if (!(default_value ? config_default(name, text, size) : config_text(name, text, size)))
 			return FALSE;
+		/* (Video Setup's PRESET: CUSTOM once a setting it sets is the
+		player's own, port_config.c's config_preset_shown) */
+		if (!strcmp(name, "display.preset") && !default_value && config_preset_shown())
+			snprintf(text, size, "%s", config_preset_shown());
 		/* (display.mode empty: display.fullscreen's, as the window has it:
 		sdl_platform.c) */
 		if (!strcmp(name, "display.mode") && !text[0])
@@ -478,6 +485,10 @@ static boolean setting_write(char const *name, char const *value)
 	if (!strcmp(name, "display.max_fps") &&
 		!config_write("display.interpolation", strcmp(value, "30") ? "true" : "false"))
 		return FALSE;
+	/* (Video Setup's PRESET: a preset sets its settings again; CUSTOM keeps
+	them as they are) */
+	if (!strcmp(name, "display.preset"))
+		return !strcmp(value, "custom") || config_preset_choose(value);
 	if (strncmp(name, "profile.", 8))
 		return config_write(name, value);
 	for (index = 0; index < NUMBEROF(profile_settings); index++)
@@ -532,7 +543,9 @@ static boolean setting_save(struct widget_instance *widget)
 		return FALSE;
 	if (widget->parameters.list.selected_index == setting->loaded_index)
 		return TRUE;
-	if (!config_write(setting->setting, setting->values[widget->parameters.list.selected_index]))
+	if (!(strcmp(setting->setting, "display.preset") ?
+		config_write(setting->setting, setting->values[widget->parameters.list.selected_index]) :
+		setting_write(setting->setting, setting->values[widget->parameters.list.selected_index])))
 	{
 		platform_log("menus: could not write %s to config.toml", setting->setting);
 		return FALSE;
@@ -1793,7 +1806,9 @@ static struct widget_instance *screen_of(struct widget_instance *widget)
 	return widget;
 }
 
-/* "port settings save" (OK): those changed written, and applied */
+/* "port settings save" (OK): those changed written, and applied: PRESET
+first, which sets the settings it names again, then the others, so that
+one changed with it is the player's own (setting_changed_save_others) */
 static boolean setting_changed_save(struct widget_instance *spinner, struct pc_menu_setting *setting)
 {
 	short index = spinner->parameters.list.selected_index;
@@ -1808,6 +1823,16 @@ static boolean setting_changed_save(struct widget_instance *spinner, struct pc_m
 	platform_log("menus: %s = %s", setting->setting, setting->values[index]);
 	setting->loaded_index = index;
 	return TRUE;
+}
+
+static boolean setting_changed_save_preset(struct widget_instance *spinner, struct pc_menu_setting *setting)
+{
+	return strcmp(setting->setting, "display.preset") || setting_changed_save(spinner, setting);
+}
+
+static boolean setting_changed_save_others(struct widget_instance *spinner, struct pc_menu_setting *setting)
+{
+	return !strcmp(setting->setting, "display.preset") || setting_changed_save(spinner, setting);
 }
 
 /* "port settings defaults" */
@@ -10826,7 +10851,8 @@ boolean pc_menu_event_function_invoke(
 #endif
 		else if (!strcmp(name, "port settings save"))
 		{
-			settings_each(screen_of(widget), setting_changed_save);
+			settings_each(screen_of(widget), setting_changed_save_preset);
+			settings_each(screen_of(widget), setting_changed_save_others);
 			platform_display_apply();
 		}
 		else if (!strcmp(name, "port settings defaults"))
