@@ -54,7 +54,7 @@ disc image (`.iso` or `.xiso`) of Halo: Combat Evolved. Any region works.
 1. Start Chupathingy.
 2. The first time, it asks where to get the maps. The default is **Xbox disc
    image**: pick your image.
-3. It copies the game's `maps` folder out of the image (about 2 GB), then starts.
+3. It copies the disc's `maps` folder into `assets_halo/maps` (about 2 GB), then starts.
 
 The same screen takes the Halo PC disc and the Custom Edition installer: see [docs/maps.md](maps.md#importing-at-first-start).
 
@@ -137,26 +137,34 @@ in another. On most systems they are the same folder.
 On Linux and FreeBSD, `~/.local/share` is `$XDG_DATA_HOME` if you set it. The
 setup screen's SETTINGS has a PATHS tab that shows each folder.
 
+The maps are in `assets_halo` in that folder: the Xbox maps in
+`assets_halo/maps`, and each other kind of map in a folder of its own beside
+them ([docs/maps.md](maps.md#the-data-folder)). Stubbs the Zombie's go in
+`assets_stubbs/maps`. Before 0.9.3 these were `maps`, `maps_ce` and so on, next
+to each other. The first start of 0.9.3 moves them into `assets_halo` and
+`assets_stubbs`, without copying or deleting anything, and lists what it moved
+in `data/assets_moved.txt`.
+
 The first start copies your profiles, saved games and game types from the
 folder earlier versions used (`halo-linux`, on Linux and on a Mac, or
 `%APPDATA%\halo` on Windows), which is left as it was. The 64-bit and
 32-bit builds use the same places, so switching from one to the other keeps
 your saves and settings.
 
-**Common mistake:** the `maps` folder must hold the Xbox maps from your disc
+**Common mistake:** the `assets_halo/maps` folder must hold the Xbox maps from your disc
 image, not Halo PC's. Halo PC maps go in folders of their own beside it:
-`maps_ce`, `maps_md` and `maps_pc` ([docs/maps.md](maps.md)). On Windows, Mac
-and Linux, if `maps` holds Halo PC maps or has no `ui.map`, the game opens
+`assets_halo/ce`, `assets_halo/md` and `assets_halo/pc` ([docs/maps.md](maps.md)). On Windows, Mac
+and Linux, if `assets_halo/maps` holds Halo PC maps or has no `ui.map`, the game opens
 the setup screen on MAPS and says what's wrong.
 
-Beside the maps folders, the game keeps folders of its own:
+Beside `assets_halo`, the game keeps folders of its own:
 
 | Folder | What is in it |
 | --- | --- |
-| `logs` (beside `maps`) | The game's logs: `debug.txt`, crash reports waiting to be sent, and on Windows `halo.log`. Attach these to a bug report ([Send your logs](help.md#send-your-logs)). If you set a custom save folder (`paths.saves`), the logs go in its `logs` folder instead. |
+| `logs` (beside `assets_halo`) | The game's logs: `debug.txt`, crash reports waiting to be sent, and on Windows `halo.log`. Attach these to a bug report ([Send your logs](help.md#send-your-logs)). If you set a custom save folder (`paths.saves`), the logs go in its `logs` folder instead. |
 | `screenshots` | Your screenshots (F9). |
 | `clips` | Your clips (F10, when clips are on). |
-| `data` (beside `maps`) | Things you add that are not maps: your own font in `data/fonts` (`display.high_res_font`). |
+| `data` (beside `assets_halo`) | Things you add that are not maps: your own font in `data/fonts` (`display.high_res_font`). |
 | `cache` (in the save folder) | What the game can make again; safe to delete. |
 
 Until 0.8.0, `debug.txt` was beside `maps` (and on Windows `halo.log` beside

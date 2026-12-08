@@ -18,12 +18,12 @@ Quick start
 
 1. Unpack this zip into a folder of its own. That folder is your data
    folder.
-2. Make a folder named "maps" in it, and copy in the game's ui.map and the
-   multiplayer maps (all of them, about 300 MB). Use the maps of the North
-   American (NTSC) Xbox disc, as the players do. Halo PC maps go in folders
-   beside "maps": Custom Edition maps (with Custom Edition's bitmaps.map,
-   sounds.map and loc.map) in "maps_ce", HaloMD maps in "maps_md", Halo PC
-   retail maps in "maps_pc".
+2. Make a folder named "assets_halo" in it, and in that a folder named
+   "maps". Copy in the game's ui.map and the multiplayer maps (all of them,
+   about 300 MB). Use the maps of the North American (NTSC) Xbox disc, as the
+   players do. Halo PC maps go in folders beside "maps", in "assets_halo":
+   Custom Edition maps (with Custom Edition's bitmaps.map, sounds.map and
+   loc.map) in "ce", HaloMD maps in "md", Halo PC retail maps in "pc".
 3. Open start-server.bat in Notepad. Set your playlist (one of the
    "playlists" folder's, or your own) and your server's name (15
    characters at most). Save it.

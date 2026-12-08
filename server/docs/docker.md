@@ -29,13 +29,13 @@ players can't reach a server there.
 1. Make a folder for the server and a `data` folder in it:
 
    ```sh
-   mkdir -p my-server/data/maps my-server/data/playlists
+   mkdir -p my-server/data/assets_halo/maps my-server/data/playlists
    cd my-server
    ```
 
-2. Copy your `ui.map` and multiplayer maps into `data/maps`. Use the maps
+2. Copy your `ui.map` and multiplayer maps into `data/assets_halo/maps`. Use the maps
    of the North American (NTSC) Xbox disc, as the players do. Custom
-   Edition, HaloMD and Halo PC maps go in folders beside `maps`
+   Edition, HaloMD and Halo PC maps go in folders beside it, in `assets_halo`
    ([quick start](../README.md#quick-start)).
 
 3. Get the playlists: download the server's zip from the
@@ -146,14 +146,15 @@ host's 127.0.0.1.
 `server/deploy/deploy.sh` installs or updates the server on a Linux host
 with Docker, over SSH, as the `halo-dedicated` systemd service:
 
-1. Copy the maps to the host's `/opt/halo-dedicated/data/maps`: `ui.map`
+1. Copy the maps to the host's `/opt/halo-dedicated/data/assets_halo/maps`: `ui.map`
    and the multiplayer maps; Custom Edition maps with their `bitmaps.map`,
-   `sounds.map` and `loc.map` to `/opt/halo-dedicated/data/maps_ce`,
-   HaloMD maps to `/opt/halo-dedicated/data/maps_md`, Halo PC retail maps to
-   `/opt/halo-dedicated/data/maps_pc` (the older `maps/ce/` and `md_maps`
-   are still read). An Xbox map pack goes in its own folder there: Halo
+   `sounds.map` and `loc.map` to `/opt/halo-dedicated/data/assets_halo/ce`,
+   HaloMD maps to `/opt/halo-dedicated/data/assets_halo/md`, Halo PC retail maps to
+   `/opt/halo-dedicated/data/assets_halo/pc` (the older `maps/ce/` and `md_maps`
+   are still read, and `deploy.sh` moves the folders from before 0.9.3,
+   `maps`, `maps_ce` and the rest, into `assets_halo`). An Xbox map pack goes in its own folder there: Halo
    CE+'s maps (its `maps` folder, `maplist.txt` included) in
-   `/opt/halo-dedicated/data/maps_cex`, played in playlists as
+   `/opt/halo-dedicated/data/assets_halo/cex`, played in playlists as
    `<name>@cex` ([Playlists](playlists.md)). The data folder is mounted
    whole, so a pack folder needs no mount of its own.
 2. Run `server/deploy/deploy.sh user@host path/to/chupathingyce-server`,
@@ -241,7 +242,7 @@ HALO_PROBE=068f5721cffe... chupathingyce-server
 probe: {"ok": true, "name": "Milenko Slayer", "map": "chillout", "engine": "slayer", "players": 0, "maximum_players": 12, "open": true, "teams": false, "network_version": 24, "compatible": true, "machines": 1, "score_limit": 25, "in_progress": false}
 ```
 
-It needs only `maps/ui.map` in the data folder (and about 33 MB for its
+It needs only `assets_halo/maps/ui.map` in the data folder (and about 33 MB for its
 saves), and takes about 3 seconds. A host that does not answer in 20
 seconds gives `{"ok": false, "error": "no answer from the host"}` (exit
 status 1).

@@ -18,14 +18,14 @@ chillout         slayer
 
 ## Maps
 
-**The Xbox maps**, in the data folder's `maps/`: `beavercreek` (Battle
+**The Xbox maps**, in the data folder's `assets_halo/maps/`: `beavercreek` (Battle
 Creek), `bloodgulch`, `boardingaction`, `carousel` (Derelict), `chillout`,
 `damnation`, `hangemhigh`, `longest`, `prisoner`, `putput` (Chiron TL-34),
 `ratrace`, `sidewinder`, `wizard`. Use the North American (NTSC) disc's
 maps, as the players do. The server needs `ui.map` and every one of them,
 not just the playlist's.
 
-**Halo PC (Custom Edition) maps**, in `maps_ce/` beside `maps/`, go in as
+**Halo PC (Custom Edition) maps**, in `assets_halo/ce/` beside them, go in as
 `<name>@ce`:
 
 ```
@@ -41,21 +41,21 @@ A name with a space (or a `#`) goes in double quotes:
 "h3 foundry@ce"  ctf
 ```
 
-**HaloMD maps**, in `maps_md/`, go in as `<name>@md`:
+**HaloMD maps**, in `assets_halo/md/`, go in as `<name>@md`:
 
 ```
 bgplus_5@md      ctf
 ```
 
 **Halo PC's own maps** (the retail game's, from your Halo PC disc), in
-`maps_pc/`, go in as `<name>@pc`:
+`assets_halo/pc/`, go in as `<name>@pc`:
 
 ```
 bloodgulch@pc    slayer
 ```
 
 All of them need Custom Edition's `bitmaps.map`, `sounds.map` and `loc.map`
-in `maps_ce/`, and the x64 or arm64 server. Players need the same map file
+in `assets_halo/ce/`, and the x64 or arm64 server. Players need the same map file
 to join such a game. OpenCE (build-147) players can join a Custom Edition
 map's game with the map in their `custom_maps/`; HaloMD and Halo PC retail
 games are Chupathingy's only (an OpenCE player is told the map is
@@ -73,8 +73,8 @@ it says so on its console and in the log, and looks again every 30 seconds,
 so installing a map, `sv_playlist_use` or `sv_map` gets it going.
 
 **Xbox map packs** (community packs of Xbox maps, such as Halo CE+ X), each
-in its own `maps_<pack>/` folder beside `maps/`, go in as `<name>@<pack>`:
-Halo CE+ Xbox's maps are in `maps_cex/` and its Gothra is `wizard@cex`, whatever
+in its own `assets_halo/<pack>/` folder, go in as `<name>@<pack>`:
+Halo CE+ Xbox's maps are in `assets_halo/cex/` and its Gothra is `wizard@cex`, whatever
 retail map shares the file name:
 
 ```
@@ -82,8 +82,8 @@ wizard@cex       slayer
 bloodgulch@cex   ctf
 ```
 
-Copy the pack's `maps` folder (its `maplist.txt` too) into `maps_<pack>/`;
-the retail maps stay in `maps/`. Pack maps are Xbox maps, so any server
+Copy the pack's `maps` folder (its `maplist.txt` too) into `assets_halo/<pack>/`;
+the retail maps stay in `assets_halo/maps/`. Pack maps are Xbox maps, so any server
 plays them (32-bit or 64-bit, no Custom Edition files needed). The server's
 listing names each by its pack's name ("Gothra", Halo CE+ Xbox), from the
 library of known packs (`port/assets/maps`) or the pack's `maplist.txt`.
@@ -96,7 +96,7 @@ name is 1 to 8 letters and digits, other than `ce`, `md`, `pc`, `de`, `fr`,
 
 The older folders still work: `maps/ce/` (Chupathingy 0.7.0b and before),
 `md_maps/`, and OpenCE's `custom_maps/` for Custom Edition maps. A file
-named `<name>@ce.map` (`@md`, `@pc`) in `maps/` plays too. The server reads
+named `<name>@ce.map` (`@md`, `@pc`) in `assets_halo/maps/` plays too. The server reads
 the old folders where they are and never moves them (the game's
 `HALO_MOVE_OLD_MAP_FOLDERS` does nothing on the server).
 

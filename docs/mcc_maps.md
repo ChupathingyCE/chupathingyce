@@ -3,8 +3,8 @@
 > **Most of this page is GulchCE history.** This work is chester's (and
 > PeterRichardsonGolf's Workshop and sharing parts), from GulchCE, and the
 > rest of the page describes it as it was there. In Chupathingy, MCC maps go
-> in `maps_mcc` beside `maps`, `maps_ce`, `maps_pc` and `maps_md` (GulchCE's
-> `mcc_maps` is read when there is no `maps_mcc`). Since 0.9.1 (in beta),
+> in `assets_halo/mcc` beside the other kinds of maps (`maps_mcc` before 0.9.3,
+> which is moved there; GulchCE's `mcc_maps` is read when there is neither). Since 0.9.1 (in beta),
 > once the player links their Steam account, the Delta Guide's Workshop tab
 > lists, searches and gets Halo 1 maps through our own downloader, and MCC
 > maps play online: hosted and joined from the menus, in split screen,
@@ -57,7 +57,7 @@ mcc_maps/bitmaps.map   Matching MCC resources, when required by the package
 ```
 
 You can also copy an entire downloaded Halo 1 Workshop folder from
-`steamapps/workshop/content/976730/<item id>` into `maps_mcc/<item id>`
+`steamapps/workshop/content/976730/<item id>` into `assets_halo/mcc/<item id>`
 (or `mcc_maps/<item id>`).
 Leave its `maps`, metadata, images and `halo1/maps` resource folders intact.
 Local discovery does not require Steam or the Steam Discovery setting.

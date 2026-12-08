@@ -155,8 +155,8 @@ against Debian 11's 64-bit glibc 2.31 and brings its own SDL3, as the 32-bit
 portable build does (refer to "Portable build"). It is not
 optimised with a profile (the committed profiles are the 32-bit build's).
 Its releases are their own download, `chupathingyce-linux64-release.zip`,
-which its self-updater asks for. It plays Halo PC's maps (`maps_ce/`,
-`maps_md/`, `maps_pc/`) and plays with the 32-bit builds and the other ports over the
+which its self-updater asks for. It plays Halo PC's maps (`assets_halo/ce/`,
+`assets_halo/md/`, `assets_halo/pc/`) and plays with the 32-bit builds and the other ports over the
 network, and it is a dedicated server too (`server/README.md`).
 
 ## Start the game
@@ -167,7 +167,7 @@ Enter `build/linux/chupathingy`. The small `halo` script beside it starts
 On a Steam Deck, use the AppImage (`chupathingyce-linux64-release.AppImage`).
 The steps are in [docs/install.md](../../docs/install.md#steam-deck).
 
-The game data is the folder that contains `maps/`, from an Xbox disc image
+The game data is the folder that contains `assets_halo/maps`, from an Xbox disc image
 of any version of the game. The game looks for this folder in this
 sequence:
 
@@ -177,23 +177,23 @@ sequence:
 4. `assets/` in the current folder, and `assets/` in the repository that
    contains the executable.
 
-If the game finds no data (or finds an empty `maps/`), it asks where to
+If the game finds no data (or finds an empty `assets_halo/maps`), it asks where to
 get it. This occurs at the first start, on the setup screen's Welcome
 (launcher.c, in the game's window, before any map loads; builds without
 the game browser show the same choices in message boxes):
 
 - "Copy from my Xbox disc image" opens a file picker. Select an Xbox disc
-  image (`.xiso` or `.iso`). The game copies `maps/` next to the executable
+  image (`.xiso` or `.iso`). The game copies the disc's maps into `assets_halo/maps` next to the executable
   and shows the progress. It also copies the disc's Bink movies (`bink/`,
   the `.bik` files), only the ones `bink/` lacks.
 - "Add Halo PC or Custom Edition too" opens the same picker for optional
-  extras: a Halo PC CD image (`.iso`) fills `maps_pc/` (pc_disc.c), and
-  Custom Edition's installer (`halocesetup_en_1.00.exe`) fills `maps_ce/`
+  extras: a Halo PC CD image (`.iso`) fills `assets_halo/pc/` (pc_disc.c), and
+  Custom Edition's installer (`halocesetup_en_1.00.exe`) fills `assets_halo/ce/`
   (ce_installer.c). Both read the Microsoft cabinets the maps are packed in
   (cabinet.c). Only maps the folder lacks are written. The game still needs
   the Xbox maps, so it asks again afterward.
-- "Make the folders" makes empty `maps/`, `maps_ce/`, `maps_pc/` and
-  `maps_md/`, each with a note saying what goes in it, and opens the folder.
+- "Make the folders" makes empty `assets_halo/maps`, `assets_halo/ce/`, `assets_halo/pc/` and
+  `assets_halo/md/`, each with a note saying what goes in it, and opens the folder.
   "Check again" looks for the maps.
 - "I already have a maps folder" picks a folder elsewhere; `paths.data` is
   set to it.
@@ -219,8 +219,8 @@ the default mode and `--mode <id>` that mode, neither asking. A player who
 never answered keeps what `game.pack_menus` says, and `HALO_PACK_MENUS` wins
 for its run.
 
-Stubbs mode is in the Play section too, for testing, when a `maps_stubbs/`
-folder beside `maps/` holds your own Stubbs the Zombie Xbox maps (no game
+Stubbs mode is in the Play section too, for testing, when an `assets_stubbs/maps/`
+folder beside `assets_halo` holds your own Stubbs the Zombie Xbox maps (no game
 files come with Chupathingy). It plays as a pack, `game.pack_menus =
 "stubbs"`. Its row says "(early)" because it is: the menus and the campaign
 run, the levels load in order, and much of the game is still missing or
@@ -228,8 +228,8 @@ rough. Halo and the packs are not changed by it.
 
 Either picker finds out what a file is from its contents, not its name.
 
-The game writes the copy to `maps.partial`. When the copy is complete, the
-game changes the name to `maps`. If the copy stops before it is complete,
+The game writes the copy to `assets_halo/maps.partial`. When the copy is complete, the
+game changes the name to `assets_halo/maps`. If the copy stops before it is complete,
 the game asks for the disc image again at the next start. The movies follow
 the maps, each written as `<name>.partial` first. A movie that is already in
 `bink/` is never replaced, and a movie that can't be copied does not stop the
@@ -239,7 +239,7 @@ extraction.
 
 | Xbox drive | Folder |
 | --- | --- |
-| `d:\` | The data root: the folder that contains `maps/`. |
+| `d:\` | The data root: the folder that contains `assets_halo/maps`. A path's first folder is named as before 0.9.3 (`d:\maps`, `d:\maps_ce`, `d:\maps_<pack>`); each is found in its game's folder (`assets_halo/maps`, `assets_halo/ce`, `assets_halo/<pack>`, `assets_stubbs/maps` for `maps_stubbs`), else where it was (port/linux/game/game_assets.h). |
 | `z:\` | `z/` in the save root. This folder contains the cache (approximately 800 MB of map data) and the saved games. |
 | `u:\` | `u/` in the save root. This folder contains the user data. |
 
@@ -653,7 +653,7 @@ the setting for one start of the game. It has priority over the file.
 | `display.loading_screen_multiplayer_seconds` | `0.0` | `HALO_LOADING_SCREEN_MULTIPLAYER_SECONDS` | The same for every other game: split screen multiplayer, system link, online and network co-op, on a machine that joins and on one that hosts and plays, up to 5: while the loading screen is held, the machine hears nothing from the network, and a host drops a machine it hears nothing from for 15 seconds. Machines already finish loading at their own times. Never on the dedicated server. `0`: no wait. |
 | `display.prepare_shaders` | `true` | `HALO_PREPARE_SHADERS` | Make a map's shaders while its loading screen is up, so the game doesn't stop for a moment to make one the first time something new is drawn: a new area, a weapon, an effect. Each map has a list of what it draws: the stock maps' comes with the game (`port/assets/shaders/stock.keys`), and the game keeps every map's own list in `cache/shader_keys`, so a custom map's shaders are ready from its second load on. The loading screen waits up to 5 seconds for them, its glow showing how far they are. What's left is made in play by bgfx's compile threads, or by an OpenGL driver that compiles in parallel; other drivers make it at its first draw, as before. The OpenGL and bgfx renderers; not the consoles yet. `false`: each shader is made when it is first drawn; the map's list in `cache/shader_keys` is still kept, so its shaders are ready once this is on again (and `tools/shader_keys.py` records with it off). |
 | `display.join_screen` | `true` | `HALO_JOIN_SCREEN` | While Online Games joins a game or downloads its map, the loading screen (its sweep looped: `game/loading_screen.c`) with what is going on, the download's progress and B to cancel, back to the list (`game/browser_screen.c`). `false`: the small panel and the download dialog over the list. |
-| `display.xbox_loading_picture` | `true` | `HALO_XBOX_LOADING_PICTURE` | `true`: the loading screen shows the Xbox's own picture, `xbox_loading.tga` in your maps folder (a PAL disc's `loading.tga` works too; NTSC discs have none), and Chupathingy's own when there is none, as after a manual install without the disc's file. `false`: always Chupathingy's. The setup screen's disc import saves a PAL disc's picture as `maps/xbox_loading.tga`. A picture that is not an uncompressed 24-bit TGA of 320 by 240 is skipped. On the Xbox 360 and the Wii U too; not on the original Xbox, which shows the disc's picture. |
+| `display.xbox_loading_picture` | `true` | `HALO_XBOX_LOADING_PICTURE` | `true`: the loading screen shows the Xbox's own picture, `xbox_loading.tga` in your maps folder (a PAL disc's `loading.tga` works too; NTSC discs have none), and Chupathingy's own when there is none, as after a manual install without the disc's file. `false`: always Chupathingy's. The setup screen's disc import saves a PAL disc's picture as `assets_halo/maps/xbox_loading.tga`. A picture that is not an uncompressed 24-bit TGA of 320 by 240 is skipped. On the Xbox 360 and the Wii U too; not on the original Xbox, which shows the disc's picture. |
 | `display.scoreboard_team_layout` | `"teams"` | `HALO_SCOREBOARD_TEAM_LAYOUT` | How the multiplayer scoreboard (hold BACK, or tab) lists a team game's players. `"teams"`: a column for each team, red on the left and blue on the right. `"score"`: all the players in order of score. With more players than fit, the mouse wheel and Page Up / Page Down scroll the scoreboard. |
 | `display.scoreboard_background` | `true` | `HALO_SCOREBOARD_BACKGROUND` | `true`: the multiplayer scoreboard (hold BACK, or tab) has a panel behind its text, for clearer text. |
 | `display.scoreboard_icons` | `true` | `HALO_SCOREBOARD_ICONS` | The scoreboard's icons: platform logos and the Delta mark of verified players (SCOREBOARD ICONS in Settings and the Guide). `false`: just names and scores. |
@@ -709,8 +709,8 @@ the setting for one start of the game. It has priority over the file.
 | `audio.buffer_frames` | `2048` on macOS, `1024` on Android, `512` elsewhere | `HALO_AUDIO_BUFFER_FRAMES` | The audio device's buffer, in sample frames at 48 kHz, from `64` to `8192`. Larger rides out stalls that would cut the sound out; smaller has less delay (512 is 11 ms, 1024 is 21 ms, 2048 is 43 ms). |
 | `audio.channels` | `"auto"` | `HALO_AUDIO_CHANNELS` | `"stereo"`, `"5.1"` or `"7.1"`: surround sound as with Dolby Digital on the Xbox. The game sends its 2D sounds to the center and back speakers as the Xbox did, 3D sounds are panned around the front and back speakers (and the sides on 7.1), and the reverberation plays from all of them. `"auto"`: 5.1 on a device of 6 channels, 7.1 on one of 8, else stereo (a device of some other count is more likely an audio interface's outputs than speakers). The LFE channel is left to the receiver's bass management, as on the Xbox. Read when the game starts. Desktop only. Audio Setup: Speakers. |
 | `audio.hrtf` | `"on"` (consoles: `"off"`) | `HALO_AUDIO_HRTF` | `"on"`: 3D sounds are rendered for headphones (binaural, with head-related transfer functions): each is filtered as the head and ears would hear it from its direction, the far ear a little later, so it sounds in front, behind, to the side, above or below you instead of between your ears. This matches the Xbox, which filtered every 3D sound for direction, on TV stereo too, so it is the default; it is the Xbox's own HRTF, nine bands and a delay per ear fitted to recordings of an Xbox (`src/dsound_xbox_hrtf.inl`). Close sounds (your own footsteps and weapons) stay centered as with the stereo pan. `"auto"`: on when the output's name says it is headphones (a headset, AirPods, "Headphones"), checked again when the output changes. `"off"`: the stereo pan, for speakers if Headphone 3D sounds odd on them. Stereo output only; changes take effect at once. Audio Setup: Headphone 3D. |
-| `audio.hit_sounds` | `false` | `HALO_HIT_SOUNDS` | `true`: a short tone (the map's own "ting") when your shot or blow hits another player in a multiplayer game, as Halo PC's HUD played, on the host and as a client. `false`, the default, is the Xbox's: none. Audio Setup: Hit Sounds; the Guide and the setup screen have it too. On a map without a ting (the Xbox's), the ting comes from the player's own Custom Edition `sounds.map` in `maps_ce`, else Halo PC's own `sounds.map` in `maps_pc`, else `audio.hit_sound_file`, else none (port/linux/game/hit_sound.c). |
-| `audio.hit_sound_file` | `""` | `HALO_HIT_SOUND_FILE` | A sound file (WAV 16-bit PCM, or Ogg Vorbis, any length; its first 2 seconds play) for hit sounds on maps without a ting, when neither Custom Edition's `sounds.map` (in `maps_ce`) nor Halo PC's (in `maps_pc`) is there. A name alone means a file in `data/sounds` next to the maps folder. Empty, the default: none. |
+| `audio.hit_sounds` | `false` | `HALO_HIT_SOUNDS` | `true`: a short tone (the map's own "ting") when your shot or blow hits another player in a multiplayer game, as Halo PC's HUD played, on the host and as a client. `false`, the default, is the Xbox's: none. Audio Setup: Hit Sounds; the Guide and the setup screen have it too. On a map without a ting (the Xbox's), the ting comes from the player's own Custom Edition `sounds.map` in `assets_halo/ce`, else Halo PC's own `sounds.map` in `assets_halo/pc`, else `audio.hit_sound_file`, else none (port/linux/game/hit_sound.c). |
+| `audio.hit_sound_file` | `""` | `HALO_HIT_SOUND_FILE` | A sound file (WAV 16-bit PCM, or Ogg Vorbis, any length; its first 2 seconds play) for hit sounds on maps without a ting, when neither Custom Edition's `sounds.map` (in `assets_halo/ce`) nor Halo PC's (in `assets_halo/pc`) is there. A name alone means a file in `data/sounds` next to the maps folder. Empty, the default: none. |
 | `audio.doppler` | `true` | `HALO_AUDIO_DOPPLER` | `true`: moving sounds are Doppler shifted, higher coming at you and lower going away (a Warthog, a Banshee, a projectile going past), from the velocities the game gives each sound, as the Xbox's DirectSound shifted them. `false`: every sound plays at its own pitch. Audio Setup: Doppler. |
 | `audio.reverb` | `true` (the Steam Link: `false`) | `HALO_REVERB` | `true`: the sounds of the world reverberate as the place the player is in does: the sound environments of the maps (a corridor, a cave, a large hall, outdoors) set the reverberation, as the I3DL2 reverb of the Xbox did. A sound behind a wall or a door is muffled in it too. `false`: no reverberation (sounds behind a wall are still muffled). |
 | `audio.resampling` | `"xbox"` (the Steam Link: `"linear"`) | `HALO_AUDIO_RESAMPLING` | How the sounds, most of them recorded at 22 kHz, are brought to the output's 48 kHz. `"xbox"`: the Xbox's own short low pass (four frames each side), as the OpenH1 team recorded it on an Xbox: a little of each sound's images above its band comes through, as it did on the Xbox. `"sinc"`: a longer windowed sinc low pass keeps each sound's band (flat to about 9 kHz for a 22 kHz sound) and nothing above it. `"linear"`: linear interpolation, as before OpenCE's build 130: the top of each sound's band is duller (-4 dB at 8 kHz) and images of the band reach up to 22 kHz, a brighter, grainier sound. A file that names `"sinc"` from before v0.9.1a is asked about once. |
@@ -743,8 +743,8 @@ the setting for one start of the game. It has priority over the file.
 | `controls.<action>` | (the table in "Controls") | `HALO_KEY_<ACTION>` | The keys and mouse buttons of an action, up to two, separated by a comma: `move_forward`, `move_backward`, `strafe_left`, `strafe_right`, `jump`, `crouch`, `fire`, `throw_grenade`, `melee`, `reload`, `zoom`, `switch_weapon`, `switch_grenade`, `action`, `flashlight`, `scoreboard`, `pause`. Keys by their names (`"W"`, `"Space"`, `"Left Ctrl"`, `"F1"`), and `"Mouse Left"`, `"Mouse Right"`, `"Mouse Middle"`, `"Mouse 4"`, `"Mouse 5"`, `"Wheel"` (either way), `"Wheel Up"`, `"Wheel Down"`. |
 | `controls.controller_layout` | `""` | `HALO_CONTROLLER_LAYOUT` | The controller's Custom button layout, which Controller Buttons writes: `"action=button"` for each action, separated by commas (`jump`, `switch_grenade`, `action`, `switch_weapon`, `melee`, `flashlight`, `throw_grenade`, `fire`, `crouch`, `zoom`; `A`, `B`, `X`, `Y`, `LB`, `RB`, `LT`, `RT`, `LS`, `RS`, LB and RB being the Duke's White and Black). An action left out keeps its default button; no button is ever on two actions. Used by profiles whose button layout is Custom. Empty: the default layout. |
 | `game.downloaded_maps` | `""` | `HALO_DOWNLOADED_MAPS` | Maps to play as downloaded maps, until the game downloads maps itself: their names as the game names them (`bloodgulch`, `hugeass@ce`), separated by commas, or `"*"` for all the maps. The scripts of a downloaded map cannot change the settings of the player or the games of other players. `debug.txt` names what the game refused. |
-| `game.mods` | `true` | `HALO_MODS` | Play the mods in the `mods` folder beside `maps`: Halo Editing Kit tag files (sounds for now) over a map's own, as a resource pack, in a load order `mods/load_order.toml` keeps. Nothing happens while the folder is empty, and the log says so. Local games only: a network game plays the map's own tags until the host's content can be checked. `mods_list`, `mods_reload` and `mods_enable` at the console. See [docs/mods.md](../../docs/mods.md). |
-| `game.pack_menus` | `""` | `HALO_PACK_MENUS` | Play with an Xbox map pack's own menus, by the pack's folder name: `"cex"` loads `maps_cex/ui.map` (Halo CE+ Xbox's) in place of the game's `ui.map`, its multiplayer maps being the pack's (`<file>@cex`) and its scripts allowed to start the pack's own levels when the library knows the pack, and its movies played from `maps_cex/bink/` when it has them. Empty: the game's menus. Takes effect after a restart. Refer to "Xbox map packs" in [docs/maps.md](../../docs/maps.md#xbox-map-packs). |
+| `game.mods` | `true` | `HALO_MODS` | Play the mods in the `mods` folder beside `assets_halo`: Halo Editing Kit tag files (sounds for now) over a map's own, as a resource pack, in a load order `mods/load_order.toml` keeps. Nothing happens while the folder is empty, and the log says so. Local games only: a network game plays the map's own tags until the host's content can be checked. `mods_list`, `mods_reload` and `mods_enable` at the console. See [docs/mods.md](../../docs/mods.md). |
+| `game.pack_menus` | `""` | `HALO_PACK_MENUS` | Play with an Xbox map pack's own menus, by the pack's folder name: `"cex"` loads `assets_halo/cex/ui.map` (Halo CE+ Xbox's) in place of the game's `ui.map`, its multiplayer maps being the pack's (`<file>@cex`) and its scripts allowed to start the pack's own levels when the library knows the pack, and its movies played from `assets_halo/cex/bink/` when it has them. Empty: the game's menus. Takes effect after a restart. Refer to "Xbox map packs" in [docs/maps.md](../../docs/maps.md#xbox-map-packs). |
 | `game.bomb_spawns` | `""` | `HALO_BOMB_SPAWNS` | Where a Bomb or Grifball game you host puts the bomb on a map: `"<map> <x> <y> [<z>]"` (the map as a playlist names it: `bloodgulch`, `timberland@ce`), entries separated by commas. The bomb rests on the first ground under the point (from a little over its height, when given). A map not named has the game's own spot: Blood Gulch's halfway between its teleporters' exits, any other map's halfway between the goals. Only the host's setting counts. |
 | `game.bomb_arm_time` | `1.0` | `HALO_BOMB_ARM_TIME` | In a Bomb or Grifball game you host, the seconds the bomb takes to arm once it is planted in the enemy goal, up to 10. A defender who reaches it in time saves it, and it resets with no score. `0`: it scores the moment it is planted. |
 | `game.bomb_open_pitch_speed` | `0` | `HALO_BOMB_OPEN_PITCH_SPEED` | Everyone's speed in a Grifball: Open Pitch game you host, in percent (50 to 200; the carrier's 115% on top stops at 200). `0`: the game type's own, 175. |
@@ -752,7 +752,7 @@ the setting for one start of the game. It has priority over the file.
 | `game.bomb_open_pitch_carrier_shields` | `"none"` | `HALO_BOMB_OPEN_PITCH_CARRIER_SHIELDS` | The bomb carrier's shields in a Grifball: Open Pitch game you host: `"none"`, `"normal"` or `"overshield"`. |
 | `game.bomb_open_pitch_fumble` | `true` | `HALO_BOMB_OPEN_PITCH_FUMBLE` | `true`: in a Grifball: Open Pitch game you host, a melee blow that doesn't kill the bomb carrier knocks the bomb out of their hands. |
 | `game.console_log` | `"important"` | `HALO_CONSOLE_LOG` | What the console shows on the screen. `"important"`: bans, players that the host drops for cheating, the reasons that the game refuses a command, and the asserts that stop the game. `"all"`: all the lines. `"none"`: only the asserts that stop the game. The output of a command always shows. `debug.txt` gets all the lines. The developer console's own output is drawn only while the console is open (`terminal_render 2`, the default); `terminal_render 1` draws it all the time and `0` never. |
-| `game.move_old_map_folders` | `"ask"` | `HALO_MOVE_OLD_MAP_FOLDERS` | Moves maps from the old `maps/ce` and `md_maps` folders into `maps_ce/`, `maps_md/` and `maps_pc/` beside `maps/`: `"ask"`, `"yes"` or `"no"`. |
+| `game.move_old_map_folders` | `"ask"` | `HALO_MOVE_OLD_MAP_FOLDERS` | Moves maps from the old `maps/ce` and `md_maps` folders into `assets_halo/ce/` and `assets_halo/md/`: `"ask"`, `"yes"` or `"no"`. |
 | `launcher.show_at_start` | `"when_needed"` | `HALO_LAUNCHER_SHOW` | When the setup screen opens before the game: `"when_needed"` (the first start, missing maps, `--setup`, or Shift or a controller's Back held at start) or `"always"`. Refer to "Start the game". |
 | `launcher.hold_to_open` | `true` | `HALO_LAUNCHER_HOLD` | `true`: Shift or a controller's Back held at start opens the setup screen. |
 | `launcher.menu_entry` | `true` | `HALO_LAUNCHER_MENU_ENTRY` | `true`: ADVANCED SETUP in the menus' settings starts the game again on the setup screen. `false`: it is left out. |
@@ -760,7 +760,7 @@ the setting for one start of the game. It has priority over the file.
 | `game.language` | `""` | `HALO_LANGUAGE` | The language of the menus: `ja`, `de`, `fr`, `es` or `it`. Empty: English. |
 | `game.unlock_all_levels` | `false` | `HALO_UNLOCK_ALL_LEVELS` | `true`: a profile created afterward starts with all the campaign levels finished on all the difficulties. `false`: a new profile starts at The Pillar of Autumn, and each level opens when you finish the level before it, as on the Xbox. Existing profiles keep their progress. To start a profile over, type `profile_reset_campaign` in the console. |
 | `game.start_with_one_player` | `true` (`false` on the dedicated server) | `HALO_START_WITH_ONE_PLAYER` | A system link, internet or split screen game you host can start with you alone: press START GAME in the lobby. Others can join it in progress. `false` waits for a second machine (split screen: a second player), as on the Xbox. It is in config.toml and the setup screen's ALL, not the menus. Players who had it off are asked once, after an update, whether to use the new default. First written by Mootjuh as `debug.solo_game`. |
-| `lua.scripts` | `false` | `HALO_LUA_SCRIPTS` | Run mods' Lua scripts made for Chimera's Lua API, from the `lua` folder beside `maps` in Chimera's layout (`lua/scripts/global`, `lua/scripts/map/<map>.lua`, `lua/modules`, `lua/data`), and a map pack's own from `lua/<pack>` while its menus are in use (`game.pack_menus`). A script reads and writes files in its own `data` folder only, and loads modules from its own `modules` folder only. What a script asks for that the game does not do yet is written to `debug.txt` once, as `lua: ...`. A pack mode chosen at the setup screen runs its own `lua/<pack>` scripts even with this off; your global and map scripts still need it. The desktop builds only. |
+| `lua.scripts` | `false` | `HALO_LUA_SCRIPTS` | Run mods' Lua scripts made for Chimera's Lua API, from the `lua` folder beside `assets_halo` in Chimera's layout (`lua/scripts/global`, `lua/scripts/map/<map>.lua`, `lua/modules`, `lua/data`), and a map pack's own from `lua/<pack>` while its menus are in use (`game.pack_menus`). A script reads and writes files in its own `data` folder only, and loads modules from its own `modules` folder only. What a script asks for that the game does not do yet is written to `debug.txt` once, as `lua: ...`. A pack mode chosen at the setup screen runs its own `lua/<pack>` scripts even with this off; your global and map scripts still need it. The desktop builds only. |
 | `lua.twiddlings` | `true` | `HALO_LUA_TWIDDLINGS` | With `lua.scripts`: let the scripts read and change the game's memory through Twiddlings, which turns the Halo PC addresses they use into this game's: a map's tags, and the Halo PC globals the game knows. Any other address reads 0 and a write to it is refused, each written to `debug.txt` once. `false`: every read is 0 and every write is refused. |
 | `paths.data` | `""` | `HALO_DATA_ROOT` | The data root. Refer to "Start the game". |
 | `paths.saves` | `""` | `HALO_SAVE_ROOT` | The save root. Refer to "Files and folders". |
@@ -771,9 +771,9 @@ the setting for one start of the game. It has priority over the file.
 | `network.online` | `true` | `HALO_NET_ONLINE` | `true`: internet play. `false`: system link on the local network only. |
 | `network.join_from_clipboard` | `"never"` | `HALO_NET_JOIN_FROM_CLIPBOARD` | An invite link on the clipboard when the game comes to the front: `"ask"` asks over the menus whether to join its game (with its name and map when the game list knows them; No is kept for that invite), `"always"` joins it, `"never"` leaves it. `true` and `false`, from older versions, mean `"always"` and `"never"`. Network Settings in the Chupathingy menus. |
 | `network.copy_to_clipboard` | `false` | `HALO_NET_COPY_TO_CLIPBOARD` | `true`: when this copy starts to host a game, its invite link goes on the clipboard. `false`: the game leaves the clipboard alone; the link is in the log. Network Settings in the Chupathingy menus. |
-| `network.map_downloads` | `"ask"` | `HALO_NET_MAP_DOWNLOADS` | A Custom Edition map a game you join needs and you don't have, from the community map repositories (maps.halonet.net and its mirrors, as Chimera downloads from them). `"ask"`: the Online Games screen offers to download it (Yes, No, Don't ask again, which writes `"always"` or `"never"` here). `"always"`: downloaded without asking. `"never"`: the game only says which map is missing. Network Settings in the PC menus. The map is checked before it goes in `maps_ce`: refer to "Halo PC maps" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Not on the dedicated server. |
+| `network.map_downloads` | `"ask"` | `HALO_NET_MAP_DOWNLOADS` | A Custom Edition map a game you join needs and you don't have, from the community map repositories (maps.halonet.net and its mirrors, as Chimera downloads from them). `"ask"`: the Online Games screen offers to download it (Yes, No, Don't ask again, which writes `"always"` or `"never"` here). `"always"`: downloaded without asking. `"never"`: the game only says which map is missing. Network Settings in the PC menus. The map is checked before it goes in `assets_halo/ce`: refer to "Halo PC maps" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Not on the dedicated server. |
 | `network.maps_url` | `"https://maps.chupathingy.org"` | `HALO_NET_MAPS_URL` | Chupathingy maps, asked for a missing Custom Edition map when the community map repositories don't have it, and whose blacklist every map is held to. Its lists are signed, so a copy of them elsewhere works too. Empty: none. Refer to "Chupathingy maps" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Desktop and Android. |
-| `network.map_downloads_from_host` | `"off"` | `HALO_NET_MAP_DOWNLOADS_FROM_HOST` | A missing Custom Edition map from the game's host, peer to peer, when neither the community repositories nor Chupathingy maps give it: `"off"`, `"ask"` (each time, with the disclaimer: the map comes straight from the host, not from us, and we haven't checked it; Don't ask again writes `"always"` or `"off"`) or `"always"`. The file goes into `maps_quarantine`, and into `maps_ce` only after quick checks and the blacklist. MAPS FROM HOSTS in Network Settings and the setup screen. Refer to "From the host" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Desktop and Android. |
+| `network.map_downloads_from_host` | `"off"` | `HALO_NET_MAP_DOWNLOADS_FROM_HOST` | A missing Custom Edition map from the game's host, peer to peer, when neither the community repositories nor Chupathingy maps give it: `"off"`, `"ask"` (each time, with the disclaimer: the map comes straight from the host, not from us, and we haven't checked it; Don't ask again writes `"always"` or `"off"`) or `"always"`. The file goes into `assets_halo/quarantine`, and into `assets_halo/ce` only after quick checks and the blacklist. MAPS FROM HOSTS in Network Settings and the setup screen. Refer to "From the host" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Desktop and Android. |
 | `network.map_downloads_from_host_limit` | `512` | `HALO_NET_MAP_DOWNLOADS_FROM_HOST_LIMIT` | The largest map taken from a host, in MB (16 to 768). |
 | `network.ce_servers` | `false` | `HALO_NET_CE_SERVERS` | Experimental: the console's `ce_connect <address>[:port]` joins a Halo Custom Edition 1.0.10 server and `ce_disconnect` leaves (port/linux/game/ce_session.c). Not finished: no menu, and only the map, chat and the message of the day so far. Off by default. |
 | `network.map_share` | `false` | `HALO_NET_MAP_SHARE` | Map sharing: a player who joins without your Custom Edition map, and asks for it, gets it from your game, a dedicated server's or one you host from the menus. Only the map your game is on now, only the map file (never `bitmaps.map`, `sounds.map` or `loc.map`), only to machines in your game, over TCP port 5153. Off by default. Refer to "Map sharing". |
@@ -1077,7 +1077,7 @@ the log (`auto = false` in `config.toml`, or `HALO_UPDATE_AUTO=false`, stops
 that look too). On Linux, the maps, `config.toml` and the logs go in the save
 root's usual place, `~/.local/share/chupathingyce`, as an AppImage's do. So do
 those of a game in any folder it cannot write, unless that folder has its own
-`maps/` or `config.toml`.
+`assets_halo/maps` or `config.toml`.
 
 The game downloads through HTTPS. It examines the certificate of the server
 against the certificate authorities of the system: on Linux, the bundle of
@@ -1381,7 +1381,7 @@ Chupathingy's own parts of the server browser:
   the list joins its invite, as for a link.
 - A game on a Halo PC map, listed as `<map>@ce` (`@md`, `@pc`), shows PC
   (MD) after the map's name. It can be joined only with the map in its
-  folder (`maps_ce/`, `maps_md/`, `maps_pc/`),
+  folder (`assets_halo/ce/`, `assets_halo/md/`, `assets_halo/pc/`),
   on a build that plays Halo PC maps (`HALO_CUSTOM_EDITION`); otherwise
   the Server Browser says what is missing (`game/server_browser.c`).
 - Column titles sort the games (players, name, map, gametype, ping). Select
@@ -1706,9 +1706,9 @@ runs it after the community repositories and Chupathingy maps failed. It
 joins the host as a machine with no player, under the player's own machine
 name. It asks for the map the player was offered and nothing else, checks
 the offered map hash against the blacklist before anything comes, and
-writes into `maps_quarantine`. `map_download.c` then runs the quick checks
+writes into `assets_halo/quarantine`. `map_download.c` then runs the quick checks
 (`map_quick_check.c`) and the blacklist again before it moves the map into
-`maps_ce`. The fetch leaves, and the screen joins the game again. The
+`assets_halo/ce`. The fetch leaves, and the screen joins the game again. The
 transfer runs on the game's thread; the checks run on a thread of their
 own. Its progress is the screen's download bar, and B cancels it.
 
