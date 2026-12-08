@@ -30,6 +30,7 @@ packs never take these paths.
 #include "ai/actor_definitions.h"
 #include "models/model_animation_definitions.h"
 #include "stubbs_mode.h"
+#include "map_kind.h"
 #include "stubbs_engine.h" /* (its special attacks, before the rewrite) */
 #include "stubbs_possession.h" /* (its possession seat, before the rewrite) */
 #include "stubbs_player.h" /* (its HUD's shown special attacks) */
@@ -1295,4 +1296,21 @@ void stubbs_mode_convert_structure_bsp(
 	for (index = 0; index < clusters_count; index++)
 		memset(clusters + index * CLUSTER_SIZE + CLUSTER_SURFACE_INDICES_OFFSET, 0, 12);
 	stubbs_mode_log("structure bsp: %lu clusters' surface indices left empty", clusters_count);
+}
+
+/* ---------- its hooks in the map code (map_kind.h) */
+
+void stubbs_mode_register(
+	void)
+{
+	static struct map_kind_mode mode;
+
+	mode.kind = MAP_KIND_STUBBS;
+	mode.active = stubbs_mode_active;
+	/* (its animation data, read into a block of its own) */
+	mode.owns_data = stubbs_mode_owns_data;
+	/* (its levels are its own campaign's, not a pack's: on every build, as
+	its folder is the pack id's whether or not the mode can be played) */
+	mode.own_campaign_pack = STUBBS_MODE_PACK_ID;
+	map_kind_mode_register(&mode);
 }
