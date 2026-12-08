@@ -202,15 +202,27 @@ anti-aliasing. The server draws nothing: the Xbox's. */
 
 /* display.preset's default (config_presets_apply): Chupathingy, the
 settings' own defaults, on the computers, Android and the Switch; Xbox, the
-original game's look, on the original Xbox, the Xbox 360 and the Wii U.
-DEFAULT_LOOK is the look under that default, which Performance keeps (its
-cuts on top of the build's own look) */
+original game's look, on the original Xbox, the Xbox 360 and the Wii U;
+Performance on a console too slow for the full picture (the Steam Link,
+HALO_CONSOLE_PERFORMANCE_MODE: from v0.9.3, asked about once,
+config_old_defaults). DEFAULT_LOOK is the build's own look, which
+Performance keeps (its cuts on top of it), and OLD_DEFAULT_LOOK
+display.look's default until v0.9.3 (config_renamed) */
 #if defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_WIIU_CONSOLE)
 #define DEFAULT_PRESET "\"xbox\""
+#define DEFAULT_PRESET_INDEX _preset_xbox
 #define DEFAULT_LOOK _look_xbox
+#define OLD_DEFAULT_LOOK "\"xbox\""
+#elif defined(HALO_CONSOLE_PERFORMANCE_MODE)
+#define DEFAULT_PRESET "\"performance\""
+#define DEFAULT_PRESET_INDEX _preset_performance
+#define DEFAULT_LOOK _look_chupathingy
+#define OLD_DEFAULT_LOOK "\"chupathingy\""
 #else
 #define DEFAULT_PRESET "\"chupathingy\""
+#define DEFAULT_PRESET_INDEX _preset_chupathingy
 #define DEFAULT_LOOK _look_chupathingy
+#define OLD_DEFAULT_LOOK "\"chupathingy\""
 #endif
 
 /* Internet play's port when hosting (p2p_host_port.h): Halo's own, 2302,
@@ -495,8 +507,8 @@ static const struct config_setting config_settings[] =
 		"\"performance\" turns the heaviest drawing down. A setting you set\n"
 		"yourself keeps your value, and the menus show CUSTOM. Drawing only,\n"
 		"never how the game plays (docs/settings.md lists what each sets). The\n"
-		"original Xbox, the Xbox 360 and the Wii U start at \"xbox\"; the\n"
-		"others at \"chupathingy\". Changes at once." },
+		"original Xbox, the Xbox 360 and the Wii U start at \"xbox\", the Steam\n"
+		"Link at \"performance\", the others at \"chupathingy\". Changes at once." },
 	{ "display.shadow_resolution", _config_integer, DEFAULT_SHADOW_RESOLUTION, "HALO_SHADOW_RESOLUTION",
 		_environment_value, _platform_all,
 		"Shadow size in pixels: 128, 256, 512 or 1024. The Xbox used 128." },
@@ -3288,9 +3300,10 @@ camera, no team changes in games you host); 6, the Xbox's own resampler
 level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 (#2204) and never used; 10, Chimera's Lua scripts on (lua.scripts, v0.9.3);
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
-it is asked. A file answered for an earlier generation is asked about the
-later ones only */
-#define CONFIG_DEFAULTS_GENERATION 11
+it is asked; 12, the Performance preset on the Steam Link (display.preset,
+v0.9.3). A file answered for an earlier generation is asked about the later
+ones only */
+#define CONFIG_DEFAULTS_GENERATION 12
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -4082,6 +4095,12 @@ static const struct
 	{ "display.renderer", "\"gl\"", 0, "Vulkan renderer", 11 },
 #endif
 #endif
+#ifdef HALO_CONSOLE_PERFORMANCE_MODE
+	/* the Chupathingy look, the Steam Link's until 0.9.3 started it at the
+	Performance preset (a file that names a preset, or had display.look
+	"xbox" or tuning.preset "potato", keeps it) */
+	{ "display.preset", "\"chupathingy\"", 0, "The Performance preset", 12 },
+#endif
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))
@@ -4131,7 +4150,7 @@ static const struct
 	look's word is the preset's ("xbox", "chupathingy"); tuning.preset's
 	"potato" is read first, as "performance" (config_retire_tuning_preset),
 	and its other words ("retail", "lan-party") leave the look's */
-	{ "display.look", "display.preset", DEFAULT_PRESET, 0 },
+	{ "display.look", "display.preset", OLD_DEFAULT_LOOK, 0 },
 	{ "tuning.preset", NULL, NULL, 0 },
 };
 
@@ -4993,10 +5012,15 @@ static char *config_retire_centered_crosshair(const char *text, toml_datum_t tab
 	return result;
 }
 
+static char *config_xbox_look_by_hand(char *text, toml_datum_t table);
+
 /* tuning.preset "potato" (until v0.9.3) is display.preset's "performance"
 now: a file with it and no display.preset gets that, with its help text,
 before display.look is forwarded (config_forward_renamed, which then only
-takes the look's lines out: Performance keeps the build's own look). Its
+takes the look's lines out: Performance keeps the build's own look). With
+display.look "xbox" too, the Xbox look's settings Performance leaves alone
+are written as the player's own (config_xbox_look_by_hand), so that every
+setting stays what the two gave, and the PRESET row shows CUSTOM. Its
 other words, "retail" and "lan-party", leave the look's preset ("lan-party"
 only capped the lights and particles and showed a late frame at once). Said
 in the log. Returns the new text, or NULL if there was nothing to change */
@@ -5019,6 +5043,13 @@ static char *config_retire_tuning_preset(const char *text, toml_datum_t table)
 		result = config_text_with_line(text, "display.preset", "preset = \"performance\"\n");
 	if (result)
 		platform_log("settings: tuning.preset = \"potato\" is retired; it is display.preset = \"performance\" now");
+	if (result)
+	{
+		toml_datum_t look = toml_seek(table, "display.look");
+
+		if (look.type == TOML_STRING && !SDL_strncasecmp(look.u.s, "xbox", 5))
+			result = config_xbox_look_by_hand(result, table);
+	}
 	return result;
 }
 
@@ -5442,7 +5473,7 @@ static int config_preset_now = -1;
 /* the build's default preset (DEFAULT_PRESET) */
 static int config_preset_default(void)
 {
-	return DEFAULT_LOOK == _look_xbox ? _preset_xbox : _preset_chupathingy;
+	return DEFAULT_PRESET_INDEX;
 }
 
 /* a preset's look: Performance keeps the build's own */
@@ -7448,6 +7479,54 @@ const char *config_tuning_preset_value(const char *preset, const char *name)
 }
 
 /* ---------- display.preset (config_presets_apply) */
+
+/* An older file with display.look "xbox" and tuning.preset "potato" (until
+v0.9.3, read as Performance: config_retire_tuning_preset): each setting the
+Xbox look gave a value of its own, that the file leaves unset and
+Performance does not set (where both named one, the preset's came first),
+is written into text as the player's, so that it stays what the two gave.
+Performance mode on the Steam Link is left out: the Xbox look sets it only
+from v0.9.3, and it kept the build's own until then. On a build whose own
+look is the Xbox's, Performance keeps it already. Takes text, returns the
+text to use */
+static char *config_xbox_look_by_hand(char *text, toml_datum_t table)
+{
+	size_t knob, other;
+
+	if (DEFAULT_LOOK == _look_xbox)
+		return text;
+	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	{
+		long index = config_look_setting(knob);
+		const char *value = config_look_knobs[knob].look[_look_xbox];
+		const char *name = config_look_knobs[knob].name;
+		char line[128];
+		char *next;
+		int performance = 0;
+
+		if (index < 0 || !value || !strcmp(name, "display.performance_mode") ||
+			toml_seek(table, name).type != TOML_UNKNOWN)
+		{
+			continue;
+		}
+		for (other = 0; other < NUMBER_OF_TUNING_KNOBS; other++)
+		{
+			if (config_tuning_setting(other) == index && config_tuning_knob_preset(other, _preset_performance))
+				performance = 1;
+		}
+		if (performance)
+			continue;
+		snprintf(line, sizeof(line), config_settings[index].type == _config_string ? "%s = \"%s\"\n" : "%s = %s\n",
+			strchr(name, '.') + 1, value);
+		next = config_text_with_line(text, name, line);
+		if (!next)
+			continue;
+		free(text);
+		text = next;
+		platform_log("settings: display.look = \"xbox\" with tuning.preset = \"potato\": %s = %s kept", name, value);
+	}
+	return text;
+}
 
 /* the most settings a preset sets: the look's and the knobs' */
 #define MAXIMUM_PRESET_SETTINGS (NUMBER_OF_LOOK_KNOBS + NUMBER_OF_TUNING_KNOBS)

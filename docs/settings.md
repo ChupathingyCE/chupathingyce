@@ -180,7 +180,9 @@ changes only what you see, never how the game plays, and no preset hides
 anything about play.
 
 The original Xbox, the Xbox 360 and the Wii U start at `"xbox"`; the
-computers, Android and the Switch start at `"chupathingy"`. The log says the
+Steam Link starts at `"performance"`; the computers, Android and the Switch
+start at `"chupathingy"`. A Steam Link that ran an older version without
+choosing is asked once ("Use the new settings" or "Keep mine"). The log says the
 preset's look and its settings when the game starts and at each map
 (`look: at=boot`, `look: at=map`), and each change (`look: change`); the
 Performance knobs are on the `tuning:` lines. The table is made from the
@@ -189,9 +191,11 @@ code by `tools/look_table.py` (`tools/test_look_table.py` checks it).
 Until v0.9.3 this was two settings, `display.look` and `tuning.preset`. A
 settings file that has them is changed once, and the log says so:
 `look = "xbox"` becomes `preset = "xbox"`; `tuning.preset = "potato"`
-becomes `preset = "performance"` (over the look); `"lan-party"` and
-`"retail"` are taken out and the look's preset stays. Settings you set
-yourself stay set. `HALO_LOOK` and `HALO_TUNING_PRESET` still work for one
+becomes `preset = "performance"` (over the look); with both, every setting
+stays what the two gave: `preset = "performance"`, and the Xbox look's
+settings Performance doesn't set are written as your own (CUSTOM).
+`"lan-party"` and `"retail"` are taken out and the look's preset stays.
+Settings you set yourself stay set. `HALO_LOOK` and `HALO_TUNING_PRESET` still work for one
 run (`"potato"` is Performance) when `HALO_PRESET` isn't set.
 
 <!-- look table: made by tools/look_table.py, don't edit by hand -->
@@ -231,7 +235,8 @@ picture is, not what it looks like, and the menus have their own setting
 
 The Steam Link (`HALO_CONSOLE_PERFORMANCE_MODE`) also has
 `display.performance_mode`: the Xbox preset starts with it off, the
-others keep its default, on.
+others keep its default, on. A file with both `look = "xbox"` and
+`tuning.preset = "potato"` keeps it on, as it was.
 
 ## Tuning
 

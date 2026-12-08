@@ -152,8 +152,9 @@ LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
 # the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
 # only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
-# are all asked after the fifth)
-GENERATION = "11"
+# are all asked after the fifth; the twelfth, the Steam Link's Performance
+# preset, is the Steam Link's only: test_steamlink_preset)
+GENERATION = "12"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -166,6 +167,8 @@ DEFINES = {
 	"console": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_CONSOLE_GL_LAYER", "-DHALO_GAME_BROWSER"],
 	# (the original Xbox's: the settings only, test_xbox_follows_new_defaults)
 	"xbox": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX_CONSOLE", "-D_strnicmp=strncasecmp"],
+	# (the Steam Link's, a Chupathingy32 build: display.preset only, test_steamlink_preset)
+	"steamlink": ["-U__APPLE__", "-DHALO_STEAMLINK", "-DHALO_CONSOLE_PERFORMANCE_MODE", "-DHALO_GAME_BROWSER"],
 }
 
 STUB_PLATFORM = """#include <stddef.h>
@@ -1613,7 +1616,7 @@ def test_preset_from_older_files(program, directory, defaults, kind):
 		("potato", None, "potato", {}, "performance", "performance"),
 		("lan_party", None, "lan-party", {}, "chupathingy", "chupathingy"),
 		("retail", "chupathingy", "retail", {}, "chupathingy", "chupathingy"),
-		("xbox_potato", "xbox", "potato", {}, "performance", "performance"),
+		("xbox_potato", "xbox", "potato", {}, "performance", "custom"),
 		("hand", None, "potato", {"display.particle_limit": "3000"}, "performance", "custom"),
 		("xbox_hand", "xbox", "lan-party", {"display.doors_block_light": "true"}, "xbox", "custom"),
 	)
@@ -1636,6 +1639,95 @@ def test_preset_from_older_files(program, directory, defaults, kind):
 		check(f"preset_shown={shown}" in output, f"preset/old/{name}: shown {output}")
 		case.get("display.preset")
 		check(case.text() == text, f"preset/old/{name}: the file changed on the next start")
+
+
+def test_preset_xbox_and_potato(program, directory, defaults, kind):
+	"""An older file with both display.look "xbox" and tuning.preset
+	"potato" keeps every setting what the two gave together: Performance's
+	value where it set one (it came first), the Xbox look's for the rest,
+	these written as the player's own, so the PRESET row shows CUSTOM. A
+	setting the player set stays theirs, and the next start changes
+	nothing."""
+	if kind == "server":
+		return
+	case = Case(program, directory / "preset_xbox")
+	set_look_file(case, kind, {"display.preset": '"xbox"'})
+	_, output = case.run("preset")
+	names = re.findall(r"^preset_setting=(.*)$", output, re.M)
+	xbox, _ = case.get(*names)
+	case = Case(program, directory / "preset_performance")
+	set_look_file(case, kind, {"display.preset": '"performance"'})
+	performance, _ = case.get(*names)
+	_, output = case.run("tuning")
+	sets = set(re.findall(r"^performance\.([a-z_.]+)=", output, re.M))
+	for hand in ({}, {"display.doors_block_light": "true"}):
+		case = Case(program, directory / f"preset_xbox_potato{'_hand' if hand else ''}")
+		old_preset_file(case, kind, "xbox", "potato", hand)
+		values, _ = case.get("display.preset", *names)
+		for name in names:
+			wanted = hand.get(name) or (performance[name] if name in sets else xbox[name])
+			check(values[name] == wanted, f"preset/xbox_potato: {name} is {values[name]}, not {wanted} ({values})")
+		check(values["display.preset"] == "performance", f"preset/xbox_potato: {values}")
+		_, output = case.run("preset")
+		check("preset_shown=custom" in output, f"preset/xbox_potato: shown {output}")
+		text = case.text()
+		check(re.search(r"^doors_block_light = (true|false)$", text, re.M) and
+			re.search(r'^hud_safe_zone = "xbox"$', text, re.M), f"preset/xbox_potato: not written as the player's")
+		check(not re.search(r"^shadow_resolution = ", text, re.M), "preset/xbox_potato: Performance's shadows written")
+		check(not re.search(r"^#? ?look = ", text, re.M), "preset/xbox_potato: display.look left in the file")
+		case.get("display.preset")
+		check(case.text() == text, "preset/xbox_potato: the file changed on the next start")
+
+
+def test_steamlink_preset(program, directory):
+	"""The Steam Link starts at Performance. A file from before (display.look
+	and tuning.preset at their defaults) keeps Chupathingy and is asked once:
+	"use the new settings" lets it follow Performance, "keep mine" writes
+	Chupathingy; either way the question never comes again. A file that
+	named a look or a potato preset keeps it and is not asked."""
+	case = Case(program, directory / "steamlink_new")
+	text = fresh_file(case, "steamlink")
+	check('\n# preset = "performance"\n' in text, "steamlink: Performance not in a new file")
+	values, _ = case.get("display.preset", "display.particle_limit")
+	check(values["display.preset"] == "performance" and values["display.particle_limit"] == "1024",
+		f"steamlink: new file {values}")
+	check(pending(case)[0] == 0, "steamlink: a new file asked")
+	for answer in ("new", "keep"):
+		case = Case(program, directory / f"steamlink_old_{answer}")
+		text = fresh_file(case, "steamlink")
+		# (as v0.9.2 wrote it: display.look and tuning.preset commented out at
+		# their defaults, no display.preset, answered for its own question)
+		text = re.sub(r"^# How the game looks and what it costs.*?\n# preset = [^\n]*\n", "", text, count=1, flags=re.M | re.S)
+		text = text.replace("\n[display]\n", '\n[display]\n# How the game looks.\n# look = "chupathingy"\n', 1)
+		text = text.replace("\n[tuning]\n", '\n[tuning]\n# Several of the costliest settings at once.\n# preset = "retail"\n', 1)
+		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 11", text, flags=re.M)
+		check("preset = \"performance\"" not in text, "steamlink: the old file has display.preset")
+		case.path.write_text(text)
+		values, _ = case.get("display.preset", "display.particle_limit")
+		check(values["display.preset"] == "chupathingy" and values["display.particle_limit"] != "1024",
+			f"steamlink/{answer}: changed before the answer: {values}")
+		count, output = pending(case)
+		check(count == 1 and "The Performance preset" in output, f"steamlink/{answer}: asked {output}")
+		# (asked again at the next start until answered)
+		check(pending(case)[0] == 1, f"steamlink/{answer}: the question lost before the answer")
+		case.run("answer", answer)
+		values, _ = case.get("display.preset", "display.particle_limit")
+		wanted = "performance" if answer == "new" else "chupathingy"
+		check(values["display.preset"] == wanted, f"steamlink/{answer}: {values}")
+		check((values["display.particle_limit"] == "1024") == (answer == "new"), f"steamlink/{answer}: {values}")
+		text = case.text()
+		check(re.search(r"^defaults_answered = 12$", text, re.M), f"steamlink/{answer}: the answer is not written")
+		check(bool(re.search(r'^preset = "chupathingy"$', text, re.M)) == (answer == "keep"),
+			f"steamlink/{answer}: preset lines {re.findall(r'^.*preset = .*$', text, re.M)}")
+		check(pending(case)[0] == 0, f"steamlink/{answer}: asked again")
+	for name, look, tuning, preset in (("xbox", "xbox", None, "xbox"), ("potato", None, "potato", "performance")):
+		case = Case(program, directory / f"steamlink_chosen_{name}")
+		old_preset_file(case, "steamlink", look, tuning)
+		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 11", case.text(), flags=re.M)
+		case.path.write_text(text)
+		values, _ = case.get("display.preset")
+		check(values["display.preset"] == preset, f"steamlink/{name}: {values}")
+		check(pending(case)[0] == 0, f"steamlink/{name}: asked")
 
 
 def test_xbox_look(program, directory):
@@ -1808,6 +1900,13 @@ def main():
 			except AssertionError as error:
 				print(f"FAIL xbox: {test.__name__}: {error}")
 				failures += 1
+		program = build(arguments.cc, "steamlink", directory / "steamlink")
+		try:
+			test_steamlink_preset(program, directory / "steamlink" / "cases")
+			print("ok   steamlink: test_steamlink_preset")
+		except AssertionError as error:
+			print(f"FAIL steamlink: test_steamlink_preset: {error}")
+			failures += 1
 		for kind in DEFAULTS:
 			program = build(arguments.cc, kind, directory / kind)
 			if kind == "desktop32":
@@ -1818,7 +1917,7 @@ def main():
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
-				test_preset_from_older_files):
+				test_preset_from_older_files, test_preset_xbox_and_potato):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
