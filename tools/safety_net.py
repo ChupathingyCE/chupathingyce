@@ -81,7 +81,9 @@ CONTENT_MAPS = (
 )
 
 # lines in a game's log that mean it went wrong
-BAD_LINE = re.compile(r"EXCEPTION|\bhalt(ed)?\b|\bFAILED\b|\bcrash:|Assertion failed|segmentation fault", re.I)
+# (in capitals as the game writes them; "0 failed" in the shaders' line is fine)
+BAD_LINE = re.compile(r"EXCEPTION|\bhalt(ed)?\b|\bFAILED\b|\bcrash:|Assertion failed|[Ss]egmentation fault|"
+                      r"\b[1-9]\d* failed\b")
 HASH_LINE = re.compile(r"(draw|rd) hash: ")
 
 # the build targets whose compiles are compared (those configure.py wrote)
@@ -208,7 +210,11 @@ def run_tests(commits, sha, files, scratch):
         report = scratch / f"tests-{sha[:9]}.xml"
         home = scratch / "tests-home"
         home.mkdir(parents=True, exist_ok=True)
-        environment = dict(os.environ, HOME=str(home), TMPDIR=str(scratch), PYTHONDONTWRITEBYTECODE="1")
+        import site
+
+        # (a home of their own; Python's user packages, pytest's say, still found)
+        environment = dict(os.environ, HOME=str(home), TMPDIR=str(scratch), PYTHONDONTWRITEBYTECODE="1",
+                           PYTHONUSERBASE=os.environ.get("PYTHONUSERBASE", site.getuserbase()))
         say(f"tests at {sha[:9]}: {len(present)} files")
         subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                         "--continue-on-collection-errors", f"--junitxml={report}",
@@ -402,6 +408,10 @@ def stage_draw(run):
     return ok, "ticks the same: " + ", ".join(lines), detail
 
 
+def same_line(line):
+    return re.sub(r"0x[0-9a-fA-F]+|\d+(\.\d+)?", "#", line)
+
+
 def stage_campaign(run):
     games = run.games()
     ok, detail, played = True, [], []
@@ -415,12 +425,15 @@ def stage_campaign(run):
             ok = False
             detail.append(f"{game_map}: the head didn't reach tick {tick}: {head['failed']}")
             continue
-        new = sorted(set(head["bad"]) - set(base.get("bad", [])))
+        # (numbers aside: times and addresses change from run to run)
+        before = {same_line(line) for line in base.get("bad", []) if BAD_LINE.search(line)}
+        bad = [line for line in head["bad"] if BAD_LINE.search(line)]
+        new = sorted(line for line in bad if same_line(line) not in before)
         if new:
             ok = False
             detail += [f"{game_map}: new line: {line}" for line in shorten(new, 10)]
-        if head["bad"] and not new:
-            detail.append(f"{game_map}: {len(head['bad'])} lines the base has too (not this change)")
+        if bad and not new:
+            detail.append(f"{game_map}: {len(bad)} lines the base has too (not this change)")
         played.append(f"{game_map} to tick {tick}")
     return ok, (", ".join(played) or "nothing played") + (" with no new halt/EXCEPTION/FAILED lines" if ok else ""), \
         detail
