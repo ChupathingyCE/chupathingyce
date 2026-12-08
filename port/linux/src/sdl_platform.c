@@ -29,6 +29,7 @@ and the debug keyboard that the game's console reads.
 #include "launcher.h"
 #include "vrr.h"
 #include "map_pack_folders.h"
+#include "../game/content_map_header.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -483,12 +484,12 @@ static void data_check_maps(void)
 		snprintf(message, sizeof(message),
 			"The maps folder holds Halo PC maps, not the Xbox maps: its ui.map is from %s.\n\n%s\n\n"
 			"To copy the Xbox maps from your disc image, move this maps folder aside and start Chupathingy.",
-			maps.ui_version == 609 ? "Halo PC (Custom Edition)" : "Halo PC", where);
+			maps.ui_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION ? "Halo PC (Custom Edition)" : "Halo PC", where);
 		break;
 	default:
 		/* (Halo MCC's maps copied in, its ui.map version 13: said so, and
 		where they go) */
-		if (maps.ui_version == 13)
+		if (maps.ui_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			snprintf(message, sizeof(message),
 				"The maps folder holds Halo MCC maps, not the Xbox maps.%s\n\n%s\n\n"

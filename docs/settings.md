@@ -191,12 +191,18 @@ code by `tools/look_table.py` (`tools/test_look_table.py` checks it).
 Until v0.9.3 this was two settings, `display.look` and `tuning.preset`. A
 settings file that has them is changed once, and the log says so:
 `look = "xbox"` becomes `preset = "xbox"`; `tuning.preset = "potato"`
-becomes `preset = "performance"` (over the look); with both, every setting
-stays what the two gave: `preset = "performance"`, and the Xbox look's
-settings Performance doesn't set are written as your own (CUSTOM).
+becomes `preset = "performance"` (over the look).
 `"lan-party"` and `"retail"` are taken out and the look's preset stays.
-Settings you set yourself stay set. `HALO_LOOK` and `HALO_TUNING_PRESET` still work for one
-run (`"potato"` is Performance) when `HALO_PRESET` isn't set.
+Every setting stays what the two gave: where the new preset would change
+one, it is written as your own (CUSTOM). That is the Xbox look's settings
+Performance doesn't set when a file had `look = "xbox"` with `"potato"`,
+the Chupathingy look's on the original Xbox, the Xbox 360 and the Wii U
+when it had `look = "chupathingy"` with `"potato"`, and Performance mode
+on the Steam Link (no look's until v0.9.3) when it had `look = "xbox"`.
+Settings you set yourself stay set. `HALO_LOOK` and `HALO_TUNING_PRESET`
+still work for one run, the same way, when `HALO_PRESET` isn't set:
+`HALO_TUNING_PRESET` only for `"potato"` (Performance); its other words
+change nothing.
 
 <!-- look table: made by tools/look_table.py, don't edit by hand -->
 

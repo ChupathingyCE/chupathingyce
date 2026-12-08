@@ -35,9 +35,9 @@ enum
 
 enum
 {
-	/* where it is in a cache's header, and its signature there */
+	/* where it is in a cache's header (its signature there:
+	content_map_header.h's content_map_has_opensauce) */
 	OPENSAUCE_HEADER_OFFSET = 0x70,
-	OPENSAUCE_HEADER_SIGNATURE = 'yelo',
 
 	/* its flags (cache_files_structures_yelo.hpp) */
 	_opensauce_header_uses_memory_upgrades_bit = 0,
@@ -73,6 +73,12 @@ struct opensauce_header
 };
 
 /* ---------- prototypes/OPENSAUCE_MAP.C */
+
+/* its hooks in the map code (map_kind.h: its header, maps_os and a mod's
+folder, its checks, tag cache and resource maps), registered at the start
+(shell_xbox.c), on every build */
+void opensauce_map_register(
+	void);
 
 /* whether a cache's header (its 0x800 bytes) has OpenSauce's, read into
 header if so */
