@@ -149,6 +149,9 @@ static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX,
 /* (Gearbox's menus, "gearbox" or the older "pc", are no longer one: such a
 value is the Xbox's, menu_tags.c's menus_chosen) */
 static const char *const menus_choices[] = { "chupathingy", "xbox", NULL };
+/* display.menus_engine's: the pages of widgets, or the overlay's (menu_screens.c) */
+static const char *const menus_engine_choices[] = { "widgets", "overlay", NULL };
+static const char *const menus_engine_names[] = { "CLASSIC", "NEW", NULL };
 /* display.title_font's (hud_hires.c, menu_files.c, ui_overlay.c) */
 static const char *const title_font_choices[] = { "classic", "cyborg", "halo", NULL };
 static const char *const channels_choices[] = { "auto", "stereo", "5.1", "7.1", NULL };
@@ -285,6 +288,9 @@ static const struct settings_row settings_rows[] =
 	in the Guide too: the way back from the Xbox's menus, which have no
 	screen of it, #1210) */
 	{ _in_display | _in_guide, "MENU STYLE", "display.menus", _kind_choices, menus_choices, NULL, 0, 0 },
+	/* (read when a settings page opens: the next one, no restart) */
+	{ _in_display | _in_guide, "MENUS ENGINE", "display.menus_engine", _kind_choices, menus_engine_choices,
+	  menus_engine_names, 0, 0 },
 #ifdef HALO_TITLE_CHOICE
 	{ _in_display, "TITLE FONT", "display.title_font", _kind_choices, title_font_choices, NULL, 0, 0 },
 #endif
@@ -712,7 +718,7 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 
 static const char *const display_lines[] =
 {
-	"#MENUS", "display.menus", "display.theme", "delta.guide_background",
+	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
