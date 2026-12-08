@@ -4074,11 +4074,11 @@ static const struct
 	/* OpenGL (OpenGL ES on the phone), the default until 0.9.3 made it bgfx
 	(a file that names "gl", or any other renderer, keeps it) */
 #if defined(HALO_VULKAN)
-	{ "display.renderer", "\"gl\"", 0, "The new renderer, Vulkan (OpenGL ES is one setting away)", 11 },
+	{ "display.renderer", "\"gl\"", 0, "Vulkan renderer", 11 },
 #elif defined(__APPLE__)
-	{ "display.renderer", "\"gl\"", 0, "The new renderer, Metal (OpenGL is one setting away)", 11 },
+	{ "display.renderer", "\"gl\"", 0, "Metal renderer", 11 },
 #else
-	{ "display.renderer", "\"gl\"", 0, "The new renderer, Vulkan (OpenGL is one setting away)", 11 },
+	{ "display.renderer", "\"gl\"", 0, "Vulkan renderer", 11 },
 #endif
 #endif
 };
