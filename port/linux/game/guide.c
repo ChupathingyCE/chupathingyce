@@ -764,6 +764,7 @@ static struct social_state friends_fresh;
 static boolean party_act(char const *action, char const *value);
 static void party_update(void);
 static void match_update(void);
+static void match_open_pick(void);
 static short party_items(struct party_item *items);
 static void party_where(void);
 static boolean party_has_leader(void);
@@ -2832,6 +2833,7 @@ static void match_sample(struct social_match *match, short preview)
 	else if (preview == _match_preview_found)
 	{
 		match->state = SOCIAL_MATCH_FOUND;
+		social_copy_text(match->match, sizeof(match->match), "0123456789abcdef0123456789abcdef");
 		social_copy_text(match->map, sizeof(match->map), "bloodgulch");
 		social_copy_text(match->game_type, sizeof(match->game_type), "team_slayer");
 		match->team = 1;
@@ -2976,12 +2978,19 @@ static void match_update(void)
 
 	if (preview != _match_preview_off)
 	{
+		static boolean picked;
+
 		if (!guide.match_known)
 		{
 			match_sample(&guide.match, preview);
 			guide.match_known = TRUE;
 			guide.match_heard = system_milliseconds();
-			guide.match_pick = preview == _match_preview_pick;
+		}
+		/* (the pick opened once PARTY shows) */
+		if (preview == _match_preview_pick && !picked && guide.open && guide.section == SOCIAL_SECTION_PARTY)
+		{
+			picked = TRUE;
+			match_open_pick();
 		}
 		return;
 	}
@@ -6004,7 +6013,11 @@ static short prompts_build(struct ui_style_prompt *prompts)
 		}
 		back = back || guide.party_member != NONE || guide.party_armed != NONE || guide.match_pick;
 		if (match_busy() && match_leads() && match_state() == SOCIAL_MATCH_SEARCHING)
+		{
+			/* (B cancels: one prompt says it, not A's on CANCEL too) */
 			cancel = TRUE;
+			word = NULL;
+		}
 		break;
 	}
 	default:
