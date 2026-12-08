@@ -822,6 +822,17 @@ static BOOL assets_merge(const char *from, const char *to, const char *shown, co
 	return TRUE;
 }
 
+/* a link whose target is relative (../ext/maps_ce), moved from the data
+root one folder down into its game's folder: the same link made there with
+its target one folder further up, and the old one taken away once the new
+one reaches the same folder (a rename would leave it pointing at nothing).
+TRUE when it was moved so; FALSE for a link to an absolute target, which a
+rename moves as it is */
+static BOOL assets_move_relative_link(const char *from, const char *to)
+{
+	return posix_move_relative_link_down(from, to) != 0;
+}
+
 /* the data root's folders of the old names (maps, maps_ce, maps_<pack>,
 maps_stubbs) moved into each game's folder (game_assets.h), once: each
 renamed whole (or, a link, the link itself), never copied; into a folder
@@ -899,6 +910,11 @@ static void assets_move(const char *root)
 		/* (nothing there by that name: the folder renamed, a link as itself) */
 		if (!child_path(game_path, folder, to, sizeof(to)) && !is_link(to))
 		{
+			if (link && assets_move_relative_link(from, to))
+			{
+				assets_moved_line(moves, sizeof(moves), "moved %s (a link) to %s", name, to_shown);
+				continue;
+			}
 			if (posix_rename_directory(from, to) == 0)
 				assets_moved_line(moves, sizeof(moves), "moved %s%s to %s", name, link ? " (a link)" : "", to_shown);
 			else

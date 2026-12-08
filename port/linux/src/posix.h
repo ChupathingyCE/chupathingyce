@@ -81,6 +81,12 @@ int posix_is_link_at(int directory, const char *name);
 /* renames the directory (or link) from to to, which must not exist: one
 move, never a copy; 0 on success */
 int posix_rename_directory(const char *from, const char *to);
+/* a link (from) whose target is relative, moved one folder down (to, which
+must not exist): made there with its target one folder further up
+("../<target>"), and from taken away once the new one reaches the same file;
+1 when it was. 0, and nothing changed, for a link to an absolute target, one
+the new link would not reach, or where there are no such links (Windows) */
+int posix_move_relative_link_down(const char *from, const char *to);
 /* the file's data written through to the disk (fsync; F_FULLFSYNC on
 macOS, FlushFileBuffers on Windows); 0 on success */
 int posix_sync(int descriptor);

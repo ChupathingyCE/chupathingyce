@@ -213,6 +213,14 @@ int posix_rename_directory(const char *from, const char *to)
 	return MoveFileA(from, to) ? 0 : fail();
 }
 
+int posix_move_relative_link_down(const char *from, const char *to)
+{
+	/* (Windows' junctions name their folder whole: a rename moves them) */
+	(void)from;
+	(void)to;
+	return 0;
+}
+
 int posix_sync(int descriptor)
 {
 	/* (_commit is FlushFileBuffers on the descriptor's handle) */
