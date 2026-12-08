@@ -2094,21 +2094,30 @@ boolean map_kind_owns_data(void const *address, long size)
 	return FALSE;
 }
 unsigned long map_kind_tag_cache_size(unsigned long custom_edition_size) { return custom_edition_size; }
+/* (opensauce_mod_sets.c is in the Custom Edition target alone, as
+ce_map_checks.c and ce_resources.c, which call these, are) */
 void map_kind_check_started(char const *map_name)
 {
+#ifdef MAP_FUZZ_CE
 	opensauce_mod_set_check_started(map_name);
+#else
+	(void)map_name;
+#endif
 }
 boolean map_kind_header_accepted(char const *map_name, void const *header, unsigned long size, unsigned short flags)
 {
 	(void)map_name;
+#ifdef MAP_FUZZ_CE
 	if ((flags & (1 << _opensauce_header_uses_mod_data_files_bit)) &&
 		!opensauce_mod_set_header((unsigned char const *)header, size))
 	{
 		return FALSE;
 	}
-#ifdef MAP_FUZZ_CE
 	return flags == (1 << _opensauce_header_uses_mod_data_files_bit) && opensauce_mod_set_accepted();
 #else
+	(void)header;
+	(void)size;
+	(void)flags;
 	return FALSE;
 #endif
 }
@@ -2121,7 +2130,11 @@ short map_kind_online_rule(char const *map_name, unsigned short flags, boolean m
 }
 void map_kind_check_done(boolean passed)
 {
+#ifdef MAP_FUZZ_CE
 	opensauce_mod_set_check_done(passed);
+#else
+	(void)passed;
+#endif
 }
 void map_kind_checked(char const *map_name, char const *refusal)
 {
@@ -2145,7 +2158,11 @@ void map_kind_survey(char const *map_name, void const *cache_header, void const 
 }
 char const *map_kind_stock_resource_set(void)
 {
+#ifdef MAP_FUZZ_CE
 	return opensauce_mod_set_stock();
+#else
+	return NULL;
+#endif
 }
 void map_kind_resource_miss(char const *kind, char const *tag_name)
 {
