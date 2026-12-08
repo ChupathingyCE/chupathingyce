@@ -13,19 +13,22 @@ assets_<game>, with that game's kinds of maps in folders of their own.
 	assets_halo/spv3/   SPV3
 	assets_halo/mcc/    Halo MCC's custom maps and Workshop items
 	assets_halo/<pack>/ a map pack of Xbox maps: cex (Halo CE+ Xbox), ...
+	assets_halo/bink/   the disc's movies (intro.bik, ...)
 	assets_stubbs/maps/ Stubbs the Zombie's maps
 
 (Halo 2's assets_halo2 and Shadowrun's assets_shadowrun are rows of this
 table too, on the branches that play them.)
 
 Before 0.9.3 each of them was a folder of its own in the data root: maps,
-maps_ce, maps_pc, ... maps_<pack>, maps_stubbs. The game's own paths still
-name them so (d:\maps_ce\<file>.map: the game's code, the consoles' layouts
+maps_ce, maps_pc, ... maps_<pack>, maps_stubbs, bink. The game's own paths
+still name them so (d:\maps_ce\<file>.map: the game's code, the consoles' layouts
 and the network's names never changed), and the desktop builds' file layer
 (port/linux/src/xbox_files.c) finds each one in its assets_<game> folder,
 else in its old place, which is still read: a folder copied there by hand,
 or by an older guide, still plays. The first start of 0.9.3 moves the old
-folders into their new places (platform_data_root).
+folders into their new places (platform_data_root), but never OpenCE's: in a
+data folder OpenCE uses too, maps and bink (which its builds read as well)
+stay where they are, and only our own folders move.
 
 This is the one table of them. Header only (as content_map_header.h), C89,
 no file system: the platform layer asks it where a folder is, the menus
@@ -66,19 +69,36 @@ assets_halo/ce"): on the consoles, their old names */
 #define GAME_ASSETS_SHOWN_CEX GAME_ASSETS_SHOWN("maps_cex", "assets_halo/cex")
 #define GAME_ASSETS_SHOWN_STUBBS GAME_ASSETS_SHOWN("maps_stubbs", "assets_stubbs/maps")
 #define GAME_ASSETS_SHOWN_QUARANTINE GAME_ASSETS_SHOWN("maps_quarantine", "assets_halo/quarantine")
+#define GAME_ASSETS_SHOWN_BINK GAME_ASSETS_SHOWN("bink", "assets_halo/bink")
 
 /* the folders that are a game's whole, by their old names. Every other
-maps_<name> (a name of letters and digits) is Halo's: assets_halo/<name> */
+maps_<name> (a name of letters and digits) is Halo's: assets_halo/<name>.
+opence: a folder OpenCE's builds read too (its maps, and the disc's movies
+that the game's own code looks for in d:\bink), so in a data folder that
+OpenCE uses as well it is never moved, only read where it is */
 static const struct
 {
 	const char *old;
 	const char *game;
 	const char *folder;
+	int opence;
 } game_assets_rows[] =
 {
-	{ "maps", GAME_ASSETS_HALO, "maps" },
-	{ "maps_stubbs", GAME_ASSETS_STUBBS, "maps" },
+	{ "maps", GAME_ASSETS_HALO, "maps", 1 },
+	{ "bink", GAME_ASSETS_HALO, "bink", 1 },
+	{ "maps_stubbs", GAME_ASSETS_STUBBS, "maps", 0 },
 };
+
+/* what in a data folder says OpenCE uses it too, by OpenCE's own documents
+(its README and port/linux/README.md): custom_maps, where it keeps Custom
+Edition maps and where its map sharing saves the maps it downloads;
+mcc_maps, its folder for Halo MCC maps; debug.txt, the log it writes in the
+data folder (ours has been in logs/ since 0.8.0). Any one of them, in any
+case, is enough: a folder of ours taken for OpenCE's only keeps its maps
+and movies where they are */
+static const char *const game_assets_opence_markers[] = { "custom_maps", "mcc_maps", "debug.txt" };
+#define GAME_ASSETS_OPENCE_MARKER_COUNT \
+	((int)(sizeof(game_assets_opence_markers) / sizeof(game_assets_opence_markers[0])))
 
 /* the games' folders, in the order they're looked in */
 static const char *const game_assets_games[] = { GAME_ASSETS_HALO, GAME_ASSETS_STUBBS };
@@ -109,13 +129,19 @@ CONTENT_BYTES_INLINE int game_assets_same(const char *a, size_t a_length, const 
 }
 
 /* the name after maps_ of a Halo folder (assets_halo/<name>): letters and
-digits, not "maps", nor one of the kept ones */
+digits, not one of the folders of the rows (maps, bink), nor one of the kept
+ones */
 CONTENT_BYTES_INLINE int game_assets_halo_name(const char *name, size_t length)
 {
 	size_t index;
 
-	if (length < 1 || length + 5 > GAME_ASSETS_NAME_LENGTH || game_assets_same(name, length, "maps"))
+	if (length < 1 || length + 5 > GAME_ASSETS_NAME_LENGTH)
 		return 0;
+	for (index = 0; index < sizeof(game_assets_rows) / sizeof(game_assets_rows[0]); index++)
+	{
+		if (game_assets_same(name, length, game_assets_rows[index].folder))
+			return 0;
+	}
 	for (index = 0; index < length; index++)
 	{
 		char character = name[index];
@@ -138,7 +164,7 @@ CONTENT_BYTES_INLINE int game_assets_halo_name(const char *name, size_t length)
 length characters of name, any case) is now: its game's folder into game
 and its own in that into folder ("assets_halo" and "ce", the latter in
 lowercase), each GAME_ASSETS_NAME_LENGTH + 1 bytes. 0 for a name that is
-no one's (bink, data, custom_maps, maps_ark) */
+no one's (data, custom_maps, mcc_maps, maps_ark) */
 CONTENT_BYTES_INLINE int game_assets_place(const char *name, size_t length, char *game, char *folder)
 {
 	size_t index;
@@ -163,6 +189,20 @@ CONTENT_BYTES_INLINE int game_assets_place(const char *name, size_t length, char
 	}
 	folder[length - 5] = '\0';
 	return 1;
+}
+
+/* whether the data root's folder of an old name (length characters of
+name, any case) is one OpenCE's builds read too (game_assets_rows' opence) */
+CONTENT_BYTES_INLINE int game_assets_opence_reads(const char *name, size_t length)
+{
+	size_t index;
+
+	for (index = 0; index < sizeof(game_assets_rows) / sizeof(game_assets_rows[0]); index++)
+	{
+		if (game_assets_same(name, length, game_assets_rows[index].old))
+			return game_assets_rows[index].opence;
+	}
+	return 0;
 }
 
 /* the old name (into name, GAME_ASSETS_NAME_LENGTH + 1 bytes) of the folder

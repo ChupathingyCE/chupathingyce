@@ -61,8 +61,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 /* The game's data folder: the app's Documents folder, which iOS keeps and
 the Files app shows, laid out as the Android build's (chupathingyce's
 port/android/README.md, "Game data"): assets_halo with the disc's maps in
-maps and the Halo PC maps in ce, md and pc, bink from the disc, save, logs
-and config.toml.
+maps, the disc's movies in bink and the Halo PC maps in ce, md and pc;
+save, logs and config.toml.
 
 tvOS gives an app no Documents folder to keep: there it is a folder in the
 app's caches, which the system may empty when the TV runs short of room

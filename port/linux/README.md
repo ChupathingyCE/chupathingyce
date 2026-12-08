@@ -184,8 +184,8 @@ the game browser show the same choices in message boxes):
 
 - "Copy from my Xbox disc image" opens a file picker. Select an Xbox disc
   image (`.xiso` or `.iso`). The game copies the disc's maps into `assets_halo/maps` next to the executable
-  and shows the progress. It also copies the disc's Bink movies (`bink/`,
-  the `.bik` files), only the ones `bink/` lacks.
+  and shows the progress. It also copies the disc's Bink movies (the `.bik`
+  files) into `assets_halo/bink/`, only the ones it lacks.
 - "Add Halo PC or Custom Edition too" opens the same picker for optional
   extras: a Halo PC CD image (`.iso`) fills `assets_halo/pc/` (pc_disc.c), and
   Custom Edition's installer (`halocesetup_en_1.00.exe`) fills `assets_halo/ce/`
@@ -232,14 +232,14 @@ The game writes the copy to `assets_halo/maps.partial`. When the copy is complet
 game changes the name to `assets_halo/maps`. If the copy stops before it is complete,
 the game asks for the disc image again at the next start. The movies follow
 the maps, each written as `<name>.partial` first. A movie that is already in
-`bink/` is never replaced, and a movie that can't be copied does not stop the
+`assets_halo/bink/` is never replaced, and a movie that can't be copied does not stop the
 extraction.
 
 ## Files and folders
 
 | Xbox drive | Folder |
 | --- | --- |
-| `d:\` | The data root: the folder that contains `assets_halo/maps`. A path's first folder is named as before 0.9.3 (`d:\maps`, `d:\maps_ce`, `d:\maps_<pack>`); each is found in its game's folder (`assets_halo/maps`, `assets_halo/ce`, `assets_halo/<pack>`, `assets_stubbs/maps` for `maps_stubbs`), else where it was (port/linux/game/game_assets.h). |
+| `d:\` | The data root: the folder that contains `assets_halo/maps`. A path's first folder is named as before 0.9.3 (`d:\maps`, `d:\maps_ce`, `d:\maps_<pack>`, `d:\bink`); each is found in its game's folder (`assets_halo/maps`, `assets_halo/ce`, `assets_halo/<pack>`, `assets_halo/bink`, `assets_stubbs/maps` for `maps_stubbs`), else where it was (port/linux/game/game_assets.h). In a data folder OpenCE uses too, `maps` and `bink` stay where they are. |
 | `z:\` | `z/` in the save root. This folder contains the cache (approximately 800 MB of map data) and the saved games. |
 | `u:\` | `u/` in the save root. This folder contains the user data. |
 

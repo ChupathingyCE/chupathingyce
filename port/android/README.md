@@ -93,7 +93,7 @@ A crash report gives addresses in `libmain.so`. To get the names, enter
 
 The game needs the `maps` folder from an Xbox disc image (`.xiso` or
 `.iso`) of any version of the game. The app extracts it into `assets_halo/maps`
-from the disc image, and the Bink movies (`bink/`) that the folder lacks, which the game
+from the disc image, and the Bink movies that `assets_halo/bink` lacks, which the game
 plays. The app keeps the data in
 `/sdcard/Android/data/dev.horrible.chupathingyce/files`.
 

@@ -686,7 +686,7 @@ the file is there or the old place doesn't have it, else in the old place
 path */
 static BOOL assets_translate(const char *root, const char *cursor, char *host_path, unsigned long host_path_size)
 {
-	char new_path[1024], old_path[1024], game_path[1100];
+	char new_path[1024], old_path[1024];
 	size_t length;
 	BOOL new_there, old_there;
 	struct posix_file_information information;
@@ -710,20 +710,37 @@ static BOOL assets_translate(const char *root, const char *cursor, char *host_pa
 		snprintf(host_path, host_path_size, "%s", old_path);
 		return TRUE;
 	}
-	/* (a file to be made where neither place is: its game's folder made,
-	so that the folder in it can be) */
-	if (!new_there)
-	{
-		char game[GAME_ASSETS_NAME_LENGTH + 1], folder[GAME_ASSETS_NAME_LENGTH + 1];
-
-		if (game_assets_place(cursor, length, game, folder) && !child_path(root, game, game_path, sizeof(game_path)) &&
-			directory_exists(root))
-		{
-			posix_make_directory(game_path);
-		}
-	}
+	/* (where neither place is: the new one, but nothing made for it. A
+	lookup never makes a folder; CreateDirectoryA makes the game's folder
+	when it is asked for a folder in it) */
 	snprintf(host_path, host_path_size, "%s", new_path);
 	return TRUE;
+}
+
+/* the game's folder (root/assets_halo) of a host path in it (path: root's
+folder of an old name in its new place, or anything in that), made when it
+isn't there, for a folder asked for in it (CreateDirectoryA, a move of the
+older map folders). TRUE when it was made here */
+static BOOL assets_make_game_folder(const char *root, const char *path)
+{
+	int index;
+	size_t root_length = strlen(root);
+
+	if (strncmp(path, root, root_length) || path[root_length] != '/')
+		return FALSE;
+	for (index = 0; index < GAME_ASSETS_GAME_COUNT; index++)
+	{
+		const char *game = game_assets_games[index];
+		size_t length = strlen(game);
+		char game_path[1100];
+
+		if (strncasecmp(path + root_length + 1, game, length) || path[root_length + 1 + length] != '/')
+			continue;
+		if (child_path(root, game, game_path, sizeof(game_path)) || !directory_exists(root))
+			return FALSE;
+		return posix_make_directory(game_path) == 0;
+	}
+	return FALSE;
 }
 #endif
 
@@ -833,16 +850,31 @@ static BOOL assets_move_relative_link(const char *from, const char *to)
 	return posix_move_relative_link_down(from, to) != 0;
 }
 
+/* the first thing in root that says OpenCE uses it too (custom_maps,
+game_assets.h), its name on disk into marker (size bytes); FALSE for none */
+static BOOL assets_opence_marker(const char *root, char *marker, unsigned long size)
+{
+	int index;
+
+	for (index = 0; index < GAME_ASSETS_OPENCE_MARKER_COUNT; index++)
+	{
+		if (posix_find_entry_case_insensitive(root, game_assets_opence_markers[index], marker, size))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the data root's folders of the old names (maps, maps_ce, maps_<pack>,
-maps_stubbs) moved into each game's folder (game_assets.h), once: each
+maps_stubbs, bink) moved into each game's folder (game_assets.h), once: each
 renamed whole (or, a link, the link itself), never copied; into a folder
-there already only when none of its files is there too. What moved and what
-was left is logged and kept in data/assets_moved.txt, whose being there says
-it is done (it is safe to run again: what was left is still read where it
-is) */
+there already only when none of its files is there too. A data root OpenCE
+uses too keeps the folders OpenCE reads (maps, bink) where they are, read
+there. What moved and what was left is logged and kept in
+data/assets_moved.txt, whose being there says it is done (it is safe to run
+again: what was left is still read where it is) */
 static void assets_move(const char *root)
 {
-	char data[1100], record[1200], names[64][GAME_ASSETS_NAME_LENGTH + 1], moves[4096] = "";
+	char data[1100], record[1200], names[64][GAME_ASSETS_NAME_LENGTH + 1], moves[4096] = "", opence[256] = "";
 	int count = 0, index;
 	void *directory;
 	struct posix_file_information information;
@@ -870,6 +902,13 @@ static void assets_move(const char *root)
 	/* (only a data root: one with the Xbox's maps, in either place) */
 	if (!has_maps(root))
 		return;
+	/* (OpenCE's too: its maps and the movies stay where it reads them, and
+	nothing of its own is touched; ours move) */
+	if (assets_opence_marker(root, opence, sizeof(opence)))
+	{
+		assets_moved_line(moves, sizeof(moves), "OpenCE uses this folder too (it has %s): maps and bink stay where "
+			"they are and still play; only Chupathingy's own folders move", opence);
+	}
 	directory = posix_directory_open(root);
 	if (!directory)
 		return;
@@ -888,19 +927,26 @@ static void assets_move(const char *root)
 		char from[1100], to[1100], game_path[1100], game[GAME_ASSETS_NAME_LENGTH + 1],
 			folder[GAME_ASSETS_NAME_LENGTH + 1], to_shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
 		const char *name = names[index];
-		BOOL link;
+		BOOL link, made = FALSE;
 
+		if (opence[0] && game_assets_opence_reads(name, strlen(name)))
+			continue;
 		game_assets_place(name, strlen(name), game, folder);
 		snprintf(from, sizeof(from), "%s/%s", root, name);
 		snprintf(to_shown, sizeof(to_shown), "%s/%s", game, folder);
 		link = is_link(from);
 		if (!link && (posix_stat(from, &information) != 0 || !(information.flags & _posix_file_is_directory)))
 			continue;
-		if (!child_path(root, game, game_path, sizeof(game_path)) && posix_make_directory(game_path) != 0)
+		/* (the game's folder made only for a folder that moves into it) */
+		if (!child_path(root, game, game_path, sizeof(game_path)))
 		{
-			assets_moved_line(moves, sizeof(moves), "could not make %s; %s stays where it is, and still plays", game,
-				name);
-			continue;
+			if (posix_make_directory(game_path) != 0)
+			{
+				assets_moved_line(moves, sizeof(moves), "could not make %s; %s stays where it is, and still plays",
+					game, name);
+				continue;
+			}
+			made = TRUE;
 		}
 		if (is_link(game_path))
 		{
@@ -916,10 +962,17 @@ static void assets_move(const char *root)
 				continue;
 			}
 			if (posix_rename_directory(from, to) == 0)
+			{
 				assets_moved_line(moves, sizeof(moves), "moved %s%s to %s", name, link ? " (a link)" : "", to_shown);
+			}
 			else
+			{
 				assets_moved_line(moves, sizeof(moves), "could not move %s to %s (%s); it stays where it is, and "
 					"still plays", name, to_shown, strerror(errno));
+				/* (the game's folder made for it taken away again, being empty) */
+				if (made)
+					rmdir(game_path);
+			}
 			continue;
 		}
 		if (link)
@@ -1261,8 +1314,16 @@ int platform_old_map_folders_move(void)
 	{
 		char from[1024], to[1024];
 
+		BOOL made;
+
 		if (!old_map_folder_movable(index, from, to, sizeof(from)))
 			continue;
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+		/* (into its game's folder, made for it if need be: game_assets.h) */
+		made = assets_make_game_folder(platform_data_root(), to);
+#else
+		made = FALSE;
+#endif
 		if (posix_rename_directory(from, to) == 0)
 		{
 			platform_log("map folders: moved %s to %s", from, to);
@@ -1271,6 +1332,16 @@ int platform_old_map_folders_move(void)
 		else
 		{
 			platform_log("map folders: could not move %s to %s; its maps stay there and still play", from, to);
+			/* (the game's folder made for it taken away again, being empty) */
+			if (made)
+			{
+				char game[1024];
+
+				snprintf(game, sizeof(game), "%s", to);
+				if (strrchr(game, '/'))
+					*strrchr(game, '/') = '\0';
+				rmdir(game);
+			}
 		}
 	}
 	return moved;
@@ -2060,6 +2131,21 @@ BOOL WINAPI CreateDirectoryA(LPCSTR path_name, LPSECURITY_ATTRIBUTES security_at
 	platform_translate_path(path_name, path, sizeof(path));
 	if (posix_make_directory(path) != 0)
 	{
+		int error = errno;
+
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+		/* port: a folder in a game's folder (d:\maps_ce: assets_halo/ce)
+		asked for before the game's folder is there: that made first
+		(game_assets.h; a lookup never makes it) */
+		if (error == ENOENT && assets_make_game_folder(platform_data_root(), path))
+		{
+			platform_log("map folders: made the game's folder for %s", path_name);
+			if (posix_make_directory(path) == 0)
+				return TRUE;
+			error = errno;
+		}
+#endif
+		errno = error;
 		platform_set_last_error_from_errno(errno);
 		return FALSE;
 	}
