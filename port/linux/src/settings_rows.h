@@ -50,7 +50,7 @@ void settings_row_change(const struct settings_row *row, int step);
 /* a line to show under the rows while this one is chosen (why it can't be
 on here: RAY TRACING: NO RAY TRACING ON THIS GPU), or NULL */
 const char *settings_row_note(const struct settings_row *row);
-/* back to the default (the Performance row: every setting it sets) */
+/* back to the default (the PRESET row: every setting it sets too) */
 void settings_row_reset(const struct settings_row *row);
 
 /* any setting by its key, as the setup screen's ALL lists them: its value
