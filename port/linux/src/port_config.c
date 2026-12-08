@@ -6882,6 +6882,46 @@ void config_new_defaults_answer(int use_new)
 	}
 }
 
+int config_new_default_follow(const char *name)
+{
+	long index;
+	size_t size = 0;
+	char path[1024], value[64];
+	char *text, *refreshed;
+
+	/* (the file read first) */
+	config_value("game.defaults_answered", _config_integer);
+	index = config_setting_index(name);
+	pthread_mutex_lock(&config_lock);
+	if (index < 0 || config_pending[index] != 1)
+	{
+		pthread_mutex_unlock(&config_lock);
+		return 0;
+	}
+	config_pending[index] = 0;
+	pthread_mutex_unlock(&config_lock);
+	/* (its line commented out at the new default, so that the next start
+	finds nothing to ask about either) */
+	config_path(path, sizeof(path));
+	text = config_read_file(path, &size);
+	if (text)
+	{
+		refreshed = config_refresh_commented(text, &config_settings[index]);
+		if (refreshed && !config_write_file(path, refreshed))
+			platform_log("settings: cannot write %s", path);
+		free(refreshed);
+		free(text);
+	}
+	pthread_mutex_lock(&config_lock);
+	config_unquote(config_settings[index].default_value, value, sizeof(value));
+	config_set_from_text(&config_values[index], config_settings[index].type, value);
+	config_change_count++;
+	pthread_mutex_unlock(&config_lock);
+	platform_log("settings: %s follows this version's default (%s) without asking", name,
+		config_settings[index].default_value);
+	return 1;
+}
+
 int config_write_boolean(const char *name, int value)
 {
 	long index = config_setting_index(name);

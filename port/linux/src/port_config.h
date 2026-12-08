@@ -64,6 +64,11 @@ version wrote beside the commented one is taken out), 0 to keep the old
 values, written into config.toml so that they stay. Either way
 game.defaults_answered is written, so the question does not come again */
 void config_new_defaults_answer(int use_new);
+/* a setting the question would list that follows the default (commented
+out, or not there) made to follow the new default without asking, when
+nothing changes for the player: its commented line written at the new
+default. 1 if it was pending */
+int config_new_default_follow(const char *name);
 /* whether display.menus names Gearbox's retired menus ("gearbox" or "pc"),
 which are the Xbox's now, the player not yet told */
 int config_menus_retired_pending(void);

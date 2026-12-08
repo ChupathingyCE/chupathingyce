@@ -330,8 +330,34 @@ config.toml; "Use the new settings" lets them follow the new defaults. A
 new config.toml has the new defaults, and the dedicated server keeps its
 own, so neither is asked. A run that cannot ask keeps the old values and
 says so in the log. Android asks too, in the same box */
+#ifdef HALO_BGFX_DEFAULT
+/* a file from before 0.9.3 whose renderer follows the default (commented
+out at OpenGL) is asked about bgfx, unless bgfx has drawn with it already:
+a bgfx tester build (HALO_BGFX_TESTER), whose default bgfx was, leaves its
+shader cache (d3d8_bgfx.inl's bg_cache_start, cache/bgfx). That player has
+been on bgfx all along, so nothing changes and nothing is asked: the file
+follows bgfx. "Keep mine" writing OpenGL there would change their renderer */
+static void new_defaults_renderer_unchanged(void)
+{
+	char path[1100];
+	SDL_PathInfo info;
+
+	if (snprintf(path, sizeof(path), "%s/bgfx", platform_folder(_port_folder_cache)) >= (int)sizeof(path))
+		return;
+	if (SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY &&
+		config_new_default_follow("display.renderer"))
+	{
+		platform_log("settings: bgfx has drawn here before (its shader cache), so the new renderer default is "
+			"not asked about");
+	}
+}
+#endif
+
 static void new_defaults_offer(BOOL quiet)
 {
+#ifdef HALO_BGFX_DEFAULT
+	new_defaults_renderer_unchanged();
+#endif
 	static const SDL_MessageBoxButtonData buttons[] = {
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Use the new settings" },
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Keep mine" },
