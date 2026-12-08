@@ -1360,3 +1360,110 @@ int social_presence_fields(char *fields, int size, const char *invite)
 	}
 	return length;
 }
+
+/* ---------- matchmaking */
+
+const struct social_match_playlist *social_match_playlist(const struct social_match *match, const char *id)
+{
+	int index;
+
+	for (index = 0; match && id && id[0] && index < match->playlist_count; index++)
+	{
+		if (!strcmp(match->playlists[index].id, id))
+			return &match->playlists[index];
+	}
+	return NULL;
+}
+
+/* a playlist's ID as the site makes them: letters, digits, _ and - */
+static int match_word(const char *text, size_t most)
+{
+	size_t length = text ? strlen(text) : 0;
+	size_t index;
+
+	if (!length || length > most)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		char c = text[index];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+			return 0;
+	}
+	return 1;
+}
+
+int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
+	const char *platform)
+{
+	char extra[96], who[64];
+	int length;
+
+	if (size <= 0 || !action || !plain_text(platform))
+		return -1;
+	fields[0] = 0;
+	extra[0] = 0;
+	if (!strcmp(action, "search"))
+	{
+		if (!match_word(value, SOCIAL_MATCH_ID_SIZE - 1))
+			return -1;
+		snprintf(extra, sizeof(extra), ", \"playlist\": \"%s\"", value);
+	}
+	else if (!strcmp(action, "joined") || !strcmp(action, "failed"))
+	{
+		if (!hex_of_length(value, 32))
+			return -1;
+		snprintf(extra, sizeof(extra), ", \"match\": \"%s\"", value);
+	}
+	else if (strcmp(action, "") && strcmp(action, "cancel"))
+		return -1;
+	if (players < 1 || players > 4)
+		players = 1;
+	who[0] = 0;
+	if (name && name[0])
+	{
+		char cleaned[48];
+		int out = 0;
+
+		/* (a quote or a backslash left out, as the party's) */
+		for (; *name && out < (int)sizeof(cleaned) - 1; name++)
+		{
+			if ((unsigned char)*name >= 0x20 && *name != '"' && *name != '\\')
+				cleaned[out++] = *name;
+		}
+		cleaned[out] = 0;
+		snprintf(who, sizeof(who), ", \"name\": \"%s\"", cleaned);
+	}
+	length = snprintf(fields, (size_t)size, "\"action\": \"%s\"%s, \"players\": %d%s, \"platform\": \"%s\"", action,
+		extra, players, who, platform ? platform : "");
+	return length < 0 || length >= size ? -1 : length;
+}
+
+int social_match_ticket_bytes(const char *hex, unsigned char *bytes)
+{
+	int index;
+
+	if (!hex || strlen(hex) != 2 * SOCIAL_MATCH_TICKET_BYTES)
+		return 0;
+	for (index = 0; index < 2 * SOCIAL_MATCH_TICKET_BYTES; index++)
+	{
+		char c = hex[index];
+		int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 :
+			c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+
+		if (digit < 0)
+			return 0;
+		if (index & 1)
+			bytes[index / 2] = (unsigned char)(bytes[index / 2] | digit);
+		else
+			bytes[index / 2] = (unsigned char)(digit << 4);
+	}
+	return 1;
+}
+
+void social_match_time(int seconds, char *text, int size)
+{
+	if (seconds < 0)
+		seconds = 0;
+	snprintf(text, (size_t)size, "%d:%02d", seconds / 60, seconds % 60);
+}
