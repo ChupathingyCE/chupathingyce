@@ -107,6 +107,11 @@ enum
 	this after its last change: a tag is the client's word, and flipping it
 	must not keep the host rearranging teams */
 	DELTA_PEER_PARTY_TAG_HOLD = 30000,
+	/* a client's match ticket (MATCH_TICKET): at once, and again this often
+	while it has one; a host takes a machine's new ticket at most this often
+	(the host checks each new one's signature) */
+	DELTA_PEER_MATCH_TICKET_INTERVAL = 3000,
+	DELTA_PEER_MATCH_TICKET_HOLD = 1000,
 
 	/* moderation (milliseconds where a time): the host takes MOD_ACTION
 	from a machine at most this often (and at once); checks a machine's
@@ -747,6 +752,12 @@ struct delta_peer_host_peer
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
 	delta_u32 party_tag_time;
 	int party_tag_changes;
+	/* matchmaking: the ticket it showed (has_match_ticket 0: none), when it
+	last changed, and how many times (the game checks each new one) */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	delta_u32 match_ticket_time;
+	unsigned int match_ticket_serial;
 };
 
 /* the room for a signed legacy table going out or coming in: the console
@@ -918,6 +929,15 @@ struct delta_peer
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
 	delta_u32 party_tag_time;
 	int party_tag_sent;
+
+	/* matchmaking: the client's ticket (has_match_ticket 0: none) and when
+	it last went to the host (0: not since it changed); the host's word that
+	it is in matchmaking mode (it offers match_ticket then) */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	delta_u32 match_ticket_time;
+	int match_ticket_sent;
+	int match_host;
 
 	/* object sync: the client's (NULL: none, and what the host says of its
 	objects is dropped) */
@@ -1199,6 +1219,23 @@ void delta_peer_client_set_party_tag(struct delta_peer *peer, const unsigned cha
 /* (host) a machine's party tag into tag: 1, or 0 for none (no session,
 not agreed, in no party) */
 int delta_peer_machine_party_tag(const struct delta_peer *peer, int machine_index, unsigned char *tag);
+
+/* ---------- match tickets (docs/delta/peer.md, Match tickets)
+
+A client the network matched into a host's game shows the host its ticket
+(MATCH_TICKET, both agreed to match_ticket), at once and every
+DELTA_PEER_MATCH_TICKET_INTERVAL; the host keeps each machine's last, and
+offers match_ticket only while it is in matchmaking mode. Checking the
+ticket is the game's (server/src/server_matchmaking.c). */
+
+/* (client) its ticket (NULL: none) */
+void delta_peer_client_set_match_ticket(struct delta_peer *peer, const unsigned char *ticket);
+/* (host) whether it is in matchmaking mode (it offers match_ticket) */
+void delta_peer_set_match_host(struct delta_peer *peer, int on);
+/* (host) a machine's ticket into ticket (DELTA_WIRE_MATCH_TICKET_SIZE) and
+its serial (raised each time it changes): 1, or 0 for none */
+int delta_peer_machine_match_ticket(const struct delta_peer *peer, int machine_index, unsigned char *ticket,
+	unsigned int *serial);
 
 /* ---------- reports (docs/delta/peer.md, Reports)
 
@@ -1491,6 +1528,12 @@ void delta_peer_game_set_team_host(const struct delta_peer_team_host *host);
 and, on the host, a machine's (delta_peer_machine_party_tag) */
 void delta_peer_game_set_party_tag(const unsigned char *tag);
 int delta_peer_game_machine_party_tag(int machine_index, unsigned char *tag);
+/* match tickets: this machine's ticket for the game it joins (the
+matchmaking client's; NULL: none), and, on the host, matchmaking mode on or
+off and a machine's ticket (delta_peer_machine_match_ticket) */
+void delta_peer_game_set_match_ticket(const unsigned char *ticket);
+void delta_peer_game_set_match_host(int on);
+int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticket, unsigned int *serial);
 int delta_peer_game_team_ready(void);
 unsigned int delta_peer_game_team_request(int player, int team);
 unsigned int delta_peer_game_team_result(struct delta_wire_team_result *result);
