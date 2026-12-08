@@ -1104,6 +1104,8 @@ static const struct
 	  "Draw a frame for every display refresh." },
 	{ "display.anti_aliasing",
 	  "Smooth jagged edges." },
+	{ "display.preset",
+	  "Xbox looks like the original game. Performance draws less for a higher frame rate." },
 	{ "display.look",
 	  "Xbox draws the game as the original did. A setting you changed keeps your value." },
 	{ "display.field_of_view",
@@ -1274,12 +1276,25 @@ const char *settings_row_help(const struct settings_row *row)
 	return NULL;
 }
 
+/* a preset's choices (PRESET's: Xbox, Chupathingy, Performance), then
+CUSTOM, which keeps the settings as they are */
+static int preset_choice_count(const struct settings_row *row)
+{
+	int count = 0;
+
+	while (row->choices && row->choices[count])
+		count++;
+	return count;
+}
+
 int settings_row_choice_count(const struct settings_row *row)
 {
 	static struct values values;
 
-	/* (the preset, Steam's link and a folder act at once: no list) */
-	if (row->kind == _kind_preset || row->kind == _kind_steam_link || row->kind == _kind_folder)
+	if (row->kind == _kind_preset)
+		return row->choices ? preset_choice_count(row) + 1 : 0;
+	/* (Steam's link and a folder open something: no list) */
+	if (row->kind == _kind_steam_link || row->kind == _kind_folder)
 		return 0;
 	values_of(row, &values);
 	return values.count;
@@ -1290,6 +1305,17 @@ void settings_row_choice(const struct settings_row *row, int index, char *value,
 {
 	static struct values values;
 
+	if (row->kind == _kind_preset)
+	{
+		const char *word = index >= 0 && index < preset_choice_count(row) ? row->choices[index] :
+			index == preset_choice_count(row) ? "custom" : "";
+
+		if (value)
+			snprintf(value, (size_t)value_size, "%s", word);
+		if (name)
+			shown(word, name, name_size);
+		return;
+	}
 	values_of(row, &values);
 	if (index < 0 || index >= values.count)
 	{
@@ -1314,6 +1340,15 @@ static int choice_of(const struct settings_row *row, const char *stored)
 	int index;
 
 	snprintf(value, sizeof(value), "%s", stored);
+	if (row->kind == _kind_preset)
+	{
+		for (index = 0; index < preset_choice_count(row); index++)
+		{
+			if (same(row->choices[index], value))
+				return index;
+		}
+		return same(value, "custom") ? preset_choice_count(row) : -1;
+	}
 	if (!strcmp(row->key, "display.menus") && (same(value, "gearbox") || same(value, "pc")))
 		snprintf(value, sizeof(value), "xbox");
 #ifdef HALO_PORT_MODERN_LIGHTING
@@ -1344,6 +1379,22 @@ int settings_row_choice_now(const struct settings_row *row)
 {
 	char value[VALUE_SIZE];
 
+	/* (a preset: the one its row shows, CUSTOM once a setting it sets is
+	the player's own) */
+	if (row->kind == _kind_preset)
+	{
+		char name[VALUE_SIZE];
+		int index;
+
+		settings_row_value(row, value, sizeof(value));
+		for (index = 0; index <= preset_choice_count(row); index++)
+		{
+			settings_row_choice(row, index, NULL, 0, name, sizeof(name));
+			if (same(name, value))
+				return index;
+		}
+		return -1;
+	}
 	current(row->key, value, sizeof(value));
 	return choice_of(row, value);
 }
@@ -1363,6 +1414,18 @@ int settings_row_choose(const struct settings_row *row, int index)
 
 	if (index < 0 || index >= settings_row_choice_count(row) || index == settings_row_choice_now(row))
 		return 0;
+	/* (a preset chosen as its row steps to it, which sets its settings
+	again; CUSTOM keeps them) */
+	if (row->kind == _kind_preset)
+	{
+		int steps;
+
+		if (index == preset_choice_count(row))
+			return 0;
+		for (steps = 0; steps <= preset_choice_count(row) && settings_row_choice_now(row) != index; steps++)
+			settings_row_change(row, 1);
+		return settings_row_choice_now(row) == index;
+	}
 	settings_row_choice(row, index, value, sizeof(value), NULL, 0);
 	return config_write(row->key, value);
 }

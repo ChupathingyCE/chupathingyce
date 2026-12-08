@@ -161,10 +161,12 @@ struct screen
 	struct screen_page const *pages;
 };
 
+/* (a key with no row in this build shows nothing: display.lighting until
+its LIGHTING row is in) */
 static char const *const video_main[] =
 {
 	"display.mode", "display.resolution", "display.window_size", "display.resolution_limit", "display.vsync",
-	"display.vrr", "display.max_fps", "display.anti_aliasing", "display.look", "display.preset", "display.lighting",
+	"display.vrr", "display.max_fps", "display.anti_aliasing", "display.preset", "display.lighting",
 	">view", ">advanced", ">interface", ">hdr", ">lighting", NULL
 };
 static char const *const video_view[] =
@@ -269,7 +271,7 @@ tools/port_settings.py) */
 static struct screen const screens[NUMBER_OF_SCREENS] =
 {
 	{ "VIDEO SETUP", "pc\\chupathingy\\settings\\video_settings_screen", "settings/video",
-		75.0f, 24.0f, 23.0f, 18.5f, 368.0f,
+		75.0f, 24.0f, 23.0f, 19.5f, 368.0f,
 		(short)NUMBEROF(video_pages), video_pages },
 	{ "AUDIO SETUP", "pc\\chupathingy\\settings\\audio_settings_screen", "settings/audio",
 		75.0f, 30.0f, 25.0f, 21.0f, 376.0f,
@@ -614,7 +616,14 @@ static void write_all(
 
 		if (staged->chosen == staged->loaded || staged->chosen < 0)
 			continue;
-		if (staged->row)
+		/* (a default chosen: the setting back to following the default, as
+config.toml has it with nothing chosen) */
+		if (staged->row && staged->chosen == settings_row_choice_default(staged->row))
+		{
+			settings_row_reset(staged->row);
+			platform_log("menus: %s back to its default", settings_row_key(staged->row));
+		}
+		else if (staged->row)
 		{
 			char value[96];
 
@@ -739,7 +748,7 @@ static void step(
 			ui_play_audio_feedback_sound(SOUND_ERROR);
 			return;
 		}
-		/* (a row that acts at once: the preset, as the Guide's) */
+		/* (a row that opens something: none on these pages yet) */
 		if (!settings_row_choice_count(line.row))
 		{
 			settings_row_change(line.row, direction);
@@ -840,9 +849,18 @@ static void press(
 	switch (button)
 	{
 	case _gamepad_analog_button_a:
-	case _gamepad_analog_button_x:
 	case _gamepad_binary_button_start:
 		page_accept();
+		break;
+	/* (X, and a click on the ACCEPT prompt: the values written and the
+	screen closed, whichever row is chosen) */
+	case _gamepad_analog_button_x:
+		if (system_milliseconds() - menu_screens.opened_time >= OPEN_SETTLE)
+		{
+			write_all();
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+			close_screen();
+		}
 		break;
 	case _gamepad_analog_button_b:
 	case _gamepad_binary_button_back:
@@ -1399,7 +1417,7 @@ void menu_screens_render(
 	prompt(UI_BUTTON_Y, _gamepad_analog_button_y, "DEFAULTS", 20.0f);
 	x = 330.0f;
 	x += prompt(UI_BUTTON_B, _gamepad_analog_button_b, menu_screens.page ? "BACK" : "CANCEL", x) + 22.0f;
-	prompt(UI_BUTTON_A, _gamepad_analog_button_a, "ACCEPT", MAX(x, 473.0f));
+	prompt(UI_BUTTON_A, _gamepad_analog_button_x, "ACCEPT", MAX(x, 473.0f));
 }
 
 #endif
