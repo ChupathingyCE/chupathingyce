@@ -136,6 +136,10 @@ Optional and outbound: the server dials the site; no port is opened.
      "accounts", "device", "handles", "reason", "time", "until",
      "source"}` (`source`: the name of the server that banned).
 
+8. Matchmaking (a proposal, off unless both sides turn it on: see
+   [Matchmaking](#matchmaking)): `status.match` and the answer's `match`,
+   `match_cancel` and `match_done`.
+
 HTTPS requests in the server go one at a time across its threads (Mbed TLS
 is built without locks), so polls are short; long polling waits for a build
 of Mbed TLS with its threading on.
@@ -167,3 +171,39 @@ and device, never by address or hardware ID.
 - **Bans from the site.** `sv_ban_account <account> [duration] [reason]`
   bans a Delta account that isn't in the game (a bans.txt line with only
   `account=`), so a moderator can act on a report after the player left.
+
+## Matchmaking
+
+A proposal: the site runs it only with `--matchmaking`, a server only with
+`HALO_DEDICATED_MATCHMAKING` (the playlists it plays, `team_slayer,ffa`).
+Such a server is a pool server: on no list, it plays only the site's
+matches. Everything is additive: an older site never sends a match, and an
+older server never shows `status.match`, so it never gets one.
+
+- **The server's status** adds `"match": {"state", "playlists", "id"?,
+  "invite"?, "arrived"?, "refused"?, "result"?}`. `state` is `idle` (free),
+  `reserved` (took the match, setting up), `waiting` (its fresh invite made,
+  players joining), `playing` or `done`. `invite` is the private invite the
+  server made for this match (never listed). `arrived` is the accounts whose
+  machines showed a good ticket. `refused` is `{"id", "reason"}` for a match
+  it could not take (a map it doesn't have, a playlist it doesn't play).
+- **The site's answer** adds `"match": {"id", "playlist", "map",
+  "game_type", "teams", "min_players", "expires", "ticket_key", "players":
+  [{"account", "slot", "team", "players"}]}` to an idle server, again each
+  poll until the status shows that `id`. `match_cancel` (an `id`) calls off a
+  match that hasn't started. `match_done` (an `id`) says the site has the
+  result, and the server goes idle.
+- **Tickets.** The site signs a ticket (CMTK) for each matched machine with
+  its ticket key and hands it to that machine with the invite. The server
+  lets in only machines with a good one ([peer.md](peer.md#match-tickets)),
+  within 20 seconds of joining, and puts their players on the ticket's team.
+- **Starting.** Once every reserved machine is in, or after 45 seconds with
+  at least `min_players`. Fewer, and the match ends unplayed: its `result`
+  says `"completed": false, "reason": "no_players"`, and the site puts its
+  players back in the queue.
+- **The result**: `{"id", "completed", "reason"?, "seconds", "team_scores"
+  (or null), "players": [{"account", "slot", "team", "score", "kills",
+  "deaths", "quit"}, or for one who never came {"account", "slot", "team",
+  "arrived": false}]}`. It stays in the status until `match_done`.
+- **No addresses**: the site learns accounts and an invite, never where a
+  player or the server is.

@@ -2356,6 +2356,94 @@ static void test_link_extras(int rounds)
 		CONTROL_PERMISSION_BAN);
 }
 
+/* matchmaking: the site's reservation in a poll, and its tickets */
+static void test_link_match(int rounds)
+{
+	static const char answer[] = "{\"commands\": [], \"match\": {\"id\": \"00112233445566778899aabbccddeeff\", "
+		"\"playlist\": \"team_slayer\", \"map\": \"bloodgulch\", \"game_type\": \"team_slayer\", \"teams\": true, "
+		"\"min_players\": 4, \"expires\": 1791168674, \"ticket_key\": "
+		"\"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\", \"players\": ["
+		"{\"account\": \"0123456789abcdef0123456789abcdef\", \"slot\": 0, \"team\": 0, \"players\": 2}, "
+		"{\"account\": \"fedcba9876543210fedcba9876543210\", \"slot\": 1, \"team\": 1}]}, "
+		"\"match_done\": \"ffeeddccbbaa99887766554433221100\"}";
+	/* (RFC 8032's first test key: its seed, whose public key the answer names) */
+	static const uint8_t seed[32] = {
+		0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c, 0xc4,
+		0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60 };
+	static const uint8_t server[8] = { 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef };
+	static struct control_link_poll poll;
+	struct control_link_ticket ticket, read;
+	uint8_t bytes[CONTROL_LINK_TICKET_BYTES];
+	char text[1400];
+	int index;
+
+	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.has_match && !poll.match_refused);
+	CHECK(!strcmp(poll.match.id, "00112233445566778899aabbccddeeff") && !strcmp(poll.match.map, "bloodgulch") &&
+		poll.match.teams && poll.match.minimum_players == 4 && poll.match.player_count == 2 &&
+		poll.match.players[0].players == 2 && poll.match.players[0].team == 0 && poll.match.players[1].players == 1 &&
+		poll.match.players[1].slot == 1 && poll.match.expires == 1791168674);
+	CHECK(!strcmp(poll.match_done, "ffeeddccbbaa99887766554433221100") && !poll.match_cancel[0]);
+	/* (a reservation that is not right is left out; the rest of the answer stands) */
+	snprintf(text, sizeof(text), "{\"commands\": [], \"match\": {\"id\": \"x\"}, \"match_cancel\": "
+		"\"00112233445566778899aabbccddeeff\"}");
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_match && poll.match_refused &&
+		!strcmp(poll.match_cancel, "00112233445566778899aabbccddeeff"));
+	snprintf(text, sizeof(text), "%s", answer);
+	memcpy(strstr(text, "\"slot\": 1"), "\"slot\": 0", 9);
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_match);
+	CHECK(control_link_parse_poll("{\"commands\": []}", 16, &poll) && !poll.has_match && !poll.match_refused);
+	/* tickets */
+	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.has_match);
+	memset(&ticket, 0, sizeof(ticket));
+	ticket.players = 2;
+	ticket.team = 0;
+	ticket.slot = 0;
+	ticket.issued = 1791168000;
+	ticket.expires = 1791168120;
+	memcpy(ticket.match, "\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee\xff", 16);
+	memcpy(ticket.server, server, 8);
+	memcpy(ticket.account, "\x01\x23\x45\x67\x89\xab\xcd\xef\x01\x23\x45\x67\x89\xab\xcd\xef", 16);
+	control_link_sign_ticket(&ticket, seed, bytes);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_GOOD && read.slot == 0 && read.players == 2 && read.team == 0);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdee", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_OTHER_SERVER);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168120, &read) ==
+		CONTROL_LINK_TICKET_EXPIRED);
+	bytes[100] ^= 1;
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_NOT_SIGNED);
+	/* (another slot's account, and more players than reserved) */
+	ticket.slot = 1;
+	control_link_sign_ticket(&ticket, seed, bytes);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_NOT_RESERVED);
+	ticket.slot = 0;
+	ticket.players = 3;
+	control_link_sign_ticket(&ticket, seed, bytes);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_NOT_RESERVED);
+	ticket.players = 1;
+	ticket.match[0] ^= 1;
+	control_link_sign_ticket(&ticket, seed, bytes);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_OTHER_MATCH);
+	memcpy(bytes, "CMTX", 4);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_MALFORMED);
+	for (index = 0; index < rounds; index++)
+	{
+		int at;
+
+		for (at = 0; at < CONTROL_LINK_TICKET_BYTES; at++)
+			bytes[at] = (uint8_t)random_next();
+		if (index & 1)
+			memcpy(bytes, "CMTK\x01", 5);
+		CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) !=
+			CONTROL_LINK_TICKET_GOOD);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	int rounds = argc > 1 ? atoi(argv[1]) : 5000;
@@ -2380,6 +2468,7 @@ int main(int argc, char **argv)
 	test_link(rounds);
 	test_roles_cache(rounds);
 	test_link_extras(rounds);
+	test_link_match(rounds / 10 + 1);
 	test_names();
 	test_name_rules();
 	printf("%d checks, %d failures\n", checks, failures);

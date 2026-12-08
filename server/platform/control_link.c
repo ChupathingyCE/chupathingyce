@@ -187,6 +187,15 @@ static struct
 	char badge_tier[16];
 	char badge_label[32];
 	unsigned int badge_expires;
+	/* matchmaking: the site's latest reservation, cancel and acknowledged
+	result, for the main thread (server_link_take_match); and the match the
+	game took, whose tickets server_link_check_ticket checks */
+	int match_news;
+	struct control_link_match match_heard;
+	char match_cancel[CONTROL_LINK_MATCH_ID_SIZE];
+	char match_done[CONTROL_LINK_MATCH_ID_SIZE];
+	int has_match_taken;
+	struct control_link_match match_taken;
 } link_state;
 
 /* ---------- private code */
@@ -853,6 +862,25 @@ static int run_poll(void)
 		if (link_state.heard - link_state.roles_written >= ROLES_CACHE_SECONDS)
 			write_roles_cache();
 	}
+	/* (matchmaking sites) a reservation, a cancel, a result taken: for the
+	main thread */
+	if (poll.has_match)
+	{
+		link_state.match_heard = poll.match;
+		link_state.match_news |= SERVER_LINK_MATCH_NEW;
+	}
+	else if (poll.match_refused)
+		platform_log("Delta Control: the site's match was not one the server takes (%s): left out", poll.match_refused);
+	if (poll.match_cancel[0])
+	{
+		snprintf(link_state.match_cancel, sizeof(link_state.match_cancel), "%s", poll.match_cancel);
+		link_state.match_news |= SERVER_LINK_MATCH_CANCEL;
+	}
+	if (poll.match_done[0])
+	{
+		snprintf(link_state.match_done, sizeof(link_state.match_done), "%s", poll.match_done);
+		link_state.match_news |= SERVER_LINK_MATCH_DONE;
+	}
 	/* (newer sites) the reports it took, what it has of the shared bans, the
 	lists this server takes */
 	if (poll.reports_taken_count)
@@ -1261,6 +1289,79 @@ void server_link_set_status(const char *json)
 	if (link_state.state == LINK_LINKED && strlen(json) < sizeof(link_state.status))
 		snprintf(link_state.status, sizeof(link_state.status), "%s", json);
 	pthread_mutex_unlock(&link_mutex);
+}
+
+/* ---------- matchmaking (server_link.h) */
+
+int server_link_take_match(struct server_link_match *match, char *cancel, char *done)
+{
+	int news;
+	int index;
+
+	pthread_mutex_lock(&link_mutex);
+	news = link_state.match_news;
+	link_state.match_news = 0;
+	if (news & SERVER_LINK_MATCH_NEW)
+	{
+		const struct control_link_match *heard = &link_state.match_heard;
+
+		memset(match, 0, sizeof(*match));
+		snprintf(match->id, sizeof(match->id), "%s", heard->id);
+		snprintf(match->playlist, sizeof(match->playlist), "%s", heard->playlist);
+		snprintf(match->map, sizeof(match->map), "%s", heard->map);
+		snprintf(match->game_type, sizeof(match->game_type), "%s", heard->game_type);
+		match->teams = heard->teams;
+		match->minimum_players = heard->minimum_players;
+		match->expires = heard->expires > 0xFFFFFFFFu ? 0xFFFFFFFFu : (unsigned int)heard->expires;
+		match->player_count = heard->player_count;
+		for (index = 0; index < heard->player_count && index < SERVER_LINK_MATCH_PLAYERS; index++)
+		{
+			memcpy(match->players[index].account, heard->players[index].account, 16);
+			match->players[index].slot = heard->players[index].slot;
+			match->players[index].team = heard->players[index].team;
+			match->players[index].players = heard->players[index].players;
+		}
+	}
+	snprintf(cancel, SERVER_LINK_MATCH_ID_SIZE, "%s", news & SERVER_LINK_MATCH_CANCEL ? link_state.match_cancel : "");
+	snprintf(done, SERVER_LINK_MATCH_ID_SIZE, "%s", news & SERVER_LINK_MATCH_DONE ? link_state.match_done : "");
+	pthread_mutex_unlock(&link_mutex);
+	return news;
+}
+
+void server_link_use_match(const char *id)
+{
+	pthread_mutex_lock(&link_mutex);
+	link_state.has_match_taken = id && id[0] && !strcmp(id, link_state.match_heard.id);
+	if (link_state.has_match_taken)
+		link_state.match_taken = link_state.match_heard;
+	else
+		memset(&link_state.match_taken, 0, sizeof(link_state.match_taken));
+	pthread_mutex_unlock(&link_mutex);
+}
+
+int server_link_check_ticket(const unsigned char *ticket, unsigned int now, unsigned char *account, int *slot,
+	int *team, int *players, const char **why)
+{
+	struct control_link_ticket read;
+	int check;
+
+	pthread_mutex_lock(&link_mutex);
+	if (!link_state.has_match_taken || link_state.state != LINK_LINKED)
+	{
+		pthread_mutex_unlock(&link_mutex);
+		*why = "no match here";
+		return -1;
+	}
+	check = control_link_check_ticket(ticket, &link_state.match_taken, link_state.server_id, now, &read);
+	pthread_mutex_unlock(&link_mutex);
+	*why = control_link_ticket_check_name(check);
+	if (check != CONTROL_LINK_TICKET_GOOD)
+		return check;
+	memcpy(account, read.account, 16);
+	*slot = read.slot;
+	*team = read.team;
+	*players = read.players;
+	return 0;
 }
 
 /* ---------- the badge (docs/server-badges.md) */
