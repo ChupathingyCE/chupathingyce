@@ -289,6 +289,12 @@ HALO_CONSOLE_MISSING_MAPS_SCREEN
 	(source/interface/missing_maps_screen.c), with the folder it looked in
 	and the maps it needs, until the player quits to the system's menu.
 	The menus' error screen is in ui.map itself. Every console
+HALO_CONSOLE_MAP_FOLDERS
+	the console's own layout of the data folder: maps, maps_ce, maps_<pack>
+	and the rest each in the data root, as the game's paths name them,
+	never the desktops' assets_<game> folders (port/linux/game/
+	game_assets.h), and no move into them at the first start
+	(xbox_files.c). Every console
 HALO_CONSOLE_APP_CERTIFICATES
 	a console whose own certificate authorities are too old for today's
 	servers: the app's bundle, which its launch script names in
@@ -734,6 +740,13 @@ the larger one */
 #if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
 	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_XBOX_TAG_CACHE)
 #define HALO_CONSOLE_XBOX_TAG_CACHE 1
+#endif
+
+/* the data folder's own layout (game_assets.h): every console; the desktops,
+Android and the dedicated server keep their files in assets_<game> */
+#if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_MAP_FOLDERS)
+#define HALO_CONSOLE_MAP_FOLDERS 1
 #endif
 
 /* the plain missing maps screen (missing_maps_screen.c): every console; the

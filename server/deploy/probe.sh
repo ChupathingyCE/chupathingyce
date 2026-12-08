@@ -24,6 +24,6 @@ flock -w 60 9
 exec timeout 40 docker run --rm --network bridge --memory 512m --cpus 1 --pids-limit 128 \
 	--user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
 	--tmpfs /data:size=256m,mode=1777 \
-	-v /opt/halo-dedicated/data/maps/ui.map:/data/maps/ui.map:ro \
+	-v /opt/halo-dedicated/data/assets_halo/maps/ui.map:/data/assets_halo/maps/ui.map:ro \
 	-e HALO_PROBE="$invite" \
 	halo-probe 2>/dev/null | grep '^probe: '

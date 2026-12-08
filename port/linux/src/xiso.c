@@ -40,10 +40,10 @@ than 2 GB, so every offset is 64-bit.
 The maps folder is "maps", or on a European disc with one per language
 ("maps_en", "maps_fr", ...) the one for the system's language, else
 English's, else the first. Every file in it, and in any folders inside it,
-is written to <destination>/maps.partial, which becomes <destination>/maps
-(in place of an empty maps folder) once all of them are there, so an
-interrupted copy never leaves maps/ui.map behind and the next start asks
-again.
+is written to <destination>/assets_halo/maps.partial, which becomes
+<destination>/assets_halo/maps (in place of an empty maps folder) once all
+of them are there, so an interrupted copy never leaves maps/ui.map behind
+and the next start asks again.
 
 The disc's bink folder holds the movies (intro.bik, credits.bik, attract1.bik
 to attract3.bik, and one more of each per language on some discs). Each .bik
@@ -587,8 +587,10 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	for (index = 0; index < movies.count; index++)
 		total += movies.entries[index].size;
 
-	snprintf(partial, sizeof(partial), "%s/maps.partial", destination);
-	snprintf(final, sizeof(final), "%s/maps", destination);
+	/* (the Xbox maps' folder: assets_halo/maps, game_assets.h; made empty
+	first, with assets_halo, and the copy put in its place) */
+	platform_assets_folder_make(destination, "maps", final, sizeof(final));
+	snprintf(partial, sizeof(partial), "%s.partial", final);
 	posix_make_directory(partial);
 	for (index = 0; index < files.count; index++)
 	{

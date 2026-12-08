@@ -38,6 +38,7 @@ is here.
 
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
+#include "game_assets.h"
 #include "errors.h"
 #include "halo_map_packs.h"
 #include "opensauce.h"
@@ -101,8 +102,8 @@ boolean opensauce_maps_accepts_header(
 			if (!opensauce_maps_window_mapped())
 			{
 				opensauce_survey_log("%s: OpenSauce's memory upgrades need the larger tag window, which is not "
-					"mapped (a 64-bit desktop build, with maps_spv3, a mod's maps_<name> folder holding its "
-					"ui.yelo, or maps_os holding a map, in the data folder when the game started): refused",
+					"mapped (a 64-bit desktop build, with " GAME_ASSETS_SHOWN_SPV3 ", a mod's maps_<name> folder holding its "
+					"ui.yelo, or " GAME_ASSETS_SHOWN_OS " holding a map, in the data folder when the game started): refused",
 					map_name);
 				accepted = FALSE;
 			}

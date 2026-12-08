@@ -160,6 +160,14 @@ struct platform_maps_folder
 	long pc_maps_beside;
 };
 void platform_maps_folder_check(struct platform_maps_folder *maps);
+/* a folder of a data root (root) by the name the game's paths give it
+(maps, maps_ce, maps_<pack>: port/linux/game/game_assets.h): its path, in
+its game's folder (assets_halo/ce), else in its old place when only that is
+there (a console's: root/<name>), into path; 1 if it is there. The game's
+paths (d:\maps_ce\...) find it so themselves (platform_translate_path) */
+int platform_assets_folder(const char *root, const char *name, char *path, unsigned long size);
+/* ... made, with its game's folder, when it isn't there: 1 if it is now */
+int platform_assets_folder_make(const char *root, const char *name, char *path, unsigned long size);
 /* the older folders of Halo PC maps that can be moved into their new ones
 beside maps (maps/ce to maps_ce, md_maps to maps_md: halo_map_families.h),
 each one's move described on a line of description (size bytes): how many.

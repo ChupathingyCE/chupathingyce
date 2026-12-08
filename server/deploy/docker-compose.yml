@@ -2,7 +2,8 @@
 #
 # Put this file in a folder of its own, with your maps and playlists in
 # ./data beside it:
-#   data/maps/ui.map, data/maps/bloodgulch.map, ...  (your own maps)
+#   data/assets_halo/maps/ui.map, data/assets_halo/maps/bloodgulch.map, ...
+#                                                  (your own maps)
 #   data/playlists/free_for_all.txt, ...           (from the server's zip)
 # Then: docker compose up -d
 #

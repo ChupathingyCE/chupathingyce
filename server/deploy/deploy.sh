@@ -4,8 +4,9 @@
 # host's architecture: a release's chupathingyce-server-linux-<arch>, or one
 # built here (python3 tools/ci_build.py server-x64 release --alpine):
 #   server/deploy/deploy.sh [--image NAME] [--no-restart] user@host path/to/chupathingyce-server
-# The host's data folder, /opt/halo-dedicated/data, needs the maps (maps/,
-# the multiplayer maps and ui.map); the playlists and blocked_names.txt are
+# The host's data folder, /opt/halo-dedicated/data, needs the maps
+# (assets_halo/maps/, the multiplayer maps and ui.map; maps/ from before
+# 0.9.3 is moved there); the playlists and blocked_names.txt are
 # copied from server/ (blocked_names.txt into each further server's data
 # folder too).
 #
@@ -51,7 +52,33 @@ else
 	context=/opt/halo-dedicated/image-${image#halo-dedicated-}
 fi
 
-ssh "$host" 'sudo mkdir -p /opt/halo-dedicated/data/maps /opt/halo-dedicated/data/md_maps /opt/halo-dedicated/data/maps_ce /opt/halo-dedicated/data/maps_md /opt/halo-dedicated/data/maps_pc /opt/halo-dedicated/data/playlists /opt/halo-dedicated/data/saves '"$context/bin/$arch"' && sudo chown -R "$(id -un)" /opt/halo-dedicated'
+# (the maps in Halo's folder, assets_halo, as the game keeps them since
+# 0.9.3: the folders from before moved in, each renamed whole, never over one
+# that is there, as the server's own first start does; port/linux/game/
+# game_assets.h)
+ssh "$host" 'data=/opt/halo-dedicated/data
+sudo mkdir -p "$data/assets_halo"
+for pair in maps:maps maps_ce:ce maps_md:md maps_pc:pc; do
+	old=${pair%%:*}; new=${pair#*:}
+	if [ -d "$data/$old" ] && [ ! -L "$data/$old" ] && [ ! -e "$data/assets_halo/$new" ]; then
+		sudo mv "$data/$old" "$data/assets_halo/$new"
+	fi
+done
+# (and maps a link to it, for a probe.sh installed before 0.9.3, which
+# mounts maps/ui.map: deploy-probe.sh puts in the one that reads it there)
+if [ ! -e "$data/maps" ] && [ ! -L "$data/maps" ]; then sudo ln -s assets_halo/maps "$data/maps"; fi
+sudo mkdir -p "$data/assets_halo/maps" "$data/assets_halo/ce" "$data/assets_halo/md" "$data/assets_halo/pc" \
+	"$data/md_maps" "$data/playlists" "$data/saves" '"$context/bin/$arch"' && sudo chown -R "$(id -un)" /opt/halo-dedicated'
+# (the further servers' service, when there is one, mounts the new folders:
+# its next start reads them)
+remote_folder=$(ssh "$host" 'mktemp -d')
+case "$remote_folder" in
+"" | [!/]* | *[!A-Za-z0-9/._-]*) echo "deploy.sh: no folder of its own on the host" >&2; exit 1 ;;
+esac
+scp "$here/halo-dedicated@.service" "$host:$remote_folder/"
+ssh "$host" "if [ -f /etc/systemd/system/halo-dedicated@.service ]; then \
+	sudo install -o root -g root -m 644 $remote_folder/halo-dedicated@.service /etc/systemd/system/ \
+	&& sudo systemctl daemon-reload; fi; rm -rf $remote_folder"
 scp "$binary" "$host:$context/bin/$arch/chupathingyce-server"
 # (its license and notices, when it is a release's or ci_build.py's folder,
 # go into the image beside it)

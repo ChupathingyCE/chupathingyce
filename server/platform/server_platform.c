@@ -35,6 +35,7 @@ never hosts.
 #include "delta.h"
 #include "networks_game.h"
 #include "server_control.h"
+#include "../../port/linux/game/game_assets.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -140,10 +141,10 @@ static void server_check_data(void)
 	if (!readable(path))
 	{
 		fprintf(stderr,
-			"chupathingyce-server: no maps: %s/maps/ui.map is missing.\n"
-			"Put ui.map and the multiplayer maps in the data folder's maps folder, or point\n"
-			"HALO_DATA_ROOT at the folder that holds maps/ (server/README.md).\n", root);
-		platform_log("no maps: %s/maps/ui.map is missing", root);
+			"chupathingyce-server: no maps: %s/" GAME_ASSETS_SHOWN_XBOX "/ui.map is missing.\n"
+			"Put ui.map and the multiplayer maps in the data folder's " GAME_ASSETS_SHOWN_XBOX " folder, or\n"
+			"point HALO_DATA_ROOT at the folder that holds " GAME_ASSETS_HALO "/ (server/README.md).\n", root);
+		platform_log("no maps: %s/" GAME_ASSETS_SHOWN_XBOX "/ui.map is missing", root);
 		exit(EXIT_FAILURE);
 	}
 	if (browser_dedicated())

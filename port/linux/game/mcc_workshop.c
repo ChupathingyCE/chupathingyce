@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include "cseries.h"
 #include "mcc_workshop.h"
+#include "game_assets.h"
 #include "mcc_maps.h"
 #include "mcc_package.h"
 #include <stdio.h>
@@ -155,7 +156,7 @@ void mcc_workshop_refusal_text(enum mcc_workshop_refusal kind, struct mcc_worksh
     default:
         /* (the host's package carries no Workshop item: nothing to fetch) */
         snprintf(text,size,"The host's MCC map %s isn't on the Steam Workshop. "
-            "You need the same package in maps_mcc.",level);
+            "You need the same package in " GAME_ASSETS_SHOWN_MCC ".",level);
         break;
     }
 }

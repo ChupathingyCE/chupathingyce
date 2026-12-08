@@ -31,7 +31,7 @@ import java.util.Collections;
 /**
  * Starts the game once its data is in place.
  *
- * The game reads the Xbox game data (the folder holding maps/) from the
+ * The game reads the Xbox game data (the folder holding assets_halo/maps/) from the
  * app's external files directory,
  * /sdcard/Android/data/dev.horrible.chupathingyce/files.
  * If it is missing, this screen lets the player pick an Xbox disc image of
@@ -60,8 +60,8 @@ public class LauncherActivity extends Activity {
         dataRoot = getExternalFilesDir(null);
         // created by the app, so that files pushed into it with adb stay
         // readable (a directory adb creates there belongs to the shell user)
-        if (dataRoot != null)
-            new File(dataRoot, "maps").mkdirs();
+        if (dataRoot != null && !new File(dataRoot, "maps").isDirectory())
+            new File(dataRoot, "assets_halo/maps").mkdirs();
         passOnHardwareId();
         passOnInvite(getIntent());
         addImportShortcut();
@@ -178,7 +178,9 @@ public class LauncherActivity extends Activity {
     }
 
     private boolean haveData() {
-        return dataRoot != null && new File(dataRoot, "maps/ui.map").isFile();
+        // (assets_halo/maps, or maps as before 0.9.3: the game moves it)
+        return dataRoot != null && (new File(dataRoot, "assets_halo/maps/ui.map").isFile()
+            || new File(dataRoot, "maps/ui.map").isFile());
     }
 
     private boolean gameStarted;
@@ -392,7 +394,7 @@ public class LauncherActivity extends Activity {
                 if (haveData()) {
                     startGameAfterDriver();
                 } else {
-                    fail("The extraction finished but maps/ui.map is missing.");
+                    fail("The extraction finished but assets_halo/maps/ui.map is missing.");
                 }
             });
         } catch (XisoExtractor.ExtractException exception) {
