@@ -104,4 +104,27 @@ int settings_key_page(const char *key);
 rule), or NULL */
 const struct settings_row *settings_row_for_key(const char *key);
 
+/* ---------- the Chupathingy menus' settings pages (menu_screens.c), whose
+values are chosen one by one and written together when the page is
+accepted, as the pages of widgets had them */
+
+/* the row's help line ("Smooth jagged edges."), or NULL */
+const char *settings_row_help(const struct settings_row *row);
+/* its values: their count (0 for a row that opens something when changed:
+STEAM ACCOUNT, WORKSHOP FOLDER; a preset's end with CUSTOM, which keeps the
+settings as they are), one's value and name, the index of config.toml's
+(-1: none of them) and of the default's */
+int settings_row_choice_count(const struct settings_row *row);
+void settings_row_choice(const struct settings_row *row, int index, char *value, int value_size, char *name,
+	int name_size);
+int settings_row_choice_now(const struct settings_row *row);
+int settings_row_choice_default(const struct settings_row *row);
+/* the value at index written to config.toml (a preset's sets its settings
+again; nothing applied: the window's mode and size are the caller's,
+platform_display_apply); nonzero if it changed */
+int settings_row_choose(const struct settings_row *row, int index);
+/* settings_row_for_key, with RESOLUTION and WINDOW SIZE whatever the
+display mode is now (a page shows the one its DISPLAY MODE chosen uses) */
+const struct settings_row *settings_row_for_key_any_mode(const char *key);
+
 #endif

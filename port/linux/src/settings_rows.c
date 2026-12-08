@@ -149,6 +149,9 @@ static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX,
 /* (Gearbox's menus, "gearbox" or the older "pc", are no longer one: such a
 value is the Xbox's, menu_tags.c's menus_chosen) */
 static const char *const menus_choices[] = { "chupathingy", "xbox", NULL };
+/* display.menus_engine's: the pages of widgets, or the overlay's (menu_screens.c) */
+static const char *const menus_engine_choices[] = { "widgets", "overlay", NULL };
+static const char *const menus_engine_names[] = { "CLASSIC", "NEW", NULL };
 /* display.title_font's (hud_hires.c, menu_files.c, ui_overlay.c) */
 static const char *const title_font_choices[] = { "classic", "cyborg", "halo", NULL };
 static const char *const channels_choices[] = { "auto", "stereo", "5.1", "7.1", NULL };
@@ -214,6 +217,49 @@ static const char *const glow_strength_choices[] = { "0.225", "0.34", "0.45", "0
 static const char *const glow_strength_names[] = { "50%", "75%", "100%", "125%", "150%", "200%", NULL };
 #endif
 static const char *const theme_names[] = { "HALO BLUE", "DASHBOARD GREEN", "VISOR ORANGE", "LIVE ORANGE", "CHUPATHINGY RED", NULL };
+/* the Chupathingy menus' settings pages' own values (Video, Audio and
+Network Setup, menu_screens.c), as tools/port_settings.py has them for the
+pages' widgets */
+static const char *const resolution_limit_choices[] = { "480", "720", "900", "1080", "native", NULL };
+static const char *const resolution_limit_names[] = { "480 (XBOX)", "720", "900", "1080", "NATIVE", NULL };
+static const char *const max_fps_choices[] = { "30", "0", "60", "120", "144", "165", "240", "-1", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "AUTO", "60", "120", "144", "165", "240", "NONE", NULL };
+static const char *const field_of_view_choices[] = { "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
+	"110", "120", NULL };
+static const char *const field_of_view_names[] = { "60", "65", "70 (XBOX)", "75", "80", "85", "90", "95", "100", "105",
+	"110", "120", NULL };
+static const char *const vehicle_fov_choices[] = { "0", "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
+	"110", "120", NULL };
+static const char *const vehicle_fov_names[] = { "SAME", "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
+	"110", "120", NULL };
+static const char *const viewmodel_fov_choices[] = { "0", "50", "55", "60", "65", "70", "75", "80", "85", "90", NULL };
+static const char *const viewmodel_fov_names[] = { "SAME", "50", "55", "60", "65", "70", "75", "80", "85", "90", NULL };
+static const char *const resolution_scaling_choices[] = { "native", "original", NULL };
+static const char *const shadow_resolution_choices[] = { "128", "256", "512", "1024", NULL };
+static const char *const anisotropic_choices[] = { "0", "2", "4", "8", "16", NULL };
+static const char *const anisotropic_names[] = { "OFF", "2X", "4X", "8X", "16X", NULL };
+static const char *const far_clip_choices[] = { "1024", "2048", "4096", "8192", "10000", NULL };
+static const char *const far_clip_names[] = { "1024 (XBOX)", "2048", "4096", "8192", "10000", NULL };
+static const char *const safe_zone_choices[] = { "xbox", "auto", "pc", NULL };
+static const char *const safe_zone_names[] = { "ON", "SINGLE SCREEN", "OFF", NULL };
+static const char *const console_style_choices[] = { "dropdown", "classic", NULL };
+static const char *const console_style_names[] = { "DROP-DOWN", "CLASSIC", NULL };
+static const char *const player_names_choices[] = { "none", "all", "allies", "enemies", NULL };
+static const char *const name_scale_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
+static const char *const name_scale_names[] = { "0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x", NULL };
+static const char *const scoreboard_layout_choices[] = { "teams", "score", NULL };
+static const char *const scoreboard_layout_names[] = { "TEAMS", "BY SCORE", NULL };
+static const char *const match_timer_choices[] = { "off", "remaining", "elapsed", NULL };
+static const char *const follow_camera_choices[] = { "off", "long_waits", "always", NULL };
+static const char *const exposure_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
+static const char *const volume_choices[] = { "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1",
+	NULL };
+static const char *const volume_names[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", NULL };
+static const char *const join_clipboard_choices[] = { "ask", "always", "never", NULL };
+static const char *const chat_show_choices[] = { "all", "team", "off", NULL };
+static const char *const chat_filter_choices[] = { "mask", "hide", "show", NULL };
+static const char *const show_hide_choices[] = { "true", "false", NULL };
+static const char *const show_hide_names[] = { "SHOW", "HIDE", NULL };
 
 static const struct settings_row settings_rows[] =
 {
@@ -242,6 +288,9 @@ static const struct settings_row settings_rows[] =
 	in the Guide too: the way back from the Xbox's menus, which have no
 	screen of it, #1210) */
 	{ _in_display | _in_guide, "MENU STYLE", "display.menus", _kind_choices, menus_choices, NULL, 0, 0 },
+	/* (read when a settings page opens: the next one, no restart) */
+	{ _in_display | _in_guide, "MENUS ENGINE", "display.menus_engine", _kind_choices, menus_engine_choices,
+	  menus_engine_names, 0, 0 },
 #ifdef HALO_TITLE_CHOICE
 	{ _in_display, "TITLE FONT", "display.title_font", _kind_choices, title_font_choices, NULL, 0, 0 },
 #endif
@@ -340,6 +389,51 @@ static const struct settings_row settings_rows[] =
 
 	{ _in_updates, "CHECK FOR UPDATES", "update.auto", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_updates, "CHANNEL", "update.channel", _kind_words, NULL, NULL, 0, 0 },
+
+	/* (the Chupathingy menus' settings pages' rows that are in no group:
+	menu_screens.c lists them by key, as the Guide's pages do theirs) */
+	{ 0, "RESOLUTION", "display.resolution_limit", _kind_choices, resolution_limit_choices, resolution_limit_names, 0, 0 },
+	{ 0, "FRAME RATE", "display.max_fps", _kind_choices, max_fps_choices, max_fps_names, 0, 0 },
+	{ 0, "FIELD OF VIEW", "display.field_of_view", _kind_choices, field_of_view_choices, field_of_view_names, 0, 0 },
+	{ 0, "VEHICLE FOV", "display.vehicle_field_of_view", _kind_choices, vehicle_fov_choices, vehicle_fov_names, 0, 0 },
+	{ 0, "VIEWMODEL FOV", "display.viewmodel_field_of_view", _kind_choices, viewmodel_fov_choices, viewmodel_fov_names,
+	  0, 0 },
+	{ 0, "RETICLE FOLLOWS FOV", "display.reticle_scales_with_fov", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "RESOLUTION SCALING", "display.resolution_scaling", _kind_choices, resolution_scaling_choices, NULL, 0, 0 },
+	{ 0, "SHADOW RESOLUTION", "display.shadow_resolution", _kind_choices, shadow_resolution_choices, NULL, 0, 0 },
+	{ 0, "SOFT SHADOWS", "display.shadow_filtering", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "PER-PIXEL LIGHTING", "display.per_pixel_lighting", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "DOORS BLOCK LIGHT", "display.doors_block_light", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "FULL MODEL DETAIL", "display.full_model_detail", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "ANISOTROPIC FILTERING", "display.anisotropic_filtering", _kind_choices, anisotropic_choices,
+	  anisotropic_names, 0, 0 },
+	{ 0, "FAR CLIP", "display.far_clip_distance", _kind_choices, far_clip_choices, far_clip_names, 0, 0 },
+	{ 0, "HIGH-RES TEXT", "display.high_res_text", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "HIGH-RES HUD", "display.high_res_hud", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "SAFE ZONES", "display.hud_safe_zone", _kind_choices, safe_zone_choices, safe_zone_names, 0, 0 },
+	{ 0, "MCC SAFE ZONES", "display.mcc_hud_safe_zone", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "CONSOLE", "display.console_style", _kind_choices, console_style_choices, console_style_names, 0, 0 },
+	{ 0, "PLAYER NAMES", "display.player_names", _kind_choices, player_names_choices, NULL, 0, 0 },
+	{ 0, "PLAYER NAME SIZE", "display.player_name_scale", _kind_choices, name_scale_choices, name_scale_names, 0, 0 },
+	{ 0, "SCOREBOARD LAYOUT", "display.scoreboard_team_layout", _kind_choices, scoreboard_layout_choices,
+	  scoreboard_layout_names, 0, 0 },
+	{ 0, "SCOREBOARD PANEL", "display.scoreboard_background", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "POWERUP TIMERS", "display.powerup_timers", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "MATCH TIMER", "display.match_timer", _kind_choices, match_timer_choices, NULL, 0, 0 },
+	{ 0, "FOLLOW CAMERA", "display.follow_camera", _kind_choices, follow_camera_choices, NULL, 0, 0 },
+	{ 0, "EXPOSURE", "display.hdr_exposure", _kind_choices, exposure_choices, NULL, 0, 0 },
+	{ 0, "MASTER VOLUME", "audio.volume", _kind_choices, volume_choices, volume_names, 0, 0 },
+	{ 0, "MUSIC VOLUME", "audio.music_volume", _kind_choices, volume_choices, volume_names, 0, 0 },
+	{ 0, "EFFECTS VOLUME", "audio.effects_volume", _kind_choices, volume_choices, volume_names, 0, 0 },
+	{ 0, "INTERNET PLAY", "network.online", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "JOIN FROM CLIPBOARD", "network.join_from_clipboard", _kind_choices, join_clipboard_choices, NULL, 0, 0 },
+	{ 0, "COPY INVITE LINK", "network.copy_to_clipboard", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "CHAT", "chat.enabled", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "SHOW CHAT", "chat.show", _kind_choices, chat_show_choices, NULL, 0, 0 },
+	{ 0, "WORD FILTER", "chat.filter", _kind_choices, chat_filter_choices, NULL, 0, 0 },
+	{ 0, "STREAMER MODE", "chat.streamer_mode", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "DISCORD SERVER NAME", "discord.show_server_name", _kind_choices, show_hide_choices, show_hide_names, 0, 0 },
+	{ 0, "DISCORD INVITES", "discord.show_join", _kind_toggle, NULL, NULL, 0, 0 },
 
 };
 
@@ -624,7 +718,7 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 
 static const char *const display_lines[] =
 {
-	"#MENUS", "display.menus", "display.theme", "delta.guide_background",
+	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
@@ -985,6 +1079,378 @@ int settings_key_change(const char *key, int step)
 	default:
 		return 0;
 	}
+}
+
+/* ---------- the Chupathingy menus' settings pages (menu_screens.c): a
+row's help line, and its values chosen one by one, written when the page
+is accepted, as the pages of widgets had them (tools/port_settings.py) */
+
+/* each row's help line, by its key (the pages' words) */
+static const struct
+{
+	const char *key;
+	const char *help;
+} settings_helps[] =
+{
+	{ "display.mode",
+	  "Fullscreen, borderless or a window. F11 switches." },
+	{ "display.resolution",
+	  "The resolution for fullscreen and borderless." },
+	{ "display.window_size",
+	  "The size of the window." },
+	{ "display.resolution_limit",
+	  "Higher is sharper, but uses more battery." },
+	{ "display.vsync",
+	  "Sync frames to the display." },
+	{ "display.vrr",
+	  "For G-SYNC or FreeSync displays. Auto follows the system." },
+	{ "display.max_fps",
+	  "The frame rate limit. 30 is the Xbox's. Auto is twice the display's refresh rate." },
+	{ "display.interpolation",
+	  "Draw a frame for every display refresh." },
+	{ "display.anti_aliasing",
+	  "Smooth jagged edges." },
+	{ "display.preset",
+	  "Xbox looks like the original game. Performance draws less for a higher frame rate." },
+	{ "display.look",
+	  "Xbox draws the game as the original did. A setting you changed keeps your value." },
+	{ "display.field_of_view",
+	  "Adjust the field of view." },
+	{ "display.vehicle_field_of_view",
+	  "The field of view in vehicles. Same keeps it as before." },
+	{ "display.viewmodel_field_of_view",
+	  "How wide your weapon is drawn. Same follows the view." },
+	{ "display.reticle_scales_with_fov",
+	  "Size the reticle to the field of view." },
+	{ "display.reticle_scale",
+	  "The reticle's size. 100% is the Xbox's." },
+	{ "display.first_person_weapon",
+	  "Draw your weapon and arms. Off hides them." },
+	{ "display.resolution_scaling",
+	  "Native draws at full resolution. Original draws at 640x480 and scales it up." },
+	{ "display.shadow_resolution",
+	  "The detail of object shadows." },
+	{ "display.shadow_filtering",
+	  "Soften the edges of object shadows. Off draws them sharp." },
+	{ "display.per_pixel_lighting",
+	  "Light models per pixel instead of per vertex." },
+	{ "display.light_effects",
+	  "Light from shots, muzzle flashes and glowing things. Off looks like the Xbox. Auto turns it off when slow." },
+	{ "display.camo_weapon_fix",
+	  "Walls never cut your camouflaged weapon. Off looks like the Xbox." },
+	{ "display.doors_block_light",
+	  "A closed door stops light from the other side. Off lets it through, as on the Xbox." },
+	{ "display.plasma_sparks",
+	  "Sparks off a live plasma grenade. Off looks like the Xbox." },
+	{ "display.full_model_detail",
+	  "Always draw models at their highest detail." },
+	{ "display.anisotropic_filtering",
+	  "Sharper textures seen at an angle." },
+	{ "display.far_clip_distance",
+	  "How far the world is drawn." },
+	{ "display.ragdolls",
+	  "Dead bodies fall limp and come to rest. Off looks like the Xbox." },
+	{ "display.menus",
+	  "The menus' look. Takes effect on restart." },
+	{ "display.title_font",
+	  "Classic looks like Halo's titles. Cyborg matches the text. Halo makes them from your own Halo files." },
+	{ "display.high_res_text",
+	  "Draw text and titles in high resolution." },
+	{ "display.high_res_hud",
+	  "Draw the HUD in high resolution." },
+	{ "display.hud_safe_zone",
+	  "Keep the HUD in from the edges, as on the Xbox. Single Screen skips it in split screen." },
+	{ "display.mcc_hud_safe_zone",
+	  "Keep MCC maps' HUDs inside the safe zones too." },
+	{ "display.console_style",
+	  "Drop-down slides down from the top. Classic is the Xbox's." },
+	{ "input.button_style",
+	  "The buttons in prompts. Auto follows the controller you use." },
+	{ "input.button_look",
+	  "The buttons in menus and the Guide." },
+	{ "input.hud_buttons",
+	  "The buttons in a game's prompts. Classic is the map's own, HD the flat ones." },
+	{ "display.player_names",
+	  "Names above players, where the host allows them." },
+	{ "display.player_name_scale",
+	  "Adjust the size of player names." },
+	{ "display.scoreboard_team_layout",
+	  "Show team games by team, or all players by score." },
+	{ "display.scoreboard_background",
+	  "Draw a panel behind the scoreboard." },
+	{ "display.scoreboard_icons",
+	  "Platform logos and the Delta mark beside names. Off shows just names and scores." },
+	{ "display.powerup_timers",
+	  "Show the time left on your powerups." },
+	{ "display.match_timer",
+	  "Show the time left, or the time played, in multiplayer." },
+	{ "display.follow_camera",
+	  "While dead, follow a player's view, if the host allows it." },
+	{ "display.hdr",
+	  "Keep the light of explosions, plasma and glows past white, and roll it off instead of clipping." },
+	{ "display.hdr_output",
+	  "With HDR, on an HDR display, show that light brighter than white. From the next start." },
+	{ "display.hdr_tone_mapping",
+	  "Neutral keeps the picture and rolls off only the brightest parts. ACES is filmic, Reinhard softer." },
+	{ "display.hdr_exposure",
+	  "The view's brightness before tone mapping." },
+	{ "display.hdr_paper_white",
+	  "How bright white is on an HDR display, in nits. Auto is the display's own." },
+	{ "display.hdr_peak",
+	  "The brightest highlight on an HDR display, in nits. Auto asks the display." },
+	{ "display.hdr_ui_nits",
+	  "The HUD's and menus' white on an HDR display, in nits." },
+	{ "display.glow",
+	  "A soft glow around lights and bright things. Off looks like the Xbox." },
+	{ "display.glow_intensity",
+	  "How strong the glow is." },
+	{ "display.ray_tracing",
+	  "Ray-traced sun shadows of characters and vehicles, and AO. Off looks like the Xbox." },
+	{ "display.ray_tracing_quality",
+	  "How much ray tracing costs. Lower is faster and softer. Auto is Medium on laptops and handhelds, High elsewhere." },
+	{ "audio.volume",
+	  "Adjust the overall volume." },
+	{ "audio.music_volume",
+	  "Adjust the music volume." },
+	{ "audio.effects_volume",
+	  "Adjust the effects and speech volume." },
+	{ "audio.device",
+	  "Choose the audio output device." },
+	{ "audio.channels",
+	  "Stereo or surround. Takes effect on restart." },
+	{ "audio.hrtf",
+	  "3D sound as on the Xbox. Turn off for speakers." },
+	{ "audio.reverb",
+	  "Echo that matches the place you are in." },
+	{ "audio.doppler",
+	  "Pitch shift of moving sounds, as on the Xbox." },
+	{ "audio.hit_sounds",
+	  "A tone when your shot hits another player." },
+	{ "game.mods",
+	  "Sound tags from the mods folder replace a map's. Local games only." },
+	{ "network.online",
+	  "Host and join games over the internet." },
+	{ "network.allow_upnp",
+	  "Ask the router to forward the game's port." },
+	{ "network.map_downloads",
+	  "Download missing Custom Edition maps." },
+	{ "network.map_downloads_from_host",
+	  "From the host, not us, and we haven't checked them." },
+	{ "network.join_from_clipboard",
+	  "Join a game from an invite link on the clipboard." },
+	{ "network.copy_to_clipboard",
+	  "Copy your game's invite link when you host." },
+	{ "display.join_screen",
+	  "Show the loading screen while joining a game." },
+	{ "update.auto",
+	  "Check for a new version at startup." },
+	{ "update.channel",
+	  "Testing gets new features first and may have bugs. Going back waits for the next release." },
+	{ "chat.enabled",
+	  "Text chat with other players." },
+	{ "chat.show",
+	  "Choose whose chat lines show." },
+	{ "chat.filter",
+	  "Mask, hide or show blocked words." },
+	{ "chat.streamer_mode",
+	  "Show players in chat by team, not by name." },
+	{ "network.report_hosted_games",
+	  "Send stats of games you host to the game list." },
+	{ "network.report_events",
+	  "Record games you host for Delta match pages." },
+	{ "network.report_joined_games",
+	  "Add games you join to your game list profile." },
+	{ "crash_reports.upload",
+	  "Send crash reports to the developers." },
+	{ "discord.presence",
+	  "Choose what your Discord status shows." },
+	{ "discord.show_server_name",
+	  "Show the game's name on Discord." },
+	{ "discord.show_join",
+	  "Let Discord friends join your public game." },
+};
+
+const char *settings_row_help(const struct settings_row *row)
+{
+	int index;
+
+	for (index = 0; index < (int)(sizeof(settings_helps) / sizeof(settings_helps[0])); index++)
+	{
+		if (!strcmp(settings_helps[index].key, row->key))
+			return settings_helps[index].help;
+	}
+	return NULL;
+}
+
+/* a preset's choices (PRESET's: Xbox, Chupathingy, Performance), then
+CUSTOM, which keeps the settings as they are */
+static int preset_choice_count(const struct settings_row *row)
+{
+	int count = 0;
+
+	while (row->choices && row->choices[count])
+		count++;
+	return count;
+}
+
+int settings_row_choice_count(const struct settings_row *row)
+{
+	static struct values values;
+
+	if (row->kind == _kind_preset)
+		return row->choices ? preset_choice_count(row) + 1 : 0;
+	/* (Steam's link and a folder open something: no list) */
+	if (row->kind == _kind_steam_link || row->kind == _kind_folder)
+		return 0;
+	values_of(row, &values);
+	return values.count;
+}
+
+void settings_row_choice(const struct settings_row *row, int index, char *value, int value_size, char *name,
+	int name_size)
+{
+	static struct values values;
+
+	if (row->kind == _kind_preset)
+	{
+		const char *word = index >= 0 && index < preset_choice_count(row) ? row->choices[index] :
+			index == preset_choice_count(row) ? "custom" : "";
+
+		if (value)
+			snprintf(value, (size_t)value_size, "%s", word);
+		if (name)
+			shown(word, name, name_size);
+		return;
+	}
+	values_of(row, &values);
+	if (index < 0 || index >= values.count)
+	{
+		if (value_size > 0)
+			value[0] = '\0';
+		if (name_size > 0)
+			name[0] = '\0';
+		return;
+	}
+	if (value)
+		snprintf(value, (size_t)value_size, "%s", values.value[index]);
+	if (name)
+		snprintf(name, (size_t)name_size, "%s", values.name[index]);
+}
+
+/* the index of text among the row's values (as settings_row_value finds
+it), or -1 */
+static int choice_of(const struct settings_row *row, const char *stored)
+{
+	static struct values values;
+	char value[VALUE_SIZE];
+	int index;
+
+	snprintf(value, sizeof(value), "%s", stored);
+	if (row->kind == _kind_preset)
+	{
+		for (index = 0; index < preset_choice_count(row); index++)
+		{
+			if (same(row->choices[index], value))
+				return index;
+		}
+		return same(value, "custom") ? preset_choice_count(row) : -1;
+	}
+	if (!strcmp(row->key, "display.menus") && (same(value, "gearbox") || same(value, "pc")))
+		snprintf(value, sizeof(value), "xbox");
+#ifdef HALO_PORT_MODERN_LIGHTING
+	if (!strcmp(row->key, "display.ray_tracing") && same(value, "gi"))
+		snprintf(value, sizeof(value), "ao");
+	if (!strcmp(row->key, "display.glow") && same(value, "shafts"))
+		snprintf(value, sizeof(value), "on");
+#endif
+	if (!value[0] && !strcmp(row->key, "display.mode"))
+		snprintf(value, sizeof(value), "%s", config_boolean("display.fullscreen") ? "borderless" : "windowed");
+	if (!value[0] && !strcmp(row->key, "display.window_size"))
+	{
+		long scale = config_integer("display.window_scale");
+
+		scale = scale < 1 ? 1 : scale;
+		snprintf(value, sizeof(value), "%ldx%ld", 640 * scale, 480 * scale);
+	}
+	values_of(row, &values);
+	for (index = 0; index < values.count; index++)
+	{
+		if (same(values.value[index], value) || same_number(values.value[index], value))
+			return index;
+	}
+	return -1;
+}
+
+int settings_row_choice_now(const struct settings_row *row)
+{
+	char value[VALUE_SIZE];
+
+	/* (a preset: the one its row shows, CUSTOM once a setting it sets is
+	the player's own) */
+	if (row->kind == _kind_preset)
+	{
+		char name[VALUE_SIZE];
+		int index;
+
+		settings_row_value(row, value, sizeof(value));
+		for (index = 0; index <= preset_choice_count(row); index++)
+		{
+			settings_row_choice(row, index, NULL, 0, name, sizeof(name));
+			if (same(name, value))
+				return index;
+		}
+		return -1;
+	}
+	current(row->key, value, sizeof(value));
+	return choice_of(row, value);
+}
+
+int settings_row_choice_default(const struct settings_row *row)
+{
+	char value[VALUE_SIZE];
+
+	if (!config_default(row->key, value, sizeof(value)))
+		return -1;
+	return choice_of(row, value);
+}
+
+int settings_row_choose(const struct settings_row *row, int index)
+{
+	char value[VALUE_SIZE];
+
+	if (index < 0 || index >= settings_row_choice_count(row) || index == settings_row_choice_now(row))
+		return 0;
+	/* (a preset chosen as its row steps to it, which sets its settings
+	again; CUSTOM keeps them) */
+	if (row->kind == _kind_preset)
+	{
+		int steps;
+
+		if (index == preset_choice_count(row))
+			return 0;
+		for (steps = 0; steps <= preset_choice_count(row) && settings_row_choice_now(row) != index; steps++)
+			settings_row_change(row, 1);
+		return settings_row_choice_now(row) == index;
+	}
+	settings_row_choice(row, index, value, sizeof(value), NULL, 0);
+	return config_write(row->key, value);
+}
+
+const struct settings_row *settings_row_for_key_any_mode(const char *key)
+{
+	int row;
+
+	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
+	{
+		if (strcmp(settings_rows[row].key, key))
+			continue;
+		if (row_shown(row) || ((settings_rows[row].kind == _kind_window_sizes ||
+			settings_rows[row].kind == _kind_resolutions) && config_setting_kind(key) >= 0))
+		{
+			return &settings_rows[row];
+		}
+	}
+	return NULL;
 }
 
 #endif

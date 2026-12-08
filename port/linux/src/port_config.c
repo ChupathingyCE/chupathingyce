@@ -616,6 +616,11 @@ static const struct config_setting config_settings[] =
 		"Which menus to use: \"chupathingy\" or \"xbox\".\n"
 		"Put your own menus in a menus folder next to config.toml.\n"
 		"Restart Chupathingy after a change." },
+	{ "display.menus_engine", _config_string, "\"widgets\"", "HALO_MENUS_ENGINE", _environment_value, _platform_all,
+		"What draws the Chupathingy menus' Video, Audio and Network Setup and\n"
+		"Delta Privacy: \"widgets\" (Halo's menu engine) or \"overlay\" (the\n"
+		"Delta Guide's, drawn at the window's resolution). Being tested. A\n"
+		"change shows the next time one of them opens." },
 	{ "display.duct_tape_logo", _config_boolean, "false", "HALO_DUCT_TAPE_LOGO", _environment_value, _platform_all,
 		"Tape over the main menu's logo, in the Chupathingy menus. A certain\n"
 		"code on the main menu changes it." },
@@ -5267,6 +5272,7 @@ static const struct
 	/* ("gearbox" and the older "pc", Gearbox's retired menus, are read as
 	"xbox", and the player told once: config_menus_retired_pending) */
 	{ "display.menus", { "xbox", "gearbox", "pc", "chupathingy", NULL }, NULL },
+	{ "display.menus_engine", { "widgets", "overlay", NULL }, "\"widgets\"" },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
 	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
