@@ -50,7 +50,7 @@ public now, so going private or setting a password makes a new one; one
 that is no longer public is replaced at once */
 void p2p_hosting_invite_announced(const char *invite);
 /* a new invite for the game hosted, at once (a matchmaking server's, for
-each match: server/src/server_matchmaking.c); the last one joins no more */
+each match: port/linux/host/server_matchmaking.c); the last one joins no more */
 void p2p_new_invite(void);
 /* whether the game this machine hosts has a password (Server Setup's
 PASSWORD: p2p_set_hosting_password): its host then takes joins from the

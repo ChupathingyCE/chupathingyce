@@ -1188,7 +1188,7 @@ static void follow_workshop_check(
 	if (state != WORKSHOP_CHECK_OK)
 	{
 		char const *why = state == WORKSHOP_CHECK_REFUSED ? "Steam says it isn't a Halo CE item." :
-			"Steam didn't answer.";
+			state == WORKSHOP_CHECK_HIDDEN ? "This Workshop map is private or removed." : "Steam didn't answer.";
 
 		csstrncpy(browser_screen.offer_workshop_why, why, sizeof(browser_screen.offer_workshop_why) - 1);
 		if (browser_screen.rejoin_pending)
@@ -5194,7 +5194,6 @@ char const *browser_screen_map_name(
 static void draw_details(
 	struct browser_game const *selected)
 {
-	short map_frame = NUMBEROF(map_picture_order);
 	char file[BROWSER_MAP_LENGTH], map_name[64], text[160], name[64];
 	char const *map_label;
 	char item_id[24];

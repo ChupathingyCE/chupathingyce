@@ -286,7 +286,7 @@ whose window is in their own Xbox address space and backed only where it is
 written (xbox_memory.c): the 64-bit desktop clients and Android's, not the
 dedicated server, iOS and tvOS (their memory limits) or a console port; the
 same test as halo_port_capacity.h's texture cache, and
-port/windows/src/win32_memory_watch.c has the same (tools/test_texture_cache_platforms.py) */
+port/windows/src/win32_memory_watch.c has the same */
 #if defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && \
 	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS)
 #define PLATFORM_CONTIGUOUS_SIZE 0x40000000U

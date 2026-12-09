@@ -1962,6 +1962,19 @@ long distributed_player_ping(
 	if (game_connection() != _game_connection_network_server)
 		return NONE;
 	/* (the host: its own players' none, a client's its machine's) */
+#ifdef HALO_SERVER
+	/* port: a dedicated server's Custom Edition player's: their client's
+	round trip, timed from its acknowledgements (port/linux/host/server_ce.c).
+	Its virtual machine has no connection, so it is none of the client
+	machines below, and was 0 as the host's own players are */
+	{
+		long server_ce_machine_ping(long machine_index);
+		long ce_ping = server_ce_machine_ping(distributed_player(player_index)->network_player_data.machine_index);
+
+		if (ce_ping != NONE)
+			return ce_ping;
+	}
+#endif
 	machine_index = distributed_player_machines[player_index];
 	if (machine_index == NONE)
 		return 0;
@@ -2335,7 +2348,7 @@ static long distributed_floor_elevator(
 		return NONE;
 	}
 	return network_rules_floor_contact(TEST_FLAG(biped->biped.flags, _biped_airborne_bit),
-		biped->biped.support_surface_index != NONE, biped->biped.elevator_ticks) ?
+		biped->biped.elevator_ticks) ?
 		biped->biped.elevator_object_index : NONE;
 }
 
@@ -3166,7 +3179,7 @@ static boolean distributed_coop_declined[MAXIMUM_TRACKED_PLAYERS];
 
 /* (the host) each client player's input as it last changed, and when
 (system_milliseconds), for a dedicated server's AFK limit
-(server/src/server_conduct.c): the same input again and again is none */
+(port/linux/host/server_conduct.c): the same input again and again is none */
 static struct
 {
 	boolean valid;
@@ -5557,7 +5570,7 @@ boolean network_distributed_ban_account(
 }
 
 /* (the host: network_server_manager.c, its ban command; the dedicated
-server's sv_ban, server/src/server_commands.c) a machine banned: its line
+server's sv_ban, port/linux/host/server_commands.c) a machine banned: its line
 in BANS_FILE, for ever (until 0) or until then (seconds since 1970), and
 every machine told, "<names> <reason>" (the Discord user of the machine at
 the index, if it is one in the game; its address, host byte order) */

@@ -166,8 +166,7 @@ the floor: `DELTA_WIRE_CONSOLE_FLOOR` in `delta.h`, `chupa-32a` on
 2026-10-27, the oldest wire a console build in the wild plays (the original
 Xbox's, the Xbox 360's, the Wii U's and the Switch's). Every row of `DELTA_WIRE_COMPATIBILITY` from the
 floor on must reach back to it, and `DELTA_WIRE`'s row must reach every
-console wire in the wild; `tools/test_delta.py` (`test_console_floor`, in
-CI) fails otherwise. Raise the floor only when every console port has
+console wire in the wild; `DELTA_WIRE_COMPATIBILITY` is kept to it by hand. Raise the floor only when every console port has
 shipped a newer wire.
 
 That floor is for our own builds, the ones with a wire. A port of other
@@ -489,9 +488,8 @@ For a client that already plays 44 (Content Evolved, OpenCE's own), steps
 3, 5 and 6 are the whole change: the extra versions' records, join request
 lengths and header sizes.
 
-The game's own checks (`tools/test_delta_layouts.py`) hold `layouts.json`
-and the reference converter to the game's `network_rules.c`, so a change to
-the game's layout code shows up as a change to this page.
+`layouts.json` and the reference converter follow the game's
+`network_rules.c`, so a change to the game's layout code is a change to this page.
 
 ## The signed table
 
@@ -842,8 +840,8 @@ legacy layout or behavior**: a newer `DELTA_LEGACY_NEWEST`, a row added to
 (`chupa-32a`'s is 33: 0.8.0e and the Xbox build of 2026-10-21 said
 `chupa-32a` and play 32, its one co-op bit the host's, while 0.8.0f and 0.8.0g
 said it too and play to 38, so no row could widen `chupa-32a` past 33), and
-`tools/test_delta.py` fails when `DELTA_LEGACY_NEWEST` or the version table's
-newest row passes the current wire's entry, or a released entry changes. A
+`DELTA_LEGACY_NEWEST` and the version table's
+newest row never pass the current wire's entry, nor does a released entry change. A
 new wire gets a `DELTA_WIRE_COMPATIBILITY` row (usually the same oldest wire
 as the one before) so it keeps playing with the builds before it, and its own
 row in the table once its gate passes.
@@ -949,7 +947,7 @@ but that is off by default on a
   that also read `requires` follow. Wires from `chupa-42a` on can raise
   `announce` freely. `tools/delta_table.py` refuses a row that breaks this,
   a `requires` on a wire older than `chupa-41a`, and any name `delta.h`
-  doesn't list, so `tools/test_delta.py` fails on an unknown name.
+  doesn't list.
 - **Adding one**: `delta_table.py make --requires chupa-41a=hit_line_of_sight`
   (`delta-table.yml`'s `requires` input). A make only ever adds to the list.
   Taking a name away is a hand edit, and a person approving it.
@@ -1152,4 +1150,4 @@ next epoch for that ("Epochs", above).
   installed:...", "Game is full.", "Password needed." and the rest), used by
   Online Games, the PC Server Browser and the failed-join message. The site's
   list has the same ones (puma `web/site.js`, `JOIN_REASONS`), and
-  `tools/test_join_reasons.py` holds the list both follow.
+  the two lists must match.

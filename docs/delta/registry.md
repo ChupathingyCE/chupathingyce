@@ -2,8 +2,7 @@
 
 Every number Delta assigns, written down in one place. The same data is in
 [registry.json](registry.json), which other projects can read and test
-against. Chupathingy's game repository has a test
-(`tools/test_delta_registry.py`) that fails if its code disagrees with the
+against. Chupathingy's game repository keeps its code in step with the
 game's own copy of this registry (`docs/delta/registry.json` and
 `registry.md` there), which is kept in step with this one. The test doesn't
 read this repository's files yet.
@@ -432,6 +431,8 @@ for a certificate that chains to the root keys of the network that set it.
 | Mark | Name | Meaning |
 | --- | --- | --- |
 | 0x01000000 | `developer` | a developer of the issuing network's project |
+| 0x02000000 | `tester` | a tester of the issuing network's project |
+| 0x04000000 | `owner` | the issuing network's project lead |
 
 ## Report reasons
 

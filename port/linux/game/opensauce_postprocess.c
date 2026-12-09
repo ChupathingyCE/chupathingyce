@@ -619,18 +619,43 @@ static void pp_prepare(void)
 		struct pp_effect *effect = &pp.effects[index];
 		short instance_index;
 
+		char why[160];
+
 		effect->valid = effect->instance_count > 0;
+		/* (why not, said as it is: its tag, a shader of it, or a shader's
+		compiled effect) */
+		if (!effect->tag)
+			snprintf(why, sizeof(why), "its effect_postprocess_generic tag is missing");
+		else
+			snprintf(why, sizeof(why), "it has no shaders");
 		for (instance_index = 0; instance_index < effect->instance_count; instance_index++)
 		{
 			struct pp_shader_instance *instance = &effect->instances[instance_index];
+			struct pp_shader const *shader = instance->shader != NONE ? &pp.shaders[instance->shader] : NULL;
 
-			if (instance->shader == NONE || !pp.shaders[instance->shader].valid)
-				effect->valid = FALSE;
+			if (shader && shader->valid)
+				continue;
+			if (effect->valid)
+			{
+				if (!shader)
+					snprintf(why, sizeof(why), "its shader %d is not one of the collection's", (int)instance_index);
+				else if (!shader->root || !shader->technique)
+					snprintf(why, sizeof(why), "its shader %d has no base or technique to draw with",
+						(int)instance_index);
+				else if (shader->root->shader_code_binary.size <= 0)
+					snprintf(why, sizeof(why), "its shader %d has no compiled effect", (int)instance_index);
+				else if (shader->effect == NONE)
+					snprintf(why, sizeof(why), "its shader %d's effect did not load", (int)instance_index);
+				else
+					snprintf(why, sizeof(why), "its shader %d sets a parameter its effect hasn't",
+						(int)instance_index);
+			}
+			effect->valid = FALSE;
 		}
 		if (!effect->valid)
 		{
-			pp_log("effect %d ('%.32s') can't be drawn: it has no shaders, or one did not load (said above)",
-				(int)index, effect->collection_effect ? effect->collection_effect->name : "");
+			pp_log("effect %d ('%.32s') can't be drawn: %s",
+				(int)index, effect->collection_effect ? effect->collection_effect->name : "", why);
 		}
 	}
 }

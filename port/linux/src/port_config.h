@@ -161,6 +161,29 @@ int config_map_downloads_choose(const char *word);
 /* MAP DOWNLOADS back to its default, the older one commented out too */
 void config_map_downloads_reset(void);
 
+/* ---------- how the game starts, with more than one way to play (the
+setup screen's Play, launcher.c): launcher.mode, "ask" or the mode to
+start in. While it isn't set, an older file's launcher.mode_choice and
+launcher.default_mode (read, never written) decide, as before; and their
+environment variables, over launcher.mode, while HALO_LAUNCHER_MODE isn't
+set */
+
+/* whether the setup screen asks each time */
+int config_launcher_mode_asks(void);
+/* the mode to start in without asking, as written ("" for none: the pack
+whose menus game.pack_menus names, else vanilla): launcher.mode's, or
+while it asks, an older file's launcher.default_mode, which Steam Deck
+Game Mode plays and Play shows first */
+const char *config_launcher_mode_named(void);
+/* whether the player answered how to start (launcher.mode set, or an
+older file's launcher.mode_choice) */
+int config_launcher_mode_answered(void);
+/* a choice made ("ask", or a mode's id): launcher.mode written, and an
+older file's launcher.mode_choice commented out where it is (nothing
+added); and with a mode, its launcher.default_mode too. Whether it was
+written */
+int config_launcher_mode_choose(const char *mode);
+
 /* ---------- the HDR row: display.hdr and display.hdr_output read as one
 ("off", "tone_mapped", "hdr_display"); both stay in config.toml */
 
@@ -240,6 +263,12 @@ enum
 /* the table's setting at index, in its order: NULL past the end, "" for one
 that is not this build's */
 const char *config_setting_name(int index);
+/* the file's section at index, in the file's order ("display", "tuning",
+...): NULL past the last */
+const char *config_section_name(int index);
+/* whether a setting of this build is an older one a newer setting took the
+place of (read for older files, never written in a new one) */
+int config_setting_retired(const char *name);
 /* a setting's kind (CONFIG_KIND_*), -1 for none of this build's */
 int config_setting_kind(const char *name);
 /* the words a setting takes (display.mode's "windowed", ...), as config.toml

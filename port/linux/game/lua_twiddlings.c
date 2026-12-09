@@ -681,7 +681,13 @@ static void twiddlings_refused(
 	char key[48];
 
 	snprintf(key, sizeof(key), "twiddlings %c %08x", access == _twiddlings_read ? 'r' : 'w', address);
-	if (access == _twiddlings_read)
+	/* (a few bytes past 0: a field of a tag or object the script didn't
+	find, get_tag's 0 for one that isn't there under the API scripts as old
+	as SPV3's ask for. It reads 0, said as such) */
+	if (access == _twiddlings_read && address < 0x1000)
+		lua_log_once(key, "twiddlings: read at 0x%08x, a field of nothing (a tag or object the script didn't find): 0",
+			address);
+	else if (access == _twiddlings_read)
 		lua_log_once(key, "twiddlings: unknown read at 0x%08x", address);
 	else
 		lua_log_once(key, "twiddlings: write refused at 0x%08x", address);

@@ -172,8 +172,7 @@ plain HTTP request to the console list's host, and later an HTTPS one; a
 thread; a lock; random bytes; the clock; the log; where the key and the
 link are kept), calls `console_link_initialize` at the start, opens the
 panel with Start on its Online Games, and defines `console_profile_id`
-with `-DHALO_CONSOLE_PROFILE_ID`. `tools/test_console_link.py` runs it on
-the host.
+with `-DHALO_CONSOLE_PROFILE_ID`. The pure parts also build on the host.
 
 A console's name stays in the shared code only for what is that console's
 alone: `HALO_XBOX_CONSOLE` is the original Xbox's own target (the game as

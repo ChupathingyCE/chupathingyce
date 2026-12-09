@@ -6,8 +6,8 @@ decides it (network_damage.c, network.hit_line_of_sight): the geometry of the
 decision, with no game in it. The host hands in the points its history has
 the shooter at (the eye, the head, the gun of the vehicle seat they hold), the
 target where the report has it (its bounding sphere), and a test of a segment
-against the map, the engine's collision test, which the unit tests (port/
-linux/tests/line_of_sight_test.c) stand in for with walls of their own.
+against the map, the engine's collision test, which a build without the engine stands in for
+with walls of its own.
 
 A shot is taken when any of the shooter's points has a clear line to any of
 the target's points: its center, the impact, and the edges of its bounding

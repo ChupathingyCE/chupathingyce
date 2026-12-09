@@ -53,10 +53,6 @@ const char *settings_row_note(const struct settings_row *row);
 /* back to the default (the PRESET row: every setting it sets too) */
 void settings_row_reset(const struct settings_row *row);
 
-/* any setting by its key, as the setup screen's ALL lists them: its value
-in words, and a step of it (a boolean turned, a word the next, a number up
-or down; text that takes any value is not changed: 0) */
-void settings_key_value(const char *key, char *text, int size);
 /* whether the row shows its value between arrows (0: a row that opens
 something, STEAM ACCOUNT and WORKSHOP FOLDER) */
 /* whether a row can't be changed now (its value says UNAVAILABLE, and
@@ -70,7 +66,28 @@ void settings_rows_set_steam_link_action(void (*action)(void));
 /* whether the Guide has WORKSHOP (MCC on this computer): WORKSHOP MAPS shows
 in its SETTINGS only then (guide_workshop.c, each frame) */
 void settings_rows_set_workshop_offered(int offered);
-int settings_key_change(const char *key, int step);
+
+/* ---------- the setup screen's ALL (launcher.c): each setting of
+port_config.c's table that no other place of the setup screen has a row of,
+by section, in the table's order */
+
+/* why ALL leaves a setting of this build out ("home: ..." where another
+place of the setup screen has it), or NULL for one it lists */
+const char *settings_all_reason(const char *key);
+/* whether ALL lists it now (one it lists, its row shown now: HDR's
+EXPOSURE only with HDR on) */
+int settings_all_listed(const char *key);
+/* its row: the label, the help line (or NULL) and the value shown */
+const char *settings_all_label(const char *key);
+const char *settings_all_help(const char *key);
+void settings_all_value(const char *key, char *text, int size);
+/* the next value (step 1) or the one before (-1), written to config.toml
+as a page of the menus writes it; nonzero if written */
+int settings_all_change(const char *key, int step);
+/* back to the default (Y) */
+void settings_all_reset(const char *key);
+/* a section's name on ALL ("DISPLAY", "BOTS") */
+void settings_all_section_name(const char *section, char *text, int size);
 
 /* ---------- the Guide's SETTINGS pages (guide.c), which the setup
 screen's Settings follows too (launcher.c: a tab for each but ABOUT) */

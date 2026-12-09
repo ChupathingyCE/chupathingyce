@@ -25,6 +25,7 @@ it did before the console had the file.
 #include "halo_port_limits.h"
 #include "halo_console_features.h" /* HALO_DELTA_PEER_IDENTITY */
 #include "halo_port_features.h" /* HALO_PORT_MODERN_LIGHTING */
+#include "launcher.h" /* HALO_LAUNCHER */
 #include "posix.h"
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 #include "packaged_install.h"
@@ -112,6 +113,14 @@ enum
 	line and the environment variable still set it, as the server's are */
 	_platform_old = 128,
 };
+
+/* game.pack_menus: the game's own where the setup screen picks the mode
+(launcher.h) */
+#ifdef HALO_LAUNCHER
+#define CONFIG_PACK_MENUS_OLD _platform_old
+#else
+#define CONFIG_PACK_MENUS_OLD 0
+#endif
 
 struct config_setting
 {
@@ -261,6 +270,16 @@ dedicated server keeps waiting for a second player: it never needs this. */
 #define DEFAULT_START_ALONE "false"
 #else
 #define DEFAULT_START_ALONE "true"
+#endif
+
+/* What draws the Chupathingy menus' Video, Audio and Network Setup and
+Delta Privacy: the overlay where the build has it (the Guide's builds,
+menu_screens.c), the pages of widgets elsewhere (the consoles, which show
+the Xbox menus, and the dedicated server) */
+#ifdef HALO_GUIDE
+#define DEFAULT_MENUS_ENGINE "\"overlay\""
+#else
+#define DEFAULT_MENUS_ENGINE "\"widgets\""
 #endif
 
 /* The particles, and the dynamic lights that light the level: the consoles
@@ -651,10 +670,10 @@ static const struct config_setting config_settings[] =
 		"Which menus to use: \"chupathingy\" or \"xbox\".\n"
 		"Put your own menus in a menus folder next to config.toml.\n"
 		"Restart Chupathingy after a change." },
-	{ "display.menus_engine", _config_string, "\"widgets\"", "HALO_MENUS_ENGINE", _environment_value, _platform_all,
+	{ "display.menus_engine", _config_string, DEFAULT_MENUS_ENGINE, "HALO_MENUS_ENGINE", _environment_value, _platform_all,
 		"What draws the Chupathingy menus' Video, Audio and Network Setup and\n"
-		"Delta Privacy: \"widgets\" (Halo's menu engine) or \"overlay\" (the\n"
-		"Delta Guide's, drawn at the window's resolution). Being tested. A\n"
+		"Delta Privacy: \"overlay\" (the Delta Guide's, drawn at the window's\n"
+		"resolution) or \"widgets\" (Halo's menu engine, the older pages). A\n"
 		"change shows the next time one of them opens." },
 	{ "display.duct_tape_logo", _config_boolean, "false", "HALO_DUCT_TAPE_LOGO", _environment_value, _platform_all,
 		"Tape over the main menu's logo, in the Chupathingy menus. A certain\n"
@@ -853,8 +872,8 @@ static const struct config_setting config_settings[] =
 		"names of players whose Delta profile is proven. Other players' names\n"
 		"never start with @ or a Delta then." },
 	{ "display.developer_flames", _config_boolean, "true", "HALO_DEVELOPER_FLAMES", _environment_value, _platform_all,
-		"In Delta games, a blue flame on the helmets of verified Chupathingy\n"
-		"developers. Looks only." },
+		"In Delta games, a flame on the helmets of verified Chupathingy testers\n"
+		"(blue), developers (red) and the project lead (black). Looks only." },
 	{ "display.server_messages", _config_boolean, "true", "HALO_SERVER_MESSAGES", _environment_value, _platform_all | _platform_xbox,
 		"Show the banner for a Delta server's warnings and notices." },
 	{ "display.server_message_text_color", _config_string, "\"\"", "HALO_SERVER_MESSAGE_TEXT_COLOR",
@@ -1546,7 +1565,12 @@ static const struct config_setting config_settings[] =
 	{ "game.console_log", _config_string, "\"important\"", "HALO_CONSOLE_LOG", _environment_value, _platform_all | _platform_xbox,
 		"What the console shows on screen: \"important\", \"all\" or \"none\".\n"
 		"debug.txt always has every line." },
-	{ "game.pack_menus", _config_string, "\"\"", "HALO_PACK_MENUS", _environment_value, _platform_all | _platform_xbox,
+	/* (the setup screen's builds pick a pack's menus with launcher.mode, and
+	set this one for the run, launcher.c: there it is the game's own, left
+	out of a new file and never added to an older one, while an older
+	file's line and HALO_PACK_MENUS still set it) */
+	{ "game.pack_menus", _config_string, "\"\"", "HALO_PACK_MENUS", _environment_value,
+		_platform_all | _platform_xbox | CONFIG_PACK_MENUS_OLD,
 		"Play with a map pack's own menus, named by the pack's folder. \"cex\"\n"
 		"uses assets_halo/cex/ui.map, the menus of Halo CE+ Xbox. Leave it empty\n"
 		"for the game's own menus. Restart Chupathingy after a change." },
@@ -1973,16 +1997,22 @@ static const struct config_setting config_settings[] =
 	{ "launcher.menu_entry", _config_boolean, "true", "HALO_LAUNCHER_MENU_ENTRY", _environment_value, _platform_desktop,
 		"SETUP in the menus' settings, which starts Chupathingy again on the\n"
 		"setup screen. false leaves it out." },
+	{ "launcher.mode", _config_string, "\"ask\"", "HALO_LAUNCHER_MODE", _environment_value, _platform_desktop,
+		"How Chupathingy starts when there is more than one way to play, like a\n"
+		"map pack with its own menus. \"ask\" lets you pick on the setup screen\n"
+		"each time. Or the way to start in: \"vanilla\", or a pack's id like\n"
+		"\"cex\" for Halo CE+ Xbox. The --play and --mode <id> options skip the\n"
+		"question." },
+	/* (launcher.mode's two, until v0.9.3: read while it isn't set,
+	config_launcher_mode_asks) */
 	{ "launcher.mode_choice", _config_string, "\"ask\"", "HALO_LAUNCHER_MODE_CHOICE", _environment_value,
-		_platform_desktop,
-		"What to do when there is more than one way to play, like a map pack\n"
-		"with its own menus. \"ask\" lets you pick on the setup screen each\n"
-		"time. \"default\" starts in launcher.default_mode. The --play and\n"
-		"--mode <id> options skip the question." },
+		_platform_desktop | _platform_old,
+		"Used when launcher.mode isn't set. \"ask\" lets you pick on the setup\n"
+		"screen each time. \"default\" starts in launcher.default_mode." },
 	{ "launcher.default_mode", _config_string, "\"vanilla\"", "HALO_LAUNCHER_DEFAULT_MODE", _environment_value,
-		_platform_desktop,
-		"The way to play when launcher.mode_choice is \"default\": \"vanilla\",\n"
-		"or a pack's id like \"cex\" for Halo CE+ Xbox." },
+		_platform_desktop | _platform_old,
+		"Used when launcher.mode isn't set: the way to play when\n"
+		"launcher.mode_choice is \"default\", \"vanilla\" or a pack's id." },
 
 #ifndef HALO_CONSOLE_NO_UPDATER
 	/* ---- update */
@@ -2295,6 +2325,16 @@ static const struct config_setting config_settings[] =
 		"In an automated test game, every player gets active camouflage this\n"
 		"many seconds in, for 20 seconds. 0 never does. For automated tests\n"
 		"only: it changes the game itself, so never leave it set on a host." },
+	{ "debug.network_test_elevator", _config_string, "\"\"", "HALO_NETWORK_TEST_ELEVATOR", _environment_value,
+		_platform_all,
+		"In an automated co-op test game, \"<seconds>[:<elevator>[:<rise>[:<bsp>]]]\":\n"
+		"the level's opening cutscene skipped, the host switches to that\n"
+		"structure BSP (-1: the one with the elevator) and erases the AI, each\n"
+		"machine puts its own players that high over the elevator (the first,\n"
+		"0, if not given), the host sends it to its other end every this many\n"
+		"seconds, and every machine logs its riders each tick while it moves.\n"
+		"Empty never does. For automated tests only: it changes the game\n"
+		"itself, so never leave it set on a host." },
 	{ "debug.network_test_melee", _config_real, "0.0", "HALO_NETWORK_TEST_MELEE", _environment_value, _platform_all,
 		"Every this many seconds, an automated test host brings its last player\n"
 		"in front of its first, and one strikes the other with melee. The host's\n"
@@ -2404,7 +2444,7 @@ static const struct config_setting config_settings[] =
 	{ "debug.determinism_positions", _config_string, "\"\"", "HALO_DETERMINISM_POSITIONS", _environment_value,
 		_platform_all,
 		"With debug.determinism: a file that gets each player's unit position,\n"
-		"velocity and vitality after each tick (tools/test_tricks.py). Leave it\n"
+		"velocity and vitality after each tick. Leave it\n"
 		"empty for none." },
 	{ "debug.determinism_ticks", _config_integer, "0", "HALO_DETERMINISM_TICKS", _environment_value, _platform_all,
 		"With debug.determinism: quit after this many game ticks. 0 never does." },
@@ -2616,8 +2656,9 @@ static const struct config_setting config_settings[] =
 		"to the renderer draws the same frames: tools/draw_hash.py." },
 	{ "debug.fixed_step", _config_boolean, "false", "HALO_FIXED_STEP", _environment_value, _platform_all,
 		"A repeatable run for debug.draw_hash: every frame is a thirtieth of a\n"
-		"second of game time, one tick, however long it took to draw. With\n"
-		"smooth motion on (display.max_fps other than 30)." },
+		"second of game time, one tick, however long it took to draw; the\n"
+		"map's reads and the high-res text's glyphs are done before the game\n"
+		"goes on. With smooth motion on (display.max_fps other than 30)." },
 	{ "debug.draw_hash_trace", _config_integer, "-1", "HALO_DRAW_HASH_TRACE", _environment_value, _platform_all,
 		"With debug.draw_hash, log every draw of the first frame drawn at this\n"
 		"tick of a map, with its parts' hashes. -1 for none." },
@@ -3358,9 +3399,12 @@ level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
 it is asked; 12, the Performance preset on the Steam Link (display.preset,
 v0.9.3); 13, smooth motion at a frame rate an older file has beside
-display.interpolation false (config_frame_rate_pending, v0.9.3). A file
+display.interpolation false (config_frame_rate_pending, v0.9.3); 14 is kept
+for the retired values of display.glow (#2510); 15, the Chupathingy menus'
+settings pages on the overlay (display.menus_engine, v0.9.3), asked of the
+files with the Chupathingy menus only (config_find_new_defaults). A file
 answered for an earlier generation is asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 13
+#define CONFIG_DEFAULTS_GENERATION 15
 /* (generation 13's question: config_frame_rate_pending) */
 #define CONFIG_FRAME_RATE_GENERATION 13
 #define CONFIG_VERSION_LINE "config_version = 2\n"
@@ -4160,6 +4204,12 @@ static const struct
 	"xbox" or tuning.preset "potato", keeps it) */
 	{ "display.preset", "\"chupathingy\"", 0, "The Performance preset", 12 },
 #endif
+#ifdef HALO_GUIDE
+	/* the pages of widgets, the default until 0.9.3 drew Video, Audio and
+	Network Setup and Delta Privacy on the overlay (a file that names
+	"widgets" keeps them) */
+	{ "display.menus_engine", "\"widgets\"", 0, "The new Video, Audio and Network pages", 15 },
+#endif
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))
@@ -4725,6 +4775,23 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 		if (config_pending[index])
 			config_pending_old[index] = config_old_defaults[old].default_value;
 	}
+#ifdef HALO_GUIDE
+	/* (the pages display.menus_engine draws are the Chupathingy menus' only:
+	a file that names the Xbox menus never sees them, so it isn't asked; one
+	at the Xbox's old default, asked to move to the Chupathingy menus, is) */
+	{
+		long engine = config_setting_index("display.menus_engine");
+		long menus = config_setting_index("display.menus");
+		toml_datum_t named = toml_seek(table, "display.menus");
+
+		if (engine >= 0 && config_pending[engine] && menus >= 0 && !config_pending[menus] &&
+			named.type == TOML_STRING && strcmp(named.u.s, "chupathingy"))
+		{
+			config_pending[engine] = 0;
+			config_pending_old[engine] = NULL;
+		}
+	}
+#endif
 	/* (smooth motion: a frame rate beside display.interpolation false, both
 	in the file, config_frame_rate_pending) */
 	if (answered_generation < CONFIG_FRAME_RATE_GENERATION && config_setting_kind("display.max_fps") >= 0)
@@ -5336,7 +5403,7 @@ static const struct
 	/* ("gearbox" and the older "pc", Gearbox's retired menus, are read as
 	"xbox", and the player told once: config_menus_retired_pending) */
 	{ "display.menus", { "xbox", "gearbox", "pc", "chupathingy", NULL }, NULL },
-	{ "display.menus_engine", { "widgets", "overlay", NULL }, "\"widgets\"" },
+	{ "display.menus_engine", { "widgets", "overlay", NULL }, DEFAULT_MENUS_ENGINE },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
 	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
@@ -5614,7 +5681,9 @@ static const struct
 	(fewer particles, every other loose one drawn, the decals and, outside
 	network games, the grass and weather left out). A network game holds
 	the knobs that could hide a player or show one (particles.c,
-	object_lights.c, render.c's render_tuning) */
+	object_lights.c, render.c's render_tuning). It leaves the present mode
+	at the Xbox's own vblank: with "adaptive" the Xbox held a frame in
+	Present for seconds in online games (warthog-xbox #187) */
 	const char *xbox_performance;
 } config_tuning_knobs[] =
 {
@@ -5628,7 +5697,7 @@ static const struct
 	{ "display.per_pixel_lighting", "per_pixel", 0, 0, 0, "false", NULL },
 	{ "display.light_effects", "light_effects", 0, 0, 0, "off", NULL },
 	{ "display.resolution_scaling", "scaling", 0, 0, 0, "original", NULL },
-	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, "adaptive" },
+	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, NULL },
 	{ "tuning.particle_thinning", "thinning", 0, 1, 4, NULL, "2" },
 	{ "tuning.effects", "effects", _tuning_words, 0, 0, NULL, "minimal" },
 	{ "tuning.shadow_pixels", "shadow_pixels", 0, 30, 400, NULL, "120" },
@@ -7621,6 +7690,19 @@ const char *config_setting_name(int index)
 	return config_settings[index].platforms & CONFIG_PLATFORM ? config_settings[index].name : "";
 }
 
+const char *config_section_name(int index)
+{
+	return index >= 0 && (size_t)index < NUMBER_OF_CONFIG_SECTIONS ? config_sections[index].name : NULL;
+}
+
+int config_setting_retired(const char *name)
+{
+	long index = config_setting_index(name);
+
+	return index >= 0 && (config_settings[index].platforms & CONFIG_PLATFORM) &&
+		(config_settings[index].platforms & _platform_old) != 0;
+}
+
 int config_setting_kind(const char *name)
 {
 	long index = config_setting_index(name);
@@ -8356,6 +8438,79 @@ void config_map_downloads_reset(void)
 {
 	config_reset("network.map_downloads");
 	config_reset("network.playlist_downloads");
+}
+
+/* ---------- how the game starts: launcher.mode once it is set; an older
+file's launcher.mode_choice and launcher.default_mode (nothing written for
+them) while it isn't */
+
+/* whether a setting is set: in the file or the environment, or written
+this run, and not reset since */
+static int config_setting_set(const char *name)
+{
+	long index = config_setting_index(name);
+	int set;
+
+	if (index < 0 || config_setting_kind(name) < 0)
+		return 0;
+	config_value(name, config_settings[index].type);
+	pthread_mutex_lock(&config_lock);
+	set = config_touched[index] > 0 || (!config_touched[index] && config_given[index]);
+	pthread_mutex_unlock(&config_lock);
+	return set;
+}
+
+/* whether launcher.mode decides: set and not empty, and the older two's
+environment variables (the tools' runs) not set without its own */
+static int config_launcher_mode_set(void)
+{
+#ifndef HALO_XBOX_CONSOLE
+	if (!config_getenv("HALO_LAUNCHER_MODE") &&
+		(config_getenv("HALO_LAUNCHER_MODE_CHOICE") || config_getenv("HALO_LAUNCHER_DEFAULT_MODE")))
+	{
+		return 0;
+	}
+#endif
+	return config_setting_set("launcher.mode") && config_string("launcher.mode")[0];
+}
+
+int config_launcher_mode_asks(void)
+{
+	if (config_launcher_mode_set())
+		return !SDL_strncasecmp(config_string("launcher.mode"), "ask", 4);
+	/* (an older file's: anything but "default" asks, as before) */
+	return strcmp(config_string("launcher.mode_choice"), "default") != 0;
+}
+
+const char *config_launcher_mode_named(void)
+{
+	if (config_launcher_mode_set() && !config_launcher_mode_asks())
+		return config_string("launcher.mode");
+	/* (while it asks, or before launcher.mode: an older file's
+	launcher.default_mode, as it was read) */
+	if (config_setting_set("launcher.default_mode"))
+		return config_string("launcher.default_mode");
+	return "";
+}
+
+int config_launcher_mode_answered(void)
+{
+	return config_launcher_mode_set() || config_chosen("launcher.mode_choice");
+}
+
+int config_launcher_mode_choose(const char *mode)
+{
+	int ask = !SDL_strncasecmp(mode, "ask", 4);
+
+	if (!*mode || !config_write("launcher.mode", ask ? "ask" : mode))
+		return 0;
+	/* (the older lines commented out where they are, nothing added: the
+	choice decides from now on. While it asks, an older file's
+	launcher.default_mode stays the one Play shows first) */
+	config_reset("launcher.mode_choice");
+	if (!ask)
+		config_reset("launcher.default_mode");
+	return 1;
 }
 
 /* ---------- FRAME RATE: smooth motion follows display.max_fps once it is
