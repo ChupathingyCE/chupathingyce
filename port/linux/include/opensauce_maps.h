@@ -286,7 +286,7 @@ enum
 maps are not read or there is no internet play) */
 
 /* whether this machine hosts OpenSauce's multiplayer maps online: a
-dedicated server's opensauce_maps setting (server/src/dedicated.c), off
+dedicated server's opensauce_maps setting (port/linux/host/dedicated.c), off
 unless set */
 void opensauce_maps_set_online_hosting(int on);
 int opensauce_maps_online_hosting(void);

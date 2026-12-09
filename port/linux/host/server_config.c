@@ -8,7 +8,7 @@ text the control API was sent.
 
 #include "server_config.h"
 #include "command_line.h"
-#include "../../port/linux/game/game_assets.h"
+#include "../game/game_assets.h"
 
 #include <stdio.h>
 #include <string.h>
