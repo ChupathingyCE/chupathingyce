@@ -394,8 +394,7 @@ would put them, so it has values of its own, set below its own drawing:
   Xbox's own way, so they would change nothing there, and its table leaves
   them out.
 
-The table is made from the code by `tools/tuning_table.py`
-(`tools/test_tuning_table.py` checks it).
+The table is made from the code by `tools/tuning_table.py`.
 
 <!-- tuning table: made by tools/tuning_table.py, don't edit by hand -->
 

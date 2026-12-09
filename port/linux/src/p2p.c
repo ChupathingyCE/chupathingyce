@@ -2615,8 +2615,8 @@ static void stream_update(struct stream *stream)
 	ikcp_update(stream->kcp, p2p_now());
 	/* what this pass wrote goes out now, not on KCP's next tick up to
 	LOOP_INTERVAL later. The same messages in the same format, only
-	sooner; one flush a pass however many writes the pass made
-	(port/linux/tests/kcp_flush_test.c). Reworked for our engine, based on
+	sooner; one flush a pass however many writes the pass made.
+	Reworked for our engine, based on
 	work by goatbutt and the OpenH1 team. */
 	if (stream->written)
 	{

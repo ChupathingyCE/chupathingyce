@@ -10,7 +10,7 @@ a value that is the default sets nothing). The Xbox's table has only the
 knobs that are the console's settings: one that isn't changes nothing
 there, so it isn't listed.
 What each knob costs is written here, in COSTS: a knob added without a line
-there fails (tools/test_tuning_table.py).
+there is missing from the table.
 
     python3 tools/tuning_table.py                  the table for docs/settings.md
     python3 tools/tuning_table.py --xbox           the original Xbox's, for warthog-xbox's README

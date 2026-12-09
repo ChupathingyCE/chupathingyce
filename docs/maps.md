@@ -296,9 +296,7 @@ come from. Set it to `""` to turn Chupathingy maps off: nothing is fetched
 from it, and no map is blocked. With `network.online` off the game asks it
 nothing either, and holds maps to the blacklist it kept last time.
 
-**Testing Chupathingy maps.** `tools/test_map_repo.py` checks the list
-reader and the downloader against a fake repository on your machine. Its
-last tests run the real game. Build it with a test key in
+**Testing Chupathingy maps.** Build the game with a test key in
 `port/linux/src/maps_key.h`, then set `HALO_MAP_REPO_GAME` (the executable),
 `HALO_MAP_REPO_KEY` (the key's PEM file), `HALO_MAP_REPO_MAP` (a Custom
 Edition map) and `HALO_MAP_REPO_XBOX_MAPS` (your Xbox maps folder). The game

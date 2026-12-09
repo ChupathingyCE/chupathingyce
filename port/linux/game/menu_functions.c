@@ -2310,8 +2310,7 @@ static void focus_widget(struct widget_instance *list, struct widget_instance *r
 
 /* A nested list of more rows than fit above the help line (Video Setup's
 INTERFACE, sixteen rows) scrolls: only the views tools/port_settings.py
-names in "scrolls", listed here (tools/test_settings_layout.py checks the
-two agree). Its rows keep the places the layout gave them, and the window
+names in "scrolls", listed here (the two must agree). Its rows keep the places the layout gave them, and the window
 shown runs from the list's first row to the last that ends above the help
 line, the place port_settings.py gives the view's mark; the rows before and after it are put off the screen, where they are
 not drawn but still take the focus, and the window follows the row with the
