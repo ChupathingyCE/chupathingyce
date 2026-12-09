@@ -858,8 +858,8 @@ leave it out with the rest of HALO_CONSOLE_NO_DELTA_IDENTITY */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_IDENTITY)
 #define HALO_DELTA_PEER_IDENTITY 1
 #endif
-/* a verified developer's blue flame (port/linux/game/developer_flames.c,
-display.developer_flames): the builds that check verified names in games and
+/* the flame on a verified tester's, developer's or project lead's helmet
+(port/linux/game/developer_flames.c, display.developer_flames): the builds that check verified names in games and
 draw them. The consoles don't offer verified names yet, so they have no card
 to draw one from, and leave it out with HALO_CONSOLE_NO_DELTA_IDENTITY; the
 dedicated server draws nothing */
