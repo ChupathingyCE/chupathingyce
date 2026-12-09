@@ -151,11 +151,16 @@ how many frames fell between two ticks depends on the machine's speed, and
 what the renderer eases from frame to frame (a moving object's lighting)
 ends a few bits apart. With it, each game also starts from the same
 random numbers (the game's seed, `debug.determinism_seed`, and the effects'
-local seed), and two runs of one build give the same three hashes frame
-for frame, but for what streams in on its own time (a texture still
-loading on a level that loads its next area as the player nears it).
-`--repeat` runs A once more and leaves out every tick the two runs of A
-differ on: such a tick proves nothing either way.
+local seed), and every read of the map finishes before the game goes on
+(`cache_file_read`): a texture the game asks for without waiting is
+otherwise drawn from whichever frame its read happened to finish by, so on
+a busy machine two runs of one build left a texture's draws out of a
+different tick or two (a10's first ticks: tools/safety_net.py failed builds
+that changed nothing). Two runs of one build give the same three hashes
+frame for frame, however busy the machine. `--repeat` runs A once more and
+leaves out every tick the two runs of A differ on: such a tick proves
+nothing either way, and is worth a trace (`debug.draw_hash_trace`), since
+none is expected.
 
 Each map (a campaign level's start, or an empty multiplayer game: the
 recorded action games are network games, which don't run under the fixed
