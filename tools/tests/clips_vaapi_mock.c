@@ -78,8 +78,18 @@ VAStatus vaInitialize(VADisplay dpy, int *major_version, int *minor_version)
 VAStatus vaTerminate(VADisplay dpy)
 {
 	(void)dpy;
-	printf("mock: terminate, %lu pictures encoded, luma %d\n", pictures_encoded, last_luma);
 	return VA_STATUS_SUCCESS;
+}
+
+/* (the test's: what the stand-in saw) */
+unsigned long mock_va_pictures(void)
+{
+	return pictures_encoded;
+}
+
+int mock_va_last_luma(void)
+{
+	return last_luma;
 }
 
 VAMessageCallback vaSetErrorCallback(VADisplay dpy, VAMessageCallback callback, void *user_context)

@@ -13,7 +13,9 @@ unset or missing, no libva), for tools/test_clips_vaapi.py.
 		as capture_clips.c's encoder: h264_vaapi opened at 1280x720 and 60
 		a second on the device, that many NV12 pictures sent, the packets
 		taken, and written to an MP4 as a clip is: "opened=1",
-		"packets=<n> keys=<n> extradata=<bytes>", "written=1"
+		"packets=<n> keys=<n> extradata=<bytes>", "mock: <n> pictures
+		encoded, luma <the first luma byte the stand-in last saw>",
+		"written=1"
 */
 
 #include "capture_clips_vaapi.h"
@@ -22,6 +24,7 @@ unset or missing, no libva), for tools/test_clips_vaapi.py.
 #include <libavformat/avformat.h>
 #include <libavutil/hwcontext.h>
 
+#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,6 +127,15 @@ static int encode(const char *device, int pictures, const char *file)
 		}
 	}
 	printf("packets=%d keys=%d extradata=%d\n", packets, keys, context->extradata_size);
+	{
+		/* (the stand-in, already loaded by the loader) */
+		void *mock = dlopen(mock_libva_path(), RTLD_NOW | RTLD_NOLOAD);
+		unsigned long (*encoded)(void) = mock ? (unsigned long (*)(void))dlsym(mock, "mock_va_pictures") : NULL;
+		int (*luma)(void) = mock ? (int (*)(void))dlsym(mock, "mock_va_last_luma") : NULL;
+
+		if (encoded && luma)
+			printf("mock: %lu pictures encoded, luma %d\n", encoded(), luma());
+	}
 	/* (capture_clips.c's save_main) */
 	if (avformat_alloc_output_context2(&output, NULL, "mp4", file) >= 0 && output)
 	{
