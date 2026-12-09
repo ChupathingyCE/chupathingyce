@@ -2315,6 +2315,16 @@ static const struct config_setting config_settings[] =
 		"In an automated test game, every player gets active camouflage this\n"
 		"many seconds in, for 20 seconds. 0 never does. For automated tests\n"
 		"only: it changes the game itself, so never leave it set on a host." },
+	{ "debug.network_test_elevator", _config_string, "\"\"", "HALO_NETWORK_TEST_ELEVATOR", _environment_value,
+		_platform_all,
+		"In an automated co-op test game, \"<seconds>[:<elevator>[:<rise>[:<bsp>]]]\":\n"
+		"the level's opening cutscene skipped, the host switches to that\n"
+		"structure BSP (-1: the one with the elevator) and erases the AI, each\n"
+		"machine puts its own players that high over the elevator (the first,\n"
+		"0, if not given), the host sends it to its other end every this many\n"
+		"seconds, and every machine logs its riders each tick while it moves.\n"
+		"Empty never does. For automated tests only: it changes the game\n"
+		"itself, so never leave it set on a host." },
 	{ "debug.network_test_melee", _config_real, "0.0", "HALO_NETWORK_TEST_MELEE", _environment_value, _platform_all,
 		"Every this many seconds, an automated test host brings its last player\n"
 		"in front of its first, and one strikes the other with melee. The host's\n"

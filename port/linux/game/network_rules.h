@@ -63,9 +63,11 @@ the 32-byte action and the buttons of four ticks (52 bytes in all) */
 /* ---------- prototypes/NETWORK_RULES.C */
 
 /* whether a biped is in floor contact with its elevator: not in the air,
-with a support surface, and its elevator counter just set (an elevator it
-remembers after a jump or a step off is not contact) */
-int network_rules_floor_contact(int airborne, int has_support_surface, int elevator_ticks);
+and its elevator counter just set (an elevator it remembers after a jump or
+a step off is not contact). A support surface is not asked for: that is a
+structure BSP's surface, and a biped standing on a machine's floor has none,
+so asking for one left every rider out. */
+int network_rules_floor_contact(int airborne, int elevator_ticks);
 
 /* (the host) whether a unit rides an elevator, for taking a client's word on
 where it is: its biped has an elevator that is a machine, and either that is
