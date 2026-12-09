@@ -15,6 +15,10 @@ screen's resolutions and audio devices left out), each found by its key.
 	settings_rows_test change <key> <step>    settings_row_change (a step on
 	                                          the setup screen), then as value
 	settings_rows_test reset <key>            settings_row_reset, then as value
+	settings_rows_test page <key>:<index>:<defaulted>...
+	                                          a page accepted (settings_row_accept
+	                                          in settings_row_write_order):
+	                                          "<key>.accept=<0|1 written|2 reset>"
 	settings_rows_test restart <key>...       after the other commands given
 	                                          before it on the same line:
 	                                          "<key>.restart=<0|1>"
@@ -174,6 +178,35 @@ int settings_rows_test_main(int argc, char **argv)
 				settings_row_reset(row);
 			print_value(argv[index]);
 			index++;
+		}
+		else if (!strcmp(command, "page"))
+		{
+			/* (a page accepted, as menu_screens.c's write_all: each
+			"<key>:<index>:<1 from DEFAULTS, 0 from a step>" given, PRESET
+			first, then LIGHTING, then the rest) */
+			int first = index, order;
+
+			while (index < argc && strchr(argv[index], ':'))
+				index++;
+			for (order = 0; order <= 2; order++)
+			{
+				int item;
+
+				for (item = first; item < index; item++)
+				{
+					char key[96];
+					int choice = 0, defaulted = 0;
+					const struct settings_row *row;
+					const char *colon = strchr(argv[item], ':');
+
+					snprintf(key, sizeof(key), "%.*s", (int)(colon - argv[item]), argv[item]);
+					sscanf(colon + 1, "%d:%d", &choice, &defaulted);
+					row = row_any(key);
+					if (!row || settings_row_write_order(row) != order)
+						continue;
+					printf("%s.accept=%d\n", key, settings_row_accept(row, choice, defaulted));
+				}
+			}
 		}
 		else if (!strcmp(command, "restart"))
 		{
