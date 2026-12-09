@@ -31,6 +31,12 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	                                         "preset_shown=<word or custom>"
 	                                         and each "preset_setting=<key>"
 	                                         ("potato.<setting>=<value>")
+	port_config_test rows <command>...       built with settings_rows.c
+	                                         (SETTINGS_ROWS_TEST): its rows,
+	                                         tools/tests/settings_rows_test.c
+	port_config_test hdr [level]             chooses the HDR row's level
+	                                         (with a word), then prints
+	                                         "hdr_shown=<level>"
 */
 
 #include "platform.h"
@@ -175,10 +181,20 @@ void SDL_free(void *memory)
 	free(memory);
 }
 
+#ifdef SETTINGS_ROWS_TEST
+/* (settings_rows_test.c: "rows" and its commands) */
+int settings_rows_test_main(int argc, char **argv);
+#endif
+
 int main(int argc, char **argv)
 {
 	int index = 2;
 	char text[600];
+
+#ifdef SETTINGS_ROWS_TEST
+	if (argc >= 2 && !strcmp(argv[1], "rows"))
+		return settings_rows_test_main(argc - 1, argv + 1);
+#endif
 
 	if (argc >= 4 && !strcmp(argv[1], "write"))
 	{
@@ -262,6 +278,17 @@ int main(int argc, char **argv)
 				printf("lighting_knob=%s\n", name);
 		}
 		config_look_log("map");
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "hdr"))
+	{
+		const char *shown;
+
+		/* (with a word: that level chosen, as the HDR row does) */
+		if (argc >= 3 && !config_hdr_choose(argv[2]))
+			printf("choose failed\n");
+		shown = config_hdr_shown();
+		printf("hdr_shown=%s\n", shown ? shown : "(none)");
 		return 0;
 	}
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))

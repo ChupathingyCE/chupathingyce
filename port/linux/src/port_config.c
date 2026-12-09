@@ -8153,3 +8153,38 @@ int config_lighting_choose(const char *level)
 	}
 	return written;
 }
+
+/* ---------- the HDR row: display.hdr and display.hdr_output as one
+setting, read from the two (nothing written for it) */
+
+static const char *const config_hdr_levels[] = { "off", "tone_mapped", "hdr_display" };
+
+const char *config_hdr_shown(void)
+{
+	if (config_setting_kind("display.hdr") < 0 || config_setting_kind("display.hdr_output") < 0)
+		return NULL;
+	/* (display.hdr_output does nothing without display.hdr) */
+	if (!config_boolean("display.hdr"))
+		return config_hdr_levels[0];
+	return config_hdr_levels[config_boolean("display.hdr_output") ? 2 : 1];
+}
+
+int config_hdr_choose(const char *level)
+{
+	int index;
+
+	if (!config_hdr_shown())
+		return 0;
+	for (index = 0; index < 3 && SDL_strncasecmp(config_hdr_levels[index], level,
+		strlen(config_hdr_levels[index]) + 1); index++)
+	{
+	}
+	if (index == 3)
+		return 0;
+	/* (Off leaves display.hdr_output as it is: it does nothing then) */
+	if (!config_write("display.hdr", index ? "true" : "false"))
+		return 0;
+	if (index == 2 || (index == 1 && config_boolean("display.hdr_output")))
+		return config_write("display.hdr_output", index == 2 ? "true" : "false");
+	return 1;
+}

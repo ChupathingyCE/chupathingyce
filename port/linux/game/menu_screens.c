@@ -191,7 +191,7 @@ static char const *const video_interface[] =
 };
 static char const *const video_hdr[] =
 {
-	"display.hdr", "display.hdr_output", "display.hdr_tone_mapping", "display.hdr_exposure",
+	"display.hdr", "display.hdr_tone_mapping", "display.hdr_exposure",
 	"display.hdr_paper_white", "display.hdr_peak", "display.hdr_ui_nits", NULL
 };
 static char const *const video_lighting[] =
@@ -315,6 +315,9 @@ struct staged
 	not known yet) */
 	int loaded;
 	int chosen;
+	/* chosen by DEFAULTS (Y), not by a step: a default then goes back to
+	following it (settings_row_accept) */
+	boolean defaulted;
 };
 
 struct target
@@ -400,6 +403,17 @@ static boolean windowed_shown(
 	return !strcmp(value, "windowed");
 }
 
+/* the level HDR shows now (staged): its choice, 0 OFF, 1 TONE MAPPED, 2 HDR
+DISPLAY, for HDR's other rows (settings_key_hdr_level) */
+static int hdr_shown(
+	void)
+{
+	struct settings_row const *hdr = settings_row_for_key("display.hdr");
+	struct staged const *staged = hdr ? staged_of_row(hdr) : NULL;
+
+	return staged && staged->chosen > 0 ? staged->chosen : 0;
+}
+
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 /* the friends' rows (the site's friends.py), on FRIENDS */
 static boolean privacy_friends_row(
@@ -480,6 +494,13 @@ static short line_rows(
 			if (row && windowed_shown() != !strcmp(text, "display.window_size"))
 				row = NULL;
 		}
+		/* (HDR's rows as HDR shown has them) */
+		else if (settings_key_hdr_level(text))
+		{
+			row = settings_row_for_key_any_mode(text);
+			if (row && hdr_shown() < settings_key_hdr_level(text))
+				row = NULL;
+		}
 		else
 			row = settings_row_for_key(text);
 		if (!row)
@@ -528,6 +549,7 @@ static void stage_row(
 	staged->loaded = settings_row_choice_now(row);
 #endif
 	staged->chosen = staged->loaded;
+	staged->defaulted = FALSE;
 }
 
 /* every row of every page of the screen, their values as config.toml has
@@ -544,7 +566,8 @@ static void stage_all(
 
 		for (text = screen_now()->pages[page].lines; *text; text++)
 		{
-			if (!strcmp(*text, "display.resolution") || !strcmp(*text, "display.window_size"))
+			if (!strcmp(*text, "display.resolution") || !strcmp(*text, "display.window_size") ||
+				settings_key_hdr_level(*text))
 			{
 				struct settings_row const *row = settings_row_for_key_any_mode(*text);
 
@@ -608,27 +631,29 @@ static void write_all(
 	void)
 {
 	short index;
+	int order;
 	boolean written = FALSE;
 
+	/* (PRESET, then LIGHTING, then the rest: settings_row_write_order) */
+	for (order = 0; order <= 2; order++)
 	for (index = 0; index < menu_screens.staged_count; index++)
 	{
 		struct staged *staged = &menu_screens.staged[index];
 
-		if (staged->chosen == staged->loaded || staged->chosen < 0)
-			continue;
-		/* (a default chosen: the setting back to following the default, as
-config.toml has it with nothing chosen) */
-		if (staged->row && staged->chosen == settings_row_choice_default(staged->row))
+		if (staged->chosen == staged->loaded || staged->chosen < 0 ||
+			(staged->row ? settings_row_write_order(staged->row) : 2) != order)
 		{
-			settings_row_reset(staged->row);
-			platform_log("menus: %s back to its default", settings_row_key(staged->row));
+			continue;
 		}
-		else if (staged->row)
+		if (staged->row)
 		{
 			char value[96];
+			int result = settings_row_accept(staged->row, staged->chosen, staged->defaulted);
 
 			settings_row_choice(staged->row, staged->chosen, value, sizeof(value), NULL, 0);
-			if (settings_row_choose(staged->row, staged->chosen))
+			if (result == 2)
+				platform_log("menus: %s back to its default", settings_row_key(staged->row));
+			else if (result)
 				platform_log("menus: %s = %s", settings_row_key(staged->row), value);
 			else
 				platform_log("menus: could not set %s", settings_row_key(staged->row));
@@ -670,7 +695,10 @@ static void defaults(
 					int value = settings_row_choice_default(staged->row);
 
 					if (value >= 0)
+					{
 						staged->chosen = value;
+						staged->defaulted = TRUE;
+					}
 				}
 			}
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
@@ -770,6 +798,7 @@ static void step(
 	if (staged->chosen < 0)
 		staged->chosen = direction > 0 ? -1 : 0;
 	staged->chosen = ((staged->chosen + direction) % count + count) % count;
+	staged->defaulted = FALSE;
 	ui_play_audio_feedback_sound(SOUND_CURSOR);
 }
 

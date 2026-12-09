@@ -248,11 +248,17 @@ int SDL_strncasecmp(const char *first, const char *second, size_t length);
 """
 
 
-def build(cc, kind, directory):
-	"""The test program for a kind of build, in directory."""
+def build(cc, kind, directory, rows=False):
+	"""The test program for a kind of build, in directory; with rows, with
+	the settings rows too (settings_rows.c, as the Guide's build has them:
+	tools/tests/settings_rows_test.c's commands after "rows")."""
 	source = directory / "source"
 	(source / "SDL3").mkdir(parents=True, exist_ok=True)
 	shutil.copy(ROOT / "port/linux/src/port_config.c", source)
+	if rows:
+		for name in ("settings_rows.c", "settings_rows.h", "steam_client_bridge.h", "workshop_decisions.h", "launcher.h",
+			"modern_lighting.h"):
+			shutil.copy(ROOT / "port/linux/src" / name, source)
 	shutil.copy(ROOT / "port/linux/src/port_config.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
@@ -265,10 +271,13 @@ def build(cc, kind, directory):
 	(source / "posix.h").write_text(STUB_POSIX)
 	(source / "SDL3/SDL.h").write_text(STUB_SDL)
 	program = directory / f"port_config_test_{kind}"
+	# (a build's rows without the lists only some builds use: unused there)
+	extra = ["-DSETTINGS_ROWS_TEST", "-DHALO_GUIDE", "-Wno-unused-const-variable", str(source / "settings_rows.c"),
+		str(ROOT / "tools/tests/settings_rows_test.c")] if rows else []
 	subprocess.run([cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_DARWIN_C_SOURCE", "-Wall", "-Werror", "-g",
 		"-DHALO_PORT_CONFIG_TEST", *DEFINES[kind], "-I", str(source), "-I", str(ROOT / "port/third_party/tomlc17"),
 		str(source / "port_config.c"), str(ROOT / "tools/tests/port_config_test.c"),
-		str(ROOT / "port/third_party/tomlc17/tomlc17.c"), "-lpthread", "-o", str(program)],
+		str(ROOT / "port/third_party/tomlc17/tomlc17.c"), *extra, "-lpthread", "-o", str(program)],
 		check=True)
 	return program
 
@@ -1868,6 +1877,281 @@ def lighting_lines(output):
 	return [line[len("log: "):] for line in output.splitlines() if line.startswith("log: lighting:")]
 
 
+def row_values(output):
+	"""settings_rows_test's rows: key -> (shown, index now, index of the
+	default, count), or None for a row not shown."""
+	rows = {}
+	for key, text in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.row=(.*)$", output, re.M):
+		if text == "(hidden)":
+			rows[key] = None
+		else:
+			shown, now, default, count = text.rsplit("|", 3)
+			rows[key] = (shown, int(now), int(default), int(count))
+	return rows
+
+
+def test_rows_preset_accept(program, directory, kind):
+	"""A page of the Chupathingy menus accepted (menu_screens.c: each value
+	changed written with settings_row_choose, PRESET first) writes a preset's
+	level as the pages of widgets do: LIGHTING's after PRESET even where the
+	row shows it already, and its default too (Enhanced under Performance),
+	so the level picked is the player's and comes before the preset's.
+	CUSTOM writes nothing."""
+	def case_with(name, values):
+		case = Case(program, directory / f"accept_{name}")
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		if values:
+			set_look_file(case, kind, values)
+		else:
+			fresh_file(case, kind)
+		return case
+
+	def file_values(case, *keys):
+		text = case.text()
+		return {key: dict(re.findall(r"^([a-z_]+) = (.*)$", text, re.M)).get(key.split(".", 1)[1]) for key in keys}
+
+	case = case_with("fresh", None)
+	_, output = case.run("rows", "value", "display.preset", "display.lighting")
+	rows = row_values(output)
+	check(rows["display.preset"] and rows["display.lighting"], f"accept: rows {rows}")
+	xbox = 0
+	# (PRESET XBOX, then LIGHTING XBOX: both written)
+	_, output = case.run("rows", "choose", "display.preset", str(xbox), "choose", "display.lighting", str(xbox))
+	check(output.count("choose=1") == 2, f"accept/xbox+xbox: {output}")
+	check(file_values(case, "display.preset", "display.lighting") == {"display.preset": '"xbox"',
+		"display.lighting": '"xbox"'}, f"accept/xbox+xbox: {file_values(case, 'display.preset', 'display.lighting')}")
+	# (Performance's file, LIGHTING ENHANCED, the default: written, and shown)
+	case = case_with("performance", {"display.preset": '"performance"'})
+	_, output = case.run("rows", "value", "display.lighting")
+	enhanced = row_values(output)["display.lighting"][2]
+	# (CUSTOM where Performance turns the light effects off: not on Android
+	# and the consoles, which have none)
+	custom = row_values(output)["display.lighting"][0] == "CUSTOM"
+	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink")), f"accept/performance: {output}")
+	_, output = case.run("rows", "choose", "display.lighting", str(enhanced))
+	check("choose=1" in output and row_values(output)["display.lighting"][0] == "ENHANCED", f"accept/enhanced: {output}")
+	check(file_values(case, "display.lighting")["display.lighting"] == '"enhanced"', f"accept/enhanced: {case.text()}")
+	_, output = case.run("rows", "value", "display.preset", "display.lighting")
+	# (and PRESET then CUSTOM where the level changed a setting
+	# Performance sets: the level picked comes before Performance's)
+	check(row_values(output)["display.lighting"][0] == "ENHANCED" and
+		row_values(output)["display.preset"][0] == ("CUSTOM" if custom else "PERFORMANCE"),
+		f"accept/enhanced next start: {output}")
+	# (CUSTOM: nothing written)
+	case = case_with("custom", None)
+	before = case.text()
+	_, output = case.run("rows", "choose", "display.lighting", str(row_values(output)["display.lighting"][3] - 1),
+		"choose", "display.preset", "3")
+	check(output.count("choose=0") == 2 and case.text() == before, f"accept/custom: {output}")
+HDR_KEYS = ("display.hdr", "display.hdr_output")
+
+
+def hdr_lines(text):
+	"""The file's lines that set display.hdr or display.hdr_output."""
+	return re.findall(r"^hdr(?:_output)? = .*$", text, re.M)
+
+
+def test_hdr_row(program, directory, defaults, kind):
+	"""The HDR row reads display.hdr and display.hdr_output as one setting:
+	OFF without display.hdr (display.hdr_output alone does nothing), TONE
+	MAPPED with it, HDR DISPLAY with both. Nothing is written for it as the
+	game starts, so a file of any version keeps both settings as they are,
+	and a change after the first start (the file edited, HALO_HDR,
+	HALO_HDR_OUTPUT) shows at once. Choosing a level writes display.hdr, and
+	display.hdr_output only where the level needs it changed. Builds without
+	HDR (Android) have no row."""
+	case = Case(program, directory / "hdr")
+	text = fresh_file(case, kind)
+	_, output = case.run("hdr")
+	if "\n# hdr = " not in text:
+		check("hdr_shown=(none)" in output, f"hdr/{kind}: {output}")
+		return
+	check("hdr_shown=off" in output, f"hdr: new file {output}")
+	expected = {("false", "false"): "off", ("false", "true"): "off", ("true", "false"): "tone_mapped",
+		("true", "true"): "hdr_display"}
+	for number, (hdr, output_value) in enumerate(itertools.product((None, "false", "true"), repeat=2)):
+		case = Case(program, directory / f"hdr_{number}")
+		set_look_file(case, kind, {name: value for name, value in zip(HDR_KEYS, (hdr, output_value)) if value})
+		before = hdr_lines(case.text())
+		_, output = case.run("hdr")
+		shown = expected[(hdr or "false", output_value or "false")]
+		label = f"hdr/{hdr}/{output_value}"
+		check(f"hdr_shown={shown}" in output, f"{label}: {output}")
+		# (three starts: the file's lines as they were)
+		for _ in range(3):
+			case.get(*HDR_KEYS)
+			check(hdr_lines(case.text()) == before, f"{label}: written {hdr_lines(case.text())} from {before}")
+		# (changed after the first start: the file edited, then the environment)
+		for edited in itertools.product(("false", "true"), repeat=2):
+			text = case.text()
+			for name, value in zip(HDR_KEYS, edited):
+				key = name.split(".", 1)[1]
+				text, count = re.subn(rf"^#? ?{key} = .*$", f"{key} = {value}", text, count=1, flags=re.M)
+				check(count == 1, f"{label}: no {name} line")
+			case.path.write_text(text)
+			_, output = case.run("hdr")
+			check(f"hdr_shown={expected[edited]}" in output, f"{label}: edited {edited} {output}")
+			for environment in itertools.product(("false", "true"), repeat=2):
+				_, output = case.run("hdr", environment_extra=dict(zip(("HALO_HDR", "HALO_HDR_OUTPUT"), environment)))
+				check(f"hdr_shown={expected[environment]}" in output, f"{label}: environment {environment} {output}")
+			check(hdr_lines(case.text()) == [f"{name.split('.', 1)[1]} = {value}" for name, value in zip(HDR_KEYS, edited)],
+				f"{label}: {edited} written {hdr_lines(case.text())}")
+	# a level chosen, from each file
+	writes = {"off": {"display.hdr": "false"}, "tone_mapped": {"display.hdr": "true", "display.hdr_output": "false"},
+		"hdr_display": {"display.hdr": "true", "display.hdr_output": "true"}}
+	for number, ((hdr, output_value), level) in enumerate(itertools.product(
+		itertools.product((None, "false", "true"), repeat=2), writes)):
+		case = Case(program, directory / f"hdr_choose_{number}")
+		set_look_file(case, kind, {name: value for name, value in zip(HDR_KEYS, (hdr, output_value)) if value})
+		_, output = case.run("hdr", level)
+		label = f"hdr/choose/{hdr}/{output_value}/{level}"
+		check(f"hdr_shown={level}" in output and "choose failed" not in output, f"{label}: {output}")
+		values, _ = case.get(*HDR_KEYS)
+		check(all(values[name] == value for name, value in writes[level].items()), f"{label}: {values}")
+		# (display.hdr_output written only where the level changes it)
+		lines = hdr_lines(case.text())
+		output_line = [line for line in lines if line.startswith("hdr_output = ")]
+		if output_value is None and level != "hdr_display":
+			check(not output_line, f"{label}: {lines}")
+		elif level == "off":
+			check(output_line == ([f"hdr_output = {output_value}"] if output_value else []), f"{label}: {lines}")
+	_, output = Case(program, directory / "hdr_choose_0").run("hdr", "bright")
+	check("choose failed" in output, f"hdr/choose/bright: {output}")
+
+
+HDR_DETAILS = {"display.hdr_tone_mapping": 1, "display.hdr_exposure": 1, "display.hdr_paper_white": 2,
+	"display.hdr_peak": 2, "display.hdr_ui_nits": 2}
+
+
+def test_rows_hdr(program, directory, kind):
+	"""The HDR row (settings_rows.c) as the setup screen and the Chupathingy
+	menus show it: OFF, TONE MAPPED or HDR DISPLAY from display.hdr and
+	display.hdr_output, its other rows only with HDR on (an HDR display's
+	only with HDR DISPLAY). A step writes display.hdr, and
+	display.hdr_output only where the level needs it changed; a restart
+	only for a change of HDR DISPLAY; a reset sets both back to following
+	their defaults. Android has no row."""
+	names = ("OFF", "TONE MAPPED", "HDR DISPLAY")
+
+	def case_with(name, values):
+		case = Case(program, directory / f"rows_hdr_{name}")
+		if values:
+			set_look_file(case, kind, values)
+		else:
+			fresh_file(case, kind)
+		return case
+
+	def shown(case, *commands):
+		_, output = case.run("rows", *commands, "value", "display.hdr", *HDR_DETAILS)
+		return row_values(output), output
+
+	rows, output = shown(case_with("fresh", None))
+	if "\n# hdr = " not in case_with("probe", None).text():
+		check(rows["display.hdr"] is None, f"rows/hdr/{kind}: {output}")
+		return
+	for number, (hdr, output_value) in enumerate(itertools.product((None, "false", "true"), repeat=2)):
+		values = {name: value for name, value in zip(HDR_KEYS, (hdr, output_value)) if value}
+		level = 0 if hdr != "true" else 2 if output_value == "true" else 1
+		label = f"rows/hdr/{hdr}/{output_value}"
+		case = case_with(str(number), values)
+		before = case.text()
+		rows, output = shown(case)
+		check(rows["display.hdr"] == (names[level], level, 0, 3), f"{label}: {rows['display.hdr']}")
+		for key, needs in HDR_DETAILS.items():
+			check((rows[key] is not None) == (level >= needs), f"{label}: {key} {rows[key]}")
+		check(case.text() == before, f"{label}: written")
+		# (each level chosen, as a page's accept: what is written)
+		for choice in range(3):
+			case = case_with(f"{number}_{choice}", values)
+			_, output = case.run("rows", "choose", "display.hdr", str(choice), "restart", "display.hdr")
+			rows = row_values(output)
+			check(rows["display.hdr"][:2] == (names[choice], choice), f"{label}/choose {choice}: {output}")
+			check(("choose=1" in output) == (choice != level), f"{label}/choose {choice}: {output}")
+			restart = (choice == 2) != (level == 2)
+			check(f"display.hdr.restart={int(restart)}" in output, f"{label}/choose {choice}: restart {output}")
+			lines = hdr_lines(case.text())
+			if choice == level:
+				check(case.text() == before, f"{label}/choose {choice}: written {lines}")
+				continue
+			want = ["hdr = true" if choice else "hdr = false"]
+			if choice == 2 or (choice == 1 and output_value == "true"):
+				want.append("hdr_output = " + ("true" if choice == 2 else "false"))
+			elif output_value:
+				want.append(f"hdr_output = {output_value}")
+			check(sorted(lines) == sorted(want), f"{label}/choose {choice}: {lines} not {want}")
+	# (the setup screen's steps, and its reset)
+	case = case_with("steps", None)
+	_, output = case.run("rows", "change", "display.hdr", "1", "restart", "display.hdr")
+	check(row_values(output)["display.hdr"][0] == "TONE MAPPED" and "display.hdr.restart=0" in output and
+		hdr_lines(case.text()) == ["hdr = true"], f"rows/hdr/step: {output} {hdr_lines(case.text())}")
+	_, output = case.run("rows", "change", "display.hdr", "1", "restart", "display.hdr")
+	check(row_values(output)["display.hdr"][0] == "HDR DISPLAY" and "display.hdr.restart=1" in output and
+		sorted(hdr_lines(case.text())) == ["hdr = true", "hdr_output = true"], f"rows/hdr/step: {output}")
+	_, output = case.run("rows", "change", "display.hdr", "1")
+	check(row_values(output)["display.hdr"][0] == "OFF" and
+		sorted(hdr_lines(case.text())) == ["hdr = false", "hdr_output = true"], f"rows/hdr/step: {output}")
+	# (the new Video Setup's accept: OFF picked writes what the step writes,
+	# display.hdr_output kept; OFF from DEFAULTS is the reset, both back)
+	for defaulted, want in (("0", ["hdr = false", "hdr_output = true"]), ("1", [])):
+		page = case_with(f"page_{defaulted}", {"display.hdr": "true", "display.hdr_output": "true"})
+		_, output = page.run("rows", "page", f"display.hdr:0:{defaulted}")
+		check(sorted(hdr_lines(page.text())) == want, f"rows/hdr/page {defaulted}: {hdr_lines(page.text())} {output}")
+	_, output = case.run("rows", "change", "display.hdr", "-1", "reset", "display.hdr")
+	check(row_values(output)["display.hdr"][0] == "OFF" and not hdr_lines(case.text()),
+		f"rows/hdr/reset: {output} {hdr_lines(case.text())}")
+
+
+def test_rows_page_defaults(program, directory, kind):
+	"""The new Video Setup's DEFAULTS (Y) then accept: PRESET and LIGHTING go
+	back to following their defaults (nothing written for them, nothing the
+	preset sets changed), while a level picked by hand is still written; and
+	a page is written PRESET first, then LIGHTING, then the rest, so a
+	setting the preset sets keeps the value picked with it."""
+	presets = {"desktop": "performance", "desktop_glow": "performance", "desktop32": "performance",
+		"steamlink": None, "console": "xbox", "android": "performance"}
+	keys = ("display.light_effects", "display.doors_block_light", "display.per_pixel_lighting",
+		"display.shadow_resolution", "display.anti_aliasing")
+	case = Case(program, directory / "page_defaults")
+	if presets[kind]:
+		set_look_file(case, kind, {"display.preset": f'"{presets[kind]}"'})
+	else:
+		fresh_file(case, kind)
+	text = case.text()
+	for rows_key in ("display.lighting", "display.preset"):
+		case.path.write_text(text)
+		before, _ = case.get(*keys)
+		_, output = case.run("rows", "value", rows_key)
+		default = row_values(output)[rows_key][2]
+		_, output = case.run("rows", "page", f"{rows_key}:{default}:1")
+		check(f"{rows_key}.accept=2" in output, f"page/{kind}/{rows_key}: {output}")
+		key = rows_key.split(".", 1)[1]
+		check(not re.search(rf"^{key} = ", case.text(), re.M), f"page/{kind}/{rows_key}: written")
+		if rows_key == "display.lighting":
+			values, _ = case.get(*keys)
+			check(values == before, f"page/{kind}/{rows_key}: {before} -> {values}")
+	# (the default level picked by hand, by a step: written)
+	case.path.write_text(text)
+	_, output = case.run("rows", "value", "display.lighting")
+	default = row_values(output)["display.lighting"][2]
+	_, output = case.run("rows", "page", f"display.lighting:{default}:0")
+	check("display.lighting.accept=1" in output and re.search(r'^lighting = "enhanced"$', case.text(), re.M),
+		f"page/{kind}/picked: {output}")
+	# (ANTI-ALIASING picked before PRESET on the page: it keeps the pick)
+	case = Case(program, directory / "page_order")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.anti_aliasing", "display.preset")
+	rows = row_values(output)
+	if not rows.get("display.anti_aliasing") or not rows.get("display.preset"):
+		return
+	aa = rows["display.anti_aliasing"]
+	pick = (aa[1] + 1) % aa[3]
+	case.run("rows", "page", f"display.anti_aliasing:{pick}:0", "display.preset:2:0")
+	_, output = case.run("rows", "value", "display.anti_aliasing", "display.preset")
+	check(row_values(output)["display.anti_aliasing"][1] == pick and
+		re.search(r'^preset = "performance"$', case.text(), re.M), f"page/{kind}/order: {output}")
+
+
 def test_lighting(program, directory, defaults, kind):
 	"""display.lighting: "enhanced" by default, the settings' own defaults;
 	"xbox" turns the light effects off and lets light through doors; "max"
@@ -2292,6 +2576,15 @@ def main():
 		except AssertionError as error:
 			print(f"FAIL steamlink: test_steamlink_preset: {error}")
 			failures += 1
+		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
+			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
+			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr):
+				try:
+					test(program, directory / f"{kind}_rows" / "cases", kind)
+					print(f"ok   {kind}: {test.__name__}")
+				except AssertionError as error:
+					print(f"FAIL {kind}: {test.__name__}: {error}")
+					failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
 			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
 			try:
@@ -2310,7 +2603,8 @@ def main():
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
-				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting):
+				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
+				test_hdr_row):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
