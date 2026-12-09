@@ -19,6 +19,7 @@ boolean mcc_hud_icon_draw(long bitmap_group_index, struct bitmap_data const *bit
     real_rectangle2d const *clip, rectangle2d *cursor, pixel32 color,
     struct icon_hud_element_definition const *icon, boolean menu);
 void mcc_hud_glyphs_dispose(void);
+boolean mcc_hud_meter_point_sampled(struct bitmap_data const *bitmap);
 void mcc_hud_weapon_frame_begin(long hud_index);
 void mcc_hud_weapon_frame_end(void);
 struct hud_absolute_placement_definition const *mcc_hud_child_placement(
@@ -43,6 +44,7 @@ the shared code calls do nothing, their arguments unevaluated */
 #define mcc_hud_anchor_point(a0, a1, a2, a3, a4, a5, a6) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), (void)sizeof(a5), (void)sizeof(a6), (boolean)0)
 #define mcc_hud_bitmap_scale(a0) ((void)sizeof(a0), (real)1)
 #define mcc_hud_canvas_scale() ((real)1)
+#define mcc_hud_meter_point_sampled(a0) ((void)sizeof(a0), (boolean)0)
 #define mcc_hud_child_placement(a0, a1, a2) ((void)sizeof(a1), (void)sizeof(a2), (a0))
 #define mcc_hud_icon_draw(a0, a1, a2, a3, a4, a5, a6) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), (void)sizeof(a5), (void)sizeof(a6), (boolean)0)
 #define mcc_hud_title_bounds(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)0)

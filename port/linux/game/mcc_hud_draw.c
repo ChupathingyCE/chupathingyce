@@ -29,6 +29,7 @@ MCC prompts draw the stock style (2) and no controller glyphs */
 long halo_screen_width(void);
 int config_boolean(char const *name);
 long hud_hires_asset_count(void);
+long hud_hires_mcc_asset(void const *bitmap);
 char const *hud_hires_asset_tag(long asset);
 /* port: GulchCE's high-res HUD registers these buttons as placeholders,
 which ours does not do yet: MCC maps keep their own button art here */
@@ -75,6 +76,18 @@ void mcc_hud_weapon_frame_begin(long hud_index)
 void mcc_hud_weapon_frame_end(void)
 {
     mcc_weapon_frame=NONE;
+}
+
+/* Whether a meter's sheet is point sampled: an MCC map's own sheet (not one
+ * the high-res HUD stands in for, hud_hires_mcc_asset). A meter's fill order
+ * is in its texels' color; filtered, a texel at the edge of one of its rows
+ * mixes in the row next to it or the gap between them, and the fill there
+ * runs on past the meter's value as a thin line (Crash Site's minigun: a
+ * line along the top of its third ammunition bar, #2494). Its edges are a
+ * little rougher point sampled, as the Xbox's were drawn larger. */
+boolean mcc_hud_meter_point_sampled(struct bitmap_data const *bitmap)
+{
+    return mcc_cache_tags_loaded() && bitmap && hud_hires_mcc_asset(bitmap) == NONE;
 }
 
 void mcc_hud_glyphs_dispose(void)
