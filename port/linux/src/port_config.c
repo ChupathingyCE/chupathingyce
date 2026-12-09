@@ -1639,8 +1639,9 @@ static const struct config_setting config_settings[] =
 		"Ask your router to forward the internet play port (UPnP)." },
 	{ "network.map_downloads", _config_string, "\"ask\"", "HALO_NET_MAP_DOWNLOADS", _environment_value,
 		_platform_all,
-		"Download a missing Custom Edition map from the community repositories:\n"
-		"\"ask\", \"always\" or \"never\". \"never\" downloads no maps, but the\n"
+		"Download a missing Custom Edition map from the community repositories,\n"
+		"and a playlist's missing maps from its verified map set: \"ask\",\n"
+		"\"always\" or \"never\". \"never\" downloads no maps, but the\n"
 		"blacklist of maps that crash games is still fetched and checked (see\n"
 		"network.maps_url)." },
 #ifdef HALO_HOST_MAP_DOWNLOADS
@@ -1663,10 +1664,13 @@ static const struct config_setting config_settings[] =
 		"games comes from. Its index is signed, so a copy of it elsewhere works\n"
 		"too. Leave it empty to turn it off: nothing is fetched from it and no\n"
 		"map is blocked." },
+	/* (network.map_downloads's since v0.9.3: read while it isn't set, and
+	HALO_NET_PLAYLIST_DOWNLOADS over both, config_playlist_downloads) */
 	{ "network.playlist_downloads", _config_string, "\"ask\"", "HALO_NET_PLAYLIST_DOWNLOADS", _environment_value,
-		_platform_all,
-		"When you join a playlist's game, offer its missing maps from the\n"
-		"playlist's verified map set: \"ask\", \"always\" or \"never\"." },
+		_platform_all | _platform_old,
+		"Used when network.map_downloads isn't set. When you join a playlist's\n"
+		"game, offer its missing maps from the playlist's verified map set:\n"
+		"\"ask\", \"always\" or \"never\"." },
 	{ "network.join_from_clipboard", _config_string, "\"never\"", "HALO_NET_JOIN_FROM_CLIPBOARD", _environment_value,
 		_platform_all,
 		"What to do with an invite link on the clipboard when Chupathingy\n"
@@ -8286,6 +8290,68 @@ const char *config_hdr_shown(void)
 	if (!config_boolean("display.hdr"))
 		return config_hdr_levels[0];
 	return config_hdr_levels[config_boolean("display.hdr_output") ? 2 : 1];
+}
+
+/* ---------- MAP DOWNLOADS: a playlist's missing maps follow
+network.map_downloads once it is set; an older file's
+network.playlist_downloads (nothing written for it) while it isn't */
+
+const char *config_playlist_downloads(void)
+{
+	long index = config_setting_index("network.map_downloads"), older = config_setting_index("network.playlist_downloads");
+	int chosen = 0, given = 0;
+
+#ifndef HALO_XBOX_CONSOLE
+	/* (HALO_NET_PLAYLIST_DOWNLOADS over both, as before) */
+	if (config_getenv("HALO_NET_PLAYLIST_DOWNLOADS"))
+		return config_string("network.playlist_downloads");
+#endif
+	/* (set: in the file or the environment, or written this run, and not
+	reset since) */
+	if (index >= 0 && older >= 0 && config_setting_kind("network.map_downloads") >= 0)
+	{
+		config_value("network.map_downloads", _config_string);
+		pthread_mutex_lock(&config_lock);
+		chosen = config_touched[index] > 0 || (!config_touched[index] && config_given[index]);
+		given = config_touched[older] > 0 || (!config_touched[older] && config_given[older]);
+		pthread_mutex_unlock(&config_lock);
+	}
+	if (!given)
+		return config_string("network.map_downloads");
+	if (!chosen)
+		return config_string("network.playlist_downloads");
+	/* (both set: the stricter, never over ask over always, until MAP
+	DOWNLOADS is chosen again, config_map_downloads_choose) */
+	{
+		static const char *const order[] = { "never", "ask", "always" };
+		const char *map = config_string("network.map_downloads"), *playlist = config_string("network.playlist_downloads");
+		int map_rank = 1, playlist_rank = 1, rank;
+
+		for (rank = 0; rank < 3; rank++)
+		{
+			if (!SDL_strncasecmp(map, order[rank], strlen(order[rank]) + 1))
+				map_rank = rank;
+			if (!SDL_strncasecmp(playlist, order[rank], strlen(order[rank]) + 1))
+				playlist_rank = rank;
+		}
+		return order[map_rank < playlist_rank ? map_rank : playlist_rank];
+	}
+}
+
+int config_map_downloads_choose(const char *word)
+{
+	if (!config_write("network.map_downloads", word))
+		return 0;
+	/* (an older file's playlist setting commented out where it is, nothing
+	added: the choice made now decides for playlists too) */
+	config_reset("network.playlist_downloads");
+	return 1;
+}
+
+void config_map_downloads_reset(void)
+{
+	config_reset("network.map_downloads");
+	config_reset("network.playlist_downloads");
 }
 
 /* ---------- FRAME RATE: smooth motion follows display.max_fps once it is

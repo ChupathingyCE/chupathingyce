@@ -1218,7 +1218,8 @@ int map_download_setting(void)
 
 void map_download_set_setting(int setting)
 {
-	config_write("network.map_downloads", map_archive_setting_word(setting));
+	/* (MAP DOWNLOADS, for playlists too: config_map_downloads_choose) */
+	config_map_downloads_choose(map_archive_setting_word(setting));
 }
 
 int map_download_possible(const char *name)

@@ -689,6 +689,8 @@ static int row_write(const struct settings_row *row, const char *value)
 		return config_vsync_choose(value);
 	if (!strcmp(row->key, "display.max_fps"))
 		return config_frame_rate_choose(value);
+	if (!strcmp(row->key, "network.map_downloads"))
+		return config_map_downloads_choose(value);
 	return config_write(row->key, value);
 }
 
@@ -1162,6 +1164,8 @@ void settings_row_reset(const struct settings_row *row)
 	}
 	else if (!strcmp(row->key, "display.max_fps"))
 		config_frame_rate_reset();
+	else if (!strcmp(row->key, "network.map_downloads"))
+		config_map_downloads_reset();
 	else
 		config_reset(row->key);
 #ifdef HALO_LAUNCHER
@@ -1393,7 +1397,7 @@ static const struct
 	{ "network.allow_upnp",
 	  "Ask the router to forward the game's port." },
 	{ "network.map_downloads",
-	  "Download missing Custom Edition maps." },
+	  "Download missing maps, for games and playlists." },
 	{ "network.map_downloads_from_host",
 	  "From the host, not us, and we haven't checked them." },
 	{ "network.join_from_clipboard",

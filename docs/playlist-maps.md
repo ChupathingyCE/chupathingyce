@@ -155,9 +155,15 @@ When you pick a game whose playlist has a manifest, before joining:
    manifest's folders and names is ever written.
 5. Then it joins the game. No still joins it, with whatever maps you have.
 
-`network.playlist_downloads` in config.toml decides: `"ask"` (the
-default), `"always"` (download without asking) or `"never"` (don't check
-playlists). It is separate from `network.map_downloads`, which is about a
-single missing Custom Edition map.
+MAP DOWNLOADS in Network Settings (`network.map_downloads` in
+config.toml) decides, as it does for a single missing Custom Edition map:
+`"ask"` (the default), `"always"` (download without asking) or `"never"`
+(don't check playlists). Don't ask again writes it there. An older file's
+`network.playlist_downloads` still counts: alone while
+`network.map_downloads` isn't set, and with both set the stricter of the
+two (never, then ask, then always). Choosing MAP DOWNLOADS (or its
+defaults) comments that older line out, so the choice decides from then
+on. `HALO_NET_PLAYLIST_DOWNLOADS` still works over both; new files don't
+have it.
 
 Desktop and Android builds do this. Console builds don't yet.

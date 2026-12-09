@@ -1876,7 +1876,8 @@ static void build_rows(void)
 			break;
 		case _family_custom_edition:
 			row_add(_action_add_halo_pc, "ADD THE CE INSTALLER");
-			row = row_add(_action_downloads, "DOWNLOADS");
+			/* (MAP DOWNLOADS: for playlists' maps too) */
+			row = row_add(_action_downloads, "MAP DOWNLOADS");
 			row->cycles = 1;
 			snprintf(row->value, sizeof(row->value), "%s", downloads_word());
 			break;
@@ -3426,7 +3427,7 @@ static void cycle(const struct row *row, int step)
 	for (index = 0; index < 3 && strcmp(setting, words[index]); index++)
 		;
 	index = ((index % 3) + step + 3) % 3;
-	config_write("network.map_downloads", words[index]);
+	config_map_downloads_choose(words[index]);
 }
 
 static void back(void)
