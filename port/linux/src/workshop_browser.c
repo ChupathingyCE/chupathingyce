@@ -1283,6 +1283,9 @@ static void *preview_thread(void *context)
 	unsigned char *data, *pixels = NULL, *small = NULL;
 	int size = 0, width = 0, height = 0, small_width = 0, small_height = 0;
 	struct preview_failure failure;
+#ifdef HALO_GAME_BROWSER
+	char sized[256];
+#endif
 
 	memset(&failure, 0, sizeof(failure));
 	/* (the item's own picture first, then the cache, then Steam's: one that
@@ -1320,7 +1323,11 @@ static void *preview_thread(void *context)
 		free(answer);
 	}
 	data = NULL;
-	if (!pixels && job->url[0] && !(data = download(job->url, &size, &failure)) && failure.transient && job->cache[0])
+	/* (Steam's picture host asked for it at the size it is shown: the
+	pictures larger than the decoder takes come too) */
+	if (job->url[0] && !workshop_browser_picture_url(job->url, sized, sizeof(sized)))
+		snprintf(sized, sizeof(sized), "%s", job->url);
+	if (!pixels && job->url[0] && !(data = download(sized, &size, &failure)) && failure.transient && job->cache[0])
 	{
 		/* (cut off or no answer: nothing half kept, the next try starts clean) */
 		remove(job->cache);

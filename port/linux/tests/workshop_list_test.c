@@ -77,6 +77,20 @@ int main(void)
 	CHECK(workshop_browser_steam_url("2962107814", url, sizeof(url)) &&
 		!strcmp(url, "steam://url/CommunityFilePage/2962107814"));
 	CHECK(!workshop_browser_steam_url("29621&x", url, sizeof(url)));
+	/* a picture asked for at the size it is shown (Steam's resize query) */
+	{
+		char picture[256];
+
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/", picture, sizeof(picture)) &&
+			!strcmp(picture, "https://images.steamusercontent.com/ugc/1/AB/?imw=768&imh=768&ima=fit&impolicy=Letterbox"));
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/?a=1", picture,
+			sizeof(picture)) && !strcmp(picture,
+			"https://images.steamusercontent.com/ugc/1/AB/?a=1&imw=768&imh=768&ima=fit&impolicy=Letterbox"));
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/?imw=100", picture,
+			sizeof(picture)) && !strcmp(picture, "https://images.steamusercontent.com/ugc/1/AB/?imw=100"));
+		CHECK(!workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/", picture, 40));
+		CHECK(!workshop_browser_picture_url("", picture, sizeof(picture)));
+	}
 	CHECK(!workshop_browser_id_valid("") && !workshop_browser_id_valid("123456789012345678901"));
 	CHECK(!strcmp(workshop_browser_kind_name("gametypes"), "Game types"));
 	CHECK(!strcmp(workshop_browser_kind_name("odd"), "Item"));
