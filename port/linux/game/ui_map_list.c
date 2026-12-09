@@ -188,6 +188,7 @@ static void ce_map_tidy_name(
 #include <stdlib.h>
 #include "content_bitmap_format.h"
 #include "content_bytes.h"
+#include "content_resource_map.h"
 #include "content_map_header.h"
 
 /* ---------- constants */
@@ -253,9 +254,8 @@ enum
 	MAXIMUM_CE_PICTURES = 24,
 	/* its bitmaps' pixels kept in bitmaps.map */
 	CE_BITMAP_EXTERNAL_FLAG = 0x100,
-	/* bitmaps.map: its type, and no more resources and paths than this
-	(Custom Edition's has 1706 and under 100 KB of paths) */
-	CE_BITMAPS_MAP_TYPE = 1,
+	/* bitmaps.map: no more resources and paths than this (Custom Edition's
+	has 1706 and under 100 KB of paths) */
 	CE_BITMAPS_MAXIMUM_RESOURCES = 0x10000,
 	CE_BITMAPS_MAXIMUM_PATHS_SIZE = 0x400000,
 	/* (the bitmaps' type of a 2D texture, as the game's) */
@@ -356,11 +356,11 @@ static byte *ce_tags;
 static unsigned long ce_tags_size;
 
 /* the bitmaps.map the map list's pictures are read from: its resources
-(each its path's offset, its size and its offset in the file, three words)
-and its paths, ended with a terminator after them (ce_bitmaps_table_read) */
+(content_resource_map.h) and its paths, ended with a terminator after them
+(ce_bitmaps_table_read) */
 struct ce_bitmaps_table
 {
-	unsigned long *resources;
+	struct content_resource_entry *resources;
 	unsigned long count;
 	char *paths;
 	unsigned long paths_size;
@@ -502,16 +502,15 @@ static long ce_string_list_read(
 	return count;
 }
 
-/* whether a bitmaps.map's header (its type, the offsets of its paths and of
-its resources, how many resources) fits a file of file_size bytes */
+/* whether a bitmaps.map's header fits a file of file_size bytes */
 static boolean ce_bitmaps_header_valid(
-	unsigned long const *header,
+	struct content_resource_header const *header,
 	unsigned long file_size)
 {
-	return header[0] == CE_BITMAPS_MAP_TYPE && header[3] && header[3] <= CE_BITMAPS_MAXIMUM_RESOURCES &&
-		header[1] >= 16 && header[1] <= header[2] &&
-		header[2] - header[1] <= CE_BITMAPS_MAXIMUM_PATHS_SIZE && header[2] <= file_size &&
-		header[3] * 3 * 4 <= file_size - header[2];
+	return header->type == CONTENT_RESOURCE_BITMAPS && header->count && header->count <= CE_BITMAPS_MAXIMUM_RESOURCES &&
+		header->paths_offset >= CONTENT_RESOURCE_HEADER_SIZE &&
+		header->table_offset - header->paths_offset <= CE_BITMAPS_MAXIMUM_PATHS_SIZE &&
+		content_resource_header_within(header, file_size);
 }
 
 /* the resource of a bitmaps.map whose path is path (any case) and whose
@@ -524,11 +523,11 @@ static long ce_bitmaps_resource(
 
 	for (index = 0; index < table->count; index++)
 	{
-		unsigned long const *resource = table->resources + index * 3;
+		struct content_resource_entry const *resource = &table->resources[index];
 
 		/* (a path's offset in the paths, which end with a terminator) */
-		if (resource[0] < table->paths_size && !_stricmp(table->paths + resource[0], path) &&
-			resource[2] <= table->file_size && resource[1] <= table->file_size - resource[2])
+		if (resource->path_offset < table->paths_size && !_stricmp(table->paths + resource->path_offset, path) &&
+			resource->offset <= table->file_size && resource->size <= table->file_size - resource->offset)
 		{
 			return (long)index;
 		}
@@ -556,9 +555,9 @@ static boolean ce_picture_pixels(
 
 	if (resource != NONE)
 	{
-		unsigned long const *pixels = table->resources + resource * 3;
+		struct content_resource_entry const *pixels = &table->resources[resource];
 
-		if (offset >= pixels[2] && size <= pixels[1] && offset - pixels[2] <= pixels[1] - size)
+		if (offset >= pixels->offset && size <= pixels->size && offset - pixels->offset <= pixels->size - size)
 		{
 			*found = offset;
 			return TRUE;
@@ -566,9 +565,9 @@ static boolean ce_picture_pixels(
 	}
 	snprintf(path, sizeof(path), "ui\\shell\\bitmaps\\mp_map_grafix_%ld", picture);
 	resource = ce_bitmaps_resource(table, path);
-	if (resource != NONE && table->resources[resource * 3 + 1] == size)
+	if (resource != NONE && table->resources[resource].size == size)
 	{
-		*found = table->resources[resource * 3 + 2];
+		*found = table->resources[resource].offset;
 		return TRUE;
 	}
 	return FALSE;
@@ -580,26 +579,28 @@ static boolean ce_bitmaps_table_read(
 	HANDLE file,
 	struct ce_bitmaps_table *table)
 {
-	unsigned long header[4];
+	byte header_bytes[CONTENT_RESOURCE_HEADER_SIZE];
+	struct content_resource_header header;
 	unsigned long file_size = GetFileSize(file, NULL);
 
 	memset(table, 0, sizeof(*table));
-	if (file_size == INVALID_FILE_SIZE || !file_read(file, 0, header, sizeof(header)) ||
-		!ce_bitmaps_header_valid(header, file_size))
-	{
+	if (file_size == INVALID_FILE_SIZE || !file_read(file, 0, header_bytes, sizeof(header_bytes)))
 		return FALSE;
-	}
-	table->count = header[3];
-	table->paths_size = header[2] - header[1];
+	content_resource_header_read(header_bytes, &header);
+	if (!ce_bitmaps_header_valid(&header, file_size))
+		return FALSE;
+	table->count = header.count;
+	table->paths_size = header.table_offset - header.paths_offset;
 	table->file_size = file_size;
-	table->resources = malloc(table->count * 3 * sizeof(table->resources[0]));
+	table->resources = malloc(table->count * sizeof(table->resources[0]));
 	table->paths = malloc(table->paths_size + 1);
 	if (!table->resources || !table->paths ||
-		!file_read(file, header[2], table->resources, table->count * 3 * sizeof(table->resources[0])) ||
-		!file_read(file, header[1], table->paths, table->paths_size))
+		!file_read(file, header.table_offset, table->resources, table->count * sizeof(table->resources[0])) ||
+		!file_read(file, header.paths_offset, table->paths, table->paths_size))
 	{
 		return FALSE;
 	}
+	content_resource_table_read(table->resources, table->count);
 	table->paths[table->paths_size] = 0;
 	return TRUE;
 }
