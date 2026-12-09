@@ -763,6 +763,7 @@ static void network_test_shoot(
 		struct object_datum *target_object;
 		real_vector3d direction;
 		boolean in_sight;
+		boolean walled;
 
 		if (player->local_player_index == NONE || player->unit_index == NONE)
 			continue;
@@ -851,6 +852,28 @@ static void network_test_shoot(
 		}
 		if (!in_sight && !network_test.shoot_walls)
 			continue;
+		/* (for the host's line of sight check's log: a shot whose line the
+		map's structure or scenery cuts, to the target's center and the top
+		of its sphere, not only a vehicle or a machine between) */
+		walled = FALSE;
+		if (!in_sight && global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH)
+		{
+			struct collision_result collision;
+			real_point3d camera;
+			real_point3d top = target_object->object.bounding_sphere_center;
+			unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_ignore_two_sided_surfaces_bit) | FLAG(_collision_test_ignore_invisible_surfaces_bit) |
+				FLAG(_collision_test_ignore_breakable_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit);
+
+			top.z += target_object->object.bounding_sphere_radius;
+			unit_get_camera_position(player->unit_index, &camera);
+			global_current_collision_users[global_current_collision_user_depth++] = _collision_user_debugging;
+			walled = collision_test_line(flags, &camera, &target_object->object.bounding_sphere_center,
+				object_get_ultimate_parent(player->unit_index), &collision) &&
+				collision_test_line(flags, &camera, &top, object_get_ultimate_parent(player->unit_index), &collision);
+			--global_current_collision_user_depth;
+		}
 		damage_data_new(&damage, damage_index);
 		damage.owner_player_index = iterator.datum_index;
 		damage.owner_object_index = player->unit_index;
@@ -865,9 +888,9 @@ static void network_test_shoot(
 		damage.scale = 1.0f;
 		scenario_location_from_point(&damage.location, &damage.epicenter);
 		object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
-		platform_log("network test: player %ld shoots player %ld%s (host tick %ld)",
+		platform_log("network test: player %ld shoots player %ld%s%s (host tick %ld)",
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (long)(target - (struct player_datum *)xbox_pointer(player_data->data)),
-			in_sight ? "" : " through a wall", distributed_latest_host_time());
+			in_sight ? "" : " through a wall", walled ? " (structure)" : "", distributed_latest_host_time());
 	}
 }
 
