@@ -50,6 +50,7 @@ asks whether the map is in its family's folders (ui_map_list_family_present).
 
 #include "halo_map_families.h"
 #include "halo_join_reasons.h"
+#include "game_assets.h"
 #include "halo_ui_map_list.h"
 #include "halomd_map_names.h"
 #include "mcc_maps.h"
@@ -911,6 +912,7 @@ static void add_pack_entry(
 {
 	char file[MAP_NAME_LENGTH], pack[MAP_PACK_ID_LENGTH + 1], tag[16];
 	char name[DISPLAY_NAME_LENGTH], title[DISPLAY_NAME_LENGTH], text[DESCRIPTION_LENGTH];
+	char folder[GAME_ASSETS_NAME_LENGTH + 1];
 	wchar_t wide[DISPLAY_NAME_LENGTH];
 	wchar_t mark[16];
 	wchar_t display_name[DISPLAY_NAME_LENGTH];
@@ -930,8 +932,9 @@ static void add_pack_entry(
 	map_pack_names(pack, file, 0, name, DISPLAY_NAME_LENGTH - 8, title, sizeof(title));
 	map_pack_tag(pack, tag, sizeof(tag));
 	wide_from_text(mark, NUMBEROF(mark), tag);
-	snprintf(text, sizeof(text), "%s\r\n\r\n%s.map in maps_%s", title, file, pack);
-	/* (a pack the library doesn't know: "the maps_foo pack" begun with a capital) */
+	snprintf(text, sizeof(text), "%s\r\n\r\n%s.map in %s", title, file, game_assets_pack_shown(pack, folder,
+		sizeof(folder)));
+	/* (a pack the library doesn't know: "the foo pack" begun with a capital) */
 	if (text[0] >= 'a' && text[0] <= 'z')
 		text[0] = (char)(text[0] - 'a' + 'A');
 	wide_from_text(wide, NUMBEROF(wide), name);

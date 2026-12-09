@@ -91,9 +91,9 @@ A crash report gives addresses in `libmain.so`. To get the names, enter
 
 ## Game data
 
-The game needs the `maps/` folder from an Xbox disc image (`.xiso` or
-`.iso`) of any version of the game. The app extracts `maps/` from the disc
-image, and the Bink movies (`bink/`) that the folder lacks, which the game
+The game needs the `maps` folder from an Xbox disc image (`.xiso` or
+`.iso`) of any version of the game. The app extracts it into `assets_halo/maps`
+from the disc image, and the Bink movies that `assets_halo/bink` lacks, which the game
 plays. The app keeps the data in
 `/sdcard/Android/data/dev.horrible.chupathingyce/files`.
 
@@ -115,9 +115,9 @@ To install the data from a computer:
 | Item | Location in `/sdcard/Android/data/dev.horrible.chupathingyce/files` |
 | --- | --- |
 | Saved games (`z:\` and `u:\`) | `save` |
-| Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `maps_ce` |
-| HaloMD maps | `maps_md` |
-| Halo PC (retail) maps | `maps_pc` |
+| Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `assets_halo/ce` |
+| HaloMD maps | `assets_halo/md` |
+| Halo PC (retail) maps | `assets_halo/pc` |
 | Log | `logs/debug.txt` (`debug.txt` until 0.8.0) |
 | Settings | `config.toml` |
 
@@ -135,18 +135,18 @@ storage permission is asked for). Pick one or more `.map` files, or `.zip`
 archives of them, and the app copies each into its folder by its header
 (`port/android/app/src/main/java/com/halo/decomp/MapImporter.java`): a
 Custom Edition map (cache version 609), and `bitmaps.map`, `sounds.map` and
-`loc.map`, into `maps_ce`; a Halo PC 1.0 map (version 7) into `maps_md`
+`loc.map`, into `assets_halo/ce`; a Halo PC 1.0 map (version 7) into `assets_halo/md`
 when it is named as HaloMD's are (`<name>_<number>.map`), else into
-`maps_pc`. Xbox maps are left out: they come from the disc image. A map
+`assets_halo/pc`. Xbox maps are left out: they come from the disc image. A map
 replaces a file of the same name in its folder. From a zip, only the
 `.map` files are taken, by their names alone (never a folder from the
 archive). This is the way in on recent Android versions, where file
 managers cannot open the app's folder.
 
 Or copy the files from a computer, for example
-`adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/maps_ce/`.
+`adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/assets_halo/ce/`.
 The older `maps/ce` and `md_maps` of earlier versions are moved into
-`maps_ce` and `maps_md` when the game starts (unless
+`assets_halo/ce` and `assets_halo/md` when the game starts (unless
 `game.move_old_map_folders` is `"no"`).
 Refer to "Limits".
 
@@ -322,7 +322,7 @@ signature. The release workflows sign each build with ChupathingyCE's key.
 If you installed a build that has a different signature (for example a
 pull request's build from GitHub Actions), remove that build before you
 install a new build. Removing the app deletes its data folder: first make a
-copy of `maps/` and `save/`.
+copy of `assets_halo` and `save/`.
 
 ## App ID, signing and versions
 

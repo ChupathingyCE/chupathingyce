@@ -48,6 +48,7 @@ for one not there) they are found in Custom Edition's by their tags' paths
 #include "content_resource_map.h"
 #include "content_sha256.h"
 #include "halo_map_families.h"
+#include "game_assets.h"
 #include "halopc_bitmap_offsets.h"
 #include "map_kind.h"
 #ifndef HALO_CONSOLE
@@ -276,7 +277,7 @@ static boolean ce_resource_map_open(
 	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 	{
-		ce_refusal_explain("It needs Custom Edition's %s.map: copy it into maps_ce.", ce_resource_map_names[type]);
+		ce_refusal_explain("It needs Custom Edition's %s.map: copy it into " GAME_ASSETS_SHOWN_CE ".", ce_resource_map_names[type]);
 		return ce_refuse("there is no %s", path);
 	}
 	file_size = GetFileSize(file, &file_size_high);
@@ -1246,16 +1247,16 @@ static void ce_halo_pc_missing_tell(
 		"Some sounds in this map are silent.");
 	if (unusable)
 	{
-		error(_error_silent, "HaloMD map: the %s in maps_pc isn't Halo PC's own: %ld bitmaps stood in for, %ld sounds "
+		error(_error_silent, "HaloMD map: the %s in " GAME_ASSETS_SHOWN_PC " isn't Halo PC's own: %ld bitmaps stood in for, %ld sounds "
 			"silent", files, stood_in, silenced);
-		snprintf(ce_halo_pc_note[1], sizeof(ce_halo_pc_note[1]), "The %s in maps_pc %s Halo PC's.", files,
+		snprintf(ce_halo_pc_note[1], sizeof(ce_halo_pc_note[1]), "The %s in " GAME_ASSETS_SHOWN_PC " %s Halo PC's.", files,
 			bitmaps && sounds ? "aren't" : "isn't");
 	}
 	else
 	{
-		error(_error_silent, "HaloMD map: Halo PC's own %s missing from maps_pc: %ld bitmaps stood in for, %ld sounds "
+		error(_error_silent, "HaloMD map: Halo PC's own %s missing from " GAME_ASSETS_SHOWN_PC ": %ld bitmaps stood in for, %ld sounds "
 			"silent", files, stood_in, silenced);
-		snprintf(ce_halo_pc_note[1], sizeof(ce_halo_pc_note[1]), "Copy Halo PC's %s to maps_pc.", files);
+		snprintf(ce_halo_pc_note[1], sizeof(ce_halo_pc_note[1]), "Copy Halo PC's %s to " GAME_ASSETS_SHOWN_PC ".", files);
 	}
 }
 
@@ -1716,7 +1717,7 @@ static boolean ce_resources_place_read(
 
 			if (found == NONE)
 			{
-				ce_refusal_explain("Its %s.map doesn't match: copy Custom Edition's own into maps_ce.",
+				ce_refusal_explain("Its %s.map doesn't match: copy Custom Edition's own into " GAME_ASSETS_SHOWN_CE ".",
 					ce_resource_map_names[type]);
 				return ce_refuse("%s is not in %s.map (its resource %lu there is another's)", name,
 					ce_resource_map_names[type], instance->base_address);

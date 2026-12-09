@@ -1140,13 +1140,13 @@ static const struct config_setting config_settings[] =
 		"A short tone when your shot hits another player in multiplayer, as\n"
 		"Halo PC had. false is the Xbox's: none. The tone is the map's own\n"
 		"\"ting\"; on maps without one (the Xbox's), the ting from your own\n"
-		"Custom Edition sounds.map in maps_ce, else audio.hit_sound_file, else\n"
-		"none." },
+		"Custom Edition sounds.map in assets_halo/ce, else audio.hit_sound_file,\n"
+		"else none." },
 	{ "audio.hit_sound_file", _config_string, "\"\"", "HALO_HIT_SOUND_FILE", _environment_value, _platform_all,
 		"A sound file (WAV 16-bit PCM, or Ogg Vorbis; its first 2 seconds\n"
 		"play) for hit sounds on maps without a ting, when Custom Edition's\n"
-		"sounds.map is not in maps_ce. A name alone means a file in data/sounds\n"
-		"next to the maps folder. Leave it empty for none." },
+		"sounds.map is not in assets_halo/ce. A name alone means a file in\n"
+		"data/sounds next to the maps folder. Leave it empty for none." },
 	{ "audio.doppler", _config_boolean, "true", "HALO_AUDIO_DOPPLER", _environment_value, _platform_all,
 		"Shift the pitch of moving sounds, like a Warthog or a projectile going\n"
 		"past, as the Xbox did. false keeps every sound at its own pitch." },
@@ -1513,8 +1513,8 @@ static const struct config_setting config_settings[] =
 		"debug.txt always has every line." },
 	{ "game.pack_menus", _config_string, "\"\"", "HALO_PACK_MENUS", _environment_value, _platform_all | _platform_xbox,
 		"Play with a map pack's own menus, named by the pack's folder. \"cex\"\n"
-		"uses maps_cex/ui.map, the menus of Halo CE+ Xbox. Leave it empty for the\n"
-		"game's own menus. Restart Chupathingy after a change." },
+		"uses assets_halo/cex/ui.map, the menus of Halo CE+ Xbox. Leave it empty\n"
+		"for the game's own menus. Restart Chupathingy after a change." },
 	{ "game.downloaded_maps", _config_string, "\"\"", "HALO_DOWNLOADED_MAPS", _environment_value,
 		_platform_all | _platform_server,
 		"Maps treated as downloaded, separated by commas, like\n"
@@ -1522,8 +1522,8 @@ static const struct config_setting config_settings[] =
 		"change your settings or other players' games." },
 	{ "game.move_old_map_folders", _config_string, "\"ask\"", "HALO_MOVE_OLD_MAP_FOLDERS", _environment_value,
 		_platform_all,
-		"Move maps from the old maps/ce and md_maps folders to maps_ce, maps_md\n"
-		"and maps_pc: \"ask\", \"yes\" or \"no\"." },
+		"Move maps from the old maps/ce and md_maps folders to assets_halo/ce\n"
+		"and assets_halo/md: \"ask\", \"yes\" or \"no\"." },
 	{ "game.bomb_spawns", _config_string, "\"\"", "HALO_BOMB_SPAWNS", _environment_value, _platform_all | _platform_server,
 		"Where the bomb goes in a Bomb or Grifball game you host. Use it on\n"
 		"maps where the spot halfway between the goals plays badly. Each entry\n"
@@ -2059,8 +2059,8 @@ static const struct config_setting config_settings[] =
 		"changing this." },
 	{ "game.workshop_maps", _config_boolean, "false", "HALO_WORKSHOP_MAPS", _environment_value, _platform_desktop,
 		"Also list the Halo CE Workshop maps Steam itself installed (STEAM'S MCC\n"
-		"MAPS). The ones the game's Workshop got, and packages in maps_mcc, are\n"
-		"always read." },
+		"MAPS). The ones the game's Workshop got, and packages in assets_halo/mcc,\n"
+		"are always read." },
 	{ "game.mcc_skulls", _config_string, "\"\"", "HALO_MCC_SKULLS", _environment_value, _platform_desktop,
 		"The MCC skulls on when an MCC map starts, as MCC's skull menu would turn\n"
 		"them on: their names separated by commas (fog, black_eye, mythic, iron,\n"

@@ -23,7 +23,7 @@ We don't include any SPV3 files, and the game never downloads them.
    in its `data` folder instead.
 
 The game checks that it's SPV3 3.3.0, then copies what it uses into
-`maps_spv3` and `lua/spv3`: the maps, `bitmaps.map`, `sounds.map`,
+`assets_halo/spv3` and `lua/spv3`: the maps, `bitmaps.map`, `sounds.map`,
 `loc.map`, the three movies, the Lua scripts, and `initc.txt` and
 `spv33.xml` for CONTINUE. It never copies or runs an
 `.exe` or `.dll`. You need about 12 GB free.
@@ -36,44 +36,45 @@ instead.
 
 ## Copy the files by hand
 
-Find the folder that holds your `maps` folder
+Find your data folder, the one that holds `assets_halo`
 ([where that is](install.md#where-your-files-go)). Copy these from your SPV3
 install into it:
 
-1. Make a folder called `maps_spv3` next to `maps`. Copy everything in SPV3's
+1. Make the folder `assets_halo/spv3`. Copy everything in SPV3's
    `maps` folder into it. That's the `.yelo` files, `ui.yelo`, `bitmaps.map`,
    `sounds.map` and `loc.map`.
 2. Make the folders `lua/spv3/scripts/global`. Copy SPV3's
    `chimera/lua/global/init.lua` into it.
 3. Make the folder `lua/spv3/modules`. Copy everything in SPV3's `lua`
    folder into it: `CMT`, `class`, `halo_classes` and `JSON.lua`.
-4. For SPV3's movies, make the folder `maps_spv3/bink`. Copy `attract.bik`,
+4. For SPV3's movies, make the folder `assets_halo/spv3/bink`. Copy `attract.bik`,
    `credits.bik` and `credits_xbox.bik` from your SPV3 install into it.
    `attract.bik` plays when the game starts, and the credits play at the end
    of the campaign. Without them, the game's own intro plays instead. To
    skip the movie at start, set `skip_intro = true` under `[display]` in
    `config.toml`.
 5. Copy `initc.txt` and `spv33.xml` from your SPV3 install into
-   `maps_spv3`. Without them, CONTINUE on SPV3's menu has no mission to
+   `assets_halo/spv3`. Without them, CONTINUE on SPV3's menu has no mission to
    resume.
 
 When you're done, it looks like this:
 
 ```
-maps/
-maps_spv3/
-  ui.yelo
-  spv3a10.yelo
-  ...
-  bitmaps.map
-  sounds.map
-  loc.map
-  initc.txt
-  spv33.xml
-  bink/
-    attract.bik
-    credits.bik
-    credits_xbox.bik
+assets_halo/
+  maps/
+  spv3/
+    ui.yelo
+    spv3a10.yelo
+    ...
+    bitmaps.map
+    sounds.map
+    loc.map
+    initc.txt
+    spv33.xml
+    bink/
+      attract.bik
+      credits.bik
+      credits_xbox.bik
 lua/
   spv3/
     scripts/
@@ -109,7 +110,7 @@ your own scripts and for scripts that come inside a map. See
 
 ## Play it
 
-1. Start Chupathingy. With `maps_spv3` in place, it opens the setup screen
+1. Start Chupathingy. With `assets_halo/spv3` in place, it opens the setup screen
    and asks how you want to play. Pick **ASK EACH TIME**.
 2. Pick **SPV3 (EARLY)**.
 

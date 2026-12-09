@@ -644,12 +644,13 @@ authors' `bigass`). Between our machines, Delta Peer says which file the host
 plays, with `ce_maps` agreed by both:
 
 - **The families**, each with the folder its files go
-  in beside `maps/` (the Xbox's own): 0 the Xbox's, 1 Halo PC
-  Custom Edition (`<file>@ce`, `maps_ce/`, with Custom Edition's
+  in, in `assets_halo/` beside `maps/` (the Xbox's own; on a console, the
+  folders' names before 0.9.3, `maps_ce/` and the rest): 0 the Xbox's, 1 Halo PC
+  Custom Edition (`<file>@ce`, `ce/`, with Custom Edition's
   `bitmaps.map`, `sounds.map` and `loc.map`), 2 HaloMD (`<file>@md`,
-  `maps_md/`), 3 Halo PC retail (`<file>@pc`, `maps_pc/`), 4 an Xbox map
-  pack's (`<file>@<pack>`, `maps_<pack>/`: Halo CE+ Xbox's `bloodgulch@cex` in
-  `maps_cex/`; named `<file>.<pack>` in a MAP, since a name has no `@`, and
+  `md/`), 3 Halo PC retail (`<file>@pc`, `pc/`), 4 an Xbox map
+  pack's (`<file>@<pack>`, `<pack>/`: Halo CE+ Xbox's `bloodgulch@cex` in
+  `cex/`; named `<file>.<pack>` in a MAP, since a name has no `@`, and
   hashed as a Halo PC map is). A family number a build does not know is
   carried as it is, and its client checks nothing.
 - **Names on the legacy wire** stay OpenCE's: a host names a Custom Edition

@@ -11,6 +11,7 @@ play it); the files are looked for only on the builds that play such maps
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
 #include "halo_map_families.h"
+#include "game_assets.h"
 #include "halo_join_reasons.h"
 #ifdef HALO_MAP_LIST
 #include "halo_map_packs.h"
@@ -54,12 +55,12 @@ static struct
 	unsigned long color;
 } const map_families[NUMBER_OF_MAP_FAMILIES] =
 {
-	{ "", "", "maps", "Xbox", "XBX", "Xbox map", 0x8CCB7A },
-	{ "@ce", "HALO PC", "maps_ce", "Custom Edition", "HCE", "Custom Edition map", 0x6FB2FF },
-	{ "@md", "HALOMD", "maps_md", "HaloMD", "HMD", "HaloMD map", 0xB59BFF },
-	{ "@pc", "HALO PC RETAIL", "maps_pc", "Halo PC", "GBX", "Halo PC map", 0xD9B45A },
-	/* (a pack's suffix and folder are its own: @cex, maps_cex) */
-	{ "", "MAP PACK", "maps", "map pack", "PAK", "Map pack map", 0xE88A5A },
+	{ "", "", GAME_ASSETS_SHOWN_XBOX, "Xbox", "XBX", "Xbox map", 0x8CCB7A },
+	{ "@ce", "HALO PC", GAME_ASSETS_SHOWN_CE, "Custom Edition", "HCE", "Custom Edition map", 0x6FB2FF },
+	{ "@md", "HALOMD", GAME_ASSETS_SHOWN_MD, "HaloMD", "HMD", "HaloMD map", 0xB59BFF },
+	{ "@pc", "HALO PC RETAIL", GAME_ASSETS_SHOWN_PC, "Halo PC", "GBX", "Halo PC map", 0xD9B45A },
+	/* (a pack's suffix and folder are its own: @cex, assets_halo/cex) */
+	{ "", "MAP PACK", GAME_ASSETS_SHOWN_XBOX, "map pack", "PAK", "Map pack map", 0xE88A5A },
 };
 
 /* the names a game's map has in the game's protocol (its settings and its
@@ -355,7 +356,7 @@ unsigned long map_family_color(
 char const *map_family_folder(
 	short family)
 {
-	return family >= _map_family_xbox && family < NUMBER_OF_MAP_FAMILIES ? map_families[family].folder : "maps";
+	return family >= _map_family_xbox && family < NUMBER_OF_MAP_FAMILIES ? map_families[family].folder : GAME_ASSETS_SHOWN_XBOX;
 }
 
 char const *map_family_kind(
@@ -1212,7 +1213,7 @@ boolean map_family_resources_ready(
 		}
 		if (!ready)
 			platform_log("Custom Edition resource maps: Custom Edition, HaloMD and Halo PC maps can't be played "
-				"until bitmaps.map, sounds.map and loc.map from Custom Edition are in maps_ce");
+				"until bitmaps.map, sounds.map and loc.map from Custom Edition are in " GAME_ASSETS_SHOWN_CE);
 	}
 	if (!ready && message && size > 0)
 	{
@@ -1258,21 +1259,21 @@ long map_family_stock_need(
 	if (needed == _map_family_custom_edition)
 	{
 		snprintf(first, (size_t)first_size, "This game needs the Custom Edition %s.map.", display);
-		snprintf(second, (size_t)second_size, "Copy it from the Custom Edition installer\ninto maps_ce, then join again.");
-		snprintf(shown, sizeof(shown), "maps_ce/%s.map", display);
+		snprintf(second, (size_t)second_size, "Copy it from the Custom Edition installer\ninto " GAME_ASSETS_SHOWN_CE ", then join again.");
+		snprintf(shown, sizeof(shown), GAME_ASSETS_SHOWN_CE "/%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_MISSING, shown);
 	}
 	else if (needed == _map_family_halo_pc)
 	{
 		snprintf(first, (size_t)first_size, "This game needs the Halo PC %s.map.", display);
-		snprintf(second, (size_t)second_size, "Copy it from your Halo PC install\ninto maps_pc, then join again.");
-		snprintf(shown, sizeof(shown), "maps_pc/%s.map", display);
+		snprintf(second, (size_t)second_size, "Copy it from your Halo PC install\ninto " GAME_ASSETS_SHOWN_PC ", then join again.");
+		snprintf(shown, sizeof(shown), GAME_ASSETS_SHOWN_PC "/%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_MISSING, shown);
 	}
 	else
 	{
 		snprintf(first, (size_t)first_size, "%s.map comes with Halo PC.", display);
-		snprintf(second, (size_t)second_size, "Copy it into maps_pc or maps_ce,\nthen join again.");
+		snprintf(second, (size_t)second_size, "Copy it into " GAME_ASSETS_SHOWN_PC " or " GAME_ASSETS_SHOWN_CE ",\nthen join again.");
 		snprintf(shown, sizeof(shown), "%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_FROM_HALO_PC, shown);
 	}

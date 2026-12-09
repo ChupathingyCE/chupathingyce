@@ -30,6 +30,7 @@ and the debug keyboard that the game's console reads.
 #include "vrr.h"
 #include "map_pack_folders.h"
 #include "../game/content_map_header.h"
+#include "../game/game_assets.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -252,7 +253,7 @@ const char *updater_version(void);
 int updater_gamescope(void);
 
 /* the older folders of Halo PC maps (maps/ce, md_maps) moved into the new
-ones (maps_ce, maps_md) once, as game.move_old_map_folders says: asked, in
+ones (assets_halo/ce, assets_halo/md) once, as game.move_old_map_folders says: asked, in
 the game's message box, when someone is there to answer; the answer kept.
 Android, whose game data is the app's own, moves them without asking */
 static void old_map_folders_offer(BOOL quiet)
@@ -280,7 +281,7 @@ static void old_map_folders_offer(BOOL quiet)
 			return;
 		}
 		snprintf(text, sizeof(text),
-			"Halo PC maps now go in maps_ce, maps_md and maps_pc.\n\n"
+			"Halo PC maps now go in " GAME_ASSETS_SHOWN_CE ", " GAME_ASSETS_SHOWN_MD " and " GAME_ASSETS_SHOWN_PC ".\n\n"
 			"Move your older folders there?\n\n%s\n\n"
 			"Nothing is copied or deleted.",
 			moves);
@@ -447,14 +448,14 @@ void console_setup_after_data(const char *data_root);
 /* the maps folder checked to hold the Xbox maps (platform_maps_folder_check).
 When it holds Halo PC's instead, or no ui.map, the player is told where each
 kind goes and the game quits, rather than failing to load Halo PC's ui.map
-as the Xbox's (game_load). Halo PC maps in maps/ itself, which only play
-from maps_ce, maps_md or maps_pc, are warned of. Then the older folders of
+as the Xbox's (game_load). Halo PC maps in the Xbox maps' folder itself,
+which only play from assets_halo/ce, md or pc, are warned of. Then the older folders of
 Halo PC maps are offered a move into the new ones (game.move_old_map_folders) */
 static void data_check_maps(void)
 {
 	struct platform_maps_folder maps;
-	char message[2048];
-	char where[1200];
+	char message[2560];
+	char where[1400];
 	BOOL quiet = platform_run_is_quiet();
 
 	new_defaults_offer(quiet);
@@ -463,9 +464,10 @@ static void data_check_maps(void)
 #endif
 	platform_maps_folder_check(&maps);
 	snprintf(where, sizeof(where),
-		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s/maps. "
-		"Custom Edition maps go in maps_ce, HaloMD maps in maps_md, Halo PC disc maps in maps_pc.",
-		maps.root);
+		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s. "
+		"Custom Edition maps go in " GAME_ASSETS_SHOWN_CE ", HaloMD maps in " GAME_ASSETS_SHOWN_MD
+		", Halo PC disc maps in " GAME_ASSETS_SHOWN_PC ".",
+		maps.maps_folder);
 	switch (maps.state)
 	{
 	case _maps_folder_xbox:
@@ -475,7 +477,7 @@ static void data_check_maps(void)
 		snprintf(message, sizeof(message),
 			"These Halo PC maps are in the maps folder: %s%s.\n\n%s",
 			maps.stray_names, maps.stray_pc_maps > PLATFORM_MAPS_FOLDER_NAMED ? " and more" : "", where);
-		platform_log("maps folder: %ld Halo PC maps in %s/maps (%s)", maps.stray_pc_maps, maps.root,
+		platform_log("maps folder: %ld Halo PC maps in %s (%s)", maps.stray_pc_maps, maps.maps_folder,
 			maps.stray_names);
 		if (!quiet)
 			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chupathingy", message, NULL);
@@ -495,7 +497,7 @@ static void data_check_maps(void)
 				"The maps folder holds Halo MCC maps, not the Xbox maps.%s\n\n%s\n\n"
 				"To copy the Xbox maps from your disc image, move this maps folder aside and start Chupathingy.",
 #if HALO_MCC
-				" They go in maps_mcc.",
+				" They go in " GAME_ASSETS_SHOWN_MCC ".",
 #else
 				"",
 #endif
@@ -513,9 +515,9 @@ static void data_check_maps(void)
 		}
 #endif
 		snprintf(message, sizeof(message),
-			"Halo's Xbox maps were not found: %s/maps has no ui.map.%s\n\n%s\n\n"
+			"Halo's Xbox maps were not found: %s has no ui.map.%s\n\n%s\n\n"
 			"To copy the Xbox maps from your disc image, move the maps folder aside and start Chupathingy.",
-			maps.root, maps.stray_pc_maps || maps.pc_maps_beside ?
+			maps.maps_folder, maps.stray_pc_maps || maps.pc_maps_beside ?
 				" Halo PC maps need the Xbox maps too." : "",
 			where);
 		break;
@@ -525,13 +527,13 @@ static void data_check_maps(void)
 	rather than a message and a quit) */
 	if (!quiet)
 	{
-		platform_log("maps folder: %s/maps is not the Xbox maps (ui.map version %ld): the launcher opens on Maps",
-			maps.root, maps.ui_version);
+		platform_log("maps folder: %s is not the Xbox maps (ui.map version %ld): the launcher opens on Maps",
+			maps.maps_folder, maps.ui_version);
 		launcher_open_on_maps();
 		return;
 	}
 #endif
-	platform_log("maps folder: %s/maps is not the Xbox maps (ui.map version %ld): quitting", maps.root,
+	platform_log("maps folder: %s is not the Xbox maps (ui.map version %ld): quitting", maps.maps_folder,
 		maps.ui_version);
 	platform_log("%s", message);
 	if (!quiet)
@@ -1194,13 +1196,22 @@ int platform_import_kind(const char *path)
 	return _data_unknown;
 }
 
-/* whether the Xbox maps are in destination's maps folder */
+/* destination's folder of the Xbox maps (into maps, size bytes), where it
+is: assets_halo/maps, or maps where that stayed (game_assets.h) */
+static const char *data_xbox_maps_folder(const char *destination, char *maps, unsigned long size)
+{
+	platform_assets_folder(destination, "maps", maps, size);
+	return maps;
+}
+
+/* whether the Xbox maps are in destination's maps folder (assets_halo/maps,
+or maps as before 0.9.3) */
 static BOOL data_has_xbox_maps(const char *destination)
 {
 	char maps[1100];
 	char on_disk[256];
 
-	snprintf(maps, sizeof(maps), "%s/maps", destination);
+	platform_assets_folder(destination, "maps", maps, sizeof(maps));
 	return posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)) != 0;
 }
 
@@ -1217,26 +1228,26 @@ static BOOL data_make_folders(const char *destination)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Back" },
 	};
 	char message[1400];
+	char maps[1100];
 	size_t index;
 
 	for (index = 0; index < sizeof(folders) / sizeof(folders[0]); index++)
 	{
 		char path[1100];
 
-		snprintf(path, sizeof(path), "%s/%s", destination, folders[index]);
-		posix_make_directory(path);
+		platform_assets_folder_make(destination, folders[index], path, sizeof(path));
 	}
 	/* (and the map packs' folders, each with its README.txt) */
 	map_pack_folders_make(destination);
 	platform_log("made the maps folders in %s", destination);
 	snprintf(message, sizeof(message),
 		"The folders are in %s:\n\n"
-		"maps: the Xbox maps, with ui.map. Required.\n"
-		"maps_ce: Custom Edition maps, with bitmaps.map, sounds.map and loc.map.\n"
-		"maps_pc: the maps from your Halo PC disc.\n"
-		"maps_md: HaloMD maps.\n"
-		"maps_cex, maps_spv3, maps_mcc, maps_os: Halo CE+ Xbox, SPV3, Halo MCC and OpenSauce maps. Each has a "
-		"README.txt.\n\n"
+		GAME_ASSETS_SHOWN_XBOX ": the Xbox maps, with ui.map. Required.\n"
+		GAME_ASSETS_SHOWN_CE ": Custom Edition maps, with bitmaps.map, sounds.map and loc.map.\n"
+		GAME_ASSETS_SHOWN_PC ": the maps from your Halo PC disc.\n"
+		GAME_ASSETS_SHOWN_MD ": HaloMD maps.\n"
+		GAME_ASSETS_SHOWN("maps_cex, maps_spv3, maps_mcc, maps_os", "cex, spv3, mcc and os in assets_halo")
+		": Halo CE+ Xbox, SPV3, Halo MCC and OpenSauce maps. Each has a README.txt.\n\n"
 		"Put the files in, then choose Check again.",
 		destination);
 	for (;;)
@@ -1249,13 +1260,13 @@ static BOOL data_make_folders(const char *destination)
 			return FALSE;
 		if (data_has_xbox_maps(destination))
 		{
-			platform_log("the Xbox maps are in %s/maps", destination);
+			platform_log("the Xbox maps are in %s", data_xbox_maps_folder(destination, maps, sizeof(maps)));
 			return TRUE;
 		}
 		snprintf(message, sizeof(message),
-			"There is no ui.map in %s/maps yet.\n\n"
+			"There is no ui.map in %s yet.\n\n"
 			"Copy the maps folder of your Xbox disc there, then choose Check again.",
-			destination);
+			data_xbox_maps_folder(destination, maps, sizeof(maps)));
 	}
 }
 
@@ -1276,6 +1287,7 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, _choice_quit, "Quit" },
 	};
 	char message[1400];
+	char maps[1100];
 
 	/* not for runs nobody is watching, nor under gamescope (the player adds
 	the maps from the desktop) */
@@ -1290,11 +1302,11 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		return FALSE;
 	snprintf(message, sizeof(message),
 		"Chupathingy needs the maps from your Halo: Combat Evolved Xbox disc. Add them from:\n\n"
-		"Xbox disc image: a disc image (.iso), copied into %s/maps.\n\n"
+		"Xbox disc image: a disc image (.iso), copied into %s.\n\n"
 		"Halo PC or Custom Edition (optional): a Halo PC CD image (.iso) or the "
 		"Custom Edition installer (halocesetup_en_1.00.exe).\n\n"
 		"Make the folders: empty map folders to fill yourself.",
-		destination);
+		data_xbox_maps_folder(destination, maps, sizeof(maps)));
 	for (;;)
 	{
 		SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy", message, 4, buttons,
@@ -1361,15 +1373,15 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 			return TRUE;
 		}
 		{
-			const char *folder = kind == _data_halo_pc_disc ? "maps_pc" : "maps_ce";
+			const char *folder = kind == _data_halo_pc_disc ? GAME_ASSETS_SHOWN_PC : GAME_ASSETS_SHOWN_CE;
 			char done[1400];
 
 			platform_log("imported %llu MB of maps into %s/%s", written >> 20, destination, folder);
 			snprintf(done, sizeof(done), "%s\n\nNext, add the Xbox maps: choose Xbox disc image.",
-				written ? (kind == _data_halo_pc_disc ? "The Halo PC maps are in maps_pc." :
-					"The Custom Edition maps are in maps_ce.") :
-				(kind == _data_halo_pc_disc ? "maps_pc already has these maps." :
-					"maps_ce already has these maps."));
+				written ? (kind == _data_halo_pc_disc ? "The Halo PC maps are in " GAME_ASSETS_SHOWN_PC "." :
+					"The Custom Edition maps are in " GAME_ASSETS_SHOWN_CE ".") :
+				(kind == _data_halo_pc_disc ? GAME_ASSETS_SHOWN_PC " already has these maps." :
+					GAME_ASSETS_SHOWN_CE " already has these maps."));
 			if (data_has_xbox_maps(destination))
 			{
 				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Chupathingy",

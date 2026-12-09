@@ -11,6 +11,12 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- The server also reads the game's new folders, `assets_halo/maps`,
+  `assets_halo/ce`, `assets_halo/<pack>` and the rest, where a data folder
+  has them. It never moves a data folder's maps: `maps`, `maps_ce` and the
+  others stay where they are and still play, so a data folder shared with
+  older servers keeps working.
+
 ## 0.9.2c
 
 - Custom Edition 1.0.10 players: the internet list shows the server with
