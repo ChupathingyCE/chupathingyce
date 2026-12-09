@@ -233,63 +233,6 @@ unsigned long xgpu_texture_level_pitch(const struct xgpu_texture_description *de
 	return level_dimension(description->width, level) * information.bytes;
 }
 
-/* ---------- swizzling */
-
-struct swizzle_masks
-{
-	unsigned long x, y, z;
-};
-
-static struct swizzle_masks swizzle_masks(unsigned long width, unsigned long height, unsigned long depth)
-{
-	struct swizzle_masks masks = { 0, 0, 0 };
-	unsigned long bit = 1, mask_bit = 1;
-	BOOL done;
-
-	/* bits of x, y and z alternate until each dimension runs out */
-	do
-	{
-		done = TRUE;
-		if (bit < width)
-		{
-			masks.x |= mask_bit;
-			mask_bit <<= 1;
-			done = FALSE;
-		}
-		if (bit < height)
-		{
-			masks.y |= mask_bit;
-			mask_bit <<= 1;
-			done = FALSE;
-		}
-		if (bit < depth)
-		{
-			masks.z |= mask_bit;
-			mask_bit <<= 1;
-			done = FALSE;
-		}
-		bit <<= 1;
-	} while (!done);
-	return masks;
-}
-
-static unsigned long spread(unsigned long mask, unsigned long value)
-{
-	unsigned long result = 0, bit = 1;
-
-	while (value && bit)
-	{
-		if (mask & bit)
-		{
-			if (value & 1)
-				result |= bit;
-			value >>= 1;
-		}
-		bit <<= 1;
-	}
-	return result;
-}
-
 /* ---------- texel conversion */
 
 static unsigned long expand5(unsigned long v) { return (v << 3) | (v >> 2); }
@@ -413,20 +356,21 @@ static BOOL decode_level(const struct xgpu_texture_description *description, uns
 		return TRUE;
 	}
 	{
-		struct swizzle_masks masks = swizzle_masks(width, height, depth);
+		unsigned long masks[3];
 		unsigned long *x_offsets = malloc(width * sizeof(unsigned long));
 
 		if (!x_offsets)
 			return FALSE;
+		content_swizzle_masks(width, height, depth, masks);
 		for (x = 0; x < width; x++)
-			x_offsets[x] = spread(masks.x, x);
+			x_offsets[x] = content_swizzle_spread(masks[0], x);
 		for (z = 0; z < depth; z++)
 		{
-			unsigned long z_offset = spread(masks.z, z);
+			unsigned long z_offset = content_swizzle_spread(masks[2], z);
 
 			for (y = 0; y < height; y++)
 			{
-				unsigned long y_offset = spread(masks.y, y) | z_offset;
+				unsigned long y_offset = content_swizzle_spread(masks[1], y) | z_offset;
 
 				for (x = 0; x < width; x++)
 				{
