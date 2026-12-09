@@ -771,6 +771,9 @@ static struct
 	bgfx_texture_handle_t glow_levels[BG_GLOW_LEVELS];
 	bgfx_frame_buffer_handle_t glow_framebuffers[BG_GLOW_LEVELS];
 	unsigned long glow_width, glow_height;
+	/* (the handles above are this frame's transient ones, bgfx's to free:
+	bg_transient_targets) */
+	BOOL glow_transient;
 	/* (they could not all be made at glow_width x glow_height: no bloom
 	until the back buffer's size or format changes) */
 	BOOL glow_failed;
@@ -7050,6 +7053,25 @@ static void bg_hdr_probe_read(void)
 		"start", bg.hdr_msaa_black ? " without multisampling too" : "");
 }
 
+/* whether the post effects' targets that come and go (display.glow's and
+display.hdr's tone mapping copies) are bgfx's transient textures, made for
+the frames that draw the effect and holding no memory in the others, and
+sharing it where the GPU aliases them (BGFX_CAPS_TEXTURE_ALIASING).
+HALO_BGFX_TRANSIENT_TARGETS=0 keeps textures of our own, made once for the
+back buffer's size, as before */
+static BOOL bg_transient_targets(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+	{
+		const char *text = getenv("HALO_BGFX_TRANSIENT_TARGETS");
+
+		wanted = !(text && !strcmp(text, "0"));
+	}
+	return wanted;
+}
+
 /* display.hdr's tone mapping over a window's 3D view (the game's x0, y0 to
 x1, y1 on the screen) before the HUD: the back buffer copied (bgfx reads no
 target a draw goes into), and the curve drawn back over the rectangle, in a
@@ -7060,6 +7082,7 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 {
 	struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
 	bgfx_frame_buffer_handle_t framebuffer;
+	bgfx_texture_handle_t copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	unsigned short rect[4];
 	float tone[4];
 	BOOL probe;
@@ -7067,7 +7090,19 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 	if (!back_buffer || !back_buffer->wide || bg.tone_map_refused || !BGFX_HANDLE_IS_VALID(bg.tone_map) ||
 		!BGFX_HANDLE_IS_VALID(bg.full_quad) || !bg_window_rect(back_buffer, x0, y0, x1, y1, rect))
 		return;
-	if (!BGFX_HANDLE_IS_VALID(bg.tone_copy) || bg.tone_copy_width != back_buffer->pixel_width ||
+	if (bg_transient_targets())
+	{
+		/* (this frame's: the blit below writes all of it; and none of our
+		own kept from before) */
+		if (BGFX_HANDLE_IS_VALID(bg.tone_copy))
+			bgfx_destroy_texture(bg.tone_copy);
+		bg.tone_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+		bg.tone_copy_width = back_buffer->pixel_width;
+		bg.tone_copy_height = back_buffer->pixel_height;
+		copy = bgfx_alloc_transient_texture_2d((uint16_t)bg.tone_copy_width, (uint16_t)bg.tone_copy_height, false, 1,
+			BGFX_TEXTURE_FORMAT_RGBA16F, BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+	}
+	else if (!BGFX_HANDLE_IS_VALID(bg.tone_copy) || bg.tone_copy_width != back_buffer->pixel_width ||
 		bg.tone_copy_height != back_buffer->pixel_height)
 	{
 		if (BGFX_HANDLE_IS_VALID(bg.tone_copy))
@@ -7077,8 +7112,10 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 		bg.tone_copy = bgfx_create_texture_2d((uint16_t)bg.tone_copy_width, (uint16_t)bg.tone_copy_height, false, 1,
 			BGFX_TEXTURE_FORMAT_RGBA16F, BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
 	}
+	if (!bg_transient_targets())
+		copy = bg.tone_copy;
 	framebuffer = bg_framebuffer_get(back_buffer, NULL);
-	if (!BGFX_HANDLE_IS_VALID(bg.tone_copy) || !BGFX_HANDLE_IS_VALID(framebuffer))
+	if (!BGFX_HANDLE_IS_VALID(copy) || !BGFX_HANDLE_IS_VALID(framebuffer))
 		return;
 	if (bg.view_used)
 	{
@@ -7093,11 +7130,11 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 	/* (the copy, in a view before the pass's: bgfx blits as a view starts) */
 	bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
 	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
-	bg_blit_2d(bg.view, bg.tone_copy, 0, back_buffer->texture, (uint16_t)bg.tone_copy_width,
+	bg_blit_2d(bg.view, copy, 0, back_buffer->texture, (uint16_t)bg.tone_copy_width,
 		(uint16_t)bg.tone_copy_height);
 	probe = bg_hdr_probe_due(rect);
 	if (probe)
-		bg_hdr_probe_blit(bg.view, bg.hdr_probe[0], bg.tone_copy, rect);
+		bg_hdr_probe_blit(bg.view, bg.hdr_probe[0], copy, rect);
 	bg.view++;
 	bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
 	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
@@ -7108,7 +7145,7 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 	xgpu_tone_map_set(tone, &hdr.tone_mapping);
 	bgfx_set_uniform(bg.tone, tone, 1);
 	bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
-	bgfx_set_texture(0, bg.samplers[0], bg.tone_copy, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+	bgfx_set_texture(0, bg.samplers[0], copy, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
 	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP, 0);
 	bgfx_submit(bg.view, bg.tone_map, 0, BGFX_DISCARD_ALL);
 	bg.view_used = TRUE;
@@ -7224,14 +7261,14 @@ static void bg_glow_textures_free(void)
 {
 	int level;
 
-	if (BGFX_HANDLE_IS_VALID(bg.glow_copy))
+	if (BGFX_HANDLE_IS_VALID(bg.glow_copy) && !bg.glow_transient)
 		bgfx_destroy_texture(bg.glow_copy);
 	bg.glow_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 	for (level = 0; level < BG_GLOW_LEVELS; level++)
 	{
-		if (BGFX_HANDLE_IS_VALID(bg.glow_framebuffers[level]))
+		if (BGFX_HANDLE_IS_VALID(bg.glow_framebuffers[level]) && !bg.glow_transient)
 			bgfx_destroy_frame_buffer(bg.glow_framebuffers[level]);
-		if (BGFX_HANDLE_IS_VALID(bg.glow_levels[level]))
+		if (BGFX_HANDLE_IS_VALID(bg.glow_levels[level]) && !bg.glow_transient)
 			bgfx_destroy_texture(bg.glow_levels[level]);
 		bg.glow_framebuffers[level] = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
 		bg.glow_levels[level] = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
@@ -7246,8 +7283,45 @@ they are tried again only when the back buffer's size or format changes */
 static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wide)
 {
 	int level;
-	BOOL same = bg.glow_width == width && bg.glow_height == height && bg.glow_wide == wide;
+	BOOL same;
 
+	/* (this frame's, each time: their contents are undefined, and each pass
+	writes all of its level, the copy's blit all of it) */
+	if (bg_transient_targets())
+	{
+		bg_glow_textures_free();
+		bg.glow_transient = TRUE;
+		bg.glow_width = width;
+		bg.glow_height = height;
+		bg.glow_wide = wide;
+		bg.glow_copy = bgfx_alloc_transient_texture_2d((uint16_t)width, (uint16_t)height, false, 1,
+			wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+			BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+		for (level = 0; BGFX_HANDLE_IS_VALID(bg.glow_copy) && level < BG_GLOW_LEVELS; level++)
+		{
+			uint16_t size[2];
+
+			bg_glow_level_size(width, height, level, size);
+			bg.glow_levels[level] = bgfx_alloc_transient_texture_2d(size[0], size[1], false, 1,
+				BGFX_TEXTURE_FORMAT_RGBA16F, BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+			if (BGFX_HANDLE_IS_VALID(bg.glow_levels[level]))
+				bg.glow_framebuffers[level] = bgfx_alloc_transient_frame_buffer_from_handles(1, &bg.glow_levels[level]);
+			if (!BGFX_HANDLE_IS_VALID(bg.glow_framebuffers[level]))
+				break;
+		}
+		if (BGFX_HANDLE_IS_VALID(bg.glow_copy) && level == BG_GLOW_LEVELS)
+			return TRUE;
+		bg_glow_textures_free();
+		bg_log_once("display.glow's transient textures could not be made this frame, no glow in it");
+		return FALSE;
+	}
+	if (bg.glow_transient)
+	{
+		bg_glow_textures_free();
+		bg.glow_transient = FALSE;
+		bg.glow_width = bg.glow_height = 0;
+	}
+	same = bg.glow_width == width && bg.glow_height == height && bg.glow_wide == wide;
 	if (same && BGFX_HANDLE_IS_VALID(bg.glow_copy))
 		return TRUE;
 	if (same && bg.glow_failed)
