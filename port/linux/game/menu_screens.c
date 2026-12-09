@@ -174,6 +174,8 @@ static char const *const video_view[] =
 	"display.field_of_view", "display.vehicle_field_of_view", "display.viewmodel_field_of_view",
 	"display.reticle_scales_with_fov", "display.reticle_scale", "display.first_person_weapon", NULL
 };
+/* (per-pixel lighting, the light effects and doors that block light are
+LIGHTING's, as on the pages of widgets: no rows of their own) */
 static char const *const video_advanced[] =
 {
 	"display.resolution_scaling", "display.shadow_resolution", "display.shadow_filtering",
