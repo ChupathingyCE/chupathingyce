@@ -4112,6 +4112,10 @@ told apart by its place in the list. */
 #define ONLINE_GAMES_DESCRIPTION_TEXT "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_options_txt"
 /* (System Link's Y: a new game's map) */
 #define ONLINE_GAMES_MAP_SELECT "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"
+/* (split screen's SELECT PROFILE, which the Multiplayer menu's SPLIT SCREEN
+opens: its game is made after it) */
+#define SPLIT_SCREEN_PROFILE_SELECT \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\4way_profile_select\\4way_start2join_screen"
 
 enum
 {
@@ -4764,18 +4768,6 @@ static void event_handler_dispatch(
 	boolean close_current = FALSE;
 	boolean close_all = FALSE;
 
-#ifdef HALO_GUIDE
-	/* port: a row of the Chupathingy menus' SETTINGS that opens Video,
-	Audio or Network Setup: the page on the overlay instead, when
-	display.menus_engine says so (menu_screens.c) */
-	if (handler->widget_tag.index != NONE && pc_menu_tag(widget->definition_tag_index) &&
-		(handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start) &&
-		menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
-	{
-		ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
-		return;
-	}
-#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_ONLINE_GAMES)
 	/* ONLINE GAMES (System Link's item copied): the game list's screen, not
 	System Link's */
@@ -5008,6 +5000,21 @@ static void event_handler_dispatch(
 				return;
 			}
 		}
+#ifdef HALO_GUIDE
+		/* port: a handler of the Chupathingy menus that opens a screen drawn
+		on the overlay (Video, Audio or Network Setup from SETTINGS' rows,
+		QUIT from the main menu's row or its B), after its function ran:
+		that screen instead, when display.menus_engine says so
+		(menu_screens.c) */
+		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
+			!widget_deleted && handler->widget_tag.index != NONE && pc_menu_tag(widget->definition_tag_index) &&
+			menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
+		{
+			ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
+			*calling_widget_deleted = widget_deleted;
+			return;
+		}
+#endif
 		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
 			!widget_deleted &&
 			handler->widget_tag.index != NONE)
@@ -6438,6 +6445,26 @@ void network_game_reset_to_pregame_ui(
 	}
 	if (network_game_is_splitscreen_local())
 	{
+#ifdef HALO_GAME_BROWSER
+		/* port: the Chupathingy menus' split screen lands in its lobby too
+		(its countdown held, CHANGE MAP there), as a hosted game's does */
+		{
+			boolean lobby_screen_host_returns_to_lobby(void);
+			void lobby_screen_hosted_opened(void);
+
+			if (lobby_screen_host_returns_to_lobby())
+			{
+				lobby_screen_hosted_opened();
+				if (!ui_widget_load_by_name_or_tag(
+					"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal",
+					NONE, NULL, NONE, NONE, NONE, NONE))
+				{
+					error(_error_silent, "failed to load split screen pregame screen");
+				}
+				return;
+			}
+		}
+#endif
 		if (network_game_is_quickstart_local())
 		{
 			if (!ui_widget_load_by_name_or_tag(
@@ -10173,8 +10200,9 @@ void render_ui_widgets(
 			}
 #ifdef HALO_GUIDE
 			/* (the Chupathingy menus' settings pages on the overlay too: the
-			screen they were opened from is not drawn under them) */
-			if (should_render && menu_screens_active() && !widget->widget_is_error_dialog)
+			screen they were opened from is not drawn under them; a question's
+			is) */
+			if (should_render && menu_screens_active() && !menu_screens_over_menus() && !widget->widget_is_error_dialog)
 				should_render = FALSE;
 #endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
@@ -12064,13 +12092,15 @@ char const *pc_menus_main_menu_name(void);
 
 /* as a lobby opens: a game joined from the game list (the Multiplayer
 menu on ONLINE GAMES); else, a game made here, the screen under its map
-select in the first player's history (ONLINE GAMES' or System Link's).
-None there: a lobby back from a game (its history gone) keeps the last
-one; any other (System Link's join) has its own history */
+select in the first player's history (ONLINE GAMES' or System Link's), or
+for split screen the screen under its SELECT PROFILE (the Multiplayer
+menu). None there: a lobby back from a game (its history gone) keeps the
+last one; any other (System Link's join) has its own history */
 void ui_widget_port_lobby_origin_set(
 	boolean joined_from_online_games)
 {
-	long map_select = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_MAP_SELECT);
+	long map_select = tag_loaded(UI_WIDGET_DEFINITION_TAG, network_game_is_splitscreen_local() ?
+		SPLIT_SCREEN_PROFILE_SELECT : ONLINE_GAMES_MAP_SELECT);
 	struct widget_stack_node *node;
 	boolean found = FALSE;
 
@@ -12091,6 +12121,20 @@ void ui_widget_port_lobby_origin_set(
 			lobby_origin.item = node->next->data.focused_child_index;
 			found = TRUE;
 		}
+	}
+	/* (split screen's game is the Multiplayer menu's, whatever screens
+	came between: CHANGE MAP's map list has no SELECT PROFILE under it) */
+	if (!found && network_game_is_splitscreen_local())
+	{
+		long multiplayer = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN);
+
+		if (lobby_origin.screen != multiplayer)
+		{
+			lobby_origin.screen = multiplayer;
+			lobby_origin.list = NONE;
+			lobby_origin.item = NONE;
+		}
+		return;
 	}
 	if (!found && widget_globals.widget_stack[0])
 		lobby_origin.screen = NONE;

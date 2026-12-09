@@ -833,8 +833,9 @@ static const struct config_setting config_settings[] =
 	{ "display.lobby", _config_boolean, "true", "HALO_LOBBY", _environment_value, _platform_all,
 		"The game lobby of the Chupathingy menus: the players with their\n"
 		"teams and READY, the map and the host's menu, for a game you host\n"
-		"or joined and for dedicated servers. false: the Xbox's System Link\n"
-		"screen, as the Xbox menus have it." },
+		"or joined, for dedicated servers and for split screen. false: the\n"
+		"Xbox's System Link and split screen screens, as the Xbox menus have\n"
+		"them." },
 	{ "network.lobby_start", _config_string, "\"button\"", "HALO_NET_LOBBY_START", _environment_value, _platform_all,
 		"In the game lobby of a game you host: \"button\" (the default) holds\n"
 		"the countdown until you choose START GAME; \"auto\" lets it run by\n"
@@ -1839,9 +1840,10 @@ static const struct config_setting config_settings[] =
 	{ "network.coop_player_collisions", _config_boolean, "true", "HALO_NET_COOP_PLAYER_COLLISIONS", _environment_value,
 		_platform_all,
 		"Players bump into each other in online co-op." },
-	{ "network.coop_enemies_mode", _config_string, "\"per_player\"", "HALO_NET_COOP_ENEMIES_MODE", _environment_value,
+	{ "network.coop_enemies_mode", _config_string, "\"none\"", "HALO_NET_COOP_ENEMIES_MODE", _environment_value,
 		_platform_all,
-		"Extra enemies in online co-op: \"none\", \"per_player\" or \"multiplier\".\n"
+		"Extra enemies in online co-op: \"none\" (the Xbox's: as many as alone),\n"
+		"\"per_player\" or \"multiplier\".\n"
 		"\"per_player\" uses network.coop_enemies. \"multiplier\" uses\n"
 		"network.coop_enemies_multiplier." },
 	{ "network.coop_enemies", _config_integer, "50", "HALO_NET_COOP_ENEMIES", _environment_value, _platform_all,
@@ -2574,8 +2576,9 @@ static const struct config_setting config_settings[] =
 		"\"downloading\", then \":<game name>\" if you like. Leave it empty for none." },
 	{ "debug.lobby_preview", _config_string, "\"\"", "HALO_LOBBY_PREVIEW", _environment_value, _platform_desktop,
 		"The game lobby over the main menu once, with sample players, for\n"
-		"tests and screenshots: \"hosted\", \"joined\", \"server\" or\n"
-		"\"preview\", then \":<players>\" (8), and \"long\" for long names,\n"
+		"tests and screenshots: \"hosted\", \"joined\", \"server\",\n"
+		"\"preview\" or \"local\" (split screen), then \":<players>\" (8), and\n"
+		"\"long\" for long names,\n"
 		"\"ffa\" for no teams, \"countdown\" for the countdown. Leave it\n"
 		"empty for none." },
 	{ "debug.workshop_search", _config_string, "\"\"", "HALO_WORKSHOP_SEARCH", _environment_value, _platform_desktop,
@@ -2667,8 +2670,9 @@ static const struct config_setting config_settings[] =
 		"to the renderer draws the same frames: tools/draw_hash.py." },
 	{ "debug.fixed_step", _config_boolean, "false", "HALO_FIXED_STEP", _environment_value, _platform_all,
 		"A repeatable run for debug.draw_hash: every frame is a thirtieth of a\n"
-		"second of game time, one tick, however long it took to draw. With\n"
-		"smooth motion on (display.max_fps other than 30)." },
+		"second of game time, one tick, however long it took to draw; the\n"
+		"map's reads and the high-res text's glyphs are done before the game\n"
+		"goes on. With smooth motion on (display.max_fps other than 30)." },
 	{ "debug.draw_hash_trace", _config_integer, "-1", "HALO_DRAW_HASH_TRACE", _environment_value, _platform_all,
 		"With debug.draw_hash, log every draw of the first frame drawn at this\n"
 		"tick of a map, with its parts' hashes. -1 for none." },
@@ -5142,6 +5146,36 @@ static char *config_drop_retired_sections(const char *text)
 	return result;
 }
 
+#ifndef HALO_SERVER
+/* network.coop_enemies_mode was "per_player" until the Xbox's own count
+("none") became the default for new files. A file that an older version
+wrote has it commented out at "per_player" (following the default of the
+day), or not at all; it is written as a value, "per_player", so that the player's co-op
+goes on as it was, without a question. A file from this version has it
+commented out at "none" and follows; a file that names a value is left as
+it is. A file that has no such line (it is from before the setting, and
+hosted co-op at "per_player") gets the value too. Said in the log.
+Returns the new text, or NULL if there was nothing to change */
+static char *config_keep_coop_enemies(const char *text, toml_datum_t table)
+{
+	long index = config_setting_index("network.coop_enemies_mode");
+	char *result;
+
+	if (index < 0 || toml_seek(table, "network.coop_enemies_mode").type != TOML_UNKNOWN ||
+		config_commented_value_is(text, &config_settings[index], "\"per_player\"") == 0)
+	{
+		return NULL;
+	}
+	result = config_text_with_line(text, "network.coop_enemies_mode", "coop_enemies_mode = \"per_player\"\n");
+	if (result)
+	{
+		platform_log("settings: network.coop_enemies_mode was an older version's default (\"per_player\"); "
+			"it is written as a value so that your co-op keeps its extra enemies (this version's is \"none\")");
+	}
+	return result;
+}
+#endif
+
 /* display.crosshair_position "centered" (before) put a split screen
 view's crosshair and aim in the view's middle; display.hud_safe_zone does
 that now ("pc", and "auto" in split screen: compute_window_bounds). A file
@@ -6936,6 +6970,31 @@ static void config_load(void)
 					}
 				}
 			}
+#ifndef HALO_SERVER
+			{
+				/* (network.coop_enemies_mode's older default, kept as a value) */
+				char *kept = config_keep_coop_enemies(text, result.toptab);
+				toml_result_t kept_result;
+
+				if (kept)
+				{
+					kept_result = toml_parse(kept, (int)strlen(kept));
+					if (kept_result.ok)
+					{
+						toml_free(result);
+						free(text);
+						result = kept_result;
+						text = kept;
+						updated = text;
+					}
+					else
+					{
+						toml_free(kept_result);
+						free(kept);
+					}
+				}
+			}
+#endif
 			config_find_new_defaults(text, result.toptab);
 			for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 			{

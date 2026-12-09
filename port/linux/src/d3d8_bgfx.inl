@@ -221,6 +221,8 @@ again, so each calls bgfx's) */
 #define bgfx_create_index_buffer(...) bg_checked_index_buffer(bgfx_create_index_buffer(__VA_ARGS__))
 #define bgfx_create_dynamic_vertex_buffer(...) \
 	bg_checked_dynamic_vertex_buffer(bgfx_create_dynamic_vertex_buffer(__VA_ARGS__))
+#define bgfx_create_dynamic_vertex_buffer_mem(...) \
+	bg_checked_dynamic_vertex_buffer(bgfx_create_dynamic_vertex_buffer_mem(__VA_ARGS__))
 #define bgfx_create_dynamic_index_buffer(...) \
 	bg_checked_dynamic_index_buffer(bgfx_create_dynamic_index_buffer(__VA_ARGS__))
 #define bgfx_create_program(...) bg_checked_program(bgfx_create_program(__VA_ARGS__))
@@ -2690,6 +2692,8 @@ static void bg_pipelines_frame_end(void)
 	}
 	bg_pipelines.frame_made = 0;
 	bg_pipelines.frame_seconds = 0.0;
+	/* (the frame's batches are done: the next read starts a new one) */
+	bg_pipelines.started = 0.0;
 }
 
 /* a map has loaded since bgfx started (the main menu's ui.map is the first):
@@ -9030,15 +9034,18 @@ static void bg_draw_list_frame(int phase)
 	}
 	stats = bgfx_get_stats();
 	fprintf(draw_list.file, "# bgfx frame: %u draws, %u views, cpu %.3f ms, gpu %.3f ms\n", stats->numDraw,
-		(unsigned)stats->numViews, stats->cpuTimerFreq ? (double)(stats->cpuTimeEnd - stats->cpuTimeBegin) * 1000.0 /
+		(unsigned)stats->numViewStats, stats->cpuTimerFreq ? (double)(stats->cpuTimeEnd - stats->cpuTimeBegin) * 1000.0 /
 		(double)stats->cpuTimerFreq : 0.0, stats->gpuTimerFreq ? (double)(stats->gpuTimeEnd - stats->gpuTimeBegin) *
 		1000.0 / (double)stats->gpuTimerFreq : 0.0);
-	for (index = 0; index < stats->numViews; index++)
+	for (index = 0; index < stats->numViewStats; index++)
 	{
 		const bgfx_view_stats_t *view = &stats->viewStats[index];
+		static const char *const types[] = { "blit", "compute", "draw" };
 
-		/* (the GPU's only where the renderer times views) */
-		fprintf(draw_list.file, "# bgfx view %u: cpu %.3f ms", (unsigned)view->view, stats->cpuTimerFreq ?
+		/* (the GPU's only where the renderer times views; a view has one
+		for each kind of work in it) */
+		fprintf(draw_list.file, "# bgfx view %u %s: cpu %.3f ms", (unsigned)view->view,
+			(unsigned)view->type < 3 ? types[view->type] : "?", stats->cpuTimerFreq ?
 			(double)(view->cpuTimeEnd - view->cpuTimeBegin) * 1000.0 / (double)stats->cpuTimerFreq : 0.0);
 		if (view->gpuFrameNum && stats->gpuTimerFreq)
 			fprintf(draw_list.file, ", gpu %.3f ms", (double)(view->gpuTimeEnd - view->gpuTimeBegin) * 1000.0 /
@@ -9356,8 +9363,11 @@ static uint32_t bg_callback_cache_read_size(bgfx_callback_interface_t *self, uin
 	SDL_PathInfo info;
 
 	(void)self;
-	/* (a pipeline bgfx is about to make: bg_pipelines) */
-	bg_pipelines.started = stats_seconds();
+	/* (a pipeline bgfx is about to make: bg_pipelines. bgfx reads the
+	cache for all of a frame's new pipelines, makes them all, then writes
+	each: the time runs from the first read to the last write) */
+	if (bg_pipelines.started <= 0.0)
+		bg_pipelines.started = stats_seconds();
 	bg_pipelines.made++;
 	bg_pipelines.frame_made++;
 	bg.account.pipelines++;
@@ -9438,12 +9448,14 @@ static void bg_callback_cache_write(bgfx_callback_interface_t *self, uint64_t id
 		bg_pipelines.written++;
 		bg.account.pipelines_written++;
 	}
-	/* (the pipeline's time: the driver's compile and the write) */
+	/* (the time since the last write, or the batch's first read: the
+	first write of a batch carries the driver's compiles of all of it, the
+	others their own write; the slowest is then the slowest batch) */
 	if (bg_pipelines.started > 0.0)
 	{
-		double seconds = stats_seconds() - bg_pipelines.started;
+		double now = stats_seconds(), seconds = now - bg_pipelines.started;
 
-		bg_pipelines.started = 0.0;
+		bg_pipelines.started = now;
 		bg_pipelines.seconds += seconds;
 		bg_pipelines.frame_seconds += seconds;
 		if (seconds > bg_pipelines.worst)
@@ -9747,17 +9759,19 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	init.reset = (uint32_t)bg_reset_flags();
 	/* (only the renderer asked for: the shaders here are only its) */
 	init.fallback = false;
-	init.limits.maxTransientVbSize = 64u << 20;
-	init.limits.maxTransientIbSize = 8u << 20;
-	/* (HALO_BGFX_TRANSIENT_MB: a smaller transient vertex buffer, in MB, for
-	a test of the draws past it on a stock map, bg_draw) */
+	/* (the transient buffers' first size: bgfx adds more in a frame that
+	needs it and gives it back after, so a draw no longer finds them full) */
+	init.limits.minTransientVbSize = 64u << 20;
+	init.limits.minTransientIbSize = 8u << 20;
+	/* (HALO_BGFX_TRANSIENT_MB: smaller transient buffers to start with, in
+	MB of vertices, to watch them grow on a stock map) */
 	{
 		const char *transient = getenv("HALO_BGFX_TRANSIENT_MB");
 
 		if (transient && atoi(transient) >= 2 && atoi(transient) < 64)
 		{
-			init.limits.maxTransientVbSize = (uint32_t)atoi(transient) << 20;
-			init.limits.maxTransientIbSize = (uint32_t)atoi(transient) << 17;
+			init.limits.minTransientVbSize = (uint32_t)atoi(transient) << 20;
+			init.limits.minTransientIbSize = (uint32_t)atoi(transient) << 17;
 			platform_log("bgfx: transient buffers of %d MB of vertices, %d KB of indices (HALO_BGFX_TRANSIENT_MB)",
 				atoi(transient), atoi(transient) << 7);
 		}

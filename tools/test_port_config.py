@@ -1222,6 +1222,89 @@ def test_retired_values(program, directory, kind):
 		case, _ = start({"display.glow": '"shafts"', "game.defaults_answered": GENERATION})
 		check(pending(case)[0] == 0 and case.get("display.glow")[0]["display.glow"] == "shafts", f"retired/{kind}: answered")
 
+
+def test_coop_enemies_default(program, directory, defaults, kind):
+	"""network.coop_enemies_mode is "none" (the Xbox's: as many enemies as
+	alone) for a new file. An older file has it commented out at "per_player",
+	the default it followed, and keeps that: written as a value at the first
+	start (no question), the same at the next. A value in a file, and the
+	environment, are kept; a file without the line follows the new default.
+	A file with no line (from before the setting) is written the same way. The
+	dedicated server keeps its own defaults and is left out."""
+	def case_of(name):
+		case = Case(program, directory / f"coop_enemies_{name}")
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		return case
+	key = "network.coop_enemies_mode"
+	if kind == "xbox":
+		# (the original Xbox has no online co-op: the setting is not in its table)
+		return
+	case = case_of("new")
+	text = fresh_file(case, kind)
+	values, _ = case.get(key)
+	check(values[key] == "none", f"coop_enemies/{kind}: a new file is {values[key]}")
+	check(re.search(r'^# coop_enemies_mode = "none"$', text, re.M), f"coop_enemies/{kind}: new line: {value_lines(text, 'coop_enemies_mode')}")
+	check(not value_lines(case.text(), "coop_enemies_mode")[0], f"coop_enemies/{kind}: a new file writes a value")
+	if kind == "server":
+		return
+	# (an older file: the line commented out at the default of the day)
+	case = case_of("older")
+	text = fresh_file(case, kind)
+	older = re.sub(r'^# coop_enemies_mode = .*$', '# coop_enemies_mode = "per_player"', text, flags=re.M)
+	check(older != text, f"coop_enemies/{kind}: no line to make older")
+	case.path.write_text(older)
+	values, output = case.get(key)
+	check(values[key] == "per_player", f"coop_enemies/{kind}: an older file got {values[key]}")
+	check(pending(case)[0] == 0, f"coop_enemies/{kind}: an older file is asked: {pending(case)}")
+	check(value_lines(case.text(), "coop_enemies_mode")[0] == ['coop_enemies_mode = "per_player"'],
+		f"coop_enemies/{kind}: not written as a value: {value_lines(case.text(), 'coop_enemies_mode')}")
+	written = case.text()
+	values, _ = case.get(key)
+	check(values[key] == "per_player" and case.text() == written, f"coop_enemies/{kind}: the next start changed it")
+	# (the answer to the new-defaults question changes nothing here)
+	_, output = case.run("answer", "new")
+	values, _ = case.get(key)
+	check(values[key] == "per_player", f"coop_enemies/{kind}: the new settings took it: {values[key]}")
+	# (values a file names, and the variable)
+	for chosen in ("none", "per_player", "multiplier"):
+		case = case_of(f"named_{chosen}")
+		text = fresh_file(case, kind)
+		case.path.write_text(re.sub(r'^# coop_enemies_mode = .*$', f'coop_enemies_mode = "{chosen}"', text, flags=re.M))
+		values, _ = case.get(key)
+		check(values[key] == chosen, f"coop_enemies/{kind}: named {chosen}: {values[key]}")
+		check(value_lines(case.text(), "coop_enemies_mode")[0] == [f'coop_enemies_mode = "{chosen}"'],
+			f"coop_enemies/{kind}: {chosen} rewritten: {case.text()!r}")
+	case = case_of("environment")
+	case.path.write_text(older)
+	values, _ = case.run("get", key, environment_extra={"HALO_NET_COOP_ENEMIES_MODE": "multiplier"})
+	check(values[key] == "multiplier", f"coop_enemies/{kind}: the variable: {values[key]}")
+	# (a file from before the setting hosted at "per_player": written once)
+	case = case_of("before")
+	text = fresh_file(case, kind)
+	case.path.write_text(re.sub(r'(?:^#[^\n]*\n)*^# coop_enemies_mode = .*\n', '', text, flags=re.M))
+	check("coop_enemies_mode" not in case.text(), f"coop_enemies/{kind}: the line is still there")
+	values, _ = case.get(key)
+	check(values[key] == "per_player", f"coop_enemies/{kind}: a file without the line got {values[key]}")
+	check(pending(case)[0] == 0, f"coop_enemies/{kind}: a file without the line is asked")
+	check([line.strip() for line in value_lines(case.text(), "coop_enemies_mode")[0]] == ['coop_enemies_mode = "per_player"'],
+		f"coop_enemies/{kind}: not written once: {value_lines(case.text(), 'coop_enemies_mode')}")
+	written = case.text()
+	values, _ = case.get(key)
+	check(values[key] == "per_player" and case.text() == written, f"coop_enemies/{kind}: the next start changed it")
+	# (a version 2 file with a value beside the comment keeps the value)
+	for chosen in ("none", "multiplier"):
+		case = case_of(f"beside_{chosen}")
+		text = fresh_file(case, kind)
+		case.path.write_text(re.sub(r'^# coop_enemies_mode = .*$',
+			f'# coop_enemies_mode = "per_player"\ncoop_enemies_mode = "{chosen}"', text, flags=re.M))
+		values, _ = case.get(key)
+		check(values[key] == chosen, f"coop_enemies/{kind}: beside the comment, {chosen}: {values[key]}")
+		check(value_lines(case.text(), "coop_enemies_mode")[0] == [f'coop_enemies_mode = "{chosen}"'],
+			f"coop_enemies/{kind}: beside the comment, {chosen} rewritten: {case.text()!r}")
+	# (no file at all: a new install is none, as the first check)
+
+
 def test_menus_engine_xbox_set(program, directory, defaults, kind):
 	"""The overlay's settings pages are the Chupathingy menus' only: a file
 	from the previous release that names the Xbox menus (or the retired
@@ -3554,6 +3637,12 @@ def main():
 				except AssertionError as error:
 					print(f"FAIL {kind}: {test.__name__}: {error}")
 					failures += 1
+			try:
+				test_coop_enemies_default(program, directory / f"{kind}_lighting" / "cases", None, kind)
+				print(f"ok   {kind}: test_coop_enemies_default")
+			except AssertionError as error:
+				print(f"FAIL {kind}: test_coop_enemies_default: {error}")
+				failures += 1
 		for kind in DEFAULTS:
 			program = build(arguments.cc, kind, directory / kind)
 			if kind == "desktop32":
@@ -3566,7 +3655,7 @@ def main():
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads, test_launcher_mode):
+				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
