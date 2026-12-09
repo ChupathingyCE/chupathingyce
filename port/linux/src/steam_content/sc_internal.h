@@ -184,6 +184,11 @@ int sc_name_safe(const char *name);
 
 /* ---------- for the tests (steam_content.c) */
 
+/* a chunk's wait before its next try (first, longest) and a failed content
+server's rest (first, longest), in milliseconds */
+extern int sc_retry_wait_first, sc_retry_wait_most;
+extern int sc_server_rest_first, sc_server_rest_most;
+
 /* an item's content, as a download fetches it once the logon has given the
 depot key, the content servers ("host" or "host:port") and the manifest
 (the caller's, left as it is): STEAM_CONTENT_OK with the item in

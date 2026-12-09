@@ -53,12 +53,20 @@ enum
 {
 	MAXIMUM_ITEMS = 64,
 	MAXIMUM_SERVERS = 16,
-	/* each chunk tried this many times, on the next server each time */
-	CHUNK_TRIES = 6,
+	/* each chunk tried this many times, on the next server that isn't
+	resting each time, with a wait between that doubles (sc_retry_wait_*):
+	about five minutes of trying before the download gives up */
+	CHUNK_TRIES = 16,
 	MAXIMUM_MANIFEST = 64 * 1024 * 1024,
 };
 
 struct steam_content_host sc_host;
+
+/* a chunk's wait before its next try, first and longest; a content server
+that failed rests (passed over) this long, doubling with each failure in
+a row, up to the longest (sc_internal.h: the tests shorten them) */
+int sc_retry_wait_first = 500, sc_retry_wait_most = 30000;
+int sc_server_rest_first = 5000, sc_server_rest_most = 120000;
 
 struct item
 {
@@ -530,6 +538,9 @@ struct server
 {
 	char host[256];
 	int tls;
+	/* its failures in a row, and until when it rests (download's lock) */
+	int failures;
+	long long rest_until;
 };
 
 struct download
@@ -550,6 +561,10 @@ struct download
 	int error;
 	char why[192];
 	unsigned long long done;
+	/* a content server has answered at all (else, at the end: offline) */
+	int answered;
+	/* the fetchers whose chunk has failed more than once and is being tried again */
+	int retrying;
 };
 
 static struct item *item_find(unsigned long long id)
@@ -906,6 +921,63 @@ struct fetcher
 	int number;
 };
 
+/* a wait, cut short when the download is stopped */
+static void wait_unless_stopped(int milliseconds)
+{
+	while (milliseconds > 0 && !client.cancel_current && !client.stop)
+	{
+		int step = milliseconds < 100 ? milliseconds : 100;
+
+		sleep_milliseconds(step);
+		milliseconds -= step;
+	}
+}
+
+/* first doubled times times, at most most */
+static int doubled(int first, int times, int most)
+{
+	long long value = first;
+
+	while (times-- > 0 && value < most)
+		value *= 2;
+	return value < most ? (int)value : most;
+}
+
+/* the server a try uses: the first from start on that isn't resting, else
+the one whose rest ends soonest (download's lock held) */
+static int server_pick(struct download *download, int start)
+{
+	long long now = sc_milliseconds();
+	int index, soonest = -1;
+
+	for (index = 0; index < download->server_count; index++)
+	{
+		int at = (start + index) % download->server_count;
+
+		if (download->servers[at].rest_until <= now)
+			return at;
+		if (soonest < 0 || download->servers[at].rest_until < download->servers[soonest].rest_until)
+			soonest = at;
+	}
+	return soonest < 0 ? 0 : soonest;
+}
+
+/* the player's "Retrying" while any chunk is being tried again */
+static void progress_retrying(struct download *download, int change)
+{
+	struct item *item;
+	int retrying;
+
+	pthread_mutex_lock(&download->lock);
+	download->retrying += change;
+	retrying = download->retrying > 0;
+	pthread_mutex_unlock(&download->lock);
+	pthread_mutex_lock(&client_lock);
+	if ((item = item_find(download->id)) != NULL)
+		item->progress.retrying = retrying;
+	pthread_mutex_unlock(&client_lock);
+}
+
 static void *fetch_thread(void *context)
 {
 	struct fetcher *fetcher = (struct fetcher *)context;
@@ -921,7 +993,7 @@ static void *fetch_thread(void *context)
 		const struct sc_chunk *chunk;
 		const struct sc_file *file;
 		char path[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64], request[128], hex[41], error[192], why[128];
-		int index, attempt, done = 0, last_status = 0, at;
+		int index, attempt, done = 0, last_status = 0, at, retrying = 0;
 
 		pthread_mutex_lock(&download->lock);
 		index = download->failed ? -1 : download->next_chunk < download->manifest.chunk_count ?
@@ -948,35 +1020,79 @@ static void *fetch_thread(void *context)
 		for (at = 0; at < 20; at++)
 			snprintf(hex + at * 2, 3, "%02x", chunk->sha[at]);
 		snprintf(request, sizeof(request), "/depot/%d/chunk/%s", STEAM_CONTENT_APP, hex);
-		/* (a server each try, starting from this fetcher's own) */
-		for (attempt = 0; attempt < CHUNK_TRIES && !done && !client.cancel_current && !client.stop; attempt++)
+		/* (a server each try, starting from this fetcher's own and passing
+		over those resting after failures; a growing wait between tries) */
+		for (attempt = 0; attempt < CHUNK_TRIES && !done && !client.cancel_current && !client.stop &&
+			!download->failed; attempt++)
 		{
-			const struct server *server = &download->servers[(fetcher->number + attempt) % download->server_count];
+			struct server *server;
+			char host[256];
 			unsigned char *body;
 			size_t length;
-			int status;
+			int status, tls, at, server_fault;
 
-			if (attempt >= download->server_count)
-				sleep_milliseconds(500 * attempt);
-			status = sc_http_request(&http, server->host, server->tls, "GET", request, NULL, NULL, 0, &body, &length,
+			if (attempt)
+				wait_unless_stopped(doubled(sc_retry_wait_first, attempt - 1, sc_retry_wait_most));
+			if (client.cancel_current || client.stop)
+				break;
+			pthread_mutex_lock(&download->lock);
+			at = server_pick(download, fetcher->number + attempt);
+			snprintf(host, sizeof(host), "%s", download->servers[at].host);
+			tls = download->servers[at].tls;
+			pthread_mutex_unlock(&download->lock);
+			status = sc_http_request(&http, host, tls, "GET", request, NULL, NULL, 0, &body, &length,
 				SC_MAXIMUM_CHUNK, error, sizeof(error));
 			last_status = status;
 			if (status == 200 && sc_chunk_decode(download->key, body, length, chunk, plain, why, sizeof(why)))
 				done = 1;
 			else if (status == 200)
-				sc_log("Steam: chunk %s from %s: %s", hex, server->host, why);
+				sc_log("Steam: chunk %s from %s: %s", hex, host, why);
+			else if (status)
+				sc_log("Steam: chunk %s from %s: HTTP %d", hex, host, status);
 			else
-				sc_log("Steam: chunk %s from %s: %s%d", hex, server->host, status ? "HTTP " : error,
-					status ? status : 0);
+				sc_log("Steam: chunk %s from %s: %s", hex, host, error);
 			free(body);
+			/* (no answer, the server's own trouble or a bad chunk: the server
+			rests, longer each time in a row; an answer about the chunk itself,
+			a 404 or 403, says nothing of the server) */
+			server_fault = !done && (!status || status >= 500 || status == 429 || status == 200);
+			pthread_mutex_lock(&download->lock);
+			server = &download->servers[at];
+			if (status)
+				download->answered = 1;
+			if (done)
+			{
+				server->failures = 0;
+				server->rest_until = 0;
+			}
+			else if (server_fault)
+			{
+				server->failures++;
+				server->rest_until = sc_milliseconds() +
+					doubled(sc_server_rest_first, server->failures - 1, sc_server_rest_most);
+			}
+			pthread_mutex_unlock(&download->lock);
 			if (!done)
+			{
 				sc_http_close(&http);
+				/* (a second failure: the player sees "Retrying" until it comes) */
+				if (attempt == 1)
+				{
+					progress_retrying(download, 1);
+					retrying = 1;
+				}
+			}
 		}
+		if (retrying)
+			progress_retrying(download, -1);
 		if (!done)
 		{
-			if (!client.cancel_current && !client.stop)
-				download_fail(download, last_status ? steam_content_error_from_result(STEAM_CONTENT_STEP_CHUNK,
-					last_status) : STEAM_CONTENT_OFFLINE, "a chunk could not be fetched from any content server");
+			/* (401 or 403: refused for the account; any answer from a server
+			earlier: Steam's servers in trouble, not this computer offline) */
+			if (!client.cancel_current && !client.stop && !download->failed)
+				download_fail(download, last_status == 401 || last_status == 403 ? STEAM_CONTENT_NOT_OWNED :
+					download->answered ? STEAM_CONTENT_SERVERS : STEAM_CONTENT_OFFLINE,
+					"a chunk could not be fetched from any content server");
 			break;
 		}
 		/* (inside its file, as the manifest was checked for: never past it) */
@@ -988,6 +1104,7 @@ static void *fetch_thread(void *context)
 		}
 		pthread_mutex_lock(&download->lock);
 		download->done += chunk->size;
+		download->answered = 1;
 		pthread_mutex_unlock(&download->lock);
 		progress_set(download->id, STEAM_CONTENT_ITEM_DOWNLOADING, 0, download->done, download->manifest.total);
 	}
@@ -1014,7 +1131,10 @@ static int manifest_id(unsigned long long id, uint64_t *manifest, char *why, siz
 	sc_http_close(&http);
 	if (status != 200)
 	{
-		snprintf(why, why_size, "the item's details were not given (%s%d)", status ? "HTTP " : error, status);
+		if (status)
+			snprintf(why, why_size, "the item's details were not given (HTTP %d)", status);
+		else
+			snprintf(why, why_size, "the item's details were not given (%s)", error);
 		free(body);
 		return status ? STEAM_CONTENT_FAILED : STEAM_CONTENT_OFFLINE;
 	}
@@ -1181,9 +1301,10 @@ static int download_item(struct download *download, const char *library, char *w
 		body = NULL;
 		status = sc_http_request(&http, download->servers[attempt].host, download->servers[attempt].tls, "GET",
 			request, NULL, NULL, 0, &body, &length, MAXIMUM_MANIFEST, error, sizeof(error));
-		if (status != 200)
-			sc_log("Steam: the manifest from %s: %s%d", download->servers[attempt].host, status ? "HTTP " : error,
-				status);
+		if (status != 200 && status)
+			sc_log("Steam: the manifest from %s: HTTP %d", download->servers[attempt].host, status);
+		else if (status != 200)
+			sc_log("Steam: the manifest from %s: %s", download->servers[attempt].host, error);
 	}
 	sc_http_close(&http);
 	if (client.cancel_current)
@@ -1413,6 +1534,7 @@ static void *worker_thread(void *context)
 
 			if (item)
 			{
+				item->progress.retrying = 0;
 				item->progress.state = result == STEAM_CONTENT_OK ? STEAM_CONTENT_ITEM_INSTALLED :
 					result == STEAM_CONTENT_CANCELLED ? STEAM_CONTENT_ITEM_NONE : STEAM_CONTENT_ITEM_FAILED;
 				item->progress.error = result;
@@ -1452,6 +1574,14 @@ int sc_fetch_content(unsigned long long id, const char *library, const unsigned 
 	}
 	download->server_count = index;
 	download->manifest = *manifest;
+	/* (its progress kept, as a GET's: steam_content_progress) */
+	pthread_mutex_lock(&client_lock);
+	if (!item_find(id) && client.count < MAXIMUM_ITEMS)
+	{
+		memset(&client.items[client.count], 0, sizeof(client.items[0]));
+		client.items[client.count++].id = id;
+	}
+	pthread_mutex_unlock(&client_lock);
 	if (!download_folders(download, library))
 		result = STEAM_CONTENT_FAILED;
 	else
@@ -1604,6 +1734,7 @@ int steam_content_get_item(unsigned long long id, const char *library)
 		snprintf(item->library, sizeof(item->library), "%s", library);
 		item->queued = 1;
 		item->progress.state = STEAM_CONTENT_ITEM_QUEUED;
+		item->progress.retrying = 0;
 		item->progress.error = STEAM_CONTENT_OK;
 	}
 	if (!client.worker_running)
