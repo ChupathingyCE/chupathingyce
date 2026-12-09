@@ -151,13 +151,16 @@ how many frames fell between two ticks depends on the machine's speed, and
 what the renderer eases from frame to frame (a moving object's lighting)
 ends a few bits apart. With it, each game also starts from the same
 random numbers (the game's seed, `debug.determinism_seed`, and the effects'
-local seed), and every read of the map finishes before the game goes on
-(`cache_file_read`): a texture the game asks for without waiting is
-otherwise drawn from whichever frame its read happened to finish by, so on
-a busy machine two runs of one build left a texture's draws out of a
-different tick or two (a10's first ticks: tools/safety_net.py failed builds
-that changed nothing). Two runs of one build give the same three hashes
-frame for frame, however busy the machine. `--repeat` runs A once more and
+local seed). Nothing it draws waits on the clock either: every read of the
+map finishes before the game goes on (`cache_file_read`), and the high-res
+text makes each glyph's distance field as the glyph is first drawn
+(`text_hires.c`), not on its worker thread or within a frame's time budget.
+Otherwise a texture is drawn from whichever frame its read happened to
+finish by, and a glyph lands in the atlas wherever the worker put it, so on
+a busy machine two runs of one build drew a tick or two differently (a10's
+first ticks: tools/safety_net.py failed builds that changed nothing). Two
+runs of one build give the same three hashes frame for frame, however busy
+the machine. `--repeat` runs A once more and
 leaves out every tick the two runs of A differ on: such a tick proves
 nothing either way, and is worth a trace (`debug.draw_hash_trace`), since
 none is expected.
