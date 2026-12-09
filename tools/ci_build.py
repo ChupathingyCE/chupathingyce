@@ -230,12 +230,16 @@ def game_features(platform: str) -> list:
     """the parts only some games have (tools/third_party_notices.py): the
     SDL3 library (every build but FreeBSD's, whose SDL3 is the system's
     package), the movies' FFmpeg when the build made it (all but one
-    configured --without-ffmpeg: tools/ffmpeg_build.py), the bgfx renderer of
+    configured --without-ffmpeg: tools/ffmpeg_build.py) with libva's headers
+    on Linux, the bgfx renderer of
     the 64-bit desktop builds when built, its Vulkan back end on Linux,
     FreeBSD and Windows, and its SPIRV-Cross on macOS and 64-bit Windows"""
     features = [] if platform == "freebsd64" else ["sdl3"]
     if ffmpeg_built(platform):
         features.append("ffmpeg")
+        # (Linux: libva's headers, which its VAAPI is built with)
+        if (ROOT / "build" / platform / "ffmpeg" / "va" / "libva_loader.a").is_file():
+            features.append("libva")
     if (ROOT / "build" / platform / "bgfx").is_dir():
         features.append("bgfx")
         if platform in ("linux64", "windows64", "freebsd64"):

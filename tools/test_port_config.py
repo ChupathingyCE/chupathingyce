@@ -265,7 +265,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/src/port_config.c", source)
 	if rows:
 		for name in ("settings_rows.c", "settings_rows.h", "steam_client_bridge.h", "workshop_decisions.h", "launcher.h",
-			"modern_lighting.h"):
+			"modern_lighting.h", "capture.h"):
 			shutil.copy(ROOT / "port/linux/src" / name, source)
 	shutil.copy(ROOT / "port/linux/src/port_config.h", source)
 	shutil.copy(ROOT / "port/linux/src/launcher.h", source)
@@ -1937,6 +1937,35 @@ def row_values(output):
 	return rows
 
 
+def test_rows_clips(program, directory, kind):
+	"""CLIPS and CLIP LENGTH where the system has no encoder for clips (Linux
+	without a VAAPI H.264 encoder, capture_clips_unavailable): UNAVAILABLE,
+	with the note NOT ON THIS SYSTEM, and a step changes nothing; with one,
+	as any toggle."""
+	case = Case(program, directory / "rows_clips")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "value", "clips.enabled", "clips.seconds", "note", "clips.enabled")
+	rows = row_values(output)
+	if rows.get("clips.enabled") is None:
+		# (a build without clips: the consoles', the phones')
+		return
+	check(rows["clips.enabled"][0] == "OFF", f"rows/clips: {rows}")
+	check("clips.enabled.note=|0" in output, f"rows/clips: {output}")
+	unavailable = {"CLIPS_UNAVAILABLE": "1"}
+	_, output = case.run("rows", "value", "clips.enabled", "clips.seconds", "note", "clips.enabled", "clips.seconds",
+		environment_extra=unavailable)
+	rows = row_values(output)
+	check(rows["clips.enabled"][0] == "UNAVAILABLE" and rows["clips.seconds"][0] == "UNAVAILABLE",
+		f"rows/clips unavailable: {rows}")
+	check("clips.enabled.note=CLIPS: NOT ON THIS SYSTEM|1" in output and
+		"clips.seconds.note=CLIPS: NOT ON THIS SYSTEM|1" in output, f"rows/clips unavailable: {output}")
+	text = case.text()
+	case.run("rows", "change", "clips.enabled", "1", environment_extra=unavailable)
+	check(case.text() == text, "rows/clips unavailable: a step wrote the file")
+	_, output = case.run("rows", "change", "clips.enabled", "1")
+	check(row_values(output)["clips.enabled"][0] == "ON", f"rows/clips: {output}")
+
+
 def test_rows_preset_accept(program, directory, kind):
 	"""A page of the Chupathingy menus accepted (menu_screens.c: each value
 	changed written with settings_row_choose, PRESET first) writes a preset's
@@ -3426,7 +3455,7 @@ def main():
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all):
+				test_rows_all, test_rows_clips):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
