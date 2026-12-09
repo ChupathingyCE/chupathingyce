@@ -462,9 +462,9 @@ static const struct config_setting config_settings[] =
 		"A bloom (OpenGL and bgfx). \"off\" (the default) draws as the Xbox\n"
 		"does. \"on\": the lights, the self-lit surfaces, plasma and muzzle\n"
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
-		"display.glow_threshold without it); \"shafts\": and the sky's light\n"
-		"streaked toward the sun (OpenGL; bgfx draws it as \"on\"). Live,\n"
-		"drawing only." },
+		"display.glow_threshold without it). Live, drawing only. \"shafts\",\n"
+		"retired in v0.9.3, added the sky's light streaked toward the sun\n"
+		"(OpenGL): a file that has it is asked once about \"on\"." },
 	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
 		"display.glow's strength, 0 to 4 (0.45, the default: subtle). Set here\n"
 		"only; display.lighting's \"max\" turns the glow on." },
@@ -3003,6 +3003,13 @@ alone decides, and that rate would be drawn smooth. Asked about once with
 the new defaults (generation 13); until then it draws as it did
 (config_interpolation), and Keep mine writes display.max_fps = 30 */
 static int config_frame_rate_pending;
+/* an older file's display.glow "shafts", retired in v0.9.3: the sun's
+light shafts, which only the 64-bit Windows and Linux builds' OpenGL
+renderer draws (modern_lighting.c). Asked about once with the new
+defaults (generation 14), where they are drawn; until then they are, and
+the new settings write "on" (config_retire_old_values does it unasked
+where "shafts" draws as "on") */
+static int config_glow_shafts_pending;
 static int config_loaded = 0;
 #ifndef HALO_CONSOLE_NO_UPDATER
 /* update.auto as the file or the environment gave it, in a packaged
@@ -3354,11 +3361,15 @@ level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
 it is asked; 12, the Performance preset on the Steam Link (display.preset,
 v0.9.3); 13, smooth motion at a frame rate an older file has beside
-display.interpolation false (config_frame_rate_pending, v0.9.3). A file
-answered for an earlier generation is asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 13
+display.interpolation false (config_frame_rate_pending, v0.9.3); 14, the
+glow without the sun's light shafts, display.glow "shafts" retired
+(config_glow_shafts_pending, v0.9.3). A file answered for an earlier
+generation is asked about the later ones only */
+#define CONFIG_DEFAULTS_GENERATION 14
 /* (generation 13's question: config_frame_rate_pending) */
 #define CONFIG_FRAME_RATE_GENERATION 13
+/* (generation 14's: config_glow_shafts_pending) */
+#define CONFIG_GLOW_SHAFTS_GENERATION 14
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -4731,6 +4742,15 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 		config_frame_rate_pending = max_fps.type == TOML_INT64 && max_fps.u.int64 != 30 &&
 			interpolation.type == TOML_BOOLEAN && !interpolation.u.boolean;
 	}
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (the sun's light shafts, display.glow "shafts", config_glow_shafts_pending) */
+	if (answered_generation < CONFIG_GLOW_SHAFTS_GENERATION && config_setting_kind("display.glow") >= 0)
+	{
+		toml_datum_t glow = toml_seek(table, "display.glow");
+
+		config_glow_shafts_pending = glow.type == TOML_STRING && !SDL_strncasecmp(glow.u.s, "shafts", 7);
+	}
+#endif
 #else
 	(void)text;
 	(void)table;
@@ -5071,6 +5091,61 @@ static char *config_retire_centered_crosshair(const char *text, toml_datum_t tab
 		platform_log("settings: display.crosshair_position = \"centered\" is retired; it is \"retail\" now%s "
 			"(display.hud_safe_zone puts each split screen view's crosshair in its middle)",
 			xbox_safe_zone ? ", and display.hud_safe_zone = \"auto\"" : "");
+	}
+	return result;
+}
+
+/* the retired values (v0.9.3), each written once as the value it was read
+as, and said in the log: display.ray_tracing "gi" as "ao" (no bounce was
+traced: modern_lighting.c); display.glow "shafts" as "on" where the sun's
+light shafts are not drawn (where they are, the player is asked first:
+config_glow_shafts_pending); display.menus "gearbox" or "pc" as "xbox" on a
+build without the Guide (the Guide's tells the player first:
+config_menus_retired_seen). They are still read, as before, from the
+environment and from a file edited later. Returns the new text, or NULL if
+there was nothing to change */
+static char *config_retire_old_values(const char *text, toml_datum_t table)
+{
+	static const struct
+	{
+		const char *name;
+		const char *old_value;
+		const char *value;
+		const char *because;
+	} retired[] =
+	{
+		{ "display.ray_tracing", "gi", "ao", "it drew as \"ao\"" },
+#ifndef HALO_PORT_MODERN_LIGHTING
+		{ "display.glow", "shafts", "on", "it drew as \"on\" here" },
+#endif
+#ifndef HALO_GUIDE
+		{ "display.menus", "gearbox", "xbox", "the Gearbox menus were retired; the Xbox's were shown" },
+		{ "display.menus", "pc", "xbox", "the Gearbox menus were retired; the Xbox's were shown" },
+#endif
+	};
+	char *result = NULL;
+	size_t index;
+
+	for (index = 0; index < sizeof(retired) / sizeof(retired[0]); index++)
+	{
+		toml_datum_t datum = toml_seek(table, retired[index].name);
+		char line[96];
+		char *changed;
+
+		/* (in any case, as config_check_words reads them) */
+		if (config_setting_kind(retired[index].name) < 0 || datum.type != TOML_STRING ||
+			SDL_strncasecmp(datum.u.s, retired[index].old_value, strlen(retired[index].old_value) + 1))
+		{
+			continue;
+		}
+		snprintf(line, sizeof(line), "%s = \"%s\"\n", strchr(retired[index].name, '.') + 1, retired[index].value);
+		changed = config_text_with_line(result ? result : text, retired[index].name, line);
+		if (!changed)
+			continue;
+		free(result);
+		result = changed;
+		platform_log("settings: %s = \"%s\" is retired; it is \"%s\" now (%s)", retired[index].name, datum.u.s,
+			retired[index].value, retired[index].because);
 	}
 	return result;
 }
@@ -6751,6 +6826,30 @@ static void config_load(void)
 					}
 				}
 			}
+			{
+				/* (the other retired values: ray tracing's "gi", the glow's
+				"shafts", Gearbox's menus) */
+				char *retired = config_retire_old_values(text, result.toptab);
+				toml_result_t retired_result;
+
+				if (retired)
+				{
+					retired_result = toml_parse(retired, (int)strlen(retired));
+					if (retired_result.ok)
+					{
+						toml_free(result);
+						free(text);
+						result = retired_result;
+						text = retired;
+						updated = text;
+					}
+					else
+					{
+						toml_free(retired_result);
+						free(retired);
+					}
+				}
+			}
 			config_find_new_defaults(text, result.toptab);
 			for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 			{
@@ -7197,6 +7296,13 @@ int config_new_defaults_pending(char *text, size_t size)
 		snprintf(text + used, size - used, "%sSmooth motion at your frame rate, not the Xbox's 30", count ? "\n" : "");
 		count++;
 	}
+	if (config_glow_shafts_pending)
+	{
+		size_t used = strlen(text);
+
+		snprintf(text + used, size - used, "%sThe glow without the sun's light shafts", count ? "\n" : "");
+		count++;
+	}
 	pthread_mutex_unlock(&config_lock);
 	return count;
 }
@@ -7207,7 +7313,7 @@ void config_new_defaults_answer(int use_new)
 	const char *old_value[NUMBER_OF_CONFIG_SETTINGS];
 	size_t index;
 	char path[1024];
-	int frame_rate;
+	int frame_rate, glow_shafts;
 
 	config_value("game.defaults_answered", _config_integer);
 	pthread_mutex_lock(&config_lock);
@@ -7216,6 +7322,8 @@ void config_new_defaults_answer(int use_new)
 	memset(config_pending, 0, sizeof(config_pending));
 	frame_rate = config_frame_rate_pending;
 	config_frame_rate_pending = 0;
+	glow_shafts = config_glow_shafts_pending;
+	config_glow_shafts_pending = 0;
 	pthread_mutex_unlock(&config_lock);
 	/* (smooth motion: Keep mine keeps the game's own 30 frames, written as
 	FRAME RATE has it; the new settings write nothing) */
@@ -7289,6 +7397,12 @@ void config_new_defaults_answer(int use_new)
 			}
 		}
 	}
+	/* (the sun's light shafts: the new settings write the glow they are
+	drawn as elsewhere, "on"; Keep mine writes nothing) */
+	if (glow_shafts && use_new && config_write("display.glow", "on"))
+		platform_log("settings: display.glow = \"on\" now (\"shafts\" was retired; the glow without the sun's light shafts)");
+	else if (glow_shafts && !use_new)
+		platform_log("settings: display.glow = \"shafts\" is kept");
 	{
 		char generation[16];
 
