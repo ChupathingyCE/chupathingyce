@@ -50,7 +50,7 @@ enum
 	_kind_choices,
 	/* "native", then the display's resolutions */
 	_kind_resolutions,
-	/* the window's sizes ("" is display.window_scale's) */
+	/* the window's sizes ("" is config_window_size's) */
 	_kind_window_sizes,
 	/* "default", then the system's outputs */
 	_kind_audio_devices,
@@ -526,8 +526,8 @@ static void values_of(const struct settings_row *row, struct values *values)
 
 		for (index = 0; (word = config_setting_word(row->key, index)) != NULL; index++)
 		{
-			/* (display.mode's empty word follows display.fullscreen: not
-			one to pick) */
+			/* (display.mode's empty word, config_display_mode's: not one
+			to pick) */
 			if (word[0])
 				values_add(values, word, NULL);
 		}
@@ -681,15 +681,10 @@ void settings_rows_set_workshop_offered(int offered)
 	workshop_offered = offered;
 }
 
-/* whether the game shows in a window (display.mode, else display.fullscreen) */
+/* whether the game shows in a window (port_config.c's config_display_mode) */
 static int display_windowed(void)
 {
-	char mode[VALUE_SIZE];
-
-	current("display.mode", mode, sizeof(mode));
-	if (!mode[0])
-		return !config_boolean("display.fullscreen");
-	return same(mode, "windowed");
+	return !strcmp(config_display_mode(), "windowed");
 }
 
 int settings_key_hdr_level(const char *key)
@@ -986,14 +981,9 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 #endif
 	/* (empty: what the setting does without a value) */
 	if (!value[0] && !strcmp(row->key, "display.mode"))
-		snprintf(value, sizeof(value), "%s", config_boolean("display.fullscreen") ? "borderless" : "windowed");
+		snprintf(value, sizeof(value), "%s", config_display_mode());
 	if (!value[0] && !strcmp(row->key, "display.window_size"))
-	{
-		long scale = config_integer("display.window_scale");
-
-		scale = scale < 1 ? 1 : scale;
-		snprintf(value, sizeof(value), "%ldx%ld", 640 * scale, 480 * scale);
-	}
+		config_window_size(value, sizeof(value));
 	values_of(row, &values);
 	for (index = 0; index < values.count; index++)
 	{
@@ -1056,6 +1046,11 @@ void settings_row_change(const struct settings_row *row, int step)
 	row_current(row, value, sizeof(value));
 	if (!strcmp(row->key, "display.menus") && (same(value, "gearbox") || same(value, "pc")))
 		snprintf(value, sizeof(value), "xbox");
+	/* (empty: a step from what the window takes, as the row shows it) */
+	if (!value[0] && !strcmp(row->key, "display.mode"))
+		snprintf(value, sizeof(value), "%s", config_display_mode());
+	if (!value[0] && !strcmp(row->key, "display.window_size"))
+		config_window_size(value, sizeof(value));
 #ifdef HALO_PORT_MODERN_LIGHTING
 	if (!strcmp(row->key, "display.ray_tracing") && same(value, "gi"))
 		snprintf(value, sizeof(value), "ao");
@@ -1468,14 +1463,9 @@ static int choice_of(const struct settings_row *row, const char *stored)
 		snprintf(value, sizeof(value), "on");
 #endif
 	if (!value[0] && !strcmp(row->key, "display.mode"))
-		snprintf(value, sizeof(value), "%s", config_boolean("display.fullscreen") ? "borderless" : "windowed");
+		snprintf(value, sizeof(value), "%s", config_display_mode());
 	if (!value[0] && !strcmp(row->key, "display.window_size"))
-	{
-		long scale = config_integer("display.window_scale");
-
-		scale = scale < 1 ? 1 : scale;
-		snprintf(value, sizeof(value), "%ldx%ld", 640 * scale, 480 * scale);
-	}
+		config_window_size(value, sizeof(value));
 	values_of(row, &values);
 	for (index = 0; index < values.count; index++)
 	{

@@ -2117,6 +2117,90 @@ def test_rows_opensauce(program, directory, kind):
 		check("opensauce_effects=1" in output, f"rows/opensauce/{name}: {output}")
 
 
+WINDOW_OLD = ("display.fullscreen", "display.window_scale")
+
+
+def window_of(case, environment=None):
+	_, output = case.run("window", environment_extra=environment)
+	return re.search(r"^display_mode=(.*)$", output, re.M).group(1), re.search(r"^window_size=(.*)$", output, re.M).group(1)
+
+
+def test_window_keys(program, directory, defaults, kind):
+	"""display.mode and display.window_size, the window's: while one is
+	empty (or not one of its values), an older file's or the environment's
+	display.fullscreen (true: borderless) or display.window_scale (times
+	640x480) gives it, and nothing is written for it; one set always wins.
+	The older two are left out of a new file and never added to an older
+	one."""
+	case = Case(program, directory / "window")
+	text = fresh_file(case, kind)
+	if "\n# mode = " not in text:
+		check("fullscreen = " not in text and "window_scale = " not in text, f"window/{kind}: older keys")
+		return
+	check("fullscreen = " not in text and "window_scale = " not in text, "window: older keys in a new file")
+	default_mode, default_size = window_of(case)
+	check(default_size == "1280x960" and default_mode in ("borderless", "windowed"), f"window: {default_mode} {default_size}")
+	modes = (None, '""', '"fullscreen"', '"Windowed"', '"bogus"')
+	number = 0
+	for mode, fullscreen in itertools.product(modes, (None, "true", "false")):
+		for size, scale in ((None, None), (None, "3"), ('""', "1"), ('"1600x900"', "3"), ('"100x100"', "3"), ('"1600x900"', None)):
+			values = {name: value for name, value in zip(("display.mode", "display.fullscreen", "display.window_size",
+				"display.window_scale"), (mode, fullscreen, size, scale)) if value}
+			label = f"window/{values}"
+			case = Case(program, directory / f"window_{number}")
+			number += 1
+			case.path.write_text(with_lines(text, values))
+			before = case.text()
+			word = (mode or "").strip('"').lower()
+			want_mode = word if word in ("fullscreen", "borderless", "windowed") else \
+				("borderless" if fullscreen == "true" else "windowed") if fullscreen else default_mode
+			want_size = "1600x900" if size == '"1600x900"' else f"{640 * int(scale or 2)}x{480 * int(scale or 2)}"
+			for _ in range(3):
+				check(window_of(case) == (want_mode, want_size), f"{label}: {window_of(case)} not {(want_mode, want_size)}")
+				check(case.text() == before, f"{label}: written")
+			# (the environment over the file: an older variable only while
+			# the new setting is empty)
+			for variable, value, wanted in (("HALO_FULLSCREEN", "false", "windowed"), ("HALO_FULLSCREEN", "true", "borderless"),
+				("HALO_DISPLAY_MODE", "fullscreen", "fullscreen")):
+				got = window_of(case, {variable: value})[0]
+				expected = wanted if variable == "HALO_DISPLAY_MODE" or want_mode != word else want_mode
+				check(got == expected, f"{label}: {variable}={value} {got} not {expected}")
+			got = window_of(case, {"HALO_WINDOW_SCALE": "1"})[1]
+			check(got == (want_size if size == '"1600x900"' else "640x480"), f"{label}: HALO_WINDOW_SCALE {got}")
+		# (changed after the first start: an older one edited goes on
+		# counting while the new one is empty)
+		case.path.write_text(with_lines(case.text(), {"display.fullscreen": "false" if want_mode == "borderless" else "true",
+			"display.window_scale": "1"}))
+		flipped = {"borderless": "windowed", "windowed": "borderless"}.get(want_mode, want_mode)
+		got = window_of(case)[0]
+		check(got == (flipped if word not in ("fullscreen", "borderless", "windowed") else want_mode), f"{label}: edited {got}")
+
+
+def test_rows_window(program, directory, kind):
+	"""DISPLAY MODE and WINDOW SIZE show what an older file's
+	display.fullscreen and display.window_scale give while display.mode and
+	display.window_size are empty, and a pick writes the new setting only."""
+	case = Case(program, directory / "rows_window")
+	text = fresh_file(case, kind)
+	if "\n# mode = " not in text:
+		return
+	case.path.write_text(with_lines(text, {"display.fullscreen": "false", "display.window_scale": "1"}))
+	_, output = case.run("rows", "value", "display.mode")
+	rows = row_values(output)
+	check(rows["display.mode"][0] == "WINDOWED", f"rows/window: {rows}")
+	_, output = case.run("rows", "value", "display.window_size")
+	check(row_values(output)["display.window_size"] is None or row_values(output)["display.window_size"][0] == "640x480",
+		f"rows/window: {output}")
+	# (a step from what it shows: WINDOWED's neighbors)
+	_, output = case.run("rows", "change", "display.mode", "-1")
+	shown = row_values(output)["display.mode"][0]
+	check(shown == "BORDERLESS" and '\nmode = "borderless"' in case.text() and "\nfullscreen = false" in case.text(),
+		f"rows/window: change {shown}")
+	case.path.write_text(with_lines(text, {"display.fullscreen": "true", "display.window_scale": "3"}))
+	_, output = case.run("rows", "value", "display.mode")
+	check(row_values(output)["display.mode"][0] == "BORDERLESS", f"rows/window: {output}")
+
+
 HDR_DETAILS = {"display.hdr_tone_mapping": 1, "display.hdr_exposure": 1, "display.hdr_paper_white": 2,
 	"display.hdr_peak": 2, "display.hdr_ui_nits": 2}
 
@@ -2619,7 +2703,7 @@ def main():
 			failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
-			for test in (test_rows_preset_accept, test_rows_hdr, test_rows_opensauce):
+			for test in (test_rows_preset_accept, test_rows_hdr, test_rows_opensauce, test_rows_window):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
@@ -2645,7 +2729,7 @@ def main():
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
-				test_hdr_row, test_opensauce_effects):
+				test_hdr_row, test_opensauce_effects, test_window_keys):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
