@@ -191,7 +191,7 @@ static char const *const video_interface[] =
 };
 static char const *const video_hdr[] =
 {
-	"display.hdr", "display.hdr_output", "display.hdr_tone_mapping", "display.hdr_exposure",
+	"display.hdr", "display.hdr_tone_mapping", "display.hdr_exposure",
 	"display.hdr_paper_white", "display.hdr_peak", "display.hdr_ui_nits", NULL
 };
 static char const *const video_lighting[] =
@@ -400,6 +400,17 @@ static boolean windowed_shown(
 	return !strcmp(value, "windowed");
 }
 
+/* the level HDR shows now (staged): its choice, 0 OFF, 1 TONE MAPPED, 2 HDR
+DISPLAY, for HDR's other rows (settings_key_hdr_level) */
+static int hdr_shown(
+	void)
+{
+	struct settings_row const *hdr = settings_row_for_key("display.hdr");
+	struct staged const *staged = hdr ? staged_of_row(hdr) : NULL;
+
+	return staged && staged->chosen > 0 ? staged->chosen : 0;
+}
+
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 /* the friends' rows (the site's friends.py), on FRIENDS */
 static boolean privacy_friends_row(
@@ -480,6 +491,13 @@ static short line_rows(
 			if (row && windowed_shown() != !strcmp(text, "display.window_size"))
 				row = NULL;
 		}
+		/* (HDR's rows as HDR shown has them) */
+		else if (settings_key_hdr_level(text))
+		{
+			row = settings_row_for_key_any_mode(text);
+			if (row && hdr_shown() < settings_key_hdr_level(text))
+				row = NULL;
+		}
 		else
 			row = settings_row_for_key(text);
 		if (!row)
@@ -544,7 +562,8 @@ static void stage_all(
 
 		for (text = screen_now()->pages[page].lines; *text; text++)
 		{
-			if (!strcmp(*text, "display.resolution") || !strcmp(*text, "display.window_size"))
+			if (!strcmp(*text, "display.resolution") || !strcmp(*text, "display.window_size") ||
+				settings_key_hdr_level(*text))
 			{
 				struct settings_row const *row = settings_row_for_key_any_mode(*text);
 

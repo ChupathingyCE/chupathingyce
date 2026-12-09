@@ -63,6 +63,9 @@ enum
 	_kind_steam_link,
 	/* a folder: shown, changed in config.toml ("" the data folder's own) */
 	_kind_folder,
+	/* display.hdr and display.hdr_output as one row (Off, Tone mapped, HDR
+	display): port_config.c's config_hdr_shown, read from the two */
+	_kind_hdr,
 };
 
 enum
@@ -185,6 +188,8 @@ static const char *const lighting_choices[] = { "xbox", "enhanced", "max", NULL 
 /* display.hdr's (d3d8_gl.c, xgpu_tone_map.h): the paper white and the UI's
 white in nits (0 the display's, or the paper white's), the peak in nits (0
 the display's) */
+static const char *const hdr_choices[] = { "off", "tone_mapped", "hdr_display", NULL };
+static const char *const hdr_names[] = { "OFF", "TONE MAPPED", "HDR DISPLAY", NULL };
 static const char *const hdr_white_choices[] = { "0", "80", "100", "120", "160", "200", "250", "300", "400", "500", NULL };
 static const char *const hdr_white_names[] = { "AUTO", "80", "100", "120", "160", "200", "250", "300", "400", "500", NULL };
 static const char *const hdr_ui_names[] = { "SAME", "80", "100", "120", "160", "200", "250", "300", "400", "500", NULL };
@@ -269,8 +274,8 @@ static const struct settings_row settings_rows[] =
 	{ _in_display, "V-SYNC", "display.vsync", _kind_toggle, NULL, NULL, 0, 1 },
 	{ _in_display, "VARIABLE REFRESH", "display.vrr", _kind_words, NULL, NULL, 0, 1 },
 	{ _in_display, "ANTI-ALIASING", "display.anti_aliasing", _kind_words, NULL, NULL, 0, 0 },
-	{ _in_display, "HDR", "display.hdr", _kind_toggle, NULL, NULL, 0, 0 },
-	{ _in_display, "HDR DISPLAY", "display.hdr_output", _kind_toggle, NULL, NULL, 1, 0 },
+	/* (a restart only for HDR DISPLAY: settings_row_restart) */
+	{ _in_display, "HDR", "display.hdr", _kind_hdr, hdr_choices, hdr_names, 0, 0 },
 	{ _in_display, "TONE MAPPING", "display.hdr_tone_mapping", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_display, "HDR BRIGHTNESS", "display.hdr_paper_white", _kind_choices, hdr_white_choices, hdr_white_names, 0, 0 },
 	{ _in_display, "HDR PEAK", "display.hdr_peak", _kind_choices, hdr_peak_choices, hdr_peak_names, 0, 0 },
@@ -524,6 +529,7 @@ static void values_of(const struct settings_row *row, struct values *values)
 		break;
 	}
 	case _kind_choices:
+	case _kind_hdr:
 		for (index = 0; row->choices[index]; index++)
 			values_add(values, row->choices[index], row->names ? row->names[index] : NULL);
 		break;
@@ -611,6 +617,50 @@ static void preset_step(const struct settings_row *row, int step)
 	preset_choose(row->key, row->choices[index]);
 }
 
+/* ---------- the HDR row (display.hdr and display.hdr_output: port_config.c) */
+
+/* whether HDR DISPLAY is on (the window's HDR), and as it was when the game
+started (-1 until a row first asks): a restart shows a change of it */
+static int hdr_display_started = -1;
+
+static int hdr_display_now(void)
+{
+	const char *shown = config_hdr_shown();
+
+	return shown && !strcmp(shown, "hdr_display");
+}
+
+static void hdr_started(void)
+{
+	if (hdr_display_started < 0)
+		hdr_display_started = hdr_display_now();
+}
+
+/* the row's value as config.toml has it: the HDR row's level, from its two
+settings, or its key's */
+static void row_current(const struct settings_row *row, char *text, int size)
+{
+	if (row->kind == _kind_hdr)
+	{
+		const char *shown = config_hdr_shown();
+
+		hdr_started();
+		snprintf(text, (size_t)size, "%s", shown ? shown : "");
+		return;
+	}
+	current(row->key, text, size);
+}
+
+static int row_write(const struct settings_row *row, const char *value)
+{
+	if (row->kind == _kind_hdr)
+	{
+		hdr_started();
+		return config_hdr_choose(value);
+	}
+	return config_write(row->key, value);
+}
+
 /* ---------- public code */
 
 static void (*steam_link_action)(void);
@@ -637,6 +687,18 @@ static int display_windowed(void)
 	return same(mode, "windowed");
 }
 
+int settings_key_hdr_level(const char *key)
+{
+	if (!strcmp(key, "display.hdr_tone_mapping") || !strcmp(key, "display.hdr_exposure"))
+		return 1;
+	if (!strcmp(key, "display.hdr_paper_white") || !strcmp(key, "display.hdr_peak") ||
+		!strcmp(key, "display.hdr_ui_nits"))
+	{
+		return 2;
+	}
+	return 0;
+}
+
 /* whether a row shows in this build now: its key this build's, and the
 rows that depend on something only where it is */
 static int row_shown(int row)
@@ -648,6 +710,16 @@ static int row_shown(int row)
 		(!steam_link_available() || !steam_link_action))
 	{
 		return 0;
+	}
+	/* (HDR's rows: with HDR on, and those of an HDR display's with HDR
+	DISPLAY) */
+	if (settings_key_hdr_level(settings_rows[row].key))
+	{
+		const char *shown = config_hdr_shown();
+		int level = !shown || !strcmp(shown, "off") ? 0 : !strcmp(shown, "hdr_display") ? 2 : 1;
+
+		if (level < settings_key_hdr_level(settings_rows[row].key))
+			return 0;
 	}
 	/* (Workshop maps: where the Guide has WORKSHOP, MCC on this computer) */
 	if (!workshop_offered && !strcmp(settings_rows[row].key, "game.workshop_maps"))
@@ -840,11 +912,18 @@ const char *settings_row_key(const struct settings_row *row)
 
 int settings_row_restart(const struct settings_row *row)
 {
+	if (row->kind == _kind_hdr)
+	{
+		hdr_started();
+		return hdr_display_now() != hdr_display_started;
+	}
 	return row->restart == 1;
 }
 
 int settings_row_restart_in_game(const struct settings_row *row)
 {
+	if (row->kind == _kind_hdr)
+		return settings_row_restart(row);
 	return row->restart != 0;
 }
 
@@ -894,7 +973,7 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		return;
 	}
 #endif
-	current(row->key, value, sizeof(value));
+	row_current(row, value, sizeof(value));
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (the values config.toml alone has: shown as the row's own) */
 	if (!strcmp(row->key, "display.ray_tracing") && same(value, "gi"))
@@ -969,7 +1048,7 @@ void settings_row_change(const struct settings_row *row, int step)
 	values_of(row, &values);
 	if (!values.count)
 		return;
-	current(row->key, value, sizeof(value));
+	row_current(row, value, sizeof(value));
 	if (!strcmp(row->key, "display.menus") && (same(value, "gearbox") || same(value, "pc")))
 		snprintf(value, sizeof(value), "xbox");
 #ifdef HALO_PORT_MODERN_LIGHTING
@@ -984,7 +1063,7 @@ void settings_row_change(const struct settings_row *row, int step)
 	if (found < 0)
 		found = step > 0 ? -1 : 0;
 	index = ((found + step) % values.count + values.count) % values.count;
-	config_write(row->key, values.value[index]);
+	row_write(row, values.value[index]);
 #ifdef HALO_LAUNCHER
 	if (row->window)
 		platform_display_apply();
@@ -1018,6 +1097,13 @@ void settings_row_reset(const struct settings_row *row)
 			if (*names[index])
 				config_reset(names[index]);
 		}
+	}
+	else if (row->kind == _kind_hdr)
+	{
+		/* (HDR back to off: both settings back to following their defaults) */
+		hdr_started();
+		config_reset("display.hdr");
+		config_reset("display.hdr_output");
 	}
 	else
 		config_reset(row->key);
@@ -1202,9 +1288,7 @@ static const struct
 	{ "display.follow_camera",
 	  "While dead, follow a player's view, if the host allows it." },
 	{ "display.hdr",
-	  "Keep the light of explosions, plasma and glows past white, and roll it off instead of clipping." },
-	{ "display.hdr_output",
-	  "With HDR, on an HDR display, show that light brighter than white. From the next start." },
+	  "HDR display is for an HDR screen, from the next start." },
 	{ "display.hdr_tone_mapping",
 	  "Neutral keeps the picture and rolls off only the brightest parts. ACES is filmic, Reinhard softer." },
 	{ "display.hdr_exposure",
@@ -1416,7 +1500,7 @@ int settings_row_choice_now(const struct settings_row *row)
 		}
 		return -1;
 	}
-	current(row->key, value, sizeof(value));
+	row_current(row, value, sizeof(value));
 	return choice_of(row, value);
 }
 
@@ -1424,6 +1508,18 @@ int settings_row_choice_default(const struct settings_row *row)
 {
 	char value[VALUE_SIZE];
 
+	/* (HDR's: its two settings' defaults, as config_hdr_shown reads them) */
+	if (row->kind == _kind_hdr)
+	{
+		char output[VALUE_SIZE];
+
+		if (!config_default("display.hdr", value, sizeof(value)) ||
+			!config_default("display.hdr_output", output, sizeof(output)))
+		{
+			return -1;
+		}
+		return !same(value, "true") ? 0 : same(output, "true") ? 2 : 1;
+	}
 	if (!config_default(row->key, value, sizeof(value)))
 		return -1;
 	return choice_of(row, value);
@@ -1444,7 +1540,7 @@ int settings_row_choose(const struct settings_row *row, int index)
 	if (index == settings_row_choice_now(row))
 		return 0;
 	settings_row_choice(row, index, value, sizeof(value), NULL, 0);
-	return config_write(row->key, value);
+	return row_write(row, value);
 }
 
 const struct settings_row *settings_row_for_key_any_mode(const char *key)
@@ -1456,7 +1552,8 @@ const struct settings_row *settings_row_for_key_any_mode(const char *key)
 		if (strcmp(settings_rows[row].key, key))
 			continue;
 		if (row_shown(row) || ((settings_rows[row].kind == _kind_window_sizes ||
-			settings_rows[row].kind == _kind_resolutions) && config_setting_kind(key) >= 0))
+			settings_rows[row].kind == _kind_resolutions || settings_key_hdr_level(key)) &&
+			config_setting_kind(key) >= 0))
 		{
 			return &settings_rows[row];
 		}

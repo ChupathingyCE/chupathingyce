@@ -129,6 +129,16 @@ const char *config_lighting_knob(int index);
 back to following it (config_reset). Whether it was written */
 int config_lighting_choose(const char *level);
 
+/* ---------- the HDR row: display.hdr and display.hdr_output read as one
+("off", "tone_mapped", "hdr_display"); both stay in config.toml */
+
+/* what the HDR row shows: "off" without display.hdr, "hdr_display" with
+display.hdr_output too, else "tone_mapped"; NULL on a build without them */
+const char *config_hdr_shown(void);
+/* the level chosen: display.hdr written, and display.hdr_output where the
+level needs it changed. Whether it was written */
+int config_hdr_choose(const char *level);
+
 /* ---------- [tuning]: knobs that change only what is drawn
 (port_config.c's config_tuning_apply), which Performance sets */
 

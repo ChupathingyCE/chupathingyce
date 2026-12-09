@@ -128,7 +128,13 @@ int settings_row_choose(const struct settings_row *row, int index);
 written, its default too (settings_row_choose), never reset */
 int settings_row_preset(const struct settings_row *row);
 /* settings_row_for_key, with RESOLUTION and WINDOW SIZE whatever the
-display mode is now (a page shows the one its DISPLAY MODE chosen uses) */
+display mode is now (a page shows the one its DISPLAY MODE chosen uses),
+and HDR's rows whatever HDR is now */
 const struct settings_row *settings_row_for_key_any_mode(const char *key);
+/* the HDR row's level a key's row shows from (its choices' index: 1 TONE
+MAPPED, 2 HDR DISPLAY), or 0 for a row HDR doesn't hide. HDR's rows show
+with HDR on, and an HDR display's only with HDR DISPLAY: a page shows them
+as its HDR chosen has it (settings_row_for_key_any_mode gives them) */
+int settings_key_hdr_level(const char *key);
 
 #endif
