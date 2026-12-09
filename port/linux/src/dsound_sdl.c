@@ -2171,28 +2171,31 @@ console says whether the sound is what holds it up. Written by the mixer's
 thread alone, read and emptied by the game's */
 static struct
 {
-	unsigned long long nanoseconds, frames;
+	/* (microseconds and frames: a minute's fits a 32-bit word, which the
+	32-bit consoles' atomics take) */
+	unsigned long microseconds, frames;
 	/* the slowest mix's time over its own frames' (per mille), and the most
 	voices and HRTF voices in one */
 	unsigned long peak, voices, hrtf_voices;
 } mix_cost;
 
-static unsigned long long mix_clock(void)
+static unsigned long mix_clock(void)
 {
 	struct timespec now;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (unsigned long long)now.tv_sec * 1000000000ull + (unsigned long long)now.tv_nsec;
+	return (unsigned long)now.tv_sec * 1000000ul + (unsigned long)(now.tv_nsec / 1000);
 }
 
 /* a mix's cost added to the minute's */
-static void mix_cost_add(unsigned long long started, unsigned long frames)
+static void mix_cost_add(unsigned long started, unsigned long frames)
 {
-	unsigned long long took = mix_clock() - started;
-	unsigned long share = frames ? (unsigned long)(took * OUTPUT_RATE / 1000000ull / frames) : 0;
+	unsigned long took = mix_clock() - started;
+	/* (per mille of the mix's own time) */
+	unsigned long share = frames ? (unsigned long)((double)took * OUTPUT_RATE / 1000.0 / frames) : 0;
 
-	__atomic_fetch_add(&mix_cost.nanoseconds, took, __ATOMIC_RELAXED);
-	__atomic_fetch_add(&mix_cost.frames, (unsigned long long)frames, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&mix_cost.microseconds, took, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&mix_cost.frames, frames, __ATOMIC_RELAXED);
 	if (share > __atomic_load_n(&mix_cost.peak, __ATOMIC_RELAXED))
 		__atomic_store_n(&mix_cost.peak, share, __ATOMIC_RELAXED);
 	if (mix_voices_now > __atomic_load_n(&mix_cost.voices, __ATOMIC_RELAXED))
@@ -2207,15 +2210,14 @@ static void mix_cost_say(void)
 {
 	static unsigned long said_at;
 	unsigned long now = (unsigned long)SDL_GetTicks();
-	unsigned long long nanoseconds, frames;
-	unsigned long peak, voices, hrtf_voices;
+	unsigned long microseconds, frames, peak, voices, hrtf_voices;
 
 	if (!said_at)
 		said_at = now;
 	if (now - said_at < 60000)
 		return;
 	said_at = now;
-	nanoseconds = __atomic_exchange_n(&mix_cost.nanoseconds, 0, __ATOMIC_RELAXED);
+	microseconds = __atomic_exchange_n(&mix_cost.microseconds, 0, __ATOMIC_RELAXED);
 	frames = __atomic_exchange_n(&mix_cost.frames, 0, __ATOMIC_RELAXED);
 	peak = __atomic_exchange_n(&mix_cost.peak, 0, __ATOMIC_RELAXED);
 	voices = __atomic_exchange_n(&mix_cost.voices, 0, __ATOMIC_RELAXED);
@@ -2224,12 +2226,12 @@ static void mix_cost_say(void)
 		return;
 	platform_log("audio: the mixer took %.1f%% of a core over the last minute (its slowest mix %.1f%% of the "
 		"time it played), up to %lu 3D voices at once, %lu of them through the HRTF",
-		(double)nanoseconds * OUTPUT_RATE / 1.0e7 / (double)frames, (double)peak / 10.0, voices, hrtf_voices);
+		(double)microseconds * OUTPUT_RATE / 1.0e4 / (double)frames, (double)peak / 10.0, voices, hrtf_voices);
 }
 
 static void mix(float *output, unsigned long frames)
 {
-	unsigned long long started = mix_clock();
+	unsigned long started = mix_clock();
 	struct sdl_stream *stream;
 	DSI3DL2LISTENER properties;
 	BOOL enabled = reverb_enabled, changed = FALSE;
