@@ -344,6 +344,9 @@ static volatile BOOL hrtf_wanted = FALSE;
 /* audio.doppler */
 static BOOL doppler_enabled = TRUE;
 static float hrtf_level = 0.0f;
+/* the 3D voices of the mix going, and those through the HRTF (mix_voice,
+for mix_cost_add) */
+static unsigned long mix_voices_now, mix_hrtf_voices_now;
 
 static float gain_from_millibels(LONG millibels)
 {
@@ -1709,8 +1712,13 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	stream->direct_lowpass[1] = direct_state[1];
 	stream->room_lowpass = room_state;
 	/* (the frames mixed: all of them, or those before the voice ran dry) */
+	if (stream->has_3d)
+		mix_voices_now++;
 	if (binaural && frame)
+	{
+		mix_hrtf_voices_now++;
 		hrtf_mix(stream, hrtf_mono, output, frame, &hrtf_parameters);
+	}
 	else if (!binaural && stream->hrtf_valid)
 		hrtf_reset(stream);
 	/* where the ramp got to, and the frames of it left */
@@ -2156,8 +2164,74 @@ static void output_scale(float *output, float *send, unsigned long frames, float
 	}
 }
 
+/* ---------- what the mixer costs: its time against the time it mixed, and
+its 3D voices, those through the HRTF, told in debug.txt once a minute by
+the game's thread (mix_cost_say), so that a report from a slow phone or
+console says whether the sound is what holds it up. Written by the mixer's
+thread alone, read and emptied by the game's */
+static struct
+{
+	/* (microseconds and frames: a minute's fits a 32-bit word, which the
+	32-bit consoles' atomics take) */
+	unsigned long microseconds, frames;
+	/* the slowest mix's time over its own frames' (per mille), and the most
+	voices and HRTF voices in one */
+	unsigned long peak, voices, hrtf_voices;
+} mix_cost;
+
+static unsigned long mix_clock(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (unsigned long)now.tv_sec * 1000000ul + (unsigned long)(now.tv_nsec / 1000);
+}
+
+/* a mix's cost added to the minute's */
+static void mix_cost_add(unsigned long started, unsigned long frames)
+{
+	unsigned long took = mix_clock() - started;
+	/* (per mille of the mix's own time) */
+	unsigned long share = frames ? (unsigned long)((double)took * OUTPUT_RATE / 1000.0 / frames) : 0;
+
+	__atomic_fetch_add(&mix_cost.microseconds, took, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&mix_cost.frames, frames, __ATOMIC_RELAXED);
+	if (share > __atomic_load_n(&mix_cost.peak, __ATOMIC_RELAXED))
+		__atomic_store_n(&mix_cost.peak, share, __ATOMIC_RELAXED);
+	if (mix_voices_now > __atomic_load_n(&mix_cost.voices, __ATOMIC_RELAXED))
+		__atomic_store_n(&mix_cost.voices, mix_voices_now, __ATOMIC_RELAXED);
+	if (mix_hrtf_voices_now > __atomic_load_n(&mix_cost.hrtf_voices, __ATOMIC_RELAXED))
+		__atomic_store_n(&mix_cost.hrtf_voices, mix_hrtf_voices_now, __ATOMIC_RELAXED);
+}
+
+/* the last minute's cost in debug.txt, if anything was mixed (the game's
+thread) */
+static void mix_cost_say(void)
+{
+	static unsigned long said_at;
+	unsigned long now = (unsigned long)SDL_GetTicks();
+	unsigned long microseconds, frames, peak, voices, hrtf_voices;
+
+	if (!said_at)
+		said_at = now;
+	if (now - said_at < 60000)
+		return;
+	said_at = now;
+	microseconds = __atomic_exchange_n(&mix_cost.microseconds, 0, __ATOMIC_RELAXED);
+	frames = __atomic_exchange_n(&mix_cost.frames, 0, __ATOMIC_RELAXED);
+	peak = __atomic_exchange_n(&mix_cost.peak, 0, __ATOMIC_RELAXED);
+	voices = __atomic_exchange_n(&mix_cost.voices, 0, __ATOMIC_RELAXED);
+	hrtf_voices = __atomic_exchange_n(&mix_cost.hrtf_voices, 0, __ATOMIC_RELAXED);
+	if (!frames)
+		return;
+	platform_log("audio: the mixer took %.1f%% of a core over the last minute (its slowest mix %.1f%% of the "
+		"time it played), up to %lu 3D voices at once, %lu of them through the HRTF",
+		(double)microseconds * OUTPUT_RATE / 1.0e4 / (double)frames, (double)peak / 10.0, voices, hrtf_voices);
+}
+
 static void mix(float *output, unsigned long frames)
 {
+	unsigned long started = mix_clock();
 	struct sdl_stream *stream;
 	DSI3DL2LISTENER properties;
 	BOOL enabled = reverb_enabled, changed = FALSE;
@@ -2167,6 +2241,7 @@ static void mix(float *output, unsigned long frames)
 
 	memset(output, 0, frames * output_channels * sizeof(float));
 	memset(reverb.send, 0, frames * sizeof(float));
+	mix_voices_now = mix_hrtf_voices_now = 0;
 	hrtf_fade(frames);
 	pthread_mutex_lock(&mixer_lock);
 	/* (a voice at a time, the game let in between them: mixer_lock_wanted) */
@@ -2219,6 +2294,7 @@ static void mix(float *output, unsigned long frames)
 	/* (the clips' sound, when they are on: capture_clips.c) */
 	capture_clip_audio(output, frames, output_channels);
 #endif
+	mix_cost_add(started, frames);
 }
 
 /* ---------- output */
@@ -2833,6 +2909,7 @@ VOID WINAPI DirectSoundDoWork(void)
 		}
 	}
 	streams_complete_finished();
+	mix_cost_say();
 }
 
 VOID WINAPI DirectSoundUseFullHRTF(void)
