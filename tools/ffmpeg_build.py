@@ -274,7 +274,7 @@ def main():
             run(configure, cwd=build, stdout=log, stderr=subprocess.STDOUT)
         stamp.write_text("\n".join(str(part) for part in configure))
     # (VAAPI asked for and not found is configure's silence: said here)
-    if pkg_config and "#define CONFIG_H264_VAAPI_ENCODER 1" not in (build / "config.h").read_text():
+    if pkg_config and "#define CONFIG_H264_VAAPI_ENCODER 1" not in (build / "config_components.h").read_text():
         log = build / "ffbuild" / "config.log"
         print("\n".join(log.read_text(errors="replace").splitlines()[-40:]) if log.is_file() else "")
         raise SystemExit(f"ffmpeg_build.py: no h264_vaapi encoder in this FFmpeg (see {log})")
