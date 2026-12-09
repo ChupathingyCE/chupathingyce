@@ -822,8 +822,9 @@ static const struct config_setting config_settings[] =
 	{ "display.lobby", _config_boolean, "true", "HALO_LOBBY", _environment_value, _platform_all,
 		"The game lobby of the Chupathingy menus: the players with their\n"
 		"teams and READY, the map and the host's menu, for a game you host\n"
-		"or joined and for dedicated servers. false: the Xbox's System Link\n"
-		"screen, as the Xbox menus have it." },
+		"or joined, for dedicated servers and for split screen. false: the\n"
+		"Xbox's System Link and split screen screens, as the Xbox menus have\n"
+		"them." },
 	{ "network.lobby_start", _config_string, "\"button\"", "HALO_NET_LOBBY_START", _environment_value, _platform_all,
 		"In the game lobby of a game you host: \"button\" (the default) holds\n"
 		"the countdown until you choose START GAME; \"auto\" lets it run by\n"
@@ -2564,8 +2565,9 @@ static const struct config_setting config_settings[] =
 		"\"downloading\", then \":<game name>\" if you like. Leave it empty for none." },
 	{ "debug.lobby_preview", _config_string, "\"\"", "HALO_LOBBY_PREVIEW", _environment_value, _platform_desktop,
 		"The game lobby over the main menu once, with sample players, for\n"
-		"tests and screenshots: \"hosted\", \"joined\", \"server\" or\n"
-		"\"preview\", then \":<players>\" (8), and \"long\" for long names,\n"
+		"tests and screenshots: \"hosted\", \"joined\", \"server\",\n"
+		"\"preview\" or \"local\" (split screen), then \":<players>\" (8), and\n"
+		"\"long\" for long names,\n"
 		"\"ffa\" for no teams, \"countdown\" for the countdown. Leave it\n"
 		"empty for none." },
 	{ "debug.workshop_search", _config_string, "\"\"", "HALO_WORKSHOP_SEARCH", _environment_value, _platform_desktop,

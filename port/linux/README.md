@@ -480,6 +480,17 @@ in their quarter and picks a profile; B in a filled quarter takes that
 player out. A on a picked quarter goes back, and JOIN GAME brings them all
 into the game.
 
+With the Chupathingy menus, Multiplayer > SPLIT SCREEN ends in the same
+game lobby as a hosted game, marked LOCAL GAME, in place of the Xbox's
+Enlisted Players screen: each player's row says which player they are, a
+gamepad with no player joins with A or START (on a saved profile no other
+player here has, else player 1's), a guest's B takes them out, and X (or
+CHANGE TEAM) changes the team of the player who pressed it. START GAME
+starts the countdown, CHANGE MAP opens the map list and GAME SETUP the
+gametypes. Player 1's B leaves for the Multiplayer menu, which ends the
+game. After a game everyone is back in the lobby. The Xbox's menus keep
+the Xbox's screen.
+
 With the PC menus, the pause menu (escape) has SETTINGS after RESUME GAME,
 which opens the profile's settings: in the campaign the game stays paused,
 in a multiplayer game it goes on. A multiplayer game's host also gets END
