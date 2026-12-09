@@ -1270,6 +1270,19 @@ static void server_list_menu_update(
 				score_limit_type_text &&
 					score_limit_type_text->type == _ui_widget_type_text_box,
 				"expected 'score limit type' textbox");
+#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+			/* port: the lines as the game's, a co-op game's changes (below)
+			undone: every line and the game type's picture shown, Number of
+			Players on its own line, between Mode's and Score Limit's */
+			game_type_bitmap->visible = TRUE;
+			teams_text->visible = TRUE;
+			score_limit_text->visible = TRUE;
+			score_limit_type_text->visible = TRUE;
+			number_of_players_text->vertical_offset = (short)(
+				(teams_text->vertical_offset + score_limit_text->vertical_offset) / 2);
+			if (message_text->next)
+				ui_widget_port_text_override_clear(message_text->next);
+#endif
 
 			/* port: (not DIRECT IP's row, which has no game) */
 			if (widget->parameters.list.selected_list_item_index >= 0 &&
@@ -1410,6 +1423,19 @@ static void server_list_menu_update(
 					{
 						ruleset_text->parameters.text_box.string_list_index =
 							ui_map_list_string_index(row, _ui_map_list_string_game_type);
+						/* (no Mode or Score Limit, which a co-op game has
+						not, and no game type's picture, which would be the
+						unknown one: Number of Players in Mode's line) */
+						game_type_bitmap->visible = FALSE;
+						teams_text->visible = FALSE;
+						score_limit_text->visible = FALSE;
+						score_limit_type_text->visible = FALSE;
+						number_of_players_text->vertical_offset = teams_text->vertical_offset;
+						if (message_text->next)
+						{
+							ui_widget_port_text_override_set(message_text->next,
+								L"Game Status:\r\nMap:\r\nGame Rules:\r\nNumber of Players:");
+						}
 					}
 				}
 #endif
