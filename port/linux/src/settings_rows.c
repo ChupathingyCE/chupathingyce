@@ -892,6 +892,26 @@ int settings_row_preset(const struct settings_row *row)
 	return row->kind == _kind_preset;
 }
 
+int settings_row_write_order(const struct settings_row *row)
+{
+	if (!strcmp(row->key, "display.preset"))
+		return 0;
+	return !strcmp(row->key, "display.lighting") ? 1 : 2;
+}
+
+int settings_row_accept(const struct settings_row *row, int index, int defaulted)
+{
+	/* (the default: back to following it, the way config.toml has it with
+	nothing chosen; a preset's level picked by hand is written, and HDR's
+	OFF as the setup screen's step writes it, display.hdr_output kept) */
+	if (index == settings_row_choice_default(row) && (defaulted || (!settings_row_preset(row) && row->kind != _kind_hdr)))
+	{
+		settings_row_reset(row);
+		return 2;
+	}
+	return settings_row_choose(row, index) ? 1 : 0;
+}
+
 int settings_row_arrows(const struct settings_row *row)
 {
 	/* (STEAM ACCOUNT and WORKSHOP FOLDER open something: no values to step through) */
