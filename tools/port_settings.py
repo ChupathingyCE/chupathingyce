@@ -19,7 +19,7 @@ from xml.sax.saxutils import quoteattr
 
 PE = "main_menu/settings_select/player_setup/player_profile_edit"
 # update.channel's help line (port/linux/src/update.h's UPDATE_CHANNEL_HELP,
-# which the setup screen shows: tools/test_update_channels.py checks they agree)
+# which the setup screen shows: the two must agree)
 UPDATE_CHANNEL_HELP = "Testing gets new features first and may have bugs. Going back waits for the next release."
 YES_NO = [("YES", "true"), ("NO", "false")]
 ON_OFF = [("ON", "true"), ("OFF", "false")]
@@ -41,7 +41,7 @@ class Action(tuple):
 
 
 # update.h's UPDATER_GAMESCOPE_WHERE names the page: Settings > Network Setup >
-# Updates (tools/test_update_install.py checks they agree)
+# Updates (the two must agree)
 INSTALL_UPDATE = Action("INSTALL UPDATE:", "install_update", "port update install",
                         "Download the new version. Chupathingy restarts.", "desktop")
 
@@ -67,7 +67,7 @@ SCREENS = {
         "header": ("header_profile_video_settings", f"{PE}/video_settings/header_profile_video_settings"),
         # (24, Controls Setup's, with the help line a little lower than the
         # other screens' for the desktop's main list: its six places and
-        # five links end at 341: tools/test_settings_layout.py)
+        # five links end at 341)
         "spacing": 24,
         "help_top": 368,
         # (nested lists of more rows than fit above the help line, which
@@ -2141,8 +2141,7 @@ REPLACED_FOLDERS = [f"{MT}/server_settings"]
 
 def generated_files() -> dict:
     """every file the rows here make, by its path in port/assets/menus, as
-    tools/ce_menus.py --settings writes it (tools/test_settings_generated.py
-    checks the committed ones are the same)"""
+    tools/ce_menus.py --settings writes it (the committed ones are the same)"""
     files = {f"ce/{name}": "\n".join(lines) for name, lines in [*settings_files().items(),
                                                                  *multiplayer_files().items()]}
     files["ce/main_menu.profile_manager.port.xml"] = "\n".join(

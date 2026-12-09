@@ -116,7 +116,7 @@ the other version does not know it drops). Which are which is delta.h's
 table (DELTA_LEGACY_VERSIONS): the minimum is its newest breaking version,
 the maximum its newest and the next (DELTA_LEGACY_PRESUMED): hosts of
 OpenCE's next versions are joined before a release follows them, as most of its raises leave the game's
-messages as they were (tools/test_delta.py checks them; they stay numbers
+messages as they were (they stay numbers
 here, which the command repository reads). A host
 never checks a client's version: the client does (network_client_manager.c),
 so the range is the client's. */

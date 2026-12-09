@@ -8,8 +8,7 @@ text only: the game reads and writes them with the server's parser
 (port/linux/host/server_config.c) and plays them as the server does
 (port/linux/host/server_gametype_variant.c, port/linux/game/gametype_files.c).
 
-Each function takes the folder, so the tests (port/linux/tests/
-gametype_folder_test.c) run them on a scratch folder; the game passes
+Each function takes the folder; the game passes
 platform_folder(_port_folder_gametypes). No SDL or game dependency.
 */
 

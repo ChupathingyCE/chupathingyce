@@ -528,16 +528,16 @@ stops a device, and nobody is locked out:
   falls back to the old Link Profile with the key only when the site's
   `/v1/identity/nonce` is a 404.
 
-**More than one account on a copy.** Each Halo profile on a copy may sign
-in to its own Delta profile. A copy has one device key per account it signs
-in to: the copy's own (`delta_device.key`, the one stage A enrolls) and,
-for each Halo profile that signs in elsewhere, its own
-(`delta_device_<n>.key` and `.cert`, n from 1), signed in by code with no
-copy. The site needs nothing more, since each key is a device of its own
-account, and two accounts can't be tied together by a shared key.
-`delta_accounts.txt` in the save root maps a Halo profile (by its save
-folder's name) to n; a Halo profile not in it uses the copy's own. Builds of
-0.9.1 keep the file and its parsing, and show one account per copy.
+**More than one account on a copy (planned, not built).** A copy signs in
+to one Delta account: every Halo profile on it uses the copy's own device
+key (`delta_device.key`). The plan is for each Halo profile to be able to
+sign in to its own Delta profile, with a device key per account the copy
+signs in to: the copy's own (the one stage A enrolls) and, for each Halo
+profile that signs in elsewhere, its own (`delta_device_<n>.key` and
+`.cert`, n from 1), signed in by code with no copy. The site needs nothing
+more, since each key is a device of its own account, and two accounts can't
+be tied together by a shared key. No build reads or writes a file mapping
+Halo profiles to those keys yet.
 
 **Test vectors** (the device of "Device identity", its nonce as the code
 nonce and the nonce, handle `milenko`):
@@ -626,9 +626,7 @@ on the connections it keeps to our own brokers, the
   Consoles keep polling (they have no Delta friends yet).
 - **The code:** `p2p_signal.c` (`p2p_signal_doorbell`), `p2p.c`
   (`p2p_doorbell`, `p2p_doorbell_rings`), `browser.c` and `social.c` (the
-  ring's poll), and the site's `doorbell.py`. Tests: `tools/test_doorbell.py`
-  (signalling against a local mosquitto with the brokers' ACL, when
-  installed), `tools/test_c_units.py`, and puma's `test_doorbell.py`.
+  ring's poll), and the site's `doorbell.py`. Puma's `test_doorbell.py` tests the site's side.
 
 ## Clans
 

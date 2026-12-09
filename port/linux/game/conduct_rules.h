@@ -7,8 +7,7 @@ player's betrayals in a game earn a warning or a kick, whether an automatic
 kick is a player's second in a day (then a short ban), whether a player's
 input is input (anything they pressed, moved or turned) and when a player
 with none has been idle long enough to be warned or kicked. Both limits are
-off unless set. Nothing here has a dependency but the C library; port/linux/
-tests/conduct_rules_test.c tests it (tools/test_conduct_rules.py).
+off unless set. Nothing here has a dependency but the C library.
 */
 
 #ifndef __CONDUCT_RULES_H

@@ -1,7 +1,7 @@
 /*
 DELTA_FUZZ.C
 
-libFuzzer's entry for Delta Peer (tools/test_delta_peer.py builds it with
+libFuzzer's entry for Delta Peer (tools/test_host_fuzz.py builds it with
 -fsanitize=fuzzer,address,undefined where clang has libFuzzer, and runs it
 for a bounded number of inputs): each input is one datagram, given to every
 parser and to a host's and a client's session (each with a legacy table to

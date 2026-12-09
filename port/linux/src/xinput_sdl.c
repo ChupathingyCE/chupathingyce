@@ -2101,8 +2101,7 @@ static void wheel_update(void)
 	pthread_mutex_unlock(&mouse_lock);
 }
 
-/* ---------- gamepad ports (tools/test_split_screen_input.py compiles this
-part on its own, from here to the next part) */
+/* ---------- gamepad ports */
 
 /* the gamepads' ports (their SDL ids, 0 for none): while two or more people
 play here (pc_menu_split_players), a controller keeps its port when another

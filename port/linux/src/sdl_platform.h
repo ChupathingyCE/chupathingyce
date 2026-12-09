@@ -138,6 +138,8 @@ int platform_display_resolutions(long *widths, long *heights, int maximum);
 /* the size Native is: the window's display's own, in pixels; 0 if not
 known (Android) */
 int platform_display_native_size(long *width, long *height);
+/* whether fullscreen can set the refresh rate: Windows, and an X server's own display */
+int platform_refresh_rates_settable(void);
 /* Video Setup's window sizes: those of each shape (4:3, 16:10, 16:9, 21:9)
 that fit the desktop, and display.window_size's; how many. None on
 Android. */

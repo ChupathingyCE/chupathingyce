@@ -61,6 +61,7 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"lua.scripts": "true",
+		"display.menus_engine": "overlay",
 	},
 	"desktop32": {
 		"display.anti_aliasing": "off",
@@ -74,6 +75,7 @@ DEFAULTS = {
 		"network.team_change": "off",
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
+		"display.menus_engine": "overlay",
 	},
 	"android": {
 		"display.anti_aliasing": "off",
@@ -87,6 +89,7 @@ DEFAULTS = {
 		"network.team_change": "off",
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
+		"display.menus_engine": "overlay",
 	},
 	"server": {
 		"display.anti_aliasing": "off",
@@ -110,6 +113,7 @@ DEFAULTS = {
 		"display.player_names": "none",
 		"display.follow_camera": "off",
 		"network.team_change": "off",
+		"display.menus_engine": "widgets",
 	},
 }
 
@@ -131,11 +135,12 @@ OLD = {
 	"audio.resampling": "sinc",
 	"audio.loudness": "louder",
 	"lua.scripts": "false",
+	"display.menus_engine": "widgets",
 }
 CHANGED = {
-	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"],
-	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
-	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
+	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"],
+	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
+	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
 	"server": [],
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
 		"audio.resampling", "audio.loudness"],
@@ -148,14 +153,18 @@ SECOND = ["network.tunnel_port"]
 THIRD = ["game.start_with_one_player"]
 FOURTH = ["audio.hrtf"]
 FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
-LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"]
+LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
 # the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
 # only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
 # are all asked after the fifth; the twelfth, the Steam Link's Performance
-# preset, is the Steam Link's only: test_steamlink_preset)
-GENERATION = "13"
+# preset, is the Steam Link's only: test_steamlink_preset; the fourteenth
+# went unused; the fifteenth, the menus' settings pages on the overlay, the
+# Guide's builds' only, and not a file that names the Xbox menus:
+# test_menus_engine_xbox_set; the sixteenth, display.glow's retired
+# "shafts", where OpenGL draws them: test_retired_values)
+GENERATION = "16"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -257,7 +266,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/src/port_config.c", source)
 	if rows:
 		for name in ("settings_rows.c", "settings_rows.h", "steam_client_bridge.h", "workshop_decisions.h", "launcher.h",
-			"modern_lighting.h"):
+			"modern_lighting.h", "capture.h"):
 			shutil.copy(ROOT / "port/linux/src" / name, source)
 	shutil.copy(ROOT / "port/linux/src/port_config.h", source)
 	shutil.copy(ROOT / "port/linux/src/launcher.h", source)
@@ -496,8 +505,11 @@ def test_answered_earlier(program, directory, defaults, kind):
 		check(("No names above heads, as on the Xbox" in output) == names, f"earlier/{answer}: words for names above heads")
 		check("No follow camera while you wait to respawn" in output, f"earlier/{answer}: no words for the follow camera")
 		check("No team changes in games you host" in output, f"earlier/{answer}: no words for team changes")
-		check("Sharper shadows" not in output and "menus" not in output and "A fixed port" not in output and
-			"Start a game you host alone" not in output,
+		# (the words asked, after the log's lines: "The Chupathingy menus" is
+		# the first question's)
+		asked = output[output.find("pending="):]
+		check("Sharper shadows" not in asked and "Chupathingy menus" not in asked and "A fixed port" not in asked and
+			"Start a game you host alone" not in asked,
 			f"earlier/{answer}: asked again: {output}")
 		case.run("answer", answer)
 		values, _ = case.get("audio.hrtf", "display.shadow_resolution")
@@ -1072,8 +1084,18 @@ def test_gearbox_menus_retired(program, directory, defaults, kind):
 	(config_menus_retired_pending, the main menu's note in guide.c), then has
 	display.menus = "xbox" written, the menus it gets, and is not told
 	again. The two menu sets left, and a file that leaves the setting
-	alone, are never told."""
+	alone, are never told. A build without the Guide, which has no note,
+	writes "xbox" at the first start (config_retire_old_values)."""
 	case = Case(program, directory / "menus_retired")
+	if kind not in GUIDE_KINDS:
+		fresh_file(case, kind)
+		for chosen in ("gearbox", "pc", "Gearbox"):
+			case.path.write_text(f'config_version = 2\n\n[display]\nmenus = "{chosen}"\n')
+			told, values = (lambda output: (re.search(r"^menus_retired=(\d)$", output[1], re.M).group(1) == "1",
+				output[0]))(case.run("menus_retired"))
+			check(not told and values["display.menus"] == "xbox" and
+				value_lines(case.text(), "menus")[0] == ['menus = "xbox"'], f"menus_retired/{kind}: {chosen}: {case.text()!r}")
+		return
 
 	def retired():
 		values, output = case.run("menus_retired")
@@ -1097,6 +1119,221 @@ def test_gearbox_menus_retired(program, directory, defaults, kind):
 			f"menus_retired/{kind}: {chosen} still in the file: {value_lines(case.text(), 'menus')}")
 		told, values = retired()
 		check(not told and values["display.menus"] == "xbox", f"menus_retired/{kind}: told again: {values}")
+
+
+# (the builds with the Guide, halo_console_features.h's HALO_GUIDE: the
+# game list's, not a console's nor the server's)
+GUIDE_KINDS = ("desktop", "desktop_glow", "desktop32", "android", "steamlink")
+
+
+def shafts_drawn(kind):
+	"""whether the kind of build draws display.glow "shafts" (port_config.c's
+	CONFIG_GLOW_SHAFTS_DRAWN, where modern_lighting.c has its real code: the
+	desktop OpenGL renderer on Windows, Linux and FreeBSD, 32-bit and 64-bit;
+	not the Mac's, OpenGL ES's, the GL-layer consoles' or the server's)"""
+	return kind in ("desktop_glow", "desktop32") or (kind == "desktop" and sys.platform != "darwin")
+
+
+def test_retired_values(program, directory, kind):
+	"""The retired values are each written once as the value they were read
+	as, at the first start, and said in the log (v0.9.3): display.ray_tracing
+	"gi" as "ao", display.glow "shafts" as "on" where the sun's light shafts
+	are not drawn (CONFIG_GLOW_SHAFTS_DRAWN), display.menus "gearbox" or "pc" as "xbox" on a build
+	without the Guide, display.crosshair_position "centered" as "retail",
+	display.loading_screen_min_seconds as
+	display.loading_screen_campaign_seconds. Where the shafts are drawn, a
+	file with "shafts" is asked once with the new defaults (generation 16):
+	the new settings write "on", Keep mine nothing. The values are still
+	read from the environment."""
+	def kind_case(name):
+		case = Case(program, directory / name)
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		return case
+
+	case = kind_case("retired")
+	text = fresh_file(case, kind)
+	number = 0
+
+	def start(values, raw=""):
+		nonlocal number
+		case = kind_case(f"retired_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values) + raw)
+		_, output = case.run("get", *values)
+		return case, output
+
+	retired = [("display.ray_tracing", "gi", "ao"), ("display.ray_tracing", "GI", "ao"),
+		("display.crosshair_position", "centered", "retail")]
+	if not shafts_drawn(kind):
+		retired.append(("display.glow", "shafts", "on"))
+	if kind not in GUIDE_KINDS:
+		retired += [("display.menus", "gearbox", "xbox"), ("display.menus", "PC", "xbox")]
+	for name, old, new in retired:
+		key = name.split(".")[1]
+		if f"\n# {key} = " not in text:
+			continue
+		label = f"retired/{kind}/{name}={old}"
+		case, output = start({name: f'"{old}"'})
+		check(re.search(rf'^{key} = "{new}"$', case.text(), re.M) and not re.search(rf'^{key} = "{old}"$', case.text(), re.M),
+			f"{label}: not written: {value_lines(case.text(), key)}")
+		check(f'settings: {name} = "{old}" is retired' in output or name == "display.crosshair_position",
+			f"{label}: not in the log: {output}")
+		after = case.text()
+		values, output = case.get(name)
+		check(values[name] == new and case.text() == after and "is retired" not in output, f"{label}: next start {values}")
+		check(pending(case)[0] == 0, f"{label}: asked")
+	# (still read: the environment, as before)
+	if "\n# ray_tracing = " in text:
+		case = kind_case("retired_environment")
+		case.path.write_text(text)
+		values, _ = case.run("get", "display.ray_tracing", environment_extra={"HALO_RAY_TRACING": "gi"})
+		check(values["display.ray_tracing"] == "gi" and case.text() == text, f"retired/{kind}: HALO_RAY_TRACING=gi {values}")
+	# (the older name of the campaign's loading screen time)
+	if "\n# loading_screen_campaign_seconds = " in text:
+		case, _ = start({}, "")
+		case.path.write_text(text.replace("\n[display]\n", "\n[display]\nloading_screen_min_seconds = 8\n", 1))
+		values, _ = case.get("display.loading_screen_campaign_seconds")
+		check(float(values["display.loading_screen_campaign_seconds"]) == 8 and "loading_screen_min_seconds" not in case.text(),
+			f"retired/{kind}: loading_screen_min_seconds {values}")
+	# (the sun's light shafts, where they are drawn: asked once)
+	if shafts_drawn(kind) and "\n# glow = " in text:
+		# (a file from before the menus' new pages too, at their old default:
+		# a file answered before 15 is asked about both in one box)
+		text = re.sub(r"^# menus_engine = .*$", '# menus_engine = "widgets"', text, flags=re.M)
+		for answered in (None, "13", "14", "15"):
+			values = {"display.glow": '"shafts"'}
+			if answered:
+				values["game.defaults_answered"] = answered
+			for answer in ("keep", "new"):
+				label = f"retired/{kind}/shafts/{answered}/{answer}"
+				case, output = start(values)
+				before = case.text()
+				count, words = pending(case)
+				pages = answered != "15"
+				check(count == 1 + pages and "The glow without the sun's light shafts" in words and
+					("The new Video, Audio and Network pages" in words) == pages, f"{label}: {words}")
+				check(case.get("display.glow")[0]["display.glow"] == "shafts" and case.text() == before, f"{label}: before")
+				case.run("answer", answer)
+				want = "on" if answer == "new" else "shafts"
+				check(re.search(rf'^glow = "{want}"$', case.text(), re.M) and
+					re.search(rf"^defaults_answered = {GENERATION}$", case.text(), re.M), f"{label}: {case.text()}")
+				check(case.get("display.glow")[0]["display.glow"] == want and pending(case)[0] == 0, f"{label}: after")
+		case, _ = start({"display.glow": '"shafts"', "game.defaults_answered": GENERATION})
+		check(pending(case)[0] == 0 and case.get("display.glow")[0]["display.glow"] == "shafts", f"retired/{kind}: answered")
+
+
+def test_coop_enemies_default(program, directory, defaults, kind):
+	"""network.coop_enemies_mode is "none" (the Xbox's: as many enemies as
+	alone) for a new file. An older file has it commented out at "per_player",
+	the default it followed, and keeps that: written as a value at the first
+	start (no question), the same at the next. A value in a file, and the
+	environment, are kept; a file without the line follows the new default.
+	A file with no line (from before the setting) is written the same way. The
+	dedicated server keeps its own defaults and is left out."""
+	def case_of(name):
+		case = Case(program, directory / f"coop_enemies_{name}")
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		return case
+	key = "network.coop_enemies_mode"
+	if kind == "xbox":
+		# (the original Xbox has no online co-op: the setting is not in its table)
+		return
+	case = case_of("new")
+	text = fresh_file(case, kind)
+	values, _ = case.get(key)
+	check(values[key] == "none", f"coop_enemies/{kind}: a new file is {values[key]}")
+	check(re.search(r'^# coop_enemies_mode = "none"$', text, re.M), f"coop_enemies/{kind}: new line: {value_lines(text, 'coop_enemies_mode')}")
+	check(not value_lines(case.text(), "coop_enemies_mode")[0], f"coop_enemies/{kind}: a new file writes a value")
+	if kind == "server":
+		return
+	# (an older file: the line commented out at the default of the day)
+	case = case_of("older")
+	text = fresh_file(case, kind)
+	older = re.sub(r'^# coop_enemies_mode = .*$', '# coop_enemies_mode = "per_player"', text, flags=re.M)
+	check(older != text, f"coop_enemies/{kind}: no line to make older")
+	case.path.write_text(older)
+	values, output = case.get(key)
+	check(values[key] == "per_player", f"coop_enemies/{kind}: an older file got {values[key]}")
+	check(pending(case)[0] == 0, f"coop_enemies/{kind}: an older file is asked: {pending(case)}")
+	check(value_lines(case.text(), "coop_enemies_mode")[0] == ['coop_enemies_mode = "per_player"'],
+		f"coop_enemies/{kind}: not written as a value: {value_lines(case.text(), 'coop_enemies_mode')}")
+	written = case.text()
+	values, _ = case.get(key)
+	check(values[key] == "per_player" and case.text() == written, f"coop_enemies/{kind}: the next start changed it")
+	# (the answer to the new-defaults question changes nothing here)
+	_, output = case.run("answer", "new")
+	values, _ = case.get(key)
+	check(values[key] == "per_player", f"coop_enemies/{kind}: the new settings took it: {values[key]}")
+	# (values a file names, and the variable)
+	for chosen in ("none", "per_player", "multiplier"):
+		case = case_of(f"named_{chosen}")
+		text = fresh_file(case, kind)
+		case.path.write_text(re.sub(r'^# coop_enemies_mode = .*$', f'coop_enemies_mode = "{chosen}"', text, flags=re.M))
+		values, _ = case.get(key)
+		check(values[key] == chosen, f"coop_enemies/{kind}: named {chosen}: {values[key]}")
+		check(value_lines(case.text(), "coop_enemies_mode")[0] == [f'coop_enemies_mode = "{chosen}"'],
+			f"coop_enemies/{kind}: {chosen} rewritten: {case.text()!r}")
+	case = case_of("environment")
+	case.path.write_text(older)
+	values, _ = case.run("get", key, environment_extra={"HALO_NET_COOP_ENEMIES_MODE": "multiplier"})
+	check(values[key] == "multiplier", f"coop_enemies/{kind}: the variable: {values[key]}")
+	# (a file from before the setting hosted at "per_player": written once)
+	case = case_of("before")
+	text = fresh_file(case, kind)
+	case.path.write_text(re.sub(r'(?:^#[^\n]*\n)*^# coop_enemies_mode = .*\n', '', text, flags=re.M))
+	check("coop_enemies_mode" not in case.text(), f"coop_enemies/{kind}: the line is still there")
+	values, _ = case.get(key)
+	check(values[key] == "per_player", f"coop_enemies/{kind}: a file without the line got {values[key]}")
+	check(pending(case)[0] == 0, f"coop_enemies/{kind}: a file without the line is asked")
+	check([line.strip() for line in value_lines(case.text(), "coop_enemies_mode")[0]] == ['coop_enemies_mode = "per_player"'],
+		f"coop_enemies/{kind}: not written once: {value_lines(case.text(), 'coop_enemies_mode')}")
+	written = case.text()
+	values, _ = case.get(key)
+	check(values[key] == "per_player" and case.text() == written, f"coop_enemies/{kind}: the next start changed it")
+	# (a version 2 file with a value beside the comment keeps the value)
+	for chosen in ("none", "multiplier"):
+		case = case_of(f"beside_{chosen}")
+		text = fresh_file(case, kind)
+		case.path.write_text(re.sub(r'^# coop_enemies_mode = .*$',
+			f'# coop_enemies_mode = "per_player"\ncoop_enemies_mode = "{chosen}"', text, flags=re.M))
+		values, _ = case.get(key)
+		check(values[key] == chosen, f"coop_enemies/{kind}: beside the comment, {chosen}: {values[key]}")
+		check(value_lines(case.text(), "coop_enemies_mode")[0] == [f'coop_enemies_mode = "{chosen}"'],
+			f"coop_enemies/{kind}: beside the comment, {chosen} rewritten: {case.text()!r}")
+	# (no file at all: a new install is none, as the first check)
+
+
+def test_menus_engine_xbox_set(program, directory, defaults, kind):
+	"""The overlay's settings pages are the Chupathingy menus' only: a file
+	from the previous release that names the Xbox menus (or the retired
+	Gearbox ones) is not asked about them, and keeps following the default;
+	one that names the Chupathingy menus, or leaves them at the Xbox's old
+	default (asked to move to the Chupathingy menus), is asked."""
+	if "display.menus_engine" not in CHANGED.get(kind, []):
+		return
+	words = "The new Video, Audio and Network pages"
+	for menus, asked in (("xbox", False), ("gearbox", False), ("chupathingy", True), (None, True)):
+		case = Case(program, directory / f"menus_engine_{menus or 'default'}")
+		text = previous_release_file(case, kind)
+		if menus:
+			text = re.sub(r"^# menus = .*$", f'menus = "{menus}"', text, flags=re.M)
+		case.path.write_text(text)
+		count, output = pending(case)
+		check((words in output) == asked, f"menus_engine/{kind}: menus {menus}: asked {words in output}: {output}")
+		for answer in ("new", "keep"):
+			case.path.write_text(text)
+			case.run("answer", answer)
+			after = case.text()
+			values, _ = case.get("display.menus_engine")
+			if asked and answer == "keep":
+				check(values["display.menus_engine"] == "widgets", f"menus_engine/{kind}: menus {menus}: keep: {values}")
+			else:
+				check(values["display.menus_engine"] == "overlay", f"menus_engine/{kind}: menus {menus}/{answer}: {values}")
+				check(not re.search(r'^menus_engine = ', after, re.M), f"menus_engine/{kind}: menus {menus}/{answer}: written")
+			if count:
+				check(re.search(rf"^defaults_answered = {GENERATION}$", after, re.M), f"menus_engine/{kind}: {menus}/{answer}: not answered")
 
 
 def test_packaged_install(program, directory, defaults, kind):
@@ -1895,6 +2132,35 @@ def row_values(output):
 	return rows
 
 
+def test_rows_clips(program, directory, kind):
+	"""CLIPS and CLIP LENGTH where the system has no encoder for clips (Linux
+	without a VAAPI H.264 encoder, capture_clips_unavailable): UNAVAILABLE,
+	with the note NOT ON THIS SYSTEM, and a step changes nothing; with one,
+	as any toggle."""
+	case = Case(program, directory / "rows_clips")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "value", "clips.enabled", "clips.seconds", "note", "clips.enabled")
+	rows = row_values(output)
+	if rows.get("clips.enabled") is None:
+		# (a build without clips: the consoles', the phones')
+		return
+	check(rows["clips.enabled"][0] == "OFF", f"rows/clips: {rows}")
+	check("clips.enabled.note=|0" in output, f"rows/clips: {output}")
+	unavailable = {"CLIPS_UNAVAILABLE": "1"}
+	_, output = case.run("rows", "value", "clips.enabled", "clips.seconds", "note", "clips.enabled", "clips.seconds",
+		environment_extra=unavailable)
+	rows = row_values(output)
+	check(rows["clips.enabled"][0] == "UNAVAILABLE" and rows["clips.seconds"][0] == "UNAVAILABLE",
+		f"rows/clips unavailable: {rows}")
+	check("clips.enabled.note=CLIPS: NOT ON THIS SYSTEM|1" in output and
+		"clips.seconds.note=CLIPS: NOT ON THIS SYSTEM|1" in output, f"rows/clips unavailable: {output}")
+	text = case.text()
+	case.run("rows", "change", "clips.enabled", "1", environment_extra=unavailable)
+	check(case.text() == text, "rows/clips unavailable: a step wrote the file")
+	_, output = case.run("rows", "change", "clips.enabled", "1")
+	check(row_values(output)["clips.enabled"][0] == "ON", f"rows/clips: {output}")
+
+
 def test_rows_preset_accept(program, directory, kind):
 	"""A page of the Chupathingy menus accepted (menu_screens.c: each value
 	changed written with settings_row_choose, PRESET first) writes a preset's
@@ -2247,8 +2513,13 @@ def test_launcher_mode(program, directory, defaults, kind):
 		check(launcher_of(case, {"HALO_LAUNCHER_MODE": "cex"}) == (0, "cex", 1), f"{label}: HALO_LAUNCHER_MODE=cex")
 		check(launcher_of(case, {"HALO_LAUNCHER_MODE": "ask"}) == (1, default_word or "", 1),
 			f"{label}: HALO_LAUNCHER_MODE=ask")
-		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default"}) == (0, default_word or "", 1),
-			f"{label}: HALO_LAUNCHER_MODE_CHOICE=default")
+		# (each older variable decides its own part: whether it asks, the
+		# mode it names; the file's launcher.mode the rest)
+		file_mode = mode_word if mode_word and mode_word.lower() != "ask" else None
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default"}) == (0, file_mode or default_word or "", 1),
+			f"{label}: HALO_LAUNCHER_MODE_CHOICE=default {launcher_of(case, {'HALO_LAUNCHER_MODE_CHOICE': 'default'})}")
+		check(launcher_of(case, {"HALO_LAUNCHER_DEFAULT_MODE": "spv3"}) == (want[0], "spv3", want[2]),
+			f"{label}: HALO_LAUNCHER_DEFAULT_MODE=spv3 {launcher_of(case, {'HALO_LAUNCHER_DEFAULT_MODE': 'spv3'})}")
 		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default", "HALO_LAUNCHER_DEFAULT_MODE": "cex"}) ==
 			(0, "cex", 1), f"{label}: both older variables")
 		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default", "HALO_LAUNCHER_MODE": "ask"})[0] == 1,
@@ -2275,6 +2546,12 @@ def test_launcher_mode(program, directory, defaults, kind):
 				check((re.search(rf"^# {key} = ", after, re.M) is not None) == (value is not None or
 					re.search(rf"^# {key} = ", before, re.M) is not None), f"{label}: {key}'s line after a choice")
 			check(launcher_of(case) == (0, "cex", 1), f"{label}: cex chosen {launcher_of(case)}")
+		# (a file a pick wrote, with an older variable: still answered, and
+		# the pick's mode where the variable names none)
+		check(launcher_of(case, {"HALO_LAUNCHER_DEFAULT_MODE": "cex"}) == (0, "cex", 1), f"{label}: picked, DEFAULT_MODE")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default"}) == (0, "cex", 1), f"{label}: picked, MODE_CHOICE")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "ask"})[:1] == (1,) and
+			launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "ask"})[2] == 1, f"{label}: picked, MODE_CHOICE=ask")
 		case.run("launcher", "vanilla")
 		case.run("launcher", "ask")
 		check(launcher_of(case) == (1, "", 1) and re.search(r'^mode = "ask"$', case.text(), re.M),
@@ -3384,7 +3661,7 @@ def main():
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all):
+				test_rows_all, test_rows_clips):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
@@ -3393,11 +3670,18 @@ def main():
 					failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
 			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
+			for test in (test_lighting_older_values, test_retired_values):
+				try:
+					test(program, directory / f"{kind}_lighting" / "cases", kind)
+					print(f"ok   {kind}: {test.__name__}")
+				except AssertionError as error:
+					print(f"FAIL {kind}: {test.__name__}: {error}")
+					failures += 1
 			try:
-				test_lighting_older_values(program, directory / f"{kind}_lighting" / "cases", kind)
-				print(f"ok   {kind}: test_lighting_older_values")
+				test_coop_enemies_default(program, directory / f"{kind}_lighting" / "cases", None, kind)
+				print(f"ok   {kind}: test_coop_enemies_default")
 			except AssertionError as error:
-				print(f"FAIL {kind}: test_lighting_older_values: {error}")
+				print(f"FAIL {kind}: test_coop_enemies_default: {error}")
 				failures += 1
 		for kind in DEFAULTS:
 			program = build(arguments.cc, kind, directory / kind)
@@ -3407,11 +3691,11 @@ def main():
 			for test in (test_unique_settings, test_new_file, test_previous_release_file, test_answered_first_question,
 				test_start_alone, test_answered_earlier, test_chosen_port_kept, test_file_without_the_settings,
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
-				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
+				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads, test_launcher_mode):
+				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

@@ -17,6 +17,11 @@ screen show (settings_rows.c: label, values and help in one place), and
 Delta Privacy's are Delta Profile's (profile_screen.c). A row that opens a
 nested page (VIEW, ADVANCED, UPDATES, FRIENDS) opens it in the same screen.
 
+The other screens drawn this way have files of their own (menu_quit.c:
+QUIT; menu_settings.c: SETTINGS and its saving question) and are listed in menu_screen_classes: this file opens them in place
+of their widgets, and hands them the input and the drawing while they are
+up. Their pictures are the menus' own, drawn by menu_pictures.c.
+
 As the pages of widgets: left and right choose a value, which is written
 with the others when the page is accepted (A, or Enter), and applied (the
 window's mode and size too); B (Escape) cancels, or goes back out of a
@@ -174,11 +179,12 @@ static char const *const video_view[] =
 	"display.field_of_view", "display.vehicle_field_of_view", "display.viewmodel_field_of_view",
 	"display.reticle_scales_with_fov", "display.reticle_scale", "display.first_person_weapon", NULL
 };
+/* (per-pixel lighting, the light effects and doors that block light are
+LIGHTING's, as on the pages of widgets: no rows of their own) */
 static char const *const video_advanced[] =
 {
 	"display.resolution_scaling", "display.shadow_resolution", "display.shadow_filtering",
-	"display.per_pixel_lighting", "display.light_effects", "display.camo_weapon_fix", "display.doors_block_light",
-	"display.plasma_sparks", "display.full_model_detail", "display.anisotropic_filtering",
+	"display.camo_weapon_fix", "display.plasma_sparks", "display.full_model_detail", "display.anisotropic_filtering",
 	"display.far_clip_distance", "display.ragdolls", NULL
 };
 static char const *const video_interface[] =
@@ -342,7 +348,34 @@ static struct
 	boolean debug_opened;
 	/* the pointer's last place, while it picks rows */
 	short pointer_x, pointer_y;
+	/* the screen up when it is one of the table's (NULL: a settings page) */
+	struct menu_screen_class const *class;
+	/* a screen of the table that opened the settings page up, which comes
+	back when the page closes */
+	struct menu_screen_class const *return_class;
+	/* a screen of the table waiting under a screen of widgets it opened
+	(menu_screens_open_widget): it comes back when the screen of widgets
+	under them both (under_tag) is up again */
+	struct menu_screen_class const *suspended;
+	long under_tag;
 } menu_screens;
+
+/* ---------- the screens of the other files */
+
+extern struct menu_screen_class const menu_quit_screen;
+extern struct menu_screen_class const menu_settings_screen;
+extern struct menu_screen_class const menu_saving_screen;
+
+static struct menu_screen_class const *const menu_screen_classes[] =
+{
+	&menu_quit_screen,
+	&menu_settings_screen,
+	&menu_saving_screen,
+};
+
+long ui_widget_port_active_screen_tag(void);
+boolean ui_widget_port_screen_shown_or_behind(long tag);
+boolean ui_widget_port_open_screen(char const *name);
 
 static struct screen const *screen_now(
 	void)
@@ -720,7 +753,10 @@ static void open_screen(
 {
 	memset(menu_screens.row, 0, sizeof(menu_screens.row));
 	memset(menu_screens.first, 0, sizeof(menu_screens.first));
+	/* (opened from a screen of the table, SETTINGS: back to it after) */
+	menu_screens.return_class = menu_screens.active ? menu_screens.class : NULL;
 	menu_screens.active = TRUE;
+	menu_screens.class = NULL;
 	menu_screens.screen = screen;
 	menu_screens.page = 0;
 	menu_screens.opened_time = system_milliseconds();
@@ -734,7 +770,30 @@ static void open_screen(
 static void close_screen(
 	void)
 {
+	if (!menu_screens.class && menu_screens.return_class)
+	{
+		menu_screens.class = menu_screens.return_class;
+		menu_screens.return_class = NULL;
+		menu_screens.opened_time = system_milliseconds();
+		event_manager_flush();
+		return;
+	}
 	menu_screens.active = FALSE;
+	menu_screens.class = NULL;
+	menu_screens.return_class = NULL;
+}
+
+static void open_class(
+	struct menu_screen_class const *class)
+{
+	menu_screens.active = TRUE;
+	menu_screens.class = class;
+	menu_screens.opened_time = system_milliseconds();
+	menu_screens.target_count = 0;
+	platform_log("menus: %s on the overlay", class->debug_name);
+	/* (the A that opened it is not this screen's) */
+	event_manager_flush();
+	class->open();
 }
 
 /* ---------- input */
@@ -927,6 +986,8 @@ static void press(
 static void held_press(
 	short button)
 {
+	void (*pressed)(short button) = menu_screens.class ? menu_screens.class->press : press;
+
 	static unsigned long last_event_time, last_press_time;
 	static short last_button;
 	static boolean repeating;
@@ -934,13 +995,13 @@ static void held_press(
 
 	if (button != last_button || now - last_event_time > STEP_RELEASE_GAP)
 	{
-		press(button);
+		pressed(button);
 		last_press_time = now;
 		repeating = FALSE;
 	}
 	else if (now - last_press_time >= (repeating ? STEP_REPEAT_INTERVAL : STEP_FIRST_REPEAT_DELAY))
 	{
-		press(button);
+		pressed(button);
 		last_press_time = now;
 		repeating = TRUE;
 	}
@@ -1255,7 +1316,61 @@ boolean menu_screens_open_in_place_of(
 			return TRUE;
 		}
 	}
+	for (screen = 0; screen < (short)NUMBEROF(menu_screen_classes); screen++)
+	{
+		if (!_stricmp(tag_name, menu_screen_classes[screen]->tag_name))
+		{
+			open_class(menu_screen_classes[screen]);
+			return TRUE;
+		}
+	}
 	return FALSE;
+}
+
+void menu_screens_close(
+	void)
+{
+	close_screen();
+}
+
+boolean menu_screens_open_widget(
+	char const *name)
+{
+	struct menu_screen_class const *class = menu_screens.class;
+	long under = ui_widget_port_active_screen_tag();
+
+	if (!menu_screens.active || !class)
+		return FALSE;
+	/* (the screen of widgets takes the input and is drawn while it is up) */
+	menu_screens.active = FALSE;
+	menu_screens.class = NULL;
+	if (!ui_widget_port_open_screen(name))
+	{
+		menu_screens.active = TRUE;
+		menu_screens.class = class;
+		return FALSE;
+	}
+	menu_screens.suspended = class;
+	menu_screens.under_tag = under;
+	return TRUE;
+}
+
+unsigned long menu_screens_open_time(
+	void)
+{
+	return system_milliseconds() - menu_screens.opened_time;
+}
+
+boolean menu_screens_waiting(
+	void)
+{
+	return menu_screens.suspended != NULL;
+}
+
+boolean menu_screens_over_menus(
+	void)
+{
+	return menu_screens.active && menu_screens.class && menu_screens.class->over_menus;
 }
 
 boolean menu_screens_active(
@@ -1273,7 +1388,37 @@ void menu_screens_update(
 	char const *open = config_string("debug.menu_open");
 	short screen;
 
-	if (menu_screens.debug_opened || !menu_open || strncmp(open, "settings/", 9))
+	/* (a screen of the table back once the screen of widgets it opened is
+	gone and the one under both is up; gone with it, if that one is too) */
+	if (menu_screens.suspended && !menu_screens.active)
+	{
+		long up = ui_widget_port_active_screen_tag();
+
+		if (up == menu_screens.under_tag)
+		{
+			menu_screens.active = TRUE;
+			menu_screens.class = menu_screens.suspended;
+			menu_screens.suspended = NULL;
+			menu_screens.opened_time = system_milliseconds();
+			event_manager_flush();
+			if (menu_screens.class->resume)
+				menu_screens.class->resume();
+		}
+		else if (!ui_widget_port_screen_shown_or_behind(menu_screens.under_tag))
+			menu_screens.suspended = NULL;
+	}
+	if (menu_screens.debug_opened || !menu_open)
+		return;
+	for (screen = 0; screen < (short)NUMBEROF(menu_screen_classes); screen++)
+	{
+		if (!strcmp(open, menu_screen_classes[screen]->debug_name))
+		{
+			menu_screens.debug_opened = TRUE;
+			open_class(menu_screen_classes[screen]);
+			return;
+		}
+	}
+	if (strncmp(open, "settings/", 9))
 		return;
 	menu_screens.debug_opened = TRUE;
 	for (screen = 0; screen < NUMBER_OF_SCREENS; screen++)
@@ -1297,7 +1442,8 @@ void menu_screens_process(
 {
 	struct event_record event;
 
-	stage_site_values();
+	if (!menu_screens.class)
+		stage_site_values();
 	while (menu_screens.active && get_next_event(&event, NONE))
 	{
 		if (event.type == SCREENS_EVENT_BUTTON)
@@ -1306,6 +1452,8 @@ void menu_screens_process(
 
 			if (button >= _gamepad_binary_button_dpad_up && button <= _gamepad_binary_button_dpad_right)
 				held_press(button);
+			else if (event.data.button.value == 1 && menu_screens.class)
+				menu_screens.class->press(button);
 			else if (event.data.button.value == 1)
 				press(button);
 		}
@@ -1332,6 +1480,11 @@ void menu_screens_pointer(
 
 	if (!menu_screens.active)
 		return;
+	if (menu_screens.class)
+	{
+		menu_screens.class->pointer(pointer);
+		return;
+	}
 	if (pointer->right_clicks)
 	{
 		press(_gamepad_analog_button_b);
@@ -1402,6 +1555,12 @@ void menu_screens_render(
 
 	if (!menu_screens.active || !ui_overlay_available())
 		return;
+	if (menu_screens.class)
+	{
+		ui_style_clock((unsigned int)system_milliseconds());
+		menu_screens.class->render();
+		return;
+	}
 	screen = screen_now();
 	menu_screens.target_count = 0;
 	ui_style_clock((unsigned int)system_milliseconds());
