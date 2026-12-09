@@ -617,8 +617,10 @@ static void write_all(
 		if (staged->chosen == staged->loaded || staged->chosen < 0)
 			continue;
 		/* (a default chosen: the setting back to following the default, as
-config.toml has it with nothing chosen) */
-		if (staged->row && staged->chosen == settings_row_choice_default(staged->row))
+config.toml has it with nothing chosen; but a preset's level picked is
+the player's, PRESET's and LIGHTING's default too) */
+		if (staged->row && !settings_row_preset(staged->row) &&
+			staged->chosen == settings_row_choice_default(staged->row))
 		{
 			settings_row_reset(staged->row);
 			platform_log("menus: %s back to its default", settings_row_key(staged->row));

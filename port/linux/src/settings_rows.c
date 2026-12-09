@@ -815,6 +815,11 @@ int settings_row_unavailable(const struct settings_row *row)
 #endif
 }
 
+int settings_row_preset(const struct settings_row *row)
+{
+	return row->kind == _kind_preset;
+}
+
 int settings_row_arrows(const struct settings_row *row)
 {
 	/* (STEAM ACCOUNT and WORKSHOP FOLDER open something: no values to step through) */
@@ -1120,6 +1125,8 @@ static const struct
 	  "Smooth jagged edges." },
 	{ "display.preset",
 	  "Xbox looks like the original game. Performance draws less for a higher frame rate." },
+	{ "display.lighting",
+	  "Xbox looks like the original." },
 	{ "display.look",
 	  "Xbox draws the game as the original did. A setting you changed keeps your value." },
 	{ "display.field_of_view",
@@ -1426,20 +1433,16 @@ int settings_row_choose(const struct settings_row *row, int index)
 {
 	char value[VALUE_SIZE];
 
-	if (index < 0 || index >= settings_row_choice_count(row) || index == settings_row_choice_now(row))
+	if (index < 0 || index >= settings_row_choice_count(row))
 		return 0;
-	/* (a preset chosen as its row steps to it, which sets its settings
-	again; CUSTOM keeps them) */
+	/* (a preset picked is written and sets its settings again, even where
+	the row shows it already: after PRESET, LIGHTING's level, which then
+	comes before the preset's, as on the pages of widgets. CUSTOM keeps
+	them) */
 	if (row->kind == _kind_preset)
-	{
-		int steps;
-
-		if (index == preset_choice_count(row))
-			return 0;
-		for (steps = 0; steps <= preset_choice_count(row) && settings_row_choice_now(row) != index; steps++)
-			settings_row_change(row, 1);
-		return settings_row_choice_now(row) == index;
-	}
+		return index < preset_choice_count(row) && preset_choose(row->key, row->choices[index]);
+	if (index == settings_row_choice_now(row))
+		return 0;
 	settings_row_choice(row, index, value, sizeof(value), NULL, 0);
 	return config_write(row->key, value);
 }

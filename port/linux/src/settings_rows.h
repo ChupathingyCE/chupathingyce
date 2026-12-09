@@ -120,9 +120,13 @@ void settings_row_choice(const struct settings_row *row, int index, char *value,
 int settings_row_choice_now(const struct settings_row *row);
 int settings_row_choice_default(const struct settings_row *row);
 /* the value at index written to config.toml (a preset's sets its settings
-again; nothing applied: the window's mode and size are the caller's,
-platform_display_apply); nonzero if it changed */
+again, even where the row shows it already; nothing applied: the window's
+mode and size are the caller's, platform_display_apply); nonzero if it was
+written */
 int settings_row_choose(const struct settings_row *row, int index);
+/* whether the row is a preset's (PRESET, LIGHTING): its value picked is
+written, its default too (settings_row_choose), never reset */
+int settings_row_preset(const struct settings_row *row);
 /* settings_row_for_key, with RESOLUTION and WINDOW SIZE whatever the
 display mode is now (a page shows the one its DISPLAY MODE chosen uses) */
 const struct settings_row *settings_row_for_key_any_mode(const char *key);

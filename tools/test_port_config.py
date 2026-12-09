@@ -248,11 +248,16 @@ int SDL_strncasecmp(const char *first, const char *second, size_t length);
 """
 
 
-def build(cc, kind, directory):
-	"""The test program for a kind of build, in directory."""
+def build(cc, kind, directory, rows=False):
+	"""The test program for a kind of build, in directory; with rows, with
+	the settings rows too (settings_rows.c, as the Guide's build has them:
+	tools/tests/settings_rows_test.c's commands after "rows")."""
 	source = directory / "source"
 	(source / "SDL3").mkdir(parents=True, exist_ok=True)
 	shutil.copy(ROOT / "port/linux/src/port_config.c", source)
+	if rows:
+		for name in ("settings_rows.c", "settings_rows.h", "steam_client_bridge.h", "workshop_decisions.h", "launcher.h"):
+			shutil.copy(ROOT / "port/linux/src" / name, source)
 	shutil.copy(ROOT / "port/linux/src/port_config.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
@@ -265,10 +270,13 @@ def build(cc, kind, directory):
 	(source / "posix.h").write_text(STUB_POSIX)
 	(source / "SDL3/SDL.h").write_text(STUB_SDL)
 	program = directory / f"port_config_test_{kind}"
+	# (a build's rows without the lists only some builds use: unused there)
+	extra = ["-DSETTINGS_ROWS_TEST", "-DHALO_GUIDE", "-Wno-unused-const-variable", str(source / "settings_rows.c"),
+		str(ROOT / "tools/tests/settings_rows_test.c")] if rows else []
 	subprocess.run([cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_DARWIN_C_SOURCE", "-Wall", "-Werror", "-g",
 		"-DHALO_PORT_CONFIG_TEST", *DEFINES[kind], "-I", str(source), "-I", str(ROOT / "port/third_party/tomlc17"),
 		str(source / "port_config.c"), str(ROOT / "tools/tests/port_config_test.c"),
-		str(ROOT / "port/third_party/tomlc17/tomlc17.c"), "-lpthread", "-o", str(program)],
+		str(ROOT / "port/third_party/tomlc17/tomlc17.c"), *extra, "-lpthread", "-o", str(program)],
 		check=True)
 	return program
 
@@ -1868,6 +1876,75 @@ def lighting_lines(output):
 	return [line[len("log: "):] for line in output.splitlines() if line.startswith("log: lighting:")]
 
 
+def row_values(output):
+	"""settings_rows_test's rows: key -> (shown, index now, index of the
+	default, count), or None for a row not shown."""
+	rows = {}
+	for key, text in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.row=(.*)$", output, re.M):
+		if text == "(hidden)":
+			rows[key] = None
+		else:
+			shown, now, default, count = text.rsplit("|", 3)
+			rows[key] = (shown, int(now), int(default), int(count))
+	return rows
+
+
+def test_rows_preset_accept(program, directory, kind):
+	"""A page of the Chupathingy menus accepted (menu_screens.c: each value
+	changed written with settings_row_choose, PRESET first) writes a preset's
+	level as the pages of widgets do: LIGHTING's after PRESET even where the
+	row shows it already, and its default too (Enhanced under Performance),
+	so the level picked is the player's and comes before the preset's.
+	CUSTOM writes nothing."""
+	def case_with(name, values):
+		case = Case(program, directory / f"accept_{name}")
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		if values:
+			set_look_file(case, kind, values)
+		else:
+			fresh_file(case, kind)
+		return case
+
+	def file_values(case, *keys):
+		text = case.text()
+		return {key: dict(re.findall(r"^([a-z_]+) = (.*)$", text, re.M)).get(key.split(".", 1)[1]) for key in keys}
+
+	case = case_with("fresh", None)
+	_, output = case.run("rows", "value", "display.preset", "display.lighting")
+	rows = row_values(output)
+	check(rows["display.preset"] and rows["display.lighting"], f"accept: rows {rows}")
+	xbox = 0
+	# (PRESET XBOX, then LIGHTING XBOX: both written)
+	_, output = case.run("rows", "choose", "display.preset", str(xbox), "choose", "display.lighting", str(xbox))
+	check(output.count("choose=1") == 2, f"accept/xbox+xbox: {output}")
+	check(file_values(case, "display.preset", "display.lighting") == {"display.preset": '"xbox"',
+		"display.lighting": '"xbox"'}, f"accept/xbox+xbox: {file_values(case, 'display.preset', 'display.lighting')}")
+	# (Performance's file, LIGHTING ENHANCED, the default: written, and shown)
+	case = case_with("performance", {"display.preset": '"performance"'})
+	_, output = case.run("rows", "value", "display.lighting")
+	enhanced = row_values(output)["display.lighting"][2]
+	# (CUSTOM where Performance turns the light effects off: not on Android
+	# and the consoles, which have none)
+	custom = row_values(output)["display.lighting"][0] == "CUSTOM"
+	check(custom == (kind in ("desktop", "desktop32", "steamlink")), f"accept/performance: {output}")
+	_, output = case.run("rows", "choose", "display.lighting", str(enhanced))
+	check("choose=1" in output and row_values(output)["display.lighting"][0] == "ENHANCED", f"accept/enhanced: {output}")
+	check(file_values(case, "display.lighting")["display.lighting"] == '"enhanced"', f"accept/enhanced: {case.text()}")
+	_, output = case.run("rows", "value", "display.preset", "display.lighting")
+	# (and PRESET then CUSTOM where the level changed a setting
+	# Performance sets: the level picked comes before Performance's)
+	check(row_values(output)["display.lighting"][0] == "ENHANCED" and
+		row_values(output)["display.preset"][0] == ("CUSTOM" if custom else "PERFORMANCE"),
+		f"accept/enhanced next start: {output}")
+	# (CUSTOM: nothing written)
+	case = case_with("custom", None)
+	before = case.text()
+	_, output = case.run("rows", "choose", "display.lighting", str(row_values(output)["display.lighting"][3] - 1),
+		"choose", "display.preset", "3")
+	check(output.count("choose=0") == 2 and case.text() == before, f"accept/custom: {output}")
+
+
 def test_lighting(program, directory, defaults, kind):
 	"""display.lighting: "enhanced" by default, the settings' own defaults;
 	"xbox" turns the light effects off and lets light through doors; "max"
@@ -2292,6 +2369,15 @@ def main():
 		except AssertionError as error:
 			print(f"FAIL steamlink: test_steamlink_preset: {error}")
 			failures += 1
+		for kind in ("desktop", "desktop32", "android", "console", "steamlink"):
+			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
+			for test in (test_rows_preset_accept,):
+				try:
+					test(program, directory / f"{kind}_rows" / "cases", kind)
+					print(f"ok   {kind}: {test.__name__}")
+				except AssertionError as error:
+					print(f"FAIL {kind}: {test.__name__}: {error}")
+					failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
 			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
 			try:
