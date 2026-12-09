@@ -115,7 +115,7 @@ enum
 	ticket go this often: a lost one is sent again well inside the host's
 	shortest wait for it) */
 	DELTA_PEER_MATCH_TICKET_SOON = 500,
-	DELTA_PEER_MATCH_TICKET_QUICK = 3,
+	DELTA_PEER_MATCH_TICKET_QUICK = 4,
 	DELTA_PEER_MATCH_TICKET_HOLD = 1000,
 
 	/* moderation (milliseconds where a time): the host takes MOD_ACTION
