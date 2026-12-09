@@ -77,12 +77,7 @@ SCREENS = {
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
         # the desktop's; the consoles' frame rate in the others')
-        "same_place": ["display.window_size", "resolution_android", "display.interpolation",
-                       "anti_aliasing_android", "max_fps_console"],
-        # (rows written but placed on no page: Smooth Motion, which Frame
-        # Rate sets on every platform, kept so the rows after it keep their
-        # strings)
-        "unplaced": ["display.interpolation"],
+        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_android", "max_fps_console"],
         "rows": [
             ("DISPLAY MODE:", "display.mode",
              [("FULLSCREEN", "fullscreen"), ("BORDERLESS", "borderless"), ("WINDOWED", "windowed")],
@@ -102,28 +97,31 @@ SCREENS = {
              [("480 (XBOX)", "480"), ("720", "720"), ("900", "900"), ("1080", "1080"), ("NATIVE", "native")],
              "Higher is sharper, but uses more battery.",
              "android", "resolution_android"),
-            ("V-SYNC:", "display.vsync", ON_OFF,
+            # (display.vsync and tuning.present_mode as one row:
+            # port/linux/game/menu_functions.c's setting_text and setting_write,
+            # port_config.c's config_vsync_shown; ADAPTIVE, the last, left out
+            # where the build has no tuning.present_mode, the Mac's: setting_load)
+            ("V-SYNC:", "display.vsync", ON_OFF + [("ADAPTIVE", "adaptive")],
              "Sync frames to the display.", NOT_CONSOLE),
             # (display.vrr: sdl_platform.c's platform_vrr, port/linux/src/vrr.h)
             ("VARIABLE REFRESH:", "display.vrr", [("OFF", "off"), ("ON", "on"), ("AUTO", "auto")],
              "For G-SYNC or FreeSync displays.\nAuto follows the system.",
              "desktop"),
-            # (port/linux/game/menu_functions.c: 30 also turns display.interpolation
-            # off, the others on, on every platform. Instant Aim,
-            # display.direct_camera, is in config.toml alone)
+            # (30 draws the game's own frames, the others smooth motion:
+            # port_config.c's config_interpolation, with an older file's
+            # display.interpolation while display.max_fps isn't set. Instant
+            # Aim, display.direct_camera, is in config.toml alone)
             ("FRAME RATE:", "display.max_fps",
-             [("30 (XBOX)", "30"), ("AUTO", "0"), ("60", "60"), ("120", "120"), ("144", "144"),
-              ("165", "165"), ("240", "240"), ("NONE", "-1")],
-             "The frame rate limit. 30 is the Xbox's. Auto is twice\nthe display's refresh rate.",
+             [("30 (XBOX)", "30"), ("60", "60"), ("120", "120"), ("144", "144"), ("DISPLAY", "0"),
+              ("UNLIMITED", "-1")],
+             "30 is the Xbox's. The others are smoothed.",
              NOT_CONSOLE),
             # (the Xbox 360 and the Wii U always wait for the TV and have no
             # limiter: there a number above the TV's rate is the same as AUTO,
             # #1675)
-            ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("AUTO", "0")],
-             "The frame rate. 30 is the Xbox's. Auto is the TV's.",
+            ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("DISPLAY", "0")],
+             "30 is the Xbox's. Display is the TV's, smoothed.",
              CONSOLE, "max_fps_console"),
-            ("SMOOTH MOTION:", "display.interpolation", ON_OFF,
-             "Draw a frame for every display refresh.", "android"),
             ("ANTI-ALIASING:", "display.anti_aliasing",
              [("OFF", "off"), ("FXAA", "fxaa"), ("SMAA", "smaa"), ("SSAA 2X", "ssaa2x"), ("MSAA 2X", "msaa2x"),
               ("MSAA 4X", "msaa4x"), ("MSAA 8X", "msaa8x")],
@@ -761,8 +759,7 @@ def _setting_rows(base: str, spec: dict) -> tuple:
             extra += _link_row(base, key, label_index, view in VALUED_LINKS)
         else:
             _, row, key, place, label_index = entry
-            if row[1] not in spec.get("unplaced", ()):
-                rows.append((f"{base}/op_{key}", row[4], place))
+            rows.append((f"{base}/op_{key}", row[4], place))
             if isinstance(row, Action):
                 extra += _action_row(base, row, key, label_index)
             else:

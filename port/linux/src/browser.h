@@ -586,6 +586,19 @@ int browser_party_link(const char *text);
 /* the party link waiting (its code), taken: 1, or 0 for none */
 int browser_party_take_link(char *code, int size);
 
+/* matchmaking (social.h's /v1/match): the site's playlists and this copy's
+search as last heard into match, when its serial is not *serial; 1 when the
+site has matchmaking (FIND GAME shows), else 0 */
+struct social_match;
+int browser_match_get(struct social_match *match, int *serial);
+/* the playlists asked for again soon (the Guide opened) */
+void browser_match_list(void);
+/* an action ("search" a playlist ID, "cancel", "joined" or "failed" a match
+ID), with the local players and a copy with no profile's game name; one at a
+time (0 if one is waiting to go). Its result as browser_social_result's */
+int browser_match_act(const char *action, const char *value, int players, const char *name);
+void browser_match_result(struct browser_social_result *result);
+
 /* Delta Profile in the game (port/linux/game/profile_screen.c;
 delta_profile.h): this copy's own profile, as the site has it, kept in
 memory only. browser_profile_load asks the site for it (in the background:

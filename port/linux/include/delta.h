@@ -252,6 +252,12 @@ enum delta_capability
 	into one, only while every machine in its game has it. No message of
 	its own */
 	_delta_capability_biped_seats = 28,
+	/* matchmaking's tickets (docs/delta/peer.md, Match tickets): a client
+	the network matched into a game shows its host the ticket the network
+	signed for its machine (MATCH_TICKET), and a host in matchmaking mode
+	lets in only machines with a good ticket for its match. A host offers
+	it only in matchmaking mode */
+	_delta_capability_match_ticket = 29,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };
