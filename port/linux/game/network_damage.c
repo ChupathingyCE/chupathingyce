@@ -387,6 +387,9 @@ struct damage_reach
 	real turn_radius;
 	unsigned long passable_materials[2];
 	boolean indirect;
+	/* ... and the slowest its firer's projectile flies (world units a
+	tick; 0 for none known), how long it can take to the target */
+	real slowest_speed;
 };
 
 /* the vehicle damage in the globals' falling damage block, as vehicles.c
@@ -1058,6 +1061,8 @@ static void distributed_reach_combine(
 	reach->passable_materials[0] |= other->passable_materials[0];
 	reach->passable_materials[1] |= other->passable_materials[1];
 	reach->indirect = reach->indirect || other->indirect;
+	if (other->slowest_speed > 0.0f && (!(reach->slowest_speed > 0.0f) || other->slowest_speed < reach->slowest_speed))
+		reach->slowest_speed = other->slowest_speed;
 	if (!(reach->distance >= 0.0f) || !(other->distance >= 0.0f))
 	{
 		reach->distance = -1.0f;
@@ -1088,6 +1093,7 @@ static void distributed_projectile_flight(
 	flight->distance = -1.0f;
 	flight->ticks = (real)PLAYER_TRAIL_TICKS;
 	flight->carried_ticks = 0.0f;
+	flight->slowest_speed = slowest > 0.0f ? slowest : 0.0f;
 	for (response_index = 0; response_index < projectile->projectile.material_responses.count; response_index++)
 	{
 		struct projectile_material_response_definition *response = TAG_BLOCK_GET_ELEMENT(
@@ -1261,6 +1267,8 @@ static byte distributed_projectile_deals(
 		struct damage_reach flight;
 
 		distributed_projectile_flight(projectile, &flight);
+		/* (how long it takes is its own flight's, not what it sets off) */
+		from_here.slowest_speed = flight.slowest_speed;
 		if (!(flight.distance >= 0.0f) || !(from_here.distance >= 0.0f))
 		{
 			from_here.distance = -1.0f;
@@ -2268,15 +2276,23 @@ static short distributed_shot_starts(
 			real dx = target_center->x - starts[0].x;
 			real dy = target_center->y - starts[0].y;
 			real dz = target_center->z - starts[0].z;
-			real share = (real)sqrt(dx * dx + dy * dy + dz * dz) / fired_reach->distance;
+			real distance = (real)sqrt(dx * dx + dy * dy + dz * dz);
+			real share = distance / fired_reach->distance;
 
-			flight_ticks = flight_ticks * MIN(share, 1.0f);
-			/* (a straight one: its range's ticks are a lob's, twice its
-			flight; and one that does not home in, a second at most) */
-			if (!(fired_reach->fall > 0.0f) && !(fired_reach->turn_radius > 0.0f))
-				flight_ticks *= 0.5f;
-			if (!(fired_reach->turn_radius > 0.0f))
-				flight_ticks = MIN(flight_ticks, (real)SHOT_STRAIGHT_FLIGHT_MAXIMUM_TICKS);
+			/* (at its slowest, where its tags say how fast it flies; else
+			its longest flight in the share of its range, half that for a
+			straight one (its range's ticks are a lob's), and for one that
+			does not home in a second at most) */
+			if (fired_reach->slowest_speed > 0.0f && !(fired_reach->turn_radius > 0.0f))
+				flight_ticks = MIN(flight_ticks, distance / fired_reach->slowest_speed);
+			else
+			{
+				flight_ticks = flight_ticks * MIN(share, 1.0f);
+				if (!(fired_reach->fall > 0.0f) && !(fired_reach->turn_radius > 0.0f))
+					flight_ticks *= 0.5f;
+				if (!(fired_reach->turn_radius > 0.0f))
+					flight_ticks = MIN(flight_ticks, (real)SHOT_STRAIGHT_FLIGHT_MAXIMUM_TICKS);
+			}
 			flight_ticks += (real)SHOT_FLIGHT_SLACK_TICKS;
 		}
 	}
