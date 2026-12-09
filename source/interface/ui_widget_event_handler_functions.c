@@ -939,6 +939,8 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #endif
 #include "text/unicode.h"
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
+#include "halo_console_features.h" /* port: HALO_GUIDE */
+#include "halo_menu_screens.h" /* port: menu_screens_waiting */
 #include "mcc_ui.h"
 #include "mcc_maps.h" /* port: the Workshop item PLAY handed over */
 
@@ -2541,7 +2543,14 @@ static boolean main_menu_initialize(
 	player_spawn_count = 1;
 	/* port: as multiplayer_type_menu_initialize */
 	player_ui_reset_single_player_local_player_controllers();
-	player_ui_end_editing_profile();
+#ifdef HALO_GUIDE
+	/* port: not while the Chupathingy menus' SETTINGS drawn on the overlay
+	waits under a screen of widgets it opened over the main menu (CHANGE
+	NAME's, CHANGE COLOR's), whose B brings the main menu back: the profile
+	is still being edited (port/linux/game/menu_screens.c) */
+	if (!menu_screens_waiting())
+#endif
+		player_ui_end_editing_profile();
 	if (!ui_main_menu_music_active())
 		ui_start_main_menu_music();
 	return TRUE;
@@ -3847,6 +3856,39 @@ boolean ui_widget_event_handler_function_invoke(
 	error(2, "invalid event_handler_function");
 	return FALSE;
 }
+
+#ifdef HALO_GUIDE
+/* port: a function run by its name (the Xbox's, or the menus' own,
+menu_tags.c's port_function_names) for the first player's screen up, as a
+handler of it would run it: for the Chupathingy menus' screens drawn on the
+overlay (port/linux/game/menu_settings.c), whose rows run what their
+widgets ran. FALSE if there is no such function, no screen, or it failed */
+boolean ui_widget_port_run_function(
+	char const *name)
+{
+	extern char const *pc_menu_function_name(long function_index);
+	extern struct widget_instance *ui_widget_port_top_screen(void);
+	struct widget_instance *widget = ui_widget_port_top_screen();
+	boolean deleted = FALSE;
+	long index;
+
+	if (!widget || !name)
+		return FALSE;
+	while (widget->focused_child)
+		widget = widget->focused_child;
+	for (index = 0; index < NUMBEROF(event_handler_function_list.names); index++)
+	{
+		if (event_handler_function_list.names[index] && !strcmp(event_handler_function_list.names[index], name))
+			return ui_widget_event_handler_function_invoke(widget, NULL, (word)index, &deleted);
+	}
+	for (index = 0; pc_menu_function_name(index); index++)
+	{
+		if (!strcmp(pc_menu_function_name(index), name))
+			return ui_widget_event_handler_function_invoke(widget, NULL, (word)(PC_MENU_FUNCTION_BASE + index), &deleted);
+	}
+	return FALSE;
+}
+#endif
 
 /* port: a function's name, as the tags name it, by its index (NULL past the
 last), for the menus' files (port/linux/game/menu_tags.c) */

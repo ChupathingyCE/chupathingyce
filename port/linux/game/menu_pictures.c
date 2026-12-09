@@ -25,7 +25,13 @@ changed lets them all go.
 #include "../src/ui_overlay.h"
 #include "halo_menu_screens.h"
 
+#include <stdio.h>
+#include <string.h>
+
+void platform_log(char const *format, ...);
 int hud_hires_title_font_cyborg(void);
+boolean pc_menu_frame_placement(struct bitmap_data const *bitmap, short *x, short *y, short *width, short *height,
+	short *texel_y);
 
 enum
 {
@@ -115,21 +121,53 @@ boolean menu_picture_part(
 	unsigned int color)
 {
 	struct bitmap_data *bitmap = picture_bitmap(name, index);
-	void *texture;
-	int key;
+	void const *texture;
+	int key, kind, texture_width = 0, texture_height = 0;
 
 	if (!bitmap)
+	{
+		static char missing[8][128];
+		static short missing_count;
+		short known;
+
+		for (known = 0; known < missing_count && strcmp(missing[known], name); known++)
+			;
+		if (known == missing_count && missing_count < 8)
+		{
+			snprintf(missing[missing_count++], sizeof(missing[0]), "%s", name);
+			platform_log("menus: no bitmap %s (picture %d) for the overlay", name, index);
+		}
 		return FALSE;
+	}
 	key = picture_key(tag_loaded(BITMAP_GROUP_TAG, name), index, bitmap);
-	/* (known to the overlay: no texture needed) */
-	texture = ui_overlay_art_known(key) ? NULL : _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE);
-	if (!ui_overlay_art_known(key) && !texture)
-		return FALSE;
 	if (width <= 0.0f)
 		width = (float)bitmap->width * (u1 - u0);
 	if (height <= 0.0f)
 		height = (float)bitmap->height * (v1 - v0);
-	return ui_overlay_art_texture(key, texture, u0, v0, u1, v1, x, y, width, height, color) != 0;
+	kind = ui_overlay_art_known(key) ? ui_overlay_art_load(key, NULL, 0.0f, 0.0f) : 0;
+	if (!kind)
+	{
+		/* (the menus' own art has its texture; ui.map's from the cache) */
+		texture = bitmap->hardware_format ? xbox_pointer(bitmap->hardware_format) :
+			_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE);
+		kind = texture ? ui_overlay_art_load(key, texture, width / MAX(u1 - u0, 0.01f), height / MAX(v1 - v0, 0.01f)) : 0;
+		if (!kind)
+			return FALSE;
+	}
+	/* (a texture of ui.map's is a power of two, its picture the bitmap's
+	size at its top left) */
+	if (kind == 1 && ui_overlay_art_size(key, &texture_width, &texture_height) && texture_width > 0 &&
+		texture_height > 0)
+	{
+		float across = MIN(1.0f, (float)bitmap->width / (float)texture_width);
+		float down = MIN(1.0f, (float)bitmap->height / (float)texture_height);
+
+		u0 *= across;
+		u1 *= across;
+		v0 *= down;
+		v1 *= down;
+	}
+	return ui_overlay_art_part(key, NULL, 0, 0, u0, v0, u1, v1, x, y, width, height, color) != 0;
 }
 
 boolean menu_picture(
@@ -157,6 +195,42 @@ boolean menu_picture_size(
 	*width = bitmap->width;
 	*height = bitmap->height;
 	return TRUE;
+}
+
+boolean menu_picture_in_widget(
+	char const *name,
+	short index,
+	float x0,
+	float y0,
+	float x1,
+	float y1,
+	unsigned int color)
+{
+	struct bitmap_data *bitmap = picture_bitmap(name, index);
+	short frame_x, frame_y, frame_width, frame_height, texel_y;
+	float across, down;
+
+	if (!bitmap || bitmap->width <= 0 || bitmap->height <= 0)
+		return FALSE;
+	/* (a frame of ui.map's the menus scale: at their size, from where they
+	place it, cut at the widget's bottom and right) */
+	if (pc_menu_frame_placement(bitmap, &frame_x, &frame_y, &frame_width, &frame_height, &texel_y) &&
+		frame_width > 0 && frame_height > 0)
+	{
+		x0 += frame_x;
+		y0 += frame_y;
+		if (x1 <= x0 || y1 <= y0)
+			return FALSE;
+		across = MIN(1.0f, (x1 - x0) / frame_width);
+		down = MIN(1.0f, (y1 - y0) / frame_height);
+		return menu_picture_part(name, index, 0.0f, 0.0f, across, down, x0, y0, frame_width * across,
+			frame_height * down, color);
+	}
+	/* (any other: one to a texel, cut at the widget's bottom and right) */
+	across = MIN(1.0f, (x1 - x0) / bitmap->width);
+	down = MIN(1.0f, (y1 - y0) / bitmap->height);
+	return menu_picture_part(name, index, 0.0f, 0.0f, across, down, x0, y0, bitmap->width * across,
+		bitmap->height * down, color);
 }
 
 #endif

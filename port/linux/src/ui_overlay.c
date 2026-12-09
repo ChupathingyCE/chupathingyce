@@ -112,6 +112,7 @@ enum
 	MAXIMUM_ART = 256,
 	ART_PICTURE_ROWS = 512,
 	ART_GAP = 2,
+	ART_COLUMN = 8,
 	/* (the atlas's serials, apart from the callers' picture serials) */
 	ART_SERIAL_BASE = 0x40000000,
 };
@@ -173,8 +174,12 @@ static struct
 	struct
 	{
 		int key, x, y, width, height;
+		/* (the menus' own art, from its PNG: ui_overlay_art_load) */
+		int whole;
 	} art[MAXIMUM_ART];
-	int art_count, art_shelf_x, art_shelf_y, art_shelf_height;
+	int art_count;
+	/* (the atlas's skyline: how far down each ART_COLUMN columns are filled) */
+	unsigned short art_skyline[ART_SIZE / ART_COLUMN];
 	int art_serial, art_drawn, art_picture_serial, art_picture_width, art_picture_height;
 	/* the plasma's noise map (ui_overlay_plasma_source, else the overlay's
 	own noise: serial -1), the serial in its texture, and the second map's
@@ -956,6 +961,10 @@ void ui_overlay_picture(int serial, const unsigned char *pixels, int width, int 
 	quad->picture = 1;
 }
 
+#ifndef MIN
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#endif
+
 /* ---------- the art */
 
 static int art_index(int key)
@@ -978,7 +987,7 @@ int ui_overlay_art_known(int key)
 void ui_overlay_art_forget(void)
 {
 	overlay.art_count = 0;
-	overlay.art_shelf_x = overlay.art_shelf_y = overlay.art_shelf_height = 0;
+	memset(overlay.art_skyline, 0, sizeof(overlay.art_skyline));
 	overlay.art_picture_serial = 0;
 	overlay.art_serial++;
 }
@@ -1001,16 +1010,29 @@ static int art_add(int key, const unsigned char *pixels, int width, int height)
 		if (!overlay.art_texels)
 			return -1;
 	}
-	if (overlay.art_shelf_x + width + 2 * ART_GAP > ART_SIZE)
+	/* (the lowest place along the skyline the piece and its gap fit) */
 	{
-		overlay.art_shelf_x = 0;
-		overlay.art_shelf_y += overlay.art_shelf_height;
-		overlay.art_shelf_height = 0;
+		int columns = (width + 2 * ART_GAP + ART_COLUMN - 1) / ART_COLUMN, column, best = -1, best_top = 0;
+
+		for (column = 0; column + columns <= ART_SIZE / ART_COLUMN; column++)
+		{
+			int top = 0, at;
+
+			for (at = column; at < column + columns; at++)
+				top = overlay.art_skyline[at] > top ? overlay.art_skyline[at] : top;
+			if (best < 0 || top < best_top)
+			{
+				best = column;
+				best_top = top;
+			}
+		}
+		if (best < 0 || best_top + height + 2 * ART_GAP > ART_SIZE - ART_PICTURE_ROWS)
+			return -1;
+		for (column = best; column < best + columns; column++)
+			overlay.art_skyline[column] = (unsigned short)(best_top + height + 2 * ART_GAP);
+		x = best * ART_COLUMN + ART_GAP;
+		y = best_top + ART_GAP;
 	}
-	if (overlay.art_shelf_y + height + 2 * ART_GAP > ART_SIZE - ART_PICTURE_ROWS)
-		return -1;
-	x = overlay.art_shelf_x + ART_GAP;
-	y = overlay.art_shelf_y + ART_GAP;
 	for (row = -ART_GAP; row < height + ART_GAP; row++)
 	{
 		int from_row = row < 0 ? 0 : row >= height ? height - 1 : row;
@@ -1025,9 +1047,6 @@ static int art_add(int key, const unsigned char *pixels, int width, int height)
 			memcpy(to + (size_t)(width - 1 + column) * 4, from + (size_t)(width - 1) * 4, 4);
 		}
 	}
-	overlay.art_shelf_x += width + 2 * ART_GAP;
-	if (height + 2 * ART_GAP > overlay.art_shelf_height)
-		overlay.art_shelf_height = height + 2 * ART_GAP;
 	index = overlay.art_count++;
 	overlay.art[index].key = key;
 	overlay.art[index].x = x;
@@ -1097,33 +1116,75 @@ int ui_overlay_art_size(int key, int *width, int *height)
 	return 1;
 }
 
-int ui_overlay_art_texture(int key, const void *texture, float u0, float v0, float u1, float v1, float x, float y,
-	float draw_width, float draw_height, unsigned int color)
+int ui_overlay_art_load(int key, const void *texture, float draw_width, float draw_height)
 {
 	unsigned char *pixels = NULL;
 	unsigned long width = 0, height = 0;
-	int drawn;
+	int index, whole = 0;
 
 	if (!key)
 		return 0;
-	if (art_index(key) >= 0 || !texture)
-		return ui_overlay_art_part(key, NULL, 0, 0, u0, v0, u1, v1, x, y, draw_width, draw_height, color);
+	index = art_index(key);
+	if (index >= 0)
+		return overlay.art[index].whole ? 2 : 1;
+	if (!texture)
+		return 0;
 #ifndef HALO_CONSOLE_NO_GUIDE
-	/* (the menus' own art: its PNG, at its own size; else the game's
-	texture, decoded) */
+	/* (the menus' own art: its PNG, the whole picture at its own size; else
+	the game's texture, decoded) */
 	{
 		unsigned long data = ((const unsigned long *)texture)[1];
 
-		pixels = menu_art_registered(data) ? menu_art_pixels(data, &width, &height) :
+		whole = menu_art_registered(data);
+		pixels = whole ? menu_art_pixels(data, &width, &height) :
 			xgpu_texture_rgba((const DWORD *)texture, &width, &height);
 	}
 #endif
 	if (!pixels)
 		return 0;
-	drawn = ui_overlay_art_part(key, pixels, (int)width, (int)height, u0, v0, u1, v1, x, y, draw_width, draw_height,
-		color);
+	/* (a picture with more pixels than the window shows of it, the menus'
+	larger redraws: halved while it keeps as many as the window has where it
+	is drawn, and to a quarter of the atlas at most, so that a screen's
+	pictures all fit; a window made larger draws them again,
+	ui_overlay_present) */
+	while (width > ART_SIZE / 2 || height > ART_SIZE / 2 ||
+		(draw_width > 0.0f && draw_height > 0.0f && overlay.last_scale > 0.0f &&
+			width / 2 >= (unsigned long)(draw_width * overlay.last_scale) &&
+			height / 2 >= (unsigned long)(draw_height * overlay.last_scale)))
+	{
+		unsigned long half_width = (width + 1) / 2, half_height = (height + 1) / 2, row, column;
+
+		for (row = 0; row < half_height; row++)
+		for (column = 0; column < half_width; column++)
+		{
+			unsigned long sum[4] = { 0, 0, 0, 0 }, count = 0, dy, dx, channel;
+
+			for (dy = 0; dy < 2; dy++)
+			for (dx = 0; dx < 2; dx++)
+			{
+				unsigned long y = MIN(row * 2 + dy, height - 1), x = MIN(column * 2 + dx, width - 1);
+
+				for (channel = 0; channel < 4; channel++)
+					sum[channel] += pixels[(y * width + x) * 4 + channel];
+				count++;
+			}
+			for (channel = 0; channel < 4; channel++)
+				pixels[(row * half_width + column) * 4 + channel] = (unsigned char)(sum[channel] / count);
+		}
+		width = half_width;
+		height = half_height;
+	}
+	index = art_add(key, pixels, (int)width, (int)height);
+	if (index < 0)
+	{
+		ui_overlay_art_forget();
+		index = art_add(key, pixels, (int)width, (int)height);
+	}
 	free(pixels);
-	return drawn;
+	if (index < 0)
+		return 0;
+	overlay.art[index].whole = whole;
+	return whole ? 2 : 1;
 }
 
 /* the picture the frame draws with: ui_overlay_picture's as it was given,
@@ -2413,8 +2474,11 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	scale = (float)height / LAYOUT_HEIGHT;
 	if (scale != overlay.last_scale)
 	{
-		/* (other sizes: the glyphs packed again) */
+		/* (other sizes: the glyphs packed again, and the art made again at
+		the window's size) */
 		forget_glyphs();
+		if (scale > overlay.last_scale && overlay.art_count)
+			ui_overlay_art_forget();
 		overlay.last_scale = scale;
 	}
 	pictures_resolve(&picture_pixels, &picture_width, &picture_height, &picture_serial);

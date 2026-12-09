@@ -18,7 +18,7 @@ Delta Privacy's are Delta Profile's (profile_screen.c). A row that opens a
 nested page (VIEW, ADVANCED, UPDATES, FRIENDS) opens it in the same screen.
 
 The other screens drawn this way have files of their own (menu_quit.c:
-QUIT) and are listed in menu_screen_classes: this file opens them in place
+QUIT; menu_settings.c: SETTINGS and its saving question) and are listed in menu_screen_classes: this file opens them in place
 of their widgets, and hands them the input and the drawing while they are
 up. Their pictures are the menus' own, drawn by menu_pictures.c.
 
@@ -350,16 +350,32 @@ static struct
 	short pointer_x, pointer_y;
 	/* the screen up when it is one of the table's (NULL: a settings page) */
 	struct menu_screen_class const *class;
+	/* a screen of the table that opened the settings page up, which comes
+	back when the page closes */
+	struct menu_screen_class const *return_class;
+	/* a screen of the table waiting under a screen of widgets it opened
+	(menu_screens_open_widget): it comes back when the screen of widgets
+	under them both (under_tag) is up again */
+	struct menu_screen_class const *suspended;
+	long under_tag;
 } menu_screens;
 
 /* ---------- the screens of the other files */
 
 extern struct menu_screen_class const menu_quit_screen;
+extern struct menu_screen_class const menu_settings_screen;
+extern struct menu_screen_class const menu_saving_screen;
 
 static struct menu_screen_class const *const menu_screen_classes[] =
 {
 	&menu_quit_screen,
+	&menu_settings_screen,
+	&menu_saving_screen,
 };
+
+long ui_widget_port_active_screen_tag(void);
+boolean ui_widget_port_screen_shown_or_behind(long tag);
+boolean ui_widget_port_open_screen(char const *name);
 
 static struct screen const *screen_now(
 	void)
@@ -737,6 +753,8 @@ static void open_screen(
 {
 	memset(menu_screens.row, 0, sizeof(menu_screens.row));
 	memset(menu_screens.first, 0, sizeof(menu_screens.first));
+	/* (opened from a screen of the table, SETTINGS: back to it after) */
+	menu_screens.return_class = menu_screens.active ? menu_screens.class : NULL;
 	menu_screens.active = TRUE;
 	menu_screens.class = NULL;
 	menu_screens.screen = screen;
@@ -752,8 +770,17 @@ static void open_screen(
 static void close_screen(
 	void)
 {
+	if (!menu_screens.class && menu_screens.return_class)
+	{
+		menu_screens.class = menu_screens.return_class;
+		menu_screens.return_class = NULL;
+		menu_screens.opened_time = system_milliseconds();
+		event_manager_flush();
+		return;
+	}
 	menu_screens.active = FALSE;
 	menu_screens.class = NULL;
+	menu_screens.return_class = NULL;
 }
 
 static void open_class(
@@ -1306,10 +1333,38 @@ void menu_screens_close(
 	close_screen();
 }
 
+boolean menu_screens_open_widget(
+	char const *name)
+{
+	struct menu_screen_class const *class = menu_screens.class;
+	long under = ui_widget_port_active_screen_tag();
+
+	if (!menu_screens.active || !class)
+		return FALSE;
+	/* (the screen of widgets takes the input and is drawn while it is up) */
+	menu_screens.active = FALSE;
+	menu_screens.class = NULL;
+	if (!ui_widget_port_open_screen(name))
+	{
+		menu_screens.active = TRUE;
+		menu_screens.class = class;
+		return FALSE;
+	}
+	menu_screens.suspended = class;
+	menu_screens.under_tag = under;
+	return TRUE;
+}
+
 unsigned long menu_screens_open_time(
 	void)
 {
 	return system_milliseconds() - menu_screens.opened_time;
+}
+
+boolean menu_screens_waiting(
+	void)
+{
+	return menu_screens.suspended != NULL;
 }
 
 boolean menu_screens_over_menus(
@@ -1333,6 +1388,25 @@ void menu_screens_update(
 	char const *open = config_string("debug.menu_open");
 	short screen;
 
+	/* (a screen of the table back once the screen of widgets it opened is
+	gone and the one under both is up; gone with it, if that one is too) */
+	if (menu_screens.suspended && !menu_screens.active)
+	{
+		long up = ui_widget_port_active_screen_tag();
+
+		if (up == menu_screens.under_tag)
+		{
+			menu_screens.active = TRUE;
+			menu_screens.class = menu_screens.suspended;
+			menu_screens.suspended = NULL;
+			menu_screens.opened_time = system_milliseconds();
+			event_manager_flush();
+			if (menu_screens.class->resume)
+				menu_screens.class->resume();
+		}
+		else if (!ui_widget_port_screen_shown_or_behind(menu_screens.under_tag))
+			menu_screens.suspended = NULL;
+	}
 	if (menu_screens.debug_opened || !menu_open)
 		return;
 	for (screen = 0; screen < (short)NUMBEROF(menu_screen_classes); screen++)

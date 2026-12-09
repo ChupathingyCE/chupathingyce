@@ -2899,6 +2899,79 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 	text_set_length(about, wide, CHUPATHINGY_ABOUT_LENGTH);
 }
 
+/* ---------- the Chupathingy menus' SETTINGS on the overlay (menu_settings.c)
+
+What the widgets above give SETTINGS' picture and its rows, for the screen
+drawn on the overlay: ABOUT's words (its lines broken with "\n", the
+version's line whole: the overlay breaks a line too wide), the picture's
+frame for CONTROLS' row (the edited profile's button settings), and SAVE
+CHANGES. */
+void pc_menu_settings_about_text(char *text, int size)
+{
+	extern char const *build_identity_watermark(void);
+#ifdef HALO_GAME_BROWSER
+	extern char const *build_identity_user_agent(void);
+#endif
+	char version[64], platform[64];
+	char const *watermark, *agent, *open, *close, *notice;
+
+	watermark = build_identity_watermark();
+	notice = strstr(watermark, " - ");
+	snprintf(version, sizeof(version), "%.*s", notice ? (int)(notice - watermark) : (int)strlen(watermark), watermark);
+#ifdef HALO_GAME_BROWSER
+	agent = build_identity_user_agent();
+#else
+	agent = "";
+#endif
+	open = strchr(agent, '(');
+	close = open ? strchr(open, ')') : NULL;
+	if (open && close)
+		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+	else
+		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
+	snprintf(text, (size_t)size,
+		"Chupathingy %s\n"
+		"%s\n"
+		"\n"
+		"By Milenko and contributors.\n"
+		"\n"
+		"A fan-made port of the Halo: Combat\n"
+		"Evolved decompilation. Not affiliated\n"
+		"with Microsoft or Bungie.\n"
+		"\n"
+		"Free software under the GPL-3.0.\n"
+		"stats.chupathingy.org\n"
+		"github.com/ChupathingyCE/chupathingyce",
+		version, platform);
+}
+
+short pc_menu_settings_gamepad_frame(void)
+{
+	struct player_profile *profile = player_ui_get_edit_player_profile();
+
+	if (profile && profile->controller_settings.button_preset >= _button_preset_bumper_jumper)
+		return PROFILE_GAMEPAD_FRAME;
+	return (short)(CHUPATHINGY_FIRST_LAYOUT_FRAME + (profile ? profile->controller_settings.button_preset :
+		_button_preset_standard));
+}
+
+/* SAVE CHANGES (as "player profile save changes"): 1 saved (the saving
+screen follows), 0 nothing changed (editing ended), -1 it couldn't be saved
+(the error sound played, editing goes on) */
+short pc_menu_settings_save(void)
+{
+	if (player_ui_edit_profile_is_dirty())
+	{
+		if (profile_save_edited())
+			return 1;
+		platform_log("menus: could not save the profile's changes");
+		campaign_fail();
+		return -1;
+	}
+	player_ui_end_editing_profile();
+	return 0;
+}
+
 /* "chupathingy settings picture" (the picture's own) */
 static void chupathingy_settings_picture(struct widget_instance *picture)
 {
