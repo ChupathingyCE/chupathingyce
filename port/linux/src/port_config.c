@@ -272,6 +272,16 @@ dedicated server keeps waiting for a second player: it never needs this. */
 #define DEFAULT_START_ALONE "true"
 #endif
 
+/* What draws the Chupathingy menus' Video, Audio and Network Setup and
+Delta Privacy: the overlay where the build has it (the Guide's builds,
+menu_screens.c), the pages of widgets elsewhere (the consoles, which show
+the Xbox menus, and the dedicated server) */
+#ifdef HALO_GUIDE
+#define DEFAULT_MENUS_ENGINE "\"overlay\""
+#else
+#define DEFAULT_MENUS_ENGINE "\"widgets\""
+#endif
+
 /* The particles, and the dynamic lights that light the level: the consoles
 keep fewer (the Switch's particles, HALO_CONSOLE_PARTICLE_TICKS and
 HALO_CONSOLE_LIGHT_LIMITS); the desktop has the Xbox's look, unlimited */
@@ -660,10 +670,10 @@ static const struct config_setting config_settings[] =
 		"Which menus to use: \"chupathingy\" or \"xbox\".\n"
 		"Put your own menus in a menus folder next to config.toml.\n"
 		"Restart Chupathingy after a change." },
-	{ "display.menus_engine", _config_string, "\"widgets\"", "HALO_MENUS_ENGINE", _environment_value, _platform_all,
+	{ "display.menus_engine", _config_string, DEFAULT_MENUS_ENGINE, "HALO_MENUS_ENGINE", _environment_value, _platform_all,
 		"What draws the Chupathingy menus' Video, Audio and Network Setup and\n"
-		"Delta Privacy: \"widgets\" (Halo's menu engine) or \"overlay\" (the\n"
-		"Delta Guide's, drawn at the window's resolution). Being tested. A\n"
+		"Delta Privacy: \"overlay\" (the Delta Guide's, drawn at the window's\n"
+		"resolution) or \"widgets\" (Halo's menu engine, the older pages). A\n"
 		"change shows the next time one of them opens." },
 	{ "display.duct_tape_logo", _config_boolean, "false", "HALO_DUCT_TAPE_LOGO", _environment_value, _platform_all,
 		"Tape over the main menu's logo, in the Chupathingy menus. A certain\n"
@@ -3378,9 +3388,11 @@ level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
 it is asked; 12, the Performance preset on the Steam Link (display.preset,
 v0.9.3); 13, smooth motion at a frame rate an older file has beside
-display.interpolation false (config_frame_rate_pending, v0.9.3). A file
-answered for an earlier generation is asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 13
+display.interpolation false (config_frame_rate_pending, v0.9.3); 14, the
+Chupathingy menus' settings pages on the overlay (display.menus_engine,
+v0.9.3). A file answered for an earlier generation is asked about the later
+ones only */
+#define CONFIG_DEFAULTS_GENERATION 14
 /* (generation 13's question: config_frame_rate_pending) */
 #define CONFIG_FRAME_RATE_GENERATION 13
 #define CONFIG_VERSION_LINE "config_version = 2\n"
@@ -4179,6 +4191,12 @@ static const struct
 	Performance preset (a file that names a preset, or had display.look
 	"xbox" or tuning.preset "potato", keeps it) */
 	{ "display.preset", "\"chupathingy\"", 0, "The Performance preset", 12 },
+#endif
+#ifdef HALO_GUIDE
+	/* the pages of widgets, the default until 0.9.3 drew Video, Audio and
+	Network Setup and Delta Privacy on the overlay (a file that names
+	"widgets" keeps them) */
+	{ "display.menus_engine", "\"widgets\"", 0, "The new Video, Audio and Network pages", 14 },
 #endif
 };
 
@@ -5356,7 +5374,7 @@ static const struct
 	/* ("gearbox" and the older "pc", Gearbox's retired menus, are read as
 	"xbox", and the player told once: config_menus_retired_pending) */
 	{ "display.menus", { "xbox", "gearbox", "pc", "chupathingy", NULL }, NULL },
-	{ "display.menus_engine", { "widgets", "overlay", NULL }, "\"widgets\"" },
+	{ "display.menus_engine", { "widgets", "overlay", NULL }, DEFAULT_MENUS_ENGINE },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
 	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
