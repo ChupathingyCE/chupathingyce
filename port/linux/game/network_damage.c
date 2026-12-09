@@ -96,15 +96,8 @@ int config_boolean(char const *name);
 
 enum
 {
-	/* (a console's own, for the games of its player count:
-	halo_console_features.h) */
-#ifdef HALO_CONSOLE_DAMAGE_EVENTS_PER_TICK
-	MAXIMUM_DAMAGE_EVENTS_PER_TICK = HALO_CONSOLE_DAMAGE_EVENTS_PER_TICK,
-	MAXIMUM_HIT_REPORTS_PER_TICK = HALO_CONSOLE_DAMAGE_EVENTS_PER_TICK,
-#else
 	MAXIMUM_DAMAGE_EVENTS_PER_TICK = 256,
 	MAXIMUM_HIT_REPORTS_PER_TICK = 256,
-#endif
 	MAXIMUM_ENTRIES_PER_MESSAGE = 64,
 	/* the weapons a player has carried lately, whose damage the host takes
 	from them (a grenade lands, a rocket arrives, after its thrower has

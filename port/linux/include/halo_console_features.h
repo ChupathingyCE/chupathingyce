@@ -556,16 +556,13 @@ HALO_CONSOLE_COOP_HEAP
 	level uses, and the AI sync's actors (network_actors.c), grown to as
 	many as it drives at once. A co-op game that finds no room plays on
 	without what didn't fit, logged
-HALO_CONSOLE_DAMAGE_EVENTS_PER_TICK
-	the most damage events and hit reports the netcode holds in a tick
-	(network_damage.c; 256 each without it, for the desktop's 128 players),
-	64 of them kept for kills as ever: the original Xbox's 160, for the
-	games of 32 players it joins (about 23 KB less held). Past it a tick's
-	further damage effects are not sent, as they never were past 256
 HALO_CONSOLE_TRANSIENT_TABLES
-	working tables a console takes from the heap only while they are used
-	instead of holding them for good: the map families' list of the files
-	found as a folder is listed (map_families.c, 16 KB)
+	working tables a console keeps only while they are used instead of
+	holding them for good: the map families' list of the files found as a
+	folder is listed, from the heap (map_families.c, 16 KB), and the
+	distributed netcode's buffers for a message widened or narrowed to the
+	game's wire, on the stack of the call that uses them
+	(network_distributed.c, 12 KB)
 HALO_CONSOLE_NO_COOP_ENEMIES
 	no extra enemies for co-op's players on a host of this console
 	(coop_enemies.h's answers, without coop_enemies.c): the level's own, as
@@ -703,7 +700,6 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_POINT_LEAF_CELLS 256
-#define HALO_CONSOLE_DAMAGE_EVENTS_PER_TICK 160
 #define HALO_CONSOLE_TRANSIENT_TABLES 1
 #define HALO_CONSOLE_NO_CE_GEARBOX_MAPS 1
 #define HALO_CONSOLE_RENDER_CACHES 1

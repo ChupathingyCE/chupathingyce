@@ -1402,6 +1402,14 @@ static void distributed_wire_write(
 	}
 }
 
+/* (the buffers a message is widened or narrowed in: held for good, or on a
+console with HALO_CONSOLE_TRANSIENT_TABLES on the call's stack, 4 KB each) */
+#ifdef HALO_CONSOLE_TRANSIENT_TABLES
+#define DISTRIBUTED_WIRE_STORAGE
+#else
+#define DISTRIBUTED_WIRE_STORAGE static
+#endif
+
 /* a message (or a batch, in wire order but its message header) to the
 transport as the game's wire has it: with the header's further bytes (the
 epoch first) when the layout has them, else as it is. A reliable message
@@ -1412,7 +1420,7 @@ static void distributed_wire_send(
 	void *message,
 	word size)
 {
-	static byte wide[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT];
+	DISTRIBUTED_WIRE_STORAGE byte wide[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT];
 	struct network_rules_layout const *layout = distributed_wire_layout();
 	byte *bytes = (byte *)message;
 	int wide_size;
@@ -1426,7 +1434,7 @@ static void distributed_wire_send(
 	{
 		/* (in two on its entries' boundaries: a kind whose entries are all
 		one size, by the size its reader takes; any other is dropped) */
-		static byte half[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE];
+		DISTRIBUTED_WIRE_STORAGE byte half[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE];
 		boolean uniform = FALSE;
 		word entry_size = distributed_kind_entry_size(bytes[2], &uniform);
 		int split = network_rules_reliable_split(size, bytes[3], uniform ? entry_size : 0, layout->header_extra,
@@ -6665,7 +6673,7 @@ void network_distributed_handle_message(
 {
 	/* (a message of the game's wire made this build's: one with the header's
 	further bytes without them, its epoch checked) */
-	static word narrow[(sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT + 1) /
+	DISTRIBUTED_WIRE_STORAGE word narrow[(sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT + 1) /
 		sizeof(word)];
 	struct network_rules_layout const *layout;
 	boolean has_epoch;
