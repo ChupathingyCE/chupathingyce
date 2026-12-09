@@ -2091,6 +2091,12 @@ def test_rows_hdr(program, directory, kind):
 	_, output = case.run("rows", "change", "display.hdr", "1")
 	check(row_values(output)["display.hdr"][0] == "OFF" and
 		sorted(hdr_lines(case.text())) == ["hdr = false", "hdr_output = true"], f"rows/hdr/step: {output}")
+	# (the new Video Setup's accept: OFF picked writes what the step writes,
+	# display.hdr_output kept; OFF from DEFAULTS is the reset, both back)
+	for defaulted, want in (("0", ["hdr = false", "hdr_output = true"]), ("1", [])):
+		page = case_with(f"page_{defaulted}", {"display.hdr": "true", "display.hdr_output": "true"})
+		_, output = page.run("rows", "page", f"display.hdr:0:{defaulted}")
+		check(sorted(hdr_lines(page.text())) == want, f"rows/hdr/page {defaulted}: {hdr_lines(page.text())} {output}")
 	_, output = case.run("rows", "change", "display.hdr", "-1", "reset", "display.hdr")
 	check(row_values(output)["display.hdr"][0] == "OFF" and not hdr_lines(case.text()),
 		f"rows/hdr/reset: {output} {hdr_lines(case.text())}")

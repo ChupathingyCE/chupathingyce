@@ -132,7 +132,7 @@ then the rest (2), so that a setting a preset sets keeps the value picked
 with it */
 int settings_row_write_order(const struct settings_row *row);
 /* a page's value accepted: the default set back to following it where it
-came from DEFAULTS (defaulted), or for a row not a preset's; else
+came from DEFAULTS (defaulted), or for a row not a preset's or HDR's; else
 settings_row_choose. 1 written, 2 reset, 0 not written */
 int settings_row_accept(const struct settings_row *row, int index, int defaulted);
 /* settings_row_for_key, with RESOLUTION and WINDOW SIZE whatever the
