@@ -38,6 +38,13 @@ struct AVBufferRef *clips_vaapi_device(void);
 const char *clips_vaapi_device_name(void);
 int clips_vaapi_result(void);
 
+/* which encoder clips use on Linux, in this order: "h264_vaapi" on device
+(clips_vaapi_find's, result its why), else FFmpeg's software "mpeg4" where
+this FFmpeg has it, else NULL (clips not on this system); line is the log's
+("clips: H.264 (VAAPI, <name>), ...", "clips: MPEG-4 (software; no VAAPI
+H.264 encoder)", ...) */
+const char *clips_vaapi_pick(struct AVBufferRef *device, int result, const char *name, char *line, int line_size);
+
 /* an h264_vaapi encoder's context before avcodec_open2, its size set: its
 frames on device, made from NV12 (0 if they could not be) */
 int clips_vaapi_prepare(struct AVCodecContext *context, struct AVBufferRef *device);

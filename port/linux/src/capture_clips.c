@@ -19,9 +19,10 @@ FFmpeg can drive it (the hardware's through VideoToolbox on macOS, at up to
 up to 1280x720 and 30; the GPU's through VAAPI on Linux, at up to 1920x1080
 and 60, capture_clips_vaapi.c), else FFmpeg's own MPEG-4 Part 2 at up to
 1280x720 and 30, which browsers and Discord don't play; the sound as AAC.
-On Linux there is no MPEG-4 Part 2: without a VAAPI encoder (no libva, or a
-driver without one, as NVIDIA's) clips are not on this system, and say so
-(capture_clips_unavailable, the CLIPS row).
+On Linux without a VAAPI encoder (no libva, or a driver without one, as
+NVIDIA's) clips are MPEG-4 Part 2 as before (clips_vaapi_pick); only with
+neither are they not on this system, and say so (capture_clips_unavailable,
+the CLIPS row).
 What it encodes goes to a list of packets, cut a picture group at a time
 from the front so that the oldest kept starts on a key frame. Saving copies
 the list and writes the file on a thread of its own, so the encoder never
@@ -101,7 +102,7 @@ static pthread_cond_t clips_wake = PTHREAD_COND_INITIALIZER;
 static struct
 {
 	/* 0 not looked at yet, 1 off, 2 on, 3 failed to start, 4 starting,
-	5 not on this system (no encoder that browsers play) */
+	5 not on this system (no encoder at all) */
 	volatile int state;
 
 	/* the renderer's side */
@@ -247,24 +248,28 @@ static int encoders_open(void)
 			platform_log("clips: H.264 (Media Foundation), up to 1280x720 at 30 a second");
 		}
 #elif defined(HALO_CLIPS_VAAPI)
-		if (clips_vaapi_device())
-			clips.video = video_open("h264_vaapi", 1920, 1080, 60, AV_PIX_FMT_NV12, 12000000);
-		if (clips.video)
 		{
-			clips.h264 = "h264_vaapi";
-			clips.max_width = 1920;
-			clips.max_height = 1080;
-			clips.fps = 60;
-			platform_log("clips: H.264 (VAAPI, %s), up to 1920x1080 at 60 a second", clips_vaapi_device_name());
-		}
-		else
-		{
-			/* (no MPEG-4 Part 2 here, which nothing shares: not on this
-			system) */
-			platform_log(clips_vaapi_result() == _clips_vaapi_no_libva ? "clips: no libva: not on this system" :
-				clips_vaapi_device() ? "clips: the VAAPI H.264 encoder did not open: not on this system" :
-				"clips: no VAAPI H.264 encoder: not on this system");
-			return -1;
+			/* (VAAPI's H.264, else MPEG-4 Part 2 below, else nothing) */
+			char line[160];
+			const char *picked = clips_vaapi_pick(clips_vaapi_device(), clips_vaapi_result(), clips_vaapi_device_name(),
+				line, sizeof(line));
+
+			if (!picked)
+			{
+				platform_log("%s", line);
+				return -1;
+			}
+			if (!strcmp(picked, "h264_vaapi"))
+				clips.video = video_open("h264_vaapi", 1920, 1080, 60, AV_PIX_FMT_NV12, 12000000);
+			if (clips.video)
+			{
+				clips.h264 = "h264_vaapi";
+				clips.max_width = 1920;
+				clips.max_height = 1080;
+				clips.fps = 60;
+			}
+			platform_log("%s", clips.video || strcmp(picked, "h264_vaapi") ? line :
+				"clips: MPEG-4 (software; the VAAPI H.264 encoder did not open)");
 		}
 #endif
 	}
@@ -887,8 +892,11 @@ static int clips_on(void)
 int capture_clips_unavailable(void)
 {
 #ifdef HALO_CLIPS_VAAPI
-	/* (debug.clips_software: MPEG-4 Part 2 anyway, for tests) */
-	return !config_boolean("debug.clips_software") && !clips_vaapi_device();
+	/* (FFmpeg's MPEG-4 Part 2, every build's: looked at first, so that the
+	GPU's drivers are opened only where it is missing) */
+	if (avcodec_find_encoder_by_name("mpeg4"))
+		return 0;
+	return config_boolean("debug.clips_software") || !clips_vaapi_device();
 #else
 	return 0;
 #endif

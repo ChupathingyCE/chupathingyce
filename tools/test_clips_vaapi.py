@@ -2,9 +2,10 @@
 FFmpeg's h264_vaapi, libva loaded at run time by port/linux/src/va_loader)
 against a stand-in for libva (tools/tests/clips_vaapi_mock.c), over the
 FFmpeg a Linux build made (python3 configure.py, then ninja linux or
-linux64): without libva and without an encoder clips are not on this
-system; with one, through either of its entry points, the encoder opens,
-encodes the pictures sent and the clip is written."""
+linux64): without libva and without an encoder, clips fall back to FFmpeg's
+software MPEG-4 Part 2 as before VAAPI; with one, through either of its
+entry points, H.264 is picked, the encoder opens, encodes the pictures sent
+and the clip is written."""
 
 import os
 import shlex
@@ -79,12 +80,17 @@ def run(programs, *arguments, libva=True, **environment):
 def test_no_libva(programs):
     code, output = run(programs, "find", "/dev/null", libva=False)
     assert code == 0 and f"result={NO_LIBVA} " in output, output
+    # (the software encoder, as before VAAPI)
+    code, output = run(programs, "pick", "/dev/null", libva=False)
+    assert code == 0 and "picked=mpeg4\nline=clips: MPEG-4 (software; no libva)" in output, output
 
 
 def test_no_encoder(programs):
     # (a driver that only decodes, nouveau's)
     code, output = run(programs, "find", "/dev/null")
     assert code == 0 and f"result={NO_ENCODER} " in output, output
+    code, output = run(programs, "pick", "/dev/null")
+    assert code == 0 and "picked=mpeg4\nline=clips: MPEG-4 (software; no VAAPI H.264 encoder)" in output, output
 
 
 def test_no_display(programs):
@@ -101,6 +107,8 @@ def test_no_device(programs, tmp_path):
 def test_found(programs, entrypoint):
     code, output = run(programs, "find", "/dev/null", MOCK_VA_ENCODER=entrypoint)
     assert code == 0 and f"result={FOUND} name=/dev/null" in output, output
+    code, output = run(programs, "pick", "/dev/null", MOCK_VA_ENCODER=entrypoint)
+    assert code == 0 and "picked=h264_vaapi\nline=clips: H.264 (VAAPI, /dev/null)" in output, output
 
 
 @pytest.mark.parametrize("entrypoint", ["1", "lp"])

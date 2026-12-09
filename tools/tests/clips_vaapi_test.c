@@ -9,6 +9,9 @@ unset or missing, no libva), for tools/test_clips_vaapi.py.
 	clips_vaapi_test find <device>
 		clips_vaapi_find on that one device: "result=<0 found, 1 no libva,
 		2 no encoder> name=<its path when found>"
+	clips_vaapi_test pick <device>
+		as find, then clips_vaapi_pick: "picked=<h264_vaapi|mpeg4|none>"
+		and "line=<the log's line>"
 	clips_vaapi_test encode <device> <pictures> <file.mp4>
 		as capture_clips.c's encoder: h264_vaapi opened at 1280x720 and 60
 		a second on the device, that many NV12 pictures sent, the packets
@@ -45,6 +48,19 @@ static int find(const char *device)
 	AVBufferRef *found = clips_vaapi_find(paths, name, sizeof(name), &result);
 
 	printf("result=%d name=%s\n", result, name);
+	av_buffer_unref(&found);
+	return 0;
+}
+
+static int pick(const char *device)
+{
+	const char *paths[] = { device, NULL };
+	char name[64], line[160];
+	int result;
+	AVBufferRef *found = clips_vaapi_find(paths, name, sizeof(name), &result);
+	const char *picked = clips_vaapi_pick(found, result, name, line, sizeof(line));
+
+	printf("picked=%s\nline=%s\n", picked ? picked : "none", line);
 	av_buffer_unref(&found);
 	return 0;
 }
@@ -172,6 +188,8 @@ int main(int argc, char **argv)
 {
 	if (argc == 3 && !strcmp(argv[1], "find"))
 		return find(argv[2]);
+	if (argc == 3 && !strcmp(argv[1], "pick"))
+		return pick(argv[2]);
 	if (argc == 5 && !strcmp(argv[1], "encode"))
 		return encode(argv[2], atoi(argv[3]), argv[4]);
 	fprintf(stderr, "usage: clips_vaapi_test find <device> | encode <device> <pictures> <file.mp4>\n");

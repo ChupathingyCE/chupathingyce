@@ -9,8 +9,9 @@ it is needed (va_loader/va_loader.c), so the game starts without it.
 The clips' device is the first render node, /dev/dri/renderD128 on, whose
 driver lists an H.264 encoder (on a laptop with an NVIDIA card and an Intel
 one, the Intel's), looked for once. Without libva, or without such a
-driver (NVIDIA's own and nouveau have none), clips are not on this system
-and say so (capture_clips.c).
+driver (NVIDIA's own and nouveau have none), clips are FFmpeg's software
+MPEG-4 Part 2, as before VAAPI; only without that too are they not on this
+system (clips_vaapi_pick, capture_clips.c).
 
 Each picture, converted to NV12 by capture_clips.c, is copied to a frame on
 the GPU (av_hwframe_transfer_data: libva maps the surface) and encoded
@@ -133,6 +134,23 @@ int clips_vaapi_result(void)
 {
 	pthread_once(&clips_vaapi_once, find_once);
 	return clips_vaapi_why;
+}
+
+const char *clips_vaapi_pick(AVBufferRef *device, int result, const char *name, char *line, int line_size)
+{
+	if (device && result == _clips_vaapi_found && avcodec_find_encoder_by_name("h264_vaapi"))
+	{
+		snprintf(line, (size_t)line_size, "clips: H.264 (VAAPI, %s), up to 1920x1080 at 60 a second", name);
+		return "h264_vaapi";
+	}
+	if (avcodec_find_encoder_by_name("mpeg4"))
+	{
+		snprintf(line, (size_t)line_size, "clips: MPEG-4 (software; %s)",
+			result == _clips_vaapi_no_libva ? "no libva" : "no VAAPI H.264 encoder");
+		return "mpeg4";
+	}
+	snprintf(line, (size_t)line_size, "clips: no VAAPI H.264 encoder and no software one: not on this system");
+	return NULL;
 }
 
 int clips_vaapi_prepare(AVCodecContext *context, AVBufferRef *device)
