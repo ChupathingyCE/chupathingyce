@@ -1944,7 +1944,10 @@ static void hud_draw_bitmap_internal(
 	parameters.map_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = 1.0f;
 	parameters.meter_parameters = meter_parameters;
-	parameters.point_sampled = meter_parameters && hud_point_sampled(xy_scale);
+	/* port: and an MCC map's own meter sheet, drawn larger than its texels
+	(mcc_hud_meter_point_sampled) */
+	parameters.point_sampled = meter_parameters &&
+		(hud_point_sampled(xy_scale) || mcc_hud_meter_point_sampled(bitmap));
 	parameters.framebuffer_blend_function =
 		_shader_framebuffer_blend_function_alpha_multiply_add;
 	parameters.map[0] = (struct bitmap_data *)bitmap;
