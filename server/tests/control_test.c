@@ -2453,6 +2453,53 @@ static void test_link_match(int rounds)
 	}
 }
 
+/* matchmaking: who gets how long for a ticket or a proof, and who is a
+no-show */
+static void test_match_admission(void)
+{
+	/* (a server as big as the match, 8 on 8: a joiner's own place is in the
+	game before its ticket comes, and is never counted against it) */
+	CHECK(!control_link_match_crowded(8, 1, 1, 8));
+	CHECK(!control_link_match_crowded(8, 8, 1, 1));
+	CHECK(!control_link_match_crowded(16, 16, 8, 8));
+	CHECK(!control_link_match_crowded(16, 9, 2, 1));
+	/* (full, and more ticketless players than open reserved places: some
+	are not the match's) */
+	CHECK(control_link_match_crowded(8, 8, 2, 1));
+	CHECK(control_link_match_crowded(8, 8, 1, 0));
+	/* (7 admitted on 8, a ticketless intruder in the last place: the 8th
+	player is shut out, so the intruder gets the short wait) */
+	CHECK(control_link_match_full(8, 8, 1));
+	CHECK(!control_link_match_full(8, 7, 1));
+	CHECK(!control_link_match_full(8, 8, 0));
+	CHECK(control_link_match_ticket_wait(0, 0, 0) == CONTROL_LINK_MATCH_TICKET_WAIT);
+	CHECK(control_link_match_ticket_wait(1, 0, 0) == CONTROL_LINK_MATCH_PLAYING_WAIT);
+	CHECK(control_link_match_ticket_wait(0, 1, 0) == CONTROL_LINK_MATCH_FULL_WAIT);
+	CHECK(control_link_match_ticket_wait(0, 1, 1) == CONTROL_LINK_MATCH_REFUSED_WAIT);
+	CHECK(control_link_match_ticket_wait(0, 0, 1) == CONTROL_LINK_MATCH_REFUSED_WAIT);
+	CHECK(CONTROL_LINK_MATCH_FULL_WAIT < CONTROL_LINK_MATCH_TICKET_WAIT && CONTROL_LINK_MATCH_FULL_WAIT >= 2000);
+	/* (a profile's ticket: the proof gap is 10 s, so one lost proof is
+	never the end; a machine dropped before for no proof gets one gap) */
+	CHECK(control_link_match_identity_wait(0) >= 2 * 10000 + 5000);
+	CHECK(control_link_match_identity_wait(1) > 10000 && control_link_match_identity_wait(1) < control_link_match_identity_wait(0));
+	CHECK(control_link_match_pending(0, 0, 0, 10001, 0) == CONTROL_LINK_MATCH_PENDING_WAIT);
+	CHECK(control_link_match_pending(0, 0, 0, CONTROL_LINK_MATCH_IDENTITY_WAIT, 0) == CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED);
+	CHECK(control_link_match_pending(0, 0, 0, CONTROL_LINK_MATCH_REFUSED_IDENTITY_WAIT, 1) ==
+		CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED);
+	CHECK(control_link_match_pending(0, 1, 1, 5, 0) == CONTROL_LINK_MATCH_PENDING_ADMIT);
+	CHECK(control_link_match_pending(0, 1, 0, 5, 0) == CONTROL_LINK_MATCH_PENDING_OTHER_ACCOUNT);
+	/* (its slot taken by another machine meanwhile: dropped at once, even
+	verified) */
+	CHECK(control_link_match_pending(1, 0, 0, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
+	CHECK(control_link_match_pending(1, 1, 1, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
+	/* (no-shows: only after the whole wait, never while the game was full
+	with reserved places open) */
+	CHECK(control_link_match_no_show(0, 1, 0));
+	CHECK(!control_link_match_no_show(1, 1, 0));
+	CHECK(!control_link_match_no_show(0, 0, 0));
+	CHECK(!control_link_match_no_show(0, 1, 1));
+}
+
 int main(int argc, char **argv)
 {
 	int rounds = argc > 1 ? atoi(argv[1]) : 5000;
@@ -2478,6 +2525,7 @@ int main(int argc, char **argv)
 	test_roles_cache(rounds);
 	test_link_extras(rounds);
 	test_link_match(rounds / 10 + 1);
+	test_match_admission();
 	test_names();
 	test_name_rules();
 	printf("%d checks, %d failures\n", checks, failures);

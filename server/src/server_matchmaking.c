@@ -15,11 +15,14 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
   (Delta Peer's MATCH_TICKET, checked by server_link_check_ticket) within
   TICKET_WAIT, or it is dropped: at once when it would push out a reserved
   player (the game is full and more players wait for a ticket than the
-  reserved places still open), and within REFUSED_TICKET_WAIT when it was
-  dropped before in this match for showing none. A profile's
-  ticket counts only from a machine verified as that account (Delta Peer's
-  bound proof), a guest's from anyone holding it. Its players go on the
-  ticket's team. Once
+  reserved places still open), within FULL_TICKET_WAIT while the game is
+  full and reserved places are open (a match player may be waiting for
+  that room), and within REFUSED_TICKET_WAIT when it was dropped before in
+  this match. A profile's ticket counts only from a machine verified as
+  that account (Delta Peer's bound proof) within IDENTITY_WAIT (shorter for
+  a machine dropped before), a guest's from anyone holding it; a machine
+  waiting for its proof is dropped once another takes its slot. Its
+  players go on the ticket's team. Once
   every reserved machine is in, or after START_WAIT with at least the
   match's minimum, the countdown runs; fewer than that, and the match ends
   unplayed, so its players go back to the queue.
@@ -30,7 +33,9 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
   was admitted to, so their numbers never land on another account. As the
   game ends the server keeps the result (each player's account, team,
   score, kills, deaths, quit; a reserved player who never came is a no-show
-  only when the server waited the whole START_WAIT for them) in its status
+  only when the server waited the whole START_WAIT for them, and never
+  when the game was full with reserved places open, as a match player may
+  have found no room) in its status
   until the site takes it
   (match_done); back in the lobby, everyone is dropped and the invite
   changes. The site cancels a match that has not started (match_cancel).
@@ -38,7 +43,8 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
 The site is told within a second or two of each change (the status is sent
 again at once). No address of anyone is told or logged: machines are known
 here by their index, players by the account their ticket names. A machine
-dropped for showing no ticket is remembered until the match ends (in
+dropped for showing no ticket, or for not being verified as its ticket's
+account, is remembered until the match ends (in
 memory, as hashes of the moderator key its game proved and of its address;
 never its hardware ID, which a client says of itself), so that it gets no
 second full wait; none of it is logged or told. A ticket is always looked
@@ -95,16 +101,24 @@ enum
 	the match waits for its players; while it is played, a machine that
 	joins has PLAYING_TICKET_WAIT: Delta Peer says hello only once the game
 	took the machine, so the ticket comes a moment after it) */
-	TICKET_WAIT_MILLISECONDS = 10000,
-	PLAYING_TICKET_WAIT_MILLISECONDS = 3000,
+	TICKET_WAIT_MILLISECONDS = SERVER_LINK_MATCH_TICKET_WAIT,
+	PLAYING_TICKET_WAIT_MILLISECONDS = SERVER_LINK_MATCH_PLAYING_WAIT,
 	/* a profile's good ticket waits this long for its machine to be
 	verified as that account (well past Delta Peer's proof gap,
 	DELTA_PEER_IDENTITY_PROOF_GAP, 10 s: a proof lost on the way is sent
 	again in time) */
-	IDENTITY_WAIT_MILLISECONDS = 30000,
+	IDENTITY_WAIT_MILLISECONDS = SERVER_LINK_MATCH_IDENTITY_WAIT,
 	/* a machine dropped before in this match for showing no ticket, back
 	again: this long for its ticket, not the whole wait */
-	REFUSED_TICKET_WAIT_MILLISECONDS = 2000,
+	REFUSED_TICKET_WAIT_MILLISECONDS = SERVER_LINK_MATCH_REFUSED_WAIT,
+	/* a machine without a ticket while the game is full and reserved places
+	are still open (a match player may be shut out by it): this long, enough
+	for Delta Peer's hello and the ticket */
+	FULL_TICKET_WAIT_MILLISECONDS = SERVER_LINK_MATCH_FULL_WAIT,
+	/* a profile's ticket from a machine dropped before in this match for
+	not being verified as its account: this long for the proof (just past
+	one proof gap), not IDENTITY_WAIT */
+	REFUSED_IDENTITY_WAIT_MILLISECONDS = SERVER_LINK_MATCH_REFUSED_IDENTITY_WAIT,
 	/* machines dropped for showing no ticket, remembered in a match (each
 	by up to MACHINE_MARKS marks) */
 	MAXIMUM_REFUSED = 128,
@@ -171,6 +185,10 @@ static struct
 	/* the match started (or ended unplayed) only after waiting the whole
 	START_WAIT: those who never came are no-shows */
 	boolean waited;
+	/* while the match waited, the game was full with reserved places still
+	open: a match player may have been turned away for want of room, so no
+	one who didn't come is a no-show */
+	boolean shut_out;
 	/* each machine index of the game */
 	struct
 	{
@@ -280,6 +298,7 @@ static void forget_machines(
 	matchmaking.refused_count = 0;
 	csmemset(matchmaking.player_slots, 0, sizeof(matchmaking.player_slots));
 	matchmaking.waited = FALSE;
+	matchmaking.shut_out = FALSE;
 }
 
 static unsigned long long mark_of(
@@ -423,9 +442,10 @@ static void take_match(
 }
 
 /* a machine dropped, told why once (FALSE: not yet, it is still joining);
-remember: it showed no ticket, so it gets no second full wait in this
-match (any other reason, a ticket that failed, a slot taken, a proof that
-never came, leaves it nothing to answer for) */
+remember: it showed no ticket, or a profile's ticket it was never verified
+for, so it gets no second full wait in this match (any other reason, a
+ticket that failed its check, a slot taken, leaves it nothing to answer
+for) */
 static boolean drop_machine(
 	long machine_index,
 	char const *why,
@@ -555,14 +575,24 @@ static boolean crowded_by_unticketed(
 {
 	long machine, unticketed = 0;
 
-	if (matchmaking.state != _state_waiting || !game || (long)game->player_count < (long)game->maximum_players)
+	if (matchmaking.state != _state_waiting || !game)
 		return FALSE;
 	for (machine = 0; machine < MAXIMUM_MACHINES; machine++)
 	{
 		if (counts[machine] && !matchmaking.machines[machine].admitted && !matchmaking.machines[machine].pending)
 			unticketed += counts[machine];
 	}
-	return unticketed > reserved_places_open();
+	return control_link_match_crowded((long)game->maximum_players, (long)game->player_count, unticketed,
+		reserved_places_open()) != 0;
+}
+
+/* whether the game is full while reserved places are still open (a match
+player coming now finds no room) */
+static boolean full_with_places_open(
+	struct network_game *game)
+{
+	return matchmaking.state == _state_waiting && game &&
+		control_link_match_full((long)game->maximum_players, (long)game->player_count, reserved_places_open());
 }
 
 /* each machine of the game let in by its ticket, or dropped */
@@ -573,12 +603,18 @@ static void admit(
 	unsigned long now = system_milliseconds();
 	long machine;
 	boolean open = matchmaking.state == _state_waiting || matchmaking.state == _state_playing;
-	boolean crowded;
+	boolean crowded, full;
 
 	machine_players(game, counts);
 	/* (machines without a ticket that push out reserved players get no
-	wait) */
+	wait; while the game is full with reserved places open, a short one) */
 	crowded = crowded_by_unticketed(game, counts);
+	full = full_with_places_open(game);
+	if (full && !matchmaking.shut_out)
+	{
+		matchmaking.shut_out = TRUE;
+		error(_error_silent, "matchmaking: the game is full and reserved places are still open");
+	}
 	for (machine = 0; machine < MAXIMUM_MACHINES; machine++)
 	{
 		unsigned char ticket[SERVER_LINK_TICKET_SIZE];
@@ -652,26 +688,46 @@ static void admit(
 		}
 		if (matchmaking.machines[machine].pending)
 		{
-			if (delta_peer_game_machine_verified_account((int)machine, verified))
+			long other;
+			int verified_now, action;
+
+			/* (its slot taken by another machine meanwhile: nothing to wait
+			for) */
+			for (other = 0; other < MAXIMUM_MACHINES; other++)
 			{
-				/* (verified holds the account from here: admit_machine copies
-				it into the machine's) */
-				if (csmemcmp(verified, matchmaking.machines[machine].account, sizeof(verified)))
-					drop(machine, "verified as another account than its ticket's");
-				else if (!admit_machine(machine, verified, matchmaking.machines[machine].slot,
-					matchmaking.machines[machine].team, matchmaking.machines[machine].players))
+				if (other != machine && matchmaking.machines[other].admitted &&
+					matchmaking.machines[other].slot == matchmaking.machines[machine].slot)
 				{
-					drop(machine, "its slot is taken");
+					break;
 				}
 			}
-			else if (now - matchmaking.machines[machine].pending_time >= IDENTITY_WAIT_MILLISECONDS)
-				drop(machine, "not verified as its ticket's account");
+			verified_now = other == MAXIMUM_MACHINES && delta_peer_game_machine_verified_account((int)machine, verified);
+			/* (verified holds the account from here: admit_machine copies it
+			into the machine's) */
+			action = control_link_match_pending(other < MAXIMUM_MACHINES, verified_now, verified_now &&
+				!csmemcmp(verified, matchmaking.machines[machine].account, sizeof(verified)),
+				now - matchmaking.machines[machine].pending_time, refused_before(machine));
+			if (action == SERVER_LINK_MATCH_PENDING_SLOT_TAKEN)
+				drop(machine, "its slot is taken");
+			else if (action == SERVER_LINK_MATCH_PENDING_OTHER_ACCOUNT)
+				drop_machine(machine, "verified as another account than its ticket's", TRUE);
+			else if (action == SERVER_LINK_MATCH_PENDING_NOT_VERIFIED)
+			{
+				/* (remembered: a holder of someone else's ticket gets no second
+				long wait to hold its owner out) */
+				drop_machine(machine, "not verified as its ticket's account", TRUE);
+			}
+			else if (action == SERVER_LINK_MATCH_PENDING_ADMIT && !admit_machine(machine, verified,
+				matchmaking.machines[machine].slot, matchmaking.machines[machine].team,
+				matchmaking.machines[machine].players))
+			{
+				drop(machine, "its slot is taken");
+			}
 			continue;
 		}
 		/* (no ticket yet: a ticket is always looked at first, above) */
-		wait = matchmaking.state == _state_playing ? PLAYING_TICKET_WAIT_MILLISECONDS : TICKET_WAIT_MILLISECONDS;
-		if (refused_before(machine) && wait > REFUSED_TICKET_WAIT_MILLISECONDS)
-			wait = REFUSED_TICKET_WAIT_MILLISECONDS;
+		wait = (unsigned long)control_link_match_ticket_wait(matchmaking.state == _state_playing, full,
+			refused_before(machine));
 		if (crowded)
 			drop(machine, "no ticket, and the game's places are the match's");
 		else if (now - matchmaking.machines[machine].seen_time >= wait)
@@ -858,7 +914,8 @@ static void keep_result(
 		them) */
 		put(matchmaking.result, RESULT_SIZE, &length, ", \"arrived\": %s, \"quit\": %s%s}",
 			matchmaking.slots[slot].arrived ? "true" : "false", matchmaking.slots[slot].quit ? "true" : "false",
-			!matchmaking.slots[slot].arrived && matchmaking.waited ? ", \"no_show\": true" : "");
+			control_link_match_no_show(matchmaking.slots[slot].arrived, matchmaking.waited, matchmaking.shut_out) ?
+			", \"no_show\": true" : "");
 		first = FALSE;
 	}
 	put(matchmaking.result, RESULT_SIZE, &length, "]}");
