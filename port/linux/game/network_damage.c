@@ -2234,6 +2234,27 @@ static short distributed_shot_starts(
 		if (offset > 0 && window->center + offset <= window->last)
 			count = distributed_add_shot_starts(player_index, window->center + offset, starts, count);
 	}
+	/* (none: the host had the shooter dead or gone by then, a trade the
+	client fired before it heard of its death: from the last ticks before
+	them the host had them alive, within the history) */
+	if (count == 0)
+	{
+		long time;
+		long earliest = MAX(oldest, window->core_first - TARGET_HISTORY_TICKS);
+
+		for (time = window->core_first - 1; time >= earliest && count == 0; time--)
+			count = distributed_add_shot_starts(player_index, time, starts, count);
+		if (count > 0)
+		{
+			long alive = time + 1;
+
+			for (time = alive - 1; time >= alive - 2 * LINE_OF_SIGHT_REWIND_SLACK_TICKS && time >= earliest; time--)
+				count = distributed_add_shot_starts(player_index, time, starts, count);
+			window->center = alive;
+			window->core_first = MAX(earliest, alive - 2 * LINE_OF_SIGHT_REWIND_SLACK_TICKS);
+			window->last = alive;
+		}
+	}
 	/* (the flight before them) */
 	if (fired_reach->ticks > 0.0f)
 	{
