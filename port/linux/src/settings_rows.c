@@ -687,6 +687,8 @@ static int row_write(const struct settings_row *row, const char *value)
 	}
 	if (row->kind == _kind_vsync)
 		return config_vsync_choose(value);
+	if (!strcmp(row->key, "display.max_fps"))
+		return config_frame_rate_choose(value);
 	return config_write(row->key, value);
 }
 
@@ -1158,19 +1160,10 @@ void settings_row_reset(const struct settings_row *row)
 		if (config_setting_kind("tuning.present_mode") >= 0)
 			config_reset("tuning.present_mode");
 	}
+	else if (!strcmp(row->key, "display.max_fps"))
+		config_frame_rate_reset();
 	else
-	{
-		char value[VALUE_SIZE];
-
 		config_reset(row->key);
-		/* (FRAME RATE: its default written where an older file's
-		display.interpolation off would show 30 without it) */
-		if (!strcmp(row->key, "display.max_fps") && !config_interpolation() &&
-			config_default(row->key, value, sizeof(value)))
-		{
-			config_write(row->key, value);
-		}
-	}
 #ifdef HALO_LAUNCHER
 	if (row->window)
 		platform_display_apply();

@@ -162,6 +162,13 @@ Xbox's own frames, any other smooth. While it isn't, an older file's
 display.interpolation (read, never written) does, as before; and
 HALO_INTERPOLATION, over both */
 int config_interpolation(void);
+/* FRAME RATE picked: display.max_fps written, and an older file's
+display.interpolation false commented out where it is (nothing added), so
+the pick decides from now on. Whether it was written */
+int config_frame_rate_choose(const char *value);
+/* FRAME RATE back to its default: display.max_fps reset, and an older
+file's display.interpolation false commented out the same way */
+void config_frame_rate_reset(void);
 
 /* ---------- the V-SYNC row: display.vsync and tuning.present_mode read as
 one ("off", "on", "adaptive"); both stay in config.toml. "adaptive" only

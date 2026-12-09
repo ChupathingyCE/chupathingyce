@@ -418,8 +418,9 @@ static const struct config_setting config_settings[] =
 	HALO_INTERPOLATION over both, config_interpolation) */
 	{ "display.interpolation", _config_boolean, "true", "HALO_INTERPOLATION", _environment_value,
 		_platform_all | _platform_old,
-		"Used when display.max_fps isn't set. false keeps the game's own 30\n"
-		"frames a second, as display.max_fps 30 does." },
+		"false keeps the game's own 30 frames a second. In the game, read only\n"
+		"while display.max_fps isn't set: FRAME RATE 30 does the same. The\n"
+		"dedicated server always reads it." },
 	{ "display.stats_log", _config_boolean, "false", "HALO_STATS_LOG", _environment_value, _platform_all,
 		"A line a second in the log with the frame rate, the mode, the map, the\n"
 		"renderer and the size of the 3D view, for a bug report or to compare two\n"
@@ -2992,6 +2993,12 @@ older version wrote as a value beside the commented one; and the old
 default each had, as written */
 static int config_pending[NUMBER_OF_CONFIG_SETTINGS];
 static const char *config_pending_old[NUMBER_OF_CONFIG_SETTINGS];
+/* an older file with display.max_fps other than 30 and display.interpolation
+false, which drew the game's own 30 frames a second: since v0.9.3 FRAME RATE
+alone decides, and that rate would be drawn smooth. Asked about once with
+the new defaults (generation 13); until then it draws as it did
+(config_interpolation), and Keep mine writes display.max_fps = 30 */
+static int config_frame_rate_pending;
 static int config_loaded = 0;
 #ifndef HALO_CONSOLE_NO_UPDATER
 /* update.auto as the file or the environment gave it, in a packaged
@@ -3342,9 +3349,12 @@ level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 (#2204) and never used; 10, Chimera's Lua scripts on (lua.scripts, v0.9.3);
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
 it is asked; 12, the Performance preset on the Steam Link (display.preset,
-v0.9.3). A file answered for an earlier generation is asked about the later
-ones only */
-#define CONFIG_DEFAULTS_GENERATION 12
+v0.9.3); 13, smooth motion at a frame rate an older file has beside
+display.interpolation false (config_frame_rate_pending, v0.9.3). A file
+answered for an earlier generation is asked about the later ones only */
+#define CONFIG_DEFAULTS_GENERATION 13
+/* (generation 13's question: config_frame_rate_pending) */
+#define CONFIG_FRAME_RATE_GENERATION 13
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -4706,6 +4716,16 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 		}
 		if (config_pending[index])
 			config_pending_old[index] = config_old_defaults[old].default_value;
+	}
+	/* (smooth motion: a frame rate beside display.interpolation false, both
+	in the file, config_frame_rate_pending) */
+	if (answered_generation < CONFIG_FRAME_RATE_GENERATION && config_setting_kind("display.max_fps") >= 0)
+	{
+		toml_datum_t max_fps = toml_seek(table, "display.max_fps");
+		toml_datum_t interpolation = toml_seek(table, "display.interpolation");
+
+		config_frame_rate_pending = max_fps.type == TOML_INT64 && max_fps.u.int64 != 30 &&
+			interpolation.type == TOML_BOOLEAN && !interpolation.u.boolean;
 	}
 #else
 	(void)text;
@@ -7166,6 +7186,13 @@ int config_new_defaults_pending(char *text, size_t size)
 			count++;
 		}
 	}
+	if (config_frame_rate_pending)
+	{
+		size_t used = strlen(text);
+
+		snprintf(text + used, size - used, "%sSmooth motion at your frame rate, not the Xbox's 30", count ? "\n" : "");
+		count++;
+	}
 	pthread_mutex_unlock(&config_lock);
 	return count;
 }
@@ -7176,13 +7203,20 @@ void config_new_defaults_answer(int use_new)
 	const char *old_value[NUMBER_OF_CONFIG_SETTINGS];
 	size_t index;
 	char path[1024];
+	int frame_rate;
 
 	config_value("game.defaults_answered", _config_integer);
 	pthread_mutex_lock(&config_lock);
 	memcpy(pending, config_pending, sizeof(pending));
 	memcpy(old_value, config_pending_old, sizeof(old_value));
 	memset(config_pending, 0, sizeof(config_pending));
+	frame_rate = config_frame_rate_pending;
+	config_frame_rate_pending = 0;
 	pthread_mutex_unlock(&config_lock);
+	/* (smooth motion: Keep mine keeps the game's own 30 frames, written as
+	FRAME RATE has it; the new settings write nothing) */
+	if (frame_rate && !use_new && config_write("display.max_fps", "30"))
+		platform_log("settings: display.max_fps = 30 is kept (the game's own frames, as display.interpolation false drew)");
 	if (use_new)
 	{
 		size_t size = 0;
@@ -8269,17 +8303,49 @@ int config_interpolation(void)
 		return config_boolean("display.interpolation");
 #endif
 	/* (set: in the file or the environment, or written this run, as its
-	row does, and not reset since) */
+	row does, and not reset since. An older file's rate beside
+	display.interpolation false draws as it did until the player answers
+	the new defaults' question about it, config_frame_rate_pending) */
 	if (index >= 0 && config_setting_kind("display.max_fps") >= 0)
 	{
 		config_value("display.max_fps", _config_integer);
 		pthread_mutex_lock(&config_lock);
 		chosen = config_touched[index] > 0 || (!config_touched[index] && config_given[index]);
+		if (config_frame_rate_pending && !config_touched[index])
+			chosen = 0;
 		pthread_mutex_unlock(&config_lock);
+#ifndef HALO_XBOX_CONSOLE
+		/* (HALO_MAX_FPS: its rate, as before) */
+		if (config_getenv("HALO_MAX_FPS"))
+			chosen = 1;
+#endif
 	}
 	if (chosen)
 		return config_integer("display.max_fps") != 30;
 	return config_boolean("display.interpolation");
+}
+
+/* an older file's display.interpolation false, which would still count
+once display.max_fps is reset: its line commented out where it is, so that
+the player's FRAME RATE (or its default) decides from now on */
+static void config_interpolation_retire(void)
+{
+	if (config_setting_kind("display.interpolation") >= 0 && !config_boolean("display.interpolation"))
+		config_reset("display.interpolation");
+}
+
+int config_frame_rate_choose(const char *value)
+{
+	if (!config_write("display.max_fps", value))
+		return 0;
+	config_interpolation_retire();
+	return 1;
+}
+
+void config_frame_rate_reset(void)
+{
+	config_reset("display.max_fps");
+	config_interpolation_retire();
 }
 
 /* ---------- the V-SYNC row: display.vsync and tuning.present_mode as one

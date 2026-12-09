@@ -155,7 +155,7 @@ LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer
 # only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
 # are all asked after the fifth; the twelfth, the Steam Link's Performance
 # preset, is the Steam Link's only: test_steamlink_preset)
-GENERATION = "12"
+GENERATION = "13"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -1840,7 +1840,7 @@ def test_steamlink_preset(program, directory):
 		check(values["display.preset"] == wanted, f"steamlink/{answer}: {values}")
 		check((values["display.particle_limit"] == "1024") == (answer == "new"), f"steamlink/{answer}: {values}")
 		text = case.text()
-		check(re.search(r"^defaults_answered = 12$", text, re.M), f"steamlink/{answer}: the answer is not written")
+		check(re.search(rf"^defaults_answered = {GENERATION}$", text, re.M), f"steamlink/{answer}: the answer is not written")
 		check(bool(re.search(r'^preset = "chupathingy"$', text, re.M)) == (answer == "keep"),
 			f"steamlink/{answer}: preset lines {re.findall(r'^.*preset = .*$', text, re.M)}")
 		check(pending(case)[0] == 0, f"steamlink/{answer}: asked again")
@@ -2134,7 +2134,9 @@ def test_frame_rate(program, directory, defaults, kind):
 	left out of a new file and never added to an older one."""
 	case = Case(program, directory / "frame")
 	text = fresh_file(case, kind)
-	if "\n# max_fps = " not in text:
+	# (the dedicated server reads display.interpolation itself,
+	# server_platform.c, and asks nothing: no FRAME RATE there)
+	if "\n# max_fps = " not in text or kind == "server":
 		check(not re.search(r"^#? ?interpolation = ", text, re.M), f"frame/{kind}: interpolation in the file")
 		return
 	check(not re.search(r"^#? ?interpolation = ", text, re.M), "frame: interpolation in a new file")
@@ -2148,10 +2150,15 @@ def test_frame_rate(program, directory, defaults, kind):
 		number += 1
 		case.path.write_text(with_lines(text, values))
 		before = case.text()
-		want = int(max_fps != "30") if max_fps else int(interpolation != "false")
+		# (a rate other than 30 beside interpolation false: the game's own
+		# frames, as before, until the new defaults' question is answered)
+		asked = max_fps not in (None, "30") and interpolation == "false"
+		want = 0 if asked else int(max_fps != "30") if max_fps else int(interpolation != "false")
 		for _ in range(3):
 			check(interpolation_of(case) == want, f"{label}: {interpolation_of(case)} not {want}")
 			check(case.text() == before, f"{label}: written")
+			count, words = pending(case)
+			check(("Smooth motion at your frame rate" in words) == asked, f"{label}: asked {words}")
 		# (the environment: HALO_INTERPOLATION over both, HALO_MAX_FPS over the file's)
 		for value in ("true", "false"):
 			check(interpolation_of(case, {"HALO_INTERPOLATION": value}) == int(value == "true"),
@@ -2159,19 +2166,38 @@ def test_frame_rate(program, directory, defaults, kind):
 			check(interpolation_of(case, {"HALO_INTERPOLATION": value, "HALO_MAX_FPS": "60"}) == int(value == "true"),
 				f"{label}: HALO_INTERPOLATION={value} HALO_MAX_FPS=60")
 		check(interpolation_of(case, {"HALO_MAX_FPS": "30"}) == 0, f"{label}: HALO_MAX_FPS=30")
+		if asked:
+			# (the answer: Keep mine writes FRAME RATE 30, the new settings
+			# nothing; asked once)
+			for answer in ("keep", "new"):
+				case.path.write_text(before)
+				case.run("answer", answer)
+				text_after = case.text()
+				check(re.search(rf"^defaults_answered = {GENERATION}$", text_after, re.M), f"{label}: {answer} not written")
+				check(("\nmax_fps = 30" in text_after) == (answer == "keep") and "\ninterpolation = false" in text_after,
+					f"{label}: {answer} wrote {re.findall(r'^(?:max_fps|interpolation) = .*$', text_after, re.M)}")
+				check(interpolation_of(case) == int(answer == "new") and pending(case)[0] == 0, f"{label}: {answer}")
+			case.path.write_text(before)
 		check(interpolation_of(case, {"HALO_MAX_FPS": "144"}) == 1, f"{label}: HALO_MAX_FPS=144")
 		check(case.text() == before, f"{label}: written by the environment")
 		# (changed after the first start: display.interpolation edited goes on
 		# counting while display.max_fps isn't set; FRAME RATE written decides,
 		# and reset goes back to the older one)
+		# (an older line edited in beside a rate is asked about too, and draws
+		# as before until then; FRAME RATE picked comments the older line out
+		# where it is, so the pick decides from then on, and its reset is the
+		# default's smooth motion)
 		case.path.write_text(with_lines(case.text(), {"display.interpolation": "false"}))
-		check(interpolation_of(case) == (int(max_fps != "30") if max_fps else 0), f"{label}: edited")
+		check(interpolation_of(case) == 0, f"{label}: edited")
 		for value in ("30", "120"):
-			case.run("write", "display.max_fps", value)
-			check(interpolation_of(case) == int(value != "30"), f"{label}: written {value}")
-		check(not re.search(r"^interpolation = (?!false)", case.text(), re.M), f"{label}: interpolation written")
-		case.run("reset", "display.max_fps")
-		check(interpolation_of(case) == 0, f"{label}: reset")
+			case.run("frame", value)
+			check(interpolation_of(case) == int(value != "30") and pending(case)[0] == 0, f"{label}: picked {value}")
+			check(not re.search(r"^interpolation = ", case.text(), re.M) and
+				re.search(r"^# interpolation = true$", case.text(), re.M), f"{label}: older line after a pick")
+		case.path.write_text(with_lines(case.text(), {"display.interpolation": "false"}))
+		case.run("frame", "reset")
+		check(interpolation_of(case) == 1 and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M),
+			f"{label}: reset")
 
 
 def test_rows_frame_rate(program, directory, kind):
@@ -2200,14 +2226,16 @@ def test_rows_frame_rate(program, directory, kind):
 	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, 4, 6), f"rows/frame: older {output}")
 	_, output = case.run("rows", "change", "display.max_fps", "1")
 	check(row_values(output)["display.max_fps"][:2] == ("60", 1) and "\nmax_fps = 60" in case.text() and
-		"\ninterpolation = false" in case.text() and interpolation_of(case) == 1, f"rows/frame: older step {output}")
-	# (DEFAULTS, or DISPLAY picked, over the older file: DISPLAY, written
-	# since the reset alone shows 30)
+		"\n# interpolation = true" in case.text() and interpolation_of(case) == 1 and pending(case)[0] == 0,
+		f"rows/frame: older step {output}")
+	# (DEFAULTS, or DISPLAY picked, over the older file: DISPLAY, the older
+	# line commented out where it is)
 	for defaulted, accepted in (("1", "2"), ("0", "2")):
 		case.path.write_text(older)
 		_, output = case.run("rows", "page", f"display.max_fps:4:{defaulted}", "value", "display.max_fps")
 		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", 4)
-			and "\nmax_fps = 0" in case.text() and interpolation_of(case) == 1, f"rows/frame: defaults {defaulted} {output}")
+			and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M) and interpolation_of(case) == 1,
+			f"rows/frame: defaults {defaulted} {output}")
 	# (DEFAULTS over a new file's 30: reset, as other rows are)
 	case.path.write_text(with_lines(text, {"display.max_fps": "30"}))
 	_, output = case.run("rows", "page", "display.max_fps:4:1", "value", "display.max_fps")
