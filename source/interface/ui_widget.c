@@ -4765,11 +4765,11 @@ static void event_handler_dispatch(
 	boolean close_all = FALSE;
 
 #ifdef HALO_GUIDE
-	/* port: a row of the Chupathingy menus' SETTINGS that opens Video,
-	Audio or Network Setup: the page on the overlay instead, when
+	/* port: a handler of the Chupathingy menus that opens a screen drawn on
+	the overlay (Video, Audio or Network Setup from SETTINGS' rows, QUIT
+	from the main menu's row or its B): that screen instead, when
 	display.menus_engine says so (menu_screens.c) */
 	if (handler->widget_tag.index != NONE && pc_menu_tag(widget->definition_tag_index) &&
-		(handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start) &&
 		menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
 	{
 		ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
@@ -10173,8 +10173,9 @@ void render_ui_widgets(
 			}
 #ifdef HALO_GUIDE
 			/* (the Chupathingy menus' settings pages on the overlay too: the
-			screen they were opened from is not drawn under them) */
-			if (should_render && menu_screens_active() && !widget->widget_is_error_dialog)
+			screen they were opened from is not drawn under them; a question's
+			is) */
+			if (should_render && menu_screens_active() && !menu_screens_over_menus() && !widget->widget_is_error_dialog)
 				should_render = FALSE;
 #endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
