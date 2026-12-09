@@ -1516,7 +1516,7 @@ static boolean opensauce_script_more(
 		*value = game_connection() == _game_connection_network_server;
 	else if (!strcmp(name, "machine_is_dedi"))
 	{
-		/* (the dedicated server: server/src/dedicated.c, in the builds with
+		/* (the dedicated server: port/linux/host/dedicated.c, in the builds with
 		the game list, as every server build is) */
 #ifdef HALO_GAME_BROWSER
 		boolean dedicated_server_active(void);

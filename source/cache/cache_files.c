@@ -974,6 +974,35 @@ long tag_loaded(
 	return result;
 }
 
+/* port: tag_loaded for a reference that already holds an index: the tag at
+that index is the answer when its group and name are the reference's, and the
+walk over every tag (a string compare each) is only for one that is not.
+The HUD asks for every bitmap it draws, every frame */
+long tag_loaded_near(
+	long group_tag,
+	char const *name,
+	long hint_index)
+{
+	short absolute_index = (short)hint_index;
+
+	if (hint_index != NONE && cache_file_globals.tags_loaded && global_tag_instances &&
+		absolute_index >= 0 && absolute_index < cache_file_globals.tag_header->tag_count)
+	{
+		struct cache_file_tag_instance *tag_instance = &global_tag_instances[absolute_index];
+
+		char const *instance_name = xbox_pointer(tag_instance->name);
+
+		/* (a reference or a tag with no name falls through to tag_loaded) */
+		if (name && instance_name && tag_instance->tag_index == hint_index &&
+			tag_instance->group_tag == group_tag && !_stricmp(name, instance_name))
+		{
+			return hint_index;
+		}
+	}
+
+	return tag_loaded(group_tag, name);
+}
+
 void cache_files_enable_writes(
 	void)
 {
@@ -1475,7 +1504,7 @@ map, a Custom Edition, HaloMD or Halo PC map whose file is on Chupathingy
 maps' blacklist (port/linux/src/map_repo_game.c, map_repo_host_refused):
 TRUE with what the host is told in message. The menus ask as a hosted game's
 map is chosen (not split screen's), the dedicated server for every map it
-would play (server/src/server_commands.c, server_map_playable). A map played
+would play (port/linux/host/server_commands.c, server_map_playable). A map played
 alone or in split screen isn't asked about: the player's copy is theirs */
 boolean cache_files_map_host_refused(
 	char const *map_name,
