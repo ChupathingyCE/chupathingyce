@@ -3213,13 +3213,15 @@ void server_ce_showing_message(
 /* one of the game's multiplayer sounds (game_engine_multiplayer_sounds.c):
 every Custom Edition client hears it, as Custom Edition's own server sends
 it; but not one the server played for its own players' sake (a message's,
-a respawn's countdown, a teleporter's), which a client plays itself */
+a respawn's countdown, a teleporter's, the game's end), which a client
+plays itself */
 void server_ce_multiplayer_sound(
 	long sound_index)
 {
 	enum
 	{
 		/* (game_engine_multiplayer_sounds.c's) */
+		SOUND_GAME_OVER = 0x01,
 		SOUND_TELEPORTER_ACTIVATE = 0x1B,
 		SOUND_COUNTDOWN_FOR_RESPAWN = 0x1D,
 		SOUND_PLAYER_RESPAWN = 0x1F,
@@ -3232,6 +3234,13 @@ void server_ce_multiplayer_sound(
 	{
 		return;
 	}
+	/* (the game's end: its client plays "game over" itself as it is told
+	the game is over (between_games), and Custom Edition's own server sends
+	no sound with it (research capture mc1-map-change: postgame modes 1 to
+	3, game over and the scores' keep-alive, no sound); sent as well, it
+	was heard twice) */
+	if (sound_index == SOUND_GAME_OVER)
+		return;
 	/* (the ball's beep every five seconds its carrier holds it: its
 	carrier's client counts the time and beeps itself, and Custom
 	Edition's own server sends no such sound) */

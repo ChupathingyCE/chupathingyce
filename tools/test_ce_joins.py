@@ -925,6 +925,14 @@ def test_between_games_messages_match_capture():
     manager = (ROOT / "source/networking/network_server_manager.c").read_text(encoding="utf-8")
     countdown = _function(manager, "void network_game_server_update_countdown")
     assert "if (server_ce_players_present())\n\t\t\t\t\t\t\tother_players = TRUE;" in countdown
+    # (and no "game over" sound with the game's end: its client plays it
+    # itself as it is told, and Custom Edition's own server sends none, so
+    # it was heard twice; #2293)
+    sound = _function(source, "void server_ce_multiplayer_sound")
+    assert "SOUND_GAME_OVER = 0x01," in sound
+    assert "if (sound_index == SOUND_GAME_OVER)\n\t\treturn;" in sound
+    sounds = (ROOT / "source/game/game_engine_multiplayer_sounds.c").read_text(encoding="utf-8")
+    assert "\t_multiplayer_sound_play_ball,\n\t_multiplayer_sound_game_over,\n" in sounds
 
 
 def test_only_custom_edition_maps():
