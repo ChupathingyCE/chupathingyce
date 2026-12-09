@@ -206,6 +206,22 @@ and the others have not been tried with it. */
 #define DEFAULT_AUDIO_HRTF "\"on\""
 #endif
 
+/* 3D AUDIO (audio.spatial): the Headphone 3D and the reverb above as one
+setting, its default what the two's defaults were on each build: both on
+the desktop's, the reverb alone on a console's, and on a console with one
+slow core (HALO_CONSOLE_LIGHT_AUDIO) neither, or Headphone 3D alone where
+it isn't a console (config_audio_spatial_word) */
+#if defined(HALO_CONSOLE) && defined(HALO_CONSOLE_LIGHT_AUDIO)
+#define DEFAULT_AUDIO_SPATIAL_WORD "off"
+#elif defined(HALO_CONSOLE)
+#define DEFAULT_AUDIO_SPATIAL_WORD "reverb"
+#elif defined(HALO_CONSOLE_LIGHT_AUDIO)
+#define DEFAULT_AUDIO_SPATIAL_WORD "hrtf"
+#else
+#define DEFAULT_AUDIO_SPATIAL_WORD "headphones"
+#endif
+#define DEFAULT_AUDIO_SPATIAL "\"" DEFAULT_AUDIO_SPATIAL_WORD "\""
+
 /* The 3D view's anti-aliasing and the objects' shadow maps: the sharpest
 picture the builds' computers draw comfortably, with the look kept
 (multisampling smooths only the edges of what is drawn; a larger shadow map
@@ -1197,11 +1213,19 @@ static const struct config_setting config_settings[] =
 		"\"stereo\", \"5.1\" or \"7.1\". Surround works like the Xbox's Dolby\n"
 		"Digital. \"auto\" picks 5.1 or 7.1 when the sound device has 6 or 8\n"
 		"channels, and stereo otherwise. Read when Chupathingy starts." },
-	{ "audio.hrtf", _config_string, DEFAULT_AUDIO_HRTF, "HALO_AUDIO_HRTF", _environment_value, _platform_all,
-		"Headphone 3D: 3D sound the way the Xbox made it, on headphones or TV\n"
-		"stereo. \"on\" or \"off\". Turn it off if it sounds odd on your\n"
-		"speakers. \"auto\" turns it on when the output's name says it is\n"
-		"headphones. Stereo output only." },
+	{ "audio.spatial", _config_string, DEFAULT_AUDIO_SPATIAL, "HALO_AUDIO_SPATIAL", _environment_value, _platform_all,
+		"3D sound. \"headphones\": the Xbox's own, its 3D sound (its HRTF) and\n"
+		"its reverb, on headphones or TV stereo. \"reverb\": the reverb, with\n"
+		"3D sounds panned left and right, for speakers. \"auto\": headphones\n"
+		"when the output's name says it is headphones, else reverb. \"off\":\n"
+		"neither. \"hrtf\": the 3D sound without the reverb. Surround output\n"
+		"has the reverb alone." },
+	/* (audio.spatial's two, until v0.9.3: read while it isn't set,
+	config_audio_spatial_word) */
+	{ "audio.hrtf", _config_string, DEFAULT_AUDIO_HRTF, "HALO_AUDIO_HRTF", _environment_value,
+		_platform_all | _platform_old,
+		"Used when audio.spatial isn't set: Headphone 3D, \"on\", \"off\" or\n"
+		"\"auto\"." },
 	{ "audio.hit_sounds", _config_boolean, "false", "HALO_HIT_SOUNDS", _environment_value, _platform_all,
 		"A short tone when your shot hits another player in multiplayer, as\n"
 		"Halo PC had. false is the Xbox's: none. The tone is the map's own\n"
@@ -1219,11 +1243,12 @@ static const struct config_setting config_settings[] =
 #ifdef HALO_CONSOLE_LIGHT_AUDIO
 	/* (a console with one slow core: the sinc resampler and the reverb were
 	two fifths of the Steam Link's processor) */
-	{ "audio.reverb", _config_boolean, "false", "HALO_REVERB", _environment_value, _platform_all,
+	{ "audio.reverb", _config_boolean, "false", "HALO_REVERB", _environment_value, _platform_all | _platform_old,
 #else
-	{ "audio.reverb", _config_boolean, "true", "HALO_REVERB", _environment_value, _platform_all,
+	{ "audio.reverb", _config_boolean, "true", "HALO_REVERB", _environment_value, _platform_all | _platform_old,
 #endif
-		"Echo sounds to match the place you are in." },
+		"Used when audio.spatial isn't set: echo sounds to match the place you are\n"
+		"in." },
 	{ "audio.buffer_frames", _config_integer, DEFAULT_AUDIO_BUFFER_FRAMES, "HALO_AUDIO_BUFFER_FRAMES", _environment_value,
 		_platform_all,
 		"The audio buffer in sample frames, from 64 to 8192. Raise it if the\n"
@@ -3821,6 +3846,9 @@ neither a value nor commented out at a default, added to it in their
 sections (commented out), keeping the rest as it is: a newer version's
 settings appear in an older file. Returns the new text, or NULL if nothing
 was missing */
+/* (below) */
+static long config_setting_index(const char *name);
+
 static char *config_add_missing(const char *text, toml_datum_t table)
 {
 	char *result = NULL;
@@ -3839,6 +3867,11 @@ static char *config_add_missing(const char *text, toml_datum_t table)
 
 		if (!config_setting_written(setting) || !dot || toml_seek(table, setting->name).type != TOML_UNKNOWN ||
 			config_pending[index] || config_text_has_key(current, setting->name, 1))
+			continue;
+		/* (audio.spatial not while Headphone 3D is asked about: its line marks a
+		file written since, config_find_new_defaults) */
+		if (!strcmp(setting->name, "audio.spatial") && config_setting_index("audio.hrtf") >= 0 &&
+			config_pending[config_setting_index("audio.hrtf")])
 			continue;
 		snprintf(header, sizeof(header), "[%.*s]", (int)(dot - setting->name), setting->name);
 		/* the end of the section's last line that is not blank */
@@ -4785,6 +4818,16 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 				config_pending[index] = 2;
 			}
 		}
+		/* (audio.hrtf, which audio.spatial reads from an older file alone: a file
+		with audio.spatial's line and not its own is a new one, written since,
+		never at the old default. One from before either is asked, as
+		before) */
+		else if ((setting->platforms & _platform_old) && !strcmp(setting->name, "audio.hrtf") &&
+			config_commented_value_is(text, setting, config_old_defaults[old].default_value) < 0 &&
+			(toml_seek(table, "audio.spatial").type != TOML_UNKNOWN || config_text_has_commented_key(text, "audio.spatial")))
+		{
+			continue;
+		}
 		else if (config_commented_value_is(text, setting, config_old_defaults[old].default_value) != 0)
 		{
 #ifdef HALO_XBOX_CONSOLE
@@ -5553,6 +5596,7 @@ static const struct
 #endif
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },
 	{ "tuning.effects", { "full", "reduced", "minimal", NULL }, NULL },
+	{ "audio.spatial", { "headphones", "reverb", "auto", "off", "hrtf", NULL }, DEFAULT_AUDIO_SPATIAL },
 	{ "audio.resampling", { "xbox", "sinc", "linear", NULL }, "\"xbox\"" },
 	{ "audio.loudness", { "xbox", "louder", NULL }, "\"xbox\"" },
 	{ "input.touch_controls", { "on", "auto", "off", NULL }, "\"on\"" },
@@ -8713,6 +8757,122 @@ int config_launcher_mode_choose(const char *mode)
 	if (!ask)
 		config_reset("launcher.default_mode");
 	return 1;
+}
+
+/* ---------- 3D AUDIO: audio.spatial once it is set; an older file's audio.hrtf
+and audio.reverb (nothing written for them) while it isn't */
+
+/* audio.spatial's words and what each turns on: the HRTF ("on", "off" or
+"auto") and the reverb */
+static const struct
+{
+	const char *word;
+	const char *hrtf;
+	int reverb;
+} config_audio_spatial_levels[] =
+{
+	{ "off", "off", 0 },
+	{ "reverb", "off", 1 },
+	{ "headphones", "on", 1 },
+	{ "auto", "auto", 1 },
+	{ "hrtf", "on", 0 },
+};
+
+#define NUMBER_OF_AUDIO_SPATIAL_LEVELS ((int)(sizeof(config_audio_spatial_levels) / sizeof(config_audio_spatial_levels[0])))
+
+/* the level of a word of audio.spatial's, in any case; -1 for none */
+static int config_audio_spatial_level(const char *word)
+{
+	int index;
+
+	for (index = 0; index < NUMBER_OF_AUDIO_SPATIAL_LEVELS; index++)
+	{
+		if (!SDL_strncasecmp(word, config_audio_spatial_levels[index].word, strlen(config_audio_spatial_levels[index].word) + 1))
+			return index;
+	}
+	return -1;
+}
+
+/* audio.spatial's level when it decides: set, and the older two's environment
+variables (the tools' runs) not set without its own; a word it hasn't is
+its default's (config_check_words says so). -1 while it doesn't decide */
+static int config_audio_spatial_set(void)
+{
+	int level;
+
+#ifndef HALO_XBOX_CONSOLE
+	if (!config_getenv("HALO_AUDIO_SPATIAL") && (config_getenv("HALO_AUDIO_HRTF") || config_getenv("HALO_REVERB")))
+		return -1;
+#endif
+	if (!config_setting_set("audio.spatial"))
+		return -1;
+	level = config_audio_spatial_level(config_string("audio.spatial"));
+	return level >= 0 ? level : config_audio_spatial_level(DEFAULT_AUDIO_SPATIAL_WORD);
+}
+
+/* an older file's two as they were read: the HRTF's word as the mixer took
+it (anything but "on" and "auto" was off) */
+static const char *config_audio_hrtf_older(void)
+{
+	const char *hrtf = config_setting_kind("audio.hrtf") >= 0 ? config_string("audio.hrtf") : "off";
+
+	return !strcmp(hrtf, "on") ? "on" : !strcmp(hrtf, "auto") ? "auto" : "off";
+}
+
+static int config_audio_reverb_older(void)
+{
+	return config_setting_kind("audio.reverb") >= 0 && config_boolean("audio.reverb");
+}
+
+const char *config_audio_hrtf(void)
+{
+	int level = config_audio_spatial_set();
+
+	return level >= 0 ? config_audio_spatial_levels[level].hrtf : config_audio_hrtf_older();
+}
+
+int config_audio_reverb(void)
+{
+	int level = config_audio_spatial_set();
+
+	return level >= 0 ? config_audio_spatial_levels[level].reverb : config_audio_reverb_older();
+}
+
+const char *config_audio_spatial_word(void)
+{
+	const char *hrtf = config_audio_hrtf();
+	int reverb = config_audio_reverb(), index;
+
+	if (config_setting_kind("audio.spatial") < 0)
+		return NULL;
+	for (index = 0; index < NUMBER_OF_AUDIO_SPATIAL_LEVELS; index++)
+	{
+		if (!strcmp(hrtf, config_audio_spatial_levels[index].hrtf) && reverb == config_audio_spatial_levels[index].reverb)
+			return config_audio_spatial_levels[index].word;
+	}
+	/* (an older file's "auto" without the reverb: no word of its own, kept
+	as it is until 3D AUDIO is picked) */
+	return "custom";
+}
+
+int config_audio_spatial_choose(const char *word)
+{
+	int level = config_audio_spatial_level(word);
+
+	if (level < 0 || config_setting_kind("audio.spatial") < 0 || !config_write("audio.spatial", config_audio_spatial_levels[level].word))
+		return 0;
+	/* (the older lines commented out where they are, nothing added: the
+	choice decides from now on) */
+	config_reset("audio.hrtf");
+	config_reset("audio.reverb");
+	return 1;
+}
+
+void config_audio_spatial_reset(void)
+{
+	config_reset("audio.spatial");
+	config_reset("audio.hrtf");
+	config_reset("audio.reverb");
 }
 
 /* ---------- FRAME RATE: smooth motion follows display.max_fps once it is

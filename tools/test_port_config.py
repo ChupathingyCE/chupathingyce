@@ -384,10 +384,29 @@ def fresh_file(case, kind):
 	return case.text()
 
 
+# the settings an older release wrote in every file that this one reads
+# from an older file alone (_platform_old): audio.spatial's two, until v0.9.3
+RETIRED = {"audio.hrtf": None, "audio.reverb": "true"}
+
+
+def with_retired_lines(text, defaults):
+	"""text as an older release wrote it: the retired settings' lines,
+	commented out at that release's defaults, at the top of their section
+	(a new file has none)"""
+	for name, value in RETIRED.items():
+		section, key = name.split(".", 1)
+		if f"\n[{section}]\n" not in text or re.search(rf"^#? ?{key} = ", text, re.M):
+			continue
+		value = value or (f'"{defaults[name]}"' if name in defaults else None)
+		if value:
+			text = text.replace(f"\n[{section}]\n", f"\n[{section}]\n# {key} = {value}\n", 1)
+	return text
+
+
 def previous_release_file(case, kind):
 	"""A file as the previous release wrote it: every setting commented out,
 	at that release's defaults."""
-	text = fresh_file(case, kind)
+	text = with_retired_lines(fresh_file(case, kind), DEFAULTS.get(kind, {}))
 	for name in CHANGED["android" if kind == "server" else kind]:
 		key = name.split(".")[1]
 		text = re.sub(rf"^# {key} = .*$", f"# {key} = {old_value_text(name)}", text, flags=re.M)
@@ -414,6 +433,10 @@ def test_new_file(program, directory, defaults, kind):
 	for name, expected in defaults.items():
 		key = name.split(".")[1]
 		lines, commented = value_lines(text, key)
+		# (a retired one, read from an older file alone, is in no new file)
+		if name in RETIRED:
+			check(not lines and not commented, f"new file: {key} is in a new file: {lines} {commented}")
+			continue
 		# (the server's file has only the settings it reads: test_server_file)
 		if kind == "server" and name in SERVER_LEFT_OUT:
 			check(not lines and not commented, f"new file: {key} is in the server's file: {lines} {commented}")
@@ -677,7 +700,7 @@ def test_readded_by_older_version(program, directory, defaults, kind):
 	changed = CHANGED[kind]
 	for answer in ("new", "keep"):
 		case = Case(program, directory / f"readded_{answer}")
-		text = fresh_file(case, kind)
+		text = with_retired_lines(fresh_file(case, kind), defaults)
 		# what that older build appends to [display]: its default (the old one
 		# for each setting this version changed) and one the player chose
 		old = {"shadow_resolution": "128", "anti_aliasing": "\"off\"", "interpolation": "true", "vsync": "true",
@@ -740,7 +763,7 @@ def test_before_config_version(program, directory, defaults, kind):
 	being possibly the player's choice (existing players keep their
 	settings: the new defaults are for new files)."""
 	case = Case(program, directory / "version1")
-	text = fresh_file(case, kind)
+	text = with_retired_lines(fresh_file(case, kind), defaults)
 	# every commented-out setting as a value, the way version 1 wrote them,
 	# at the old defaults for those this version changed
 	old = {"shadow_resolution": "128", "anti_aliasing": "\"off\""}
@@ -2558,6 +2581,86 @@ def test_launcher_mode(program, directory, defaults, kind):
 			f"{label}: ask after a mode")
 
 
+def audio_spatial_of(case, environment=None, *choice):
+	_, output = case.run("spatial", *choice, environment_extra=environment)
+	found = dict(re.findall(r"^audio_([a-z0-9]+)=(.*)$", output, re.M))
+	return found["hrtf"], int(found["reverb"]), found["spatial"]
+
+
+# audio.spatial's words: what each turns on (the HRTF's word, the reverb)
+AUDIO_SPATIAL = {"off": ("off", 0), "reverb": ("off", 1), "headphones": ("on", 1), "auto": ("auto", 1), "hrtf": ("on", 0)}
+
+
+def test_audio_spatial(program, directory, defaults, kind):
+	"""3D AUDIO is one setting, audio.spatial: "headphones" (the HRTF and the
+	reverb), "reverb", "auto", "off" or "hrtf" (the HRTF alone), its default
+	what the two older ones' defaults were. While it isn't set, an older
+	file's audio.hrtf and audio.reverb decide, as before (their variables over
+	audio.spatial while HALO_AUDIO_SPATIAL isn't set), and nothing is written for any of
+	them as the game starts. A pick writes audio.spatial and comments the older
+	lines out where they are; a reset comments out all three. The older two
+	are left out of a new file and never added to an older one."""
+	case = Case(program, directory / "audio_spatial")
+	text = fresh_file(case, kind)
+	for key in ("hrtf", "reverb"):
+		check(not re.search(rf"^#? ?{key} = ", text, re.M), f"audio_spatial/{kind}: {key} in a new file")
+	if "\n# spatial = " not in text:
+		check(kind in ("xbox", "server"), f"audio_spatial/{kind}: no audio.spatial")
+		return
+	console = kind in ("console", "x360", "wiiu")
+	old_hrtf, old_reverb = ("off" if console else "on"), 1
+	default = "reverb" if console else "headphones"
+	check(re.search(rf'^# spatial = "{default}"$', text, re.M), f"audio_spatial/{kind}: the default line")
+	check(audio_spatial_of(case) == (*AUDIO_SPATIAL[default], default), f"audio_spatial/{kind}: a new file's {audio_spatial_of(case)}")
+	number = 0
+	for three, hrtf, reverb in itertools.product((None, '"reverb"', '"Headphones"', '"hrtf"', '"bogus"'),
+		(None, '"on"', '"off"', '"auto"', '"speakers"'), (None, "true", "false")):
+		values = {name: value for name, value in zip(("audio.spatial", "audio.hrtf", "audio.reverb"), (three, hrtf, reverb))
+			if value}
+		label = f"audio_spatial/{kind}/{values}"
+		case = Case(program, directory / f"audio_spatial_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+
+		def older():
+			word = hrtf.strip('"') if hrtf else old_hrtf
+			word = word if word in ("on", "auto") else "off"
+			return word, int(reverb == "true") if reverb else old_reverb
+
+		if three:
+			word = three.strip('"').lower()
+			want_hrtf, want_reverb = AUDIO_SPATIAL.get(word, AUDIO_SPATIAL[default])
+		else:
+			want_hrtf, want_reverb = older()
+		shown = next((word for word, levels in AUDIO_SPATIAL.items() if levels == (want_hrtf, want_reverb)), "custom")
+		want = (want_hrtf, want_reverb, shown)
+		for _ in range(3):
+			check(audio_spatial_of(case) == want, f"{label}: {audio_spatial_of(case)} not {want}")
+			check(case.text() == before, f"{label}: written")
+		# (the environment: audio.spatial's over the file's; the older two's over
+		# audio.spatial, while its own isn't set)
+		check(audio_spatial_of(case, {"HALO_AUDIO_SPATIAL": "off"}) == ("off", 0, "off"), f"{label}: HALO_AUDIO_SPATIAL=off")
+		check(audio_spatial_of(case, {"HALO_REVERB": "false"})[1] == 0, f"{label}: HALO_REVERB=false")
+		check(audio_spatial_of(case, {"HALO_AUDIO_HRTF": "off"})[0] == "off", f"{label}: HALO_AUDIO_HRTF=off")
+		check(audio_spatial_of(case, {"HALO_AUDIO_HRTF": "off", "HALO_AUDIO_SPATIAL": "auto"}) == ("auto", 1, "auto"),
+			f"{label}: HALO_AUDIO_SPATIAL over the older variables")
+		check(case.text() == before, f"{label}: written by the environment")
+		# (a pick: audio.spatial written, the older lines commented out where they
+		# are, nothing added; read the same at the next start)
+		case.run("spatial", "reverb")
+		after = case.text()
+		check(re.search(r'^spatial = "reverb"$', after, re.M) and not re.search(r"^(?:hrtf|reverb) = ", after, re.M),
+			f"{label}: reverb picked: {after}")
+		for key, value in (("hrtf", hrtf), ("reverb", reverb)):
+			check((re.search(rf"^# {key} = ", after, re.M) is not None) == (value is not None),
+				f"{label}: {key}'s line after a pick")
+		check(audio_spatial_of(case) == ("off", 1, "reverb"), f"{label}: reverb picked {audio_spatial_of(case)}")
+		case.run("spatial", "reset")
+		check(audio_spatial_of(case) == (*AUDIO_SPATIAL[default], default) and
+			not re.search(r"^(?:spatial|hrtf|reverb) = ", case.text(), re.M), f"{label}: reset")
+
+
 def test_rows_downloads(program, directory, kind):
 	"""MAP DOWNLOADS (ASK, ALWAYS, NEVER) is the one row for missing maps and
 	playlists' maps, and a pick writes network.map_downloads alone; FROM
@@ -3695,7 +3798,7 @@ def main():
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default):
+				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_audio_spatial):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
