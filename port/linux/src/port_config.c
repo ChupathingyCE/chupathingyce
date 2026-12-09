@@ -129,8 +129,10 @@ struct config_setting
 /* macOS starts in a window, as its games do */
 #ifdef __APPLE__
 #define DEFAULT_FULLSCREEN "false"
+#define DEFAULT_DISPLAY_MODE_TEXT "a window"
 #else
 #define DEFAULT_FULLSCREEN "true"
+#define DEFAULT_DISPLAY_MODE_TEXT "borderless"
 #endif
 
 /* tuning.present_mode's builds: not the Mac's, where neither OpenGL nor
@@ -358,9 +360,12 @@ static const struct config_setting config_settings[] =
 	/* ---- display */
 	{ "display.mode", _config_string, "\"\"", "HALO_DISPLAY_MODE", _environment_value, _platform_desktop,
 		"How Chupathingy shows: \"fullscreen\", \"borderless\" or \"windowed\".\n"
-		"Leave it empty to use display.fullscreen.\n"
+		"Empty is " DEFAULT_DISPLAY_MODE_TEXT ".\n"
 		"F11 switches between a window and the full screen." },
-	{ "display.fullscreen", _config_boolean, DEFAULT_FULLSCREEN, "HALO_FULLSCREEN", _environment_value, _platform_desktop,
+	/* (display.mode's, until v0.9.3: read while display.mode is empty,
+	config_display_mode) */
+	{ "display.fullscreen", _config_boolean, DEFAULT_FULLSCREEN, "HALO_FULLSCREEN", _environment_value,
+		_platform_desktop | _platform_old,
 		"Used when display.mode is empty. true starts borderless.\n"
 		"false starts in a window. F11 switches." },
 	{ "display.resolution", _config_string, "\"native\"", "HALO_RESOLUTION", _environment_value, _platform_desktop,
@@ -372,8 +377,11 @@ static const struct config_setting config_settings[] =
 		"XWayland, gamescope and the Mac keep their own." },
 	{ "display.window_size", _config_string, "\"\"", "HALO_WINDOW_SIZE", _environment_value, _platform_desktop,
 		"The window's size, like \"1920x1080\". The smallest is 640x480.\n"
-		"Leave it empty to use display.window_scale." },
-	{ "display.window_scale", _config_integer, "2", "HALO_WINDOW_SCALE", _environment_value, _platform_desktop,
+		"Empty is 1280x960." },
+	/* (display.window_size's, until v0.9.3: read while display.window_size
+	is empty, config_window_size) */
+	{ "display.window_scale", _config_integer, "2", "HALO_WINDOW_SCALE", _environment_value,
+		_platform_desktop | _platform_old,
 		"Used when display.window_size is empty. The window's size as a\n"
 		"multiple of 640x480. 2 is 1280x960." },
 	{ "display.resolution_scaling", _config_string, "\"native\"", "HALO_RESOLUTION_SCALING", _environment_value,
@@ -8167,6 +8175,41 @@ int config_lighting_choose(const char *level)
 			config_reset(name);
 	}
 	return written;
+}
+
+/* ---------- display.mode and display.window_size, read from the two they
+took the place of while they are empty (nothing written for them) */
+
+const char *config_display_mode(void)
+{
+	const char *mode = config_string("display.mode");
+
+	if (!SDL_strncasecmp(mode, "fullscreen", 11))
+		return "fullscreen";
+	if (!SDL_strncasecmp(mode, "borderless", 11))
+		return "borderless";
+	if (!SDL_strncasecmp(mode, "windowed", 9))
+		return "windowed";
+	return config_boolean("display.fullscreen") ? "borderless" : "windowed";
+}
+
+void config_window_size(char *text, size_t size)
+{
+	const char *window_size = config_string("display.window_size");
+	long width = 0, height = 0, scale;
+	char *end;
+
+	width = strtol(window_size, &end, 10);
+	if (*end == 'x' || *end == 'X')
+		height = strtol(end + 1, &end, 10);
+	if (!*end && width >= 640 && height >= 480)
+	{
+		snprintf(text, size, "%ldx%ld", width, height);
+		return;
+	}
+	scale = config_integer("display.window_scale");
+	scale = scale < 1 ? 1 : scale;
+	snprintf(text, size, "%ldx%ld", 640 * scale, 480 * scale);
 }
 
 /* ---------- display.opensauce_effects, read from the two it took the

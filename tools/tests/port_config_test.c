@@ -34,6 +34,10 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	port_config_test rows <command>...       built with settings_rows.c
 	                                         (SETTINGS_ROWS_TEST): its rows,
 	                                         tools/tests/settings_rows_test.c
+	port_config_test window                  prints "display_mode=<word>" and
+	                                         "window_size=<size>"
+	                                         (config_display_mode,
+	                                         config_window_size)
 	port_config_test opensauce               prints "opensauce_effects=<0|1>"
 	                                         (config_opensauce_effects)
 	port_config_test hdr [level]             chooses the HDR row's level
@@ -280,6 +284,14 @@ int main(int argc, char **argv)
 				printf("lighting_knob=%s\n", name);
 		}
 		config_look_log("map");
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "window"))
+	{
+		char size[48];
+
+		config_window_size(size, sizeof(size));
+		printf("display_mode=%s\nwindow_size=%s\n", config_display_mode(), size);
 		return 0;
 	}
 	else if (argc >= 2 && !strcmp(argv[1], "opensauce"))

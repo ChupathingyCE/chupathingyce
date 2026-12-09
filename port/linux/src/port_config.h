@@ -129,6 +129,16 @@ const char *config_lighting_knob(int index);
 back to following it (config_reset). Whether it was written */
 int config_lighting_choose(const char *level);
 
+/* ---------- display.mode and display.window_size, as the window takes
+them: while one is empty (or not one of its values), what an older file's
+or the environment's display.fullscreen or display.window_scale gives
+(both still read, nothing written) */
+
+/* "fullscreen", "borderless" or "windowed" */
+const char *config_display_mode(void);
+/* "<width>x<height>", 640x480 or more */
+void config_window_size(char *text, size_t size);
+
 /* ---------- display.opensauce_effects: whether an OpenSauce map's look
 (its post-processing, its shader extensions) is drawn, on every renderer.
 Its own value once set; while it isn't, false if an older file or the

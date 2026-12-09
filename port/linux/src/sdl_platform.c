@@ -1432,8 +1432,8 @@ int halo_interpolation_enabled(void)
 }
 
 #ifndef HALO_ANDROID
-/* the display mode (display.mode, else display.fullscreen's: borderless or
-the window) */
+/* the display mode (port_config.c's config_display_mode: display.mode, or
+an older file's display.fullscreen) */
 enum
 {
 	_display_mode_windowed = 0,
@@ -1443,15 +1443,11 @@ enum
 
 static int platform_display_mode(void)
 {
-	const char *mode = config_string("display.mode");
+	const char *mode = config_display_mode();
 
-	if (!SDL_strcasecmp(mode, "fullscreen"))
+	if (!strcmp(mode, "fullscreen"))
 		return _display_mode_fullscreen;
-	if (!SDL_strcasecmp(mode, "borderless"))
-		return _display_mode_borderless;
-	if (!SDL_strcasecmp(mode, "windowed"))
-		return _display_mode_windowed;
-	return config_boolean("display.fullscreen") ? _display_mode_borderless : _display_mode_windowed;
+	return !strcmp(mode, "borderless") ? _display_mode_borderless : _display_mode_windowed;
 }
 
 /* whether the window opens fullscreen (either kind), never when it is
@@ -1480,16 +1476,17 @@ static void platform_resolution_setting(long *width, long *height)
 		*width = *height = 0;
 }
 
-/* the window's size (display.window_size), else the Xbox's 640x480 times
-display.window_scale, as older versions set it */
+/* the window's size (port_config.c's config_window_size: display.window_size,
+or an older file's display.window_scale) */
 static void platform_window_size_setting(long *width, long *height)
 {
-	long scale = config_integer("display.window_scale");
+	char size[48];
 
-	if (!platform_size_parse(config_string("display.window_size"), width, height))
+	config_window_size(size, sizeof(size));
+	if (!platform_size_parse(size, width, height))
 	{
-		*width = 640 * (scale < 1 ? 1 : scale);
-		*height = 480 * (scale < 1 ? 1 : scale);
+		*width = 1280;
+		*height = 960;
 	}
 }
 
