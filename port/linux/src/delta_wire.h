@@ -199,6 +199,10 @@ enum
 		(DELTA_WIRE_MAXIMUM_PAYLOAD - DELTA_WIRE_GRENADE_COUNTS_SIZE) / DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE,
 	DELTA_WIRE_MAXIMUM_GRENADE_COUNT = 127,
 
+	/* matchmaking (docs/delta/peer.md, Match tickets): MATCH_TICKET's
+	payload, the network's signed ticket (CMTK) as it gave it */
+	DELTA_WIRE_MATCH_TICKET_SIZE = 128,
+
 	/* object sync (docs/delta/peer.md, Object sync): UNIT_VITALS's count and
 	reserved bytes, then 12-byte entries, as many as a datagram holds */
 	DELTA_WIRE_UNIT_VITALS_SIZE = 4,
@@ -558,7 +562,11 @@ enum delta_message_type
 	_delta_message_lobby_state = 41,
 	/* host to client, if both agreed to grenade_counts: units' third and
 	fourth grenade counts, as they change and every second */
-	_delta_message_grenade_counts = 42
+	_delta_message_grenade_counts = 42,
+	/* client to host, if both agreed to match_ticket: the ticket the
+	network signed for this machine's place in the host's match, at once
+	and every few seconds while it has one */
+	_delta_message_match_ticket = 43
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -1315,6 +1323,11 @@ int delta_wire_write_team_result(unsigned char *data, delta_u32 session, const s
 as far as this build knows) */
 int delta_wire_read_party_tag(const unsigned char *payload, int size, unsigned char *tag);
 int delta_wire_write_party_tag(unsigned char *data, delta_u32 session, const unsigned char *tag);
+/* a match ticket (DELTA_WIRE_MATCH_TICKET_SIZE bytes, read as they are: the
+host checks the ticket itself; a longer payload is read as far as this
+build knows) */
+int delta_wire_read_match_ticket(const unsigned char *payload, int size, unsigned char *ticket);
+int delta_wire_write_match_ticket(unsigned char *data, delta_u32 session, const unsigned char *ticket);
 
 /* reports: an unknown reason, or unknown flags, are refused; a clip token
 without the clip flag is read as zeros */

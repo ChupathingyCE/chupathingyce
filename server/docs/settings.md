@@ -59,6 +59,7 @@ the file.
 | `HALO_DEDICATED_CONTROL_CERT`, `HALO_DEDICATED_CONTROL_KEY` | (the server's own) | Your own certificate and key for the control panel's HTTPS (PEM, as certbot writes them; a path in the data folder or absolute). A renewal is taken within a minute. |
 | `HALO_DEDICATED_LINK` | `true` | `false` turns the [link to the Chupathingy site](moderation.md#the-link-to-the-chupathingy-site-optional) off for good. Until `sv_link`, it does nothing either way. |
 | `HALO_DEDICATED_LINK_URL` | `HALO_NET_BROWSER` if set, else `https://stats.chupathingy.org` | The site the server links to (HTTPS). |
+| `HALO_DEDICATED_MATCHMAKING` | (none) | A proposal, for testing: the playlists of the site's matchmaking this server plays (`team_slayer,ffa`). The server is then on no list and plays only the site's matches, letting in only players with a ticket for the match. Needs the server linked (`sv_link`) to a site that runs matchmaking. [docs/delta/control.md](../../docs/delta/control.md#matchmaking) |
 | `HALO_DEDICATED_LINK_ROLE` | `admin` | The most a role from the site may be on this server: `admin` or `moderator`. |
 | `HALO_DEDICATED_LINK_ROLE_HOURS` | `24` | How long the site's roles hold without the site answering (1 to 72 hours; more is taken as 72), kept in `delta_roles.cache` across restarts ([moderation.md](moderation.md#who-can-moderate)). |
 

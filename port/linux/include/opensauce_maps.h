@@ -29,12 +29,6 @@ desktop's (spv3_mode_active, launcher.c and xbox_heap.c's list) */
 mapped: by the heap at its first allocation (port/linux/src/xbox_heap.c) */
 extern int opensauce_tag_window;
 
-/* a cache header's scenario type (16 bits at 0x60): a campaign map's and a
-multiplayer map's (scenario_definitions.h's _scenario_type_solo and
-_scenario_type_multiplayer) */
-#define OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET 0x60
-#define OPENSAUCE_MAPS_SCENARIO_SOLO 0
-#define OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER 1
 
 /* the folder of OpenSauce maps beside maps_ce: <name>.yelo (or .map) is
 <name>@ce, found after Custom Edition's own places */
@@ -325,7 +319,8 @@ host's (Delta Peer's MAP): "You need <map> (this exact version)." into
 text, 1; else 0 (the game's own words, a missing map's among them) */
 int opensauce_maps_join_refusal(char const *map_name, char *text, int size);
 
-/* whose menus' scripts may call map_name (hs.c): a known map pack's own
+/* whose menus' scripts may call map_name (hs.c; opensauce_map.c, on every
+build that has the menus' map list): a known map pack's own
 ui.map (map_pack_menus_known), never an OpenSauce mod's ui.yelo whatever
 ui.map of a known pack sits in another of its folders; or SPV3's own
 ui.yelo (spv3_mode_own_ui_open), for its levels alone. Any other map's,

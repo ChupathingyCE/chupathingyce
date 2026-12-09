@@ -368,6 +368,7 @@ symbols in this file:
 #include "interface/attract_mode.h"
 #include "interface/interface.h"
 #include "interface/marketing_and_strategic_business_development.h"
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 #include "interface/player_ui.h"
 #include "interface/terminal.h"
 #include "saved games/player_profile.h"
@@ -407,10 +408,17 @@ symbols in this file:
 #include "mcc_main.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "halt_facts.h" /* port: the halt screen's facts */
 #include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
+#endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define MAIN_CE_SESSION_ACTIVE() ce_session_active()
+#else
+#define MAIN_CE_SESSION_ACTIVE() FALSE
 #endif
 
 /* port: the main loop's stage, for the console's bring-up watchdog
@@ -1864,6 +1872,31 @@ short main_get_current_solo_level(
 	return main_get_solo_level_from_name(main_globals.soloplayer_map_name);
 }
 
+/* port: whether the map being played is a campaign's, whose checkpoint
+"save and quit" keeps in the profile: one of the campaign's levels, or an
+OpenSauce map whose scenario is a solo one (an SPV3 mission), as Halo PC
+keeps every solo map's checkpoint in the profile's savegame.bin. Other
+Halo PC maps stay as they were; a multiplayer map played alone has none. */
+boolean main_current_map_is_campaign(
+	void)
+{
+	if (main_get_current_solo_level() != NONE)
+		return TRUE;
+#ifdef HALO_CUSTOM_EDITION
+	{
+		struct scenario *scenario;
+
+		if (stubbs_mode_active() || !opensauce_map_active())
+			return FALSE;
+		scenario = global_scenario_try_and_get();
+		return scenario && scenario->type == _scenario_type_solo;
+	}
+#else
+	/* (OpenSauce maps are Custom Edition maps: a build without them has none) */
+	return FALSE;
+#endif
+}
+
 char const *main_get_solo_level_name(
 	short level)
 {
@@ -3135,6 +3168,10 @@ void main_set_map_name(
 
 	map_pack_menus_map_name(map_name, pack_map_name, sizeof(pack_map_name));
 	map_name = pack_map_name;
+	/* (a level SPV3's menus start is played as player 1's profile:
+	player_ui.c. Other packs' menus pick one as the Xbox's do) */
+	if (spv3_mode_active() && _stricmp(map_name, "ui"))
+		player_ui_assign_player1_profile();
 #endif
 	main_globals.want_to_be_at_main_menu = FALSE;
 	/* port: (the name a refused change goes back to: main_map_change_failed) */
@@ -3833,9 +3870,17 @@ static void screenshot_render(
 	return;
 }
 
-/* port: when the main menu's build number box (set_textbox_to_build_number,
-empty) was last drawn: the main menu's screen is up while it is */
-unsigned long main_version_box_shown;
+/* port: the frame (render.frame_index) in which the main menu's build
+number box (set_textbox_to_build_number, empty) was last drawn: the main
+menu's screen is up in a frame that draws it, and the menus are drawn before
+the version (interface_draw_fullscreen_overlays) */
+static long main_version_box_frame = NONE;
+
+void main_version_box_drawn(
+	void)
+{
+	main_version_box_frame = render.frame_index;
+}
 
 /* port: this build's version (build_identity_watermark), small and faint
 in the bottom right corner, where the Xbox's build number was, clear of the
@@ -3855,7 +3900,7 @@ static void main_version_watermark_render(
 	boolean shown;
 
 	if (main_menu_is_active())
-		shown = system_milliseconds() - main_version_box_shown < 250;
+		shown = main_version_box_frame == render.frame_index;
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
 #ifdef HALO_GUIDE
@@ -4769,8 +4814,17 @@ void main_loop(
 				previous_network_frame_milliseconds = now;
 			}
 			HALO_PERF_BEGIN(_halo_perf_network);
+			/* port: a Custom Edition server's game (ce_session.c, off unless
+			network.ce_servers): its own connection, pumped here; the game's
+			own network client sits it out (it would take the connection back) */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+			ce_session_update();
+#endif
 			connection = main_globals.connection;
-			if (connection==_game_connection_network_client)
+			if (MAIN_CE_SESSION_ACTIVE())
+			{
+			}
+			else if (connection==_game_connection_network_client)
 			{
 				if (!network_game_client_start_frame())
 				{
@@ -4874,7 +4928,8 @@ void main_loop(
 
 					HALO_PERF_BEGIN(_halo_perf_network);
 					connection = main_globals.connection;
-					if (connection>_game_connection_local && connection<=_game_connection_network_server && !network_game_client_end_frame())
+					if (connection>_game_connection_local && connection<=_game_connection_network_server && !MAIN_CE_SESSION_ACTIVE() &&
+						!network_game_client_end_frame())
 					{
 						display_error_when_main_menu_loaded(1);
 						MAIN_STAGE("network_game_abort");

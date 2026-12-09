@@ -77,6 +77,11 @@ machine (their datum identifiers need not be).
 #include "network_coop.h"
 #include "host_evidence.h"
 #include "conduct_rules.h"
+#include "ce_session.h"
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* (ce_replay.c) */
+void ce_replay_check_tick(void);
+#endif
 #include "network_distributed.h"
 #include "mcc_network_messages.h"
 #include "net_monitor.h"
@@ -4062,7 +4067,7 @@ static void distributed_vote_dropped(
 	error(_error_log, "network: machine %ld sent an OpenCE vote (kind %d), dropped: this host has no votes",
 		machine_index, (int)type);
 #ifdef HALO_PORT_CHAT
-	chat_host_notice_to_machine((short)machine_index, "Voting isn't supported on this server; ask a moderator.");
+	chat_host_notice_to_machine((short)machine_index, "This server has no voting. Ask a moderator.");
 #endif
 }
 
@@ -4594,6 +4599,17 @@ void network_distributed_tick(
 {
 	short connection = game_connection();
 
+	/* port: a Custom Edition server's game (ce_session.c): its host speaks
+	Custom Edition's wire, not ours; none of our own netcode's sends */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+	/* (debug.ce_replay_check's, in any game: off, nothing) */
+	ce_replay_check_tick();
+	if (ce_session_active())
+	{
+		ce_session_tick();
+		return;
+	}
+#endif
 	if (game_time_get() == distributed_last_sent_time)
 		return;
 	distributed_last_sent_time = game_time_get();

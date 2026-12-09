@@ -82,7 +82,7 @@ its shader up by its address.
 #include <stdlib.h>
 #include <string.h>
 
-int config_boolean(const char *name);
+int config_opensauce_effects(void);
 
 /* ---------- constants */
 
@@ -418,9 +418,9 @@ void opensauce_shader_extensions_tags_loaded(
 			"the bgfx renderer only: drawn without them");
 		return;
 	}
-	if (!config_boolean("display.opensauce_shaders"))
+	if (!config_opensauce_effects())
 	{
-		shader_extensions_log("display.opensauce_shaders is off: model shaders drawn without their extensions");
+		shader_extensions_log("display.opensauce_effects is off: model shaders drawn without their extensions");
 		return;
 	}
 	shader_extensions.tag_instances = tag_instances;
@@ -435,7 +435,9 @@ void opensauce_shader_extensions_tags_loaded(
 	}
 	if (!count)
 		return;
-	shader_extensions.extensions = calloc((size_t)count, sizeof(*shader_extensions.extensions));
+	/* (malloc, the game's, as free is: calloc is the C library's, which the
+	game's free refused when the map was unloaded) */
+	shader_extensions.extensions = malloc((size_t)count * sizeof(*shader_extensions.extensions));
 	shader_extensions.table_size = count * 2 + 1;
 	shader_extensions.table = malloc((size_t)shader_extensions.table_size * sizeof(*shader_extensions.table));
 	if (!shader_extensions.extensions || !shader_extensions.table)
@@ -443,6 +445,7 @@ void opensauce_shader_extensions_tags_loaded(
 		opensauce_shader_extensions_map_unloaded();
 		return;
 	}
+	memset(shader_extensions.extensions, 0, (size_t)count * sizeof(*shader_extensions.extensions));
 	for (index = 0; index < shader_extensions.table_size; index++)
 		shader_extensions.table[index] = NONE;
 	for (index = 0; index < tag_count; index++)

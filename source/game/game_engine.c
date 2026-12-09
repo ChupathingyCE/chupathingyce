@@ -541,6 +541,12 @@ symbols in this file:
 #include "errors.h"
 #include "aim_assist.h"
 #include "game_engine.h"
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define GAME_ENGINE_CE_SESSION() ce_session_active()
+#else
+#define GAME_ENGINE_CE_SESSION() FALSE
+#endif
 #include "game_engine_list.h"
 #include "game_engine_place.h"
 
@@ -8325,7 +8331,9 @@ void game_engine_player_added(
 
 		if (global_variant.universal_variant.teams)
 		{
-			if (global_network_game_client_get())
+			/* port: a client's team is its host's, a Custom Edition
+			server's too (ce_session.c) */
+			if (global_network_game_client_get() || GAME_ENGINE_CE_SESSION())
 			{
 				player->team_index =
 					PIN((signed char)player->network_player_data.team_index % 2, 0, 1);

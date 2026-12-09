@@ -8,6 +8,7 @@ text the control API was sent.
 
 #include "server_config.h"
 #include "command_line.h"
+#include "../../port/linux/game/game_assets.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -301,7 +302,7 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "air_turn_aim", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_AIR_TURN_AIM",
 		"A shot fired while turned around in mid-air goes where the player aims (off: as on the Xbox)" },
 	{ "opensauce_maps", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_OPENSAUCE_MAPS",
-		"Host OpenSauce multiplayer maps (maps_os), for Chupathingy players with the server's copy only" },
+		"Host OpenSauce multiplayer maps (" GAME_ASSETS_SHOWN_OS "), for Chupathingy players with the server's copy only" },
 };
 
 /* ---------- private code */

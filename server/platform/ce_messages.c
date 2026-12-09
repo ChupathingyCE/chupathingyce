@@ -1027,3 +1027,45 @@ void ce_status_flags(const struct ce_game_settings *settings, char *player_flags
 		break;
 	}
 }
+
+/* ---------- another player's place (ce_messages.h) */
+
+/* further than this in one tick: no running, driving or falling covers it
+(world units; a Warthog at full speed does about a third of one a tick) */
+#define PLACE_JUMP_DISTANCE 2.5f
+
+void ce_place_reset(struct ce_place_state *state)
+{
+	memset(state, 0, sizeof(*state));
+}
+
+int ce_place_due(struct ce_place_state *state, long tick, long unit, long parent, int seat, const float position[3],
+	int driving)
+{
+	long rate = driving ? CE_PLACE_VEHICLE_TICKS : CE_PLACE_TICKS;
+
+	if (!state->known || unit != state->unit || parent != state->parent || seat != state->seat)
+		state->forced = 1;
+	else
+	{
+		float dx = position[0] - state->last[0];
+		float dy = position[1] - state->last[1];
+		float dz = position[2] - state->last[2];
+
+		if (dx * dx + dy * dy + dz * dz > PLACE_JUMP_DISTANCE * PLACE_JUMP_DISTANCE)
+			state->forced = 1;
+	}
+	state->known = 1;
+	state->unit = unit;
+	state->parent = parent;
+	state->seat = seat;
+	memcpy(state->last, position, sizeof(state->last));
+	return state->forced || tick - state->told_tick >= rate || tick < state->told_tick;
+}
+
+void ce_place_told(struct ce_place_state *state, long tick)
+{
+	state->told_tick = tick;
+	state->forced = 0;
+	state->sequence = (state->sequence + 1) & 7;
+}

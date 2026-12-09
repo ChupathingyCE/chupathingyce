@@ -87,13 +87,6 @@ static boolean opensauce_session_map_header(
 	return read;
 }
 
-/* a cache header's scenario type */
-static short opensauce_session_scenario_type(
-	unsigned char const *header)
-{
-	return (short)(header[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET] | (header[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET + 1] << 8));
-}
-
 /* a Halo PC map's file, by its name: its OpenSauce header's flags (0: none,
 or no such header) and whether it is a multiplayer map. FALSE if it is no
 such map's or its header can't be read */
@@ -108,7 +101,7 @@ static boolean opensauce_session_map_flags(
 	*multiplayer = FALSE;
 	if (!opensauce_session_map_header(map_name, header, sizeof(header)))
 		return FALSE;
-	*multiplayer = opensauce_session_scenario_type(header) == OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER;
+	*multiplayer = content_u16le(header + CONTENT_MAP_TYPE_OFFSET) == CONTENT_MAP_TYPE_MULTIPLAYER;
 	if (opensauce_maps_header_local_only(header))
 	{
 		unsigned char const *yelo = header + OPENSAUCE_HEADER_OFFSET;
@@ -140,7 +133,7 @@ static boolean opensauce_session_campaign_map(
 
 	return opensauce_session_map_header(map_name, header, sizeof(header)) &&
 		content_map_probe(header, sizeof(header), &info) && info.opensauce == 1 &&
-		opensauce_session_scenario_type(header) == OPENSAUCE_MAPS_SCENARIO_SOLO;
+		info.type == CONTENT_MAP_TYPE_CAMPAIGN;
 }
 
 int opensauce_maps_cooperative_level(
@@ -173,7 +166,7 @@ int opensauce_maps_join_refusal(
 	if (!opensauce_session_map_flags(map_name, &flags, &multiplayer) || !flags)
 		return 0;
 	map_family_parse(map_name, file, (long)sizeof(file));
-	snprintf(text, (size_t)size, "You need %.63s (this exact version).", file[0] ? file : map_name);
+	snprintf(text, (size_t)size, "You need this exact version of %.63s.", file[0] ? file : map_name);
 	return 1;
 }
 

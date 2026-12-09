@@ -950,6 +950,9 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "opensauce_maps.h" /* port: opensauce_maps_cooperative_level */
 #ifdef HALO_GAME_BROWSER
+#include "lobby_screen.h" /* port: port/linux/game/lobby_screen.c */
+#endif
+#ifdef HALO_GAME_BROWSER
 /* port: network co-op from the Chupathingy menus' Select Map
 (port/linux/game/menu_functions.c) */
 boolean pc_menus_host_cooperative_shown(void);
@@ -2194,8 +2197,9 @@ static boolean pause_game_quit_to_main_menu(
 		return TRUE;
 	}
 	/* port: a multiplayer map played alone (New Game's MULTIPLAYER maps) is
-	not saved, so it never takes the place of the campaign's saved game */
-	if (main_get_current_solo_level() != NONE)
+	not saved, so it never takes the place of the campaign's saved game; an
+	OpenSauce map's campaign (SPV3's missions) is, as Halo PC keeps it */
+	if (main_current_map_is_campaign())
 		game_state_save_to_persistent_storage();
 	main_goto_main_menu();
 	return TRUE;
@@ -2220,9 +2224,13 @@ static boolean multiplayer_type_menu_initialize(
 	/* port: the Multiplayer menu ends a network game left behind, as System
 	Link's list does when it opens (network_game_server_list_initialize):
 	Online Games' joins and games (browser_screen.c) have no such list to
-	come back to */
-	network_game_cancel(widget, event, widget_deleted);
-	network_game_accept_remote_connections(FALSE);
+	come back to; not back from the preview's SELECT PROFILE, whose game is
+	still to be joined (lobby_screen.c) */
+	if (!lobby_screen_adding_players())
+	{
+		network_game_cancel(widget, event, widget_deleted);
+		network_game_accept_remote_connections(FALSE);
+	}
 #endif
 	/* port: and no co-op player's controller, which one player with one
 	gamepad gives back to the keyboard's (xinput_sdl.c's port_gamepad): its
@@ -2272,6 +2280,15 @@ static boolean clear_multiplayer_player_joins(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+#ifdef HALO_GAME_BROWSER
+	/* port: SELECT PROFILE over a game's preview (lobby_screen.c's ADD
+	PLAYERS): the joins alone, not the game being joined */
+	if (lobby_screen_adding_players())
+	{
+		player_ui_clear_multiplayer_joins();
+		return TRUE;
+	}
+#endif
 	dispose_global_network_game_client();
 	dispose_global_network_game_server();
 	player_ui_clear_multiplayer_joins();
@@ -2508,11 +2525,19 @@ static boolean main_menu_initialize(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
-	player_ui_clear_multiplayer_joins();
-	player_ui_clear_multiplayer_variant();
-	dispose_global_network_game_client();
-	dispose_global_network_game_server();
-	network_game_accept_remote_connections(FALSE);
+#ifdef HALO_GAME_BROWSER
+	/* port: back from the preview's SELECT PROFILE over the main menu
+	(Online Games opened by an invite, Discord's Join or a party:
+	lobby_screen.c): the players picked and the game being joined stay */
+	if (!lobby_screen_adding_players())
+#endif
+	{
+		player_ui_clear_multiplayer_joins();
+		player_ui_clear_multiplayer_variant();
+		dispose_global_network_game_client();
+		dispose_global_network_game_server();
+		network_game_accept_remote_connections(FALSE);
+	}
 	player_spawn_count = 1;
 	/* port: as multiplayer_type_menu_initialize */
 	player_ui_reset_single_player_local_player_controllers();
@@ -6811,9 +6836,14 @@ boolean ui_widget_port_cooperative_level_choose(
 	if (!server || !map_name)
 		return FALSE;
 	/* (an OpenSauce campaign map, SPV3's, with network.opensauce_coop on:
-	opensauce_session.c) */
+	opensauce_session.c, which the original Xbox's build leaves out) */
+#ifdef HALO_GAME_BROWSER
 	if (main_get_solo_level_from_name(map_name) == NONE && !opensauce_maps_cooperative_level(map_name))
 		return FALSE;
+#else
+	if (main_get_solo_level_from_name(map_name) == NONE)
+		return FALSE;
+#endif
 	/* (the level and its co-op settings together; or nothing yet, while
 	the host is asked about leaving an MCC map: network_server_manager.c) */
 	return network_game_server_port_change_cooperative_level(server, map_name, difficulty);

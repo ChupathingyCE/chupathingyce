@@ -21,6 +21,13 @@ Conventions carried over from the Xbox:
 - Vertex data is read from guest memory at draw time.
 */
 
+/* (the call trace's alone: tools/test_render_device_calltrace.py links its
+own stand-in in place of this file. A game build that defined it would log
+through functions only that stand-in has) */
+#ifdef D3D8_CALLTRACE
+#error "D3D8_CALLTRACE is for the renderer interface's call trace only, never a game build"
+#endif
+
 #include "plasma_model_shader.h" /* the Light effects (port/linux/src/plasma_model_shader.c) */
 #include "plasma_occlusion.h"
 #include "xgpu.h"

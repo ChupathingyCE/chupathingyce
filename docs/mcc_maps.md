@@ -3,8 +3,8 @@
 > **Most of this page is GulchCE history.** This work is chester's (and
 > PeterRichardsonGolf's Workshop and sharing parts), from GulchCE, and the
 > rest of the page describes it as it was there. In Chupathingy, MCC maps go
-> in `maps_mcc` beside `maps`, `maps_ce`, `maps_pc` and `maps_md` (GulchCE's
-> `mcc_maps` is read when there is no `maps_mcc`). Since 0.9.1 (in beta),
+> in `assets_halo/mcc` beside the other kinds of maps (`maps_mcc` before 0.9.3,
+> which is moved there; GulchCE's `mcc_maps` is read when there is neither). Since 0.9.1 (in beta),
 > once the player links their Steam account, the Delta Guide's Workshop tab
 > lists, searches and gets Halo 1 maps through our own downloader, and MCC
 > maps play online: hosted and joined from the menus, in split screen,
@@ -57,7 +57,7 @@ mcc_maps/bitmaps.map   Matching MCC resources, when required by the package
 ```
 
 You can also copy an entire downloaded Halo 1 Workshop folder from
-`steamapps/workshop/content/976730/<item id>` into `maps_mcc/<item id>`
+`steamapps/workshop/content/976730/<item id>` into `assets_halo/mcc/<item id>`
 (or `mcc_maps/<item id>`).
 Leave its `maps`, metadata, images and `halo1/maps` resource folders intact.
 Local discovery does not require Steam or the Steam Discovery setting.
@@ -680,10 +680,11 @@ informed by reading the existing engine's public interfaces and schemas.
 No Custom Edition implementation was copied or renamed. Generic engine
 operations, including vertex compression and GPU buffer construction, are
 shared. MCC compiles a private namespaced instance of the unchanged generic
-`stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. The
-MIT-licensed `port/third_party/bcdec` dependency decodes DXT blocks, and BC7
-blocks go through the renderer's shared decoder (`content_bitmap_format.c`);
-its accompanying license and provenance are retained. This statement does
+`stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. DXT
+and BC7 blocks go through the renderer's shared decoders
+(`content_bitmap_format.c`), with DXT rounded as a PC's GPU rounds it. That
+gives the same texels as the MIT-licensed `port/third_party/bcdec`, which
+decoded MCC's DXT blocks before. This statement does
 not claim the legal two-team meaning of formal clean-room reverse
 engineering.
 

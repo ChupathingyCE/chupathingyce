@@ -428,6 +428,7 @@ symbols in this file:
 extern boolean cache_file_tags_are_ce(void);
 /* (port/linux/game/stubbs_mode.c) */
 extern boolean stubbs_mode_active(void);
+extern boolean stubbs_mode_script_types_pending(void);
 #endif
 /* port: an OpenSauce map's log of what its scripts name that the game lacks
 (port/linux/game/opensauce_survey.c) */
@@ -2870,8 +2871,9 @@ boolean hs_compile_postprocess(
 	long failed_count = 0;
 
 	/* port: Stubbs the Zombie's value types in Halo's numbering, in Stubbs
-	mode only (port/linux/game/stubbs_mode.c) */
-	if (stubbs_mode_active())
+	mode only, once for each map read (port/linux/game/stubbs_mode.c): a
+	reset or revert postprocesses the same nodes again */
+	if (stubbs_mode_active() && stubbs_mode_script_types_pending())
 		hs_stubbs_types_to_halo();
 #endif
 
