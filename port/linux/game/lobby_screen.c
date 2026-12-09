@@ -253,6 +253,9 @@ enum
 #define NOTE_SIZE 8.0f
 #define FACT_SIZE 9.0f
 #define STATUS_SIZE 8.5f
+/* the status line's lines at most, and how far apart */
+#define STATUS_LINES 3
+#define STATUS_LINE 11.0f
 #define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define PROMPT_GAP 14.0f
@@ -3047,7 +3050,6 @@ static void draw_bar(void)
 	boolean on[4];
 	short count = 0, index;
 	float width = 0, x;
-	char text[160];
 
 	/* (the bar to the screen's bottom, its prompts in its middle) */
 	ui_overlay_prompt_bar(layout->bar.x, layout->bar.x + layout->bar.width, LOBBY_LAYOUT_BAR_TOP, LOBBY_LAYOUT_HEIGHT);
@@ -3069,11 +3071,21 @@ static void draw_bar(void)
 	for (index = 0; index < count; index++)
 		width += prompt_width(buttons[index], words[index], PROMPT_BUTTON, PROMPT_TEXT) + (index ? PROMPT_GAP : 0);
 	x = right - width;
-	/* the status line, in the room left of the prompts */
-	fitted(lobby.status, x - PROMPTS_RIGHT_EDGE - 16, STATUS_SIZE, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, PROMPTS_RIGHT_EDGE,
-		LOBBY_LAYOUT_BAR_TOP + (LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - STATUS_SIZE) / 2 + 0.5f, UI_ALIGN_LEFT,
-		COLOR_DIM, 0, text);
+	/* the status line, in the room left of the prompts: on more lines (in
+	the middle of the bar) where the prompts leave too little for one */
+	{
+		char lines[STATUS_LINES][GUIDE_LAYOUT_LINE_SIZE];
+		int line, lines_count = guide_layout_wrap(lobby.status, x - PROMPTS_RIGHT_EDGE - 16, STATUS_SIZE, measure, NULL,
+			STATUS_LINES, lines, NULL);
+		float line_y = LOBBY_LAYOUT_BAR_TOP +
+			(LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - (lines_count * STATUS_LINE - (STATUS_LINE - STATUS_SIZE))) / 2 + 0.5f;
+
+		for (line = 0; line < lines_count; line++)
+		{
+			ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, PROMPTS_RIGHT_EDGE, line_y + line * STATUS_LINE, UI_ALIGN_LEFT,
+				COLOR_DIM, 0, lines[line]);
+		}
+	}
 	for (index = 0; index < count; index++)
 	{
 		x = prompt(buttons[index], words[index], x, y, PROMPT_BUTTON, PROMPT_TEXT, on[index], LOBBY_LAYOUT_BAR_TOP,
