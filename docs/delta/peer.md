@@ -839,7 +839,7 @@ of Delta's goes into the game protocol.
     off; at most 63 characters of printable ASCII without `|`, one line of
     their chat. A Delta machine never gets it, nor does any machine while
     the host has no Delta (nobody can be told apart). `port/linux/game/
-    opence_welcome.c` decides it, tested in `opence_welcome_test.c`.
+    opence_welcome.c` decides it.
   - **A Chupathingy client** whose host has no Delta chat (an OpenCE host)
     follows that host's `chat_config`: it says its lines as `chat_up` once
     the host allows chat, and shows each `chat_down` as a line of the

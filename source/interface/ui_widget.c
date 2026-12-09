@@ -4452,8 +4452,7 @@ static boolean ui_widget_setup_entry_item(
 
 /* the row's words and its description's. The setup screen's row is SETUP
 here: the Xbox's own third row is already ADVANCED SETUP (its controls), so
-the Chupathingy menus' name for it would show twice
-(tools/test_menu_unique_rows.py) */
+the Chupathingy menus' name for it would show twice */
 static wchar_t const *ui_widget_setup_entry_label(
 	short kind)
 {
