@@ -132,7 +132,7 @@ What works:
   Legendary when there's none. SPV3's `initc.txt` runs at start, after
   `init.txt`.
 - Its post-processing, on OpenGL and on bgfx. It costs frame rate. Turn it
-  off with `display.opensauce_post_processing = false`.
+  off with `display.opensauce_effects = false`.
 - Its skies and lighting change when its scripts ask, as on a30, b30 and
   d40.
 - All four grenade types, cluster and anti-matter included.
