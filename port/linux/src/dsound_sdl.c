@@ -22,8 +22,8 @@ resampling) and applies:
 	  and occlusion levels, their high frequency levels a low pass at the
 	  environment's HF reference: a sound behind a wall is muffled.
 3D voices also send to the Xbox's reverb of the environment the listener is
-in (reverb: dsound_xbox_reverb.inl). On stereo output with audio.hrtf on, 3D
-voices go through the Xbox's HRTF instead of the pan (hrtf:
+in (reverb: dsound_xbox_reverb.inl). On stereo output with the HRTF on
+(audio.3d "headphones"), 3D voices go through the Xbox's HRTF instead of the pan (hrtf:
 dsound_xbox_hrtf.inl). A moving 3D voice is
 Doppler shifted (doppler_ratio; audio.doppler = false leaves it), and a
 voice whose tag gives it a sound cone is quieter facing away
@@ -59,8 +59,10 @@ The audio probe (port/linux/game/audio_probe.c) records the mixer's output,
 and the reverb's input and output apart (recording).
 
 audio.volume sets the master volume (default 1.0); audio.loudness the
-output's level ("xbox" or "louder"); audio.reverb = false
-turns the reverb off; audio.resampling = "sinc" resamples with a longer
+output's level ("xbox" or "louder"); audio.3d turns the
+reverb and the HRTF on or off (port_config.c's config_audio_reverb and
+config_audio_hrtf, an older file's audio.reverb and audio.hrtf while it
+isn't set); audio.resampling = "sinc" resamples with a longer
 windowed sinc, "linear" by linear interpolation (resampling);
 audio.enabled = false skips opening a
 device; audio.buffer_frames sets the device's buffer; audio.channels
@@ -308,7 +310,7 @@ static DSI3DL2LISTENER environment =
 	DSBVOLUME_MIN, 0, 0.0f, 1.49f, 0.83f, -2602, 0.007f, 200, 0.011f, 100.0f, 100.0f, 5000.0f
 };
 static unsigned long environment_serial;
-/* audio.reverb */
+/* the reverb (audio.3d: config_audio_reverb) */
 static BOOL reverb_enabled = TRUE;
 /* audio.resampling: the Xbox's low pass ("xbox", the default), the long
 windowed sinc ("sinc") or between the frames either side ("linear") */
@@ -338,7 +340,7 @@ static enum resampling_mode resampling_mode_read(void)
 		return RESAMPLING_SINC;
 	return setting && !strcmp(setting, "linear") ? RESAMPLING_LINEAR : RESAMPLING_XBOX;
 }
-/* audio.hrtf: whether 3D voices are rendered for headphones (hrtf_update),
+/* the HRTF (audio.3d: config_audio_hrtf): whether 3D voices are rendered for headphones (hrtf_update),
 and how far the mixer has faded to it (0 to 1) */
 static volatile BOOL hrtf_wanted = FALSE;
 /* audio.doppler */
@@ -955,8 +957,8 @@ static void voice_surround_gains(const struct sdl_stream *stream, float gains[2]
 
 /* ---------- the HRTF
 
-audio.hrtf = "on" (or "auto", on an output whose name says it is
-headphones) renders 3D voices on stereo output through the Xbox's own
+The HRTF on (audio.3d "headphones", or "auto" on an output whose name says
+it is headphones: config_audio_hrtf) renders 3D voices on stereo output through the Xbox's own
 head-related transfer function, as measured on an Xbox (dsound_xbox_hrtf.inl:
 each ear's level in nine bands and its delay, for every direction, fitted to
 recordings of an Xbox's output; OpenH1's model, brought over by chester in
@@ -977,7 +979,7 @@ static BOOL hrtf_ready;
 #include "dsound_xbox_hrtf.inl"
 
 /* how much of a 3D voice the HRTF takes (0 to 1), the rest the stereo
-pan's: none on surround output or with audio.hrtf off, and the fade between
+pan's: none on surround output or with the HRTF off, and the fade between
 while it is turned on or off */
 static float hrtf_share(const struct sdl_stream *stream)
 {
@@ -1427,7 +1429,7 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	float target_surround[2][MAXIMUM_OUTPUT_CHANNELS], surround_gains[2][MAXIMUM_OUTPUT_CHANNELS];
 	float ramp_surround[2][MAXIMUM_OUTPUT_CHANNELS];
 	unsigned long speaker;
-	/* on stereo output with audio.hrtf, the binaural rendering's share of a
+	/* on stereo output with the HRTF on, the binaural rendering's share of a
 	3D voice, and its targets (hrtf) */
 	float share, target_hrtf = 0.0f;
 	struct hrtf_parameters hrtf_parameters;
@@ -1737,8 +1739,8 @@ before: each 3D voice's room send, at the listener's and its own room
 levels with occlusion, low passed at the HF reference (voice_gains), on a
 mono bus (reverb.send); it plays from the front and back pairs on
 surround output, and on stereo each side's back channel at -3 dB with its
-front, as the Xbox's stereo downmix did. audio.reverb = false fades it out
-and stops it. */
+front, as the Xbox's stereo downmix did. The reverb off (audio.3d "off" or
+"hrtf": config_audio_reverb) fades it out and stops it. */
 
 #include "dsound_xbox_reverb.inl"
 
@@ -2114,7 +2116,7 @@ void audio_capture_stop(void)
 	capture.ring = NULL;
 }
 
-/* hrtf_level moved towards audio.hrtf's (hrtf_update) */
+/* hrtf_level moved towards the HRTF's setting (hrtf_update) */
 static void hrtf_fade(unsigned long frames)
 {
 	float target = hrtf_wanted && output_channels == 2 ? 1.0f : 0.0f;
@@ -2390,7 +2392,7 @@ static void audio_device_update(void)
 }
 
 /* whether the output's name says it is headphones (a headset, earbuds),
-for audio.hrtf = "auto": SDL does not say what is plugged in, but the
+for audio.3d = "auto": SDL does not say what is plugged in, but the
 systems name a headphone output so (macOS "External Headphones", AirPods,
 PipeWire's and Windows' "Headphones", a USB or Bluetooth headset) */
 static BOOL audio_output_is_headphones(char *name, unsigned long name_size)
@@ -2419,7 +2421,8 @@ static BOOL audio_output_is_headphones(char *name, unsigned long name_size)
 	return FALSE;
 }
 
-/* audio.hrtf read again (the game's thread): "on", "off", or "auto" for on
+/* the HRTF's setting read again (the game's thread, config_audio_hrtf):
+"on", "off", or "auto" for on
 when the output is headphones, checked again as the output changes; the
 responses loaded the first time they are wanted, here, not on the mixer's
 thread */
@@ -2428,7 +2431,7 @@ static BOOL hrtf_automatic = FALSE;
 static void hrtf_update(void)
 {
 	static int logged = -1;
-	const char *setting = config_string("audio.hrtf");
+	const char *setting = config_audio_hrtf();
 	char name[256] = "";
 	BOOL wanted;
 
@@ -2443,7 +2446,8 @@ static void hrtf_update(void)
 		wanted = FALSE;
 	if ((int)wanted != logged)
 	{
-		platform_log("audio: the Xbox's HRTF (audio.hrtf \"%s\") %s%s%s%s", setting, wanted ? "on" : "off",
+		platform_log("audio: the Xbox's HRTF (audio.3d \"%s\") %s%s%s%s",
+			config_audio_3d_word() ? config_audio_3d_word() : setting, wanted ? "on" : "off",
 			name[0] ? " (output \"" : "", name, name[0] ? "\")" : "");
 		logged = (int)wanted;
 	}
@@ -2504,7 +2508,7 @@ static void audio_start(void)
 #endif
 	master_volume = (float)config_real("audio.volume");
 	output_loudness_read();
-	reverb_enabled = config_boolean("audio.reverb");
+	reverb_enabled = config_audio_reverb();
 	resampling_mode = resampling_mode_read();
 	doppler_enabled = config_boolean("audio.doppler");
 	resampler_initialize();
@@ -2806,7 +2810,7 @@ VOID WINAPI DirectSoundDoWork(void)
 {
 	static unsigned long volume_read_at = (unsigned long)-1;
 
-	/* (audio.volume, audio.loudness, audio.reverb, audio.resampling and
+	/* (audio.volume, audio.loudness, audio.3d, audio.resampling and
 	audio.device read again when the settings change: on the game's thread,
 	not the mixer's, whose lock the config's file I/O would hold) */
 	if (volume_read_at != config_changes())
@@ -2814,7 +2818,7 @@ VOID WINAPI DirectSoundDoWork(void)
 		volume_read_at = config_changes();
 		master_volume = (float)config_real("audio.volume");
 		output_loudness_read();
-		reverb_enabled = config_boolean("audio.reverb");
+		reverb_enabled = config_audio_reverb();
 		resampling_mode = resampling_mode_read();
 		doppler_enabled = config_boolean("audio.doppler");
 		audio_device_update();
@@ -3382,7 +3386,7 @@ Each speaker heard in voice chat plays through a voice of its own here,
 beside the game's: mono 16-bit PCM at the output rate (no resampling), fed
 20 ms at a time as it is decoded. A voice heard from where its speaker is
 (a proximity voice) is a 3D voice placed at the speaker, so it takes the
-mixer's distance rolloff, its pan or Headphone 3D (audio.hrtf) and the
+mixer's distance rolloff, its pan or Headphone 3D (audio.3d) and the
 reverb's send like the game's own sounds. Any other plays in the middle, at
 its gain. With audio.voice_positional off a proximity voice is panned and
 faded by distance alone (dsound_voice_place). Called on the game's thread,

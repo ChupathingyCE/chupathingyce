@@ -165,7 +165,13 @@ static const char *const menus_engine_names[] = { "CLASSIC", "NEW", NULL };
 /* display.title_font's (hud_hires.c, menu_files.c, ui_overlay.c) */
 static const char *const title_font_choices[] = { "classic", "cyborg", "halo", NULL };
 static const char *const channels_choices[] = { "auto", "stereo", "5.1", "7.1", NULL };
-static const char *const hrtf_choices[] = { "on", "off", "auto", NULL };
+/* audio.3d's (port_config.c's config_audio_3d_word): the reverb alone, the
+Xbox's 3D sound (its HRTF) with it, or that on an output named headphones
+only. "hrtf", the HRTF without the reverb, isn't one to pick: an older
+file's, or a slow console's default, shows as HEADPHONES ONLY (and an older
+file's AUTO without the reverb as CUSTOM) until one is picked */
+static const char *const audio_3d_choices[] = { "off", "reverb", "headphones", "auto", NULL };
+static const char *const audio_3d_names[] = { "OFF", "REVERB", "HEADPHONES", "AUTO", NULL };
 static const char *const buffer_choices[] = { "256", "512", "1024", "2048", "4096", NULL };
 /* controls.delta's: the F keys the game leaves free (F1 is Back, F2 Start,
 F11 full screen, F12 the mouse) */
@@ -353,8 +359,7 @@ static const struct settings_row settings_rows[] =
 #endif
 	{ _in_audio, "SPEAKERS", "audio.channels", _kind_choices, channels_choices, NULL, 1, 0 },
 	{ _in_audio | _in_guide, "LOUDNESS", "audio.loudness", _kind_words, NULL, NULL, 0, 0 },
-	{ _in_audio, "HEADPHONE 3D", "audio.hrtf", _kind_choices, hrtf_choices, NULL, 0, 0 },
-	{ _in_audio, "REVERB", "audio.reverb", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_audio, "3D AUDIO", "audio.3d", _kind_choices, audio_3d_choices, audio_3d_names, 0, 0 },
 	{ _in_audio, "DOPPLER", "audio.doppler", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "HIT SOUNDS", "audio.hit_sounds", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "MODS FOLDER", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
@@ -494,6 +499,12 @@ static void current(const char *key, char *text, int size)
 	if (!strcmp(key, "display.opensauce_effects") && config_setting_kind(key) >= 0)
 	{
 		snprintf(text, (size_t)size, "%s", config_opensauce_effects() ? "true" : "false");
+		return;
+	}
+	/* (3D AUDIO: what plays, the older two's while it isn't set) */
+	if (!strcmp(key, "audio.3d") && config_audio_3d_word())
+	{
+		snprintf(text, (size_t)size, "%s", config_audio_3d_word());
 		return;
 	}
 	if (!config_text(key, text, (size_t)size))
@@ -705,6 +716,8 @@ static int row_write(const struct settings_row *row, const char *value)
 		return config_frame_rate_choose(value);
 	if (!strcmp(row->key, "network.map_downloads"))
 		return config_map_downloads_choose(value);
+	if (!strcmp(row->key, "audio.3d"))
+		return config_audio_3d_choose(value);
 	return config_write(row->key, value);
 }
 
@@ -1063,6 +1076,12 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "XBOX");
 		return;
 	}
+	/* (3D AUDIO's HRTF without the reverb, not one of the row's) */
+	if (!strcmp(row->key, "audio.3d") && same(value, "hrtf"))
+	{
+		snprintf(text, (size_t)size, "HEADPHONES ONLY");
+		return;
+	}
 	shown(value, text, size);
 }
 
@@ -1180,6 +1199,8 @@ void settings_row_reset(const struct settings_row *row)
 		config_frame_rate_reset();
 	else if (!strcmp(row->key, "network.map_downloads"))
 		config_map_downloads_reset();
+	else if (!strcmp(row->key, "audio.3d"))
+		config_audio_3d_reset();
 	else
 		config_reset(row->key);
 #ifdef HALO_LAUNCHER
@@ -1329,10 +1350,8 @@ static const struct
 	  "Choose the audio output device." },
 	{ "audio.channels",
 	  "Stereo or surround. Takes effect on restart." },
-	{ "audio.hrtf",
-	  "3D sound as on the Xbox. Turn off for speakers." },
-	{ "audio.reverb",
-	  "Echo that matches the place you are in." },
+	{ "audio.3d",
+	  "Headphones is the Xbox's 3D sound and echo. Reverb alone suits speakers." },
 	{ "audio.doppler",
 	  "Pitch shift of moving sounds, as on the Xbox." },
 	{ "audio.hit_sounds",

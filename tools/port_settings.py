@@ -303,8 +303,8 @@ SCREENS = {
     "audio_settings": {
         "screen": "audio_settings_screen",
         "header": ("header_profile_audio_settings", f"{PE}/audio_settings/header_profile_audio_settings"),
-        # (30, as the Xbox's lists, with the help line a little lower for
-        # its ten rows, as Network Setup's: the last, MODS, ends at 371)
+        # (30, as the Xbox's lists, with the help line a little lower, as
+        # Network Setup's)
         "spacing": 30,
         "help_top": 376,
         "rows": [
@@ -320,10 +320,12 @@ SCREENS = {
             # (read when the game starts: dsound_sdl.c)
             ("SPEAKERS:", "audio.channels", [("AUTO", "auto"), ("STEREO", "stereo"), ("5.1", "5.1"), ("7.1", "7.1")],
              "Stereo or surround. Takes effect on restart.", "desktop"),
-            ("HEADPHONE 3D:", "audio.hrtf", [("OFF", "off"), ("ON", "on"), ("AUTO", "auto")],
-             "3D sound as on the Xbox. Turn off for speakers.", None),
-            ("REVERB:", "audio.reverb", ON_OFF,
-             "Echo that matches the place you are in.", None),
+            # (audio.3d: the HRTF and the reverb as one, port_config.c's
+            # config_audio_3d_word, an older file's two while it isn't set;
+            # menu_functions.c writes it with config_audio_3d_choose)
+            ("3D AUDIO:", "audio.3d", [("OFF", "off"), ("REVERB", "reverb"), ("HEADPHONES", "headphones"),
+                                       ("AUTO", "auto")],
+             "Headphones is the Xbox's 3D sound and echo.\nReverb alone suits speakers.", None),
             ("DOPPLER:", "audio.doppler", ON_OFF,
              "Pitch shift of moving sounds, as on the Xbox.", None),
             ("HIT SOUNDS:", "audio.hit_sounds", ON_OFF,

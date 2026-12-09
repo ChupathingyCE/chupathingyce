@@ -56,6 +56,10 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	                                         reset (config_map_downloads_reset),
 	                                         then prints "playlist_downloads=<word>"
 	                                         (config_playlist_downloads)
+	port_config_test audio3d [word|reset]    3D AUDIO picked (config_audio_3d_choose)
+	                                         or reset, then prints "audio_hrtf=",
+	                                         "audio_reverb=" and "audio_3d=" (the
+	                                         row's word, config_audio_3d_word)
 	port_config_test launcher [mode]         how the game starts chosen (with a
 	                                         mode or "ask",
 	                                         config_launcher_mode_choose), then
@@ -364,6 +368,19 @@ int main(int argc, char **argv)
 			printf("choose failed\n");
 		printf("launcher_asks=%d\nlauncher_named=%s\nlauncher_answered=%d\n", config_launcher_mode_asks(),
 			config_launcher_mode_named(), config_launcher_mode_answered());
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "audio3d"))
+	{
+		const char *word;
+
+		if (argc >= 3 && !strcmp(argv[2], "reset"))
+			config_audio_3d_reset();
+		else if (argc >= 3 && !config_audio_3d_choose(argv[2]))
+			printf("choose failed\n");
+		word = config_audio_3d_word();
+		printf("audio_hrtf=%s\naudio_reverb=%d\naudio_3d=%s\n", config_audio_hrtf(), config_audio_reverb(),
+			word ? word : "(none)");
 		return 0;
 	}
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))
