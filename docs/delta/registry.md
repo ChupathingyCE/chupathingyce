@@ -432,6 +432,8 @@ for a certificate that chains to the root keys of the network that set it.
 | Mark | Name | Meaning |
 | --- | --- | --- |
 | 0x01000000 | `developer` | a developer of the issuing network's project |
+| 0x02000000 | `tester` | a tester of the issuing network's project |
+| 0x04000000 | `owner` | the issuing network's project lead |
 
 ## Report reasons
 
