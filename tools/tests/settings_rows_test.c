@@ -23,6 +23,7 @@ Several commands may follow one another on one line, run in order, as the
 rows are in one run of the game (a page accepted: PRESET, then LIGHTING).
 */
 
+#include "halo_port_features.h"
 #include "settings_rows.h"
 
 #include <stdio.h>
@@ -96,6 +97,22 @@ int steam_link_poll(char *qr_text, int size, char *error, int error_size)
 	(void)error_size;
 	return 0;
 }
+
+#ifdef HALO_PORT_MODERN_LIGHTING
+/* (modern_lighting.c's, on the 64-bit Windows and Linux builds: every row
+available, with nothing to say) */
+int halo_ml_setting_unavailable(const char *key)
+{
+	(void)key;
+	return 0;
+}
+
+const char *halo_ml_setting_note(const char *key)
+{
+	(void)key;
+	return NULL;
+}
+#endif
 
 static const struct settings_row *row_any(const char *key)
 {

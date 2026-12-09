@@ -256,7 +256,8 @@ def build(cc, kind, directory, rows=False):
 	(source / "SDL3").mkdir(parents=True, exist_ok=True)
 	shutil.copy(ROOT / "port/linux/src/port_config.c", source)
 	if rows:
-		for name in ("settings_rows.c", "settings_rows.h", "steam_client_bridge.h", "workshop_decisions.h", "launcher.h"):
+		for name in ("settings_rows.c", "settings_rows.h", "steam_client_bridge.h", "workshop_decisions.h", "launcher.h",
+			"modern_lighting.h"):
 			shutil.copy(ROOT / "port/linux/src" / name, source)
 	shutil.copy(ROOT / "port/linux/src/port_config.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
@@ -1927,7 +1928,7 @@ def test_rows_preset_accept(program, directory, kind):
 	# (CUSTOM where Performance turns the light effects off: not on Android
 	# and the consoles, which have none)
 	custom = row_values(output)["display.lighting"][0] == "CUSTOM"
-	check(custom == (kind in ("desktop", "desktop32", "steamlink")), f"accept/performance: {output}")
+	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink")), f"accept/performance: {output}")
 	_, output = case.run("rows", "choose", "display.lighting", str(enhanced))
 	check("choose=1" in output and row_values(output)["display.lighting"][0] == "ENHANCED", f"accept/enhanced: {output}")
 	check(file_values(case, "display.lighting")["display.lighting"] == '"enhanced"', f"accept/enhanced: {case.text()}")
@@ -2369,7 +2370,7 @@ def main():
 		except AssertionError as error:
 			print(f"FAIL steamlink: test_steamlink_preset: {error}")
 			failures += 1
-		for kind in ("desktop", "desktop32", "android", "console", "steamlink"):
+		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept,):
 				try:
