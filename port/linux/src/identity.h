@@ -8,8 +8,7 @@ issuer certificate (CISS) the identity root keys vouch for
 and when to enroll, refresh and get a token (browser.c's thread does the
 asking).
 
-No SDL and no game here, so its tests build anywhere
-(port/linux/tests/identity_test.c, tools/test_identity.py). Every binary
+No SDL and no game here, so it builds anywhere. Every binary
 form is read and written byte by byte, little-endian, so big-endian hosts
 read them the same. Times are Unix seconds.
 */

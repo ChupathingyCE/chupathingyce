@@ -70,6 +70,11 @@ int platform_display_native_size(long *width, long *height)
 	return 1;
 }
 
+int platform_refresh_rates_settable(void)
+{
+	return 1;
+}
+
 int platform_window_sizes(long *widths, long *heights, int maximum)
 {
 	static const long sizes[][2] = { { 640, 480 }, { 960, 720 }, { 1280, 720 }, { 1280, 960 }, { 1600, 900 },

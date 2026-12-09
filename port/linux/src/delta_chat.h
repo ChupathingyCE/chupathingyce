@@ -3,9 +3,8 @@ DELTA_CHAT.H
 
 Text chat's rules that need no game (docs/delta/peer.md, Chat): the blocked-words
 filter, the host's decision on a line, and the duplicate check. Plain C with
-no platform dependency and no allocation, so the tests
-(port/linux/tests/delta_test.c), the dedicated server and the game build it
-as it is.
+no platform dependency and no allocation, so the dedicated server and the
+game build it as it is.
 
 The filter reads the blocked names list's format (port/linux/host/blocked_names.txt:
 "<kind> <word>" lines, the words in ROT13) and a player's own list (plain

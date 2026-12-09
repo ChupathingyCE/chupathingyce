@@ -61,6 +61,7 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"lua.scripts": "true",
+		"display.menus_engine": "overlay",
 	},
 	"desktop32": {
 		"display.anti_aliasing": "off",
@@ -74,6 +75,7 @@ DEFAULTS = {
 		"network.team_change": "off",
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
+		"display.menus_engine": "overlay",
 	},
 	"android": {
 		"display.anti_aliasing": "off",
@@ -87,6 +89,7 @@ DEFAULTS = {
 		"network.team_change": "off",
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
+		"display.menus_engine": "overlay",
 	},
 	"server": {
 		"display.anti_aliasing": "off",
@@ -110,6 +113,7 @@ DEFAULTS = {
 		"display.player_names": "none",
 		"display.follow_camera": "off",
 		"network.team_change": "off",
+		"display.menus_engine": "widgets",
 	},
 }
 
@@ -131,11 +135,12 @@ OLD = {
 	"audio.resampling": "sinc",
 	"audio.loudness": "louder",
 	"lua.scripts": "false",
+	"display.menus_engine": "widgets",
 }
 CHANGED = {
-	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"],
-	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
-	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
+	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"],
+	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
+	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
 	"server": [],
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
 		"audio.resampling", "audio.loudness"],
@@ -148,14 +153,17 @@ SECOND = ["network.tunnel_port"]
 THIRD = ["game.start_with_one_player"]
 FOURTH = ["audio.hrtf"]
 FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
-LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"]
+LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
 # the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
 # only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
 # are all asked after the fifth; the twelfth, the Steam Link's Performance
-# preset, is the Steam Link's only: test_steamlink_preset)
-GENERATION = "13"
+# preset, is the Steam Link's only: test_steamlink_preset; the fourteenth is
+# kept for display.glow's retired values (#2510); the fifteenth, the menus'
+# settings pages on the overlay, the Guide's builds' only, and not a file
+# that names the Xbox menus: test_menus_engine_xbox_set)
+GENERATION = "15"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -496,8 +504,11 @@ def test_answered_earlier(program, directory, defaults, kind):
 		check(("No names above heads, as on the Xbox" in output) == names, f"earlier/{answer}: words for names above heads")
 		check("No follow camera while you wait to respawn" in output, f"earlier/{answer}: no words for the follow camera")
 		check("No team changes in games you host" in output, f"earlier/{answer}: no words for team changes")
-		check("Sharper shadows" not in output and "menus" not in output and "A fixed port" not in output and
-			"Start a game you host alone" not in output,
+		# (the words asked, after the log's lines: "The Chupathingy menus" is
+		# the first question's)
+		asked = output[output.find("pending="):]
+		check("Sharper shadows" not in asked and "Chupathingy menus" not in asked and "A fixed port" not in asked and
+			"Start a game you host alone" not in asked,
 			f"earlier/{answer}: asked again: {output}")
 		case.run("answer", answer)
 		values, _ = case.get("audio.hrtf", "display.shadow_resolution")
@@ -1179,6 +1190,37 @@ def test_coop_enemies_default(program, directory, defaults, kind):
 		check(value_lines(case.text(), "coop_enemies_mode")[0] == [f'coop_enemies_mode = "{chosen}"'],
 			f"coop_enemies/{kind}: beside the comment, {chosen} rewritten: {case.text()!r}")
 	# (no file at all: a new install is none, as the first check)
+
+
+def test_menus_engine_xbox_set(program, directory, defaults, kind):
+	"""The overlay's settings pages are the Chupathingy menus' only: a file
+	from the previous release that names the Xbox menus (or the retired
+	Gearbox ones) is not asked about them, and keeps following the default;
+	one that names the Chupathingy menus, or leaves them at the Xbox's old
+	default (asked to move to the Chupathingy menus), is asked."""
+	if "display.menus_engine" not in CHANGED.get(kind, []):
+		return
+	words = "The new Video, Audio and Network pages"
+	for menus, asked in (("xbox", False), ("gearbox", False), ("chupathingy", True), (None, True)):
+		case = Case(program, directory / f"menus_engine_{menus or 'default'}")
+		text = previous_release_file(case, kind)
+		if menus:
+			text = re.sub(r"^# menus = .*$", f'menus = "{menus}"', text, flags=re.M)
+		case.path.write_text(text)
+		count, output = pending(case)
+		check((words in output) == asked, f"menus_engine/{kind}: menus {menus}: asked {words in output}: {output}")
+		for answer in ("new", "keep"):
+			case.path.write_text(text)
+			case.run("answer", answer)
+			after = case.text()
+			values, _ = case.get("display.menus_engine")
+			if asked and answer == "keep":
+				check(values["display.menus_engine"] == "widgets", f"menus_engine/{kind}: menus {menus}: keep: {values}")
+			else:
+				check(values["display.menus_engine"] == "overlay", f"menus_engine/{kind}: menus {menus}/{answer}: {values}")
+				check(not re.search(r'^menus_engine = ', after, re.M), f"menus_engine/{kind}: menus {menus}/{answer}: written")
+			if count:
+				check(re.search(rf"^defaults_answered = {GENERATION}$", after, re.M), f"menus_engine/{kind}: {menus}/{answer}: not answered")
 
 
 def test_packaged_install(program, directory, defaults, kind):
@@ -3495,7 +3537,7 @@ def main():
 			for test in (test_unique_settings, test_new_file, test_previous_release_file, test_answered_first_question,
 				test_start_alone, test_answered_earlier, test_chosen_port_kept, test_file_without_the_settings,
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
-				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
+				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,

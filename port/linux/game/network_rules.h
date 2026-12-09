@@ -11,9 +11,7 @@ message, how near a static target's copy must be), and the layouts those
 versions' facts make, which a signed legacy table extends for newer versions
 (delta.h, "layouts"), a host's budget for its client machines' lobby
 messages, and which machines a host's limit on machines of one address
-refuses. network_distributed.c asks, the unit tests (port/linux/tests/
-network_rules_test.c, lobby_budget_test.c, address_limit_test.c) check the
-answers byte for byte. Nothing here has
+refuses. network_distributed.c asks. Nothing here has
 a dependency but the C library and delta.h's numbers; multi-byte values are
 little-endian, as on every machine the game runs on.
 */
