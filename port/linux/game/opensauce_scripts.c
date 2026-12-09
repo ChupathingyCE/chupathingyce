@@ -914,6 +914,9 @@ static boolean opensauce_script_data(
 		char const *data_name = opensauce_string_argument(arguments[1]);
 		real *field = NULL;
 
+		/* (OpenSauce's own three, its g_weapon_real_fields, and no more: a
+		name it doesn't know, such as "illumination", which some maps'
+		scripts ask for, gets -1 and sets nothing, as it does there. #2134) */
 		if (weapon)
 		{
 			if (!strcmp(data_name, "heat"))
