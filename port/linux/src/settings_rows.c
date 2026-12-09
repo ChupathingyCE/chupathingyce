@@ -1537,6 +1537,18 @@ int settings_row_choice_default(const struct settings_row *row)
 	}
 	if (!config_default(row->key, value, sizeof(value)))
 		return -1;
+	/* (DISPLAY MODE's and WINDOW SIZE's default, empty: what an older file's
+	display.fullscreen or display.window_scale gives, never the setting's own
+	value, as the setup screen's reset and the old pages have it) */
+	if (!value[0] && !strcmp(row->key, "display.mode"))
+		snprintf(value, sizeof(value), "%s", config_boolean("display.fullscreen") ? "borderless" : "windowed");
+	if (!value[0] && !strcmp(row->key, "display.window_size"))
+	{
+		long scale = config_integer("display.window_scale");
+
+		scale = scale < 1 ? 1 : scale;
+		snprintf(value, sizeof(value), "%ldx%ld", 640 * scale, 480 * scale);
+	}
 	return choice_of(row, value);
 }
 

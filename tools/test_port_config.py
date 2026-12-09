@@ -2199,6 +2199,29 @@ def test_rows_window(program, directory, kind):
 	case.path.write_text(with_lines(text, {"display.fullscreen": "true", "display.window_scale": "3"}))
 	_, output = case.run("rows", "value", "display.mode")
 	check(row_values(output)["display.mode"][0] == "BORDERLESS", f"rows/window: {output}")
+	# (the default, as DEFAULTS sets it: what the older keys give, whatever
+	# display.mode and display.window_size are, as the setup screen's reset)
+	for fullscreen, scale, mode_name, size in (("true", "2", "BORDERLESS", "1280x960"), ("false", "1", "WINDOWED", "640x480"),
+		(None, None, None, "1280x960")):
+		values = {"display.mode": '"windowed"', "display.window_size": '"1600x900"'}
+		values.update({name: value for name, value in (("display.fullscreen", fullscreen), ("display.window_scale", scale)) if value})
+		case.path.write_text(with_lines(text, values))
+		_, output = case.run("rows", "value", "display.mode")
+		mode = row_values(output)["display.mode"]
+		_, output = case.run("rows", "value", "display.window_size")
+		window = row_values(output)["display.window_size"]
+		case.path.write_text(with_lines(text, values))
+		# (the default's index names what the reset gives)
+		_, output = case.run("rows", "reset", "display.mode")
+		reset_mode = row_values(output)["display.mode"]
+		check(mode[2] == reset_mode[1] and (mode_name is None or reset_mode[0] == mode_name),
+			f"rows/window/default {values}: {mode} reset {reset_mode}")
+		if window:
+			case.path.write_text(with_lines(text, values))
+			_, output = case.run("rows", "reset", "display.window_size")
+			reset_window = row_values(output)["display.window_size"]
+			check(window[2] == reset_window[1] >= 0 and reset_window[0].lower() == size,
+				f"rows/window/default size {values}: {window} reset {reset_window}")
 
 
 HDR_DETAILS = {"display.hdr_tone_mapping": 1, "display.hdr_exposure": 1, "display.hdr_paper_white": 2,
