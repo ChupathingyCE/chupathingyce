@@ -2942,6 +2942,44 @@ static void draw_list(void)
 	}
 }
 
+/* the card's map name at y in width, never cut: on two lines where one
+isn't enough, smaller where two aren't, and read left to right (a marquee)
+where even that isn't. Where the line under it goes */
+static float draw_card_map_name(float x, float y, float width)
+{
+	static float const sizes[] = { 12.0f, 10.0f };
+	static char shown[sizeof(lobby.map_name)];
+	static unsigned long since;
+	char lines[2][GUIDE_LAYOUT_LINE_SIZE];
+	char text[GUIDE_LAYOUT_LINE_SIZE];
+	short index, line;
+
+	for (index = 0; index < (short)NUMBEROF(sizes); index++)
+	{
+		int cut = 0;
+		int count = guide_layout_wrap(lobby.map_name, width, sizes[index], measure, NULL, 2, lines, &cut);
+
+		if (cut)
+			continue;
+		for (line = 0; line < count; line++)
+		{
+			ui_overlay_text_glow(UI_FONT_MENU, sizes[index], x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, lines[line]);
+			y += sizes[index] + 2;
+		}
+		return y + 2;
+	}
+	/* (the marquee starts again for another name) */
+	if (strcmp(shown, lobby.map_name))
+	{
+		copy_text(shown, sizeof(shown), lobby.map_name);
+		since = system_milliseconds();
+	}
+	guide_layout_marquee(lobby.map_name, width, sizes[0], measure, NULL, system_milliseconds() - since, text,
+		sizeof(text));
+	ui_overlay_text_glow(UI_FONT_MENU, sizes[0], x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
+	return y + 16;
+}
+
 static void draw_card(void)
 {
 	struct lobby_layout const *layout = &lobby.layout;
@@ -2969,9 +3007,7 @@ static void draw_card(void)
 	ui_overlay_text(UI_FONT_MENU, 6.5f, text_x, y, UI_ALIGN_LEFT, COLOR_DIM,
 		lobby.state == _lobby_preview ? "NOW PLAYING" : lobby.state == _lobby_server ? "NEXT GAME" : "MAP");
 	y += 10;
-	fitted(lobby.map_name, text_width, 12.0f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, 12.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
-	y += 16;
+	y = draw_card_map_name(text_x, y, text_width);
 	fitted(lobby.type_name, text_width, 9.0f, text, sizeof(text));
 	ui_overlay_text_glow(UI_FONT_MENU, 9.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TITLE, 0, text);
 	/* the countdown, under them */
