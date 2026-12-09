@@ -29,9 +29,9 @@ from .version import bgfx_tester
 
 BGFX_SOURCES = Path("build/bgfx")
 BGFX_REPOSITORIES = {
-    "bx": ("https://github.com/bkaradzic/bx.git", "57548da89a07771c5b0f8a6711149be70e08a329"),
-    "bimg": ("https://github.com/bkaradzic/bimg.git", "77bebb28e12956bfced82bb2cf7c19ac5735b6c8"),
-    "bgfx": ("https://github.com/bkaradzic/bgfx.git", "4608478e119667eab7635226f721ede32b0935c3"),
+    "bx": ("https://github.com/bkaradzic/bx.git", "9b0c873cd435f85b6708d10dab83adc648b87637"),
+    "bimg": ("https://github.com/bkaradzic/bimg.git", "8ac8ecf85671fb4923bf8e4ca53c1af38563298a"),
+    "bgfx": ("https://github.com/bkaradzic/bgfx.git", "a84e4ddbd280976537944d55f3d77d6bf17fc6ef"),
 }
 # our changes to bgfx, applied to the fetched sources (tools/bgfx-patches)
 BGFX_PATCHES = sorted(Path("tools/bgfx-patches").glob("*.patch"))
