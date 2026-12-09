@@ -7651,6 +7651,19 @@ const char *config_setting_name(int index)
 	return config_settings[index].platforms & CONFIG_PLATFORM ? config_settings[index].name : "";
 }
 
+const char *config_section_name(int index)
+{
+	return index >= 0 && (size_t)index < NUMBER_OF_CONFIG_SECTIONS ? config_sections[index].name : NULL;
+}
+
+int config_setting_retired(const char *name)
+{
+	long index = config_setting_index(name);
+
+	return index >= 0 && (config_settings[index].platforms & CONFIG_PLATFORM) &&
+		(config_settings[index].platforms & _platform_old) != 0;
+}
+
 int config_setting_kind(const char *name)
 {
 	long index = config_setting_index(name);

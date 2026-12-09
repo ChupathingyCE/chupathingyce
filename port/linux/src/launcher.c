@@ -181,7 +181,6 @@ enum
 	_action_open_game_folder,
 	_action_open_family_folder,
 	_action_check_family,
-	_action_downloads,
 	_action_pick_folder,
 	_action_send_logs,
 	_action_open_logs,
@@ -1415,17 +1414,6 @@ static struct row *row_add(int action, const char *label)
 	return row;
 }
 
-static const char *downloads_word(void)
-{
-	const char *setting = config_string("network.map_downloads");
-
-	if (!strcmp(setting, "always"))
-		return "ALWAYS";
-	if (!strcmp(setting, "never"))
-		return "NEVER";
-	return "ASK FIRST";
-}
-
 /* the newest crash report waiting in the logs folder: its time, 0 for none */
 static time_t last_crash(void)
 {
@@ -1454,75 +1442,50 @@ static time_t last_crash(void)
 
 /* ---------- Settings' rows */
 
-/* whether ALL lists a section: debug's only when one of its keys is set,
-the console's never on the desktop */
-static int section_listed(const char *section)
-{
-	const char *name;
-	int index;
-
-	if (!strcmp(section, "console"))
-		return 0;
-	if (strcmp(section, "debug"))
-		return 1;
-	for (index = 0; (name = config_setting_name(index)) != NULL; index++)
-	{
-		if (!strncmp(name, "debug.", 6) && config_chosen(name))
-			return 1;
-	}
-	return 0;
-}
-
-/* ALL: each section with its count, or one section's keys */
+/* ALL: each section of config.toml that has a setting no other tab shows,
+in the file's order, with their count; or one section's settings
+(settings_rows.h's settings_all_*: the settings table's, each with its
+label, values and help) */
 static void all_rows(void)
 {
-	char sections[24][32];
-	int counts[24], section_count = 0, index, section;
-	const char *name;
+	const char *section, *name;
+	int section_index, index;
 	struct row *row;
 
-	for (index = 0; (name = config_setting_name(index)) != NULL; index++)
+	for (section_index = 0; (section = config_section_name(section_index)) != NULL; section_index++)
 	{
-		const char *dot = strchr(name, '.');
-		char section_name[32];
+		size_t length = strlen(section);
+		int count = 0;
 
-		if (!name[0] || !dot || (size_t)(dot - name) >= sizeof(section_name))
+		if (launcher.screen == _screen_setting_keys && strcmp(section, launcher.setting_section))
 			continue;
-		snprintf(section_name, sizeof(section_name), "%.*s", (int)(dot - name), name);
-		if (launcher.screen == _screen_setting_keys)
+		for (index = 0; (name = config_setting_name(index)) != NULL; index++)
 		{
-			if (strcmp(section_name, launcher.setting_section))
+			const char *help;
+
+			if (strncmp(name, section, length) || name[length] != '.' || !settings_all_listed(name))
 				continue;
-			row = row_add(_action_setting_key, dot + 1);
+			count++;
+			if (launcher.screen != _screen_setting_keys)
+				continue;
+			row = row_add(_action_setting_key, settings_all_label(name));
 			snprintf(row->key, sizeof(row->key), "%s", name);
-			settings_key_value(name, row->value, sizeof(row->value));
-			row->cycles = config_setting_kind(name) != CONFIG_KIND_STRING || config_setting_word(name, 0) != NULL;
-			continue;
+			settings_all_value(name, row->value, sizeof(row->value));
+			help = settings_all_help(name);
+			if (help)
+				snprintf(row->help, sizeof(row->help), "%s", help);
+			row->cycles = 1;
 		}
-		for (section = 0; section < section_count && strcmp(sections[section], section_name); section++)
-			;
-		if (section == section_count && section_count < 24)
+		if (launcher.screen != _screen_setting_keys && count)
 		{
-			snprintf(sections[section_count], sizeof(sections[0]), "%s", section_name);
-			counts[section_count++] = 0;
+			char label[32];
+
+			settings_all_section_name(section, label, sizeof(label));
+			row = row_add(_action_settings_section, label);
+			snprintf(row->key, sizeof(row->key), "%s", section);
+			snprintf(row->value, sizeof(row->value), "%d", count);
+			row->value_color = COLOR_GREY;
 		}
-		if (section < section_count)
-			counts[section]++;
-	}
-	for (section = 0; section < section_count; section++)
-	{
-		if (!section_listed(sections[section]))
-			continue;
-		row = row_add(_action_settings_section, sections[section]);
-		upper(row->label);
-		for (index = 0; row->label[index]; index++)
-		{
-			if (row->label[index] == '_')
-				row->label[index] = ' ';
-		}
-		snprintf(row->key, sizeof(row->key), "%s", sections[section]);
-		snprintf(row->value, sizeof(row->value), "%d", counts[section]);
-		row->value_color = COLOR_GREY;
 	}
 }
 
@@ -1875,10 +1838,6 @@ static void build_rows(void)
 			break;
 		case _family_custom_edition:
 			row_add(_action_add_halo_pc, "ADD THE CE INSTALLER");
-			/* (MAP DOWNLOADS: for playlists' maps too) */
-			row = row_add(_action_downloads, "MAP DOWNLOADS");
-			row->cycles = 1;
-			snprintf(row->value, sizeof(row->value), "%s", downloads_word());
 			break;
 		case _family_halo_pc:
 			row_add(_action_add_halo_pc, "ADD FROM MY CD IMAGE");
@@ -2306,8 +2265,7 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 		{
 			char section[40];
 
-			snprintf(section, sizeof(section), "%s", launcher.setting_section);
-			upper(section);
+			settings_all_section_name(launcher.setting_section, section, sizeof(section));
 			ui_style_text(UI_TEXT_HEADING, x + 1.0f, y + 1.0f, UI_ALIGN_LEFT, section);
 			y += 18.0f;
 		}
@@ -3280,8 +3238,6 @@ static void act(const struct row *row)
 		set_status(color, "Checked: %s.", text);
 		break;
 	}
-	case _action_downloads:
-		break;
 	case _action_send_logs:
 		launcher.dialog = _dialog_send_ask;
 		launcher.dialog_selected = 1;
@@ -3364,8 +3320,6 @@ static void act(const struct row *row)
 /* a row's value changed with left (-1) or right (+1) */
 static void cycle(const struct row *row, int step)
 {
-	static const char *const words[] = { "ask", "always", "never" };
-	const char *setting;
 	int index;
 
 	if (row->action == _action_start_mode)
@@ -3416,17 +3370,7 @@ static void cycle(const struct row *row, int step)
 		return;
 	}
 	if (row->action == _action_setting_key)
-	{
-		settings_key_change(row->key, step);
-		return;
-	}
-	if (row->action != _action_downloads)
-		return;
-	setting = config_string("network.map_downloads");
-	for (index = 0; index < 3 && strcmp(setting, words[index]); index++)
-		;
-	index = ((index % 3) + step + 3) % 3;
-	config_map_downloads_choose(words[index]);
+		settings_all_change(row->key, step);
 }
 
 static void back(void)
@@ -3784,7 +3728,7 @@ static void input_taken(int button)
 				launcher.restart_needed = 1;
 		}
 		else if (row && row->action == _action_setting_key)
-			config_reset(row->key);
+			settings_all_reset(row->key);
 		else if (row && row->action == _action_open_path && row->argument == _port_folder_data)
 			choose(_action_pick_folder);
 		break;

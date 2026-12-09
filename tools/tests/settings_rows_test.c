@@ -22,6 +22,19 @@ screen's resolutions and audio devices left out), each found by its key.
 	settings_rows_test restart <key>...       after the other commands given
 	                                          before it on the same line:
 	                                          "<key>.restart=<0|1>"
+	settings_rows_test all                    the setup screen's ALL, each
+	                                          setting of the table this build
+	                                          has: "<key>.all=listed|<label>|
+	                                          <value>|<help>|<shown now 0|1>",
+	                                          or "<key>.all=<why it's out>"
+	settings_rows_test allstep <key> <step>   ALL's step (settings_all_change),
+	                                          then "<key>.allvalue=<value>"
+	settings_rows_test allreset <key>         ALL's Y (settings_all_reset),
+	                                          then as allstep
+	settings_rows_test homes                  each settings row's key and the
+	                                          places it shows in the Guide
+	                                          and on the setup screen's tabs:
+	                                          "<key>.home=<layer>:<place>"
 
 Several commands may follow one another on one line, run in order, as the
 rows are in one run of the game (a page accepted: PRESET, then LIGHTING).
@@ -29,6 +42,7 @@ rows are in one run of the game (a page accepted: PRESET, then LIGHTING).
 
 #include "halo_port_features.h"
 #include "settings_rows.h"
+#include "port_config.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,6 +154,70 @@ static void print_value(const char *key)
 		settings_row_choice_count(row));
 }
 
+/* each settings row's places: the Guide's SETTINGS (its pages' rows, then
+those of its group no page lists, at the end of GAME, as guide.c draws
+them) and the setup screen's tabs (launcher.c's page_rows and group_rows:
+a page's tab, the setup groups' rows no page lists, and the Guide's no page
+lists, on GAME) */
+static void print_homes(void)
+{
+	static const int setup_groups[] = { SETTINGS_GROUP_DISPLAY, SETTINGS_GROUP_AUDIO, SETTINGS_GROUP_NETWORK,
+		SETTINGS_GROUP_UPDATES };
+	const char *const *names = settings_page_names();
+	const struct settings_row *row;
+	int page, index;
+	size_t group;
+
+	for (page = 0; page < NUMBER_OF_SETTINGS_PAGES; page++)
+	{
+		const char *const *line;
+
+		for (line = settings_page_lines(page); line && *line; line++)
+		{
+			if ((*line)[0] == '#' || (*line)[0] == '=' || (*line)[0] == '@')
+				continue;
+			/* (the Guide draws a page's line with no settings row itself:
+			voice's) */
+			printf("%s.home=guide:%s\n", *line, names[page]);
+			if (settings_row_for_key_any_mode(*line))
+				printf("%s.home=setup:%s\n", *line, names[page]);
+		}
+	}
+	for (index = 0; (row = settings_row_at(SETTINGS_GROUP_GUIDE, index)) != NULL; index++)
+	{
+		if (settings_key_page(settings_row_key(row)) < 0)
+		{
+			int setup = 0;
+
+			printf("%s.home=guide:%s\n", settings_row_key(row), names[SETTINGS_PAGE_OTHER]);
+			for (group = 0; group < sizeof(setup_groups) / sizeof(setup_groups[0]); group++)
+			{
+				const struct settings_row *other;
+				int other_index;
+
+				for (other_index = 0; (other = settings_row_at(setup_groups[group], other_index)) != NULL;
+					other_index++)
+				{
+					setup |= other == row;
+				}
+			}
+			if (!setup)
+				printf("%s.home=setup:%s\n", settings_row_key(row), names[SETTINGS_PAGE_OTHER]);
+		}
+	}
+	for (group = 0; group < sizeof(setup_groups) / sizeof(setup_groups[0]); group++)
+	{
+		static const char *const tabs[] = { "DISPLAY", "SOUND", "NETWORK", "UPDATES" };
+
+		for (index = 0; (row = settings_row_at(setup_groups[group], index)) != NULL; index++)
+		{
+			/* (UPDATES lists its group's rows whatever page has them) */
+			if (settings_key_page(settings_row_key(row)) < 0 || setup_groups[group] == SETTINGS_GROUP_UPDATES)
+				printf("%s.home=setup:%s\n", settings_row_key(row), tabs[group]);
+		}
+	}
+}
+
 int settings_rows_test_main(int argc, char **argv)
 {
 	int index = 1;
@@ -217,6 +295,44 @@ int settings_rows_test_main(int argc, char **argv)
 				printf("%s.restart=%d\n", argv[index], row ? settings_row_restart(row) : -1);
 			}
 		}
+		else if (!strcmp(command, "all"))
+		{
+			const char *name;
+			int setting;
+
+			for (setting = 0; (name = config_setting_name(setting)) != NULL; setting++)
+			{
+				const char *reason, *help;
+				char value[128];
+
+				if (!name[0])
+					continue;
+				reason = settings_all_reason(name);
+				if (reason)
+				{
+					printf("%s.all=%s\n", name, reason);
+					continue;
+				}
+				settings_all_value(name, value, sizeof(value));
+				help = settings_all_help(name);
+				printf("%s.all=listed|%s|%s|%s|%d\n", name, settings_all_label(name), value, help ? help : "",
+					settings_all_listed(name));
+			}
+		}
+		else if ((!strcmp(command, "allstep") && index + 1 < argc) || (!strcmp(command, "allreset") && index < argc))
+		{
+			char value[128];
+			const char *key = argv[index++];
+
+			if (!strcmp(command, "allstep"))
+				printf("allstep=%d\n", settings_all_change(key, atoi(argv[index++])));
+			else
+				settings_all_reset(key);
+			settings_all_value(key, value, sizeof(value));
+			printf("%s.allvalue=%s\n", key, value);
+		}
+		else if (!strcmp(command, "homes"))
+			print_homes();
 		else
 		{
 			fprintf(stderr, "settings_rows_test: what is %s?\n", command);

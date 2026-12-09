@@ -263,6 +263,12 @@ enum
 /* the table's setting at index, in its order: NULL past the end, "" for one
 that is not this build's */
 const char *config_setting_name(int index);
+/* the file's section at index, in the file's order ("display", "tuning",
+...): NULL past the last */
+const char *config_section_name(int index);
+/* whether a setting of this build is an older one a newer setting took the
+place of (read for older files, never written in a new one) */
+int config_setting_retired(const char *name);
 /* a setting's kind (CONFIG_KIND_*), -1 for none of this build's */
 int config_setting_kind(const char *name);
 /* the words a setting takes (display.mode's "windowed", ...), as config.toml
