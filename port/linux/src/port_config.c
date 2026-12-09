@@ -119,8 +119,8 @@ modern_lighting.c has its real code, which the desktop OpenGL renderer
 calls on every word size (not OpenGL ES, halo_linux_prefix.h's
 HALO_GL_ES: Android, the Steam Link; not the Mac; not the consoles on the
 port's own OpenGL layer; not the server, which draws nothing) */
-#if !defined(HALO_GL_ES) && !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2) && !defined(__APPLE__) && \
-	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SERVER)
+#if !defined(HALO_GL_ES) && !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2) && !defined(HALO_STEAMLINK) && \
+	!defined(__APPLE__) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SERVER)
 #define CONFIG_GLOW_SHAFTS_DRAWN 1
 #endif
 

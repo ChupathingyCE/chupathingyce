@@ -178,8 +178,7 @@ DEFINES = {
 	# (the original Xbox's: the settings only, test_xbox_follows_new_defaults)
 	"xbox": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX_CONSOLE", "-D_strnicmp=strncasecmp"],
 	# (the Steam Link's, a Chupathingy32 build: display.preset only, test_steamlink_preset)
-	"steamlink": ["-U__APPLE__", "-DHALO_STEAMLINK", "-DHALO_CONSOLE_PERFORMANCE_MODE", "-DHALO_CONSOLE_GLES2",
-		"-DHALO_GAME_BROWSER"],
+	"steamlink": ["-U__APPLE__", "-DHALO_STEAMLINK", "-DHALO_CONSOLE_PERFORMANCE_MODE", "-DHALO_GAME_BROWSER"],
 	# (the Xbox 360's, whose own look is the Xbox's too: test_old_chupathingy_potato)
 	"x360": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX360_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	# (the Wii U's, and a 64-bit Windows or Linux build's, with the glow,
