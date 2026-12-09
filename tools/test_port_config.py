@@ -159,11 +159,12 @@ LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer
 # the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
 # only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
 # are all asked after the fifth; the twelfth, the Steam Link's Performance
-# preset, is the Steam Link's only: test_steamlink_preset; the fourteenth is
-# kept for display.glow's retired values (#2510); the fifteenth, the menus'
-# settings pages on the overlay, the Guide's builds' only, and not a file
-# that names the Xbox menus: test_menus_engine_xbox_set)
-GENERATION = "15"
+# preset, is the Steam Link's only: test_steamlink_preset; the fourteenth
+# went unused; the fifteenth, the menus' settings pages on the overlay, the
+# Guide's builds' only, and not a file that names the Xbox menus:
+# test_menus_engine_xbox_set; the sixteenth, display.glow's retired
+# "shafts", where OpenGL draws them: test_retired_values)
+GENERATION = "16"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -1083,8 +1084,18 @@ def test_gearbox_menus_retired(program, directory, defaults, kind):
 	(config_menus_retired_pending, the main menu's note in guide.c), then has
 	display.menus = "xbox" written, the menus it gets, and is not told
 	again. The two menu sets left, and a file that leaves the setting
-	alone, are never told."""
+	alone, are never told. A build without the Guide, which has no note,
+	writes "xbox" at the first start (config_retire_old_values)."""
 	case = Case(program, directory / "menus_retired")
+	if kind not in GUIDE_KINDS:
+		fresh_file(case, kind)
+		for chosen in ("gearbox", "pc", "Gearbox"):
+			case.path.write_text(f'config_version = 2\n\n[display]\nmenus = "{chosen}"\n')
+			told, values = (lambda output: (re.search(r"^menus_retired=(\d)$", output[1], re.M).group(1) == "1",
+				output[0]))(case.run("menus_retired"))
+			check(not told and values["display.menus"] == "xbox" and
+				value_lines(case.text(), "menus")[0] == ['menus = "xbox"'], f"menus_retired/{kind}: {chosen}: {case.text()!r}")
+		return
 
 	def retired():
 		values, output = case.run("menus_retired")
@@ -1108,6 +1119,108 @@ def test_gearbox_menus_retired(program, directory, defaults, kind):
 			f"menus_retired/{kind}: {chosen} still in the file: {value_lines(case.text(), 'menus')}")
 		told, values = retired()
 		check(not told and values["display.menus"] == "xbox", f"menus_retired/{kind}: told again: {values}")
+
+
+# (the builds with the Guide, halo_console_features.h's HALO_GUIDE: the
+# game list's, not a console's nor the server's)
+GUIDE_KINDS = ("desktop", "desktop_glow", "desktop32", "android", "steamlink")
+
+
+def shafts_drawn(kind):
+	"""whether the kind of build draws display.glow "shafts" (port_config.c's
+	CONFIG_GLOW_SHAFTS_DRAWN, where modern_lighting.c has its real code: the
+	desktop OpenGL renderer on Windows, Linux and FreeBSD, 32-bit and 64-bit;
+	not the Mac's, OpenGL ES's, the GL-layer consoles' or the server's)"""
+	return kind in ("desktop_glow", "desktop32") or (kind == "desktop" and sys.platform != "darwin")
+
+
+def test_retired_values(program, directory, kind):
+	"""The retired values are each written once as the value they were read
+	as, at the first start, and said in the log (v0.9.3): display.ray_tracing
+	"gi" as "ao", display.glow "shafts" as "on" where the sun's light shafts
+	are not drawn (CONFIG_GLOW_SHAFTS_DRAWN), display.menus "gearbox" or "pc" as "xbox" on a build
+	without the Guide, display.crosshair_position "centered" as "retail",
+	display.loading_screen_min_seconds as
+	display.loading_screen_campaign_seconds. Where the shafts are drawn, a
+	file with "shafts" is asked once with the new defaults (generation 16):
+	the new settings write "on", Keep mine nothing. The values are still
+	read from the environment."""
+	def kind_case(name):
+		case = Case(program, directory / name)
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		return case
+
+	case = kind_case("retired")
+	text = fresh_file(case, kind)
+	number = 0
+
+	def start(values, raw=""):
+		nonlocal number
+		case = kind_case(f"retired_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values) + raw)
+		_, output = case.run("get", *values)
+		return case, output
+
+	retired = [("display.ray_tracing", "gi", "ao"), ("display.ray_tracing", "GI", "ao"),
+		("display.crosshair_position", "centered", "retail")]
+	if not shafts_drawn(kind):
+		retired.append(("display.glow", "shafts", "on"))
+	if kind not in GUIDE_KINDS:
+		retired += [("display.menus", "gearbox", "xbox"), ("display.menus", "PC", "xbox")]
+	for name, old, new in retired:
+		key = name.split(".")[1]
+		if f"\n# {key} = " not in text:
+			continue
+		label = f"retired/{kind}/{name}={old}"
+		case, output = start({name: f'"{old}"'})
+		check(re.search(rf'^{key} = "{new}"$', case.text(), re.M) and not re.search(rf'^{key} = "{old}"$', case.text(), re.M),
+			f"{label}: not written: {value_lines(case.text(), key)}")
+		check(f'settings: {name} = "{old}" is retired' in output or name == "display.crosshair_position",
+			f"{label}: not in the log: {output}")
+		after = case.text()
+		values, output = case.get(name)
+		check(values[name] == new and case.text() == after and "is retired" not in output, f"{label}: next start {values}")
+		check(pending(case)[0] == 0, f"{label}: asked")
+	# (still read: the environment, as before)
+	if "\n# ray_tracing = " in text:
+		case = kind_case("retired_environment")
+		case.path.write_text(text)
+		values, _ = case.run("get", "display.ray_tracing", environment_extra={"HALO_RAY_TRACING": "gi"})
+		check(values["display.ray_tracing"] == "gi" and case.text() == text, f"retired/{kind}: HALO_RAY_TRACING=gi {values}")
+	# (the older name of the campaign's loading screen time)
+	if "\n# loading_screen_campaign_seconds = " in text:
+		case, _ = start({}, "")
+		case.path.write_text(text.replace("\n[display]\n", "\n[display]\nloading_screen_min_seconds = 8\n", 1))
+		values, _ = case.get("display.loading_screen_campaign_seconds")
+		check(float(values["display.loading_screen_campaign_seconds"]) == 8 and "loading_screen_min_seconds" not in case.text(),
+			f"retired/{kind}: loading_screen_min_seconds {values}")
+	# (the sun's light shafts, where they are drawn: asked once)
+	if shafts_drawn(kind) and "\n# glow = " in text:
+		# (a file from before the menus' new pages too, at their old default:
+		# a file answered before 15 is asked about both in one box)
+		text = re.sub(r"^# menus_engine = .*$", '# menus_engine = "widgets"', text, flags=re.M)
+		for answered in (None, "13", "14", "15"):
+			values = {"display.glow": '"shafts"'}
+			if answered:
+				values["game.defaults_answered"] = answered
+			for answer in ("keep", "new"):
+				label = f"retired/{kind}/shafts/{answered}/{answer}"
+				case, output = start(values)
+				before = case.text()
+				count, words = pending(case)
+				pages = answered != "15"
+				check(count == 1 + pages and "The glow without the sun's light shafts" in words and
+					("The new Video, Audio and Network pages" in words) == pages, f"{label}: {words}")
+				check(case.get("display.glow")[0]["display.glow"] == "shafts" and case.text() == before, f"{label}: before")
+				case.run("answer", answer)
+				want = "on" if answer == "new" else "shafts"
+				check(re.search(rf'^glow = "{want}"$', case.text(), re.M) and
+					re.search(rf"^defaults_answered = {GENERATION}$", case.text(), re.M), f"{label}: {case.text()}")
+				check(case.get("display.glow")[0]["display.glow"] == want and pending(case)[0] == 0, f"{label}: after")
+		case, _ = start({"display.glow": '"shafts"', "game.defaults_answered": GENERATION})
+		check(pending(case)[0] == 0 and case.get("display.glow")[0]["display.glow"] == "shafts", f"retired/{kind}: answered")
 
 
 def test_coop_enemies_default(program, directory, defaults, kind):
@@ -3557,12 +3670,13 @@ def main():
 					failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
 			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
-			try:
-				test_lighting_older_values(program, directory / f"{kind}_lighting" / "cases", kind)
-				print(f"ok   {kind}: test_lighting_older_values")
-			except AssertionError as error:
-				print(f"FAIL {kind}: test_lighting_older_values: {error}")
-				failures += 1
+			for test in (test_lighting_older_values, test_retired_values):
+				try:
+					test(program, directory / f"{kind}_lighting" / "cases", kind)
+					print(f"ok   {kind}: {test.__name__}")
+				except AssertionError as error:
+					print(f"FAIL {kind}: {test.__name__}: {error}")
+					failures += 1
 			try:
 				test_coop_enemies_default(program, directory / f"{kind}_lighting" / "cases", None, kind)
 				print(f"ok   {kind}: test_coop_enemies_default")
