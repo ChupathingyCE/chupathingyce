@@ -133,6 +133,7 @@ network_test_update, which does nothing there */
 #include "ai/ai_script.h"
 #include "cutscene/cinematics.h"
 #include "network_coop.h"
+#include "network_distributed.h"
 #include "devices/device_definitions.h"
 #include "units/bipeds.h"
 #include "units/units.h"
@@ -864,9 +865,9 @@ static void network_test_shoot(
 		damage.scale = 1.0f;
 		scenario_location_from_point(&damage.location, &damage.epicenter);
 		object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
-		platform_log("network test: player %ld shoots player %ld%s",
+		platform_log("network test: player %ld shoots player %ld%s (host tick %ld)",
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (long)(target - (struct player_datum *)xbox_pointer(player_data->data)),
-			in_sight ? "" : " through a wall");
+			in_sight ? "" : " through a wall", distributed_latest_host_time());
 	}
 }
 
