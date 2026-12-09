@@ -2580,6 +2580,30 @@ long server_ce_player_ping(
 	return ping < 0 ? NONE : ping;
 }
 
+/* the ping of the Custom Edition client on a virtual machine, for
+distributed_player_ping (our clients' scoreboards, the server's log):
+NONE for any other machine, or one not timed yet */
+long server_ce_machine_ping(
+	long machine_index)
+{
+	short index;
+
+	if (machine_index == NONE || !network_game_server_port_machine_is_virtual(machine_index))
+		return NONE;
+	for (index = 0; ce.enabled && index < CE_CLIENTS; index++)
+	{
+		struct ce_client const *client = &ce.clients[index];
+
+		if (client->active && client->machine_index == machine_index && client->peer != NONE)
+		{
+			int ping = ce_transport_ping(client->peer);
+
+			return ping < 0 ? NONE : ping;
+		}
+	}
+	return NONE;
+}
+
 /* each player's ping, by its slot in the roster a client was told, for
 its keep-alives to carry (its scoreboard's ping column, as Custom
 Edition's own server sends it): a Custom Edition player's its client's
