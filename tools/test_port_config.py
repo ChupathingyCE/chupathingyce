@@ -1540,9 +1540,8 @@ def test_look(program, directory, defaults, kind):
 		check(values["display.light_effects"] == "off", f"look/xbox: {values}")
 	knobs = look_knobs(look_lines(output)[0])
 	check(knobs["look"] == ("xbox", "") and knobs["shadows"] == ("128", "(look)") and
-		# (the doors set by hand: where there are no Light effects, that is
-		# the Enhanced lighting, the nearest level, config_lighting_from_older)
-		knobs["lighting"] == (("enhanced", "(hand)") if kind in ("android", "console") else ("xbox", "(look)")) and
+		# (the level the preset gives, though the doors set by hand differ)
+		knobs["lighting"] == ("xbox", "(look)") and
 		knobs["scoreboard_panel"] == ("false", "(look)"),
 		f"look/xbox: {knobs}")
 	tuning = tuning_knobs(next(line for line in tuning_lines(output) if line.startswith("tuning: at=boot")))
@@ -1676,18 +1675,21 @@ def test_preset_xbox_and_potato(program, directory, defaults, kind):
 		values, _ = case.get("display.preset", *names)
 		for name in names:
 			wanted = hand.get(name) or (performance[name] if name in sets else xbox[name])
-			# (the lighting's settings are kept one by one; the level is the
-			# nearest to them, Enhanced where the doors are the player's)
-			if name == "display.lighting" and hand:
-				wanted = "enhanced"
+			# (the lighting's settings are kept one by one; the level is
+			# Performance's, never written: LIGHTING shows the one they make)
+			if name == "display.lighting":
+				wanted = performance[name]
 			check(values[name] == wanted, f"preset/xbox_potato: {name} is {values[name]}, not {wanted} ({values})")
 		check(values["display.preset"] == "performance", f"preset/xbox_potato: {values}")
 		_, output = case.run("preset")
 		check("preset_shown=custom" in output, f"preset/xbox_potato: shown {output}")
 		text = case.text()
 		check(re.search(r'^hud_safe_zone = "xbox"$', text, re.M), f"preset/xbox_potato: not written as the player's")
-		check(bool(re.search(r'^lighting = "xbox"$', text, re.M)) == (not hand),
-			f"preset/xbox_potato: lighting level written: {not hand}")
+		check(not re.search(r"^lighting = ", text, re.M), "preset/xbox_potato: the lighting's level written")
+		_, output = case.run("lighting")
+		# (the doors by hand: CUSTOM, or Enhanced where there are no Light effects)
+		shown = "xbox" if not hand else "custom" if "lighting_knob=display.light_effects" in output else "enhanced"
+		check(f"lighting_shown={shown}" in output, f"preset/xbox_potato: {output}")
 		check(re.search(r"^doors_block_light = %s$" % ("true" if hand else "false"), text, re.M),
 			f"preset/xbox_potato: the doors not kept")
 		check(not re.search(r"^shadow_resolution = ", text, re.M), "preset/xbox_potato: Performance's shadows written")
@@ -1772,7 +1774,9 @@ def test_old_chupathingy_potato(program, directory, kind):
 	old_preset_file(case, kind, "chupathingy", "potato")
 	values, _ = case.get("display.preset", *names)
 	check(values["display.preset"] == "performance", f"{kind}/chupathingy_potato: {values}")
-	kept = [name for name in names if name not in sets]
+	# (the lighting's settings are kept one by one; the level is the preset's,
+	# never written: config_lighting_shown shows the one they make)
+	kept = [name for name in names if name not in sets and name != "display.lighting"]
 	check("display.scoreboard_background" in kept, f"{kind}/chupathingy_potato: {kept}")
 	for name in kept:
 		check(values[name] == chupathingy[name],
@@ -1781,6 +1785,7 @@ def test_old_chupathingy_potato(program, directory, kind):
 	check("preset_shown=custom" in output, f"{kind}/chupathingy_potato: shown {output}")
 	text = case.text()
 	check(re.search(r"^scoreboard_background = true$", text, re.M), f"{kind}/chupathingy_potato: not written as the player's")
+	check(not re.search(r"^lighting = ", text, re.M), f"{kind}/chupathingy_potato: the lighting's level written")
 	case.get("display.preset")
 	check(case.text() == text, f"{kind}/chupathingy_potato: the file changed on the next start")
 
@@ -1870,8 +1875,8 @@ def test_lighting(program, directory, defaults, kind):
 	chosen sets its settings again; one set by hand after shows CUSTOM. The
 	Xbox preset gives "xbox"; Performance keeps "enhanced" with its own light
 	effects off, unless a level is chosen. A file from before the setting
-	gets the nearest level its hand-set lighting fits, changing nothing else;
-	and the dedicated server has none."""
+	with its lighting set by hand shows the level that makes, and nothing is
+	written; and the dedicated server has none."""
 	case = Case(program, directory / "lighting")
 	values, output = case.get("display.lighting", "display.doors_block_light", "display.per_pixel_lighting")
 	lines = lighting_lines(output)
@@ -1936,21 +1941,22 @@ def test_lighting(program, directory, defaults, kind):
 	check(("preset_shown=custom" if effects else "preset_shown=performance") in output,
 		f"lighting/performance chosen: {output}")
 
-	# files from before display.lighting: the nearest level, nothing else changed
+	# files from before display.lighting: the level the settings make is
+	# shown, the preset's is kept, and nothing is written
 	cases = [
 		# (without the glow, Max is Enhanced with per-pixel lighting; with it,
-		# Max would turn the glow on, so the file stays Enhanced)
-		("per_pixel", {"display.per_pixel_lighting": "true"}, None, *(("enhanced", "custom") if glow else ("max", "max"))),
+		# Max has the glow on too, so CUSTOM)
+		("per_pixel", {"display.per_pixel_lighting": "true"}, None, "enhanced", "custom" if glow else "max"),
 	]
 	if effects:
 		cases += [("doors_off", {"display.doors_block_light": "false"}, None, "enhanced", "custom")]
 	if effects:
 		cases += [
-			("retail", {"display.light_effects": '"off"', "display.doors_block_light": "false"}, None, "xbox", "xbox"),
+			("retail", {"display.light_effects": '"off"', "display.doors_block_light": "false"}, None, "enhanced", "xbox"),
 			("xbox_doors", {"display.doors_block_light": "true"}, '"xbox"', "xbox", "custom"),
 		]
 	else:
-		cases += [("retail", {"display.doors_block_light": "false"}, None, "xbox", "xbox")]
+		cases += [("retail", {"display.doors_block_light": "false"}, None, "enhanced", "xbox")]
 	for name, knobs_set, preset, level, shown in cases:
 		case = Case(program, directory / f"lighting_old_{name}")
 		text = fresh_file(case, kind)
@@ -1970,7 +1976,7 @@ def test_lighting(program, directory, defaults, kind):
 			check(values[knob] == value.strip('"'), f"lighting/old/{name}: the player's {knob} lost: {values}")
 		_, output = case.run("lighting")
 		check(f"lighting_shown={shown}" in output, f"lighting/old/{name}: shown {output}")
-		check(bool(re.search(r"^lighting = ", case.text(), re.M)) == (level != ("xbox" if preset else "enhanced")),
+		check(not re.search(r"^lighting = ", case.text(), re.M),
 			f"lighting/old/{name}: {re.findall(r'^.*lighting = .*$', case.text(), re.M)}")
 		text = case.text()
 		case.get("display.lighting")
@@ -2039,6 +2045,65 @@ def test_lighting_older_values(program, directory, kind):
 		text = case.text()
 		case.get(*names)
 		check(case.text() == text, f"{label}: the file changed on the next start")
+
+	# the preset changed after such a file's first start: the level its
+	# hand-set lighting makes is never written, so it is not the player's
+	# and Performance's (or Xbox's) light comes as before. The ways: the
+	# file edited, HALO_PRESET, HALO_TUNING_PRESET, and on the Steam Link
+	# the answer to the new defaults' question
+	# (the lighting's own settings on this build)
+	knobs = [name for name in re.findall(r"^lighting_knob=(.+)$", preset_case("knobs", None).run("lighting")[1], re.M)
+		if name in names]
+	later = [("file", "performance", None, None), ("file_xbox", "xbox", None, None),
+		("env", "performance", {"HALO_PRESET": "performance"}, None),
+		("env_xbox", "xbox", {"HALO_PRESET": "xbox"}, None),
+		("env_potato", "performance", {"HALO_TUNING_PRESET": "potato"}, None)]
+	tried = []
+	if kind == "steamlink":
+		later += [("answer_new", "performance", None, "new"), ("answer_keep", "chupathingy", None, "keep")]
+	for hand in ({"display.per_pixel_lighting": "true"},
+		{"display.per_pixel_lighting": "true", "display.doors_block_light": "false"},
+		{"display.doors_block_light": "false"}, {"display.light_effects": '"off"', "display.doors_block_light": "false"},
+		{"display.glow": '"on"', "display.per_pixel_lighting": "true"}):
+		hand = {name: value for name, value in hand.items() if name in settable}
+		# (one a build cannot set in full may be another's)
+		if not hand or hand in tried:
+			continue
+		tried.append(hand)
+		for way, preset, environment, answer in later:
+			label = f"lighting/later/{'+'.join(hand)}/{way}"
+			case = preset_case(f"later_{way}_{'_'.join(name.split('.')[1] for name in hand)}", None)
+			old_preset_file(case, kind, None, None, hand)
+			if kind == "steamlink":
+				# (as v0.9.2 wrote it, answered for its own question: asked once)
+				case.path.write_text(re.sub(r"^# defaults_answered = .*$", "defaults_answered = 11", case.text(),
+					flags=re.M))
+			case.get(*names)
+			case.get(*names)
+			check(not re.search(r"^lighting = ", case.text(), re.M), f"{label}: the level written "
+				f"{re.findall(r'^.*lighting = .*$', case.text(), re.M)}")
+			if way.startswith("file"):
+				case.path.write_text(case.text().replace("\n[display]\n", f'\n[display]\npreset = "{preset}"\n', 1))
+			if answer:
+				check(pending(case)[0] == 1, f"{label}: not asked")
+				case.run("answer", answer)
+			for start in range(2):
+				values, _ = case.run("get", *names, environment_extra=environment)
+				for name in names:
+					wanted = hand[name].strip('"') if name in hand else reference[preset][name]
+					check(same_value(values[name], wanted),
+						f"{label}/{start}: {name} is {values[name]}, not {wanted} ({values})")
+		# HALO_LIGHTING is the player's: it comes before Performance's light
+		# (where there is display.lighting: not on the original Xbox)
+		if kind == "xbox":
+			continue
+		case = preset_case(f"later_lighting_{'_'.join(name.split('.')[1] for name in hand)}", None)
+		old_preset_file(case, kind, None, None, hand)
+		case.get(*names)
+		values, _ = case.run("get", *knobs, environment_extra={"HALO_PRESET": "performance", "HALO_LIGHTING": "enhanced"})
+		for name in knobs:
+			wanted = hand[name].strip('"') if name in hand else reference["chupathingy"][name]
+			check(same_value(values[name], wanted), f"lighting/later/HALO_LIGHTING: {name} is {values[name]}, not {wanted}")
 
 
 def test_xbox_look(program, directory):

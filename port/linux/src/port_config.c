@@ -5023,7 +5023,6 @@ static char *config_old_look_by_hand(char *text, toml_datum_t table, int old_loo
 #ifndef HALO_XBOX_CONSOLE
 static void config_old_preset_environment(void);
 #endif
-static char *config_lighting_from_older(const char *text, toml_datum_t table);
 
 /* display.look and tuning.preset (until v0.9.3) are display.preset now.
 tuning.preset "potato" is "performance": a file with it and no
@@ -6695,30 +6694,6 @@ static void config_load(void)
 				}
 			}
 			config_find_new_defaults(text, result.toptab);
-			{
-				/* (the lighting's level, for a file from before it: after
-				config_find_new_defaults, whose old defaults it keeps) */
-				char *levelled = config_lighting_from_older(text, result.toptab);
-				toml_result_t levelled_result;
-
-				if (levelled)
-				{
-					levelled_result = toml_parse(levelled, (int)strlen(levelled));
-					if (levelled_result.ok)
-					{
-						toml_free(result);
-						free(text);
-						result = levelled_result;
-						text = levelled;
-						updated = text;
-					}
-					else
-					{
-						toml_free(levelled_result);
-						free(levelled);
-					}
-				}
-			}
 			for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 			{
 				config_set_from_file(&config_values[index], &config_settings[index], result.toptab);
@@ -8088,24 +8063,15 @@ int config_preset_choose(const char *preset)
 
 /* ---------- display.lighting (config_lighting_apply) */
 
-const char *config_lighting_shown(void)
+/* whether every lighting setting has a level's value (with config_lock held) */
+static int config_lighting_matches(int level)
 {
-	const char *shown;
 	size_t knob;
 
-	/* (the file read first) */
-	config_value("display.lighting", _config_string);
-	pthread_mutex_lock(&config_lock);
-	if (config_lighting_now < 0)
-	{
-		pthread_mutex_unlock(&config_lock);
-		return NULL;
-	}
-	shown = config_lighting_levels[config_lighting_now];
 	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
 	{
 		long index = config_lighting_setting(knob);
-		const char *level_value = config_lighting_knobs[knob].level[config_lighting_now];
+		const char *level_value = config_lighting_knobs[knob].level[level];
 		char wanted[TUNING_VALUE_SIZE * 2], value[TUNING_VALUE_SIZE * 2];
 
 		if (index < 0)
@@ -8116,10 +8082,35 @@ const char *config_lighting_shown(void)
 			config_default_as_text(index, wanted, sizeof(wanted));
 		config_value_as_text(index, value, sizeof(value));
 		if (SDL_strncasecmp(value, wanted, sizeof(value)))
-		{
-			shown = "custom";
-			break;
-		}
+			return 0;
+	}
+	return 1;
+}
+
+/* The LIGHTING row's word: the level, or "custom" once a setting differs
+from it. A level the player did not choose (only the preset gave it) is
+the one the settings have, so a file from before display.lighting with
+per-pixel lighting set by hand shows MAX; the settings stay what they are,
+and nothing is written. */
+const char *config_lighting_shown(void)
+{
+	const char *shown = "custom";
+	int level;
+
+	/* (the file read first) */
+	config_value("display.lighting", _config_string);
+	pthread_mutex_lock(&config_lock);
+	if (config_lighting_now < 0)
+	{
+		pthread_mutex_unlock(&config_lock);
+		return NULL;
+	}
+	if (config_lighting_matches(config_lighting_now))
+		shown = config_lighting_levels[config_lighting_now];
+	for (level = 0; !config_lighting_chosen && !strcmp(shown, "custom") && level < NUMBER_OF_LIGHTING_LEVELS; level++)
+	{
+		if (config_lighting_matches(level))
+			shown = config_lighting_levels[level];
 	}
 	pthread_mutex_unlock(&config_lock);
 	return shown;
@@ -8155,108 +8146,4 @@ int config_lighting_choose(const char *level)
 			config_reset(name);
 	}
 	return written;
-}
-
-/* A file from before display.lighting (v0.9.3) with some of its settings
-set by hand (the light effects, the doors, per-pixel lighting, the glow):
-the nearest level is written, the one that matches the most of them, when
-it is nearer than the one its preset gives and changes none of the others
-(choosing a level, they would follow it). Those set by hand stay, so the
-LIGHTING row shows CUSTOM where they still differ. Said in the log.
-Returns the new text, or NULL if there was nothing to change */
-static char *config_lighting_from_older(const char *text, toml_datum_t table)
-{
-	long setting = config_setting_index("display.lighting");
-	toml_datum_t preset_datum = toml_seek(table, "display.preset");
-	int preset = config_preset_default(), base, best, level, any_hand = 0;
-	int score[NUMBER_OF_LIGHTING_LEVELS] = { 0 }, fits[NUMBER_OF_LIGHTING_LEVELS];
-	size_t knob;
-	char *result, value[32];
-
-	if (setting < 0 || !(config_settings[setting].platforms & CONFIG_PLATFORM) ||
-		toml_seek(table, "display.lighting").type != TOML_UNKNOWN)
-	{
-		return NULL;
-	}
-	{
-		/* (the file's preset, else the old default it keeps until the player
-		is asked: the Steam Link's Chupathingy, config_find_new_defaults) */
-		long preset_index = config_setting_index("display.preset");
-		char word[32] = "";
-		int found;
-
-		if (preset_datum.type == TOML_STRING)
-			snprintf(word, sizeof(word), "%s", preset_datum.u.s);
-		else if (preset_index >= 0 && config_pending[preset_index] && config_pending_old[preset_index])
-			config_unquote(config_pending_old[preset_index], word, sizeof(word));
-		for (found = 0; found < NUMBER_OF_PRESETS; found++)
-		{
-			if (!SDL_strncasecmp(word, config_presets[found], strlen(config_presets[found]) + 1))
-				preset = found;
-		}
-	}
-	base = config_preset_lighting(preset);
-	for (level = 0; level < NUMBER_OF_LIGHTING_LEVELS; level++)
-		fits[level] = 1;
-	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
-	{
-		long index = config_lighting_setting(knob);
-		const struct config_setting *knob_setting;
-		toml_datum_t datum;
-		char now[TUNING_VALUE_SIZE * 2];
-
-		if (index < 0)
-			continue;
-		knob_setting = &config_settings[index];
-		datum = toml_seek(table, knob_setting->name);
-		if (datum.type == TOML_UNKNOWN)
-			config_preset_expected(preset, index, now, sizeof(now));
-		/* (an old default kept until the player is asked) */
-		if (datum.type == TOML_UNKNOWN && config_pending[index] && config_pending_old[index])
-			config_unquote(config_pending_old[index], now, sizeof(now));
-		any_hand |= datum.type != TOML_UNKNOWN;
-		for (level = 0; level < NUMBER_OF_LIGHTING_LEVELS; level++)
-		{
-			const char *wanted = config_lighting_knobs[knob].level[level];
-			char written[TUNING_VALUE_SIZE * 2], plain[TUNING_VALUE_SIZE * 2];
-
-			if (wanted)
-			{
-				snprintf(written, sizeof(written), knob_setting->type == _config_string ? "\"%s\"" : "%s", wanted);
-				snprintf(plain, sizeof(plain), "%s", wanted);
-			}
-			else
-			{
-				snprintf(written, sizeof(written), "%s", knob_setting->default_value);
-				config_default_as_text(index, plain, sizeof(plain));
-			}
-			if (datum.type != TOML_UNKNOWN)
-				score[level] += config_datum_is(datum, knob_setting->type, written);
-			else if (SDL_strncasecmp(now, plain, sizeof(now)))
-				fits[level] = 0;
-		}
-	}
-	if (!any_hand)
-		return NULL;
-	best = base;
-	for (level = 0; level < NUMBER_OF_LIGHTING_LEVELS; level++)
-	{
-		if (level != base && fits[level] && score[level] > score[best])
-			best = level;
-	}
-	if (best == base)
-		return NULL;
-	snprintf(value, sizeof(value), "\"%s\"", config_lighting_levels[best]);
-	result = config_text_with_setting(text, &config_settings[setting], value);
-	if (!result)
-	{
-		snprintf(value, sizeof(value), "lighting = \"%s\"\n", config_lighting_levels[best]);
-		result = config_text_with_line(text, "display.lighting", value);
-	}
-	if (result)
-	{
-		platform_log("settings: display.lighting = \"%s\", the nearest to the lighting settings set by hand",
-			config_lighting_levels[best]);
-	}
-	return result;
 }

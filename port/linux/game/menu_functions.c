@@ -1977,21 +1977,20 @@ static char const *spinner_value_now(struct widget_instance *list, char const *s
 }
 
 /* Video Setup's MODERN LIGHTING row: what
-its list has on (the ray tracing's mode, else GLOW, else OFF), as its
-spinners show it now */
+its list has on (the ray tracing's mode, else GLOW, else OFF): the ray
+tracing as its spinner shows it now, the glow as config.toml has it */
 static void lighting_link_show(struct widget_instance *list)
 {
 	struct widget_instance *row = named(list, "op_link_lighting", 0);
-	char const *ray_tracing, *glow;
+	char const *ray_tracing;
 	char value[32];
 	wchar_t text[32];
 
 	if (!row)
 		return;
 	ray_tracing = spinner_value_now(list, "ray_tracing_spinner");
-	glow = spinner_value_now(list, "glow_spinner");
 	halo_ml_settings_summary_of(ray_tracing ? ray_tracing : config_string("display.ray_tracing"),
-		glow ? glow : config_string("display.glow"), value, sizeof(value));
+		config_string("display.glow"), value, sizeof(value));
 	help_wrapped(text, value, NUMBEROF(text));
 	text_set(named(row, "link_lighting_value", 0), text);
 }

@@ -268,8 +268,9 @@ log says the level and its settings when the game starts and at each map
 `tools/look_table.py`.
 
 A settings file from before `display.lighting` with some of its settings
-set by hand gets the nearest level, when one fits them better than its
-preset's and changes nothing else; the hand-set settings stay. A file
+set by hand keeps them, and nothing is written for the level: LIGHTING
+shows the level they make, else CUSTOM, and the presets go on setting the
+rest as before. A file
 with `look = "xbox"` and `tuning.preset = "potato"` keeps the Xbox look's
 lighting under Performance: light through closed doors is written as set
 by hand, and LIGHTING shows XBOX. Ray
