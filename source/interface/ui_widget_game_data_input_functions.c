@@ -1204,6 +1204,18 @@ static void server_list_menu_update(
 		{
 			widget->parameters.list.selected_list_item_index = 0;
 		}
+		/* port: the row drawn lit (the focused one) is the row chosen, the one
+		A takes. As games came and went, DIRECT IP stayed chosen while the
+		row lit stayed where it was, over a game that had come above it */
+		if (direct_ip_row && widget->focused_child &&
+			widget->parameters.list.selected_list_item_index >= 0)
+		{
+			struct widget_instance *chosen = widget_instance_get_nth_child(widget,
+				widget->parameters.list.selected_list_item_index);
+
+			if (chosen)
+				widget->focused_child = chosen;
+		}
 
 		milliseconds_since_creation = system_milliseconds() - widget->creation_time;
 		match_vassert(
