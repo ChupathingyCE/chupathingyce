@@ -397,8 +397,11 @@ static const struct config_setting config_settings[] =
 	{ "display.vsync", _config_boolean, "true", "HALO_NO_VSYNC", _environment_set_is_false, _platform_all,
 		"Wait for the display between frames (V-Sync)." },
 	{ "display.max_fps", _config_integer, "0", "HALO_MAX_FPS", _environment_value, _platform_all,
-		"The frame rate limit. 0 is twice the display's refresh rate. -1 is no\n"
-		"limit. No limit can hang some Intel graphics, and it heats up a phone.\n"
+		"The frame rate. 30 is the Xbox's: the game's own 30 frames a second.\n"
+		"Any other draws the frames between its 30 ticks a second, blended\n"
+		"(smooth motion), up to that many. 0 is the display's refresh rate with\n"
+		"V-Sync, twice it without. -1 is no limit. No limit can hang some Intel\n"
+		"graphics, and it heats up a phone.\n"
 		"With V-Sync on, a limit under the refresh rate holds too (60 at\n"
 		"120 Hz), and one at or over it is the display's rate. Under gamescope\n"
 		"(the Steam Deck's Game Mode), the display's refresh rate or a whole\n"
@@ -411,10 +414,12 @@ static const struct config_setting config_settings[] =
 		"shown as soon as it is ready, without tearing or V-Sync's lag. \"auto\"\n"
 		"turns it on only where the system says VRR is active (gamescope, or a\n"
 		"Linux desktop that has it on). \"off\" leaves the frames as they were." },
-	{ "display.interpolation", _config_boolean, "true", "HALO_INTERPOLATION", _environment_value, _platform_all,
-		"Draw a frame for every display refresh. The game runs 30 ticks a\n"
-		"second, and the frames between them are blended. false keeps the\n"
-		"game's own 30 frames a second." },
+	/* (display.max_fps's since v0.9.3: read while it isn't set, and
+	HALO_INTERPOLATION over both, config_interpolation) */
+	{ "display.interpolation", _config_boolean, "true", "HALO_INTERPOLATION", _environment_value,
+		_platform_all | _platform_old,
+		"Used when display.max_fps isn't set. false keeps the game's own 30\n"
+		"frames a second, as display.max_fps 30 does." },
 	{ "display.stats_log", _config_boolean, "false", "HALO_STATS_LOG", _environment_value, _platform_all,
 		"A line a second in the log with the frame rate, the mode, the map, the\n"
 		"renderer and the size of the 3D view, for a bug report or to compare two\n"
@@ -2603,7 +2608,7 @@ static const struct config_setting config_settings[] =
 	{ "debug.fixed_step", _config_boolean, "false", "HALO_FIXED_STEP", _environment_value, _platform_all,
 		"A repeatable run for debug.draw_hash: every frame is a thirtieth of a\n"
 		"second of game time, one tick, however long it took to draw. With\n"
-		"display.interpolation on." },
+		"smooth motion on (display.max_fps other than 30)." },
 	{ "debug.draw_hash_trace", _config_integer, "-1", "HALO_DRAW_HASH_TRACE", _environment_value, _platform_all,
 		"With debug.draw_hash, log every draw of the first frame drawn at this\n"
 		"tick of a map, with its parts' hashes. -1 for none." },
@@ -8247,6 +8252,64 @@ const char *config_hdr_shown(void)
 	if (!config_boolean("display.hdr"))
 		return config_hdr_levels[0];
 	return config_hdr_levels[config_boolean("display.hdr_output") ? 2 : 1];
+}
+
+/* ---------- FRAME RATE: smooth motion follows display.max_fps once it is
+set; an older file's display.interpolation (nothing written for it) while
+it isn't */
+
+int config_interpolation(void)
+{
+	long index = config_setting_index("display.max_fps");
+	int chosen = 0;
+
+#ifndef HALO_XBOX_CONSOLE
+	/* (HALO_INTERPOLATION over both, as before: the tools' runs) */
+	if (config_getenv("HALO_INTERPOLATION"))
+		return config_boolean("display.interpolation");
+#endif
+	/* (set: in the file or the environment, or written this run, as its
+	row does, and not reset since) */
+	if (index >= 0 && config_setting_kind("display.max_fps") >= 0)
+	{
+		config_value("display.max_fps", _config_integer);
+		pthread_mutex_lock(&config_lock);
+		chosen = config_touched[index] > 0 || (!config_touched[index] && config_given[index]);
+		pthread_mutex_unlock(&config_lock);
+	}
+	if (chosen)
+		return config_integer("display.max_fps") != 30;
+	return config_boolean("display.interpolation");
+}
+
+/* ---------- the V-SYNC row: display.vsync and tuning.present_mode as one
+setting, read from the two (nothing written for it) */
+
+const char *config_vsync_shown(void)
+{
+	if (config_setting_kind("display.vsync") < 0)
+		return NULL;
+	if (!config_boolean("display.vsync"))
+		return "off";
+	/* (adaptive does nothing without V-Sync, and only where the build has it) */
+	if (config_setting_kind("tuning.present_mode") >= 0 && !strcmp(config_string("tuning.present_mode"), "adaptive"))
+		return "adaptive";
+	return "on";
+}
+
+int config_vsync_choose(const char *level)
+{
+	int adaptive = !SDL_strncasecmp(level, "adaptive", 9), off = !SDL_strncasecmp(level, "off", 4);
+	int present = config_setting_kind("tuning.present_mode") >= 0;
+
+	if (!config_vsync_shown() || (adaptive && !present) || (!adaptive && !off && SDL_strncasecmp(level, "on", 3)))
+		return 0;
+	/* (Off leaves tuning.present_mode as it is: it does nothing then) */
+	if (!config_write("display.vsync", off ? "false" : "true"))
+		return 0;
+	if (!off && present && (strcmp(config_string("tuning.present_mode"), "adaptive") == 0) != adaptive)
+		return config_write("tuning.present_mode", adaptive ? "adaptive" : "vblank");
+	return 1;
 }
 
 int config_hdr_choose(const char *level)

@@ -156,6 +156,24 @@ const char *config_hdr_shown(void);
 level needs it changed. Whether it was written */
 int config_hdr_choose(const char *level);
 
+/* ---------- FRAME RATE: whether the frames between the 30 Hz ticks are
+drawn (smooth motion). display.max_fps decides once it is set: 30 is the
+Xbox's own frames, any other smooth. While it isn't, an older file's
+display.interpolation (read, never written) does, as before; and
+HALO_INTERPOLATION, over both */
+int config_interpolation(void);
+
+/* ---------- the V-SYNC row: display.vsync and tuning.present_mode read as
+one ("off", "on", "adaptive"); both stay in config.toml. "adaptive" only
+on a build with tuning.present_mode */
+
+/* what the V-SYNC row shows: "off" without display.vsync, "adaptive" with
+tuning.present_mode "adaptive", else "on"; NULL on a build without it */
+const char *config_vsync_shown(void);
+/* the level chosen: display.vsync written, and tuning.present_mode where
+the level needs it changed. Whether it was written */
+int config_vsync_choose(const char *level);
+
 /* ---------- [tuning]: knobs that change only what is drawn
 (port_config.c's config_tuning_apply), which Performance sets */
 
