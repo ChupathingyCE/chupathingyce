@@ -19,8 +19,12 @@ You do not need the Xbox SDK.
 - LLVM (clang and lld), Python 3 and ninja in the `PATH`. For example,
   enter `scoop install llvm python ninja`.
 - `llvm-rc` (LLVM's resource compiler, with the LLVM above) in the `PATH`.
-  It puts the icon and the version information of `port/windows/halo.rc`
-  in the executable. `python tools/windows_icon.py` makes the icon,
+  It puts the icon, the manifest (`port/windows/chupathingy.manifest`: the
+  common controls 6, so that message boxes size their buttons to their
+  labels) and the version information of `port/windows/halo.rc` in the
+  executable. (A MinGW-GCC build would clash with this manifest: GCC links
+  its own default manifest as the same resource, 1 of type 24, unless that
+  one is left out.) `python tools/windows_icon.py` makes the icon,
   `port/windows/halo.ico`, from `port/art/icon.svg` (needs `rsvg-convert`);
   it is committed, so a build does not need it.
 - A network connection for the first build. `configure.py` downloads the

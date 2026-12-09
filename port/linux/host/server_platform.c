@@ -35,7 +35,7 @@ never hosts.
 #include "delta.h"
 #include "networks_game.h"
 #include "server_control.h"
-#include "../../port/linux/game/game_assets.h"
+#include "../game/game_assets.h"
 
 #include <signal.h>
 #include <stdio.h>
