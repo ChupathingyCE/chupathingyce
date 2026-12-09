@@ -95,6 +95,9 @@ their handlers open opens.
 #include "../src/controller_layout.h"
 /* (Network Setup's INSTALL UPDATE: the self-updater's) */
 #include "../src/update.h"
+#ifdef HALO_GUIDE
+#include "halo_menu_screens.h"
+#endif
 #include "networking/network_connection.h"
 /* (the game list's filter and the campaign levels: every build) */
 #include "../src/browser.h"
@@ -156,6 +159,23 @@ int config_write(char const *name, char const *value);
 int config_boolean(char const *name);
 int config_default(char const *name, char *text, size_t size);
 char const *config_string(char const *name);
+/* (display.preset's: port_config.h) */
+char const *config_preset_shown(void);
+int config_preset_choose(char const *preset);
+/* (display.lighting's: port_config.h) */
+char const *config_lighting_shown(void);
+int config_lighting_choose(char const *level);
+/* (FRAME RATE's and V-SYNC's: port_config.h) */
+int config_interpolation(void);
+char const *config_vsync_shown(void);
+int config_vsync_choose(char const *level);
+int config_setting_kind(char const *name);
+int config_reset(char const *name);
+int config_frame_rate_choose(char const *value);
+void config_frame_rate_reset(void);
+void config_map_downloads_reset(void);
+/* (MAP DOWNLOADS's: port_config.h) */
+int config_map_downloads_choose(char const *word);
 void platform_display_apply(void);
 void platform_binding_capture_begin(void);
 int platform_binding_capture_poll(int *input);
@@ -397,6 +417,13 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 	{
 		if (!(default_value ? config_default(name, text, size) : config_text(name, text, size)))
 			return FALSE;
+		/* (Video Setup's PRESET: CUSTOM once a setting it sets is the
+		player's own, port_config.c's config_preset_shown) */
+		if (!strcmp(name, "display.preset") && !default_value && config_preset_shown())
+			snprintf(text, size, "%s", config_preset_shown());
+		/* (LIGHTING's the same way: config_lighting_shown) */
+		if (!strcmp(name, "display.lighting") && !default_value && config_lighting_shown())
+			snprintf(text, size, "%s", config_lighting_shown());
 		/* (display.mode empty: display.fullscreen's, as the window has it:
 		sdl_platform.c) */
 		if (!strcmp(name, "display.mode") && !text[0])
@@ -417,17 +444,19 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 				scale = 1;
 			snprintf(text, size, "%ldx%ld", 640 * scale, 480 * scale);
 		}
-		/* (Video Setup's Frame Rate: 30 while display.interpolation is off,
-		the game's own frames, whatever display.max_fps says) */
+		/* (Video Setup's V-SYNC: ADAPTIVE with tuning.present_mode
+		"adaptive", port_config.c's config_vsync_shown) */
+		if (!strcmp(name, "display.vsync") && !default_value && config_vsync_shown() &&
+			!strcmp(config_vsync_shown(), "adaptive"))
+		{
+			snprintf(text, size, "adaptive");
+		}
+		/* (Video Setup's Frame Rate: 30 while an older file's
+		display.interpolation is off and display.max_fps isn't set, the
+		game's own frames: port_config.c's config_interpolation) */
 		if (!strcmp(name, "display.max_fps"))
 		{
-			char interpolation[16] = "";
-
-			if (default_value)
-				config_default("display.interpolation", interpolation, sizeof(interpolation));
-			else
-				config_text("display.interpolation", interpolation, sizeof(interpolation));
-			if (!strcmp(interpolation, "false"))
+			if (!default_value && !config_interpolation())
 				snprintf(text, size, "30");
 #ifdef HALO_CONSOLE_MENU_PLATFORM
 			/* (the Xbox 360 and the Wii U: their screens wait for the TV,
@@ -473,11 +502,24 @@ static boolean setting_write(char const *name, char const *value)
 		return profile_screen_site_setting_write(name + 5, value);
 #endif
 
-	/* (Video Setup's Frame Rate: 30 draws the game's own frames, with
-	display.interpolation off; the others blend between them) */
-	if (!strcmp(name, "display.max_fps") &&
-		!config_write("display.interpolation", strcmp(value, "30") ? "true" : "false"))
-		return FALSE;
+	/* (Video Setup's FRAME RATE: display.max_fps, and an older file's
+	display.interpolation false commented out, as the settings rows do) */
+	if (!strcmp(name, "display.max_fps"))
+		return config_frame_rate_choose(value);
+	/* (Video Setup's V-SYNC: display.vsync, and tuning.present_mode where
+	ON needs it back from adaptive, as the settings rows write them) */
+	if (!strcmp(name, "display.vsync"))
+		return config_vsync_choose(!strcmp(value, "adaptive") ? "adaptive" : strcmp(value, "false") ? "on" : "off");
+	/* (Network Setup's MAP DOWNLOADS: for playlists too, an older file's
+	network.playlist_downloads commented out, as the settings rows do) */
+	if (!strcmp(name, "network.map_downloads"))
+		return config_map_downloads_choose(value);
+	/* (Video Setup's PRESET: a preset sets its settings again; CUSTOM keeps
+	them as they are) */
+	if (!strcmp(name, "display.preset"))
+		return !strcmp(value, "custom") || config_preset_choose(value);
+	if (!strcmp(name, "display.lighting"))
+		return !strcmp(value, "custom") || config_lighting_choose(value);
 	if (strncmp(name, "profile.", 8))
 		return config_write(name, value);
 	for (index = 0; index < NUMBEROF(profile_settings); index++)
@@ -500,6 +542,47 @@ static boolean setting_write(char const *name, char const *value)
 	return FALSE;
 }
 
+/* the settings DEFAULTS (Y) puts back to following their defaults, as the
+new Video Setup's and Network Setup's DEFAULTS do (settings_row_accept):
+V-SYNC's two, FRAME RATE (an older interpolation = false commented out)
+and MAP DOWNLOADS (an older playlist_downloads commented out); and whether
+each was shown at its default by Y since its page was loaded */
+static char const *const defaulted_settings[] = { "display.vsync", "display.max_fps", "network.map_downloads" };
+static boolean settings_defaulted[NUMBEROF(defaulted_settings)];
+
+static short defaulted_slot(char const *name)
+{
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(defaulted_settings); index++)
+	{
+		if (!strcmp(defaulted_settings[index], name))
+			return index;
+	}
+	return NONE;
+}
+
+/* the setting put back to following its default: whether it is one of them */
+static boolean setting_defaults_reset(char const *name)
+{
+	switch (defaulted_slot(name))
+	{
+	case 0:
+		config_reset("display.vsync");
+		if (config_setting_kind("tuning.present_mode") >= 0)
+			config_reset("tuning.present_mode");
+		return TRUE;
+	case 1:
+		config_frame_rate_reset();
+		return TRUE;
+	case 2:
+		config_map_downloads_reset();
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 static boolean setting_load(struct widget_instance *widget)
 {
 	struct pc_menu_setting *setting = pc_menu_setting_get(widget->definition_tag_index);
@@ -509,6 +592,13 @@ static boolean setting_load(struct widget_instance *widget)
 		return TRUE;
 	if (!setting)
 		return FALSE;
+	/* (V-SYNC's ADAPTIVE, its last, only where the build has
+	tuning.present_mode: not the Mac's. The spinner's left and right wrap at
+	its count of items) */
+	if (!strcmp(setting->setting, "display.vsync") && config_setting_kind("tuning.present_mode") < 0)
+		widget->parameters.list.number_of_items = (word)MIN(widget->parameters.list.number_of_items, 2);
+	if (defaulted_slot(setting->setting) != NONE)
+		settings_defaulted[defaulted_slot(setting->setting)] = FALSE;
 	/* (a value not known now, the site's: not shown, so never written) */
 	if (!setting_text(setting->setting, current, sizeof(current), FALSE))
 	{
@@ -532,7 +622,11 @@ static boolean setting_save(struct widget_instance *widget)
 		return FALSE;
 	if (widget->parameters.list.selected_index == setting->loaded_index)
 		return TRUE;
-	if (!config_write(setting->setting, setting->values[widget->parameters.list.selected_index]))
+	if (!(strcmp(setting->setting, "display.preset") && strcmp(setting->setting, "display.lighting") &&
+		strcmp(setting->setting, "display.vsync") && strcmp(setting->setting, "display.max_fps") &&
+		strcmp(setting->setting, "network.map_downloads") ?
+		config_write(setting->setting, setting->values[widget->parameters.list.selected_index]) :
+		setting_write(setting->setting, setting->values[widget->parameters.list.selected_index])))
 	{
 		platform_log("menus: could not write %s to config.toml", setting->setting);
 		return FALSE;
@@ -1793,13 +1887,29 @@ static struct widget_instance *screen_of(struct widget_instance *widget)
 	return widget;
 }
 
-/* "port settings save" (OK): those changed written, and applied */
+/* "port settings save" (OK): those changed written, and applied: PRESET
+first, which sets the settings it names again, then LIGHTING, which sets
+its own, then the others, so that one changed with them is the player's
+own (setting_changed_save_others) */
 static boolean setting_changed_save(struct widget_instance *spinner, struct pc_menu_setting *setting)
 {
 	short index = spinner->parameters.list.selected_index;
 
 	if (index < 0 || index >= setting->value_count || index == setting->loaded_index || setting->loaded_index == NONE)
 		return TRUE;
+	/* (DEFAULTS then OK, the default still chosen: back to following it) */
+	if (defaulted_slot(setting->setting) != NONE && settings_defaulted[defaulted_slot(setting->setting)])
+	{
+		char text[300];
+
+		if (setting_text(setting->setting, text, sizeof(text), TRUE) && setting_value_index(setting, text) == index &&
+			setting_defaults_reset(setting->setting))
+		{
+			platform_log("menus: %s back to its default", setting->setting);
+			setting->loaded_index = index;
+			return TRUE;
+		}
+	}
 	if (!setting_write(setting->setting, setting->values[index]))
 	{
 		platform_log("menus: could not set %s", setting->setting);
@@ -1810,6 +1920,22 @@ static boolean setting_changed_save(struct widget_instance *spinner, struct pc_m
 	return TRUE;
 }
 
+static boolean setting_changed_save_preset(struct widget_instance *spinner, struct pc_menu_setting *setting)
+{
+	return strcmp(setting->setting, "display.preset") || setting_changed_save(spinner, setting);
+}
+
+static boolean setting_changed_save_lighting(struct widget_instance *spinner, struct pc_menu_setting *setting)
+{
+	return strcmp(setting->setting, "display.lighting") || setting_changed_save(spinner, setting);
+}
+
+static boolean setting_changed_save_others(struct widget_instance *spinner, struct pc_menu_setting *setting)
+{
+	return !strcmp(setting->setting, "display.preset") || !strcmp(setting->setting, "display.lighting") ||
+		setting_changed_save(spinner, setting);
+}
+
 /* "port settings defaults" */
 static boolean setting_default_show(struct widget_instance *spinner, struct pc_menu_setting *setting)
 {
@@ -1817,6 +1943,8 @@ static boolean setting_default_show(struct widget_instance *spinner, struct pc_m
 
 	if (setting_text(setting->setting, text, sizeof(text), TRUE))
 		spinner->parameters.list.selected_index = setting_value_index(setting, text);
+	if (defaulted_slot(setting->setting) != NONE)
+		settings_defaulted[defaulted_slot(setting->setting)] = TRUE;
 	return TRUE;
 }
 
@@ -1937,21 +2065,20 @@ static char const *spinner_value_now(struct widget_instance *list, char const *s
 }
 
 /* Video Setup's MODERN LIGHTING row: what
-its list has on (the ray tracing's mode, else GLOW, else OFF), as its
-spinners show it now */
+its list has on (the ray tracing's mode, else GLOW, else OFF): the ray
+tracing as its spinner shows it now, the glow as config.toml has it */
 static void lighting_link_show(struct widget_instance *list)
 {
 	struct widget_instance *row = named(list, "op_link_lighting", 0);
-	char const *ray_tracing, *glow;
+	char const *ray_tracing;
 	char value[32];
 	wchar_t text[32];
 
 	if (!row)
 		return;
 	ray_tracing = spinner_value_now(list, "ray_tracing_spinner");
-	glow = spinner_value_now(list, "glow_spinner");
 	halo_ml_settings_summary_of(ray_tracing ? ray_tracing : config_string("display.ray_tracing"),
-		glow ? glow : config_string("display.glow"), value, sizeof(value));
+		config_string("display.glow"), value, sizeof(value));
 	help_wrapped(text, value, NUMBEROF(text));
 	text_set(named(row, "link_lighting_value", 0), text);
 }
@@ -2036,13 +2163,11 @@ static void settings_help(struct widget_instance *list)
 		static wchar_t lighting_help[NETWORK_HELP_LENGTH];
 		char const *note = NULL;
 
-		if (row && (!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality") ||
-			!strcmp(row->name, "op_glow") || !strcmp(row->name, "op_glow_intensity")))
-		{
-			note = halo_ml_setting_note(!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality") ?
-				"display.ray_tracing" :
-				!strcmp(row->name, "op_glow") ? "display.glow" : "display.glow_intensity");
-		}
+		if (row && (!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality")))
+			note = halo_ml_setting_note("display.ray_tracing");
+		/* (MODERN LIGHTING's own row, where its page has no RAY TRACING) */
+		else if (row && !strcmp(row->name, "op_link_lighting") && !halo_ml_ray_tracing_shown())
+			note = "Glow. Off looks like the Xbox.";
 		if (note)
 		{
 			help_wrapped(lighting_help, note, NUMBEROF(lighting_help));
@@ -2331,19 +2456,11 @@ static void views_show(struct widget_instance *list, char const *view)
 		if (!strcmp(child->name, "op_ragdolls"))
 			child->visible = FALSE;
 #endif
-#ifdef HALO_PORT_MODERN_LIGHTING
-		/* (RAY TRACING and RT QUALITY where ray tracing can't run at all:
-		the last rows of their view, so no gap) */
-		if ((!strcmp(child->name, "op_ray_tracing") || !strcmp(child->name, "op_rt_quality")) &&
-			!halo_ml_ray_tracing_shown())
-		{
-			child->visible = FALSE;
-		}
-#else
-		/* (MODERN LIGHTING, in a build without it: 32-bit, macOS) */
+		/* (MODERN LIGHTING, ray tracing's: parked until bgfx draws it, its
+		settings in config.toml alone. The last row of the main list, so no
+		gap) */
 		if (!strncmp(child->name, "op_link_lighting", 16))
 			child->visible = FALSE;
-#endif
 	}
 	views_scroll(list, view);
 	if (list->focused_child && !list->focused_child->visible)
@@ -10441,7 +10558,17 @@ static boolean delta_profile_choose(struct widget_instance *widget, boolean *wid
 	short section = delta_menus.section;
 
 	if (section == PROFILE_SCREEN_SECTION_PRIVACY)
+	{
+#ifdef HALO_GUIDE
+		/* (on the overlay, when display.menus_engine says so: menu_screens.c) */
+		if (menu_screens_open_in_place_of(DELTA_PRIVACY_SCREEN_NAME))
+		{
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+			return TRUE;
+		}
+#endif
 		return ui_widget_port_open(widget, DELTA_PRIVACY_SCREEN_NAME, widget_deleted);
+	}
 	if (!profile_screen_section_open(section) || !profile_screen_section_action(section))
 		ui_play_audio_feedback_sound(SOUND_ERROR);
 	return TRUE;
@@ -10823,7 +10950,9 @@ boolean pc_menu_event_function_invoke(
 #endif
 		else if (!strcmp(name, "port settings save"))
 		{
-			settings_each(screen_of(widget), setting_changed_save);
+			settings_each(screen_of(widget), setting_changed_save_preset);
+			settings_each(screen_of(widget), setting_changed_save_lighting);
+			settings_each(screen_of(widget), setting_changed_save_others);
 			platform_display_apply();
 		}
 		else if (!strcmp(name, "port settings defaults"))

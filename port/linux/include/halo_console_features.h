@@ -289,6 +289,12 @@ HALO_CONSOLE_MISSING_MAPS_SCREEN
 	(source/interface/missing_maps_screen.c), with the folder it looked in
 	and the maps it needs, until the player quits to the system's menu.
 	The menus' error screen is in ui.map itself. Every console
+HALO_CONSOLE_MAP_FOLDERS
+	the console's own layout of the data folder: maps, maps_ce, maps_<pack>
+	and the rest each in the data root, as the game's paths name them,
+	never the desktops' assets_<game> folders (port/linux/game/
+	game_assets.h), and no move into them at the first start
+	(xbox_files.c). Every console
 HALO_CONSOLE_APP_CERTIFICATES
 	a console whose own certificate authorities are too old for today's
 	servers: the app's bundle, which its launch script names in
@@ -452,6 +458,18 @@ HALO_CONSOLE_XBOX_MAP_SIZES
 	is b40's 74): 39 KB less. A map past either limit loses only what is
 	past it: the lens flares past it (said once in debug.txt), or those
 	vehicles' respawn
+HALO_CONSOLE_POINT_LEAF_CELLS
+	how many particles, and how many contrail points, have a cell in the
+	collision caches' point-leaf cache (source/physics/point_leaf_cache.h,
+	HALO_CONSOLE_COLLISION_CACHES): the original Xbox's 256 of each, 16 KB
+	of statics, not its whole pools' 1,024 (64 KB). A particle or contrail
+	point past them walks the BSP each time, as it would with no cache
+HALO_CONSOLE_NO_CE_GEARBOX_MAPS
+	no list of the Custom Edition maps made against Halo PC's look
+	(port/linux/game/ce_gearbox_maps.c, about 10 KB of tables): the
+	original Xbox, where every Custom Edition map gets the default look.
+	The file stays in the build and compiles to nothing, so the build's
+	source list needs no change
 HALO_CONSOLE_NO_HALOMD_MAPS
 	a console that plays Custom Edition maps but not HaloMD's, named in
 	the message a HaloMD map gets ("the Xbox"): the menus' map list leaves
@@ -635,6 +653,8 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_POINT_LEAF_CELLS 256
+#define HALO_CONSOLE_NO_CE_GEARBOX_MAPS 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
 #endif
@@ -710,6 +730,23 @@ console gets them sized to its limits later */
 server's, which has no player) */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_GUIDE) && !defined(HALO_SERVER)
 #define HALO_GUIDE 1
+#endif
+
+/* the Xbox's 22 MB tag cache only (source/cache/physical_memory_map.h,
+TAG_CACHE_MAXIMUM_SIZE): every console, where the Japanese release's 288 KB
+more is a decision per console; a map of that build is refused, plainly
+(cache_files.c, cache_file_header_verify). The desktops and Android reserve
+the larger one */
+#if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_XBOX_TAG_CACHE)
+#define HALO_CONSOLE_XBOX_TAG_CACHE 1
+#endif
+
+/* the data folder's own layout (game_assets.h): every console; the desktops,
+Android and the dedicated server keep their files in assets_<game> */
+#if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_MAP_FOLDERS)
+#define HALO_CONSOLE_MAP_FOLDERS 1
 #endif
 
 /* the plain missing maps screen (missing_maps_screen.c): every console; the

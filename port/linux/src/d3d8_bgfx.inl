@@ -35,6 +35,7 @@ stencil write mask rides in the back stencil's read mask, as bgfx reads it. The 
 */
 
 #include <SDL3/SDL.h>
+#include <limits.h>
 #include <bgfx/c99/bgfx.h>
 #include <glslang/Include/glslang_c_interface.h>
 #include <glslang/Public/resource_limits_c.h>
@@ -145,11 +146,39 @@ static void bg_telemetry_counts(char *text, size_t size)
 			(long long)(stats->gpuMemoryMax >> 20));
 }
 
+/* the vertex buffers a map had (game issue #1367: on an RX 9070 XT the
+stutter followed the vertex buffers made and let go, up to bgfx's 16384,
+which #2328 cut): the most alive at once, plain and dynamic, of the frames
+since it loaded; the minute's most (bgfx telemetry's handles line); the
+ranges made, let go and converted again; and the buffers bgfx would not
+make. Logged when the next map loads (bg_vertex_map_log), so that a log
+shows the churn map by map rather than only each minute's last frame */
+struct bg_vertex_counts
+{
+	unsigned int most, dynamic_most, minute_most, minute_dynamic_most;
+	unsigned long made, dropped, updated, failed, frames;
+};
+static struct bg_vertex_counts bg_vertex_map;
+/* the counts as the last frame left them, and their map, for the line at
+the game's end (bg_vertex_map_at_exit): exit can come from another thread
+while this one still draws, so that line reads this copy, under its lock,
+never the counts themselves */
+static struct
+{
+	pthread_mutex_t lock;
+	struct bg_vertex_counts counts;
+	char map[64];
+	BOOL logged;
+} bg_vertex_map_last = { PTHREAD_MUTEX_INITIALIZER };
+
 /* a handle bgfx did not make (out of handles, most likely): the first of
 its kind logged loudly, with the counts then */
 static void bg_telemetry_failure(int kind)
 {
 	char counts[600];
+
+	if (kind == _bg_kind_vertex_buffer || kind == _bg_kind_dynamic_vertex_buffer)
+		bg_vertex_map.failed++;
 
 	if (!bg_telemetry.on || !bgfx_telemetry_first_failure(&bg_telemetry.failed, kind))
 		return;
@@ -260,15 +289,26 @@ static BOOL bg_gl;
 #else
 #define bg_gl FALSE
 #endif
-#ifdef _WIN32
-/* Direct3D 11 drawing because Vulkan did not start (bg_initialize): it has a
-start note of its own (bg_start_note_path) */
-static BOOL bg_d3d11_fallback;
-/* the backends with a start note: Vulkan, and Direct3D 11 in Vulkan's place */
-#define BG_START_NOTED (bg_vulkan || bg_d3d11_fallback)
-#else
-#define BG_START_NOTED bg_vulkan
-#endif
+/* the backends a start can try (bg_initialize): each has a start note of its
+own, bgfx-<word>.starting in the save root (bg_start_note_path), and its
+word in the record of those that did not get going (bg_failed_path). Not
+Metal: macOS has no other bgfx backend to go to */
+enum
+{
+	_bg_backend_vulkan,
+	_bg_backend_d3d11,
+	_bg_backend_d3d12,
+	_bg_backend_gl,
+	NUMBER_OF_BG_BACKENDS
+};
+
+static const char *const bg_backend_words[NUMBER_OF_BG_BACKENDS] = { "vulkan", "d3d11", "d3d12", "gl" };
+static const char *const bg_backend_names[NUMBER_OF_BG_BACKENDS] =
+	{ "Vulkan", "Direct3D 11", "Direct3D 12", "bgfx's OpenGL" };
+/* the backend whose note this start wrote and has not taken back; -1 for
+none */
+static int bg_noted_backend = -1;
+#define BG_START_NOTED (bg_noted_backend >= 0)
 
 #define BG_SHADER_BUCKETS 1024
 #define BG_TEXTURE_BUCKETS 4096
@@ -658,8 +698,14 @@ static struct
 	uint16_t hdr_probe_pixels[2][BG_HDR_PROBE_SIZE * BG_HDR_PROBE_SIZE * 4];
 	uint32_t hdr_probe_ready;
 	BOOL hdr_probe_pending;
-	int hdr_probes_black, hdr_probe_frames;
+	int hdr_probes_black;
+	/* (when the next check is due, in seconds: bg_hdr_probe_due) */
+	double hdr_probe_next;
 	BOOL hdr_probe_done, tone_map_refused, wide_msaa_refused;
+	/* the check's steps after a black 3D view (bg_hdr_probe_read): HDR's
+	back buffer drawn without multisampling, then HDR off, for the start */
+	int hdr_black_step;
+	BOOL hdr_msaa_black, hdr_float_black;
 	bgfx_texture_handle_t sdr_copy;
 	bgfx_frame_buffer_handle_t sdr_copy_framebuffer;
 	unsigned long sdr_copy_width, sdr_copy_height;
@@ -2559,6 +2605,81 @@ static void bg_pipelines_log(const char *map)
 	memset(&bg_pipelines, 0, sizeof(bg_pipelines));
 }
 
+/* the counts and the map now, copied for the line at the game's end
+(bg_vertex_map_last) */
+static void bg_vertex_map_keep(void)
+{
+	pthread_mutex_lock(&bg_vertex_map_last.lock);
+	bg_vertex_map_last.counts = bg_vertex_map;
+	memcpy(bg_vertex_map_last.map, bg_jobs.map, sizeof(bg_vertex_map_last.map));
+	bg_vertex_map_last.map[sizeof(bg_vertex_map_last.map) - 1] = 0;
+	pthread_mutex_unlock(&bg_vertex_map_last.lock);
+}
+
+/* after bgfx_frame: the vertex buffers alive in the frame bgfx last drew
+(its stats), for the map's and the minute's most (bg_vertex_map) */
+static void bg_vertex_map_frame(void)
+{
+	const bgfx_stats_t *stats = bgfx_get_stats();
+	unsigned int plain = (unsigned int)stats->numVertexBuffers, dynamic = (unsigned int)stats->numDynamicVertexBuffers;
+
+	bg_vertex_map.frames++;
+	if (plain > bg_vertex_map.most)
+		bg_vertex_map.most = plain;
+	if (dynamic > bg_vertex_map.dynamic_most)
+		bg_vertex_map.dynamic_most = dynamic;
+	if (plain > bg_vertex_map.minute_most)
+		bg_vertex_map.minute_most = plain;
+	if (dynamic > bg_vertex_map.minute_dynamic_most)
+		bg_vertex_map.minute_dynamic_most = dynamic;
+	bg_vertex_map_keep();
+}
+
+/* a map's vertex buffers line (game issue #1367) */
+static void bg_vertex_map_line(const char *map, const struct bg_vertex_counts *counts)
+{
+	const bgfx_caps_limits_t *limits = &bgfx_get_caps()->limits;
+
+	if (*map && counts->frames)
+		platform_log("bgfx: %s had at most %u of %u vertex buffers and %u of %u dynamic ones at once; %lu ranges made, "
+			"%lu let go and %lu converted again in %lu frames; %lu vertex buffers bgfx would not make", map,
+			counts->most, (unsigned)limits->maxVertexBuffers, counts->dynamic_most,
+			(unsigned)limits->maxDynamicVertexBuffers, counts->made, counts->dropped, counts->updated, counts->frames,
+			counts->failed);
+}
+
+/* the map that was drawn until now: its vertex buffers, and its counts
+started again for the next */
+static void bg_vertex_map_log(const char *map)
+{
+	bg_vertex_map_line(map, &bg_vertex_map);
+	bg_vertex_map.most = bg_vertex_map.dynamic_most = 0;
+	bg_vertex_map.made = bg_vertex_map.dropped = bg_vertex_map.updated = 0;
+	bg_vertex_map.failed = bg_vertex_map.frames = 0;
+	/* (so that the game's end does not log this map again) */
+	bg_vertex_map_keep();
+}
+
+/* the game ends: the map drawn until then, as the last frame left it
+(bg_vertex_map_last), once. From the exit's handlers (bg_initialize), and
+before a start that does not get going ends (bg_start_end's _Exit, which
+runs no handlers) */
+static void bg_vertex_map_at_exit(void)
+{
+	struct bg_vertex_counts counts;
+	char map[sizeof(bg_vertex_map_last.map)];
+	BOOL logged;
+
+	pthread_mutex_lock(&bg_vertex_map_last.lock);
+	counts = bg_vertex_map_last.counts;
+	memcpy(map, bg_vertex_map_last.map, sizeof(map));
+	logged = bg_vertex_map_last.logged;
+	bg_vertex_map_last.logged = TRUE;
+	pthread_mutex_unlock(&bg_vertex_map_last.lock);
+	if (!logged)
+		bg_vertex_map_line(map, &counts);
+}
+
 /* after bgfx_frame: the frame that spent the most on pipelines so far */
 static void bg_pipelines_frame_end(void)
 {
@@ -2594,10 +2715,16 @@ static void bg_warm(void)
 		bg_jobs.warm_pending = FALSE;
 		pthread_mutex_unlock(&bg_jobs.lock);
 		bg_map_seen = TRUE;
+		/* (the HDR check's count starts again: one map's dark end and the
+		next one's start are not added up) */
+		bg.hdr_probes_black = 0;
+		bg.hdr_probe_next = 0.0;
 		/* (the last map's textures, if no texture was asked for since: #2028) */
 		bg_texture_cache_trim();
-		/* (the last map's pipelines: its name is still bg_jobs.map) */
+		/* (the last map's pipelines and vertex buffers: its name is still
+		bg_jobs.map) */
 		bg_pipelines_log(bg_jobs.map);
+		bg_vertex_map_log(bg_jobs.map);
 		/* the list of the map now loaded */
 		if (bg_jobs.pairs_file)
 			fclose(bg_jobs.pairs_file);
@@ -2949,6 +3076,9 @@ static int bg_screen_samples(void)
 		said = TRUE;
 		return 0;
 	}
+	/* (nor where the HDR check saw the 3D view black with it: bg_hdr_probe_read) */
+	if (hdr.active && bg.wide_targets && bg.hdr_msaa_black)
+		return 0;
 	samples = anti_aliasing_values[anti_aliasing_value].samples;
 	caps = bgfx_get_caps();
 	/* (the most samples up to the setting's that both the color and the
@@ -4545,6 +4675,7 @@ static void bg_vertex_entry_release(struct bg_vertex_entry *entry)
 	bg.vertex_kept--;
 	bg.stat_vertex_dropped++;
 	bg.minute_vertex_dropped++;
+	bg_vertex_map.dropped++;
 }
 
 static void bg_vertex_entry_free(struct bg_vertex_entry *entry)
@@ -4808,6 +4939,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		bgfx_update_dynamic_vertex_buffer(entry->dynamic, 0, memory);
 		bg.stat_vertex_updated++;
 		bg.minute_vertex_updated++;
+		bg_vertex_map.updated++;
 		*dynamic_out = entry->dynamic;
 		return none;
 	}
@@ -4821,6 +4953,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 			bg.vertex_kept++;
 			bg.stat_vertex_made++;
 			bg.minute_vertex_made++;
+			bg_vertex_map.made++;
 		}
 		*dynamic_out = entry->dynamic;
 		return none;
@@ -4832,6 +4965,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		bg.vertex_kept++;
 		bg.stat_vertex_made++;
 		bg.minute_vertex_made++;
+		bg_vertex_map.made++;
 	}
 	return entry->buffer;
 }
@@ -6397,6 +6531,14 @@ static BOOL bg_hdr10(void)
 	return bg.swap_hdr10;
 }
 
+static void bg_swap_chain_made(void);
+static BOOL bg_swap_chain_flip(int width, int height, BOOL hdr10);
+static double bg_seconds_now(void);
+/* when the game last asked for a swap chain: the ones bgfx makes by itself
+just after, as a window is resized, are not counted against the start
+(bg_swap_chain_check) */
+static double bg_asked_at;
+
 static void bg_window_update(void)
 {
 	int width = 0, height = 0;
@@ -6417,6 +6559,17 @@ static void bg_window_update(void)
 #endif
 
 	SDL_GetWindowSizeInPixels(bg.window, &width, &height);
+	/* (HALO_BGFX_TEST_SWAP_FLIP=1: the window taken as a pixel narrower
+	every other frame, a test of bg_swap_chain_flip) */
+	{
+		static int test = -1;
+		static BOOL odd;
+
+		if (test < 0)
+			test = getenv("HALO_BGFX_TEST_SWAP_FLIP") && strcmp(getenv("HALO_BGFX_TEST_SWAP_FLIP"), "1") == 0;
+		if (test && (odd = !odd))
+			width--;
+	}
 	if (width == bg.window_width && height == bg.window_height && flags == bg.reset_flags && hdr10 == bg.swap_hdr10 &&
 		!native_changed)
 	{
@@ -6429,6 +6582,16 @@ static void bg_window_update(void)
 		bg.native_window = native;
 	}
 #endif
+	/* (back and forth: HDR10 given up, game issue #2206) */
+	if (!bg_swap_chain_flip(width, height, hdr10))
+	{
+		hdr10 = FALSE;
+		if (width == bg.window_width && height == bg.window_height && flags == bg.reset_flags && !bg.swap_hdr10 &&
+			!native_changed)
+		{
+			return;
+		}
+	}
 	if (hdr10 != bg.swap_hdr10)
 		platform_log("bgfx: the swap chain is %s", hdr10 ? "HDR10 (RGB10A2, PQ)" : "SDR (BGRA8)");
 	bg.window_width = width;
@@ -6452,6 +6615,8 @@ static void bg_window_update(void)
 #endif
 		bgfx_reset((uint32_t)flags, &swap_chain);
 		bg.swap_chains_asked++;
+		bg_asked_at = bg_seconds_now();
+		bg_swap_chain_made();
 	}
 	bg.swap_hdr10 = hdr10;
 }
@@ -6469,7 +6634,7 @@ static void bg_output_encoding_set(void)
 
 static BOOL bg_hdr_targets(void)
 {
-	return bg.wide_targets;
+	return bg.wide_targets && !bg.hdr_float_black;
 }
 
 /* a window's 3D view (the game's x0, y0 to x1, y1 on the screen) in the
@@ -6504,18 +6669,56 @@ and after it (from the back buffer, before the HUD), and the log says
 which was black. A picture that the tone mapping turned black is drawn
 without it for the rest of the start (bg.tone_map_refused): the curve only
 rolls off what is past white, so the view is then as drawn, its highlights
-clipped. A view black before the tone mapping is the scene's own, and is
-only logged. Every BG_HDR_PROBE_FRAMES tone-mapped frames, at most
-BG_HDR_PROBE_TRIES times */
-#define BG_HDR_PROBE_FRAMES 120
+clipped. A view black before the tone mapping in BG_HDR_PROBE_TRIES checks
+is the scene's own (the black world on Direct3D 11 with HDR, on an Intel
+Arc and an AMD RX 9070 XT, both multisampled, where Vulkan on the same PC
+drew it): the view is then drawn without multisampling while HDR is on
+(bg_screen_samples), and checked BG_HDR_STEP_TRIES more times; still black,
+HDR is off for the rest of the start. The log says which step drew it, so
+that a player sees the world either way and the next log says what was at
+fault. A check counts toward that only when the view is black outright
+(its brightest channel at most BG_HDR_PROBE_BLACK), not merely dark. One
+every BG_HDR_PROBE_SECONDS, whatever the frame rate; never on the main
+menu (its view's middle is space, black by itself), in a cinematic or
+while the screen fades (both black on purpose), and the count starts again
+on each map */
+#define BG_HDR_PROBE_SECONDS 2.0
+#define BG_HDR_PROBE_BLACK 0.001f
 #define BG_HDR_PROBE_TRIES 10
+#define BG_HDR_STEP_TRIES 3
+
+/* whether the view is dark on purpose now: a cinematic, or a screen fade
+under way or faded out (xgpu.h's, from port/linux/game, which has the
+engine's headers) */
+static BOOL bg_hdr_probe_dark_on_purpose(void)
+{
+	return xgpu_view_dark_on_purpose() != 0;
+}
+
+/* whether the map drawn now is the main menu's (ui) */
+static BOOL bg_hdr_probe_menu(void)
+{
+	const char *name = bg_jobs.map, *slash;
+
+	for (slash = name; *slash; slash++)
+	{
+		if (*slash == '\\' || *slash == '/')
+			name = slash + 1;
+	}
+	return strcmp(name, "ui") == 0;
+}
 
 static BOOL bg_hdr_probe_due(const unsigned short rect[4])
 {
 	int index;
 
-	if (bg.hdr_probe_done || bg.hdr_probe_pending || !bg_map_seen || rect[2] < BG_HDR_PROBE_SIZE ||
-		rect[3] < BG_HDR_PROBE_SIZE || ++bg.hdr_probe_frames % BG_HDR_PROBE_FRAMES != 0)
+	double now = stats_seconds();
+
+	if (bg.hdr_probe_done || bg.hdr_probe_pending || !bg_map_seen || bg_hdr_probe_menu() ||
+		rect[2] < BG_HDR_PROBE_SIZE || rect[3] < BG_HDR_PROBE_SIZE || now < bg.hdr_probe_next)
+		return FALSE;
+	bg.hdr_probe_next = now + BG_HDR_PROBE_SECONDS;
+	if (bg_hdr_probe_dark_on_purpose())
 		return FALSE;
 	for (index = 0; index < 2; index++)
 	{
@@ -6597,25 +6800,57 @@ static void bg_hdr_probe_read(void)
 	bg.hdr_probe_pending = FALSE;
 	bg_hdr_probe_measure(bg.hdr_probe_pixels[0], before, &before_brightest, &before_not_finite);
 	bg_hdr_probe_measure(bg.hdr_probe_pixels[1], after, &after_brightest, &after_not_finite);
+	/* (HALO_BGFX_TEST_HDR_BLACK: the view taken as black, "msaa" while
+	multisampled and "always", a test of the steps below) */
+	{
+		const char *test = getenv("HALO_BGFX_TEST_HDR_BLACK");
+
+		if (test && (strcmp(test, "always") == 0 || (strcmp(test, "msaa") == 0 && !bg.hdr_msaa_black)))
+		{
+			before[0] = before[1] = before[2] = before_brightest = 0.0f;
+			before_not_finite = 0;
+		}
+	}
 	if (before_brightest > 0.02f || before_not_finite)
 	{
 		BOOL black = after_brightest < 0.002f;
 
 		bg.hdr_probe_done = TRUE;
 		platform_log("bgfx: HDR check: the 3D view's middle is %.3f %.3f %.3f before tone mapping (%d channels not a "
-			"number) and %.3f %.3f %.3f after (%d)%s", before[0], before[1], before[2], before_not_finite, after[0],
+			"number) and %.3f %.3f %.3f after (%d)%s%s", before[0], before[1], before[2], before_not_finite, after[0],
 			after[1], after[2], after_not_finite,
-			black ? ": the tone mapping turned it black, so it is left out for this start" : "");
+			black ? ": the tone mapping turned it black, so it is left out for this start" : "",
+			bg.hdr_msaa_black ? "; drawn without multisampling, which it was black with: kept so for this start" : "");
 		if (black)
 			bg.tone_map_refused = TRUE;
 		return;
 	}
-	if (++bg.hdr_probes_black >= BG_HDR_PROBE_TRIES)
+	/* (dark but not black: neither a picture nor a count) */
+	if (before_brightest > BG_HDR_PROBE_BLACK)
+		return;
+	if (++bg.hdr_probes_black < (bg.hdr_black_step ? BG_HDR_STEP_TRIES : BG_HDR_PROBE_TRIES))
+		return;
+	bg.hdr_probes_black = 0;
+	if (!bg.hdr_black_step++)
 	{
-		bg.hdr_probe_done = TRUE;
+		int samples = bg_screen_samples();
+
 		platform_log("bgfx: HDR check: the 3D view's middle was black before tone mapping in %d checks (%.3f %.3f %.3f "
-			"the last): the scene itself draws black", BG_HDR_PROBE_TRIES, before[0], before[1], before[2]);
+			"the last): the scene itself draws black%s", BG_HDR_PROBE_TRIES, before[0], before[1], before[2],
+			samples > 1 ? ", so HDR's back buffer is drawn without multisampling for this start" : "");
+		if (samples > 1)
+		{
+			bg.hdr_msaa_black = TRUE;
+			return;
+		}
 	}
+	bg.hdr_probe_done = TRUE;
+	bg.hdr_float_black = TRUE;
+	/* (d3d8_gl.c's hdr_read reads the settings again, and finds no HDR
+	targets: bg_hdr_targets) */
+	hdr.read_at = (unsigned long)-1;
+	platform_log("bgfx: HDR check: the 3D view drew black%s with HDR's RGBA16F back buffer, so HDR is off for this "
+		"start", bg.hdr_msaa_black ? " without multisampling too" : "");
 }
 
 /* display.hdr's tone mapping over a window's 3D view (the game's x0, y0 to
@@ -7732,40 +7967,60 @@ int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, co
 static void bg_callback_screen_shot(bgfx_callback_interface_t *self, const char *path, uint32_t width,
 	uint32_t height, uint32_t pitch, bgfx_texture_format_t format, const void *data, uint32_t size, bool flip);
 
-/* ---------- a Vulkan start that did not get going
+/* ---------- a bgfx start that did not get going
 
-bgfx's Vulkan is started with a note in the save root
-(bgfx-vulkan.starting) that the game's first frames out after its first map
-loads remove (bg_frame_out): the main menu's, or the map's a command line
-starts on. The setup screen's frames never count. A start the player closes
-before that map has drawn them (the window closed, Quit) removes it too once
-the game itself has drawn as many frames, a loading screen's, the intro's, a
-minimized window's (xgpu_bgfx_closing, game issue #1970): Vulkan was
-working, and a load that never finished is not its fault. A note still there
-at the next start says the last one crashed or hung, or closed before the
-game drew that many: a driver that refused a pipeline, a GPU fault, a swap
-chain that never presented (game issue #1046, AMD's drivers and RADV). The
-setup screen's own restart takes it away (xgpu_bgfx_start_note_clear). That start
-draws with OpenGL, and the player is asked whether to stay on OpenGL for
-good (platform_offer_opengl): display.renderer changes only on a yes, and a
-no asks again the next time Vulkan does not get going.
-HALO_BGFX_START_NOTE=off leaves the note out (a test of the renderer that
-quits early).
-The note is written before Vulkan is touched at all, and kept on the disk
-(posix_sync) with the log's lines until BG_START_FRAMES of the game's
-frames are out (platform_log_durable): a driver that hangs or resets the computer's
-graphics as its instance is made (bg_vulkan_check), in bgfx's start or in
-its first frames leaves both behind it, rather than a restart losing them
-and the next start trying Vulkan again (game issue #2206). One start tries
-Vulkan once: one that does not start goes to OpenGL with a fresh window
-(platform_video_reopen_for_gl), which never tries bgfx again. */
+Each start of a bgfx backend other than Metal (Vulkan; Direct3D 11 and 12 on
+Windows; bgfx's OpenGL) is made with a note in the save root
+(bgfx-<word>.starting) that the game takes away once its first map (the
+main menu's, or the one a command line starts on) has drawn steadily:
+BG_START_FRAMES frames in a row over BG_START_SECONDS at least, with no swap
+chain made again in between (bg_frame_out, bg_steady). The setup screen's
+frames never count for that. A start the player closes before then takes
+it away too: from the game, once its own frames have been steady as long, a
+loading screen's, the intro's (xgpu_bgfx_closing, game issue #1970); from
+the setup screen, once the player has used it and it has drawn steadily
+while shown (xgpu_bgfx_setup_closing, #2323); and the setup screen's own
+restart (xgpu_bgfx_start_note_clear, #1665). A start that never showed a
+steady picture leaves it whichever way it is closed (#1046).
+
+A note still there at the next start says the last one crashed, hung or
+looped before it got going: a driver that refused a pipeline, a GPU fault, a
+swap chain that never presented (#1046) or that was made again and again
+(#2206). That backend is written into a record (bgfx-failed.txt) and left
+out, and the start goes on to the next one (bg_initialize: Vulkan, then
+Direct3D 11 on Windows, then bgfx's OpenGL, then the OpenGL path). One in
+the record stays out at later starts too, rather than looping again every
+other start, and each of those starts asks again whether to try it
+(platform_offer_renderer: Try again). Any write of display.renderer, a pick
+on the RENDERER row of any renderer, OpenGL's included, takes the record
+away (sdl_platform.c, config_renderer_written), and so does a record made
+under another display.renderer than the game has now. A backend that gets
+going is taken out of it.
+
+The note is written before the backend is touched at all, and kept on the
+disk (posix_sync) with the log's lines until BG_START_FRAMES steady frames
+of the game's are out (platform_log_durable): a driver that hangs or resets the computer's
+graphics as it starts leaves both behind it, rather than a restart losing
+them. HALO_BGFX_START_NOTE=off leaves the notes and the record out (a test
+of the renderer that quits early). */
 #define BG_START_FRAMES 60
+#define BG_START_SECONDS 5.0
+/* the swap chains bgfx makes by itself this soon after one the game asked
+for are not counted against the start (bg_swap_chain_check) */
+#define BG_ASKED_GRACE 1.0
 /* the swap chains bgfx may make that the game did not ask for before a
-Vulkan start's note goes (bg_swap_chain_check) */
+start's note goes (bg_swap_chain_check) */
 #define BG_START_SWAP_CHAINS 30
+/* a swap chain made again at the size and format it had two before (the
+window or the display going back and forth): at BG_FLIPS of them within
+BG_FLIP_SECONDS an HDR10 one gives way to SDR for the start, and at twice
+as many the start ends (bg_swap_chain_flip) */
+#define BG_FLIPS 12
+#define BG_FLIP_SECONDS 10.0
 
 const char *platform_save_root(void);
-void platform_offer_opengl(void);
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier);
+int posix_sync(int descriptor);
 
 static BOOL bg_start_note_wanted(void)
 {
@@ -7774,26 +8029,138 @@ static BOOL bg_start_note_wanted(void)
 	return !(setting && strcmp(setting, "off") == 0);
 }
 
-static void bg_start_note_path(char *path, size_t size)
+static void bg_start_note_path(int backend, char *path, size_t size)
 {
-#ifdef _WIN32
-	if (bg_d3d11_fallback)
-	{
-		snprintf(path, size, "%s/bgfx-d3d11.starting", platform_save_root());
-		return;
-	}
-#endif
-	snprintf(path, size, "%s/bgfx-vulkan.starting", platform_save_root());
+	snprintf(path, size, "%s/bgfx-%s.starting", platform_save_root(), bg_backend_words[backend]);
 }
 
-/* whether the last Vulkan start left its note (which is taken away: the
-next start tries Vulkan again if the player asks for it) */
-static BOOL bg_last_start_failed(void)
+static void bg_failed_path(char *path, size_t size)
+{
+	snprintf(path, size, "%s/bgfx-failed.txt", platform_save_root());
+}
+
+/* the backend drawing now (bg_start's), or -1 (Metal, or none yet) */
+static int bg_backend_now(void)
+{
+#ifdef __APPLE__
+	return -1;
+#else
+	return bg_vulkan ? _bg_backend_vulkan : bg_d3d12 ? _bg_backend_d3d12 : bg_d3d11 ? _bg_backend_d3d11 :
+		bg_gl ? _bg_backend_gl : -1;
+#endif
+}
+
+/* the backends the record holds. A record made under another renderer
+setting than the one the game has now is dropped: the player picked a
+renderer since */
+static void bg_failed_read(BOOL failed[NUMBER_OF_BG_BACKENDS])
+{
+	char path[1024], line[128], setting[96] = "";
+	FILE *file;
+	int backend;
+
+	memset(failed, 0, NUMBER_OF_BG_BACKENDS * sizeof(*failed));
+	bg_failed_path(path, sizeof(path));
+	if ((file = fopen(path, "rb")) == NULL)
+		return;
+	while (fgets(line, sizeof(line), file))
+	{
+		line[strcspn(line, "\r\n")] = '\0';
+		if (strncmp(line, "renderer ", 9) == 0)
+			snprintf(setting, sizeof(setting), "%s", line + 9);
+		for (backend = 0; backend < NUMBER_OF_BG_BACKENDS; backend++)
+		{
+			if (strcmp(line, bg_backend_words[backend]) == 0)
+				failed[backend] = TRUE;
+		}
+	}
+	fclose(file);
+	if (strcmp(setting, config_string("display.renderer")) != 0)
+	{
+		memset(failed, 0, NUMBER_OF_BG_BACKENDS * sizeof(*failed));
+		remove(path);
+		platform_log("bgfx: the renderer setting changed since a backend was left out, so each is tried again");
+	}
+}
+
+/* the record written (on the disk at once: the start that follows may be
+one that resets the computer's graphics), or taken away when it holds none */
+static void bg_failed_write(const BOOL failed[NUMBER_OF_BG_BACKENDS])
+{
+	char path[1024];
+	FILE *file;
+	int backend, count = 0;
+
+	bg_failed_path(path, sizeof(path));
+	for (backend = 0; backend < NUMBER_OF_BG_BACKENDS; backend++)
+		count += failed[backend] ? 1 : 0;
+	if (!count)
+	{
+		remove(path);
+		return;
+	}
+	if ((file = fopen(path, "wb")) == NULL)
+		return;
+	fprintf(file, "renderer %s\n", config_string("display.renderer"));
+	for (backend = 0; backend < NUMBER_OF_BG_BACKENDS; backend++)
+	{
+		if (failed[backend])
+			fprintf(file, "%s\n", bg_backend_words[backend]);
+	}
+	if (fflush(file) == 0)
+		posix_sync(fileno(file));
+	fclose(file);
+}
+
+/* a backend taken out of the record: it got going, or the player asked to
+try it again */
+static void bg_failed_forget(int backend)
+{
+	BOOL failed[NUMBER_OF_BG_BACKENDS];
+
+	if (backend < 0 || !bg_start_note_wanted())
+		return;
+	bg_failed_read(failed);
+	if (!failed[backend])
+		return;
+	failed[backend] = FALSE;
+	bg_failed_write(failed);
+}
+
+/* the question's Try again (platform_offer_renderer): the backend of that
+word is tried at the next start */
+void xgpu_bgfx_try_again(const char *word)
+{
+	int backend;
+
+	for (backend = 0; backend < NUMBER_OF_BG_BACKENDS; backend++)
+	{
+		if (strcmp(word, bg_backend_words[backend]) == 0)
+		{
+			bg_failed_forget(backend);
+			platform_log("bgfx: %s is tried again at the next start", bg_backend_names[backend]);
+		}
+	}
+}
+
+/* the backend drawing now, for the question: its name and the value of
+display.renderer that picks it */
+void xgpu_bgfx_backend_now(const char **name, const char **setting)
+{
+	static const char *const settings[NUMBER_OF_BG_BACKENDS] = { "bgfx", "d3d11", "d3d12", "bgfx-gl" };
+	int backend = bg_backend_now();
+
+	*name = backend >= 0 ? bg_backend_names[backend] : "Metal";
+	*setting = backend >= 0 ? settings[backend] : "bgfx";
+}
+
+/* whether the last start of a backend left its note (which is taken away) */
+static BOOL bg_last_start_failed(int backend)
 {
 	char path[1024];
 	FILE *file;
 
-	bg_start_note_path(path, sizeof(path));
+	bg_start_note_path(backend, path, sizeof(path));
 	if ((file = fopen(path, "rb")) == NULL)
 		return FALSE;
 	fclose(file);
@@ -7801,27 +8168,23 @@ static BOOL bg_last_start_failed(void)
 	return TRUE;
 }
 
-int posix_sync(int descriptor);
-
-/* a Vulkan start under way: its note written and not yet taken away */
-static BOOL bg_start_pending;
-
-static void bg_start_note(void)
+static void bg_start_note(int backend)
 {
 	char path[1024];
 	FILE *file;
 
-	bg_start_note_path(path, sizeof(path));
+	bg_start_note_path(backend, path, sizeof(path));
 	if ((file = fopen(path, "wb")) != NULL)
 	{
-		fputs("bgfx's Vulkan renderer is starting; the game's first frames remove this file.\n"
-			"Found at a start, it means the last start closed before them, and that start draws with OpenGL.\n", file);
+		fprintf(file, "bgfx's %s renderer is starting; the game's first steady frames remove this file.\n"
+			"Found at a start, it means the last start closed, hung or looped before them, and that start goes "
+			"without it.\n", bg_backend_names[backend]);
 		/* (on the disk, not only handed to the system: a start that resets
 		the computer's graphics may end in a restart) */
 		if (fflush(file) == 0)
 			posix_sync(fileno(file));
 		fclose(file);
-		bg_start_pending = TRUE;
+		bg_noted_backend = backend;
 	}
 }
 
@@ -7830,24 +8193,94 @@ purpose), and the log's lines handed to the system as before */
 static BOOL bg_start_note_take_back(void)
 {
 	char path[1024];
+	int backend = bg_noted_backend;
 
 	platform_log_durable(FALSE);
-	bg_start_pending = FALSE;
-	bg_start_note_path(path, sizeof(path));
+	if (backend < 0)
+		return FALSE;
+	bg_noted_backend = -1;
+	bg_start_note_path(backend, path, sizeof(path));
 	return remove(path) == 0;
 }
 
 /* the setup screen starts the game again for the settings that need it
-(launcher.c): the note goes, and the next start tries Vulkan again (game
-issue #1665). Every other way a start closes before its first map (Quit,
-Escape, the window closed, a crash or a hang) leaves it: a window that
-never showed a picture is closed those ways too */
+(launcher.c): the note goes, and the next start tries the backend again
+(game issue #1665) */
 void xgpu_bgfx_start_note_clear(void)
 {
+	int backend = bg_noted_backend;
+
 	if (!BG_START_NOTED || !bg_start_note_wanted())
 		return;
 	if (bg_start_note_take_back())
-		platform_log("bgfx: the setup screen closed this Vulkan start itself, so the next start tries Vulkan again");
+		platform_log("bgfx: the setup screen closed this %s start itself, so the next start tries it again",
+			bg_backend_names[backend]);
+}
+
+/* a steady stretch: frames in a row since a swap chain was last made, and
+when the stretch began. Steady takes BG_START_FRAMES of them over at least
+BG_START_SECONDS, so that a loop coming back every second or two never
+counts as steady (bg_steady). Three of them: the game's frames
+(bg_frame_out), the game's since its first map loaded, and the setup
+screen's while its window is shown (xgpu_bgfx_launcher_frame) */
+struct bg_steady_stretch
+{
+	unsigned long frames;
+	double since;
+};
+
+static struct bg_steady_stretch bg_steady_game, bg_steady_map, bg_steady_setup;
+
+static double bg_seconds_now(void)
+{
+	return (double)SDL_GetTicks() / 1000.0;
+}
+
+static void bg_steady_frame(struct bg_steady_stretch *stretch)
+{
+	if (!stretch->frames)
+		stretch->since = bg_seconds_now();
+	if (stretch->frames < ULONG_MAX)
+		stretch->frames++;
+}
+
+static BOOL bg_steady(const struct bg_steady_stretch *stretch)
+{
+	return stretch->frames >= BG_START_FRAMES && bg_seconds_now() - stretch->since >= BG_START_SECONDS;
+}
+
+static void bg_swap_chain_made(void)
+{
+	bg_steady_game.frames = bg_steady_map.frames = bg_steady_setup.frames = 0;
+}
+
+/* a start that cannot get going ends here, its note left, so that the next
+start goes without this backend. Only while the note is there: a start that
+got going is never ended, the game in it may be a match (the callers give up
+HDR10 then, and log) */
+static void bg_start_end(const char *why)
+{
+	int backend = bg_noted_backend;
+
+	platform_log_durable(TRUE);
+#if !defined(__APPLE__) && !defined(HALO_ANDROID)
+	if (BG_START_NOTED && bg_start_note_wanted())
+	{
+		platform_log("bgfx: %s: this start ends, and the next one goes without %s", why, bg_backend_names[backend]);
+		/* (the map's vertex buffers line first: _Exit runs no exit handlers) */
+		bg_vertex_map_at_exit();
+		/* (at once: the note stays, and nothing more is asked of the driver) */
+		_Exit(EXIT_FAILURE);
+	}
+#endif
+	(void)backend;
+	{
+		static BOOL said;
+
+		if (!said)
+			platform_log("bgfx: %s", why);
+		said = TRUE;
+	}
 }
 
 /* a Vulkan start whose swap chain never settles (game issue #2206: on an
@@ -7856,21 +8289,30 @@ flashed black until the computer was restarted). bgfx makes the swap chain
 again each time the driver says it is out of date or suboptimal, and nothing
 else ends that. While the start's note is there, the swap chains bgfx made
 past its first that the game did not ask for (bg_window_update's resets) are
-counted. Past BG_START_SWAP_CHAINS an HDR10 one gives way to SDR for the
-start; on Windows an SDR one then ends the start with its note left, so that
-the next start does without Vulkan, and elsewhere, where no such report has
-come in, the log says so once. Each frame, the game's and the setup
-screen's */
+counted, but for those within BG_ASKED_GRACE of one the game asked for (a
+window being resized makes a few). Past BG_START_SWAP_CHAINS an HDR10 one
+gives way to SDR for the start, and an SDR one then ends the start
+(bg_start_end). Each frame, the game's and the setup screen's */
 extern int bgfx_vk_swapchains_made;
 
 static void bg_swap_chain_check(void)
 {
-	static int allowed;
+	static int allowed, seen;
 	int unasked;
 
-	if (!bg_vulkan || !bg_start_pending)
+	if (!bg_vulkan)
 		return;
+	if (bgfx_vk_swapchains_made != seen)
+	{
+		seen = bgfx_vk_swapchains_made;
+		bg_swap_chain_made();
+	}
 	unasked = bgfx_vk_swapchains_made - 1 - bg.swap_chains_asked - allowed;
+	if (unasked > 0 && (!BG_START_NOTED || bg_seconds_now() - bg_asked_at < BG_ASKED_GRACE))
+	{
+		allowed += unasked;
+		return;
+	}
 	if (unasked <= BG_START_SWAP_CHAINS)
 		return;
 	allowed += unasked;
@@ -7882,64 +8324,143 @@ static void bg_swap_chain_check(void)
 		bg.hdr10_refused = TRUE;
 		return;
 	}
-#ifdef _WIN32
-	platform_log("bgfx: Vulkan made the swap chain again %d times that the game did not ask for before the first map "
-		"drew %d frames (the driver keeps refusing it): this start ends, and the next one does without Vulkan",
-		unasked, BG_START_FRAMES);
-	/* (at once: the note stays, and nothing more is asked of the driver) */
-	_Exit(EXIT_FAILURE);
-#else
 	{
-		static BOOL said;
+		char why[160];
 
-		if (!said)
-			platform_log("bgfx: Vulkan made the swap chain again %d times that the game did not ask for (the driver "
-				"keeps refusing it)", unasked);
-		said = TRUE;
+		snprintf(why, sizeof(why), "Vulkan made the swap chain again %d times that the game did not ask for before "
+			"the first map drew steadily (the driver keeps refusing it)", unasked);
+		bg_start_end(why);
 	}
-#endif
 }
 
-/* the game's frames bgfx has taken this start, the first map's or not
-(bg_frame_out): for a start closed before that map drew its frames */
-static unsigned long bg_frames_out;
+/* the game asks for a swap chain (bg_window_update) at the size and format
+it had two before, A to B and back to A: a display going back and forth,
+which shows as the screen flashing black and the window coming and going
+(game issue #2206, where Direct3D 11 did it as Vulkan had: an HDR display
+switching in and out of HDR as the HDR10 swap chain comes and goes would).
+The game asks for each of those swap chains, so bg_swap_chain_check never
+counts them. A change of size alone counts only in a fullscreen window, as
+a player resizing a window may go back and forth. At BG_FLIPS within
+BG_FLIP_SECONDS an HDR10 swap chain gives way to SDR for the start; at twice
+as many, while the start's note is there, the start ends (bg_start_end),
+and after it only the log says so. FALSE once HDR10 was given up here (the
+caller's hdr10 is then SDR) */
+static BOOL bg_swap_chain_flip(int width, int height, BOOL hdr10)
+{
+	static int before[3] = { -1, -1, -1 };
+	static int flips;
+	static double since;
+	double now = bg_seconds_now();
+	BOOL flip = width == before[0] && height == before[1] && (int)hdr10 == before[2] &&
+		(width != bg.window_width || height != bg.window_height || hdr10 != bg.swap_hdr10) &&
+		(hdr10 != bg.swap_hdr10 || (SDL_GetWindowFlags(bg.window) & SDL_WINDOW_FULLSCREEN));
 
-/* a frame of the game's went out to the window: the note goes at the
-BG_START_FRAMES'th after the first map loaded */
+	before[0] = bg.window_width;
+	before[1] = bg.window_height;
+	before[2] = bg.swap_hdr10;
+	if (!flip)
+		return TRUE;
+	if (now - since > BG_FLIP_SECONDS)
+	{
+		since = now;
+		flips = 0;
+	}
+	if (++flips == BG_FLIPS && (hdr10 || bg.swap_hdr10) && !bg.hdr10_refused)
+	{
+		platform_log_durable(TRUE);
+		platform_log("bgfx: the swap chain went back and forth %d times in %.0f s (%dx%d %s and %dx%d %s), so SDR "
+			"for this start", flips, now - since, bg.window_width, bg.window_height, bg.swap_hdr10 ? "HDR10" : "SDR",
+			width, height, hdr10 ? "HDR10" : "SDR");
+		bg.hdr10_refused = TRUE;
+		return FALSE;
+	}
+	if (flips >= BG_FLIPS * 2)
+	{
+		char why[160];
+
+		snprintf(why, sizeof(why), "the swap chain went back and forth %d times in %.0f s (%dx%d and %dx%d)", flips,
+			now - since, bg.window_width, bg.window_height, width, height);
+		flips = 0;
+		bg_start_end(why);
+	}
+	return TRUE;
+}
+
+/* a frame of the game's went out to the window: the note goes once the
+first map has drawn steadily (bg_steady), and the backend leaves the
+record */
 static void bg_frame_out(void)
 {
-	static unsigned long frames;
-
 	bg_swap_chain_check();
-	if (BG_START_NOTED && bg_frames_out <= BG_START_FRAMES && ++bg_frames_out == BG_START_FRAMES)
-	{
-		/* (frames are going out: the log's lines as before) */
-		platform_log_durable(FALSE);
-	}
+	bg_steady_frame(&bg_steady_game);
+	if (bg_map_seen)
+		bg_steady_frame(&bg_steady_map);
 #ifdef HALO_ANDROID
 	/* (a driver archive's start got as far as drawing, as d3d8_vk.inl's) */
-	if (bg_vulkan && bg_frames_out == 30)
+	if (bg_vulkan && bg_steady_game.frames == 30)
 		platform_vk_driver_note_clear();
 #endif
-	if (!BG_START_NOTED || !bg_map_seen || frames > BG_START_FRAMES)
+	if (!BG_START_NOTED)
 		return;
-	if (++frames == BG_START_FRAMES)
+	/* (frames are going out: the log's lines as before) */
+	if (bg_steady_game.frames == BG_START_FRAMES)
+		platform_log_durable(FALSE);
+	if (bg_steady(&bg_steady_map))
+	{
+		int backend = bg_noted_backend;
+
 		bg_start_note_take_back();
+		bg_failed_forget(backend);
+	}
 }
 
 /* the player closes the game (platform_exit_window_closed: the window's
-close button, Quit, a quit signal read): a start that has drawn
-BG_START_FRAMES of the game's frames, before its first map has, was not one
-that didn't get going, and its note goes (game issue #1970). A crash, a
-renderer that hung (the events are read on the thread that presents, so
-one stuck in a frame never reads the close) or a start closed sooner, the
-setup screen's included, still leaves it */
+close button, Quit, a quit signal read): a start whose game drew steadily,
+before its first map did, was not one that didn't get going, and its note
+goes (game issue #1970). A crash, a renderer that hung (the events are read
+on the thread that presents, so one stuck in a frame never reads the close)
+or a start closed sooner still leaves it; the setup screen's close is
+xgpu_bgfx_setup_closing's */
 void xgpu_bgfx_closing(void)
 {
-	if (!BG_START_NOTED || !bg_start_note_wanted() || bg_frames_out < BG_START_FRAMES)
+	int backend = bg_noted_backend;
+
+	if (!BG_START_NOTED || !bg_start_note_wanted() || !bg_steady(&bg_steady_game))
 		return;
 	if (bg_start_note_take_back())
-		platform_log("bgfx: closed after Vulkan drew %d frames, so the next start tries Vulkan again", BG_START_FRAMES);
+	{
+		platform_log("bgfx: closed after %s drew steadily, so the next start tries it again", bg_backend_names[backend]);
+		bg_failed_forget(backend);
+	}
+}
+
+/* the setup screen closes the game (its QUIT, Welcome's QUIT, the window
+closed: launcher.c), used: the player did something on it that changed
+what it shows (focus moved, a screen or dialog opened, a setting changed),
+which a quit or a stray click does not. A start whose setup screen drew
+steadily while shown, and was moved through, is not one that didn't get
+going (game issue #2323: a player who sent their logs from it and quit was
+moved off Vulkan). One the player never used, or that never drew steadily,
+still leaves its note: a window that shows no picture is closed that way
+too (#1046) */
+void xgpu_bgfx_setup_closing(int used)
+{
+	int backend = bg_noted_backend;
+
+	if (!BG_START_NOTED || !bg_start_note_wanted())
+		return;
+	if (!used || !bg_steady(&bg_steady_setup))
+	{
+		platform_log("bgfx: the setup screen closed before it %s, so this %s start's note stays",
+			used ? "drew steadily" : "was used", bg_backend_names[backend]);
+		return;
+	}
+	if (bg_start_note_take_back())
+	{
+		platform_log("bgfx: the setup screen was used and closed after %s drew steadily, so the next start tries it "
+			"again", bg_backend_names[backend]);
+		bg_failed_forget(backend);
+	}
 }
 
 /* the setup launcher's frame (launcher.c), before the game draws: bgfx
@@ -7953,6 +8474,12 @@ BOOL xgpu_bgfx_launcher_frame(unsigned int color, int x, int y, int width, int h
 		return FALSE;
 	bg_swap_chain_check();
 	bg_window_update();
+	/* (counted while the window is shown: frames a hidden, minimized or
+	covered window takes were never seen) */
+	if (SDL_GetWindowFlags(bg.window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED))
+		bg_steady_setup.frames = 0;
+	else
+		bg_steady_frame(&bg_steady_setup);
 	bgfx_set_view_frame_buffer(0, (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE);
 	bgfx_set_view_rect(0, 0, 0, (uint16_t)bg.window_width, (uint16_t)bg.window_height, 0.0f, 1.0f);
 	bgfx_set_view_clear(0, BGFX_CLEAR_COLOR, color, 1.0f, 0);
@@ -8337,10 +8864,10 @@ static void bg_telemetry_start(int width, int height)
 		bgfx_get_renderer_name(bgfx_get_renderer_type()), *bgfx_gpu_name ? bgfx_gpu_name : "an unnamed GPU",
 		(unsigned)caps->vendorId, (unsigned)caps->deviceId, driver);
 	platform_log("bgfx telemetry: window %dx%d pixels, %s, display %.2f Hz; present %s, display.max_fps %ld, "
-		"display.interpolation %s", width, height, mode, (double)platform_display_refresh_rate(),
+		"smooth motion %s", width, height, mode, (double)platform_display_refresh_rate(),
 		present == PLATFORM_PRESENT_IMMEDIATE ? "immediate (V-Sync off)" :
 		present == PLATFORM_PRESENT_ADAPTIVE ? "adaptive (V-Sync, late frames at once)" : "V-Sync",
-		config_integer("display.max_fps"), config_boolean("display.interpolation") ? "on" : "off");
+		config_integer("display.max_fps"), halo_interpolation_enabled() ? "on" : "off");
 	bg_telemetry_settings();
 }
 
@@ -8418,9 +8945,12 @@ static void bg_telemetry_frame(double now)
 	bg_telemetry_settings();
 	platform_log("bgfx telemetry: handles: %s", counts);
 	platform_log("bgfx telemetry: vertex cache: %lu ranges kept (%lu converted in place), %lu MB; %lu made, %lu let go "
-		"and %lu converted again in the last %.0f s", bg.vertex_kept, bg.vertex_dynamic, bg.vertex_cache_bytes >> 20,
-		bg.minute_vertex_made, bg.minute_vertex_dropped, bg.minute_vertex_updated, BG_TELEMETRY_PERIOD);
+		"and %lu converted again in the last %.0f s; at most %u vertex buffers and %u dynamic ones at once",
+		bg.vertex_kept, bg.vertex_dynamic, bg.vertex_cache_bytes >> 20, bg.minute_vertex_made,
+		bg.minute_vertex_dropped, bg.minute_vertex_updated, BG_TELEMETRY_PERIOD, bg_vertex_map.minute_most,
+		bg_vertex_map.minute_dynamic_most);
 	bg.minute_vertex_made = bg.minute_vertex_dropped = bg.minute_vertex_updated = 0;
+	bg_vertex_map.minute_most = bg_vertex_map.minute_dynamic_most = 0;
 	platform_log("bgfx telemetry: frames: %lu in the last %.0f s on %s, min %.2f avg %.2f p99 %.2f max %.2f ms, "
 		"%lu of %.0f ms or more", bg_telemetry.frames.count, BG_TELEMETRY_PERIOD, map, bg_telemetry.frames.min_ms,
 		bgfx_telemetry_frames_average(&bg_telemetry.frames),
@@ -8629,6 +9159,7 @@ static void bg_present(void)
 	}
 	frame_end = stats_seconds();
 	bg.stat_frame_wait += frame_end - frame_start;
+	bg_vertex_map_frame();
 	bg_telemetry_frame(frame_end);
 	bg.account.frame_seconds += frame_end - frame_start;
 	bg_pipelines_frame_end();
@@ -9256,30 +9787,14 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 	if (bg_vulkan)
 		bg_vk_driver = platform_vk_driver_begin();
 #endif
-	/* (the note before Vulkan is touched: making its instance can hang too) */
-	if (bg_vulkan && bg_start_note_wanted())
-	{
-		if (bg_last_start_failed())
-		{
-			platform_log("bgfx: the last Vulkan start closed before its first map drew %d frames, so OpenGL for this "
-				"start", BG_START_FRAMES);
-			platform_offer_opengl();
-			return FALSE;
-		}
-		bg_start_note();
-		platform_log_durable(TRUE);
-	}
+	/* (the start's note is written before this: bg_initialize) */
 	if (bg_vulkan)
 		platform_log("bgfx: starting Vulkan (once this start; if it closes before its first map, the next start does "
 			"without it)");
+	/* (no Vulkan to start is no start that didn't get going: bg_initialize
+	takes the note back) */
 	if (bg_vulkan && !bg_vulkan_check(&init.vendorId, &init.deviceId))
-	{
-		/* (no Vulkan to start is no start that didn't get going) */
-		if (bg_start_pending)
-			bg_start_note_take_back();
-		platform_log_durable(FALSE);
 		return FALSE;
-	}
 #ifdef HALO_ANDROID
 	{
 		extern void *bgfx_vk_library;
@@ -9292,13 +9807,6 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		platform_log("bgfx: starting Vulkan on %s", *bg_vulkan_gpu_name ? bg_vulkan_gpu_name : "the GPU it picks");
 #endif
 #ifdef _WIN32
-	/* (Direct3D 11 in Vulkan's place has a note of its own: one that closes
-	before its first map leaves the next start to OpenGL, bg_initialize) */
-	if (bg_d3d11_fallback && bg_start_note_wanted())
-	{
-		bg_start_note();
-		platform_log_durable(TRUE);
-	}
 	/* (Direct3D 11's and 12's shaders are compiled at run time, by Windows'
 	own compiler) */
 	if (bg_d3d11 && !bg_dxbc_available())
@@ -9403,69 +9911,107 @@ static BOOL bg_initialize(void)
 	SDL_GetWindowSizeInPixels(bg.window, &width, &height);
 
 	{
-		/* the renderer: Metal on macOS, Vulkan elsewhere; Direct3D 11 or 12
-		on Windows with display.renderer = "d3d11" or "d3d12", which are for
-		testing, and Direct3D 11 in Vulkan's place when Vulkan does not start
-		(blocklisted, failed, or its last start closed early), for that start
-		only; bgfx's own OpenGL on Windows and Linux with "bgfx-gl", and there
-		after any other that does not start. When that does not start either,
-		the game draws with the OpenGL path (platform_video_reopen_for_gl), with
+		/* the renderer: Metal on macOS; elsewhere the backends display.renderer
+		names, in order, each tried once (bg_start): Vulkan, then on Windows
+		Direct3D 11 in its place; Direct3D 11 or 12 alone with "d3d11" or
+		"d3d12", which are for testing; then bgfx's own OpenGL on Windows and
+		Linux, the only one with "bgfx-gl". A backend whose last start did not
+		get going, or that the record of those holds, is left out
+		(bg_initialize's notes, above bg_start_note). When none starts, the
+		game draws with the OpenGL path (platform_video_reopen_for_gl), with
 		a fresh window */
-		bgfx_renderer_type_t type;
-		BOOL started;
+		BOOL started = FALSE;
 
 #if defined(__APPLE__)
-		type = BGFX_RENDERER_TYPE_METAL;
-#elif defined(_WIN32)
-		type = strcmp(config_string("display.renderer"), "d3d11") == 0 ? BGFX_RENDERER_TYPE_DIRECT3D11 :
-			strcmp(config_string("display.renderer"), "d3d12") == 0 ? BGFX_RENDERER_TYPE_DIRECT3D12 :
-			BGFX_RENDERER_TYPE_VULKAN;
+		started = bg_start(BGFX_RENDERER_TYPE_METAL, width, height);
 #else
-		type = BGFX_RENDERER_TYPE_VULKAN;
-#endif
-#if BG_HAS_GL
-		if (strcmp(config_string("display.renderer"), "bgfx-gl") == 0)
-			type = BGFX_RENDERER_TYPE_OPENGL;
-#endif
+		{
+			static const bgfx_renderer_type_t types[NUMBER_OF_BG_BACKENDS] =
+			{
+				BGFX_RENDERER_TYPE_VULKAN, BGFX_RENDERER_TYPE_DIRECT3D11, BGFX_RENDERER_TYPE_DIRECT3D12,
+				BGFX_RENDERER_TYPE_OPENGL
+			};
+			const char *renderer = config_string("display.renderer");
+			BOOL noting = bg_start_note_wanted(), failed[NUMBER_OF_BG_BACKENDS];
+			int chain[NUMBER_OF_BG_BACKENDS], count = 0, index, offered = -1, earlier = -1;
+
+			if (strcmp(renderer, "bgfx-gl") != 0)
+			{
 #ifdef _WIN32
-		/* (Direct3D 11 in Vulkan's place that closed before its first map
-		drew its frames last time: OpenGL, without trying Vulkan first, which
-		did not get going either) */
-		bg_d3d11_fallback = type == BGFX_RENDERER_TYPE_VULKAN && bg_start_note_wanted();
-		if (bg_d3d11_fallback && bg_last_start_failed())
-		{
-			bg_d3d11_fallback = FALSE;
-			platform_log("bgfx: the last Direct3D 11 start in Vulkan's place closed before its first map drew %d "
-				"frames, so OpenGL for this start", BG_START_FRAMES);
-			platform_offer_opengl();
-			return FALSE;
-		}
-		bg_d3d11_fallback = FALSE;
-		started = bg_start(type, width, height);
-		/* (Direct3D 11 or 12 picked, or bgfx's OpenGL, goes on to the OpenGL ones
-		only) */
-		if (!started && type == BGFX_RENDERER_TYPE_VULKAN)
-		{
-			platform_log("bgfx: Vulkan did not start, so Direct3D 11 for this start; display.renderer stays as it is");
-			bg_d3d11_fallback = TRUE;
-			if (!(started = bg_start(BGFX_RENDERER_TYPE_DIRECT3D11, width, height)))
-				bg_d3d11_fallback = FALSE;
-		}
+				if (strcmp(renderer, "d3d11") == 0)
+					chain[count++] = _bg_backend_d3d11;
+				else if (strcmp(renderer, "d3d12") == 0)
+					chain[count++] = _bg_backend_d3d12;
+				else
+				{
+					chain[count++] = _bg_backend_vulkan;
+					chain[count++] = _bg_backend_d3d11;
+				}
 #else
-		started = bg_start(type, width, height);
+				chain[count++] = _bg_backend_vulkan;
 #endif
+			}
 #if BG_HAS_GL
-		/* (then bgfx's own OpenGL, before the OpenGL path: a computer whose
-		Vulkan or Direct3D does not start, or whose Vulkan driver the
-		blocklist names, still draws with bgfx) */
-		if (!started && type != BGFX_RENDERER_TYPE_OPENGL)
-		{
-			platform_log("bgfx: %s did not start, so bgfx's OpenGL for this start; display.renderer stays as it is",
-#ifdef _WIN32
-				type == BGFX_RENDERER_TYPE_VULKAN ? "Vulkan and Direct3D 11" :
+			chain[count++] = _bg_backend_gl;
 #endif
-				bgfx_get_renderer_name(type));
-			started = bg_start(BGFX_RENDERER_TYPE_OPENGL, width, height);
+			if (!count)
+				chain[count++] = _bg_backend_vulkan;
+			if (noting)
+				bg_failed_read(failed);
+			else
+				memset(failed, 0, sizeof(failed));
+			for (index = 0; index < count && !started; index++)
+			{
+				int backend = chain[index];
+				const char *name = bg_backend_names[backend];
+				const char *next = index + 1 < count ? bg_backend_names[chain[index + 1]] :
+#ifdef HALO_ANDROID
+					"OpenGL ES";
+#else
+					"OpenGL";
+#endif
+
+				/* (the note before the backend is touched: making a Vulkan
+				instance can hang too) */
+				if (noting && bg_last_start_failed(backend))
+				{
+					failed[backend] = TRUE;
+					bg_failed_write(failed);
+					offered = backend;
+					platform_log("bgfx: the last %s start closed, hung or looped before its first map drew steadily, "
+						"so %s for this start; %s is left out until it is tried again or a renderer is picked on the "
+						"RENDERER row", name, next, name);
+					continue;
+				}
+				if (failed[backend])
+				{
+					platform_log("bgfx: %s is left out (an earlier start of it did not get going), so %s for this start; "
+						"Try again in the question, or a renderer picked on the RENDERER row, tries it again", name,
+						next);
+					if (earlier < 0)
+						earlier = backend;
+					continue;
+				}
+				if (noting)
+				{
+					bg_start_note(backend);
+					platform_log_durable(TRUE);
+				}
+				if (!(started = bg_start(types[backend], width, height)))
+				{
+					/* (one that came back did not hang: not one that didn't get
+					going) */
+					bg_start_note_take_back();
+					platform_log("bgfx: %s did not start, so %s for this start; display.renderer stays as it is", name,
+						next);
+				}
+			}
+			/* (the question, once the window is up: stay on what draws now, or
+			try the other again; asked at each start while one is left out) */
+			if (offered >= 0)
+				platform_offer_renderer(bg_backend_names[offered], bg_backend_words[offered], FALSE);
+			else if (earlier >= 0)
+				platform_offer_renderer(bg_backend_names[earlier], bg_backend_words[earlier], TRUE);
 		}
 #endif
 		if (!started)
@@ -9515,6 +10061,16 @@ static BOOL bg_initialize(void)
 	}
 
 	bg_telemetry_start(width, height);
+	{
+		/* (once, should bgfx start again) */
+		static BOOL registered;
+
+		if (!registered)
+		{
+			registered = TRUE;
+			atexit(bg_vertex_map_at_exit);
+		}
+	}
 	glslang_initialize_process();
 	bg_cache_start();
 	{

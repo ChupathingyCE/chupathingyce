@@ -29,12 +29,13 @@ enum
 	CE_DIGEST_SIZE = 32,
 };
 
-/* (and its size: Custom Edition's, or OpenSauce's for a map read with its
-memory upgrades, port/linux/game/opensauce_maps.c) */
-#include "opensauce_maps.h"
-#include "spv3_mode.h"
+/* (and its size: Custom Edition's, or a mode's for the map being checked or
+loaded, OpenSauce's for a map read with its memory upgrades:
+map_kind_tag_cache_size, port/linux/game/opensauce_maps.c) */
+#include "map_kind.h"
+#include "content_map_header.h"
 #define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01700000UL
-#define CE_IMAGE_TAG_CACHE_SIZE (opensauce_maps_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
+#define CE_IMAGE_TAG_CACHE_SIZE (map_kind_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
 
 /* the room above the tag cache for the port's converted models and level
 (port/linux/src/platform.h): its size, 0 if it is not mapped, and always 0
@@ -202,7 +203,7 @@ char const *ce_map_refusal_message(void);
 
 /* whether the map ce_map_check refused last is to be asked about again, its
 refusal not kept: an OpenSauce map joined from a host whose file of it is
-not known yet (opensauce_maps.h, _opensauce_online_wait) */
+not known yet (map_kind.h, _map_kind_online_wait) */
 boolean ce_map_refusal_retry(void);
 
 /* whether a map is being checked (ce_map_check) rather than loaded */
@@ -293,8 +294,8 @@ PC's own resource maps, found in Custom Edition's by their tags' paths:
 ce_resources.c) */
 enum
 {
-	CE_CACHE_VERSION_CUSTOM_EDITION = 609,
-	CE_CACHE_VERSION_RETAIL = 7,
+	CE_CACHE_VERSION_CUSTOM_EDITION = CONTENT_MAP_VERSION_CUSTOM_EDITION,
+	CE_CACHE_VERSION_RETAIL = CONTENT_MAP_VERSION_HALO_PC,
 };
 extern long ce_map_cache_version;
 

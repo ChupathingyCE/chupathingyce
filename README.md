@@ -58,12 +58,12 @@ Start it, pick your Xbox disc image (or your Halo PC disc or Custom Edition inst
 
 | | Folder |
 | --- | --- |
-| Halo: Combat Evolved for the Xbox | `maps` |
-| Halo PC and Custom Edition maps | `maps_pc`, `maps_ce` |
-| HaloMD maps | `maps_md` |
-| MCC Workshop maps | from Steam, or `maps_mcc` |
-| Xbox map packs, like Halo CE+ Xbox | `maps_cex` |
-| SPV3 and OpenSauce maps (testing) | `maps_spv3`, `maps_os` |
+| Halo: Combat Evolved for the Xbox | `assets_halo/maps` |
+| Halo PC and Custom Edition maps | `assets_halo/pc`, `assets_halo/ce` |
+| HaloMD maps | `assets_halo/md` |
+| MCC Workshop maps | from Steam, or `assets_halo/mcc` |
+| Xbox map packs, like Halo CE+ Xbox | `assets_halo/cex` |
+| SPV3 and OpenSauce maps (testing) | `assets_halo/spv3`, `assets_halo/os` |
 
 More in [docs/maps.md](docs/maps.md).
 

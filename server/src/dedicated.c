@@ -81,6 +81,7 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 #include "server_admin.h"
 #include "server_conduct.h"
 #include "server_config.h"
+#include "server_matchmaking.h"
 #include "voice_game.h"
 #ifdef HALO_SERVER
 /* (the server program's control unit, built with the host's ABI: plain
@@ -273,6 +274,8 @@ static struct
 	was last looked at */
 	boolean none_playable;
 	unsigned long none_playable_time;
+	/* (matchmaking's) the countdown held until the match's players are in */
+	boolean hold_countdown;
 } dedicated;
 
 /* ---------- private code */
@@ -784,6 +787,15 @@ static void initialize(
 	server up), and refetched hourly after this */
 	map_repo_game_refresh_wait(3000);
 	dedicated.active = dedicated.entry_count > 0;
+	/* (a matchmaking server is on no list: its games are the site's
+	matches, joined by their players' private invites) */
+	if (dedicated.active && server_matchmaking_active())
+	{
+		dedicated.public_game = FALSE;
+		dedicated.hold_countdown = TRUE;
+		error(_error_silent, "dedicated: matchmaking (%s): unlisted, its games are the site's matches",
+			server_matchmaking_playlists());
+	}
 }
 
 /* whether an entry's game type is played in teams */
@@ -823,7 +835,9 @@ static void skip_team_entry_for_one_player(
 {
 	long offset;
 
-	if (!dedicated.entry_teams || !game || game->player_count != 1)
+	/* (a matchmaking server's game is its match's: its players come in
+	one by one, and it starts only once they are in) */
+	if (!dedicated.entry_teams || !game || game->player_count != 1 || server_matchmaking_active())
 		return;
 	/* (a team game a command chose too: the playlist's goes on, from its
 	entry, if that one is played alone) */
@@ -1210,6 +1224,7 @@ void dedicated_server_update(
 	/* the commands that came in (the console's, the control API's), here on
 	the main thread */
 	server_commands_update();
+	server_matchmaking_update();
 
 	server = global_network_game_server_get();
 	if (!server)
@@ -1340,7 +1355,7 @@ void dedicated_server_update(
 			/* the countdown, started once it may (enough players, teams): a
 			lobby's players start it, and the server has none of its own */
 			network_game_server_pause_countdown(server,
-				!game || game->player_count < dedicated.minimum_players);
+				!game || game->player_count < dedicated.minimum_players || dedicated.hold_countdown);
 			/* (after a carnage report, with the lobby skipped: the next game at
 			once if enough players stayed, else the lobby as always) */
 			if (dedicated.skip_lobby_now)
@@ -1678,6 +1693,34 @@ void dedicated_server_gametypes_changed(
 	void)
 {
 	read_teams();
+}
+
+boolean dedicated_server_can_play(
+	char const *map,
+	char const *variant,
+	char *reason,
+	long reason_size)
+{
+	struct game_variant game_variant;
+	struct game_variant_options options;
+	char path[DEDICATED_MAP_SIZE];
+	char problem[160];
+
+	level_path(map, path);
+	if (!map_playable_here(path, reason, reason_size))
+		return FALSE;
+	if (!server_gametype_resolve(variant, &game_variant, &options, problem, sizeof(problem)))
+	{
+		snprintf(reason, (size_t)reason_size, "%s", problem);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+void dedicated_server_hold_countdown(
+	boolean hold)
+{
+	dedicated.hold_countdown = hold;
 }
 
 void dedicated_server_set_name(

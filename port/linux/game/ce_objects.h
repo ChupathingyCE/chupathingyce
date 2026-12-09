@@ -34,6 +34,9 @@ void ce_objects_update(void);
 long ce_objects_object(int number);
 /* our player for the server's player number (NONE: none) */
 long ce_objects_player(int number);
+/* our player for the server's handle of a player (player_create; NONE:
+none) */
+long ce_objects_player_handle(unsigned int handle);
 /* the player at a roster slot left: the server's numbers for it, and its
 actions kept, forgotten */
 void ce_objects_player_left(int slot);

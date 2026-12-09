@@ -3870,9 +3870,17 @@ static void screenshot_render(
 	return;
 }
 
-/* port: when the main menu's build number box (set_textbox_to_build_number,
-empty) was last drawn: the main menu's screen is up while it is */
-unsigned long main_version_box_shown;
+/* port: the frame (render.frame_index) in which the main menu's build
+number box (set_textbox_to_build_number, empty) was last drawn: the main
+menu's screen is up in a frame that draws it, and the menus are drawn before
+the version (interface_draw_fullscreen_overlays) */
+static long main_version_box_frame = NONE;
+
+void main_version_box_drawn(
+	void)
+{
+	main_version_box_frame = render.frame_index;
+}
 
 /* port: this build's version (build_identity_watermark), small and faint
 in the bottom right corner, where the Xbox's build number was, clear of the
@@ -3892,7 +3900,7 @@ static void main_version_watermark_render(
 	boolean shown;
 
 	if (main_menu_is_active())
-		shown = system_milliseconds() - main_version_box_shown < 250;
+		shown = main_version_box_frame == render.frame_index;
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
 #ifdef HALO_GUIDE

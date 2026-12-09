@@ -12,7 +12,7 @@ and drawn by the OpenGL renderer (port/linux/src/opensauce_postprocess_gl.inl).
 
 Only a map with an OpenSauce header (opensauce.h) and these tags has any of
 it: every other map draws as it did, and the render stages return at once.
-display.opensauce_post_processing turns it off.
+display.opensauce_effects turns it off (config_opensauce_effects).
 */
 
 #ifndef OPENSAUCE_POSTPROCESS_H
@@ -168,7 +168,7 @@ void opensauce_postprocess_set_loaded(int loaded);
 logging) */
 int opensauce_postprocess_active(void);
 /* whether the map carries post-processing and it is drawn here
-(display.opensauce_post_processing, and a renderer that draws it):
+(display.opensauce_effects, and a renderer that draws it):
 display.glow steps aside then (modern_lighting.c), so that the map's own
 bloom is not doubled */
 int opensauce_postprocess_drawn(void);

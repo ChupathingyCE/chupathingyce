@@ -1311,4 +1311,18 @@ void game_engine_king_set_scores(
 	for (index = 0; index < count && index < (long)NUMBEROF(king_globals.score); index++)
 		king_globals.score[index] = scores[index];
 }
+
+/* port: and its hill (0 to 15), found here as a client of the distributed
+netcode finds the host's; sound: the hill's move is heard */
+void game_engine_king_set_hill(
+	long hill_id,
+	boolean sound)
+{
+	if (hill_id == king_globals.hill_id)
+		return;
+	king_globals.hill_id = hill_id;
+	find_hill();
+	if (sound)
+		game_engine_play_multiplayer_sound(_multiplayer_sound_hill_move);
+}
 #endif

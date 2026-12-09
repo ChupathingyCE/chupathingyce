@@ -117,6 +117,8 @@ static struct
 	/* each server player number's roster slot (player_create), NONE: its
 	own number */
 	int slot[CE_PLAYERS];
+	/* each server player number's handle (player_create), 0: not told */
+	unsigned int handle[CE_PLAYERS];
 	/* each player's last action (a partial update keeps the rest), and
 	the updates relayed */
 	struct ce_remote_player players[CE_PLAYERS];
@@ -246,6 +248,20 @@ long ce_objects_player(int number)
 	return NONE;
 }
 
+long ce_objects_player_handle(unsigned int handle)
+{
+	int number;
+
+	if (!ce_objects.up || !handle)
+		return NONE;
+	for (number = 0; number < CE_PLAYERS; number++)
+	{
+		if (ce_objects.handle[number] == handle)
+			return ce_objects_player(number);
+	}
+	return NONE;
+}
+
 void ce_objects_player_left(int slot)
 {
 	int number;
@@ -259,6 +275,7 @@ void ce_objects_player_left(int slot)
 		if (at != slot)
 			continue;
 		ce_objects.slot[number] = NONE;
+		ce_objects.handle[number] = 0;
 		ce_remote_player_reset(&ce_objects.players[number]);
 		ce_objects.action_number[number] = 0;
 	}
@@ -859,7 +876,16 @@ boolean ce_objects_delta(const struct ce_delta *delta)
 
 		if (ce_player_create_read(delta, &create))
 		{
+			int number;
+
+			/* (a handle is one player's: one given again is the newer's) */
+			for (number = 0; create.handle && number < CE_PLAYERS; number++)
+			{
+				if (ce_objects.handle[number] == create.handle)
+					ce_objects.handle[number] = 0;
+			}
 			ce_objects.slot[create.number] = create.slot;
+			ce_objects.handle[create.number] = create.handle;
 			platform_log("ce objects: player %d is the roster's %d", create.number, create.slot);
 		}
 		else
@@ -1014,6 +1040,12 @@ long ce_objects_object(int number)
 long ce_objects_player(int number)
 {
 	(void)number;
+	return NONE;
+}
+
+long ce_objects_player_handle(unsigned int handle)
+{
+	(void)handle;
 	return NONE;
 }
 
