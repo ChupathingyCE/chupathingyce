@@ -1571,7 +1571,7 @@ int control_link_url_allowed(const char *url)
 	return 0;
 }
 
-/* ---------- matchmaking's admission rules (server/src/server_match_rules.h) */
+/* ---------- matchmaking's admission rules (port/linux/host/server_match_rules.h) */
 
 int control_link_match_ticket_wait(int playing, int full, int refused)
 {
