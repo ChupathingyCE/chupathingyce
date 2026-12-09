@@ -2371,8 +2371,13 @@ def test_launcher_mode(program, directory, defaults, kind):
 		check(launcher_of(case, {"HALO_LAUNCHER_MODE": "cex"}) == (0, "cex", 1), f"{label}: HALO_LAUNCHER_MODE=cex")
 		check(launcher_of(case, {"HALO_LAUNCHER_MODE": "ask"}) == (1, default_word or "", 1),
 			f"{label}: HALO_LAUNCHER_MODE=ask")
-		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default"}) == (0, default_word or "", 1),
-			f"{label}: HALO_LAUNCHER_MODE_CHOICE=default")
+		# (each older variable decides its own part: whether it asks, the
+		# mode it names; the file's launcher.mode the rest)
+		file_mode = mode_word if mode_word and mode_word.lower() != "ask" else None
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default"}) == (0, file_mode or default_word or "", 1),
+			f"{label}: HALO_LAUNCHER_MODE_CHOICE=default {launcher_of(case, {'HALO_LAUNCHER_MODE_CHOICE': 'default'})}")
+		check(launcher_of(case, {"HALO_LAUNCHER_DEFAULT_MODE": "spv3"}) == (want[0], "spv3", want[2]),
+			f"{label}: HALO_LAUNCHER_DEFAULT_MODE=spv3 {launcher_of(case, {'HALO_LAUNCHER_DEFAULT_MODE': 'spv3'})}")
 		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default", "HALO_LAUNCHER_DEFAULT_MODE": "cex"}) ==
 			(0, "cex", 1), f"{label}: both older variables")
 		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default", "HALO_LAUNCHER_MODE": "ask"})[0] == 1,
@@ -2399,6 +2404,12 @@ def test_launcher_mode(program, directory, defaults, kind):
 				check((re.search(rf"^# {key} = ", after, re.M) is not None) == (value is not None or
 					re.search(rf"^# {key} = ", before, re.M) is not None), f"{label}: {key}'s line after a choice")
 			check(launcher_of(case) == (0, "cex", 1), f"{label}: cex chosen {launcher_of(case)}")
+		# (a file a pick wrote, with an older variable: still answered, and
+		# the pick's mode where the variable names none)
+		check(launcher_of(case, {"HALO_LAUNCHER_DEFAULT_MODE": "cex"}) == (0, "cex", 1), f"{label}: picked, DEFAULT_MODE")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default"}) == (0, "cex", 1), f"{label}: picked, MODE_CHOICE")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "ask"})[:1] == (1,) and
+			launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "ask"})[2] == 1, f"{label}: picked, MODE_CHOICE=ask")
 		case.run("launcher", "vanilla")
 		case.run("launcher", "ask")
 		check(launcher_of(case) == (1, "", 1) and re.search(r'^mode = "ask"$', case.text(), re.M),

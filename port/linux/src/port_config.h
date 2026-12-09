@@ -164,9 +164,10 @@ void config_map_downloads_reset(void);
 /* ---------- how the game starts, with more than one way to play (the
 setup screen's Play, launcher.c): launcher.mode, "ask" or the mode to
 start in. While it isn't set, an older file's launcher.mode_choice and
-launcher.default_mode (read, never written) decide, as before; and their
-environment variables, over launcher.mode, while HALO_LAUNCHER_MODE isn't
-set */
+launcher.default_mode (read, never written) decide, as before. While
+HALO_LAUNCHER_MODE isn't set, their environment variables each decide
+their own part over launcher.mode: HALO_LAUNCHER_MODE_CHOICE whether it
+asks, HALO_LAUNCHER_DEFAULT_MODE the mode it names */
 
 /* whether the setup screen asks each time */
 int config_launcher_mode_asks(void);
