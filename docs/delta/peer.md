@@ -1374,10 +1374,15 @@ The ticket (CMTK, format 1, 128 bytes, little-endian):
   the ticket key and the reservation (match ID, players, teams) from its
   network. It lets a machine in only when its ticket's signature checks
   with that key, names the host's current match and the host itself, has
-  not expired, has a slot no other account holds, and the machine has no
-  more players than the ticket says. A machine with no good ticket within
-  20 seconds of joining is dropped. The same account may come back into its
-  slot while the match lasts.
+  not expired (by the network's clock where the network said it, with 30
+  seconds to spare), has a slot no other account holds, and the machine has
+  no more players than the ticket says. A profile's slot (the reservation
+  says which) also needs the machine's first player verified (`identity`,
+  a bound proof) as that account; a guest's slot takes the ticket alone. A
+  machine with no good ticket within 10 seconds of joining (3 while the
+  game is played) is dropped, and one refused before in the match gets no
+  wait. The same account may come back into its slot while the match lasts,
+  with the fresh ticket the network gives it.
 - **Teams.** The host puts the machine's players on the ticket's team.
 - **What it isn't.** A ticket is a bearer token for one place in one
   match, good for minutes. It proves nothing about a name: verified names

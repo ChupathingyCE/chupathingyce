@@ -176,8 +176,10 @@ and device, never by address or hardware ID.
 
 A proposal: the site runs it only with `--matchmaking`, a server only with
 `HALO_DEDICATED_MATCHMAKING` (the playlists it plays, `team_slayer,ffa`).
-Such a server is a pool server: on no list, it plays only the site's
-matches. Everything is additive: an older site never sends a match, and an
+Such a server is on no list and plays only the site's matches, but it is in
+the site's pool only once the site's admins put it there: a server can't
+put itself in, and the site leaves alone a linked server in matchmaking mode
+that isn't in its pool. Everything is additive: an older site never sends a match, and an
 older server never shows `status.match`, so it never gets one.
 
 - **The server's status** adds `"match": {"state", "playlists", "id"?,
@@ -188,15 +190,22 @@ older server never shows `status.match`, so it never gets one.
   machines showed a good ticket. `refused` is `{"id", "reason"}` for a match
   it could not take (a map it doesn't have, a playlist it doesn't play).
 - **The site's answer** adds `"match": {"id", "playlist", "map",
-  "game_type", "teams", "min_players", "expires", "ticket_key", "players":
-  [{"account", "slot", "team", "players"}]}` to an idle server, again each
-  poll until the status shows that `id`. `match_cancel` (an `id`) calls off a
+  "game_type", "teams", "min_players", "expires", "now", "ticket_key",
+  "players": [{"account", "slot", "team", "players", "kind"}]}` to an idle
+  server, again each poll until the status shows that `id`. `now` is the
+  site's clock (Unix seconds): the server checks the tickets' times by it.
+  `kind` is `profile` or `guest`: a profile's slot takes only a machine
+  verified as that account (an older site sends neither: guest rules). `match_cancel` (an `id`) calls off a
   match that hasn't started. `match_done` (an `id`) says the site has the
   result, and the server goes idle.
 - **Tickets.** The site signs a ticket (CMTK) for each matched machine with
   its ticket key and hands it to that machine with the invite. The server
   lets in only machines with a good one ([peer.md](peer.md#match-tickets)),
-  within 20 seconds of joining, and puts their players on the ticket's team.
+  within 10 seconds of joining (3 while the game is played; none for a
+  machine refused before in the match, or when the match's players need
+  the places it takes), and puts their players on the ticket's team. While
+  the match is on, the site makes a player's ticket again on their polls,
+  so one who drops can come back.
 - **Starting.** Once every reserved machine is in, or after 45 seconds with
   at least `min_players`. Fewer, and the match ends unplayed: its `result`
   says `"completed": false, "reason": "no_players"`, and the site puts its
@@ -204,6 +213,9 @@ older server never shows `status.match`, so it never gets one.
 - **The result**: `{"id", "completed", "reason"?, "seconds", "team_scores"
   (or null), "players": [{"account", "slot", "team", "score", "kills",
   "deaths", "quit"}, or for one who never came {"account", "slot", "team",
-  "arrived": false}]}`. It stays in the status until `match_done`.
+  "arrived": false, "no_show"?: true}]}`. `no_show` only when the server
+  waited the whole 45 seconds for that player. Each player's numbers are
+  kept with the slot their machine was let in to. It stays in the status
+  until `match_done`.
 - **No addresses**: the site learns accounts and an invite, never where a
   player or the server is.

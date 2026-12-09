@@ -86,6 +86,8 @@ struct server_link_match_player
 	/* 0 red, 1 blue, -1 none */
 	int team;
 	int players;
+	/* a profile's slot: its machine must be that account, verified */
+	int profile;
 };
 
 struct server_link_match
@@ -111,9 +113,11 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 server_link_check_ticket checks */
 void server_link_use_match(const char *id);
 /* a machine's ticket (SERVER_LINK_TICKET_SIZE bytes) checked against that
-reservation, this server and now (Unix seconds): 0 and its account (16
-bytes), slot, team (-1 none) and players; else not 0, and why in words */
+reservation, this server and now (Unix seconds, this server's: checked by
+the site's clock where the reservation said it): 0 and its account (16
+bytes), slot, team (-1 none), players and whether the slot is a profile's;
+else not 0, and why in words */
 int server_link_check_ticket(const unsigned char *ticket, unsigned int now, unsigned char *account, int *slot,
-	int *team, int *players, const char **why);
+	int *team, int *players, int *profile, const char **why);
 
 #endif

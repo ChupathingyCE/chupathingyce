@@ -714,6 +714,10 @@ static const char *parse_match(const char *payload, int object, struct control_l
 	value = control_json_member(payload, json_tokens, object, "expires");
 	if (value < 0 || !control_json_number(payload, &json_tokens[value], &match->expires))
 		return "no expiry";
+	/* (newer sites) the site's clock, for the tickets' times */
+	value = control_json_member(payload, json_tokens, object, "now");
+	if (value >= 0 && !control_json_number(payload, &json_tokens[value], &match->site_time))
+		match->site_time = 0;
 	if (!member_text(payload, object, "ticket_key", key_text, sizeof(key_text)) ||
 		!control_key_parse(key_text, match->ticket_key))
 	{
@@ -760,6 +764,12 @@ static const char *parse_match(const char *payload, int object, struct control_l
 			if (!control_json_number(payload, &json_tokens[field], &number) || number < 1 || number > 4)
 				return "a machine's players past 4";
 			player->players = (int)number;
+		}
+		/* (newer sites) whose the slot is: a profile's, or a guest's */
+		{
+			char kind[16];
+
+			player->profile = member_text(payload, at, "kind", kind, sizeof(kind)) && !strcmp(kind, "profile");
 		}
 		/* (each slot and account once) */
 		for (other = 0; other < match->player_count; other++)
@@ -885,7 +895,7 @@ int control_link_check_ticket(const uint8_t *bytes, const struct control_link_ma
 		return CONTROL_LINK_TICKET_OTHER_MATCH;
 	if (!server_id_bytes(server_id, server) || memcmp(server, ticket->server, 8))
 		return CONTROL_LINK_TICKET_OTHER_SERVER;
-	if (now >= ticket->expires || ticket->issued > now + 300)
+	if ((uint64_t)now >= (uint64_t)ticket->expires + CONTROL_LINK_TICKET_SKEW || ticket->issued > now + 300)
 		return CONTROL_LINK_TICKET_EXPIRED;
 	for (index = 0; index < match->player_count; index++)
 	{
@@ -894,6 +904,7 @@ int control_link_check_ticket(const uint8_t *bytes, const struct control_link_ma
 		if (player->slot == ticket->slot && !memcmp(player->account, ticket->account, 16) &&
 			player->team == ticket->team && ticket->players <= player->players)
 		{
+			ticket->profile = player->profile;
 			return CONTROL_LINK_TICKET_GOOD;
 		}
 	}

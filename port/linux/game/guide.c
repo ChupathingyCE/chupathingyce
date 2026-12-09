@@ -714,6 +714,8 @@ static struct
 	boolean match_acting;
 	int match_result_seen;
 	char match_joining[SOCIAL_MATCH_ID_SIZE];
+	/* the ticket last given to Delta Peer (hex, as the site said it) */
+	char match_ticket[SOCIAL_MATCH_TICKET_SIZE];
 	unsigned long match_join_time;
 	boolean match_joined;
 	char match_done[SOCIAL_MATCH_ID_SIZE];
@@ -2876,10 +2878,19 @@ static boolean match_offered(void)
 		guide.party_member == NONE;
 }
 
-/* the players this search brings: the party's members (one each), or one */
+/* the players on this machine, as /v1/match's "players" says them (the
+site counts the party from its members, each machine its own players):
+one, until split-screen plays online */
 static int match_players(void)
 {
-	return guide.party.has ? guide.party.member_count : 1;
+	return 1;
+}
+
+/* the players a search by this copy brings, for the pick's "party too big"
+(each member one) */
+static int match_party_players(void)
+{
+	return guide.party.has ? guide.party.member_count : match_players();
 }
 
 /* a playlist's name, or its ID */
@@ -2954,6 +2965,7 @@ static void match_join(void)
 		return;
 	social_copy_text(guide.match_joining, sizeof(guide.match_joining), guide.match.match);
 	social_copy_text(guide.match_done, sizeof(guide.match_done), guide.match.match);
+	social_copy_text(guide.match_ticket, sizeof(guide.match_ticket), guide.match.ticket);
 	guide.match_join_time = system_milliseconds();
 	guide.match_joined = FALSE;
 	delta_peer_game_set_match_ticket(ticket);
@@ -3077,6 +3089,20 @@ static void match_update(void)
 	{
 		match_join();
 	}
+	/* (the site makes the ticket again while the match is on: the newest to
+	Delta Peer, so a drop and a join back later still shows a good one) */
+	if (guide.match_joining[0] && guide.match.has_state && guide.match.state == SOCIAL_MATCH_FOUND &&
+		!strcmp(guide.match.match, guide.match_joining) && strcmp(guide.match.ticket, guide.match_ticket))
+	{
+		unsigned char ticket[SOCIAL_MATCH_TICKET_BYTES];
+
+		if (social_match_ticket_bytes(guide.match.ticket, ticket))
+		{
+			social_copy_text(guide.match_ticket, sizeof(guide.match_ticket), guide.match.ticket);
+			delta_peer_game_set_match_ticket(ticket);
+		}
+		csmemset(ticket, 0, sizeof(ticket));
+	}
 	if (guide.match_joining[0])
 	{
 		char invite[160];
@@ -3131,7 +3157,7 @@ static void match_open_pick(void)
 /* a playlist the party is too big for */
 static boolean match_party_too_big(struct social_match_playlist const *playlist)
 {
-	return playlist->largest_party > 0 && match_players() > playlist->largest_party;
+	return playlist->largest_party > 0 && match_party_players() > playlist->largest_party;
 }
 
 /* A on a playlist: searched */

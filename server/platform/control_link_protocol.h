@@ -143,6 +143,10 @@ enum
 	CONTROL_LINK_TICKET_SIGNED = 64,
 	/* a ticket's team for a game without teams */
 	CONTROL_LINK_TICKET_NO_TEAM = 255,
+	/* seconds a ticket is still taken past its expiry, for clocks a little
+	apart (the server checks by the site's clock where the site said it:
+	the reservation's "now") */
+	CONTROL_LINK_TICKET_SKEW = 30,
 };
 
 struct control_link_match_player
@@ -152,6 +156,9 @@ struct control_link_match_player
 	/* 0 red, 1 blue, -1 none */
 	int team;
 	int players;
+	/* the slot is a profile's (its machine must be that account, verified):
+	"kind": "profile"; 0 a guest's, or a site that doesn't say */
+	int profile;
 };
 
 struct control_link_match
@@ -163,6 +170,8 @@ struct control_link_match
 	int teams;
 	int minimum_players;
 	uint64_t expires;
+	/* the site's clock when it answered (Unix seconds; 0: it didn't say) */
+	uint64_t site_time;
 	uint8_t ticket_key[32];
 	int player_count;
 	struct control_link_match_player players[CONTROL_LINK_MATCH_PLAYERS];
@@ -180,6 +189,8 @@ struct control_link_ticket
 	uint8_t match[16];
 	uint8_t server[8];
 	uint8_t account[16];
+	/* (the reservation's) the slot is a profile's */
+	int profile;
 };
 
 enum control_link_ticket_check

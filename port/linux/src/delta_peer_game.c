@@ -1998,6 +1998,19 @@ int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticke
 	return delta_peer_machine_match_ticket(&delta_game.peer, machine_index, ticket, serial);
 }
 
+int delta_peer_game_machine_verified_account(int machine_index, unsigned char *account)
+{
+	struct delta_peer_identity identity;
+
+	if (!delta_game.ready || delta_game.role != _role_host ||
+		!delta_peer_game_player_identity(machine_index, 0, &identity) || !identity.bound || identity.other_network)
+	{
+		return 0;
+	}
+	memcpy(account, identity.account, DELTA_WIRE_PLAYER_ID_SIZE);
+	return 1;
+}
+
 int delta_peer_game_team_ready(void)
 {
 	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_team_ready(&delta_game.peer);

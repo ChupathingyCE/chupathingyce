@@ -2363,8 +2363,10 @@ static void test_link_match(int rounds)
 		"\"playlist\": \"team_slayer\", \"map\": \"bloodgulch\", \"game_type\": \"team_slayer\", \"teams\": true, "
 		"\"min_players\": 4, \"expires\": 1791168674, \"ticket_key\": "
 		"\"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\", \"players\": ["
-		"{\"account\": \"0123456789abcdef0123456789abcdef\", \"slot\": 0, \"team\": 0, \"players\": 2}, "
-		"{\"account\": \"fedcba9876543210fedcba9876543210\", \"slot\": 1, \"team\": 1}]}, "
+		"{\"account\": \"0123456789abcdef0123456789abcdef\", \"slot\": 0, \"team\": 0, \"players\": 2, "
+		"\"kind\": \"profile\"}, "
+		"{\"account\": \"fedcba9876543210fedcba9876543210\", \"slot\": 1, \"team\": 1, \"kind\": \"guest\"}], "
+		"\"now\": 1791168600}, "
 		"\"match_done\": \"ffeeddccbbaa99887766554433221100\"}";
 	/* (RFC 8032's first test key: its seed, whose public key the answer names) */
 	static const uint8_t seed[32] = {
@@ -2382,6 +2384,8 @@ static void test_link_match(int rounds)
 		poll.match.teams && poll.match.minimum_players == 4 && poll.match.player_count == 2 &&
 		poll.match.players[0].players == 2 && poll.match.players[0].team == 0 && poll.match.players[1].players == 1 &&
 		poll.match.players[1].slot == 1 && poll.match.expires == 1791168674);
+	/* (newer sites: whose each slot is, and the site's clock) */
+	CHECK(poll.match.players[0].profile && !poll.match.players[1].profile && poll.match.site_time == 1791168600);
 	CHECK(!strcmp(poll.match_done, "ffeeddccbbaa99887766554433221100") && !poll.match_cancel[0]);
 	/* (a reservation that is not right is left out; the rest of the answer stands) */
 	snprintf(text, sizeof(text), "{\"commands\": [], \"match\": {\"id\": \"x\"}, \"match_cancel\": "
@@ -2405,10 +2409,15 @@ static void test_link_match(int rounds)
 	memcpy(ticket.account, "\x01\x23\x45\x67\x89\xab\xcd\xef\x01\x23\x45\x67\x89\xab\xcd\xef", 16);
 	control_link_sign_ticket(&ticket, seed, bytes);
 	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
-		CONTROL_LINK_TICKET_GOOD && read.slot == 0 && read.players == 2 && read.team == 0);
+		CONTROL_LINK_TICKET_GOOD && read.slot == 0 && read.players == 2 && read.team == 0 && read.profile);
 	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdee", 1791168010, &read) ==
 		CONTROL_LINK_TICKET_OTHER_SERVER);
-	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168120, &read) ==
+	/* (a clock a little apart: taken up to CONTROL_LINK_TICKET_SKEW past) */
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168120 + CONTROL_LINK_TICKET_SKEW - 1,
+		&read) == CONTROL_LINK_TICKET_GOOD);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168120 + CONTROL_LINK_TICKET_SKEW,
+		&read) == CONTROL_LINK_TICKET_EXPIRED);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168000 - 301, &read) ==
 		CONTROL_LINK_TICKET_EXPIRED);
 	bytes[100] ^= 1;
 	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==

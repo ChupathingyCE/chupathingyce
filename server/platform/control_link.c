@@ -196,6 +196,11 @@ static struct
 	char match_done[CONTROL_LINK_MATCH_ID_SIZE];
 	int has_match_taken;
 	struct control_link_match match_taken;
+	/* the site's clock less this server's when the reservation came (its
+	"now"; 0 when the site didn't say): tickets are checked by the site's
+	time, so a server whose clock is off still takes them */
+	long long match_heard_offset;
+	long long match_offset;
 } link_state;
 
 /* ---------- private code */
@@ -867,6 +872,8 @@ static int run_poll(void)
 	if (poll.has_match)
 	{
 		link_state.match_heard = poll.match;
+		link_state.match_heard_offset = poll.match.site_time ?
+			(long long)poll.match.site_time - (long long)time(NULL) : 0;
 		link_state.match_news |= SERVER_LINK_MATCH_NEW;
 	}
 	else if (poll.match_refused)
@@ -1320,6 +1327,7 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 			match->players[index].slot = heard->players[index].slot;
 			match->players[index].team = heard->players[index].team;
 			match->players[index].players = heard->players[index].players;
+			match->players[index].profile = heard->players[index].profile;
 		}
 	}
 	snprintf(cancel, SERVER_LINK_MATCH_ID_SIZE, "%s", news & SERVER_LINK_MATCH_CANCEL ? link_state.match_cancel : "");
@@ -1330,17 +1338,33 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 
 void server_link_use_match(const char *id)
 {
+	int taken;
+	long long offset;
+
 	pthread_mutex_lock(&link_mutex);
 	link_state.has_match_taken = id && id[0] && !strcmp(id, link_state.match_heard.id);
+	link_state.match_offset = 0;
 	if (link_state.has_match_taken)
+	{
 		link_state.match_taken = link_state.match_heard;
+		link_state.match_offset = link_state.match_heard_offset;
+	}
 	else
 		memset(&link_state.match_taken, 0, sizeof(link_state.match_taken));
+	taken = link_state.has_match_taken;
+	offset = link_state.match_offset;
 	pthread_mutex_unlock(&link_mutex);
+	/* (a clock far from the site's: said, as the tickets are checked by the
+	site's time) */
+	if (taken && (offset > 10 || offset < -10))
+	{
+		platform_log("Delta Control: this server's clock is %lld s %s the site's; match tickets are checked by the "
+			"site's", offset < 0 ? -offset : offset, offset < 0 ? "ahead of" : "behind");
+	}
 }
 
 int server_link_check_ticket(const unsigned char *ticket, unsigned int now, unsigned char *account, int *slot,
-	int *team, int *players, const char **why)
+	int *team, int *players, int *profile, const char **why)
 {
 	struct control_link_ticket read;
 	int check;
@@ -1352,7 +1376,8 @@ int server_link_check_ticket(const unsigned char *ticket, unsigned int now, unsi
 		*why = "no match here";
 		return -1;
 	}
-	check = control_link_check_ticket(ticket, &link_state.match_taken, link_state.server_id, now, &read);
+	check = control_link_check_ticket(ticket, &link_state.match_taken, link_state.server_id,
+		(uint32_t)((long long)now + link_state.match_offset), &read);
 	pthread_mutex_unlock(&link_mutex);
 	*why = control_link_ticket_check_name(check);
 	if (check != CONTROL_LINK_TICKET_GOOD)
@@ -1361,6 +1386,7 @@ int server_link_check_ticket(const unsigned char *ticket, unsigned int now, unsi
 	*slot = read.slot;
 	*team = read.team;
 	*players = read.players;
+	*profile = read.profile;
 	return 0;
 }
 

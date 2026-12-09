@@ -13,19 +13,31 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
   fresh invite, which only the match's players are given.
 - **Waiting.** A machine that joins must show a good ticket for this match
   (Delta Peer's MATCH_TICKET, checked by server_link_check_ticket) within
-  TICKET_WAIT, or it is dropped. Its players go on the ticket's team. Once
+  TICKET_WAIT, or it is dropped; at once when the match's players need the
+  places it takes, or when it was refused before in this match. A profile's
+  ticket counts only from a machine verified as that account (Delta Peer's
+  bound proof), a guest's from anyone holding it. Its players go on the
+  ticket's team. Once
   every reserved machine is in, or after START_WAIT with at least the
   match's minimum, the countdown runs; fewer than that, and the match ends
   unplayed, so its players go back to the queue.
-- **Playing, done.** A player who leaves is marked as having quit. As the
+- **Playing, done.** A player who leaves is marked as having quit; one who
+  comes back shows a ticket again (the site makes a fresh one while the
+  match is on), and a machine without one is dropped within
+  PLAYING_TICKET_WAIT. Each player is counted for the slot their machine
+  was admitted to, so their numbers never land on another account. As the
   game ends the server keeps the result (each player's account, team,
-  score, kills, deaths, quit) in its status until the site takes it
+  score, kills, deaths, quit; a reserved player who never came is a no-show
+  only when the server waited the whole START_WAIT for them) in its status
+  until the site takes it
   (match_done); back in the lobby, everyone is dropped and the invite
   changes. The site cancels a match that has not started (match_cancel).
 
 The site is told within a second or two of each change (the status is sent
 again at once). No address of anyone is kept or told: machines are known
-here by their index, players by the account their ticket names.
+here by their index, players by the account their ticket names (a refused
+machine's address is remembered, in memory, until the match ends, so that
+it gets no second wait; it is never logged or told).
 */
 
 #ifdef HALO_GAME_BROWSER
@@ -64,6 +76,7 @@ void p2p_new_invite(void);
 /* (Delta Peer's, port/linux/src/delta_peer_game.c) */
 void delta_peer_game_set_match_host(int on);
 int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticket, unsigned int *serial);
+int delta_peer_game_machine_verified_account(int machine_index, unsigned char *account);
 /* (port/linux/game/chat.h) */
 int chat_host_notice(int machine_index, char const *text);
 void platform_log(char const *format, ...);
@@ -72,8 +85,17 @@ void platform_log(char const *format, ...);
 
 enum
 {
-	/* a machine with no good ticket this long after it joined is dropped */
-	TICKET_WAIT_MILLISECONDS = 20000,
+	/* a machine with no ticket this long after it joined is dropped (while
+	the match waits for its players; while it is played, a machine that
+	joins has PLAYING_TICKET_WAIT: Delta Peer says hello only once the game
+	took the machine, so the ticket comes a moment after it) */
+	TICKET_WAIT_MILLISECONDS = 10000,
+	PLAYING_TICKET_WAIT_MILLISECONDS = 3000,
+	/* a profile's good ticket waits this long for its machine to be
+	verified as that account */
+	IDENTITY_WAIT_MILLISECONDS = 10000,
+	/* refused machines remembered in a match */
+	MAXIMUM_REFUSED = 64,
 	/* the match starts with whoever is in (at least its minimum) this long
 	after its invite was made, else it ends unplayed */
 	START_WAIT_MILLISECONDS = 45000,
@@ -133,6 +155,9 @@ static struct
 	boolean changed;
 	boolean started;
 	unsigned long start_time;
+	/* the match started (or ended unplayed) only after waiting the whole
+	START_WAIT: those who never came are no-shows */
+	boolean waited;
 	/* each machine index of the game */
 	struct
 	{
@@ -146,7 +171,25 @@ static struct
 		unsigned char account[16];
 		boolean told;
 		unsigned long drop_time;
+		/* its address (never logged or told: a refused machine coming
+		back is known by it) */
+		unsigned long address;
+		boolean refused;
+		/* a profile's good ticket, waiting for the machine to be verified
+		as its account (slot, team, players and account kept above) */
+		boolean pending;
+		unsigned long pending_time;
 	} machines[MAXIMUM_MACHINES];
+	/* the addresses of machines refused in this match */
+	unsigned long refused[MAXIMUM_REFUSED];
+	long refused_count;
+	/* each player datum's slot (1 + the slot; 0 none), kept as its machine
+	was admitted: datum is the datum index it was kept for */
+	struct
+	{
+		long datum;
+		int slot;
+	} player_slots[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	/* each reserved slot: whether its machine came, and whether it left the
 	game while it was played */
 	struct
@@ -223,6 +266,24 @@ static void forget_machines(
 {
 	csmemset(matchmaking.machines, 0, sizeof(matchmaking.machines));
 	csmemset(matchmaking.slots, 0, sizeof(matchmaking.slots));
+	csmemset(matchmaking.refused, 0, sizeof(matchmaking.refused));
+	matchmaking.refused_count = 0;
+	csmemset(matchmaking.player_slots, 0, sizeof(matchmaking.player_slots));
+	matchmaking.waited = FALSE;
+}
+
+/* whether a machine's address was refused in this match */
+static boolean refused_before(
+	unsigned long address)
+{
+	long index;
+
+	for (index = 0; address && index < matchmaking.refused_count; index++)
+	{
+		if (matchmaking.refused[index] == address)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 /* every machine in the game dropped (the match over or cancelled), and a
@@ -329,6 +390,14 @@ static boolean drop(
 		return FALSE;
 	}
 	matchmaking.machines[machine_index].drop_time = now;
+	if (!matchmaking.machines[machine_index].refused)
+	{
+		unsigned long address = matchmaking.machines[machine_index].address;
+
+		matchmaking.machines[machine_index].refused = TRUE;
+		if (address && !refused_before(address) && matchmaking.refused_count < MAXIMUM_REFUSED)
+			matchmaking.refused[matchmaking.refused_count++] = address;
+	}
 	if (!matchmaking.machines[machine_index].told)
 	{
 		matchmaking.machines[machine_index].told = TRUE;
@@ -357,6 +426,52 @@ static void machine_players(
 	}
 }
 
+/* a machine let in to its ticket's slot (FALSE: the slot is another
+machine's) */
+static boolean admit_machine(
+	long machine,
+	unsigned char const *account,
+	int slot,
+	int team,
+	int players)
+{
+	long other;
+
+	/* (a slot is one machine's at a time: the same account may come back
+	into it once its machine has left) */
+	for (other = 0; other < MAXIMUM_MACHINES; other++)
+	{
+		if (other != machine && matchmaking.machines[other].admitted && matchmaking.machines[other].slot == slot)
+			return FALSE;
+	}
+	matchmaking.machines[machine].admitted = TRUE;
+	matchmaking.machines[machine].pending = FALSE;
+	matchmaking.machines[machine].slot = slot;
+	matchmaking.machines[machine].team = team;
+	matchmaking.machines[machine].players = players;
+	csmemcpy(matchmaking.machines[machine].account, account, 16);
+	matchmaking.slots[slot].arrived = TRUE;
+	matchmaking.slots[slot].quit = FALSE;
+	matchmaking.changed = TRUE;
+	error(_error_silent, "matchmaking: machine #%ld took slot %d (%s, %d player%s)", machine, slot,
+		team < 0 ? "no team" : team == 0 ? "red" : "blue", players, players == 1 ? "" : "s");
+	return TRUE;
+}
+
+/* the players the reserved slots whose machines haven't come still need */
+static long players_still_needed(
+	void)
+{
+	long index, needed = 0;
+
+	for (index = 0; index < matchmaking.match.player_count; index++)
+	{
+		if (!matchmaking.slots[matchmaking.match.players[index].slot].arrived)
+			needed += matchmaking.match.players[index].players;
+	}
+	return needed;
+}
+
 /* each machine of the game let in by its ticket, or dropped */
 static void admit(
 	struct network_game *game)
@@ -365,12 +480,18 @@ static void admit(
 	unsigned long now = system_milliseconds();
 	long machine;
 	boolean open = matchmaking.state == _state_waiting || matchmaking.state == _state_playing;
+	/* (machines without a ticket take places the match's players need: they
+	get no wait) */
+	boolean crowded = matchmaking.state == _state_waiting && game &&
+		players_still_needed() > (long)game->maximum_players - (long)game->player_count;
 
 	machine_players(game, counts);
 	for (machine = 0; machine < MAXIMUM_MACHINES; machine++)
 	{
 		unsigned char ticket[SERVER_LINK_TICKET_SIZE];
+		unsigned char verified[16];
 		unsigned int serial = 0;
+		unsigned long wait;
 
 		if (!counts[machine])
 		{
@@ -390,6 +511,7 @@ static void admit(
 		{
 			matchmaking.machines[machine].present = TRUE;
 			matchmaking.machines[machine].seen_time = now;
+			matchmaking.machines[machine].address = network_game_server_machine_address(machine);
 		}
 		if (matchmaking.machines[machine].admitted)
 		{
@@ -406,12 +528,13 @@ static void admit(
 			serial != matchmaking.machines[machine].serial)
 		{
 			unsigned char account[16];
-			int slot = 0, team = -1, players = 0;
+			int slot = 0, team = -1, players = 0, profile = 0;
 			char const *why = "";
-			long other;
 
 			matchmaking.machines[machine].serial = serial;
-			if (server_link_check_ticket(ticket, (unsigned int)time(NULL), account, &slot, &team, &players, &why))
+			matchmaking.machines[machine].pending = FALSE;
+			if (server_link_check_ticket(ticket, (unsigned int)time(NULL), account, &slot, &team, &players, &profile,
+				&why))
 			{
 				drop(machine, why);
 				continue;
@@ -421,32 +544,69 @@ static void admit(
 				drop(machine, "more players than its ticket");
 				continue;
 			}
-			/* (a slot is one machine's at a time: the same account may come
-			back into it once its machine has left) */
-			for (other = 0; other < MAXIMUM_MACHINES; other++)
+			if (profile)
 			{
-				if (other != machine && matchmaking.machines[other].admitted && matchmaking.machines[other].slot == slot)
-					break;
+				/* (a profile's slot: only that account, verified, takes it) */
+				matchmaking.machines[machine].pending = TRUE;
+				matchmaking.machines[machine].pending_time = now;
+				matchmaking.machines[machine].slot = slot;
+				matchmaking.machines[machine].team = team;
+				matchmaking.machines[machine].players = players;
+				csmemcpy(matchmaking.machines[machine].account, account, sizeof(account));
 			}
-			if (other < MAXIMUM_MACHINES)
-			{
+			else if (!admit_machine(machine, account, slot, team, players))
 				drop(machine, "its slot is taken");
-				continue;
-			}
-			matchmaking.machines[machine].admitted = TRUE;
-			matchmaking.machines[machine].slot = slot;
-			matchmaking.machines[machine].team = team;
-			matchmaking.machines[machine].players = players;
-			csmemcpy(matchmaking.machines[machine].account, account, sizeof(account));
-			matchmaking.slots[slot].arrived = TRUE;
-			matchmaking.slots[slot].quit = FALSE;
-			matchmaking.changed = TRUE;
-			error(_error_silent, "matchmaking: machine #%ld took slot %d (%s, %d player%s)", machine, slot,
-				team < 0 ? "no team" : team == 0 ? "red" : "blue", players, players == 1 ? "" : "s");
 			continue;
 		}
-		if (now - matchmaking.machines[machine].seen_time >= TICKET_WAIT_MILLISECONDS)
-			drop(machine, "no ticket");
+		if (matchmaking.machines[machine].pending)
+		{
+			if (delta_peer_game_machine_verified_account((int)machine, verified))
+			{
+				if (csmemcmp(verified, matchmaking.machines[machine].account, sizeof(verified)))
+					drop(machine, "verified as another account than its ticket's");
+				else if (!admit_machine(machine, matchmaking.machines[machine].account, matchmaking.machines[machine].slot,
+					matchmaking.machines[machine].team, matchmaking.machines[machine].players))
+				{
+					drop(machine, "its slot is taken");
+				}
+			}
+			else if (now - matchmaking.machines[machine].pending_time >= IDENTITY_WAIT_MILLISECONDS)
+				drop(machine, "not verified as its ticket's account");
+			continue;
+		}
+		/* (no ticket yet) */
+		wait = matchmaking.state == _state_playing ? PLAYING_TICKET_WAIT_MILLISECONDS : TICKET_WAIT_MILLISECONDS;
+		if (crowded || matchmaking.machines[machine].refused || refused_before(matchmaking.machines[machine].address))
+			wait = 0;
+		if (now - matchmaking.machines[machine].seen_time >= wait)
+			drop(machine, crowded ? "no ticket, and its places are the match's" : "no ticket");
+	}
+}
+
+/* each player of the game kept with the slot their machine was admitted to,
+once (a datum index is a player's own: a datum used again is another's) */
+static void keep_player_slots(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (!player_data)
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long machine = player->network_player_data.machine_index;
+		long index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+
+		if (index < 0 || index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS ||
+			matchmaking.player_slots[index].datum == iterator.datum_index || player->quit_out_of_game ||
+			machine < 0 || machine >= MAXIMUM_MACHINES || !matchmaking.machines[machine].admitted)
+		{
+			continue;
+		}
+		matchmaking.player_slots[index].datum = iterator.datum_index;
+		matchmaking.player_slots[index].slot = matchmaking.machines[machine].slot + 1;
 	}
 }
 
@@ -490,18 +650,16 @@ static void put(
 		*length = size - 1;
 }
 
-/* the reserved player whose slot a player's machine took: its index in the
-match's players, NONE for none */
-static long reserved_index(
-	long machine_index)
+/* the reserved player of a slot: its index in the match's players, NONE for
+none */
+static long reserved_of_slot(
+	int slot)
 {
 	long index;
 
-	if (machine_index < 0 || machine_index >= MAXIMUM_MACHINES || !matchmaking.machines[machine_index].admitted)
-		return NONE;
 	for (index = 0; index < matchmaking.match.player_count; index++)
 	{
-		if (matchmaking.match.players[index].slot == matchmaking.machines[machine_index].slot)
+		if (matchmaking.match.players[index].slot == slot)
 			return index;
 	}
 	return NONE;
@@ -534,54 +692,54 @@ static void keep_result(
 	else
 		put(matchmaking.result, RESULT_SIZE, &length, ", \"team_scores\": null");
 	put(matchmaking.result, RESULT_SIZE, &length, ", \"players\": [");
-	/* (the game's players, by the slot their machine took) */
+	/* (the game's players, by the slot their machine was admitted to: kept
+	with each player as it was, so two who quit, or one who quit and came
+	back, are never another's; a player still in the game first) */
 	if (completed && player_data)
 	{
-		struct data_iterator iterator;
-		struct player_datum *player;
+		long pass;
 
-		data_iterator_new(&iterator, player_data);
-		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		keep_player_slots();
+		for (pass = 0; pass < 2; pass++)
 		{
-			long reserved = NONE;
-			long machine;
-			char account[33];
-			long score = 0;
+			struct data_iterator iterator;
+			struct player_datum *player;
 
-			/* (a player who quit: their machine's slot, from the slot's
-			account) */
-			machine = player->network_player_data.machine_index;
-			reserved = reserved_index(machine);
-			if (reserved == NONE)
+			data_iterator_new(&iterator, player_data);
+			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 			{
-				long slot;
+				long index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+				long reserved;
+				int slot;
+				boolean quit;
+				char account[33];
+				long score = 0;
 
-				for (slot = 0; slot < matchmaking.match.player_count && reserved == NONE; slot++)
+				if (index < 0 || index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS ||
+					matchmaking.player_slots[index].datum != iterator.datum_index || !matchmaking.player_slots[index].slot)
 				{
-					if (matchmaking.slots[matchmaking.match.players[slot].slot].quit &&
-						!listed[matchmaking.match.players[slot].slot])
-					{
-						reserved = slot;
-					}
+					continue;
 				}
+				slot = matchmaking.player_slots[index].slot - 1;
+				quit = player->quit_out_of_game || matchmaking.slots[slot].quit;
+				reserved = reserved_of_slot(slot);
+				if (reserved == NONE || listed[slot] || (pass == 0) == quit)
+					continue;
+				listed[slot] = TRUE;
+				hex(matchmaking.match.players[reserved].account, 16, account);
+				if (game_engine && game_engine->get_player_score)
+					score = game_engine->get_player_score(iterator.datum_index, _get_score_individual);
+				put(matchmaking.result, RESULT_SIZE, &length, "%s{\"account\": \"%s\", \"slot\": %d, \"team\": ",
+					first ? "" : ", ", account, slot);
+				if (teams)
+					put(matchmaking.result, RESULT_SIZE, &length, "%d", (int)player->team_index);
+				else
+					put(matchmaking.result, RESULT_SIZE, &length, "null");
+				put(matchmaking.result, RESULT_SIZE, &length, ", \"score\": %ld, \"kills\": %d, \"deaths\": %d, "
+					"\"quit\": %s}", score, (int)player->statistics.kills[0], (int)player->statistics.deaths,
+					quit ? "true" : "false");
+				first = FALSE;
 			}
-			if (reserved == NONE || listed[matchmaking.match.players[reserved].slot])
-				continue;
-			listed[matchmaking.match.players[reserved].slot] = TRUE;
-			hex(matchmaking.match.players[reserved].account, 16, account);
-			if (game_engine && game_engine->get_player_score)
-				score = game_engine->get_player_score(iterator.datum_index, _get_score_individual);
-			put(matchmaking.result, RESULT_SIZE, &length, "%s{\"account\": \"%s\", \"slot\": %d, \"team\": ",
-				first ? "" : ", ", account, matchmaking.match.players[reserved].slot);
-			if (teams)
-				put(matchmaking.result, RESULT_SIZE, &length, "%d", (int)player->team_index);
-			else
-				put(matchmaking.result, RESULT_SIZE, &length, "null");
-			put(matchmaking.result, RESULT_SIZE, &length, ", \"score\": %ld, \"kills\": %d, \"deaths\": %d, "
-				"\"quit\": %s}", score, (int)player->statistics.kills[0], (int)player->statistics.deaths,
-				player->quit_out_of_game || matchmaking.slots[matchmaking.match.players[reserved].slot].quit ?
-				"true" : "false");
-			first = FALSE;
 		}
 	}
 	/* (the reserved players the game has no player of: never came, or quit
@@ -600,8 +758,11 @@ static void keep_result(
 			put(matchmaking.result, RESULT_SIZE, &length, "%d", matchmaking.match.players[index].team);
 		else
 			put(matchmaking.result, RESULT_SIZE, &length, "null");
-		put(matchmaking.result, RESULT_SIZE, &length, ", \"arrived\": %s, \"quit\": %s}",
-			matchmaking.slots[slot].arrived ? "true" : "false", matchmaking.slots[slot].quit ? "true" : "false");
+		/* (a no-show only when the server waited the whole START_WAIT for
+		them) */
+		put(matchmaking.result, RESULT_SIZE, &length, ", \"arrived\": %s, \"quit\": %s%s}",
+			matchmaking.slots[slot].arrived ? "true" : "false", matchmaking.slots[slot].quit ? "true" : "false",
+			!matchmaking.slots[slot].arrived && matchmaking.waited ? ", \"no_show\": true" : "");
 		first = FALSE;
 	}
 	put(matchmaking.result, RESULT_SIZE, &length, "]}");
@@ -702,6 +863,7 @@ void server_matchmaking_update(
 		{
 			error(_error_silent, "matchmaking: starting with %ld of %ld machines (%ld players)", slots,
 				(long)matchmaking.match.player_count, players);
+			matchmaking.waited = slots < matchmaking.match.player_count;
 			matchmaking.started = TRUE;
 			matchmaking.start_time = now;
 			dedicated_server_hold_countdown(FALSE);
@@ -709,6 +871,7 @@ void server_matchmaking_update(
 		}
 		else if (!matchmaking.started && now - matchmaking.state_time >= START_WAIT_MILLISECONDS)
 		{
+			matchmaking.waited = TRUE;
 			keep_result(FALSE, "no_players");
 			clear_game();
 			break;
@@ -719,6 +882,7 @@ void server_matchmaking_update(
 	}
 	case _state_playing:
 		admit(game);
+		keep_player_slots();
 		if (state == SERVER_STATE_POSTGAME)
 			keep_result(TRUE, NULL);
 		else if (state == SERVER_STATE_PREGAME && !network_game_server_game_is_loading(server))

@@ -4020,6 +4020,9 @@ static struct
 	/* 0 not asked yet, 1 the site has matchmaking, -1 it hasn't (or didn't
 	answer) */
 	int known;
+	/* the site said it has no matchmaking (404): not asked again this
+	session */
+	int absent;
 	unsigned long listed_time;
 	int list_wanted;
 	struct social_match match;
@@ -4035,7 +4038,7 @@ static struct
 	int polling;
 	unsigned long poll_time;
 	int logged_state;
-} matchmaking = { 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, { 0 }, 0, 0, -1 };
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, { 0 }, 0, 0, -1 };
 
 static const char *match_state_word(int state)
 {
@@ -4123,7 +4126,7 @@ static void update_match(void)
 	site has matchmaking, so that it learns its leader searched) */
 	polling = !wanted && matchmaking.known == 1 && (matchmaking.polling ? elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL) :
 		browser.party.has && elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL_PARTY));
-	listing = !wanted && !polling && (!matchmaking.known || elapsed(matchmaking.listed_time,
+	listing = !wanted && !polling && !matchmaking.absent && (!matchmaking.known || elapsed(matchmaking.listed_time,
 		matchmaking.list_wanted ? 10000 : SOCIAL_MATCH_PLAYLISTS_AGAIN));
 	pthread_mutex_unlock(&browser_lock);
 	if (!wanted && !polling && !listing)
@@ -4152,8 +4155,12 @@ static void update_match(void)
 		else
 		{
 			if (matchmaking.known != -1)
-				platform_log("Matchmaking: not on this site (%d)", status);
+				platform_log("Matchmaking: not on this site (%d)%s", status, status == 404 ? "; not asked again" : "");
 			matchmaking.known = -1;
+			/* (no matchmaking there: the site isn't asked again until the
+			game starts again) */
+			if (status == 404)
+				matchmaking.absent = 1;
 			matchmaking.serial++;
 		}
 		pthread_mutex_unlock(&browser_lock);
@@ -4184,7 +4191,13 @@ static void update_match(void)
 		match_keep(&read);
 	else if (polling && status >= 400 && status != 429)
 	{
-		/* (the site forgot this search, or turned matchmaking off) */
+		/* (the site forgot this search, or turned matchmaking off: a 404,
+		not asked again this session) */
+		if (status == 404)
+		{
+			matchmaking.absent = 1;
+			matchmaking.known = -1;
+		}
 		matchmaking.polling = 0;
 		matchmaking.match.state = SOCIAL_MATCH_IDLE;
 		matchmaking.serial++;

@@ -1534,6 +1534,11 @@ off and a machine's ticket (delta_peer_machine_match_ticket) */
 void delta_peer_game_set_match_ticket(const unsigned char *ticket);
 void delta_peer_game_set_match_host(int on);
 int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticket, unsigned int *serial);
+/* (host) the account a machine's first local player is verified as, with a
+proof bound to this host and of this network (DELTA_WIRE_PLAYER_ID_SIZE
+bytes into account): 1, else 0 (none yet, or not such a proof). A
+matchmaking server admits a profile's ticket only from that account */
+int delta_peer_game_machine_verified_account(int machine_index, unsigned char *account);
 int delta_peer_game_team_ready(void);
 unsigned int delta_peer_game_team_request(int player, int team);
 unsigned int delta_peer_game_team_result(struct delta_wire_team_result *result);
