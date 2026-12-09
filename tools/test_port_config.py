@@ -2188,9 +2188,65 @@ def test_rows_hdr(program, directory, kind):
 	_, output = case.run("rows", "change", "display.hdr", "1")
 	check(row_values(output)["display.hdr"][0] == "OFF" and
 		sorted(hdr_lines(case.text())) == ["hdr = false", "hdr_output = true"], f"rows/hdr/step: {output}")
+	# (the new Video Setup's accept: OFF picked writes what the step writes,
+	# display.hdr_output kept; OFF from DEFAULTS is the reset, both back)
+	for defaulted, want in (("0", ["hdr = false", "hdr_output = true"]), ("1", [])):
+		page = case_with(f"page_{defaulted}", {"display.hdr": "true", "display.hdr_output": "true"})
+		_, output = page.run("rows", "page", f"display.hdr:0:{defaulted}")
+		check(sorted(hdr_lines(page.text())) == want, f"rows/hdr/page {defaulted}: {hdr_lines(page.text())} {output}")
 	_, output = case.run("rows", "change", "display.hdr", "-1", "reset", "display.hdr")
 	check(row_values(output)["display.hdr"][0] == "OFF" and not hdr_lines(case.text()),
 		f"rows/hdr/reset: {output} {hdr_lines(case.text())}")
+
+
+def test_rows_page_defaults(program, directory, kind):
+	"""The new Video Setup's DEFAULTS (Y) then accept: PRESET and LIGHTING go
+	back to following their defaults (nothing written for them, nothing the
+	preset sets changed), while a level picked by hand is still written; and
+	a page is written PRESET first, then LIGHTING, then the rest, so a
+	setting the preset sets keeps the value picked with it."""
+	presets = {"desktop": "performance", "desktop_glow": "performance", "desktop32": "performance",
+		"steamlink": None, "console": "xbox", "android": "performance"}
+	keys = ("display.light_effects", "display.doors_block_light", "display.per_pixel_lighting",
+		"display.shadow_resolution", "display.anti_aliasing")
+	case = Case(program, directory / "page_defaults")
+	if presets[kind]:
+		set_look_file(case, kind, {"display.preset": f'"{presets[kind]}"'})
+	else:
+		fresh_file(case, kind)
+	text = case.text()
+	for rows_key in ("display.lighting", "display.preset"):
+		case.path.write_text(text)
+		before, _ = case.get(*keys)
+		_, output = case.run("rows", "value", rows_key)
+		default = row_values(output)[rows_key][2]
+		_, output = case.run("rows", "page", f"{rows_key}:{default}:1")
+		check(f"{rows_key}.accept=2" in output, f"page/{kind}/{rows_key}: {output}")
+		key = rows_key.split(".", 1)[1]
+		check(not re.search(rf"^{key} = ", case.text(), re.M), f"page/{kind}/{rows_key}: written")
+		if rows_key == "display.lighting":
+			values, _ = case.get(*keys)
+			check(values == before, f"page/{kind}/{rows_key}: {before} -> {values}")
+	# (the default level picked by hand, by a step: written)
+	case.path.write_text(text)
+	_, output = case.run("rows", "value", "display.lighting")
+	default = row_values(output)["display.lighting"][2]
+	_, output = case.run("rows", "page", f"display.lighting:{default}:0")
+	check("display.lighting.accept=1" in output and re.search(r'^lighting = "enhanced"$', case.text(), re.M),
+		f"page/{kind}/picked: {output}")
+	# (ANTI-ALIASING picked before PRESET on the page: it keeps the pick)
+	case = Case(program, directory / "page_order")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.anti_aliasing", "display.preset")
+	rows = row_values(output)
+	if not rows.get("display.anti_aliasing") or not rows.get("display.preset"):
+		return
+	aa = rows["display.anti_aliasing"]
+	pick = (aa[1] + 1) % aa[3]
+	case.run("rows", "page", f"display.anti_aliasing:{pick}:0", "display.preset:2:0")
+	_, output = case.run("rows", "value", "display.anti_aliasing", "display.preset")
+	check(row_values(output)["display.anti_aliasing"][1] == pick and
+		re.search(r'^preset = "performance"$', case.text(), re.M), f"page/{kind}/order: {output}")
 
 
 def test_lighting(program, directory, defaults, kind):
@@ -2619,7 +2675,7 @@ def main():
 			failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
-			for test in (test_rows_preset_accept, test_rows_hdr, test_rows_opensauce):
+			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")

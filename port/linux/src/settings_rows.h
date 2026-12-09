@@ -127,6 +127,14 @@ int settings_row_choose(const struct settings_row *row, int index);
 /* whether the row is a preset's (PRESET, LIGHTING): its value picked is
 written, its default too (settings_row_choose), never reset */
 int settings_row_preset(const struct settings_row *row);
+/* the order a page's values are written in: PRESET (0), then LIGHTING (1),
+then the rest (2), so that a setting a preset sets keeps the value picked
+with it */
+int settings_row_write_order(const struct settings_row *row);
+/* a page's value accepted: the default set back to following it where it
+came from DEFAULTS (defaulted), or for a row not a preset's or HDR's; else
+settings_row_choose. 1 written, 2 reset, 0 not written */
+int settings_row_accept(const struct settings_row *row, int index, int defaulted);
 /* settings_row_for_key, with RESOLUTION and WINDOW SIZE whatever the
 display mode is now (a page shows the one its DISPLAY MODE chosen uses),
 and HDR's rows whatever HDR is now */
