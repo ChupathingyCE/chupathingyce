@@ -3090,7 +3090,7 @@ static void draw_dialog(void)
 	int buttons[2] = { UI_BUTTON_B, UI_BUTTON_A };
 	char const *words[2] = { "=BACK", "=SELECT" };
 	float prompts_width = 0, px;
-	short index;
+	short index, prompt_count = 2;
 
 	ui_overlay_layer(1);
 	ui_overlay_rect(layout->band.x, LOBBY_LAYOUT_BAND_BOTTOM + 1, layout->band.width, LOBBY_LAYOUT_BAR_TOP - LOBBY_LAYOUT_BAND_BOTTOM - 2, 0,
@@ -3143,8 +3143,12 @@ static void draw_dialog(void)
 				0, label);
 			line_y += 17;
 		}
+		/* (yourself: nothing to pick, so B alone) */
 		if (!count)
+		{
 			ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_DIM, "This is you");
+			prompt_count = 1;
+		}
 		break;
 	}
 	case _dialog_details:
@@ -3179,10 +3183,10 @@ static void draw_dialog(void)
 	default:
 		break;
 	}
-	for (index = 0; index < 2; index++)
+	for (index = 0; index < prompt_count; index++)
 		prompts_width += prompt_width(buttons[index], words[index], 14.0f, 10.0f) + (index ? PROMPT_GAP : 0);
 	px = x + width - 14 - prompts_width;
-	for (index = 0; index < 2; index++)
+	for (index = 0; index < prompt_count; index++)
 		px = prompt(buttons[index], words[index], px, y + height - 24, 14.0f, 10.0f, TRUE, y + height - 30, y + height) + PROMPT_GAP;
 	ui_overlay_layer(0);
 }
