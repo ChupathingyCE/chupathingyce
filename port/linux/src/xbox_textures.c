@@ -128,18 +128,6 @@ static BOOL kind_compressed(unsigned char kind)
 
 /* ---------- geometry of a texture in memory */
 
-static unsigned long floor_log2(unsigned long value)
-{
-	unsigned long result = 0;
-
-	while (value > 1)
-	{
-		value >>= 1;
-		result++;
-	}
-	return result;
-}
-
 static unsigned long level_dimension(unsigned long base, unsigned long level)
 {
 	unsigned long value = base >> level;
