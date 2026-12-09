@@ -161,6 +161,29 @@ int config_map_downloads_choose(const char *word);
 /* MAP DOWNLOADS back to its default, the older one commented out too */
 void config_map_downloads_reset(void);
 
+/* ---------- how the game starts, with more than one way to play (the
+setup screen's Play, launcher.c): launcher.mode, "ask" or the mode to
+start in. While it isn't set, an older file's launcher.mode_choice and
+launcher.default_mode (read, never written) decide, as before; and their
+environment variables, over launcher.mode, while HALO_LAUNCHER_MODE isn't
+set */
+
+/* whether the setup screen asks each time */
+int config_launcher_mode_asks(void);
+/* the mode to start in without asking, as written ("" for none: the pack
+whose menus game.pack_menus names, else vanilla): launcher.mode's, or
+while it asks, an older file's launcher.default_mode, which Steam Deck
+Game Mode plays and Play shows first */
+const char *config_launcher_mode_named(void);
+/* whether the player answered how to start (launcher.mode set, or an
+older file's launcher.mode_choice) */
+int config_launcher_mode_answered(void);
+/* a choice made ("ask", or a mode's id): launcher.mode written, and an
+older file's launcher.mode_choice commented out where it is (nothing
+added); and with a mode, its launcher.default_mode too. Whether it was
+written */
+int config_launcher_mode_choose(const char *mode);
+
 /* ---------- the HDR row: display.hdr and display.hdr_output read as one
 ("off", "tone_mapped", "hdr_display"); both stay in config.toml */
 

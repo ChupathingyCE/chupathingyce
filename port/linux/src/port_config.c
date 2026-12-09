@@ -25,6 +25,7 @@ it did before the console had the file.
 #include "halo_port_limits.h"
 #include "halo_console_features.h" /* HALO_DELTA_PEER_IDENTITY */
 #include "halo_port_features.h" /* HALO_PORT_MODERN_LIGHTING */
+#include "launcher.h" /* HALO_LAUNCHER */
 #include "posix.h"
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 #include "packaged_install.h"
@@ -112,6 +113,14 @@ enum
 	line and the environment variable still set it, as the server's are */
 	_platform_old = 128,
 };
+
+/* game.pack_menus: the game's own where the setup screen picks the mode
+(launcher.h) */
+#ifdef HALO_LAUNCHER
+#define CONFIG_PACK_MENUS_OLD _platform_old
+#else
+#define CONFIG_PACK_MENUS_OLD 0
+#endif
 
 struct config_setting
 {
@@ -1546,7 +1555,12 @@ static const struct config_setting config_settings[] =
 	{ "game.console_log", _config_string, "\"important\"", "HALO_CONSOLE_LOG", _environment_value, _platform_all | _platform_xbox,
 		"What the console shows on screen: \"important\", \"all\" or \"none\".\n"
 		"debug.txt always has every line." },
-	{ "game.pack_menus", _config_string, "\"\"", "HALO_PACK_MENUS", _environment_value, _platform_all | _platform_xbox,
+	/* (the setup screen's builds pick a pack's menus with launcher.mode, and
+	set this one for the run, launcher.c: there it is the game's own, left
+	out of a new file and never added to an older one, while an older
+	file's line and HALO_PACK_MENUS still set it) */
+	{ "game.pack_menus", _config_string, "\"\"", "HALO_PACK_MENUS", _environment_value,
+		_platform_all | _platform_xbox | CONFIG_PACK_MENUS_OLD,
 		"Play with a map pack's own menus, named by the pack's folder. \"cex\"\n"
 		"uses assets_halo/cex/ui.map, the menus of Halo CE+ Xbox. Leave it empty\n"
 		"for the game's own menus. Restart Chupathingy after a change." },
@@ -1969,16 +1983,22 @@ static const struct config_setting config_settings[] =
 	{ "launcher.menu_entry", _config_boolean, "true", "HALO_LAUNCHER_MENU_ENTRY", _environment_value, _platform_desktop,
 		"SETUP in the menus' settings, which starts Chupathingy again on the\n"
 		"setup screen. false leaves it out." },
+	{ "launcher.mode", _config_string, "\"ask\"", "HALO_LAUNCHER_MODE", _environment_value, _platform_desktop,
+		"How Chupathingy starts when there is more than one way to play, like a\n"
+		"map pack with its own menus. \"ask\" lets you pick on the setup screen\n"
+		"each time. Or the way to start in: \"vanilla\", or a pack's id like\n"
+		"\"cex\" for Halo CE+ Xbox. The --play and --mode <id> options skip the\n"
+		"question." },
+	/* (launcher.mode's two, until v0.9.3: read while it isn't set,
+	config_launcher_mode_asks) */
 	{ "launcher.mode_choice", _config_string, "\"ask\"", "HALO_LAUNCHER_MODE_CHOICE", _environment_value,
-		_platform_desktop,
-		"What to do when there is more than one way to play, like a map pack\n"
-		"with its own menus. \"ask\" lets you pick on the setup screen each\n"
-		"time. \"default\" starts in launcher.default_mode. The --play and\n"
-		"--mode <id> options skip the question." },
+		_platform_desktop | _platform_old,
+		"Used when launcher.mode isn't set. \"ask\" lets you pick on the setup\n"
+		"screen each time. \"default\" starts in launcher.default_mode." },
 	{ "launcher.default_mode", _config_string, "\"vanilla\"", "HALO_LAUNCHER_DEFAULT_MODE", _environment_value,
-		_platform_desktop,
-		"The way to play when launcher.mode_choice is \"default\": \"vanilla\",\n"
-		"or a pack's id like \"cex\" for Halo CE+ Xbox." },
+		_platform_desktop | _platform_old,
+		"Used when launcher.mode isn't set: the way to play when\n"
+		"launcher.mode_choice is \"default\", \"vanilla\" or a pack's id." },
 
 #ifndef HALO_CONSOLE_NO_UPDATER
 	/* ---- update */
@@ -8352,6 +8372,79 @@ void config_map_downloads_reset(void)
 {
 	config_reset("network.map_downloads");
 	config_reset("network.playlist_downloads");
+}
+
+/* ---------- how the game starts: launcher.mode once it is set; an older
+file's launcher.mode_choice and launcher.default_mode (nothing written for
+them) while it isn't */
+
+/* whether a setting is set: in the file or the environment, or written
+this run, and not reset since */
+static int config_setting_set(const char *name)
+{
+	long index = config_setting_index(name);
+	int set;
+
+	if (index < 0 || config_setting_kind(name) < 0)
+		return 0;
+	config_value(name, config_settings[index].type);
+	pthread_mutex_lock(&config_lock);
+	set = config_touched[index] > 0 || (!config_touched[index] && config_given[index]);
+	pthread_mutex_unlock(&config_lock);
+	return set;
+}
+
+/* whether launcher.mode decides: set and not empty, and the older two's
+environment variables (the tools' runs) not set without its own */
+static int config_launcher_mode_set(void)
+{
+#ifndef HALO_XBOX_CONSOLE
+	if (!config_getenv("HALO_LAUNCHER_MODE") &&
+		(config_getenv("HALO_LAUNCHER_MODE_CHOICE") || config_getenv("HALO_LAUNCHER_DEFAULT_MODE")))
+	{
+		return 0;
+	}
+#endif
+	return config_setting_set("launcher.mode") && config_string("launcher.mode")[0];
+}
+
+int config_launcher_mode_asks(void)
+{
+	if (config_launcher_mode_set())
+		return !SDL_strncasecmp(config_string("launcher.mode"), "ask", 4);
+	/* (an older file's: anything but "default" asks, as before) */
+	return strcmp(config_string("launcher.mode_choice"), "default") != 0;
+}
+
+const char *config_launcher_mode_named(void)
+{
+	if (config_launcher_mode_set() && !config_launcher_mode_asks())
+		return config_string("launcher.mode");
+	/* (while it asks, or before launcher.mode: an older file's
+	launcher.default_mode, as it was read) */
+	if (config_setting_set("launcher.default_mode"))
+		return config_string("launcher.default_mode");
+	return "";
+}
+
+int config_launcher_mode_answered(void)
+{
+	return config_launcher_mode_set() || config_chosen("launcher.mode_choice");
+}
+
+int config_launcher_mode_choose(const char *mode)
+{
+	int ask = !SDL_strncasecmp(mode, "ask", 4);
+
+	if (!*mode || !config_write("launcher.mode", ask ? "ask" : mode))
+		return 0;
+	/* (the older lines commented out where they are, nothing added: the
+	choice decides from now on. While it asks, an older file's
+	launcher.default_mode stays the one Play shows first) */
+	config_reset("launcher.mode_choice");
+	if (!ask)
+		config_reset("launcher.default_mode");
+	return 1;
 }
 
 /* ---------- FRAME RATE: smooth motion follows display.max_fps once it is
