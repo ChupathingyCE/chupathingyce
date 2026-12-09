@@ -235,14 +235,6 @@ short opensauce_maps_online_rule(
 	return _opensauce_online_refused;
 }
 
-boolean opensauce_maps_online_allows(
-	char const *map_name,
-	unsigned short flags,
-	struct opensauce_maps_session const *session)
-{
-	return opensauce_maps_online_rule(map_name, flags, FALSE, session) == _opensauce_online_allowed;
-}
-
 boolean opensauce_maps_header_online_allows(
 	char const *map_name,
 	void const *cache_header)
