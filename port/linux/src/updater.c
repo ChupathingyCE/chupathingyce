@@ -83,11 +83,6 @@ manager" on the main menu's version line and in the log.
 
 The system side (the HTTPS download, the files, starting the new game) is
 update.h's: posix_update.c on Linux, win32_update.c on Windows.
-
-A build for the updater's own test (HALO_UPDATE_TEST, with a test key:
-tools/test_update_install.py) looks for updates though it is no release's,
-at the server HALO_UPDATE_TEST_SERVER names in place of GitHub. No release
-is built with it.
 */
 
 #include "rename_stub.h"
@@ -139,14 +134,9 @@ release's does. Never a console port's (no channels there) */
 #define UPDATER_PRERELEASE_BUILD 0
 #endif
 /* whether this build looks for updates at all */
-#define UPDATER_LOOKS (HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD || UPDATER_TEST)
-/* (a release's or a prerelease's build, not a test's, with no update key) */
-#define UPDATER_KEYLESS ((HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD) && !UPDATER_TEST && !update_signature_required())
-#ifdef HALO_UPDATE_TEST
-#define UPDATER_TEST 1
-#else
-#define UPDATER_TEST 0
-#endif
+#define UPDATER_LOOKS (HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD)
+/* (a release's or a prerelease's build with no update key) */
+#define UPDATER_KEYLESS ((HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD) && !update_signature_required())
 #ifdef __APPLE__
 /* (the macOS application does not replace itself yet: a release's build
 looks for a new version and offers its download page) */
@@ -362,20 +352,9 @@ static const char *updater_asset(void)
 	return name;
 }
 
-/* where releases are looked for and downloaded from: GitHub, or a test's
-server (HALO_UPDATE_TEST) */
+/* where releases are looked for and downloaded from: GitHub */
 static void updater_url(char *url, size_t size, int api, const char *path)
 {
-#ifdef HALO_UPDATE_TEST
-	const char *server = getenv("HALO_UPDATE_TEST_SERVER");
-
-	if (server && *server)
-	{
-		snprintf(url, size, "%s/%s/%s", server, api ? "repos/" UPDATE_REPOSITORY : UPDATE_REPOSITORY "/releases/download",
-			path);
-		return;
-	}
-#endif
 #ifdef UPDATE_GAME_REPOSITORY
 	if (updater_from_game_releases)
 	{
