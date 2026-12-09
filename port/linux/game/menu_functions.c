@@ -7369,6 +7369,39 @@ static short lobby_local_player_count(void)
 	return count;
 }
 
+/* the players of a split screen game of this machine alone (the Xbox
+menus' split screen setup), from its network game: a map's pause menu is
+made while it loads, before the game has its local players
+(players_port_local_player_count is 0 then), and the setup has no lobby or
+client players to count. The multiplayer bots, machines of their own, are
+not players at this machine */
+#if HALO_MPBOTS
+int mpbots_machine_is_bot(long machine_index);
+#endif
+static short split_local_player_count(void)
+{
+	void *server = global_network_game_server_get();
+	struct network_game *game;
+	short index, count = 0;
+
+	if (!server || !network_game_is_splitscreen_local())
+		return 0;
+	game = network_game_server_get_game(server);
+	for (index = 0; game && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player *player = &game->players[index];
+
+		if (!network_player_is_valid(player))
+			continue;
+#if HALO_MPBOTS
+		if (mpbots_machine_is_bot(player->machine_index))
+			continue;
+#endif
+		count++;
+	}
+	return count;
+}
+
 /* (xinput_sdl.c) whether this machine has, or is adding, a second player: co-op,
 or split screen in a network game (a player who quit keeps their part of the
 screen until the game ends). Then one gamepad is its own controller, not
@@ -7376,7 +7409,8 @@ sharing player 1's with the keyboard */
 unsigned char pc_menu_split_players(void)
 {
 	return player_spawn_count >= 2 || lobby_join.adding || lobby_join.controller != NONE ||
-		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
+		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2 ||
+		split_local_player_count() >= 2;
 }
 
 /* the split screen setup's SELECT PROFILE: a box for each controller,
