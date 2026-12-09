@@ -869,6 +869,41 @@ game on one computer has a port of its own. Kept only of a datagram from the
 machine's own address (network_game_server_note_datagram_port). */
 static word network_game_server_client_machine_datagram_ports[MAXIMUM_NETWORK_MACHINE_COUNT];
 
+/* port: a lone machine's datagrams move to another port of its address (a
+router that gave it another) only once a new port has proven its own
+(network_game_server_move_datagram_port): this many game updates in
+sequence came from it, none from the old port for this long, and the last
+move was at least this long ago. Until then the new port's datagrams are no
+machine's: they don't keep it heard, and the host's answers stay where they
+went (#2521) */
+#define DATAGRAM_PORT_MOVE_UPDATES 5
+#define DATAGRAM_PORT_MOVE_SILENCE_MILLISECONDS 1000
+#define DATAGRAM_PORT_MOVE_INTERVAL_MILLISECONDS 10000
+
+struct network_game_server_datagram_port_move
+{
+	/* when a datagram last came from the noted port */
+	unsigned long noted_port_time;
+	/* when the datagrams last moved (moved: once at least) */
+	unsigned long moved_time;
+	boolean moved;
+	/* the new port being proven, its game updates so far, and its latest
+	update number */
+	word candidate_port;
+	short candidate_updates;
+	unsigned long candidate_update_number;
+};
+static struct network_game_server_datagram_port_move network_game_server_datagram_port_moves[MAXIMUM_NETWORK_MACHINE_COUNT];
+
+/* port: the slot's datagrams have no port yet (a machine new to the slot) */
+static void network_game_server_forget_datagram_port(
+	long index)
+{
+	network_game_server_client_machine_datagram_ports[index] = 0;
+	csmemset(&network_game_server_datagram_port_moves[index], 0,
+		sizeof(network_game_server_datagram_port_moves[index]));
+}
+
 /* port: the update number up to which a machine that has loaded (at the
 start, or joining the game in progress) gets the host's game update every
 tick; after that once a second (network_game_server_update_ticks) */
@@ -1439,7 +1474,7 @@ struct network_game_server *network_game_server_create(
 				server->client_machines[i].machine_index = NONE;
 				server->client_machines[i].flags = 0;
 				network_game_server_client_machine_addresses[i] = 0;
-				network_game_server_client_machine_datagram_ports[i] = 0;
+				network_game_server_forget_datagram_port(i);
 				network_game_invalidate_machine(&server->game, i);
 			}
 
@@ -2808,7 +2843,7 @@ boolean network_game_server_accept_client_machine_into_game(
 					}
 				}
 				network_game_server_client_machine_addresses[machine_index] = address.address.long_words[0];
-				network_game_server_client_machine_datagram_ports[machine_index] = 0;
+				network_game_server_forget_datagram_port(machine_index);
 				network_game_server_client_machine_join_times[machine_index] = system_milliseconds();
 				network_game_server_late_joiner_pick_times[machine_index] = 0;
 				network_game_server_late_joiner_reply_times[machine_index] = 0;
@@ -4373,14 +4408,20 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 
 /* port: the machine in the game a datagram from this address and port
 (0: not known) is from. The address alone was taken before (#2503): with
-two machines of one address (a second game on the host's own computer, or
-two behind one router), one's datagrams kept the other heard, and a frozen
-one was never dropped. So a machine is matched by the port its datagrams
-came from, once one has (network_game_server_note_datagram_port). The only
-machine of an address is its datagrams' at any port, as before (a router
-may give it another); of several, a port not yet noted is the host's own
-machine's if its game sends from it, else that of one whose port is not
-known yet; else the datagram is no machine's. */
+two machines of one address (a second game on the host's own computer; the
+join rule drops a remote machine that shares a remote machine's address),
+one's datagrams kept the other heard, and a frozen one was never dropped.
+So a machine is matched by the port its datagrams came from, once one has
+(network_game_server_note_datagram_port). The only machine of an address
+takes its datagrams at that port, or at any before the first; another port
+only once it has proven its own (network_game_server_move_datagram_port:
+a router may give it another, but a datagram with a forged source, or from
+another device behind the same carrier-grade NAT, must neither keep it
+heard nor take its answers, #2521). Of several, a port not yet noted is the
+host's own machine's if its game sends from it, else that of one whose port
+is not known yet; else the datagram is no machine's. With the host's own
+game's port not known, a port not yet noted is no machine's: it could be
+either's. */
 struct network_game_server_client_machine *network_game_server_get_client_machine_at_datagram_source(
 	struct network_game_server *server,
 	unsigned long ip_address,
@@ -4421,8 +4462,13 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 	without a line in the log for each) */
 	if (candidate_count == 0)
 		return NULL;
+	/* (the only one: at its port, or any before its first; another port is
+	not its until proven, network_game_server_move_datagram_port) */
 	if (candidate_count == 1)
-		return candidates[0];
+	{
+		return !port || !network_game_server_client_machine_datagram_ports[candidates[0] - server->client_machines] ?
+			candidates[0] : NULL;
+	}
 
 	/* (the port not known: the machine that is not the host's own, as
 	before: a second game on the host's own computer has the host's own
@@ -4437,15 +4483,20 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 		return local;
 	}
 
-	/* the host's own machine's game sends from its client's port */
+	/* the host's own machine's game sends from its client's port; if that
+	isn't known, a new port could be the host's own game's or the other's:
+	neither's (the host's own machine is never timed out, and a second
+	game unheard is dropped, rather than one kept heard by the other's) */
+	if (local)
 	{
 		struct network_game_client *client = global_network_game_client_get();
+		word local_port = client ?
+			network_connection_get_datagram_port(network_game_client_get_connection(client)) : 0;
 
-		if (local && client &&
-			port == network_connection_get_datagram_port(network_game_client_get_connection(client)))
-		{
+		if (!local_port)
+			return NULL;
+		if (port == local_port)
 			return local;
-		}
 	}
 
 	/* a machine whose datagrams have not come yet (the host's own last) */
@@ -4465,6 +4516,96 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 	return NULL;
 }
 
+/* port: a game update from a port of an address whose only machine's
+datagrams came from another: the machine's datagrams move to the new port,
+and the machine is returned, once the port has proven its own; else NULL,
+and the datagram is dropped. Proven: DATAGRAM_PORT_MOVE_UPDATES game updates
+from it in sequence, each numbered from the last the machine's datagrams
+had up to the host's own count (which a client's update repeats, the
+host's latest it has); none from the old port for
+DATAGRAM_PORT_MOVE_SILENCE_MILLISECONDS (a router that gives a machine
+another port sends nothing from the old one, where a machine still playing
+does); and no move in the last DATAGRAM_PORT_MOVE_INTERVAL_MILLISECONDS.
+Nothing on the wire changes: the update number is the one every client
+sends. */
+struct network_game_server_client_machine *network_game_server_move_datagram_port(
+	struct network_game_server *server,
+	unsigned long ip_address,
+	word port,
+	unsigned long update_number)
+{
+	struct network_game_server_client_machine *machine = NULL;
+	struct network_game_server_datagram_port_move *move;
+	unsigned long now;
+	long index = NONE;
+	long i;
+
+	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x74D, server && ip_address);
+
+	if (!port)
+		return NULL;
+	/* (the only machine of the address in the game, as the lookup has it) */
+	for (i = 0; i < MAXIMUM_NETWORK_MACHINE_COUNT; i++)
+	{
+		struct network_game_server_client_machine *candidate = &server->client_machines[i];
+
+		if (network_game_server_client_machine_addresses[i] == ip_address &&
+			network_game_server_client_machine_is_joined_to_game(server, candidate) &&
+			!network_game_server_client_machine_is_virtual(candidate))
+		{
+			if (machine)
+				return NULL;
+			machine = candidate;
+			index = i;
+		}
+	}
+	if (!machine ||
+		!network_game_server_client_machine_datagram_ports[index] ||
+		network_game_server_client_machine_datagram_ports[index] == port)
+	{
+		return NULL;
+	}
+
+	/* (in sequence: not before the machine's last, not past the host's own
+	count; one that isn't changes nothing, so a stray can't undo a move
+	being proven) */
+	move = &network_game_server_datagram_port_moves[index];
+	update_number &= CLIENT_UPDATE_SEQUENCE_NUMBER_MASK;
+	if (update_number < machine->last_received_update_sequence_number ||
+		server->next_update_number < 0 ||
+		update_number > (unsigned long)server->next_update_number ||
+		(move->candidate_port == port && update_number < move->candidate_update_number))
+	{
+		return NULL;
+	}
+	if (move->candidate_port != port)
+	{
+		move->candidate_port = port;
+		move->candidate_updates = 0;
+	}
+	move->candidate_update_number = update_number;
+	if (move->candidate_updates < DATAGRAM_PORT_MOVE_UPDATES)
+		move->candidate_updates++;
+
+	now = system_milliseconds();
+	if (move->candidate_updates < DATAGRAM_PORT_MOVE_UPDATES ||
+		now - move->noted_port_time < DATAGRAM_PORT_MOVE_SILENCE_MILLISECONDS ||
+		(move->moved && now - move->moved_time < DATAGRAM_PORT_MOVE_INTERVAL_MILLISECONDS))
+	{
+		return NULL;
+	}
+
+	network_game_server_client_machine_datagram_ports[index] = port;
+	move->noted_port_time = now;
+	move->moved_time = now;
+	move->moved = TRUE;
+	move->candidate_port = 0;
+	move->candidate_updates = 0;
+	move->candidate_update_number = 0;
+	network_event("client machine #%d's datagrams moved to another port", machine->machine_index);
+	return machine;
+}
+
 /* port: a datagram of the machine came from this port of its address (the
 lookup found it, so the address is its own): its datagrams are told apart
 by it from another machine's of the address after this
@@ -4479,6 +4620,7 @@ void network_game_server_note_datagram_port(
 	if (port && index >= 0 && index < MAXIMUM_NETWORK_MACHINE_COUNT)
 	{
 		network_game_server_client_machine_datagram_ports[index] = port;
+		network_game_server_datagram_port_moves[index].noted_port_time = system_milliseconds();
 	}
 }
 
@@ -4755,7 +4897,7 @@ boolean network_game_server_remove_client_machine_from_game(
 			server->client_machines[i].machine_index = NONE;
 			server->client_machines[i].flags = 0;
 			network_game_server_client_machine_addresses[i] = 0;
-			network_game_server_client_machine_datagram_ports[i] = 0;
+			network_game_server_forget_datagram_port(i);
 			success = TRUE;
 			break;
 		}
@@ -7089,7 +7231,7 @@ long network_game_server_port_add_virtual_machine(
 	network_game_server_kick_pending[index] = _kick_none;
 	network_game_server_hardware_ids[index][0] = 0;
 	network_game_server_client_machine_addresses[index] = address;
-	network_game_server_client_machine_datagram_ports[index] = 0;
+	network_game_server_forget_datagram_port(index);
 	network_game_server_client_machine_join_times[index] = system_milliseconds();
 	network_game_server_late_joiner_pick_times[index] = 0;
 	network_game_server_late_joiner_reply_times[index] = 0;
