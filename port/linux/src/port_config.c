@@ -113,6 +113,16 @@ enum
 	_platform_old = 128,
 };
 
+/* where display.glow "shafts" draws the sun's light shafts: where
+modern_lighting.c has its real code, which the desktop OpenGL renderer
+calls on every word size (not OpenGL ES, halo_linux_prefix.h's
+HALO_GL_ES: Android, the Steam Link; not the Mac; not the consoles on the
+port's own OpenGL layer; not the server, which draws nothing) */
+#if !defined(HALO_GL_ES) && !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2) && !defined(__APPLE__) && \
+	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SERVER)
+#define CONFIG_GLOW_SHAFTS_DRAWN 1
+#endif
+
 struct config_setting
 {
 	const char *name;
@@ -464,7 +474,8 @@ static const struct config_setting config_settings[] =
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
 		"display.glow_threshold without it). Live, drawing only. \"shafts\",\n"
 		"retired in v0.9.3, added the sky's light streaked toward the sun\n"
-		"(OpenGL): a file that has it is asked once about \"on\"." },
+		"(OpenGL): a file that has it is asked once about \"on\" where it\n"
+		"drew them." },
 	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
 		"display.glow's strength, 0 to 4 (0.45, the default: subtle). Set here\n"
 		"only; display.lighting's \"max\" turns the glow on." },
@@ -3004,8 +3015,9 @@ the new defaults (generation 13); until then it draws as it did
 (config_interpolation), and Keep mine writes display.max_fps = 30 */
 static int config_frame_rate_pending;
 /* an older file's display.glow "shafts", retired in v0.9.3: the sun's
-light shafts, which only the 64-bit Windows and Linux builds' OpenGL
-renderer draws (modern_lighting.c). Asked about once with the new
+light shafts, which the desktop OpenGL renderer draws where
+modern_lighting.c has its real code (CONFIG_GLOW_SHAFTS_DRAWN: Windows,
+Linux and FreeBSD, 32-bit and 64-bit). Asked about once with the new
 defaults (generation 14), where they are drawn; until then they are, and
 the new settings write "on" (config_retire_old_values does it unasked
 where "shafts" draws as "on") */
@@ -4742,7 +4754,7 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 		config_frame_rate_pending = max_fps.type == TOML_INT64 && max_fps.u.int64 != 30 &&
 			interpolation.type == TOML_BOOLEAN && !interpolation.u.boolean;
 	}
-#ifdef HALO_PORT_MODERN_LIGHTING
+#ifdef CONFIG_GLOW_SHAFTS_DRAWN
 	/* (the sun's light shafts, display.glow "shafts", config_glow_shafts_pending) */
 	if (answered_generation < CONFIG_GLOW_SHAFTS_GENERATION && config_setting_kind("display.glow") >= 0)
 	{
@@ -5115,7 +5127,7 @@ static char *config_retire_old_values(const char *text, toml_datum_t table)
 	} retired[] =
 	{
 		{ "display.ray_tracing", "gi", "ao", "it drew as \"ao\"" },
-#ifndef HALO_PORT_MODERN_LIGHTING
+#ifndef CONFIG_GLOW_SHAFTS_DRAWN
 		{ "display.glow", "shafts", "on", "it drew as \"on\" here" },
 #endif
 #ifndef HALO_GUIDE
@@ -6828,8 +6840,10 @@ static void config_load(void)
 			}
 			{
 				/* (the other retired values: ray tracing's "gi", the glow's
-				"shafts", Gearbox's menus) */
-				char *retired = config_retire_old_values(text, result.toptab);
+				"shafts", Gearbox's menus. Not in a file with lines skipped,
+				which is not written: each is read as it was, and the log
+				would say it again at every start) */
+				char *retired = skipped ? NULL : config_retire_old_values(text, result.toptab);
 				toml_result_t retired_result;
 
 				if (retired)

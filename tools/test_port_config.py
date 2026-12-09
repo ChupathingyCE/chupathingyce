@@ -169,7 +169,8 @@ DEFINES = {
 	# (the original Xbox's: the settings only, test_xbox_follows_new_defaults)
 	"xbox": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX_CONSOLE", "-D_strnicmp=strncasecmp"],
 	# (the Steam Link's, a Chupathingy32 build: display.preset only, test_steamlink_preset)
-	"steamlink": ["-U__APPLE__", "-DHALO_STEAMLINK", "-DHALO_CONSOLE_PERFORMANCE_MODE", "-DHALO_GAME_BROWSER"],
+	"steamlink": ["-U__APPLE__", "-DHALO_STEAMLINK", "-DHALO_CONSOLE_PERFORMANCE_MODE", "-DHALO_CONSOLE_GLES2",
+		"-DHALO_GAME_BROWSER"],
 	# (the Xbox 360's, whose own look is the Xbox's too: test_old_chupathingy_potato)
 	"x360": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX360_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	# (the Wii U's, and a 64-bit Windows or Linux build's, with the glow,
@@ -1113,17 +1114,19 @@ def test_gearbox_menus_retired(program, directory, defaults, kind):
 GUIDE_KINDS = ("desktop", "desktop_glow", "desktop32", "android", "steamlink")
 
 
-def modern_lighting(kind):
-	"""whether the kind of build has HALO_PORT_MODERN_LIGHTING (the 64-bit
-	Windows and Linux builds), where the sun's light shafts are drawn"""
-	return kind == "desktop_glow" or (kind == "desktop" and sys.platform != "darwin")
+def shafts_drawn(kind):
+	"""whether the kind of build draws display.glow "shafts" (port_config.c's
+	CONFIG_GLOW_SHAFTS_DRAWN, where modern_lighting.c has its real code: the
+	desktop OpenGL renderer on Windows, Linux and FreeBSD, 32-bit and 64-bit;
+	not the Mac's, OpenGL ES's, the GL-layer consoles' or the server's)"""
+	return kind in ("desktop_glow", "desktop32") or (kind == "desktop" and sys.platform != "darwin")
 
 
 def test_retired_values(program, directory, kind):
 	"""The retired values are each written once as the value they were read
 	as, at the first start, and said in the log (v0.9.3): display.ray_tracing
 	"gi" as "ao", display.glow "shafts" as "on" where the sun's light shafts
-	are not drawn, display.menus "gearbox" or "pc" as "xbox" on a build
+	are not drawn (CONFIG_GLOW_SHAFTS_DRAWN), display.menus "gearbox" or "pc" as "xbox" on a build
 	without the Guide, display.crosshair_position "centered" as "retail",
 	display.loading_screen_min_seconds as
 	display.loading_screen_campaign_seconds. Where the shafts are drawn, a
@@ -1150,7 +1153,7 @@ def test_retired_values(program, directory, kind):
 
 	retired = [("display.ray_tracing", "gi", "ao"), ("display.ray_tracing", "GI", "ao"),
 		("display.crosshair_position", "centered", "retail")]
-	if not modern_lighting(kind):
+	if not shafts_drawn(kind):
 		retired.append(("display.glow", "shafts", "on"))
 	if kind not in GUIDE_KINDS:
 		retired += [("display.menus", "gearbox", "xbox"), ("display.menus", "PC", "xbox")]
@@ -1182,7 +1185,7 @@ def test_retired_values(program, directory, kind):
 		check(float(values["display.loading_screen_campaign_seconds"]) == 8 and "loading_screen_min_seconds" not in case.text(),
 			f"retired/{kind}: loading_screen_min_seconds {values}")
 	# (the sun's light shafts, where they are drawn: asked once)
-	if modern_lighting(kind) and "\n# glow = " in text:
+	if shafts_drawn(kind) and "\n# glow = " in text:
 		for answered in (None, "13"):
 			values = {"display.glow": '"shafts"'}
 			if answered:
