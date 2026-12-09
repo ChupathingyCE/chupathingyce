@@ -178,7 +178,7 @@ struct pp_bloom_values
 
 /* ---------- globals */
 
-int config_boolean(const char *name);
+int config_opensauce_effects(void);
 unsigned long system_milliseconds(void);
 
 static struct
@@ -869,7 +869,7 @@ int opensauce_postprocess_active(void)
 
 int opensauce_postprocess_drawn(void)
 {
-	return pp.loaded && opensauce_map_active() && config_boolean("display.opensauce_post_processing") &&
+	return pp.loaded && opensauce_map_active() && config_opensauce_effects() &&
 		halo_opensauce_pp_available();
 }
 
@@ -1040,8 +1040,8 @@ void opensauce_postprocess_tags_loaded(void *tag_instances, long tag_count)
 	{
 		pp_log("%d shaders, %d effects, %d effect instances%s; drawn %s", (int)pp.shader_count, (int)pp.effect_count,
 			(int)pp.instance_count, pp.has_bloom ? ", and bloom" : "",
-			config_boolean("display.opensauce_post_processing") ? "by the OpenGL or bgfx renderer" :
-			"never (display.opensauce_post_processing is off)");
+			config_opensauce_effects() ? "by the OpenGL or bgfx renderer" :
+			"never (display.opensauce_effects is off)");
 	}
 }
 
@@ -1059,7 +1059,7 @@ void opensauce_postprocess_render_stage(int stage, struct render_frustum const *
 
 	if (!pp.loaded || !opensauce_map_active() || pp.unloaded)
 		return;
-	if (!config_boolean("display.opensauce_post_processing"))
+	if (!config_opensauce_effects())
 		return;
 	if (!halo_opensauce_pp_available())
 	{

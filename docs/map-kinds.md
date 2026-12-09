@@ -107,7 +107,7 @@ OpenSauce module's, and it's the one that's drawn. The map's scripts and a
 Chimera script's `pp_*` calls both change it. Within a tick, the map's scripts
 run first and a Chimera script's `tick` callback runs after them (its
 `pretick` before them), so a script's change in `tick` is what that tick
-draws. Turning off `display.opensauce_post_processing` hides it whatever
+draws. Turning off `display.opensauce_effects` hides it whatever
 either one sets.
 
 **HUD.** OpenSauce's HUD rules (its gelo flags: hiding health, shields and

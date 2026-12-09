@@ -107,6 +107,10 @@ enum
 	/* (of the GL-layer consoles, only the Xbox 360: its present blit is the
 	one that applies display.gamma for now) */
 	_platform_xbox360 = 64,
+	/* a setting a newer one took the place of, read for older files: left
+	out of a new file and never added to an older one, while an older file's
+	line and the environment variable still set it, as the server's are */
+	_platform_old = 128,
 };
 
 struct config_setting
@@ -457,14 +461,23 @@ static const struct config_setting config_settings[] =
 		"In a network game, the darkest display.ray_tracing may make a player,\n"
 		"a vehicle or a projectile (0.5 to 1.0): the online brightness floor,\n"
 		"so that nobody hides in a shadow only some machines draw." },
+	{ "display.opensauce_effects", _config_boolean, "true", "HALO_OPENSAUCE_EFFECTS", _environment_value,
+		_platform_desktop,
+		"Draw the look an OpenSauce map carries (SPV3's): its post-processing\n"
+		"(bloom, tone mapping, depth of field, ambient occlusion, visor and the\n"
+		"rest), and its model shaders' normal and specular maps and its BSPs'\n"
+		"directional lightmaps (the bgfx renderer). Only maps that have them\n"
+		"change; false draws them without, for performance." },
+	/* (the two display.opensauce_effects took the place of, until v0.9.3:
+	read while it isn't set, config_opensauce_effects) */
 	{ "display.opensauce_post_processing", _config_boolean, "true", "HALO_OPENSAUCE_POST_PROCESSING",
-		_environment_value, _platform_desktop,
+		_environment_value, _platform_desktop | _platform_old,
 		"Draw the post-processing an OpenSauce map carries (SPV3's look: its\n"
 		"bloom, tone mapping, depth of field, ambient occlusion, visor and the\n"
 		"rest of its effects), with the OpenGL renderer. Only maps that have it\n"
 		"change; false draws them without it, for performance." },
 	{ "display.opensauce_shaders", _config_boolean, "true", "HALO_OPENSAUCE_SHADERS", _environment_value,
-		_platform_desktop,
+		_platform_desktop | _platform_old,
 		"Draw the shader extensions an OpenSauce map's model shaders carry\n"
 		"(SPV3's look: their normal maps, detail normal maps, specular maps\n"
 		"and specular lighting), lit for each pixel, and their BSPs'\n"
@@ -2939,6 +2952,8 @@ build's is, but on the dedicated server only those it reads
 (_platform_server) */
 static int config_setting_written(const struct config_setting *setting)
 {
+	if (setting->platforms & _platform_old)
+		return 0;
 #ifdef HALO_SERVER
 	if (!(setting->platforms & _platform_server))
 		return 0;
@@ -8152,6 +8167,28 @@ int config_lighting_choose(const char *level)
 			config_reset(name);
 	}
 	return written;
+}
+
+/* ---------- display.opensauce_effects, read from the two it took the
+place of while it isn't set: an older file with either of them false
+draws without the effects (nothing written for it) */
+
+int config_opensauce_effects(void)
+{
+	long index = config_setting_index("display.opensauce_effects");
+	int effects = config_boolean("display.opensauce_effects"), chosen = 0;
+
+	/* (set: in the file or the environment, or written this run, as its
+	row does, and not reset since) */
+	if (index >= 0)
+	{
+		pthread_mutex_lock(&config_lock);
+		chosen = config_touched[index] > 0 || (!config_touched[index] && config_given[index]);
+		pthread_mutex_unlock(&config_lock);
+	}
+	if (chosen)
+		return effects;
+	return effects && config_boolean("display.opensauce_post_processing") && config_boolean("display.opensauce_shaders");
 }
 
 /* ---------- the HDR row: display.hdr and display.hdr_output as one

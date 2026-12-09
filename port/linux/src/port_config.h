@@ -129,6 +129,13 @@ const char *config_lighting_knob(int index);
 back to following it (config_reset). Whether it was written */
 int config_lighting_choose(const char *level);
 
+/* ---------- display.opensauce_effects: whether an OpenSauce map's look
+(its post-processing, its shader extensions) is drawn, on every renderer.
+Its own value once set; while it isn't, false if an older file or the
+environment has display.opensauce_post_processing or
+display.opensauce_shaders false (both still read, nothing written) */
+int config_opensauce_effects(void);
+
 /* ---------- the HDR row: display.hdr and display.hdr_output read as one
 ("off", "tone_mapped", "hdr_display"); both stay in config.toml */
 

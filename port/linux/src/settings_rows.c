@@ -342,8 +342,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_guide, "CHIMERA SCRIPTS", "lua.scripts", _kind_toggle, NULL, NULL, 0, 0 },
 	/* (OpenSauce's looks, drawn only on maps that carry them; a build
 	without the key leaves the row out) */
-	{ _in_guide, "OPENSAUCE EFFECTS", "display.opensauce_post_processing", _kind_toggle, NULL, NULL, 0, 0 },
-	{ _in_guide, "OPENSAUCE SHADERS", "display.opensauce_shaders", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "OPENSAUCE EFFECTS", "display.opensauce_effects", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio, "BUFFER SIZE", "audio.buffer_frames", _kind_choices, buffer_choices, NULL, 1, 0 },
 	{ _in_audio, "RESAMPLING", "audio.resampling", _kind_words, NULL, NULL, 0, 0 },
 
@@ -472,6 +471,12 @@ static int same_number(const char *a, const char *b)
 
 static void current(const char *key, char *text, int size)
 {
+	/* (OPENSAUCE EFFECTS: what is drawn, the older two's while it isn't set) */
+	if (!strcmp(key, "display.opensauce_effects") && config_setting_kind(key) >= 0)
+	{
+		snprintf(text, (size_t)size, "%s", config_opensauce_effects() ? "true" : "false");
+		return;
+	}
 	if (!config_text(key, text, (size_t)size))
 		text[0] = '\0';
 }
@@ -821,7 +826,7 @@ folder, then OpenSauce's looks, which only its maps draw) */
 static const char *const mods_lines[] =
 {
 	"lua.scripts", "game.mods",
-	"#OPENSAUCE", "display.opensauce_post_processing", "display.opensauce_shaders",
+	"#OPENSAUCE", "display.opensauce_effects",
 	NULL
 };
 static const char *const guide_lines[] =

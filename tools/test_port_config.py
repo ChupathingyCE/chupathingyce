@@ -2020,6 +2020,103 @@ def test_hdr_row(program, directory, defaults, kind):
 	check("choose failed" in output, f"hdr/choose/bright: {output}")
 
 
+OPENSAUCE_OLD = ("display.opensauce_post_processing", "display.opensauce_shaders")
+
+
+def with_lines(text, values):
+	"""text with values written in their section: in place of the key's line
+	(commented or not), else at the section's top, as an older file has them."""
+	for name, value in values.items():
+		section, key = name.split(".", 1)
+		head, separator, rest = text.partition(f"\n[{section}]\n")
+		check(separator, f"no [{section}]")
+		body, next_section, tail = rest.partition("\n[")
+		body, count = re.subn(rf"^#? ?{key} = .*$", f"{key} = {value}", body, count=1, flags=re.M)
+		if not count:
+			body = f"{key} = {value}\n" + body
+		text = head + separator + body + next_section + tail
+	return text
+
+
+def test_opensauce_effects(program, directory, defaults, kind):
+	"""display.opensauce_effects, one setting both renderers read: true by
+	default, its own value once set. While it isn't, an older file's (or the
+	environment's) display.opensauce_post_processing or
+	display.opensauce_shaders false turns the effects off, and nothing is
+	written for it. The older two are left out of a new file and never added
+	to an older one."""
+	case = Case(program, directory / "opensauce")
+	text = fresh_file(case, kind)
+	_, output = case.run("opensauce")
+	if "\n# opensauce_effects = " not in text:
+		check("opensauce_" not in text, f"opensauce/{kind}: {text}")
+		return
+	check("opensauce_effects=1" in output, f"opensauce: new file {output}")
+	check("opensauce_post_processing" not in text and "opensauce_shaders" not in text, "opensauce: older keys in a new file")
+	states = (None, "false", "true")
+	for number, (new, post, shaders) in enumerate(itertools.product(states, repeat=3)):
+		values = {name: value for name, value in zip(("display.opensauce_effects",) + OPENSAUCE_OLD, (new, post, shaders))
+			if value}
+		label = f"opensauce/{new}/{post}/{shaders}"
+		case = Case(program, directory / f"opensauce_{number}")
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		want = new == "true" if new else (post != "false" and shaders != "false")
+		for _ in range(3):
+			_, output = case.run("opensauce")
+			check(f"opensauce_effects={int(want)}" in output, f"{label}: {output}")
+			check(case.text() == before, f"{label}: written")
+		# (the environment, over the file)
+		for variable, value in itertools.product(("HALO_OPENSAUCE_EFFECTS", "HALO_OPENSAUCE_POST_PROCESSING",
+			"HALO_OPENSAUCE_SHADERS"), ("false", "true")):
+			_, output = case.run("opensauce", environment_extra={variable: value})
+			if variable == "HALO_OPENSAUCE_EFFECTS":
+				expected = value == "true"
+			elif new:
+				expected = want
+			else:
+				olds = {"HALO_OPENSAUCE_POST_PROCESSING": post, "HALO_OPENSAUCE_SHADERS": shaders}
+				olds[variable] = value
+				expected = all(old != "false" for old in olds.values())
+			check(f"opensauce_effects={int(expected)}" in output, f"{label}: {variable}={value} {output}")
+		# (changed after the first start: the new one written, as its row
+		# does; then an older one edited, which no longer matters)
+		for value in ("false", "true"):
+			_, output = case.run("write", "display.opensauce_effects", value)
+			_, output = case.run("opensauce")
+			check(f"opensauce_effects={int(value == 'true')}" in output, f"{label}: written {value} {output}")
+		case.path.write_text(with_lines(case.text(), {OPENSAUCE_OLD[0]: "false"}))
+		_, output = case.run("opensauce")
+		check("opensauce_effects=1" in output, f"{label}: older edited over the new {output}")
+		check(not any(f"\n{name.split('.', 1)[1]} = " in case.text() for name in OPENSAUCE_OLD[1:]) or shaders,
+			f"{label}: older written")
+
+
+def test_rows_opensauce(program, directory, kind):
+	"""OPENSAUCE EFFECTS, the Guide's one row for display.opensauce_effects:
+	it shows what is drawn (OFF for an older file with either older setting
+	false), and a step writes display.opensauce_effects alone."""
+	case = Case(program, directory / "rows_opensauce")
+	text = fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.opensauce_effects", *OPENSAUCE_OLD)
+	rows = row_values(output)
+	check(all(rows[name] is None for name in OPENSAUCE_OLD), f"rows/opensauce: older rows {rows}")
+	if "\n# opensauce_effects = " not in text:
+		check(rows["display.opensauce_effects"] is None, f"rows/opensauce/{kind}: {rows}")
+		return
+	check(rows["display.opensauce_effects"][:2] == ("ON", 1), f"rows/opensauce: {rows}")
+	for name in OPENSAUCE_OLD:
+		case.path.write_text(with_lines(text, {name: "false"}))
+		_, output = case.run("rows", "value", "display.opensauce_effects")
+		check(row_values(output)["display.opensauce_effects"][:2] == ("OFF", 0), f"rows/opensauce/{name}: {output}")
+		_, output = case.run("rows", "change", "display.opensauce_effects", "1")
+		check(row_values(output)["display.opensauce_effects"][:2] == ("ON", 1), f"rows/opensauce/{name}: {output}")
+		check(f"\n{name.split('.', 1)[1]} = false" in case.text() and "\nopensauce_effects = true" in case.text(),
+			f"rows/opensauce/{name}: {case.text()[:0]}written")
+		_, output = case.run("opensauce")
+		check("opensauce_effects=1" in output, f"rows/opensauce/{name}: {output}")
+
+
 HDR_DETAILS = {"display.hdr_tone_mapping": 1, "display.hdr_exposure": 1, "display.hdr_paper_white": 2,
 	"display.hdr_peak": 2, "display.hdr_ui_nits": 2}
 
@@ -2522,7 +2619,7 @@ def main():
 			failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
-			for test in (test_rows_preset_accept, test_rows_hdr):
+			for test in (test_rows_preset_accept, test_rows_hdr, test_rows_opensauce):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
@@ -2548,7 +2645,7 @@ def main():
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
-				test_hdr_row):
+				test_hdr_row, test_opensauce_effects):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
