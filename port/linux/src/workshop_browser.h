@@ -232,6 +232,12 @@ int workshop_browser_read_profile_name(const char *text, int length, char *name,
 int workshop_browser_id_valid(const char *text);
 /* the page of an item in the Steam client: steam://url/CommunityFilePage/<id>; 0 for a bad id */
 int workshop_browser_steam_url(const char *id, char *url, int size);
+/* an item's picture address asking Steam's picture host for it at most
+WORKSHOP_BROWSER_PREVIEW_WIDTH wide and as high (its own query, Steam's
+"?imw=...&imh=...&ima=fit&impolicy=Letterbox"): pictures past
+POSIX_UI_IMAGE_LARGEST can't be decoded, and the smaller copy is a tenth of
+the bytes. 0 when it doesn't fit in out */
+int workshop_browser_picture_url(const char *url, char *out, int size);
 /* a kind's words ("Multiplayer", "Campaign", "Campaign + Multiplayer", "Game types", "Item") */
 const char *workshop_browser_kind_name(const char *kind);
 /* a state's word ("Installed") */
