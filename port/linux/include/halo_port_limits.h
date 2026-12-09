@@ -69,6 +69,11 @@ this before any of them is read) */
 
 #include "halo_port_features.h"
 
+/* ---------- Project Ark's hooks in the shared code: nothing without HALO_ARK
+(ark_hooks.h) */
+
+#include "ark_hooks.h"
+
 /* ---------- struct network_game layout
 
 The game settings record (struct network_game) is declared separately in
