@@ -41,6 +41,9 @@ game's log, d:\debug.txt (and debug.old.txt), is in logs/.
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
+#ifdef _WIN32
+#define strncasecmp _strnicmp
+#endif
 
 /* ---------- paths */
 
