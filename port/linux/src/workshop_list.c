@@ -1290,6 +1290,7 @@ const char *workshop_browser_state_name(int state)
 	case WORKSHOP_ITEM_INSTALLING: return "Installing";
 	case WORKSHOP_ITEM_INSTALLED: return "Installed";
 	case WORKSHOP_ITEM_DOWNLOADING: return "Downloading";
+	case WORKSHOP_ITEM_STOPPED: return "Stopped";
 	default: return "Not installed";
 	}
 }

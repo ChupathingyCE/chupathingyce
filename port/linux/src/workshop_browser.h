@@ -85,6 +85,9 @@ enum
 	WORKSHOP_ITEM_INSTALLED,
 	/* the Steam bridge (steam_client_bridge.h) says Steam is downloading it */
 	WORKSHOP_ITEM_DOWNLOADING,
+	/* the game's own download of it stopped partway (STOP, the game closed,
+	or a failure): its part kept in the game's own library for a GET to go on from */
+	WORKSHOP_ITEM_STOPPED,
 };
 
 /* the setup rows at the top of the list, in order, while one isn't Ready */
@@ -312,9 +315,15 @@ void workshop_browser_own_library(void);
 /* whether the item is in the game's own library (what its Workshop got),
 not only in a Steam library of Steam's */
 int workshop_browser_in_own_library(int index);
-/* CANCEL on a GET: the download stopped, its part deleted, the item back
-to Not installed (0 when it isn't being got) */
+/* STOP on a GET: the download stopped, its part kept (GET goes on from
+it); the Steam client's subscription undone where the GET made one (0 when
+it isn't being got) */
 int workshop_browser_cancel(int index);
+/* whether the game's own download left a part of the item (stopped, or
+failed) with no download of it running; DELETE: that part deleted (after a
+confirm: the Guide's), the item back to Not installed */
+int workshop_browser_part_kept(int index);
+int workshop_browser_discard(int index);
 /* the list failed, or the last page asked for did and the list is the one
 before: "Offline" (no answer) or "Failed"; "" when it didn't */
 const char *workshop_browser_list_why(void);
