@@ -154,7 +154,7 @@
 		<frame png="ce/shell/main_menu/gametype_select/header_select_gametype__0.png" width="512" height="64"/>
 	</bitmap>
 	<bitmap name="main_menu/halo_logo">
-		<frame png="ce/shell/main_menu/halo_logo__0.png" width="640" height="256" platform="desktop"/>
+		<frame png="svg/shell/main_menu/halo_logo.png" width="640" height="256" platform="desktop"/>
 		<frame png="ce/shell/main_menu/halo_logo__0_3x.png" width="640" height="256" platform="android switch"/>
 		<frame map="ui\shell\main_menu\halo_logo" index="0" platform="console"/>
 	</bitmap>
