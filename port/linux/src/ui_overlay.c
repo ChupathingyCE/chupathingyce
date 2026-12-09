@@ -23,6 +23,7 @@ are the controller's button icons (a texture array, a layer each).
 #include "ui_font.h"
 #include "ui_overlay.h"
 #include "ui_overlay_cellwall.h"
+#include "menu_files.h"
 #include "halo_prompt_schemes.h"
 #include "text_shown.h"
 
@@ -105,6 +106,14 @@ enum
 	MAXIMUM_TEXT = 64 * 1024,
 	MAXIMUM_TEXTS = 4096,
 	MAXIMUM_LAYERS = 6,
+	/* (ui_overlay_art's atlas: its size, the pieces it holds, the rows at
+	its bottom kept for ui_overlay_picture's, and the texels between pieces) */
+	ART_SIZE = 2048,
+	MAXIMUM_ART = 256,
+	ART_PICTURE_ROWS = 512,
+	ART_GAP = 2,
+	/* (the atlas's serials, apart from the callers' picture serials) */
+	ART_SERIAL_BASE = 0x40000000,
 };
 
 /* a quad as gathered (layout coordinates) */
@@ -117,6 +126,9 @@ struct quad
 	float u0, v0, u1, v1;
 	/* (ui_overlay_layer's) */
 	int layer;
+	/* the picture's (PICTURE_MARK): 1 ui_overlay_picture's, 2 a piece of
+	art's (ui_overlay_art), its place in the art's atlas */
+	int picture;
 };
 
 struct vertex
@@ -151,6 +163,19 @@ static struct
 	and the serial in the texture */
 	int picture_serial, picture_width, picture_height, picture_uploaded;
 	unsigned char *picture_pixels;
+	/* the art (ui_overlay_art): its pieces packed in one atlas, ART_SIZE
+	square (made when the first is drawn), which takes the picture's place
+	in a frame that draws art: ui_overlay_picture's then goes in its last
+	ART_PICTURE_ROWS rows. Each piece's key and place; the shelf being
+	filled; the atlas's serial (changed with its texels), whether art is
+	drawn this frame, and the picture's serial in the atlas */
+	unsigned char *art_texels;
+	struct
+	{
+		int key, x, y, width, height;
+	} art[MAXIMUM_ART];
+	int art_count, art_shelf_x, art_shelf_y, art_shelf_height;
+	int art_serial, art_drawn, art_picture_serial, art_picture_width, art_picture_height;
 	/* the plasma's noise map (ui_overlay_plasma_source, else the overlay's
 	own noise: serial -1), the serial in its texture, and the second map's
 	place from the first's this frame (x, y, then its scale), and whether a
@@ -928,6 +953,229 @@ void ui_overlay_picture(int serial, const unsigned char *pixels, int width, int 
 	quad->v0 = 0.0f;
 	quad->u1 = 1.0f;
 	quad->v1 = 1.0f;
+	quad->picture = 1;
+}
+
+/* ---------- the art */
+
+static int art_index(int key)
+{
+	int index;
+
+	for (index = 0; index < overlay.art_count; index++)
+	{
+		if (overlay.art[index].key == key)
+			return index;
+	}
+	return -1;
+}
+
+int ui_overlay_art_known(int key)
+{
+	return key && art_index(key) >= 0;
+}
+
+void ui_overlay_art_forget(void)
+{
+	overlay.art_count = 0;
+	overlay.art_shelf_x = overlay.art_shelf_y = overlay.art_shelf_height = 0;
+	overlay.art_picture_serial = 0;
+	overlay.art_serial++;
+}
+
+/* a piece put in the atlas (its edge texels repeated into the gap around
+it, so that filtering at its edge reads none of its neighbors'): its index,
+-1 when it doesn't fit */
+static int art_add(int key, const unsigned char *pixels, int width, int height)
+{
+	int index, row, x, y;
+
+	if (width <= 0 || height <= 0 || width + 2 * ART_GAP > ART_SIZE ||
+		height + 2 * ART_GAP > ART_SIZE - ART_PICTURE_ROWS || overlay.art_count >= MAXIMUM_ART)
+	{
+		return -1;
+	}
+	if (!overlay.art_texels)
+	{
+		overlay.art_texels = calloc((size_t)ART_SIZE * ART_SIZE, 4);
+		if (!overlay.art_texels)
+			return -1;
+	}
+	if (overlay.art_shelf_x + width + 2 * ART_GAP > ART_SIZE)
+	{
+		overlay.art_shelf_x = 0;
+		overlay.art_shelf_y += overlay.art_shelf_height;
+		overlay.art_shelf_height = 0;
+	}
+	if (overlay.art_shelf_y + height + 2 * ART_GAP > ART_SIZE - ART_PICTURE_ROWS)
+		return -1;
+	x = overlay.art_shelf_x + ART_GAP;
+	y = overlay.art_shelf_y + ART_GAP;
+	for (row = -ART_GAP; row < height + ART_GAP; row++)
+	{
+		int from_row = row < 0 ? 0 : row >= height ? height - 1 : row;
+		unsigned char *to = overlay.art_texels + ((size_t)(y + row) * ART_SIZE + (size_t)x) * 4;
+		const unsigned char *from = pixels + (size_t)from_row * (size_t)width * 4;
+		int column;
+
+		memcpy(to, from, (size_t)width * 4);
+		for (column = 1; column <= ART_GAP; column++)
+		{
+			memcpy(to - column * 4, from, 4);
+			memcpy(to + (size_t)(width - 1 + column) * 4, from + (size_t)(width - 1) * 4, 4);
+		}
+	}
+	overlay.art_shelf_x += width + 2 * ART_GAP;
+	if (height + 2 * ART_GAP > overlay.art_shelf_height)
+		overlay.art_shelf_height = height + 2 * ART_GAP;
+	index = overlay.art_count++;
+	overlay.art[index].key = key;
+	overlay.art[index].x = x;
+	overlay.art[index].y = y;
+	overlay.art[index].width = width;
+	overlay.art[index].height = height;
+	overlay.art_serial++;
+	return index;
+}
+
+int ui_overlay_art(int key, const unsigned char *pixels, int width, int height, float x, float y,
+	float draw_width, float draw_height, unsigned int color)
+{
+	return ui_overlay_art_part(key, pixels, width, height, 0.0f, 0.0f, 1.0f, 1.0f, x, y, draw_width, draw_height,
+		color);
+}
+
+int ui_overlay_art_part(int key, const unsigned char *pixels, int width, int height, float u0, float v0, float u1,
+	float v1, float x, float y, float draw_width, float draw_height, unsigned int color)
+{
+	struct quad *quad;
+	int index;
+
+	if (!key)
+		return 0;
+	index = art_index(key);
+	if (index < 0)
+	{
+		if (!pixels)
+			return 0;
+		index = art_add(key, pixels, width, height);
+		/* (the atlas full: made again, with the pieces drawn from now on) */
+		if (index < 0)
+		{
+			ui_overlay_art_forget();
+			index = art_add(key, pixels, width, height);
+			if (index < 0)
+				return 0;
+		}
+	}
+	quad = new_quad();
+	if (!quad)
+		return 0;
+	overlay.art_drawn = 1;
+	quad->x = x;
+	quad->y = y;
+	quad->width = draw_width;
+	quad->height = draw_height;
+	quad->radius = PICTURE_MARK;
+	quad->top = quad->bottom = color;
+	quad->u0 = (overlay.art[index].x + u0 * overlay.art[index].width) / (float)ART_SIZE;
+	quad->v0 = (overlay.art[index].y + v0 * overlay.art[index].height) / (float)ART_SIZE;
+	quad->u1 = (overlay.art[index].x + u1 * overlay.art[index].width) / (float)ART_SIZE;
+	quad->v1 = (overlay.art[index].y + v1 * overlay.art[index].height) / (float)ART_SIZE;
+	quad->picture = 2;
+	return 1;
+}
+
+int ui_overlay_art_size(int key, int *width, int *height)
+{
+	int index = key ? art_index(key) : -1;
+
+	if (index < 0)
+		return 0;
+	*width = overlay.art[index].width;
+	*height = overlay.art[index].height;
+	return 1;
+}
+
+int ui_overlay_art_texture(int key, const void *texture, float u0, float v0, float u1, float v1, float x, float y,
+	float draw_width, float draw_height, unsigned int color)
+{
+	unsigned char *pixels = NULL;
+	unsigned long width = 0, height = 0;
+	int drawn;
+
+	if (!key)
+		return 0;
+	if (art_index(key) >= 0 || !texture)
+		return ui_overlay_art_part(key, NULL, 0, 0, u0, v0, u1, v1, x, y, draw_width, draw_height, color);
+#ifndef HALO_CONSOLE_NO_GUIDE
+	/* (the menus' own art: its PNG, at its own size; else the game's
+	texture, decoded) */
+	{
+		unsigned long data = ((const unsigned long *)texture)[1];
+
+		pixels = menu_art_registered(data) ? menu_art_pixels(data, &width, &height) :
+			xgpu_texture_rgba((const DWORD *)texture, &width, &height);
+	}
+#endif
+	if (!pixels)
+		return 0;
+	drawn = ui_overlay_art_part(key, pixels, (int)width, (int)height, u0, v0, u1, v1, x, y, draw_width, draw_height,
+		color);
+	free(pixels);
+	return drawn;
+}
+
+/* the picture the frame draws with: ui_overlay_picture's as it was given,
+or, in a frame that draws art, the art's atlas with ui_overlay_picture's in
+its last rows (made smaller to fit), its quads pointed there */
+static void pictures_resolve(const unsigned char **pixels, int *width, int *height, int *serial)
+{
+	int index;
+
+	*pixels = overlay.picture_pixels;
+	*width = overlay.picture_width;
+	*height = overlay.picture_height;
+	*serial = overlay.picture_serial;
+	if (!overlay.art_drawn || !overlay.art_texels)
+		return;
+	if (overlay.picture_pixels && overlay.picture_serial != overlay.art_picture_serial)
+	{
+		int top = ART_SIZE - ART_PICTURE_ROWS, row, column;
+		float scale = 1.0f;
+
+		if (overlay.picture_width > ART_SIZE)
+			scale = (float)ART_SIZE / overlay.picture_width;
+		if (overlay.picture_height * scale > ART_PICTURE_ROWS)
+			scale = (float)ART_PICTURE_ROWS / overlay.picture_height;
+		overlay.art_picture_width = (int)(overlay.picture_width * scale);
+		overlay.art_picture_height = (int)(overlay.picture_height * scale);
+		for (row = 0; row < overlay.art_picture_height; row++)
+		for (column = 0; column < overlay.art_picture_width; column++)
+		{
+			int from_row = (int)(row / scale), from_column = (int)(column / scale);
+
+			memcpy(overlay.art_texels + ((size_t)(top + row) * ART_SIZE + (size_t)column) * 4,
+				overlay.picture_pixels + ((size_t)from_row * (size_t)overlay.picture_width + (size_t)from_column) * 4, 4);
+		}
+		overlay.art_picture_serial = overlay.picture_serial;
+		overlay.art_serial++;
+	}
+	for (index = 0; index < overlay.quad_count; index++)
+	{
+		struct quad *quad = &overlay.quads[index];
+
+		if (quad->picture != 1)
+			continue;
+		quad->u0 = 0.0f;
+		quad->v0 = (float)(ART_SIZE - ART_PICTURE_ROWS) / ART_SIZE;
+		quad->u1 = (float)overlay.art_picture_width / ART_SIZE;
+		quad->v1 = (float)(ART_SIZE - ART_PICTURE_ROWS + overlay.art_picture_height) / ART_SIZE;
+	}
+	*pixels = overlay.art_texels;
+	*width = ART_SIZE;
+	*height = ART_SIZE;
+	*serial = ART_SERIAL_BASE + (overlay.art_serial & 0x3FFFFFFF);
 }
 
 /* ---------- the medals */
@@ -2138,6 +2386,8 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 {
 	float scale, origin_x, origin_y;
 	int shape_count, index, count = 0, atlas_full = 0;
+	const unsigned char *picture_pixels;
+	int picture_width, picture_height, picture_serial;
 
 	/* (a frame's cutouts go with it, drawn or not: a minimized window's
 	would fill the four and leave old ones cut out once it is shown) */
@@ -2153,6 +2403,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	if (progress_bar_is_active() || !set_up() || width <= 0 || height <= 0)
 	{
 		overlay.quad_count = overlay.text_count = overlay.text_used = 0;
+		overlay.art_drawn = 0;
 		overlay.cutout_count = 0;
 		return;
 	}
@@ -2166,6 +2417,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 		forget_glyphs();
 		overlay.last_scale = scale;
 	}
+	pictures_resolve(&picture_pixels, &picture_width, &picture_height, &picture_serial);
 	/* the picture's top left, in window pixels from the window's top */
 	origin_x = (float)x + ((float)width - LAYOUT_WIDTH * scale) * 0.5f;
 	origin_y = (float)(window_height - (y + height));
@@ -2191,7 +2443,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 		/* (the medals' atlas let go once bgfx has it) */
 		if (xgpu_bgfx_overlay_draw(overlay.vertices, count, (int)sizeof(struct vertex), overlay.atlas_texels, ATLAS_SIZE,
 			overlay.dirty_top, overlay.dirty_bottom, overlay.icon_texels, ui_prompt_icon_size, NUMBER_OF_ICONS,
-			overlay.picture_pixels, overlay.picture_width, overlay.picture_height, overlay.picture_serial,
+			picture_pixels, picture_width, picture_height, picture_serial,
 			overlay.plasma_drawn ? overlay.plasma_pixels : NULL, overlay.plasma_width, overlay.plasma_height,
 			overlay.plasma_serial, overlay.plasma_shift, overlay.cellwall,
 #ifdef HALO_MEDAL_ICONS
@@ -2208,6 +2460,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 		overlay.dirty_top = ATLAS_SIZE;
 		overlay.dirty_bottom = 0;
 		overlay.quad_count = overlay.text_count = overlay.text_used = 0;
+		overlay.art_drawn = 0;
 		overlay.cutout_count = 0;
 		overlay.layer = 0;
 		overlay.plasma_drawn = 0;
@@ -2398,12 +2651,12 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	glGetIntegerv(GL_SAMPLER_BINDING, &saved_picture_sampler);
 	glBindSampler(2, 0);
 	glBindTexture(GL_TEXTURE_2D, overlay.picture);
-	if (overlay.picture_serial != overlay.picture_uploaded && overlay.picture_pixels)
+	if (picture_serial != overlay.picture_uploaded && picture_pixels)
 	{
 		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, overlay.picture_width, overlay.picture_height, 0, GL_RGBA,
-			GL_UNSIGNED_BYTE, overlay.picture_pixels);
-		overlay.picture_uploaded = overlay.picture_serial;
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, picture_width, picture_height, 0, GL_RGBA,
+			GL_UNSIGNED_BYTE, picture_pixels);
+		overlay.picture_uploaded = picture_serial;
 	}
 	glUniform1i(overlay.picture_location, 2);
 	/* the plasma's noise map, on the fourth unit (only while a plasma is
@@ -2509,6 +2762,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	(saved_scissor ? glEnable : glDisable)(GL_SCISSOR_TEST);
 
 	overlay.quad_count = overlay.text_count = overlay.text_used = 0;
+	overlay.art_drawn = 0;
 	overlay.cutout_count = 0;
 	overlay.layer = 0;
 	overlay.plasma_drawn = 0;

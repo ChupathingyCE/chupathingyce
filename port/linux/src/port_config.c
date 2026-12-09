@@ -114,6 +114,16 @@ enum
 	_platform_old = 128,
 };
 
+/* where display.glow "shafts" draws the sun's light shafts: where
+modern_lighting.c has its real code, which the desktop OpenGL renderer
+calls on every word size (not OpenGL ES, halo_linux_prefix.h's
+HALO_GL_ES: Android, the Steam Link; not the Mac; not the consoles on the
+port's own OpenGL layer; not the server, which draws nothing) */
+#if !defined(HALO_GL_ES) && !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2) && !defined(HALO_STEAMLINK) && \
+	!defined(__APPLE__) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SERVER)
+#define CONFIG_GLOW_SHAFTS_DRAWN 1
+#endif
+
 /* game.pack_menus: the game's own where the setup screen picks the mode
 (launcher.h) */
 #ifdef HALO_LAUNCHER
@@ -497,9 +507,10 @@ static const struct config_setting config_settings[] =
 		"A bloom (OpenGL and bgfx). \"off\" (the default) draws as the Xbox\n"
 		"does. \"on\": the lights, the self-lit surfaces, plasma and muzzle\n"
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
-		"display.glow_threshold without it); \"shafts\": and the sky's light\n"
-		"streaked toward the sun (OpenGL; bgfx draws it as \"on\"). Live,\n"
-		"drawing only." },
+		"display.glow_threshold without it). Live, drawing only. \"shafts\",\n"
+		"retired in v0.9.3, added the sky's light streaked toward the sun\n"
+		"(OpenGL): a file that has it is asked once about \"on\" where it\n"
+		"drew them." },
 	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
 		"display.glow's strength, 0 to 4 (0.45, the default: subtle). Set here\n"
 		"only; display.lighting's \"max\" turns the glow on." },
@@ -838,8 +849,9 @@ static const struct config_setting config_settings[] =
 	{ "display.lobby", _config_boolean, "true", "HALO_LOBBY", _environment_value, _platform_all,
 		"The game lobby of the Chupathingy menus: the players with their\n"
 		"teams and READY, the map and the host's menu, for a game you host\n"
-		"or joined and for dedicated servers. false: the Xbox's System Link\n"
-		"screen, as the Xbox menus have it." },
+		"or joined, for dedicated servers and for split screen. false: the\n"
+		"Xbox's System Link and split screen screens, as the Xbox menus have\n"
+		"them." },
 	{ "network.lobby_start", _config_string, "\"button\"", "HALO_NET_LOBBY_START", _environment_value, _platform_all,
 		"In the game lobby of a game you host: \"button\" (the default) holds\n"
 		"the countdown until you choose START GAME; \"auto\" lets it run by\n"
@@ -1853,9 +1865,10 @@ static const struct config_setting config_settings[] =
 	{ "network.coop_player_collisions", _config_boolean, "true", "HALO_NET_COOP_PLAYER_COLLISIONS", _environment_value,
 		_platform_all,
 		"Players bump into each other in online co-op." },
-	{ "network.coop_enemies_mode", _config_string, "\"per_player\"", "HALO_NET_COOP_ENEMIES_MODE", _environment_value,
+	{ "network.coop_enemies_mode", _config_string, "\"none\"", "HALO_NET_COOP_ENEMIES_MODE", _environment_value,
 		_platform_all,
-		"Extra enemies in online co-op: \"none\", \"per_player\" or \"multiplier\".\n"
+		"Extra enemies in online co-op: \"none\" (the Xbox's: as many as alone),\n"
+		"\"per_player\" or \"multiplier\".\n"
 		"\"per_player\" uses network.coop_enemies. \"multiplier\" uses\n"
 		"network.coop_enemies_multiplier." },
 	{ "network.coop_enemies", _config_integer, "50", "HALO_NET_COOP_ENEMIES", _environment_value, _platform_all,
@@ -2588,8 +2601,9 @@ static const struct config_setting config_settings[] =
 		"\"downloading\", then \":<game name>\" if you like. Leave it empty for none." },
 	{ "debug.lobby_preview", _config_string, "\"\"", "HALO_LOBBY_PREVIEW", _environment_value, _platform_desktop,
 		"The game lobby over the main menu once, with sample players, for\n"
-		"tests and screenshots: \"hosted\", \"joined\", \"server\" or\n"
-		"\"preview\", then \":<players>\" (8), and \"long\" for long names,\n"
+		"tests and screenshots: \"hosted\", \"joined\", \"server\",\n"
+		"\"preview\" or \"local\" (split screen), then \":<players>\" (8), and\n"
+		"\"long\" for long names,\n"
 		"\"ffa\" for no teams, \"countdown\" for the countdown. Leave it\n"
 		"empty for none." },
 	{ "debug.workshop_search", _config_string, "\"\"", "HALO_WORKSHOP_SEARCH", _environment_value, _platform_desktop,
@@ -2681,8 +2695,9 @@ static const struct config_setting config_settings[] =
 		"to the renderer draws the same frames: tools/draw_hash.py." },
 	{ "debug.fixed_step", _config_boolean, "false", "HALO_FIXED_STEP", _environment_value, _platform_all,
 		"A repeatable run for debug.draw_hash: every frame is a thirtieth of a\n"
-		"second of game time, one tick, however long it took to draw. With\n"
-		"smooth motion on (display.max_fps other than 30)." },
+		"second of game time, one tick, however long it took to draw; the\n"
+		"map's reads and the high-res text's glyphs are done before the game\n"
+		"goes on. With smooth motion on (display.max_fps other than 30)." },
 	{ "debug.draw_hash_trace", _config_integer, "-1", "HALO_DRAW_HASH_TRACE", _environment_value, _platform_all,
 		"With debug.draw_hash, log every draw of the first frame drawn at this\n"
 		"tick of a map, with its parts' hashes. -1 for none." },
@@ -3072,6 +3087,14 @@ alone decides, and that rate would be drawn smooth. Asked about once with
 the new defaults (generation 13); until then it draws as it did
 (config_interpolation), and Keep mine writes display.max_fps = 30 */
 static int config_frame_rate_pending;
+/* an older file's display.glow "shafts", retired in v0.9.3: the sun's
+light shafts, which the desktop OpenGL renderer draws where
+modern_lighting.c has its real code (CONFIG_GLOW_SHAFTS_DRAWN: Windows,
+Linux and FreeBSD, 32-bit and 64-bit). Asked about once with the new
+defaults (generation 16), where they are drawn; until then they are, and
+the new settings write "on" (config_retire_old_values does it unasked
+where "shafts" draws as "on") */
+static int config_glow_shafts_pending;
 static int config_loaded = 0;
 #ifndef HALO_CONSOLE_NO_UPDATER
 /* update.auto as the file or the environment gave it, in a packaged
@@ -3423,14 +3446,18 @@ level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
 it is asked; 12, the Performance preset on the Steam Link (display.preset,
 v0.9.3); 13, smooth motion at a frame rate an older file has beside
-display.interpolation false (config_frame_rate_pending, v0.9.3); 14 is kept
-for the retired values of display.glow (#2510); 15, the Chupathingy menus'
-settings pages on the overlay (display.menus_engine, v0.9.3), asked of the
-files with the Chupathingy menus only (config_find_new_defaults). A file
-answered for an earlier generation is asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 15
+display.interpolation false (config_frame_rate_pending, v0.9.3); 14 was
+kept for display.glow's retired values and never used; 15, the Chupathingy
+menus' settings pages on the overlay (display.menus_engine, v0.9.3), asked
+of the files with the Chupathingy menus only (config_find_new_defaults);
+16, the glow without the sun's light shafts, display.glow "shafts" retired
+(config_glow_shafts_pending, v0.9.3). A file answered for an earlier
+generation is asked about the later ones only */
+#define CONFIG_DEFAULTS_GENERATION 16
 /* (generation 13's question: config_frame_rate_pending) */
 #define CONFIG_FRAME_RATE_GENERATION 13
+/* (generation 16's: config_glow_shafts_pending) */
+#define CONFIG_GLOW_SHAFTS_GENERATION 16
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -4844,6 +4871,15 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 		config_frame_rate_pending = max_fps.type == TOML_INT64 && max_fps.u.int64 != 30 &&
 			interpolation.type == TOML_BOOLEAN && !interpolation.u.boolean;
 	}
+#ifdef CONFIG_GLOW_SHAFTS_DRAWN
+	/* (the sun's light shafts, display.glow "shafts", config_glow_shafts_pending) */
+	if (answered_generation < CONFIG_GLOW_SHAFTS_GENERATION && config_setting_kind("display.glow") >= 0)
+	{
+		toml_datum_t glow = toml_seek(table, "display.glow");
+
+		config_glow_shafts_pending = glow.type == TOML_STRING && !SDL_strncasecmp(glow.u.s, "shafts", 7);
+	}
+#endif
 #else
 	(void)text;
 	(void)table;
@@ -5153,6 +5189,36 @@ static char *config_drop_retired_sections(const char *text)
 	return result;
 }
 
+#ifndef HALO_SERVER
+/* network.coop_enemies_mode was "per_player" until the Xbox's own count
+("none") became the default for new files. A file that an older version
+wrote has it commented out at "per_player" (following the default of the
+day), or not at all; it is written as a value, "per_player", so that the player's co-op
+goes on as it was, without a question. A file from this version has it
+commented out at "none" and follows; a file that names a value is left as
+it is. A file that has no such line (it is from before the setting, and
+hosted co-op at "per_player") gets the value too. Said in the log.
+Returns the new text, or NULL if there was nothing to change */
+static char *config_keep_coop_enemies(const char *text, toml_datum_t table)
+{
+	long index = config_setting_index("network.coop_enemies_mode");
+	char *result;
+
+	if (index < 0 || toml_seek(table, "network.coop_enemies_mode").type != TOML_UNKNOWN ||
+		config_commented_value_is(text, &config_settings[index], "\"per_player\"") == 0)
+	{
+		return NULL;
+	}
+	result = config_text_with_line(text, "network.coop_enemies_mode", "coop_enemies_mode = \"per_player\"\n");
+	if (result)
+	{
+		platform_log("settings: network.coop_enemies_mode was an older version's default (\"per_player\"); "
+			"it is written as a value so that your co-op keeps its extra enemies (this version's is \"none\")");
+	}
+	return result;
+}
+#endif
+
 /* display.crosshair_position "centered" (before) put a split screen
 view's crosshair and aim in the view's middle; display.hud_safe_zone does
 that now ("pc", and "auto" in split screen: compute_window_bounds). A file
@@ -5184,6 +5250,61 @@ static char *config_retire_centered_crosshair(const char *text, toml_datum_t tab
 		platform_log("settings: display.crosshair_position = \"centered\" is retired; it is \"retail\" now%s "
 			"(display.hud_safe_zone puts each split screen view's crosshair in its middle)",
 			xbox_safe_zone ? ", and display.hud_safe_zone = \"auto\"" : "");
+	}
+	return result;
+}
+
+/* the retired values (v0.9.3), each written once as the value it was read
+as, and said in the log: display.ray_tracing "gi" as "ao" (no bounce was
+traced: modern_lighting.c); display.glow "shafts" as "on" where the sun's
+light shafts are not drawn (where they are, the player is asked first:
+config_glow_shafts_pending); display.menus "gearbox" or "pc" as "xbox" on a
+build without the Guide (the Guide's tells the player first:
+config_menus_retired_seen). They are still read, as before, from the
+environment and from a file edited later. Returns the new text, or NULL if
+there was nothing to change */
+static char *config_retire_old_values(const char *text, toml_datum_t table)
+{
+	static const struct
+	{
+		const char *name;
+		const char *old_value;
+		const char *value;
+		const char *because;
+	} retired[] =
+	{
+		{ "display.ray_tracing", "gi", "ao", "it drew as \"ao\"" },
+#ifndef CONFIG_GLOW_SHAFTS_DRAWN
+		{ "display.glow", "shafts", "on", "it drew as \"on\" here" },
+#endif
+#ifndef HALO_GUIDE
+		{ "display.menus", "gearbox", "xbox", "the Gearbox menus were retired; the Xbox's were shown" },
+		{ "display.menus", "pc", "xbox", "the Gearbox menus were retired; the Xbox's were shown" },
+#endif
+	};
+	char *result = NULL;
+	size_t index;
+
+	for (index = 0; index < sizeof(retired) / sizeof(retired[0]); index++)
+	{
+		toml_datum_t datum = toml_seek(table, retired[index].name);
+		char line[96];
+		char *changed;
+
+		/* (in any case, as config_check_words reads them) */
+		if (config_setting_kind(retired[index].name) < 0 || datum.type != TOML_STRING ||
+			SDL_strncasecmp(datum.u.s, retired[index].old_value, strlen(retired[index].old_value) + 1))
+		{
+			continue;
+		}
+		snprintf(line, sizeof(line), "%s = \"%s\"\n", strchr(retired[index].name, '.') + 1, retired[index].value);
+		changed = config_text_with_line(result ? result : text, retired[index].name, line);
+		if (!changed)
+			continue;
+		free(result);
+		result = changed;
+		platform_log("settings: %s = \"%s\" is retired; it is \"%s\" now (%s)", retired[index].name, datum.u.s,
+			retired[index].value, retired[index].because);
 	}
 	return result;
 }
@@ -6867,6 +6988,57 @@ static void config_load(void)
 					}
 				}
 			}
+			{
+				/* (the other retired values: ray tracing's "gi", the glow's
+				"shafts", Gearbox's menus. Not in a file with lines skipped,
+				which is not written: each is read as it was, and the log
+				would say it again at every start) */
+				char *retired = skipped ? NULL : config_retire_old_values(text, result.toptab);
+				toml_result_t retired_result;
+
+				if (retired)
+				{
+					retired_result = toml_parse(retired, (int)strlen(retired));
+					if (retired_result.ok)
+					{
+						toml_free(result);
+						free(text);
+						result = retired_result;
+						text = retired;
+						updated = text;
+					}
+					else
+					{
+						toml_free(retired_result);
+						free(retired);
+					}
+				}
+			}
+#ifndef HALO_SERVER
+			{
+				/* (network.coop_enemies_mode's older default, kept as a value) */
+				char *kept = config_keep_coop_enemies(text, result.toptab);
+				toml_result_t kept_result;
+
+				if (kept)
+				{
+					kept_result = toml_parse(kept, (int)strlen(kept));
+					if (kept_result.ok)
+					{
+						toml_free(result);
+						free(text);
+						result = kept_result;
+						text = kept;
+						updated = text;
+					}
+					else
+					{
+						toml_free(kept_result);
+						free(kept);
+					}
+				}
+			}
+#endif
 			config_find_new_defaults(text, result.toptab);
 			for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 			{
@@ -7313,6 +7485,13 @@ int config_new_defaults_pending(char *text, size_t size)
 		snprintf(text + used, size - used, "%sSmooth motion at your frame rate, not the Xbox's 30", count ? "\n" : "");
 		count++;
 	}
+	if (config_glow_shafts_pending)
+	{
+		size_t used = strlen(text);
+
+		snprintf(text + used, size - used, "%sThe glow without the sun's light shafts", count ? "\n" : "");
+		count++;
+	}
 	pthread_mutex_unlock(&config_lock);
 	return count;
 }
@@ -7323,7 +7502,7 @@ void config_new_defaults_answer(int use_new)
 	const char *old_value[NUMBER_OF_CONFIG_SETTINGS];
 	size_t index;
 	char path[1024];
-	int frame_rate;
+	int frame_rate, glow_shafts;
 
 	config_value("game.defaults_answered", _config_integer);
 	pthread_mutex_lock(&config_lock);
@@ -7332,6 +7511,8 @@ void config_new_defaults_answer(int use_new)
 	memset(config_pending, 0, sizeof(config_pending));
 	frame_rate = config_frame_rate_pending;
 	config_frame_rate_pending = 0;
+	glow_shafts = config_glow_shafts_pending;
+	config_glow_shafts_pending = 0;
 	pthread_mutex_unlock(&config_lock);
 	/* (smooth motion: Keep mine keeps the game's own 30 frames, written as
 	FRAME RATE has it; the new settings write nothing) */
@@ -7405,6 +7586,12 @@ void config_new_defaults_answer(int use_new)
 			}
 		}
 	}
+	/* (the sun's light shafts: the new settings write the glow they are
+	drawn as elsewhere, "on"; Keep mine writes nothing) */
+	if (glow_shafts && use_new && config_write("display.glow", "on"))
+		platform_log("settings: display.glow = \"on\" now (\"shafts\" was retired; the glow without the sun's light shafts)");
+	else if (glow_shafts && !use_new)
+		platform_log("settings: display.glow = \"shafts\" is kept");
 	{
 		char generation[16];
 
@@ -8503,31 +8690,46 @@ static int config_setting_set(const char *name)
 	return set;
 }
 
-/* whether launcher.mode decides: set and not empty, and the older two's
-environment variables (the tools' runs) not set without its own */
+/* whether launcher.mode is set (and not empty) */
 static int config_launcher_mode_set(void)
 {
-#ifndef HALO_XBOX_CONSOLE
-	if (!config_getenv("HALO_LAUNCHER_MODE") &&
-		(config_getenv("HALO_LAUNCHER_MODE_CHOICE") || config_getenv("HALO_LAUNCHER_DEFAULT_MODE")))
-	{
-		return 0;
-	}
-#endif
 	return config_setting_set("launcher.mode") && config_string("launcher.mode")[0];
+}
+
+/* whether launcher.mode asks (its word, "ask", in any case) */
+static int config_launcher_mode_word_asks(void)
+{
+	return !SDL_strncasecmp(config_string("launcher.mode"), "ask", 4);
+}
+
+/* (the older two's environment variables, the tools' runs, each decide its
+own part over the file's launcher.mode while HALO_LAUNCHER_MODE isn't set:
+HALO_LAUNCHER_MODE_CHOICE whether it asks, HALO_LAUNCHER_DEFAULT_MODE the
+mode it names) */
+static int config_launcher_older_environment(const char *environment)
+{
+#ifndef HALO_XBOX_CONSOLE
+	return !config_getenv("HALO_LAUNCHER_MODE") && config_getenv(environment);
+#else
+	(void)environment;
+	return 0;
+#endif
 }
 
 int config_launcher_mode_asks(void)
 {
-	if (config_launcher_mode_set())
-		return !SDL_strncasecmp(config_string("launcher.mode"), "ask", 4);
-	/* (an older file's: anything but "default" asks, as before) */
+	if (!config_launcher_older_environment("HALO_LAUNCHER_MODE_CHOICE") && config_launcher_mode_set())
+		return config_launcher_mode_word_asks();
+	/* (an older file's, or its variable's: anything but "default" asks, as
+	before) */
 	return strcmp(config_string("launcher.mode_choice"), "default") != 0;
 }
 
 const char *config_launcher_mode_named(void)
 {
-	if (config_launcher_mode_set() && !config_launcher_mode_asks())
+	if (config_launcher_older_environment("HALO_LAUNCHER_DEFAULT_MODE"))
+		return config_string("launcher.default_mode");
+	if (config_launcher_mode_set() && !config_launcher_mode_word_asks())
 		return config_string("launcher.mode");
 	/* (while it asks, or before launcher.mode: an older file's
 	launcher.default_mode, as it was read) */

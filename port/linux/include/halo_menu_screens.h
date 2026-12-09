@@ -1,10 +1,10 @@
 /*
 HALO_MENU_SCREENS.H
 
-The Chupathingy menus' settings pages drawn on the overlay, as the Delta
-Guide is (port/linux/game/menu_screens.c): Video Setup, Audio Setup,
-Network Setup and Delta Privacy, in place of their pages of widgets while
-display.menus_engine is "overlay". Only with HALO_GUIDE (not on the
+The Chupathingy menus' screens drawn on the overlay, as the Delta Guide is
+(port/linux/game/menu_screens.c): Video Setup, Audio Setup, Network Setup
+and Delta Privacy, and the screens of the other files in its table, in
+place of their widgets while display.menus_engine is "overlay". Only with HALO_GUIDE (not on the
 consoles, which have the Xbox's menus).
 */
 
@@ -24,5 +24,46 @@ void menu_screens_update(boolean menu_open);
 void menu_screens_process(void);
 void menu_screens_pointer(struct halo_ui_pointer const *pointer);
 void menu_screens_render(void);
+/* whether the menus under the screen up are drawn (a question's, over the
+screen it was asked from), or not (a page's, which covers them) */
+boolean menu_screens_over_menus(void);
+
+/* ---------- the screens of the other files
+
+A screen of the Chupathingy menus drawn by code: the widget it stands in for
+(its tag's name), debug.menu_open's name for it, whether the menus are drawn
+under it, and what it does when it opens, when a button is pressed (the
+d-pad's and the stick's repeated while held, the others once), at the
+pointer, and each frame to draw it. menu_screens.c's table lists them; one
+is up at a time, until it calls menu_screens_close. */
+struct menu_screen_class
+{
+	char const *tag_name;
+	char const *debug_name;
+	boolean over_menus;
+	void (*open)(void);
+	void (*press)(short button);
+	void (*pointer)(struct halo_ui_pointer const *pointer);
+	void (*render)(void);
+};
+
+void menu_screens_close(void);
+/* milliseconds since the screen up opened (it takes no A at first: the A
+that opened it) */
+unsigned long menu_screens_open_time(void);
+
+/* ---------- pictures (menu_pictures.c)
+
+A bitmap of the game's, by its tag's name (ui.map's "ui\\shell\\bitmaps\\
+alert_bkd", or the menus' own "pc\\..."), its index-th picture: drawn at x, y
+(the menus' 640 by 480), width by height (0: the bitmap's own size), tinted
+by color (0xFFFFFFFF as it is); FALSE when there is none. The menus' own art
+is drawn from its PNG, at the window's resolution. _part draws the share
+from u0, v0 to u1, v1 (0 to 1); _size gives a picture's size in the menus'
+pixels. */
+boolean menu_picture(char const *name, short index, float x, float y, float width, float height, unsigned int color);
+boolean menu_picture_part(char const *name, short index, float u0, float v0, float u1, float v1, float x, float y,
+	float width, float height, unsigned int color);
+boolean menu_picture_size(char const *name, short index, short *width, short *height);
 
 #endif

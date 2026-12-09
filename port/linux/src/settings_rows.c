@@ -25,6 +25,9 @@ a preset of its own the same way (config_lighting_shown).
 #ifdef HALO_PORT_MODERN_LIGHTING
 #include "modern_lighting.h"
 #endif
+#ifdef HALO_CAPTURE
+#include "capture.h"
+#endif
 
 #include <ctype.h>
 #include <stdio.h>
@@ -932,12 +935,25 @@ const char *settings_row_label(const struct settings_row *row)
 	return row->label;
 }
 
+/* the clips' rows where the system has no encoder for them (Linux without
+a VAAPI H.264 encoder: capture_clips.c) */
+static int clips_unavailable(const char *key)
+{
+#ifdef HALO_CAPTURE
+	return (!strcmp(key, "clips.enabled") || !strcmp(key, "clips.seconds")) && capture_clips_unavailable();
+#else
+	(void)key;
+	return 0;
+#endif
+}
+
 int settings_row_unavailable(const struct settings_row *row)
 {
+	if (clips_unavailable(row->key))
+		return 1;
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_unavailable(row->key);
 #else
-	(void)row;
 	return 0;
 #endif
 }
@@ -1041,15 +1057,13 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "%s", folder && folder[0] ? folder : "DATA FOLDER");
 		return;
 	}
-#ifdef HALO_PORT_MODERN_LIGHTING
-	/* (bgfx draws, a ray tracing row: UNAVAILABLE, settings_row_note says
-	why; the setting keeps its value for OpenGL) */
-	if (halo_ml_setting_unavailable(row->key))
+	/* (bgfx draws, a ray tracing row, or clips without an encoder:
+	UNAVAILABLE, settings_row_note says why; the setting keeps its value) */
+	if (settings_row_unavailable(row))
 	{
 		snprintf(text, (size_t)size, "UNAVAILABLE");
 		return;
 	}
-#endif
 	row_current(row, value, sizeof(value));
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (the values config.toml alone has: shown as the row's own) */
@@ -1087,10 +1101,11 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 
 const char *settings_row_note(const struct settings_row *row)
 {
+	if (clips_unavailable(row->key))
+		return "CLIPS: NOT ON THIS SYSTEM";
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_note(row->key);
 #else
-	(void)row;
 	return NULL;
 #endif
 }
@@ -1118,11 +1133,9 @@ void settings_row_change(const struct settings_row *row, int step)
 		preset_step(row, step);
 		return;
 	}
-#ifdef HALO_PORT_MODERN_LIGHTING
 	/* (UNAVAILABLE: nothing to change, settings_row_note says why) */
-	if (halo_ml_setting_unavailable(row->key))
+	if (settings_row_unavailable(row))
 		return;
-#endif
 	values_of(row, &values);
 	if (!values.count)
 		return;

@@ -2688,9 +2688,10 @@ static void drawline(
 /* port: the carnage report's prompt, kept inside the 4:3 screen. Retail's
 start where the Xbox's buttons fit; the keyboard's keys ("[Space] =pick
 game") and wider buttons ran past the screen's right edge into a wide
-screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT starts
-that much further left (measured by drawing it unseen first); one that
-fits is where retail drew it */
+screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT, or
+past the window's safe area where that is narrower (a 4:3 window's ends at
+592), starts that much further left (measured by drawing it unseen first);
+one that fits is where retail drew it */
 enum
 {
 	POSTGAME_PROMPT_RIGHT = 610
@@ -2813,17 +2814,23 @@ static void postgame_draw_prompt(
 {
 	rectangle2d drawn = *bounds;
 	real_argb_color unseen = *color;
+	/* (the text is cut at the bounds' right, the window's safe area: at
+	4:3 that is short of POSTGAME_PROMPT_RIGHT) */
+	short right = (short)MIN(POSTGAME_PROMPT_RIGHT, bounds->x1);
 
 	/* (the keys that work here: the carnage report takes the buttons as the
 	menus do, Backspace to quit, not the game's controls on them) */
 	draw_string_and_hack_in_icons_for_menus(TRUE);
 	unseen.alpha = 0.0f;
 	draw_string_set_color(&unseen);
+	/* (measured on one line: within the bounds, a prompt past their right
+	wraps there, and its end would be the wrapped line's) */
+	drawn.x1 = SHORT_MAX;
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	drawn = *bounds;
-	if (draw_string_and_hack_in_icons_end_x > POSTGAME_PROMPT_RIGHT)
-		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - POSTGAME_PROMPT_RIGHT));
-	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, POSTGAME_PROMPT_RIGHT));
+	if (draw_string_and_hack_in_icons_end_x > right)
+		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - right));
+	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, right));
 	draw_string_set_color(color);
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	draw_string_and_hack_in_icons_for_menus(FALSE);
