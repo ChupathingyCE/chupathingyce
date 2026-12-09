@@ -315,6 +315,9 @@ struct staged
 	not known yet) */
 	int loaded;
 	int chosen;
+	/* chosen by DEFAULTS (Y), not by a step: a default then goes back to
+	following it (settings_row_accept) */
+	boolean defaulted;
 };
 
 struct target
@@ -546,6 +549,7 @@ static void stage_row(
 	staged->loaded = settings_row_choice_now(row);
 #endif
 	staged->chosen = staged->loaded;
+	staged->defaulted = FALSE;
 }
 
 /* every row of every page of the screen, their values as config.toml has
@@ -627,29 +631,29 @@ static void write_all(
 	void)
 {
 	short index;
+	int order;
 	boolean written = FALSE;
 
+	/* (PRESET, then LIGHTING, then the rest: settings_row_write_order) */
+	for (order = 0; order <= 2; order++)
 	for (index = 0; index < menu_screens.staged_count; index++)
 	{
 		struct staged *staged = &menu_screens.staged[index];
 
-		if (staged->chosen == staged->loaded || staged->chosen < 0)
-			continue;
-		/* (a default chosen: the setting back to following the default, as
-config.toml has it with nothing chosen; but a preset's level picked is
-the player's, PRESET's and LIGHTING's default too) */
-		if (staged->row && !settings_row_preset(staged->row) &&
-			staged->chosen == settings_row_choice_default(staged->row))
+		if (staged->chosen == staged->loaded || staged->chosen < 0 ||
+			(staged->row ? settings_row_write_order(staged->row) : 2) != order)
 		{
-			settings_row_reset(staged->row);
-			platform_log("menus: %s back to its default", settings_row_key(staged->row));
+			continue;
 		}
-		else if (staged->row)
+		if (staged->row)
 		{
 			char value[96];
+			int result = settings_row_accept(staged->row, staged->chosen, staged->defaulted);
 
 			settings_row_choice(staged->row, staged->chosen, value, sizeof(value), NULL, 0);
-			if (settings_row_choose(staged->row, staged->chosen))
+			if (result == 2)
+				platform_log("menus: %s back to its default", settings_row_key(staged->row));
+			else if (result)
 				platform_log("menus: %s = %s", settings_row_key(staged->row), value);
 			else
 				platform_log("menus: could not set %s", settings_row_key(staged->row));
@@ -691,7 +695,10 @@ static void defaults(
 					int value = settings_row_choice_default(staged->row);
 
 					if (value >= 0)
+					{
 						staged->chosen = value;
+						staged->defaulted = TRUE;
+					}
 				}
 			}
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
@@ -791,6 +798,7 @@ static void step(
 	if (staged->chosen < 0)
 		staged->chosen = direction > 0 ? -1 : 0;
 	staged->chosen = ((staged->chosen + direction) % count + count) % count;
+	staged->defaulted = FALSE;
 	ui_play_audio_feedback_sound(SOUND_CURSOR);
 }
 
