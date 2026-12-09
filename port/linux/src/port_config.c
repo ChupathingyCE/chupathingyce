@@ -3398,11 +3398,12 @@ level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
 it is asked; 12, the Performance preset on the Steam Link (display.preset,
 v0.9.3); 13, smooth motion at a frame rate an older file has beside
-display.interpolation false (config_frame_rate_pending, v0.9.3); 14, the
-Chupathingy menus' settings pages on the overlay (display.menus_engine,
-v0.9.3). A file answered for an earlier generation is asked about the later
-ones only */
-#define CONFIG_DEFAULTS_GENERATION 14
+display.interpolation false (config_frame_rate_pending, v0.9.3); 14 is kept
+for the retired values of display.glow (#2510); 15, the Chupathingy menus'
+settings pages on the overlay (display.menus_engine, v0.9.3), asked of the
+files with the Chupathingy menus only (config_find_new_defaults). A file
+answered for an earlier generation is asked about the later ones only */
+#define CONFIG_DEFAULTS_GENERATION 15
 /* (generation 13's question: config_frame_rate_pending) */
 #define CONFIG_FRAME_RATE_GENERATION 13
 #define CONFIG_VERSION_LINE "config_version = 2\n"
@@ -4206,7 +4207,7 @@ static const struct
 	/* the pages of widgets, the default until 0.9.3 drew Video, Audio and
 	Network Setup and Delta Privacy on the overlay (a file that names
 	"widgets" keeps them) */
-	{ "display.menus_engine", "\"widgets\"", 0, "The new Video, Audio and Network pages", 14 },
+	{ "display.menus_engine", "\"widgets\"", 0, "The new Video, Audio and Network pages", 15 },
 #endif
 };
 
@@ -4773,6 +4774,23 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 		if (config_pending[index])
 			config_pending_old[index] = config_old_defaults[old].default_value;
 	}
+#ifdef HALO_GUIDE
+	/* (the pages display.menus_engine draws are the Chupathingy menus' only:
+	a file that names the Xbox menus never sees them, so it isn't asked; one
+	at the Xbox's old default, asked to move to the Chupathingy menus, is) */
+	{
+		long engine = config_setting_index("display.menus_engine");
+		long menus = config_setting_index("display.menus");
+		toml_datum_t named = toml_seek(table, "display.menus");
+
+		if (engine >= 0 && config_pending[engine] && menus >= 0 && !config_pending[menus] &&
+			named.type == TOML_STRING && strcmp(named.u.s, "chupathingy"))
+		{
+			config_pending[engine] = 0;
+			config_pending_old[engine] = NULL;
+		}
+	}
+#endif
 	/* (smooth motion: a frame rate beside display.interpolation false, both
 	in the file, config_frame_rate_pending) */
 	if (answered_generation < CONFIG_FRAME_RATE_GENERATION && config_setting_kind("display.max_fps") >= 0)
