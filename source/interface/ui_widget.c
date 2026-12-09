@@ -4764,18 +4764,6 @@ static void event_handler_dispatch(
 	boolean close_current = FALSE;
 	boolean close_all = FALSE;
 
-#ifdef HALO_GUIDE
-	/* port: a handler of the Chupathingy menus that opens a screen drawn on
-	the overlay (Video, Audio or Network Setup from SETTINGS' rows, QUIT
-	from the main menu's row or its B): that screen instead, when
-	display.menus_engine says so (menu_screens.c) */
-	if (handler->widget_tag.index != NONE && pc_menu_tag(widget->definition_tag_index) &&
-		menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
-	{
-		ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
-		return;
-	}
-#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_ONLINE_GAMES)
 	/* ONLINE GAMES (System Link's item copied): the game list's screen, not
 	System Link's */
@@ -5008,6 +4996,21 @@ static void event_handler_dispatch(
 				return;
 			}
 		}
+#ifdef HALO_GUIDE
+		/* port: a handler of the Chupathingy menus that opens a screen drawn
+		on the overlay (Video, Audio or Network Setup from SETTINGS' rows,
+		QUIT from the main menu's row or its B), after its function ran:
+		that screen instead, when display.menus_engine says so
+		(menu_screens.c) */
+		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
+			!widget_deleted && handler->widget_tag.index != NONE && pc_menu_tag(widget->definition_tag_index) &&
+			menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
+		{
+			ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
+			*calling_widget_deleted = widget_deleted;
+			return;
+		}
+#endif
 		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
 			!widget_deleted &&
 			handler->widget_tag.index != NONE)
