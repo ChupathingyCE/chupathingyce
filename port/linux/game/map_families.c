@@ -758,6 +758,43 @@ static boolean version_matches(
 		map_archive_version_matches((unsigned int)version, checksum, hash_version);
 }
 
+/* a Custom Edition map's file in a mode's folder (struct map_kind_mode's
+map_path_first, looked at before Custom Edition's own places, or with last
+its map_path_last, after them: SPV3's maps_spv3, an OpenSauce mod's
+maps_<pack>, maps_os), of a host's version when version isn't 0 */
+static boolean mode_file(
+	short family,
+	char const *file,
+	boolean last,
+	unsigned long version,
+	char *path,
+	long size)
+{
+#ifdef HALO_MAP_LIST
+	struct map_kind_mode const *mode;
+	long index;
+
+	for (index = 0; family == _map_family_custom_edition && (mode = map_kind_mode_get(index)) != NULL; index++)
+	{
+		boolean (*map_path)(char const *, char *, long) = last ? mode->map_path_last : mode->map_path_first;
+
+		if (map_path && map_path(file, path, size) && place_cache_file(path, size, family_cache_version(family)) &&
+			version_matches(path, version))
+		{
+			return TRUE;
+		}
+	}
+#else
+	(void)family;
+	(void)file;
+	(void)last;
+	(void)version;
+	(void)path;
+	(void)size;
+#endif
+	return FALSE;
+}
+
 /* the first file of a map's name in the family's places (or, for a Custom
 Edition map's hashed name, its base's whose hash is the name's) */
 static boolean place_file(
@@ -768,20 +805,10 @@ static boolean place_file(
 {
 	long count, index;
 	struct map_family_place const *places = family_places(family, &count);
-#ifdef HALO_MAP_LIST
-	struct map_kind_mode const *mode;
-
 	/* (a mode's maps first: in SPV3 mode, maps_spv3\<file>.yelo, spv3_mode.c;
 	with an OpenSauce mod's menus, maps_<pack>\<file>.yelo, opensauce_maps.c) */
-	for (index = 0; family == _map_family_custom_edition && (mode = map_kind_mode_get(index)) != NULL; index++)
-	{
-		if (mode->map_path_first && mode->map_path_first(file, path, size) &&
-			place_cache_file(path, size, family_cache_version(family)))
-		{
-			return TRUE;
-		}
-	}
-#endif
+	if (mode_file(family, file, FALSE, 0, path, size))
+		return TRUE;
 	for (index = 0; index < count; index++)
 	{
 		char folder[256];
@@ -791,19 +818,9 @@ static boolean place_file(
 		if (place_cache_file(path, size, family_cache_version(family)))
 			return TRUE;
 	}
-#ifdef HALO_MAP_LIST
 	/* (then a mode's after Custom Edition's own places, so none of theirs
 	changes: any OpenSauce map's, maps_os\<file>.yelo, opensauce_maps.c) */
-	for (index = 0; family == _map_family_custom_edition && (mode = map_kind_mode_get(index)) != NULL; index++)
-	{
-		if (mode->map_path_last && mode->map_path_last(file, path, size) &&
-			place_cache_file(path, size, family_cache_version(family)))
-		{
-			return TRUE;
-		}
-	}
-#endif
-	return FALSE;
+	return mode_file(family, file, TRUE, 0, path, size);
 }
 
 boolean map_family_find_mcc(
@@ -910,6 +927,11 @@ static boolean find_version(
 	long count, index;
 	struct map_family_place const *places = family_places(family, &count);
 
+	/* (a mode's file first and last, as place_file looks: an SPV3 mission
+	hosted for co-op is its maps_spv3 file on the host, and its own client
+	and a joining player's look for the same) */
+	if (mode_file(family, file, FALSE, version, path, size))
+		return TRUE;
 	for (index = 0; index < count; index++)
 	{
 		char folder[256];
@@ -919,6 +941,8 @@ static boolean find_version(
 		if (place_cache_file(path, size, family_cache_version(family)) && version_matches(path, version))
 			return TRUE;
 	}
+	if (mode_file(family, file, TRUE, version, path, size))
+		return TRUE;
 	if (family == _map_family_custom_edition)
 	{
 		/* (another version of the map beside the one of its name, named
