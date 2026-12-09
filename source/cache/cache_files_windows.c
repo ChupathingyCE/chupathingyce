@@ -1447,6 +1447,27 @@ short cache_file_read(
 	request->blocking = blocking;
 	request->running = FALSE;
 	cache_file_windows_thread_wake();
+	/* (the original Xbox's own kernel has no fixed step) */
+#if !defined(HALO_CONSOLE_NO_DRAW_HASH) && !defined(HALO_XBOX_CONSOLE)
+	/* port: debug.fixed_step (the draw hash's repeatable runs,
+	tools/draw_hash.py and tools/safety_net.py): every read is done before
+	it returns, as from a disc that takes no time. A texture the game asks
+	for without waiting is otherwise drawn from the frame its read happened
+	to finish by, which depends on how busy the machine is: two runs of one
+	build drew a few early ticks differently (a10's first ticks left out
+	the draws of a texture still loading) */
+	{
+		extern int platform_fixed_step(void);
+
+		if (platform_fixed_step())
+		{
+			request->blocking = TRUE;
+			while (!*(volatile boolean *)completion_flag_reference)
+				SwitchToThread();
+			CACHE_FILE_READ_SEEN();
+		}
+	}
+#endif
 
 	return request_index;
 }

@@ -2656,8 +2656,9 @@ static const struct config_setting config_settings[] =
 		"to the renderer draws the same frames: tools/draw_hash.py." },
 	{ "debug.fixed_step", _config_boolean, "false", "HALO_FIXED_STEP", _environment_value, _platform_all,
 		"A repeatable run for debug.draw_hash: every frame is a thirtieth of a\n"
-		"second of game time, one tick, however long it took to draw. With\n"
-		"smooth motion on (display.max_fps other than 30)." },
+		"second of game time, one tick, however long it took to draw; the\n"
+		"map's reads and the high-res text's glyphs are done before the game\n"
+		"goes on. With smooth motion on (display.max_fps other than 30)." },
 	{ "debug.draw_hash_trace", _config_integer, "-1", "HALO_DRAW_HASH_TRACE", _environment_value, _platform_all,
 		"With debug.draw_hash, log every draw of the first frame drawn at this\n"
 		"tick of a map, with its parts' hashes. -1 for none." },
