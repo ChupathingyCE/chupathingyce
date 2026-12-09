@@ -377,10 +377,11 @@ would put them, so it has values of its own, set below its own drawing:
 - `performance`: `effects = "minimal"` (no shine, reflections or decals;
   outside a network game also no grass, rain and snow), shadows from 120
   pixels, objects under 8 pixels left out (debris only in a network game),
-  a late frame shown at once (`present_mode = "adaptive"`), and outside a
-  network game 2 lights, 1 with shine, and 512 particles with every other
-  loose one drawn. A network game keeps 8 lights, 2 with shine, and 1024
-  particles.
+  and outside a network game 2 lights, 1 with shine, and 512 particles with
+  every other loose one drawn. A network game keeps 8 lights, 2 with shine,
+  and 1024 particles. Frames still wait for the TV (`present_mode` stays
+  `"vblank"`): with `"adaptive"` the Xbox held frames in Present for
+  seconds in online games.
 - In big games (more than about 24 players) the original Xbox is held back
   by the game tick, not the drawing. Performance takes the drawing's share of
   the frame down, so it helps there too, but it can't make the tick itself
@@ -410,7 +411,7 @@ The table is made from the code by `tools/tuning_table.py`
 | `display.per_pixel_lighting` | `false` | no | | | Drawing: lighting work for each pixel instead of each vertex. |
 | `display.light_effects` | `off` | no | | | Drawing: the projectile, muzzle and emitter lights, and their wall tests. |
 | `display.resolution_scaling` | `original` | no | | | Drawing: "original" fills 640x480 instead of the window. |
-| `tuning.present_mode` | nothing | yes | `vblank`; `vblank` or `adaptive` | `adaptive` | Waiting, not work: "adaptive" shows a late frame at once, with a tear, instead of a refresh later. |
+| `tuning.present_mode` | nothing | yes | `vblank`; `vblank` or `adaptive` | nothing | Waiting, not work: "adaptive" shows a late frame at once, with a tear, instead of a refresh later. |
 | `tuning.particle_thinning` | nothing | yes | `1`; 1 to 4 | `2` | Drawing: fewer sprites of loose particles; each is still moved and counted as before. In a network game only past the Xbox's 1024. |
 | `tuning.effects` | nothing | yes | `full`; `full` or `reduced` or `minimal` | `minimal` | Drawing: "reduced" skips the shine, reflection and grass passes; "minimal" also decals and weather. Lens flares and contrails are always drawn; a network game keeps the grass and weather too. |
 | `tuning.shadow_pixels` | nothing | yes | `30`; 30 to 400 | `120` | Drawing: each object's shadow redraws the level under it; an object too small for one is not lit for it either. |

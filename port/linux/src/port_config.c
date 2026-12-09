@@ -5644,7 +5644,9 @@ static const struct
 	(fewer particles, every other loose one drawn, the decals and, outside
 	network games, the grass and weather left out). A network game holds
 	the knobs that could hide a player or show one (particles.c,
-	object_lights.c, render.c's render_tuning) */
+	object_lights.c, render.c's render_tuning). It leaves the present mode
+	at the Xbox's own vblank: with "adaptive" the Xbox held a frame in
+	Present for seconds in online games (warthog-xbox #187) */
 	const char *xbox_performance;
 } config_tuning_knobs[] =
 {
@@ -5658,7 +5660,7 @@ static const struct
 	{ "display.per_pixel_lighting", "per_pixel", 0, 0, 0, "false", NULL },
 	{ "display.light_effects", "light_effects", 0, 0, 0, "off", NULL },
 	{ "display.resolution_scaling", "scaling", 0, 0, 0, "original", NULL },
-	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, "adaptive" },
+	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, NULL },
 	{ "tuning.particle_thinning", "thinning", 0, 1, 4, NULL, "2" },
 	{ "tuning.effects", "effects", _tuning_words, 0, 0, NULL, "minimal" },
 	{ "tuning.shadow_pixels", "shadow_pixels", 0, 30, 400, NULL, "120" },

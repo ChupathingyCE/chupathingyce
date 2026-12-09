@@ -3072,7 +3072,7 @@ def test_xbox_tuning(program, directory):
 	wanted = {
 		'"performance"': {"display.dynamic_light_limit": "2", "display.specular_light_limit": "1",
 			"display.particle_limit": "512", "tuning.particle_thinning": "2", "tuning.effects": "minimal",
-			"tuning.shadow_pixels": "120", "tuning.object_cull_pixels": "8", "tuning.present_mode": "adaptive"},
+			"tuning.shadow_pixels": "120", "tuning.object_cull_pixels": "8", "tuning.present_mode": "vblank"},
 		'"xbox"': {"display.dynamic_light_limit": "8", "display.specular_light_limit": "2",
 			"display.particle_limit": "1024", "tuning.particle_thinning": "1", "tuning.effects": "full",
 			"tuning.shadow_pixels": "30", "tuning.object_cull_pixels": "0", "tuning.present_mode": "vblank"},
