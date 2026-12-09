@@ -569,14 +569,18 @@ static int start(void *(*procedure)(void *))
 
 /* ---------- public code */
 
+/* (MAP DOWNLOADS, network.map_downloads, as a missing map's: an older
+file's network.playlist_downloads while it isn't set, port_config.c's
+config_playlist_downloads) */
 int playlist_download_setting(void)
 {
-	return map_archive_setting(config_string("network.playlist_downloads"));
+	return map_archive_setting(config_playlist_downloads());
 }
 
+/* (Don't ask again: MAP DOWNLOADS, the one setting for both) */
 void playlist_download_set_setting(int setting)
 {
-	config_write("network.playlist_downloads", map_archive_setting_word(setting));
+	config_write("network.map_downloads", map_archive_setting_word(setting));
 }
 
 int playlist_download_possible(void)

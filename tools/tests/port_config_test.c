@@ -43,6 +43,8 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	port_config_test hdr [level]             chooses the HDR row's level
 	                                         (with a word), then prints
 	                                         "hdr_shown=<level>"
+	port_config_test playlist                prints "playlist_downloads=<word>"
+	                                         (config_playlist_downloads)
 */
 
 #include "platform.h"
@@ -308,6 +310,11 @@ int main(int argc, char **argv)
 			printf("choose failed\n");
 		shown = config_hdr_shown();
 		printf("hdr_shown=%s\n", shown ? shown : "(none)");
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "playlist"))
+	{
+		printf("playlist_downloads=%s\n", config_playlist_downloads());
 		return 0;
 	}
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))

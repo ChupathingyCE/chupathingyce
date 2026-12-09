@@ -350,7 +350,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_network, "PROTOCOL", "network.protocol", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network, "MAP DOWNLOADS", "network.map_downloads", _kind_words, NULL, NULL, 0, 0 },
 	/* (the setup screen's help line for it is the disclaimer: launcher.c) */
-	{ _in_network, "MAPS FROM HOSTS", "network.map_downloads_from_host", _kind_words, NULL, NULL, 0, 0 },
+	{ _in_network, "FROM OTHER PLAYERS", "network.map_downloads_from_host", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network, "LIST MY GAMES", "network.list_hosted_games", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "DIRECT IP HOST", "network.direct_ip_host", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "HOSTED GAME STATS", "network.report_hosted_games", _kind_toggle, NULL, NULL, 0, 0 },
@@ -1352,7 +1352,7 @@ static const struct
 	{ "network.allow_upnp",
 	  "Ask the router to forward the game's port." },
 	{ "network.map_downloads",
-	  "Download missing Custom Edition maps." },
+	  "Download missing maps, for games and playlists." },
 	{ "network.map_downloads_from_host",
 	  "From the host, not us, and we haven't checked them." },
 	{ "network.join_from_clipboard",

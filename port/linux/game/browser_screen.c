@@ -1509,7 +1509,7 @@ static void password_open(struct browser_game const *game);
 static void fetch_games(void);
 
 /* a game's playlist's map set checked, if it has one this run has not
-answered and network.playlist_downloads is not "never": TRUE while it is
+answered and MAP DOWNLOADS is not "never": TRUE while it is
 (the join waits) */
 static boolean playlist_offer_begin(
 	struct browser_game const *game)
@@ -1623,7 +1623,7 @@ static void playlist_offer_follow(
 
 /* the offer's buttons: while checking, B skips it; while asking, A
 downloads, B joins without, Y ticks "Don't ask again" (kept with the
-answer: network.playlist_downloads); while downloading, B cancels; once
+answer: network.map_downloads); while downloading, B cancels; once
 done with some not installed, A joins and B goes back */
 static void playlist_offer_button(
 	short button)

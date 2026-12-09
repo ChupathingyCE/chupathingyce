@@ -2117,6 +2117,83 @@ def test_rows_opensauce(program, directory, kind):
 		check("opensauce_effects=1" in output, f"rows/opensauce/{name}: {output}")
 
 
+def playlist_of(case, environment=None):
+	_, output = case.run("playlist", environment_extra=environment)
+	return re.search(r"^playlist_downloads=(.*)$", output, re.M).group(1)
+
+
+def test_playlist_downloads(program, directory, defaults, kind):
+	"""A playlist's missing maps follow network.map_downloads (MAP DOWNLOADS)
+	once it is set. While it isn't, an older file's
+	network.playlist_downloads decides, as before, and nothing is written for
+	either; HALO_NET_PLAYLIST_DOWNLOADS decides over both.
+	network.playlist_downloads is left out of a new file and never added to
+	an older one."""
+	case = Case(program, directory / "playlist")
+	text = fresh_file(case, kind)
+	check(not re.search(r"^#? ?playlist_downloads = ", text, re.M), f"playlist/{kind}: in a new file")
+	if "\n# map_downloads = " not in text:
+		return
+	check(playlist_of(case) == "ask", "playlist: a new file's")
+	words = (None, '"ask"', '"always"', '"never"')
+	number = 0
+	for downloads, playlist in itertools.product(words, words):
+		values = {name: value for name, value in zip(("network.map_downloads", "network.playlist_downloads"),
+			(downloads, playlist)) if value}
+		label = f"playlist/{values}"
+		case = Case(program, directory / f"playlist_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		want = (downloads or playlist or '"ask"').strip('"')
+		for _ in range(3):
+			check(playlist_of(case) == want, f"{label}: {playlist_of(case)} not {want}")
+			check(case.text() == before, f"{label}: written")
+		# (the environment: HALO_NET_PLAYLIST_DOWNLOADS over both,
+		# HALO_NET_MAP_DOWNLOADS over the file's)
+		for word in ("always", "never"):
+			check(playlist_of(case, {"HALO_NET_PLAYLIST_DOWNLOADS": word}) == word, f"{label}: HALO_NET_PLAYLIST_DOWNLOADS")
+			check(playlist_of(case, {"HALO_NET_PLAYLIST_DOWNLOADS": word, "HALO_NET_MAP_DOWNLOADS": "ask"}) == word,
+				f"{label}: both variables")
+			check(playlist_of(case, {"HALO_NET_MAP_DOWNLOADS": word}) == word, f"{label}: HALO_NET_MAP_DOWNLOADS")
+		check(case.text() == before, f"{label}: written by the environment")
+		# (changed after the first start: the older one edited goes on counting
+		# while network.map_downloads isn't set; MAP DOWNLOADS written, as its
+		# row and Don't ask again do, decides; reset goes back to the older one)
+		case.path.write_text(with_lines(case.text(), {"network.playlist_downloads": '"never"'}))
+		check(playlist_of(case) == ((downloads or '"never"').strip('"')), f"{label}: edited")
+		for word in ("always", "ask"):
+			case.run("write", "network.map_downloads", word)
+			check(playlist_of(case) == word, f"{label}: written {word}")
+		check(not re.search(r'^playlist_downloads = (?!"never")', case.text(), re.M), f"{label}: playlist_downloads written")
+		case.run("reset", "network.map_downloads")
+		check(playlist_of(case) == "never", f"{label}: reset")
+
+
+def test_rows_downloads(program, directory, kind):
+	"""MAP DOWNLOADS (ASK, ALWAYS, NEVER) is the one row for missing maps and
+	playlists' maps, and a pick writes network.map_downloads alone; FROM
+	OTHER PLAYERS (network.map_downloads_from_host) stays its own row, off by
+	default; network.playlist_downloads has none."""
+	case = Case(program, directory / "rows_downloads")
+	text = fresh_file(case, kind)
+	_, output = case.run("rows", "value", "network.map_downloads", "network.map_downloads_from_host",
+		"network.playlist_downloads")
+	rows = row_values(output)
+	check(rows["network.playlist_downloads"] is None, f"rows/downloads: playlist row {rows}")
+	if "\n# map_downloads = " not in text:
+		return
+	check(rows["network.map_downloads"] == ("ASK", 0, 0, 3), f"rows/downloads: {rows}")
+	if rows["network.map_downloads_from_host"]:
+		check(rows["network.map_downloads_from_host"] == ("OFF", 0, 0, 3), f"rows/downloads: from host {rows}")
+	case.path.write_text(with_lines(text, {"network.playlist_downloads": '"never"'}))
+	_, output = case.run("rows", "change", "network.map_downloads", "1")
+	check(row_values(output)["network.map_downloads"][:2] == ("ALWAYS", 1) and '\nmap_downloads = "always"' in case.text()
+		and '\nplaylist_downloads = "never"' in case.text() and playlist_of(case) == "always", f"rows/downloads: {output}")
+	_, output = case.run("rows", "page", "network.map_downloads:0:1", "value", "network.map_downloads")
+	check("network.map_downloads.accept=2" in output and playlist_of(case) == "never", f"rows/downloads: defaults {output}")
+
+
 WINDOW_OLD = ("display.fullscreen", "display.window_scale")
 
 
@@ -2783,7 +2860,7 @@ def main():
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
-				test_rows_window):
+				test_rows_window, test_rows_downloads):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
@@ -2809,7 +2886,7 @@ def main():
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
-				test_hdr_row, test_opensauce_effects, test_window_keys):
+				test_hdr_row, test_opensauce_effects, test_window_keys, test_playlist_downloads):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

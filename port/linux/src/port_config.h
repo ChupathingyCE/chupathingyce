@@ -146,6 +146,13 @@ environment has display.opensauce_post_processing or
 display.opensauce_shaders false (both still read, nothing written) */
 int config_opensauce_effects(void);
 
+/* ---------- MAP DOWNLOADS: whether a playlist's missing maps are
+downloaded ("ask", "always" or "never"): network.map_downloads's, as a
+missing map's are, once it is set. While it isn't, an older file's
+network.playlist_downloads (read, never written), as before; and
+HALO_NET_PLAYLIST_DOWNLOADS, over both */
+const char *config_playlist_downloads(void);
+
 /* ---------- the HDR row: display.hdr and display.hdr_output read as one
 ("off", "tone_mapped", "hdr_display"); both stay in config.toml */
 
