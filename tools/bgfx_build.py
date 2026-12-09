@@ -211,7 +211,9 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
         # which keeps its debug information, stays near its size)
         *target.target_flags, "-O2", "-gline-tables-only", "-std=c++20", "-fno-exceptions", "-fno-rtti", "-w",
         *platform_flags,
-        "-DBX_CONFIG_DEBUG=0", f"-I{bx / 'include'}", *([f"-I{bx / 'include/compat' / compat}"] if compat else []), f"-I{bx / '3rdparty'}",
+        # (and without bx's child processes, which bgfx never starts: their
+        # code needs Android API 34 and signal.h's FreeBSD declarations)
+        "-DBX_CONFIG_DEBUG=0", "-DBX_CONFIG_CRT_PROCESS=0", f"-I{bx / 'include'}", *([f"-I{bx / 'include/compat' / compat}"] if compat else []), f"-I{bx / '3rdparty'}",
         f"-I{bimg / 'include'}", f"-I{bimg / '3rdparty/astc-encoder/include'}",
         f"-I{bimg / '3rdparty/astc-encoder/source'}",
         f"-I{bgfx / 'include'}", f"-I{bgfx / '3rdparty'}", f"-I{bgfx / '3rdparty/khronos'}",
