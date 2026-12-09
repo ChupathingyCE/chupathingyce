@@ -748,13 +748,24 @@ int social_presence_fields(char *fields, int size, const char *invite);
 GET /v1/match lists the playlists (no answer, or 404: no FIND GAME);
 POST /v1/match searches, cancels, says joined or failed, and is polled every
 SOCIAL_MATCH_POLL while searching or found. Only counts of players are
-shown, never a stranger's name. */
+shown, never a stranger's name.
+
+Map sets: every POST says the sets of maps this copy has ("has": "xbox",
+and "ce" with Custom Edition's stock maps), sets and never map names. The
+site plays an entry of a playlist only when every player of the match has
+its set; a playlist whose every entry needs a set lists them ("needs"), and
+the pick greys it when this copy has none of them. */
 
 enum
 {
 	SOCIAL_MATCH_PLAYLISTS = 8,
 	SOCIAL_MATCH_ID_SIZE = 40,
 	SOCIAL_MATCH_NAME_SIZE = 48,
+	/* a playlist's sets ("needs"), each a name of 1 to 16 letters, digits
+	and _; this copy's sets as text ("xbox,ce") */
+	SOCIAL_MATCH_SETS = 4,
+	SOCIAL_MATCH_SET_SIZE = 17,
+	SOCIAL_MATCH_HAS_SIZE = 64,
 	/* the CMTK ticket's bytes, and its 256 hexadecimal digits */
 	SOCIAL_MATCH_TICKET_BYTES = 128,
 	SOCIAL_MATCH_TICKET_SIZE = 2 * 128 + 1,
@@ -789,6 +800,9 @@ struct social_match_playlist
 	int largest_party;
 	/* players searching it now */
 	int searching;
+	/* the map sets one of which a player needs to play it (none: anyone) */
+	int need_count;
+	char needs[SOCIAL_MATCH_SETS][SOCIAL_MATCH_SET_SIZE];
 };
 
 struct social_match
@@ -819,12 +833,16 @@ struct social_match
 
 /* the playlist of that ID in match, or NULL */
 const struct social_match_playlist *social_match_playlist(const struct social_match *match, const char *id);
+/* whether a copy with the map sets has ("xbox,ce") can play the playlist:
+it needs no set, or has one of those it needs */
+int social_match_playable(const struct social_match_playlist *playlist, const char *has);
 /* the members of POST /v1/match besides the key: action ("" a poll,
 "search" with value a playlist ID, "cancel", "joined" and "failed" with
-value the match ID), the local players (1 to 4), and the name and platform
-as the party's; -1 when something is not what the site could take */
+value the match ID), the local players (1 to 4), the name and platform as
+the party's, and the map sets this copy has ("xbox,ce"; a name that is not
+one left out); -1 when something is not what the site could take */
 int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
-	const char *platform);
+	const char *platform, const char *has);
 /* a ticket's hexadecimal digits as its SOCIAL_MATCH_TICKET_BYTES bytes: 1,
 else 0 */
 int social_match_ticket_bytes(const char *hex, unsigned char *bytes);

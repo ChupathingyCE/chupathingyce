@@ -597,6 +597,8 @@ void browser_match_list(void);
 ID), with the local players and a copy with no profile's game name; one at a
 time (0 if one is waiting to go). Its result as browser_social_result's */
 int browser_match_act(const char *action, const char *value, int players, const char *name);
+/* the map sets this copy has ("xbox,ce"), sent with every POST from now */
+void browser_match_set_has(const char *has);
 void browser_match_result(struct browser_social_result *result);
 
 /* Delta Profile in the game (port/linux/game/profile_screen.c;
