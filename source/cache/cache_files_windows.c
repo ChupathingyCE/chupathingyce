@@ -483,7 +483,7 @@ map, for its indexed tags' pixels and samples (port/linux/game/ce_resources.c) *
 static HANDLE ce_request_files[MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS];
 /* (a decoded sound's read, told when it finishes: ce_resources.c) */
 static long ce_request_sound_reads[MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS];
-HANDLE ce_resources_file_for_tag(long tag_index);
+HANDLE ce_resources_file_for_tag(long tag_index, long offset);
 boolean ce_resources_sound_read(long tag_index, long *offset, long size, long *read);
 void ce_resources_sound_read_finished(long read);
 boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long tag_data_offset,
@@ -1432,7 +1432,7 @@ short cache_file_read(
 	*completion_flag_reference = FALSE;
 #ifdef HALO_CUSTOM_EDITION
 	ce_request_files[request_index] = cache_file_globals.open_map_file_index == CE_MAP_FILE_INDEX
-		? ce_resources_file_for_tag(tag_index) : NULL;
+		? ce_resources_file_for_tag(tag_index, offset) : NULL;
 #endif
 	memset(
 		&request->overlapped,
