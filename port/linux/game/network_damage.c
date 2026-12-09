@@ -170,6 +170,10 @@ enum
 	/* ... the ticks more than its flight to the target looked back over
 	(the projectile's first tick, the share of its range rounded) */
 	SHOT_FLIGHT_SLACK_TICKS = 2,
+	/* ... and the longest flight looked back over for one that neither
+	falls nor homes in (a slow one fired from where the shooter was more
+	than a second before it hit is checked from the later ticks only) */
+	SHOT_STRAIGHT_FLIGHT_MAXIMUM_TICKS = TICKS_PER_SECOND,
 	MAXIMUM_SHOT_STARTS = (SHOT_SAMPLES_REWOUND + SHOT_SAMPLES_IN_FLIGHT) * MAXIMUM_SIGHT_POINTS,
 	/* ... and the collision tests a report's line takes at most (one
 	refused takes them all: a few hundred) */
@@ -2266,7 +2270,12 @@ static short distributed_shot_starts(
 			real dz = target_center->z - starts[0].z;
 			real share = (real)sqrt(dx * dx + dy * dy + dz * dz) / fired_reach->distance;
 
-			flight_ticks = flight_ticks * MIN(share, 1.0f) + (real)SHOT_FLIGHT_SLACK_TICKS;
+			flight_ticks = flight_ticks * MIN(share, 1.0f);
+			/* (a straight one: its range's ticks are a lob's, twice its
+			flight; and a second at most) */
+			if (!(fired_reach->fall > 0.0f) && !(fired_reach->turn_radius > 0.0f))
+				flight_ticks = MIN(0.5f * flight_ticks, (real)SHOT_STRAIGHT_FLIGHT_MAXIMUM_TICKS);
+			flight_ticks += (real)SHOT_FLIGHT_SLACK_TICKS;
 		}
 	}
 	line_of_sight_rewind_window(host_time, now, round_trip, jitter, flight_ticks, oldest, window);
