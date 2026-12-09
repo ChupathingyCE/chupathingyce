@@ -1205,7 +1205,11 @@ static boolean host_objects_fit(
 		return TRUE;
 	if (absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
 		return FALSE;
-	capacity = (short)MIN((absolute_index / OBJECT_TABLE_STEP + 1) * OBJECT_TABLE_STEP, MAXIMUM_OBJECTS_PER_MAP);
+	/* (to every object the level has made so far at once, not a step at a
+	time as the first tick meets them: one allocation, not eight) */
+	capacity = (short)MAX(absolute_index + 1, object_header_data ? object_header_data->count : 0);
+	capacity = (short)MIN((capacity + OBJECT_TABLE_STEP - 1) / OBJECT_TABLE_STEP * OBJECT_TABLE_STEP,
+		MAXIMUM_OBJECTS_PER_MAP);
 	devices = host_object_table_grow(host_sent_devices, host_tables.object_capacity, capacity, sizeof(*host_sent_devices));
 	transforms = devices ? host_object_table_grow(host_sent_transforms, host_tables.object_capacity, capacity,
 		sizeof(*host_sent_transforms)) : NULL;
