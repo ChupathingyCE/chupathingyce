@@ -165,6 +165,13 @@ int config_preset_choose(char const *preset);
 /* (display.lighting's: port_config.h) */
 char const *config_lighting_shown(void);
 int config_lighting_choose(char const *level);
+/* (FRAME RATE's and V-SYNC's: port_config.h) */
+int config_interpolation(void);
+char const *config_vsync_shown(void);
+int config_vsync_choose(char const *level);
+int config_setting_kind(char const *name);
+int config_reset(char const *name);
+int config_frame_rate_choose(char const *value);
 void platform_display_apply(void);
 void platform_binding_capture_begin(void);
 int platform_binding_capture_poll(int *input);
@@ -433,17 +440,19 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 				scale = 1;
 			snprintf(text, size, "%ldx%ld", 640 * scale, 480 * scale);
 		}
-		/* (Video Setup's Frame Rate: 30 while display.interpolation is off,
-		the game's own frames, whatever display.max_fps says) */
+		/* (Video Setup's V-SYNC: ADAPTIVE with tuning.present_mode
+		"adaptive", port_config.c's config_vsync_shown) */
+		if (!strcmp(name, "display.vsync") && !default_value && config_vsync_shown() &&
+			!strcmp(config_vsync_shown(), "adaptive"))
+		{
+			snprintf(text, size, "adaptive");
+		}
+		/* (Video Setup's Frame Rate: 30 while an older file's
+		display.interpolation is off and display.max_fps isn't set, the
+		game's own frames: port_config.c's config_interpolation) */
 		if (!strcmp(name, "display.max_fps"))
 		{
-			char interpolation[16] = "";
-
-			if (default_value)
-				config_default("display.interpolation", interpolation, sizeof(interpolation));
-			else
-				config_text("display.interpolation", interpolation, sizeof(interpolation));
-			if (!strcmp(interpolation, "false"))
+			if (!default_value && !config_interpolation())
 				snprintf(text, size, "30");
 #ifdef HALO_CONSOLE_MENU_PLATFORM
 			/* (the Xbox 360 and the Wii U: their screens wait for the TV,
@@ -489,11 +498,14 @@ static boolean setting_write(char const *name, char const *value)
 		return profile_screen_site_setting_write(name + 5, value);
 #endif
 
-	/* (Video Setup's Frame Rate: 30 draws the game's own frames, with
-	display.interpolation off; the others blend between them) */
-	if (!strcmp(name, "display.max_fps") &&
-		!config_write("display.interpolation", strcmp(value, "30") ? "true" : "false"))
-		return FALSE;
+	/* (Video Setup's V-SYNC: display.vsync, and tuning.present_mode where
+	ON needs it back from adaptive, as the settings rows write them) */
+	/* (Video Setup's FRAME RATE: display.max_fps, and an older file's
+	display.interpolation false commented out, as the settings rows do) */
+	if (!strcmp(name, "display.max_fps"))
+		return config_frame_rate_choose(value);
+	if (!strcmp(name, "display.vsync"))
+		return config_vsync_choose(!strcmp(value, "adaptive") ? "adaptive" : strcmp(value, "false") ? "on" : "off");
 	/* (Video Setup's PRESET: a preset sets its settings again; CUSTOM keeps
 	them as they are) */
 	if (!strcmp(name, "display.preset"))
@@ -522,6 +534,11 @@ static boolean setting_write(char const *name, char const *value)
 	return FALSE;
 }
 
+/* V-SYNC shown at its default by DEFAULTS (Y) since the page was loaded:
+accepted there, both its settings go back to following their defaults, as
+the new Video Setup's DEFAULTS has it (settings_row_accept) */
+static boolean vsync_defaulted;
+
 static boolean setting_load(struct widget_instance *widget)
 {
 	struct pc_menu_setting *setting = pc_menu_setting_get(widget->definition_tag_index);
@@ -531,6 +548,13 @@ static boolean setting_load(struct widget_instance *widget)
 		return TRUE;
 	if (!setting)
 		return FALSE;
+	/* (V-SYNC's ADAPTIVE, its last, only where the build has
+	tuning.present_mode: not the Mac's. The spinner's left and right wrap at
+	its count of items) */
+	if (!strcmp(setting->setting, "display.vsync") && config_setting_kind("tuning.present_mode") < 0)
+		widget->parameters.list.number_of_items = (word)MIN(widget->parameters.list.number_of_items, 2);
+	if (!strcmp(setting->setting, "display.vsync"))
+		vsync_defaulted = FALSE;
 	/* (a value not known now, the site's: not shown, so never written) */
 	if (!setting_text(setting->setting, current, sizeof(current), FALSE))
 	{
@@ -554,7 +578,8 @@ static boolean setting_save(struct widget_instance *widget)
 		return FALSE;
 	if (widget->parameters.list.selected_index == setting->loaded_index)
 		return TRUE;
-	if (!(strcmp(setting->setting, "display.preset") && strcmp(setting->setting, "display.lighting") ?
+	if (!(strcmp(setting->setting, "display.preset") && strcmp(setting->setting, "display.lighting") &&
+		strcmp(setting->setting, "display.vsync") && strcmp(setting->setting, "display.max_fps") ?
 		config_write(setting->setting, setting->values[widget->parameters.list.selected_index]) :
 		setting_write(setting->setting, setting->values[widget->parameters.list.selected_index])))
 	{
@@ -1827,6 +1852,15 @@ static boolean setting_changed_save(struct widget_instance *spinner, struct pc_m
 
 	if (index < 0 || index >= setting->value_count || index == setting->loaded_index || setting->loaded_index == NONE)
 		return TRUE;
+	if (!strcmp(setting->setting, "display.vsync") && vsync_defaulted && !strcmp(setting->values[index], "true"))
+	{
+		config_reset("display.vsync");
+		if (config_setting_kind("tuning.present_mode") >= 0)
+			config_reset("tuning.present_mode");
+		platform_log("menus: display.vsync and tuning.present_mode back to their defaults");
+		setting->loaded_index = index;
+		return TRUE;
+	}
 	if (!setting_write(setting->setting, setting->values[index]))
 	{
 		platform_log("menus: could not set %s", setting->setting);
@@ -1860,6 +1894,8 @@ static boolean setting_default_show(struct widget_instance *spinner, struct pc_m
 
 	if (setting_text(setting->setting, text, sizeof(text), TRUE))
 		spinner->parameters.list.selected_index = setting_value_index(setting, text);
+	if (!strcmp(setting->setting, "display.vsync"))
+		vsync_defaulted = TRUE;
 	return TRUE;
 }
 

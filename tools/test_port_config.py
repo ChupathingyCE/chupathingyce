@@ -155,7 +155,7 @@ LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer
 # only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
 # are all asked after the fifth; the twelfth, the Steam Link's Performance
 # preset, is the Steam Link's only: test_steamlink_preset)
-GENERATION = "12"
+GENERATION = "13"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -703,8 +703,12 @@ def test_readded_by_older_version(program, directory, defaults, kind):
 				f"readded/new: shadow_resolution stayed {values['display.shadow_resolution']}")
 			check(values["display.anti_aliasing"] == defaults["display.anti_aliasing"],
 				f"readded/new: anti_aliasing stayed {values['display.anti_aliasing']}")
-			lines, commented = value_lines(text, "interpolation")
-			check(not lines and len(commented) == 1, f"readded/new: interpolation: {lines} {commented}")
+			lines, commented = value_lines(text, "vsync")
+			check(not lines and len(commented) == 1, f"readded/new: vsync: {lines} {commented}")
+			# (display.interpolation, read for older files and never written:
+			# its line stays as it is)
+			lines, _ = value_lines(text, "interpolation")
+			check(lines == ["interpolation = true"], f"readded/new: interpolation: {lines}")
 		else:
 			check(values["display.shadow_resolution"] == "128" and values["display.anti_aliasing"] == "off",
 				"readded/keep: the old values were lost")
@@ -1211,10 +1215,10 @@ def test_server_file(program, directory, defaults, kind):
 	# the whole file an earlier server wrote: left as it is, its values read
 	case = Case(program, directory / "server_old")
 	old = OLD_SERVER_FILE.replace("# volume = 1.0", "volume = 0.5", 1)
-	old = re.sub(r"^# interpolation = .*$", "interpolation = false", old, count=1, flags=re.M)
+	old = re.sub(r"^# vsync = .*$", "vsync = false", old, count=1, flags=re.M)
 	case.path.write_text(old)
-	values, output = case.get("display.interpolation", "audio.volume", "network.tunnel_port")
-	check(values["display.interpolation"] == "false" and float(values["audio.volume"]) == 0.5 and
+	values, output = case.get("display.vsync", "audio.volume", "network.tunnel_port")
+	check(values["display.vsync"] == "false" and float(values["audio.volume"]) == 0.5 and
 		values["network.tunnel_port"] == "0", f"server/old: {values}")
 	check("unknown setting" not in output and "cannot be read" not in output, f"server/old: {output}")
 	check(case.text() == old, "server/old: an earlier server's file was changed")
@@ -1836,7 +1840,7 @@ def test_steamlink_preset(program, directory):
 		check(values["display.preset"] == wanted, f"steamlink/{answer}: {values}")
 		check((values["display.particle_limit"] == "1024") == (answer == "new"), f"steamlink/{answer}: {values}")
 		text = case.text()
-		check(re.search(r"^defaults_answered = 12$", text, re.M), f"steamlink/{answer}: the answer is not written")
+		check(re.search(rf"^defaults_answered = {GENERATION}$", text, re.M), f"steamlink/{answer}: the answer is not written")
 		check(bool(re.search(r'^preset = "chupathingy"$', text, re.M)) == (answer == "keep"),
 			f"steamlink/{answer}: preset lines {re.findall(r'^.*preset = .*$', text, re.M)}")
 		check(pending(case)[0] == 0, f"steamlink/{answer}: asked again")
@@ -2115,6 +2119,226 @@ def test_rows_opensauce(program, directory, kind):
 			f"rows/opensauce/{name}: {case.text()[:0]}written")
 		_, output = case.run("opensauce")
 		check("opensauce_effects=1" in output, f"rows/opensauce/{name}: {output}")
+
+
+def interpolation_of(case, environment=None):
+	_, output = case.run("frame", environment_extra=environment)
+	return int(re.search(r"^interpolation=(\d)$", output, re.M).group(1))
+
+
+def test_frame_rate(program, directory, defaults, kind):
+	"""Smooth motion follows display.max_fps: 30 draws the game's own frames,
+	any other smooth. While display.max_fps isn't set, an older file's
+	display.interpolation decides, as before, and nothing is written for
+	either; HALO_INTERPOLATION decides over both. display.interpolation is
+	left out of a new file and never added to an older one."""
+	case = Case(program, directory / "frame")
+	text = fresh_file(case, kind)
+	# (the dedicated server reads display.interpolation itself,
+	# server_platform.c, and asks nothing: no FRAME RATE there)
+	if "\n# max_fps = " not in text or kind == "server":
+		check(not re.search(r"^#? ?interpolation = ", text, re.M), f"frame/{kind}: interpolation in the file")
+		return
+	check(not re.search(r"^#? ?interpolation = ", text, re.M), "frame: interpolation in a new file")
+	check(interpolation_of(case) == 1, "frame: a new file's not smooth")
+	number = 0
+	for max_fps, interpolation in itertools.product((None, "30", "0", "60", "-1"), (None, "true", "false")):
+		values = {name: value for name, value in zip(("display.max_fps", "display.interpolation"),
+			(max_fps, interpolation)) if value}
+		label = f"frame/{values}"
+		case = Case(program, directory / f"frame_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		# (a rate other than 30 beside interpolation false: the game's own
+		# frames, as before, until the new defaults' question is answered)
+		asked = max_fps not in (None, "30") and interpolation == "false"
+		want = 0 if asked else int(max_fps != "30") if max_fps else int(interpolation != "false")
+		for _ in range(3):
+			check(interpolation_of(case) == want, f"{label}: {interpolation_of(case)} not {want}")
+			check(case.text() == before, f"{label}: written")
+			count, words = pending(case)
+			check(("Smooth motion at your frame rate" in words) == asked, f"{label}: asked {words}")
+		# (the environment: HALO_INTERPOLATION over both, HALO_MAX_FPS over the file's)
+		for value in ("true", "false"):
+			check(interpolation_of(case, {"HALO_INTERPOLATION": value}) == int(value == "true"),
+				f"{label}: HALO_INTERPOLATION={value}")
+			check(interpolation_of(case, {"HALO_INTERPOLATION": value, "HALO_MAX_FPS": "60"}) == int(value == "true"),
+				f"{label}: HALO_INTERPOLATION={value} HALO_MAX_FPS=60")
+		check(interpolation_of(case, {"HALO_MAX_FPS": "30"}) == 0, f"{label}: HALO_MAX_FPS=30")
+		if asked:
+			# (the answer: Keep mine writes FRAME RATE 30, the new settings
+			# nothing; asked once)
+			for answer in ("keep", "new"):
+				case.path.write_text(before)
+				case.run("answer", answer)
+				text_after = case.text()
+				check(re.search(rf"^defaults_answered = {GENERATION}$", text_after, re.M), f"{label}: {answer} not written")
+				check(("\nmax_fps = 30" in text_after) == (answer == "keep") and "\ninterpolation = false" in text_after,
+					f"{label}: {answer} wrote {re.findall(r'^(?:max_fps|interpolation) = .*$', text_after, re.M)}")
+				check(interpolation_of(case) == int(answer == "new") and pending(case)[0] == 0, f"{label}: {answer}")
+			case.path.write_text(before)
+		check(interpolation_of(case, {"HALO_MAX_FPS": "144"}) == 1, f"{label}: HALO_MAX_FPS=144")
+		check(case.text() == before, f"{label}: written by the environment")
+		# (changed after the first start: display.interpolation edited goes on
+		# counting while display.max_fps isn't set; FRAME RATE written decides,
+		# and reset goes back to the older one)
+		# (an older line edited in beside a rate is asked about too, and draws
+		# as before until then; FRAME RATE picked comments the older line out
+		# where it is, so the pick decides from then on, and its reset is the
+		# default's smooth motion)
+		case.path.write_text(with_lines(case.text(), {"display.interpolation": "false"}))
+		check(interpolation_of(case) == 0, f"{label}: edited")
+		for value in ("30", "120"):
+			case.run("frame", value)
+			check(interpolation_of(case) == int(value != "30") and pending(case)[0] == 0, f"{label}: picked {value}")
+			check(not re.search(r"^interpolation = ", case.text(), re.M) and
+				re.search(r"^# interpolation = true$", case.text(), re.M), f"{label}: older line after a pick")
+		case.path.write_text(with_lines(case.text(), {"display.interpolation": "false"}))
+		case.run("frame", "reset")
+		check(interpolation_of(case) == 1 and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M),
+			f"{label}: reset")
+
+
+def test_rows_frame_rate(program, directory, kind):
+	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED) shows 30 for
+	an older file's display.interpolation off while display.max_fps isn't
+	set; a pick writes display.max_fps alone, and smooth motion follows it.
+	Its DEFAULTS give DISPLAY, written where the older setting would show 30
+	without it. SMOOTH MOTION has no row."""
+	case = Case(program, directory / "rows_frame")
+	text = fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.max_fps", "display.interpolation")
+	rows = row_values(output)
+	check(rows["display.interpolation"] is None, f"rows/frame: SMOOTH MOTION {rows}")
+	if "\n# max_fps = " not in text:
+		return
+	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
+	# (30 picked: display.max_fps 30 alone, the game's own frames)
+	_, output = case.run("rows", "choose", "display.max_fps", "0")
+	check(row_values(output)["display.max_fps"][:2] == ("30 (XBOX)", 0) and "\nmax_fps = 30" in case.text() and
+		not re.search(r"^#? ?interpolation = ", case.text(), re.M) and interpolation_of(case) == 0,
+		f"rows/frame: 30 {output}")
+	# (an older file's display.interpolation off: 30, and a step writes display.max_fps)
+	older = with_lines(text, {"display.interpolation": "false"})
+	case.path.write_text(older)
+	_, output = case.run("rows", "value", "display.max_fps")
+	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, 4, 6), f"rows/frame: older {output}")
+	_, output = case.run("rows", "change", "display.max_fps", "1")
+	check(row_values(output)["display.max_fps"][:2] == ("60", 1) and "\nmax_fps = 60" in case.text() and
+		"\n# interpolation = true" in case.text() and interpolation_of(case) == 1 and pending(case)[0] == 0,
+		f"rows/frame: older step {output}")
+	# (DEFAULTS, or DISPLAY picked, over the older file: DISPLAY, the older
+	# line commented out where it is)
+	for defaulted, accepted in (("1", "2"), ("0", "2")):
+		case.path.write_text(older)
+		_, output = case.run("rows", "page", f"display.max_fps:4:{defaulted}", "value", "display.max_fps")
+		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", 4)
+			and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M) and interpolation_of(case) == 1,
+			f"rows/frame: defaults {defaulted} {output}")
+	# (DEFAULTS over a new file's 30: reset, as other rows are)
+	case.path.write_text(with_lines(text, {"display.max_fps": "30"}))
+	_, output = case.run("rows", "page", "display.max_fps:4:1", "value", "display.max_fps")
+	check("display.max_fps.accept=2" in output and not re.search(r"^max_fps = ", case.text(), re.M) and
+		interpolation_of(case) == 1, f"rows/frame: defaults {output}")
+	# (a number the row doesn't list, from an older version: shown as it is)
+	case.path.write_text(with_lines(text, {"display.max_fps": "165"}))
+	_, output = case.run("rows", "value", "display.max_fps")
+	check(row_values(output)["display.max_fps"][:2] == ("165", -1), f"rows/frame: 165 {output}")
+
+
+def vsync_lines(text):
+	return re.findall(r"^(?:vsync|present_mode) = .*$", text, re.M)
+
+
+def test_vsync_row(program, directory, defaults, kind):
+	"""The V-SYNC row reads display.vsync and tuning.present_mode as one:
+	OFF, ON, and ADAPTIVE where the build has tuning.present_mode. Nothing is
+	written for it as the game starts; a level picked writes display.vsync,
+	and tuning.present_mode only where it changes (OFF keeps it)."""
+	case = Case(program, directory / "vsync")
+	text = fresh_file(case, kind)
+	_, output = case.run("vsync")
+	if "\n# vsync = " not in text:
+		check(kind in ("server", "xbox") or "vsync_shown=(none)" in output, f"vsync/{kind}: {output}")
+		return
+	present = "\n# present_mode = " in text
+	check("vsync_shown=on" in output, f"vsync: new file {output}")
+	number = 0
+	for vsync, mode in itertools.product((None, "true", "false"), (None, '"vblank"', '"adaptive"')):
+		values = {name: value for name, value in zip(("display.vsync", "tuning.present_mode"), (vsync, mode)) if value}
+		if "tuning.present_mode" in values and not present:
+			continue
+		case = Case(program, directory / f"vsync_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		want = "off" if vsync == "false" else "adaptive" if mode == '"adaptive"' else "on"
+		for _ in range(3):
+			_, output = case.run("vsync")
+			check(f"vsync_shown={want}" in output and case.text() == before, f"vsync/{values}: {output}")
+		_, output = case.run("vsync", environment_extra={"HALO_NO_VSYNC": "1"})
+		check("vsync_shown=off" in output, f"vsync/{values}: HALO_NO_VSYNC {output}")
+		if present:
+			_, output = case.run("vsync", environment_extra={"HALO_PRESENT_MODE": "adaptive"})
+			check(f"vsync_shown={'off' if vsync == 'false' else 'adaptive'}" in output, f"vsync/{values}: HALO_PRESENT_MODE")
+		for level in ("off", "on", "adaptive"):
+			case.path.write_text(before)
+			_, output = case.run("vsync", level)
+			if level == "adaptive" and not present:
+				check("choose failed" in output and case.text() == before, f"vsync/{values}: adaptive {output}")
+				continue
+			check(f"vsync_shown={level}" in output, f"vsync/{values}: {level} {output}")
+			lines = vsync_lines(case.text())
+			want_lines = ["vsync = false" if level == "off" else "vsync = true"]
+			old_mode = mode.strip('"') if mode else "vblank"
+			if level != "off" and present and (old_mode == "adaptive") != (level == "adaptive"):
+				want_lines.append(f'present_mode = "{"adaptive" if level == "adaptive" else "vblank"}"')
+			elif mode:
+				want_lines.append(f"present_mode = {mode}")
+			check(sorted(lines) == sorted(want_lines), f"vsync/{values}: {level} wrote {lines} not {want_lines}")
+
+
+def test_rows_vsync(program, directory, kind):
+	"""V-SYNC on the setup screen and the new Video Setup: OFF, ON and,
+	where the build has tuning.present_mode, ADAPTIVE. ON picked by a step
+	writes as the setup screen's step does; DEFAULTS put both settings back;
+	and it doesn't touch PRESET (no preset sets tuning.present_mode here)."""
+	case = Case(program, directory / "rows_vsync")
+	text = fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.vsync")
+	row = row_values(output)["display.vsync"]
+	present = "\n# present_mode = " in text
+	check(row == ("ON", 1, 1, 3 if present else 2), f"rows/vsync/{kind}: {row}")
+	if not present:
+		return
+	adaptive = with_lines(text, {"tuning.present_mode": '"adaptive"'})
+	case.path.write_text(adaptive)
+	_, output = case.run("rows", "value", "display.vsync")
+	check(row_values(output)["display.vsync"][:2] == ("ADAPTIVE", 2), f"rows/vsync: adaptive {output}")
+	# (a step from ADAPTIVE wraps to OFF, which keeps present_mode; then ON)
+	_, output = case.run("rows", "change", "display.vsync", "1")
+	check(row_values(output)["display.vsync"][:2] == ("OFF", 0) and
+		sorted(vsync_lines(case.text())) == ['present_mode = "adaptive"', "vsync = false"], f"rows/vsync: off {output}")
+	_, output = case.run("rows", "change", "display.vsync", "1")
+	check(row_values(output)["display.vsync"][:2] == ("ON", 1) and
+		sorted(vsync_lines(case.text())) == ['present_mode = "vblank"', "vsync = true"], f"rows/vsync: on {output}")
+	# (the page: ON picked by a step is written; DEFAULTS reset both)
+	for defaulted, accepted, lines in (("0", "1", ['present_mode = "vblank"', "vsync = true"]), ("1", "2", [])):
+		case.path.write_text(adaptive)
+		_, output = case.run("rows", "page", f"display.vsync:1:{defaulted}", "value", "display.vsync")
+		check(f"display.vsync.accept={accepted}" in output and row_values(output)["display.vsync"][:2] == ("ON", 1) and
+			sorted(vsync_lines(case.text())) == lines, f"rows/vsync: page {defaulted} {output} {vsync_lines(case.text())}")
+	# (PRESET and V-SYNC on one page: PRESET first, then ADAPTIVE kept, and
+	# PRESET not CUSTOM for it)
+	case.path.write_text(text)
+	_, output = case.run("rows", "value", "display.preset")
+	if row_values(output).get("display.preset"):
+		_, output = case.run("rows", "page", "display.preset:2:0", "display.vsync:2:0", "value", "display.preset",
+			"display.vsync")
+		rows = row_values(output)
+		check(rows["display.vsync"][0] == "ADAPTIVE" and rows["display.preset"][0] == "PERFORMANCE",
+			f"rows/vsync: with PRESET {output}")
 
 
 WINDOW_OLD = ("display.fullscreen", "display.window_scale")
@@ -2783,7 +3007,7 @@ def main():
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
-				test_rows_window):
+				test_rows_window, test_rows_frame_rate, test_rows_vsync):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
@@ -2809,7 +3033,7 @@ def main():
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
-				test_hdr_row, test_opensauce_effects, test_window_keys):
+				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

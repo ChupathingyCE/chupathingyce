@@ -8864,10 +8864,10 @@ static void bg_telemetry_start(int width, int height)
 		bgfx_get_renderer_name(bgfx_get_renderer_type()), *bgfx_gpu_name ? bgfx_gpu_name : "an unnamed GPU",
 		(unsigned)caps->vendorId, (unsigned)caps->deviceId, driver);
 	platform_log("bgfx telemetry: window %dx%d pixels, %s, display %.2f Hz; present %s, display.max_fps %ld, "
-		"display.interpolation %s", width, height, mode, (double)platform_display_refresh_rate(),
+		"smooth motion %s", width, height, mode, (double)platform_display_refresh_rate(),
 		present == PLATFORM_PRESENT_IMMEDIATE ? "immediate (V-Sync off)" :
 		present == PLATFORM_PRESENT_ADAPTIVE ? "adaptive (V-Sync, late frames at once)" : "V-Sync",
-		config_integer("display.max_fps"), config_boolean("display.interpolation") ? "on" : "off");
+		config_integer("display.max_fps"), halo_interpolation_enabled() ? "on" : "off");
 	bg_telemetry_settings();
 }
 

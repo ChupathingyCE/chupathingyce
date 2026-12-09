@@ -1426,7 +1426,9 @@ int halo_interpolation_enabled(void)
 	if (read_at != config_changes())
 	{
 		read_at = config_changes();
-		enabled = config_boolean("display.interpolation");
+		/* (FRAME RATE's: 30 the game's own frames, any other smooth; an
+		older file's display.interpolation while it isn't set) */
+		enabled = config_interpolation();
 	}
 	return enabled;
 }

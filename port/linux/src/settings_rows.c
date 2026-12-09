@@ -66,6 +66,9 @@ enum
 	/* display.hdr and display.hdr_output as one row (Off, Tone mapped, HDR
 	display): port_config.c's config_hdr_shown, read from the two */
 	_kind_hdr,
+	/* display.vsync and tuning.present_mode as one row (Off, On, Adaptive
+	where the build has tuning.present_mode): config_vsync_shown */
+	_kind_vsync,
 };
 
 enum
@@ -225,8 +228,10 @@ Network Setup, menu_screens.c), as tools/port_settings.py has them for the
 pages' widgets */
 static const char *const resolution_limit_choices[] = { "480", "720", "900", "1080", "native", NULL };
 static const char *const resolution_limit_names[] = { "480 (XBOX)", "720", "900", "1080", "NATIVE", NULL };
-static const char *const max_fps_choices[] = { "30", "0", "60", "120", "144", "165", "240", "-1", NULL };
-static const char *const max_fps_names[] = { "30 (XBOX)", "AUTO", "60", "120", "144", "165", "240", "NONE", NULL };
+/* (display.max_fps: 30 the Xbox's own frames, the others smooth, 0 the
+display's refresh rate, -1 no limit: port_config.c's config_interpolation) */
+static const char *const max_fps_choices[] = { "30", "60", "120", "144", "0", "-1", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "60", "120", "144", "DISPLAY", "UNLIMITED", NULL };
 static const char *const field_of_view_choices[] = { "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
 static const char *const field_of_view_names[] = { "60", "65", "70 (XBOX)", "75", "80", "85", "90", "95", "100", "105",
@@ -271,7 +276,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_display, "RESOLUTION", "display.resolution", _kind_resolutions, NULL, NULL, 0, 1 },
 	{ _in_display, "WINDOW SIZE", "display.window_size", _kind_window_sizes, NULL, NULL, 0, 1 },
 #endif
-	{ _in_display, "V-SYNC", "display.vsync", _kind_toggle, NULL, NULL, 0, 1 },
+	{ _in_display, "V-SYNC", "display.vsync", _kind_vsync, NULL, NULL, 0, 1 },
 	{ _in_display, "VARIABLE REFRESH", "display.vrr", _kind_words, NULL, NULL, 0, 1 },
 	{ _in_display, "ANTI-ALIASING", "display.anti_aliasing", _kind_words, NULL, NULL, 0, 0 },
 	/* (a restart only for HDR DISPLAY: settings_row_restart) */
@@ -479,6 +484,10 @@ static void current(const char *key, char *text, int size)
 	}
 	if (!config_text(key, text, (size_t)size))
 		text[0] = '\0';
+	/* (FRAME RATE: 30, the Xbox's own frames, while an older file's
+	display.interpolation is off and display.max_fps isn't set) */
+	if (!strcmp(key, "display.max_fps") && text[0] && !config_interpolation())
+		snprintf(text, (size_t)size, "30");
 }
 
 /* ---------- a row's values: the count, and the one at index (value and
@@ -537,6 +546,12 @@ static void values_of(const struct settings_row *row, struct values *values)
 	case _kind_hdr:
 		for (index = 0; row->choices[index]; index++)
 			values_add(values, row->choices[index], row->names ? row->names[index] : NULL);
+		break;
+	case _kind_vsync:
+		values_add(values, "off", "OFF");
+		values_add(values, "on", "ON");
+		if (config_setting_kind("tuning.present_mode") >= 0)
+			values_add(values, "adaptive", "ADAPTIVE");
 		break;
 #ifdef HALO_LAUNCHER
 	case _kind_resolutions:
@@ -653,6 +668,13 @@ static void row_current(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "%s", shown ? shown : "");
 		return;
 	}
+	if (row->kind == _kind_vsync)
+	{
+		const char *shown = config_vsync_shown();
+
+		snprintf(text, (size_t)size, "%s", shown ? shown : "");
+		return;
+	}
 	current(row->key, text, size);
 }
 
@@ -663,6 +685,10 @@ static int row_write(const struct settings_row *row, const char *value)
 		hdr_started();
 		return config_hdr_choose(value);
 	}
+	if (row->kind == _kind_vsync)
+		return config_vsync_choose(value);
+	if (!strcmp(row->key, "display.max_fps"))
+		return config_frame_rate_choose(value);
 	return config_write(row->key, value);
 }
 
@@ -903,8 +929,10 @@ int settings_row_accept(const struct settings_row *row, int index, int defaulted
 {
 	/* (the default: back to following it, the way config.toml has it with
 	nothing chosen; a preset's level picked by hand is written, and HDR's
-	OFF as the setup screen's step writes it, display.hdr_output kept) */
-	if (index == settings_row_choice_default(row) && (defaulted || (!settings_row_preset(row) && row->kind != _kind_hdr)))
+	OFF and V-SYNC's ON as the setup screen's step writes them, the other
+	setting of the two kept) */
+	if (index == settings_row_choice_default(row) && (defaulted ||
+		(!settings_row_preset(row) && row->kind != _kind_hdr && row->kind != _kind_vsync)))
 	{
 		settings_row_reset(row);
 		return 2;
@@ -1125,6 +1153,15 @@ void settings_row_reset(const struct settings_row *row)
 		config_reset("display.hdr");
 		config_reset("display.hdr_output");
 	}
+	else if (row->kind == _kind_vsync)
+	{
+		/* (V-Sync back to on: both settings back to following their defaults) */
+		config_reset("display.vsync");
+		if (config_setting_kind("tuning.present_mode") >= 0)
+			config_reset("tuning.present_mode");
+	}
+	else if (!strcmp(row->key, "display.max_fps"))
+		config_frame_rate_reset();
 	else
 		config_reset(row->key);
 #ifdef HALO_LAUNCHER
@@ -1219,14 +1256,18 @@ static const struct
 	  "The size of the window." },
 	{ "display.resolution_limit",
 	  "Higher is sharper, but uses more battery." },
+	/* (ADAPTIVE where the build has tuning.present_mode: not the Mac's) */
+#if defined(__APPLE__) && !defined(HALO_IOS)
 	{ "display.vsync",
 	  "Sync frames to the display." },
+#else
+	{ "display.vsync",
+	  "Sync frames to the display. Adaptive shows a late frame at once." },
+#endif
 	{ "display.vrr",
 	  "For G-SYNC or FreeSync displays. Auto follows the system." },
 	{ "display.max_fps",
-	  "The frame rate limit. 30 is the Xbox's. Auto is twice the display's refresh rate." },
-	{ "display.interpolation",
-	  "Draw a frame for every display refresh." },
+	  "30 is the Xbox's. The others are smoothed." },
 	{ "display.anti_aliasing",
 	  "Smooth jagged edges." },
 	{ "display.preset",
@@ -1534,6 +1575,18 @@ int settings_row_choice_default(const struct settings_row *row)
 			return -1;
 		}
 		return !same(value, "true") ? 0 : same(output, "true") ? 2 : 1;
+	}
+	/* (V-SYNC's: its two settings' defaults, as config_vsync_shown reads them) */
+	if (row->kind == _kind_vsync)
+	{
+		char present[VALUE_SIZE];
+
+		if (!config_default("display.vsync", value, sizeof(value)))
+			return -1;
+		if (!same(value, "true"))
+			return 0;
+		return config_setting_kind("tuning.present_mode") >= 0 &&
+			config_default("tuning.present_mode", present, sizeof(present)) && same(present, "adaptive") ? 2 : 1;
 	}
 	if (!config_default(row->key, value, sizeof(value)))
 		return -1;

@@ -43,6 +43,14 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	port_config_test hdr [level]             chooses the HDR row's level
 	                                         (with a word), then prints
 	                                         "hdr_shown=<level>"
+	port_config_test frame [rate|reset]      FRAME RATE picked
+	                                         (config_frame_rate_choose) or
+	                                         reset (config_frame_rate_reset),
+	                                         then prints "interpolation=<0|1>"
+	                                         (config_interpolation)
+	port_config_test vsync [level]           chooses the V-SYNC row's level
+	                                         (with a word), then prints
+	                                         "vsync_shown=<level>"
 */
 
 #include "platform.h"
@@ -308,6 +316,26 @@ int main(int argc, char **argv)
 			printf("choose failed\n");
 		shown = config_hdr_shown();
 		printf("hdr_shown=%s\n", shown ? shown : "(none)");
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "frame"))
+	{
+		if (argc >= 3 && !strcmp(argv[2], "reset"))
+			config_frame_rate_reset();
+		else if (argc >= 3 && !config_frame_rate_choose(argv[2]))
+			printf("choose failed\n");
+		printf("interpolation=%d\n", config_interpolation());
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "vsync"))
+	{
+		const char *shown;
+
+		/* (with a word: that level chosen, as the V-SYNC row does) */
+		if (argc >= 3 && !config_vsync_choose(argv[2]))
+			printf("choose failed\n");
+		shown = config_vsync_shown();
+		printf("vsync_shown=%s\n", shown ? shown : "(none)");
 		return 0;
 	}
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))
