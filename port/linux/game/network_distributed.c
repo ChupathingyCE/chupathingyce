@@ -2348,7 +2348,7 @@ static long distributed_floor_elevator(
 		return NONE;
 	}
 	return network_rules_floor_contact(TEST_FLAG(biped->biped.flags, _biped_airborne_bit),
-		biped->biped.support_surface_index != NONE, biped->biped.elevator_ticks) ?
+		biped->biped.elevator_ticks) ?
 		biped->biped.elevator_object_index : NONE;
 }
 
