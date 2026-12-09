@@ -140,6 +140,15 @@ SCREENS = {
             ("PRESET:", "display.preset",
              [("XBOX", "xbox"), ("CHUPATHINGY", "chupathingy"), ("PERFORMANCE", "performance"), ("CUSTOM", "custom")],
              "Xbox looks like the original game.\nPerformance draws less for a higher frame rate.", None),
+            # (display.lighting: port_config.c's config_lighting_apply sets
+            # the light effects, the doors, per-pixel lighting and the glow
+            # again; CUSTOM shows once one is the player's own, set in
+            # config.toml, and choosing it keeps them: menu_functions.c's
+            # setting_text and setting_write. The glow's strength,
+            # display.glow_intensity, is in config.toml alone)
+            ("LIGHTING:", "display.lighting",
+             [("XBOX", "xbox"), ("ENHANCED", "enhanced"), ("MAX", "max"), ("CUSTOM", "custom")],
+             "Xbox looks like the original.", None),
         ],
         # (rows that open a nested list in the same screen: VIEWS)
         "views": [
@@ -175,16 +184,8 @@ SCREENS = {
                  None),
                 ("SOFT SHADOWS:", "display.shadow_filtering", ON_OFF,
                  "Soften the edges of object shadows.\nOff draws them sharp.", None),
-                ("PER-PIXEL LIGHTING:", "display.per_pixel_lighting", ON_OFF,
-                 "Light models per pixel instead of per vertex.", None),
-                ("LIGHT EFFECTS:", "display.light_effects",
-                 [("AUTO", "auto"), ("HIGH", "high"), ("LOW", "low"), ("OFF", "off")],
-                 "Light from shots, muzzle flashes and glowing things.\nOff looks like the Xbox. Auto turns it off when slow.",
-                 "desktop"),
                 ("CAMO WEAPON FIX:", "display.camo_weapon_fix", ON_OFF,
                  "Walls never cut your camouflaged weapon.\nOff looks like the Xbox.", None),
-                ("DOORS BLOCK LIGHT:", "display.doors_block_light", ON_OFF,
-                 "A closed door stops light from the other side.\nOff lets it through, as on the Xbox.", None),
                 ("PLASMA SPARKS:", "display.plasma_sparks", ON_OFF,
                  "Sparks off a live plasma grenade.\nOff looks like the Xbox.", None),
                 ("FULL MODEL DETAIL:", "display.full_model_detail", ON_OFF,
@@ -284,17 +285,13 @@ SCREENS = {
                  [("SAME", "0")] + [(f"{value}", f"{value}") for value in (80, 100, 120, 160, 200, 250, 300, 400, 500)],
                  "The HUD's and menus' white on an HDR display,\nin nits.", "desktop"),
             ]),
-            # (port/linux/src/modern_lighting.c,
-            # live, no restart. Its row shows what is on (VALUED_LINKS,
-            # menu_functions.c's lighting_link_show); a GPU without ray
-            # tracing, or a renderer not OpenGL, shows NOT SUPPORTED:
-            # menu_tags.c's spinner_split)
-            ("lighting", "MODERN LIGHTING", "Ray tracing and glow. Off looks like the Xbox.", [
-                ("GLOW:", "display.glow", [("OFF", "off"), ("ON", "on")],
-                 "A soft glow around lights and bright things.\nOff looks like the Xbox.", "desktop"),
-                ("GLOW STRENGTH:", "display.glow_intensity",
-                 [("50%", "0.225"), ("75%", "0.34"), ("100%", "0.45"), ("125%", "0.56"), ("150%", "0.68"), ("200%", "0.9")],
-                 "How strong the glow is.", "desktop"),
+            # (port/linux/src/modern_lighting.c's ray tracing, live, no
+            # restart: parked until bgfx draws it, so menu_functions.c hides
+            # its row in the main list. Its row shows what is on
+            # (VALUED_LINKS, menu_functions.c's lighting_link_show); a GPU
+            # without ray tracing, or a renderer not OpenGL, shows NOT
+            # SUPPORTED: menu_tags.c's spinner_split)
+            ("lighting", "MODERN LIGHTING", "Ray tracing. Off looks like the Xbox.", [
                 ("RAY TRACING:", "display.ray_tracing",
                  [("OFF", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
                  "Ray-traced sun shadows of characters and vehicles,\nand AO. Off looks like the Xbox.", "desktop"),

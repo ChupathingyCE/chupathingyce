@@ -244,6 +244,26 @@ int main(int argc, char **argv)
 			printf("preset_setting=%s\n", name);
 		return 0;
 	}
+	else if (argc >= 2 && !strcmp(argv[1], "lighting"))
+	{
+		const char *shown, *name;
+		int knob;
+
+		/* (with a word: that level chosen, as the LIGHTING row does) */
+		if (argc >= 3 && !config_lighting_choose(argv[2]))
+			printf("choose failed\n");
+		shown = config_lighting_shown();
+		printf("lighting_shown=%s\n", shown ? shown : "(none)");
+		shown = config_preset_shown();
+		printf("preset_shown=%s\n", shown ? shown : "(none)");
+		for (knob = 0; (name = config_lighting_knob(knob)) != NULL; knob++)
+		{
+			if (*name)
+				printf("lighting_knob=%s\n", name);
+		}
+		config_look_log("map");
+		return 0;
+	}
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))
 	{
 		char changes[1024];

@@ -115,6 +115,20 @@ const char *config_preset_setting(int index);
 back to following it (config_reset). Whether it was written */
 int config_preset_choose(const char *preset);
 
+/* ---------- display.lighting: the lighting's level ("xbox", "enhanced",
+"max"), port_config.c's config_lighting_apply */
+
+/* what the LIGHTING row shows: the level's word, or "custom" when a setting
+it sets has another value than the level gives it; NULL on a build without
+display.lighting */
+const char *config_lighting_shown(void);
+/* the settings the level sets, in order: "" for one that is not this
+build's, NULL past the last */
+const char *config_lighting_knob(int index);
+/* the level chosen: display.lighting written, and each setting it sets
+back to following it (config_reset). Whether it was written */
+int config_lighting_choose(const char *level);
+
 /* ---------- [tuning]: knobs that change only what is drawn
 (port_config.c's config_tuning_apply), which Performance sets */
 

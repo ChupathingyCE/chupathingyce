@@ -24,6 +24,7 @@ it did before the console had the file.
 #include "port_config.h"
 #include "halo_port_limits.h"
 #include "halo_console_features.h" /* HALO_DELTA_PEER_IDENTITY */
+#include "halo_port_features.h" /* HALO_PORT_MODERN_LIGHTING */
 #include "posix.h"
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 #include "packaged_install.h"
@@ -427,9 +428,8 @@ static const struct config_setting config_settings[] =
 		"and the objects' render geometry. \"off\" (the default) draws as the\n"
 		"Xbox does. \"shadows\": the sun's shadows of characters, vehicles and\n"
 		"props, in place of their projected ones. \"ao\": and ambient occlusion\n"
-		"and reflections. Video Setup's MODERN LIGHTING page and the Guide;\n"
-		"UNAVAILABLE while bgfx draws, and not shown where it can't run. Live,\n"
-		"drawing only." },
+		"and reflections. Set here only until bgfx draws it (the menus have no\n"
+		"row for it). Live, drawing only." },
 	{ "display.ray_tracing_quality", _config_string, "\"auto\"", "HALO_RAY_TRACING_QUALITY", _environment_value,
 		_platform_desktop,
 		"What display.ray_tracing costs. \"high\": every pixel traced, four\n"
@@ -448,8 +448,8 @@ static const struct config_setting config_settings[] =
 		"streaked toward the sun (OpenGL; bgfx draws it as \"on\"). Live,\n"
 		"drawing only." },
 	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
-		"display.glow's strength, 0 to 4 (0.45, the default, is GLOW STRENGTH's\n"
-		"100%: subtle)." },
+		"display.glow's strength, 0 to 4 (0.45, the default: subtle). Set here\n"
+		"only; display.lighting's \"max\" turns the glow on." },
 	{ "display.glow_threshold", _config_real, "0.6", "HALO_GLOW_THRESHOLD", _environment_value, _platform_desktop,
 		"The brightness (linear, 1 is white) display.glow starts from." },
 	{ "display.lighting_unit_floor", _config_real, "0.8", "HALO_LIGHTING_UNIT_FLOOR", _environment_value,
@@ -509,6 +509,14 @@ static const struct config_setting config_settings[] =
 		"never how the game plays (docs/settings.md lists what each sets). The\n"
 		"original Xbox, the Xbox 360 and the Wii U start at \"xbox\", the Steam\n"
 		"Link at \"performance\", the others at \"chupathingy\". Changes at once." },
+	/* (config_lighting_apply: the level fills in the settings it names that
+	the player has not set; display.preset gives it: Xbox's is "xbox") */
+	{ "display.lighting", _config_string, "\"enhanced\"", "HALO_LIGHTING", _environment_value, _platform_all,
+		"How the game is lit. \"xbox\" is the original game's lighting.\n"
+		"\"enhanced\" adds light from shots and glowing things, and closed doors\n"
+		"stop light. \"max\" adds per-pixel lighting and the glow. The settings\n"
+		"it sets stay in this file: one you set yourself keeps your value, and\n"
+		"the menus show CUSTOM. The Xbox preset sets \"xbox\". Changes at once." },
 	{ "display.shadow_resolution", _config_integer, DEFAULT_SHADOW_RESOLUTION, "HALO_SHADOW_RESOLUTION",
 		_environment_value, _platform_all,
 		"Shadow size in pixels: 128, 256, 512 or 1024. The Xbox used 128." },
@@ -5294,6 +5302,8 @@ static const struct
 	{ "display.hud_safe_zone", { "xbox", "pc", "auto", NULL }, NULL },
 	/* (the log line for another word is config_preset_read's, which uses the default) */
 	{ "display.preset", { "xbox", "chupathingy", "performance", NULL }, NULL },
+	/* (the log line for another word is config_lighting_apply's, which uses "enhanced") */
+	{ "display.lighting", { "xbox", "enhanced", "max", NULL }, NULL },
 #if HALO_MPBOTS
 	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
 #endif
@@ -5748,10 +5758,9 @@ static const struct
 } config_look_knobs[] =
 {
 	{ "display.shadow_resolution", "shadows", { NULL, "128" } },
-#ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
-	{ "display.light_effects", "light_effects", { NULL, "off" } },
-#endif
-	{ "display.doors_block_light", "doors_block_light", { NULL, "false" } },
+	/* (the light effects, the doors and the rest: the lighting's level,
+	config_lighting_knobs) */
+	{ "display.lighting", "lighting", { NULL, "xbox" } },
 	{ "display.scoreboard_background", "scoreboard_panel", { NULL, "false" } },
 #if !defined(HALO_CONSOLE_NO_HIRES) && !defined(HALO_XBOX360_CONSOLE)
 	{ "display.high_res_hud", "high_res_hud", { NULL, "false" } },
@@ -5767,6 +5776,82 @@ static const struct
 
 #define NUMBER_OF_LOOK_KNOBS (sizeof(config_look_knobs) / sizeof(config_look_knobs[0]))
 #define LOOK_SUMMARY_SIZE 384
+
+/* ---------- display.lighting
+
+The lighting's levels: "xbox", the original game's; "enhanced", this
+port's default (light from shots and glowing things, and closed doors that
+stop light); "max", that with per-pixel lighting and the glow. Like the
+look, a level gives each setting below that config.toml, the environment
+and the menus leave unset its value (NULL: the setting's default); one the
+player set keeps theirs, and the LIGHTING row then shows CUSTOM
+(config_lighting_shown). display.preset gives the level (the Xbox look's
+is "xbox", config_look_knobs); Performance's own values for the light
+effects and per-pixel lighting come first, unless the player chose the
+level (config_tuning_apply). A setting a build has not, or that draws
+nothing there, is left out: the Light effects on the consoles, and the glow
+where there is no modern lighting (halo_port_features.h). The log says the
+level and its settings at the start and at each map ("lighting: at=boot")
+and each change ("lighting: change"). */
+
+enum
+{
+	_lighting_xbox,
+	_lighting_enhanced,
+	_lighting_max,
+	NUMBER_OF_LIGHTING_LEVELS
+};
+
+static const char *const config_lighting_levels[NUMBER_OF_LIGHTING_LEVELS] = { "xbox", "enhanced", "max" };
+
+static const struct
+{
+	const char *name;
+	/* the log's name for it */
+	const char *short_name;
+	const char *level[NUMBER_OF_LIGHTING_LEVELS];
+} config_lighting_knobs[] =
+{
+#ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
+	{ "display.light_effects", "light_effects", { "off", NULL, NULL } },
+#endif
+	{ "display.doors_block_light", "doors_block_light", { "false", NULL, NULL } },
+	{ "display.per_pixel_lighting", "per_pixel", { NULL, NULL, "true" } },
+#ifdef HALO_PORT_MODERN_LIGHTING
+	{ "display.glow", "glow", { NULL, NULL, "on" } },
+#endif
+};
+
+#define NUMBER_OF_LIGHTING_KNOBS (sizeof(config_lighting_knobs) / sizeof(config_lighting_knobs[0]))
+
+/* the level now (config_lighting_apply), -1 on a build without
+display.lighting; and whether the player chose it */
+static int config_lighting_now = -1;
+static int config_lighting_chosen;
+static int config_lighting_said_level = -1;
+static unsigned char config_lighting_hand[NUMBER_OF_LIGHTING_KNOBS];
+static char config_lighting_said[NUMBER_OF_LIGHTING_KNOBS][TUNING_VALUE_SIZE];
+
+/* a lighting knob's setting, or -1 for one that is not this build's */
+static long config_lighting_setting(size_t knob)
+{
+	long index = config_setting_index(config_lighting_knobs[knob].name);
+
+	return index >= 0 && (config_settings[index].platforms & CONFIG_PLATFORM) ? index : -1;
+}
+
+/* the lighting knob of a setting (its index), or -1 */
+static long config_lighting_knob_of(long index)
+{
+	size_t knob;
+
+	for (knob = 0; index >= 0 && knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
+	{
+		if (config_lighting_setting(knob) == index)
+			return (long)knob;
+	}
+	return -1;
+}
 
 static int config_look_now = -1;
 static int config_look_said_look = -1;
@@ -5788,6 +5873,8 @@ static const char *config_look_knob_value(long index)
 {
 	size_t knob;
 
+	long lighting;
+
 	if (config_look_now < 0)
 		return NULL;
 	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
@@ -5795,6 +5882,10 @@ static const char *config_look_knob_value(long index)
 		if (config_look_setting(knob) == index)
 			return config_look_knobs[knob].look[config_look_now];
 	}
+	/* (the lighting's level is the look's for its settings) */
+	lighting = config_lighting_knob_of(index);
+	if (lighting >= 0 && config_lighting_now >= 0)
+		return config_lighting_knobs[lighting].level[config_lighting_now];
 	return NULL;
 }
 
@@ -5866,6 +5957,138 @@ static void config_look_apply(long changed)
 			config_value_set_text(index, value ? value : fallback);
 		}
 	}
+}
+
+/* display.lighting's level and its settings worked out again, with
+config_lock held, after config_look_apply (which gave the level, unless
+the player chose one) and before config_tuning_apply. A setting the player
+did not set takes the level's value, else its default; another word than a
+level's is "enhanced", said once. */
+static void config_lighting_apply(void)
+{
+	long setting = config_setting_index("display.lighting");
+	int level;
+	size_t knob;
+
+	config_lighting_now = -1;
+#ifdef HALO_SERVER
+	return;
+#endif
+	if (setting < 0 || !(config_settings[setting].platforms & CONFIG_PLATFORM) || config_preset_now < 0)
+		return;
+	for (level = 0; level < NUMBER_OF_LIGHTING_LEVELS; level++)
+	{
+		if (!SDL_strncasecmp(config_values[setting].string, config_lighting_levels[level],
+			strlen(config_lighting_levels[level]) + 1))
+		{
+			break;
+		}
+	}
+	if (level == NUMBER_OF_LIGHTING_LEVELS)
+	{
+		level = _lighting_enhanced;
+		platform_log("lighting: display.lighting = \"%s\" is not \"xbox\", \"enhanced\" or \"max\"; using \"%s\"",
+			config_values[setting].string, config_lighting_levels[level]);
+		config_value_set_text(setting, config_lighting_levels[level]);
+	}
+	config_lighting_now = level;
+	config_lighting_chosen = config_touched[setting] > 0 || (!config_touched[setting] && config_given[setting]);
+	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
+	{
+		long index = config_lighting_setting(knob);
+		int given;
+
+		if (index < 0)
+			continue;
+		given = config_touched[index] > 0 || (!config_touched[index] && config_given[index]);
+		config_lighting_hand[knob] = (unsigned char)(given != 0);
+		if (given || config_pending[index])
+			continue;
+		{
+			const char *value = config_lighting_knobs[knob].level[level];
+			char fallback[TUNING_VALUE_SIZE * 2];
+
+			config_default_as_text(index, fallback, sizeof(fallback));
+			config_value_set_text(index, value ? value : fallback);
+		}
+	}
+}
+
+/* the lighting's line: "level=NAME" and each knob's "short=value", the
+value followed by (hand), (lighting) for the level's own, or (tuning) for
+Performance's; its length */
+static size_t config_lighting_text(char *text, size_t size)
+{
+	size_t length, knob;
+
+	if (!size)
+		return 0;
+	text[0] = 0;
+	if (config_lighting_now < 0)
+		return 0;
+	length = (size_t)snprintf(text, size, "level=%s%s", config_lighting_levels[config_lighting_now],
+		config_lighting_chosen ? "(hand)" : "");
+	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS && length < size; knob++)
+	{
+		long index = config_lighting_setting(knob);
+		const char *level_value, *source = "";
+		char value[TUNING_VALUE_SIZE], fallback[TUNING_VALUE_SIZE];
+
+		if (index < 0)
+			continue;
+		config_value_as_text(index, value, sizeof(value));
+		config_default_as_text(index, fallback, sizeof(fallback));
+		level_value = config_lighting_knobs[knob].level[config_lighting_now];
+		if (config_lighting_hand[knob])
+			source = "(hand)";
+		else if (level_value && !strcmp(value, level_value) && strcmp(value, fallback))
+			source = "(lighting)";
+		else if (strcmp(value, level_value ? level_value : fallback))
+			source = "(tuning)";
+		length += (size_t)snprintf(text + length, size - length, " %s=%s%s", config_lighting_knobs[knob].short_name,
+			value[0] ? value : "\"\"", source);
+	}
+	if (length >= size)
+		length = size - 1;
+	return length;
+}
+
+/* after config_tuning_apply: the log's lines, at the start every knob, then
+what changed */
+static void config_lighting_say(long changed)
+{
+	size_t knob;
+
+	if (config_lighting_now < 0)
+		return;
+	if (changed < 0)
+	{
+		char summary[LOOK_SUMMARY_SIZE];
+
+		config_lighting_text(summary, sizeof(summary));
+		platform_log("lighting: at=boot %s", summary);
+	}
+	else if (config_lighting_said_level != config_lighting_now)
+	{
+		platform_log("lighting: change level=%s->%s", config_lighting_levels[config_lighting_said_level < 0 ?
+			_lighting_enhanced : config_lighting_said_level], config_lighting_levels[config_lighting_now]);
+	}
+	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
+	{
+		long index = config_lighting_setting(knob);
+		char value[TUNING_VALUE_SIZE];
+
+		if (index < 0)
+			continue;
+		config_value_as_text(index, value, sizeof(value));
+		if (changed >= 0 && strcmp(value, config_lighting_said[knob]))
+		{
+			platform_log("lighting: change %s=%s->%s%s", config_lighting_knobs[knob].short_name, config_lighting_said[knob],
+				value, config_lighting_hand[knob] ? "(hand)" : "");
+		}
+		snprintf(config_lighting_said[knob], sizeof(config_lighting_said[knob]), "%s", value);
+	}
+	config_lighting_said_level = config_lighting_now;
 }
 
 /* the look's line: "look=NAME" and each knob's "short=value", the value
@@ -5998,6 +6221,10 @@ static void config_tuning_apply(long changed)
 			}
 			if (preset_value && !strcmp(preset_value, fallback))
 				preset_value = NULL;
+			/* (a lighting level the player chose comes before
+			Performance's light: config_lighting_apply) */
+			if (preset_value && config_lighting_chosen && config_lighting_knob_of(index) >= 0)
+				preset_value = NULL;
 			config_value_set_text(index, preset_value ? preset_value : fallback);
 			source = preset_value ? _tuning_preset : look_value ? _tuning_look : _tuning_default;
 		}
@@ -6119,8 +6346,10 @@ index) */
 static void config_presets_apply(long changed)
 {
 	config_look_apply(changed);
+	config_lighting_apply();
 	config_tuning_apply(changed);
 	config_look_say(changed);
+	config_lighting_say(changed);
 }
 
 /* the most lines of a file that cannot be read that are skipped to read
@@ -7419,6 +7648,10 @@ void config_look_log(const char *where)
 
 	if (config_look_summary(summary, sizeof(summary)))
 		platform_log("look: at=%s %s", where, summary);
+	pthread_mutex_lock(&config_lock);
+	if (config_lighting_text(summary, sizeof(summary)))
+		platform_log("lighting: at=%s %s", where, summary);
+	pthread_mutex_unlock(&config_lock);
 #else
 	(void)where;
 #endif
@@ -7508,23 +7741,81 @@ static int config_old_look(const char *word)
 	return DEFAULT_LOOK;
 }
 
-/* the value a look setting (knob) had before v0.9.3, under old_look with
-tuning.preset "potato" or not, into value as text, when the preset that
-the two are read as now (config_retire_tuning_preset) gives it another;
-whether it does. Performance's own value, where it set one, came first then
-as now; Performance mode on the Steam Link was no look's until v0.9.3, and
-kept the build's own */
-static int config_old_look_value(size_t knob, int old_look, int potato, char *value, size_t size)
+/* the lighting level a look gives (its display.lighting) */
+static int config_look_lighting(int look)
 {
-	long index = config_look_setting(knob);
+	size_t knob;
+	int level;
+
+	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	{
+		const char *value = config_look_knobs[knob].look[look];
+
+		if (strcmp(config_look_knobs[knob].name, "display.lighting") || !value)
+			continue;
+		for (level = 0; level < NUMBER_OF_LIGHTING_LEVELS; level++)
+		{
+			if (!strcmp(value, config_lighting_levels[level]))
+				return level;
+		}
+	}
+	return _lighting_enhanced;
+}
+
+/* the lighting level a preset gives (its look's display.lighting) */
+static int config_preset_lighting(int preset)
+{
+	return config_look_lighting(config_preset_look(preset));
+}
+
+/* the settings a look gave a value before v0.9.3 (with -1 for one that is
+not this build's): the look's own, with the lighting's settings in place of
+display.lighting (the looks gave them one by one then, as the level of
+their lighting does now: the Xbox look's were the "xbox" level's); how many */
+#define MAXIMUM_OLD_LOOK_SETTINGS (NUMBER_OF_LOOK_KNOBS + NUMBER_OF_LIGHTING_KNOBS)
+static size_t config_old_look_settings(long *settings)
+{
+	size_t count = 0, knob;
+
+	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	{
+		if (strcmp(config_look_knobs[knob].name, "display.lighting"))
+			settings[count++] = config_look_setting(knob);
+	}
+	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
+		settings[count++] = config_lighting_setting(knob);
+	return count;
+}
+
+/* the value a look setting (its index, from config_old_look_settings) had
+before v0.9.3, under old_look with tuning.preset "potato" or not, into
+value as text, when the preset that the two are read as now
+(config_retire_tuning_preset) gives it another; whether it does.
+Performance's own value, where it set one, came first then as now;
+Performance mode on the Steam Link was no look's until v0.9.3, and kept the
+build's own */
+static int config_old_look_value(long index, int old_look, int potato, char *value, size_t size)
+{
 	int preset = potato ? _preset_performance : old_look == _look_xbox ? _preset_xbox : _preset_chupathingy;
-	const char *old_value, *new_value = config_look_knobs[knob].look[config_preset_look(preset)];
-	size_t other;
+	const char *old_value = NULL, *new_value = NULL;
+	long lighting = config_lighting_knob_of(index);
+	size_t knob, other;
 
 	if (index < 0)
 		return 0;
-	old_value = strcmp(config_look_knobs[knob].name, "display.performance_mode") ?
-		config_look_knobs[knob].look[old_look] : NULL;
+	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	{
+		if (config_look_setting(knob) != index)
+			continue;
+		if (strcmp(config_look_knobs[knob].name, "display.performance_mode"))
+			old_value = config_look_knobs[knob].look[old_look];
+		new_value = config_look_knobs[knob].look[config_preset_look(preset)];
+	}
+	if (lighting >= 0)
+	{
+		old_value = config_lighting_knobs[lighting].level[config_look_lighting(old_look)];
+		new_value = config_lighting_knobs[lighting].level[config_preset_lighting(preset)];
+	}
 	for (other = 0; potato && other < NUMBER_OF_TUNING_KNOBS; other++)
 	{
 		if (config_tuning_setting(other) == index && config_tuning_knob_preset(other, _preset_performance))
@@ -7545,17 +7836,21 @@ each look setting the file leaves unset whose value the preset now changes
 stays what it was. Takes text, returns the text to use */
 static char *config_old_look_by_hand(char *text, toml_datum_t table, int old_look, int potato)
 {
-	size_t knob;
+	long settings[MAXIMUM_OLD_LOOK_SETTINGS];
+	size_t count = config_old_look_settings(settings), setting;
 
-	for (knob = 0; text && knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	for (setting = 0; text && setting < count; setting++)
 	{
-		long index = config_look_setting(knob);
-		const char *name = config_look_knobs[knob].name;
+		long index = settings[setting];
+		const char *name;
 		char line[128], value[TUNING_VALUE_SIZE * 2];
 		char *next;
 
-		if (index < 0 || toml_seek(table, name).type != TOML_UNKNOWN ||
-			!config_old_look_value(knob, old_look, potato, value, sizeof(value)))
+		if (index < 0)
+			continue;
+		name = config_settings[index].name;
+		if (toml_seek(table, name).type != TOML_UNKNOWN ||
+			!config_old_look_value(index, old_look, potato, value, sizeof(value)))
 		{
 			continue;
 		}
@@ -7586,7 +7881,8 @@ static void config_old_preset_environment(void)
 	const char *look = getenv("HALO_LOOK"), *tuning = getenv("HALO_TUNING_PRESET");
 	int potato = tuning && !SDL_strncasecmp(tuning, "potato", 7);
 	int file_preset, old_look, preset;
-	size_t knob;
+	long settings[MAXIMUM_OLD_LOOK_SETTINGS];
+	size_t knob, count;
 
 	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM) || getenv("HALO_PRESET") ||
 		(!look && !potato))
@@ -7606,26 +7902,28 @@ static void config_old_preset_environment(void)
 		look && tuning ? " and " : "", tuning ? "HALO_TUNING_PRESET" : "", config_presets[preset]);
 	config_value_set_text(index, config_presets[preset]);
 	config_given[index] = 1;
-	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	count = config_old_look_settings(settings);
+	for (knob = 0; knob < count; knob++)
 	{
-		long setting = config_look_setting(knob);
+		long setting = settings[knob];
 		char value[TUNING_VALUE_SIZE * 2];
 
 		if (setting < 0 || config_given[setting] ||
-			!config_old_look_value(knob, old_look, potato, value, sizeof(value)))
+			!config_old_look_value(setting, old_look, potato, value, sizeof(value)))
 		{
 			continue;
 		}
 		config_value_set_text(setting, value);
 		config_given[setting] = 1;
 		platform_log("settings: display.look = \"%s\"%s (until v0.9.3): %s = %s kept", config_looks[old_look],
-			potato ? " with tuning.preset = \"potato\"" : "", config_look_knobs[knob].name, value);
+			potato ? " with tuning.preset = \"potato\"" : "", config_settings[setting].name, value);
 	}
 }
 #endif
 
-/* the most settings a preset sets: the look's and the knobs' */
-#define MAXIMUM_PRESET_SETTINGS (NUMBER_OF_LOOK_KNOBS + NUMBER_OF_TUNING_KNOBS)
+/* the most settings a preset sets: the look's, the lighting's and the
+knobs' */
+#define MAXIMUM_PRESET_SETTINGS (NUMBER_OF_LOOK_KNOBS + NUMBER_OF_LIGHTING_KNOBS + NUMBER_OF_TUNING_KNOBS)
 
 /* the value a preset gives a setting (its index) the player has not set,
 as config_look_apply and config_tuning_apply work it out, into text (with
@@ -7635,12 +7933,17 @@ static void config_preset_expected(int preset, long index, char *text, size_t si
 	const char *value = NULL;
 	size_t knob;
 
+	long lighting = config_lighting_knob_of(index);
+
 	config_default_as_text(index, text, size);
 	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
 	{
 		if (config_look_setting(knob) == index && config_look_knobs[knob].look[config_preset_look(preset)])
 			snprintf(text, size, "%s", config_look_knobs[knob].look[config_preset_look(preset)]);
 	}
+	/* (the lighting's settings: the level the preset gives) */
+	if (lighting >= 0 && config_lighting_knobs[lighting].level[config_preset_lighting(preset)])
+		snprintf(text, size, "%s", config_lighting_knobs[lighting].level[config_preset_lighting(preset)]);
 	for (knob = 0; knob < NUMBER_OF_TUNING_KNOBS; knob++)
 	{
 		if (config_tuning_setting(knob) != index)
@@ -7668,6 +7971,8 @@ static size_t config_preset_settings(long *settings)
 
 	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
 		candidates[candidate_count++] = config_look_setting(knob);
+	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
+		candidates[candidate_count++] = config_lighting_setting(knob);
 	for (knob = 0; knob < NUMBER_OF_TUNING_KNOBS; knob++)
 		candidates[candidate_count++] = config_tuning_setting(knob);
 	for (knob = 0; knob < candidate_count; knob++)
@@ -7759,5 +8064,92 @@ int config_preset_choose(const char *preset)
 	written = config_write("display.preset", config_presets[index]);
 	for (index = 0; index < count; index++)
 		config_reset(names[index]);
+	return written;
+}
+
+/* ---------- display.lighting (config_lighting_apply) */
+
+/* whether every lighting setting has a level's value (with config_lock held) */
+static int config_lighting_matches(int level)
+{
+	size_t knob;
+
+	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
+	{
+		long index = config_lighting_setting(knob);
+		const char *level_value = config_lighting_knobs[knob].level[level];
+		char wanted[TUNING_VALUE_SIZE * 2], value[TUNING_VALUE_SIZE * 2];
+
+		if (index < 0)
+			continue;
+		if (level_value)
+			snprintf(wanted, sizeof(wanted), "%s", level_value);
+		else
+			config_default_as_text(index, wanted, sizeof(wanted));
+		config_value_as_text(index, value, sizeof(value));
+		if (SDL_strncasecmp(value, wanted, sizeof(value)))
+			return 0;
+	}
+	return 1;
+}
+
+/* The LIGHTING row's word: the level, or "custom" once a setting differs
+from it. A level the player did not choose (only the preset gave it) is
+the one the settings have, so a file from before display.lighting with
+per-pixel lighting set by hand shows MAX; the settings stay what they are,
+and nothing is written. */
+const char *config_lighting_shown(void)
+{
+	const char *shown = "custom";
+	int level;
+
+	/* (the file read first) */
+	config_value("display.lighting", _config_string);
+	pthread_mutex_lock(&config_lock);
+	if (config_lighting_now < 0)
+	{
+		pthread_mutex_unlock(&config_lock);
+		return NULL;
+	}
+	if (config_lighting_matches(config_lighting_now))
+		shown = config_lighting_levels[config_lighting_now];
+	for (level = 0; !config_lighting_chosen && !strcmp(shown, "custom") && level < NUMBER_OF_LIGHTING_LEVELS; level++)
+	{
+		if (config_lighting_matches(level))
+			shown = config_lighting_levels[level];
+	}
+	pthread_mutex_unlock(&config_lock);
+	return shown;
+}
+
+const char *config_lighting_knob(int index)
+{
+	long setting;
+
+	if (index < 0 || (size_t)index >= NUMBER_OF_LIGHTING_KNOBS)
+		return NULL;
+	setting = config_lighting_setting((size_t)index);
+	return setting < 0 ? "" : config_settings[setting].name;
+}
+
+int config_lighting_choose(const char *level)
+{
+	int index, written;
+
+	for (index = 0; index < NUMBER_OF_LIGHTING_LEVELS && SDL_strncasecmp(config_lighting_levels[index], level,
+		strlen(config_lighting_levels[index]) + 1); index++)
+	{
+	}
+	if (index == NUMBER_OF_LIGHTING_LEVELS)
+		return 0;
+	written = config_write("display.lighting", config_lighting_levels[index]);
+	/* (the settings it sets, each back to following it: config_reset) */
+	for (index = 0; index < (int)NUMBER_OF_LIGHTING_KNOBS; index++)
+	{
+		const char *name = config_lighting_knob(index);
+
+		if (name && *name)
+			config_reset(name);
+	}
 	return written;
 }

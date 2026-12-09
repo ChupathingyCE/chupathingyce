@@ -39,7 +39,7 @@ A few people look for most:
 | `display.vsync`, `display.max_fps` | Vertical sync, and a frame rate cap (0 for twice the display's refresh rate, -1 for none). With V-Sync on, a cap under the display's refresh rate holds too (60 at 120 Hz): OpenGL shows each frame for a whole number of refreshes where the cap divides the refresh rate, and the clock holds it elsewhere and on bgfx; a cap at or over the refresh rate is the display's rate. On the Steam Deck in Game Mode (under gamescope), a cap at the display's refresh rate or a whole fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the display, so they don't judder. Everywhere else a cap with V-Sync off works as before. |
 | `display.vrr` | For a variable refresh display (G-SYNC, FreeSync): `"on"` shows the frames with V-Sync and holds them 3 a second under the refresh rate (117 at 120 Hz, or `display.max_fps` where that is lower), so each frame shows as soon as it is ready, with no tearing and no V-Sync lag. `"auto"` turns it on only where the system says VRR is active (gamescope, or a Linux desktop whose display has it on); on Windows and the Mac it stays off, so choose `"on"` there. `"off"` (the default) changes nothing. VARIABLE REFRESH in the display settings. Based on work by goatbutt and the OpenH1 team. Desktop only. |
 | `display.renderer` | What draws the game: `"bgfx"` (Vulkan, or Metal on a Mac; the default on the 64-bit builds since 0.9.3), `"gl"` (OpenGL, the fallback, and the 32-bit builds' default) or, on Windows, `"d3d11"` (Direct3D 11) or `"d3d12"` (Direct3D 12). On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing. The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"bgfx"` (Vulkan, the default), `"gl"` (OpenGL ES, the fallback) or `"vulkan"` (Android's own Vulkan renderer) to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
-| `display.light_effects` | Light from shots, muzzle flashes and glowing things, blocked by walls: `"auto"` (the default), `"high"`, `"low"` or `"off"` (the Xbox's own lighting). LIGHT EFFECTS in the display settings. Based on chestahh's dynamic lighting in GulchCE. Desktop only. |
+| `display.light_effects` | Light from shots, muzzle flashes and glowing things, blocked by walls: `"auto"` (the default), `"high"`, `"low"` or `"off"` (the Xbox's own lighting). Set by LIGHTING (see Lighting below); config.toml only. Based on chestahh's dynamic lighting in GulchCE. Desktop only. |
 | `display.prepare_shaders` | `true` (the default) makes a map's shaders while its loading screen is up, so the game doesn't stutter the first time it draws something. `false` makes each one when it's first needed; the map's list is still kept for when it's on. |
 | `display.medals` | `true` shows your medals in the kill feed as you earn them. Off by default, as Halo shows none. Your service record counts them either way. |
 | `display.interpolation` | `false` keeps the game's own 30 frames a second; Video Setup's Frame Rate at 30 (Xbox) sets it. |
@@ -62,15 +62,15 @@ A few people look for most:
 | `display.first_person_weapon` | `false` hides your weapon and arms in first person; `true` (the default) draws them. Video Setup, View: Weapon Model. |
 | `display.camo_weapon_fix` | `false` (the default) lets a wall close by cut away your camouflaged first-person weapon, as on the Xbox. `true` draws it in front of walls. Drawing only. Video Setup, Advanced: Camo Weapon Fix. Based on work by goatbutt and the OpenH1 team. |
 | `display.plasma_sparks` | `false` (the default) leaves out the blue sparks off a live plasma grenade, as on the Xbox, which never drew them. `true` draws them, at any frame rate. Drawing only. Video Setup, Advanced: Plasma Sparks. Thanks to ugoboom for the idea. |
-| `display.ray_tracing` | Ray-traced lighting, opt-in: `"off"` (the default) draws as the Xbox does; `"shadows"` the sun's shadows of characters, vehicles and props, in place of their projected ones; `"ao"` (SHADOWS + AO) and ambient occlusion and reflections. Traced with Vulkan ray queries beside the OpenGL renderer, on the same GPU, against the level's and the objects' own render meshes as they are drawn (animated); the lightmaps keep the level's own shadows. It needs the OpenGL renderer, 64-bit Linux and a GPU with `VK_KHR_ray_query` (AMD RDNA2 and later, NVIDIA RTX, Intel Arc). While bgfx draws, its rows show UNAVAILABLE (NEEDS THE OPENGL RENDERER) and the setting keeps its value; where it can't run at all (no ray queries, no GL-Vulkan sharing, another platform) the rows are not shown. In a network game no player, vehicle or projectile is made darker than `display.lighting_unit_floor` (0.8 by default). Live, no restart. Video Setup's MODERN LIGHTING page and the Guide's DISPLAY > MODERN LIGHTING. Drawing only: the game, its saves, replays and the network are as before. |
+| `display.ray_tracing` | Ray-traced lighting, opt-in: `"off"` (the default) draws as the Xbox does; `"shadows"` the sun's shadows of characters, vehicles and props, in place of their projected ones; `"ao"` (SHADOWS + AO) and ambient occlusion and reflections. Traced with Vulkan ray queries beside the OpenGL renderer, on the same GPU, against the level's and the objects' own render meshes as they are drawn (animated); the lightmaps keep the level's own shadows. It needs the OpenGL renderer, 64-bit Linux and a GPU with `VK_KHR_ray_query` (AMD RDNA2 and later, NVIDIA RTX, Intel Arc). While bgfx draws, the setting keeps its value. In a network game no player, vehicle or projectile is made darker than `display.lighting_unit_floor` (0.8 by default). Live, no restart. config.toml only for now: its rows are parked until bgfx draws it. Drawing only: the game, its saves, replays and the network are as before. |
 | `display.ray_tracing_quality` | What `display.ray_tracing` costs (RT QUALITY): `"high"` traces every pixel, four rays toward the sun and four of occlusion; `"medium"` one pixel of each 2x2 block a frame at 1280x800 (a different one each frame, brought up to full size by depth and normal after the accumulation over frames), two and two, and the reflected rays for half of those, only where the surface shines; the blocks are wider in a larger view (3x3 at 1920x1080), so that the cost does not grow with the pixels; `"low"` one pixel of each 3x3 block (4x4 at 1920x1080), one and one. The ambient occlusion fades out with distance sooner where the traced blocks are coarse (from about 20 world units at medium, 15 at low, 40 at high), so that far cliffs and ledges don't flicker. `"auto"` (the default) is medium on an integrated GPU (an APU) and high on others. Live, drawing only. |
-| `display.glow`, `display.glow_intensity` | A bloom, opt-in: `"on"` gives lights, self-lit surfaces, plasma and muzzle flashes a soft glow; `"off"` (the default) draws as the Xbox does. `display.glow_intensity` is its strength, 0 to 4 (0.45 by default, GLOW STRENGTH's 100%, a subtle glow; values outside are clamped). `"shafts"`, config.toml only, adds the sky's light streaked toward the sun. On a map that draws its own OpenSauce post-processing (`display.opensauce_post_processing`), the glow is off there and the map's own bloom is drawn instead: GLOW's help line says so. OpenGL and bgfx (bgfx draws `"shafts"` as `"on"`). Video Setup's MODERN LIGHTING page and the Guide's DISPLAY > MODERN LIGHTING. Live, drawing only. |
+| `display.glow`, `display.glow_intensity` | A bloom, opt-in: `"on"` gives lights, self-lit surfaces, plasma and muzzle flashes a soft glow; `"off"` (the default) draws as the Xbox does. `display.glow_intensity` is its strength, 0 to 4 (0.45 by default, a subtle glow; values outside are clamped; config.toml only). `"shafts"`, config.toml only, adds the sky's light streaked toward the sun. On a map that draws its own OpenSauce post-processing (`display.opensauce_post_processing`), the glow is off there and the map's own bloom is drawn instead: OpenGL and bgfx (bgfx draws `"shafts"` as `"on"`). LIGHTING's Max turns it on (64-bit Windows and Linux). Live, drawing only. |
 | `display.lighting_unit_floor` | `0.8` (0.5 to 1.0): the online brightness floor. In a network game `display.ray_tracing` never makes a player, a vehicle or a projectile darker than this, so nobody hides in a shadow only some machines draw. config.toml only. |
 | `display.ragdolls` | `false` (the default) lays a dead body down with its death animation, as on the Xbox. `true`: a character killed plays its death animation and falls limp partway through it, as in Halo 2 and Halo 3: the ragdoll takes over from the animated pose as the body falls or meets a wall or the ground, and follows the animation for a moment so there is no pop. A body an explosion, a melee blow or a vehicle's hit throws into the air plays its airborne death animation as it flies, and goes limp when it hits the ground or a wall; one left on its feet goes limp at once. It comes to rest where it lands (rigid body ragdolls on Jolt Physics, made from each character's own model). Drawing only: the body, its hit boxes, saved games and the network are as before, and each machine simulates its own. Four fall at once at most, twelve are kept. If the physics runs out of memory, the bodies are laid down as on the Xbox and ragdolls stay off until the setting is turned off and on again; the game goes on. Video Setup, Advanced: Ragdolls, and the Guide. Desktop only (Linux, Windows, macOS, FreeBSD). The idea is from jojoxdk's Halo 1 MCC Box3D Physics Mod. |
 | `display.opensauce_post_processing` | `true` (the default) draws the post-processing an OpenSauce map carries, as SPV3's levels and menu do: their tone mapping, visor, lens dirt, film grain, ambient occlusion, depth of field, reflections, motion blur, light shafts and bloom, as the map's own settings turn them on. Only maps with OpenSauce post-processing change; every other map draws as before. `false` draws them without it, for performance: on a heavy level it can cost as much as the rest of the frame. Drawn by the OpenGL and bgfx renderers. OPENSAUCE EFFECTS on the MODS page of the Guide's SETTINGS and the setup screen's Settings. |
 | `display.opensauce_shaders` | `true` (the default) draws the shader extensions an OpenSauce map's model shaders carry, as SPV3's levels do: their normal maps, detail normal maps, specular maps and specular lighting, lit for each pixel, and their BSPs' directional lightmaps. Only maps with them change; every other map draws as before. `false` draws them without. The bgfx renderer only; OpenGL draws them without. Read as a map loads. config.toml only. |
 | `display.developer_flames` | `true` (the default) shows a blue flame on the helmets of verified Chupathingy developers in games on Delta, as Halo 2 did for Bungie's staff. It's made from the map's own flame sprite, and only shows on a player whose Delta name this game checked (bound to the game's host) and shows. Never in your own first-person view, on a camouflaged player or on a body. `false` hides them. Drawing only: nothing about the game changes, and nothing is sent. A developer can turn their own off on their profile's Badges panel on the site. The Guide and the setup screen: Developer Flames. Desktop and Android; the consoles don't show verified names yet. |
-| `display.doors_block_light` | `true` (the default) stops a light behind a closed door from lighting your side of it, such as a plasma bolt in the next room. `false` lets it through, as on the Xbox. Drawing only. Video Setup, Advanced: Doors Block Light. |
+| `display.doors_block_light` | `true` (the default) stops a light behind a closed door from lighting your side of it, such as a plasma bolt in the next room. `false` lets it through, as on the Xbox. Drawing only. Set by LIGHTING (see Lighting below); config.toml only. |
 | `display.far_clip_distance` | How far the world is drawn: 1024 (the Xbox's) by default, up to 10000, for large maps that cut off in the distance. Drawing only. |
 | `display.match_timer` | A multiplayer game's clock: `"off"` (the default), `"remaining"` (the time left, or the time played when there is no time limit) or `"elapsed"` (the time played). An older `true` still works as `"remaining"`. |
 | `display.match_timer_position` | Where the clock goes: `"top"` (the default) or `"bottom_right"`, like later Halo games. |
@@ -210,8 +210,7 @@ change nothing.
 | Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox preset shows |
 | --- | --- | --- | --- | --- | --- |
 | `display.shadow_resolution` | desktop, Android | `256` | the default | `128` | Objects' shadows drawn into the Xbox's 128-pixel maps, with their soft, stepped edges. |
-| `display.light_effects` | desktop | `auto` | the default | `off` | No light from shots, muzzle flashes and glowing things: the Xbox's own lighting. |
-| `display.doors_block_light` | desktop, Android | `true` | the default | `false` | A light in the next room shines through a closed door, as on the Xbox. |
+| `display.lighting` | desktop, Android | `enhanced` | the default | `xbox` | The Xbox's lighting (the table below). |
 | `display.scoreboard_background` | desktop, Android, original Xbox | `true` | the default | `false` | No panel behind the scoreboard's text, as on the Xbox. |
 | `display.high_res_hud` | desktop, Android | `true` | the default | `false` | The HUD drawn from the maps' own pictures. |
 | `display.high_res_text` | desktop, Android | `true` | the default | `false` | The menus' and the HUD's text in the maps' own bitmap fonts. |
@@ -244,6 +243,51 @@ The Steam Link (`HALO_CONSOLE_PERFORMANCE_MODE`) also has
 `display.performance_mode`: the Xbox preset starts with it off, the
 others keep its default, on. A file with both `look = "xbox"` and
 `tuning.preset = "potato"` keeps it on, as it was.
+
+## Lighting
+
+`display.lighting` (LIGHTING in Video Setup, the setup screen and the
+Guide's DISPLAY page) sets how the game is lit in one row:
+
+- `"xbox"` is the original game's lighting.
+- `"enhanced"` (the default) adds light from shots, muzzle flashes and
+  glowing things, and closed doors stop light. It is today's defaults, so
+  nothing changes for anyone by default.
+- `"max"` is Enhanced with per-pixel lighting and, on 64-bit Windows and
+  Linux, the glow.
+
+The settings it sets stay in config.toml for hand tuning, with no rows of
+their own. One you set yourself keeps your value, and LIGHTING then shows
+CUSTOM. Choosing a level sets its settings again. The presets set it too:
+Xbox sets `"xbox"`; Chupathingy and Performance leave `"enhanced"`, and
+Performance turns the light effects off on top (LIGHTING shows CUSTOM
+then). A level you choose comes before Performance's light effects. The
+glow's strength, `display.glow_intensity`, is config.toml only. The
+log says the level and its settings when the game starts and at each map
+(`lighting: at=boot`, `lighting: at=map`), and each change
+(`lighting: change`). The table is made from the code by
+`tools/look_table.py`.
+
+A settings file from before `display.lighting` with some of its settings
+set by hand keeps them, and nothing is written for the level: LIGHTING
+shows the level they make, else CUSTOM, and the presets go on setting the
+rest as before. A file
+with `look = "xbox"` and `tuning.preset = "potato"` keeps the Xbox look's
+lighting under Performance: light through closed doors is written as set
+by hand, and LIGHTING shows XBOX. Ray
+tracing's rows are parked until bgfx draws it (`display.ray_tracing` in
+config.toml still works with the OpenGL renderer).
+
+<!-- lighting table: made by tools/look_table.py, don't edit by hand -->
+
+| Setting | Builds | Default | Xbox sets | Enhanced sets | Max sets |
+| --- | --- | --- | --- | --- | --- |
+| `display.light_effects` | desktop | `auto` | `off` | the default | the default |
+| `display.doors_block_light` | desktop, Android | `true` | `false` | the default | the default |
+| `display.per_pixel_lighting` | desktop, Android | `false` | the default | the default | `true` |
+| `display.glow` | 64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING) | `off` | the default | the default | `on` |
+
+<!-- end of lighting table -->
 
 ## Tuning
 
