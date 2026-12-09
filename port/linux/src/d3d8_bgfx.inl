@@ -2629,18 +2629,135 @@ static void bg_map_loaded(const char *map)
 
 static bgfx_program_handle_t bg_program_get(struct bg_shader *vertex, struct bg_shader *fragment);
 
-/* the pipelines bgfx's Vulkan renderer made while a map was loaded, its
-loading screen included: each is timed from bgfx asking for the cache
+/* bgfx's parallelFor: a few threads of ours that run a batch of its work
+with the render thread (bgfx calls it there, and waits for the batch). On
+Metal, Vulkan and Direct3D 12 a frame's new pipelines are made this way, and
+Metal's shaders compiled, so a map's first frames and the loading screen's
+pipeline warm-up (#2330) make them side by side instead of one at a time.
+bgfx's cache callbacks stay on the render thread; only the driver's compile
+runs on these. HALO_BGFX_THREADS sets how many (0: all on the render
+thread, as before); by default one fewer than the CPU's cores, at most 7 */
+#define BG_POOL_MOST 7
+
+static struct
+{
+	pthread_t threads[BG_POOL_MOST];
+	int count;
+	pthread_mutex_t lock;
+	pthread_cond_t start, done;
+	/* the batch: its function and data, its size and the items a thread
+	takes at a time; the next item not taken (atomic), the batch's number
+	and the threads still in it */
+	bgfx_job_fn_t function;
+	void *data;
+	uint32_t num, grain, next;
+	unsigned long batch;
+	int busy;
+} bg_pool = { .lock = PTHREAD_MUTEX_INITIALIZER, .start = PTHREAD_COND_INITIALIZER,
+	.done = PTHREAD_COND_INITIALIZER };
+
+/* the batch's items, a grain at a time, until none are left */
+static void bg_pool_work(void)
+{
+	uint32_t begin;
+
+	while ((begin = __atomic_fetch_add(&bg_pool.next, bg_pool.grain, __ATOMIC_RELAXED)) < bg_pool.num)
+	{
+		uint32_t end = bg_pool.num - begin > bg_pool.grain ? begin + bg_pool.grain : bg_pool.num;
+
+		bg_pool.function(begin, end, bg_pool.data);
+	}
+}
+
+static void *bg_pool_thread(void *unused)
+{
+	unsigned long seen = 0;
+
+	(void)unused;
+	for (;;)
+	{
+		pthread_mutex_lock(&bg_pool.lock);
+		while (bg_pool.batch == seen)
+			pthread_cond_wait(&bg_pool.start, &bg_pool.lock);
+		seen = bg_pool.batch;
+		pthread_mutex_unlock(&bg_pool.lock);
+		bg_pool_work();
+		pthread_mutex_lock(&bg_pool.lock);
+		if (--bg_pool.busy == 0)
+			pthread_cond_signal(&bg_pool.done);
+		pthread_mutex_unlock(&bg_pool.lock);
+	}
+	return NULL;
+}
+
+/* the threads, once, before bgfx starts (bg_initialize) */
+static void bg_pool_start(void)
+{
+	static BOOL started;
+	const char *wanted = getenv("HALO_BGFX_THREADS");
+	int count = SDL_GetNumLogicalCPUCores() - 1;
+
+	if (started)
+		return;
+	started = TRUE;
+	if (wanted && *wanted)
+		count = atoi(wanted);
+	if (count > BG_POOL_MOST)
+		count = BG_POOL_MOST;
+	while (bg_pool.count < count && pthread_create(&bg_pool.threads[bg_pool.count], NULL, bg_pool_thread, NULL) == 0)
+		bg_pool.count++;
+	platform_log("bgfx: %d threads of ours for its pipelines and shaders%s", bg_pool.count,
+		wanted && *wanted ? " (HALO_BGFX_THREADS)" : "");
+}
+
+static void bg_callback_parallel_for(bgfx_callback_interface_t *self, uint32_t num, uint32_t grain,
+	bgfx_job_fn_t function, void *data)
+{
+	(void)self;
+	if (!grain)
+		grain = 1;
+	if (!bg_pool.count || num <= grain)
+	{
+		if (num)
+			function(0, num, data);
+		return;
+	}
+	pthread_mutex_lock(&bg_pool.lock);
+	bg_pool.function = function;
+	bg_pool.data = data;
+	bg_pool.num = num;
+	bg_pool.grain = grain;
+	__atomic_store_n(&bg_pool.next, 0, __ATOMIC_RELAXED);
+	bg_pool.busy = bg_pool.count;
+	bg_pool.batch++;
+	pthread_cond_broadcast(&bg_pool.start);
+	pthread_mutex_unlock(&bg_pool.lock);
+	/* (this thread works too, then waits for the others' last items) */
+	bg_pool_work();
+	pthread_mutex_lock(&bg_pool.lock);
+	while (bg_pool.busy > 0)
+		pthread_cond_wait(&bg_pool.done, &bg_pool.lock);
+	pthread_mutex_unlock(&bg_pool.lock);
+}
+
+/* the pipelines bgfx made while a map was loaded, its loading screen
+included. Metal's are counted by its compile stats (each one's own time,
+added up, whichever thread made it); Vulkan's each are timed from bgfx asking for the cache
 folder's data (bg_callback_cache_read_size, the first thing it does for a
 draw state it has not made a pipeline for this run) to its handing the
 driver's data back (bg_callback_cache_write), the driver's compile in
-between. Logged when the next map loads (bg_warm), so a log says how much of
-a map's time went to them without debug.gpu_stats; a frame's are in
-bg.account */
+between. With both, the frames that made any and the time they spent in
+bgfx_frame: what the player waited, when bgfx makes them on several
+threads (bg_callback_parallel_for). Logged when the next map loads
+(bg_warm), so a log says how much of a map's time went to them without
+debug.gpu_stats; a frame's are in bg.account */
 static struct
 {
 	unsigned long made, cached, written;
 	double seconds, worst, started;
+	/* the frames that made pipelines, and their time in bgfx_frame */
+	unsigned long frames;
+	double frames_seconds;
 	/* the frame that spent the most on them */
 	unsigned long frame_made;
 	double frame_seconds, frame_worst;
@@ -2649,11 +2766,13 @@ static struct
 
 static void bg_pipelines_log(const char *map)
 {
-	if (bg_vulkan && bg_pipelines.made && *map)
-		platform_log("bgfx: %s made %lu Vulkan pipelines, %.0f ms in all (the slowest %.1f ms; %lu in one frame, "
-			"%.0f ms), %lu with the cache folder's data, %lu written to it", map, bg_pipelines.made,
+	if (bg_pipelines.made && *map)
+		platform_log("bgfx: %s made %lu %s pipelines, %.0f ms in all (the slowest %.1f ms; %lu in one frame, "
+			"%.0f ms), %lu with the cache folder's data, %lu written to it; %lu frames made them, %.0f ms in "
+			"bgfx_frame, with %d threads", map, bg_pipelines.made, bgfx_get_renderer_name(bgfx_get_renderer_type()),
 			bg_pipelines.seconds * 1000.0, bg_pipelines.worst * 1000.0, bg_pipelines.frame_worst_made,
-			bg_pipelines.frame_worst * 1000.0, bg_pipelines.cached, bg_pipelines.written);
+			bg_pipelines.frame_worst * 1000.0, bg_pipelines.cached, bg_pipelines.written, bg_pipelines.frames,
+			bg_pipelines.frames_seconds * 1000.0, bg_pool.count);
 	memset(&bg_pipelines, 0, sizeof(bg_pipelines));
 }
 
@@ -9236,6 +9355,13 @@ static void bg_present(void)
 			(bgfx_mtl_stats.library_seconds - before.library_seconds) * 1000.0, 0.0);
 		bgfx_telemetry_compiles_add(&bg_telemetry.metal_pipelines, bgfx_mtl_stats.pipelines - before.pipelines,
 			(bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds) * 1000.0, 0.0);
+		/* (the map's line, bg_pipelines_log) */
+		bg_pipelines.made += bgfx_mtl_stats.pipelines - before.pipelines;
+		bg_pipelines.frame_made += bgfx_mtl_stats.pipelines - before.pipelines;
+		bg_pipelines.seconds += bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds;
+		bg_pipelines.frame_seconds += bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds;
+		if (bgfx_mtl_stats.pipeline_slowest > bg_pipelines.worst)
+			bg_pipelines.worst = bgfx_mtl_stats.pipeline_slowest;
 #endif
 	}
 	frame_end = stats_seconds();
@@ -9243,6 +9369,11 @@ static void bg_present(void)
 	bg_vertex_map_frame();
 	bg_telemetry_frame(frame_end);
 	bg.account.frame_seconds += frame_end - frame_start;
+	if (bg_pipelines.frame_made)
+	{
+		bg_pipelines.frames++;
+		bg_pipelines.frames_seconds += frame_end - frame_start;
+	}
 	bg_pipelines_frame_end();
 	if (window)
 	{
@@ -9605,6 +9736,7 @@ static const bgfx_callback_vtbl_t bg_callback_table =
 	bg_callback_fatal, bg_callback_trace, bg_callback_profiler_begin, bg_callback_profiler_begin,
 	bg_callback_profiler_end, bg_callback_cache_read_size, bg_callback_cache_read, bg_callback_cache_write,
 	bg_callback_screen_shot, bg_callback_capture_begin, bg_callback_capture_end, bg_callback_capture_frame,
+	bg_callback_parallel_for,
 };
 static bgfx_callback_interface_t bg_callback = { &bg_callback_table };
 
@@ -9860,6 +9992,7 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 			platform_log("bgfx: every vertex range kept at its first draw (HALO_BGFX_VERTEX_CACHE=every)");
 	}
 	init.callback = &bg_callback;
+	bg_pool_start();
 	if (!init.swapChain.nwh)
 	{
 		platform_log("bgfx: the window has no handle for %s", bgfx_get_renderer_name(init.type));
