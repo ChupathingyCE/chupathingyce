@@ -799,8 +799,14 @@ void ui_widget_game_data_function_invoke(
 	if (function >= NUMBEROF(game_data_input_function_list) && function < PC_MENU_FUNCTION_BASE)
 	{
 		static unsigned long reported[(PC_MENU_FUNCTION_BASE + 31) / 32];
+#ifndef HALO_XBOX_CONSOLE
 		extern char const *pc_menu_game_data_input_name(long function_index);
 		char const *name = pc_menu_game_data_input_name((long)function - (NUMBEROF(game_data_input_function_list) - 1));
+#else
+		/* (the original Xbox builds none of the desktop's menus, nor their
+		names) */
+		char const *name = NULL;
+#endif
 
 		if (!(reported[function / 32] & (1UL << (function % 32))))
 		{
