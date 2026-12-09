@@ -177,9 +177,9 @@ void config_map_downloads_reset(void);
 /* (MAP DOWNLOADS's: port_config.h) */
 int config_map_downloads_choose(char const *word);
 /* (3D AUDIO's: port_config.h) */
-char const *config_audio_3d_word(void);
-int config_audio_3d_choose(char const *word);
-void config_audio_3d_reset(void);
+char const *config_audio_spatial_word(void);
+int config_audio_spatial_choose(char const *word);
+void config_audio_spatial_reset(void);
 void platform_display_apply(void);
 void platform_binding_capture_begin(void);
 int platform_binding_capture_poll(int *input);
@@ -449,13 +449,13 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 			snprintf(text, size, "%ldx%ld", 640 * scale, 480 * scale);
 		}
 		/* (Audio Setup's 3D AUDIO: what plays, an older file's audio.hrtf
-		and audio.reverb while audio.3d isn't set, port_config.c's
-		config_audio_3d_word. Its HRTF without the reverb, which the row
+		and audio.reverb while audio.spatial isn't set, port_config.c's
+		config_audio_spatial_word. Its HRTF without the reverb, which the row
 		hasn't, shows as HEADPHONES, and an older file's AUTO without it as
 		AUTO: never written unless picked) */
-		if (!strcmp(name, "audio.3d") && !default_value && config_audio_3d_word())
+		if (!strcmp(name, "audio.spatial") && !default_value && config_audio_spatial_word())
 		{
-			char const *word = config_audio_3d_word();
+			char const *word = config_audio_spatial_word();
 
 			snprintf(text, size, "%s", !strcmp(word, "hrtf") ? "headphones" : !strcmp(word, "custom") ? "auto" : word);
 		}
@@ -529,10 +529,10 @@ static boolean setting_write(char const *name, char const *value)
 	network.playlist_downloads commented out, as the settings rows do) */
 	if (!strcmp(name, "network.map_downloads"))
 		return config_map_downloads_choose(value);
-	/* (Audio Setup's 3D AUDIO: audio.3d, and an older file's audio.hrtf and
+	/* (Audio Setup's 3D AUDIO: audio.spatial, and an older file's audio.hrtf and
 	audio.reverb commented out, as the settings rows do) */
-	if (!strcmp(name, "audio.3d"))
-		return config_audio_3d_choose(value);
+	if (!strcmp(name, "audio.spatial"))
+		return config_audio_spatial_choose(value);
 	/* (Video Setup's PRESET: a preset sets its settings again; CUSTOM keeps
 	them as they are) */
 	if (!strcmp(name, "display.preset"))
@@ -568,7 +568,7 @@ MAP DOWNLOADS (an older playlist_downloads commented out) and 3D AUDIO (an
 older hrtf and reverb commented out); and whether each was shown at its
 default by Y since its page was loaded */
 static char const *const defaulted_settings[] = { "display.vsync", "display.max_fps", "network.map_downloads",
-	"audio.3d" };
+	"audio.spatial" };
 static boolean settings_defaulted[NUMBEROF(defaulted_settings)];
 
 static short defaulted_slot(char const *name)
@@ -600,7 +600,7 @@ static boolean setting_defaults_reset(char const *name)
 		config_map_downloads_reset();
 		return TRUE;
 	case 3:
-		config_audio_3d_reset();
+		config_audio_spatial_reset();
 		return TRUE;
 	default:
 		return FALSE;

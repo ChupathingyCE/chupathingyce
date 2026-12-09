@@ -306,7 +306,7 @@ const char *SDL_GetAudioDeviceName(SDL_AudioDeviceID device)
 	return NULL;
 }
 
-/* (no names, as above: audio.3d = "auto" cannot tell headphones here, and
+/* (no names, as above: audio.spatial = "auto" cannot tell headphones here, and
 leaves the rendering off; "headphones" turns it on) */
 SDL_AudioDeviceID SDL_GetAudioStreamDevice(SDL_AudioStream *stream)
 {

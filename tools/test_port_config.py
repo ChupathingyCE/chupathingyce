@@ -385,7 +385,7 @@ def fresh_file(case, kind):
 
 
 # the settings an older release wrote in every file that this one reads
-# from an older file alone (_platform_old): audio.3d's two, until v0.9.3
+# from an older file alone (_platform_old): audio.spatial's two, until v0.9.3
 RETIRED = {"audio.hrtf": None, "audio.reverb": "true"}
 
 
@@ -2581,44 +2581,44 @@ def test_launcher_mode(program, directory, defaults, kind):
 			f"{label}: ask after a mode")
 
 
-def audio_3d_of(case, environment=None, *choice):
-	_, output = case.run("audio3d", *choice, environment_extra=environment)
+def audio_spatial_of(case, environment=None, *choice):
+	_, output = case.run("spatial", *choice, environment_extra=environment)
 	found = dict(re.findall(r"^audio_([a-z0-9]+)=(.*)$", output, re.M))
-	return found["hrtf"], int(found["reverb"]), found["3d"]
+	return found["hrtf"], int(found["reverb"]), found["spatial"]
 
 
-# audio.3d's words: what each turns on (the HRTF's word, the reverb)
-AUDIO_3D = {"off": ("off", 0), "reverb": ("off", 1), "headphones": ("on", 1), "auto": ("auto", 1), "hrtf": ("on", 0)}
+# audio.spatial's words: what each turns on (the HRTF's word, the reverb)
+AUDIO_SPATIAL = {"off": ("off", 0), "reverb": ("off", 1), "headphones": ("on", 1), "auto": ("auto", 1), "hrtf": ("on", 0)}
 
 
-def test_audio_3d(program, directory, defaults, kind):
-	"""3D AUDIO is one setting, audio.3d: "headphones" (the HRTF and the
+def test_audio_spatial(program, directory, defaults, kind):
+	"""3D AUDIO is one setting, audio.spatial: "headphones" (the HRTF and the
 	reverb), "reverb", "auto", "off" or "hrtf" (the HRTF alone), its default
 	what the two older ones' defaults were. While it isn't set, an older
 	file's audio.hrtf and audio.reverb decide, as before (their variables over
-	audio.3d while HALO_AUDIO_3D isn't set), and nothing is written for any of
-	them as the game starts. A pick writes audio.3d and comments the older
+	audio.spatial while HALO_AUDIO_SPATIAL isn't set), and nothing is written for any of
+	them as the game starts. A pick writes audio.spatial and comments the older
 	lines out where they are; a reset comments out all three. The older two
 	are left out of a new file and never added to an older one."""
-	case = Case(program, directory / "audio_3d")
+	case = Case(program, directory / "audio_spatial")
 	text = fresh_file(case, kind)
 	for key in ("hrtf", "reverb"):
-		check(not re.search(rf"^#? ?{key} = ", text, re.M), f"audio3d/{kind}: {key} in a new file")
-	if "\n# 3d = " not in text:
-		check(kind in ("xbox", "server"), f"audio3d/{kind}: no audio.3d")
+		check(not re.search(rf"^#? ?{key} = ", text, re.M), f"audio_spatial/{kind}: {key} in a new file")
+	if "\n# spatial = " not in text:
+		check(kind in ("xbox", "server"), f"audio_spatial/{kind}: no audio.spatial")
 		return
 	console = kind in ("console", "x360", "wiiu")
 	old_hrtf, old_reverb = ("off" if console else "on"), 1
 	default = "reverb" if console else "headphones"
-	check(re.search(rf'^# 3d = "{default}"$', text, re.M), f"audio3d/{kind}: the default line")
-	check(audio_3d_of(case) == (*AUDIO_3D[default], default), f"audio3d/{kind}: a new file's {audio_3d_of(case)}")
+	check(re.search(rf'^# spatial = "{default}"$', text, re.M), f"audio_spatial/{kind}: the default line")
+	check(audio_spatial_of(case) == (*AUDIO_SPATIAL[default], default), f"audio_spatial/{kind}: a new file's {audio_spatial_of(case)}")
 	number = 0
 	for three, hrtf, reverb in itertools.product((None, '"reverb"', '"Headphones"', '"hrtf"', '"bogus"'),
 		(None, '"on"', '"off"', '"auto"', '"speakers"'), (None, "true", "false")):
-		values = {name: value for name, value in zip(("audio.3d", "audio.hrtf", "audio.reverb"), (three, hrtf, reverb))
+		values = {name: value for name, value in zip(("audio.spatial", "audio.hrtf", "audio.reverb"), (three, hrtf, reverb))
 			if value}
-		label = f"audio3d/{kind}/{values}"
-		case = Case(program, directory / f"audio_3d_{number}")
+		label = f"audio_spatial/{kind}/{values}"
+		case = Case(program, directory / f"audio_spatial_{number}")
 		number += 1
 		case.path.write_text(with_lines(text, values))
 		before = case.text()
@@ -2630,35 +2630,35 @@ def test_audio_3d(program, directory, defaults, kind):
 
 		if three:
 			word = three.strip('"').lower()
-			want_hrtf, want_reverb = AUDIO_3D.get(word, AUDIO_3D[default])
+			want_hrtf, want_reverb = AUDIO_SPATIAL.get(word, AUDIO_SPATIAL[default])
 		else:
 			want_hrtf, want_reverb = older()
-		shown = next((word for word, levels in AUDIO_3D.items() if levels == (want_hrtf, want_reverb)), "custom")
+		shown = next((word for word, levels in AUDIO_SPATIAL.items() if levels == (want_hrtf, want_reverb)), "custom")
 		want = (want_hrtf, want_reverb, shown)
 		for _ in range(3):
-			check(audio_3d_of(case) == want, f"{label}: {audio_3d_of(case)} not {want}")
+			check(audio_spatial_of(case) == want, f"{label}: {audio_spatial_of(case)} not {want}")
 			check(case.text() == before, f"{label}: written")
-		# (the environment: audio.3d's over the file's; the older two's over
-		# audio.3d, while its own isn't set)
-		check(audio_3d_of(case, {"HALO_AUDIO_3D": "off"}) == ("off", 0, "off"), f"{label}: HALO_AUDIO_3D=off")
-		check(audio_3d_of(case, {"HALO_REVERB": "false"})[1] == 0, f"{label}: HALO_REVERB=false")
-		check(audio_3d_of(case, {"HALO_AUDIO_HRTF": "off"})[0] == "off", f"{label}: HALO_AUDIO_HRTF=off")
-		check(audio_3d_of(case, {"HALO_AUDIO_HRTF": "off", "HALO_AUDIO_3D": "auto"}) == ("auto", 1, "auto"),
-			f"{label}: HALO_AUDIO_3D over the older variables")
+		# (the environment: audio.spatial's over the file's; the older two's over
+		# audio.spatial, while its own isn't set)
+		check(audio_spatial_of(case, {"HALO_AUDIO_SPATIAL": "off"}) == ("off", 0, "off"), f"{label}: HALO_AUDIO_SPATIAL=off")
+		check(audio_spatial_of(case, {"HALO_REVERB": "false"})[1] == 0, f"{label}: HALO_REVERB=false")
+		check(audio_spatial_of(case, {"HALO_AUDIO_HRTF": "off"})[0] == "off", f"{label}: HALO_AUDIO_HRTF=off")
+		check(audio_spatial_of(case, {"HALO_AUDIO_HRTF": "off", "HALO_AUDIO_SPATIAL": "auto"}) == ("auto", 1, "auto"),
+			f"{label}: HALO_AUDIO_SPATIAL over the older variables")
 		check(case.text() == before, f"{label}: written by the environment")
-		# (a pick: audio.3d written, the older lines commented out where they
+		# (a pick: audio.spatial written, the older lines commented out where they
 		# are, nothing added; read the same at the next start)
-		case.run("audio3d", "reverb")
+		case.run("spatial", "reverb")
 		after = case.text()
-		check(re.search(r'^3d = "reverb"$', after, re.M) and not re.search(r"^(?:hrtf|reverb) = ", after, re.M),
+		check(re.search(r'^spatial = "reverb"$', after, re.M) and not re.search(r"^(?:hrtf|reverb) = ", after, re.M),
 			f"{label}: reverb picked: {after}")
 		for key, value in (("hrtf", hrtf), ("reverb", reverb)):
 			check((re.search(rf"^# {key} = ", after, re.M) is not None) == (value is not None),
 				f"{label}: {key}'s line after a pick")
-		check(audio_3d_of(case) == ("off", 1, "reverb"), f"{label}: reverb picked {audio_3d_of(case)}")
-		case.run("audio3d", "reset")
-		check(audio_3d_of(case) == (*AUDIO_3D[default], default) and
-			not re.search(r"^(?:3d|hrtf|reverb) = ", case.text(), re.M), f"{label}: reset")
+		check(audio_spatial_of(case) == ("off", 1, "reverb"), f"{label}: reverb picked {audio_spatial_of(case)}")
+		case.run("spatial", "reset")
+		check(audio_spatial_of(case) == (*AUDIO_SPATIAL[default], default) and
+			not re.search(r"^(?:spatial|hrtf|reverb) = ", case.text(), re.M), f"{label}: reset")
 
 
 def test_rows_downloads(program, directory, kind):
@@ -3798,7 +3798,7 @@ def main():
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_audio_3d):
+				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_audio_spatial):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

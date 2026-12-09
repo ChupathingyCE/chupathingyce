@@ -320,10 +320,10 @@ SCREENS = {
             # (read when the game starts: dsound_sdl.c)
             ("SPEAKERS:", "audio.channels", [("AUTO", "auto"), ("STEREO", "stereo"), ("5.1", "5.1"), ("7.1", "7.1")],
              "Stereo or surround. Takes effect on restart.", "desktop"),
-            # (audio.3d: the HRTF and the reverb as one, port_config.c's
-            # config_audio_3d_word, an older file's two while it isn't set;
-            # menu_functions.c writes it with config_audio_3d_choose)
-            ("3D AUDIO:", "audio.3d", [("OFF", "off"), ("REVERB", "reverb"), ("HEADPHONES", "headphones"),
+            # (audio.spatial: the HRTF and the reverb as one, port_config.c's
+            # config_audio_spatial_word, an older file's two while it isn't set;
+            # menu_functions.c writes it with config_audio_spatial_choose)
+            ("3D AUDIO:", "audio.spatial", [("OFF", "off"), ("REVERB", "reverb"), ("HEADPHONES", "headphones"),
                                        ("AUTO", "auto")],
              "Headphones is the Xbox's 3D sound and echo.\nReverb alone suits speakers.", None),
             ("DOPPLER:", "audio.doppler", ON_OFF,

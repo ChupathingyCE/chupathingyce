@@ -216,7 +216,7 @@ static struct screen_page const video_pages[] =
 
 static char const *const audio_main[] =
 {
-	"audio.volume", "audio.music_volume", "audio.effects_volume", "audio.device", "audio.channels", "audio.3d",
+	"audio.volume", "audio.music_volume", "audio.effects_volume", "audio.device", "audio.channels", "audio.spatial",
 	"audio.doppler", "audio.hit_sounds", "game.mods", NULL
 };
 static struct screen_page const audio_pages[] =
