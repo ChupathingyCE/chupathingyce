@@ -544,7 +544,8 @@ static int lenient_string(struct json *json, char *text, int size)
 }
 
 /* one publishedfiledetails object; *kept when it is a Halo CE item of MCC's */
-static int read_details_fields(struct json *json, struct workshop_browser_item *item, int *kept, char **full)
+static int read_details_fields(struct json *json, struct workshop_browser_item *item, int *kept, char **full,
+	long long *steam_result)
 {
 	/* (each call's own: the Workshop reads answers on several threads at once) */
 	char text[LONGEST_TEXT * 4];
@@ -652,6 +653,8 @@ static int read_details_fields(struct json *json, struct workshop_browser_item *
 	item->tags = (multiplayer ? WORKSHOP_TAG_MULTIPLAYER : 0) | (campaign ? WORKSHOP_TAG_CAMPAIGN : 0);
 	/* (MCC's Workshop mixes its games: only Halo CE's, tagged Halo1) */
 	*kept = item->id[0] && item->title[0] && result == 1 && app == 976730 && halo1;
+	if (steam_result)
+		*steam_result = result;
 	return 1;
 }
 
@@ -664,7 +667,7 @@ static int read_details_item(struct json *json, struct workshop_browser_item *it
 
 	if (full)
 		*full = NULL;
-	sound = read_details_fields(json, item, kept, full);
+	sound = read_details_fields(json, item, kept, full, NULL);
 	if (full && (!sound || !*kept))
 	{
 		free(*full);
@@ -760,6 +763,42 @@ int workshop_browser_read_details_full(const char *text, int length, struct work
 int workshop_browser_read_details(const char *text, int length, struct workshop_browser_item *items, int maximum)
 {
 	return workshop_browser_read_details_full(text, length, items, maximum, NULL);
+}
+
+long long workshop_browser_read_details_result(const char *text, int length)
+{
+	struct json json;
+	struct workshop_browser_item item;
+	char key[32];
+	long long result = -1;
+	int kept;
+
+	if (!text || length <= 0 || length > 2 * 1024 * 1024)
+		return -1;
+	json.at = text;
+	json.end = text + length;
+	if (!take(&json, '{') || !json_string(&json, key, sizeof(key)) || strcmp(key, "response") || !take(&json, ':') ||
+		!take(&json, '{') || take(&json, '}'))
+	{
+		return -1;
+	}
+	do
+	{
+		if (!json_string(&json, key, sizeof(key)) || !take(&json, ':'))
+			return -1;
+		if (!strcmp(key, "publishedfiledetails"))
+		{
+			if (!take(&json, '[') || peek(&json, ']') ||
+				!read_details_fields(&json, &item, &kept, NULL, &result))
+			{
+				return -1;
+			}
+			return result;
+		}
+		if (!json_skip(&json, 2))
+			return -1;
+	} while (take(&json, ','));
+	return -1;
 }
 
 /* the item ids of the page's links to items, each once, in the page's order
