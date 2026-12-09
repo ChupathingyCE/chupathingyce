@@ -2959,7 +2959,11 @@ static void match_join(void)
 	delta_peer_game_set_match_ticket(ticket);
 	csmemset(ticket, 0, sizeof(ticket));
 	platform_log("Matchmaking: joining the game found (%s, %s)", guide.match.map, guide.match.game_type);
-	if (!p2p_join_invite(guide.match.join))
+	/* (in the menus, Online Games joins it as a pasted link does, as a
+	party follows its leader; elsewhere the link alone) */
+	if (guide.open)
+		guide_close();
+	if (!browser_screen_join_link(guide.match.join, "the match") && !p2p_join_invite(guide.match.join))
 	{
 		platform_log("Matchmaking: couldn't reach the game (the link didn't read)");
 		browser_match_act("failed", guide.match_joining, match_players(), guide.name);
@@ -3022,7 +3026,23 @@ static void match_update(void)
 			read = TRUE;
 			test = getenv("HALO_TEST_MATCHMAKING");
 		}
-		if (test && test[0])
+		/* (party:CODE: this copy joins that party, and waits for its
+		leader's search) */
+		if (test && !strncmp(test, "party:", 6))
+		{
+			if (!guide.match_test_searched && main_menu_is_active() && !guide.party.has && !guide.party_acting)
+			{
+				static unsigned long joined_time;
+
+				if (!joined_time || system_milliseconds() - joined_time >= 15000)
+				{
+					joined_time = system_milliseconds() | 1;
+					platform_log("Matchmaking: test party join");
+					party_act("join", test + 6);
+				}
+			}
+		}
+		else if (test && test[0])
 		{
 			comma = strchr(test, ',');
 			snprintf(playlist, sizeof(playlist), "%.*s", comma ? (int)(comma - test) : (int)strlen(test), test);
@@ -3070,7 +3090,10 @@ static void match_update(void)
 			platform_log("Matchmaking: joined the game");
 			browser_match_act("joined", guide.match_joining, match_players(), guide.name);
 		}
-		else if (!guide.match_joined && (p2p_join_failure() ||
+		/* (a join failure is the last invite's until this one has had a
+		few seconds) */
+		else if (!guide.match_joined && ((p2p_join_failure() &&
+			system_milliseconds() - guide.match_join_time >= SOCIAL_MATCH_JOIN_SETTLE) ||
 			system_milliseconds() - guide.match_join_time >= SOCIAL_MATCH_JOIN_TIME))
 		{
 			platform_log("Matchmaking: couldn't reach the game");

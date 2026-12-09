@@ -4119,7 +4119,10 @@ static void update_match(void)
 	linked = browser.profile_linked || (browser.game_profile_has && browser.game_profile.linked);
 	snprintf(name, sizeof(name), "%s", linked ? "" : matchmaking.name);
 	players = matchmaking.players;
-	polling = !wanted && matchmaking.polling && elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL);
+	/* (searching or matched; and a party's member now and then while the
+	site has matchmaking, so that it learns its leader searched) */
+	polling = !wanted && matchmaking.known == 1 && (matchmaking.polling ? elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL) :
+		browser.party.has && elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL_PARTY));
 	listing = !wanted && !polling && (!matchmaking.known || elapsed(matchmaking.listed_time,
 		matchmaking.list_wanted ? 10000 : SOCIAL_MATCH_PLAYLISTS_AGAIN));
 	pthread_mutex_unlock(&browser_lock);

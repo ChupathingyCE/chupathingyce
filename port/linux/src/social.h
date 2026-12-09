@@ -759,6 +759,10 @@ enum
 	SOCIAL_MATCH_TICKET_BYTES = 128,
 	SOCIAL_MATCH_TICKET_SIZE = 2 * 128 + 1,
 	SOCIAL_MATCH_POLL = 3000,
+	/* (a party's member while not searching: whether its leader did) */
+	SOCIAL_MATCH_POLL_PARTY = 5000,
+	/* (a join's failure read only this long after it started) */
+	SOCIAL_MATCH_JOIN_SETTLE = 10000,
 	/* the playlists asked for again this often (and when the Guide opens) */
 	SOCIAL_MATCH_PLAYLISTS_AGAIN = 5 * 60000,
 	/* a found game not reached in this long: failed */
