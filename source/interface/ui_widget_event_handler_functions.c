@@ -3857,6 +3857,7 @@ boolean ui_widget_event_handler_function_invoke(
 	return FALSE;
 }
 
+#ifdef HALO_GUIDE
 /* port: a function run by its name (the Xbox's, or the menus' own,
 menu_tags.c's port_function_names) for the first player's screen up, as a
 handler of it would run it: for the Chupathingy menus' screens drawn on the
@@ -3887,6 +3888,7 @@ boolean ui_widget_port_run_function(
 	}
 	return FALSE;
 }
+#endif
 
 /* port: a function's name, as the tags name it, by its index (NULL past the
 last), for the menus' files (port/linux/game/menu_tags.c) */
