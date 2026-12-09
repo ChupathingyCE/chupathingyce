@@ -4,6 +4,13 @@ Most settings are in the game's menus. Everything else is in one file,
 `config.toml`. The game writes it the first time it starts. Every setting is
 in it, commented out at its default, with a line or two about what it does.
 
+On a computer, the setup screen's Settings has the rest too: ALL lists, by
+section, every setting its other tabs don't have. No setting shows twice on
+the setup screen, in the menus or in the Delta Guide. ALL leaves
+out text (addresses, file names, colors), keys, the settings LIGHTING and
+the Steam Link's PRESET set, the game's own records, the older settings a
+newer one took over, and the `debug` and `console` settings.
+
 To change a setting:
 
 1. Close the game.

@@ -3162,12 +3162,198 @@ def test_xbox_follows_new_defaults(program, directory):
 	check(values["game.start_with_one_player"] == "false" and values["display.widescreen"] == "dashboard",
 		f"xbox/chosen: {values}")
 
+# ---------- one home for each setting (the menus, the Guide, the setup
+# screen), and the setup screen's ALL
+
+
+def all_lines(output):
+	"""settings_rows_test's all: key -> ("listed", label, value, help, shown
+	now) or (why it's out,)"""
+	return {key: tuple(text.split("|")) for key, text in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.all=(.*)$", output, re.M)}
+
+
+def file_lines(text, key):
+	"""a key's lines in config.toml, written or commented out"""
+	name = key.split(".", 1)[1]
+	return re.findall(rf"^\s*#?\s*{name}\s*=.*$", text, re.M)
+
+
+def test_rows_all(program, directory, kind):
+	"""The setup screen's ALL (settings_rows.c's settings_all_*): every
+	setting of the build's table is listed there, or has a row on another
+	place of the setup screen, or is left out with a reason (debug.* gated,
+	console.* a console's, text, a key, retired, LIGHTING's...). A listed
+	row has a short label and help; each step writes what config_write (or
+	a page's row) writes for that value, its values go round, and Y puts
+	the default back as config_reset does. Only the builds with the setup
+	screen (launcher.h's HALO_LAUNCHER): not Android's or a console's."""
+	if kind in ("android", "console"):
+		return
+	case = Case(program, directory / "all")
+	fresh_file(case, kind)
+	fresh = case.text()
+	_, output = case.run("rows", "all")
+	rows = all_lines(output)
+	check(rows, f"all/{kind}: nothing: {output[-400:]}")
+	listed = {key: row for key, row in rows.items() if row[0] == "listed"}
+	check(listed, f"all/{kind}: no setting listed")
+	for key, row in rows.items():
+		check(row[0] != "no row yet", f"all/{kind}: {key} has no label in settings_rows.c's all_settings, "
+			"and no reason in all_left_out")
+		if key.startswith(("debug.", "console.")):
+			check(row[0] != "listed", f"all/{kind}: {key} listed")
+	_, homes_output = case.run("rows", "homes")
+	setup_homes = set(re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.home=setup:", homes_output, re.M))
+	for key, row in listed.items():
+		_, label, value, help_text, _ = row
+		check(key not in setup_homes, f"all/{kind}: {key} is on another tab too")
+		check(label and len(label) <= 22 and label == label.upper() and "." not in label and "_" not in label,
+			f"all/{kind}: {key}'s label {label!r}")
+		check(help_text and len(help_text) <= 100 and not re.search(r"\b[a-z_]+\.[a-z_]{2,}", help_text),
+			f"all/{kind}: {key}'s help {help_text!r}")
+		check(value, f"all/{kind}: {key} shows no value")
+	# (the reasons a setting is out, for the record)
+	reasons = {}
+	for key, row in rows.items():
+		if row[0] != "listed":
+			reasons.setdefault(row[0], []).append(key)
+	(directory / "all_reasons.txt").write_text("".join(f"{reason}: {' '.join(keys)}\n"
+		for reason, keys in sorted(reasons.items())))
+	# (each listed setting: its steps all the way round, in one run; its
+	# first step written as the page's row or config_write writes that
+	# value; then Y, as the default is put back)
+	for key in listed:
+		case.path.write_text(fresh)
+		_, output = case.run("rows", "value", key)
+		page_row = row_values(output).get(key)
+		_, output = case.run("rows", *(["allstep", key, "1"] * 50))
+		shown = re.findall(rf"^{re.escape(key)}\.allvalue=(.*)$", output, re.M)
+		check(len(shown) == 50 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
+		check(listed[key][2] in shown, f"all/{kind}/{key}: its values don't come round to {listed[key][2]}: {shown}")
+		case.path.write_text(fresh)
+		_, output = case.run("rows", "allstep", key, "1")
+		after = case.text()
+		other = Case(program, directory / "all_other")
+		other.path.write_text(fresh)
+		if page_row:
+			# (a page's row: the same as its own step on the same file)
+			other.run("rows", "change", key, "1")
+			check(other.text() == after, f"all/{kind}/{key}: ALL's step and the row's differ")
+		else:
+			check("allstep=1" in output, f"all/{kind}/{key}: not written: {output}")
+			written = [line for line in file_lines(after, key) if not line.lstrip().startswith("#")]
+			check(written, f"all/{kind}/{key}: no line written")
+			value = written[-1].split("=", 1)[1].strip().strip('"')
+			other.run("write", key, value)
+			check(other.text() == after, f"all/{kind}/{key}: ALL's step and config_write {value} differ")
+		case.run("rows", "allreset", key)
+		other.path.write_text(after)
+		if page_row:
+			other.run("rows", "reset", key)
+		else:
+			other.run("reset", key)
+		check(other.text() == case.text(), f"all/{kind}/{key}: ALL's Y and the default differ")
+
+
+def test_rows_homes(program, directory, kind):
+	"""A setting shows once in the Guide's SETTINGS and once on the setup
+	screen (its tabs, PLAY, PATHS and ALL), never twice in one."""
+	case = Case(program, directory / "homes")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "homes")
+	places = {}
+	for key, layer, place in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.home=(\w+):(.*)$", output, re.M):
+		places.setdefault((layer, key), []).append(place)
+	check(places, f"homes/{kind}: none: {output[-400:]}")
+	for (layer, key), where in places.items():
+		check(len(where) == 1, f"homes/{kind}: {key} twice in the {layer}: {where}")
+	for key in ("launcher.mode", "paths.data"):
+		check(("setup", key) not in places, f"homes/{kind}: {key} on a tab and on its own row")
+
+
+def menus_rows():
+	"""the menus' rows of config.toml's settings, by menu engine: (engine,
+	platform or None, key, where)"""
+	sys.path.insert(0, str(ROOT / "tools"))
+	import port_settings
+	rows = []
+
+	def screen_rows(name, spec):
+		for row in spec["rows"]:
+			yield "main", row
+		for view, _, _, view_rows in spec.get("views", []):
+			for row in view_rows:
+				yield view, row
+
+	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items(),
+			("host_options", port_settings.HOST_OPTIONS)]:
+		for view, row in screen_rows(name, spec):
+			if row[1] and not row[1].startswith(("site.", "profile.")):
+				rows.append(("widgets", row[4], row[1], f"{name}/{view}"))
+	for view, view_rows in (("mouse", port_settings.MOUSE_ROWS), ("gamepad", port_settings.GAMEPAD_ROWS),
+			("gyro", port_settings.GYRO_ROWS)):
+		for row in view_rows:
+			if not row[1].startswith("profile."):
+				rows.append(("widgets", row[4], row[1], f"controls_setup/{view}"))
+	# (the overlay's pages, menu_screens.c's lists, and Delta Profile's
+	# privacy rows, profile_screen.c's, which every menu set shows)
+	screens = (ROOT / "port/linux/game/menu_screens.c").read_text()
+	for name, body in re.findall(r"static char const \*const (\w+)\[\] =\s*\{(.*?)\};", screens, re.S):
+		for key in re.findall(r'"([a-z_]+\.[a-z_0-9]+)"', body):
+			rows.append(("overlay", None, key, name))
+	profile = (ROOT / "port/linux/game/profile_screen.c").read_text()
+	body = profile[profile.index("privacy_rows[] ="):]
+	body = body[:body.index("};")]
+	for key in re.findall(r'_privacy_game, "([a-z_]+\.[a-z_0-9]+)"', body):
+		rows.append(("overlay", None, key, "delta_profile/privacy"))
+	return rows
+
+
+def test_menus_one_home():
+	"""A setting has one row in the menus: never twice in one menu engine's
+	pages (the widgets' XML of tools/port_settings.py, the overlay's
+	menu_screens.c) on any platform. The Delta Profile's Privacy has the
+	profile's own; the stats sent and Discord's status are Network Setup's."""
+	rows = menus_rows()
+	for engine in ("widgets", "overlay"):
+		for platform in ("desktop", "android", "switch", "console"):
+			seen = {}
+			for row_engine, row_platform, key, where in rows:
+				if row_engine != engine or (row_platform and platform not in row_platform.split()):
+					continue
+				seen.setdefault(key, []).append(where)
+			for key, where in seen.items():
+				check(len(where) == 1, f"menus/{engine}/{platform}: {key} in {where}")
+
+
+def test_all_table_keys():
+	"""settings_rows.c's ALL tables name settings the table has, and each
+setting's section is one of config.toml's (ALL lists by them)."""
+	config = (ROOT / "port/linux/src/port_config.c").read_text()
+	names = set(re.findall(r'^\t\{ "([a-z_]+\.[a-z_0-9]+)", _config', config, re.M))
+	sections = config[config.index("} config_sections[] ="):]
+	sections = set(re.findall(r'^\t\{ "([a-z_]+)", [01],', sections[:sections.index("};")], re.M))
+	for name in names:
+		check(name.split(".", 1)[0] in sections, f"all: {name}'s section isn't in config_sections")
+	rows = (ROOT / "port/linux/src/settings_rows.c").read_text()
+	block = rows[rows.index("all_settings[] ="):]
+	for key in re.findall(r'^\t\{ "([a-z_]+\.[a-z_0-9]+)", "', block, re.M):
+		check(key in names, f"all: {key} is in settings_rows.c's ALL tables, not in port_config.c's")
+
+
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--cc", default=os.environ.get("CC", "cc"))
 	arguments = parser.parse_args()
 	failures = 0
+	for test in (test_menus_one_home, test_all_table_keys):
+		try:
+			test()
+			print(f"ok   {test.__name__}")
+		except AssertionError as error:
+			print(f"FAIL {test.__name__}: {error}")
+			failures += 1
 	with tempfile.TemporaryDirectory() as directory:
 		directory = Path(directory)
 		program = build(arguments.cc, "xbox", directory / "xbox")
@@ -3197,7 +3383,8 @@ def main():
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
-				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads):
+				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
+				test_rows_all):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
