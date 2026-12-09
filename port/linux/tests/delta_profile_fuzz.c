@@ -38,6 +38,23 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 	memset(&state, 0, sizeof(state));
 	delta_profile_parse_social(text, &state);
 	delta_profile_parse_party(text, &state);
+	{
+		static struct social_match match;
+		int index;
+
+		/* (what is read stays inside its fields) */
+		if (delta_profile_parse_match(text, &match))
+		{
+			if (match.playlist_count < 0 || match.playlist_count > SOCIAL_MATCH_PLAYLISTS ||
+				strlen(match.ticket) >= sizeof(match.ticket) || strlen(match.join) >= sizeof(match.join))
+				__builtin_trap();
+			for (index = 0; index < match.playlist_count; index++)
+			{
+				if (!match.playlists[index].id[0] || match.playlists[index].searching < 0)
+					__builtin_trap();
+			}
+		}
+	}
 	delta_profile_parse_text(text, "reason", small, (int)sizeof(small));
 	delta_profile_parse_join(text, small, (int)sizeof(small));
 	free(text);

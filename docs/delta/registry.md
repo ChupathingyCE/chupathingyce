@@ -107,6 +107,7 @@ never carries: retired ones, and the game list's own.
 | 26 | `lobby_ready` | in use |  |  |
 | 27 | `grenade_counts` | in use |  |  |
 | 28 | `biped_seats` | proposal |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released |
+| 29 | `match_ticket` | proposal |  | matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released |
 
 ## Wire IDs
 
@@ -345,6 +346,7 @@ sent; none means any Delta session.
 | 40 | LOBBY_READY | client to host | `lobby_ready` |
 | 41 | LOBBY_STATE | host to client | `lobby_ready` |
 | 42 | GRENADE_COUNTS | host to client | `grenade_counts` |
+| 43 | MATCH_TICKET | client to host | `match_ticket` |
 
 ## Map families
 

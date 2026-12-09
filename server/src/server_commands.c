@@ -57,6 +57,7 @@ change.
 #endif
 #include "command_line.h"
 #include "dedicated.h"
+#include "server_matchmaking.h"
 #include "delta.h"
 #ifdef HALO_SERVER
 /* (the server program's control unit, built with the host's ABI: plain
@@ -2967,7 +2968,15 @@ static void link_status(
 		command_output_printf(&output, ", \"moderator_key_verified\": %s}",
 			server_moderation_machine_key(player->machine_index, key) ? "true" : "false");
 	}
-	command_output_printf(&output, "]}");
+	command_output_printf(&output, "]");
+	/* (a matchmaking server's state: server_matchmaking.c) */
+	{
+		static char match[10 * 1024];
+
+		if (server_matchmaking_status_json(match, sizeof(match)) > 0)
+			command_output_printf(&output, ", %s", match);
+	}
+	command_output_printf(&output, "}");
 	if (!output.truncated)
 		server_link_set_status(text);
 	(void)game;
@@ -3365,7 +3374,7 @@ void server_commands_update(
 		}
 		/* the server's state, for the site, every few seconds */
 		if (system_milliseconds() - server_commands_globals.link_status_time >= 5000 ||
-			!server_commands_globals.link_status_time)
+			!server_commands_globals.link_status_time || server_matchmaking_status_changed())
 		{
 			server_commands_globals.link_status_time = system_milliseconds();
 			link_status();

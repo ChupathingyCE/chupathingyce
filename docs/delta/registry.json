@@ -387,6 +387,13 @@
       "status": "proposal",
       "ports_never_send": false,
       "note": "OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released"
+    },
+    {
+      "bit": 29,
+      "name": "match_ticket",
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released"
     }
   ],
   "wires": {
@@ -1302,6 +1309,12 @@
       "name": "GRENADE_COUNTS",
       "direction": "host to client",
       "capability": "grenade_counts"
+    },
+    {
+      "type": 43,
+      "name": "MATCH_TICKET",
+      "direction": "client to host",
+      "capability": "match_ticket"
     }
   ],
   "map_families": [
