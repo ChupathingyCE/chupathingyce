@@ -440,9 +440,14 @@ class Art:
                          if scale % factor == 0 and max(shown_width, shown_height) * factor <= MAXIMUM_SIZE] or [1])
             frames = []
             for platform, factor in zip(PAINTED_PLATFORMS, (scale, small)):
+                reduced = bleed(area_reduce(image, scale // factor))
+                if factor == scale and np.array_equal(reduced, image):
+                    # (the redraw as it is: its copy in SVG_COPIES is the file, not a second one)
+                    frames.append((copy.relative_to(MENUS).as_posix(), platform, shown_width, shown_height))
+                    continue
                 png = f"ce/{relative}__{index}.png" if factor == scale else f"ce/{relative}__{index}_{factor}x.png"
                 (MENUS / png).parent.mkdir(parents=True, exist_ok=True)
-                Image.fromarray(bleed(area_reduce(image, scale // factor)), "RGBA").save(MENUS / png, optimize=True)
+                Image.fromarray(reduced, "RGBA").save(MENUS / png, optimize=True)
                 frames.append((png, platform, shown_width, shown_height))
             return frames if small < scale else [(frames[0][0], None, shown_width, shown_height)]
         return []
