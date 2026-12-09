@@ -546,6 +546,15 @@ enum
 #else
 	MAXIMUM_HOSTED_PLAYER_COUNT = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 #endif
+	/* port: the most players of a co-op game this machine hosts: 16 by
+	default (the PC menus' Server Setup can change it), a console's own most
+	(HALO_CONSOLE_COOP_PLAYERS, halo_console_features.h: the original Xbox's
+	4) whatever it is asked for */
+#ifdef HALO_CONSOLE_COOP_PLAYERS
+	COOPERATIVE_HOSTED_PLAYER_COUNT = MIN(HALO_CONSOLE_COOP_PLAYERS, MAXIMUM_HOSTED_PLAYER_COUNT),
+#else
+	COOPERATIVE_HOSTED_PLAYER_COUNT = MIN(16, MAXIMUM_HOSTED_PLAYER_COUNT),
+#endif
 	NETWORK_GAME_NAME_LENGTH = 16,
 	NETWORK_GAME_MAP_NAME_LENGTH = 0x80,
 	NETWORK_PLAYER_NAME_LENGTH = 12,
@@ -5356,6 +5365,12 @@ static void network_game_server_port_settings_apply(
 		server->game.maximum_players = (byte)PIN(network_game_server_port_settings.maximum_players, 2,
 			MAXIMUM_HOSTED_PLAYER_COUNT);
 	}
+#ifdef HALO_CONSOLE_COOP_PLAYERS
+	/* (a co-op game, a gametype with no game engine, never more than the
+	console plays: network_game_server_port_set_cooperative) */
+	if (server->game.variant.game_engine_index == game_engine_none)
+		server->game.maximum_players = (byte)MIN(server->game.maximum_players, COOPERATIVE_HOSTED_PLAYER_COUNT);
+#endif
 }
 
 void network_game_server_port_set_settings(
@@ -5405,6 +5420,25 @@ void network_game_server_port_cooperative_won(
 	network_game_server_reset_to_pregame(server);
 }
 
+#ifdef HALO_CONSOLE_NETWORK_COOP
+/* port: whether this machine hosts a network co-op game (a gametype with no
+game engine, named as network_game_server_port_cooperative_apply names it;
+a multiplayer game between rounds has no engine either): a console's host
+goes back to its lobby after a level, not to Select Map (ui_widget.c's
+network_game_reset_to_pregame_ui) */
+boolean network_game_server_port_hosting_cooperative(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	wchar_t const *name;
+
+	if (!server || server->game.variant.game_engine_index != game_engine_none)
+		return FALSE;
+	name = server->game.variant.human_readable_game_description;
+	return name[0] == L'C' && name[1] == L'o' && name[2] == L'-' && name[3] == L'o' && name[4] == L'p';
+}
+#endif
+
 /* port: the co-op host's RESTART LEVEL (main.c's main loop, from the pause
 menu): the round ends for everyone and the lobby has the same level, as a won
 level's does. Only while the game is on: a second request once the server is
@@ -5441,6 +5475,10 @@ static void network_game_server_cooperative_round(
 	server->game.map.version = (long)cache_files_map_choose(server->game.map.name, sizeof(server->game.map.name));
 	main_set_multiplayer_map_name(server->game.map.name);
 	server->game.maximum_teams = 1;
+#ifdef HALO_CONSOLE_COOP_PLAYERS
+	/* (the playlist's game took the multiplayer most again) */
+	server->game.maximum_players = (byte)MIN(server->game.maximum_players, COOPERATIVE_HOSTED_PLAYER_COUNT);
+#endif
 	network_game_server_cooperative_next_map[0] = 0;
 }
 
@@ -5450,15 +5488,17 @@ void network_game_server_port_set_cooperative(
 {
 	if (!server || server->state != _network_game_server_state_pregame)
 		return;
-#ifdef HALO_XBOX_CONSOLE
+#if defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NETWORK_COOP)
 	/* port: no network co-op on the console (port/xbox/game/xbox_coop.c) */
 	(void)difficulty;
 	return;
 #endif
 	server->game.difficulty = difficulty;
 	/* (Server Setup's default for co-op, menu_functions.c's
-	COOPERATIVE_DEFAULT_PLAYERS, until it sets its own) */
-	server->game.maximum_players = MIN(16, MAXIMUM_HOSTED_PLAYER_COUNT);
+	COOPERATIVE_DEFAULT_PLAYERS, until it sets its own; a console's own
+	most, HALO_CONSOLE_COOP_PLAYERS, which a fifth player's join on the
+	original Xbox finds full: network_game_manager.c) */
+	server->game.maximum_players = COOPERATIVE_HOSTED_PLAYER_COUNT;
 	if (!network_game_server_send_game_data_pregame(server))
 		network_event("network_game_server_port_set_cooperative() failed to send updated game settings to clients");
 

@@ -3028,7 +3028,7 @@ void ui_widget_delete(
 	/* port: the pointer's targets must not keep it (#1498) */
 	ui_mouse_forget_widget(widget);
 #endif
-#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+#if defined(HALO_MAP_LIST) && (defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP))
 	/* port: a co-op game's Select Map list closing takes its view, the
 	campaign's levels alone, with it (ui_widget_event_handler_functions.c) */
 	{
@@ -4113,15 +4113,23 @@ told apart by its place in the list. */
 /* (System Link's Y: a new game's map) */
 #define ONLINE_GAMES_MAP_SELECT "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"
 
+/* the Multiplayer menu's ONLINE CO-OP: the desktop's, with the Chupathingy
+menus, and a console's that hosts network co-op */
+#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP)
+#define UI_WIDGET_COOP_ITEM 1
+#endif
+
 enum
 {
 	ONLINE_GAMES_SYSTEM_LINK = 2,
 	ONLINE_GAMES_POSITION = 3,
 	ONLINE_GAMES_MENU_ITEMS = 4,
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 	/* ONLINE CO-OP, a copy under ONLINE GAMES with the Chupathingy menus,
 	which host network co-op (as it is when the tags load: online_games.coop):
-	the host flow, on the campaign (menu_functions.c's pc_menus_coop_online) */
+	the host flow, on the campaign (menu_functions.c's pc_menus_coop_online);
+	and on a console that plays network co-op (HALO_CONSOLE_NETWORK_COOP), in
+	the Xbox's menus it has */
 	COOP_ITEM_POSITION = ONLINE_GAMES_POSITION + 1,
 	ONLINE_GAMES_COOP_MOST = 1,
 #else
@@ -4233,6 +4241,9 @@ void ui_widget_online_games_tags_loaded(
 		if (!online_games.coop)
 			online_games.added--;
 	}
+#elif defined(HALO_CONSOLE_NETWORK_COOP)
+	/* (the console's menus are the Xbox's: the row is always there) */
+	online_games.coop = TRUE;
 #endif
 	online_games.forge = FALSE;
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
@@ -4252,7 +4263,7 @@ void ui_widget_online_games_tags_loaded(
 	old_children = (struct ui_widget_child_reference *)xbox_pointer(list->child_widgets.address);
 	csmemcpy(children, old_children, ONLINE_GAMES_POSITION * sizeof(*children));
 	children[ONLINE_GAMES_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 	if (online_games.coop)
 		children[COOP_ITEM_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
 #endif
@@ -4511,7 +4522,7 @@ boolean ui_widget_online_games_item(
 		ui_widget_list_position(widget) == ONLINE_GAMES_POSITION;
 }
 
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 /* the Multiplayer menu's ONLINE CO-OP (a copy of System Link's item) */
 boolean ui_widget_coop_item(
 	struct widget_instance *widget)
@@ -4575,7 +4586,7 @@ long ui_widget_online_games_font(
 }
 #endif
 
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 /* (ui_widget_event_handler_functions.c's) */
 boolean ui_online_games_start_server(void);
 
@@ -4591,7 +4602,7 @@ boolean ui_widget_online_games_create_game(
 	return ui_widget_online_games_create_game_at(ONLINE_GAMES_POSITION);
 }
 
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 /* ONLINE CO-OP's: the same, with the Multiplayer menu under it on ONLINE
 CO-OP, which Select Map's B goes back to */
 boolean ui_widget_online_games_create_coop_game(
@@ -4660,7 +4671,7 @@ short ui_widget_online_games_description(
 		return ONLINE_GAMES_SYSTEM_LINK;
 	}
 #endif
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 	if (online_games.coop && index == COOP_ITEM_POSITION)
 	{
 		online_games.coop_described = TRUE;
@@ -4798,17 +4809,24 @@ static void event_handler_dispatch(
 		browser_screen_open();
 		return;
 	}
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 	/* ONLINE CO-OP (System Link's item copied): Create Game's host flow, on
 	the campaign's first level, none of System Link's other buttons */
 	if (ui_widget_coop_item(widget))
 	{
 		if (handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start)
 		{
+#ifdef HALO_GAME_BROWSER
 			extern boolean pc_menus_coop_online(void);
 
 			if (pc_menus_coop_online())
 				ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
+#else
+			/* (a console's: the server started and Select Map on the
+			campaign's levels, ui_widget_event_handler_functions.c) */
+			ui_play_audio_feedback_sound(ui_widget_online_games_create_coop_game() ?
+				_ui_audio_feedback_forward : _ui_audio_feedback_flag_failure);
+#endif
 		}
 		return;
 	}
@@ -6484,6 +6502,26 @@ void network_game_reset_to_pregame_ui(
 				}
 			}
 #endif
+#ifdef HALO_CONSOLE_NETWORK_COOP
+			/* port: a console's co-op host lands in its lobby, on the next
+			level (or the same, restarted) the server set up already
+			(network_game_server_port_cooperative_won): Select Map's
+			multiplayer maps would end the co-op game */
+			{
+				extern boolean network_game_server_port_hosting_cooperative(void);
+
+				if (network_game_server_port_hosting_cooperative())
+				{
+					if (!ui_widget_load_by_name_or_tag(
+						"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
+						NONE, NULL, NONE, NONE, NONE, NONE))
+					{
+						error(_error_silent, "failed to load networked pregame status screen");
+					}
+					return;
+				}
+			}
+#endif
 			/* port: with the PC version's menus, theirs (port/linux/game/menu_tags.c) */
 			if (!ui_widget_load_by_name_or_tag(
 				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"),
@@ -7240,7 +7278,7 @@ static void widget_instance_render_text_box(
 		/* (ONLINE GAMES' item and description share System Link's tags) */
 		if (ui_widget_online_games_item(widget))
 			string = L"ONLINE GAMES";
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 		else if (ui_widget_coop_item(widget))
 			string = L"ONLINE CO-OP";
 		else if (online_games.coop_described && widget->definition_tag_index == online_games.description_text_tag)

@@ -187,6 +187,19 @@ enum
 /* (devices.c's literal count: a change there is one here) */
 typedef char device_groups_count_assert[MAXIMUM_DEVICE_GROUPS == 1024 ? 1 : -1];
 
+/* the host's tables of what it last sent of each object (host_sent_devices,
+host_sent_transforms, host_sent_looks) and of the device groups
+(host_devices), about 165 KB on the original Xbox:
+held from the start, or on a console with HALO_CONSOLE_COOP_HEAP
+(halo_console_features.h) taken from the heap as a co-op game's host first
+needs them and given back at the next game's start (host_tables_take), so
+that a console's multiplayer keeps the memory */
+#ifdef HALO_CONSOLE_COOP_HEAP
+#define HOST_TABLE(name, count) *name
+#else
+#define HOST_TABLE(name, count) name[count]
+#endif
+
 /* distributed_coop_event.kind */
 enum
 {
@@ -495,7 +508,14 @@ static struct
 	boolean moved[MAXIMUM_DEVICE_GROUPS];
 	short refresh_next, moved_refresh_next;
 	struct distributed_coop_device_groups_message message;
-} host_devices;
+}
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (one of the host's tables: host_tables_take) */
+	*host_devices_table;
+#define host_devices (*host_devices_table)
+#else
+	host_devices;
+#endif
 
 /* The players' maximum vitality, once the scripts have set a player's: on
 the host as they set it, on a client as the host's presentation has it.
@@ -968,7 +988,7 @@ static struct
 	boolean moved;
 	real position;
 	real power;
-} host_sent_devices[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_devices, MAXIMUM_OBJECTS_PER_MAP);
 
 /* host: the structure BSP each client player's machine last said it has,
 NONE before its first input */
@@ -1035,7 +1055,7 @@ static struct
 	boolean moved;
 	real_point3d position;
 	real_vector3d forward;
-} host_sent_transforms[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_transforms, MAXIMUM_OBJECTS_PER_MAP);
 
 /* host, each tick: the scenery and machines that moved (and, every
 OBJECT_REFRESH_TICKS, all that ever have) */
@@ -1099,7 +1119,60 @@ static struct
 	boolean changed;
 	byte region_permutations[MAXIMUM_REGIONS_PER_OBJECT];
 	real scale;
-} host_sent_looks[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_looks, MAXIMUM_OBJECTS_PER_MAP);
+
+#ifdef HALO_CONSOLE_COOP_HEAP
+/* the host's tables (HOST_TABLE), as a co-op game's host first needs them:
+from the heap, cleared, in one block; FALSE when the heap has no room (the
+devices, the moved objects and their looks are not sent then, and the
+next tick asks again) */
+static void *host_tables;
+
+static boolean host_tables_take(
+	void)
+{
+	unsigned long devices = MAXIMUM_OBJECTS_PER_MAP * sizeof(*host_sent_devices);
+	unsigned long transforms = MAXIMUM_OBJECTS_PER_MAP * sizeof(*host_sent_transforms);
+	unsigned long looks = MAXIMUM_OBJECTS_PER_MAP * sizeof(*host_sent_looks);
+	unsigned long groups = sizeof(*host_devices_table);
+	unsigned long size = groups + devices + transforms + looks;
+	static boolean told = FALSE;
+	byte *block;
+
+	if (host_tables)
+		return TRUE;
+	block = system_malloc(size);
+	if (!block)
+	{
+		if (!told)
+			error(_error_silent, "co-op: no room for the host's object tables (%lu KB): objects not sent", size / 1024);
+		told = TRUE;
+		return FALSE;
+	}
+	told = FALSE;
+	csmemset(block, 0, size);
+	host_devices_table = (void *)block;
+	host_sent_devices = (void *)(block + groups);
+	host_sent_transforms = (void *)(block + groups + devices);
+	host_sent_looks = (void *)(block + groups + devices + transforms);
+	host_tables = block;
+	error(_error_silent, "co-op: the host's object tables taken from the heap (%lu KB)", size / 1024);
+	return TRUE;
+}
+
+static void host_tables_give_back(
+	void)
+{
+	if (!host_tables)
+		return;
+	system_free(host_tables);
+	host_tables = NULL;
+	host_devices_table = NULL;
+	host_sent_devices = NULL;
+	host_sent_transforms = NULL;
+	host_sent_looks = NULL;
+}
+#endif
 
 /* host, each tick: the objects whose looks changed (and, every
 OBJECT_REFRESH_TICKS, all whose looks ever have) */
@@ -1968,13 +2041,20 @@ void network_coop_new_game(
 {
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
+#ifndef HALO_CONSOLE_COOP_HEAP
 	csmemset(&host_devices, 0, sizeof(host_devices));
+#endif
 	csmemset(&client_devices, 0, sizeof(client_devices));
 	csmemset(client_names_differing, 0, sizeof(client_names_differing));
 	csmemset(client_script_sounds.definition_indices, NONE, sizeof(client_script_sounds.definition_indices));
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (taken again, cleared, by a co-op host's first tick) */
+	host_tables_give_back();
+#else
 	csmemset(host_sent_transforms, 0, sizeof(host_sent_transforms));
 	csmemset(host_sent_looks, 0, sizeof(host_sent_looks));
 	csmemset(host_sent_devices, 0, sizeof(host_sent_devices));
+#endif
 	csmemset(host_player_structure_bsps, NONE, sizeof(host_player_structure_bsps));
 	csmemset(&host_sent_screen_effect, 0, sizeof(host_sent_screen_effect));
 	csmemset(&host_resend, 0, sizeof(host_resend));
@@ -2128,7 +2208,13 @@ void network_coop_note_device_snap(
 	short group_index)
 {
 	if (coop_host() && group_index >= 0 && group_index < MAXIMUM_DEVICE_GROUPS)
+	{
+#ifdef HALO_CONSOLE_COOP_HEAP
+		if (!host_tables_take())
+			return;
+#endif
 		host_devices.snap_counts[group_index]++;
+	}
 }
 
 /* index of the looping sound in host_looping_sounds, or NONE */
@@ -2682,12 +2768,20 @@ void network_coop_host_tick(
 	host_count_skip_votes();
 	host_presentation(&message.presentation);
 	send_to_clients(&message, _distributed_message_coop_presentation, 1, sizeof(message.presentation));
-	host_send_device_groups();
+#ifdef HALO_CONSOLE_COOP_HEAP
+	if (host_tables_take())
+#endif
+		host_send_device_groups();
 	if (host_resend.joined || game_time_get() % OBJECT_NAMES_INTERVAL_TICKS == 0)
 		host_send_object_names();
-	host_send_object_transforms();
-	host_send_device_states();
-	host_send_object_looks();
+#ifdef HALO_CONSOLE_COOP_HEAP
+	if (host_tables)
+#endif
+	{
+		host_send_object_transforms();
+		host_send_device_states();
+		host_send_object_looks();
+	}
 	host_send_screen_effect();
 	host_send_attachments();
 	host_send_looping_sounds();

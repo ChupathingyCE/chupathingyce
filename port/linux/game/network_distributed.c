@@ -6649,9 +6649,10 @@ static void distributed_handle_boundary(
 	network_objects_checkpoint_reset(FALSE);
 	network_damage_new_game();
 	network_actors_new_game();
-#ifndef HALO_XBOX_CONSOLE
-	/* (the original Xbox plays no network co-op: its port has co-op's stubs
-	alone, port/xbox/game/xbox_coop.c, and nothing of co-op to let go) */
+#if !defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_NETWORK_COOP)
+	/* (an original Xbox build without network co-op has co-op's stubs
+	alone, warthog-xbox's port/xbox/game/xbox_coop.c, and nothing of co-op
+	to let go) */
 	network_coop_checkpoint_reset();
 #endif
 	distributed_identity_sent = FALSE;

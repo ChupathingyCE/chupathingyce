@@ -1408,8 +1408,10 @@ static void add_custom_campaign_entries(
 from the Xbox's map list (the Chupathingy menus' Select Map, as the Gearbox
 menus' map list offers them): named as the server browser names them, with
 the level select menus' picture of each. Counted apart from the maps:
-only that list shows them (ui_map_list_count_with_campaign) */
-#ifdef HALO_GAME_BROWSER
+only that list shows them (ui_map_list_count_with_campaign). A console
+without the game browser has them for its ONLINE CO-OP
+(HALO_CONSOLE_NETWORK_COOP) */
+#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP)
 char const *main_get_solo_level_name(short level_index);
 long tag_loaded(long group_tag, char const *name);
 struct bitmap_data *bitmap_group_get_bitmap_from_sequence(long bitmap_group_index, short sequence_index,
@@ -1425,7 +1427,7 @@ static wchar_t const *const campaign_level_names[] =
 static void add_campaign_entries(
 	void)
 {
-#ifdef HALO_GAME_BROWSER
+#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP)
 	short level;
 
 	for (level = 0; level < (short)NUMBEROF(campaign_level_names); level++)
@@ -2150,7 +2152,7 @@ NULL for any other */
 struct bitmap_data *ui_map_list_picture(
 	short frame_index)
 {
-#ifdef HALO_GAME_BROWSER
+#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP)
 	if (frame_index >= UI_MAP_LIST_CAMPAIGN_PICTURE_BASE &&
 		frame_index < UI_MAP_LIST_CAMPAIGN_PICTURE_BASE + (short)NUMBEROF(campaign_level_names))
 	{

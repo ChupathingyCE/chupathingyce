@@ -170,7 +170,7 @@ Each platform has a policy row, the defaults its key starts from:
 | Steam Deck | 128 | 128 | 128 | 14 (16 GB) | yes |
 | Android | 128 | 128 | 128 | 11 (2 GB) | yes |
 | unknown | 128 | 128 | 128 | 0 | yes |
-| Xbox | 16 | 32 (16 on a stock build) | 128 | 6 (64 MB) | no |
+| Xbox | 16 | 32 (16 on a stock build) | 128 | 6 (64 MB) | yes (4 players) |
 | Xbox 360, Wii U | 32 | 32 | 128 | 9, 10 (placeholders) | yes |
 | Switch | 16 | 16 | 128 | 12 (placeholder) | yes |
 | PSP, Vita | 16 | 16 | 128 | 6, 9 (placeholders) | no |
@@ -193,7 +193,10 @@ host takes no more until the game is back under the limit. A weaker
 machine's own build should not join a game already above its limit.
 
 A host offers no network co-op while a machine of a platform without co-op
-is in its game, nor on such a platform itself.
+is in its game, nor on such a platform itself. The Xbox plays co-op games of
+up to 4 players: its own build hosts no more and leaves a co-op game that
+grows past 4. The policy row has no co-op player limit, so a desktop host
+doesn't hold its co-op game to 4 for an Xbox in it.
 
 Without Delta (a machine that never said HELLO) none of this applies: plain
 legacy behavior.

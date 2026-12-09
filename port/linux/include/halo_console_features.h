@@ -531,6 +531,29 @@ HALO_CONSOLE_CLIENT_RELAX_BUDGET
 	game had about 60 bodies settling at once there, most of a 64 ms tick
 	(#2012). Hosts, local games and films let every body settle at once, as
 	the game does, and so does a client without it
+HALO_CONSOLE_NETWORK_COOP
+	network co-op on a console without the desktop's game browser: the
+	Multiplayer menu's ONLINE CO-OP hosts the campaign (ui_widget.c), Select
+	Map listing the campaign's levels alone and the level chosen going
+	straight to the lobby, and the console's lists keep co-op games
+	(network_client_message_handler.c). The port builds the co-op layer
+	(port/linux/game/network_coop.c and the coop_*.c beside it). The
+	original Xbox turns it on from its compile line (warthog-xbox's build)
+HALO_CONSOLE_COOP_PLAYERS
+	the most players of a network co-op game this console plays: a game it
+	hosts takes no more (network_server_manager.c), and it does not join
+	one that has as many already, or stays in one that grows past it
+	(network_client_message_handler.c). The original Xbox's is 4, for its
+	64 MB. Without it a co-op game takes as many as its host says (16 by
+	default)
+HALO_CONSOLE_COOP_HEAP
+	network co-op's large tables taken from the heap when a co-op game
+	first needs them and given back at the next game's start, instead of
+	held from the start: the host's record of what it last sent of each
+	object (network_coop.c) and the AI sync's actors (network_actors.c),
+	about 220 KB on the original Xbox, which its multiplayer (no AI, no
+	co-op) keeps for joining. A co-op game that finds no room plays on
+	without them, logged
 HALO_CONSOLE_SERVER_CLOSE_GRACE
 	the original game's one-second wait when a hosted game ends, before the
 	host's transport closes (network_game_server_dispose, source/

@@ -33,6 +33,7 @@ an AI unit the same way it kills a player's.
 /* ---------- headers */
 
 #include "cseries.h"
+#include "cseries/errors.h"
 #include "game/game.h"
 #include "networking/network_game_globals.h"
 #include "objects/objects.h"
@@ -229,15 +230,89 @@ struct client_actor
 
 /* ---------- globals */
 
+/* The tables of the actors (host_actors and the states it sends, and
+client_actors: about 86 KB on the original Xbox): held from the start, or on a
+console with HALO_CONSOLE_COOP_HEAP (halo_console_features.h) taken from the
+heap as a co-op game first needs them (an AI unit's first control) and given
+back at the next game's start, so that a console's multiplayer, which has no
+AI, keeps the memory */
+#ifdef HALO_CONSOLE_COOP_HEAP
+static struct host_actor *host_actors;
+/* (network_actors_host_tick's: each unit's state, and whether it goes to
+every client this tick) */
+static struct distributed_actor_state *host_actor_states;
+static boolean *host_actor_urgent;
+#else
 static struct host_actor host_actors[MAXIMUM_NETWORK_ACTORS];
+#endif
 static short host_actor_count;
 /* host: the numbers of every unit's impulses, speech and animations, from
 one counter, so a unit that drops out of the table and comes back can't
 repeat the number a client last played */
 static byte host_event_number;
 
+#ifdef HALO_CONSOLE_COOP_HEAP
+static struct client_actor *client_actors;
+#else
 static struct client_actor client_actors[MAXIMUM_NETWORK_ACTORS];
+#endif
 static short client_actor_count;
+
+#ifdef HALO_CONSOLE_COOP_HEAP
+/* a table from the heap, cleared; NULL when the heap has no room (logged
+once a game: the units are not synchronized until there is) */
+static void *actor_table_take(
+	unsigned long size,
+	char const *name)
+{
+	static boolean told = FALSE;
+	void *table = system_malloc(size);
+
+	if (!table)
+	{
+		if (!told)
+			error(_error_silent, "co-op: no room for the %s (%lu KB): AI units not synchronized", name, size / 1024);
+		told = TRUE;
+		return NULL;
+	}
+	told = FALSE;
+	csmemset(table, 0, size);
+	error(_error_silent, "co-op: the %s taken from the heap (%lu KB)", name, size / 1024);
+	return table;
+}
+
+static boolean host_actor_tables_take(
+	void)
+{
+	unsigned long actors = MAXIMUM_NETWORK_ACTORS * sizeof(struct host_actor);
+	unsigned long states = MAXIMUM_NETWORK_ACTORS * sizeof(struct distributed_actor_state);
+	byte *block;
+
+	if (host_actors)
+		return TRUE;
+	block = actor_table_take(actors + states + MAXIMUM_NETWORK_ACTORS * sizeof(boolean), "host's actor tables");
+	if (!block)
+		return FALSE;
+	host_actors = (struct host_actor *)block;
+	host_actor_states = (struct distributed_actor_state *)(block + actors);
+	host_actor_urgent = (boolean *)(block + actors + states);
+	return TRUE;
+}
+
+/* (both sides', at a game's start: counts are 0 and the units let go) */
+static void actor_tables_give_back(
+	void)
+{
+	if (host_actors)
+		system_free(host_actors);
+	host_actors = NULL;
+	host_actor_states = NULL;
+	host_actor_urgent = NULL;
+	if (client_actors)
+		system_free(client_actors);
+	client_actors = NULL;
+}
+#endif
 
 /* ---------- private code */
 
@@ -284,6 +359,10 @@ static struct host_actor *host_actor_for(
 	}
 	if (host_actor_count >= MAXIMUM_NETWORK_ACTORS)
 		return NULL;
+#ifdef HALO_CONSOLE_COOP_HEAP
+	if (!host_actor_tables_take())
+		return NULL;
+#endif
 	csmemset(&host_actors[host_actor_count], 0, sizeof(host_actors[0]));
 	host_actors[host_actor_count].unit_index = unit_index;
 	host_actors[host_actor_count].impulse = NONE;
@@ -304,6 +383,13 @@ static struct client_actor *client_actor_for(
 	}
 	if (client_actor_count >= MAXIMUM_NETWORK_ACTORS)
 		return NULL;
+#ifdef HALO_CONSOLE_COOP_HEAP
+	if (!client_actors &&
+		!(client_actors = actor_table_take(MAXIMUM_NETWORK_ACTORS * sizeof(struct client_actor), "client's actor table")))
+	{
+		return NULL;
+	}
+#endif
 	csmemset(&client_actors[client_actor_count], 0, sizeof(client_actors[0]));
 	client_actors[client_actor_count].unit_index = unit_index;
 	client_actors[client_actor_count].impulse = NONE;
@@ -576,6 +662,9 @@ void network_actors_new_game(
 {
 	host_actor_count = 0;
 	client_actor_count = 0;
+#ifdef HALO_CONSOLE_COOP_HEAP
+	actor_tables_give_back();
+#endif
 }
 
 /* host: unit_control calls this when an actor drives its unit */
@@ -732,9 +821,15 @@ actor's control, and dropped it stood running in place on the clients. */
 void network_actors_host_tick(
 	void)
 {
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (with the host's actors: none while there are none) */
+	struct distributed_actor_state *states = host_actor_states;
+	boolean *urgent = host_actor_urgent;
+#else
 	static struct distributed_actor_state states[MAXIMUM_NETWORK_ACTORS];
 	/* sent to every client this tick, whatever its period */
 	static boolean urgent[MAXIMUM_NETWORK_ACTORS];
+#endif
 	struct distributed_actor_state_message message;
 	long machine_indices[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	short machine_count = distributed_client_machines(machine_indices, HALO_PORT_MAXIMUM_NETWORK_MACHINES);
