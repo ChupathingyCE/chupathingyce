@@ -5827,6 +5827,15 @@ void draw_string_and_hack_in_icons(
 					{
 						if (cap_width > 0)
 							cursor_bounds.x0 = (short)(cursor_bounds.x0 + 2 + cap_width - 4);
+						/* port: the carnage report's prompt (the menus' keys,
+						drawn as text: no key caps there) names its keys bare,
+						as Custom Edition's does: "BACKSPACE =quit" (#2495) */
+						else if (draw_string_icons_for_menus && !draw_string_key_caps &&
+							key_text[0] == L'[' && wcslen(key_text) > 2 && key_text[wcslen(key_text) - 1] == L']')
+						{
+							key_text[wcslen(key_text) - 1] = 0;
+							render_state_text(bounds, &cursor_bounds, key_text + 1);
+						}
 						else
 							render_state_text(bounds, &cursor_bounds, key_text);
 						continue;

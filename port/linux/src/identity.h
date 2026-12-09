@@ -77,9 +77,13 @@ player shows by their verified name. Unknown marks are ignored */
 #define IDENTITY_MARK_BITS 0xFF000000UL
 enum
 {
-	/* a developer of the network's project: a blue flame on the helmet
+	/* a developer of the network's project: a red flame on the helmet
 	(port/linux/game/developer_flames.c) */
 	IDENTITY_MARK_DEVELOPER = 0x01000000,
+	/* a tester of the network's project: a blue flame */
+	IDENTITY_MARK_TESTER = 0x02000000,
+	/* the network's project lead: a black flame */
+	IDENTITY_MARK_OWNER = 0x04000000,
 };
 
 /* sign-in by code (Quick Connect): the code's characters (as a console's

@@ -56,6 +56,12 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	                                         reset (config_map_downloads_reset),
 	                                         then prints "playlist_downloads=<word>"
 	                                         (config_playlist_downloads)
+	port_config_test launcher [mode]         how the game starts chosen (with a
+	                                         mode or "ask",
+	                                         config_launcher_mode_choose), then
+	                                         prints "launcher_asks=<0|1>",
+	                                         "launcher_named=<mode>" and
+	                                         "launcher_answered=<0|1>"
 */
 
 #include "platform.h"
@@ -350,6 +356,14 @@ int main(int argc, char **argv)
 		else if (argc >= 3 && !config_map_downloads_choose(argv[2]))
 			printf("choose failed\n");
 		printf("playlist_downloads=%s\n", config_playlist_downloads());
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "launcher"))
+	{
+		if (argc >= 3 && !config_launcher_mode_choose(argv[2]))
+			printf("choose failed\n");
+		printf("launcher_asks=%d\nlauncher_named=%s\nlauncher_answered=%d\n", config_launcher_mode_asks(),
+			config_launcher_mode_named(), config_launcher_mode_answered());
 		return 0;
 	}
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))

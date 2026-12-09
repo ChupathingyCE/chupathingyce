@@ -423,8 +423,9 @@ between Chupathingy players: an OpenCE player who joins is let go, and the
 others are told why.
 
 The pack's own `ui.map` isn't used: the game's menus stay the game's. To play
-with the pack's own menus instead, set `game.pack_menus = "cex"` in
-`config.toml` and restart. With the pack's menus, the game plays the pack's
+with the pack's own menus instead, pick it in the setup screen's Play section
+(or set `launcher.mode = "cex"` in `config.toml`). On a build without the setup
+screen, set `game.pack_menus = "cex"` and restart. With the pack's menus, the game plays the pack's
 own movies too: put them in a `bink` folder beside its `ui.map`
 (`assets_halo/cex/bink/intro.bik`, `credits.bik`, `attract1.bik` and so on).
 

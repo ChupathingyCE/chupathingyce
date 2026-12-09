@@ -948,6 +948,7 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "opensauce_maps.h" /* port: opensauce_maps_cooperative_level */
 #ifdef HALO_GAME_BROWSER
 #include "lobby_screen.h" /* port: port/linux/game/lobby_screen.c */
 #endif
@@ -6832,8 +6833,17 @@ boolean ui_widget_port_cooperative_level_choose(
 {
 	struct network_game_server *server = global_network_game_server_get();
 
-	if (!server || !map_name || main_get_solo_level_from_name(map_name) == NONE)
+	if (!server || !map_name)
 		return FALSE;
+	/* (an OpenSauce campaign map, SPV3's, with network.opensauce_coop on:
+	opensauce_session.c, which the original Xbox's build leaves out) */
+#ifdef HALO_GAME_BROWSER
+	if (main_get_solo_level_from_name(map_name) == NONE && !opensauce_maps_cooperative_level(map_name))
+		return FALSE;
+#else
+	if (main_get_solo_level_from_name(map_name) == NONE)
+		return FALSE;
+#endif
 	/* (the level and its co-op settings together; or nothing yet, while
 	the host is asked about leaving an MCC map: network_server_manager.c) */
 	return network_game_server_port_change_cooperative_level(server, map_name, difficulty);

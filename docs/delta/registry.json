@@ -1494,6 +1494,16 @@
       "value": 16777216,
       "name": "developer",
       "meaning": "a developer of the issuing network's project"
+    },
+    {
+      "value": 33554432,
+      "name": "tester",
+      "meaning": "a tester of the issuing network's project"
+    },
+    {
+      "value": 67108864,
+      "name": "owner",
+      "meaning": "the issuing network's project lead"
     }
   ],
   "report_reasons": [

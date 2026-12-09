@@ -1244,8 +1244,8 @@ static void modes_find(void)
 			continue;
 #endif
 		/* (nor maps_mcc, Halo MCC's maps: its ui.map is MCC's, and MCC's
-		levels show in the menus as they are. A launcher.default_mode of mcc
-		from before plays Vanilla: mode_default) */
+		levels show in the menus as they are. A launcher.mode (or an older
+		launcher.default_mode) of mcc from before plays Vanilla: mode_default) */
 		if (!SDL_strcasecmp(suffix, "mcc"))
 			continue;
 		root_path(name, path, sizeof(path));
@@ -1349,11 +1349,12 @@ static int mode_find(const char *id)
 	return -1;
 }
 
-/* the mode the game starts in without asking: launcher.default_mode, else
-the pack whose menus game.pack_menus asks for, else vanilla */
+/* the mode the game starts in without asking: the one launcher.mode names
+(config_launcher_mode_named), else the pack whose menus game.pack_menus
+asks for, else vanilla */
 static int mode_default(void)
 {
-	int index = config_chosen("launcher.default_mode") ? mode_find(config_string("launcher.default_mode")) : -1;
+	int index = mode_find(config_launcher_mode_named());
 
 	if (index < 0 || !launcher.modes[index].installed)
 		index = mode_find(config_string("game.pack_menus"));
@@ -1365,7 +1366,7 @@ static int mode_default(void)
 /* whether the player chose to be asked each time (or hasn't chosen yet) */
 static int mode_asks(void)
 {
-	return strcmp(config_string("launcher.mode_choice"), "default") != 0;
+	return config_launcher_mode_asks();
 }
 
 /* how to come back to this screen once a mode skips it (a pack's menus,
@@ -1384,19 +1385,17 @@ static void mode_apply(int index, int picked)
 	if (index < 0 || index >= launcher.mode_count || !launcher.modes[index].installed)
 		return;
 	/* (nor one HALO_PACK_MENUS gives for this run) */
-	if (!picked && (!config_chosen("launcher.default_mode") || getenv("HALO_PACK_MENUS")))
+	if (!picked && (!*config_launcher_mode_named() || getenv("HALO_PACK_MENUS")))
 		return;
 	config_set("game.pack_menus", index ? launcher.modes[index].id : "");
 	platform_log("launcher: playing %s", index ? launcher.modes[index].id : "vanilla");
 }
 
+/* the mode started in from now on, without asking: launcher.mode (the
+older two commented out, config_launcher_mode_choose) */
 static void mode_make_default(int index)
 {
-	config_write("launcher.mode_choice", "default");
-	config_write("launcher.default_mode", launcher.modes[index].id);
-	/* (chosen for this run too: config_write leaves config_chosen as the
-	file said at the start, and mode_default goes by it) */
-	config_set("launcher.default_mode", launcher.modes[index].id);
+	config_launcher_mode_choose(launcher.modes[index].id);
 }
 
 /* ---------- the rows of each screen */
@@ -3387,7 +3386,7 @@ static void cycle(const struct row *row, int step)
 		}
 		index = ((current + step) % count + count) % count;
 		if (choices[index] < 0)
-			config_write("launcher.mode_choice", "ask");
+			config_launcher_mode_choose("ask");
 		else
 		{
 			mode_make_default(choices[index]);
@@ -3551,7 +3550,7 @@ static void dialog_input(int button)
 		launcher.dialog = _dialog_none;
 		if (action == _action_ask_each_time)
 		{
-			config_write("launcher.mode_choice", "ask");
+			config_launcher_mode_choose("ask");
 			platform_log("launcher: the player picks a mode each time");
 		}
 		else if (action == _action_always_play)
@@ -4498,7 +4497,7 @@ void launcher_at_start(void)
 		show_at_start and "ask each time" play the default there, as before
 		0.9.1: launcher_opens_by_itself) */
 		int always = !strcmp(config_string("launcher.show_at_start"), "always");
-		int asked = launcher.installed_modes > 1 && !config_chosen("launcher.mode_choice");
+		int asked = launcher.installed_modes > 1 && !config_launcher_mode_answered();
 		int asks = launcher.installed_modes > 1 && mode_asks();
 
 		if ((always || asked || asks) && !launcher_opens_by_itself())
@@ -4528,7 +4527,7 @@ void launcher_at_start(void)
 		else if (asks)
 		{
 			open = 1;
-			because = "launcher.mode_choice asks each time";
+			because = "launcher.mode asks each time";
 		}
 	}
 	if (!open)

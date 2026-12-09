@@ -1598,8 +1598,6 @@ int delta_profile_parse_join(const char *text, char *link, int size)
 	return 1;
 }
 
-#endif
-
 /* ---------- matchmaking (/v1/match) */
 
 static void read_match_playlist(struct reader *reader, struct social_match_playlist *playlist)
@@ -1629,6 +1627,21 @@ static void read_match_playlist(struct reader *reader, struct social_match_playl
 			playlist->largest_party = int_value(reader);
 		else if (!strcmp(key, "searching"))
 			playlist->searching = int_value(reader);
+		else if (!strcmp(key, "needs") && take(reader, '['))
+		{
+			int item_first = 1;
+
+			/* (the map sets one of which it needs: names alone, as many
+			as fit) */
+			while (!reader->failed && item(reader, &item_first))
+			{
+				char set[SOCIAL_MATCH_SET_SIZE];
+
+				text_value(reader, set, sizeof(set));
+				if (set[0] && playlist->need_count < SOCIAL_MATCH_SETS)
+					memcpy(playlist->needs[playlist->need_count++], set, sizeof(set));
+			}
+		}
 		else
 			skip_value(reader, 1);
 	}
@@ -1768,3 +1781,5 @@ int delta_profile_parse_match(const char *text, struct social_match *match)
 	}
 	return 1;
 }
+
+#endif
