@@ -21,6 +21,9 @@ enum
 	SETTINGS_GROUP_NETWORK,
 	SETTINGS_GROUP_UPDATES,
 	SETTINGS_GROUP_GUIDE,
+	/* (the Guide's MODERN LIGHTING page,
+	which its SETTINGS row of that name opens) */
+	SETTINGS_GROUP_LIGHTING,
 
 	NUMBER_OF_SETTINGS_GROUPS
 };
@@ -35,12 +38,19 @@ const char *settings_row_key(const struct settings_row *row);
 /* whether a change takes a restart to show (the setup screen's NEEDS A
 RESTART) */
 int settings_row_restart(const struct settings_row *row);
+/* whether a change takes a restart to show once the game is running (the
+Guide's NEEDS A RESTART): settings_row_restart's, and the settings the
+game reads as it starts (clips), which the setup screen sets in time */
+int settings_row_restart_in_game(const struct settings_row *row);
 /* its value, as the row shows it ("ON", "BORDERLESS", "1920x1080") */
 void settings_row_value(const struct settings_row *row, char *text, int size);
 /* the next value (step 1) or the one before (-1), written to config.toml;
 what shows at once (the window's mode and size) is applied */
 void settings_row_change(const struct settings_row *row, int step);
-/* back to the default (the Performance row: every setting it sets) */
+/* a line to show under the rows while this one is chosen (why it can't be
+on here: RAY TRACING: NO RAY TRACING ON THIS GPU), or NULL */
+const char *settings_row_note(const struct settings_row *row);
+/* back to the default (the PRESET row: every setting it sets too) */
 void settings_row_reset(const struct settings_row *row);
 
 /* any setting by its key, as the setup screen's ALL lists them: its value
@@ -49,6 +59,9 @@ or down; text that takes any value is not changed: 0) */
 void settings_key_value(const char *key, char *text, int size);
 /* whether the row shows its value between arrows (0: a row that opens
 something, STEAM ACCOUNT and WORKSHOP FOLDER) */
+/* whether a row can't be changed now (its value says UNAVAILABLE, and
+settings_row_note why): shown without its arrows */
+int settings_row_unavailable(const struct settings_row *row);
 int settings_row_arrows(const struct settings_row *row);
 /* what WORKSHOP FOLDER does when changed (the Guide: the folder picker) */
 void settings_rows_set_folder_action(void (*action)(void));
@@ -67,6 +80,9 @@ enum
 	SETTINGS_PAGE_DISPLAY,
 	SETTINGS_PAGE_SOUND,
 	SETTINGS_PAGE_GAME,
+	/* (the mods' switches: Chimera's scripts, the mods folder, OpenSauce's
+	looks) */
+	SETTINGS_PAGE_MODS,
 	SETTINGS_PAGE_GUIDE,
 	SETTINGS_PAGE_ABOUT,
 	NUMBER_OF_SETTINGS_PAGES,
@@ -87,5 +103,46 @@ int settings_key_page(const char *key);
 /* the row of a key in any group, as this build shows it (settings_row_at's
 rule), or NULL */
 const struct settings_row *settings_row_for_key(const char *key);
+
+/* ---------- the Chupathingy menus' settings pages (menu_screens.c), whose
+values are chosen one by one and written together when the page is
+accepted, as the pages of widgets had them */
+
+/* the row's help line ("Smooth jagged edges."), or NULL */
+const char *settings_row_help(const struct settings_row *row);
+/* its values: their count (0 for a row that opens something when changed:
+STEAM ACCOUNT, WORKSHOP FOLDER; a preset's end with CUSTOM, which keeps the
+settings as they are), one's value and name, the index of config.toml's
+(-1: none of them) and of the default's */
+int settings_row_choice_count(const struct settings_row *row);
+void settings_row_choice(const struct settings_row *row, int index, char *value, int value_size, char *name,
+	int name_size);
+int settings_row_choice_now(const struct settings_row *row);
+int settings_row_choice_default(const struct settings_row *row);
+/* the value at index written to config.toml (a preset's sets its settings
+again, even where the row shows it already; nothing applied: the window's
+mode and size are the caller's, platform_display_apply); nonzero if it was
+written */
+int settings_row_choose(const struct settings_row *row, int index);
+/* whether the row is a preset's (PRESET, LIGHTING): its value picked is
+written, its default too (settings_row_choose), never reset */
+int settings_row_preset(const struct settings_row *row);
+/* the order a page's values are written in: PRESET (0), then LIGHTING (1),
+then the rest (2), so that a setting a preset sets keeps the value picked
+with it */
+int settings_row_write_order(const struct settings_row *row);
+/* a page's value accepted: the default set back to following it where it
+came from DEFAULTS (defaulted), or for a row not a preset's or HDR's; else
+settings_row_choose. 1 written, 2 reset, 0 not written */
+int settings_row_accept(const struct settings_row *row, int index, int defaulted);
+/* settings_row_for_key, with RESOLUTION and WINDOW SIZE whatever the
+display mode is now (a page shows the one its DISPLAY MODE chosen uses),
+and HDR's rows whatever HDR is now */
+const struct settings_row *settings_row_for_key_any_mode(const char *key);
+/* the HDR row's level a key's row shows from (its choices' index: 1 TONE
+MAPPED, 2 HDR DISPLAY), or 0 for a row HDR doesn't hide. HDR's rows show
+with HDR on, and an HDR display's only with HDR DISPLAY: a page shows them
+as its HDR chosen has it (settings_row_for_key_any_mode gives them) */
+int settings_key_hdr_level(const char *key);
 
 #endif

@@ -70,67 +70,6 @@ int social_list_add(struct social_list *list, const struct social_row *row)
 	return list->count++;
 }
 
-int social_list_find(const struct social_list *list, int key)
-{
-	int index;
-
-	for (index = 0; index < list->count; index++)
-	{
-		if (list->rows[index].key == key)
-			return index;
-	}
-	return -1;
-}
-
-/* (in a game first, then online, away, offline) */
-static int state_rank(int state)
-{
-	switch (state)
-	{
-	case SOCIAL_STATE_IN_GAME: return 0;
-	case SOCIAL_STATE_ONLINE: return 1;
-	case SOCIAL_STATE_AWAY: return 2;
-	default: return 3;
-	}
-}
-
-static int compare_tags(const char *a, const char *b)
-{
-	for (;; a++, b++)
-	{
-		int x = (unsigned char)*a, y = (unsigned char)*b;
-
-		if (x >= 'A' && x <= 'Z')
-			x += 'a' - 'A';
-		if (y >= 'A' && y <= 'Z')
-			y += 'a' - 'A';
-		if (x != y || !x)
-			return x - y;
-	}
-}
-
-static int row_before(const struct social_row *a, const struct social_row *b)
-{
-	int rank = state_rank(a->state) - state_rank(b->state);
-
-	return rank ? rank < 0 : compare_tags(a->tag, b->tag) < 0;
-}
-
-void social_list_sort(struct social_list *list)
-{
-	int index, place;
-
-	/* (an insertion sort: a few dozen rows, and it keeps equal rows' order) */
-	for (index = 1; index < list->count; index++)
-	{
-		struct social_row row = list->rows[index];
-
-		for (place = index; place > 0 && row_before(&row, &list->rows[place - 1]); place--)
-			list->rows[place] = list->rows[place - 1];
-		list->rows[place] = row;
-	}
-}
-
 int social_list_commit(struct social_list *cache, const struct social_list *fresh)
 {
 	if (cache->count == fresh->count &&
@@ -819,11 +758,6 @@ int social_party_link(const char *code, char *link, int size)
 	return party_link(code, link, size, SOCIAL_PARTY_PAGE "%s");
 }
 
-int social_party_app_link(const char *code, char *link, int size)
-{
-	return party_link(code, link, size, "halo://party/%s");
-}
-
 int social_party_tag_bytes(const char *tag, unsigned char *bytes)
 {
 	int index;
@@ -960,7 +894,7 @@ static int hex_of_length(const char *text, size_t length)
 }
 
 /* the actions /v1/party takes (puma's PARTY_ACTIONS, "" the read aside):
-each one DELTA sends is one of these (tools/test_social.py checks guide.c) */
+each one DELTA sends is one of these (tools/test_c_units.py checks guide.c) */
 const char *const social_party_actions[] =
 {
 	"create", "invite", "accept", "decline", "join", "leave", "kick", "lead", "rule", "code", "go", NULL,
@@ -1321,12 +1255,6 @@ void social_follow_line(const struct social_party *party, char *text, int size)
 
 /* ---------- presence */
 
-void social_presence_reset(struct social_presence *presence)
-{
-	memset(presence, 0, sizeof(*presence));
-	presence->choices = -1;
-}
-
 int social_presence_due(struct social_presence *presence, const struct social_presence_inputs *inputs,
 	unsigned long now)
 {
@@ -1431,4 +1359,111 @@ int social_presence_fields(char *fields, int size, const char *invite)
 		return -1;
 	}
 	return length;
+}
+
+/* ---------- matchmaking */
+
+const struct social_match_playlist *social_match_playlist(const struct social_match *match, const char *id)
+{
+	int index;
+
+	for (index = 0; match && id && id[0] && index < match->playlist_count; index++)
+	{
+		if (!strcmp(match->playlists[index].id, id))
+			return &match->playlists[index];
+	}
+	return NULL;
+}
+
+/* a playlist's ID as the site makes them: letters, digits, _ and - */
+static int match_word(const char *text, size_t most)
+{
+	size_t length = text ? strlen(text) : 0;
+	size_t index;
+
+	if (!length || length > most)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		char c = text[index];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+			return 0;
+	}
+	return 1;
+}
+
+int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
+	const char *platform)
+{
+	char extra[96], who[64];
+	int length;
+
+	if (size <= 0 || !action || !plain_text(platform))
+		return -1;
+	fields[0] = 0;
+	extra[0] = 0;
+	if (!strcmp(action, "search"))
+	{
+		if (!match_word(value, SOCIAL_MATCH_ID_SIZE - 1))
+			return -1;
+		snprintf(extra, sizeof(extra), ", \"playlist\": \"%s\"", value);
+	}
+	else if (!strcmp(action, "joined") || !strcmp(action, "failed"))
+	{
+		if (!hex_of_length(value, 32))
+			return -1;
+		snprintf(extra, sizeof(extra), ", \"match\": \"%s\"", value);
+	}
+	else if (strcmp(action, "") && strcmp(action, "cancel"))
+		return -1;
+	if (players < 1 || players > 4)
+		players = 1;
+	who[0] = 0;
+	if (name && name[0])
+	{
+		char cleaned[48];
+		int out = 0;
+
+		/* (a quote or a backslash left out, as the party's) */
+		for (; *name && out < (int)sizeof(cleaned) - 1; name++)
+		{
+			if ((unsigned char)*name >= 0x20 && *name != '"' && *name != '\\')
+				cleaned[out++] = *name;
+		}
+		cleaned[out] = 0;
+		snprintf(who, sizeof(who), ", \"name\": \"%s\"", cleaned);
+	}
+	length = snprintf(fields, (size_t)size, "\"action\": \"%s\"%s, \"players\": %d%s, \"platform\": \"%s\"", action,
+		extra, players, who, platform ? platform : "");
+	return length < 0 || length >= size ? -1 : length;
+}
+
+int social_match_ticket_bytes(const char *hex, unsigned char *bytes)
+{
+	int index;
+
+	if (!hex || strlen(hex) != 2 * SOCIAL_MATCH_TICKET_BYTES)
+		return 0;
+	for (index = 0; index < 2 * SOCIAL_MATCH_TICKET_BYTES; index++)
+	{
+		char c = hex[index];
+		int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 :
+			c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+
+		if (digit < 0)
+			return 0;
+		if (index & 1)
+			bytes[index / 2] = (unsigned char)(bytes[index / 2] | digit);
+		else
+			bytes[index / 2] = (unsigned char)(digit << 4);
+	}
+	return 1;
+}
+
+void social_match_time(int seconds, char *text, int size)
+{
+	if (seconds < 0)
+		seconds = 0;
+	snprintf(text, (size_t)size, "%d:%02d", seconds / 60, seconds % 60);
 }

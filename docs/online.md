@@ -36,6 +36,7 @@ Browser builds can't join our games, and we can't join theirs.
 | Join a game | **Multiplayer → Online Games**, pick a game, press **A**. **LB** and **RB** (**Q** and **C** on the keyboard) switch the list: ALL, CHUPATHINGY + PUBLIC (the default: our servers and everyone's public games, without OpenCE's dedicated servers), CHUPATHINGY, and OPENCE (OpenCE's dedicated servers, the empty ones in one row at the end that **A** opens). Or press **Join** on [stats.chupathingy.org](https://stats.chupathingy.org). Co-op games are listed too. A game with a lock has a password: **A** asks for it first. |
 | Host a game | **Multiplayer → Online Games → Y (Create Game)**, or host from System Link as usual. Your game is listed online by itself, on stats.chupathingy.org and in OpenCE's in-game Server Browser (`public_lobby`/`host_public` under `[network]` in `config.toml` turn that off). |
 | Invite a friend | When you host, the game copies an invite link (`halo://join/…`). Send it; opening it joins your game. |
+| Join by address | **Multiplayer → System Link**, pick **DIRECT IP** at the end of the list (or press **X**), enter the host's address or name under **SERVER ADDRESS**, then **JOIN GAME**. Or type `connect <address>` in the console, or start the game with `--connect <address>`. See [Join by address](#join-by-address). |
 | Make an account | On [stats.chupathingy.org/profile](https://stats.chupathingy.org/profile), or press **Start** (or **F2** on the keyboard) in Online Games to make one for the player you already are. |
 | Link the game without a browser (Steam Deck, Game Mode) | In Online Games, press **Start** (or **F2** on the keyboard), then pick **LINK PROFILE**. On your phone or computer, go to [stats.chupathingy.org/connect](https://stats.chupathingy.org/connect), enter the code the game shows (or scan its QR code), then press **A** in the game to confirm. |
 | List a game from a build that can't list itself | Sign in on the site, open **Host a Game**, and paste your invite link. |
@@ -49,6 +50,66 @@ can join your games and you can join theirs. Games an OpenCE player hosts are
 recorded from the reports of the Chupathingy players in them; a game only
 one player reported counts only on that player's own record. Their hosts can
 still list them on the site (Host a Game).
+
+## Split screen in a game under way
+
+Joining a game that's already being played shows its preview first. More
+players on the same computer can come along from there:
+
+1. Pick **ADD PLAYERS** on the preview, or press **START** on another
+   controller. The four-quarter profile screen opens, with you (whoever got
+   there, on a controller or the keyboard and mouse) as player 1 in the
+   top-left quarter.
+2. Each other player presses **A** in their quarter, picks a profile with
+   left and right, and presses **A**. **B** in a filled quarter takes that
+   player out again; **B** in an empty one goes back with nothing changed.
+3. **A** on a picked quarter returns to the preview, which names everyone
+   joining. **JOIN THE GAME** brings you all in.
+
+When the game has fewer spots left than you have players, the preview says
+how many are left and won't join until someone drops out. It works the same
+from an invite, Discord's **Join** or a party link. The preview, and ADD
+PLAYERS with it, belong to the Chupathingy menus' lobby (`display.lobby`).
+
+## Join by address
+
+System Link finds the games on your own network. **DIRECT IP** joins one it
+can't see: a LAN party across two networks, a VPN, your own server, or a
+friend's game whose port is open.
+
+- **Multiplayer → System Link**, then **DIRECT IP**, the last row of the
+  list (or press **X**). In the Xbox menus, which stay as the Xbox had them,
+  use the console's `connect` instead. Enter the
+  host's IPv4 address or host name under **SERVER ADDRESS**, with
+  `:port` after it if the host isn't on the game's port, 5150. A controller
+  gets the on-screen keyboard. **JOIN GAME** joins.
+- **RECENT** goes through the last 5 addresses you joined. They're kept in
+  `direct_ip.txt` in your save folder, on this computer only.
+- The console's `connect <address>[:port]` and the command line's
+  `--connect <address>` (or `HALO_CONNECT`) join the same way.
+
+The game is checked and joined as System Link joins it: the same version
+checks and the same messages when it can't be joined. It works with any host
+System Link works with: Chupathingy hosts and dedicated servers, OpenCE
+players' hosts and Xbox-style hosts. Across the Internet, a host answers
+your search only when its `network.direct_ip_host` is on (DIRECT IP HOST in
+the setup screen's Network settings; off by default). A host that doesn't
+answer (that setting off, an older build, OpenCE's, the Xbox's) is joined
+directly after a few seconds.
+
+Over the Internet, the host opens **TCP and UDP 5150** (and UDP 5160 for
+Delta's extras) on its router or firewall; games found through Online Games
+and invites don't need this. IPv6
+addresses can't be joined yet: the game's own network is IPv4. A direct join
+has no password; a game with a password is joined from its invite link (or
+Online Games), and DIRECT IP says so.
+
+Once entered, an address is shown as stars, and saved ones by name
+("Saved server 1"). The log names a public address only by a tag, as it
+names every address ([docs/privacy.md](privacy.md)).
+
+The Xbox menus (`display.menus = "xbox"`) stay as the Xbox had them, without
+DIRECT IP. The consoles don't have it yet.
 
 ## The Delta Guide: friends and parties
 
@@ -100,7 +161,8 @@ allow each one in `config.toml`: `allow_player_names`,
 
 Your game also protects itself while others are in it:
 
-- Hits through walls are refused (`hit_line_of_sight`).
+- Hits that look like they went through a wall are written to your log,
+  and refused if you turn on `hit_line_of_sight` (off by default for now).
 - In a public internet game, your own console can't cheat or change the
   game (`host_cheats`). Online Games shows "Host cheats on" when you allow it.
 - The console and cheats can make only so many objects in each game
@@ -116,10 +178,11 @@ Most homes need nothing. If your friends still can't get in, forward **UDP 2302*
 
 The campaign can be hosted for friends over the Internet:
 
-1. Multiplayer > **CREATE GAME** > **INTERNET**.
-2. On the map list, switch the chooser in the top row from MULTIPLAYER to
-   **SINGLEPLAYER**, then pick a level and a difficulty.
-3. Continue to **Server Setup** (friendly fire, extra enemies, player
+1. Multiplayer > **ONLINE CO-OP** (Chupathingy menus). The map list opens
+   on the campaign's first level; pick a level and a difficulty.
+   Or Multiplayer > **CREATE GAME** > **INTERNET**, and switch the chooser
+   in the top row from MULTIPLAYER to **SINGLEPLAYER**.
+2. Continue to **Server Setup** (friendly fire, extra enemies, player
    collisions and listing are set there) and start the game.
 
 Friends join it like any other game. The CO-OP CAMPAIGN entry of the

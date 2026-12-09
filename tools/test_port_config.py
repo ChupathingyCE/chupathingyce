@@ -33,6 +33,7 @@ Needs only a C compiler. Usage: test_port_config.py [--cc clang]
 """
 
 import argparse
+import itertools
 import os
 import re
 import resource
@@ -48,6 +49,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # default is not the same everywhere or changed in this version
 DEFAULTS = {
 	"desktop": {
+		"display.renderer": "bgfx",
 		"display.anti_aliasing": "msaa2x",
 		"display.shadow_resolution": "256",
 		"network.tunnel_port": "2302",
@@ -58,6 +60,7 @@ DEFAULTS = {
 		"network.team_change": "off",
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
+		"lua.scripts": "true",
 	},
 	"desktop32": {
 		"display.anti_aliasing": "off",
@@ -115,6 +118,7 @@ DEFAULTS = {
 # defaults are its own)
 OLD = {
 	"display.menus": "xbox",
+	"display.renderer": "gl",
 	"display.anti_aliasing": "off",
 	"display.shadow_resolution": "128",
 	"audio.buffer_frames": "512",
@@ -126,9 +130,10 @@ OLD = {
 	"network.team_change": "balanced",
 	"audio.resampling": "sinc",
 	"audio.loudness": "louder",
+	"lua.scripts": "false",
 }
 CHANGED = {
-	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
+	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"],
 	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
 	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
 	"server": [],
@@ -143,23 +148,34 @@ SECOND = ["network.tunnel_port"]
 THIRD = ["game.start_with_one_player"]
 FOURTH = ["audio.hrtf"]
 FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
-LATEST = ["audio.resampling", "audio.loudness"]
+LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
-# and the eighth, audio.loudness, are both asked after the fifth)
-GENERATION = "8"
+# the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
+# only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
+# are all asked after the fifth; the twelfth, the Steam Link's Performance
+# preset, is the Steam Link's only: test_steamlink_preset)
+GENERATION = "13"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
 # (whose own defaults the native build checks on a Mac)
 DEFINES = {
-	"desktop": ["-DHALO_64BIT", "-DHALO_GAME_BROWSER"],
+	"desktop": ["-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
 	"desktop32": ["-U__APPLE__", "-DHALO_GAME_BROWSER"],
 	"android": ["-U__APPLE__", "-DHALO_ANDROID", "-DHALO_GAME_BROWSER"],
 	"server": ["-U__APPLE__", "-DHALO_SERVER", "-DHALO_64BIT", "-DHALO_GAME_BROWSER"],
 	"console": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_CONSOLE_GL_LAYER", "-DHALO_GAME_BROWSER"],
 	# (the original Xbox's: the settings only, test_xbox_follows_new_defaults)
 	"xbox": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX_CONSOLE", "-D_strnicmp=strncasecmp"],
+	# (the Steam Link's, a Chupathingy32 build: display.preset only, test_steamlink_preset)
+	"steamlink": ["-U__APPLE__", "-DHALO_STEAMLINK", "-DHALO_CONSOLE_PERFORMANCE_MODE", "-DHALO_GAME_BROWSER"],
+	# (the Xbox 360's, whose own look is the Xbox's too: test_old_chupathingy_potato)
+	"x360": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_XBOX360_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
+	# (the Wii U's, and a 64-bit Windows or Linux build's, with the glow,
+	# wherever the test runs: test_lighting_older_values)
+	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
+	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
 }
 
 STUB_PLATFORM = """#include <stddef.h>
@@ -232,13 +248,20 @@ int SDL_strncasecmp(const char *first, const char *second, size_t length);
 """
 
 
-def build(cc, kind, directory):
-	"""The test program for a kind of build, in directory."""
+def build(cc, kind, directory, rows=False):
+	"""The test program for a kind of build, in directory; with rows, with
+	the settings rows too (settings_rows.c, as the Guide's build has them:
+	tools/tests/settings_rows_test.c's commands after "rows")."""
 	source = directory / "source"
 	(source / "SDL3").mkdir(parents=True, exist_ok=True)
 	shutil.copy(ROOT / "port/linux/src/port_config.c", source)
+	if rows:
+		for name in ("settings_rows.c", "settings_rows.h", "steam_client_bridge.h", "workshop_decisions.h", "launcher.h",
+			"modern_lighting.h"):
+			shutil.copy(ROOT / "port/linux/src" / name, source)
 	shutil.copy(ROOT / "port/linux/src/port_config.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
+	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_capacity.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_features.h", source)
@@ -248,10 +271,13 @@ def build(cc, kind, directory):
 	(source / "posix.h").write_text(STUB_POSIX)
 	(source / "SDL3/SDL.h").write_text(STUB_SDL)
 	program = directory / f"port_config_test_{kind}"
+	# (a build's rows without the lists only some builds use: unused there)
+	extra = ["-DSETTINGS_ROWS_TEST", "-DHALO_GUIDE", "-Wno-unused-const-variable", str(source / "settings_rows.c"),
+		str(ROOT / "tools/tests/settings_rows_test.c")] if rows else []
 	subprocess.run([cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_DARWIN_C_SOURCE", "-Wall", "-Werror", "-g",
-		*DEFINES[kind], "-I", str(source), "-I", str(ROOT / "port/third_party/tomlc17"),
+		"-DHALO_PORT_CONFIG_TEST", *DEFINES[kind], "-I", str(source), "-I", str(ROOT / "port/third_party/tomlc17"),
 		str(source / "port_config.c"), str(ROOT / "tools/tests/port_config_test.c"),
-		str(ROOT / "port/third_party/tomlc17/tomlc17.c"), "-lpthread", "-o", str(program)],
+		str(ROOT / "port/third_party/tomlc17/tomlc17.c"), *extra, "-lpthread", "-o", str(program)],
 		check=True)
 	return program
 
@@ -405,9 +431,9 @@ def test_previous_release_file(program, directory, defaults, kind):
 		count, output = pending(case)
 		check(count == len(changed), f"previous/{answer}: {count} changes, not {len(changed)}: {output}")
 		if "display.anti_aliasing" in changed:
-			check("Smoother edges (2x multisampling)" in output, f"previous/{answer}: no words for anti-aliasing")
+			check("Smoother edges with MSAA 2X" in output, f"previous/{answer}: no words for anti-aliasing")
 		if "display.shadow_resolution" in changed:
-			check("Sharper shadows (256)" in output, f"previous/{answer}: no words for shadows")
+			check("Sharper shadows at 256" in output, f"previous/{answer}: no words for shadows")
 		if not changed:
 			continue
 		case.run("answer", answer)
@@ -515,7 +541,7 @@ def test_answered_first_question(program, directory, defaults, kind):
 		check(count == len(changed), f"answered/{answer}: {count} changes, not {len(changed)}: {output}")
 		# (a console's build keeps its random port)
 		port = "network.tunnel_port" in changed
-		check(("A fixed port for hosting (UDP 2302)" in output) == port, f"answered/{answer}: words for the port: {output}")
+		check(("A fixed port for hosting: UDP 2302" in output) == port, f"answered/{answer}: words for the port: {output}")
 		check("Sharper shadows" not in output, f"answered/{answer}: asked about v0.8.0's changes again")
 		if "audio.hrtf" in changed:
 			check("Headphone 3D on, as the original Xbox did" in output, f"answered/{answer}: no words for Headphone 3D")
@@ -677,8 +703,12 @@ def test_readded_by_older_version(program, directory, defaults, kind):
 				f"readded/new: shadow_resolution stayed {values['display.shadow_resolution']}")
 			check(values["display.anti_aliasing"] == defaults["display.anti_aliasing"],
 				f"readded/new: anti_aliasing stayed {values['display.anti_aliasing']}")
-			lines, commented = value_lines(text, "interpolation")
-			check(not lines and len(commented) == 1, f"readded/new: interpolation: {lines} {commented}")
+			lines, commented = value_lines(text, "vsync")
+			check(not lines and len(commented) == 1, f"readded/new: vsync: {lines} {commented}")
+			# (display.interpolation, read for older files and never written:
+			# its line stays as it is)
+			lines, _ = value_lines(text, "interpolation")
+			check(lines == ["interpolation = true"], f"readded/new: interpolation: {lines}")
 		else:
 			check(values["display.shadow_resolution"] == "128" and values["display.anti_aliasing"] == "off",
 				"readded/keep: the old values were lost")
@@ -941,6 +971,34 @@ def test_interrupted_write(program, directory, defaults, kind):
 	check(not (case.folder / "config.toml.new").exists(), "after: config.toml.new left beside the file")
 
 
+def test_long_string_write(program, directory, defaults, kind):
+	"""a string value is written whole, its quotes and backslashes escaped,
+	however many it has (the longest taken, all quotes, twice as long in the
+	file); a longer one is refused, said in the log, and the file stays as
+	it was"""
+	if kind not in ("desktop", "desktop32"):
+		return
+	case = Case(program, directory / "long_string")
+	fresh_file(case, kind)
+	longest = '"\\' * 128
+	values, output = case.run("write", "display.window_size", longest)
+	check("write failed" not in output, f"long string: the longest value was refused: {output[-200:]}")
+	check(values["display.window_size"] == longest, "long string: the value read back differs")
+	written, _ = value_lines(case.text(), "window_size")
+	check(written == ['window_size = "' + longest.replace("\\", "\\\\").replace('"', '\\"') + '"'],
+		f"long string: the file's line is {[line[:80] for line in written]}")
+	values, _ = case.get("display.window_size", "display.vsync")
+	check(values["display.window_size"] == longest, "long string: the value read again differs")
+	before = case.text()
+	for length in (257, 4000):
+		values, output = case.run("write", "display.window_size", "x" * length)
+		check("write failed" in output, f"too long ({length}): the value was taken")
+		check(f"display.window_size not written: its value is {length} characters" in output,
+			f"too long ({length}): nothing said in the log")
+		check(case.text() == before, f"too long ({length}): config.toml changed")
+		check(values["display.window_size"] == longest, f"too long ({length}): the value changed")
+
+
 def test_layout(program, directory, defaults, kind):
 	"""A new file's layout: the top block, each section once with its note,
 	the everyday sections first, and the advanced ones ([debug], and
@@ -1157,10 +1215,10 @@ def test_server_file(program, directory, defaults, kind):
 	# the whole file an earlier server wrote: left as it is, its values read
 	case = Case(program, directory / "server_old")
 	old = OLD_SERVER_FILE.replace("# volume = 1.0", "volume = 0.5", 1)
-	old = re.sub(r"^# interpolation = .*$", "interpolation = false", old, count=1, flags=re.M)
+	old = re.sub(r"^# vsync = .*$", "vsync = false", old, count=1, flags=re.M)
 	case.path.write_text(old)
-	values, output = case.get("display.interpolation", "audio.volume", "network.tunnel_port")
-	check(values["display.interpolation"] == "false" and float(values["audio.volume"]) == 0.5 and
+	values, output = case.get("display.vsync", "audio.volume", "network.tunnel_port")
+	check(values["display.vsync"] == "false" and float(values["audio.volume"]) == 0.5 and
 		values["network.tunnel_port"] == "0", f"server/old: {values}")
 	check("unknown setting" not in output and "cannot be read" not in output, f"server/old: {output}")
 	check(case.text() == old, "server/old: an earlier server's file was changed")
@@ -1188,12 +1246,37 @@ def test_follow_file(program, directory, defaults, kind):
 	check(float(match.group(1)) < 200.0, f"follow/{kind}: config_changes takes {match.group(1)} ns a call")
 
 
+def test_renderer_round_trip(program, directory, defaults, kind):
+	"""The renderer the setup screen chooses (display.renderer, written as
+	its RENDERER row writes it) is what the next start reads (#1665: the
+	setup screen starts the game again for it, a new process), and choosing
+	OpenGL again goes back the same way."""
+	# (the bgfx builds': DEFINES' desktop has HALO_BGFX, as the Windows,
+	# Mac and Linux 64-bit builds do)
+	if kind != "desktop":
+		return
+	case = Case(program, directory / "renderer")
+	fresh_file(case, kind)
+	values, _ = case.get("display.renderer")
+	check(values["display.renderer"] == "bgfx", f"renderer/{kind}: the default is {values['display.renderer']}")
+	for chosen in ("bgfx", "d3d11", "d3d12", "gl"):
+		case.run("write", "display.renderer", chosen)
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == chosen, f"renderer/{kind}: wrote {chosen}, read {values['display.renderer']}")
+		lines, _ = value_lines(case.text(), "renderer")
+		check(lines == [f'renderer = "{chosen}"'], f"renderer/{kind}: {chosen}: the file has {lines}")
+		# (and the question about new defaults leaves the player's choice)
+		case.run("answer", "new")
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == chosen, f"renderer/{kind}: {chosen} became {values['display.renderer']}")
+
+
 # the [tuning] lines (port_config.c's config_tuning_apply): short, stable,
 # one knob after another as "name=value" with where it came from after a
 # value that is not the default
 TUNING_SOURCE = r"(?:\((?:preset|hand|clamped|invalid)\))?"
 TUNING_KNOB = rf"[a-z_]+=[^ ()]+{TUNING_SOURCE}"
-TUNING_SUMMARY = rf"preset=(?:retail|lan-party|potato)(?: {TUNING_KNOB})*"
+TUNING_SUMMARY = rf"preset=(?:xbox|chupathingy|performance)(?: {TUNING_KNOB})*"
 
 
 def tuning_lines(output):
@@ -1220,29 +1303,37 @@ def set_tuning_file(case, kind, values):
 
 
 def test_tuning(program, directory, defaults, kind):
-	"""[tuning]: its section in a new file; retail changes nothing; a preset
-	fills in only the knobs the player left unset, never raises a build's own
-	limit, and the Potato knobs are the setup screen's; a value out of range
+	"""[tuning]: its section in a new file; the default preset changes
+	nothing; Performance fills in only the knobs the player left unset, never
+	raises a build's own limit; a value out of range
 	is held in it and a word that is none of a knob's is its default, each
 	said in the log; the boot, map and change lines keep their form; and the
 	dedicated server has no knobs and says nothing."""
 	case = Case(program, directory / "tuning")
-	values, output = case.get("tuning.preset", "tuning.present_mode", "display.particle_limit")
+	values, output = case.get("display.preset", "tuning.present_mode", "display.particle_limit")
 	lines = tuning_lines(output)
 	if kind == "server":
 		check(not lines, f"tuning/server: lines {lines}")
 		check("[tuning]" not in case.text(), "tuning/server: a [tuning] section")
 		return
 	text = case.text()
-	check("\n[tuning]\n" in text and '# preset = "retail"' in text and '# present_mode = "vblank"' in text,
+	if sys.platform == "darwin" and kind == "desktop":
+		# (the Mac's build has no tuning.present_mode in its file or its
+		# knobs: neither of its renderers can, #1667; the other builds below
+		# check the rest)
+		check("\n[tuning]\n" in text and '# preset = "chupathingy"' in text and "present_mode" not in text,
+			"tuning/mac: the file's [tuning]")
+		check("present=" not in lines[0], f"tuning/mac: {lines[0]!r}")
+		return
+	check("\n[tuning]\n" in text and '# preset = "chupathingy"' in text and '# present_mode = "vblank"' in text,
 		"tuning: not in a new file")
 	check("texture_cache" not in text, "tuning: the original Xbox's texture_cache in another build's file")
-	check(values["tuning.preset"] == "retail" and values["tuning.present_mode"] == "vblank", f"tuning: {values}")
+	check(values["display.preset"] == "chupathingy" and values["tuning.present_mode"] == "vblank", f"tuning: {values}")
 	check(values["display.particle_limit"] == defaults.get("display.particle_limit", "4096"), f"tuning: {values}")
 	check(len(lines) == 2, f"tuning: boot lines {lines}")
 	check(re.fullmatch(rf"tuning: at=boot {TUNING_SUMMARY}", lines[0]), f"tuning: boot line {lines[0]!r}")
 	check(lines[1] == "tuning: differs from the defaults: none", f"tuning: {lines[1]!r}")
-	check("(" not in lines[0], f"tuning: retail marks a knob: {lines[0]}")
+	check("(" not in lines[0], f"tuning: the default preset marks a knob: {lines[0]}")
 	retail = tuning_knobs(lines[0])
 	check({"lights", "specular", "particles", "present"} <= set(retail), f"tuning: knobs {sorted(retail)}")
 	# (the summary function and the map line say the same)
@@ -1252,13 +1343,13 @@ def test_tuning(program, directory, defaults, kind):
 	check(summary == lines[0][len("tuning: at=boot "):], f"tuning: summary {summary!r}")
 	check(len(summary) < 300, f"tuning: summary {len(summary)} long")
 	check(not re.search(r"\d+\.\d+\.\d+\.\d+|/Users/|/home/|\\\\", summary), f"tuning: summary {summary}")
-	potato = dict(re.findall(r"^potato\.([a-z_.]+)=(.*)$", output, re.M))
+	potato = dict(re.findall(r"^performance\.([a-z_.]+)=(.*)$", output, re.M))
 	check(potato.get("display.particle_limit") == "1024" and potato.get("display.dynamic_light_limit") == "8",
-		f"tuning: Potato's knobs {potato}")
+		f"tuning: Performance's knobs {potato}")
 
-	# potato, with the particles set by hand
+	# performance, with the particles set by hand
 	case = Case(program, directory / "tuning_potato")
-	set_tuning_file(case, kind, {"tuning.preset": '"potato"', "display.particle_limit": "512"})
+	set_tuning_file(case, kind, {"display.preset": '"performance"', "display.particle_limit": "512"})
 	values, output = case.get("display.particle_limit", "display.dynamic_light_limit", "display.specular_light_limit",
 		"display.particle_ticks", "display.shadow_resolution")
 	check(values["display.particle_limit"] == "512", f"tuning/potato: the player's 512 lost: {values}")
@@ -1269,9 +1360,9 @@ def test_tuning(program, directory, defaults, kind):
 	lines = tuning_lines(output)
 	knobs = tuning_knobs(lines[0])
 	check(re.fullmatch(rf"tuning: at=boot {TUNING_SUMMARY}", lines[0]), f"tuning/potato: {lines[0]!r}")
-	check(knobs["preset"] == ("potato", "") and knobs["particles"] == ("512", "(hand)"), f"tuning/potato: {knobs}")
+	check(knobs["preset"] == ("performance", "") and knobs["particles"] == ("512", "(hand)"), f"tuning/potato: {knobs}")
 	check(knobs["shadows"] == ("128", "(preset)"), f"tuning/potato: {knobs}")
-	check(lines[1].startswith("tuning: differs from the defaults: preset=potato ") and "particles=512(hand)" in lines[1]
+	check(lines[1].startswith("tuning: differs from the defaults: preset=performance ") and "particles=512(hand)" in lines[1]
 		and "aniso=" not in lines[1], f"tuning/potato: {lines[1]!r}")
 	# (potato sets knobs here: nothing to own up to)
 	check(not any("changes nothing" in line for line in lines), f"tuning/potato: {lines}")
@@ -1280,35 +1371,46 @@ def test_tuning(program, directory, defaults, kind):
 		if name != "display.particle_limit":
 			got, _ = case.get(name)
 			check(got[name] == value, f"tuning/potato: {name} is {got[name]}, not {value}")
+	# (one set by hand: the PRESET row shows CUSTOM)
+	_, output = case.run("preset")
+	check("preset_shown=custom" in output, f"tuning/potato: shown {output}")
 	# the preset changed by the menus: change lines; the knob set by hand stays
-	_, output = case.run("write", "tuning.preset", "lan-party")
+	_, output = case.run("write", "display.preset", "chupathingy")
 	changes = [line for line in tuning_lines(output) if line.startswith("tuning: change")]
-	check("tuning: change preset=potato->lan-party" in changes, f"tuning/change: {changes}")
+	check("tuning: change preset=performance->chupathingy" in changes, f"tuning/change: {changes}")
 	check(all(re.fullmatch(rf"tuning: change (?:preset=[a-z-]+->[a-z-]+|{TUNING_KNOB.replace('=[^ ()]+', '=[^ ()]+->[^ ()]+')})",
 		line) for line in changes), f"tuning/change: {changes}")
 	check(not any(line.startswith("tuning: change particles=") for line in changes), f"tuning/change: {changes}")
 	values, _ = case.get("display.dynamic_light_limit", "display.particle_limit", "display.shadow_resolution",
 		"tuning.present_mode")
 	check(values["display.particle_limit"] == "512" and values["display.shadow_resolution"] == defaults["display.shadow_resolution"],
-		f"tuning/lan-party: {values}")
-	check(values["display.dynamic_light_limit"] == "16" and values["tuning.present_mode"] == "adaptive",
-		f"tuning/lan-party: {values}")
-	# the player's knob back to its default: it follows the preset again
+		f"tuning/chupathingy: {values}")
+	check(values["display.dynamic_light_limit"] == defaults.get("display.dynamic_light_limit", "0") and
+		values["tuning.present_mode"] == "vblank", f"tuning/chupathingy: {values}")
+	# Performance again, then the player's knob back to its default: it follows the preset again
+	case.run("write", "display.preset", "performance")
 	_, output = case.run("reset", "display.particle_limit")
-	check("tuning: change particles=512->2048(preset)" in tuning_lines(output), f"tuning/reset: {tuning_lines(output)}")
+	check("tuning: change particles=512->1024(preset)" in tuning_lines(output), f"tuning/reset: {tuning_lines(output)}")
+	# Performance chosen as the PRESET row does: the player's knobs follow it again, and it shows
+	case.run("write", "display.particle_limit", "512")
+	_, output = case.run("preset", "performance")
+	values, _ = case.get("display.particle_limit")
+	check("preset_shown=performance" in output and values["display.particle_limit"] == "1024",
+		f"tuning/choose: {values} {output}")
+	check("\nparticle_limit" not in case.text(), "tuning/choose: the player's knob kept in the file")
 
 	# out of range and not a word: held, or the default, said once each
 	case = Case(program, directory / "tuning_bad")
-	set_tuning_file(case, kind, {"tuning.preset": '"turbo"', "tuning.present_mode": '"sometimes"',
+	set_tuning_file(case, kind, {"display.preset": '"turbo"', "tuning.present_mode": '"sometimes"',
 		"display.dynamic_light_limit": "-5", "display.particle_limit": "999999"})
-	values, output = case.get("tuning.preset", "tuning.present_mode", "display.dynamic_light_limit",
+	values, output = case.get("display.preset", "tuning.present_mode", "display.dynamic_light_limit",
 		"display.particle_limit")
-	lines = tuning_lines(output)
-	check(values["tuning.preset"] == "retail" and values["tuning.present_mode"] == "vblank", f"tuning/bad: {values}")
+	lines = tuning_lines(output) + [line[len("log: "):] for line in output.splitlines() if line.startswith("log: preset:")]
+	check(values["display.preset"] == "chupathingy" and values["tuning.present_mode"] == "vblank", f"tuning/bad: {values}")
 	check(values["display.dynamic_light_limit"] == "0", f"tuning/bad: {values}")
 	most = int(values["display.particle_limit"])
 	check(0 < most < 999999, f"tuning/bad: {values}")
-	check(sum("tuning.preset" in line and "turbo" in line for line in lines) == 1, f"tuning/bad: {lines}")
+	check(sum("display.preset" in line and "turbo" in line for line in lines) == 1, f"tuning/bad: {lines}")
 	check(sum("present_mode" in line and "sometimes" in line for line in lines) == 1, f"tuning/bad: {lines}")
 	check(sum("display.particle_limit = 999999 is out of" in line for line in lines) == 1, f"tuning/bad: {lines}")
 	knobs = tuning_knobs(next(line for line in lines if line.startswith("tuning: at=boot")))
@@ -1317,7 +1419,8 @@ def test_tuning(program, directory, defaults, kind):
 	# (the file is left as the player wrote it)
 	check('preset = "turbo"' in case.text(), "tuning/bad: the file was changed")
 
-	# the environment is the player's too
+	# the environment is the player's too (tuning.preset's variable, until
+	# v0.9.3, still read: "potato" is Performance)
 	case = Case(program, directory / "tuning_environment")
 	values, output = case.run("get", "display.dynamic_light_limit", "display.particle_limit",
 		environment_extra={"HALO_TUNING_PRESET": "potato", "HALO_PARTICLE_LIMIT": "3000"})
@@ -1377,6 +1480,1458 @@ def test_tuning_drawing_knobs(program, directory, defaults, kind):
 		"tuning.object_cull_pixels": "4"}, f"tuning/drawing/environment: {values}")
 
 
+def look_lines(output):
+	"""The log's look: lines, without the test's "log: "."""
+	return [line[len("log: "):] for line in output.splitlines() if line.startswith("log: look:")]
+
+
+def look_knobs(line):
+	"""A look line's knobs: {short name: (value, source)}."""
+	line = line[line.index("look="):]
+	return {name: (value, source) for name, value, source in
+		re.findall(r"(?:^| )([a-z_]+)=([^ ()]+)(\([a-z]+\))?", line)}
+
+
+def set_look_file(case, kind, values):
+	"""A new file with values written in place of their commented lines."""
+	text = fresh_file(case, kind)
+	for name, value in values.items():
+		key = name.split(".", 1)[1]
+		text, count = re.subn(rf"^# {key} = .*$", f"{key} = {value}", text, count=1, flags=re.M)
+		check(count == 1, f"look: no {name} line to set")
+	case.path.write_text(text)
+
+
+LOOK_SETTINGS = ("display.preset", "display.shadow_resolution", "display.doors_block_light",
+	"display.scoreboard_background", "display.high_res_hud", "display.high_res_text", "display.hud_safe_zone")
+
+
+def test_look(program, directory, defaults, kind):
+	"""display.preset's look: "chupathingy" by default, every setting at its
+	own default and nothing marked; "xbox" gives the settings it names the
+	original game's values, but one the player set keeps theirs; a change in
+	the menus is said in change lines, and a reset follows the default
+	preset again; Performance's value comes first and the look's is the
+	default under it; another word is the default preset, said once; the
+	environment is the player's; and the dedicated server has no preset."""
+	case = Case(program, directory / "look")
+	values, output = case.get(*LOOK_SETTINGS)
+	lines = look_lines(output)
+	if kind == "server":
+		check(not lines, f"look/server: lines {lines}")
+		check("\n# preset = " not in case.text(), "look/server: display.preset in its file")
+		return
+	check('\n# preset = "chupathingy"\n' in case.text(), "look: not in a new file")
+	check("\n# look = " not in case.text(), "look: the retired display.look in a new file")
+	check(values["display.preset"] == "chupathingy", f"look: {values}")
+	check(values["display.shadow_resolution"] == defaults["display.shadow_resolution"] and
+		values["display.doors_block_light"] == "true" and values["display.scoreboard_background"] == "true",
+		f"look: the defaults changed: {values}")
+	check(len(lines) == 1 and lines[0].startswith("look: at=boot look=chupathingy "), f"look: boot {lines}")
+	check("(" not in lines[0], f"look: the default look marks a knob: {lines[0]}")
+	check({"shadows", "lighting", "scoreboard_panel"} <= set(look_knobs(lines[0])), f"look: {lines[0]}")
+	_, output = case.run("look")
+	summary = re.search(r"^look_summary=(.*)$", output, re.M).group(1)
+	check(f"log: look: at=map {summary}" in output and summary == lines[0][len("look: at=boot "):],
+		f"look: map line {output}")
+	check("look_value.display.shadow_resolution=(none)" in output, f"look: values {output}")
+
+	# xbox, with the doors set by hand
+	case = Case(program, directory / "look_xbox")
+	set_look_file(case, kind, {"display.preset": '"xbox"', "display.doors_block_light": "true"})
+	values, output = case.get(*LOOK_SETTINGS, "display.light_effects", "display.particle_limit")
+	# (a console that draws the maps' own text and HUD, HALO_CONSOLE_NO_HIRES,
+	# and has no Light effects: the look leaves those as they are)
+	hires = "true" if kind == "console" else "false"
+	check(values["display.preset"] == "xbox" and values["display.shadow_resolution"] == "128" and
+		values["display.scoreboard_background"] == "false" and values["display.high_res_hud"] == hires and
+		values["display.high_res_text"] == hires and values["display.hud_safe_zone"] == "xbox", f"look/xbox: {values}")
+	check(values["display.doors_block_light"] == "true", f"look/xbox: the player's doors lost: {values}")
+	check(values["display.particle_limit"] == defaults.get("display.particle_limit", "4096"), f"look/xbox: {values}")
+	# (Light effects are the desktop's alone)
+	if kind not in ("android", "console"):
+		check(values["display.light_effects"] == "off", f"look/xbox: {values}")
+	knobs = look_knobs(look_lines(output)[0])
+	check(knobs["look"] == ("xbox", "") and knobs["shadows"] == ("128", "(look)") and
+		# (the level the preset gives, though the doors set by hand differ)
+		knobs["lighting"] == ("xbox", "(look)") and
+		knobs["scoreboard_panel"] == ("false", "(look)"),
+		f"look/xbox: {knobs}")
+	tuning = tuning_knobs(next(line for line in tuning_lines(output) if line.startswith("tuning: at=boot")))
+	check(tuning["shadows"] == ("128", "(look)"), f"look/xbox: tuning says {tuning}")
+	_, output = case.run("look")
+	check("look_value.display.shadow_resolution=128" in output and "look_value.display.particle_limit=(none)" in output,
+		f"look/xbox: values {output}")
+	# (the file is left as the player wrote it)
+	check("\nshadow_resolution" not in case.text(), "look/xbox: the look's value written to the file")
+
+	# changed in the menus, then reset: change lines, the hand value kept
+	case = Case(program, directory / "look_change")
+	_, output = case.run("write", "display.preset", "xbox")
+	lines = look_lines(output)
+	check("look: change look=chupathingy->xbox" in lines, f"look/change: {lines}")
+	check("look: change scoreboard_panel=true->false(look)" in lines, f"look/change: {lines}")
+	check(f"look: change shadows={defaults['display.shadow_resolution']}->128(look)" in lines, f"look/change: {lines}")
+	_, output = case.run("write", "display.scoreboard_background", "true")
+	check("look: change scoreboard_panel=false->true(hand)" in look_lines(output), f"look/hand: {look_lines(output)}")
+	_, output = case.run("reset", "display.preset")
+	lines = look_lines(output)
+	check("look: change look=xbox->chupathingy" in lines, f"look/reset: {lines}")
+	values, _ = case.get(*LOOK_SETTINGS)
+	check(values["display.preset"] == "chupathingy" and values["display.scoreboard_background"] == "true" and
+		values["display.shadow_resolution"] == defaults["display.shadow_resolution"], f"look/reset: {values}")
+	# (the hand value, reset, follows the look again)
+	case.run("write", "display.preset", "xbox")
+	_, output = case.run("reset", "display.scoreboard_background")
+	check("look: change scoreboard_panel=true->false(look)" in look_lines(output), f"look/reset: {look_lines(output)}")
+
+	# Performance comes first: its shadows under the build's own look
+	case = Case(program, directory / "look_potato")
+	set_look_file(case, kind, {"display.preset": '"performance"'})
+	values, output = case.get("display.shadow_resolution")
+	check(values["display.shadow_resolution"] == "128", f"look/potato: {values}")
+	check(look_knobs(look_lines(output)[0])["shadows"] == ("128", "(tuning)"), f"look/potato: {look_lines(output)}")
+
+	# not a look: the default, said once; the file kept
+	case = Case(program, directory / "look_bad")
+	set_look_file(case, kind, {"display.preset": '"retro"'})
+	values, output = case.get("display.preset", "display.scoreboard_background")
+	check(values["display.preset"] == "chupathingy" and values["display.scoreboard_background"] == "true",
+		f"look/bad: {values}")
+	check(sum('display.preset = "retro"' in line for line in output.splitlines()) == 1, f"look/bad: {output}")
+	check('preset = "retro"' in case.text(), "look/bad: the file was changed")
+
+	# the environment
+	case = Case(program, directory / "look_environment")
+	values, _ = case.run("get", "display.preset", "display.shadow_resolution", "display.scoreboard_background",
+		environment_extra={"HALO_LOOK": "xbox", "HALO_SCOREBOARD_BACKGROUND": "true"})
+	check(values["display.preset"] == "xbox" and values["display.shadow_resolution"] == "128" and
+		values["display.scoreboard_background"] == "true", f"look/environment: {values}")
+
+
+def old_preset_file(case, kind, look=None, tuning=None, knobs=None):
+	"""A file as v0.9.2 wrote it: display.look and tuning.preset (retired
+	for display.preset) with values, and knobs set by hand."""
+	text = fresh_file(case, kind)
+	text = re.sub(r"^# preset = .*\n", "", text, count=1, flags=re.M)
+	if look:
+		text = text.replace("\n[display]\n", f'\n[display]\n# How the game looks.\nlook = "{look}"\n', 1)
+	if tuning:
+		text = text.replace("\n[tuning]\n", f'\n[tuning]\n# Several of the costliest settings at once.\npreset = "{tuning}"\n', 1)
+	for name, value in (knobs or {}).items():
+		key = name.split(".", 1)[1]
+		text, count = re.subn(rf"^# {key} = .*$", f"{key} = {value}", text, count=1, flags=re.M)
+		check(count == 1, f"preset/old: no {name} line to set")
+	case.path.write_text(text)
+
+
+def test_preset_from_older_files(program, directory, defaults, kind):
+	"""display.look and tuning.preset (until v0.9.3) are display.preset now:
+	look "xbox" is Xbox; tuning.preset "potato" is Performance, over the
+	look; "lan-party" and "retail" leave the look's; a knob set by hand stays
+	set (the PRESET row then shows CUSTOM); the old lines are taken out once,
+	and the next start changes nothing."""
+	if kind == "server":
+		return
+	cases = (
+		("xbox", "xbox", None, {}, "xbox", "xbox"),
+		("potato", None, "potato", {}, "performance", "performance"),
+		("lan_party", None, "lan-party", {}, "chupathingy", "chupathingy"),
+		("retail", "chupathingy", "retail", {}, "chupathingy", "chupathingy"),
+		("xbox_potato", "xbox", "potato", {}, "performance", "custom"),
+		("hand", None, "potato", {"display.particle_limit": "3000"}, "performance", "custom"),
+		("xbox_hand", "xbox", "lan-party", {"display.doors_block_light": "true"}, "xbox", "custom"),
+	)
+	for name, look, tuning, knobs, preset, shown in cases:
+		case = Case(program, directory / f"preset_old_{name}")
+		old_preset_file(case, kind, look, tuning, knobs)
+		values, output = case.get("display.preset", *knobs)
+		check(values["display.preset"] == preset, f"preset/old/{name}: {values}")
+		for knob, value in knobs.items():
+			check(values[knob] == value, f"preset/old/{name}: the player's {knob} lost: {values}")
+		check("unknown setting" not in output, f"preset/old/{name}: {output}")
+		text = case.text()
+		check(not re.search(r"^#? ?look = ", text, re.M), f"preset/old/{name}: display.look left in the file")
+		check(len(re.findall(r"^#? ?preset = ", text, re.M)) == 1, f"preset/old/{name}: preset lines {re.findall(r'^.*preset = .*$', text, re.M)}")
+		check(("\npreset = " in text) == (preset != "chupathingy"), f"preset/old/{name}: {re.findall(r'^.*preset = .*$', text, re.M)}")
+		section = text[text.index("\n[display]\n"):]
+		section = section[:section.index("\n[", 1)]
+		check("preset = " in section, f"preset/old/{name}: display.preset not in [display]")
+		_, output = case.run("preset")
+		check(f"preset_shown={shown}" in output, f"preset/old/{name}: shown {output}")
+		case.get("display.preset")
+		check(case.text() == text, f"preset/old/{name}: the file changed on the next start")
+
+
+def test_preset_xbox_and_potato(program, directory, defaults, kind):
+	"""An older file with both display.look "xbox" and tuning.preset
+	"potato" keeps every setting what the two gave together: Performance's
+	value where it set one (it came first), the Xbox look's for the rest,
+	these written as the player's own, so the PRESET row shows CUSTOM. A
+	setting the player set stays theirs, and the next start changes
+	nothing."""
+	if kind == "server":
+		return
+	case = Case(program, directory / "preset_xbox")
+	set_look_file(case, kind, {"display.preset": '"xbox"'})
+	_, output = case.run("preset")
+	names = re.findall(r"^preset_setting=(.*)$", output, re.M)
+	xbox, _ = case.get(*names)
+	case = Case(program, directory / "preset_performance")
+	set_look_file(case, kind, {"display.preset": '"performance"'})
+	performance, _ = case.get(*names)
+	_, output = case.run("tuning")
+	sets = set(re.findall(r"^performance\.([a-z_.]+)=", output, re.M))
+	for hand in ({}, {"display.doors_block_light": "true"}):
+		case = Case(program, directory / f"preset_xbox_potato{'_hand' if hand else ''}")
+		old_preset_file(case, kind, "xbox", "potato", hand)
+		values, _ = case.get("display.preset", *names)
+		for name in names:
+			wanted = hand.get(name) or (performance[name] if name in sets else xbox[name])
+			# (the lighting's settings are kept one by one; the level is
+			# Performance's, never written: LIGHTING shows the one they make)
+			if name == "display.lighting":
+				wanted = performance[name]
+			check(values[name] == wanted, f"preset/xbox_potato: {name} is {values[name]}, not {wanted} ({values})")
+		check(values["display.preset"] == "performance", f"preset/xbox_potato: {values}")
+		_, output = case.run("preset")
+		check("preset_shown=custom" in output, f"preset/xbox_potato: shown {output}")
+		text = case.text()
+		check(re.search(r'^hud_safe_zone = "xbox"$', text, re.M), f"preset/xbox_potato: not written as the player's")
+		check(not re.search(r"^lighting = ", text, re.M), "preset/xbox_potato: the lighting's level written")
+		_, output = case.run("lighting")
+		# (the doors by hand: CUSTOM, or Enhanced where there are no Light effects)
+		shown = "xbox" if not hand else "custom" if "lighting_knob=display.light_effects" in output else "enhanced"
+		check(f"lighting_shown={shown}" in output, f"preset/xbox_potato: {output}")
+		check(re.search(r"^doors_block_light = %s$" % ("true" if hand else "false"), text, re.M),
+			f"preset/xbox_potato: the doors not kept")
+		check(not re.search(r"^shadow_resolution = ", text, re.M), "preset/xbox_potato: Performance's shadows written")
+		check(not re.search(r"^#? ?look = ", text, re.M), "preset/xbox_potato: display.look left in the file")
+		case.get("display.preset")
+		check(case.text() == text, "preset/xbox_potato: the file changed on the next start")
+
+
+def xbox_potato_values(program, directory, kind):
+	"""The settings a preset sets on this build, and the values display.look
+	"xbox" with tuning.preset "potato" gave them (until v0.9.3): Performance's
+	where it set one, the Xbox look's for the rest."""
+	case = Case(program, directory / "xbox_potato_xbox")
+	set_look_file(case, kind, {"display.preset": '"xbox"'})
+	_, output = case.run("preset")
+	names = re.findall(r"^preset_setting=(.*)$", output, re.M)
+	xbox, _ = case.get(*names)
+	case = Case(program, directory / "xbox_potato_performance")
+	set_look_file(case, kind, {"display.preset": '"performance"'})
+	performance, _ = case.get(*names)
+	_, output = case.run("tuning")
+	sets = set(re.findall(r"^performance\.([a-z_.]+)=", output, re.M))
+	return names, {name: performance[name] if name in sets else xbox[name] for name in names}
+
+
+def test_preset_environment(program, directory, defaults, kind):
+	"""HALO_LOOK and HALO_TUNING_PRESET (until v0.9.3) give what they gave:
+	the two together keep the Xbox look's settings under Performance, whether
+	the look comes from the environment or the file; HALO_TUNING_PRESET's
+	other words ("retail", "lan-party") change nothing; HALO_PRESET wins."""
+	if kind == "server":
+		return
+	names, wanted = xbox_potato_values(program, directory / "environment", kind)
+	for name, look, environment in (("both", None, {"HALO_LOOK": "xbox", "HALO_TUNING_PRESET": "potato"}),
+		("file_look", "xbox", {"HALO_TUNING_PRESET": "potato"}), ("file_potato", None, {"HALO_LOOK": "xbox"})):
+		case = Case(program, directory / f"environment_{name}")
+		old_preset_file(case, kind, look, "potato" if name == "file_potato" else None)
+		# (the older file read once first: the environment then changes nothing in it)
+		case.get("display.preset")
+		text = case.text()
+		values, _ = case.run("get", "display.preset", *names, environment_extra=environment)
+		check(values["display.preset"] == "performance", f"preset/environment/{name}: {values}")
+		for setting in names:
+			# (the lighting's settings are kept one by one, for this run only:
+			# the level stays the file's)
+			if setting == "display.lighting":
+				continue
+			check(values[setting] == wanted[setting],
+				f"preset/environment/{name}: {setting} is {values[setting]}, not {wanted[setting]} ({values})")
+		check(case.text() == text, f"preset/environment/{name}: the file was changed")
+	for word in ("retail", "lan-party"):
+		for look in (None, "xbox"):
+			case = Case(program, directory / f"environment_{word}_{look}")
+			old_preset_file(case, kind, look)
+			before, _ = case.get("display.preset", *names)
+			values, _ = case.run("get", "display.preset", *names, environment_extra={"HALO_TUNING_PRESET": word})
+			check(values == before, f"preset/environment/{word}/{look}: {before} -> {values}")
+	case = Case(program, directory / "environment_preset_wins")
+	fresh_file(case, kind)
+	values, _ = case.run("get", "display.preset", environment_extra={"HALO_PRESET": "chupathingy",
+		"HALO_LOOK": "xbox", "HALO_TUNING_PRESET": "potato"})
+	check(values["display.preset"] == "chupathingy", f"preset/environment/preset_wins: {values}")
+
+
+def test_old_chupathingy_potato(program, directory, kind):
+	"""On a build whose own look is the Xbox's (the original Xbox, the Xbox
+	360, the Wii U), an older file with display.look "chupathingy" and
+	tuning.preset "potato" keeps the Chupathingy look's settings under
+	Performance (written as the player's: the PRESET row shows CUSTOM)."""
+	case = Case(program, directory / "chupathingy_potato_chupathingy")
+	if kind == "xbox":
+		case.path = case.folder / "d:\\config.toml"
+	set_look_file(case, kind, {"display.preset": '"chupathingy"'})
+	_, output = case.run("preset")
+	names = re.findall(r"^preset_setting=(.*)$", output, re.M)
+	chupathingy, _ = case.get(*names)
+	_, output = case.run("tuning")
+	sets = set(re.findall(r"^performance\.([a-z_.]+)=", output, re.M))
+	case = Case(program, directory / "chupathingy_potato")
+	if kind == "xbox":
+		case.path = case.folder / "d:\\config.toml"
+	old_preset_file(case, kind, "chupathingy", "potato")
+	values, _ = case.get("display.preset", *names)
+	check(values["display.preset"] == "performance", f"{kind}/chupathingy_potato: {values}")
+	# (the lighting's settings are kept one by one; the level is the preset's,
+	# never written: config_lighting_shown shows the one they make)
+	kept = [name for name in names if name not in sets and name != "display.lighting"]
+	check("display.scoreboard_background" in kept, f"{kind}/chupathingy_potato: {kept}")
+	for name in kept:
+		check(values[name] == chupathingy[name],
+			f"{kind}/chupathingy_potato: {name} is {values[name]}, not {chupathingy[name]} ({values})")
+	_, output = case.run("preset")
+	check("preset_shown=custom" in output, f"{kind}/chupathingy_potato: shown {output}")
+	text = case.text()
+	check(re.search(r"^scoreboard_background = true$", text, re.M), f"{kind}/chupathingy_potato: not written as the player's")
+	check(not re.search(r"^lighting = ", text, re.M), f"{kind}/chupathingy_potato: the lighting's level written")
+	case.get("display.preset")
+	check(case.text() == text, f"{kind}/chupathingy_potato: the file changed on the next start")
+
+
+def test_steamlink_preset(program, directory):
+	"""The Steam Link starts at Performance. A file from before (display.look
+	and tuning.preset at their defaults) keeps Chupathingy and is asked once:
+	"use the new settings" lets it follow Performance, "keep mine" writes
+	Chupathingy; either way the question never comes again. A file that
+	named a look or a potato preset keeps it and is not asked."""
+	case = Case(program, directory / "steamlink_new")
+	text = fresh_file(case, "steamlink")
+	check('\n# preset = "performance"\n' in text, "steamlink: Performance not in a new file")
+	values, _ = case.get("display.preset", "display.particle_limit")
+	check(values["display.preset"] == "performance" and values["display.particle_limit"] == "1024",
+		f"steamlink: new file {values}")
+	check(pending(case)[0] == 0, "steamlink: a new file asked")
+	for answer in ("new", "keep"):
+		case = Case(program, directory / f"steamlink_old_{answer}")
+		text = fresh_file(case, "steamlink")
+		# (as v0.9.2 wrote it: display.look and tuning.preset commented out at
+		# their defaults, no display.preset, answered for its own question)
+		text = re.sub(r"^# How the game looks and what it costs.*?\n# preset = [^\n]*\n", "", text, count=1, flags=re.M | re.S)
+		text = text.replace("\n[display]\n", '\n[display]\n# How the game looks.\n# look = "chupathingy"\n', 1)
+		text = text.replace("\n[tuning]\n", '\n[tuning]\n# Several of the costliest settings at once.\n# preset = "retail"\n', 1)
+		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 11", text, flags=re.M)
+		check("preset = \"performance\"" not in text, "steamlink: the old file has display.preset")
+		case.path.write_text(text)
+		values, _ = case.get("display.preset", "display.particle_limit")
+		check(values["display.preset"] == "chupathingy" and values["display.particle_limit"] != "1024",
+			f"steamlink/{answer}: changed before the answer: {values}")
+		count, output = pending(case)
+		check(count == 1 and "The Performance preset" in output, f"steamlink/{answer}: asked {output}")
+		# (asked again at the next start until answered)
+		check(pending(case)[0] == 1, f"steamlink/{answer}: the question lost before the answer")
+		case.run("answer", answer)
+		values, _ = case.get("display.preset", "display.particle_limit")
+		wanted = "performance" if answer == "new" else "chupathingy"
+		check(values["display.preset"] == wanted, f"steamlink/{answer}: {values}")
+		check((values["display.particle_limit"] == "1024") == (answer == "new"), f"steamlink/{answer}: {values}")
+		text = case.text()
+		check(re.search(rf"^defaults_answered = {GENERATION}$", text, re.M), f"steamlink/{answer}: the answer is not written")
+		check(bool(re.search(r'^preset = "chupathingy"$', text, re.M)) == (answer == "keep"),
+			f"steamlink/{answer}: preset lines {re.findall(r'^.*preset = .*$', text, re.M)}")
+		check(pending(case)[0] == 0, f"steamlink/{answer}: asked again")
+	# (Performance mode was no look's until v0.9.3: a file with the Xbox look
+	# keeps it on, written as the player's, and the PRESET row shows CUSTOM)
+	for name, look, tuning, preset, shown in (("xbox", "xbox", None, "xbox", "custom"),
+		("xbox_lan_party", "xbox", "lan-party", "xbox", "custom"), ("xbox_potato", "xbox", "potato", "performance", "custom"),
+		("potato", None, "potato", "performance", "performance")):
+		for answered in (None, "11"):
+			case = Case(program, directory / f"steamlink_chosen_{name}_{answered}")
+			old_preset_file(case, "steamlink", look, tuning)
+			if answered:
+				case.path.write_text(re.sub(r"^# defaults_answered = .*$", f"defaults_answered = {answered}", case.text(), flags=re.M))
+			values, _ = case.get("display.preset", "display.performance_mode")
+			check(values["display.preset"] == preset and values["display.performance_mode"] == "true",
+				f"steamlink/{name}: {values}")
+			check(pending(case)[0] == 0, f"steamlink/{name}: asked")
+			_, output = case.run("preset")
+			check(f"preset_shown={shown}" in output, f"steamlink/{name}: shown {output}")
+			text = case.text()
+			check(bool(re.search(r"^performance_mode = true$", text, re.M)) == (preset == "xbox"),
+				f"steamlink/{name}: performance_mode lines {re.findall(r'^.*performance_mode = .*$', text, re.M)}")
+			case.get("display.preset")
+			check(case.text() == text, f"steamlink/{name}: the file changed on the next start")
+	# (and the same for HALO_LOOK, display.look's variable until v0.9.3)
+	for environment, preset in (({"HALO_LOOK": "xbox"}, "xbox"),
+		({"HALO_LOOK": "xbox", "HALO_TUNING_PRESET": "potato"}, "performance")):
+		case = Case(program, directory / f"steamlink_environment_{preset}")
+		fresh_file(case, "steamlink")
+		values, _ = case.run("get", "display.preset", "display.performance_mode", "display.hud_safe_zone",
+			environment_extra=environment)
+		check(values == {"display.preset": preset, "display.performance_mode": "true", "display.hud_safe_zone": "xbox"},
+			f"steamlink/environment {environment}: {values}")
+
+
+def lighting_lines(output):
+	"""The log's lighting: lines, without the test's "log: "."""
+	return [line[len("log: "):] for line in output.splitlines() if line.startswith("log: lighting:")]
+
+
+def row_values(output):
+	"""settings_rows_test's rows: key -> (shown, index now, index of the
+	default, count), or None for a row not shown."""
+	rows = {}
+	for key, text in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.row=(.*)$", output, re.M):
+		if text == "(hidden)":
+			rows[key] = None
+		else:
+			shown, now, default, count = text.rsplit("|", 3)
+			rows[key] = (shown, int(now), int(default), int(count))
+	return rows
+
+
+def test_rows_preset_accept(program, directory, kind):
+	"""A page of the Chupathingy menus accepted (menu_screens.c: each value
+	changed written with settings_row_choose, PRESET first) writes a preset's
+	level as the pages of widgets do: LIGHTING's after PRESET even where the
+	row shows it already, and its default too (Enhanced under Performance),
+	so the level picked is the player's and comes before the preset's.
+	CUSTOM writes nothing."""
+	def case_with(name, values):
+		case = Case(program, directory / f"accept_{name}")
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		if values:
+			set_look_file(case, kind, values)
+		else:
+			fresh_file(case, kind)
+		return case
+
+	def file_values(case, *keys):
+		text = case.text()
+		return {key: dict(re.findall(r"^([a-z_]+) = (.*)$", text, re.M)).get(key.split(".", 1)[1]) for key in keys}
+
+	case = case_with("fresh", None)
+	_, output = case.run("rows", "value", "display.preset", "display.lighting")
+	rows = row_values(output)
+	check(rows["display.preset"] and rows["display.lighting"], f"accept: rows {rows}")
+	xbox = 0
+	# (PRESET XBOX, then LIGHTING XBOX: both written)
+	_, output = case.run("rows", "choose", "display.preset", str(xbox), "choose", "display.lighting", str(xbox))
+	check(output.count("choose=1") == 2, f"accept/xbox+xbox: {output}")
+	check(file_values(case, "display.preset", "display.lighting") == {"display.preset": '"xbox"',
+		"display.lighting": '"xbox"'}, f"accept/xbox+xbox: {file_values(case, 'display.preset', 'display.lighting')}")
+	# (Performance's file, LIGHTING ENHANCED, the default: written, and shown)
+	case = case_with("performance", {"display.preset": '"performance"'})
+	_, output = case.run("rows", "value", "display.lighting")
+	enhanced = row_values(output)["display.lighting"][2]
+	# (CUSTOM where Performance turns the light effects off: not on Android
+	# and the consoles, which have none)
+	custom = row_values(output)["display.lighting"][0] == "CUSTOM"
+	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink")), f"accept/performance: {output}")
+	_, output = case.run("rows", "choose", "display.lighting", str(enhanced))
+	check("choose=1" in output and row_values(output)["display.lighting"][0] == "ENHANCED", f"accept/enhanced: {output}")
+	check(file_values(case, "display.lighting")["display.lighting"] == '"enhanced"', f"accept/enhanced: {case.text()}")
+	_, output = case.run("rows", "value", "display.preset", "display.lighting")
+	# (and PRESET then CUSTOM where the level changed a setting
+	# Performance sets: the level picked comes before Performance's)
+	check(row_values(output)["display.lighting"][0] == "ENHANCED" and
+		row_values(output)["display.preset"][0] == ("CUSTOM" if custom else "PERFORMANCE"),
+		f"accept/enhanced next start: {output}")
+	# (CUSTOM: nothing written)
+	case = case_with("custom", None)
+	before = case.text()
+	_, output = case.run("rows", "choose", "display.lighting", str(row_values(output)["display.lighting"][3] - 1),
+		"choose", "display.preset", "3")
+	check(output.count("choose=0") == 2 and case.text() == before, f"accept/custom: {output}")
+HDR_KEYS = ("display.hdr", "display.hdr_output")
+
+
+def hdr_lines(text):
+	"""The file's lines that set display.hdr or display.hdr_output."""
+	return re.findall(r"^hdr(?:_output)? = .*$", text, re.M)
+
+
+def test_hdr_row(program, directory, defaults, kind):
+	"""The HDR row reads display.hdr and display.hdr_output as one setting:
+	OFF without display.hdr (display.hdr_output alone does nothing), TONE
+	MAPPED with it, HDR DISPLAY with both. Nothing is written for it as the
+	game starts, so a file of any version keeps both settings as they are,
+	and a change after the first start (the file edited, HALO_HDR,
+	HALO_HDR_OUTPUT) shows at once. Choosing a level writes display.hdr, and
+	display.hdr_output only where the level needs it changed. Builds without
+	HDR (Android) have no row."""
+	case = Case(program, directory / "hdr")
+	text = fresh_file(case, kind)
+	_, output = case.run("hdr")
+	if "\n# hdr = " not in text:
+		check("hdr_shown=(none)" in output, f"hdr/{kind}: {output}")
+		return
+	check("hdr_shown=off" in output, f"hdr: new file {output}")
+	expected = {("false", "false"): "off", ("false", "true"): "off", ("true", "false"): "tone_mapped",
+		("true", "true"): "hdr_display"}
+	for number, (hdr, output_value) in enumerate(itertools.product((None, "false", "true"), repeat=2)):
+		case = Case(program, directory / f"hdr_{number}")
+		set_look_file(case, kind, {name: value for name, value in zip(HDR_KEYS, (hdr, output_value)) if value})
+		before = hdr_lines(case.text())
+		_, output = case.run("hdr")
+		shown = expected[(hdr or "false", output_value or "false")]
+		label = f"hdr/{hdr}/{output_value}"
+		check(f"hdr_shown={shown}" in output, f"{label}: {output}")
+		# (three starts: the file's lines as they were)
+		for _ in range(3):
+			case.get(*HDR_KEYS)
+			check(hdr_lines(case.text()) == before, f"{label}: written {hdr_lines(case.text())} from {before}")
+		# (changed after the first start: the file edited, then the environment)
+		for edited in itertools.product(("false", "true"), repeat=2):
+			text = case.text()
+			for name, value in zip(HDR_KEYS, edited):
+				key = name.split(".", 1)[1]
+				text, count = re.subn(rf"^#? ?{key} = .*$", f"{key} = {value}", text, count=1, flags=re.M)
+				check(count == 1, f"{label}: no {name} line")
+			case.path.write_text(text)
+			_, output = case.run("hdr")
+			check(f"hdr_shown={expected[edited]}" in output, f"{label}: edited {edited} {output}")
+			for environment in itertools.product(("false", "true"), repeat=2):
+				_, output = case.run("hdr", environment_extra=dict(zip(("HALO_HDR", "HALO_HDR_OUTPUT"), environment)))
+				check(f"hdr_shown={expected[environment]}" in output, f"{label}: environment {environment} {output}")
+			check(hdr_lines(case.text()) == [f"{name.split('.', 1)[1]} = {value}" for name, value in zip(HDR_KEYS, edited)],
+				f"{label}: {edited} written {hdr_lines(case.text())}")
+	# a level chosen, from each file
+	writes = {"off": {"display.hdr": "false"}, "tone_mapped": {"display.hdr": "true", "display.hdr_output": "false"},
+		"hdr_display": {"display.hdr": "true", "display.hdr_output": "true"}}
+	for number, ((hdr, output_value), level) in enumerate(itertools.product(
+		itertools.product((None, "false", "true"), repeat=2), writes)):
+		case = Case(program, directory / f"hdr_choose_{number}")
+		set_look_file(case, kind, {name: value for name, value in zip(HDR_KEYS, (hdr, output_value)) if value})
+		_, output = case.run("hdr", level)
+		label = f"hdr/choose/{hdr}/{output_value}/{level}"
+		check(f"hdr_shown={level}" in output and "choose failed" not in output, f"{label}: {output}")
+		values, _ = case.get(*HDR_KEYS)
+		check(all(values[name] == value for name, value in writes[level].items()), f"{label}: {values}")
+		# (display.hdr_output written only where the level changes it)
+		lines = hdr_lines(case.text())
+		output_line = [line for line in lines if line.startswith("hdr_output = ")]
+		if output_value is None and level != "hdr_display":
+			check(not output_line, f"{label}: {lines}")
+		elif level == "off":
+			check(output_line == ([f"hdr_output = {output_value}"] if output_value else []), f"{label}: {lines}")
+	_, output = Case(program, directory / "hdr_choose_0").run("hdr", "bright")
+	check("choose failed" in output, f"hdr/choose/bright: {output}")
+
+
+OPENSAUCE_OLD = ("display.opensauce_post_processing", "display.opensauce_shaders")
+
+
+def with_lines(text, values):
+	"""text with values written in their section: in place of the key's line
+	(commented or not), else at the section's top, as an older file has them."""
+	for name, value in values.items():
+		section, key = name.split(".", 1)
+		head, separator, rest = text.partition(f"\n[{section}]\n")
+		check(separator, f"no [{section}]")
+		body, next_section, tail = rest.partition("\n[")
+		body, count = re.subn(rf"^#? ?{key} = .*$", f"{key} = {value}", body, count=1, flags=re.M)
+		if not count:
+			body = f"{key} = {value}\n" + body
+		text = head + separator + body + next_section + tail
+	return text
+
+
+def test_opensauce_effects(program, directory, defaults, kind):
+	"""display.opensauce_effects, one setting both renderers read: true by
+	default, its own value once set. While it isn't, an older file's (or the
+	environment's) display.opensauce_post_processing or
+	display.opensauce_shaders false turns the effects off, and nothing is
+	written for it. The older two are left out of a new file and never added
+	to an older one."""
+	case = Case(program, directory / "opensauce")
+	text = fresh_file(case, kind)
+	_, output = case.run("opensauce")
+	if "\n# opensauce_effects = " not in text:
+		check("opensauce_" not in text, f"opensauce/{kind}: {text}")
+		return
+	check("opensauce_effects=1" in output, f"opensauce: new file {output}")
+	check("opensauce_post_processing" not in text and "opensauce_shaders" not in text, "opensauce: older keys in a new file")
+	states = (None, "false", "true")
+	for number, (new, post, shaders) in enumerate(itertools.product(states, repeat=3)):
+		values = {name: value for name, value in zip(("display.opensauce_effects",) + OPENSAUCE_OLD, (new, post, shaders))
+			if value}
+		label = f"opensauce/{new}/{post}/{shaders}"
+		case = Case(program, directory / f"opensauce_{number}")
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		want = new == "true" if new else (post != "false" and shaders != "false")
+		for _ in range(3):
+			_, output = case.run("opensauce")
+			check(f"opensauce_effects={int(want)}" in output, f"{label}: {output}")
+			check(case.text() == before, f"{label}: written")
+		# (the environment, over the file)
+		for variable, value in itertools.product(("HALO_OPENSAUCE_EFFECTS", "HALO_OPENSAUCE_POST_PROCESSING",
+			"HALO_OPENSAUCE_SHADERS"), ("false", "true")):
+			_, output = case.run("opensauce", environment_extra={variable: value})
+			if variable == "HALO_OPENSAUCE_EFFECTS":
+				expected = value == "true"
+			elif new:
+				expected = want
+			else:
+				olds = {"HALO_OPENSAUCE_POST_PROCESSING": post, "HALO_OPENSAUCE_SHADERS": shaders}
+				olds[variable] = value
+				expected = all(old != "false" for old in olds.values())
+			check(f"opensauce_effects={int(expected)}" in output, f"{label}: {variable}={value} {output}")
+		# (changed after the first start: the new one written, as its row
+		# does; then an older one edited, which no longer matters)
+		for value in ("false", "true"):
+			_, output = case.run("write", "display.opensauce_effects", value)
+			_, output = case.run("opensauce")
+			check(f"opensauce_effects={int(value == 'true')}" in output, f"{label}: written {value} {output}")
+		case.path.write_text(with_lines(case.text(), {OPENSAUCE_OLD[0]: "false"}))
+		_, output = case.run("opensauce")
+		check("opensauce_effects=1" in output, f"{label}: older edited over the new {output}")
+		check(not any(f"\n{name.split('.', 1)[1]} = " in case.text() for name in OPENSAUCE_OLD[1:]) or shaders,
+			f"{label}: older written")
+
+
+def test_rows_opensauce(program, directory, kind):
+	"""OPENSAUCE EFFECTS, the Guide's one row for display.opensauce_effects:
+	it shows what is drawn (OFF for an older file with either older setting
+	false), and a step writes display.opensauce_effects alone."""
+	case = Case(program, directory / "rows_opensauce")
+	text = fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.opensauce_effects", *OPENSAUCE_OLD)
+	rows = row_values(output)
+	check(all(rows[name] is None for name in OPENSAUCE_OLD), f"rows/opensauce: older rows {rows}")
+	if "\n# opensauce_effects = " not in text:
+		check(rows["display.opensauce_effects"] is None, f"rows/opensauce/{kind}: {rows}")
+		return
+	check(rows["display.opensauce_effects"][:2] == ("ON", 1), f"rows/opensauce: {rows}")
+	for name in OPENSAUCE_OLD:
+		case.path.write_text(with_lines(text, {name: "false"}))
+		_, output = case.run("rows", "value", "display.opensauce_effects")
+		check(row_values(output)["display.opensauce_effects"][:2] == ("OFF", 0), f"rows/opensauce/{name}: {output}")
+		_, output = case.run("rows", "change", "display.opensauce_effects", "1")
+		check(row_values(output)["display.opensauce_effects"][:2] == ("ON", 1), f"rows/opensauce/{name}: {output}")
+		check(f"\n{name.split('.', 1)[1]} = false" in case.text() and "\nopensauce_effects = true" in case.text(),
+			f"rows/opensauce/{name}: {case.text()[:0]}written")
+		_, output = case.run("opensauce")
+		check("opensauce_effects=1" in output, f"rows/opensauce/{name}: {output}")
+
+
+def playlist_of(case, environment=None):
+	_, output = case.run("playlist", environment_extra=environment)
+	return re.search(r"^playlist_downloads=(.*)$", output, re.M).group(1)
+
+
+def test_playlist_downloads(program, directory, defaults, kind):
+	"""A playlist's missing maps follow network.map_downloads (MAP DOWNLOADS)
+	once it is set. While it isn't, an older file's
+	network.playlist_downloads decides, as before; while both are set, the
+	stricter (never, ask, always); nothing is written for either as the game
+	starts, and HALO_NET_PLAYLIST_DOWNLOADS decides over both. MAP DOWNLOADS
+	chosen or reset comments the older line out where it is.
+	network.playlist_downloads is left out of a new file and never added to
+	an older one."""
+	case = Case(program, directory / "playlist")
+	text = fresh_file(case, kind)
+	check(not re.search(r"^#? ?playlist_downloads = ", text, re.M), f"playlist/{kind}: in a new file")
+	if "\n# map_downloads = " not in text:
+		return
+	check(playlist_of(case) == "ask", "playlist: a new file's")
+	words = (None, '"ask"', '"always"', '"never"')
+	number = 0
+	for downloads, playlist in itertools.product(words, words):
+		values = {name: value for name, value in zip(("network.map_downloads", "network.playlist_downloads"),
+			(downloads, playlist)) if value}
+		label = f"playlist/{values}"
+		case = Case(program, directory / f"playlist_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		order = ("never", "ask", "always")
+		if downloads and playlist:
+			want = min(downloads.strip('"'), playlist.strip('"'), key=order.index)
+		else:
+			want = (downloads or playlist or '"ask"').strip('"')
+		for _ in range(3):
+			check(playlist_of(case) == want, f"{label}: {playlist_of(case)} not {want}")
+			check(case.text() == before, f"{label}: written")
+		# (the environment: HALO_NET_PLAYLIST_DOWNLOADS over both,
+		# HALO_NET_MAP_DOWNLOADS over the file's)
+		for word in ("always", "never"):
+			check(playlist_of(case, {"HALO_NET_PLAYLIST_DOWNLOADS": word}) == word, f"{label}: HALO_NET_PLAYLIST_DOWNLOADS")
+			check(playlist_of(case, {"HALO_NET_PLAYLIST_DOWNLOADS": word, "HALO_NET_MAP_DOWNLOADS": "ask"}) == word,
+				f"{label}: both variables")
+			expected = min(word, playlist.strip('"'), key=order.index) if playlist else word
+			check(playlist_of(case, {"HALO_NET_MAP_DOWNLOADS": word}) == expected, f"{label}: HALO_NET_MAP_DOWNLOADS")
+		check(case.text() == before, f"{label}: written by the environment")
+		# (changed after the first start: the older one edited goes on counting
+		# while network.map_downloads isn't set; MAP DOWNLOADS written, as its
+		# row and Don't ask again do, decides; reset goes back to the older one)
+		case.path.write_text(with_lines(case.text(), {"network.playlist_downloads": '"never"'}))
+		check(playlist_of(case) == "never", f"{label}: edited")
+		for word in ("always", "ask"):
+			case.run("playlist", word)
+			check(playlist_of(case) == word, f"{label}: chosen {word}")
+			check(not re.search(r"^playlist_downloads = ", case.text(), re.M) and
+				re.search(r'^# playlist_downloads = "ask"$', case.text(), re.M), f"{label}: older line after a choice")
+		case.path.write_text(with_lines(case.text(), {"network.playlist_downloads": '"never"'}))
+		case.run("playlist", "reset")
+		check(playlist_of(case) == "ask" and not re.search(r"^(?:map|playlist)_downloads = ", case.text(), re.M),
+			f"{label}: reset")
+
+
+def test_rows_downloads(program, directory, kind):
+	"""MAP DOWNLOADS (ASK, ALWAYS, NEVER) is the one row for missing maps and
+	playlists' maps, and a pick writes network.map_downloads alone; FROM
+	OTHER PLAYERS (network.map_downloads_from_host) stays its own row, off by
+	default; network.playlist_downloads has none."""
+	case = Case(program, directory / "rows_downloads")
+	text = fresh_file(case, kind)
+	_, output = case.run("rows", "value", "network.map_downloads", "network.map_downloads_from_host",
+		"network.playlist_downloads")
+	rows = row_values(output)
+	check(rows["network.playlist_downloads"] is None, f"rows/downloads: playlist row {rows}")
+	if "\n# map_downloads = " not in text:
+		return
+	check(rows["network.map_downloads"] == ("ASK", 0, 0, 3), f"rows/downloads: {rows}")
+	if rows["network.map_downloads_from_host"]:
+		check(rows["network.map_downloads_from_host"] == ("OFF", 0, 0, 3), f"rows/downloads: from host {rows}")
+	# (a step: the older line commented out where it is, the choice decides)
+	older = with_lines(text, {"network.playlist_downloads": '"never"'})
+	case.path.write_text(older)
+	_, output = case.run("rows", "change", "network.map_downloads", "1")
+	check(row_values(output)["network.map_downloads"][:2] == ("ALWAYS", 1) and '\nmap_downloads = "always"' in case.text()
+		and '\n# playlist_downloads = "ask"' in case.text() and playlist_of(case) == "always", f"rows/downloads: {output}")
+	# (DEFAULTS: both back to following the default)
+	case.path.write_text(with_lines(older, {"network.map_downloads": '"always"'}))
+	check(playlist_of(case) == "never", "rows/downloads: both set, the stricter")
+	_, output = case.run("rows", "page", "network.map_downloads:0:1", "value", "network.map_downloads")
+	check("network.map_downloads.accept=2" in output and playlist_of(case) == "ask" and
+		not re.search(r"^(?:map|playlist)_downloads = ", case.text(), re.M), f"rows/downloads: defaults {output}")
+
+
+def interpolation_of(case, environment=None):
+	_, output = case.run("frame", environment_extra=environment)
+	return int(re.search(r"^interpolation=(\d)$", output, re.M).group(1))
+
+
+def test_frame_rate(program, directory, defaults, kind):
+	"""Smooth motion follows display.max_fps: 30 draws the game's own frames,
+	any other smooth. While display.max_fps isn't set, an older file's
+	display.interpolation decides, as before, and nothing is written for
+	either; HALO_INTERPOLATION decides over both. display.interpolation is
+	left out of a new file and never added to an older one."""
+	case = Case(program, directory / "frame")
+	text = fresh_file(case, kind)
+	# (the dedicated server reads display.interpolation itself,
+	# server_platform.c, and asks nothing: no FRAME RATE there)
+	if "\n# max_fps = " not in text or kind == "server":
+		check(not re.search(r"^#? ?interpolation = ", text, re.M), f"frame/{kind}: interpolation in the file")
+		return
+	check(not re.search(r"^#? ?interpolation = ", text, re.M), "frame: interpolation in a new file")
+	check(interpolation_of(case) == 1, "frame: a new file's not smooth")
+	number = 0
+	for max_fps, interpolation in itertools.product((None, "30", "0", "60", "-1"), (None, "true", "false")):
+		values = {name: value for name, value in zip(("display.max_fps", "display.interpolation"),
+			(max_fps, interpolation)) if value}
+		label = f"frame/{values}"
+		case = Case(program, directory / f"frame_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		# (a rate other than 30 beside interpolation false: the game's own
+		# frames, as before, until the new defaults' question is answered)
+		asked = max_fps not in (None, "30") and interpolation == "false"
+		want = 0 if asked else int(max_fps != "30") if max_fps else int(interpolation != "false")
+		for _ in range(3):
+			check(interpolation_of(case) == want, f"{label}: {interpolation_of(case)} not {want}")
+			check(case.text() == before, f"{label}: written")
+			count, words = pending(case)
+			check(("Smooth motion at your frame rate" in words) == asked, f"{label}: asked {words}")
+		# (the environment: HALO_INTERPOLATION over both, HALO_MAX_FPS over the file's)
+		for value in ("true", "false"):
+			check(interpolation_of(case, {"HALO_INTERPOLATION": value}) == int(value == "true"),
+				f"{label}: HALO_INTERPOLATION={value}")
+			check(interpolation_of(case, {"HALO_INTERPOLATION": value, "HALO_MAX_FPS": "60"}) == int(value == "true"),
+				f"{label}: HALO_INTERPOLATION={value} HALO_MAX_FPS=60")
+		check(interpolation_of(case, {"HALO_MAX_FPS": "30"}) == 0, f"{label}: HALO_MAX_FPS=30")
+		if asked:
+			# (the answer: Keep mine writes FRAME RATE 30, the new settings
+			# nothing; asked once)
+			for answer in ("keep", "new"):
+				case.path.write_text(before)
+				case.run("answer", answer)
+				text_after = case.text()
+				check(re.search(rf"^defaults_answered = {GENERATION}$", text_after, re.M), f"{label}: {answer} not written")
+				check(("\nmax_fps = 30" in text_after) == (answer == "keep") and "\ninterpolation = false" in text_after,
+					f"{label}: {answer} wrote {re.findall(r'^(?:max_fps|interpolation) = .*$', text_after, re.M)}")
+				check(interpolation_of(case) == int(answer == "new") and pending(case)[0] == 0, f"{label}: {answer}")
+			case.path.write_text(before)
+		check(interpolation_of(case, {"HALO_MAX_FPS": "144"}) == 1, f"{label}: HALO_MAX_FPS=144")
+		check(case.text() == before, f"{label}: written by the environment")
+		# (changed after the first start: display.interpolation edited goes on
+		# counting while display.max_fps isn't set; FRAME RATE written decides,
+		# and reset goes back to the older one)
+		# (an older line edited in beside a rate is asked about too, and draws
+		# as before until then; FRAME RATE picked comments the older line out
+		# where it is, so the pick decides from then on, and its reset is the
+		# default's smooth motion)
+		case.path.write_text(with_lines(case.text(), {"display.interpolation": "false"}))
+		check(interpolation_of(case) == 0, f"{label}: edited")
+		for value in ("30", "120"):
+			case.run("frame", value)
+			check(interpolation_of(case) == int(value != "30") and pending(case)[0] == 0, f"{label}: picked {value}")
+			check(not re.search(r"^interpolation = ", case.text(), re.M) and
+				re.search(r"^# interpolation = true$", case.text(), re.M), f"{label}: older line after a pick")
+		case.path.write_text(with_lines(case.text(), {"display.interpolation": "false"}))
+		case.run("frame", "reset")
+		check(interpolation_of(case) == 1 and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M),
+			f"{label}: reset")
+
+
+def test_rows_frame_rate(program, directory, kind):
+	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED) shows 30 for
+	an older file's display.interpolation off while display.max_fps isn't
+	set; a pick writes display.max_fps alone, and smooth motion follows it.
+	Its DEFAULTS give DISPLAY, written where the older setting would show 30
+	without it. SMOOTH MOTION has no row."""
+	case = Case(program, directory / "rows_frame")
+	text = fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.max_fps", "display.interpolation")
+	rows = row_values(output)
+	check(rows["display.interpolation"] is None, f"rows/frame: SMOOTH MOTION {rows}")
+	if "\n# max_fps = " not in text:
+		return
+	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
+	# (30 picked: display.max_fps 30 alone, the game's own frames)
+	_, output = case.run("rows", "choose", "display.max_fps", "0")
+	check(row_values(output)["display.max_fps"][:2] == ("30 (XBOX)", 0) and "\nmax_fps = 30" in case.text() and
+		not re.search(r"^#? ?interpolation = ", case.text(), re.M) and interpolation_of(case) == 0,
+		f"rows/frame: 30 {output}")
+	# (an older file's display.interpolation off: 30, and a step writes display.max_fps)
+	older = with_lines(text, {"display.interpolation": "false"})
+	case.path.write_text(older)
+	_, output = case.run("rows", "value", "display.max_fps")
+	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, 4, 6), f"rows/frame: older {output}")
+	_, output = case.run("rows", "change", "display.max_fps", "1")
+	check(row_values(output)["display.max_fps"][:2] == ("60", 1) and "\nmax_fps = 60" in case.text() and
+		"\n# interpolation = true" in case.text() and interpolation_of(case) == 1 and pending(case)[0] == 0,
+		f"rows/frame: older step {output}")
+	# (DEFAULTS, or DISPLAY picked, over the older file: DISPLAY, the older
+	# line commented out where it is)
+	for defaulted, accepted in (("1", "2"), ("0", "2")):
+		case.path.write_text(older)
+		_, output = case.run("rows", "page", f"display.max_fps:4:{defaulted}", "value", "display.max_fps")
+		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", 4)
+			and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M) and interpolation_of(case) == 1,
+			f"rows/frame: defaults {defaulted} {output}")
+	# (DEFAULTS over a new file's 30: reset, as other rows are)
+	case.path.write_text(with_lines(text, {"display.max_fps": "30"}))
+	_, output = case.run("rows", "page", "display.max_fps:4:1", "value", "display.max_fps")
+	check("display.max_fps.accept=2" in output and not re.search(r"^max_fps = ", case.text(), re.M) and
+		interpolation_of(case) == 1, f"rows/frame: defaults {output}")
+	# (a number the row doesn't list, from an older version: shown as it is)
+	case.path.write_text(with_lines(text, {"display.max_fps": "165"}))
+	_, output = case.run("rows", "value", "display.max_fps")
+	check(row_values(output)["display.max_fps"][:2] == ("165", -1), f"rows/frame: 165 {output}")
+
+
+def vsync_lines(text):
+	return re.findall(r"^(?:vsync|present_mode) = .*$", text, re.M)
+
+
+def test_vsync_row(program, directory, defaults, kind):
+	"""The V-SYNC row reads display.vsync and tuning.present_mode as one:
+	OFF, ON, and ADAPTIVE where the build has tuning.present_mode. Nothing is
+	written for it as the game starts; a level picked writes display.vsync,
+	and tuning.present_mode only where it changes (OFF keeps it)."""
+	case = Case(program, directory / "vsync")
+	text = fresh_file(case, kind)
+	_, output = case.run("vsync")
+	if "\n# vsync = " not in text:
+		check(kind in ("server", "xbox") or "vsync_shown=(none)" in output, f"vsync/{kind}: {output}")
+		return
+	present = "\n# present_mode = " in text
+	check("vsync_shown=on" in output, f"vsync: new file {output}")
+	number = 0
+	for vsync, mode in itertools.product((None, "true", "false"), (None, '"vblank"', '"adaptive"')):
+		values = {name: value for name, value in zip(("display.vsync", "tuning.present_mode"), (vsync, mode)) if value}
+		if "tuning.present_mode" in values and not present:
+			continue
+		case = Case(program, directory / f"vsync_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		want = "off" if vsync == "false" else "adaptive" if mode == '"adaptive"' else "on"
+		for _ in range(3):
+			_, output = case.run("vsync")
+			check(f"vsync_shown={want}" in output and case.text() == before, f"vsync/{values}: {output}")
+		_, output = case.run("vsync", environment_extra={"HALO_NO_VSYNC": "1"})
+		check("vsync_shown=off" in output, f"vsync/{values}: HALO_NO_VSYNC {output}")
+		if present:
+			_, output = case.run("vsync", environment_extra={"HALO_PRESENT_MODE": "adaptive"})
+			check(f"vsync_shown={'off' if vsync == 'false' else 'adaptive'}" in output, f"vsync/{values}: HALO_PRESENT_MODE")
+		for level in ("off", "on", "adaptive"):
+			case.path.write_text(before)
+			_, output = case.run("vsync", level)
+			if level == "adaptive" and not present:
+				check("choose failed" in output and case.text() == before, f"vsync/{values}: adaptive {output}")
+				continue
+			check(f"vsync_shown={level}" in output, f"vsync/{values}: {level} {output}")
+			lines = vsync_lines(case.text())
+			want_lines = ["vsync = false" if level == "off" else "vsync = true"]
+			old_mode = mode.strip('"') if mode else "vblank"
+			if level != "off" and present and (old_mode == "adaptive") != (level == "adaptive"):
+				want_lines.append(f'present_mode = "{"adaptive" if level == "adaptive" else "vblank"}"')
+			elif mode:
+				want_lines.append(f"present_mode = {mode}")
+			check(sorted(lines) == sorted(want_lines), f"vsync/{values}: {level} wrote {lines} not {want_lines}")
+
+
+def test_rows_vsync(program, directory, kind):
+	"""V-SYNC on the setup screen and the new Video Setup: OFF, ON and,
+	where the build has tuning.present_mode, ADAPTIVE. ON picked by a step
+	writes as the setup screen's step does; DEFAULTS put both settings back;
+	and it doesn't touch PRESET (no preset sets tuning.present_mode here)."""
+	case = Case(program, directory / "rows_vsync")
+	text = fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.vsync")
+	row = row_values(output)["display.vsync"]
+	present = "\n# present_mode = " in text
+	check(row == ("ON", 1, 1, 3 if present else 2), f"rows/vsync/{kind}: {row}")
+	if not present:
+		return
+	adaptive = with_lines(text, {"tuning.present_mode": '"adaptive"'})
+	case.path.write_text(adaptive)
+	_, output = case.run("rows", "value", "display.vsync")
+	check(row_values(output)["display.vsync"][:2] == ("ADAPTIVE", 2), f"rows/vsync: adaptive {output}")
+	# (a step from ADAPTIVE wraps to OFF, which keeps present_mode; then ON)
+	_, output = case.run("rows", "change", "display.vsync", "1")
+	check(row_values(output)["display.vsync"][:2] == ("OFF", 0) and
+		sorted(vsync_lines(case.text())) == ['present_mode = "adaptive"', "vsync = false"], f"rows/vsync: off {output}")
+	_, output = case.run("rows", "change", "display.vsync", "1")
+	check(row_values(output)["display.vsync"][:2] == ("ON", 1) and
+		sorted(vsync_lines(case.text())) == ['present_mode = "vblank"', "vsync = true"], f"rows/vsync: on {output}")
+	# (the page: ON picked by a step is written; DEFAULTS reset both)
+	for defaulted, accepted, lines in (("0", "1", ['present_mode = "vblank"', "vsync = true"]), ("1", "2", [])):
+		case.path.write_text(adaptive)
+		_, output = case.run("rows", "page", f"display.vsync:1:{defaulted}", "value", "display.vsync")
+		check(f"display.vsync.accept={accepted}" in output and row_values(output)["display.vsync"][:2] == ("ON", 1) and
+			sorted(vsync_lines(case.text())) == lines, f"rows/vsync: page {defaulted} {output} {vsync_lines(case.text())}")
+	# (PRESET and V-SYNC on one page: PRESET first, then ADAPTIVE kept, and
+	# PRESET not CUSTOM for it)
+	case.path.write_text(text)
+	_, output = case.run("rows", "value", "display.preset")
+	if row_values(output).get("display.preset"):
+		_, output = case.run("rows", "page", "display.preset:2:0", "display.vsync:2:0", "value", "display.preset",
+			"display.vsync")
+		rows = row_values(output)
+		check(rows["display.vsync"][0] == "ADAPTIVE" and rows["display.preset"][0] == "PERFORMANCE",
+			f"rows/vsync: with PRESET {output}")
+
+
+WINDOW_OLD = ("display.fullscreen", "display.window_scale")
+
+
+def window_of(case, environment=None):
+	_, output = case.run("window", environment_extra=environment)
+	return re.search(r"^display_mode=(.*)$", output, re.M).group(1), re.search(r"^window_size=(.*)$", output, re.M).group(1)
+
+
+def test_window_keys(program, directory, defaults, kind):
+	"""display.mode and display.window_size, the window's: while one is
+	empty (or not one of its values), an older file's or the environment's
+	display.fullscreen (true: borderless) or display.window_scale (times
+	640x480) gives it, and nothing is written for it; one set always wins.
+	The older two are left out of a new file and never added to an older
+	one."""
+	case = Case(program, directory / "window")
+	text = fresh_file(case, kind)
+	if "\n# mode = " not in text:
+		check("fullscreen = " not in text and "window_scale = " not in text, f"window/{kind}: older keys")
+		return
+	check("fullscreen = " not in text and "window_scale = " not in text, "window: older keys in a new file")
+	default_mode, default_size = window_of(case)
+	check(default_size == "1280x960" and default_mode in ("borderless", "windowed"), f"window: {default_mode} {default_size}")
+	modes = (None, '""', '"fullscreen"', '"Windowed"', '"bogus"')
+	number = 0
+	for mode, fullscreen in itertools.product(modes, (None, "true", "false")):
+		for size, scale in ((None, None), (None, "3"), ('""', "1"), ('"1600x900"', "3"), ('"100x100"', "3"), ('"1600x900"', None)):
+			values = {name: value for name, value in zip(("display.mode", "display.fullscreen", "display.window_size",
+				"display.window_scale"), (mode, fullscreen, size, scale)) if value}
+			label = f"window/{values}"
+			case = Case(program, directory / f"window_{number}")
+			number += 1
+			case.path.write_text(with_lines(text, values))
+			before = case.text()
+			word = (mode or "").strip('"').lower()
+			want_mode = word if word in ("fullscreen", "borderless", "windowed") else \
+				("borderless" if fullscreen == "true" else "windowed") if fullscreen else default_mode
+			want_size = "1600x900" if size == '"1600x900"' else f"{640 * int(scale or 2)}x{480 * int(scale or 2)}"
+			for _ in range(3):
+				check(window_of(case) == (want_mode, want_size), f"{label}: {window_of(case)} not {(want_mode, want_size)}")
+				check(case.text() == before, f"{label}: written")
+			# (the environment over the file: an older variable only while
+			# the new setting is empty)
+			for variable, value, wanted in (("HALO_FULLSCREEN", "false", "windowed"), ("HALO_FULLSCREEN", "true", "borderless"),
+				("HALO_DISPLAY_MODE", "fullscreen", "fullscreen")):
+				got = window_of(case, {variable: value})[0]
+				expected = wanted if variable == "HALO_DISPLAY_MODE" or want_mode != word else want_mode
+				check(got == expected, f"{label}: {variable}={value} {got} not {expected}")
+			got = window_of(case, {"HALO_WINDOW_SCALE": "1"})[1]
+			check(got == (want_size if size == '"1600x900"' else "640x480"), f"{label}: HALO_WINDOW_SCALE {got}")
+		# (changed after the first start: an older one edited goes on
+		# counting while the new one is empty)
+		case.path.write_text(with_lines(case.text(), {"display.fullscreen": "false" if want_mode == "borderless" else "true",
+			"display.window_scale": "1"}))
+		flipped = {"borderless": "windowed", "windowed": "borderless"}.get(want_mode, want_mode)
+		got = window_of(case)[0]
+		check(got == (flipped if word not in ("fullscreen", "borderless", "windowed") else want_mode), f"{label}: edited {got}")
+
+
+def test_rows_window(program, directory, kind):
+	"""DISPLAY MODE and WINDOW SIZE show what an older file's
+	display.fullscreen and display.window_scale give while display.mode and
+	display.window_size are empty, and a pick writes the new setting only."""
+	case = Case(program, directory / "rows_window")
+	text = fresh_file(case, kind)
+	if "\n# mode = " not in text:
+		return
+	case.path.write_text(with_lines(text, {"display.fullscreen": "false", "display.window_scale": "1"}))
+	_, output = case.run("rows", "value", "display.mode")
+	rows = row_values(output)
+	check(rows["display.mode"][0] == "WINDOWED", f"rows/window: {rows}")
+	_, output = case.run("rows", "value", "display.window_size")
+	check(row_values(output)["display.window_size"] is None or row_values(output)["display.window_size"][0] == "640x480",
+		f"rows/window: {output}")
+	# (a step from what it shows: WINDOWED's neighbors)
+	_, output = case.run("rows", "change", "display.mode", "-1")
+	shown = row_values(output)["display.mode"][0]
+	check(shown == "BORDERLESS" and '\nmode = "borderless"' in case.text() and "\nfullscreen = false" in case.text(),
+		f"rows/window: change {shown}")
+	case.path.write_text(with_lines(text, {"display.fullscreen": "true", "display.window_scale": "3"}))
+	_, output = case.run("rows", "value", "display.mode")
+	check(row_values(output)["display.mode"][0] == "BORDERLESS", f"rows/window: {output}")
+	# (the default, as DEFAULTS sets it: what the older keys give, whatever
+	# display.mode and display.window_size are, as the setup screen's reset)
+	for fullscreen, scale, mode_name, size in (("true", "2", "BORDERLESS", "1280x960"), ("false", "1", "WINDOWED", "640x480"),
+		(None, None, None, "1280x960")):
+		values = {"display.mode": '"windowed"', "display.window_size": '"1600x900"'}
+		values.update({name: value for name, value in (("display.fullscreen", fullscreen), ("display.window_scale", scale)) if value})
+		case.path.write_text(with_lines(text, values))
+		_, output = case.run("rows", "value", "display.mode")
+		mode = row_values(output)["display.mode"]
+		_, output = case.run("rows", "value", "display.window_size")
+		window = row_values(output)["display.window_size"]
+		case.path.write_text(with_lines(text, values))
+		# (the default's index names what the reset gives)
+		_, output = case.run("rows", "reset", "display.mode")
+		reset_mode = row_values(output)["display.mode"]
+		check(mode[2] == reset_mode[1] and (mode_name is None or reset_mode[0] == mode_name),
+			f"rows/window/default {values}: {mode} reset {reset_mode}")
+		if window:
+			case.path.write_text(with_lines(text, values))
+			_, output = case.run("rows", "reset", "display.window_size")
+			reset_window = row_values(output)["display.window_size"]
+			check(window[2] == reset_window[1] >= 0 and reset_window[0].lower() == size,
+				f"rows/window/default size {values}: {window} reset {reset_window}")
+
+
+HDR_DETAILS = {"display.hdr_tone_mapping": 1, "display.hdr_exposure": 1, "display.hdr_paper_white": 2,
+	"display.hdr_peak": 2, "display.hdr_ui_nits": 2}
+
+
+def test_rows_hdr(program, directory, kind):
+	"""The HDR row (settings_rows.c) as the setup screen and the Chupathingy
+	menus show it: OFF, TONE MAPPED or HDR DISPLAY from display.hdr and
+	display.hdr_output, its other rows only with HDR on (an HDR display's
+	only with HDR DISPLAY). A step writes display.hdr, and
+	display.hdr_output only where the level needs it changed; a restart
+	only for a change of HDR DISPLAY; a reset sets both back to following
+	their defaults. Android has no row."""
+	names = ("OFF", "TONE MAPPED", "HDR DISPLAY")
+
+	def case_with(name, values):
+		case = Case(program, directory / f"rows_hdr_{name}")
+		if values:
+			set_look_file(case, kind, values)
+		else:
+			fresh_file(case, kind)
+		return case
+
+	def shown(case, *commands):
+		_, output = case.run("rows", *commands, "value", "display.hdr", *HDR_DETAILS)
+		return row_values(output), output
+
+	rows, output = shown(case_with("fresh", None))
+	if "\n# hdr = " not in case_with("probe", None).text():
+		check(rows["display.hdr"] is None, f"rows/hdr/{kind}: {output}")
+		return
+	for number, (hdr, output_value) in enumerate(itertools.product((None, "false", "true"), repeat=2)):
+		values = {name: value for name, value in zip(HDR_KEYS, (hdr, output_value)) if value}
+		level = 0 if hdr != "true" else 2 if output_value == "true" else 1
+		label = f"rows/hdr/{hdr}/{output_value}"
+		case = case_with(str(number), values)
+		before = case.text()
+		rows, output = shown(case)
+		check(rows["display.hdr"] == (names[level], level, 0, 3), f"{label}: {rows['display.hdr']}")
+		for key, needs in HDR_DETAILS.items():
+			check((rows[key] is not None) == (level >= needs), f"{label}: {key} {rows[key]}")
+		check(case.text() == before, f"{label}: written")
+		# (each level chosen, as a page's accept: what is written)
+		for choice in range(3):
+			case = case_with(f"{number}_{choice}", values)
+			_, output = case.run("rows", "choose", "display.hdr", str(choice), "restart", "display.hdr")
+			rows = row_values(output)
+			check(rows["display.hdr"][:2] == (names[choice], choice), f"{label}/choose {choice}: {output}")
+			check(("choose=1" in output) == (choice != level), f"{label}/choose {choice}: {output}")
+			restart = (choice == 2) != (level == 2)
+			check(f"display.hdr.restart={int(restart)}" in output, f"{label}/choose {choice}: restart {output}")
+			lines = hdr_lines(case.text())
+			if choice == level:
+				check(case.text() == before, f"{label}/choose {choice}: written {lines}")
+				continue
+			want = ["hdr = true" if choice else "hdr = false"]
+			if choice == 2 or (choice == 1 and output_value == "true"):
+				want.append("hdr_output = " + ("true" if choice == 2 else "false"))
+			elif output_value:
+				want.append(f"hdr_output = {output_value}")
+			check(sorted(lines) == sorted(want), f"{label}/choose {choice}: {lines} not {want}")
+	# (the setup screen's steps, and its reset)
+	case = case_with("steps", None)
+	_, output = case.run("rows", "change", "display.hdr", "1", "restart", "display.hdr")
+	check(row_values(output)["display.hdr"][0] == "TONE MAPPED" and "display.hdr.restart=0" in output and
+		hdr_lines(case.text()) == ["hdr = true"], f"rows/hdr/step: {output} {hdr_lines(case.text())}")
+	_, output = case.run("rows", "change", "display.hdr", "1", "restart", "display.hdr")
+	check(row_values(output)["display.hdr"][0] == "HDR DISPLAY" and "display.hdr.restart=1" in output and
+		sorted(hdr_lines(case.text())) == ["hdr = true", "hdr_output = true"], f"rows/hdr/step: {output}")
+	_, output = case.run("rows", "change", "display.hdr", "1")
+	check(row_values(output)["display.hdr"][0] == "OFF" and
+		sorted(hdr_lines(case.text())) == ["hdr = false", "hdr_output = true"], f"rows/hdr/step: {output}")
+	# (the new Video Setup's accept: OFF picked writes what the step writes,
+	# display.hdr_output kept; OFF from DEFAULTS is the reset, both back)
+	for defaulted, want in (("0", ["hdr = false", "hdr_output = true"]), ("1", [])):
+		page = case_with(f"page_{defaulted}", {"display.hdr": "true", "display.hdr_output": "true"})
+		_, output = page.run("rows", "page", f"display.hdr:0:{defaulted}")
+		check(sorted(hdr_lines(page.text())) == want, f"rows/hdr/page {defaulted}: {hdr_lines(page.text())} {output}")
+	_, output = case.run("rows", "change", "display.hdr", "-1", "reset", "display.hdr")
+	check(row_values(output)["display.hdr"][0] == "OFF" and not hdr_lines(case.text()),
+		f"rows/hdr/reset: {output} {hdr_lines(case.text())}")
+
+
+def test_rows_page_defaults(program, directory, kind):
+	"""The new Video Setup's DEFAULTS (Y) then accept: PRESET and LIGHTING go
+	back to following their defaults (nothing written for them, nothing the
+	preset sets changed), while a level picked by hand is still written; and
+	a page is written PRESET first, then LIGHTING, then the rest, so a
+	setting the preset sets keeps the value picked with it."""
+	presets = {"desktop": "performance", "desktop_glow": "performance", "desktop32": "performance",
+		"steamlink": None, "console": "xbox", "android": "performance"}
+	keys = ("display.light_effects", "display.doors_block_light", "display.per_pixel_lighting",
+		"display.shadow_resolution", "display.anti_aliasing")
+	case = Case(program, directory / "page_defaults")
+	if presets[kind]:
+		set_look_file(case, kind, {"display.preset": f'"{presets[kind]}"'})
+	else:
+		fresh_file(case, kind)
+	text = case.text()
+	for rows_key in ("display.lighting", "display.preset"):
+		case.path.write_text(text)
+		before, _ = case.get(*keys)
+		_, output = case.run("rows", "value", rows_key)
+		default = row_values(output)[rows_key][2]
+		_, output = case.run("rows", "page", f"{rows_key}:{default}:1")
+		check(f"{rows_key}.accept=2" in output, f"page/{kind}/{rows_key}: {output}")
+		key = rows_key.split(".", 1)[1]
+		check(not re.search(rf"^{key} = ", case.text(), re.M), f"page/{kind}/{rows_key}: written")
+		if rows_key == "display.lighting":
+			values, _ = case.get(*keys)
+			check(values == before, f"page/{kind}/{rows_key}: {before} -> {values}")
+	# (the default level picked by hand, by a step: written)
+	case.path.write_text(text)
+	_, output = case.run("rows", "value", "display.lighting")
+	default = row_values(output)["display.lighting"][2]
+	_, output = case.run("rows", "page", f"display.lighting:{default}:0")
+	check("display.lighting.accept=1" in output and re.search(r'^lighting = "enhanced"$', case.text(), re.M),
+		f"page/{kind}/picked: {output}")
+	# (ANTI-ALIASING picked before PRESET on the page: it keeps the pick)
+	case = Case(program, directory / "page_order")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "value", "display.anti_aliasing", "display.preset")
+	rows = row_values(output)
+	if not rows.get("display.anti_aliasing") or not rows.get("display.preset"):
+		return
+	aa = rows["display.anti_aliasing"]
+	pick = (aa[1] + 1) % aa[3]
+	case.run("rows", "page", f"display.anti_aliasing:{pick}:0", "display.preset:2:0")
+	_, output = case.run("rows", "value", "display.anti_aliasing", "display.preset")
+	check(row_values(output)["display.anti_aliasing"][1] == pick and
+		re.search(r'^preset = "performance"$', case.text(), re.M), f"page/{kind}/order: {output}")
+
+
+def test_lighting(program, directory, defaults, kind):
+	"""display.lighting: "enhanced" by default, the settings' own defaults;
+	"xbox" turns the light effects off and lets light through doors; "max"
+	turns per-pixel lighting on (and the glow where there is one). A level
+	chosen sets its settings again; one set by hand after shows CUSTOM. The
+	Xbox preset gives "xbox"; Performance keeps "enhanced" with its own light
+	effects off, unless a level is chosen. A file from before the setting
+	with its lighting set by hand shows the level that makes, and nothing is
+	written; and the dedicated server has none."""
+	case = Case(program, directory / "lighting")
+	values, output = case.get("display.lighting", "display.doors_block_light", "display.per_pixel_lighting")
+	lines = lighting_lines(output)
+	if kind == "server":
+		check(not lines and "\n# lighting = " not in case.text(), f"lighting/server: {lines}")
+		return
+	effects = kind not in ("android", "console")
+	check('\n# lighting = "enhanced"\n' in case.text(), "lighting: not in a new file")
+	check(values == {"display.lighting": "enhanced", "display.doors_block_light": "true",
+		"display.per_pixel_lighting": "false"}, f"lighting: {values}")
+	check(len(lines) == 1 and lines[0].startswith("lighting: at=boot level=enhanced ") and "(" not in lines[0],
+		f"lighting: boot {lines}")
+	_, output = case.run("lighting")
+	knobs = re.findall(r"^lighting_knob=(.*)$", output, re.M)
+	glow = "display.glow" in knobs
+	check(("display.light_effects" in knobs) == effects and "display.doors_block_light" in knobs and
+		"display.per_pixel_lighting" in knobs, f"lighting: knobs {knobs}")
+	check("lighting_shown=enhanced" in output and "log: lighting: at=map level=enhanced" in output, f"lighting: {output}")
+
+	# Max, then a setting by hand: CUSTOM; Max again sets it back
+	_, output = case.run("lighting", "max")
+	check("lighting_shown=max" in output and "preset_shown=custom" in output, f"lighting/max: {output}")
+	values, _ = case.get("display.per_pixel_lighting", "display.doors_block_light")
+	check(values == {"display.per_pixel_lighting": "true", "display.doors_block_light": "true"}, f"lighting/max: {values}")
+	_, output = case.run("write", "display.doors_block_light", "false")
+	check("lighting: change doors_block_light=true->false(hand)" in lighting_lines(output), f"lighting/hand: {output}")
+	_, output = case.run("lighting")
+	check("lighting_shown=custom" in output, f"lighting/hand: {output}")
+	_, output = case.run("lighting", "max")
+	values, _ = case.get("display.doors_block_light")
+	check("lighting_shown=max" in output and values["display.doors_block_light"] == "true", f"lighting/max again: {output}")
+	# Xbox
+	_, output = case.run("lighting", "xbox")
+	values, _ = case.get("display.per_pixel_lighting", "display.doors_block_light", *(["display.light_effects"] if effects else []))
+	check("lighting_shown=xbox" in output and values["display.doors_block_light"] == "false" and
+		values["display.per_pixel_lighting"] == "false" and values.get("display.light_effects", "off") == "off",
+		f"lighting/xbox: {values}")
+	# a preset chosen sets the lighting again
+	_, output = case.run("preset", "chupathingy")
+	_, output = case.run("lighting")
+	check("lighting_shown=enhanced" in output and "preset_shown=chupathingy" in output, f"lighting/preset: {output}")
+	check("\nlighting = " not in case.text(), "lighting/preset: the level left in the file")
+
+	# the Xbox preset gives Xbox; Performance keeps Enhanced, its light effects off
+	case = Case(program, directory / "lighting_presets")
+	case.get("display.lighting")
+	_, output = case.run("preset", "xbox")
+	_, output = case.run("lighting")
+	check("lighting_shown=xbox" in output and "preset_shown=xbox" in output, f"lighting/xbox preset: {output}")
+	_, output = case.run("preset", "performance")
+	values, _ = case.get("display.lighting", *(["display.light_effects"] if effects else []))
+	_, output = case.run("lighting")
+	check(values.get("display.lighting") == "enhanced" and values.get("display.light_effects", "off") == "off",
+		f"lighting/performance: {values}")
+	check(f"lighting_shown={'custom' if effects else 'enhanced'}" in output and "preset_shown=performance" in output,
+		f"lighting/performance: {output}")
+	# (a level chosen comes before Performance's light)
+	_, output = case.run("lighting", "enhanced")
+	values, _ = case.get(*(["display.light_effects"] if effects else ["display.lighting"]))
+	check("lighting_shown=enhanced" in output and values.get("display.light_effects", "auto") == "auto",
+		f"lighting/performance chosen: {output} {values}")
+	check(("preset_shown=custom" if effects else "preset_shown=performance") in output,
+		f"lighting/performance chosen: {output}")
+
+	# files from before display.lighting: the level the settings make is
+	# shown, the preset's is kept, and nothing is written
+	cases = [
+		# (without the glow, Max is Enhanced with per-pixel lighting; with it,
+		# Max has the glow on too, so CUSTOM)
+		("per_pixel", {"display.per_pixel_lighting": "true"}, None, "enhanced", "custom" if glow else "max"),
+	]
+	if effects:
+		cases += [("doors_off", {"display.doors_block_light": "false"}, None, "enhanced", "custom")]
+	if effects:
+		cases += [
+			("retail", {"display.light_effects": '"off"', "display.doors_block_light": "false"}, None, "enhanced", "xbox"),
+			("xbox_doors", {"display.doors_block_light": "true"}, '"xbox"', "xbox", "custom"),
+		]
+	else:
+		cases += [("retail", {"display.doors_block_light": "false"}, None, "enhanced", "xbox")]
+	for name, knobs_set, preset, level, shown in cases:
+		case = Case(program, directory / f"lighting_old_{name}")
+		text = fresh_file(case, kind)
+		text = re.sub(r"^# How the game is lit\..*?\n# lighting = [^\n]*\n", "", text, count=1, flags=re.M | re.S)
+		check(not re.search(r"^#? ?lighting = ", text, re.M), f"lighting/old/{name}: the old file has display.lighting")
+		if preset:
+			text = re.sub(r"^# preset = .*$", f"preset = {preset}", text, count=1, flags=re.M)
+		for knob, value in knobs_set.items():
+			key = knob.split(".", 1)[1]
+			text, count = re.subn(rf"^# {key} = .*$", f"{key} = {value}", text, count=1, flags=re.M)
+			check(count == 1, f"lighting/old/{name}: no {knob} line")
+		case.path.write_text(text)
+		names = ("display.light_effects", "display.doors_block_light", "display.per_pixel_lighting")
+		values, _ = case.get("display.lighting", *names)
+		check(values["display.lighting"] == level, f"lighting/old/{name}: {values}")
+		for knob, value in knobs_set.items():
+			check(values[knob] == value.strip('"'), f"lighting/old/{name}: the player's {knob} lost: {values}")
+		_, output = case.run("lighting")
+		check(f"lighting_shown={shown}" in output, f"lighting/old/{name}: shown {output}")
+		check(not re.search(r"^lighting = ", case.text(), re.M),
+			f"lighting/old/{name}: {re.findall(r'^.*lighting = .*$', case.text(), re.M)}")
+		text = case.text()
+		case.get("display.lighting")
+		check(case.text() == text, f"lighting/old/{name}: the file changed on the next start")
+
+
+# the lighting's settings an older file may have set by hand (test_lighting_older_values)
+LIGHTING_SETTINGS = ("display.light_effects", "display.doors_block_light", "display.per_pixel_lighting", "display.glow",
+	"display.glow_intensity", "display.ray_tracing")
+LIGHTING_HANDS = ({}, {"display.light_effects": '"low"'}, {"display.doors_block_light": "true"},
+	{"display.doors_block_light": "false"}, {"display.per_pixel_lighting": "true"}, {"display.glow": '"on"'},
+	{"display.glow": '"on"', "display.per_pixel_lighting": "true"}, {"display.glow_intensity": "0.9"},
+	{"display.ray_tracing": '"shadows"'}, {"display.light_effects": '"off"', "display.doors_block_light": "false"})
+
+
+def same_value(value, wanted):
+	try:
+		return float(value) == float(wanted)
+	except (TypeError, ValueError):
+		return value == wanted
+
+
+def test_lighting_older_values(program, directory, kind):
+	"""A file from before display.lighting (v0.9.2's: display.look,
+	tuning.preset, the lighting's settings set by hand) keeps every lighting
+	setting what it was: the player's own value, else Performance's where
+	"potato" set one, else the old look's (the Xbox look's lighting is the
+	"xbox" level's, the light effects off and light through doors), else the
+	default. The next start changes nothing."""
+	def preset_case(name, preset):
+		case = Case(program, directory / f"lighting_values_{name}")
+		if kind == "xbox":
+			case.path = case.folder / "d:\\config.toml"
+		if preset:
+			set_look_file(case, kind, {"display.preset": f'"{preset}"'})
+		return case
+	case = preset_case("fresh", None)
+	text = fresh_file(case, kind)
+	values, _ = case.get(*LIGHTING_SETTINGS)
+	names = [name for name in LIGHTING_SETTINGS if name in values]
+	# (those an older file could set: the ones its text has)
+	settable = [name for name in names if re.search(rf"^# {name.split('.', 1)[1]} = ", text, re.M)]
+	check("display.doors_block_light" in names, f"lighting/values: {names}")
+	own_xbox = case.get("display.preset")[0]["display.preset"] == "xbox"
+	reference = {preset: preset_case(preset, preset).get(*names)[0] for preset in ("xbox", "chupathingy", "performance")}
+	_, output = preset_case("tuning", None).run("tuning")
+	sets = set(re.findall(r"^performance\.([a-z_.]+)=", output, re.M))
+	for number, (look, tuning, hand) in enumerate(itertools.product((None, "xbox", "chupathingy"), (None, "potato"),
+		LIGHTING_HANDS)):
+		hand = {name: value for name, value in hand.items() if name in settable}
+		label = f"lighting/values/{look}/{tuning}/{'+'.join(hand) or 'none'}"
+		case = preset_case(str(number), None)
+		old_preset_file(case, kind, look, tuning, hand)
+		values, _ = case.get(*names)
+		xbox_look = look == "xbox" or (look is None and own_xbox)
+		for name in names:
+			if name in hand:
+				wanted = hand[name].strip('"')
+			elif tuning == "potato" and name in sets:
+				wanted = reference["performance"][name]
+			else:
+				wanted = reference["xbox" if xbox_look else "chupathingy"][name]
+				if xbox_look and name == "display.doors_block_light":
+					check(wanted == "false", f"{label}: the Xbox look's doors {wanted}")
+			check(same_value(values[name], wanted), f"{label}: {name} is {values[name]}, not {wanted} ({values})")
+		text = case.text()
+		case.get(*names)
+		check(case.text() == text, f"{label}: the file changed on the next start")
+
+	# the preset changed after such a file's first start: the level its
+	# hand-set lighting makes is never written, so it is not the player's
+	# and Performance's (or Xbox's) light comes as before. The ways: the
+	# file edited, HALO_PRESET, HALO_TUNING_PRESET, and on the Steam Link
+	# the answer to the new defaults' question
+	# (the lighting's own settings on this build)
+	knobs = [name for name in re.findall(r"^lighting_knob=(.+)$", preset_case("knobs", None).run("lighting")[1], re.M)
+		if name in names]
+	later = [("file", "performance", None, None), ("file_xbox", "xbox", None, None),
+		("env", "performance", {"HALO_PRESET": "performance"}, None),
+		("env_xbox", "xbox", {"HALO_PRESET": "xbox"}, None),
+		("env_potato", "performance", {"HALO_TUNING_PRESET": "potato"}, None)]
+	tried = []
+	if kind == "steamlink":
+		later += [("answer_new", "performance", None, "new"), ("answer_keep", "chupathingy", None, "keep")]
+	for hand in ({"display.per_pixel_lighting": "true"},
+		{"display.per_pixel_lighting": "true", "display.doors_block_light": "false"},
+		{"display.doors_block_light": "false"}, {"display.light_effects": '"off"', "display.doors_block_light": "false"},
+		{"display.glow": '"on"', "display.per_pixel_lighting": "true"}):
+		hand = {name: value for name, value in hand.items() if name in settable}
+		# (one a build cannot set in full may be another's)
+		if not hand or hand in tried:
+			continue
+		tried.append(hand)
+		for way, preset, environment, answer in later:
+			label = f"lighting/later/{'+'.join(hand)}/{way}"
+			case = preset_case(f"later_{way}_{'_'.join(name.split('.')[1] for name in hand)}", None)
+			old_preset_file(case, kind, None, None, hand)
+			if kind == "steamlink":
+				# (as v0.9.2 wrote it, answered for its own question: asked once)
+				case.path.write_text(re.sub(r"^# defaults_answered = .*$", "defaults_answered = 11", case.text(),
+					flags=re.M))
+			case.get(*names)
+			case.get(*names)
+			check(not re.search(r"^lighting = ", case.text(), re.M), f"{label}: the level written "
+				f"{re.findall(r'^.*lighting = .*$', case.text(), re.M)}")
+			if way.startswith("file"):
+				case.path.write_text(case.text().replace("\n[display]\n", f'\n[display]\npreset = "{preset}"\n', 1))
+			if answer:
+				check(pending(case)[0] == 1, f"{label}: not asked")
+				case.run("answer", answer)
+			for start in range(2):
+				values, _ = case.run("get", *names, environment_extra=environment)
+				for name in names:
+					wanted = hand[name].strip('"') if name in hand else reference[preset][name]
+					check(same_value(values[name], wanted),
+						f"{label}/{start}: {name} is {values[name]}, not {wanted} ({values})")
+		# HALO_LIGHTING is the player's: it comes before Performance's light
+		# (where there is display.lighting: not on the original Xbox)
+		if kind == "xbox":
+			continue
+		case = preset_case(f"later_lighting_{'_'.join(name.split('.')[1] for name in hand)}", None)
+		old_preset_file(case, kind, None, None, hand)
+		case.get(*names)
+		values, _ = case.run("get", *knobs, environment_extra={"HALO_PRESET": "performance", "HALO_LIGHTING": "enhanced"})
+		for name in knobs:
+			wanted = hand[name].strip('"') if name in hand else reference["chupathingy"][name]
+			check(same_value(values[name], wanted), f"lighting/later/HALO_LIGHTING: {name} is {values[name]}, not {wanted}")
+
+
+def test_xbox_look(program, directory):
+	"""The original Xbox starts at the Xbox look: the scoreboard's panel off
+	(its other look setting, the HUD's margins, the Xbox's own already); "chupathingy" turns it on, and a hand value
+	wins either way."""
+	case = Case(program, directory / "xbox_look")
+	case.path = case.folder / "d:\\config.toml"
+	text = fresh_file(case, "xbox")
+	check('# preset = "xbox"' in text, "xbox/look: not in its file")
+	values, output = case.get("display.preset", "display.scoreboard_background")
+	check(values == {"display.preset": "xbox", "display.scoreboard_background": "false"}, f"xbox/look: {values}")
+	lines = look_lines(output)
+	# (its HUD's margins are the Xbox's own already: unmarked)
+	check(lines == ["look: at=boot look=xbox scoreboard_panel=false(look) safe_zone=xbox"], f"xbox/look: {lines}")
+	case.path.write_text(re.sub(r'^# preset = .*$', 'preset = "chupathingy"', text, flags=re.M))
+	values, _ = case.get("display.scoreboard_background")
+	check(values["display.scoreboard_background"] == "true", f"xbox/look: chupathingy {values}")
+	case.path.write_text(re.sub(r'^# scoreboard_background = .*$', 'scoreboard_background = true', text, flags=re.M))
+	values, _ = case.get("display.scoreboard_background")
+	check(values["display.scoreboard_background"] == "true", f"xbox/look: hand {values}")
+
+
 DRAWING_KNOBS = ("tuning.particle_thinning", "tuning.effects", "tuning.shadow_pixels", "tuning.object_cull_pixels")
 
 
@@ -1390,7 +2945,7 @@ def test_xbox_tuning(program, directory):
 	case = Case(program, directory / "xbox_tuning")
 	case.path = case.folder / "d:\\config.toml"
 	text = fresh_file(case, "xbox")
-	for line in ('# preset = "retail"', '# present_mode = "vblank"', '# texture_cache = "auto"', "# particle_limit = 1024"):
+	for line in ('# preset = "xbox"', '# present_mode = "vblank"', '# texture_cache = "auto"', "# particle_limit = 1024"):
 		check(line in text, f"xbox/tuning: no {line}")
 	check("particle_ticks" not in text and "shadow_resolution" not in text and "light_effects" not in text,
 		"xbox/tuning: a desktop knob in the file")
@@ -1399,12 +2954,12 @@ def test_xbox_tuning(program, directory):
 	check(re.fullmatch(rf"tuning: at=boot {TUNING_SUMMARY}", lines[0]), f"xbox/tuning: {lines}")
 	check(set(tuning_knobs(lines[0])) == {"preset", "lights", "specular", "particles", "present", "thinning", "effects",
 		"shadow_pixels", "cull_pixels", "texture_cache"}, f"xbox/tuning: knobs {lines[0]}")
-	check(lines[1] == "tuning: differs from the defaults: none", f"xbox/tuning: retail {lines}")
+	check(lines[1] == "tuning: differs from the defaults: none", f"xbox/tuning: xbox {lines}")
 	own = int(values["display.dynamic_light_limit"])
 	for texture, wanted, source in (('"auto"', "auto", "(hand)"), ('"24"', "24", "(hand)"), ('"4"', "19", "(clamped)"),
 			('"600"', "512", "(clamped)"), ('"lots"', "auto", "(invalid)")):
 		text = re.sub(r"^#? ?texture_cache = .*$", f"texture_cache = {texture}", case.text(), flags=re.M)
-		text = re.sub(r"^#? ?preset = .*$", 'preset = "lan-party"', text, flags=re.M)
+		text = re.sub(r"^#? ?preset = .*$", 'preset = "xbox"', text, flags=re.M)
 		case.path.write_text(text)
 		values, output = case.get("tuning.texture_cache", "display.dynamic_light_limit")
 		knobs = tuning_knobs(next(line for line in tuning_lines(output) if line.startswith("tuning: at=boot")))
@@ -1412,19 +2967,16 @@ def test_xbox_tuning(program, directory):
 			f"xbox/tuning: texture_cache {texture}: {values} {knobs}")
 		differs = next(line for line in tuning_lines(output) if line.startswith("tuning: differs"))
 		check(("texture_cache=" in differs) == (wanted != "auto"), f"xbox/tuning: {differs}")
-		# (lan-party leaves the lights at the console's own: a network game holds them there)
+		# (the Xbox preset leaves the lights at the console's own)
 		lights = int(values["display.dynamic_light_limit"])
 		check(own == 8 and lights == 8 and knobs["lights"][1] != "(preset)", f"xbox/tuning: lights {lights}, own {own}")
 		check(not any("changes nothing" in line for line in tuning_lines(output)), f"xbox/tuning: {tuning_lines(output)}")
 	# each preset's own values on the Xbox, every one marked as the preset's
 	wanted = {
-		'"lan-party"': {"display.dynamic_light_limit": "8", "display.specular_light_limit": "2",
-			"display.particle_limit": "1024", "tuning.particle_thinning": "1", "tuning.effects": "reduced",
-			"tuning.shadow_pixels": "60", "tuning.object_cull_pixels": "4", "tuning.present_mode": "adaptive"},
-		'"potato"': {"display.dynamic_light_limit": "2", "display.specular_light_limit": "1",
+		'"performance"': {"display.dynamic_light_limit": "2", "display.specular_light_limit": "1",
 			"display.particle_limit": "512", "tuning.particle_thinning": "2", "tuning.effects": "minimal",
 			"tuning.shadow_pixels": "120", "tuning.object_cull_pixels": "8", "tuning.present_mode": "adaptive"},
-		'"retail"': {"display.dynamic_light_limit": "8", "display.specular_light_limit": "2",
+		'"xbox"': {"display.dynamic_light_limit": "8", "display.specular_light_limit": "2",
 			"display.particle_limit": "1024", "tuning.particle_thinning": "1", "tuning.effects": "full",
 			"tuning.shadow_pixels": "30", "tuning.object_cull_pixels": "0", "tuning.present_mode": "vblank"},
 	}
@@ -1437,15 +2989,15 @@ def test_xbox_tuning(program, directory):
 		lines = tuning_lines(output)
 		check(not any("changes nothing" in line for line in lines), f"xbox/tuning: {preset}: {lines}")
 		differs = next(line for line in lines if line.startswith("tuning: differs"))
-		if preset == '"retail"':
+		if preset == '"xbox"':
 			check(differs == "tuning: differs from the defaults: none", f"xbox/tuning: {preset}: {differs}")
 		else:
 			check(differs.startswith(f"tuning: differs from the defaults: preset={preset.strip(chr(34))} ") and
-				("lights=" in differs) == (preset == '"potato"') and "(preset)" in differs and "(hand)" not in differs,
+				"lights=" in differs and "(preset)" in differs and "(hand)" not in differs,
 				f"xbox/tuning: {differs}")
-	# the player's own value wins over the Xbox's potato
+	# the player's own value wins over the Xbox's Performance
 	text = re.sub(r"^#? ?particle_limit = .*$", "particle_limit = 768", case.text(), flags=re.M)
-	text = re.sub(r"^#? ?preset = .*$", 'preset = "potato"', text, flags=re.M)
+	text = re.sub(r"^#? ?preset = .*$", 'preset = "performance"', text, flags=re.M)
 	case.path.write_text(text)
 	values, output = case.get("display.particle_limit", "display.dynamic_light_limit")
 	knobs = tuning_knobs(next(line for line in tuning_lines(output) if line.startswith("tuning: at=boot")))
@@ -1457,6 +3009,30 @@ def test_xbox_tuning(program, directory):
 	check(values["display.particle_limit"] == "1024" and
 		any("display.particle_limit = 4096 is out of 0 to 1024" in line for line in tuning_lines(output)),
 		f"xbox/tuning: particles {values} {tuning_lines(output)}")
+
+
+def test_xbox_retired_console_settings(program, directory):
+	"""console.simulate_64mb and console.large_caches, retired with nothing
+	in their place (config_renamed in port_config.c): a new Xbox file does not
+	list them, and an older one that has them loads without a word about an
+	unknown setting, their lines (help text too) taken out once."""
+	case = Case(program, directory / "xbox_retired")
+	case.path = case.folder / "d:\\config.toml"
+	text = fresh_file(case, "xbox")
+	check("simulate_64mb" not in text and "large_caches" not in text, "xbox/retired: a new file lists them")
+	old = ("\n# No longer used. A devkit gets 64 MB from the XBE's own flag now, set\n"
+		"# with tools/xbox_package.py --devkit-64mb.\nsimulate_64mb = true\n"
+		"\n# No longer used. A console with 128 MB or more gets the larger caches\n"
+		"# on its own now (console.memory_class).\n# large_caches = false\n")
+	check("\n[console]\n" in text, "xbox/retired: no [console]")
+	case.path.write_text(text.replace("\n[console]\n", "\n[console]\n" + old, 1))
+	values, output = case.get("console.debug_geometry")
+	check("unknown setting" not in output and "cannot be read" not in output, f"xbox/retired: {output}")
+	after = case.text()
+	check("simulate_64mb" not in after and "large_caches" not in after and "No longer used" not in after,
+		"xbox/retired: the old lines stay")
+	case.get("console.debug_geometry")
+	check(case.text() == after, "xbox/retired: the file changed on the next start")
 
 
 def test_xbox_follows_new_defaults(program, directory):
@@ -1498,12 +3074,46 @@ def main():
 	with tempfile.TemporaryDirectory() as directory:
 		directory = Path(directory)
 		program = build(arguments.cc, "xbox", directory / "xbox")
-		for test in (test_xbox_follows_new_defaults, test_xbox_tuning):
+		for test in (test_xbox_follows_new_defaults, test_xbox_tuning, test_xbox_retired_console_settings, test_xbox_look):
 			try:
 				test(program, directory / "xbox" / "cases")
 				print(f"ok   xbox: {test.__name__}")
 			except AssertionError as error:
 				print(f"FAIL xbox: {test.__name__}: {error}")
+				failures += 1
+		for kind in ("xbox", "x360"):
+			if kind != "xbox":
+				program = build(arguments.cc, kind, directory / kind)
+			try:
+				test_old_chupathingy_potato(program, directory / kind / "cases", kind)
+				print(f"ok   {kind}: test_old_chupathingy_potato")
+			except AssertionError as error:
+				print(f"FAIL {kind}: test_old_chupathingy_potato: {error}")
+				failures += 1
+		program = build(arguments.cc, "steamlink", directory / "steamlink")
+		try:
+			test_steamlink_preset(program, directory / "steamlink" / "cases")
+			print("ok   steamlink: test_steamlink_preset")
+		except AssertionError as error:
+			print(f"FAIL steamlink: test_steamlink_preset: {error}")
+			failures += 1
+		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
+			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
+			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
+				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads):
+				try:
+					test(program, directory / f"{kind}_rows" / "cases", kind)
+					print(f"ok   {kind}: {test.__name__}")
+				except AssertionError as error:
+					print(f"FAIL {kind}: {test.__name__}: {error}")
+					failures += 1
+		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
+			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
+			try:
+				test_lighting_older_values(program, directory / f"{kind}_lighting" / "cases", kind)
+				print(f"ok   {kind}: test_lighting_older_values")
+			except AssertionError as error:
+				print(f"FAIL {kind}: test_lighting_older_values: {error}")
 				failures += 1
 		for kind in DEFAULTS:
 			program = build(arguments.cc, kind, directory / kind)
@@ -1513,8 +3123,11 @@ def main():
 			for test in (test_unique_settings, test_new_file, test_previous_release_file, test_answered_first_question,
 				test_start_alone, test_answered_earlier, test_chosen_port_kept, test_file_without_the_settings,
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
-				test_retired_setting, test_delta_renamed, test_interrupted_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
-				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs):
+				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
+				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
+				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
+				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
+				test_playlist_downloads):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

@@ -321,6 +321,10 @@ symbols in this file:
 #include "networking/network_game_globals.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#ifndef HALO_CONSOLE_NO_FORGE
+#include "forge.h" /* port: port/linux/game/forge_ai_move.inc */
+#endif
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -1793,7 +1797,10 @@ static void actor_input_update(
 						actor->meta.team_index,
 						threat->object.owner_team_index))
 				{
-					actor->input.melee_attacker_attached = TRUE;
+					/* port: unless it rides a seat of the unit's that
+					its own AI ignores, OpenSauce's (only on an OpenSauce
+					map: port/linux/game/opensauce_units.c) */
+					actor->input.melee_attacker_attached = opensauce_units_rider_alarms(threat_index);
 				}
 				else if (threat->object.type == _object_type_projectile)
 				{
@@ -4245,6 +4252,11 @@ static void actor_update(
 			{
 				actor_clear_output(actor_index);
 				actor_action_control(actor_index);
+#ifndef HALO_CONSOLE_NO_FORGE
+				/* port: a Forge character's route, area or pursuit, on the
+				AI navigation (port/linux/game/forge_ai_move.inc) */
+				forge_ai_move_actor_control(actor_index);
+#endif
 				actor_communication_update(actor_index);
 				actor_conversation_control(actor_index);
 				actor_destination_update(actor_index);
@@ -4252,6 +4264,11 @@ static void actor_update(
 				actor_move_update(actor_index);
 				actor_look_update(actor_index);
 				actor_combat_update(actor_index);
+#ifndef HALO_CONSOLE_NO_FORGE
+				/* port: a Forge character driving a Warthog, as a player
+				drives (port/linux/game/forge_ai_move.inc) */
+				forge_ai_move_actor_output(actor_index);
+#endif
 				actor_unit_control(actor_index);
 			}
 		}

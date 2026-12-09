@@ -91,9 +91,9 @@ A crash report gives addresses in `libmain.so`. To get the names, enter
 
 ## Game data
 
-The game needs the `maps/` folder from an Xbox disc image (`.xiso` or
-`.iso`) of any version of the game. The app extracts `maps/` from the disc
-image, and the Bink movies (`bink/`) that the folder lacks, which the game
+The game needs the `maps` folder from an Xbox disc image (`.xiso` or
+`.iso`) of any version of the game. The app extracts it into `assets_halo/maps`
+from the disc image, and the Bink movies that `assets_halo/bink` lacks, which the game
 plays. The app keeps the data in
 `/sdcard/Android/data/dev.horrible.chupathingyce/files`.
 
@@ -115,9 +115,9 @@ To install the data from a computer:
 | Item | Location in `/sdcard/Android/data/dev.horrible.chupathingyce/files` |
 | --- | --- |
 | Saved games (`z:\` and `u:\`) | `save` |
-| Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `maps_ce` |
-| HaloMD maps | `maps_md` |
-| Halo PC (retail) maps | `maps_pc` |
+| Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `assets_halo/ce` |
+| HaloMD maps | `assets_halo/md` |
+| Halo PC (retail) maps | `assets_halo/pc` |
 | Log | `logs/debug.txt` (`debug.txt` until 0.8.0) |
 | Settings | `config.toml` |
 
@@ -135,18 +135,18 @@ storage permission is asked for). Pick one or more `.map` files, or `.zip`
 archives of them, and the app copies each into its folder by its header
 (`port/android/app/src/main/java/com/halo/decomp/MapImporter.java`): a
 Custom Edition map (cache version 609), and `bitmaps.map`, `sounds.map` and
-`loc.map`, into `maps_ce`; a Halo PC 1.0 map (version 7) into `maps_md`
+`loc.map`, into `assets_halo/ce`; a Halo PC 1.0 map (version 7) into `assets_halo/md`
 when it is named as HaloMD's are (`<name>_<number>.map`), else into
-`maps_pc`. Xbox maps are left out: they come from the disc image. A map
+`assets_halo/pc`. Xbox maps are left out: they come from the disc image. A map
 replaces a file of the same name in its folder. From a zip, only the
 `.map` files are taken, by their names alone (never a folder from the
 archive). This is the way in on recent Android versions, where file
 managers cannot open the app's folder.
 
 Or copy the files from a computer, for example
-`adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/maps_ce/`.
+`adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/assets_halo/ce/`.
 The older `maps/ce` and `md_maps` of earlier versions are moved into
-`maps_ce` and `maps_md` when the game starts (unless
+`assets_halo/ce` and `assets_halo/md` when the game starts (unless
 `game.move_old_map_folders` is `"no"`).
 Refer to "Limits".
 
@@ -233,14 +233,17 @@ The buttons at the top of the screen:
     vibration setting of the game's profile), aiming with the phone's
     gyroscope (off by default; its motion goes through the same filter as
     a controller's gyro aim, `port/linux/src/gyro_aim.c`, with the
-    default deadzone of 0.75 degrees a second: `input.gyro_deadzone` and
-    the other `input.gyro_*` settings are the controllers'), "Hide or add
+    default deadzone of 0.75 degrees a second, and turns the view by
+    `input.gyro_sensitivity_*` and `input.gyro_invert_*` as a controller's
+    does; `input.gyro_aim`, `input.gyro_horizontal_axis` and
+    `input.gyro_deadzone` are the controllers' only), "Hide or add
     buttons" (hide a button, add a copy of a button) and "Edit buttons
     size".
   - "Edit buttons layout": drag the controls to new positions, then push
     "Save and exit". "Export" and "Import" write and read a layout file
     with the file picker of the system.
-  - "Look sensitivity".
+  - "Look sensitivity": the swipe's. The gyroscope has its own
+    (`input.gyro_sensitivity_*`).
 
 The app keeps the layout in its own preferences, not in `config.toml`.
 Removing the app's data or the app removes the layout.
@@ -319,7 +322,7 @@ signature. The release workflows sign each build with ChupathingyCE's key.
 If you installed a build that has a different signature (for example a
 pull request's build from GitHub Actions), remove that build before you
 install a new build. Removing the app deletes its data folder: first make a
-copy of `maps/` and `save/`.
+copy of `assets_halo` and `save/`.
 
 ## App ID, signing and versions
 
@@ -402,15 +405,24 @@ the full version, for example `0.6.2b-nightly.3`.
 
 ## Graphics: OpenGL ES and Vulkan
 
-The game draws with OpenGL ES by default. A Vulkan renderer is there to try,
-for phones whose OpenGL ES driver draws the game wrongly or slowly: in
-`config.toml`, in the `[display]` section, set `renderer = "vulkan"` and
-start the game again. If Vulkan cannot start, the game uses OpenGL ES, and
-the log says why. On a phone with a Qualcomm Adreno GPU, `vk_driver = "auto"`
-also uses Turnip, the open-source Vulkan driver, which the launcher downloads
-once into the game's data folder. [VULKAN.md](VULKAN.md) has the settings,
-what is not drawn with it yet, and how it is built. The renderer is
-thelinkin3000's (PR #152).
+The 64-bit app draws with bgfx, the desktop's renderer, on the phone's
+Vulkan driver by default (since 0.9.3). It runs on the same driver as the
+Vulkan renderer below (`vk_driver`, Turnip included, with the same check
+that the driver asked for is the one that loaded and the same start note),
+and falls back to OpenGL ES with a question if it can't start.
+`renderer = "gl"` picks OpenGL ES for good. A player who picked a renderer
+before 0.9.3 keeps it. `logs/debug.txt` names the renderer asked for and,
+in a `renderer=` line, the one that drew (`bgfx-vulkan`, or `gl` after a
+fallback).
+
+Android's own Vulkan renderer is there to test: in `config.toml`, in the
+`[display]` section, set `renderer = "vulkan"` and start the game again. If
+Vulkan cannot start, the game uses OpenGL ES, and the log says why. On a
+phone with a Qualcomm Adreno GPU, `vk_driver = "auto"` also uses Turnip,
+the open-source Vulkan driver, which the launcher downloads once into the
+game's data folder. [VULKAN.md](VULKAN.md) has the settings, what is not
+drawn with it yet, and how it is built. The renderer is thelinkin3000's
+(PR #152).
 
 ## Widescreen
 

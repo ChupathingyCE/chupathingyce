@@ -107,6 +107,9 @@ static delta_u32 offered(const struct delta_peer *peer)
 	/* (nor a badge without one) */
 	if (peer->mode == _mode_host && !peer->badge_host)
 		capabilities &= ~CAPABILITY(_delta_capability_server_badge);
+	/* (nor match tickets outside matchmaking mode) */
+	if (peer->mode == _mode_host && !peer->match_host)
+		capabilities &= ~CAPABILITY(_delta_capability_match_ticket);
 	if (!peer->env.capability_disabled)
 		return capabilities;
 	for (capability = 0; capability < NUMBER_OF_DELTA_CAPABILITIES; capability++)
@@ -2221,6 +2224,56 @@ delta_u32 delta_peer_client_report_result(const struct delta_peer *peer, struct 
 	return peer->report_results;
 }
 
+/* ---------- grenade counts */
+
+/* (whether a client's session takes grenade counts) */
+static int host_grenades_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
+{
+	return peer->mode == _mode_host && client->used &&
+		(client->agreed & offered(peer) & CAPABILITY(_delta_capability_grenade_counts));
+}
+
+int delta_peer_grenades_clients(const struct delta_peer *peer)
+{
+	int count = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (host_grenades_client(peer, &peer->peers[index]))
+			count++;
+	}
+	return count;
+}
+
+int delta_peer_send_grenade_counts(struct delta_peer *peer, int machine_index,
+	const struct delta_wire_grenade_counts *counts)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int sent = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int size;
+
+		if ((machine_index >= 0 && index != machine_index) || !host_grenades_client(peer, client))
+			continue;
+		size = delta_wire_write_grenade_counts(data, client->session, counts);
+		if (!size)
+			return sent;
+		peer_send(peer, client->ipv4, client->port, data, size);
+		sent++;
+	}
+	return sent;
+}
+
+void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_peer_grenades_client *client)
+{
+	peer->grenades_client = client;
+}
+
 /* ---------- object sync */
 
 /* (whether a client's session takes object sync) */
@@ -2492,6 +2545,37 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 			memcpy(client->party_tag, tag, sizeof(tag));
 			say(peer, "Delta Peer: machine %d is %s", machine_index, client->has_party_tag ? "in a party" :
 				"in no party");
+		}
+		break;
+	}
+	case _delta_message_match_ticket:
+	{
+		int machine_index = host_find_session(peer, ipv4, header.session);
+		struct delta_peer_host_peer *client;
+		unsigned char ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+
+		if (machine_index < 0 ||
+			!(peer->peers[machine_index].agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)) ||
+			!delta_wire_read_match_ticket(payload, header.length, ticket))
+		{
+			peer->dropped++;
+			break;
+		}
+		client = &peer->peers[machine_index];
+		if (!client->has_match_ticket || memcmp(client->match_ticket, ticket, sizeof(ticket)))
+		{
+			/* (a change soon after the last one: dropped, the client sends it
+			again every DELTA_PEER_MATCH_TICKET_INTERVAL) */
+			if (client->match_ticket_serial &&
+				(delta_u32)(now - client->match_ticket_time) < (delta_u32)DELTA_PEER_MATCH_TICKET_HOLD)
+			{
+				break;
+			}
+			client->match_ticket_serial++;
+			client->match_ticket_time = now;
+			client->has_match_ticket = 1;
+			memcpy(client->match_ticket, ticket, sizeof(ticket));
+			say(peer, "Delta Peer: machine %d showed a match ticket", machine_index);
 		}
 		break;
 	}
@@ -3190,6 +3274,62 @@ int delta_peer_machine_party_tag(const struct delta_peer *peer, int machine_inde
 	return 1;
 }
 
+/* (client) the match ticket to the host, if it has one and both agreed to
+match_ticket */
+static void client_send_match_ticket(struct delta_peer *peer, delta_u32 now)
+{
+	unsigned char data[DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE];
+
+	if (!peer->has_match_ticket || !(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)))
+		return;
+	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_match_ticket(data, peer->session,
+		peer->match_ticket));
+	peer->match_ticket_time = now;
+	if (peer->match_ticket_sent < DELTA_PEER_MATCH_TICKET_QUICK)
+		peer->match_ticket_sent++;
+}
+
+void delta_peer_client_set_match_ticket(struct delta_peer *peer, const unsigned char *ticket)
+{
+	if (!ticket)
+	{
+		peer->has_match_ticket = 0;
+		memset(peer->match_ticket, 0, sizeof(peer->match_ticket));
+		return;
+	}
+	if (!peer->has_match_ticket || memcmp(peer->match_ticket, ticket, DELTA_WIRE_MATCH_TICKET_SIZE))
+	{
+		memcpy(peer->match_ticket, ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+		peer->has_match_ticket = 1;
+		/* (sent at the next frame) */
+		peer->match_ticket_sent = 0;
+	}
+}
+
+void delta_peer_set_match_host(struct delta_peer *peer, int on)
+{
+	peer->match_host = on != 0;
+}
+
+int delta_peer_machine_match_ticket(const struct delta_peer *peer, int machine_index, unsigned char *ticket,
+	unsigned int *serial)
+{
+	const struct delta_peer_host_peer *client;
+
+	if (peer->mode != _mode_host || !valid_machine(machine_index))
+		return 0;
+	client = &peer->peers[machine_index];
+	if (!client->used || !client->has_match_ticket ||
+		!(client->agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)))
+	{
+		return 0;
+	}
+	memcpy(ticket, client->match_ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+	if (serial)
+		*serial = client->match_ticket_serial;
+	return 1;
+}
+
 static void client_send_profile(struct delta_peer *peer)
 {
 	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
@@ -3309,6 +3449,14 @@ void delta_peer_client_frame(struct delta_peer *peer, delta_u32 now, int joined,
 			{
 				client_send_party_tag(peer, now);
 			}
+		}
+		/* (the match ticket: at once, again soon a few times, then now and
+		then while it has one) */
+		if (peer->has_match_ticket && (!peer->match_ticket_sent ||
+			elapsed(now, peer->match_ticket_time, peer->match_ticket_sent < DELTA_PEER_MATCH_TICKET_QUICK ?
+				DELTA_PEER_MATCH_TICKET_SOON : DELTA_PEER_MATCH_TICKET_INTERVAL)))
+		{
+			client_send_match_ticket(peer, now);
 		}
 		client_voice_frame(peer, now);
 		/* (a bind the player did not answer in time) */
@@ -3610,6 +3758,8 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		relay_start(peer, &peer->host_relay, now, welcome.legacy_table_serial);
 		client_send_profile(peer);
 		client_send_party_tag(peer, now);
+		peer->match_ticket_sent = 0;
+		client_send_match_ticket(peer, now);
 		break;
 	}
 	case _delta_message_legacy:
@@ -3796,6 +3946,21 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		}
 		break;
 	}
+	case _delta_message_grenade_counts:
+	{
+		static struct delta_wire_grenade_counts counts;
+
+		if (peer->client_state != _delta_peer_client_delta || !peer->grenades_client ||
+			!(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_grenade_counts)) ||
+			!delta_wire_read_grenade_counts(payload, header.length, &counts))
+		{
+			peer->dropped++;
+			break;
+		}
+		if (peer->grenades_client->counts)
+			peer->grenades_client->counts(peer->grenades_client->context, &counts);
+		break;
+	}
 	case _delta_message_traits:
 	{
 		struct delta_wire_traits traits;
@@ -3962,8 +4127,11 @@ static struct delta_peer_card *identity_elsewhere(struct delta_peer *peer, int m
 		{
 			continue;
 		}
+		/* (a device ID is a key's, the same on any network; an account is
+		the pair of its network and its ID) */
 		if (!memcmp(card->identity.device_id, identity->device_id, sizeof(identity->device_id)) ||
-			!memcmp(card->identity.account, identity->account, sizeof(identity->account)))
+			(!memcmp(card->identity.account, identity->account, sizeof(identity->account)) &&
+			!strcmp(card->identity.network, identity->network)))
 		{
 			return card;
 		}
@@ -3978,8 +4146,8 @@ static delta_u32 next_generation(struct delta_peer *peer)
 }
 
 /* (the host) a machine's moderation told of a card (NULL: withdrawn), and
-the roles said again. Only a bound proof reaches it: one that is not is
-the name alone, never a role or a ban */
+the roles said again. Only a bound proof of this machine's own network
+reaches it: any other is the name alone, never a role or a ban */
 static void host_identity_changed(struct delta_peer *peer, int machine_index, int local_player,
 	const struct delta_peer_identity *identity)
 {
@@ -3988,7 +4156,7 @@ static void host_identity_changed(struct delta_peer *peer, int machine_index, in
 	if (peer->moderation_host->machine_identity)
 	{
 		peer->moderation_host->machine_identity(peer->moderation_host->context, machine_index, local_player,
-			identity && identity->bound ? identity : NULL);
+			identity && identity->bound && !identity->other_network ? identity : NULL);
 	}
 	peer->moderation_roles_dirty = 1;
 }
@@ -4039,8 +4207,9 @@ static int host_store_card(struct delta_peer *peer, delta_u32 now, int machine_i
 	card->identity = *identity;
 	card->generation = next_generation(peer);
 	card->checked_time = now;
-	say(peer, "Delta Peer: machine %d's player %d is verified%s%s%s", machine_index, proof->local_player,
-		identity->handle[0] ? " as @" : " (no profile)", identity->handle, identity->bound ? "" : " (shown only)");
+	say(peer, "Delta Peer: machine %d's player %d is verified%s%s%s%s%s", machine_index, proof->local_player,
+		identity->handle[0] ? " as @" : " (no profile)", identity->handle, identity->other_network ? ":" : "",
+		identity->other_network ? identity->network : "", identity->bound ? "" : " (shown only)");
 	host_identity_changed(peer, machine_index, proof->local_player, identity);
 	return 1;
 }
@@ -4579,17 +4748,6 @@ int delta_peer_machine(const struct delta_peer *peer, int machine_index, struct 
 	if (machine)
 		*machine = peer->machines[machine_index];
 	return 1;
-}
-
-int delta_peer_room_has(const struct delta_peer *peer, int capability)
-{
-	if (capability < 0 || capability >= 32)
-		return 0;
-	if (peer->mode == _mode_client && peer->client_state != _delta_peer_client_delta)
-		return 0;
-	if (peer->mode == _mode_off)
-		return 0;
-	return (peer->room_capabilities & CAPABILITY(capability)) != 0;
 }
 
 int delta_peer_room_coop(const struct delta_peer *peer)

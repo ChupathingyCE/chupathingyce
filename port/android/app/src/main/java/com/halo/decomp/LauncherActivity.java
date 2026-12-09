@@ -31,7 +31,7 @@ import java.util.Collections;
 /**
  * Starts the game once its data is in place.
  *
- * The game reads the Xbox game data (the folder holding maps/) from the
+ * The game reads the Xbox game data (the folder holding assets_halo/maps/) from the
  * app's external files directory,
  * /sdcard/Android/data/dev.horrible.chupathingyce/files.
  * If it is missing, this screen lets the player pick an Xbox disc image of
@@ -60,8 +60,8 @@ public class LauncherActivity extends Activity {
         dataRoot = getExternalFilesDir(null);
         // created by the app, so that files pushed into it with adb stay
         // readable (a directory adb creates there belongs to the shell user)
-        if (dataRoot != null)
-            new File(dataRoot, "maps").mkdirs();
+        if (dataRoot != null && !new File(dataRoot, "maps").isDirectory())
+            new File(dataRoot, "assets_halo/maps").mkdirs();
         passOnHardwareId();
         passOnInvite(getIntent());
         addImportShortcut();
@@ -85,9 +85,8 @@ public class LauncherActivity extends Activity {
             return false;
         new AlertDialog.Builder(this)
             .setTitle("This device needs the 64-bit build")
-            .setMessage("The game could not start last time: Android's Java runtime on this device holds the "
-                + "memory this build needs at a fixed address.\n\nThe 64-bit build of the same version needs no "
-                + "fixed address. It installs over this one and keeps your game data and saves.")
+            .setMessage("The game couldn't start last time on this device.\n\nThe 64-bit build installs over this one "
+                + "and keeps your game data and saves.")
             .setCancelable(false)
             .setPositiveButton("Get the 64-bit build", (dialog, which) -> {
                 if (BuildConfig.HALO_RELEASE_BUILD) {
@@ -179,7 +178,9 @@ public class LauncherActivity extends Activity {
     }
 
     private boolean haveData() {
-        return dataRoot != null && new File(dataRoot, "maps/ui.map").isFile();
+        // (assets_halo/maps, or maps as before 0.9.3: the game moves it)
+        return dataRoot != null && (new File(dataRoot, "assets_halo/maps/ui.map").isFile()
+            || new File(dataRoot, "maps/ui.map").isFile());
     }
 
     private boolean gameStarted;
@@ -245,9 +246,9 @@ public class LauncherActivity extends Activity {
         layout.addView(title);
 
         TextView message = new TextView(this);
-        message.setText("This phone's GPU (" + choice.gpu + ") can run the game's Vulkan renderer on Turnip, the "
-            + "open-source Vulkan driver for Adreno GPUs. It is downloaded once into the game's data folder (about "
-            + ((choice.driver.size + (1 << 19)) >> 20) + " MB), and is used because display.vk_driver is \"auto\" in config.toml.");
+        message.setText("This phone's GPU, " + choice.gpu + ", can run the game's Vulkan renderer with Turnip, an "
+            + "open-source driver for Adreno GPUs. It downloads once, about "
+            + ((choice.driver.size + (1 << 19)) >> 20) + " MB.");
         message.setTextColor(Color.rgb(200, 205, 210));
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         message.setGravity(Gravity.CENTER);
@@ -299,10 +300,9 @@ public class LauncherActivity extends Activity {
         layout.addView(title);
 
         TextView message = new TextView(this);
-        message.setText("Choose an Xbox disc image of Halo: Combat Evolved (an .iso or .xiso file, any "
-            + "version) on this device. Its maps folder is copied into the app's storage (about 1.8 GB), "
-            + "and you can delete the image afterwards.\n\n"
-            + "You can also copy a maps folder from a computer:\n"
+        message.setText("Choose an Xbox disc image of Halo: Combat Evolved on this device, any .iso or .xiso. "
+            + "Its maps folder is copied into the app, about 1.8 GB. You can delete the image after.\n\n"
+            + "Or copy a maps folder from a computer:\n"
             + "adb push <folder with maps>/. " + (dataRoot != null ? dataRoot.getAbsolutePath() : "") + "/");
         message.setTextColor(Color.rgb(200, 205, 210));
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
@@ -394,7 +394,7 @@ public class LauncherActivity extends Activity {
                 if (haveData()) {
                     startGameAfterDriver();
                 } else {
-                    fail("The extraction finished but maps/ui.map is missing.");
+                    fail("The extraction finished but assets_halo/maps/ui.map is missing.");
                 }
             });
         } catch (XisoExtractor.ExtractException exception) {

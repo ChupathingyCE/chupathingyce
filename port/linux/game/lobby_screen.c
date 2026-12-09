@@ -35,7 +35,10 @@ The preview: a game under way is shown here before it is joined, from
 what the game list and the host's advertisement say (the roster, the map,
 the game type, the players): JOIN THE GAME joins it, B goes back to the
 list (lobby_screen_preview_*: browser_screen.c's join waits for the
-answer).
+answer). Split screen players come in from the preview too: a second
+controller pressing START, or the menu's ADD PLAYERS row, brings up System
+Link's four-quarter profile screen, and JOIN THE GAME then takes everyone
+picked there into the game at once.
 
 The retail pregame mechanics stay: B leaves through the Xbox screen's own
 handler (netgame_unjoin_player), the team swap is the Xbox's, the countdown
@@ -70,6 +73,7 @@ state with sample players over the main menu, for screenshots and tests.
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "interface/player_ui.h"
+#include "saved games/player_profile.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_client_manager.h"
@@ -108,6 +112,12 @@ void network_game_server_dedicated_start_countdown(struct network_game_server *s
 void network_game_server_keep_menus_variant(struct network_game_server *server);
 boolean ui_widget_port_dispatch_event(struct widget_instance *widget, short event_type, short controller_index,
 	boolean *deleted);
+struct widget_instance *ui_widget_port_replace(struct widget_instance *widget, long tag_index);
+/* (xinput_sdl.c) the keyboard or mouse used last; player 1's controller
+(-1: the keyboard and mouse) */
+int halo_keyboard_prompts(void);
+void platform_gamepad_make_first(int port);
+void platform_gamepad_first_reset(void);
 struct widget_instance *ui_widget_port_top_screen(void);
 /* (interface/ui_widget.c) where B leaves to: the screen the game came from */
 void ui_widget_port_lobby_origin_set(boolean joined_from_online_games);
@@ -120,6 +130,7 @@ int p2p_hosting_status(char *text, int size);
 know it */
 void browser_screen_map_picture(char const *map, float x, float y, float width, float height);
 char const *browser_screen_map_name(char const *map, char *text, long size);
+char const *browser_screen_game_map_name(struct browser_game const *game, char *text, long size);
 boolean browser_screen_active(void);
 #ifndef HALO_CONSOLE_NO_CONTROLS
 boolean controls_screen_active(void);
@@ -137,7 +148,18 @@ boolean profile_screen_active(void);
 #define PREGAME_SCREEN "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"
 #define MAP_SELECT_SCREEN "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"
 #define HOST_SETUP_SCREEN "pc\\chupathingy\\host\\setup_screen"
+/* System Link's SELECT PROFILE (ui.map's four quarters), and a quarter
+empty ("press A to join"), choosing its profile, and with it picked */
+#define ADD_PLAYERS_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\4way_profile_select\\4way_start2join_screen"
+#define ADD_PLAYERS_EMPTY \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\4way_profile_select\\qtr_screen_start2join"
+#define ADD_PLAYERS_CHOOSING \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\4way_profile_select\\qtr_screen_profile_select"
+#define ADD_PLAYERS_PICKED \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\4way_profile_select\\qtr_screen_profile_selected"
 /* the events the pregame screen takes (ui_widget_port_dispatch_event) */
+#define EVENT_A 0
 #define EVENT_B 1
 
 enum
@@ -170,6 +192,7 @@ enum
 	_menu_details,
 	_menu_invite,
 	_menu_join,
+	_menu_add_players,
 };
 
 enum
@@ -220,6 +243,8 @@ enum
 	PROMPTS_RIGHT_EDGE = 32,
 };
 
+/* the rows' corners, as round as the Xbox menus' boxes (#1353) */
+#define ROW_RADIUS 6.0f
 #define NAME_SIZE 10.0f
 #define SUB_SIZE 7.5f
 #define RIGHT_SIZE 7.5f
@@ -228,7 +253,7 @@ enum
 #define NOTE_SIZE 8.0f
 #define FACT_SIZE 9.0f
 #define STATUS_SIZE 8.5f
-#define PROMPT_BUTTON 18.0f
+#define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define PROMPT_GAP 14.0f
 #define DIALOG_SIZE 9.5f
@@ -263,7 +288,6 @@ enum
 	COLOR_SHADE = 0x02081AA0,
 	COLOR_PANEL = 0x061430F0,
 	COLOR_PANEL_EDGE = 0x3D8BFFA0,
-	COLOR_HALO = 0x000814FF,
 	COLOR_CARD_SHADE = 0x000021C8,
 	COLOR_BADGE = 0xE8C766FF,
 };
@@ -398,6 +422,21 @@ static struct
 	int preview_answer;
 	struct browser_game preview_game;
 	boolean preview_listed;
+	/* the preview's SELECT PROFILE is up (the preview waits under it),
+	its last A was pressed, and each controller's join as it opened */
+	boolean adding;
+	boolean adding_done;
+	boolean added_joined[LOCAL_PLAYERS];
+	long added_profile_index[LOCAL_PLAYERS];
+	struct player_profile added_profile[LOCAL_PLAYERS];
+	/* the controller driving the preview (its last press or step, not
+	another controller's START), and whether that was the keyboard or
+	mouse (controller 1's too): the player in front of it */
+	short navigator;
+	boolean navigator_keyboard;
+	/* player 1's controller was moved to the first port (ADD PLAYERS), for
+	as long as the preview, its join or the game joined lasts */
+	boolean first_moved;
 	/* debug.lobby_preview's sample lobby */
 	boolean debug;
 	boolean debug_done;
@@ -516,6 +555,67 @@ static char const *fitted(char const *text, float width, float size, char *out, 
 static boolean lobby_enabled(void)
 {
 	return pc_menus_chupathingy() && config_boolean("display.lobby");
+}
+
+/* the controllers joining multiplayer from here (player 1's too) */
+static short joining_count(void)
+{
+	short controller, count = 0;
+
+	for (controller = 0; controller < LOCAL_PLAYERS; controller++)
+		count += player_ui_local_player_wants_to_play_multiplayer(controller) ? 1 : 0;
+	return count;
+}
+
+/* the spots left in the game previewed (LOCAL_PLAYERS when it doesn't say
+how many players it takes) */
+static short preview_spots(void)
+{
+	short spots;
+
+	if (lobby.preview_game.maximum_players <= 0)
+		return LOCAL_PLAYERS;
+	spots = (short)(lobby.preview_game.maximum_players - lobby.preview_game.players);
+	return spots > 0 ? spots : 0;
+}
+
+/* whether every player joining from here fits in the game previewed */
+static boolean preview_has_room(void)
+{
+	return joining_count() <= preview_spots();
+}
+
+/* "Only 2 spots left in this game", broken where the break is (" ", or a
+dialog's "\r\n") */
+static void room_text(char *text, int size, char const *line_break)
+{
+	short spots = preview_spots();
+
+	if (!spots)
+		snprintf(text, (size_t)size, "No spots left%sin this game", line_break);
+	else
+		snprintf(text, (size_t)size, "Only %d spot%s left%sin this game", spots, spots == 1 ? "" : "s", line_break);
+}
+
+/* "P1 name, P2 name": the players joining from here, on their profiles */
+static void joining_text(char *text, int size)
+{
+	short controller;
+	int used = 0;
+
+	text[0] = 0;
+	for (controller = 0; controller < LOCAL_PLAYERS && used < size - 1; controller++)
+	{
+		struct player_profile profile;
+		char name[48];
+
+		if (!player_ui_local_player_wants_to_play_multiplayer(controller))
+			continue;
+		player_ui_get_active_player_profile(controller, &profile);
+		utf8_from_wide(name, sizeof(name), profile.player_name, (int)NUMBEROF(profile.player_name));
+		used += snprintf(text + used, (size_t)(size - used), "%sP%d %s", used ? ", " : "", controller + 1,
+			name[0] ? name : "(no name)");
+	}
 }
 
 /* the host's countdown waits for START GAME (network.lobby_start "button",
@@ -958,10 +1058,31 @@ static void read_facts(struct network_game const *game)
 	fact_set("Teams", lobby.teams ? "Red vs Blue" : "Free for all");
 }
 
+/* the controller of the host's own player, who has the crown: the host
+machine's first controller's, not a split-screen guest's; NONE with none */
+static short host_player_controller(struct network_game const *game, short host_machine)
+{
+	short controller = NONE;
+	long index;
+
+	for (index = 0; index < (long)NUMBEROF(game->players); index++)
+	{
+		struct network_player const *player = &game->players[index];
+
+		if (network_player_is_valid(player) && (short)player->machine_index == host_machine &&
+			(controller == NONE || (short)player->controller_index < controller))
+		{
+			controller = (short)player->controller_index;
+		}
+	}
+	return controller;
+}
+
 /* the rows from the game's player list */
 static void read_players(struct network_game const *game, short local_machine, short host_machine, boolean hosting)
 {
 	long index;
+	short host_controller = host_player_controller(game, host_machine);
 
 	lobby.count = 0;
 	for (index = 0; index < (long)NUMBEROF(game->players) && lobby.count < MAXIMUM_ROWS; index++)
@@ -1003,7 +1124,7 @@ static void read_players(struct network_game const *game, short local_machine, s
 		row->platform = (short)delta_peer_player_platform((int)index);
 		row->delta = row->platform != _delta_platform_unknown ||
 			delta_peer_game_player_has((int)index, _delta_capability_platform) != 0;
-		row->host = (short)row->machine_index == host_machine;
+		row->host = (short)row->machine_index == host_machine && (short)row->controller_index == host_controller;
 		row->local = (short)row->machine_index == local_machine;
 		row->you = row->local && row->controller_index == 0;
 		row->muted = chat_local_muted(row->machine_index, player->name);
@@ -1136,7 +1257,11 @@ static void read_menu(struct network_game_server *server)
 		menu_add(_menu_invite, "INVITE FRIENDS", "", TRUE);
 		break;
 	case _lobby_preview:
-		menu_add(_menu_join, "JOIN THE GAME", lobby.preview_game.open ? "" : "Full", lobby.preview_game.open);
+		menu_add(_menu_join, "JOIN THE GAME", lobby.preview_game.open ? "" : "Full",
+			lobby.preview_game.open && preview_has_room());
+		if (joining_count() > 1)
+			snprintf(note, sizeof(note), "%d players", joining_count());
+		menu_add(_menu_add_players, "ADD PLAYERS", note, lobby.preview_game.open);
 		menu_add(_menu_details, "GAME DETAILS", "", TRUE);
 		break;
 	default:
@@ -1175,8 +1300,20 @@ static void read_status(struct network_game_server *server)
 		copy_text(lobby.status, sizeof(lobby.status), "Waiting for the next game");
 		break;
 	case _lobby_preview:
-		copy_text(lobby.status, sizeof(lobby.status), lobby.preview_game.open ? "Game in progress: join now, or wait for the next one" :
-			"Game in progress and full");
+		if (lobby.preview_game.open && !preview_has_room())
+			room_text(lobby.status, sizeof(lobby.status), " ");
+		else if (joining_count() > 1)
+		{
+			char joining[120];
+
+			joining_text(joining, sizeof(joining));
+			snprintf(lobby.status, sizeof(lobby.status), "Joining together: %s", joining);
+		}
+		else
+		{
+			copy_text(lobby.status, sizeof(lobby.status), lobby.preview_game.open ?
+				"Game in progress. Join now or wait for the next one" : "Game in progress and full");
+		}
 		break;
 	default:
 		lobby.status[0] = 0;
@@ -1203,6 +1340,18 @@ static void read_game(void)
 	/* (back from a game: the game type the host chose, not none) */
 	if (hosting)
 		network_game_server_keep_menus_variant(server);
+	{
+		static short logged_players = NONE;
+		short players = machine_player_count(game);
+
+		if (players != logged_players)
+		{
+			platform_log("split screen lobby: the host has %d player(s) of this machine (P1 %s, P2 %s, P3 %s, P4 %s)",
+				players, local_player_of(game, 0) != NONE ? "in" : "out", local_player_of(game, 1) != NONE ? "in" : "out",
+				local_player_of(game, 2) != NONE ? "in" : "out", local_player_of(game, 3) != NONE ? "in" : "out");
+			logged_players = players;
+		}
+	}
 	social_read();
 	lobby.teams = game->variant.universal_variant.teams != 0;
 	lobby.maximum_players = (short)game->maximum_players;
@@ -1249,7 +1398,9 @@ static void read_preview(void)
 	lobby.teams = game->teams != 0;
 	lobby.maximum_players = game->maximum_players;
 	copy_text(lobby.map, sizeof(lobby.map), game->map);
-	browser_screen_map_name(game->map, lobby.map_name, sizeof(lobby.map_name));
+	/* (with the host's word on a map this machine hasn't got: an MCC
+	Workshop map's name) */
+	browser_screen_game_map_name(game, lobby.map_name, sizeof(lobby.map_name));
 	upper_text(lobby.map_name);
 	network_rules_engine_name(game->engine, game->teams, lobby.type_name, sizeof(lobby.type_name));
 	if (!lobby.type_name[0])
@@ -1455,7 +1606,7 @@ boolean lobby_screen_preview_active(void)
 
 boolean lobby_screen_active(void)
 {
-	return lobby.covering || lobby.preview || lobby.debug;
+	return (lobby.covering || lobby.preview || lobby.debug) && !lobby.adding;
 }
 
 /* whether the widget up is the Xbox's pregame screen */
@@ -1500,6 +1651,294 @@ static void lobby_opened(void)
 	}
 }
 
+/* ---------- ADD PLAYERS: the preview's split screen players
+
+The four-quarter profile screen from ui.map (System Link's) comes up in
+place of the menu under the game list (the Multiplayer menu, or the main
+menu for a join from an invite, Discord or a party) when the menu row is
+picked or a second controller presses START. The controller that led the
+way there (the keyboard and mouse too) is player 1, whichever was
+connected first (platform_gamepad_make_first, undone by first_port_reset
+once the preview or the game joined from it is over), and each player
+already joined is shown in their quarter with their profile picked
+(add_players_fill). The others press A or START in their quarter, pick a
+profile with left and right and press A; B in a joined quarter empties it,
+that player no longer joining, and B in an empty one goes back.
+A picked quarter's A, which went on to System Link's game list, comes back
+to the preview instead (lobby_screen_add_players_finish), once everyone
+has a profile and fits in the spots the game has left; JOIN THE GAME then
+joins with them all: the pregame screen asks the host for every joined
+player at once. While it is up, its "clear multiplayer player joins", the
+Multiplayer menu's "mp type menu initialize" and the main menu's "main
+menu initialize" leave the game being joined alone
+(ui_widget_event_handler_functions.c). Going back puts everyone back as
+they were; its last A joins only the players in its quarters */
+
+enum
+{
+	SOUND_ERROR = 4,
+};
+
+static void add_players_fill(void);
+
+boolean lobby_screen_adding_players(void)
+{
+	return lobby.adding;
+}
+
+/* the gamepads' ports in connection order again (add_players_open moved
+player 1's controller to the first) */
+static void first_port_reset(void)
+{
+	if (!lobby.first_moved)
+		return;
+	lobby.first_moved = FALSE;
+	platform_gamepad_first_reset();
+	platform_log("split screen preview: player 1's controller goes back to its own port");
+}
+
+static void add_players_open(short controller)
+{
+	short index;
+
+	if (lobby.adding || lobby.debug)
+		return;
+	if (!lobby.preview_game.open)
+	{
+		platform_log("split screen preview: ADD PLAYERS (P%d) refused: the game can't be joined now", controller + 1);
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return;
+	}
+	for (index = 0; index < LOCAL_PLAYERS; index++)
+	{
+		lobby.added_joined[index] = player_ui_local_player_wants_to_play_multiplayer(index);
+		lobby.added_profile_index[index] = player_ui_get_active_player_profile_index(index);
+		player_ui_get_active_player_profile(index, &lobby.added_profile[index]);
+	}
+	lobby.adding = TRUE;
+	lobby.adding_done = FALSE;
+	if (!ui_widget_port_open_screen(ADD_PLAYERS_SCREEN))
+	{
+		lobby.adding = FALSE;
+		platform_log("split screen preview: ADD PLAYERS (P%d): SELECT PROFILE did not open", controller + 1);
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return;
+	}
+	add_players_fill();
+	/* (one person here: the controller that led the way is player 1's, the
+	top-left quarter's, whichever was connected first) */
+	if (lobby.added_joined[0] && !lobby.added_joined[1] && !lobby.added_joined[2] && !lobby.added_joined[3])
+	{
+		platform_gamepad_make_first(lobby.navigator_keyboard ? -1 : lobby.navigator);
+		lobby.first_moved = TRUE;
+		platform_log("split screen preview: ADD PLAYERS: player 1 is %s", lobby.navigator_keyboard ?
+			"the keyboard and mouse" : lobby.navigator ? "the gamepad that led the way (it takes port 1)" :
+			"port 1's gamepad");
+	}
+	platform_log("split screen preview: ADD PLAYERS (P%d): SELECT PROFILE opened; gamepads P1 %s, P2 %s, P3 %s, P4 %s",
+		controller + 1, input_has_gamepad(0) ? "yes" : "no", input_has_gamepad(1) ? "yes" : "no",
+		input_has_gamepad(2) ? "yes" : "no", input_has_gamepad(3) ? "yes" : "no");
+}
+
+/* the controller's join as SELECT PROFILE found it */
+static void add_players_restore(short controller)
+{
+	if (lobby.added_joined[controller])
+	{
+		player_ui_set_active_player_profile(controller, lobby.added_profile_index[controller],
+			&lobby.added_profile[controller]);
+		player_ui_local_player_joined_multiplayer_game(controller);
+	}
+	else
+		player_ui_local_player_left_multiplayer_game(controller);
+}
+
+static boolean widget_tree_has(struct widget_instance const *widget, long definition_index)
+{
+	for (; widget; widget = widget->next)
+	{
+		if (widget->definition_tag_index == definition_index || widget_tree_has(widget->child, definition_index))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the controller's quarter among the widgets and their descendants, when
+it is the definition's (NULL: none) */
+static struct widget_instance *add_players_quarter(struct widget_instance *widget, long definition_index,
+	short controller)
+{
+	for (; widget; widget = widget->next)
+	{
+		struct widget_instance *found;
+
+		if (widget->definition_tag_index == definition_index && widget->local_player_index == controller)
+			return widget;
+		if ((found = add_players_quarter(widget->child, definition_index, controller)) != NULL)
+			return found;
+	}
+	return NULL;
+}
+
+/* SELECT PROFILE as it opens, its joins cleared: each controller joined
+before it (player 1, whom Online Games joined, on the controller that led
+the way here: add_players_open) shown in its quarter with its profile
+picked, as its own A twice would leave it (its list moved to its profile
+between them: the list starts on player 1's last) */
+static void add_players_fill(void)
+{
+	struct widget_instance *screen = ui_widget_port_top_screen();
+	long empty = tag_loaded(UI_WIDGET_DEFINITION_TAG, ADD_PLAYERS_EMPTY);
+	long choosing = tag_loaded(UI_WIDGET_DEFINITION_TAG, ADD_PLAYERS_CHOOSING);
+	long picked = tag_loaded(UI_WIDGET_DEFINITION_TAG, ADD_PLAYERS_PICKED);
+	short controller;
+
+	if (!screen || empty == NONE || choosing == NONE || picked == NONE)
+		return;
+	for (controller = 0; controller < LOCAL_PLAYERS; controller++)
+	{
+		struct widget_instance *quarter;
+		struct widget_instance *list;
+		boolean deleted = FALSE;
+
+		if (!lobby.added_joined[controller])
+			continue;
+		quarter = add_players_quarter(screen->child, empty, controller);
+		if (!quarter)
+		{
+			platform_log("split screen preview: SELECT PROFILE: P%d has no empty quarter to fill", controller + 1);
+			continue;
+		}
+		ui_widget_port_dispatch_event(quarter, EVENT_A, controller, &deleted);
+		quarter = add_players_quarter(screen->child, choosing, controller);
+		if (!quarter)
+		{
+			platform_log("split screen preview: SELECT PROFILE: P%d's quarter did not join", controller + 1);
+			continue;
+		}
+		/* (the spinner list, as player_profile_set_for_game_1wide finds it) */
+		for (list = quarter->child; list && list->type != 2; list = list->next)
+			;
+		if (list && list->parameters.list.list_items)
+		{
+			long const *items = (long const *)list->parameters.list.list_items;
+			short item;
+
+			for (item = 0; item < (short)list->parameters.list.number_of_items; item++)
+			{
+				if (items[item] == lobby.added_profile_index[controller])
+					list->parameters.list.selected_index = item;
+			}
+		}
+		ui_widget_port_dispatch_event(quarter, EVENT_A, controller, &deleted);
+		platform_log("split screen preview: SELECT PROFILE: P%d's quarter filled in, %s", controller + 1,
+			add_players_quarter(screen->child, picked, controller) ? "profile picked" : "still choosing a profile");
+	}
+}
+
+/* whether the widget is the quarter or inside it (deleted with it) */
+static boolean widget_within(struct widget_instance const *widget, struct widget_instance const *quarter)
+{
+	for (; widget; widget = widget->parent)
+	{
+		if (widget == quarter)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (interface/ui_widget.c) B on SELECT PROFILE over the preview, which has
+no B of its own: TRUE when the controller's quarter had joined (choosing
+or picked), which is then empty again and that player won't join; FALSE
+when it was empty, and the screen goes back as the Xbox's did. The B's
+widget is deleted with the quarter when it is the quarter or inside it
+(*widget_gone: the caller must not use it again) */
+boolean lobby_screen_add_players_back(struct widget_instance *screen, short controller,
+	struct widget_instance const *widget, boolean *widget_gone)
+{
+	long empty = tag_loaded(UI_WIDGET_DEFINITION_TAG, ADD_PLAYERS_EMPTY);
+	struct widget_instance *quarter;
+
+	if (!lobby.adding || !screen || empty == NONE || controller < 0 || controller >= LOCAL_PLAYERS)
+		return FALSE;
+	quarter = add_players_quarter(screen->child, tag_loaded(UI_WIDGET_DEFINITION_TAG, ADD_PLAYERS_PICKED), controller);
+	if (!quarter)
+		quarter = add_players_quarter(screen->child, tag_loaded(UI_WIDGET_DEFINITION_TAG, ADD_PLAYERS_CHOOSING),
+			controller);
+	if (!quarter)
+		return FALSE;
+	*widget_gone = widget_within(widget, quarter);
+	if (!ui_widget_port_replace(quarter, empty))
+	{
+		platform_log("split screen preview: SELECT PROFILE: P%d's B: the quarter could not be emptied", controller + 1);
+		*widget_gone = FALSE;
+		return FALSE;
+	}
+	player_ui_local_player_left_multiplayer_game(controller);
+	platform_log("split screen preview: SELECT PROFILE: P%d's B: their quarter is empty, they won't join", controller + 1);
+	return TRUE;
+}
+
+/* (interface/ui_widget.c) a picked quarter's A on the preview's SELECT
+PROFILE: TRUE to go back to the preview with the players who picked their
+profiles, FALSE while a quarter is still picking */
+boolean lobby_screen_add_players_finish(struct widget_instance *screen, short controller)
+{
+	long choosing = tag_loaded(UI_WIDGET_DEFINITION_TAG, ADD_PLAYERS_CHOOSING);
+
+	if (screen && choosing != NONE && widget_tree_has(screen->child, choosing))
+	{
+		platform_log("split screen preview: SELECT PROFILE: P%d's A waits, a player is still picking a profile",
+			controller + 1);
+		display_error_text_deferred(L"Waiting for every player\r\nto select a profile.", controller);
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return FALSE;
+	}
+	if (!preview_has_room())
+	{
+		/* (kept: the dialog shows the text after this returns) */
+		static wchar_t wide[64];
+		char text[64];
+		int index;
+
+		room_text(text, sizeof(text), "\r\n");
+		for (index = 0; text[index] && index < (int)NUMBEROF(wide) - 1; index++)
+			wide[index] = (wchar_t)text[index];
+		wide[index] = 0;
+		platform_log("split screen preview: SELECT PROFILE: P%d's A waits, %d players for %d spots", controller + 1,
+			joining_count(), preview_spots());
+		display_error_text_deferred(wide, controller);
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return FALSE;
+	}
+	lobby.adding_done = TRUE;
+	platform_log("split screen preview: SELECT PROFILE done (P%d's A)", controller + 1);
+	return TRUE;
+}
+
+/* SELECT PROFILE gone (lobby_screen_update): back to the preview */
+static void add_players_closed(void)
+{
+	char joining[160];
+	short controller;
+
+	lobby.adding = FALSE;
+	if (!lobby.adding_done)
+	{
+		for (controller = 0; controller < LOCAL_PLAYERS; controller++)
+			add_players_restore(controller);
+		platform_log("split screen preview: SELECT PROFILE backed out: the players are as before");
+	}
+	joining_text(joining, sizeof(joining));
+	platform_log("split screen preview: back from SELECT PROFILE; joining from here: %d (%s)", joining_count(),
+		joining);
+	reset_selection();
+	lobby.opened_time = system_milliseconds();
+	read_menu(NULL);
+	read_status(NULL);
+	event_manager_flush();
+}
+
 void lobby_screen_joined_from_list(void)
 {
 	lobby.from_list = lobby_enabled();
@@ -1535,6 +1974,36 @@ void lobby_screen_update(boolean menu_open)
 	}
 	if (!server)
 		delta_peer_game_set_lobby_state(NULL);
+
+	/* the preview's SELECT PROFILE closed (its last A or its B) */
+	if (lobby.adding)
+	{
+		struct widget_instance *top = ui_widget_port_top_screen();
+		long screen = tag_loaded(UI_WIDGET_DEFINITION_TAG, ADD_PLAYERS_SCREEN);
+		static char said[160];
+		char joining[160];
+
+		/* (who has joined on it so far, said as it changes) */
+		joining_text(joining, sizeof(joining));
+		if (strcmp(joining, said))
+		{
+			platform_log("split screen preview: SELECT PROFILE: joining %d (%s)", joining_count(), joining);
+			copy_text(said, sizeof(said), joining);
+		}
+		if (!top || screen == NONE || top->definition_tag_index != screen)
+		{
+			said[0] = 0;
+			add_players_closed();
+		}
+	}
+
+	/* (the preview backed out of, its join given up, or the game joined
+	over and left: nothing joined from it any more) */
+	if (lobby.first_moved && !lobby.preview && !lobby.adding && !browser_screen_active() &&
+		!global_network_game_client_get())
+	{
+		first_port_reset();
+	}
 
 	covering = menu_open && lobby_enabled() && !browser_screen_active() && pregame_screen_up() && current_game() != NULL;
 	if (covering && !lobby.covering)
@@ -1624,11 +2093,17 @@ boolean lobby_screen_preview_open(struct browser_game const *game, struct networ
 	}
 	lobby.preview = TRUE;
 	lobby.preview_answer = 0;
+	lobby.navigator = 0;
+	lobby.navigator_keyboard = halo_keyboard_prompts() != 0;
 	lobby.state = _lobby_preview;
 	reset_selection();
 	lobby.opened_time = system_milliseconds();
 	social_read();
 	read_preview();
+	platform_log("split screen preview: opened (%d of %d in the game, open %d); gamepads P2 %s, P3 %s, P4 %s; "
+		"joining from here: %d", lobby.preview_game.players, lobby.preview_game.maximum_players,
+		(int)lobby.preview_game.open, input_has_gamepad(1) ? "yes" : "no", input_has_gamepad(2) ? "yes" : "no",
+		input_has_gamepad(3) ? "yes" : "no", joining_count());
 	event_manager_flush();
 	return TRUE;
 }
@@ -1658,6 +2133,18 @@ static void leave(short controller)
 	}
 	if (lobby.preview)
 	{
+		short guest;
+
+		/* (backed out: its split screen players don't join the next game) */
+		for (guest = 1; guest < LOCAL_PLAYERS; guest++)
+		{
+			if (player_ui_local_player_wants_to_play_multiplayer(guest))
+			{
+				player_ui_local_player_left_multiplayer_game(guest);
+				platform_log("split screen preview: backed out; P%d no longer joins", guest + 1);
+			}
+		}
+		first_port_reset();
 		lobby.preview_answer = -1;
 		return;
 	}
@@ -1801,7 +2288,17 @@ static void menu_act(short controller)
 		break;
 	case _menu_join:
 		if (lobby.preview)
+		{
+			char joining[160];
+
+			joining_text(joining, sizeof(joining));
+			platform_log("split screen preview: JOIN THE GAME with %d player(s): %s", joining_count(), joining);
 			lobby.preview_answer = 1;
+		}
+		break;
+	case _menu_add_players:
+		if (lobby.preview)
+			add_players_open(controller);
 		break;
 	default:
 		break;
@@ -1978,6 +2475,20 @@ static void press(short button, short controller)
 {
 	if (system_milliseconds() - lobby.opened_time < SETTLE)
 		return;
+	if (lobby.preview && controller >= 0 && controller < LOCAL_PLAYERS &&
+		!(button == _gamepad_binary_button_start && controller > 0))
+	{
+		lobby.navigator = controller;
+		lobby.navigator_keyboard = controller == 0 && halo_keyboard_prompts();
+	}
+	/* (the preview: another controller's START is the Xbox's to join,
+	SELECT PROFILE's) */
+	if (lobby.preview && controller > 0 && button == _gamepad_binary_button_start && lobby.dialog == _dialog_none)
+	{
+		platform_log("split screen preview: P%d pressed START", controller + 1);
+		add_players_open(controller);
+		return;
+	}
 	if (controller > 0 && !lobby.debug && !lobby.preview)
 	{
 		struct network_game const *game = network_game_get_game();
@@ -2083,6 +2594,13 @@ void lobby_screen_process(void)
 		read_preview();
 	while (lobby_screen_active() && get_next_event(&event, NONE))
 	{
+		if (lobby.preview && event.controller_index >= 0 && event.controller_index < LOCAL_PLAYERS &&
+			!(event.type == LOBBY_EVENT_BUTTON && event.data.button.index == _gamepad_binary_button_start &&
+				event.controller_index > 0))
+		{
+			lobby.navigator = event.controller_index;
+			lobby.navigator_keyboard = event.controller_index == 0 && halo_keyboard_prompts();
+		}
 		if (event.type == LOBBY_EVENT_BUTTON)
 		{
 			short button = event.data.button.index;
@@ -2166,7 +2684,7 @@ static float prompt(int button, char const *words, float x, float y, float butto
 
 	x += ui_overlay_button(button, button_size, x, y, on ? 0xFFFFFFFF : COLOR_BUTTON_OFF) + 3.0f;
 	x += ui_overlay_text_glow(UI_FONT_MENU, text_size, x, y + (button_size - text_size) * 0.5f + 0.5f, UI_ALIGN_LEFT,
-		on ? COLOR_PROMPT : COLOR_PROMPT_OFF, on ? 0x3D8BFF80 : 0x00000000, words);
+		on ? COLOR_PROMPT : COLOR_PROMPT_OFF, 0, words);
 	add_target(left - 6.0f, top, x + 6.0f, bottom, glyph_buttons[button], NONE, NONE);
 	return x;
 }
@@ -2215,16 +2733,16 @@ static void draw_voice(float x, float y, float size, unsigned int color)
 static void draw_band(void)
 {
 	struct lobby_layout const *layout = &lobby.layout;
-	float right = 640 + layout->margin - PROMPTS_RIGHT_EDGE, x, y, left;
+	float right = 640 - PROMPTS_RIGHT_EDGE, x, y, left;
 	char text[80];
 
 	ui_overlay_band(layout->band.x, layout->band.x + layout->band.width, LOBBY_LAYOUT_BAND_BOTTOM, LOBBY_LAYOUT_BAR_TOP);
 	/* (the kicker and the title lined up with the players' column, the
 	title in the Xbox screens' size, cut to its room) */
 	left = layout->list_head.x + 2;
-	ui_overlay_text_glow(UI_FONT_MENU, 8.0f, left, KICKER_Y, UI_ALIGN_LEFT, COLOR_KICKER, COLOR_HALO, lobby.kicker);
+	ui_overlay_text_glow(UI_FONT_MENU, 8.0f, left, KICKER_Y, UI_ALIGN_LEFT, COLOR_KICKER, 0, lobby.kicker);
 	fitted(lobby.title, right - left - 220, 13.5f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_TITLE, 13.5f, left, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE, text);
+	ui_overlay_text_glow(UI_FONT_TITLE, 13.5f, left, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, 0, text);
 	/* the host or the server's badge at the right (the crown is the host's
 	row's alone), and the chip (a preview's ping) */
 	x = right;
@@ -2233,18 +2751,18 @@ static void draw_band(void)
 	{
 		ui_overlay_outline(x - ui_overlay_text_width(UI_FONT_MENU, 8.0f, lobby.chip) - 12, y - 4,
 			ui_overlay_text_width(UI_FONT_MENU, 8.0f, lobby.chip) + 12, 16, 2, 1.0f, 0x7CC0FF80);
-		ui_overlay_text_glow(UI_FONT_MENU, 8.0f, x - 6, y, UI_ALIGN_RIGHT, COLOR_KICKER, COLOR_HALO, lobby.chip);
+		ui_overlay_text_glow(UI_FONT_MENU, 8.0f, x - 6, y, UI_ALIGN_RIGHT, COLOR_KICKER, 0, lobby.chip);
 	}
 	y = 36;
 	if (lobby.badge[0])
-		ui_overlay_text_glow(UI_FONT_MENU, 8.5f, x, y, UI_ALIGN_RIGHT, COLOR_BADGE, COLOR_HALO, lobby.badge);
+		ui_overlay_text_glow(UI_FONT_MENU, 8.5f, x, y, UI_ALIGN_RIGHT, COLOR_BADGE, 0, lobby.badge);
 	else if (lobby.host_name[0])
 	{
 		char name[48];
 
 		snprintf(text, sizeof(text), "HOST: %s", fitted(lobby.host_name, 120, 8.5f, name, sizeof(name)));
 		upper_text(text);
-		ui_overlay_text_glow(UI_FONT_MENU, 8.5f, x, y, UI_ALIGN_RIGHT, COLOR_TEXT, COLOR_HALO, text);
+		ui_overlay_text_glow(UI_FONT_MENU, 8.5f, x, y, UI_ALIGN_RIGHT, COLOR_TEXT, 0, text);
 	}
 }
 
@@ -2266,22 +2784,22 @@ static void draw_row(struct lobby_row const *row, short order, int column, int v
 	unsigned int right_color;
 	char const *right_text = NULL;
 
-	ui_overlay_rect(x, y, r.width, height, 3, COLOR_ROW_FILL);
+	ui_overlay_rect(x, y, r.width, height, ROW_RADIUS, COLOR_ROW_FILL);
 	if (picked)
 	{
-		ui_overlay_rect(x, y, r.width, height, 3, COLOR_SELECTION_FILL);
-		ui_overlay_outline(x, y, r.width, height, 3, 1.25f, COLOR_SELECTION_EDGE);
+		ui_overlay_rect(x, y, r.width, height, ROW_RADIUS, COLOR_SELECTION_FILL);
+		ui_overlay_outline(x, y, r.width, height, ROW_RADIUS, 1.25f, COLOR_SELECTION_EDGE);
 	}
 	add_target(x, y, x + r.width, y + height, NONE, order, NONE);
 	/* the team's stripe */
 	if (lobby.teams)
-		ui_overlay_rect(x, y, layout->stripe_width, height, 1, row->team ? COLOR_BLUE_TEAM : COLOR_RED_TEAM);
+		ui_overlay_rect(x, y, layout->stripe_width, height, layout->stripe_width * 0.5f, row->team ? COLOR_BLUE_TEAM : COLOR_RED_TEAM);
 	/* the name, with the Delta mark and the crown after it while they fit */
 	text_x = x + layout->name_x;
 	width = layout->name_width - (row->verified ? 12 : 0) - (row->host ? 13 : 0);
 	fitted(row->name, width, NAME_SIZE, text, sizeof(text));
 	text_x += ui_overlay_text_glow(UI_FONT_MENU, NAME_SIZE, text_x, name_y, UI_ALIGN_LEFT, COLOR_TEXT,
-		picked ? 0x6FB2FF80 : 0, text) + 4;
+		0, text) + 4;
 	if (row->verified)
 	{
 		draw_delta_mark(text_x, name_y + 1.5f, 7.5f, COLOR_DELTA);
@@ -2320,7 +2838,7 @@ static void draw_row(struct lobby_row const *row, short order, int column, int v
 	if (right_text)
 	{
 		ui_overlay_text_glow(UI_FONT_MENU, RIGHT_SIZE, x + layout->right_x, y + (height - RIGHT_SIZE) * 0.5f + 0.5f,
-			UI_ALIGN_RIGHT, right_color, picked ? 0x6FB2FF60 : 0, right_text);
+			UI_ALIGN_RIGHT, right_color, 0, right_text);
 	}
 }
 
@@ -2330,7 +2848,7 @@ static void draw_open_slot(int column, int visible_row, boolean join)
 	struct lobby_rect r = lobby_layout_row(&lobby.layout, column, visible_row);
 	float text_y = r.y + (r.height - 7.0f) * 0.5f + 0.5f;
 
-	ui_overlay_outline(r.x, r.y + 1, r.width, r.height - 2, 3, 0.75f, COLOR_OPEN);
+	ui_overlay_outline(r.x, r.y + 1, r.width, r.height - 2, ROW_RADIUS, 0.75f, COLOR_OPEN);
 	/* (in words: the key the keyboard last used would name the wrong
 	button, and it is a gamepad's START) */
 	if (join)
@@ -2360,22 +2878,22 @@ static void draw_list(void)
 
 	/* the head: PLAYERS and the count; the teams' counts in two columns */
 	ui_overlay_text_glow(UI_FONT_MENU, HEAD_SIZE, layout->list_head.x + 2, layout->list_head.y + 2, UI_ALIGN_LEFT,
-		COLOR_TITLE, COLOR_HALO, lobby.state == _lobby_preview ? "IN THE GAME" : "PLAYERS");
+		COLOR_TITLE, 0, lobby.state == _lobby_preview ? "IN THE GAME" : "PLAYERS");
 	if (layout->columns == 2)
 	{
 		snprintf(text, sizeof(text), "RED %d", lobby.red);
 		ui_overlay_text_glow(UI_FONT_MENU, HEAD_SIZE, layout->column[0].x + layout->column[0].width - 2,
-			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_RED_TEAM, COLOR_HALO, text);
+			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_RED_TEAM, 0, text);
 		snprintf(text, sizeof(text), "BLUE %d", lobby.blue);
 		ui_overlay_text_glow(UI_FONT_MENU, HEAD_SIZE, layout->column[1].x + layout->column[1].width - 2,
-			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_BLUE_TEAM, COLOR_HALO, text);
+			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_BLUE_TEAM, 0, text);
 	}
 	else
 	{
 		snprintf(text, sizeof(text), lobby.state == _lobby_preview && lobby.count && lobby.rows[0].has_score ? "SCORE" : "%d OF %d",
 			lobby.count, lobby.maximum_players);
 		ui_overlay_text_glow(UI_FONT_MENU, HEAD_SIZE, layout->list_head.x + layout->list_head.width - 2,
-			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_KICKER, COLOR_HALO, text);
+			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_KICKER, 0, text);
 	}
 	for (index = 0; index < lobby.count; index++)
 	{
@@ -2402,7 +2920,7 @@ static void draw_list(void)
 
 			snprintf(text, sizeof(text), "+ %d MORE", layout->count[column] - layout->first[column] - layout->rows);
 			ui_overlay_text_glow(UI_FONT_MENU, 7.0f, c.x + c.width - 6, c.y + c.height + 1, UI_ALIGN_RIGHT, COLOR_KICKER,
-				COLOR_HALO, text);
+				0, text);
 		}
 		else if (layout->first[column] > 0)
 		{
@@ -2410,7 +2928,7 @@ static void draw_list(void)
 
 			snprintf(text, sizeof(text), "%d ABOVE", layout->first[column]);
 			ui_overlay_text_glow(UI_FONT_MENU, 7.0f, c.x + c.width - 6, c.y + c.height + 1, UI_ALIGN_RIGHT, COLOR_KICKER,
-				COLOR_HALO, text);
+				0, text);
 		}
 		/* (open slots past the ones shown) */
 		else if (open_past(column) > 0)
@@ -2419,7 +2937,7 @@ static void draw_list(void)
 
 			snprintf(text, sizeof(text), "+%d OPEN", open_past(column));
 			ui_overlay_text_glow(UI_FONT_MENU, 7.0f, c.x + c.width - 6, c.y + c.height + 1, UI_ALIGN_RIGHT, COLOR_KICKER,
-				COLOR_HALO, text);
+				0, text);
 		}
 	}
 }
@@ -2434,8 +2952,8 @@ static void draw_card(void)
 	float text_x, text_width, y;
 	char text[80];
 
-	ui_overlay_rect(c.x, c.y, c.width, c.height, 0, COLOR_CARD_SHADE);
-	ui_overlay_outline(c.x - 1, c.y - 1, c.width + 2, c.height + 2, 2, 1.0f, 0x4F9DFFC0);
+	ui_overlay_rect(c.x, c.y, c.width, c.height, ROW_RADIUS, COLOR_CARD_SHADE);
+	ui_overlay_outline(c.x - 1, c.y - 1, c.width + 2, c.height + 2, ROW_RADIUS, 1.0f, 0x4F9DFFC0);
 	if (picture_width > c.width * 0.6f)
 	{
 		picture_width = c.width * 0.6f;
@@ -2452,17 +2970,17 @@ static void draw_card(void)
 		lobby.state == _lobby_preview ? "NOW PLAYING" : lobby.state == _lobby_server ? "NEXT GAME" : "MAP");
 	y += 10;
 	fitted(lobby.map_name, text_width, 12.0f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, 12.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_HALO, text);
+	ui_overlay_text_glow(UI_FONT_MENU, 12.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
 	y += 16;
 	fitted(lobby.type_name, text_width, 9.0f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, 9.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_HALO, text);
+	ui_overlay_text_glow(UI_FONT_MENU, 9.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TITLE, 0, text);
 	/* the countdown, under them */
 	if (lobby.seconds > 0)
 	{
 		y = c.y + c.height - 48;
-		ui_overlay_text_glow(UI_FONT_MENU, 7.5f, text_x, y, UI_ALIGN_LEFT, COLOR_KICKER, COLOR_HALO, "GAME STARTS IN");
+		ui_overlay_text_glow(UI_FONT_MENU, 7.5f, text_x, y, UI_ALIGN_LEFT, COLOR_KICKER, 0, "GAME STARTS IN");
 		snprintf(text, sizeof(text), "%d", lobby.seconds);
-		ui_overlay_text_glow(UI_FONT_MENU, 28.0f, text_x, y + 10, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_TITLE, text);
+		ui_overlay_text_glow(UI_FONT_MENU, 28.0f, text_x, y + 10, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
 	}
 }
 
@@ -2500,12 +3018,11 @@ static void draw_menu(void)
 		float y = r.y + 1, height = r.height - 2, note_width = 0;
 		unsigned int color = !row->on ? COLOR_MENU_OFF : picked ? COLOR_TEXT : COLOR_MENU;
 
-		ui_overlay_rect(r.x, y, r.width, height, 3, COLOR_ROW_FILL);
+		ui_overlay_rect(r.x, y, r.width, height, ROW_RADIUS, COLOR_ROW_FILL);
 		if (picked)
 		{
-			ui_overlay_rect(r.x, y, r.width, height, 3, COLOR_SELECTION_FILL);
-			ui_overlay_outline(r.x, y, r.width, height, 3, 1.25f, COLOR_SELECTION_EDGE);
-			ui_overlay_rect(r.x, y, 3, height, 1, COLOR_TITLE);
+			ui_overlay_rect(r.x, y, r.width, height, ROW_RADIUS, COLOR_SELECTION_FILL);
+			ui_overlay_outline(r.x, y, r.width, height, ROW_RADIUS, 1.25f, COLOR_SELECTION_EDGE);
 		}
 		add_target(r.x, y, r.x + r.width, y + height, NONE, NONE, index);
 		if (row->note[0])
@@ -2516,14 +3033,14 @@ static void draw_menu(void)
 		}
 		fitted(row->label, r.width - 20 - note_width, MENU_SIZE, text, sizeof(text));
 		ui_overlay_text_glow(UI_FONT_MENU, MENU_SIZE, r.x + 10, y + (height - MENU_SIZE) * 0.5f + 0.5f, UI_ALIGN_LEFT,
-			color, picked ? 0x6FB2FF80 : 0, text);
+			color, 0, text);
 	}
 }
 
 static void draw_bar(void)
 {
 	struct lobby_layout const *layout = &lobby.layout;
-	float right = 640 + layout->margin - PROMPTS_RIGHT_EDGE;
+	float right = 640 - PROMPTS_RIGHT_EDGE;
 	float y = LOBBY_LAYOUT_BAR_TOP + (LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - PROMPT_BUTTON) / 2;
 	int buttons[4];
 	char const *words[4];
@@ -2553,10 +3070,10 @@ static void draw_bar(void)
 		width += prompt_width(buttons[index], words[index], PROMPT_BUTTON, PROMPT_TEXT) + (index ? PROMPT_GAP : 0);
 	x = right - width;
 	/* the status line, in the room left of the prompts */
-	fitted(lobby.status, x - (layout->bar.x + PROMPTS_RIGHT_EDGE) - 16, STATUS_SIZE, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, layout->bar.x + PROMPTS_RIGHT_EDGE,
+	fitted(lobby.status, x - PROMPTS_RIGHT_EDGE - 16, STATUS_SIZE, text, sizeof(text));
+	ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, PROMPTS_RIGHT_EDGE,
 		LOBBY_LAYOUT_BAR_TOP + (LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - STATUS_SIZE) / 2 + 0.5f, UI_ALIGN_LEFT,
-		COLOR_DIM, COLOR_HALO, text);
+		COLOR_DIM, 0, text);
 	for (index = 0; index < count; index++)
 	{
 		x = prompt(buttons[index], words[index], x, y, PROMPT_BUTTON, PROMPT_TEXT, on[index], LOBBY_LAYOUT_BAR_TOP,
@@ -2591,7 +3108,7 @@ static void draw_dialog(void)
 		if (!row)
 			break;
 		fitted(row->name, width - 60, 12.0f, name, sizeof(name));
-		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_HALO, name);
+		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, 0, name);
 		draw_emblem(row, x + width - 16 - 16, line_y - 2, 16);
 		line_y += 18;
 		if (row->verified)
@@ -2619,11 +3136,11 @@ static void draw_dialog(void)
 
 			if (picked)
 			{
-				ui_overlay_rect(x + 12, line_y - 3, width - 24, 16, 3, COLOR_SELECTION_FILL);
-				ui_overlay_outline(x + 12, line_y - 3, width - 24, 16, 3, 1.0f, COLOR_SELECTION_EDGE);
+				ui_overlay_rect(x + 12, line_y - 3, width - 24, 16, ROW_RADIUS, COLOR_SELECTION_FILL);
+				ui_overlay_outline(x + 12, line_y - 3, width - 24, 16, ROW_RADIUS, 1.0f, COLOR_SELECTION_EDGE);
 			}
 			ui_overlay_text_glow(UI_FONT_MENU, 10.0f, x + 20, line_y, UI_ALIGN_LEFT, picked ? COLOR_TEXT : COLOR_MENU,
-				picked ? 0x6FB2FF80 : 0, label);
+				0, label);
 			line_y += 17;
 		}
 		if (!count)
@@ -2632,7 +3149,7 @@ static void draw_dialog(void)
 	}
 	case _dialog_details:
 		snprintf(text, sizeof(text), "%s", lobby.map_name);
-		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_HALO,
+		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, 0,
 			fitted(text, width - 32, 12.0f, name, sizeof(name)));
 		line_y += 16;
 		ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TITLE, lobby.type_name);
@@ -2652,7 +3169,7 @@ static void draw_dialog(void)
 		words[1] = "=OK";
 		break;
 	case _dialog_leave:
-		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_HALO, "END THE GAME?");
+		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, 0, "END THE GAME?");
 		line_y += 18;
 		snprintf(text, sizeof(text), "%d players are in your lobby.", lobby.count);
 		ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_DIM, text);

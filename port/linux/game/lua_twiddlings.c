@@ -19,10 +19,12 @@ used as it is. Each is resolved by the twiddlings table to one of:
     BSPs' vertices (ce_bsp.c);
   - a named Halo PC global the game has as a variable of its own (the
     difficulty, the players' look rates, the first-person camera, the
-    checkpoint count) or keeps for scripts (the players' digital forward
-    throttle, which haloce.exe's set_digital_forward_throttle sets: an
-    execute_script may call it, as lua_scripting.h has it): read and
-    written through it;
+    checkpoint count, the players' digital forward throttle, which
+    haloce.exe's set_digital_forward_throttle sets: input_abstraction.c):
+    read and written through it; or that it makes from its own (the game
+    variant's name and game type, Race's globals): read alone. The retail
+    Halo PC's addresses of those two, which scripts try before Custom
+    Edition's, read 0;
   - the objects and players a script is given (get_object, get_player) and
     Halo PC's object table: lua_twiddlings_objects.c;
   - while an OpenSauce map is loaded, what OpenSauce puts in haloce.exe's
@@ -44,8 +46,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/cache_files.h"
 #include "camera/director.h"
 #include "game/game.h"
+#include "game/game_engine.h"
+#include "game/game_engine_race.h"
 #include "game/players.h"
 #include "hs/hs.h"
+#include "input/input_abstraction.h"
 #include "saved games/game_state.h"
 
 #include "lua_internal.h"
@@ -56,6 +61,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
 
 /* (port/linux/src/port_config.c) */
+
+/* (game.c) */
+extern struct game_variant game_variant_global;
 
 /* (hs_compile.c) */
 boolean hs_macro_function_parse(short function_index, long expression_index);
@@ -75,6 +83,10 @@ map): the header at the tag cache's base, its instances 0x20 bytes each */
 loader keeps the instances elsewhere (the header says where), so a script's
 address in Halo PC's index is moved onto them */
 #define PC_TAG_INSTANCES_OFFSET 0x28
+/* where a map's tag paths may be (Chimera's map_is_protected: the stock
+tag cache's size, past which tag paths are not looked for) */
+#define TWIDDLINGS_TAG_PATH_REGION 0x01700000u
+#define TWIDDLINGS_TAG_PATH_LENGTH 256u
 /* a Custom Edition map's models are gbxmodels; this game's loader makes
 them models (ce_models.c), group and all, so the tag index answers Halo PC's
 group for them and get_tag finds them by it */
@@ -116,18 +128,20 @@ static boolean twiddlings_save_hash(enum twiddlings_access access, short index, 
 	unsigned int size);
 static boolean twiddlings_digital_forward_throttle(enum twiddlings_access access, short index, unsigned int offset,
 	void *value, unsigned int size);
+static boolean twiddlings_game_variant(enum twiddlings_access access, short index, unsigned int offset, void *value,
+	unsigned int size);
+static boolean twiddlings_race(enum twiddlings_access access, short index, unsigned int offset, void *value,
+	unsigned int size);
+static boolean twiddlings_retail_game_variant(enum twiddlings_access access, short index, unsigned int offset,
+	void *value, unsigned int size);
+static boolean twiddlings_retail_race(enum twiddlings_access access, short index, unsigned int offset, void *value,
+	unsigned int size);
 static void twiddlings_set_digital_forward_throttle_evaluate(short function_index, long thread_index,
 	boolean initialize);
 static void twiddlings_get_digital_forward_throttle_evaluate(short function_index, long thread_index,
 	boolean initialize);
 
 /* ---------- globals */
-
-/* each local player's digital forward throttle, a preference of Halo PC's
-input (the keyboard's walk forward), which the Xbox's input never had: kept
-for scripts that set it (set_digital_forward_throttle) and read it back
-from Halo PC's memory, and moving no one */
-static real twiddlings_digital_forward_throttles[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 
 /* haloce.exe's script functions a script's execute_script may call (their
 arguments and results as haloce.exe 1.0.10 defines them): only from
@@ -154,6 +168,19 @@ static struct hs_function_definition *const twiddlings_hs_functions[] =
 	&twiddlings_get_digital_forward_throttle_definition,
 };
 
+/* Halo PC's game variant: its name (24 characters) and game type */
+#define PC_GAME_VARIANT_SIZE 0xD8
+#define PC_GAME_VARIANT_NAME_LENGTH 24
+#define PC_GAME_VARIANT_GAME_TYPE_OFFSET 0x30
+/* Halo PC's race globals: a long, then three 16-player arrays of longs, the
+rally flag between the second and third */
+#define PC_RACE_GLOBALS_SIZE 0xCC
+#define PC_RACE_PLAYERS 16
+#define PC_RACE_FIRST_FLAG_OFFSET 0x04
+#define PC_RACE_LAP_FLAGS_OFFSET 0x44
+#define PC_RACE_RALLY_FLAG_OFFSET 0x84
+#define PC_RACE_TEAM_LAPS_OFFSET 0x88
+
 /* the twiddlings table's named globals: Halo CE 1.0.10's haloce.exe
 addresses scripts name, and what they are here. See the design notes for
 how each was identified */
@@ -177,6 +204,22 @@ static struct twiddlings_global const twiddlings_globals[] =
 	preferences, as get_ and set_digital_forward_throttle have them) */
 	{ 0x006ABB38, 0x85C, MAXIMUM_NUMBER_OF_LOCAL_PLAYERS, sizeof(real), "digital forward throttle",
 		twiddlings_digital_forward_throttle },
+	/* the game's variant (haloce.exe copies the network game's 0xD8 bytes
+	there at 0x45CC7D): its name, 24 characters, and at 0x30 its game type,
+	1 CTF to 5 Race, as this game numbers them. Read alone */
+	{ 0x0068CC48, 0, 1, PC_GAME_VARIANT_SIZE, "game variant", twiddlings_game_variant },
+	/* Race's globals (haloce.exe's race engine, 0x4704E2 on): the flags of a
+	whole lap, each player's first flag and flags touched this lap, the rally
+	flag and each team's laps. Read alone */
+	{ 0x0064C1C0, 0, 1, PC_RACE_GLOBALS_SIZE, "race globals", twiddlings_race },
+	/* the same two in the retail Halo PC's haloce.exe (not Custom
+	Edition's), which scripts try first: nothing of Custom Edition's is
+	there, so they read 0 (logged once) and the scripts go on to the ones
+	above */
+	{ 0x006F1C88, 0, 1, PC_GAME_VARIANT_SIZE, "retail Halo PC's game variant",
+		twiddlings_retail_game_variant },
+	{ 0x0087A520, 0, 1, PC_RACE_GLOBALS_SIZE, "retail Halo PC's race globals",
+		twiddlings_retail_race },
 };
 
 /* Halo PC's first-person camera update function (haloce.exe 1.0.10) */
@@ -436,7 +479,143 @@ static boolean twiddlings_digital_forward_throttle(
 	void *value,
 	unsigned int size)
 {
-	return twiddlings_real(&twiddlings_digital_forward_throttles[index], access, offset, value, size);
+	/* (the movement keys' throttle, as set_digital_forward_throttle sets it:
+	input_abstraction.c) */
+	real throttle = input_abstraction_script_movement_get(index, _input_script_digital_forward_throttle);
+	boolean result = twiddlings_real(&throttle, access, offset, value, size);
+
+	if (result && access == _twiddlings_write)
+		input_abstraction_script_movement_set(index, _input_script_digital_forward_throttle, throttle);
+	return result;
+}
+
+/* a Halo PC structure's bytes made here (PC's layout, filled from this
+game's), read from at offset */
+static boolean twiddlings_read_made(
+	void const *made,
+	unsigned int made_size,
+	unsigned int offset,
+	void *value,
+	unsigned int size)
+{
+	if (offset + size > made_size)
+		return FALSE;
+	memcpy(value, (byte const *)made + offset, size);
+	return TRUE;
+}
+
+static boolean twiddlings_game_variant(
+	enum twiddlings_access access,
+	short index,
+	unsigned int offset,
+	void *value,
+	unsigned int size)
+{
+	byte made[PC_GAME_VARIANT_SIZE];
+	struct game_variant const *variant = &game_variant_global;
+	int game_type = (int)variant->game_engine_index;
+	short character;
+
+	(void)index;
+	if (access == _twiddlings_write || !game_time_initialized())
+		return FALSE;
+	memset(made, 0, sizeof(made));
+	for (character = 0; character < PC_GAME_VARIANT_NAME_LENGTH &&
+		character < (short)NUMBEROF(variant->human_readable_game_description); character++)
+	{
+		unsigned short code = (unsigned short)variant->human_readable_game_description[character];
+
+		memcpy(made + character * sizeof(code), &code, sizeof(code));
+	}
+	memcpy(made + PC_GAME_VARIANT_GAME_TYPE_OFFSET, &game_type, sizeof(game_type));
+	/* (the name and the game type alone: the rest of Halo PC's variant, its
+	options, is not given) */
+	if (offset + size > PC_GAME_VARIANT_GAME_TYPE_OFFSET + sizeof(game_type))
+		return FALSE;
+	return twiddlings_read_made(made, sizeof(made), offset, value, size);
+}
+
+static boolean twiddlings_race(
+	enum twiddlings_access access,
+	short index,
+	unsigned int offset,
+	void *value,
+	unsigned int size)
+{
+	byte made[PC_RACE_GLOBALS_SIZE];
+	long const *first_flags, *lap_flags, *team_laps;
+	unsigned long lap_completed;
+	long rally;
+	unsigned int field;
+	short player;
+
+	(void)index;
+	if (access == _twiddlings_write || !game_time_initialized() || !game_engine_running() ||
+		game_variant_global.game_engine_index != game_engine_race)
+	{
+		return FALSE;
+	}
+	game_engine_race_get_state(&first_flags, &lap_flags, &team_laps, &lap_completed, &rally);
+	memset(made, 0, sizeof(made));
+	field = (unsigned int)lap_completed;
+	memcpy(made, &field, sizeof(field));
+	for (player = 0; player < PC_RACE_PLAYERS; player++)
+	{
+		field = (unsigned int)first_flags[player];
+		memcpy(made + PC_RACE_FIRST_FLAG_OFFSET + player * sizeof(field), &field, sizeof(field));
+		field = (unsigned int)lap_flags[player];
+		memcpy(made + PC_RACE_LAP_FLAGS_OFFSET + player * sizeof(field), &field, sizeof(field));
+		field = (unsigned int)team_laps[player];
+		memcpy(made + PC_RACE_TEAM_LAPS_OFFSET + player * sizeof(field), &field, sizeof(field));
+	}
+	field = (unsigned int)rally;
+	memcpy(made + PC_RACE_RALLY_FLAG_OFFSET, &field, sizeof(field));
+	/* (the fields after the teams' laps are not given) */
+	if (offset + size > PC_RACE_TEAM_LAPS_OFFSET + PC_RACE_PLAYERS * sizeof(field))
+		return FALSE;
+	return twiddlings_read_made(made, sizeof(made), offset, value, size);
+}
+
+/* an address of the retail Halo PC's haloce.exe, not Custom Edition's:
+reads give 0 (said once), writes are refused */
+static boolean twiddlings_not_custom_edition(
+	char const *name,
+	enum twiddlings_access access,
+	void *value,
+	unsigned int size)
+{
+	char key[96];
+
+	if (access == _twiddlings_write)
+		return FALSE;
+	snprintf(key, sizeof(key), "twiddlings %s", name);
+	lua_log_once(key, "twiddlings: a read in %s, not Custom Edition's: 0", name);
+	memset(value, 0, size);
+	return TRUE;
+}
+
+static boolean twiddlings_retail_game_variant(
+	enum twiddlings_access access,
+	short index,
+	unsigned int offset,
+	void *value,
+	unsigned int size)
+{
+	(void)index;
+	(void)offset;
+	return twiddlings_not_custom_edition("the retail Halo PC's game variant (0x6F1C88)", access, value, size);
+}
+
+static boolean twiddlings_retail_race(
+	enum twiddlings_access access,
+	short index,
+	unsigned int offset,
+	void *value,
+	unsigned int size)
+{
+	(void)index;
+	(void)offset;
+	return twiddlings_not_custom_edition("the retail Halo PC's race globals (0x87A520)", access, value, size);
 }
 
 /* a local player's index as a script gives it: FALSE (logged) when none */
@@ -469,9 +648,10 @@ static void twiddlings_set_digital_forward_throttle_evaluate(
 		return;
 	if (twiddlings_local_player_index("set_digital_forward_throttle", (long)(short)arguments[0], &index))
 	{
-		memcpy(&twiddlings_digital_forward_throttles[index], &arguments[1], sizeof(real));
-		lua_log_once("twiddlings set_digital_forward_throttle", "execute_script: set_digital_forward_throttle is "
-			"kept for scripts to read back; it moves no one here");
+		real throttle;
+
+		memcpy(&throttle, &arguments[1], sizeof(real));
+		input_abstraction_script_movement_set(index, _input_script_digital_forward_throttle, throttle);
 	}
 	hs_return(thread_index, 0);
 }
@@ -490,7 +670,7 @@ static void twiddlings_get_digital_forward_throttle_evaluate(
 	result.bits = 0;
 	result.value = 0.f;
 	if (twiddlings_local_player_index("get_digital_forward_throttle", (long)(short)arguments[0], &index))
-		result.value = twiddlings_digital_forward_throttles[index];
+		result.value = input_abstraction_script_movement_get(index, _input_script_digital_forward_throttle);
 	hs_return(thread_index, result.bits);
 }
 
@@ -571,6 +751,16 @@ boolean twiddlings_write(
 	pointer = twiddlings_tag_cache_pointer(address, size);
 	if (pointer)
 	{
+		unsigned int base, end;
+
+		/* (a map's own script, sandboxed, leaves the tag header alone: the
+		tag index's place, count and scenario, which the game reads) */
+		if (lua_running_script && lua_running_script->sandbox && twiddlings_tag_cache(&base, &end) &&
+			address < base + PC_TAG_INSTANCES_OFFSET && address + size > base)
+		{
+			twiddlings_refused(_twiddlings_write, address);
+			return FALSE;
+		}
 		memcpy(pointer, value, size);
 		return TRUE;
 	}
@@ -667,6 +857,75 @@ unsigned int twiddlings_tag_instance_address(
 	}
 	/* (the instance where Halo PC has it: twiddlings_tag_index_read) */
 	return base + PC_TAG_INSTANCES_OFFSET + absolute_index * TAG_INSTANCE_SIZE;
+}
+
+boolean twiddlings_tag_index_count(
+	unsigned int *count,
+	long *scenario_tag_index)
+{
+	unsigned int base, end, instances;
+
+	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, count))
+		return FALSE;
+#ifdef HALO_CUSTOM_EDITION
+	/* (the map's own, not the menus' the game added: cache_files.h) */
+	if (*count > (unsigned int)cache_file_ce_own_tag_count())
+		*count = (unsigned int)cache_file_ce_own_tag_count();
+#endif
+	*scenario_tag_index = (long)*(int const *)twiddlings_pointer(base + 0x4);
+	return TRUE;
+}
+
+boolean twiddlings_tag_data_read(
+	unsigned int address,
+	void *value,
+	unsigned int size)
+{
+	void *pointer = twiddlings_tag_cache_pointer(address, size);
+
+	if (!pointer)
+	{
+		memset(value, 0, size);
+		return FALSE;
+	}
+	memcpy(value, pointer, size);
+	return TRUE;
+}
+
+boolean twiddlings_tag_entry(
+	unsigned int index,
+	unsigned long *group,
+	unsigned int *data,
+	char const **path)
+{
+	unsigned int base, end, instances, count, instance, name, at, last;
+
+	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count) || index >= count)
+		return FALSE;
+	instance = instances + index * TAG_INSTANCE_SIZE;
+	*group = *(unsigned int const *)twiddlings_pointer(instance + TAG_INSTANCE_GROUP_OFFSET);
+	if (*group == (unsigned long)CONVERTED_MODEL_GROUP)
+		*group = PC_GBXMODEL_GROUP;
+	*data = *(unsigned int const *)twiddlings_pointer(instance + 0x14);
+	name = *(unsigned int const *)twiddlings_pointer(instance + TAG_INSTANCE_NAME_OFFSET);
+	*path = NULL;
+	/* (paths in the first 0x1700000 bytes alone, as Chimera looks: no
+	longer a walk than that) */
+	last = end - base > TWIDDLINGS_TAG_PATH_REGION ? base + TWIDDLINGS_TAG_PATH_REGION : end;
+	if (name < base || name >= last)
+		return TRUE;
+	/* (and no path longer than 256 bytes) */
+	if (last - name > TWIDDLINGS_TAG_PATH_LENGTH)
+		last = name + TWIDDLINGS_TAG_PATH_LENGTH;
+	for (at = name; at < last; at++)
+	{
+		if (!*(char const *)twiddlings_pointer(at))
+		{
+			*path = (char const *)twiddlings_pointer(name);
+			break;
+		}
+	}
+	return TRUE;
 }
 
 unsigned int twiddlings_tag_instance_address_by_name(

@@ -194,7 +194,7 @@ struct privacy_row
 static struct privacy_row const privacy_rows[] =
 {
 	{ "SHARE MY PROFILE", _privacy_game, "network.share_profile", { "false", "true" }, { "OFF", "ON" },
-		"Show your Delta name to Chupathingy players." },
+		"Show your verified Delta name to Chupathingy players." },
 	{ "RECORD GAMES I JOIN", _privacy_game, "network.report_joined_games", { "true", "false" }, { "ON", "OFF" },
 		"Report the games you join." },
 	{ "RECORD GAMES I HOST", _privacy_game, "network.report_hosted_games", { "true", "false" }, { "ON", "OFF" },
@@ -1145,12 +1145,6 @@ void profile_screen_refresh(
 	refresh(TRUE);
 }
 
-boolean profile_screen_dialog_active(
-	void)
-{
-	return profile_screen.dialog != _dialog_none;
-}
-
 /* a dialog up over the menus' own screen (the Chupathingy menus'), which
 are drawn under it */
 boolean profile_screen_dialog_only(
@@ -1829,7 +1823,7 @@ enum
 	QR_X = 382, QR_Y = 150, QR_WIDTH = 138,
 };
 
-#define PROMPT_BUTTON 18.0f
+#define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define SMALL_BUTTON 14.0f
 #define SMALL_TEXT 9.5f
@@ -3053,6 +3047,73 @@ void profile_screen_pointer(
 		}
 		return;
 	}
+}
+
+/* ---------- Privacy's rows for the Chupathingy menus' page on the overlay
+(menu_screens.c): the same rows, values and help as this screen's */
+
+short profile_screen_privacy_count(
+	void)
+{
+	return (short)NUMBEROF(privacy_rows);
+}
+
+char const *profile_screen_privacy_label(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_rows[row].label : "";
+}
+
+char const *profile_screen_privacy_help(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_rows[row].help : NULL;
+}
+
+boolean profile_screen_privacy_site(
+	short row,
+	char const *field)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) && privacy_rows[row].kind == _privacy_site &&
+		(!field || !strcmp(privacy_rows[row].name, field));
+}
+
+short profile_screen_privacy_value_count(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_value_count(&privacy_rows[row]) : 0;
+}
+
+char const *profile_screen_privacy_value_name(
+	short row,
+	short value)
+{
+	if (row < 0 || row >= (short)NUMBEROF(privacy_rows) || value < 0 || value >= privacy_value_count(&privacy_rows[row]))
+		return "-";
+	return privacy_rows[row].shown[value];
+}
+
+short profile_screen_privacy_value_now(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_value(&privacy_rows[row]) : NONE;
+}
+
+boolean profile_screen_privacy_choose(
+	short row,
+	short value)
+{
+	struct privacy_row const *privacy;
+
+	if (row < 0 || row >= (short)NUMBEROF(privacy_rows) || value < 0 ||
+		value >= privacy_value_count(&privacy_rows[row]) || value == privacy_value(&privacy_rows[row]))
+	{
+		return FALSE;
+	}
+	privacy = &privacy_rows[row];
+	if (privacy->kind == _privacy_site)
+		return profile_screen_site_setting_write(privacy->name, privacy->values[value]);
+	return config_write(privacy->name, privacy->values[value]) != 0;
 }
 
 #endif

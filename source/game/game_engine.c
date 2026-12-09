@@ -541,6 +541,12 @@ symbols in this file:
 #include "errors.h"
 #include "aim_assist.h"
 #include "game_engine.h"
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define GAME_ENGINE_CE_SESSION() ce_session_active()
+#else
+#define GAME_ENGINE_CE_SESSION() FALSE
+#endif
 #include "game_engine_list.h"
 #include "game_engine_place.h"
 
@@ -632,6 +638,9 @@ boolean cache_file_tags_are_ce(void);
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
+#endif
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
 
 /* network_game_globals.c's */
@@ -2865,14 +2874,32 @@ void game_engine_post_rasterize_post_game(
 				interface_get_tag_index(_interface_hud_globals));
 		rectangle2d bounds;
 
+		struct bitmap_data *bitmap = bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0);
+#ifdef HALO_PORT_WIDE_INTERFACE
+		/* port: on a wide screen an Xbox map's picture is carried on to the
+		screen's edges, as the other screens' bands are, rather than ending
+		at the 640 columns with black beside it (#2278): a column near each
+		of its edges, the band's and its lines' alone, stretched over that
+		side, as the name entry's picture is (virtual_keyboard.c). The
+		picture ends a column short of 640: its last column drawn to the
+		edge blends with the bitmap's empty columns past it, a dark line. A
+		Halo PC map's picture is stretched to the edges instead, as Chimera
+		draws it (draw_bitmap_in_rect) */
+		boolean wide = bitmap && halo_screen_width() > 640 && bitmap->width > 16 && !CACHE_FILE_TAGS_ARE_CE();
+#endif
+
 		bounds.x0 = 0;
 		bounds.y0 = 0;
 		bounds.x1 = 640;
 		bounds.y1 = 480;
-		if (bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0))
+#ifdef HALO_PORT_WIDE_INTERFACE
+		if (wide)
+			bounds.x1 = 639;
+#endif
+		if (bitmap)
 		{
 			draw_bitmap_in_rect(
-				bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0),
+				bitmap,
 				&bounds,
 				&bounds,
 				NULL,
@@ -2880,6 +2907,31 @@ void game_engine_post_rasterize_post_game(
 				NULL,
 				TRUE);
 		}
+#ifdef HALO_PORT_WIDE_INTERFACE
+		if (wide)
+		{
+			short extra = (short)((halo_screen_width() - 640) / 2);
+			short side;
+
+			for (side = 0; side < 2; side++)
+			{
+				rectangle2d side_bounds = bounds;
+				rectangle2d texels;
+
+				side_bounds.x0 = side ? bounds.x1 : (short)-extra;
+				side_bounds.x1 = side ? (short)(640 + extra) : 0;
+				texels.x0 = 0;
+				texels.y0 = 0;
+				texels.x1 = 1;
+				texels.y1 = bounds.y1 - bounds.y0;
+				/* (the picture is the bitmap's first 640 columns, of a power
+				of two wider) */
+				draw_bitmap_texel_x = side ? (short)(MIN(bitmap->width, 640) - 9) : 8;
+				draw_bitmap_in_rect(bitmap, &side_bounds, &texels, NULL, NONE, NULL, TRUE);
+				draw_bitmap_texel_x = 0;
+			}
+		}
+#endif
 	}
 
 	if (global_variant.universal_variant.teams)
@@ -3607,6 +3659,31 @@ static boolean goal_matches_player(
 
 	return result;
 }
+
+#if HALO_MPBOTS
+/* port: the nav points a player is shown (goal_matches_player), up to
+maximum of them: where the multiplayer bots go (port/linux/game/mpbots.c): the
+flag to take or the base to bring it to, the hill, the ball, the race's
+next point. How many. */
+long game_engine_port_player_goals(
+	long player_index,
+	real_point3d *positions,
+	long maximum)
+{
+	struct player_datum *player = player_try_and_get(player_index);
+	long goal_index;
+	long count = 0;
+
+	if (!player)
+		return 0;
+	for (goal_index = 0; goal_index < (long)NUMBEROF(global_goal) && count < maximum; goal_index++)
+	{
+		if (goal_matches_player(player, player_index, goal_index))
+			positions[count++] = global_goal[goal_index].position;
+	}
+	return count;
+}
+#endif
 
 static boolean nearby_vehicle(
 	long player_index,
@@ -4526,6 +4603,14 @@ static void game_engine_build_lighting(
 void game_engine_dispose_from_old_map(
 	void)
 {
+#if defined(HALO_PORT_VOICE_AUDIO) && defined(HALO_CUSTOM_EDITION)
+	/* port: the hit tone goes with its map (port/linux/game/hit_sound.c) */
+	{
+		extern void hit_sound_map_unloaded(void);
+
+		hit_sound_map_unloaded();
+	}
+#endif
 	if (game_engine && game_engine->dispose_from_old_map)
 		game_engine->dispose_from_old_map();
 
@@ -6043,6 +6128,12 @@ long get_flag_definition_index(
 
 	global_scenario_get();
 	game_globals = scenario_get_game_globals();
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* port: none on a campaign mission's globals (a Forge game on one,
+	port/linux/game/forge_ai.inc) */
+	if (game_globals->multiplayer_information.count <= 0)
+		return NONE;
+#endif
 	multiplayer_information = TAG_BLOCK_GET_ELEMENT(
 		&game_globals->multiplayer_information,
 		0,
@@ -6059,6 +6150,11 @@ long get_ball_definition_index(
 
 	global_scenario_get();
 	game_globals = scenario_get_game_globals();
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* port: none on a campaign mission's globals (above) */
+	if (game_globals->multiplayer_information.count <= 0)
+		return NONE;
+#endif
 	multiplayer_information = TAG_BLOCK_GET_ELEMENT(
 		&game_globals->multiplayer_information,
 		0,
@@ -6246,6 +6342,17 @@ static void game_engine_report_game(
 	/* (a game everyone left, the dedicated server's to end: no report) */
 	if (count == 0)
 		return;
+#if HALO_MPBOTS
+	/* port: nor a game the multiplayer bots played in (port/linux/game/
+	mpbots.c): the game list keeps the scores of people */
+	if (mpbots_game_has_bots())
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("Game list: no report of the game (bots played in it)");
+		return;
+	}
+#endif
 	game_stats_game_extra(TRUE, extra, sizeof(extra));
 	browser_report_game(
 		teams,
@@ -8224,7 +8331,9 @@ void game_engine_player_added(
 
 		if (global_variant.universal_variant.teams)
 		{
-			if (global_network_game_client_get())
+			/* port: a client's team is its host's, a Custom Edition
+			server's too (ce_session.c) */
+			if (global_network_game_client_get() || GAME_ENGINE_CE_SESSION())
 			{
 				player->team_index =
 					PIN((signed char)player->network_player_data.team_index % 2, 0, 1);
