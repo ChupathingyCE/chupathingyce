@@ -3285,7 +3285,8 @@ static void client_send_match_ticket(struct delta_peer *peer, delta_u32 now)
 	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_match_ticket(data, peer->session,
 		peer->match_ticket));
 	peer->match_ticket_time = now;
-	peer->match_ticket_sent = 1;
+	if (peer->match_ticket_sent < DELTA_PEER_MATCH_TICKET_QUICK)
+		peer->match_ticket_sent++;
 }
 
 void delta_peer_client_set_match_ticket(struct delta_peer *peer, const unsigned char *ticket)
@@ -3449,10 +3450,11 @@ void delta_peer_client_frame(struct delta_peer *peer, delta_u32 now, int joined,
 				client_send_party_tag(peer, now);
 			}
 		}
-		/* (the match ticket: at once, and again now and then while it has
-		one) */
+		/* (the match ticket: at once, again soon a few times, then now and
+		then while it has one) */
 		if (peer->has_match_ticket && (!peer->match_ticket_sent ||
-			elapsed(now, peer->match_ticket_time, DELTA_PEER_MATCH_TICKET_INTERVAL)))
+			elapsed(now, peer->match_ticket_time, peer->match_ticket_sent < DELTA_PEER_MATCH_TICKET_QUICK ?
+				DELTA_PEER_MATCH_TICKET_SOON : DELTA_PEER_MATCH_TICKET_INTERVAL)))
 		{
 			client_send_match_ticket(peer, now);
 		}
@@ -3756,6 +3758,7 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		relay_start(peer, &peer->host_relay, now, welcome.legacy_table_serial);
 		client_send_profile(peer);
 		client_send_party_tag(peer, now);
+		peer->match_ticket_sent = 0;
 		client_send_match_ticket(peer, now);
 		break;
 	}

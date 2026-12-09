@@ -201,10 +201,10 @@ older server never shows `status.match`, so it never gets one.
 - **Tickets.** The site signs a ticket (CMTK) for each matched machine with
   its ticket key and hands it to that machine with the invite. The server
   lets in only machines with a good one ([peer.md](peer.md#match-tickets)),
-  within 10 seconds of joining (3 while the game is played or while it is
+  within 10 seconds of joining (3 while the game is played, 5 while it is
   full with reserved places open; 2 for a machine dropped before in the
-  match for showing none; none when the game is full and ticketless
-  machines would push out a reserved player), and
+  match for no ticket or no proof; none when the game is full and
+  ticketless machines would push out a reserved player), and
   puts their players on the ticket's team. A good ticket always lets its
   machine in, whatever happened before. While
   the match is on, the site makes a player's ticket again on their polls,
@@ -217,8 +217,9 @@ older server never shows `status.match`, so it never gets one.
   (or null), "players": [{"account", "slot", "team", "score", "kills",
   "deaths", "quit"}, or for one who never came {"account", "slot", "team",
   "arrived": false, "no_show"?: true}]}`. `no_show` only when the server
-  waited the whole 45 seconds for that player, and never when its game was
-  full with reserved places open (the player may have found no room).
+  waited the whole 45 seconds for that player, and never for one whose
+  place stayed open while the game was full (not crowded) for 15 seconds
+  in all: that player may have found no room.
   Each player's numbers are
   kept with the slot their machine was let in to. It stays in the status
   until `match_done`.

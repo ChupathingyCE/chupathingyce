@@ -281,7 +281,7 @@ a later version may append):
 | 40 | LOBBY_READY | client to host, if both agreed to `lobby_ready` | sequence (4, above the session's last), player (1, the game's player list index, under 128), ready (1: 0 or 1), reserved (2). A sequence not above the last, a ready past 1 or a player past 127 is dropped; at most 2 a second from one machine, 8 at once |
 | 41 | LOBBY_STATE | host to client, if both agreed to `lobby_ready` | version (1; 1 now, 0 refused, a later one read as far as this build knows it), flags (1: 0x01 the host started the countdown, 0x02 the host waits for READY; others ignored), reserved (2), generation (4, the host's count, raised each time the state changes; 0 refused), then 16 bytes of bits, bit n set while the player at player list index n is ready. Sent at once when it changes and every 3 seconds; a client keeps the newest generation |
 | 42 | GRENADE_COUNTS | host to client, if both agreed to `grenade_counts` | count (1, at most 148), reserved (3), then 8-byte entries: the host's object (4, its datum index, which a client's copy shares), the unit's third grenade type's count (1), its fourth's (1), reserved (2); a count past 127 is refused, reserved bytes are written 0 and ignored |
-| 43 | MATCH_TICKET | client to host, if both agreed to `match_ticket` | the ticket (128: CMTK, see "Match tickets"), as the network gave it; a longer payload is read as far as this build knows. Sent at once when both agreed, and every 3 seconds while the client has one. A host takes a machine's changed ticket at most once a second |
+| 43 | MATCH_TICKET | client to host, if both agreed to `match_ticket` | the ticket (128: CMTK, see "Match tickets"), as the network gave it; a longer payload is read as far as this build knows. Sent at once when both agreed (and after each WELCOME or a new ticket), again every half second three times, then every 3 seconds while the client has one. A host takes a machine's changed ticket at most once a second |
 
 A roster covers every machine of the game, in as many datagrams as it takes
 (32 machines each). A client forgets a machine the roster has not named for
@@ -1368,7 +1368,10 @@ The ticket (CMTK, format 1, 128 bytes, little-endian):
 | 64 | 64 | Ed25519 signature by the ticket key of `delta match ticket v1\n` and bytes 0 to 63 |
 
 - **The client** sends MATCH_TICKET (43) once both agreed to `match_ticket`,
-  at once, and every 3 seconds while it has a ticket. It holds one only for
+  at once (after each WELCOME, and when its ticket changes), again every
+  half second three times, then every 3 seconds while it has a ticket, so
+  a lost one is sent again well inside the host's shortest wait for it. It
+  holds one only for
   the game it was matched into.
 - **The host** offers `match_ticket` only in matchmaking mode. It learns
   the ticket key and the reservation (match ID, players, teams) from its
@@ -1380,16 +1383,18 @@ The ticket (CMTK, format 1, 128 bytes, little-endian):
   says which) also needs the machine's first player verified (`identity`,
   a bound proof) as that account; a guest's slot takes the ticket alone. A
   machine with no ticket within 10 seconds of joining (3 while the game is
-  played; 3 while the game is full and reserved places are still open)
-  is dropped; one dropped before in the match for showing no ticket gets
-  2 seconds. A profile's slot waits 30 seconds for the proof (Delta Peer
-  sends a proof again every 10), 12 for a machine dropped before for not
-  being verified as that account, and none once another machine took the
-  slot. Only a missing ticket or a missing proof is remembered: a failed
-  check or a taken slot is not, and a good ticket is always looked at
-  first. So the same account may come back into its slot while the match
-  lasts, with the fresh ticket the network gives it. While the game was
-  full with reserved places open, no one who didn't come is a no-show.
+  played; 5 while the game is full and reserved places are still open) is
+  dropped. A profile's slot waits 30 seconds for the proof (Delta Peer
+  sends a proof again every 10), and none once another machine took the
+  slot. A machine dropped before in this match for no ticket or no proof
+  (showing none, not verified as its ticket's account, or verified as
+  another; one list for all) gets 2 seconds for a ticket and 12 for a
+  proof when it comes back. A failed check or a taken slot is not held
+  against it, and a good ticket is always looked at first. So the same
+  account may come back into its slot while the match lasts, with the
+  fresh ticket the network gives it. A reserved player whose place stayed
+  open while the game was full (and not crowded) for 15 seconds in all is
+  never a no-show; the others who didn't come still are.
 - **Teams.** The host puts the machine's players on the ticket's team.
 - **What it isn't.** A ticket is a bearer token for one place in one
   match, good for minutes. It proves nothing about a name: verified names

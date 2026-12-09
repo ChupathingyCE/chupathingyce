@@ -111,6 +111,11 @@ enum
 	while it has one; a host takes a machine's new ticket at most this often
 	(the host checks each new one's signature) */
 	DELTA_PEER_MATCH_TICKET_INTERVAL = 3000,
+	/* (the first DELTA_PEER_MATCH_TICKET_QUICK sends after WELCOME or a new
+	ticket go this often: a lost one is sent again well inside the host's
+	shortest wait for it) */
+	DELTA_PEER_MATCH_TICKET_SOON = 500,
+	DELTA_PEER_MATCH_TICKET_QUICK = 3,
 	DELTA_PEER_MATCH_TICKET_HOLD = 1000,
 
 	/* moderation (milliseconds where a time): the host takes MOD_ACTION
@@ -936,6 +941,7 @@ struct delta_peer
 	int has_match_ticket;
 	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
 	delta_u32 match_ticket_time;
+	/* (sends since WELCOME or the ticket changed) */
 	int match_ticket_sent;
 	int match_host;
 

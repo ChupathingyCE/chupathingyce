@@ -2477,14 +2477,16 @@ static void test_match_admission(void)
 	CHECK(control_link_match_ticket_wait(0, 1, 0) == CONTROL_LINK_MATCH_FULL_WAIT);
 	CHECK(control_link_match_ticket_wait(0, 1, 1) == CONTROL_LINK_MATCH_REFUSED_WAIT);
 	CHECK(control_link_match_ticket_wait(0, 0, 1) == CONTROL_LINK_MATCH_REFUSED_WAIT);
-	CHECK(CONTROL_LINK_MATCH_FULL_WAIT < CONTROL_LINK_MATCH_TICKET_WAIT && CONTROL_LINK_MATCH_FULL_WAIT >= 2000);
+	/* (the full wait outlasts a lost first ticket: the client sends it again
+	at half a second, three times, after WELCOME) */
+	CHECK(CONTROL_LINK_MATCH_FULL_WAIT < CONTROL_LINK_MATCH_TICKET_WAIT && CONTROL_LINK_MATCH_FULL_WAIT >= 5000);
 	/* (a profile's ticket: the proof gap is 10 s, so one lost proof is
 	never the end; a machine dropped before for no proof gets one gap) */
 	CHECK(control_link_match_identity_wait(0) >= 2 * 10000 + 5000);
 	CHECK(control_link_match_identity_wait(1) > 10000 && control_link_match_identity_wait(1) < control_link_match_identity_wait(0));
 	CHECK(control_link_match_pending(0, 0, 0, 10001, 0) == CONTROL_LINK_MATCH_PENDING_WAIT);
-	CHECK(control_link_match_pending(0, 0, 0, CONTROL_LINK_MATCH_IDENTITY_WAIT, 0) == CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED);
-	CHECK(control_link_match_pending(0, 0, 0, CONTROL_LINK_MATCH_REFUSED_IDENTITY_WAIT, 1) ==
+	CHECK(control_link_match_pending(0, 0, 0, (unsigned int)CONTROL_LINK_MATCH_IDENTITY_WAIT, 0) == CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED);
+	CHECK(control_link_match_pending(0, 0, 0, (unsigned int)CONTROL_LINK_MATCH_REFUSED_IDENTITY_WAIT, 1) ==
 		CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED);
 	CHECK(control_link_match_pending(0, 1, 1, 5, 0) == CONTROL_LINK_MATCH_PENDING_ADMIT);
 	CHECK(control_link_match_pending(0, 1, 0, 5, 0) == CONTROL_LINK_MATCH_PENDING_OTHER_ACCOUNT);
@@ -2492,12 +2494,85 @@ static void test_match_admission(void)
 	verified) */
 	CHECK(control_link_match_pending(1, 0, 0, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
 	CHECK(control_link_match_pending(1, 1, 1, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
-	/* (no-shows: only after the whole wait, never while the game was full
-	with reserved places open) */
+	/* (no-shows: only after the whole wait, never for a player kept out) */
 	CHECK(control_link_match_no_show(0, 1, 0));
 	CHECK(!control_link_match_no_show(1, 1, 0));
 	CHECK(!control_link_match_no_show(0, 0, 0));
 	CHECK(!control_link_match_no_show(0, 1, 1));
+}
+
+/* the room as the server's wait notes it each frame, before anyone is
+dropped (server_matchmaking.c's note_room, then the drops) */
+static void room_frames(struct control_link_match_room *room, unsigned int *now, unsigned int milliseconds,
+	int maximum, int players, int unticketed, const int *open)
+{
+	int open_places = 0, slot;
+	unsigned int end = *now + milliseconds;
+
+	for (slot = 0; slot < CONTROL_LINK_MATCH_ROOM_SLOTS; slot++)
+		open_places += open[slot];
+	for (; *now < end; *now += 33)
+	{
+		int crowded = control_link_match_crowded(maximum, players, unticketed, open_places);
+
+		control_link_match_note_room(room, control_link_match_full(maximum, players, open_places), crowded, *now, open,
+			CONTROL_LINK_MATCH_ROOM_SLOTS);
+	}
+}
+
+static void test_match_room(void)
+{
+	struct control_link_match_room room;
+	int open[CONTROL_LINK_MATCH_ROOM_SLOTS];
+	unsigned int now = 100000;
+	int round;
+
+	/* (8 for 8, 7 in; the 8th, slot 7, joins without a ticket for the full
+	wait and is dropped: 5 s is no reason to spare anyone) */
+	memset(&room, 0, sizeof(room));
+	memset(open, 0, sizeof(open));
+	open[7] = 1;
+	room_frames(&room, &now, CONTROL_LINK_MATCH_FULL_WAIT, 8, 8, 1, open);
+	room_frames(&room, &now, 10000, 8, 7, 0, open);
+	CHECK(!control_link_match_kept_out(&room, 7));
+	CHECK(control_link_match_no_show(0, 1, control_link_match_kept_out(&room, 7)));
+	/* (and again: three spells of the full wait stay under the room's
+	limit; a fourth passes it, and only the place that was open is spared,
+	never the others) */
+	for (round = 0; round < 2; round++)
+	{
+		room_frames(&room, &now, CONTROL_LINK_MATCH_FULL_WAIT, 8, 8, 1, open);
+		room_frames(&room, &now, 10000, 8, 7, 0, open);
+	}
+	CHECK(!control_link_match_kept_out(&room, 7));
+	room_frames(&room, &now, CONTROL_LINK_MATCH_FULL_WAIT, 8, 8, 1, open);
+	CHECK(control_link_match_kept_out(&room, 7));
+	CHECK(!control_link_match_kept_out(&room, 6) && !control_link_match_kept_out(&room, 0));
+	/* (crowded: a mass join without tickets on a bigger server; those
+	machines are dropped at once, and the full game counts for nothing, the
+	whole wait long) */
+	memset(&room, 0, sizeof(room));
+	memset(open, 0, sizeof(open));
+	open[2] = open[3] = 1;
+	room_frames(&room, &now, 45000, 16, 16, 12, open);
+	CHECK(!control_link_match_kept_out(&room, 2) && !control_link_match_kept_out(&room, 3));
+	/* (an intruder holding the last place the whole wait: the player of
+	that place is spared, the others who never came are not) */
+	memset(&room, 0, sizeof(room));
+	memset(open, 0, sizeof(open));
+	open[5] = 1;
+	room_frames(&room, &now, 30000, 8, 8, 1, open);
+	CHECK(control_link_match_kept_out(&room, 5) && !control_link_match_kept_out(&room, 4));
+	/* (a gap between frames, as a stall: counted a second at most) */
+	memset(&room, 0, sizeof(room));
+	control_link_match_note_room(&room, 1, 0, 1000, open, CONTROL_LINK_MATCH_ROOM_SLOTS);
+	control_link_match_note_room(&room, 1, 0, 61000, open, CONTROL_LINK_MATCH_ROOM_SLOTS);
+	CHECK(room.held[5] == 1000);
+	/* (not full: the spell ends, the next starts from nothing) */
+	control_link_match_note_room(&room, 0, 0, 62000, open, CONTROL_LINK_MATCH_ROOM_SLOTS);
+	CHECK(room.last == 0);
+	control_link_match_note_room(&room, 1, 0, 90000, open, CONTROL_LINK_MATCH_ROOM_SLOTS);
+	CHECK(room.held[5] == 1000);
 }
 
 int main(int argc, char **argv)
@@ -2526,6 +2601,7 @@ int main(int argc, char **argv)
 	test_link_extras(rounds);
 	test_link_match(rounds / 10 + 1);
 	test_match_admission();
+	test_match_room();
 	test_names();
 	test_name_rules();
 	printf("%d checks, %d failures\n", checks, failures);

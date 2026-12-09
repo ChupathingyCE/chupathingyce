@@ -1571,11 +1571,11 @@ int control_link_url_allowed(const char *url)
 	return 0;
 }
 
-/* ---------- matchmaking's admission rules (control_link_protocol.h) */
+/* ---------- matchmaking's admission rules (server/src/server_match_rules.h) */
 
-long control_link_match_ticket_wait(int playing, int full, int refused)
+int control_link_match_ticket_wait(int playing, int full, int refused)
 {
-	long wait = playing ? CONTROL_LINK_MATCH_PLAYING_WAIT : CONTROL_LINK_MATCH_TICKET_WAIT;
+	int wait = playing ? CONTROL_LINK_MATCH_PLAYING_WAIT : CONTROL_LINK_MATCH_TICKET_WAIT;
 
 	if (full && wait > CONTROL_LINK_MATCH_FULL_WAIT)
 		wait = CONTROL_LINK_MATCH_FULL_WAIT;
@@ -1584,35 +1584,62 @@ long control_link_match_ticket_wait(int playing, int full, int refused)
 	return wait;
 }
 
-int control_link_match_crowded(long maximum_players, long players, long unticketed_players, long open_places)
+int control_link_match_crowded(int maximum_players, int players, int unticketed_players, int open_places)
 {
-	/* (a machine that joins takes its place before its ticket comes: its
-	own place is in players and in unticketed_players, never counted twice) */
 	return players >= maximum_players && unticketed_players > open_places;
 }
 
-int control_link_match_full(long maximum_players, long players, long open_places)
+int control_link_match_full(int maximum_players, int players, int open_places)
 {
 	return players >= maximum_players && open_places > 0;
 }
 
-long control_link_match_identity_wait(int refused)
+int control_link_match_identity_wait(int refused)
 {
 	return refused ? CONTROL_LINK_MATCH_REFUSED_IDENTITY_WAIT : CONTROL_LINK_MATCH_IDENTITY_WAIT;
 }
 
-int control_link_match_pending(int slot_taken, int verified, int same_account, unsigned long waited, int refused)
+int control_link_match_pending(int slot_taken, int verified, int same_account, unsigned int waited, int refused)
 {
 	if (slot_taken)
 		return CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN;
 	if (verified)
 		return same_account ? CONTROL_LINK_MATCH_PENDING_ADMIT : CONTROL_LINK_MATCH_PENDING_OTHER_ACCOUNT;
-	if ((long)waited >= control_link_match_identity_wait(refused))
+	if (waited >= (unsigned int)control_link_match_identity_wait(refused))
 		return CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED;
 	return CONTROL_LINK_MATCH_PENDING_WAIT;
 }
 
-int control_link_match_no_show(int arrived, int waited_whole, int shut_out)
+void control_link_match_note_room(struct control_link_match_room *room, int full, int crowded, unsigned int now,
+	const int *open, int slot_count)
 {
-	return !arrived && waited_whole && !shut_out;
+	unsigned int spell;
+	int slot;
+
+	if (!full || crowded)
+	{
+		room->last = 0;
+		return;
+	}
+	/* (the first full frame starts the spell; each later one adds the time
+	since the last) */
+	spell = room->last ? now - room->last : 0;
+	room->last = now ? now : 1;
+	if (spell > 1000)
+		spell = 1000;
+	for (slot = 0; slot < slot_count && slot < CONTROL_LINK_MATCH_ROOM_SLOTS; slot++)
+	{
+		if (open[slot])
+			room->held[slot] += spell;
+	}
+}
+
+int control_link_match_kept_out(const struct control_link_match_room *room, int slot)
+{
+	return slot >= 0 && slot < CONTROL_LINK_MATCH_ROOM_SLOTS && room->held[slot] >= CONTROL_LINK_MATCH_KEPT_OUT;
+}
+
+int control_link_match_no_show(int arrived, int waited_whole, int kept_out)
+{
+	return !arrived && waited_whole && !kept_out;
 }

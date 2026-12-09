@@ -220,39 +220,9 @@ void control_link_sign_ticket(const struct control_link_ticket *ticket, const ui
 /* a check's result in a few words, for the log */
 const char *control_link_ticket_check_name(int check);
 
-/* matchmaking's admission rules, plain numbers (the server's main thread
-uses them, server_matchmaking.c; the tests run them):
-- the milliseconds a machine without a ticket gets: playing or waiting's
-  own, at most CONTROL_LINK_MATCH_FULL_WAIT while the game is full with
-  reserved places open, at most CONTROL_LINK_MATCH_REFUSED_WAIT for one
-  dropped before in the match
-- whether ticketless machines push out reserved players (no wait at all):
-  the game full, and their players more than the reserved places open
-- whether the game is full with reserved places still open
-- the milliseconds a profile's ticket waits for its proof
-- what to do with a machine holding a profile's ticket: wait, admit, or
-  drop (remembered or not)
-- whether a reserved player who never came is a no-show */
-enum
-{
-	CONTROL_LINK_MATCH_TICKET_WAIT = 10000,
-	CONTROL_LINK_MATCH_PLAYING_WAIT = 3000,
-	CONTROL_LINK_MATCH_FULL_WAIT = 3000,
-	CONTROL_LINK_MATCH_REFUSED_WAIT = 2000,
-	CONTROL_LINK_MATCH_IDENTITY_WAIT = 30000,
-	CONTROL_LINK_MATCH_REFUSED_IDENTITY_WAIT = 12000,
-	CONTROL_LINK_MATCH_PENDING_WAIT = 0,
-	CONTROL_LINK_MATCH_PENDING_ADMIT,
-	CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN,
-	CONTROL_LINK_MATCH_PENDING_OTHER_ACCOUNT,
-	CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED,
-};
-long control_link_match_ticket_wait(int playing, int full, int refused);
-int control_link_match_crowded(long maximum_players, long players, long unticketed_players, long open_places);
-int control_link_match_full(long maximum_players, long players, long open_places);
-long control_link_match_identity_wait(int refused);
-int control_link_match_pending(int slot_taken, int verified, int same_account, unsigned long waited, int refused);
-int control_link_match_no_show(int arrived, int waited_whole, int shut_out);
+/* matchmaking's admission rules: server/src/server_match_rules.h (plain
+types: the game's units read it too) */
+#include "../src/server_match_rules.h"
 
 
 struct control_link_poll

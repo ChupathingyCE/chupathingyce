@@ -122,39 +122,9 @@ else not 0, and why in words */
 int server_link_check_ticket(const unsigned char *ticket, unsigned int now, unsigned char *account, int *slot,
 	int *team, int *players, int *profile, const char **why);
 
-/* (control_link_protocol.c's, as control_link_protocol.h has them) matchmaking's admission rules, plain numbers (the server's main thread
-uses them, server_matchmaking.c; the tests run them):
-- the milliseconds a machine without a ticket gets: playing or waiting's
-  own, at most SERVER_LINK_MATCH_FULL_WAIT while the game is full with
-  reserved places open, at most SERVER_LINK_MATCH_REFUSED_WAIT for one
-  dropped before in the match
-- whether ticketless machines push out reserved players (no wait at all):
-  the game full, and their players more than the reserved places open
-- whether the game is full with reserved places still open
-- the milliseconds a profile's ticket waits for its proof
-- what to do with a machine holding a profile's ticket: wait, admit, or
-  drop (remembered or not)
-- whether a reserved player who never came is a no-show */
-enum
-{
-	SERVER_LINK_MATCH_TICKET_WAIT = 10000,
-	SERVER_LINK_MATCH_PLAYING_WAIT = 3000,
-	SERVER_LINK_MATCH_FULL_WAIT = 3000,
-	SERVER_LINK_MATCH_REFUSED_WAIT = 2000,
-	SERVER_LINK_MATCH_IDENTITY_WAIT = 30000,
-	SERVER_LINK_MATCH_REFUSED_IDENTITY_WAIT = 12000,
-	SERVER_LINK_MATCH_PENDING_WAIT = 0,
-	SERVER_LINK_MATCH_PENDING_ADMIT,
-	SERVER_LINK_MATCH_PENDING_SLOT_TAKEN,
-	SERVER_LINK_MATCH_PENDING_OTHER_ACCOUNT,
-	SERVER_LINK_MATCH_PENDING_NOT_VERIFIED,
-};
-long control_link_match_ticket_wait(int playing, int full, int refused);
-int control_link_match_crowded(long maximum_players, long players, long unticketed_players, long open_places);
-int control_link_match_full(long maximum_players, long players, long open_places);
-long control_link_match_identity_wait(int refused);
-int control_link_match_pending(int slot_taken, int verified, int same_account, unsigned long waited, int refused);
-int control_link_match_no_show(int arrived, int waited_whole, int shut_out);
+/* matchmaking's admission rules (control_link_protocol.c's): one header for
+both sides, plain types */
+#include "server_match_rules.h"
 
 
 #endif
