@@ -189,15 +189,19 @@ typedef char device_groups_count_assert[MAXIMUM_DEVICE_GROUPS == 1024 ? 1 : -1];
 
 /* the host's tables of what it last sent of each object (host_sent_devices,
 host_sent_transforms, host_sent_looks) and of the device groups
-(host_devices), about 165 KB on the original Xbox:
-held from the start, or on a console with HALO_CONSOLE_COOP_HEAP
-(halo_console_features.h) taken from the heap as a co-op game's host first
-needs them and given back at the next game's start (host_tables_take), so
-that a console's multiplayer keeps the memory */
+(host_devices), 165 KB for every object a map can hold: held from the
+start, or on a console with HALO_CONSOLE_COOP_HEAP (halo_console_features.h)
+taken from the heap as a co-op game's host first needs them, the object
+tables only as long as the highest object index the level has used (a
+level's objects take the lowest free indices: data.c's datum_new), and
+given back at the next game's start (host_tables_take, host_objects_fit) */
 #ifdef HALO_CONSOLE_COOP_HEAP
 #define HOST_TABLE(name, count) *name
+#define HOST_OBJECT_FITS(absolute_index) host_objects_fit(absolute_index)
+static boolean host_objects_fit(short absolute_index);
 #else
 #define HOST_TABLE(name, count) name[count]
+#define HOST_OBJECT_FITS(absolute_index) ((absolute_index) < MAXIMUM_OBJECTS_PER_MAP)
 #endif
 
 /* distributed_coop_event.kind */
@@ -508,6 +512,10 @@ static struct
 	boolean moved[MAXIMUM_DEVICE_GROUPS];
 	short refresh_next, moved_refresh_next;
 	struct distributed_coop_device_groups_message message;
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (host_send_device_groups' list of group indices) */
+	short group_indices[MAXIMUM_DEVICE_GROUPS];
+#endif
 }
 #ifdef HALO_CONSOLE_COOP_HEAP
 	/* (one of the host's tables: host_tables_take) */
@@ -883,7 +891,11 @@ within a tick or two instead of after a pass through hundreds. */
 static void host_send_device_groups(
 	void)
 {
+#ifdef HALO_CONSOLE_COOP_HEAP
+	short *group_indices = host_devices.group_indices;
+#else
 	static short group_indices[MAXIMUM_DEVICE_GROUPS];
+#endif
 	struct distributed_coop_device_group *entries = host_devices.message.groups;
 	short count = device_group_entries(entries, group_indices);
 	short moved_count = 0, moved_index = 0;
@@ -1011,7 +1023,7 @@ static void host_send_device_states(
 		struct distributed_coop_device_state *state;
 		boolean changed;
 
-		if (absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_devices[absolute_index].object_index != iterator.index)
 		{
@@ -1074,7 +1086,7 @@ static void host_send_object_transforms(
 		struct distributed_coop_object_transform *transform;
 		boolean moving;
 
-		if (object->object.parent_object_index != NONE || absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (object->object.parent_object_index != NONE || absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_transforms[absolute_index].object_index != iterator.index)
 		{
@@ -1122,55 +1134,134 @@ static struct
 } HOST_TABLE(host_sent_looks, MAXIMUM_OBJECTS_PER_MAP);
 
 #ifdef HALO_CONSOLE_COOP_HEAP
-/* the host's tables (HOST_TABLE), as a co-op game's host first needs them:
-from the heap, cleared, in one block; FALSE when the heap has no room (the
-devices, the moved objects and their looks are not sent then, and the
-next tick asks again) */
-static void *host_tables;
+/* The host's tables (HOST_TABLE), as a co-op game's host first needs them:
+the device groups' whole, and the objects' grown as the level's highest
+object index grows, OBJECT_TABLE_STEP at a time, cleared. When the heap has
+no room, the devices, moved objects and looks of the objects past what is
+there are not sent (logged once a game), and the next tick asks again. */
+enum
+{
+	OBJECT_TABLE_STEP = 128,
+};
+
+static struct
+{
+	boolean taken;
+	/* the objects the object tables hold, and the most they held this game */
+	short object_capacity;
+	short object_peak;
+	boolean told;
+} host_tables;
 
 static boolean host_tables_take(
 	void)
 {
-	unsigned long devices = MAXIMUM_OBJECTS_PER_MAP * sizeof(*host_sent_devices);
-	unsigned long transforms = MAXIMUM_OBJECTS_PER_MAP * sizeof(*host_sent_transforms);
-	unsigned long looks = MAXIMUM_OBJECTS_PER_MAP * sizeof(*host_sent_looks);
-	unsigned long groups = sizeof(*host_devices_table);
-	unsigned long size = groups + devices + transforms + looks;
-	static boolean told = FALSE;
-	byte *block;
-
-	if (host_tables)
+	if (host_tables.taken)
 		return TRUE;
-	block = system_malloc(size);
-	if (!block)
+	host_devices_table = system_malloc(sizeof(*host_devices_table));
+	if (!host_devices_table)
 	{
-		if (!told)
-			error(_error_silent, "co-op: no room for the host's object tables (%lu KB): objects not sent", size / 1024);
-		told = TRUE;
+		if (!host_tables.told)
+			error(_error_silent, "co-op: no room for the host's device groups (%lu KB): devices not sent",
+				(unsigned long)sizeof(*host_devices_table) / 1024);
+		host_tables.told = TRUE;
 		return FALSE;
 	}
-	told = FALSE;
-	csmemset(block, 0, size);
-	host_devices_table = (void *)block;
-	host_sent_devices = (void *)(block + groups);
-	host_sent_transforms = (void *)(block + groups + devices);
-	host_sent_looks = (void *)(block + groups + devices + transforms);
-	host_tables = block;
-	error(_error_silent, "co-op: the host's object tables taken from the heap (%lu KB)", size / 1024);
+	csmemset(host_devices_table, 0, sizeof(*host_devices_table));
+	host_tables.taken = TRUE;
+	error(_error_silent, "co-op: the host's device groups taken from the heap (%lu KB)",
+		(unsigned long)sizeof(*host_devices_table) / 1024);
+	return TRUE;
+}
+
+/* one of the object tables at a new size, what it held copied and the
+rest cleared (the old one is left for the caller); NULL when the heap has
+no room */
+static void *host_object_table_grow(
+	void *table,
+	short old_capacity,
+	short capacity,
+	unsigned long entry_size)
+{
+	byte *grown = system_malloc(capacity * entry_size);
+
+	if (!grown)
+		return NULL;
+	if (table)
+		csmemcpy(grown, table, old_capacity * entry_size);
+	csmemset(grown + old_capacity * entry_size, 0, (capacity - old_capacity) * entry_size);
+	return grown;
+}
+
+/* whether the object tables hold the object at this index, grown to it if
+they don't yet */
+static boolean host_objects_fit(
+	short absolute_index)
+{
+	short capacity;
+	void *devices, *transforms, *looks;
+
+	if (absolute_index < host_tables.object_capacity)
+		return TRUE;
+	if (absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		return FALSE;
+	capacity = (short)MIN((absolute_index / OBJECT_TABLE_STEP + 1) * OBJECT_TABLE_STEP, MAXIMUM_OBJECTS_PER_MAP);
+	devices = host_object_table_grow(host_sent_devices, host_tables.object_capacity, capacity, sizeof(*host_sent_devices));
+	transforms = devices ? host_object_table_grow(host_sent_transforms, host_tables.object_capacity, capacity,
+		sizeof(*host_sent_transforms)) : NULL;
+	looks = transforms ? host_object_table_grow(host_sent_looks, host_tables.object_capacity, capacity,
+		sizeof(*host_sent_looks)) : NULL;
+	/* (all three, or none: the tables stay at the size they had) */
+	if (!looks)
+	{
+		if (devices)
+			system_free(devices);
+		if (transforms)
+			system_free(transforms);
+		if (!host_tables.told)
+			error(_error_silent, "co-op: no room for the host's object tables at %d objects: objects past %d not sent",
+				(int)capacity, (int)host_tables.object_capacity);
+		host_tables.told = TRUE;
+		return FALSE;
+	}
+	if (host_sent_devices)
+	{
+		system_free(host_sent_devices);
+		system_free(host_sent_transforms);
+		system_free(host_sent_looks);
+	}
+	host_sent_devices = devices;
+	host_sent_transforms = transforms;
+	host_sent_looks = looks;
+	host_tables.object_capacity = capacity;
+	host_tables.object_peak = MAX(host_tables.object_peak, capacity);
+	error(_error_silent, "co-op: the host's object tables grown to %d objects (%lu KB)", (int)capacity,
+		(unsigned long)(capacity * (sizeof(*host_sent_devices) + sizeof(*host_sent_transforms) +
+			sizeof(*host_sent_looks))) / 1024);
 	return TRUE;
 }
 
 static void host_tables_give_back(
 	void)
 {
-	if (!host_tables)
-		return;
-	system_free(host_tables);
-	host_tables = NULL;
+	if (host_tables.taken || host_tables.object_capacity)
+	{
+		error(_error_silent, "co-op: the host's tables given back: %d objects held at most",
+			(int)host_tables.object_peak);
+	}
+	if (host_devices_table)
+		system_free(host_devices_table);
+	if (host_sent_devices)
+		system_free(host_sent_devices);
+	if (host_sent_transforms)
+		system_free(host_sent_transforms);
+	if (host_sent_looks)
+		system_free(host_sent_looks);
 	host_devices_table = NULL;
 	host_sent_devices = NULL;
 	host_sent_transforms = NULL;
 	host_sent_looks = NULL;
+	csmemset(&host_tables, 0, sizeof(host_tables));
 }
 #endif
 
@@ -1191,7 +1282,7 @@ static void host_send_object_looks(
 		struct distributed_coop_object_look *look;
 		boolean changing;
 
-		if (absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_looks[absolute_index].object_index != iterator.index)
 		{
@@ -2774,9 +2865,6 @@ void network_coop_host_tick(
 		host_send_device_groups();
 	if (host_resend.joined || game_time_get() % OBJECT_NAMES_INTERVAL_TICKS == 0)
 		host_send_object_names();
-#ifdef HALO_CONSOLE_COOP_HEAP
-	if (host_tables)
-#endif
 	{
 		host_send_object_transforms();
 		host_send_device_states();

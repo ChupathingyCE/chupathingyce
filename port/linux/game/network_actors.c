@@ -231,11 +231,13 @@ struct client_actor
 /* ---------- globals */
 
 /* The tables of the actors (host_actors and the states it sends, and
-client_actors: about 86 KB on the original Xbox): held from the start, or on a
-console with HALO_CONSOLE_COOP_HEAP (halo_console_features.h) taken from the
-heap as a co-op game first needs them (an AI unit's first control) and given
-back at the next game's start, so that a console's multiplayer, which has no
-AI, keeps the memory */
+client_actors: about 86 KB on the original Xbox for every actor it can hold):
+held from the start, or on a console with HALO_CONSOLE_COOP_HEAP
+(halo_console_features.h) taken from the heap as a co-op game needs them,
+ACTOR_TABLE_STEP actors at a time as the level drives more at once (an AI
+unit's first control: host_actor_for, client_actor_for), and given back at
+the next game's start, so that a console's multiplayer, which has no AI,
+keeps the memory and a co-op level holds only as many as it uses */
 #ifdef HALO_CONSOLE_COOP_HEAP
 static struct host_actor *host_actors;
 /* (network_actors_host_tick's: each unit's state, and whether it goes to
@@ -259,43 +261,112 @@ static struct client_actor client_actors[MAXIMUM_NETWORK_ACTORS];
 static short client_actor_count;
 
 #ifdef HALO_CONSOLE_COOP_HEAP
-/* a table from the heap, cleared; NULL when the heap has no room (logged
-once a game: the units are not synchronized until there is) */
-static void *actor_table_take(
-	unsigned long size,
-	char const *name)
+enum
 {
-	static boolean told = FALSE;
-	void *table = system_malloc(size);
+	ACTOR_TABLE_STEP = 32,
+};
 
-	if (!table)
-	{
-		if (!told)
-			error(_error_silent, "co-op: no room for the %s (%lu KB): AI units not synchronized", name, size / 1024);
-		told = TRUE;
+/* the actors each side's tables hold, and the most they held this game */
+static struct
+{
+	short host_capacity, client_capacity;
+	short host_peak, client_peak;
+	boolean told;
+} actor_tables;
+
+/* a table at a new size, what it held copied and the rest cleared (the old
+one is left for the caller); NULL when the heap has no room */
+static void *actor_table_grow(
+	void const *table,
+	short old_capacity,
+	short capacity,
+	unsigned long entry_size)
+{
+	byte *grown = system_malloc(capacity * entry_size);
+
+	if (!grown)
 		return NULL;
-	}
-	told = FALSE;
-	csmemset(table, 0, size);
-	error(_error_silent, "co-op: the %s taken from the heap (%lu KB)", name, size / 1024);
-	return table;
+	if (table)
+		csmemcpy(grown, table, old_capacity * entry_size);
+	csmemset(grown + old_capacity * entry_size, 0, (capacity - old_capacity) * entry_size);
+	return grown;
 }
 
+static void actor_tables_told(
+	char const *side,
+	short capacity)
+{
+	if (!actor_tables.told)
+		error(_error_silent, "co-op: no room for the %s actor table at %d actors: AI units past it not synchronized",
+			side, (int)capacity);
+	actor_tables.told = TRUE;
+}
+
+/* room in the host's tables for one more actor than it has */
 static boolean host_actor_tables_take(
 	void)
 {
-	unsigned long actors = MAXIMUM_NETWORK_ACTORS * sizeof(struct host_actor);
-	unsigned long states = MAXIMUM_NETWORK_ACTORS * sizeof(struct distributed_actor_state);
-	byte *block;
+	short capacity;
+	struct host_actor *actors;
+	struct distributed_actor_state *states;
+	boolean *urgent;
 
-	if (host_actors)
+	if (host_actor_count < actor_tables.host_capacity)
 		return TRUE;
-	block = actor_table_take(actors + states + MAXIMUM_NETWORK_ACTORS * sizeof(boolean), "host's actor tables");
-	if (!block)
+	capacity = (short)MIN(actor_tables.host_capacity + ACTOR_TABLE_STEP, MAXIMUM_NETWORK_ACTORS);
+	actors = actor_table_grow(host_actors, actor_tables.host_capacity, capacity, sizeof(*host_actors));
+	states = actors ? actor_table_grow(host_actor_states, actor_tables.host_capacity, capacity,
+		sizeof(*host_actor_states)) : NULL;
+	urgent = states ? actor_table_grow(host_actor_urgent, actor_tables.host_capacity, capacity,
+		sizeof(*host_actor_urgent)) : NULL;
+	if (!urgent)
+	{
+		if (actors)
+			system_free(actors);
+		if (states)
+			system_free(states);
+		actor_tables_told("host's", capacity);
 		return FALSE;
-	host_actors = (struct host_actor *)block;
-	host_actor_states = (struct distributed_actor_state *)(block + actors);
-	host_actor_urgent = (boolean *)(block + actors + states);
+	}
+	if (host_actors)
+	{
+		system_free(host_actors);
+		system_free(host_actor_states);
+		system_free(host_actor_urgent);
+	}
+	host_actors = actors;
+	host_actor_states = states;
+	host_actor_urgent = urgent;
+	actor_tables.host_capacity = capacity;
+	actor_tables.host_peak = MAX(actor_tables.host_peak, capacity);
+	error(_error_silent, "co-op: the host's actor tables grown to %d actors (%lu KB)", (int)capacity,
+		(unsigned long)(capacity * (sizeof(*host_actors) + sizeof(*host_actor_states) + sizeof(*host_actor_urgent))) / 1024);
+	return TRUE;
+}
+
+/* room in the client's table for one more actor than it has */
+static boolean client_actor_table_take(
+	void)
+{
+	short capacity;
+	struct client_actor *actors;
+
+	if (client_actor_count < actor_tables.client_capacity)
+		return TRUE;
+	capacity = (short)MIN(actor_tables.client_capacity + ACTOR_TABLE_STEP, MAXIMUM_NETWORK_ACTORS);
+	actors = actor_table_grow(client_actors, actor_tables.client_capacity, capacity, sizeof(*client_actors));
+	if (!actors)
+	{
+		actor_tables_told("client's", capacity);
+		return FALSE;
+	}
+	if (client_actors)
+		system_free(client_actors);
+	client_actors = actors;
+	actor_tables.client_capacity = capacity;
+	actor_tables.client_peak = MAX(actor_tables.client_peak, capacity);
+	error(_error_silent, "co-op: the client's actor table grown to %d actors (%lu KB)", (int)capacity,
+		(unsigned long)(capacity * sizeof(*client_actors)) / 1024);
 	return TRUE;
 }
 
@@ -303,14 +374,24 @@ static boolean host_actor_tables_take(
 static void actor_tables_give_back(
 	void)
 {
+	if (actor_tables.host_peak || actor_tables.client_peak)
+	{
+		error(_error_silent, "co-op: the actor tables given back: %d host and %d client actors held at most",
+			(int)actor_tables.host_peak, (int)actor_tables.client_peak);
+	}
 	if (host_actors)
+	{
 		system_free(host_actors);
+		system_free(host_actor_states);
+		system_free(host_actor_urgent);
+	}
 	host_actors = NULL;
 	host_actor_states = NULL;
 	host_actor_urgent = NULL;
 	if (client_actors)
 		system_free(client_actors);
 	client_actors = NULL;
+	csmemset(&actor_tables, 0, sizeof(actor_tables));
 }
 #endif
 
@@ -384,11 +465,8 @@ static struct client_actor *client_actor_for(
 	if (client_actor_count >= MAXIMUM_NETWORK_ACTORS)
 		return NULL;
 #ifdef HALO_CONSOLE_COOP_HEAP
-	if (!client_actors &&
-		!(client_actors = actor_table_take(MAXIMUM_NETWORK_ACTORS * sizeof(struct client_actor), "client's actor table")))
-	{
+	if (!client_actor_table_take())
 		return NULL;
-	}
 #endif
 	csmemset(&client_actors[client_actor_count], 0, sizeof(client_actors[0]));
 	client_actors[client_actor_count].unit_index = unit_index;

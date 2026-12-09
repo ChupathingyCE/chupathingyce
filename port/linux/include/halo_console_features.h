@@ -549,11 +549,27 @@ HALO_CONSOLE_COOP_PLAYERS
 HALO_CONSOLE_COOP_HEAP
 	network co-op's large tables taken from the heap when a co-op game
 	first needs them and given back at the next game's start, instead of
-	held from the start: the host's record of what it last sent of each
-	object (network_coop.c) and the AI sync's actors (network_actors.c),
-	about 220 KB on the original Xbox, which its multiplayer (no AI, no
-	co-op) keeps for joining. A co-op game that finds no room plays on
-	without them, logged
+	held from the start for everything a map can hold (about 250 KB on the
+	original Xbox, which its multiplayer, with no AI and no co-op, keeps for
+	joining): the host's device groups and its record of what it last sent
+	of each object (network_coop.c), grown to the highest object index the
+	level uses, and the AI sync's actors (network_actors.c), grown to as
+	many as it drives at once. A co-op game that finds no room plays on
+	without what didn't fit, logged
+HALO_CONSOLE_DAMAGE_EVENTS_PER_TICK
+	the most damage events and hit reports the netcode holds in a tick
+	(network_damage.c; 256 each without it, for the desktop's 128 players),
+	64 of them kept for kills as ever: the original Xbox's 160, for the
+	games of 32 players it joins (about 23 KB less held). Past it a tick's
+	further damage effects are not sent, as they never were past 256
+HALO_CONSOLE_TRANSIENT_TABLES
+	working tables a console takes from the heap only while they are used
+	instead of holding them for good: the map families' list of the files
+	found as a folder is listed (map_families.c, 16 KB)
+HALO_CONSOLE_NO_COOP_ENEMIES
+	no extra enemies for co-op's players on a host of this console
+	(coop_enemies.h's answers, without coop_enemies.c): the level's own, as
+	the original Xbox, which has no network.coop_enemies_mode, plays them
 HALO_CONSOLE_SERVER_CLOSE_GRACE
 	the original game's one-second wait when a hosted game ends, before the
 	host's transport closes (network_game_server_dispose, source/
@@ -687,6 +703,8 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_POINT_LEAF_CELLS 256
+#define HALO_CONSOLE_DAMAGE_EVENTS_PER_TICK 160
+#define HALO_CONSOLE_TRANSIENT_TABLES 1
 #define HALO_CONSOLE_NO_CE_GEARBOX_MAPS 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
