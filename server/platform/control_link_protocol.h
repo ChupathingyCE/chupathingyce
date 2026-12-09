@@ -21,8 +21,8 @@ not right.
 #include <stddef.h>
 #include <stdint.h>
 
-#include "../src/server_bans.h"
-#include "../src/server_reports.h"
+#include "../../port/linux/host/server_bans.h"
+#include "../../port/linux/host/server_reports.h"
 
 enum
 {
@@ -220,9 +220,9 @@ void control_link_sign_ticket(const struct control_link_ticket *ticket, const ui
 /* a check's result in a few words, for the log */
 const char *control_link_ticket_check_name(int check);
 
-/* matchmaking's admission rules: server/src/server_match_rules.h (plain
+/* matchmaking's admission rules: port/linux/host/server_match_rules.h (plain
 types: the game's units read it too) */
-#include "../src/server_match_rules.h"
+#include "../../port/linux/host/server_match_rules.h"
 
 
 struct control_link_poll
