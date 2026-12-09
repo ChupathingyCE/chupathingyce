@@ -2709,7 +2709,7 @@ static void bg_pool_start(void)
 		deeply: bgfx asks for the stack of a regular thread, which the
 		default for a new thread isn't (512 KB on macOS) */
 		pthread_attr_t attributes;
-		boolean have_attributes = pthread_attr_init(&attributes) == 0 &&
+		BOOL have_attributes = pthread_attr_init(&attributes) == 0 &&
 			pthread_attr_setstacksize(&attributes, 8u << 20) == 0;
 
 		while (bg_pool.count < count && pthread_create(&bg_pool.threads[bg_pool.count],
