@@ -1598,8 +1598,6 @@ int delta_profile_parse_join(const char *text, char *link, int size)
 	return 1;
 }
 
-#endif
-
 /* ---------- matchmaking (/v1/match) */
 
 static void read_match_playlist(struct reader *reader, struct social_match_playlist *playlist)
@@ -1768,3 +1766,5 @@ int delta_profile_parse_match(const char *text, struct social_match *match)
 	}
 	return 1;
 }
+
+#endif
