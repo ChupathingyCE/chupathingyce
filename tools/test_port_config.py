@@ -1099,7 +1099,7 @@ def test_gearbox_menus_retired(program, directory, defaults, kind):
 		check(not told and values["display.menus"] == "xbox", f"menus_retired/{kind}: told again: {values}")
 
 
-def test_coop_enemies_default(program, directory, kind):
+def test_coop_enemies_default(program, directory, defaults, kind):
 	"""network.coop_enemies_mode is "none" (the Xbox's: as many enemies as
 	alone) for a new file. An older file has it commented out at "per_player",
 	the default it followed, and keeps that: written as a value at the first
@@ -3463,7 +3463,7 @@ def main():
 				print(f"FAIL {kind}: test_lighting_older_values: {error}")
 				failures += 1
 			try:
-				test_coop_enemies_default(program, directory / f"{kind}_lighting" / "cases", kind)
+				test_coop_enemies_default(program, directory / f"{kind}_lighting" / "cases", None, kind)
 				print(f"ok   {kind}: test_coop_enemies_default")
 			except AssertionError as error:
 				print(f"FAIL {kind}: test_coop_enemies_default: {error}")
