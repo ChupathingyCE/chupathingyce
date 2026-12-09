@@ -479,12 +479,21 @@ int steam_link_get(const char *id_text)
 	return steam_content_get_item(id, pipe_folder);
 }
 
-/* ---------- CANCEL on a GET: stopped, and once the download has let go of
-its files, what it had put together deleted (only a GET's: an update's
-downloads folder holds the installed copy) */
+/* ---------- STOP on a GET: stopped, what it had put together kept (a GET
+goes on from it: steam_content.c keeps each chunk already there) */
+void steam_link_stop(const char *id_text)
+{
+	unsigned long long id;
+
+	if (id_of(id_text, &id))
+		content_cancel(id);
+}
+
+/* DELETE on a stopped GET: stopped if it isn't, and once the download has
+let go of its files, what it had put together deleted */
 static unsigned long long discard_ids[8];
 
-void steam_link_cancel_get(const char *id_text)
+void steam_link_discard(const char *id_text)
 {
 	unsigned long long id;
 	int slot;
@@ -731,7 +740,8 @@ int steam_link_poll(char *qr_text, int size, char *error, int error_size)
 	return STEAM_LINK_IDLE;
 }
 void steam_link_cancel(void) {}
-void steam_link_cancel_get(const char *id_text) { (void)id_text; }
+void steam_link_stop(const char *id_text) { (void)id_text; }
+void steam_link_discard(const char *id_text) { (void)id_text; }
 void steam_link_discard_follow(void) {}
 int steam_link_store_secure(void) { return 1; }
 void steam_link_set_armed(int value) { (void)value; }
