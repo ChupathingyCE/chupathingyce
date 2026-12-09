@@ -350,7 +350,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_network, "PROTOCOL", "network.protocol", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network, "MAP DOWNLOADS", "network.map_downloads", _kind_words, NULL, NULL, 0, 0 },
 	/* (the setup screen's help line for it is the disclaimer: launcher.c) */
-	{ _in_network, "FROM OTHER PLAYERS", "network.map_downloads_from_host", _kind_words, NULL, NULL, 0, 0 },
+	{ _in_network, "MAPS FROM HOSTS", "network.map_downloads_from_host", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network, "LIST MY GAMES", "network.list_hosted_games", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "DIRECT IP HOST", "network.direct_ip_host", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "HOSTED GAME STATS", "network.report_hosted_games", _kind_toggle, NULL, NULL, 0, 0 },
@@ -663,6 +663,8 @@ static int row_write(const struct settings_row *row, const char *value)
 		hdr_started();
 		return config_hdr_choose(value);
 	}
+	if (!strcmp(row->key, "network.map_downloads"))
+		return config_map_downloads_choose(value);
 	return config_write(row->key, value);
 }
 
@@ -1125,6 +1127,8 @@ void settings_row_reset(const struct settings_row *row)
 		config_reset("display.hdr");
 		config_reset("display.hdr_output");
 	}
+	else if (!strcmp(row->key, "network.map_downloads"))
+		config_map_downloads_reset();
 	else
 		config_reset(row->key);
 #ifdef HALO_LAUNCHER

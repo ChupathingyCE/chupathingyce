@@ -165,6 +165,8 @@ int config_preset_choose(char const *preset);
 /* (display.lighting's: port_config.h) */
 char const *config_lighting_shown(void);
 int config_lighting_choose(char const *level);
+/* (MAP DOWNLOADS's: port_config.h) */
+int config_map_downloads_choose(char const *word);
 void platform_display_apply(void);
 void platform_binding_capture_begin(void);
 int platform_binding_capture_poll(int *input);
@@ -496,6 +498,10 @@ static boolean setting_write(char const *name, char const *value)
 		return FALSE;
 	/* (Video Setup's PRESET: a preset sets its settings again; CUSTOM keeps
 	them as they are) */
+	/* (Network Setup's MAP DOWNLOADS: for playlists too, an older file's
+	network.playlist_downloads commented out, as the settings rows do) */
+	if (!strcmp(name, "network.map_downloads"))
+		return config_map_downloads_choose(value);
 	if (!strcmp(name, "display.preset"))
 		return !strcmp(value, "custom") || config_preset_choose(value);
 	if (!strcmp(name, "display.lighting"))
@@ -554,7 +560,8 @@ static boolean setting_save(struct widget_instance *widget)
 		return FALSE;
 	if (widget->parameters.list.selected_index == setting->loaded_index)
 		return TRUE;
-	if (!(strcmp(setting->setting, "display.preset") && strcmp(setting->setting, "display.lighting") ?
+	if (!(strcmp(setting->setting, "display.preset") && strcmp(setting->setting, "display.lighting") &&
+		strcmp(setting->setting, "network.map_downloads") ?
 		config_write(setting->setting, setting->values[widget->parameters.list.selected_index]) :
 		setting_write(setting->setting, setting->values[widget->parameters.list.selected_index])))
 	{

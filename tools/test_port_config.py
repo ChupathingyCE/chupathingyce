@@ -2125,8 +2125,10 @@ def playlist_of(case, environment=None):
 def test_playlist_downloads(program, directory, defaults, kind):
 	"""A playlist's missing maps follow network.map_downloads (MAP DOWNLOADS)
 	once it is set. While it isn't, an older file's
-	network.playlist_downloads decides, as before, and nothing is written for
-	either; HALO_NET_PLAYLIST_DOWNLOADS decides over both.
+	network.playlist_downloads decides, as before; while both are set, the
+	stricter (never, ask, always); nothing is written for either as the game
+	starts, and HALO_NET_PLAYLIST_DOWNLOADS decides over both. MAP DOWNLOADS
+	chosen or reset comments the older line out where it is.
 	network.playlist_downloads is left out of a new file and never added to
 	an older one."""
 	case = Case(program, directory / "playlist")
@@ -2145,7 +2147,11 @@ def test_playlist_downloads(program, directory, defaults, kind):
 		number += 1
 		case.path.write_text(with_lines(text, values))
 		before = case.text()
-		want = (downloads or playlist or '"ask"').strip('"')
+		order = ("never", "ask", "always")
+		if downloads and playlist:
+			want = min(downloads.strip('"'), playlist.strip('"'), key=order.index)
+		else:
+			want = (downloads or playlist or '"ask"').strip('"')
 		for _ in range(3):
 			check(playlist_of(case) == want, f"{label}: {playlist_of(case)} not {want}")
 			check(case.text() == before, f"{label}: written")
@@ -2155,19 +2161,23 @@ def test_playlist_downloads(program, directory, defaults, kind):
 			check(playlist_of(case, {"HALO_NET_PLAYLIST_DOWNLOADS": word}) == word, f"{label}: HALO_NET_PLAYLIST_DOWNLOADS")
 			check(playlist_of(case, {"HALO_NET_PLAYLIST_DOWNLOADS": word, "HALO_NET_MAP_DOWNLOADS": "ask"}) == word,
 				f"{label}: both variables")
-			check(playlist_of(case, {"HALO_NET_MAP_DOWNLOADS": word}) == word, f"{label}: HALO_NET_MAP_DOWNLOADS")
+			expected = min(word, playlist.strip('"'), key=order.index) if playlist else word
+			check(playlist_of(case, {"HALO_NET_MAP_DOWNLOADS": word}) == expected, f"{label}: HALO_NET_MAP_DOWNLOADS")
 		check(case.text() == before, f"{label}: written by the environment")
 		# (changed after the first start: the older one edited goes on counting
 		# while network.map_downloads isn't set; MAP DOWNLOADS written, as its
 		# row and Don't ask again do, decides; reset goes back to the older one)
 		case.path.write_text(with_lines(case.text(), {"network.playlist_downloads": '"never"'}))
-		check(playlist_of(case) == ((downloads or '"never"').strip('"')), f"{label}: edited")
+		check(playlist_of(case) == "never", f"{label}: edited")
 		for word in ("always", "ask"):
-			case.run("write", "network.map_downloads", word)
-			check(playlist_of(case) == word, f"{label}: written {word}")
-		check(not re.search(r'^playlist_downloads = (?!"never")', case.text(), re.M), f"{label}: playlist_downloads written")
-		case.run("reset", "network.map_downloads")
-		check(playlist_of(case) == "never", f"{label}: reset")
+			case.run("playlist", word)
+			check(playlist_of(case) == word, f"{label}: chosen {word}")
+			check(not re.search(r"^playlist_downloads = ", case.text(), re.M) and
+				re.search(r'^# playlist_downloads = "ask"$', case.text(), re.M), f"{label}: older line after a choice")
+		case.path.write_text(with_lines(case.text(), {"network.playlist_downloads": '"never"'}))
+		case.run("playlist", "reset")
+		check(playlist_of(case) == "ask" and not re.search(r"^(?:map|playlist)_downloads = ", case.text(), re.M),
+			f"{label}: reset")
 
 
 def test_rows_downloads(program, directory, kind):
@@ -2186,12 +2196,18 @@ def test_rows_downloads(program, directory, kind):
 	check(rows["network.map_downloads"] == ("ASK", 0, 0, 3), f"rows/downloads: {rows}")
 	if rows["network.map_downloads_from_host"]:
 		check(rows["network.map_downloads_from_host"] == ("OFF", 0, 0, 3), f"rows/downloads: from host {rows}")
-	case.path.write_text(with_lines(text, {"network.playlist_downloads": '"never"'}))
+	# (a step: the older line commented out where it is, the choice decides)
+	older = with_lines(text, {"network.playlist_downloads": '"never"'})
+	case.path.write_text(older)
 	_, output = case.run("rows", "change", "network.map_downloads", "1")
 	check(row_values(output)["network.map_downloads"][:2] == ("ALWAYS", 1) and '\nmap_downloads = "always"' in case.text()
-		and '\nplaylist_downloads = "never"' in case.text() and playlist_of(case) == "always", f"rows/downloads: {output}")
+		and '\n# playlist_downloads = "ask"' in case.text() and playlist_of(case) == "always", f"rows/downloads: {output}")
+	# (DEFAULTS: both back to following the default)
+	case.path.write_text(with_lines(older, {"network.map_downloads": '"always"'}))
+	check(playlist_of(case) == "never", "rows/downloads: both set, the stricter")
 	_, output = case.run("rows", "page", "network.map_downloads:0:1", "value", "network.map_downloads")
-	check("network.map_downloads.accept=2" in output and playlist_of(case) == "never", f"rows/downloads: defaults {output}")
+	check("network.map_downloads.accept=2" in output and playlist_of(case) == "ask" and
+		not re.search(r"^(?:map|playlist)_downloads = ", case.text(), re.M), f"rows/downloads: defaults {output}")
 
 
 WINDOW_OLD = ("display.fullscreen", "display.window_scale")

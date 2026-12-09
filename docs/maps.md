@@ -228,8 +228,8 @@ or Failed (no answer). The full reason is in `logs/debug.txt`.
 
 **From the host.** Some maps aren't on HaloNet or Chupathingy maps. The game
 can get those from the game's host instead, peer to peer, but only if you
-turn it on. `network.map_downloads_from_host` in `config.toml` (FROM OTHER
-PLAYERS in Network Settings, and in the setup screen's Network tab) is
+turn it on. `network.map_downloads_from_host` in `config.toml` (MAPS FROM
+HOSTS in Network Settings, and in the setup screen's Network tab) is
 `"off"` by default. With `"ask"`, the game asks each time: "Download
 <name>.map from the host?", with this under it:
 

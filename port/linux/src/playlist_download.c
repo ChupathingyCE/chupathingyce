@@ -580,7 +580,7 @@ int playlist_download_setting(void)
 /* (Don't ask again: MAP DOWNLOADS, the one setting for both) */
 void playlist_download_set_setting(int setting)
 {
-	config_write("network.map_downloads", map_archive_setting_word(setting));
+	config_map_downloads_choose(map_archive_setting_word(setting));
 }
 
 int playlist_download_possible(void)

@@ -4211,23 +4211,28 @@ static float draw_fitted_lines(
 	return y;
 }
 
-/* the offer's "Don't ask again" at y, ticked or not (Y, or a click on it) */
+/* (the tick of the map offers and the playlist offer, whose answer is MAP
+DOWNLOADS's for both: config_map_downloads_choose) */
+#define DONT_ASK_MAPS "DON'T ASK AGAIN FOR MAPS"
+
+/* the offer's "Don't ask again" (label) at y, ticked or not (Y, or a click on it) */
 static void draw_dont_ask(
-	float y)
+	float y,
+	char const *label)
 {
 	float center = CONNECT_X + CONNECT_WIDTH / 2;
 	float glyph = 15.0f, box = 10.0f;
 	float width, x;
 
 	width = ui_overlay_button_width(UI_BUTTON_Y, glyph) + 6 + box + 6 +
-		ui_overlay_text_width(UI_FONT_MENU, 11.0f, "DON'T ASK AGAIN");
+		ui_overlay_text_width(UI_FONT_MENU, 11.0f, label);
 	x = center - width / 2;
 	x += ui_overlay_button(UI_BUTTON_Y, glyph, x, y, 0xFFFFFFFF) + 6;
 	ui_overlay_outline(x, y + (glyph - box) / 2, box, box, 2, 1.0f, COLOR_PROMPT);
 	if (browser_screen.offer_dont_ask)
 		ui_overlay_rect(x + 2.5f, y + (glyph - box) / 2 + 2.5f, box - 5, box - 5, 1, COLOR_PROMPT);
 	ui_overlay_text_glow(UI_FONT_MENU, 11.0f, x + box + 6, y + (glyph - 11.0f) / 2 + 0.5f, UI_ALIGN_LEFT,
-		COLOR_PROMPT, 0x3D8BFF60, "DON'T ASK AGAIN");
+		COLOR_PROMPT, 0x3D8BFF60, label);
 	add_target(center - width / 2 - 6, y - 6, center + width / 2 + 6, y + glyph + 6, UI_BUTTON_Y);
 }
 
@@ -4358,7 +4363,7 @@ static void draw_map_offer(
 				dialog_prompts(NUMBEROF(workshop_buttons), workshop_buttons, workshop_words);
 				break;
 			}
-			draw_dont_ask(y);
+			draw_dont_ask(y, "DON'T ASK AGAIN");
 			dialog_prompts(NUMBEROF(buttons), buttons, words);
 			break;
 		}
@@ -4369,7 +4374,7 @@ static void draw_map_offer(
 		ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 86, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90, text);
 		ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 106, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90,
 			browser_screen.offer_ours ? "HaloNet or " MAP_REPO_TITLE "?" : "community map repository?");
-		draw_dont_ask(y);
+		draw_dont_ask(y, DONT_ASK_MAPS);
 		dialog_prompts(NUMBEROF(buttons), buttons, words);
 		break;
 	}
@@ -4389,7 +4394,7 @@ static void draw_map_offer(
 			MAP_HOST_DISCLAIMER_FIRST);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 144, UI_ALIGN_CENTER, COLOR_WARN,
 			MAP_HOST_DISCLAIMER_SECOND);
-		draw_dont_ask(CONNECT_Y + 196);
+		draw_dont_ask(CONNECT_Y + 196, "DON'T ASK AGAIN");
 		dialog_prompts(NUMBEROF(buttons), buttons, words);
 		break;
 	}
@@ -4592,14 +4597,14 @@ static void draw_playlist_offer(
 				"Download from Chupathingy?");
 			y = CONNECT_Y + 262;
 			width = ui_overlay_button_width(UI_BUTTON_Y, glyph) + 6 + box + 6 +
-				ui_overlay_text_width(UI_FONT_MENU, 11.0f, "DON'T ASK AGAIN");
+				ui_overlay_text_width(UI_FONT_MENU, 11.0f, DONT_ASK_MAPS);
 			x = center - width / 2;
 			x += ui_overlay_button(UI_BUTTON_Y, glyph, x, y, 0xFFFFFFFF) + 6;
 			ui_overlay_outline(x, y + (glyph - box) / 2, box, box, 2, 1.0f, COLOR_PROMPT);
 			if (browser_screen.playlist_dont_ask)
 				ui_overlay_rect(x + 2.5f, y + (glyph - box) / 2 + 2.5f, box - 5, box - 5, 1, COLOR_PROMPT);
 			ui_overlay_text_glow(UI_FONT_MENU, 11.0f, x + box + 6, y + (glyph - 11.0f) / 2 + 0.5f, UI_ALIGN_LEFT,
-				COLOR_PROMPT, 0x3D8BFF60, "DON'T ASK AGAIN");
+				COLOR_PROMPT, 0x3D8BFF60, DONT_ASK_MAPS);
 			add_target(center - width / 2 - 6, y - 6, center + width / 2 + 6, y + glyph + 6, UI_BUTTON_Y);
 			dialog_prompts(NUMBEROF(buttons), buttons, download_words);
 		}

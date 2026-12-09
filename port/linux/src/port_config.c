@@ -8267,8 +8267,8 @@ const char *config_playlist_downloads(void)
 	if (config_getenv("HALO_NET_PLAYLIST_DOWNLOADS"))
 		return config_string("network.playlist_downloads");
 #endif
-	/* (set: in the file or the environment, or written this run, as its
-	row and the downloads' Don't ask again do, and not reset since) */
+	/* (set: in the file or the environment, or written this run, and not
+	reset since) */
 	if (index >= 0 && older >= 0 && config_setting_kind("network.map_downloads") >= 0)
 	{
 		config_value("network.map_downloads", _config_string);
@@ -8277,7 +8277,42 @@ const char *config_playlist_downloads(void)
 		given = config_touched[older] > 0 || (!config_touched[older] && config_given[older]);
 		pthread_mutex_unlock(&config_lock);
 	}
-	return !chosen && given ? config_string("network.playlist_downloads") : config_string("network.map_downloads");
+	if (!given)
+		return config_string("network.map_downloads");
+	if (!chosen)
+		return config_string("network.playlist_downloads");
+	/* (both set: the stricter, never over ask over always, until MAP
+	DOWNLOADS is chosen again, config_map_downloads_choose) */
+	{
+		static const char *const order[] = { "never", "ask", "always" };
+		const char *map = config_string("network.map_downloads"), *playlist = config_string("network.playlist_downloads");
+		int map_rank = 1, playlist_rank = 1, rank;
+
+		for (rank = 0; rank < 3; rank++)
+		{
+			if (!SDL_strncasecmp(map, order[rank], strlen(order[rank]) + 1))
+				map_rank = rank;
+			if (!SDL_strncasecmp(playlist, order[rank], strlen(order[rank]) + 1))
+				playlist_rank = rank;
+		}
+		return order[map_rank < playlist_rank ? map_rank : playlist_rank];
+	}
+}
+
+int config_map_downloads_choose(const char *word)
+{
+	if (!config_write("network.map_downloads", word))
+		return 0;
+	/* (an older file's playlist setting commented out where it is, nothing
+	added: the choice made now decides for playlists too) */
+	config_reset("network.playlist_downloads");
+	return 1;
+}
+
+void config_map_downloads_reset(void)
+{
+	config_reset("network.map_downloads");
+	config_reset("network.playlist_downloads");
 }
 
 int config_hdr_choose(const char *level)

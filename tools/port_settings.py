@@ -359,7 +359,7 @@ SCREENS = {
             # (port/linux/src/map_download.c, "From the host": its help is the
             # disclaimer, the one place besides the download's own question
             # where ALWAYS can be picked)
-            ("FROM OTHER PLAYERS:", "network.map_downloads_from_host",
+            ("MAPS FROM HOSTS:", "network.map_downloads_from_host",
              [("OFF", "off"), ("ASK", "ask"), ("ALWAYS", "always")],
              "From the host, not us, and we haven't checked them.", "desktop android"),
             ("JOIN FROM CLIPBOARD:", "network.join_from_clipboard",
