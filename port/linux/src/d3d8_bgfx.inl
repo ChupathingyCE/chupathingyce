@@ -58,6 +58,10 @@ FreeBSD's or Android's (tools/bgfx_build.py) */
 #include "rasterizer/render_device.h"
 #include "rd_lower.h"
 #include "build_identity.h"
+
+/* the frame rate counter's second line (source/main/main.c): the GPU memory
+bgfx reports, set as frames are drawn; empty with OpenGL */
+extern char main_framerate_memory[32];
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
@@ -118,6 +122,45 @@ static struct
 	char settings[200];
 } bg_telemetry;
 
+/* the GPU memory bgfx reports, by kind (bgfx_memory_type_t): what the
+renderer allocated where it counts it, else bgfx's estimate (textures and
+targets); a kind it does not report is left out */
+static const char *const bg_memory_names[BGFX_MEMORY_TYPE_COUNT] =
+	{ "textures", "targets", "buffers", "uniforms", "staging", "swap chain", "internal" };
+
+static int64_t bg_memory_kind(const bgfx_stats_t *stats, int kind)
+{
+	return stats->memoryUsed[kind] > 0 ? stats->memoryUsed[kind] : 0;
+}
+
+static int64_t bg_memory_total(const bgfx_stats_t *stats)
+{
+	int64_t total = 0;
+	int kind;
+
+	for (kind = 0; kind < BGFX_MEMORY_TYPE_COUNT; kind++)
+		total += bg_memory_kind(stats, kind);
+	return total;
+}
+
+/* "412 MB: textures 300, targets 96, ...": the memory by kind, in MB */
+static int bg_memory_text(char *text, size_t size, const int64_t *used)
+{
+	int64_t total = 0;
+	int kind, length;
+
+	for (kind = 0; kind < BGFX_MEMORY_TYPE_COUNT; kind++)
+		total += used[kind] > 0 ? used[kind] : 0;
+	length = snprintf(text, size, "%lld MB:", (long long)(total >> 20));
+	for (kind = 0; kind < BGFX_MEMORY_TYPE_COUNT && length > 0 && (size_t)length < size; kind++)
+	{
+		if (used[kind] > 0)
+			length += snprintf(text + length, size - (size_t)length, "%s %s %lld", kind ? "," : "",
+				bg_memory_names[kind], (long long)(used[kind] >> 20));
+	}
+	return length;
+}
+
 /* "textures 812/4096, frame buffers ...": bgfx's handles in use (its last
 frame's numbers) against its limits, and the memory it reports */
 static void bg_telemetry_counts(char *text, size_t size)
@@ -138,11 +181,17 @@ static void bg_telemetry_counts(char *text, size_t size)
 		(unsigned)limits->maxUniforms, (unsigned)stats->numOcclusionQueries, (unsigned)limits->maxOcclusionQueries);
 	if (used < 0 || (size_t)used >= size)
 		return;
-	if (stats->textureMemoryUsed > 0 || stats->rtMemoryUsed > 0)
-		used += snprintf(text + used, size - (size_t)used, "; texture memory %lld MB, targets %lld MB",
-			(long long)(stats->textureMemoryUsed >> 20), (long long)(stats->rtMemoryUsed >> 20));
+	{
+		char memory[300];
+
+		bg_memory_text(memory, sizeof(memory), stats->memoryUsed);
+		used += snprintf(text + used, size - (size_t)used, "; GPU memory %s; transient textures %lld MB, "
+			"%lld MB shared%s", memory, (long long)(stats->transientTextureMemoryUsed >> 20),
+			(long long)(stats->transientTextureMemoryAliased >> 20),
+			(bgfx_get_caps()->supported & BGFX_CAPS_TEXTURE_ALIASING) ? "" : " (estimated: no aliasing here)");
+	}
 	if (used > 0 && (size_t)used < size && stats->gpuMemoryMax > 0)
-		snprintf(text + used, size - (size_t)used, "; GPU memory %lld/%lld MB", (long long)(stats->gpuMemoryUsed >> 20),
+		snprintf(text + used, size - (size_t)used, "; the driver's count %lld/%lld MB", (long long)(stats->gpuMemoryUsed >> 20),
 			(long long)(stats->gpuMemoryMax >> 20));
 }
 
@@ -157,6 +206,9 @@ struct bg_vertex_counts
 {
 	unsigned int most, dynamic_most, minute_most, minute_dynamic_most;
 	unsigned long made, dropped, updated, failed, frames;
+	/* the GPU memory of the frame that had the most (bgfx's memoryUsed),
+	and that frame's by kind */
+	int64_t memory_most, memory_kinds[BGFX_MEMORY_TYPE_COUNT];
 };
 static struct bg_vertex_counts bg_vertex_map;
 /* the counts as the last frame left them, and their map, for the line at
@@ -2632,6 +2684,20 @@ static void bg_vertex_map_frame(void)
 		bg_vertex_map.minute_most = plain;
 	if (dynamic > bg_vertex_map.minute_dynamic_most)
 		bg_vertex_map.minute_dynamic_most = dynamic;
+	{
+		int64_t total = bg_memory_total(stats);
+
+		if (total > bg_vertex_map.memory_most)
+		{
+			bg_vertex_map.memory_most = total;
+			memcpy(bg_vertex_map.memory_kinds, stats->memoryUsed, sizeof(bg_vertex_map.memory_kinds));
+		}
+		/* (the frame rate counter's second line, display_framerate:
+		main.c draws it, twice a second's worth of frames apart) */
+		if (bg_vertex_map.frames % 30 == 1)
+			snprintf(main_framerate_memory, sizeof(main_framerate_memory), "VRAM %lld MB",
+				(long long)(total >> 20));
+	}
 	bg_vertex_map_keep();
 }
 
@@ -2646,6 +2712,14 @@ static void bg_vertex_map_line(const char *map, const struct bg_vertex_counts *c
 			counts->most, (unsigned)limits->maxVertexBuffers, counts->dynamic_most,
 			(unsigned)limits->maxDynamicVertexBuffers, counts->made, counts->dropped, counts->updated, counts->frames,
 			counts->failed);
+	/* (its GPU memory at the most: game issues #2205, #1367) */
+	if (*map && counts->frames && counts->memory_most > 0)
+	{
+		char memory[300];
+
+		bg_memory_text(memory, sizeof(memory), counts->memory_kinds);
+		platform_log("bgfx: %s had at most %s", map, memory);
+	}
 }
 
 /* the map that was drawn until now: its vertex buffers, and its counts
@@ -2656,6 +2730,8 @@ static void bg_vertex_map_log(const char *map)
 	bg_vertex_map.most = bg_vertex_map.dynamic_most = 0;
 	bg_vertex_map.made = bg_vertex_map.dropped = bg_vertex_map.updated = 0;
 	bg_vertex_map.failed = bg_vertex_map.frames = 0;
+	bg_vertex_map.memory_most = 0;
+	memset(bg_vertex_map.memory_kinds, 0, sizeof(bg_vertex_map.memory_kinds));
 	/* (so that the game's end does not log this map again) */
 	bg_vertex_map_keep();
 }
