@@ -15,9 +15,9 @@ typedef char network_rules_layout_kinds_fit[sizeof(((struct network_rules_layout
 	DELTA_LAYOUT_KIND_BYTES ? 1 : -1];
 typedef char network_rules_layout_head_fits[NETWORK_RULES_SETTINGS_HEAD_SIZE == 0x3320 ? 1 : -1];
 
-int network_rules_floor_contact(int airborne, int has_support_surface, int elevator_ticks)
+int network_rules_floor_contact(int airborne, int elevator_ticks)
 {
-	return !airborne && has_support_surface && elevator_ticks == NETWORK_RULES_ELEVATOR_CONTACT_TICKS;
+	return !airborne && elevator_ticks == NETWORK_RULES_ELEVATOR_CONTACT_TICKS;
 }
 
 int network_rules_riding_elevator(int elevator_is_machine, int elevator_moving, int floor_contact)

@@ -282,6 +282,16 @@ dedicated server keeps waiting for a second player: it never needs this. */
 #define DEFAULT_START_ALONE "true"
 #endif
 
+/* What draws the Chupathingy menus' Video, Audio and Network Setup and
+Delta Privacy: the overlay where the build has it (the Guide's builds,
+menu_screens.c), the pages of widgets elsewhere (the consoles, which show
+the Xbox menus, and the dedicated server) */
+#ifdef HALO_GUIDE
+#define DEFAULT_MENUS_ENGINE "\"overlay\""
+#else
+#define DEFAULT_MENUS_ENGINE "\"widgets\""
+#endif
+
 /* The particles, and the dynamic lights that light the level: the consoles
 keep fewer (the Switch's particles, HALO_CONSOLE_PARTICLE_TICKS and
 HALO_CONSOLE_LIGHT_LIMITS); the desktop has the Xbox's look, unlimited */
@@ -671,10 +681,10 @@ static const struct config_setting config_settings[] =
 		"Which menus to use: \"chupathingy\" or \"xbox\".\n"
 		"Put your own menus in a menus folder next to config.toml.\n"
 		"Restart Chupathingy after a change." },
-	{ "display.menus_engine", _config_string, "\"widgets\"", "HALO_MENUS_ENGINE", _environment_value, _platform_all,
+	{ "display.menus_engine", _config_string, DEFAULT_MENUS_ENGINE, "HALO_MENUS_ENGINE", _environment_value, _platform_all,
 		"What draws the Chupathingy menus' Video, Audio and Network Setup and\n"
-		"Delta Privacy: \"widgets\" (Halo's menu engine) or \"overlay\" (the\n"
-		"Delta Guide's, drawn at the window's resolution). Being tested. A\n"
+		"Delta Privacy: \"overlay\" (the Delta Guide's, drawn at the window's\n"
+		"resolution) or \"widgets\" (Halo's menu engine, the older pages). A\n"
 		"change shows the next time one of them opens." },
 	{ "display.duct_tape_logo", _config_boolean, "false", "HALO_DUCT_TAPE_LOGO", _environment_value, _platform_all,
 		"Tape over the main menu's logo, in the Chupathingy menus. A certain\n"
@@ -2326,6 +2336,16 @@ static const struct config_setting config_settings[] =
 		"In an automated test game, every player gets active camouflage this\n"
 		"many seconds in, for 20 seconds. 0 never does. For automated tests\n"
 		"only: it changes the game itself, so never leave it set on a host." },
+	{ "debug.network_test_elevator", _config_string, "\"\"", "HALO_NETWORK_TEST_ELEVATOR", _environment_value,
+		_platform_all,
+		"In an automated co-op test game, \"<seconds>[:<elevator>[:<rise>[:<bsp>]]]\":\n"
+		"the level's opening cutscene skipped, the host switches to that\n"
+		"structure BSP (-1: the one with the elevator) and erases the AI, each\n"
+		"machine puts its own players that high over the elevator (the first,\n"
+		"0, if not given), the host sends it to its other end every this many\n"
+		"seconds, and every machine logs its riders each tick while it moves.\n"
+		"Empty never does. For automated tests only: it changes the game\n"
+		"itself, so never leave it set on a host." },
 	{ "debug.network_test_melee", _config_real, "0.0", "HALO_NETWORK_TEST_MELEE", _environment_value, _platform_all,
 		"Every this many seconds, an automated test host brings its last player\n"
 		"in front of its first, and one strikes the other with melee. The host's\n"
@@ -2435,7 +2455,7 @@ static const struct config_setting config_settings[] =
 	{ "debug.determinism_positions", _config_string, "\"\"", "HALO_DETERMINISM_POSITIONS", _environment_value,
 		_platform_all,
 		"With debug.determinism: a file that gets each player's unit position,\n"
-		"velocity and vitality after each tick (tools/test_tricks.py). Leave it\n"
+		"velocity and vitality after each tick. Leave it\n"
 		"empty for none." },
 	{ "debug.determinism_ticks", _config_integer, "0", "HALO_DETERMINISM_TICKS", _environment_value, _platform_all,
 		"With debug.determinism: quit after this many game ticks. 0 never does." },
@@ -3042,7 +3062,7 @@ static int config_frame_rate_pending;
 light shafts, which the desktop OpenGL renderer draws where
 modern_lighting.c has its real code (CONFIG_GLOW_SHAFTS_DRAWN: Windows,
 Linux and FreeBSD, 32-bit and 64-bit). Asked about once with the new
-defaults (generation 14), where they are drawn; until then they are, and
+defaults (generation 16), where they are drawn; until then they are, and
 the new settings write "on" (config_retire_old_values does it unasked
 where "shafts" draws as "on") */
 static int config_glow_shafts_pending;
@@ -3397,15 +3417,18 @@ level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
 it is asked; 12, the Performance preset on the Steam Link (display.preset,
 v0.9.3); 13, smooth motion at a frame rate an older file has beside
-display.interpolation false (config_frame_rate_pending, v0.9.3); 14, the
-glow without the sun's light shafts, display.glow "shafts" retired
+display.interpolation false (config_frame_rate_pending, v0.9.3); 14 was
+kept for display.glow's retired values and never used; 15, the Chupathingy
+menus' settings pages on the overlay (display.menus_engine, v0.9.3), asked
+of the files with the Chupathingy menus only (config_find_new_defaults);
+16, the glow without the sun's light shafts, display.glow "shafts" retired
 (config_glow_shafts_pending, v0.9.3). A file answered for an earlier
 generation is asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 14
+#define CONFIG_DEFAULTS_GENERATION 16
 /* (generation 13's question: config_frame_rate_pending) */
 #define CONFIG_FRAME_RATE_GENERATION 13
-/* (generation 14's: config_glow_shafts_pending) */
-#define CONFIG_GLOW_SHAFTS_GENERATION 14
+/* (generation 16's: config_glow_shafts_pending) */
+#define CONFIG_GLOW_SHAFTS_GENERATION 16
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -4203,6 +4226,12 @@ static const struct
 	"xbox" or tuning.preset "potato", keeps it) */
 	{ "display.preset", "\"chupathingy\"", 0, "The Performance preset", 12 },
 #endif
+#ifdef HALO_GUIDE
+	/* the pages of widgets, the default until 0.9.3 drew Video, Audio and
+	Network Setup and Delta Privacy on the overlay (a file that names
+	"widgets" keeps them) */
+	{ "display.menus_engine", "\"widgets\"", 0, "The new Video, Audio and Network pages", 15 },
+#endif
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))
@@ -4768,6 +4797,23 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 		if (config_pending[index])
 			config_pending_old[index] = config_old_defaults[old].default_value;
 	}
+#ifdef HALO_GUIDE
+	/* (the pages display.menus_engine draws are the Chupathingy menus' only:
+	a file that names the Xbox menus never sees them, so it isn't asked; one
+	at the Xbox's old default, asked to move to the Chupathingy menus, is) */
+	{
+		long engine = config_setting_index("display.menus_engine");
+		long menus = config_setting_index("display.menus");
+		toml_datum_t named = toml_seek(table, "display.menus");
+
+		if (engine >= 0 && config_pending[engine] && menus >= 0 && !config_pending[menus] &&
+			named.type == TOML_STRING && strcmp(named.u.s, "chupathingy"))
+		{
+			config_pending[engine] = 0;
+			config_pending_old[engine] = NULL;
+		}
+	}
+#endif
 	/* (smooth motion: a frame rate beside display.interpolation false, both
 	in the file, config_frame_rate_pending) */
 	if (answered_generation < CONFIG_FRAME_RATE_GENERATION && config_setting_kind("display.max_fps") >= 0)
@@ -5443,7 +5489,7 @@ static const struct
 	/* ("gearbox" and the older "pc", Gearbox's retired menus, are read as
 	"xbox", and the player told once: config_menus_retired_pending) */
 	{ "display.menus", { "xbox", "gearbox", "pc", "chupathingy", NULL }, NULL },
-	{ "display.menus_engine", { "widgets", "overlay", NULL }, "\"widgets\"" },
+	{ "display.menus_engine", { "widgets", "overlay", NULL }, DEFAULT_MENUS_ENGINE },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
 	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
@@ -5721,7 +5767,9 @@ static const struct
 	(fewer particles, every other loose one drawn, the decals and, outside
 	network games, the grass and weather left out). A network game holds
 	the knobs that could hide a player or show one (particles.c,
-	object_lights.c, render.c's render_tuning) */
+	object_lights.c, render.c's render_tuning). It leaves the present mode
+	at the Xbox's own vblank: with "adaptive" the Xbox held a frame in
+	Present for seconds in online games (warthog-xbox #187) */
 	const char *xbox_performance;
 } config_tuning_knobs[] =
 {
@@ -5735,7 +5783,7 @@ static const struct
 	{ "display.per_pixel_lighting", "per_pixel", 0, 0, 0, "false", NULL },
 	{ "display.light_effects", "light_effects", 0, 0, 0, "off", NULL },
 	{ "display.resolution_scaling", "scaling", 0, 0, 0, "original", NULL },
-	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, "adaptive" },
+	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, NULL },
 	{ "tuning.particle_thinning", "thinning", 0, 1, 4, NULL, "2" },
 	{ "tuning.effects", "effects", _tuning_words, 0, 0, NULL, "minimal" },
 	{ "tuning.shadow_pixels", "shadow_pixels", 0, 30, 400, NULL, "120" },
@@ -7767,6 +7815,19 @@ const char *config_setting_name(int index)
 	if (index < 0 || (size_t)index >= NUMBER_OF_CONFIG_SETTINGS)
 		return NULL;
 	return config_settings[index].platforms & CONFIG_PLATFORM ? config_settings[index].name : "";
+}
+
+const char *config_section_name(int index)
+{
+	return index >= 0 && (size_t)index < NUMBER_OF_CONFIG_SECTIONS ? config_sections[index].name : NULL;
+}
+
+int config_setting_retired(const char *name)
+{
+	long index = config_setting_index(name);
+
+	return index >= 0 && (config_settings[index].platforms & CONFIG_PLATFORM) &&
+		(config_settings[index].platforms & _platform_old) != 0;
 }
 
 int config_setting_kind(const char *name)

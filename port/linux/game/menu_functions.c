@@ -2310,8 +2310,7 @@ static void focus_widget(struct widget_instance *list, struct widget_instance *r
 
 /* A nested list of more rows than fit above the help line (Video Setup's
 INTERFACE, sixteen rows) scrolls: only the views tools/port_settings.py
-names in "scrolls", listed here (tools/test_settings_layout.py checks the
-two agree). Its rows keep the places the layout gave them, and the window
+names in "scrolls", listed here (the two must agree). Its rows keep the places the layout gave them, and the window
 shown runs from the list's first row to the last that ends above the help
 line, the place port_settings.py gives the view's mark; the rows before and after it are put off the screen, where they are
 not drawn but still take the focus, and the window follows the row with the
@@ -9138,16 +9137,16 @@ static wchar_t const *host_setup_help(short row)
 		return host_setup.player_names ? L"Players can show names above heads." :
 			L"Names show only on the player aimed at, as on the Xbox.";
 	case _host_row_follow_camera:
-		return host_setup.follow_camera ? L"Players can watch a teammate while they wait to respawn." :
-			L"Only the death camera while waiting to respawn, as on the Xbox.";
+		return host_setup.follow_camera ? L"Players can watch a teammate while they respawn." :
+			L"Only the death camera while you wait, as on the Xbox.";
 	case _host_row_air_turn_aim:
 		return host_setup.air_turn_aim ? L"Shots after a mid-air turn go where players aim." :
-			L"Shots after a mid-air turn leave at an angle, as on the Xbox.";
+			L"Mid-air turn shots leave at an angle, as on the Xbox.";
 	case _host_row_opence_welcome:
 		return host_setup.opence_welcome ? L"Legacy players get one line about Chupathingy." :
 			L"Legacy players get no line from you.";
 	case _host_row_rules:
-		return L"Team switching, chat filter, aim assist, player names, follow camera, 180 glitch, Legacy welcome.";
+		return L"Team switching, chat filter, aim assist and more.";
 	case _host_row_start:
 		return host_help_with_status(L"Open the lobby.", with_status, NUMBEROF(with_status));
 	}

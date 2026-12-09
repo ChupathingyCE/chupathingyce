@@ -1,6 +1,6 @@
 {
   "registry": 1,
-  "description": "Every number Delta assigns. registry.md explains each one. Numbers are assigned by pull request to this repository and never reused (CONTRIBUTING.md). Chupathingy's game repository checks its code against its own copy of this registry (docs/delta/registry.json there, kept in step with this file; tools/test_delta_registry.py there), not yet against this file.",
+  "description": "Every number Delta assigns. registry.md explains each one. Numbers are assigned by pull request to this repository and never reused (CONTRIBUTING.md). Chupathingy's game repository keeps its code in step with its own copy of this registry (docs/delta/registry.json there, kept in step with this file).",
   "platforms": [
     {
       "number": 0,

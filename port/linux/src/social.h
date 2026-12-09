@@ -8,8 +8,7 @@ site's friends polling and what its answer holds (browser.c's thread asks,
 delta_profile.c reads it), and when this copy tells the site it is playing
 (presence: POST /v1/presence, browser.c's thread sends it).
 
-No SDL, no drawing and no game here, so its tests build anywhere
-(port/linux/tests/social_test.c, tools/test_c_units.py). Times are a
+No SDL, no drawing and no game here, so it builds anywhere. Times are a
 millisecond clock's (p2p_now, system_milliseconds), compared by difference
 so that they may wrap.
 */

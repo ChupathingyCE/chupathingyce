@@ -1717,6 +1717,12 @@ void ui_widget_port_text_override_set(struct widget_instance *box, wchar_t const
 	ui_widget_port_override_text = box ? text : NULL;
 }
 
+void ui_widget_port_text_override_clear(struct widget_instance *box)
+{
+	if (box && box == ui_widget_port_override_box)
+		ui_widget_port_text_override_set(NULL, NULL);
+}
+
 static struct ui_widget_bss_prefix ui_widget_globals_storage;
 
 #define string_data ui_widget_globals_storage.string_data
@@ -4446,8 +4452,7 @@ static boolean ui_widget_setup_entry_item(
 
 /* the row's words and its description's. The setup screen's row is SETUP
 here: the Xbox's own third row is already ADVANCED SETUP (its controls), so
-the Chupathingy menus' name for it would show twice
-(tools/test_menu_unique_rows.py) */
+the Chupathingy menus' name for it would show twice */
 static wchar_t const *ui_widget_setup_entry_label(
 	short kind)
 {

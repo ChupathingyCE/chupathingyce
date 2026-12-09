@@ -472,6 +472,12 @@ platform.h) */
 
 static struct cached_map_file ce_map_file;
 static char ce_map_name[64];
+/* the file of the map the game has open in that slot (cache_file_open), kept
+open until it closes: a host checks the map it will play before it loads it
+(ce_map_open), which takes the slot from the menus' map. When that game never
+starts, the menus' map is still the one loaded, and its reads stay in its own
+file (an OpenSauce mod's menus are a map of the slot too: SPV3's ui.yelo) */
+static HANDLE ce_loaded_map_file;
 /* each request's file, if not the map's: a Custom Edition map's resource
 map, for its indexed tags' pixels and samples (port/linux/game/ce_resources.c) */
 static HANDLE ce_request_files[MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS];
@@ -531,7 +537,8 @@ static boolean ce_map_open(
 	/* (one refused as it loaded: its slot let go of) */
 	if (ce_map_refused_open && ce_map_file.file)
 	{
-		CloseHandle(ce_map_file.file);
+		if (ce_map_file.file != ce_loaded_map_file)
+			CloseHandle(ce_map_file.file);
 		ce_map_file.file = NULL;
 		ce_map_name[0] = 0;
 	}
@@ -635,7 +642,7 @@ static boolean ce_map_open(
 #endif
 		ce_map_check(file, map_name, header.file_length, header.tag_data_offset, header.tag_data_size)))
 	{
-		if (ce_map_file.file)
+		if (ce_map_file.file && ce_map_file.file != ce_loaded_map_file)
 			CloseHandle(ce_map_file.file);
 		ce_refused_map_name[0] = 0;
 		ce_map_file.file = file;
@@ -722,6 +729,8 @@ from it as its tags load (port/linux/game/ce_resources.c) */
 HANDLE cache_files_ce_map_file(
 	void)
 {
+	if (cache_file_globals.open_map_file_index == CE_MAP_FILE_INDEX && ce_loaded_map_file)
+		return ce_loaded_map_file;
 	return ce_map_file.file && ce_map_file.file != INVALID_HANDLE_VALUE ? ce_map_file.file : NULL;
 }
 
@@ -1274,6 +1283,13 @@ void cache_file_close(
 		cache_requests_flush();
 		cache_file_globals.open_map_file_index = NONE;
 	}
+#ifdef HALO_CUSTOM_EDITION
+	/* port: (ce_loaded_map_file) the map's file let go of, unless it is
+	still the one in the slot */
+	if (ce_loaded_map_file && ce_loaded_map_file != ce_map_file.file)
+		CloseHandle(ce_loaded_map_file);
+	ce_loaded_map_file = NULL;
+#endif
 
 	return;
 }
@@ -1313,6 +1329,12 @@ boolean cache_file_open(
 		0,
 		MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS * sizeof(struct cache_file_request));
 	cache_file_globals.open_map_file_index = map_file_index;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: (ce_loaded_map_file) */
+	if (ce_loaded_map_file && ce_loaded_map_file != ce_map_file.file)
+		CloseHandle(ce_loaded_map_file);
+	ce_loaded_map_file = map_file_index == CE_MAP_FILE_INDEX ? ce_map_file.file : NULL;
+#endif
 	memcpy(
 		header,
 		&cached_map_file_get(map_file_index)->header,
@@ -2108,6 +2130,11 @@ static long cached_map_file_get_size(
 static HANDLE cached_map_file_get_handle(
 	short map_file_index)
 {
+#ifdef HALO_CUSTOM_EDITION
+	/* port: (ce_loaded_map_file) */
+	if (map_file_index == CE_MAP_FILE_INDEX && ce_loaded_map_file)
+		return ce_loaded_map_file;
+#endif
 	return cached_map_file_get(map_file_index)->file;
 }
 

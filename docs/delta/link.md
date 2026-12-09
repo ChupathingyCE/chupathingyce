@@ -626,9 +626,7 @@ on the connections it keeps to our own brokers, the
   Consoles keep polling (they have no Delta friends yet).
 - **The code:** `p2p_signal.c` (`p2p_signal_doorbell`), `p2p.c`
   (`p2p_doorbell`, `p2p_doorbell_rings`), `browser.c` and `social.c` (the
-  ring's poll), and the site's `doorbell.py`. Tests: `tools/test_doorbell.py`
-  (signalling against a local mosquitto with the brokers' ACL, when
-  installed), `tools/test_c_units.py`, and puma's `test_doorbell.py`.
+  ring's poll), and the site's `doorbell.py`. Puma's `test_doorbell.py` tests the site's side.
 
 ## Clans
 

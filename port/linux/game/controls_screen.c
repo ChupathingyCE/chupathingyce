@@ -660,7 +660,7 @@ static void render_controller(
 {
 	short focused = controls_screen.row[_page_controller];
 	short other = NONE, index;
-	char text[128], help[128];
+	char text[128];
 
 	render_row(0, "BUTTON LAYOUT:", controller_layout_preset_title(controls_screen.button_preset), NULL, TRUE);
 	if (controls_screen.capture >= _capture_confirm_release)

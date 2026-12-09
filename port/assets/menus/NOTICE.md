@@ -21,8 +21,9 @@ retail game's menus, which belong to Microsoft and are not covered here.
 
 ## The main menu's Halo logo
 
-`svg/shell/main_menu/halo_logo.png` (and `ce/shell/main_menu/halo_logo__0.png`
-and `halo_logo__0_3x.png`, drawn from it by `tools/ce_menus.py`) is not one of
+`svg/shell/main_menu/halo_logo.png` (which the desktop draws as it is, and
+`ce/shell/main_menu/halo_logo__0_3x.png`, drawn from it by
+`tools/ce_menus.py`) is not one of
 those. It is NinjaMilez's own vector redraw of the Halo menu logo, rendered
 with their own renderer, its surface texture traced from reference imagery,
 given under this repository's license (GPL-3.0-or-later). Credit: NinjaMilez.

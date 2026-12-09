@@ -4,6 +4,13 @@ Most settings are in the game's menus. Everything else is in one file,
 `config.toml`. The game writes it the first time it starts. Every setting is
 in it, commented out at its default, with a line or two about what it does.
 
+On a computer, the setup screen's Settings has the rest too: ALL lists, by
+section, every setting its other tabs don't have. No setting shows twice on
+the setup screen, in the menus or in the Delta Guide. ALL leaves
+out text (addresses, file names, colors), keys, the settings LIGHTING and
+the Steam Link's PRESET set, the game's own records, the older settings a
+newer one took over, and the `debug` and `console` settings.
+
 To change a setting:
 
 1. Close the game.
@@ -45,7 +52,7 @@ A few people look for most:
 | `display.interpolation` | Retired: smooth motion follows `display.max_fps` (30 is the game's own frames). An older file's `false` still keeps the game's own 30 frames a second while `display.max_fps` isn't set, and `HALO_INTERPOLATION` still works over both; new files don't have it. A file with both a frame rate other than 30 and `interpolation = false` is asked once, with the new defaults: Keep mine writes FRAME RATE 30 (`max_fps = 30`), the new settings draw that rate smooth. The dedicated server still reads it. |
 | `display.direct_camera` | Instant aim: the view turns the frame the mouse, stick or touch moves it. On by default; config.toml only. |
 | `display.menus` | `"chupathingy"` (the default: the Xbox's look with Halo PC's settings, profiles and more) or `"xbox"` (as close to the console as can be). The Gearbox menus were retired as a menu set: a file that says `"gearbox"` (or the older `"pc"`) gets the Xbox menus, with a one-time notice, and is then written as `"xbox"` (on a build without the Guide, written so at the first start, and said in the log). |
-| `display.menus_engine` | What draws the Chupathingy menus' Video Setup, Audio Setup, Network Setup and Delta Privacy pages: `"widgets"` (the default: Halo's menu engine, as before) or `"overlay"` (the Delta Guide's, drawn sharp at the window's own resolution, with the same rows, values and help as the Guide). Being tested ahead of the rest of the Chupathingy menus moving over (#1935). A change shows the next time one of those pages opens. |
+| `display.menus_engine` | What draws the Chupathingy menus' Video Setup, Audio Setup, Network Setup and Delta Privacy pages: `"overlay"` (the default since 0.9.3: the Delta Guide's, drawn sharp at the window's own resolution, with the same rows, values and help as the Guide) or `"widgets"` (Halo's menu engine, the older pages). The rest of the Chupathingy menus move over next (#1935). A file from before 0.9.3 is asked once, with the other new defaults; Keep mine writes `"widgets"`. A file that names the Xbox menus isn't asked, since they never show these pages. The consoles show the Xbox menus and keep `"widgets"`. A change shows the next time one of those pages opens. MENUS ENGINE in the Delta Guide's DISPLAY > MENUS. |
 | `display.duct_tape_logo` | `true` puts duct tape over the Chupathingy menus' main menu logo. Off by default. The Konami code on the main menu (Up, Up, Down, Down, Left, Right, Left, Right, B, A) turns it on or off and writes it here. |
 | `display.theme` | The colors of the Delta Guide and the setup screen: `"blue"` (Halo Blue, the default), `"green"` (Dashboard Green), `"orange"` (Visor Orange), `"live"` (Live Orange) or `"red"` (Chupathingy Red). Change it in the setup screen's Display tab or in the Delta Guide's SETTINGS, where it shows at once. |
 | `delta.guide_background` | What the Delta Guide draws behind its panel: `"auto"` (the default: the Xbox dashboard's cellwall with Dashboard Green, a plain dark shade with the other themes), `"cellwall"` or `"plain"`. BACKGROUND in the Delta Guide's SETTINGS. |
@@ -370,10 +377,11 @@ would put them, so it has values of its own, set below its own drawing:
 - `performance`: `effects = "minimal"` (no shine, reflections or decals;
   outside a network game also no grass, rain and snow), shadows from 120
   pixels, objects under 8 pixels left out (debris only in a network game),
-  a late frame shown at once (`present_mode = "adaptive"`), and outside a
-  network game 2 lights, 1 with shine, and 512 particles with every other
-  loose one drawn. A network game keeps 8 lights, 2 with shine, and 1024
-  particles.
+  and outside a network game 2 lights, 1 with shine, and 512 particles with
+  every other loose one drawn. A network game keeps 8 lights, 2 with shine,
+  and 1024 particles. Frames still wait for the TV (`present_mode` stays
+  `"vblank"`): with `"adaptive"` the Xbox held frames in Present for
+  seconds in online games.
 - In big games (more than about 24 players) the original Xbox is held back
   by the game tick, not the drawing. Performance takes the drawing's share of
   the frame down, so it helps there too, but it can't make the tick itself
@@ -386,8 +394,7 @@ would put them, so it has values of its own, set below its own drawing:
   Xbox's own way, so they would change nothing there, and its table leaves
   them out.
 
-The table is made from the code by `tools/tuning_table.py`
-(`tools/test_tuning_table.py` checks it).
+The table is made from the code by `tools/tuning_table.py`.
 
 <!-- tuning table: made by tools/tuning_table.py, don't edit by hand -->
 
@@ -403,7 +410,7 @@ The table is made from the code by `tools/tuning_table.py`
 | `display.per_pixel_lighting` | `false` | no | | | Drawing: lighting work for each pixel instead of each vertex. |
 | `display.light_effects` | `off` | no | | | Drawing: the projectile, muzzle and emitter lights, and their wall tests. |
 | `display.resolution_scaling` | `original` | no | | | Drawing: "original" fills 640x480 instead of the window. |
-| `tuning.present_mode` | nothing | yes | `vblank`; `vblank` or `adaptive` | `adaptive` | Waiting, not work: "adaptive" shows a late frame at once, with a tear, instead of a refresh later. |
+| `tuning.present_mode` | nothing | yes | `vblank`; `vblank` or `adaptive` | nothing | Waiting, not work: "adaptive" shows a late frame at once, with a tear, instead of a refresh later. |
 | `tuning.particle_thinning` | nothing | yes | `1`; 1 to 4 | `2` | Drawing: fewer sprites of loose particles; each is still moved and counted as before. In a network game only past the Xbox's 1024. |
 | `tuning.effects` | nothing | yes | `full`; `full` or `reduced` or `minimal` | `minimal` | Drawing: "reduced" skips the shine, reflection and grass passes; "minimal" also decals and weather. Lens flares and contrails are always drawn; a network game keeps the grass and weather too. |
 | `tuning.shadow_pixels` | nothing | yes | `30`; 30 to 400 | `120` | Drawing: each object's shadow redraws the level under it; an object too small for one is not lit for it either. |

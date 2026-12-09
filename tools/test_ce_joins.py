@@ -925,6 +925,14 @@ def test_between_games_messages_match_capture():
     manager = (ROOT / "source/networking/network_server_manager.c").read_text(encoding="utf-8")
     countdown = _function(manager, "void network_game_server_update_countdown")
     assert "if (server_ce_players_present())\n\t\t\t\t\t\t\tother_players = TRUE;" in countdown
+    # (and no "game over" sound with the game's end: its client plays it
+    # itself as it is told, and Custom Edition's own server sends none, so
+    # it was heard twice; #2293)
+    sound = _function(source, "void server_ce_multiplayer_sound")
+    assert "SOUND_GAME_OVER = 0x01," in sound
+    assert "if (sound_index == SOUND_GAME_OVER)\n\t\treturn;" in sound
+    sounds = (ROOT / "source/game/game_engine_multiplayer_sounds.c").read_text(encoding="utf-8")
+    assert "\t_multiplayer_sound_play_ball,\n\t_multiplayer_sound_game_over,\n" in sounds
 
 
 def test_only_custom_edition_maps():
@@ -1152,6 +1160,30 @@ def test_welcome_line():
     assert "WELCOME_DELAY_MILLISECONDS = 60000" in source
     assert "system_milliseconds() - client->joined_time >= WELCOME_DELAY_MILLISECONDS" in source
     assert "client->welcomed = kept.welcomed;" in source
+
+
+def test_custom_edition_pings_everywhere():
+    """a Custom Edition player's ping, their client's round trip timed from
+    its acknowledgements, is the one every reader of a player's ping gets on
+    the server (distributed_player_ping: our clients' scoreboards, the net
+    health log line, the status page), not 0 or none: its virtual machine has
+    no connection of its own to time (#2334)"""
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    machine = _function(source, "long server_ce_machine_ping")
+    assert "!network_game_server_port_machine_is_virtual(machine_index)" in machine
+    assert "client->machine_index == machine_index" in machine
+    assert "ce_transport_ping(client->peer)" in machine
+    assert "return ping < 0 ? NONE : ping;" in machine
+    distributed = (ROOT / "port/linux/game/network_distributed.c").read_text(encoding="utf-8")
+    ping = _function(distributed, "long distributed_player_ping")
+    # (asked by the player's own machine, before the client machines' list:
+    # a virtual machine is not on it, and a player on none is the host's own,
+    # 0)
+    asked = "server_ce_machine_ping(distributed_player(player_index)->network_player_data.machine_index)"
+    assert ping.index("#ifdef HALO_SERVER") < ping.index(asked) < ping.index("if (machine_index == NONE)\n\t\treturn 0;") < \
+        ping.index("distributed_round_trips[machine_index].valid")
+    # (and both send it: our clients' pings message and the log read it)
+    assert "long ping = distributed_player_ping(player_index);" in _function(distributed, "static void distributed_send_pings")
 
 
 class JoinServer(Server):

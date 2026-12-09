@@ -4496,6 +4496,33 @@ static boolean playlist_profile_change_slayer_rules(
 	return FALSE;
 }
 
+/* port: a built-in profile (Default, Inverted) chosen for multiplayer, where
+its empty name can't be used (player_name_valid): the player's own made from
+it, with the first unused untitled name ("New001") and its controls, as
+Settings makes one (pc_menu_profile_edit_begin). A new install has only the
+built-in ones, and the screens that ask for a profile had no way to make one.
+Its index (profile the new one), else NONE */
+static long player_profile_port_own_from_built_in(
+	short controller_index,
+	struct player_profile *profile)
+{
+	wchar_t name[128];
+	struct player_profile own;
+	long profile_index;
+
+	saved_game_file_get_useable_untitled_profile_name(name);
+	name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1] = L'\0';
+	if (!name[0])
+		return NONE;
+	profile_index = player_profile_new(controller_index, name);
+	if (profile_index == NONE || !player_profile_get(profile_index, &own))
+		return NONE;
+	own.controller_settings = profile->controller_settings;
+	player_profile_save(profile_index, &own);
+	*profile = own;
+	return profile_index;
+}
+
 static boolean player_profile_set_for_game_1wide(
 	struct widget_instance *widget,
 	struct event_record *event,
@@ -4525,20 +4552,32 @@ static boolean player_profile_set_for_game_1wide(
 	}
 	if (player_profile_get(available_profiles[spinner_list->parameters.list.selected_index], &profile))
 	{
+		long profile_index = available_profiles[spinner_list->parameters.list.selected_index];
+
+		/* port: a built-in one, Default or Inverted, has no name: the player's
+		own made from it */
+		if (player_profile_list_built_in(profile_index) &&
+			!player_name_valid(profile.player_name, NUMBEROF(profile.player_name)))
+		{
+			profile_index = player_profile_port_own_from_built_in(controller_index, &profile);
+			if (profile_index == NONE)
+			{
+				display_error_deferred(37, NONE, TRUE, FALSE);
+				ui_play_audio_feedback_sound(4);
+				return FALSE;
+			}
+		}
 		/* port: not a profile whose name the host's ban command could not
 		name (one made before names were checked: player_name_valid) */
 		if (!player_name_valid(profile.player_name, NUMBEROF(profile.player_name)))
 		{
-			/* (a built-in one, Default or Inverted, has no name to rename) */
 			display_error_text_deferred(
-				player_profile_list_built_in(available_profiles[spinner_list->parameters.list.selected_index]) ?
-					L"Sorry, built-in\r\nprofiles can't be\r\nused in multiplayer.\r\nPlease pick your own." :
-					L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile.",
+				L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile.",
 				controller_index);
 			ui_play_audio_feedback_sound(4);
 			return FALSE;
 		}
-		player_ui_set_active_player_profile(controller_index, available_profiles[spinner_list->parameters.list.selected_index], &profile);
+		player_ui_set_active_player_profile(controller_index, profile_index, &profile);
 		return TRUE;
 	}
 	error(2, "failed to retrieve user selected player profile");
@@ -6976,12 +7015,22 @@ boolean ui_widget_port_multiplayer_player(
 
 	if (controller_index < 0 || controller_index >= 4 || !player_profile_get(profile_index, &profile))
 		return FALSE;
+	/* (a built-in one: the player's own made from it) */
+	if (player_profile_list_built_in(profile_index) &&
+		!player_name_valid(profile.player_name, NUMBEROF(profile.player_name)))
+	{
+		profile_index = player_profile_port_own_from_built_in(controller_index, &profile);
+		if (profile_index == NONE)
+		{
+			display_error_deferred(37, NONE, TRUE, FALSE);
+			ui_play_audio_feedback_sound(4);
+			return FALSE;
+		}
+	}
 	if (!player_name_valid(profile.player_name, NUMBEROF(profile.player_name)))
 	{
 		display_error_text_deferred(
-			player_profile_list_built_in(profile_index) ?
-				L"Sorry, built-in\r\nprofiles can't be\r\nused in multiplayer.\r\nPlease pick your own." :
-				L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile.",
+			L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile.",
 			controller_index);
 		ui_play_audio_feedback_sound(4);
 		return FALSE;
