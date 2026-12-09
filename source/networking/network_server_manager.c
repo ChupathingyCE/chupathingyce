@@ -4366,44 +4366,109 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 	struct network_game_server *server,
 	unsigned long ip_address)
 {
-	struct network_game_server_client_machine *client_machine = NULL;
-	long pass;
+	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x74D, server && ip_address);
+
+	return network_game_server_get_client_machine_at_datagram_source(server, ip_address, 0);
+}
+
+/* port: the machine in the game a datagram from this address and port
+(0: not known) is from. The address alone was taken before (#2503): with
+two machines of one address (a second game on the host's own computer, or
+two behind one router), one's datagrams kept the other heard, and a frozen
+one was never dropped. So a machine is matched by the port its datagrams
+came from, once one has (network_game_server_note_datagram_port). The only
+machine of an address is its datagrams' at any port, as before (a router
+may give it another); of several, a port not yet noted is the host's own
+machine's if its game sends from it, else that of one whose port is not
+known yet; else the datagram is no machine's. */
+struct network_game_server_client_machine *network_game_server_get_client_machine_at_datagram_source(
+	struct network_game_server *server,
+	unsigned long ip_address,
+	word port)
+{
+	struct network_game_server_client_machine *candidates[MAXIMUM_NETWORK_MACHINE_COUNT];
+	struct network_game_server_client_machine *local = NULL;
+	long candidate_count = 0;
 	long i;
 
 	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x74D, server && ip_address);
 
-	/* port: from the addresses the machines joined from (every datagram
-	asked each machine's connection for its address). A second game on the
-	host's own computer has the host's own machine's address: the machine
-	that is not the host's own comes first, then any. */
-	for (pass = 0; pass < 2 && !client_machine; pass++)
+	/* (from the addresses the machines joined from: every datagram asked
+	each machine's connection for its address) */
+	for (i = 0; i < MAXIMUM_NETWORK_MACHINE_COUNT; i++)
 	{
-		for (i = 0; i < MAXIMUM_NETWORK_MACHINE_COUNT; i++)
-		{
-			/* (a machine in the game: not a connection that has not joined) */
-			if (network_game_server_client_machine_addresses[i] == ip_address &&
-				network_game_server_client_machine_is_joined_to_game(server, &server->client_machines[i]) &&
-				/* (port: never a virtual machine: no datagram is its, though
-				its client's address may be another machine's too) */
-				!network_game_server_client_machine_is_virtual(&server->client_machines[i]) &&
-				(pass == 1 || !network_game_server_client_machine_is_local(server, &server->client_machines[i])))
-			{
-				match_assert(NETWORK_SERVER_MANAGER_FILE, 0x755,
-					server->client_machines[i].connection);
+		struct network_game_server_client_machine *machine = &server->client_machines[i];
 
-				client_machine = &server->client_machines[i];
-				break;
-			}
+		/* (a machine in the game: not a connection that has not joined;
+		never a virtual machine: no datagram is its, though its client's
+		address may be another machine's too) */
+		if (network_game_server_client_machine_addresses[i] == ip_address &&
+			network_game_server_client_machine_is_joined_to_game(server, machine) &&
+			!network_game_server_client_machine_is_virtual(machine))
+		{
+			match_assert(NETWORK_SERVER_MANAGER_FILE, 0x755, machine->connection);
+
+			/* (the one whose datagrams came from this port before) */
+			if (port && network_game_server_client_machine_datagram_ports[i] == port)
+				return machine;
+			if (network_game_server_client_machine_is_local(server, machine))
+				local = machine;
+			candidates[candidate_count++] = machine;
 		}
 	}
 
 	/* (none: a datagram from a machine not in the game, which is dropped
 	without a line in the log for each) */
-	return client_machine;
+	if (candidate_count == 0)
+		return NULL;
+	if (candidate_count == 1)
+		return candidates[0];
+
+	/* (the port not known: the machine that is not the host's own, as
+	before: a second game on the host's own computer has the host's own
+	machine's address) */
+	if (!port)
+	{
+		for (i = 0; i < candidate_count; i++)
+		{
+			if (candidates[i] != local)
+				return candidates[i];
+		}
+		return local;
+	}
+
+	/* the host's own machine's game sends from its client's port */
+	{
+		struct network_game_client *client = global_network_game_client_get();
+
+		if (local && client &&
+			port == network_connection_get_datagram_port(network_game_client_get_connection(client)))
+		{
+			return local;
+		}
+	}
+
+	/* a machine whose datagrams have not come yet (the host's own last) */
+	for (i = 0; i < candidate_count; i++)
+	{
+		if (candidates[i] != local &&
+			network_game_server_client_machine_datagram_ports[candidates[i] - server->client_machines] == 0)
+		{
+			return candidates[i];
+		}
+	}
+	if (local && network_game_server_client_machine_datagram_ports[local - server->client_machines] == 0)
+		return local;
+
+	/* (a port of the address no machine's datagrams came from, when every
+	machine of it has its own: no machine's) */
+	return NULL;
 }
 
 /* port: a datagram of the machine came from this port of its address (the
-lookup by address found it, so the address is its own) */
+lookup found it, so the address is its own): its datagrams are told apart
+by it from another machine's of the address after this
+(network_game_server_get_client_machine_at_datagram_source) */
 void network_game_server_note_datagram_port(
 	struct network_game_server *server,
 	struct network_game_server_client_machine *client_machine,
