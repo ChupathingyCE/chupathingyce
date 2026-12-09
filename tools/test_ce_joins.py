@@ -1154,6 +1154,29 @@ def test_welcome_line():
     assert "client->welcomed = kept.welcomed;" in source
 
 
+def test_custom_edition_pings_everywhere():
+    """a Custom Edition player's ping, their client's round trip timed from
+    its acknowledgements, is the one every reader of a player's ping gets on
+    the server (distributed_player_ping: our clients' scoreboards, the net
+    health log line, the status page), not 0 or none: its virtual machine has
+    no connection of its own to time (#2334)"""
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    machine = _function(source, "long server_ce_machine_ping")
+    assert "!network_game_server_port_machine_is_virtual(machine_index)" in machine
+    assert "client->machine_index == machine_index" in machine
+    assert "ce_transport_ping(client->peer)" in machine
+    assert "return ping < 0 ? NONE : ping;" in machine
+    distributed = (ROOT / "port/linux/game/network_distributed.c").read_text(encoding="utf-8")
+    ping = _function(distributed, "long distributed_player_ping")
+    # (the host's own players keep 0; a Custom Edition player's comes before
+    # the round trips only connected machines have)
+    assert ping.index("if (machine_index == NONE)") < ping.index("server_ce_machine_ping(machine_index)") < \
+        ping.index("distributed_round_trips[machine_index].valid")
+    assert ping.index("#ifdef HALO_SERVER") < ping.index("server_ce_machine_ping(machine_index)")
+    # (and both send it: our clients' pings message and the log read it)
+    assert "long ping = distributed_player_ping(player_index);" in _function(distributed, "static void distributed_send_pings")
+
+
 class JoinServer(Server):
     """the harness with Custom Edition's join wire on"""
 

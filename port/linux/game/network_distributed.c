@@ -1965,6 +1965,18 @@ long distributed_player_ping(
 	machine_index = distributed_player_machines[player_index];
 	if (machine_index == NONE)
 		return 0;
+#ifdef HALO_SERVER
+	/* port: a dedicated server's Custom Edition player's: their client's
+	round trip, timed from its acknowledgements (port/linux/host/server_ce.c);
+	its virtual machine has no connection to time */
+	{
+		long server_ce_machine_ping(long machine_index);
+		long ce_ping = server_ce_machine_ping(machine_index);
+
+		if (ce_ping != NONE)
+			return ce_ping;
+	}
+#endif
 	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
 		!distributed_round_trips[machine_index].valid)
 	{
