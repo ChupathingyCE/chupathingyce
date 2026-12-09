@@ -186,6 +186,7 @@ static void ce_map_tidy_name(
 #include <xtl.h>
 #endif
 #include <stdlib.h>
+#include "content_bitmap_format.h"
 #include "content_bytes.h"
 #include "content_map_header.h"
 
@@ -664,8 +665,7 @@ static void ce_pictures_read(
 		bitmap_format_to_d3d_format asserts there is) */
 		if (bitmap->type != CE_BITMAP_TYPE_2D || bitmap->width <= 0 || bitmap->height <= 0 ||
 			pixels_size == 0 || pixels_size > 0x100000 || !bitmap_verify(bitmap, FALSE) ||
-			bitmap->format == 4 || bitmap->format == 5 || bitmap->format == 7 || bitmap->format == 12 ||
-			bitmap->format == 13 || (bitmap->flags & 0x10))
+			!content_bitmap_format_d3d(bitmap->format, FALSE) || (bitmap->flags & 0x10))
 		{
 			break;
 		}

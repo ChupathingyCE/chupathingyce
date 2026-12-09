@@ -41,6 +41,15 @@ static inline int content_bitmap_format_bytes(int format)
 	return content_bitmap_format_bits(format) / 8;
 }
 
+/* whether a format has a Direct3D format (xbox_texture_cache.c's
+bitmap_format_to_d3d_format, or bitmap_format_to_d3d_linear_format for a
+linear bitmap, which asserts there is one): every format with bits per
+pixel; for a linear bitmap, the uncompressed ones that are not palettized */
+static inline int content_bitmap_format_d3d(int format, int linear)
+{
+	return content_bitmap_format_bits(format) && (!linear || format < CONTENT_BITMAP_FORMAT_DXT1);
+}
+
 /* how a DXT block's mixed colors are rounded: as the retail game's own
 decoder rounds them (source/bitmaps/s3tc/s3tc.c: the 5:6:5 ends widened by
 repeating their top bits, then 2/3 a + 1/3 b rounded half up, (a + b) / 2
