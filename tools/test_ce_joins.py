@@ -1168,11 +1168,12 @@ def test_custom_edition_pings_everywhere():
     assert "return ping < 0 ? NONE : ping;" in machine
     distributed = (ROOT / "port/linux/game/network_distributed.c").read_text(encoding="utf-8")
     ping = _function(distributed, "long distributed_player_ping")
-    # (the host's own players keep 0; a Custom Edition player's comes before
-    # the round trips only connected machines have)
-    assert ping.index("if (machine_index == NONE)") < ping.index("server_ce_machine_ping(machine_index)") < \
+    # (asked by the player's own machine, before the client machines' list:
+    # a virtual machine is not on it, and a player on none is the host's own,
+    # 0)
+    asked = "server_ce_machine_ping(distributed_player(player_index)->network_player_data.machine_index)"
+    assert ping.index("#ifdef HALO_SERVER") < ping.index(asked) < ping.index("if (machine_index == NONE)\n\t\treturn 0;") < \
         ping.index("distributed_round_trips[machine_index].valid")
-    assert ping.index("#ifdef HALO_SERVER") < ping.index("server_ce_machine_ping(machine_index)")
     # (and both send it: our clients' pings message and the log read it)
     assert "long ping = distributed_player_ping(player_index);" in _function(distributed, "static void distributed_send_pings")
 
