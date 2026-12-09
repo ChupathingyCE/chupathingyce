@@ -9147,7 +9147,7 @@ static wchar_t const *host_setup_help(short row)
 		return host_setup.opence_welcome ? L"Legacy players get one line about Chupathingy." :
 			L"Legacy players get no line from you.";
 	case _host_row_rules:
-		return L"Team switching, chat filter, aim assist, player names, follow camera, 180 glitch, Legacy welcome.";
+		return L"Team switching, chat filter, aim assist and more.";
 	case _host_row_start:
 		return host_help_with_status(L"Open the lobby.", with_status, NUMBEROF(with_status));
 	}
