@@ -478,6 +478,10 @@ open until it closes: a host checks the map it will play before it loads it
 starts, the menus' map is still the one loaded, and its reads stay in its own
 file (an OpenSauce mod's menus are a map of the slot too: SPV3's ui.yelo) */
 static HANDLE ce_loaded_map_file;
+/* and its version: a check of another map (ce_map_open) sets
+ce_map_cache_version to that map's while it reads it, then back to this
+while the map loaded is still the one in use */
+static long ce_loaded_map_version;
 /* each request's file, if not the map's: a Custom Edition map's resource
 map, for its indexed tags' pixels and samples (port/linux/game/ce_resources.c) */
 static HANDLE ce_request_files[MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS];
@@ -494,6 +498,17 @@ boolean ce_map_checked_crc32(unsigned long *crc);
 void ce_map_checked_crc32_forget(void);
 /* the version of the map checked or loaded (port/linux/game/ce_resources.c) */
 extern long ce_map_cache_version;
+
+/* ce_map_cache_version once a check is over: the loaded map's while one is
+in use (ce_loaded_map_file), else the version of the map in the slot */
+static void ce_map_version_restore(
+	void)
+{
+	if (ce_loaded_map_file)
+		ce_map_cache_version = ce_loaded_map_version;
+	else if (ce_map_file.file)
+		ce_map_cache_version = ce_map_file.header.version;
+}
 /* the last map refused (ce_map_check), its size and checksum */
 static char ce_refused_map_name[64];
 static unsigned long ce_refused_map_size;
@@ -667,21 +682,21 @@ static boolean ce_map_open(
 		}
 		/* (SPV3's ui: whether it is its own file, spv3_mode.c) */
 		spv3_mode_note_map_opened(map_name, path);
+		/* (a map still in use, until this one loads: cache_file_open) */
+		ce_map_version_restore();
 		return TRUE;
 	}
 	/* (one to ask about again, an OpenSauce map whose host's file is not
 	known yet: not kept as refused, ce_map_checks.c) */
 	if (ce_map_refusal_retry())
 	{
-		if (ce_map_file.file)
-			ce_map_cache_version = ce_map_file.header.version;
+		ce_map_version_restore();
 		CloseHandle(file);
 		return FALSE;
 	}
 	/* (the map open before stays open, and its version the one loaded) */
-	if (ce_map_file.file)
-		ce_map_cache_version = ce_map_file.header.version;
-	else
+	ce_map_version_restore();
+	if (!ce_map_file.file)
 	{
 		strncpy(ce_refused_map_message, ce_map_refusal_message(), sizeof(ce_refused_map_message) - 1);
 		ce_refused_map_message[sizeof(ce_refused_map_message) - 1] = 0;
@@ -1334,6 +1349,8 @@ boolean cache_file_open(
 	if (ce_loaded_map_file && ce_loaded_map_file != ce_map_file.file)
 		CloseHandle(ce_loaded_map_file);
 	ce_loaded_map_file = map_file_index == CE_MAP_FILE_INDEX ? ce_map_file.file : NULL;
+	if (ce_loaded_map_file)
+		ce_map_cache_version = ce_loaded_map_version = ce_map_file.header.version;
 #endif
 	memcpy(
 		header,
