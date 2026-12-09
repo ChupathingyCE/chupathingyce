@@ -260,6 +260,7 @@ def build(cc, kind, directory, rows=False):
 			"modern_lighting.h"):
 			shutil.copy(ROOT / "port/linux/src" / name, source)
 	shutil.copy(ROOT / "port/linux/src/port_config.h", source)
+	shutil.copy(ROOT / "port/linux/src/launcher.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
@@ -2184,6 +2185,102 @@ def test_playlist_downloads(program, directory, defaults, kind):
 			f"{label}: reset")
 
 
+# (the builds with the setup screen, launcher.h's HALO_LAUNCHER: the game
+# list's, not Android's, the server's, or a console's with its own screens)
+LAUNCHER_KINDS = ("desktop", "desktop_glow", "desktop32", "console", "steamlink")
+
+
+def launcher_of(case, environment=None, *choice):
+	_, output = case.run("launcher", *choice, environment_extra=environment)
+	found = dict(re.findall(r"^launcher_([a-z]+)=(.*)$", output, re.M))
+	return int(found["asks"]), found["named"], int(found["answered"])
+
+
+def test_launcher_mode(program, directory, defaults, kind):
+	"""How the game starts, with more than one way to play, is one setting,
+	launcher.mode: "ask", or the mode to start in. While it isn't set, an
+	older file's launcher.mode_choice and launcher.default_mode decide, as
+	before (their variables over launcher.mode while HALO_LAUNCHER_MODE
+	isn't set), and nothing is written for any of them as the game starts.
+	A choice writes launcher.mode and comments the older lines out where
+	they are. The older two are left out of a new file and never added to
+	an older one; so is game.pack_menus where the setup screen picks the
+	mode (it is set for the run there), while a build without it keeps it."""
+	case = Case(program, directory / "launcher")
+	text = fresh_file(case, kind)
+	for key in ("mode_choice", "default_mode"):
+		check(not re.search(rf"^#? ?{key} = ", text, re.M), f"launcher/{kind}: {key} in a new file")
+	pack_menus = re.search(r"^#? ?pack_menus = ", text, re.M) is not None
+	if kind == "server":
+		check(not pack_menus, "launcher/server: pack_menus in a new file")
+	else:
+		check(pack_menus == (kind not in LAUNCHER_KINDS), f"launcher/{kind}: pack_menus in a new file: {pack_menus}")
+	if "\n# mode = " not in text:
+		check(kind in ("android", "xbox", "server"), f"launcher/{kind}: no launcher.mode")
+		return
+	check(launcher_of(case) == (1, "", 0), f"launcher/{kind}: a new file's {launcher_of(case)}")
+	number = 0
+	for mode, choice, default in itertools.product((None, '"ask"', '"cex"', '""'), (None, '"ask"', '"default"', '"Default"'),
+		(None, '"cex"')):
+		values = {name: value for name, value in zip(("launcher.mode", "launcher.mode_choice", "launcher.default_mode"),
+			(mode, choice, default)) if value}
+		label = f"launcher/{kind}/{values}"
+		case = Case(program, directory / f"launcher_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		mode_word, choice_word, default_word = (value.strip('"') if value else None for value in (mode, choice, default))
+
+		def expected(mode_word, choice_word, default_word):
+			chosen = bool(mode_word)
+			# (an older file's word read as config_check_words has it, in any case)
+			asks = mode_word.lower() == "ask" if chosen else (choice_word or "").lower() != "default"
+			named = mode_word if chosen and not asks else default_word or ""
+			return int(asks), named, int(chosen or choice_word is not None)
+
+		want = expected(mode_word, choice_word, default_word)
+		for _ in range(3):
+			check(launcher_of(case) == want, f"{label}: {launcher_of(case)} not {want}")
+			check(case.text() == before, f"{label}: written")
+		# (the environment: launcher.mode's over the file's; the older two's
+		# over launcher.mode, while its own isn't set)
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE": "cex"}) == (0, "cex", 1), f"{label}: HALO_LAUNCHER_MODE=cex")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE": "ask"}) == (1, default_word or "", 1),
+			f"{label}: HALO_LAUNCHER_MODE=ask")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default"}) == (0, default_word or "", 1),
+			f"{label}: HALO_LAUNCHER_MODE_CHOICE=default")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default", "HALO_LAUNCHER_DEFAULT_MODE": "cex"}) ==
+			(0, "cex", 1), f"{label}: both older variables")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default", "HALO_LAUNCHER_MODE": "ask"})[0] == 1,
+			f"{label}: HALO_LAUNCHER_MODE over the older variables")
+		check(case.text() == before, f"{label}: written by the environment")
+		# (a choice: launcher.mode written, the older lines commented out
+		# where they are; while it asks, an older default stays the one
+		# shown first. Read the same at the next start)
+		case.run("launcher", "ask")
+		after = case.text()
+		check(re.search(r'^mode = "ask"$', after, re.M) and not re.search(r"^mode_choice = ", after, re.M),
+			f"{label}: ask chosen: {after}")
+		check(launcher_of(case) == (1, default_word or "", 1), f"{label}: ask chosen {launcher_of(case)}")
+		check((re.search(r"^default_mode = ", after, re.M) is not None) == (default is not None),
+			f"{label}: ask chose the older default_mode")
+		for start in range(2):
+			if start:
+				case.path.write_text(before)
+			case.run("launcher", "cex")
+			after = case.text()
+			check(re.search(r'^mode = "cex"$', after, re.M) and not re.search(r"^(?:mode_choice|default_mode) = ", after, re.M),
+				f"{label}: cex chosen: {after}")
+			for key, value in (("mode_choice", choice), ("default_mode", default)):
+				check((re.search(rf"^# {key} = ", after, re.M) is not None) == (value is not None or
+					re.search(rf"^# {key} = ", before, re.M) is not None), f"{label}: {key}'s line after a choice")
+			check(launcher_of(case) == (0, "cex", 1), f"{label}: cex chosen {launcher_of(case)}")
+		case.run("launcher", "vanilla")
+		case.run("launcher", "ask")
+		check(launcher_of(case) == (1, "", 1) and re.search(r'^mode = "ask"$', case.text(), re.M),
+			f"{label}: ask after a mode")
+
+
 def test_rows_downloads(program, directory, kind):
 	"""MAP DOWNLOADS (ASK, ALWAYS, NEVER) is the one row for missing maps and
 	playlists' maps, and a pick writes network.map_downloads alone; FROM
@@ -3127,7 +3224,7 @@ def main():
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads):
+				test_playlist_downloads, test_launcher_mode):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")
