@@ -9138,16 +9138,16 @@ static wchar_t const *host_setup_help(short row)
 		return host_setup.player_names ? L"Players can show names above heads." :
 			L"Names show only on the player aimed at, as on the Xbox.";
 	case _host_row_follow_camera:
-		return host_setup.follow_camera ? L"Players can watch a teammate while they wait to respawn." :
-			L"Only the death camera while waiting to respawn, as on the Xbox.";
+		return host_setup.follow_camera ? L"Players can watch a teammate while they respawn." :
+			L"Only the death camera while you wait, as on the Xbox.";
 	case _host_row_air_turn_aim:
 		return host_setup.air_turn_aim ? L"Shots after a mid-air turn go where players aim." :
-			L"Shots after a mid-air turn leave at an angle, as on the Xbox.";
+			L"Mid-air turn shots leave at an angle, as on the Xbox.";
 	case _host_row_opence_welcome:
 		return host_setup.opence_welcome ? L"Legacy players get one line about Chupathingy." :
 			L"Legacy players get no line from you.";
 	case _host_row_rules:
-		return L"Team switching, chat filter, aim assist, player names, follow camera, 180 glitch, Legacy welcome.";
+		return L"Team switching, chat filter, aim assist and more.";
 	case _host_row_start:
 		return host_help_with_status(L"Open the lobby.", with_status, NUMBEROF(with_status));
 	}

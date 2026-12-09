@@ -2580,6 +2580,30 @@ long server_ce_player_ping(
 	return ping < 0 ? NONE : ping;
 }
 
+/* the ping of the Custom Edition client on a virtual machine, for
+distributed_player_ping (our clients' scoreboards, the server's log):
+NONE for any other machine, or one not timed yet */
+long server_ce_machine_ping(
+	long machine_index)
+{
+	short index;
+
+	if (machine_index == NONE || !network_game_server_port_machine_is_virtual(machine_index))
+		return NONE;
+	for (index = 0; ce.enabled && index < CE_CLIENTS; index++)
+	{
+		struct ce_client const *client = &ce.clients[index];
+
+		if (client->active && client->machine_index == machine_index && client->peer != NONE)
+		{
+			int ping = ce_transport_ping(client->peer);
+
+			return ping < 0 ? NONE : ping;
+		}
+	}
+	return NONE;
+}
+
 /* each player's ping, by its slot in the roster a client was told, for
 its keep-alives to carry (its scoreboard's ping column, as Custom
 Edition's own server sends it): a Custom Edition player's its client's
@@ -3213,13 +3237,15 @@ void server_ce_showing_message(
 /* one of the game's multiplayer sounds (game_engine_multiplayer_sounds.c):
 every Custom Edition client hears it, as Custom Edition's own server sends
 it; but not one the server played for its own players' sake (a message's,
-a respawn's countdown, a teleporter's), which a client plays itself */
+a respawn's countdown, a teleporter's, the game's end), which a client
+plays itself */
 void server_ce_multiplayer_sound(
 	long sound_index)
 {
 	enum
 	{
 		/* (game_engine_multiplayer_sounds.c's) */
+		SOUND_GAME_OVER = 0x01,
 		SOUND_TELEPORTER_ACTIVATE = 0x1B,
 		SOUND_COUNTDOWN_FOR_RESPAWN = 0x1D,
 		SOUND_PLAYER_RESPAWN = 0x1F,
@@ -3232,6 +3258,13 @@ void server_ce_multiplayer_sound(
 	{
 		return;
 	}
+	/* (the game's end: its client plays "game over" itself as it is told
+	the game is over (between_games), and Custom Edition's own server sends
+	no sound with it (research capture mc1-map-change: postgame modes 1 to
+	3, game over and the scores' keep-alive, no sound); sent as well, it
+	was heard twice) */
+	if (sound_index == SOUND_GAME_OVER)
+		return;
 	/* (the ball's beep every five seconds its carrier holds it: its
 	carrier's client counts the time and beeps itself, and Custom
 	Edition's own server sends no such sound) */

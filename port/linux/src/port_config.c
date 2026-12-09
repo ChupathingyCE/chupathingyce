@@ -2325,6 +2325,16 @@ static const struct config_setting config_settings[] =
 		"In an automated test game, every player gets active camouflage this\n"
 		"many seconds in, for 20 seconds. 0 never does. For automated tests\n"
 		"only: it changes the game itself, so never leave it set on a host." },
+	{ "debug.network_test_elevator", _config_string, "\"\"", "HALO_NETWORK_TEST_ELEVATOR", _environment_value,
+		_platform_all,
+		"In an automated co-op test game, \"<seconds>[:<elevator>[:<rise>[:<bsp>]]]\":\n"
+		"the level's opening cutscene skipped, the host switches to that\n"
+		"structure BSP (-1: the one with the elevator) and erases the AI, each\n"
+		"machine puts its own players that high over the elevator (the first,\n"
+		"0, if not given), the host sends it to its other end every this many\n"
+		"seconds, and every machine logs its riders each tick while it moves.\n"
+		"Empty never does. For automated tests only: it changes the game\n"
+		"itself, so never leave it set on a host." },
 	{ "debug.network_test_melee", _config_real, "0.0", "HALO_NETWORK_TEST_MELEE", _environment_value, _platform_all,
 		"Every this many seconds, an automated test host brings its last player\n"
 		"in front of its first, and one strikes the other with melee. The host's\n"
@@ -5652,7 +5662,9 @@ static const struct
 	(fewer particles, every other loose one drawn, the decals and, outside
 	network games, the grass and weather left out). A network game holds
 	the knobs that could hide a player or show one (particles.c,
-	object_lights.c, render.c's render_tuning) */
+	object_lights.c, render.c's render_tuning). It leaves the present mode
+	at the Xbox's own vblank: with "adaptive" the Xbox held a frame in
+	Present for seconds in online games (warthog-xbox #187) */
 	const char *xbox_performance;
 } config_tuning_knobs[] =
 {
@@ -5666,7 +5678,7 @@ static const struct
 	{ "display.per_pixel_lighting", "per_pixel", 0, 0, 0, "false", NULL },
 	{ "display.light_effects", "light_effects", 0, 0, 0, "off", NULL },
 	{ "display.resolution_scaling", "scaling", 0, 0, 0, "original", NULL },
-	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, "adaptive" },
+	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, NULL },
 	{ "tuning.particle_thinning", "thinning", 0, 1, 4, NULL, "2" },
 	{ "tuning.effects", "effects", _tuning_words, 0, 0, NULL, "minimal" },
 	{ "tuning.shadow_pixels", "shadow_pixels", 0, 30, 400, NULL, "120" },
@@ -7657,6 +7669,19 @@ const char *config_setting_name(int index)
 	if (index < 0 || (size_t)index >= NUMBER_OF_CONFIG_SETTINGS)
 		return NULL;
 	return config_settings[index].platforms & CONFIG_PLATFORM ? config_settings[index].name : "";
+}
+
+const char *config_section_name(int index)
+{
+	return index >= 0 && (size_t)index < NUMBER_OF_CONFIG_SECTIONS ? config_sections[index].name : NULL;
+}
+
+int config_setting_retired(const char *name)
+{
+	long index = config_setting_index(name);
+
+	return index >= 0 && (config_settings[index].platforms & CONFIG_PLATFORM) &&
+		(config_settings[index].platforms & _platform_old) != 0;
 }
 
 int config_setting_kind(const char *name)

@@ -5194,7 +5194,6 @@ char const *browser_screen_map_name(
 static void draw_details(
 	struct browser_game const *selected)
 {
-	short map_frame = NUMBEROF(map_picture_order);
 	char file[BROWSER_MAP_LENGTH], map_name[64], text[160], name[64];
 	char const *map_label;
 	char item_id[24];

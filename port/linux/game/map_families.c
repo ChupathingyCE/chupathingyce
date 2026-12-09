@@ -853,7 +853,7 @@ static boolean find_any(
 	char *path,
 	long size)
 {
-	long count, index;
+	long count;
 	struct map_family_place const *places = family_places(family, &count);
 
 	if (place_file(family, file, path, size))

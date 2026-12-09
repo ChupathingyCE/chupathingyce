@@ -199,9 +199,6 @@ keep working.
 | `delta_legacy_following(text, size)` | "Following OpenCE build-145 (table 2)", for the log's header and `sv_status` |
 | `delta_legacy_layouts(facts, count)` | the table in use's layout facts for this wire, oldest first (`network_rules.c` asks, told of it at start) |
 
-`tools/test_delta.py` checks the tool and builds `delta.c` with a test key
-(`tools/delta_check.c`) to check what the game takes and drops.
-
 ## Running the cross-play test
 
 On Linux (the loopback addresses beyond 127.0.0.1 need nothing set up),

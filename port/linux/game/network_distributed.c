@@ -1962,6 +1962,19 @@ long distributed_player_ping(
 	if (game_connection() != _game_connection_network_server)
 		return NONE;
 	/* (the host: its own players' none, a client's its machine's) */
+#ifdef HALO_SERVER
+	/* port: a dedicated server's Custom Edition player's: their client's
+	round trip, timed from its acknowledgements (port/linux/host/server_ce.c).
+	Its virtual machine has no connection, so it is none of the client
+	machines below, and was 0 as the host's own players are */
+	{
+		long server_ce_machine_ping(long machine_index);
+		long ce_ping = server_ce_machine_ping(distributed_player(player_index)->network_player_data.machine_index);
+
+		if (ce_ping != NONE)
+			return ce_ping;
+	}
+#endif
 	machine_index = distributed_player_machines[player_index];
 	if (machine_index == NONE)
 		return 0;
@@ -2335,7 +2348,7 @@ static long distributed_floor_elevator(
 		return NONE;
 	}
 	return network_rules_floor_contact(TEST_FLAG(biped->biped.flags, _biped_airborne_bit),
-		biped->biped.support_surface_index != NONE, biped->biped.elevator_ticks) ?
+		biped->biped.elevator_ticks) ?
 		biped->biped.elevator_object_index : NONE;
 }
 

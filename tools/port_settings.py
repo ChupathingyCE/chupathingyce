@@ -996,7 +996,9 @@ CHUPATHINGY_PAGES = [CONTROLS_SCREEN, *SCREENS]
 # Delta Profile's PRIVACY (chupathingy/delta_profile.xml opens it;
 # port/linux/game/profile_screen.c has the same rows for the other menus).
 # A "site." row is the profile's own setting on the site, which
-# menu_functions.c reads from and writes to it
+# menu_functions.c reads from and writes to it. The stats sent and Discord's
+# status are Network Setup's PRIVACY's: a setting has one row in the menus
+# (tools/test_port_config.py's test_menus_one_home)
 DELTA_PRIVACY = "delta_privacy_setup"
 CHUPATHINGY_ONLY = {
     DELTA_PRIVACY: {
@@ -1006,25 +1008,17 @@ CHUPATHINGY_ONLY = {
         "consoles": False,
         "header": ("header_privacy", "chupathingy/delta_profile/header_privacy"),
         "spacing": 30,
-        # (the help line under the ten rows: the last, FRIENDS, ends at 371)
+        # (the help line where Network Setup's is, under its rows)
         "help_top": 376,
         "rows": [
             ("SHARE MY PROFILE:", "network.share_profile", ON_OFF,
              "Show your verified Delta name to Chupathingy players.", None),
-            ("RECORD GAMES I JOIN:", "network.report_joined_games", ON_OFF,
-             "Report the games you join.", None),
-            ("RECORD GAMES I HOST:", "network.report_hosted_games", ON_OFF,
-             "Report the games you host.", None),
-            ("DELTA STATS DETAIL:", "network.report_events", ON_OFF,
-             "Send kills, weapons and medals as host.", None),
             ("HIDE MY RECORD:", "site.hide_stats", [("NO", "false"), ("YES", "true")],
              "Hide your record from other players.", None),
             ("HIDE MY HEATMAPS:", "site.hide_heatmaps", [("NO", "false"), ("YES", "true")],
              "Hide your heatmaps from other players.", None),
             ("SHOW CLAN TAG:", "site.show_clan_tag", ON_OFF,
              "Show your clan tag to Chupathingy players.", None),
-            ("DISCORD STATUS:", "discord.presence", [("FULL", "full"), ("MINIMAL", "minimal"), ("OFF", "off")],
-             "What Discord shows while you play.", "desktop"),
             ("SHOW PROFILE NAMES:", "display.profile_names", ON_OFF,
              "Show players by their Delta names.", None),
         ],
