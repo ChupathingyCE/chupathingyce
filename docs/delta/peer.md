@@ -1379,10 +1379,14 @@ The ticket (CMTK, format 1, 128 bytes, little-endian):
   no more players than the ticket says. A profile's slot (the reservation
   says which) also needs the machine's first player verified (`identity`,
   a bound proof) as that account; a guest's slot takes the ticket alone. A
-  machine with no good ticket within 10 seconds of joining (3 while the
-  game is played) is dropped, and one refused before in the match gets no
-  wait. The same account may come back into its slot while the match lasts,
-  with the fresh ticket the network gives it.
+  machine with no ticket within 10 seconds of joining (3 while the game is
+  played) is dropped; one dropped before in the match for showing no
+  ticket gets 2 seconds. Only a missing ticket is remembered: a failed
+  check, a taken slot or a proof that never came is not, and a good ticket
+  is always looked at first. So the same account may come back into its
+  slot while the match lasts, with the fresh ticket the network gives it.
+  A profile's slot waits 30 seconds for the proof (Delta Peer sends a proof
+  again every 10).
 - **Teams.** The host puts the machine's players on the ticket's team.
 - **What it isn't.** A ticket is a bearer token for one place in one
   match, good for minutes. It proves nothing about a name: verified names

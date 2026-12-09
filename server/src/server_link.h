@@ -98,6 +98,8 @@ struct server_link_match
 	char game_type[SERVER_LINK_MATCH_TEXT_SIZE];
 	int teams;
 	int minimum_players;
+	/* (Unix seconds by this server's clock: the site's expiry, less how far
+	the site's clock is ahead) */
 	unsigned int expires;
 	int player_count;
 	struct server_link_match_player players[SERVER_LINK_MATCH_PLAYERS];

@@ -1319,7 +1319,14 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 		snprintf(match->game_type, sizeof(match->game_type), "%s", heard->game_type);
 		match->teams = heard->teams;
 		match->minimum_players = heard->minimum_players;
-		match->expires = heard->expires > 0xFFFFFFFFu ? 0xFFFFFFFFu : (unsigned int)heard->expires;
+		/* (the site's expiry by this server's clock: the site said its own
+		time with the reservation, "now") */
+		{
+			long long expires = heard->expires ? (long long)heard->expires - link_state.match_heard_offset : 0;
+
+			match->expires = expires <= 0 ? (heard->expires ? 1u : 0u) :
+				expires > 0xFFFFFFFFll ? 0xFFFFFFFFu : (unsigned int)expires;
+		}
 		match->player_count = heard->player_count;
 		for (index = 0; index < heard->player_count && index < SERVER_LINK_MATCH_PLAYERS; index++)
 		{

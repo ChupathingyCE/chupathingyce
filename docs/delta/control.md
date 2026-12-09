@@ -201,9 +201,11 @@ older server never shows `status.match`, so it never gets one.
 - **Tickets.** The site signs a ticket (CMTK) for each matched machine with
   its ticket key and hands it to that machine with the invite. The server
   lets in only machines with a good one ([peer.md](peer.md#match-tickets)),
-  within 10 seconds of joining (3 while the game is played; none for a
-  machine refused before in the match, or when the match's players need
-  the places it takes), and puts their players on the ticket's team. While
+  within 10 seconds of joining (3 while the game is played; 2 for a
+  machine dropped before in the match for showing none; none when the game
+  is full and ticketless machines would push out a reserved player), and
+  puts their players on the ticket's team. A good ticket always lets its
+  machine in, whatever happened before. While
   the match is on, the site makes a player's ticket again on their polls,
   so one who drops can come back.
 - **Starting.** Once every reserved machine is in, or after 45 seconds with
