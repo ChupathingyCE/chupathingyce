@@ -11,13 +11,11 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
-- The data folder keeps the maps in `assets_halo`: the Xbox maps in
-  `assets_halo/maps`, Custom Edition's in `assets_halo/ce`, HaloMD's in
-  `assets_halo/md`, Halo PC's in `assets_halo/pc` and each map pack's in
-  `assets_halo/<pack>`. The first start moves the old folders (`maps`,
-  `maps_ce` and the rest) in, and logs each move; anything left where it
-  was is still read. `deploy.sh` moves the host's folders and mounts
-  `assets_halo` in the further servers' service.
+- The server also reads the game's new folders, `assets_halo/maps`,
+  `assets_halo/ce`, `assets_halo/<pack>` and the rest, where a data folder
+  has them. It never moves a data folder's maps: `maps`, `maps_ce` and the
+  others stay where they are and still play, so a data folder shared with
+  older servers keeps working.
 
 ## 0.9.2c
 

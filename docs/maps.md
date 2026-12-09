@@ -23,12 +23,31 @@ assets_stubbs/
 
 Before 0.9.3 each of these was a folder of its own next to the others: `maps`, `maps_ce`, `maps_pc`, `maps_md`,
 `maps_cex` (or another `maps_<pack>`), `maps_spv3`, `maps_mcc`, `maps_os`, `maps_stubbs` and `bink`. The first start of
-0.9.3 moves them into their new places. Each folder is moved whole, or as a link if it is one. Nothing is copied or
-deleted. If the new folder is already there, the old one's files go into it only when none of them is there already;
-otherwise the old folder stays where it is. The game logs each move, and lists them in `data/assets_moved.txt`.
+0.9.3 moves them into their new places, and leaves a link at each old name (`maps` is a link to `assets_halo/maps`,
+`maps_ce` to `assets_halo/ce`, `maps_stubbs` to `assets_stubbs/maps`). Older builds (0.9.2c and before), OpenCE and
+older servers that share the folder keep finding everything by the old names. A later release (about 0.9.4) takes
+those links away again.
 
-The old folders still play for now: a map you copy into `maps_ce` by an older guide is found. `maps_ark` (Project Ark)
-stays where it is.
+Each folder is moved whole, or as a link if it is one (a relative link gets its target fixed for its new place).
+Nothing is copied or deleted. If the new folder is already there, the old one's files go into it only when none of
+them is there already; otherwise the old folder stays where it is. The game logs each move, and lists them in
+`data/assets_moved.txt`; once that file is there, the move is done.
+
+What stays where it is, and plays from there:
+
+- **A folder that isn't clearly Chupathingy's.** The move only happens in a data folder Chupathingy has used before
+  (it has Chupathingy's `logs` folder from an earlier start, or it is Chupathingy's own folder, such as
+  `~/Library/Application Support/ChupathingyCE` on a Mac) whose `maps/ui.map` is an Xbox map. A folder that only
+  OpenCE has used is left as it is for good, and `data/assets_moved.txt` says so.
+- **A Halo PC or Custom Edition install.** A folder with `haloce.exe`, `halo.exe`, `Strings.dll` or a `controls`
+  folder is never moved, whatever else is in it.
+- **Where no link can be made.** On a file system without links, on Android's shared storage, or on Windows
+  without the right to make links (Developer Mode), nothing moves. On Windows a folder that is a link or a junction
+  stays where it is.
+- **A link that leads nowhere.** It stays, and is read again if its target comes back.
+- `maps_ark` (Project Ark).
+
+The old folders still play for now: a map you copy into `maps_ce` by an older guide is found.
 
 **A data folder OpenCE uses too.** The move never touches OpenCE's files. If the data folder has OpenCE's
 `custom_maps` or `mcc_maps` folder, or the `debug.txt` log OpenCE writes there, `maps` and `bink` stay where they are,
@@ -36,6 +55,9 @@ and the game keeps reading them there. Only Chupathingy's own folders (`maps_ce`
 says so in one line.
 
 **A source checkout.** A data folder named `assets` with a `.git` folder beside it is never moved.
+
+**A dedicated server** never moves its data folder, which several servers and older versions may share. It reads
+the old folders where they are, and the new ones too.
 
 The move is the only thing that makes these folders, besides **Make the folders** and an import or download that
 saves into one. Starting the game with no maps leaves the data folder as it was.

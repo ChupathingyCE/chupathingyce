@@ -34,6 +34,7 @@ game's log, d:\debug.txt (and debug.old.txt), is in logs/.
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -82,8 +83,10 @@ static void trim_separators(char *path)
 		path[strlen(path) - 1] = '\0';
 }
 
-#ifndef HALO_CONSOLE_MAP_FOLDERS
-static void assets_move(const char *root);
+#if !defined(HALO_CONSOLE_MAP_FOLDERS) && !defined(HALO_SERVER)
+static BOOL child_path(const char *directory, const char *name, char *path, unsigned long size);
+static void assets_move(const char *root, BOOL logs_before);
+static int map_file_family(const char *path, long *version);
 #endif
 
 const char *platform_data_root(void)
@@ -196,13 +199,26 @@ const char *platform_data_root(void)
 				platform_log("no maps/ folder found; set paths.data in config.toml to the folder that holds maps/");
 		}
 		trim_separators(root);
+#if !defined(HALO_CONSOLE_MAP_FOLDERS) && !defined(HALO_SERVER)
+		{
+			char logs_path[MAX_PATH + 8];
+			BOOL logs_before;
+
+			/* (whether Chupathingy has used it before: its logs folder
+			there before this start makes one, game_assets.h) */
+			logs_before = child_path(root, GAME_ASSETS_CHUPATHINGY_MARKER, logs_path, sizeof(logs_path)) &&
+				directory_exists(logs_path);
+#endif
 		/* (the logs folder first, the log's place: "logs folder: ...", the
 		game's log, debug.txt, in it) */
 		platform_folder(_port_folder_logs);
 		platform_log("data root: %s", root);
-#ifndef HALO_CONSOLE_MAP_FOLDERS
-		/* (the folders from before 0.9.3 into each game's: game_assets.h) */
-		assets_move(root);
+#if !defined(HALO_CONSOLE_MAP_FOLDERS) && !defined(HALO_SERVER)
+			/* (the folders from before 0.9.3 into each game's: game_assets.h.
+			Not on a dedicated server, whose data folder several images and
+			pinned servers share: it reads the old folders where they are) */
+			assets_move(root, logs_before);
+		}
 #endif
 	}
 	return root;
@@ -744,7 +760,7 @@ static BOOL assets_make_game_folder(const char *root, const char *path)
 }
 #endif
 
-#ifndef HALO_CONSOLE_MAP_FOLDERS
+#if !defined(HALO_CONSOLE_MAP_FOLDERS) && !defined(HALO_SERVER)
 /* (the move's record, in the data root's data folder: once it is there, the
 move is done) */
 #define ASSETS_MOVED_FILE "assets_moved.txt"
@@ -839,17 +855,6 @@ static BOOL assets_merge(const char *from, const char *to, const char *shown, co
 	return TRUE;
 }
 
-/* a link whose target is relative (../ext/maps_ce), moved from the data
-root one folder down into its game's folder: the same link made there with
-its target one folder further up, and the old one taken away once the new
-one reaches the same folder (a rename would leave it pointing at nothing).
-TRUE when it was moved so; FALSE for a link to an absolute target, which a
-rename moves as it is */
-static BOOL assets_move_relative_link(const char *from, const char *to)
-{
-	return posix_move_relative_link_down(from, to) != 0;
-}
-
 /* the first thing in root that says OpenCE uses it too (custom_maps,
 game_assets.h), its name on disk into marker (size bytes); FALSE for none */
 static BOOL assets_opence_marker(const char *root, char *marker, unsigned long size)
@@ -864,21 +869,114 @@ static BOOL assets_opence_marker(const char *root, char *marker, unsigned long s
 	return FALSE;
 }
 
-/* the data root's folders of the old names (maps, maps_ce, maps_<pack>,
-maps_stubbs, bink) moved into each game's folder (game_assets.h), once: each
-renamed whole (or, a link, the link itself), never copied; into a folder
-there already only when none of its files is there too. A data root OpenCE
-uses too keeps the folders OpenCE reads (maps, bink) where they are, read
-there. What moved and what was left is logged and kept in
-data/assets_moved.txt, whose being there says it is done (it is safe to run
-again: what was left is still read where it is) */
-static void assets_move(const char *root)
+/* the first thing in root that says it is a Halo PC or Custom Edition
+install (haloce.exe, Strings.dll, controls: game_assets.h), as above */
+static BOOL assets_halo_pc_marker(const char *root, char *marker, unsigned long size)
 {
-	char data[1100], record[1200], names[64][GAME_ASSETS_NAME_LENGTH + 1], moves[4096] = "", opence[256] = "";
+	int index;
+
+	for (index = 0; index < GAME_ASSETS_HALO_PC_MARKER_COUNT; index++)
+	{
+		if (posix_find_entry_case_insensitive(root, game_assets_halo_pc_markers[index], marker, size))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* whether root is the platform's own Chupathingy folder (macOS'
+Application Support/ChupathingyCE, a packaged Linux install's
+~/.local/share/chupathingyce: platform_app_folder) */
+static BOOL assets_own_folder(const char *root)
+{
+#if !defined(_WIN32) && !defined(HALO_ANDROID)
+	char app_folder[MAX_PATH], real_root[PATH_MAX], real_app[PATH_MAX];
+
+	return platform_app_folder(app_folder, sizeof(app_folder)) && realpath(root, real_root) &&
+		realpath(app_folder, real_app) && !strcmp(real_root, real_app);
+#else
+	(void)root;
+	return FALSE;
+#endif
+}
+
+/* whether the Xbox maps' ui.map is in root's maps folder (either place):
+an Xbox cache by its header, not Halo PC's or MCC's */
+static BOOL assets_xbox_ui_map(const char *root)
+{
+	char maps[1100], on_disk[256], ui[1400];
+
+	if (!platform_assets_folder(root, "maps", maps, sizeof(maps)) ||
+		!posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)))
+	{
+		return FALSE;
+	}
+	snprintf(ui, sizeof(ui), "%s/%s", maps, on_disk);
+	return map_file_family(ui, NULL) == CONTENT_MAP_FAMILY_XBOX;
+}
+
+/* whether links can be made in root: one made and taken away again */
+static BOOL assets_links_work(const char *root)
+{
+	char check[1100];
+	struct posix_file_information information;
+	BOOL works;
+
+	snprintf(check, sizeof(check), "%s/.assets_link_check", root);
+	if (is_link(check))
+		posix_remove_link(check);
+	if (posix_make_directory_link(".", check) != 0)
+		return FALSE;
+	works = is_link(check) && posix_stat(check, &information) == 0 &&
+		(information.flags & _posix_file_is_directory);
+	posix_remove_link(check);
+	return works;
+}
+
+/* the move's record (record, its lines moves) written: once it is there,
+the move is done */
+static void assets_moved_record(const char *data, const char *record, const char *moves)
+{
+	struct posix_file_information information;
+	FILE *file;
+
+	if (posix_stat(data, &information) != 0)
+		posix_make_directory(data);
+	file = fopen(record, "wb");
+	if (!file)
+	{
+		platform_log("map folders: could not write %s; the move is tried again at the next start", record);
+		return;
+	}
+	fputs("Chupathingy 0.9.3 puts each game's files in its own folder: assets_halo, assets_stubbs.\n"
+		"Each folder moved left a link at its old name (maps, maps_ce, ...), so older builds, OpenCE and\n"
+		"older servers sharing this folder still find it; a later release takes those links away.\n"
+		"A folder that was left still plays where it is.\n\n", file);
+	fputs(moves[0] ? moves : "Nothing to move.\n", file);
+	fclose(file);
+}
+
+/* the data root's folders of the old names (maps, maps_ce, maps_<pack>,
+maps_stubbs, bink) moved into each game's folder (game_assets.h), once, each
+leaving a link at its old name for the builds that read it there (0.9.2c,
+OpenCE, older servers: TRANSITION, those links go again in a later release,
+about 0.9.4). Only in a data folder Chupathingy has clearly used before (its
+logs folder there before this start, logs_before, or the platform's own
+Chupathingy folder) whose maps/ui.map is the Xbox's, and never in a Halo PC
+or Custom Edition install. Each folder is renamed whole (a link moved as a
+link, a relative one with its target fixed; one that leads nowhere left
+where it is), never copied; into a folder there already only when none of
+its files is there too. Where links can't be made, nothing moves and every
+folder is read where it is. A data root OpenCE uses too keeps the folders
+OpenCE reads (maps, bink) where they are. What moved and what was left is
+logged and kept in data/assets_moved.txt, whose being there says it is done
+(it is safe to run again: what was left is still read where it is) */
+static void assets_move(const char *root, BOOL logs_before)
+{
+	char data[1100], record[1200], names[64][GAME_ASSETS_NAME_LENGTH + 1], moves[4096] = "", opence[256] = "",
+		marker[256];
 	int count = 0, index;
 	void *directory;
 	struct posix_file_information information;
-	FILE *file;
 
 	child_path(root, port_folder_name(_port_folder_data), data, sizeof(data));
 	snprintf(record, sizeof(record), "%s/%s", data, ASSETS_MOVED_FILE);
@@ -902,6 +1000,31 @@ static void assets_move(const char *root)
 	/* (only a data root: one with the Xbox's maps, in either place) */
 	if (!has_maps(root))
 		return;
+	/* (a Halo PC or Custom Edition install, Chupathingy run from it or
+	pointed at it: its maps are Halo PC's own, never ours to move) */
+	if (assets_halo_pc_marker(root, marker, sizeof(marker)))
+	{
+		platform_log("map folders: %s is a Halo PC or Custom Edition install (it has %s); its folders stay where "
+			"they are", root, marker);
+		return;
+	}
+	/* (a folder Chupathingy hasn't clearly used before: OpenCE's with none
+	of its markers yet, someone else's. Kept as it is for good, since this
+	start's own logs folder would say otherwise next time) */
+	if (!logs_before && !assets_own_folder(root))
+	{
+		assets_moved_line(moves, sizeof(moves), "nothing moved: Chupathingy has not used %s before (no %s folder), "
+			"so every folder stays where it is and plays there", root, GAME_ASSETS_CHUPATHINGY_MARKER);
+		assets_moved_record(data, record, moves);
+		return;
+	}
+	/* (Xbox maps only: a maps folder of another game's maps is left, and
+	looked at again at the next start) */
+	if (!assets_xbox_ui_map(root))
+	{
+		platform_log("map folders: %s has no Xbox ui.map; its folders stay where they are", root);
+		return;
+	}
 	/* (OpenCE's too: its maps and the movies stay where it reads them, and
 	nothing of its own is touched; ours move) */
 	if (assets_opence_marker(root, opence, sizeof(opence)))
@@ -917,24 +1040,40 @@ static void assets_move(const char *root)
 
 		while (count < 64 && posix_directory_next(directory, name, sizeof(name)))
 		{
-			if (strlen(name) <= GAME_ASSETS_NAME_LENGTH && game_assets_place(name, strlen(name), game, folder))
+			if (strlen(name) <= GAME_ASSETS_NAME_LENGTH && game_assets_place(name, strlen(name), game, folder) &&
+				!(opence[0] && game_assets_opence_reads(name, strlen(name))))
+			{
 				snprintf(names[count++], sizeof(names[0]), "%s", name);
+			}
 		}
 	}
 	posix_directory_close(directory);
+	/* (each move leaves a link at the old name: where none can be made,
+	nothing moves) */
+	if (count && !assets_links_work(root))
+	{
+		assets_moved_line(moves, sizeof(moves), "nothing moved: links can't be made in %s, so every folder stays "
+			"where it is and plays there", root);
+		count = 0;
+	}
 	for (index = 0; index < count; index++)
 	{
 		char from[1100], to[1100], game_path[1100], game[GAME_ASSETS_NAME_LENGTH + 1],
 			folder[GAME_ASSETS_NAME_LENGTH + 1], to_shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
-		const char *name = names[index];
-		BOOL link, made = FALSE;
+		const char *name = names[index], *relative;
+		BOOL link, made = FALSE, moved = FALSE;
 
-		if (opence[0] && game_assets_opence_reads(name, strlen(name)))
-			continue;
 		game_assets_place(name, strlen(name), game, folder);
 		snprintf(from, sizeof(from), "%s/%s", root, name);
 		snprintf(to_shown, sizeof(to_shown), "%s/%s", game, folder);
 		link = is_link(from);
+		/* (a link that leads nowhere: moved, it would never lead anywhere
+		again; it stays, and is read there if its target comes back) */
+		if (link && posix_stat(from, &information) != 0)
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s (a link) where it is: it leads nowhere now", name);
+			continue;
+		}
 		if (!link && (posix_stat(from, &information) != 0 || !(information.flags & _posix_file_is_directory)))
 			continue;
 		/* (the game's folder made only for a folder that moves into it) */
@@ -956,51 +1095,64 @@ static void assets_move(const char *root)
 		/* (nothing there by that name: the folder renamed, a link as itself) */
 		if (!child_path(game_path, folder, to, sizeof(to)) && !is_link(to))
 		{
-			if (link && assets_move_relative_link(from, to))
-			{
-				assets_moved_line(moves, sizeof(moves), "moved %s (a link) to %s", name, to_shown);
-				continue;
-			}
-			if (posix_rename_directory(from, to) == 0)
-			{
-				assets_moved_line(moves, sizeof(moves), "moved %s%s to %s", name, link ? " (a link)" : "", to_shown);
-			}
+			if (link)
+				moved = posix_move_link(from, to, 1) != 0;
 			else
+				moved = posix_rename_directory(from, to) == 0;
+			if (!moved)
 			{
-				assets_moved_line(moves, sizeof(moves), "could not move %s to %s (%s); it stays where it is, and "
-					"still plays", name, to_shown, strerror(errno));
+				assets_moved_line(moves, sizeof(moves), "could not move %s%s to %s; it stays where it is, and still "
+					"plays", name, link ? " (a link)" : "", to_shown);
 				/* (the game's folder made for it taken away again, being empty) */
 				if (made)
 					rmdir(game_path);
+				continue;
 			}
-			continue;
 		}
-		if (link)
+		else if (link)
 		{
 			assets_moved_line(moves, sizeof(moves), "left %s (a link) where it is: %s is there already (both are "
 				"read)", name, to_shown);
 			continue;
 		}
-		if (posix_stat(to, &information) != 0 || !(information.flags & _posix_file_is_directory))
+		else if (posix_stat(to, &information) != 0 || !(information.flags & _posix_file_is_directory))
 		{
 			assets_moved_line(moves, sizeof(moves), "left %s where it is: %s is not a folder", name, to_shown);
 			continue;
 		}
-		assets_merge(from, to, name, to_shown, moves, sizeof(moves));
+		else
+		{
+			assets_merge(from, to, name, to_shown, moves, sizeof(moves));
+			/* (a merge left part way stays a folder, read where it is) */
+			if (posix_stat(from, &information) == 0 || is_link(from))
+				continue;
+		}
+		/* (the old name a link to the new place, for the builds that read
+		it there; relative, so it moves with the data folder) */
+		relative = to + strlen(root) + 1;
+		if (posix_make_directory_link(relative, from) == 0)
+		{
+			if (moved)
+				assets_moved_line(moves, sizeof(moves), "moved %s%s to %s (%s is a link to it now)", name,
+					link ? " (a link)" : "", to_shown, name);
+			else
+				assets_moved_line(moves, sizeof(moves), "%s is a link to %s now", name, to_shown);
+			continue;
+		}
+		/* (no link: the folder put back where it was, when it was moved
+		whole) */
+		if (moved && (link ? posix_move_link(to, from, -1) != 0 : posix_rename_directory(to, from) == 0))
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s where it is: no link could be made at its name", name);
+			if (made)
+				rmdir(game_path);
+			continue;
+		}
+		assets_moved_line(moves, sizeof(moves), "moved %s to %s, but no link could be made at %s: older builds "
+			"won't find it there", name, to_shown, name);
 	}
 	/* (the record, which also says it is done) */
-	if (posix_stat(data, &information) != 0)
-		posix_make_directory(data);
-	file = fopen(record, "wb");
-	if (!file)
-	{
-		platform_log("map folders: could not write %s; the move is tried again at the next start", record);
-		return;
-	}
-	fputs("Chupathingy 0.9.3 put each game's files in its own folder: assets_halo, assets_stubbs.\n"
-		"The old folders (maps, maps_ce, ...) still play if anything was left in them.\n\n", file);
-	fputs(moves[0] ? moves : "Nothing to move.\n", file);
-	fclose(file);
+	assets_moved_record(data, record, moves);
 	if (!moves[0])
 		platform_log("map folders: nothing to move into assets_halo");
 }
@@ -1225,6 +1377,11 @@ void platform_maps_folder_check(struct platform_maps_folder *maps)
 	{
 		snprintf(maps->root, sizeof(maps->root), "%s", root);
 	}
+	/* (the Xbox maps' folder where it is: the data root's part of its path
+	given whole) */
+	platform_translate_path("d:\\maps", path, sizeof(path));
+	snprintf(maps->maps_folder, sizeof(maps->maps_folder), "%s%s", maps->root,
+		strncmp(path, root, strlen(root)) ? "/maps" : path + strlen(root));
 	platform_translate_path("d:\\maps\\ui.map", path, sizeof(path));
 	maps->ui_family = map_file_family(path, &maps->ui_version);
 	maps->stray_pc_maps = pc_maps_in("d:\\maps", TRUE, maps->stray_names, sizeof(maps->stray_names));

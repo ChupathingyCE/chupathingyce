@@ -142,8 +142,11 @@ The maps are in `assets_halo` in that folder: the Xbox maps in
 them ([docs/maps.md](maps.md#the-data-folder)). Stubbs the Zombie's go in
 `assets_stubbs/maps`. Before 0.9.3 these were `maps`, `maps_ce` and so on, next
 to each other. The first start of 0.9.3 moves them into `assets_halo` and
-`assets_stubbs`, without copying or deleting anything, and lists what it moved
-in `data/assets_moved.txt`.
+`assets_stubbs`, without copying or deleting anything, leaves a link at each
+old name so older versions sharing the folder still find the maps, and lists
+what it moved in `data/assets_moved.txt`. It only moves a folder Chupathingy
+has used before, never a Halo PC or Custom Edition install, and nothing where
+links can't be made ([docs/maps.md](maps.md#the-data-folder)).
 
 The first start copies your profiles, saved games and game types from the
 folder earlier versions used (`halo-linux`, on Linux and on a Mac, or

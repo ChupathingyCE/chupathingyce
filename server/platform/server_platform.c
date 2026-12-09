@@ -141,10 +141,11 @@ static void server_check_data(void)
 	if (!readable(path))
 	{
 		fprintf(stderr,
-			"chupathingyce-server: no maps: %s/" GAME_ASSETS_SHOWN_XBOX "/ui.map is missing.\n"
-			"Put ui.map and the multiplayer maps in the data folder's " GAME_ASSETS_SHOWN_XBOX " folder, or\n"
-			"point HALO_DATA_ROOT at the folder that holds " GAME_ASSETS_HALO "/ (server/README.md).\n", root);
-		platform_log("no maps: %s/" GAME_ASSETS_SHOWN_XBOX "/ui.map is missing", root);
+			"chupathingyce-server: no maps: %s is missing.\n"
+			"Put ui.map and the multiplayer maps in the data folder's maps folder (maps, or\n"
+			GAME_ASSETS_SHOWN_XBOX "), or point HALO_DATA_ROOT at the folder that holds it\n"
+			"(server/README.md).\n", path);
+		platform_log("no maps: %s is missing", path);
 		exit(EXIT_FAILURE);
 	}
 	if (browser_dedicated())

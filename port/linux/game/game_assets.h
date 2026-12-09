@@ -26,9 +26,20 @@ and the network's names never changed), and the desktop builds' file layer
 (port/linux/src/xbox_files.c) finds each one in its assets_<game> folder,
 else in its old place, which is still read: a folder copied there by hand,
 or by an older guide, still plays. The first start of 0.9.3 moves the old
-folders into their new places (platform_data_root), but never OpenCE's: in a
-data folder OpenCE uses too, maps and bink (which its builds read as well)
-stay where they are, and only our own folders move.
+folders into their new places (platform_data_root), and only in a data
+folder Chupathingy has clearly used before (its logs folder there, or the
+platform's own Chupathingy folder) whose maps/ui.map is the Xbox's: never in
+a Halo PC or Custom Edition install (haloce.exe, Strings.dll, controls), and
+never OpenCE's: in a data folder OpenCE uses too, maps and bink (which its
+builds read as well) stay where they are, and only our own folders move.
+
+Each folder moved leaves a link at its old name (maps -> assets_halo/maps),
+so an older build (0.9.2c), OpenCE and an older server sharing the folder
+still find everything. Where no link can be made (a file system without
+them, Android's shared storage, Windows without the right to make links)
+nothing moves: every folder is read where it is. A link (the old name) is
+never moved when it leads nowhere. TRANSITION: a later release (about 0.9.4)
+takes the old names' links away again.
 
 This is the one table of them. Header only (as content_map_header.h), C89,
 no file system: the platform layer asks it where a folder is, the menus
@@ -99,6 +110,18 @@ and movies where they are */
 static const char *const game_assets_opence_markers[] = { "custom_maps", "mcc_maps", "debug.txt" };
 #define GAME_ASSETS_OPENCE_MARKER_COUNT \
 	((int)(sizeof(game_assets_opence_markers) / sizeof(game_assets_opence_markers[0])))
+
+/* what in a data folder says it is a Halo PC or Custom Edition install
+(the retail game's own files, in any case): its folders are never moved,
+whatever else is there */
+static const char *const game_assets_halo_pc_markers[] = { "haloce.exe", "halo.exe", "strings.dll", "controls" };
+#define GAME_ASSETS_HALO_PC_MARKER_COUNT \
+	((int)(sizeof(game_assets_halo_pc_markers) / sizeof(game_assets_halo_pc_markers[0])))
+
+/* what says Chupathingy has used a data folder before (its logs folder,
+there since 0.8.0, before this start made one): the move's evidence, beside
+the platform's own Chupathingy folder */
+#define GAME_ASSETS_CHUPATHINGY_MARKER "logs"
 
 /* the games' folders, in the order they're looked in */
 static const char *const game_assets_games[] = { GAME_ASSETS_HALO, GAME_ASSETS_STUBBS };

@@ -454,8 +454,8 @@ Halo PC maps are offered a move into the new ones (game.move_old_map_folders) */
 static void data_check_maps(void)
 {
 	struct platform_maps_folder maps;
-	char message[2048];
-	char where[1200];
+	char message[2560];
+	char where[1400];
 	BOOL quiet = platform_run_is_quiet();
 
 	new_defaults_offer(quiet);
@@ -464,10 +464,10 @@ static void data_check_maps(void)
 #endif
 	platform_maps_folder_check(&maps);
 	snprintf(where, sizeof(where),
-		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s/" GAME_ASSETS_SHOWN_XBOX ". "
+		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s. "
 		"Custom Edition maps go in " GAME_ASSETS_SHOWN_CE ", HaloMD maps in " GAME_ASSETS_SHOWN_MD
 		", Halo PC disc maps in " GAME_ASSETS_SHOWN_PC ".",
-		maps.root);
+		maps.maps_folder);
 	switch (maps.state)
 	{
 	case _maps_folder_xbox:
@@ -477,7 +477,7 @@ static void data_check_maps(void)
 		snprintf(message, sizeof(message),
 			"These Halo PC maps are in the maps folder: %s%s.\n\n%s",
 			maps.stray_names, maps.stray_pc_maps > PLATFORM_MAPS_FOLDER_NAMED ? " and more" : "", where);
-		platform_log("maps folder: %ld Halo PC maps in %s/" GAME_ASSETS_SHOWN_XBOX " (%s)", maps.stray_pc_maps, maps.root,
+		platform_log("maps folder: %ld Halo PC maps in %s (%s)", maps.stray_pc_maps, maps.maps_folder,
 			maps.stray_names);
 		if (!quiet)
 			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chupathingy", message, NULL);
@@ -515,9 +515,9 @@ static void data_check_maps(void)
 		}
 #endif
 		snprintf(message, sizeof(message),
-			"Halo's Xbox maps were not found: %s/" GAME_ASSETS_SHOWN_XBOX " has no ui.map.%s\n\n%s\n\n"
+			"Halo's Xbox maps were not found: %s has no ui.map.%s\n\n%s\n\n"
 			"To copy the Xbox maps from your disc image, move the maps folder aside and start Chupathingy.",
-			maps.root, maps.stray_pc_maps || maps.pc_maps_beside ?
+			maps.maps_folder, maps.stray_pc_maps || maps.pc_maps_beside ?
 				" Halo PC maps need the Xbox maps too." : "",
 			where);
 		break;
@@ -527,15 +527,13 @@ static void data_check_maps(void)
 	rather than a message and a quit) */
 	if (!quiet)
 	{
-		platform_log("maps folder: %s/" GAME_ASSETS_SHOWN_XBOX " is not the Xbox maps (ui.map version %ld): the "
-			"launcher opens on Maps",
-			maps.root, maps.ui_version);
+		platform_log("maps folder: %s is not the Xbox maps (ui.map version %ld): the launcher opens on Maps",
+			maps.maps_folder, maps.ui_version);
 		launcher_open_on_maps();
 		return;
 	}
 #endif
-	platform_log("maps folder: %s/" GAME_ASSETS_SHOWN_XBOX " is not the Xbox maps (ui.map version %ld): quitting",
-		maps.root,
+	platform_log("maps folder: %s is not the Xbox maps (ui.map version %ld): quitting", maps.maps_folder,
 		maps.ui_version);
 	platform_log("%s", message);
 	if (!quiet)
@@ -1198,6 +1196,14 @@ int platform_import_kind(const char *path)
 	return _data_unknown;
 }
 
+/* destination's folder of the Xbox maps (into maps, size bytes), where it
+is: assets_halo/maps, or maps where that stayed (game_assets.h) */
+static const char *data_xbox_maps_folder(const char *destination, char *maps, unsigned long size)
+{
+	platform_assets_folder(destination, "maps", maps, size);
+	return maps;
+}
+
 /* whether the Xbox maps are in destination's maps folder (assets_halo/maps,
 or maps as before 0.9.3) */
 static BOOL data_has_xbox_maps(const char *destination)
@@ -1222,6 +1228,7 @@ static BOOL data_make_folders(const char *destination)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Back" },
 	};
 	char message[1400];
+	char maps[1100];
 	size_t index;
 
 	for (index = 0; index < sizeof(folders) / sizeof(folders[0]); index++)
@@ -1253,13 +1260,13 @@ static BOOL data_make_folders(const char *destination)
 			return FALSE;
 		if (data_has_xbox_maps(destination))
 		{
-			platform_log("the Xbox maps are in %s/" GAME_ASSETS_SHOWN_XBOX, destination);
+			platform_log("the Xbox maps are in %s", data_xbox_maps_folder(destination, maps, sizeof(maps)));
 			return TRUE;
 		}
 		snprintf(message, sizeof(message),
-			"There is no ui.map in %s/" GAME_ASSETS_SHOWN_XBOX " yet.\n\n"
+			"There is no ui.map in %s yet.\n\n"
 			"Copy the maps folder of your Xbox disc there, then choose Check again.",
-			destination);
+			data_xbox_maps_folder(destination, maps, sizeof(maps)));
 	}
 }
 
@@ -1280,6 +1287,7 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, _choice_quit, "Quit" },
 	};
 	char message[1400];
+	char maps[1100];
 
 	/* not for runs nobody is watching, nor under gamescope (the player adds
 	the maps from the desktop) */
@@ -1294,11 +1302,11 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		return FALSE;
 	snprintf(message, sizeof(message),
 		"Chupathingy needs the maps from your Halo: Combat Evolved Xbox disc. Add them from:\n\n"
-		"Xbox disc image: a disc image (.iso), copied into %s/" GAME_ASSETS_SHOWN_XBOX ".\n\n"
+		"Xbox disc image: a disc image (.iso), copied into %s.\n\n"
 		"Halo PC or Custom Edition (optional): a Halo PC CD image (.iso) or the "
 		"Custom Edition installer (halocesetup_en_1.00.exe).\n\n"
 		"Make the folders: empty map folders to fill yourself.",
-		destination);
+		data_xbox_maps_folder(destination, maps, sizeof(maps)));
 	for (;;)
 	{
 		SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy", message, 4, buttons,

@@ -17,15 +17,15 @@ memory.
 
 You also need the game's maps. The server comes with no game files.
 
-1. Make a data folder for the server, with an `assets_halo/maps` folder and a
+1. Make a data folder for the server, with a `maps` folder and a
    `playlists` folder in it.
-2. Copy `ui.map` and all the multiplayer maps into `assets_halo/maps`. Use the maps
+2. Copy `ui.map` and all the multiplayer maps into `maps`. Use the maps
    from the North American (NTSC) Xbox disc, like the players do.
 3. Copy the `playlists` folder from the server's download, or write your
    own ([Playlists](playlists.md)).
 
-Halo PC maps go in folders next to it, in `assets_halo`: `assets_halo/ce` for Custom Edition,
-`assets_halo/md` for HaloMD, `assets_halo/pc` for Halo PC.
+Halo PC maps go in folders next to `maps`: `maps_ce` for Custom Edition,
+`maps_md` for HaloMD, `maps_pc` for Halo PC.
 
 ## Pick a way to run it
 
@@ -97,7 +97,7 @@ It is for 64-bit Windows 10, Windows 11 and Windows Server.
 1. Unpack it into a folder of its own. That folder is your data folder. It
    already has `chupathingyce-server.exe`, `start-server.bat` and the
    `playlists` folder.
-2. Make an `assets_halo/maps` folder in it and copy in your maps, as above.
+2. Make a `maps` folder in it and copy in your maps, as above.
 3. Open `start-server.bat` in Notepad. Set your playlist and your
    server's name, then save it.
 4. Double-click `start-server.bat`. If Windows Firewall asks, allow the

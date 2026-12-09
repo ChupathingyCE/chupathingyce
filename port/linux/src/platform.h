@@ -146,6 +146,9 @@ struct platform_maps_folder
 	int state;
 	/* the data root, whole */
 	char root[1024];
+	/* its folder of the Xbox maps, whole, where it is: assets_halo/maps, or
+	maps where that stayed (game_assets.h) */
+	char maps_folder[1100];
 	/* its ui.map's version as its header has it (0: none), and its family
 	(content_map_header.h's content_map_family) */
 	long ui_version;

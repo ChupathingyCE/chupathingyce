@@ -43,16 +43,14 @@ small VPS will do.
 1. Download the server for your machine and unpack it. You get
    `chupathingyce-server`, a `playlists` folder, `blocked_names.txt`,
    this README and the license files.
-2. Make a data folder with an `assets_halo/maps` folder in it, and copy in the game's
+2. Make a data folder with a `maps` folder in it, and copy in the game's
    `ui.map` and the multiplayer maps (all of them: about 300 MB). Use the
    maps of the North American (NTSC) Xbox disc, as the players do. Halo PC
-   maps go in folders beside it, in `assets_halo`: Custom Edition maps (with Custom
-   Edition's `bitmaps.map`, `sounds.map` and `loc.map`) in `assets_halo/ce`,
-   HaloMD maps in `assets_halo/md`, Halo PC retail maps in `assets_halo/pc`, an Xbox map
-   pack's maps (Halo CE+ Xbox's) in its own folder (`assets_halo/cex`)
-   ([Playlists](docs/playlists.md)). A data folder from before 0.9.3 (`maps`,
-   `maps_ce` and the rest beside each other) is moved into `assets_halo` the
-   first time the server starts, and anything left there is still read.
+   maps go in folders beside `maps`: Custom Edition maps (with Custom
+   Edition's `bitmaps.map`, `sounds.map` and `loc.map`) in `maps_ce`,
+   HaloMD maps in `maps_md`, Halo PC retail maps in `maps_pc`, an Xbox map
+   pack's maps (Halo CE+ Xbox's) in its own folder (`maps_cex`)
+   ([Playlists](docs/playlists.md)).
 3. Put a playlist in the data folder's `playlists` folder (the download's,
    or your own), and start the server:
 
@@ -238,7 +236,7 @@ and players can hide their stats from their profile.
 ## If something's wrong
 
 - **It stops at once with "no maps".** The data folder needs
-  `assets_halo/maps/ui.map`. Start the server from the data folder, or set
+  `maps/ui.map`. Start the server from the data folder, or set
   `HALO_DATA_ROOT` to it.
 - **"cannot read the playlist".** `HALO_DEDICATED` is a path inside the data
   folder: `playlists/my_playlist.txt`, not a path from elsewhere.
@@ -270,7 +268,7 @@ and players can hide their stats from their profile.
   less. 0.7.1b no longer asks for that. On an older version, use the x86
   (32-bit) server, or add swap.
 - **It sits in the lobby and never starts.** Check that every multiplayer
-  map is in `assets_halo/maps`, not just the playlist's. With
+  map is in `maps`, not just the playlist's. With
   `HALO_DEDICATED_MINIMUM_PLAYERS` above 1, it waits for that many.
 - **"cannot reserve the Xbox address space"** (arm64). The kernel gives the
   program fewer addresses than it needs (below 39 bits). Every 64-bit
