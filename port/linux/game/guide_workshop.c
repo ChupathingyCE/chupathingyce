@@ -441,7 +441,7 @@ static short page_state(struct workshop_browser_item const *item, short view)
 /* a failure in the player's words: the downloader's, as few as there are */
 static char const *failure_word(char const *error)
 {
-	static char const *const kept[] = { "Offline", "Disk full", "Too large", "Not owned" };
+	static char const *const kept[] = { "Offline", "Steam busy", "Disk full", "Too large", "Not owned" };
 	short index;
 
 	for (index = 0; index < (short)NUMBEROF(kept); index++)
@@ -2084,7 +2084,9 @@ static char const *page_note(struct workshop_browser_item const *item, short vie
 
 		workshop_browser_size_text((long long)item->downloaded, done, sizeof(done));
 		workshop_browser_size_text((long long)item->total, total, sizeof(total));
-		snprintf(line, (size_t)size, "%s %d%% - %s of %s", state == _page_updating ? "Updating" : "Getting",
+		/* (a chunk being tried again: Retrying, not a failure yet) */
+		snprintf(line, (size_t)size, "%s %d%% - %s of %s", item->retrying ? "Retrying..." :
+			state == _page_updating ? "Updating" : "Getting",
 			(int)(item->downloaded * 100 / item->total), done[0] ? done : "0 MB", total);
 		*bar = (float)item->downloaded / (float)item->total;
 		*bar = *bar < 0 ? 0 : *bar > 1 ? 1 : *bar;

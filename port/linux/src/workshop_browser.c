@@ -738,6 +738,7 @@ static int bridge_state(struct workshop_browser_item *item, int folder_state)
 
 	item->steam_subscribed = 0;
 	item->downloaded = item->total = 0;
+	item->retrying = 0;
 	item->steam_error[0] = 0;
 	/* (a GET or UPDATE the game's own download refused: its word stays
 	until asked again) */
@@ -767,6 +768,7 @@ static int bridge_state(struct workshop_browser_item *item, int folder_state)
 	case STEAM_BRIDGE_ITEM_DOWNLOADING:
 		item->downloaded = known.downloaded;
 		item->total = known.total;
+		item->retrying = known.retrying;
 		return folder_state == WORKSHOP_ITEM_INSTALLED ? folder_state : WORKSHOP_ITEM_DOWNLOADING;
 	case STEAM_BRIDGE_ITEM_QUEUED:
 		return folder_state == WORKSHOP_ITEM_NOT_INSTALLED ? WORKSHOP_ITEM_WAITING : folder_state;

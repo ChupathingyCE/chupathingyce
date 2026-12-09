@@ -108,8 +108,10 @@ struct steam_bridge_item
 	int subscribed;
 	unsigned long long downloaded;
 	unsigned long long total;
-	/* FAILED: the player's word for it ("Not owned", "Sign in", "Offline", "Failed"); "" none */
+	/* FAILED: the player's word for it ("Not owned", "Sign in", "Offline", "Steam busy", "Failed"); "" none */
 	char error[16];
+	/* DOWNLOADING: the game's own download is trying a chunk again */
+	int retrying;
 };
 
 /* ---------- the interface the Workshop tab uses */

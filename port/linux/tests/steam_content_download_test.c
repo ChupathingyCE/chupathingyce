@@ -9,9 +9,11 @@ folder the way a download does once its logon is done (sc_fetch_content).
 
 	steam_content_download_test make <folder>
 		the chunks written to <folder>/<sha-1 in hex>, the bodies the servers give
-	steam_content_download_test get <library> <host:port>...
-		the item fetched into <library>; "result <n>" printed, and "files ok"
-		once every file is what was made
+	steam_content_download_test get [--fast] <library> <host:port>...
+		the item fetched into <library>; "result <n>" printed, "files ok"
+		once every file is what was made, and "retrying seen" when its
+		progress said Retrying on the way. --fast: the waits between tries
+		and the servers' rests in tens of milliseconds
 
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
@@ -20,11 +22,13 @@ SPDX-License-Identifier: MIT
 #include "../src/steam_content/steam_content.h"
 #include "../src/steam_content/sc_internal.h"
 
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "mbedtls/aes.h"
 #include "mbedtls/sha1.h"
@@ -243,8 +247,27 @@ static int files_match(const char *library, const struct sc_manifest *manifest)
 	return ok;
 }
 
+static volatile int watching = 1, retrying_seen;
+
+/* the item's progress watched as the Guide does: Retrying seen on the way? */
+static void *watch(void *context)
+{
+	(void)context;
+	while (watching)
+	{
+		struct steam_content_progress progress;
+
+		if (steam_content_progress(ITEM, &progress) && progress.retrying)
+			retrying_seen = 1;
+		usleep(2000);
+	}
+	return NULL;
+}
+
 int main(int argc, char **argv)
 {
+	pthread_t watcher;
+	int first = 2;
 	struct sc_manifest manifest;
 	struct steam_content_host host;
 	char why[256] = "";
@@ -256,18 +279,31 @@ int main(int argc, char **argv)
 	manifest_make(&manifest);
 	if (argc == 3 && !strcmp(argv[1], "make"))
 		return make(argv[2], &manifest);
-	if (argc < 4 || strcmp(argv[1], "get"))
+	if (argc > 2 && !strcmp(argv[2], "--fast"))
 	{
-		fprintf(stderr, "usage: %s make <folder> | get <library> <host:port>...\n", argv[0]);
+		sc_retry_wait_first = 10;
+		sc_retry_wait_most = 80;
+		sc_server_rest_first = 20;
+		sc_server_rest_most = 200;
+		first++;
+	}
+	if (argc < first + 2 || strcmp(argv[1], "get"))
+	{
+		fprintf(stderr, "usage: %s make <folder> | get [--fast] <library> <host:port>...\n", argv[0]);
 		return 2;
 	}
-	snprintf(host.data_folder, sizeof(host.data_folder), "%s", argv[2]);
+	snprintf(host.data_folder, sizeof(host.data_folder), "%s", argv[first]);
 	steam_content_init(&host);
-	result = sc_fetch_content(ITEM, argv[2], key, (const char *const *)argv + 3, argc - 3, 0, &manifest, why,
-		sizeof(why));
+	pthread_create(&watcher, NULL, watch, NULL);
+	result = sc_fetch_content(ITEM, argv[first], key, (const char *const *)argv + first + 1, argc - first - 1, 0,
+		&manifest, why, sizeof(why));
+	watching = 0;
+	pthread_join(watcher, NULL);
 	printf("result %d %s\n", result, why);
-	if (result == STEAM_CONTENT_OK && files_match(argv[2], &manifest))
+	if (result == STEAM_CONTENT_OK && files_match(argv[first], &manifest))
 		printf("files ok\n");
+	if (retrying_seen)
+		printf("retrying seen\n");
 	fflush(stdout);
 	sc_manifest_free(&manifest);
 	return 0;

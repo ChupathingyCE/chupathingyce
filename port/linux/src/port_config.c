@@ -2604,7 +2604,8 @@ static const struct config_setting config_settings[] =
 	{ "debug.steam_link_fake", _config_string, "\"\"", "HALO_STEAM_LINK_FAKE", _environment_value, _platform_desktop,
 		"Steam's link and the Workshop's downloads played out without Steam, for\n"
 		"screenshots: \"linked\", \"link=offline\", \"link=expire\", \"get=ok\",\n"
-		"\"get=offline\", \"get=notowned\", \"get=diskfull\", joined by commas.\n"
+		"\"get=offline\", \"get=notowned\", \"get=diskfull\", \"get=busy\", \"get=retry\",\n"
+		"joined by commas.\n"
 		"Leave it empty for none." },
 	{ "debug.workshop_no_steam", _config_boolean, "false", "HALO_WORKSHOP_NO_STEAM", _environment_set_is_true,
 		_platform_desktop,

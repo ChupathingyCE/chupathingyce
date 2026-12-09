@@ -170,6 +170,8 @@ before it, a failure, not taken for the new try's) */
 	int steam_subscribed;
 	unsigned long long downloaded;
 	unsigned long long total;
+	/* the game's own download is trying a chunk again (the page says Retrying) */
+	int retrying;
 	/* the download's failure in a word or two ("Not owned"); "" none */
 	char steam_error[16];
 	/* Steam's tags it has (WORKSHOP_TAG_*) */
