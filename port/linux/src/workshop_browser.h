@@ -208,6 +208,10 @@ WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE; NULL when it has none): the
 caller frees each; all NULL when it returns -1 */
 int workshop_browser_read_details_full(const char *text, int length, struct workshop_browser_item *items,
 	int maximum, char **full);
+/* Steam's result for the answer's first item (1: there; 9: Steam doesn't
+show it, an item that is private, friends-only or removed), -1 when the
+answer is not one */
+long long workshop_browser_read_details_result(const char *text, int length);
 /* the item ids on a page of Steam's public Workshop browse page, each once,
 in the page's order: its list's items (the page carries the list as data),
 or, on a page without it, the digits after each "filedetails/?id=": how many */
@@ -357,9 +361,11 @@ steamcmd: downloaded), the bridge turned on for it (the player's yes):
 0 with why (one or two words and what to do) when it can't be */
 /* WORKSHOP_CHECK_*: the item asked of Steam (its details, no key) before
 the player is asked: OK with Steam's own title and size for a Halo CE item
-of MCC's (consumer app 976730, tag Halo1); REFUSED otherwise; FAILED
-without an answer. workshop_join_check starts it (0: a bad id) */
-enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSHOP_CHECK_REFUSED, WORKSHOP_CHECK_FAILED };
+of MCC's (consumer app 976730, tag Halo1); HIDDEN when Steam doesn't show
+the item to everyone (private, friends-only or removed); REFUSED otherwise;
+FAILED without an answer. workshop_join_check starts it (0: a bad id) */
+enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSHOP_CHECK_REFUSED, WORKSHOP_CHECK_FAILED,
+	WORKSHOP_CHECK_HIDDEN };
 int workshop_join_check(const char *id);
 int workshop_join_checked(char *title, int title_size, long long *size);
 int workshop_join_start(const char *id, char *why, int size);

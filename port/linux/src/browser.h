@@ -368,12 +368,12 @@ the listing is a public game's without a password (not one a password
 opened), whose invite a player in it shares on Discord too */
 int browser_join(const char *invite, int open);
 
-/* whether this copy is the dedicated server (server/src/dedicated.c:
+/* whether this copy is the dedicated server (port/linux/host/dedicated.c:
 HALO_DEDICATED names its playlist): it joins no invite, leaves the clipboard
 alone and plays no sound */
 int browser_dedicated(void);
 
-/* the invite this copy probes (server/src/probe.c: HALO_PROBE names it,
+/* the invite this copy probes (port/linux/host/probe.c: HALO_PROBE names it,
 its digits), NULL if it is not a probe: it reads the game the invite leads
 to, prints it, and quits */
 const char *browser_probe(void);
@@ -597,6 +597,8 @@ void browser_match_list(void);
 ID), with the local players and a copy with no profile's game name; one at a
 time (0 if one is waiting to go). Its result as browser_social_result's */
 int browser_match_act(const char *action, const char *value, int players, const char *name);
+/* the map sets this copy has ("xbox,ce"), sent with every POST from now */
+void browser_match_set_has(const char *has);
 void browser_match_result(struct browser_social_result *result);
 
 /* Delta Profile in the game (port/linux/game/profile_screen.c;

@@ -267,8 +267,7 @@ private/console_history.txt, oldest first (read when the console first
 opens, written after each command) */
 #define CONSOLE_PERSISTENT_HISTORY
 /* port/linux/src/platform.h's, and port_folders.h's _port_folder_private
-(the save root's private/; port/linux/tests/port_folders_test.c checks the
-number) */
+(the save root's private/) */
 const char *platform_folder(int folder);
 #define CONSOLE_HISTORY_FOLDER 3
 /* port/linux/src/xbox_files.c's: a host path opened as it is (this unit's

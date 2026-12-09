@@ -2833,7 +2833,7 @@ static int badge_list_trusted(void)
 }
 
 #ifdef HALO_SERVER
-/* (server/src/server_link.h's, Delta Control's link: plain types) */
+/* (port/linux/host/server_link.h's, Delta Control's link: plain types) */
 int server_link_badge_certificate(unsigned char *certificate, int size);
 int server_link_badge_sign(const unsigned char *message, int size, unsigned char *signature);
 
@@ -4012,8 +4012,8 @@ SOCIAL_MATCH_PLAYLISTS_AGAIN and soon after the Guide opens: a site without
 matchmaking answers 404, and FIND GAME stays hidden); POST /v1/match for an
 action asked for (browser_match_act), and every SOCIAL_MATCH_POLL while
 searching or found. Sent as the party's are (this copy's key or its device's
-token, a copy with no profile's game name, its platform); never an
-address. The log says the state's words only, never a ticket or a link. */
+token, a copy with no profile's game name, its platform), with the map sets
+this copy has (browser_match_set_has); never an address. The log says the state's words only, never a ticket or a link. */
 
 static struct
 {
@@ -4033,12 +4033,14 @@ static struct
 	char value[SOCIAL_MATCH_ID_SIZE];
 	char name[48];
 	int players;
+	/* the map sets this copy has ("xbox,ce"), as the Guide found them */
+	char has[SOCIAL_MATCH_HAS_SIZE];
 	struct browser_social_result result;
 	/* polled while searching or found */
 	int polling;
 	unsigned long poll_time;
 	int logged_state;
-} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, { 0 }, 0, 0, -1 };
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1 };
 
 static const char *match_state_word(int state)
 {
@@ -4053,6 +4055,8 @@ static const char *match_refusal(const char *reason, int status)
 		return "Only the party leader can search.";
 	if (!strcmp(reason, "party_size"))
 		return "Party too big";
+	if (!strcmp(reason, "needs_maps"))
+		return "Missing maps";
 	if (!strcmp(reason, "playlist"))
 		return "That playlist isn't on now.";
 	if (!strcmp(reason, "busy") || status == 429)
@@ -4111,7 +4115,8 @@ static void update_match(void)
 {
 	static char *response;
 	static struct social_match read;
-	char fields[256], error[256], action[12], value[SOCIAL_MATCH_ID_SIZE], name[48], reason[32], url[512];
+	char fields[384], error[256], action[12], value[SOCIAL_MATCH_ID_SIZE], name[48], reason[32], url[512];
+	char has[SOCIAL_MATCH_HAS_SIZE];
 	int wanted, polling, listing, players, status, no_key, parsed, linked;
 
 	pthread_mutex_lock(&browser_lock);
@@ -4122,6 +4127,7 @@ static void update_match(void)
 	linked = browser.profile_linked || (browser.game_profile_has && browser.game_profile.linked);
 	snprintf(name, sizeof(name), "%s", linked ? "" : matchmaking.name);
 	players = matchmaking.players;
+	snprintf(has, sizeof(has), "%s", matchmaking.has);
 	/* (searching or matched; and a party's member now and then while the
 	site has matchmaking, so that it learns its leader searched) */
 	polling = !wanted && matchmaking.known == 1 && (matchmaking.polling ? elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL) :
@@ -4168,7 +4174,7 @@ static void update_match(void)
 	}
 	if (polling)
 		action[0] = value[0] = 0;
-	if (social_match_fields(fields, sizeof(fields), action, value, players, name, local_platform_name()) < 0)
+	if (social_match_fields(fields, sizeof(fields), action, value, players, name, local_platform_name(), has) < 0)
 	{
 		pthread_mutex_lock(&browser_lock);
 		if (wanted)
@@ -4243,6 +4249,17 @@ void browser_match_list(void)
 {
 	pthread_mutex_lock(&browser_lock);
 	matchmaking.list_wanted = 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_match_set_has(const char *has)
+{
+	pthread_mutex_lock(&browser_lock);
+	if (has && strcmp(has, matchmaking.has))
+	{
+		snprintf(matchmaking.has, sizeof(matchmaking.has), "%s", has);
+		platform_log("Matchmaking: map sets %s", matchmaking.has);
+	}
 	pthread_mutex_unlock(&browser_lock);
 }
 

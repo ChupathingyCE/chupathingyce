@@ -253,6 +253,9 @@ enum
 #define NOTE_SIZE 8.0f
 #define FACT_SIZE 9.0f
 #define STATUS_SIZE 8.5f
+/* the status line's lines at most, and how far apart */
+#define STATUS_LINES 3
+#define STATUS_LINE 11.0f
 #define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define PROMPT_GAP 14.0f
@@ -2942,6 +2945,44 @@ static void draw_list(void)
 	}
 }
 
+/* the card's map name at y in width, never cut: on two lines where one
+isn't enough, smaller where two aren't, and read left to right (a marquee)
+where even that isn't. Where the line under it goes */
+static float draw_card_map_name(float x, float y, float width)
+{
+	static float const sizes[] = { 12.0f, 10.0f };
+	static char shown[sizeof(lobby.map_name)];
+	static unsigned long since;
+	char lines[2][GUIDE_LAYOUT_LINE_SIZE];
+	char text[GUIDE_LAYOUT_LINE_SIZE];
+	short index, line;
+
+	for (index = 0; index < (short)NUMBEROF(sizes); index++)
+	{
+		int cut = 0;
+		int count = guide_layout_wrap(lobby.map_name, width, sizes[index], measure, NULL, 2, lines, &cut);
+
+		if (cut)
+			continue;
+		for (line = 0; line < count; line++)
+		{
+			ui_overlay_text_glow(UI_FONT_MENU, sizes[index], x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, lines[line]);
+			y += sizes[index] + 2;
+		}
+		return y + 2;
+	}
+	/* (the marquee starts again for another name) */
+	if (strcmp(shown, lobby.map_name))
+	{
+		copy_text(shown, sizeof(shown), lobby.map_name);
+		since = system_milliseconds();
+	}
+	guide_layout_marquee(lobby.map_name, width, sizes[0], measure, NULL, system_milliseconds() - since, text,
+		sizeof(text));
+	ui_overlay_text_glow(UI_FONT_MENU, sizes[0], x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
+	return y + 16;
+}
+
 static void draw_card(void)
 {
 	struct lobby_layout const *layout = &lobby.layout;
@@ -2969,9 +3010,7 @@ static void draw_card(void)
 	ui_overlay_text(UI_FONT_MENU, 6.5f, text_x, y, UI_ALIGN_LEFT, COLOR_DIM,
 		lobby.state == _lobby_preview ? "NOW PLAYING" : lobby.state == _lobby_server ? "NEXT GAME" : "MAP");
 	y += 10;
-	fitted(lobby.map_name, text_width, 12.0f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, 12.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
-	y += 16;
+	y = draw_card_map_name(text_x, y, text_width);
 	fitted(lobby.type_name, text_width, 9.0f, text, sizeof(text));
 	ui_overlay_text_glow(UI_FONT_MENU, 9.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TITLE, 0, text);
 	/* the countdown, under them */
@@ -3047,7 +3086,6 @@ static void draw_bar(void)
 	boolean on[4];
 	short count = 0, index;
 	float width = 0, x;
-	char text[160];
 
 	/* (the bar to the screen's bottom, its prompts in its middle) */
 	ui_overlay_prompt_bar(layout->bar.x, layout->bar.x + layout->bar.width, LOBBY_LAYOUT_BAR_TOP, LOBBY_LAYOUT_HEIGHT);
@@ -3069,11 +3107,21 @@ static void draw_bar(void)
 	for (index = 0; index < count; index++)
 		width += prompt_width(buttons[index], words[index], PROMPT_BUTTON, PROMPT_TEXT) + (index ? PROMPT_GAP : 0);
 	x = right - width;
-	/* the status line, in the room left of the prompts */
-	fitted(lobby.status, x - PROMPTS_RIGHT_EDGE - 16, STATUS_SIZE, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, PROMPTS_RIGHT_EDGE,
-		LOBBY_LAYOUT_BAR_TOP + (LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - STATUS_SIZE) / 2 + 0.5f, UI_ALIGN_LEFT,
-		COLOR_DIM, 0, text);
+	/* the status line, in the room left of the prompts: on more lines (in
+	the middle of the bar) where the prompts leave too little for one */
+	{
+		char lines[STATUS_LINES][GUIDE_LAYOUT_LINE_SIZE];
+		int line, lines_count = guide_layout_wrap(lobby.status, x - PROMPTS_RIGHT_EDGE - 16, STATUS_SIZE, measure, NULL,
+			STATUS_LINES, lines, NULL);
+		float line_y = LOBBY_LAYOUT_BAR_TOP +
+			(LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - (lines_count * STATUS_LINE - (STATUS_LINE - STATUS_SIZE))) / 2 + 0.5f;
+
+		for (line = 0; line < lines_count; line++)
+		{
+			ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, PROMPTS_RIGHT_EDGE, line_y + line * STATUS_LINE, UI_ALIGN_LEFT,
+				COLOR_DIM, 0, lines[line]);
+		}
+	}
 	for (index = 0; index < count; index++)
 	{
 		x = prompt(buttons[index], words[index], x, y, PROMPT_BUTTON, PROMPT_TEXT, on[index], LOBBY_LAYOUT_BAR_TOP,
@@ -3090,7 +3138,7 @@ static void draw_dialog(void)
 	int buttons[2] = { UI_BUTTON_B, UI_BUTTON_A };
 	char const *words[2] = { "=BACK", "=SELECT" };
 	float prompts_width = 0, px;
-	short index;
+	short index, prompt_count = 2;
 
 	ui_overlay_layer(1);
 	ui_overlay_rect(layout->band.x, LOBBY_LAYOUT_BAND_BOTTOM + 1, layout->band.width, LOBBY_LAYOUT_BAR_TOP - LOBBY_LAYOUT_BAND_BOTTOM - 2, 0,
@@ -3143,8 +3191,12 @@ static void draw_dialog(void)
 				0, label);
 			line_y += 17;
 		}
+		/* (yourself: nothing to pick, so B alone) */
 		if (!count)
+		{
 			ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_DIM, "This is you");
+			prompt_count = 1;
+		}
 		break;
 	}
 	case _dialog_details:
@@ -3179,10 +3231,10 @@ static void draw_dialog(void)
 	default:
 		break;
 	}
-	for (index = 0; index < 2; index++)
+	for (index = 0; index < prompt_count; index++)
 		prompts_width += prompt_width(buttons[index], words[index], 14.0f, 10.0f) + (index ? PROMPT_GAP : 0);
 	px = x + width - 14 - prompts_width;
-	for (index = 0; index < 2; index++)
+	for (index = 0; index < prompt_count; index++)
 		px = prompt(buttons[index], words[index], px, y + height - 24, 14.0f, 10.0f, TRUE, y + height - 30, y + height) + PROMPT_GAP;
 	ui_overlay_layer(0);
 }

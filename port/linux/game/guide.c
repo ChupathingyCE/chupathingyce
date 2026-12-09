@@ -113,6 +113,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "bink/bink_playback.h"
 #include "../src/about.h"
 #include "../src/browser.h"
+#include "halo_map_families.h"
 #include "../src/delta_peer.h"
 #include "../src/clan_emblem.h"
 #include "../src/delta_profile.h"
@@ -722,6 +723,8 @@ static struct
 	boolean match_played;
 	boolean match_test_searched;
 	char match_test_dodged[SOCIAL_MATCH_ID_SIZE];
+	/* the map sets this copy has ("xbox,ce": match_has_refresh) */
+	char match_has[SOCIAL_MATCH_HAS_SIZE];
 
 	/* CLAN: the profile's state (browser_profile_get) and serial, when it
 	was last looked at, its items and the chosen one (by what it is), and
@@ -2761,6 +2764,8 @@ but no server is free), and the leader's CANCEL (B too). GAME FOUND joins on
 its own: the ticket goes to Delta Peer (delta_peer_game_set_match_ticket),
 the game's link is joined, and the site is told joined, or failed when it
 isn't reached in SOCIAL_MATCH_JOIN_TIME. Back from the game, SEARCH AGAIN.
+A playlist that needs maps this copy hasn't got (social_match_playable)
+shows Missing maps, greyed, as one the party is too big for.
 
 HALO_MATCH_PREVIEW (none, pick, searching, looking, found, no_game) shows
 sample data instead of the site's, for screenshots; HALO_TEST_MATCHMAKING
@@ -2805,13 +2810,13 @@ static short match_preview(void)
 
 static void match_sample(struct social_match *match, short preview)
 {
-	static char const *const ids[] = { "team_slayer", "ffa" };
-	static char const *const names[] = { "Team Slayer", "Free for All" };
+	static char const *const ids[] = { "team_slayer", "ffa", "big_team" };
+	static char const *const names[] = { "Team Slayer", "Free for All", "Custom Edition Big Team" };
 	short index;
 
 	csmemset(match, 0, sizeof(*match));
-	match->playlist_count = 2;
-	for (index = 0; index < 2; index++)
+	match->playlist_count = 3;
+	for (index = 0; index < 3; index++)
 	{
 		social_copy_text(match->playlists[index].id, sizeof(match->playlists[index].id), ids[index]);
 		social_copy_text(match->playlists[index].name, sizeof(match->playlists[index].name), names[index]);
@@ -2821,6 +2826,13 @@ static void match_sample(struct social_match *match, short preview)
 		match->playlists[index].largest_party = index ? 8 : 4;
 		match->playlists[index].searching = index ? 3 : 7;
 	}
+	/* (one that needs Custom Edition's maps: greyed on a copy without them) */
+	match->playlists[2].teams = 2;
+	match->playlists[2].minimum = 8;
+	match->playlists[2].maximum = 16;
+	match->playlists[2].largest_party = 8;
+	match->playlists[2].need_count = 1;
+	social_copy_text(match->playlists[2].needs[0], sizeof(match->playlists[2].needs[0]), "ce");
 	match->team = -1;
 	match->has_state = TRUE;
 	social_copy_text(match->playlist, sizeof(match->playlist), "team_slayer");
@@ -2876,6 +2888,32 @@ static boolean match_offered(void)
 {
 	return guide.match_known && guide.match.playlist_count > 0 && match_leads() && !match_busy() &&
 		guide.party_member == NONE;
+}
+
+/* the map sets this copy has, found again (when the Guide or the pick
+opens: maps copied in since count): the Xbox's maps always (every build has
+them), and "ce" when Custom Edition's resource maps and all six of Halo PC's
+own multiplayer maps are there. Sets alone go to the site, never a map's
+name */
+static void match_has_refresh(void)
+{
+	char has[SOCIAL_MATCH_HAS_SIZE] = "xbox";
+#ifdef HALO_CUSTOM_EDITION
+	static char const *const custom_edition[] =
+	{
+		"dangercanyon", "deathisland", "gephyrophobia", "icefields", "infinity", "timberland",
+	};
+	char path[512];
+	short index;
+	boolean all = map_family_resources_ready(NULL, 0);
+
+	for (index = 0; all && index < (short)NUMBEROF(custom_edition); index++)
+		all = map_family_find(_map_family_custom_edition, custom_edition[index], path, (long)sizeof(path));
+	if (all)
+		social_copy_text(has, sizeof(has), "xbox,ce");
+#endif
+	social_copy_text(guide.match_has, sizeof(guide.match_has), has);
+	browser_match_set_has(has);
 }
 
 /* the players on this machine, as /v1/match's "players" says them (the
@@ -2992,6 +3030,8 @@ static void match_update(void)
 	int serial = guide.match_serial;
 	short preview = match_preview();
 
+	if (!guide.match_has[0])
+		match_has_refresh();
 	if (preview != _match_preview_off)
 	{
 		static boolean picked;
@@ -3147,6 +3187,7 @@ static void match_open_pick(void)
 
 	guide.match_pick = TRUE;
 	guide.party_armed = NONE;
+	match_has_refresh();
 	browser_match_list();
 	count = party_items(items);
 	for (index = 0; index < count && items[index].kind != _party_item_playlist; index++)
@@ -3171,6 +3212,11 @@ static void match_search(short index)
 	if (match_party_too_big(playlist))
 	{
 		party_message_set("Party too big");
+		return;
+	}
+	if (!social_match_playable(playlist, guide.match_has))
+	{
+		party_message_set("Missing maps");
 		return;
 	}
 	if (match_act("search", playlist->id))
@@ -5705,9 +5751,9 @@ static void render_party(void)
 				static char searching[32];
 
 				label = playlist->name;
-				if (match_party_too_big(playlist))
+				if (match_party_too_big(playlist) || !social_match_playable(playlist, guide.match_has))
 				{
-					value = "Party too big";
+					value = match_party_too_big(playlist) ? "Party too big" : "Missing maps";
 					value_color = COLOR_DIMMED;
 					color = fade(color, 0.55f);
 				}
@@ -6346,7 +6392,9 @@ void guide_open(void)
 	if (guide.follow_active)
 		follow_end(FALSE);
 	guide.open = TRUE;
-	/* (the playlists asked for again: FIND GAME as the site has it now) */
+	/* (the playlists asked for again: FIND GAME as the site has it now; and
+	the map sets found again) */
+	match_has_refresh();
 	browser_match_list();
 	guide.opened_time = system_milliseconds();
 	/* (the section has the d-pad, as it had) */

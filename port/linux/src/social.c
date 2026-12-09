@@ -894,7 +894,7 @@ static int hex_of_length(const char *text, size_t length)
 }
 
 /* the actions /v1/party takes (puma's PARTY_ACTIONS, "" the read aside):
-each one DELTA sends is one of these (tools/test_c_units.py checks guide.c) */
+each one DELTA sends is one of these (guide.c's must match) */
 const char *const social_party_actions[] =
 {
 	"create", "invite", "accept", "decline", "join", "leave", "kick", "lead", "rule", "code", "go", NULL,
@@ -1393,11 +1393,60 @@ static int match_word(const char *text, size_t most)
 	return 1;
 }
 
-int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
-	const char *platform)
+/* a map set's name: 1 to 16 lowercase letters, digits and _ (length
+characters of text) */
+static int match_set_name(const char *text, size_t length)
 {
-	char extra[96], who[64];
-	int length;
+	size_t index;
+
+	if (!length || length >= SOCIAL_MATCH_SET_SIZE)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		char c = text[index];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+			return 0;
+	}
+	return 1;
+}
+
+/* whether the set name is one of has's ("xbox,ce") */
+static int match_has_set(const char *has, const char *set)
+{
+	size_t length = strlen(set);
+
+	while (has && *has)
+	{
+		const char *comma = strchr(has, ',');
+		size_t part = comma ? (size_t)(comma - has) : strlen(has);
+
+		if (part == length && length && !strncmp(has, set, length))
+			return 1;
+		has = comma ? comma + 1 : NULL;
+	}
+	return 0;
+}
+
+int social_match_playable(const struct social_match_playlist *playlist, const char *has)
+{
+	int index;
+
+	if (!playlist || playlist->need_count <= 0)
+		return 1;
+	for (index = 0; index < playlist->need_count && index < SOCIAL_MATCH_SETS; index++)
+	{
+		if (match_has_set(has, playlist->needs[index]))
+			return 1;
+	}
+	return 0;
+}
+
+int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
+	const char *platform, const char *has)
+{
+	char extra[96], who[64], sets[SOCIAL_MATCH_HAS_SIZE + 3 * SOCIAL_MATCH_SETS + 16];
+	int length, count = 0, used;
 
 	if (size <= 0 || !action || !plain_text(platform))
 		return -1;
@@ -1434,8 +1483,23 @@ int social_match_fields(char *fields, int size, const char *action, const char *
 		cleaned[out] = 0;
 		snprintf(who, sizeof(who), ", \"name\": \"%s\"", cleaned);
 	}
-	length = snprintf(fields, (size_t)size, "\"action\": \"%s\"%s, \"players\": %d%s, \"platform\": \"%s\"", action,
-		extra, players, who, platform ? platform : "");
+	/* (the sets: names alone, at most SOCIAL_MATCH_SETS of them) */
+	used = snprintf(sets, sizeof(sets), ", \"has\": [");
+	while (has && *has && count < SOCIAL_MATCH_SETS)
+	{
+		const char *comma = strchr(has, ',');
+		size_t part = comma ? (size_t)(comma - has) : strlen(has);
+
+		if (match_set_name(has, part))
+		{
+			used += snprintf(sets + used, sizeof(sets) - (size_t)used, "%s\"%.*s\"", count ? ", " : "", (int)part, has);
+			count++;
+		}
+		has = comma ? comma + 1 : NULL;
+	}
+	snprintf(sets + used, sizeof(sets) - (size_t)used, "]");
+	length = snprintf(fields, (size_t)size, "\"action\": \"%s\"%s, \"players\": %d%s, \"platform\": \"%s\"%s", action,
+		extra, players, who, platform ? platform : "", sets);
 	return length < 0 || length >= size ? -1 : length;
 }
 

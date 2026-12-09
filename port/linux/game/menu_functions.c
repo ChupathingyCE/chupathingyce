@@ -120,8 +120,8 @@ their handlers open opens.
 #include "mcc_maps.h"
 #ifdef HALO_GAME_BROWSER
 /* (game type files: the dedicated server's, gametype_files.c) */
-#include "../../../server/src/server_config.h"
-#include "../../../server/src/server_gametype_variant.h"
+#include "../host/server_config.h"
+#include "../host/server_gametype_variant.h"
 #include "../src/gametype_folder.h"
 #include "gametype_files.h"
 #include "halo_port_features.h"
@@ -2310,8 +2310,7 @@ static void focus_widget(struct widget_instance *list, struct widget_instance *r
 
 /* A nested list of more rows than fit above the help line (Video Setup's
 INTERFACE, sixteen rows) scrolls: only the views tools/port_settings.py
-names in "scrolls", listed here (tools/test_settings_layout.py checks the
-two agree). Its rows keep the places the layout gave them, and the window
+names in "scrolls", listed here (the two must agree). Its rows keep the places the layout gave them, and the window
 shown runs from the list's first row to the last that ends above the help
 line, the place port_settings.py gives the view's mark; the rows before and after it are put off the screen, where they are
 not drawn but still take the focus, and the window follows the row with the
@@ -7369,6 +7368,39 @@ static short lobby_local_player_count(void)
 	return count;
 }
 
+/* the players of a split screen game of this machine alone (the Xbox
+menus' split screen setup), from its network game: a map's pause menu is
+made while it loads, before the game has its local players
+(players_port_local_player_count is 0 then), and the setup has no lobby or
+client players to count. The multiplayer bots, machines of their own, are
+not players at this machine */
+#if HALO_MPBOTS
+int mpbots_machine_is_bot(long machine_index);
+#endif
+static short split_local_player_count(void)
+{
+	void *server = global_network_game_server_get();
+	struct network_game *game;
+	short index, count = 0;
+
+	if (!server || !network_game_is_splitscreen_local())
+		return 0;
+	game = network_game_server_get_game(server);
+	for (index = 0; game && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player *player = &game->players[index];
+
+		if (!network_player_is_valid(player))
+			continue;
+#if HALO_MPBOTS
+		if (mpbots_machine_is_bot(player->machine_index))
+			continue;
+#endif
+		count++;
+	}
+	return count;
+}
+
 /* (xinput_sdl.c) whether this machine has, or is adding, a second player: co-op,
 or split screen in a network game (a player who quit keeps their part of the
 screen until the game ends). Then one gamepad is its own controller, not
@@ -7376,7 +7408,8 @@ sharing player 1's with the keyboard */
 unsigned char pc_menu_split_players(void)
 {
 	return player_spawn_count >= 2 || lobby_join.adding || lobby_join.controller != NONE ||
-		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
+		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2 ||
+		split_local_player_count() >= 2;
 }
 
 /* the split screen setup's SELECT PROFILE: a box for each controller,
@@ -8697,7 +8730,7 @@ The host's rules are a nested list, as the settings screens' are: HOST
 RULES opens it, and B goes back out of it. B leaves them as they were.
 
 The editor shows every setting of the game type, as the dedicated server's
-game type files have them (server/src/server_config.c's table), a page at
+game type files have them (port/linux/host/server_config.c's table), a page at
 a time (GENERAL, PLAYERS, WEAPONS, VEHICLES, INDICATORS: each page its own
 screen, which the bumpers replace with the next). A saves it: as a file of
 the save folder's gametypes/ and as a saved gametype of its name
@@ -9104,16 +9137,16 @@ static wchar_t const *host_setup_help(short row)
 		return host_setup.player_names ? L"Players can show names above heads." :
 			L"Names show only on the player aimed at, as on the Xbox.";
 	case _host_row_follow_camera:
-		return host_setup.follow_camera ? L"Players can watch a teammate while they wait to respawn." :
-			L"Only the death camera while waiting to respawn, as on the Xbox.";
+		return host_setup.follow_camera ? L"Players can watch a teammate while they respawn." :
+			L"Only the death camera while you wait, as on the Xbox.";
 	case _host_row_air_turn_aim:
 		return host_setup.air_turn_aim ? L"Shots after a mid-air turn go where players aim." :
-			L"Shots after a mid-air turn leave at an angle, as on the Xbox.";
+			L"Mid-air turn shots leave at an angle, as on the Xbox.";
 	case _host_row_opence_welcome:
 		return host_setup.opence_welcome ? L"Legacy players get one line about Chupathingy." :
 			L"Legacy players get no line from you.";
 	case _host_row_rules:
-		return L"Team switching, chat filter, aim assist, player names, follow camera, 180 glitch, Legacy welcome.";
+		return L"Team switching, chat filter, aim assist and more.";
 	case _host_row_start:
 		return host_help_with_status(L"Open the lobby.", with_status, NUMBEROF(with_status));
 	}

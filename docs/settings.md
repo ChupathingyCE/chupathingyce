@@ -4,6 +4,13 @@ Most settings are in the game's menus. Everything else is in one file,
 `config.toml`. The game writes it the first time it starts. Every setting is
 in it, commented out at its default, with a line or two about what it does.
 
+On a computer, the setup screen's Settings has the rest too: ALL lists, by
+section, every setting its other tabs don't have. No setting shows twice on
+the setup screen, in the menus or in the Delta Guide. ALL leaves
+out text (addresses, file names, colors), keys, the settings LIGHTING and
+the Steam Link's PRESET set, the game's own records, the older settings a
+newer one took over, and the `debug` and `console` settings.
+
 To change a setting:
 
 1. Close the game.
@@ -45,7 +52,7 @@ A few people look for most:
 | `display.interpolation` | Retired: smooth motion follows `display.max_fps` (30 is the game's own frames). An older file's `false` still keeps the game's own 30 frames a second while `display.max_fps` isn't set, and `HALO_INTERPOLATION` still works over both; new files don't have it. A file with both a frame rate other than 30 and `interpolation = false` is asked once, with the new defaults: Keep mine writes FRAME RATE 30 (`max_fps = 30`), the new settings draw that rate smooth. The dedicated server still reads it. |
 | `display.direct_camera` | Instant aim: the view turns the frame the mouse, stick or touch moves it. On by default; config.toml only. |
 | `display.menus` | `"chupathingy"` (the default: the Xbox's look with Halo PC's settings, profiles and more) or `"xbox"` (as close to the console as can be). The Gearbox menus were retired as a menu set: a file that says `"gearbox"` (or the older `"pc"`) gets the Xbox menus, with a one-time notice, and is then written as `"xbox"`. |
-| `display.menus_engine` | What draws the Chupathingy menus' Video Setup, Audio Setup, Network Setup and Delta Privacy pages: `"widgets"` (the default: Halo's menu engine, as before) or `"overlay"` (the Delta Guide's, drawn sharp at the window's own resolution, with the same rows, values and help as the Guide). Being tested ahead of the rest of the Chupathingy menus moving over (#1935). A change shows the next time one of those pages opens. |
+| `display.menus_engine` | What draws the Chupathingy menus' Video Setup, Audio Setup, Network Setup and Delta Privacy pages: `"overlay"` (the default since 0.9.3: the Delta Guide's, drawn sharp at the window's own resolution, with the same rows, values and help as the Guide) or `"widgets"` (Halo's menu engine, the older pages). The rest of the Chupathingy menus move over next (#1935). A file from before 0.9.3 is asked once, with the other new defaults; Keep mine writes `"widgets"`. A file that names the Xbox menus isn't asked, since they never show these pages. The consoles show the Xbox menus and keep `"widgets"`. A change shows the next time one of those pages opens. MENUS ENGINE in the Delta Guide's DISPLAY > MENUS. |
 | `display.duct_tape_logo` | `true` puts duct tape over the Chupathingy menus' main menu logo. Off by default. The Konami code on the main menu (Up, Up, Down, Down, Left, Right, Left, Right, B, A) turns it on or off and writes it here. |
 | `display.theme` | The colors of the Delta Guide and the setup screen: `"blue"` (Halo Blue, the default), `"green"` (Dashboard Green), `"orange"` (Visor Orange), `"live"` (Live Orange) or `"red"` (Chupathingy Red). Change it in the setup screen's Display tab or in the Delta Guide's SETTINGS, where it shows at once. |
 | `delta.guide_background` | What the Delta Guide draws behind its panel: `"auto"` (the default: the Xbox dashboard's cellwall with Dashboard Green, a plain dark shade with the other themes), `"cellwall"` or `"plain"`. BACKGROUND in the Delta Guide's SETTINGS. |
@@ -69,7 +76,7 @@ A few people look for most:
 | `display.hdr`, `display.hdr_output` | One HDR row in Video Setup and the setup screen: OFF (the default), TONE MAPPED (`hdr = true`: the light past white is kept and rolled off, not clipped) or HDR DISPLAY (`hdr = true` and `hdr_output = true`: it is shown brighter than white on an HDR display, from the next start). The row reads the two settings, which stay in config.toml as they are. `hdr_output` without `hdr` does nothing, and the row shows OFF. TONE MAPPING and EXPOSURE show with HDR on; HDR BRIGHTNESS, HDR PEAK and HUD BRIGHTNESS with HDR DISPLAY. Desktop only. |
 | `display.ragdolls` | `false` (the default) lays a dead body down with its death animation, as on the Xbox. `true`: a character killed plays its death animation and falls limp partway through it, as in Halo 2 and Halo 3: the ragdoll takes over from the animated pose as the body falls or meets a wall or the ground, and follows the animation for a moment so there is no pop. A body an explosion, a melee blow or a vehicle's hit throws into the air plays its airborne death animation as it flies, and goes limp when it hits the ground or a wall; one left on its feet goes limp at once. It comes to rest where it lands (rigid body ragdolls on Jolt Physics, made from each character's own model). Drawing only: the body, its hit boxes, saved games and the network are as before, and each machine simulates its own. Four fall at once at most, twelve are kept. If the physics runs out of memory, the bodies are laid down as on the Xbox and ragdolls stay off until the setting is turned off and on again; the game goes on. Video Setup, Advanced: Ragdolls, and the Guide. Desktop only (Linux, Windows, macOS, FreeBSD). The idea is from jojoxdk's Halo 1 MCC Box3D Physics Mod. |
 | `display.opensauce_effects` | `true` (the default) draws the look an OpenSauce map carries, as SPV3's levels and menu do. Its post-processing: their tone mapping, visor, lens dirt, film grain, ambient occlusion, depth of field, reflections, motion blur, light shafts and bloom, as the map's own settings turn them on (OpenGL and bgfx). Its model shaders' normal maps, detail normal maps, specular maps and specular lighting, lit for each pixel, and its BSPs' directional lightmaps (bgfx; OpenGL draws them without). Only maps that carry them change; every other map draws as before. `false` draws them without, for performance: on a heavy level the post-processing can cost as much as the rest of the frame. OPENSAUCE EFFECTS on the MODS page of the Guide's SETTINGS and the setup screen's Settings. It took the place of `display.opensauce_post_processing` and `display.opensauce_shaders` (until v0.9.3). While it isn't set, an older file with either of them `false` draws without the effects; nothing is written for it. |
-| `display.developer_flames` | `true` (the default) shows a blue flame on the helmets of verified Chupathingy developers in games on Delta, as Halo 2 did for Bungie's staff. It's made from the map's own flame sprite, and only shows on a player whose Delta name this game checked (bound to the game's host) and shows. Never in your own first-person view, on a camouflaged player or on a body. `false` hides them. Drawing only: nothing about the game changes, and nothing is sent. A developer can turn their own off on their profile's Badges panel on the site. The Guide and the setup screen: Developer Flames. Desktop and Android; the consoles don't show verified names yet. |
+| `display.developer_flames` | `true` (the default) shows a flame on the helmets of verified Chupathingy players in games on Delta, as Halo 2 did for Bungie's staff: blue for testers, red for developers, black for the project lead (one with more than one role shows the highest). It's made from the map's own flame sprite, and only shows on a player whose Delta name this game checked (bound to the game's host) and shows. Never in your own first-person view, on a camouflaged player or on a body. `false` hides them. Drawing only: nothing about the game changes, and nothing is sent. A player can turn their own off on their profile's Badges panel on the site. The Guide and the setup screen: Helmet Flames. Desktop and Android; the consoles don't show verified names yet. |
 | `display.doors_block_light` | `true` (the default) stops a light behind a closed door from lighting your side of it, such as a plasma bolt in the next room. `false` lets it through, as on the Xbox. Drawing only. Set by LIGHTING (see Lighting below); config.toml only. |
 | `display.far_clip_distance` | How far the world is drawn: 1024 (the Xbox's) by default, up to 10000, for large maps that cut off in the distance. Drawing only. |
 | `display.match_timer` | A multiplayer game's clock: `"off"` (the default), `"remaining"` (the time left, or the time played when there is no time limit) or `"elapsed"` (the time played). An older `true` still works as `"remaining"`. |
@@ -370,10 +377,11 @@ would put them, so it has values of its own, set below its own drawing:
 - `performance`: `effects = "minimal"` (no shine, reflections or decals;
   outside a network game also no grass, rain and snow), shadows from 120
   pixels, objects under 8 pixels left out (debris only in a network game),
-  a late frame shown at once (`present_mode = "adaptive"`), and outside a
-  network game 2 lights, 1 with shine, and 512 particles with every other
-  loose one drawn. A network game keeps 8 lights, 2 with shine, and 1024
-  particles.
+  and outside a network game 2 lights, 1 with shine, and 512 particles with
+  every other loose one drawn. A network game keeps 8 lights, 2 with shine,
+  and 1024 particles. Frames still wait for the TV (`present_mode` stays
+  `"vblank"`): with `"adaptive"` the Xbox held frames in Present for
+  seconds in online games.
 - In big games (more than about 24 players) the original Xbox is held back
   by the game tick, not the drawing. Performance takes the drawing's share of
   the frame down, so it helps there too, but it can't make the tick itself
@@ -386,8 +394,7 @@ would put them, so it has values of its own, set below its own drawing:
   Xbox's own way, so they would change nothing there, and its table leaves
   them out.
 
-The table is made from the code by `tools/tuning_table.py`
-(`tools/test_tuning_table.py` checks it).
+The table is made from the code by `tools/tuning_table.py`.
 
 <!-- tuning table: made by tools/tuning_table.py, don't edit by hand -->
 
@@ -403,7 +410,7 @@ The table is made from the code by `tools/tuning_table.py`
 | `display.per_pixel_lighting` | `false` | no | | | Drawing: lighting work for each pixel instead of each vertex. |
 | `display.light_effects` | `off` | no | | | Drawing: the projectile, muzzle and emitter lights, and their wall tests. |
 | `display.resolution_scaling` | `original` | no | | | Drawing: "original" fills 640x480 instead of the window. |
-| `tuning.present_mode` | nothing | yes | `vblank`; `vblank` or `adaptive` | `adaptive` | Waiting, not work: "adaptive" shows a late frame at once, with a tear, instead of a refresh later. |
+| `tuning.present_mode` | nothing | yes | `vblank`; `vblank` or `adaptive` | nothing | Waiting, not work: "adaptive" shows a late frame at once, with a tear, instead of a refresh later. |
 | `tuning.particle_thinning` | nothing | yes | `1`; 1 to 4 | `2` | Drawing: fewer sprites of loose particles; each is still moved and counted as before. In a network game only past the Xbox's 1024. |
 | `tuning.effects` | nothing | yes | `full`; `full` or `reduced` or `minimal` | `minimal` | Drawing: "reduced" skips the shine, reflection and grass passes; "minimal" also decals and weather. Lens flares and contrails are always drawn; a network game keeps the grass and weather too. |
 | `tuning.shadow_pixels` | nothing | yes | `30`; 30 to 400 | `120` | Drawing: each object's shadow redraws the level under it; an object too small for one is not lit for it either. |

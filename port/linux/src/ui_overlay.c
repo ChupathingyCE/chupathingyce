@@ -811,8 +811,7 @@ by the font's ascent and descent) fill the line from 27 down to its
 baseline at 99, and 74 across: drawn at the button's size they were 72
 percent of it, from 27 down. Here a glyph fills four fifths of the
 button, centered on it, as snapchipper's icons fill theirs (10 to 90):
-its font at KENNEY_LINE times size, raised by KENNEY_RAISE times size
-(tools/test_prompt_schemes.py measures it) */
+its font at KENNEY_LINE times size, raised by KENNEY_RAISE times size */
 #define KENNEY_LINE 1.12f
 #define KENNEY_RAISE 0.21f
 

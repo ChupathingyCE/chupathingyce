@@ -43,5 +43,3 @@ the file only.
 The table is empty: only Custom Edition files were at hand when this was
 written, so no pair has been compared yet. To fill it, someone with both
 editions' `.map` files for the stock multiplayer maps runs the command above.
-`tools/test_compare_stock_maps.py` checks the tool on a Custom Edition file
-made to pass for a Halo PC one.

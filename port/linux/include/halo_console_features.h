@@ -522,6 +522,15 @@ HALO_CONSOLE_CLIENT_GUARD_TICKS
 	(dead bodies settling, a join into a busy game) runs two a frame and the
 	game jumps to the host's clock, instead of five a frame at three frames
 	a second. Hosts, local games and films never have the guard
+HALO_CONSOLE_CLIENT_RELAX_BUDGET
+	the most dead bodies a network client lets settle onto the ground in a
+	tick (the limp body's relaxation, biped_update_dead, source/units/
+	bipeds.c); the others wait their turn, holding their pose, and settle
+	in the next ticks. Each body still takes every step it would have, so
+	it ends in the same pose. The original Xbox's is 8: a join into a busy
+	game had about 60 bodies settling at once there, most of a 64 ms tick
+	(#2012). Hosts, local games and films let every body settle at once, as
+	the game does, and so does a client without it
 HALO_CONSOLE_SERVER_CLOSE_GRACE
 	the original game's one-second wait when a hosted game ends, before the
 	host's transport closes (network_game_server_dispose, source/
@@ -644,6 +653,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_SERVER_CLOSE_GRACE 1
 #define HALO_CONSOLE_HOST_PLAYERS 16
 #define HALO_CONSOLE_CLIENT_GUARD_TICKS 2
+#define HALO_CONSOLE_CLIENT_RELAX_BUDGET 8
 #define HALO_CONSOLE_ANAMORPHIC_SCREEN 1
 #define HALO_CONSOLE_FRAME_RATE 1
 #define HALO_CONSOLE_VIEW_INTERPOLATION 1
@@ -858,8 +868,8 @@ leave it out with the rest of HALO_CONSOLE_NO_DELTA_IDENTITY */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_IDENTITY)
 #define HALO_DELTA_PEER_IDENTITY 1
 #endif
-/* a verified developer's blue flame (port/linux/game/developer_flames.c,
-display.developer_flames): the builds that check verified names in games and
+/* the flame on a verified tester's, developer's or project lead's helmet
+(port/linux/game/developer_flames.c, display.developer_flames): the builds that check verified names in games and
 draw them. The consoles don't offer verified names yet, so they have no card
 to draw one from, and leave it out with HALO_CONSOLE_NO_DELTA_IDENTITY; the
 dedicated server draws nothing */

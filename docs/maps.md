@@ -296,9 +296,7 @@ come from. Set it to `""` to turn Chupathingy maps off: nothing is fetched
 from it, and no map is blocked. With `network.online` off the game asks it
 nothing either, and holds maps to the blacklist it kept last time.
 
-**Testing Chupathingy maps.** `tools/test_map_repo.py` checks the list
-reader and the downloader against a fake repository on your machine. Its
-last tests run the real game. Build it with a test key in
+**Testing Chupathingy maps.** Build the game with a test key in
 `port/linux/src/maps_key.h`, then set `HALO_MAP_REPO_GAME` (the executable),
 `HALO_MAP_REPO_KEY` (the key's PEM file), `HALO_MAP_REPO_MAP` (a Custom
 Edition map) and `HALO_MAP_REPO_XBOX_MAPS` (your Xbox maps folder). The game
@@ -423,8 +421,9 @@ between Chupathingy players: an OpenCE player who joins is let go, and the
 others are told why.
 
 The pack's own `ui.map` isn't used: the game's menus stay the game's. To play
-with the pack's own menus instead, set `game.pack_menus = "cex"` in
-`config.toml` and restart. With the pack's menus, the game plays the pack's
+with the pack's own menus instead, pick it in the setup screen's Play section
+(or set `launcher.mode = "cex"` in `config.toml`). On a build without the setup
+screen, set `game.pack_menus = "cex"` and restart. With the pack's menus, the game plays the pack's
 own movies too: put them in a `bink` folder beside its `ui.map`
 (`assets_halo/cex/bink/intro.bik`, `credits.bik`, `attract1.bik` and so on).
 

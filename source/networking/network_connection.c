@@ -500,6 +500,13 @@ void network_connection_get_address(
 	return;
 }
 
+word network_connection_get_datagram_port(
+	struct network_connection *connection)
+{
+	return connection && connection->unreliable_endpoint ?
+		get_endpoint_local_port(connection->unreliable_endpoint) : 0;
+}
+
 boolean network_connection_connect(
 	struct network_connection *connection,
 	struct transport_address const *remote_address,

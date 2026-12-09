@@ -138,11 +138,6 @@ enum
 short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
 	struct opensauce_maps_session const *session);
 
-/* opensauce_maps_online_rule, TRUE for _opensauce_online_allowed alone, for a
-map whose scenario type is not known (taken for a campaign's) */
-boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
-	struct opensauce_maps_session const *session);
-
 /* the session played now (opensauce_session.c: the network game's) */
 void opensauce_maps_session_now(struct opensauce_maps_session *session);
 
@@ -182,14 +177,6 @@ struct opensauce_maps_session
 	machine's file: _opensauce_host_map_* */
 	short host_map;
 };
-static __inline boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
-	struct opensauce_maps_session const *session)
-{
-	(void)map_name;
-	(void)flags;
-	(void)session;
-	return TRUE;
-}
 static __inline short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
 	struct opensauce_maps_session const *session)
 {
@@ -286,7 +273,7 @@ enum
 maps are not read or there is no internet play) */
 
 /* whether this machine hosts OpenSauce's multiplayer maps online: a
-dedicated server's opensauce_maps setting (server/src/dedicated.c), off
+dedicated server's opensauce_maps setting (port/linux/host/dedicated.c), off
 unless set */
 void opensauce_maps_set_online_hosting(int on);
 int opensauce_maps_online_hosting(void);

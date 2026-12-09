@@ -4,7 +4,7 @@ DELTA_PEER.C
 Delta Peer's sessions (delta_peer.h): the host's handshakes and roster, the
 client's handshake, and what each knows of the game's machines. No sockets
 and no platform here: struct delta_peer_env sends, logs and draws random
-numbers, so the tests (tools/test_delta_peer.py) run a host and clients in
+numbers, so a host and clients can run in
 one process.
 */
 

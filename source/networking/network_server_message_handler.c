@@ -1992,9 +1992,10 @@ boolean network_game_server_handle_datagram(
 						if (network_game_server_get_state(server, NULL) == _network_game_server_state_ingame)
 						{
 							struct network_game_server_client_machine *client_machine =
-								network_game_server_get_client_machine_at_address(
+								network_game_server_get_client_machine_at_datagram_source(
 									server,
-									source_address->address.long_words[0]);
+									source_address->address.long_words[0],
+									source_address->port);
 
 							if (client_machine)
 							{
@@ -2042,7 +2043,8 @@ boolean network_game_server_handle_datagram(
 				if (network_game_server_get_state(server, NULL) == _network_game_server_state_ingame)
 				{
 					struct network_game_server_client_machine *client_machine =
-						network_game_server_get_client_machine_at_address(server, source_address->address.long_words[0]);
+						network_game_server_get_client_machine_at_datagram_source(server,
+							source_address->address.long_words[0], source_address->port);
 
 					/* (and has loaded it, as for its reliable messages) */
 					if (client_machine && network_game_server_client_machine_is_loaded(server, client_machine))
