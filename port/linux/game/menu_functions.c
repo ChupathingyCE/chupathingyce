@@ -4330,6 +4330,43 @@ static boolean controls_page_closed(void)
 	return TRUE;
 }
 
+/* ---------- the Chupathingy menus' CONTROLS SETUP on the overlay
+(menu_controls.c): the profile's rows read and written as "port setting
+load" and "port setting save" do (config.toml's rows are settings_rows.c's),
+and a profile edited for it, as the pause menu's CONTROLS begins one
+(controls_open), saved when it is accepted ("port controls accept") and let
+go of when it closes ("port controls closed") */
+boolean pc_menu_setting_text(char const *name, char *text, unsigned int size, boolean default_value)
+{
+	return setting_text(name, text, size, default_value);
+}
+
+boolean pc_menu_setting_write(char const *name, char const *value)
+{
+	return setting_write(name, value);
+}
+
+/* (a profile being edited: SETTINGS', else player 1's edited for it) */
+boolean pc_menu_controls_overlay_begin(void)
+{
+	if (player_ui_get_edit_player_profile())
+		return TRUE;
+	if (!pc_menu_profile_edit_begin())
+		return FALSE;
+	controls_page.own_edit = TRUE;
+	return TRUE;
+}
+
+void pc_menu_controls_overlay_end(boolean accepted)
+{
+	if (!controls_page.own_edit)
+		return;
+	if (accepted && player_ui_edit_profile_is_dirty() && !profile_save_edited())
+		platform_log("menus: could not save the profile's changes");
+	player_ui_end_editing_profile();
+	controls_page.own_edit = FALSE;
+}
+
 /* ---------- Multiplayer (port/assets/menus' PLAN: Create Game > Internet
 or LAN; Join Game > Server Browser (blank, for now), LAN, Direct Link): the
 Xbox's networking, run by the engine's port entry points

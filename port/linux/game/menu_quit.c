@@ -155,6 +155,7 @@ struct menu_screen_class const menu_quit_screen =
 	quit_pointer,
 	quit_render,
 	NULL,
+	NULL,
 };
 
 #endif

@@ -11,11 +11,11 @@ CHANGES, and B=CANCEL and A=SELECT.
 
 The rows do what their widgets did:
 - CHANGE NAME runs "player profile change name" (the virtual keyboard) and
-  opens Change Name's screen; CHANGE COLOR and CONTROLS SETUP open theirs.
-  Those are still widgets: SETTINGS waits under them and comes back after
+  opens Change Name's screen; CHANGE COLOR opens its own. Those are still
+  widgets: SETTINGS waits under them and comes back after
   (menu_screens_open_widget).
-- VIDEO, AUDIO and NETWORK SETUP open their pages (menu_screens.c), and
-  SETTINGS comes back when they close.
+- CONTROLS SETUP (menu_controls.c), VIDEO, AUDIO and NETWORK SETUP open
+  their pages (menu_screens.c), and SETTINGS comes back when they close.
 - ADVANCED SETUP (as "port setup open", only where the menus have it) and
   ABOUT (as "port about open": the Guide's About).
 - SAVE CHANGES saves the profile if it changed (the saving question for a
@@ -216,8 +216,15 @@ static void settings_choose(
 			ui_play_audio_feedback_sound(SOUND_FORWARD);
 		break;
 	case _row_color:
+		if (!menu_screens_open_widget(COLOR_SCREEN))
+			ui_play_audio_feedback_sound(SOUND_ERROR);
+		else
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+		break;
 	case _row_controls:
-		if (!menu_screens_open_widget(menu_settings.row == _row_color ? COLOR_SCREEN : CONTROLS_SCREEN))
+		/* (its page on the overlay, else its widgets where the build has no
+		such page) */
+		if (!menu_screens_open_in_place_of(CONTROLS_SCREEN) && !menu_screens_open_widget(CONTROLS_SCREEN))
 			ui_play_audio_feedback_sound(SOUND_ERROR);
 		else
 			ui_play_audio_feedback_sound(SOUND_FORWARD);
@@ -489,6 +496,7 @@ struct menu_screen_class const menu_settings_screen =
 	settings_pointer,
 	settings_render,
 	NULL,
+	NULL,
 };
 
 /* ---------- the saving question: ce/error.xml's warning_saving_file_screen */
@@ -543,6 +551,7 @@ struct menu_screen_class const menu_saving_screen =
 	saving_press,
 	saving_pointer,
 	saving_render,
+	NULL,
 	NULL,
 };
 

@@ -45,8 +45,12 @@ struct menu_screen_class
 	void (*press)(short button);
 	void (*pointer)(struct halo_ui_pointer const *pointer);
 	void (*render)(void);
-	/* back after a screen of widgets it opened closed (NULL: nothing to do) */
+	/* back after a screen of widgets it opened closed, or one of the table
+	(NULL: nothing to do) */
 	void (*resume)(void);
+	/* each frame before the input: TRUE when it took the input itself (a
+	key or button asked for), and the screen gets none (NULL: never) */
+	boolean (*process)(void);
 };
 
 void menu_screens_close(void);
@@ -60,6 +64,18 @@ boolean menu_screens_waiting(void);
 /* milliseconds since the screen up opened (it takes no A at first: the A
 that opened it) */
 unsigned long menu_screens_open_time(void);
+
+/* a page laid out as the settings pages (Video Setup's), its parts: the
+title (NULL: none), the band and the prompts' bar; a row's back from y, height high,
+lit when chosen (at the pages' left and width); a value's arrow, left
+(direction -1) or right (1), x its middle and y its top; text's size made
+smaller to fit width (never cut); and the help under the rows, broken to
+fit, from top */
+void menu_screens_page_frame(char const *title);
+void menu_screens_row_back(float y, float height, boolean lit);
+void menu_screens_arrow(float x, float y, short direction);
+float menu_screens_fitted_size(int font, float size, float width, char const *text);
+void menu_screens_help(char const *help, float top, unsigned int color);
 
 /* ---------- pictures (menu_pictures.c)
 
