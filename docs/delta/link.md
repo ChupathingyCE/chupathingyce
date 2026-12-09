@@ -120,8 +120,11 @@ emblem and clan aren't in it; they change, and peers fetch them as today.
 
 **Account marks.** The capabilities field's top byte (bits 24 to 31,
 0xFF000000) holds account marks: facts the issuing network vouches for about
-the account. The one mark so far is 0x01000000 `developer`, a developer of
-the issuing network's project ([registry.md](registry.md#device-certificates)).
+the account: 0x01000000 `developer`, a developer of the issuing network's
+project; 0x02000000 `tester`, a tester of it; and 0x04000000 `owner`, its
+project lead ([registry.md](registry.md#device-certificates)). A
+certificate may carry more than one; Chupathingy draws the highest (owner,
+then developer, then tester) as a black, red or blue flame on the helmet.
 - A mark grants nothing: no capability, no permission, and never a role for
   moderation or bans. It is display data, like the handle it rides with.
 - A mark means something only together with the network whose root keys
@@ -623,9 +626,7 @@ on the connections it keeps to our own brokers, the
   Consoles keep polling (they have no Delta friends yet).
 - **The code:** `p2p_signal.c` (`p2p_signal_doorbell`), `p2p.c`
   (`p2p_doorbell`, `p2p_doorbell_rings`), `browser.c` and `social.c` (the
-  ring's poll), and the site's `doorbell.py`. Tests: `tools/test_doorbell.py`
-  (signalling against a local mosquitto with the brokers' ACL, when
-  installed), `tools/test_c_units.py`, and puma's `test_doorbell.py`.
+  ring's poll), and the site's `doorbell.py`. Puma's `test_doorbell.py` tests the site's side.
 
 ## Clans
 

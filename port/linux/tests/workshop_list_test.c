@@ -106,6 +106,25 @@ int main(void)
 			"{\"publishedfileid\":\"2\",\"result\":9}]}}";
 
 		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 2);
+		CHECK(workshop_browser_read_details_result(details, (int)strlen(details)) == 1);
+		{
+			/* an item Steam doesn't show (private, friends-only or removed):
+			result 9 and no fields, told apart from one of another game */
+			static const char hidden[] = "{\"response\":{\"result\":1,\"resultcount\":1,\"publishedfiledetails\":["
+				"{\"publishedfileid\":\"3679496613\",\"result\":9}]}}";
+			static const char other[] = "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"1\","
+				"\"result\":1,\"consumer_app_id\":440,\"title\":\"Other game\"}]}}";
+			static const char empty[] = "{\"response\":{\"publishedfiledetails\":[]}}";
+
+			CHECK(workshop_browser_read_details(hidden, (int)strlen(hidden), items, 4) == 0);
+			CHECK(workshop_browser_read_details_result(hidden, (int)strlen(hidden)) == 9);
+			CHECK(workshop_browser_read_details(other, (int)strlen(other), items, 4) == 0);
+			CHECK(workshop_browser_read_details_result(other, (int)strlen(other)) == 1);
+			CHECK(workshop_browser_read_details_result(empty, (int)strlen(empty)) == -1);
+			CHECK(workshop_browser_read_details_result("{\"response\":", 12) == -1);
+			CHECK(workshop_browser_read_details_result("<html>", 6) == -1);
+		}
+		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 2);
 		CHECK(!strcmp(items[0].id, "2906110850") && !strcmp(items[0].title, "Aerial"));
 		CHECK(!strcmp(items[0].kind, "multiplayer") && items[0].tags == WORKSHOP_TAG_MULTIPLAYER && items[0].size == -1 && items[0].updated == 1700000000);
 		/* (a non-ASCII escape: its character; a picture's address dropped) */

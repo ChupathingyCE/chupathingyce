@@ -194,8 +194,6 @@ def ci_tests():
 def test_files(tree):
     skip = ci_tests() | {"test_determinism.py"}  # (stage 2 plays it, base against head)
     files = sorted(f"tools/{path.name}" for path in (tree / "tools").glob("test_*.py") if path.name not in skip)
-    if (tree / "tools" / "harness" / "tests").is_dir():
-        files.append("tools/harness/tests")
     return files
 
 

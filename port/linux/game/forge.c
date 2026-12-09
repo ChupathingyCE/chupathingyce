@@ -235,6 +235,59 @@ calls unused, the 360's links every one, so they are nothing here) */
 #define director_forge_camera(local_player_index, fly, position, forward) \
 	((void)(local_player_index), (void)(fly), (void)(position), (void)(forward))
 #define halo_forge_keys() 0UL
+/* (nor forge_ai_tags.c, Forge's characters and other maps' objects, nor
+game_engine.c's vehicle home forget: the answers a build without them
+gives, here, so that no console needs them made up for it) */
+#define forge_ai_tags_update forge_left_out_update
+#define forge_ai_tags_pending forge_left_out_pending
+#define forge_ai_tags_source_map forge_left_out_source_map
+#define forge_ai_tags_faction_count forge_left_out_faction_count
+#define forge_ai_tags_faction forge_left_out_faction
+#define forge_ai_tags_faction_category forge_left_out_faction_category
+#define forge_ai_tags_offered forge_left_out_offered
+#define forge_ai_tags_faction_of forge_left_out_faction_of
+#define forge_ai_tags_catalog forge_left_out_catalog
+#define forge_ai_tags_map_readable forge_left_out_map_readable
+#define forge_ai_tags_import forge_left_out_import
+#define forge_ai_tags_imported forge_left_out_imported
+#define game_engine_vehicle_home_forget forge_left_out_vehicle_home_forget
+static boolean forge_left_out_update(void) { return FALSE; }
+static boolean forge_left_out_pending(void) { return FALSE; }
+static char const *forge_left_out_source_map(long tag_index) { (void)tag_index; return NULL; }
+static short forge_left_out_faction_count(void) { return 0; }
+static boolean forge_left_out_faction(short faction, char const **name, char const **map)
+{
+	(void)faction;
+	if (name)
+		*name = NULL;
+	if (map)
+		*map = NULL;
+	return FALSE;
+}
+static short forge_left_out_faction_category(short faction) { (void)faction; return 0; }
+/* (every tag the map's own: Forge offers what it always did) */
+static boolean forge_left_out_offered(long tag_index) { (void)tag_index; return TRUE; }
+static short forge_left_out_faction_of(long tag_index) { (void)tag_index; return NONE; }
+static long forge_left_out_catalog(char const *map, struct forge_ai_catalog_entry const **entries)
+{
+	(void)map;
+	if (entries)
+		*entries = NULL;
+	return 0;
+}
+static boolean forge_left_out_map_readable(char const *map) { (void)map; return FALSE; }
+static long forge_left_out_import(char const *map, unsigned long group_tag, char const *path, char *why,
+	int why_size)
+{
+	(void)map;
+	(void)group_tag;
+	(void)path;
+	if (why && why_size > 0)
+		snprintf(why, (size_t)why_size, "%s", "not on this console");
+	return NONE;
+}
+static boolean forge_left_out_imported(long tag_index) { (void)tag_index; return FALSE; }
+static void forge_left_out_vehicle_home_forget(long object_index) { (void)object_index; }
 #endif
 
 void platform_log(const char *format, ...);
