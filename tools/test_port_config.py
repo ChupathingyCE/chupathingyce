@@ -1105,7 +1105,8 @@ def test_coop_enemies_default(program, directory, defaults, kind):
 	the default it followed, and keeps that: written as a value at the first
 	start (no question), the same at the next. A value in a file, and the
 	environment, are kept; a file without the line follows the new default.
-	The dedicated server keeps its own defaults and is left out."""
+	A file with no line (from before the setting) is written the same way. The
+	dedicated server keeps its own defaults and is left out."""
 	def case_of(name):
 		case = Case(program, directory / f"coop_enemies_{name}")
 		if kind == "xbox":
@@ -1154,12 +1155,30 @@ def test_coop_enemies_default(program, directory, defaults, kind):
 	case.path.write_text(older)
 	values, _ = case.run("get", key, environment_extra={"HALO_NET_COOP_ENEMIES_MODE": "multiplier"})
 	check(values[key] == "multiplier", f"coop_enemies/{kind}: the variable: {values[key]}")
-	# (a file from before the setting follows the new default)
+	# (a file from before the setting hosted at "per_player": written once)
 	case = case_of("before")
 	text = fresh_file(case, kind)
 	case.path.write_text(re.sub(r'(?:^#[^\n]*\n)*^# coop_enemies_mode = .*\n', '', text, flags=re.M))
+	check("coop_enemies_mode" not in case.text(), f"coop_enemies/{kind}: the line is still there")
 	values, _ = case.get(key)
-	check(values[key] == "none", f"coop_enemies/{kind}: a file without the line got {values[key]}")
+	check(values[key] == "per_player", f"coop_enemies/{kind}: a file without the line got {values[key]}")
+	check(pending(case)[0] == 0, f"coop_enemies/{kind}: a file without the line is asked")
+	check([line.strip() for line in value_lines(case.text(), "coop_enemies_mode")[0]] == ['coop_enemies_mode = "per_player"'],
+		f"coop_enemies/{kind}: not written once: {value_lines(case.text(), 'coop_enemies_mode')}")
+	written = case.text()
+	values, _ = case.get(key)
+	check(values[key] == "per_player" and case.text() == written, f"coop_enemies/{kind}: the next start changed it")
+	# (a version 2 file with a value beside the comment keeps the value)
+	for chosen in ("none", "multiplier"):
+		case = case_of(f"beside_{chosen}")
+		text = fresh_file(case, kind)
+		case.path.write_text(re.sub(r'^# coop_enemies_mode = .*$',
+			f'# coop_enemies_mode = "per_player"\ncoop_enemies_mode = "{chosen}"', text, flags=re.M))
+		values, _ = case.get(key)
+		check(values[key] == chosen, f"coop_enemies/{kind}: beside the comment, {chosen}: {values[key]}")
+		check(value_lines(case.text(), "coop_enemies_mode")[0] == [f'coop_enemies_mode = "{chosen}"'],
+			f"coop_enemies/{kind}: beside the comment, {chosen} rewritten: {case.text()!r}")
+	# (no file at all: a new install is none, as the first check)
 
 
 def test_packaged_install(program, directory, defaults, kind):

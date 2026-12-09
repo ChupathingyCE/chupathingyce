@@ -5079,10 +5079,11 @@ static char *config_drop_retired_sections(const char *text)
 /* network.coop_enemies_mode was "per_player" until the Xbox's own count
 ("none") became the default for new files. A file that an older version
 wrote has it commented out at "per_player" (following the default of the
-day); it is written as a value, "per_player", so that the player's co-op
+day), or not at all; it is written as a value, "per_player", so that the player's co-op
 goes on as it was, without a question. A file from this version has it
-commented out at "none" and follows; a file that names a value, or has no
-such line (from before the setting), is left as it is. Said in the log.
+commented out at "none" and follows; a file that names a value is left as
+it is. A file that has no such line (it is from before the setting, and
+hosted co-op at "per_player") gets the value too. Said in the log.
 Returns the new text, or NULL if there was nothing to change */
 static char *config_keep_coop_enemies(const char *text, toml_datum_t table)
 {
@@ -5090,7 +5091,7 @@ static char *config_keep_coop_enemies(const char *text, toml_datum_t table)
 	char *result;
 
 	if (index < 0 || toml_seek(table, "network.coop_enemies_mode").type != TOML_UNKNOWN ||
-		config_commented_value_is(text, &config_settings[index], "\"per_player\"") != 1)
+		config_commented_value_is(text, &config_settings[index], "\"per_player\"") == 0)
 	{
 		return NULL;
 	}
