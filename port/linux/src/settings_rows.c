@@ -35,6 +35,7 @@ a preset of its own the same way (config_lighting_shown).
 /* (sdl_platform.c's and dsound_sdl.c's: the desktop's) */
 int platform_display_resolutions(long *widths, long *heights, int maximum);
 int platform_display_native_size(long *width, long *height);
+int platform_refresh_rates_settable(void);
 int platform_window_sizes(long *widths, long *heights, int maximum);
 int platform_audio_device_names(const char **names, int maximum);
 void platform_display_apply(void);
@@ -420,8 +421,6 @@ static const struct settings_row settings_rows[] =
 	{ 0, "RESOLUTION SCALING", "display.resolution_scaling", _kind_choices, resolution_scaling_choices, NULL, 0, 0 },
 	{ 0, "SHADOW RESOLUTION", "display.shadow_resolution", _kind_choices, shadow_resolution_choices, NULL, 0, 0 },
 	{ 0, "SOFT SHADOWS", "display.shadow_filtering", _kind_toggle, NULL, NULL, 0, 0 },
-	{ 0, "PER-PIXEL LIGHTING", "display.per_pixel_lighting", _kind_toggle, NULL, NULL, 0, 0 },
-	{ 0, "DOORS BLOCK LIGHT", "display.doors_block_light", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "FULL MODEL DETAIL", "display.full_model_detail", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "ANISOTROPIC FILTERING", "display.anisotropic_filtering", _kind_choices, anisotropic_choices,
 	  anisotropic_names, 0, 0 },
@@ -1616,7 +1615,7 @@ static const struct
 	config.toml takes (config_setting_word) */
 	const char *values;
 	/* the names some values show as ("0=OFF|opence=LEGACY"); the others in
-	capitals, a number with unit after it */
+	capitals, a number with unit after it ("%": a fraction shown as a percent) */
 	const char *names;
 	const char *unit;
 } all_settings[] =
@@ -1624,7 +1623,7 @@ static const struct
 	/* ---- display */
 	{ "display.refresh_rate", "REFRESH RATE", "Fullscreen's refresh rate, on Windows and X11.",
 	  "0|60|75|100|120|144|165|240", "0=DISPLAY'S", " HZ" },
-	{ "display.stats_log", "FRAME RATE LOG", "A line a second in the log, for bug reports.", NULL, NULL, NULL },
+	{ "display.stats_log", "FPS LOG", "A line a second in the log, for bug reports.", NULL, NULL, NULL },
 	{ "display.high_res_text_fields", "SHARP LETTERS", "High-res text stays sharp at any size.", NULL, NULL, NULL },
 	{ "display.console_height", "CONSOLE HEIGHT", "How much of the screen the drop-down console covers.",
 	  "0.25|0.35|0.45|0.55|0.65|0.75|0.9", "0.25=25%|0.35=35%|0.45=45%|0.55=55%|0.65=65%|0.75=75%|0.9=90%", NULL },
@@ -1649,17 +1648,17 @@ static const struct
 	  NULL },
 	{ "display.xbox_loading_picture", "LOADING PICTURE", "Show the Xbox's own loading picture when you have it.", NULL,
 	  NULL, NULL },
-	{ "display.pause_change_teams", "TEAMS IN PAUSE", "CHANGE TEAMS in a team game's pause menu.", NULL, NULL, NULL },
-	{ "display.pause_controls", "CONTROLS IN PAUSE", "CONTROLS in the pause menu.", NULL, NULL, NULL },
+	{ "display.pause_change_teams", "PAUSE TEAMS", "CHANGE TEAMS in a team game's pause menu.", NULL, NULL, NULL },
+	{ "display.pause_controls", "PAUSE CONTROLS", "CONTROLS in the pause menu.", NULL, NULL, NULL },
 	{ "display.delta_profile", "DELTA PROFILE", "Delta Profile in the menus and Online Games.", NULL, NULL, NULL },
 	{ "display.online_games_view", "GAMES LIST", "The list Online Games opens on.", NULL, "opence=LEGACY", NULL },
 	{ "display.opence_empty_servers", "EMPTY SERVERS", "Empty Legacy servers in one row, or each listed.", NULL, NULL,
 	  NULL },
-	{ "display.profile_names", "PROFILE NAMES", "Show players by their Delta names.", NULL, NULL, NULL },
+	{ "display.profile_names", "SHOW PROFILE NAMES", "Show players by their Delta names.", NULL, NULL, NULL },
 	{ "display.verified_mark", "DELTA MARK", "A Delta mark beside verified names on the scoreboard.", NULL, NULL,
 	  NULL },
 	{ "display.server_messages", "SERVER MESSAGES", "A Delta server's warnings and notices.", NULL, NULL, NULL },
-	{ "display.version_watermark", "VERSION ON SCREEN", "The version in the corner while you play.", NULL, NULL, NULL },
+	{ "display.version_watermark", "SHOW VERSION", "The version in the corner while you play.", NULL, NULL, NULL },
 	{ "display.direct_camera", "INSTANT AIM", "The view turns in the same frame you move.", NULL, NULL, NULL },
 	{ "display.custom_edition_far_clip", "CE FAR CLIP", "Draw Custom Edition maps to 2250, as Chimera does.", NULL,
 	  NULL, NULL },
@@ -1674,7 +1673,7 @@ static const struct
 	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen. bgfx only.", NULL, NULL, NULL },
 	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. From the next start.",
 	  NULL, NULL, NULL },
-	{ "display.gl_buffer_ring", "OPENGL BUFFER RING", "Try it if OpenGL stutters on Linux. From the next start.",
+	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if OpenGL stutters on Linux. From the next start.",
 	  NULL, NULL, NULL },
 	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "OpenGL: send an MCC map's big textures while it loads.",
 	  "0|64|128|256|512", "0=OFF", " MB" },
@@ -1700,7 +1699,7 @@ static const struct
 	{ "audio.voice_volume_team", "TEAM VOLUME", "The team channel.", "0:2:0.1", "0=OFF", NULL },
 	{ "audio.voice_volume_proximity", "NEARBY VOLUME", "Players near you.", "0:2:0.1", "0=OFF", NULL },
 	{ "audio.voice_volume_everyone", "EVERYONE VOLUME", "Everyone in the game.", "0:2:0.1", "0=OFF", NULL },
-	{ "audio.voice_open_mic_level", "OPEN MIC LEVEL", "How loud you must be for open mic to send.",
+	{ "audio.voice_open_mic_level", "MIC LEVEL", "How loud you must be for open mic to send.",
 	  "0.002|0.005|0.01|0.02|0.05|0.1|0.2", NULL, NULL },
 	{ "audio.voice_positional", "3D VOICES", "Hear nearby players from where they are.", NULL, NULL, NULL },
 
@@ -1712,9 +1711,9 @@ static const struct
 	{ "input.invert_mouse", "INVERT MOUSE", "Moving the mouse forward looks down.", NULL, NULL, NULL },
 	{ "input.mouse_aim_assist", "MOUSE AIM ASSIST", "Controller aim assist with the mouse.", NULL, NULL, NULL },
 	{ "input.mouse_zoom_sensitivity", "MOUSE ZOOM SPEED", "How fast the mouse turns while zoomed in.", "0.25:2:0.05",
-	  NULL, NULL },
+	  NULL, "%" },
 	{ "input.stick_zoom_sensitivity", "STICK ZOOM SPEED", "How fast the stick turns while zoomed in.", "0.25:2:0.05",
-	  NULL, NULL },
+	  NULL, "%" },
 	{ "input.keyboard_prompts", "KEYBOARD PROMPTS", "Show keys in prompts while you use the keyboard.", NULL, NULL,
 	  NULL },
 	{ "input.gyro_aim", "GYRO AIM", "Turn the view with the gyroscope.", "false|true|zoom",
@@ -1735,19 +1734,19 @@ static const struct
 	  NULL },
 
 	/* ---- delta */
-	{ "delta.hold_back", "HOLD BACK TO OPEN", "Hold Back in the menus to open the Guide.", NULL, NULL, NULL },
-	{ "delta.pause_menu", "GUIDE IN PAUSE", "The Guide in a network game's pause menu.", NULL, NULL, NULL },
-	{ "delta.bring_party", "BRING MY PARTY", "Your party follows you into games.", NULL, NULL, NULL },
+	{ "delta.hold_back", "HOLD BACK", "Hold Back in the menus to open the Guide.", NULL, NULL, NULL },
+	{ "delta.pause_menu", "PAUSE GUIDE", "The Guide in a network game's pause menu.", NULL, NULL, NULL },
+	{ "delta.bring_party", "BRING PARTY", "Your party follows you into games.", NULL, NULL, NULL },
 	{ "delta.follow_leader", "FOLLOW LEADER", "When your party's leader goes to a game.", "ask|always|never", NULL,
 	  NULL },
 
 	/* ---- game */
 	{ "game.start_with_one_player", "START ALONE", "A game you host starts with only you.", NULL, NULL, NULL },
-	{ "game.unlock_all_levels", "UNLOCK ALL LEVELS", "New profiles start with every level.", NULL, NULL, NULL },
+	{ "game.unlock_all_levels", "UNLOCK LEVELS", "New profiles start with every level.", NULL, NULL, NULL },
 	{ "game.language", "LANGUAGE", "The game's language.", "|ja|de|fr|es|it",
 	  "=ENGLISH|ja=JAPANESE|de=GERMAN|fr=FRENCH|es=SPANISH|it=ITALIAN", NULL },
 	{ "game.console_log", "CONSOLE SHOWS", "What the console shows on screen.", NULL, NULL, NULL },
-	{ "game.move_old_map_folders", "MOVE OLD MAP FOLDERS", "Move maps from the old folders to the new ones.", NULL,
+	{ "game.move_old_map_folders", "MOVE MAP FOLDERS", "Move maps from the old folders to the new ones.", NULL,
 	  NULL, NULL },
 	{ "game.bomb_arm_time", "BOMB ARM TIME", "Bomb games you host: seconds to arm.", "0:5:0.5|6|7|8|9|10", NULL,
 	  " S" },
@@ -1764,7 +1763,7 @@ static const struct
 	  NULL },
 	{ "game.forge_objects", "FORGE OBJECTS", "The most objects a layout holds.", "64|128|256|512", NULL, NULL },
 	{ "game.forge_ai", "FORGE AI", "The most AI alive at once.", "8|16|32|64|128", NULL, NULL },
-	{ "game.forge_hold_to_delete", "FORGE HOLD TO DELETE", "Off deletes at a press.", "off|controller|all", NULL,
+	{ "game.forge_hold_to_delete", "HOLD TO DELETE", "Off deletes at a press.", "off|controller|all", NULL,
 	  NULL },
 	{ "game.forge_grab_range", "FORGE REACH", "How far Forge's crosshair grabs.", "near|medium|far", NULL, NULL },
 	{ "game.forge_full_list", "FORGE FULL LIST", "Every object the map has, and other maps'.", NULL, NULL, NULL },
@@ -1793,7 +1792,7 @@ static const struct
 	  "0|8|16|32|64|128", "0=NO LIMIT", NULL },
 	{ "network.map_downloads_from_host_limit", "HOST MAP LIMIT", "The largest map taken from a host.",
 	  "16|64|128|256|512|768", NULL, " MB" },
-	{ "network.public_lobby", "PUBLIC GAMES LIST", "Public games in Online Games.", NULL, NULL, NULL },
+	{ "network.public_lobby", "PUBLIC GAMES", "Public games in Online Games.", NULL, NULL, NULL },
 	{ "network.doorbell", "DOORBELL", "Hear invites and friends at once.", NULL, NULL, NULL },
 	{ "network.ping_games", "PING GAMES", "Ping the games in Online Games.", NULL, NULL, NULL },
 	{ "network.chat", "CHAT IN MY GAMES", "Text chat in games you host.", "on|team|off", NULL, NULL },
@@ -1802,9 +1801,7 @@ static const struct
 	{ "network.chat_legacy", "LEGACY CHAT", "Legacy players chat in games you host.", NULL, NULL, NULL },
 	{ "network.opence_welcome", "LEGACY WELCOME", "Tell Legacy players once that this is Chupathingy.", NULL, NULL,
 	  NULL },
-	{ "network.opensauce_coop", "OPENSAUCE CO-OP", "Host OpenSauce campaigns for co-op. Not finished.", NULL, NULL,
-	  NULL },
-	{ "network.keep_parties_together", "KEEP PARTIES TOGETHER", "A party on one team in games you host.", NULL, NULL,
+	{ "network.keep_parties_together", "KEEP PARTIES", "A party on one team in games you host.", NULL, NULL,
 	  NULL },
 	{ "network.team_change", "TEAM SWITCHING", "Off keeps teams, as the Xbox did.", NULL, NULL, NULL },
 	{ "network.team_change_margin", "TEAM SWITCH MARGIN", "With Balanced: how much bigger a team may be.", "0:16:1",
@@ -1865,7 +1862,7 @@ static const struct
 	{ "update.offer_64bit", "64-BIT OFFER", "Offer the 64-bit build on 64-bit Windows.", NULL, NULL, NULL },
 
 	/* ---- discord */
-	{ "discord.accept_join_requests", "ACCEPT ASK TO JOIN", "Accept every Ask to Join for your public game.", NULL,
+	{ "discord.accept_join_requests", "JOIN REQUESTS", "Accept every Ask to Join for your public game.", NULL,
 	  NULL, NULL },
 	{ "discord.register_launch", "DISCORD JOIN", "Tell Discord how to start Chupathingy.", NULL, NULL, NULL },
 };
@@ -1918,6 +1915,7 @@ static const struct
 	/* (for testing, or not finished) */
 	{ "network.host_platform_limits", "for testing" },
 	{ "network.ce_servers", "not finished: the console's ce_connect" },
+	{ "network.opensauce_coop", "not finished" },
 	/* (a dedicated server's Delta Stats) */
 	{ "network.events_positions", "a dedicated server's" },
 	{ "network.events_limit", "a dedicated server's" },
@@ -1968,6 +1966,25 @@ static int all_tab_row(const char *key)
 	return 0;
 }
 
+/* why a setting does nothing on this computer, or NULL where it works
+(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD is OpenGL's,
+and the refresh rate is set on Windows and X11 only */
+static const char *all_not_here(const char *key)
+{
+	char renderer[VALUE_SIZE];
+
+#ifdef HALO_LAUNCHER
+	if (!strcmp(key, "display.refresh_rate"))
+		return platform_refresh_rates_settable() ? NULL : "not on this display";
+#endif
+	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb"))
+		return NULL;
+	current("display.renderer", renderer, sizeof(renderer));
+	if (!strcmp(key, "display.crt_filter"))
+		return same(renderer, "gl") ? "bgfx only" : NULL;
+	return same(renderer, "gl") ? NULL : "OpenGL only";
+}
+
 const char *settings_all_reason(const char *key)
 {
 	int index;
@@ -1988,7 +2005,7 @@ const char *settings_all_reason(const char *key)
 	if (config_setting_retired(key))
 		return "retired: a newer setting reads it";
 	if (all_page_row(key) >= 0 || all_index(key) >= 0)
-		return NULL;
+		return all_not_here(key);
 	if (config_setting_kind(key) == CONFIG_KIND_STRING && !config_setting_word(key, 0))
 		return !strncmp(key, "controls.", 9) ? "a key or button" : "text";
 	return "no row yet";
@@ -2046,8 +2063,13 @@ static void all_name(const char *key, const char *value, char *text, int size)
 	{
 		char number[32];
 
-		/* (as config.toml has it, without the zeros a real's has: 1.5, 2) */
-		snprintf(number, sizeof(number), "%g", strtod(value, NULL));
+		/* (as config.toml has it, without the zeros a real's has: 1.5, 2;
+		a unit of "%" shows a fraction as a percent, as the Controls page's
+		zoom speeds do: 0.25 is 25%) */
+		if (setting >= 0 && all_settings[setting].unit && !strcmp(all_settings[setting].unit, "%"))
+			snprintf(number, sizeof(number), "%.0f", strtod(value, NULL) * 100.0);
+		else
+			snprintf(number, sizeof(number), "%g", strtod(value, NULL));
 		snprintf(text, (size_t)size, "%s%s", number, setting >= 0 && all_settings[setting].unit ?
 			all_settings[setting].unit : "");
 		return;

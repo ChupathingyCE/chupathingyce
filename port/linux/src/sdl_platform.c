@@ -1508,7 +1508,7 @@ static BOOL platform_display_size(SDL_DisplayID display, long *width, long *heig
 on an X server's own display; not on Wayland or XWayland (whose modes are
 emulated, the display's own kept), nor under gamescope, nor on the Mac,
 iOS or Android, whose displays stay at their own rate */
-static BOOL platform_refresh_rates_settable(void)
+int platform_refresh_rates_settable(void)
 {
 #if defined(HALO_ANDROID) || defined(__APPLE__)
 	return FALSE;
