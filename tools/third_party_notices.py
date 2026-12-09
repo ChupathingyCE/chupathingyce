@@ -16,7 +16,7 @@ the AppImage's own runtime: tools/linux_appimage.py writes the
 AppImage's notices again with it, and the 64-bit Android app's Vulkan
 renderer). The header says where
 the source is: this build's tag for a release, else its commit
-(tools/version.py). tools/test_third_party_notices.py checks that every
+(tools/version.py). Every
 library in port/third_party and every bundled font and data set has an entry.
 """
 

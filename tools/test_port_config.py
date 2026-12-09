@@ -61,6 +61,7 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"lua.scripts": "true",
+		"display.menus_engine": "overlay",
 	},
 	"desktop32": {
 		"display.anti_aliasing": "off",
@@ -74,6 +75,7 @@ DEFAULTS = {
 		"network.team_change": "off",
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
+		"display.menus_engine": "overlay",
 	},
 	"android": {
 		"display.anti_aliasing": "off",
@@ -87,6 +89,7 @@ DEFAULTS = {
 		"network.team_change": "off",
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
+		"display.menus_engine": "overlay",
 	},
 	"server": {
 		"display.anti_aliasing": "off",
@@ -110,6 +113,7 @@ DEFAULTS = {
 		"display.player_names": "none",
 		"display.follow_camera": "off",
 		"network.team_change": "off",
+		"display.menus_engine": "widgets",
 	},
 }
 
@@ -131,11 +135,12 @@ OLD = {
 	"audio.resampling": "sinc",
 	"audio.loudness": "louder",
 	"lua.scripts": "false",
+	"display.menus_engine": "widgets",
 }
 CHANGED = {
-	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"],
-	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
-	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness"],
+	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"],
+	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
+	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
 	"server": [],
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
 		"audio.resampling", "audio.loudness"],
@@ -148,14 +153,17 @@ SECOND = ["network.tunnel_port"]
 THIRD = ["game.start_with_one_player"]
 FOURTH = ["audio.hrtf"]
 FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
-LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer"]
+LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
 # the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
 # only), and the eleventh, bgfx on the 64-bit builds (the ninth went unused),
 # are all asked after the fifth; the twelfth, the Steam Link's Performance
-# preset, is the Steam Link's only: test_steamlink_preset)
-GENERATION = "13"
+# preset, is the Steam Link's only: test_steamlink_preset; the fourteenth is
+# kept for display.glow's retired values (#2510); the fifteenth, the menus'
+# settings pages on the overlay, the Guide's builds' only, and not a file
+# that names the Xbox menus: test_menus_engine_xbox_set)
+GENERATION = "15"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -260,6 +268,7 @@ def build(cc, kind, directory, rows=False):
 			"modern_lighting.h"):
 			shutil.copy(ROOT / "port/linux/src" / name, source)
 	shutil.copy(ROOT / "port/linux/src/port_config.h", source)
+	shutil.copy(ROOT / "port/linux/src/launcher.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
@@ -495,8 +504,11 @@ def test_answered_earlier(program, directory, defaults, kind):
 		check(("No names above heads, as on the Xbox" in output) == names, f"earlier/{answer}: words for names above heads")
 		check("No follow camera while you wait to respawn" in output, f"earlier/{answer}: no words for the follow camera")
 		check("No team changes in games you host" in output, f"earlier/{answer}: no words for team changes")
-		check("Sharper shadows" not in output and "menus" not in output and "A fixed port" not in output and
-			"Start a game you host alone" not in output,
+		# (the words asked, after the log's lines: "The Chupathingy menus" is
+		# the first question's)
+		asked = output[output.find("pending="):]
+		check("Sharper shadows" not in asked and "Chupathingy menus" not in asked and "A fixed port" not in asked and
+			"Start a game you host alone" not in asked,
 			f"earlier/{answer}: asked again: {output}")
 		case.run("answer", answer)
 		values, _ = case.get("audio.hrtf", "display.shadow_resolution")
@@ -1096,6 +1108,37 @@ def test_gearbox_menus_retired(program, directory, defaults, kind):
 			f"menus_retired/{kind}: {chosen} still in the file: {value_lines(case.text(), 'menus')}")
 		told, values = retired()
 		check(not told and values["display.menus"] == "xbox", f"menus_retired/{kind}: told again: {values}")
+
+
+def test_menus_engine_xbox_set(program, directory, defaults, kind):
+	"""The overlay's settings pages are the Chupathingy menus' only: a file
+	from the previous release that names the Xbox menus (or the retired
+	Gearbox ones) is not asked about them, and keeps following the default;
+	one that names the Chupathingy menus, or leaves them at the Xbox's old
+	default (asked to move to the Chupathingy menus), is asked."""
+	if "display.menus_engine" not in CHANGED.get(kind, []):
+		return
+	words = "The new Video, Audio and Network pages"
+	for menus, asked in (("xbox", False), ("gearbox", False), ("chupathingy", True), (None, True)):
+		case = Case(program, directory / f"menus_engine_{menus or 'default'}")
+		text = previous_release_file(case, kind)
+		if menus:
+			text = re.sub(r"^# menus = .*$", f'menus = "{menus}"', text, flags=re.M)
+		case.path.write_text(text)
+		count, output = pending(case)
+		check((words in output) == asked, f"menus_engine/{kind}: menus {menus}: asked {words in output}: {output}")
+		for answer in ("new", "keep"):
+			case.path.write_text(text)
+			case.run("answer", answer)
+			after = case.text()
+			values, _ = case.get("display.menus_engine")
+			if asked and answer == "keep":
+				check(values["display.menus_engine"] == "widgets", f"menus_engine/{kind}: menus {menus}: keep: {values}")
+			else:
+				check(values["display.menus_engine"] == "overlay", f"menus_engine/{kind}: menus {menus}/{answer}: {values}")
+				check(not re.search(r'^menus_engine = ', after, re.M), f"menus_engine/{kind}: menus {menus}/{answer}: written")
+			if count:
+				check(re.search(rf"^defaults_answered = {GENERATION}$", after, re.M), f"menus_engine/{kind}: {menus}/{answer}: not answered")
 
 
 def test_packaged_install(program, directory, defaults, kind):
@@ -2184,6 +2227,102 @@ def test_playlist_downloads(program, directory, defaults, kind):
 			f"{label}: reset")
 
 
+# (the builds with the setup screen, launcher.h's HALO_LAUNCHER: the game
+# list's, not Android's, the server's, or a console's with its own screens)
+LAUNCHER_KINDS = ("desktop", "desktop_glow", "desktop32", "console", "steamlink")
+
+
+def launcher_of(case, environment=None, *choice):
+	_, output = case.run("launcher", *choice, environment_extra=environment)
+	found = dict(re.findall(r"^launcher_([a-z]+)=(.*)$", output, re.M))
+	return int(found["asks"]), found["named"], int(found["answered"])
+
+
+def test_launcher_mode(program, directory, defaults, kind):
+	"""How the game starts, with more than one way to play, is one setting,
+	launcher.mode: "ask", or the mode to start in. While it isn't set, an
+	older file's launcher.mode_choice and launcher.default_mode decide, as
+	before (their variables over launcher.mode while HALO_LAUNCHER_MODE
+	isn't set), and nothing is written for any of them as the game starts.
+	A choice writes launcher.mode and comments the older lines out where
+	they are. The older two are left out of a new file and never added to
+	an older one; so is game.pack_menus where the setup screen picks the
+	mode (it is set for the run there), while a build without it keeps it."""
+	case = Case(program, directory / "launcher")
+	text = fresh_file(case, kind)
+	for key in ("mode_choice", "default_mode"):
+		check(not re.search(rf"^#? ?{key} = ", text, re.M), f"launcher/{kind}: {key} in a new file")
+	pack_menus = re.search(r"^#? ?pack_menus = ", text, re.M) is not None
+	if kind == "server":
+		check(not pack_menus, "launcher/server: pack_menus in a new file")
+	else:
+		check(pack_menus == (kind not in LAUNCHER_KINDS), f"launcher/{kind}: pack_menus in a new file: {pack_menus}")
+	if "\n# mode = " not in text:
+		check(kind in ("android", "xbox", "server"), f"launcher/{kind}: no launcher.mode")
+		return
+	check(launcher_of(case) == (1, "", 0), f"launcher/{kind}: a new file's {launcher_of(case)}")
+	number = 0
+	for mode, choice, default in itertools.product((None, '"ask"', '"cex"', '""'), (None, '"ask"', '"default"', '"Default"'),
+		(None, '"cex"')):
+		values = {name: value for name, value in zip(("launcher.mode", "launcher.mode_choice", "launcher.default_mode"),
+			(mode, choice, default)) if value}
+		label = f"launcher/{kind}/{values}"
+		case = Case(program, directory / f"launcher_{number}")
+		number += 1
+		case.path.write_text(with_lines(text, values))
+		before = case.text()
+		mode_word, choice_word, default_word = (value.strip('"') if value else None for value in (mode, choice, default))
+
+		def expected(mode_word, choice_word, default_word):
+			chosen = bool(mode_word)
+			# (an older file's word read as config_check_words has it, in any case)
+			asks = mode_word.lower() == "ask" if chosen else (choice_word or "").lower() != "default"
+			named = mode_word if chosen and not asks else default_word or ""
+			return int(asks), named, int(chosen or choice_word is not None)
+
+		want = expected(mode_word, choice_word, default_word)
+		for _ in range(3):
+			check(launcher_of(case) == want, f"{label}: {launcher_of(case)} not {want}")
+			check(case.text() == before, f"{label}: written")
+		# (the environment: launcher.mode's over the file's; the older two's
+		# over launcher.mode, while its own isn't set)
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE": "cex"}) == (0, "cex", 1), f"{label}: HALO_LAUNCHER_MODE=cex")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE": "ask"}) == (1, default_word or "", 1),
+			f"{label}: HALO_LAUNCHER_MODE=ask")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default"}) == (0, default_word or "", 1),
+			f"{label}: HALO_LAUNCHER_MODE_CHOICE=default")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default", "HALO_LAUNCHER_DEFAULT_MODE": "cex"}) ==
+			(0, "cex", 1), f"{label}: both older variables")
+		check(launcher_of(case, {"HALO_LAUNCHER_MODE_CHOICE": "default", "HALO_LAUNCHER_MODE": "ask"})[0] == 1,
+			f"{label}: HALO_LAUNCHER_MODE over the older variables")
+		check(case.text() == before, f"{label}: written by the environment")
+		# (a choice: launcher.mode written, the older lines commented out
+		# where they are; while it asks, an older default stays the one
+		# shown first. Read the same at the next start)
+		case.run("launcher", "ask")
+		after = case.text()
+		check(re.search(r'^mode = "ask"$', after, re.M) and not re.search(r"^mode_choice = ", after, re.M),
+			f"{label}: ask chosen: {after}")
+		check(launcher_of(case) == (1, default_word or "", 1), f"{label}: ask chosen {launcher_of(case)}")
+		check((re.search(r"^default_mode = ", after, re.M) is not None) == (default is not None),
+			f"{label}: ask chose the older default_mode")
+		for start in range(2):
+			if start:
+				case.path.write_text(before)
+			case.run("launcher", "cex")
+			after = case.text()
+			check(re.search(r'^mode = "cex"$', after, re.M) and not re.search(r"^(?:mode_choice|default_mode) = ", after, re.M),
+				f"{label}: cex chosen: {after}")
+			for key, value in (("mode_choice", choice), ("default_mode", default)):
+				check((re.search(rf"^# {key} = ", after, re.M) is not None) == (value is not None or
+					re.search(rf"^# {key} = ", before, re.M) is not None), f"{label}: {key}'s line after a choice")
+			check(launcher_of(case) == (0, "cex", 1), f"{label}: cex chosen {launcher_of(case)}")
+		case.run("launcher", "vanilla")
+		case.run("launcher", "ask")
+		check(launcher_of(case) == (1, "", 1) and re.search(r'^mode = "ask"$', case.text(), re.M),
+			f"{label}: ask after a mode")
+
+
 def test_rows_downloads(program, directory, kind):
 	"""MAP DOWNLOADS (ASK, ALWAYS, NEVER) is the one row for missing maps and
 	playlists' maps, and a pick writes network.map_downloads alone; FROM
@@ -2975,7 +3114,7 @@ def test_xbox_tuning(program, directory):
 	wanted = {
 		'"performance"': {"display.dynamic_light_limit": "2", "display.specular_light_limit": "1",
 			"display.particle_limit": "512", "tuning.particle_thinning": "2", "tuning.effects": "minimal",
-			"tuning.shadow_pixels": "120", "tuning.object_cull_pixels": "8", "tuning.present_mode": "adaptive"},
+			"tuning.shadow_pixels": "120", "tuning.object_cull_pixels": "8", "tuning.present_mode": "vblank"},
 		'"xbox"': {"display.dynamic_light_limit": "8", "display.specular_light_limit": "2",
 			"display.particle_limit": "1024", "tuning.particle_thinning": "1", "tuning.effects": "full",
 			"tuning.shadow_pixels": "30", "tuning.object_cull_pixels": "0", "tuning.present_mode": "vblank"},
@@ -3065,12 +3204,198 @@ def test_xbox_follows_new_defaults(program, directory):
 	check(values["game.start_with_one_player"] == "false" and values["display.widescreen"] == "dashboard",
 		f"xbox/chosen: {values}")
 
+# ---------- one home for each setting (the menus, the Guide, the setup
+# screen), and the setup screen's ALL
+
+
+def all_lines(output):
+	"""settings_rows_test's all: key -> ("listed", label, value, help, shown
+	now) or (why it's out,)"""
+	return {key: tuple(text.split("|")) for key, text in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.all=(.*)$", output, re.M)}
+
+
+def file_lines(text, key):
+	"""a key's lines in config.toml, written or commented out"""
+	name = key.split(".", 1)[1]
+	return re.findall(rf"^\s*#?\s*{name}\s*=.*$", text, re.M)
+
+
+def test_rows_all(program, directory, kind):
+	"""The setup screen's ALL (settings_rows.c's settings_all_*): every
+	setting of the build's table is listed there, or has a row on another
+	place of the setup screen, or is left out with a reason (debug.* gated,
+	console.* a console's, text, a key, retired, LIGHTING's...). A listed
+	row has a short label and help; each step writes what config_write (or
+	a page's row) writes for that value, its values go round, and Y puts
+	the default back as config_reset does. Only the builds with the setup
+	screen (launcher.h's HALO_LAUNCHER): not Android's or a console's."""
+	if kind in ("android", "console"):
+		return
+	case = Case(program, directory / "all")
+	fresh_file(case, kind)
+	fresh = case.text()
+	_, output = case.run("rows", "all")
+	rows = all_lines(output)
+	check(rows, f"all/{kind}: nothing: {output[-400:]}")
+	listed = {key: row for key, row in rows.items() if row[0] == "listed"}
+	check(listed, f"all/{kind}: no setting listed")
+	for key, row in rows.items():
+		check(row[0] != "no row yet", f"all/{kind}: {key} has no label in settings_rows.c's all_settings, "
+			"and no reason in all_left_out")
+		if key.startswith(("debug.", "console.")):
+			check(row[0] != "listed", f"all/{kind}: {key} listed")
+	_, homes_output = case.run("rows", "homes")
+	setup_homes = set(re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.home=setup:", homes_output, re.M))
+	for key, row in listed.items():
+		_, label, value, help_text, _ = row
+		check(key not in setup_homes, f"all/{kind}: {key} is on another tab too")
+		check(label and len(label) <= 22 and label == label.upper() and "." not in label and "_" not in label,
+			f"all/{kind}: {key}'s label {label!r}")
+		check(help_text and len(help_text) <= 100 and not re.search(r"\b[a-z_]+\.[a-z_]{2,}", help_text),
+			f"all/{kind}: {key}'s help {help_text!r}")
+		check(value, f"all/{kind}: {key} shows no value")
+	# (the reasons a setting is out, for the record)
+	reasons = {}
+	for key, row in rows.items():
+		if row[0] != "listed":
+			reasons.setdefault(row[0], []).append(key)
+	(directory / "all_reasons.txt").write_text("".join(f"{reason}: {' '.join(keys)}\n"
+		for reason, keys in sorted(reasons.items())))
+	# (each listed setting: its steps all the way round, in one run; its
+	# first step written as the page's row or config_write writes that
+	# value; then Y, as the default is put back)
+	for key in listed:
+		case.path.write_text(fresh)
+		_, output = case.run("rows", "value", key)
+		page_row = row_values(output).get(key)
+		_, output = case.run("rows", *(["allstep", key, "1"] * 50))
+		shown = re.findall(rf"^{re.escape(key)}\.allvalue=(.*)$", output, re.M)
+		check(len(shown) == 50 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
+		check(listed[key][2] in shown, f"all/{kind}/{key}: its values don't come round to {listed[key][2]}: {shown}")
+		case.path.write_text(fresh)
+		_, output = case.run("rows", "allstep", key, "1")
+		after = case.text()
+		other = Case(program, directory / "all_other")
+		other.path.write_text(fresh)
+		if page_row:
+			# (a page's row: the same as its own step on the same file)
+			other.run("rows", "change", key, "1")
+			check(other.text() == after, f"all/{kind}/{key}: ALL's step and the row's differ")
+		else:
+			check("allstep=1" in output, f"all/{kind}/{key}: not written: {output}")
+			written = [line for line in file_lines(after, key) if not line.lstrip().startswith("#")]
+			check(written, f"all/{kind}/{key}: no line written")
+			value = written[-1].split("=", 1)[1].strip().strip('"')
+			other.run("write", key, value)
+			check(other.text() == after, f"all/{kind}/{key}: ALL's step and config_write {value} differ")
+		case.run("rows", "allreset", key)
+		other.path.write_text(after)
+		if page_row:
+			other.run("rows", "reset", key)
+		else:
+			other.run("reset", key)
+		check(other.text() == case.text(), f"all/{kind}/{key}: ALL's Y and the default differ")
+
+
+def test_rows_homes(program, directory, kind):
+	"""A setting shows once in the Guide's SETTINGS and once on the setup
+	screen (its tabs, PLAY, PATHS and ALL), never twice in one."""
+	case = Case(program, directory / "homes")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "homes")
+	places = {}
+	for key, layer, place in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.home=(\w+):(.*)$", output, re.M):
+		places.setdefault((layer, key), []).append(place)
+	check(places, f"homes/{kind}: none: {output[-400:]}")
+	for (layer, key), where in places.items():
+		check(len(where) == 1, f"homes/{kind}: {key} twice in the {layer}: {where}")
+	for key in ("launcher.mode", "paths.data"):
+		check(("setup", key) not in places, f"homes/{kind}: {key} on a tab and on its own row")
+
+
+def menus_rows():
+	"""the menus' rows of config.toml's settings, by menu engine: (engine,
+	platform or None, key, where)"""
+	sys.path.insert(0, str(ROOT / "tools"))
+	import port_settings
+	rows = []
+
+	def screen_rows(name, spec):
+		for row in spec["rows"]:
+			yield "main", row
+		for view, _, _, view_rows in spec.get("views", []):
+			for row in view_rows:
+				yield view, row
+
+	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items(),
+			("host_options", port_settings.HOST_OPTIONS)]:
+		for view, row in screen_rows(name, spec):
+			if row[1] and not row[1].startswith(("site.", "profile.")):
+				rows.append(("widgets", row[4], row[1], f"{name}/{view}"))
+	for view, view_rows in (("mouse", port_settings.MOUSE_ROWS), ("gamepad", port_settings.GAMEPAD_ROWS),
+			("gyro", port_settings.GYRO_ROWS)):
+		for row in view_rows:
+			if not row[1].startswith("profile."):
+				rows.append(("widgets", row[4], row[1], f"controls_setup/{view}"))
+	# (the overlay's pages, menu_screens.c's lists, and Delta Profile's
+	# privacy rows, profile_screen.c's, which every menu set shows)
+	screens = (ROOT / "port/linux/game/menu_screens.c").read_text()
+	for name, body in re.findall(r"static char const \*const (\w+)\[\] =\s*\{(.*?)\};", screens, re.S):
+		for key in re.findall(r'"([a-z_]+\.[a-z_0-9]+)"', body):
+			rows.append(("overlay", None, key, name))
+	profile = (ROOT / "port/linux/game/profile_screen.c").read_text()
+	body = profile[profile.index("privacy_rows[] ="):]
+	body = body[:body.index("};")]
+	for key in re.findall(r'_privacy_game, "([a-z_]+\.[a-z_0-9]+)"', body):
+		rows.append(("overlay", None, key, "delta_profile/privacy"))
+	return rows
+
+
+def test_menus_one_home():
+	"""A setting has one row in the menus: never twice in one menu engine's
+	pages (the widgets' XML of tools/port_settings.py, the overlay's
+	menu_screens.c) on any platform. The Delta Profile's Privacy has the
+	profile's own; the stats sent and Discord's status are Network Setup's."""
+	rows = menus_rows()
+	for engine in ("widgets", "overlay"):
+		for platform in ("desktop", "android", "switch", "console"):
+			seen = {}
+			for row_engine, row_platform, key, where in rows:
+				if row_engine != engine or (row_platform and platform not in row_platform.split()):
+					continue
+				seen.setdefault(key, []).append(where)
+			for key, where in seen.items():
+				check(len(where) == 1, f"menus/{engine}/{platform}: {key} in {where}")
+
+
+def test_all_table_keys():
+	"""settings_rows.c's ALL tables name settings the table has, and each
+setting's section is one of config.toml's (ALL lists by them)."""
+	config = (ROOT / "port/linux/src/port_config.c").read_text()
+	names = set(re.findall(r'^\t\{ "([a-z_]+\.[a-z_0-9]+)", _config', config, re.M))
+	sections = config[config.index("} config_sections[] ="):]
+	sections = set(re.findall(r'^\t\{ "([a-z_]+)", [01],', sections[:sections.index("};")], re.M))
+	for name in names:
+		check(name.split(".", 1)[0] in sections, f"all: {name}'s section isn't in config_sections")
+	rows = (ROOT / "port/linux/src/settings_rows.c").read_text()
+	block = rows[rows.index("all_settings[] ="):]
+	for key in re.findall(r'^\t\{ "([a-z_]+\.[a-z_0-9]+)", "', block, re.M):
+		check(key in names, f"all: {key} is in settings_rows.c's ALL tables, not in port_config.c's")
+
+
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--cc", default=os.environ.get("CC", "cc"))
 	arguments = parser.parse_args()
 	failures = 0
+	for test in (test_menus_one_home, test_all_table_keys):
+		try:
+			test()
+			print(f"ok   {test.__name__}")
+		except AssertionError as error:
+			print(f"FAIL {test.__name__}: {error}")
+			failures += 1
 	with tempfile.TemporaryDirectory() as directory:
 		directory = Path(directory)
 		program = build(arguments.cc, "xbox", directory / "xbox")
@@ -3100,7 +3425,8 @@ def main():
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
-				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads):
+				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
+				test_rows_all):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
@@ -3123,11 +3449,11 @@ def main():
 			for test in (test_unique_settings, test_new_file, test_previous_release_file, test_answered_first_question,
 				test_start_alone, test_answered_earlier, test_chosen_port_kept, test_file_without_the_settings,
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
-				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_packaged_install,
+				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set, test_packaged_install,
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads):
+				test_playlist_downloads, test_launcher_mode):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

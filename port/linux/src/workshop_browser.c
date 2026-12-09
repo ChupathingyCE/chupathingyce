@@ -3053,11 +3053,20 @@ static void *check_thread(void *context)
 			snprintf(checking.title, sizeof(checking.title), "%s", found.title);
 			checking.size = found.size;
 		}
+		/* (an item Steam doesn't show, result 9 and no fields: private,
+		friends-only or removed, not "not a Halo CE item") */
+		else if (status == 200 && count >= 0)
+		{
+			long long result = workshop_browser_read_details_result(response, (int)strlen(response));
+
+			checking.state = result > 1 ? WORKSHOP_CHECK_HIDDEN : WORKSHOP_CHECK_REFUSED;
+		}
 		else
-			checking.state = status == 200 && count >= 0 ? WORKSHOP_CHECK_REFUSED : WORKSHOP_CHECK_FAILED;
+			checking.state = WORKSHOP_CHECK_FAILED;
 		platform_log("Workshop: the join's item %s checked with Steam: %s", id,
 			checking.state == WORKSHOP_CHECK_OK ? "a Halo CE item" : checking.state == WORKSHOP_CHECK_REFUSED ?
-			"not a Halo CE item of MCC's" : "no answer");
+			"not a Halo CE item of MCC's" : checking.state == WORKSHOP_CHECK_HIDDEN ?
+			"Steam doesn't show it to everyone (private, friends-only or removed)" : "no answer");
 	}
 	pthread_mutex_unlock(&checking.lock);
 	free(response);

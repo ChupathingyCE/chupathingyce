@@ -257,6 +257,8 @@ long network_connection_connected(void);
 long network_connection_connected(void) { return 0; }
 long network_connection_delete(void);
 long network_connection_delete(void) { return 0; }
+long network_connection_get_datagram_port(void);
+long network_connection_get_datagram_port(void) { return 0; }
 long network_connection_idle(void);
 long network_connection_idle(void) { return 0; }
 long network_connection_new(void);
@@ -293,6 +295,8 @@ long network_distributed_lobby_budget_reset(void);
 long network_distributed_lobby_budget_reset(void) { return 0; }
 long network_distributed_machine_gone(void);
 long network_distributed_machine_gone(void) { return 0; }
+long network_game_client_get_connection(void);
+long network_game_client_get_connection(void) { return 0; }
 long network_game_client_get_game(void);
 long network_game_client_get_game(void) { return 0; }
 long network_game_client_get_local_machine_index(void);

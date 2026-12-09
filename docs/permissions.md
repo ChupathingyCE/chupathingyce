@@ -53,6 +53,9 @@ authors.
 - **The menu redraws** (`port/assets/menus/svg`), CC0 1.0: added by MrBruh
   on 2026-10-04, before the license change. Who drew them is not confirmed
   yet ([NOTICE](../port/assets/menus/NOTICE.md)).
+- **The main menu's Halo logo** (`port/assets/menus/svg/shell/main_menu/halo_logo.png`
+  and the frames drawn from it): NinjaMilez's own redraw, given under
+  GPL-3.0-or-later ([NOTICE](../port/assets/menus/NOTICE.md)).
 - **mastercheese-dev/OpenCE.** Commits by that fork's own authors before
   2026-10-28 21:18 UTC, while the fork was CC0.
 - **Chimera** (SnowyMouse and contributors) and **Demon** and **Invader**

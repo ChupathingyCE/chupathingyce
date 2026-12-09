@@ -87,6 +87,10 @@ debug.network_test_bomb_keep leaves the carrier where it picked the bomb
 up (with debug.network_test_melee: blows at a carrier), and
 debug.network_test_bomb_save has the host stand a defender on the bomb
 planted in its goal as it arms, which saves it.
+debug.network_test_elevator rides a campaign level's elevator in co-op
+(network_test_elevator: the host switches to its structure BSP, every
+machine stands its players on it, the host sends it up and down, and each
+machine logs its riders' heights over its floor each tick).
 debug.network_test_team_change has each machine's player ask to change
 teams every so often (team_change.c). debug.network_test_moderate has the
 host take that action of its Moderation screen ("Kick", "Ban forever", ...:
@@ -125,6 +129,12 @@ network_test_update, which does nothing there */
 #include "game/game_modes.h" /* the game modes layer's built-ins (swat, hardcore, ...) */
 #include "game/players.h"
 #include "objects/objects.h"
+#include "devices/devices.h"
+#include "ai/ai_script.h"
+#include "cutscene/cinematics.h"
+#include "network_coop.h"
+#include "devices/device_definitions.h"
+#include "units/bipeds.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
 #include "items/weapons.h"
@@ -268,6 +278,22 @@ static struct
 	char place[400];
 	boolean placed;
 	real camouflage_time;
+	/* debug.network_test_elevator: the seconds between the host's sends of
+	the picked elevator (its ordinal among the map's elevators) to its other
+	end, the elevators listed, and the last tick its riders were logged */
+	real elevator_interval;
+	short elevator_pick;
+	real elevator_rise;
+	short elevator_structure_bsp;
+	boolean elevator_structure_bsp_set;
+	boolean elevator_riders_placed;
+	boolean elevators_listed;
+	long elevator_logged_tick;
+	long elevator_ticked;
+	long elevator_sent_tick;
+	long elevator_ready_tick;
+	long elevator_start_tick;
+	long elevator_settle_tick;
 	real melee_interval;
 	real team_change_interval;
 	/* debug.network_test_pause: the pause menu opened then, once */
@@ -474,6 +500,25 @@ static void network_test_read_settings(
 	network_test.fall_interval = (real)config_real("debug.network_test_fall");
 	snprintf(network_test.place, sizeof(network_test.place), "%s", config_string("debug.network_test_place"));
 	network_test.camouflage_time = (real)config_real("debug.network_test_camouflage");
+	{
+		char const *elevator = config_string("debug.network_test_elevator");
+		float elevator_seconds = 0.0f;
+		float rise = 0.0f;
+		int pick = 0;
+		int structure_bsp = -1;
+		int fields = sscanf(elevator, "%f:%d:%f:%d", &elevator_seconds, &pick, &rise, &structure_bsp);
+
+		if (fields >= 1 && elevator_seconds > 0.0f)
+		{
+			network_test.elevator_interval = elevator_seconds;
+			network_test.elevator_pick = (short)MAX(pick, 0);
+			network_test.elevator_rise = fields >= 3 ? rise : 0.0f;
+			network_test.elevator_structure_bsp = fields >= 4 ? (short)MAX(structure_bsp, -1) : -2;
+			network_test.elevator_sent_tick = NONE;
+			network_test.elevator_start_tick = NONE;
+			network_test.elevator_settle_tick = NONE;
+		}
+	}
 	network_test.melee_interval = (real)config_real("debug.network_test_melee");
 	network_test.local_players = (short)PIN(config_integer("debug.network_test_local_players"), 1, 4);
 	{
@@ -1322,6 +1367,250 @@ static void network_test_place(
 	network_test.placed = TRUE;
 }
 
+/* debug.network_test_elevator = "<seconds>[:<elevator>[:<rise>[:<bsp>]]]":
+a co-op ride on a campaign level's elevator (#839). Every machine lists the
+map's elevators (machines of an elevator's definition, in object order, the
+same on every machine) and picks one (the first, 0, if not given). The
+level's opening cutscene is skipped (every machine votes, as the skip key
+does), and five seconds later, with a structure BSP (-1: the one that holds
+the elevator), the host switches to it (its clients follow) and erases the
+AI, so the riders live through the ride. With a rise, each machine puts its
+own players that high over the elevator's node (a little apart, out of a
+vehicle first) once its structure BSP holds the elevator. Three seconds after
+every player is in, the host sends the elevator to its other end (powered,
+through its position group or the device's own), then again every that many
+seconds. While it moves, and the second after, every machine logs each tick
+where the node is and each player's height over it, with the elevator its
+biped has (c: found this tick), a: airborne, s: a support surface. A rider
+that falls through shows as a height that drops below 0 and stays down. */
+static long network_test_elevator_find(
+	short pick,
+	boolean list)
+{
+	struct object_iterator iterator;
+	struct machine_datum *machine;
+	short ordinal = 0;
+	long found = NONE;
+
+	object_iterator_new(&iterator, _object_mask_machine, 0);
+	while ((machine = (struct machine_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		struct machine_definition *definition = machine_definition_get(machine->definition_index);
+		short node_index = definition->machine.elevator_node_index;
+
+		if (!TEST_FLAG(definition->machine.flags, _machine_is_elevator_bit) || node_index < 0 ||
+			node_index >= machine->object.node_matrices.size / (short)sizeof(real_matrix4x3))
+		{
+			continue;
+		}
+		if (list)
+		{
+			real_point3d const *node = &object_get_node_matrix(iterator.index, node_index)->position;
+
+			platform_log("network test: elevator %d: object %d %s at (%.2f %.2f %.2f) node (%.2f %.2f %.2f) "
+				"position %.3f power %.2f group %d%s", ordinal, (int)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index),
+				tag_get_name(machine->definition_index), machine->object.position.x, machine->object.position.y,
+				machine->object.position.z, node->x, node->y, node->z, machine->device.position,
+				machine->device.power, machine->device.position_group_index,
+				scenario_leaf_index_from_point(node) == NONE ? " (outside this BSP)" : "");
+		}
+		if (ordinal == pick)
+			found = iterator.index;
+		ordinal++;
+	}
+	return found;
+}
+
+static void network_test_elevator(
+	void)
+{
+	long interval = MAX(TICKS_PER_SECOND * 5, (long)(network_test.elevator_interval * TICKS_PER_SECOND));
+	long now = game_time_get();
+	long elevator_index;
+	struct machine_datum *machine;
+	struct machine_definition *definition;
+	real_point3d const *node;
+
+	if (now < 2 * TICKS_PER_SECOND)
+		return;
+	/* (the level's opening cutscene skipped first, every machine voting, as
+	the skip key does: the skip reverts the game to the cutscene's start) */
+	if (cinematic_in_progress())
+	{
+		if (network_test.mode == _network_test_host || network_coop_skip_offered())
+			network_coop_vote_skip();
+		return;
+	}
+	/* (and the scripts given five seconds after it, which may switch the
+	structure BSP themselves) */
+	if (network_test.elevator_settle_tick == NONE)
+		network_test.elevator_settle_tick = now + 5 * TICKS_PER_SECOND;
+	if (now < network_test.elevator_settle_tick)
+		return;
+	if (network_test.elevator_structure_bsp != -2 && !network_test.elevator_structure_bsp_set)
+	{
+		network_test.elevator_structure_bsp_set = TRUE;
+		network_test.elevator_ready_tick = now + 2 * TICKS_PER_SECOND;
+		if (network_test.mode == _network_test_host)
+		{
+			/* (-1: the structure BSP that holds the elevator's node, each tried) */
+			if (network_test.elevator_structure_bsp < 0)
+			{
+				short structure_bsp_index;
+
+				for (structure_bsp_index = 0;
+					structure_bsp_index < global_scenario_get()->structure_bsp_references.count;
+					structure_bsp_index++)
+				{
+					long found;
+
+					scenario_switch_structure_bsp(structure_bsp_index);
+					found = network_test_elevator_find(network_test.elevator_pick, FALSE);
+					if (found != NONE)
+					{
+						struct machine_datum *found_machine = (struct machine_datum *)object_get(found);
+						struct machine_definition *found_definition = machine_definition_get(found_machine->definition_index);
+
+						if (scenario_leaf_index_from_point(&object_get_node_matrix(found,
+							found_definition->machine.elevator_node_index)->position) != NONE)
+						{
+							network_test.elevator_structure_bsp = structure_bsp_index;
+							break;
+						}
+					}
+				}
+				if (network_test.elevator_structure_bsp < 0)
+					network_test.elevator_structure_bsp = 0;
+			}
+			scenario_switch_structure_bsp(network_test.elevator_structure_bsp);
+			ai_scripting_erase_all();
+			platform_log("network test: elevator: structure BSP %d, the AI erased", network_test.elevator_structure_bsp);
+		}
+		return;
+	}
+	if (now < network_test.elevator_ready_tick)
+		return;
+	if (!network_test.elevators_listed)
+		platform_log("network test: elevator: structure BSP %d of %d", global_structure_bsp_index_get(),
+			(int)global_scenario_get()->structure_bsp_references.count);
+	elevator_index = network_test_elevator_find(network_test.elevator_pick, !network_test.elevators_listed);
+	network_test.elevators_listed = TRUE;
+	if (elevator_index == NONE)
+		return;
+	machine = (struct machine_datum *)object_get_and_verify_type(elevator_index, _object_mask_machine);
+	definition = machine_definition_get(machine->definition_index);
+	node = &object_get_node_matrix(elevator_index, definition->machine.elevator_node_index)->position;
+
+	/* (each machine's own players onto it, once its structure BSP holds the
+	elevator: out of a vehicle first, as a level may start in one) */
+	if (network_test.elevator_rise != 0.0f && !network_test.elevator_riders_placed &&
+		scenario_leaf_index_from_point(node) != NONE)
+	{
+		short local_player_index;
+		boolean waiting = FALSE;
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		{
+			long player_index = local_player_get_player_index(local_player_index);
+			struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+			real_point3d position;
+
+			if (!player)
+				continue;
+			if (player->unit_index == NONE)
+			{
+				waiting = TRUE;
+				continue;
+			}
+			if (object_get(player->unit_index)->object.parent_object_index != NONE)
+			{
+				unit_exit_seat_end(player->unit_index);
+				waiting = TRUE;
+				continue;
+			}
+			position = *node;
+			position.x += 0.6f * (real)(DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) % 4) - 0.9f;
+			position.z += network_test.elevator_rise;
+			object_set_position(player->unit_index, &position, NULL, NULL);
+			platform_log("network test: elevator: local player %d put at (%.2f %.2f %.2f)", local_player_index,
+				position.x, position.y, position.z);
+		}
+		if (!waiting)
+			network_test.elevator_riders_placed = TRUE;
+	}
+
+	/* (the ride starts once every player is in the game, and this machine's
+	own on the elevator) */
+	if (network_test.elevator_start_tick == NONE)
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		if (network_test.elevator_rise != 0.0f && !network_test.elevator_riders_placed)
+			return;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (player->unit_index == NONE)
+				return;
+		}
+		network_test.elevator_start_tick = now;
+		platform_log("network test: elevator: every player is in, tick %ld", now);
+	}
+
+	/* (the host: to its other end, each interval) */
+	if (network_test.mode == _network_test_host && now >= network_test.elevator_start_tick + 3 * TICKS_PER_SECOND &&
+		(network_test.elevator_sent_tick == NONE || now - network_test.elevator_sent_tick >= interval))
+	{
+		network_test.elevator_sent_tick = now;
+		real target = machine->device.position < 0.5f ? 1.0f : 0.0f;
+		real power = machine->device.power;
+		boolean sent;
+
+		/* (powered, whatever the level's scripts left it at) */
+		if (power < 1.0f)
+			device_set_power(elevator_index, 1.0f);
+		sent = machine->device.position_group_index != NONE ?
+			device_group_set_desired_value(machine->device.position_group_index, target) :
+			device_set_desired_position(elevator_index, target);
+
+		platform_log("network test: elevator: tick %ld sent to %.0f%s (power was %.2f)", now, target,
+			sent ? "" : " (refused)", power);
+	}
+
+	/* (its riders each tick while it moves, and the second after) */
+	if (machine->device.position_velocity != 0.0f)
+		network_test.elevator_logged_tick = now + TICKS_PER_SECOND;
+	if (now <= network_test.elevator_logged_tick)
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+		char line[1024];
+		int length = 0;
+
+		line[0] = 0;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct biped_datum *biped = player->unit_index != NONE ?
+				(struct biped_datum *)object_try_and_get_and_verify_type(player->unit_index, _object_mask_biped) : NULL;
+
+			if (!biped)
+				continue;
+			network_test_append(line, (int)sizeof(line), &length, " p%ld %.3f/%+.3f e%d%s%s%s",
+				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), biped->object.position.z,
+				biped->object.position.z - node->z,
+				biped->biped.elevator_object_index == NONE ? -1 :
+					(int)DATUM_INDEX_TO_ABSOLUTE_INDEX(biped->biped.elevator_object_index),
+				biped->biped.elevator_ticks == 60 ? "c" : "",
+				TEST_FLAG(biped->biped.flags, _biped_airborne_bit) ? "a" : "",
+				biped->biped.support_surface_index != NONE ? "s" : "");
+		}
+		platform_log("network test: elevator: tick %ld position %.4f node %.3f%s", now, machine->device.position,
+			node->z, line);
+	}
+}
+
 /* debug.network_test_camouflage: every player keeps active camouflage from
 then, for 20 seconds (as cheat_active_camouflage gives it) */
 static void network_test_camouflage(
@@ -1742,6 +2031,13 @@ void network_test_update(
 #endif
 	if (network_test.melee_interval > 0.0f && game_in_progress() && !main_menu_loaded)
 		network_test_melee();
+	/* (once a tick: the elevator's riders are logged tick by tick) */
+	if (network_test.elevator_interval > 0.0f && game_in_progress() && !main_menu_loaded &&
+		game_time_get() != network_test.elevator_ticked)
+	{
+		network_test.elevator_ticked = game_time_get();
+		network_test_elevator();
+	}
 	if (game_in_progress() && !main_menu_loaded && game_time_get() - network_test.logged_time >= TICKS_PER_SECOND)
 	{
 		network_test.logged_time = game_time_get();
