@@ -34,10 +34,12 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
   changes. The site cancels a match that has not started (match_cancel).
 
 The site is told within a second or two of each change (the status is sent
-again at once). No address of anyone is kept or told: machines are known
-here by their index, players by the account their ticket names (a refused
-machine's address is remembered, in memory, until the match ends, so that
-it gets no second wait; it is never logged or told).
+again at once). No address of anyone is told or logged: machines are known
+here by their index, players by the account their ticket names. A refused
+machine is remembered until the match ends (in memory, as hashes of its
+hardware ID, the moderator key its game proved and its address, as
+server_conduct.c knows a machine), so that it gets no second wait; none of
+it is logged or told.
 */
 
 #ifdef HALO_GAME_BROWSER
@@ -55,6 +57,7 @@ it gets no second wait; it is never logged or told).
 #include "networking/network_server_manager.h"
 #include "dedicated.h"
 #include "server_matchmaking.h"
+#include "server_moderation.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,8 +97,10 @@ enum
 	/* a profile's good ticket waits this long for its machine to be
 	verified as that account */
 	IDENTITY_WAIT_MILLISECONDS = 10000,
-	/* refused machines remembered in a match */
-	MAXIMUM_REFUSED = 64,
+	/* refused machines remembered in a match (each by up to
+	MACHINE_MARKS marks) */
+	MAXIMUM_REFUSED = 192,
+	MACHINE_MARKS = 3,
 	/* the match starts with whoever is in (at least its minimum) this long
 	after its invite was made, else it ends unplayed */
 	START_WAIT_MILLISECONDS = 45000,
@@ -171,17 +176,14 @@ static struct
 		unsigned char account[16];
 		boolean told;
 		unsigned long drop_time;
-		/* its address (never logged or told: a refused machine coming
-		back is known by it) */
-		unsigned long address;
 		boolean refused;
 		/* a profile's good ticket, waiting for the machine to be verified
 		as its account (slot, team, players and account kept above) */
 		boolean pending;
 		unsigned long pending_time;
 	} machines[MAXIMUM_MACHINES];
-	/* the addresses of machines refused in this match */
-	unsigned long refused[MAXIMUM_REFUSED];
+	/* the marks (machine_marks) of machines refused in this match */
+	unsigned long long refused[MAXIMUM_REFUSED];
 	long refused_count;
 	/* each player datum's slot (1 + the slot; 0 none), kept as its machine
 	was admitted: datum is the datum index it was kept for */
@@ -272,16 +274,52 @@ static void forget_machines(
 	matchmaking.waited = FALSE;
 }
 
-/* whether a machine's address was refused in this match */
-static boolean refused_before(
-	unsigned long address)
+static unsigned long long mark_of(
+	char kind,
+	void const *bytes,
+	long size)
 {
+	unsigned char const *at = (unsigned char const *)bytes;
+	unsigned long long hash = 1469598103934665603ULL ^ (unsigned char)kind;
 	long index;
 
-	for (index = 0; address && index < matchmaking.refused_count; index++)
+	for (index = 0; index < size; index++)
+		hash = (hash ^ at[index]) * 1099511628211ULL;
+	return hash ? hash : 1;
+}
+
+/* what a machine is known by (0 for each it hasn't): a hash of its
+hardware ID, of the moderator key its game proved (a Delta client's, the
+same each time it joins), and of its address (which a tunneled join may
+change) */
+static void machine_marks(
+	long machine_index,
+	unsigned long long *marks)
+{
+	char const *hardware_id = network_game_server_machine_hardware_id(machine_index);
+	unsigned char key[32];
+	unsigned long address = network_game_server_machine_address(machine_index);
+
+	marks[0] = hardware_id && hardware_id[0] ? mark_of('h', hardware_id, (long)strlen(hardware_id)) : 0;
+	marks[1] = server_moderation_machine_key(machine_index, key) ? mark_of('k', key, sizeof(key)) : 0;
+	marks[2] = address ? mark_of('a', &address, sizeof(address)) : 0;
+}
+
+/* whether a machine was refused before in this match */
+static boolean refused_before(
+	long machine_index)
+{
+	unsigned long long marks[MACHINE_MARKS];
+	long index, mark;
+
+	machine_marks(machine_index, marks);
+	for (index = 0; index < matchmaking.refused_count; index++)
 	{
-		if (matchmaking.refused[index] == address)
-			return TRUE;
+		for (mark = 0; mark < MACHINE_MARKS; mark++)
+		{
+			if (marks[mark] && matchmaking.refused[index] == marks[mark])
+				return TRUE;
+		}
 	}
 	return FALSE;
 }
@@ -392,11 +430,16 @@ static boolean drop(
 	matchmaking.machines[machine_index].drop_time = now;
 	if (!matchmaking.machines[machine_index].refused)
 	{
-		unsigned long address = matchmaking.machines[machine_index].address;
+		unsigned long long marks[MACHINE_MARKS];
+		long mark;
 
 		matchmaking.machines[machine_index].refused = TRUE;
-		if (address && !refused_before(address) && matchmaking.refused_count < MAXIMUM_REFUSED)
-			matchmaking.refused[matchmaking.refused_count++] = address;
+		machine_marks(machine_index, marks);
+		for (mark = 0; mark < MACHINE_MARKS; mark++)
+		{
+			if (marks[mark] && matchmaking.refused_count < MAXIMUM_REFUSED)
+				matchmaking.refused[matchmaking.refused_count++] = marks[mark];
+		}
 	}
 	if (!matchmaking.machines[machine_index].told)
 	{
@@ -511,7 +554,6 @@ static void admit(
 		{
 			matchmaking.machines[machine].present = TRUE;
 			matchmaking.machines[machine].seen_time = now;
-			matchmaking.machines[machine].address = network_game_server_machine_address(machine);
 		}
 		if (matchmaking.machines[machine].admitted)
 		{
@@ -562,9 +604,11 @@ static void admit(
 		{
 			if (delta_peer_game_machine_verified_account((int)machine, verified))
 			{
+				/* (verified holds the account from here: admit_machine copies
+				it into the machine's) */
 				if (csmemcmp(verified, matchmaking.machines[machine].account, sizeof(verified)))
 					drop(machine, "verified as another account than its ticket's");
-				else if (!admit_machine(machine, matchmaking.machines[machine].account, matchmaking.machines[machine].slot,
+				else if (!admit_machine(machine, verified, matchmaking.machines[machine].slot,
 					matchmaking.machines[machine].team, matchmaking.machines[machine].players))
 				{
 					drop(machine, "its slot is taken");
@@ -576,7 +620,7 @@ static void admit(
 		}
 		/* (no ticket yet) */
 		wait = matchmaking.state == _state_playing ? PLAYING_TICKET_WAIT_MILLISECONDS : TICKET_WAIT_MILLISECONDS;
-		if (crowded || matchmaking.machines[machine].refused || refused_before(matchmaking.machines[machine].address))
+		if (crowded || matchmaking.machines[machine].refused || refused_before(machine))
 			wait = 0;
 		if (now - matchmaking.machines[machine].seen_time >= wait)
 			drop(machine, crowded ? "no ticket, and its places are the match's" : "no ticket");
