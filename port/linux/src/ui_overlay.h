@@ -204,10 +204,13 @@ int ui_overlay_art_part(int key, const unsigned char *pixels, int width, int hei
 	float v1, float x, float y, float draw_width, float draw_height, unsigned int color);
 int ui_overlay_art_known(int key);
 /* art from a texture of the game's (its D3D resource, as the texture cache
-gives it: ui.map's art, or the menus' own, whose PNG is drawn at its own
-size), decoded the first time key is drawn; and a key's size in pixels */
-int ui_overlay_art_texture(int key, const void *texture, float u0, float v0, float u1, float v1, float x, float y,
-	float draw_width, float draw_height, unsigned int color);
+gives it), decoded and kept under key the first time (then texture may be
+NULL), kept with no more pixels than the window shows of it drawn
+draw_width by draw_height (the menus' 640 by 480; 0: all of them): 2 the menus' own art (its PNG, the whole picture), 1 a texture of the
+game's (the whole texture: a picture may fill only its top left), 0 none.
+Then drawn with ui_overlay_art_part(key, NULL, ...). And a key's size in
+pixels */
+int ui_overlay_art_load(int key, const void *texture, float draw_width, float draw_height);
 int ui_overlay_art_size(int key, int *width, int *height);
 void ui_overlay_art_forget(void);
 

@@ -45,9 +45,18 @@ struct menu_screen_class
 	void (*press)(short button);
 	void (*pointer)(struct halo_ui_pointer const *pointer);
 	void (*render)(void);
+	/* back after a screen of widgets it opened closed (NULL: nothing to do) */
+	void (*resume)(void);
 };
 
 void menu_screens_close(void);
+/* a screen of widgets (one not drawn on the overlay yet: CHANGE NAME's)
+opened from the screen of the table up, over the menus under it; the screen
+comes back when it closes. FALSE if it didn't open */
+boolean menu_screens_open_widget(char const *name);
+/* whether a screen waits so (the main menu, back under it, leaves the
+profile being edited alone) */
+boolean menu_screens_waiting(void);
 /* milliseconds since the screen up opened (it takes no A at first: the A
 that opened it) */
 unsigned long menu_screens_open_time(void);
@@ -65,5 +74,10 @@ boolean menu_picture(char const *name, short index, float x, float y, float widt
 boolean menu_picture_part(char const *name, short index, float u0, float v0, float u1, float v1, float x, float y,
 	float width, float height, unsigned int color);
 boolean menu_picture_size(char const *name, short index, short *width, short *height);
+/* as a widget from x0, y0 to x1, y1 draws its bitmap: one to a texel from
+its top left, cut at the widget's edges (a frame of ui.map's the menus scale:
+at its size and place, menu_tags.c) */
+boolean menu_picture_in_widget(char const *name, short index, float x0, float y0, float x1, float y1,
+	unsigned int color);
 
 #endif
