@@ -150,6 +150,18 @@ announces 39 or later (delta_peer_advertised_flags); hosts of the old Delta
 layout set 0x04 for Delta (delta.h's DELTA_ADVERTISED_FLAG) */
 #define HALO_PORT_ADVERTISED_DEDICATED_FLAG 0x04
 #define HALO_PORT_ADVERTISED_DEDICATED_VERSION 39
+/* Only hosts setting this flag understand the high bits of the join word.
+A plain 43, 44 or 45 promises no extensions. */
+#define HALO_PORT_ADVERTISED_CAPABILITIES_FLAG 0x08
+#define HALO_PORT_JOIN_UTF8 0x4000
+#define HALO_PORT_CHAT_CAPABILITIES 0
+
+#define HALO_PORT_JOIN_ENEMY_ENTRY 0x8000
+#define HALO_PORT_VEHICLE_CAPABILITIES 0
+
+#define HALO_PORT_JOIN_FEATURES (HALO_PORT_CHAT_CAPABILITIES | HALO_PORT_VEHICLE_CAPABILITIES)
+#define HALO_PORT_JOIN_MASK (HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY)
+#define HALO_PORT_JOIN_VERSION(value) (((value) & ~HALO_PORT_JOIN_MASK) == 45 ? 45 : (value))
 
 /* a message header's 12-bit length allows messages of up to 0xFFF bytes,
 header included; the per-tick update of 128 players is 3,857 */
