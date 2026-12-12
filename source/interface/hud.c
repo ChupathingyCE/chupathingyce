@@ -983,10 +983,9 @@ static void hud_draw_friendly_indicator(
 			interface_get_tag_index(_interface_bitmap_multiplayer_hud),
 			0,
 			0);
-		/* port: on a map whose globals have no multiplayer HUD bitmap (a
-		Custom Edition campaign map's, in network co-op) there is none, and
-		the texture cache read the missing bitmap: no marker is drawn. The
-		player names' use of it already checks (hud_draw_player_name) */
+		/* port: a map whose multiplayer HUD bitmap has none (a Halo PC
+		campaign map's, SPV3's) draws no indicator: the original read the
+		missing bitmap and crashed the moment a co-op teammate was in view */
 		if (bitmap && _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
 		{
 			position.x =
@@ -1538,8 +1537,10 @@ void hud_draw_screen(
 		if (cinematic_in_progress())
 			coop_skip_vote_draw(render.local_player_index);
 #ifdef HALO_PORT_CHAT
-		/* port: text chat's lines (port/linux/game/chat.c) */
-		if (!cinematic_in_progress())
+		/* port: text chat's lines (port/linux/game/chat.c); in network co-op
+		through cinematics too, so the players can talk over a cutscene (only
+		a menu hides them there) */
+		if (!cinematic_in_progress() || network_coop_active())
 			chat_draw(render.local_player_index);
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE

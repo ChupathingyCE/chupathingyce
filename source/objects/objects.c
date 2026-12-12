@@ -61,6 +61,7 @@ OBJECTS.C
 #include "structures/structure_bsp_definitions.h"
 #include "units/units.h"
 #include "halo_perf_log.h" /* port: console.perf_log */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_update(long object_index, real_point3d const *center, real radius);
 
@@ -603,10 +604,11 @@ void objects_information_get(
 	return;
 }
 
-/* port: the structure BSP the co-op host's activating cluster was taken in
-(objects_port_set_activating_cluster), NONE for a cluster of this machine's
-own scripts */
+/* port: the structure BSP the activating cluster was taken in, and whether
+it is a co-op host's (objects_port_set_activating_cluster) or this machine's
+own scripts' (object_pvs_set_camera_point) */
 static short objects_port_activating_structure_bsp_index = NONE;
+static boolean objects_port_activating_cluster_from_host = FALSE;
 
 void object_pvs_set_object(
 	long object_index)
@@ -652,7 +654,10 @@ void object_pvs_set_camera_point(
 		{
 			object_globals->pvs_activation_type = _pvs_activation_cluster;
 			object_globals->pvs_activation.cluster_index = location.cluster_index;
-			objects_port_activating_structure_bsp_index = NONE;
+			/* port: a cluster of this BSP: one the scripts switch away from
+			is let go (objects_get_activating_cluster_index) */
+			objects_port_activating_structure_bsp_index = global_structure_bsp_index_get();
+			objects_port_activating_cluster_from_host = FALSE;
 		}
 	}
 
@@ -671,6 +676,7 @@ void objects_port_set_activating_cluster(
 	object_globals->pvs_activation_type = _pvs_activation_cluster;
 	object_globals->pvs_activation.cluster_index = cluster_index;
 	objects_port_activating_structure_bsp_index = global_structure_bsp_index_get();
+	objects_port_activating_cluster_from_host = TRUE;
 }
 
 void object_pvs_clear(void)
@@ -689,13 +695,20 @@ short objects_get_activating_cluster_index(
 	switch (object_globals->pvs_activation_type)
 	{
 	case _pvs_activation_cluster:
-		/* port: not a co-op host's from before this machine's last BSP
-		switch: a cluster of another BSP, past the end of this one's (a halt
-		in a debug build, structure_bsp_get_cluster_pvs) or another place in
-		it. The host's next word on it brings the one in this BSP */
+		/* port: not one taken before the last BSP switch: a cluster of
+		another BSP, past the end of this one's (a halt in a debug build,
+		structure_bsp_get_cluster_pvs: d20's captain cinematic, just after
+		its script's switch_bsp; the Xbox read past the new BSP's data) or
+		another place in it. A co-op host's is waited out: its next word on
+		it brings the one in this BSP. One of this machine's own scripts is
+		let go, objects activated as usual (as object_pvs_clear leaves
+		them) until a script sets another. A switch that went back to the
+		same BSP keeps it */
 		if (objects_port_activating_structure_bsp_index != NONE &&
 			objects_port_activating_structure_bsp_index != global_structure_bsp_index_get())
 		{
+			if (!objects_port_activating_cluster_from_host)
+				object_globals->pvs_activation_type = _pvs_activation_normal;
 			break;
 		}
 		result = object_globals->pvs_activation.cluster_index;
@@ -3627,7 +3640,14 @@ long object_new(
 	struct object_placement_data *data)
 {
 	long object_index = NONE;
-	long definition_index = data->definition_index;
+	long definition_index;
+
+	/* port: the dedicated server's Lua scripts' EVENT_OBJECT_SPAWN
+	(port/linux/game/lua_sapp.c), which may refuse the object or give it
+	another tag; nothing in any other build */
+	if (!lua_sapp_object_new(&data->definition_index, data->owner_player_index, data->owner_object_index))
+		return NONE;
+	definition_index = data->definition_index;
 
 	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\objects\\objects.c", 618, &data->position)
 	match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\objects\\objects.c", 619, &data->forward, &data->up);

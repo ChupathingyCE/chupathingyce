@@ -37,7 +37,8 @@ import java.util.Collections;
  * If it is missing, this screen lets the player pick an Xbox disc image of
  * the game (.xiso or .iso, any version) with the system file picker, and
  * copies its maps folder there (XisoExtractor), as the desktop games do; or
- * they can push the maps folder with adb.
+ * pick the maps folder's files themselves, or a .zip of them (MapImporter);
+ * or push the maps folder with adb.
  *
  * Before the game starts, when config.toml turns the Vulkan renderer's Turnip
  * driver on (display.vk_driver = "auto") on an Adreno whose data folder lacks
@@ -52,6 +53,7 @@ public class LauncherActivity extends Activity {
     private TextView status;
     private ProgressBar progress;
     private Button pick;
+    private Button pickMaps;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -189,7 +191,24 @@ public class LauncherActivity extends Activity {
         if (gameStarted)
             return;
         gameStarted = true;
-        startActivity(new Intent(this, HaloActivity.class));
+        // (with SPV3 installed, two ways to play, as the setup screen asks
+        // on a computer: the game takes the one picked for this run)
+        if (Updater.native64() && Spv3Installer.installed(dataRoot)) {
+            new AlertDialog.Builder(this).setTitle("Play")
+                .setItems(new String[] { "Halo", "SPV3" }, (dialog, which) ->
+                    startGame(which == 1 ? "spv3" : "vanilla"))
+                .setOnCancelListener(dialog -> finish())
+                .show();
+            return;
+        }
+        startGame(null);
+    }
+
+    private void startGame(String mode) {
+        Intent intent = new Intent(this, HaloActivity.class);
+        if (mode != null)
+            intent.putExtra(HaloActivity.EXTRA_MODE, mode);
+        startActivity(intent);
         finish();
     }
 
@@ -302,6 +321,7 @@ public class LauncherActivity extends Activity {
         TextView message = new TextView(this);
         message.setText("Choose an Xbox disc image of Halo: Combat Evolved on this device, any .iso or .xiso. "
             + "Its maps folder is copied into the app, about 1.8 GB. You can delete the image after.\n\n"
+            + "Or choose the .map files of an Xbox maps folder, or a .zip of them. ui.map is needed.\n\n"
             + "Or copy a maps folder from a computer:\n"
             + "adb push <folder with maps>/. " + (dataRoot != null ? dataRoot.getAbsolutePath() : "") + "/");
         message.setTextColor(Color.rgb(200, 205, 210));
@@ -322,6 +342,16 @@ public class LauncherActivity extends Activity {
         });
         layout.addView(pick, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // (the maps folder's files, or a .zip of them: MapImporter puts each
+        // Xbox map in assets_halo/maps, as the disc image's go)
+        pickMaps = new Button(this);
+        pickMaps.setText("Choose map files");
+        pickMaps.setOnClickListener(v -> MapImporter.choose(this));
+        LinearLayout.LayoutParams mapsLayout = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT);
+        mapsLayout.topMargin = dp(8);
+        layout.addView(pickMaps, mapsLayout);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000);
@@ -352,10 +382,27 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == MapImporter.REQUEST_CODE) {
+            // (the buttons off while it copies: onResume starts the game
+            // only once it is done)
+            pick.setEnabled(false);
+            pickMaps.setEnabled(false);
+            MapImporter.handleResult(this, resultCode, data, () -> {
+                pick.setEnabled(true);
+                pickMaps.setEnabled(true);
+                if (haveData()) {
+                    startGameAfterDriver();
+                } else if (status != null && resultCode == RESULT_OK) {
+                    status.setText("The game still needs ui.map and the other maps of an Xbox maps folder.");
+                }
+            });
+            return;
+        }
         if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null)
             return;
         Uri image = data.getData();
         pick.setEnabled(false);
+        pickMaps.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
         status.setText("Reading the disc image...");
         new Thread(() -> importImage(image)).start();
@@ -375,6 +422,7 @@ public class LauncherActivity extends Activity {
             status.setText(text);
             progress.setVisibility(View.GONE);
             pick.setEnabled(true);
+            pickMaps.setEnabled(true);
             pick.requestFocus();
         });
     }

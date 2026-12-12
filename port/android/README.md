@@ -107,6 +107,11 @@ To install the data with the app:
    game starts.
 6. You can delete the disc image.
 
+If you have the `maps` folder itself (from a console or a computer), push
+"Choose map files" instead and pick its `.map` files, or a `.zip` of them.
+The app copies them into `assets_halo/maps`; the game starts once `ui.map`
+is there.
+
 To install the data from a computer:
 
 1. Start the app one time. The app makes its folders.
@@ -118,6 +123,8 @@ To install the data from a computer:
 | Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `assets_halo/ce` |
 | HaloMD maps | `assets_halo/md` |
 | Halo PC (retail) maps | `assets_halo/pc` |
+| SPV3 (the 64-bit app) | `assets_halo/spv3` and `lua/spv3` |
+| Chimera Lua scripts (the 64-bit app) | `chimera/lua/scripts/global`, `chimera/lua/scripts/map`, `chimera/lua/modules` |
 | Log | `logs/debug.txt` (`debug.txt` until 0.8.0) |
 | Settings | `config.toml` |
 
@@ -137,11 +144,21 @@ archives of them, and the app copies each into its folder by its header
 Custom Edition map (cache version 609), and `bitmaps.map`, `sounds.map` and
 `loc.map`, into `assets_halo/ce`; a Halo PC 1.0 map (version 7) into `assets_halo/md`
 when it is named as HaloMD's are (`<name>_<number>.map`), else into
-`assets_halo/pc`. Xbox maps are left out: they come from the disc image. A map
+`assets_halo/pc`. An Xbox map (version 5) goes into `assets_halo/maps`. A map
 replaces a file of the same name in its folder. From a zip, only the
 `.map` files are taken, by their names alone (never a folder from the
 archive). This is the way in on recent Android versions, where file
 managers cannot open the app's folder.
+
+The same picker takes two more kinds of file in the 64-bit app. SPV3's
+release zip is installed into `assets_halo/spv3` and `lua/spv3`, read where it
+is (refer to "Install it on Android" in [docs/spv3.md](../../docs/spv3.md));
+with SPV3 installed, the app asks Halo or SPV3 when it starts. Chimera Lua
+scripts (`.lua` files, or a `.zip` of a `chimera\lua` folder) go into
+`chimera/lua` (refer to "On Android" in
+[docs/chimera-lua.md](../../docs/chimera-lua.md)). They run sandboxed, as on a
+computer, while CHIMERA SCRIPTS is on, on the MODS page of the Guide's
+SETTINGS.
 
 Or copy the files from a computer, for example
 `adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/assets_halo/ce/`.
@@ -288,9 +305,10 @@ game, it puts the invite link on the clipboard and shows a notice.
 
 To join a game, do one of these steps:
 
-- Open the link. The app is the handler of `halo://join/...` links. If the
-  game does not operate, the app starts it. The app writes the link to
-  `files/join_link.txt`, and the game reads it.
+- Open the link. The app is the handler of `halo://join/...` links, and of
+  a party's `halo://party/...` and a player key's `halo://key/...` links, as
+  the desktop builds are. If the game does not operate, the app starts it.
+  The app writes the link to `files/join_link.txt`, and the game reads it.
 - Copy the link and select PASTE LINK in Join Game's Direct Link (or set
   `network.join_from_clipboard` to `"ask"` and go to the game).
 

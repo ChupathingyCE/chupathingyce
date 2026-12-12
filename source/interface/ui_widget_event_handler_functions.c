@@ -2022,6 +2022,9 @@ static boolean system_link_direct_ip_chosen(
 		widget->parameters.list.selected_index == widget->parameters.list.number_of_items - 1;
 }
 
+/* port: (tag_files.h's) */
+char *tag_get_name(long tag_index);
+
 /* port: its screen, opened as X's handler opens it (menu_tags.c): B comes
 back to System Link */
 static boolean system_link_direct_ip_open(
@@ -2033,6 +2036,12 @@ static boolean system_link_direct_ip_open(
 	if (pc_menus_direct_ip_screen() == NONE)
 		return FALSE;
 	ui_play_audio_feedback_sound(2);
+#ifdef HALO_GUIDE
+	/* (on the overlay, when display.menus_engine says so: System Link stays
+	under it, back when it closes) */
+	if (menu_screens_open_in_place_of(tag_get_name(pc_menus_direct_ip_screen())))
+		return TRUE;
+#endif
 	if (!ui_widget_load_by_name_or_tag(
 		NULL,
 		pc_menus_direct_ip_screen(),
@@ -3966,6 +3975,70 @@ static boolean new_campaign_chosen(
 		error(2, "failed to invoke the virtual keyboard for a new campaign profile name");
 	return TRUE;
 }
+
+#ifdef HALO_GUIDE
+/* port: the Chupathingy menus' Profiles drawn on the overlay
+(port/linux/game/menu_profiles.c): Create New Profile as "new campaign
+chosen" and "new campaign decision" make one, for a screen that has no
+event, and with no level named (their main_set_map_name is the Xbox's new
+campaign's) */
+boolean ui_widget_port_new_profile_begin(
+	short controller)
+{
+	wchar_t name[128];
+
+	saved_game_file_get_useable_untitled_profile_name(name);
+	ustrncpy(new_campaign_profile_name, name, 11);
+	new_campaign_profile_name[11] = L'\0';
+	event_handler_functions.unknown74 = controller;
+	if (!virtual_keyboard_launch(new_campaign_profile_name, 24, 8))
+	{
+		error(2, "failed to invoke the virtual keyboard for a new profile name");
+		event_handler_functions.unknown74 = NONE;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* port: once the keyboard closed: 1 made (and player 1's), NONE cancelled,
+0 not made (the error said, as "new campaign decision" says it) */
+short ui_widget_port_new_profile_finish(
+	void)
+{
+	short controller = event_handler_functions.unknown74;
+	struct player_profile profile;
+	long profile_index;
+	wchar_t name[128];
+
+	event_handler_functions.unknown74 = NONE;
+	if (controller == NONE || !virtual_keyboard_last_exit_saved_text())
+		return NONE;
+	if (!new_campaign_profile_name[0])
+	{
+		error(2, "can't create a new profile with an empty name");
+		ui_play_audio_feedback_sound(4);
+		return 0;
+	}
+	player_ui_set_single_player_local_player_controller(0, controller);
+	profile_index = player_profile_new(controller, new_campaign_profile_name);
+	if (profile_index == NONE)
+	{
+		saved_game_file_get_useable_untitled_profile_name(name);
+		ustrncpy(new_campaign_profile_name, name, 11);
+		new_campaign_profile_name[11] = L'\0';
+		profile_index = player_profile_new(controller, new_campaign_profile_name);
+	}
+	if (profile_index != NONE && player_profile_get(profile_index, &profile))
+	{
+		player_ui_set_active_player_profile(0, profile_index, &profile);
+		return 1;
+	}
+	error(2, "failed to create new player profile");
+	display_error_deferred(37, NONE, TRUE, FALSE);
+	ui_play_audio_feedback_sound(4);
+	return 0;
+}
+#endif
 
 /* port: internet play's (port/linux/src/p2p.c, p2p_lobby.c) */
 void p2p_set_hosting_allowed(int allowed);

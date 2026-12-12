@@ -1083,10 +1083,10 @@ static void level_description(struct widget_instance *description, char const *p
 	}
 }
 
-/* player 1's profile's name (the active one, else the one used last: the
-main menu clears the active ones), on the descriptions'
+/* player 1's profile (the active one, else the one used last: the main
+menu clears the active ones), NULL with none; its name is the descriptions'
 current_profile_name */
-static void profile_name_show(struct widget_instance *description)
+static struct player_profile const *current_profile(void)
 {
 	/* (the profile read from its file at most once a second) */
 	static struct player_profile profile;
@@ -1095,15 +1095,13 @@ static void profile_name_show(struct widget_instance *description)
 	static boolean read_good;
 	long index = player_ui_get_active_player_profile_index(0);
 
-	if (!description)
-		return;
 	if (index != NONE)
 	{
 		player_ui_get_active_player_profile(0, &profile);
 		read_index = NONE;
 	}
 	else if ((index = player_ui_get_player1_last_used_profile_index()) == NONE)
-		return;
+		return NULL;
 	else
 	{
 		/* (one that cannot be read too: tried again a second later) */
@@ -1114,9 +1112,30 @@ static void profile_name_show(struct widget_instance *description)
 			read_time = system_milliseconds();
 		}
 		if (!read_good)
-			return;
+			return NULL;
 	}
-	text_set(named(description, "current_profile_name", 0), profile.player_name);
+	return &profile;
+}
+
+static void profile_name_show(struct widget_instance *description)
+{
+	struct player_profile const *profile = current_profile();
+
+	if (description && profile)
+		text_set(named(description, "current_profile_name", 0), profile->player_name);
+}
+
+/* the same name for a screen drawn on the overlay (menu_screens.c's), in
+ASCII ("" with none) */
+void pc_menu_current_profile_name(char *text, int size)
+{
+	struct player_profile const *profile = current_profile();
+	int index = 0;
+
+	for (; profile && index < size - 1 && profile->player_name[index]; index++)
+		text[index] = profile->player_name[index] < 0x80 ? (char)profile->player_name[index] : '?';
+	if (size > 0)
+		text[index] = '\0';
 }
 
 /* (Campaign's menu) "campaign menu init": player 1's profile and saved
@@ -6928,17 +6947,14 @@ static boolean direct_ip_initialize(void)
 	return TRUE;
 }
 
-/* "direct ip connect update": the rows' values, the help line */
-static void direct_ip_update(struct widget_instance *list)
+/* each frame the screen is up (its widgets' or the overlay's,
+menu_direct_ip.c): the join kept, the on-screen keyboard's words taken once
+it closes with them */
+static void direct_ip_frame(void)
 {
-	struct widget_instance *address_row = named(list, "op_server_address", 0);
-	struct widget_instance *help = list->parameters.list.extended_description;
-	char name[DIRECT_JOIN_NAME_SIZE + 16];
-	wchar_t text[DIRECT_JOIN_STATUS_SIZE];
 	short index;
 
 	direct_join_screen_alive();
-	/* (the on-screen keyboard's words, once it closes with them) */
 	if (direct_ip.keyboard && !virtual_keyboard_active())
 	{
 		direct_ip.keyboard = FALSE;
@@ -6956,19 +6972,34 @@ static void direct_ip_update(struct widget_instance *list)
 	}
 	if (direct_ip.recent >= direct_join_saved_count())
 		direct_ip.recent = NONE;
+}
+
+/* SERVER ADDRESS's value (stars for an address typed, a host name as it
+is) and RECENT's (NONE) */
+static void direct_ip_values(char *address, int address_size, char *recent, int recent_size)
+{
+	if (direct_ip.recent == NONE || !direct_join_saved_name(direct_ip.recent, address, address_size))
+		direct_address_shown(direct_ip.text, address, address_size);
+	if (direct_ip.recent == NONE || !direct_join_saved_name(direct_ip.recent, recent, recent_size))
+		snprintf(recent, recent_size, "NONE");
+}
+
+/* "direct ip connect update": the rows' values, the help line */
+static void direct_ip_update(struct widget_instance *list)
+{
+	struct widget_instance *address_row = named(list, "op_server_address", 0);
+	struct widget_instance *help = list->parameters.list.extended_description;
+	char name[DIRECT_JOIN_NAME_SIZE + 16], recent[DIRECT_JOIN_NAME_SIZE + 16];
+	wchar_t text[DIRECT_JOIN_STATUS_SIZE];
+	short index;
+
+	direct_ip_frame();
+	direct_ip_values(name, sizeof(name), recent, sizeof(recent));
 	if (text_field_editing(address_row))
 		text_field_show(named(list, "server_address_value_label", 0), "", TRUE);
 	else
-	{
-		if (direct_ip.recent != NONE)
-			direct_join_saved_name(direct_ip.recent, name, sizeof(name));
-		else
-			direct_address_shown(direct_ip.text, name, sizeof(name));
 		text_field_show(named(list, "server_address_value_label", 0), name, FALSE);
-	}
-	if (direct_ip.recent == NONE || !direct_join_saved_name(direct_ip.recent, name, sizeof(name)))
-		snprintf(name, sizeof(name), "NONE");
-	text_field_show(named(list, "server_password_value_label", 0), name, FALSE);
+	text_field_show(named(list, "server_password_value_label", 0), recent, FALSE);
 	/* (how the join goes, else the screen's own line) */
 	if (help)
 	{
@@ -7011,6 +7042,31 @@ static void direct_ip_update(struct widget_instance *list)
 	}
 }
 
+/* RECENT's A: the next saved address (after the last, none) */
+static boolean direct_ip_recent_next(void)
+{
+	short count = direct_join_saved_count();
+
+	if (!count)
+		return campaign_fail();
+	direct_ip.recent = direct_ip.recent == NONE ? 0 : direct_ip.recent + 1 < count ? direct_ip.recent + 1 : NONE;
+	if (direct_ip.recent != NONE)
+		csmemset(direct_ip.text, 0, sizeof(direct_ip.text));
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+	return TRUE;
+}
+
+/* the on-screen keyboard for SERVER ADDRESS (a controller's way) */
+static boolean direct_ip_keyboard(void)
+{
+	if (direct_join_active())
+		direct_join_cancel();
+	csmemset(direct_ip.keyboard_text, 0, sizeof(direct_ip.keyboard_text));
+	direct_ip.keyboard = virtual_keyboard_launch_plain(direct_ip.keyboard_text, sizeof(direct_ip.keyboard_text),
+		L"Address");
+	return direct_ip.keyboard;
+}
+
 /* "direct ip edit field": A on SERVER ADDRESS types an address (a new one:
 the one before is never shown to edit), on RECENT the next saved one */
 static boolean direct_ip_edit(struct widget_instance *widget)
@@ -7019,17 +7075,7 @@ static boolean direct_ip_edit(struct widget_instance *widget)
 	struct widget_instance *row = named(screen, "op_server_address", 0);
 
 	if (widget->name && strstr(widget->name, "password"))
-	{
-		short count = direct_join_saved_count();
-
-		if (!count)
-			return campaign_fail();
-		direct_ip.recent = direct_ip.recent == NONE ? 0 : direct_ip.recent + 1 < count ? direct_ip.recent + 1 : NONE;
-		if (direct_ip.recent != NONE)
-			csmemset(direct_ip.text, 0, sizeof(direct_ip.text));
-		ui_play_audio_feedback_sound(SOUND_FORWARD);
-		return TRUE;
-	}
+		return direct_ip_recent_next();
 	if (!row)
 		return FALSE;
 	if (text_field_editing(row))
@@ -7045,11 +7091,10 @@ static boolean direct_ip_edit(struct widget_instance *widget)
 		text_field_begin(row, "", DIRECT_JOIN_TEXT_SIZE - 1, direct_ip_typed);
 		return TRUE;
 	}
-	csmemset(direct_ip.keyboard_text, 0, sizeof(direct_ip.keyboard_text));
-	direct_ip.keyboard = virtual_keyboard_launch_plain(direct_ip.keyboard_text, sizeof(direct_ip.keyboard_text),
-		L"Address");
-	return direct_ip.keyboard;
+	return direct_ip_keyboard();
 }
+
+static boolean direct_ip_join(void);
 
 /* "direct ip connect go" on DIRECT IP's JOIN: the address typed, else the
 recent one chosen, joined (direct_join.c says how it goes) */
@@ -7060,6 +7105,14 @@ static boolean direct_ip_go(struct widget_instance *widget)
 
 	if (row && text_field_editing(row))
 		text_field_end(TRUE);
+	return direct_ip_join();
+}
+
+/* JOIN: the address typed, else the recent one chosen */
+static boolean direct_ip_join(void)
+{
+	boolean started;
+
 	if (direct_join_active())
 		return TRUE;
 	if (!direct_ip.text[0] && direct_ip.recent != NONE)
@@ -7070,6 +7123,63 @@ static boolean direct_ip_go(struct widget_instance *widget)
 		return campaign_fail();
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	return TRUE;
+}
+
+/* ---- the same DIRECT IP drawn on the overlay (menu_direct_ip.c) */
+
+void pc_menu_direct_ip_open(void)
+{
+	direct_ip_initialize();
+}
+
+void pc_menu_direct_ip_frame(void)
+{
+	direct_ip_frame();
+}
+
+void pc_menu_direct_ip_values(char *address, int address_size, char *recent, int recent_size)
+{
+	direct_ip_values(address, address_size, recent, recent_size);
+}
+
+/* the help line: how the join goes, else the screen's own words */
+void pc_menu_direct_ip_help(char *text, int size)
+{
+	char const *status = direct_join_status();
+	wchar_t help[ROW_TEXT_LENGTH];
+	int index;
+
+	if (status[0])
+	{
+		snprintf(text, size, "%s", status);
+		return;
+	}
+	string_get(DIRECT_IP_HELP, 0, help);
+	for (index = 0; index < size - 1 && help[index]; index++)
+		text[index] = help[index] < 0x80 ? (char)help[index] : '?';
+	if (size > 0)
+		text[index] = 0;
+}
+
+boolean pc_menu_direct_ip_recent_next(void)
+{
+	return direct_ip_recent_next();
+}
+
+boolean pc_menu_direct_ip_keyboard(void)
+{
+	return direct_ip_keyboard();
+}
+
+/* the keys' words, once typed (Enter, or JOIN) */
+void pc_menu_direct_ip_typed(char const *text)
+{
+	direct_ip_typed(text);
+}
+
+boolean pc_menu_direct_ip_join(void)
+{
+	return direct_ip_join();
 }
 #endif
 
@@ -10783,6 +10893,168 @@ static boolean profile_list_delta_chosen(struct widget_instance const *widget)
 		profile_list.chosen == profile_list.count + 1;
 }
 
+#endif
+
+#ifdef HALO_GUIDE
+/* ---------- Profiles drawn on the overlay (menu_profiles.c): the same
+list, rows and card as the widgets' */
+
+void game_report_utf8(const unsigned short *name, int length, char *text, int size);
+
+void pc_menu_profiles_open(void)
+{
+	long active = player_ui_get_active_player_profile_index(0);
+	short index;
+
+	profile_list_read(TRUE);
+	if (active == NONE)
+		active = player_ui_get_player1_last_used_profile_index();
+	profile_list.chosen = 0;
+	profile_list.to_delete = NONE;
+	profile_list.list = NULL;
+	for (index = 0; index < profile_list.count; index++)
+	{
+		if (profile_list.indices[index] == active)
+			profile_list.chosen = index;
+	}
+}
+
+/* the rows: the profiles, Create New Profile, and DELTA (where it shows);
+the profiles read again first when they changed */
+short pc_menu_profiles_items(void)
+{
+	profile_list_read(FALSE);
+	return profile_list_items();
+}
+
+short pc_menu_profiles_chosen(void)
+{
+	return profile_list.chosen;
+}
+
+void pc_menu_profiles_choose(short item)
+{
+	profile_list.chosen = (short)PIN(item, 0, profile_list_items() - 1);
+}
+
+/* a row's text, in UTF-8 */
+void pc_menu_profiles_row(short item, char *text, int size)
+{
+	wchar_t wide[ROW_TEXT_LENGTH + 1];
+	short first = profile_list.first;
+
+	profile_list.first = 0;
+	memset(wide, 0, sizeof(wide));
+	profile_row_text(item, wide);
+	profile_list.first = first;
+	game_report_utf8((unsigned short const *)wide, ROW_TEXT_LENGTH, text, size);
+}
+
+/* the card of the row chosen */
+void pc_menu_profiles_card(struct menu_profile_card *card)
+{
+	short chosen = profile_list.chosen;
+
+	memset(card, 0, sizeof(*card));
+	card->color = NONE;
+	card->level = NONE;
+	card->difficulty = NONE;
+	card->kind = chosen < profile_list.count ? _menu_profile_row_profile :
+		chosen == profile_list.count ? _menu_profile_row_new : _menu_profile_row_delta;
+	if (card->kind == _menu_profile_row_profile)
+	{
+		struct player_profile *profile = &profile_list.profiles[chosen];
+		short level, difficulty;
+
+		game_report_utf8((unsigned short const *)profile->player_name, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH, card->name,
+			sizeof(card->name));
+		card->color = (short)PIN(profile->primary_color_index, 0, COLOR_COUNT - 1);
+		card->level = (short)PIN(profile->last_single_player_map_played, 0, NUMBER_OF_SINGLE_PLAYER_LEVELS - 1);
+		card->inverted = profile->controller_settings.invert_look != 0;
+		player_profile_get_highest_completed_solo_level(profile, &level, &difficulty);
+		if (level != NONE)
+			card->difficulty = difficulty;
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+		if (!profile_screen_delta_line(card->delta_line, sizeof(card->delta_line)))
+			card->delta_line[0] = 0;
+#endif
+	}
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+	else if (card->kind == _menu_profile_row_delta)
+	{
+		struct profile_line lines[8];
+		short count = profile_screen_summary(lines, NUMBEROF(lines)), index;
+
+		/* (the Spartan of player 1's profile; none chosen yet, the first's,
+		as the widgets' picture kept the last profile's) */
+		if (player_ui_get_active_player_profile_index(0) != NONE)
+		{
+			struct player_profile active;
+
+			player_ui_get_active_player_profile(0, &active);
+			card->color = (short)PIN(active.primary_color_index, 0, COLOR_COUNT - 1);
+		}
+		else
+			card->color = profile_list.count ? (short)PIN(profile_list.profiles[0].primary_color_index, 0, COLOR_COUNT - 1) : 0;
+		for (index = 0; index < count; index++)
+		{
+			char const *label, *value;
+
+			if (lines[index].style == _profile_line_title)
+			{
+				snprintf(card->delta_title, sizeof(card->delta_title), "%s", lines[index].text);
+				continue;
+			}
+			if (card->delta_rows >= MENU_PROFILE_DELTA_ROWS)
+				break;
+			delta_split(lines[index].text, &label, &value);
+			snprintf(card->delta_label[card->delta_rows], sizeof(card->delta_label[0]), "%s", label);
+			snprintf(card->delta_value[card->delta_rows], sizeof(card->delta_value[0]), "%s", value);
+			card->delta_rows++;
+		}
+	}
+#endif
+}
+
+/* the profile chosen made player 1's ("profile manager select"); FALSE
+for a row that isn't one */
+boolean pc_menu_profiles_select(short controller)
+{
+	return profile_choose(controller);
+}
+
+/* "request del player profile" and "final del player profile" for the row
+chosen, and the question's CANCEL */
+boolean pc_menu_profiles_delete_request(void)
+{
+	return profile_delete_request();
+}
+
+boolean pc_menu_profiles_delete(void)
+{
+	return profile_delete();
+}
+
+void pc_menu_profiles_delete_cancel(void)
+{
+	profile_list.to_delete = NONE;
+}
+
+/* the DELTA row's A: Delta Profile's screen over the main menu, as the
+row's widget opened it; Profiles comes back when it closes */
+boolean pc_menu_profiles_delta_open(void)
+{
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+	if (!profile_list_delta_row())
+		return FALSE;
+	delta_menus.from_online_games = FALSE;
+	delta_menus.section = 0;
+	profile_screen_refresh();
+	return menu_screens_open_widget(DELTA_PROFILE_SCREEN_NAME);
+#else
+	return FALSE;
+#endif
+}
 #endif
 
 /* ---------- public code */
