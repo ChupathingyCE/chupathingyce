@@ -698,6 +698,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\mcc_workshop.c -> build\windows64\obj\port\linux\game\mcc_workshop.o
   port\linux\game\medal_hud.c -> build\windows64\obj\port\linux\game\medal_hud.o
   port\linux\game\menu_controls.c -> build\windows64\obj\port\linux\game\menu_controls.o
+  port\linux\game\menu_profile_edit.c -> build\windows64\obj\port\linux\game\menu_profile_edit.o
   port\linux\game\menu_functions.c -> build\windows64\obj\port\linux\game\menu_functions.o
   port\linux\game\menu_pictures.c -> build\windows64\obj\port\linux\game\menu_pictures.o
   port\linux\game\menu_profile_edit.c -> build\windows64\obj\port\linux\game\menu_profile_edit.o
