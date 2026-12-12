@@ -19,7 +19,7 @@ nested page (VIEW, ADVANCED, UPDATES, FRIENDS) opens it in the same screen.
 
 The other screens drawn this way have files of their own (menu_quit.c:
 QUIT; menu_settings.c: SETTINGS and its saving question; menu_controls.c:
-CONTROLS SETUP) and are listed in menu_screen_classes: this file opens them
+CONTROLS SETUP; menu_profiles.c: PROFILES) and are listed in menu_screen_classes: this file opens them
 in place of their widgets, and hands them the input and the drawing while
 they are up. Their pictures are the menus' own, drawn by menu_pictures.c;
 a page laid out as the settings pages draws their parts with
@@ -368,6 +368,8 @@ static struct
 	under them both (under_tag) is up again */
 	struct menu_screen_class const *suspended;
 	long under_tag;
+	/* the controller of the last button */
+	short controller;
 } menu_screens;
 
 /* ---------- the screens of the other files */
@@ -377,6 +379,10 @@ extern struct menu_screen_class const menu_settings_screen;
 extern struct menu_screen_class const menu_saving_screen;
 extern struct menu_screen_class const menu_name_screen;
 extern struct menu_screen_class const menu_color_screen;
+extern struct menu_screen_class const menu_profiles_screen;
+#ifdef HALO_GAME_BROWSER
+extern struct menu_screen_class const menu_direct_ip_screen;
+#endif
 #ifndef HALO_CONSOLE_NO_CONTROLS
 extern struct menu_screen_class const menu_controls_screen;
 #endif
@@ -388,6 +394,10 @@ static struct menu_screen_class const *const menu_screen_classes[] =
 	&menu_saving_screen,
 	&menu_name_screen,
 	&menu_color_screen,
+	&menu_profiles_screen,
+#ifdef HALO_GAME_BROWSER
+	&menu_direct_ip_screen,
+#endif
 #ifndef HALO_CONSOLE_NO_CONTROLS
 	&menu_controls_screen,
 #endif
@@ -1428,6 +1438,12 @@ unsigned long menu_screens_open_time(
 	return system_milliseconds() - menu_screens.opened_time;
 }
 
+short menu_screens_controller(
+	void)
+{
+	return menu_screens.controller;
+}
+
 boolean menu_screens_waiting(
 	void)
 {
@@ -1527,6 +1543,9 @@ void menu_screens_process(
 		if (event.type == SCREENS_EVENT_BUTTON)
 		{
 			short button = event.data.button.index;
+
+			if (event.controller_index >= 0 && event.controller_index < 4)
+				menu_screens.controller = event.controller_index;
 
 			if (button >= _gamepad_binary_button_dpad_up && button <= _gamepad_binary_button_dpad_right)
 				held_press(button);
