@@ -116,17 +116,18 @@ struct lua_script
 	short timer_count;
 	long next_timer_id;
 	/* while a call into it runs (lua_script_pcall): the time it must end
-	by (system_milliseconds), else 0 */
-	unsigned long deadline;
+	by (lua_scripting.c's lua_clock, microseconds), else 0 */
+	unsigned int deadline;
 	/* it ran past that: no more calls; closed at the next tick */
 	boolean stopped;
-	/* the milliseconds its calls took since the last tick began; and over
-	every tick, the ticks, and the most in one (logged when it closes) */
-	unsigned long tick_spent;
+	/* the microseconds its calls took (lua_clock) since the last tick's
+	time began (window_start, system_milliseconds); and over every tick,
+	the time, the ticks, and the most in one (logged when it closes) */
+	unsigned int tick_spent;
 	unsigned long window_start;
-	unsigned long time_spent;
+	unsigned long long time_spent;
 	unsigned long ticks;
-	unsigned long tick_peak;
+	unsigned int tick_peak;
 };
 
 /* ---------- lua_scripting.c */
