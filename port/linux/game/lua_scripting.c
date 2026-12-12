@@ -1004,7 +1004,9 @@ static unsigned long long lua_folder_size(
 	return total;
 }
 
-boolean lua_data_folder_full(
+/* whether a script's data folder (an Xbox path) holds more than a script
+may write (64 MB): its writes are refused then */
+static boolean lua_data_folder_full(
 	char const *folder)
 {
 	long entries = 0;

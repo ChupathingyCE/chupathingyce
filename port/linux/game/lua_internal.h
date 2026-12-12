@@ -144,9 +144,6 @@ script is stopped with an error and closed at the next tick, so that a
 script that never returns, a map's own that came with a download, cannot
 hang the game */
 int lua_script_pcall(lua_State *state, int arguments, int results);
-/* whether a script's data folder (an Xbox path) holds more than a script
-may write (64 MB): its writes are refused then */
-boolean lua_data_folder_full(char const *folder);
 /* the script a call into which runs now (lua_script_pcall), else NULL */
 extern struct lua_script *lua_running_script;
 /* a line in debug.txt, "lua: ..." */
