@@ -2822,7 +2822,19 @@ boolean sound_refresh_looping(
 				0x30E,
 				loop->definition_index==definition_index);
 
-			loop->source = *source;
+			/* port: all of the owner's source but its obstruction and
+			occlusion, which the owner never sets (they are worked out for a
+			sound heard, in range: source_audible). Copied too, a loop fading
+			out of range took whatever they held into its sounds' gains, not
+			a number at times (a crash). It keeps its own, 0 for a new one */
+			{
+				real obstruction = new_looping_sound ? 0.0f : loop->source.obstruction;
+				real occlusion = new_looping_sound ? 0.0f : loop->source.occlusion;
+
+				loop->source = *source;
+				loop->source.obstruction = obstruction;
+				loop->source.occlusion = occlusion;
+			}
 			loop->flip_flop = sound_manager_globals.flip_flop;
 
 			if ((refresh_state == _looping_sound_refresh_stop ||
