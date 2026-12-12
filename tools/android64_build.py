@@ -54,6 +54,7 @@ from .lp64_build import (
     lp64_excluded,
     lp64_game_flags,
 )
+from .modules import manifest
 from .ninja_syntax import Writer
 from .third_party_notices import ninja_build as ninja_notices
 
@@ -149,6 +150,8 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         name="android64", platform="android", cc=_quote(cc), target_flags=[ANDROID64_TARGET],
         build_dir=build_dir / "bgfx", archive_command=f"rm -f $out && {_quote(toolchain / 'bin' / 'llvm-ar')} crs $out $in",
     )) if use_bgfx else []
+    # (the app's units: the manifest's android64 set and two of android-host's)
+    modules = manifest()
     host = Lp64Host(
         name="android64",
         target_flags=target_flags,
@@ -164,10 +167,10 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         # the app's entry point and services (port/android/native64), and the
         # OpenGL ES helpers and touch controls shared with the guest build's
         # host library
-        host_sources=[*sorted(NATIVE_DIR.glob("*.c")), PORT_DIR / "host" / "host_gl.c",
-                      PORT_DIR / "host" / "host_touch.c",
+        host_sources=[*modules.units("android64"), modules.find("host_gl.c"),
+                      modules.find("host_touch.c"),
                       # the Vulkan renderer's backend
-                      *sorted((PORT_DIR / "host").glob("host_vk*.c"))],
+                      *modules.units("android-host", tag="vulkan")],
         ffmpeg_cflags=ffmpeg_cflags,
     )
     generated_sources = (hud_assets_build(n, "android64", build_dir / "generated" / "hud_hires_assets.c")
