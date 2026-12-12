@@ -18,9 +18,12 @@ Delta Privacy's are Delta Profile's (profile_screen.c). A row that opens a
 nested page (VIEW, ADVANCED, UPDATES, FRIENDS) opens it in the same screen.
 
 The other screens drawn this way have files of their own (menu_quit.c:
-QUIT; menu_settings.c: SETTINGS and its saving question) and are listed in menu_screen_classes: this file opens them in place
-of their widgets, and hands them the input and the drawing while they are
-up. Their pictures are the menus' own, drawn by menu_pictures.c.
+QUIT; menu_settings.c: SETTINGS and its saving question; menu_controls.c:
+CONTROLS SETUP) and are listed in menu_screen_classes: this file opens them
+in place of their widgets, and hands them the input and the drawing while
+they are up. Their pictures are the menus' own, drawn by menu_pictures.c;
+a page laid out as the settings pages draws their parts with
+menu_screens_page_frame and the rest below.
 
 As the pages of widgets: left and right choose a value, which is written
 with the others when the page is accepted (A, or Enter), and applied (the
@@ -365,12 +368,18 @@ static struct
 extern struct menu_screen_class const menu_quit_screen;
 extern struct menu_screen_class const menu_settings_screen;
 extern struct menu_screen_class const menu_saving_screen;
+#ifndef HALO_CONSOLE_NO_CONTROLS
+extern struct menu_screen_class const menu_controls_screen;
+#endif
 
 static struct menu_screen_class const *const menu_screen_classes[] =
 {
 	&menu_quit_screen,
 	&menu_settings_screen,
 	&menu_saving_screen,
+#ifndef HALO_CONSOLE_NO_CONTROLS
+	&menu_controls_screen,
+#endif
 };
 
 long ui_widget_port_active_screen_tag(void);
@@ -770,12 +779,14 @@ static void open_screen(
 static void close_screen(
 	void)
 {
-	if (!menu_screens.class && menu_screens.return_class)
+	if (menu_screens.return_class && menu_screens.class != menu_screens.return_class)
 	{
 		menu_screens.class = menu_screens.return_class;
 		menu_screens.return_class = NULL;
 		menu_screens.opened_time = system_milliseconds();
 		event_manager_flush();
+		if (menu_screens.class->resume)
+			menu_screens.class->resume();
 		return;
 	}
 	menu_screens.active = FALSE;
@@ -786,6 +797,9 @@ static void close_screen(
 static void open_class(
 	struct menu_screen_class const *class)
 {
+	/* (opened from another screen of the table, CONTROLS SETUP from
+	SETTINGS: back to it after) */
+	menu_screens.return_class = menu_screens.active && menu_screens.class != class ? menu_screens.class : NULL;
 	menu_screens.active = TRUE;
 	menu_screens.class = class;
 	menu_screens.opened_time = system_milliseconds();
@@ -1208,16 +1222,9 @@ static void render_row(
 	char const *help;
 	float height = screen_now()->row_height, size = screen_now()->text_size;
 	float text_y = y + (height - size) * 0.5f + 0.25f;
-	unsigned int time = (unsigned int)system_milliseconds();
 
 	line_shown(line, label, sizeof(label), value, sizeof(value), &arrows, &usable, &help);
-	ui_overlay_rect(ROWS_X, y, ROWS_WIDTH, height, height * 0.5f, lit ? COLOR_ROW_LIT : COLOR_ROW);
-	if (lit)
-	{
-		ui_overlay_plasma(ROWS_X, y, ROWS_WIDTH, height, height * 0.5f, COLOR_PLASMA, time);
-		ui_overlay_outline(ROWS_X - 1.0f, y - 1.0f, ROWS_WIDTH + 2.0f, height + 2.0f, height * 0.5f + 1.0f, 1.5f,
-			COLOR_ROW_EDGE);
-	}
+	menu_screens_row_back(y, height, lit);
 	/* (a setting's label ends in a colon, as the pages of widgets had it) */
 	snprintf(text, sizeof(text), "%s%s", label, line->kind == _line_link ? "" : ":");
 	ui_overlay_text_glow(UI_FONT_MENU, fitted_size(UI_FONT_MENU, size, VALUE_X - VALUE_HALF - LABEL_X - 14.0f, text),
@@ -1297,6 +1304,55 @@ static float prompt(
 }
 
 /* ---------- public code */
+
+void menu_screens_page_frame(
+	char const *title)
+{
+	if (title)
+		ui_overlay_text_glow(UI_FONT_TITLE, TITLE_SIZE, TITLE_X, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW, title);
+	ui_overlay_rect(-400.0f, BAND_TOP, 1440.0f, BAR_TOP - BAND_TOP, 0.0f, COLOR_BAND_SHADE);
+	ui_overlay_band(-400.0f, 1040.0f, BAND_TOP, BAR_TOP - 1.0f);
+	ui_overlay_prompt_bar(-400.0f, 1040.0f, BAR_TOP, BAR_BOTTOM);
+}
+
+void menu_screens_row_back(
+	float y,
+	float height,
+	boolean lit)
+{
+	ui_overlay_rect(ROWS_X, y, ROWS_WIDTH, height, height * 0.5f, lit ? COLOR_ROW_LIT : COLOR_ROW);
+	if (lit)
+	{
+		ui_overlay_plasma(ROWS_X, y, ROWS_WIDTH, height, height * 0.5f, COLOR_PLASMA, (unsigned int)system_milliseconds());
+		ui_overlay_outline(ROWS_X - 1.0f, y - 1.0f, ROWS_WIDTH + 2.0f, height + 2.0f, height * 0.5f + 1.0f, 1.5f,
+			COLOR_ROW_EDGE);
+	}
+}
+
+void menu_screens_arrow(
+	float x,
+	float y,
+	short direction)
+{
+	render_arrow(x, y, direction, COLOR_ARROW);
+}
+
+float menu_screens_fitted_size(
+	int font,
+	float size,
+	float width,
+	char const *text)
+{
+	return fitted_size(font, size, width, text);
+}
+
+void menu_screens_help(
+	char const *help,
+	float top,
+	unsigned int color)
+{
+	render_help(help, top, color);
+}
 
 boolean menu_screens_open_in_place_of(
 	char const *tag_name)
@@ -1409,9 +1465,13 @@ void menu_screens_update(
 	}
 	if (menu_screens.debug_opened || !menu_open)
 		return;
+	/* (a screen of the table by its name, "#" and what it shows after it:
+	"settings/controls#view=buttons") */
 	for (screen = 0; screen < (short)NUMBEROF(menu_screen_classes); screen++)
 	{
-		if (!strcmp(open, menu_screen_classes[screen]->debug_name))
+		size_t length = strlen(menu_screen_classes[screen]->debug_name);
+
+		if (!strncmp(open, menu_screen_classes[screen]->debug_name, length) && (!open[length] || open[length] == '#'))
 		{
 			menu_screens.debug_opened = TRUE;
 			open_class(menu_screen_classes[screen]);
@@ -1444,6 +1504,13 @@ void menu_screens_process(
 
 	if (!menu_screens.class)
 		stage_site_values();
+	/* (a screen of the table taking the input itself this frame: a key or
+	button asked for) */
+	if (menu_screens.class && menu_screens.class->process && menu_screens.class->process())
+	{
+		event_manager_flush();
+		return;
+	}
 	while (menu_screens.active && get_next_event(&event, NONE))
 	{
 		if (event.type == SCREENS_EVENT_BUTTON)
@@ -1564,11 +1631,7 @@ void menu_screens_render(
 	screen = screen_now();
 	menu_screens.target_count = 0;
 	ui_style_clock((unsigned int)system_milliseconds());
-	ui_overlay_text_glow(UI_FONT_TITLE, TITLE_SIZE, TITLE_X, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW,
-		screen->title);
-	ui_overlay_rect(-400.0f, BAND_TOP, 1440.0f, BAR_TOP - BAND_TOP, 0.0f, COLOR_BAND_SHADE);
-	ui_overlay_band(-400.0f, 1040.0f, BAND_TOP, BAR_TOP - 1.0f);
-	ui_overlay_prompt_bar(-400.0f, 1040.0f, BAR_TOP, BAR_BOTTOM);
+	menu_screens_page_frame(screen->title);
 
 	count = page_lines(menu_screens.page, lines);
 	chosen = menu_screens.row[menu_screens.page];
