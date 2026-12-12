@@ -371,7 +371,9 @@ static void delete_press(
 		/* ("final del player profile") */
 		if (pc_menu_profiles_delete())
 			ui_play_audio_feedback_sound(SOUND_FORWARD);
-		pc_menu_profiles_choose(pc_menu_profiles_chosen());
+		/* (the list read again, on player 1's profile, as the widgets' list
+		is when it comes back) */
+		pc_menu_profiles_open();
 		rows_scroll();
 		mode_set(_mode_list);
 		break;

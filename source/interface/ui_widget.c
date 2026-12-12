@@ -2949,6 +2949,16 @@ void ui_widget_delete(
 			{
 				long new_widget_tag_index = handler->widget_tag.index;
 
+#ifdef HALO_GUIDE
+				/* port: a screen of the Chupathingy menus drawn on the overlay
+				instead (PROFILES or SETTINGS after the first profile was
+				made from the main menu: menu_screens.c) */
+				if (new_widget_tag_index != NONE && pc_menu_tag(widget->definition_tag_index) &&
+					menu_screens_open_in_place_of(tag_get_name(new_widget_tag_index)))
+				{
+					new_widget_tag_index = NONE;
+				}
+#endif
 				if (new_widget_tag_index != NONE &&
 					!ui_widget_launch_widget(widget, new_widget_tag_index))
 				{
