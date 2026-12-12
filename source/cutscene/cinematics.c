@@ -491,19 +491,18 @@ void cinematic_render(
 					wide_bounds.x1 += cinematic_title_edge_shift(title_bounds->x1, extra);
 					/* port: MCC title layout uses the final screen anchor. */
 					mcc_hud_title_bounds(&wide_bounds, title->justification, title->text_flags);
-					/* port: an MCC title past the bottom moves up to fit */
-					mcc_hud_title_fit(&wide_bounds, unicode_string_list_get_string(
-						help_text_tag_index, title->text_index));
 					title_bounds = &wide_bounds;
 				}
+				/* port: an MCC title's line breaks as MCC counts them
+				(mcc_hud_title_text) */
 				rasterizer_draw_unicode_string(
 					title_bounds,
 					NULL,
 					NULL,
 					0,
-					unicode_string_list_get_string(
+					mcc_hud_title_text(unicode_string_list_get_string(
 						help_text_tag_index,
-						title->text_index));
+						title->text_index)));
 
 				rasterizer_text_set_shadow_color(0);
 			}
@@ -523,6 +522,26 @@ void cinematic_render(
 	}
 
 	return;
+}
+
+/* port: a chapter title's fade in, up and fade out times (Stubbs mode's
+cinematic_clear_title: port/linux/game/stubbs_functions.c); FALSE for none */
+boolean cinematic_title_get_times(
+	short title_index,
+	real *fade_in_time,
+	real *up_time,
+	real *fade_out_time)
+{
+	struct scenario *scenario = global_scenario_index != NONE ? global_scenario_get() : NULL;
+	struct scenario_cutscene_title const *title;
+
+	if (!scenario || !VALID_INDEX(title_index, scenario->cutscene_chapter_titles.count))
+		return FALSE;
+	title = TAG_BLOCK_GET_ELEMENT(&scenario->cutscene_chapter_titles, title_index, struct scenario_cutscene_title);
+	*fade_in_time = title->fade_in_time;
+	*up_time = title->up_time;
+	*fade_out_time = title->fade_out_time;
+	return TRUE;
 }
 
 void cinematic_set_title(

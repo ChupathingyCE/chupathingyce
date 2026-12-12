@@ -407,6 +407,34 @@ int delta_wire_write_party_tag(unsigned char *data, delta_u32 session, const uns
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_PARTY_TAG_SIZE;
 }
 
+/* ---------- MATCH_TICKET
+	0  the ticket (128, CMTK: docs/delta/peer.md, Match tickets) */
+
+int delta_wire_read_match_ticket(const unsigned char *payload, int size, unsigned char *ticket)
+{
+	int byte;
+
+	clear(ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+	if (!payload || size < DELTA_WIRE_MATCH_TICKET_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	for (byte = 0; byte < DELTA_WIRE_MATCH_TICKET_SIZE; byte++)
+		ticket[byte] = payload[byte];
+	return 1;
+}
+
+int delta_wire_write_match_ticket(unsigned char *data, delta_u32 session, const unsigned char *ticket)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int byte;
+
+	if (!ticket)
+		return 0;
+	for (byte = 0; byte < DELTA_WIRE_MATCH_TICKET_SIZE; byte++)
+		payload[byte] = ticket[byte];
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_match_ticket, DELTA_WIRE_MATCH_TICKET_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE;
+}
+
 /* ---------- TABLE
 	0  serial (4)
 	4  the signed table's whole size (4, at most DELTA_LEGACY_SIGNED_SIZE)

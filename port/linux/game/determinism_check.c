@@ -25,8 +25,8 @@ vitality (raw bits: the same build on the same machine must match exactly);
 scores: the game type's score of each player and whether it can score.
 
 With debug.determinism_positions, each player's unit also gets a line after
-each tick (for tools/test_tricks.py, which checks that movement tricks such
-as a grenade jump still work):
+each tick (for checking that movement tricks such as a grenade jump still
+work):
 
     <tick> <player> <unit> <x> <y> <z> <vx> <vy> <vz> <body> <shield> <frags> <plasmas>
 
