@@ -107,6 +107,11 @@ To install the data with the app:
    game starts.
 6. You can delete the disc image.
 
+If you have the `maps` folder itself (from a console or a computer), push
+"Choose map files" instead and pick its `.map` files, or a `.zip` of them.
+The app copies them into `assets_halo/maps`; the game starts once `ui.map`
+is there.
+
 To install the data from a computer:
 
 1. Start the app one time. The app makes its folders.
@@ -137,7 +142,7 @@ archives of them, and the app copies each into its folder by its header
 Custom Edition map (cache version 609), and `bitmaps.map`, `sounds.map` and
 `loc.map`, into `assets_halo/ce`; a Halo PC 1.0 map (version 7) into `assets_halo/md`
 when it is named as HaloMD's are (`<name>_<number>.map`), else into
-`assets_halo/pc`. Xbox maps are left out: they come from the disc image. A map
+`assets_halo/pc`. An Xbox map (version 5) goes into `assets_halo/maps`. A map
 replaces a file of the same name in its folder. From a zip, only the
 `.map` files are taken, by their names alone (never a folder from the
 archive). This is the way in on recent Android versions, where file
