@@ -6,7 +6,8 @@ the release zip the player picked with the system's file picker to the
 desktop's installer (port/linux/src/spv3_installer.c), which checks it and
 writes SPV3's maps into assets_halo/spv3 and its Lua scripts into lua/spv3
 of the data folder, as the setup screen does on a computer. The zip is read
-where it is, through the descriptor the picker gave (/proc/self/fd/<n>),
+where it is, through the descriptor the picker gave (SPV3_DESCRIPTOR_PREFIX:
+the file behind it is the system's, which the app can't open by its path),
 never copied first: it is about 4.8 GB.
 
 The install runs on the caller's thread (the app's, not the game's: the game
@@ -46,7 +47,7 @@ JNIEXPORT jboolean JNICALL Java_com_halo_decomp_Spv3Installer_nativeIsRelease(JN
 
 	(void)env;
 	(void)cls;
-	snprintf(path, sizeof(path), "/proc/self/fd/%d", (int)descriptor);
+	snprintf(path, sizeof(path), SPV3_DESCRIPTOR_PREFIX "%d", (int)descriptor);
 	return spv3_installer_is_release(path) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -64,7 +65,7 @@ JNIEXPORT jstring JNICALL Java_com_halo_decomp_Spv3Installer_nativeInstall(JNIEn
 	if (!folder)
 		return (*env)->NewStringUTF(env, "The app's data folder is unavailable.");
 	spv3_progress(NULL, "", 0, 0);
-	snprintf(path, sizeof(path), "/proc/self/fd/%d", (int)descriptor);
+	snprintf(path, sizeof(path), SPV3_DESCRIPTOR_PREFIX "%d", (int)descriptor);
 	ok = spv3_installer_install(path, folder, spv3_progress, NULL, error, (int)sizeof(error));
 	(*env)->ReleaseStringUTFChars(env, destination, folder);
 	if (ok)
