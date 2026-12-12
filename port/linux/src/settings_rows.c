@@ -1810,6 +1810,7 @@ static const struct
 	/* ---- mpbots */
 	{ "mpbots.count", "BOTS", "Bots in a split screen game.", "0:15:1", "0=NONE", NULL },
 	{ "mpbots.teams", "BOT TEAMS", "Even spreads them, Against puts them on the other team.", NULL, NULL, NULL },
+	{ "mpbots.skill", "BOT SKILL", "How well the bots play.", NULL, NULL, NULL },
 
 	/* ---- lua */
 	{ "lua.twiddlings", "SCRIPT MEMORY", "Let Chimera scripts read and change the game's memory.", NULL, NULL, NULL },
