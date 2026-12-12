@@ -2804,7 +2804,8 @@ symbols in this file:
 #include "networking/network_game_globals.h"
 #ifdef HALO_CUSTOM_EDITION
 #include "game/game_engine.h"
-#include "halo_map_families.h" /* port: map_is_downloaded */
+#include "halo_map_families.h"
+#include "map_kind.h" /* port: whether the map was downloaded */
 #endif
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
@@ -15290,8 +15291,9 @@ static void hs_scenario_functions_check(
 	csmemset(hs_scenario_skipped_nodes, 0, sizeof(hs_scenario_skipped_nodes));
 
 #ifdef HALO_CUSTOM_EDITION
-	/* (a downloaded map's are held to tighter rules: halo_map_families.h) */
-	hs_scenario_downloaded = map_is_downloaded(cache_file_loaded_map_name());
+	/* (a downloaded map's are held to tighter rules: halo_map_families.h;
+	whether it is one is its kind, map_kind.h) */
+	hs_scenario_downloaded = map_kind_is(MAP_KIND_DOWNLOADED);
 	if (hs_scenario_downloaded)
 	{
 		error(_error_silent, "%s is a downloaded map: its scripts may call and set less", cache_file_loaded_map_name());
@@ -15942,6 +15944,9 @@ short hs_find_global_by_name(
 {
 	short global_index;
 
+	/* port: nor a global it may not name (lua_scripting.h) */
+	if (lua_scripting_hs_function_refused(name))
+		return NONE;
 	for (global_index = 0; global_index<hs_external_global_count; global_index++)
 	{
 		if (_stricmp(name, hs_global_external_get(global_index)->name) == 0)
@@ -16062,6 +16067,10 @@ short hs_find_function_by_name(
 {
 	short function_index;
 
+	/* port: a function a Lua script's execute_script may not name
+	(lua_scripting.h) is none */
+	if (lua_scripting_hs_function_refused(name))
+		return NONE;
 	{
 		short mcc_index = mcc_script_find(name);
 		if (mcc_index != NONE)
@@ -16084,15 +16093,10 @@ short hs_find_function_by_name(
 		if (stubbs_index != NONE)
 			return (short)(hs_function_table_count + stubbs_index);
 	}
-#endif
-	for (function_index = 0; function_index<hs_function_table_count; function_index++)
-	{
-		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
-			return function_index;
-	}
-#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* (OpenSauce's after Halo's, on an OpenSauce map only: none shares a
-	name with one of Halo's) */
+	/* (OpenSauce's before Halo's, on an OpenSauce map only: a few share a
+	name with the H1A or Halo PC ones Halo's table has, and an OpenSauce
+	map's scripts mean OpenSauce's, as physics_get_gravity, whose H1A
+	answer is a scale and OpenSauce's the gravity itself) */
 	{
 		long opensauce_index = opensauce_script_function_find(name);
 
@@ -16100,6 +16104,11 @@ short hs_find_function_by_name(
 			return (short)(hs_function_table_count + stubbs_function_count() + opensauce_index);
 	}
 #endif
+	for (function_index = 0; function_index<hs_function_table_count; function_index++)
+	{
+		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
+			return function_index;
+	}
 
 	return NONE;
 }

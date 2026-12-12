@@ -289,6 +289,12 @@ HALO_CONSOLE_MISSING_MAPS_SCREEN
 	(source/interface/missing_maps_screen.c), with the folder it looked in
 	and the maps it needs, until the player quits to the system's menu.
 	The menus' error screen is in ui.map itself. Every console
+HALO_CONSOLE_MAP_FOLDERS
+	the console's own layout of the data folder: maps, maps_ce, maps_<pack>
+	and the rest each in the data root, as the game's paths name them,
+	never the desktops' assets_<game> folders (port/linux/game/
+	game_assets.h), and no move into them at the first start
+	(xbox_files.c). Every console
 HALO_CONSOLE_APP_CERTIFICATES
 	a console whose own certificate authorities are too old for today's
 	servers: the app's bundle, which its launch script names in
@@ -394,6 +400,26 @@ HALO_CONSOLE_COLLISION_CACHES
 	table found again and logs a difference (debug.txt). The desktop
 	builds read the tags, test every ray in full and walk the lists until
 	they opt in. From Lord BirchWood's Vita port
+HALO_CONSOLE_SAFE_SAVES
+	the saves quicker and safer (#1563): crc_checksum_buffer takes
+	eight bytes a step through eight tables (slicing-by-8 of the same
+	CRC-32, with the same results: source/memory/crc.c, 8 KB of tables),
+	for a campaign save's checksum over the whole game state at every
+	resume and every Save and Quit (about 5 times faster). And a profile
+	written whole or not at all, as on the desktop (HALO_PORT_SAFE_SAVES,
+	halo_port_features.h), on a console with the shared file layer (not
+	the original Xbox, whose files are the XDK's): where a rename never
+	replaces a file (the Vita's), the old file goes first and a stop
+	between leaves the new one's whole .tmp, which the profiles' listing
+	puts back (port/linux/src/xbox_files.c, saved_game_files.c). And the
+	profiles held in memory as last read or written, 8 of them, forgotten
+	when the saved game files' list changes or a write fails, with the
+	menus' z:\lastprof.txt, lastmpvr.txt and lastmpmp.txt: a look at a
+	profile was an open, a read and a close of its file on the game
+	thread, behind any other write to the card (source/saved games/
+	player_profile.c, saved_game_files.c). The desktop builds keep the
+	byte at a time and read the files each time until they opt in. From
+	Lord BirchWood's Vita port
 HALO_CONSOLE_RENDER_CACHES
 	what the renderer made again every frame from a map's own data, kept
 	once made, with the same results: a BSP lens flare marker's direction,
@@ -403,14 +429,24 @@ HALO_CONSOLE_RENDER_CACHES
 	From Lord BirchWood's Vita port
 HALO_CONSOLE_FILL_SAVERS
 	fewer pixels shaded for the same picture, on a GPU whose fill sets the
-	frame rate: the dynamic lights' and the object shadows' passes over the
+	frame rate. The dynamic lights' and the object shadows' passes over the
 	structure clipped to the screen rectangle of the volume they can change
 	(rasterizer_screen_box, source/rasterizer/xbox/
-	rasterizer_xbox_environment.c and rasterizer_xbox_shadows.c, #1556).
-	The renderer clips them (halo_d3d_scissor: the OpenGL renderer's in
-	port/linux/src/d3d8_gl.c, or the port's own). The consoles on the
-	OpenGL layer; the desktop builds draw the passes whole until they opt
-	in. From Lord BirchWood's Vita port
+	rasterizer_xbox_environment.c and rasterizer_xbox_shadows.c, #1556): the
+	renderer clips them (halo_d3d_scissor). And the sky drawn right after
+	the opaque scene, only on the pixels the scene left uncoloured (a
+	stencil bit the game doesn't use marks the ones it colours), so only the
+	pixels nothing covers are shaded (render_window, source/render/render.c,
+	#1555): the renderer draws it so (halo_d3d_sky_late and
+	halo_d3d_sky_late_supported); without it, and in mirrors, the sky is
+	drawn first as before. Inside the first-person weapon's screen box (its
+	transparent parts, blended over the sky among the opaque scene:
+	first_person_weapon_screen_box) the sky is still drawn first (a map
+	without compressed vertices: the whole screen while the weapon is
+	shown). Both in the OpenGL renderer's port/linux/src/d3d8_gl.c, or the
+	port's own. The consoles on the OpenGL layer; the desktop builds draw
+	the passes whole and the sky first until they opt in. From Lord
+	BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized
@@ -422,6 +458,18 @@ HALO_CONSOLE_XBOX_MAP_SIZES
 	is b40's 74): 39 KB less. A map past either limit loses only what is
 	past it: the lens flares past it (said once in debug.txt), or those
 	vehicles' respawn
+HALO_CONSOLE_POINT_LEAF_CELLS
+	how many particles, and how many contrail points, have a cell in the
+	collision caches' point-leaf cache (source/physics/point_leaf_cache.h,
+	HALO_CONSOLE_COLLISION_CACHES): the original Xbox's 256 of each, 16 KB
+	of statics, not its whole pools' 1,024 (64 KB). A particle or contrail
+	point past them walks the BSP each time, as it would with no cache
+HALO_CONSOLE_NO_CE_GEARBOX_MAPS
+	no list of the Custom Edition maps made against Halo PC's look
+	(port/linux/game/ce_gearbox_maps.c, about 10 KB of tables): the
+	original Xbox, where every Custom Edition map gets the default look.
+	The file stays in the build and compiles to nothing, so the build's
+	source list needs no change
 HALO_CONSOLE_NO_HALOMD_MAPS
 	a console that plays Custom Edition maps but not HaloMD's, named in
 	the message a HaloMD map gets ("the Xbox"): the menus' map list leaves
@@ -474,6 +522,51 @@ HALO_CONSOLE_CLIENT_GUARD_TICKS
 	(dead bodies settling, a join into a busy game) runs two a frame and the
 	game jumps to the host's clock, instead of five a frame at three frames
 	a second. Hosts, local games and films never have the guard
+HALO_CONSOLE_CLIENT_RELAX_BUDGET
+	the most dead bodies a network client lets settle onto the ground in a
+	tick (the limp body's relaxation, biped_update_dead, source/units/
+	bipeds.c); the others wait their turn, holding their pose, and settle
+	in the next ticks. Each body still takes every step it would have, so
+	it ends in the same pose. The original Xbox's is 8: a join into a busy
+	game had about 60 bodies settling at once there, most of a 64 ms tick
+	(#2012). Hosts, local games and films let every body settle at once, as
+	the game does, and so does a client without it
+HALO_CONSOLE_NETWORK_COOP
+	network co-op on a console without the desktop's game browser: the
+	Multiplayer menu's ONLINE CO-OP hosts the campaign (ui_widget.c), Select
+	Map listing the campaign's levels alone and the level chosen going
+	straight to the lobby, and the console's lists keep co-op games
+	(network_client_message_handler.c). The port builds the co-op layer
+	(port/linux/game/network_coop.c and the coop_*.c beside it). The
+	original Xbox turns it on from its compile line (warthog-xbox's build)
+HALO_CONSOLE_COOP_PLAYERS
+	the most players of a network co-op game this console plays: a game it
+	hosts takes no more (network_server_manager.c), and it does not join
+	one that has as many already, or stays in one that grows past it
+	(network_client_message_handler.c). The original Xbox's is 4, for its
+	64 MB. Without it a co-op game takes as many as its host says (16 by
+	default)
+HALO_CONSOLE_COOP_HEAP
+	network co-op's large tables taken from the heap when a co-op game
+	first needs them and given back at the next game's start, instead of
+	held from the start for everything a map can hold (about 250 KB on the
+	original Xbox, which its multiplayer, with no AI and no co-op, keeps for
+	joining): the host's device groups and its record of what it last sent
+	of each object (network_coop.c), grown to the highest object index the
+	level uses, and the AI sync's actors (network_actors.c), grown to as
+	many as it drives at once. A co-op game that finds no room plays on
+	without what didn't fit, logged
+HALO_CONSOLE_TRANSIENT_TABLES
+	working tables a console keeps only while they are used instead of
+	holding them for good: the map families' list of the files found as a
+	folder is listed, from the heap (map_families.c, 16 KB), and the
+	distributed netcode's buffers for a message widened or narrowed to the
+	game's wire, on the stack of the call that uses them
+	(network_distributed.c, 12 KB)
+HALO_CONSOLE_NO_COOP_ENEMIES
+	no extra enemies for co-op's players on a host of this console
+	(coop_enemies.h's answers, without coop_enemies.c): the level's own, as
+	the original Xbox, which has no network.coop_enemies_mode, plays them
 HALO_CONSOLE_SERVER_CLOSE_GRACE
 	the original game's one-second wait when a hosted game ends, before the
 	host's transport closes (network_game_server_dispose, source/
@@ -546,6 +639,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_LIGHT_LIMITS 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 #ifdef HALO_WIIU_CONSOLE
@@ -570,6 +664,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 /* (xbox_address.h read first, with the window at its default: the units
@@ -594,6 +689,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_SERVER_CLOSE_GRACE 1
 #define HALO_CONSOLE_HOST_PLAYERS 16
 #define HALO_CONSOLE_CLIENT_GUARD_TICKS 2
+#define HALO_CONSOLE_CLIENT_RELAX_BUDGET 8
 #define HALO_CONSOLE_ANAMORPHIC_SCREEN 1
 #define HALO_CONSOLE_FRAME_RATE 1
 #define HALO_CONSOLE_VIEW_INTERPOLATION 1
@@ -603,7 +699,11 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_POINT_LEAF_CELLS 256
+#define HALO_CONSOLE_TRANSIENT_TABLES 1
+#define HALO_CONSOLE_NO_CE_GEARBOX_MAPS 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 #if !defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_ANAMORPHIC_SCREEN)
@@ -657,6 +757,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512
@@ -676,6 +777,23 @@ console gets them sized to its limits later */
 server's, which has no player) */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_GUIDE) && !defined(HALO_SERVER)
 #define HALO_GUIDE 1
+#endif
+
+/* the Xbox's 22 MB tag cache only (source/cache/physical_memory_map.h,
+TAG_CACHE_MAXIMUM_SIZE): every console, where the Japanese release's 288 KB
+more is a decision per console; a map of that build is refused, plainly
+(cache_files.c, cache_file_header_verify). The desktops and Android reserve
+the larger one */
+#if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_XBOX_TAG_CACHE)
+#define HALO_CONSOLE_XBOX_TAG_CACHE 1
+#endif
+
+/* the data folder's own layout (game_assets.h): every console; the desktops,
+Android and the dedicated server keep their files in assets_<game> */
+#if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_MAP_FOLDERS)
+#define HALO_CONSOLE_MAP_FOLDERS 1
 #endif
 
 /* the plain missing maps screen (missing_maps_screen.c): every console; the
@@ -724,7 +842,8 @@ builds alone for now, not the consoles */
 #endif
 
 /* Stubbs mode's counts past Halo's, in the builds that have Stubbs mode (the
-desktop's): 35 material types where Halo has 33 (source/game/game_globals.h).
+desktop's): 35 material types where Halo has 33 (source/game/game_globals.h),
+12 campaign teams where Halo has 10 (source/game/game.h).
 Halo's maps are still checked against Halo's own counts, so they play as
 before; a console keeps Halo's counts and builds as before */
 #if !defined(HALO_CONSOLE_NO_STUBBS) && !defined(HALO_STUBBS_LIMITS)
@@ -786,8 +905,8 @@ leave it out with the rest of HALO_CONSOLE_NO_DELTA_IDENTITY */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_IDENTITY)
 #define HALO_DELTA_PEER_IDENTITY 1
 #endif
-/* a verified developer's blue flame (port/linux/game/developer_flames.c,
-display.developer_flames): the builds that check verified names in games and
+/* the flame on a verified tester's, developer's or project lead's helmet
+(port/linux/game/developer_flames.c, display.developer_flames): the builds that check verified names in games and
 draw them. The consoles don't offer verified names yet, so they have no card
 to draw one from, and leave it out with HALO_CONSOLE_NO_DELTA_IDENTITY; the
 dedicated server draws nothing */

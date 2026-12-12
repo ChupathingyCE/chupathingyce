@@ -69,6 +69,7 @@ from .linux_build import (
     opus_sources,
     updater_defines,
 )
+from .host_sources import HOST_DIR, director_sources
 from .ninja_syntax import Writer
 from .version import VERSION_SOURCES
 
@@ -209,7 +210,7 @@ def rewritten_inputs(extra_roots: Sequence[Path] = ()) -> List[Path]:
     inputs. Headers come along whole, so that includes relative to the
     including file find the rewritten copies."""
     roots = [Path("source"), LINUX_PORT_DIR / "game", LINUX_PORT_DIR / "src", LINUX_PORT_DIR / "include",
-             Path("port/include"), KCP_DIR, TOML_DIR, Path("server/src"), *extra_roots]
+             Path("port/include"), KCP_DIR, TOML_DIR, HOST_DIR, *extra_roots]
     # (Project Ark's units, port/linux/game/ark, are 32-bit code only: no
     # 64-bit build compiles or includes them)
     ark = LINUX_PORT_DIR / "game" / "ark"
@@ -320,9 +321,9 @@ class Lp64Build:
         for source in sorted(Path(linux_config["game_sources"]).glob("*.c")):
             if source.as_posix() not in excluded:
                 add(lp64(source), game_cflags)
-        # the dedicated server's director, with the game browser (server/)
+        # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
-            for source in sorted(Path("server/src").glob("*.c")):
+            for source in director_sources():
                 add(lp64(source), game_cflags)
 
         platform_dir = Path(linux_config["platform_sources"])
@@ -365,7 +366,7 @@ class Lp64Build:
                 add(source, posix_cflags, native=True)
             elif source.name in VERSION_SOURCES:
                 add(lp64(source), f"{platform_cflags} {updater_defines(getattr(sln, 'port_release', False))}")
-            elif source.name in ("bink_ffmpeg.c", "bink_null.c", "capture_clips.c"):
+            elif source.name in ("bink_ffmpeg.c", "bink_null.c", "capture_clips.c", "capture_clips_vaapi.c"):
                 add(lp64(source), " ".join([platform_cflags, *host.ffmpeg_cflags]))
             elif source.name in ("text_hires.c", "capture.c"):
                 # (they include stb by a path from their own folder: the

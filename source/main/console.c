@@ -64,6 +64,9 @@ symbols in this file:
 #include "math/real_math.h"
 #include "lua_scripting.h"
 #include "spv3_mode.h" /* port: SPV3's initc.txt (port/linux/game/spv3_mode.c) */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#endif
 #ifdef HALO_GAME_BROWSER
 /* port: connect (port/linux/game/direct_join.c) */
 void direct_join_console(char const *arguments);
@@ -264,8 +267,7 @@ private/console_history.txt, oldest first (read when the console first
 opens, written after each command) */
 #define CONSOLE_PERSISTENT_HISTORY
 /* port/linux/src/platform.h's, and port_folders.h's _port_folder_private
-(the save root's private/; port/linux/tests/port_folders_test.c checks the
-number) */
+(the save root's private/) */
 const char *platform_folder(int folder);
 #define CONSOLE_HISTORY_FOLDER 3
 /* port/linux/src/xbox_files.c's: a host path opened as it is (this unit's
@@ -549,6 +551,13 @@ static boolean console_process_command(
 			return TRUE;
 		}
 	}
+#endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+	/* port: ce_connect <address>[:port] and ce_disconnect, a Halo Custom
+	Edition 1.0.10 server's game (port/linux/game/ce_session.c): only with
+	network.ce_servers on */
+	if (ce_session_command(command))
+		return TRUE;
 #endif
 	newest_previous_command_index = (console_globals.newest_previous_command_index + 1) % MAXIMUM_NUMBER_OF_PREVIOUS_COMMANDS;
 
@@ -894,6 +903,12 @@ void console_execute_initial_commands(
 				}
 				continue;
 			}
+#endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+			/* port: ce_connect in init.txt too (ce_session.c), for a test
+			run that joins a Custom Edition server unattended */
+			if (ce_session_command(buffer))
+				continue;
 #endif
 			if (hs_compile_and_evaluate(buffer))
 			{
