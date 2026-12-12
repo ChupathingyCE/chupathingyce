@@ -4304,9 +4304,10 @@ void platform_pump_events(void)
 			break;
 #endif
 		case SDL_EVENT_GAMEPAD_ADDED:
-#if defined(HALO_ANDROID) && !defined(HALO_IOS)
-			/* (the guest reaches SDL only through host_imports.list, which
-			has no SDL_GetGamepadName) */
+#if defined(HALO_ANDROID) && !defined(HALO_IOS) && !defined(HALO_64BIT)
+			/* (Android's 32-bit guest reaches SDL only through
+			host_imports.list, which has no SDL_GetGamepadName; the native
+			64-bit build has SDL itself) */
 			SDL_OpenGamepad(event.gdevice.which);
 #else
 			{
@@ -4323,11 +4324,11 @@ void platform_pump_events(void)
 			}
 #endif
 			break;
-#if !defined(HALO_ANDROID) || defined(HALO_IOS)
+#if !defined(HALO_ANDROID) || defined(HALO_IOS) || defined(HALO_64BIT)
 		case SDL_EVENT_GAMEPAD_REMOVED:
 			/* (SDL keeps a gamepad open until it is closed, even once the
 			controller has gone: each one plugged in again was opened anew
-			and the old one never let go. Android's guest has no
+			and the old one never let go. Android's 32-bit guest has no
 			SDL_CloseGamepad in host_imports.list) */
 			{
 				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(event.gdevice.which);
