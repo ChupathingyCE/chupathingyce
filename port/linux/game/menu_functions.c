@@ -10867,11 +10867,31 @@ boolean pc_menu_delta_profile_open(void)
 
 	delta_menus.section = 0;
 	profile_screen_refresh();
+#ifdef HALO_GUIDE
+	/* (on the overlay, when display.menus_engine says so: menu_delta_profile.c) */
+	if (menu_screens_open_in_place_of(DELTA_PROFILE_SCREEN_NAME))
+	{
+		delta_menus.from_online_games = TRUE;
+		return TRUE;
+	}
+#endif
 	if (!ui_widget_port_open_screen(DELTA_PROFILE_SCREEN_NAME))
 		return FALSE;
 	delta_menus.from_online_games = TRUE;
 	return TRUE;
 }
+
+#ifdef HALO_GUIDE
+/* the screen on the overlay closed: back to Online Games if it opened it */
+boolean pc_menu_delta_profile_close(void)
+{
+	if (!delta_menus.from_online_games)
+		return FALSE;
+	delta_menus.from_online_games = FALSE;
+	browser_screen_open();
+	return TRUE;
+}
+#endif
 
 /* "port delta profile back": back, to Online Games if it opened it */
 static void delta_profile_back(struct widget_instance *widget, boolean *widget_deleted)
@@ -11050,7 +11070,9 @@ boolean pc_menu_profiles_delta_open(void)
 	delta_menus.from_online_games = FALSE;
 	delta_menus.section = 0;
 	profile_screen_refresh();
-	return menu_screens_open_widget(DELTA_PROFILE_SCREEN_NAME);
+	/* (on the overlay too, menu_delta_profile.c, and PROFILES back after
+	it; else its widgets) */
+	return menu_screens_open_in_place_of(DELTA_PROFILE_SCREEN_NAME) || menu_screens_open_widget(DELTA_PROFILE_SCREEN_NAME);
 #else
 	return FALSE;
 #endif
