@@ -1806,6 +1806,11 @@ static const struct config_setting config_settings[] =
 		"In a split screen team game: \"even\" puts the bots on both teams,\n"
 		"evening them with the players; \"against\" puts them all on the team\n"
 		"the players are not on." },
+	{ "mpbots.skill", _config_string, "\"normal\"", "HALO_MPBOTS_SKILL", _environment_value, _platform_all,
+		"How well the bots play: \"easy\", \"normal\", \"heroic\" or \"legendary\",\n"
+		"scaled as Halo CE's difficulty scales its AI: how soon they react, how\n"
+		"well they aim and fire, their grenades and blows, their damage to\n"
+		"players and how much players' damage hurts them." },
 #endif
 #ifdef HALO_PORT_VOICE
 	/* ---- voice chat in games you host (port/linux/game/voice_game.c) */
@@ -2251,8 +2256,9 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_server,
 		"The telnet console's port." },
 	{ "debug.network_test", _config_string, "\"\"", "HALO_NETWORK_TEST", _environment_value, _platform_all,
-		"Automated system link tests: \"host:<map>\" or \"join\"; or the server\n"
-		"monitor, \"monitor:<listed name>\". Leave it empty for none." },
+		"Automated system link tests: \"host:<map>\" or \"join\"; a split screen\n"
+		"game, \"local:<map>\"; or the server monitor, \"monitor:<listed name>\".\n"
+		"Leave it empty for none." },
 	{ "debug.map_repositories", _config_string, "\"\"", "HALO_MAP_REPOSITORIES", _environment_value, _platform_all,
 		"Tests: the community map repositories asked for a missing map, their\n"
 		"addresses split by spaces. Leave it empty for HaloNet's." },
@@ -5593,6 +5599,7 @@ static const struct
 	/* (the log line for another word is config_lighting_apply's, which uses "enhanced") */
 	{ "display.lighting", { "xbox", "enhanced", "max", NULL }, NULL },
 #if HALO_MPBOTS
+	{ "mpbots.skill", { "easy", "normal", "heroic", "legendary", NULL }, "\"normal\"" },
 	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
 #endif
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },

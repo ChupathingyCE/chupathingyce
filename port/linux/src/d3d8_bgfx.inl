@@ -752,6 +752,9 @@ static struct
 	bgfx_dynamic_vertex_buffer_handle_t present_quad;
 	float present_quad_corner[2];
 	bgfx_vertex_buffer_handle_t full_quad;
+	/* the loading screen's picture (bg_draw_picture), its size */
+	bgfx_texture_handle_t picture;
+	long picture_width, picture_height;
 
 	/* the visibility tests: the queries of the one running, and each slot's
 	latest, its count (in the game's pixels) and its target's pixels per
@@ -5546,8 +5549,20 @@ static int bg_pipeline_warm(struct bg_shader *vertex, struct bg_shader *fragment
 
 		bgfx_set_texture((uint8_t)stage, bg.samplers[stage], BGFX_HANDLE_IS_VALID(blank) ? blank : bg.blank, UINT32_MAX);
 	}
+	/* (the Light effects' volumes: 3D textures of their own, as the draw
+	draws nothing. bg_plasma_textures holds the last lit draw's, which at a
+	map's first loading screen is none yet, handle 0, a 2D texture, and at
+	the next one the last map's, let go since. Vulkan was asked for a 3D
+	view of a 2D image there (the validation layers' VUID-VkImageViewCreateInfo-
+	subResourceRange-01021), where AMD's AMDVLK crashed in game issue #2611) */
 	if (plasma)
-		bg_plasma_apply_textures();
+	{
+		int slot;
+
+		for (slot = 0; slot < 2; slot++)
+			bgfx_set_texture((uint8_t)(BG_PLASMA_STAGE + slot), bg.plasma_samplers[slot], bg.white_volume,
+				BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_W_CLAMP | BGFX_SAMPLER_MIP_POINT);
+	}
 	bgfx_set_state((state & ~BGFX_STATE_MSAA) | (samples > 1 ? BGFX_STATE_MSAA : 0), 0);
 	bgfx_set_stencil((uint32_t)stencil, (uint32_t)(stencil >> 32));
 	bgfx_submit(view, program, 0, BGFX_DISCARD_ALL);
@@ -7591,6 +7606,76 @@ static void bg_blit(unsigned short view, int letterbox[4])
 		return;
 	}
 	bgfx_submit(view, bg.blit, 0, BGFX_DISCARD_ALL);
+}
+
+/* the loading screen's picture (loading_screen.c's, made by the CPU at the
+Xbox's 640 by 480, its top row first) over the whole back buffer, as
+OpenGL's halo_draw_picture puts it there: as large as the back buffer holds
+it at its own shape, centered, black around it. Without it, bgfx showed a
+black loading screen with its sounds playing (game issue #2614). Two views
+of their own: the back buffer cleared, then the picture drawn into its
+rectangle; the game's next draw starts another (bg_view_set) */
+static void bg_draw_picture(const unsigned char *rgba, long width, long height)
+{
+	struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+	bgfx_frame_buffer_handle_t framebuffer;
+	unsigned short rect[4];
+	long fit_width, fit_height;
+
+	if (!back_buffer || !BGFX_HANDLE_IS_VALID(back_buffer->texture) || !BGFX_HANDLE_IS_VALID(bg.copy) ||
+		!BGFX_HANDLE_IS_VALID(bg.full_quad) || width > 4096 || height > 4096)
+		return;
+	if (!BGFX_HANDLE_IS_VALID(bg.picture) || bg.picture_width != width || bg.picture_height != height)
+	{
+		if (BGFX_HANDLE_IS_VALID(bg.picture))
+			bgfx_destroy_texture(bg.picture);
+		bg.picture = bgfx_create_texture_2d((uint16_t)width, (uint16_t)height, false, 1, BGFX_TEXTURE_FORMAT_RGBA8,
+			BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
+		bg.picture_width = width;
+		bg.picture_height = height;
+		if (!BGFX_HANDLE_IS_VALID(bg.picture))
+		{
+			bg_log_once("no texture for the loading screen's picture");
+			return;
+		}
+	}
+	bgfx_update_texture_2d(bg.picture, 0, 0, 0, 0, (uint16_t)width, (uint16_t)height,
+		bgfx_copy(rgba, (uint32_t)(width * height * 4)), UINT16_MAX);
+	framebuffer = bg_framebuffer_get(back_buffer, NULL);
+	if (!BGFX_HANDLE_IS_VALID(framebuffer))
+		return;
+	back_buffer->last_rendered = device.frame + 1;
+	back_buffer->written = ++bg.write_serial;
+	back_buffer->fresh = FALSE;
+	/* (the whole back buffer black) */
+	rect[0] = rect[1] = 0;
+	rect[2] = (unsigned short)back_buffer->pixel_width;
+	rect[3] = (unsigned short)back_buffer->pixel_height;
+	bg_view_set(framebuffer, rect, TRUE);
+	bgfx_set_view_clear(bg.view, BGFX_CLEAR_COLOR, 0x000000ff, 1.0f, 0);
+	bgfx_touch(bg.view);
+	bg.view_used = TRUE;
+	/* (the picture, kept to its shape) */
+	fit_width = (long)back_buffer->pixel_width;
+	fit_height = (long)((long long)back_buffer->pixel_width * height / width);
+	if (fit_height > (long)back_buffer->pixel_height)
+	{
+		fit_height = (long)back_buffer->pixel_height;
+		fit_width = (long)((long long)back_buffer->pixel_height * width / height);
+	}
+	if (fit_width <= 0 || fit_height <= 0)
+		return;
+	rect[0] = (unsigned short)(((long)back_buffer->pixel_width - fit_width) / 2);
+	rect[1] = (unsigned short)(((long)back_buffer->pixel_height - fit_height) / 2);
+	rect[2] = (unsigned short)fit_width;
+	rect[3] = (unsigned short)fit_height;
+	bg_view_set(framebuffer, rect, TRUE);
+	bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
+	bgfx_set_texture(0, bg.samplers[0], bg.picture, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP |
+		(back_buffer->samples > 1 ? BGFX_STATE_MSAA : 0), 0);
+	bgfx_submit(bg.view, bg.copy, 0, BGFX_DISCARD_ALL);
+	bg.view_used = TRUE;
 }
 
 /* ---------- the overlay (ui_overlay.c), over the picture at the window's
@@ -9913,6 +9998,8 @@ static BOOL bg_initialize(void)
 		(bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
 	bg.present_quad = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
 	bg.full_quad = (bgfx_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
+	bg.picture = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+	bg.picture_width = bg.picture_height = 0;
 	bg.overlay = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	bg.capture = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
 #ifdef HALO_CAPTURE
