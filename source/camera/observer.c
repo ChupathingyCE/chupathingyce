@@ -954,10 +954,15 @@ static void observer_apply_rotational_displacement(
 	real_vector3d *up)
 {
 	real_vector3d axis = *rotational_displacement;
-	real angle = normalize3d(&axis);
+	/* port: by the step's own length. normalize3d takes a vector shorter than
+	0.0001 for none, and the observer steps every drawn frame: at very high
+	frame rates a turn's steps fell under it and were dropped (the main
+	menu's camera moved but never turned, d40's ending camera turned away) */
+	real angle = magnitude3d(&axis);
 
-	if (angle != 0.f)
+	if (angle > 0.f)
 	{
+		scale_vector3d(&axis, 1.f / angle, &axis);
 		real sine_value = (real)sin(angle);
 		real cosine_value = (real)cos(angle);
 
@@ -1108,7 +1113,34 @@ static void observer_rotational_displacement(
 
 	matrix4x3_rotation_from_vectors(&matrix0, forward0, up0);
 	matrix4x3_rotation_from_vectors(&matrix1, forward1, up1);
-	vector_from_matrices4x3(&matrix0, &matrix1, rotation);
+	/* port: vector_from_matrices4x3's turn, measured without normalize3d's
+	cutoff (a turn under about 0.0002 read as none, and the observer's timers
+	steered a turn that wasn't happening at very high frame rates); still the
+	shorter way round */
+	{
+		real_matrix4x3 inverse1;
+		real_matrix4x3 relative;
+		real_quaternion quaternion;
+		real length;
+		real angle;
+
+		matrix4x3_inverse(&matrix1, &inverse1);
+		matrix4x3_multiply(&matrix0, &inverse1, &relative);
+		matrix4x3_rotation_to_quaternion(&relative, &quaternion);
+		*rotation = quaternion.v;
+		length = magnitude3d(rotation);
+		if (length > 0.f)
+		{
+			scale_vector3d(rotation, 1.f / length, rotation);
+			angle = 2.f * arctangent(length, quaternion.w);
+			if (angle > _pi)
+			{
+				negate_vector3d(rotation, rotation);
+				angle = _pi * 2.f - angle;
+			}
+			scale_vector3d(rotation, angle, rotation);
+		}
+	}
 
 	return;
 }
