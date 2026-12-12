@@ -1,5 +1,7 @@
 # Installing Chupathingy
 
+New here? [Getting started](play/getting-started.md) has the short version.
+
 How to get the game, where it keeps your files, and which build to pick. The short version is on the [front page](../README.md#get-it).
 
 ## Download
@@ -15,7 +17,7 @@ Get the latest release from the [Releases page](https://github.com/ChupathingyCE
 | Linux (32-bit, older systems) | `chupathingyce-linux-release.zip` | glibc 2.31 or later (32-bit). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
 | Android | `chupathingyce-android64-release.zip` | Android 9 or later, 64-bit. It installs over an older Android download and keeps your data. See [port/android/README.md](../port/android/README.md#the-native-64-bit-build). |
 | Mac | `chupathingyce-macos-release.zip` | macOS 13 or later, Apple silicon or Intel. |
-| FreeBSD (64-bit) | `chupathingyce-freebsd64-release.zip` | FreeBSD 14 or later, amd64. See [port/unix/README.md](../port/unix/README.md). |
+| FreeBSD (64-bit) | `chupathingyce-freebsd64-release.zip` | FreeBSD 15 or later, amd64, with `pkg install sdl3`. See [port/unix/README.md](../port/unix/README.md). |
 
 The program is `chupathingy.exe` on Windows and `chupathingy` on Linux and
 FreeBSD. Until 0.9.0 it was `halo.exe` and `halo`. 0.9.0 and 0.9.1 also had a
@@ -52,9 +54,11 @@ Chupathingy doesn't include the game's maps, sounds or art. You need an Xbox
 disc image (`.iso` or `.xiso`) of Halo: Combat Evolved. Any region works.
 
 1. Start Chupathingy.
-2. The first time, it asks where to get the maps. The default is **Xbox disc
-   image**: pick your image.
-3. It copies the disc's `maps` folder into `assets_halo/maps` (about 2 GB), then starts.
+2. The first time, the setup screen opens on **MAPS**. Pick **XBOX MAPS**,
+   then **ADD FROM MY DISC IMAGE**, and pick your image. (With the OpenGL
+   renderer, a Welcome screen asks instead: **COPY FROM MY XBOX DISC IMAGE**.)
+3. It copies the disc's `maps` folder into `assets_halo/maps` (about 2 GB).
+   Then go to **PLAY**.
 
 The same screen takes the Halo PC disc and the Custom Edition installer: see [docs/maps.md](maps.md#importing-at-first-start).
 
@@ -164,7 +168,7 @@ Beside `assets_halo`, the game keeps folders of its own:
 
 | Folder | What is in it |
 | --- | --- |
-| `logs` (beside `assets_halo`) | The game's logs: `debug.txt`, crash reports waiting to be sent, and on Windows `halo.log`. Attach these to a bug report ([Send your logs](help.md#send-your-logs)). If you set a custom save folder (`paths.saves`), the logs go in its `logs` folder instead. |
+| `logs` (beside `assets_halo`) | The game's logs: `debug.txt`, crash reports waiting to be sent, and on Windows `halo.log`. Attach these to a bug report ([Send your logs](play/fixing-problems.md#send-your-logs)). If you set a custom save folder (`paths.saves`), the logs go in its `logs` folder instead. |
 | `screenshots` | Your screenshots (F9). |
 | `clips` | Your clips (F10, when clips are on). |
 | `data` (beside `assets_halo`) | Things you add that are not maps: your own font in `data/fonts` (`display.high_res_font`). |

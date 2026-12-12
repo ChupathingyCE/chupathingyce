@@ -1361,11 +1361,20 @@ static void list_files(
 	void (*found)(char const *file, void *context),
 	void *context)
 {
+#ifdef HALO_CONSOLE_TRANSIENT_TABLES
+	/* (a console's: from the heap while it lists, not 16 KB held for good) */
+	char (*listed)[MAP_FAMILY_FILE_LENGTH] = malloc(MAXIMUM_LISTED_FILES * sizeof(*listed));
+#else
 	static char listed[MAXIMUM_LISTED_FILES][MAP_FAMILY_FILE_LENGTH];
+#endif
 	long listed_count = 0;
 	struct map_family_place const *places;
 	long count, index;
 
+#ifdef HALO_CONSOLE_TRANSIENT_TABLES
+	if (!listed)
+		return;
+#endif
 	places = family_places(family, &count);
 	for (index = 0; index < count; index++)
 	{
@@ -1472,6 +1481,9 @@ static void list_files(
 			}
 		}
 	}
+#endif
+#ifdef HALO_CONSOLE_TRANSIENT_TABLES
+	free(listed);
 #endif
 }
 

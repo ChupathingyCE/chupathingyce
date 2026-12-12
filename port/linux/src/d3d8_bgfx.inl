@@ -273,6 +273,8 @@ again, so each calls bgfx's) */
 #define bgfx_create_index_buffer(...) bg_checked_index_buffer(bgfx_create_index_buffer(__VA_ARGS__))
 #define bgfx_create_dynamic_vertex_buffer(...) \
 	bg_checked_dynamic_vertex_buffer(bgfx_create_dynamic_vertex_buffer(__VA_ARGS__))
+#define bgfx_create_dynamic_vertex_buffer_mem(...) \
+	bg_checked_dynamic_vertex_buffer(bgfx_create_dynamic_vertex_buffer_mem(__VA_ARGS__))
 #define bgfx_create_dynamic_index_buffer(...) \
 	bg_checked_dynamic_index_buffer(bgfx_create_dynamic_index_buffer(__VA_ARGS__))
 #define bgfx_create_program(...) bg_checked_program(bgfx_create_program(__VA_ARGS__))
