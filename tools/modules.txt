@@ -286,6 +286,7 @@ port/linux/game/medal_hud.c                                         ui          
 port/linux/game/menu_controls.c                                     ui                port-game
 port/linux/game/menu_functions.c                                    ui                port-game
 port/linux/game/menu_pictures.c                                     ui                port-game
+port/linux/game/menu_profile_edit.c                                     ui                port-game
 port/linux/game/menu_quit.c                                         ui                port-game
 port/linux/game/menu_screens.c                                      ui                port-game
 port/linux/game/menu_settings.c                                     ui                port-game
@@ -297,6 +298,10 @@ port/linux/game/modern_lighting_scene.c                             render      
 port/linux/game/mods.c                                              content           port-game
 port/linux/game/mpbots.c                                            modes/mpbots      port-game       pthreads
 port/linux/game/mpbots_lobby.c                                      modes/mpbots      port-game
+port/linux/game/mpbots_roles.c                                      modes/mpbots      port-game
+port/linux/game/mpbots_routes.c                                      modes/mpbots      port-game
+port/linux/game/mpbots_squads.c                                      modes/mpbots      port-game
+port/linux/game/mpbots_vantage.c                                      modes/mpbots      port-game
 port/linux/game/msvc_comdat.c                                       platform/core     port-game
 port/linux/game/muzzle_lighting.c                                   render            port-game
 port/linux/game/needler_lighting.c                                  render            port-game
