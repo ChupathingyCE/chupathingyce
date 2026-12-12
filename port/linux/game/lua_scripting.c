@@ -74,6 +74,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "lua_scripting.h"
 #include "lua_twiddlings.h"
 #include "spv3_mode.h"
+#include "../src/posix.h"
 #include "../src/spv3_installer.h"
 #ifdef HALO_CUSTOM_EDITION
 #include "halo_map_families.h"
@@ -116,7 +117,8 @@ holds (lua_folder_size) */
 #define LUA_VIRTUAL_PROFILE "C:\\Users\\Player"
 #define LUA_VIRTUAL_APPDATA "C:\\Users\\Player\\AppData\\Roaming"
 /* how long a call into a script may run (lua_script_pcall): its chunk's
-first run, and any other call; checked every so many of its instructions */
+first run, and any other call; checked every so many of its instructions
+(milliseconds of the script's own time: lua_clock) */
 #define LUA_LOAD_TIME_LIMIT 5000u
 #define LUA_CALL_TIME_LIMIT 1000u
 /* ... and all its calls between two ticks (callbacks, frames, timers),
@@ -494,6 +496,26 @@ struct lua_script *lua_script_from_state(
 	return &lua_scripts[0];
 }
 
+/* the clock a script's time is held to, in microseconds (wrapping): the
+game thread's processor time where the system has a fine one, so that a
+script isn't charged for the time the machine gave other programs (a
+loaded machine stopped SPV3's scripts for time they never ran); else the
+wall clock */
+static unsigned int lua_clock(
+	void)
+{
+	static int processor = -1;
+	posix_ulong microseconds;
+
+	if (processor != 0)
+	{
+		processor = posix_thread_processor_microseconds(&microseconds);
+		if (processor)
+			return (unsigned int)microseconds;
+	}
+	return (unsigned int)system_milliseconds() * 1000u;
+}
+
 /* the count hook (every LUA_HOOK_INSTRUCTIONS, and of a stopped script
 every instruction, so that a pcall of its own cannot keep it going): an
 error once the call has run past its time */
@@ -504,7 +526,7 @@ static void lua_time_hook(
 	struct lua_script *script = lua_script_from_state(state);
 
 	(void)debug;
-	if (script->stopped || (script->deadline && (long)(system_milliseconds() - script->deadline) > 0))
+	if (script->stopped || (script->deadline && (int)(lua_clock() - script->deadline) > 0))
 	{
 		if (!script->stopped)
 		{
@@ -526,7 +548,8 @@ int lua_script_pcall(
 	/* (a tick's budget: the calls between two ticks, not a script's first
 	run nor its map's load, which may set up much) */
 	boolean budgeted = script->loaded && !lua_globals.map_loading;
-	unsigned long started = system_milliseconds(), limit = 0;
+	unsigned long now = system_milliseconds();
+	unsigned int started = lua_clock(), limit = 0;
 	boolean by_budget = FALSE;
 	int result;
 
@@ -538,21 +561,21 @@ int lua_script_pcall(
 	}
 	/* (a new tick's worth of time, a new budget, ticks or not: a paused
 	game's frames too; what the last took, for the log when it closes) */
-	if (outermost && budgeted && (unsigned long)(started - script->window_start) >= LUA_TICK_MILLISECONDS)
+	if (outermost && budgeted && (unsigned long)(now - script->window_start) >= LUA_TICK_MILLISECONDS)
 	{
 		if (script->tick_spent > script->tick_peak)
 			script->tick_peak = script->tick_spent;
 		script->time_spent += script->tick_spent;
 		script->ticks++;
 		script->tick_spent = 0;
-		script->window_start = started;
+		script->window_start = now;
 	}
 	if (outermost)
 	{
-		limit = script->loaded ? LUA_CALL_TIME_LIMIT : LUA_LOAD_TIME_LIMIT;
-		if (budgeted && LUA_TICK_TIME_BUDGET - script->tick_spent < limit)
+		limit = (script->loaded ? LUA_CALL_TIME_LIMIT : LUA_LOAD_TIME_LIMIT) * 1000u;
+		if (budgeted && LUA_TICK_TIME_BUDGET * 1000u - script->tick_spent < limit)
 		{
-			limit = script->tick_spent < LUA_TICK_TIME_BUDGET ? LUA_TICK_TIME_BUDGET - script->tick_spent : 0;
+			limit = script->tick_spent < LUA_TICK_TIME_BUDGET * 1000u ? LUA_TICK_TIME_BUDGET * 1000u - script->tick_spent : 0;
 			by_budget = TRUE;
 		}
 		script->deadline = started + limit;
@@ -566,7 +589,7 @@ int lua_script_pcall(
 	{
 		script->deadline = 0;
 		if (budgeted)
-			script->tick_spent += (unsigned long)(system_milliseconds() - started);
+			script->tick_spent += lua_clock() - started;
 	}
 	if (script->stopped && outermost)
 	{
@@ -581,7 +604,7 @@ int lua_script_pcall(
 		else
 		{
 			lua_log_once(key, "%s: ran for more than %u ms at once: stopped, and closed at the next tick",
-				script->name, (unsigned int)limit);
+				script->name, limit / 1000u);
 		}
 		script->loaded = FALSE;
 	}
@@ -1006,7 +1029,9 @@ static unsigned long long lua_folder_size(
 	return total;
 }
 
-boolean lua_data_folder_full(
+/* whether a script's data folder (an Xbox path) holds more than a script
+may write (64 MB): its writes are refused then */
+static boolean lua_data_folder_full(
 	char const *folder)
 {
 	long entries = 0;
@@ -1354,8 +1379,8 @@ static void lua_close_kind(
 			(int)lua_scripts[index].kind == kind)
 		{
 			lua_log("%s: closed (its calls took %u ms over %u ticks' time, at most %u ms in one)", lua_scripts[index].name,
-				(unsigned int)lua_scripts[index].time_spent, (unsigned int)lua_scripts[index].ticks,
-				(unsigned int)lua_scripts[index].tick_peak);
+				(unsigned int)(lua_scripts[index].time_spent / 1000u), (unsigned int)lua_scripts[index].ticks,
+				(unsigned int)(lua_scripts[index].tick_peak / 1000u));
 			lua_script_close(&lua_scripts[index]);
 			continue;
 		}

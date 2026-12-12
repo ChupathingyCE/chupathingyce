@@ -433,3 +433,12 @@ void posix_describe_address(void *address, char *buffer, posix_ulong size)
 	buffer[size - 1] = 0;
 }
 #endif
+
+/* (GetThreadTimes moves only at the scheduler's interval, about 16 ms, too
+coarse to time a 20 ms budget; and QueryThreadCycleTime's cycles aren't
+time: the caller keeps its wall clock) */
+int posix_thread_processor_microseconds(posix_ulong *microseconds)
+{
+	*microseconds = 0;
+	return 0;
+}
