@@ -30,7 +30,10 @@ Games you host play like the Xbox by default: no names over heads, and no watchi
 
 ### If friends can't join your game
 
-Most homes need nothing. If friends still can't get in, forward **UDP 2302** on your router to your computer. Server Setup shows the port your game uses, and whether your router opened it by itself.
+Most homes need nothing. If friends still can't get in, forward a port on your router to your computer. Which one depends on how they join:
+
+- From ONLINE GAMES, an invite or the Delta Guide: **UDP 2302**. Server Setup shows the port your game uses, and whether your router opened it by itself. If it shows another port (2303 when a Halo PC server on the same computer has 2302), forward that one.
+- By DIRECT IP: **TCP and UDP 5150**.
 
 To run a game all day without playing, use the [dedicated server](../../server/README.md).
 

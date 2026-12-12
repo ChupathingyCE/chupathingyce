@@ -10,10 +10,8 @@ row's picture, its words and the profile's name, the line above SAVE
 CHANGES, and B=CANCEL and A=SELECT.
 
 The rows do what their widgets did:
-- CHANGE NAME runs "player profile change name" (the virtual keyboard) and
-  opens Change Name's screen; CHANGE COLOR opens its own. Those are still
-  widgets: SETTINGS waits under them and comes back after
-  (menu_screens_open_widget).
+- CHANGE NAME opens the virtual keyboard on the profile's name and CHANGE
+  COLOR its colors (menu_profile_edit.c); SETTINGS comes back after.
 - CONTROLS SETUP (menu_controls.c), VIDEO, AUDIO and NETWORK SETUP open
   their pages (menu_screens.c), and SETTINGS comes back when they close.
 - ADVANCED SETUP (as "port setup open", only where the menus have it) and
@@ -210,13 +208,16 @@ static void settings_choose(
 	switch (menu_settings.row)
 	{
 	case _row_name:
-		if (!menu_screens_open_widget(NAME_SCREEN) || !ui_widget_port_run_function("player profile change name"))
+		/* (on the overlay: the keyboard, menu_profile_edit.c; else its
+		widgets) */
+		if (!menu_screens_open_in_place_of(NAME_SCREEN) &&
+			(!menu_screens_open_widget(NAME_SCREEN) || !ui_widget_port_run_function("player profile change name")))
+		{
 			ui_play_audio_feedback_sound(SOUND_ERROR);
-		else
-			ui_play_audio_feedback_sound(SOUND_FORWARD);
+		}
 		break;
 	case _row_color:
-		if (!menu_screens_open_widget(COLOR_SCREEN))
+		if (!menu_screens_open_in_place_of(COLOR_SCREEN) && !menu_screens_open_widget(COLOR_SCREEN))
 			ui_play_audio_feedback_sound(SOUND_ERROR);
 		else
 			ui_play_audio_feedback_sound(SOUND_FORWARD);
