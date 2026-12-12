@@ -49,6 +49,8 @@ may do anything a program may:
   - its Lua memory is held to 64 MB;
   - what it prints (console_out, print) has any public IP address taken
     out, in the console and in debug.txt.
+Lua 5.1 and LuaJIT idioms older scripts use are there (bit, math.pow, unpack,
+loadstring, table.getn and the like: lua_compat_shims).
 A map's own script gets Chimera's map sandbox on top: no io, load,
 loadfile, dofile or require. Each script loaded is named in debug.txt, and
 what a script asks for that the game does not do is logged once there,
@@ -1173,6 +1175,64 @@ static void lua_set_field_refused(
 	lua_pop(state, 1);
 }
 
+/* Lua 5.1 / LuaJIT idioms Chimera's scripts use, in Lua (run once as a state opens) */
+static char const lua_compat_shims[] =
+	"local tonumber, type, error, floor, mtype, tointeger, fmod = tonumber, type, error, math.floor, math.type, math.tointeger, math.fmod\n"
+	"local format, sub, upper, rep = string.format, string.sub, string.upper, string.rep\n"
+	"local M = 0xFFFFFFFF\n"
+	"local function int(x)\n"
+	"  local n = tonumber(x)\n"
+	"  if n == nil then error(\"bad argument #1 (number expected, got \" .. type(x) .. \")\", 3) end\n"
+	"  if mtype(n) == \"float\" then\n"
+	"    if n ~= n or n == math.huge or n == -math.huge then return 0 end\n"
+	"    n = floor(n + 0.5)\n"
+	"    n = tointeger(fmod(n, 4294967296.0)) or 0\n"
+	"  end\n"
+	"  return n & M\n"
+	"end\n"
+	"local function signed(u) if u >= 0x80000000 then return u - 0x100000000 end return u end\n"
+	"local bit = {}\n"
+	"function bit.tobit(x) return signed(int(x)) end\n"
+	"function bit.bnot(x) return signed(~int(x) & M) end\n"
+	"function bit.band(x, ...) local r = int(x) for i = 1, select(\"#\", ...) do r = r & int((select(i, ...))) end return signed(r) end\n"
+	"function bit.bor(x, ...) local r = int(x) for i = 1, select(\"#\", ...) do r = r | int((select(i, ...))) end return signed(r) end\n"
+	"function bit.bxor(x, ...) local r = int(x) for i = 1, select(\"#\", ...) do r = r ~ int((select(i, ...))) end return signed(r) end\n"
+	"function bit.lshift(x, n) return signed((int(x) << (int(n) & 31)) & M) end\n"
+	"function bit.rshift(x, n) return signed(int(x) >> (int(n) & 31)) end\n"
+	"function bit.arshift(x, n) return signed(signed(int(x)) // (1 << (int(n) & 31)) & M) end\n"
+	"function bit.rol(x, n) local u, k = int(x), int(n) & 31 return signed(((u << k) | (u >> (32 - k))) & M) end\n"
+	"function bit.ror(x, n) local u, k = int(x), int(n) & 31 return signed(((u >> k) | (u << (32 - k))) & M) end\n"
+	"function bit.bswap(x) local u = int(x) return signed(((u & 0xFF) << 24) | ((u & 0xFF00) << 8) | ((u >> 8) & 0xFF00) | (u >> 24)) end\n"
+	"function bit.tohex(x, n)\n"
+	"  n = n == nil and 8 or signed(int(n))\n"
+	"  local text = format(\"%08x\", int(x))\n"
+	"  if n < 0 then n = -n text = upper(text) end\n"
+	"  if n > 8 then n = 8 end\n"
+	"  return sub(text, 9 - n)\n"
+	"end\n"
+	"_G.bit = bit\n"
+	"unpack = unpack or table.unpack\n"
+	"math.pow = math.pow or function(x, y) return x ^ y end\n"
+	"math.mod = math.mod or math.fmod\n"
+	"math.log10 = math.log10 or function(x) return math.log(x, 10) end\n"
+	"math.ldexp = math.ldexp or function(m, e) return m * 2.0 ^ e end\n"
+	"math.atan2 = math.atan2 or function(y, x) return math.atan(y, x) end\n"
+	"math.cosh = math.cosh or function(x) return (math.exp(x) + math.exp(-x)) / 2 end\n"
+	"math.sinh = math.sinh or function(x) return (math.exp(x) - math.exp(-x)) / 2 end\n"
+	"math.tanh = math.tanh or function(x) local a, b = math.exp(x), math.exp(-x) return (a - b) / (a + b) end\n"
+	"math.frexp = math.frexp or function(x)\n"
+	"  if x == 0 or x ~= x or x == math.huge or x == -math.huge then return x, 0 end\n"
+	"  local e = floor(math.log(math.abs(x), 2)) + 1\n"
+	"  local m = x / 2.0 ^ e\n"
+	"  if math.abs(m) >= 1 then m = m / 2 e = e + 1 elseif math.abs(m) < 0.5 then m = m * 2 e = e - 1 end\n"
+	"  return m, e\n"
+	"end\n"
+	"string.gfind = string.gfind or string.gmatch\n"
+	"table.getn = table.getn or function(t) return #t end\n"
+	"table.maxn = table.maxn or function(t) local n = 0 for k in pairs(t) do if type(k) == \"number\" and k > n then n = k end end return n end\n"
+	"table.foreach = table.foreach or function(t, f) for k, v in pairs(t) do local r = f(k, v) if r ~= nil then return r end end end\n"
+	"table.foreachi = table.foreachi or function(t, f) for i = 1, #t do local r = f(i, t[i]) if r ~= nil then return r end end end\n";
+
 /* the libraries, as the header says */
 static void lua_open_sandboxed(
 	lua_State *state,
@@ -1218,6 +1278,12 @@ static void lua_open_sandboxed(
 	lua_getglobal(state, "load");
 	lua_pushcclosure(state, lua_text_load, 1);
 	lua_setglobal(state, "load");
+	/* (Lua 5.1's loadstring, the same text-only load; a map's own script
+	has neither) */
+	lua_getglobal(state, "load");
+	lua_setglobal(state, "loadstring");
+	if (luaL_dostring(state, lua_compat_shims) != LUA_OK)
+		lua_pop(state, 1);
 
 	/* package: the modules folder's searcher after the preloaded */
 	lua_getglobal(state, LUA_LOADLIBNAME);
