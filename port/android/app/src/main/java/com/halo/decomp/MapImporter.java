@@ -24,18 +24,19 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Imports Halo PC maps the player picks with the system's file picker (no
- * storage permission): .map files, or .zip archives of them. On recent
- * Android versions file managers cannot open the app's folder, so this is
- * how maps get in without a computer.
+ * Imports maps the player picks with the system's file picker (no storage
+ * permission): .map files, or .zip archives of them. On recent Android
+ * versions file managers cannot open the app's folder, so this is how maps
+ * get in without a computer.
  *
  * Each map goes in its family's folder in assets_halo (map_families.c,
  * game_assets.h), by its header: a Custom Edition map (cache version 609) in
  * assets_halo/ce; a Halo PC 1.0 map (version 7) in assets_halo/md if it is
  * named as HaloMD's are (<name>_<number>.map), else in assets_halo/pc. Custom
  * Edition's resource maps (bitmaps.map, sounds.map, loc.map) go in
- * assets_halo/ce. Xbox maps (version 5)
- * are left out: they come from the disc image. A map replaces a file of the
+ * assets_halo/ce. An Xbox map (version 5) goes in assets_halo/maps, as the
+ * disc image's do (LauncherActivity: a maps folder copied from a console or
+ * a computer, picked as files or as a .zip). A map replaces a file of the
  * same name in its folder; it is written under another name first and
  * renamed once whole, so the game never reads a half-copied map.
  */
@@ -218,6 +219,8 @@ final class MapImporter {
             return "assets_halo/ce";
         if (version == HALO_PC_VERSION)
             return lower.matches(".*_[0-9]+\\.map") ? "assets_halo/md" : "assets_halo/pc";
+        if (version == XBOX_VERSION)
+            return "assets_halo/maps";
         return null;
     }
 
@@ -227,10 +230,7 @@ final class MapImporter {
         int headerSize = readFully(input, header);
         String folder = folderFor(name, header, headerSize);
         if (folder == null) {
-            boolean xbox = headerSize >= 8 && littleEndian(header, 0) == CACHE_SIGNATURE
-                && littleEndian(header, 4) == XBOX_VERSION;
-            report.skipped.add(from + name + (xbox ? ": an Xbox map (those come from the disc image)"
-                : ": not a Halo PC map"));
+            report.skipped.add(from + name + ": not a Halo map");
             return;
         }
 

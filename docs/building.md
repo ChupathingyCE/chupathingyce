@@ -105,8 +105,10 @@ adds the console's targets to the desktop ones.
 
 `port` is a `ConsolePort` (`tools/console_build.py`): `port.game` and
 `port.root` are the game's and the port's folders as `build.ninja` names
-them, and it lists the game's sources, defines and include folders
-(`port/linux/port.json`) under the game's folder. `sln` holds
+them, and it lists the game's sources (the module manifest,
+`tools/modules.txt`: `port.manifest()` finds any of the game's units by
+set, tag or name, wherever it is; [modules.md](modules.md)), defines and
+include folders (`port/linux/port.json`) under the game's folder. `sln` holds
 `configure.py`'s settings: `sln.build_dir`, `sln.port_release`, the console
 options below, and every option by name in `sln.args`. While
 `configure.py` runs, `build.py` can import the game's build modules

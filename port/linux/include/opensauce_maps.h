@@ -110,11 +110,6 @@ struct opensauce_maps_session
 	short host_map;
 };
 
-/* whether a session is an online one: a game hosted for the internet
-(Online Games, online co-op, a dedicated server), or one joined from the
-internet. Offline play and system link are not */
-boolean opensauce_maps_session_is_online(struct opensauce_maps_session const *session);
-
 /* whether a Custom Edition map whose OpenSauce header asks for flags may
 load in a session (opensauce_maps_online_rule): anywhere offline and over
 system link; online, a multiplayer map alone, in a game played only between
