@@ -96,6 +96,13 @@ A map's own script gets a tighter sandbox, Chimera's map sandbox and more:
   skipped and logged.
 - It can't write the tag data's header.
 
+## Server scripts
+
+A dedicated server doesn't run Chimera scripts: those are for players'
+games. It runs scripts written for SAPP, Halo PC's server mod, instead
+([server/docs/lua.md](../server/docs/lua.md)), on the same Lua and the same
+sandbox.
+
 ## The log
 
 Each script that loads is named in `logs/debug.txt`, in lines that start
