@@ -405,7 +405,7 @@ LEGACY from a host of major 2, and a BYE (header only):
 ```
 
 A dedicated server's advertisement reserved bytes, announcing 44 with the
-Delta tag of wire `chupa-44b` ([The advertisement](#the-advertisement)):
+Delta tag of wire `chupa-45a` ([The advertisement](#the-advertisement)):
 
 ```hex golden_advert_tag
 2c 00                                 network version 44
@@ -415,9 +415,9 @@ Delta tag of wire `chupa-44b` ([The advertisement](#the-advertisement)):
 44 4c                                 the tag: 'D' 'L'
 01                                    Delta major 1
 01                                    the tag's layout version
-2c 62                                 the host's wire: chupa-44b
+2d 61                                 the host's wire: chupa-45a
 1c 61                                 its oldest compatible wire: chupa-28a
-9e                                    check: 0xa5 xor the eight bytes before
+9c                                    check: 0xa5 xor the eight bytes before
 ```
 
 A port host's reserved bytes, announcing 44 with a tag of layout 2: project
