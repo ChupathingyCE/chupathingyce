@@ -2626,6 +2626,21 @@ void network_test_update(
 			if (network_test.joined_seconds >= 3.0f && global_network_game_client_get())
 			{
 				network_test.player_added = TRUE;
+				/* (a map pack's own menus, SPV3's, have no pregame screen to
+				ask for the players: they are added as it adds them) */
+				if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) == NONE)
+				{
+					short controller;
+
+					for (controller = 0; controller < network_test.local_players; controller++)
+					{
+						if (network_game_client_add_player(global_network_game_client_get(), controller))
+							network_test.local_players_added++;
+					}
+					platform_log("network test: these menus have no lobby screen; %d player(s) added without one",
+						network_test.local_players_added);
+				}
 				/* (the probe: as OpenCE's client asks for a package it lacks,
 				in the lobby; the host's answer is in its log and ours) */
 				if (network_test.mcc_request && !network_test.mcc_requested)
