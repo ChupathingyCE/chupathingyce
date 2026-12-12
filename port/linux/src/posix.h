@@ -63,6 +63,11 @@ int posix_seek(int descriptor, posix_long offset_low, posix_long offset_high, in
 	posix_ulong *position_low, posix_ulong *position_high);
 int posix_truncate(int descriptor, posix_ulong size_low, posix_ulong size_high);
 
+/* the calling thread's processor time in microseconds (wrapping), apart
+from the time the machine gave anything else: 1, or 0 where the system has
+no clock for it fine enough to time a few milliseconds */
+int posix_thread_processor_microseconds(posix_ulong *microseconds);
+
 /* free and total bytes on the file system holding path */
 int posix_disk_space(const char *path,
 	posix_ulong *free_low, posix_ulong *free_high,
