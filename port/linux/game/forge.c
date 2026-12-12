@@ -1118,7 +1118,6 @@ static void forge_ai_move_from_record(struct forge_placed *placed, struct forge_
 static void forge_ai_move_properties_get(struct forge_placed const *placed, struct forge_properties *properties);
 static boolean forge_ai_move_property_apply(struct forge_placed *placed, short property, short step);
 static void forge_ai_move_log(void);
-static boolean forge_campaign_map_loaded(void);
 static short forge_campaign_spawn_location(long player_index, struct player_starting_location *location);
 static void forge_category_choose(short category, short item_index);
 static short forge_map_of_level(char const *level_name);
