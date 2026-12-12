@@ -96,6 +96,34 @@ A map's own script gets a tighter sandbox, Chimera's map sandbox and more:
   skipped and logged.
 - It can't write the tag data's header.
 
+## Where it differs from Chimera
+
+- Lua here is 5.4, Chimera's 5.5. Older scripts' Lua 5.1 and LuaJIT habits
+  work: `bit` (LuaJIT's, 32-bit signed), `bit32` (5.2's, unsigned),
+  `unpack`, `loadstring`, `getfenv`, `setfenv`, `math.pow` and the other
+  functions 5.1 had, `table.getn` and the like. A map's own script has no
+  `loadstring`, `getfenv` or `setfenv`, as it has no `load`.
+- `get_tag` and `spawn_object` take a tag group by its name (`weapon`,
+  `scenario_structure_bsp`) or its four characters. On an Xbox map they find
+  the tag by group and path as on a Custom Edition map, but the tag's data is
+  laid out as the Xbox has it, not Halo PC, so reading it gives 0 (logged).
+- `execute_chimera_command` does `chimera_fov`, `chimera_af`,
+  `chimera_mouse_sensitivity` and `chimera_show_fps` for the run only (a map's
+  own script's change ends with its map), accepts `chimera_budget`,
+  `chimera_block_zoom_blur` and `chimera_block_hold_f1` (the game has nothing
+  to change) and refuses `chimera_devmode` and anything else, logged.
+- `tick_rate(rate)` sets the game's speed (rate / 30), as the console's
+  `game_speed` does. It is refused for a map's own script, and in another's
+  game or a public game you host, where the host's rules put the speed back.
+- The `map preload`, `spawn` and `prespawn` callbacks are accepted and logged
+  once, and never called: Chimera registers them and never calls them either.
+- `load_ui_widget` opens the stock widget a path names, for a global script.
+  A map's own script can't open anything under `ui\shell\`: those are the
+  game's own menus (quit, profiles), and a downloaded map has no business
+  there. The Chupathingy menus' overlay pages are tags of their own
+  (`pc\chupathingy\...`) that the menus open from their own buttons; a
+  script's `ui\shell\` path doesn't name them.
+
 ## The log
 
 Each script that loads is named in `logs/debug.txt`, in lines that start
