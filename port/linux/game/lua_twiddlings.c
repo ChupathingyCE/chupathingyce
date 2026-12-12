@@ -17,6 +17,10 @@ used as it is. Each is resolved by the twiddlings table to one of:
     things are not as Halo PC had them: gbxmodels made Xbox models
     (ce_models.c), the HUD's high-resolution scale flags (ce_hud.c) and the
     BSPs' vertices (ce_bsp.c);
+  - an Xbox map's tag index alone (while a game runs): its instances (a
+    tag's group, id and path), so get_tag and spawn_object work as on a
+    Custom Edition map, at the Xbox's addresses. Its tag data is laid out as
+    the Xbox has it, not as Halo PC, so it reads 0 and is refused to write;
   - a named Halo PC global the game has as a variable of its own (the
     difficulty, the players' look rates, the first-person camera, the
     checkpoint count, the players' digital forward throttle, which
@@ -46,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/cache_files.h"
 #include "camera/director.h"
 #include "game/game.h"
+#include "map_kind.h"
 #include "game/game_engine.h"
 #include "game/game_engine_race.h"
 #include "game/players.h"
@@ -271,6 +276,30 @@ static boolean twiddlings_tag_cache(
 #endif
 }
 
+/* the tag cache a script may look the tag INDEX up in: a Custom Edition
+map's (all of it, twiddlings_tag_cache) or an Xbox map's, while a game is
+running. An Xbox map's tags are laid out as the Xbox has them, not Halo PC,
+so its tag data is not a script's to read or write: the index's instances (a
+tag's group, id and path: get_tag, spawn_object) and its paths alone */
+static boolean twiddlings_tag_index_cache(
+	unsigned int *base,
+	unsigned int *end)
+{
+	unsigned long size = 0;
+	void *cache;
+
+	if (twiddlings_tag_cache(base, end))
+		return TRUE;
+	if (!map_kind_is(MAP_KIND_XBOX) || map_kind_is(MAP_KIND_HALO_PC | MAP_KIND_MCC) || !game_time_initialized())
+		return FALSE;
+	cache = cache_files_tag_cache(&size);
+	if (!cache || !size)
+		return FALSE;
+	*base = twiddlings_address_of(cache);
+	*end = *base + (unsigned int)size;
+	return TRUE;
+}
+
 /* the tag index's instances, as this game has them, and their count */
 static boolean twiddlings_tag_index(
 	unsigned int *instances,
@@ -278,7 +307,7 @@ static boolean twiddlings_tag_index(
 {
 	unsigned int base, end;
 
-	if (!twiddlings_tag_cache(&base, &end))
+	if (!twiddlings_tag_index_cache(&base, &end))
 		return FALSE;
 	*instances = *(unsigned int const *)twiddlings_pointer(base + TAG_HEADER_INSTANCES_OFFSET);
 	*count = *(unsigned int const *)twiddlings_pointer(base + TAG_HEADER_COUNT_OFFSET);
@@ -294,7 +323,7 @@ static boolean twiddlings_tag_index_read(
 {
 	unsigned int base, end, instances, count, first;
 
-	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
+	if (!twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
 		return FALSE;
 	/* the header's instances pointer: Halo PC's */
 	if (address == base + TAG_HEADER_INSTANCES_OFFSET && size == sizeof(unsigned int))
@@ -816,7 +845,7 @@ boolean twiddlings_read_string(
 			return TRUE;
 		}
 	}
-	if (!twiddlings_enabled() || !twiddlings_tag_cache(&base, &end) || address < base || address >= end)
+	if (!twiddlings_enabled() || !twiddlings_tag_index_cache(&base, &end) || address < base || address >= end)
 	{
 		twiddlings_refused(_twiddlings_read, address);
 		return FALSE;
@@ -849,7 +878,7 @@ unsigned int twiddlings_tag_instance_address(
 {
 	unsigned int base, end, instances, count, absolute_index, instance;
 
-	if (tag_index == NONE || !twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
+	if (tag_index == NONE || !twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
 		return 0;
 	absolute_index = (unsigned int)tag_index & 0xFFFF;
 	if (absolute_index >= count)
@@ -871,11 +900,11 @@ boolean twiddlings_tag_index_count(
 {
 	unsigned int base, end, instances;
 
-	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, count))
+	if (!twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, count))
 		return FALSE;
 #ifdef HALO_CUSTOM_EDITION
 	/* (the map's own, not the menus' the game added: cache_files.h) */
-	if (*count > (unsigned int)cache_file_ce_own_tag_count())
+	if (cache_file_tags_are_ce() && *count > (unsigned int)cache_file_ce_own_tag_count())
 		*count = (unsigned int)cache_file_ce_own_tag_count();
 #endif
 	*scenario_tag_index = (long)*(int const *)twiddlings_pointer(base + 0x4);
@@ -906,7 +935,7 @@ boolean twiddlings_tag_entry(
 {
 	unsigned int base, end, instances, count, instance, name, at, last;
 
-	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count) || index >= count)
+	if (!twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, &count) || index >= count)
 		return FALSE;
 	instance = instances + index * TAG_INSTANCE_SIZE;
 	*group = *(unsigned int const *)twiddlings_pointer(instance + TAG_INSTANCE_GROUP_OFFSET);
@@ -940,7 +969,7 @@ unsigned int twiddlings_tag_instance_address_by_name(
 {
 	unsigned int base, end, instances, count, index;
 
-	if (!twiddlings_tag_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
+	if (!twiddlings_tag_index_cache(&base, &end) || !twiddlings_tag_index(&instances, &count))
 		return 0;
 	for (index = 0; index < count; index++)
 	{

@@ -667,6 +667,7 @@ symbols in this file:
 #include "effects/material_effect_definitions.h"
 #include "game/cheats.h"
 #include "mcc_script_effects.h" /* port: MCC host-approved jetpack prediction */
+#include "map_kind.h" /* port: unit_align_facing's, outside Xbox content */
 #include "game/game_allegiance.h"
 #include "game/game_globals.h"
 #include "game/game_engine.h"
@@ -9639,6 +9640,21 @@ static void unit_align_facing(
 	real_vector2d const *alignment_vector)
 {
 	struct unit_datum *unit = unit_get(unit_index);
+	real_vector2d normal_alignment;
+
+	/* port: outside Xbox content, a facing that isn't one unit long made one.
+	Some of the game's alignments are the flat part of a facing that looks
+	up or down (a berserk actor's with no target, actor_moving.c), shorter
+	than one: the unit's forward was set to it, and every update after
+	asserted in unit_verify_vectors (an ODST marine in an MCC Workshop
+	campaign, #2617). Xbox content keeps the game's own (keep it Halo) */
+	if (!map_kind_is(MAP_KIND_XBOX) && !valid_real_normal2d(alignment_vector))
+	{
+		normal_alignment = *alignment_vector;
+		if (normalize2d(&normal_alignment) == 0.f)
+			return;
+		alignment_vector = &normal_alignment;
+	}
 
 	if (unit->object.parent_object_index==NONE)
 	{
