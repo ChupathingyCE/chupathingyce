@@ -10,6 +10,9 @@ network, its own save root and home):
   sandbox: package, io, require and load are not there, and
   execute_script("crash") and core_save are refused and logged, the game
   playing on;
+- execute_chimera_command does the commands the game has (fov, af, mouse
+  sensitivity, show_fps), accepts the ones it has nothing for and refuses
+  and logs the rest;
 - what a script prints has every address but loopback written as a tag.
 
 Usage: python3 tools/test_lua_sandbox.py --binary <game> --maps <Xbox maps>
@@ -120,6 +123,30 @@ SANDBOX = {
     ),
 }
 
+# (the Chimera commands a script runs)
+COMMANDS = {
+    "commands.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 3 then return end\n"
+        "  execute_chimera_command('chimera_fov 200', false)\n"
+        "  execute_chimera_command('chimera_fov abc', false)\n"
+        "  execute_chimera_command('chimera_af true', false)\n"
+        "  execute_chimera_command('chimera_mouse_sensitivity 2', true)\n"
+        "  execute_chimera_command('chimera_show_fps true', false)\n"
+        "  execute_chimera_command('chimera_budget 1', false)\n"
+        "  execute_chimera_command('chimera_block_zoom_blur true', false)\n"
+        "  execute_chimera_command('chimera_devmode true', false)\n"
+        "  execute_chimera_command('chimera_fov_extra 90', false)\n"
+        "  console_out('commands: unknown ' .. tostring(pcall(execute_chimera_command, 'chimera_nonsense 1', false)))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
 
 def play(binary, maps, work, name, scripts, extra):
     folder = os.path.join(work, name)
@@ -206,6 +233,18 @@ def main():
     check("quota: deep nil" in log and "quota: shallow true" in log, "quota: a path too deep is refused")
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
+
+    log, ticks = play(arguments.binary, arguments.maps, work, "commands", COMMANDS, {})
+    check(ticks == TICKS, f"commands: the game played all {TICKS} ticks ({ticks})")
+    check("chimera_fov 120.000 (display.field_of_view, for this run)" in log, "commands: chimera_fov sets the field of view, kept to 50-120")
+    check("chimera_fov refused: it takes a number" in log, "commands: a number that is none is refused and logged")
+    check("chimera_af on (display.anisotropic_filtering, for this run)" in log, "commands: chimera_af sets anisotropic filtering")
+    check("chimera_mouse_sensitivity 2.000 (input.mouse_sensitivity, for this run)" in log, "commands: chimera_mouse_sensitivity")
+    check("chimera_show_fps on" in log, "commands: chimera_show_fps")
+    check("chimera_budget accepted" in log and "chimera_block_zoom_blur accepted" in log, "commands: the ones the game has nothing for are accepted and logged")
+    check("chimera_devmode refused: developer mode is not for a script" in log, "commands: chimera_devmode is refused and logged")
+    check("chimera_fov refused: not a command the game takes" in log, "commands: a longer name than a command's is refused")
+    check("not a command the game takes" in log and "commands: unknown false" in log, "commands: an unknown command is an error and is logged")
 
     log, ticks = play(arguments.binary, arguments.maps, work, "sandbox", SANDBOX, {"HALO_LUA_SANDBOX_ALL": "1"})
     check(ticks == TICKS, f"sandbox: the game played all {TICKS} ticks ({ticks})")

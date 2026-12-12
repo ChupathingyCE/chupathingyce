@@ -47,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "main/main.h"
 #include "memory/data.h"
 #include "objects/objects.h"
+#include "../src/port_config.h"
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
@@ -480,52 +481,134 @@ changed it, put back when the map ends */
 static boolean lua_framerate_changed_by_sandbox;
 static boolean lua_framerate_before_sandbox;
 
-/* the commands execute_chimera_command takes, as Chimera's list has them
-(lua_game.cpp): a command starts with one of these */
-static char const *const lua_chimera_commands[] =
+/* a setting a sandboxed script (a map's own) changed, as it was: put back
+when the map ends */
+#define LUA_MAXIMUM_CHANGED_SETTINGS 4
+static struct
 {
-	"chimera_show_fps",
-	"chimera_block_zoom_blur",
-	"chimera_devmode",
-	"chimera_budget",
-	"chimera_af",
-	"chimera_block_hold_f1",
-	"chimera_fov",
-	"chimera_mouse_sensitivity",
+	char const *name;
+	char text[32];
+} lua_settings_changed_by_sandbox[LUA_MAXIMUM_CHANGED_SETTINGS];
+
+/* what the game does with each command execute_chimera_command takes, as
+Chimera's list has them (lua_game.cpp): a command starts with one of these */
+enum lua_chimera_command_action
+{
+	_lua_chimera_command_show_fps,   /* the frame rate counter */
+	_lua_chimera_command_setting_real, /* a setting of the game's, a number, for this run */
+	_lua_chimera_command_setting_boolean, /* a setting that is one value on, another off */
+	_lua_chimera_command_nothing,    /* the game has nothing to block or raise */
+	_lua_chimera_command_refused     /* not for a script */
 };
+
+static struct lua_chimera_command
+{
+	char const *name;
+	enum lua_chimera_command_action action;
+	char const *setting;
+	double minimum, maximum;
+	char const *on, *off;
+	char const *reason;
+} const lua_chimera_commands[] =
+{
+	{ "chimera_show_fps", _lua_chimera_command_show_fps },
+	/* (chimera_fov: degrees, as the setting takes them) */
+	{ "chimera_fov", _lua_chimera_command_setting_real, "display.field_of_view", 50.0, 120.0 },
+	/* (chimera_af: Chimera's is on or off: 16x or none) */
+	{ "chimera_af", _lua_chimera_command_setting_boolean, "display.anisotropic_filtering", 0, 0, "16", "0" },
+	{ "chimera_mouse_sensitivity", _lua_chimera_command_setting_real, "input.mouse_sensitivity", 0.05, 20.0 },
+	{ "chimera_block_zoom_blur", _lua_chimera_command_nothing, NULL, 0, 0, NULL, NULL,
+		"the game has no zoom blur to block" },
+	{ "chimera_block_hold_f1", _lua_chimera_command_nothing, NULL, 0, 0, NULL, NULL,
+		"the game has no hold of F1 to block" },
+	{ "chimera_budget", _lua_chimera_command_nothing, NULL, 0, 0, NULL, NULL,
+		"the game's limits are raised already" },
+	{ "chimera_devmode", _lua_chimera_command_refused, NULL, 0, 0, NULL, NULL,
+		"developer mode is not for a script" },
+};
+
+/* a setting set for this run (the player's config.toml is not changed); a
+map's own script's change is put back when its map ends */
+static boolean lua_chimera_set_setting(
+	lua_State *state,
+	char const *name,
+	char const *text)
+{
+	if (lua_script_from_state(state)->sandbox)
+	{
+		short index;
+
+		for (index = 0; index < LUA_MAXIMUM_CHANGED_SETTINGS && lua_settings_changed_by_sandbox[index].name; index++)
+		{
+			if (!strcmp(lua_settings_changed_by_sandbox[index].name, name))
+				break;
+		}
+		if (index == LUA_MAXIMUM_CHANGED_SETTINGS)
+			return FALSE;
+		if (!lua_settings_changed_by_sandbox[index].name)
+		{
+			if (!config_text(name, lua_settings_changed_by_sandbox[index].text,
+				sizeof(lua_settings_changed_by_sandbox[index].text)))
+			{
+				return FALSE;
+			}
+			lua_settings_changed_by_sandbox[index].name = name;
+		}
+	}
+	return config_set(name, text);
+}
 
 /* execute_chimera_command(command, save) (lua_game.cpp, by Sledmine): one
 of Chimera's commands. The game does the ones it has itself, for this run
-only (save is not kept: the player's settings are theirs); the others are
-refused, said once */
+only (save is not kept: the player's settings are theirs); the ones it has
+nothing for are accepted and said once; the others are refused and logged
+(the command's text is not: a script's text is never logged as it is) */
 static int lua_execute_chimera_command(
 	lua_State *state)
 {
 	char const *command;
 	char const *argument;
+	struct lua_chimera_command const *entry = NULL;
 	boolean whole_name;
 	short index;
 	char key[96];
+	char const *script_name;
 
 	if (lua_gettop(state) != 2)
 		return lua_wrong_arguments(state, "execute_chimera_command");
 	command = luaL_checkstring(state, 1);
+	script_name = lua_script_from_state(state)->name;
 	for (index = 0; index < (short)NUMBEROF(lua_chimera_commands); index++)
 	{
-		if (!strncmp(command, lua_chimera_commands[index], strlen(lua_chimera_commands[index])))
+		if (!strncmp(command, lua_chimera_commands[index].name, strlen(lua_chimera_commands[index].name)))
+		{
+			entry = &lua_chimera_commands[index];
 			break;
+		}
 	}
-	/* (the command is not repeated: a script's text is never logged as it
-	is) */
-	if (index == (short)NUMBEROF(lua_chimera_commands))
+	if (!entry)
+	{
+		lua_log_once("execute_chimera_command unknown", "%s: execute_chimera_command: refused: not a command the game takes",
+			script_name);
 		return luaL_error(state, "execute_chimera_command: that command cannot be executed from a script");
-	argument = command + strlen(lua_chimera_commands[index]);
+	}
+	argument = command + strlen(entry->name);
 	whole_name = !*argument || *argument == ' ';
 	while (*argument == ' ')
 		argument++;
-	/* chimera_show_fps [true|false]: the game's own frame rate counter */
-	if (whole_name && !strcmp(lua_chimera_commands[index], "chimera_show_fps"))
+	snprintf(key, sizeof(key), "execute_chimera_command %s", entry->name);
+	if (!whole_name)
 	{
+		strncat(key, " (longer)", sizeof(key) - strlen(key) - 1);
+		lua_log_once(key, "%s: execute_chimera_command: %s refused: not a command the game takes", script_name,
+			entry->name);
+		return 0;
+	}
+	switch (entry->action)
+	{
+	case _lua_chimera_command_show_fps:
+	{
+		/* chimera_show_fps [true|false]: the game's own frame rate counter */
 		boolean shown = display_framerate;
 
 		if (!strcmp(argument, "true") || !strcmp(argument, "1") || !strcmp(argument, "on"))
@@ -542,13 +625,55 @@ static int lua_execute_chimera_command(
 			}
 			display_framerate = shown;
 			lua_log("%s: execute_chimera_command: chimera_show_fps %s (the frame rate counter, for this run)",
-				lua_script_from_state(state)->name, shown ? "on" : "off");
+				script_name, shown ? "on" : "off");
 		}
 		return 0;
 	}
-	snprintf(key, sizeof(key), "execute_chimera_command %s", lua_chimera_commands[index]);
-	lua_log_once(key, "%s: execute_chimera_command: %s refused: the game has no such setting for scripts",
-		lua_script_from_state(state)->name, lua_chimera_commands[index]);
+	case _lua_chimera_command_setting_real:
+	{
+		char *end = NULL;
+		double value = strtod(argument, &end);
+		char text[32];
+
+		if (!*argument || end == argument || *end || value != value)
+		{
+			lua_log_once(key, "%s: execute_chimera_command: %s refused: it takes a number", script_name,
+				entry->name);
+			return 0;
+		}
+		if (value < entry->minimum)
+			value = entry->minimum;
+		if (value > entry->maximum)
+			value = entry->maximum;
+		snprintf(text, sizeof(text), "%.3f", value);
+		if (lua_chimera_set_setting(state, entry->setting, text))
+			lua_log("%s: execute_chimera_command: %s %s (%s, for this run)", script_name, entry->name, text,
+				entry->setting);
+		return 0;
+	}
+	case _lua_chimera_command_setting_boolean:
+	{
+		boolean on = !*argument || !strcmp(argument, "true") || !strcmp(argument, "1") || !strcmp(argument, "on");
+
+		if (*argument && !on && strcmp(argument, "false") && strcmp(argument, "0") && strcmp(argument, "off"))
+		{
+			lua_log_once(key, "%s: execute_chimera_command: %s refused: it takes true or false", script_name,
+				entry->name);
+			return 0;
+		}
+		if (lua_chimera_set_setting(state, entry->setting, on ? entry->on : entry->off))
+			lua_log("%s: execute_chimera_command: %s %s (%s, for this run)", script_name, entry->name,
+				on ? "on" : "off", entry->setting);
+		return 0;
+	}
+	case _lua_chimera_command_nothing:
+		lua_log_once(key, "%s: execute_chimera_command: %s accepted: %s", script_name, entry->name, entry->reason);
+		return 0;
+	default:
+		break;
+	}
+	lua_log_once(key, "%s: execute_chimera_command: %s refused: %s", script_name, entry->name,
+		entry->reason ? entry->reason : "the game has no such setting for scripts");
 	return 0;
 }
 
@@ -1765,10 +1890,17 @@ static int lua_file_exists(
 void lua_chimera_api_map_unload(
 	void)
 {
+	short index;
+
 	if (lua_framerate_changed_by_sandbox)
 	{
 		display_framerate = lua_framerate_before_sandbox;
 		lua_framerate_changed_by_sandbox = FALSE;
+	}
+	for (index = 0; index < LUA_MAXIMUM_CHANGED_SETTINGS && lua_settings_changed_by_sandbox[index].name; index++)
+	{
+		config_set(lua_settings_changed_by_sandbox[index].name, lua_settings_changed_by_sandbox[index].text);
+		memset(&lua_settings_changed_by_sandbox[index], 0, sizeof(lua_settings_changed_by_sandbox[index]));
 	}
 }
 
