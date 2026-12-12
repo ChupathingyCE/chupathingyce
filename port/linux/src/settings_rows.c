@@ -1812,6 +1812,7 @@ static const struct
 	{ "mpbots.teams", "BOT TEAMS", "Even spreads them, Against puts them on the other team.", NULL, NULL, NULL },
 	{ "mpbots.skill", "BOT SKILL", "How well the bots play.", NULL, NULL, NULL },
 	{ "mpbots.vehicles", "BOT VEHICLES", "Bots drive and ride vehicles and man turrets.", NULL, NULL, NULL },
+	{ "mpbots.routes", "BOT ROUTES", "Direct, Lanes (flanking) or Mixed.", NULL, NULL, NULL },
 
 	/* ---- lua */
 	{ "lua.twiddlings", "SCRIPT MEMORY", "Let Chimera scripts read and change the game's memory.", NULL, NULL, NULL },
