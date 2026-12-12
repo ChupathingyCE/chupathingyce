@@ -398,6 +398,12 @@ boolean players_coop_bring_to_host(
 A player left there switches the level on the next tick. */
 boolean player_position_switches_bsp(
 	real_point3d const *position);
+/* the network co-op host's checkpoint test: one living player safe is enough
+(players.c) */
+boolean players_coop_checkpoint_rule(
+	void);
+boolean players_coop_safe_to_save(
+	void);
 void players_note_checkpoint(
 	void);
 void players_respawn_at_checkpoint(

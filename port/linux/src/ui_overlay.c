@@ -181,6 +181,10 @@ static struct
 	/* (the atlas's skyline: how far down each ART_COLUMN columns are filled) */
 	unsigned short art_skyline[ART_SIZE / ART_COLUMN];
 	int art_serial, art_drawn, art_picture_serial, art_picture_width, art_picture_height;
+	/* (a piece that did not fit: the atlas made again at the next frame's
+	start, art_place; and whether it was empty at this frame's start, or
+	made again before any of it was drawn) */
+	int art_forget_next, art_fresh;
 	/* the plasma's noise map (ui_overlay_plasma_source, else the overlay's
 	own noise: serial -1), the serial in its texture, and the second map's
 	place from the first's this frame (x, y, then its scale), and whether a
@@ -1057,6 +1061,83 @@ static int art_add(int key, const unsigned char *pixels, int width, int height)
 	return index;
 }
 
+/* a picture made half as wide and high, in place (each texel the average
+of the four it takes the place of) */
+static void art_halve(unsigned char *pixels, unsigned long *width, unsigned long *height)
+{
+	unsigned long half_width = (*width + 1) / 2, half_height = (*height + 1) / 2, row, column;
+
+	for (row = 0; row < half_height; row++)
+	for (column = 0; column < half_width; column++)
+	{
+		unsigned long sum[4] = { 0, 0, 0, 0 }, count = 0, dy, dx, channel;
+
+		for (dy = 0; dy < 2; dy++)
+		for (dx = 0; dx < 2; dx++)
+		{
+			unsigned long y = MIN(row * 2 + dy, *height - 1), x = MIN(column * 2 + dx, *width - 1);
+
+			for (channel = 0; channel < 4; channel++)
+				sum[channel] += pixels[(y * *width + x) * 4 + channel];
+			count++;
+		}
+		for (channel = 0; channel < 4; channel++)
+			pixels[(row * half_width + column) * 4 + channel] = (unsigned char)(sum[channel] / count);
+	}
+	*width = half_width;
+	*height = half_height;
+}
+
+/* a piece put in the atlas, room made for it when it is full: its index, -1
+when it isn't drawn this frame. The atlas is made again at once only while
+no piece of it is drawn this frame: the quads gathered before read their
+texels from where they were put, which the pieces put after a remaking
+would take (a large window's menus drew another picture's parts in place of
+their title and rows, #2613). Otherwise the piece is left out of this frame
+and the atlas made again at the next one's start (ui_overlay_present), as
+the glyphs' atlas is. A piece that still doesn't fit an atlas made again for
+the frame is too much for it beside the others: halved (pixels NULL: not
+drawn) until it fits */
+static int art_place(int key, unsigned char *pixels, const unsigned char *fixed, unsigned long *width,
+	unsigned long *height)
+{
+	int index = art_add(key, pixels ? pixels : fixed, (int)*width, (int)*height);
+
+	while (index < 0)
+	{
+		if (!overlay.art_drawn && overlay.art_count)
+		{
+			ui_overlay_art_forget();
+			overlay.art_fresh = 1;
+		}
+		else if (!overlay.art_fresh)
+		{
+			overlay.art_forget_next = 1;
+			return -1;
+		}
+		else if (pixels && (*width > 1 || *height > 1))
+			art_halve(pixels, width, height);
+		else
+			return -1;
+		index = art_add(key, pixels ? pixels : fixed, (int)*width, (int)*height);
+	}
+	return index;
+}
+
+/* the frame's art drawn: the atlas made again for the next where a piece
+didn't fit (art_place) */
+static void art_frame_done(void)
+{
+	overlay.art_drawn = 0;
+	if (overlay.art_forget_next)
+	{
+		overlay.art_forget_next = 0;
+		ui_overlay_art_forget();
+	}
+	/* (what doesn't fit an atlas the frame starts empty is too much for it) */
+	overlay.art_fresh = !overlay.art_count;
+}
+
 int ui_overlay_art(int key, const unsigned char *pixels, int width, int height, float x, float y,
 	float draw_width, float draw_height, unsigned int color)
 {
@@ -1075,17 +1156,13 @@ int ui_overlay_art_part(int key, const unsigned char *pixels, int width, int hei
 	index = art_index(key);
 	if (index < 0)
 	{
+		unsigned long piece_width = width > 0 ? (unsigned long)width : 0, piece_height = height > 0 ? (unsigned long)height : 0;
+
 		if (!pixels)
 			return 0;
-		index = art_add(key, pixels, width, height);
-		/* (the atlas full: made again, with the pieces drawn from now on) */
+		index = art_place(key, NULL, pixels, &piece_width, &piece_height);
 		if (index < 0)
-		{
-			ui_overlay_art_forget();
-			index = art_add(key, pixels, width, height);
-			if (index < 0)
-				return 0;
-		}
+			return 0;
 	}
 	quad = new_quad();
 	if (!quad)
@@ -1152,34 +1229,9 @@ int ui_overlay_art_load(int key, const void *texture, float draw_width, float dr
 			width / 2 >= (unsigned long)(draw_width * overlay.last_scale) &&
 			height / 2 >= (unsigned long)(draw_height * overlay.last_scale)))
 	{
-		unsigned long half_width = (width + 1) / 2, half_height = (height + 1) / 2, row, column;
-
-		for (row = 0; row < half_height; row++)
-		for (column = 0; column < half_width; column++)
-		{
-			unsigned long sum[4] = { 0, 0, 0, 0 }, count = 0, dy, dx, channel;
-
-			for (dy = 0; dy < 2; dy++)
-			for (dx = 0; dx < 2; dx++)
-			{
-				unsigned long y = MIN(row * 2 + dy, height - 1), x = MIN(column * 2 + dx, width - 1);
-
-				for (channel = 0; channel < 4; channel++)
-					sum[channel] += pixels[(y * width + x) * 4 + channel];
-				count++;
-			}
-			for (channel = 0; channel < 4; channel++)
-				pixels[(row * half_width + column) * 4 + channel] = (unsigned char)(sum[channel] / count);
-		}
-		width = half_width;
-		height = half_height;
+		art_halve(pixels, &width, &height);
 	}
-	index = art_add(key, pixels, (int)width, (int)height);
-	if (index < 0)
-	{
-		ui_overlay_art_forget();
-		index = art_add(key, pixels, (int)width, (int)height);
-	}
+	index = art_place(key, pixels, NULL, &width, &height);
 	free(pixels);
 	if (index < 0)
 		return 0;
@@ -2456,6 +2508,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	if (!overlay.quad_count && !overlay.text_count)
 	{
 		overlay.cutout_count = 0;
+		art_frame_done();
 		return;
 	}
 	/* (the loading screen is drawn over the menus under it, as the game's
@@ -2464,7 +2517,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	if (progress_bar_is_active() || !set_up() || width <= 0 || height <= 0)
 	{
 		overlay.quad_count = overlay.text_count = overlay.text_used = 0;
-		overlay.art_drawn = 0;
+		art_frame_done();
 		overlay.cutout_count = 0;
 		return;
 	}
@@ -2524,7 +2577,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 		overlay.dirty_top = ATLAS_SIZE;
 		overlay.dirty_bottom = 0;
 		overlay.quad_count = overlay.text_count = overlay.text_used = 0;
-		overlay.art_drawn = 0;
+		art_frame_done();
 		overlay.cutout_count = 0;
 		overlay.layer = 0;
 		overlay.plasma_drawn = 0;
@@ -2826,7 +2879,7 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 	(saved_scissor ? glEnable : glDisable)(GL_SCISSOR_TEST);
 
 	overlay.quad_count = overlay.text_count = overlay.text_used = 0;
-	overlay.art_drawn = 0;
+	art_frame_done();
 	overlay.cutout_count = 0;
 	overlay.layer = 0;
 	overlay.plasma_drawn = 0;
