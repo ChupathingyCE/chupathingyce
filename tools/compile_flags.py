@@ -196,9 +196,11 @@ def rule_commands(text: str) -> Dict[str, str]:
 # ---------- what is compared
 
 def _normalize_path(text: str) -> str:
-    root = ROOT.as_posix()
-    text = text.replace("\\", "/") if os.name == "nt" else text
-    text = text.replace(root + "/", "").replace(root, ".")
+    # (the checkout, as either separator spells it)
+    for root in dict.fromkeys([ROOT.as_posix(), str(ROOT)]):
+        for separator in ("/", "\\"):
+            text = text.replace(root + separator, "")
+        text = text.replace(root, ".")
     home = Path.home().as_posix()
     # (where the SDKs and packages are on this machine)
     text = re.sub(r"/[^\s\"']*/ndk/[^/\s\"']+", "<ndk>", text)
