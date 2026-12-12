@@ -133,6 +133,9 @@ network_test_update, which does nothing there */
 #include "ai/ai_script.h"
 #include "cutscene/cinematics.h"
 #include "network_coop.h"
+#if defined(HALO_MCC) && HALO_MCC
+#include "mcc_grenades.h"
+#endif
 #include "network_distributed.h"
 #include "devices/device_definitions.h"
 #include "units/bipeds.h"
@@ -650,12 +653,22 @@ static void network_test_log_players(
 			struct object_datum *placed = object->object.parent_object_index != NONE ?
 				object_get(object->object.parent_object_index) : object;
 
-			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s g%d/%d w",
+			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s g%d/%d",
 				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), placed->object.position.x,
 				placed->object.position.y, placed->object.position.z, object->object.body_vitality,
 				object->object.shield_vitality, placed != object ? " riding" : "",
 				TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? " camo" : "",
 				unit->unit.grenade_counts[0], unit->unit.grenade_counts[1]);
+#if defined(HALO_MCC) && HALO_MCC
+			/* (an OpenSauce map's or MCC's third and fourth grenade types:
+			their counts, as this machine has them) */
+			if (mcc_grenades_active() && mcc_grenades_type_count() > 2)
+			{
+				network_test_append(line, (int)sizeof(line), &length, "/%d/%d",
+					mcc_grenades_get(player->unit_index, 2), mcc_grenades_get(player->unit_index, 3));
+			}
+#endif
+			network_test_append(line, (int)sizeof(line), &length, " w");
 			/* where it aims (yaw and pitch, degrees), its animation state and
 			how hard it is moving */
 			network_test_append(line, (int)sizeof(line), &length, " a%.0f/%.0f f%.0f l%.0f/%.0f as%d/%d st%d thr%.2f",
