@@ -1174,7 +1174,8 @@ cheats, the game speed and the settings of the drawing that show more of
 the world (such as `rasterizer_wireframe`). Refer to `NETCODE.md`.
 
 The frame rate shows at the bottom right of the screen. It is the mean over
-half a second.
+half a second. With the `bgfx` renderer, the GPU memory the game uses shows under
+it (`VRAM`), and debug.txt gets each map's most when the next map loads.
 
 ## System link
 
