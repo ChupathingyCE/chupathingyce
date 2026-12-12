@@ -116,33 +116,66 @@ static void prompt(
 	int glyph,
 	char const *word,
 	float x,
-	float box[4])
+	float box[4],
+	unsigned int alpha)
 {
-	float width = ui_overlay_button(glyph, UI_PROMPT_BUTTON_SIZE_SMALL, x, PROMPT_Y + 3.5f, 0xFFFFFFFF) + 1.0f;
+	unsigned int color = (COLOR_TEXT & 0xFFFFFF00) | alpha;
+	float width = ui_overlay_button(glyph, UI_PROMPT_BUTTON_SIZE_SMALL, x, PROMPT_Y + 3.5f, 0xFFFFFF00 | alpha) + 1.0f;
 
 	/* (the "=" close to the word, as the widgets' pictures have it) */
-	width += ui_overlay_text(UI_FONT_MENU, PROMPT_SIZE, x + width, PROMPT_Y + 1.5f, UI_ALIGN_LEFT, COLOR_TEXT, "=") - 2.5f;
-	width += ui_overlay_text(UI_FONT_MENU, PROMPT_SIZE, x + width, PROMPT_Y + 1.5f, UI_ALIGN_LEFT, COLOR_TEXT, word);
+	width += ui_overlay_text(UI_FONT_MENU, PROMPT_SIZE, x + width, PROMPT_Y + 1.5f, UI_ALIGN_LEFT, color, "=") - 2.5f;
+	width += ui_overlay_text(UI_FONT_MENU, PROMPT_SIZE, x + width, PROMPT_Y + 1.5f, UI_ALIGN_LEFT, color, word);
 	box[0] = x - 2.0f;
 	box[1] = PROMPT_Y - 3.0f;
 	box[2] = x + width + 2.0f;
 	box[3] = PROMPT_Y + 18.0f;
 }
 
+void menu_screens_question(
+	char const *header,
+	char const *text,
+	char const *cancel_word,
+	char const *ok_word,
+	float width,
+	float cancel[4],
+	float ok[4],
+	unsigned int alpha)
+{
+	unsigned int color = (COLOR_TEXT & 0xFFFFFF00) | alpha;
+	float y = TEXT_Y;
+
+	/* (the shade over the screen under it, then the box: ui.map's, else
+	ours) */
+	if (!menu_picture("ui\\shell\\bitmaps\\semi_transparent_grey", 0, -400.0f, 0.0f, 1440.0f, 480.0f, 0xFFFFFF00 | alpha))
+		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x00000080 * alpha / 0xFF);
+	/* (at its own size, as the widget draws it, or stretched across a
+	wider widget) */
+	if (!menu_picture("ui\\shell\\bitmaps\\alert_bkd", 0, BOX_X, BOX_Y, width, 0.0f, 0xFFFFFF00 | alpha))
+		menu_picture("pc\\bitmaps\\alert_bkd", 0, BOX_X, BOX_Y, width, 0.0f, 0xFFFFFF00 | alpha);
+	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, HEADER_X, HEADER_Y, UI_ALIGN_LEFT, color, header);
+	while (text && *text)
+	{
+		char line[128];
+		size_t length = strcspn(text, "\n");
+
+		snprintf(line, sizeof(line), "%.*s", (int)length, text);
+		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, TEXT_X, y, UI_ALIGN_LEFT, color, line);
+		y += TEXT_LINE;
+		text += length;
+		if (*text)
+			text++;
+	}
+	if (cancel_word)
+		prompt(UI_BUTTON_B, cancel_word, CANCEL_X, cancel, alpha);
+	if (ok_word)
+		prompt(UI_BUTTON_A, ok_word, OK_X, ok, alpha);
+}
+
 static void quit_render(
 	void)
 {
-	/* (the shade over the main menu, then the box: ui.map's, else ours) */
-	if (!menu_picture("ui\\shell\\bitmaps\\semi_transparent_grey", 0, -400.0f, 0.0f, 1440.0f, 480.0f, 0xFFFFFFFF))
-		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x00000080);
-	/* (at its own size, as the widget draws it) */
-	if (!menu_picture("ui\\shell\\bitmaps\\alert_bkd", 0, BOX_X, BOX_Y, 0.0f, 0.0f, 0xFFFFFFFF))
-		menu_picture("pc\\bitmaps\\alert_bkd", 0, BOX_X, BOX_Y, 0.0f, 0.0f, 0xFFFFFFFF);
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, HEADER_X, HEADER_Y, UI_ALIGN_LEFT, COLOR_TEXT, "ARE YOU SURE?");
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, TEXT_X, TEXT_Y, UI_ALIGN_LEFT, COLOR_TEXT, "Are you sure you want");
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, TEXT_X, TEXT_Y + TEXT_LINE, UI_ALIGN_LEFT, COLOR_TEXT, "to quit Halo?");
-	prompt(UI_BUTTON_B, "CANCEL", CANCEL_X, menu_quit.cancel);
-	prompt(UI_BUTTON_A, "OK", OK_X, menu_quit.ok);
+	menu_screens_question("ARE YOU SURE?", "Are you sure you want\nto quit Halo?", "CANCEL", "OK", 0.0f, menu_quit.cancel,
+		menu_quit.ok, 0xFF);
 }
 
 struct menu_screen_class const menu_quit_screen =

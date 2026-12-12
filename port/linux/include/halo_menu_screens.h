@@ -64,6 +64,70 @@ boolean menu_screens_waiting(void);
 /* milliseconds since the screen up opened (it takes no A at first: the A
 that opened it) */
 unsigned long menu_screens_open_time(void);
+/* the controller of the button the screen up got last (0 before any) */
+short menu_screens_controller(void);
+
+/* the Xbox's question box over the shade, as QUIT's (menu_quit.c): its
+header, its lines ("\n" between them), and its small B and A prompts
+(their words, NULL none; their places given back, for the pointer), the box
+width wide (0: its picture's own width), all at alpha */
+void menu_screens_question(char const *header, char const *text, char const *cancel_word, char const *ok_word,
+	float width, float cancel[4], float ok[4], unsigned int alpha);
+
+/* ---------- Profiles' list (menu_functions.c's, as the widgets show it)
+for its screen on the overlay (menu_profiles.c): read again on open, its
+rows (the profiles, Create New Profile, DELTA where it shows), the row
+chosen, a row's text, and the card of the row chosen; choosing one makes it
+player 1's, deleting one asks first, DELTA opens Delta Profile */
+
+enum
+{
+	_menu_profile_row_profile,
+	_menu_profile_row_new,
+	_menu_profile_row_delta,
+};
+
+#define MENU_PROFILE_DELTA_ROWS 5
+
+struct menu_profile_card
+{
+	short kind;
+	/* a profile's: its name (UTF-8), color, level, the difficulty it
+	finished the campaign on (NONE: not yet), its look inverted, and its
+	"Delta:" line ("": none) */
+	char name[48];
+	short color;
+	short level;
+	short difficulty;
+	boolean inverted;
+	char delta_line[96];
+	/* DELTA's: the title and its rows (label and value); color is player
+	1's (NONE: none) */
+	char delta_title[64];
+	short delta_rows;
+	char delta_label[MENU_PROFILE_DELTA_ROWS][96];
+	char delta_value[MENU_PROFILE_DELTA_ROWS][48];
+};
+
+void pc_menu_profiles_open(void);
+short pc_menu_profiles_items(void);
+short pc_menu_profiles_chosen(void);
+void pc_menu_profiles_choose(short item);
+void pc_menu_profiles_row(short item, char *text, int size);
+void pc_menu_profiles_card(struct menu_profile_card *card);
+boolean pc_menu_profiles_select(short controller);
+boolean pc_menu_profiles_delete_request(void);
+boolean pc_menu_profiles_delete(void);
+void pc_menu_profiles_delete_cancel(void);
+boolean pc_menu_profiles_delta_open(void);
+
+/* Create New Profile (ui_widget_event_handler_functions.c), as "new
+campaign chosen" and "new campaign decision" make one for the widgets but
+with no level named: the keyboard on a free name for controller's player;
+then, once it closed, the profile made with the name typed and made player
+1's (1), the keyboard cancelled (NONE), or not made (0) */
+boolean ui_widget_port_new_profile_begin(short controller);
+short ui_widget_port_new_profile_finish(void);
 
 /* a page laid out as the settings pages (Video Setup's), its parts: the
 title (NULL: none), the band and the prompts' bar; a row's back from y, height high,
