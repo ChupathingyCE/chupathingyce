@@ -997,7 +997,8 @@ static void distributed_object_move(
 		SET_FLAG(object->object.flags, _object_at_rest_bit, TRUE);
 }
 
-void network_objects_correct(
+/* moves the object where the host has it, drawn gliding from where it was */
+static void network_objects_correct(
 	long object_index,
 	real_point3d const *position,
 	real_vector3d const *forward,

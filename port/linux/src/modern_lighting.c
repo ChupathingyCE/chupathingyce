@@ -69,11 +69,6 @@ void halo_ml_settings_summary_of(const char *ray_tracing, const char *glow, char
 		snprintf(text, (size_t)size, "%s", glowing ? "GLOW" : "OFF");
 }
 
-void halo_ml_settings_summary(char *text, int size)
-{
-	halo_ml_settings_summary_of(config_string("display.ray_tracing"), config_string("display.glow"), text, size);
-}
-
 int halo_ml_setting_is_lighting(const char *key)
 {
 	return !strcmp(key, "display.ray_tracing") || !strcmp(key, "display.ray_tracing_quality") ||
