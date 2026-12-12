@@ -49,6 +49,7 @@ from .linux_build import (
     march_flag,
 )
 from .host_sources import HOST_DIR
+from .modules import manifest
 from .lp64_build import Lp64Build, Lp64Host, lp64_configure_inputs, lp64_excluded
 from .ninja_syntax import Writer
 # (SDL's headers: tools/sdl_headers.py; these names stay importable from here,
@@ -58,37 +59,40 @@ from .sdl_headers import (SDL_HEADERS_DIR, SDL_INCLUDE, SDL_TARBALL_SHA256, SDL_
 
 SERVER_DIR = Path("server")
 SERVER_PLATFORM_DIR = SERVER_DIR / "platform"
+
+
+def _unit(name: str) -> Path:
+    """a server unit by its name, wherever the module manifest has it
+    (tools/modules.txt: the server-host and server-platform sets)"""
+    return manifest().find(name)
+
+
 # the server's own platform units, with the Xbox's ABI (they stand in for
 # the ones it leaves out)
-SERVER_PLATFORM_SOURCES = [HOST_DIR / "server_platform.c", HOST_DIR / "server_input.c"]
+SERVER_PLATFORM_SOURCES = [_unit("server_platform.c"), _unit("server_input.c")]
 # and with the host's ABI: SDL's few utility functions, glibc's backtrace,
 # and the console (and its line editing), control API and web admin page, and their HTTPS (server/docs/admin.md;
 # the page's files are embedded by tools/embed_webui.py), and the GameSpy-style
 # status queries and heartbeats (gamespy_listing.c) and Custom Edition's join
 # wire on the same port (ce_transport.c, ce_messages.c)
-SERVER_NATIVE_SOURCES = [HOST_DIR / "sdl_headless.c", HOST_DIR / "backtrace.c",
-                         SERVER_PLATFORM_DIR / "control_protocol.c", SERVER_PLATFORM_DIR / "control_web.c",
-                         SERVER_PLATFORM_DIR / "control_tls.c", SERVER_PLATFORM_DIR / "server_control.c",
-                         SERVER_PLATFORM_DIR / "server_terminal.c",
-                         SERVER_PLATFORM_DIR / "control_roles.c", SERVER_PLATFORM_DIR / "control_accounts.c",
-                         SERVER_PLATFORM_DIR / "server_roles.c", SERVER_PLATFORM_DIR / "control_link_protocol.c",
-                         SERVER_PLATFORM_DIR / "control_link.c", SERVER_PLATFORM_DIR / "server_events.c",
-                         HOST_DIR / "gamespy_listing.c", HOST_DIR / "ce_transport.c",
-                         HOST_DIR / "ce_messages.c", SERVER_PLATFORM_DIR / "server_bans.c",
-                         SERVER_PLATFORM_DIR / "report_queue.c"]
+SERVER_NATIVE_SOURCES = [_unit("sdl_headless.c"), _unit("backtrace.c"),
+                         _unit("control_protocol.c"), _unit("control_web.c"),
+                         _unit("control_tls.c"), _unit("server_control.c"),
+                         _unit("server_terminal.c"),
+                         _unit("control_roles.c"), _unit("control_accounts.c"),
+                         _unit("server_roles.c"), _unit("control_link_protocol.c"),
+                         _unit("control_link.c"), _unit("server_events.c"),
+                         _unit("gamespy_listing.c"), _unit("ce_transport.c"),
+                         _unit("ce_messages.c"), _unit("server_bans.c"),
+                         _unit("report_queue.c")]
 # the Windows server's own (tools/windows_build.py, ninja server-windows64):
 # Ctrl+C, and the Windows service
-SERVER_WINDOWS_SOURCES = [HOST_DIR / "server_windows.c"]
+SERVER_WINDOWS_SOURCES = [_unit("server_windows.c")]
 SERVER_WEBUI_DIR = SERVER_DIR / "webui"
-# the window, input and self-updater the server has none of
-SERVER_EXCLUDED = {
-    "port/linux/src/sdl_platform.c",
-    "port/linux/src/xinput_sdl.c",
-    "port/linux/src/updater.c",
-    "port/linux/src/launcher.c",
-    # (voice: a server relays it, never decoding it, and links no Opus)
-    "port/linux/src/voice.c",
-}
+# the window, input and self-updater the server has none of, and voice (a
+# server relays it, never decoding it, and links no Opus): the manifest's
+# not-server tag
+SERVER_EXCLUDED = {path.as_posix() for path in manifest().tagged("not-server")}
 SERVER_DEFINES = ["-DHALO_SERVER"]
 OUTPUT_NAME = "chupathingyce-server"
 

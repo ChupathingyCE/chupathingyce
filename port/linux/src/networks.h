@@ -95,10 +95,6 @@ read in any capitals, "handle:domain", or a handle alone for home. 1 and
 the lowercase handle (21 bytes) and domain (NETWORKS_DOMAIN_SIZE) out, or 0
 for one that isn't */
 int networks_name_parse(const char *typed, const char *home, char *handle, char *domain);
-/* what shows for a verified player (name: the handle in its owner's
-capitals): the name alone for home's players, name:domain for any other
-network's. Its length (cut to size - 1) */
-int networks_shown(const char *name, const char *domain, const char *home, char *out, int size);
 
 /* ---------- the signed list of networks */
 
