@@ -3528,6 +3528,11 @@ static void sapp_update_players(
 				sapp_raise_player(_sapp_leave, number);
 			player->joined = FALSE;
 		}
+		/* (a player joins a game being played, as on SAPP's servers, which
+		have no lobby: one who came in in the lobby joins as the game starts,
+		after its EVENT_GAME_START) */
+		if (present && !player->present && (!sapp.game_running || sapp.game_ended || !game_engine_running()))
+			continue;
 		if (present && !player->present)
 		{
 			memset(player, 0, sizeof(*player));
@@ -3750,6 +3755,8 @@ void lua_sapp_tick(
 		return;
 	if (!sapp.game_running)
 		sapp_game_start();
+	/* (the players who came in before it began join now) */
+	sapp_update_players();
 	if (sapp.game_ended)
 		return;
 	sapp_tick_players();
