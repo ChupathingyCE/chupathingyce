@@ -1184,6 +1184,39 @@ static const char *cyborg_title(const char *png, char *path, size_t size)
 	return path;
 }
 
+unsigned char *menu_art_pixels(unsigned long data, unsigned long *width, unsigned long *height)
+{
+	long index;
+	unsigned long size = 0;
+	char variant[1200];
+	const char *path;
+	const unsigned char *png;
+
+	*width = *height = 0;
+	for (index = 0; index < art_count; index++)
+	{
+		if (art[index].data == data)
+			break;
+	}
+	if (index == art_count || !art[index].png)
+		return NULL;
+	path = hud_hires_title_font_cyborg() ? cyborg_title(art[index].png, variant, sizeof(variant)) : art[index].png;
+	png = file_data(path, &size);
+	return png ? hud_hires_png_pixels(png, size, width, height) : NULL;
+}
+
+int menu_art_registered(unsigned long data)
+{
+	long index;
+
+	for (index = 0; index < art_count; index++)
+	{
+		if (art[index].data == data)
+			return 1;
+	}
+	return 0;
+}
+
 unsigned int menu_art_texture(unsigned long data, unsigned long *levels)
 {
 	long index;

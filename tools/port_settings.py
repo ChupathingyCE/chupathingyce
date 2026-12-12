@@ -19,7 +19,7 @@ from xml.sax.saxutils import quoteattr
 
 PE = "main_menu/settings_select/player_setup/player_profile_edit"
 # update.channel's help line (port/linux/src/update.h's UPDATE_CHANNEL_HELP,
-# which the setup screen shows: tools/test_update_channels.py checks they agree)
+# which the setup screen shows: the two must agree)
 UPDATE_CHANNEL_HELP = "Testing gets new features first and may have bugs. Going back waits for the next release."
 YES_NO = [("YES", "true"), ("NO", "false")]
 ON_OFF = [("ON", "true"), ("OFF", "false")]
@@ -41,7 +41,7 @@ class Action(tuple):
 
 
 # update.h's UPDATER_GAMESCOPE_WHERE names the page: Settings > Network Setup >
-# Updates (tools/test_update_install.py checks they agree)
+# Updates (the two must agree)
 INSTALL_UPDATE = Action("INSTALL UPDATE:", "install_update", "port update install",
                         "Download the new version. Chupathingy restarts.", "desktop")
 
@@ -67,7 +67,7 @@ SCREENS = {
         "header": ("header_profile_video_settings", f"{PE}/video_settings/header_profile_video_settings"),
         # (24, Controls Setup's, with the help line a little lower than the
         # other screens' for the desktop's main list: its six places and
-        # five links end at 341: tools/test_settings_layout.py)
+        # five links end at 341)
         "spacing": 24,
         "help_top": 368,
         # (nested lists of more rows than fit above the help line, which
@@ -77,12 +77,7 @@ SCREENS = {
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
         # the desktop's; the consoles' frame rate in the others')
-        "same_place": ["display.window_size", "resolution_android", "display.interpolation",
-                       "anti_aliasing_android", "max_fps_console"],
-        # (rows written but placed on no page: Smooth Motion, which Frame
-        # Rate sets on every platform, kept so the rows after it keep their
-        # strings)
-        "unplaced": ["display.interpolation"],
+        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_android", "max_fps_console"],
         "rows": [
             ("DISPLAY MODE:", "display.mode",
              [("FULLSCREEN", "fullscreen"), ("BORDERLESS", "borderless"), ("WINDOWED", "windowed")],
@@ -102,28 +97,31 @@ SCREENS = {
              [("480 (XBOX)", "480"), ("720", "720"), ("900", "900"), ("1080", "1080"), ("NATIVE", "native")],
              "Higher is sharper, but uses more battery.",
              "android", "resolution_android"),
-            ("V-SYNC:", "display.vsync", ON_OFF,
+            # (display.vsync and tuning.present_mode as one row:
+            # port/linux/game/menu_functions.c's setting_text and setting_write,
+            # port_config.c's config_vsync_shown; ADAPTIVE, the last, left out
+            # where the build has no tuning.present_mode, the Mac's: setting_load)
+            ("V-SYNC:", "display.vsync", ON_OFF + [("ADAPTIVE", "adaptive")],
              "Sync frames to the display.", NOT_CONSOLE),
             # (display.vrr: sdl_platform.c's platform_vrr, port/linux/src/vrr.h)
             ("VARIABLE REFRESH:", "display.vrr", [("OFF", "off"), ("ON", "on"), ("AUTO", "auto")],
-             "For G-SYNC or FreeSync. V-Sync with the frame rate\nheld under the refresh rate. Auto follows the system.",
+             "For G-SYNC or FreeSync displays.\nAuto follows the system.",
              "desktop"),
-            # (port/linux/game/menu_functions.c: 30 also turns display.interpolation
-            # off, the others on, on every platform. Instant Aim,
-            # display.direct_camera, is in config.toml alone)
+            # (30 draws the game's own frames, the others smooth motion:
+            # port_config.c's config_interpolation, with an older file's
+            # display.interpolation while display.max_fps isn't set. Instant
+            # Aim, display.direct_camera, is in config.toml alone)
             ("FRAME RATE:", "display.max_fps",
-             [("30 (XBOX)", "30"), ("AUTO", "0"), ("60", "60"), ("120", "120"), ("144", "144"),
-              ("165", "165"), ("240", "240"), ("NONE", "-1")],
-             "The frame rate limit; 30 is the Xbox's. Auto is twice\nthe display's refresh rate.",
+             [("30 (XBOX)", "30"), ("60", "60"), ("120", "120"), ("144", "144"), ("DISPLAY", "0"),
+              ("UNLIMITED", "-1")],
+             "30 is the Xbox's. The others are smoothed.",
              NOT_CONSOLE),
             # (the Xbox 360 and the Wii U always wait for the TV and have no
             # limiter: there a number above the TV's rate is the same as AUTO,
             # #1675)
-            ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("AUTO", "0")],
-             "The frame rate; 30 is the Xbox's. Auto is the TV's.",
+            ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("DISPLAY", "0")],
+             "30 is the Xbox's. Display is the TV's, smoothed.",
              CONSOLE, "max_fps_console"),
-            ("SMOOTH MOTION:", "display.interpolation", ON_OFF,
-             "Draw a frame for every display refresh.", "android"),
             ("ANTI-ALIASING:", "display.anti_aliasing",
              [("OFF", "off"), ("FXAA", "fxaa"), ("SMAA", "smaa"), ("SSAA 2X", "ssaa2x"), ("MSAA 2X", "msaa2x"),
               ("MSAA 4X", "msaa4x"), ("MSAA 8X", "msaa8x")],
@@ -133,6 +131,22 @@ SCREENS = {
              [("OFF", "off"), ("FXAA", "fxaa"), ("MSAA 2X", "msaa2x"), ("MSAA 4X", "msaa4x")],
              "Smooth jagged edges.",
              "android", "anti_aliasing_android"),
+            # (display.preset: port_config.c's config_presets_apply sets the
+            # shadows, lights, HUD, scoreboard and performance rows again;
+            # CUSTOM shows once one is the player's own, and choosing it
+            # keeps them: menu_functions.c's setting_text and setting_write)
+            ("PRESET:", "display.preset",
+             [("XBOX", "xbox"), ("CHUPATHINGY", "chupathingy"), ("PERFORMANCE", "performance"), ("CUSTOM", "custom")],
+             "Xbox looks like the original game.\nPerformance draws less for a higher frame rate.", None),
+            # (display.lighting: port_config.c's config_lighting_apply sets
+            # the light effects, the doors, per-pixel lighting and the glow
+            # again; CUSTOM shows once one is the player's own, set in
+            # config.toml, and choosing it keeps them: menu_functions.c's
+            # setting_text and setting_write. The glow's strength,
+            # display.glow_intensity, is in config.toml alone)
+            ("LIGHTING:", "display.lighting",
+             [("XBOX", "xbox"), ("ENHANCED", "enhanced"), ("MAX", "max"), ("CUSTOM", "custom")],
+             "Xbox looks like the original.", None),
         ],
         # (rows that open a nested list in the same screen: VIEWS)
         "views": [
@@ -168,16 +182,8 @@ SCREENS = {
                  None),
                 ("SOFT SHADOWS:", "display.shadow_filtering", ON_OFF,
                  "Soften the edges of object shadows.\nOff draws them sharp.", None),
-                ("PER-PIXEL LIGHTING:", "display.per_pixel_lighting", ON_OFF,
-                 "Light models per pixel instead of per vertex.", None),
-                ("LIGHT EFFECTS:", "display.light_effects",
-                 [("AUTO", "auto"), ("HIGH", "high"), ("LOW", "low"), ("OFF", "off")],
-                 "Light from shots, muzzle flashes and glowing things.\nOff looks like the Xbox. Auto turns it off when slow.",
-                 "desktop"),
                 ("CAMO WEAPON FIX:", "display.camo_weapon_fix", ON_OFF,
                  "Walls never cut your camouflaged weapon.\nOff looks like the Xbox.", None),
-                ("DOORS BLOCK LIGHT:", "display.doors_block_light", ON_OFF,
-                 "A closed door stops light from the other side.\nOff lets it through, as on the Xbox.", None),
                 ("PLASMA SPARKS:", "display.plasma_sparks", ON_OFF,
                  "Sparks off a live plasma grenade.\nOff looks like the Xbox.", None),
                 ("FULL MODEL DETAIL:", "display.full_model_detail", ON_OFF,
@@ -277,17 +283,13 @@ SCREENS = {
                  [("SAME", "0")] + [(f"{value}", f"{value}") for value in (80, 100, 120, 160, 200, 250, 300, 400, 500)],
                  "The HUD's and menus' white on an HDR display,\nin nits.", "desktop"),
             ]),
-            # (port/linux/src/modern_lighting.c,
-            # live, no restart. Its row shows what is on (VALUED_LINKS,
-            # menu_functions.c's lighting_link_show); a GPU without ray
-            # tracing, or a renderer not OpenGL, shows NOT SUPPORTED:
-            # menu_tags.c's spinner_split)
-            ("lighting", "MODERN LIGHTING", "Ray tracing and glow. Off looks like the Xbox.", [
-                ("GLOW:", "display.glow", [("OFF", "off"), ("ON", "on")],
-                 "A soft glow around lights and bright things.\nOff looks like the Xbox.", "desktop"),
-                ("GLOW STRENGTH:", "display.glow_intensity",
-                 [("50%", "0.225"), ("75%", "0.34"), ("100%", "0.45"), ("125%", "0.56"), ("150%", "0.68"), ("200%", "0.9")],
-                 "How strong the glow is.", "desktop"),
+            # (port/linux/src/modern_lighting.c's ray tracing, live, no
+            # restart: parked until bgfx draws it, so menu_functions.c hides
+            # its row in the main list. Its row shows what is on
+            # (VALUED_LINKS, menu_functions.c's lighting_link_show); a GPU
+            # without ray tracing, or a renderer not OpenGL, shows NOT
+            # SUPPORTED: menu_tags.c's spinner_split)
+            ("lighting", "MODERN LIGHTING", "Ray tracing. Off looks like the Xbox.", [
                 ("RAY TRACING:", "display.ray_tracing",
                  [("OFF", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
                  "Ray-traced sun shadows of characters and vehicles,\nand AO. Off looks like the Xbox.", "desktop"),
@@ -301,8 +303,8 @@ SCREENS = {
     "audio_settings": {
         "screen": "audio_settings_screen",
         "header": ("header_profile_audio_settings", f"{PE}/audio_settings/header_profile_audio_settings"),
-        # (30, as the Xbox's lists, with the help line a little lower for
-        # its ten rows, as Network Setup's: the last, MODS, ends at 371)
+        # (30, as the Xbox's lists, with the help line a little lower, as
+        # Network Setup's)
         "spacing": 30,
         "help_top": 376,
         "rows": [
@@ -318,10 +320,12 @@ SCREENS = {
             # (read when the game starts: dsound_sdl.c)
             ("SPEAKERS:", "audio.channels", [("AUTO", "auto"), ("STEREO", "stereo"), ("5.1", "5.1"), ("7.1", "7.1")],
              "Stereo or surround. Takes effect on restart.", "desktop"),
-            ("HEADPHONE 3D:", "audio.hrtf", [("OFF", "off"), ("ON", "on"), ("AUTO", "auto")],
-             "3D sound as on the Xbox. Turn off for speakers.", None),
-            ("REVERB:", "audio.reverb", ON_OFF,
-             "Echo that matches the place you are in.", None),
+            # (audio.spatial: the HRTF and the reverb as one, port_config.c's
+            # config_audio_spatial_word, an older file's two while it isn't set;
+            # menu_functions.c writes it with config_audio_spatial_choose)
+            ("3D AUDIO:", "audio.spatial", [("OFF", "off"), ("REVERB", "reverb"), ("HEADPHONES", "headphones"),
+                                       ("AUTO", "auto")],
+             "Headphones is the Xbox's 3D sound and echo.\nReverb alone suits speakers.", None),
             ("DOPPLER:", "audio.doppler", ON_OFF,
              "Pitch shift of moving sounds, as on the Xbox.", None),
             ("HIT SOUNDS:", "audio.hit_sounds", ON_OFF,
@@ -351,7 +355,7 @@ SCREENS = {
             ("UPNP PORT FORWARDING:", "network.allow_upnp", ON_OFF,
              "Ask the router to forward the game's port.", NOT_CONSOLE),
             ("MAP DOWNLOADS:", "network.map_downloads", [("ASK", "ask"), ("ALWAYS", "always"), ("NEVER", "never")],
-             "Download missing Custom Edition maps.", NOT_CONSOLE),
+             "Download missing maps, for games and playlists.", NOT_CONSOLE),
             # (port/linux/src/map_download.c, "From the host": its help is the
             # disclaimer, the one place besides the download's own question
             # where ALWAYS can be picked)
@@ -757,8 +761,7 @@ def _setting_rows(base: str, spec: dict) -> tuple:
             extra += _link_row(base, key, label_index, view in VALUED_LINKS)
         else:
             _, row, key, place, label_index = entry
-            if row[1] not in spec.get("unplaced", ()):
-                rows.append((f"{base}/op_{key}", row[4], place))
+            rows.append((f"{base}/op_{key}", row[4], place))
             if isinstance(row, Action):
                 extra += _action_row(base, row, key, label_index)
             else:
@@ -995,7 +998,9 @@ CHUPATHINGY_PAGES = [CONTROLS_SCREEN, *SCREENS]
 # Delta Profile's PRIVACY (chupathingy/delta_profile.xml opens it;
 # port/linux/game/profile_screen.c has the same rows for the other menus).
 # A "site." row is the profile's own setting on the site, which
-# menu_functions.c reads from and writes to it
+# menu_functions.c reads from and writes to it. The stats sent and Discord's
+# status are Network Setup's PRIVACY's: a setting has one row in the menus
+# (tools/test_port_config.py's test_menus_one_home)
 DELTA_PRIVACY = "delta_privacy_setup"
 CHUPATHINGY_ONLY = {
     DELTA_PRIVACY: {
@@ -1005,25 +1010,17 @@ CHUPATHINGY_ONLY = {
         "consoles": False,
         "header": ("header_privacy", "chupathingy/delta_profile/header_privacy"),
         "spacing": 30,
-        # (the help line under the ten rows: the last, FRIENDS, ends at 371)
+        # (the help line where Network Setup's is, under its rows)
         "help_top": 376,
         "rows": [
             ("SHARE MY PROFILE:", "network.share_profile", ON_OFF,
              "Show your verified Delta name to Chupathingy players.", None),
-            ("RECORD GAMES I JOIN:", "network.report_joined_games", ON_OFF,
-             "Report the games you join.", None),
-            ("RECORD GAMES I HOST:", "network.report_hosted_games", ON_OFF,
-             "Report the games you host.", None),
-            ("DELTA STATS DETAIL:", "network.report_events", ON_OFF,
-             "Send kills, weapons and medals as host.", None),
             ("HIDE MY RECORD:", "site.hide_stats", [("NO", "false"), ("YES", "true")],
              "Hide your record from other players.", None),
             ("HIDE MY HEATMAPS:", "site.hide_heatmaps", [("NO", "false"), ("YES", "true")],
              "Hide your heatmaps from other players.", None),
             ("SHOW CLAN TAG:", "site.show_clan_tag", ON_OFF,
              "Show your clan tag to Chupathingy players.", None),
-            ("DISCORD STATUS:", "discord.presence", [("FULL", "full"), ("MINIMAL", "minimal"), ("OFF", "off")],
-             "What Discord shows while you play.", "desktop"),
             ("SHOW PROFILE NAMES:", "display.profile_names", ON_OFF,
              "Show players by their Delta names.", None),
         ],
@@ -2146,8 +2143,7 @@ REPLACED_FOLDERS = [f"{MT}/server_settings"]
 
 def generated_files() -> dict:
     """every file the rows here make, by its path in port/assets/menus, as
-    tools/ce_menus.py --settings writes it (tools/test_settings_generated.py
-    checks the committed ones are the same)"""
+    tools/ce_menus.py --settings writes it (the committed ones are the same)"""
     files = {f"ce/{name}": "\n".join(lines) for name, lines in [*settings_files().items(),
                                                                  *multiplayer_files().items()]}
     files["ce/main_menu.profile_manager.port.xml"] = "\n".join(

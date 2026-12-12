@@ -29,11 +29,12 @@ import java.util.zip.ZipInputStream;
  * Android versions file managers cannot open the app's folder, so this is
  * how maps get in without a computer.
  *
- * Each map goes in its family's folder beside maps/ (map_families.c), by its
- * header: a Custom Edition map (cache version 609) in maps_ce; a Halo PC
- * 1.0 map (version 7) in maps_md if it is named as HaloMD's are
- * (<name>_<number>.map), else in maps_pc. Custom Edition's resource maps
- * (bitmaps.map, sounds.map, loc.map) go in maps_ce. Xbox maps (version 5)
+ * Each map goes in its family's folder in assets_halo (map_families.c,
+ * game_assets.h), by its header: a Custom Edition map (cache version 609) in
+ * assets_halo/ce; a Halo PC 1.0 map (version 7) in assets_halo/md if it is
+ * named as HaloMD's are (<name>_<number>.map), else in assets_halo/pc. Custom
+ * Edition's resource maps (bitmaps.map, sounds.map, loc.map) go in
+ * assets_halo/ce. Xbox maps (version 5)
  * are left out: they come from the disc image. A map replaces a file of the
  * same name in its folder; it is written under another name first and
  * renamed once whole, so the game never reads a half-copied map.
@@ -209,14 +210,14 @@ final class MapImporter {
     private static String folderFor(String name, byte[] header, int headerSize) {
         String lower = name.toLowerCase(Locale.ROOT);
         if (lower.equals("bitmaps.map") || lower.equals("sounds.map") || lower.equals("loc.map"))
-            return "maps_ce";
+            return "assets_halo/ce";
         if (headerSize < 8 || littleEndian(header, 0) != CACHE_SIGNATURE)
             return null;
         int version = littleEndian(header, 4);
         if (version == CUSTOM_EDITION_VERSION)
-            return "maps_ce";
+            return "assets_halo/ce";
         if (version == HALO_PC_VERSION)
-            return lower.matches(".*_[0-9]+\\.map") ? "maps_md" : "maps_pc";
+            return lower.matches(".*_[0-9]+\\.map") ? "assets_halo/md" : "assets_halo/pc";
         return null;
     }
 

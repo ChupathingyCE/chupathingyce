@@ -69,6 +69,10 @@ enum
 /* MCC menu actions use level names from their independent catalog. */
 boolean ui_widget_port_mcc_multiplayer_map_choose(char const *level_name);
 boolean ui_widget_port_mcc_cooperative_level_choose(char const *level_name, short difficulty);
+/* port: a text box shown in the port's words in place of its string list's
+(NULL: its own again); clear: its own again, if it was this box's */
+void ui_widget_port_text_override_set(struct widget_instance *box, wchar_t const *text);
+void ui_widget_port_text_override_clear(struct widget_instance *box);
 
 boolean event_controller_index_compatible_with_widget(
 	struct event_record const *event,

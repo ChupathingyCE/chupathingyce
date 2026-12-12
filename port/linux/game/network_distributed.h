@@ -248,6 +248,9 @@ short distributed_client_machines(long *machine_indices, short maximum);
 /* (the host) how long a message takes that client and its answer back, in
 ticks (and its jitter), as its players' input messages tell */
 real distributed_machine_round_trip_ticks(long machine_index);
+/* (the host) that client's round trip, in ticks, smoothed, and its jitter
+apart (the default's, and half of it, before it is measured) */
+void distributed_machine_round_trip(long machine_index, real *average, real *deviation);
 /* (a client) the host's latest tick it has had a message of, NONE for none */
 long distributed_latest_host_time(void);
 /* (a client) how long the host takes to have this machine's players and
@@ -388,6 +391,17 @@ moves); TRUE when it was put there */
 boolean network_objects_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
 	real blend_distance);
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* a Custom Edition server's objects (port/linux/game/ce_objects.c): one
+made as the host's (NONE: it couldn't be), one deleted on its word, and each
+tick the others of the server's kinds removed */
+struct object_placement_data;
+long network_objects_foreign_new(struct object_placement_data *placement);
+void network_objects_foreign_delete(long object_index);
+void network_objects_foreign_tick(void);
+/* the unit's weapon slot holds this weapon (NONE: none), as the server says */
+void network_objects_foreign_set_weapon(long unit_index, short weapon_slot, long weapon_index);
+#endif
 /* a unit in the vehicle's seat as the host has it (NONE: in none) */
 void network_objects_set_seat(long unit_index, long vehicle_index, short seat_index);
 /* (the host) the ticks between sends to a machine of a unit at position, by
