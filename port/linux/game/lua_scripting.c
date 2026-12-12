@@ -1215,6 +1215,28 @@ static char const lua_compat_shims[] =
 	"  return sub(text, 9 - n)\n"
 	"end\n"
 	"_G.bit = bit\n"
+	"local b32 = {}\n"
+	"local function u(x) return int(x) end\n"
+	"function b32.bnot(x) return ~u(x) & M end\n"
+	"function b32.band(...) local r = M for i = 1, select(\"#\", ...) do r = r & u((select(i, ...))) end return r end\n"
+	"function b32.bor(...) local r = 0 for i = 1, select(\"#\", ...) do r = r | u((select(i, ...))) end return r end\n"
+	"function b32.bxor(...) local r = 0 for i = 1, select(\"#\", ...) do r = r ~ u((select(i, ...))) end return r end\n"
+	"function b32.btest(...) return b32.band(...) ~= 0 end\n"
+	"function b32.lshift(x, n) n = tointeger(n) or floor(n) if n < 0 then return b32.rshift(x, -n) end if n >= 32 then return 0 end return (u(x) << n) & M end\n"
+	"function b32.rshift(x, n) n = tointeger(n) or floor(n) if n < 0 then return b32.lshift(x, -n) end if n >= 32 then return 0 end return u(x) >> n end\n"
+	"function b32.arshift(x, n)\n"
+	"  n = tointeger(n) or floor(n)\n"
+	"  if n < 0 then return b32.lshift(x, -n) end\n"
+	"  local v = u(x)\n"
+	"  if n >= 32 then return v >= 0x80000000 and M or 0 end\n"
+	"  return (signed(v) // (1 << n)) & M\n"
+	"end\n"
+	"function b32.lrotate(x, n) local v, k = u(x), (tointeger(n) or floor(n)) & 31 return ((v << k) | (v >> (32 - k))) & M end\n"
+	"function b32.rrotate(x, n) return b32.lrotate(x, -(tointeger(n) or floor(n))) end\n"
+	"local function field(f, w) w = w or 1 if f < 0 then error(\"field cannot be negative\", 3) end if w <= 0 then error(\"width must be positive\", 3) end if f + w > 32 then error(\"trying to access non-existent bits\", 3) end return (1 << w) - 1 end\n"
+	"function b32.extract(x, f, w) local mask = field(f, w) return (u(x) >> f) & mask end\n"
+	"function b32.replace(x, v, f, w) local mask = field(f, w) return (u(x) & ~(mask << f) & M) | ((u(v) & mask) << f) end\n"
+	"_G.bit32 = b32\n"
 	"unpack = unpack or table.unpack\n"
 	"math.pow = math.pow or function(x, y) return x ^ y end\n"
 	"math.mod = math.mod or math.fmod\n"
@@ -1236,6 +1258,85 @@ static char const lua_compat_shims[] =
 	"table.maxn = table.maxn or function(t) local n = 0 for k in pairs(t) do if type(k) == \"number\" and k > n then n = k end end return n end\n"
 	"table.foreach = table.foreach or function(t, f) for k, v in pairs(t) do local r = f(k, v) if r ~= nil then return r end end end\n"
 	"table.foreachi = table.foreachi or function(t, f) for i = 1, #t do local r = f(i, t[i]) if r ~= nil then return r end end end\n";
+
+/* Lua 5.1's getfenv and setfenv, for the functions a script has (its own
+state's: no other script's environment is in reach). A function's
+environment is its _ENV upvalue; setfenv gives the function an upvalue of its
+own (not the chunk's, which every function of the script shares) */
+static boolean lua_fenv_function(
+	lua_State *state,
+	int index)
+{
+	lua_Debug debug;
+
+	if (lua_isfunction(state, index))
+	{
+		lua_pushvalue(state, index);
+		return TRUE;
+	}
+	if (lua_isnoneornil(state, index) || (lua_isinteger(state, index) && lua_tointeger(state, index) == 0))
+		return FALSE;
+	/* (a level: 1 is the function that calls getfenv) */
+	luaL_argcheck(state, lua_isinteger(state, index) && lua_tointeger(state, index) > 0, index,
+		"function or level expected");
+	if (!lua_getstack(state, (int)lua_tointeger(state, index), &debug))
+		luaL_argerror(state, index, "invalid level");
+	lua_getinfo(state, "f", &debug);
+	return TRUE;
+}
+
+/* the _ENV upvalue of the function on the top of the stack: its number, or 0 */
+static int lua_fenv_upvalue(
+	lua_State *state)
+{
+	int index;
+	char const *name;
+
+	for (index = 1; (name = lua_getupvalue(state, -1, index)) != NULL; index++)
+	{
+		lua_pop(state, 1);
+		if (!strcmp(name, "_ENV"))
+			return index;
+	}
+	return 0;
+}
+
+static int lua_getfenv(
+	lua_State *state)
+{
+	int upvalue;
+
+	if (!lua_fenv_function(state, 1) || lua_iscfunction(state, -1) || !(upvalue = lua_fenv_upvalue(state)))
+	{
+		lua_pushglobaltable(state);
+		return 1;
+	}
+	lua_getupvalue(state, -1, upvalue);
+	return 1;
+}
+
+static int lua_setfenv(
+	lua_State *state)
+{
+	int upvalue;
+
+	luaL_checktype(state, 2, LUA_TTABLE);
+	if (!lua_fenv_function(state, 1))
+	{
+		/* (setfenv(0, t) changed the running thread's: not here) */
+		return luaL_error(state, "setfenv: cannot set the global environment");
+	}
+	if (lua_iscfunction(state, -1) || !(upvalue = lua_fenv_upvalue(state)))
+		return luaL_error(state, "setfenv: cannot change the environment of that function");
+	/* a function with t as its own _ENV, whose upvalue is joined to */
+	if (luaL_loadstring(state, "local _ENV = ...; return function() return _ENV end") != LUA_OK)
+		return lua_error(state);
+	lua_pushvalue(state, 2);
+	lua_call(state, 1, 1);
+	lua_upvaluejoin(state, -2, upvalue, -1, 1);
+	lua_pop(state, 1);
+	return 1;
+}
 
 /* the libraries, as the header says */
 static void lua_open_sandboxed(
@@ -1286,6 +1387,8 @@ static void lua_open_sandboxed(
 	has neither) */
 	lua_getglobal(state, "load");
 	lua_setglobal(state, "loadstring");
+	lua_register(state, "getfenv", lua_getfenv);
+	lua_register(state, "setfenv", lua_setfenv);
 	if (luaL_dostring(state, lua_compat_shims) != LUA_OK)
 		lua_pop(state, 1);
 
@@ -1330,7 +1433,7 @@ package too, whose loaded table still holds io and the searchers that
 load files (Chimera leaves it) */
 	if (sandbox)
 	{
-		static char const *const removed[] = { "io", "dofile", "getfenv", "load", "loadfile", "loadstring", "require",
+		static char const *const removed[] = { "io", "dofile", "getfenv", "setfenv", "load", "loadfile", "loadstring", "require",
 			"package" };
 
 		for (index = 0; index < (short)NUMBEROF(removed); index++)
