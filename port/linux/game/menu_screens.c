@@ -19,7 +19,8 @@ nested page (VIEW, ADVANCED, UPDATES, FRIENDS) opens it in the same screen.
 
 The other screens drawn this way have files of their own (menu_quit.c:
 QUIT; menu_settings.c: SETTINGS and its saving question; menu_controls.c:
-CONTROLS SETUP; menu_profiles.c: PROFILES) and are listed in menu_screen_classes: this file opens them
+CONTROLS SETUP; menu_profiles.c: PROFILES; menu_main.c: the main menu) and
+are listed in menu_screen_classes: this file opens them
 in place of their widgets, and hands them the input and the drawing while
 they are up. Their pictures are the menus' own, drawn by menu_pictures.c;
 a page laid out as the settings pages draws their parts with
@@ -380,6 +381,9 @@ extern struct menu_screen_class const menu_saving_screen;
 extern struct menu_screen_class const menu_name_screen;
 extern struct menu_screen_class const menu_color_screen;
 extern struct menu_screen_class const menu_profiles_screen;
+extern struct menu_screen_class const menu_main_screen;
+boolean menu_main_shown(void);
+boolean virtual_keyboard_active(void);
 #ifndef HALO_CONSOLE_NO_CONTROLS
 extern struct menu_screen_class const menu_controls_screen;
 #endif
@@ -392,6 +396,7 @@ static struct menu_screen_class const *const menu_screen_classes[] =
 	&menu_name_screen,
 	&menu_color_screen,
 	&menu_profiles_screen,
+	&menu_main_screen,
 #ifndef HALO_CONSOLE_NO_CONTROLS
 	&menu_controls_screen,
 #endif
@@ -1483,6 +1488,14 @@ void menu_screens_update(
 		}
 		else if (!ui_widget_port_screen_shown_or_behind(menu_screens.under_tag))
 			menu_screens.suspended = NULL;
+	}
+	/* (the main menu on the overlay whenever its screen of widgets is the
+	screen up and nothing else of the overlay's is: menu_main.c) */
+	if (!menu_screens.active && !menu_screens.suspended && menu_open &&
+		!strcmp(config_string("display.menus_engine"), "overlay") && pc_menus_chupathingy() && ui_overlay_available() &&
+		!virtual_keyboard_active() && menu_main_shown())
+	{
+		open_class(&menu_main_screen);
 	}
 	if (menu_screens.debug_opened || !menu_open)
 		return;

@@ -3138,6 +3138,19 @@ static void duct_tape_logo_update(struct widget_instance *logo)
 	halo->vertical_offset = (short)drop;
 	tape->vertical_offset = (short)drop;
 }
+
+/* the same for the main menu drawn on the overlay (menu_main.c): whether
+the tape shows, and how far the logo drops */
+boolean pc_menu_duct_tape_logo(int *drop)
+{
+	int frame;
+
+	duct_tape_logo_first_read();
+	duct_tape_logo_sync(&duct_tape_logo, config_boolean(DUCT_TAPE_LOGO_SETTING));
+	if (duct_tape_logo_step(&duct_tape_logo, system_milliseconds(), &frame, drop))
+		ui_play_audio_feedback_sound(SOUND_CURSOR);
+	return frame == DUCT_TAPE_LOGO_TAPE_FRAME;
+}
 #endif
 
 /* ---------- Profiles: the player profiles, and a row to make one (as the
