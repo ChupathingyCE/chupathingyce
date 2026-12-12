@@ -951,11 +951,13 @@ static void observer_update_polynomial(
 /* port: whether this step of the observer is a frame shorter than a tick
 (a frame rate above 30): only then are the smallest turns kept
 (observer_apply_rotational_displacement, observer_rotational_displacement).
-At a tick a frame the observer steps as the Xbox's did, cutoff and all */
+At a tick a frame the observer steps as the Xbox's did, cutoff and all, and
+so do the scripts' camera snaps (camera_scripting.c's observer_update of
+0.0001 s, the Xbox's own) */
 static boolean observer_port_frame_within_tick(
 	void)
 {
-	return observer_globals.dtime < (real)(0.999/30.0);
+	return observer_globals.dtime > 0.001f && observer_globals.dtime < (real)(0.999/30.0);
 }
 
 static void observer_apply_rotational_displacement(
