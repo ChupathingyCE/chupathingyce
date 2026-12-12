@@ -6,8 +6,8 @@ missing, and we want your bug reports and logs.
 
 ## What you need
 
-- Chupathingy for Windows, Mac or Linux, the 64-bit build. SPV3 mode
-  isn't in the console or 32-bit builds.
+- Chupathingy for Windows, Mac or Linux, the 64-bit build, or the 64-bit
+  Android app. SPV3 mode isn't in the console or 32-bit builds.
 - Your Xbox maps, set up as usual ([Getting started](play/getting-started.md)).
 - Your own copy of SPV3 3.3.0: its release zip, the folder it unpacked to,
   or an SPV3 install.
@@ -33,6 +33,21 @@ stopped. Running it again also repairs a file that's damaged or missing.
 
 If you only have an SPV3 install and no release zip, copy the files by hand
 instead.
+
+## Install it on Android
+
+1. Copy SPV3 3.3.0's release zip to the phone, for example to Downloads.
+2. Hold the app's icon and choose **Import Halo PC maps**, or open the
+   touch controls' **Options** in the game and choose **Import maps**.
+3. Pick the zip.
+
+The app checks it and installs SPV3 the same way the setup screen does,
+straight from the zip; it isn't copied first. You need about 12 GB free on
+the phone, more if the zip is on the phone too. Pick the zip again to carry
+on after a stop or to repair. You can delete the zip after.
+
+Start the app again. With SPV3 installed it asks **Halo** or **SPV3** each
+time it starts.
 
 ## Copy the files by hand
 
