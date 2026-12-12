@@ -14,7 +14,9 @@ opens what it opened (the Xbox's CAMPAIGN and MULTIPLAYER screens, or
 PROFILES, SETTINGS and QUIT drawn on the overlay), with the same checks and
 the same history. This screen is up whenever that main menu is the screen
 up and nothing else of the overlay's is (menu_screens.c opens it), and goes
-when another screen of widgets opens over it. The pointer picks a row, a
+when another screen of widgets opens over it; for a frame it steps aside
+when the menus' own work for the main menu is due (attract mode starting,
+an error to show), which only the screen of widgets does. The pointer picks a row, a
 click is A, a right click B.
 */
 
@@ -46,6 +48,7 @@ void main_version_box_drawn(void);
 boolean pc_menu_konami_event(boolean button, short index, short value);
 void pc_menu_konami_keys(void);
 boolean pc_menu_duct_tape_logo(int *drop);
+boolean ui_widget_port_main_menu_work(void);
 
 enum
 {
@@ -80,6 +83,9 @@ static struct
 static struct
 {
 	short pointer_x, pointer_y;
+	/* stepped aside for a frame: the menus' own work for the main menu
+	(attract mode, an error) is due */
+	boolean held;
 } menu_main;
 
 /* whether the screen up is the Chupathingy main menu (its screen of
@@ -93,10 +99,23 @@ boolean menu_main_shown(
 	return name && !_stricmp(name, MAIN_MENU) && main_menu_screen_is_active();
 }
 
+/* (menu_screens.c, each frame nothing of the overlay's is up) whether to
+open it: the main menu is up, and it didn't just step aside */
+boolean menu_main_should_open(
+	void)
+{
+	if (menu_main.held)
+	{
+		menu_main.held = FALSE;
+		return FALSE;
+	}
+	return menu_main_shown();
+}
+
 static void main_open(
 	void)
 {
-	memset(&menu_main, 0, sizeof(menu_main));
+	menu_main.pointer_x = menu_main.pointer_y = 0;
 }
 
 static void main_press(
@@ -117,6 +136,12 @@ static boolean main_process(
 {
 	if (!menu_main_shown())
 	{
+		menu_screens_close();
+		return TRUE;
+	}
+	if (ui_widget_port_main_menu_work())
+	{
+		menu_main.held = TRUE;
 		menu_screens_close();
 		return TRUE;
 	}

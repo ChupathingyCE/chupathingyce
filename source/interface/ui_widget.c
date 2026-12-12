@@ -12387,6 +12387,24 @@ void ui_widget_port_screen_row_focus(
 		widget_instance_give_focus_directly(row, row);
 }
 
+/* port: whether the menus' own work for the main menu is due this frame
+(attract mode starting, an error to show), which the overlay's main menu
+leaves to the screen of widgets for a frame (menu_main.c) */
+boolean ui_widget_port_main_menu_work(
+	void)
+{
+	short index;
+
+	if (attract_mode_should_start() || widget_globals.deferred_dashboard_error_code != NONE)
+		return TRUE;
+	for (index = 0; index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; index++)
+	{
+		if (widget_globals.deferred_errors[index].error_code != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 boolean ui_widget_port_screen_press(
 	short button)
 {

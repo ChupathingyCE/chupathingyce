@@ -382,7 +382,7 @@ extern struct menu_screen_class const menu_name_screen;
 extern struct menu_screen_class const menu_color_screen;
 extern struct menu_screen_class const menu_profiles_screen;
 extern struct menu_screen_class const menu_main_screen;
-boolean menu_main_shown(void);
+boolean menu_main_should_open(void);
 boolean virtual_keyboard_active(void);
 #ifndef HALO_CONSOLE_NO_CONTROLS
 extern struct menu_screen_class const menu_controls_screen;
@@ -1493,7 +1493,7 @@ void menu_screens_update(
 	screen up and nothing else of the overlay's is: menu_main.c) */
 	if (!menu_screens.active && !menu_screens.suspended && menu_open &&
 		!strcmp(config_string("display.menus_engine"), "overlay") && pc_menus_chupathingy() && ui_overlay_available() &&
-		!virtual_keyboard_active() && menu_main_shown())
+		!virtual_keyboard_active() && menu_main_should_open())
 	{
 		open_class(&menu_main_screen);
 	}
