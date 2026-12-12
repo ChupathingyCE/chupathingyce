@@ -19,7 +19,8 @@ nested page (VIEW, ADVANCED, UPDATES, FRIENDS) opens it in the same screen.
 
 The other screens drawn this way have files of their own (menu_quit.c:
 QUIT; menu_settings.c: SETTINGS and its saving question; menu_controls.c:
-CONTROLS SETUP; menu_profiles.c: PROFILES) and are listed in menu_screen_classes: this file opens them
+CONTROLS SETUP; menu_profiles.c: PROFILES; menu_delta_profile.c: DELTA
+PROFILE) and are listed in menu_screen_classes: this file opens them
 in place of their widgets, and hands them the input and the drawing while
 they are up. Their pictures are the menus' own, drawn by menu_pictures.c;
 a page laid out as the settings pages draws their parts with
@@ -93,6 +94,7 @@ enum
 	MAXIMUM_LINES = 24,
 	MAXIMUM_STAGED = 96,
 	MAXIMUM_TARGETS = 40,
+	RETURN_DEPTH = 6,
 };
 
 /* the look: the pages of widgets' (640 by 480; the band and the bar run on
@@ -360,9 +362,11 @@ static struct
 	short pointer_x, pointer_y;
 	/* the screen up when it is one of the table's (NULL: a settings page) */
 	struct menu_screen_class const *class;
-	/* a screen of the table that opened the settings page up, which comes
-	back when the page closes */
-	struct menu_screen_class const *return_class;
+	/* the screens of the table under the one up (or the settings page up)
+	that opened it, the last the nearest: each comes back when the one it
+	opened closes (PROFILES under DELTA PROFILE under Delta Privacy) */
+	struct menu_screen_class const *returns[RETURN_DEPTH];
+	short return_count;
 	/* a screen of the table waiting under a screen of widgets it opened
 	(menu_screens_open_widget): it comes back when the screen of widgets
 	under them both (under_tag) is up again */
@@ -380,6 +384,9 @@ extern struct menu_screen_class const menu_saving_screen;
 extern struct menu_screen_class const menu_name_screen;
 extern struct menu_screen_class const menu_color_screen;
 extern struct menu_screen_class const menu_profiles_screen;
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+extern struct menu_screen_class const menu_delta_profile_screen;
+#endif
 #ifndef HALO_CONSOLE_NO_CONTROLS
 extern struct menu_screen_class const menu_controls_screen;
 #endif
@@ -392,6 +399,9 @@ static struct menu_screen_class const *const menu_screen_classes[] =
 	&menu_name_screen,
 	&menu_color_screen,
 	&menu_profiles_screen,
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+	&menu_delta_profile_screen,
+#endif
 #ifndef HALO_CONSOLE_NO_CONTROLS
 	&menu_controls_screen,
 #endif
@@ -772,13 +782,33 @@ static void defaults(
 
 /* ---------- opening and closing */
 
+/* a screen (a page: NULL, or a screen of the table) opened: the screen of
+the table up comes back after it; none up, nothing to come back to */
+static void return_push(
+	struct menu_screen_class const *opened)
+{
+	if (!menu_screens.active)
+	{
+		menu_screens.return_count = 0;
+		return;
+	}
+	if (!menu_screens.class || menu_screens.class == opened)
+		return;
+	if (menu_screens.return_count == RETURN_DEPTH)
+	{
+		memmove(menu_screens.returns, menu_screens.returns + 1, (RETURN_DEPTH - 1) * sizeof(menu_screens.returns[0]));
+		menu_screens.return_count--;
+	}
+	menu_screens.returns[menu_screens.return_count++] = menu_screens.class;
+}
+
 static void open_screen(
 	short screen)
 {
 	memset(menu_screens.row, 0, sizeof(menu_screens.row));
 	memset(menu_screens.first, 0, sizeof(menu_screens.first));
 	/* (opened from a screen of the table, SETTINGS: back to it after) */
-	menu_screens.return_class = menu_screens.active ? menu_screens.class : NULL;
+	return_push(NULL);
 	menu_screens.active = TRUE;
 	menu_screens.class = NULL;
 	menu_screens.screen = screen;
@@ -794,10 +824,13 @@ static void open_screen(
 static void close_screen(
 	void)
 {
-	if (menu_screens.return_class && menu_screens.class != menu_screens.return_class)
+	while (menu_screens.return_count > 0)
 	{
-		menu_screens.class = menu_screens.return_class;
-		menu_screens.return_class = NULL;
+		struct menu_screen_class const *class = menu_screens.returns[--menu_screens.return_count];
+
+		if (class == menu_screens.class)
+			continue;
+		menu_screens.class = class;
 		menu_screens.opened_time = system_milliseconds();
 		event_manager_flush();
 		if (menu_screens.class->resume)
@@ -806,7 +839,7 @@ static void close_screen(
 	}
 	menu_screens.active = FALSE;
 	menu_screens.class = NULL;
-	menu_screens.return_class = NULL;
+	menu_screens.return_count = 0;
 }
 
 static void open_class(
@@ -814,7 +847,7 @@ static void open_class(
 {
 	/* (opened from another screen of the table, CONTROLS SETUP from
 	SETTINGS: back to it after) */
-	menu_screens.return_class = menu_screens.active && menu_screens.class != class ? menu_screens.class : NULL;
+	return_push(class);
 	menu_screens.active = TRUE;
 	menu_screens.class = class;
 	menu_screens.opened_time = system_milliseconds();
