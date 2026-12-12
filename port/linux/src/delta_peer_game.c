@@ -79,6 +79,7 @@ network_rules.c) */
 unsigned network_rules_layout_newest(void);
 /* (and the game modes this build plays: NETWORK_RULES_MODES_PLAYED) */
 #include "../game/network_rules.h"
+#include "../game/game_assets.h"
 
 enum
 {
@@ -116,6 +117,11 @@ static struct
 	/* this machine's party tag, the Guide's (delta_peer_game_set_party_tag) */
 	int has_party_tag;
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
+	/* this machine's match ticket, the matchmaking client's
+	(delta_peer_game_set_match_ticket); and, hosting, matchmaking mode */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	int match_host;
 	/* the host's advertisement has had the old layout (released clients
 	before the tag read it): set once, kept */
 	int advertised_old;
@@ -704,6 +710,11 @@ int delta_peer_protocol(void)
 		in a build with the game browser) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_grenade_counts;
 #endif
+#if defined(HALO_CUSTOM_EDITION) && defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+		/* (OpenSauce's seats on bipeds, which this build's seat messages
+		take: port/linux/game/opensauce_units.c, network_objects.c) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_biped_seats;
+#endif
 #endif
 #endif
 #ifdef HALO_GAME_BROWSER
@@ -729,6 +740,10 @@ int delta_peer_protocol(void)
 		/* (a party's tag: the Guide's party says it to the host, and a host
 		keeps a party on one team where it can, party_teams.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_party_teams;
+		/* (matchmaking's tickets: the Guide's FIND GAME shows its host the
+		network's ticket; a host offers it only in matchmaking mode,
+		server_matchmaking.c) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_match_ticket;
 #endif
 #endif
 		/* (moderation: a client signs with its player key's moderator key; a
@@ -840,7 +855,17 @@ static void receive(void)
 			&length);
 
 		if (size == SOCKET_ERROR)
-			break;
+		{
+			int error = WSAGetLastError();
+
+			/* (one too big for the buffer, or Windows' word that an earlier
+			datagram found no one, is passed over and counted: the rest
+			behind it are still read. Anything else ends the frame's reads) */
+			if (error != WSAEMSGSIZE && error != WSAECONNRESET)
+				break;
+			count++;
+			continue;
+		}
 		if (size > 3 && (data[3] == _delta_message_voice_up || data[3] == _delta_message_voice_down))
 		{
 			voice++;
@@ -855,7 +880,8 @@ static void receive(void)
 		}
 		if (length < (int)sizeof(from) || from.sin_family != AF_INET)
 			continue;
-		/* (one too big is dropped by the session: read as one byte more) */
+		/* (one byte too big is read whole and dropped by the session; a
+		bigger one is cut short, and passed over above) */
 		delta_peer_receive(&delta_game.peer, GetTickCount(), (delta_u32)from.sin_addr.s_addr,
 			halo_ws_ntohs(from.sin_port), data, size);
 	}
@@ -949,14 +975,16 @@ static void client_map(void)
 		that have its file: port/linux/game/opensauce_session.c) */
 		if (theirs.family != _map_family_pack && opensauce_maps_named_flagged(name))
 			snprintf(message, sizeof(message), "You need %.63s (this exact version).", theirs.name);
-		/* (a map pack's, named <file>.<pack> in a MAP: its maps_<pack>) */
+		/* (a map pack's, named <file>.<pack> in a MAP: its assets_halo/<pack>) */
 		else if (theirs.family == _map_family_pack && strrchr(theirs.name, '.'))
 		{
 			const char *dot = strrchr(theirs.name, '.');
+			char folder[GAME_ASSETS_NAME_LENGTH + 1];
 
+			game_assets_pack_shown(dot + 1, folder, sizeof(folder));
 			snprintf(message, sizeof(message),
-				"Your maps_%s\\%.*s.map differs from the host's. Replace it with the host's in maps_%s.", dot + 1,
-				(int)(dot - theirs.name), theirs.name, dot + 1);
+				"Your %s/%.*s.map differs from the host's. Replace it with the host's in %s.", folder,
+				(int)(dot - theirs.name), theirs.name, folder);
 		}
 		else
 			snprintf(message, sizeof(message),
@@ -1114,7 +1142,7 @@ static void client_badge(void)
 
 #ifdef HALO_SERVER
 /* (Delta Control's link: plain types) */
-#include "../../../server/src/server_link.h"
+#include "../host/server_link.h"
 
 /* a joining game's BADGE_ASK: the certificate and the link key's signature
 of its nonce, this server's invite and the game's session
@@ -1241,6 +1269,7 @@ void delta_peer_game_host_frame(const struct delta_peer_game_machine *machines, 
 		delta_game.binding_read = 1;
 	}
 #endif
+	delta_peer_set_match_host(&delta_game.peer, delta_game.match_host);
 	receive();
 	identity_revoked_changed();
 #ifdef HALO_SERVER
@@ -1279,6 +1308,7 @@ void delta_peer_game_client_frame(int joined, delta_u32 host_ipv4, int host_spea
 	receive();
 	identity_revoked_changed();
 	delta_peer_client_set_party_tag(&delta_game.peer, delta_game.has_party_tag ? delta_game.party_tag : NULL);
+	delta_peer_client_set_match_ticket(&delta_game.peer, delta_game.has_match_ticket ? delta_game.match_ticket : NULL);
 	delta_peer_client_frame(&delta_game.peer, GetTickCount(), joined, host_ipv4, DELTA_PEER_PORT, host_speaks_delta,
 		(unsigned char)(machine_index >= 0 && machine_index < DELTA_PEER_MAXIMUM_MACHINES ? machine_index :
 			DELTA_WIRE_NO_MACHINE),
@@ -1950,6 +1980,40 @@ int delta_peer_game_machine_party_tag(int machine_index, unsigned char *tag)
 	return delta_peer_machine_party_tag(&delta_game.peer, machine_index, tag);
 }
 
+void delta_peer_game_set_match_ticket(const unsigned char *ticket)
+{
+	delta_game.has_match_ticket = ticket != NULL;
+	if (ticket)
+		memcpy(delta_game.match_ticket, ticket, sizeof(delta_game.match_ticket));
+	else
+		memset(delta_game.match_ticket, 0, sizeof(delta_game.match_ticket));
+}
+
+void delta_peer_game_set_match_host(int on)
+{
+	delta_game.match_host = on != 0;
+}
+
+int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticket, unsigned int *serial)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_machine_match_ticket(&delta_game.peer, machine_index, ticket, serial);
+}
+
+int delta_peer_game_machine_verified_account(int machine_index, unsigned char *account)
+{
+	struct delta_peer_identity identity;
+
+	if (!delta_game.ready || delta_game.role != _role_host ||
+		!delta_peer_game_player_identity(machine_index, 0, &identity) || !identity.bound || identity.other_network)
+	{
+		return 0;
+	}
+	memcpy(account, identity.account, DELTA_WIRE_PLAYER_ID_SIZE);
+	return 1;
+}
+
 int delta_peer_game_team_ready(void)
 {
 	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_team_ready(&delta_game.peer);
@@ -1978,7 +2042,7 @@ int delta_peer_game_server_badge(struct server_badge *badge)
 	return 1;
 }
 
-/* ---------- reports (port/linux/game/report_player.c, server/src/server_reports.c) */
+/* ---------- reports (port/linux/game/report_player.c, port/linux/host/server_reports.c) */
 
 void delta_peer_game_set_lobby_host(const struct delta_peer_lobby_host *host)
 {

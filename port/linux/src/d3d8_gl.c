@@ -21,6 +21,13 @@ Conventions carried over from the Xbox:
 - Vertex data is read from guest memory at draw time.
 */
 
+/* (the call trace's alone: tools/test_render_device_calltrace.py links its
+own stand-in in place of this file. A game build that defined it would log
+through functions only that stand-in has) */
+#ifdef D3D8_CALLTRACE
+#error "D3D8_CALLTRACE is for the renderer interface's call trace only, never a game build"
+#endif
+
 #include "plasma_model_shader.h" /* the Light effects (port/linux/src/plasma_model_shader.c) */
 #include "plasma_occlusion.h"
 #include "xgpu.h"
@@ -33,6 +40,7 @@ Conventions carried over from the Xbox:
 #include "thread_stop.h"
 #include "xgpu_tone_map.h"
 #include "modern_lighting.h"
+#include "opensauce_shader_extensions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -57,6 +65,9 @@ static void prep_vertex_program_made(struct vertex_shader_object *object);
 static void prep_note(unsigned long *noted, struct vertex_shader_object *object, BOOL immediate, BOOL lit,
 	BOOL plasma, BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel);
 static void prep_present(void);
+static void prep_note_pipeline(struct vertex_shader_object *object, BOOL immediate, BOOL lit, BOOL plasma,
+	BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel,
+	unsigned long long state, unsigned long long stencil, unsigned long target);
 #endif
 
 #ifdef HALO_BGFX
@@ -86,6 +97,9 @@ is HDR10 */
 static BOOL bg_hdr_targets(void);
 static void bg_tone_map(short x0, short y0, short x1, short y1);
 static BOOL bg_hdr10(void);
+/* display.glow's bloom over a window's 3D view (modern_lighting.c's
+halo_ml_bloom, drawn by bgfx) */
+static void bg_glow(short x0, short y0, short x1, short y1);
 #ifndef HALO_CONSOLE_NO_GPU_TRACE
 /* the draw list's frame (the tracing section): 0 its start, 1 its end, 2
 the next frame's end */
@@ -783,8 +797,10 @@ struct vertex_shader_object
 	unsigned char plasma_tried;
 #ifdef HALO_BGFX
 	/* as shader[], lit_shader[] and their Light effects forms, the bgfx
-	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4] */
-	void *bg_shader[8];
+	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4 + world * 8],
+	world the lit form that hands on the world position for OpenSauce's
+	shader extensions too */
+	void *bg_shader[16];
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -2804,7 +2820,7 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 		backends, and the game stops, before any window: CI's check) */
 		bg_shader_check_if_asked();
 #endif
-		/* (the dedicated server and a probe draw nothing: server/src) */
+		/* (the dedicated server and a probe draw nothing: port/linux/host) */
 		if (!config_boolean("debug.null_renderer") &&
 #ifdef HALO_GAME_BROWSER
 			!browser_headless() &&
@@ -4686,6 +4702,86 @@ static GLenum blend_equation(DWORD operation)
 }
 
 #ifdef HALO_CONSOLE_FILL_SAVERS
+/* the sky drawn after the opaque scene (render_window, render.c), on the
+pixels nothing in that scene coloured, the ones the sky's own draws,
+drawn first without depth, would have been seen on. A pixel's depth can't
+tell those apart: far terrain at the far plane's edge writes the cleared
+depth (1, the depth buffer's last step) as well, and a sky tested at that
+depth drew over it (d40's distant ridge). So a stencil bit the game never
+uses marks them: while the scene is drawn (HALO_SKY_LATE_COVER), every
+draw that writes colour sets it on each pixel it passes on, along with the
+game's own stencil writes; the sky (HALO_SKY_LATE_SKY) is then drawn where
+it is still clear. The window's clear (rasterizer_set_target) clears the
+stencil with the depth, to 0. Applied after the draw's own states. From
+Lord BirchWood's Vita port (its GXM device has its own) */
+enum
+{
+	HALO_SKY_LATE_OFF,
+	HALO_SKY_LATE_COVER,
+	HALO_SKY_LATE_SKY
+};
+
+/* (the game's stencil masks are 1 and 3: rasterizer_set_stencil_mode) */
+#define SKY_COVERED_STENCIL_BIT 0x80u
+
+static int device_sky_late;
+/* the depth and stencil surface the scene is drawn into (others: the
+draws as they are) */
+static const D3DSurface *device_sky_surface;
+
+/* the first-person weapon's box (render_window): the sky drawn first
+inside it, scissored, the rectangle normalized (-1 to 1, y down) within the
+viewport */
+static BOOL device_sky_box_on;
+static float device_sky_box[4];
+
+void halo_d3d_sky_box(const float *rectangle)
+{
+	device_sky_box_on = rectangle != NULL;
+	if (rectangle)
+		memcpy(device_sky_box, rectangle, sizeof(device_sky_box));
+}
+
+void halo_d3d_sky_late(int phase)
+{
+	device_sky_late = phase;
+	if (phase == HALO_SKY_LATE_COVER)
+		device_sky_surface = device.depth_stencil;
+}
+
+/* (this OpenGL renderer's draws only: the bgfx and native renderers draw
+the sky first) */
+int halo_d3d_sky_late_supported(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+		return 0;
+#endif
+#ifdef HALO_CONSOLE_NATIVE_RENDERER
+	if (cr_active())
+		return 0;
+#endif
+	return 1;
+}
+
+/* whether a stencil test passes on a stencil of 0, the cleared one the sky
+drawn first met: (reference & mask) compared with 0 */
+static BOOL stencil_passes_on_clear(GLenum function, GLuint reference, GLuint mask)
+{
+	GLuint value = reference & mask;
+
+	switch (function)
+	{
+	case GL_EQUAL:
+	case GL_LEQUAL: return value == 0;
+	case GL_NOTEQUAL:
+	case GL_GREATER: return value != 0;
+	case GL_GEQUAL:
+	case GL_ALWAYS: return TRUE;
+	default: return FALSE;
+	}
+}
+
 /* the game's scissor for the draws that follow (the dynamic lights' and the
 object shadows' passes over the structure: rasterizer_xbox_environment.c,
 rasterizer_xbox_shadows.c): the rectangle, normalized (-1 to 1, y down)
@@ -4726,6 +4822,31 @@ static void apply_raster_state(BOOL has_depth)
 	/* (glScissor takes the corner and the size, as glViewport does) */
 	memcpy(scissor, viewport, sizeof(scissor));
 #ifdef HALO_CONSOLE_FILL_SAVERS
+	if (device_sky_box_on)
+	{
+		/* (rounded outward two whole pixels, then within the viewport) */
+		float width = (float)device.viewport.Width, height = (float)device.viewport.Height;
+		GLint x0 = target_pixel((float)floor(device.viewport.X + (device_sky_box[0] + 1.0f) * 0.5f * width) - 2.0f, 0);
+		GLint y0 = target_pixel((float)floor(device.viewport.Y + (device_sky_box[1] + 1.0f) * 0.5f * height) - 2.0f, 1);
+		GLint x1 = target_pixel((float)ceil(device.viewport.X + (device_sky_box[2] + 1.0f) * 0.5f * width) + 2.0f, 0);
+		GLint y1 = target_pixel((float)ceil(device.viewport.Y + (device_sky_box[3] + 1.0f) * 0.5f * height) + 2.0f, 1);
+		GLint low_y = y0 < y1 ? y0 : y1, high_y = y0 < y1 ? y1 : y0;
+
+		if (x0 < viewport[0])
+			x0 = viewport[0];
+		if (low_y < viewport[1])
+			low_y = viewport[1];
+		if (x1 > viewport[0] + viewport[2])
+			x1 = viewport[0] + viewport[2];
+		if (high_y > viewport[1] + viewport[3])
+			high_y = viewport[1] + viewport[3];
+		scissor[0] = x0;
+		scissor[1] = low_y;
+		scissor[2] = x1 > x0 ? x1 - x0 : 0;
+		scissor[3] = high_y > low_y ? high_y - low_y : 0;
+	}
+	/* (never with the sky's box: that one is set only around the sky's
+	draws, this one only around the lights' and shadows' passes) */
 	if (device_scissor_on)
 	{
 		/* (the rectangle in the viewport's units, rounded outward a whole
@@ -4756,7 +4877,7 @@ static void apply_raster_state(BOOL has_depth)
 		glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
 	}
 #ifdef HALO_CONSOLE_FILL_SAVERS
-	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, (scissor[2] > 0 && scissor[3] > 0) || device_scissor_on);
+	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, (scissor[2] > 0 && scissor[3] > 0) || device_sky_box_on || device_scissor_on);
 #else
 	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, scissor[2] > 0 && scissor[3] > 0);
 #endif
@@ -4789,6 +4910,76 @@ static void apply_raster_state(BOOL has_depth)
 		}
 	}
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	{
+		BOOL stencil = has_depth && rs[D3DRS_STENCILENABLE];
+		GLenum function = GL_ALWAYS;
+		GLuint reference = 0, value_mask = 0, write_mask = 0;
+		GLenum operations[3] = {GL_KEEP, GL_KEEP, GL_KEEP};
+
+		if (stencil)
+		{
+			function = rs[D3DRS_STENCILFUNC] ? (GLenum)rs[D3DRS_STENCILFUNC] : GL_NEVER;
+			reference = rs[D3DRS_STENCILREF];
+			value_mask = rs[D3DRS_STENCILMASK];
+			operations[0] = stencil_operation(rs[D3DRS_STENCILFAIL]);
+			operations[1] = stencil_operation(rs[D3DRS_STENCILZFAIL]);
+			operations[2] = stencil_operation(rs[D3DRS_STENCILPASS]);
+			write_mask = rs[D3DRS_STENCILWRITEMASK];
+		}
+		if (device_sky_late != HALO_SKY_LATE_OFF && has_depth && device.depth_stencil == device_sky_surface)
+		{
+			if (device_sky_late == HALO_SKY_LATE_SKY)
+			{
+				/* the sky: on the pixels not covered, if its own test
+				passed on the cleared stencil it was drawn first on */
+				function = !stencil || stencil_passes_on_clear(function, reference, value_mask) ? GL_EQUAL : GL_NEVER;
+				reference = 0;
+				value_mask = SKY_COVERED_STENCIL_BIT;
+				operations[0] = operations[1] = operations[2] = GL_KEEP;
+				write_mask = 0;
+				stencil = TRUE;
+			}
+			else if (write && operations[0] == GL_KEEP && operations[1] == GL_KEEP &&
+				(operations[2] == GL_KEEP || operations[2] == GL_REPLACE))
+			{
+				/* the scene: the bit set where the draw passes, with the
+				game's own stencil written as it says (its modes keep the
+				stencil on a failed test, and keep or replace it on a
+				passing one) */
+				if (operations[2] == GL_KEEP)
+					write_mask = 0;
+				value_mask &= ~SKY_COVERED_STENCIL_BIT;
+				reference = (reference & ~SKY_COVERED_STENCIL_BIT) | SKY_COVERED_STENCIL_BIT;
+				write_mask = (write_mask & ~SKY_COVERED_STENCIL_BIT) | SKY_COVERED_STENCIL_BIT;
+				operations[2] = GL_REPLACE;
+				stencil = TRUE;
+			}
+		}
+		state_enable(&gl_state.stencil_test, GL_STENCIL_TEST, stencil);
+		if (stencil)
+		{
+			if (gl_state.stencil_function != function || gl_state.stencil_reference != (GLint)reference ||
+				gl_state.stencil_value_mask != value_mask)
+			{
+				gl_state.stencil_function = function;
+				gl_state.stencil_reference = (GLint)reference;
+				gl_state.stencil_value_mask = value_mask;
+				glStencilFunc(function, (GLint)reference, value_mask);
+			}
+			if (memcmp(gl_state.stencil_operations, operations, sizeof(operations)))
+			{
+				memcpy(gl_state.stencil_operations, operations, sizeof(operations));
+				glStencilOp(operations[0], operations[1], operations[2]);
+			}
+			if (gl_state.stencil_write_mask != write_mask)
+			{
+				gl_state.stencil_write_mask = write_mask;
+				glStencilMask(write_mask);
+			}
+		}
+	}
+#else
 	state_enable(&gl_state.stencil_test, GL_STENCIL_TEST, has_depth && rs[D3DRS_STENCILENABLE]);
 	if (has_depth && rs[D3DRS_STENCILENABLE])
 	{
@@ -4817,6 +5008,7 @@ static void apply_raster_state(BOOL has_depth)
 			glStencilMask(rs[D3DRS_STENCILWRITEMASK]);
 		}
 	}
+#endif
 
 	state_enable(&gl_state.blend, GL_BLEND, rs[D3DRS_ALPHABLENDENABLE] != 0);
 	if (rs[D3DRS_ALPHABLENDENABLE])
@@ -4993,6 +5185,46 @@ static BOOL per_pixel_lighting(void)
 		enabled = config_boolean("display.per_pixel_lighting") != 0;
 	}
 	return enabled;
+}
+
+/* an OpenSauce map's model shader extensions for the model draws until the
+next call (opensauce_shader_extensions.h): drawn by bgfx alone
+(d3d8_bgfx.inl's bg_opensauce_model), never by OpenGL */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_model;
+
+void xgpu_opensauce_model_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_model.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_model.draw = *draw;
+}
+
+/* the same for an environment shader's lightmap draws: a BSP's directional
+lightmaps (d3d8_bgfx.inl's bg_opensauce_lightmap) */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_lightmap;
+
+void xgpu_opensauce_lightmap_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_lightmap.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_lightmap.draw = *draw;
+}
+
+int xgpu_opensauce_model_supported(void)
+{
+#ifdef HALO_BGFX
+	return xgpu_bgfx ? 1 : 0;
+#else
+	return 0;
+#endif
 }
 
 /* the vertex constant register of each of the per-pixel lighting's
@@ -7065,9 +7297,12 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	GLint corners[4];
 
 #ifdef HALO_BGFX
-	/* (bgfx's: a pass of its own, d3d8_bgfx.inl) */
+	/* (bgfx's: passes of its own, d3d8_bgfx.inl; display.glow's bloom first,
+	over the light past white, or over the 8-bit view without display.hdr) */
 	if (bg_active())
 	{
+		if (halo_ml_glow_on())
+			bg_glow(x0, y0, x1, y1);
 		if (hdr.active)
 			bg_tone_map(x0, y0, x1, y1);
 		return;

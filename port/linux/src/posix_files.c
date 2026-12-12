@@ -153,6 +153,56 @@ int posix_rename_directory(const char *from, const char *to)
 	return rename(from, to);
 }
 
+int posix_move_link(const char *from, const char *to, int levels)
+{
+	char target[4096], moved[4100];
+	struct stat before, after;
+	ssize_t length = readlink(from, target, sizeof(target) - 1);
+	int absolute;
+
+	if (length <= 0 || stat(from, &before) != 0)
+		return 0;
+	target[length] = '\0';
+	absolute = target[0] == '/';
+	if (absolute)
+	{
+		if (rename(from, to) != 0)
+			return 0;
+	}
+	else
+	{
+		if (levels > 0)
+			snprintf(moved, sizeof(moved), "../%s", target);
+		else if (!strncmp(target, "../", 3))
+			snprintf(moved, sizeof(moved), "%s", target + 3);
+		else
+			return 0;
+		if (symlink(moved, to) != 0)
+			return 0;
+	}
+	if (stat(to, &after) != 0 || after.st_dev != before.st_dev || after.st_ino != before.st_ino)
+	{
+		if (absolute)
+			rename(to, from);
+		else
+			unlink(to);
+		return 0;
+	}
+	if (!absolute)
+		unlink(from);
+	return 1;
+}
+
+int posix_make_directory_link(const char *target, const char *path)
+{
+	return symlink(target, path);
+}
+
+int posix_remove_link(const char *path)
+{
+	return unlink(path);
+}
+
 int posix_sync(int descriptor)
 {
 #ifdef __APPLE__

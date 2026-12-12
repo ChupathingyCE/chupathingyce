@@ -939,6 +939,8 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #endif
 #include "text/unicode.h"
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
+#include "halo_console_features.h" /* port: HALO_GUIDE */
+#include "halo_menu_screens.h" /* port: menu_screens_waiting */
 #include "mcc_ui.h"
 #include "mcc_maps.h" /* port: the Workshop item PLAY handed over */
 
@@ -947,6 +949,11 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "opensauce_maps.h" /* port: opensauce_maps_cooperative_level */
+#ifdef HALO_GAME_BROWSER
+#include "lobby_screen.h" /* port: port/linux/game/lobby_screen.c */
+#endif
 #ifdef HALO_GAME_BROWSER
 /* port: network co-op from the Chupathingy menus' Select Map
 (port/linux/game/menu_functions.c) */
@@ -955,6 +962,21 @@ boolean pc_menus_host_cooperative_shown(void);
 boolean ui_widget_port_map_select_over_coop(void);
 boolean pc_menus_host_cooperative_choose(struct widget_instance *widget, char const *map_name,
 	boolean *widget_deleted);
+#define UI_COOP_HOSTING 1
+#define host_cooperative_shown pc_menus_host_cooperative_shown
+#define host_cooperative_choose pc_menus_host_cooperative_choose
+#elif defined(HALO_CONSOLE_NETWORK_COOP)
+/* port: network co-op from a console's ONLINE CO-OP (ui_widget.c), in the
+Xbox's menus: Select Map on the campaign's levels alone, then the lobby
+(console_host_cooperative_choose, below) */
+boolean ui_widget_port_map_select_over_coop(void);
+static boolean console_host_cooperative_shown(void);
+static boolean console_host_cooperative_choose(struct widget_instance *widget, char const *map_name,
+	boolean *widget_deleted);
+boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
+#define UI_COOP_HOSTING 1
+#define host_cooperative_shown console_host_cooperative_shown
+#define host_cooperative_choose console_host_cooperative_choose
 #endif
 #endif
 
@@ -2192,8 +2214,9 @@ static boolean pause_game_quit_to_main_menu(
 		return TRUE;
 	}
 	/* port: a multiplayer map played alone (New Game's MULTIPLAYER maps) is
-	not saved, so it never takes the place of the campaign's saved game */
-	if (main_get_current_solo_level() != NONE)
+	not saved, so it never takes the place of the campaign's saved game; an
+	OpenSauce map's campaign (SPV3's missions) is, as Halo PC keeps it */
+	if (main_current_map_is_campaign())
 		game_state_save_to_persistent_storage();
 	main_goto_main_menu();
 	return TRUE;
@@ -2218,9 +2241,13 @@ static boolean multiplayer_type_menu_initialize(
 	/* port: the Multiplayer menu ends a network game left behind, as System
 	Link's list does when it opens (network_game_server_list_initialize):
 	Online Games' joins and games (browser_screen.c) have no such list to
-	come back to */
-	network_game_cancel(widget, event, widget_deleted);
-	network_game_accept_remote_connections(FALSE);
+	come back to; not back from the preview's SELECT PROFILE, whose game is
+	still to be joined (lobby_screen.c) */
+	if (!lobby_screen_adding_players())
+	{
+		network_game_cancel(widget, event, widget_deleted);
+		network_game_accept_remote_connections(FALSE);
+	}
 #endif
 	/* port: and no co-op player's controller, which one player with one
 	gamepad gives back to the keyboard's (xinput_sdl.c's port_gamepad): its
@@ -2270,6 +2297,15 @@ static boolean clear_multiplayer_player_joins(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+#ifdef HALO_GAME_BROWSER
+	/* port: SELECT PROFILE over a game's preview (lobby_screen.c's ADD
+	PLAYERS): the joins alone, not the game being joined */
+	if (lobby_screen_adding_players())
+	{
+		player_ui_clear_multiplayer_joins();
+		return TRUE;
+	}
+#endif
 	dispose_global_network_game_client();
 	dispose_global_network_game_server();
 	player_ui_clear_multiplayer_joins();
@@ -2506,15 +2542,30 @@ static boolean main_menu_initialize(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
-	player_ui_clear_multiplayer_joins();
-	player_ui_clear_multiplayer_variant();
-	dispose_global_network_game_client();
-	dispose_global_network_game_server();
-	network_game_accept_remote_connections(FALSE);
+#ifdef HALO_GAME_BROWSER
+	/* port: back from the preview's SELECT PROFILE over the main menu
+	(Online Games opened by an invite, Discord's Join or a party:
+	lobby_screen.c): the players picked and the game being joined stay */
+	if (!lobby_screen_adding_players())
+#endif
+	{
+		player_ui_clear_multiplayer_joins();
+		player_ui_clear_multiplayer_variant();
+		dispose_global_network_game_client();
+		dispose_global_network_game_server();
+		network_game_accept_remote_connections(FALSE);
+	}
 	player_spawn_count = 1;
 	/* port: as multiplayer_type_menu_initialize */
 	player_ui_reset_single_player_local_player_controllers();
-	player_ui_end_editing_profile();
+#ifdef HALO_GUIDE
+	/* port: not while the Chupathingy menus' SETTINGS drawn on the overlay
+	waits under a screen of widgets it opened over the main menu (CHANGE
+	NAME's, CHANGE COLOR's), whose B brings the main menu back: the profile
+	is still being edited (port/linux/game/menu_screens.c) */
+	if (!menu_screens_waiting())
+#endif
+		player_ui_end_editing_profile();
 	if (!ui_main_menu_music_active())
 		ui_start_main_menu_music();
 	return TRUE;
@@ -3175,7 +3226,7 @@ static boolean create_and_begin_editing_new_player_profile(
 	return result;
 }
 
-#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+#if defined(HALO_MAP_LIST) && defined(UI_COOP_HOSTING)
 /* port: the co-op game's Select Map list up (NULL for none), whose view is
 the campaign's levels alone (ui_map_list_coop_only) */
 static struct widget_instance *coop_level_list;
@@ -3206,12 +3257,12 @@ static boolean multiplayer_level_list_initialize(
 	Edition maps */
 	short level_count;
 	char **level_names;
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* (ONLINE CO-OP's: a co-op game's, menu_functions.c) */
-	boolean coop = ui_widget_port_map_select_over_coop() && pc_menus_host_cooperative_shown();
+	boolean coop = ui_widget_port_map_select_over_coop() && host_cooperative_shown();
 #endif
 
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* (a co-op game's list has the campaign's levels alone while it's up,
 	#1736; any other the maps and, when hosting, the levels after them) */
 	coop_level_list = coop ? widget : NULL;
@@ -3229,10 +3280,11 @@ static boolean multiplayer_level_list_initialize(
 	ui_map_list_refresh(event_handler_functions.multiplayer_levels);
 	level_count = (short)ui_map_list_count();
 	level_names = ui_map_list_names();
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* (and the campaign's levels after them, for network co-op, when this
-	machine hosts with the Chupathingy menus: menu_functions.c) */
-	if (pc_menus_host_cooperative_shown())
+	machine hosts with the Chupathingy menus: menu_functions.c; a console's
+	in ONLINE CO-OP's list alone) */
+	if (host_cooperative_shown())
 		level_count = (short)ui_map_list_count_with_campaign();
 #endif
 #else
@@ -3267,7 +3319,7 @@ static boolean multiplayer_level_list_initialize(
 	if (level_count && mcc_maps_level_first(level_names[0]))
 		widget->parameters.list.selected_index = 0;
 #endif
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* port: ONLINE CO-OP's: on the campaign's first level (menu_functions.c's
 	pc_menus_coop_online), the list the levels alone */
 	if (coop)
@@ -3781,9 +3833,78 @@ boolean ui_widget_event_handler_function_invoke(
 			return pc_menu_event_function_invoke(widget, event, 0, widget_deleted);
 		}
 	}
+	/* port: and the PC version's functions that only press a button for the
+	mouse, by the PC's own numbers: SPV3's menus' BACK buttons run "mouse
+	emit back event" (109), and their rows "mouse emit accept event" (108)
+	on a click. They run as the port's menus' own of the same names, which
+	press the button. SPV3's own menus only (SPV3 mode) */
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	if (spv3_mode_own_ui_open(cache_file_loaded_map_name()))
+	{
+		static struct
+		{
+			word pc_function_index;
+			char const *name;
+		} const pc_button_functions[] =
+		{
+			{ 108, "mouse emit accept event" },
+			{ 109, "mouse emit back event" },
+		};
+		extern char const *pc_menu_function_name(long function_index);
+		extern boolean pc_menu_event_function_invoke(struct widget_instance *widget, struct event_record *event,
+			long function_index, boolean *widget_deleted);
+		long button_function;
+		long port_index;
+		char const *name;
+
+		for (button_function = 0; button_function < (long)NUMBEROF(pc_button_functions); button_function++)
+		{
+			if (pc_button_functions[button_function].pc_function_index != function_index)
+				continue;
+			for (port_index = 0; (name = pc_menu_function_name(port_index)) != NULL; port_index++)
+			{
+				if (!strcmp(name, pc_button_functions[button_function].name))
+					return pc_menu_event_function_invoke(widget, event, port_index, widget_deleted);
+			}
+		}
+	}
+#endif
 	error(2, "invalid event_handler_function");
 	return FALSE;
 }
+
+#ifdef HALO_GUIDE
+/* port: a function run by its name (the Xbox's, or the menus' own,
+menu_tags.c's port_function_names) for the first player's screen up, as a
+handler of it would run it: for the Chupathingy menus' screens drawn on the
+overlay (port/linux/game/menu_settings.c), whose rows run what their
+widgets ran. FALSE if there is no such function, no screen, or it failed */
+boolean ui_widget_port_run_function(
+	char const *name)
+{
+	extern char const *pc_menu_function_name(long function_index);
+	extern struct widget_instance *ui_widget_port_top_screen(void);
+	struct widget_instance *widget = ui_widget_port_top_screen();
+	boolean deleted = FALSE;
+	long index;
+
+	if (!widget || !name)
+		return FALSE;
+	while (widget->focused_child)
+		widget = widget->focused_child;
+	for (index = 0; index < NUMBEROF(event_handler_function_list.names); index++)
+	{
+		if (event_handler_function_list.names[index] && !strcmp(event_handler_function_list.names[index], name))
+			return ui_widget_event_handler_function_invoke(widget, NULL, (word)index, &deleted);
+	}
+	for (index = 0; pc_menu_function_name(index); index++)
+	{
+		if (!strcmp(pc_menu_function_name(index), name))
+			return ui_widget_event_handler_function_invoke(widget, NULL, (word)(PC_MENU_FUNCTION_BASE + index), &deleted);
+	}
+	return FALSE;
+}
+#endif
 
 /* port: a function's name, as the tags name it, by its index (NULL past the
 last), for the menus' files (port/linux/game/menu_tags.c) */
@@ -4433,6 +4554,33 @@ static boolean playlist_profile_change_slayer_rules(
 	return FALSE;
 }
 
+/* port: a built-in profile (Default, Inverted) chosen for multiplayer, where
+its empty name can't be used (player_name_valid): the player's own made from
+it, with the first unused untitled name ("New001") and its controls, as
+Settings makes one (pc_menu_profile_edit_begin). A new install has only the
+built-in ones, and the screens that ask for a profile had no way to make one.
+Its index (profile the new one), else NONE */
+static long player_profile_port_own_from_built_in(
+	short controller_index,
+	struct player_profile *profile)
+{
+	wchar_t name[128];
+	struct player_profile own;
+	long profile_index;
+
+	saved_game_file_get_useable_untitled_profile_name(name);
+	name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1] = L'\0';
+	if (!name[0])
+		return NONE;
+	profile_index = player_profile_new(controller_index, name);
+	if (profile_index == NONE || !player_profile_get(profile_index, &own))
+		return NONE;
+	own.controller_settings = profile->controller_settings;
+	player_profile_save(profile_index, &own);
+	*profile = own;
+	return profile_index;
+}
+
 static boolean player_profile_set_for_game_1wide(
 	struct widget_instance *widget,
 	struct event_record *event,
@@ -4462,20 +4610,32 @@ static boolean player_profile_set_for_game_1wide(
 	}
 	if (player_profile_get(available_profiles[spinner_list->parameters.list.selected_index], &profile))
 	{
+		long profile_index = available_profiles[spinner_list->parameters.list.selected_index];
+
+		/* port: a built-in one, Default or Inverted, has no name: the player's
+		own made from it */
+		if (player_profile_list_built_in(profile_index) &&
+			!player_name_valid(profile.player_name, NUMBEROF(profile.player_name)))
+		{
+			profile_index = player_profile_port_own_from_built_in(controller_index, &profile);
+			if (profile_index == NONE)
+			{
+				display_error_deferred(37, NONE, TRUE, FALSE);
+				ui_play_audio_feedback_sound(4);
+				return FALSE;
+			}
+		}
 		/* port: not a profile whose name the host's ban command could not
 		name (one made before names were checked: player_name_valid) */
 		if (!player_name_valid(profile.player_name, NUMBEROF(profile.player_name)))
 		{
-			/* (a built-in one, Default or Inverted, has no name to rename) */
 			display_error_text_deferred(
-				player_profile_list_built_in(available_profiles[spinner_list->parameters.list.selected_index]) ?
-					L"Sorry, built-in\r\nprofiles can't be\r\nused in multiplayer.\r\nPlease pick your own." :
-					L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile.",
+				L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile.",
 				controller_index);
 			ui_play_audio_feedback_sound(4);
 			return FALSE;
 		}
-		player_ui_set_active_player_profile(controller_index, available_profiles[spinner_list->parameters.list.selected_index], &profile);
+		player_ui_set_active_player_profile(controller_index, profile_index, &profile);
 		return TRUE;
 	}
 	error(2, "failed to retrieve user selected player profile");
@@ -6213,11 +6373,11 @@ static boolean multiplayer_level_select(
 			level_list->parameters.list.selected_index < ui_map_list_count_with_campaign(),
 		"invalid multiplayer level specified from 'multiplayer level list' list widget");
 	map_name = ui_map_list_names()[level_list->parameters.list.selected_index];
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* (a campaign level: a network co-op game, which goes on to GAME SETUP
-	rather than the gametypes: menu_functions.c) */
+	rather than the gametypes: menu_functions.c; on a console, to the lobby) */
 	if (ui_map_list_row_is_campaign(level_list->parameters.list.selected_index))
-		return pc_menus_host_cooperative_choose(widget, map_name, widget_deleted);
+		return host_cooperative_choose(widget, map_name, widget_deleted);
 #endif
 #else
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 1298,
@@ -6770,12 +6930,53 @@ boolean ui_widget_port_cooperative_level_choose(
 {
 	struct network_game_server *server = global_network_game_server_get();
 
-	if (!server || !map_name || main_get_solo_level_from_name(map_name) == NONE)
+	if (!server || !map_name)
 		return FALSE;
+	/* (an OpenSauce campaign map, SPV3's, with network.opensauce_coop on:
+	opensauce_session.c, which the original Xbox's build leaves out) */
+#ifdef HALO_GAME_BROWSER
+	if (main_get_solo_level_from_name(map_name) == NONE && !opensauce_maps_cooperative_level(map_name))
+		return FALSE;
+#else
+	if (main_get_solo_level_from_name(map_name) == NONE)
+		return FALSE;
+#endif
 	/* (the level and its co-op settings together; or nothing yet, while
 	the host is asked about leaving an MCC map: network_server_manager.c) */
 	return network_game_server_port_change_cooperative_level(server, map_name, difficulty);
 }
+
+#if defined(HALO_MAP_LIST) && !defined(HALO_GAME_BROWSER) && defined(HALO_CONSOLE_NETWORK_COOP)
+/* port: whether Select Map is a console's ONLINE CO-OP's (ui_widget.c), on a
+game this machine hosts over the network: its list the campaign's levels */
+static boolean console_host_cooperative_shown(
+	void)
+{
+	return ui_widget_port_map_select_over_coop() && global_network_game_server_get() != NULL &&
+		!network_game_is_splitscreen_local();
+}
+
+/* a level chosen there: the co-op game set up on it at the difficulty last
+played, and the lobby in Select Map's place, as the gametypes' choice
+opens it (the Xbox's menus have no GAME SETUP). FALSE stays on Select Map */
+static boolean console_host_cooperative_choose(
+	struct widget_instance *widget,
+	char const *map_name,
+	boolean *widget_deleted)
+{
+	short difficulty = (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1);
+
+	if (!ui_widget_port_cooperative_level_choose(map_name, difficulty))
+	{
+		ui_play_audio_feedback_sound(4);
+		return FALSE;
+	}
+	ui_play_audio_feedback_sound(2);
+	return ui_widget_port_open(widget,
+		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
+		widget_deleted);
+}
+#endif
 
 /* the gametype chosen (as multiplayer_profile_set_for_game), the server's
 if there is one */
@@ -6904,12 +7105,22 @@ boolean ui_widget_port_multiplayer_player(
 
 	if (controller_index < 0 || controller_index >= 4 || !player_profile_get(profile_index, &profile))
 		return FALSE;
+	/* (a built-in one: the player's own made from it) */
+	if (player_profile_list_built_in(profile_index) &&
+		!player_name_valid(profile.player_name, NUMBEROF(profile.player_name)))
+	{
+		profile_index = player_profile_port_own_from_built_in(controller_index, &profile);
+		if (profile_index == NONE)
+		{
+			display_error_deferred(37, NONE, TRUE, FALSE);
+			ui_play_audio_feedback_sound(4);
+			return FALSE;
+		}
+	}
 	if (!player_name_valid(profile.player_name, NUMBEROF(profile.player_name)))
 	{
 		display_error_text_deferred(
-			player_profile_list_built_in(profile_index) ?
-				L"Sorry, built-in\r\nprofiles can't be\r\nused in multiplayer.\r\nPlease pick your own." :
-				L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile.",
+			L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile.",
 			controller_index);
 		ui_play_audio_feedback_sound(4);
 		return FALSE;
