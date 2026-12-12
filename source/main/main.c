@@ -1045,7 +1045,10 @@ short main_get_difficulty(
 boolean main_saving_map(
 	void)
 {
-	return main_globals.saving_map;
+	/* port: a save held by a skippable cutscene (main_save_map_private)
+	isn't one the scripts wait on: one that waits on game_saving before its
+	cinematic_skip_stop would wait forever */
+	return main_globals.saving_map && !cinematic_port_skip_holds_saves();
 }
 
 void main_save_cancel(
@@ -2799,6 +2802,32 @@ static void main_save_map_private(
 		boolean save_map_safely = main_globals.save_map_safely;
 		boolean save_map = FALSE;
 
+		/* port: held while a skippable cutscene's checkpoint exists
+		(cinematics.c): a timed save counts the held ticks as unable to save
+		and gives up when one never safe would; game_save_totally_unsafe
+		gives up at once; game_save_no_timeout waits for the cutscene to end,
+		and a skip lets go of it as it did */
+		if (cinematic_port_skip_holds_saves())
+		{
+			long current_tick = game_time_get();
+			long ticks = current_tick-main_save_last_tick;
+
+			if (current_tick < main_save_last_tick)
+				ticks = 0;
+			main_save_last_tick = current_tick;
+			if (!save_map_safely ||
+				(main_globals.save_map_timeout && (main_globals.ticks_unable_to_save += ticks) > 240))
+			{
+				if (debug_game_save)
+					console_printf(FALSE, "gave up trying to save (a skippable cutscene's checkpoint)");
+#ifdef HALO_CONSOLE_CHECKPOINT_TRACE
+				main_save_trace_end("gave up");
+#endif
+				main_globals.saving_map = FALSE;
+			}
+			return;
+		}
+
 		if (save_map_safely)
 		{
 			/* port: the counts below are of game ticks, as on the Xbox, whose
@@ -2867,6 +2896,8 @@ static void main_save_map_private(
 #endif
 			/* port: remember where the players are, for network co-op respawns */
 			players_note_checkpoint();
+			/* port: (a skippable cutscene's checkpoint, cinematics.c) */
+			cinematic_port_skip_note_saved();
 			hud_autosave(TRUE);
 			main_globals.save_map_completed = TRUE;
 			main_globals.saving_map = FALSE;
