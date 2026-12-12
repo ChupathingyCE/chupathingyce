@@ -59,6 +59,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
+#include "objects/object_types.h"
 #include "objects/objects.h"
 #include "physics/collision_usage.h"
 #include "physics/collisions.h"
@@ -267,6 +268,20 @@ static struct
 	boolean spawning;
 	/* the ticks since the game began ($ticks) */
 	long game_start_tick;
+	/* the object tags the game doesn't make this game (disable_object),
+	and whether it makes no vehicles or no items of the map's at all */
+	long disabled_tags[32];
+	short disabled_tag_count;
+	boolean no_vehicles;
+	boolean no_objects;
+	/* commands waiting after a w8 (execute_command_sequence) */
+	struct
+	{
+		unsigned long due;
+		long player;
+		char text[256];
+	} waiting[16];
+	short waiting_count;
 } sapp = { FALSE, FALSE, FALSE, TRUE, "", { { 0 } }, { { 0 } }, NONE, NONE, NONE, NONE, FALSE, 0 };
 
 /* ---------- random numbers (the scripts' own: the game's are the game's) */
@@ -1686,6 +1701,7 @@ static boolean sapp_server_read(
 	unsigned int size);
 
 static boolean sapp_write(unsigned int address, void const *value, unsigned int size);
+static long sapp_statistic_sum(short const *values, short count);
 
 static boolean sapp_read(
 	unsigned int address,
@@ -1887,6 +1903,17 @@ is), and the globals they point at */
 #define SAPP_GAME_VARIANT (SAPP_GLOBALS_BASE + 0x0500)
 #define SAPP_NETWORK_STRUCT (SAPP_GLOBALS_BASE + 0x1000)
 #define SAPP_SERVER_PORT (SAPP_GLOBALS_BASE + 0x2000)
+/* each player's statistics, 0x30 bytes a player (Halo PC's: the player's
+handle at +0x4, kills +0x8, assists +0x10, betrayals and suicides +0x18,
+deaths +0x1A, suicides +0x1C, the game type's own at +0x1E to +0x22) */
+#define SAPP_STATISTICS (SAPP_GLOBALS_BASE + 0x3000)
+#define SAPP_STATISTICS_STRIDE 0x30u
+#define SAPP_STATISTICS_PLAYERS 16u
+/* the carnage report's two timers (floats, seconds) and whether the game
+is over (1 while it shows) */
+#define SAPP_POSTGAME_TIMER (SAPP_GLOBALS_BASE + 0x3800)
+#define SAPP_POSTGAME_TIMER_2 (SAPP_GLOBALS_BASE + 0x3810)
+#define SAPP_GAME_OVER (SAPP_GLOBALS_BASE + 0x3820)
 /* Halo PC's game variant (0xD8 bytes) and the network struct's parts:
 the server's name (wide, at +0x8) and each player's (wide, 0x20 bytes
 apart, Custom Edition's from +0x1EA) */
@@ -1930,6 +1957,12 @@ static struct sapp_signature const sapp_signatures[] =
 	{ "668B0D??????000BF2C605", 3, SAPP_SERVER_PORT, "server port" },
 	/* Race's globals */
 	{ "BF??????00F3ABB952000000", 1, SAPP_PC_RACE_GLOBALS, "race globals" },
+	/* each player's statistics */
+	{ "33C0BF??????00F3AB881D", 3, SAPP_STATISTICS, "statistics" },
+	/* the carnage report's timers, and the game's being over */
+	{ "C3D905????????D864240CD915????????D81D", 3, SAPP_POSTGAME_TIMER, "postgame timer" },
+	{ "74??D905????????D864240CD915????????D81D", 4, SAPP_POSTGAME_TIMER_2, "postgame timer" },
+	{ "C705????????03??????75??C6", 2, SAPP_GAME_OVER, "game over" },
 };
 
 /* Custom Edition's server's fixed addresses for the same, which scripts use
@@ -1951,6 +1984,7 @@ static struct sapp_fixed const sapp_fixed[] =
 	{ 0x006C7960u, SAPP_NETWORK_STRUCT_SIZE, SAPP_NETWORK_STRUCT, "network struct" },
 	{ 0x005A91A0u, 2, SAPP_SERVER_PORT, "server port" },
 	{ 0x005BDFA0u, 0xCC, SAPP_PC_RACE_GLOBALS, "race globals" },
+	{ 0x005BD898u, SAPP_STATISTICS_STRIDE * SAPP_STATISTICS_PLAYERS, SAPP_STATISTICS, "statistics" },
 };
 
 /* the network struct's name bytes a script wrote, until a name is whole */
@@ -2109,6 +2143,52 @@ static boolean sapp_global_read(
 		sapp_network_struct(address - SAPP_NETWORK_STRUCT, value, size);
 		return TRUE;
 	}
+	if (address >= SAPP_STATISTICS && address + size <= SAPP_STATISTICS + SAPP_STATISTICS_STRIDE *
+		SAPP_STATISTICS_PLAYERS)
+	{
+		unsigned int at;
+
+		for (at = 0; at < size; at++)
+		{
+			unsigned int offset = address + at - SAPP_STATISTICS;
+			unsigned int slot = offset / SAPP_STATISTICS_STRIDE, field = offset % SAPP_STATISTICS_STRIDE;
+			long handle = sapp_player_handle((long)slot + 1);
+			struct player_datum *player = handle == NONE ? NULL : (struct player_datum *)datum_get(player_data, handle);
+			unsigned char row[SAPP_STATISTICS_STRIDE];
+			unsigned int word;
+
+			memset(row, 0, sizeof(row));
+			word = handle == NONE ? 0xFFFFFFFFu : (unsigned int)handle;
+			memcpy(row + 0x4, &word, 4);
+			if (player)
+			{
+				unsigned short value;
+
+				value = (unsigned short)sapp_statistic_sum(player->statistics.kills, 4);
+				memcpy(row + 0x8, &value, 2);
+				value = (unsigned short)sapp_statistic_sum(player->statistics.assists, 4);
+				memcpy(row + 0x10, &value, 2);
+				value = (unsigned short)(player->statistics.friendly_fire_kills + player->statistics.suicides);
+				memcpy(row + 0x18, &value, 2);
+				value = (unsigned short)player->statistics.deaths;
+				memcpy(row + 0x1A, &value, 2);
+				value = (unsigned short)player->statistics.suicides;
+				memcpy(row + 0x1C, &value, 2);
+			}
+			value[at] = row[field];
+		}
+		return TRUE;
+	}
+	if (address >= SAPP_POSTGAME_TIMER && address + size <= SAPP_GAME_OVER + 4)
+	{
+		unsigned char row[0x24];
+
+		memset(row, 0, sizeof(row));
+		number = game_engine_running() && game_engine_postgame_mode() != 0 ? 1 : 0;
+		memcpy(row + (SAPP_GAME_OVER - SAPP_POSTGAME_TIMER), &number, 4);
+		memcpy(value, row + (address - SAPP_POSTGAME_TIMER), size);
+		return TRUE;
+	}
 	if (address >= SAPP_SERVER_PORT && address + size <= SAPP_SERVER_PORT + 2)
 	{
 		/* (the game's port, 2302 as Halo PC's; this server's own goes over
@@ -2212,6 +2292,10 @@ static int sapp_server_write(
 		lua_log_once("time limit set", "the time limit set by a script: %d minutes", (int)options->time_limit);
 		return TRUE;
 	}
+	/* the carnage report's timers: the server's own (postgame_seconds)
+	decides; a script moving on calls sv_map_next */
+	if (address >= SAPP_POSTGAME_TIMER && address + size <= SAPP_POSTGAME_TIMER_2 + 4)
+		return TRUE;
 	/* the server's name (wide), once its end is written */
 	if (address >= SAPP_NETWORK_STRUCT + SAPP_SERVER_NAME_OFFSET &&
 		address + size <= SAPP_NETWORK_STRUCT + SAPP_SERVER_NAME_OFFSET + sizeof(sapp_name_written))
@@ -2245,7 +2329,7 @@ static int sapp_server_write(
 		}
 		return TRUE;
 	}
-	if ((address >= SAPP_STAND_IN_BASE && address < SAPP_GLOBALS_BASE + 0x3000) ||
+	if ((address >= SAPP_STAND_IN_BASE && address < SAPP_GLOBALS_BASE + 0x4000) ||
 		(address >= 0x00400000u && address < 0x00800000u))
 	{
 		sapp_refused_once(TRUE, address, address < 0x005A0000u ? "the server's code" : "a server global");
@@ -2412,7 +2496,8 @@ static char const *const sapp_accepted_commands[] =
 	"use_new_vehicle_update_scheme", "vehicle_incremental_rate", "projectile_incremental_rate", "no_lead",
 	"antispam", "anticheat", "aimbot_ban", "antiwarp", "anticamp", "sv_tk_ban", "sv_tk_cooldown", "sv_tk_grace",
 	"sapp_console", "sapp_rcon", "sapp_mapcycle", "save_scores", "max_idle", "afk_kick", "msg_prefix_disable",
-	"motd", "set_ccolor", "admin_prefix", "log", "log_name", "log_note", "zombies", "kill_feed",
+	"motd", "set_ccolor", "admin_prefix", "log", "log_name", "log_note", "zombies", "kill_feed", "block_tc",
+	"disable_sj",
 };
 
 int lua_sapp_command(
@@ -2693,6 +2778,199 @@ int lua_sapp_command(
 		}
 		return LUA_SAPP_COMMAND_DONE;
 	}
+	if (!_stricmp(name, "set") && count >= 3)
+	{
+		/* (a script's own variable, add_var's, made if need be) */
+		struct sapp_variable *variable = sapp_variable_find(words[1]);
+		short slot;
+
+		for (slot = 0; !variable && slot < SAPP_MAXIMUM_VARIABLES; slot++)
+		{
+			if (sapp.variables[slot].used)
+				continue;
+			variable = &sapp.variables[slot];
+			memset(variable, 0, sizeof(*variable));
+			variable->used = TRUE;
+			variable->type = _sapp_variable_global_string;
+			csstrncpy(variable->name, words[1][0] == '$' ? words[1] + 1 : words[1], SAPP_VARIABLE_NAME_LENGTH - 1);
+		}
+		if (!variable)
+			return LUA_SAPP_COMMAND_REFUSED;
+		if (variable->type < _sapp_variable_player_string)
+			snprintf(variable->global, sizeof(variable->global), "%s", words[2]);
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if (!_stricmp(name, "rider_ejection") && count >= 2)
+	{
+		/* (the game's own setting: riders thrown from a flipped vehicle) */
+		extern boolean rider_ejection;
+
+		rider_ejection = strtol(words[1], NULL, 10) != 0 || !_stricmp(words[1], "true");
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if (!_stricmp(name, "s") && count >= 3)
+	{
+		/* (a player's speed, 1 normal) */
+		real speed = (real)atof(words[2]);
+
+		targets = sapp_targets(words[1], player_number, numbers);
+		for (index = 0; index < targets; index++)
+		{
+			struct player_datum *player = sapp_player_datum(numbers[index]);
+
+			if (player)
+				player->speed_multiplier = PIN(speed, 0.f, 10.f);
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if ((!_stricmp(name, "god") || !_stricmp(name, "ungod")) && count >= 2)
+	{
+		targets = sapp_targets(words[1], player_number, numbers);
+		for (index = 0; index < targets; index++)
+		{
+			long unit_index = sapp_player_unit(numbers[index]);
+			struct unit_datum *unit = unit_index == NONE ? NULL : unit_try_and_get(unit_index);
+
+			if (unit)
+				SET_FLAG(unit->object.damage_flags, _object_cannot_take_damage_bit, !_stricmp(name, "god"));
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if ((!_stricmp(name, "kills") || !_stricmp(name, "deaths") || !_stricmp(name, "assists")) && count >= 3)
+	{
+		long value = strtol(words[2], NULL, 10);
+
+		targets = sapp_targets(words[1], player_number, numbers);
+		for (index = 0; index < targets; index++)
+		{
+			struct player_datum *player = sapp_player_datum(numbers[index]);
+			short slot;
+
+			if (!player)
+				continue;
+			if (!_stricmp(name, "deaths"))
+				player->statistics.deaths = (short)PIN(value, 0, 0x7FFF);
+			for (slot = 0; slot < 4 && _stricmp(name, "deaths"); slot++)
+			{
+				short *values = !_stricmp(name, "kills") ? player->statistics.kills : player->statistics.assists;
+
+				values[slot] = (short)(slot ? 0 : PIN(value, 0, 0x7FFF));
+			}
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if (!_stricmp(name, "scorelimit") && count >= 2)
+	{
+		struct game_variant *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+
+		if (variant)
+			variant->universal_variant.score_to_win = PIN(strtol(words[1], NULL, 10), 1, 0x7FFF);
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if ((!_stricmp(name, "ammo") || !_stricmp(name, "mag") || !_stricmp(name, "battery")) && count >= 3)
+	{
+		long amount = strtol(words[2], NULL, 10);
+		long slot_wanted = count >= 4 ? strtol(words[3], NULL, 10) : 5;
+
+		targets = sapp_targets(words[1], player_number, numbers);
+		for (index = 0; index < targets; index++)
+		{
+			long unit_index = sapp_player_unit(numbers[index]);
+			struct unit_datum *unit = unit_index == NONE ? NULL : unit_try_and_get(unit_index);
+			short slot;
+
+			if (!unit)
+				continue;
+			for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+			{
+				struct weapon_datum *weapon;
+
+				/* (SAPP's slot: 1 to 4; 5, every weapon; none, the one in hand) */
+				if (count >= 4 ? (slot_wanted != 5 && slot_wanted - 1 != slot) : slot != unit->unit.current_weapon_index)
+					continue;
+				weapon = unit->unit.weapon_object_indices[slot] == NONE ? NULL :
+					weapon_try_and_get(unit->unit.weapon_object_indices[slot]);
+				if (!weapon)
+					continue;
+				if (!_stricmp(name, "battery"))
+					weapon->weapon.age = PIN(1.f - (real)amount / 100.f, 0.f, 1.f);
+				else if (!_stricmp(name, "mag"))
+					weapon->weapon.magazines[0].rounds_loaded = (short)PIN(amount, 0, 0x7FFF);
+				else
+					weapon->weapon.magazines[0].rounds_total = (short)PIN(amount, 0, 0x7FFF);
+			}
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if (!_stricmp(name, "m") && count >= 5)
+	{
+		/* (a player moved by so much) */
+		targets = sapp_targets(words[1], player_number, numbers);
+		for (index = 0; index < targets; index++)
+		{
+			long unit_index = sapp_player_unit(numbers[index]);
+			real_point3d position;
+
+			if (unit_index == NONE)
+				continue;
+			object_get_origin(unit_index, &position);
+			position.x += (real)atof(words[2]);
+			position.y += (real)atof(words[3]);
+			position.z += (real)atof(words[4]);
+			object_set_position(unit_index, &position, NULL, NULL);
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if (!_stricmp(name, "vexit") && count >= 2)
+	{
+		targets = sapp_targets(words[1], player_number, numbers);
+		for (index = 0; index < targets; index++)
+		{
+			long unit_index = sapp_player_unit(numbers[index]);
+
+			if (unit_index != NONE)
+				unit_try_and_exit_seat(unit_index);
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if ((!_stricmp(name, "disable_object") || !_stricmp(name, "enable_object")) && count >= 2)
+	{
+		/* (a tag by its path, of any object group) */
+		static char const *const groups[] = { "weap", "vehi", "eqip", "bipd", "scen", "mach", "ctrl", "garb", "proj" };
+		long tag_index = NONE;
+		short group, slot;
+
+		for (group = 0; group < (short)NUMBEROF(groups) && tag_index == NONE; group++)
+			tag_index = sapp_tag_by_name(groups[group], words[1]);
+		if (tag_index == NONE)
+		{
+			sapp_output(output, output_size, "%s: no such object tag\n", words[1]);
+			return LUA_SAPP_COMMAND_REFUSED;
+		}
+		for (slot = 0; slot < sapp.disabled_tag_count && sapp.disabled_tags[slot] != tag_index; slot++)
+			;
+		if (!_stricmp(name, "disable_object") && slot == sapp.disabled_tag_count &&
+			sapp.disabled_tag_count < (short)NUMBEROF(sapp.disabled_tags))
+		{
+			sapp.disabled_tags[sapp.disabled_tag_count++] = tag_index;
+		}
+		else if (!_stricmp(name, "enable_object") && slot < sapp.disabled_tag_count)
+		{
+			sapp.disabled_tags[slot] = sapp.disabled_tags[--sapp.disabled_tag_count];
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if (!_stricmp(name, "disable_all_vehicles"))
+	{
+		/* (disable_all_vehicles [team] <0|1>: every team's here) */
+		sapp.no_vehicles = count < 2 || strtol(words[count - 1], NULL, 10) != 0;
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if (!_stricmp(name, "disable_all_objects"))
+	{
+		sapp.no_objects = count < 2 || strtol(words[count - 1], NULL, 10) != 0;
+		return LUA_SAPP_COMMAND_DONE;
+	}
 	if (!_stricmp(name, "camo") && count >= 2)
 	{
 		targets = sapp_targets(words[1], player_number, numbers);
@@ -2757,12 +3035,10 @@ static int sapp_lua_execute_command(
 	return 1;
 }
 
-/* execute_command_sequence(commands, [player], [echo]): split at ; */
-static int sapp_lua_execute_command_sequence(
-	lua_State *state)
+static boolean sapp_run_sequence(
+	char const *text,
+	long number)
 {
-	char const *text = luaL_checkstring(state, 1);
-	long number = (long)luaL_optinteger(state, 2, 0);
 	char command[512];
 	boolean ok = TRUE;
 
@@ -2773,13 +3049,36 @@ static int sapp_lua_execute_command_sequence(
 
 		snprintf(command, sizeof(command), "%.*s", (int)MIN(length, sizeof(command) - 1), text);
 		output[0] = 0;
+		/* (w8 <seconds>: the rest of the sequence that much later) */
+		if (!_strnicmp(command + strspn(command, " "), "w8", 2) && (command[strspn(command, " ") + 2] == ' ' ||
+			!command[strspn(command, " ") + 2]))
+		{
+			double seconds = atof(command + strspn(command, " ") + 2);
+			char const *rest = text + length + (text[length] == ';' ? 1 : 0);
+
+			if (*rest && sapp.waiting_count < (short)NUMBEROF(sapp.waiting))
+			{
+				sapp.waiting[sapp.waiting_count].due = system_milliseconds() + (unsigned long)(seconds * 1000.0);
+				sapp.waiting[sapp.waiting_count].player = number;
+				snprintf(sapp.waiting[sapp.waiting_count].text, sizeof(sapp.waiting[0].text), "%s", rest);
+				sapp.waiting_count++;
+			}
+			break;
+		}
 		if (command[strspn(command, " ")])
 			ok &= sapp_execute(command, number, output, (long)sizeof(output)) ? TRUE : FALSE;
 		text += length;
 		if (*text == ';')
 			text++;
 	}
-	lua_pushboolean(state, ok);
+	return ok;
+}
+
+/* execute_command_sequence(commands, [player], [echo]): split at ; */
+static int sapp_lua_execute_command_sequence(
+	lua_State *state)
+{
+	lua_pushboolean(state, sapp_run_sequence(luaL_checkstring(state, 1), (long)luaL_optinteger(state, 2, 0)));
 	return 1;
 }
 
@@ -3158,6 +3457,9 @@ static void sapp_game_start(
 	void)
 {
 	sapp.game_running = TRUE;
+	sapp.disabled_tag_count = 0;
+	sapp.no_vehicles = FALSE;
+	sapp.no_objects = FALSE;
 	sapp.game_ended = FALSE;
 	sapp.game_start_tick = game_time_initialized() ? (long)game_time_get() : 0;
 	if (sapp_wanted(_sapp_game_start))
@@ -3256,6 +3558,26 @@ static void sapp_update_players(
 	}
 }
 
+/* the sequences' commands whose w8 is over */
+static void sapp_run_waiting(
+	void)
+{
+	short index;
+
+	for (index = 0; index < sapp.waiting_count; index++)
+	{
+		char text[256];
+		long player = sapp.waiting[index].player;
+
+		if ((long)(system_milliseconds() - sapp.waiting[index].due) < 0)
+			continue;
+		snprintf(text, sizeof(text), "%s", sapp.waiting[index].text);
+		sapp.waiting[index] = sapp.waiting[--sapp.waiting_count];
+		index--;
+		sapp_run_sequence(text, player);
+	}
+}
+
 void lua_sapp_update(
 	void)
 {
@@ -3283,6 +3605,7 @@ void lua_sapp_update(
 	}
 	sapp_update_players();
 	sapp_timers();
+	sapp_run_waiting();
 	if (sapp.game_running && !sapp.game_ended && game_engine_running() && game_engine_postgame_mode() != 0)
 		sapp_game_end();
 	sapp_close_unloaded();
@@ -3587,7 +3910,28 @@ int lua_sapp_object_new(
 	lua_Number changed = 0;
 	boolean allow;
 
-	if (!sapp_any_script() || !sapp_wanted(_sapp_object_spawn) || !game_engine_running())
+	if (!game_engine_running())
+		return TRUE;
+	/* (SAPP's disable_object and the like, for the game's own objects) */
+	if (!sapp.spawning && (sapp.disabled_tag_count || sapp.no_vehicles || sapp.no_objects))
+	{
+		short index;
+		short type = object_definition_index_to_object_type(*definition_index);
+
+		for (index = 0; index < sapp.disabled_tag_count; index++)
+		{
+			if (sapp.disabled_tags[index] == *definition_index)
+				return FALSE;
+		}
+		if (sapp.no_vehicles && type == _object_type_vehicle && owner_player_index == NONE)
+			return FALSE;
+		if (sapp.no_objects && owner_player_index == NONE && owner_object_index == NONE &&
+			(type == _object_type_weapon || type == _object_type_equipment || type == _object_type_vehicle))
+		{
+			return FALSE;
+		}
+	}
+	if (!sapp_any_script() || !sapp_wanted(_sapp_object_spawn))
 		return TRUE;
 	arguments[0] = sapp_integer(sapp_number_of_handle(owner_player_index));
 	arguments[1] = sapp_integer((lua_Integer)(unsigned int)*definition_index);

@@ -43,9 +43,12 @@ admin's role is needed there).
 
 The scripts' `execute_command` can run SAPP's own commands that this server
 has, by their SAPP names: `k` (kick), `b` and `ipban` (ban), `kill`, `st`
-(team), `say`, `say_all`, `rprint`, `msg_prefix`, `sv_map_next`, `map`,
-`sv_map_reset`, `wdel`, `nades`, `camo`, and every `sv_` command of the
-server's own ([admin.md](admin.md)). SAPP's netcode settings
+(team), `s` (speed), `m` (move), `god`, `ungod`, `vexit`, `say`, `say_all`,
+`rprint`, `msg_prefix`, `sv_map_next`, `map`, `sv_map_reset`, `scorelimit`,
+`kills`, `deaths`, `assists`, `wdel`, `nades`, `ammo`, `mag`, `battery`,
+`camo`, `disable_object`, `enable_object`, `disable_all_vehicles`,
+`disable_all_objects`, `w8` (in `execute_command_sequence`), and every `sv_`
+command of the server's own ([admin.md](admin.md)). SAPP's netcode settings
 (`use_new_vehicle_update_scheme`, `vehicle_incremental_rate`, `no_lead` and
 the like) are accepted and do nothing: this server's netcode doesn't need
 them. Other SAPP commands are skipped and named once in the log.
@@ -78,7 +81,7 @@ differs:
   values, in Halo PC's layout: SAPP's profile folder (which points at the
   script's data folder), the object table, the tick counter, the tick the
   game began, the time limit, the game variant, the server's and players'
-  names, the server port and Race's globals. A script may write the time
+  names, each player's statistics, the server port and Race's globals. A script may write the time
   limit (the game's, in whole minutes) and the server's name; every other
   write into the server program is refused, its code above all, and named
   once in the log. Any other signature gives 0.
