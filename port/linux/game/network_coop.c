@@ -2994,6 +2994,24 @@ word network_coop_object_transform_entry_size(
 	return sizeof(struct distributed_coop_object_transform);
 }
 
+/* port: a netcode write of an object's place (a correction, a blend, a
+co-op transform) moves its own nodes only (object_set_position); its
+children's (a held weapon, the units seated in a vehicle, what is attached)
+waited for their next update, and a frame drawn before it showed them left
+behind, then jumping after. They are worked out again now, the whole chain */
+static void network_coop_children_follow(
+	long object_index)
+{
+	long child_index;
+
+	for (child_index = object_get(object_index)->object.first_child_object_index;
+		child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+	{
+		object_compute_node_matrices_recursive(child_index);
+	}
+}
+
 void network_coop_handle_object_transforms(
 	void const *entries,
 	short count)
@@ -3015,7 +3033,10 @@ void network_coop_handle_object_transforms(
 		distributed_vector_unpack(&transform->forward, DISTRIBUTED_UNIT_SCALE, &forward);
 		distributed_vector_unpack(&transform->up, DISTRIBUTED_UNIT_SCALE, &up);
 		if (distributed_point_valid(&transform->position, UNIT_WORLD_BOUND) && distributed_axes_make_valid(&forward, &up))
+		{
 			object_set_position(object_index, &transform->position, &forward, &up);
+			network_coop_children_follow(object_index);
+		}
 	}
 }
 

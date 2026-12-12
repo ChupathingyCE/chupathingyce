@@ -660,7 +660,10 @@ struct xbox_mod_map const *map_pack_library_find(
 	return NULL;
 }
 
-boolean map_pack_maplist_find(
+/* a file's name in a maplist.txt's text ("file - Name" a line; the first
+'-' splits them, spaces around each part dropped; any case): FALSE if it has
+none */
+static boolean map_pack_maplist_find(
 	char const *text,
 	char const *file,
 	char *name,
