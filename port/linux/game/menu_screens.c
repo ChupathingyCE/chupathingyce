@@ -231,7 +231,7 @@ static char const *const network_main[] =
 {
 	"network.online", "network.allow_upnp", "network.map_downloads", "network.map_downloads_from_host",
 	"network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
-	">updates", ">chat", ">privacy", NULL
+	">updates", ">chat", ">privacy", ">bots", NULL
 };
 static char const *const network_updates[] =
 {
@@ -246,12 +246,19 @@ static char const *const network_privacy[] =
 	"network.report_hosted_games", "network.report_events", "network.report_joined_games", "crash_reports.upload",
 	"discord.presence", "discord.show_server_name", "discord.show_join", NULL
 };
+/* (the multiplayer bots, port/linux/game/mpbots.c: a build without them has
+none of these rows, and so no BOTS) */
+static char const *const network_bots[] =
+{
+	"mpbots.count", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes", NULL
+};
 static struct screen_page const network_pages[] =
 {
 	{ "main", NULL, NULL, network_main },
 	{ "updates", "UPDATES", "Update checks, and which builds you get.", network_updates },
 	{ "chat", "CHAT", "Text chat and the word filter.", network_chat },
 	{ "privacy", "PRIVACY", "What stats and reports are sent.", network_privacy },
+	{ "bots", "BOTS", "Computer players in split screen games.", network_bots },
 };
 
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE

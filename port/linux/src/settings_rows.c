@@ -1432,6 +1432,16 @@ static const struct
 	  "Show the game's name on Discord." },
 	{ "discord.show_join",
 	  "Let Discord friends join your public game." },
+	{ "mpbots.count",
+	  "Computer players who join your split screen games." },
+	{ "mpbots.skill",
+	  "How well the bots play, as the campaign's difficulty." },
+	{ "mpbots.teams",
+	  "Even spreads them, Against puts them all on the other team." },
+	{ "mpbots.vehicles",
+	  "Let the bots drive and ride vehicles and man turrets." },
+	{ "mpbots.routes",
+	  "Direct takes the shortest way. Lanes flanks down the sides." },
 };
 
 const char *settings_row_help(const struct settings_row *row)
