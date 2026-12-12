@@ -8,7 +8,7 @@ missing, and we want your bug reports and logs.
 
 - Chupathingy for Windows, Mac or Linux, the 64-bit build. SPV3 mode
   isn't in the console or 32-bit builds.
-- Your Xbox maps, set up as usual ([Set it up](../README.md#set-it-up)).
+- Your Xbox maps, set up as usual ([Getting started](play/getting-started.md)).
 - Your own copy of SPV3 3.3.0: its release zip, the folder it unpacked to,
   or an SPV3 install.
 
@@ -158,6 +158,6 @@ The full list is in
 2. Put "SPV3" in the title.
 3. Send your logs. In the Delta Guide's **SETTINGS**, pick **SEND MY LOGS**.
    It sends `debug.txt` to dump.chupathingy.org and gives you a code. Paste
-   the code in your post ([Send your logs](help.md#send-your-logs)).
+   the code in your post ([Send your logs](play/fixing-problems.md#send-your-logs)).
 
 Say which level you were on and what you did just before it went wrong.
