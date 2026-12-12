@@ -71,6 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
+#include "lua_sapp.h"
 #include "lua_scripting.h"
 #include "lua_twiddlings.h"
 #include "spv3_mode.h"
@@ -698,6 +699,13 @@ static char *lua_read_file(
 	return buffer;
 }
 
+char *lua_script_read_file(
+	char const *xbox_path,
+	unsigned int *size)
+{
+	return lua_read_file(xbox_path, size);
+}
+
 /* a relative path a script gave (a module's, a file's), checked and made
 an Xbox path under folder: FALSE for one that would leave it */
 static boolean lua_jail_path(
@@ -795,8 +803,15 @@ boolean lua_script_data_path(
 	length = strlen(name);
 	if (length > 4 && name[length - 4] == '.')
 		name[length - 4] = 0;
-	snprintf(folder, sizeof(folder), "%s\\data\\%s\\%s", script->root,
-		script->kind == _lua_script_map ? "map" : "global", name);
+	if (script->data[0])
+	{
+		snprintf(folder, sizeof(folder), "%s", script->data);
+	}
+	else
+	{
+		snprintf(folder, sizeof(folder), "%s\\data\\%s\\%s", script->root,
+			script->kind == _lua_script_map ? "map" : "global", name);
+	}
 	lua_make_folders(folder);
 	CreateDirectoryA(folder, NULL);
 	if (!relative[0] || !strcmp(relative, ".") || !strcmp(relative, "./") || !strcmp(relative, ".\\"))
@@ -842,7 +857,10 @@ static int lua_load_jailed_file(
 	char *text;
 	int result;
 
-	snprintf(folder, sizeof(folder), "%s\\modules", script->root);
+	if (script->modules[0])
+		snprintf(folder, sizeof(folder), "%s", script->modules);
+	else
+		snprintf(folder, sizeof(folder), "%s\\modules", script->root);
 	if (!lua_jail_path(folder, lua_strip_game_folder(relative), path, sizeof(path)))
 	{
 		lua_pushnil(state);
@@ -1065,11 +1083,17 @@ static int lua_jailed_open(
 	char const *relative = given;
 	size_t profile = strlen(LUA_VIRTUAL_PROFILE);
 	boolean writes = strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+');
+	char data_folder[LUA_PATH_LENGTH + 16];
 
-	snprintf(folder, sizeof(folder), "%s\\data", script->root);
+	/* (a SAPP script's own data folder: lua_sapp.c) */
+	if (script->data[0])
+		snprintf(data_folder, sizeof(data_folder), "%s", script->data);
+	else
+		snprintf(data_folder, sizeof(data_folder), "%s\\data", script->root);
+	snprintf(folder, sizeof(folder), "%s", data_folder);
 	if (!_strnicmp(given, LUA_VIRTUAL_PROFILE, profile) && (given[profile] == '\\' || given[profile] == '/'))
 	{
-		snprintf(folder, sizeof(folder), "%s\\data\\profile", script->root);
+		snprintf(folder, sizeof(folder), "%s\\profile", data_folder);
 		relative = given + profile + 1;
 	}
 	if (!lua_jail_path(folder, relative, path, sizeof(path)) || lua_path_depth(relative) > LUA_DATA_FOLDER_DEPTH)
@@ -1084,9 +1108,6 @@ static int lua_jailed_open(
 	}
 	if (writes)
 	{
-		char data_folder[LUA_PATH_LENGTH + 16];
-
-		snprintf(data_folder, sizeof(data_folder), "%s\\data", script->root);
 		if (lua_data_folder_full(data_folder))
 		{
 			char key[LUA_SCRIPT_NAME_LENGTH + 16];
@@ -1464,13 +1485,17 @@ static void lua_script_close(
 			if (lua_script_pcall(script->state, 0, 0) != LUA_OK)
 				lua_log_error(script->state, script->name);
 		}
+		/* (its API's own: a SAPP script's OnScriptUnload, lua_sapp.c) */
+		if (script->close)
+			script->close(script);
 		lua_close(script->state);
 	}
 	memset(script, 0, sizeof(*script));
 }
 
 /* closes the scripts of a kind (or, number_of_lua_script_kinds, the
-stopped ones: lua_script_pcall), keeping the others in order */
+stopped ones: lua_script_pcall; or -1 - index, the one at index), keeping
+the others in order */
 static void lua_close_kind(
 	int kind)
 {
@@ -1478,7 +1503,7 @@ static void lua_close_kind(
 
 	for (index = 0; index < lua_script_count; index++)
 	{
-		if (kind == number_of_lua_script_kinds ? lua_scripts[index].stopped :
+		if (kind < 0 ? index == -1 - kind : kind == number_of_lua_script_kinds ? lua_scripts[index].stopped :
 			(int)lua_scripts[index].kind == kind)
 		{
 			lua_log("%s: closed (its calls took %u ms over %u ticks' time, at most %u ms in one)", lua_scripts[index].name,
@@ -1499,6 +1524,20 @@ static void lua_close_kind(
 	lua_script_count = kept;
 }
 
+void lua_script_close_kind(
+	int kind)
+{
+	if (kind >= 0 && kind < number_of_lua_script_kinds)
+		lua_close_kind(kind);
+}
+
+void lua_script_close_index(
+	int index)
+{
+	if (index >= 0 && index < lua_script_count)
+		lua_close_kind(-1 - index);
+}
+
 /* a script from its text (size bytes, NUL terminated): its own state, the
 API, and its chunk run; FALSE if it did not load (logged) */
 static boolean lua_script_load_text(
@@ -1510,12 +1549,27 @@ static boolean lua_script_load_text(
 	char const *text,
 	unsigned int size)
 {
+	return lua_script_load_api(root, name, where, kind, sandbox, text, size, lua_chimera_api_register,
+		lua_chimera_api_run) != NULL;
+}
+
+struct lua_script *lua_script_load_api(
+	char const *root,
+	char const *name,
+	char const *where,
+	enum lua_script_kind kind,
+	boolean sandbox,
+	char const *text,
+	unsigned int size,
+	void (*register_api)(lua_State *state),
+	boolean (*run)(struct lua_script *script, char const *chunk, unsigned int size))
+{
 	struct lua_script *script;
 
 	if (lua_script_count >= LUA_MAXIMUM_SCRIPTS)
 	{
 		lua_log("%s: not loaded: %d scripts already are", where, LUA_MAXIMUM_SCRIPTS);
-		return FALSE;
+		return NULL;
 	}
 	script = &lua_scripts[lua_script_count++];
 	memset(script, 0, sizeof(*script));
@@ -1539,21 +1593,23 @@ static boolean lua_script_load_text(
 	{
 		lua_log("%s: no memory for it", where);
 		lua_script_count--;
-		return FALSE;
+		return NULL;
 	}
 	lua_sethook(script->state, lua_time_hook, LUA_MASKCOUNT, LUA_HOOK_INSTRUCTIONS);
 	lua_open_sandboxed(script->state, script->sandbox);
-	lua_chimera_api_register(script->state);
+	register_api(script->state);
 	lua_log("%s: loading (%u bytes%s)", where, size, sandbox ? ", sandboxed" : "");
-	if (!lua_chimera_api_run(script, text, size))
+	if (!run(script, text, size))
 	{
+		if (script->close)
+			script->close(script);
 		lua_close(script->state);
 		memset(script, 0, sizeof(*script));
 		lua_script_count--;
-		return FALSE;
+		return NULL;
 	}
 	lua_log("%s: loaded", where);
-	return TRUE;
+	return script;
 }
 
 static void lua_script_load(
@@ -1729,7 +1785,13 @@ static void lua_load_embedded_script(
 static boolean lua_enabled(
 	void)
 {
+#ifdef HALO_SERVER
+	/* (the dedicated server runs SAPP's scripts alone, lua_sapp.c: a map's
+	Chimera script is for its players' games, never the server's) */
+	return FALSE;
+#else
 	return config_boolean("lua.scripts");
+#endif
 }
 
 /* the pack whose menus are in use (game.pack_menus), "" for none */
@@ -1776,6 +1838,14 @@ static void lua_scripting_map_load_scripts(
 	boolean all = lua_enabled();
 
 	lua_chimera_api_map_changed();
+#ifdef HALO_SERVER
+	(void)pack;
+	(void)map;
+	(void)index;
+	(void)all;
+	lua_sapp_map_load();
+	return;
+#endif
 
 	/* (SPV3 mode's own scripts run in that mode without lua.scripts: the
 	pack's alone, not the player's global or map ones) */
@@ -1858,7 +1928,10 @@ static void lua_scripting_map_load_scripts(
 
 	lua_opensauce_map_load();
 	for (index = 0; index < lua_script_count; index++)
-		lua_chimera_api_refresh(lua_scripts[index].state);
+	{
+		if (lua_scripts[index].kind != _lua_script_sapp)
+			lua_chimera_api_refresh(lua_scripts[index].state);
+	}
 	if (lua_script_count)
 		lua_log("map %s: %d script(s), calling map load", map, lua_script_count);
 	lua_chimera_api_call(_lua_callback_map_load);
@@ -1867,6 +1940,7 @@ static void lua_scripting_map_load_scripts(
 void lua_scripting_map_unload(
 	void)
 {
+	lua_sapp_map_unload();
 	lua_chimera_text_clear();
 	if (lua_script_count)
 		lua_close_kind(_lua_script_map);
@@ -1893,13 +1967,18 @@ void lua_scripting_pretick(
 			return;
 	}
 	for (index = 0; index < lua_script_count; index++)
-		lua_chimera_api_refresh(lua_scripts[index].state);
+	{
+		/* (a SAPP script's globals are its own) */
+		if (lua_scripts[index].kind != _lua_script_sapp)
+			lua_chimera_api_refresh(lua_scripts[index].state);
+	}
 	lua_chimera_api_call(_lua_callback_pretick);
 }
 
 void lua_scripting_tick(
 	void)
 {
+	lua_sapp_tick();
 	if (!lua_script_count)
 		return;
 	lua_opensauce_tick();

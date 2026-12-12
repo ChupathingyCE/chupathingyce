@@ -2022,6 +2022,9 @@ static boolean system_link_direct_ip_chosen(
 		widget->parameters.list.selected_index == widget->parameters.list.number_of_items - 1;
 }
 
+/* port: (tag_files.h's) */
+char *tag_get_name(long tag_index);
+
 /* port: its screen, opened as X's handler opens it (menu_tags.c): B comes
 back to System Link */
 static boolean system_link_direct_ip_open(
@@ -2033,6 +2036,12 @@ static boolean system_link_direct_ip_open(
 	if (pc_menus_direct_ip_screen() == NONE)
 		return FALSE;
 	ui_play_audio_feedback_sound(2);
+#ifdef HALO_GUIDE
+	/* (on the overlay, when display.menus_engine says so: System Link stays
+	under it, back when it closes) */
+	if (menu_screens_open_in_place_of(tag_get_name(pc_menus_direct_ip_screen())))
+		return TRUE;
+#endif
 	if (!ui_widget_load_by_name_or_tag(
 		NULL,
 		pc_menus_direct_ip_screen(),

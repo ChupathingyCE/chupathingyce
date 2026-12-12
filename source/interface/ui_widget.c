@@ -1493,6 +1493,20 @@ static boolean ui_widget_load_children_recursive(
 /* port: whether the tag is one of the menus' (port/linux/game/menu_tags.c) */
 boolean pc_menu_tag(
 	long tag_index);
+#ifdef HALO_GUIDE
+/* port: a screen of the menus' an Xbox screen's handler opens, which the
+Chupathingy menus can draw on the overlay (System Link's DIRECT IP) */
+static boolean ui_widget_port_opens_menus_screen(
+	long widget_tag)
+{
+#ifdef HALO_GAME_BROWSER
+	return widget_tag != NONE && widget_tag == pc_menus_direct_ip_screen();
+#else
+	(void)widget_tag;
+	return FALSE;
+#endif
+}
+#endif
 /* port: where in its widget, and how large, the menus draw a frame of
 ui.map's that they scale (port/linux/game/menu_tags.c) */
 boolean pc_menu_frame_placement(
@@ -4184,6 +4198,9 @@ told apart by its place in the list. */
 #define ONLINE_GAMES_DESCRIPTION_TEXT "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_options_txt"
 /* (System Link's Y: a new game's map) */
 #define ONLINE_GAMES_MAP_SELECT "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"
+/* (the lobby's CHANGE MAP: the map select of a game under way) */
+#define ONLINE_GAMES_CHANGE_MAP \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"
 /* (split screen's SELECT PROFILE, which the Multiplayer menu's SPLIT SCREEN
 opens: its game is made after it) */
 #define SPLIT_SCREEN_PROFILE_SELECT \
@@ -5091,13 +5108,15 @@ static void event_handler_dispatch(
 			}
 		}
 #ifdef HALO_GUIDE
-		/* port: a handler of the Chupathingy menus that opens a screen drawn
+		/* port: a handler of the Chupathingy menus (or one they added to the
+		Xbox's: System Link's X, DIRECT IP) that opens a screen drawn
 		on the overlay (Video, Audio or Network Setup from SETTINGS' rows,
 		QUIT from the main menu's row or its B), after its function ran:
 		that screen instead, when display.menus_engine says so
 		(menu_screens.c) */
 		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
-			!widget_deleted && handler->widget_tag.index != NONE && pc_menu_tag(widget->definition_tag_index) &&
+			!widget_deleted && handler->widget_tag.index != NONE &&
+			(pc_menu_tag(widget->definition_tag_index) || ui_widget_port_opens_menus_screen(handler->widget_tag.index)) &&
 			menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
 		{
 			ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
@@ -12247,6 +12266,23 @@ void ui_widget_port_lobby_origin_set(
 			lobby_origin.item = NONE;
 		}
 		return;
+	}
+	/* (CHANGE MAP: its map select is the postgame one, which clears the
+	history under it; the host's game goes on, its origin kept, #2593) */
+	if (!found && lobby_origin.screen != NONE)
+	{
+		long change_map = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_CHANGE_MAP);
+
+		for (node = widget_globals.widget_stack[0]; change_map != NONE && node; node = node->next)
+		{
+			if (node->data.previous_widget_tag == change_map)
+				return;
+		}
+		if (widget_globals.active_widgets[0] &&
+			widget_globals.active_widgets[0]->definition_tag_index == change_map)
+		{
+			return;
+		}
 	}
 	if (!found && widget_globals.widget_stack[0])
 		lobby_origin.screen = NONE;
