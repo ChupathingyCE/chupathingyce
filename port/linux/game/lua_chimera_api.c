@@ -836,6 +836,121 @@ static double lua_api_version(
 	return version;
 }
 
+/* the tag groups by name, as Chimera takes them (and Invader names them) */
+static struct
+{
+	char const *name;
+	unsigned long group;
+} const lua_tag_groups[] =
+{
+	{ "actor", 'actr' },
+	{ "actor_variant", 'actv' },
+	{ "antenna", 'ant!' },
+	{ "biped", 'bipd' },
+	{ "bitmap", 'bitm' },
+	{ "camera_track", 'trak' },
+	{ "color_table", 'colo' },
+	{ "continuous_damage_effect", 'cdmg' },
+	{ "contrail", 'cont' },
+	{ "damage_effect", 'jpt!' },
+	{ "decal", 'deca' },
+	{ "detail_object_collection", 'dobc' },
+	{ "device", 'devi' },
+	{ "device_control", 'ctrl' },
+	{ "device_light_fixture", 'lifi' },
+	{ "device_machine", 'mach' },
+	{ "dialogue", 'udlg' },
+	{ "effect", 'effe' },
+	{ "equipment", 'eqip' },
+	{ "flag", 'flag' },
+	{ "fog", 'fog ' },
+	{ "font", 'font' },
+	{ "garbage", 'garb' },
+	{ "gbxmodel", 'mod2' },
+	{ "globals", 'matg' },
+	{ "glow", 'glw!' },
+	{ "grenade_hud_interface", 'grhi' },
+	{ "hud_globals", 'hudg' },
+	{ "hud_message_text", 'hmt ' },
+	{ "hud_number", 'hud#' },
+	{ "item", 'item' },
+	{ "item_collection", 'itmc' },
+	{ "lens_flare", 'lens' },
+	{ "light", 'ligh' },
+	{ "light_volume", 'mgs2' },
+	{ "lightning", 'elec' },
+	{ "material_effects", 'foot' },
+	{ "meter", 'metr' },
+	{ "model", 'mode' },
+	{ "model_animations", 'antr' },
+	{ "model_collision_geometry", 'coll' },
+	{ "multiplayer_scenario_description", 'mply' },
+	{ "object", 'obje' },
+	{ "particle", 'part' },
+	{ "particle_system", 'pctl' },
+	{ "physics", 'phys' },
+	{ "placeholder", 'plac' },
+	{ "point_physics", 'pphy' },
+	{ "preferences_network_game", 'ngpr' },
+	{ "projectile", 'proj' },
+	{ "scenario", 'scnr' },
+	{ "scenario_structure_bsp", 'sbsp' },
+	{ "scenery", 'scen' },
+	{ "shader", 'shdr' },
+	{ "shader_environment", 'senv' },
+	{ "shader_model", 'soso' },
+	{ "shader_transparent_chicago", 'schi' },
+	{ "shader_transparent_chicago_extended", 'scex' },
+	{ "shader_transparent_generic", 'sotr' },
+	{ "shader_transparent_glass", 'sgla' },
+	{ "shader_transparent_meter", 'smet' },
+	{ "shader_transparent_plasma", 'spla' },
+	{ "shader_transparent_water", 'swat' },
+	{ "sky", 'sky ' },
+	{ "sound", 'snd!' },
+	{ "sound_environment", 'snde' },
+	{ "sound_looping", 'lsnd' },
+	{ "sound_scenery", 'ssce' },
+	{ "string_list", 'str#' },
+	{ "tag_collection", 'tagc' },
+	{ "ui_widget_collection", 'Soul' },
+	{ "ui_widget_definition", 'DeLa' },
+	{ "unicode_string_list", 'ustr' },
+	{ "unit", 'unit' },
+	{ "unit_hud_interface", 'unhi' },
+	{ "vehicle", 'vehi' },
+	{ "virtual_keyboard", 'vcky' },
+	{ "weapon", 'weap' },
+	{ "weapon_hud_interface", 'wphi' },
+	{ "weather_particle_system", 'rain' },
+	{ "wind", 'wind' },
+};
+
+/* a tag group a script gives: its name ("weapon") or its four characters
+("weap"); FALSE for neither */
+static boolean lua_tag_group_from_text(
+	char const *text,
+	unsigned long *group)
+{
+	short index;
+	size_t length = strlen(text);
+
+	for (index = 0; index < (short)NUMBEROF(lua_tag_groups); index++)
+	{
+		if (!_stricmp(text, lua_tag_groups[index].name))
+		{
+			*group = lua_tag_groups[index].group;
+			return TRUE;
+		}
+	}
+	if (!length || length > 4)
+		return FALSE;
+	*group = 0;
+	for (index = 0; index < 4; index++)
+		*group = (*group << 8) | (unsigned char)(index < (short)length ? text[index] : ' ');
+	return TRUE;
+}
+
 /* get_tag(id) or get_tag(group, path): the tag's instance in the tag
 index, as an address, or nil (0 for a script asking for an API before
 2.050) */
@@ -857,22 +972,17 @@ static int lua_get_tag(
 		char const *group = luaL_checkstring(state, 1);
 		char const *path = luaL_checkstring(state, 2);
 		unsigned long group_tag = 0;
-		short index;
 
-		/* (a group by its four characters; Chimera also takes its names
-		for the groups, not yet here) */
-		if (strlen(group) > 4)
+		if (!lua_tag_group_from_text(group, &group_tag))
 		{
 			char key[96];
 
 			snprintf(key, sizeof(key), "group name %s", group);
-			lua_log_once(key, "%s: get_tag: groups by name (%s) are not supported yet",
+			lua_log_once(key, "%s: get_tag: %s is not a tag group",
 				lua_script_from_state(state)->name, group);
 		}
 		else
 		{
-			for (index = 0; index < 4; index++)
-				group_tag = (group_tag << 8) | (unsigned char)(group[index] ? group[index] : ' ');
 			address = twiddlings_tag_instance_address_by_name(group_tag, path);
 		}
 	}
@@ -1003,9 +1113,8 @@ static int lua_spawn_object(
 		char const *path = luaL_checkstring(state, 2);
 		unsigned long group_tag = 0;
 
-		for (index = 0; index < 4; index++)
-			group_tag = (group_tag << 8) | (unsigned char)(index < (short)strlen(group_name) ? group_name[index] : ' ');
-		instance = twiddlings_tag_instance_address_by_name(group_tag, path);
+		if (lua_tag_group_from_text(group_name, &group_tag))
+			instance = twiddlings_tag_instance_address_by_name(group_tag, path);
 		first = 3;
 	}
 	if (instance)

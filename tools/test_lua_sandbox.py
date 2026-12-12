@@ -11,6 +11,8 @@ network, its own save root and home):
   execute_script("crash") and core_save are refused and logged, the game
   playing on;
 - an Xbox map's tag index works for get_tag and spawn_object;
+- Lua 5.1 / LuaJIT idioms (bit, math.pow, unpack, loadstring) work, and
+  get_tag takes a tag group by name;
 - what a script prints has every address but loopback written as a tag.
 
 Usage: python3 tools/test_lua_sandbox.py --binary <game> --maps <Xbox maps>
@@ -99,11 +101,35 @@ LOOPS = {
     ),
 }
 
+SHIMS = {
+    "shims.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 3 then return end\n"
+        "  console_out('shim: bit ' .. table.concat({bit.band(0xFF00, 0x0FF0), bit.bor(1, 2, 4), bit.bxor(5, 3),\n"
+        "    bit.lshift(1, 31), bit.rshift(-1, 28), bit.arshift(-16, 2), bit.bnot(0), bit.tobit(0xFFFFFFFF),\n"
+        "    bit.rol(0x80000001, 1), bit.ror(1, 1), bit.bswap(0x12345678), bit.band(3.0, 1), bit.band(-1, 0xFF)}, ','))\n"
+        "  console_out('shim: hex ' .. bit.tohex(255) .. ',' .. bit.tohex(255, -2) .. ',' .. bit.tohex(-1, 4))\n"
+        "  console_out('shim: math ' .. math.pow(2, 10) .. ',' .. math.log10(1000) .. ',' .. math.floor(math.atan2(1, 1) * 4 + 0.5))\n"
+        "  console_out('shim: unpack ' .. select('#', unpack({1, 2, 3})) .. ' getn ' .. table.getn({1, 2, 3}))\n"
+        "  console_out('shim: loadstring ' .. tostring(loadstring('return 7')()) .. ' ' .. tostring(loadstring('x =')))\n"
+        "  console_out('shim: bytecode ' .. tostring(loadstring('\\27Lua')))\n"
+        "  console_out('shim: group ' .. tostring(get_tag('weapon', 'weapons/pistol/pistol')) .. ' ' ..\n"
+        "    tostring(get_tag('not_a_group', 'x')))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
 SANDBOX = {
     "sandbox.lua": (
         "clua_version = 2.056\n"
         "console_out('sandbox: package ' .. type(package) .. ' io ' .. type(io) .. ' require ' .. type(require)\n"
         "  .. ' load ' .. type(load) .. ' sandboxed ' .. tostring(sandboxed))\n"
+        "console_out('sandbox: shims ' .. type(bit) .. ' ' .. type(loadstring) .. ' ' .. type(unpack))\n"
         "function OnTick()\n"
         "  execute_script('crash')\n"
         "  execute_script('(begin (core_save))')\n"
@@ -233,9 +259,21 @@ def main():
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
 
+    log, ticks = play(arguments.binary, arguments.maps, work, "shims", SHIMS, {})
+    check(ticks == TICKS, f"shims: the game played all {TICKS} ticks ({ticks})")
+    check("shim: bit 3840,7,6,-2147483648,15,-4,-1,-1,3,-2147483648,2018915346,1,255" in log, "shims: bit.band/bor/bxor/shifts/rotates/bswap as LuaJIT's, 32-bit signed")
+    check("shim: hex 000000ff,FF,ffff" in log, "shims: bit.tohex")
+    check("shim: math 1024.0,3.0,3" in log, "shims: math.pow, log10, atan2")
+    check("shim: unpack 3 getn 3" in log, "shims: unpack and table.getn")
+    check("shim: loadstring 7 nil" in log, "shims: loadstring runs text and gives nil for bad text")
+    check("shim: bytecode nil" in log, "shims: loadstring refuses bytecode")
+    check("shim: group nil nil" in log and "not_a_group is not a tag group" in log and "weapon is not a tag group" not in log,
+        "shims: get_tag takes a group by name; a name that is no group is logged")
+
     log, ticks = play(arguments.binary, arguments.maps, work, "sandbox", SANDBOX, {"HALO_LUA_SANDBOX_ALL": "1"})
     check(ticks == TICKS, f"sandbox: the game played all {TICKS} ticks ({ticks})")
     check("sandbox: package nil io nil require nil load nil sandboxed true" in log, "sandbox: package, io, require and load are not there")
+    check("sandbox: shims table nil function" in log, "sandbox: bit and unpack are there, loadstring (as load) is not")
     check("execute_script: crash is not allowed" in log, "sandbox: execute_script(\"crash\") is refused")
     check("execute_script: core_save is not allowed" in log, "sandbox: core_save is refused")
     check("execute_script: game_speed is not allowed" in log, "sandbox: a refused global is refused where it is set")
