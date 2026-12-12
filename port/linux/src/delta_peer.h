@@ -1460,9 +1460,8 @@ the way in). The signed legacy table's "platform_policy" section is to tune
 it here; for now the defaults stand */
 void delta_peer_platform_policy(int platform, struct delta_platform_key *key);
 
-/* this machine's platform key; a game's machine's (0 if not known) */
+/* this machine's platform key */
 void delta_peer_local_key(struct delta_platform_key *key);
-int delta_peer_machine_key(int machine_index, struct delta_platform_key *key);
 /* a player's platform (enum delta_platform; unknown if its machine did not
 say, or did not agree to platform): for the scoreboard's icons */
 int delta_peer_player_platform(int player_index);

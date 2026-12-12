@@ -13,6 +13,7 @@ the host ABI and _FILE_OFFSET_BITS=64.
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "posix.h"
@@ -357,4 +358,19 @@ void posix_describe_address(void *address, char *buffer, posix_ulong size)
 	{
 		snprintf(buffer, size, "%p ?????", address);
 	}
+}
+
+int posix_thread_processor_microseconds(posix_ulong *microseconds)
+{
+#ifdef CLOCK_THREAD_CPUTIME_ID
+	struct timespec now;
+
+	if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) == 0)
+	{
+		*microseconds = (posix_ulong)((unsigned long long)now.tv_sec * 1000000u + (unsigned long long)now.tv_nsec / 1000u);
+		return 1;
+	}
+#endif
+	*microseconds = 0;
+	return 0;
 }
