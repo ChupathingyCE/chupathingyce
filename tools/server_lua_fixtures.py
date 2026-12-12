@@ -84,13 +84,27 @@ function OnScriptUnload() end
 TWIDDLINGS_FIXTURES = {
     "move_vehicle": r'''api_version = "1.12.0.0"
 local vehicle, step
+local function find_vehicle()
+  for _, path in ipairs({"vehicles\\warthog\\mp_warthog", "vehicles\\warthog\\warthog", "vehicles\\ghost\\ghost_mp", "vehicles\\ghost\\ghost"}) do
+    local v = spawn_object("vehi", path, 40, -80, 2)
+    if v ~= 0 then return v end
+  end
+  local table = read_dword(read_dword(sig_scan("8B0D????????8B513425FFFF00008D") + 2))
+  local count, first = read_word(table + 0x2E), read_dword(table + 0x34)
+  for i = 0, count - 1 do
+    local object = read_dword(first + i * 0xC + 0x8)
+    if object ~= 0 and read_word(object + 0xB4) == 1 then return read_word(first + i * 0xC) * 0x10000 + i end
+  end
+  return 0
+end
+
 function OnScriptLoad() register_callback(cb.EVENT_GAME_START, "Start") if get_var(0, "$gt") ~= "n/a" then Start() end end
 function Start() step = 0 timer(3000, "Step") end
 function Step()
   step = step + 1
   if step == 1 then
-    vehicle = spawn_object("vehi", "vehicles\\warthog\\mp_warthog", 40, -80, 2)
-    if vehicle == 0 then cprint("check move_vehicle FAIL no warthog") return false end
+    vehicle = find_vehicle()
+    if vehicle == 0 then cprint("check move_vehicle FAIL no vehicle") return false end
     return true
   end
   local m = get_object_memory(vehicle)
@@ -104,6 +118,20 @@ end
 ''',
     "player_vehicle": r'''api_version = "1.12.0.0"
 local vehicle, player, step
+local function find_vehicle()
+  for _, path in ipairs({"vehicles\\warthog\\mp_warthog", "vehicles\\warthog\\warthog", "vehicles\\ghost\\ghost_mp", "vehicles\\ghost\\ghost"}) do
+    local v = spawn_object("vehi", path, 40, -80, 2)
+    if v ~= 0 then return v end
+  end
+  local table = read_dword(read_dword(sig_scan("8B0D????????8B513425FFFF00008D") + 2))
+  local count, first = read_word(table + 0x2E), read_dword(table + 0x34)
+  for i = 0, count - 1 do
+    local object = read_dword(first + i * 0xC + 0x8)
+    if object ~= 0 and read_word(object + 0xB4) == 1 then return read_word(first + i * 0xC) * 0x10000 + i end
+  end
+  return 0
+end
+
 function OnScriptLoad() register_callback(cb.EVENT_GAME_START, "Start") if get_var(0, "$gt") ~= "n/a" then Start() end end
 function Start() step = 0 timer(3000, "Step") end
 function Step()
@@ -113,8 +141,10 @@ function Step()
     if not player then step = 0 return true end
     local d = get_dynamic_player(player)
     local x, y, z = read_vector3d(d + 0x5C)
-    vehicle = spawn_object("vehi", "vehicles\\warthog\\mp_warthog", x + 3, y, z + 1)
-    if vehicle == 0 then cprint("check player_vehicle FAIL no warthog") return false end
+    vehicle = find_vehicle()
+    if vehicle == 0 then cprint("check player_vehicle FAIL no vehicle") return false end
+    local vm = get_object_memory(vehicle)
+    write_vector3d(vm + 0x5C, x + 3, y, z + 1)
     enter_vehicle(vehicle, player, 0)
     return true
   end
