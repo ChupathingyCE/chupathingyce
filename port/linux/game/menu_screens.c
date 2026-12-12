@@ -368,6 +368,8 @@ static struct
 extern struct menu_screen_class const menu_quit_screen;
 extern struct menu_screen_class const menu_settings_screen;
 extern struct menu_screen_class const menu_saving_screen;
+extern struct menu_screen_class const menu_name_screen;
+extern struct menu_screen_class const menu_color_screen;
 #ifndef HALO_CONSOLE_NO_CONTROLS
 extern struct menu_screen_class const menu_controls_screen;
 #endif
@@ -377,6 +379,8 @@ static struct menu_screen_class const *const menu_screen_classes[] =
 	&menu_quit_screen,
 	&menu_settings_screen,
 	&menu_saving_screen,
+	&menu_name_screen,
+	&menu_color_screen,
 #ifndef HALO_CONSOLE_NO_CONTROLS
 	&menu_controls_screen,
 #endif
