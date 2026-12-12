@@ -31,6 +31,19 @@ Chimera lays out its `chimera` folder on Halo PC. You can copy your Halo PC
 The `lua` folder beside `maps` (the layout earlier versions used) works the
 same way, with the same subfolders.
 
+### On Android
+
+The 64-bit Android app runs Chimera scripts too, with the same limits.
+Android doesn't let file managers into the app's data folder, so use
+**Import maps**: hold the app's icon and choose Import Halo PC maps, or
+open the touch controls' Options in the game and choose Import maps. Pick
+`.lua` files, or a `.zip` of a `chimera\lua` folder. A script goes in
+`chimera/lua/scripts/global`, one in a `map` folder of the zip goes in
+`chimera/lua/scripts/map`, and the files under a `modules` folder go in
+`chimera/lua/modules`. They run the next time the game starts. From a
+computer, `adb push` works as well
+([Android game data](../port/android/README.md#game-data)).
+
 Global scripts load in the order of their names, ignoring case, the way
 Windows lists them for Chimera. A script whose name is already loaded from
 another of these folders is skipped. The log says so.

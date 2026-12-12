@@ -1663,13 +1663,14 @@ static const struct config_setting config_settings[] =
 		"Don't edit it." },
 
 #ifdef HALO_LUA
-	/* ---- lua: mods' scripts for Chimera's Lua API (port/linux/game/lua_scripting.c) */
-	{ "lua.scripts", _config_boolean, "true", "HALO_LUA_SCRIPTS", _environment_value, _platform_desktop,
+	/* ---- lua: mods' scripts for Chimera's Lua API (port/linux/game/lua_scripting.c):
+	the desktop builds' and the native 64-bit Android build's (HALO_LUA) */
+	{ "lua.scripts", _config_boolean, "true", "HALO_LUA_SCRIPTS", _environment_value, _platform_all,
 		"Run Lua scripts made for Chimera: yours, from chimera/lua (laid out\n"
 		"as Chimera's) or lua beside maps/, and a map's own (Bigass has one).\n"
 		"They run sandboxed. A map pack's own are in lua/<pack>, like\n"
 		"lua/spv3; a pack mode's own run in that mode even with this off." },
-	{ "lua.twiddlings", _config_boolean, "true", "HALO_LUA_TWIDDLINGS", _environment_value, _platform_desktop,
+	{ "lua.twiddlings", _config_boolean, "true", "HALO_LUA_TWIDDLINGS", _environment_value, _platform_all,
 		"Let those scripts read and change the game's memory, translated\n"
 		"from Halo PC's. false makes every read 0 and refuses every write." },
 #endif
@@ -2233,7 +2234,7 @@ static const struct config_setting config_settings[] =
 		"on. Takes effect at the next start." },
 #ifdef HALO_LUA
 	{ "debug.lua_sandbox_all", _config_boolean, "false", "HALO_LUA_SANDBOX_ALL", _environment_set_is_true,
-		_platform_desktop,
+		_platform_all,
 		"Run every Chimera script in a map's own scripts' sandbox, for\n"
 		"testing what those scripts may do (tools/test_lua_sandbox.py)." },
 #endif

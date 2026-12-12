@@ -122,7 +122,7 @@ EXPAT_DIR = Path("port/third_party/expat")
 EXPAT_SOURCES = ("xmlparse.c", "xmlrole.c", "xmltok.c")
 KCP_DIR = Path("port/third_party/kcp")
 # mods' Lua scripts for Chimera's Lua API (port/linux/game/lua_scripting.c):
-# the desktop builds' (HALO_LUA), not the consoles', Android's or the
+# the desktop builds' and the native 64-bit Android build's (HALO_LUA), not the consoles' or the
 # dedicated server's
 LUA_DIR = Path("port/third_party/lua")
 LUA_DEFINES = ["-DHALO_LUA"]

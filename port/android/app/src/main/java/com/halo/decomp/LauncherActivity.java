@@ -189,7 +189,24 @@ public class LauncherActivity extends Activity {
         if (gameStarted)
             return;
         gameStarted = true;
-        startActivity(new Intent(this, HaloActivity.class));
+        // (with SPV3 installed, two ways to play, as the setup screen asks
+        // on a computer: the game takes the one picked for this run)
+        if (Updater.native64() && Spv3Installer.installed(dataRoot)) {
+            new AlertDialog.Builder(this).setTitle("Play")
+                .setItems(new String[] { "Halo", "SPV3" }, (dialog, which) ->
+                    startGame(which == 1 ? "spv3" : "vanilla"))
+                .setOnCancelListener(dialog -> finish())
+                .show();
+            return;
+        }
+        startGame(null);
+    }
+
+    private void startGame(String mode) {
+        Intent intent = new Intent(this, HaloActivity.class);
+        if (mode != null)
+            intent.putExtra(HaloActivity.EXTRA_MODE, mode);
+        startActivity(intent);
         finish();
     }
 

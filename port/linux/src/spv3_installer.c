@@ -41,8 +41,10 @@ run's, or a link of any kind someone put there) is removed, never written
 through: the new one is made fresh. The free space is checked first.
 */
 
-/* (the desktop ports only: the Android app imports the game data itself) */
-#ifndef HALO_ANDROID
+/* (the desktop ports and the native 64-bit Android build, where the app's
+import runs it on the zip the player picked: port/android/native64/
+android64_spv3.c; not the Android guest build, which has no SPV3 mode) */
+#if !defined(HALO_ANDROID) || defined(HALO_64BIT)
 
 #include "spv3_installer.h"
 #ifdef HALO_SPV3_INSTALLER_STANDALONE
