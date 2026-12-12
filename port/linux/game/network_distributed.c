@@ -1412,7 +1412,13 @@ static void distributed_wire_send(
 	void *message,
 	word size)
 {
-	static byte wide[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT];
+	/* (the buffers a message is widened or narrowed in, 4 KB each: held
+	for good, or on a console with HALO_CONSOLE_TRANSIENT_TABLES on the
+	call's stack) */
+#ifndef HALO_CONSOLE_TRANSIENT_TABLES
+	static
+#endif
+	byte wide[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT];
 	struct network_rules_layout const *layout = distributed_wire_layout();
 	byte *bytes = (byte *)message;
 	int wide_size;
@@ -1426,7 +1432,10 @@ static void distributed_wire_send(
 	{
 		/* (in two on its entries' boundaries: a kind whose entries are all
 		one size, by the size its reader takes; any other is dropped) */
-		static byte half[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE];
+#ifndef HALO_CONSOLE_TRANSIENT_TABLES
+		static
+#endif
+		byte half[sizeof(message_header) + MAXIMUM_MESSAGE_SIZE];
 		boolean uniform = FALSE;
 		word entry_size = distributed_kind_entry_size(bytes[2], &uniform);
 		int split = network_rules_reliable_split(size, bytes[3], uniform ? entry_size : 0, layout->header_extra,
@@ -6665,9 +6674,10 @@ static void distributed_handle_boundary(
 	network_objects_checkpoint_reset(FALSE);
 	network_damage_new_game();
 	network_actors_new_game();
-#ifndef HALO_XBOX_CONSOLE
-	/* (the original Xbox plays no network co-op: its port has co-op's stubs
-	alone, port/xbox/game/xbox_coop.c, and nothing of co-op to let go) */
+#if !defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_NETWORK_COOP)
+	/* (an original Xbox build without network co-op has co-op's stubs
+	alone, warthog-xbox's port/xbox/game/xbox_coop.c, and nothing of co-op
+	to let go) */
 	network_coop_checkpoint_reset();
 #endif
 	distributed_identity_sent = FALSE;
@@ -6680,7 +6690,10 @@ void network_distributed_handle_message(
 {
 	/* (a message of the game's wire made this build's: one with the header's
 	further bytes without them, its epoch checked) */
-	static word narrow[(sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT + 1) /
+#ifndef HALO_CONSOLE_TRANSIENT_TABLES
+	static
+#endif
+	word narrow[(sizeof(message_header) + MAXIMUM_MESSAGE_SIZE + NETWORK_RULES_HEADER_EXTRA_LIMIT + 1) /
 		sizeof(word)];
 	struct network_rules_layout const *layout;
 	boolean has_epoch;

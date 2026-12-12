@@ -962,6 +962,21 @@ boolean pc_menus_host_cooperative_shown(void);
 boolean ui_widget_port_map_select_over_coop(void);
 boolean pc_menus_host_cooperative_choose(struct widget_instance *widget, char const *map_name,
 	boolean *widget_deleted);
+#define UI_COOP_HOSTING 1
+#define host_cooperative_shown pc_menus_host_cooperative_shown
+#define host_cooperative_choose pc_menus_host_cooperative_choose
+#elif defined(HALO_CONSOLE_NETWORK_COOP)
+/* port: network co-op from a console's ONLINE CO-OP (ui_widget.c), in the
+Xbox's menus: Select Map on the campaign's levels alone, then the lobby
+(console_host_cooperative_choose, below) */
+boolean ui_widget_port_map_select_over_coop(void);
+static boolean console_host_cooperative_shown(void);
+static boolean console_host_cooperative_choose(struct widget_instance *widget, char const *map_name,
+	boolean *widget_deleted);
+boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
+#define UI_COOP_HOSTING 1
+#define host_cooperative_shown console_host_cooperative_shown
+#define host_cooperative_choose console_host_cooperative_choose
 #endif
 #endif
 
@@ -3211,7 +3226,7 @@ static boolean create_and_begin_editing_new_player_profile(
 	return result;
 }
 
-#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+#if defined(HALO_MAP_LIST) && defined(UI_COOP_HOSTING)
 /* port: the co-op game's Select Map list up (NULL for none), whose view is
 the campaign's levels alone (ui_map_list_coop_only) */
 static struct widget_instance *coop_level_list;
@@ -3242,12 +3257,12 @@ static boolean multiplayer_level_list_initialize(
 	Edition maps */
 	short level_count;
 	char **level_names;
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* (ONLINE CO-OP's: a co-op game's, menu_functions.c) */
-	boolean coop = ui_widget_port_map_select_over_coop() && pc_menus_host_cooperative_shown();
+	boolean coop = ui_widget_port_map_select_over_coop() && host_cooperative_shown();
 #endif
 
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* (a co-op game's list has the campaign's levels alone while it's up,
 	#1736; any other the maps and, when hosting, the levels after them) */
 	coop_level_list = coop ? widget : NULL;
@@ -3265,10 +3280,11 @@ static boolean multiplayer_level_list_initialize(
 	ui_map_list_refresh(event_handler_functions.multiplayer_levels);
 	level_count = (short)ui_map_list_count();
 	level_names = ui_map_list_names();
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* (and the campaign's levels after them, for network co-op, when this
-	machine hosts with the Chupathingy menus: menu_functions.c) */
-	if (pc_menus_host_cooperative_shown())
+	machine hosts with the Chupathingy menus: menu_functions.c; a console's
+	in ONLINE CO-OP's list alone) */
+	if (host_cooperative_shown())
 		level_count = (short)ui_map_list_count_with_campaign();
 #endif
 #else
@@ -3303,7 +3319,7 @@ static boolean multiplayer_level_list_initialize(
 	if (level_count && mcc_maps_level_first(level_names[0]))
 		widget->parameters.list.selected_index = 0;
 #endif
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* port: ONLINE CO-OP's: on the campaign's first level (menu_functions.c's
 	pc_menus_coop_online), the list the levels alone */
 	if (coop)
@@ -6357,11 +6373,11 @@ static boolean multiplayer_level_select(
 			level_list->parameters.list.selected_index < ui_map_list_count_with_campaign(),
 		"invalid multiplayer level specified from 'multiplayer level list' list widget");
 	map_name = ui_map_list_names()[level_list->parameters.list.selected_index];
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_COOP_HOSTING
 	/* (a campaign level: a network co-op game, which goes on to GAME SETUP
-	rather than the gametypes: menu_functions.c) */
+	rather than the gametypes: menu_functions.c; on a console, to the lobby) */
 	if (ui_map_list_row_is_campaign(level_list->parameters.list.selected_index))
-		return pc_menus_host_cooperative_choose(widget, map_name, widget_deleted);
+		return host_cooperative_choose(widget, map_name, widget_deleted);
 #endif
 #else
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 1298,
@@ -6929,6 +6945,38 @@ boolean ui_widget_port_cooperative_level_choose(
 	the host is asked about leaving an MCC map: network_server_manager.c) */
 	return network_game_server_port_change_cooperative_level(server, map_name, difficulty);
 }
+
+#if defined(HALO_MAP_LIST) && !defined(HALO_GAME_BROWSER) && defined(HALO_CONSOLE_NETWORK_COOP)
+/* port: whether Select Map is a console's ONLINE CO-OP's (ui_widget.c), on a
+game this machine hosts over the network: its list the campaign's levels */
+static boolean console_host_cooperative_shown(
+	void)
+{
+	return ui_widget_port_map_select_over_coop() && global_network_game_server_get() != NULL &&
+		!network_game_is_splitscreen_local();
+}
+
+/* a level chosen there: the co-op game set up on it at the difficulty last
+played, and the lobby in Select Map's place, as the gametypes' choice
+opens it (the Xbox's menus have no GAME SETUP). FALSE stays on Select Map */
+static boolean console_host_cooperative_choose(
+	struct widget_instance *widget,
+	char const *map_name,
+	boolean *widget_deleted)
+{
+	short difficulty = (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1);
+
+	if (!ui_widget_port_cooperative_level_choose(map_name, difficulty))
+	{
+		ui_play_audio_feedback_sound(4);
+		return FALSE;
+	}
+	ui_play_audio_feedback_sound(2);
+	return ui_widget_port_open(widget,
+		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
+		widget_deleted);
+}
+#endif
 
 /* the gametype chosen (as multiplayer_profile_set_for_game), the server's
 if there is one */
