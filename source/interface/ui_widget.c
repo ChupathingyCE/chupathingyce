@@ -3072,7 +3072,28 @@ static void ui_widget_delete_children_recursive(
 				2754,
 				next->previous == child);
 		}
-		ui_widget_delete(child);
+		/* port: a child already being deleted (its recursion lock set) is
+		the one whose 'widget deleted' handler replaced this screen, so this
+		screen is being deleted from inside that child's deletion. Deleting
+		it again here does nothing, and its links to this screen and to its
+		next sibling would outlive them both: when its own deletion goes on,
+		it would unlink itself from widgets freed here. So it is let go of
+		now (this screen's first and focused child no longer name it) and
+		finishes on its own, detached. Its previous sibling's link is already
+		gone: the line below the delete clears it. */
+		if (child->delete_recursion_lock)
+		{
+			if (widget->child == child)
+				widget->child = next;
+			if (widget->focused_child == child)
+				widget->focused_child = NULL;
+			child->parent = NULL;
+			child->next = NULL;
+		}
+		else
+		{
+			ui_widget_delete(child);
+		}
 		if (next)
 			next->previous = NULL;
 		child = next;
