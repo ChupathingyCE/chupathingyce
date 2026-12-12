@@ -1110,7 +1110,17 @@ long rasterizer_light_submit(
 	}
 	else
 	{
-		error(2, "### ERROR too many lights submitted to window");
+		/* port: said the first time and then once every 1,000, with how many
+		so far: a scene with more lights than a view holds refused lights
+		every frame, a line for each in the log. Those past the room are not
+		drawn (NONE, which every caller handles) */
+		static long refused_lights= 0;
+
+		if (refused_lights++ % 1000 == 0)
+		{
+			error(2, "### ERROR too many lights submitted to window (%ld refused so far)",
+				refused_lights);
+		}
 	}
 
 	return light_index;
