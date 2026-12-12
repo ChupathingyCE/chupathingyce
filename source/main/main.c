@@ -860,6 +860,9 @@ boolean debug_no_drawing = FALSE;
 boolean debug_game_save = FALSE;
 boolean debug_frame_rate = FALSE;
 boolean display_framerate = FALSE;
+/* port: the frame rate counter's second line, the GPU memory the renderer
+reports (bgfx: port/linux/src/d3d8_bgfx.inl); empty where it reports none */
+char main_framerate_memory[32];
 boolean display_vblank_deltas = FALSE;
 boolean display_precache_progress = FALSE;
 /* (packed, so placed anywhere: the render windows in it are read with the instructions that need
@@ -2856,7 +2859,11 @@ static void main_save_map_private(
 				}
 				else if (main_globals.ticks_until_next_save_check-- <= 0)
 				{
-					boolean safe = game_safe_to_save();
+					/* port: the network co-op host saves once one player is
+					safe (players_coop_safe_to_save); the retail game had no
+					network co-op, so its rule stays for everything else */
+					boolean safe = players_coop_checkpoint_rule() ?
+						players_coop_safe_to_save() : game_safe_to_save();
 
 #ifdef HALO_CONSOLE_CHECKPOINT_TRACE
 					main_save_trace_check(safe);
@@ -4034,6 +4041,19 @@ void main_framerate_render(
 				(short)frame_rate >= 30 ? global_real_argb_green : global_real_argb_red);
 			draw_string_set_font(font_tag_index);
 			rasterizer_draw_string(&bounds, NULL, NULL, 0, frame_rate_string);
+#ifndef HALO_XBOX_CONSOLE
+			/* port: the GPU memory under it, where the renderer reports it */
+			if (main_framerate_memory[0])
+			{
+				bounds = render.camera.window_bounds;
+				bounds.x0 = (short)(bounds.x1 - 160);
+				bounds.x1 = (short)(bounds.x1 - 8);
+				bounds.y0 = (short)(bounds.y1 - 34);
+				draw_string_set_format(NONE, _text_justification_right, 0);
+				draw_string_set_color(global_real_argb_white);
+				rasterizer_draw_string(&bounds, NULL, NULL, 0, main_framerate_memory);
+			}
+#endif
 		}
 	}
 

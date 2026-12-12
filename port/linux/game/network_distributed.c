@@ -5951,7 +5951,7 @@ static void distributed_note_client_clock(
 
 /* whether a client machine's game runs fast (distributed_note_client_clock):
 its players' predictions not taken */
-boolean distributed_machine_clock_fast(
+static boolean distributed_machine_clock_fast(
 	long machine_index)
 {
 	return machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES &&
