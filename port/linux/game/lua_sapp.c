@@ -2329,34 +2329,12 @@ static int sapp_lua_execute_command_sequence(
 
 /* ---------- the API in a script's state */
 
-/* Lua 5.1's and LuaJIT's that the scripts were written for, on Lua 5.4:
-unpack, loadstring, table.getn, math.pow and math.mod, LuaJIT's bit
-library (32-bit, signed results as LuaJIT's), string.format taking a number
-with a fraction for %d (dropped, as LuaJIT does), and require of "bit" (and
-of "ffi", which explains itself: native code is never loaded) */
+/* what SAPP's scripts took from LuaJIT on top of the sandbox's Lua 5.1
+shims (lua_scripting.c's lua_compat_shims: bit, unpack, loadstring,
+math.pow, table.getn): string.format taking a number with a fraction for
+%d (dropped, as LuaJIT does), and require of "bit" (and of "ffi", which
+explains itself: native code is never loaded) */
 static char const sapp_prelude[] =
-	"unpack = unpack or table.unpack\n"
-	"loadstring = loadstring or load\n"
-	"table.getn = table.getn or function(t) return #t end\n"
-	"math.pow = math.pow or function(a, b) return a ^ b end\n"
-	"math.mod = math.mod or math.fmod\n"
-	"local function tobit(x) x = math.tointeger(x) or math.floor(x) x = x & 0xFFFFFFFF "
-	"if x >= 0x80000000 then x = x - 0x100000000 end return x end\n"
-	"local function u(x) return (math.tointeger(x) or math.floor(x)) & 0xFFFFFFFF end\n"
-	"bit = { tobit = tobit,\n"
-	" band = function(a, ...) local r = u(a) for _, v in ipairs({...}) do r = r & u(v) end return tobit(r) end,\n"
-	" bor = function(a, ...) local r = u(a) for _, v in ipairs({...}) do r = r | u(v) end return tobit(r) end,\n"
-	" bxor = function(a, ...) local r = u(a) for _, v in ipairs({...}) do r = r ~ u(v) end return tobit(r) end,\n"
-	" bnot = function(a) return tobit(~u(a)) end,\n"
-	" lshift = function(a, n) return tobit(u(a) << (u(n) & 31)) end,\n"
-	" rshift = function(a, n) return tobit(u(a) >> (u(n) & 31)) end,\n"
-	" arshift = function(a, n) return tobit(tobit(a) >> (u(n) & 31) | ((tobit(a) < 0 and (u(n) & 31) > 0) and "
-	"~(0xFFFFFFFF >> (u(n) & 31)) or 0)) end,\n"
-	" rol = function(a, n) n = u(n) & 31 a = u(a) return tobit((a << n) | (a >> (32 - n))) end,\n"
-	" ror = function(a, n) n = u(n) & 31 a = u(a) return tobit((a >> n) | (a << (32 - n))) end,\n"
-	" bswap = function(a) a = u(a) return tobit(((a & 0xFF) << 24) | ((a & 0xFF00) << 8) | ((a >> 8) & 0xFF00) "
-	"| (a >> 24)) end,\n"
-	" tohex = function(a, n) n = n or 8 local s = string.format('%08x', u(a)) return s:sub(-math.abs(n)) end }\n"
 	"do local format = string.format\n"
 	" string.format = function(f, ...) local a = table.pack(...) local i = 0\n"
 	"  for spec, conv in tostring(f):gmatch('%%([-+ #0]*%d*%.?%d*)([%a%%])') do\n"
