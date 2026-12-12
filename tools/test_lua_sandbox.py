@@ -16,6 +16,7 @@ network, its own save root and home):
 - an Xbox map's tag index works for get_tag and spawn_object;
 - Lua 5.1 / LuaJIT idioms (bit, bit32, getfenv, setfenv, math.pow, unpack, loadstring) work, and
   get_tag takes a tag group by name;
+- tick_rate sets the game's speed, except for a map's own script;
 - what a script prints has every address but loopback written as a tag.
 
 Usage: python3 tools/test_lua_sandbox.py --binary <game> --maps <Xbox maps>
@@ -142,6 +143,7 @@ SANDBOX = {
         "  .. ' load ' .. type(load) .. ' sandboxed ' .. tostring(sandboxed))\n"
         "console_out('sandbox: shims ' .. type(bit) .. ' ' .. type(loadstring) .. ' ' .. type(unpack) .. ' ' .. type(bit32) .. ' ' .. type(getfenv) .. ' ' .. type(setfenv))\n"
         "function OnTick()\n"
+        "  console_out('sandbox: tick_rate ' .. tick_rate(60))\n"
         "  execute_script('crash')\n"
         "  execute_script('(begin (core_save))')\n"
         "  execute_script('(set game_speed 5)')\n"
@@ -177,6 +179,28 @@ TAGS = {
         "  local object = spawn_object('weap', 'weapons\\\\pistol\\\\pistol', 0, 0, 0)\n"
         "  console_out('tags: spawned ' .. tostring(object ~= nil and object ~= 0xFFFFFFFF))\n"
         "  console_out('tags: data ' .. read_dword(read_dword(pistol + 0x14)))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
+# (the tick rate a script sets: the game's speed)
+TICKRATE = {
+    "tickrate.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function Never() end\n"
+        "set_callback('map preload', 'Never')\n"
+        "set_callback('spawn', 'Never')\n"
+        "set_callback('prespawn', 'Never')\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 3 then return end\n"
+        "  console_out('tickrate: before ' .. tick_rate())\n"
+        "  console_out('tickrate: set ' .. tick_rate(60))\n"
+        "  console_out('tickrate: small ' .. tostring(pcall(tick_rate, 0.001)))\n"
+        "  console_out('tickrate: back ' .. tick_rate(30))\n"
         "  set_callback('tick', '')\n"
         "end\n"
         "set_callback('tick', 'OnTick')\n"
@@ -319,10 +343,20 @@ def main():
     check("shim: group nil nil" in log and "not_a_group is not a tag group" in log and "weapon is not a tag group" not in log,
         "shims: get_tag takes a group by name; a name that is no group is logged")
 
+    log, ticks = play(arguments.binary, arguments.maps, work, "tickrate", TICKRATE, {})
+    check(ticks == TICKS, f"tickrate: the game played all {TICKS} ticks ({ticks})")
+    check("tickrate: before 30.0" in log and "tickrate: set 60.0" in log and "tickrate: back 30.0" in log,
+        "tickrate: tick_rate reads the game's rate and sets it (the game's speed)")
+    check(all(f'the "{name}" callback is never called (nor by Chimera)' in log for name in ("map preload", "spawn", "prespawn")),
+        "tickrate: map preload, spawn and prespawn are taken and logged, never called (Chimera never calls them)")
+    check("tickrate: small false" in log, "tickrate: a rate under 0.01 is an error")
+
     log, ticks = play(arguments.binary, arguments.maps, work, "sandbox", SANDBOX, {"HALO_LUA_SANDBOX_ALL": "1"})
     check(ticks == TICKS, f"sandbox: the game played all {TICKS} ticks ({ticks})")
     check("sandbox: package nil io nil require nil load nil sandboxed true" in log, "sandbox: package, io, require and load are not there")
     check("sandbox: shims table nil function table nil nil" in log, "sandbox: bit and unpack are there, loadstring (as load) is not")
+    check("sandbox: tick_rate 30.0" in log and "a map's own script may not change the tick rate" in log,
+        "sandbox: a map's own script may not set the tick rate")
     check("execute_script: crash is not allowed" in log, "sandbox: execute_script(\"crash\") is refused")
     check("execute_script: core_save is not allowed" in log, "sandbox: core_save is refused")
     check("execute_script: game_speed is not allowed" in log, "sandbox: a refused global is refused where it is set")
