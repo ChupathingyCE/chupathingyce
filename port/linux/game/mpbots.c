@@ -917,6 +917,11 @@ struct mpbots_bot
 	real_point3d stuck_position;
 	long stuck_tick;
 	short stuck_count;
+	/* the goal it was last stuck going for, when, and how many stucks in a
+	row went for it (mpbots_bot_unstick) */
+	real_point3d stuck_goal_point;
+	long stuck_goal_tick;
+	short stuck_goal_count;
 	long unstick_until_tick;
 	real unstick_direction;
 	/* port: since when it gets past, and whether with a jump */
@@ -7195,6 +7200,28 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 					bot->path.steps[(long)bot->path.step_index].point.z, now - bot->path_tick, (int)bot->shortcut_phase);
 			bot->path.valid = FALSE;
 			bot->unstick_jump = FALSE;
+			/* (stuck again and again going for the same goal: a second free
+			between starts stuck_count over each time, so the third-stuck
+			give-up never came. The fourth stuck within 20 s of the one before
+			going for the same goal gives it up all the same) */
+			if (bot->stuck_goal_count > 0 && now - bot->stuck_goal_tick <= TICKS_PER_SECOND * 20 &&
+				mpbots_distance3d(&bot->stuck_goal_point, &bot->goal_point) < 1.5f)
+			{
+				bot->stuck_goal_count++;
+			}
+			else
+				bot->stuck_goal_count = 1;
+			bot->stuck_goal_point = bot->goal_point;
+			bot->stuck_goal_tick = now;
+			if (bot->stuck_goal_count >= 4 && bot->stuck_count < 3)
+			{
+				if (getenv("HALO_MPBOT_STUCK_LOG"))
+					platform_log("mpbots: stuck bot %ld: goal %d (%.1f %.1f %.1f) given up after %d stucks going for it",
+						(long)(bot - mpbots_globals.bots) + 1, (int)bot->goal_kind, bot->goal_point.x, bot->goal_point.y,
+						bot->goal_point.z, (int)bot->stuck_goal_count);
+				bot->stuck_goal_count = 0;
+				bot->stuck_count = 3;
+			}
 			if (bot->stuck_count >= 3)
 				mpbots_goal_give_up(bot, tick);
 			else if (bot->stuck_count == 1 && obstacle == _mpbots_obstacle_low)
