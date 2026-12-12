@@ -116,7 +116,7 @@ from [SPCLib](https://github.com/Chalwk/SPCLib) (MIT), thank you.
 
 ## Testing scripts
 
-`tools/test_server_lua.py` (Linux) runs scripts on a server of their own,
+`tools/server_lua_fixtures.py` (Linux) runs scripts on a server of their own,
 one at a time, each in a private network namespace with only the loopback
 address, so a test never reaches or hears the network. System link test
 machines (`tools/system_link_bots.py`) join as players, a small driver
@@ -126,10 +126,15 @@ callbacks were called, its errors, and what it asked for that the server
 doesn't do:
 
 ```sh
-python3 tools/test_server_lua.py --server build/server-x64/chupathingyce-server \
+python3 tools/server_lua_fixtures.py --server build/server-x64/chupathingyce-server \
     --maps /path/to/maps --fixtures altis --fixtures spclib
 ```
 
 `--fixtures` takes aLTis's scripts (`altis`), Chalwk's SPCLib (`spclib`),
 or a folder of your own. The first two are fetched at a fixed commit when the
 test runs; they're never part of this repository.
+`--fixtures twiddlings` runs two small checks of the memory translation (a
+vehicle moved by writing its position, a player's vehicle found and moved).
+`--checklist` holds SPCLib's list of SAPP's functions, callbacks and
+variables against what the server has (`tools/test_server_lua.py` runs it
+as a test).
