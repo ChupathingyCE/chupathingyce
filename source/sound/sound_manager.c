@@ -3515,6 +3515,17 @@ static short source_audible(
 		{
 			nearest_listener_index = NONE;
 		}
+		/* (a sound never in range has had none worked out: its source's
+		obstruction and occlusion are whatever its maker left there, which
+		the sound's fade out of range takes into its gain. Kept between 0 and
+		1, so not a number is none) */
+		if (nearest_listener_index == NONE)
+		{
+			if (!(source->obstruction >= 0.f && source->obstruction <= 1.f))
+				source->obstruction = 0.f;
+			if (!(source->occlusion >= 0.f && source->occlusion <= 1.f))
+				source->occlusion = 0.f;
+		}
 		if (nearest_listener_index != NONE)
 		{
 			compute_sound_obstruction(
