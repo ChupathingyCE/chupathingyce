@@ -333,6 +333,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/mcc_workshop.c -> build/linux64/obj/port/linux/game/mcc_workshop.o
   build/linux64/lp64/port/linux/game/medal_hud.c -> build/linux64/obj/port/linux/game/medal_hud.o
   build/linux64/lp64/port/linux/game/menu_controls.c -> build/linux64/obj/port/linux/game/menu_controls.o
+  build/linux64/lp64/port/linux/game/menu_direct_ip.c -> build/linux64/obj/port/linux/game/menu_direct_ip.o
   build/linux64/lp64/port/linux/game/menu_functions.c -> build/linux64/obj/port/linux/game/menu_functions.o
   build/linux64/lp64/port/linux/game/menu_pictures.c -> build/linux64/obj/port/linux/game/menu_pictures.o
   build/linux64/lp64/port/linux/game/menu_profile_edit.c -> build/linux64/obj/port/linux/game/menu_profile_edit.o

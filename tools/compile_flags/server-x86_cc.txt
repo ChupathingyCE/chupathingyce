@@ -356,6 +356,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/mcc_workshop.c -> build/server-x86/obj/port/linux/game/mcc_workshop.o
   port/linux/game/medal_hud.c -> build/server-x86/obj/port/linux/game/medal_hud.o
   port/linux/game/menu_controls.c -> build/server-x86/obj/port/linux/game/menu_controls.o
+  port/linux/game/menu_direct_ip.c -> build/server-x86/obj/port/linux/game/menu_direct_ip.o
   port/linux/game/menu_functions.c -> build/server-x86/obj/port/linux/game/menu_functions.o
   port/linux/game/menu_pictures.c -> build/server-x86/obj/port/linux/game/menu_pictures.o
   port/linux/game/menu_profile_edit.c -> build/server-x86/obj/port/linux/game/menu_profile_edit.o

@@ -327,6 +327,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/mcc_workshop.c -> build/server-x64/obj/port/linux/game/mcc_workshop.o
   build/server-x64/lp64/port/linux/game/medal_hud.c -> build/server-x64/obj/port/linux/game/medal_hud.o
   build/server-x64/lp64/port/linux/game/menu_controls.c -> build/server-x64/obj/port/linux/game/menu_controls.o
+  build/server-x64/lp64/port/linux/game/menu_direct_ip.c -> build/server-x64/obj/port/linux/game/menu_direct_ip.o
   build/server-x64/lp64/port/linux/game/menu_functions.c -> build/server-x64/obj/port/linux/game/menu_functions.o
   build/server-x64/lp64/port/linux/game/menu_pictures.c -> build/server-x64/obj/port/linux/game/menu_pictures.o
   build/server-x64/lp64/port/linux/game/menu_profile_edit.c -> build/server-x64/obj/port/linux/game/menu_profile_edit.o
