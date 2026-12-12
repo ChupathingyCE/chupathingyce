@@ -89,6 +89,7 @@ index and tag, since the map placed them at the same index everywhere.
 #include "interface/hud_messaging.h"
 #include "interface/hud_unit.h"
 #include "interface/hud_weapon.h"
+#include "items/items.h"
 #include "main/main.h"
 #include "models/model_animation_definitions.h"
 #include "models/model_definitions.h"
@@ -1975,6 +1976,24 @@ static void client_apply_attach(
 		objects_scripting_detach(parent_index, child_index);
 	else
 	{
+		struct object_datum *child = object_get(child_index);
+
+		/* (a child this machine holds off the map: an item an inventory here
+		named carried, taken off the map and hidden. Resent to a client that
+		joined after the script attached it, it asserted. One in a unit's
+		inventory here is left to that unit's next inventory; any other is
+		put back on the map, seen, and attached) */
+		if (child->object.parent_object_index == NONE &&
+			!TEST_FLAG(child->object.flags, _object_connected_to_map_bit))
+		{
+			if (TEST_FLAG(_object_mask_item, child->object.type) &&
+				TEST_FLAG(item_get(child_index)->item.flags, _item_attached_to_unit_bit))
+			{
+				return;
+			}
+			object_reconnect_to_map(child_index, NULL);
+			object_set_visibility(child_index, TRUE);
+		}
 		objects_scripting_attach(parent_index, object_marker_name(parent_index, event->value), child_index,
 			object_marker_name(child_index, event->frame));
 	}

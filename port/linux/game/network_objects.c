@@ -3163,6 +3163,24 @@ static void distributed_client_release_item(
 	}
 }
 
+/* an object a deleted unit let go of (a weapon it dropped, a rider it put
+out), put where the unit was: in a structure BSP this machine has not loaded
+(the host's unit was in another, a co-op client a BSP switch behind), it is
+in no cluster of this one, but still active, and the next update of it read
+the map it isn't in (a biped's physics asserts on its cluster). It waits,
+inactive, for the host's next word on it to put it right */
+static void distributed_client_rest_off_map(
+	long object_index)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+
+	if (object && TEST_FLAG(object_header_get(object_index)->flags, _object_header_active_bit) &&
+		object->object.parent_object_index == NONE && object->object.location.cluster_index == NONE)
+	{
+		object_deactivate(object_index);
+	}
+}
+
 /* deletes an object (the host's, on its word, or one the host has not
 told of), undoing what refers to it first */
 static void distributed_client_delete(
@@ -3191,10 +3209,12 @@ static void distributed_client_delete(
 		with its unit) */
 		for (weapon_slot = 0; weapon_slot < MAXIMUM_WEAPONS_PER_UNIT; weapon_slot++)
 		{
-			if (unit->unit.weapon_object_indices[weapon_slot] != NONE &&
-				network_objects_client_has(unit->unit.weapon_object_indices[weapon_slot]))
+			long weapon_index = unit->unit.weapon_object_indices[weapon_slot];
+
+			if (weapon_index != NONE && network_objects_client_has(weapon_index))
 			{
 				unit_network_drop_weapon(object_index, weapon_slot);
+				distributed_client_rest_off_map(weapon_index);
 			}
 		}
 		child_index = unit->object.first_child_object_index;
@@ -3207,6 +3227,7 @@ static void distributed_client_delete(
 				unit_get(child_index)->unit.parent_seat_index != NONE)
 			{
 				unit_exit_seat_end(child_index);
+				distributed_client_rest_off_map(child_index);
 			}
 			child_index = next_index;
 		}
