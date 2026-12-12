@@ -332,6 +332,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/mcc_workshop.c -> build/macos/obj-arm64/port/linux/game/mcc_workshop.o
   build/macos/lp64/port/linux/game/medal_hud.c -> build/macos/obj-arm64/port/linux/game/medal_hud.o
   build/macos/lp64/port/linux/game/menu_controls.c -> build/macos/obj-arm64/port/linux/game/menu_controls.o
+  build/macos/lp64/port/linux/game/menu_profile_edit.c -> build/macos/obj-arm64/port/linux/game/menu_profile_edit.o
   build/macos/lp64/port/linux/game/menu_direct_ip.c -> build/macos/obj-arm64/port/linux/game/menu_direct_ip.o
   build/macos/lp64/port/linux/game/menu_functions.c -> build/macos/obj-arm64/port/linux/game/menu_functions.o
   build/macos/lp64/port/linux/game/menu_pictures.c -> build/macos/obj-arm64/port/linux/game/menu_pictures.o
@@ -1701,6 +1702,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/mcc_workshop.c -> build/macos/obj-x86_64/port/linux/game/mcc_workshop.o
   build/macos/lp64/port/linux/game/medal_hud.c -> build/macos/obj-x86_64/port/linux/game/medal_hud.o
   build/macos/lp64/port/linux/game/menu_controls.c -> build/macos/obj-x86_64/port/linux/game/menu_controls.o
+  build/macos/lp64/port/linux/game/menu_profile_edit.c -> build/macos/obj-x86_64/port/linux/game/menu_profile_edit.o
   build/macos/lp64/port/linux/game/menu_direct_ip.c -> build/macos/obj-x86_64/port/linux/game/menu_direct_ip.o
   build/macos/lp64/port/linux/game/menu_functions.c -> build/macos/obj-x86_64/port/linux/game/menu_functions.o
   build/macos/lp64/port/linux/game/menu_pictures.c -> build/macos/obj-x86_64/port/linux/game/menu_pictures.o
