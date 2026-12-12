@@ -455,7 +455,7 @@ own page: [docs/spv3.md](spv3.md).
 Maps built with OpenSauce (`.yelo` files, and `.map` files built with its
 tools) go in `assets_halo/os`. They play with the bitmaps.map,
 sounds.map and loc.map in `assets_halo/ce`. It's early, on the 64-bit desktop
-builds only:
+builds and the 64-bit Android app (its Import maps puts them there):
 
 - campaigns show in Load Level with the Custom Edition maps, and play
   alone or over system link; they aren't listed online yet;
