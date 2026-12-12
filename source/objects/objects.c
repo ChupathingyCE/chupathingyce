@@ -603,10 +603,11 @@ void objects_information_get(
 	return;
 }
 
-/* port: the structure BSP the co-op host's activating cluster was taken in
-(objects_port_set_activating_cluster), NONE for a cluster of this machine's
-own scripts */
+/* port: the structure BSP the activating cluster was taken in, and whether
+it is a co-op host's (objects_port_set_activating_cluster) or this machine's
+own scripts' (object_pvs_set_camera_point) */
 static short objects_port_activating_structure_bsp_index = NONE;
+static boolean objects_port_activating_cluster_from_host = FALSE;
 
 void object_pvs_set_object(
 	long object_index)
@@ -652,7 +653,10 @@ void object_pvs_set_camera_point(
 		{
 			object_globals->pvs_activation_type = _pvs_activation_cluster;
 			object_globals->pvs_activation.cluster_index = location.cluster_index;
-			objects_port_activating_structure_bsp_index = NONE;
+			/* port: a cluster of this BSP: one the scripts switch away from
+			is let go (objects_get_activating_cluster_index) */
+			objects_port_activating_structure_bsp_index = global_structure_bsp_index_get();
+			objects_port_activating_cluster_from_host = FALSE;
 		}
 	}
 
@@ -671,6 +675,7 @@ void objects_port_set_activating_cluster(
 	object_globals->pvs_activation_type = _pvs_activation_cluster;
 	object_globals->pvs_activation.cluster_index = cluster_index;
 	objects_port_activating_structure_bsp_index = global_structure_bsp_index_get();
+	objects_port_activating_cluster_from_host = TRUE;
 }
 
 void object_pvs_clear(void)
@@ -689,13 +694,20 @@ short objects_get_activating_cluster_index(
 	switch (object_globals->pvs_activation_type)
 	{
 	case _pvs_activation_cluster:
-		/* port: not a co-op host's from before this machine's last BSP
-		switch: a cluster of another BSP, past the end of this one's (a halt
-		in a debug build, structure_bsp_get_cluster_pvs) or another place in
-		it. The host's next word on it brings the one in this BSP */
+		/* port: not one taken before the last BSP switch: a cluster of
+		another BSP, past the end of this one's (a halt in a debug build,
+		structure_bsp_get_cluster_pvs: d20's captain cinematic, just after
+		its script's switch_bsp; the Xbox read past the new BSP's data) or
+		another place in it. A co-op host's is waited out: its next word on
+		it brings the one in this BSP. One of this machine's own scripts is
+		let go, objects activated as usual (as object_pvs_clear leaves
+		them) until a script sets another. A switch that went back to the
+		same BSP keeps it */
 		if (objects_port_activating_structure_bsp_index != NONE &&
 			objects_port_activating_structure_bsp_index != global_structure_bsp_index_get())
 		{
+			if (!objects_port_activating_cluster_from_host)
+				object_globals->pvs_activation_type = _pvs_activation_normal;
 			break;
 		}
 		result = object_globals->pvs_activation.cluster_index;
