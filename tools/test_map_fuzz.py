@@ -829,8 +829,8 @@ def test_retail_sounds_from_halo_pc_sounds_map(built, tmp_path):
         ("elsewhere", [(b"fuzz_sound__0__0", 36, offset + 4)], 0x1000, "1 sounds silent", None),
         ("past_its_end", [(b"fuzz_sound__0__0", 36, offset)], offset + 20, "1 sounds silent", None),
         ("custom_edition", [(b"fuzz_sound__permutations", 36, offset)], 0x1000,
-         "HUD 0: The sounds.map in maps_pc isn't Halo PC's.", read),
-        ("missing", None, 0, "HUD 0: Copy Halo PC's sounds.map to maps_pc.\nHUD 0: Some sounds in this "
+         "HUD 0: The sounds.map in assets_halo/pc isn't Halo PC's.", read),
+        ("missing", None, 0, "HUD 0: Copy Halo PC's sounds.map to assets_halo/pc.\nHUD 0: Some sounds in this "
          "map are silent.", read),
     )
     for name, resources, size, expected, unexpected in cases:
