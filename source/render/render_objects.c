@@ -875,11 +875,6 @@ static boolean render_object_shadow_begin(
 	flicker (render_interpolation.c; unchanged on a tick's own frame or with
 	interpolation off) */
 	render_interpolation_object_point(data->object_index, &center);
-	/* port: the shadow volume's radius as the object's until the rasterizer
-	sets it: render_object_shadow_end reads it whatever the begin did, and a
-	begin that left it unset handed it stack garbage (negative on 32-bit ARM:
-	structure_clusters_in_sphere's "radius >= 0" halt) */
-	data->shadow_bounding_radius = radius;
 
 	perpendicular3d(&data->lighting->shadow_vector, &shadow_right);
 	normalize3d(&shadow_right);
