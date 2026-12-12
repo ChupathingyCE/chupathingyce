@@ -3505,18 +3505,24 @@ static short source_audible(
 			}
 		}
 
+		/* port: the obstruction (a ray through the map) worked out only for
+		a sound in range of its nearest listener: every sound of the map, an
+		earlier room's too, cast one every frame before its distance was
+		looked at (long missions, d40's escape run). One out of range is
+		inaudible whatever it would be; it keeps the obstruction it last had */
+		if (nearest_listener_index != NONE &&
+			nearest_distance_squared > maximum_distance * maximum_distance)
+		{
+			nearest_listener_index = NONE;
+		}
 		if (nearest_listener_index != NONE)
 		{
 			compute_sound_obstruction(
 				nearest_listener_index,
 				source,
 				square_root(nearest_distance_squared));
-		}
-
-		if (nearest_distance_squared > maximum_distance * maximum_distance ||
-			source->occlusion == 1.f)
-		{
-			nearest_listener_index = NONE;
+			if (source->occlusion == 1.f)
+				nearest_listener_index = NONE;
 		}
 	}
 
