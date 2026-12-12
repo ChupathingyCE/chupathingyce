@@ -174,7 +174,14 @@ Your game also protects itself while others are in it:
 
 ## If friends can't join
 
-Most homes need nothing. If your friends still can't get in, forward **UDP 2302** on your router to your computer. Games you host use 2302 (Halo's usual port), or the next free one up to 2306 if another program has it; Server Setup shows the port and whether your router forwarded it by itself (UPnP). To pick another port, set `tunnel_port` under `[network]` in `config.toml`, or PORT in Server Setup.
+Most homes need nothing. If your friends still can't get in, the port to forward depends on how they join:
+
+| How friends join | Forward on your router to your computer |
+| --- | --- |
+| ONLINE GAMES, an invite, the Delta Guide, Discord's Join | **UDP 2302** (or the port Server Setup shows) |
+| DIRECT IP, or `connect <address>` | **TCP and UDP 5150**, and UDP 5160 for Delta's extras |
+
+Games you host use 2302 (Halo's usual port), or the next free one up to 2306 if another program has it. A Halo PC or Custom Edition server on the same computer takes 2302 first, and then yours is on 2303. Server Setup shows the port your game is using and whether your router forwarded it by itself (UPnP): forward the port it shows. To pick another port, set `tunnel_port` under `[network]` in `config.toml`, or PORT in Server Setup.
 
 ## Online co-op
 

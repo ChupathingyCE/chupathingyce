@@ -10,6 +10,10 @@ network, its own save root and home):
   sandbox: package, io, require and load are not there, and
   execute_script("crash") and core_save are refused and logged, the game
   playing on;
+- execute_chimera_command does the commands the game has (fov, af, mouse
+  sensitivity, show_fps), accepts the ones it has nothing for and refuses
+  and logs the rest;
+- an Xbox map's tag index works for get_tag and spawn_object;
 - Lua 5.1 / LuaJIT idioms (bit, math.pow, unpack, loadstring) work, and
   get_tag takes a tag group by name;
 - what a script prints has every address but loopback written as a tag.
@@ -146,6 +150,55 @@ SANDBOX = {
     ),
 }
 
+# (an Xbox map's tag index: a tag's group, id and path and spawn_object work; its
+# tag data, laid out as the Xbox has it, is not read)
+TAGS = {
+    "tags.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 60 then return end\n"
+        "  local pistol = get_tag('weap', 'weapons\\\\pistol\\\\pistol')\n"
+        "  local scenario = get_tag('scnr', 'levels\\\\b30\\\\b30')\n"
+        "  console_out('tags: found ' .. tostring(pistol ~= nil) .. ' ' .. tostring(scenario ~= nil) .. ' ' ..\n"
+        "    tostring(get_tag('weap', 'weapons\\\\no\\\\such')))\n"
+        "  local id = read_dword(pistol + 0xC)\n"
+        "  console_out('tags: group ' .. string.format('%08x', read_dword(pistol)) .. ' path ' ..\n"
+        "    read_string(read_dword(pistol + 0x10)) .. ' by id ' .. tostring(get_tag(id) == pistol))\n"
+        "  local object = spawn_object('weap', 'weapons\\\\pistol\\\\pistol', 0, 0, 0)\n"
+        "  console_out('tags: spawned ' .. tostring(object ~= nil and object ~= 0xFFFFFFFF))\n"
+        "  console_out('tags: data ' .. read_dword(read_dword(pistol + 0x14)))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
+# (the Chimera commands a script runs)
+COMMANDS = {
+    "commands.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 3 then return end\n"
+        "  execute_chimera_command('chimera_fov 200', false)\n"
+        "  execute_chimera_command('chimera_fov abc', false)\n"
+        "  execute_chimera_command('chimera_af true', false)\n"
+        "  execute_chimera_command('chimera_mouse_sensitivity 2', true)\n"
+        "  execute_chimera_command('chimera_show_fps true', false)\n"
+        "  execute_chimera_command('chimera_budget 1', false)\n"
+        "  execute_chimera_command('chimera_block_zoom_blur true', false)\n"
+        "  execute_chimera_command('chimera_devmode true', false)\n"
+        "  execute_chimera_command('chimera_fov_extra 90', false)\n"
+        "  console_out('commands: unknown ' .. tostring(pcall(execute_chimera_command, 'chimera_nonsense 1', false)))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
 
 def play(binary, maps, work, name, scripts, extra):
     folder = os.path.join(work, name)
@@ -233,6 +286,18 @@ def main():
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
 
+    log, ticks = play(arguments.binary, arguments.maps, work, "commands", COMMANDS, {})
+    check(ticks == TICKS, f"commands: the game played all {TICKS} ticks ({ticks})")
+    check("chimera_fov 120.000 (display.field_of_view, for this run)" in log, "commands: chimera_fov sets the field of view, kept to 50-120")
+    check("chimera_fov refused: it takes a number" in log, "commands: a number that is none is refused and logged")
+    check("chimera_af on (display.anisotropic_filtering, for this run)" in log, "commands: chimera_af sets anisotropic filtering")
+    check("chimera_mouse_sensitivity 2.000 (input.mouse_sensitivity, for this run)" in log, "commands: chimera_mouse_sensitivity")
+    check("chimera_show_fps on" in log, "commands: chimera_show_fps")
+    check("chimera_budget accepted" in log and "chimera_block_zoom_blur accepted" in log, "commands: the ones the game has nothing for are accepted and logged")
+    check("chimera_devmode refused: developer mode is not for a script" in log, "commands: chimera_devmode is refused and logged")
+    check("chimera_fov refused: not a command the game takes" in log, "commands: a longer name than a command's is refused")
+    check("not a command the game takes" in log and "commands: unknown false" in log, "commands: an unknown command is an error and is logged")
+
     log, ticks = play(arguments.binary, arguments.maps, work, "shims", SHIMS, {})
     check(ticks == TICKS, f"shims: the game played all {TICKS} ticks ({ticks})")
     check("shim: bit 3840,7,6,-2147483648,15,-4,-1,-1,3,-2147483648,2018915346,1,255" in log, "shims: bit.band/bor/bxor/shifts/rotates/bswap as LuaJIT's, 32-bit signed")
@@ -264,6 +329,13 @@ def main():
     check("8.8.8.8" not in line and "192.168.1.5" not in line and "2001:db8" not in line and line.count("addr#") == 3,
         f"sandbox: addresses are tags: {line}")
     check("127.0.0.1:2302" in line and "::1" in line and "12:30:45" in line, "sandbox: loopback and times are left as they are")
+
+    log, ticks = play(arguments.binary, arguments.maps, work, "tags", TAGS, {})
+    check(ticks == TICKS, f"tags: the game played all {TICKS} ticks ({ticks})")
+    check("tags: found true true nil" in log, "tags: get_tag finds the tags of an Xbox map by group and path")
+    check("tags: group 77656170 path weapons\\pistol\\pistol by id true" in log, "tags: an Xbox map's tag has its group, path and id as Halo PC's index has them")
+    check("tags: spawned true" in log, "tags: spawn_object spawns from an Xbox map's tag")
+    check("tags: data 0" in log and "twiddlings: unknown read" in log, "tags: an Xbox map's tag data is not read (it is laid out as the Xbox has it)")
 
     if failures:
         print(f"{len(failures)} failed (runs in {work})")

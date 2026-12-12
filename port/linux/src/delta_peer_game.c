@@ -1418,7 +1418,8 @@ int delta_peer_host_coop(void)
 	return delta_peer_room_coop(&delta_game.peer);
 }
 
-int delta_peer_machine_key(int machine_index, struct delta_platform_key *key)
+/* a game's machine's platform key (0 if not known) */
+static int delta_peer_machine_key(int machine_index, struct delta_platform_key *key)
 {
 	struct delta_peer_machine machine;
 
