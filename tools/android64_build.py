@@ -154,6 +154,9 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
     modules = manifest()
     host = Lp64Host(
         name="android64",
+        # Halo PC maps compressed with Chimera's chimera-compress (zstd), as
+        # the desktop builds read them (port/linux/src/map_compressed.c, #2080)
+        compressed_maps=True,
         target_flags=target_flags,
         game_flags=ANDROID64_GAME_FLAGS,
         posix_flags=ANDROID64_POSIX_FLAGS,
