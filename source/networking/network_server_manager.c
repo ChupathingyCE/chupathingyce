@@ -5705,6 +5705,19 @@ void network_game_server_port_set_cooperative_player_collisions(
 		network_event("network_game_server_port_set_cooperative_player_collisions() failed to send updated game settings to clients");
 }
 
+void network_game_server_port_set_enemy_vehicle_entry(
+	boolean on)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	if (!server || server->state != _network_game_server_state_pregame)
+		return;
+	SET_FLAG(server->game.cooperative_flags, _network_game_cooperative_enemy_vehicle_entry_bit, on);
+	network_event("enemy vehicle entry %s for the next round", on ? "on" : "off");
+	if (!network_game_server_send_game_data_pregame(server))
+		network_event("network_game_server_port_set_enemy_vehicle_entry() failed to send updated game settings to clients");
+}
+
 void network_game_server_port_set_cooperative_ally_damage(
 	boolean ally_damage)
 {

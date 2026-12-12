@@ -503,6 +503,10 @@ of the version (its layout's), into tail (room bytes): zeros, and the
 version word where the layout says. Returns how many, or -1 if room is
 too small */
 int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room);
+/* ... the same with word in the version word's place (the OpenCE compatibility
+wire's, source/networking/opence_wire.h: 45 with the features offered, to a
+host that reads them) */
+int network_rules_join_request_tail_word(unsigned version, unsigned word, uint8_t *tail, int room);
 /* (a host) whether a client machine's ready takes the full snapshot of the
 host's objects (else "objects synchronized" alone): one it has never had,
 one asked again (again_due: its count 1, the resend's wait over), one of

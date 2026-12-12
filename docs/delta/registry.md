@@ -117,7 +117,7 @@ them, but Chupathingy assigns them, not this registry's process. Another
 implementation never writes one: its host leaves the tag out, or writes a
 layout 2 tag with its project number ([Projects](#projects),
 [ports.md](ports.md#if-you-host-games-from-your-port)). The current one
-is `chupa-44b`. The console floor, the oldest wire every
+is `chupa-45a`. The console floor, the oldest wire every
 newer one must still play with, is `chupa-32a`. The first
 wire hosts advertised is `chupa-29a`.
 
@@ -135,7 +135,8 @@ wire hosts advertised is `chupa-29a`.
 | `chupa-41a` | 0.8.1d to 0.9.0 | `chupa-28a` | 41 |
 | `chupa-43a` | development builds before 0.9.1 (no release) | `chupa-28a` | 43 |
 | `chupa-44a` | 0.9.1, 0.9.1a | `chupa-28a` | 44 |
-| `chupa-44b` | 0.9.2 (in development) | `chupa-28a` | 44 |
+| `chupa-44b` | 0.9.2 to 0.9.2c | `chupa-28a` | 44 |
+| `chupa-45a` | 0.9.3 (in development) | `chupa-28a` | 44 |
 
 ## Projects
 

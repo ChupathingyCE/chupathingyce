@@ -2,13 +2,14 @@
 
 A host of 45 sets the advertisement's flag 0x08, and only to such a host does
 an OpenCE client of 45 set feature bits (14 for UTF-8 chat, 15 for enemy
-vehicle entry) in its join request's version word. This build plays neither
-feature, so:
+vehicle entry) in its join request's version word. This build plays enemy
+vehicle entry, not UTF-8 chat (the OpenCE compatibility wire,
+source/networking/opence_wire.h; tools/test_opence_wire.py tests it), so:
 
 - no host of ours sets the flag (OpenCE's clients then send us a plain
   version and expect neither feature);
-- our join request carries the host's number alone, which a host of 45 reads
-  as a join with no features;
+- our join request carries the host's number alone to any host without the
+  flag, which a host of 45 reads as a join with no features;
 - a host of 45 is played by 44's layout, built in, with no table.
 
 Needs a C compiler; no game assets.
@@ -50,7 +51,7 @@ int main(void)
 	unsigned char tail[512];
 	unsigned version;
 
-	CHECK(HALO_PORT_JOIN_FEATURES == 0, "this build offers a feature it does not play");
+	CHECK(HALO_PORT_JOIN_FEATURES == HALO_PORT_JOIN_ENEMY_ENTRY, "this build offers a feature it does not play");
 	CHECK((HALO_PORT_JOIN_MASK & 0xFF) == 0 && (HALO_PORT_JOIN_MASK & 45) == 0, "feature bits overlap the number");
 	CHECK(HALO_PORT_JOIN_VERSION(45 | HALO_PORT_JOIN_MASK) == 45, "an extended 45 is not 45");
 	CHECK(HALO_PORT_JOIN_VERSION(45 | HALO_PORT_JOIN_UTF8) == 45, "45 with chat is not 45");
@@ -102,16 +103,22 @@ def code_files():
                 yield path
 
 
+# the OpenCE compatibility wire: the one place besides halo_port_limits.h
+# that names the flag and the feature bits
+COMPAT_WIRE = {"source/networking/opence_wire.c", "source/networking/opence_wire.h"}
+
+
 def test_no_host_of_ours_offers_the_features():
-    """the flag and the feature bits are named in halo_port_limits.h alone:
-    nothing sets the flag in an advertisement or a bit in a join word, and
-    the advertisement's flags are set from the three known ones (and Delta's,
-    the dedicated flag's value)"""
+    """the flag and the feature bits are named in halo_port_limits.h and the
+    OpenCE compatibility wire alone: nothing else sets the flag in an
+    advertisement or a bit in a join word, and the advertisement's flags are
+    set from the three known ones (and Delta's, the dedicated flag's value)"""
     names = re.compile(r"\bHALO_PORT_(ADVERTISED_CAPABILITIES_FLAG|JOIN_UTF8|JOIN_ENEMY_ENTRY|JOIN_FEATURES|"
                        r"JOIN_MASK|JOIN_VERSION|CHAT_CAPABILITIES|VEHICLE_CAPABILITIES)\b")
     limits = ROOT / "port/linux/include/halo_port_limits.h"
     users = sorted(str(path.relative_to(ROOT)) for path in code_files()
-                   if path != limits and names.search(path.read_text(encoding="latin-1")))
+                   if path != limits and str(path.relative_to(ROOT)) not in COMPAT_WIRE
+                   and names.search(path.read_text(encoding="latin-1")))
     assert not users, users
     handler = (ROOT / "source/networking/network_server_message_handler.c").read_text(encoding="latin-1")
     sets = re.findall(r"reserved\[HALO_PORT_ADVERTISED_FLAGS_OFFSET\]\s*\|?=\s*([^;]+);", handler)

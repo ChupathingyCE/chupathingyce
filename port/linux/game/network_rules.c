@@ -1141,6 +1141,11 @@ static void rules_header_size(uint8_t *message, int size)
 
 int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room)
 {
+	return network_rules_join_request_tail_word(version, version, tail, room);
+}
+
+int network_rules_join_request_tail_word(unsigned version, unsigned word, uint8_t *tail, int room)
+{
 	struct network_rules_layout layout;
 
 	if (version == NETWORK_RULES_VERSION_UNKNOWN)
@@ -1150,7 +1155,7 @@ int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room)
 		return -1;
 	memset(tail, 0, (size_t)layout.join_request_extra);
 	if (layout.join_request_version_at >= 0 && layout.join_request_version_at + 2 <= layout.join_request_extra)
-		rules_put_codec_word(tail + layout.join_request_version_at, version);
+		rules_put_codec_word(tail + layout.join_request_version_at, word);
 	return layout.join_request_extra;
 }
 
