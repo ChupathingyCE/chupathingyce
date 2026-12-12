@@ -284,6 +284,7 @@ port/linux/game/mcc_ui_teams.c                                      mcc         
 port/linux/game/mcc_workshop.c                                      workshop          port-game
 port/linux/game/medal_hud.c                                         ui                port-game
 port/linux/game/menu_controls.c                                     ui                port-game
+port/linux/game/menu_direct_ip.c                                    ui                port-game
 port/linux/game/menu_functions.c                                    ui                port-game
 port/linux/game/menu_pictures.c                                     ui                port-game
 port/linux/game/menu_quit.c                                         ui                port-game

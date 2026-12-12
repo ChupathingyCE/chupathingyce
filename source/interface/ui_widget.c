@@ -1493,6 +1493,20 @@ static boolean ui_widget_load_children_recursive(
 /* port: whether the tag is one of the menus' (port/linux/game/menu_tags.c) */
 boolean pc_menu_tag(
 	long tag_index);
+#ifdef HALO_GUIDE
+/* port: a screen of the menus' an Xbox screen's handler opens, which the
+Chupathingy menus can draw on the overlay (System Link's DIRECT IP) */
+static boolean ui_widget_port_opens_menus_screen(
+	long widget_tag)
+{
+#ifdef HALO_GAME_BROWSER
+	return widget_tag != NONE && widget_tag == pc_menus_direct_ip_screen();
+#else
+	(void)widget_tag;
+	return FALSE;
+#endif
+}
+#endif
 /* port: where in its widget, and how large, the menus draw a frame of
 ui.map's that they scale (port/linux/game/menu_tags.c) */
 boolean pc_menu_frame_placement(
@@ -5040,13 +5054,15 @@ static void event_handler_dispatch(
 			}
 		}
 #ifdef HALO_GUIDE
-		/* port: a handler of the Chupathingy menus that opens a screen drawn
+		/* port: a handler of the Chupathingy menus (or one they added to the
+		Xbox's: System Link's X, DIRECT IP) that opens a screen drawn
 		on the overlay (Video, Audio or Network Setup from SETTINGS' rows,
 		QUIT from the main menu's row or its B), after its function ran:
 		that screen instead, when display.menus_engine says so
 		(menu_screens.c) */
 		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
-			!widget_deleted && handler->widget_tag.index != NONE && pc_menu_tag(widget->definition_tag_index) &&
+			!widget_deleted && handler->widget_tag.index != NONE &&
+			(pc_menu_tag(widget->definition_tag_index) || ui_widget_port_opens_menus_screen(handler->widget_tag.index)) &&
 			menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
 		{
 			ui_play_audio_feedback_sound(_ui_audio_feedback_forward);

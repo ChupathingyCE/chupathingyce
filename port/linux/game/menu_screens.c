@@ -377,6 +377,9 @@ extern struct menu_screen_class const menu_settings_screen;
 extern struct menu_screen_class const menu_saving_screen;
 extern struct menu_screen_class const menu_name_screen;
 extern struct menu_screen_class const menu_color_screen;
+#ifdef HALO_GAME_BROWSER
+extern struct menu_screen_class const menu_direct_ip_screen;
+#endif
 #ifndef HALO_CONSOLE_NO_CONTROLS
 extern struct menu_screen_class const menu_controls_screen;
 #endif
@@ -388,6 +391,9 @@ static struct menu_screen_class const *const menu_screen_classes[] =
 	&menu_saving_screen,
 	&menu_name_screen,
 	&menu_color_screen,
+#ifdef HALO_GAME_BROWSER
+	&menu_direct_ip_screen,
+#endif
 #ifndef HALO_CONSOLE_NO_CONTROLS
 	&menu_controls_screen,
 #endif
