@@ -522,7 +522,7 @@ static const struct config_setting config_settings[] =
 		"a vehicle or a projectile (0.5 to 1.0): the online brightness floor,\n"
 		"so that nobody hides in a shadow only some machines draw." },
 	{ "display.opensauce_effects", _config_boolean, "true", "HALO_OPENSAUCE_EFFECTS", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"Draw the look an OpenSauce map carries (SPV3's): its post-processing\n"
 		"(bloom, tone mapping, depth of field, ambient occlusion, visor and the\n"
 		"rest), and its model shaders' normal and specular maps and its BSPs'\n"

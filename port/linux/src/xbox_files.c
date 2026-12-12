@@ -917,11 +917,15 @@ static BOOL assets_xbox_ui_map(const char *root)
 	return map_file_family(ui, NULL) == CONTENT_MAP_FAMILY_XBOX;
 }
 
-/* whether links can be made in root: one made and taken away again */
+/* whether links can be made in root, and followed: one made, read through
+and taken away again. (Read through, not only looked at: on Windows a link
+can be made where it can't be followed, on a network share with remote
+links turned off, and a stat of it reads the link itself) */
 static BOOL assets_links_work(const char *root)
 {
-	char check[1100];
+	char check[1100], name[256];
 	struct posix_file_information information;
+	void *directory;
 	BOOL works;
 
 	snprintf(check, sizeof(check), "%s/.assets_link_check", root);
@@ -931,8 +935,73 @@ static BOOL assets_links_work(const char *root)
 		return FALSE;
 	works = is_link(check) && posix_stat(check, &information) == 0 &&
 		(information.flags & _posix_file_is_directory);
+	/* (the link leads to root itself, so its own name is in what it lists) */
+	if (works)
+	{
+		works = FALSE;
+		directory = posix_directory_open(check);
+		while (directory && !works && posix_directory_next(directory, name, sizeof(name)))
+			works = !strcmp(name, ".assets_link_check");
+		if (directory)
+			posix_directory_close(directory);
+	}
 	posix_remove_link(check);
 	return works;
+}
+
+/* the link at a folder's old name, made under another name first (staged)
+before anything moves, so a move never ends with no link at the old name:
+root/.<name>.assets_link */
+static void assets_staged_link_path(const char *root, const char *name, char *path, size_t size)
+{
+	snprintf(path, size, "%s/.%s.assets_link", root, name);
+}
+
+/* a folder of the old names missing from the data root while its new place
+is there (a start stopped between a folder's move and its link): the link
+made, so older builds find it again */
+static void assets_links_missing(const char *root, BOOL opence, char *moves, size_t size)
+{
+	int game;
+
+	for (game = 0; game < GAME_ASSETS_GAME_COUNT; game++)
+	{
+		char game_path[1100], name[256], old[GAME_ASSETS_NAME_LENGTH + 1], from[1100], to[1100], relative[256],
+			staged[1200];
+		struct posix_file_information information;
+		void *directory;
+
+		if (!child_path(root, game_assets_games[game], game_path, sizeof(game_path)) || is_link(game_path) ||
+			!(directory = posix_directory_open(game_path)))
+		{
+			continue;
+		}
+		while (posix_directory_next(directory, name, sizeof(name)))
+		{
+			if (name[0] == '.' || !game_assets_old_name(game_assets_games[game], name, old) ||
+				(opence && game_assets_opence_reads(old, strlen(old))))
+			{
+				continue;
+			}
+			snprintf(to, sizeof(to), "%s/%s", game_path, name);
+			/* (any case: maps or Maps is there already) */
+			if (child_path(root, old, from, sizeof(from)) || is_link(from) || posix_stat(to, &information) != 0 ||
+				!(information.flags & _posix_file_is_directory))
+			{
+				continue;
+			}
+			snprintf(relative, sizeof(relative), "%s/%s", game_assets_games[game], name);
+			assets_staged_link_path(root, old, staged, sizeof(staged));
+			if (is_link(staged))
+				posix_remove_link(staged);
+			if (posix_make_directory_link(relative, from) == 0)
+				assets_moved_line(moves, size, "%s is a link to %s now (it was missing)", old, relative);
+			else
+				assets_moved_line(moves, size, "no link could be made at %s for %s: older builds won't find it "
+					"there", old, relative);
+		}
+		posix_directory_close(directory);
+	}
 }
 
 /* the move's record (record, its lines moves) written: once it is there,
@@ -980,6 +1049,7 @@ static void assets_move(const char *root, BOOL logs_before)
 	int count = 0, index;
 	void *directory;
 	struct posix_file_information information;
+	BOOL links;
 
 	child_path(root, port_folder_name(_port_folder_data), data, sizeof(data));
 	snprintf(record, sizeof(record), "%s/%s", data, ASSETS_MOVED_FILE);
@@ -1053,7 +1123,8 @@ static void assets_move(const char *root, BOOL logs_before)
 	posix_directory_close(directory);
 	/* (each move leaves a link at the old name: where none can be made,
 	nothing moves) */
-	if (count && !assets_links_work(root))
+	links = assets_links_work(root);
+	if (count && !links)
 	{
 		assets_moved_line(moves, sizeof(moves), "nothing moved: links can't be made in %s, so every folder stays "
 			"where it is and plays there", root);
@@ -1062,7 +1133,7 @@ static void assets_move(const char *root, BOOL logs_before)
 	for (index = 0; index < count; index++)
 	{
 		char from[1100], to[1100], game_path[1100], game[GAME_ASSETS_NAME_LENGTH + 1],
-			folder[GAME_ASSETS_NAME_LENGTH + 1], to_shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
+			folder[GAME_ASSETS_NAME_LENGTH + 1], to_shown[GAME_ASSETS_NAME_LENGTH * 2 + 2], staged[1200];
 		const char *name = names[index], *relative;
 		BOOL link, made = FALSE, moved = FALSE;
 
@@ -1095,6 +1166,20 @@ static void assets_move(const char *root, BOOL logs_before)
 			assets_moved_line(moves, sizeof(moves), "left %s where it is: %s is a link", name, game);
 			continue;
 		}
+		/* (the link at the old name made first, under another name: where it
+		can't be, nothing moves. Its target is the folder's place to come) */
+		child_path(game_path, folder, to, sizeof(to));
+		relative = to + strlen(root) + 1;
+		assets_staged_link_path(root, name, staged, sizeof(staged));
+		if (is_link(staged))
+			posix_remove_link(staged);
+		if (posix_make_directory_link(relative, staged) != 0)
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s where it is: no link could be made at its name", name);
+			if (made)
+				rmdir(game_path);
+			continue;
+		}
 		/* (nothing there by that name: the folder renamed, a link as itself) */
 		if (!child_path(game_path, folder, to, sizeof(to)) && !is_link(to))
 		{
@@ -1106,6 +1191,7 @@ static void assets_move(const char *root, BOOL logs_before)
 			{
 				assets_moved_line(moves, sizeof(moves), "could not move %s%s to %s; it stays where it is, and still "
 					"plays", name, link ? " (a link)" : "", to_shown);
+				posix_remove_link(staged);
 				/* (the game's folder made for it taken away again, being empty) */
 				if (made)
 					rmdir(game_path);
@@ -1116,11 +1202,13 @@ static void assets_move(const char *root, BOOL logs_before)
 		{
 			assets_moved_line(moves, sizeof(moves), "left %s (a link) where it is: %s is there already (both are "
 				"read)", name, to_shown);
+			posix_remove_link(staged);
 			continue;
 		}
 		else if (posix_stat(to, &information) != 0 || !(information.flags & _posix_file_is_directory))
 		{
 			assets_moved_line(moves, sizeof(moves), "left %s where it is: %s is not a folder", name, to_shown);
+			posix_remove_link(staged);
 			continue;
 		}
 		else
@@ -1128,12 +1216,17 @@ static void assets_move(const char *root, BOOL logs_before)
 			assets_merge(from, to, name, to_shown, moves, sizeof(moves));
 			/* (a merge left part way stays a folder, read where it is) */
 			if (posix_stat(from, &information) == 0 || is_link(from))
+			{
+				posix_remove_link(staged);
 				continue;
+			}
 		}
 		/* (the old name a link to the new place, for the builds that read
-		it there; relative, so it moves with the data folder) */
-		relative = to + strlen(root) + 1;
-		if (posix_make_directory_link(relative, from) == 0)
+		it there; relative, so it moves with the data folder: the staged
+		link renamed to it, else one made there) */
+		if (posix_rename_directory(staged, from) != 0)
+			posix_remove_link(staged);
+		if (is_link(from) || posix_make_directory_link(relative, from) == 0)
 		{
 			if (moved)
 				assets_moved_line(moves, sizeof(moves), "moved %s%s to %s (%s is a link to it now)", name,
@@ -1154,6 +1247,9 @@ static void assets_move(const char *root, BOOL logs_before)
 		assets_moved_line(moves, sizeof(moves), "moved %s to %s, but no link could be made at %s: older builds "
 			"won't find it there", name, to_shown, name);
 	}
+	/* (a link a stopped start didn't make) */
+	if (links)
+		assets_links_missing(root, opence[0] != 0, moves, sizeof(moves));
 	/* (the record, which also says it is done) */
 	assets_moved_record(data, record, moves);
 	if (!moves[0])
