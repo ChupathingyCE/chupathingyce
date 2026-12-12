@@ -264,6 +264,10 @@ class Android:
             self.adb("push", os.path.join(folder, "config.toml"), f"{ANDROID_DATA}/config.toml")
             self.own(f"{ANDROID_DATA}/config.toml")
         self.shell(f"rm -f {ANDROID_DATA}/logs/debug.txt", check=False)
+        # (a run stopped as these are leaves bgfx's start marked as one that
+        # closed early, and the next start would fall back to OpenGL ES and
+        # ask about it: port/linux/src/d3d8_bgfx.inl)
+        self.shell(f"rm -f {ANDROID_DATA}/save/bgfx-*.starting {ANDROID_DATA}/save/bgfx-failed.txt", check=False)
         self.shell(f"am start -n {ANDROID_PACKAGE}/com.halo.decomp.LauncherActivity")
         time.sleep(ANDROID_SECONDS)
         self.shell(f"am force-stop {ANDROID_PACKAGE}", check=False)
