@@ -332,6 +332,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/mcc_workshop.c -> build/android64/obj/port/linux/game/mcc_workshop.o
   build/android64/lp64/port/linux/game/medal_hud.c -> build/android64/obj/port/linux/game/medal_hud.o
   build/android64/lp64/port/linux/game/menu_controls.c -> build/android64/obj/port/linux/game/menu_controls.o
+  build/android64/lp64/port/linux/game/menu_direct_ip.c -> build/android64/obj/port/linux/game/menu_direct_ip.o
   build/android64/lp64/port/linux/game/menu_functions.c -> build/android64/obj/port/linux/game/menu_functions.o
   build/android64/lp64/port/linux/game/menu_pictures.c -> build/android64/obj/port/linux/game/menu_pictures.o
   build/android64/lp64/port/linux/game/menu_profile_edit.c -> build/android64/obj/port/linux/game/menu_profile_edit.o
