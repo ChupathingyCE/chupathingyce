@@ -100,6 +100,8 @@ jobs:
             build/linux/third_party
             build/bgfx
           downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+      - name: Module manifest
+        run: python3 tools/modules.py check
       - name: Compile flags
         run: python3 tools/compile_flags.py check
       - if: failure()
