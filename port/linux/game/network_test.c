@@ -20,6 +20,10 @@ Automated system link sessions for testing the netcode without the menus
   the playlist skips it, and with none installed the test ends with exit
   code 2; a map the menus refuse a hosted game (one on
   Chupathingy maps' blacklist) ends the test with exit code 2;
+- "local:<map>[:<variant>...]" is the same with a local (split screen)
+  game, as Multiplayer, Split Screen sets one up (its lobby, no remote
+  connections): no other machine joins it, and nothing else about the test
+  changes (the map, the variant, controller 1's player, the start);
 - "join" searches for games and joins the first it finds, as picking it in
   the system link list does;
 - "watch" (a dedicated server's) logs the game each second and plays the
@@ -133,6 +137,9 @@ network_test_update, which does nothing there */
 #include "ai/ai_script.h"
 #include "cutscene/cinematics.h"
 #include "network_coop.h"
+#if defined(HALO_MCC) && HALO_MCC
+#include "mcc_grenades.h"
+#endif
 #include "network_distributed.h"
 #include "devices/device_definitions.h"
 #include "units/bipeds.h"
@@ -210,6 +217,8 @@ enum
 static struct
 {
 	boolean checked;
+	/* "local:": a local (split screen) game, not a system link one */
+	boolean local;
 	short mode;
 	char map_name[64];
 	char variant_name[64];
@@ -428,12 +437,13 @@ static void network_test_read_settings(
 	char const *setting = config_string("debug.network_test");
 
 	network_test.checked = TRUE;
-	if (!strncmp(setting, "host:", 5) && setting[5])
+	if ((!strncmp(setting, "host:", 5) && setting[5]) || (!strncmp(setting, "local:", 6) && setting[6]))
 	{
 		char *colon;
 
 		network_test.mode = _network_test_host;
-		snprintf(network_test.map_name, sizeof(network_test.map_name), "%s", setting + 5);
+		network_test.local = setting[0] == 'l';
+		snprintf(network_test.map_name, sizeof(network_test.map_name), "%s", setting + (network_test.local ? 6 : 5));
 		snprintf(network_test.variant_name, sizeof(network_test.variant_name), "slayer");
 		colon = strchr(network_test.map_name, ':');
 		if (colon)
@@ -650,12 +660,22 @@ static void network_test_log_players(
 			struct object_datum *placed = object->object.parent_object_index != NONE ?
 				object_get(object->object.parent_object_index) : object;
 
-			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s g%d/%d w",
+			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s g%d/%d",
 				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), placed->object.position.x,
 				placed->object.position.y, placed->object.position.z, object->object.body_vitality,
 				object->object.shield_vitality, placed != object ? " riding" : "",
 				TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? " camo" : "",
 				unit->unit.grenade_counts[0], unit->unit.grenade_counts[1]);
+#if defined(HALO_MCC) && HALO_MCC
+			/* (an OpenSauce map's or MCC's third and fourth grenade types:
+			their counts, as this machine has them) */
+			if (mcc_grenades_active() && mcc_grenades_type_count() > 2)
+			{
+				network_test_append(line, (int)sizeof(line), &length, "/%d/%d",
+					mcc_grenades_get(player->unit_index, 2), mcc_grenades_get(player->unit_index, 3));
+			}
+#endif
+			network_test_append(line, (int)sizeof(line), &length, " w");
 			/* where it aims (yaw and pitch, degrees), its animation state and
 			how hard it is moving */
 			network_test_append(line, (int)sizeof(line), &length, " a%.0f/%.0f f%.0f l%.0f/%.0f as%d/%d st%d thr%.2f",
@@ -2420,20 +2440,44 @@ void network_test_update(
 				exit(2);
 			}
 			main_set_multiplayer_map_name(map);
-			/* (a map pack's own menus, SPV3's, have no lobby screen for the
-			fast setup to open, and it went back to the main menu without a
-			server: the server is made as it makes it, without the screen,
-			which the test doesn't need) */
-			if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
-				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) != NONE)
+			if (network_test.local)
 			{
-				player_ui_fast_setup_network_server();
+				/* as Multiplayer, Split Screen does (split_screen_game_initialize),
+				on the split screen lobby the menus open */
+				ui_widgets_close_all();
+				dispose_global_network_game_server();
+				dispose_global_network_game_client();
+				network_game_accept_remote_connections(FALSE);
+				game_engine_playlist_initialize();
+				if (create_global_network_game_server())
+				{
+					game_engine_playlist_begin();
+					game_connection_set(_game_connection_network_server);
+				}
+				if (!global_network_game_client_get())
+					create_global_network_game_client();
+				ui_widget_load_by_name_or_tag(
+					pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal"),
+					NONE, NULL, NONE, NONE, NONE, NONE);
+				platform_log("network test: a local game on %s", map);
 			}
-			else if (network_test_server_without_lobby())
+			else
 			{
-				platform_log("network test: these menus have no lobby screen; hosted without one");
+				/* (a map pack's own menus, SPV3's, have no lobby screen for the
+				fast setup to open, and it went back to the main menu without a
+				server: the server is made as it makes it, without the screen,
+				which the test doesn't need) */
+				if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) != NONE)
+				{
+					player_ui_fast_setup_network_server();
+				}
+				else if (network_test_server_without_lobby())
+				{
+					platform_log("network test: these menus have no lobby screen; hosted without one");
+				}
+				platform_log("network test: hosting %s", map);
 			}
-			platform_log("network test: hosting %s", map);
 			/* (a server that could not be made, its port taken by another
 			copy or program: said, and the test stopped. Waiting left the
 			menus up until the test's time limit, and a scripted player
@@ -2626,6 +2670,21 @@ void network_test_update(
 			if (network_test.joined_seconds >= 3.0f && global_network_game_client_get())
 			{
 				network_test.player_added = TRUE;
+				/* (a map pack's own menus, SPV3's, have no pregame screen to
+				ask for the players: they are added as it adds them) */
+				if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) == NONE)
+				{
+					short controller;
+
+					for (controller = 0; controller < network_test.local_players; controller++)
+					{
+						if (network_game_client_add_player(global_network_game_client_get(), controller))
+							network_test.local_players_added++;
+					}
+					platform_log("network test: these menus have no lobby screen; %d player(s) added without one",
+						network_test.local_players_added);
+				}
 				/* (the probe: as OpenCE's client asks for a package it lacks,
 				in the lobby; the host's answer is in its log and ours) */
 				if (network_test.mcc_request && !network_test.mcc_requested)

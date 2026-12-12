@@ -2996,14 +2996,17 @@ static void send_logs(int with_settings)
 static void upload_finished(int state)
 {
 	char error[256];
+	int stale;
 
 	log_send_poll(launcher.sent_code, (int)sizeof(launcher.sent_code), error, (int)sizeof(error));
+	stale = log_send_stale();
 	log_send_forget();
 	if (state == LOG_SEND_SENT)
 	{
 		launcher.dialog = _dialog_sent;
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "SENT");
-		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), "Paste this code in Discord with your report.");
+		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), "Paste this code in Discord with your report.%s",
+			stale ? " " LOG_SEND_STALE_TEXT : "");
 		return;
 	}
 	message("THAT DIDN'T SEND", COLOR_WHITE, error);
