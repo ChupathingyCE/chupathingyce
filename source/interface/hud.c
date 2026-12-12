@@ -983,7 +983,11 @@ static void hud_draw_friendly_indicator(
 			interface_get_tag_index(_interface_bitmap_multiplayer_hud),
 			0,
 			0);
-		if (_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
+		/* port: on a map whose globals have no multiplayer HUD bitmap (a
+		Custom Edition campaign map's, in network co-op) there is none, and
+		the texture cache read the missing bitmap: no marker is drawn. The
+		player names' use of it already checks (hud_draw_player_name) */
+		if (bitmap && _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
 		{
 			position.x =
 				(short)fast_ftol(screen_position.x) - render.camera.viewport_bounds.x0;
