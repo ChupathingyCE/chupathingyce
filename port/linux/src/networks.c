@@ -15,6 +15,7 @@ it doesn't know.
 
 #include "networks.h"
 #include "identity.h"
+#include "halo_console_features.h"
 
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
@@ -22,6 +23,49 @@ it doesn't know.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef HALO_CONSOLE_NO_DELTA_IDENTITY
+/* (a console without Delta's device identity, identity.c, cannot check a
+certificate: none is proven, no network's server is shown as one a root
+signed, and a root key is not refused for its form alone, so the list still
+loads) */
+#define identity_parse_issuer networks_no_identity_parse_issuer
+#define identity_check_issuer networks_no_identity_check_issuer
+#define identity_issuer_signed_by networks_no_identity_issuer_signed_by
+#define identity_key_weak networks_no_identity_key_weak
+static int networks_no_identity_parse_issuer(const unsigned char *data, int size, struct identity_issuer *issuer)
+{
+	(void)data;
+	(void)size;
+	if (issuer)
+		memset(issuer, 0, sizeof(*issuer));
+	return 0;
+}
+
+static int networks_no_identity_check_issuer(const unsigned char *data, int size,
+	const unsigned char (*roots)[IDENTITY_KEY_SIZE], int root_count, unsigned long now, struct identity_issuer *issuer)
+{
+	(void)roots;
+	(void)root_count;
+	(void)now;
+	networks_no_identity_parse_issuer(data, size, issuer);
+	return IDENTITY_MALFORMED;
+}
+
+static int networks_no_identity_issuer_signed_by(const unsigned char *data, int size, const unsigned char *root)
+{
+	(void)data;
+	(void)size;
+	(void)root;
+	return 0;
+}
+
+static int networks_no_identity_key_weak(const unsigned char *public_key)
+{
+	(void)public_key;
+	return 0;
+}
+#endif
 
 static const char list_label[] = "open network list v1\n";
 

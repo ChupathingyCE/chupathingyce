@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
+from .host_sources import director_sources
 from .ninja_syntax import Writer
 from .version import VERSION_SOURCES, identity_defines, release_build, version
 
@@ -315,6 +316,11 @@ def ffmpeg_build(n: Writer, name: str, root: Path, cc: str, target_os: str, arch
     the libraries themselves (which the link waits for). The 64-bit builds and
     macOS's take it too (tools/lp64_build.py)."""
     archives = [root / "build" / library / f"{library}.a" for library in FFMPEG_LIBS]
+    # (Linux: the loader that stands in for libva, for the clips' VAAPI
+    # encoder: tools/ffmpeg_build.py)
+    vaapi = target_os == "linux"
+    if vaapi:
+        archives.append(root / "va" / "libva_loader.a")
     stamp = root / "ffmpeg.stamp"
     n.rule(
         name=f"{name}_ffmpeg",
@@ -326,9 +332,13 @@ def ffmpeg_build(n: Writer, name: str, root: Path, cc: str, target_os: str, arch
         pool="console",
     )
     n.build(outputs=[*archives, stamp], rule=f"{name}_ffmpeg",
-            implicit=[Path("tools/ffmpeg_build.py"), *([sysroot_stamp] if sysroot_stamp else [])])
-    # (the sources include FFmpeg's headers, the generated ones among them)
+            implicit=[Path("tools/ffmpeg_build.py"), *([sysroot_stamp] if sysroot_stamp else []),
+                      *([Path("port/linux/src/va_loader/va_loader.c")] if vaapi else [])])
+    # (the sources include FFmpeg's headers, the generated ones among them,
+    # and on Linux libva's, which FFmpeg's VAAPI header includes)
     cflags = ["-DHALO_BINK_FFMPEG", f"-I{root / 'src'}", f"-I{root / 'build'}"]
+    if vaapi:
+        cflags += ["-DHALO_CLIPS_VAAPI", f"-I{root / 'va' / 'include'}"]
     # (FFmpeg's libraries call each other's symbols: the group is what a static
     # link needs to resolve them in one pass; Apple's linker needs none)
     link = ([str(archive) for archive in archives] if not group
@@ -751,9 +761,9 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     if units.ark:
         for source in ark_sources():
             add_object(source, f"{game_cflags} -include {ARK_PORT_HEADER}")
-    # the dedicated server's director, with the game browser (server/)
+    # the dedicated server's director, with the game browser (port/linux/host)
     if units.game_browser:
-        for source in sorted(Path("server/src").glob("*.c")):
+        for source in director_sources():
             add_object(source, game_cflags)
 
     platform_dir = Path(config["platform_sources"])

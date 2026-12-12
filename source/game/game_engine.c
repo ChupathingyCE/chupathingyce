@@ -541,6 +541,12 @@ symbols in this file:
 #include "errors.h"
 #include "aim_assist.h"
 #include "game_engine.h"
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define GAME_ENGINE_CE_SESSION() ce_session_active()
+#else
+#define GAME_ENGINE_CE_SESSION() FALSE
+#endif
 #include "game_engine_list.h"
 #include "game_engine_place.h"
 
@@ -1021,7 +1027,7 @@ long game_engine_get_team_score(
 
 #ifdef HALO_GAME_BROWSER
 /* every player's score added up: the dedicated server's sign that a game is
-being played (server/src/dedicated.c) */
+being played (port/linux/host/dedicated.c) */
 long game_engine_total_score(
 	void)
 {
@@ -2682,9 +2688,10 @@ static void drawline(
 /* port: the carnage report's prompt, kept inside the 4:3 screen. Retail's
 start where the Xbox's buttons fit; the keyboard's keys ("[Space] =pick
 game") and wider buttons ran past the screen's right edge into a wide
-screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT starts
-that much further left (measured by drawing it unseen first); one that
-fits is where retail drew it */
+screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT, or
+past the window's safe area where that is narrower (a 4:3 window's ends at
+592), starts that much further left (measured by drawing it unseen first);
+one that fits is where retail drew it */
 enum
 {
 	POSTGAME_PROMPT_RIGHT = 610
@@ -2807,17 +2814,23 @@ static void postgame_draw_prompt(
 {
 	rectangle2d drawn = *bounds;
 	real_argb_color unseen = *color;
+	/* (the text is cut at the bounds' right, the window's safe area: at
+	4:3 that is short of POSTGAME_PROMPT_RIGHT) */
+	short right = (short)MIN(POSTGAME_PROMPT_RIGHT, bounds->x1);
 
 	/* (the keys that work here: the carnage report takes the buttons as the
 	menus do, Backspace to quit, not the game's controls on them) */
 	draw_string_and_hack_in_icons_for_menus(TRUE);
 	unseen.alpha = 0.0f;
 	draw_string_set_color(&unseen);
+	/* (measured on one line: within the bounds, a prompt past their right
+	wraps there, and its end would be the wrapped line's) */
+	drawn.x1 = SHORT_MAX;
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	drawn = *bounds;
-	if (draw_string_and_hack_in_icons_end_x > POSTGAME_PROMPT_RIGHT)
-		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - POSTGAME_PROMPT_RIGHT));
-	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, POSTGAME_PROMPT_RIGHT));
+	if (draw_string_and_hack_in_icons_end_x > right)
+		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - right));
+	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, right));
 	draw_string_set_color(color);
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	draw_string_and_hack_in_icons_for_menus(FALSE);
@@ -2868,14 +2881,32 @@ void game_engine_post_rasterize_post_game(
 				interface_get_tag_index(_interface_hud_globals));
 		rectangle2d bounds;
 
+		struct bitmap_data *bitmap = bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0);
+#ifdef HALO_PORT_WIDE_INTERFACE
+		/* port: on a wide screen an Xbox map's picture is carried on to the
+		screen's edges, as the other screens' bands are, rather than ending
+		at the 640 columns with black beside it (#2278): a column near each
+		of its edges, the band's and its lines' alone, stretched over that
+		side, as the name entry's picture is (virtual_keyboard.c). The
+		picture ends a column short of 640: its last column drawn to the
+		edge blends with the bitmap's empty columns past it, a dark line. A
+		Halo PC map's picture is stretched to the edges instead, as Chimera
+		draws it (draw_bitmap_in_rect) */
+		boolean wide = bitmap && halo_screen_width() > 640 && bitmap->width > 16 && !CACHE_FILE_TAGS_ARE_CE();
+#endif
+
 		bounds.x0 = 0;
 		bounds.y0 = 0;
 		bounds.x1 = 640;
 		bounds.y1 = 480;
-		if (bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0))
+#ifdef HALO_PORT_WIDE_INTERFACE
+		if (wide)
+			bounds.x1 = 639;
+#endif
+		if (bitmap)
 		{
 			draw_bitmap_in_rect(
-				bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0),
+				bitmap,
 				&bounds,
 				&bounds,
 				NULL,
@@ -2883,6 +2914,31 @@ void game_engine_post_rasterize_post_game(
 				NULL,
 				TRUE);
 		}
+#ifdef HALO_PORT_WIDE_INTERFACE
+		if (wide)
+		{
+			short extra = (short)((halo_screen_width() - 640) / 2);
+			short side;
+
+			for (side = 0; side < 2; side++)
+			{
+				rectangle2d side_bounds = bounds;
+				rectangle2d texels;
+
+				side_bounds.x0 = side ? bounds.x1 : (short)-extra;
+				side_bounds.x1 = side ? (short)(640 + extra) : 0;
+				texels.x0 = 0;
+				texels.y0 = 0;
+				texels.x1 = 1;
+				texels.y1 = bounds.y1 - bounds.y0;
+				/* (the picture is the bitmap's first 640 columns, of a power
+				of two wider) */
+				draw_bitmap_texel_x = side ? (short)(MIN(bitmap->width, 640) - 9) : 8;
+				draw_bitmap_in_rect(bitmap, &side_bounds, &texels, NULL, NONE, NULL, TRUE);
+				draw_bitmap_texel_x = 0;
+			}
+		}
+#endif
 	}
 
 	if (global_variant.universal_variant.teams)
@@ -3437,7 +3493,7 @@ static void game_show_score_one_player(
 {
 #ifdef HALO_SERVER
 	/* port: a Custom Edition player's client is told the message, as Custom
-	Edition's own server tells it (server/src/server_ce.c); the sounds the
+	Edition's own server tells it (port/linux/host/server_ce.c); the sounds the
 	message plays as it is shown here (a double kill's) are its client's
 	to play, not everyone's */
 	void server_ce_multiplayer_message(long player_index, long message, long message_data);
@@ -4369,7 +4425,7 @@ boolean game_engine_showing_postgame(
 
 /* port: where the game is past its end (0 playing, 1 the delay before the
 scores, 2 and 3 the scores coming up and shown), for the server's Custom
-Edition players (server/src/server_ce.c) */
+Edition players (port/linux/host/server_ce.c) */
 long game_engine_postgame_mode(
 	void)
 {
@@ -8282,7 +8338,9 @@ void game_engine_player_added(
 
 		if (global_variant.universal_variant.teams)
 		{
-			if (global_network_game_client_get())
+			/* port: a client's team is its host's, a Custom Edition
+			server's too (ce_session.c) */
+			if (global_network_game_client_get() || GAME_ENGINE_CE_SESSION())
 			{
 				player->team_index =
 					PIN((signed char)player->network_player_data.team_index % 2, 0, 1);

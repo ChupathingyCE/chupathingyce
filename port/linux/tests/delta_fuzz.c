@@ -1,7 +1,7 @@
 /*
 DELTA_FUZZ.C
 
-libFuzzer's entry for Delta Peer (tools/test_delta_peer.py builds it with
+libFuzzer's entry for Delta Peer (tools/test_host_fuzz.py builds it with
 -fsanitize=fuzzer,address,undefined where clang has libFuzzer, and runs it
 for a bounded number of inputs): each input is one datagram, given to every
 parser and to a host's and a client's session (each with a legacy table to
@@ -478,6 +478,19 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 			if (delta_wire_read_badge(payload, header.length, &badge) &&
 				badge.certificate_length > DELTA_WIRE_BADGE_CERTIFICATE_SIZE)
 				__builtin_trap();
+		}
+		{
+			unsigned char ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+			unsigned char again[DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE];
+
+			/* (a ticket read is written back byte for byte) */
+			if (delta_wire_read_match_ticket(data + DELTA_WIRE_HEADER_SIZE, header.length, ticket) &&
+				(delta_wire_write_match_ticket(again, header.session, ticket) !=
+					DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE ||
+					memcmp(again + DELTA_WIRE_HEADER_SIZE, ticket, sizeof(ticket))))
+			{
+				__builtin_trap();
+			}
 		}
 		{
 			static struct delta_wire_grenade_counts counts;
