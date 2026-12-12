@@ -54,7 +54,7 @@ struct menu_screen_class
 };
 
 void menu_screens_close(void);
-/* a screen of widgets (one not drawn on the overlay yet: CHANGE NAME's)
+/* a screen of widgets (one not drawn on the overlay yet)
 opened from the screen of the table up, over the menus under it; the screen
 comes back when it closes. FALSE if it didn't open */
 boolean menu_screens_open_widget(char const *name);

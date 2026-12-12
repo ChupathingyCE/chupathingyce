@@ -1083,10 +1083,10 @@ static void level_description(struct widget_instance *description, char const *p
 	}
 }
 
-/* player 1's profile's name (the active one, else the one used last: the
-main menu clears the active ones), on the descriptions'
+/* player 1's profile (the active one, else the one used last: the main
+menu clears the active ones), NULL with none; its name is the descriptions'
 current_profile_name */
-static void profile_name_show(struct widget_instance *description)
+static struct player_profile const *current_profile(void)
 {
 	/* (the profile read from its file at most once a second) */
 	static struct player_profile profile;
@@ -1095,15 +1095,13 @@ static void profile_name_show(struct widget_instance *description)
 	static boolean read_good;
 	long index = player_ui_get_active_player_profile_index(0);
 
-	if (!description)
-		return;
 	if (index != NONE)
 	{
 		player_ui_get_active_player_profile(0, &profile);
 		read_index = NONE;
 	}
 	else if ((index = player_ui_get_player1_last_used_profile_index()) == NONE)
-		return;
+		return NULL;
 	else
 	{
 		/* (one that cannot be read too: tried again a second later) */
@@ -1114,9 +1112,30 @@ static void profile_name_show(struct widget_instance *description)
 			read_time = system_milliseconds();
 		}
 		if (!read_good)
-			return;
+			return NULL;
 	}
-	text_set(named(description, "current_profile_name", 0), profile.player_name);
+	return &profile;
+}
+
+static void profile_name_show(struct widget_instance *description)
+{
+	struct player_profile const *profile = current_profile();
+
+	if (description && profile)
+		text_set(named(description, "current_profile_name", 0), profile->player_name);
+}
+
+/* the same name for a screen drawn on the overlay (menu_screens.c's), in
+ASCII ("" with none) */
+void pc_menu_current_profile_name(char *text, int size)
+{
+	struct player_profile const *profile = current_profile();
+	int index = 0;
+
+	for (; profile && index < size - 1 && profile->player_name[index]; index++)
+		text[index] = profile->player_name[index] < 0x80 ? (char)profile->player_name[index] : '?';
+	if (size > 0)
+		text[index] = '\0';
 }
 
 /* (Campaign's menu) "campaign menu init": player 1's profile and saved
