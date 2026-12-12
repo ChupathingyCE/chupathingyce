@@ -332,6 +332,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/mcc_workshop.c -> build/macos/obj-arm64/port/linux/game/mcc_workshop.o
   build/macos/lp64/port/linux/game/medal_hud.c -> build/macos/obj-arm64/port/linux/game/medal_hud.o
   build/macos/lp64/port/linux/game/menu_controls.c -> build/macos/obj-arm64/port/linux/game/menu_controls.o
+  build/macos/lp64/port/linux/game/menu_profile_edit.c -> build/macos/obj-arm64/port/linux/game/menu_profile_edit.o
   build/macos/lp64/port/linux/game/menu_functions.c -> build/macos/obj-arm64/port/linux/game/menu_functions.o
   build/macos/lp64/port/linux/game/menu_pictures.c -> build/macos/obj-arm64/port/linux/game/menu_pictures.o
   build/macos/lp64/port/linux/game/menu_quit.c -> build/macos/obj-arm64/port/linux/game/menu_quit.o
@@ -345,6 +346,10 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/mods.c -> build/macos/obj-arm64/port/linux/game/mods.o
   build/macos/lp64/port/linux/game/mpbots.c -> build/macos/obj-arm64/port/linux/game/mpbots.o
   build/macos/lp64/port/linux/game/mpbots_lobby.c -> build/macos/obj-arm64/port/linux/game/mpbots_lobby.o
+  build/macos/lp64/port/linux/game/mpbots_roles.c -> build/macos/obj-arm64/port/linux/game/mpbots_roles.o
+  build/macos/lp64/port/linux/game/mpbots_routes.c -> build/macos/obj-arm64/port/linux/game/mpbots_routes.o
+  build/macos/lp64/port/linux/game/mpbots_squads.c -> build/macos/obj-arm64/port/linux/game/mpbots_squads.o
+  build/macos/lp64/port/linux/game/mpbots_vantage.c -> build/macos/obj-arm64/port/linux/game/mpbots_vantage.o
   build/macos/lp64/port/linux/game/msvc_comdat.c -> build/macos/obj-arm64/port/linux/game/msvc_comdat.o
   build/macos/lp64/port/linux/game/muzzle_lighting.c -> build/macos/obj-arm64/port/linux/game/muzzle_lighting.o
   build/macos/lp64/port/linux/game/needler_lighting.c -> build/macos/obj-arm64/port/linux/game/needler_lighting.o
@@ -1695,6 +1700,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/mcc_workshop.c -> build/macos/obj-x86_64/port/linux/game/mcc_workshop.o
   build/macos/lp64/port/linux/game/medal_hud.c -> build/macos/obj-x86_64/port/linux/game/medal_hud.o
   build/macos/lp64/port/linux/game/menu_controls.c -> build/macos/obj-x86_64/port/linux/game/menu_controls.o
+  build/macos/lp64/port/linux/game/menu_profile_edit.c -> build/macos/obj-x86_64/port/linux/game/menu_profile_edit.o
   build/macos/lp64/port/linux/game/menu_functions.c -> build/macos/obj-x86_64/port/linux/game/menu_functions.o
   build/macos/lp64/port/linux/game/menu_pictures.c -> build/macos/obj-x86_64/port/linux/game/menu_pictures.o
   build/macos/lp64/port/linux/game/menu_quit.c -> build/macos/obj-x86_64/port/linux/game/menu_quit.o
@@ -1708,6 +1714,10 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/mods.c -> build/macos/obj-x86_64/port/linux/game/mods.o
   build/macos/lp64/port/linux/game/mpbots.c -> build/macos/obj-x86_64/port/linux/game/mpbots.o
   build/macos/lp64/port/linux/game/mpbots_lobby.c -> build/macos/obj-x86_64/port/linux/game/mpbots_lobby.o
+  build/macos/lp64/port/linux/game/mpbots_roles.c -> build/macos/obj-x86_64/port/linux/game/mpbots_roles.o
+  build/macos/lp64/port/linux/game/mpbots_routes.c -> build/macos/obj-x86_64/port/linux/game/mpbots_routes.o
+  build/macos/lp64/port/linux/game/mpbots_squads.c -> build/macos/obj-x86_64/port/linux/game/mpbots_squads.o
+  build/macos/lp64/port/linux/game/mpbots_vantage.c -> build/macos/obj-x86_64/port/linux/game/mpbots_vantage.o
   build/macos/lp64/port/linux/game/msvc_comdat.c -> build/macos/obj-x86_64/port/linux/game/msvc_comdat.o
   build/macos/lp64/port/linux/game/muzzle_lighting.c -> build/macos/obj-x86_64/port/linux/game/muzzle_lighting.o
   build/macos/lp64/port/linux/game/needler_lighting.c -> build/macos/obj-x86_64/port/linux/game/needler_lighting.o
