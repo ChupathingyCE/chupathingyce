@@ -25,6 +25,9 @@ a preset of its own the same way (config_lighting_shown).
 #ifdef HALO_PORT_MODERN_LIGHTING
 #include "modern_lighting.h"
 #endif
+#ifdef HALO_CAPTURE
+#include "capture.h"
+#endif
 
 #include <ctype.h>
 #include <stdio.h>
@@ -165,7 +168,13 @@ static const char *const menus_engine_names[] = { "CLASSIC", "NEW", NULL };
 /* display.title_font's (hud_hires.c, menu_files.c, ui_overlay.c) */
 static const char *const title_font_choices[] = { "classic", "cyborg", "halo", NULL };
 static const char *const channels_choices[] = { "auto", "stereo", "5.1", "7.1", NULL };
-static const char *const hrtf_choices[] = { "on", "off", "auto", NULL };
+/* audio.spatial's (port_config.c's config_audio_spatial_word): the reverb alone, the
+Xbox's 3D sound (its HRTF) with it, or that on an output named headphones
+only. "hrtf", the HRTF without the reverb, isn't one to pick: an older
+file's, or a slow console's default, shows as HEADPHONES ONLY (and an older
+file's AUTO without the reverb as CUSTOM) until one is picked */
+static const char *const audio_spatial_choices[] = { "off", "reverb", "headphones", "auto", NULL };
+static const char *const audio_spatial_names[] = { "OFF", "REVERB", "HEADPHONES", "AUTO", NULL };
 static const char *const buffer_choices[] = { "256", "512", "1024", "2048", "4096", NULL };
 /* controls.delta's: the F keys the game leaves free (F1 is Back, F2 Start,
 F11 full screen, F12 the mouse) */
@@ -353,8 +362,7 @@ static const struct settings_row settings_rows[] =
 #endif
 	{ _in_audio, "SPEAKERS", "audio.channels", _kind_choices, channels_choices, NULL, 1, 0 },
 	{ _in_audio | _in_guide, "LOUDNESS", "audio.loudness", _kind_words, NULL, NULL, 0, 0 },
-	{ _in_audio, "HEADPHONE 3D", "audio.hrtf", _kind_choices, hrtf_choices, NULL, 0, 0 },
-	{ _in_audio, "REVERB", "audio.reverb", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_audio, "3D AUDIO", "audio.spatial", _kind_choices, audio_spatial_choices, audio_spatial_names, 0, 0 },
 	{ _in_audio, "DOPPLER", "audio.doppler", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "HIT SOUNDS", "audio.hit_sounds", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "MODS FOLDER", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
@@ -494,6 +502,12 @@ static void current(const char *key, char *text, int size)
 	if (!strcmp(key, "display.opensauce_effects") && config_setting_kind(key) >= 0)
 	{
 		snprintf(text, (size_t)size, "%s", config_opensauce_effects() ? "true" : "false");
+		return;
+	}
+	/* (3D AUDIO: what plays, the older two's while it isn't set) */
+	if (!strcmp(key, "audio.spatial") && config_audio_spatial_word())
+	{
+		snprintf(text, (size_t)size, "%s", config_audio_spatial_word());
 		return;
 	}
 	if (!config_text(key, text, (size_t)size))
@@ -705,6 +719,8 @@ static int row_write(const struct settings_row *row, const char *value)
 		return config_frame_rate_choose(value);
 	if (!strcmp(row->key, "network.map_downloads"))
 		return config_map_downloads_choose(value);
+	if (!strcmp(row->key, "audio.spatial"))
+		return config_audio_spatial_choose(value);
 	return config_write(row->key, value);
 }
 
@@ -919,12 +935,25 @@ const char *settings_row_label(const struct settings_row *row)
 	return row->label;
 }
 
+/* the clips' rows where the system has no encoder for them (Linux without
+a VAAPI H.264 encoder: capture_clips.c) */
+static int clips_unavailable(const char *key)
+{
+#ifdef HALO_CAPTURE
+	return (!strcmp(key, "clips.enabled") || !strcmp(key, "clips.seconds")) && capture_clips_unavailable();
+#else
+	(void)key;
+	return 0;
+#endif
+}
+
 int settings_row_unavailable(const struct settings_row *row)
 {
+	if (clips_unavailable(row->key))
+		return 1;
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_unavailable(row->key);
 #else
-	(void)row;
 	return 0;
 #endif
 }
@@ -1028,15 +1057,13 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "%s", folder && folder[0] ? folder : "DATA FOLDER");
 		return;
 	}
-#ifdef HALO_PORT_MODERN_LIGHTING
-	/* (bgfx draws, a ray tracing row: UNAVAILABLE, settings_row_note says
-	why; the setting keeps its value for OpenGL) */
-	if (halo_ml_setting_unavailable(row->key))
+	/* (bgfx draws, a ray tracing row, or clips without an encoder:
+	UNAVAILABLE, settings_row_note says why; the setting keeps its value) */
+	if (settings_row_unavailable(row))
 	{
 		snprintf(text, (size_t)size, "UNAVAILABLE");
 		return;
 	}
-#endif
 	row_current(row, value, sizeof(value));
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (the values config.toml alone has: shown as the row's own) */
@@ -1063,15 +1090,22 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "XBOX");
 		return;
 	}
+	/* (3D AUDIO's HRTF without the reverb, not one of the row's) */
+	if (!strcmp(row->key, "audio.spatial") && same(value, "hrtf"))
+	{
+		snprintf(text, (size_t)size, "HEADPHONES ONLY");
+		return;
+	}
 	shown(value, text, size);
 }
 
 const char *settings_row_note(const struct settings_row *row)
 {
+	if (clips_unavailable(row->key))
+		return "CLIPS: NOT ON THIS SYSTEM";
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_note(row->key);
 #else
-	(void)row;
 	return NULL;
 #endif
 }
@@ -1099,11 +1133,9 @@ void settings_row_change(const struct settings_row *row, int step)
 		preset_step(row, step);
 		return;
 	}
-#ifdef HALO_PORT_MODERN_LIGHTING
 	/* (UNAVAILABLE: nothing to change, settings_row_note says why) */
-	if (halo_ml_setting_unavailable(row->key))
+	if (settings_row_unavailable(row))
 		return;
-#endif
 	values_of(row, &values);
 	if (!values.count)
 		return;
@@ -1180,6 +1212,8 @@ void settings_row_reset(const struct settings_row *row)
 		config_frame_rate_reset();
 	else if (!strcmp(row->key, "network.map_downloads"))
 		config_map_downloads_reset();
+	else if (!strcmp(row->key, "audio.spatial"))
+		config_audio_spatial_reset();
 	else
 		config_reset(row->key);
 #ifdef HALO_LAUNCHER
@@ -1329,10 +1363,8 @@ static const struct
 	  "Choose the audio output device." },
 	{ "audio.channels",
 	  "Stereo or surround. Takes effect on restart." },
-	{ "audio.hrtf",
-	  "3D sound as on the Xbox. Turn off for speakers." },
-	{ "audio.reverb",
-	  "Echo that matches the place you are in." },
+	{ "audio.spatial",
+	  "Headphones is the Xbox's 3D sound and echo. Reverb alone suits speakers." },
 	{ "audio.doppler",
 	  "Pitch shift of moving sounds, as on the Xbox." },
 	{ "audio.hit_sounds",

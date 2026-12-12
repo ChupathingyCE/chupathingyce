@@ -15,6 +15,8 @@ screen's resolutions and audio devices left out), each found by its key.
 	settings_rows_test change <key> <step>    settings_row_change (a step on
 	                                          the setup screen), then as value
 	settings_rows_test reset <key>            settings_row_reset, then as value
+	settings_rows_test note <key>...          "<key>.note=<settings_row_note's,
+	                                          or nothing>|<unavailable 0|1>"
 	settings_rows_test page <key>:<index>:<defaulted>...
 	                                          a page accepted (settings_row_accept
 	                                          in settings_row_write_order):
@@ -40,6 +42,7 @@ Several commands may follow one another on one line, run in order, as the
 rows are in one run of the game (a page accepted: PRESET, then LIGHTING).
 */
 
+#include "halo_console_features.h"
 #include "halo_port_features.h"
 #include "settings_rows.h"
 #include "port_config.h"
@@ -134,6 +137,15 @@ const char *halo_ml_setting_note(const char *key)
 {
 	(void)key;
 	return NULL;
+}
+#endif
+
+#ifdef HALO_CAPTURE
+/* (capture_clips.c's: no encoder for clips with CLIPS_UNAVAILABLE set, as
+on a Linux without a VAAPI H.264 encoder) */
+int capture_clips_unavailable(void)
+{
+	return getenv("CLIPS_UNAVAILABLE") != NULL;
 }
 #endif
 
@@ -289,6 +301,16 @@ int settings_rows_test_main(int argc, char **argv)
 						continue;
 					printf("%s.accept=%d\n", key, settings_row_accept(row, choice, defaulted));
 				}
+			}
+		}
+		else if (!strcmp(command, "note"))
+		{
+			for (; index < argc && strchr(argv[index], '.'); index++)
+			{
+				const struct settings_row *row = row_any(argv[index]);
+				const char *note = row ? settings_row_note(row) : NULL;
+
+				printf("%s.note=%s|%d\n", argv[index], note ? note : "", row ? settings_row_unavailable(row) : -1);
 			}
 		}
 		else if (!strcmp(command, "restart"))

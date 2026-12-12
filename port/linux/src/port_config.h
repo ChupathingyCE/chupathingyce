@@ -164,9 +164,10 @@ void config_map_downloads_reset(void);
 /* ---------- how the game starts, with more than one way to play (the
 setup screen's Play, launcher.c): launcher.mode, "ask" or the mode to
 start in. While it isn't set, an older file's launcher.mode_choice and
-launcher.default_mode (read, never written) decide, as before; and their
-environment variables, over launcher.mode, while HALO_LAUNCHER_MODE isn't
-set */
+launcher.default_mode (read, never written) decide, as before. While
+HALO_LAUNCHER_MODE isn't set, their environment variables each decide
+their own part over launcher.mode: HALO_LAUNCHER_MODE_CHOICE whether it
+asks, HALO_LAUNCHER_DEFAULT_MODE the mode it names */
 
 /* whether the setup screen asks each time */
 int config_launcher_mode_asks(void);
@@ -183,6 +184,28 @@ older file's launcher.mode_choice commented out where it is (nothing
 added); and with a mode, its launcher.default_mode too. Whether it was
 written */
 int config_launcher_mode_choose(const char *mode);
+
+/* ---------- 3D AUDIO (the settings rows, the pages' Audio Setup, the
+mixer: dsound_sdl.c): audio.spatial, "headphones" (the HRTF and the reverb, the
+Xbox's), "reverb", "auto" (headphones on an output named so, else reverb),
+"off", or "hrtf" (the HRTF alone). While it isn't set, an older file's
+audio.hrtf and audio.reverb (read, never written) decide, as before; and
+their environment variables, over audio.spatial, while HALO_AUDIO_SPATIAL isn't set */
+
+/* the HRTF in effect: "on", "off" or "auto" */
+const char *config_audio_hrtf(void);
+/* whether the reverb plays */
+int config_audio_reverb(void);
+/* the row's word for what is in effect: one of audio.spatial's, or "custom"
+for an older file's HRTF "auto" without the reverb; NULL where the build
+hasn't the setting */
+const char *config_audio_spatial_word(void);
+/* 3D AUDIO picked: audio.spatial written, and an older file's audio.hrtf and
+audio.reverb commented out where they are (nothing added). Whether it was
+written */
+int config_audio_spatial_choose(const char *word);
+/* 3D AUDIO back to its default, the older two commented out too */
+void config_audio_spatial_reset(void);
 
 /* ---------- the HDR row: display.hdr and display.hdr_output read as one
 ("off", "tone_mapped", "hdr_display"); both stay in config.toml */

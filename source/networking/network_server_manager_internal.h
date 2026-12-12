@@ -133,6 +133,15 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 	struct network_game_server *server,
 	unsigned long address,
 	word port);
+boolean network_game_server_datagram_update_in_band(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *machine,
+	unsigned long update_number);
+struct network_game_server_client_machine *network_game_server_take_datagram_port(
+	struct network_game_server *server,
+	unsigned long address,
+	word port,
+	unsigned long update_number);
 void network_game_server_note_datagram_port(
 	struct network_game_server *server,
 	struct network_game_server_client_machine *client_machine,

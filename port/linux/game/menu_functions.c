@@ -176,6 +176,10 @@ void config_frame_rate_reset(void);
 void config_map_downloads_reset(void);
 /* (MAP DOWNLOADS's: port_config.h) */
 int config_map_downloads_choose(char const *word);
+/* (3D AUDIO's: port_config.h) */
+char const *config_audio_spatial_word(void);
+int config_audio_spatial_choose(char const *word);
+void config_audio_spatial_reset(void);
 void platform_display_apply(void);
 void platform_binding_capture_begin(void);
 int platform_binding_capture_poll(int *input);
@@ -444,6 +448,17 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 				scale = 1;
 			snprintf(text, size, "%ldx%ld", 640 * scale, 480 * scale);
 		}
+		/* (Audio Setup's 3D AUDIO: what plays, an older file's audio.hrtf
+		and audio.reverb while audio.spatial isn't set, port_config.c's
+		config_audio_spatial_word. Its HRTF without the reverb, which the row
+		hasn't, shows as HEADPHONES, and an older file's AUTO without it as
+		AUTO: never written unless picked) */
+		if (!strcmp(name, "audio.spatial") && !default_value && config_audio_spatial_word())
+		{
+			char const *word = config_audio_spatial_word();
+
+			snprintf(text, size, "%s", !strcmp(word, "hrtf") ? "headphones" : !strcmp(word, "custom") ? "auto" : word);
+		}
 		/* (Video Setup's V-SYNC: ADAPTIVE with tuning.present_mode
 		"adaptive", port_config.c's config_vsync_shown) */
 		if (!strcmp(name, "display.vsync") && !default_value && config_vsync_shown() &&
@@ -514,6 +529,10 @@ static boolean setting_write(char const *name, char const *value)
 	network.playlist_downloads commented out, as the settings rows do) */
 	if (!strcmp(name, "network.map_downloads"))
 		return config_map_downloads_choose(value);
+	/* (Audio Setup's 3D AUDIO: audio.spatial, and an older file's audio.hrtf and
+	audio.reverb commented out, as the settings rows do) */
+	if (!strcmp(name, "audio.spatial"))
+		return config_audio_spatial_choose(value);
 	/* (Video Setup's PRESET: a preset sets its settings again; CUSTOM keeps
 	them as they are) */
 	if (!strcmp(name, "display.preset"))
@@ -544,10 +563,12 @@ static boolean setting_write(char const *name, char const *value)
 
 /* the settings DEFAULTS (Y) puts back to following their defaults, as the
 new Video Setup's and Network Setup's DEFAULTS do (settings_row_accept):
-V-SYNC's two, FRAME RATE (an older interpolation = false commented out)
-and MAP DOWNLOADS (an older playlist_downloads commented out); and whether
-each was shown at its default by Y since its page was loaded */
-static char const *const defaulted_settings[] = { "display.vsync", "display.max_fps", "network.map_downloads" };
+V-SYNC's two, FRAME RATE (an older interpolation = false commented out),
+MAP DOWNLOADS (an older playlist_downloads commented out) and 3D AUDIO (an
+older hrtf and reverb commented out); and whether each was shown at its
+default by Y since its page was loaded */
+static char const *const defaulted_settings[] = { "display.vsync", "display.max_fps", "network.map_downloads",
+	"audio.spatial" };
 static boolean settings_defaulted[NUMBEROF(defaulted_settings)];
 
 static short defaulted_slot(char const *name)
@@ -577,6 +598,9 @@ static boolean setting_defaults_reset(char const *name)
 		return TRUE;
 	case 2:
 		config_map_downloads_reset();
+		return TRUE;
+	case 3:
+		config_audio_spatial_reset();
 		return TRUE;
 	default:
 		return FALSE;
@@ -2899,6 +2923,79 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 	text_set_length(about, wide, CHUPATHINGY_ABOUT_LENGTH);
 }
 
+/* ---------- the Chupathingy menus' SETTINGS on the overlay (menu_settings.c)
+
+What the widgets above give SETTINGS' picture and its rows, for the screen
+drawn on the overlay: ABOUT's words (its lines broken with "\n", the
+version's line whole: the overlay breaks a line too wide), the picture's
+frame for CONTROLS' row (the edited profile's button settings), and SAVE
+CHANGES. */
+void pc_menu_settings_about_text(char *text, int size)
+{
+	extern char const *build_identity_watermark(void);
+#ifdef HALO_GAME_BROWSER
+	extern char const *build_identity_user_agent(void);
+#endif
+	char version[64], platform[64];
+	char const *watermark, *agent, *open, *close, *notice;
+
+	watermark = build_identity_watermark();
+	notice = strstr(watermark, " - ");
+	snprintf(version, sizeof(version), "%.*s", notice ? (int)(notice - watermark) : (int)strlen(watermark), watermark);
+#ifdef HALO_GAME_BROWSER
+	agent = build_identity_user_agent();
+#else
+	agent = "";
+#endif
+	open = strchr(agent, '(');
+	close = open ? strchr(open, ')') : NULL;
+	if (open && close)
+		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+	else
+		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
+	snprintf(text, (size_t)size,
+		"Chupathingy %s\n"
+		"%s\n"
+		"\n"
+		"By Milenko and contributors.\n"
+		"\n"
+		"A fan-made port of the Halo: Combat\n"
+		"Evolved decompilation. Not affiliated\n"
+		"with Microsoft or Bungie.\n"
+		"\n"
+		"Free software under the GPL-3.0.\n"
+		"stats.chupathingy.org\n"
+		"github.com/ChupathingyCE/chupathingyce",
+		version, platform);
+}
+
+short pc_menu_settings_gamepad_frame(void)
+{
+	struct player_profile *profile = player_ui_get_edit_player_profile();
+
+	if (profile && profile->controller_settings.button_preset >= _button_preset_bumper_jumper)
+		return PROFILE_GAMEPAD_FRAME;
+	return (short)(CHUPATHINGY_FIRST_LAYOUT_FRAME + (profile ? profile->controller_settings.button_preset :
+		_button_preset_standard));
+}
+
+/* SAVE CHANGES (as "player profile save changes"): 1 saved (the saving
+screen follows), 0 nothing changed (editing ended), -1 it couldn't be saved
+(the error sound played, editing goes on) */
+short pc_menu_settings_save(void)
+{
+	if (player_ui_edit_profile_is_dirty())
+	{
+		if (profile_save_edited())
+			return 1;
+		platform_log("menus: could not save the profile's changes");
+		campaign_fail();
+		return -1;
+	}
+	player_ui_end_editing_profile();
+	return 0;
+}
+
 /* "chupathingy settings picture" (the picture's own) */
 static void chupathingy_settings_picture(struct widget_instance *picture)
 {
@@ -4255,6 +4352,43 @@ static boolean controls_page_closed(void)
 		controls_page.own_edit = FALSE;
 	}
 	return TRUE;
+}
+
+/* ---------- the Chupathingy menus' CONTROLS SETUP on the overlay
+(menu_controls.c): the profile's rows read and written as "port setting
+load" and "port setting save" do (config.toml's rows are settings_rows.c's),
+and a profile edited for it, as the pause menu's CONTROLS begins one
+(controls_open), saved when it is accepted ("port controls accept") and let
+go of when it closes ("port controls closed") */
+boolean pc_menu_setting_text(char const *name, char *text, unsigned int size, boolean default_value)
+{
+	return setting_text(name, text, size, default_value);
+}
+
+boolean pc_menu_setting_write(char const *name, char const *value)
+{
+	return setting_write(name, value);
+}
+
+/* (a profile being edited: SETTINGS', else player 1's edited for it) */
+boolean pc_menu_controls_overlay_begin(void)
+{
+	if (player_ui_get_edit_player_profile())
+		return TRUE;
+	if (!pc_menu_profile_edit_begin())
+		return FALSE;
+	controls_page.own_edit = TRUE;
+	return TRUE;
+}
+
+void pc_menu_controls_overlay_end(boolean accepted)
+{
+	if (!controls_page.own_edit)
+		return;
+	if (accepted && player_ui_edit_profile_is_dirty() && !profile_save_edited())
+		platform_log("menus: could not save the profile's changes");
+	player_ui_end_editing_profile();
+	controls_page.own_edit = FALSE;
 }
 
 /* ---------- Multiplayer (port/assets/menus' PLAN: Create Game > Internet

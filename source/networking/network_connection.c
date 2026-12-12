@@ -313,7 +313,9 @@ struct network_connection
 	long stream_messages_received;
 	unsigned long flags;
 	word well_known_port;
-	word padding36;
+	/* port: the port its datagram endpoint was bound to (0: not known),
+	for when the computer can't say (network_connection_get_datagram_port) */
+	word bound_datagram_port;
 };
 
 struct network_server_connection
@@ -503,8 +505,15 @@ void network_connection_get_address(
 word network_connection_get_datagram_port(
 	struct network_connection *connection)
 {
-	return connection && connection->unreliable_endpoint ?
-		get_endpoint_local_port(connection->unreliable_endpoint) : 0;
+	word port;
+
+	if (!connection || !connection->unreliable_endpoint)
+		return 0;
+	/* (the computer's word for it, else the port it was bound to: a
+	host that can't read its own game's port can't tell that game's
+	datagrams from a second game's on the computer, #2521) */
+	port = get_endpoint_local_port(connection->unreliable_endpoint);
+	return port ? port : connection->bound_datagram_port;
 }
 
 boolean network_connection_connect(
@@ -1150,18 +1159,22 @@ static boolean network_connection_idle_client_reliable_endpoint(
 client's does not share the port: if another game on the computer holds it,
 the endpoint takes any free port instead (a second game on one computer),
 and the host answers it at the port its datagrams come from
-(network_server_message_handler.c). A server's must have the well-known one. */
+(network_server_message_handler.c). A server's must have the well-known one.
+The port bound goes in bound_port (0: not known). */
 static boolean network_connection_bind_datagram_endpoint(
 	struct transport_endpoint *endpoint,
 	struct transport_address *address,
-	boolean client)
+	boolean client,
+	word *bound_port)
 {
+	*bound_port = 0;
 	if (client)
 	{
 		set_endpoint_exclusive(endpoint);
 	}
 	if (bind_endpoint(endpoint, address) == _transport_error_none)
 	{
+		*bound_port = address->port ? address->port : get_endpoint_local_port(endpoint);
 		return TRUE;
 	}
 	if (client)
@@ -1170,6 +1183,7 @@ static boolean network_connection_bind_datagram_endpoint(
 		if (bind_endpoint(endpoint, address) == _transport_error_none)
 		{
 			error(_error_silent, "the client port is in use: this game's datagrams use another port");
+			*bound_port = get_endpoint_local_port(endpoint);
 			return TRUE;
 		}
 	}
@@ -1287,7 +1301,8 @@ struct network_connection *network_connection_new(
 			if (!network_connection_bind_datagram_endpoint(
 					connection->unreliable_endpoint,
 					&address,
-					!TEST_FLAG(flags, _connection_create_server_bit)) ||
+					!TEST_FLAG(flags, _connection_create_server_bit),
+					&connection->bound_datagram_port) ||
 				set_endpoint_blocking(connection->unreliable_endpoint, FALSE))
 			{
 				success = FALSE;
@@ -1582,7 +1597,8 @@ boolean network_connection_disconnect(
 			network_connection_bind_datagram_endpoint(
 				connection->unreliable_endpoint,
 				&address,
-				!TEST_FLAG(connection->flags, _connection_create_server_bit)) &&
+				!TEST_FLAG(connection->flags, _connection_create_server_bit),
+				&connection->bound_datagram_port) &&
 			(set_endpoint_blocking(connection->unreliable_endpoint, FALSE) == _transport_error_none);
 	}
 
