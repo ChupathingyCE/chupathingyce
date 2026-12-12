@@ -983,7 +983,10 @@ static void hud_draw_friendly_indicator(
 			interface_get_tag_index(_interface_bitmap_multiplayer_hud),
 			0,
 			0);
-		if (_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
+		/* port: a map whose multiplayer HUD bitmap has none (a Halo PC
+		campaign map's, SPV3's) draws no indicator: the original read the
+		missing bitmap and crashed the moment a co-op teammate was in view */
+		if (bitmap && _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
 		{
 			position.x =
 				(short)fast_ftol(screen_position.x) - render.camera.viewport_bounds.x0;
