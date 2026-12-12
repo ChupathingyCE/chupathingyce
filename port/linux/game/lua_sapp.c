@@ -2471,10 +2471,13 @@ static boolean sapp_api_run(
 	char chunk_name[LUA_SCRIPT_NAME_LENGTH + 1];
 	char const *version;
 
-	script->extension = calloc(1, sizeof(struct sapp_script));
+	/* (the game's malloc and free, cseries.h's: no calloc of the C
+	library's, which the game's free would not know) */
+	script->extension = malloc(sizeof(struct sapp_script));
 	script->close = sapp_script_closed;
 	if (!script->extension)
 		return FALSE;
+	memset(script->extension, 0, sizeof(struct sapp_script));
 	/* its modules: the scripts' folder (json.lua, SPCLib's libraries); its
 	data: a folder of its own */
 	snprintf(script->modules, sizeof(script->modules), "%s", SAPP_SCRIPTS);
