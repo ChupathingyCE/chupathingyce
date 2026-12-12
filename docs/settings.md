@@ -473,7 +473,7 @@ last time it stood in for Vulkan, the next start goes straight to OpenGL.
 Picking D3D11 or D3D12 yourself falls back to bgfx's OpenGL, then OpenGL.
 
 If the game shows a blank screen or closes right away on bgfx, go back to
-OpenGL. See [Help](help.md#blank-screen-or-a-crash-at-start).
+OpenGL. See [Help](play/fixing-problems.md#black-screen-or-a-crash-at-start).
 
 What we know is different from OpenGL:
 
@@ -493,6 +493,6 @@ the driver for a new one every frame. It's off by default while we test it.
 
 Tell us how it runs. Post in the Discord with your system and graphics card,
 and what looks wrong or slow next to OpenGL. Send your logs too: see
-[Help](help.md#send-your-logs). The line starting `bgfx:` in `debug.txt`
+[Help](play/fixing-problems.md#send-your-logs). The line starting `bgfx:` in `debug.txt`
 names the backend and the graphics card. Screenshots of the same spot with
 each renderer help a lot.
