@@ -269,6 +269,20 @@ void mcc_loading_pulse(void)
 }
 #endif
 
+#if defined(MAP_FUZZ_CE) || defined(MAP_FUZZ_FORGE_AI)
+/* (bitmaps.c asks MCC's texture cache for a bitmap's pixels first,
+mcc_cache.c: nothing is in it here) */
+struct bitmap_data;
+void const *mcc_cache_bitmap_pixels(struct bitmap_data const *bitmap, unsigned long *bytes, int *coverage);
+void const *mcc_cache_bitmap_pixels(struct bitmap_data const *bitmap, unsigned long *bytes, int *coverage)
+{
+	(void)bitmap;
+	(void)bytes;
+	(void)coverage;
+	return NULL;
+}
+#endif
+
 /* ---------- globals */
 
 static boolean fuzz_verbose;
@@ -1680,6 +1694,35 @@ void platform_log(char const *format, ...)
 boolean forge_ai_tags_wanted(char const *scenario_name)
 {
 	return TRUE;
+}
+
+/* (forge.c's: other maps' objects stay off here, so no catalog is asked) */
+boolean forge_ai_tags_import_allowed(void)
+{
+	return FALSE;
+}
+
+boolean forge_ai_tags_catalog_offers(unsigned long group_tag, char const *path)
+{
+	(void)group_tag;
+	(void)path;
+	return FALSE;
+}
+
+/* (the platform's contiguous memory: the arena's, in the Xbox's address
+space as the game's is; its blocks are aligned to 16) */
+void *platform_contiguous_alloc(unsigned long size, unsigned long alignment, unsigned long physical_address,
+	DWORD protect)
+{
+	(void)physical_address;
+	(void)protect;
+	return alignment <= 16 ? fuzz_arena_allocate(size, FALSE) : NULL;
+}
+
+void platform_contiguous_free(void *address)
+{
+	if (address)
+		fuzz_arena_free(address);
 }
 
 void *cache_files_tag_instances(long *count)
