@@ -72,9 +72,16 @@ differs:
   scripts use). An address the server doesn't know reads 0 and isn't
   written, named once in the log. Nothing a script writes ever goes into
   memory as it is.
-- **`sig_scan`** answers the signatures the server knows (so far SAPP's
-  profile folder, which points at the script's data folder) and gives 0 for
-  the rest.
+- **`sig_scan` and the server's addresses.** Scripts find things in Halo
+  PC's and Custom Edition's server programs by signature or by Custom
+  Edition's address. The server answers the ones it knows with its own
+  values, in Halo PC's layout: SAPP's profile folder (which points at the
+  script's data folder), the object table, the tick counter, the tick the
+  game began, the time limit, the game variant, the server's and players'
+  names, the server port and Race's globals. A script may write the time
+  limit (the game's, in whole minutes) and the server's name; every other
+  write into the server program is refused, its code above all, and named
+  once in the log. Any other signature gives 0.
 - **Tags.** `lookup_tag` and `spawn_object` by path work on Custom Edition
   maps.
 - **`rprint`** has no console to write to on this server's players' games:
@@ -98,8 +105,8 @@ differs:
   `EVENT_WARP` and `EVENT_STICK`. They're SAPP's own detectors and
   features. A script may register them; the log says once that they never
   come.
-- **Not yet:** `intersect`, `spawn_projectile`, `powerup_interact` and
-  `spawn_object_location` do nothing (named once in the log).
+- **Not yet:** `powerup_interact` and `spawn_object_location` do nothing
+  (named once in the log). Players' names can't be changed by writing them.
 
 The API list scripts are checked against is Chalwk's SAPP API definition
 from [SPCLib](https://github.com/Chalwk/SPCLib) (MIT), thank you.

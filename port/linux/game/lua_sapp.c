@@ -60,6 +60,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
 #include "objects/objects.h"
+#include "physics/collision_usage.h"
+#include "physics/collisions.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 
@@ -198,6 +200,9 @@ struct sapp_script
 	boolean unload;
 	/* in its OnError (no other is called from there) */
 	boolean in_error;
+	/* its callbacks' calls and errors, for the log as it closes */
+	unsigned long calls[number_of_sapp_events];
+	unsigned long errors;
 };
 
 enum sapp_variable_type
@@ -323,6 +328,9 @@ static int sapp_pcall(
 		char text[512];
 		char where[LUA_SCRIPT_NAME_LENGTH + 64];
 
+		if (sapp_script)
+			sapp_script->errors++;
+
 		snprintf(text, sizeof(text), "%s", message ? message : "(no message)");
 		snprintf(where, sizeof(where), "%s (%s)", script->name, what);
 		lua_log_error(state, where);
@@ -350,6 +358,20 @@ static void sapp_script_closed(
 
 	if (!sapp_script)
 		return;
+	{
+		char text[1024];
+		size_t length = 0;
+		int event;
+
+		text[0] = 0;
+		for (event = 0; event < number_of_sapp_events && length < sizeof(text) - 48; event++)
+		{
+			if (sapp_script->calls[event])
+				length += (size_t)snprintf(text + length, sizeof(text) - length, " %s=%lu",
+					sapp_event_names[event] + 6, sapp_script->calls[event]);
+		}
+		lua_log("%s: callbacks called:%s; errors: %lu", script->name, text[0] ? text : " none", sapp_script->errors);
+	}
 	if (script->loaded && !script->stopped && lua_getglobal(script->state, "OnScriptUnload") == LUA_TFUNCTION)
 		sapp_pcall(script, 0, 0, "OnScriptUnload");
 	else
@@ -837,6 +859,7 @@ static boolean sapp_raise(
 			else
 				lua_pushinteger(state, arguments[argument].integer);
 		}
+		sapp_script->calls[event]++;
 		if (sapp_pcall(script, count, 2, sapp_event_names[event]) != LUA_OK)
 			continue;
 		if (lua_isboolean(state, -2) && !lua_toboolean(state, -2))
@@ -1531,6 +1554,83 @@ static int sapp_lua_camo(
 	return 0;
 }
 
+/* intersect(x, y, z, vx, vy, vz, [ignore]): a ray (the vector's length its
+reach) against the map and its objects: whether it hit, where, and the
+object hit (0xFFFFFFFF: the map, or nothing) */
+static int sapp_lua_intersect(
+	lua_State *state)
+{
+	real_point3d origin;
+	real_vector3d vector;
+	long ignore = lua_gettop(state) >= 7 && !lua_isnil(state, 7) ?
+		(long)(unsigned int)luaL_checkinteger(state, 7) : NONE;
+	struct collision_result collision;
+	boolean hit = FALSE;
+
+	origin.x = (real)luaL_checknumber(state, 1);
+	origin.y = (real)luaL_checknumber(state, 2);
+	origin.z = (real)luaL_checknumber(state, 3);
+	vector.i = (real)luaL_checknumber(state, 4);
+	vector.j = (real)luaL_checknumber(state, 5);
+	vector.k = (real)luaL_checknumber(state, 6);
+	memset(&collision, 0, sizeof(collision));
+	if (game_time_initialized() && global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH)
+	{
+		global_current_collision_users[global_current_collision_user_depth++] = 21;
+		hit = collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) |
+			FLAG(_collision_test_objects_bipeds_bit) | FLAG(_collision_test_objects_vehicles_bit) |
+			FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+			&origin, &vector, ignore, &collision);
+		--global_current_collision_user_depth;
+	}
+	lua_pushboolean(state, hit);
+	lua_pushnumber(state, hit ? collision.point.x : origin.x + vector.i);
+	lua_pushnumber(state, hit ? collision.point.y : origin.y + vector.j);
+	lua_pushnumber(state, hit ? collision.point.z : origin.z + vector.k);
+	lua_pushinteger(state, hit && collision.object_index != NONE ? (lua_Integer)(unsigned int)collision.object_index :
+		(lua_Integer)0xFFFFFFFFu);
+	return 5;
+}
+
+/* spawn_projectile(tag id, player, x, y, z, [rx, ry, rz]): a projectile
+of that tag there, the player's, headed along the rotation (yaw rz,
+pitch ry); its id, 0 for none */
+static int sapp_lua_spawn_projectile(
+	lua_State *state)
+{
+	long tag_index = (long)(unsigned int)luaL_checkinteger(state, 1);
+	long number = sapp_check_number(state, 2);
+	long handle = sapp_player_handle(number);
+	long unit_index = sapp_player_unit(number);
+	struct object_placement_data data;
+	real pitch = (real)luaL_optnumber(state, 7, 0), yaw = (real)luaL_optnumber(state, 8, 0);
+	long object_index;
+
+	if (tag_index == NONE || !game_time_initialized() || !game_engine_running() ||
+		!twiddlings_tag_instance_address(tag_index))
+	{
+		lua_pushinteger(state, 0);
+		return 1;
+	}
+	object_placement_data_new(&data, tag_index, unit_index);
+	data.owner_player_index = handle;
+	data.position.x = (real)luaL_checknumber(state, 3);
+	data.position.y = (real)luaL_checknumber(state, 4);
+	data.position.z = (real)luaL_checknumber(state, 5);
+	data.forward.i = (real)(cos(yaw) * cos(pitch));
+	data.forward.j = (real)(sin(yaw) * cos(pitch));
+	data.forward.k = (real)sin(pitch);
+	data.up.i = (real)(-cos(yaw) * sin(pitch));
+	data.up.j = (real)(-sin(yaw) * sin(pitch));
+	data.up.k = (real)cos(pitch);
+	sapp.spawning = TRUE;
+	object_index = object_new(&data);
+	sapp.spawning = FALSE;
+	lua_pushinteger(state, object_index == NONE ? 0 : (lua_Integer)(unsigned int)object_index);
+	return 1;
+}
+
 /* sync_ammo(weapon): this game sends ammunition itself; nothing to do */
 static int sapp_lua_nothing(
 	lua_State *state)
@@ -1584,6 +1684,8 @@ static boolean sapp_server_read(
 	unsigned int address,
 	void *value,
 	unsigned int size);
+
+static boolean sapp_write(unsigned int address, void const *value, unsigned int size);
 
 static boolean sapp_read(
 	unsigned int address,
@@ -1648,7 +1750,7 @@ static int sapp_lua_write(
 	case _sapp_f32: value.f32 = (float)luaL_checknumber(state, 2); break;
 	default: value.f64 = (double)luaL_checknumber(state, 2); break;
 	}
-	lua_pushboolean(state, twiddlings_write(address, &value, sapp_memory_size(type)));
+	lua_pushboolean(state, sapp_write(address, &value, sapp_memory_size(type)));
 	return 1;
 }
 
@@ -1679,16 +1781,16 @@ static int sapp_lua_write_bit(
 	if (bit < 0 || bit > 255)
 		return luaL_error(state, "invalid bit in write_bit");
 	address += (unsigned int)(bit >> 3);
-	if (!twiddlings_read(address, &value, 1))
+	if (!sapp_read(address, &value, 1))
 	{
-		lua_pushboolean(state, twiddlings_write(address, &value, 1));
+		lua_pushboolean(state, sapp_write(address, &value, 1));
 		return 1;
 	}
 	if (set)
 		value |= (unsigned char)(1u << (bit & 7));
 	else
 		value &= (unsigned char)~(1u << (bit & 7));
-	lua_pushboolean(state, twiddlings_write(address, &value, 1));
+	lua_pushboolean(state, sapp_write(address, &value, 1));
 	return 1;
 }
 
@@ -1717,7 +1819,7 @@ static int sapp_lua_write_vector3d(
 	{
 		float value = (float)luaL_checknumber(state, 2 + index);
 
-		done &= twiddlings_write(address + (unsigned int)index * 4, &value, 4) ? TRUE : FALSE;
+		done &= sapp_write(address + (unsigned int)index * 4, &value, 4) ? TRUE : FALSE;
 	}
 	lua_pushboolean(state, done);
 	return 1;
@@ -1758,56 +1860,410 @@ static int sapp_lua_write_string(
 	return 1;
 }
 
-/* ---------- the server's addresses (sig_scan) */
+/* ---------- the server's addresses (Twiddlings' server table) */
 
-/* stand-in addresses for what scripts look up in the server program, inside
-the range scripts check (0x400000 to 0x800000) */
+/* Halo PC's and Custom Edition's dedicated servers (haloded.exe,
+haloceded.exe) keep things scripts read by address: found by a signature
+(sig_scan) or at the address Custom Edition's server has them. Each one
+known is answered here with this server's own value, in Halo PC's layout,
+at a stand-in address in the range scripts check (0x400000 to 0x800000);
+nothing of either program is copied or run. Writes are taken where they
+mean something this server can do natively (the time limit, the server's
+name), and refused (logged once) everywhere else, code above all: a script
+that patches the server's code is told no. The signatures and addresses are
+those Chalwk's SPCLib helpers name (MIT), as facts about the two programs */
+
+/* the stand-ins: a signature's (where the pointer the script reads at +N
+is), and the globals they point at */
 #define SAPP_STAND_IN_BASE 0x00700000u
-#define SAPP_PROFILE_SIGNATURE (SAPP_STAND_IN_BASE + 0x000)
-#define SAPP_PROFILE_PATH (SAPP_STAND_IN_BASE + 0x100)
+#define SAPP_STAND_IN_STRIDE 0x40u
+#define SAPP_GLOBALS_BASE 0x00710000u
+/* the globals' stand-ins */
+#define SAPP_PROFILE_PATH (SAPP_GLOBALS_BASE + 0x0000)
+#define SAPP_TICK_POINTER (SAPP_GLOBALS_BASE + 0x0400)
+#define SAPP_TICK_GLOBALS (SAPP_GLOBALS_BASE + 0x0410)
+#define SAPP_RESET_TICK (SAPP_GLOBALS_BASE + 0x0430)
+#define SAPP_TIME_LIMIT (SAPP_GLOBALS_BASE + 0x0440)
+#define SAPP_GAME_VARIANT (SAPP_GLOBALS_BASE + 0x0500)
+#define SAPP_NETWORK_STRUCT (SAPP_GLOBALS_BASE + 0x1000)
+#define SAPP_SERVER_PORT (SAPP_GLOBALS_BASE + 0x2000)
+/* Halo PC's game variant (0xD8 bytes) and the network struct's parts:
+the server's name (wide, at +0x8) and each player's (wide, 0x20 bytes
+apart, Custom Edition's from +0x1EA) */
+#define SAPP_GAME_VARIANT_SIZE 0xD8u
+#define SAPP_NETWORK_STRUCT_SIZE 0x800u
+#define SAPP_SERVER_NAME_OFFSET 0x8u
+#define SAPP_SERVER_NAME_CHARACTERS 0x21u
+#define SAPP_PLAYER_NAMES_OFFSET 0x1EAu
+#define SAPP_PLAYER_NAME_STRIDE 0x20u
+/* the client Twiddlings' answers this table points at (lua_twiddlings.c):
+haloce.exe's pointer to the object table, and Race's globals */
+#define SAPP_PC_OBJECT_TABLE_POINTER 0x007FB710u
+#define SAPP_PC_RACE_GLOBALS 0x0064C1C0u
 
 struct sapp_signature
 {
 	char const *pattern;
-	unsigned int address;
+	/* where the script reads the pointer (sig + this), and what it is */
+	unsigned int offset;
+	unsigned int pointer;
+	char const *name;
 };
 
-/* the signatures scripts scan for that are answered (SAPP's own names in
-Chalwk's list) */
 static struct sapp_signature const sapp_signatures[] =
 {
-	/* profile_path_address: read_dword(sig + 1) is the server's profile
-	folder's path, under which SAPP keeps its files */
-	{ "68??????008D54245468", SAPP_PROFILE_SIGNATURE },
+	/* the profile folder, SAPP's files under it: the script's data folder */
+	{ "68??????008D54245468", 1, SAPP_PROFILE_PATH, "profile path" },
+	/* the object table's pointer (Twiddlings' stand-in table) */
+	{ "8B0D????????8B513425FFFF00008D", 2, SAPP_PC_OBJECT_TABLE_POINTER, "object table" },
+	/* the game's ticks: read_dword(read_dword(sig + 2)) + 0xC */
+	{ "8B2D????????807D0000C644240600", 2, SAPP_TICK_POINTER, "tick counter" },
+	/* the tick the map was last reset (the game began) */
+	{ "8B510C6A018915????????E8????????83C404", 7, SAPP_RESET_TICK, "map reset tick" },
+	/* the time limit, in ticks */
+	{ "8B0D????????83C8FF85C97E17", 2, SAPP_TIME_LIMIT, "time limit" },
+	/* the game variant (Custom Edition's) */
+	{ "B9360000008BF3BF????????", 8, SAPP_GAME_VARIANT, "game variant" },
+	/* the network struct: the server's and players' names */
+	{ "F3ABA1????????BA????????C740??????????E8????????668B0D", 3, SAPP_NETWORK_STRUCT, "network struct" },
+	/* the server's port */
+	{ "668B0D??????000BF2C605", 3, SAPP_SERVER_PORT, "server port" },
+	/* Race's globals */
+	{ "BF??????00F3ABB952000000", 1, SAPP_PC_RACE_GLOBALS, "race globals" },
 };
+
+/* Custom Edition's server's fixed addresses for the same, which scripts use
+when a scan fails, and their stand-ins here */
+struct sapp_fixed
+{
+	unsigned int address;
+	unsigned int size;
+	unsigned int stand_in;
+	char const *name;
+};
+
+static struct sapp_fixed const sapp_fixed[] =
+{
+	{ 0x006C69F0u, 4, 0, "object table pointer" },
+	{ 0x005B9630u, 0x100, SAPP_PROFILE_PATH, "profile path" },
+	{ 0x005AA5B0u, 4, SAPP_TIME_LIMIT, "time limit" },
+	{ 0x005F5478u, SAPP_GAME_VARIANT_SIZE, SAPP_GAME_VARIANT, "game variant" },
+	{ 0x006C7960u, SAPP_NETWORK_STRUCT_SIZE, SAPP_NETWORK_STRUCT, "network struct" },
+	{ 0x005A91A0u, 2, SAPP_SERVER_PORT, "server port" },
+	{ 0x005BDFA0u, 0xCC, SAPP_PC_RACE_GLOBALS, "race globals" },
+};
+
+/* the network struct's name bytes a script wrote, until a name is whole */
+static unsigned char sapp_name_written[SAPP_SERVER_NAME_CHARACTERS * 2];
+static boolean sapp_name_writing = FALSE;
+
+static void sapp_refused_once(
+	boolean write,
+	unsigned int address,
+	char const *what)
+{
+	char key[96];
+
+	snprintf(key, sizeof(key), "server %c %08x", write ? 'w' : 'r', address);
+	lua_log_once(key, "twiddlings: %s at the server's 0x%08x (%s): %s", write ? "write" : "read", address, what,
+		write ? "refused" : "not known, 0");
+}
+
+/* Halo PC's game variant, made from this game's: its name (24 wide
+characters), its game type at 0x30, the universal variant's fields from
+0x34 (Halo PC's order is the Xbox's), the time limit and the game type's
+own fields after them */
+static void sapp_game_variant(
+	unsigned char *bytes)
+{
+	struct game_variant *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+	struct dedicated_status status;
+	unsigned int engine;
+	short index;
+
+	memset(bytes, 0, SAPP_GAME_VARIANT_SIZE);
+	if (!variant)
+		return;
+	dedicated_server_get_status(&status);
+	for (index = 0; index < 24 && status.variant[index]; index++)
+		bytes[index * 2] = (unsigned char)status.variant[index];
+	engine = (unsigned int)variant->game_engine_index;
+	memcpy(bytes + 0x30, &engine, 4);
+	memcpy(bytes + 0x34, &variant->universal_variant, MIN(sizeof(variant->universal_variant), (size_t)0x34));
+	{
+		struct game_variant_options const *options = game_variant_options_get();
+
+		if (options)
+		{
+			unsigned int value = (unsigned int)options->vehicle_respawn_time * TICKS_PER_SECOND;
+
+			memcpy(bytes + 0x68, &value, 4);
+			bytes[0x6C] = options->friendly_fire ? 1 : 0;
+			value = (unsigned int)options->friendly_fire_penalty * TICKS_PER_SECOND;
+			memcpy(bytes + 0x70, &value, 4);
+			bytes[0x74] = options->auto_team_balance ? 1 : 0;
+			value = (unsigned int)options->time_limit * 60u * TICKS_PER_SECOND;
+			memcpy(bytes + 0x78, &value, 4);
+		}
+	}
+	memcpy(bytes + 0x7C, &variant->game_engine_variant, sizeof(variant->game_engine_variant));
+}
+
+/* the network struct: the server's name, and each player's in the game's
+player list order (wide) */
+static void sapp_network_struct(
+	unsigned int offset,
+	unsigned char *value,
+	unsigned int size)
+{
+	struct network_game *game = sapp_game();
+	unsigned int at;
+
+	memset(value, 0, size);
+	if (!game)
+		return;
+	for (at = offset; at < offset + size; at++)
+	{
+		unsigned int character;
+		unsigned short wide = 0;
+
+		if (at >= SAPP_SERVER_NAME_OFFSET && at < SAPP_SERVER_NAME_OFFSET + SAPP_SERVER_NAME_CHARACTERS * 2)
+		{
+			character = (at - SAPP_SERVER_NAME_OFFSET) / 2;
+			if (character < NUMBEROF(game->name))
+				wide = (unsigned short)game->name[character];
+		}
+		else if (at >= SAPP_PLAYER_NAMES_OFFSET)
+		{
+			unsigned int slot = (at - SAPP_PLAYER_NAMES_OFFSET) / SAPP_PLAYER_NAME_STRIDE;
+			struct network_player *player = sapp_network_player((long)slot + 1);
+
+			character = ((at - SAPP_PLAYER_NAMES_OFFSET) % SAPP_PLAYER_NAME_STRIDE) / 2;
+			if (player && character < NUMBEROF(player->name))
+				wide = (unsigned short)player->name[character];
+		}
+		value[at - offset] = (unsigned char)((at & 1) ? wide >> 8 : wide);
+	}
+}
+
+/* a stand-in global's bytes at an address; FALSE if it is none of them */
+static boolean sapp_global_read(
+	unsigned int address,
+	unsigned char *value,
+	unsigned int size)
+{
+	static char const path[] = SAPP_VIRTUAL_PROFILE;
+	unsigned char bytes[SAPP_GAME_VARIANT_SIZE];
+	unsigned int pointer, number;
+
+	if (address >= SAPP_PROFILE_PATH && address + size <= SAPP_PROFILE_PATH + 0x100)
+	{
+		unsigned int at;
+
+		for (at = 0; at < size; at++)
+		{
+			unsigned int offset = address - SAPP_PROFILE_PATH + at;
+
+			value[at] = offset < sizeof(path) ? (unsigned char)path[offset] : 0;
+		}
+		return TRUE;
+	}
+	if (address >= SAPP_TICK_POINTER && address + size <= SAPP_TICK_POINTER + 4)
+	{
+		pointer = SAPP_TICK_GLOBALS;
+		memcpy(value, (unsigned char *)&pointer + (address - SAPP_TICK_POINTER), size);
+		return TRUE;
+	}
+	if (address >= SAPP_TICK_GLOBALS && address + size <= SAPP_TICK_GLOBALS + 0x20)
+	{
+		memset(bytes, 0, 0x20);
+		number = game_time_initialized() ? (unsigned int)game_time_get() : 0;
+		memcpy(bytes + 0xC, &number, 4);
+		memcpy(value, bytes + (address - SAPP_TICK_GLOBALS), size);
+		return TRUE;
+	}
+	if (address >= SAPP_RESET_TICK && address + size <= SAPP_RESET_TICK + 4)
+	{
+		number = (unsigned int)sapp.game_start_tick;
+		memcpy(value, (unsigned char *)&number + (address - SAPP_RESET_TICK), size);
+		return TRUE;
+	}
+	if (address >= SAPP_TIME_LIMIT && address + size <= SAPP_TIME_LIMIT + 4)
+	{
+		struct game_variant_options const *options = game_engine_running() ? game_variant_options_get() : NULL;
+
+		/* (no limit: 0xFFFFFFFF, as Halo PC's -1) */
+		number = options && options->time_limit > 0 ? (unsigned int)options->time_limit * 60u * TICKS_PER_SECOND :
+			0xFFFFFFFFu;
+		memcpy(value, (unsigned char *)&number + (address - SAPP_TIME_LIMIT), size);
+		return TRUE;
+	}
+	if (address >= SAPP_GAME_VARIANT && address + size <= SAPP_GAME_VARIANT + SAPP_GAME_VARIANT_SIZE)
+	{
+		sapp_game_variant(bytes);
+		memcpy(value, bytes + (address - SAPP_GAME_VARIANT), size);
+		return TRUE;
+	}
+	if (address >= SAPP_NETWORK_STRUCT && address + size <= SAPP_NETWORK_STRUCT + SAPP_NETWORK_STRUCT_SIZE)
+	{
+		sapp_network_struct(address - SAPP_NETWORK_STRUCT, value, size);
+		return TRUE;
+	}
+	if (address >= SAPP_SERVER_PORT && address + size <= SAPP_SERVER_PORT + 2)
+	{
+		/* (the game's port, 2302 as Halo PC's; this server's own goes over
+		its own transport) */
+		unsigned short port = 2302;
+
+		memcpy(value, (unsigned char *)&port + (address - SAPP_SERVER_PORT), size);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* the signatures' stand-ins: what a scan found (only the pointer at
+sig + N reads as anything) */
+static boolean sapp_signature_read(
+	unsigned int address,
+	unsigned char *value,
+	unsigned int size)
+{
+	unsigned int index, at;
+
+	if (address < SAPP_STAND_IN_BASE || address >= SAPP_STAND_IN_BASE + NUMBEROF(sapp_signatures) *
+		SAPP_STAND_IN_STRIDE)
+	{
+		return FALSE;
+	}
+	index = (address - SAPP_STAND_IN_BASE) / SAPP_STAND_IN_STRIDE;
+	for (at = 0; at < size; at++)
+	{
+		unsigned int offset = address + at - SAPP_STAND_IN_BASE - index * SAPP_STAND_IN_STRIDE;
+		unsigned int pointer = sapp_signatures[index].pointer;
+
+		value[at] = offset >= sapp_signatures[index].offset && offset < sapp_signatures[index].offset + 4 ?
+			(unsigned char)(pointer >> (8 * (offset - sapp_signatures[index].offset))) : 0;
+	}
+	return TRUE;
+}
 
 static boolean sapp_server_read(
 	unsigned int address,
 	void *value,
 	unsigned int size)
 {
-	static char const path[] = SAPP_VIRTUAL_PROFILE;
-	unsigned char bytes[16];
-	unsigned int base;
+	short index;
 
-	if (address >= SAPP_PROFILE_SIGNATURE && address + size <= SAPP_PROFILE_SIGNATURE + sizeof(bytes))
+	if (sapp_signature_read(address, (unsigned char *)value, size) ||
+		sapp_global_read(address, (unsigned char *)value, size))
 	{
-		unsigned int pointer = SAPP_PROFILE_PATH;
-
-		/* (push imm32: 68, then the path's address) */
-		memset(bytes, 0, sizeof(bytes));
-		bytes[0] = 0x68;
-		memcpy(bytes + 1, &pointer, sizeof(pointer));
-		memcpy(value, bytes + (address - SAPP_PROFILE_SIGNATURE), size);
 		return TRUE;
 	}
-	base = SAPP_PROFILE_PATH;
-	if (address >= base && address + size <= base + sizeof(path))
+	for (index = 0; index < (short)NUMBEROF(sapp_fixed); index++)
 	{
-		memcpy(value, path + (address - base), size);
-		return TRUE;
+		struct sapp_fixed const *fixed = &sapp_fixed[index];
+
+		if (address < fixed->address || address + size > fixed->address + fixed->size)
+			continue;
+		/* (the object table's pointer: Twiddlings' stand-in table) */
+		if (!fixed->stand_in)
+		{
+			unsigned int table = 0;
+
+			twiddlings_read(SAPP_PC_OBJECT_TABLE_POINTER, &table, 4);
+			memcpy(value, (unsigned char *)&table + (address - fixed->address), size);
+			return TRUE;
+		}
+		return sapp_read(fixed->stand_in + (address - fixed->address), value, size);
 	}
 	return FALSE;
+}
+
+/* a write to a server address: -1 if it is none of the table's, else
+whether it was done */
+static int sapp_server_write(
+	unsigned int address,
+	void const *value,
+	unsigned int size)
+{
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(sapp_fixed); index++)
+	{
+		if (address >= sapp_fixed[index].address && address + size <= sapp_fixed[index].address +
+			sapp_fixed[index].size && sapp_fixed[index].stand_in)
+		{
+			address = sapp_fixed[index].stand_in + (address - sapp_fixed[index].address);
+			break;
+		}
+	}
+	/* the time limit: the game's, in whole minutes (the next up) */
+	if (address == SAPP_TIME_LIMIT && size == 4)
+	{
+		struct game_variant_options *options = game_engine_running() ?
+			(struct game_variant_options *)game_variant_options_get() : NULL;
+		unsigned int ticks;
+
+		memcpy(&ticks, value, 4);
+		if (!options)
+			return FALSE;
+		options->time_limit = ticks == 0xFFFFFFFFu ? 0 :
+			(short)MIN((ticks + 60u * TICKS_PER_SECOND - 1) / (60u * TICKS_PER_SECOND), 0x7FFFu);
+		lua_log_once("time limit set", "the time limit set by a script: %d minutes", (int)options->time_limit);
+		return TRUE;
+	}
+	/* the server's name (wide), once its end is written */
+	if (address >= SAPP_NETWORK_STRUCT + SAPP_SERVER_NAME_OFFSET &&
+		address + size <= SAPP_NETWORK_STRUCT + SAPP_SERVER_NAME_OFFSET + sizeof(sapp_name_written))
+	{
+		unsigned int at = address - SAPP_NETWORK_STRUCT - SAPP_SERVER_NAME_OFFSET;
+		char name[SAPP_SERVER_NAME_CHARACTERS + 1];
+		unsigned int character;
+
+		if (!sapp_name_writing)
+		{
+			sapp_network_struct(SAPP_SERVER_NAME_OFFSET, sapp_name_written, sizeof(sapp_name_written));
+			sapp_name_writing = TRUE;
+		}
+		memcpy(sapp_name_written + at, value, size);
+		for (character = 0; character < SAPP_SERVER_NAME_CHARACTERS; character++)
+		{
+			unsigned short wide = (unsigned short)(sapp_name_written[character * 2] |
+				sapp_name_written[character * 2 + 1] << 8);
+
+			if (!wide)
+				break;
+			name[character] = wide >= 0x20 && wide < 0x7F ? (char)wide : '?';
+		}
+		name[character] = 0;
+		/* (a whole name: its end written, or 15 characters, the game's) */
+		if (character < SAPP_SERVER_NAME_CHARACTERS && (at + size > character * 2 || character >= 15) && name[0])
+		{
+			name[MIN(character, 15u)] = 0;
+			dedicated_server_set_name(name);
+			sapp_name_writing = FALSE;
+		}
+		return TRUE;
+	}
+	if ((address >= SAPP_STAND_IN_BASE && address < SAPP_GLOBALS_BASE + 0x3000) ||
+		(address >= 0x00400000u && address < 0x00800000u))
+	{
+		sapp_refused_once(TRUE, address, address < 0x005A0000u ? "the server's code" : "a server global");
+		return FALSE;
+	}
+	return -1;
+}
+
+static boolean sapp_write(
+	unsigned int address,
+	void const *value,
+	unsigned int size)
+{
+	int done = sapp_server_write(address, value, size);
+
+	if (done >= 0)
+		return done ? TRUE : FALSE;
+	return twiddlings_write(address, value, size);
 }
 
 /* sig_scan(pattern): a stand-in address for the signatures this server
@@ -1822,7 +2278,7 @@ static int sapp_lua_sig_scan(
 	{
 		if (!_stricmp(sapp_signatures[index].pattern, pattern))
 		{
-			lua_pushinteger(state, sapp_signatures[index].address);
+			lua_pushinteger(state, SAPP_STAND_IN_BASE + (unsigned int)index * SAPP_STAND_IN_STRIDE);
 			return 1;
 		}
 	}
@@ -2424,12 +2880,14 @@ static void sapp_api_register(
 		{ "exit_vehicle", sapp_lua_exit_vehicle },
 		{ "camo", sapp_lua_camo },
 		{ "sync_ammo", sapp_lua_nothing },
+		{ "intersect", sapp_lua_intersect },
+		{ "spawn_projectile", sapp_lua_spawn_projectile },
 		{ "execute_command", sapp_lua_execute_command },
 		{ "execute_command_sequence", sapp_lua_execute_command_sequence },
 	};
 	static char const *const unsupported[] =
 	{
-		"intersect", "spawn_projectile", "powerup_interact", "spawn_object_location",
+		"powerup_interact", "spawn_object_location",
 	};
 	short index;
 	int event;
