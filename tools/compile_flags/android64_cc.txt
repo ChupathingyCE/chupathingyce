@@ -332,6 +332,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/mcc_workshop.c -> build/android64/obj/port/linux/game/mcc_workshop.o
   build/android64/lp64/port/linux/game/medal_hud.c -> build/android64/obj/port/linux/game/medal_hud.o
   build/android64/lp64/port/linux/game/menu_controls.c -> build/android64/obj/port/linux/game/menu_controls.o
+  build/android64/lp64/port/linux/game/menu_profile_edit.c -> build/android64/obj/port/linux/game/menu_profile_edit.o
   build/android64/lp64/port/linux/game/menu_functions.c -> build/android64/obj/port/linux/game/menu_functions.o
   build/android64/lp64/port/linux/game/menu_pictures.c -> build/android64/obj/port/linux/game/menu_pictures.o
   build/android64/lp64/port/linux/game/menu_quit.c -> build/android64/obj/port/linux/game/menu_quit.o
@@ -345,6 +346,10 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/mods.c -> build/android64/obj/port/linux/game/mods.o
   build/android64/lp64/port/linux/game/mpbots.c -> build/android64/obj/port/linux/game/mpbots.o
   build/android64/lp64/port/linux/game/mpbots_lobby.c -> build/android64/obj/port/linux/game/mpbots_lobby.o
+  build/android64/lp64/port/linux/game/mpbots_roles.c -> build/android64/obj/port/linux/game/mpbots_roles.o
+  build/android64/lp64/port/linux/game/mpbots_routes.c -> build/android64/obj/port/linux/game/mpbots_routes.o
+  build/android64/lp64/port/linux/game/mpbots_squads.c -> build/android64/obj/port/linux/game/mpbots_squads.o
+  build/android64/lp64/port/linux/game/mpbots_vantage.c -> build/android64/obj/port/linux/game/mpbots_vantage.o
   build/android64/lp64/port/linux/game/msvc_comdat.c -> build/android64/obj/port/linux/game/msvc_comdat.o
   build/android64/lp64/port/linux/game/muzzle_lighting.c -> build/android64/obj/port/linux/game/muzzle_lighting.o
   build/android64/lp64/port/linux/game/needler_lighting.c -> build/android64/obj/port/linux/game/needler_lighting.o

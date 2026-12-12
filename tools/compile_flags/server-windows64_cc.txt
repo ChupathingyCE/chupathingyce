@@ -540,6 +540,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\mcc_workshop.c -> build\server-windows64\obj\port\linux\game\mcc_workshop.o
   port\linux\game\medal_hud.c -> build\server-windows64\obj\port\linux\game\medal_hud.o
   port\linux\game\menu_controls.c -> build\server-windows64\obj\port\linux\game\menu_controls.o
+  port\linux\game\menu_profile_edit.c -> build\server-windows64\obj\port\linux\game\menu_profile_edit.o
   port\linux\game\menu_functions.c -> build\server-windows64\obj\port\linux\game\menu_functions.o
   port\linux\game\menu_pictures.c -> build\server-windows64\obj\port\linux\game\menu_pictures.o
   port\linux\game\menu_quit.c -> build\server-windows64\obj\port\linux\game\menu_quit.o
@@ -552,6 +553,10 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\modern_lighting_scene.c -> build\server-windows64\obj\port\linux\game\modern_lighting_scene.o
   port\linux\game\mods.c -> build\server-windows64\obj\port\linux\game\mods.o
   port\linux\game\mpbots_lobby.c -> build\server-windows64\obj\port\linux\game\mpbots_lobby.o
+  port\linux\game\mpbots_roles.c -> build\server-windows64\obj\port\linux\game\mpbots_roles.o
+  port\linux\game\mpbots_routes.c -> build\server-windows64\obj\port\linux\game\mpbots_routes.o
+  port\linux\game\mpbots_squads.c -> build\server-windows64\obj\port\linux\game\mpbots_squads.o
+  port\linux\game\mpbots_vantage.c -> build\server-windows64\obj\port\linux\game\mpbots_vantage.o
   port\linux\game\msvc_comdat.c -> build\server-windows64\obj\port\linux\game\msvc_comdat.o
   port\linux\game\muzzle_lighting.c -> build\server-windows64\obj\port\linux\game\muzzle_lighting.o
   port\linux\game\needler_lighting.c -> build\server-windows64\obj\port\linux\game\needler_lighting.o

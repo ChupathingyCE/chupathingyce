@@ -327,6 +327,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/mcc_workshop.c -> build/server-x64/obj/port/linux/game/mcc_workshop.o
   build/server-x64/lp64/port/linux/game/medal_hud.c -> build/server-x64/obj/port/linux/game/medal_hud.o
   build/server-x64/lp64/port/linux/game/menu_controls.c -> build/server-x64/obj/port/linux/game/menu_controls.o
+  build/server-x64/lp64/port/linux/game/menu_profile_edit.c -> build/server-x64/obj/port/linux/game/menu_profile_edit.o
   build/server-x64/lp64/port/linux/game/menu_functions.c -> build/server-x64/obj/port/linux/game/menu_functions.o
   build/server-x64/lp64/port/linux/game/menu_pictures.c -> build/server-x64/obj/port/linux/game/menu_pictures.o
   build/server-x64/lp64/port/linux/game/menu_quit.c -> build/server-x64/obj/port/linux/game/menu_quit.o
@@ -340,6 +341,10 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/mods.c -> build/server-x64/obj/port/linux/game/mods.o
   build/server-x64/lp64/port/linux/game/mpbots.c -> build/server-x64/obj/port/linux/game/mpbots.o
   build/server-x64/lp64/port/linux/game/mpbots_lobby.c -> build/server-x64/obj/port/linux/game/mpbots_lobby.o
+  build/server-x64/lp64/port/linux/game/mpbots_roles.c -> build/server-x64/obj/port/linux/game/mpbots_roles.o
+  build/server-x64/lp64/port/linux/game/mpbots_routes.c -> build/server-x64/obj/port/linux/game/mpbots_routes.o
+  build/server-x64/lp64/port/linux/game/mpbots_squads.c -> build/server-x64/obj/port/linux/game/mpbots_squads.o
+  build/server-x64/lp64/port/linux/game/mpbots_vantage.c -> build/server-x64/obj/port/linux/game/mpbots_vantage.o
   build/server-x64/lp64/port/linux/game/msvc_comdat.c -> build/server-x64/obj/port/linux/game/msvc_comdat.o
   build/server-x64/lp64/port/linux/game/muzzle_lighting.c -> build/server-x64/obj/port/linux/game/muzzle_lighting.o
   build/server-x64/lp64/port/linux/game/needler_lighting.c -> build/server-x64/obj/port/linux/game/needler_lighting.o
