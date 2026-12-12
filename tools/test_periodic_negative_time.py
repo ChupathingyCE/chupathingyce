@@ -4,7 +4,8 @@ fraction with fmod, which keeps the sign, and blended past the two table
 samples it was between: values outside 0 to 1, an assert on the color in a
 debug build (source/math/periodic_functions.c: periodic_function_evaluate).
 Before 0 the sample is now the one below and the fraction what is left over
-to it; from 0 on nothing changes, bit for bit.
+to it; from 0 on nothing changes, bit for bit. The Xbox's maps have negative
+periods too (b30's sliding textures) and keep the Xbox's answers everywhere.
 
 periodic_function_evaluate is taken from the game's source and compiled
 with stand-ins and a table of its own."""
@@ -42,6 +43,10 @@ enum { _periodic_function_one = 0, _periodic_function_slide = 6, _periodic_funct
 	NUMBER_OF_PERIODIC_FUNCTIONS = 12 };
 enum { PERIODIC_FUNCTION_TABLE_SIZE = 1024, PERIODIC_FUNCTION_TABLE_MASK = PERIODIC_FUNCTION_TABLE_SIZE - 1 };
 enum { SLIDE_PERIODIC_FUNCTION_FLAGS = FLAG(_periodic_function_slide) | FLAG(_periodic_function_slide_variable_period) };
+#define HALO_CUSTOM_EDITION
+enum { MAP_KIND_XBOX = 1 << 0 };
+static unsigned long map_kind_flags;
+static boolean map_kind_is(unsigned long kinds) { return (map_kind_flags & kinds) != 0; }
 static long fast_ftol(real value) { return (long)__builtin_rint((double)value); }
 static void function_type_error(char const *kind, short type) { (void)kind; (void)type; }
 static boolean function_tables_initialized = TRUE;
@@ -90,6 +95,20 @@ int main(void)
 			tables[type][index] = type == _periodic_function_slide || type == _periodic_function_slide_variable_period ?
 				(byte)(index * 255 / (PERIODIC_FUNCTION_TABLE_SIZE - 1)) : (byte)(rand() & 0xFF);
 	}
+	/* an Xbox map: as it was everywhere, before 0 too, bit for bit */
+	map_kind_flags = MAP_KIND_XBOX;
+	for (type = 0; type < NUMBER_OF_PERIODIC_FUNCTIONS; type++)
+	{
+		for (step = 0; step < 20000; step++)
+		{
+			t = step * 0.00731f;
+			CHECK(periodic_function_evaluate(type, t) == before(type, t));
+			t = -(step * 0.00731f) - 0.0001f;
+			CHECK(periodic_function_evaluate(type, t) == before(type, t));
+		}
+	}
+	/* any other map */
+	map_kind_flags = 0;
 	for (type = 0; type < NUMBER_OF_PERIODIC_FUNCTIONS; type++)
 	{
 		for (step = 0; step < 20000; step++)

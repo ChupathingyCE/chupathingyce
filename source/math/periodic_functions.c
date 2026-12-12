@@ -96,6 +96,9 @@ symbols in this file:
 #include "periodic_functions.h"
 #include "cseries/errors.h"
 #include "tag_files/tag_groups.h"
+#ifdef HALO_CUSTOM_EDITION
+#include "map_kind.h" /* port: whether the map is the Xbox's */
+#endif
 
 /* ---------- constants */
 
@@ -266,8 +269,12 @@ real periodic_function_evaluate(
 		blend below went past the two samples it is between, a value outside
 		0 to 1 (an assert on the color in a debug build). There the sample is
 		the one below and the fraction what is left over to it, from 0 to 1,
-		as at any time after 0, where nothing changes */
-		if (fraction < 0.0f)
+		as at any time after 0, where nothing changes.
+		Not on the Xbox's maps: they have negative periods too (b30's
+		sliding textures scroll backward), and the Xbox blends past the
+		samples there, so those keep its answers */
+#ifdef HALO_CUSTOM_EDITION
+		if (fraction < 0.0f && !map_kind_is(MAP_KIND_XBOX))
 		{
 			double below = floor((double)time);
 
@@ -280,6 +287,7 @@ real periodic_function_evaluate(
 				fraction = 0.0f;
 			}
 		}
+#endif
 		table = periodic_function_tables[function_type];
 		index &= PERIODIC_FUNCTION_TABLE_MASK;
 		first_value = table[index] * (1.0f/255.0f);
