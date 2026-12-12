@@ -202,19 +202,6 @@ int networks_name_parse(const char *typed, const char *home, char *handle, char 
 	return 1;
 }
 
-int networks_shown(const char *name, const char *domain, const char *home, char *out, int size)
-{
-	int length;
-
-	if (size <= 0)
-		return 0;
-	if (!domain || !domain[0] || (home && !strcmp(domain, home)))
-		length = snprintf(out, (size_t)size, "%s", name);
-	else
-		length = snprintf(out, (size_t)size, "%s:%s", name, domain);
-	return length < 0 ? 0 : length >= size ? size - 1 : length;
-}
-
 /* ---------- strict JSON */
 
 struct json_name
