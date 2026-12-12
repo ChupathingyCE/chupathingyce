@@ -1263,6 +1263,21 @@ int workshop_browser_steam_url(const char *id, char *url, int size)
 	return written > 0 && written < size;
 }
 
+int workshop_browser_picture_url(const char *url, char *out, int size)
+{
+	int written;
+
+	if (!url || !url[0] || !out || size <= 0)
+		return 0;
+	/* (a size already asked for: as it is) */
+	if (strstr(url, "imw=") || strstr(url, "imh="))
+		written = snprintf(out, (size_t)size, "%s", url);
+	else
+		written = snprintf(out, (size_t)size, "%s%simw=%d&imh=%d&ima=fit&impolicy=Letterbox", url,
+			strchr(url, '?') ? "&" : "?", WORKSHOP_BROWSER_PREVIEW_WIDTH, WORKSHOP_BROWSER_PREVIEW_WIDTH);
+	return written > 0 && written < size;
+}
+
 const char *workshop_browser_kind_name(const char *kind)
 {
 	if (!kind || !kind[0] || !strcmp(kind, "map"))
@@ -1290,6 +1305,7 @@ const char *workshop_browser_state_name(int state)
 	case WORKSHOP_ITEM_INSTALLING: return "Installing";
 	case WORKSHOP_ITEM_INSTALLED: return "Installed";
 	case WORKSHOP_ITEM_DOWNLOADING: return "Downloading";
+	case WORKSHOP_ITEM_STOPPED: return "Stopped";
 	default: return "Not installed";
 	}
 }

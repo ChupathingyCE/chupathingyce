@@ -104,6 +104,8 @@ long conduct_input_active(void);
 long conduct_input_active(void) { return 0; }
 long config_boolean(void);
 long config_boolean(void) { return 0; }
+char const *config_string(void);
+char const *config_string(void) { return ""; }
 long config_integer(void);
 long config_integer(void) { return 0; }
 long coop_enemies_new_game(void);
@@ -242,6 +244,8 @@ long hud_weapon_port_set_script_flags(void);
 long hud_weapon_port_set_script_flags(void) { return 0; }
 long line_of_sight_explosion(void);
 long line_of_sight_explosion(void) { return 0; }
+long line_of_sight_rewind_window(void);
+long line_of_sight_rewind_window(void) { return 0; }
 long line_of_sight_log_allowed(void);
 long line_of_sight_log_allowed(void) { return 0; }
 long line_of_sight_shot(void);

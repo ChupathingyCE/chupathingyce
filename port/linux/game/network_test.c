@@ -133,6 +133,7 @@ network_test_update, which does nothing there */
 #include "ai/ai_script.h"
 #include "cutscene/cinematics.h"
 #include "network_coop.h"
+#include "network_distributed.h"
 #include "devices/device_definitions.h"
 #include "units/bipeds.h"
 #include "units/units.h"
@@ -762,6 +763,7 @@ static void network_test_shoot(
 		struct object_datum *target_object;
 		real_vector3d direction;
 		boolean in_sight;
+		boolean walled;
 
 		if (player->local_player_index == NONE || player->unit_index == NONE)
 			continue;
@@ -850,6 +852,51 @@ static void network_test_shoot(
 		}
 		if (!in_sight && !network_test.shoot_walls)
 			continue;
+		/* (for the host's line of sight check's log: a shot whose every line
+		the map's structure or scenery cuts, to the target's center and the
+		edges of its sphere and a little more, across and above and below,
+		not only a vehicle or a machine between: nowhere to be seen from) */
+		walled = FALSE;
+		if (!in_sight && global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH)
+		{
+			struct collision_result collision;
+			real_point3d camera;
+			real_point3d const *center = &target_object->object.bounding_sphere_center;
+			real radius = target_object->object.bounding_sphere_radius + 0.1f;
+			real across_i;
+			real across_j;
+			real length;
+			unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_ignore_two_sided_surfaces_bit) | FLAG(_collision_test_ignore_invisible_surfaces_bit) |
+				FLAG(_collision_test_ignore_breakable_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit);
+			short point;
+
+			unit_get_camera_position(player->unit_index, &camera);
+			across_i = -(center->y - camera.y);
+			across_j = center->x - camera.x;
+			length = (real)sqrt(across_i * across_i + across_j * across_j);
+			if (length > 0.0001f)
+				across_i /= length, across_j /= length;
+			global_current_collision_users[global_current_collision_user_depth++] = _collision_user_debugging;
+			walled = TRUE;
+			for (point = 0; point < 5 && walled; point++)
+			{
+				real_point3d end = *center;
+
+				if (point == 1)
+					end.z += radius;
+				else if (point == 2)
+					end.z -= radius;
+				else if (point == 3)
+					end.x += across_i * radius, end.y += across_j * radius;
+				else if (point == 4)
+					end.x -= across_i * radius, end.y -= across_j * radius;
+				walled = collision_test_line(flags, &camera, &end, object_get_ultimate_parent(player->unit_index),
+					&collision);
+			}
+			--global_current_collision_user_depth;
+		}
 		damage_data_new(&damage, damage_index);
 		damage.owner_player_index = iterator.datum_index;
 		damage.owner_object_index = player->unit_index;
@@ -864,9 +911,9 @@ static void network_test_shoot(
 		damage.scale = 1.0f;
 		scenario_location_from_point(&damage.location, &damage.epicenter);
 		object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
-		platform_log("network test: player %ld shoots player %ld%s",
+		platform_log("network test: player %ld shoots player %ld%s%s (host tick %ld)",
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (long)(target - (struct player_datum *)xbox_pointer(player_data->data)),
-			in_sight ? "" : " through a wall");
+			in_sight ? "" : " through a wall", walled ? " (hidden)" : "", distributed_latest_host_time());
 	}
 }
 
