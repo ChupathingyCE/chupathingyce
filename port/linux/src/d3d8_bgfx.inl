@@ -5549,8 +5549,20 @@ static int bg_pipeline_warm(struct bg_shader *vertex, struct bg_shader *fragment
 
 		bgfx_set_texture((uint8_t)stage, bg.samplers[stage], BGFX_HANDLE_IS_VALID(blank) ? blank : bg.blank, UINT32_MAX);
 	}
+	/* (the Light effects' volumes: 3D textures of their own, as the draw
+	draws nothing. bg_plasma_textures holds the last lit draw's, which at a
+	map's first loading screen is none yet, handle 0, a 2D texture, and at
+	the next one the last map's, let go since. Vulkan was asked for a 3D
+	view of a 2D image there (the validation layers' VUID-VkImageViewCreateInfo-
+	subResourceRange-01021), where AMD's AMDVLK crashed in game issue #2611) */
 	if (plasma)
-		bg_plasma_apply_textures();
+	{
+		int slot;
+
+		for (slot = 0; slot < 2; slot++)
+			bgfx_set_texture((uint8_t)(BG_PLASMA_STAGE + slot), bg.plasma_samplers[slot], bg.white_volume,
+				BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_W_CLAMP | BGFX_SAMPLER_MIP_POINT);
+	}
 	bgfx_set_state((state & ~BGFX_STATE_MSAA) | (samples > 1 ? BGFX_STATE_MSAA : 0), 0);
 	bgfx_set_stencil((uint32_t)stencil, (uint32_t)(stencil >> 32));
 	bgfx_submit(view, program, 0, BGFX_DISCARD_ALL);
