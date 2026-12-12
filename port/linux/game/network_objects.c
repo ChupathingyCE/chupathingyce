@@ -969,6 +969,24 @@ static boolean distributed_object_follows_host(
 	return (network_coop_active() && cinematic_in_progress()) || distributed_vehicle_unsteered(object_index);
 }
 
+/* port: a netcode write of an object's place (a correction, a blend, a
+co-op transform) moves its own nodes only (object_set_position); its
+children's (a held weapon, the units seated in a vehicle, what is attached)
+waited for their next update, and a frame drawn before it showed them left
+behind, then jumping after. They are worked out again now, the whole chain */
+static void network_objects_children_follow(
+	long object_index)
+{
+	long child_index;
+
+	for (child_index = object_get(object_index)->object.first_child_object_index;
+		child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+	{
+		object_compute_node_matrices_recursive(child_index);
+	}
+}
+
 /* (the transform checked) */
 static void distributed_object_move(
 	long object_index,
@@ -987,6 +1005,7 @@ static void distributed_object_move(
 	offset.k = object->object.position.z - position->z;
 	distributed_body_unfix_pose(object_index);
 	object_set_position(object_index, position, forward, up);
+	network_objects_children_follow(object_index);
 	if (velocity)
 		object->object.translational_velocity = *velocity;
 	if (angular_velocity)
@@ -1058,6 +1077,7 @@ boolean network_objects_reconcile(
 		offset.k = object->object.position.z - blended.z;
 		distributed_body_unfix_pose(object_index);
 		object_set_position(object_index, &blended, &valid_forward, &valid_up);
+		network_objects_children_follow(object_index);
 		if (!distributed_object_follows_host(object_index))
 			render_interpolation_correct_object(object_index, &offset);
 	}
