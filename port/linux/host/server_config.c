@@ -216,6 +216,8 @@ const struct server_gametype_field server_gametype_fields[SERVER_GAMETYPE_FIELDS
 
 	{ "mode", CHOICE(mode_choices), SERVER_ENGINE_SLAYER, "Mode", "swat: no shields, a headshot kills" },
 	{ "hardcore", BOOLEAN, 0, "Hardcore", "no motion tracker, no aim assist, a kill restores the killer" },
+	{ "vehicles.enemy_vehicle_entry", BOOLEAN, 0, "Enemy vehicle entry",
+		"an empty seat of a vehicle an opponent rides in may be taken (OpenCE 1.0.9's rule)" },
 };
 
 /* ---------- the settings file's */
@@ -303,6 +305,12 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 		"A shot fired while turned around in mid-air goes where the player aims (off: as on the Xbox)" },
 	{ "opensauce_maps", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_OPENSAUCE_MAPS",
 		"Host OpenSauce multiplayer maps (" GAME_ASSETS_SHOWN_OS "), for Chupathingy players with the server's copy only" },
+	{ "enemy_vehicle_entry", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_ENEMY_VEHICLE_ENTRY",
+		"Enemy vehicle entry, when enemy_vehicle_entry_override_gametype is on: players may take an empty seat of a "
+		"vehicle an opponent rides in" },
+	{ "enemy_vehicle_entry_override_gametype", SERVER_FIELD_BOOLEAN, 0, 1,
+		"HALO_DEDICATED_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE",
+		"enemy_vehicle_entry takes the place of the game type's rule, from the next map" },
 };
 
 /* ---------- private code */

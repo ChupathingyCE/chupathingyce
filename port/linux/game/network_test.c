@@ -75,8 +75,9 @@ game: the host seats the first player as a vehicle's driver that many
 seconds in, both machines stand the last player at another of its seats 5
 seconds on, where a joining machine's player holds the action button for
 six seconds, and every machine logs where the last player is 8 seconds later; with
-debug.network_test_enemy_entry_rule the host turns the rule on for the round,
-the round's bit alone, so the last player gets in, else it stays out)
+debug.network_test_enemy_entry_rule the host hosts the rule, on for every
+round as a dedicated server's override has it, so the last player gets in,
+else it stays out)
 and debug.network_test_pickup (the last player stands on a weapon lying
 about that many seconds in, and a joining machine's player holds the action
 button a second later, to pick it up; debug.network_test_pickup_every
@@ -2800,13 +2801,14 @@ void network_test_update(
 				platform_log("network test: the lobby's map changed to %s", network_test.lobby_map);
 				network_test.setup_seconds = 0.0f;
 			}
-			/* (debug.network_test_enemy_entry_rule: the round's bit, before the
-			start; tests only, with no admission) */
+			/* (debug.network_test_enemy_entry_rule: the host hosts the rule,
+			on for every round, as a dedicated server's override does: 0x08
+			advertised, the round's bit, and the admission) */
 			if (network_test.enemy_entry_rule && !network_test.enemy_entry_rule_set && global_network_game_server_get() &&
 				network_test.map_set)
 			{
 				network_test.enemy_entry_rule_set = TRUE;
-				network_game_server_port_set_enemy_vehicle_entry(TRUE);
+				opence_wire_host_configure(1, 1, 1);
 				platform_log("network test: enemy vehicle entry on for the round");
 			}
 			if (network_test.setup_seconds >= network_test.start_delay && network_test.map_set &&

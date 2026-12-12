@@ -140,6 +140,13 @@ int main(void)
 	the same layout reads the number off them */
 	network_rules_join_request_tail_word(44, 0x802D, tail, (int)sizeof(tail));
 	CHECK(network_rules_join_request_refused(44, tail, 236), "our hosts refuse a word with bits, as before");
+	CHECK(network_rules_join_request_word(44, tail, 236) == 0x802D, "the host reads the word back");
+	CHECK(network_rules_join_request_word(44, tail, 234) == -1, "a request of another length has none");
+	CHECK(network_rules_join_request_word(41, tail, 234) == -1, "a host of 41 reads none");
+	/* (a host that hosts rules takes it: 45 with the bit, to a host of 44) */
+	CHECK(opence_wire_join_word_taken((unsigned)network_rules_join_request_word(44, tail, 236), 44, 1),
+		"a host that hosts rules takes it");
+	CHECK(opence_wire_join_word_taken(45, 44, 1), "and a plain 45, refused later by the rule if it needs one");
 
 	printf("%d failures\n", failures);
 	return failures != 0;
@@ -178,25 +185,27 @@ def test_round_bit_is_the_network_games():
     assert re.search(r"X\(enemy_vehicle_entry, 0x8000, 4, 7, 45\)", rules)
 
 
-def test_no_host_of_ours_reads_features_yet():
-    """our hosts set 0x08 and turn a rule on only together with the refusals
-    (docs/opence-compat.md, "Hosting a rule"): until then the game side
-    says no, and no host sets the round bit"""
-    game = read("source/networking/opence_wire_game.c")
-    body = re.search(r"int opence_wire_host_reads_features\(void\)\s*\{(.*?)\n\}", game, re.S)
-    assert body and re.findall(r"return ([^;]+);", body.group(1)) == ["0"]
-    setters, callers = [], []
-    for folder in ("source", "port/linux/game", "port/linux/src"):
+def test_only_operators_turn_hosting_on():
+    """a host reads feature bits and turns the rule on only once something
+    configures it: the dedicated server (its settings) and the network test;
+    a player's host never does, whatever its gametype says"""
+    callers = []
+    for folder in ("source", "port/linux/game", "port/linux/src", "port/linux/host"):
         for path in (ROOT / folder).rglob("*.c"):
-            text = path.read_text(encoding="latin-1")
-            name = str(path.relative_to(ROOT))
-            if re.search(r"SET_FLAG\([^;]*_network_game_cooperative_enemy_vehicle_entry_bit", text):
-                setters.append(name)
-            if re.search(r"network_game_server_port_set_enemy_vehicle_entry\(\s*(?!boolean)[^)\s]", text):
-                callers.append(name)
-    # (the host's setter, which the network test alone calls)
-    assert setters == ["source/networking/network_server_manager.c"], setters
-    assert callers == ["port/linux/game/network_test.c"], callers
+            if re.search(r"opence_wire_host_configure\(\s*(?!int)\S", path.read_text(encoding="latin-1")):
+                callers.append(str(path.relative_to(ROOT)))
+    assert sorted(callers) == ["port/linux/game/network_test.c", "port/linux/host/dedicated.c",
+                               "port/linux/host/server_admin.c"], callers
+    game = read("source/networking/opence_wire_game.c")
+    rule = re.search(r"int opence_wire_host_round_rule\(.*?\n\}", game, re.S).group(0)
+    assert "if (!opence_wire_host.hosts_rules)\n\t\treturn 0;" in rule
+    # the round bit is written at round start alone, before the settings go out
+    manager = read("source/networking/network_server_manager.c")
+    sets = [m.start() for m in re.finditer(r"SET_FLAG\([^;]*_network_game_cooperative_enemy_vehicle_entry_bit", manager)]
+    assert len(sets) == 1
+    start = manager.index("boolean network_game_server_start_network_game(")
+    assert manager.index("network_game_server_opence_round_start(server)", start) < \
+        manager.index("network_game_server_send_game_settings_to_all_machines", start)
 
 
 def test_seat_rule_is_wired():
@@ -208,6 +217,13 @@ def test_seat_rule_is_wired():
     assert "game_team_is_enemy(" in check
     assert re.search(r"!opence_wire_enemy_seat_allowed\(\s*opence_wire_rule_in_play\(_opence_wire_rule_enemy_vehicle_entry\),"
                      r"\s*target_unit->object\.type==_object_type_vehicle\)", check)
+    # the occupant of the seat itself blocks it first, friend or foe, and the
+    # enemy test is for a player's unit alone (an AI's entry is as stock)
+    occupant = check.index("child_unit->unit.parent_seat_index==seat_index")
+    enemy = check.index("unit->unit.player_index!=NONE")
+    assert occupant < enemy
+    # no exception for OpenSauce maps beyond their own seat rules
+    assert "opensauce_units_can_enter_seat" in check
 
 
 def test_client_word_goes_through_the_wire():

@@ -117,14 +117,53 @@ int opence_wire_enemy_seat_allowed(int enemy_vehicle_entry, int target_is_vehicl
 
 /* ---------- prototypes/OPENCE_WIRE_GAME.C (the game's state) */
 
+struct game_variant;
+struct network_game_server;
+
+/* a dedicated server's settings (port/linux/host/dedicated.c): whether
+this host may host OpenCE's optional rules at all (a player's host never
+does: its gametype's flag is not played online), and enemy vehicle entry's
+override (server.enemy_vehicle_entry_override_gametype: value takes the
+place of the gametype's flag, from the next round) */
+void opence_wire_host_configure(int hosts_rules, int override, int value);
+/* ... the override and its value in use */
+int opence_wire_host_overrides(void);
+int opence_wire_host_override_value(void);
+/* the round decision of enemy vehicle entry a host makes for a round of
+variant (as the round starts; in the lobby, for the next one): off on a
+host that hosts no rules, else the override's value, else the gametype's
+universal flag bit 7 */
+int opence_wire_host_round_rule(struct game_variant const *variant);
+/* the join features a host needs from a machine now: in the lobby, the
+next round's decision; loading or playing, the round's bit
+(cooperative_flags); 0 for no host */
+unsigned opence_wire_host_needs_now(struct network_game_server *server);
 /* whether this machine's games, as a host, read feature bits (advertise
-0x08): not in this build (no host offers an optional rule yet) */
+0x08, and 45 while the rule is on): while a rule is needed now
+(opence_wire_host_needs_now), as an OpenCE 45 host does; never on a host
+that hosts no rules */
 int opence_wire_host_reads_features(void);
+/* whether the host's join check takes a word with feature bits (45 with
+them, to a host of 43 to 45): on any host that hosts rules, whatever it
+advertises now, so a join begun on an older advertisement is not dropped */
+int opence_wire_host_takes_features(void);
+/* the version the host advertises: 45 while it reads feature bits
+(OPENCE_WIRE_FEATURES_VERSION), else announce */
+unsigned opence_wire_host_advertised_version(unsigned announce);
+/* (the host's join handler) the features of the join request being
+handled, from its word (-1: none), kept for the machine it admits */
+void opence_wire_host_join_features(int word);
+/* (the host's admission) whether the machine joining is refused for a
+rule ("version too old"), and when not, its features kept by its index */
+int opence_wire_host_admission_refused(long machine_index, int local);
+/* a joined machine's features (0 for none, or a machine of no index) */
+unsigned opence_wire_host_machine_features(long machine_index);
 
 /* whether an optional rule is on for the round being played: a network
-multiplayer game (host or client, a game engine running, not the editor nor
-a film), by the host's round decision (cooperative_flags), never this
-machine's own gametype; 0 otherwise */
+multiplayer game (host or client), by the host's round decision
+(cooperative_flags), never this machine's own gametype; a local game by its
+gametype's flag; never in the campaign or co-op, the editor, a film, or with
+no game engine running; 0 otherwise */
 int opence_wire_rule_in_play(int rule);
 
 /* (a client, as the host's settings come) logs the optional rules the host

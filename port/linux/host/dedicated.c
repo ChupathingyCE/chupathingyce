@@ -87,6 +87,7 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 /* (the server program's control unit, built with the host's ABI: plain
 types only) */
 #include "server_control.h"
+#include "networking/opence_wire.h" /* OpenCE's optional rules */
 #endif
 #ifdef HALO_GAME_BROWSER
 /* (text chat's, port/linux/game/chat.h) */
@@ -700,6 +701,23 @@ static void initialize(
 		host_rules_set_air_turn_aim(on);
 		if (on)
 			error(_error_silent, "dedicated: shots fired while turned in mid-air go where the player aims");
+	}
+	/* OpenCE's optional rules (source/networking/opence_wire.h): a
+	dedicated server hosts them, by its game types' enemy_vehicle_entry or,
+	with enemy_vehicle_entry_override_gametype, by enemy_vehicle_entry alone
+	(both off unless set). While a round needs the rule the server
+	advertises 45 with OpenCE's flag 0x08 and refuses machines that do not
+	play it; otherwise it advertises and admits as ever */
+	{
+		boolean override = setting_flag("HALO_DEDICATED_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE", &settings,
+			SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE, FALSE);
+		boolean value = setting_flag("HALO_DEDICATED_ENEMY_VEHICLE_ENTRY", &settings,
+			SERVER_SETTING_ENEMY_VEHICLE_ENTRY, FALSE);
+
+		opence_wire_host_configure(1, override, value);
+		if (override)
+			error(_error_silent, "dedicated: OpenCE's enemy vehicle entry %s on every map (the game types' rule "
+				"overridden)", value ? "on" : "off");
 	}
 	/* OpenSauce's multiplayer maps (maps_os) hosted online: off unless true,
 	1, yes or on. A game on one is played only by Chupathingy players whose

@@ -109,12 +109,6 @@ version 33, Server Setup's ALLY FRIENDLY FIRE; network.coop_ally_friendly_fire),
 kept for the levels after */
 void network_game_server_port_set_cooperative_ally_damage(
 	boolean ally_damage);
-/* port: the round decision of OpenCE's enemy vehicle entry (the network
-game's cooperative_flags bit 4; source/networking/opence_wire.h), in the
-lobby alone. The network test's alone so far: a host that offers the rule
-needs the admission docs/opence-compat.md lists ("Hosting a rule") first */
-void network_game_server_port_set_enemy_vehicle_entry(
-	boolean on);
 boolean network_game_server_ban_player(
 	char const *text);
 /* port: the host's kick command: as the ban command, but nothing kept (no

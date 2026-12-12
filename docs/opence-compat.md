@@ -47,24 +47,34 @@ What this build does:
   whose advertisement has 0x08 it sends `45 | 0x8000` (0x802D). To any other
   host it sends the host's number alone, as before
   (`opence_wire_join_word`).
-- **As a host**, it doesn't set 0x08 (`opence_wire_host_reads_features` is
-  0), so OpenCE's clients send it a plain number, as they do today. The
-  reading side (`opence_wire_join_word_read`, `_taken`) is written and
-  tested for when a host offers a rule.
+- **As a host**, it sets 0x08 only while a game needs one of their rules,
+  which only a dedicated server's operator can turn on ("Hosting a rule").
+  Otherwise OpenCE's clients send it a plain number, as they do today.
 
 ## Enemy vehicle entry
 
 OpenCE 1.0.9's gametype rule "ENEMY VEHICLE ENTRY" (off by default): with it
 on, a player may take an empty seat of a vehicle an opponent rides in.
 
-- An occupied seat stays refused, whoever is in it.
+- Every seat kind alike: driver, gunner, passenger.
+- An occupied seat stays refused, whoever is in it, friend or foe.
 - Only vehicles. A unit that isn't a vehicle keeps the stock rule.
-- Friendly vehicles are unchanged.
-- Only in a network multiplayer game with a game engine running: never in
-  the campaign or co-op, the editor or a film.
-- Every machine plays the host's decision for the round: bit 4 (0x10) of the
-  network game's `cooperative_flags`, which the host fixes as the round
-  starts. A client never goes by its own gametype.
+- Only a player's unit entering is affected. AI entering is as stock, and
+  pressing action at an AI's seat still tries the stock eviction. Nothing
+  ejects a player.
+- In free for all, everyone else is an opponent, so any empty seat of a
+  vehicle may be taken.
+- Never in the campaign or co-op, the editor or a film, or with no game
+  engine running.
+- In a network game, every machine plays the host's decision for the round:
+  bit 4 (0x10) of the network game's `cooperative_flags`, which the host
+  rewrites as each round starts. A client never goes by its own gametype.
+- In a local game, the gametype's universal flag bit 7 decides (0x80 of the
+  byte at 0x20 of the 0x68-byte game variant, as a gametype saved by
+  OpenCE's build has it; bit 6 is their vehicle riding, kept but not
+  played).
+- OpenSauce maps get no exception of their own: their seat rules decide, as
+  before.
 
 In code it is one exception in `unit_can_enter_seat` (`source/units/units.c`):
 the refusal for "an enemy sits in this unit" is skipped when the rule is in
@@ -77,26 +87,31 @@ turned away from those games and no update could help them.
 
 ### Hosting a rule
 
-No host of ours turns the rule on yet. A host that does must do all of this,
-or it would desync machines that don't play the rule:
+Only a dedicated server hosts the rule. A player's host never does, whatever
+its gametype's flag says: its rounds play stock, and it never sets 0x08.
+The operator turns it on with a game type's `vehicles.enemy_vehicle_entry`,
+or with the server's `enemy_vehicle_entry_override_gametype` and
+`enemy_vehicle_entry` settings (both off by default), which take the place of
+the game types' rule from the next map. A host with the rule:
 
-1. Set 0x08 in its advertisement and read the join word's bits
-   (`opence_wire_join_word_taken`), keeping each machine's features until it
-   leaves.
-2. Decide the rule as each round starts, before the first settings go out,
-   and write bit 4. It stays fixed for the round, late joiners too.
-3. In the lobby, refuse a join request without bit 15 while the next round
-   needs it ("version too old", OpenCE's refusal 0). Use
-   `opence_wire_admission_refused`.
-4. As a round with the rule starts, remove every joined remote machine that
-   didn't offer bit 15. The host's own players stay.
-5. While the rule is on, advertise 45, whatever `network.announce` says.
-6. Delta machines of older wires never send bit 15, so they're refused the
-   same way. Give them a notice through the Delta refusals, as a mode game
-   does (`network_game_server_delta_refusals`).
+1. Decides the rule as each round starts, before the first settings go out:
+   the override's value if set, else the gametype's flag; never in co-op.
+   It writes bit 4 and keeps it for the round, late joiners too.
+2. While the rule is needed now (in the lobby, the next round's decision;
+   loading or playing, the round's bit), advertises 45 with flag 0x08,
+   whatever it announces otherwise.
+3. Takes a join word of 45, with or without feature bits, while it announces
+   43 to 45, and keeps each machine's features.
+4. Refuses a join without bit 15 while the rule is needed now ("version too
+   old", OpenCE's refusal 0), direct joins and late joins alike.
+5. As a round with the rule starts, drops every joined remote machine that
+   didn't offer bit 15, and waits up to 2 seconds for them to go before
+   sending the round's settings. The host's own players stay.
+6. With the rule off, it advertises and admits exactly as before.
 
-The host option itself (a gametype row under VEHICLE RIDING, a dedicated
-server setting, playlist rules) is off by default when it comes.
+This drops older Chupathingy builds and our consoles too, as OpenCE drops
+their own older clients. A Delta notice for them would be nicer; for now
+they get "version too old".
 
 ## Adding a new OpenCE version
 
@@ -144,8 +159,9 @@ every host of ours, as no host of ours turns the rule on.
 
 - `tools/test_opence_wire.py`: the rules alone (join word both ways,
   admission, the seat rule, the rules table), the join request's bytes on
-  the wire, and checks that the client and `units.c` go through the wire and
-  that no host of ours sets 0x08 or the round bit.
+  the wire, and checks that the client and `units.c` go through the wire,
+  that only the dedicated server and the network test turn hosting on, and
+  that the round bit is written before a round's settings go out.
 - `tools/test_opence_join_features.py`: the join word to hosts of 42 to 46
   without the flag, 45 and 46 played by 44's layout.
 - Cross-play matrix, black box, on our Linux test box in network namespaces
@@ -159,18 +175,19 @@ every host of ours, as no host of ours turns the rule on.
 | OpenCE 45 player host | this build, 0.9.2c | joins and plays |
 | this build | OpenCE 45 | joins and plays (plain number) |
 | this build's dedicated server | OpenCE 45 and this build | both join and play |
+| this build's dedicated server, the rule on | OpenCE 45, this build | both join (they offer bit 15) and play |
+| this build's dedicated server, the rule on | 0.9.2c | refused, "version too old" |
 | this build | 0.9.2c, and 0.9.2c hosting this build | joins and plays (old protocol kept) |
 
-## Open questions
+## Answered questions
 
-- The gametype's universal flag bit 7 (enemy vehicle entry under VEHICLE
-  RIDING, bit 6) hasn't been checked against a gametype saved by OpenCE's
-  build, so this build doesn't read it. A local game never turns the rule on.
-- A host found through an invite, with no advertisement, gets the plain
-  number. If it has the rule on, it refuses us. Their listing doesn't say
-  whether the rule is on.
-- Whether OpenSauce maps (their own seat rules) should take the exception.
-  OpenCE has no OpenSauce, so this build leaves them as they are.
+These came back from a clean-room reading of their testing branch, no code:
+
+- The gametype flag is universal flag bit 7, as above.
+- A host found through an invite or Direct IP, with no advertisement, gets
+  the plain number, as from OpenCE's own clients. If it has the rule on, it
+  refuses with "version too old", and nothing retries.
+- OpenSauce maps get no exception.
 
 ## Credits
 

@@ -2320,8 +2320,8 @@ static const struct config_setting config_settings[] =
 		"entry, in a team game). 0 never does." },
 	{ "debug.network_test_enemy_entry_rule", _config_boolean, "false", "HALO_NETWORK_TEST_ENEMY_ENTRY_RULE",
 		_environment_value, _platform_all,
-		"A test host turns OpenCE's enemy vehicle entry on for its games (the\n"
-		"round's bit alone, with no admission: tests only)." },
+		"A test host hosts OpenCE's enemy vehicle entry, on for every round, as a\n"
+		"dedicated server's override does (tests only)." },
 	{ "debug.network_test_pickup", _config_real, "0.0", "HALO_NETWORK_TEST_PICKUP", _environment_value, _platform_all,
 		"Seconds into a test game to stand the last player on a weapon. 0 never\n"
 		"does." },
