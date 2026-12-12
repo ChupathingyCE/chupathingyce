@@ -18,6 +18,10 @@ A pull request isn't built for the other platforms. To build every platform for 
 
 GitHub doesn't run a pull request's checks while it has merge conflicts: merge `main` into it first.
 
+### Compile flags
+
+Every pull request's `flags` job checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every Linux and Android unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). compile-flags.yml does the same for macOS and Windows when a pull request changes the build tools, and for every system by hand (`gh workflow run compile-flags.yml --ref <branch>`). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
+
 ## main
 
 Pushes to `main` don't build. The nightly is `main`'s full build: ChupathingyCE/command starts Build on `main`'s head every night that `main` changed, and it builds every platform. A break on another platform shows up at the nightly at worst. When the nightly fails, someone looks into why, and the fix goes in as a new pull request. If it failed only because GitHub gave a job no runner (macOS's runners run short at busy hours), No runner runs those jobs again once.

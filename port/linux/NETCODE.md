@@ -852,7 +852,9 @@ swap the bots' wandering does not reach (`debug.network_test_pickup_weapon`
 picks the weapon: the first whose tag name has it in it, as "sniper"), and `debug.network_test_score`
 shortens the game, to test the next (`host:<map>:<variant>,<variant>...`
 plays the variants in turn, the next once a game is over, as the host's
-button on the scores does). `debug.network_test_elevator` rides a campaign
+button on the scores does). `local:<map>[:<variant>...]` sets up a split
+screen game instead, as Multiplayer, Split Screen does: no other machine
+joins it. `debug.network_test_elevator` rides a campaign
 level's elevator in co-op, each machine logging its riders' heights over its
 own floor every tick. `debug.network_latency` and
 `debug.network_loss` hold back what a machine receives and drop some of its
