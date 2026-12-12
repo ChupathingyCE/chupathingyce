@@ -224,6 +224,9 @@ static void find_rendered_objects(
 	void);
 static real object_get_level_of_detail_pixels(
 	long object_index);
+/* port: whether this modifier shader's error is the first said for it */
+static boolean render_object_invalid_modifier_first(
+	long shader_index);
 static void render_object_list(
 	struct object_render_data *data,
 	struct render_model_effect const *parent_model_effect,
@@ -571,6 +574,26 @@ static real object_get_level_of_detail_pixels(
 	return render_frustum_sphere_diameter_in_pixels(&render.frustum, &center, radius);
 }
 
+/* port: the modifier shaders render_object_list found not to be ones, each
+said once: the first time, TRUE (a map's few; past the list's size, each is
+said again) */
+static boolean render_object_invalid_modifier_first(
+	long shader_index)
+{
+	static long said[32];
+	static short said_count = 0;
+	short index;
+
+	for (index = 0; index < said_count; index++)
+	{
+		if (said[index] == shader_index)
+			return FALSE;
+	}
+	if (said_count < (short)NUMBEROF(said))
+		said[said_count++] = shader_index;
+	return TRUE;
+}
+
 static void render_object_list(
 	struct object_render_data *data,
 	struct render_model_effect const *parent_model_effect,
@@ -643,10 +666,19 @@ static void render_object_list(
 						}
 						else
 						{
-							error(
-								_error_silent,
-								"### ERROR invalid modifier shader",
-								model_effect.modifier_shader->base.type);
+							/* port: said once for each shader, with its name, its
+							type and the object's: said on every object each
+							frame, it filled debug.txt with a thousand lines every
+							few seconds in MCC Workshop campaigns (#2616) */
+							if (render_object_invalid_modifier_first(definition->object.modifier_shader.index))
+							{
+								error(
+									_error_silent,
+									"### ERROR invalid modifier shader %s (type %d) on %s: drawn without it",
+									tag_get_name(definition->object.modifier_shader.index),
+									model_effect.modifier_shader->base.type,
+									tag_get_name(object->definition_index));
+							}
 							model_effect.modifier_shader = NULL;
 						}
 					}
