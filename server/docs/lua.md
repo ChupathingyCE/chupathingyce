@@ -110,3 +110,23 @@ differs:
 
 The API list scripts are checked against is Chalwk's SAPP API definition
 from [SPCLib](https://github.com/Chalwk/SPCLib) (MIT), thank you.
+
+## Testing scripts
+
+`tools/test_server_lua.py` (Linux) runs scripts on a server of their own,
+one at a time, each in a private network namespace with only the loopback
+address, so a test never reaches or hears the network. System link test
+machines (`tools/system_link_bots.py`) join as players, a small driver
+script makes a death and a weapon pickup happen, and a few console
+commands are typed. For each script it says whether it loaded, which of its
+callbacks were called, its errors, and what it asked for that the server
+doesn't do:
+
+```sh
+python3 tools/test_server_lua.py --server build/server-x64/chupathingyce-server \
+    --maps /path/to/maps --fixtures altis --fixtures spclib
+```
+
+`--fixtures` takes aLTis's scripts (`altis`), Chalwk's SPCLib (`spclib`),
+or a folder of your own. The first two are fetched at a fixed commit when the
+test runs; they're never part of this repository.
