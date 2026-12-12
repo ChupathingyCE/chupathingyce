@@ -270,6 +270,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/lua_chimera_api.c -> build/macos/obj-arm64/port/linux/game/lua_chimera_api.o
   build/macos/lp64/port/linux/game/lua_chimera_text.c -> build/macos/obj-arm64/port/linux/game/lua_chimera_text.o
   build/macos/lp64/port/linux/game/lua_opensauce.c -> build/macos/obj-arm64/port/linux/game/lua_opensauce.o
+  build/macos/lp64/port/linux/game/lua_sapp.c -> build/macos/obj-arm64/port/linux/game/lua_sapp.o
   build/macos/lp64/port/linux/game/lua_scripting.c -> build/macos/obj-arm64/port/linux/game/lua_scripting.o
   build/macos/lp64/port/linux/game/lua_twiddlings.c -> build/macos/obj-arm64/port/linux/game/lua_twiddlings.o
   build/macos/lp64/port/linux/game/lua_twiddlings_objects.c -> build/macos/obj-arm64/port/linux/game/lua_twiddlings_objects.o
@@ -1641,6 +1642,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/lua_chimera_api.c -> build/macos/obj-x86_64/port/linux/game/lua_chimera_api.o
   build/macos/lp64/port/linux/game/lua_chimera_text.c -> build/macos/obj-x86_64/port/linux/game/lua_chimera_text.o
   build/macos/lp64/port/linux/game/lua_opensauce.c -> build/macos/obj-x86_64/port/linux/game/lua_opensauce.o
+  build/macos/lp64/port/linux/game/lua_sapp.c -> build/macos/obj-x86_64/port/linux/game/lua_sapp.o
   build/macos/lp64/port/linux/game/lua_scripting.c -> build/macos/obj-x86_64/port/linux/game/lua_scripting.o
   build/macos/lp64/port/linux/game/lua_twiddlings.c -> build/macos/obj-x86_64/port/linux/game/lua_twiddlings.o
   build/macos/lp64/port/linux/game/lua_twiddlings_objects.c -> build/macos/obj-x86_64/port/linux/game/lua_twiddlings_objects.o

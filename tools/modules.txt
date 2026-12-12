@@ -223,6 +223,7 @@ port/linux/game/lobby_screen.c                                      ui          
 port/linux/game/lua_chimera_api.c                                   lua               port-game
 port/linux/game/lua_chimera_text.c                                  lua               port-game
 port/linux/game/lua_opensauce.c                                     modes/opensauce   port-game
+port/linux/game/lua_sapp.c                                          lua               port-game
 port/linux/game/lua_scripting.c                                     lua               port-game
 port/linux/game/lua_twiddlings.c                                    lua               port-game
 port/linux/game/lua_twiddlings_objects.c                            lua               port-game

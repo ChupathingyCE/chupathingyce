@@ -636,6 +636,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\lua_chimera_api.c -> build\windows\obj\port\linux\game\lua_chimera_api.o
   port\linux\game\lua_chimera_text.c -> build\windows\obj\port\linux\game\lua_chimera_text.o
   port\linux\game\lua_opensauce.c -> build\windows\obj\port\linux\game\lua_opensauce.o
+  port\linux\game\lua_sapp.c -> build\windows\obj\port\linux\game\lua_sapp.o
   port\linux\game\lua_scripting.c -> build\windows\obj\port\linux\game\lua_scripting.o
   port\linux\game\lua_twiddlings.c -> build\windows\obj\port\linux\game\lua_twiddlings.o
   port\linux\game\lua_twiddlings_objects.c -> build\windows\obj\port\linux\game\lua_twiddlings_objects.o

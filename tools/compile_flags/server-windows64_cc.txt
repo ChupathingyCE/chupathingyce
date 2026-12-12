@@ -478,6 +478,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\lua_chimera_api.c -> build\server-windows64\obj\port\linux\game\lua_chimera_api.o
   port\linux\game\lua_chimera_text.c -> build\server-windows64\obj\port\linux\game\lua_chimera_text.o
   port\linux\game\lua_opensauce.c -> build\server-windows64\obj\port\linux\game\lua_opensauce.o
+  port\linux\game\lua_sapp.c -> build\server-windows64\obj\port\linux\game\lua_sapp.o
   port\linux\game\lua_scripting.c -> build\server-windows64\obj\port\linux\game\lua_scripting.o
   port\linux\game\lua_twiddlings.c -> build\server-windows64\obj\port\linux\game\lua_twiddlings.o
   port\linux\game\lua_twiddlings_objects.c -> build\server-windows64\obj\port\linux\game\lua_twiddlings_objects.o
