@@ -1534,8 +1534,10 @@ void hud_draw_screen(
 		if (cinematic_in_progress())
 			coop_skip_vote_draw(render.local_player_index);
 #ifdef HALO_PORT_CHAT
-		/* port: text chat's lines (port/linux/game/chat.c) */
-		if (!cinematic_in_progress())
+		/* port: text chat's lines (port/linux/game/chat.c); in network co-op
+		through cinematics too, so the players can talk over a cutscene (only
+		a menu hides them there) */
+		if (!cinematic_in_progress() || network_coop_active())
 			chat_draw(render.local_player_index);
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
