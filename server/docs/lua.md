@@ -43,9 +43,12 @@ admin's role is needed there).
 
 The scripts' `execute_command` can run SAPP's own commands that this server
 has, by their SAPP names: `k` (kick), `b` and `ipban` (ban), `kill`, `st`
-(team), `say`, `say_all`, `rprint`, `msg_prefix`, `sv_map_next`, `map`,
-`sv_map_reset`, `wdel`, `nades`, `camo`, and every `sv_` command of the
-server's own ([admin.md](admin.md)). SAPP's netcode settings
+(team), `s` (speed), `m` (move), `god`, `ungod`, `vexit`, `say`, `say_all`,
+`rprint`, `msg_prefix`, `sv_map_next`, `map`, `sv_map_reset`, `scorelimit`,
+`kills`, `deaths`, `assists`, `wdel`, `nades`, `ammo`, `mag`, `battery`,
+`camo`, `disable_object`, `enable_object`, `disable_all_vehicles`,
+`disable_all_objects`, `w8` (in `execute_command_sequence`), and every `sv_`
+command of the server's own ([admin.md](admin.md)). SAPP's netcode settings
 (`use_new_vehicle_update_scheme`, `vehicle_incremental_rate`, `no_lead` and
 the like) are accepted and do nothing: this server's netcode doesn't need
 them. Other SAPP commands are skipped and named once in the log.
@@ -72,9 +75,16 @@ differs:
   scripts use). An address the server doesn't know reads 0 and isn't
   written, named once in the log. Nothing a script writes ever goes into
   memory as it is.
-- **`sig_scan`** answers the signatures the server knows (so far SAPP's
-  profile folder, which points at the script's data folder) and gives 0 for
-  the rest.
+- **`sig_scan` and the server's addresses.** Scripts find things in Halo
+  PC's and Custom Edition's server programs by signature or by Custom
+  Edition's address. The server answers the ones it knows with its own
+  values, in Halo PC's layout: SAPP's profile folder (which points at the
+  script's data folder), the object table, the tick counter, the tick the
+  game began, the time limit, the game variant, the server's and players'
+  names, each player's statistics, the server port and Race's globals. A script may write the time
+  limit (the game's, in whole minutes) and the server's name; every other
+  write into the server program is refused, its code above all, and named
+  once in the log. Any other signature gives 0.
 - **Tags.** `lookup_tag` and `spawn_object` by path work on Custom Edition
   maps.
 - **`rprint`** has no console to write to on this server's players' games:
@@ -98,8 +108,8 @@ differs:
   `EVENT_WARP` and `EVENT_STICK`. They're SAPP's own detectors and
   features. A script may register them; the log says once that they never
   come.
-- **Not yet:** `intersect`, `spawn_projectile`, `powerup_interact` and
-  `spawn_object_location` do nothing (named once in the log).
+- **Not yet:** `powerup_interact` and `spawn_object_location` do nothing
+  (named once in the log). Players' names can't be changed by writing them.
 
 The API list scripts are checked against is Chalwk's SAPP API definition
 from [SPCLib](https://github.com/Chalwk/SPCLib) (MIT), thank you.
