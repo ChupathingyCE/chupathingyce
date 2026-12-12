@@ -868,6 +868,18 @@ static boolean render_object_shadow_begin(
 	real shadow_intensity = level_of_detail;
 
 	object_get_bounding_sphere(data->object_index, &center, &radius);
+	/* port: centered where the object is drawn this frame, not where the
+	last tick left it: the model drawn into the shadow is the drawn pose, and
+	a fast vehicle (a Ghost) up to a tick's travel off center had the map's
+	edge fade cut its trailing side by a different amount every frame, a
+	flicker (render_interpolation.c; unchanged on a tick's own frame or with
+	interpolation off) */
+	render_interpolation_object_point(data->object_index, &center);
+	/* port: the shadow volume's radius as the object's until the rasterizer
+	sets it: render_object_shadow_end reads it whatever the begin did, and a
+	begin that left it unset handed it stack garbage (negative on 32-bit ARM:
+	structure_clusters_in_sphere's "radius >= 0" halt) */
+	data->shadow_bounding_radius = radius;
 
 	perpendicular3d(&data->lighting->shadow_vector, &shadow_right);
 	normalize3d(&shadow_right);
