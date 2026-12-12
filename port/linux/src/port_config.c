@@ -2250,8 +2250,9 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_server,
 		"The telnet console's port." },
 	{ "debug.network_test", _config_string, "\"\"", "HALO_NETWORK_TEST", _environment_value, _platform_all,
-		"Automated system link tests: \"host:<map>\" or \"join\"; or the server\n"
-		"monitor, \"monitor:<listed name>\". Leave it empty for none." },
+		"Automated system link tests: \"host:<map>\" or \"join\"; a split screen\n"
+		"game, \"local:<map>\"; or the server monitor, \"monitor:<listed name>\".\n"
+		"Leave it empty for none." },
 	{ "debug.map_repositories", _config_string, "\"\"", "HALO_MAP_REPOSITORIES", _environment_value, _platform_all,
 		"Tests: the community map repositories asked for a missing map, their\n"
 		"addresses split by spaces. Leave it empty for HaloNet's." },
