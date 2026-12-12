@@ -6947,17 +6947,14 @@ static boolean direct_ip_initialize(void)
 	return TRUE;
 }
 
-/* "direct ip connect update": the rows' values, the help line */
-static void direct_ip_update(struct widget_instance *list)
+/* each frame the screen is up (its widgets' or the overlay's,
+menu_direct_ip.c): the join kept, the on-screen keyboard's words taken once
+it closes with them */
+static void direct_ip_frame(void)
 {
-	struct widget_instance *address_row = named(list, "op_server_address", 0);
-	struct widget_instance *help = list->parameters.list.extended_description;
-	char name[DIRECT_JOIN_NAME_SIZE + 16];
-	wchar_t text[DIRECT_JOIN_STATUS_SIZE];
 	short index;
 
 	direct_join_screen_alive();
-	/* (the on-screen keyboard's words, once it closes with them) */
 	if (direct_ip.keyboard && !virtual_keyboard_active())
 	{
 		direct_ip.keyboard = FALSE;
@@ -6975,19 +6972,34 @@ static void direct_ip_update(struct widget_instance *list)
 	}
 	if (direct_ip.recent >= direct_join_saved_count())
 		direct_ip.recent = NONE;
+}
+
+/* SERVER ADDRESS's value (stars for an address typed, a host name as it
+is) and RECENT's (NONE) */
+static void direct_ip_values(char *address, int address_size, char *recent, int recent_size)
+{
+	if (direct_ip.recent == NONE || !direct_join_saved_name(direct_ip.recent, address, address_size))
+		direct_address_shown(direct_ip.text, address, address_size);
+	if (direct_ip.recent == NONE || !direct_join_saved_name(direct_ip.recent, recent, recent_size))
+		snprintf(recent, recent_size, "NONE");
+}
+
+/* "direct ip connect update": the rows' values, the help line */
+static void direct_ip_update(struct widget_instance *list)
+{
+	struct widget_instance *address_row = named(list, "op_server_address", 0);
+	struct widget_instance *help = list->parameters.list.extended_description;
+	char name[DIRECT_JOIN_NAME_SIZE + 16], recent[DIRECT_JOIN_NAME_SIZE + 16];
+	wchar_t text[DIRECT_JOIN_STATUS_SIZE];
+	short index;
+
+	direct_ip_frame();
+	direct_ip_values(name, sizeof(name), recent, sizeof(recent));
 	if (text_field_editing(address_row))
 		text_field_show(named(list, "server_address_value_label", 0), "", TRUE);
 	else
-	{
-		if (direct_ip.recent != NONE)
-			direct_join_saved_name(direct_ip.recent, name, sizeof(name));
-		else
-			direct_address_shown(direct_ip.text, name, sizeof(name));
 		text_field_show(named(list, "server_address_value_label", 0), name, FALSE);
-	}
-	if (direct_ip.recent == NONE || !direct_join_saved_name(direct_ip.recent, name, sizeof(name)))
-		snprintf(name, sizeof(name), "NONE");
-	text_field_show(named(list, "server_password_value_label", 0), name, FALSE);
+	text_field_show(named(list, "server_password_value_label", 0), recent, FALSE);
 	/* (how the join goes, else the screen's own line) */
 	if (help)
 	{
@@ -7030,6 +7042,31 @@ static void direct_ip_update(struct widget_instance *list)
 	}
 }
 
+/* RECENT's A: the next saved address (after the last, none) */
+static boolean direct_ip_recent_next(void)
+{
+	short count = direct_join_saved_count();
+
+	if (!count)
+		return campaign_fail();
+	direct_ip.recent = direct_ip.recent == NONE ? 0 : direct_ip.recent + 1 < count ? direct_ip.recent + 1 : NONE;
+	if (direct_ip.recent != NONE)
+		csmemset(direct_ip.text, 0, sizeof(direct_ip.text));
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+	return TRUE;
+}
+
+/* the on-screen keyboard for SERVER ADDRESS (a controller's way) */
+static boolean direct_ip_keyboard(void)
+{
+	if (direct_join_active())
+		direct_join_cancel();
+	csmemset(direct_ip.keyboard_text, 0, sizeof(direct_ip.keyboard_text));
+	direct_ip.keyboard = virtual_keyboard_launch_plain(direct_ip.keyboard_text, sizeof(direct_ip.keyboard_text),
+		L"Address");
+	return direct_ip.keyboard;
+}
+
 /* "direct ip edit field": A on SERVER ADDRESS types an address (a new one:
 the one before is never shown to edit), on RECENT the next saved one */
 static boolean direct_ip_edit(struct widget_instance *widget)
@@ -7038,17 +7075,7 @@ static boolean direct_ip_edit(struct widget_instance *widget)
 	struct widget_instance *row = named(screen, "op_server_address", 0);
 
 	if (widget->name && strstr(widget->name, "password"))
-	{
-		short count = direct_join_saved_count();
-
-		if (!count)
-			return campaign_fail();
-		direct_ip.recent = direct_ip.recent == NONE ? 0 : direct_ip.recent + 1 < count ? direct_ip.recent + 1 : NONE;
-		if (direct_ip.recent != NONE)
-			csmemset(direct_ip.text, 0, sizeof(direct_ip.text));
-		ui_play_audio_feedback_sound(SOUND_FORWARD);
-		return TRUE;
-	}
+		return direct_ip_recent_next();
 	if (!row)
 		return FALSE;
 	if (text_field_editing(row))
@@ -7064,11 +7091,10 @@ static boolean direct_ip_edit(struct widget_instance *widget)
 		text_field_begin(row, "", DIRECT_JOIN_TEXT_SIZE - 1, direct_ip_typed);
 		return TRUE;
 	}
-	csmemset(direct_ip.keyboard_text, 0, sizeof(direct_ip.keyboard_text));
-	direct_ip.keyboard = virtual_keyboard_launch_plain(direct_ip.keyboard_text, sizeof(direct_ip.keyboard_text),
-		L"Address");
-	return direct_ip.keyboard;
+	return direct_ip_keyboard();
 }
+
+static boolean direct_ip_join(void);
 
 /* "direct ip connect go" on DIRECT IP's JOIN: the address typed, else the
 recent one chosen, joined (direct_join.c says how it goes) */
@@ -7079,6 +7105,14 @@ static boolean direct_ip_go(struct widget_instance *widget)
 
 	if (row && text_field_editing(row))
 		text_field_end(TRUE);
+	return direct_ip_join();
+}
+
+/* JOIN: the address typed, else the recent one chosen */
+static boolean direct_ip_join(void)
+{
+	boolean started;
+
 	if (direct_join_active())
 		return TRUE;
 	if (!direct_ip.text[0] && direct_ip.recent != NONE)
@@ -7089,6 +7123,63 @@ static boolean direct_ip_go(struct widget_instance *widget)
 		return campaign_fail();
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	return TRUE;
+}
+
+/* ---- the same DIRECT IP drawn on the overlay (menu_direct_ip.c) */
+
+void pc_menu_direct_ip_open(void)
+{
+	direct_ip_initialize();
+}
+
+void pc_menu_direct_ip_frame(void)
+{
+	direct_ip_frame();
+}
+
+void pc_menu_direct_ip_values(char *address, int address_size, char *recent, int recent_size)
+{
+	direct_ip_values(address, address_size, recent, recent_size);
+}
+
+/* the help line: how the join goes, else the screen's own words */
+void pc_menu_direct_ip_help(char *text, int size)
+{
+	char const *status = direct_join_status();
+	wchar_t help[ROW_TEXT_LENGTH];
+	int index;
+
+	if (status[0])
+	{
+		snprintf(text, size, "%s", status);
+		return;
+	}
+	string_get(DIRECT_IP_HELP, 0, help);
+	for (index = 0; index < size - 1 && help[index]; index++)
+		text[index] = help[index] < 0x80 ? (char)help[index] : '?';
+	if (size > 0)
+		text[index] = 0;
+}
+
+boolean pc_menu_direct_ip_recent_next(void)
+{
+	return direct_ip_recent_next();
+}
+
+boolean pc_menu_direct_ip_keyboard(void)
+{
+	return direct_ip_keyboard();
+}
+
+/* the keys' words, once typed (Enter, or JOIN) */
+void pc_menu_direct_ip_typed(char const *text)
+{
+	direct_ip_typed(text);
+}
+
+boolean pc_menu_direct_ip_join(void)
+{
+	return direct_ip_join();
 }
 #endif
 

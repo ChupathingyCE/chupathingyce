@@ -223,6 +223,7 @@ port/linux/game/lobby_screen.c                                      ui          
 port/linux/game/lua_chimera_api.c                                   lua               port-game
 port/linux/game/lua_chimera_text.c                                  lua               port-game
 port/linux/game/lua_opensauce.c                                     modes/opensauce   port-game
+port/linux/game/lua_sapp.c                                          lua               port-game
 port/linux/game/lua_scripting.c                                     lua               port-game
 port/linux/game/lua_twiddlings.c                                    lua               port-game
 port/linux/game/lua_twiddlings_objects.c                            lua               port-game
@@ -286,6 +287,7 @@ port/linux/game/mcc_workshop.c                                      workshop    
 port/linux/game/medal_hud.c                                         ui                port-game
 port/linux/game/menu_controls.c                                     ui                port-game
 port/linux/game/menu_delta_profile.c                                ui                port-game
+port/linux/game/menu_direct_ip.c                                    ui                port-game
 port/linux/game/menu_functions.c                                    ui                port-game
 port/linux/game/menu_pictures.c                                     ui                port-game
 port/linux/game/menu_profile_edit.c                                     ui                port-game

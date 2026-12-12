@@ -257,6 +257,8 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 excluded=set(lp64_excluded()) | SERVER_EXCLUDED,
                 host_sources=native_sources,
                 platform_sources=SERVER_PLATFORM_SOURCES,
+                # (SAPP's Lua scripts: port/linux/game/lua_sapp.c)
+                lua=True,
             )
             objects = lp64.objects(host, generated, build_dir / "obj", lto_cflags)
         else:
@@ -277,7 +279,7 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 embedded_assets=generated, rule=f"{rule_name}_cc", target_flags=target,
                 extra_flags=[*arch.flags, *defines], excluded=SERVER_EXCLUDED,
                 platform_sources=SERVER_PLATFORM_SOURCES, native_sources=native_sources,
-                include_flags=include_flags,
+                include_flags=include_flags, lua=True,
             )
             objects = linux32_objects(n, units, build_dir / "obj", lto_cflags, [])
         _link_rule(n, rule_name, static)
