@@ -22,14 +22,26 @@ network, its own save root and home):
 Usage: python3 tools/test_lua_sandbox.py --binary <game> --maps <Xbox maps>
 (the game: build/linux64/chupathingy, or the Mac app's
 Contents/MacOS/chupathingy).
+
+Or on the 64-bit Android app: python3 tools/test_lua_sandbox.py --adb
+<device serial>, with the app installed on a test emulator whose data folder
+has the Xbox maps already, and adb as root there (adb root: an emulator
+image without the Play Store), since the app's log is the app's alone. The scripts go in its data folder's
+lua/scripts/global, debug.lua_sandbox_all in its config.toml for the second
+run, and each run plays for a while and is stopped; the game's ticks aren't
+counted there (the determinism recorder takes its settings from the
+environment, which the app has none of), "alive 200" shows it played on.
+The data folder's init.txt, scripts and config.toml are put back after.
 """
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 TICKS = 240
 TIME_LIMIT = 300
@@ -282,21 +294,151 @@ def play(binary, maps, work, name, scripts, extra):
     return log, ticks
 
 
+ANDROID_PACKAGE = "dev.horrible.chupathingyce"
+ANDROID_DATA = f"/sdcard/Android/data/{ANDROID_PACKAGE}/files"
+# (how long a run on the phone plays: past the 200th tick of the level, with
+# the menus and the level's load before it on a slow emulator)
+ANDROID_SECONDS = 300
+
+
+class Android:
+    """the app on a test device or emulator, by its serial (adb -s)"""
+
+    def __init__(self, serial, work):
+        self.serial = serial
+        self.work = work
+        self.saved = os.path.join(work, "saved")
+        os.makedirs(self.saved, exist_ok=True)
+
+    def adb(self, *arguments, check=True):
+        # (an emulator's connection drops now and then: each command, which
+        # does the same again, is tried again)
+        for attempt in range(4):
+            result = subprocess.run(["adb", "-s", self.serial, *arguments], capture_output=True, text=True,
+                timeout=600)
+            if result.returncode == 0:
+                break
+            time.sleep(3)
+        if check and result.returncode != 0:
+            raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+        return result
+
+    def shell(self, command, check=True):
+        return self.adb("shell", command, check=check)
+
+    def own(self, path):
+        """what was pushed as root, given to the app (the data folder's owner)"""
+        self.shell(f"chown -R $(stat -c %u {ANDROID_DATA}):$(stat -c %g {ANDROID_DATA}) {path}", check=False)
+
+    def keep(self):
+        """the data folder's own init.txt, config.toml and global scripts, to put back"""
+        for name in ("init.txt", "config.toml"):
+            self.adb("pull", f"{ANDROID_DATA}/{name}", os.path.join(self.saved, name), check=False)
+        self.shell(f"rm -rf {ANDROID_DATA}/lua-sandbox-kept && if [ -d {ANDROID_DATA}/lua/scripts/global ]; then "
+                   f"mv {ANDROID_DATA}/lua/scripts/global {ANDROID_DATA}/lua-sandbox-kept; fi", check=False)
+
+    def restore(self):
+        self.shell(f"rm -rf {ANDROID_DATA}/lua/scripts/global {ANDROID_DATA}/init.txt", check=False)
+        self.shell(f"if [ -d {ANDROID_DATA}/lua-sandbox-kept ]; then "
+                   f"mv {ANDROID_DATA}/lua-sandbox-kept {ANDROID_DATA}/lua/scripts/global; fi", check=False)
+        for name in ("init.txt", "config.toml"):
+            path = os.path.join(self.saved, name)
+            if os.path.exists(path):
+                self.adb("push", path, f"{ANDROID_DATA}/{name}", check=False)
+                self.own(f"{ANDROID_DATA}/{name}")
+
+    def play(self, name, scripts, sandbox_all):
+        folder = os.path.join(self.work, name)
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(os.path.join(folder, "global"))
+        for file_name, text in scripts.items():
+            with open(os.path.join(folder, "global", file_name), "w") as script:
+                script.write(text)
+        with open(os.path.join(folder, "init.txt"), "w") as init:
+            init.write("map_name b30\n")
+        self.shell(f"am force-stop {ANDROID_PACKAGE}", check=False)
+        self.shell(f"rm -rf {ANDROID_DATA}/lua/scripts/global")
+        self.shell(f"mkdir -p {ANDROID_DATA}/lua/scripts")
+        self.adb("push", os.path.join(folder, "global"), f"{ANDROID_DATA}/lua/scripts/")
+        self.adb("push", os.path.join(folder, "init.txt"), f"{ANDROID_DATA}/init.txt")
+        self.own(f"{ANDROID_DATA}/lua {ANDROID_DATA}/init.txt")
+        # (debug.lua_sandbox_all in config.toml, where a new file has it
+        # commented out at its default; the app has no environment)
+        config = os.path.join(self.saved, "config.toml")
+        if os.path.exists(config):
+            with open(config) as source:
+                text = source.read()
+            text = re.sub(r"^#? ?lua_sandbox_all = (true|false)$", f"lua_sandbox_all = {'true' if sandbox_all else 'false'}",
+                text, flags=re.M)
+            with open(os.path.join(folder, "config.toml"), "w") as target:
+                target.write(text)
+            self.adb("push", os.path.join(folder, "config.toml"), f"{ANDROID_DATA}/config.toml")
+            self.own(f"{ANDROID_DATA}/config.toml")
+        self.shell(f"rm -f {ANDROID_DATA}/logs/debug.txt", check=False)
+        # (a run stopped as these are leaves bgfx's start marked as one that
+        # closed early, and the next start would fall back to OpenGL ES and
+        # ask about it: port/linux/src/d3d8_bgfx.inl)
+        self.shell(f"rm -f {ANDROID_DATA}/save/bgfx-*.starting {ANDROID_DATA}/save/bgfx-failed.txt", check=False)
+        self.shell(f"am start -n {ANDROID_PACKAGE}/com.halo.decomp.LauncherActivity")
+        time.sleep(ANDROID_SECONDS)
+        self.shell(f"am force-stop {ANDROID_PACKAGE}", check=False)
+        log_path = os.path.join(folder, "debug.txt")
+        self.adb("pull", f"{ANDROID_DATA}/logs/debug.txt", log_path, check=False)
+        log = ""
+        if os.path.exists(log_path):
+            with open(log_path, errors="replace") as debug:
+                log = debug.read()
+        return log, TICKS
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--maps", required=True)
+    parser.add_argument("--binary")
+    parser.add_argument("--maps")
+    parser.add_argument("--adb", metavar="SERIAL", help="the 64-bit Android app on this test device or emulator")
     parser.add_argument("--work", help="folder for the runs (default: a temporary one)")
     arguments = parser.parse_args()
+    if not arguments.adb and not (arguments.binary and arguments.maps):
+        parser.error("--binary and --maps, or --adb")
     work = arguments.work or tempfile.mkdtemp(prefix="lua-sandbox-")
     failures = []
+    android = Android(arguments.adb, work) if arguments.adb else None
+
+    def run(name, scripts, extra):
+        if android:
+            return android.play(name, scripts, bool(extra))
+        return play(arguments.binary, arguments.maps, work, name, scripts, extra)
 
     def check(condition, what):
         print(("ok   " if condition else "FAIL ") + what)
         if not condition:
             failures.append(what)
 
-    log, ticks = play(arguments.binary, arguments.maps, work, "loops", LOOPS, {})
+    if android:
+        android.keep()
+    try:
+        failed = check_all(run, check)
+    finally:
+        if android:
+            android.restore()
+    if failed:
+        print(f"{len(failures)} failed (runs in {work})")
+        sys.exit(1)
+    if not arguments.work:
+        shutil.rmtree(work, ignore_errors=True)
+    print("all passed")
+
+
+def check_all(run, report):
+    """the runs and their checks (each told to report); True if any failed"""
+    failed = []
+
+    def check(condition, what):
+        report(condition, what)
+        if not condition:
+            failed.append(what)
+
+    log, ticks = run("loops", LOOPS, {})
     check(ticks == TICKS, f"loops: the game played all {TICKS} ticks ({ticks})")
     check("loop_load.lua: ran for more than 5000 ms at once: stopped" in log, "loops: a script that never loads is stopped")
     check("loop_tick.lua: used more than 20 ms in a tick: stopped" in log or
@@ -318,7 +460,7 @@ def main():
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
 
-    log, ticks = play(arguments.binary, arguments.maps, work, "commands", COMMANDS, {})
+    log, ticks = run("commands", COMMANDS, {})
     check(ticks == TICKS, f"commands: the game played all {TICKS} ticks ({ticks})")
     check("chimera_fov 120.000 (display.field_of_view, for this run)" in log, "commands: chimera_fov sets the field of view, kept to 50-120")
     check("chimera_fov refused: it takes a number" in log, "commands: a number that is none is refused and logged")
@@ -330,7 +472,7 @@ def main():
     check("chimera_fov refused: not a command the game takes" in log, "commands: a longer name than a command's is refused")
     check("not a command the game takes" in log and "commands: unknown false" in log, "commands: an unknown command is an error and is logged")
 
-    log, ticks = play(arguments.binary, arguments.maps, work, "shims", SHIMS, {})
+    log, ticks = run("shims", SHIMS, {})
     check(ticks == TICKS, f"shims: the game played all {TICKS} ticks ({ticks})")
     check("shim: bit 3840,7,6,-2147483648,15,-4,-1,-1,3,-2147483648,2018915346,1,255" in log, "shims: bit.band/bor/bxor/shifts/rotates/bswap as LuaJIT's, 32-bit signed")
     check("shim: hex 000000ff,FF,ffff" in log, "shims: bit.tohex")
@@ -343,7 +485,7 @@ def main():
     check("shim: group nil nil" in log and "not_a_group is not a tag group" in log and "weapon is not a tag group" not in log,
         "shims: get_tag takes a group by name; a name that is no group is logged")
 
-    log, ticks = play(arguments.binary, arguments.maps, work, "tickrate", TICKRATE, {})
+    log, ticks = run("tickrate", TICKRATE, {})
     check(ticks == TICKS, f"tickrate: the game played all {TICKS} ticks ({ticks})")
     check("tickrate: before 30.0" in log and "tickrate: set 60.0" in log and "tickrate: back 30.0" in log,
         "tickrate: tick_rate reads the game's rate and sets it (the game's speed)")
@@ -351,7 +493,7 @@ def main():
         "tickrate: map preload, spawn and prespawn are taken and logged, never called (Chimera never calls them)")
     check("tickrate: small false" in log, "tickrate: a rate under 0.01 is an error")
 
-    log, ticks = play(arguments.binary, arguments.maps, work, "sandbox", SANDBOX, {"HALO_LUA_SANDBOX_ALL": "1"})
+    log, ticks = run("sandbox", SANDBOX, {"HALO_LUA_SANDBOX_ALL": "1"})
     check(ticks == TICKS, f"sandbox: the game played all {TICKS} ticks ({ticks})")
     check("sandbox: package nil io nil require nil load nil sandboxed true" in log, "sandbox: package, io, require and load are not there")
     check("sandbox: shims table nil function table nil nil" in log, "sandbox: bit and unpack are there, loadstring (as load) is not")
@@ -374,19 +516,14 @@ def main():
         f"sandbox: addresses are tags: {line}")
     check("127.0.0.1:2302" in line and "::1" in line and "12:30:45" in line, "sandbox: loopback and times are left as they are")
 
-    log, ticks = play(arguments.binary, arguments.maps, work, "tags", TAGS, {})
+    log, ticks = run("tags", TAGS, {})
     check(ticks == TICKS, f"tags: the game played all {TICKS} ticks ({ticks})")
     check("tags: found true true nil" in log, "tags: get_tag finds the tags of an Xbox map by group and path")
     check("tags: group 77656170 path weapons\\pistol\\pistol by id true" in log, "tags: an Xbox map's tag has its group, path and id as Halo PC's index has them")
     check("tags: spawned true" in log, "tags: spawn_object spawns from an Xbox map's tag")
     check("tags: data 0" in log and "twiddlings: unknown read" in log, "tags: an Xbox map's tag data is not read (it is laid out as the Xbox has it)")
 
-    if failures:
-        print(f"{len(failures)} failed (runs in {work})")
-        sys.exit(1)
-    if not arguments.work:
-        shutil.rmtree(work, ignore_errors=True)
-    print("all passed")
+    return bool(failed)
 
 
 if __name__ == "__main__":

@@ -123,6 +123,8 @@ To install the data from a computer:
 | Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `assets_halo/ce` |
 | HaloMD maps | `assets_halo/md` |
 | Halo PC (retail) maps | `assets_halo/pc` |
+| SPV3 (the 64-bit app) | `assets_halo/spv3` and `lua/spv3` |
+| Chimera Lua scripts (the 64-bit app) | `chimera/lua/scripts/global`, `chimera/lua/scripts/map`, `chimera/lua/modules` |
 | Log | `logs/debug.txt` (`debug.txt` until 0.8.0) |
 | Settings | `config.toml` |
 
@@ -147,6 +149,16 @@ replaces a file of the same name in its folder. From a zip, only the
 `.map` files are taken, by their names alone (never a folder from the
 archive). This is the way in on recent Android versions, where file
 managers cannot open the app's folder.
+
+The same picker takes two more kinds of file in the 64-bit app. SPV3's
+release zip is installed into `assets_halo/spv3` and `lua/spv3`, read where it
+is (refer to "Install it on Android" in [docs/spv3.md](../../docs/spv3.md));
+with SPV3 installed, the app asks Halo or SPV3 when it starts. Chimera Lua
+scripts (`.lua` files, or a `.zip` of a `chimera\lua` folder) go into
+`chimera/lua` (refer to "On Android" in
+[docs/chimera-lua.md](../../docs/chimera-lua.md)). They run sandboxed, as on a
+computer, while CHIMERA SCRIPTS is on, on the MODS page of the Guide's
+SETTINGS.
 
 Or copy the files from a computer, for example
 `adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/assets_halo/ce/`.

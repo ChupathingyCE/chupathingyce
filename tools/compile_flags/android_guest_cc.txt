@@ -328,6 +328,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/menu_functions.c -> build/android/guest/obj/port/linux/game/menu_functions.o
   port/linux/game/menu_pictures.c -> build/android/guest/obj/port/linux/game/menu_pictures.o
   port/linux/game/menu_profile_edit.c -> build/android/guest/obj/port/linux/game/menu_profile_edit.o
+  port/linux/game/menu_profiles.c -> build/android/guest/obj/port/linux/game/menu_profiles.o
   port/linux/game/menu_quit.c -> build/android/guest/obj/port/linux/game/menu_quit.o
   port/linux/game/menu_screens.c -> build/android/guest/obj/port/linux/game/menu_screens.o
   port/linux/game/menu_settings.c -> build/android/guest/obj/port/linux/game/menu_settings.o

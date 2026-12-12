@@ -700,6 +700,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\medal_hud.c -> build\windows\obj\port\linux\game\medal_hud.o
   port\linux\game\menu_controls.c -> build\windows\obj\port\linux\game\menu_controls.o
   port\linux\game\menu_profile_edit.c -> build\windows\obj\port\linux\game\menu_profile_edit.o
+  port\linux\game\menu_profiles.c -> build\windows\obj\port\linux\game\menu_profiles.o
   port\linux\game\menu_functions.c -> build\windows\obj\port\linux\game\menu_functions.o
   port\linux\game\menu_pictures.c -> build\windows\obj\port\linux\game\menu_pictures.o
   port\linux\game\menu_profile_edit.c -> build\windows\obj\port\linux\game\menu_profile_edit.o

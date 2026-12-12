@@ -2822,7 +2822,19 @@ boolean sound_refresh_looping(
 				0x30E,
 				loop->definition_index==definition_index);
 
-			loop->source = *source;
+			/* port: all of the owner's source but its obstruction and
+			occlusion, which the owner never sets (they are worked out for a
+			sound heard, in range: source_audible). Copied too, a loop fading
+			out of range took whatever they held into its sounds' gains, not
+			a number at times (a crash). It keeps its own, 0 for a new one */
+			{
+				real obstruction = new_looping_sound ? 0.0f : loop->source.obstruction;
+				real occlusion = new_looping_sound ? 0.0f : loop->source.occlusion;
+
+				loop->source = *source;
+				loop->source.obstruction = obstruction;
+				loop->source.occlusion = occlusion;
+			}
 			loop->flip_flop = sound_manager_globals.flip_flop;
 
 			if ((refresh_state == _looping_sound_refresh_stop ||
@@ -3505,18 +3517,35 @@ static short source_audible(
 			}
 		}
 
+		/* port: the obstruction (a ray through the map) worked out only for
+		a sound in range of its nearest listener: every sound of the map, an
+		earlier room's too, cast one every frame before its distance was
+		looked at (long missions, d40's escape run). One out of range is
+		inaudible whatever it would be; it keeps the obstruction it last had */
+		if (nearest_listener_index != NONE &&
+			nearest_distance_squared > maximum_distance * maximum_distance)
+		{
+			nearest_listener_index = NONE;
+		}
+		/* (a sound never in range has had none worked out: its source's
+		obstruction and occlusion are whatever its maker left there, which
+		the sound's fade out of range takes into its gain. Kept between 0 and
+		1, so not a number is none) */
+		if (nearest_listener_index == NONE)
+		{
+			if (!(source->obstruction >= 0.f && source->obstruction <= 1.f))
+				source->obstruction = 0.f;
+			if (!(source->occlusion >= 0.f && source->occlusion <= 1.f))
+				source->occlusion = 0.f;
+		}
 		if (nearest_listener_index != NONE)
 		{
 			compute_sound_obstruction(
 				nearest_listener_index,
 				source,
 				square_root(nearest_distance_squared));
-		}
-
-		if (nearest_distance_squared > maximum_distance * maximum_distance ||
-			source->occlusion == 1.f)
-		{
-			nearest_listener_index = NONE;
+			if (source->occlusion == 1.f)
+				nearest_listener_index = NONE;
 		}
 	}
 

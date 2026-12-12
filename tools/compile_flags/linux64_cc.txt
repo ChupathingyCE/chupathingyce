@@ -336,6 +336,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/menu_functions.c -> build/linux64/obj/port/linux/game/menu_functions.o
   build/linux64/lp64/port/linux/game/menu_pictures.c -> build/linux64/obj/port/linux/game/menu_pictures.o
   build/linux64/lp64/port/linux/game/menu_profile_edit.c -> build/linux64/obj/port/linux/game/menu_profile_edit.o
+  build/linux64/lp64/port/linux/game/menu_profiles.c -> build/linux64/obj/port/linux/game/menu_profiles.o
   build/linux64/lp64/port/linux/game/menu_quit.c -> build/linux64/obj/port/linux/game/menu_quit.o
   build/linux64/lp64/port/linux/game/menu_screens.c -> build/linux64/obj/port/linux/game/menu_screens.o
   build/linux64/lp64/port/linux/game/menu_settings.c -> build/linux64/obj/port/linux/game/menu_settings.o

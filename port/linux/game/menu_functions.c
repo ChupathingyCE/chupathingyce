@@ -10804,6 +10804,168 @@ static boolean profile_list_delta_chosen(struct widget_instance const *widget)
 
 #endif
 
+#ifdef HALO_GUIDE
+/* ---------- Profiles drawn on the overlay (menu_profiles.c): the same
+list, rows and card as the widgets' */
+
+void game_report_utf8(const unsigned short *name, int length, char *text, int size);
+
+void pc_menu_profiles_open(void)
+{
+	long active = player_ui_get_active_player_profile_index(0);
+	short index;
+
+	profile_list_read(TRUE);
+	if (active == NONE)
+		active = player_ui_get_player1_last_used_profile_index();
+	profile_list.chosen = 0;
+	profile_list.to_delete = NONE;
+	profile_list.list = NULL;
+	for (index = 0; index < profile_list.count; index++)
+	{
+		if (profile_list.indices[index] == active)
+			profile_list.chosen = index;
+	}
+}
+
+/* the rows: the profiles, Create New Profile, and DELTA (where it shows);
+the profiles read again first when they changed */
+short pc_menu_profiles_items(void)
+{
+	profile_list_read(FALSE);
+	return profile_list_items();
+}
+
+short pc_menu_profiles_chosen(void)
+{
+	return profile_list.chosen;
+}
+
+void pc_menu_profiles_choose(short item)
+{
+	profile_list.chosen = (short)PIN(item, 0, profile_list_items() - 1);
+}
+
+/* a row's text, in UTF-8 */
+void pc_menu_profiles_row(short item, char *text, int size)
+{
+	wchar_t wide[ROW_TEXT_LENGTH + 1];
+	short first = profile_list.first;
+
+	profile_list.first = 0;
+	memset(wide, 0, sizeof(wide));
+	profile_row_text(item, wide);
+	profile_list.first = first;
+	game_report_utf8((unsigned short const *)wide, ROW_TEXT_LENGTH, text, size);
+}
+
+/* the card of the row chosen */
+void pc_menu_profiles_card(struct menu_profile_card *card)
+{
+	short chosen = profile_list.chosen;
+
+	memset(card, 0, sizeof(*card));
+	card->color = NONE;
+	card->level = NONE;
+	card->difficulty = NONE;
+	card->kind = chosen < profile_list.count ? _menu_profile_row_profile :
+		chosen == profile_list.count ? _menu_profile_row_new : _menu_profile_row_delta;
+	if (card->kind == _menu_profile_row_profile)
+	{
+		struct player_profile *profile = &profile_list.profiles[chosen];
+		short level, difficulty;
+
+		game_report_utf8((unsigned short const *)profile->player_name, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH, card->name,
+			sizeof(card->name));
+		card->color = (short)PIN(profile->primary_color_index, 0, COLOR_COUNT - 1);
+		card->level = (short)PIN(profile->last_single_player_map_played, 0, NUMBER_OF_SINGLE_PLAYER_LEVELS - 1);
+		card->inverted = profile->controller_settings.invert_look != 0;
+		player_profile_get_highest_completed_solo_level(profile, &level, &difficulty);
+		if (level != NONE)
+			card->difficulty = difficulty;
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+		if (!profile_screen_delta_line(card->delta_line, sizeof(card->delta_line)))
+			card->delta_line[0] = 0;
+#endif
+	}
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+	else if (card->kind == _menu_profile_row_delta)
+	{
+		struct profile_line lines[8];
+		short count = profile_screen_summary(lines, NUMBEROF(lines)), index;
+
+		/* (the Spartan of player 1's profile; none chosen yet, the first's,
+		as the widgets' picture kept the last profile's) */
+		if (player_ui_get_active_player_profile_index(0) != NONE)
+		{
+			struct player_profile active;
+
+			player_ui_get_active_player_profile(0, &active);
+			card->color = (short)PIN(active.primary_color_index, 0, COLOR_COUNT - 1);
+		}
+		else
+			card->color = profile_list.count ? (short)PIN(profile_list.profiles[0].primary_color_index, 0, COLOR_COUNT - 1) : 0;
+		for (index = 0; index < count; index++)
+		{
+			char const *label, *value;
+
+			if (lines[index].style == _profile_line_title)
+			{
+				snprintf(card->delta_title, sizeof(card->delta_title), "%s", lines[index].text);
+				continue;
+			}
+			if (card->delta_rows >= MENU_PROFILE_DELTA_ROWS)
+				break;
+			delta_split(lines[index].text, &label, &value);
+			snprintf(card->delta_label[card->delta_rows], sizeof(card->delta_label[0]), "%s", label);
+			snprintf(card->delta_value[card->delta_rows], sizeof(card->delta_value[0]), "%s", value);
+			card->delta_rows++;
+		}
+	}
+#endif
+}
+
+/* the profile chosen made player 1's ("profile manager select"); FALSE
+for a row that isn't one */
+boolean pc_menu_profiles_select(short controller)
+{
+	return profile_choose(controller);
+}
+
+/* "request del player profile" and "final del player profile" for the row
+chosen, and the question's CANCEL */
+boolean pc_menu_profiles_delete_request(void)
+{
+	return profile_delete_request();
+}
+
+boolean pc_menu_profiles_delete(void)
+{
+	return profile_delete();
+}
+
+void pc_menu_profiles_delete_cancel(void)
+{
+	profile_list.to_delete = NONE;
+}
+
+/* the DELTA row's A: Delta Profile's screen over the main menu, as the
+row's widget opened it; Profiles comes back when it closes */
+boolean pc_menu_profiles_delta_open(void)
+{
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+	if (!profile_list_delta_row())
+		return FALSE;
+	delta_menus.from_online_games = FALSE;
+	delta_menus.section = 0;
+	profile_screen_refresh();
+	return menu_screens_open_widget(DELTA_PROFILE_SCREEN_NAME);
+#else
+	return FALSE;
+#endif
+}
+#endif
+
 /* ---------- public code */
 
 boolean pc_menu_event_function_invoke(
