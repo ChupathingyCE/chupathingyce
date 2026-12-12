@@ -10,6 +10,7 @@ network, its own save root and home):
   sandbox: package, io, require and load are not there, and
   execute_script("crash") and core_save are refused and logged, the game
   playing on;
+- an Xbox map's tag index works for get_tag and spawn_object;
 - Lua 5.1 / LuaJIT idioms (bit, math.pow, unpack, loadstring) work, and
   get_tag takes a tag group by name;
 - what a script prints has every address but loopback written as a tag.
@@ -146,6 +147,31 @@ SANDBOX = {
     ),
 }
 
+# (an Xbox map's tag index: a tag's group, id and path and spawn_object work; its
+# tag data, laid out as the Xbox has it, is not read)
+TAGS = {
+    "tags.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 60 then return end\n"
+        "  local pistol = get_tag('weap', 'weapons\\\\pistol\\\\pistol')\n"
+        "  local scenario = get_tag('scnr', 'levels\\\\b30\\\\b30')\n"
+        "  console_out('tags: found ' .. tostring(pistol ~= nil) .. ' ' .. tostring(scenario ~= nil) .. ' ' ..\n"
+        "    tostring(get_tag('weap', 'weapons\\\\no\\\\such')))\n"
+        "  local id = read_dword(pistol + 0xC)\n"
+        "  console_out('tags: group ' .. string.format('%08x', read_dword(pistol)) .. ' path ' ..\n"
+        "    read_string(read_dword(pistol + 0x10)) .. ' by id ' .. tostring(get_tag(id) == pistol))\n"
+        "  local object = spawn_object('weap', 'weapons\\\\pistol\\\\pistol', 0, 0, 0)\n"
+        "  console_out('tags: spawned ' .. tostring(object ~= nil and object ~= 0xFFFFFFFF))\n"
+        "  console_out('tags: data ' .. read_dword(read_dword(pistol + 0x14)))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
 
 def play(binary, maps, work, name, scripts, extra):
     folder = os.path.join(work, name)
@@ -264,6 +290,13 @@ def main():
     check("8.8.8.8" not in line and "192.168.1.5" not in line and "2001:db8" not in line and line.count("addr#") == 3,
         f"sandbox: addresses are tags: {line}")
     check("127.0.0.1:2302" in line and "::1" in line and "12:30:45" in line, "sandbox: loopback and times are left as they are")
+
+    log, ticks = play(arguments.binary, arguments.maps, work, "tags", TAGS, {})
+    check(ticks == TICKS, f"tags: the game played all {TICKS} ticks ({ticks})")
+    check("tags: found true true nil" in log, "tags: get_tag finds the tags of an Xbox map by group and path")
+    check("tags: group 77656170 path weapons\\pistol\\pistol by id true" in log, "tags: an Xbox map's tag has its group, path and id as Halo PC's index has them")
+    check("tags: spawned true" in log, "tags: spawn_object spawns from an Xbox map's tag")
+    check("tags: data 0" in log and "twiddlings: unknown read" in log, "tags: an Xbox map's tag data is not read (it is laid out as the Xbox has it)")
 
     if failures:
         print(f"{len(failures)} failed (runs in {work})")
