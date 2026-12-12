@@ -217,6 +217,11 @@ struct interpolated_camera
 	/* the game cut the camera between the latest two snapshots
 	(render_interpolation_camera_cut) */
 	boolean marked_cut;
+	/* a timed view's shot cut from, as the last frame drew it while the
+	moment drawn had not reached the cut (render_interpolation_timed_cut_
+	held), kept until the snapshot after the cut's */
+	boolean holds_cut_from;
+	struct observer_result cut_from;
 	/* the snapshot before the previous one as a third-person view uses it
 	(render_interpolation_blended_camera): its part of a tick, its focus and
 	perspective, and whether the three were taken a tick apart each */
@@ -1512,10 +1517,12 @@ static boolean observer_timed_cut(
 /* (render_interpolation_blended_camera) a timed view a tick before the
 frame's moment, now, between the two snapshots taken either side of it: the
 last two, or (the previous one taken later in its tick than the frame) the
-two before. After a cut between those two, the shot cut to, carried back
-along its first move to the moment drawn, no further back than a tick, nor
-than the snapshot before the cut: not held still until the moment drawn
-reaches it */
+two before. After a cut between those two, the shot cut from as the last
+frame drew it (render_interpolation_timed_cut_held), the world not yet at
+the cut; else (a change of perspective) the shot cut to, carried back along
+its first move to the moment drawn, no further back than a tick, nor than
+the snapshot before the cut: not held still until the moment drawn reaches
+it */
 static void render_interpolation_timed_blend(
 	struct interpolated_camera *camera,
 	double now)
@@ -1529,6 +1536,11 @@ static void render_interpolation_timed_blend(
 
 	if (drawn_time < from_time && camera->has_before)
 	{
+		if (camera->cut_to_previous && camera->holds_cut_from)
+		{
+			camera->blended = camera->cut_from;
+			return;
+		}
 		if (camera->cut_to_previous)
 		{
 			double back_to = drawn_time > camera->before_time ? drawn_time : camera->before_time;
@@ -1556,6 +1568,48 @@ static void render_interpolation_timed_blend(
 	else if (t > 1.0f)
 		t = 1.0f;
 	observer_blend(from, to, t, &camera->blended);
+}
+
+/* (render_interpolation_blended_camera) a timed view the game just cut, a
+tick before the frame's moment: the shot cut from, until the moment drawn
+reaches the snapshot that took the cut. The world is drawn a tick behind,
+so drawn from the latest snapshot the new shot showed the world as it was
+before the cut for a tick (a cutscene's cut landed a tick early). The shot
+cut from is carried on along its last move (from the snapshot before), no
+further than a tick past its last snapshot, or held there with no move to
+carry on. Not across a change of perspective (the player's own view into a
+cutscene's first shot: the old view is the player's eyes, and the player's
+body is drawn now): FALSE, drawn from the observer. */
+static boolean render_interpolation_timed_cut_held(
+	struct interpolated_camera *camera,
+	double now)
+{
+	double drawn_time = now - 1.0;
+	double along;
+
+	if (camera->previous_perspective != camera->latest_perspective)
+		return FALSE;
+	/* (the moment drawn past the cut, later in the tick than the snapshot
+	that took it: the shot cut to as that snapshot has it) */
+	if (!(drawn_time < camera->latest_time))
+	{
+		camera->blended = camera->latest;
+		return TRUE;
+	}
+	camera->blended = camera->previous;
+	if (camera->has_before && !camera->cut_to_previous && camera->previous_time > camera->before_time)
+	{
+		double until = drawn_time < camera->previous_time + 1.0 ? drawn_time : camera->previous_time + 1.0;
+
+		along = (until - camera->before_time) / (camera->previous_time - camera->before_time);
+		/* (so written that a part not a number is none) */
+		if (!(along > 0.0))
+			along = 0.0;
+		observer_blend(&camera->before, &camera->previous, (real)along, &camera->blended);
+	}
+	camera->cut_from = camera->blended;
+	camera->holds_cut_from = TRUE;
+	return TRUE;
 }
 
 /* A first-person view from a vehicle's seat (a Scorpion's riders, a
@@ -1774,6 +1828,7 @@ static struct observer_result const *render_interpolation_blended_camera(
 		/* (a timed view's cuts judged as its snapshots are taken, each pair's
 		verdict kept: observer_timed_cut) */
 		camera->cut_to_previous = camera->cut_to_latest;
+		camera->holds_cut_from = camera->holds_cut_from && camera->cut_to_previous && camera->has_previous;
 		if (!camera->has_previous)
 			camera->speed = 0.0f;
 		camera->cut_to_latest = camera->has_previous && (camera->marked_cut || observer_timed_cut(
@@ -1841,9 +1896,17 @@ static struct observer_result const *render_interpolation_blended_camera(
 #ifndef HALO_CONSOLE_VIEW_INTERPOLATION
 	if (camera->timed)
 	{
-		if (!camera->has_previous || camera->cut_to_latest)
+		if (!camera->has_previous)
 			return observer;
-		render_interpolation_timed_blend(camera, now);
+		if (camera->cut_to_latest)
+		{
+			if (!render_interpolation_timed_cut_held(camera, now))
+				return observer;
+		}
+		else
+		{
+			render_interpolation_timed_blend(camera, now);
+		}
 	}
 	else
 #endif

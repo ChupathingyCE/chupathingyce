@@ -107,6 +107,16 @@ enum
 	this after its last change: a tag is the client's word, and flipping it
 	must not keep the host rearranging teams */
 	DELTA_PEER_PARTY_TAG_HOLD = 30000,
+	/* a client's match ticket (MATCH_TICKET): at once, and again this often
+	while it has one; a host takes a machine's new ticket at most this often
+	(the host checks each new one's signature) */
+	DELTA_PEER_MATCH_TICKET_INTERVAL = 3000,
+	/* (the first DELTA_PEER_MATCH_TICKET_QUICK sends after WELCOME or a new
+	ticket go this often: a lost one is sent again well inside the host's
+	shortest wait for it) */
+	DELTA_PEER_MATCH_TICKET_SOON = 500,
+	DELTA_PEER_MATCH_TICKET_QUICK = 4,
+	DELTA_PEER_MATCH_TICKET_HOLD = 1000,
 
 	/* moderation (milliseconds where a time): the host takes MOD_ACTION
 	from a machine at most this often (and at once); checks a machine's
@@ -408,7 +418,7 @@ struct delta_peer_lobby_host
 	int (*ready)(void *context, int machine_index, int player, int ready);
 };
 
-/* a host's reports (the dedicated server's: server/src/server_reports.c); a
+/* a host's reports (the dedicated server's: port/linux/host/server_reports.c); a
 host with none does not offer reports */
 struct delta_peer_report_host
 {
@@ -491,7 +501,7 @@ struct delta_peer_grenades_client
 };
 
 /* a host's server badge (the dedicated server's: its certificate and its
-link key, server/src/server_link.h); a host with none does not offer
+link key, port/linux/host/server_link.h); a host with none does not offer
 server_badge */
 struct delta_peer_badge_host
 {
@@ -747,6 +757,12 @@ struct delta_peer_host_peer
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
 	delta_u32 party_tag_time;
 	int party_tag_changes;
+	/* matchmaking: the ticket it showed (has_match_ticket 0: none), when it
+	last changed, and how many times (the game checks each new one) */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	delta_u32 match_ticket_time;
+	unsigned int match_ticket_serial;
 };
 
 /* the room for a signed legacy table going out or coming in: the console
@@ -918,6 +934,16 @@ struct delta_peer
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
 	delta_u32 party_tag_time;
 	int party_tag_sent;
+
+	/* matchmaking: the client's ticket (has_match_ticket 0: none) and when
+	it last went to the host (0: not since it changed); the host's word that
+	it is in matchmaking mode (it offers match_ticket then) */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	delta_u32 match_ticket_time;
+	/* (sends since WELCOME or the ticket changed) */
+	int match_ticket_sent;
+	int match_host;
 
 	/* object sync: the client's (NULL: none, and what the host says of its
 	objects is dropped) */
@@ -1200,6 +1226,23 @@ void delta_peer_client_set_party_tag(struct delta_peer *peer, const unsigned cha
 not agreed, in no party) */
 int delta_peer_machine_party_tag(const struct delta_peer *peer, int machine_index, unsigned char *tag);
 
+/* ---------- match tickets (docs/delta/peer.md, Match tickets)
+
+A client the network matched into a host's game shows the host its ticket
+(MATCH_TICKET, both agreed to match_ticket), at once and every
+DELTA_PEER_MATCH_TICKET_INTERVAL; the host keeps each machine's last, and
+offers match_ticket only while it is in matchmaking mode. Checking the
+ticket is the game's (port/linux/host/server_matchmaking.c). */
+
+/* (client) its ticket (NULL: none) */
+void delta_peer_client_set_match_ticket(struct delta_peer *peer, const unsigned char *ticket);
+/* (host) whether it is in matchmaking mode (it offers match_ticket) */
+void delta_peer_set_match_host(struct delta_peer *peer, int on);
+/* (host) a machine's ticket into ticket (DELTA_WIRE_MATCH_TICKET_SIZE) and
+its serial (raised each time it changes): 1, or 0 for none */
+int delta_peer_machine_match_ticket(const struct delta_peer *peer, int machine_index, unsigned char *ticket,
+	unsigned int *serial);
+
 /* ---------- reports (docs/delta/peer.md, Reports)
 
 A client's player reports another (REPORT, both agreed to reports); the
@@ -1331,9 +1374,6 @@ int delta_peer_client_badge(const struct delta_peer *peer, struct delta_wire_bad
 
 /* what is known of a machine (0 if nothing) */
 int delta_peer_machine(const struct delta_peer *peer, int machine_index, struct delta_peer_machine *machine);
-/* whether every machine of the game has the capability now (room-wide
-capabilities are on only while this is so) */
-int delta_peer_room_has(const struct delta_peer *peer, int capability);
 /* the room's limit (enum delta_peer_limit); DELTA_PEER_NO_LIMIT if none */
 int delta_peer_room_limit(const struct delta_peer *peer, int limit);
 /* whether the host's game may be network co-op: no machine of it (its
@@ -1494,6 +1534,17 @@ void delta_peer_game_set_team_host(const struct delta_peer_team_host *host);
 and, on the host, a machine's (delta_peer_machine_party_tag) */
 void delta_peer_game_set_party_tag(const unsigned char *tag);
 int delta_peer_game_machine_party_tag(int machine_index, unsigned char *tag);
+/* match tickets: this machine's ticket for the game it joins (the
+matchmaking client's; NULL: none), and, on the host, matchmaking mode on or
+off and a machine's ticket (delta_peer_machine_match_ticket) */
+void delta_peer_game_set_match_ticket(const unsigned char *ticket);
+void delta_peer_game_set_match_host(int on);
+int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticket, unsigned int *serial);
+/* (host) the account a machine's first local player is verified as, with a
+proof bound to this host and of this network (DELTA_WIRE_PLAYER_ID_SIZE
+bytes into account): 1, else 0 (none yet, or not such a proof). A
+matchmaking server admits a profile's ticket only from that account */
+int delta_peer_game_machine_verified_account(int machine_index, unsigned char *account);
 int delta_peer_game_team_ready(void);
 unsigned int delta_peer_game_team_request(int player, int team);
 unsigned int delta_peer_game_team_result(struct delta_wire_team_result *result);
@@ -1504,7 +1555,7 @@ proved it on joining. 1 and its fields in badge; 0 not known yet; -1 none
 struct server_badge;
 int delta_peer_game_server_badge(struct server_badge *badge);
 
-/* reports (port/linux/game/report_player.c, server/src/server_reports.c):
+/* reports (port/linux/game/report_player.c, port/linux/host/server_reports.c):
 the host's report host (NULL: none); the client's report of a machine's
 player (the absolute index of their player datum), with clip when the
 reporter would attach one, and the results heard (a clip goes with the

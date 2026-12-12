@@ -43,7 +43,7 @@ The last DIRECT_JOIN_SAVED_MOST addresses are kept in the save folder's
 direct_ip.txt (an address and a name a line, a tab between), on this
 machine alone, for the screen's list.
 
-Passwords: the game's join has none (server/src/server_commands.c: a
+Passwords: the game's join has none (port/linux/host/server_commands.c: a
 system link join carries no password), so neither has this; a game with a
 password is joined from Online Games or its invite, which ask for it. A
 host refuses a direct join to a game with a password from the internet
