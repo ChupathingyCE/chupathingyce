@@ -31,6 +31,7 @@ The verdict, per script:
   loads      loaded, but an error, it was stopped during the game, or no
              callback of its was called
   no-load    did not load (the log's reason)
+  halted     the server stopped with an assert or crash while it ran
 and "needs": what it asked for that the server answered with nothing
 (functions, signatures, addresses), from the log.
 """
@@ -248,6 +249,7 @@ def run_one(args, work, script, libraries, index):
         server.stdin.write(f"lua_unload {name}\n".encode())
         server.stdin.flush()
         time.sleep(2)
+        server.stdin.close()
     except OSError:
         pass
     for process in (bots, server):
@@ -293,9 +295,13 @@ def judge(name, run):
                 if match:
                     needs.add(match.group(1))
     result["needs"] = sorted(needs)
+    # (the server halted: an assert, a crash)
+    result["server_halted"] = any("EXCEPTION" in line for line in log.splitlines())
     checks = [line.split("check ", 1)[1] for line in lines if re.search(r"lua: check \S+ (PASS|FAIL)", line)]
     result["checks"] = checks
-    if not result["loaded"]:
+    if result["server_halted"]:
+        result["verdict"] = "halted"
+    elif not result["loaded"]:
         result["verdict"] = "no-load"
     elif errors or result["stopped"] or not called or result["callbacks"] in ("", "none") or \
             any(" FAIL" in check for check in checks):
@@ -429,9 +435,10 @@ def main():
         for line in result["load_errors"] + result["errors"][:2] + result["checks"]:
             print(f"         {line}", flush=True)
     counts = {verdict: sum(1 for r in results if r["verdict"] == verdict)
-              for verdict in ("works", "partial", "loads", "no-load")}
+              for verdict in ("works", "partial", "loads", "no-load", "halted")}
     print(f"\n{len(results)} scripts: {counts['works']} work, {counts['partial']} run without something they asked for, "
-          f"{counts['loads']} load with errors or no callbacks, {counts['no-load']} don't load")
+          f"{counts['loads']} load with errors or no callbacks, {counts['no-load']} don't load, "
+          f"{counts['halted']} halted the server")
     if args.json:
         Path(args.json).write_text(json.dumps(results, indent=1))
     return 0
