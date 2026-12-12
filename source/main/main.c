@@ -2827,7 +2827,11 @@ static void main_save_map_private(
 				}
 				else if (main_globals.ticks_until_next_save_check-- <= 0)
 				{
-					boolean safe = game_safe_to_save();
+					/* port: the network co-op host saves once one player is
+					safe (players_coop_safe_to_save); the retail game had no
+					network co-op, so its rule stays for everything else */
+					boolean safe = players_coop_checkpoint_rule() ?
+						players_coop_safe_to_save() : game_safe_to_save();
 
 #ifdef HALO_CONSOLE_CHECKPOINT_TRACE
 					main_save_trace_check(safe);
