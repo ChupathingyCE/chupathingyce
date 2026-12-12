@@ -1997,6 +1997,22 @@ real distributed_machine_round_trip_ticks(
 	return distributed_round_trips[machine_index].average + 2.0f * distributed_round_trips[machine_index].deviation;
 }
 
+void distributed_machine_round_trip(
+	long machine_index,
+	real *average,
+	real *deviation)
+{
+	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
+		!distributed_round_trips[machine_index].valid)
+	{
+		*average = (real)DEFAULT_ROUND_TRIP_TICKS;
+		*deviation = (real)DEFAULT_ROUND_TRIP_TICKS / 2.0f;
+		return;
+	}
+	*average = distributed_round_trips[machine_index].average;
+	*deviation = distributed_round_trips[machine_index].deviation;
+}
+
 /* ---------- units */
 
 static void distributed_state_from_player(
