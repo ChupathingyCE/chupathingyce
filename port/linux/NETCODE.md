@@ -278,6 +278,18 @@ before its objects and at each co-op revert), unit state parts a reader
 passes over, and the height of a vehicle's up that throws its riders. A
 game whose version's layout has none of them plays as before.
 
+Version 45 (OpenCE 1.0.9) changes no message, record or size: it is 44's
+layout and rules. Its hosts set the advertisement's flag 0x08 (also when
+they advertise 43 or 44), and only to such a host does an OpenCE client of
+45 set feature bits in its join request's version word: bit 14 for UTF-8
+chat, bit 15 for enemy vehicle entry. A host of 45 reads the number with
+those bits masked off (`HALO_PORT_JOIN_VERSION`) and records the features
+for that connection. A plain 43, 44 or 45 offers neither. This build plays
+neither feature: its hosts never set 0x08, so OpenCE's clients of 45 join
+them with a plain number, and its clients put their host's number alone in
+the word, so a host of 45 treats them as players without either feature
+(`tools/test_opence_join_features.py`).
+
 A host plays by the number it announces (`delta_legacy_announce()`: the
 built-in one, or a legacy table's), which is the number of every OpenCE
 machine in its game, as they join only their own. From 34 a host takes
@@ -835,7 +847,9 @@ swap the bots' wandering does not reach (`debug.network_test_pickup_weapon`
 picks the weapon: the first whose tag name has it in it, as "sniper"), and `debug.network_test_score`
 shortens the game, to test the next (`host:<map>:<variant>,<variant>...`
 plays the variants in turn, the next once a game is over, as the host's
-button on the scores does). `debug.network_test_elevator` rides a campaign
+button on the scores does). `local:<map>[:<variant>...]` sets up a split
+screen game instead, as Multiplayer, Split Screen does: no other machine
+joins it. `debug.network_test_elevator` rides a campaign
 level's elevator in co-op, each machine logging its riders' heights over its
 own floor every tick. `debug.network_latency` and
 `debug.network_loss` hold back what a machine receives and drop some of its

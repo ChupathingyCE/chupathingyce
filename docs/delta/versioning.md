@@ -360,7 +360,7 @@ is the newest breaking one.
 | 42 | the record is 13,200 (the 64 trailing bytes); the join request's extra bytes are 236, with the host's version as a big-endian 16-bit word at 234 of them (`00 2A`); every distributed message header has 4 more bytes after its 8 (the checkpoint epoch; in a batch, the batch's and each message's); message 96 is the host's checkpoint boundary; unit state part bit 6 (scripted pose, 30 bytes, last); drop MCC-only messages 97 to 100 and 103 to 106 |
 | 43 | unit state part bit 7 (deck, 28 bytes, after the up); drop message 107 (riding); riders leave a vehicle on the ground whose up's height is below 0.200 |
 | 44 | the number alone: 43's layout and rules (the version word is `00 2C`) |
-| 45 | presumed additive: 44's layout, one past the newest known (`DELTA_LEGACY_PRESUMED`) |
+| 45 | 44's layout and rules (OpenCE 1.0.9). Its hosts set the advertisement's flag 0x08, which says they read bits 14 (UTF-8 chat) and 15 (enemy vehicle entry) of the join request's version word as features the client plays; a client that plays neither sends the host's number alone (`00 2D`), as to any host. Presumed additive (`DELTA_LEGACY_PRESUMED`) until a signed table's row names it |
 
 The epoch's rules (how a host counts it and what a client takes) are in
 "Layouts" (`epoch_kind`, below). A version past 45 has no built-in facts:

@@ -254,6 +254,7 @@ symbols in this file:
 #include "interface/ui_widget.h"
 #include "items/equipment.h"
 #include "items/equipment_definitions.h"
+#include "items/items.h"
 #include "items/projectiles.h"
 #include "items/weapon_definitions.h"
 #include "items/weapons.h"
@@ -950,58 +951,63 @@ boolean player_input_enabled(
 	return !players_globals->input_disabled;
 }
 
-boolean any_player_is_in_the_air(
-	void)
+/* port: any_player_is_in_the_air's test of one player, for the network co-op
+checkpoint rule (players_coop_safe_to_save) */
+static boolean player_is_in_the_air(
+	struct player_datum const *player)
 {
-	struct data_iterator iterator;
-	struct player_datum *player;
 	struct unit_datum *unit;
 	struct object_datum *root_object;
 	struct players_vehicle_datum *vehicle;
 	struct unit_definition *vehicle_definition;
 	long root_object_index;
 
+	if (player->unit_index == NONE)
+		return FALSE;
+
+	unit = unit_get(player->unit_index);
+	root_object_index = object_get_ultimate_parent(player->unit_index);
+	root_object = object_get(root_object_index);
+	if (TEST_FLAG(root_object->object.flags, _object_outside_of_map_bit))
+		return TRUE;
+
+	if (unit->object.parent_object_index == NONE)
+	{
+		if (unit->object.type == _object_type_biped)
+			return biped_flying_through_air(player->unit_index);
+		if (unit->object.type != _object_type_vehicle)
+			return FALSE;
+		vehicle = (struct players_vehicle_datum *)unit;
+	}
+	else
+	{
+		vehicle = (struct players_vehicle_datum *)object_try_and_get_and_verify_type(
+			unit->object.parent_object_index,
+			_object_mask_vehicle);
+		if (!vehicle)
+			return FALSE;
+		vehicle_definition = vehicle_definition_get(vehicle->definition_index);
+		if (!TEST_FLAG(
+				vehicle_definition->unit.flags,
+				_unit_causes_passenger_dialogue_bit))
+		{
+			return FALSE;
+		}
+	}
+
+	return vehicle->vehicle.unknown_state > 2;
+}
+
+boolean any_player_is_in_the_air(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
 	data_iterator_new(&iterator, player_data);
 	while (player = data_iterator_next(&iterator))
 	{
-		if (player->unit_index == NONE)
-			continue;
-
-		unit = unit_get(player->unit_index);
-		root_object_index = object_get_ultimate_parent(player->unit_index);
-		root_object = object_get(root_object_index);
-		if (TEST_FLAG(root_object->object.flags, _object_outside_of_map_bit))
-			return TRUE;
-
-		if (unit->object.parent_object_index == NONE)
-		{
-			if (unit->object.type == _object_type_biped)
-			{
-				if (biped_flying_through_air(player->unit_index))
-					return TRUE;
-				continue;
-			}
-			if (unit->object.type != _object_type_vehicle)
-				continue;
-			vehicle = (struct players_vehicle_datum *)unit;
-		}
-		else
-		{
-			vehicle = (struct players_vehicle_datum *)object_try_and_get_and_verify_type(
-				unit->object.parent_object_index,
-				_object_mask_vehicle);
-			if (!vehicle)
-				continue;
-			vehicle_definition = vehicle_definition_get(vehicle->definition_index);
-			if (!TEST_FLAG(
-					vehicle_definition->unit.flags,
-					_unit_causes_passenger_dialogue_bit))
-			{
-				continue;
-			}
-		}
-
-		if (vehicle->vehicle.unknown_state > 2)
+		if (player_is_in_the_air(player))
 			return TRUE;
 	}
 
@@ -3208,7 +3214,10 @@ void players_note_checkpoint(
 	{
 		short index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
 
-		if (player->unit_index != NONE)
+		/* (a player in the air or off the map, allowed by the network co-op
+		rule (players_coop_safe_to_save), has no spot either: on a respawn
+		there they come back beside the others) */
+		if (player->unit_index != NONE && !player_is_in_the_air(player))
 		{
 			players_checkpoint.positions[index] = object_get(player->unit_index)->object.bounding_sphere_center;
 			players_checkpoint.has_position[index] = TRUE;
@@ -3217,6 +3226,52 @@ void players_note_checkpoint(
 	}
 
 	return;
+}
+
+/* port: the network co-op host's checkpoints (main_save_map_private). The
+game's own test (game_safe_to_save) wants every player safe at once, which
+with several players online rarely happens within its 8 seconds, so few
+checkpoints were taken. Here the world must still be quiet (no live
+projectile, grenade about to go off, nor unit throwing or falling dead), and
+one living player is enough: on the ground, not seen by enemies, and with no
+dangerous effect or moving vehicle near them. Single player and split screen
+keep the game's rule. */
+boolean players_coop_checkpoint_rule(
+	void)
+{
+	return game_connection() == _game_connection_network_server && network_coop_active();
+}
+
+boolean players_coop_safe_to_save(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (dangerous_projectiles_near_player() ||
+		dangerous_items_near_player() ||
+		any_unit_is_dangerous())
+	{
+		return FALSE;
+	}
+	data_iterator_new(&iterator, player_data);
+	while ((player = data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->unit_index == NONE ||
+			TEST_FLAG(object_get(player->unit_index)->object.damage_flags, _object_dead_bit))
+		{
+			continue;
+		}
+		if (!player_is_in_the_air(player) &&
+			!ai_port_enemies_can_see_unit(player->unit_index) &&
+			!dangerous_effects_near_unit(player->unit_index) &&
+			!vehicle_moving_near_unit(player->unit_index))
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
 }
 
 /* Everyone back after all died: each where they were at the last checkpoint

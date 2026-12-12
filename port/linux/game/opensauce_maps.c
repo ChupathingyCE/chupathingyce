@@ -183,7 +183,10 @@ unsigned long opensauce_maps_header_tag_cache_size(
 	return custom_edition_size;
 }
 
-boolean opensauce_maps_session_is_online(
+/* whether a session is an online one: a game hosted for the internet
+(Online Games, online co-op, a dedicated server), or one joined from the
+internet. Offline play and system link are not */
+static boolean opensauce_maps_session_is_online(
 	struct opensauce_maps_session const *session)
 {
 	if (!session)
