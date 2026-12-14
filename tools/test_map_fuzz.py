@@ -151,13 +151,16 @@ def build(target, directory, cc):
 # ---------- maps made here: whole and small, of no game's data
 
 TAG_CACHE = {"xbox": 0x803A6000, "ce": 0x40440000}
+# the Xbox tag cache's size by the map's build (cache_files.c,
+# cache_files_build_tag_cache_size): the Japanese release's is 288 KB larger
+XBOX_TAG_CACHE_SIZE = {b"01.10.12.2276": 0x1600000, b"01.03.14.0009": 0x1648000}
 
 
-def header(version, file_length, tag_data_offset, tag_data_size, name=b"fuzz"):
+def header(version, file_length, tag_data_offset, tag_data_size, name=b"fuzz", build=b"01.10.12.2276"):
     data = bytearray(0x800)
     struct.pack_into("<4sii I ii", data, 0, b"daeh", version, file_length, 0, tag_data_offset, tag_data_size)
     data[0x20:0x20 + len(name)] = name
-    data[0x40:0x40 + 12] = b"01.10.12.2276"[:12]
+    data[0x40:0x40 + len(build)] = build
     struct.pack_into("<4s", data, 0x7FC, b"toof")
     return data
 
@@ -174,6 +177,36 @@ def xbox_map(name=b"fuzz"):
     struct.pack_into("<4s4s4sIIIII", tags, 0x24, b"rncs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1740000,
                      base + 0x44, base + root, 0, 0)
     data = header(5, 0x800 + len(tags), 0x800, len(tags)) + tags
+    return bytes(data)
+
+
+def xbox_map_with_bsp(build, load_top):
+    """an Xbox map of build build: a scenario tag naming one structure bsp
+    of 0x800 bytes, linked to end at load_top (the top of the build's tag
+    cache, as a retail map's bsps do)"""
+    base = TAG_CACHE["xbox"]
+    scenario_size = 0x5B0 + 0x200
+    tags = bytearray(0x24 + 2 * 0x20)
+    names = len(tags)
+    tags += b"fuzz\0\0\0\0fuzz_bsp\0\0\0\0\0\0\0\0"
+    root = len(tags)
+    tags += bytes(scenario_size)
+    reference = len(tags)
+    tags += bytes(0x20)
+    bsp_size = 0x800
+    load = load_top - bsp_size
+    file_offset = 0x800 + len(tags)
+    struct.pack_into("<IIIiiIiI4s", tags, 0, base + 0x24, 0xE1740000, 0, 2, 0, 0, 0, 0, b"sgat")
+    struct.pack_into("<4s4s4sIIIII", tags, 0x24, b"rncs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1740000,
+                     base + names, base + root, 0, 0)
+    struct.pack_into("<4s4s4sIIIII", tags, 0x44, b"psbs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1750001,
+                     base + names + 8, 0, 0, 0)
+    struct.pack_into("<iII", tags, root + 0x5A4, 1, base + reference, 0)
+    struct.pack_into("<iiII4sIiI", tags, reference, file_offset, bsp_size, load, 0, b"psbs", base + names + 8, 8,
+                     0xE1750001)
+    bsp = bytearray(bsp_size)
+    struct.pack_into("<IiIiI4s", bsp, 0, load + 0x18, 0, load + 0x18, 0, load + 0x18, b"psbs")
+    data = header(5, file_offset + bsp_size, 0x800, len(tags), build=build) + tags + bsp
     return bytes(data)
 
 
@@ -197,9 +230,12 @@ def ce_bsp(bsp_base, extra=0x40):
     return bsp
 
 
-def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unused=0, sound_flags=0, sound_next=-1):
+def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unused=0, sound_flags=0, sound_next=-1,
+           scripts=None):
     """a Custom Edition map of a scenario and one empty structure BSP, its
-    scripts' syntax an empty data array; with sound, a list of permutations
+    scripts' syntax an empty data array (with scripts "none", no syntax at
+    all; with "damaged", a whole array of 19001 nodes, none in use, and one
+    script whose root is one of them); with sound, a list of permutations
     (compression, samples' size, flags, offset), a sound tag of its own (not
     indexed) of one pitch range of them, mono 22 kHz; with weapon_hud_statics,
     a weapon HUD whose one static element is that many bytes from the
@@ -222,7 +258,14 @@ def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unus
     bsps = len(tags)
     tags += bytes(0x20)
     syntax = len(tags)
-    tags += bytes(0x38)
+    syntax_nodes = 19001 if scripts == "damaged" else 0
+    tags += bytes(0x38 + syntax_nodes * 0x14 if scripts != "none" else 0)
+    if scripts == "damaged":
+        # (hs_scenario_definitions.h's hs_script: its name, types and root)
+        script = len(tags)
+        tags += bytes(0x5C)
+        struct.pack_into("<32shhI", tags, script, b"fuzz_script", 0, 0, 0xE3730000)
+        struct.pack_into("<iII", tags, scenario + 0x49C, 1, base + script, 0)
     if weapon_hud_statics is not None:
         # (weapon_hud_interface_definitions.h: as far as its overlays' block)
         weapon_hud = len(tags)
@@ -265,8 +308,13 @@ def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unus
                      0xE1750001, base + bsp_name, 0, 0, 0)
     # the scenario's scripts' syntax (a data array of no nodes of 0x14
     # bytes) and its structure BSP
-    struct.pack_into("<iIII", tags, scenario + 0x474, 0x38, 0, 0, base + syntax)
-    struct.pack_into("<hh", tags, syntax + 0x20, 0, 0x14)
+    if scripts != "none":
+        struct.pack_into("<iIII", tags, scenario + 0x474, 0x38 + syntax_nodes * 0x14, 0, 0, base + syntax)
+        struct.pack_into("<hh", tags, syntax + 0x20, syntax_nodes, 0x14)
+    if syntax_nodes:
+        # (data.h's data_array: valid, its signature, Halo PC's 'd@t@')
+        struct.pack_into("<B", tags, syntax + 0x24, 1)
+        struct.pack_into("<I", tags, syntax + 0x28, 0x64407440)
     struct.pack_into("<iII", tags, scenario + 0x5A4, 1, base + bsps, 0)
     struct.pack_into("<iiII4sIiI", tags, bsps, bsp_offset, len(bsp), base + 0x100000, bsp_reference_unused, b"psbs",
                      base + bsp_name, 8, 0xE1750001)
@@ -367,7 +415,11 @@ def with_mod_set(data, name=b"fuzz_set", flags=2):
 
 def seeds(target):
     if target == "xbox":
-        return {"minimal_xbox.map": xbox_map()}
+        # (and a Japanese release's map, its bsp at the top of its larger
+        # tag cache)
+        build = b"01.03.14.0009"
+        return {"minimal_xbox.map": xbox_map(),
+                "japanese_bsp_xbox.map": xbox_map_with_bsp(build, TAG_CACHE["xbox"] + XBOX_TAG_CACHE_SIZE[build])}
     if target == "ce":
         # (and maps that name a mod data set, for its header's and its name's
         # bytes: one of a name that can be one, one that can't)
@@ -431,6 +483,28 @@ def test_minimal_maps_are_accepted(built, tmp_path):
         result = run(binaries[target], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
         assert result.returncode == 0, result.stderr[-4000:]
         assert "refused" not in result.stderr and "damaged" not in result.stderr, result.stderr[-4000:]
+
+
+def test_japanese_build_bsp_at_the_top_of_its_tag_cache(built, tmp_path):
+    """a structure bsp linked to the top of the Japanese release's tag cache
+    (01.03.14.0009, 288 KB past the Xbox's 22 MB) loads there and is checked
+    on a map of that build (whatever its made-up contents get: it has no
+    collision), and is outside the tag cache on a map of another"""
+    binaries, _ = built
+    japanese = b"01.03.14.0009"
+    top = TAG_CACHE["xbox"] + XBOX_TAG_CACHE_SIZE[japanese]
+    for build, loads in ((japanese, True), (b"01.10.12.2276", False)):
+        path = tmp_path / f"bsp_{build.decode()}.map"
+        path.write_bytes(xbox_map_with_bsp(build, top))
+        result = run(binaries["xbox"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+        assert result.returncode == 0, result.stderr[-4000:]
+        if loads:
+            assert "structure bsp 0 is not loaded" not in result.stderr, result.stderr[-4000:]
+            assert "outside the tag cache" not in result.stderr, result.stderr[-4000:]
+            assert ("structure bsp 0 checked" in result.stderr or
+                    "structure bsp 0 refused" in result.stderr), result.stderr[-4000:]
+        else:
+            assert "structure bsp 0 is not loaded" in result.stderr, result.stderr[-4000:]
 
 
 def test_long_tag_names(built, tmp_path):
@@ -579,6 +653,23 @@ def test_tags_checked_again_as_they_load(built, tmp_path):
     assert result.returncode == 0, result.stderr[-4000:]
     assert "fuzz: checked" in result.stderr, result.stderr[-4000:]
     assert "refused as it loaded: its scripts' syntax" in result.stderr, result.stderr[-4000:]
+
+
+@pytest.mark.parametrize("scripts", ["none", "damaged"])
+def test_map_without_scripts_loads(built, scripts, tmp_path):
+    """a map whose scenario has no script syntax at all (Halo PC's tools
+    could strip it), or whose syntax Halo PC's tag schema finds damaged and
+    lets go of: it loads, and runs no scripts, rather than being refused as
+    it loads for its syntax's 0 bytes"""
+    binaries, _ = built
+    path = tmp_path / f"scripts_{scripts}.map"
+    path.write_bytes(ce_map(scripts=scripts))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "refused" not in result.stderr, result.stderr[-4000:]
+    assert "map_fuzz: the map loaded" in result.stderr, result.stderr[-4000:]
+    if scripts == "damaged":
+        assert "has scripts whose syntax is damaged" in result.stderr, result.stderr[-4000:]
 
 
 def test_pc_schema_walks_overlapping_blocks(built, tmp_path):
@@ -770,8 +861,8 @@ def test_retail_sounds_from_halo_pc_sounds_map(built, tmp_path):
         ("elsewhere", [(b"fuzz_sound__0__0", 36, offset + 4)], 0x1000, "1 sounds silent", None),
         ("past_its_end", [(b"fuzz_sound__0__0", 36, offset)], offset + 20, "1 sounds silent", None),
         ("custom_edition", [(b"fuzz_sound__permutations", 36, offset)], 0x1000,
-         "HUD 0: The sounds.map in maps_pc isn't Halo PC's.", read),
-        ("missing", None, 0, "HUD 0: Copy Halo PC's sounds.map to maps_pc.\nHUD 0: Some sounds in this "
+         "HUD 0: The sounds.map in assets_halo/pc isn't Halo PC's.", read),
+        ("missing", None, 0, "HUD 0: Copy Halo PC's sounds.map to assets_halo/pc.\nHUD 0: Some sounds in this "
          "map are silent.", read),
     )
     for name, resources, size, expected, unexpected in cases:
@@ -1041,6 +1132,26 @@ def test_halomd_tag_data_size_given_as_file_length(built, tmp_path):
         result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
         assert result.returncode == 0, result.stderr[-4000:]
         assert ("the header's tag data size is the file's length" in result.stderr) == loads, result.stderr[-4000:]
+        assert ("map_fuzz: the map loaded" in result.stderr) == loads, result.stderr[-4000:]
+
+
+def test_header_length_short_of_the_tag_data(built, tmp_path):
+    """a Halo PC or Custom Edition map whose header gives a length short of
+    where its tag data ends, within the file (a mod tool grew The
+    Homuculus's a10 so): read as the file's length, as Halo PC's engine did,
+    and the map loaded. Tag data that runs past the file's end is still
+    refused"""
+    binaries, _ = built
+    data = bytearray(ce_map())
+    tag_data_end = 0x800 + struct.unpack_from("<i", data, 0x14)[0]
+    struct.pack_into("<i", data, 8, tag_data_end - 0x100)
+    for version, cut, loads in ((7, 0, True), (609, 0, True), (609, len(data) - tag_data_end + 0x10, False)):
+        struct.pack_into("<i", data, 4, version)
+        path = tmp_path / f"short_{version}_{cut}.map"
+        path.write_bytes(bytes(data[:len(data) - cut]))
+        result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+        assert result.returncode == 0, result.stderr[-4000:]
+        assert ("the header's length is short of its tag data's end" in result.stderr) == loads, result.stderr[-4000:]
         assert ("map_fuzz: the map loaded" in result.stderr) == loads, result.stderr[-4000:]
 
 

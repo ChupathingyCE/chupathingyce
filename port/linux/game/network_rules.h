@@ -11,9 +11,7 @@ message, how near a static target's copy must be), and the layouts those
 versions' facts make, which a signed legacy table extends for newer versions
 (delta.h, "layouts"), a host's budget for its client machines' lobby
 messages, and which machines a host's limit on machines of one address
-refuses. network_distributed.c asks, the unit tests (port/linux/tests/
-network_rules_test.c, lobby_budget_test.c, address_limit_test.c) check the
-answers byte for byte. Nothing here has
+refuses. network_distributed.c asks. Nothing here has
 a dependency but the C library and delta.h's numbers; multi-byte values are
 little-endian, as on every machine the game runs on.
 */
@@ -63,9 +61,11 @@ the 32-byte action and the buttons of four ticks (52 bytes in all) */
 /* ---------- prototypes/NETWORK_RULES.C */
 
 /* whether a biped is in floor contact with its elevator: not in the air,
-with a support surface, and its elevator counter just set (an elevator it
-remembers after a jump or a step off is not contact) */
-int network_rules_floor_contact(int airborne, int has_support_surface, int elevator_ticks);
+and its elevator counter just set (an elevator it remembers after a jump or
+a step off is not contact). A support surface is not asked for: that is a
+structure BSP's surface, and a biped standing on a machine's floor has none,
+so asking for one left every rider out. */
+int network_rules_floor_contact(int airborne, int elevator_ticks);
 
 /* (the host) whether a unit rides an elevator, for taking a client's word on
 where it is: its biped has an elevator that is a machine, and either that is
@@ -503,6 +503,14 @@ of the version (its layout's), into tail (room bytes): zeros, and the
 version word where the layout says. Returns how many, or -1 if room is
 too small */
 int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room);
+/* ... the same with word in the version word's place (the OpenCE compatibility
+wire's, source/networking/opence_wire.h: 45 with the features offered, to a
+host that reads them) */
+int network_rules_join_request_tail_word(unsigned version, unsigned word, uint8_t *tail, int room);
+/* ... and a request's version word, read as a host of the version reads it
+(tail_size bytes past 0x70); -1 when the version's layout has none or the
+request is not of its length */
+int network_rules_join_request_word(unsigned version, uint8_t const *tail, int tail_size);
 /* (a host) whether a client machine's ready takes the full snapshot of the
 host's objects (else "objects synchronized" alone): one it has never had,
 one asked again (again_due: its count 1, the resend's wait over), one of

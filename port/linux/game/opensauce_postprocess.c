@@ -178,7 +178,7 @@ struct pp_bloom_values
 
 /* ---------- globals */
 
-int config_boolean(const char *name);
+int config_opensauce_effects(void);
 unsigned long system_milliseconds(void);
 
 static struct
@@ -619,18 +619,43 @@ static void pp_prepare(void)
 		struct pp_effect *effect = &pp.effects[index];
 		short instance_index;
 
+		char why[160];
+
 		effect->valid = effect->instance_count > 0;
+		/* (why not, said as it is: its tag, a shader of it, or a shader's
+		compiled effect) */
+		if (!effect->tag)
+			snprintf(why, sizeof(why), "its effect_postprocess_generic tag is missing");
+		else
+			snprintf(why, sizeof(why), "it has no shaders");
 		for (instance_index = 0; instance_index < effect->instance_count; instance_index++)
 		{
 			struct pp_shader_instance *instance = &effect->instances[instance_index];
+			struct pp_shader const *shader = instance->shader != NONE ? &pp.shaders[instance->shader] : NULL;
 
-			if (instance->shader == NONE || !pp.shaders[instance->shader].valid)
-				effect->valid = FALSE;
+			if (shader && shader->valid)
+				continue;
+			if (effect->valid)
+			{
+				if (!shader)
+					snprintf(why, sizeof(why), "its shader %d is not one of the collection's", (int)instance_index);
+				else if (!shader->root || !shader->technique)
+					snprintf(why, sizeof(why), "its shader %d has no base or technique to draw with",
+						(int)instance_index);
+				else if (shader->root->shader_code_binary.size <= 0)
+					snprintf(why, sizeof(why), "its shader %d has no compiled effect", (int)instance_index);
+				else if (shader->effect == NONE)
+					snprintf(why, sizeof(why), "its shader %d's effect did not load", (int)instance_index);
+				else
+					snprintf(why, sizeof(why), "its shader %d sets a parameter its effect hasn't",
+						(int)instance_index);
+			}
+			effect->valid = FALSE;
 		}
 		if (!effect->valid)
 		{
-			pp_log("effect %d ('%.32s') can't be drawn: it has no shaders, or one did not load (said above)",
-				(int)index, effect->collection_effect ? effect->collection_effect->name : "");
+			pp_log("effect %d ('%.32s') can't be drawn: %s",
+				(int)index, effect->collection_effect ? effect->collection_effect->name : "", why);
 		}
 	}
 }
@@ -869,7 +894,7 @@ int opensauce_postprocess_active(void)
 
 int opensauce_postprocess_drawn(void)
 {
-	return pp.loaded && opensauce_map_active() && config_boolean("display.opensauce_post_processing") &&
+	return pp.loaded && opensauce_map_active() && config_opensauce_effects() &&
 		halo_opensauce_pp_available();
 }
 
@@ -1040,8 +1065,8 @@ void opensauce_postprocess_tags_loaded(void *tag_instances, long tag_count)
 	{
 		pp_log("%d shaders, %d effects, %d effect instances%s; drawn %s", (int)pp.shader_count, (int)pp.effect_count,
 			(int)pp.instance_count, pp.has_bloom ? ", and bloom" : "",
-			config_boolean("display.opensauce_post_processing") ? "by the OpenGL or bgfx renderer" :
-			"never (display.opensauce_post_processing is off)");
+			config_opensauce_effects() ? "by the OpenGL or bgfx renderer" :
+			"never (display.opensauce_effects is off)");
 	}
 }
 
@@ -1059,7 +1084,7 @@ void opensauce_postprocess_render_stage(int stage, struct render_frustum const *
 
 	if (!pp.loaded || !opensauce_map_active() || pp.unloaded)
 		return;
-	if (!config_boolean("display.opensauce_post_processing"))
+	if (!config_opensauce_effects())
 		return;
 	if (!halo_opensauce_pp_available())
 	{
