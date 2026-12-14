@@ -194,6 +194,8 @@ port/linux/game/developer_flames.c                                  delta       
 port/linux/game/direct_join.c                                       online-core       port-game
 port/linux/game/discord_game.c                                      services          port-game
 port/linux/game/duct_tape_logo.c                                    ui                port-game
+port/linux/game/first_person_body.c                                 render            port-game
+port/linux/game/first_person_body_rules.c                           render            port-game
 port/linux/game/follow_camera.c                                     ui                port-game
 port/linux/game/forge.c                                             modes/forge       port-game
 port/linux/game/forge_ai_tags.c                                     modes/forge       port-game
