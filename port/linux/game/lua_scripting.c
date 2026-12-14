@@ -1826,6 +1826,7 @@ static void lua_scripting_map_load_scripts(void);
 void lua_scripting_map_load(
 	void)
 {
+	lua_map_poses_objects = FALSE;
 	/* (its calls are not held to a tick's budget: lua_script_pcall) */
 	lua_globals.map_loading = TRUE;
 	lua_scripting_map_load_scripts();
@@ -1840,7 +1841,6 @@ static void lua_scripting_map_load_scripts(
 	int index;
 	boolean all = lua_enabled();
 
-	lua_map_poses_objects = FALSE;
 	lua_chimera_api_map_changed();
 #ifdef HALO_SERVER
 	(void)pack;
