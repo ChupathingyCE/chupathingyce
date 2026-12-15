@@ -1,0 +1,453 @@
+/*
+H3_CUBE.INC (h3-models1, included by h3_level.c after h3_obj8.inc)
+
+The level's own cube maps, for objects' reflections (render-lighting.md RL-7a item 4).
+*/
+
+/* ---------- (h3-models1, render-lighting.md RL-7a item 4) the level's own cube maps for objects' reflections
+
+"The cube is one of the level's own cube maps (each BSP's *_cubemaps bitmap: Valhalla 55 cubes at 128x128, The Storm's
+BSPs 7-17 cubes of 32/64/128; DXT5, R, G, B through the 360 curve, alpha straight). Two are bound (the object's nearest
+two) and mixed by dynamic_environment_blend (1.0 = all the first in every capture)." Each cube of the bitmap (one image
+each, type 2) is read at the make - its six faces' top levels (the 360's optional page: each face tiled on its own,
+untiled and decoded as the main menu's cube reader does) - and kept as one store texture (h3_tex4.inc), the six faces
+side by side in D3D's order (+x -x +y -y +z -z), 6 side x side, 8-bit as stored (its curve applied in the program,
+RT-5a; its mips made by h3t4_bind). Which cube an object takes: the BSP's clusters each hold points naming a cube
+(h3cube_positions; INFERRED from the tags, Sandtrap: 51 points for its 26 cubes); the object's (its bounding sphere's
+centre) nearest point's cube is drawn by h3_obj8.inc (blend 1.0: the second cube's share is 0, so it is not bound).
+The BSP's bitmap: <scenario>_<BSP name>_cubemaps (h3cube_bitmap_of). Before: no level cube; the environment term was a stand-in (the probe's light at the reflection).
+HALO_H3_LEVEL_CUBES=0: none read (the stand-in). */
+
+enum { H3CUBE_MAXIMUM = 512 };
+#ifndef H3CUBE_SLOT1_X
+#define H3CUBE_SLOT1_X 16
+#define H3CUBE_SLOT1_Y 8
+#endif
+
+static struct
+{
+	pthread_mutex_t lock;
+	long count;
+	unsigned long generation;              /* (h3t4.generation they were made in) */
+	struct h3cube_entry { float position[3]; long texture; int side; boolean placed; } cubes[H3CUBE_MAXIMUM];
+	/* (the clusters' points, each naming a cube: entry index) */
+	long point_count;
+	struct h3cube_point { float position[3]; long entry; } points[4096];
+} h3cube = { PTHREAD_MUTEX_INITIALIZER };
+
+/* (INFERRED from the tags, h3-models1's scans) a 360 bitmap's images are 0x38 bytes apart. A bitmap of many small cubes
+(Sandtrap's 26 of 32 a side) has no resource per image (+0x8C empty) but shared ones (+0x98, 8 bytes each): two cubes
+in each, packed in the same tiles of each face; the image's bytes 0x14 / 0x15 are its place in it - the cube's slot
+in the resource (0, 1), the resource's index. */
+enum { H3CUBE_IMAGE_STRIDE = 0x38 };
+
+/* the cube's slot's place in a shared face tile, in 4x4 blocks (x, y) - from the tile dump (scan4) */
+static int const h3cube_slot_place[2][2] = { { 0, 0 }, { H3CUBE_SLOT1_X, H3CUBE_SLOT1_Y } };
+
+/* a bitmap's image's header and its resource's bytes (the 360's optional page where it has one, else the required); NULL
+none; slot out: -1 its own resource, else its slot in a shared one */
+H3_ALIGN static unsigned char *h3cube_image_bytes(struct build *build, long tag, long image_index, unsigned char image[0x30], unsigned long *size,
+	int *slot)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	long count, resources_count = 0, shared_count = 0, which;
+	unsigned long images, resources = 0, shared = 0;
+	struct h3_resource r;
+	struct h3_page_request request;
+	char why[160];
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'bitm' ||
+		!h3_cache_block(cache, t.address + 0x60, 0x30, &count, &images) || image_index >= count ||
+		!h3_cache_read(cache, images + H3CUBE_IMAGE_STRIDE * (unsigned long)image_index, 0x30, image))
+	{
+		return NULL;
+	}
+	h3_cache_block(cache, t.address + 0x8C, 8, &resources_count, &resources);
+	h3_cache_block(cache, t.address + 0x98, 8, &shared_count, &shared);
+	if (image_index < resources_count)
+	{
+		*slot = -1;
+		which = (long)(h3_cache_read32(cache, resources + 8 * (unsigned long)image_index) & 0xFFFF);
+	}
+	else if (image[0x15] < shared_count && image[0x14] < 2)
+	{
+		*slot = image[0x14];
+		which = (long)(h3_cache_read32(cache, shared + 8 * (unsigned long)image[0x15]) & 0xFFFF);
+	}
+	else
+		return NULL;
+	if (!h3_cache_resource_get(cache, which, &r))
+		return NULL;
+	memset(&request, 0, sizeof(request));
+	request.page = r.page[0];
+	request.offset = r.offset[0];
+	request.size = h3_resource_read32(&r, 0);
+	if (request.size > r.size[0])
+		request.size = r.size[0];
+	if (h3_x360 && r.page[1] != NONE && h3_resource_read32(&r, 0x14) > 0)
+	{
+		request.page = r.page[1];
+		request.offset = r.offset[1];
+		request.size = h3_resource_read32(&r, 0x14);
+		if (request.size > r.size[1])
+			request.size = r.size[1];
+	}
+	h3_resource_free(&r);
+	if (request.page == NONE || !request.size || request.size > (16UL << 20) ||
+		!h3_cache_pages_read(cache, &request, 1, why, sizeof(why), NULL) || !request.got)
+	{
+		free(request.out);
+		return NULL;
+	}
+	*size = request.size;
+	return request.out;
+}
+
+/* one cube image as the six faces side by side (B, G, R, A bytes: the store's format 11), NULL none; side, curve out */
+H3_ALIGN static unsigned char *h3cube_atlas(struct build *build, long tag, long image_index, int *side_out, int *curve_out)
+{
+	unsigned char image[0x30];
+	unsigned long size = 0;
+	int slot = -1;
+	unsigned char *bytes = h3cube_image_bytes(build, tag, image_index, image, &size, &slot);
+	unsigned long side, format, block, across, tile, last, top, bs, tw;
+	unsigned char *linear, *face, *atlas;
+	int f;
+	boolean ok = TRUE;
+
+	if (!bytes)
+		return NULL;
+	side = (unsigned short)read16(image + 4);
+	format = (unsigned short)read16(image + 0xC);
+	if (read16(image + 0xA) != 2 || side != (unsigned short)read16(image + 6) || side < 4 || side > 512 || !mip_bytes((unsigned short)format, 4, 4))
+	{
+		free(bytes);
+		return NULL;
+	}
+	bs = mip_bytes((unsigned short)format, 4, 4) == mip_bytes((unsigned short)format, 1, 1) ? 4 : 1;
+	block = mip_bytes((unsigned short)format, bs, bs);
+	across = (side + bs - 1) / bs;
+	/* (a shared resource: each face one whole tile of 32 x 32 blocks, the cube at its slot's place in it) */
+	tw = slot >= 0 ? 32 : across;
+	tile = h3x_tiled_size(tw, tw, block);
+	last = slot >= 0 ? tile : h3x_tiled_extent(across, across, block);
+	top = mip_bytes((unsigned short)format, (unsigned short)(tw * bs), (unsigned short)(tw * bs));
+	linear = malloc(top);
+	face = malloc(tw * bs * tw * bs * 4);
+	atlas = malloc(6 * side * side * 4);
+	if (!linear || !face || !atlas || !h3_x360 || size < 5 * tile + last)
+		ok = FALSE;
+	for (f = 0; ok && f < 6; f++)
+	{
+		unsigned long have = size - (unsigned long)f * tile, y, ox = 0, oy = 0, fw = tw * bs;
+
+		if (!h3x_untile(bytes + (unsigned long)f * tile, have < tile ? have : tile, linear, tw, tw, block, block == 4 && bs == 1 ? 4 : 2) ||
+			!image_decode((unsigned short)format, fw, fw, linear, top, face))
+		{
+			ok = FALSE;
+			break;
+		}
+		if (slot >= 0)
+		{
+			ox = (unsigned long)h3cube_slot_place[slot][0] * bs;
+			oy = (unsigned long)h3cube_slot_place[slot][1] * bs;
+			if (ox + side > fw || oy + side > fw)
+			{
+				ok = FALSE;
+				break;
+			}
+		}
+		for (y = 0; y < side; y++)
+		{
+			unsigned long x;
+
+			for (x = 0; x < side; x++)
+			{
+				unsigned char const *in = face + 4 * ((y + oy) * fw + x + ox);
+				unsigned char *out = atlas + 4 * (y * 6 * side + (unsigned long)f * side + x);
+
+				out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = in[3];
+			}
+		}
+	}
+	free(bytes);
+	free(linear);
+	free(face);
+	if (!ok)
+	{
+		free(atlas);
+		return NULL;
+	}
+	*side_out = (int)side;
+	/* (RL-7a item 4: the cubes' R, G, B through the 360 curve - code 0 here, h3t4_curve - their alpha straight) */
+	*curve_out = 0;
+	return atlas;
+}
+
+/* an atlas made a store texture (its own, no tag: h3_tag -2); its index, NONE none */
+H3_ALIGN static long h3cube_store(unsigned char *atlas, int side, int curve)
+{
+	long i = NONE;
+	struct h3t4_texture *t;
+
+	pthread_mutex_lock(&h3t4.lock);
+	if (h3t4.textures && h3t4.texture_count < H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS)
+	{
+		i = h3t4.texture_count;
+		t = &h3t4.textures[i];
+		memset(t, 0, sizeof(*t));
+		t->h3_tag = -2;
+		t->format = 11;
+		t->width = (unsigned short)(6 * side);
+		t->height = (unsigned short)side;
+		t->curve = (unsigned char)curve;
+		t->raw = atlas;
+		t->raw_size = 6UL * side * side * 4;
+		t->read_done = TRUE;
+		t->source.page = NONE;
+		h3t4.texture_count++;
+	}
+	pthread_mutex_unlock(&h3t4.lock);
+	if (i == NONE)
+		free(atlas);
+	return i;
+}
+
+H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long count, float (*out)[3]);
+/* (the make's: this BSP's points as h3cube_positions reads them, their cube by its index in the bitmap) */
+static struct h3cube_point h3cube_new_points[4096];
+static long h3cube_new_point_count;
+
+/* a BSP's cube map bitmap: the bitmap named <scenario>_<the BSP's own name>_cubemaps (Sandtrap: levels\multi\shrine\
+shrine_shrine_cubemaps; the scenario's BSP block names it too); NONE none */
+H3_ALIGN static long h3cube_bitmap_of(struct build *build, long sbsp_tag)
+{
+	struct h3_cache *cache = build->cache;
+	char const *name = h3_cache_tag_name(cache, sbsp_tag), *short_name;
+	char want[160];
+	long n = h3_cache_tag_count(cache), i;
+	size_t wl;
+
+	if (!name || !*name)
+		return NONE;
+	short_name = strrchr(name, '\\');
+	short_name = short_name ? short_name + 1 : name;
+	snprintf(want, sizeof(want), "_%s_cubemaps", short_name);
+	wl = strlen(want);
+	for (i = 0; i < n; i++)
+	{
+		struct h3_cache_tag t;
+		char const *b;
+		size_t bl;
+
+		if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'bitm' || !(b = h3_cache_tag_name(cache, i)))
+			continue;
+		bl = strlen(b);
+		if (bl > wl && !strcmp(b + bl - wl, want))
+			return i;
+	}
+	return NONE;
+}
+
+/* (the make, after the sandbox's records) every BSP's cube map bitmap's cubes read and placed */
+H3_ALIGN static void h3cube_make(struct build *build)
+{
+	struct h3_cache *cache = build->cache;
+	long n = h3_cache_tag_count(cache), i, made = 0;
+
+	/* (a part's make - a campaign zone made in play - keeps the level's: every BSP's cubes are read with the level) */
+	if (make_part.active)
+		return;
+	pthread_mutex_lock(&h3cube.lock);
+	h3cube.count = 0;
+	h3cube.point_count = 0;
+	h3cube.generation = h3t4.generation;
+	pthread_mutex_unlock(&h3cube.lock);
+	if (!h3t4_wanted() || !h3o8_objects_on() || build->menu_level || h3_odst || !h3_obj8_on("HALO_H3_LEVEL_CUBES") || !h3t4.textures)
+		return;
+	for (i = 0; i < n; i++)
+	{
+		struct h3_cache_tag t;
+		long tag, image_count = 0, k;
+		unsigned long images = 0;
+		float (*positions)[3];
+		long *entries;
+		int placed;
+
+		if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'sbsp')
+			continue;
+		tag = h3cube_bitmap_of(build, i);
+		if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x60, 0x30, &image_count, &images) || image_count < 1)
+			continue;
+		positions = calloc((size_t)image_count, sizeof(*positions));
+		entries = calloc((size_t)image_count, sizeof(*entries));
+		h3cube_new_point_count = 0;
+		placed = positions && entries ? h3cube_positions(build, i, image_count, positions) : 0;
+		for (k = 0; entries && k < image_count; k++)
+			entries[k] = NONE;
+		for (k = 0; entries && k < image_count && h3cube.count < H3CUBE_MAXIMUM; k++)
+		{
+			int side = 0, curve = 0;
+			unsigned char *atlas = h3cube_atlas(build, tag, k, &side, &curve);
+			long texture;
+
+			if (!atlas)
+				continue;
+			/* (logged: each face's mean radiance - rgb x alpha x 256, the codes through a 2.2 power for the log only) */
+			if (getenv("HALO_H3_OBJ8_LOG") && k < 3)
+			{
+				int f2;
+				char line[200];
+				size_t ln = 0;
+
+				for (f2 = 0; f2 < 6; f2++)
+				{
+					double sum = 0.0;
+					long x2, y2;
+
+					for (y2 = 0; y2 < side; y2++)
+						for (x2 = 0; x2 < side; x2++)
+						{
+							unsigned char const *q = atlas + 4 * ((unsigned long)y2 * 6 * side + (unsigned long)f2 * side + x2);
+
+							sum += pow((q[1] / 255.0), 2.2) * (q[3] / 255.0) * 256.0;
+						}
+					ln += (size_t)snprintf(line + ln, sizeof(line) - ln, " %.3f", sum / ((double)side * side));
+				}
+				platform_log("h3 cube: cube %ld faces' mean green (+x -x +y -y +z -z):%s", k, line);
+			}
+			texture = h3cube_store(atlas, side, curve);
+			if (texture == NONE)
+				continue;
+			pthread_mutex_lock(&h3cube.lock);
+			h3cube.cubes[h3cube.count].texture = texture;
+			h3cube.cubes[h3cube.count].side = side;
+			h3cube.cubes[h3cube.count].placed = placed;
+			if (placed)
+				memcpy(h3cube.cubes[h3cube.count].position, positions[k], sizeof(positions[k]));
+			entries[k] = h3cube.count;
+			h3cube.count++;
+			pthread_mutex_unlock(&h3cube.lock);
+			made++;
+			if (getenv("HALO_H3_OBJ8_LOG"))
+				platform_log("h3 cube: %s cube %ld: %d a side, curve %d, %s %.1f %.1f %.1f", h3_cache_tag_name(cache, tag), k, side, curve,
+					placed ? "at" : "not placed", placed ? positions[k][0] : 0.0f, placed ? positions[k][1] : 0.0f, placed ? positions[k][2] : 0.0f);
+		}
+		/* (the points whose cube was read) */
+		pthread_mutex_lock(&h3cube.lock);
+		for (k = 0; entries && k < h3cube_new_point_count && h3cube.point_count < 4096; k++)
+		{
+			if (entries[h3cube_new_points[k].entry] == NONE)
+				continue;
+			h3cube.points[h3cube.point_count] = h3cube_new_points[k];
+			h3cube.points[h3cube.point_count++].entry = entries[h3cube_new_points[k].entry];
+		}
+		pthread_mutex_unlock(&h3cube.lock);
+		free(positions);
+		free(entries);
+	}
+	platform_log("h3 cube: the level's cube maps: %ld cubes read, %ld points placing them", made, h3cube.point_count);
+}
+
+/* (the render thread) the nearest placed cube to a point: its store texture and side; FALSE none */
+H3_ALIGN static boolean h3cube_nearest(float const point[3], long *texture, int *side)
+{
+	long i, best = NONE;
+	float best_d = 3.0e38f;
+
+	if (h3cube.generation != h3t4.generation)
+		return FALSE;
+	pthread_mutex_lock(&h3cube.lock);
+	for (i = 0; i < h3cube.point_count; i++)
+	{
+		float dx = h3cube.points[i].position[0] - point[0], dy = h3cube.points[i].position[1] - point[1],
+			dz = h3cube.points[i].position[2] - point[2], d = dx * dx + dy * dy + dz * dz;
+
+		if (d < best_d)
+			best_d = d, best = h3cube.points[i].entry;
+	}
+	for (i = 0; best == NONE && i < h3cube.count; i++)
+	{
+		float dx, dy, dz, d;
+
+		if (!h3cube.cubes[i].placed)
+			continue;
+		dx = h3cube.cubes[i].position[0] - point[0];
+		dy = h3cube.cubes[i].position[1] - point[1];
+		dz = h3cube.cubes[i].position[2] - point[2];
+		d = dx * dx + dy * dy + dz * dz;
+		if (d < best_d)
+			best_d = d, best = i;
+	}
+	if (best != NONE)
+	{
+		*texture = h3cube.cubes[best].texture;
+		*side = h3cube.cubes[best].side;
+	}
+	pthread_mutex_unlock(&h3cube.lock);
+	return best != NONE;
+}
+
+/* the cubes' places (INFERRED from the tags: each cluster's block at +0x10c, 16 bytes an entry - a point, then two shorts,
+the cube maps it names (Sandtrap's clusters: (12.4, 1.4, -23.4) 15 15; (-0.2, -55.1, -21.2) 1 1, (-0.1, -41.1, -21.1) 13 13)):
+a cube's place = the mean of the points that name it first. Its count of placed cubes */
+H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long count, float (*out)[3])
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	long cluster_count = 0, c, k, placed = 0;
+	unsigned long clusters = 0;
+	int *hits = calloc((size_t)count, sizeof(int));
+
+	if (!hits || !h3_cache_tag_get(cache, sbsp_tag, &t) ||
+		!h3_cache_block(cache, t.address + H3_SBSP_CLUSTERS, H3_CLUSTER_SIZE, &cluster_count, &clusters))
+	{
+		free(hits);
+		return 0;
+	}
+	for (c = 0; c < cluster_count; c++)
+	{
+		long point_count = 0;
+		unsigned long points = 0;
+
+		if (!h3_cache_block(cache, clusters + H3_CLUSTER_SIZE * (unsigned long)c + 0x10C, 16, &point_count, &points) || point_count > 64)
+			continue;
+		for (k = 0; k < point_count; k++)
+		{
+			unsigned char const *e = h3_cache_at(cache, points + 16 * (unsigned long)k, 16);
+			long cube;
+
+			if (!e)
+				continue;
+			cube = (short)read16(e + 12);
+			if (cube < 0 || cube >= count || !(readf(e) > -1.0e5f && readf(e) < 1.0e5f))
+				continue;
+			if (h3cube_new_point_count < 4096)
+			{
+				h3cube_new_points[h3cube_new_point_count].position[0] = readf(e);
+				h3cube_new_points[h3cube_new_point_count].position[1] = readf(e + 4);
+				h3cube_new_points[h3cube_new_point_count].position[2] = readf(e + 8);
+				h3cube_new_points[h3cube_new_point_count++].entry = cube;
+			}
+			out[cube][0] += readf(e);
+			out[cube][1] += readf(e + 4);
+			out[cube][2] += readf(e + 8);
+			hits[cube]++;
+		}
+	}
+	for (k = 0; k < count; k++)
+	{
+		if (hits[k])
+		{
+			out[k][0] /= (float)hits[k];
+			out[k][1] /= (float)hits[k];
+			out[k][2] /= (float)hits[k];
+			placed++;
+		}
+		else
+			out[k][0] = out[k][1] = out[k][2] = 1.0e9f;
+	}
+	free(hits);
+	return placed > 0;
+}

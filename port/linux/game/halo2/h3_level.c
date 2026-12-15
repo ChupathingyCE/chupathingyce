@@ -13616,6 +13616,7 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 static long h3o8_asking_object = NONE;
 #include "h3_tex4.inc"
 #include "h3_obj8.inc"
+#include "h3_cube.inc"
 
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
@@ -27209,6 +27210,8 @@ part_things_done:
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
 		/* (rfix8, h3_obj8.inc: the sandbox's materials' own records) */
 		h3o8_sandbox_records_make(build, sandbox);
+		/* (h3-models1: the level's cube maps, RL-7a item 4) */
+		h3cube_make(build);
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();
