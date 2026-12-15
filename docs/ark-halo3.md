@@ -10,7 +10,8 @@ build and try it, how to test a change, and what is still open.
 
 | Step | What it adds | State |
 |---|---|---|
-| 1 | The game picked (`halo3`), its maps found | this page's pull request |
+| 1 | The game picked (`halo3`), its maps found | in |
+| - | A per-tick state trace, to check a change plays the same | this page's pull request |
 | 2 | Its maps' tags read (the 360's and MCC's cache files) | next |
 | 3 | Its levels drawn: structure, textures, lighting, sky | later |
 | 4 | Its objects: bipeds, weapons, vehicles, physics | later |
@@ -84,6 +85,26 @@ Project Ark's Halo 2.
   found, on made-up folders (no game file needed).
 - `python3 tools/port_neutrality_check.py`: Halo itself must stay byte for
   byte the same. No game unit (`source/`) may differ.
+- **Does it still play the same?** A build with `--ark` writes a per-tick trace
+  of the game when asked (`port/linux/game/ark/ark_state_trace.c`):
+
+  ```sh
+  HALO_STATE_TRACE=before.csv HALO_PACK_MENUS=halo3 build/linux/chupathingy --play
+  ```
+
+  One row a tick per player: position, velocity, aim, vitality, weapon, and
+  digests of every object's, actor's and the player unit's state.
+  `HALO_STATE_TRACE_OBJECTS` and `HALO_STATE_TRACE_ACTORS` add a row per object
+  and per AI actor. Play the same inputs before and after a change (a recorded
+  game, or the scripted test input) and compare:
+
+  ```sh
+  python3 tools/state_trace_diff.py before.csv after.csv
+  ```
+
+  It prints the first tick and field that differ, or nothing and exit 0 when
+  the runs agree. `python3 -m pytest tools/test_state_trace_diff.py` tests the
+  tool itself.
 - The CI tests (`.github/actions/linux-tests`) and
   `tools/test_determinism_local.py` (Halo's own replays).
 - Code under `source/` is also built for the consoles: a change there needs
