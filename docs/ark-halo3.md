@@ -11,7 +11,8 @@ build and try it, how to test a change, and what is still open.
 | Step | What it adds | State |
 |---|---|---|
 | 1 | The game picked (`halo3`), its maps found | in |
-| - | A per-tick state trace, to check a change plays the same | this page's pull request |
+| - | A per-tick state trace, to check a change plays the same | in |
+| - | The engine asks the mode for a Halo 3 map's level (made as it loads, no file) | this page's pull request |
 | 2 | Its maps' tags read (the 360's and MCC's cache files) | next |
 | 3 | Its levels drawn: structure, textures, lighting, sky | later |
 | 4 | Its objects: bipeds, weapons, vehicles, physics | later |
@@ -73,6 +74,18 @@ chupathingyce: ark: Halo 3 is on (an early look: offline and split screen), its 
 or, without the maps, `ark: Halo 3 is picked, but its maps are not here`.
 The game itself plays Halo until the next steps land.
 
+To ask for a Halo 3 map by name (a split screen game on it, no menus):
+
+```sh
+HALO_PACK_MENUS=halo3 HALO_NETWORK_TEST=local:guardian@halo3 build/linux/chupathingy --play
+```
+
+The engine asks the mode for the map's level: a Halo 3 level has no cache
+file, it is made in memory from the player's map as it loads. Until its cache
+files are read (step 2) and its levels made (step 3), the terminal says
+`ark: halo3: guardian could not be made playable: ...` and the game stays on
+its menu.
+
 The setup screen's Play list offers Halo 3 only once its levels play
 (`ARK_HALO3_PLAYABLE` in `port/linux/include/ark_names.h`); a local build can
 add `-DARK_HALO3_PLAYABLE=1` to see the row. In the mode, games on other
@@ -109,6 +122,13 @@ Project Ark's Halo 2.
   `tools/test_determinism_local.py` (Halo's own replays).
 - Code under `source/` is also built for the consoles: a change there needs
   `ninja xbox` before it is merged.
+- **Hooks in the shared code.** A call from `source/` into the mode is one
+  line, `ARK(code)` or `ARK_ELSE(with_mode, without)`
+  (`port/linux/include/ark_hooks.h`): without `--ark` it is nothing, so each
+  unit compiles line for line as before. A hook needing more than a line is a
+  `#ifdef HALO_ARK` block calling into `port/linux/game/ark_mode.c`.
+  `python3 -m pytest tools/test_ark_hooks.py` checks the macros and that every
+  hook closes on its line.
 
 ## Where its Halo 3 knowledge comes from
 
