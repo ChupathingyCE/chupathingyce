@@ -382,6 +382,12 @@ void h3_obj8_point_lights_get(float out[2][12])
 	memcpy(out, model_point_lights, sizeof(model_point_lights));
 }
 
+/* (h3-models1) the object whose model is being drawn, NONE none */
+long h3_obj8_model_object(void)
+{
+	return model_object;
+}
+
 /* (render11, the rfix10 audit's M3) the definition (its tag datum) of the object whose model is being drawn - a
 first-person draw's none -, NONE: h3_obj8.inc's per-object change colours (RT-3b) */
 long h3_obj8_model_definition(void)
@@ -393,17 +399,23 @@ long h3_obj8_model_definition(void)
 	return object->definition_index;
 }
 
-/* (h3-models1, RL-7a item 4) the model being drawn's place - its object's bounding sphere's centre (a first-person
-draw's: its weapon's, at the player): TRUE and out, FALSE none */
+/* (h3-models1, render-lighting.md RL-7c) the model being drawn's origin - its object's place (node 0's; a first-person
+draw's: the player's, its weapon's holder): TRUE and out, FALSE none */
 int h3_obj8_model_centre(float out[3])
 {
 	struct object_datum *object;
+	long index = model_object;
+	real_point3d origin;
 	int k;
 
-	if (model_object == NONE || !(object = object_try_and_get(model_object)))
+	if (index == NONE || !(object = object_try_and_get(index)))
 		return 0;
+	if (model_first_person && object->object.parent_object_index != NONE && object_try_and_get(object->object.parent_object_index))
+		index = object->object.parent_object_index;
+	/* (the world origin: an attached object's place is its parent's frame's) */
+	object_get_origin(index, &origin);
 	for (k = 0; k < 3; k++)
-		out[k] = object->object.bounding_sphere_center.n[k];
+		out[k] = origin.n[k];
 	return 1;
 }
 
@@ -450,9 +462,10 @@ view, whose colours are the player's unit's: TRUE and out (four rgb, as stored: 
 profile's look where the front end set one (h3_menu_appearance_set), else HALO_H3_PLAYER_COLOR / _COLOR2 (RRGGBB), else
 the referee profile's olive 546E26 for both; in a team game the primary is the team's from the table. The tertiary is
 the profile's detail colour (else the secondary) and the quaternary the secondary: INFERRED, the spec names only two.
-A biped with no player and no actor (a script's - the range's target dummy, mp_masterchief) takes the profile's too:
-a STAND-IN for Q-MD-5 (retail draws that dummy olive), HALO_H3_PLAYER_COLOURS_DUMMY=0 off.
-HALO_H3_PLAYER_COLOURS=0: as render11 */
+A biped with no player and no actor (a script's - the range's target dummy) takes its own tag's colours, not the
+profile's (render-textures.md RT-3d, Q-MD-5's answer): mp_masterchief's change colour blocks 0 and 1, variant
+`default` (0.2275 0.2471 0.1373 / 0.1647 0.1765 0.1216 measured), read at the make (h3_obj8_dummy_colours_set);
+HALO_H3_PLAYER_COLOURS_DUMMY=0 off. HALO_H3_PLAYER_COLOURS=0: as render11 */
 int h3_menu_appearance_colours(unsigned long *primary, unsigned long *secondary, unsigned long *detail);
 
 static unsigned long player_colour_setting(char const *name, unsigned long fallback)
@@ -460,6 +473,15 @@ static unsigned long player_colour_setting(char const *name, unsigned long fallb
 	char const *v = getenv(name);
 
 	return v && *v ? strtoul(v, NULL, 16) & 0xFFFFFFUL : fallback;
+}
+
+static float dummy_colours[2][3];
+static int dummy_known;
+
+void h3_obj8_dummy_colours_set(float const colours[2][3], int known)
+{
+	memcpy(dummy_colours, colours, sizeof(dummy_colours));
+	dummy_known = known;
 }
 
 int h3_obj8_player_colours(float out[4][3])
@@ -497,8 +519,19 @@ int h3_obj8_player_colours(float out[4][3])
 		if (game_engine_has_teams() && player->team_index >= 0 && player->team_index < 11)
 			team = (int)player->team_index;
 	}
-	else if (!dummy || unit->unit.actor_index != NONE || object->object.type != _object_type_biped)
-		return 0;
+	else
+	{
+		if (!dummy || !dummy_known || unit->unit.actor_index != NONE || object->object.type != _object_type_biped)
+			return 0;
+		/* (RT-3d: the tag's own two colours; the third and fourth black - the tag has two blocks, RT-3b) */
+		for (k = 0; k < 3; k++)
+		{
+			out[0][k] = dummy_colours[0][k];
+			out[1][k] = dummy_colours[1][k];
+			out[2][k] = out[3][k] = 0.0f;
+		}
+		return 1;
+	}
 	if (!h3_menu_appearance_colours(&colours[0], &colours[1], &colours[2]))
 	{
 		colours[0] = player_colour_setting("HALO_H3_PLAYER_COLOR", 0x546E26UL);
@@ -1050,8 +1083,10 @@ void h3_obj8_point_lights(void const *constants) { (void)constants; }
 void h3_obj8_point_lights_get(float out[2][12]) { memset(out, 0, sizeof(float[2][12])); }
 int h3_obj8_colour_mode(void const *colours) { (void)colours; return 0; }
 int h3_obj8_player_colours(float out[4][3]) { (void)out; return 0; }
+void h3_obj8_dummy_colours_set(float const colours[2][3], int known) { (void)colours; (void)known; }
 int h3_obj8_model_centre(float out[3]) { (void)out; return 0; }
 long h3_obj8_model_definition(void) { return -1; }
+long h3_obj8_model_object(void) { return -1; }
 int h3_obj8_on(char const *name) { (void)name; return 0; }
 void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]) { (void)camera; (void)frustum; memset(rays, 0, sizeof(float[3][3])); memset(origin, 0, sizeof(float[3])); }
 void h3_obj8_lighting(void const *lighting, float out[5][3]) { (void)lighting; memset(out, 0, sizeof(float[5][3])); }

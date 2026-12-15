@@ -102,6 +102,7 @@ lights (H3), whether RT-8 may draw it (L5) */
 int h3_obj8_colour_mode(void const *colours);
 int h3_obj8_player_colours(float out[4][3]);
 long h3_obj8_model_definition(void);
+long h3_obj8_model_object(void);
 int h3_obj8_dominant(float direction[3], float intensity[3]);
 int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]);
 void h3_obj8_point_lights_get(float out[2][12]);
@@ -263,7 +264,17 @@ HALO_H3_OBJ_DISC_MATERIALS=0: none of this (rfix7). HALO_H3_OBJ8_LOG=1 logs each
 
 /* (rfix9) a Halo 3 object's own change colours (obje 0xD4, 0x18 each; the first initial permutation's colour, 0x20 each:
 a weight, then the colour at 4) into own, how many (0..4). INFERRED as Q-R8-1 (which permutation, which bound) */
+H3_ALIGN static int h3o8_object_colours_bounds(struct h3_cache *cache, long object_tag, float own[4][3], float upper[4][3]);
+
 H3_ALIGN static int h3o8_object_colours(struct h3_cache *cache, long object_tag, float own[4][3])
+{
+	float upper[4][3];
+
+	return h3o8_object_colours_bounds(cache, object_tag, own, upper);
+}
+
+/* (h3-models1, RT-3c) the same, with each colour's upper bound (the entry's 0x10) */
+H3_ALIGN static int h3o8_object_colours_bounds(struct h3_cache *cache, long object_tag, float own[4][3], float upper[4][3])
 {
 	long colour_count = 0;
 	unsigned long colours_at = 0;
@@ -284,8 +295,10 @@ H3_ALIGN static int h3o8_object_colours(struct h3_cache *cache, long object_tag,
 		for (k = 0; k < 3; k++)
 		{
 			float c = h3_cache_readf(cache, permutations_at + 4 + 4 * (unsigned long)k);
+			float u = h3_cache_readf(cache, permutations_at + 0x10 + 4 * (unsigned long)k);
 
 			own[i][k] = c >= 0.0f && c <= 4.0f ? c : 1.0f;
+			upper[i][k] = u >= 0.0f && u <= 4.0f ? u : own[i][k];
 		}
 		own_count = i + 1;
 	}
@@ -303,7 +316,7 @@ static struct
 {
 	pthread_mutex_t lock;
 	boolean lock_made;
-	struct h3o8_prop_colours { unsigned long definition; int count; float colour[4][3]; boolean logged; char name[64]; } *entries;
+	struct h3o8_prop_colours { unsigned long definition; int count; float colour[4][3]; float upper[4][3]; boolean logged; char name[64]; } *entries;
 	long count, capacity;
 	long added, none;           /* (render11 audit M5: the level's objects added, those naming no colours) */
 } h3o8_props = { PTHREAD_MUTEX_INITIALIZER, TRUE };
@@ -341,7 +354,7 @@ H3_ALIGN static void h3o8_props_add(struct build *build, unsigned long definitio
 
 	memset(&e, 0, sizeof(e));
 	e.definition = definition;
-	e.count = h3o8_object_colours(build->cache, object_tag, e.colour);
+	e.count = h3o8_object_colours_bounds(build->cache, object_tag, e.colour, e.upper);
 	snprintf(e.name, sizeof(e.name), "%s", object_tag != NONE && h3_cache_tag_name(build->cache, object_tag) ?
 		tag_short_name(h3_cache_tag_name(build->cache, object_tag)) : "none");
 	h3o8_props_lock();
@@ -362,8 +375,69 @@ H3_ALIGN static void h3o8_props_add(struct build *build, unsigned long definitio
 	pthread_mutex_unlock(&h3o8_props.lock);
 }
 
+/* (h3-models1, RT-3c) a point t of the way from a to b in hue / saturation / value (hue the short way round), each
+channel truncated to 8 bits */
+H3_ALIGN static void h3o8_rgb_hsv(float const c[3], float hsv[3])
+{
+	float mx = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]);
+	float mn = c[0] < c[1] ? (c[0] < c[2] ? c[0] : c[2]) : (c[1] < c[2] ? c[1] : c[2]), d = mx - mn, h = 0.0f;
+
+	if (d > 1e-6f)
+	{
+		if (mx == c[0])
+			h = (c[1] - c[2]) / d;
+		else if (mx == c[1])
+			h = 2.0f + (c[2] - c[0]) / d;
+		else
+			h = 4.0f + (c[0] - c[1]) / d;
+		h /= 6.0f;
+		if (h < 0.0f)
+			h += 1.0f;
+	}
+	hsv[0] = h;
+	hsv[1] = mx > 1e-6f ? d / mx : 0.0f;
+	hsv[2] = mx;
+}
+
+H3_ALIGN static void h3o8_hsv_point(float const a[3], float const b[3], float t, float out[3])
+{
+	float ha[3], hb[3], h, sat, v, f, p, q, w, rgb[3];
+	int k, sector;
+
+	h3o8_rgb_hsv(a, ha);
+	h3o8_rgb_hsv(b, hb);
+	if (hb[0] - ha[0] > 0.5f)
+		hb[0] -= 1.0f;
+	else if (ha[0] - hb[0] > 0.5f)
+		hb[0] += 1.0f;
+	h = ha[0] + (hb[0] - ha[0]) * t;
+	h -= floorf(h);
+	sat = ha[1] + (hb[1] - ha[1]) * t;
+	v = ha[2] + (hb[2] - ha[2]) * t;
+	sector = (int)(h * 6.0f) % 6;
+	f = h * 6.0f - floorf(h * 6.0f);
+	p = v * (1.0f - sat);
+	q = v * (1.0f - sat * f);
+	w = v * (1.0f - sat * (1.0f - f));
+	switch (sector)
+	{
+		case 0: rgb[0] = v, rgb[1] = w, rgb[2] = p; break;
+		case 1: rgb[0] = q, rgb[1] = v, rgb[2] = p; break;
+		case 2: rgb[0] = p, rgb[1] = v, rgb[2] = w; break;
+		case 3: rgb[0] = p, rgb[1] = q, rgb[2] = v; break;
+		case 4: rgb[0] = w, rgb[1] = p, rgb[2] = v; break;
+		default: rgb[0] = v, rgb[1] = p, rgb[2] = q; break;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		float c = rgb[k] < 0.0f ? 0.0f : rgb[k] > 1.0f ? 1.0f : rgb[k];
+
+		out[k] = floorf(c * 255.0f) / 255.0f;
+	}
+}
+
 /* the drawn object's own colours (its definition's tag datum), their count; -1 not a level object's */
-H3_ALIGN static int h3o8_props_find(unsigned long definition, float out[4][3], char const *material)
+H3_ALIGN static int h3o8_props_find(unsigned long definition, float out[4][3], float upper[4][3], char const *material)
 {
 	long i;
 	int count = -1;
@@ -376,6 +450,7 @@ H3_ALIGN static int h3o8_props_find(unsigned long definition, float out[4][3], c
 		if (h3o8_props.entries[i].definition == definition)
 		{
 			memcpy(out, h3o8_props.entries[i].colour, sizeof(float[4][3]));
+			memcpy(upper, h3o8_props.entries[i].upper, sizeof(float[4][3]));
 			count = h3o8_props.entries[i].count;
 			/* (render11 audit M5: each level object's first change-colour draw logged - RT-3b at work) */
 			if (!h3o8_props.entries[i].logged)
@@ -931,7 +1006,11 @@ static char const h3o8_source[] =
 	"		float lobe = nl > 0.0 ? min(pow(nh, power) * nl, highlight_cap(n)) : 0.0;\n"
 	"		float pf = fract(h2u[38].y);\n"
 	"		vec3 phong_light = pf > 0.4 ? fitted : pf > 0.1 ? dominant : diffuse_light;\n"
-	"		specular = mix(tint, tint * albedo, h2u[13].y) * h2u[12].z * phong_light * lobe;\n"
+	/* (h3-models1, render-lighting.md RL-15 item 1: one specular colour = (1 - b) x the normal->glancing tint + b x albedo,
+	b = albedo_specular_tint_blend - on the highlight, the area term and the reflection alike; h2u[55].y 1, else render11's
+	tint x mix(1, albedo, b): HALO_H3_OBJ8_RL15=0) */
+	"		vec3 sc = h2u[55].y > 0.5 ? mix(tint, albedo, h2u[13].y) : mix(tint, tint * albedo, h2u[13].y);\n"
+	"		specular = sc * h2u[12].z * phong_light * lobe;\n"
 	"	}\n"
 "	specular *= h2u[12].x * mask * h2u[30].x;\n"
 	/* (rfix8: a sandbox object's area and environment specular per pixel - its reflectance at this view (two-lobe phong:
@@ -946,7 +1025,8 @@ static char const h3o8_source[] =
 	Before: the per-view share bounded at 0.08 and the probe's light at the reflection as the environment) */
 	"	if (h2u[31].y > 0.5 && h2u[53].y > 0.5 && h2u[51].w > 0.5)\n"
 	"	{\n"
-	"		vec3 f0 = model == 2 ? mix(mix(h2u[17].rgb, h2u[18].rgb, edge), mix(h2u[17].rgb, h2u[18].rgb, edge) * albedo, h2u[13].y) : mix(h2u[15].rgb, albedo, h2u[13].y);\n"
+	"		vec3 tm = mix(h2u[17].rgb, h2u[18].rgb, edge);\n"
+	"		vec3 f0 = model == 2 ? (h2u[55].y > 0.5 ? mix(tm, albedo, h2u[13].y) : mix(tm, tm * albedo, h2u[13].y)) : mix(h2u[15].rgb, albedo, h2u[13].y);\n"
 	"		vec3 rd = reflect(-v, n);\n"
 	"		vec3 area = h2u[54].w > 0.5 ? f0 * sh_light(rd) : vec3(0.0);\n"
 	"		float ao = h2u[54].y;\n"
@@ -1225,7 +1305,25 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		u[30][2] = (float)mode;
 		/* (render11, M3: a level object with no engine change colours - a prop - takes its own, black past its count) */
 		if (!mode && h3_obj8_on("HALO_H3_OBJ8_PROP_COLOURS") && h3_obj8_on("HALO_H3_OBJ8_PER_OBJECT") && h3_obj8_model_definition() != NONE)
-			own_count = h3o8_props_find((unsigned long)h3_obj8_model_definition(), own, r->name);
+		{
+			float upper[4][3];
+
+			own_count = h3o8_props_find((unsigned long)h3_obj8_model_definition(), own, upper, r->name);
+			/* (h3-models1, render-textures.md RT-3c: each object its own point between its entry's bounds, on the line in
+			hue / saturation / value (hue the short way), one fraction t for the object, truncated to 8 bits; t from the
+			object's index - INFERRED: the original takes it from the object's random seed. HALO_H3_PROP_COLOUR_POINT=0:
+			the lower bound, as render11) */
+			if (own_count > 0 && h3_obj8_on("HALO_H3_PROP_COLOUR_POINT"))
+			{
+				long object = h3_obj8_model_object();
+				unsigned long hash = (unsigned long)(object & 0xFFFF) * 2654435761UL;
+				float t = (float)((hash >> 8) & 0xFFFF) / 65535.0f;
+				int j;
+
+				for (j = 0; j < own_count && j < 4; j++)
+					h3o8_hsv_point(own[j], upper[j], t, own[j]);
+			}
+		}
 		for (i = 0; i < 4; i++)
 			for (k = 0; k < 3; k++)
 				u[31 + i][k] = mode && first + i < 4 ? c[first + i][k] : own_count < 0 || r->change_from_material[i] ? r->change_default[i][k] :
@@ -1270,7 +1368,13 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			{
 				int h3_model_first_person(void);
 
-				u[50][3] = h3_model_first_person() ? 2.0f : 1.0f;
+				/* (h3-models1, render-lighting.md RL-16: the first-person weapon and arms take the player's probe's full SH
+				sum - no ambient floor in this per-pixel path; HALO_H3_FP_FULL_SH=0: the floor, as render11) */
+				static int full = -1;
+
+				if (full < 0)
+					full = h3_obj8_on("HALO_H3_FP_FULL_SH");
+				u[50][3] = h3_model_first_person() && !full ? 2.0f : 1.0f;
 			}
 		}
 	}
@@ -1319,6 +1423,13 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		u[54][0] = 0.282f * (u[46][0] + u[46][1] + u[46][2]) / 3.0f;
 		if (u[54][0] < 0.001f)
 			u[54][0] = 0.001f;
+		{
+			static int rl15 = -1;
+
+			if (rl15 < 0)
+				rl15 = h3_obj8_on("HALO_H3_OBJ8_RL15");
+			u[54][1] = rl15 ? 1.0f : 0.0f;
+		}
 		if (level_cube && u[30][1] > 0.5f && m->environment != 0 && h3_obj8_model_centre(centre) && h3cube_nearest(centre, &cube, &side) &&
 			h3t4_bind(8, cube, 4))
 		{

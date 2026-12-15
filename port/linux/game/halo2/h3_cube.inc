@@ -32,7 +32,10 @@ static struct
 	struct h3cube_entry { float position[3]; long texture; int side; boolean placed; } cubes[H3CUBE_MAXIMUM];
 	/* (the clusters' points, each naming a cube: entry index) */
 	long point_count;
-	struct h3cube_point { float position[3]; long entry; } points[4096];
+	struct h3cube_point { float position[3]; long entry; long cluster; } points[4096];
+	/* (RL-7c: every BSP's clusters' bounds - x0 x1 y0 y1 z0 z1 - the point lists' owners) */
+	long cluster_count;
+	float cluster_bounds[2048][6];
 } h3cube = { PTHREAD_MUTEX_INITIALIZER };
 
 /* (INFERRED from the tags, h3-models1's scans) a 360 bitmap's images are 0x38 bytes apart. A bitmap of many small cubes
@@ -70,13 +73,18 @@ H3_ALIGN static unsigned char *h3cube_image_bytes(struct build *build, long tag,
 		*slot = -1;
 		which = (long)(h3_cache_read32(cache, resources + 8 * (unsigned long)image_index) & 0xFFFF);
 	}
-	else if (image[0x15] < shared_count && image[0x14] < 2)
-	{
-		*slot = image[0x14];
-		which = (long)(h3_cache_read32(cache, shared + 8 * (unsigned long)image[0x15]) & 0xFFFF);
-	}
 	else
-		return NULL;
+	{
+		/* (the word at 0x14 as the tag holds it: its top byte the slot, the next the shared resource - Sandtrap's images
+		0, 1, 2: 0x00000100, 0x01000100, 0x00010100) */
+		unsigned long word = h3_cache_read32(cache, images + H3CUBE_IMAGE_STRIDE * (unsigned long)image_index + 0x14);
+		unsigned long in_slot = (word >> 24) & 0xFF, shared_index = (word >> 16) & 0xFF;
+
+		if (shared_index >= (unsigned long)shared_count || in_slot > 1)
+			return NULL;
+		*slot = (int)in_slot;
+		which = (long)(h3_cache_read32(cache, shared + 8 * shared_index) & 0xFFFF);
+	}
 	if (!h3_cache_resource_get(cache, which, &r))
 		return NULL;
 	memset(&request, 0, sizeof(request));
@@ -215,9 +223,12 @@ H3_ALIGN static long h3cube_store(unsigned char *atlas, int side, int curve)
 }
 
 H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long count, float (*out)[3]);
+H3_ALIGN static void h3o8_dummy_colours_read(struct build *build);
 /* (the make's: this BSP's points as h3cube_positions reads them, their cube by its index in the bitmap) */
 static struct h3cube_point h3cube_new_points[4096];
 static long h3cube_new_point_count;
+static float h3cube_new_cluster_bounds[2048][6];
+static long h3cube_new_cluster_count;
 
 /* a BSP's cube map bitmap: the bitmap named <scenario>_<the BSP's own name>_cubemaps (Sandtrap: levels\multi\shrine\
 shrine_shrine_cubemaps; the scenario's BSP block names it too); NONE none */
@@ -259,9 +270,11 @@ H3_ALIGN static void h3cube_make(struct build *build)
 	/* (a part's make - a campaign zone made in play - keeps the level's: every BSP's cubes are read with the level) */
 	if (make_part.active)
 		return;
+	h3o8_dummy_colours_read(build);
 	pthread_mutex_lock(&h3cube.lock);
 	h3cube.count = 0;
 	h3cube.point_count = 0;
+	h3cube.cluster_count = 0;
 	h3cube.generation = h3t4.generation;
 	pthread_mutex_unlock(&h3cube.lock);
 	if (!h3t4_wanted() || !h3o8_objects_on() || build->menu_level || h3_odst || !h3_obj8_on("HALO_H3_LEVEL_CUBES") || !h3t4.textures)
@@ -283,6 +296,7 @@ H3_ALIGN static void h3cube_make(struct build *build)
 		positions = calloc((size_t)image_count, sizeof(*positions));
 		entries = calloc((size_t)image_count, sizeof(*entries));
 		h3cube_new_point_count = 0;
+		h3cube_new_cluster_count = 0;
 		placed = positions && entries ? h3cube_positions(build, i, image_count, positions) : 0;
 		for (k = 0; entries && k < image_count; k++)
 			entries[k] = NONE;
@@ -295,7 +309,7 @@ H3_ALIGN static void h3cube_make(struct build *build)
 			if (!atlas)
 				continue;
 			/* (logged: each face's mean radiance - rgb x alpha x 256, the codes through a 2.2 power for the log only) */
-			if (getenv("HALO_H3_OBJ8_LOG") && k < 3)
+			if (getenv("HALO_H3_OBJ8_LOG") && k < 4)
 			{
 				int f2;
 				char line[200];
@@ -334,20 +348,80 @@ H3_ALIGN static void h3cube_make(struct build *build)
 				platform_log("h3 cube: %s cube %ld: %d a side, curve %d, %s %.1f %.1f %.1f", h3_cache_tag_name(cache, tag), k, side, curve,
 					placed ? "at" : "not placed", placed ? positions[k][0] : 0.0f, placed ? positions[k][1] : 0.0f, placed ? positions[k][2] : 0.0f);
 		}
-		/* (the points whose cube was read) */
+		/* (the points whose cube was read; this BSP's clusters after the earlier BSPs') */
 		pthread_mutex_lock(&h3cube.lock);
-		for (k = 0; entries && k < h3cube_new_point_count && h3cube.point_count < 4096; k++)
 		{
-			if (entries[h3cube_new_points[k].entry] == NONE)
-				continue;
-			h3cube.points[h3cube.point_count] = h3cube_new_points[k];
-			h3cube.points[h3cube.point_count++].entry = entries[h3cube_new_points[k].entry];
+			long first_cluster = h3cube.cluster_count;
+
+			for (k = 0; k < h3cube_new_cluster_count && h3cube.cluster_count < 2048; k++)
+				memcpy(h3cube.cluster_bounds[h3cube.cluster_count++], h3cube_new_cluster_bounds[k], sizeof(h3cube_new_cluster_bounds[k]));
+			for (k = 0; entries && k < h3cube_new_point_count && h3cube.point_count < 4096; k++)
+			{
+				if (entries[h3cube_new_points[k].entry] == NONE)
+					continue;
+				h3cube.points[h3cube.point_count] = h3cube_new_points[k];
+				h3cube.points[h3cube.point_count].cluster = h3cube_new_points[k].cluster == NONE ||
+					first_cluster + h3cube_new_points[k].cluster >= h3cube.cluster_count ? NONE : first_cluster + h3cube_new_points[k].cluster;
+				h3cube.points[h3cube.point_count++].entry = entries[h3cube_new_points[k].entry];
+			}
 		}
 		pthread_mutex_unlock(&h3cube.lock);
 		free(positions);
 		free(entries);
 	}
 	platform_log("h3 cube: the level's cube maps: %ld cubes read, %ld points placing them", made, h3cube.point_count);
+}
+
+/* (h3-models1, render-textures.md RT-3d) the multiplayer Spartan's own change colours for a biped with no player: its
+tag's blocks 0 and 1 (obje 0xD4, 0x18 each; their initial permutations 0x20 each: weight, lower 4, upper 0x10, variant
+name 0x1C), the entry named `default` (else one with no name; else the first); the point half way between the bounds
+(INFERRED: the measured dummy sits on its entry's value). Given to h3_object_light.c */
+void h3_obj8_dummy_colours_set(float const colours[2][3], int known);
+
+H3_ALIGN static void h3o8_dummy_colours_read(struct build *build)
+{
+	struct h3_cache *cache = build->cache;
+	long tag = h3_cache_find_tag(cache, 'bipd', "objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief");
+	struct h3_cache_tag t;
+	long count = 0, k, j;
+	unsigned long colours = 0;
+	float out[2][3] = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } };
+	int known = 0, c;
+
+	if (tag != NONE && h3_cache_tag_get(cache, tag, &t) && t.address && h3_cache_block(cache, t.address + 0xD4, 0x18, &count, &colours))
+	{
+		for (k = 0; k < 2 && k < count; k++)
+		{
+			long n = 0, best = NONE, rank = 0;
+			unsigned long entries = 0;
+
+			if (!h3_cache_block(cache, colours + 0x18 * (unsigned long)k, 0x20, &n, &entries) || n < 1)
+			{
+				/* (a block with no entries: white, RT-3c) */
+				out[k][0] = out[k][1] = out[k][2] = 1.0f;
+				continue;
+			}
+			for (j = 0; j < n; j++)
+			{
+				char const *name = h3_cache_string(cache, h3_cache_read32(cache, entries + 0x20 * (unsigned long)j + 0x1C));
+				long r = name && !strcmp(name, "default") ? 3 : !name || !name[0] ? 2 : 1;
+
+				if (r > rank)
+					rank = r, best = j;
+			}
+			for (c = 0; c < 3; c++)
+			{
+				float lo = h3_cache_readf(cache, entries + 0x20 * (unsigned long)best + 4 + 4 * (unsigned long)c);
+				float hi = h3_cache_readf(cache, entries + 0x20 * (unsigned long)best + 0x10 + 4 * (unsigned long)c);
+
+				out[k][c] = lo >= 0.0f && lo <= 1.0f && hi >= 0.0f && hi <= 1.0f ? 0.5f * (lo + hi) : 1.0f;
+			}
+			known = 1;
+		}
+	}
+	h3_obj8_dummy_colours_set(out, known);
+	platform_log("h3 obj8: RT-3d: a Spartan with no player: %s colours %.3f %.3f %.3f / %.3f %.3f %.3f", known ? "its tag's" : "no",
+		out[0][0], out[0][1], out[0][2], out[1][0], out[1][1], out[1][2]);
 }
 
 /* (the render thread) the nearest placed cube to a point: its store texture and side; FALSE none */
@@ -359,13 +433,36 @@ H3_ALIGN static boolean h3cube_nearest(float const point[3], long *texture, int 
 	if (h3cube.generation != h3t4.generation)
 		return FALSE;
 	pthread_mutex_lock(&h3cube.lock);
-	for (i = 0; i < h3cube.point_count; i++)
+	/* (RL-7c: the point nearest the object's origin among those listed by the cluster that holds it - the smallest
+	cluster whose bounds hold it, INFERRED for overlapping boxes as the spec allows; no such cluster or list: the
+	nearest point of all) */
 	{
-		float dx = h3cube.points[i].position[0] - point[0], dy = h3cube.points[i].position[1] - point[1],
-			dz = h3cube.points[i].position[2] - point[2], d = dx * dx + dy * dy + dz * dz;
+		long cluster = NONE, pass;
+		float volume = 3.0e38f;
 
-		if (d < best_d)
-			best_d = d, best = h3cube.points[i].entry;
+		for (i = 0; i < h3cube.cluster_count; i++)
+		{
+			float const *b = h3cube.cluster_bounds[i];
+
+			if (point[0] >= b[0] && point[0] <= b[1] && point[1] >= b[2] && point[1] <= b[3] && point[2] >= b[4] && point[2] <= b[5])
+			{
+				float v = (b[1] - b[0]) * (b[3] - b[2]) * (b[5] - b[4]);
+
+				if (v < volume)
+					volume = v, cluster = i;
+			}
+		}
+		for (pass = cluster != NONE && h3_obj8_on("HALO_H3_CUBE_BY_CLUSTER") ? 0 : 1; pass < 2 && best == NONE; pass++)
+			for (i = 0; i < h3cube.point_count; i++)
+			{
+				float dx = h3cube.points[i].position[0] - point[0], dy = h3cube.points[i].position[1] - point[1],
+					dz = h3cube.points[i].position[2] - point[2], d = dx * dx + dy * dy + dz * dz;
+
+				if (pass == 0 && h3cube.points[i].cluster != cluster)
+					continue;
+				if (d < best_d)
+					best_d = d, best = h3cube.points[i].entry;
+			}
 	}
 	for (i = 0; best == NONE && i < h3cube.count; i++)
 	{
@@ -410,6 +507,13 @@ H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long co
 	{
 		long point_count = 0;
 		unsigned long points = 0;
+		long here = NONE;
+
+		if (h3cube_new_cluster_count < 2048 && h3_cache_read(cache, clusters + H3_CLUSTER_SIZE * (unsigned long)c, 24,
+			h3cube_new_cluster_bounds[h3cube_new_cluster_count]))
+		{
+			here = h3cube_new_cluster_count++;
+		}
 
 		if (!h3_cache_block(cache, clusters + H3_CLUSTER_SIZE * (unsigned long)c + 0x10C, 16, &point_count, &points) || point_count > 64)
 			continue;
@@ -420,7 +524,8 @@ H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long co
 
 			if (!e)
 				continue;
-			cube = (short)read16(e + 12);
+			/* (RL-7c: position, the scenario's cube index, the bitmap's index - the image) */
+			cube = (short)read16(e + 14);
 			if (cube < 0 || cube >= count || !(readf(e) > -1.0e5f && readf(e) < 1.0e5f))
 				continue;
 			if (h3cube_new_point_count < 4096)
@@ -428,6 +533,7 @@ H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long co
 				h3cube_new_points[h3cube_new_point_count].position[0] = readf(e);
 				h3cube_new_points[h3cube_new_point_count].position[1] = readf(e + 4);
 				h3cube_new_points[h3cube_new_point_count].position[2] = readf(e + 8);
+				h3cube_new_points[h3cube_new_point_count].cluster = here;
 				h3cube_new_points[h3cube_new_point_count++].entry = cube;
 			}
 			out[cube][0] += readf(e);
