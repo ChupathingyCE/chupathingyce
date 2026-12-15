@@ -26,7 +26,9 @@ int ark_files_local(void);
 data root's maps_halo3 if it holds them, else MCC's halo3/maps in a Steam
 library. A folder counts once it holds a Halo 3 shared.map: the Xbox 360
 disc's (a big-endian cache file, version 11) or MCC's (little-endian,
-version 13, with no textures.dat beside it, which Halo 2's folder has) */
+version 13, with no textures.dat beside it, which Halo 2's folder has),
+with one of Halo 3's own levels beside it (MCC's Reach maps have the same
+header) */
 #define ARK_FILES_HALO3_MODE_ID "halo3"
 #define ARK_FILES_HALO3_FOLDER "maps_halo3"
 #define ARK_FILES_HALO3_MCC_FOLDER "halo3/maps"

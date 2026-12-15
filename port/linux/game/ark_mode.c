@@ -15,10 +15,10 @@ Everything here is an early first look, off unless picked: stock Halo, Custom
 Edition, MCC's Halo 1 maps and the packs never take these paths. Offline and
 split screen only for now, as Stubbs mode is.
 
-Halo 3 is the mode's second game (game.pack_menus = "halo3", --mode halo3):
-the player's own Halo 3 maps, MCC's or the Xbox 360 disc's, from a
-maps_halo3 folder beside maps or MCC's install (ark_files.c). What it plays
-so far, and how to try it: docs/ark-halo3.md.
+Halo 3 is the mode's second game, picked by its "halo3" id (--mode halo3,
+launcher.mode = "halo3" or HALO_PACK_MENUS=halo3): the player's own Halo 3
+maps, MCC's or the Xbox 360 disc's, from a maps_halo3 folder beside maps or
+MCC's install (ark_files.c). Nothing of it loads yet: docs/ark-halo3.md.
 */
 
 #include "cseries.h"
@@ -79,11 +79,12 @@ int ark_mode_game(
 			if (ark_files_halo3_folder(folder, sizeof(folder)))
 			{
 				game = _ark_game_halo3;
-				platform_log("ark: Halo 3 is on (an early look: offline and split screen), its maps in %s", folder);
+				platform_log("ark: " ARK_HALO3_DISPLAY_NAME " is on (an early look: offline and split screen), "
+					"its maps in %s", folder);
 			}
 			else
-				platform_log("ark: Halo 3 is picked, but its maps are not here (a " ARK_MODE_HALO3_FOLDER
-					" folder, or MCC's install): playing Halo");
+				platform_log("ark: " ARK_HALO3_DISPLAY_NAME " is picked, but its maps are not here (a "
+					ARK_MODE_HALO3_FOLDER " folder, or MCC's install): playing Halo");
 		}
 	}
 	return game;

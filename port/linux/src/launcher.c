@@ -1395,6 +1395,20 @@ static void mode_apply(int index, int picked)
 	platform_log("launcher: playing %s", index ? launcher.modes[index].id : "vanilla");
 }
 
+#ifdef HALO_ARK
+/* Project Ark's Halo 3 while its Play list row isn't offered yet
+(ARK_HALO3_PLAYABLE 0): --mode halo3 or launcher.mode = "halo3" still pick
+it for the run, as HALO_PACK_MENUS=halo3 does, so its levels can be worked
+on. 1 when id names it and the list doesn't have it (ark_mode.c says whether
+its maps are here) */
+static int mode_unlisted(const char *id)
+{
+	if (!id || !*id || mode_find(id) >= 0)
+		return 0;
+	return !SDL_strcasecmp(id, ARK_FILES_HALO3_MODE_ID) || !SDL_strcasecmp(id, ARK_FILES_HALO3_FOLDER);
+}
+#endif
+
 /* the mode started in from now on, without asking: launcher.mode (the
 older two commented out, config_launcher_mode_choose) */
 static void mode_make_default(int index)
@@ -4416,6 +4430,9 @@ void launcher_at_start(void)
 	int setup, play_now, joining, open = 0, question = 0;
 	char mode[64];
 	const char *because = "";
+#ifdef HALO_ARK
+	int unlisted = 0;
+#endif
 
 	if (launcher.shown || platform_run_is_unwatched() || !drawable(0))
 		return;
@@ -4429,9 +4446,19 @@ void launcher_at_start(void)
 
 		if (index >= 0 && launcher.modes[index].installed)
 			launcher.mode = index;
+#ifdef HALO_ARK
+		else if (mode_unlisted(mode))
+			unlisted = 1;
+#endif
 		else
 			platform_log("launcher: --mode %s: no such mode here; playing the default", mode);
 	}
+#ifdef HALO_ARK
+	/* (a saved launcher.mode the same way, unless HALO_PACK_MENUS gives this
+	run's, as mode_apply leaves it) */
+	else if (mode_unlisted(config_launcher_mode_named()) && !getenv("HALO_PACK_MENUS"))
+		unlisted = 1;
+#endif
 	if (launcher.open_on_maps)
 	{
 		open = 2;
@@ -4484,6 +4511,14 @@ void launcher_at_start(void)
 	}
 	if (!open)
 	{
+#ifdef HALO_ARK
+		if (unlisted)
+		{
+			config_set("game.pack_menus", ARK_FILES_HALO3_MODE_ID);
+			platform_log("launcher: playing %s (not in the Play list yet)", ARK_FILES_HALO3_MODE_ID);
+			return;
+		}
+#endif
 		/* (a mode named, or the default, for this run) */
 		mode_apply(launcher.mode, mode[0] != '\0');
 		return;

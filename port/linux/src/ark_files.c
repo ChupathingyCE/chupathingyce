@@ -16,7 +16,11 @@ folder is found by what it holds, a game's folder or one folder below it.
 Halo 3's maps, for the mode's Halo 3, the same two ways: maps_halo3 beside
 maps (a copy of, or a link to, MCC's halo3/maps or the Xbox 360 disc's maps
 folder), else MCC's halo3/maps. Its shared.map is the 360's (big-endian,
-version 11) or MCC's (version 13 as Halo 2's, but with no textures.dat).
+version 11) or MCC's (version 13 as Halo 2's, but with no textures.dat). That
+header alone doesn't tell Halo 3 from its neighbors (MCC's Reach maps have
+the same signature and version, and ODST's may as well), so the folder
+also has to hold one of Halo 3's own levels (halo3_levels below), which no
+other game's maps folder has.
 */
 
 #include "ark_files.h"
@@ -81,8 +85,38 @@ static unsigned long read_be32(const unsigned char *bytes)
 		(unsigned long)bytes[3];
 }
 
+/* Halo 3's own levels by their files' names, its campaign's and its
+multiplayer maps': none is the name of a level of Halo 2, ODST, Reach or
+Halo 4 (Halo 2's zanzibar, lockout and midship, which Halo 3 reused, are
+left out) */
+static const char *const halo3_levels[] =
+{
+	"010_jungle.map", "020_base.map", "030_outskirts.map", "040_voi.map", "050_floodvoi.map",
+	"070_waste.map", "100_citadel.map", "110_hc.map", "120_halo.map",
+	"armory.map", "bunkerworld.map", "chill.map", "chillout.map", "construct.map", "cyberdyne.map",
+	"deadlock.map", "descent.map", "docks.map", "fortress.map", "ghosttown.map", "guardian.map",
+	"isolation.map", "riverworld.map", "salvation.map", "sandbox.map", "shrine.map", "sidewinder.map",
+	"snowbound.map", "spacecamp.map", "warehouse.map"
+};
+
+/* whether folder holds one of Halo 3's own levels */
+static int holds_halo3_level(const char *folder)
+{
+	char on_disk[256];
+	size_t index;
+
+	for (index = 0; index < sizeof(halo3_levels) / sizeof(*halo3_levels); index++)
+	{
+		if (posix_find_entry_case_insensitive(folder, halo3_levels[index], on_disk, sizeof(on_disk)))
+			return 1;
+	}
+	return 0;
+}
+
 /* whether folder holds Halo 3's maps: its shared.map the 360's, or MCC's
-with no textures.dat beside it (Halo 2's folder, which has one, is Ark's) */
+with no textures.dat beside it (Halo 2's folder, which has one, is Ark's),
+and one of Halo 3's own levels beside it (MCC's Reach folder has the same
+shared.map header, but none of these, nor does ODST's) */
 static int holds_halo3(const char *folder)
 {
 	char on_disk[256], path[ARK_FILES_PATH_SIZE];
@@ -90,7 +124,8 @@ static int holds_halo3(const char *folder)
 	FILE *file;
 	int result = 0;
 
-	if (!posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)) ||
+	if (!holds_halo3_level(folder) ||
+		!posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)) ||
 		snprintf(path, sizeof(path), "%s/%s", folder, on_disk) >= (int)sizeof(path))
 	{
 		return 0;

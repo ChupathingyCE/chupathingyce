@@ -11,8 +11,9 @@ A build has the mode only with HALO_ARK (configure.py --ark, on for the
 the engine's calls into the mode compile away.
 
 The mode holds two games: Halo 2's maps (the "ark" id) and Halo 3's (the
-"halo3" id: game.pack_menus = "halo3", --mode halo3), each from the player's
-own files. ark_mode_active is either; ark_mode_game says which.
+"halo3" id: --mode halo3, launcher.mode = "halo3" or HALO_PACK_MENUS=halo3),
+each from the player's own files. ark_mode_active is either; ark_mode_game
+says which.
 */
 
 #ifndef ARK_MODE_H

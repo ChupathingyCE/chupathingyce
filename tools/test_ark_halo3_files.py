@@ -6,8 +6,15 @@ helpers and the Steam library search, and run on made-up folders: each
 holds a shared.map of eight header bytes and nothing else, so no game file
 is needed. A folder counts for Halo 3 once its shared.map is the Xbox
 360's (big-endian, version 11) or MCC's (little-endian, version 13) with no
-textures.dat beside it; Halo 2's MCC folder (with textures.dat) stays
-Project Ark's own."""
+textures.dat beside it, and one of Halo 3's own levels sits beside it (an
+empty file of its name here); Halo 2's MCC folder (with textures.dat) stays
+Project Ark's own, and Reach's and ODST's folders, whose shared.map looks
+the same, count for nothing.
+
+ARK_TEST_MCC_INSTALL=<MCC's install folder> also runs the search on the real
+install's haloreach/maps (and halo3/maps, halo3odst/maps where they hold
+maps), read in place through a link: nothing is copied."""
+import os
 import shutil
 import struct
 import subprocess
@@ -119,12 +126,20 @@ def program(tmp_path_factory):
     return binary
 
 
-def folder(path, shared=None, textures=False):
+# (a level of Halo 3's own, Valhalla, and ones of Reach's and ODST's)
+HALO3_LEVEL = "riverworld.map"
+REACH_LEVELS = ("m10.map", "20_sword_slayer.map", "forge_halo.map")
+ODST_LEVELS = ("h100.map", "sc100.map", "c100.map", "l300.map")
+
+
+def folder(path, shared=None, textures=False, levels=(HALO3_LEVEL,)):
     path.mkdir(parents=True)
     if shared is not None:
         (path / "shared.map").write_bytes(shared)
     if textures:
         (path / "textures.dat").write_bytes(b"")
+    for level in levels:
+        (path / level).write_bytes(b"")
     return path
 
 
@@ -176,3 +191,45 @@ def test_the_data_roots_folder_first(program, tmp_path):
     install = tmp_path / "mcc"
     folder(install / "halo3" / "maps", MCC)
     assert run(program, tmp_path / "data", install)["halo3"] == f"1 1 {local}"
+
+
+def test_reachs_and_odsts_maps_arent_halo_3s(program, tmp_path):
+    # (MCC's Reach shared.map: 'daeh', version 13, no textures.dat, as Halo 3's)
+    folder(tmp_path / "a" / "maps_halo3", MCC, levels=REACH_LEVELS)
+    assert run(program, tmp_path / "a")["halo3"].startswith("0 ")
+    folder(tmp_path / "b" / "maps_halo3", MCC, levels=ODST_LEVELS)
+    assert run(program, tmp_path / "b")["halo3"].startswith("0 ")
+    # (ODST's 360 disc: big-endian, version 11, as Halo 3's)
+    folder(tmp_path / "c" / "maps_halo3", X360, levels=ODST_LEVELS)
+    assert run(program, tmp_path / "c")["halo3"].startswith("0 ")
+    # (nor Reach's or ODST's folder in MCC's install)
+    (tmp_path / "d").mkdir()
+    install = tmp_path / "mcc"
+    folder(install / "halo3" / "maps", MCC, levels=REACH_LEVELS)
+    assert run(program, tmp_path / "d", install)["halo3"].startswith("0 ")
+
+
+def test_a_halo_3_header_with_no_level_beside_it(program, tmp_path):
+    folder(tmp_path / "data" / "maps_halo3", X360, levels=())
+    assert run(program, tmp_path / "data")["halo3"].startswith("0 ")
+
+
+def test_a_real_mcc_install_read_in_place(program, tmp_path):
+    install = os.environ.get("ARK_TEST_MCC_INSTALL")
+    if not install or not Path(install).is_dir():
+        pytest.skip("ARK_TEST_MCC_INSTALL isn't set to MCC's install")
+    install = Path(install)
+    games = {name: install / name / "maps" for name in ("halo3", "haloreach", "halo3odst")}
+    games = {name: maps for name, maps in games.items() if (maps / "shared.map").is_file()}
+    if not games:
+        pytest.skip("no Gen3 game's maps in that install")
+    for name, maps in games.items():
+        root = tmp_path / name
+        root.mkdir()
+        # (a link to the real folder, never a copy)
+        (root / "maps_halo3").symlink_to(maps, target_is_directory=True)
+        result = run(program, root)["halo3"]
+        if name == "halo3":
+            assert result == f"1 1 {root / 'maps_halo3'}", name
+        else:
+            assert result.startswith("0 "), name
