@@ -12,9 +12,9 @@ build and try it, how to test a change, and what is still open.
 |---|---|---|
 | 1 | The game picked (`halo3`), its maps found | in |
 | - | A per-tick state trace, to check a change plays the same | in |
-| - | The engine asks the mode for a Halo 3 map's level (made as it loads, no file) | this page's pull request |
-| 2 | Its maps' tags read (the 360's and MCC's cache files) | next |
-| 3 | Its levels drawn: structure, textures, lighting, sky | later |
+| - | The engine asks the mode for a Halo 3 map's level (made as it loads, no file) | in |
+| 2 | Its maps' tags read (the 360's and MCC's cache files) | this page's pull request |
+| 3 | Its levels made (structure, collision, objects), then drawn: textures, lighting, sky | next |
 | 4 | Its objects: bipeds, weapons, vehicles, physics | later |
 | 5 | Its AI | later |
 | 6 | Its sounds and music | later |
@@ -92,10 +92,37 @@ add `-DARK_HALO3_PLAYABLE=1` to see the row. In the mode, games on other
 machines aren't joined and machines from elsewhere are refused, as in
 Project Ark's Halo 2.
 
+### Check your maps
+
+With step 2 the mode reads Halo 3's cache files (`port/linux/game/ark/h3_cache.c`):
+MCC's as they are, the Xbox 360 disc's translated into MCC's layout in memory
+(`h3_x360.c`: the header and sections big-endian, each tag rebuilt field by
+field by the tables in `h3_x360_tags.inc`). To see that your maps read:
+
+```sh
+HALO_PACK_MENUS=halo3 HALO_ARK_H3_CHECK=1 build/linux/chupathingy --play
+```
+
+One line per map: its kind, how many tags it has and how many hold data,
+its scenario, and how many scenarios, structure BSPs, bitmaps, models,
+bipeds, vehicles, weapons and sounds it holds; a map that can't be read says
+why.
+
+### The 360 layout tables
+
+`h3_x360_tags.inc` is generated: field offsets, sizes and byte-swap kinds of
+each tag group on the 360 and in MCC, lined up by field name, from the
+public Assembly plugins (XboxChaos/Assembly, used as a data-format map only).
+`tools/h3_x360_tables.py` makes it again from Assembly at fd14ef3, byte for
+byte (its docstring has the commands). Don't edit the file by hand: change the
+generator, or the plugins' commit, and check the maps still read.
+
 ## Test a change
 
 - `python3 -m pytest tools/test_ark_halo3_files.py`: where the maps are
   found, on made-up folders (no game file needed).
+- `python3 -m pytest tools/test_ark_map_formats.py`: a map's format from its
+  header (the 360's, MCC's), on made-up headers.
 - `python3 tools/port_neutrality_check.py`: Halo itself must stay byte for
   byte the same. No game unit (`source/`) may differ.
 - **Does it still play the same?** A build with `--ark` writes a per-tick trace
@@ -136,7 +163,10 @@ Project Ark's Halo 2.
   file.
 - **Public data-format maps.** Assembly's public Halo 3 plugin layouts (field
   offsets and sizes) say where a tag's fields are; they are checked against the
-  maps.
+  maps. ([permissions.md](permissions.md) lists it.)
+- **Xenia's description of the 360's tiled textures**: one function,
+  `tiled_offset` in `h3_x360.c`, restates Xenia's `GetTiledOffset2D` under
+  its BSD-3-Clause license (`LICENSES/BSD-3-Clause-Xenia.txt`).
 - **Watching Halo 3 play** on the Xbox 360 (or an emulator running the
   player's own disc): behaviour, timings and pictures are measured there and
   written down as rules in our own words.
@@ -148,7 +178,8 @@ code.
 
 ## Open problems
 
-- Nothing of Halo 3 is loaded yet (step 2).
+- No Halo 3 level is made yet (step 3): its maps are read, but the engine
+  is told "Halo 3 maps are not loaded in the engine yet".
 - Online play: the mode is offline and split screen only for now. Halo 3's
   profiles and online features are meant to go through Delta
   ([delta.md](delta.md)), not Halo 1's guide screens.
