@@ -1238,8 +1238,9 @@ static void modes_find(void)
 		if (!valid || !SDL_strcasecmp(suffix, "ce") || !SDL_strcasecmp(suffix, "pc") || !SDL_strcasecmp(suffix, "md"))
 			continue;
 #ifdef HALO_ARK
-		/* (maps_ark is Project Ark's, below, never a pack) */
-		if (!SDL_strcasecmp(suffix, "ark"))
+		/* (maps_ark is Project Ark's, below, never a pack, and maps_halo3
+		its Halo 3's) */
+		if (!SDL_strcasecmp(suffix, "ark") || !SDL_strcasecmp(suffix, ARK_FILES_HALO3_MODE_ID))
 			continue;
 #endif
 		/* (nor maps_mcc, Halo MCC's maps: its ui.map is MCC's, and MCC's
@@ -1317,6 +1318,10 @@ static void modes_find(void)
 	plays: ark_names.h) */
 	if (ARK_MODE_PLAYABLE && ark_files_folder(NULL, 1024))
 		mode_add(ARK_FILES_MODE_ID, ARK_MODE_DISPLAY_NAME, ARK_MODE_DISPLAY_TAG, ARK_FILES_FOLDER, 1);
+	/* (its Halo 3 the same way: maps_halo3 or MCC's halo3/maps, listed once
+	its levels play) */
+	if (ARK_HALO3_PLAYABLE && ark_files_halo3_folder(NULL, 1024))
+		mode_add(ARK_FILES_HALO3_MODE_ID, ARK_HALO3_DISPLAY_NAME, ARK_HALO3_DISPLAY_TAG, ARK_FILES_HALO3_FOLDER, 1);
 #endif
 	for (index = 0; index < sizeof(xbox_mod_packs) / sizeof(*xbox_mod_packs); index++)
 	{

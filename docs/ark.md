@@ -7,6 +7,11 @@ copy of Halo: The Master Chief Collection on this engine
 yet. Its code is BirchWoodGod's, relicensed to this project's license
 ([permissions.md](permissions.md)).
 
+The mode's second game is Halo 3, from the player's own Xbox 360 disc or MCC
+maps (the `halo3` id). It comes in its own steps, each in a pull request of
+its own; what is in, how to build and try it, and where its Halo 3 knowledge
+comes from: [ark-halo3.md](ark-halo3.md).
+
 ## Where its Halo 2 knowledge comes from
 
 No Halo 2 file ships, and none is copied or written: the maps, bitmaps and

@@ -12,6 +12,11 @@ A folder counts once it holds shared.map, which every one of its maps needs,
 as an MCC cache file of the mode's version, and textures.dat beside it (MCC's
 Halo 1 maps have the same version, but neither file). In MCC's install the
 folder is found by what it holds, a game's folder or one folder below it.
+
+Halo 3's maps, for the mode's Halo 3, the same two ways: maps_halo3 beside
+maps (a copy of, or a link to, MCC's halo3/maps or the Xbox 360 disc's maps
+folder), else MCC's halo3/maps. Its shared.map is the 360's (big-endian,
+version 11) or MCC's (version 13 as Halo 2's, but with no textures.dat).
 */
 
 #include "ark_files.h"
@@ -33,6 +38,9 @@ void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)))
 mode's maps' version */
 #define ARK_CACHE_SIGNATURE 0x68656164UL
 #define ARK_CACHE_VERSION 13UL
+/* (the Xbox 360's cache files: the same signature stored big-endian, and
+their version) */
+#define ARK_CACHE_VERSION_X360 11UL
 
 static int searched;
 static int found_local;
@@ -62,6 +70,41 @@ static int holds_ark(const char *folder)
 	{
 		result = fread(header, 1, sizeof(header), file) == sizeof(header) &&
 			read_le32(header) == ARK_CACHE_SIGNATURE && read_le32(header + 4) == ARK_CACHE_VERSION;
+		fclose(file);
+	}
+	return result;
+}
+
+static unsigned long read_be32(const unsigned char *bytes)
+{
+	return ((unsigned long)bytes[0] << 24) | ((unsigned long)bytes[1] << 16) | ((unsigned long)bytes[2] << 8) |
+		(unsigned long)bytes[3];
+}
+
+/* whether folder holds Halo 3's maps: its shared.map the 360's, or MCC's
+with no textures.dat beside it (Halo 2's folder, which has one, is Ark's) */
+static int holds_halo3(const char *folder)
+{
+	char on_disk[256], path[ARK_FILES_PATH_SIZE];
+	unsigned char header[8];
+	FILE *file;
+	int result = 0;
+
+	if (!posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)) ||
+		snprintf(path, sizeof(path), "%s/%s", folder, on_disk) >= (int)sizeof(path))
+	{
+		return 0;
+	}
+	file = fopen(path, "rb");
+	if (file)
+	{
+		if (fread(header, 1, sizeof(header), file) == sizeof(header))
+		{
+			if (read_be32(header) == ARK_CACHE_SIGNATURE && read_be32(header + 4) == ARK_CACHE_VERSION_X360)
+				result = 1;
+			else if (read_le32(header) == ARK_CACHE_SIGNATURE && read_le32(header + 4) == ARK_CACHE_VERSION)
+				result = !posix_find_entry_case_insensitive(folder, "textures.dat", on_disk, sizeof(on_disk));
+		}
 		fclose(file);
 	}
 	return result;
@@ -138,6 +181,63 @@ static void search(void)
 		platform_log("ark: the player's files are in %s", found_local ? ARK_FILES_FOLDER : "MCC's install");
 }
 
+/* Halo 3's, the same way: maps_halo3, else MCC's halo3/maps */
+static int halo3_searched;
+static int halo3_found_local;
+static char halo3_found[ARK_FILES_PATH_SIZE];
+
+static void halo3_search(void)
+{
+	char on_disk[256], path[ARK_FILES_PATH_SIZE];
+	const char *root = platform_data_root();
+
+	halo3_searched = 1;
+	halo3_found[0] = 0;
+	halo3_found_local = 0;
+	if (root && root[0] &&
+		posix_find_entry_case_insensitive(root, ARK_FILES_HALO3_FOLDER, on_disk, sizeof(on_disk)) &&
+		snprintf(path, sizeof(path), "%s/%s", root, on_disk) < (int)sizeof(path) && holds_halo3(path))
+	{
+		snprintf(halo3_found, sizeof(halo3_found), "%s", path);
+		halo3_found_local = 1;
+	}
+	else
+	{
+		char install[ARK_FILES_PATH_SIZE];
+		int which;
+
+		for (which = 0; !halo3_found[0] && steam_workshop_mcc_install(which, install, sizeof(install)); which++)
+		{
+			if (snprintf(path, sizeof(path), "%s/%s", install, ARK_FILES_HALO3_MCC_FOLDER) < (int)sizeof(path) &&
+				is_folder(path) && holds_halo3(path))
+			{
+				snprintf(halo3_found, sizeof(halo3_found), "%s", path);
+			}
+		}
+	}
+	if (halo3_found[0])
+		platform_log("ark: the player's Halo 3 maps are in %s", halo3_found_local ? ARK_FILES_HALO3_FOLDER :
+			"MCC's install");
+}
+
+int ark_files_halo3_folder(char *path, unsigned long size)
+{
+	if (!halo3_searched)
+		halo3_search();
+	if (!halo3_found[0] || strlen(halo3_found) >= size)
+		return 0;
+	if (path)
+		snprintf(path, size, "%s", halo3_found);
+	return 1;
+}
+
+int ark_files_halo3_local(void)
+{
+	if (!halo3_searched)
+		halo3_search();
+	return halo3_found_local;
+}
+
 int ark_files_folder(char *path, unsigned long size)
 {
 	if (!searched)
@@ -166,6 +266,18 @@ int ark_files_folder(char *path, unsigned long size)
 }
 
 int ark_files_local(void)
+{
+	return 0;
+}
+
+int ark_files_halo3_folder(char *path, unsigned long size)
+{
+	(void)path;
+	(void)size;
+	return 0;
+}
+
+int ark_files_halo3_local(void)
 {
 	return 0;
 }

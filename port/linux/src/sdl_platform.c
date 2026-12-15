@@ -2784,6 +2784,15 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 		return TRUE;
 	}
 #endif
+#ifdef HALO_ARK
+	{
+		/* (Project Ark, port/linux/game/ark_mode.c: which of its games is
+		picked, asked once here so the log says so before anything loads) */
+		int ark_mode_game(void);
+
+		ark_mode_game();
+	}
+#endif
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
 	{
