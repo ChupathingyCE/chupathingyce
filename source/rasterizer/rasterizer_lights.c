@@ -476,6 +476,7 @@ struct lens_flare_test_slot
 	unsigned long frame;
 	/* its flare's first test in it (0: none yet) */
 	unsigned long first_test;
+	unsigned short next_test;
 	unsigned long tests[LENS_FLARE_TEST_HISTORY];
 	long pixels[LENS_FLARE_TEST_HISTORY];
 };
@@ -624,10 +625,16 @@ static void lens_flare_test_slot_tested(
 
 	if (test)
 	{
+		/* Test numbers are global. With an even number of tests per
+		frame, indexing by number can overwrite the same entry every
+		frame before the GPU returns its count. Advance per slot. */
+		unsigned short entry = slot->next_test;
+
 		if (!slot->first_test)
 			slot->first_test = test;
-		slot->tests[test % LENS_FLARE_TEST_HISTORY] = test;
-		slot->pixels[test % LENS_FLARE_TEST_HISTORY] = pixels;
+		slot->tests[entry] = test;
+		slot->pixels[entry] = pixels;
+		slot->next_test = (entry + 1) % LENS_FLARE_TEST_HISTORY;
 	}
 
 	return;
@@ -644,6 +651,7 @@ static boolean lens_flare_test_slot_count(
 	struct lens_flare_test_slot *slot = &lens_flare_test_slots[slot_index];
 	unsigned long test;
 	long count = rasterizer_widget_port_occlusion_test_count(slot_index, &test);
+	short entry;
 
 	/* (the numbers wrap at 2^32: a test at or after the flare's first) */
 	if (!slot->first_test || !test || (((test - slot->first_test) & 0xffffffffUL) & 0x80000000UL))
@@ -652,8 +660,15 @@ static boolean lens_flare_test_slot_count(
 	for longer than half the numbers, hours, never seems to go back in time) */
 	slot->first_test = test;
 	*visible_pixels = count;
-	if (slot->tests[test % LENS_FLARE_TEST_HISTORY] == test && slot->pixels[test % LENS_FLARE_TEST_HISTORY] > 0)
-		*occlusion_pixels = slot->pixels[test % LENS_FLARE_TEST_HISTORY];
+	for (entry = 0; entry < LENS_FLARE_TEST_HISTORY; entry++)
+	{
+		if (slot->tests[entry] == test)
+		{
+			if (slot->pixels[entry] > 0)
+				*occlusion_pixels = slot->pixels[entry];
+			break;
+		}
+	}
 
 	return TRUE;
 }

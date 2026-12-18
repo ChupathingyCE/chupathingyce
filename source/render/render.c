@@ -1172,6 +1172,11 @@ static void render_stereo_displace_camera(
 		separation * halo_stereo_convergence * inverse_projection_x, &camera->position);
 }
 
+real_point3d const *render_first_person_weapon_origin(void)
+{
+	return halo_stereo_eye && render.local_player_index != NONE ? &stereo_camera_center : &render.camera.position;
+}
+
 short halo_stereo_aim_pixels(void)
 {
 	real offset = halo_stereo_eye ? PIN(halo_stereo_aim_offset, -3276.0f, 3276.0f) : 0.0f;

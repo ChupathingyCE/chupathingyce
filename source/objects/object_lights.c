@@ -1035,23 +1035,30 @@ static void lights_port_first_person_flare_positions(
 {
 	real scale = first_person_weapon_projection_scale();
 	real_vector3d forward = render.camera.forward;
+	real_point3d const *origin = &render.camera.position;
 	short marker_index;
 
 	if (scale == 1.0f || normalize3d(&forward) == 0.0f)
 		return;
+#ifdef HALO_STEREOSCOPY
+	/* The weapon's width is scaled about the shared camera before
+	the eye displacement (rasterizer_set_frustum_z). Its flare and
+	occlusion probe must use that same origin. */
+	origin = render_first_person_weapon_origin();
+#endif
 	for (marker_index = 0; marker_index < marker_count; marker_index++)
 	{
 		real_point3d *position = &markers[marker_index].matrix.position;
 		real_vector3d offset;
 		real depth;
 
-		vector_from_points3d(&render.camera.position, position, &offset);
+		vector_from_points3d(origin, position, &offset);
 		depth = dot_product3d(&offset, &forward);
-		position->x = render.camera.position.x + depth * forward.i +
+		position->x = origin->x + depth * forward.i +
 			(offset.i - depth * forward.i) * scale;
-		position->y = render.camera.position.y + depth * forward.j +
+		position->y = origin->y + depth * forward.j +
 			(offset.j - depth * forward.j) * scale;
-		position->z = render.camera.position.z + depth * forward.k +
+		position->z = origin->z + depth * forward.k +
 			(offset.k - depth * forward.k) * scale;
 	}
 

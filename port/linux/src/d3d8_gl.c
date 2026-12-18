@@ -3427,6 +3427,19 @@ HRESULT WINAPI D3DDevice_EndVisibilityTest(DWORD index)
 		return S_OK;
 	device.visibility_test_active = FALSE;
 	index %= VISIBILITY_TEST_SLOTS;
+#if defined(HALO_STEREOSCOPY) && !defined(HALO_GL_ES)
+	/* The direct query path swaps the scratch query into the slot below.
+	   With two eyes the GPU can still be drawing the previous frame when
+	   the first eye polls. Replacing that unread query every frame can
+	   starve the eye indefinitely. Leave its number and sample scale intact
+	   and reuse the scratch query until the pending result is read. */
+	if (halo_stereo_eye && !device.visibility_results && index != VISIBILITY_TEST_SLOTS - 1 &&
+		device.visibility_unread[index])
+	{
+		glEndQuery(VISIBILITY_QUERY);
+		return S_OK;
+	}
+#endif
 	device.visibility_test_number = number;
 #ifdef HALO_GL_ES
 	if (xgpu_capabilities.atomic_counters)
