@@ -54,6 +54,7 @@ their handlers open opens.
 #include "interface/player_ui.h"
 #include "interface/ui_widget.h"
 #include "interface/virtual_keyboard.h"
+#include "rasterizer/stereoscopy.h"
 #include "main/main.h"
 #include "networking/network_game_manager.h"
 #include "saved games/player_profile.h"
@@ -1212,6 +1213,114 @@ static boolean install_update_begin(struct widget_instance *widget)
 }
 #endif
 
+static const char *const stereo_rows[] = { "op_stereo_mode", "op_stereo_separation", "op_stereo_convergence" };
+static const char *const stereo_keys[] = {
+	"display.stereoscopy_mode", "display.stereoscopy_separation", "display.stereoscopy_convergence"
+};
+static const char *const stereo_modes[] = { "off", "half_sbs", "full_sbs", "half_tab", "full_tab" };
+static const wchar_t *const stereo_mode_names[] = { L"OFF", L"HALF SBS", L"FULL SBS", L"HALF TAB", L"FULL TAB" };
+
+static boolean stereo_settings_available(void)
+{
+#ifdef HALO_STEREOSCOPY
+	return halo_stereo_available();
+#else
+	return FALSE;
+#endif
+}
+
+static short stereo_mode_index(void)
+{
+	char mode[16];
+	short index;
+
+	if (config_text(stereo_keys[0], mode, sizeof(mode)))
+	{
+		for (index = 1; index < NUMBEROF(stereo_modes); index++)
+			if (!strcmp(mode, stereo_modes[index]))
+				return index;
+	}
+	return 0;
+}
+
+static short stereo_row_index(struct widget_instance const *row)
+{
+	short index;
+
+	for (index = 0; row && index < NUMBEROF(stereo_rows); index++)
+		if (!strcmp(row->name, stereo_rows[index]))
+			return index;
+	return NONE;
+}
+
+static boolean stereo_settings_step(short index, int direction)
+{
+	if (index == NONE || !stereo_settings_available())
+		return FALSE;
+	if (index == 0)
+	{
+		int count = NUMBEROF(stereo_modes);
+
+		return config_write(stereo_keys[0], stereo_modes[(stereo_mode_index() + count + direction) % count]);
+	}
+	else
+	{
+		char text[24];
+		double value;
+
+		if (!config_text(stereo_keys[index], text, sizeof(text)))
+			return FALSE;
+		value = strtod(text, NULL);
+		if (value != value)
+			value = 20.0;
+		value = PIN(value + direction, 0.0, 100.0);
+		snprintf(text, sizeof(text), "%.12g", value);
+		return config_write(stereo_keys[index], text);
+	}
+}
+
+static boolean stereo_settings_edit(struct widget_instance *row)
+{
+	short index = stereo_row_index(row);
+
+	if (index == 0)
+		stereo_settings_step(index, 1);
+	/* Consume Accept on these rows. Separation and convergence use Left and Right. */
+	return index != NONE;
+}
+
+static void stereo_settings_refresh(struct widget_instance *list)
+{
+	struct widget_instance *row;
+
+	for (row = list->child; row; row = row->next)
+	{
+		short index;
+
+		if (!row->visible || !row->child || !row->child->next)
+			continue;
+		index = stereo_row_index(row);
+		if (index == NONE)
+			continue;
+		if (!stereo_settings_available())
+			text_set(row->child->next, L"UNAVAILABLE");
+		else if (!index)
+			text_set(row->child->next, stereo_mode_names[stereo_mode_index()]);
+		else
+		{
+			char value[24] = "";
+			wchar_t text[24];
+			short character;
+
+			config_text(stereo_keys[index], value, sizeof(value));
+			for (character = 0; value[character]; character++)
+				text[character] = (wchar_t)(unsigned char)value[character];
+			text[character] = 0;
+			text_set(row->child->next, text);
+		}
+	}
+}
+
 /* "port settings help": the line of the row chosen (by its label's string:
 the buttons' is the first); Network Setup's as its own text, and INSTALL
 UPDATE's how its install goes */
@@ -1413,7 +1522,7 @@ focus. Every other list, and a scrolling one that fits, keeps the places it
 was made with. */
 #define VIEW_ROWS 128
 #define VIEW_OFF_SCREEN 600
-static char const *const scrolling_views[] = { "interface" };
+static char const *const scrolling_views[] = { "main", "interface" };
 static struct widget_instance *view_offsets_list;
 static short view_offsets[VIEW_ROWS];
 static char view_scrolled[32];
@@ -1496,7 +1605,7 @@ static void views_scroll(struct widget_instance *list, char const *view)
 			spacing = step;
 		}
 	}
-	if (!spacing || last <= bottom)
+	if (!spacing || bottom <= top || last <= bottom)
 	{
 		views_unscroll(list);
 		return;
@@ -1673,6 +1782,8 @@ static boolean settings_accept(struct widget_instance *list, boolean *widget_del
 {
 	if (view_link(list->focused_child))
 		return settings_view_open(list->focused_child);
+	if (stereo_settings_edit(list->focused_child))
+		return TRUE;
 #ifdef MENU_INSTALL_UPDATE
 	/* (INSTALL UPDATE installs, and the screen stays: it shows how) */
 	if (list->focused_child && !strcmp(list->focused_child->name, "op_install_update"))
@@ -7237,6 +7348,18 @@ boolean pc_menu_event_function_invoke(
 				profile_screen_section_action(1);
 		}
 #endif
+		else if (!strcmp(name, "port stereo settings edit"))
+		{
+			return stereo_settings_edit(widget);
+		}
+		else if (!strcmp(name, "port stereo settings left") || !strcmp(name, "port stereo settings right"))
+		{
+			int direction = !strcmp(name, "port stereo settings left") ? -1 : 1;
+
+			if (stereo_settings_step(stereo_row_index(widget), direction))
+				ui_play_audio_feedback_sound(SOUND_FORWARD);
+			return TRUE;
+		}
 		else if (!strcmp(name, "port settings save"))
 		{
 			settings_each(screen_of(widget), setting_changed_save_preset);
@@ -7248,6 +7371,13 @@ boolean pc_menu_event_function_invoke(
 		{
 			struct widget_instance *list = views_list(screen_of(widget));
 
+			if (list && !strcmp(settings_view, "stereoscopy") && stereo_settings_available())
+			{
+				short index;
+
+				for (index = 0; index < NUMBEROF(stereo_keys); index++)
+					config_reset(stereo_keys[index]);
+			}
 			if (list)
 				settings_each_in_view(list, settings_view, setting_default_show);
 			else
@@ -7347,6 +7477,8 @@ void pc_menu_game_data_function_invoke(
 			views_show(widget, settings_view);
 		if (views_list(widget) != widget || !strcmp(settings_view, "main"))
 			video_rows_show(widget);
+		if (!strcmp(settings_view, "stereoscopy"))
+			stereo_settings_refresh(widget);
 		settings_help(widget);
 	}
 	else if (!strcmp(name, "port controls update"))
