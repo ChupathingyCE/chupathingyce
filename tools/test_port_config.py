@@ -197,7 +197,7 @@ NEW = {"display.menus": "chupathingy"}
 # the macros each kind of build is compiled with; the others are not macOS
 # (whose own defaults the native build checks on a Mac)
 DEFINES = {
-	"desktop": ["-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
+	"desktop": ["-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA", "-DHALO_STEREOSCOPY"],
 	"desktop32": ["-U__APPLE__", "-DHALO_GAME_BROWSER"],
 	"android": ["-U__APPLE__", "-DHALO_ANDROID", "-DHALO_GAME_BROWSER"],
 	"server": ["-U__APPLE__", "-DHALO_SERVER", "-DHALO_64BIT", "-DHALO_GAME_BROWSER"],
@@ -3751,9 +3751,13 @@ def test_rows_all(program, directory, kind):
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "value", key)
 		page_row = row_values(output).get(key)
-		_, output = case.run("rows", *(["allstep", key, "1"] * 50))
+		# Stereo sliders have 101 distinct values, including both endpoints.
+		steps = 101 if key in ("display.stereoscopy_separation", "display.stereoscopy_convergence") else 50
+		_, output = case.run("rows", *(["allstep", key, "1"] * steps))
 		shown = re.findall(rf"^{re.escape(key)}\.allvalue=(.*)$", output, re.M)
-		check(len(shown) == 50 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
+		check(len(shown) == steps and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
+		if steps == 101:
+			check(len(set(shown)) == steps, f"all/{kind}/{key}: incomplete slider range")
 		check(listed[key][2] in shown, f"all/{kind}/{key}: its values don't come round to {listed[key][2]}: {shown}")
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "allstep", key, "1")

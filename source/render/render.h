@@ -114,6 +114,10 @@ struct render_globals
 
 /* ---------- prototypes/RENDER.C */
 
+#ifdef HALO_STEREOSCOPY
+real_point3d const *render_first_person_weapon_origin(void);
+#endif
+
 void render_effects(boolean enable);
 void render_initialize(void);
 void render_initialize_for_new_map(void);

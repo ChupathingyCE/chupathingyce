@@ -80,6 +80,7 @@ symbols in this file:
 
 /* ---------- headers */
 
+#include "rasterizer/stereoscopy.h"
 #include "cseries.h"
 #include "errors.h"
 #include "bitmaps/bitmaps.h"
@@ -382,9 +383,21 @@ enum
 #endif
 };
 
-static struct lens_flare_occlusion_test_results local_lens_flare_occlusion_test_results[MAXIMUM_LIGHTS_PER_MAP] = {0};
-static byte local_lens_flare_occlusion_test_results2[LENS_FLARE_OCCLUSION_RESULT_ROWS][MAXIMUM_WINDOWS];
-static struct rasterizer_lens_flare_submit_parameters local_lens_flare_parameters[MAXIMUM_LENS_FLARES_PER_FRAME] = {0};
+#ifdef HALO_STEREOSCOPY
+#define LENS_FLARE_VIEWS 3
+#define LENS_FLARE_VIEW halo_stereo_eye
+#else
+#define LENS_FLARE_VIEWS 1
+#define LENS_FLARE_VIEW 0
+#endif
+
+static struct lens_flare_occlusion_test_results lens_flare_object_results[LENS_FLARE_VIEWS][MAXIMUM_LIGHTS_PER_MAP];
+static byte lens_flare_marker_results[LENS_FLARE_VIEWS][LENS_FLARE_OCCLUSION_RESULT_ROWS][MAXIMUM_WINDOWS];
+static struct rasterizer_lens_flare_submit_parameters lens_flare_view_parameters[LENS_FLARE_VIEWS][MAXIMUM_LENS_FLARES_PER_FRAME];
+
+#define local_lens_flare_occlusion_test_results (lens_flare_object_results[LENS_FLARE_VIEW])
+#define local_lens_flare_occlusion_test_results2 (lens_flare_marker_results[LENS_FLARE_VIEW])
+#define local_lens_flare_parameters (lens_flare_view_parameters[LENS_FLARE_VIEW])
 
 #ifdef HALO_CONSOLE_RENDER_CACHES
 /* port: a BSP lens flare marker's compressed direction and up vectors and its
@@ -414,7 +427,8 @@ struct lens_flare_marker_cache_row
 
 static struct lens_flare_marker_cache_row lens_flare_marker_cache[LENS_FLARE_MARKER_CACHE_ROWS];
 #endif
-static long local_lens_flare_count = 0;
+static long lens_flare_counts[LENS_FLARE_VIEWS];
+#define local_lens_flare_count (lens_flare_counts[LENS_FLARE_VIEW])
 /* port: the structure BSP the BSP markers' state was last drawn in
 (lens_flare_markers_follow_structure_bsp) */
 static short lens_flare_markers_structure_bsp_index = NONE;
@@ -462,6 +476,7 @@ struct lens_flare_test_slot
 	unsigned long frame;
 	/* its flare's first test in it (0: none yet) */
 	unsigned long first_test;
+	unsigned short next_test;
 	unsigned long tests[LENS_FLARE_TEST_HISTORY];
 	long pixels[LENS_FLARE_TEST_HISTORY];
 };
@@ -472,8 +487,10 @@ static short lens_flare_test_buckets[LENS_FLARE_TEST_BUCKETS];
 static short lens_flare_test_cursor = 0;
 static unsigned long lens_flare_test_frame = 0;
 /* the frame's flares' slots (NONE: none) and their tests' numbers (0: none) */
-static short local_lens_flare_test_slots[MAXIMUM_LENS_FLARES_PER_FRAME];
-static unsigned long local_lens_flare_tests[MAXIMUM_LENS_FLARES_PER_FRAME];
+static short lens_flare_view_slots[LENS_FLARE_VIEWS][MAXIMUM_LENS_FLARES_PER_FRAME];
+static unsigned long lens_flare_view_tests[LENS_FLARE_VIEWS][MAXIMUM_LENS_FLARES_PER_FRAME];
+#define local_lens_flare_test_slots (lens_flare_view_slots[LENS_FLARE_VIEW])
+#define local_lens_flare_tests (lens_flare_view_tests[LENS_FLARE_VIEW])
 
 /* the number of the last visibility test the device ended (0: none yet;
 never 0 after), port/linux/src/d3d8_gl.c */
@@ -525,7 +542,7 @@ static unsigned long long lens_flare_test_key(
 			(unsigned short)parameters->lens_flare_index) * 2;
 	}
 
-	return (location * MAXIMUM_WINDOWS + window) * 2 + first_person;
+	return ((location * MAXIMUM_WINDOWS + window) * 2 + first_person) * LENS_FLARE_VIEWS + LENS_FLARE_VIEW;
 }
 
 static long lens_flare_test_bucket(
@@ -608,10 +625,16 @@ static void lens_flare_test_slot_tested(
 
 	if (test)
 	{
+		/* Test numbers are global. With an even number of tests per
+		frame, indexing by number can overwrite the same entry every
+		frame before the GPU returns its count. Advance per slot. */
+		unsigned short entry = slot->next_test;
+
 		if (!slot->first_test)
 			slot->first_test = test;
-		slot->tests[test % LENS_FLARE_TEST_HISTORY] = test;
-		slot->pixels[test % LENS_FLARE_TEST_HISTORY] = pixels;
+		slot->tests[entry] = test;
+		slot->pixels[entry] = pixels;
+		slot->next_test = (entry + 1) % LENS_FLARE_TEST_HISTORY;
 	}
 
 	return;
@@ -628,6 +651,7 @@ static boolean lens_flare_test_slot_count(
 	struct lens_flare_test_slot *slot = &lens_flare_test_slots[slot_index];
 	unsigned long test;
 	long count = rasterizer_widget_port_occlusion_test_count(slot_index, &test);
+	short entry;
 
 	/* (the numbers wrap at 2^32: a test at or after the flare's first) */
 	if (!slot->first_test || !test || (((test - slot->first_test) & 0xffffffffUL) & 0x80000000UL))
@@ -636,8 +660,15 @@ static boolean lens_flare_test_slot_count(
 	for longer than half the numbers, hours, never seems to go back in time) */
 	slot->first_test = test;
 	*visible_pixels = count;
-	if (slot->tests[test % LENS_FLARE_TEST_HISTORY] == test && slot->pixels[test % LENS_FLARE_TEST_HISTORY] > 0)
-		*occlusion_pixels = slot->pixels[test % LENS_FLARE_TEST_HISTORY];
+	for (entry = 0; entry < LENS_FLARE_TEST_HISTORY; entry++)
+	{
+		if (slot->tests[entry] == test)
+		{
+			if (slot->pixels[entry] > 0)
+				*occlusion_pixels = slot->pixels[entry];
+			break;
+		}
+	}
 
 	return TRUE;
 }
@@ -779,12 +810,9 @@ static real lens_flare_evaluate_corona_rotation_function(
 void rasterizer_lights_reset_for_new_map(
 	void)
 {
-	memset(
-		local_lens_flare_occlusion_test_results,
-		0,
-		sizeof(local_lens_flare_occlusion_test_results));
-	memset(local_lens_flare_occlusion_test_results2, 0, sizeof(local_lens_flare_occlusion_test_results2));
-	local_lens_flare_count = 0;
+	memset(lens_flare_object_results, 0, sizeof(lens_flare_object_results));
+	memset(lens_flare_marker_results, 0, sizeof(lens_flare_marker_results));
+	memset(lens_flare_counts, 0, sizeof(lens_flare_counts));
 	/* port: (whichever BSP the new map starts in is new to its markers) */
 	lens_flare_markers_structure_bsp_index = NONE;
 #ifndef HALO_CONSOLE_WAITED_VISIBILITY_TESTS
@@ -932,7 +960,7 @@ static void lens_flare_markers_follow_structure_bsp(
 	memset(lens_flare_marker_cache, 0, sizeof(lens_flare_marker_cache));
 #endif
 #ifndef HALO_CONSOLE_WAITED_VISIBILITY_TESTS
-	memset(local_lens_flare_occlusion_test_results2, 0, sizeof(local_lens_flare_occlusion_test_results2));
+	memset(lens_flare_marker_results, 0, sizeof(lens_flare_marker_results));
 	memset(lens_flare_test_slots, 0, sizeof(lens_flare_test_slots));
 	memset(lens_flare_test_buckets, 0, sizeof(lens_flare_test_buckets));
 	lens_flare_test_cursor = 0;
@@ -973,7 +1001,8 @@ void rasterizer_lights_begin_for_new_frame(
 				{
 					counted= FALSE;
 				}
-				else if (local_lens_flare_tests[lens_flare_index])
+				else if (local_lens_flare_tests[lens_flare_index] ||
+					(LENS_FLARE_VIEW && rasterizer_debug_options.lens_flare_occlusion_enabled))
 				{
 					counted= lens_flare_test_slot_count(slot, &visible_pixels, &occlusion_pixels);
 				}
@@ -1047,7 +1076,8 @@ void rasterizer_lights_begin_for_new_frame(
 	}
 #ifndef HALO_CONSOLE_WAITED_VISIBILITY_TESTS
 	/* port: (the slots' frames) */
-	lens_flare_test_frame++;
+	if (LENS_FLARE_VIEW != 2)
+		lens_flare_test_frame++;
 #endif
 	lens_flare_markers_follow_structure_bsp();
 
