@@ -484,12 +484,42 @@ void h3_obj8_dummy_colours_set(float const colours[2][3], int known)
 	dummy_known = known;
 }
 
+static int player_colours_of(long index, int first_person, float out[4][3]);
+
 int h3_obj8_player_colours(float out[4][3])
+{
+	return player_colours_of(model_object, model_first_person, out);
+}
+
+/* (h3-models1, RT-3b / RT-3d, models.c render_model through HALO2: the draw's change colours) a player's unit's - or a
+biped's with no player's - colours as the old model path takes them (its change colour C the primary, D the secondary:
+scene_pack_blocks.c's model shaders): A..D = primary, secondary, primary, secondary; colors itself otherwise. The third
+person Spartan's armour is drawn by that path (its materials have no record), so it took the object's own C - white: its
+definition names no change colours */
+void const *h3_obj8_draw_colours(long object_index, int first_person, void const *colors)
+{
+	static float ring[64][4][3];
+	static int next;
+	float c[4][3];
+	float (*o)[3];
+	int k;
+
+	if (first_person || object_index == NONE || !h3_level_direct_loaded() || !player_colours_of(object_index, 0, c))
+		return colors;
+	o = ring[next++ & 63];
+	for (k = 0; k < 3; k++)
+	{
+		o[0][k] = o[2][k] = c[0][k];
+		o[1][k] = o[3][k] = c[1][k];
+	}
+	return o;
+}
+
+static int player_colours_of(long index, int first_person, float out[4][3])
 {
 	static unsigned char const team_colours[11][3] = { { 98, 11, 11 }, { 12, 36, 98 }, { 32, 55, 3 }, { 188, 78, 0 }, { 30, 16, 83 },
 		{ 167, 120, 8 }, { 28, 13, 2 }, { 255, 78, 139 }, { 217, 217, 217 }, { 11, 11, 11 }, { 118, 122, 63 } };
 	static int on = -1, dummy = -1;
-	long index = model_object;
 	struct object_datum *object;
 	struct unit_datum *unit;
 	unsigned long colours[4];
@@ -505,7 +535,7 @@ int h3_obj8_player_colours(float out[4][3])
 	/* (first person: the weapon's owner, the player's unit) */
 	if (!TEST_FLAG(_object_mask_unit, object->object.type))
 	{
-		if (!model_first_person || object->object.parent_object_index == NONE)
+		if (!first_person || object->object.parent_object_index == NONE)
 			return 0;
 		index = object->object.parent_object_index;
 		if (!(object = object_try_and_get(index)) || !TEST_FLAG(_object_mask_unit, object->object.type))
@@ -1083,6 +1113,7 @@ void h3_obj8_point_lights(void const *constants) { (void)constants; }
 void h3_obj8_point_lights_get(float out[2][12]) { memset(out, 0, sizeof(float[2][12])); }
 int h3_obj8_colour_mode(void const *colours) { (void)colours; return 0; }
 int h3_obj8_player_colours(float out[4][3]) { (void)out; return 0; }
+void const *h3_obj8_draw_colours(long object_index, int first_person, void const *colors) { (void)object_index; (void)first_person; return colors; }
 void h3_obj8_dummy_colours_set(float const colours[2][3], int known) { (void)colours; (void)known; }
 int h3_obj8_model_centre(float out[3]) { (void)out; return 0; }
 long h3_obj8_model_definition(void) { return -1; }
