@@ -8411,7 +8411,7 @@ int halo_stereo_begin(void)
 	if (mode != _stereoscopy_off)
 	{
 		halo_stereo_separation = stereo_setting("display.stereoscopy_separation") * 0.001f;
-		halo_stereo_convergence = stereo_setting("display.stereoscopy_convergence") * 0.02f;
+		halo_stereo_convergence = stereo_setting("display.stereoscopy_convergence") * 0.01f;
 		eyes = halo_stereo_separation == 0.0f ? 1 : 2;
 	}
 #ifdef HALO_BGFX

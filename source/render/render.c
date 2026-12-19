@@ -83,10 +83,6 @@ symbols in this file:
 #include "game_engine.h"
 #include "interface/first_person_weapons.h"
 #include "rasterizer/stereoscopy.h"
-#ifdef HALO_STEREOSCOPY
-#include "physics/collisions.h"
-#include "game/players.h"
-#endif
 #include "interface/interface.h"
 #include "editor_stubs.h"
 #include "render_debug.h"
@@ -1186,39 +1182,15 @@ short halo_stereo_aim_pixels(void)
 
 static void render_stereo_player(struct render_window *window, real_rectangle2d *bounds)
 {
-	static real aim_inverse_depth[MAXIMUM_WINDOWS];
+	/* Keep the sight just in front of infinity, independent of the scene. */
+	static const real aim_disparity_fraction = 0.95f;
 	struct render_camera *camera = &window->rasterizer_camera;
 	real separation = halo_stereo_eye == 1 ? -halo_stereo_separation : halo_stereo_separation;
 	real shift = separation * (bounds->x1 - bounds->x0) * 0.5f;
 	real window_width = (real)(camera->viewport_bounds.x1 - camera->viewport_bounds.x0);
 
-	if (halo_stereo_eye == 1)
-	{
-		long player_index = local_player_get_player_index(window->local_player_index);
-		struct player_datum *player = player_index == NONE ? NULL : player_get(player_index);
-
-		aim_inverse_depth[render.window_index] = 0.0f;
-		if (player && player->unit_index != NONE && separation != 0.0f)
-		{
-			real_vector3d ray;
-			struct collision_result hit;
-
-			scale_vector3d(&camera->forward, camera->z_far, &ray);
-			if (collision_test_vector(_collision_test_for_projectiles_flags, &camera->position,
-				&ray, object_get_ultimate_parent(player->unit_index), &hit))
-			{
-				real_vector3d to_hit;
-				real depth;
-
-				vector_from_points3d(&camera->position, &hit.point, &to_hit);
-				depth = dot_product3d(&camera->forward, &to_hit);
-				aim_inverse_depth[render.window_index] = 1.0f / MAX(depth, MAX(camera->z_near, 0.001f));
-			}
-		}
-	}
 	stereo_camera_center = window->render_camera.position;
-	halo_stereo_aim_offset = separation * (1.0f - halo_stereo_convergence *
-		aim_inverse_depth[render.window_index]) * window_width * 0.5f;
+	halo_stereo_aim_offset = separation * aim_disparity_fraction * window_width * 0.5f;
 	render_stereo_displace_camera(&window->render_camera, bounds, separation);
 	render_stereo_displace_camera(camera, bounds, separation);
 	bounds->x0 -= shift;

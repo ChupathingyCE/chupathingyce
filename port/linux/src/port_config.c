@@ -691,7 +691,7 @@ static const struct config_setting config_settings[] =
 	{ "display.stereoscopy_separation", _config_real, "20.0", "HALO_STEREOSCOPY_SEPARATION", _environment_value,
 		_platform_desktop, "Stereo separation, from 0 to 100. Each unit gives 0.1% of an eye's width in distant disparity." },
 	{ "display.stereoscopy_convergence", _config_real, "20.0", "HALO_STEREOSCOPY_CONVERGENCE", _environment_value,
-		_platform_desktop, "Stereo convergence, from 0 to 100. Fifty units on the slider equal one world view-depth unit." },
+		_platform_desktop, "Stereo convergence, from 0 to 100. Each step moves the zero-parallax plane by 0.01 world units." },
 #endif
 	{ "display.reticle_scale", _config_real, "1.0", "HALO_RETICLE_SCALE", _environment_value, _platform_all,
 		"The reticle's size, 0.5 to 2. 1 is the Xbox's." },
