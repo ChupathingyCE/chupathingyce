@@ -1193,6 +1193,35 @@ H3_ALIGN static boolean multipurpose_make(struct h3_spartan *spartan, char const
 			free(grown);
 		}
 	}
+	/* (h3-models1, render-textures.md RT-3b / RT-5a: the change colour map's red and green are read through the 360's
+	piecewise curve - a code of 128 weighs its colour by 0.251, not 0.5 - so the masks are stored as those weights here:
+	this pass reads them straight. Before: the codes as weights, each colour about twice as strong on half-painted texels
+	(the Spartan dummy's plates dyed dark olive). HALO_H3_SPARTAN_MASK_CURVE=0: the codes, as before) */
+	if (c && !(getenv("HALO_H3_SPARTAN_MASK_CURVE") && !atoi(getenv("HALO_H3_SPARTAN_MASK_CURVE"))))
+	{
+		static unsigned char table[256];
+		static boolean made_table;
+
+		if (!made_table)
+		{
+			int code;
+
+			for (code = 0; code < 256; code++)
+			{
+				int slope = code < 64 ? 1 : code < 96 ? 2 : code < 192 ? 4 : 8;
+				int level = code < 64 ? code : code < 96 ? 2 * code - 64 : code < 192 ? 4 * code - 256 : 8 * code - 1024;
+
+				level += level * slope / 1024;
+				table[code] = (unsigned char)((level * 255 + 511) / 1023);
+			}
+			made_table = TRUE;
+		}
+		for (y = 0; y < side * side; y++)
+		{
+			out[4 * y + 2] = table[out[4 * y + 2]];
+			out[4 * y + 3] = table[out[4 * y + 3]];
+		}
+	}
 	free(b);
 	free(c);
 	free(g);

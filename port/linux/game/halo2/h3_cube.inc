@@ -224,6 +224,7 @@ H3_ALIGN static long h3cube_store(unsigned char *atlas, int side, int curve)
 
 H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long count, float (*out)[3]);
 H3_ALIGN static void h3o8_dummy_colours_read(struct build *build);
+H3_ALIGN static void h3cube_tables_read(struct build *build);
 /* (the make's: this BSP's points as h3cube_positions reads them, their cube by its index in the bitmap) */
 static struct h3cube_point h3cube_new_points[4096];
 static long h3cube_new_point_count;
@@ -271,6 +272,7 @@ H3_ALIGN static void h3cube_make(struct build *build)
 	if (make_part.active)
 		return;
 	h3o8_dummy_colours_read(build);
+	h3cube_tables_read(build);
 	pthread_mutex_lock(&h3cube.lock);
 	h3cube.count = 0;
 	h3cube.point_count = 0;
@@ -422,6 +424,109 @@ H3_ALIGN static void h3o8_dummy_colours_read(struct build *build)
 	h3_obj8_dummy_colours_set(out, known);
 	platform_log("h3 obj8: RT-3d: a Spartan with no player: %s colours %.3f %.3f %.3f / %.3f %.3f %.3f", known ? "its tag's" : "no",
 		out[0][0], out[0][1], out[0][2], out[1][0], out[1][1], out[1][2]);
+}
+
+/* (h3-models1, render-lighting.md RL-7a item 3) the area specular's two disc tables, rasterizer\cc0236 and dd0236:
+32 x 32 texels of four 16-bit floats (8 KB each, the 360's tiling; read from the tags: image format 25, its own
+resource), x the multiplier of the probe's L0, y of its linear term along n, z along the view's tangent (RL-7a's T.x,
+T.y, T.z; the fourth unused). Untiled, decoded and kept as two store textures, 8 bits a channel: value = code / 255 x 4
+- 0.5 (the tables hold -0.2 .. 2.7). Which side is the view angle and which the roughness: u the first, as RL-7a lists
+them (INFERRED). h3cube.tables[2] their store textures, NONE unread */
+static long h3cube_tables[2] = { NONE, NONE };
+static unsigned long h3cube_tables_generation;
+
+H3_ALIGN static float h3cube_half(unsigned short h)
+{
+	int e = (h >> 10) & 31, m = h & 1023;
+	float v = e == 0 ? (float)m / 1024.0f / 16384.0f : e == 31 ? 65504.0f : (1.0f + (float)m / 1024.0f) * ldexpf(1.0f, e - 15);
+
+	return h & 0x8000 ? -v : v;
+}
+
+H3_ALIGN static void h3cube_tables_read(struct build *build)
+{
+	static char const *const names[2] = { "rasterizer\\cc0236", "rasterizer\\dd0236" };
+	int n;
+
+	h3cube_tables[0] = h3cube_tables[1] = NONE;
+	h3cube_tables_generation = h3t4.generation;
+	if (!h3_obj8_on("HALO_H3_OBJ8_AREA_TABLES"))
+		return;
+	for (n = 0; n < 2; n++)
+	{
+		long tag = h3_cache_find_tag(build->cache, 'bitm', names[n]);
+		unsigned char image[0x30];
+		unsigned long size = 0, k;
+		int slot = -1;
+		unsigned char *bytes = tag != NONE ? h3cube_image_bytes(build, tag, 0, image, &size, &slot) : NULL;
+		unsigned char *linear = malloc(8192), *texels = malloc(32 * 32 * 4);
+
+		if (!bytes || !linear || !texels || size < 8192 || (unsigned short)read16(image + 4) != 32 || (unsigned short)read16(image + 6) != 32 ||
+			!h3x_untile(bytes, size, linear, 32, 32, 8, 2))
+		{
+			platform_log("h3 cube: the area table %s not read", names[n]);
+			free(bytes);
+			free(linear);
+			free(texels);
+			continue;
+		}
+		for (k = 0; k < 32 * 32; k++)
+		{
+			int c;
+			float v[3];
+
+			for (c = 0; c < 3; c++)
+			{
+				unsigned short h = (unsigned short)(linear[8 * k + 2 * c] | (linear[8 * k + 2 * c + 1] << 8));
+				float q = (h3cube_half(h) + 0.5f) / 4.0f * 255.0f + 0.5f;
+
+				v[c] = q < 0.0f ? 0.0f : q > 255.0f ? 255.0f : q;
+			}
+			/* (B, G, R, A: the store's format 11 - x in red, y green, z blue) */
+			texels[4 * k + 0] = (unsigned char)v[2];
+			texels[4 * k + 1] = (unsigned char)v[1];
+			texels[4 * k + 2] = (unsigned char)v[0];
+			texels[4 * k + 3] = 255;
+		}
+		if (getenv("HALO_H3_OBJ8_LOG"))
+			for (k = 0; k < 32 * 32; k += 32 * 8 + 4)
+				platform_log("h3 cube: area table %d texel %lu,%lu: %.3f %.3f %.3f", n, k % 32, k / 32,
+					texels[4 * k + 2] / 255.0f * 4.0f - 0.5f, texels[4 * k + 1] / 255.0f * 4.0f - 0.5f, texels[4 * k + 0] / 255.0f * 4.0f - 0.5f);
+		free(bytes);
+		free(linear);
+		{
+			long i = NONE;
+
+			pthread_mutex_lock(&h3t4.lock);
+			if (h3t4.textures && h3t4.texture_count < H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS)
+			{
+				struct h3t4_texture *t = &h3t4.textures[h3t4.texture_count];
+
+				memset(t, 0, sizeof(*t));
+				t->h3_tag = -3;
+				t->format = 11;
+				t->width = t->height = 32;
+				t->curve = 3;              /* (linear: as stored) */
+				t->raw = texels;
+				t->raw_size = 32 * 32 * 4;
+				t->read_done = TRUE;
+				t->source.page = NONE;
+				i = h3t4.texture_count++;
+			}
+			pthread_mutex_unlock(&h3t4.lock);
+			if (i == NONE)
+				free(texels);
+			h3cube_tables[n] = i;
+		}
+	}
+	platform_log("h3 cube: the area tables %s", h3cube_tables[0] != NONE && h3cube_tables[1] != NONE ? "read" : "not read (the stand-in)");
+}
+
+/* (render thread) the two tables bound at extra slots 9 and 10 (tex13, tex14): TRUE when both are */
+H3_ALIGN static boolean h3cube_tables_bind(void)
+{
+	return h3cube_tables_generation == h3t4.generation && h3cube_tables[0] != NONE && h3cube_tables[1] != NONE &&
+		h3t4_bind(9, h3cube_tables[0], 4) && h3t4_bind(10, h3cube_tables[1], 4);
 }
 
 /* (the render thread) the nearest placed cube to a point: its store texture and side; FALSE none */

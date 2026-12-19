@@ -109,6 +109,7 @@ void h3_obj8_point_lights_get(float out[2][12]);
 int h3_model_obj8_is_active(void);
 int h3_obj8_model_centre(float out[3]);
 H3_ALIGN static boolean h3cube_nearest(float const point[3], long *texture, int *side);
+H3_ALIGN static boolean h3cube_tables_bind(void);
 
 /* (rfix9) the materials' table made (h3o8_read makes it with the first record) */
 H3_ALIGN static boolean h3o8_materials_ready(void)
@@ -801,7 +802,7 @@ static char const h3o8_source[] =
 	"uniform vec4 ps_final_c0;\n"
 	"uniform vec4 h2u[56];\n"
 	"uniform sampler2D tex4;\nuniform sampler2D tex5;\nuniform sampler2D tex6;\nuniform sampler2D tex7;\nuniform sampler2D tex8;\n"
-	"uniform sampler2D tex9;\nuniform sampler2D tex10;\nuniform sampler2D tex11;\nuniform sampler2D tex12;\n"
+	"uniform sampler2D tex9;\nuniform sampler2D tex10;\nuniform sampler2D tex11;\nuniform sampler2D tex12;\nuniform sampler2D tex13;\nuniform sampler2D tex14;\n"
 	/* (h3-models1) 53 the change mask's curve (x), the level cube (y: bound), its side (z), its curve (w: 0 the 360's); 54 the
 	cube's mip (x), the occlusion stand-in (y), the RL-7b cap (z), the area term (w); 55 the cap's small term (x) */
 	/* h2u: 0 the viewport; 1 debug, flip, -, alpha test; 2 3 4 the view's centre, right and up rays (w: detail multiplier,
@@ -1028,7 +1029,28 @@ static char const h3o8_source[] =
 	"		vec3 tm = mix(h2u[17].rgb, h2u[18].rgb, edge);\n"
 	"		vec3 f0 = model == 2 ? (h2u[55].y > 0.5 ? mix(tm, albedo, h2u[13].y) : mix(tm, tm * albedo, h2u[13].y)) : mix(h2u[15].rgb, albedo, h2u[13].y);\n"
 	"		vec3 rd = reflect(-v, n);\n"
-	"		vec3 area = h2u[54].w > 0.5 ? f0 * sh_light(rd) : vec3(0.0);\n"
+	/* (h2u[54].w 2: RL-7a item 3's form with the tables' entries taken as 1 (INFERRED - the disc's cc0236 / dd0236 are a
+	float format this path does not read): S = L0 + w x the linear term along n, w = 0.35 + 0.65 max(0, R . dominant);
+	area = F0 x S. 1: F0 x the probe's light along R, as the first cut) */
+	"		vec3 Lx = h2u[50].rgb + 0.4886025 * h2u[51].x * h2u[39].rgb, Ly = h2u[48].rgb + 0.4886025 * h2u[51].y * h2u[39].rgb, Lz = -h2u[49].rgb + 0.4886025 * h2u[51].z * h2u[39].rgb;\n"
+	"		float ww = 0.35 + 0.65 * max(dot(rd, h2u[51].xyz), 0.0);\n"
+	"		vec3 S = max(h2u[47].rgb - ww * (n.x * Lx + n.y * Ly + n.z * Lz), vec3(0.0));\n"
+	"		vec3 area = h2u[54].w > 1.5 ? f0 * S : h2u[54].w > 0.5 ? f0 * sh_light(rd) : vec3(0.0);\n"
+	/* (h2u[54].w 3: RL-7a item 3 with the disc's two tables (tex13 cc0236, tex14 dd0236), looked up at (sin of the view
+	angle to n + 1/64, max(roughness, 0.05)): S = T.x L0 + w (T.y x the linear term along n + T.z x along the view's
+	tangent); area = F0 S(cc) + (1 - F0) 0.01 S(dd)) */
+	"		if (h2u[54].w > 2.5)\n"
+	"		{\n"
+	"			float sv = sqrt(max(1.0 - nv * nv, 0.0));\n"
+	"			vec2 tuv = clamp(vec2(sv + 1.0 / 64.0, max(h2u[12].y, 0.05)), 0.0, 1.0) * (31.0 / 32.0) + 0.5 / 32.0;\n"
+	"			if (h2u[55].z > 0.5) tuv = tuv.yx;\n"
+	"			vec3 Tc = textureLod(tex13, tuv, 0.0).rgb * 4.0 - 0.5, Td = textureLod(tex14, tuv, 0.0).rgb * 4.0 - 0.5;\n"
+	"			vec3 tg = v - n * dot(n, v); tg = dot(tg, tg) > 1e-8 ? normalize(tg) : vec3(0.0);\n"
+	"			vec3 ln = -(n.x * Lx + n.y * Ly + n.z * Lz), lt = -(tg.x * Lx + tg.y * Ly + tg.z * Lz);\n"
+	"			vec3 Sc = max(Tc.x * h2u[47].rgb + ww * (Tc.y * ln + Tc.z * lt), vec3(0.0));\n"
+	"			vec3 Sd = max(Td.x * h2u[47].rgb + ww * (Td.y * ln + Td.z * lt), vec3(0.0));\n"
+	"			area = f0 * Sc + (1.0 - f0) * 0.01 * Sd;\n"
+	"		}\n"
 	"		float ao = h2u[54].y;\n"
 	"		vec3 st = model == 2 ? vec3(1.0) : h2u[14].rgb;\n"
 	"		vec3 env = cube_at(rd, h2u[54].x) * h2u[37].rgb * h2u[13].x * mask * h2u[12].x * max(area * ao * st, vec3(0.001)) * h2u[30].y;\n"
@@ -1418,7 +1440,8 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		}
 		u[53][1] = ao;
 		u[53][2] = cap ? 1.0f : 0.0f;
-		u[53][3] = area ? 1.0f : 0.0f;
+		/* (the area term: 3 the disc's tables (h3_cube.inc), else 1 - HALO_H3_OBJ8_AREA_MODE=1 / 2 to choose) */
+		u[53][3] = area ? h3o8_setting("HALO_H3_OBJ8_AREA_MODE", 3.0f) : 0.0f;
 		/* (the cap's small term: 0.282 - an open vertex - x the probe's mean L0, as RL-7b's p x mean(L0)) */
 		u[54][0] = 0.282f * (u[46][0] + u[46][1] + u[46][2]) / 3.0f;
 		if (u[54][0] < 0.001f)
@@ -1438,6 +1461,10 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			u[52][3] = h3t4_curve(cube);
 			u[53][0] = 4.0f * m->env_roughness_scale * m->roughness;
 		}
+		if (u[53][3] > 2.5f && !(u[52][1] > 0.5f && h3cube_tables_bind()))
+			u[53][3] = 1.0f;
+		/* (HALO_H3_AREA_TABLE_SWAP=1: the tables' two sides the other way round - a test of the INFERRED layout) */
+		u[54][2] = h3o8_setting("HALO_H3_AREA_TABLE_SWAP", 0.0f);
 	}
 	halo_custom_fragment_program(h3o8_source, &h3o8_uniforms[0][0], H3O8_UNIFORMS - 1);
 	h3t4.in_record_draw = TRUE;
