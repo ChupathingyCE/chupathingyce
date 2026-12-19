@@ -638,7 +638,11 @@ name), from its kind */
 
 enum
 {
+#ifdef HALO_STEREOSCOPY
+	MAXIMUM_VALUES = 101, /* stereo separation and convergence, 0 through 100 */
+#else
 	MAXIMUM_VALUES = 48,
+#endif
 	VALUE_SIZE = 96,
 };
 
@@ -1908,6 +1912,14 @@ static const struct
 	/* ---- display */
 	{ "display.refresh_rate", "REFRESH RATE", "Fullscreen's refresh rate, on Windows and X11.",
 	  "0|60|75|100|120|144|165|240", "0=DISPLAY'S", " HZ" },
+#ifdef HALO_STEREOSCOPY
+	{ "display.stereoscopy_mode", "STEREOSCOPY", "Pack the two eyes side by side or top and bottom.", NULL,
+	  "half_sbs=HALF SBS|full_sbs=FULL SBS|half_tab=HALF TAB|full_tab=FULL TAB", NULL },
+	{ "display.stereoscopy_separation", "STEREO SEPARATION", "How far apart distant objects appear in the two eyes.",
+	  "0:100:1", NULL, NULL },
+	{ "display.stereoscopy_convergence", "STEREO CONVERGENCE", "The distance where both eyes see the same position.",
+	  "0:100:1", NULL, NULL },
+#endif
 	{ "display.stats_log", "FPS LOG", "A line a second in the log, for bug reports.", NULL, NULL, NULL },
 	{ "display.high_res_text_fields", "SHARP LETTERS", "High-res text stays sharp at any size.", NULL, NULL, NULL },
 	{ "display.console_height", "CONSOLE HEIGHT", "How much of the screen the drop-down console covers.",
