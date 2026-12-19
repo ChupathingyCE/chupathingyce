@@ -47,6 +47,7 @@ The rules:
 
 #undef malloc
 #undef free
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
 char const *h2_maps_directory_of(char const *name);

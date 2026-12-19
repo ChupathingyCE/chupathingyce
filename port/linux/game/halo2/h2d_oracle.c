@@ -56,6 +56,7 @@ unit's are the host's) */
 #undef free
 #undef calloc
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
