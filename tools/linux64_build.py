@@ -120,7 +120,7 @@ def generate_linux64_build(n: Writer, sln: Any) -> None:
         compressed_maps=True,
         lua=True,
         jolt=getattr(sln, "with_ragdolls", True),
-        target_flags=[LINUX64_TARGET, march_flag(sln), *(sdl.cflags if sdl else [])],
+        target_flags=[LINUX64_TARGET, march_flag(sln), "-DHALO_STEREOSCOPY", *(sdl.cflags if sdl else [])],
         game_flags=LINUX64_GAME_FLAGS,
         posix_flags=LINUX64_POSIX_FLAGS,
         # (no loop in them turned into glibc's wcslen, which

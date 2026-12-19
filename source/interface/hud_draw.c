@@ -105,6 +105,7 @@ symbols in this file:
 #include "objects/objects.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
+#include "rasterizer/stereoscopy.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
 
@@ -1147,6 +1148,12 @@ pixel32 real_alpha_intensity_to_pixel32(
 	return real_argb_color_to_pixel32(&color);
 }
 
+#ifdef HALO_STEREOSCOPY
+/* Apply after anchor resolution. Safe zones can rebuild the corner positions
+from the viewport, ignoring changes to the window's horizontal origin. */
+static short zoom_aim_pixels;
+#endif
+
 void hud_calculate_point(
 	short local_player_index,
 	struct hud_absolute_placement_definition const *absolute_placement,
@@ -1189,7 +1196,12 @@ void hud_calculate_point(
 	/* port: MCC edge-center anchors use the current player's viewport. */
 	if (mcc_hud_anchor_point(absolute_placement->corner, placement, bitmap_data,
 		scale, &render.camera.window_bounds, &render.camera.viewport_bounds, result))
+	{
+#ifdef HALO_STEREOSCOPY
+		result->x += zoom_aim_pixels;
+#endif
 		return;
+	}
 
 	corner = absolute_placement->corner;
 	if (corner < _hud_anchor_center)
@@ -1264,6 +1276,9 @@ void hud_calculate_point(
 	}
 
 	result->x = (short)fast_ftol(point.x);
+#ifdef HALO_STEREOSCOPY
+	result->x += zoom_aim_pixels;
+#endif
 	result->y = (short)fast_ftol(point.y);
 
 	match_assert_stack_frame("c:\\halo\\SOURCE\\interface\\hud_draw.c", 181);
@@ -1572,6 +1587,9 @@ void hud_zoomed_layout_begin(
 	long width = render.camera.window_bounds.x1 - render.camera.window_bounds.x0;
 	short inset = (short)((width - width * 640 / halo_screen_width()) / 2);
 
+#ifdef HALO_STEREOSCOPY
+	zoom_aim_pixels = halo_stereo_aim_pixels();
+#endif
 	*saved_window_bounds = render.camera.window_bounds;
 	render.camera.window_bounds.x0 += inset;
 	render.camera.window_bounds.x1 -= inset;
@@ -1580,6 +1598,9 @@ void hud_zoomed_layout_begin(
 void hud_zoomed_layout_end(
 	rectangle2d const *saved_window_bounds)
 {
+#ifdef HALO_STEREOSCOPY
+	zoom_aim_pixels = 0;
+#endif
 	render.camera.window_bounds = *saved_window_bounds;
 }
 
