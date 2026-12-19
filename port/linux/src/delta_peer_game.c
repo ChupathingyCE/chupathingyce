@@ -36,6 +36,7 @@ HALO_GAME_BROWSER; network.protocol = "opence" turns all of it off.
 #include "identity_key.h"
 #include "networks_game.h"
 #include "delta_profile.h"
+#include "titles.h"
 #include <time.h>
 /* (port/linux/game/profile_names.c's: the account a local player of this
 machine proves as: 0 none, 1 the copy's own, 2 the one in account) */
@@ -783,6 +784,11 @@ int delta_peer_protocol(void)
 		number the host announces; past DELTA_LEGACY_NEWEST, a signed legacy
 		table's layouts' newest) */
 		local.legacy_version = network_rules_layout_newest();
+		/* (its title, and the second word's titles bit, said only by a copy
+		of another title than Halo 1: a Halo 1 HELLO is as before, titles.h) */
+		local.title = (unsigned char)title_current();
+		if (local.title != TITLE_HALO1)
+			local.capabilities_2 |= (delta_u32)1 << _delta_capability_2_titles;
 		delta_peer_local_key(&local.key);
 #ifdef HALO_CONSOLE_DELTA
 		snprintf(local.build, sizeof(local.build), "Warthog %s", HALO_VERSION);
@@ -1608,6 +1614,13 @@ int delta_peer_game_machine_local_players(int machine_index)
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
 		return 0;
 	return delta_peer_machine_local_players(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_machine_title(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return TITLE_HALO1;
+	return delta_peer_machine_title(&delta_game.peer, machine_index);
 }
 
 unsigned delta_peer_game_machine_modes(int machine_index)

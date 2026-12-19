@@ -7330,6 +7330,7 @@ unsigned long network_game_server_machine_ipv4_address(
 
 #ifdef HALO_GAME_BROWSER
 #include "../../port/linux/src/delta_peer.h"
+#include "titles.h"
 
 /* Delta Peer's view of the hosted game (port/linux/src/delta_peer.h): its
 machines joined (the host's own, and each other's address, as
@@ -7484,7 +7485,41 @@ static void network_game_server_delta_refusals(
 		Shadowrun capability (Delta bit 31) plays it; a Legacy machine, or a
 		build without the mode, is dropped with one line) */
 		boolean shadowrun = !under_floor && shadowrun_mode_active() && !shadowrun_network_console_host();
+		/* (port: a host of another title (titles.h: Project Ark's): only a
+		machine whose HELLO says the same title plays it; a machine of
+		another title, or one without Delta, is dropped with one line once
+		its handshake's window is over. Shadowrun's own rule is above) */
+		boolean other_title = !under_floor && !shadowrun && title_current() != TITLE_HALO1;
 
+		if (other_title)
+		{
+			if (!network_game_server_client_machine_is_joined_to_game(server, machine) ||
+				network_game_server_client_machine_is_local(server, machine) ||
+				network_game_server_client_machine_is_virtual(machine) ||
+				machine->machine_index < 0 || machine->machine_index >= MAXIMUM_NETWORK_MACHINE_COUNT ||
+				delta_peer_game_machine_pending(machine->machine_index) ||
+				delta_peer_game_machine_title(machine->machine_index) == title_current())
+			{
+				refused_addresses[index] = 0;
+				continue;
+			}
+			address = (unsigned long)network_game_server_machine_ipv4_address(server, machine->machine_index);
+			if (refused_addresses[index] == address && address)
+				continue;
+			refused_addresses[index] = address;
+			{
+				char notice[96];
+
+				snprintf(notice, sizeof(notice), "This is a %s game", titles_name(title_current()));
+				distributed_send_notice_to_machine(machine->machine_index, notice);
+				if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
+				{
+					network_event("titles: client machine #%ld plays title %d: dropped", (long)machine->machine_index,
+						delta_peer_game_machine_title(machine->machine_index));
+				}
+			}
+			continue;
+		}
 		if (shadowrun)
 		{
 			if (!network_game_server_client_machine_is_joined_to_game(server, machine) ||

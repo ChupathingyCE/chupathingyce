@@ -278,6 +278,19 @@ enum delta_capability
 	NUMBER_OF_DELTA_CAPABILITIES
 };
 
+/* The second capability word (internal to Chupathingy for now: docs/delta/
+registry.json, "capabilities_2"), sent after HELLO's local players and in
+WELCOME's title tail (delta_wire.h) only by a machine that has a bit of it
+or another title than Halo 1: absent is 0. The first word is full. */
+enum
+{
+	/* the machine says its title (titles.h) in HELLO and WELCOME and takes
+	TITLE_STATE and TITLE_ANSWER (reserved: not built yet) */
+	_delta_capability_2_titles = 0,
+
+	NUMBER_OF_DELTA_CAPABILITIES_2
+};
+
 /* The platform registry: one byte in every machine's platform key. A
 number is never reused; new platforms are added at the end. */
 enum delta_platform

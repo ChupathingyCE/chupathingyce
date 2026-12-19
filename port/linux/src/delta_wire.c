@@ -179,7 +179,10 @@ int delta_platform_policy_coop(int platform)
 	then, from chupa-44b on, the game modes (4): a build before them reads
 	the fields it knows and sends none (read as 0)
 	then, from 0.9.3 on, the local players (1: 1 to 4) and 3 reserved
-	bytes: a build before them sends none (read as 0, not said) */
+	bytes: a build before them sends none (read as 0, not said); the first
+	reserved byte is the title (titles.h; 0 not said, Halo 1), and after the
+	four a second capability word (4) from a machine of another title or
+	with a bit of it (internal: docs/delta/registry.json) */
 
 int delta_wire_read_hello(const unsigned char *payload, int size, struct delta_wire_hello *hello)
 {
@@ -200,7 +203,16 @@ int delta_wire_read_hello(const unsigned char *payload, int size, struct delta_w
 	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE)
 		hello->modes = content_u32le(payload + DELTA_WIRE_HELLO_SIZE + length);
 	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE)
+	{
 		hello->local_players = payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE];
+		hello->title = payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 1];
+	}
+	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE +
+		DELTA_WIRE_CAPABILITIES_2_SIZE)
+	{
+		hello->capabilities_2 = content_u32le(payload + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE +
+			DELTA_WIRE_LOCAL_PLAYERS_SIZE);
+	}
 	return 1;
 }
 
@@ -208,6 +220,7 @@ int delta_wire_write_hello(unsigned char *data, delta_u32 session, const struct 
 {
 	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
 	int length = text_length(hello->build);
+	int size;
 
 	write_u32(payload, hello->capabilities);
 	write_u16(payload + 4, hello->legacy_version);
@@ -218,13 +231,20 @@ int delta_wire_write_hello(unsigned char *data, delta_u32 session, const struct 
 	write_text(payload + DELTA_WIRE_HELLO_SIZE, hello->build, length);
 	write_u32(payload + DELTA_WIRE_HELLO_SIZE + length, hello->modes);
 	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE] = hello->local_players;
-	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 1] = 0;
+	/* (Halo 1's title is said by none: 0, as before titles) */
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 1] = hello->title == 1 ? 0 : hello->title;
 	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 2] = 0;
 	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 3] = 0;
-	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_hello,
-		DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE, session);
-	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE +
-		DELTA_WIRE_LOCAL_PLAYERS_SIZE;
+	size = DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE;
+	/* (the second word only when it has a bit, or the machine another
+	title: a Halo 1 HELLO is as before) */
+	if (hello->capabilities_2 || (hello->title && hello->title != 1))
+	{
+		write_u32(payload + size, hello->capabilities_2);
+		size += DELTA_WIRE_CAPABILITIES_2_SIZE;
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_hello, size, session);
+	return DELTA_WIRE_HEADER_SIZE + size;
 }
 
 /* ---------- WELCOME
@@ -236,7 +256,10 @@ int delta_wire_write_hello(unsigned char *data, delta_u32 session, const struct 
 	12 legacy table serial (4)
 	16 platform key (8)
 	24 build
-	then, from chupa-44b on, the game modes (4), as HELLO's */
+	then, from chupa-44b on, the game modes (4), as HELLO's; then, from a
+	host of another title than Halo 1 or with a second capability word, the
+	title tail: title (1), reserved (3), second capabilities (4), agreed
+	second capabilities (4) (internal: docs/delta/registry.json) */
 
 int delta_wire_read_welcome(const unsigned char *payload, int size, struct delta_wire_welcome *welcome)
 {
@@ -257,6 +280,14 @@ int delta_wire_read_welcome(const unsigned char *payload, int size, struct delta
 	read_text(payload + DELTA_WIRE_WELCOME_SIZE, length, welcome->build);
 	if (size >= DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE)
 		welcome->modes = content_u32le(payload + DELTA_WIRE_WELCOME_SIZE + length);
+	if (size >= DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_TITLE_TAIL_SIZE)
+	{
+		const unsigned char *tail = payload + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+
+		welcome->title = tail[0];
+		welcome->capabilities_2 = content_u32le(tail + 4);
+		welcome->agreed_2 = content_u32le(tail + 8);
+	}
 	return 1;
 }
 
@@ -264,6 +295,7 @@ int delta_wire_write_welcome(unsigned char *data, delta_u32 session, const struc
 {
 	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
 	int length = text_length(welcome->build);
+	int size;
 
 	write_u32(payload, welcome->capabilities);
 	write_u32(payload + 4, welcome->agreed);
@@ -274,9 +306,21 @@ int delta_wire_write_welcome(unsigned char *data, delta_u32 session, const struc
 	delta_wire_write_key(payload + 16, &welcome->key);
 	write_text(payload + DELTA_WIRE_WELCOME_SIZE, welcome->build, length);
 	write_u32(payload + DELTA_WIRE_WELCOME_SIZE + length, welcome->modes);
-	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_welcome,
-		DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE, session);
-	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+	size = DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+	/* (the title tail only from a host of another title or with a second
+	word: a Halo 1 host's WELCOME is as before) */
+	if (welcome->capabilities_2 || welcome->agreed_2 || (welcome->title && welcome->title != 1))
+	{
+		unsigned char *tail = payload + size;
+
+		tail[0] = welcome->title == 1 ? 0 : welcome->title;
+		tail[1] = tail[2] = tail[3] = 0;
+		write_u32(tail + 4, welcome->capabilities_2);
+		write_u32(tail + 8, welcome->agreed_2);
+		size += DELTA_WIRE_TITLE_TAIL_SIZE;
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_welcome, size, session);
+	return DELTA_WIRE_HEADER_SIZE + size;
 }
 
 /* ---------- ROSTER

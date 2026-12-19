@@ -524,6 +524,23 @@ no title is Halo 1. Numbers are never reused.
 | 4 | `stubbs` | Stubbs the Zombie: the `stubbs` mode |
 | 5 | `shadowrun` | the Shadowrun prototype: the `s` mode, and the Shadowthingy Xbox build |
 
+### Titles on the wire
+
+Internal, additive: a Halo 1 machine sends what it sent before titles, and
+anything not sent is Halo 1 or 0.
+
+| Where | What | Status |
+| --- | --- | --- |
+| advertisement | another title's host sets the closed bit (0x8000) | built |
+| HELLO | the title in the first reserved byte after the local players count; then a second capability word (4), from a machine of another title or with a bit of it | built |
+| WELCOME | after the game modes, a title tail (12): title (1), reserved (3), the host's second word (4), the agreed second word (4) | built |
+| host rule | another title's host (not Shadowrun, which keeps bit 31) drops a machine of another title, or without Delta, after its handshake window | built |
+| second word, bit 0 | `titles` | built: offered by copies of another title |
+| message 48 | TITLE_STATE, host to client: version, title, flags (0x01 restart offered), reserved, content version (4) | reserved |
+| message 49 | TITLE_ANSWER, client to host: version, title, result (0 plays it, 1 needs a restart, 2 can't), reserved | reserved |
+| tag layout 3 | a titled wire: wire (2), title (1), oldest wire's number (1) | reserved |
+| PROBE_ANSWER version 2 | a title (1) and 3 reserved bytes before the signature, only to a version 2 probe | reserved |
+
 ## Other numbers
 
 | What | Number |

@@ -591,6 +591,8 @@ enum delta_message_type
 	and magic selections, sent again until the host's state says it has
 	them */
 	_delta_message_shadowrun_request = 47
+	/* (48 and 49: reserved for the titles' TITLE_STATE and TITLE_ANSWER,
+	internal for now: docs/delta/registry.json, titles, wire) */
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -756,6 +758,13 @@ struct delta_wire_hello
 	build before it). A host waits for a late joiner's other players only
 	when it says it has some */
 	unsigned char local_players;
+	/* its title (titles.h), in the byte after the local players (0 not
+	said: Halo 1), and its second capability word after the local players'
+	four bytes (0: none sent). Internal for now (docs/delta/registry.json,
+	"titles"); a Halo 1 machine with no second word sends neither, so its
+	HELLO is as before */
+	unsigned char title;
+	delta_u32 capabilities_2;
 };
 
 struct delta_wire_welcome
@@ -772,13 +781,24 @@ struct delta_wire_welcome
 	char build[DELTA_WIRE_BUILD_SIZE + 1];
 	/* the game modes the host plays, after the build text (as HELLO's) */
 	delta_u32 modes;
+	/* after the modes, the title tail (DELTA_WIRE_TITLE_TAIL_SIZE): the
+	host's title (1; 0 not said: Halo 1), 3 reserved, its second capability
+	word (4) and the agreed second word (4). Sent only by a host of another
+	title than Halo 1 or with a second word; none read as 0 */
+	unsigned char title;
+	delta_u32 capabilities_2;
+	delta_u32 agreed_2;
 };
 
 /* the modes field's size, after the build text of a HELLO or WELCOME */
 #define DELTA_WIRE_MODES_SIZE 4
-/* HELLO's local players field, after its modes: the count (1) and 3
-reserved bytes */
+/* HELLO's local players field, after its modes: the count (1), the title
+(1; 0 not said) and 2 reserved bytes */
 #define DELTA_WIRE_LOCAL_PLAYERS_SIZE 4
+/* HELLO's second capability word, after the local players field */
+#define DELTA_WIRE_CAPABILITIES_2_SIZE 4
+/* WELCOME's title tail, after its modes */
+#define DELTA_WIRE_TITLE_TAIL_SIZE 12
 
 enum
 {

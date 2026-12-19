@@ -658,6 +658,9 @@ static void host_send_welcome(struct delta_peer *peer, int machine_index)
 	welcome.key = peer->local.key;
 	memcpy(welcome.build, peer->local.build, sizeof(welcome.build));
 	welcome.modes = peer->local.modes;
+	welcome.title = peer->local.title;
+	welcome.capabilities_2 = peer->local.capabilities_2;
+	welcome.agreed_2 = client->hello.capabilities_2 & peer->local.capabilities_2;
 	peer_send(peer, client->ipv4, client->port, data, delta_wire_write_welcome(data, client->session, &welcome));
 }
 
@@ -3319,6 +3322,23 @@ int delta_peer_machine_local_players(const struct delta_peer *peer, int machine_
 	return peer->peers[machine_index].hello.local_players;
 }
 
+int delta_peer_machine_title(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used ||
+		!peer->peers[machine_index].hello.title)
+	{
+		return 1;
+	}
+	return peer->peers[machine_index].hello.title;
+}
+
+int delta_peer_host_title(const struct delta_peer *peer)
+{
+	if (peer->client_state != _delta_peer_client_delta || !peer->welcome.title)
+		return 1;
+	return peer->welcome.title;
+}
+
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index)
 {
 	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
@@ -3511,6 +3531,8 @@ static void client_send_hello(struct delta_peer *peer, delta_u32 now)
 	memcpy(hello.build, peer->local.build, sizeof(hello.build));
 	hello.modes = peer->local.modes;
 	hello.local_players = peer->local.local_players;
+	hello.title = peer->local.title;
+	hello.capabilities_2 = peer->local.capabilities_2;
 	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_hello(data, peer->session, &hello));
 	peer->hello_time = now;
 }
@@ -4034,6 +4056,11 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		say(peer, "Delta Peer: the host speaks Delta (build %s, %s, network version %u); capabilities 0x%x, agreed 0x%x",
 			welcome.build[0] ? welcome.build : "?", platform_name(welcome.key.platform),
 			(unsigned)welcome.legacy_version, (unsigned)welcome.capabilities, (unsigned)peer->agreed);
+		if (welcome.title > 1 || peer->local.title > 1)
+		{
+			say(peer, "Delta Peer: the host's title %u, this machine's %u", (unsigned)(welcome.title ? welcome.title : 1),
+				(unsigned)(peer->local.title ? peer->local.title : 1));
+		}
 		if (valid_machine(welcome.host_machine_index) && welcome.host_machine_index != peer->machine_index)
 		{
 			host = &peer->machines[welcome.host_machine_index];

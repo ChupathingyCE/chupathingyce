@@ -600,7 +600,24 @@
       { "value": 3, "key": "halo3", "meaning": "Project Ark (Halo 3): the halo3 mode" },
       { "value": 4, "key": "stubbs", "meaning": "Stubbs the Zombie: the stubbs mode" },
       { "value": 5, "key": "shadowrun", "meaning": "the Shadowrun prototype: the s mode, and the Shadowthingy Xbox build" }
-    ]
+    ],
+    "wire": {
+      "status": "internal: Chupathingy's own builds; not in the spec",
+      "description": "how a title travels between machines. Everything is additive: a Halo 1 machine sends exactly what it sent before titles, a field not sent is read as Halo 1 or 0, and a build from before titles reads none of it",
+      "advertisement": "a host of any title but Halo 1 sets the closed bit (0x8000) of the network version it advertises (built)",
+      "hello": "the first reserved byte after the local players count: the title (0 not said, Halo 1); then, after those four bytes, the second capability word (4) from a machine of another title or with a bit of it (built)",
+      "welcome": "after the game modes, the title tail (12): title (1; 0 not said), reserved (3), the host's second capability word (4), the agreed second word (4); sent only by a host of another title or with a second word (built)",
+      "host_rule": "a host of another title than Halo 1 (but Shadowrun, which keeps its capability rule) drops a machine whose HELLO says another title, or that has no Delta, once its handshake's window is over (built)",
+      "capabilities_2": [
+        { "bit": 0, "name": "titles", "status": "built: offered by copies of another title than Halo 1", "meaning": "says its title in HELLO and WELCOME, and takes TITLE_STATE and TITLE_ANSWER once they are built" }
+      ],
+      "messages": [
+        { "type": 48, "name": "TITLE_STATE", "direction": "host to client", "capability": "titles (word 2)", "status": "reserved, not built", "fields": "version (1), title (1), flags (1: 0x01 a restart into the title is offered), reserved (1), the title's content version (4)" },
+        { "type": 49, "name": "TITLE_ANSWER", "direction": "client to host", "capability": "titles (word 2)", "status": "reserved, not built", "fields": "version (1), title (1), result (1: 0 plays it, 1 needs a restart, 2 cannot play it), reserved (1)" }
+      ],
+      "tag": "reserved, not built: tag layout 3, a titled wire: bytes 21 and 22 the host's wire (number, letter), 23 the title, 24 the oldest compatible wire's number (its letter a). Builds before it read layout 1 alone and take it for no tag; the closed bit already hides the game from them",
+      "probe_answer": "reserved, not built: PROBE_ANSWER version 2, a title (1) and 3 reserved bytes before the signature, sent only to a probe of version 2"
+    }
   },
   "xbox_title_id": {
     "value": "0x43480001",
