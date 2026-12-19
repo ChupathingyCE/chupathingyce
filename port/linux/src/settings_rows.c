@@ -638,7 +638,11 @@ name), from its kind */
 
 enum
 {
+#ifdef HALO_STEREOSCOPY
+	MAXIMUM_VALUES = 101, /* stereo separation and convergence, 0 through 100 */
+#else
 	MAXIMUM_VALUES = 48,
+#endif
 	VALUE_SIZE = 96,
 };
 

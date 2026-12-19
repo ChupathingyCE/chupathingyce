@@ -3756,6 +3756,8 @@ def test_rows_all(program, directory, kind):
 		_, output = case.run("rows", *(["allstep", key, "1"] * steps))
 		shown = re.findall(rf"^{re.escape(key)}\.allvalue=(.*)$", output, re.M)
 		check(len(shown) == steps and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
+		if steps == 101:
+			check(len(set(shown)) == steps, f"all/{kind}/{key}: incomplete slider range")
 		check(listed[key][2] in shown, f"all/{kind}/{key}: its values don't come round to {listed[key][2]}: {shown}")
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "allstep", key, "1")
