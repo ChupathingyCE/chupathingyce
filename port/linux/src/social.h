@@ -223,6 +223,11 @@ struct social_friend
 	/* the site would let this player join now */
 	int joinable;
 	struct social_game game;
+	/* the title they play and what they are doing (the site's, newer:
+	empty for none, Halo 1), shown as "Game \xc2\xb7 activity" */
+	char title[16];
+	char title_name[48];
+	char activity[16];
 };
 
 /* a friend request to this player */
@@ -294,6 +299,8 @@ struct social_party_go
 	char join[SOCIAL_PARTY_LINK_SIZE];
 	char reason[16];
 	char error[96];
+	/* the leader's game's title (empty: Halo 1's) */
+	char title[16];
 };
 
 struct social_party
@@ -631,6 +638,8 @@ struct social_follow_inputs
 	const char *current_invite;
 	/* delta.follow_leader (social_follow_mode) */
 	int mode;
+	/* this copy's title (titles.h; 0: Halo 1) */
+	int title;
 };
 
 /* delta.follow_leader: when a member's copy follows the leader. ASK (the
@@ -652,6 +661,9 @@ const char *social_follow_mode_next(const char *text);
 member stays): never while the member is in a game unless ALWAYS */
 int social_follow_timeout_joins(int mode, int in_game);
 
+/* the leader's game is in another title than this copy's (titles.h): it
+can't follow without a restart in that title's mode */
+int social_follow_other_title(const struct social_party *party, const struct social_follow_inputs *inputs);
 int social_follow_decide(const struct social_party *party, const struct social_follow_inputs *inputs);
 /* the one line shown when the member can't follow */
 void social_follow_reason(const struct social_party *party, const struct social_follow_inputs *inputs, char *text,

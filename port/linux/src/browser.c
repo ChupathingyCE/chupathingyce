@@ -2887,6 +2887,9 @@ static void announce(const char *invite, const struct hosted_game *game)
 	utf8_from_name(game->name, BROWSER_NAME_LENGTH, text, sizeof(text));
 	form_add(form, sizeof(form), "name", text);
 	form_add(form, sizeof(form), "map", game->map);
+	/* (another title's game says its title: titles.h; none is Halo 1) */
+	if (title_current() != TITLE_HALO1)
+		form_add(form, sizeof(form), "title", titles_key(title_current()));
 	/* (an Xbox map pack's map: its name, its pack's and the pack's tag, for
 	players without the pack: port/linux/game/map_packs.c) */
 	{
@@ -3243,15 +3246,16 @@ capabilities, an Xbox map pack's map's name, pack and tag, (?fields=23)
 the playlist, (?fields=24) "opence_server" for an OpenCE dedicated
 server's game, (?fields=25) 1 when the host's joins are locked,
 (?fields=27) a server badge and its label, and (?fields=28) the server
-key its certificate names (a list from before them sends 19, 22, 23, 24,
-25 or 27) */
+key its certificate names, (?fields=29) the game's title's key (titles.h;
+a list from before them sends 19, 22, 23, 24, 25, 27 or 28) */
 static int parse_game(char *line, struct browser_game *game)
 {
-	char *fields[28];
+	char *fields[29];
 	int count = 0;
+	int title = TITLE_UNKNOWN;
 	char *cursor = line;
 
-	while (count < 28)
+	while (count < 29)
 	{
 		fields[count++] = cursor;
 		cursor = strchr(cursor, '\t');
@@ -3321,9 +3325,16 @@ static int parse_game(char *line, struct browser_game *game)
 			game->capabilities = strtoul(fields[18], NULL, 16);
 	}
 	/* (another title's game is closed to this copy, and its own title's
-	open, by what it says: its engine and capabilities, titles.h) */
-	game->version = (unsigned short)titles_version_for(game->version,
-		titles_listed_title(game->engine, game->capabilities), title_current());
+	open, by what it says: its title, else its engine and capabilities,
+	titles.h) */
+	if (count >= 29)
+	{
+		fields[28][strcspn(fields[28], "\r\n")] = 0;
+		title = titles_from_key(fields[28]);
+	}
+	if (!title)
+		title = titles_listed_title(game->engine, game->capabilities);
+	game->version = (unsigned short)titles_version_for(game->version, title, title_current());
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
 	the menus draw them as they are) */
 	if (count >= 21)
@@ -3429,7 +3440,17 @@ static void update_list(void)
 	}
 	/* (with the host's fields: a list from before them sends what it has; and
 	co-op games, which the list sends only when asked, for the lists' filter) */
-	server_url("/v1/games.txt?fields=28&coop=1", url, sizeof(url));
+	/* (and the title's games only: a site from before titles sends every
+	game, each then told apart by parse_game) */
+	if (title_current() == TITLE_HALO1)
+		server_url("/v1/games.txt?fields=29&coop=1", url, sizeof(url));
+	else
+	{
+		char path[64];
+
+		snprintf(path, sizeof(path), "/v1/games.txt?fields=29&coop=1&title=%s", titles_key(title_current()));
+		server_url(path, url, sizeof(url));
+	}
 	status = posix_browser_request(url, NULL, NULL, response, sizeof(response), error, sizeof(error));
 	if (!p2p_hosting_invite(own, sizeof(own)))
 		own[0] = 0;
@@ -3558,6 +3579,30 @@ static void update_anchors(void)
 }
 
 #ifndef HALO_CONSOLE_NO_GUIDE
+/* this copy's title (and, given, what it is doing) after the members of a
+JSON request: nothing for Halo 1, which a site takes from no title. A site
+from before titles ignores them */
+static void title_members(char *fields, int size, const char *activity)
+{
+	int length = (int)strlen(fields), written;
+
+	if (title_current() == TITLE_HALO1 || length >= size)
+		return;
+	written = snprintf(fields + length, (size_t)(size - length), "%s\"title\": \"%s\"", length ? ", " : "",
+		titles_key(title_current()));
+	if (written > 0 && written < size - length && activity)
+	{
+		int more = snprintf(fields + length + written, (size_t)(size - length - written), ", \"activity\": \"%s\"",
+			activity);
+
+		if (more > 0 && more < size - length - written)
+			return;
+	}
+	else if (written > 0 && written < size - length)
+		return;
+	fields[length] = 0;
+}
+
 /* ---------- presence (the browser thread)
 
 About once a minute while this copy plays a Delta game that has an invite,
@@ -3578,7 +3623,7 @@ quiet longer, and it no longer is */
 static void update_presence(void)
 {
 	struct social_presence_inputs inputs;
-	char invite[BROWSER_INVITE_LENGTH + 1], fields[128], response[256], error[256];
+	char invite[BROWSER_INVITE_LENGTH + 1], fields[192], response[256], error[256];
 	int status, no_key, answer, logged;
 
 	/* (whether this copy is linked, without waiting for a screen to ask:
@@ -3611,6 +3656,8 @@ static void update_presence(void)
 	response[0] = 0;
 	if (social_presence_fields(fields, sizeof(fields), invite) < 0)
 		fields[0] = 0;
+	else
+		title_members(fields, sizeof(fields), "multiplayer");
 	status = game_request("/v1/presence", fields, response, sizeof(response), error, sizeof(error), &no_key);
 	pthread_mutex_lock(&browser_lock);
 	answer = social_presence_answer(&browser.presence, no_key ? 0 : status, response, p2p_now());
@@ -3991,6 +4038,9 @@ static void update_party(void)
 		pthread_mutex_unlock(&browser_lock);
 		return;
 	}
+	/* (the leader's game in another title: members on Halo 1 are told) */
+	if (!strcmp(action, "go"))
+		title_members(fields, sizeof(fields), NULL);
 	response[0] = 0;
 	status = game_request("/v1/party", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	parsed = status == 200 && delta_profile_parse_party(response, read);

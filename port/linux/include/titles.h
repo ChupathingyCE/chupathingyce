@@ -30,6 +30,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef TITLES_H
 #define TITLES_H
 
+#include <stdio.h>
+
 /* the titles: numbers kept forever, never reused (docs/delta/registry.json, titles) */
 enum
 {
@@ -126,8 +128,9 @@ static inline unsigned int titles_advertised_version(unsigned int version, int t
 
 /* the title of a listed game, by what it already says: its engine number
 (an advertisement's, a list's or a broker listing's) and its host's Delta
-capabilities (0: not said). Halo 1 unless it is the Shadowrun prototype's
-(Stubbs and Project Ark host no online games yet) */
+capabilities (0: not said). Halo 1 unless it is the Shadowrun prototype's.
+A list that says the title (the site's text list field 29) is read by
+titles_from_key first: Project Ark and Stubbs games say theirs no other way */
 static inline int titles_listed_title(int engine, unsigned long capabilities)
 {
 	if (engine == TITLES_SHADOWRUN_ENGINE || (capabilities >> TITLES_SHADOWRUN_CAPABILITY_BIT & 1ul))
@@ -148,6 +151,57 @@ static inline unsigned int titles_version_for(unsigned int version, int game_tit
 	if (own_title != TITLE_HALO1)
 		return version & ~TITLES_CLOSED_VERSION;
 	return version;
+}
+
+/* what a copy is doing, for presence (the site's titles.py ACTIVITIES):
+the name players read, or 0 for one it is not */
+static inline const char *titles_activity_name(const char *activity)
+{
+	static const char *const activities[][2] =
+	{
+		{ "menus", "Menus" },
+		{ "campaign", "Campaign" },
+		{ "multiplayer", "Multiplayer" },
+		{ "splitscreen", "Split screen" },
+	};
+	unsigned int index;
+	int letter;
+
+	for (index = 0; activity && index < sizeof(activities) / sizeof(activities[0]); index++)
+	{
+		const char *key = activities[index][0];
+
+		for (letter = 0; key[letter] && activity[letter] == key[letter]; letter++)
+			;
+		if (!key[letter] && !activity[letter])
+			return activities[index][1];
+	}
+	return 0;
+}
+
+/* a friend's status line with their title ("Game \xc2\xb7 activity", the
+dot U+00B7): name the site's name for the title (empty: titles_name), key
+its key, activity the site's word, detail the friend's game line (empty:
+none). 0, and nothing written, for a friend in Halo 1 with nothing to add:
+the line stays as it was before titles */
+static inline int titles_status_line(char *text, int size, const char *key, const char *name, const char *activity,
+	const char *detail)
+{
+	int title = titles_from_key(key);
+	const char *part = detail && detail[0] ? detail : titles_activity_name(activity);
+	int written;
+
+	if (size <= 0)
+		return 0;
+	text[0] = 0;
+	if (titles_known(title) == TITLE_HALO1 && !(activity && titles_activity_name(activity) && !(detail && detail[0])))
+		return 0;
+	if (!name || !name[0])
+		name = titles_name(title);
+	written = part ? snprintf(text, (size_t)size, "%s \xc2\xb7 %s", name, part) : snprintf(text, (size_t)size, "%s", name);
+	if (written < 0)
+		text[0] = 0;
+	return written >= 0;
 }
 
 /* titles.c's: this copy's title, and the network version it advertises as

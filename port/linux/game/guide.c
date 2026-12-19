@@ -152,6 +152,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include <string.h>
 #include <time.h>
 #include "shadowrun_mode.h"
+#include "titles.h"
 #include "shadowrun_abilities.h"
 
 int config_boolean(char const *name);
@@ -4259,6 +4260,7 @@ static void party_where(void)
 	inputs.seen_serial = guide.follow_seen;
 	inputs.current_invite = invite;
 	inputs.mode = social_follow_mode(config_string("delta.follow_leader"));
+	inputs.title = title_current();
 	inputs.hosting_others = global_network_game_server_get() && network_game_get_game() &&
 		network_game_get_game()->machine_count > 1;
 	decision = social_follow_decide(&guide.party, &inputs);

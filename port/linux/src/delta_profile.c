@@ -1088,6 +1088,12 @@ static void read_social_friend(struct reader *reader, struct social_friend *budd
 			buddy->joinable = boolean_value(reader);
 		else if (!strcmp(key, "game"))
 			read_social_game(reader, &buddy->game);
+		else if (!strcmp(key, "title"))
+			text_value(reader, buddy->title, sizeof(buddy->title));
+		else if (!strcmp(key, "title_name"))
+			text_value(reader, buddy->title_name, sizeof(buddy->title_name));
+		else if (!strcmp(key, "activity"))
+			text_value(reader, buddy->activity, sizeof(buddy->activity));
 		else
 			skip_value(reader, 1);
 	}
@@ -1260,6 +1266,8 @@ static void read_party_go(struct reader *reader, struct social_party_go *go)
 			text_value(reader, go->reason, sizeof(go->reason));
 		else if (!strcmp(key, "error"))
 			text_value(reader, go->error, sizeof(go->error));
+		else if (!strcmp(key, "title"))
+			text_value(reader, go->title, sizeof(go->title));
 		else
 			skip_value(reader, 1);
 	}

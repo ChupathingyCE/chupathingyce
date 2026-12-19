@@ -76,6 +76,24 @@ int main(void)
 	CHECK(titles_from_key("halo") == TITLE_UNKNOWN && titles_from_key("") == TITLE_UNKNOWN &&
 		titles_from_key(NULL) == TITLE_UNKNOWN, "no title for another key");
 	CHECK(!strcmp(titles_key(99), "halo1") && !strcmp(titles_name(-1), "Halo"), "out of range is Halo 1");
+
+	/* (a friend's line: "Game \xc2\xb7 activity"; Halo 1 in a game as before) */
+	{
+		char line[96];
+
+		CHECK(titles_status_line(line, sizeof(line), "halo2", "Project Ark (Halo 2)", "campaign", "") &&
+			!strcmp(line, "Project Ark (Halo 2) \xc2\xb7 Campaign"), "a title and an activity");
+		CHECK(titles_status_line(line, sizeof(line), "shadowrun", "", "multiplayer", "Extraction on Missionlet") &&
+			!strcmp(line, "Shadowrun \xc2\xb7 Extraction on Missionlet"), "a title and its game");
+		CHECK(titles_status_line(line, sizeof(line), "stubbs", "", "", "") && !strcmp(line, "Stubbs the Zombie"),
+			"a title alone");
+		CHECK(!titles_status_line(line, sizeof(line), "halo1", "Halo", "multiplayer", "Slayer on Blood Gulch") &&
+			!line[0], "Halo 1 in a game: the line as it was");
+		CHECK(!titles_status_line(line, sizeof(line), "", "", "", ""), "nothing said: the line as it was");
+		CHECK(titles_status_line(line, sizeof(line), "halo1", "", "splitscreen", "") &&
+			!strcmp(line, "Halo \xc2\xb7 Split screen"), "Halo 1 with an activity");
+		CHECK(!titles_activity_name("dancing") && !titles_activity_name(NULL), "no name for another activity");
+	}
 	printf("%s\n", failures ? "FAILED" : "PASS");
 	return failures != 0;
 }

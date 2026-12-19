@@ -7,6 +7,7 @@ presence's (social.h). No SDL, no drawing, no game.
 
 #include "social.h"
 #include "discord_activity.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -258,8 +259,19 @@ int social_game_line(const struct social_game *game, char *text, int size)
 
 void social_friend_status(const struct social_friend *buddy, char *text, int size)
 {
+	char line[SOCIAL_STATUS_SIZE];
+
 	if (size <= 0)
 		return;
+	/* (in another title, or saying what they do: "Game \xc2\xb7 activity",
+	titles.h) */
+	if (buddy->online && (buddy->title[0] || buddy->activity[0]))
+	{
+		if (!buddy->playing || social_game_line(&buddy->game, line, (int)sizeof(line)) < 0)
+			line[0] = 0;
+		if (titles_status_line(text, size, buddy->title, buddy->title_name, buddy->activity, line))
+			return;
+	}
 	if (buddy->playing && social_game_line(&buddy->game, text, size) >= 0)
 		return;
 	social_copy_text(text, size, buddy->playing ? "In a game" : buddy->online ? "Online" : "Offline");
@@ -1218,6 +1230,16 @@ int social_follow_timeout_joins(int mode, int in_game)
 	return mode == SOCIAL_FOLLOW_ALWAYS || !in_game;
 }
 
+int social_follow_other_title(const struct social_party *party, const struct social_follow_inputs *inputs)
+{
+	int title;
+
+	if (!party || !party->go.has)
+		return 0;
+	title = party->go.title[0] ? titles_from_key(party->go.title) : TITLE_HALO1;
+	return titles_known(title) != titles_known(inputs ? inputs->title : TITLE_HALO1);
+}
+
 int social_follow_decide(const struct social_party *party, const struct social_follow_inputs *inputs)
 {
 	const struct social_party_go *go;
@@ -1232,6 +1254,10 @@ int social_follow_decide(const struct social_party *party, const struct social_f
 	{
 		return SOCIAL_FOLLOW_THERE;
 	}
+	/* (the leader's game in another title: this copy can't join it, and
+	says so, social_follow_reason) */
+	if (social_follow_other_title(party, inputs))
+		return SOCIAL_FOLLOW_CANT;
 	if (!go->join[0] || inputs->hosting_others)
 		return SOCIAL_FOLLOW_CANT;
 	return SOCIAL_FOLLOW_OFFER;
@@ -1242,7 +1268,10 @@ void social_follow_reason(const struct social_party *party, const struct social_
 {
 	if (size <= 0)
 		return;
-	if (inputs->hosting_others && party->go.join[0])
+	if (social_follow_other_title(party, inputs))
+		snprintf(text, (size_t)size, "Your party is playing %s. Pick it in the setup screen to follow.",
+			titles_name(titles_from_key(party->go.title)));
+	else if (inputs->hosting_others && party->go.join[0])
 		social_copy_text(text, size, "Can't follow: you're hosting a game.");
 	else if (party->go.error[0])
 		social_copy_text(text, size, party->go.error);
