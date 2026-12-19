@@ -959,8 +959,9 @@ void hud_render_unit_interface(
 				{
 					short draw_flags = 0;
 #ifdef HALO_STEREOSCOPY
-					/* The Warthog driver's sight is a centered unit HUD background. */
-					short aim_pixels = hud_unit->object.type == _object_type_vehicle &&
+					/* The driver sight can come from the vehicle or a seat HUD
+					attached to its occupant. Slot zero is the player's own HUD. */
+					short aim_pixels = (unit_count > 0 || hud_unit->object.type == _object_type_vehicle) &&
 						hud_definition->absolute_placement.corner == _hud_anchor_center ?
 						halo_stereo_aim_pixels() : 0;
 #endif
