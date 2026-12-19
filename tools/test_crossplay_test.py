@@ -242,3 +242,15 @@ def test_server_clients_at_other_ticks(tmp_path):
 def test_server_clients_apart(tmp_path):
     assert not server_steps(tmp_path, 36, 10.0)["same_game"]["pass"]
     assert not server_steps(tmp_path, 30, 10.0)["same_game"]["pass"]
+
+
+def test_copies_run_under_the_wrap(tmp_path, quick, monkeypatch):
+    # (CROSSPLAY_WRAP: each copy's command is the wrap's, then its folder and its game)
+    wrap = program(tmp_path / "wrap", '#!/bin/sh\necho "wrapped in $1"\nexec "$2"\n')
+    monkeypatch.setattr(crossplay_test, "WRAP", [str(wrap)])
+    linux, ours = build(tmp_path)
+    status, result, logs = run(tmp_path, linux / "opence", ours)
+    host = logs / "host-theirs"
+    out = (host / "out.log").read_text()
+    assert f"wrapped in {host}" in out and "opence running" in out
+    assert result["directions"][0]["steps"]["stability"]["pass"]
