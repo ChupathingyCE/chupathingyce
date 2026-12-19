@@ -92,6 +92,10 @@ struct discord_activity_game
 	long long start_time;
 	/* DISCORD_WHERE_* */
 	int where;
+	/* the title this copy plays (titles.h; 0: Halo 1) and, in another
+	title's game, its game type's own name (UTF-8; "" for none) */
+	int title;
+	char mode_name[32];
 };
 
 struct discord_activity_options
@@ -102,6 +106,14 @@ struct discord_activity_options
 	(discord.show_join) */
 	int show_join;
 };
+
+/* the Discord application a title shows as: its own, where it has one,
+else NULL (discord.application_id's, "Playing Chupathingy") */
+const char *discord_activity_application(int title);
+
+/* whether a public game of title takes a Join from Discord (one its
+players can join over the internet) */
+int discord_activity_title_joinable(int title);
 
 /* what discord_activity_event finds in a frame from Discord */
 enum

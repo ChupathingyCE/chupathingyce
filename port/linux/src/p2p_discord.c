@@ -410,9 +410,14 @@ static void register_launch(const char *application)
 
 void p2p_discord_update(void)
 {
-	if (!discord.checked)
+	/* (the application is the title's own, where it has one: known once
+	the game has said what it plays) */
+	if (!discord.checked && discord.game_told)
 	{
-		const char *application = config_string("discord.application_id");
+		const char *application = discord_activity_application(discord.game.title);
+
+		if (!application)
+			application = config_string("discord.application_id");
 
 		discord.checked = 1;
 		/* (an application's id is digits: it goes into a file's path and

@@ -32,6 +32,7 @@ dedicated server.
 #include "halo_map_families.h"
 #include "halo_ui_map_list.h"
 #include "../src/discord_activity.h"
+#include "titles.h"
 #include "../src/p2p.h"
 
 #include <stdio.h>
@@ -162,6 +163,7 @@ static void look(struct discord_activity_game *game)
 
 	csmemset(game, 0, sizeof(*game));
 	platform_name(game->platform, sizeof(game->platform));
+	game->title = title_current();
 	game->where = split_screen ? DISCORD_WHERE_SPLIT_SCREEN : config_boolean("network.online") ? DISCORD_WHERE_ONLINE :
 		network_game && !main_menu_is_active() ? DISCORD_WHERE_SYSTEM_LINK : DISCORD_WHERE_OFFLINE;
 	if (main_menu_is_active() || !global_scenario)
@@ -195,6 +197,12 @@ static void look(struct discord_activity_game *game)
 			long engine = variant->game_engine_index;
 
 			game->mode = engine >= game_engine_ctf && engine <= game_engine_race ? (int)engine : DISCORD_MODE_NONE;
+			/* (another title's game type by its own name: Shadowrun's) */
+			if (game->title != TITLE_HALO1)
+			{
+				utf8_from_wide(game->mode_name, sizeof(game->mode_name), variant->human_readable_game_description,
+					NUMBEROF(variant->human_readable_game_description));
+			}
 			game->teams = variant->universal_variant.teams ? 1 : 0;
 			team_score(game);
 		}

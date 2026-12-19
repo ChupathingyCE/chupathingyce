@@ -26,11 +26,21 @@ discord.presence "minimal" leaves only "Playing Chupathingy" and the
 project's buttons; "off" clears the activity. discord.show_join false, and
 a password game, send no secret.
 
+In another title than Halo 1 (titles.h: Project Ark's Halo 2 and Halo 3,
+Stubbs, Shadowrun) the details say the title first ("Halo 2 \xc2\xb7 Team
+Slayer on Lockout", "Stubbs the Zombie \xc2\xb7 Punchbowl"), the large picture
+is the title's own art where we have some (none yet: the logo, never another
+game's logo or box art) with the title as its hover text, no Halo map or
+game type pictures, and a Join only for a title whose games players can join
+(titles below). Each title may have a Discord application of its own; none
+has yet, so every one shows as "Playing Chupathingy".
+
 It reads Discord's events too (discord_activity_event): the invite of a
 Join, and who asks to join.
 */
 
 #include "discord_activity.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -116,6 +126,55 @@ static const struct
 	{ "Bomb", "oddball" },
 	{ "Grifball", "oddball" },
 };
+
+/* the titles but Halo 1, as Discord shows them: the name the details
+start with, the title's own Discord application (NULL: Chupathingy's), its
+own large picture (NULL: the logo; only art of our own), and whether its
+public games take a Join (Shadowrun's do; Project Ark and Stubbs host no
+games others join yet) */
+struct discord_title
+{
+	int title;
+	const char *name;
+	const char *application;
+	const char *art;
+	int joinable;
+};
+
+static const struct discord_title title_rows[] =
+{
+	{ TITLE_HALO2, "Halo 2", NULL, NULL, 0 },
+	{ TITLE_HALO3, "Halo 3", NULL, NULL, 0 },
+	{ TITLE_STUBBS, "Stubbs the Zombie", NULL, NULL, 0 },
+	{ TITLE_SHADOWRUN, "Shadowrun", NULL, NULL, 1 },
+};
+
+/* a title's row; -1 for Halo 1 (and an unknown one) */
+static int title_index(int title)
+{
+	size_t index;
+
+	for (index = 0; index < sizeof(title_rows) / sizeof(title_rows[0]); index++)
+	{
+		if (title_rows[index].title == title)
+			return (int)index;
+	}
+	return -1;
+}
+
+const char *discord_activity_application(int title)
+{
+	int index = title_index(title);
+
+	return index >= 0 ? title_rows[index].application : NULL;
+}
+
+int discord_activity_title_joinable(int title)
+{
+	int index = title_index(title);
+
+	return index < 0 || title_rows[index].joinable;
+}
 
 static const char *const difficulties[] = { "Easy", "Normal", "Heroic", "Legendary" };
 
@@ -333,6 +392,53 @@ static void party_size(struct text *text, const struct discord_activity_game *ga
 	raw(text, numbers);
 }
 
+/* another title's activity: "Title \xc2\xb7 ..." details (the campaign's
+level, the game type on the map, nothing more in the menus), the title as
+the picture's hover text, its own art or the logo; no game type icon */
+static void other_title(const struct discord_activity_game *game, const struct discord_title *row, char *details,
+	int details_size, char *state, int state_size, char *large_text, int large_size, char *art, int art_size,
+	const char **icon)
+{
+	char map_name[DISCORD_ACTIVITY_TEXT_SIZE];
+	char mode_name[48];
+	int mode = game->mode >= 0 && game->mode < NUMBER_OF_DISCORD_MODES ? game->mode : DISCORD_MODE_NONE;
+
+	/* (the map's own name, else its file's with a capital: not Halo's
+	names for Halo's files) */
+	if (game->map_name[0])
+		snprintf(map_name, sizeof(map_name), "%s", game->map_name);
+	else
+	{
+		map_file(game->map, map_name, (int)sizeof(map_name));
+		if (map_name[0] >= 'a' && map_name[0] <= 'z')
+			map_name[0] = (char)(map_name[0] - 'a' + 'A');
+	}
+	*icon = NULL;
+	snprintf(art, (size_t)art_size, "%s", row->art ? row->art : LOGO_URL);
+	snprintf(large_text, (size_t)large_size, "%s", row->name);
+	switch (game->screen)
+	{
+	case DISCORD_SCREEN_CAMPAIGN:
+		snprintf(details, (size_t)details_size, "%s \xc2\xb7 %s", row->name, map_name[0] ? map_name : "Campaign");
+		snprintf(state, (size_t)state_size, "%s", game->coop ? "Co-op campaign" : "Campaign");
+		break;
+	case DISCORD_SCREEN_MULTIPLAYER:
+		if (game->mode_name[0])
+			snprintf(mode_name, sizeof(mode_name), "%s", game->mode_name);
+		else
+			snprintf(mode_name, sizeof(mode_name), "%s%s", game->teams && mode == DISCORD_MODE_SLAYER ? "Team " : "",
+				modes[mode].name);
+		if (map_name[0])
+			snprintf(details, (size_t)details_size, "%s \xc2\xb7 %s on %s", row->name, mode_name, map_name);
+		else
+			snprintf(details, (size_t)details_size, "%s \xc2\xb7 %s", row->name, mode_name);
+		break;
+	default:
+		snprintf(details, (size_t)details_size, "%s", row->name);
+		break;
+	}
+}
+
 int discord_activity_json(char *json, int size, unsigned long nonce, unsigned long process_id,
 	const struct discord_activity_game *game, const struct discord_activity_options *options, const char *party,
 	const char *join_secret)
@@ -347,7 +453,7 @@ int discord_activity_json(char *json, int size, unsigned long nonce, unsigned lo
 	/* (a secret only of an open game's invite, shared on the player's word,
 	with a party to join) */
 	joinable = options->show_join && options->presence == DISCORD_PRESENCE_FULL && party && party[0] &&
-		discord_activity_joinable(join_secret);
+		discord_activity_joinable(join_secret) && discord_activity_title_joinable(game->title);
 	snprintf(number, sizeof(number), "%lu", nonce);
 	raw(&text, "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"");
 	raw(&text, number);
@@ -410,6 +516,11 @@ int discord_activity_json(char *json, int size, unsigned long nonce, unsigned lo
 			snprintf(large_text, sizeof(large_text), "Chupathingy");
 			break;
 		}
+		/* (another title: said first, its own picture or the logo, never a
+		Halo map's or game type's) */
+		if (title_index(game->title) >= 0)
+			other_title(game, &title_rows[title_index(game->title)], details, (int)sizeof(details), state,
+				(int)sizeof(state), large_text, (int)sizeof(large_text), art, (int)sizeof(art), &icon);
 		/* (with a join secret, no buttons say where the game comes from:
 		the picture's hover text does; never empty) */
 		if (joinable || !large_text[0])
