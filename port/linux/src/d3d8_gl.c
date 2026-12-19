@@ -818,6 +818,7 @@ struct vertex_shader_object
 	world the lit form that hands on the world position for OpenSauce's
 	shader extensions too */
 	void *bg_shader[16];
+	unsigned short bg_vertex_inputs;
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -3767,6 +3768,13 @@ HRESULT WINAPI D3DDevice_CreateVertexShader(CONST DWORD *declaration, CONST DWOR
 		object->instruction_count = function[0] >> 16;
 		object->instructions = malloc(object->instruction_count * 4 * sizeof(DWORD));
 		memcpy(object->instructions, function + 1, object->instruction_count * 4 * sizeof(DWORD));
+#ifdef HALO_BGFX
+		/* All input operands of an NV2A instruction share one selector
+		(nv2a_vsh.c, _mux_input). Include even unused selectors so this
+		is a conservative mask for every lighting variant. */
+		for (unsigned long i = 0; i < object->instruction_count; i++)
+			object->bg_vertex_inputs |= 1U << ((object->instructions[4 * i + 1] >> 9) & 15);
+#endif
 #ifdef HALO_SHADER_PREP
 		object->code_hash = xgpu_vertex_code_hash(object->instructions, object->instruction_count * 4);
 		prep_vertex_program_made(object);
