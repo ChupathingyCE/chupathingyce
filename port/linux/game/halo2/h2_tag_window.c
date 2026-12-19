@@ -56,6 +56,7 @@ unit's are the host's) */
 #undef malloc
 #undef free
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 #ifndef MAP_FIXED_NOREPLACE
 #define MAP_FIXED_NOREPLACE 0x100000
