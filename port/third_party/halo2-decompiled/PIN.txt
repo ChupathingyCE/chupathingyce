@@ -1,0 +1,8 @@
+halo2-decompiled (github.com/kirklandsig/halo2-decompiled), GPL-3.0-or-later
+commit 84bef2f184228e9f4a228c83578b4b48c61f9e9b
+Progress: 10889 retail functions match; batch r950 2026-11-23
+
+units (src/): projectiles.cpp weapons.cpp damage.cpp array_sort.cpp unknown_122870.cpp character_tag_accessors.cpp unknown_2729b0.cpp animation_channel_decoders.cpp animation_keyframe_decoders.cpp unknown_2c4d60.cpp
+headers (include/): 42, as the units include them
+traps: 201 functions, 47 globals (glue/h2d_traps.tsv)
+regenerate: tools/h2d_vendor.py --upstream <checkout> --commit <sha>

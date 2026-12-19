@@ -1,0 +1,249 @@
+kind	symbol	retail	name
+function	GetSystemTimeAsFileTime	0x0	GetSystemTimeAsFileTime
+function	XPhysicalProtect	0x0	XPhysicalProtect
+function	_Z11magnitude3dPK8vector3f	0x24590	magnitude3d(vector3f const*)
+function	_Z14function_259a0Pm	0x259a0	function_259a0(unsigned long*)
+function	_Z14function_30bf0P8vector3f	0x30bf0	function_30bf0(vector3f*)
+function	_Z14function_a7870l	0xa7870	function_a7870(long)
+function	_Z14function_a7a30lm	0xa7a30	function_a7a30(long, unsigned long)
+function	_Z14function_a7cd0l	0xa7cd0	function_a7cd0(long)
+function	_Z14function_a7d50lllsPK7point3f	0xa7d50	function_a7d50(long, long, long, short, point3f const*)
+function	_Z14function_a80f0lPK15s_damage_report	0xa80f0	function_a80f0(long, s_damage_report const*)
+function	_Z14function_a8360llll	0xa8360	function_a8360(long, long, long, long)
+function	_Z14function_a83e0llPK7point3fsPK8vector3f	0xa83e0	function_a83e0(long, long, point3f const*, short, vector3f const*)
+function	_Z14function_a84e0lPsPK8vector3fm	0xa84e0	function_a84e0(long, short*, vector3f const*, unsigned long)
+function	_Z14function_a85c0lPK25s_collision_result_1697c0PK8vector3fbff	0xa85c0	function_a85c0(long, s_collision_result_1697c0 const*, vector3f const*, bool, float, float)
+function	_Z14function_a88a0llll	0xa88a0	function_a88a0(long, long, long, long)
+function	_Z14function_b58c0lm	0xb58c0	function_b58c0(long, unsigned long)
+function	_Z14function_b7360l	0xb7360	function_b7360(long)
+function	_Z14function_b75a0lPK7point3fPK8vector3fS4_PK10s_locationb	0xb75a0	function_b75a0(long, point3f const*, vector3f const*, vector3f const*, s_location const*, bool)
+function	_Z14function_b7740lPK8vector3fS1_b	0xb7740	function_b7740(long, vector3f const*, vector3f const*, bool)
+function	_Z14function_b77d0lPK8vector3fS1_	0xb77d0	function_b77d0(long, vector3f const*, vector3f const*)
+function	_Z14function_b7880llPK7point3fPK8vector3fS4_	0xb7880	function_b7880(long, long, point3f const*, vector3f const*, vector3f const*)
+function	_Z14function_b7930PvllPK14s_effect_owner	0xb7930	function_b7930(void*, long, long, s_effect_owner const*)
+function	_Z14function_b7b40Pv	0xb7b40	function_b7b40(void*)
+function	_Z14function_b8540l	0xb8540	function_b8540(long)
+function	_Z14function_b8b70l	0xb8b70	function_b8b70(long)
+function	_Z14function_b8c00lPl	0xb8c00	function_b8c00(long, long*)
+function	_Z14function_b8d30llP15s_object_markersb	0xb8d30	function_b8d30(long, long, s_object_marker*, short, bool)
+function	_Z14function_b93b0lls	0xb93b0	function_b93b0(long, long, short)
+function	_Z14function_b9a90l	0xb9a90	function_b9a90(long)
+function	_Z14function_b9b90lb	0xb9b90	function_b9b90(long, bool)
+function	_Z14function_b9c60lb	0xb9c60	function_b9c60(long, bool)
+function	_Z14function_b9d20l	0xb9d20	function_b9d20(long)
+function	_Z14function_b9dd0lP7point3f	0xb9dd0	function_b9dd0(long, point3f*)
+function	_Z14function_b9fc0lP8vector3fS0_	0xb9fc0	function_b9fc0(long, vector3f*, vector3f*)
+function	_Z14function_ba1d0lP8vector3fS0_	0xba1d0	function_ba1d0(long, vector3f*, vector3f*)
+function	_Z14function_ba690lPlPPhS_S_	0xba690	function_ba690(long, long*, unsigned char**, long*, long*)
+function	_Z14function_ba6f0lllb	0xba6f0	function_ba6f0(long, long, long, bool)
+function	_Z14function_ba7f0llll	0xba7f0	function_ba7f0(long, long, long, long)
+function	_Z14function_badc0lm	0xbadc0	function_badc0(long, unsigned long)
+function	_Z14function_bae80P13s_type_f1af8emh	0xbae80	function_bae80(s_type_f1af8e*, unsigned long, unsigned char)
+function	_Z14function_baeb0P13s_type_f1af8e	0xbaeb0	function_baeb0(s_type_f1af8e*)
+function	_Z14function_baf40l	0xbaf40	function_baf40(long)
+function	_Z14function_baf80l	0xbaf80	function_baf80(long)
+function	_Z14function_baff0lPK7point3fPS_P8vector3f	0xbaff0	function_baff0(long, point3f const*, point3f*, vector3f*)
+function	_Z14function_bb050lmPKvPK7point3ffPls	0xbb050	function_bb050(long, unsigned long, void const*, point3f const*, float, long*, short)
+function	_Z14function_bba20l	0xbba20	function_bba20(long)
+function	_Z14function_bc190lP14s_damage_owner	0xbc190	function_bc190(long, s_damage_owner*)
+function	_Z14function_bc1d0lPK7point3fl	0xbc1d0	function_bc1d0(long, point3f const*, long)
+function	_Z14function_bef30llllb	0xbef30	function_bef30(long, long, long, long, bool)
+function	_Z14function_bf600lfPK23s_animation_frame_event	0xbf600	function_bf600(long, float, s_animation_frame_event const*)
+function	_Z14function_bfc30lll	0xbfc30	function_bfc30(long, long, long)
+function	_Z14function_c7100l	0xc7100	function_c7100(long)
+function	_Z14function_c8290P7point3fP8vector3flS2_PKfbbb	0xc8290	function_c8290(point3f*, vector3f*, long, vector3f*, float const*, bool, bool, bool)
+function	_Z14function_c86e0lb	0xc86e0	function_c86e0(long, bool)
+function	_Z14function_c9d00lll	0xc9d00	function_c9d00(long, long, long)
+function	_Z14function_c9e70lmPK13s_type_1e6529PK15s_damage_report	0xc9e70	function_c9e70(long, unsigned long, s_type_1e6529 const*, s_damage_report const*)
+function	_Z14function_ca0b0lPK15s_damage_report	0xca0b0	function_ca0b0(long, s_damage_report const*)
+function	_Z14function_cafc0lP7point3f	0xcafc0	function_cafc0(long, point3f*)
+function	_Z14function_cbd50ls	0xcbd50	function_cbd50(long, short)
+function	_Z14function_cc010lPK8vector3f	0xcc010	function_cc010(long, vector3f const*)
+function	_Z14function_cc410l	0xcc410	function_cc410(long)
+function	_Z14function_cd660l	0xcd660	function_cd660(long)
+function	_Z14function_d03e0ll	0xd03e0	function_d03e0(long, long)
+function	_Z14function_d0590P21s_unit_child_iteratorl	0xd0590	function_d0590(s_unit_child_iterator*, long)
+function	_Z14function_d05c0P21s_unit_child_iterator	0xd05c0	function_d05c0(s_unit_child_iterator*)
+function	_Z14function_d0620P23s_object_child_iteratorl	0xd0620	function_d0620(s_object_child_iterator*, long)
+function	_Z14function_d0690P23s_object_child_iterator	0xd0690	function_d0690(s_object_child_iterator*)
+function	_Z14function_d0e60lff	0xd0e60	function_d0e60(long, float, float)
+function	_Z14function_d1210l	0xd1210	function_d1210(long)
+function	_Z14function_d1490ll	0xd1490	function_d1490(long, long)
+function	_Z14function_d5b60l	0xd5b60	function_d5b60(long)
+function	_Z14function_de620lPK8vector3f	0xde620	function_de620(long, vector3f const*)
+function	_Z14function_e6460l	0xe6460	function_e6460(long)
+function	_Z14function_e68c0ll	0xe68c0	function_e68c0(long, long)
+function	_Z14function_ee680llll	0xee680	function_ee680(long, long, long, long)
+function	_Z15cache_file_findPKc	0x214a60	cache_file_find(char const*)
+function	_Z15contrail_updatelbf	0x17bbd0	contrail_update(long, bool, float)
+function	_Z15function_0bfe60PKml	0xbfe60	function_0bfe60(unsigned long const*, long)
+function	_Z15function_100880ll	0x100880	function_100880(long, long)
+function	_Z15function_101e80l	0x101e80	function_101e80(long)
+function	_Z15function_101ec0l	0x101ec0	function_101ec0(long)
+function	_Z15function_101f20l	0x101f20	function_101f20(long)
+function	_Z15function_101fb0l	0x101fb0	function_101fb0(long)
+function	_Z15function_102070ls	0x102070	function_102070(long, short)
+function	_Z15function_102100slPbS_	0x102100	function_102100(short, long, bool*, bool*)
+function	_Z15function_1061c0lPlPh	0x1061c0	function_1061c0(long, long*, unsigned char*)
+function	_Z15function_106280lPlPh	0x106280	function_106280(long, long*, unsigned char*)
+function	_Z15function_106320P12s_entry_pair	0x106320	function_106320(s_entry_pair*)
+function	_Z15function_106400lb	0x106400	function_106400(long, bool)
+function	_Z15function_108fd0l	0x108fd0	function_108fd0(long)
+function	_Z15function_109a00lP8vector3fbS0_	0x109a00	function_109a00(long, vector3f*, bool, vector3f*)
+function	_Z15function_109e00lP8vector3fb	0x109e00	function_109e00(long, vector3f*, bool)
+function	_Z15function_10cf50l	0x10cf50	function_10cf50(long)
+function	_Z15function_10cf80PK8vector3flb	0x10cf80	function_10cf80(vector3f const*, long, bool)
+function	_Z15function_10d4e0l	0x10d4e0	function_10d4e0(long)
+function	_Z15function_119020lPK8vector3f	0x119020	function_119020(long, vector3f const*)
+function	_Z15function_11bed0P10s_locationPK7point3f	0x11bed0	function_11bed0(s_location*, point3f const*)
+function	_Z15function_11c120PK10s_locationPK7point3fPs	0x11c120	function_11c120(s_location const*, point3f const*, short*)
+function	_Z15function_11ce20PK8vector3fS1_	0x11ce20	function_11ce20(vector3f const*, vector3f const*)
+function	_Z15function_11d000PK8vector3fPS_	0x11d000	function_11d000(vector3f const*, vector3f*)
+function	_Z15function_1201a0P8vector3fPKS_	0x1201a0	function_1201a0(vector3f*, vector3f const*)
+function	_Z15function_120d50PVbb	0x120d50	function_120d50(bool volatile*, bool)
+function	_Z15function_12e150l	0x12e150	function_12e150(long)
+function	_Z15function_138880v	0x138880	function_138880()
+function	_Z15function_13a6e8lf	0x13a6e8	function_13a6e8(long, float)
+function	_Z15function_141590PK13transform4x3fPS_	0x141590	function_141590(transform4x3f const*, transform4x3f*)
+function	_Z15function_153d10llPvS_lffb	0x153d10	function_153d10(long, long, void*, void*, long, float, float, bool)
+function	_Z15function_155b60l	0x155b60	function_155b60(long)
+function	_Z15function_1588b0ll	0x1588b0	function_1588b0(long, long)
+function	_Z15function_159d40v	0x159d40	function_159d40()
+function	_Z15function_159dd0l	0x159dd0	function_159dd0(long)
+function	_Z15function_15cca0lh	0x15cca0	function_15cca0(long, unsigned char)
+function	_Z15function_15cd90lsl	0x15cd90	function_15cd90(long, short, long)
+function	_Z15function_15dec0ll	0x15dec0	function_15dec0(long, long)
+function	_Z15function_1628f0lc	0x1628f0	function_1628f0(long, char)
+function	_Z15function_162b10l	0x162b10	function_162b10(long)
+function	_Z15function_162b70l	0x162b70	function_162b70(long)
+function	_Z15function_166244l	0x166244	function_166244(long)
+function	_Z15function_1697c0lPK7point3fPK8vector3fllP25s_collision_result_1697c0	0x1697c0	function_1697c0(long, point3f const*, vector3f const*, long, long, s_collision_result_1697c0*)
+function	_Z15function_16a7c0PK7point3fS1_llPS_	0x16a7c0	function_16a7c0(point3f const*, point3f const*, long, long, point3f*)
+function	_Z15function_176330PK7point3fP15s_effect_marker	0x176330	function_176330(point3f const*, s_effect_marker*)
+function	_Z15function_1763a0PK7point3fPK8vector3fP15s_effect_markerS4_	0x1763a0	function_1763a0(point3f const*, vector3f const*, s_effect_marker*, vector3f const*)
+function	_Z15function_1766b0lllls	0x1766b0	function_1766b0(long, long, long, long, short)
+function	_Z15function_176780lPK14s_effect_ownerlffPK7point3fPK8vector3f	0x176780	function_176780(long, s_effect_owner const*, long, float, float, point3f const*, vector3f const*)
+function	_Z15function_176870PK14s_effect_ownerllflsfPK7point3fPK8vector3f	0x176870	function_176870(s_effect_owner const*, long, long, float, long, short, float, point3f const*, vector3f const*)
+function	_Z15function_176970PK14s_effect_ownerfllssP15s_effect_markerfPK7point3fPK8vector3fb	0x176970	function_176970(s_effect_owner const*, float, long, long, short, short, s_effect_marker*, float, point3f const*, vector3f const*, bool)
+function	_Z15function_176ad0PK14s_effect_ownerPK8vector3flP15s_effect_markerllffPK7point3fS4_l	0x176ad0	function_176ad0(s_effect_owner const*, vector3f const*, long, s_effect_marker*, long, long, float, float, point3f const*, vector3f const*, long)
+function	_Z15function_177260lb	0x177260	function_177260(long, bool)
+function	_Z15function_177610l	0x177610	function_177610(long)
+function	_Z15function_17b160ll	0x17b160	function_17b160(long, long)
+function	_Z15function_17c880l	0x17c880	function_17c880(long)
+function	_Z15function_17c900sf	0x17c900	function_17c900(short, float)
+function	_Z15function_17ca10fs	0x17ca10	function_17ca10(float, short)
+function	_Z15function_181a80P15s_section_listslb	0x181a80	function_181a80(s_section_lists*, long, bool)
+function	_Z15function_184060llP13s_type_1e6529l	0x184060	function_184060(long, long, s_type_1e6529*, long)
+function	_Z15function_184250PK13s_type_1e6529	0x184250	function_184250(s_type_1e6529 const*)
+function	_Z15function_187510lff	0x187510	function_187510(long, float, float)
+function	_Z15function_1883e0lbPK7point3f13c_type_47f957S2_llPlS3_S3_S3_S3_S3_	0x1883e0	function_1883e0(long, bool, point3f const*, c_type_47f957, c_type_47f957, long, long, long*, long*, long*, long*, long*, long*)
+function	_Z15function_188690s	0x188690	function_188690(short)
+function	_Z15function_189060lsPK7point3fPK8vector3ffl	0x189060	function_189060(long, short, point3f const*, vector3f const*, float, long)
+function	_Z15function_1895f0PK16s_sound_positionfl	0x1895f0	function_1895f0(s_sound_position const*, float, long)
+function	_Z15function_1896c0fl	0x1896c0	function_1896c0(float, long)
+function	_Z15function_1897c0lllPK10s_locationPK7point3fPK8vector3f	0x1897c0	function_1897c0(long, long, long, s_location const*, point3f const*, vector3f const*)
+function	_Z15function_189fe0PK15s_sound_requestl	0x189fe0	function_189fe0(s_sound_request const*, long)
+function	_Z15function_1a4c00lP12s_entry_pairbP8vector3fP7point3f	0x1a4c00	function_1a4c00(long, s_entry_pair*, bool, vector3f*, point3f*)
+function	_Z15function_1c3770lm	0x1c3770	function_1c3770(long, unsigned long)
+function	_Z15function_1c4b00lPvS_l	0x1c4b00	function_1c4b00(long, void*, void*, long)
+function	_Z15function_1c8440lPfPK17s_ai_scale_source	0x1c8440	function_1c8440(long, float*, s_ai_scale_source const*)
+function	_Z15function_1ca690lPKvlll	0x1ca690	function_1ca690(long, void const*, long, long, long)
+function	_Z15function_1ca9f0ll	0x1ca9f0	function_1ca9f0(long, long)
+function	_Z15function_1daea0P11s_graph_tag13c_type_709360	0x1daea0	function_1daea0(s_graph_tag*, c_type_709360)
+function	_Z15function_1ddaf0P11s_graph_tag	0x1ddaf0	function_1ddaf0(s_graph_tag*)
+function	_Z15function_1dee80Pl	0x1dee80	function_1dee80(long*)
+function	_Z15function_1df560ss	0x1df560	function_1df560(short, short)
+function	_Z15function_1e1f20l	0x1e1f20	function_1e1f20(long)
+function	_Z15function_1e2930ll	0x1e2930	function_1e2930(long, long)
+function	_Z15function_1e6980P12s_time_entrysh	0x1e6980	function_1e6980(s_time_entry*, short, unsigned char)
+function	_Z15function_1e8fa0llh	0x1e8fa0	function_1e8fa0(long, long, unsigned char)
+function	_Z15function_1e96a0ss	0x1e96a0	function_1e96a0(short, short)
+function	_Z15function_1e9700s	0x1e9700	function_1e9700(short)
+function	_Z15function_1e9720ss	0x1e9720	function_1e9720(short, short)
+function	_Z15function_1e9fa0Pvllth	0x1e9fa0	function_1e9fa0(void*, long, long, unsigned short, unsigned char)
+function	_Z15function_1eb110P29s_physics_constraint_iterator	0x1eb110	function_1eb110(s_physics_constraint_iterator*)
+function	_Z15function_1eb160P29s_physics_constraint_iterator	0x1eb160	function_1eb160(s_physics_constraint_iterator*)
+function	_Z15function_1fddd0lPK7point3fP8vector3fPlPfS4_	0x1fddd0	function_1fddd0(long, point3f const*, vector3f*, long*, float*, long*)
+function	_Z15function_211600ltl	0x211600	function_211600(long, unsigned short, long)
+function	_Z15function_213760mlPvPmPbll	0x213760	function_213760(unsigned long, long, void*, unsigned long*, bool*, long, long)
+function	_Z15function_213890v	0x213890	function_213890()
+function	_Z15function_2148b0Pf	0x2148b0	function_2148b0(float*)
+function	_Z15map_names_equalPKcS0_	0x214e40	map_names_equal(char const*, char const*)
+function	_Z16map_location_getPKc	0x213f10	map_location_get(char const*)
+function	_Z17vector3d_compressPK8vector3f	0x188dd0	vector3d_compress(vector3f const*)
+function	_Z18object_widgets_newl	0xd4900	object_widgets_new(long)
+function	_Z18random_unit_vectorP8vector3fPm	0x1462e0	random_unit_vector(vector3f*, unsigned long*)
+function	_Z18record_pool_lookupP13s_record_pooll	0x16bae0	record_pool_lookup(s_record_pool*, long)
+function	_Z19record_pool_releaseP13s_record_pooll	0x16ba40	record_pool_release(s_record_pool*, long)
+function	_Z21random_vector_in_conePmPK8vector3fPS0_ff	0x146320	random_vector_in_cone(unsigned long*, vector3f const*, vector3f*, float, float)
+function	_Z21unit_get_player_indexl	0x14de90	unit_get_player_index(long)
+function	_Z21version_is_compatiblePKc	0x12130	version_is_compatible(char const*)
+function	_Z24game_engine_get_statborgv	0x162030	game_engine_get_statborg()
+function	_Z24object_get_root_locationlP10s_location	0xba300	object_get_root_location(long, s_location*)
+function	_Z25transform4x3f_apply_pointPK13transform4x3fPK7point3fPS2_	0x142570	transform4x3f_apply_point(transform4x3f const*, point3f const*, point3f*)
+function	_Z26effect_new_from_parametersP19s_effect_parameters	0x175fa0	effect_new_from_parameters(s_effect_parameters*)
+function	_Z27cache_file_get_maximum_sizel	0x214ed0	cache_file_get_maximum_size(long)
+function	_Z29physics_model_shape_block_getPhPK25s_physics_model_shape_keyPl	0x1eb1b0	physics_model_shape_block_get(unsigned char*, s_physics_model_shape_key const*, long*)
+function	_Z30render_model_find_marker_groupll	0x16d890	render_model_find_marker_group(long, long)
+function	_Z31havok_component_node_states_getP17s_havok_componentP19s_havok_node_states	0x1d1a20	havok_component_node_states_get(s_havok_component*, s_havok_node_states*)
+function	_Z31havok_component_node_states_setP17s_havok_componentPK19s_havok_node_states	0x1d1b60	havok_component_node_states_set(s_havok_component*, s_havok_node_states const*)
+function	_Z35first_person_weapon_animation_tickslls	0x1685a6	first_person_weapon_animation_ticks(long, long, short)
+function	_Z35first_person_weapon_state_animations	0x1665c2	first_person_weapon_state_animation(short)
+function	_ZN17s_animation_state10initializeEllb	0x1cb0d0	s_animation_state::initialize(long, long, bool)
+function	_ZN17s_animation_state12channel_playEP19c_animation_channel13c_type_709360m	0x1cb490	s_animation_state::channel_play(c_animation_channel*, c_type_709360, unsigned long)
+function	_ZN17s_animation_state13animation_setEllllll	0x1cd070	s_animation_state::animation_set(long, long, long, long, long, long)
+function	_ZN17s_animation_state14channel_updateEP19c_animation_channelPFvlfPK23s_animation_frame_eventEl	0x1cb5b0	s_animation_state::channel_update(c_animation_channel*, void (*)(long, float, s_animation_frame_event const*), long)
+function	_ZN17s_animation_state17resources_requestElllbb	0x1ce180	s_animation_state::resources_request(long, long, long, bool, bool)
+function	_ZN17s_animation_state22channels_clear_partialEv	0x1cb0a0	s_animation_state::channels_clear_partial()
+function	_ZN17s_animation_state24overlay_or_animation_getElll	0x1cbad0	s_animation_state::overlay_or_animation_get(long, long, long)
+function	_ZN17s_animation_state6updateEPFvlfPK23s_animation_frame_eventEllP19s_blend_orientationPKS5_	0x1cb710	s_animation_state::update(void (*)(long, float, s_animation_frame_event const*), long, long, s_blend_orientation*, s_blend_orientation const*)
+function	_ZN17s_animation_stateC1Ev	0x1caed0	s_animation_state::s_animation_state()
+function	_ZN19c_animation_channel18set_frame_positionEf	0x1c6560	c_animation_channel::set_frame_position(float)
+function	_ZN19c_animation_channelC1Ev	0x1c62f0	c_animation_channel::c_animation_channel()
+global	g_4686c0		g_4686c0
+global	g_4686c4		g_4686c4
+global	g_468788		g_468788
+global	g_4687a4		g_4687a4
+global	g_4687a8		g_4687a8
+global	g_4687ac		g_4687ac
+global	g_4687b0		g_4687b0
+global	g_4687bc		g_4687bc
+global	g_4687fc		g_4687fc
+global	g_468800		g_468800
+global	g_468804		g_468804
+global	g_468808		g_468808
+global	g_47d8e0		g_47d8e0
+global	g_4de2f4		g_4de2f4
+global	g_4e0300		g_4e0300
+global	g_4e0348		g_4e0348
+global	g_4e034c		g_4e034c
+global	g_4e0350		g_4e0350
+global	g_4e3b44		g_4e3b44
+global	g_4e6948		g_4e6948
+global	g_4e7408		g_4e7408
+global	g_4e8c20		g_4e8c20
+global	g_4e8c24		g_4e8c24
+global	g_4e9ae8		g_4e9ae8
+global	g_4ea944		g_4ea944
+global	g_4f55d0		g_4f55d0
+global	g_4f55d4		g_4f55d4
+global	g_4f55d8		g_4f55d8
+global	g_4f55dc		g_4f55dc
+global	g_4f55ec		g_4f55ec
+global	g_4f55f0		g_4f55f0
+global	g_502408		g_502408
+global	g_5044b4		g_5044b4
+global	g_5044b8		g_5044b8
+global	g_5044bc		g_5044bc
+global	g_5044c0		g_5044c0
+global	g_510819		g_510819
+global	g_510c54		g_510c54
+global	g_51e9b8		g_51e9b8
+global	g_51e9c0		g_51e9c0
+global	g_51e9c4		g_51e9c4
+global	g_51e9d8		g_51e9d8
+global	g_557c90		g_557c90
+global	g_55b4f0		g_55b4f0
+global	g_55e4d0		g_55e4d0
+global	g_global_f9ae07		g_global_f9ae07
+global	g_sampling_settings		g_sampling_settings
