@@ -123,6 +123,8 @@ long delta_peer_game_machine_legacy_version(void);
 long delta_peer_game_machine_legacy_version(void) { return 0; }
 long delta_peer_game_machine_pending(void);
 long delta_peer_game_machine_pending(void) { return 0; }
+long delta_peer_game_machine_title(void);
+long delta_peer_game_machine_title(void) { return 1; }
 long delta_peer_game_machine_platform(void);
 long delta_peer_game_machine_platform(void) { return 0; }
 long delta_peer_game_machine_under_floor(void);
