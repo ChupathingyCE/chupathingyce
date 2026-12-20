@@ -507,10 +507,25 @@ void const *h3_obj8_draw_colours(long object_index, int first_person, void const
 	if (first_person || object_index == NONE || !h3_level_direct_loaded() || !player_colours_of(object_index, 0, c))
 		return colors;
 	o = ring[next++ & 63];
-	for (k = 0; k < 3; k++)
+	/* (h3-models2, render-textures.md RT-3b: "the colours themselves are used exactly as stored, with no curve, as
+	multipliers on the linear albedo". The old model path multiplies the base map by the colour in the frame's
+	square-root units (h3_frame.c), so a colour handed on as stored multiplied the linear albedo by its square - the kit's
+	cyborg in the referee's olive drew about a stop darker than the same colour does through the per-pixel program. Its
+	square root handed on: the linear albedo x the colour. HALO_H3_SPARTAN_COLOUR_LINEAR=0: as h3-models1) */
 	{
-		o[0][k] = o[2][k] = c[0][k];
-		o[1][k] = o[3][k] = c[1][k];
+		static int linear = -1;
+
+		if (linear < 0)
+		{
+			char const *e = getenv("HALO_H3_SPARTAN_COLOUR_LINEAR");
+
+			linear = !(e && e[0] == '0');
+		}
+		for (k = 0; k < 3; k++)
+		{
+			o[0][k] = o[2][k] = linear ? sqrtf(c[0][k] > 0.0f ? c[0][k] : 0.0f) : c[0][k];
+			o[1][k] = o[3][k] = linear ? sqrtf(c[1][k] > 0.0f ? c[1][k] : 0.0f) : c[1][k];
+		}
 	}
 	return o;
 }
