@@ -1140,6 +1140,14 @@ boolean halo2_mode_join_invite(char const *link, int open)
 	char const *start;
 	long length = 0;
 
+	/* (Halo 3 mode: joined from Halo 3's own front end - halo2/h3_net.c -, its custom games lobby the joined game's) */
+	if (link && halo3_mode_active() && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
+	{
+		boolean h3_menu_wanted(void);
+		boolean h3_net_join_invite(char const *invite, int open);
+
+		return h3_menu_wanted() && h3_net_join_invite(p2p_invite_link_digits(link) ? p2p_invite_link_digits(link) : link, open);
+	}
 	if (!link || !halo2_mode_shell_active())
 		return FALSE;
 	start = p2p_invite_link_digits(link) ? p2p_invite_link_digits(link) : link;
@@ -2174,9 +2182,10 @@ boolean halo2_mode_join_refused(
 #endif
 	/* (Halo 2 mode: any host's game, a dedicated server's on the internet
 	too, on a map the player's Halo 2 files have; never one asked of the
-	host or a map repository, which have no Halo 2 maps to give) */
+	host or a map repository, which have no Halo 2 maps to give. Halo 3
+	mode likewise, on a map its Halo 3 files have) */
 #ifdef HALO_HALO2
-	if (halo2_mode_game() == 2)
+	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 	{
 		char file[64];
 
@@ -2185,9 +2194,13 @@ boolean halo2_mode_join_refused(
 			char message[192];
 			char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
 
-			snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 2 files. Halo 2 (Beta) "
-				"plays the maps of your own copy of Halo 2.", name ? halo2_mode_map_title(name) : map_name);
-			platform_log("halo2: not joining the game on %s: no such Halo 2 multiplayer map here", map_name);
+			if (halo2_mode_game() == 3)
+				snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 3 files. Halo 3 "
+					"plays the maps of your own copy of Halo 3.", name ? name : map_name);
+			else
+				snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 2 files. Halo 2 (Beta) "
+					"plays the maps of your own copy of Halo 2.", name ? halo2_mode_map_title(name) : map_name);
+			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, halo2_mode_game());
 			platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
 		}
@@ -2210,10 +2223,10 @@ boolean halo2_mode_remote_machine_refused(
 {
 	if (!halo2_mode_active())
 		return FALSE;
-	/* (Halo 2 mode hosts any machine: one of another title is told apart by
-	the closed bit its lists read, and, with the Delta wire's titles, by its
-	HELLO) */
-	if (halo2_mode_game() == 2)
+	/* (Halo 2 and Halo 3 modes host any machine: one of another title is
+	told apart by the closed bit its lists read, and, with the Delta wire's
+	titles, by its HELLO) */
+	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 		return FALSE;
 	/* (system link: a machine on this network) */
 	if (network_rules_address_is_local((uint32_t)address))
