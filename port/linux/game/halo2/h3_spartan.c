@@ -894,14 +894,16 @@ mesh, 0.55 + 0.25 x AO on a linear or quadratic one (AO to 1.6: the two bands te
 diffuse light takes), a whole tangent (no stream) none - the object program reads the length back (h3_obj8.inc,
 xVertexExtra); every other reader of a model vertex's tangent normalises it (h2_materials_render.c's model pass) or does
 not read it (the translated model programs: checked on their GLSL). HALO_H3_PRT_KINDS: which streams are taken
-(1 ambient + 2 linear + 4 quadratic; 7) */
+(1 ambient + 2 linear + 4 quadratic). Default 1, the ambient streams alone - RL-7b and RL-18 give their whole rule. A
+linear or quadratic part's occlusion on its specular terms alone (its diffuse ratio is not carried) measured darker
+than render11 on the first-person battle rifle, sniper rifle and the close Brute (h3-models2 notes): 7 takes them */
 H3_ALIGN static void prt_tangent(struct buffer_wanted const *b, long v, float t[3])
 {
 	static int kinds = -1;
 	float ao, length, scale;
 
 	if (kinds < 0)
-		kinds = getenv("HALO_H3_PRT_KINDS") ? atoi(getenv("HALO_H3_PRT_KINDS")) : 7;
+		kinds = getenv("HALO_H3_PRT_KINDS") ? atoi(getenv("HALO_H3_PRT_KINDS")) : 1;
 	if (!b->prt || !b->prt_kind || !(kinds & (b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 4)))
 		return;
 	ao = prt_coefficient0(b, v, b->prt_order) * 3.54491f;
