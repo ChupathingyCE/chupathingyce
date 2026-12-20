@@ -422,6 +422,13 @@ int h3_obj8_colour_mode(void const *colours)
 			return 2;
 		}
 	}
+	/* (a player's own Halo 3 model: its colours as h3_appearance.c puts them on the unit) */
+	{
+		boolean h3_appearance_player_model(long definition_index);
+
+		if (h3_appearance_player_model(object->definition_index))
+			return 3;
+	}
 	definition = object_definition_get(object->definition_index);
 	return definition && definition->object.change_colors.count > 0 ? 1 : 0;
 }
