@@ -82,7 +82,7 @@ enum
 
 	MAXIMUM_H3_NODES = 64,
 	MAXIMUM_MESHES = 64,
-	MAXIMUM_REQUESTS = 2 * MAXIMUM_MESHES + 2 * H3_SPARTAN_MAXIMUM_BITMAPS,
+	MAXIMUM_REQUESTS = 3 * MAXIMUM_MESHES + 2 * H3_SPARTAN_MAXIMUM_BITMAPS, /* (h3-models2: + a PRT stream a mesh) */
 
 	/* a multipurpose map's and a bump map's side, and the largest base map kept */
 	MULTIPURPOSE_SIDE = 512,
@@ -143,6 +143,12 @@ struct buffer_wanted
 	unsigned long index_offset, index_size;
 	unsigned char *vertices;
 	unsigned char *indices;
+	/* (h3-models2, render-lighting.md RL-7 / RL-7b / RL-18: the mesh's PRT vertex stream - prt_kind 1 ambient (one byte a
+	vertex), 4 linear (four signed bytes), 9 quadratic (three 10:10:10 words); 0 none) */
+	unsigned long prt_offset, prt_size;
+	short prt_kind, prt_stride;
+	short prt_order;            /* (prt_coefficient0's order, chosen from the data: prt_order_choose) */
+	unsigned char *prt;
 };
 
 /* a node's way to the skeleton: its rotation and offset, the skeleton's node */
@@ -712,6 +718,248 @@ H3_ALIGN static boolean buffer_find(struct h3_resource const *r, short vertex_bu
 		(unsigned long)b->vertex_count * (unsigned long)b->stride <= b->vertex_size &&
 		b->vertex_offset <= r->size[0] && b->vertex_size <= r->size[0] - b->vertex_offset &&
 		b->index_offset <= r->size[0] && b->index_size <= r->size[0] - b->index_offset;
+}
+
+/* (h3-models2, render-lighting.md RL-7, RL-7b, RL-18) a mesh's PRT vertex stream: the mesh's other vertex buffers (its
+slots 1..7 at 0x18) searched for one of the vertex count whose width is a PRT stream's - 1 byte a vertex ambient (stored
+four vertices to a 32-bit word: the buffer's size the count rounded up to 4), 4 signed bytes linear, 12 bytes
+quadratic (RL-7b: "the presence and width of a mesh's PRT stream tells it"). The declaration numbers are logged
+(HALO_H3_PRT_LOG=1), not relied on. HALO_H3_VERTEX_PRT=0: not read */
+H3_ALIGN static boolean prt_setting(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *e = getenv("HALO_H3_VERTEX_PRT");
+
+		on = !(e && e[0] == '0');
+	}
+	return on != 0;
+}
+
+H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *mesh, struct buffer_wanted *b)
+{
+	unsigned long kind, at, count = h3_resource_read32(r, r->root + 0x18);
+	boolean log = getenv("HALO_H3_PRT_LOG") != NULL;
+	int slot;
+
+	b->prt_kind = 0;
+	if (!prt_setting() || !h3_resource_pointer(r, r->root + 0x1C, &kind, &at) || kind != 2)
+		return;
+	for (slot = 1; slot < 8; slot++)
+	{
+		short vb = read16(mesh + 0x18 + 2 * slot);
+		unsigned long definition, data, vertices, word, size;
+		short declaration, stride, found = 0;
+
+		if (vb < 0 || (unsigned long)vb >= count || !h3_resource_pointer(r, at + 12 * (unsigned long)vb, &kind, &definition) || kind != 2 ||
+			!h3_resource_pointer(r, definition + 0x14, &kind, &data) || kind != 4)
+		{
+			continue;
+		}
+		vertices = h3_resource_read32(r, definition);
+		word = h3_resource_read32(r, definition + 4);
+		declaration = (short)(word & 0xFFFF);
+		stride = (short)(word >> 16);
+		size = h3_resource_read32(r, definition + 8);
+		if (log)
+			platform_log("h3 prt: mesh slot %d: buffer %d declaration %d stride %d count %lu size %lu (mesh vertices %ld, type bytes %02x %02x %02x)",
+				slot, (int)vb, (int)declaration, (int)stride, vertices, size, b->vertex_count, mesh[0x2C], mesh[0x2E], mesh[0x2F]);
+		if (data > r->size[0] || size > r->size[0] - data || b->prt_kind)
+			continue;
+		if (stride == 1 && (vertices == (unsigned long)b->vertex_count || vertices == (((unsigned long)b->vertex_count + 3) & ~3UL)) && size >= (unsigned long)b->vertex_count)
+			found = 1;
+		else if (stride == 4 && vertices == (unsigned long)b->vertex_count && size >= 4 * vertices)
+			found = 4;
+		else if (stride == 12 && vertices == (unsigned long)b->vertex_count && size >= 12 * vertices)
+			found = 9;
+		/* (an ambient stream declared a word wide: a quarter as many "vertices" as the mesh's) */
+		else if (stride == 4 && vertices == ((unsigned long)b->vertex_count + 3) / 4 && size >= (unsigned long)b->vertex_count)
+			found = 1;
+		if (found)
+		{
+			b->prt_kind = found;
+			b->prt_stride = stride;
+			b->prt_offset = data;
+			b->prt_size = size;
+		}
+	}
+}
+
+/* (h3-models2) a vertex's occlusion from its mesh's PRT stream (RL-7: AO = coefficient 0 x 3.54491 = 2 sqrt(pi); RL-7b: the
+ambient byte p / 255 x 3.54491, 72 fully open), 1 with no stream. order: the byte within the 32-bit word (an Xbox 360 map
+stores the words big-endian) */
+H3_ALIGN static float prt_coefficient0(struct buffer_wanted const *b, long v, int order)
+{
+	if (!b->prt || !b->prt_kind || v < 0 || v >= b->vertex_count)
+		return 0.282095f;
+	if (b->prt_kind == 1)
+	{
+		unsigned long at = (unsigned long)v;
+
+		if (order & 1)
+			at ^= 3UL;
+		return at < b->prt_size ? (float)b->prt[at] / 255.0f : 0.282095f;
+	}
+	if (b->prt_kind == 4)
+	{
+		unsigned long at = 4UL * (unsigned long)v + ((order & 2) ? 3UL : 0UL);
+
+		return at < b->prt_size ? (float)(signed char)b->prt[at] / 127.0f : 0.282095f;
+	}
+	{
+		unsigned long at = 12UL * (unsigned long)v;
+		unsigned long w;
+		long c;
+
+		if (at + 4 > b->prt_size)
+			return 0.282095f;
+		w = (order & 4) ? ((unsigned long)b->prt[at] << 24) | ((unsigned long)b->prt[at + 1] << 16) | ((unsigned long)b->prt[at + 2] << 8) | b->prt[at + 3] :
+			((unsigned long)b->prt[at + 3] << 24) | ((unsigned long)b->prt[at + 2] << 16) | ((unsigned long)b->prt[at + 1] << 8) | b->prt[at];
+		c = (long)((order & 8) ? (w >> 22) & 0x3FF : w & 0x3FF);
+		if (c & 0x200)
+			c -= 0x400;
+		return (float)c / 511.0f;
+	}
+}
+
+/* a candidate order's score over the mesh: its share of negative coefficients (coefficient 0 is an occlusion: never
+negative; another coefficient's field is, half the time) and how much it differs along the strip's edges (occlusion is
+smooth over a surface; the bytes of a word read backwards are not) - the lowest is the stream's order. The layouts are
+INFERRED from the data this way: the spec gives the widths (RL-7), not the byte order */
+H3_ALIGN static double prt_order_score(struct buffer_wanted const *b, int order)
+{
+	unsigned short const *strip = (unsigned short const *)b->indices;
+	long count = (long)(b->index_size / 2), k, pairs = 0, v, negative = 0;
+	double sum = 0.0, rough = 0.0;
+
+	for (v = 0; v < b->vertex_count; v++)
+	{
+		float c = prt_coefficient0(b, v, order);
+
+		sum += fabs(c);
+		negative += c < 0.0f;
+	}
+	for (k = 0; strip && k + 1 < count; k++)
+	{
+		if (strip[k] < b->vertex_count && strip[k + 1] < b->vertex_count && strip[k] != strip[k + 1])
+		{
+			rough += fabs(prt_coefficient0(b, strip[k], order) - prt_coefficient0(b, strip[k + 1], order));
+			pairs++;
+		}
+	}
+	return 10.0 * (double)negative / (double)(b->vertex_count > 0 ? b->vertex_count : 1) +
+		(pairs && sum > 0.0 ? (rough / (double)pairs) / (sum / (double)b->vertex_count) : 0.0);
+}
+
+H3_ALIGN static void prt_order_choose(struct buffer_wanted *b, boolean x360)
+{
+	static int forced = -2;
+	int order, step = b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 4, last = b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 12;
+	double best = 0.0;
+
+	if (forced == -2)
+		forced = getenv("HALO_H3_PRT_ORDER") ? atoi(getenv("HALO_H3_PRT_ORDER")) : -1;
+	b->prt_order = 0;
+	if (!b->prt || !b->prt_kind)
+		return;
+	if (forced >= 0)
+	{
+		b->prt_order = (short)forced;
+		return;
+	}
+	/* (an Xbox 360 map's, MEASURED on Sandtrap's 244 sandbox meshes (h3-models2 notes): the ambient bytes in vertex order
+	(132 of 144 meshes smoother that way, 10 small ones the other), a linear vertex's coefficient 0 its word's last byte
+	(32 of 32), a quadratic vertex's the first big-endian word's low ten bits (68 of 68). Any other map's: from its data) */
+	if (x360)
+	{
+		b->prt_order = b->prt_kind == 1 ? 0 : b->prt_kind == 4 ? 2 : 4;
+		return;
+	}
+	for (order = 0; order <= last; order += step)
+	{
+		double score = prt_order_score(b, order);
+
+		if (order == 0 || score < best)
+		{
+			best = score;
+			b->prt_order = (short)order;
+		}
+	}
+}
+
+/* a vertex's occlusion (AO = coefficient 0 x 3.54491), kept in its tangent's length: 0.10 + 0.25 x AO on a PRT-ambient
+mesh, 0.55 + 0.25 x AO on a linear or quadratic one (AO to 1.6: the two bands tell the object program which rule the
+diffuse light takes), a whole tangent (no stream) none - the object program reads the length back (h3_obj8.inc,
+xVertexExtra); every other reader of a model vertex's tangent normalises it (h2_materials_render.c's model pass) or does
+not read it (the translated model programs: checked on their GLSL). HALO_H3_PRT_KINDS: which streams are taken
+(1 ambient + 2 linear + 4 quadratic; 7) */
+H3_ALIGN static void prt_tangent(struct buffer_wanted const *b, long v, float t[3])
+{
+	static int kinds = -1;
+	float ao, length, scale;
+
+	if (kinds < 0)
+		kinds = getenv("HALO_H3_PRT_KINDS") ? atoi(getenv("HALO_H3_PRT_KINDS")) : 7;
+	if (!b->prt || !b->prt_kind || !(kinds & (b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 4)))
+		return;
+	ao = prt_coefficient0(b, v, b->prt_order) * 3.54491f;
+	if (!(ao > 0.0f))
+		ao = 0.0f;
+	if (ao > 1.6f)
+		ao = 1.6f;
+	length = sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+	if (length < 1e-6f)
+	{
+		t[0] = 1.0f;
+		t[1] = t[2] = 0.0f;
+		length = 1.0f;
+	}
+	scale = ((b->prt_kind == 1 ? 0.10f : 0.55f) + 0.25f * ao) / length;
+	t[0] *= scale;
+	t[1] *= scale;
+	t[2] *= scale;
+}
+
+H3_ALIGN static void prt_log(struct buffer_wanted const *b, long mesh_index, char const *name)
+{
+	int order;
+
+	if (!b->prt || !b->prt_kind)
+	{
+		platform_log("h3 prt: %s mesh %ld: no stream (%ld vertices)", name, mesh_index, b->vertex_count);
+		return;
+	}
+	for (order = 0; order < 16; order += b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 4)
+	{
+		unsigned short const *strip = (unsigned short const *)b->indices;
+		long count = (long)(b->index_size / 2), k, pairs = 0, v, open = 0, negative = 0;
+		double sum = 0.0, rough = 0.0;
+
+		if ((b->prt_kind == 1 && order > 1) || (b->prt_kind == 4 && order > 2))
+			break;
+		for (v = 0; v < b->vertex_count; v++)
+		{
+			float c = prt_coefficient0(b, v, order);
+
+			sum += c;
+			open += c >= 0.2815f;
+			negative += c < 0.0f;
+		}
+		for (k = 0; k + 1 < count; k++)
+		{
+			if (strip[k] < b->vertex_count && strip[k + 1] < b->vertex_count && strip[k] != strip[k + 1])
+			{
+				rough += fabs(prt_coefficient0(b, strip[k], order) - prt_coefficient0(b, strip[k + 1], order));
+				pairs++;
+			}
+		}
+		platform_log("h3 prt: %s mesh %ld kind %d stride %d size %lu vertices %ld order %d%s: mean c0 %.4f (AO %.3f), open %.1f%%, negative %.1f%%, edge difference %.4f",
+			name, mesh_index, (int)b->prt_kind, (int)b->prt_stride, b->prt_size, b->vertex_count, order, order == b->prt_order ? " (chosen)" : "", sum / (double)b->vertex_count,
+			sum / (double)b->vertex_count * 3.54491, 100.0 * (double)open / (double)b->vertex_count, 100.0 * (double)negative / (double)b->vertex_count,
+			pairs ? rough / (double)pairs : 0.0);
+	}
 }
 
 /* a bitmap's requests: what it takes */
@@ -1707,6 +1955,7 @@ H3_ALIGN static boolean mesh_add_range(struct h3_spartan *spartan, struct buffer
 		normalize(bn);
 		memcpy(o->position, moved, sizeof(moved));
 		memcpy(o->normal, n, sizeof(n));
+		prt_tangent(b, v, t);
 		memcpy(o->tangent, t, sizeof(t));
 		memcpy(o->binormal, bn, sizeof(bn));
 		o->nodes[0] = (unsigned char)target_best;
@@ -2697,6 +2946,18 @@ mesh's subparts 0xC, 8 each: index start, count, part) on its node */
 		requests[request_count].size = buffers[i].index_size;
 		requests[request_count].out = buffers[i].indices;
 		request_count++;
+		prt_find(&geometry, mesh, &buffers[i]);
+		if (buffers[i].prt_kind && request_count < MAXIMUM_REQUESTS &&
+			(buffers[i].prt = malloc(buffers[i].prt_size + 4)) != NULL)
+		{
+			requests[request_count].page = geometry.page[0];
+			requests[request_count].offset = geometry.offset[0] + buffers[i].prt_offset;
+			requests[request_count].size = buffers[i].prt_size;
+			requests[request_count].out = buffers[i].prt;
+			request_count++;
+		}
+		else
+			buffers[i].prt_kind = 0;
 		/* its parts' materials, and each new material's bitmaps wanted */
 		for (j = 0; j < part_count; j++)
 		{
@@ -2813,6 +3074,11 @@ reads it, for its fingers: fingers_held) */
 		}
 		for (i = 0; i < wanted; i++)
 		{
+			if (buffers[i].indices)
+				h3x_swap16(buffers[i].indices, buffers[i].index_size);
+		}
+		for (i = 0; i < wanted; i++)
+		{
 			short stride = 0;
 			unsigned char *made = buffers[i].vertices ? h3x_model_vertices(buffers[i].vertices, buffers[i].vertex_count,
 				buffers[i].stride, &stride) : NULL;
@@ -2824,9 +3090,14 @@ reads it, for its fingers: fingers_held) */
 				buffers[i].stride = stride;
 				buffers[i].vertex_size = (unsigned long)buffers[i].vertex_count * (unsigned long)stride;
 			}
-			if (buffers[i].indices)
-				h3x_swap16(buffers[i].indices, buffers[i].index_size);
 		}
+	}
+	/* (h3-models2: each mesh's PRT stream's order, from its data - the indices little-endian by now) */
+	for (i = 0; i < wanted; i++)
+	{
+		prt_order_choose(&buffers[i], h3_cache_is_x360(cache));
+		if (getenv("HALO_H3_PRT_LOG"))
+			prt_log(&buffers[i], i, look ? look : "");
 	}
 	/* (HALO_H2_DEBUG: the idle's bytes hashed, beside h3_animation.c's read
 	of the same animation for the biped's graph: the two must agree) */
@@ -3156,6 +3427,7 @@ done:
 	{
 		free(buffers[i].vertices);
 		free(buffers[i].indices);
+		free(buffers[i].prt);
 		free(part_materials[i]);
 	}
 	for (i = 0; i < image_count; i++)

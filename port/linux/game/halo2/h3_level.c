@@ -3771,6 +3771,9 @@ const struct h3_level_water *h3_level_water(long shader_tag_index)
 /* (the desktop's device sets it: a custom fragment program's textures past
 the device's four stages, d3d8_gl.c) */
 void (*halo_custom_fragment_extra)(int slot, int stage, int wrap) = NULL;
+/* (h3-models2, d3d8_gl.c: the custom fragment program's draws take the vertex program that hands on attribute 3's length -
+xVertexExtra, a Halo 3 model vertex's occlusion: h3_obj8.inc) */
+void (*halo_custom_vertex_extra)(int on) = NULL;
 /* (and its extra texture from bytes - the water's ripple buffer -, and the
 water splashes' sprites drawn into the frame) */
 void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba) = NULL;

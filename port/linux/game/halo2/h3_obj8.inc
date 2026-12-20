@@ -793,6 +793,11 @@ static char const h3o8_source[] =
 	"in vec4 xT2;\n"
 	"in vec4 xT3;\n"
 	"in float xFog;\n"
+	/* (h3-models2, render-lighting.md RL-7 / RL-7b / RL-18: the vertex's occlusion - the length of the model vertex's tangent,
+	handed on by this program's vertex stage (d3d8_gl.c halo_custom_vertex_extra): 0.2 + 0.45 x AO where the mesh has a PRT
+	stream (h3_spartan.c prt_tangent: 0.10 + 0.25 x AO on a PRT-ambient mesh, 0.55 + 0.25 x AO on a linear or quadratic one),
+	1 (or 0: no tangent) where it has none) */
+	"in float xVertexExtra;\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
 	"uniform vec4 texture_scale[4];\n"
 	"uniform vec4 fog_color;\n"
@@ -803,6 +808,8 @@ static char const h3o8_source[] =
 	"uniform vec4 h2u[56];\n"
 	"uniform sampler2D tex4;\nuniform sampler2D tex5;\nuniform sampler2D tex6;\nuniform sampler2D tex7;\nuniform sampler2D tex8;\n"
 	"uniform sampler2D tex9;\nuniform sampler2D tex10;\nuniform sampler2D tex11;\nuniform sampler2D tex12;\nuniform sampler2D tex13;\nuniform sampler2D tex14;\n"
+	/* (h3-models2) 52 the vertex occlusion on the specular terms (x), on the diffuse light - the visibility ratio - (y), the
+	same on a linear / quadratic part's diffuse light (z) */
 	/* (h3-models1) 53 the change mask's curve (x), the level cube (y: bound), its side (z), its curve (w: 0 the 360's); 54 the
 	cube's mip (x), the occlusion stand-in (y), the RL-7b cap (z), the area term (w); 55 the cap's small term (x) */
 	/* h2u: 0 the viewport; 1 debug, flip, -, alpha test; 2 3 4 the view's centre, right and up rays (w: detail multiplier,
@@ -885,13 +892,14 @@ static char const h3o8_source[] =
 	"}\n"
 	/* (h3-models1, RL-7b: the analytic highlight's cap 1 + min(n . the probe's linear direction, p x mean(L0)) - p the PRT
 	ambient byte this path does not have: h2u[55].x stands in (0.282, open, x the probe's mean L0); with no probe, 1) */
+	"float vao = 1.0;\n"
 	"float highlight_cap(vec3 n)\n"
 	"{\n"
 	"	if (h2u[54].z < 0.5 || h2u[51].w < 0.5) return 1.0;\n"
 	"	vec3 d = h2u[51].xyz, I = h2u[39].rgb, w = vec3(0.2126, 0.7152, 0.0722);\n"
 	"	vec3 L = vec3(dot(h2u[50].rgb + 0.4886025 * d.x * I, w), dot(h2u[48].rgb + 0.4886025 * d.y * I, w), dot(-h2u[49].rgb + 0.4886025 * d.z * I, w));\n"
 	"	vec3 ld = dot(L, L) > 1e-12 ? -normalize(L) : d;\n"
-	"	return max(1.0 + min(dot(n, ld), h2u[55].x), 0.0);\n"
+	"	return max(1.0 + min(dot(n, ld), max(h2u[55].x * vao, 0.001)), 0.0);\n"
 	"}\n"
 	"void main()\n"
 	"{\n"
@@ -900,6 +908,18 @@ static char const h3o8_source[] =
 	"	if (h2u[1].y > 0.5) ndc.y = -ndc.y;\n"
 	"	vec3 ray = normalize(h2u[2].xyz + ndc.x * h2u[3].xyz + ndc.y * h2u[4].xyz);\n"
 	"	vec3 v = -ray;\n"
+	/* (h3-models2, RL-7 / RL-7b / RL-18: AO = coefficient 0 x 3.54491 from the vertex, on every specular term (the area and
+	environment terms and the highlight) and in the RL-7b cap's small term p x mean(L0). The diffuse light's visibility
+	ratio: on a PRT-ambient part it is the same p x 3.54491 (RL-7b) and is applied; on a linear or quadratic part it is
+	sum_k coefficient_k x the probe's SH_k over the unshadowed irradiance (RL-7) - this path carries coefficient 0 alone, so
+	the ratio there stays 1 as h3-models1 (NOT DONE: the directional coefficients; h2u[52].z 1 takes the AO as a stand-in,
+	HALO_H3_OBJ8_VERTEX_VIS_DIRECTIONAL=1 - measured too dark on the first-person weapons).
+	HALO_H3_OBJ8_VERTEX_AO=0 / HALO_H3_OBJ8_VERTEX_VIS=0: 1 as h3-models1) */
+	"	bool has_ao = xVertexExtra > 0.05 && xVertexExtra < 0.97;\n"
+	"	bool directional = xVertexExtra > 0.525;\n"
+	"	float ao_v = max((xVertexExtra - (directional ? 0.55 : 0.10)) / 0.25, 0.0);\n"
+	"	vao = has_ao && h2u[52].x > 0.5 ? ao_v : 1.0;\n"
+	"	float vis = has_ao && h2u[52].y > 0.5 && (!directional || h2u[52].z > 0.5) ? ao_v : 1.0;\n"
 	"	place = ray * (1.0 / gl_FragCoord.w) / max(dot(ray, normalize(h2u[2].xyz)), 0.01);\n"
 	"	float rl = length(xT3.xyz);\n"
 	/* (rfix9, L1: at a silhouette the reflection is near -v and the sum near 0: the view ray then) */
@@ -944,7 +964,7 @@ static char const h3o8_source[] =
 	"		s *= h2u[30].z;\n"
 	"		n = normalize(t * scale * s.x + b * scale * s.y * h2u[30].w + n * max(bz, 0.05));\n"
 	"	}\n"
-	"	vec3 diffuse_light = light(n);\n"
+	"	vec3 diffuse_light = light(n) * vis;\n"
 	/* (the area and environment specular: the share of the light the level's own draws of the material add -
 	h3_level.c material_env_share, the record's add: its environment and area specular folded as light, by the
 	specular mask where the template takes it from the diffuse - the same material looks the same on the level and
@@ -1051,7 +1071,7 @@ static char const h3o8_source[] =
 	"			vec3 Sd = max(Td.x * h2u[47].rgb + ww * (Td.y * ln + Td.z * lt), vec3(0.0));\n"
 	"			area = f0 * Sc + (1.0 - f0) * 0.01 * Sd;\n"
 	"		}\n"
-	"		float ao = h2u[54].y;\n"
+	"		float ao = h2u[54].y * vao;\n"
 	"		vec3 st = model == 2 ? vec3(1.0) : h2u[14].rgb;\n"
 	"		vec3 env = cube_at(rd, h2u[54].x) * h2u[37].rgb * h2u[13].x * mask * h2u[12].x * max(area * ao * st, vec3(0.001)) * h2u[30].y;\n"
 	"		colour = albedo * diffuse_light + env + ao * mask * h2u[12].x * st * h2u[12].w * max(area, vec3(0.0)) * h2u[30].y;\n"
@@ -1079,6 +1099,7 @@ static char const h3o8_source[] =
 	"			colour = albedo * diffuse_light + reflected;\n"
 	"		}\n"
 	"	}\n"
+	"	if (!(h2u[31].y > 0.5 && h2u[53].y > 0.5 && h2u[51].w > 0.5)) specular *= vao;\n"
 	"	colour += specular;\n"
 	/* (self-illumination: 1 simple - map x colour x intensity; rfix9, L2 (INFERRED, the spec gives no rule for these): 5 illum
 	detail - x its detail map through its curve x the detail multiplier, as an albedo detail; 7 times diffuse - x the
@@ -1097,7 +1118,9 @@ static char const h3o8_source[] =
 	"			dbg < 5.5 ? specular : dbg < 6.5 ? vec3(mask) : dbg < 7.5 ? ray * 0.5 + 0.5 :\n"
 	/* (rfix9: 8 the base map as fetched, 9 the detail, 10 the bump, 11 the base map's coordinates (fract), 12 base alpha) */
 	"			dbg < 8.5 ? bt.rgb * bt.rgb : dbg < 9.5 ? dt.rgb * dt.rgb : dbg < 10.5 ? texture(tex7, xf(3, uv)).rgb * texture(tex7, xf(3, uv)).rgb :\n"
-	"			dbg < 11.5 ? vec3(fract(xf(0, uv)), 0.0) * vec3(fract(xf(0, uv)), 0.0) : dbg < 12.5 ? vec3(bt.a * bt.a) : cube_at(reflect(-v, n), 0.0) * 0.25;\n"
+	"			dbg < 11.5 ? vec3(fract(xf(0, uv)), 0.0) * vec3(fract(xf(0, uv)), 0.0) : dbg < 12.5 ? vec3(bt.a * bt.a) : dbg < 13.5 ? cube_at(reflect(-v, n), 0.0) * 0.25 :\n"
+	/* (h3-models2: 14 the vertex occlusion - red where the mesh has none) */
+	"			has_ao ? vec3(ao_v) * (directional ? vec3(0.4, 0.5, 0.6) : vec3(0.5)) : vec3(1.0, 0.0, 0.0);\n"
 	"		fragment_color = vec4(sqrt(max(o, vec3(0.0))), 1.0);\n"
 	"		return;\n"
 	"	}\n"
@@ -1168,6 +1191,8 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		memset(h3o8_uniforms, 0, sizeof(h3o8_uniforms));
 		h3o8_uniforms[0][0] = -1.0f;
 		halo_custom_fragment_extra(-1, 0, 0);
+		if (halo_custom_vertex_extra)
+			halo_custom_vertex_extra(1);
 		halo_custom_fragment_program(h3o8_source, &h3o8_uniforms[0][0], H3O8_UNIFORMS - 1);
 		h3t4.in_record_draw = TRUE;
 		h3o8_on_now = TRUE;
@@ -1425,7 +1450,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	HALO_H3_OBJ8_CAP=0: the lobe capped at 1, HALO_H3_OBJ8_AREA=0: no area term with the cube, HALO_H3_OBJ8_AO=x: the
 	occlusion stand-in's value (1)) */
 	{
-		static int level_cube = -1, cap = -1, area = -1;
+		static int level_cube = -1, cap = -1, area = -1, vertex_ao, vertex_vis, vertex_vis_directional, static_cube;
 		static float ao = 1.0f;
 		float centre[3];
 		long cube;
@@ -1437,7 +1462,18 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			cap = h3_obj8_on("HALO_H3_OBJ8_CAP");
 			area = h3_obj8_on("HALO_H3_OBJ8_AREA");
 			ao = h3o8_setting("HALO_H3_OBJ8_AO", 1.0f);
+			/* (h3-models2: the vertex's occlusion on the specular terms, and as the diffuse light's visibility ratio; a
+			material whose environment is its own static cube (option 1, per_pixel) is not drawn through the level's cube -
+			RL-7a item 4 and RL-7c are the dynamic environment's rule: it keeps render11's share.
+			HALO_H3_OBJ8_STATIC_LEVEL_CUBE=1: as h3-models1) */
+			vertex_ao = h3_obj8_on("HALO_H3_OBJ8_VERTEX_AO");
+			vertex_vis = h3_obj8_on("HALO_H3_OBJ8_VERTEX_VIS");
+			vertex_vis_directional = h3o8_setting("HALO_H3_OBJ8_VERTEX_VIS_DIRECTIONAL", 0.0f) > 0.5f;
+			static_cube = h3o8_setting("HALO_H3_OBJ8_STATIC_LEVEL_CUBE", 0.0f) > 0.5f;
 		}
+		u[51][0] = vertex_ao ? 1.0f : 0.0f;
+		u[51][1] = vertex_vis ? 1.0f : 0.0f;
+		u[51][2] = vertex_vis_directional ? 1.0f : 0.0f;
 		u[53][1] = ao;
 		u[53][2] = cap ? 1.0f : 0.0f;
 		/* (the area term: 3 the disc's tables (h3_cube.inc), else 1 - HALO_H3_OBJ8_AREA_MODE=1 / 2 to choose) */
@@ -1453,7 +1489,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 				rl15 = h3_obj8_on("HALO_H3_OBJ8_RL15");
 			u[54][1] = rl15 ? 1.0f : 0.0f;
 		}
-		if (level_cube && u[30][1] > 0.5f && m->environment != 0 && h3_obj8_model_centre(centre) && h3cube_nearest(centre, &cube, &side) &&
+		if (level_cube && u[30][1] > 0.5f && (m->environment == 2 || (m->environment != 0 && static_cube)) && h3_obj8_model_centre(centre) && h3cube_nearest(centre, &cube, &side) &&
 			h3t4_bind(8, cube, 4))
 		{
 			u[52][1] = 1.0f;
@@ -1466,6 +1502,8 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		/* (HALO_H3_AREA_TABLE_SWAP=1: the tables' two sides the other way round - a test of the INFERRED layout) */
 		u[54][2] = h3o8_setting("HALO_H3_AREA_TABLE_SWAP", 0.0f);
 	}
+	if (halo_custom_vertex_extra)
+		halo_custom_vertex_extra(1);
 	halo_custom_fragment_program(h3o8_source, &h3o8_uniforms[0][0], H3O8_UNIFORMS - 1);
 	h3t4.in_record_draw = TRUE;
 	h3o8_on_now = TRUE;
@@ -1481,4 +1519,6 @@ void h3_obj8_end(void)
 	h3t4.in_record_draw = FALSE;
 	halo_custom_fragment_program(NULL, NULL, 0);
 	halo_custom_fragment_extra(-1, 0, 0);
+	if (halo_custom_vertex_extra)
+		halo_custom_vertex_extra(0);
 }
