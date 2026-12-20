@@ -1102,7 +1102,16 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 		damage.epicenter = vehicle->object.bounding_sphere_center;
 		damage.direction = closing;
 		normalize3d(&damage.direction);
-		object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+		/* (mp-gaps: as the stock rule's hit - area damage under the ram's mark, so the ram carries the biped with the
+		vehicle: spec h3/physics.md P-11b, h3_spec_physics.c) */
+		SET_FLAG(damage.flags, _damage_area_of_effect_bit, TRUE);
+		{
+			void h3_phys_ram(long vehicle_index);
+
+			h3_phys_ram(vehicle_index);
+			object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+			h3_phys_ram(NONE);
+		}
 		if (sv.log)
 			platform_log("h3 spec splatter %ld: %s at %.2f wu/s: %.1f points to %08lx", (long)game_time_get(), ks[i].name, speed, points,
 				(unsigned long)biped_index);
