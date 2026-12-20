@@ -202,6 +202,7 @@ symbols in this file:
 #include "items/weapon_export_function_mode.h"
 #include "units/unit_definitions.h"
 #endif
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 
 /* port: port/linux/src (halo.log) */
 void platform_log(const char *format, ...);
@@ -830,6 +831,7 @@ void lights_dispose(
 	void)
 {
 	plasma_lighting_forget(); /* port: the Light effects' lights go with the array */
+	shield_look_reset(); /* port: the shield look's arcs go with the map (shield_look.c) */
 	cluster_partition_delete(&light_cluster_partition);
 
 	return;
@@ -839,6 +841,7 @@ void lights_initialize_for_new_map(
 	void)
 {
 	plasma_lighting_forget(); /* port: no light of the Light effects crosses maps */
+	shield_look_reset(); /* port: (shield_look.c) */
 	light_port_glow_definition = NONE - 1;
 	data_make_valid(light_data);
 	lights_game_globals->render_lights = TRUE;
@@ -852,6 +855,7 @@ void lights_dispose_from_old_map(
 	void)
 {
 	plasma_lighting_forget();
+	shield_look_reset(); /* port: (shield_look.c) */
 	light_port_glow_definition = NONE - 1;
 	data_make_invalid(light_data);
 	cluster_partition_make_invalid(&light_cluster_partition);
