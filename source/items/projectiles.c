@@ -851,7 +851,7 @@ boolean projectile_update(
 			valid_real_vector3d(&new_velocity),
 			"projectile velocity is bad after steering.");
 
-		HALO2(if (__extension__ ({ boolean h3_phys_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: spec h3/physics.md P-21: speed by the distance flown (h3_spec_physics.c) */ h3_phys_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed); })) { } else)
+		HALO2(if (__extension__ ({ boolean h3_phys_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: Halo 3's speed by the distance flown (h3_spec_physics.c) */ h3_phys_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed); })) { } else)
 		if (projectile->projectile.deceleration_timer >= 1.0f)
 		{
 			if (speed > definition->projectile.final_velocity &&
@@ -1603,7 +1603,7 @@ static void projectile_collision(
 
 		damage_data_new(&damage, definition->projectile.impact_damage.index);
 		SET_FLAG(damage.flags, _damage_from_weapon_bit, TRUE);
-		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale_for(long projectile_definition_index, real scale); damage.scale = h2_spec_projectile_scale_for(projectile->definition_index, damage.scale); }) HALO2({ extern real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, real scale); /* port: spec h3/data-weapons.md DW-3/DW-4: a round's damage by the distance it flew (h3_spec_weapons.c) */ damage.scale = h3_spec_projectile_scale(projectile_index, &collision->point, damage.scale); })
+		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale_for(long projectile_definition_index, real scale); damage.scale = h2_spec_projectile_scale_for(projectile->definition_index, damage.scale); }) HALO2({ extern real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, real scale); /* port: Halo 3's bullet damage by the distance it flew (h3_spec_weapons.c) */ damage.scale = h3_spec_projectile_scale(projectile_index, &collision->point, damage.scale); })
 		damage.owner_player_index = projectile->object.owner_player_index;
 		damage.owner_object_index = projectile->object.owner_object_index;
 		damage.owner_team_index = projectile->object.owner_team_index;
@@ -1617,7 +1617,7 @@ static void projectile_collision(
 			collision->node_index,
 			collision->region_index,
 			collision->material_index,
-			&collision->plane.n); HALO2({ void h2_glass_object_hit(struct collision_result const *, struct damage_data const *); /* port: h2-build10, a placed instance's pane struck (h2_glass.c) */ h2_glass_object_hit(collision, &damage); })
+			&collision->plane.n); HALO2({ void h2_glass_object_hit(struct collision_result const *, struct damage_data const *); /* port: a placed instance's pane struck (h2_glass.c) */ h2_glass_object_hit(collision, &damage); })
 
 		if (damage.material_type != NONE)
 			material_type = damage.material_type;

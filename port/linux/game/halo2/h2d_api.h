@@ -6,7 +6,7 @@ the halo2-decompiled project's, GPL-3.0-or-later), called from Halo 2 mode's
 units. Only Halo 2 mode's 32-bit Linux build has it (HALO_H2_DECOMP, with
 HALO_HALO2); nothing else links it, and console builds never.
 
-Milestone 1: leaf functions only. Each takes tag indexes and plain values and
+So far: leaf functions only. Each takes tag indexes and plain values and
 returns plain values; none sees this engine's world, and the decompilation's
 own world (its objects, actors, game time) is a scratch copy the call makes
 and drops. Their tags are read through the tag window (h2_tag_window.c): the

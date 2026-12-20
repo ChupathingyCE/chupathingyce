@@ -75,7 +75,7 @@ static float style_sample(unsigned char const *samples, int stride, float fracti
 
 /* ---------- public code */
 
-/* (perf/ce-floor-2, h2_particle_styles.h) */
+/* (h2_particle_styles.h) */
 int h2_particle_children_written;
 int h2_particle_styles_written;
 
@@ -294,7 +294,7 @@ float h2_particle_style_size_scale(void)
 	return scale > 0.0f ? scale : 1.0f;
 }
 
-/* (h2-sfx1, h2/effects.md H2EF-2) a Halo 2 particle drawn with its own
+/* a Halo 2 particle drawn with its own
 colour, alpha and size over its life - the samples h2_effects.c wrote from
 its emitter's and particle's functions of its age (the 03a fires' dark
 smoke: dark, fading in and out, where it was drawn white and opaque: this
@@ -302,11 +302,11 @@ engine's renderer had never read them). render_particles.c's HALO2 line
 asks for each particle drawn: its definition, its shader's framebuffer
 blend, its age and life; scale, fade and the colour (a, r, g, b) changed
 when it answers 1. HALO_H2_PARTICLE_LIFE: unset or 1 the alpha-blended
-particles (blend 0: smoke, dust, steam - the spec's rule), "all" every
-Halo 2 particle, 0 none (build10) */
+particles (blend 0: smoke, dust, steam - the measured rule), "all" every
+Halo 2 particle, 0 none (as before) */
 unsigned char h2_rules_level(void);
 #include <strings.h>
-/* (audit M5) the size over life: off by default - the spec names tint and alpha; 05a/06a sweeps too thin to judge sizes - HALO_H2_PARTICLE_LIFE_SIZE=1 adds it */
+/* the size over life: off by default - the measurements name tint and alpha; 05a/06a sweeps too thin to judge sizes - HALO_H2_PARTICLE_LIFE_SIZE=1 adds it */
 #define H2_PARTICLE_LIFE_SIZE_DEFAULT 0
 
 int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb)
@@ -319,7 +319,7 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 		char const *v = getenv("HALO_H2_PARTICLE_LIFE");
 		char const *z = getenv("HALO_H2_PARTICLE_LIFE_SIZE");
 
-		/* (audit L2: case and the usual words) */
+		/* (case and the usual words) */
 		if (!v || !*v)
 			mode = 1;
 		else if (!strcasecmp(v, "all"))

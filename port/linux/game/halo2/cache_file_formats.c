@@ -5748,7 +5748,7 @@ nothing). Its QUIT is the Xbox's save and quit (pause game return to main
 menu), which saves the checkpoint (game_state_save_to_persistent_storage):
 SAVE LAST CHECKPOINT is taken out, the rows under it moved up, and the
 rows moved down half a row for each taken out, to stay in the middle of
-their box (the owner, insider.19). */
+their box. */
 static void solo_pause_list_convert(
 	struct load_state const *state,
 	uint32_t widget_offset,

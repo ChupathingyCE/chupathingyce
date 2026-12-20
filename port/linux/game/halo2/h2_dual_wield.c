@@ -1,20 +1,20 @@
 /*
 H2_DUAL_WIELD.C
 
-port (h2-build9, rewritten after the audit work/review-fable/h2-build9-review.md M-3): Halo 2's dual wielding on a
-Halo 2 level. Written from the clean-room spec only:
-- animation.md AN-D: RT fires the right weapon, LT the left; no grenades while dual; X reloads both at once; B drops the
-  left weapon and the right one strikes (AN-M3: the drop in the same update); Y does nothing; held RT+LT, the two guns
+port: Halo 2's dual wielding on a
+Halo 2 level. Written from clean-room notes on the original game only:
+- the controls: RT fires the right weapon, LT the left; no grenades while dual; X reloads both at once; B drops the
+  left weapon and the right one strikes (the drop in the same update); Y does nothing; held RT+LT, the two guns
   fire one update apart.
-- data-weapons.md DW-13: the six dual-wieldable weapons (h2_weapons.c sets this engine's flag on them).
-- answers.md "Initial weapon - exceptions" 4 / ai-model.md R-IW1: the same weapon as primary and secondary = dual wield.
-- answers.md Round 7: R7-8 (the player: Y held 8 updates within ~0.54 wu takes a weapon; a shorter press switches on
+- the six dual-wieldable weapons (h2_weapons.c sets this engine's flag on them).
+- starting weapons: the same weapon as primary and secondary = dual wield.
+- the player (Y held 8 updates within ~0.54 wu takes a weapon; a shorter press switches on
   release with two weapons carried, else nothing; entering any seat drops the left weapon after topping up the right
-  one's reserve - R8-8: the left's reserve, then its magazine, up to the right one's maximum reserve - and he gets
-  out single-wielding), R7-9 / ai-model.md R-DW1 (the AI: one fire decision fires both, the
+  one's reserve - the left's reserve, then its magazine, up to the right one's maximum reserve - and he gets
+  out single-wielding); the AI (one fire decision fires both, the
   left one update before the right, each at its own rate; the stance type stays the weapon's, e.g. dual/pr, its missing
   actions falling back to dual/any - h2_animation.c).
-Every rule below that the spec does not give is this port's own minimal stand-in, marked INFERRED. No code of the
+Every rule below that was not measured on the original game is this port's own minimal stand-in, marked INFERRED. No code of the
 upstream 1.2.0 lineage's dual_wield.c is used.
 
 The left weapon is held at the unit's "left hand" marker (h2_biped.c names the Halo 2 bipeds' left hand markers so)
@@ -58,7 +58,7 @@ enum
 {
 	DW_TABLE_SIZE = HALO_PORT_MAXIMUM_OBJECTS_PER_MAP,
 	DW_PADS = 4,
-	/* (R7-8: the weapon is taken 8 updates after the press; `held` counts the press's own update as 1) */
+	/* (the weapon is taken 8 updates after the press; `held` counts the press's own update as 1) */
 	DW_TAKE_HOLD = 9,
 };
 
@@ -111,7 +111,7 @@ static int dw_test_mode(void)
 	return mode;
 }
 
-/* (audit H-1) only on a Halo 2 level: CE and Halo 3 levels never see this table */
+/* only on a Halo 2 level: CE and Halo 3 levels never see this table */
 static boolean dw_active(void)
 {
 	return dw_switch_on() && h2_scripts_level_fast();
@@ -149,7 +149,7 @@ static boolean dw_has_left_hand(long unit_index)
 {
 	struct object_definition *definition = (struct object_definition *)tag_get('obje', object_get(unit_index)->definition_index);
 
-	/* (audit L-5: a biped with no such marker would hold it at its root) */
+	/* (a biped with no such marker would hold it at its root) */
 	return definition && definition->object.model.index != NONE && model_find_marker(definition->object.model.index, "left hand") != NONE;
 }
 
@@ -230,13 +230,13 @@ boolean dual_wield_give_left(long unit_index, long weapon_index)
 	entry->left = weapon_index;
 	entry->right_was = entry->left_was = FALSE;
 	dual_wield_units_ever = 1;
-	/* (the weapon readied; AN-W2's combat:dual:ready animation is not started here - not built) */
+	/* (the weapon readied; the combat:dual:ready animation is not started here - not built) */
 	weapon_ready(weapon_index);
 	dw_note("holds in its left hand", unit_index, weapon_index);
 	return TRUE;
 }
 
-/* (h2_ai.c, spec answers.md exceptions 4) the secondary is the primary's own weapon and that weapon is a dual-wieldable
+/* (h2_ai.c) the secondary is the primary's own weapon and that weapon is a dual-wieldable
 one: made for the left hand. INFERRED: another weapon named twice stays in the inventory */
 boolean h2_dual_wield_starting_pair(long primary_definition, long secondary_definition)
 {
@@ -257,9 +257,9 @@ static void dw_let_go(long unit_index, char const *why)
 	dw_note(why, unit_index, left);
 }
 
-/* (R7-8, R8-8 / animation.md AN-D) before the left weapon drops on seat entry: if it is the same weapon as the right,
+/* before the left weapon drops on seat entry: if it is the same weapon as the right,
 its rounds go into the right weapon's reserve - its reserve first, then its loaded magazine - until that reserve is full
-(R8-8: SMG 180, magnum 36 - the magazine definition's maximum reserve); the right weapon's magazine is untouched. A
+(SMG 180, magnum 36 - the magazine definition's maximum reserve); the right weapon's magazine is untouched. A
 different left weapon gives nothing and drops full */
 static void dw_top_up(struct unit_datum *unit, long unit_index, long left)
 {
@@ -291,7 +291,7 @@ static void dw_top_up(struct unit_datum *unit, long unit_index, long left)
 	if (r->definition_index == l->definition_index && definition->weapon.magazines.count >= 1)
 	{
 		magazine = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition);
-		/* (this engine's rounds_total is the reserve, its maximum the reserve's: SMG 180 as R8-8) */
+		/* (this engine's rounds_total is the reserve, its maximum the reserve's: SMG 180 as measured) */
 		room = (long)magazine->rounds_total_maximum - (long)rb;
 		if (room > 0)
 		{
@@ -324,7 +324,7 @@ void h2_dual_wield_unit_died(long unit_index)
 /* ---------- the animation type */
 
 /* whether the unit's graph has the weapon type in the seats a unit on foot moves between (its own, stand, crouch):
-audit L-3, a label that one of them lacks would hold the unit in its seat */
+else a label that one of them lacks would hold the unit in its seat */
 static boolean dw_label_everywhere(long unit_index, char const *label)
 {
 	static char const *const seats[] = { "stand", "crouch" };
@@ -338,7 +338,7 @@ static boolean dw_label_everywhere(long unit_index, char const *label)
 	return TRUE;
 }
 
-/* (units.c unit_get_current_weapon_label) holding a left weapon: the graph's "dual <label>" (R7-9: the type stays the
+/* (units.c unit_get_current_weapon_label) holding a left weapon: the graph's "dual <label>" (the type stays the
 weapon's; h2_animation.c fills its missing actions from the dual class's any), else the weapon's own label */
 char const *h2_dual_wield_label(long unit_index, char const *weapon_label)
 {
@@ -451,7 +451,7 @@ void h2_dual_wield_unit_update(long unit_index)
 		dw_let_go(unit_index, "dead: dropped its left weapon");
 		return;
 	}
-	/* (R7-8: entering any seat drops the left weapon, its spare rounds first filling the right weapon's reserve up to
+	/* (entering any seat drops the left weapon, its spare rounds first filling the right weapon's reserve up to
 	its maximum; he gets out with the right weapon only) */
 	if (unit->object.parent_object_index != NONE)
 	{
@@ -462,7 +462,7 @@ void h2_dual_wield_unit_update(long unit_index)
 	if (TEST_FLAG(object_get(left)->object.flags, _object_invisible_bit))
 		object_set_visibility(left, TRUE);
 	player = unit->unit.player_index != NONE;
-	/* (INFERRED, no spec rule: the right hand no longer holding a dual-wieldable weapon - dropped, or a weapon switch
+	/* (INFERRED, not measured: the right hand no longer holding a dual-wieldable weapon - dropped, or a weapon switch
 	under way - lets the left one fall) */
 	right = dw_right_weapon(unit, unit_index);
 	if (right == NONE || !dual_wield_weapon_pairs(right) || unit->unit.desired_weapon_index != unit->unit.current_weapon_index)
@@ -475,7 +475,7 @@ void h2_dual_wield_unit_update(long unit_index)
 		dw_animation_type(unit_index, FALSE);
 		return;
 	}
-	/* (AN-M3: the player's B drops the left weapon in the same update, then the right one strikes. INFERRED, question 9:
+	/* (the player's B drops the left weapon in the same update, then the right one strikes. INFERRED:
 	an AI dual wielder keeps it - no AI melee was measured) */
 	if (player && TEST_FLAG(unit->unit.control_flags, _unit_control_use_equipment_bit))
 	{
@@ -486,10 +486,10 @@ void h2_dual_wield_unit_update(long unit_index)
 		dw_animation_type(unit_index, FALSE);
 		return;
 	}
-	/* (AN-D: the player's LT is the left weapon's trigger. INFERRED, question 9: the AI's one trigger fires both) */
+	/* (the player's LT is the left weapon's trigger. INFERRED: the AI's one trigger fires both) */
 	right_down = TEST_FLAG(unit->unit.control_flags, _unit_control_weapon_primary_trigger_bit);
 	left_down = player ? TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit) : right_down;
-	/* (AN-D: held RT+LT, the two guns fire one update apart; R7-9 / R-DW1: the left one first, the right one update
+	/* (held RT+LT, the two guns fire one update apart; the left one first, the right one update
 	later, each at its own rate after that - both pressed in the same update: the right weapon held back one update.
 	The player's order is the AI's measured one: INFERRED) */
 	fire = left_down;
@@ -531,16 +531,16 @@ void h2_dual_wield_unit_update(long unit_index)
 	dw_animation_type(unit_index, TRUE);
 }
 
-/* (units.c, the grenade throw) AN-D: no grenades while dual (the player's, measured; an AI's the same, INFERRED) */
+/* (units.c, the grenade throw) no grenades while dual (the player's, measured; an AI's the same, INFERRED) */
 boolean h2_dual_wield_holds_grenade(long unit_index)
 {
 	return dual_wield_units_ever && dual_wield_left_weapon(unit_index) != NONE;
 }
 
-/* ---------- the player's pick-up (INFERRED, question 8: the spec's tester never held a pairing weapon) */
+/* ---------- the player's pick-up (INFERRED: a pick-up beside a pairing weapon was never measured) */
 
-/* a dual-wieldable weapon lying within ~0.54 wu of the unit's origin (R7-8) that it could hold in its left hand: a
-dual-wieldable weapon in its right hand (R7-8); the unit alive, on foot, a biped with a left hand, no switch under way,
+/* a dual-wieldable weapon lying within ~0.54 wu of the unit's origin that it could hold in its left hand: a
+dual-wieldable weapon in its right hand; the unit alive, on foot, a biped with a left hand, no switch under way,
 no left weapon yet (INFERRED). Read only */
 static long dw_weapon_to_take(long unit_index)
 {
@@ -548,7 +548,7 @@ static long dw_weapon_to_take(long unit_index)
 	struct object_iterator iterator;
 	struct object_datum *object;
 	long right, chosen = NONE;
-	real nearest = 0.54f * 0.54f; /* (R7-8: ~0.54 wu, origin to origin) */
+	real nearest = 0.54f * 0.54f; /* (~0.54 wu, origin to origin) */
 
 	if (!unit || unit->object.type != _object_type_biped || unit->object.parent_object_index != NONE ||
 		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || dual_wield_left_weapon(unit_index) != NONE ||
@@ -578,12 +578,12 @@ static long dw_weapon_to_take(long unit_index)
 }
 
 /* (player_control.c, each update's reading of Y: `held` its updates down, 0 up) TRUE if this decides Y (*rotate,
-*take). R7-8: with a dual-wieldable weapon in the right hand, Y held 8 updates within reach of a dual-wieldable weapon on
+*take). With a dual-wieldable weapon in the right hand, Y held 8 updates within reach of a dual-wieldable weapon on
 the ground takes it (*take: the action's _unit_control_dual_wield_bit, recorded and replayed with the other buttons,
 done in players.c's update); walking up with Y held works. A press that took nothing switches on its release (with one
-weapon carried this engine's switch does nothing, as R7-8). Holding a left weapon, Y does nothing (AN-D). Another
-weapon in the right hand: Y as before (AN-W1, the switch from the press). Reads the game only. Not on a network client
-(audit M-2: the host decides; its remote players' actions carry a word of buttons, so they cannot ask - not handled) */
+weapon carried this engine's switch does nothing, as measured). Holding a left weapon, Y does nothing. Another
+weapon in the right hand: Y as before (the switch from the press). Reads the game only. Not on a network client
+(the host decides; its remote players' actions carry a word of buttons, so they cannot ask - not handled) */
 boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boolean *rotate, boolean *take)
 {
 	struct unit_datum *unit;
@@ -636,7 +636,7 @@ void h2_dual_wield_player_action(long player_index, long unit_index, unsigned lo
 	if (!(control_flags & FLAG(_unit_control_dual_wield_bit)) || !dw_active() || network_game_distributed_client())
 		return;
 	weapon = dw_weapon_to_take(unit_index);
-	/* (audit L-6: the game type's rules for a pick-up asked too) */
+	/* (the game type's rules for a pick-up asked too) */
 	if (weapon == NONE || !game_engine_picking_up(unit_index, weapon) || !dual_wield_give_left(unit_index, weapon))
 	{
 		dw_note("asked to take a left weapon: none taken", unit_index, weapon);

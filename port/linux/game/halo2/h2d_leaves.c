@@ -4,7 +4,7 @@ H2D_LEAVES.C
 port: Halo 2 mode's rules that call the decompilation's own leaf functions
 (libh2d, h2d_api.h) in place of this port's copies of them, where the
 decompilation's oracle (h2d_oracle.c) found the copy wrong and the real game
-settled it (the M1 proof, kept with the lane's notes). Each is opt-in while it
+settled it. Each is opt-in while it
 is proved: HALO_H2_DECOMP_LEAVES=1. Built only with libh2d (HALO_H2_DECOMP).
 
 As a Halo 2 level loads (halo2_mode.c) its MCC map goes into the tag window
