@@ -8979,7 +8979,7 @@ struct bgfx_mtl_stats_t
 	/* the slowest single compile of each since it was last set to 0 */
 	double library_slowest, pipeline_slowest;
 };
-extern struct bgfx_mtl_stats_t bgfx_mtl_stats;
+extern void bgfx_mtl_snapshot(struct bgfx_mtl_stats_t *out, int reset_slowest);
 #endif
 
 /* the GPU bgfx draws with, as its renderer names it (the bgfx patch,
@@ -9152,6 +9152,9 @@ static BOOL bg_window_hidden(void)
 #ifdef HALO_CAPTURE
 /* (the path bgfx is asked for a player's screenshot by, which its callback
 knows as no file's) */
+/* Metal may hand the pixels back on its render thread while the game
+checks whether the shot is ready. Publish the crop and pixels as a unit. */
+static pthread_mutex_t bg_shot_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char bg_shot_path[] = "capture:screenshot";
 
 /* a player's screenshot: the window as this frame shows it, the overlay's
@@ -9160,10 +9163,12 @@ picture's part of the window, from its top left, never empty: bg_present
 keeps the ask until a frame has one) */
 static void bg_shot_start(const int letterbox[4])
 {
+	pthread_mutex_lock(&bg_shot_lock);
 	memcpy(bg.shot_crop, letterbox, sizeof(bg.shot_crop));
-	bgfx_request_screen_shot((bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE, bg_shot_path);
 	bg.shot_pending = TRUE;
 	bg.shot_frames = 0;
+	pthread_mutex_unlock(&bg_shot_lock);
+	bgfx_request_screen_shot((bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE, bg_shot_path);
 }
 
 /* bgfx's screenshot of the window (bg_callback_screen_shot, as bgfx_frame
@@ -9431,11 +9436,13 @@ static void bg_telemetry_frame(double now)
 		bgfx_telemetry_frames_percentile(&bg_telemetry.frames, 99.0), bg_telemetry.frames.max_ms,
 		bg_telemetry.frames.hitches, BGFX_TELEMETRY_HITCH_MS);
 #ifdef __APPLE__
-	/* (the slowest single compiles since the last minute's: the bgfx
-	patch's, started again here; bgfx draws on this thread) */
-	bg_telemetry.metal_libraries.slowest_ms = bgfx_mtl_stats.library_slowest * 1000.0;
-	bg_telemetry.metal_pipelines.slowest_ms = bgfx_mtl_stats.pipeline_slowest * 1000.0;
-	bgfx_mtl_stats.library_slowest = bgfx_mtl_stats.pipeline_slowest = 0.0;
+	{
+		struct bgfx_mtl_stats_t stats;
+
+		bgfx_mtl_snapshot(&stats, 1);
+		bg_telemetry.metal_libraries.slowest_ms = stats.library_slowest * 1000.0;
+		bg_telemetry.metal_pipelines.slowest_ms = stats.pipeline_slowest * 1000.0;
+	}
 	platform_log("bgfx telemetry: compiles: %lu shaders %.0f ms (slowest %.1f ms), Metal %lu libraries %.0f ms "
 		"(slowest %.1f ms), %lu pipelines %.0f ms (slowest %.1f ms)", bg_telemetry.shaders.count,
 		bg_telemetry.shaders.total_ms, bg_telemetry.shaders.slowest_ms, bg_telemetry.metal_libraries.count,
@@ -9603,7 +9610,9 @@ static void bg_present(void)
 	frame_start = stats_seconds();
 	{
 #ifdef __APPLE__
-		struct bgfx_mtl_stats_t before = bgfx_mtl_stats;
+		/* Count compiles between submissions too when Metal runs asynchronously. */
+		static struct bgfx_mtl_stats_t before;
+		struct bgfx_mtl_stats_t after;
 #endif
 
 		frame_number = bgfx_frame(BGFX_FRAME_NONE);
@@ -9623,22 +9632,24 @@ static void bg_present(void)
 		if (bg.hdr_probe_pending && frame_number >= bg.hdr_probe_ready)
 			bg_hdr_probe_read();
 #ifdef __APPLE__
-		bg.account.libraries += bgfx_mtl_stats.libraries - before.libraries;
-		bg.account.pipelines += bgfx_mtl_stats.pipelines - before.pipelines;
-		bg.pipelines_made += bgfx_mtl_stats.pipelines - before.pipelines;
-		bg.account.library_seconds += bgfx_mtl_stats.library_seconds - before.library_seconds;
-		bg.account.pipeline_seconds += bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds;
-		bgfx_telemetry_compiles_add(&bg_telemetry.metal_libraries, bgfx_mtl_stats.libraries - before.libraries,
-			(bgfx_mtl_stats.library_seconds - before.library_seconds) * 1000.0, 0.0);
-		bgfx_telemetry_compiles_add(&bg_telemetry.metal_pipelines, bgfx_mtl_stats.pipelines - before.pipelines,
-			(bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds) * 1000.0, 0.0);
+		bgfx_mtl_snapshot(&after, 0);
+		bg.account.libraries += after.libraries - before.libraries;
+		bg.account.pipelines += after.pipelines - before.pipelines;
+		bg.pipelines_made += after.pipelines - before.pipelines;
+		bg.account.library_seconds += after.library_seconds - before.library_seconds;
+		bg.account.pipeline_seconds += after.pipeline_seconds - before.pipeline_seconds;
+		bgfx_telemetry_compiles_add(&bg_telemetry.metal_libraries, after.libraries - before.libraries,
+			(after.library_seconds - before.library_seconds) * 1000.0, 0.0);
+		bgfx_telemetry_compiles_add(&bg_telemetry.metal_pipelines, after.pipelines - before.pipelines,
+			(after.pipeline_seconds - before.pipeline_seconds) * 1000.0, 0.0);
 		/* (the map's line, bg_pipelines_log) */
-		bg_pipelines.made += bgfx_mtl_stats.pipelines - before.pipelines;
-		bg_pipelines.frame_made += bgfx_mtl_stats.pipelines - before.pipelines;
-		bg_pipelines.seconds += bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds;
-		bg_pipelines.frame_seconds += bgfx_mtl_stats.pipeline_seconds - before.pipeline_seconds;
-		if (bgfx_mtl_stats.pipeline_slowest > bg_pipelines.worst)
-			bg_pipelines.worst = bgfx_mtl_stats.pipeline_slowest;
+		bg_pipelines.made += after.pipelines - before.pipelines;
+		bg_pipelines.frame_made += after.pipelines - before.pipelines;
+		bg_pipelines.seconds += after.pipeline_seconds - before.pipeline_seconds;
+		bg_pipelines.frame_seconds += after.pipeline_seconds - before.pipeline_seconds;
+		if (after.pipeline_slowest > bg_pipelines.worst)
+			bg_pipelines.worst = after.pipeline_slowest;
+		before = after;
 #endif
 	}
 	frame_end = stats_seconds();
@@ -9697,21 +9708,23 @@ static void bg_present(void)
 		bg.capture_for_shot = FALSE;
 	}
 #ifdef HALO_CAPTURE
-	if (bg.shot_pending && bg.shot_pixels)
+	if (bg.shot_pending)
 	{
-		/* (the pixels are capture.c's now: the next gets new ones) */
-		capture_screenshot_submit(bg.shot_pixels, bg.shot_width, bg.shot_height, bg.shot_width * 4, bg.shot_bgra,
-			FALSE);
-		bg.shot_pixels = NULL;
-		bg.shot_pending = FALSE;
-	}
-	else if (bg.shot_pending && ++bg.shot_frames > 8)
-	{
-		/* (bgfx draws as each frame is submitted, so it comes with the
-		frame; a window it could not read never does) */
-		platform_log("screenshot: the renderer gave no picture");
-		capture_notice("Screenshot not saved", "The renderer gave no picture");
-		bg.shot_pending = FALSE;
+		pthread_mutex_lock(&bg_shot_lock);
+		if (bg.shot_pixels)
+		{
+			capture_screenshot_submit(bg.shot_pixels, bg.shot_width, bg.shot_height, bg.shot_width * 4,
+				bg.shot_bgra, FALSE);
+			bg.shot_pixels = NULL;
+			bg.shot_pending = FALSE;
+		}
+		else if (++bg.shot_frames > 8)
+		{
+			platform_log("screenshot: the renderer gave no picture");
+			capture_notice("Screenshot not saved", "The renderer gave no picture");
+			bg.shot_pending = FALSE;
+		}
+		pthread_mutex_unlock(&bg_shot_lock);
 	}
 	bg_clip_finish(frame_number);
 #endif
@@ -9959,7 +9972,9 @@ static void bg_callback_screen_shot(bgfx_callback_interface_t *self, const char 
 #ifdef HALO_CAPTURE
 	if (path && !strcmp(path, bg_shot_path))
 	{
+		pthread_mutex_lock(&bg_shot_lock);
 		bg_shot_taken(width, height, pitch, format, data, flip);
+		pthread_mutex_unlock(&bg_shot_lock);
 		return;
 	}
 #endif
@@ -10168,7 +10183,7 @@ static BOOL bg_formats_choose(void)
 	return FALSE;
 }
 
-/* HALO_BGFX_RENDER_THREAD=1 (game issue #1802, for testing): bgfx draws on
+/* HALO_BGFX_RENDER_THREAD=1 (game issue #1802): bgfx draws on
 a thread of its own, the game's next frame meanwhile, rather than on the
 game's thread as each frame is submitted. Read once, at bgfx's first start */
 static BOOL bg_render_thread_wanted(void)
@@ -10180,8 +10195,14 @@ static BOOL bg_render_thread_wanted(void)
 		const char *value = getenv("HALO_BGFX_RENDER_THREAD");
 
 		wanted = value && atoi(value) > 0;
+#if defined(__APPLE__) && defined(__x86_64__)
+		/* On Intel Macs the cost of encoding a busy frame on Metal can
+		exceed the game's own work. Keep an explicit 0 for comparison. */
+		if (!value)
+			wanted = TRUE;
+#endif
 		if (wanted)
-			platform_log("bgfx: drawing on a thread of its own (HALO_BGFX_RENDER_THREAD)");
+			platform_log("bgfx: drawing on a thread of its own");
 	}
 	return wanted != 0;
 }

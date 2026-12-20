@@ -21,6 +21,13 @@ ninja macos
 build/macos/chupathingy          # or open build/macos/ChupathingyCE.app
 ```
 
+## Metal frame timing
+
+On x86_64 builds, bgfx submits Metal work on its render thread while the
+game prepares the next frame. This can add a frame of input latency.
+Set `HALO_BGFX_RENDER_THREAD=0` before launch to compare serial submission.
+Set `HALO_FRAME_TIMES` to a file path to record campaign frame times.
+
 ## 64-bit
 
 The game was written for the Xbox's 32-bit CPU, and its data formats embed
