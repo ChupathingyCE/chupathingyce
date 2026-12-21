@@ -6166,6 +6166,52 @@ flash_done:
 			}
 		}
 	}
+	/* An added (blend 1) render method whose albedo is its base map and whose self-illumination is plasma -
+	Construct's lift beam, purple_beam_lift: its base a white-cored mask. Halo 3 adds the albedo as the level's
+	light falls on it, and the plasma's bands over it; drawn here as its base added whole it was a solid white
+	column. Drawn as its base times the plasma's colours, each times the intensity over its thinness, as the
+	added plasma above: still, a beam in the plasma's colour. The albedo's own share is left out - this engine
+	does not light an added sheet, and any fixed share of it drew the beam white again (HALO_H3_ADDED_LIGHT=x:
+	that share of the albedo colour added, a test's). HALO_H3_ADDED_PLASMA_BASE=0: its base added whole, as
+	before */
+	if (t.group_tag == 'rmsh' && blend_mode == 1 && base_tag != NONE && bitmap_is_real(build, base_tag) && s->bitmap == NONE && !s->water &&
+		!h3_odst && !strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) &&
+		count > 0 && template_option(build, template_tag, 6) == 3 && env_float("HALO_H3_ADDED_PLASMA_BASE", 1.0f) != 0.0f)
+	{
+		static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
+		static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+		float map_scale[2] = { 1.0f, 1.0f }, tint[3], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long map = shader_texture(build, postprocess, template_tag, "base_map", map_scale), product;
+		int j, c;
+
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+		shader_constant(build, postprocess, template_tag, "albedo_color", albedo);
+		for (c = 0; c < 3; c++)
+			tint[c] = albedo[c] * env_float("HALO_H3_ADDED_LIGHT", 0.0f);
+		for (j = 0; j < 3; j++)
+		{
+			float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+			shader_constant(build, postprocess, template_tag, colours[j], colour);
+			shader_constant(build, postprocess, template_tag, thinness[j], thin);
+			for (c = 0; c < 3; c++)
+				tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
+		}
+		product = map != NONE && bitmap_is_real(build, map) ? bitmap_product(build, 101, map, map_scale, NONE, map_scale, NONE, NULL) : NONE;
+		s = &build->shaders[build->shader_count];
+		if (product != NONE)
+		{
+			for (c = 0; c < 3; c++)
+				build->bitmaps[product].product_tint[c] = tint[c] > 1.0f ? 1.0f : tint[c];
+			s->bitmap = product;
+			base_tag = map;
+			base_scale[0] = map_scale[0];
+			base_scale[1] = map_scale[1];
+			detail_tag = NONE;
+			platform_log("h3 level: %s: added, its base and a plasma: drawn as its base in %.2f %.2f %.2f (%s)", name, tint[0], tint[1], tint[2],
+				tag_short_name(h3_cache_tag_name(cache, map)));
+		}
+	}
 	/* (ODST) a sky layer that is its self-illumination alone. ODST's skies are
 	stacks of such layers - the fire-lit clouds and flames over Mombasa
 	Streets, the night dome, Tayari Plaza's blue slipspace clouds and horizon
