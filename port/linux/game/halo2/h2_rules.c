@@ -2140,8 +2140,9 @@ static short h2_vehicle_placement_type(
 	return NONE;
 }
 
-/* the side whose vehicles stand at a placement: the team whose starting
-locations are nearest it, the first with no teams */
+/* the side whose vehicles stand at a placement: the team whose flag stand
+is nearest it (every Halo 2 starting location is both teams'), the first
+with no teams */
 static short h2_vehicle_placement_side(
 	struct scenario_object_datum const *placement)
 {
@@ -2152,16 +2153,17 @@ static short h2_vehicle_placement_side(
 
 	if (!game_engine_get_variant()->universal_variant.teams)
 		return 0;
-	for (k = 0; k < scenario->players.count; k++)
+	for (k = 0; k < scenario->netgame_flags.count; k++)
 	{
-		struct player_starting_location const *location =
-			TAG_BLOCK_GET_ELEMENT(&scenario->players, k, struct player_starting_location);
-		real distance = distance_squared(&location->position, &placement->position);
+		struct scenario_netgame_flag const *flag =
+			TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, k, struct scenario_netgame_flag);
+		real distance = distance_squared(&flag->position, &placement->position);
 
-		if (VALID_INDEX(location->team_index, 2) && (best < 0.0f || distance < best))
+		if (flag->type == _netgame_flag_ctf_flag && VALID_INDEX(flag->team_index, 2) &&
+			(best < 0.0f || distance < best))
 		{
 			best = distance;
-			side = location->team_index;
+			side = flag->team_index;
 		}
 	}
 	return side;
