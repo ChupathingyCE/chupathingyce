@@ -85,6 +85,7 @@ void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
 boolean halo3_mode_active(void);
 boolean h3_menu_scene(void);
+boolean h3_menu_basic_active(void);
 boolean main_menu_is_active(void);
 void forge_variant_build(struct game_variant *variant);
 long network_game_client_join_invite_host(char const *invite);
@@ -559,6 +560,15 @@ boolean h3_net_join(long row)
 	return TRUE;
 }
 
+/* whether Halo 3's front end is up: its own level (h3_menu.c), or, with no mainmenu.map in the player's files, this
+engine's main menu under the basic front end (h3_menu_basic.c) */
+#if defined(HALO_GAME_BROWSER)
+static boolean front_end_up(void)
+{
+	return h3_menu_scene() || (h3_menu_basic_active() && main_menu_is_active());
+}
+#endif
+
 /* a game joined by its invite from outside the front end - a game of Halo 3 picked in another title's game list (this
 copy started again in Halo 3 mode for it: HALO_TITLE_JOIN, p2p.c), an invite link opened -, as Halo 2 mode's front end
 takes one (halo2_mode.c's halo2_mode_join_invite): kept until the front end's level is up, then the network searching,
@@ -817,7 +827,7 @@ void h3_net_update(void)
 
 #if defined(HALO_GAME_BROWSER)
 	/* (an invite to join: begun once the front end's level is up and plays as the local game) */
-	if (h3_invite.pending && h3_menu_scene() && game_in_progress() && game_connection() == _game_connection_local)
+	if (h3_invite.pending && front_end_up() && game_in_progress() && game_connection() == _game_connection_local)
 	{
 		/* (its client followed from the next frame) */
 		invite_begin();
@@ -844,9 +854,13 @@ void h3_net_update(void)
 	/* (the front end's level up again after a game: the lobby's connection back; the host's game set on its server
 	again - this engine's main menu, which the machines pass through after a game, sets up its own net game, its map
 	the engine's default, carousel -, so that the lobby advertises and starts the game it shows) */
-	if (h3_menu_scene() && game_in_progress() && game_connection() == _game_connection_local && h3n.connection != _game_connection_local)
+	/* (the front end without a level of its own, h3_menu_basic.c: back at this engine's main menu, the connection the
+	lobby's all along) */
+	if ((h3_menu_scene() && game_in_progress() && game_connection() == _game_connection_local && h3n.connection != _game_connection_local) ||
+		(h3_menu_basic_active() && h3n.away && main_menu_is_active() && game_in_progress()))
 	{
-		game_connection_set(h3n.connection);
+		if (game_connection() == _game_connection_local)
+			game_connection_set(h3n.connection);
 		if (h3n.loading || h3n.away)
 		{
 			platform_log("h3 net: the front end is up: the %s lobby again", mode_name(h3n.mode));

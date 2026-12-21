@@ -786,11 +786,12 @@ static boolean halo2_mode_title_files_multiplayer_map(
 	}
 	if (title == 3)
 	{
-		/* (Halo 3's multiplayer levels are under levels\multi; its campaign's
-		under levels\solo, its front end's under levels\ui) */
+		/* (Halo 3's multiplayer levels are under levels\multi, its map packs'
+		under levels\dlc; its campaign's under levels\solo, its front end's
+		under levels\ui) */
 		if (entry.format != _map_format_halo3_mcc && entry.format != _map_format_halo3_xbox360)
 			return FALSE;
-		return entry.scenario[0] && strstr(entry.scenario, "\\multi\\") != NULL;
+		return entry.scenario[0] && (strstr(entry.scenario, "\\multi\\") != NULL || strstr(entry.scenario, "\\dlc\\") != NULL);
 	}
 	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
 	{
@@ -1022,6 +1023,9 @@ int h2_menu_draw(void);
 void h2_menu_main_menu_update(void);
 int h2_menu_lobby_shown(void);
 boolean h2_menu_shell_standing_in(void);
+boolean h3_menu_basic_active(void);
+boolean h3_menu_basic_shown(void);
+int h3_menu_basic_draw(void const *bounds);
 int h2_menu_lobby_draw(void const *bounds);
 int h2_menu_lobby_holds_input(void);
 boolean h2_menu_pause_open(void);
@@ -1976,6 +1980,8 @@ void halo2_mode_menu_update(void)
 		extern void main_set_map_name(char const *map_name);
 		void h3_menu_update(void);
 		boolean h3_menu_wanted(void);
+		boolean h3_menu_basic_active(void);
+		void h3_menu_basic_update(void);
 		unsigned long system_milliseconds(void);
 		static boolean started, menu_asked;
 		static unsigned long menu_since;
@@ -2002,7 +2008,14 @@ void halo2_mode_menu_update(void)
 
 			menu_ready = menu_since && system_milliseconds() - menu_since >= wait;
 		}
-		if (!main_menu_is_active())
+		/* (no mainmenu.map in the player's Halo 3 files, MCC's: no level to ask for - the basic front end over this
+		engine's main menu, halo2/h3_menu_basic.c) */
+		if (h3_menu_basic_active())
+		{
+			started = TRUE;
+			h3_menu_basic_update();
+		}
+		else if (!main_menu_is_active())
 			menu_asked = FALSE;
 		else if (!menu_asked && menu_ready && (!asked_mission || !asked_mission[0]) && h3_menu_wanted())
 		{
@@ -2068,7 +2081,10 @@ int halo2_mode_menu_lobby_shown(void)
 {
 #ifdef HALO_HALO2
 	/* (and this engine's main menu as Halo 2's front end's stand-in: hidden
-	under the same dark quad, h2_menu_shell_standing_in) */
+	under the same dark quad, h2_menu_shell_standing_in; Halo 3 mode's basic
+	front end likewise, halo2/h3_menu_basic.c) */
+	if (halo2_mode_game() == 3)
+		return h3_menu_basic_shown();
 	return halo2_mode_game() == 2 && (h2_menu_lobby_shown() || h2_menu_shell_standing_in());
 #else
 	return 0;
@@ -2088,6 +2104,13 @@ char const *halo2_mode_movie_path(short movie)
 	static char path[1100];
 	char folder[1024];
 
+	/* (Halo 3 mode's basic front end stands over this engine's main menu -
+	halo2/h3_menu_basic.c -: Halo's attract and credits movies never over it) */
+	if (halo2_mode_game() == 3 && movie != _bink_intro_movie && h3_menu_basic_active())
+	{
+		path[0] = 0;
+		return path;
+	}
 	if (halo2_mode_game() != 2)
 		return NULL;
 	path[0] = 0;
@@ -2158,6 +2181,8 @@ int halo2_mode_version_shown(void)
 int halo2_mode_shell_hidden(void)
 {
 #ifdef HALO_HALO2
+	if (halo2_mode_game() == 3)
+		return h3_menu_basic_shown();
 	return halo2_mode_game() == 2 && h2_menu_shell_standing_in();
 #else
 	return 0;
@@ -2167,6 +2192,8 @@ int halo2_mode_shell_hidden(void)
 int halo2_mode_menu_lobby_draw(void const *bounds)
 {
 #ifdef HALO_HALO2
+	if (halo2_mode_game() == 3)
+		return h3_menu_basic_draw(bounds);
 	return halo2_mode_game() == 2 && h2_menu_lobby_draw(bounds);
 #else
 	(void)bounds;
@@ -2177,6 +2204,8 @@ int halo2_mode_menu_lobby_draw(void const *bounds)
 int halo2_mode_menu_lobby_holds_input(void)
 {
 #ifdef HALO_HALO2
+	if (halo2_mode_game() == 3)
+		return h3_menu_basic_shown();
 	return halo2_mode_game() == 2 && (h2_menu_lobby_holds_input() || h2_menu_shell_standing_in());
 #else
 	return 0;
