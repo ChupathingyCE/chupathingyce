@@ -89,6 +89,8 @@ skin's words' height below the one before.
 #include "interface/ui_widget.h"
 #include "game/players.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h"
+#include "network_rules.h"
 #include "../../src/p2p.h"
 #include "lang.h"
 #include "units/units.h"
@@ -1549,6 +1551,8 @@ main menu faint behind a dialog, a dialog fading in as it opens) */
 static real h2_menu_fade = 1.0f;
 /* (menu round 2: a bitmap's tint - a player row's bar in its player's colour) */
 static real h2_menu_tint[3] = { 1.0f, 1.0f, 1.0f };
+/* (a lobby row drawn flat, h2_menu_row_flat: its skin's bar left out) */
+static boolean h2_menu_row_bar_hidden;
 
 /* an element's frame and alpha now, its animation `animation` played from
 the screen's opening (and `delay` milliseconds): its keyframes evenly over
@@ -2046,6 +2050,38 @@ static char const *h2_menu_squad_focused(short what)
 	return what == 0 ? h2_menu_squad.maps[row] : what == 1 ? h2_menu_squad.maps[row] : h2_menu_squad.type_words[row];
 }
 
+/* the lobby's game type icon: its game's type (H2_MENU_GAME_ICON_*). Bomb is
+Halo 2's Assault here, Territories a King of the Hill variant
+(h2_territories.c), Headhunter a mode over King of the Hill, and Juggernaut
+and Stalker Oddball's with the ball a player */
+static short h2_menu_game_icon(void)
+{
+	boolean territories_variant(struct game_variant const *variant);
+	struct network_game *game = network_game_get_game();
+	struct game_variant const *variant = game ? &game->variant : NULL;
+
+	switch (variant ? variant->game_engine_index : game_engine_slayer)
+	{
+	case game_engine_slayer:
+		return H2_MENU_GAME_ICON_SLAYER;
+	case game_engine_ctf:
+		return H2_MENU_GAME_ICON_CTF;
+	case game_engine_oddball:
+		return variant->game_engine_variant.oddball.oddball_ball_type != 0 ? H2_MENU_GAME_ICON_JUGGERNAUT : H2_MENU_GAME_ICON_ODDBALL;
+	case game_engine_king:
+		if (territories_variant(variant))
+			return H2_MENU_GAME_ICON_TERRITORIES;
+		return (game_mode_kind(variant, game_mode_options_get()) & 0x7F) == NETWORK_RULES_MODE_HEADHUNTER ? H2_MENU_GAME_ICON_HEADHUNTER :
+			H2_MENU_GAME_ICON_KING;
+	case game_engine_race:
+		return H2_MENU_GAME_ICON_RACE;
+	case game_engine_bomb:
+		return H2_MENU_GAME_ICON_ASSAULT;
+	default:
+		return H2_MENU_GAME_ICON_UNKNOWN;
+	}
+}
+
 static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned char owner, boolean focused, real x, real y,
 	real alpha, real seconds)
 {
@@ -2111,6 +2147,11 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			- only when its rows do not all fit; every row is drawn here
 			below that many) */
 			if (owner == H2_MENU_SCREEN_LOBBY && strstr(b->tag, "network_squad_br_arrows") && h2_menu_lobby_rows_fit())
+				continue;
+			if (h2_menu_row_bar_hidden && strstr(b->tag, "item_background"))
+				continue;
+			/* (the lobby's game type icon: its game's alone) */
+			if (owner == H2_MENU_SCREEN_LOBBY && strstr(b->tag, "mp_games2") && b->frame != h2_menu_game_icon())
 				continue;
 			/* (the lobby's card: the game's map's own picture in the unknown
 			map's place, read from the player's map - h2_map_picture.c) */
@@ -2411,8 +2452,36 @@ static void h2_menu_row_fill(struct h2_menu_frame const *frame, unsigned char ow
 	}
 }
 
+/* a lobby row on the Xbox's files: its player's colour over what is behind it
+at 100/255, flat - the retail lobby's red row 80 37 49 and blue row 26 35 103
+over 8 22 41, of its team colours 193 62 62 and 54 57 201 -, in its bar's
+place */
+static void h2_menu_row_flat(struct h2_menu_frame const *frame, unsigned char owner, real x, real y, unsigned long rgb)
+{
+	struct bitmap_data *white = h2_menu_white();
+	struct h2_menu_file const *f = h2_menu.file;
+	long k;
+
+	for (k = 0; white && k < f->bitmap_count; k++)
+	{
+		struct h2_menu_file_bitmap const *b = &f->bitmaps[k];
+		real left = x + (real)b->x, top = y + (real)b->y + (real)b->height * (b->scale[1] > 0.0f ? b->scale[1] : 1.0f);
+
+		if (b->owner != owner || !strstr(b->tag, "item_background"))
+			continue;
+		h2_menu_quad(white, frame->x + left * frame->scale, frame->y - top * frame->scale,
+			frame->x + (left + (real)b->width * (b->scale[0] > 0.0f ? b->scale[0] : 1.0f)) * frame->scale,
+			frame->y - (y + (real)b->y) * frame->scale, 0.0f, 0.0f, 1.0f, 1.0f,
+			h2_menu_color(100.0f / 255.0f * h2_menu_fade, (real)((rgb >> 16) & 0xFF) / 255.0f, (real)((rgb >> 8) & 0xFF) / 255.0f,
+				(real)(rgb & 0xFF) / 255.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+		h2_menu_row_bar_hidden = TRUE;
+		return;
+	}
+}
+
 static void h2_menu_tint_clear(void)
 {
+	h2_menu_row_bar_hidden = FALSE;
 	h2_menu_tint[0] = h2_menu_tint[1] = h2_menu_tint[2] = 1.0f;
 }
 
@@ -3107,9 +3176,8 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 				real x = (real)lobby->player_x, y = (real)lobby->player_y + (real)lobby->player_step * (real)row;
 				long t;
 
-				/* (menu round 2, the Xbox's: the row's bar in its player's
-				primary colour - its team's in a team game -, its name white,
-				as the retail game's rows) */
+				/* (the Xbox's: the row its player's primary colour - its team's
+				in a team game -, its name white, as the retail game's rows) */
 				if (h2_menu_xbox() && h2_emblem_ready())
 				{
 					struct h2_emblem worn;
@@ -3125,8 +3193,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 						unsigned long rgb = game->variant.universal_variant.teams ? h2_emblem_team_rgb((short)player->team_index) :
 							h2_emblem_color_rgb((short)worn.colors[0]);
 
-						h2_menu_row_fill(frame, owner, x, y, rgb);
-						h2_menu_tint_set(rgb);
+						h2_menu_row_flat(frame, owner, x, y, rgb);
 					}
 					red = green = blue = 1.0f;
 				}

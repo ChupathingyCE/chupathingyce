@@ -800,6 +800,29 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 				bitmap->scale[0], bitmap->blend, bitmap->bias, bitmap->animation);
 		if (bitmap->tag[0])
 			menu->bitmap_count++;
+		/* (the lobby's game type icon: every type's image - the block gives
+		Slayer's, the first -, each a bitmap of its own in its place; the
+		menu draws the one its game is, h2_menu_draw_bitmaps) */
+		if (bitmap->tag[0] && owner == H2_MENU_SCREEN_LOBBY && strstr(bitmap->tag, "mp_games2"))
+		{
+			short image;
+
+			for (image = 0; image < H2_MENU_GAME_ICONS && menu->bitmap_count < H2_MENU_MAXIMUM_BITMAPS; image++)
+			{
+				struct h2_menu_file_bitmap *other = &menu->bitmaps[menu->bitmap_count];
+
+				if (image == bitmap->frame)
+					continue;
+				*other = *bitmap;
+				other->frame = image;
+				if (h2m_image(build, tag, image, other->tag, sizeof(other->tag), &other->width, &other->height,
+						&other->canvas_width, &other->canvas_height) == NONE)
+				{
+					break;
+				}
+				menu->bitmap_count++;
+			}
+		}
 	}
 }
 
