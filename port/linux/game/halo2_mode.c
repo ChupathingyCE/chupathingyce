@@ -1957,9 +1957,12 @@ void halo2_mode_menu_update(void)
 	menu the lobby is under) */
 	{
 		void h2_emblem_net_lobby_tick(void);
+		void h3_appearance_net_lobby_tick(void);
 
 		if (halo2_mode_game() == 2)
 			h2_emblem_net_lobby_tick();
+		if (halo2_mode_game() == 3)
+			h3_appearance_net_lobby_tick();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();

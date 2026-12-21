@@ -3,8 +3,8 @@ H3_APPEARANCE.C
 
 See h3_appearance.h. The network half follows h2_emblem_net.c: the same
 checks (a joiner names only its own players, the host's word is taken only
-from the host, the host holds each machine to a rate), a table kept until
-the next game begins.
+from the host, the host holds each machine to a rate), a table kept from
+the lobby on, for the machines still in it.
 */
 
 #include "cseries.h"
@@ -20,6 +20,9 @@ the next game begins.
 #include "objects/objects.h"
 #include "objects/object_definitions.h"
 #include "networking/network_game_globals.h"
+#include "networking/network_game_manager.h"
+#include "networking/network_client_manager.h"
+#include "bungie_net/common/message_header.h"
 
 #include "h3_appearance.h"
 #include "h2_emblem_protocol.h"
@@ -47,6 +50,13 @@ enum
 	H3_APPEARANCE_RESEND_MS = 3000,
 	H3_APPEARANCE_ENTRIES_PER_MESSAGE = 4,
 	H3_APPEARANCE_TEAMS = 8,
+	/* the same entries on the machines' connection streams in the lobby, as
+	Halo 2's emblems' 54: apart from the game's kind 60, which those streams
+	carry too */
+	H3_APPEARANCE_LOBBY_KIND = 61,
+	H3_APPEARANCE_LOBBY_RESEND_MS = 2000,
+	/* (network_game_globals.c's client states: searching, joining, pregame) */
+	H3_APPEARANCE_CLIENT_PREGAME = 2,
 };
 
 /* (render-textures.md RT-3b) a team's armour colour, a new profile's colour */
@@ -482,6 +492,29 @@ void h3_appearance_update(void)
 
 /* ---------- the network */
 
+/* (a new game: everything told again. What the lobby knew of the machines still in the game stays: the host picks each
+player's model at its first spawn, before a joiner's first word in the game) */
+static void h3_appearance_net_keep_present(void)
+{
+	struct network_game *game = network_game_get_game();
+	int machine;
+	short k;
+
+	if (!game)
+	{
+		memset(h3_appearance_net.entries, 0, sizeof(h3_appearance_net.entries));
+		h3_appearance_net.serial = 0;
+		return;
+	}
+	for (machine = 0; machine < EMBLEM_NET_MACHINES; machine++)
+	{
+		for (k = 0; k < game->player_count && game->players[k].machine_index != machine; k++)
+			;
+		if (k >= game->player_count)
+			memset(h3_appearance_net.entries[machine], 0, sizeof(h3_appearance_net.entries[machine]));
+	}
+}
+
 static void h3_appearance_net_game_check(void)
 {
 	extern unsigned long halo_map_generation;
@@ -489,8 +522,7 @@ static void h3_appearance_net_game_check(void)
 	if (h3_appearance_net.game != (long)halo_map_generation)
 	{
 		h3_appearance_net.game = (long)halo_map_generation;
-		memset(h3_appearance_net.entries, 0, sizeof(h3_appearance_net.entries));
-		h3_appearance_net.serial = 0;
+		h3_appearance_net_keep_present();
 		h3_appearance_net.sent_serial = 0;
 		memset(h3_appearance_net.own_known, 0, sizeof(h3_appearance_net.own_known));
 		h3_appearance_net.told_at = 0;
@@ -697,4 +729,111 @@ void h3_appearance_net_handle(void const *entries, short count, long machine_ind
 				appearance.colors[2][0], appearance.colors[2][1], appearance.colors[2][2]);
 		}
 	}
+}
+
+/* ---------- the lobby
+
+The distributed netcode runs only in a game, so a joiner's appearance reached
+the host only once it had loaded the level, after the host had spawned its
+players: the first spawn was the default Spartan. A joiner tells its own in
+the lobby too, on its connection stream (h2_emblem_net.c's lobby messages, the
+same way); the host's table then has it at the first spawn. Every machine is
+told the whole table as the game begins. */
+
+boolean network_distributed_client_send_reliably(void *message, word size);
+int network_distributed_share_widen(boolean hosting, void const *message, int size, void *out, int room);
+int network_distributed_share_narrow(boolean hosting, void const *message, int size, void *out, int room);
+
+/* (halo2_mode.c, each frame of the menus) */
+void h3_appearance_net_lobby_tick(void)
+{
+	static unsigned long told_at;
+	static short told_count;
+	struct network_game *game = network_game_get_game();
+	struct network_game_client *client = global_network_game_client_get();
+	struct h3_appearance_net_message message;
+	byte wide[sizeof(message) + 64];
+	unsigned long now = system_milliseconds();
+	boolean playing[EMBLEM_NET_PLAYERS], changed = FALSE;
+	short own, k, count = 0, players = 0;
+	word size, header = 0;
+	int wide_size;
+
+	/* (a joiner whose client is in the lobby: the level may be loaded, the game not begun) */
+	if (halo2_mode_game() != 3 || network_wire_crossplay() || !game || !client || global_network_game_server_get() ||
+		network_game_client_get_state(client, NULL) != H3_APPEARANCE_CLIENT_PREGAME ||
+		(own = network_game_client_get_machine_index(client)) < 0)
+	{
+		/* (the next lobby is told at once) */
+		told_at = 0;
+		return;
+	}
+	h3_appearance_net_game_check();
+	/* (its players, and those it is about to ask for: a joiner of a game in progress loads its level as soon as the host
+	takes its player, before a frame that finds it listed) */
+	for (k = 0; k < EMBLEM_NET_PLAYERS; k++)
+		playing[k] = k == 0 || player_ui_get_active_player_profile_index(k) != NONE;
+	for (k = 0; k < game->player_count; k++)
+	{
+		struct network_player const *player = &game->players[k];
+
+		if (player->machine_index == own && player->controller_index >= 0 && player->controller_index < EMBLEM_NET_PLAYERS)
+			playing[player->controller_index] = TRUE;
+	}
+	for (k = 0; k < EMBLEM_NET_PLAYERS && count < H3_APPEARANCE_ENTRIES_PER_MESSAGE; k++)
+	{
+		struct h3_appearance appearance;
+
+		if (!playing[k])
+			continue;
+		players++;
+		h3_appearance_local(k, &appearance);
+		if (!h3_appearance_valid(&appearance))
+			continue;
+		if (!h3_appearance_net.own_known[k] || memcmp(&h3_appearance_net.own[k], &appearance, sizeof(appearance)))
+			changed = TRUE;
+		h3_appearance_net.own[k] = appearance;
+		h3_appearance_net.own_known[k] = TRUE;
+		h3_appearance_net_encode(&message.entries[count++], 0, k, &appearance);
+	}
+	if (!count || (told_at && !changed && players == told_count && now - told_at < H3_APPEARANCE_LOBBY_RESEND_MS))
+		return;
+	size = (word)(sizeof(message.header) + (size_t)count * sizeof(struct h3_appearance_net_entry));
+	build_message_header(&header, size, 2, 0);
+	memcpy(&message.header.header, &header, sizeof(header));
+	message.header.type = H3_APPEARANCE_LOBBY_KIND;
+	message.header.count = (byte)count;
+	message.header.game_time = 0;
+	wide_size = network_distributed_share_widen(FALSE, &message, (int)size, wide, (int)sizeof(wide));
+	if (!wide_size)
+		return;
+	if (h3_appearance_log() && (!told_at || changed || players != told_count))
+		platform_log("h3 appearance net: %d of this machine's players' appearances told the lobby's host", (int)count);
+	told_at = now;
+	told_count = players;
+	network_distributed_client_send_reliably(wide, (word)wide_size);
+}
+
+/* (h2_emblem_net.c's h2_emblem_net_lobby_message: a machine's stream message, machine_index NONE on a joiner) TRUE if
+it was a joiner's lobby appearances (taken or dropped) */
+boolean h3_appearance_net_lobby_message(long machine_index, void const *message, long size)
+{
+	byte narrow[sizeof(struct h3_appearance_net_message) + 64];
+	struct distributed_message_header const *header;
+	int narrow_size;
+
+	if (halo2_mode_game() != 3 || size < (long)sizeof(struct distributed_message_header) || size > (long)sizeof(narrow))
+		return FALSE;
+	narrow_size = network_distributed_share_narrow(machine_index != NONE, message, (int)size, narrow, (int)sizeof(narrow));
+	if (narrow_size < (int)sizeof(struct distributed_message_header))
+		return FALSE;
+	header = (struct distributed_message_header const *)narrow;
+	if (header->type != H3_APPEARANCE_LOBBY_KIND)
+		return FALSE;
+	if (machine_index != NONE && header->count <= H3_APPEARANCE_ENTRIES_PER_MESSAGE &&
+		narrow_size >= (int)(sizeof(*header) + (size_t)header->count * sizeof(struct h3_appearance_net_entry)))
+	{
+		h3_appearance_net_handle(narrow + sizeof(*header), header->count, machine_index);
+	}
+	return TRUE;
 }
