@@ -425,6 +425,9 @@ void halo2_mode_level_loaded(
 	char file[64];
 	char const *name;
 
+	/* (the last map's physics props' kinds forgotten, whatever this map is:
+	a Halo 2 level reads its own below, ragdolls_props.c) */
+	ragdolls_props_map_loaded(NULL);
 	/* (a map loaded: the mode's per-map answers asked again - consecutive
 	maps' scenarios can have the same tag index; Halo 2's loading screen, if
 	it was up for the load, taken down) */
@@ -470,8 +473,8 @@ void halo2_mode_level_loaded(
 	multiplayer rules - spawn influences, zones, starting grenades - and the
 	HUD's multiplayer images; the weapons' dual wielding, recoil and heat;
 	the overshields; the globals' player values; then the shared open of the
-	MCC map let go. Not its crates' physics: Ark's ragdolls_props.c, on its
-	Jolt, is not moved) */
+	MCC map let go; its crates' physics after the player physics
+	(ragdolls_props.c)) */
 	{
 		void h2_bipeds_part_palettes(void);
 		void h2_ai_map_loaded(char const *map_name);
@@ -498,6 +501,7 @@ void halo2_mode_level_loaded(
 		menu's, and every Halo 2 level played with Halo CE's gravity and none
 		of the h2_player_physics_level rules) */
 		h2_player_physics_map_loaded(scenario_tag_index != NONE ? tag_get_name(scenario_tag_index) : "");
+		ragdolls_props_map_loaded(name);
 		h2_phantoms_map_loaded(name);
 		h2_rules_map_loaded(name);
 		h2_hud_mp_preload();
@@ -1875,6 +1879,13 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 2)
 			h2_emblem_update();
 	}
+	/* (Halo 3 mode: every player's armour and colours, halo2/h3_appearance.c) */
+	{
+		extern void h3_appearance_update(void);
+
+		if (halo2_mode_game() == 3)
+			h3_appearance_update();
+	}
 #if defined(HALO_H2_DECOMP)
 	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
 	halo2/h2d_oracle.c; once, at the first frame) */
@@ -1950,9 +1961,12 @@ void halo2_mode_menu_update(void)
 	menu the lobby is under) */
 	{
 		void h2_emblem_net_lobby_tick(void);
+		void h3_appearance_net_lobby_tick(void);
 
 		if (halo2_mode_game() == 2)
 			h2_emblem_net_lobby_tick();
+		if (halo2_mode_game() == 3)
+			h3_appearance_net_lobby_tick();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
