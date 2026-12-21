@@ -18598,7 +18598,12 @@ H3_ALIGN static void props_find(struct build *build)
 			off and 520 up, as the 360's captures show it: the inner ring's hole 14 degrees up and 9 wide
 			from the tracks' start). The scenery and machine placements only; the sky at the origin.
 			HALO_H3_MENU_SKY_MARKERS=0: where placed, rounds 1-9) */
-			if (menu_level && (blocks[b].placements == H3_SCNR_SCENERY || blocks[b].placements == H3_SCNR_MACHINES) &&
+			/* (the same on a campaign level: The Storm's Ark, storm, portal and clouds are placed beside the mission's
+			start and name the sky and its markers too. Left where placed, the Ark's disc - 680 units across - hung 40
+			units over the start and hid the whole sky; at its marker it is a far backdrop.
+			HALO_H3_SKY_MARKERS=0: the main menu's alone, as before) */
+			if ((menu_level || env_float("HALO_H3_SKY_MARKERS", 1.0f) != 0.0f) &&
+				(blocks[b].placements == H3_SCNR_SCENERY || blocks[b].placements == H3_SCNR_MACHINES) &&
 				env_float("HALO_H3_MENU_SKY_MARKERS", 1.0f) != 0.0f)
 			{
 				unsigned char parent[8];
@@ -18620,8 +18625,11 @@ H3_ALIGN static void props_find(struct build *build)
 					for (a = 0; a < 3; a++)
 						pose_turn(place + 3, axes[a], placement->basis + 3 * a);
 					placement->basis_set = TRUE;
-					h3_menu_scene_held(object_name, placement->position, placement->basis);
-					h3_menu_actor_held(object_name, placement->position);
+					if (menu_level)
+					{
+						h3_menu_scene_held(object_name, placement->position, placement->basis);
+						h3_menu_actor_held(object_name, placement->position);
+					}
 				}
 			}
 			/* (a weapon the menu's script puts in a hand: at its holder's marker in the holder's pose) */
