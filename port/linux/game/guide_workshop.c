@@ -295,17 +295,21 @@ static void rows_build(void)
 		workshop_view.row_kind[rows] = _row_steam;
 		workshop_view.row_view[rows++] = -1;
 	}
-	/* (each game shown whose files aren't here, or are coming; Halo CE's
-	only when a map needed them) */
+	/* (each game the build offers, its files here or not; without the
+	Halo 2 mode, Halo CE's alone, when a map needed them or while they come) */
 	for (index = 0; index < STEAM_TITLE_COUNT; index++)
 	{
 		int state = workshop_browser_title(index, NULL, 0);
 
-		if (state == WORKSHOP_TITLE_OFF || state == WORKSHOP_TITLE_READY ||
+		if (state == WORKSHOP_TITLE_OFF)
+			continue;
+#ifndef HALO_HALO2
+		if (state == WORKSHOP_TITLE_READY ||
 			(index == STEAM_TITLE_HALO1 && state != WORKSHOP_TITLE_GETTING && !steam_workshop_shared_missing()))
 		{
 			continue;
 		}
+#endif
 		workshop_view.row_kind[rows] = _row_title;
 		workshop_view.row_view[rows++] = index;
 		if (workshop_browser_title_part_kept(index))

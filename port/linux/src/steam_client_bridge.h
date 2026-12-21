@@ -176,10 +176,11 @@ int steam_bridge_title_state(int title);
 /* ---------- MCC's games, one table (steam_client_bridge.c)
 
 What each game's files are on Steam: Halo: The Master Chief Collection
-(app 976730) keeps each game's multiplayer files in a depot of its own
-(Steam's public app info names them; Steam gives a depot only to an
-account that owns MCC). A download takes only the folders the game's mode
-reads and puts them where MCC's own install has them, in the game's own
+(app 976730) keeps each game's multiplayer files in a depot of its own, and
+its campaign's in another (Steam's public app info names them; Steam gives
+a depot only to an account that owns MCC). A download takes only the
+folders the game's loaders read from each of its depots (never a program
+or library) and puts them where MCC's own install has them, in the game's own
 library: <library>/steamapps/common/Halo The Master Chief Collection/, so
 each mode's finder reads them in place (steam_workshop_mcc_folder). We
 never host these files. */
@@ -193,6 +194,7 @@ enum
 	STEAM_TITLE_REACH,
 	STEAM_TITLE_COUNT,
 	STEAM_TITLE_MAXIMUM_PARTS = 6,
+	STEAM_TITLE_MAXIMUM_DEPOTS = 2,
 };
 
 /* MCC's install folder in a Steam library's steamapps/common */
@@ -203,18 +205,25 @@ struct steam_bridge_title
 	/* the game's mode id (game.pack_menus) and its name for players */
 	const char *id;
 	const char *name;
-	/* MCC's depot with the game's multiplayer files */
-	unsigned depot;
-	/* the depot's folders the mode reads ('/' between, each ending in '/');
-	none: the whole depot */
-	const char *parts[STEAM_TITLE_MAXIMUM_PARTS];
-	int part_count;
+	/* MCC's depots with the game's files, its multiplayer's first, each
+	with the folders read from it ('/' between, each ending in '/') */
+	struct
+	{
+		unsigned depot;
+		const char *parts[STEAM_TITLE_MAXIMUM_PARTS];
+		int part_count;
+	} depots[STEAM_TITLE_MAXIMUM_DEPOTS];
+	int depot_count;
 	/* a file in MCC's install that is there once the files are */
 	const char *check;
-	/* about how much is downloaded, in the player's words */
+	/* about how much is downloaded, in the player's words (the folders'
+	sizes in the depots' manifests) */
 	const char *size;
-	/* offered to players: 0 for a game whose mode isn't ready yet (built, hidden) */
+	/* offered to players in this build */
 	int shown;
+	/* a mode of this build plays it; 0: its files can be got, but nothing
+	plays them yet (its row says so) */
+	int playable;
 };
 
 /* the which-th (STEAM_TITLE_*), NULL past the last */

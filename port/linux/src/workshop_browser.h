@@ -324,7 +324,8 @@ enum
 };
 
 /* where a game's files stand (WORKSHOP_TITLE_*), and its value in words
-("42%", "NOT OWNED") into value. Each frame is fine: the folders are
+("42%", "NOT OWNED"; "READY", or "FILES READY" for a game nothing plays
+yet) into value. Each frame is fine: the folders are
 looked at again only after a download, or every few seconds */
 int workshop_browser_title(int title, char *value, int value_size);
 /* the button for it ("GET", "STOP", "RESUME", "RETRY", "STORE", "LINK", "OPEN STEAM"),

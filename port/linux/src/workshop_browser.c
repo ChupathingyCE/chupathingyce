@@ -824,7 +824,7 @@ int workshop_browser_title(int title, char *value, int value_size)
 
 	if (value && value_size > 0)
 		value[0] = 0;
-	if (!known || !known->shown || !known->depot)
+	if (!known || !known->shown || !known->depot_count)
 		return WORKSHOP_TITLE_OFF;
 	state = title_download(title, &done, &total, error, sizeof(error));
 	if (state == STEAM_BRIDGE_ITEM_QUEUED || state == STEAM_BRIDGE_ITEM_DOWNLOADING)
@@ -839,7 +839,12 @@ int workshop_browser_title(int title, char *value, int value_size)
 		return WORKSHOP_TITLE_GETTING;
 	}
 	if (workshop_browser_title_found(title))
+	{
+		/* (a game nothing plays yet: its files are in, no more) */
+		if (value && value_size > 0)
+			snprintf(value, (size_t)value_size, "%s", known->playable ? "READY" : "FILES READY");
 		return WORKSHOP_TITLE_READY;
+	}
 	if (!link_offered())
 		return setup_steamcmd() ? WORKSHOP_TITLE_GET : WORKSHOP_TITLE_STEAM;
 	if (state == STEAM_BRIDGE_ITEM_FAILED && !strcmp(error, "Not owned"))

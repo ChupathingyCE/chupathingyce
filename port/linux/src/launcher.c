@@ -1977,39 +1977,63 @@ static void build_rows(void)
 			row->gap = 1;
 		}
 #ifdef HALO_HALO2
-		/* (a game the Halo 2 mode plays whose files aren't here: GET from
-		the player's own MCC, through the game's own Steam download; its
-		state the row's value) */
-		for (index = 0; index < launcher.mode_count; index++)
+		/* (each game whose files MCC has: GET from the player's own MCC,
+		through the game's own Steam download; its state the row's value. A
+		game nothing here plays yet says so once its files are in) */
+		for (index = 0; index < STEAM_TITLE_COUNT; index++)
 		{
-			int title = launcher_title_find(launcher.modes[index].id) ?
-				steam_bridge_title_find(launcher.modes[index].id) : -1;
+			const struct steam_bridge_title *known = steam_bridge_title(index);
 			char value[32], text[64];
-			int state;
+			int state, title = index, mode;
 
-			if (title < 0)
-				continue;
 			state = workshop_browser_title(title, value, sizeof(value));
-			if (state == WORKSHOP_TITLE_READY && !launcher.modes[index].installed)
+			if (state == WORKSHOP_TITLE_OFF)
+				continue;
+			if (state == WORKSHOP_TITLE_READY)
 			{
 				/* (just got: the mode is Ready now) */
-				modes_find();
-				break;
-			}
-			if (state == WORKSHOP_TITLE_OFF || state == WORKSHOP_TITLE_READY)
+				for (mode = 0; mode < launcher.mode_count; mode++)
+				{
+					if (!strcmp(launcher.modes[mode].id, known->id) && !launcher.modes[mode].installed)
+						break;
+				}
+				if (mode < launcher.mode_count)
+				{
+					modes_find();
+					break;
+				}
+				snprintf(text, sizeof(text), "%s FROM YOUR MCC", known->name);
+				upper(text);
+				row = row_add(_action_get_title, text);
+				row->argument = title;
+				row->gap = index == 0;
+				row->value_color = COLOR_GREEN;
+				if (known->playable)
+				{
+					snprintf(row->value, sizeof(row->value), "Ready");
+					snprintf(row->help, sizeof(row->help), "%s's files are in. Play it from PLAY.", known->name);
+				}
+				else
+				{
+					snprintf(row->value, sizeof(row->value), "Files ready");
+					snprintf(row->help, sizeof(row->help), "%s's files are in. Nothing here plays %s yet.",
+						known->name, known->name);
+				}
 				continue;
-			snprintf(text, sizeof(text), "GET %s FROM YOUR MCC", steam_bridge_title(title)->name);
+			}
+			snprintf(text, sizeof(text), "GET %s FROM YOUR MCC", known->name);
 			upper(text);
 			row = row_add(_action_get_title, text);
 			row->argument = title;
-			row->gap = 1;
+			row->gap = index == 0;
 			row->value_color = COLOR_AMBER;
 			switch (state)
 			{
 			case WORKSHOP_TITLE_GET:
-				snprintf(row->value, sizeof(row->value), "%s", steam_bridge_title(title)->size);
-				snprintf(row->help, sizeof(row->help), "Downloads the multiplayer files from your MCC on Steam. "
-					"We never host them.");
+				snprintf(row->value, sizeof(row->value), "%s", known->size);
+				snprintf(row->help, sizeof(row->help), "%s", known->playable ?
+					"Downloads its maps from your MCC on Steam. We never host them." :
+					"Downloads its maps from your MCC on Steam. Nothing here plays it yet.");
 				break;
 			case WORKSHOP_TITLE_LINK:
 				snprintf(row->value, sizeof(row->value), "Link Steam first");

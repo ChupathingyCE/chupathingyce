@@ -538,53 +538,95 @@ int steam_link_get(const char *id_text)
 
 /* ---------- a game's files from MCC (steam_bridge_title) */
 
-static int title_depot(int title, unsigned long long *id)
+/* the depot's content id (STEAM_CONTENT_DEPOT_ID) of a title's which-th depot; 0 past the last */
+static unsigned long long title_depot(int title, int which)
 {
 	const struct steam_bridge_title *known = steam_bridge_title(title);
 
-	if (!known || !known->depot)
+	if (!known || which < 0 || which >= known->depot_count || !known->depots[which].depot)
 		return 0;
-	*id = STEAM_CONTENT_DEPOT_ID(known->depot);
-	return 1;
+	return STEAM_CONTENT_DEPOT_ID(known->depots[which].depot);
 }
 
+/* each of a title's depots asked for, in its order: the downloads go one
+after another, a file the depots share fetched once (the second finds it
+whole in the install) */
 int steam_link_get_title(int title)
 {
 	const struct steam_bridge_title *known = steam_bridge_title(title);
-	unsigned long long id;
+	int which, asked = 0;
 
 	pipe_init();
 	folder_default();
-	if (!title_depot(title, &id) || !pipe_folder[0])
+	if (!title_depot(title, 0) || !pipe_folder[0])
 		return 0;
-	platform_log("Steam: %s's files from MCC asked for (depot %u)", known->name, known->depot);
+	for (which = 0; which < known->depot_count; which++)
+	{
+		platform_log("Steam: %s's files from MCC asked for (depot %u)", known->name, known->depots[which].depot);
 #ifndef HALO_RELEASE
-	if (fake_on())
-		return fake_get(id);
+		if (fake_on())
+		{
+			asked += fake_get(title_depot(title, which));
+			continue;
+		}
 #endif
-	return steam_content_get_depot(known->depot, known->parts, known->part_count, pipe_folder, STEAM_BRIDGE_MCC_INSTALL);
+		asked += steam_content_get_depot(known->depots[which].depot, known->depots[which].parts,
+			known->depots[which].part_count, pipe_folder, STEAM_BRIDGE_MCC_INSTALL);
+	}
+	return asked == known->depot_count;
 }
 
+/* the title's state from its depots': getting while any is, failed when one
+did, installed once all are; the bytes summed */
 int steam_link_title_progress(int title, unsigned long long *done, unsigned long long *total, char *error,
 	int error_size)
 {
-	char text[STEAM_BRIDGE_ID_SIZE];
-	unsigned long long id;
+	const struct steam_bridge_title *known = steam_bridge_title(title);
+	int which, getting = 0, failed = 0, installed = 0, none = 0;
 
+	*done = *total = 0;
 	if (error && error_size > 0)
 		error[0] = 0;
-	if (!title_depot(title, &id))
+	if (!title_depot(title, 0))
 		return STEAM_BRIDGE_ITEM_UNKNOWN;
-	snprintf(text, sizeof(text), "%llu", id);
-	return steam_link_progress(text, done, total, error, error_size);
+	for (which = 0; which < known->depot_count; which++)
+	{
+		char text[STEAM_BRIDGE_ID_SIZE], why[32];
+		unsigned long long depot_done = 0, depot_total = 0;
+		int state;
+
+		snprintf(text, sizeof(text), "%llu", title_depot(title, which));
+		state = steam_link_progress(text, &depot_done, &depot_total, why, sizeof(why));
+		*done += state == STEAM_BRIDGE_ITEM_INSTALLED ? depot_total : depot_done;
+		*total += depot_total;
+		if (state == STEAM_BRIDGE_ITEM_QUEUED || state == STEAM_BRIDGE_ITEM_DOWNLOADING)
+			getting = state;
+		else if (state == STEAM_BRIDGE_ITEM_FAILED)
+		{
+			/* (the first depot's word: Not owned, Cancelled) */
+			if (!failed++ && error && error_size > 0)
+				snprintf(error, (size_t)error_size, "%s", why);
+		}
+		else if (state == STEAM_BRIDGE_ITEM_INSTALLED)
+			installed++;
+		else
+			none++;
+	}
+	if (getting)
+		return STEAM_BRIDGE_ITEM_DOWNLOADING;
+	if (failed)
+		return STEAM_BRIDGE_ITEM_FAILED;
+	if (installed == known->depot_count)
+		return STEAM_BRIDGE_ITEM_INSTALLED;
+	return installed || !none ? STEAM_BRIDGE_ITEM_NONE : STEAM_BRIDGE_ITEM_UNKNOWN;
 }
 
 void steam_link_title_stop(int title)
 {
-	unsigned long long id;
+	int which;
 
-	if (title_depot(title, &id))
-		content_cancel(id);
+	for (which = 0; title_depot(title, which); which++)
+		content_cancel(title_depot(title, which));
 }
 
 /* where a title's depot is put together before it is moved into MCC's install */
@@ -596,30 +638,42 @@ static int title_part_path(unsigned long long id, char *path, int size)
 
 int steam_link_title_part_kept(int title)
 {
-	struct steam_content_progress progress;
-	const char *why;
-	char path[STEAM_BRIDGE_PATH_SIZE + 64];
-	unsigned long long id;
+	int which;
 
 	folder_default();
-	if (!title_depot(title, &id) || !title_part_path(id, path, sizeof(path)) ||
-		!steam_bridge_platform_is_folder(path))
+	for (which = 0; title_depot(title, which); which++)
 	{
-		return 0;
+		struct steam_content_progress progress;
+		const char *why;
+		unsigned long long id = title_depot(title, which);
+
+		if (!content_progress(id, &progress, &why))
+			progress.state = STEAM_CONTENT_ITEM_NONE;
+		/* (none while any of its depots is being got) */
+		if (progress.state == STEAM_CONTENT_ITEM_DOWNLOADING || progress.state == STEAM_CONTENT_ITEM_QUEUED)
+			return 0;
 	}
-	return !content_progress(id, &progress, &why) || (progress.state != STEAM_CONTENT_ITEM_DOWNLOADING &&
-		progress.state != STEAM_CONTENT_ITEM_QUEUED);
+	for (which = 0; title_depot(title, which); which++)
+	{
+		char path[STEAM_BRIDGE_PATH_SIZE + 64];
+
+		if (title_part_path(title_depot(title, which), path, sizeof(path)) && steam_bridge_platform_is_folder(path))
+			return 1;
+	}
+	return 0;
 }
 
 void steam_link_title_discard(int title)
 {
-	char text[STEAM_BRIDGE_ID_SIZE];
-	unsigned long long id;
+	int which;
 
-	if (!title_depot(title, &id))
-		return;
-	snprintf(text, sizeof(text), "%llu", id);
-	steam_link_discard(text);
+	for (which = 0; title_depot(title, which); which++)
+	{
+		char text[STEAM_BRIDGE_ID_SIZE];
+
+		snprintf(text, sizeof(text), "%llu", title_depot(title, which));
+		steam_link_discard(text);
+	}
 }
 
 /* ---------- STOP on a GET: stopped, what it had put together kept (a GET

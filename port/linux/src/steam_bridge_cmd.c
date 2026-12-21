@@ -20,12 +20,12 @@ steam/, or paths.steam_downloads), <folder>/steamapps/workshop/content/
 (steam_workshop.c).
 
 MCC's files for a game (steam_bridge_install_title): only that game's
-multiplayer depot (steam_bridge_title: 976734 for Halo CE under halo1/,
-976736 for Halo 2 under halo2/ ...), instead of the whole of MCC, moved from
-steamcmd's depot folder into <folder>/steamapps/common/Halo The Master
-Chief Collection, where each mode looks for MCC's files. steamcmd fetches
-the whole depot (the game's own client takes only the folders a mode reads:
-steam_link_get_title).
+depots (steam_bridge_title: 976734 and 976733 for Halo CE under halo1/,
+976736 and 976735 for Halo 2 under halo2/ ...), instead of the whole of
+MCC; the folders its loaders read moved from steamcmd's depot folders into
+<folder>/steamapps/common/Halo The Master Chief Collection, where each mode
+looks for MCC's files. steamcmd fetches each whole depot (the game's own
+client takes only those folders: steam_link_get_title).
 
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
@@ -241,7 +241,7 @@ static struct
 	int title;
 	int title_state[STEAM_TITLE_COUNT];
 	int depot_count;
-	char depots[2][STEAM_BRIDGE_PATH_SIZE];
+	char depots[STEAM_TITLE_MAXIMUM_DEPOTS][STEAM_BRIDGE_PATH_SIZE];
 	int known_count;
 	struct
 	{
@@ -329,16 +329,23 @@ static void job_start(void)
 	arguments[count++] = cmd.account;
 	if (cmd.title_wanted)
 	{
-		static char depot[16];
+		static char depots[STEAM_TITLE_MAXIMUM_DEPOTS][16];
+		const struct steam_bridge_title *title;
+		int which;
 
 		cmd.title = cmd.title_wanted - 1;
 		cmd.title_wanted = 0;
 		cmd.job = JOB_TITLE;
 		cmd.depot_count = 0;
-		snprintf(depot, sizeof(depot), "%u", steam_bridge_title(cmd.title)->depot);
-		arguments[count++] = "+download_depot";
-		arguments[count++] = MCC_APP_ID;
-		arguments[count++] = depot;
+		title = steam_bridge_title(cmd.title);
+		/* (each of the game's depots, one after another) */
+		for (which = 0; which < title->depot_count; which++)
+		{
+			snprintf(depots[which], sizeof(depots[which]), "%u", title->depots[which].depot);
+			arguments[count++] = "+download_depot";
+			arguments[count++] = MCC_APP_ID;
+			arguments[count++] = depots[which];
+		}
 		cmd.title_state[cmd.title] = STEAM_BRIDGE_ITEM_DOWNLOADING;
 	}
 	else if (cmd.queue_count > 0)
@@ -368,14 +375,20 @@ static void job_start(void)
 	}
 }
 
-/* the depots moved into MCC's folder in steamcmd's library */
+/* the depots' wanted folders moved into MCC's folder in steamcmd's library
+(the rest of each depot, its programs among it, left in steamcmd's own
+depot folder) */
 static int mcc_place(void)
 {
-	int index;
+	const struct steam_bridge_title *title = steam_bridge_title(cmd.title);
+	int index, part;
 
+	if (!title || cmd.depot_count != title->depot_count)
+		return 0;
 	for (index = 0; index < cmd.depot_count; index++)
 	{
-		char root[STEAM_BRIDGE_PATH_SIZE], target[STEAM_BRIDGE_PATH_SIZE + 64];
+		char root[STEAM_BRIDGE_PATH_SIZE], target[STEAM_BRIDGE_PATH_SIZE + 160];
+		char from[STEAM_BRIDGE_PATH_SIZE + 160];
 		const char *library = strstr(cmd.depots[index], "/steamapps/");
 
 		/* (the library the depot went to; steamcmd's root otherwise) */
@@ -383,11 +396,18 @@ static int mcc_place(void)
 			snprintf(root, sizeof(root), "%.*s", (int)(library - cmd.depots[index]), cmd.depots[index]);
 		else
 			snprintf(root, sizeof(root), "%s", download_folder[0] ? download_folder : cmd.root);
-		snprintf(target, sizeof(target), "%s/" MCC_FOLDER, root);
-		if (!steam_bridge_platform_merge_folder(cmd.depots[index], target))
-			return 0;
+		for (part = 0; part < title->depots[index].part_count; part++)
+		{
+			const char *name = title->depots[index].parts[part];
+			int length = (int)strlen(name) - 1;
+
+			snprintf(from, sizeof(from), "%s/%.*s", cmd.depots[index], length, name);
+			snprintf(target, sizeof(target), "%s/" MCC_FOLDER "/%.*s", root, length, name);
+			if (steam_bridge_platform_is_folder(from) && !steam_bridge_platform_merge_folder(from, target))
+				return 0;
+		}
 	}
-	return cmd.depot_count == 1;
+	return 1;
 }
 
 static void job_end(int ok)
@@ -444,7 +464,7 @@ static void cmd_tick(void)
 			platform_log("Workshop: steamcmd: %s", line);
 			break;
 		case STEAMCMD_LINE_DEPOT_DONE:
-			if (cmd.depot_count < 2)
+			if (cmd.depot_count < STEAM_TITLE_MAXIMUM_DEPOTS)
 				snprintf(cmd.depots[cmd.depot_count++], sizeof(cmd.depots[0]), "%s", read.path);
 			break;
 		case STEAMCMD_LINE_SIGN_IN:
@@ -530,7 +550,7 @@ static int cmd_needs_sign_in(void)
 
 static int cmd_install_title(int title)
 {
-	if (!steam_bridge_title(title) || !steam_bridge_title(title)->depot)
+	if (!steam_bridge_title(title) || !steam_bridge_title(title)->depot_count)
 		return 0;
 	if (cmd.job == JOB_TITLE && cmd.title == title)
 		return 1;
