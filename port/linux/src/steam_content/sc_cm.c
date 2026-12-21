@@ -22,6 +22,7 @@ SPDX-License-Identifier: MIT
 #include <string.h>
 
 #include "zlib.h"
+#include "mbedtls/sha1.h"
 
 #define PROTO_MASK 0x80000000u
 /* individual account, desktop instance, public universe, account 0: the steamid before a logon */
@@ -686,6 +687,17 @@ static char *gunzip(const unsigned char *data, size_t length, size_t *out_length
 	return out;
 }
 
+/* whether app info text has the SHA-1 Steam gave for it: Steam's is of the
+text without the closing NUL the answer carries */
+static int text_matches(const unsigned char *text, size_t length, const unsigned char sha[20])
+{
+	unsigned char digest[20];
+
+	if (length && !text[length - 1])
+		length--;
+	return mbedtls_sha1(text, length, digest) == 0 && !memcmp(digest, sha, 20);
+}
+
 /* the next answer of emsg to job within CALL_TIMEOUT: 1 with it in message, 0 none */
 static int wait_for(struct sc_cm *cm, unsigned emsg, uint64_t job, struct sc_message *message)
 {
@@ -796,6 +808,13 @@ int sc_cm_depot_manifest(struct sc_cm *cm, uint32_t app, uint32_t depot, const c
 		if (!pb_get_number(message.body, message.body_length, 6, 0))
 			break;
 	}
+	/* (the text checked against the SHA-1 Steam gave for it) */
+	if (buffer && sha_length && !text_matches(buffer, buffer_length, sha))
+	{
+		free(buffer);
+		snprintf(why, why_size, "the app info for app %u does not match its SHA-1", app);
+		return STEAM_CONTENT_FAILED;
+	}
 	/* (too big for the answer: its text from the HTTP host Steam named, gzipped) */
 	if (!buffer && sha_length && host[0] && !strchr(host, '/'))
 	{
@@ -815,7 +834,15 @@ int sc_cm_depot_manifest(struct sc_cm *cm, uint32_t app, uint32_t depot, const c
 			sizeof(error));
 		sc_http_close(&http);
 		if (status == 200)
+		{
 			buffer = (unsigned char *)gunzip(gz, gz_length, &buffer_length, 64u << 20);
+			if (buffer && !text_matches(buffer, buffer_length, sha))
+			{
+				sc_log("Steam: the app info from %s does not match its SHA-1", host);
+				free(buffer);
+				buffer = NULL;
+			}
+		}
 		else
 			sc_log("Steam: the app info from %s: %s%d", host, status ? "HTTP " : "", status);
 		free(gz);
@@ -831,7 +858,7 @@ int sc_cm_depot_manifest(struct sc_cm *cm, uint32_t app, uint32_t depot, const c
 	{
 		snprintf(why, why_size, found == 2 ? "depot %u's manifest on %s is encrypted" :
 			"the app info names no manifest for depot %u on %s", depot, branch);
-		return found == 2 ? STEAM_CONTENT_FAILED : STEAM_CONTENT_NOT_OWNED;
+		return STEAM_CONTENT_FAILED;
 	}
 	return STEAM_CONTENT_OK;
 }
