@@ -21109,6 +21109,11 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 	alone mixed between corners. HALO_H3_SKY_DOME_TEXEL_ATMOSPHERE=0: as
 	before) */
 	boolean texel_atmosphere = env_float("HALO_H3_SKY_DOME_TEXEL_ATMOSPHERE", 1.0f) != 0.0f;
+	/* (the dome's light before its atmosphere is its albedo x its vertex colour x k, k 1.8 measured on The Storm's
+	dome in the original, where the factor comes from not known; before, 1: The Storm's zenith and the bright
+	area round its sun were under by it. Not on the main menu, whose sky is fitted to captures as it was.
+	HALO_H3_SKY_DOME_COLOUR_SCALE: the k) */
+	float colour_scale = env_float("HALO_H3_SKY_DOME_COLOUR_SCALE", build->menu_level ? 1.0f : 1.8f);
 
 	if (!s->colours || !build->atmosphere_sky.on || env_float("HALO_H3_SKY_DOME", 1.0f) == 0.0f || count < 3)
 		return FALSE;
@@ -21130,7 +21135,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 		sky_vertex_scatter(build, s->positions + 3 * v, extinction, inscatter);
 		for (k = 0; k < 3; k++)
 		{
-			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k];
+			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k] * colour_scale;
 			lit[3 * v + k] = albedo[3 * v + k] * extinction[k] + inscatter[k];
 		}
 		if (getenv("HALO_H3_SKY_DEBUG") && v % 61 == 0)
