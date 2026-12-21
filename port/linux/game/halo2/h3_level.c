@@ -22533,6 +22533,11 @@ H3_ALIGN static boolean level_gather(struct build *build)
 #endif
 				if (h3_frame_enabled())
 					build->sky_exposure = exp2f(f->exposure_minimum) * env_float("HALO_H3_SKY_BAKE", h3_odst ? 0.5f : 0.25f);
+				/* (with no frame pass the sky's maps were made at the lightmap's exposure - The Storm's 4.1, its sky a
+				white-blue sheet. At the camera fx's least now, where the pass holds the frame under an open sky.
+				HALO_H3_SKY_BAKE_PLAIN=0: the lightmap's, as before) */
+				else if (!h3_odst && !build->menu_level && env_float("HALO_H3_SKY_BAKE_PLAIN", 1.0f) != 0.0f)
+					build->sky_exposure = exp2f(f->exposure_minimum);
 				platform_log("h3 level: camera fx: exposure flags %x, %.2f stops (%.2f..%.2f, change %.3f, blend %.3f, delay %.3f), sensitivity %.2f, anti-bloom %.2f; bloom point %.2f, inherent %.2f, intensity %.2f, small %.2f %.2f %.2f, medium %.2f %.2f %.2f, large %.2f %.2f %.2f",
 					f->exposure_flags, f->exposure_stops, f->exposure_minimum, f->exposure_maximum, f->exposure_maximum_change, f->exposure_blend_speed,
 					f->exposure_delay, f->sensitivity, f->anti_bloom, f->bloom_point, f->bloom_inherent, f->bloom_intensity,
