@@ -240,6 +240,9 @@ struct h2w_marker
 	short node;
 	float translation[3];
 	float rotation[4];          /* (Halo 2's) */
+	/* (a Halo 3 player's model, h3_players.inc) the permutation of the first region it is found in, plus one - the
+	kit model's own instance's; 0: any, as before */
+	unsigned char permutation_plus1;
 };
 
 /* a model made of Halo 2 render models, with nodes */
@@ -3430,7 +3433,7 @@ H2_ALIGN static void h2w_model_write(struct region *r, unsigned long root, struc
 			done++;
 			region_at(r, o)[0] = 0;
 			/* (any permutation of it: models.c; rfix3: the second copy its first permutation's) */
-			region_at(r, o)[1] = copy ? 0 : 0xFF;
+			region_at(r, o)[1] = mk->permutation_plus1 ? (unsigned char)(mk->permutation_plus1 - 1) : copy ? 0 : 0xFF;
 			region_at(r, o)[2] = (unsigned char)mk->node;
 			for (c = 0; c < 3; c++)
 				writef(region_at(r, o + offsetof(struct model_marker_instance, translation) + 4 * c), mk->translation[c]);
@@ -5932,7 +5935,8 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		struct h2w_weapon *w;
 
 		/* (only the weapons the level can hand out: its item collections',
-		and the multiplayer start's - the cache file's room) */
+		the multiplayer globals' and the multiplayer start's - the cache
+		file's room) */
 		/* (an AI's only: a campaign level's, where its tag is - what its
 		characters carry, their variants' too) */
 		if (h2w_kinds[k].ai_only && !strstr(h2_cache_scenario_path(build->cache), "\\solo\\"))
@@ -5953,6 +5957,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 			(!strcmp(h2w_kinds[k].collection, "battle_rifle") || !strcmp(h2w_kinds[k].collection, "plasma_rifle"));
 
 		if (!h2w_kinds[k].ai_only && !h2w_level_uses(build->cache, h2w_kinds[k].h2) && !menu_model_weapon &&
+			!h2_globals_hands_out(build->cache, H2_GLOBALS_WEAPONS, h2w_kinds[k].h2) &&
 			strcmp(h2w_kinds[k].collection, "battle_rifle") && strcmp(h2w_kinds[k].collection, "smg") &&
 			/* (the oddball: the game type's own, in no collection) */
 			strcmp(h2w_kinds[k].collection, "ball") &&
