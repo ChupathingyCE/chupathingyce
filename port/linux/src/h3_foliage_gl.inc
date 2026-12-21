@@ -119,6 +119,11 @@ desktop path with its own version line, rows and depth (h3_foliage_vertex_text) 
 this file); the make keeps rfix6's baked decorators where it can't */
 static int h3_foliage_gl_capable(void)
 {
+#ifdef HALO_BGFX
+	/* (not while bgfx draws the frame: this draw is OpenGL's) */
+	if (bg_active())
+		return 0;
+#endif
 	return !h3_foliage_gl.failed;
 }
 
