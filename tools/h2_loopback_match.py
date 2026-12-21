@@ -165,6 +165,8 @@ def main():
     parser.add_argument("--title", type=int, choices=(2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
                         "or 3 (Halo 3)")
     parser.add_argument("--h2-maps", help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11): --title 2")
+    parser.add_argument("--client-h2-maps", help="the clients' Halo 2 maps folder when not the server's (an Xbox "
+                        "one, say, against a server on MCC's: the join is refused, saying which files differ)")
     parser.add_argument("--h3-maps", help="the folder of the Halo 3 maps (riverworld.map, ...): --title 3")
     parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map at least)")
     parser.add_argument("--map", help="the server's map (default zanzibar; riverworld with --title 3)")
@@ -207,7 +209,8 @@ def main():
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
-    parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client")
+    parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client (@N:NAME=VALUE for "
+                        "client N alone)")
     args = parser.parse_args()
     title_maps = args.h3_maps if args.title == 3 else args.h2_maps
     if not title_maps:
@@ -324,7 +327,8 @@ def main():
         print(f"the server's invite: {invite[:24] + '...' if invite else 'none'}", flush=True)
     for number, address in enumerate(addresses, 1):
         folder = work / f"client-{number}"
-        data = data_folder(folder, args.halo_maps, title_maps, None)
+        client_maps = (title_maps[0], args.client_h2_maps) if args.client_h2_maps and args.title == 2 else title_maps
+        data = data_folder(folder, args.halo_maps, client_maps, None)
         extra = {
             **listed,
             **common,
@@ -334,7 +338,10 @@ def main():
             "HALO_NET_ADDRESS": address,
             "HALO_NET_BROADCAST": address if not address.startswith("127.") else server_address,
             **({"HALO_NETWORK_TEST": "", "HALO_TITLE_JOIN": invite} if invite else {}),
-            **pairs(args.client_env),
+            **pairs(value for value in args.client_env or [] if not value.startswith("@")),
+            # (@N:NAME=VALUE: client N's alone - a second client's own emblem, say)
+            **pairs(value.split(":", 1)[1] for value in args.client_env or []
+                    if value.startswith(f"@{number}:")),
         }
 
         if number > args.clients - args.halo1_clients:

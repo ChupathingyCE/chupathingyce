@@ -3773,6 +3773,9 @@ const struct h3_level_water *h3_level_water(long shader_tag_index)
 /* (the desktop's device sets it: a custom fragment program's textures past
 the device's four stages, d3d8_gl.c) */
 void (*halo_custom_fragment_extra)(int slot, int stage, int wrap) = NULL;
+/* (d3d8_gl.c: the custom fragment program's draws take the vertex program that hands on attribute 3's length -
+xVertexExtra, a Halo 3 model vertex's occlusion: h3_obj8.inc) */
+void (*halo_custom_vertex_extra)(int on) = NULL;
 /* (and its extra texture from bytes - the water's ripple buffer -, and the
 water splashes' sprites drawn into the frame) */
 void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba) = NULL;
@@ -13618,6 +13621,7 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 static long h3o8_asking_object = NONE;
 #include "h3_tex4.inc"
 #include "h3_obj8.inc"
+#include "h3_cube.inc"
 
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
@@ -17373,6 +17377,23 @@ H3_ALIGN static boolean h3_forge_kinds_wanted(struct build *build)
 	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
 		return FALSE;
 	return h3_cache_read16(build->cache, build->scenario) == 1 && config_boolean("game.forge") != 0;
+}
+
+/* (mp-gaps) whether a multiplayer map's Map Variant weapon palette's kinds are made whether Forge is on or not: the
+weapons the map holds for its game types and variants beside the ones its own placements name (the beam rifle on
+ten of the eleven disc maps). Not on the Vita (its memory: Forge's rule stays). HALO_H3_MAP_VARIANT_WEAPONS=0: as
+before (Forge's rule alone) */
+H3_ALIGN static boolean h3_map_variant_weapons_wanted(struct build *build)
+{
+	char const *setting = getenv("HALO_H3_MAP_VARIANT_WEAPONS");
+
+	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
+		return FALSE;
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	if (!setting)
+		return FALSE;
+#endif
+	return h3_cache_read16(build->cache, build->scenario) == 1 && !(setting && !atoi(setting));
 }
 
 /* the main menu's characters posed. Its script makes them when their lobby opens and holds each in
@@ -24970,7 +24991,10 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 		/* (multiplayer round 12, Halo 3 Forge: the Map Variant weapon and
 		equipment palettes' kinds made too, before the vehicles', and the
 		vehicle palette's after them - for Forge to spawn) */
-		if (b == 3 && h3_forge_kinds_wanted(build))
+		/* (mp-gaps: the weapon palette's kinds on every multiplayer map, Forge on or not - the beam rifle is in no
+		placement palette but Snowbound's, so no game type, start or test could hand it out on the other maps:
+		h3_map_variant_weapons_wanted) */
+		if (b == 3 && (h3_forge_kinds_wanted(build) || h3_map_variant_weapons_wanted(build)))
 		{
 			long mv_count;
 			unsigned long mv;
@@ -27211,6 +27235,8 @@ part_things_done:
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
 		/* (rfix8, h3_obj8.inc: the sandbox's materials' own records) */
 		h3o8_sandbox_records_make(build, sandbox);
+		/* (the level's cube maps) */
+		h3cube_make(build);
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();

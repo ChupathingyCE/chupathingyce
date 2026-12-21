@@ -66,6 +66,9 @@ stock game type (Slayer, Team Slayer, King, Crazy King, Team King,
 Oddball, Team Oddball, Juggernaut, CTF) as MCC's default Halo 2 variant of
 it: its score to win, respawn and suicide penalty */
 void h2_rules_variant_defaults(struct game_variant *variant);
+/* (the pregame lobby) the same before any level is loaded, in Halo 2 mode:
+FALSE when the variant is not a stock game type */
+boolean h2_rules_variant_shown(struct game_variant *variant);
 /* the time limit in minutes a game plays to: the options' (MCC's default
 Halo 2 variants have none) */
 short h2_rules_time_limit(short options_time_limit);
@@ -80,10 +83,10 @@ long h2_rules_vehicle_respawn_ticks(long definition_index, real_point3d const *h
 /* (h2_vehicle_wrecks.c) whether Halo 2 keeps the dead vehicle a second
 longer as its timer runs out: someone sits in it, or a player stands near */
 boolean h2_rules_vehicle_respawn_held(long vehicle_index);
-/* (hud_messaging.c) a Halo 2 level's printed HUD messages' colour and
-up and fade times, its HUD globals' messaging parameters; FALSE where
-none are known */
-boolean h2_rules_hud_message_style(real_argb_color *color, real *up_seconds, real *fade_seconds);
+/* (hud_messaging.c) a Halo 2 level's printed HUD messages' colour, up
+and fade times and line spacing, its HUD globals' messaging parameters;
+FALSE where none are known */
+boolean h2_rules_hud_message_style(real_argb_color *color, real *up_seconds, real *fade_seconds, real *spacing);
 
 /* (bots.c) the tick a Halo 2 level's netgame item (by its index in the
 scenario's netgame equipment) next comes: its timer's (started when the
