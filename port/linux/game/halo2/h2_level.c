@@ -635,7 +635,7 @@ enum
 {
 	MAXIMUM_MODEL_SHADER_ENTRIES = 32,  /* (MAXIMUM_SHADERS_PER_MODEL) */
 	MODEL_MAXIMUM_REGIONS = 8,          /* an object's (MAXIMUM_REGIONS_PER_OBJECT) */
-	MODEL_MAXIMUM_PERMUTATIONS = 8,
+	MODEL_MAXIMUM_PERMUTATIONS = 16,    /* (a Halo 3 player's helmets: eleven) */
 	MODEL_PERMUTATION_ALL = 0xFF
 };
 
@@ -991,6 +991,7 @@ a maker that makes more than one may leave out what that one does not need */
 	short scenery_count;
 
 	unsigned long bump_bytes;   /* (the bump maps made: their P8 bytes, against HALO_H2_BUMP_BUDGET) */
+	boolean bump_budget_said;   /* (the first left out logged) */
 	/* (a multiplayer level's bump maps: a 4x4 flat placeholder each in the
 	file, its Halo 2 bump map's pixels full size in the PC tier's sidecar -
 	bump_bitmap_make) */
@@ -6187,12 +6188,15 @@ H2_ALIGN static void shader_material_apply(struct build *build, struct shader *s
 }
 
 /* the bump maps of the shaders the level's structure draws with (their
-Halo 2 material's: 32-bit ones, made P8, 1 byte a texel, with mips) while
-the budget has room (HALO_H2_BUMP_BUDGET bytes, 8 MB; Zanzibar's are
-4.7 MB): the models' shaders (shader_model) have no bump map */
+Halo 2 material's: 32-bit ones, made P8, 1 byte a texel, with mips) and the
+models' while the budget has room (HALO_H2_BUMP_BUDGET bytes: 8 MB on the
+Vita, 32 MB elsewhere). At 8 MB Coagulation ran out: its vehicles are made
+last, so the Spectre, the Scorpion's cannon and the plasma turret had none,
+and with none a model's per-pixel pass (bump, highlight) is not drawn */
 H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 {
-	unsigned long budget = getenv("HALO_H2_BUMP_BUDGET") ? (unsigned long)atol(getenv("HALO_H2_BUMP_BUDGET")) : 8UL << 20;
+	unsigned long budget = getenv("HALO_H2_BUMP_BUDGET") ? (unsigned long)atol(getenv("HALO_H2_BUMP_BUDGET")) :
+		h2_caps_tier() == _h2_caps_tier_vita ? 8UL << 20 : 32UL << 20;
 	unsigned long bytes;
 	long d, k;
 	struct h2_cache_tag t;
@@ -6262,7 +6266,13 @@ H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 	if (build->bitmaps[d].usage != 5)
 	{
 		if (build->bump_bytes + bytes > budget)
+		{
+			if (!build->bump_budget_said)
+				platform_log("h2 level: bump maps: no room for %s (%lu of %lu KB used)", h2_cache_tag_name(build->cache, tag),
+					build->bump_bytes / 1024, budget / 1024);
+			build->bump_budget_said = TRUE;
 			return NONE;
+		}
 		build->bump_bytes += bytes;
 		build->bitmaps[d].usage = 5;
 	}
@@ -6755,7 +6765,7 @@ H2_ALIGN static void shader_model_maps_make(struct build *build)
 				s->specular_multipurpose != NONE ? build->bitmaps[s->specular_multipurpose].path : "-",
 				s->bump_bitmap != NONE ? build->bitmaps[s->bump_bitmap].path : "-");
 	}
-	platform_log("h2 level: model reflection masks: %ld", made);
+	platform_log("h2 level: model reflection masks: %ld, bump maps with the models' %lu KB", made, build->bump_bytes / 1024);
 }
 
 /* (the PC's game.h2_blue_windshield, HALO_H2_BLUE_WINDSHIELD: a vehicle's
@@ -21987,6 +21997,7 @@ H2_ALIGN static unsigned long long microseconds_now(void)
 /* Halo 3's weapons (h3_weapons.c: a part of this file too, on h2_weapons.c's) */
 #include "h3_weapons.c"
 #include "h3_vehicles.c"
+#include "h3_players.inc"
 #include "h3_characters.c"
 /* Halo 2's effects (h2_effects.c: a part of this file too) */
 #include "h2_effects.c"
