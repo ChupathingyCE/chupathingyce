@@ -1326,7 +1326,10 @@ done:
 
 #ifdef __APPLE__
 /* Metal's shading language for the SPIR-V: the uniform block is bgfx's
-_mtl_u in buffer 0, each sampler at its binding, the entry point bgfx's */
+_mtl_u in buffer 0, each sampler at its binding, the entry point bgfx's.
+MSL 2.2 (macOS 10.15; the build's floor is 13): Halo 2's water passes ask a
+texture's level of detail (textureQueryLod), which 2.1 has not - SPIR-V
+Cross stopped the game there */
 static char *bg_msl(const unsigned int *words, unsigned long word_count, BOOL fragment, char **error)
 {
 	spvc_context context = NULL;
@@ -1348,7 +1351,7 @@ static char *bg_msl(const unsigned int *words, unsigned long word_count, BOOL fr
 			SPVC_SUCCESS)
 		goto done;
 	spvc_compiler_create_compiler_options(compiler, &options);
-	spvc_compiler_options_set_uint(options, SPVC_COMPILER_OPTION_MSL_VERSION, SPVC_MAKE_MSL_VERSION(2, 1, 0));
+	spvc_compiler_options_set_uint(options, SPVC_COMPILER_OPTION_MSL_VERSION, SPVC_MAKE_MSL_VERSION(2, 2, 0));
 	spvc_compiler_options_set_uint(options, SPVC_COMPILER_OPTION_MSL_PLATFORM, SPVC_MSL_PLATFORM_MACOS);
 	spvc_compiler_install_compiler_options(compiler, options);
 	spvc_compiler_rename_entry_point(compiler, "main", "xlatMtlMain", model);
