@@ -2142,8 +2142,10 @@ void rasterizer_halo2_water_begin(struct transparent_geometry_group const *group
 	(void)group;
 	halo2_water_pass = halo2_mode_active() && TEST_FLAG(water->flags, _shader_transparent_water_h2_pass_bit) &&
 		!HALO2_WATER_ENV_ONCE("HALO_H2_WATER_PASS_OFF") && halo_custom_fragment_program && rasterizer_halo2_copy_screen();
+	/* (a device with the pass's textures: the depth buffer's copy and the device's own stages at a slot, the ripples'
+	image - a renderer that sets the slots alone draws the water as before) */
 	halo3_water_pass = !halo2_water_pass && TEST_FLAG(water->flags, _shader_transparent_water_h3_pass_bit) && halo3_mode_active() &&
-		halo_custom_fragment_program && halo_custom_fragment_extra && rasterizer_halo2_copy_screen();
+		halo_custom_fragment_program && halo_custom_fragment_extra && halo_custom_fragment_image && rasterizer_halo2_copy_screen();
 }
 
 boolean rasterizer_halo2_water_draw(struct transparent_geometry_group const *group,

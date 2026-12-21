@@ -9870,6 +9870,8 @@ void halo2_custom_fragment_install(void)
 	halo_h3t4_release = h3t4_release;
 	halo_h3t4_release_id = h3t4_release_id;
 	halo_h3t4_vram_mb = h3t4_vram_mb;
+	halo_h3t4_no_swizzle = 0;
+	halo_h3t4_passes = NULL;
 }
 
 /* the draw's vertex shader with xVertexExtra (attribute 3's length); 0 if it does not compile */
