@@ -2110,7 +2110,8 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			focused, in place of the unknown map's) */
 			if (owner < H2_MENU_SCREENS && b->unused > 0 && b->unused - 1 != h2_menu_pane(owner))
 				continue;
-			if (owner < H2_MENU_SCREENS && (strstr(b->tag, "unknown_map") || strstr(b->tag, "load_level_load_level")) && h2_menu_item_picture(owner))
+			if (owner < H2_MENU_SCREENS && (strstr(b->tag, "unknown_map") || strstr(b->tag, "temp_map_mp_") || strstr(b->tag, "load_level_load_level")) &&
+				!b->unused && h2_menu_item_picture(owner))
 				continue;
 			/* (the campaign pause's icon: an objective's each, drawn with them) */
 			if ((owner == H2_MENU_SCREEN_SP_PAUSE || owner == H2_MENU_SCREEN_MP_PAUSE) && h2_menu_xbox() && strstr(b->tag, "live_icons"))

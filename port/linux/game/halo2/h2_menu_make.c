@@ -1536,8 +1536,9 @@ H2_ALIGN static void h2m_level_items(struct build *build, struct h2_menu_file *m
 				picture = h2m_campaign_level_picture(level);
 			/* (its picture - its level data's bitmap, the map's own, a
 			campaign level's map shot -: in place of the screen's
-			placeholder - the map select's unknown map, the level select's
-			load_level -, while it is focused) */
+			placeholder - the map select's unknown map or, the lobby's on the
+			Xbox's files, a picture of Zanzibar (global_bitmaps\\temp), the
+			level select's load_level -, while it is focused) */
 			if (picture != NONE && menu->bitmap_count < H2_MENU_MAXIMUM_BITMAPS)
 			{
 				long b;
@@ -1545,7 +1546,8 @@ H2_ALIGN static void h2m_level_items(struct build *build, struct h2_menu_file *m
 				for (b = 0; b < menu->bitmap_count; b++)
 				{
 					if (menu->bitmaps[b].owner == index &&
-						strstr(menu->bitmaps[b].tag, multiplayer ? "unknown_map" : "load_level_load_level"))
+						(strstr(menu->bitmaps[b].tag, multiplayer ? "unknown_map" : "load_level_load_level") ||
+						(multiplayer && strstr(menu->bitmaps[b].tag, "temp_map_mp_"))))
 					{
 						break;
 					}
