@@ -13,6 +13,7 @@ game begins, so the postgame carnage report has it.
 #include "game/players.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
+#include "networking/network_game_manager.h"
 
 #include "h2_emblem.h"
 #include "h2_emblem_net.h"
@@ -62,7 +63,29 @@ static boolean h2_emblem_net_log(void)
 	return getenv("HALO_H2_EMBLEM_NET_LOG") != NULL;
 }
 
-/* (a new game: a new table, and everything told again) */
+/* (a new game: everything told again. What the lobby knew of the machines
+still in the game stays: the host picks each player's model at the first
+spawn, before a joiner's first word in the game) */
+static void h2_emblem_net_keep_present(void)
+{
+	struct network_game *game = network_game_get_game();
+	int machine;
+	short k;
+
+	if (!game)
+	{
+		emblem_net_table_reset(&h2_emblem_net.table);
+		return;
+	}
+	for (machine = 0; machine < EMBLEM_NET_MACHINES; machine++)
+	{
+		for (k = 0; k < game->player_count && game->players[k].machine_index != machine; k++)
+			;
+		if (k >= game->player_count)
+			emblem_net_table_clear_machine(&h2_emblem_net.table, machine);
+	}
+}
+
 static void h2_emblem_net_game_check(void)
 {
 	extern unsigned long halo_map_generation;
@@ -70,7 +93,7 @@ static void h2_emblem_net_game_check(void)
 	if (h2_emblem_net.game != (long)halo_map_generation)
 	{
 		h2_emblem_net.game = (long)halo_map_generation;
-		emblem_net_table_reset(&h2_emblem_net.table);
+		h2_emblem_net_keep_present();
 		h2_emblem_net.sent_serial = 0;
 		memset(h2_emblem_net.own_known, 0, sizeof(h2_emblem_net.own_known));
 		h2_emblem_net.told_at = 0;

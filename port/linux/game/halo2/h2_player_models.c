@@ -118,7 +118,8 @@ static short chosen_model(short local_player_index)
 
 /* the species a player plays without a look of its own: a local player
 the chosen one; HALO_H2_SPECIES ("spartan", "elite": everyone else;
-"mixed", the default: bots alternate by their place) */
+"mixed", the default: bots alternate by their place, another machine's
+player whose choice has not come is the Spartan) */
 static short default_model(long player_index, short local_player_index)
 {
 	char const *setting = getenv("HALO_H2_SPECIES");
@@ -129,7 +130,7 @@ static short default_model(long player_index, short local_player_index)
 		return H2_PLAYER_MODEL_ELITE;
 	if (setting && !strcmp(setting, "spartan"))
 		return H2_PLAYER_MODEL_SPARTAN;
-	return (DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 1) ? H2_PLAYER_MODEL_ELITE : H2_PLAYER_MODEL_SPARTAN;
+	return bots_player_is_bot(player_index) && (DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 1) ? H2_PLAYER_MODEL_ELITE : H2_PLAYER_MODEL_SPARTAN;
 }
 
 /* ---------- public code */
