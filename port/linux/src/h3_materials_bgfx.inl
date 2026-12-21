@@ -40,9 +40,9 @@ How they are drawn here:
   starts, and where one fails the level is made without the passes, as
   before, in place of a level whose draws are left out.
 
-Not here: Halo 3's water pass (rasterizer_xbox_water.c), which wants a copy
-of the depth buffer, a texture of the device's at a slot and its ripples'
-image; it stays OpenGL's.
+Halo 3's water pass (rasterizer_xbox_water.c) fills the same slots with a
+copy of the depth buffer, the device's own textures and its ripples' image:
+h3_water_bgfx.inl.
 */
 
 /* (the game's: h3_obj8.inc) the passes' fragment programs - 0 the level's
@@ -124,18 +124,19 @@ static int bg_h3m_texture_bind(int slot, int id, unsigned long generation, int s
 }
 
 /* halo_custom_fragment_extra: slot -1, no texture at any slot. A slot from
-one of the device's stages or from the depth buffer is the water pass's,
-which is not drawn by bgfx: the slot is left empty */
+one of the device's stages or from the depth buffer is the water pass's
+(h3_water_bgfx.inl) */
+static void bg_h3w_slot_from(int slot, int stage, int wrap);
+static void bg_h3w_install(void);
+
 static void bg_h3m_extra_set(int slot, int stage, int wrap)
 {
-	(void)stage;
-	(void)wrap;
 	if (slot < 0 || slot >= BG_H3M_SLOTS)
 	{
 		memset(bg_h3m.slots, 0, sizeof(bg_h3m.slots));
 		return;
 	}
-	bg_h3m.slots[slot].set = FALSE;
+	bg_h3w_slot_from(slot, stage, wrap);
 }
 
 /* the slots' textures set on the draw of a pass's program, each stage past
@@ -313,4 +314,5 @@ static void bg_h3m_install(void)
 	halo_h3t4_passes = bg_h3m_passes;
 	halo_custom_fragment_extra = bg_h3m_extra_set;
 	halo_custom_vertex_extra = bg_h3m_vertex_extra_set;
+	bg_h3w_install();
 }

@@ -21,9 +21,9 @@ What it compiles, through the very functions a draw's shaders go through
   at a map's loading screen (d3d8_shader_prep.inl's prep_start), and again
   without display.hdr's glow;
 - in a build with Halo 2 mode, the programs of its own passes
-  (bg_check_halo2), of a Halo 3 level's frame pass and decorators
-  (bg_check_halo3_frame) and of its material passes
-  (bg_check_halo3_materials);
+  (bg_check_halo2, Halo 3's water program with Halo 2's), of a Halo 3
+  level's frame pass and decorators (bg_check_halo3_frame) and of its
+  material passes and the water's sprites (bg_check_halo3_materials);
 - an OpenSauce map's forms, which no stock key has (bg_check_opensauce):
   each model lighting program lit for each pixel with its world position
   handed on, and a model pixel key of the stock list with each mix of the
@@ -384,6 +384,9 @@ static void bg_check_halo3_materials(void)
 		bg_check_halo2_source(source, TRUE, names[index]);
 	/* (and the main menu's characters', set the same way) */
 	bg_check_halo2_source(h3_menu_character_pass_source(), TRUE, "halo3_menu_character_pixel");
+	/* (the water's sprites' own program; the water's fragment program is Halo 2's water's third, bg_check_halo2) */
+	bg_check_shader(bg_h3w_sprite_vertex_source, FALSE, 0, "halo3_water_sprites_vertex");
+	bg_check_shader(bg_h3w_sprite_fragment_source, TRUE, 0, "halo3_water_sprites_pixel");
 	for (index = 0; index < BG_CHECK_VERTEX_PROGRAMS; index++)
 	{
 		const DWORD *code = vertex_shader_table[index].code;

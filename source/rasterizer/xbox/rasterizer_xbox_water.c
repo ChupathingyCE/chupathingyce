@@ -1590,13 +1590,6 @@ static boolean h2_water_pass_draw(struct transparent_geometry_group *group,
 	return FALSE;
 }
 
-/* (the pass's fragment programs, for a device's check that each compiles
-for it: 0 the 2D reflection's, 1 the cube's, NULL past them) */
-char const *rasterizer_halo2_water_program_source(int index)
-{
-	return index == 0 ? h2_water_fragment_source : index == 1 ? h2_water_fragment_source_cube : NULL;
-}
-
 /* (port) Halo 3 mode: a made Halo 3 level's water (h3_level.c flags it:
 bit 9, which of the level's waters in bits 12 to 14) drawn by Halo 3's own
 water shading (Project Ark's h3_water_pass_draw, the desktop's; spec
@@ -2000,6 +1993,15 @@ static char const h3_water_fragment_source[] =
 	"	}\n"
 	"	fragment_color = vec4(sqrt(clamp(c, 0.0, h2u[7].w)), 1.0);\n"
 	"}\n";
+
+/* the water passes' fragment programs, for a device that makes them ahead
+and for its shader check: Halo 2's, its form with a cube, Halo 3's; NULL past
+them */
+char const *rasterizer_halo2_water_program_source(int index)
+{
+	return index == 0 ? h2_water_fragment_source : index == 1 ? h2_water_fragment_source_cube :
+		index == 2 ? h3_water_fragment_source : NULL;
+}
 
 static void h3_water_stage(int stage, boolean wrap, boolean mips)
 {
