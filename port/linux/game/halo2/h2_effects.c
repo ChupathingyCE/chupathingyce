@@ -2358,6 +2358,17 @@ H2_ALIGN static boolean h2fx_emitter_make(struct build *build, struct h2fx_effec
 	/* (one that does not collide moves by Halo 2's own gravity and drag -
 	its particle physics' first movement's parameters 0 and 1 -, this
 	engine's point physics none) */
+	if (m->physics == _h2fx_physics_debris && m->mesh == NONE)
+	{
+		float gravity, drag;
+
+		/* (a sprite that collides, but that Halo 2 lets float or stops in the
+		air within half a second: the gravity lifts' streaks (gravity 0) and
+		smoke (drag 4), which fell or flew on as this engine's stones) */
+		h2fx_motion(cache, h2_cache_reference(cache, emitter), &gravity, &drag);
+		if (fabsf(gravity) < 0.05f || drag >= 2.0f)
+			m->physics = _h2fx_physics_drift;
+	}
 	if (m->physics != _h2fx_physics_debris && m->physics != _h2fx_physics_light)
 	{
 		h2fx_motion(cache, h2_cache_reference(cache, emitter), &m->style.gravity, &m->style.drag);
