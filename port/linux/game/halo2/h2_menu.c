@@ -6724,11 +6724,69 @@ static boolean h2_menu_pregame_up(void)
 		strstr(screen_name, "splitscreen_pregame") || h2_menu_postgame_select_up());
 }
 
-/* a network game joined while Halo 2's main menu level is up - no screen of
-this engine's under it -, its client in the game's pregame */
+/* a network game joined or hosted while Halo 2's main menu level is up - no
+screen of this engine's under it -, its client in the game's pregame */
 static boolean h2_menu_scene_lobby(void)
 {
-	return h2_menu_scene() && !global_network_game_server_get() && h2_menu_client_state() == 2;
+	return h2_menu_scene() && h2_menu_client_state() == 2;
+}
+
+/* the host's lobby over Halo 2's main menu level left: its game let go, and
+Halo 2's game select over the main menu again */
+static void h2_menu_scene_host_leave(unsigned long now)
+{
+	dispose_global_network_game_server();
+	dispose_global_network_game_client();
+	network_game_accept_remote_connections(FALSE);
+	game_connection_set(_game_connection_local);
+	network_test_request_cancel();
+	h2_menu_split_players_forget();
+	h2_menu.lobby = h2_menu.lobby_seen = FALSE;
+	h2_menu.returning = h2_menu.away = h2_menu.leaving = FALSE;
+	h2_menu.reopen = NONE;
+	h2_menu.stack[0] = H2_MENU_SCREEN_MAIN;
+	h2_menu.stack[1] = H2_MENU_SCREEN_GAME_SELECT;
+	h2_menu.depth = 2;
+	h2_menu.closing = NONE;
+	h2_menu.open_time = h2_menu.focus_time = now;
+}
+
+/* (each frame of the host's lobby over Halo 2's main menu level) the other
+controllers' players: A or Start joins one, B takes them out, as this
+engine's own lobby screen does under the ui map */
+static void h2_menu_scene_split_players(void)
+{
+	static boolean held[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+	struct network_game_client *client = global_network_game_client_get();
+	struct network_game *game = network_game_get_game();
+	short controller;
+
+	if (!client || !game || !h2_menu_split_player_in(game, 0))
+		return;
+	for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+	{
+		struct gamepad_state const *pad = input_has_gamepad(controller) ? input_get_gamepad_state(controller) : NULL;
+		boolean join = pad && (pad->buttons[_gamepad_analog_button_a] || pad->buttons[_gamepad_binary_button_start]);
+		boolean leave = pad && pad->buttons[_gamepad_analog_button_b];
+		boolean pressed = (join || leave) && !held[controller];
+		boolean in = h2_menu_split_player_in(game, controller);
+
+		held[controller] = join || leave;
+		if (!pressed || in != leave)
+			continue;
+		if (in)
+		{
+			network_game_client_local_player_quit(controller);
+			h2_menu_sound(_h2_menu_sound_back);
+		}
+		else
+		{
+			player_ui_local_player_joined_multiplayer_game(controller);
+			network_game_client_add_player(client, controller);
+			h2_menu_sound(_h2_menu_sound_forward);
+		}
+		platform_log("h2 lobby: split screen player %d %s", controller + 1, in ? "left" : "asked into the game");
+	}
 }
 
 /* (h2_menu_lobby_update) Halo 2's lobby over its main menu level, a game
@@ -6805,7 +6863,11 @@ static void h2_menu_lobby_update(void)
 		h2_menu.lobby_seen = TRUE;
 		for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
 			h2_menu.held[k] = TRUE, h2_menu.next_repeat[k] = system_milliseconds() + H2_MENU_REPEAT_FIRST_MS;
-		platform_log("h2 lobby: shown over this engine's lobby");
+		platform_log("h2 lobby: shown over %s", h2_menu_scene() ? "Halo 2's main menu" : "this engine's lobby");
+		/* (hosted from Halo 2's main menu level: the countdown is held until
+		START GAME, as this engine's lobby holds it) */
+		if (h2_menu_scene_lobby() && global_network_game_server_get())
+			network_game_server_pause_countdown(global_network_game_server_get(), TRUE);
 	}
 	if (h2_menu.lobby)
 	{
@@ -6819,6 +6881,8 @@ static void h2_menu_lobby_update(void)
 		{
 			h2_menu_test_step_done(now);
 			platform_log("h2 lobby: start game (the host)");
+			if (h2_menu_scene_lobby())
+				network_game_server_pause_countdown(global_network_game_server_get(), FALSE);
 #ifdef HALO_GAME_BROWSER
 			/* (as START GAME's press: the held countdown let run) */
 			{
@@ -6833,10 +6897,23 @@ static void h2_menu_lobby_update(void)
 		/* (Halo 2's own lobby over its main menu level: its player asked
 		into the game - no screen of this engine's asks for them -, and its
 		B leaves the game, as Halo 2's does) */
-		if (h2_menu_scene_lobby())
+		if (h2_menu_scene_lobby() && !global_network_game_server_get())
 		{
 			h2_menu_scene_lobby_update(now);
 			return;
+		}
+		/* (its host's: the tabs below, B back to the game select, and the
+		other pads' players) */
+		if (h2_menu_scene_lobby())
+		{
+			if (h2_menu_pressed(_h2_menu_back, now))
+			{
+				h2_menu_sound(_h2_menu_sound_back);
+				platform_log("h2 lobby: the hosted game left from Halo 2's main menu");
+				h2_menu_scene_host_leave(now);
+				return;
+			}
+			h2_menu_scene_split_players();
 		}
 		/* (menu round 5: a party's joiner has no tabs - h2_menu_lobby_contents) */
 		if (h2_menu_lobby_joiner(global_network_game_server_get() != NULL))
@@ -6856,6 +6933,8 @@ static void h2_menu_lobby_update(void)
 			h2_menu_sound(_h2_menu_sound_forward);
 			platform_log("h2 lobby: start game (%s)", h2_menu.game_kind == 0 ? "split screen" : "the host");
 			h2_menu.lobby_again = FALSE;
+			if (h2_menu_scene_lobby() && global_network_game_server_get())
+				network_game_server_pause_countdown(global_network_game_server_get(), FALSE);
 #ifdef HALO_GAME_BROWSER
 			/* (the Chupathingy menus' lobby under this one takes no pad
 			presses while this lobby is up - its hidden rows were moved by
@@ -6873,6 +6952,11 @@ static void h2_menu_lobby_update(void)
 		{
 			h2_menu_sound(_h2_menu_sound_forward);
 			platform_log("h2 lobby: game setup: the lobby left for the game select");
+			if (h2_menu_scene_lobby())
+			{
+				h2_menu_scene_host_leave(now);
+				return;
+			}
 			h2_menu.reopen = H2_MENU_SCREEN_GAME_SELECT;
 			/* (as this engine's lobby's Back does: "net game unjoin
 			player", then back) */
