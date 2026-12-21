@@ -11,7 +11,9 @@ _weapon_melee_lunges_bit, h2_weapons.c). It has no triggers of its own:
   (port_lunge_damage) where it has one;
 - each strike that lands takes its battery down (the weapon's age, by the
   age a strike h2_weapons.c keeps in the weapon's unused word); with its
-  battery gone it still swings but no longer lunges.
+  battery gone it still swings but no longer lunges;
+- after a lunge the sword can't swing again (its fire or melee button)
+  for 1.1 seconds, Halo 2's hold: a plain swing has none.
 The host decides: a network client's swings are its player's presses,
 which reach the host as any fire or melee does; the strike and its damage
 are the host's (units.c), and the client sees the result.
@@ -49,6 +51,8 @@ enum
 it stands; and the dash's speed a tick, 12 wu a second) */
 #define SWORD_STRIKE_REACH 0.9f
 #define SWORD_DASH_STEP (12.0f / 30.0f)
+/* (seconds: after a lunge, no swing of the sword until they are up) */
+#define SWORD_LUNGE_HOLD_SECONDS 1.1f
 
 static struct
 {
@@ -57,6 +61,8 @@ static struct
 	long until;          /* (the tick the dash gives up by) */
 	boolean dashing;
 	boolean lunged;      /* (the strike to come is a lunge's) */
+	long hold_until;     /* (after a lunge: the tick a swing may start again) */
+	long held;           /* (presses the hold took, for the log) */
 } sword[SWORD_PLAYERS];
 
 static boolean sword_switch_on(void)
@@ -111,9 +117,28 @@ the melee button's control, the trigger's let go */
 void h2_sword_player_action(long unit_index, void *player_action)
 {
 	struct player_action *action = (struct player_action *)player_action;
+	long slot;
 
 	if (!sword_switch_on() || sword_in_hand(unit_index) == NONE)
 		return;
+	/* (Halo 2's hold after a lunge: neither button swings the sword until it is up) */
+	if ((slot = sword_slot(unit_index)) != NONE && sword[slot].unit == unit_index &&
+		(long)game_time_get() < sword[slot].hold_until &&
+		/* (one left from a game before this one, whose clock began again: none) */
+		sword[slot].hold_until - (long)game_time_get() <= (long)(SWORD_LUNGE_HOLD_SECONDS * TICKS_PER_SECOND + 1.0f))
+	{
+		if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f ||
+			TEST_FLAG(action->control_flags, _unit_control_use_equipment_bit))
+		{
+			if (sword_logging() && !sword[slot].held++)
+				platform_log("h2 sword %ld: a swing held back, %ld ticks of the lunge's hold left", (long)game_time_get(),
+					sword[slot].hold_until - (long)game_time_get());
+		}
+		SET_FLAG(action->control_flags, _unit_control_use_equipment_bit, FALSE);
+		SET_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
+		action->primary_trigger = 0.0f;
+		return;
+	}
 	if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f)
 	{
 		SET_FLAG(action->control_flags, _unit_control_use_equipment_bit, TRUE);
@@ -192,6 +217,8 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	}
 	unit = unit_get(biped_index);
 	definition = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+	if (sword[slot].unit != biped_index)
+		sword[slot].hold_until = 0;
 	sword[slot].unit = biped_index;
 	sword[slot].dashing = FALSE;
 	sword[slot].lunged = FALSE;
@@ -217,6 +244,9 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	}
 	sword[slot].target = target;
 	sword[slot].lunged = TRUE;
+	/* (no swing for 1.1 s from the lunge's start) */
+	sword[slot].hold_until = (long)game_time_get() + (long)(SWORD_LUNGE_HOLD_SECONDS * TICKS_PER_SECOND + 0.5f);
+	sword[slot].held = 0;
 	dash_ticks = distance > SWORD_STRIKE_REACH ? (long)ceilf((distance - SWORD_STRIKE_REACH) / SWORD_DASH_STEP) : 0;
 	if (dash_ticks > SWORD_MAXIMUM_DASH_TICKS)
 		dash_ticks = SWORD_MAXIMUM_DASH_TICKS;
@@ -262,6 +292,10 @@ void h2_sword_update(void)
 		to.j = target->object.position.y - unit->object.position.y;
 		to.k = target->object.position.z - unit->object.position.z;
 		d = magnitude3d(&to);
+		if (sword_logging())
+			platform_log("h2 sword %ld: dash, %.2f wu from him, moving %.2f wu/s", now, d,
+				sqrtf(unit->object.translational_velocity.i * unit->object.translational_velocity.i +
+				unit->object.translational_velocity.j * unit->object.translational_velocity.j) * TICKS_PER_SECOND);
 		/* (faced at him the whole way) */
 		if (d > 0.001f)
 		{

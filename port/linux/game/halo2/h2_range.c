@@ -962,6 +962,19 @@ static void aim_point_of(struct range_thing const *thing, char const *aim, real_
 		point->z += (real)atof(aim + 2);
 		return;
 	}
+	/* (aim=s:W: W wu to the side of its middle, level, across the line from
+	the range's origin - a shot just off him, for the aim assist's pull) */
+	if (!strncmp(aim, "s:", 2))
+	{
+		real dx = point->x - R.origin.x, dy = point->y - R.origin.y, d = sqrtf(dx * dx + dy * dy), side = (real)atof(aim + 2);
+
+		if (d > 0.001f)
+		{
+			point->x += -dy / d * side;
+			point->y += dx / d * side;
+		}
+		return;
+	}
 	if (!strcmp(aim, "head"))
 		point->z += 0.45f * object->object.bounding_sphere_radius;
 	else if (!strcmp(aim, "feet"))

@@ -8838,6 +8838,12 @@ H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned lon
 		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.zoom_magnification_minimum)), w->zoom[0]);
 		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.zoom_magnification_maximum)), w->zoom[1]);
 	}
+	if (getenv("HALO_H2_AIM_ASSIST_LOG"))
+		platform_log("h2 weapon fields: %s aim assist: autoaim %.2f deg to %.1f wu, magnetism %.2f deg to %.1f wu, deviation %.2f deg; "
+			"barrel flags %08lx, error %.2f..%.2f deg (inner %.2f), %d a shot, spread %.2f deg",
+			w->name, w->autoaim[0] * 57.29578f, w->autoaim[1], w->magnetism[0] * 57.29578f, w->magnetism[1], w->deviation * 57.29578f,
+			(unsigned long)w->barrel_flags, w->error_angle[0] * 57.29578f, w->error_angle[1] * 57.29578f, w->error_minimum * 57.29578f,
+			(int)w->projectiles_per_shot, w->distribution_angle * 57.29578f);
 	writef(region_at(r, root + offsetof(struct weapon_definition, weapon.aim_assist_parameters.autoaim_angle)), w->autoaim[0]);
 	writef(region_at(r, root + offsetof(struct weapon_definition, weapon.aim_assist_parameters.autoaim_distance)), w->autoaim[1]);
 	writef(region_at(r, root + offsetof(struct weapon_definition, weapon.aim_assist_parameters.magnetism_angle)), w->magnetism[0]);

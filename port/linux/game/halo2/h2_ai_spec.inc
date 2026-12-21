@@ -455,6 +455,17 @@ H2_ALIGN void h2_ai_spec_shot(
 	long now = game_time_get(), target = NONE, k;
 	short team;
 
+	/* (HALO_H2_SHOT_AIM_LOG=1, a test's: a player's round - the way it
+	leaves before its error - against his aim, in degrees: the aim
+	assist's bend toward its target) */
+	if (getenv("HALO_H2_SHOT_AIM_LOG") && (unit = unit_try_and_get(unit_index)) != NULL && unit->unit.player_index != NONE)
+	{
+		real_vector3d aim = unit->unit.desired_aiming_vector, way = *forward;
+
+		if (normalize3d(&aim) > 0.0f && normalize3d(&way) > 0.0f)
+			platform_log("h2 shot aim %ld: the round's way %.2f deg off the aim", (long)now,
+				(double)(acosf(PIN(dot_product3d(&aim, &way), -1.0f, 1.0f)) * 57.29578f));
+	}
 	if (!spec_on() || !(unit = unit_try_and_get(unit_index)))
 		return;
 	/* (a gunner's turret: the gunner fired) */
