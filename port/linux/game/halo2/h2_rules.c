@@ -2324,7 +2324,12 @@ short h2_rules_time_limit(
 long h2_rules_ctf_flag_return_ticks(
 	long ticks)
 {
-	/* (MCC's multi flag CTF: flag reset time 30 s) */
+	/* (MCC's multi flag CTF: flag reset time 30 s; a Halo 3 level's: h3_gameplay.c) */
+	extern boolean h3_gameplay_ctf_flag_reset(long *ticks);
+	long h3_ticks;
+
+	if (h3_gameplay_ctf_flag_reset(&h3_ticks))
+		return h3_ticks;
 	return h2_rules_level() ? 30 * TICKS_PER_SECOND : ticks;
 }
 
