@@ -9899,6 +9899,24 @@ static void bg_present(void)
 			bg.capture_for_shot = FALSE;
 		}
 	}
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (a test's named shot, "@shot NAME": the game's frame as NAME_NNNNN.bmp,
+	as the OpenGL path writes it; asked again next frame while another
+	read-back is under way) */
+	{
+		extern char halo_screenshot_name[64];
+		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+
+		if (halo_screenshot_name[0] && *config_string("debug.screenshot_directory") && back_buffer &&
+			!bg.capture_pending && bg_capture_frame(back_buffer))
+		{
+			snprintf(bg.capture_path, sizeof(bg.capture_path), "%s/%s_%05lu.bmp",
+				config_string("debug.screenshot_directory"), halo_screenshot_name, device.frame);
+			bg.capture_for_shot = FALSE;
+			halo_screenshot_name[0] = 0;
+		}
+	}
+#endif
 #ifdef HALO_CAPTURE
 	/* (a player's screenshot: the window as shown, so only a frame that
 	goes to it with a picture, which bg_blit leaves out of a minimized
