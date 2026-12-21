@@ -110,7 +110,7 @@ static int match(struct social_match *out, int *serial)
 static const char *lobby(void) { return fake_lobby; }
 
 static const struct delta_services_backend backend =
-	{ title, player_id, linked, state, where, match, lobby };
+	{ title, player_id, linked, state, where, match, lobby, NULL, NULL };
 
 int main(void)
 {

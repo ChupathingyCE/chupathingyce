@@ -27,6 +27,9 @@ static struct
 	int read;
 } kept = { .serial = -1 };
 
+/* the join asked for (its serial: the backend's; 0 none) */
+static int join_serial;
+
 /* the state brought up to date: DELTA_SERVICE_OK, _WAITING or _OFFLINE */
 static int read_state(int screen_open)
 {
@@ -62,10 +65,11 @@ int delta_social_friends(int title, struct delta_social_friend *rows, int most)
 		memset(out, 0, sizeof(*out));
 		delta_services_copy(out->handle, (int)sizeof(out->handle), buddy->handle);
 		delta_identity_menu_name(social_name(buddy->display, buddy->handle), length, out->name, (int)sizeof(out->name));
-		social_friend_status(buddy, out->status, (int)sizeof(out->status));
+		social_friend_status_in(buddy, title, out->status, (int)sizeof(out->status));
 		out->online = buddy->online;
 		out->playing = buddy->playing;
 		out->joinable = buddy->joinable;
+		out->title = buddy->title;
 	}
 	return count;
 }
@@ -131,6 +135,68 @@ int delta_social_invite_fields(char *fields, int size, int title, const char *ha
 	if (length < 0)
 		fields[0] = 0;
 	return length;
+}
+
+int delta_social_join(int title, const char *handle, char *line, int size)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	const struct social_friend *buddy = NULL;
+	int index, serial;
+	char spare[2];
+
+	if (!line || size <= 0)
+		line = spare, size = (int)sizeof(spare);
+	line[0] = 0;
+	if (read_state(0) == DELTA_SERVICE_OFFLINE)
+	{
+		delta_services_copy(line, size, "Sign in to Delta to join your friends.");
+		return DELTA_SERVICE_OFFLINE;
+	}
+	for (index = 0; handle && handle[0] && kept.read && index < kept.state.friend_count; index++)
+	{
+		if (!strcmp(kept.state.friends[index].handle, handle))
+			buddy = &kept.state.friends[index];
+	}
+	if (!buddy)
+	{
+		delta_services_copy(line, size, social_join_refusal("unknown"));
+		return DELTA_SERVICE_REFUSED;
+	}
+	if (social_friend_join_check(buddy, titles_known(title), line, size) != SOCIAL_FRIEND_JOIN_ASK)
+		return DELTA_SERVICE_REFUSED;
+	line[0] = 0;
+	if (!backend->social_join || !backend->social_join_answer)
+	{
+		delta_services_copy(line, size, "Can't join right now.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	serial = backend->social_join(handle);
+	if (serial <= 0)
+	{
+		delta_services_copy(line, size, "Still sending. Try again in a moment.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	join_serial = serial;
+	return DELTA_SERVICE_WAITING;
+}
+
+int delta_social_join_answer(char *link, int size, char *line, int line_size)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	int answer;
+
+	if (link && size > 0)
+		link[0] = 0;
+	if (line && line_size > 0)
+		line[0] = 0;
+	if (!join_serial || !backend->social_join_answer)
+		return DELTA_SERVICE_BAD;
+	answer = backend->social_join_answer(join_serial, link, size, line, line_size);
+	if (answer != DELTA_SERVICE_WAITING)
+		join_serial = 0;
+	if (answer == DELTA_SERVICE_REFUSED && line && line_size > 0 && !line[0])
+		delta_services_copy(line, line_size, "Can't join right now.");
+	return answer;
 }
 
 int delta_social_messages(int title)
