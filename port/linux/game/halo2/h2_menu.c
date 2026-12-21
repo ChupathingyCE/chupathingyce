@@ -2082,6 +2082,25 @@ static short h2_menu_game_icon(void)
 	}
 }
 
+/* the lobby's game type by its icon's: the name of a variant with none of its
+own (this engine's Capture the Flag has none, and read "Slayer") */
+static char const *h2_menu_game_name(void)
+{
+	switch (h2_menu_game_icon())
+	{
+	case H2_MENU_GAME_ICON_SLAYER: return "Slayer";
+	case H2_MENU_GAME_ICON_KING: return "King of the Hill";
+	case H2_MENU_GAME_ICON_RACE: return "Race";
+	case H2_MENU_GAME_ICON_ODDBALL: return "Oddball";
+	case H2_MENU_GAME_ICON_JUGGERNAUT: return "Juggernaut";
+	case H2_MENU_GAME_ICON_HEADHUNTER: return "Headhunter";
+	case H2_MENU_GAME_ICON_CTF: return "Capture the Flag";
+	case H2_MENU_GAME_ICON_ASSAULT: return "Assault";
+	case H2_MENU_GAME_ICON_TERRITORIES: return "Territories";
+	default: return "Custom Game";
+	}
+}
+
 static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned char owner, boolean focused, real x, real y,
 	real alpha, real seconds)
 {
@@ -3096,7 +3115,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 			game_type[k] = game->variant.human_readable_game_description[k] < 0x80 ? (char)game->variant.human_readable_game_description[k] : '?';
 		}
 		game_type[k] = 0;
-		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_GAMETYPE, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : "Slayer");
+		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_GAMETYPE, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : h2_menu_game_name());
 		snprintf(text, sizeof(text), "on %s", custom_edition_maps_level_title(game->map.name));
 		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_MAPNAME, -130, -580, -170, -150, 1.0f, 1.0f, 1.0f, text);
 	}
