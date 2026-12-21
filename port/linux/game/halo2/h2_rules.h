@@ -24,7 +24,7 @@ void h2_rules_map_loaded(char const *map_name);
 boolean h2_rules_level(void);
 
 /* (game_engine_king.c) King counts the hill's time for its only holder: a
-Halo 2 level's */
+Halo 2 level's team King (MCC's Team King's "uncontested hill") */
 boolean h2_rules_king_uncontested(void);
 /* (game_engine_oddball.c) Juggernaut by Halo 2's rules (the juggernaut's
 kills alone score; never without a juggernaut): a Halo 2 level's; and the
