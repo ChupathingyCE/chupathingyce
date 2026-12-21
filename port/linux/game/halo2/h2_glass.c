@@ -503,6 +503,9 @@ static void glass_break_effects(short index, real_point3d const *hit, real_vecto
 	short emitted = 0;
 
 	h2_sound_play_at("materials\\brittle\\glass\\glass_break_large", hit);
+	if (glass_log())
+		platform_log("h2 glass: tick %ld pane %d effects: impact %08lx, shards %08lx", (long)game_time_get(), (int)index,
+			(unsigned long)impact, (unsigned long)death);
 	if (impact != NONE)
 		glass_effect_at(impact, hit, direction);
 	if (death == NONE)
@@ -572,6 +575,8 @@ static void glass_break_effects(short index, real_point3d const *hit, real_vecto
 				}
 			}
 		}
+		if (glass_log())
+			platform_log("h2 glass: tick %ld pane %d: %d shard effects", (long)game_time_get(), (int)index, (int)emitted);
 	}
 }
 
