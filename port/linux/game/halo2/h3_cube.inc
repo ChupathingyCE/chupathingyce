@@ -1,10 +1,10 @@
 /*
-H3_CUBE.INC (h3-models1, included by h3_level.c after h3_obj8.inc)
+H3_CUBE.INC (included by h3_level.c after h3_obj8.inc)
 
-The level's own cube maps, for objects' reflections (render-lighting.md RL-7a item 4).
+The level's own cube maps, for objects' reflections.
 */
 
-/* ---------- (h3-models1, render-lighting.md RL-7a item 4) the level's own cube maps for objects' reflections
+/* ---------- the level's own cube maps for objects' reflections
 
 "The cube is one of the level's own cube maps (each BSP's *_cubemaps bitmap: Valhalla 55 cubes at 128x128, The Storm's
 BSPs 7-17 cubes of 32/64/128; DXT5, R, G, B through the 360 curve, alpha straight). Two are bound (the object's nearest
@@ -12,7 +12,7 @@ two) and mixed by dynamic_environment_blend (1.0 = all the first in every captur
 each, type 2) is read at the make - its six faces' top levels (the 360's optional page: each face tiled on its own,
 untiled and decoded as the main menu's cube reader does) - and kept as one store texture (h3_tex4.inc), the six faces
 side by side in D3D's order (+x -x +y -y +z -z), 6 side x side, 8-bit as stored (its curve applied in the program,
-RT-5a; its mips made by h3t4_bind). Which cube an object takes: the BSP's clusters each hold points naming a cube
+its mips made by h3t4_bind). Which cube an object takes: the BSP's clusters each hold points naming a cube
 (h3cube_positions; INFERRED from the tags, Sandtrap: 51 points for its 26 cubes); the object's (its bounding sphere's
 centre) nearest point's cube is drawn by h3_obj8.inc (blend 1.0: the second cube's share is 0, so it is not bound).
 The BSP's bitmap: <scenario>_<BSP name>_cubemaps (h3cube_bitmap_of). Before: no level cube; the environment term was a stand-in (the probe's light at the reflection).
@@ -33,12 +33,12 @@ static struct
 	/* (the clusters' points, each naming a cube: entry index) */
 	long point_count;
 	struct h3cube_point { float position[3]; long entry; long cluster; } points[4096];
-	/* (RL-7c: every BSP's clusters' bounds - x0 x1 y0 y1 z0 z1 - the point lists' owners) */
+	/* (every BSP's clusters' bounds - x0 x1 y0 y1 z0 z1 - the point lists' owners) */
 	long cluster_count;
 	float cluster_bounds[2048][6];
 } h3cube = { PTHREAD_MUTEX_INITIALIZER };
 
-/* (INFERRED from the tags, h3-models1's scans) a 360 bitmap's images are 0x38 bytes apart. A bitmap of many small cubes
+/* (INFERRED from the tags, the scans) a 360 bitmap's images are 0x38 bytes apart. A bitmap of many small cubes
 (Sandtrap's 26 of 32 a side) has no resource per image (+0x8C empty) but shared ones (+0x98, 8 bytes each): two cubes
 in each, packed in the same tiles of each face; the image's bytes 0x14 / 0x15 are its place in it - the cube's slot
 in the resource (0, 1), the resource's index. */
@@ -113,7 +113,19 @@ H3_ALIGN static unsigned char *h3cube_image_bytes(struct build *build, long tag,
 }
 
 /* one cube image as the six faces side by side (B, G, R, A bytes: the store's format 11), NULL none; side, curve out */
+H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag, long image_index, int *side_out, int *curve_out,
+	int *format_out, int *image_curve_out);
+
 H3_ALIGN static unsigned char *h3cube_atlas(struct build *build, long tag, long image_index, int *side_out, int *curve_out)
+{
+	int format, image_curve;
+
+	return h3cube_atlas_format(build, tag, image_index, side_out, curve_out, &format, &image_curve);
+}
+
+/* the same, with the image's format and its own curve code (its byte 0x15) */
+H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag, long image_index, int *side_out, int *curve_out,
+	int *format_out, int *image_curve_out)
 {
 	unsigned char image[0x30];
 	unsigned long size = 0;
@@ -188,8 +200,10 @@ H3_ALIGN static unsigned char *h3cube_atlas(struct build *build, long tag, long 
 		return NULL;
 	}
 	*side_out = (int)side;
-	/* (RL-7a item 4: the cubes' R, G, B through the 360 curve - code 0 here, h3t4_curve - their alpha straight) */
+	/* (the level cubes' R, G, B go through the 360 curve - code 0 here, h3t4_curve - their alpha straight) */
 	*curve_out = 0;
+	*format_out = (int)format;
+	*image_curve_out = (int)image[0x15];
 	return atlas;
 }
 
@@ -220,6 +234,84 @@ H3_ALIGN static long h3cube_store(unsigned char *atlas, int side, int curve)
 	if (i == NONE)
 		free(atlas);
 	return i;
+}
+
+/* ---------- a material's own static cube
+
+A material whose environment choice is 1 reflects its own environment_map cube and nothing else: no level cube, no
+second cube, no blend. Each such bitmap is read once a level (the same reader as the level's cubes) and kept as a store
+texture, the six faces side by side. How a texel becomes light is INFERRED: a cube stored with alpha (DXT3 / DXT5, its
+alpha not 255 throughout) as the level's cubes - R, G, B through the 360 curve x alpha x 256 -, one without (DXT1, or
+an alpha of 255 everywhere) R, G, B through the bitmap's own curve x 1. HALO_H3_STATIC_CUBES=0: none read (such a material keeps its folded share) */
+static struct
+{
+	unsigned long generation;
+	long count;
+	struct h3cube_static_entry { long tag; long texture; int side; boolean alpha; } entries[64];
+} h3cube_statics;
+
+/* (the make) the cube of bitmap tag: its store texture, side and whether its alpha scales it; FALSE not read */
+H3_ALIGN static boolean h3cube_static(struct build *build, long tag, long *texture, int *side, boolean *alpha)
+{
+	struct h3cube_static_entry *e;
+	unsigned char *atlas;
+	int curve = 0, format = 0, image_curve = 0, made_side = 0;
+	long i;
+
+	if (tag == NONE || !h3t4.textures || !h3_obj8_on("HALO_H3_STATIC_CUBES"))
+		return FALSE;
+	if (h3cube_statics.generation != h3t4.generation)
+	{
+		h3cube_statics.generation = h3t4.generation;
+		h3cube_statics.count = 0;
+	}
+	for (i = 0; i < h3cube_statics.count; i++)
+	{
+		e = &h3cube_statics.entries[i];
+		if (e->tag == tag)
+		{
+			*texture = e->texture;
+			*side = e->side;
+			*alpha = e->alpha;
+			return e->texture != NONE;
+		}
+	}
+	if (h3cube_statics.count >= 64)
+		return FALSE;
+	e = &h3cube_statics.entries[h3cube_statics.count++];
+	e->tag = tag;
+	e->texture = NONE;
+	e->side = 0;
+	e->alpha = FALSE;
+	atlas = h3cube_atlas_format(build, tag, 0, &made_side, &curve, &format, &image_curve);
+	if (atlas)
+	{
+		double mean[4] = { 0.0, 0.0, 0.0, 0.0 };
+		long texels = 6L * made_side * made_side, k;
+		boolean alpha_used = FALSE;
+
+		for (k = 0; k < texels; k++)
+		{
+			mean[0] += atlas[4 * k + 2];
+			mean[1] += atlas[4 * k + 1];
+			mean[2] += atlas[4 * k];
+			mean[3] += atlas[4 * k + 3];
+			alpha_used = alpha_used || atlas[4 * k + 3] != 255;
+		}
+		e->alpha = (format == 15 || format == 16) && alpha_used;
+		e->side = made_side;
+		/* (the store texture's curve: the 360's for a cube with alpha, as the level's; else the bitmap's own) */
+		e->texture = h3cube_store(atlas, made_side, e->alpha ? 0 : image_curve);
+		platform_log("h3 cube: static cube %s: %d a side, format %d, curve %d, mean codes %.0f %.0f %.0f alpha %.0f%s",
+			h3_cache_tag_name(build->cache, tag), made_side, format, image_curve, mean[0] / (double)texels, mean[1] / (double)texels,
+			mean[2] / (double)texels, mean[3] / (double)texels, e->texture == NONE ? " (not stored)" : "");
+	}
+	else
+		platform_log("h3 cube: static cube %s: not read", h3_cache_tag_name(build->cache, tag));
+	*texture = e->texture;
+	*side = e->side;
+	*alpha = e->alpha;
+	return e->texture != NONE;
 }
 
 H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long count, float (*out)[3]);
@@ -374,7 +466,7 @@ H3_ALIGN static void h3cube_make(struct build *build)
 	platform_log("h3 cube: the level's cube maps: %ld cubes read, %ld points placing them", made, h3cube.point_count);
 }
 
-/* (h3-models1, render-textures.md RT-3d) the multiplayer Spartan's own change colours for a biped with no player: its
+/* the multiplayer Spartan's own change colours for a biped with no player: its
 tag's blocks 0 and 1 (obje 0xD4, 0x18 each; their initial permutations 0x20 each: weight, lower 4, upper 0x10, variant
 name 0x1C), the entry named `default` (else one with no name; else the first); the point half way between the bounds
 (INFERRED: the measured dummy sits on its entry's value). Given to h3_object_light.c */
@@ -399,7 +491,7 @@ H3_ALIGN static void h3o8_dummy_colours_read(struct build *build)
 
 			if (!h3_cache_block(cache, colours + 0x18 * (unsigned long)k, 0x20, &n, &entries) || n < 1)
 			{
-				/* (a block with no entries: white, RT-3c) */
+				/* (a block with no entries: white) */
 				out[k][0] = out[k][1] = out[k][2] = 1.0f;
 				continue;
 			}
@@ -422,16 +514,16 @@ H3_ALIGN static void h3o8_dummy_colours_read(struct build *build)
 		}
 	}
 	h3_obj8_dummy_colours_set(out, known);
-	platform_log("h3 obj8: RT-3d: a Spartan with no player: %s colours %.3f %.3f %.3f / %.3f %.3f %.3f", known ? "its tag's" : "no",
+	platform_log("h3 obj8: a Spartan with no player: %s colours %.3f %.3f %.3f / %.3f %.3f %.3f", known ? "its tag's" : "no",
 		out[0][0], out[0][1], out[0][2], out[1][0], out[1][1], out[1][2]);
 }
 
-/* (h3-models1, render-lighting.md RL-7a item 3) the area specular's two disc tables, rasterizer\cc0236 and dd0236:
-32 x 32 texels of four 16-bit floats (8 KB each, the 360's tiling; read from the tags: image format 25, its own
-resource), x the multiplier of the probe's L0, y of its linear term along n, z along the view's tangent (RL-7a's T.x,
-T.y, T.z; the fourth unused). Untiled, decoded and kept as two store textures, 8 bits a channel: value = code / 255 x 4
-- 0.5 (the tables hold -0.2 .. 2.7). Which side is the view angle and which the roughness: u the first, as RL-7a lists
-them (INFERRED). h3cube.tables[2] their store textures, NONE unread */
+/* the area specular's two disc tables, rasterizer\\cc0236 and dd0236: 32 x 32 texels of four 16-bit floats (8 KB each,
+the 360's tiling, their own resource; a column is a view angle, a row a roughness). Per texel: x the multiplier of the
+probe's L0, y of its linear term along the normal, z along the view's tangent; the fourth unused. Untiled and kept as
+two store textures 32 x 64, 16 bits a value over two 8-bit texels: rows 0..31 the high bytes, rows 32..63 the low;
+value = code / 65535 x 32 - 1 (the second table reaches 21 at grazing angles). The object program fetches the four
+texels round a point and blends them itself. h3cube_tables[2] their store textures, NONE unread */
 static long h3cube_tables[2] = { NONE, NONE };
 static unsigned long h3cube_tables_generation;
 
@@ -459,7 +551,7 @@ H3_ALIGN static void h3cube_tables_read(struct build *build)
 		unsigned long size = 0, k;
 		int slot = -1;
 		unsigned char *bytes = tag != NONE ? h3cube_image_bytes(build, tag, 0, image, &size, &slot) : NULL;
-		unsigned char *linear = malloc(8192), *texels = malloc(32 * 32 * 4);
+		unsigned char *linear = malloc(8192), *texels = malloc(32 * 64 * 4);
 
 		if (!bytes || !linear || !texels || size < 8192 || (unsigned short)read16(image + 4) != 32 || (unsigned short)read16(image + 6) != 32 ||
 			!h3x_untile(bytes, size, linear, 32, 32, 8, 2))
@@ -473,25 +565,36 @@ H3_ALIGN static void h3cube_tables_read(struct build *build)
 		for (k = 0; k < 32 * 32; k++)
 		{
 			int c;
-			float v[3];
 
+			/* (B, G, R, A: the store's format 11 - x in red, y green, z blue) */
 			for (c = 0; c < 3; c++)
 			{
 				unsigned short h = (unsigned short)(linear[8 * k + 2 * c] | (linear[8 * k + 2 * c + 1] << 8));
-				float q = (h3cube_half(h) + 0.5f) / 4.0f * 255.0f + 0.5f;
+				float q = (h3cube_half(h) + 1.0f) / 32.0f * 65535.0f + 0.5f;
+				unsigned long code = q < 0.0f ? 0 : q > 65535.0f ? 65535 : (unsigned long)q;
 
-				v[c] = q < 0.0f ? 0.0f : q > 255.0f ? 255.0f : q;
+				texels[4 * k + 2 - c] = (unsigned char)(code >> 8);
+				texels[4 * (k + 32 * 32) + 2 - c] = (unsigned char)(code & 0xFF);
 			}
-			/* (B, G, R, A: the store's format 11 - x in red, y green, z blue) */
-			texels[4 * k + 0] = (unsigned char)v[2];
-			texels[4 * k + 1] = (unsigned char)v[1];
-			texels[4 * k + 2] = (unsigned char)v[0];
-			texels[4 * k + 3] = 255;
+			texels[4 * k + 3] = texels[4 * (k + 32 * 32) + 3] = 255;
 		}
+		/* (a reader's check: the first table's first value at column, row (0, 0) 1.194, (8, 0) 1.128, (31, 0) 0.001,
+		(0, 16) 0.992, (31, 16) 1.058, (0, 31) 0.523, (16, 31) 0.608, (31, 31) 1.029) */
 		if (getenv("HALO_H3_OBJ8_LOG"))
-			for (k = 0; k < 32 * 32; k += 32 * 8 + 4)
-				platform_log("h3 cube: area table %d texel %lu,%lu: %.3f %.3f %.3f", n, k % 32, k / 32,
-					texels[4 * k + 2] / 255.0f * 4.0f - 0.5f, texels[4 * k + 1] / 255.0f * 4.0f - 0.5f, texels[4 * k + 0] / 255.0f * 4.0f - 0.5f);
+		{
+			static int const at[8][2] = { { 0, 0 }, { 8, 0 }, { 31, 0 }, { 0, 16 }, { 31, 16 }, { 0, 31 }, { 16, 31 }, { 31, 31 } };
+			int j;
+
+			for (j = 0; j < 8; j++)
+			{
+				unsigned long t = (unsigned long)at[j][1] * 32 + (unsigned long)at[j][0];
+
+				platform_log("h3 cube: area table %d column %d row %d: %.3f %.3f %.3f", n, at[j][0], at[j][1],
+					h3cube_half((unsigned short)(linear[8 * t] | (linear[8 * t + 1] << 8))),
+					h3cube_half((unsigned short)(linear[8 * t + 2] | (linear[8 * t + 3] << 8))),
+					h3cube_half((unsigned short)(linear[8 * t + 4] | (linear[8 * t + 5] << 8))));
+			}
+		}
 		free(bytes);
 		free(linear);
 		{
@@ -505,10 +608,11 @@ H3_ALIGN static void h3cube_tables_read(struct build *build)
 				memset(t, 0, sizeof(*t));
 				t->h3_tag = -3;
 				t->format = 11;
-				t->width = t->height = 32;
+				t->width = 32;
+				t->height = 64;
 				t->curve = 3;              /* (linear: as stored) */
 				t->raw = texels;
-				t->raw_size = 32 * 32 * 4;
+				t->raw_size = 32 * 64 * 4;
 				t->read_done = TRUE;
 				t->source.page = NONE;
 				i = h3t4.texture_count++;
@@ -538,8 +642,8 @@ H3_ALIGN static boolean h3cube_nearest(float const point[3], long *texture, int 
 	if (h3cube.generation != h3t4.generation)
 		return FALSE;
 	pthread_mutex_lock(&h3cube.lock);
-	/* (RL-7c: the point nearest the object's origin among those listed by the cluster that holds it - the smallest
-	cluster whose bounds hold it, INFERRED for overlapping boxes as the spec allows; no such cluster or list: the
+	/* (the point nearest the object's origin among those listed by the cluster that holds it - the smallest
+	cluster whose bounds hold it, INFERRED for overlapping boxes; no such cluster or list: the
 	nearest point of all) */
 	{
 		long cluster = NONE, pass;
@@ -629,7 +733,7 @@ H3_ALIGN static int h3cube_positions(struct build *build, long sbsp_tag, long co
 
 			if (!e)
 				continue;
-			/* (RL-7c: position, the scenario's cube index, the bitmap's index - the image) */
+			/* (position, the scenario's cube index, the bitmap's index - the image) */
 			cube = (short)read16(e + 14);
 			if (cube < 0 || cube >= count || !(readf(e) > -1.0e5f && readf(e) < 1.0e5f))
 				continue;

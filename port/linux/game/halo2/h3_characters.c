@@ -2699,7 +2699,7 @@ H2_ALIGN static int h3c_change_colors(struct h3_cache *cache, long bipd, char co
 		if (total > 0.0f)
 			found++;
 	}
-	/* (h3-models1, render-textures.md RT-3c: "a block that does not exist at all gives black" - a biped of one change
+	/* ("a block that does not exist at all gives black" - a biped of one change
 	colour block draws its mask-G areas black; a block with no entry for the variant stays white, as above.
 	HALO_H3_CHANGE_COLOR_MISSING_BLACK=0: white, as before) */
 	if (found && !(getenv("HALO_H3_CHANGE_COLOR_MISSING_BLACK") && !atoi(getenv("HALO_H3_CHANGE_COLOR_MISSING_BLACK"))))

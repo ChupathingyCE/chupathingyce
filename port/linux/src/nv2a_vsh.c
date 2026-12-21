@@ -398,9 +398,10 @@ static const char shader_prologue[] =
 	"	return vec4(1.0, max(s.x, 0.0), specular, 1.0);\n"
 	"}\n";
 
-/* (h3-models2, Halo 3 mode's object program - h3_obj8.inc: set around one translation, the program hands on the
-length of its vertex attribute 3 (a model vertex's tangent, which no translated model program reads) as xVertexExtra: a
-Halo 3 model's per-vertex occlusion is stored there by its make. 0 everywhere else: the text is unchanged) */
+/* Halo 3 mode's object program (h3_obj8.inc): set around one translation, the program hands on the lengths of its
+vertex attributes 3 and 2 (a model vertex's tangent and binormal, which no translated model program reads) as
+xVertexExtra: a Halo 3 model's per-vertex light transfer is stored there by its make. 0 everywhere else: the text is
+unchanged */
 #ifdef HALO_HALO2
 int nv2a_vertex_extra_output = 0;
 #endif
@@ -441,7 +442,7 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		xgpu_text_append(&text, "out vec3 xWorldPosition;\n");
 #ifdef HALO_HALO2
 	if (nv2a_vertex_extra_output)
-		xgpu_text_append(&text, "out float xVertexExtra;\n");
+		xgpu_text_append(&text, "out vec2 xVertexExtra;\n");
 #endif
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 	{
@@ -474,7 +475,7 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 	xgpu_text_append(&text, "\tvec4 clip_position = vec4(0.0);\n\tbool clip_captured = false;\n");
 #ifdef HALO_HALO2
 	if (nv2a_vertex_extra_output)
-		xgpu_text_append(&text, "\txVertexExtra = length(v3.xyz);\n");
+		xgpu_text_append(&text, "\txVertexExtra = vec2(length(v3.xyz), length(v2.xyz));\n");
 #endif
 
 	for (index = 0; index < instruction_count; index++)

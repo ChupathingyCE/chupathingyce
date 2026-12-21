@@ -1840,7 +1840,7 @@ void h3_menu_appearance_set(struct h3_menu_appearance const *appearance)
 	appearance_stamp++;
 }
 
-/* (h3-models1, RT-3b) the player's look as last set: TRUE and its colours (0xRRGGBB), FALSE none set yet */
+/* the player's look as last set: TRUE and its colours (0xRRGGBB), FALSE none set yet */
 int h3_menu_appearance_colours(unsigned long *primary, unsigned long *secondary, unsigned long *detail)
 {
 	if (!appearance_known)

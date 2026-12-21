@@ -290,6 +290,7 @@ static struct h3_dominant
 	RT-8 to light each pixel by it; has_sh FALSE: an order 3 probe, the fit's lights used) */
 	boolean has_sh;
 	float sh[4][3];
+	float scale;            /* (what the probe's light was multiplied by: the exposure and the gains) */
 } dominants[H3_DOMINANT_SLOTS], dominant_first_person;
 
 static void dominant_keep(long object_index, float const d[3], float const intensity[3], float exposure, float const (*sh)[3])
@@ -304,6 +305,7 @@ static void dominant_keep(long object_index, float const d[3], float const inten
 		k->intensity[i] = intensity[i] > 0.0f ? intensity[i] * exposure : 0.0f;
 	}
 	k->has_sh = sh != NULL;
+	k->scale = exposure;
 	for (c = 0; sh && c < 4; c++)
 		for (i = 0; i < 3; i++)
 			k->sh[c][i] = sh[c][i] * exposure;
@@ -349,6 +351,21 @@ int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3])
 	return 1;
 }
 
+/* (h3_obj8.inc) what the probe of the model being drawn was multiplied by (the exposure and the gains): one unit of the
+probe's light in the frame's light units; 1 where no probe is kept */
+float h3_obj8_light_scale(void)
+{
+	struct h3_dominant const *k;
+
+	if (model_first_person)
+		k = &dominant_first_person;
+	else if (model_object != NONE)
+		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
+	else
+		return 1.0f;
+	return k->object == (model_first_person ? -2 : model_object) && k->scale > 0.0f ? k->scale : 1.0f;
+}
+
 /* (h3_obj8.inc) the dominant light of the model being drawn: TRUE and its direction (toward the light) and intensity */
 int h3_obj8_dominant(float direction[3], float intensity[3])
 {
@@ -382,7 +399,7 @@ void h3_obj8_point_lights_get(float out[2][12])
 	memcpy(out, model_point_lights, sizeof(model_point_lights));
 }
 
-/* (h3-models1) the object whose model is being drawn, NONE none */
+/* the object whose model is being drawn, NONE none */
 long h3_obj8_model_object(void)
 {
 	return model_object;
@@ -399,7 +416,7 @@ long h3_obj8_model_definition(void)
 	return object->definition_index;
 }
 
-/* (h3-models1, render-lighting.md RL-7c) the model being drawn's origin - its object's place (node 0's; a first-person
+/* the model being drawn's origin - its object's place (node 0's; a first-person
 draw's: the player's, its weapon's holder): TRUE and out, FALSE none */
 int h3_obj8_model_centre(float out[3])
 {
@@ -454,18 +471,17 @@ int h3_obj8_colour_mode(void const *colours)
 	return definition && definition->object.change_colors.count > 0 ? 1 : 0;
 }
 
-/* (h3-models1, render-textures.md RT-3b: "Multiplayer players: primary and secondary from the player (the referee's
-profile: (84, 110, 38)/255 for both, on body, arms and helmet materials alike)", the team colour table as the team's
-primary) the change colours of the model being drawn when it is a player's unit - or its first-person arms and weapon
+/* (a multiplayer player's primary and secondary colours are the player's own, on body, arms and helmet materials alike;
+in a team game the primary is the team's from the colour table) the change colours of the model being drawnprimary) the change colours of the model being drawn when it is a player's unit - or its first-person arms and weapon
 view, whose colours are the player's unit's: TRUE and out (four rgb, as stored: no curve). Before, a player's Spartan
 (its definition names no change colours: h3_obj8_colour_mode 0) fell back to the material's white. Colours: the
 profile's look where the front end set one (h3_menu_appearance_set), else HALO_H3_PLAYER_COLOR / _COLOR2 (RRGGBB), else
-the referee profile's olive 546E26 for both; in a team game the primary is the team's from the table. The tertiary is
-the profile's detail colour (else the secondary) and the quaternary the secondary: INFERRED, the spec names only two.
+a default olive 546E26 for both; in a team game the primary is the team's from the table. The tertiary is
+the profile's detail colour (else the secondary) and the quaternary the secondary: INFERRED: only two are known.
 A biped with no player and no actor (a script's - the range's target dummy) takes its own tag's colours, not the
-profile's (render-textures.md RT-3d, Q-MD-5's answer): mp_masterchief's change colour blocks 0 and 1, variant
+profile's: mp_masterchief's change colour blocks 0 and 1, variant
 `default` (0.2275 0.2471 0.1373 / 0.1647 0.1765 0.1216 measured), read at the make (h3_obj8_dummy_colours_set);
-HALO_H3_PLAYER_COLOURS_DUMMY=0 off. HALO_H3_PLAYER_COLOURS=0: as render11 */
+HALO_H3_PLAYER_COLOURS_DUMMY=0 off. HALO_H3_PLAYER_COLOURS=0: as before */
 int h3_menu_appearance_colours(unsigned long *primary, unsigned long *secondary, unsigned long *detail);
 
 static unsigned long player_colour_setting(char const *name, unsigned long fallback)
@@ -491,7 +507,7 @@ int h3_obj8_player_colours(float out[4][3])
 	return player_colours_of(model_object, model_first_person, out);
 }
 
-/* (h3-models1, RT-3b / RT-3d, models.c render_model through HALO2: the draw's change colours) a player's unit's - or a
+/* (models.c render_model through HALO2: the draw's change colours) a player's unit's - or a
 biped's with no player's - colours as the old model path takes them (its change colour C the primary, D the secondary:
 scene_pack_blocks.c's model shaders): A..D = primary, secondary, primary, secondary; colors itself otherwise. The third
 person Spartan's armour is drawn by that path (its materials have no record), so it took the object's own C - white: its
@@ -507,11 +523,11 @@ void const *h3_obj8_draw_colours(long object_index, int first_person, void const
 	if (first_person || object_index == NONE || !h3_level_direct_loaded() || !player_colours_of(object_index, 0, c))
 		return colors;
 	o = ring[next++ & 63];
-	/* (h3-models2, render-textures.md RT-3b: "the colours themselves are used exactly as stored, with no curve, as
+	/* ("the colours themselves are used exactly as stored, with no curve, as
 	multipliers on the linear albedo". The old model path multiplies the base map by the colour in the frame's
 	square-root units (h3_frame.c), so a colour handed on as stored multiplied the linear albedo by its square - the kit's
-	cyborg in the referee's olive drew about a stop darker than the same colour does through the per-pixel program. Its
-	square root handed on: the linear albedo x the colour. HALO_H3_SPARTAN_COLOUR_LINEAR=0: as h3-models1) */
+	cyborg in the default olive drew about a stop darker than the same colour does through the per-pixel program. Its
+	square root handed on: the linear albedo x the colour. HALO_H3_SPARTAN_COLOUR_LINEAR=0: as before) */
 	{
 		static int linear = -1;
 
@@ -568,7 +584,7 @@ static int player_colours_of(long index, int first_person, float out[4][3])
 	{
 		if (!dummy || !dummy_known || unit->unit.actor_index != NONE || object->object.type != _object_type_biped)
 			return 0;
-		/* (RT-3d: the tag's own two colours; the third and fourth black - the tag has two blocks, RT-3b) */
+		/* (the tag's own two colours; the third and fourth black - the tag has two blocks) */
 		for (k = 0; k < 3; k++)
 		{
 			out[0][k] = dummy_colours[0][k];
@@ -1124,6 +1140,7 @@ int h3_model_obj8_is_active(void) { return 0; }
 int h3_model_first_person(void) { return 0; }
 int h3_obj8_dominant(float direction[3], float intensity[3]) { (void)direction; (void)intensity; return 0; }
 int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]) { (void)sh; (void)direction; (void)intensity; return 0; }
+float h3_obj8_light_scale(void) { return 1.0f; }
 void h3_obj8_point_lights(void const *constants) { (void)constants; }
 void h3_obj8_point_lights_get(float out[2][12]) { memset(out, 0, sizeof(float[2][12])); }
 int h3_obj8_colour_mode(void const *colours) { (void)colours; return 0; }

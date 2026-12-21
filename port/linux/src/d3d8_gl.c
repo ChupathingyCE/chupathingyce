@@ -795,7 +795,7 @@ struct vertex_shader_object
 	BOOL plasma_lighting_failed;
 	GLuint plasma_shader[2], plasma_lit_shader[2];
 	unsigned char plasma_tried;
-	/* (h3-models2) as shader[], handing on attribute 3's length (nv2a_vertex_extra_output) for Halo 3 mode's object
+	/* as shader[], handing on attribute 3's length (nv2a_vertex_extra_output) for Halo 3 mode's object
 	program (h3_obj8.inc: the per-vertex occlusion); the packed mask each was made for, plus one (0 not made) */
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	GLuint extra_shader[2];
@@ -9738,7 +9738,7 @@ __attribute__((constructor)) static void halo2_custom_fragment_install(void)
 	halo_h3t4_vram_mb = h3t4_vram_mb;
 }
 
-/* (h3-models2) the draw's vertex shader with xVertexExtra (attribute 3's length); 0 if it does not compile */
+/* the draw's vertex shader with xVertexExtra (attribute 3's length); 0 if it does not compile */
 extern int nv2a_vertex_extra_output;
 static BOOL halo2_custom_vertex_extra;
 
