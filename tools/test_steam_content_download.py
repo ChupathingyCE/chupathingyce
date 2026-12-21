@@ -300,6 +300,8 @@ def test_depot_wanted_folders_only(depot_driver, tmp_path):
     assert (tmp_path / INSTALL / "halo2" / "h2_maps_win64_dx11" / "shared.map").is_file()
     assert not (tmp_path / INSTALL / "halo2" / "preload").exists()
     assert other.read_bytes() == b"the player's own"
+    # (nothing left where it was put together)
+    assert not (tmp_path / "steamapps" / "downloading").exists()
     again = ContentServer(chunks)
     try:
         result = get_depot(binary, tmp_path, [again])
@@ -307,3 +309,23 @@ def test_depot_wanted_folders_only(depot_driver, tmp_path):
         again.close()
     assert "result 0" in result.stdout and "depot files ok" in result.stdout, result.stdout + result.stderr
     assert again.served() == 0
+
+
+def test_depot_install_link_refused(depot_driver, tmp_path):
+    """a title's depot: an install folder that is a link refused before
+    anything is fetched or made"""
+    binary, chunks, count, wanted = depot_driver
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    install = tmp_path / INSTALL
+    install.parent.mkdir(parents=True)
+    install.symlink_to(elsewhere, target_is_directory=True)
+    server = ContentServer(chunks)
+    try:
+        result = get_depot(binary, tmp_path, [server])
+    finally:
+        server.close()
+    assert "result 0" not in result.stdout, result.stdout + result.stderr
+    assert server.served() == 0
+    assert not any(elsewhere.iterdir())
+    assert not any(path.is_file() for path in (tmp_path / "steamapps" / "downloading").rglob("*"))
