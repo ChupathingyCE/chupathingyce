@@ -301,6 +301,9 @@ static struct
 	struct h2_vehicle_state vehicles[H2_RULES_VEHICLES];
 	boolean spawned[H2_RULES_PLAYERS];
 	boolean died[H2_RULES_PLAYERS];
+	/* each player's unit as last seen, and the tick it was first seen */
+	long unit_seen[H2_RULES_PLAYERS];
+	long unit_seen_time[H2_RULES_PLAYERS];
 	/* the teleporters' (one per key, Halo 2's 16): resting ticks left
 	after one was used, the blocked message's ticks left; each player's
 	near an entrance this tick, and gone through and not off every
@@ -673,6 +676,8 @@ static void h2_rules_game_check(void)
 	memset(h2_rules.items, 0, sizeof(h2_rules.items));
 	memset(h2_rules.spawned, 0, sizeof(h2_rules.spawned));
 	memset(h2_rules.died, 0, sizeof(h2_rules.died));
+	memset(h2_rules.unit_seen, 0xFF, sizeof(h2_rules.unit_seen));
+	memset(h2_rules.unit_seen_time, 0, sizeof(h2_rules.unit_seen_time));
 	memset(h2_rules.teleporter_recharge_ticks, 0, sizeof(h2_rules.teleporter_recharge_ticks));
 	memset(h2_rules.teleporter_blocked_ticks, 0, sizeof(h2_rules.teleporter_blocked_ticks));
 	memset(h2_rules.near_entrance, 0, sizeof(h2_rules.near_entrance));
@@ -693,6 +698,11 @@ static void h2_rules_players_update(void)
 
 		if (index < 0 || index >= H2_RULES_PLAYERS)
 			continue;
+		if (player->unit_index != h2_rules.unit_seen[index])
+		{
+			h2_rules.unit_seen[index] = player->unit_index;
+			h2_rules.unit_seen_time[index] = game_time_get();
+		}
 		unit = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
 		if (unit && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		{
@@ -2379,4 +2389,37 @@ boolean h2_rules_hud_message_style(
 	*fade_seconds = h2_rules.hud_message_fade_seconds;
 	*spacing = h2_rules.hud_message_spacing > 0.5f && h2_rules.hud_message_spacing < 3.0f ? h2_rules.hud_message_spacing : 1.0f;
 	return TRUE;
+}
+
+/* (game_engine.c game_engine_get_damage_multiplier) Halo 2's spawn
+protection: for a second after he spawns, a player takes a tenth of the
+damage other players deal him. Halo CE has none: a player spawned in a
+fight could die before he could move. HALO_H2_SPAWN_PROTECTION=0: as Halo
+CE */
+real h2_rules_spawn_protection_scale(
+	long damaging_player_index,
+	long damaged_player_index)
+{
+	static int kept = -1;
+	long index = damaged_player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(damaged_player_index) : NONE;
+	struct player_datum *player;
+
+	if (kept < 0)
+		kept = getenv("HALO_H2_SPAWN_PROTECTION") && atoi(getenv("HALO_H2_SPAWN_PROTECTION")) == 0;
+	/* (the host's: a client of the distributed netcode keeps no spawn times,
+	h2_rules_update_items) */
+	if (kept || !h2_rules_game() || network_game_distributed_client() ||
+		damaging_player_index == NONE || damaging_player_index == damaged_player_index ||
+		index < 0 || index >= H2_RULES_PLAYERS)
+	{
+		return 1.0f;
+	}
+	h2_rules_game_check();
+	player = player_get(damaged_player_index);
+	/* (seen first this tick, before the items' update: just spawned) */
+	if (player->unit_index != NONE && player->unit_index != h2_rules.unit_seen[index])
+		return 0.1f;
+	if (player->unit_index != NONE && game_time_get() - h2_rules.unit_seen_time[index] < TICKS_PER_SECOND)
+		return 0.1f;
+	return 1.0f;
 }
