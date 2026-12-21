@@ -146,7 +146,7 @@ does not read them yet (PLAN-next: texture streaming) */
 #define levels_dropped mipmap_pad
 #define BITMAP_LEVELS_DROPPED_STREAM 0x100
 
-/* (Ark's game_engine.h: Halo 2's Territories, held back: h2_port_stubs.c) */
+/* (Ark's game_engine.h: Halo 2's Territories, h2_territories.c) */
 #define MAXIMUM_TERRITORIES 8
 unsigned char territories_active(void); /* (boolean) */
 /* (64-bit) a pointer into the Xbox address space as the 32-bit address the
@@ -158,6 +158,16 @@ build). Expanded where used, after cseries.h */
 what a 32-bit field of the game's structures points to; freed with the
 game's free) */
 void *h2_window_calloc(unsigned long count, unsigned long size);
+
+#if defined(__linux__) && defined(HALO_MUSL)
+/* (musl, the static server's C library: no 64-suffixed file calls and no
+glibc heap tuning; h2_host_compat.c's, under the names the units declare) */
+#define pread64 h2_host_pread64
+#define pwrite64 h2_host_pwrite64
+#define ftruncate64 h2_host_ftruncate64
+#define fallocate64 h2_host_fallocate64
+#define mallopt h2_host_mallopt
+#endif
 
 #if !defined(__linux__)
 /* (a host without Linux's anonymous memory files, fopencookie and glibc's

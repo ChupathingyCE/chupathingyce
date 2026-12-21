@@ -49,7 +49,7 @@ the left and its middle 190 down.
 
 #pragma push_macro("fopen")
 #undef fopen
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 char *realpath(char const *path, char *resolved);
 #endif
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
@@ -69,6 +69,14 @@ enum
 	H2F_FONT_GLYPHS = 0x40400,
 	H2F_CHARACTER_SIZE = 0x14,
 	H2F_MAXIMUM_GLYPHS = 224,
+	/* (Halo 2's weapon and item pictures: the font file's characters
+	U+E110..U+E12F, which the prompts' texts name - "Hold X to pick up" and
+	the picture. The tag's table here is the first 256 characters' only, so
+	they sit in its unused 0x80..0x9F) */
+	H2F_PICTURE_FIRST = 0xE110,
+	H2F_PICTURES = 32,
+	H2F_PICTURE_SLOT = 0x80,
+	H2F_GLYPHS = 95 + 96 + H2F_PICTURES,
 	/* the table of the font file the HUD's text is in (font_table.txt: conduit-13) */
 	H2F_HUD_FONT = 4,
 	H2F_FONTS = 2,
@@ -235,7 +243,7 @@ static boolean h2f_fonts_directory(char *out, long out_size)
 	if (!host[0])
 		return FALSE;
 	snprintf(resolved, sizeof(resolved), "%s", host);
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 	{
 		char real[1024];
 
@@ -286,7 +294,13 @@ static void h2f_let_go(struct h2f_made *made)
 /* the glyph of a character: its index in the font file (0xFFFF: none) */
 static long h2f_glyph_char(long k)
 {
-	return k < 95 ? H2F_FIRST_GLYPH + k : 160 + (k - 95);
+	return k < 95 ? H2F_FIRST_GLYPH + k : k < 95 + 96 ? 160 + (k - 95) : H2F_PICTURE_FIRST + (k - 95 - 96);
+}
+
+/* the table's entry of a character of the font file */
+static long h2f_table_slot(long c)
+{
+	return c >= H2F_PICTURE_FIRST ? H2F_PICTURE_SLOT + (c - H2F_PICTURE_FIRST) : c;
 }
 
 static boolean h2f_point(struct h2f_made *made, struct font_header *font);
@@ -299,7 +313,7 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real re
 	FILE *file;
 	unsigned char head[12], record[16];
 	unsigned long file_size;
-	long k, total = 0, glyphs = 95 + 96;
+	long k, total = 0, glyphs = H2F_GLYPHS;
 	struct h2f_character *characters;
 	short *table;
 	unsigned char *pixels = NULL;
@@ -365,7 +379,7 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real re
 		ch->character = (word)c;
 		ch->hardware_character_index = NONE;
 		ch->character_width = (short)floor(scale * (real)(short)h2f_read16(record) + 0.5f);
-		table[c] = (short)k;
+		table[h2f_table_slot(c)] = (short)k;
 		if (!w || !h || !size)
 			continue;
 		texels = calloc((size_t)(w * h), 2);
@@ -453,7 +467,7 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real re
 pixels, made once): cheap, no file read */
 static boolean h2f_point(struct h2f_made *made, struct font_header *font)
 {
-	long glyphs = 95 + 96;
+	long glyphs = H2F_GLYPHS;
 
 	made->font = font;
 	font->ascending_height = made->ascent;
@@ -533,6 +547,43 @@ boolean h2_font_is_halo2(long font_index)
 	return FALSE;
 }
 
+/* (h2_hud.c) the screen's pixels a pixel of Halo 2's font file is drawn
+at in font `font_index` (made from the file here); 0 where it is not */
+real h2_font_file_scale(long font_index)
+{
+	struct font_header *font;
+	long k;
+
+	if (!h2_font_is_halo2(font_index))
+		return 0.0f;
+	font = font_definition_get(font_index);
+	for (k = 0; k < H2F_FONTS; k++)
+	{
+		if (h2f_made[k].font == font)
+			return h2f_made[k].scale * (real)h2f_fonts_units;
+	}
+	return 0.0f;
+}
+
+/* the character a Halo 2 text's picture (U+E110..U+E12F: a weapon's,
+a flag's, a skull's) is drawn by in font `font_index`, made from Halo 2's
+font file; 0 where it has none */
+wchar_t h2_font_picture_character(long font_index, wchar_t c)
+{
+	struct font_header *font;
+	long k;
+
+	if (c < H2F_PICTURE_FIRST || c >= H2F_PICTURE_FIRST + H2F_PICTURES || !h2_font_is_halo2(font_index))
+		return 0;
+	font = font_definition_get(font_index);
+	for (k = 0; k < H2F_FONTS; k++)
+	{
+		if (h2f_made[k].font == font && h2f_made[k].table && h2f_made[k].table[h2f_table_slot(c)] >= 0)
+			return (wchar_t)h2f_table_slot(c);
+	}
+	return 0;
+}
+
 void h2_font_ensure(void)
 {
 	long fonts[H2F_FONTS], k;
@@ -593,6 +644,76 @@ void h2_font_ensure(void)
 		}
 	}
 	h2f_test_message();
+}
+
+
+/* (h2_hud.c's line pictures) a character of Halo 2's HUD font file (conduit-13)
+as B G R A bytes, width x height of them, its colours its own (the medals'
+pictures, U+E030 on, are drawn in colour); NULL none. The caller frees it. */
+unsigned char *h2_font_glyph_bgra(long character, short *width, short *height, short *units)
+{
+	char directory[1024], name[64], path[1200];
+	FILE *file;
+	unsigned char raw[4], record[16], *source = NULL, *bgra = NULL;
+	unsigned short *texels = NULL;
+	unsigned long file_size, index, offset, size;
+	long w, h, k;
+
+	*width = *height = 0;
+	*units = 1;
+	if (character < 0 || character > 0xFFFF || !h2f_fonts_directory(directory, sizeof(directory)) ||
+		!h2f_font_file(directory, H2F_HUD_FONT, name, sizeof(name)))
+	{
+		return NULL;
+	}
+	*units = h2f_fonts_units;
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	if (!(file = fopen(path, "rb")))
+		return NULL;
+	fseek(file, 0, SEEK_END);
+	file_size = (unsigned long)ftell(file);
+	if (file_size <= H2F_FONT_GLYPHS || fseek(file, (long)(H2F_FONT_INDEX + 4 * character), SEEK_SET) != 0 || fread(raw, 1, 4, file) != 4)
+	{
+		fclose(file);
+		return NULL;
+	}
+	index = h2f_read32(raw);
+	if (H2F_FONT_GLYPHS + 16UL * index + 16 > file_size || fseek(file, (long)(H2F_FONT_GLYPHS + 16UL * index), SEEK_SET) != 0 ||
+		fread(record, 1, 16, file) != 16)
+	{
+		fclose(file);
+		return NULL;
+	}
+	w = (long)h2f_read16(record + 4);
+	h = (long)h2f_read16(record + 6);
+	size = h2f_read16(record + 2);
+	offset = h2f_read32(record + 12);
+	if (!w || !h || !size || w > 256 || h > 256 || offset + size > file_size || !(texels = calloc((size_t)(w * h), 2)) ||
+		!(source = malloc(size)) || !(bgra = malloc((size_t)(w * h * 4))) || fseek(file, (long)offset, SEEK_SET) != 0 ||
+		fread(source, 1, size, file) != size)
+	{
+		fclose(file);
+		free(texels);
+		free(source);
+		free(bgra);
+		return NULL;
+	}
+	fclose(file);
+	h2f_font_decode(source, (long)size, texels, w * h);
+	for (k = 0; k < w * h; k++)
+	{
+		unsigned short v = texels[k];
+
+		bgra[4 * k + 0] = (unsigned char)((v & 0xF) * 17);
+		bgra[4 * k + 1] = (unsigned char)(((v >> 4) & 0xF) * 17);
+		bgra[4 * k + 2] = (unsigned char)(((v >> 8) & 0xF) * 17);
+		bgra[4 * k + 3] = (unsigned char)(((v >> 12) & 0xF) * 17);
+	}
+	free(texels);
+	free(source);
+	*width = (short)w;
+	*height = (short)h;
+	return bgra;
 }
 
 #pragma pop_macro("fopen")

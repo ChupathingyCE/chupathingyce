@@ -74,9 +74,12 @@ lobby (lobby_screen.c) not drawn under it */
 	memset(&(event), 0, sizeof(event)); } }
 
 /* (ui_widget.c, START pressed in a game) a Halo 2 level's own pause menu
-opened in this engine's place */
+opened in this engine's place; on Halo 2's front end (its main menu's scene
+is a game to this engine) START is the front end's own button, any
+controller's: no pause screen of this engine over it */
 #define HALO2_HOOK_PAUSE(controller_index, result) \
-	{ extern int halo2_mode_menu_pause_open(void); \
+	{ extern int halo2_mode_menu_pause_open(void); extern int halo2_mode_menu_scene(void); \
+	if (!widget_globals.active_widgets[controller_index] && halo2_mode_menu_scene()) return (result); \
 	if ((controller_index) == 0 && !widget_globals.active_widgets[0] && halo2_mode_menu_pause_open()) return (result); }
 
 /* (hs.c hs_function_get) a Halo 2 level's own script functions, past this
@@ -339,7 +342,9 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count) \
 	{ boolean halo2_mode_active(void); \
 	void halo2_first_person_offset(struct weapon_definition const *, struct real_matrix4x3 *, long); \
-	if (halo2_mode_active()) halo2_first_person_offset((weapon_definition), (node_matrices), (long)(node_count)); }
+	void h2_dual_fp_right_arm(struct weapon_definition const *, struct real_matrix4x3 *, long); \
+	if (halo2_mode_active()) { halo2_first_person_offset((weapon_definition), (node_matrices), (long)(node_count)); \
+	h2_dual_fp_right_arm((weapon_definition), (node_matrices), (long)(node_count)); } }
 
 /* (rfix2, the rasterizer's draw code) the per-draw log's label for the draws
 that follow: the pass and the shader's tag data (d3d8_gl.c,
@@ -456,6 +461,10 @@ not the Vita), on an engine file's own line as HALO2's */
 /* a value with the mode, another without (hs.c: a Halo 2 level's scripts
 past Halo CE's 512 - Ark's 1024; 08b has 552) */
 #define HALO2_ELSE(with_mode, without) (with_mode)
+/* (main.c) the main menu's map: Halo 2's own main menu in Halo 2 mode,
+ui_map_name otherwise (halo2_mode.c, the shell) */
+#define HALO2_SHELL_MAP(ui_map_name) (__extension__ ({ char const *halo2_mode_shell_map(char const *); \
+	halo2_mode_shell_map(ui_map_name); }))
 /* (hs.c) a Halo 2 level's script node array is its own size (h2_scripts.c
 makes it), as Project Ark reads it */
 #define HALO2_SCRIPTS_LEVEL() __extension__ ({ unsigned char h2_rules_level(void); h2_rules_level(); })
@@ -518,6 +527,7 @@ void platform_log(const char *format, ...);
 #define HALO2(...)
 #define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
+#define HALO2_SHELL_MAP(ui_map_name) (ui_map_name)
 /* (helpers used only inside HALO2(...) hooks: never expanded without the mode) */
 #define HALO2_AI_ACTIVE() 0
 #define HALO2_COLLIDES_INVISIBLE_MASK(object) 0

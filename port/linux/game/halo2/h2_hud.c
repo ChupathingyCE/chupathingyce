@@ -45,6 +45,7 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_emblem.h"
 #include "h2_player_models.h"
 #include "h2_level.h"
+#include "h2_font.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/game_globals.h"
@@ -74,6 +75,9 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_build_heap.h"
 #include "cutscene/cinematics.h"
 #include "interface/hud_messaging.h"
+#include "h2_font.h"
+#include "h2_rules.h"
+#include "h2_heap.h"
 
 #include <math.h>
 #include <wchar.h>
@@ -271,8 +275,11 @@ static void h2_hud_loaded_discard(void)
 it, not held until the next Halo 2 level's HUD is made: their user RAM (the
 side blocks) the next level's make's (an insider.5 tester's Vita: Turf's
 held into Zanzibar's make, which ran the system out of user RAM) */
+static void h2_hud_pictures_let_go(void);
+
 void h2_hud_map_unloaded(void)
 {
+	h2_hud_pictures_let_go();
 	if (h2_hud_loaded.count)
 		platform_log("h2 hud: %ld textures (%lu KB) let go with the map", h2_hud_loaded.count, h2_hud_loaded.bytes / 1024);
 	h2_hud_loaded_discard();
@@ -892,6 +899,36 @@ static void h2_hud_point(short local_player_index, struct h2_hud_file_widget con
 	point->x = (short)(x + widget->offset[0] * s);
 	point->y = (short)(y + widget->offset[1] * s);
 	*scale = s;
+}
+
+/* (hud_messaging.c) a Halo 2 level's printed lines (the kill feed, the
+pickups) as Halo 2 writes them, Kirk's Halo 2 decompilation's HUD
+messages: from its HUD's top left (this HUD's corner, h2_hud_point), 60 of
+the Xbox's pixels down (35 split), in its HUD globals' light blue, solid
+(the line's alpha the player's HUD's), kept for its up time and faded
+over its fade time, each line its spacing times a line's height below the
+last; FALSE on a Halo CE level or with no HUD globals read */
+boolean h2_hud_messages_style(short local_player_index, struct hud_messaging_parameters_definition *style, point2d *point)
+{
+	real_argb_color color;
+	real up, fade, spacing;
+	real height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	real s = h2_hud_view_scale(height), margin = 0.05f * height;
+
+	(void)local_player_index;
+	if (!h2_rules_hud_message_style(&color, &up, &fade, &spacing))
+		return FALSE;
+	style->text_color.alpha = 1.0f;
+	style->text_color.red = color.red;
+	style->text_color.green = color.green;
+	style->text_color.blue = color.blue;
+	style->up_time = up;
+	style->fade_time = fade;
+	style->spacing = spacing;
+	/* (Halo 2's units twice the Xbox's pixels: h2_hud_view_scale) */
+	point->x = (short)h2_hud_floor(margin + 0.5f);
+	point->y = (short)h2_hud_floor(margin + (local_player_count() > 1 ? 70.0f : 120.0f) * s + 0.5f);
+	return TRUE;
 }
 
 /* a bitmap's rectangle (texture coordinates u0..u1, v0..v1: reversed ones
@@ -2679,7 +2716,8 @@ static boolean h2_hud_mp_read(struct h2_cache *cache)
 		{
 			if (h2_hud_mp.events[k].string_id == id && !h2_hud_mp.events[k].text[0])
 			{
-				h2_hud_mp_text(words, h2_hud_mp.events[k].text, H2_HUD_MP_EVENT_TEXT);
+				/* (its picture kept: drawn at the line's start, the pictures above) */
+				h2_hud_mp_text_glyphs(words, h2_hud_mp.events[k].text, H2_HUD_MP_EVENT_TEXT);
 				left--;
 			}
 		}
@@ -2765,12 +2803,14 @@ static void h2_hud_mp_load(void)
 		for (k = 0; k < h2_hud_mp.count; k++)
 		{
 			struct h2_hud_mp_event const *event = &h2_hud_mp.events[k];
-			char text[H2_HUD_MP_EVENT_TEXT];
-			long i;
+			char text[6 * H2_HUD_MP_EVENT_TEXT];
+			long i, n = 0;
 
-			for (i = 0; i < H2_HUD_MP_EVENT_TEXT - 1 && event->text[i]; i++)
-				text[i] = event->text[i] < 0x80 ? (char)event->text[i] : '?';
-			text[i] = 0;
+			/* (other than ASCII as \uXXXX: the font's private-use glyphs seen) */
+			for (i = 0; i < H2_HUD_MP_EVENT_TEXT && event->text[i]; i++)
+				n += event->text[i] < 0x80 ? snprintf(text + n, sizeof(text) - n, "%c", (char)event->text[i]) :
+					snprintf(text + n, sizeof(text) - n, "\\u%04X", (unsigned)event->text[i]);
+			text[n] = 0;
 			platform_log("h2 hud: event kind %d event %d audience %d: \"%s\" sound %s", event->kind, event->event, event->audience, text,
 				event->sound[0] ? event->sound : "-");
 		}
@@ -3035,6 +3075,165 @@ a melee's, a vehicle's (a splatter), a sniper's, a stick's, a fall's, no
 one's. Then each flavor that applies - the chain's, the spree's, the dead
 player's spree of 5 or more broken - in that order; the announcer queues
 their lines. */
+/* ---------- the pictures at the start of the lines
+
+Halo 2's kill and flavor lines start with a picture: its multiplayer
+globals' strings do (the text of "You stuck #effect_player" its first
+character U+E048, "Double kill!" U+E038, a beat down U+E046...: the
+private-use characters of its HUD font file from U+E030, each medal's
+own picture in its colours). Kirk's Halo 2 decompilation's HUD draws no
+medals of its own: the messages' line is where they are seen, the line's
+picture then its words. Each drawn here from the font file in its own
+colours at the line's size (hud_messaging.c, before the words); a line's
+picture with no font file is left out. */
+enum
+{
+	H2_HUD_PICTURE_FIRST = 0xE030,
+	H2_HUD_PICTURES = 0x80,
+	H2_HUD_PICTURE_PAGE = 512,
+};
+
+static struct
+{
+	char level[64];                     /* (the level the page was made for) */
+	boolean tried;
+	struct bitmap_data *page;
+	unsigned short page_height;
+	short units;
+	short x[H2_HUD_PICTURES], y[H2_HUD_PICTURES], width[H2_HUD_PICTURES], height[H2_HUD_PICTURES];
+} h2_hud_pictures;
+
+static void h2_hud_pictures_let_go(void)
+{
+	if (h2_hud_pictures.page)
+	{
+		rasterizer_bitmap_delete(h2_hud_pictures.page);
+		free(h2_hud_pictures.page);
+	}
+	h2_hud_pictures.page = NULL;
+	h2_hud_pictures.tried = FALSE;
+	h2_hud_pictures.level[0] = 0;
+}
+
+/* the pictures on one page (made once a level): FALSE none */
+static boolean h2_hud_pictures_page(void)
+{
+	unsigned char *page;
+	long k, x = 1, y = 1, row = 0, made = 0;
+	unsigned short height;
+
+	if (strcmp(h2_hud_pictures.level, h2_hud.level))
+		h2_hud_pictures_let_go();
+	if (h2_hud_pictures.tried)
+		return h2_hud_pictures.page != NULL;
+	h2_hud_pictures.tried = TRUE;
+	snprintf(h2_hud_pictures.level, sizeof(h2_hud_pictures.level), "%s", h2_hud.level);
+	if (!(page = calloc((size_t)H2_HUD_PICTURE_PAGE * H2_HUD_PICTURE_PAGE, 4)))
+		return FALSE;
+	for (k = 0; k < H2_HUD_PICTURES; k++)
+	{
+		short w = 0, h = 0, units = 1, line;
+		unsigned char *glyph = h2_font_glyph_bgra(H2_HUD_PICTURE_FIRST + k, &w, &h, &units);
+
+		h2_hud_pictures.width[k] = 0;
+		if (!glyph)
+			continue;
+		if (x + w + 1 > H2_HUD_PICTURE_PAGE)
+		{
+			x = 1;
+			y += row + 1;
+			row = 0;
+		}
+		if (y + h + 1 > H2_HUD_PICTURE_PAGE)
+		{
+			free(glyph);
+			continue;
+		}
+		for (line = 0; line < h; line++)
+			memcpy(page + 4 * ((y + line) * H2_HUD_PICTURE_PAGE + x), glyph + 4 * line * w, (size_t)w * 4);
+		free(glyph);
+		h2_hud_pictures.x[k] = (short)x;
+		h2_hud_pictures.y[k] = (short)y;
+		h2_hud_pictures.width[k] = w;
+		h2_hud_pictures.height[k] = h;
+		h2_hud_pictures.units = units;
+		x += w + 1;
+		row = h > row ? h : row;
+		made++;
+	}
+	for (height = 1; height < y + row + 1; height *= 2)
+		;
+	if (made)
+	{
+		struct bitmap_data *bitmap = malloc(sizeof(*bitmap));
+		void *copy = NULL;
+		boolean ok = FALSE;
+
+		if (bitmap)
+		{
+			memset(bitmap, 0, sizeof(*bitmap));
+			bitmap->signature = BITMAP_GROUP_TAG;
+			bitmap->width = H2_HUD_PICTURE_PAGE;
+			bitmap->height = (short)height;
+			bitmap->depth = 1;
+			bitmap->type = 0;
+			bitmap->format = 11;                /* (A8R8G8B8, linear) */
+			bitmap->flags = FLAG(0);            /* (power of two) */
+			bitmap->tag_index = NONE;
+			bitmap->cache_block_index = NONE;
+			bitmap->base_address = (unsigned long)(__UINTPTR_TYPE__)h2_heap_address_for(page, (size_t)H2_HUD_PICTURE_PAGE * height * 4, &copy);
+			platform_contiguous_side_begin();
+			ok = bitmap->base_address && rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
+			if (ok)
+				rasterizer_bitmap_changed(bitmap);
+			platform_contiguous_side_end();
+			bitmap->base_address = XBOX_NULL;
+			if (copy)
+				h2_heap_free(copy);
+			if (!ok)
+				free(bitmap);
+			else
+			{
+				h2_hud_pictures.page = bitmap;
+				h2_hud_pictures.page_height = height;
+			}
+		}
+	}
+	free(page);
+	platform_log("h2 hud: %s: %ld of the lines' pictures made from Halo 2's font file (%s)", h2_hud.level, made,
+		h2_hud_pictures.page ? "drawn at the lines' starts" : "none drawn");
+	return h2_hud_pictures.page != NULL;
+}
+
+/* (hud_messaging.c) a line's picture (c: its first character) drawn from
+x, its line's top `top`, in font `font_index`, at alpha: the pixels it
+takes across (the words go on after them); 0 if c is no picture or none is
+drawn (-1: c a picture with none to draw - left out) */
+short h2_hud_message_picture(wchar_t c, long font_index, short x, short top, short line_height, real alpha)
+{
+	long k = (long)c - H2_HUD_PICTURE_FIRST;
+	real scale, w, h, y0;
+
+	if (c < 0xE000 || c > 0xF8FF)
+		return 0;
+	if (k < 0 || k >= H2_HUD_PICTURES || !h2_hud_pictures_page() || !h2_hud_pictures.width[k] ||
+		(scale = h2_font_file_scale(font_index)) <= 0.0f)
+	{
+		return -1;
+	}
+	/* (the font file's pixels at the words' size) */
+	w = (real)h2_hud_pictures.width[k] * scale;
+	h = (real)h2_hud_pictures.height[k] * scale;
+	y0 = (real)top + 0.5f * ((real)line_height - h);
+	h2_hud_quad_blend(h2_hud_pictures.page, h2_hud_floor((real)x + 0.5f), h2_hud_floor(y0 + 0.5f), h2_hud_floor((real)x + w + 0.5f),
+		h2_hud_floor(y0 + h + 0.5f), (real)h2_hud_pictures.x[k] / (real)H2_HUD_PICTURE_PAGE,
+		(real)h2_hud_pictures.y[k] / (real)h2_hud_pictures.page_height,
+		(real)(h2_hud_pictures.x[k] + h2_hud_pictures.width[k]) / (real)H2_HUD_PICTURE_PAGE,
+		(real)(h2_hud_pictures.y[k] + h2_hud_pictures.height[k]) / (real)h2_hud_pictures.page_height,
+		(pixel32)((unsigned long)(PIN(alpha, 0.0f, 1.0f) * 255.0f + 0.5f) << 24 | 0xFFFFFFUL), 0);
+	return (short)(w + 0.5f);
+}
+
 void h2_hud_player_killed(long killing_player_index, long killing_object_index, long dead_player_index, int friendly_fire,
 	short multiple_kills, short kills_in_a_row, short victim_kills_in_a_row)
 {
@@ -3076,24 +3275,31 @@ void h2_hud_player_killed(long killing_player_index, long killing_object_index, 
 		platform_log("h2 hud: kill by %08lx of %08lx: category %d marks %x -> event %d, chain %d streak %d victim's %d",
 			(unsigned long)killing_player_index, (unsigned long)dead_player_index, (int)category, (unsigned)marks, event,
 			(int)multiple_kills, (int)kills_in_a_row, (int)victim_kills_in_a_row);
-	if (multiple_kills >= 2)
+	/* (one flavor a kill, as Kirk's Halo 2 decompilation has its kill tell
+	one: the chain's if there is one, else the spree's - 5, 10, 15, 20 and
+	every 5 after -, else the dead player's broken spree) */
 	{
 		static int const chain[] = { H2_HUD_FLAVOR_DOUBLE_KILL, H2_HUD_FLAVOR_TRIPLE_KILL, H2_HUD_FLAVOR_KILLTACULAR,
 			H2_HUD_FLAVOR_KILL_FRENZY, H2_HUD_FLAVOR_KILLTROCITY, H2_HUD_FLAVOR_KILLIMANJARO };
+		int flavor = NONE;
 
-		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, chain[MIN(multiple_kills, 7) - 2], killing_player_index, dead_player_index);
+		if (multiple_kills >= 2)
+			flavor = chain[MIN(multiple_kills, 7) - 2];
+		else if (kills_in_a_row == 5)
+			flavor = H2_HUD_FLAVOR_KILLING_SPREE;
+		else if (kills_in_a_row == 10)
+			flavor = H2_HUD_FLAVOR_RUNNING_RIOT;
+		else if (kills_in_a_row == 15)
+			flavor = H2_HUD_FLAVOR_15_IN_A_ROW;
+		else if (kills_in_a_row == 20)
+			flavor = H2_HUD_FLAVOR_20_IN_A_ROW;
+		else if (kills_in_a_row > 20 && kills_in_a_row % 5 == 0)
+			flavor = H2_HUD_FLAVOR_25_IN_A_ROW;
+		else if (victim_kills_in_a_row >= 5)
+			flavor = H2_HUD_FLAVOR_BROKE_SPREE;
+		if (flavor != NONE)
+			h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, flavor, killing_player_index, dead_player_index);
 	}
-	switch (kills_in_a_row)
-	{
-		case 5: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_KILLING_SPREE, killing_player_index, dead_player_index); break;
-		case 10: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_RUNNING_RIOT, killing_player_index, dead_player_index); break;
-		case 15: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_15_IN_A_ROW, killing_player_index, dead_player_index); break;
-		case 20: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_20_IN_A_ROW, killing_player_index, dead_player_index); break;
-		case 25: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_25_IN_A_ROW, killing_player_index, dead_player_index); break;
-		default: break;
-	}
-	if (victim_kills_in_a_row >= 5)
-		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_BROKE_SPREE, killing_player_index, dead_player_index);
 }
 
 /* (game_engine.c game_engine_player_killed) a player's death on a Halo 2
@@ -3172,7 +3378,7 @@ static void h2_hud_wide_append(wchar_t *out, long out_count, wchar_t const *text
 
 static void h2_hud_ascii_append(wchar_t *out, long out_count, char const *text)
 {
-	wchar_t wide[24];
+	wchar_t wide[64];
 	long i;
 
 	for (i = 0; i < (long)NUMBEROF(wide) - 1 && text[i]; i++)
@@ -3263,6 +3469,208 @@ long h2_hud_weapon_object_definition(long weapon_index)
 	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
 
 	return weapon ? weapon->definition_index : NONE;
+}
+
+/* a Halo 2 weapon's prompt line or lines in this engine's custom message
+form: the hold verb "Hold", the action button "%action", the switch weapon
+button "%rotate-weapons" (drawn as the player's own button or key), the
+weapon's picture Halo 2's font's (its name where that font has none), a new line "|n"; buttons=FALSE: the words after
+the first button only (a line that follows this engine's own button) */
+/* (HALO_H2_PROMPT_NAMES=1: the weapon's name in its prompt, not its
+picture) */
+static boolean h2_hud_prompt_names(void)
+{
+	char const *value = getenv("HALO_H2_PROMPT_NAMES");
+
+	return value && atoi(value) != 0;
+}
+
+static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolean buttons, wchar_t *out, long out_count)
+{
+	boolean after_button = buttons;
+
+	out[0] = 0;
+	for (; *text; text++)
+	{
+		wchar_t c = *text;
+
+		if (c == L'\r')
+			continue;
+		if (c >= 0xE440 && c < 0xE470)
+		{
+			if (!after_button)
+				after_button = TRUE;
+			else
+				h2_hud_ascii_append(out, out_count, c == 0xE449 || c == 0xE46A ? "%rotate-weapons" : "%action");
+			continue;
+		}
+		if (!after_button)
+			continue;
+		if (c == L'\n')
+		{
+			if (!buttons)
+				break;
+			h2_hud_ascii_append(out, out_count, "|n");
+		}
+		else if (c == 0xE47C || c == 0xE47D)
+			h2_hud_ascii_append(out, out_count, "Hold");
+		else if (c >= 0xE100 && c < 0xE200)
+		{
+			/* (the weapon's picture, as Halo 2 draws it, where the font
+			made from Halo 2's has it; its name where not) */
+			wchar_t picture[2] = { h2_font_picture_character(hud_get_font_index(), c), 0 };
+
+			h2_hud_wide_append(out, out_count, picture[0] && !h2_hud_prompt_names() ? picture : name);
+		}
+		else if (c >= 0xE000 && c <= 0xF8FF)
+			continue;
+		else
+		{
+			wchar_t one[2] = { c, 0 };
+
+			h2_hud_wide_append(out, out_count, one);
+		}
+	}
+	/* (no trailing spaces: the picture's own space before nothing) */
+	{
+		long length = 0;
+
+		while (out[length])
+			length++;
+		while (length > 0 && out[length - 1] == L' ')
+			out[--length] = 0;
+	}
+}
+
+/* (hud.c hud_show_action_response) a Halo 2 weapon's pickup or swap
+prompt, and the dual wield prompt under it, in Halo 2's words with the
+weapon's own name: before, the name was the text of the kit weapon it is
+made from ("plasma pistol" for every one). The map's own prompt lines first
+(h2_hud_weapon_message), ours where it has none. In a game the prompt is a
+custom message with the player's buttons in it; out of one (a campaign
+level) this engine's pickup or swap message, its words after the button
+Halo 2's (no dual wield line). TRUE: the prompt is set.
+HALO_H2_WEAPON_PROMPT_OLD=1: as before */
+long h2_dual_wield_candidate(long unit_index);
+void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail);
+
+boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
+{
+	static wchar_t tails[4][256];
+	struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+	long object_index, definition_index, dual = NONE, k;
+	int which, which_dual = NONE;
+	char const *ours, *ours_dual = NULL;
+	wchar_t const *line, *name;
+	wchar_t *out;
+	wchar_t dual_words[64];
+	boolean in_game = game_engine_running();
+
+	if (!player || player->unit_index == NONE || local_player_index < 0 || local_player_index >= 4 ||
+		(getenv("HALO_H2_WEAPON_PROMPT_OLD") && atoi(getenv("HALO_H2_WEAPON_PROMPT_OLD"))))
+	{
+		return FALSE;
+	}
+	object_index = player->action_object_index;
+	switch (player->action_result)
+	{
+	case _player_action_result_pickup_weapon:
+	case _player_action_result_add_weapon_to_inventory:
+		which = H2_HUD_PROMPT_PICKUP, which_dual = H2_HUD_PROMPT_PICKUP_OR_DUAL;
+		ours = "Press %action to pick up ";
+		break;
+	case _player_action_result_swap_for_weapon:
+		which = H2_HUD_PROMPT_SWAP, which_dual = H2_HUD_PROMPT_SWAP_OR_DUAL;
+		ours = "Hold %action to swap for ";
+		break;
+	default:
+		object_index = NONE;
+		which = H2_HUD_PROMPT_DUAL;
+		ours = NULL;
+		break;
+	}
+	if (in_game)
+		dual = h2_dual_wield_candidate(player->unit_index);
+	if (object_index == NONE)
+		object_index = dual;
+	else if (dual != object_index)
+		dual = NONE;
+	definition_index = h2_hud_weapon_object_definition(object_index);
+	if (object_index == NONE || (k = h2_hud_weapon_entry(definition_index)) == NONE)
+		return FALSE;
+	h2_hud_localization_read();
+	name = h2_hud_weapon_words[k].name;
+	out = tails[local_player_index];
+	/* (our dual wield line: "Hold <switch weapon> to dual wield <name>") */
+	dual_words[0] = 0;
+	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), "Hold %rotate-weapons ");
+	h2_hud_wide_append(dual_words, NUMBEROF(dual_words), h2_hud_dual_wield_words());
+	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), " ");
+	/* (the map's line: with a weapon the left hand could take, its
+	pickup-or-dual or swap-or-dual line; without one, its own line and ours
+	for the dual wield under it) */
+	line = NULL;
+	if (dual != NONE && which_dual != NONE)
+	{
+		line = h2_hud_weapon_message(definition_index, which_dual);
+		if (!line)
+			ours_dual = "";
+	}
+	if (!line)
+		line = h2_hud_weapon_message(definition_index, which);
+	if (!in_game)
+	{
+		/* (this engine's message, the words after its button ours) */
+		if (!ours)
+			return FALSE;
+		if (line)
+			h2_hud_prompt_words(line, name, FALSE, out, 256);
+		else
+		{
+			out[0] = 0;
+			h2_hud_ascii_append(out, 256, strstr(ours, "to ") - 1);
+			h2_hud_wide_append(out, 256, name);
+		}
+		hud_set_state_message(local_player_index, which == H2_HUD_PROMPT_SWAP ? 4 : 0);
+		hud_h2_prompt_tail_set(local_player_index, out);
+		return TRUE;
+	}
+	if (line)
+		h2_hud_prompt_words(line, name, TRUE, out, 256);
+	else
+	{
+		out[0] = 0;
+		if (ours)
+		{
+			h2_hud_ascii_append(out, 256, ours);
+			h2_hud_wide_append(out, 256, name);
+		}
+		else
+		{
+			h2_hud_wide_append(out, 256, dual_words);
+			h2_hud_wide_append(out, 256, name);
+		}
+	}
+	/* (the map's swap line without its dual wield line: ours under it) */
+	if (ours_dual)
+	{
+		h2_hud_ascii_append(out, 256, "|n");
+		h2_hud_wide_append(out, 256, dual_words);
+		h2_hud_wide_append(out, 256, name);
+	}
+	hud_enable_custom_state_message(local_player_index, TRUE);
+	hud_set_state_text(local_player_index, out);
+	if (getenv("HALO_H2_EVENT_LOG"))
+	{
+		char text[256];
+		long i;
+
+		for (i = 0; i < 255 && out[i]; i++)
+			text[i] = out[i] < 0x80 ? (char)out[i] : '?';
+		text[i] = 0;
+		platform_log("h2 hud: weapon prompt: \"%s\"", text);
+	}
+	return TRUE;
 }
 
 /* a prompt's text with a count put in for U+E422 and its other glyphs

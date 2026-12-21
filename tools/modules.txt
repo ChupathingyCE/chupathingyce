@@ -212,7 +212,6 @@ port/linux/game/guide_logs.c                                        ui          
 port/linux/game/guide_record.c                                      delta             port-game
 port/linux/game/guide_switch.c                                      ui                port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
-port/linux/game/halo2/cache_file_formats.c                          modes/halo2       halo2
 port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h2_ai_budget.c                                modes/halo2       halo2
@@ -229,7 +228,9 @@ port/linux/game/halo2/h2_cinematics.c                               modes/halo2 
 port/linux/game/halo2/h2_collision_damage.c                         modes/halo2       halo2
 port/linux/game/halo2/h2_damage.c                                   modes/halo2       halo2
 port/linux/game/halo2/h2_dialogue.c                                 modes/halo2       halo2
+port/linux/game/halo2/h2_dual_fp.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_dual_wield.c                               modes/halo2       halo2
+port/linux/game/halo2/h2_sword.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_effects.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_emblem.c                                   modes/halo2       halo2
 port/linux/game/halo2/h2_emblem_net.c                               modes/halo2       halo2
@@ -241,10 +242,12 @@ port/linux/game/halo2/h2_host_compat.c                              modes/halo2 
 port/linux/game/halo2/h2_hud.c                                      modes/halo2       halo2
 port/linux/game/halo2/h2_hud_make.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_item_physics.c                             modes/halo2       halo2
+port/linux/game/halo2/h2_left_out.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_level.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_lighting.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_load_tags.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_loading.c                                  modes/halo2       halo2
+port/linux/game/halo2/h2_lobby_info.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_machine_riders.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_map_picture.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_map_source.c                               modes/halo2       halo2
@@ -355,6 +358,8 @@ port/linux/game/halo2/xbox_adpcm_encoder.c                          modes/halo2 
 port/linux/game/halo2/h2_ai_melee.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_ai_wander.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_glass.c                                    modes/halo2       halo2
+port/linux/game/halo2/h2_territories.c                              modes/halo2       halo2
+port/linux/game/halo2/h2_board_net.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_ai_round1.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_ai_round2.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_foliage.c                                  modes/halo2       halo2

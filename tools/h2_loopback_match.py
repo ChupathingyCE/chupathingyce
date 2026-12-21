@@ -165,10 +165,17 @@ def main():
     parser.add_argument("--title", type=int, choices=(2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
                         "or 3 (Halo 3)")
     parser.add_argument("--h2-maps", help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11): --title 2")
+    parser.add_argument("--client-h2-maps", help="the clients' Halo 2 maps folder when not the server's (an Xbox "
+                        "one, say, against a server on MCC's: the join is refused, saying which files differ)")
     parser.add_argument("--h3-maps", help="the folder of the Halo 3 maps (riverworld.map, ...): --title 3")
     parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map at least)")
     parser.add_argument("--map", help="the server's map (default zanzibar; riverworld with --title 3)")
     parser.add_argument("--gametype", default="slayer")
+    parser.add_argument("--playlist", help="the server's playlist instead of --map/--gametype: entries \"map game "
+                        "type\" separated by commas, played in turn (\"riverworld slayer,cyberdyne slayer,construct ctf\"), "
+                        "or the path of a playlist file")
+    parser.add_argument("--gametype-file", action="append", help="a game type file (name.toml) for the server's "
+                        "admin/gametypes, which a playlist entry can name (a short time_limit, say); repeatable")
     parser.add_argument("--clients", type=int, default=2)
     parser.add_argument("--seconds", type=float, default=180.0, help="how long the match runs once the clients start")
     parser.add_argument("--server-start", type=float, default=25.0, help="seconds the server gets to load first")
@@ -181,17 +188,29 @@ def main():
                         help="the last this many clients start in Halo 1 and join by starting again in Halo 2 mode "
                         "(the game list's switch), coming back to Halo 1 after the game")
     parser.add_argument("--null-clients", action="store_true", help="clients without a window, drawing nothing")
-    parser.add_argument("--server-address", default="127.0.0.1",
-                        help="the server's address (with --game-list, one of this machine's own that is not loopback: "
+    parser.add_argument("--server-address", default="",
+                        help="the server's address (default 127.0.0.2 on Linux, 127.0.0.1 elsewhere; with --game-list, one of this machine's own that is not loopback: "
                         "a game on loopback is not hosted for internet play; its announcements still go to loopback "
                         "alone)")
     parser.add_argument("--game-list", default="", metavar="LIST_SERVER",
                         help="the list server's list_server.py: the game list and a broker on this machine, and the "
                         "Halo 1 clients join from Online Games")
+    parser.add_argument("--broker-delay", type=float, default=0.0,
+                        help="seconds the broker holds each message (--game-list): a slow internet's join")
+    parser.add_argument("--time-limit", type=int, default=0,
+                        help="the game's time limit in minutes (0: the game type's own), for a game's end")
+    parser.add_argument("--client-delay", type=float, default=4.0,
+                        help="seconds between one client's start and the next's (a later client joins a game in "
+                        "progress)")
+    parser.add_argument("--join-invite", action="store_true",
+                        help="with --game-list: the clients start in Halo 2 mode with the server's invite, as a "
+                        "copy started again for a game of another title's list does (HALO_TITLE_JOIN), its menus "
+                        "up (no network test)")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
-    parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client")
+    parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client (@N:NAME=VALUE for "
+                        "client N alone)")
     args = parser.parse_args()
     title_maps = args.h3_maps if args.title == 3 else args.h2_maps
     if not title_maps:
@@ -205,13 +224,10 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     game = str(Path(args.game).resolve())
     addresses = client_addresses(args.clients)
-    # (Linux: the server on an address of its own, 127.0.0.2, unless one is
-    # given: a client's 127.0.0.1 is its own network.address - xnet.c -, so a
-    # server there was joined as the client itself and refused; macOS:
-    # 127.0.0.1)
-    server_address = args.server_address
-    if server_address == "127.0.0.1" and platform.system() == "Linux":
-        server_address = "127.0.0.2"
+    # (Linux: the server on an address of its own, 127.0.0.2 by default: a
+    # client's 127.0.0.1 is its own network.address - xnet.c -, so a server
+    # there was joined as the client itself and refused; macOS: 127.0.0.1)
+    server_address = args.server_address or ("127.0.0.2" if platform.system() == "Linux" else "127.0.0.1")
     processes = []
 
     def stop(*_):
@@ -241,7 +257,8 @@ def main():
         (work / "brokers.txt").write_text(f"127.0.0.1:{BROKER_PORT}\n")
         with open(work / "broker.log", "w") as log:
             processes.append(subprocess.Popen([sys.executable, str(here / "mqtt_loopback_broker.py"), "--port",
-                                               str(BROKER_PORT), "--log", str(work / "broker.log")],
+                                               str(BROKER_PORT), "--log", str(work / "broker.log"),
+                                               "--delay", str(args.broker_delay)],
                                               stdout=log, stderr=subprocess.STDOUT))
         with open(work / "list.log", "w") as log:
             processes.append(subprocess.Popen([sys.executable, str(Path(args.game_list).resolve()), "--address",
@@ -260,8 +277,24 @@ def main():
         }
         time.sleep(2)
     server_folder = work / "server"
+    gametype = "timed" if args.time_limit > 0 else args.gametype
     playlist = f"h{args.title}.txt"
-    server_data = data_folder(server_folder, args.halo_maps, title_maps, (playlist, f"{args.map} {args.gametype}\n"))
+    if args.playlist and Path(args.playlist).is_file():
+        entries = Path(args.playlist).read_text()
+    elif args.playlist:
+        entries = "".join(f"{entry.strip()}\n" for entry in args.playlist.split(",") if entry.strip())
+    else:
+        entries = f"{args.map} {gametype}\n"
+    server_data = data_folder(server_folder, args.halo_maps, title_maps, (playlist, entries))
+    if args.time_limit > 0:
+        (server_data / "admin" / "gametypes").mkdir(parents=True, exist_ok=True)
+        (server_data / "admin" / "gametypes" / "timed.toml").write_text(
+            f'base = "{args.gametype}"\nname = "Timed"\ntime_limit = {args.time_limit}\n')
+    if args.gametype_file:
+        gametypes = server_data / "admin" / "gametypes"
+        gametypes.mkdir(parents=True, exist_ok=True)
+        for file in args.gametype_file:
+            (gametypes / Path(file).name).write_text(Path(file).read_text())
     server_env = environment(server_folder, server_data, "gl", {
         **listed,
         **({"HALO_NET_LIST_GAMES": "true", "HALO_DEDICATED_PUBLIC": "true"} if args.game_list else {}),
@@ -273,18 +306,29 @@ def main():
         "HALO_NETWORK_TEST": "watch",
         "HALO_NETWORK_TEST_KILL": args.kill,
         "HALO_NET_ADDRESS": server_address,
-        "HALO_NET_BROADCAST": ",".join(sorted(set(["127.0.0.1", *addresses]))),
+        "HALO_NET_BROADCAST": ",".join(sorted(set(["127.0.0.1", server_address, *addresses]))),
         **pairs(args.server_env),
     }, pack)
     with open(server_folder / "out.log", "w") as log:
         processes.append(subprocess.Popen([game], cwd=server_folder, env=server_env, stdout=log, stderr=subprocess.STDOUT))
     server_process = processes[-1]
-    print(f"server: pid {processes[-1].pid}, {args.map} {args.gametype}; logs in {server_folder}", flush=True)
+    print(f"server: pid {processes[-1].pid}, {' / '.join(entries.split(chr(10))[:-1])}; logs in {server_folder}",
+          flush=True)
     time.sleep(args.server_start)
 
+    invite = ""
+    if args.join_invite:
+        try:
+            for line in (server_folder / "logs" / "debug.txt").read_text(errors="replace").splitlines():
+                if "Invite players with this link" in line and "halo://join/" in line:
+                    invite = "halo://join/" + line.split("halo://join/", 1)[1].split()[0]
+        except OSError:
+            pass
+        print(f"the server's invite: {invite[:24] + '...' if invite else 'none'}", flush=True)
     for number, address in enumerate(addresses, 1):
         folder = work / f"client-{number}"
-        data = data_folder(folder, args.halo_maps, title_maps, None)
+        client_maps = (title_maps[0], args.client_h2_maps) if args.client_h2_maps and args.title == 2 else title_maps
+        data = data_folder(folder, args.halo_maps, client_maps, None)
         extra = {
             **listed,
             **common,
@@ -292,8 +336,12 @@ def main():
             "HALO_TEST_INPUT": args.input or f"bot:{39 + 2 * number}",
             "HALO_NETWORK_TEST_SHOOT": args.shoot,
             "HALO_NET_ADDRESS": address,
-            "HALO_NET_BROADCAST": address if not address.startswith("127.") else "127.0.0.1",
-            **pairs(args.client_env),
+            "HALO_NET_BROADCAST": address if not address.startswith("127.") else server_address,
+            **({"HALO_NETWORK_TEST": "", "HALO_TITLE_JOIN": invite} if invite else {}),
+            **pairs(value for value in args.client_env or [] if not value.startswith("@")),
+            # (@N:NAME=VALUE: client N's alone - a second client's own emblem, say)
+            **pairs(value.split(":", 1)[1] for value in args.client_env or []
+                    if value.startswith(f"@{number}:")),
         }
 
         if number > args.clients - args.halo1_clients:
@@ -310,7 +358,7 @@ def main():
         with open(folder / "out.log", "w") as log:
             processes.append(subprocess.Popen([game], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT))
         print(f"client-{number}: pid {processes[-1].pid} at {address}; logs in {folder}", flush=True)
-        time.sleep(4)
+        time.sleep(args.client_delay)
 
     def keep_shots():
         # (a client that starts again, a game of another title's switch,

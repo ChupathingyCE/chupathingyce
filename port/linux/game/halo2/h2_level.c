@@ -81,6 +81,7 @@ const char *cache_files_map_directory(void);
 #include "scene_pack.h"
 #include "scene_packs.h"
 #include "cache_file_formats.h"
+#include "../content_map_header.h"
 #include "mcc_content.h"
 #include "tag_schema.h"
 #include "h2_sound.h"
@@ -468,7 +469,7 @@ enum
 	                                        halved to args[3] and made DXT1 - h2w_texture_reduced */
 	_derived_recipe_effect_dxt3,         /* an effect's sheet image: textures.dat's DXT3 (args[0] reference, args[1] bytes)
 	                                        made DXT5 - h2_effects.c h2fx_image_dxt3 */
-	_derived_recipe_effect_premultiplied /* (h2-bugfix1) an additive user's copy of an effect's sheet image on an Xbox map:
+	_derived_recipe_effect_premultiplied /* (h2-bugfix1) an additive user's copy of an effect's sheet image (Xbox or MCC):
 	                                        the cache's DXT3/DXT5/A8Y8/A4R4G4B4/A8R8G8B8 (args[0] reference, args[1] bytes,
 	                                        args[2] its format) with its colour times its alpha - h2_effects.c
 	                                        h2fx_image_premultiplied_copy, h2fx_premultiply_pixels */
@@ -8330,6 +8331,7 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 	s->water_pool_fresnel = NONE;
 	template_tag = h2_cache_reference(build->cache, t.address);
 	template_name = template_tag != NONE ? h2_cache_tag_name(build->cache, template_tag) : "";
+	h2_material_dump(build->cache, t.address, h2_cache_tag_name(build->cache, tag), template_name);
 	/* (shad: the runtime properties at 0x0C, 0x50 each, their diffuse map
 	the first reference) */
 	if (h2_cache_block(build->cache, t.address + 0x0C, 0x50, &count, &properties) && count > 0)
@@ -9124,8 +9126,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		if (strstr(template_name, "\\transparent\\two_alpha_detail_masked") && !foam && !getenv("HALO_H2_MATTE_ADD"))
 			s->blend = 0;
 		/* (a multiplayer object's glow - the teleporters' emitter beam and
-		energy, single planes - seen from both sides, as Halo 2 draws them) */
-		if (additive && strstr(h2_cache_tag_name(build->cache, tag), "objects\\multi\\") && !getenv("HALO_H2_ONE_SIDED_GLOW"))
+		energy, single planes - seen from both sides, as Halo 2 draws them;
+		and a multiplayer level's own, scenarios\shaders\multi\: Lockout's
+		gravity lift tube, a plasma column seen only on its near half and not
+		at all from inside) */
+		if (additive && (strstr(h2_cache_tag_name(build->cache, tag), "objects\\multi\\") ||
+				strstr(h2_cache_tag_name(build->cache, tag), "scenarios\\shaders\\multi\\")) && !getenv("HALO_H2_ONE_SIDED_GLOW"))
 			s->blend |= 0x100;
 		/* (plasma - the flywheels' lightning and static: its mask's glow
 		in its colours, added, not its offset map) */
@@ -9603,7 +9609,13 @@ plasma_done:;
 					alpha: the brightness -, which this engine's reflection pass
 					does not draw; unmasked, Cairo's panel_hab walls were red
 					sheets, 1.2x the tag test) */
+					/* (not Halo 2's defaults - shaders\default_bitmaps\bitmaps\default_additive_cube_map,
+					rasterizer\default_cube_map, 4x4 and black: a template's stand-in for an environment map the
+					shader left unset, which adds nothing on the Xbox; taken for a reflection, it marked the
+					surface reflective and took its specular away - the shotgun's, the sniper rifle's grip,
+					the rocket's hull dark. HALO_H2_DEFAULT_CUBES=1: as before) */
 					if ((strstr(template_name, "env") || strstr(template_name, "\\prt_")) && s->cube_bitmap == NONE && !getenv("HALO_H2_NO_ENV") &&
+						(!strstr(h2_cache_tag_name(build->cache, b), "\\default_") || getenv("HALO_H2_DEFAULT_CUBES")) &&
 						bitmap_tag_is_cube(build, b) && !(strstr(template_name, "fast_masked") && bitmap_tag_monochrome(build, b)) &&
 						(made = bitmap_for(build, b)) != NONE && build->bitmaps[made].type == 2)
 					{
@@ -9641,8 +9653,12 @@ plasma_done:;
 						glow_hue_read(build, b, s->glow_hue);
 						/* (plasma_one_channel_self_illumination: the raw map for the
 						renderer's pass, the fusion coils' channel colours whole -
-						h2_materials_render.c) */
-						if (strstr(template_name, "plasma_one_channel") && !getenv("HALO_H2_PLASMA_ILLUM_OFF") &&
+						h2_materials_render.c. Only with HALO_H2_PLASMA_ILLUM=1: this
+						engine's model pass draws no such pass, and a coil whose
+						glow went to it drew none - its H panels unlit, the same
+						whole as hurt. Otherwise the glow above, its colour the
+						object's change colour A by its health) */
+						if (strstr(template_name, "plasma_one_channel") && getenv("HALO_H2_PLASMA_ILLUM") && atoi(getenv("HALO_H2_PLASMA_ILLUM")) &&
 							h2_material_plasma_illum_colours(h2_cache_tag_name(build->cache, tag), s->plasma_illum_colours))
 						{
 							s->plasma_illum_bitmap = made;
@@ -9658,6 +9674,8 @@ plasma_done:;
 		h2_materials.c; HALO_H2_MATERIALS_OLD keeps the guesses below) */
 		if (!getenv("HALO_H2_MATERIALS_OLD"))
 			h2_material_read(build->cache, t.address, template_name, &s->material);
+		if (getenv("HALO_H2_DEBUG") && !s->material.known)
+			fprintf(stderr, "h2 materials: %s: template %s has no row\n", h2_cache_tag_name(build->cache, tag), template_name);
 		if (!getenv("HALO_H2_NO_DETAIL") && !s->material.known)
 		{
 			/* (the template's maps in its order - bump, base, detail, secondary
@@ -9949,7 +9967,7 @@ plasma_done:;
 			s->detail_bitmap[1] != NONE ? build->bitmaps[s->detail_bitmap[1]].path : "-", s->detail_scale[1],
 			s->environment_type == 1 ? " (blended by the base's alpha)" : "");
 	if (getenv("HALO_H2_DEBUG") && s->group != 'senv')
-		fprintf(stderr, "h2 level: shader %s: %c%c%c%c blend %d bitmap %ld (%s)\n", h2_cache_tag_name(build->cache, tag),
+		fprintf(stderr, "h2 level: shader %s (%s): %c%c%c%c blend %d bitmap %ld (%s)\n", h2_cache_tag_name(build->cache, tag), template_name,
 			(int)(s->group >> 24), (int)(s->group >> 16 & 255), (int)(s->group >> 8 & 255), (int)(s->group & 255), s->blend,
 			s->bitmap, s->bitmap != NONE ? build->bitmaps[s->bitmap].path : "-");
 	snprintf(s->path, sizeof(s->path), "h2\\shaders\\%s", tag_short_name(h2_cache_tag_name(build->cache, tag)));
@@ -11875,6 +11893,8 @@ H2_ALIGN static void geometry_add_whole(struct build *build, struct section cons
 					position[k] = s->positions[3 * n + k];
 					packed[k] = s->packed[3 * n + k];
 				}
+				if (n == 0 && !matrix && getenv("HALO_H2_FIND") && strstr(build->shaders[shader].path, getenv("HALO_H2_FIND")))
+					fprintf(stderr, "h2 find: %s at %.2f %.2f %.2f\n", build->shaders[shader].path, position[0], position[1], position[2]);
 				if (matrix)
 				{
 					float world[3], vector[3], turned[3];
@@ -11886,6 +11906,8 @@ H2_ALIGN static void geometry_add_whole(struct build *build, struct section cons
 							(position[0] * matrix[k] + position[1] * matrix[3 + k] + position[2] * matrix[6 + k]);
 					}
 					memcpy(position, world, sizeof(world));
+					if (n == 0 && getenv("HALO_H2_FIND") && strstr(build->shaders[shader].path, getenv("HALO_H2_FIND")))
+						fprintf(stderr, "h2 find: %s at %.2f %.2f %.2f (instance)\n", build->shaders[shader].path, position[0], position[1], position[2]);
 					for (axis = 0; axis < 3; axis++)
 					{
 						unpack_vector(packed[axis], vector);
@@ -15397,6 +15419,43 @@ H2_ALIGN static boolean sky_outdoor_ambient(struct build *build, short which, fl
 			return FALSE;
 	}
 	return rgb[0] + rgb[1] + rgb[2] > 0.0f;
+}
+
+/* (a scenario sky's clear colour - Halo 2's sky tag at 0xA0, after its
+animations block: what the frame shows where no geometry and no fog is.
+Relic's 0.12 0.16 0.19, the colour of its sea's water fog, under its dome's
+rim; Zanzibar's 0.28 0.36 0.39. FALSE none, or out of range) */
+H2_ALIGN static boolean sky_clear_color(struct build *build, short which, float rgb[3])
+{
+	struct h2_cache *cache = build->cache;
+	struct h2_cache_tag scenario, sky;
+	long count, i;
+	unsigned long skies;
+	unsigned char const *p;
+
+	if (!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
+		!h2_cache_block(cache, scenario.address + H2_SCENARIO_SKIES, 8, &count, &skies) || count <= which || which < 0)
+	{
+		return FALSE;
+	}
+	i = which;
+	if (which == 0)
+	{
+		for (i = 0; i + 1 < count && h2_cache_reference(cache, skies + 8 * i) == NONE; i++)
+			;
+	}
+	if (!h2_cache_tag_get(cache, h2_cache_reference(cache, skies + 8UL * (unsigned long)i), &sky) ||
+		(p = h2_cache_at(cache, sky.address + 0xA0, 12)) == NULL)
+	{
+		return FALSE;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		rgb[i] = readf(p + 4 * i);
+		if (!(rgb[i] >= 0.0f && rgb[i] <= 1.0f))
+			return FALSE;
+	}
+	return TRUE;
 }
 
 /* (a scenario sky's atmospheric fog - Halo 2's sky tag, its block at 0x48,
@@ -20623,23 +20682,23 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 	memset(&kit_build_result, 0, sizeof(kit_build_result));
 	/* (port) the player with MCC alone (Setup's Automatic way) has no Xbox
 	bloodgulch.map: the kit is made from a Halo Custom Edition or MCC
-	bloodgulch.map instead - the maps folder's, else MCC's own in the Halo
-	content folder - through the Custom Edition reader (scene_pack_ce.c), the
+	bloodgulch.map instead - the maps folder's, else the Custom Edition maps
+	folder's, else MCC's own in the Halo content folder - through the Custom Edition reader (scene_pack_ce.c), the
 	recipe's "map" line made a "cemap" line of that file's size and checksum */
 	if (!scene_pack_source_check(recipe, maps_directory, NULL, 0, NULL, why, sizeof(why)))
 	{
-		static char const *const folders[2] = { NULL, MCC_CONTENT_MAPS_DIRECTORY };
+		static char const *const folders[3] = { NULL, "d:\\maps_ce\\", MCC_CONTENT_MAPS_DIRECTORY };
 		long k;
 
-		for (k = 0; strstr(superset, "map bloodgulch\n") && k < 2; k++)
+		for (k = 0; strstr(superset, "map bloodgulch\n") && k < 3; k++)
 		{
 			char const *folder = folders[k] ? folders[k] : maps_directory;
 			unsigned char header[0x800];
 			char source_path[512];
 			FILE *source;
 			long size;
-			int opensauce;
-			enum cache_file_format format;
+			struct content_map_info info;
+			boolean mcc;
 
 			snprintf(source_path, sizeof(source_path), "%sbloodgulch.map", folder);
 			if ((source = fopen(source_path, "rb")) == NULL)
@@ -20652,10 +20711,13 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 			fseek(source, 0, SEEK_END);
 			size = ftell(source);
 			fclose(source);
-			format = cache_file_header_format(header, &opensauce);
-			if ((format != _cache_file_format_custom_edition_cache && format != _cache_file_format_mcc_cea_cache) ||
-				size <= 0)
+			/* (a Custom Edition map, or MCC's own Halo 1 map: 'head', 'foot'
+			at the end of the header, and its version; content_map_header.h) */
+			if (!content_map_probe(header, sizeof(header), &info) || info.footer != 1 ||
+				(info.compressed || (info.family != CONTENT_MAP_FAMILY_CUSTOM_EDITION &&
+				info.family != CONTENT_MAP_FAMILY_MCC)) || size <= 0)
 				continue;
+			mcc = info.family == CONTENT_MAP_FAMILY_MCC;
 			kit_source.custom_edition = TRUE;
 			/* (Halo PC's and MCC's multiplayer maps name the Warthog
 			mp_warthog: asked for by that name first - a build that fails on
@@ -20670,18 +20732,18 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 			effects and sounds 1.3 MB more tags a level carries, over the
 			Vita's multiplayer slot for Headlong; left out, as the Xbox kit
 			has none) */
-			kit_source.mcc = format == _cache_file_format_mcc_cea_cache;
+			kit_source.mcc = mcc;
 			if (!kit_recipe_text(superset, text, sizeof(text), TRUE) ||
 				!scene_pack_recipe_parse(text, (long)strlen(text), recipe, why, sizeof(why)) ||
 				!scene_pack_source_check(recipe, folder, NULL, 0, NULL, why, sizeof(why)))
 			{
 				platform_log("h2 level: the kit from %s (%s): %s", source_path,
-					format == _cache_file_format_mcc_cea_cache ? "MCC's own map" : "Halo Custom Edition's map", why);
+					mcc ? "MCC's own map" : "Halo Custom Edition's map", why);
 				memset(&kit_source, 0, sizeof(kit_source));
 				continue;
 			}
 			platform_log("h2 level: the kit (the game's globals, the player's weapons) from %s, %s",
-				source_path, format == _cache_file_format_mcc_cea_cache ? "MCC's own map" : "Halo Custom Edition's map");
+				source_path, mcc ? "MCC's own map" : "Halo Custom Edition's map");
 			kit_maps_directory = folder;
 			snprintf(folder_of_kit, sizeof(folder_of_kit), "%s", folder);
 			scene_packs_mcc_sound_hooks();
@@ -21135,6 +21197,8 @@ H2_ALIGN static short h2w_digit_shader(struct build *build, long shader_tag, int
 H2_ALIGN static void h2fx_dxt3_to_dxt5(unsigned char *block);
 H2_ALIGN static void h2fx_dxt5_premultiply(unsigned char *block);
 H2_ALIGN static int h2fx_premultiply_pixels(unsigned char *p, unsigned long size, int format);
+H2_ALIGN static unsigned long h2fx_mcc_swizzled(struct h2_cache *cache, unsigned char *p, unsigned long got, int format,
+	unsigned long w, unsigned long h, long levels);
 H2_ALIGN static boolean h2w_texture_reduced(unsigned char *p, unsigned long w, unsigned long h, unsigned long limit,
 	unsigned char **out, unsigned long *total, long *levels, unsigned long *out_w, unsigned long *out_h);
 H2_ALIGN static short h2w_meter_shader(struct build *build, long shader_tag, char const *name);
@@ -21228,7 +21292,14 @@ H2_ALIGN static boolean derived_make(struct h2_cache *cache, unsigned long flags
 		if (out)
 		{
 			memcpy(out, p, got);
-			if (h2fx_premultiply_pixels(out, got, (int)recipe->args[2]) != NONE)
+			int made = h2fx_premultiply_pixels(out, got, (int)recipe->args[2]);
+
+			/* (an MCC image's uncompressed levels swizzled as when it was
+			first made: h2fx_mcc_swizzled; a recipe without its size, an
+			older level's, as before) */
+			if (made != NONE && recipe->args[3])
+				got = h2fx_mcc_swizzled(cache, out, got, made, recipe->args[3] & 0xFFFF, recipe->args[3] >> 16, (long)recipe->args[4]);
+			if (made != NONE && got)
 				*pixels = out, *size = got, found = TRUE;
 			else
 				free(out);
@@ -25758,7 +25829,15 @@ H2_ALIGN static boolean level_make(
 						dat_converted_predicted++;
 				}
 			}
-			sidecar_add(build, &original, limit);
+			{
+				long sidecar_before = build->sidecar_count;
+
+				sidecar_add(build, &original, limit);
+				if (getenv("HALO_H2_TEXTURE_SIZES"))
+					fprintf(stderr, "TEXSIZE %s type %d format %d file %ux%u levels %u kept %ux%u levels %u%s\n", b->path, (int)original.type,
+						(int)original.format, original.width, original.height, original.mipmaps + 1, b->width, b->height, b->mipmaps + 1,
+						build->sidecar_count > sidecar_before ? " sidecar" : "");
+			}
 			/* (left in textures.dat, as it is there: its pixels offset a
 			range of its own, where the cache file's reads find the record) */
 			if (textures_from_dat && b->dat_straight && got)
@@ -27721,6 +27800,26 @@ H2_ALIGN static boolean level_make(
 						writef(o + 0x74, fog[5]);
 						platform_log("h2 level: sky %ld (scenario sky %d): its atmospheric fog %.3f %.3f %.3f, density %.2f, %.0f to %.0f",
 							k4, which, fog[0], fog[1], fog[2], fog[3], fog[4], fog[5]);
+						continue;
+					}
+				}
+				/* (no atmospheric fog: the sky's clear colour as the frame's
+				clear, no fog in it (density 0), before the dome rim's haze -
+				what shows under the dome's rim and past the sea's far edge.
+				With the haze (0.5 dense from 40 to 300 in the rim's grey),
+				Relic's horizon was a flat grey band and its far sea grey.
+				HALO_H2_SKY_CLEAR=0: as before) */
+				if (base_sky >= 0 && !(getenv("HALO_H2_SKY_CLEAR") && !atoi(getenv("HALO_H2_SKY_CLEAR"))))
+				{
+					short which2 = build->sky_count >= 1 ? build->sky_h2_index[base_sky < build->sky_count ? base_sky : 0] : 0;
+					float clear[3];
+
+					if (sky_clear_color(build, which2, clear) && clear[0] + clear[1] + clear[2] > 0.0f)
+					{
+						for (c = 0; c < 3; c++)
+							writef(o + 0x58 + 4 * c, clear[c]);
+						writef(o + 0x6C, 0.0f);
+						platform_log("h2 level: sky %ld: its clear colour %.3f %.3f %.3f", k4, clear[0], clear[1], clear[2]);
 						continue;
 					}
 				}
@@ -29801,6 +29900,23 @@ char const *h2_resource_directory(char const *preferred, char const *file)
 char const *h2_maps_directory(void)
 {
 	return h2_maps_directory_of("shared");
+}
+
+/* (models.c's model_get_marker_by_name) a marker a made model has on
+every permutation of its region (MODEL_PERMUTATION_ALL, the made vehicles'
+- the Warthog's and the turrets' "primary trigger", "gunner") found on
+whichever permutation the object shows: matched exactly, as this engine
+does, it was found by none, and a turret fired from its hull's origin along
+the hull, not from its barrel where its gunner aims. A Halo 2 level's
+only. HALO_H2_MARKER_EVERY_PERMUTATION=0: as before */
+boolean h2_model_marker_every_permutation(void)
+{
+	boolean h2_rules_level(void);
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H2_MARKER_EVERY_PERMUTATION") && !atoi(getenv("HALO_H2_MARKER_EVERY_PERMUTATION"));
+	return !off && h2_rules_level();
 }
 
 boolean h2_level_textures_missing(void)

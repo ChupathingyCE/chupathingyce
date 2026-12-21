@@ -7,42 +7,9 @@
 #include <string.h>
 #include <stdio.h>
 #include "h2_cache.h"
-#include "h2_territories.h"
 
 unsigned long halo_map_generation = 1;
 volatile unsigned long halo_settings_generation = 1;
-
-/* ---------- Halo 2's Territories (h2_territories.c, held back: it needs the
-King variant's Territories fields, game_engine.h) */
-
-unsigned char territories_active(void)
-{
-	return FALSE;
-}
-
-void h2_territories_map_loaded(struct h2_cache *cache, char const *map_name)
-{
-	(void)cache;
-	(void)map_name;
-}
-
-void h2_territories_map_cleared(void)
-{
-}
-
-long h2_territories_hud(long player_index, long *holders, long *contenders, real *fractions, long maximum, real *charge)
-{
-	(void)player_index; (void)holders; (void)contenders; (void)fractions; (void)maximum;
-	if (charge)
-		*charge = 0.0f;
-	return 0;
-}
-
-long h2_territories_held(long player_index, real_point3d *centers, long maximum)
-{
-	(void)player_index; (void)centers; (void)maximum;
-	return 0;
-}
 
 /* (render_epoch.h) this engine's one game thread */
 int halo_thread_index(void)
@@ -377,16 +344,59 @@ int h2_menu_offline_zero(void)
 	return 0;
 }
 
+/* (the beta's XBOX LIVE, HALO_H2_BETA_MENU: the game list's Halo 2 games,
+this engine's browser.c - those this copy plays as its own title, open to
+it - taken once a browse asks for them) */
+#include "../../src/browser.h"
+#include "titles.h"
+static struct
+{
+	struct browser_game games[BROWSER_MAXIMUM_GAMES];
+	int count;
+} h2_menu_listed;
+
 void h2_menu_offline_browse(int on)
 {
-	(void)on;
+	struct browser_game *games = h2_menu_listed.games;
+	int count, k;
+
+	h2_menu_listed.count = 0;
+	if (!on)
+		return;
+	count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
+	for (k = 0; k < count; k++)
+	{
+		if (games[k].title || (games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]))
+			continue;
+		games[h2_menu_listed.count++] = games[k];
+	}
 }
 
 int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
 {
-	(void)index;
-	(void)entry;
-	return 0;
+	struct browser_game const *game;
+	int c;
+
+	if (index < 0 || index >= h2_menu_listed.count)
+		return 0;
+	game = &h2_menu_listed.games[index];
+	memset(entry, 0, sizeof(*entry));
+	snprintf(entry->id, sizeof(entry->id), "%s", game->invite);
+	for (c = 0; c < (int)sizeof(entry->name) - 1 && c < BROWSER_NAME_LENGTH && game->name[c]; c++)
+		entry->name[c] = game->name[c] >= 32 && game->name[c] < 127 ? (char)game->name[c] : '?';
+	snprintf(entry->map, sizeof(entry->map), "%s", game->map_title[0] ? game->map_title : game->map);
+	snprintf(entry->gametype, sizeof(entry->gametype), "%s", game->gametype);
+	snprintf(entry->rules, sizeof(entry->rules), "%s", game->joins_locked ? "That game takes no new players now." :
+		game->gametype[0] ? game->gametype : "Halo 2");
+	snprintf(entry->players_line, sizeof(entry->players_line), "%d of %d players", game->players, game->maximum_players);
+	entry->players = game->players;
+	entry->maximum = game->maximum_players;
+	entry->score_limit = game->score_limit;
+	entry->bots = game->bots;
+	entry->compatible = !game->joins_locked;
+	entry->locked = game->locked;
+	entry->halo2 = 1;
+	return 1;
 }
 
 int h2_menu_offline_status(char *text, int size)
@@ -398,9 +408,8 @@ int h2_menu_offline_status(char *text, int size)
 
 int h2_menu_offline_join(char const *id, char const *password)
 {
-	(void)id;
 	(void)password;
-	return 0;
+	return id && id[0] && browser_join(id, 0);
 }
 
 /* (Ark's carnage_report.c: its postgame statistics, which this engine
@@ -409,8 +418,31 @@ carnage_report_read - menu round 3) */
 #include "carnage_report.h"
 void carnage_report_log(struct carnage_report const *report, char const *why)
 {
-	(void)report;
-	(void)why;
+	/* (a line a row, said again only when it changes: the loopback tests
+	compare the host's and the joiners' lines) */
+	static char said[CARNAGE_REPORT_MAXIMUM_ROWS][160];
+	static long said_count = -1;
+	long k;
+
+	if (report->row_count != said_count)
+	{
+		said_count = report->row_count;
+		platform_log("h2 pcr: %s: %ld rows", why, report->row_count);
+	}
+	for (k = 0; k < report->row_count && k < CARNAGE_REPORT_MAXIMUM_ROWS; k++)
+	{
+		struct carnage_report_row const *row = &report->rows[k];
+		char line[160];
+
+		snprintf(line, sizeof(line), "%s: score %s (%ld) kills %ld deaths %ld assists %ld best spree %u medals %ld%s",
+			row->name, row->score, row->score_value, row->kills, row->deaths, row->assists, (unsigned)row->h2.best_spree,
+			row->h2_medal_total, row->h2_known ? "" : " (no medal record)");
+		if (strcmp(line, said[k]))
+		{
+			snprintf(said[k], sizeof(said[k]), "%s", line);
+			platform_log("h2 pcr: row %ld: %s", k, line);
+		}
+	}
 }
 
 /* (Ark's port_config.c, as Halo 2's settings screen asks: this engine's

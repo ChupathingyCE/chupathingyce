@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 24,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins; 24: the subtitles popup's words) */
+	H2_MENU_FILE_VERSION = 25,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	H2_MENU_MAXIMUM_TEXTS = 640,
 	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */
@@ -362,6 +362,9 @@ boolean h2_menu_image_make(struct h2_cache *cache, long bitmap_tag, short image,
 
 /* whether the loaded level is Halo 2's main menu scene */
 boolean h2_menu_scene(void);
+boolean h2_menu_shell_standing_in(void);
+void h2_menu_join_from_outside(int system_link);
+void h2_menu_outside_join_update(void);
 
 /* whether the dev switch asks for it (HALO_H2_MENU=1), or the game hub did */
 boolean h2_menu_wanted(void);
@@ -407,9 +410,9 @@ int h2_menu_postgame_draw(void);
 boolean h2_menu_postgame_wanted(void);
 boolean h2_menu_postgame_up(void);
 
-/* (player_control.c) whether Halo 2's pause has the local player's
-controller */
-boolean h2_menu_pause_has_controller(short local_player_index);
+/* (player_control.c) whether Halo 2's pause has a controller (the first:
+the one that drives it), the player's input not the player's while it does */
+boolean h2_menu_pause_has_controller(short gamepad_index);
 
 /* (main.c, each frame) the main menu asks for Halo 2's once, when the dev
 switch is on */

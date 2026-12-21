@@ -2021,6 +2021,7 @@ boolean unit_approve_weapon_swap(
 	boolean approved;
 	short inventory_index;
 
+	HALO2({ int h2_dual_wield_approve_swap(long, long); int h2_answer = h2_dual_wield_approve_swap(unit_index, weapon_index); /* port: a Halo 2 dual wielder's right hand, by retail Halo 2's rules for each hand (h2_dual_wield.c) */ if (h2_answer >= 0) return (boolean)h2_answer; })
 	weapon_definition_get(weapon->definition_index);
 	approved = TRUE;
 	if (unit_get_current_weapon_index(unit_index)!=NONE)
@@ -6338,7 +6339,7 @@ boolean unit_update(
 			ai_handle_damage(
 				unit_index,
 				unit->unit.delayed_damage_attacker_object_index,
-				unit->unit.last_damage_category,
+				HALO2_ELSE(unit->unit.last_damage_category & 0xFF /* port: a Halo 2 kill's marks above it, h2_medals.c */, unit->unit.last_damage_category),
 				unit->unit.delayed_damage_peak,
 				NULL,
 				TRUE);
@@ -9530,7 +9531,7 @@ void unit_cause_player_melee_damage(
 				melee_response_effect_index =
 					weapon_definition->weapon.melee_attack_response.index;
 			}
-		}
+		} HALO2({ long h2_sword_strike_damage(long, long, long *, boolean); /* port: Halo 2's energy sword: its lunge's blow on the one it lunged at and its battery (h2_sword.c) */ melee_damage_effect_index = h2_sword_strike_damage(unit_index, melee_damage_effect_index, &best_object_index, breakable_surface_index!=NONE); })
 
 #ifdef HALO_GAME_BROWSER
 		/* port: the Shadowrun prototype's Spirit Animal: its blow while it
@@ -11652,7 +11653,7 @@ void unit_preprocess_node_orientations(
 				struct animation_aiming_screen_bounds const *looking_bounds =
 					&unit_seat->looking_screen_bounds;
 
-				if (unit->unit.animation.looking_screen_index != NONE &&
+				if (unit->unit.animation.looking_screen_index != NONE HALO2(&& !__extension__ ({ boolean halo2_mode_active(void); /* port: Halo 2 mode, a seat with no looking screen of its own (the turret's gunner, the Warthog's driver and gunner, the Banshee's pilot on the Spartan's graph) looks with its aim alone: the look overlay still chosen for the seat before (the standing one's, units.c picks it once) through an empty screen was its first frame, a corner - the head and body turned hard right */ halo2_mode_active() && !(looking_bounds->negative_yaw_frame_count | looking_bounds->positive_yaw_frame_count | looking_bounds->negative_pitch_frame_count | looking_bounds->positive_pitch_frame_count) && !(getenv("HALO_H2_LOOK_UNSCREENED") && atoi(getenv("HALO_H2_LOOK_UNSCREENED"))); })) &&
 					(animation = unit_animation_get_fitting(animation_graph,
 						unit->unit.animation.looking_screen_index, model_node_count)) != NULL)
 				{
@@ -13159,7 +13160,7 @@ static void unit_boarding_eject(
 	for (k = 0; k < UNIT_BOARDING_MAXIMUM_VICTIMS && unit_boarding_victims[k].unit_index != NONE &&
 		unit_boarding_victims[k].unit_index != occupant_index && unit_boarding_victims[k].unit_index != 0; k++)
 		;
-	if (ejection[0] && k < UNIT_BOARDING_MAXIMUM_VICTIMS && unit_start_user_animation(occupant_index, graph_index, ejection, FALSE))
+	if (ejection[0] && k < UNIT_BOARDING_MAXIMUM_VICTIMS && __extension__ ({ extern boolean h2_board_net_start_animation(long unit_index, long graph_index, char const *name); h2_board_net_start_animation(occupant_index, graph_index, ejection); }))
 	{
 		unit_boarding_victims[k].unit_index = occupant_index;
 		unit_boarding_victims[k].vehicle_index = vehicle_index;
@@ -13212,8 +13213,8 @@ void units_boarding_update(
 	long now = game_time_get();
 
 	if (network_game_distributed_client())
-		return;
-	unit_boarding_victims_update();
+		{ extern void h2_board_net_client_tick(void); h2_board_net_client_tick(); return; }
+	unit_boarding_victims_update(); { extern void h2_board_net_test_tick(void); h2_board_net_test_tick(); }
 	object_iterator_new(&iterator, _object_mask_biped, 0);
 	while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
 	{

@@ -65,6 +65,10 @@ Logs: HALO_H3_SOUND1_LOG=1 (every start), =2 (and the Custom Edition sounds
 seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 */
 
+/* (glibc names the recursive mutex type only with its extensions on) */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "cseries.h"
 #include "h3_sound1.h"
 #include "h3_cache.h"
@@ -3041,7 +3045,7 @@ void h3_sound1_level_loaded(struct h3_cache *cache, char const *map_name)
 		pthread_mutex_init(&s1.lock, NULL);
 		pthread_cond_init(&s1.work, NULL);
 		pthread_mutexattr_init(&recursive);
-#ifdef __linux__
+#if defined(__GLIBC__)
 		pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE_NP);
 #else
 		pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);

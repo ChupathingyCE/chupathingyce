@@ -851,7 +851,7 @@ boolean projectile_update(
 			valid_real_vector3d(&new_velocity),
 			"projectile velocity is bad after steering.");
 
-		HALO2(if (__extension__ ({ boolean h3_phys_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: spec h3/physics.md P-21: speed by the distance flown (h3_spec_physics.c) */ h3_phys_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed); })) { } else)
+		HALO2(if (__extension__ ({ boolean h3_phys_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: spec h3/physics.md P-21: speed by the distance flown (h3_spec_physics.c) */ boolean h2_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: Halo 2's speed over its acceleration range (h2_projectiles.c) */ h3_phys_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed) || h2_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed); })) { } else)
 		if (projectile->projectile.deceleration_timer >= 1.0f)
 		{
 			if (speed > definition->projectile.final_velocity &&
@@ -1495,7 +1495,7 @@ static void projectile_detonate(
 		NULL,
 		TRUE);
 
-	if (projectile->object.parent_object_index != NONE &&
+	if (HALO2(!h2_attached_first &&) projectile->object.parent_object_index != NONE &&
 		definition->projectile.attached_detonation_damage.index != NONE)
 	{
 		struct damage_data damage;

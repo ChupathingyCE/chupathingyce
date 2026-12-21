@@ -3107,15 +3107,21 @@ void h2_scripts_skull_sound(void)
 /* (biped_ragdoll <unit>): hs_doc "given a dead biped, turns on ragdoll" */
 H2_ALIGN static void biped_ragdoll_evaluate(short function_index, long thread_index, boolean initialize)
 {
+#ifdef HALO_PORT_RAGDOLLS
 	void ragdolls_unit_died(long unit_index);
+#endif
 	long *a = arguments_any(function_index, thread_index, 1, initialize);
 	struct object_datum *object;
 
 	if (!a)
 		return;
 	object = a[0] != NONE ? object_try_and_get(a[0]) : NULL;
+#ifdef HALO_PORT_RAGDOLLS
 	if (object && object->object.type == _object_type_biped && TEST_FLAG(object->object.damage_flags, _object_dead_bit))
 		ragdolls_unit_died(a[0]);
+#else
+	(void)object;
+#endif
 	hs_return(thread_index, 0);
 }
 
@@ -4672,6 +4678,38 @@ boolean h2_scripts_postprocess(
 	start too ("not automatically": a script makes them by name). The
 	shipped maps' come so from the tool; the builder's names do not */
 	object_names_postprocess(scenario, FALSE);
+	/* (a name the scripts use whose object the level does not make - its
+	placement left out, or of a kind not made -: its references make
+	nothing and find no object, logged once a name) */
+	{
+		unsigned char logged[MAXIMUM_OBJECT_NAMES_PER_SCENARIO / 8];
+
+		memset(logged, 0, sizeof(logged));
+		for (i = 0; i < c.node_count; i++)
+		{
+			struct hs_syntax_node const *node = &c.nodes[i];
+			short name_index;
+			struct scenario_object_name const *name;
+
+			if (!node->datum_header || !(node->flags & NODE_PRIMITIVE) || (node->flags & NODE_GLOBAL) ||
+				!HS_TYPE_IS_OBJECT_NAME(node->constant_type))
+			{
+				continue;
+			}
+			name_index = (short)node->data;
+			if (name_index < 0 || name_index >= scenario->object_names.count || name_index >= MAXIMUM_OBJECT_NAMES_PER_SCENARIO ||
+				(logged[name_index / 8] & (1 << (name_index % 8))))
+			{
+				continue;
+			}
+			name = TAG_BLOCK_GET_ELEMENT(&scenario->object_names, name_index, struct scenario_object_name);
+			if (name->runtime_object_type != NONE)
+				continue;
+			logged[name_index / 8] |= (unsigned char)(1 << (name_index % 8));
+			platform_log("h2 scripts: object name %.31s names no object of the level's: its script references make nothing",
+				name->name);
+		}
+	}
 	h2_scripts_globals.count = 0;
 	h2_scripts_globals.sound_count = 0;
 	h2_scripts_globals.hidden_count = 0;
@@ -5329,6 +5367,12 @@ static void kill_volumes_update(void)
 					player_index != NONE ? " (a player's)" : "");
 				unit_kill(iterator.index);
 				h2_scripts_globals.kills++;
+			}
+			/* (a flag or a ball is the game type's and may not be deleted:
+			objects.c halts. It lies there until its game type sends it home,
+			as it does any dropped flag or ball) */
+			else if (object->object.type == _object_type_weapon && weapon_is_flag(iterator.index))
+			{
 			}
 			else
 			{

@@ -78,7 +78,8 @@ enum
 	its player's left hand, to the host in its next updates, and the host's table of
 	every unit's left weapon, to its clients when it changes and twice a
 	second (h2_dual_wield.c). Kept whatever the build, as the two above.
-	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c) */
+	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c,
+	and 56 a dedicated server's playlist there, h2_lobby_info.c) */
 	_distributed_message_h2_dual_wield = 55,
 	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
 	armour, colours -, a joiner's to the host and the host's table to every

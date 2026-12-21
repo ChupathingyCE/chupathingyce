@@ -77,6 +77,11 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include <stdlib.h>
 #include <string.h>
 
+/* (h2_sword.c) */
+void h2_sword_player_action(long unit_index, void *player_action);
+boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, char *attack_tick);
+void h2_sword_update(void);
+
 void platform_log(char const *format, ...);
 void h2_spec_probe_update(void);
 void h2_spec_probe_tick_end(void);
@@ -153,10 +158,10 @@ static void spec_switches(void)
 	/* (h2-build5: spec h2/vehicles.md V-1f, the spec writer's round 4 - the caps scale with the stick) */
 	sw.stick = spec_switch("VEHICLE_STICK", 1);
 	sw.deaths = spec_switch("DEATHS", 1);
-	/* (h2-build5: OFF by default, opt-in - the Banshee's canopy / hatches (not a measured rule), and VBO-1 / VBO-2 of
-	h2_vehicle_boost.c, the brake-light and headlight rules marked as taken from decompilations: the owner's rule keeps
-	decompilation-derived code opt-in) */
-	sw.hatch = spec_switch("VEHICLE_HATCH", 0);
+	/* (the Banshee's canopy, the Scorpion's and Spectre's hatches: on by default - the canopy shut while a pilot
+	sits, open while one gets in or out and while it is empty, as Halo 2 plays them; HALO_H2_SPEC_VEHICLE_HATCH=0: the
+	canopy held open. VBO-1 / VBO-2 of h2_vehicle_boost.c, the brake-light and headlight rules, stay opt-in) */
+	sw.hatch = spec_switch("VEHICLE_HATCH", 1);
 	sw.vbo = getenv("HALO_H2_VBO_DECOMP") && atoi(getenv("HALO_H2_VBO_DECOMP"));
 	/* (HALO_H2_SPEC_ACTION_REMOTE=0: the action delay for this machine's own players only) */
 	sw.action_remote = spec_switch("ACTION_REMOTE", 1);
@@ -353,10 +358,9 @@ void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed,
 /* (units.c, each unit's update, before its controls are used) Halo 2's boost (h2_vehicle_boost.c: the rise,
 peak, fall and dead time of a vehicle that has one, and its sound) - written for Project Ark's units.c and never
 called in this engine before: held, the driver's crouch (BOOST_LT: his left trigger) and the stick forward.
-h2-build5 (audit M-3 / M-4): only the boost power runs by default, and only for a player's driving (spec
-h2/vehicles.md V-3 measures a player holding LT; it says nothing of AI drivers boosting); the hatch / canopy
-(HALO_H2_SPEC_VEHICLE_HATCH=1) and the brake-tick rule VBO-1 (HALO_H2_VBO_DECOMP=1: taken from decompilations)
-are opt-in */
+h2-build5 (audit M-3 / M-4): the boost power for a player's driving only (spec h2/vehicles.md V-3 measures a
+player holding LT; it says nothing of AI drivers boosting); the hatch / canopy on by default
+(HALO_H2_SPEC_VEHICLE_HATCH=0: held open); the brake-tick rule VBO-1 opt-in (HALO_H2_VBO_DECOMP=1) */
 void h2_spec_vehicle_unit_update(long unit_index)
 {
 	void h2_vehicle_boost_update_parts(long unit_index, unsigned long parts);
@@ -1433,6 +1437,8 @@ void h2_spec_player_action(long player_index, long unit_index, void *player_acti
 	unsigned long now_flags;
 	real now_trigger;
 
+	/* (the energy sword's fire button swings it: h2_sword.c) */
+	h2_sword_player_action(unit_index, player_action);
 	if (!spec_level() || slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || !(unit = unit_try_and_get(unit_index)))
 		return;
 	/* BOOST_LT (spec h2/vehicles.md V-3): a driver's left trigger - his grenade - is the vehicle's boost, its crouch */
@@ -1934,6 +1940,12 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 
 	if (!spec_level() || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
 		return;
+	if (sw.log)
+		platform_log("h2 spec play %ld: melee starts: %s, %d ticks, the blow at %d", (long)game_time_get(),
+			weapon_index != NONE ? spec_short_name(object_get(weapon_index)->definition_index) : "-", (int)*ticks, (int)*attack_tick);
+	/* (the energy sword's swing and lunge are its own: h2_sword.c) */
+	if (h2_sword_melee_start(biped_index, weapon_index, ticks, attack_tick))
+		return;
 	/* (h2-build8, MELEE_SPEED: his speed on the ground, his fall, at the press - before any lunge) */
 	if (sw.melee_speed)
 	{
@@ -2235,6 +2247,7 @@ void h2_spec_play_tick_end(void)
 void h2_spec_play_update(void)
 {
 	h2_spec_probe_update();
+	h2_sword_update();
 	if (spec_level() && sw.lunge)
 		spec_lunge_update();
 	if (spec_level() && sw.flips)
