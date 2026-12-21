@@ -420,7 +420,11 @@ void h2_emblem_net_lobby_tick(void)
 
 	h2_emblem_net_game_check();
 	if (!h2_emblem_net_lobby_wanted())
+	{
+		/* (the next lobby is told at once) */
+		h2_emblem_net_lobby.told_at = 0;
 		return;
+	}
 	/* (this machine's, as the lobby's rows find it: h2_menu.c) */
 	own = network_game_client_get_machine_index(global_network_game_client_get());
 	if (host)
@@ -446,7 +450,6 @@ void h2_emblem_net_lobby_tick(void)
 	/* (a joiner: its own players to the host, now and then) */
 	if (h2_emblem_net_lobby.told_at && now - h2_emblem_net_lobby.told_at < H2_EMBLEM_NET_LOBBY_RESEND_MS)
 		return;
-	h2_emblem_net_lobby.told_at = now;
 	for (k = 0; k < game->player_count && count < EMBLEM_NET_PLAYERS; k++)
 	{
 		struct network_player const *player = &game->players[k];
@@ -461,6 +464,10 @@ void h2_emblem_net_lobby_tick(void)
 	if (getenv("HALO_H2_EMBLEM_NET_LOG") && atoi(getenv("HALO_H2_EMBLEM_NET_LOG")) >= 2)
 		platform_log("h2 emblem net: lobby: this machine %d, %d players (the first's machine %d), %d told", (int)own, (int)game->player_count,
 			game->player_count > 0 ? (int)game->players[0].machine_index : -1, (int)count);
+	/* (its players not in the game's list yet: tried again next frame) */
+	if (!count)
+		return;
+	h2_emblem_net_lobby.told_at = now;
 	h2_emblem_net_lobby_send(&message, count, NONE);
 	if (count && !h2_emblem_net_lobby.logged && h2_emblem_net_log())
 		platform_log("h2 emblem net: %d of this machine's players' emblems told the lobby's host", (int)count);

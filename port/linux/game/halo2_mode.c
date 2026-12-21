@@ -1946,6 +1946,14 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 2)
 			h2_menu_outside_join_update();
 	}
+	/* (the lobby's emblems and player models before the first game, whichever
+	menu the lobby is under) */
+	{
+		void h2_emblem_net_lobby_tick(void);
+
+		if (halo2_mode_game() == 2)
+			h2_emblem_net_lobby_tick();
+	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
 	/* (Halo 3 mode: Halo 3's own front end - the Xbox 360 mainmenu.map's,
