@@ -17,7 +17,7 @@ green of a new profile).
 
 In a game the host decides: a joiner tells the host its own players'
 appearances, the host checks and keeps every machine's and tells every
-joiner the table (the distributed netcode's kind 56, as Halo 2's emblems are
+joiner the table (the distributed netcode's kind 60, as Halo 2's emblems are
 carried: h2_emblem_net.h), a player spawns as the model the host has for it,
 and every machine puts each player's armour and colours on its unit
 (h3_players.inc made the models).
