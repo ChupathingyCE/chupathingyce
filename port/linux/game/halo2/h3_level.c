@@ -19990,7 +19990,12 @@ H3_ALIGN static boolean level_read(struct build *build)
 		units above the ground, over most of the haze, so the sky dome came out
 		at its plain albedo: white. From the player's first starting location
 		now. HALO_ODST_VIEW_MIDDLE=1: as before) */
-		if (h3_odst && build->start_known && !(getenv("HALO_ODST_VIEW_MIDDLE") && atoi(getenv("HALO_ODST_VIEW_MIDDLE"))))
+		/* (Halo 3 too where no frame pass draws the atmosphere a pixel from the eye - bgfx, or the pass switched off -
+		and the sky's maps hold it: Valhalla's bounds' middle is 938 units up, over all of its haze (height scales 150
+		and 5), so its dome - a near-black albedo lit by the inscatter alone - was made black, the dark sky looking up.
+		HALO_H3_VIEW_MIDDLE=1: as before) */
+		if ((h3_odst ? !(getenv("HALO_ODST_VIEW_MIDDLE") && atoi(getenv("HALO_ODST_VIEW_MIDDLE"))) :
+			!h3_frame_atmosphere_enabled() && !build->menu_level && env_float("HALO_H3_VIEW_MIDDLE", 0.0f) == 0.0f) && build->start_known)
 		{
 			platform_log("h3 level: the atmosphere's view point the player's start %.1f %.1f %.1f (the bounds' middle %.1f %.1f %.1f)",
 				build->start_point[0], build->start_point[1], build->start_point[2] + 0.6f, build->view_point[0], build->view_point[1], build->view_point[2]);
@@ -25894,7 +25899,11 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 					writef(o + 0x70, fog[4]);
 					writef(o + 0x74, fog[5]);
 				}
-				if (fog[3] >= 0.99f && atmosphere_sky_hidden(build))
+				/* (only where the frame pass draws that haze: a renderer with no pass - bgfx - was left a sky of nothing,
+				Guardian's background black. There the sky model is kept, its maps made through the sky's atmosphere.
+				HALO_H3_SKY_HAZE_ALONE=1: no model there either, as before) */
+				if (fog[3] >= 0.99f && (h3_frame_atmosphere_enabled() || env_float("HALO_H3_SKY_HAZE_ALONE", 0.0f) != 0.0f) &&
+					atmosphere_sky_hidden(build))
 				{
 					sky_model = FALSE;
 					make_frame->sky_inscatter = TRUE;
