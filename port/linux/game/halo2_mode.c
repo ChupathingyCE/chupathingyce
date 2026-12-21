@@ -1908,6 +1908,10 @@ static boolean front_end_testing(void)
 		harness on levels begun from Halo 2's menus, the saved game's test) */
 		if (getenv("HALO_TEST_FRONT_END") && getenv("HALO_TEST_FRONT_END")[0] == '1' && !(test && test[0]))
 			testing = FALSE;
+		/* (HALO_TEST_FRONT_END=2: with debug.network_test too - a test's joined copy sees the front end between
+		its server's games, as a player's does) */
+		if (getenv("HALO_TEST_FRONT_END") && getenv("HALO_TEST_FRONT_END")[0] == '2')
+			testing = FALSE;
 		/* (and a dedicated server, HALO_DEDICATED: no one sits at its front
 		end, and its playlist hosts the games) */
 		if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
@@ -2045,6 +2049,7 @@ void halo2_mode_menu_update(void)
 		void h3_menu_basic_update(void);
 		unsigned long system_milliseconds(void);
 		static boolean started, menu_asked;
+		boolean h3_net_lobby_kept(boolean *forge);
 		char const *asked_mission = getenv("HALO_H3_START_MISSION");
 		boolean menu_ready;
 
@@ -2065,10 +2070,15 @@ void halo2_mode_menu_update(void)
 			if (h3_shell_since && (direct_join_command_line_pending() || direct_join_active()))
 				h3_shell_since = system_milliseconds();
 		}
+		if (h3_shell_since && !h3_menu_basic_active() && h3_menu_wanted())
+		{
+			void h3_net_outside_game_keep(void);
+
+			h3_net_outside_game_keep();
+		}
 		/* (HALO_H3_LOBBY_BACK_MS: another wait) */
 		{
 			char const *back = getenv("HALO_H3_LOBBY_BACK_MS");
-			boolean h3_net_lobby_kept(boolean *forge);
 			/* (a mission asked for in its place: this engine's main menu is shown, 2.5 s as before) */
 			unsigned long wait = back && back[0] ? (unsigned long)atol(back) :
 				h3_shell_standing_in() || h3_net_lobby_kept(NULL) ? H3_FRONT_END_AFTER_MS : 2500UL;
@@ -2084,7 +2094,10 @@ void halo2_mode_menu_update(void)
 		}
 		else if (!main_menu_is_active())
 			menu_asked = FALSE;
-		else if (!menu_asked && menu_ready && (!asked_mission || !asked_mission[0]) && h3_menu_wanted())
+		/* (over a network game's connection only a lobby known to the front end has its level loaded: asked for once
+		it is) */
+		else if (!menu_asked && menu_ready && (!asked_mission || !asked_mission[0]) && h3_menu_wanted() &&
+			(game_connection() == _game_connection_local || h3_net_lobby_kept(NULL)))
 		{
 			menu_asked = TRUE;
 			started = TRUE;
