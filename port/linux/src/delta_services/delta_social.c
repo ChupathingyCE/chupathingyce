@@ -152,7 +152,12 @@ int delta_social_join(int title, const char *handle, char *line, int size)
 		delta_services_copy(line, size, "Sign in to Delta to join your friends.");
 		return DELTA_SERVICE_OFFLINE;
 	}
-	for (index = 0; handle && handle[0] && kept.read && index < kept.state.friend_count; index++)
+	if (!kept.read)
+	{
+		delta_services_copy(line, size, "Your Delta friends list is on its way.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	for (index = 0; handle && handle[0] && index < kept.state.friend_count; index++)
 	{
 		if (!strcmp(kept.state.friends[index].handle, handle))
 			buddy = &kept.state.friends[index];
