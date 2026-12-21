@@ -5876,13 +5876,23 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	(bubbleshield_physical: self-illumination 0.52 0.35 0.11 at intensity 0,
 	edge fade tints 0 and 0.004 - near black as stored). Its stand-in base was
 	added whole, 50% grey through the level's exposure: a solid white dome.
-	Drawn now as its self-illumination colour at HALO_H3_HALOGRAM_GLOW (0.25;
-	0: the old look), added: a faint gold sphere one sees through */
+	Drawn as its self-illumination colour, added, as strong as the tag says:
+	its intensity (0 here) plus its edge fade's centre tint (0.004) - next to
+	nothing, as the original draws it: the shell one sees is its effect's
+	sphere particles (h3_effects.inc draws their meshes).
+	HALO_H3_HALOGRAM_GLOW=x: that strength instead (0.25 was the gold sphere
+	drawn before those meshes were) */
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
-		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_GLOW", 0.25f) > 0.0f)
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_GLOW", 1.0f) > 0.0f)
 	{
-		float unused[2], colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, k = env_float("HALO_H3_HALOGRAM_GLOW", 0.25f);
+		float unused[2], colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, k = 0.0f;
+		float strength[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", unused);
+
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", strength);
+		shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", centre);
+		k = getenv("HALO_H3_HALOGRAM_GLOW") ? env_float("HALO_H3_HALOGRAM_GLOW", 0.25f) :
+			strength[0] + (centre[0] + centre[1] + centre[2]) / 3.0f;
 
 		if ((illum_tag == NONE || !bitmap_is_real(build, illum_tag)) &&
 			shader_constant(build, postprocess, template_tag, "self_illum_color", colour) && colour[0] + colour[1] + colour[2] > 0.05f)
