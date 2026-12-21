@@ -120,9 +120,9 @@ this file); the make keeps rfix6's baked decorators where it can't */
 static int h3_foliage_gl_capable(void)
 {
 #ifdef HALO_BGFX
-	/* (not while bgfx draws the frame: this draw is OpenGL's) */
+	/* (bgfx's: its own draw, h3_foliage_bgfx.inl) */
 	if (bg_active())
-		return 0;
+		return bg_h3_foliage_capable();
 #endif
 	return !h3_foliage_gl.failed;
 }
@@ -254,6 +254,13 @@ static BOOL h3_foliage_gl_ready(void)
 
 static void h3_foliage_gl_release(void)
 {
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_foliage_release();
+		return;
+	}
+#endif
 	h3_foliage_gl.slot = -1;
 	h3_foliage_gl.generation = 0;
 	h3_foliage_gl.light_serial = 0;
@@ -277,6 +284,13 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 	int i, last_set = -1;
 	GLuint sampler;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_foliage_draw(frame);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !frame || !frame->draw_count || !h3_foliage_gl_ready())
 		return;
 	/* (the slot's data: uploaded again when it is another's or new) */

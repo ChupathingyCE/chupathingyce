@@ -21,7 +21,8 @@ What it compiles, through the very functions a draw's shaders go through
   at a map's loading screen (d3d8_shader_prep.inl's prep_start), and again
   without display.hdr's glow;
 - in a build with Halo 2 mode, the programs of its own passes
-  (bg_check_halo2) and of a Halo 3 level's frame pass (bg_check_halo3_frame);
+  (bg_check_halo2) and of a Halo 3 level's frame pass and decorators
+  (bg_check_halo3_frame);
 - an OpenSauce map's forms, which no stock key has (bg_check_opensauce):
   each model lighting program lit for each pixel with its world position
   handed on, and a model pixel key of the stock list with each mix of the
@@ -356,6 +357,9 @@ static void bg_check_halo3_frame(void)
 
 	for (index = 0; index < BG_H3F_PROGRAMS; index++)
 		bg_check_shader(bg_h3f_sources[index], TRUE, 0, names[index]);
+	/* (and its decorators': h3_foliage_bgfx.inl) */
+	bg_check_shader(bg_h3fo_vertex_source, FALSE, 0, "halo3_decorators_vertex");
+	bg_check_shader(bg_h3fo_fragment_source, TRUE, 0, "halo3_decorators_pixel");
 }
 #endif
 

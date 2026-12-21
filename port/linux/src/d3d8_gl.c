@@ -109,6 +109,11 @@ static void bg_h3_frame_float(int on);
 static void bg_h3_frame_effects_mark(void);
 static void bg_h3_frame_keep(void);
 static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, float measured[2]);
+/* its decorators (h3_foliage_bgfx.inl) */
+struct halo_h3_foliage_frame;
+static int bg_h3_foliage_capable(void);
+static void bg_h3_foliage_release(void);
+static void bg_h3_foliage_draw(const struct halo_h3_foliage_frame *frame);
 #endif
 #ifndef HALO_CONSOLE_NO_GPU_TRACE
 /* the draw list's frame (the tracing section): 0 its start, 1 its end, 2

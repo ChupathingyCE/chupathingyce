@@ -3281,6 +3281,7 @@ static BOOL bg_h3_frame_float_on;
 /* (a Halo 3 level's model draw's fog colour at a quarter: bg_draw) */
 static BOOL bg_h3_quarter_fog;
 static void bg_h3f_programs_make(void);
+static void bg_h3fo_make(void);
 static void bg_h3_frame_number(uint32_t frame_number);
 #define bg_wide_back_buffer() (bg.wide_targets && (hdr.active || bg_h3_frame_float_on))
 #else
@@ -11034,6 +11035,7 @@ static BOOL bg_initialize(void)
 	bg.h2u = bgfx_create_uniform("h2u", BGFX_UNIFORM_TYPE_VEC4, BG_H2_UNIFORMS);
 	bg_h2_install();
 	bg_h3f_programs_make();
+	bg_h3fo_make();
 #endif
 	bg.ready = TRUE;
 	bgfx_set_view_mode(0, BGFX_VIEW_MODE_SEQUENTIAL);
@@ -11044,8 +11046,9 @@ static BOOL bg_initialize(void)
 }
 
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
-/* a Halo 3 level's frame pass */
+/* a Halo 3 level's frame pass, and its decorators */
 #include "h3_frame_bgfx.inl"
+#include "h3_foliage_bgfx.inl"
 #endif
 
 /* HALO_BGFX_SHADER_CHECK (game issue #1833) */
