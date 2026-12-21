@@ -2181,14 +2181,12 @@ int halo2_mode_version_shown(void)
 /* (ui_widget.c, the main menu's music) Halo 2 mode: this engine's main menu
 is Halo 2's front end's stand-in, never heard; Halo 3 mode's basic front end
 stands over it likewise (halo2/h3_menu_basic.c) */
+#ifdef HALO_HALO2
 int halo2_mode_menu_music_off(void)
 {
-#ifdef HALO_HALO2
 	return halo2_mode_game() == 2 || (halo2_mode_game() == 3 && h3_menu_basic_active());
-#else
-	return 0;
-#endif
 }
+#endif
 
 int halo2_mode_shell_hidden(void)
 {
