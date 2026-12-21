@@ -514,24 +514,47 @@ static boolean render_particle_model(
 	alpha = definition->shader.framebuffer_blend_function && !TEST_FLAG(definition->shader.flags, 1) ?
 		fade * 255.0f : (real)(pixel >> 24) * fade;
 	pixel = (pixel & 0x00ffffff) | ((unsigned long)(byte)PIN(alpha, 0.0f, 255.0f) << 24);
-	for (triangle = 0; triangle < triangle_count; triangle++)
 	{
-		short corner;
+		/* (the faces turned to the viewer are drawn, as a model's are: a shell of an outer and an inner
+		skin shows its outer one from outside and its inner one from within, not both over each other.
+		HALO_H2_PARTICLE_MODEL_FACES=0: both, -1: those turned away) */
+		static int faces = 2;
 
-		for (corner = 0; corner < NUMBER_OF_VERTICES_PER_QUADRILATERAL; corner++)
+		if (faces == 2)
+			faces = getenv("HALO_H2_PARTICLE_MODEL_FACES") ? atoi(getenv("HALO_H2_PARTICLE_MODEL_FACES")) : 1;
+		for (triangle = 0; triangle < triangle_count; triangle++)
 		{
-			unsigned short index = indices[3 * triangle + (corner < 3 ? corner : 2)];
-			float const *v = vertices + 5 * (index < header[1] ? index : 0);
-			real_point3d point;
+			struct model_vertex *first = out;
+			short corner;
 
-			point.x = position->x + v[0] * size;
-			point.y = position->y + v[1] * size;
-			point.z = position->z + v[2] * size;
-			matrix4x3_transform_point(&render.frustum.world_to_view, &point, &out->point);
-			out->texture_coordinates.x = sprite->bounds.x0 + v[3] * (sprite->bounds.x1 - sprite->bounds.x0);
-			out->texture_coordinates.y = sprite->bounds.y0 + v[4] * (sprite->bounds.y1 - sprite->bounds.y0);
-			out->color = pixel;
-			out++;
+			for (corner = 0; corner < NUMBER_OF_VERTICES_PER_QUADRILATERAL; corner++)
+			{
+				unsigned short index = indices[3 * triangle + (corner < 3 ? corner : 2)];
+				float const *v = vertices + 5 * (index < header[1] ? index : 0);
+				real_point3d point;
+
+				point.x = position->x + v[0] * size;
+				point.y = position->y + v[1] * size;
+				point.z = position->z + v[2] * size;
+				matrix4x3_transform_point(&render.frustum.world_to_view, &point, &out->point);
+				out->texture_coordinates.x = sprite->bounds.x0 + v[3] * (sprite->bounds.x1 - sprite->bounds.x0);
+				out->texture_coordinates.y = sprite->bounds.y0 + v[4] * (sprite->bounds.y1 - sprite->bounds.y0);
+				out->color = pixel;
+				out++;
+			}
+			if (faces)
+			{
+				/* (the viewer is the view's origin: a face is turned to it when its normal points back along the way to it) */
+				real_vector3d ab, ac, normal;
+				real facing;
+
+				ab.i = first[1].point.x - first[0].point.x, ab.j = first[1].point.y - first[0].point.y, ab.k = first[1].point.z - first[0].point.z;
+				ac.i = first[2].point.x - first[0].point.x, ac.j = first[2].point.y - first[0].point.y, ac.k = first[2].point.z - first[0].point.z;
+				cross_product3d(&ab, &ac, &normal);
+				facing = normal.i * first[0].point.x + normal.j * first[0].point.y + normal.k * first[0].point.z;
+				if ((faces > 0) == (facing > 0.0f))
+					first[1].point = first[2].point = first[3].point = first[0].point;
+			}
 		}
 	}
 	rasterizer_dynamic_vertices_unlock(vertex_buffer_index);
