@@ -73,6 +73,8 @@ static struct
 	short words_from[NUMBEROF(h3pu_words)];
 	/* the drawing's view, in pixels */
 	float width, height;
+	/* how far the pass's own space is right of the screen's left edge (the report's: h3_report_ui.inc) */
+	float shift;
 } h3pu;
 
 /* ---------- private code: the load */
@@ -229,8 +231,8 @@ static void h3pu_load(boolean campaign)
 wider or taller one than Halo 3's 16:9 */
 static void h3pu_rectangle(short const *bounds, float *x0, float *y0, float *x1, float *y1)
 {
-	*x0 = bounds[1] <= 0 ? 0.0f : h3fu_left + h3fu_scale * (float)bounds[1];
-	*x1 = bounds[3] >= H3FU_FRAME_WIDTH - 1 ? h3pu.width : h3fu_left + h3fu_scale * (float)bounds[3];
+	*x0 = bounds[1] <= 0 ? -h3pu.shift : h3fu_left + h3fu_scale * (float)bounds[1];
+	*x1 = bounds[3] >= H3FU_FRAME_WIDTH - 1 ? h3pu.width - h3pu.shift : h3fu_left + h3fu_scale * (float)bounds[3];
 	*y0 = bounds[0] <= 0 ? 0.0f : h3fu_top + h3fu_scale * (float)bounds[0];
 	*y1 = bounds[2] >= H3FU_FRAME_HEIGHT - 1 ? h3pu.height : h3fu_top + h3fu_scale * (float)bounds[2];
 }
@@ -243,7 +245,7 @@ static void h3pu_blur(short const *bounds)
 		return;
 	h3pu_rectangle(bounds, &x0, &y0, &x1, &y1);
 	/* (the pass takes the rows bottom up) */
-	halo_screen_blur_pass(x0 / h3pu.width, 1.0f - y1 / h3pu.height, x1 / h3pu.width, 1.0f - y0 / h3pu.height, H3PU_BLUR_PASSES);
+	halo_screen_blur_pass((x0 + h3pu.shift) / h3pu.width, 1.0f - y1 / h3pu.height, (x1 + h3pu.shift) / h3pu.width, 1.0f - y0 / h3pu.height, H3PU_BLUR_PASSES);
 }
 
 static void h3pu_plain(short top, short left, short bottom, short right, float alpha, float red, float green, float blue)
@@ -576,6 +578,7 @@ boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view)
 {
 	if (!view || !h3_pause_ui_available(view->campaign))
 		return FALSE;
+	h3pu.shift = 0.0f;
 	h3pu.width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
 	h3pu.height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
 	if (h3pu.width < 16.0f || h3pu.height < 16.0f)
