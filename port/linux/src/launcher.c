@@ -2020,6 +2020,11 @@ static void build_rows(void)
 				row->value_color = COLOR_GREEN;
 				snprintf(row->help, sizeof(row->help), "Press again to stop. GET goes on from where it stopped.");
 				break;
+			case WORKSHOP_TITLE_STOPPED:
+				snprintf(row->value, sizeof(row->value), "Stopped");
+				snprintf(row->help, sizeof(row->help), "Press to go on from where it stopped. "
+					"The Guide's Workshop tab can delete it.");
+				break;
 			case WORKSHOP_TITLE_NOT_OWNED:
 				snprintf(row->value, sizeof(row->value), "Not owned");
 				snprintf(row->help, sizeof(row->help), "This Steam account doesn't own MCC. Press to open its store page.");

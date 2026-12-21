@@ -351,6 +351,10 @@ int steam_link_get_title(int title);
 int steam_link_title_progress(int title, unsigned long long *done, unsigned long long *total, char *error,
 	int error_size);
 void steam_link_title_stop(int title);
+/* whether a stopped (or failed) title download left its part, with none
+running; DELETE: that part deleted (steam_link_discard_follow, each frame) */
+int steam_link_title_part_kept(int title);
+void steam_link_title_discard(int title);
 /* a QR code as text for a terminal (UTF-8 half blocks, two rows a line): 1 and the lines in out */
 int steam_link_qr_text(const char *text, char *out, int size);
 /* UNLINK pressed once (SETTINGS' STEAM ACCOUNT): the next press unlinks */
@@ -385,6 +389,8 @@ no Steam link, the game's calls doing nothing, their arguments unevaluated */
 #define steam_link_get_title(a0) ((void)sizeof(a0), 0)
 #define steam_link_title_progress(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), STEAM_BRIDGE_ITEM_UNKNOWN)
 #define steam_link_title_stop(a0) ((void)sizeof(a0), (void)0)
+#define steam_link_title_part_kept(a0) ((void)sizeof(a0), 0)
+#define steam_link_title_discard(a0) ((void)sizeof(a0), (void)0)
 #endif
 
 /* ---------- the platform (posix_steam_bridge.c, win32_steam_bridge.c) */

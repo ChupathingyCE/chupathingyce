@@ -81,7 +81,11 @@ shared.map and the multiplayer maps, h2_fonts, the game variants; its
 preload and terminals, about 15 GB, no mode reads); 976739, halo3/
 (Halo 3's multiplayer: maps with its info folder, the variants). ODST
 (1064222) and Reach's multiplayer (1064226) are their app info's, their
-folders not checked yet: whole depots until their modes are ready. */
+folders not checked yet: whole depots until their modes are ready. Reach:
+1064226 is its multiplayer DLC's (the same DLC app pattern as Halo 2's and
+Halo 3's); 1064225 is its campaign and firefight, and it has
+haloreach/maps/shared.map, so Reach is likely to need both before it is
+shown. */
 static const struct steam_bridge_title titles[STEAM_TITLE_COUNT] =
 {
 	{ "vanilla", "Halo CE", 976734, { NULL }, 0, "halo1/maps/bloodgulch.map", "About 4.3 GB", 1 },

@@ -587,6 +587,41 @@ void steam_link_title_stop(int title)
 		content_cancel(id);
 }
 
+/* where a title's depot is put together before it is moved into MCC's install */
+static int title_part_path(unsigned long long id, char *path, int size)
+{
+	return pipe_folder[0] && snprintf(path, (size_t)size, "%s/steamapps/downloading/976730/%u", pipe_folder,
+		(unsigned)(id & ~STEAM_CONTENT_DEPOT_BIT)) < size;
+}
+
+int steam_link_title_part_kept(int title)
+{
+	struct steam_content_progress progress;
+	const char *why;
+	char path[STEAM_BRIDGE_PATH_SIZE + 64];
+	unsigned long long id;
+
+	folder_default();
+	if (!title_depot(title, &id) || !title_part_path(id, path, sizeof(path)) ||
+		!steam_bridge_platform_is_folder(path))
+	{
+		return 0;
+	}
+	return !content_progress(id, &progress, &why) || (progress.state != STEAM_CONTENT_ITEM_DOWNLOADING &&
+		progress.state != STEAM_CONTENT_ITEM_QUEUED);
+}
+
+void steam_link_title_discard(int title)
+{
+	char text[STEAM_BRIDGE_ID_SIZE];
+	unsigned long long id;
+
+	if (!title_depot(title, &id))
+		return;
+	snprintf(text, sizeof(text), "%llu", id);
+	steam_link_discard(text);
+}
+
 /* ---------- STOP on a GET: stopped, what it had put together kept (a GET
 goes on from it: steam_content.c keeps each chunk already there) */
 void steam_link_stop(const char *id_text)
@@ -634,8 +669,16 @@ void steam_link_discard_follow(void)
 		if (!id || (content_progress(id, &progress, &why) && (progress.state == STEAM_CONTENT_ITEM_DOWNLOADING)))
 			continue;
 		discard_ids[slot] = 0;
-		if (pipe_folder[0] && snprintf(path, sizeof(path), "%s/steamapps/workshop/downloads/976730/%llu", pipe_folder,
-			id) < (int)sizeof(path) && steam_bridge_platform_is_folder(path))
+		/* (a title's depot: its part in MCC's downloading folder) */
+		if ((id & STEAM_CONTENT_DEPOT_BIT) && title_part_path(id, path, sizeof(path)) &&
+			steam_bridge_platform_is_folder(path))
+		{
+			platform_log("Steam: depot %u's download stopped; its part deleted", (unsigned)(id & ~STEAM_CONTENT_DEPOT_BIT));
+			steam_bridge_platform_remove_folder(path);
+		}
+		else if (!(id & STEAM_CONTENT_DEPOT_BIT) && pipe_folder[0] && snprintf(path, sizeof(path),
+			"%s/steamapps/workshop/downloads/976730/%llu", pipe_folder, id) < (int)sizeof(path) &&
+			steam_bridge_platform_is_folder(path))
 		{
 			platform_log("Workshop: item %llu's download stopped; its part deleted", id);
 			steam_bridge_platform_remove_folder(path);
@@ -827,6 +870,8 @@ int steam_link_title_progress(int title, unsigned long long *done, unsigned long
 	return STEAM_BRIDGE_ITEM_UNKNOWN;
 }
 void steam_link_title_stop(int title) { (void)title; }
+int steam_link_title_part_kept(int title) { (void)title; return 0; }
+void steam_link_title_discard(int title) { (void)title; }
 int steam_link_progress(const char *id_text, unsigned long long *done, unsigned long long *total, char *error,
 	int error_size)
 {

@@ -858,7 +858,31 @@ int workshop_browser_title(int title, char *value, int value_size)
 	}
 	if (!steam_link_linked(NULL, 0))
 		return WORKSHOP_TITLE_LINK;
+	if (steam_link_title_part_kept(title))
+	{
+		if (value && value_size > 0)
+			snprintf(value, (size_t)value_size, "STOPPED");
+		return WORKSHOP_TITLE_STOPPED;
+	}
 	return WORKSHOP_TITLE_GET;
+}
+
+int workshop_browser_title_part_kept(int title)
+{
+	int state = workshop_browser_title(title, NULL, 0);
+
+	return (state == WORKSHOP_TITLE_STOPPED || state == WORKSHOP_TITLE_FAILED) && link_offered() &&
+		steam_link_title_part_kept(title);
+}
+
+int workshop_browser_title_discard(int title)
+{
+	if (!workshop_browser_title_part_kept(title))
+		return 0;
+	/* (deleted once nothing holds its files: steam_link_discard_follow) */
+	steam_link_title_discard(title);
+	platform_log("Workshop: MCC's %s download deleted", steam_bridge_title(title)->name);
+	return 1;
 }
 
 const char *workshop_browser_title_button(int title)
@@ -869,6 +893,7 @@ const char *workshop_browser_title_button(int title)
 	case WORKSHOP_TITLE_LINK: return "LINK";
 	case WORKSHOP_TITLE_GETTING: return link_offered() ? "STOP" : NULL;
 	case WORKSHOP_TITLE_FAILED: return "RETRY";
+	case WORKSHOP_TITLE_STOPPED: return "RESUME";
 	case WORKSHOP_TITLE_NOT_OWNED: return "STORE";
 	case WORKSHOP_TITLE_STEAM: return "OPEN STEAM";
 	default: return NULL;
@@ -881,6 +906,7 @@ int workshop_browser_title_press(int title)
 	{
 	case WORKSHOP_TITLE_GET:
 	case WORKSHOP_TITLE_FAILED:
+	case WORKSHOP_TITLE_STOPPED:
 		if (link_offered())
 			return steam_link_get_title(title);
 		/* (steamcmd: GET is the player's yes to it, as the Halo CE files row's) */
