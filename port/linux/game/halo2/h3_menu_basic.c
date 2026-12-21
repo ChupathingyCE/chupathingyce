@@ -866,7 +866,8 @@ static void online_row(short k, char *text, long size, char *value, long value_s
 	struct basic_online const *game = &basic.online[k];
 
 	snprintf(text, (size_t)size, "%s  -  %s", game->name[0] ? game->name : "Halo 3", game->map);
-	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)game->maximum, game->closed ? "  CLOSED" : "");
+	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)(game->maximum > 16 ? 16 : game->maximum),
+		game->closed ? "  CLOSED" : "");
 }
 
 static void game_row(short k, char *text, long size, char *value, long value_size)
@@ -875,7 +876,9 @@ static void game_row(short k, char *text, long size, char *value, long value_siz
 	short map = map_of_file(game->map);
 
 	snprintf(text, (size_t)size, "%s  -  %s", game->leader[0] ? game->leader : "Player", map != NONE ? basic.maps[map].title : game->map);
-	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)game->maximum, game->playing ? "  IN GAME" : "");
+	/* (Halo 3's games hold 16 players: this engine advertises its own most) */
+	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)(game->maximum > 16 ? 16 : game->maximum),
+		game->playing ? "  IN GAME" : "");
 }
 
 /* ---------- public code */
