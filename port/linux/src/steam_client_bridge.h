@@ -41,8 +41,8 @@ Two backends, behind the same calls, one or both in a session:
   sign-in only (steam_bridge_cmd.c), as the download step. The game never
   asks for, keeps or passes a password: without a saved sign-in,
   steam_bridge_sign_in_needed, and steam_bridge_sign_in opens a terminal
-  running steamcmd for the player to sign in. steamcmd also installs the
-  Halo CE parts of MCC (steam_bridge_install_mcc). The Steam client still
+  running steamcmd for the player to sign in. steamcmd also installs a
+  game's files from MCC (steam_bridge_install_title). The Steam client still
   subscribes, through the item's page (workshop_browser.c).
 
 The core (steam_client_bridge.c), the client backend and steamcmd's text
@@ -168,10 +168,59 @@ own Steam library; "" steamcmd's own */
 void steam_bridge_set_download_folder(const char *path);
 /* steamcmd: a terminal opened running steamcmd's sign-in */
 int steam_bridge_sign_in(void);
-/* steamcmd: the Halo CE depots of MCC fetched and placed as MCC's install
-in steamcmd's library; its state as STEAM_BRIDGE_ITEM_* */
-int steam_bridge_install_mcc(void);
-int steam_bridge_mcc_state(void);
+/* steamcmd: a title's depot of MCC (steam_bridge_title) fetched and placed
+in MCC's install in the game's own library; its state as STEAM_BRIDGE_ITEM_* */
+int steam_bridge_install_title(int title);
+int steam_bridge_title_state(int title);
+
+/* ---------- MCC's games, one table (steam_client_bridge.c)
+
+What each game's files are on Steam: Halo: The Master Chief Collection
+(app 976730) keeps each game's multiplayer files in a depot of its own
+(Steam's public app info names them; Steam gives a depot only to an
+account that owns MCC). A download takes only the folders the game's mode
+reads and puts them where MCC's own install has them, in the game's own
+library: <library>/steamapps/common/Halo The Master Chief Collection/, so
+each mode's finder reads them in place (steam_workshop_mcc_folder). We
+never host these files. */
+
+enum
+{
+	STEAM_TITLE_HALO1 = 0,
+	STEAM_TITLE_HALO2,
+	STEAM_TITLE_HALO3,
+	STEAM_TITLE_ODST,
+	STEAM_TITLE_REACH,
+	STEAM_TITLE_COUNT,
+	STEAM_TITLE_MAXIMUM_PARTS = 6,
+};
+
+/* MCC's install folder in a Steam library's steamapps/common */
+#define STEAM_BRIDGE_MCC_INSTALL "Halo The Master Chief Collection"
+
+struct steam_bridge_title
+{
+	/* the game's mode id (game.pack_menus) and its name for players */
+	const char *id;
+	const char *name;
+	/* MCC's depot with the game's multiplayer files */
+	unsigned depot;
+	/* the depot's folders the mode reads ('/' between, each ending in '/');
+	none: the whole depot */
+	const char *parts[STEAM_TITLE_MAXIMUM_PARTS];
+	int part_count;
+	/* a file in MCC's install that is there once the files are */
+	const char *check;
+	/* about how much is downloaded, in the player's words */
+	const char *size;
+	/* offered to players: 0 for a game whose mode isn't ready yet (built, hidden) */
+	int shown;
+};
+
+/* the which-th (STEAM_TITLE_*), NULL past the last */
+const struct steam_bridge_title *steam_bridge_title(int title);
+/* a title by its mode id: STEAM_TITLE_*, or -1 */
+int steam_bridge_title_find(const char *id);
 
 /* ---------- the backends (steam_bridge_api.c, steam_bridge_cmd.c) */
 
@@ -189,9 +238,9 @@ struct steam_bridge_backend
 	void (*tick)(void);
 	/* steamcmd: a sign-in is needed now (a download said so) */
 	int (*needs_sign_in)(void);
-	/* steamcmd: MCC's Halo CE depots fetched and placed; its STEAM_BRIDGE_ITEM_* */
-	int (*install_mcc)(void);
-	int (*mcc_state)(void);
+	/* steamcmd: a title's depot of MCC fetched and placed; its STEAM_BRIDGE_ITEM_* */
+	int (*install_title)(int title);
+	int (*title_state)(int title);
 	/* an installed item: removed (the client: unsubscribed; a downloader:
 	its own copy deleted) and fetched again; whether this backend holds it */
 	int (*remove)(unsigned long long id);
@@ -293,6 +342,15 @@ bytes and the error's word */
 int steam_link_get(const char *id_text);
 int steam_link_progress(const char *id_text, unsigned long long *done, unsigned long long *total, char *error,
 	int error_size);
+/* MCC's files for a title (steam_bridge_title): its depot downloaded by the
+game's own client into MCC's install in the game's own library
+(steam_content_get_depot). 0 when not linked or the title has no depot;
+its STEAM_BRIDGE_ITEM_* with bytes and the error's word ("Not owned"); STOP
+keeps what it put together for the next GET */
+int steam_link_get_title(int title);
+int steam_link_title_progress(int title, unsigned long long *done, unsigned long long *total, char *error,
+	int error_size);
+void steam_link_title_stop(int title);
 /* a QR code as text for a terminal (UTF-8 half blocks, two rows a line): 1 and the lines in out */
 int steam_link_qr_text(const char *text, char *out, int size);
 /* UNLINK pressed once (SETTINGS' STEAM ACCOUNT): the next press unlinks */
@@ -324,6 +382,9 @@ no Steam link, the game's calls doing nothing, their arguments unevaluated */
 #define steam_link_discard(a0) ((void)sizeof(a0), (void)0)
 #define steam_link_discard_follow() ((void)0)
 #define steam_link_unlink() ((void)0)
+#define steam_link_get_title(a0) ((void)sizeof(a0), 0)
+#define steam_link_title_progress(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), STEAM_BRIDGE_ITEM_UNKNOWN)
+#define steam_link_title_stop(a0) ((void)sizeof(a0), (void)0)
 #endif
 
 /* ---------- the platform (posix_steam_bridge.c, win32_steam_bridge.c) */

@@ -261,3 +261,49 @@ def test_download_offline(driver, tmp_path):
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+INSTALL = "steamapps/common/Halo The Master Chief Collection"
+
+
+@pytest.fixture(scope="module")
+def depot_driver(driver, tmp_path_factory):
+    binary = driver[0]
+    chunks = tmp_path_factory.mktemp("depot") / "chunks"
+    chunks.mkdir()
+    made = subprocess.run([str(binary), "make-depot", str(chunks)], capture_output=True, text=True, timeout=60)
+    assert made.returncode == 0, made.stdout + made.stderr
+    words = made.stdout.split()
+    return binary, chunks, int(words[words.index("chunks") + 1]), int(words[words.index("wanted") + 1])
+
+
+def get_depot(binary, library, servers, timeout=120):
+    return subprocess.run([str(binary), "get-depot", str(library), *(server.address for server in servers)],
+                          capture_output=True, text=True, timeout=timeout)
+
+
+def test_depot_wanted_folders_only(depot_driver, tmp_path):
+    """a title's depot of MCC: only the folders its mode reads fetched, put
+    in MCC's install where the mode's finder looks; what the player already
+    has there left alone; a second GET fetches nothing"""
+    binary, chunks, count, wanted = depot_driver
+    other = tmp_path / INSTALL / "halo1" / "maps" / "bloodgulch.map"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"the player's own")
+    server = ContentServer(chunks)
+    try:
+        result = get_depot(binary, tmp_path, [server])
+    finally:
+        server.close()
+    assert "result 0" in result.stdout and "depot files ok" in result.stdout, result.stdout + result.stderr
+    assert server.served() == wanted < count
+    assert (tmp_path / INSTALL / "halo2" / "h2_maps_win64_dx11" / "shared.map").is_file()
+    assert not (tmp_path / INSTALL / "halo2" / "preload").exists()
+    assert other.read_bytes() == b"the player's own"
+    again = ContentServer(chunks)
+    try:
+        result = get_depot(binary, tmp_path, [again])
+    finally:
+        again.close()
+    assert "result 0" in result.stdout and "depot files ok" in result.stdout, result.stdout + result.stderr
+    assert again.served() == 0

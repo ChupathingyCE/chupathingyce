@@ -184,6 +184,8 @@ enum
 	_action_check_family,
 	_action_pick_folder,
 	_action_add_shadowrun,
+	/* a game's files from the player's own MCC (argument: STEAM_TITLE_*) */
+	_action_get_title,
 	_action_send_logs,
 	_action_open_logs,
 	_action_open_crashes,
@@ -703,6 +705,10 @@ struct xbox_mod_map
 #include "ark_files.h"
 #include "ark_names.h"
 #include "halo2_files.h"
+#ifdef HALO_HALO2
+#include "steam_client_bridge.h"
+#include "workshop_browser.h"
+#endif
 
 #ifdef _WIN32
 /* (Windows has no setenv or unsetenv: its _putenv_s, an empty value
@@ -1970,6 +1976,66 @@ static void build_rows(void)
 			row = row_add(_action_move_old_folders, "MOVE TO THE NEW FOLDERS");
 			row->gap = 1;
 		}
+#ifdef HALO_HALO2
+		/* (a game the Halo 2 mode plays whose files aren't here: GET from
+		the player's own MCC, through the game's own Steam download; its
+		state the row's value) */
+		for (index = 0; index < launcher.mode_count; index++)
+		{
+			int title = launcher_title_find(launcher.modes[index].id) ?
+				steam_bridge_title_find(launcher.modes[index].id) : -1;
+			char value[32], text[64];
+			int state;
+
+			if (title < 0)
+				continue;
+			state = workshop_browser_title(title, value, sizeof(value));
+			if (state == WORKSHOP_TITLE_READY && !launcher.modes[index].installed)
+			{
+				/* (just got: the mode is Ready now) */
+				modes_find();
+				break;
+			}
+			if (state == WORKSHOP_TITLE_OFF || state == WORKSHOP_TITLE_READY)
+				continue;
+			snprintf(text, sizeof(text), "GET %s FROM YOUR MCC", steam_bridge_title(title)->name);
+			upper(text);
+			row = row_add(_action_get_title, text);
+			row->argument = title;
+			row->gap = 1;
+			row->value_color = COLOR_AMBER;
+			switch (state)
+			{
+			case WORKSHOP_TITLE_GET:
+				snprintf(row->value, sizeof(row->value), "%s", steam_bridge_title(title)->size);
+				snprintf(row->help, sizeof(row->help), "Downloads the multiplayer files from your MCC on Steam. "
+					"We never host them.");
+				break;
+			case WORKSHOP_TITLE_LINK:
+				snprintf(row->value, sizeof(row->value), "Link Steam first");
+				snprintf(row->help, sizeof(row->help), "Play, open the Guide, then SETTINGS > STEAM ACCOUNT > LINK.");
+				break;
+			case WORKSHOP_TITLE_GETTING:
+				snprintf(row->value, sizeof(row->value), "%s", value);
+				row->value_color = COLOR_GREEN;
+				snprintf(row->help, sizeof(row->help), "Press again to stop. GET goes on from where it stopped.");
+				break;
+			case WORKSHOP_TITLE_NOT_OWNED:
+				snprintf(row->value, sizeof(row->value), "Not owned");
+				snprintf(row->help, sizeof(row->help), "This Steam account doesn't own MCC. Press to open its store page.");
+				break;
+			case WORKSHOP_TITLE_STEAM:
+				snprintf(row->value, sizeof(row->value), "In Steam");
+				snprintf(row->help, sizeof(row->help), "In Steam: MCC > Properties > DLC. Tick %s's multiplayer.",
+					steam_bridge_title(title)->name);
+				break;
+			default:
+				snprintf(row->value, sizeof(row->value), "%s", value[0] ? value : "Failed");
+				snprintf(row->help, sizeof(row->help), "Press to try again.");
+				break;
+			}
+		}
+#endif
 		row = row_add(_action_add_file, "ADD MAPS FROM A FILE");
 		row->gap = !launcher.old_folders;
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
@@ -3474,7 +3540,10 @@ static void act(const struct row *row)
 #ifdef HALO_HALO2
 			const struct launcher_title *title = launcher_title_find(launcher.modes[row->argument].id);
 
-			if (title)
+			if (title && workshop_browser_title(steam_bridge_title_find(title->id), NULL, 0) != WORKSHOP_TITLE_OFF)
+				set_status(COLOR_AMBER, "Get %s from your MCC below, or copy its maps folder to %s.",
+					title->game, launcher.modes[row->argument].folder);
+			else if (title)
 				set_status(COLOR_AMBER, "Install %s in MCC on Steam, or copy its maps folder to %s, then check again.",
 					title->game, launcher.modes[row->argument].folder);
 			else
@@ -3487,6 +3556,15 @@ static void act(const struct row *row)
 		launcher.mode = row->argument;
 		play();
 		break;
+#ifdef HALO_HALO2
+	case _action_get_title:
+		if (workshop_browser_title(row->argument, NULL, 0) == WORKSHOP_TITLE_LINK)
+			set_status(COLOR_AMBER, "Link Steam first: play, open the Guide, then SETTINGS > STEAM ACCOUNT > LINK.");
+		else if (workshop_browser_title_press(row->argument) &&
+			workshop_browser_title(row->argument, NULL, 0) == WORKSHOP_TITLE_GETTING)
+			set_status(COLOR_GREEN, "Getting %s's files from your MCC.", steam_bridge_title(row->argument)->name);
+		break;
+#endif
 	case _action_family:
 		launcher.family = row->argument;
 		launcher.maps_row = launcher.selected;

@@ -124,6 +124,8 @@ enum
 {
 	_row_retry,
 	_row_steam,
+	/* a game's files from the player's own MCC (its row_view: STEAM_TITLE_*) */
+	_row_title,
 	_row_search,
 	_row_show,
 	_row_sort,
@@ -290,6 +292,20 @@ static void rows_build(void)
 	{
 		workshop_view.row_kind[rows] = _row_steam;
 		workshop_view.row_view[rows++] = -1;
+	}
+	/* (each game shown whose files aren't here, or are coming; Halo CE's
+	only when a map needed them) */
+	for (index = 0; index < STEAM_TITLE_COUNT; index++)
+	{
+		int state = workshop_browser_title(index, NULL, 0);
+
+		if (state == WORKSHOP_TITLE_OFF || state == WORKSHOP_TITLE_READY ||
+			(index == STEAM_TITLE_HALO1 && state != WORKSHOP_TITLE_GETTING && !steam_workshop_shared_missing()))
+		{
+			continue;
+		}
+		workshop_view.row_kind[rows] = _row_title;
+		workshop_view.row_view[rows++] = index;
 	}
 	workshop_view.row_kind[rows] = _row_search;
 	workshop_view.row_view[rows++] = -1;
@@ -749,7 +765,13 @@ static void link_follow(void)
 		if (!workshop_view.link_done_time)
 		{
 			workshop_view.link_done_time = now ? now : 1;
-			if (workshop_view.get_after_link[0])
+			/* (a game's files from MCC, LINK pressed on its row: "title:<n>") */
+			if (!strncmp(workshop_view.get_after_link, "title:", 6))
+			{
+				workshop_browser_title_press(atoi(workshop_view.get_after_link + 6));
+				workshop_view.get_after_link[0] = 0;
+			}
+			else if (workshop_view.get_after_link[0])
 			{
 				short view = view_of(workshop_view.get_after_link);
 
@@ -1626,6 +1648,21 @@ static void row_press(void)
 	case _row_steam:
 		link_begin(NULL);
 		return;
+	case _row_title:
+	{
+		short title = workshop_view.row_view[workshop_view.row];
+
+		if (workshop_browser_title(title, NULL, 0) == WORKSHOP_TITLE_LINK)
+		{
+			char get[WORKSHOP_BROWSER_ID_SIZE];
+
+			snprintf(get, sizeof(get), "title:%d", title);
+			link_begin(get);
+		}
+		else
+			workshop_browser_title_press(title);
+		return;
+	}
 	case _row_search:
 		search_start();
 		return;
@@ -1843,6 +1880,12 @@ char const *guide_workshop_prompt(void)
 	case _row_page: return workshop_browser_page_offered(1) ? "NEXT PAGE" : "PREVIOUS";
 	case _row_search: return "SEARCH";
 	case _row_steam: return "LINK";
+	case _row_title:
+	{
+		char const *word = workshop_browser_title_button(workshop_view.row_view[workshop_view.row]);
+
+		return word ? word : "";
+	}
 	case _row_retry: return "RETRY";
 	default: return "OPEN";
 	}
@@ -2176,6 +2219,27 @@ static void control_render(short row, float left, float y, boolean on,
 		ui_style_setting_plain();
 		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, "STEAM", NULL, "NOT LINKED", on);
 		return;
+	case _row_title:
+	{
+		struct steam_bridge_title const *title = steam_bridge_title(workshop_view.row_view[row]);
+		char label[64], state[32];
+
+		if (!title)
+			return;
+		snprintf(label, sizeof(label), "%s FROM YOUR MCC", title->name);
+		upper(label, label, sizeof(label));
+		switch (workshop_browser_title(workshop_view.row_view[row], state, sizeof(state)))
+		{
+		case WORKSHOP_TITLE_GET: upper(title->size, value, sizeof(value)); break;
+		case WORKSHOP_TITLE_LINK: snprintf(value, sizeof(value), "LINK STEAM"); break;
+		case WORKSHOP_TITLE_NOT_OWNED: snprintf(value, sizeof(value), "NOT OWNED"); break;
+		case WORKSHOP_TITLE_STEAM: snprintf(value, sizeof(value), "IN STEAM"); break;
+		default: snprintf(value, sizeof(value), "%s", state); break;
+		}
+		ui_style_setting_plain();
+		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, label, NULL, value, on);
+		return;
+	}
 	case _row_search:
 		if (workshop_view.searching)
 		{

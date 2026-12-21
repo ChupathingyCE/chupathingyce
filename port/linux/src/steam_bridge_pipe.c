@@ -179,6 +179,29 @@ static void fake_cancel(unsigned long long id)
 }
 
 int steam_bridge_platform_merge_folder(const char *from, const char *to);
+int posix_make_directory(const char *path);
+
+/* the folders up to and including path made (a fake title's install) */
+static void mkdir_parents(const char *path)
+{
+	char copy[STEAM_BRIDGE_PATH_SIZE + 96];
+	char *at;
+
+	snprintf(copy, sizeof(copy), "%s", path);
+	for (at = copy + 1; ; at++)
+	{
+		if (*at == '/' || !*at)
+		{
+			char was = *at;
+
+			*at = 0;
+			posix_make_directory(copy);
+			if (!was)
+				break;
+			*at = was;
+		}
+	}
+}
 
 /* an item's fake progress: 1 if known (state as STEAM_CONTENT_ITEM_*) */
 static int fake_progress(unsigned long long id, int *state, unsigned long long *done, unsigned long long *total,
@@ -220,6 +243,28 @@ static int fake_progress(unsigned long long id, int *state, unsigned long long *
 		*state = STEAM_CONTENT_ITEM_DOWNLOADING;
 		*done = *total * (elapsed - 1500) / 8000;
 		return 1;
+	}
+	/* (a title's depot: <folder>/steamapps/fake/976730/depot_<depot>'s
+	folders moved into MCC's install, if they're there) */
+	if (!fake.items[index].done && (id & STEAM_CONTENT_DEPOT_BIT))
+	{
+		char from[STEAM_BRIDGE_PATH_SIZE + 64], to[STEAM_BRIDGE_PATH_SIZE + 96];
+		static const char *const tops[] = { "halo1", "halo2", "halo3", "halo3odst", "haloreach" };
+		size_t top;
+
+		fake.items[index].done = 1;
+		for (top = 0; top < sizeof(tops) / sizeof(tops[0]); top++)
+		{
+			snprintf(from, sizeof(from), "%s/steamapps/fake/976730/depot_%u/%s", pipe_folder,
+				(unsigned)(id & 0xFFFFFFFFu), tops[top]);
+			snprintf(to, sizeof(to), "%s/steamapps/common/" STEAM_BRIDGE_MCC_INSTALL, pipe_folder);
+			if (!steam_bridge_platform_is_folder(from))
+				continue;
+			mkdir_parents(to);
+			snprintf(to + strlen(to), sizeof(to) - strlen(to), "/%s", tops[top]);
+			if (!steam_bridge_platform_is_folder(to))
+				rename(from, to);
+		}
 	}
 	if (!fake.items[index].done)
 	{
@@ -385,8 +430,10 @@ static int pipe_needs_sign_in(void)
 	return !pipe_linked(NULL, 0);
 }
 
-static int pipe_mcc_state(void)
+/* (a title's files: steam_link_get_title, outside the bridge's turns) */
+static int pipe_title_state(int title)
 {
+	(void)title;
 	return STEAM_BRIDGE_ITEM_NONE;
 }
 
@@ -439,7 +486,7 @@ const struct steam_bridge_backend steam_bridge_pipe_backend =
 	pipe_tick,
 	pipe_needs_sign_in,
 	NULL,
-	pipe_mcc_state,
+	pipe_title_state,
 	pipe_remove,
 	pipe_update,
 	pipe_holds,
@@ -487,6 +534,57 @@ int steam_link_get(const char *id_text)
 		return fake_get(id);
 #endif
 	return steam_content_get_item(id, pipe_folder);
+}
+
+/* ---------- a game's files from MCC (steam_bridge_title) */
+
+static int title_depot(int title, unsigned long long *id)
+{
+	const struct steam_bridge_title *known = steam_bridge_title(title);
+
+	if (!known || !known->depot)
+		return 0;
+	*id = STEAM_CONTENT_DEPOT_ID(known->depot);
+	return 1;
+}
+
+int steam_link_get_title(int title)
+{
+	const struct steam_bridge_title *known = steam_bridge_title(title);
+	unsigned long long id;
+
+	pipe_init();
+	folder_default();
+	if (!title_depot(title, &id) || !pipe_folder[0])
+		return 0;
+	platform_log("Steam: %s's files from MCC asked for (depot %u)", known->name, known->depot);
+#ifndef HALO_RELEASE
+	if (fake_on())
+		return fake_get(id);
+#endif
+	return steam_content_get_depot(known->depot, known->parts, known->part_count, pipe_folder, STEAM_BRIDGE_MCC_INSTALL);
+}
+
+int steam_link_title_progress(int title, unsigned long long *done, unsigned long long *total, char *error,
+	int error_size)
+{
+	char text[STEAM_BRIDGE_ID_SIZE];
+	unsigned long long id;
+
+	if (error && error_size > 0)
+		error[0] = 0;
+	if (!title_depot(title, &id))
+		return STEAM_BRIDGE_ITEM_UNKNOWN;
+	snprintf(text, sizeof(text), "%llu", id);
+	return steam_link_progress(text, done, total, error, error_size);
+}
+
+void steam_link_title_stop(int title)
+{
+	unsigned long long id;
+
+	if (title_depot(title, &id))
+		content_cancel(id);
 }
 
 /* ---------- STOP on a GET: stopped, what it had put together kept (a GET
@@ -709,16 +807,26 @@ static int none_id(unsigned long long id) { (void)id; return 0; }
 static int none_query(unsigned long long id, struct steam_bridge_item *item) { (void)id; (void)item; return 0; }
 static void none_tick(void) {}
 static int none_needs_sign_in(void) { return 0; }
-static int none_mcc_state(void) { return 0; }
+static int none_title_state(int title) { (void)title; return 0; }
 
 const struct steam_bridge_backend steam_bridge_pipe_backend =
 {
-	none_connect, none_disconnect, none_id, none_id, none_query, none_tick, none_needs_sign_in, NULL, none_mcc_state,
+	none_connect, none_disconnect, none_id, none_id, none_query, none_tick, none_needs_sign_in, NULL, none_title_state,
 	none_id, none_id, none_id,
 };
 
 int steam_link_available(void) { return 0; }
 int steam_link_get(const char *id_text) { (void)id_text; return 0; }
+int steam_link_get_title(int title) { (void)title; return 0; }
+int steam_link_title_progress(int title, unsigned long long *done, unsigned long long *total, char *error,
+	int error_size)
+{
+	(void)title; (void)done; (void)total;
+	if (error && error_size > 0)
+		error[0] = 0;
+	return STEAM_BRIDGE_ITEM_UNKNOWN;
+}
+void steam_link_title_stop(int title) { (void)title; }
 int steam_link_progress(const char *id_text, unsigned long long *done, unsigned long long *total, char *error,
 	int error_size)
 {
