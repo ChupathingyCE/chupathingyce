@@ -106,8 +106,10 @@ short server_browser_map_family(char const *map, wchar_t *text, short length)
 	if (family == _map_family_xbox)
 		return family;
 	ui_map_list_map_name(map, text, length);
+	/* (a map the list has no name for: its file's name, as the server
+	lists it) */
 	if (!text[0])
-		text_from_ascii("Unknown map", text, length);
+		text_from_ascii(file[0] ? file : "Unknown map", text, length);
 	return family;
 }
 
