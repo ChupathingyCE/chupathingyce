@@ -99,6 +99,8 @@ dz], shoot NAME [n], push NAME n vx vy vz, hash, stats.
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
 #include "physics/collisions.h"
+#include "physics/collision_bsp.h"
+#include "physics/collision_models.h"
 #include "physics/collision_model_definitions.h"
 #include "physics/breakable_surfaces.h"
 #include "physics/physics_definitions.h"
@@ -809,6 +811,54 @@ static void props_box_nearest(struct props_prop const *prop, struct object_datum
 	for (axis = 0; axis < 3; axis++)
 		(&local.x)[axis] = PIN((&local.x)[axis], prop->low[axis], prop->high[axis]);
 	props_local_to_world(&object->object.position, axes, scale, &local, nearest);
+}
+
+/* the point of a prop's surface - its collision model's, by rays from the
+point all round and toward its middle - nearest a point in the world; its
+box's nearest point where none meets it */
+static void props_surface_nearest(struct props_prop const *prop, long object_index,
+	real_point3d const *point, real_point3d *nearest)
+{
+	struct object_datum const *object = object_get(object_index);
+	struct collision_model_instance model;
+	real reach = 2.f * object->object.bounding_sphere_radius + props_distance(point, &object->object.bounding_sphere_center);
+	real best = -1.f;
+	short d;
+
+	props_box_nearest(prop, object, point, nearest);
+	if (!collision_model_instance_new(&model, object_index))
+		return;
+	for (d = 0; d < 27; d++)
+	{
+		struct collision_model_test_vector_result hit;
+		real_vector3d to;
+		real length;
+
+		if (d == 13)
+		{
+			/* (the middle of the 3 x 3 x 3: toward its sphere's middle) */
+			props_between(point, &object->object.bounding_sphere_center, &to);
+		}
+		else
+		{
+			to.i = (real)(d % 3 - 1);
+			to.j = (real)(d / 3 % 3 - 1);
+			to.k = (real)(d / 9 - 1);
+		}
+		length = props_normalize(&to);
+		if (length < 1e-4f)
+			continue;
+		to.i *= reach, to.j *= reach, to.k *= reach;
+		if (!collision_model_test_vector(&model, FLAG(_collision_test_front_facing_surfaces_bit), point, &to, &hit))
+			continue;
+		if (best < 0.f || hit.bsp_result.t < best)
+		{
+			best = hit.bsp_result.t;
+			nearest->x = point->x + to.i * best;
+			nearest->y = point->y + to.j * best;
+			nearest->z = point->z + to.k * best;
+		}
+	}
 }
 
 /* a prop's hull points in the world, where its object is now (0: a kind
@@ -3362,14 +3412,15 @@ void ragdolls_props_note_damage(
 	if (explosion)
 	{
 		/* (Halo 2's: from the epicentre toward the nearest point of the
-		prop's body - its collision model's box here -, lifted; a point
-		impulse at the epicentre. Toward the nearest point, not the middle:
-		a blast on the ground beside a drum kicks out its foot and tips its
-		top back toward the blast, as the Xbox game's drums do, where toward
-		the middle it tipped the top away and the floor threw it up) */
+		prop's surface, lifted; a point impulse at the epicentre. Toward the
+		nearest point, not the middle: a blast on the ground beside a drum
+		kicks out its foot and tips its top back toward the blast, as the
+		Xbox game's drums do, where toward the middle it tipped the top away
+		and the floor threw it up; one on Midship's platform presses its side
+		down) */
 		real_point3d nearest;
 
-		props_box_nearest(prop, object_get(object_index), &damage->epicenter, &nearest);
+		props_surface_nearest(prop, object_index, &damage->epicenter, &nearest);
 		props_between(&damage->epicenter, &nearest, &direction);
 		if (props_normalize(&direction) < 1e-4f)
 			direction = *global_up3d;
