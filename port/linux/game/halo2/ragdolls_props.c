@@ -124,6 +124,7 @@ dz], shoot NAME [n], push NAME n vx vy vz, hash, stats.
 #include "ragdolls_props.h"
 #include "h2_jolt_ragdoll.h"
 #include "h2_physics_jolt.h"
+#include "h2_player_body.h"
 #ifdef HALO_JOLT
 #include "h2_jolt_hull.h"
 #endif
@@ -5745,8 +5746,10 @@ static void props_jolt_tick(
 	props_jolt_riders();
 	props_jolt_vehicles();
 	h2_jolt_hulls_before_step();
+	h2_player_bodies_before_step();
 	h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
 	h2_jolt_hulls_after_step();
+	h2_player_bodies_after_step();
 	props_jolt.stepped_tick = props.ticks;
 	for (index = 0; index < props.count; index++)
 	{
@@ -5852,8 +5855,10 @@ void ragdolls_props_jolt_step(
 		return;
 	props_jolt.stepped_tick = props.ticks;
 	h2_jolt_hulls_before_step();
+	h2_player_bodies_before_step();
 	h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
 	h2_jolt_hulls_after_step();
+	h2_player_bodies_after_step();
 #endif
 }
 
@@ -5910,8 +5915,10 @@ void ragdolls_props_hull_step(
 		return;
 	props_jolt.stepped_tick = props.ticks;
 	h2_jolt_hulls_before_step();
+	h2_player_bodies_before_step();
 	h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
 	h2_jolt_hulls_after_step();
+	h2_player_bodies_after_step();
 }
 #endif
 
@@ -7113,8 +7120,10 @@ static boolean props_swing_bodies_tick(struct props_swing *swing)
 	if (props_jolt.stepped_tick + 1 != props.ticks && props_jolt.stepped_tick != props.ticks)
 	{
 		h2_jolt_hulls_before_step();
+		h2_player_bodies_before_step();
 		h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
 		h2_jolt_hulls_after_step();
+		h2_player_bodies_after_step();
 		props_jolt.stepped_tick = props.ticks - 1;
 	}
 	props_swing_bodies_read(swing);
