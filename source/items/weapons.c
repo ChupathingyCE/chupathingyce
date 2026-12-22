@@ -1147,7 +1147,6 @@ void weapon_export_function_values(
 	return;
 }
 
-HALO2(extern boolean h2_rules_ammo_from_loaded(void);)
 boolean weapon_handle_potential_inventory_item(
 	long weapon_index,
 	long item_object_index,
@@ -1176,26 +1175,16 @@ boolean weapon_handle_potential_inventory_item(
 				struct weapon_datum *item_weapon = weapon_get(item_object_index);
 				struct weapon_magazine *item_magazine = weapon_magazine_get(item_weapon, magazine_index);
 
-				/* port: on a Halo 2 level the rounds loaded in the weapon on
-				the ground are taken too, after its spare ones, and it stays
-				while it has any (h2_rules.c) */
-				HALO2(boolean h2_loaded_too = h2_rules_ammo_from_loaded();)
-
-				rounds_taken = MIN(item_magazine->rounds_total HALO2(+ (h2_loaded_too ? item_magazine->rounds_loaded : 0)), rounds_needed);
+				rounds_taken = MIN(item_magazine->rounds_total, rounds_needed);
 
 				if (rounds_taken>0)
 				{
-					HALO2_ELSE({
-						short spare_taken = MIN(item_magazine->rounds_total, rounds_taken);
-
-						item_magazine->rounds_total -= spare_taken;
-						item_magazine->rounds_loaded -= rounds_taken - spare_taken;
-					}, item_magazine->rounds_total -= rounds_taken);
+					item_magazine->rounds_total -= rounds_taken;
 
 					if (weapon_definition->weapon.pickup_sound.index!=NONE && local_player_index!=NONE)
 						unspatialized_impulse_sound_new(weapon_definition->weapon.pickup_sound.index, 1.0f);
 
-					if (item_magazine->rounds_total==0 HALO2(&& !(h2_loaded_too && item_magazine->rounds_loaded>0)))
+					if (item_magazine->rounds_total==0)
 						object_delete(item_object_index);
 				}
 
