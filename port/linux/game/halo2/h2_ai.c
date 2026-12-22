@@ -5931,6 +5931,23 @@ hoists a Spartan's jump takes) -: its points, and each point's hop kind (0
 walk, RT_HOP_JUMP 1, RT_HOP_HOIST 5, RT_HOP_WALL_JUMP 6) in kinds; -1: no
 mesh for this BSP */
 long h2_ai_play_route_loose;  /* (routes found only by the old foot rule) */
+/* (harness probe) the mesh sector under a point in this BSP and its floor's
+height (NONE: no sector, or no mesh) */
+long h2_ai_play_sector_at(real_point3d const *point, real *floor_z)
+{
+	struct rt_nav *n;
+	long sector;
+	real dz = 0.0f;
+
+	if (!rt.loaded || global_structure_bsp_index < 0 || global_structure_bsp_index >= RT_MAXIMUM_FRAME_BSPS ||
+		!(n = rt.nav[global_structure_bsp_index]))
+		return NONE;
+	sector = nav_locate(n, point);
+	if (sector != NONE && nav_locate_try(n, sector, point, &dz))
+		*floor_z = point->z - dz;
+	return sector;
+}
+
 static int walk_switch_on(int which);
 H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to, real_point3d *out, short room, unsigned char *kinds)
 {
@@ -5962,34 +5979,6 @@ H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to
 			real ring, angle;
 			boolean found = nav_locate(n, &ends[e]) != NONE;
 
-			/* (the goal over a floor the mesh does not cover - a doorway's
-			volume on a balcony -: the sector found is the floor below's, and
-			the route ended under the goal. The nearest sector at the goal's
-			own height is taken instead when there is one within 4 units;
-			HALO_H2_PLAY_GOAL_LEVEL_OLD=1: as before) */
-			if (e == 1 && found && !HALO_ENV_ONCE("HALO_H2_PLAY_GOAL_LEVEL_OLD"))
-			{
-				long sector = nav_locate(n, &ends[e]);
-				real dz = 0.0f;
-
-				if (nav_locate_try(n, sector, &ends[e], &dz) && dz > 1.5f)
-				{
-					boolean level = FALSE;
-
-					for (ring = 0.5f; !level && ring <= 4.01f; ring += 0.5f)
-					{
-						for (angle = 0.0f; !level && angle < 6.28f; angle += 0.785f)
-						{
-							real_point3d p = *to;
-
-							p.x += ring * (real)cos(angle), p.y += ring * (real)sin(angle);
-							sector = nav_locate(n, &p);
-							if (sector != NONE && nav_locate_try(n, sector, &p, &dz) && dz <= 1.5f)
-								ends[e] = p, level = TRUE;
-						}
-					}
-				}
-			}
 			for (ring = 0.0f; !found && ring <= 3.01f; ring += 0.5f)
 			{
 				for (angle = 0.0f; !found && angle < 6.28f; angle += ring > 0.0f ? 0.785f : 7.0f)
