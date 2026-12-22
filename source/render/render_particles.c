@@ -707,7 +707,7 @@ void render_particles(
 					owned_by_local_player &&
 					TEST_FLAG(
 						particle->flags,
-						_particle_datum_dont_draw_third_person_bit);
+						_particle_datum_dont_draw_third_person_bit) HALO2(&& __extension__ ({ int h2_particle_style_beam(void const *definition); /* port: a Halo 3 beam's pieces in the level's depth: a wall ends them */ !h2_particle_style_beam(particle_definition_get(particle->definition_index)); }));
 				if (!rendered_particle->attached_to_first_person_weapon &&
 					particle->object_index == NONE)
 				{

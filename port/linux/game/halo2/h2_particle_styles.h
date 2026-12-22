@@ -36,6 +36,7 @@ enum
 	H2_PARTICLE_STYLE_GROWS = 1 << 6,     /* its size grows from little over its life (a muzzle flash): drawn by its size, alpha and colour over its life whatever its blend */
 
 	H2_PARTICLE_STYLE_LAYERS = 1 << 7,    /* (a Halo 3 particle brighter than white) drawn several times over itself */
+	H2_PARTICLE_STYLE_BEAM = 1 << 8,      /* a piece of a beam: drawn in the level's depth in first person too, so it ends at what it hits */
 
 	H2_PARTICLE_STYLE_TIER_FULL = 0,
 	H2_PARTICLE_STYLE_TIER_CAPPED,
@@ -142,6 +143,9 @@ int h2_particle_style_apply(void const *definition, float age_fraction, float *s
 one (parallel or perpendicular to its direction) is turned a quarter, its
 height along the direction (render_particles.c) */
 int h2_particle_style_vertical(void const *definition);
+
+/* whether it is a piece of a beam (render_particles.c) */
+int h2_particle_style_beam(void const *definition);
 
 /* whether a Halo 2 particle grows from little over its life (h2_particle_life_style draws it by its life whatever its
 blend) */
