@@ -222,13 +222,17 @@ int h2_particle_style_vertical(void const *definition)
 	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_VERTICAL) && !HALO_ENV_ONCE("HALO_H2_NO_VERTICAL");
 }
 
-int h2_particle_style_beam(void const *definition)
+int h2_particle_style_beam(void const *definition, float *along)
 {
 	unsigned char const *p = (unsigned char const *)definition;
 	unsigned long mark;
 
 	memcpy(&mark, p + STYLE_MARK, 4);
-	return mark == STYLE_MARK_VALUE && p[STYLE_BEAM] != 0;
+	if (mark != STYLE_MARK_VALUE || !p[STYLE_BEAM])
+		return 0;
+	if (along)
+		memcpy(along, p + STYLE_DRAG, 4);
+	return 1;
 }
 
 float h2_particle_style_sort_bias(void const *definition)

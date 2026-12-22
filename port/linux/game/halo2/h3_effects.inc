@@ -3041,7 +3041,11 @@ the level with the weapon in hand, as before */
 H2_ALIGN static void h3fx_beam_piece(struct h2fx_emitter *m)
 {
 	if (h3fx_knob("HALO_H3_FX_BEAM_DEPTH"))
+	{
 		m->style.flags |= H2_PARTICLE_STYLE_BEAM;
+		/* (how far along the beam its middle is, for h3_beam_first_person_aim) */
+		m->style.drag = m->offset[0];
+	}
 }
 
 /* an event's beam, contrail and light volume parts made emitters of the

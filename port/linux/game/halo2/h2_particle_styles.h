@@ -73,7 +73,7 @@ struct h2_particle_style
 	float alpha[H2_PARTICLE_STYLE_SAMPLES];     /* 0..1 */
 	float color[H2_PARTICLE_STYLE_SAMPLES][3];  /* 0..1, times its tint */
 	float gravity;                              /* (motion) of the world's: 1 falls, -0.3 rises */
-	float drag;                                 /* (motion) its velocity's loss a second */
+	float drag;                                 /* (motion) its velocity's loss a second; (a beam's piece, which has none) how far along the beam its middle is */
 	float tint_white;                           /* (tint) how far its colour goes toward white, 0..1 */
 	float sort_bias;                            /* Halo 2's particle system's sort bias (-10..10: negative nearer), world units */
 	unsigned char stretch_side;                 /* (Halo 3's) its sprite stretched over its life: 1 along its u, 2 along its v, 0 not */
@@ -144,8 +144,9 @@ one (parallel or perpendicular to its direction) is turned a quarter, its
 height along the direction (render_particles.c) */
 int h2_particle_style_vertical(void const *definition);
 
-/* whether it is a piece of a beam (render_particles.c) */
-int h2_particle_style_beam(void const *definition);
+/* whether it is a piece of a beam (render_particles.c), and how far along
+the beam its middle is (along NULL: not asked) */
+int h2_particle_style_beam(void const *definition, float *along);
 
 /* whether a Halo 2 particle grows from little over its life (h2_particle_life_style draws it by its life whatever its
 blend) */
