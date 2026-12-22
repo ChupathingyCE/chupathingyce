@@ -81,6 +81,28 @@ def test_the_heat_hook_is_a_halo2_hook():
 PROBE_LINE = re.compile(r"chupathingyce: probe (\d+):.*\| w\d+ ([a-z_]+) ld (-?\d+) tot (-?\d+) .*\| heat ([0-9.-]+) oh (-?\d+)")
 
 
+SWORD = ROOT / "port" / "linux" / "game" / "halo2" / "h2_sword.c"
+
+
+def lunge_dash_ticks(distance, airborne=False):
+    """the sword's dash before its strike begins: Halo 2's lunge hands over
+    to the strike 0.15 s (0.22 s from a jump) before it reaches him, and
+    gives up after 2 s"""
+    dash = min(math.ceil((distance - 0.9) / 0.4), 60) if distance > 0.9 else 0
+    return max(dash - (7 if airborne else 5), 0)
+
+
+def test_the_lunge_ends_short_of_him():
+    assert lunge_dash_ticks(4.53) == 5      # (was 10)
+    assert lunge_dash_ticks(3.53) == 2      # (was 7)
+    assert lunge_dash_ticks(2.52) == 0      # (was 5)
+    assert lunge_dash_ticks(5.5, airborne=True) == 5
+    text = read(SWORD)
+    assert "SWORD_MAXIMUM_DASH_TICKS = 60" in text
+    assert "SWORD_LUNGE_SHORT_TICKS = 5" in text and "SWORD_LUNGE_SHORT_AIRBORNE_TICKS = 7" in text
+    assert "HALO_H2_LUNGE_END_OLD" in text
+
+
 def probe_script(path):
     lines = ["50 trace 3000"]
     tick = 60
