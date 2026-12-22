@@ -33,13 +33,13 @@ What raises them:
   the start of the game, the time left, the standings' lead, who carries
   the flag or the ball, the game over.
 
-Where they are drawn: lines one above the other, the newest lowest, left
+Where they are drawn: lines one below the other, the newest on top, left
 justified above the motion tracker. A line arrives spread out to the right
 and in its display context's flash colour, settles into place and into the
 HUD's blue over six ticks, stays for a little over three seconds and fades
-to nothing over 22 ticks. The place, colours and times are as measured on
-the game's start line; the step between stacked lines is this engine's
-until measured.
+to nothing over 22 ticks, each line on its own time; a newer line pushes
+the older ones down a line. The place, colours, step and times are as
+measured; how many lines may show at once is this engine's (six).
 
 HALO_H3_HUD_MESSAGES=0: none of it (the lines as before).
 HALO_H3_HUD_MESSAGES_LOG=1: each event and line in the log.
@@ -141,6 +141,7 @@ enum
 	H3HM_ARRIVAL_TICKS = 6,
 	H3HM_STEADY_TICKS = 97,
 	H3HM_FADE_TICKS = 22,
+	H3HM_BALL_TICK = 100,
 
 	/* a player's standing among the scores */
 	H3HM_STANDING_UNKNOWN = 0,
@@ -737,6 +738,9 @@ void h3_hud_messages_update(void)
 		global_variant.game_engine_index == game_engine_oddball ? H3HM_LIST_ODDBALL : NONE;
 	if (list != NONE && now >= H3HM_START_TICK && (h3hm.tick == NONE || h3hm.tick < H3HM_START_TICK))
 		h3hm_tell((int)list, H3HM_GAME_START, NONE, NONE, NONE, NONE);
+	/* (an Oddball game's "play ball", told a little after its start) */
+	if (list == H3HM_LIST_ODDBALL && now >= H3HM_BALL_TICK && (h3hm.tick == NONE || h3hm.tick < H3HM_BALL_TICK))
+		h3hm_tell((int)list, H3HM_ODDBALL_BALL_SPAWNED, NONE, NONE, NONE, NONE);
 	if (over && !h3hm.over && h3hm.tick != NONE)
 		h3hm_tell(H3HM_LIST_GENERAL, H3HM_GENERAL_GAME_OVER, NONE, NONE, NONE, NONE);
 	h3hm_update_time();
@@ -802,7 +806,7 @@ boolean h3_hud_messages_line(short local_player_index, wchar_t const *text, long
 }
 
 /* (hud.c, with the HUD's messages) a local player's lines drawn: the newest at the measured
-place, the older ones each a line higher */
+place, the older ones each a line lower */
 void h3_hud_messages_draw(short local_player_index)
 {
 	float height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0), scale = height / 720.0f;
@@ -824,7 +828,7 @@ void h3_hud_messages_draw(short local_player_index)
 		unsigned char const *flash = h3hm_flash[line->context < H3HM_CONTEXTS ? line->context : H3HM_CONTEXT_NEUTRAL];
 		unsigned char rgb[3];
 		float alpha = 1.0f, x = (H3HM_LINE_LEFT + (dead ? H3HM_DEAD_LEFT : 0.0f)) * scale;
-		float baseline = (H3HM_LINE_BASELINE + (dead ? H3HM_DEAD_DOWN : 0.0f) - H3HM_LINE_STEP * (float)row) * scale;
+		float baseline = (H3HM_LINE_BASELINE + (dead ? H3HM_DEAD_DOWN : 0.0f) + H3HM_LINE_STEP * (float)row) * scale;
 		float settled = age < H3HM_ARRIVAL_TICKS ? h3hm_settle[age < 0 ? 0 : age] : 1.0f;
 		float spread = age < H3HM_ARRIVAL_TICKS ? 1.0f - (float)age / (float)H3HM_ARRIVAL_TICKS : 0.0f;
 		short font = NONE;
