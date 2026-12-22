@@ -1085,8 +1085,17 @@ static void h3_hud_load(void)
 			struct chud_definition const *d = &h3_hud.definitions[h3_hud.scoreboard_definition];
 			long k;
 
+			/* (its offsets are in the interface's 1152-wide units, not the canvas's: the 360's frames put its
+			parts 10/9 as far from their points as the canvas's units would) */
+			for (k = d->first_widget; k < d->first_widget + d->widget_count; k++)
+			{
+				h3_hud.widgets[k].placement.offset[0] *= 1280.0f / 1152.0f;
+				h3_hud.widgets[k].placement.offset[1] *= 1280.0f / 1152.0f;
+			}
 			for (k = d->widget_count > 0 ? h3_hud.widgets[d->first_widget].first_item : h3_hud.item_count; k < h3_hud.item_count; k++)
 			{
+				h3_hud.items[k].placement.offset[0] *= 1280.0f / 1152.0f;
+				h3_hud.items[k].placement.offset[1] *= 1280.0f / 1152.0f;
 				char const *name = h3_hud.items[k].string_id ? h3_cache_string(cache, h3_hud.items[k].string_id) : NULL;
 
 				if (name && !strcmp(name, "chud_variant_name"))
@@ -1159,6 +1168,15 @@ static void h3_hud_load(void)
 static float h3_hud_fade = 1.0f;
 /* (Halo 3's score display being drawn: its own places for anchors 10 and 11 - Forge's budget meter keeps the old) */
 static boolean h3_hud_score_display_drawn;
+
+/* (h3_hud_scoreboard.h) the HUD's fade set, the old one returned: the scoreboard panel draws at full */
+float h3_hud_fade_set(float fade)
+{
+	float was = h3_hud_fade;
+
+	h3_hud_fade = fade;
+	return was;
+}
 
 /* ---------- private code: where things go */
 
@@ -1354,10 +1372,10 @@ static boolean anchor_point(short anchor, float *x, float *y)
 	case 10: case 11:
 		if (h3_hud_score_display_drawn)
 		{
-			/* (Halo 3's score display, ui\chud\scoreboard: its bars' right ends - the friendly's lowest, the
-			enemy's a spacing above it. Fitted to the 360's frames: the friendly bar's corner 8 x 32 in from the
-			canvas's; the spacing is the HUD globals' 26) */
-			*x = w - 8.0f, *y = h - 32.0f - (anchor == 11 ? 26.0f : 0.0f);
+			/* (Halo 3's score display, ui\chud\scoreboard: its bars' right ends - the friendly's on top, the
+			enemy's a spacing under it. Fitted to the 360's frames: the friendly bar's corner at the canvas's
+			right edge + 8, 21 over its bottom; the spacing is the HUD globals' 26 in the interface's units) */
+			*x = w + 8.0f, *y = h - 21.0f + (anchor == 11 ? 26.0f * 1280.0f / 1152.0f : 0.0f);
 			break;
 		}
 		*x = w - 30.0f, *y = h - 40.0f - (anchor == 10 ? 2.0f * 14.0f + 4.0f : 14.0f);
@@ -2089,7 +2107,7 @@ static boolean score_display_draw(short local_player_index)
 		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
 		{
 			struct chud_item const *item = &h3_hud.items[i];
-			float x, y, scale[2], tall;
+			float x, y, scale[2], tall, origin;
 			wchar_t text[48];
 			char ascii[48];
 			int k;
@@ -2113,14 +2131,16 @@ static boolean score_display_draw(short local_player_index)
 			if (!text[0])
 				continue;
 			/* (Halo 3's full-screen HUD font; else the stroke font, its caps 12 units high) */
-			if (h3_hud_scoreboard_text_draw(text, 6, x, y, item->placement.origin[0], fabsf(scale[1]), output_color(&item->render, 0),
-				h3_hud_fade))
+			/* (a number starts at its point, as the 360's; the lines end at theirs) */
+			origin = item->render.input == CHUD_INPUT_SCORE_FRIENDLY || item->render.input == CHUD_INPUT_SCORE_ENEMY ? -1.0f :
+				item->placement.origin[0];
+			if (h3_hud_scoreboard_text_draw(text, 6, x, y, origin, fabsf(scale[1]), output_color(&item->render, 0), h3_hud_fade))
 				continue;
 			tall = 12.0f * fabsf(scale[1]);
 			for (k = 0; text[k] && k < (int)sizeof(ascii) - 1; k++)
 				ascii[k] = text[k] < 0x80 ? (char)text[k] : '?';
 			ascii[k] = 0;
-			text_draw(ascii, x - 0.5f * (item->placement.origin[0] + 1.0f) * text_width(ascii, tall), y - tall, tall,
+			text_draw(ascii, x - 0.5f * (origin + 1.0f) * text_width(ascii, tall), y - tall, tall,
 				output_color(&item->render, 0), 1.0f);
 		}
 	}

@@ -1378,7 +1378,11 @@ static float panel_alpha(float alpha)
 	}
 	h3sb.drawn_at = now ? now : 1;
 	h3sb.last_alpha = alpha;
-	if (h3sb.closing)
+	/* (a quick tap - let go before the panel shows -: it shows from the fourth update on, already
+	part way down the fall) */
+	if (h3sb.closing && now - h3sb.opened_at < 120)
+		shown = 0.0f;
+	else if (h3sb.closing)
 		shown = 1.0f - ((float)(now - h3sb.closing_at) - 33.0f) / 133.0f;
 	else
 		shown = ((float)(now - h3sb.opened_at) - 195.0f) / 133.0f;
@@ -1392,7 +1396,7 @@ int h3_hud_scoreboard_draw(long player_index, float alpha)
 {
 	struct h3sb_row rows[H3SB_MAXIMUM_ROWS];
 	short count, k;
-	float width, height;
+	float width, height, faded;
 
 	if (!h3_hud_scoreboard_enabled() || !game_engine || local_player_count() > 1)
 		return FALSE;
@@ -1410,6 +1414,7 @@ int h3_hud_scoreboard_draw(long player_index, float alpha)
 	if (alpha <= 0.0f)
 		return TRUE;
 	count = rows_make(player_index, rows);
+	faded = h3_hud_fade_set(1.0f);
 	/* the header: its backing and line, the game type's name, the score column's title */
 	for (k = 0; k < h3sb.bitmap_count; k++)
 	{
@@ -1442,6 +1447,7 @@ int h3_hud_scoreboard_draw(long player_index, float alpha)
 	}
 	for (k = 0; k < count && k < h3sb.slot_count; k++)
 		row_draw(&rows[k], (float)h3sb.slot_top[k], (float)h3sb.slot_left[k], alpha);
+	h3_hud_fade_set(faded);
 	return TRUE;
 }
 
