@@ -38,6 +38,31 @@ player's territory and progress and the scores from the game type's state it
 sends (territories_write_network_state, in King's place) and check every
 value before taking it.
 
+A Halo 3 level's Territories (the level's own territories, given by
+h3_gametypes.c) plays by Halo 3's built-in variant instead - one side
+attacks, a territory taken stays taken, four rounds of four minutes:
+- each round one team defends and holds every territory when it starts; the
+  other team attacks. The teams change sides each round.
+- an attacker standing in a territory the defenders hold takes it after the
+  variant's capture time (30 s). While a living defender stands in it too,
+  his time stands still. Out of the territory it falls as above.
+- a territory taken is locked: it stays the attackers' until the round ends.
+- a round ends when its four minutes are up, or sooner when every territory
+  is taken. At the end of the time the round goes on while an attacker is
+  still taking a territory (the variant's sudden death has no limit).
+- a team's score is the territories it has taken in its rounds; after the
+  fourth round the game is over and the higher score wins.
+From the disc's variant data: the rounds and their length, one side
+attacking, the lock, the capture time, sudden death without limit. Seen in
+the original played by one player: the round's clock runs down from 4:00,
+the next round starts about five seconds after it ends with the player in a
+new body, and each team's score is a count. A lone player took no territory
+there in two rounds, so these are not measured and are chosen here: which
+team defends first (the blue one), and a defender in the territory stopping
+the attacker's time rather than undoing it.
+HALO_H3_TERRITORIES=0: Halo 2's rules there, as before.
+HALO_H3_TERRITORIES_ROUND_SECONDS: a round's length, for a test.
+
 HALO_TERRITORIES_LOG=1 logs the holders, scores and each player's progress
 once a second, on a host and on a client (what it has from the host).
 */
@@ -47,10 +72,13 @@ once a second, on a host and on a client (what it has from the host).
 #include "game/game_engine.h"
 #include "game/game_engine_king.h"
 #include "game/players.h"
+#include "game/players_runtime.h"
 #include "interface/hud_messaging.h"
 #include "math/real_math.h"
 #include "memory/data.h"
 #include "objects/objects.h"
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
 #include "text/unicode.h"
 #include "units/units.h"
 
@@ -92,6 +120,11 @@ enum
 	H2T_FLAGS_PER_TERRITORY = 8,
 	H2T_NETWORK_STATE_VERSION = 1,
 	/* the state messages (player->state_message): past the game's and King's */
+	/* a Halo 3 level's game: its rounds, a round's ticks, the pause between two, the team that defends in the first */
+	H3T_ROUNDS = 4,
+	H3T_ROUND_TICKS = 4 * 60 * TICKS_PER_SECOND,
+	H3T_ROUND_PAUSE_TICKS = 5 * TICKS_PER_SECOND,
+	H3T_FIRST_DEFENDERS = 1,
 	_territories_message_taking = 0x60,
 	_territories_message_contesting,
 	_territories_message_held,
@@ -192,6 +225,16 @@ static struct
 	no sound for, each once) */
 	boolean none_logged;
 	unsigned long silent_logged;
+	/* a Halo 3 level's territories (h2_territories_level_set), and its game: the round (from 1), the tick it began,
+	the team defending, each territory's team and whether it is locked, the tick the next round starts (NONE:
+	playing) */
+	boolean h3_level;
+	long h3_round;
+	long h3_round_start;
+	long h3_defenders;
+	long h3_team[MAXIMUM_TERRITORIES];
+	boolean h3_locked[MAXIMUM_TERRITORIES];
+	long h3_next_round_tick;
 } h2t;
 
 /* ---------- the variant */
@@ -292,6 +335,7 @@ void h2_territories_map_cleared(
 {
 	csmemset(h2t.territories, 0, sizeof(h2t.territories));
 	h2t.map_name[0] = 0;
+	h2t.h3_level = FALSE;
 }
 
 void h2_territories_map_loaded(
@@ -372,6 +416,7 @@ void h2_territories_level_set(
 	long t;
 
 	h2_territories_map_cleared();
+	h2t.h3_level = TRUE;
 	snprintf(h2t.map_name, sizeof(h2t.map_name), "%s", map_name ? map_name : "");
 	for (t = 0; t < count && t < MAXIMUM_TERRITORIES; t++)
 	{
@@ -796,6 +841,230 @@ static void h2t_update_holders(void)
 	}
 }
 
+/* ---------- a Halo 3 level's rules */
+
+/* whether the game plays by Halo 3's rules: a team game on a Halo 3 level's territories */
+static boolean h2t_h3(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_TERRITORIES") && !atoi(getenv("HALO_H3_TERRITORIES"));
+	return !off && h2t.h3_level && game_engine_has_teams();
+}
+
+/* a round's length (HALO_H3_TERRITORIES_ROUND_SECONDS: another, for a test) */
+static long h2t_h3_round_ticks(void)
+{
+	static long ticks = 0;
+
+	if (!ticks)
+	{
+		char const *seconds = getenv("HALO_H3_TERRITORIES_ROUND_SECONDS");
+
+		ticks = seconds && atoi(seconds) > 0 ? atoi(seconds) * TICKS_PER_SECOND : H3T_ROUND_TICKS;
+	}
+	return ticks;
+}
+
+/* a territory's holder as the screens and the clients are shown it: a player of the team that has it */
+static void h2t_h3_show_holders(void)
+{
+	long t;
+
+	for (t = 0; t < h2t.count; t++)
+	{
+		struct player_datum *holder = h2t.holders[t] != NONE ? player_try_and_get(h2t.holders[t]) : NULL;
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		if (!h2t_in_play(t) || (holder && !holder->quit_out_of_game && h2t_team(holder) == h2t.h3_team[t]))
+			continue;
+		h2t.holders[t] = NONE;
+		data_iterator_new(&iterator, player_data);
+		while (h2t.holders[t] == NONE && (player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (!player->quit_out_of_game && h2t_team(player) == h2t.h3_team[t])
+				h2t.holders[t] = iterator.datum_index;
+		}
+	}
+}
+
+/* every living player back at a start of his team's (one in a seat is killed without a death counted) */
+static void h2t_h3_players_home(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	short location_count = player_get_starting_location_count();
+	long count = 0;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct player_starting_location *chosen = NULL;
+		real_point3d origin;
+		long seen = 0, pick;
+		short index;
+
+		if (!h2t_living(player, &origin))
+			continue;
+		pick = count++;
+		for (index = 0; index < location_count; index++)
+		{
+			struct player_starting_location *location = player_get_starting_location(index);
+
+			if (location->team_index != player->team_index)
+				continue;
+			if (!chosen || seen == pick % 8)
+				chosen = location;
+			seen++;
+		}
+		if (!chosen || object_get(player->unit_index)->object.parent_object_index != NONE)
+			unit_kill_no_statistics(player->unit_index);
+		else
+			game_engine_unit_to_starting_location(player->unit_index, chosen);
+	}
+}
+
+static void h2t_h3_start_round(void)
+{
+	long t, index;
+
+	h2t.h3_round++;
+	h2t.h3_round_start = game_time_get();
+	h2t.h3_next_round_tick = NONE;
+	/* (the sides change each round) */
+	h2t.h3_defenders = (H3T_FIRST_DEFENDERS + h2t.h3_round - 1) % 2;
+	for (t = 0; t < MAXIMUM_TERRITORIES; t++)
+	{
+		h2t.h3_team[t] = h2t.h3_defenders;
+		h2t.h3_locked[t] = FALSE;
+		h2t.holders[t] = NONE;
+	}
+	for (index = 0; index < H2T_PLAYERS; index++)
+	{
+		h2t_reset_player(&h2t.players[index]);
+		h2t.players[index].territory = H2T_NONE;
+		h2t.players[index].previous = H2T_NONE;
+	}
+	if (h2t.h3_round > 1)
+		h2t_h3_players_home();
+	h2t_h3_show_holders();
+	platform_log("territories: round %ld of %d starts at tick %ld: team %ld defends, team %ld attacks", h2t.h3_round, (int)H3T_ROUNDS,
+		(long)game_time_get(), h2t.h3_defenders, 1 - h2t.h3_defenders);
+}
+
+/* the host: an attacker in a territory the defenders hold takes it after the capture time; taken, it is locked */
+static void h2t_h3_update_holders(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	unsigned long defended = 0, changed = 0;
+	long t;
+
+	/* (the territories a living defender stands in) */
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long absolute_index = h2t_absolute(iterator.datum_index);
+		real_point3d origin;
+
+		if (absolute_index != NONE && (t = h2t.players[absolute_index].territory) != H2T_NONE && h2t_in_play(t) &&
+			h2t_team(player) == h2t.h3_team[t] && h2t_living(player, &origin))
+		{
+			defended |= 1UL << t;
+		}
+	}
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long absolute_index = h2t_absolute(iterator.datum_index);
+		struct h2_territory_player *entry;
+		real_point3d origin;
+
+		if (absolute_index == NONE)
+			continue;
+		entry = &h2t.players[absolute_index];
+		t = entry->territory;
+		if (t == H2T_NONE || !h2t_in_play(t) || !h2t_living(player, &origin))
+			continue;
+		if (h2t.h3_locked[t] || h2t_team(player) == NONE || h2t_team(player) == h2t.h3_team[t])
+		{
+			h2t_reset_player(entry);
+			continue;
+		}
+		/* (a defender in it: the attacker's time stands still) */
+		if (defended & (1UL << t))
+			continue;
+		entry->contest = 0;
+		entry->control++;
+		if (entry->control < h2t.control_ticks)
+			entry->progress = (byte)(entry->control * H2T_PROGRESS_FULL / h2t.control_ticks);
+		else
+		{
+			h2t.h3_team[t] = h2t_team(player);
+			h2t.h3_locked[t] = TRUE;
+			h2t.player_score[absolute_index]++;
+			h2t.team_score[h2t_team(player)]++;
+			h2t_set_holder(t, iterator.datum_index, NULL);
+			platform_log("territories: round %ld: territory %ld taken and locked at tick %ld (%ld ticks into the round): team %ld has %ld",
+				h2t.h3_round, t, (long)game_time_get(), (long)(game_time_get() - h2t.h3_round_start), h2t_team(player),
+				h2t.team_score[h2t_team(player)]);
+			changed |= 1UL << t;
+		}
+	}
+	if (changed)
+	{
+		long index;
+
+		for (index = 0; index < H2T_PLAYERS; index++)
+		{
+			if (h2t.players[index].territory != H2T_NONE && (changed & (1UL << h2t.players[index].territory)))
+				h2t_reset_player(&h2t.players[index]);
+		}
+	}
+	h2t_h3_show_holders();
+}
+
+/* the host: the round over - its time up with no territory being taken, or every territory taken -, the next
+started after a pause, the game over after the last */
+static void h2t_h3_update_round(void)
+{
+	long now = game_time_get(), t, index, left = 0;
+	boolean taking = FALSE, time_up;
+
+	if (h2t.h3_next_round_tick != NONE)
+	{
+		if (now < h2t.h3_next_round_tick)
+			return;
+		if (h2t.h3_round >= H3T_ROUNDS)
+		{
+			platform_log("territories: the last round is over: team 0 took %ld, team 1 took %ld: the game is over", h2t.team_score[0],
+				h2t.team_score[1]);
+			h2t.h3_next_round_tick = NONE;
+			h2t.h3_round_start = now;
+			game_engine_end_game();
+		}
+		else
+			h2t_h3_start_round();
+		return;
+	}
+	for (t = 0; t < h2t.count; t++)
+		left += h2t_in_play(t) && h2t.h3_team[t] == h2t.h3_defenders;
+	for (index = 0; index < H2T_PLAYERS; index++)
+	{
+		t = h2t.players[index].territory;
+		if (t != H2T_NONE && h2t_in_play(t) && !h2t.h3_locked[t] && h2t.players[index].control > 0)
+			taking = TRUE;
+	}
+	time_up = now - h2t.h3_round_start >= h2t_h3_round_ticks();
+	if (left > 0 && (!time_up || taking))
+		return;
+	platform_log("territories: round %ld is over at tick %ld (%ld ticks): %s; team 0 has %ld, team 1 has %ld", h2t.h3_round, now,
+		now - h2t.h3_round_start, left == 0 ? "every territory is taken" : "its time is up", h2t.team_score[0], h2t.team_score[1]);
+	h2t.h3_next_round_tick = now + H3T_ROUND_PAUSE_TICKS;
+}
+
 /* the host: a second for each territory held, each second
 (territories_update_scores), and the game won */
 static void h2t_update_scores(void)
@@ -911,6 +1180,10 @@ static boolean h2t_initialize_for_new_map(void)
 	csmemset(h2t.team_score, 0, sizeof(h2t.team_score));
 	h2t.none_logged = FALSE;
 	h2t.silent_logged = 0;
+	h2t.h3_round = 0;
+	h2t.h3_next_round_tick = NONE;
+	if (h2t_h3() && h2t_host())
+		h2t_h3_start_round();
 	platform_log("territories: %s: %ld of the map's %ld territories in play, %ld s contest time, %ld s control time, "
 		"%ld s to win, %s", h2t.map_name, in_play, on_map, h2t.contest_ticks / TICKS_PER_SECOND,
 		h2t.control_ticks / TICKS_PER_SECOND, (long)variant->universal_variant.score_to_win * 60L,
@@ -970,7 +1243,17 @@ static void h2t_update(void)
 {
 	long t;
 
-	if (h2t_host() && game_engine_can_score())
+	if (h2t_host() && game_engine_can_score() && h2t_h3())
+	{
+		/* (a Halo 3 level: its rounds; between two nothing is taken) */
+		if (h2t.h3_next_round_tick == NONE)
+		{
+			h2t_update_players();
+			h2t_h3_update_holders();
+		}
+		h2t_h3_update_round();
+	}
+	else if (h2t_host() && game_engine_can_score())
 	{
 		h2t_update_players();
 		h2t_update_holders();
@@ -1008,13 +1291,20 @@ static wchar_t *h2t_format_player_score(long player_index, wchar_t *buffer)
 {
 	long absolute_index = h2t_absolute(player_index);
 
-	ticks_to_unicode_time_string(absolute_index != NONE ? h2t.player_score[absolute_index] : 0, 256, buffer);
+	/* (a Halo 3 level's score: territories taken) */
+	if (h2t_h3())
+		usprintf(buffer, L"%d", (int)(absolute_index != NONE ? h2t.player_score[absolute_index] : 0));
+	else
+		ticks_to_unicode_time_string(absolute_index != NONE ? h2t.player_score[absolute_index] : 0, 256, buffer);
 	return buffer;
 }
 
 static wchar_t *h2t_format_team_score(long team_index, wchar_t *buffer)
 {
-	ticks_to_unicode_time_string(team_index >= 0 && team_index < H2T_PLAYERS ? h2t.team_score[team_index] : 0, 256, buffer);
+	if (h2t_h3())
+		usprintf(buffer, L"%d", (int)(team_index >= 0 && team_index < H2T_PLAYERS ? h2t.team_score[team_index] : 0));
+	else
+		ticks_to_unicode_time_string(team_index >= 0 && team_index < H2T_PLAYERS ? h2t.team_score[team_index] : 0, 256, buffer);
 	return buffer;
 }
 
