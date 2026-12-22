@@ -9181,6 +9181,7 @@ real game_engine_get_damage_multiplier(
 		{
 			result *= 0.5f;
 		}
+		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ })
 	}
 #ifdef HALO_GAME_BROWSER
 	/* port: a Bomb game type's player traits (game_engine_bomb.c) */
@@ -9872,6 +9873,7 @@ static void internal_rasterize_target_name(
 			NUMBEROF(shown)), NUMBEROF(target_name) - 1);
 		target_name[NUMBEROF(target_name) - 1] = 0;
 		alpha = linear_to_non_linear_alpha(hold_time * 0.1f) * 0.5f;
+		HALO2({ boolean hud_h2_draw_aimed_player_name(long player_index); if (hud_h2_draw_aimed_player_name(player->player_display_index)) return; })
 		game_engine_rasterize_message(target_name, alpha);
 	}
 
@@ -10228,6 +10230,7 @@ static boolean internal_rasterize_score(
 			buffer_size);
 		break;
 	case _game_engine_message_respawn_timer:
+		HALO2({ /* port: a Halo 2 level's "Respawn in 3", Halo 2's words (h2_hud.c) */ boolean h2_hud_respawn_line(long seconds, wchar_t *out, long out_count); if (h2_hud_respawn_line(message_data, buffer, buffer_size)) break; })
 		string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
 		if (string_list_index != NONE)
 			format = unicode_string_list_get_string(string_list_index, 0x61);
