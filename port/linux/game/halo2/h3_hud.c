@@ -1354,6 +1354,30 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 
 /* an anchor's point on the canvas: its corners, edges and middle, the
 grenades' along the top from its left corner (the globals' spacing) */
+static float h3_hud_scores[3];
+
+/* (a score's width past a lone digit's, in canvas units: Halo 3's HUD-numbers font, each pen step the glyph's advance
+and 1.3 units more, as number_draw places it; 0 without the font) */
+static float score_extra_width(float score)
+{
+	struct h3_font_glyph glyph;
+	char text[16];
+	float width = 0.0f;
+	long k;
+
+	if (!h3_font_ready() || !h3_font_glyph(6, L'0', &glyph))
+		return 0.0f;
+	width = -((float)glyph.advance + 1.3f);
+	snprintf(text, sizeof(text), "%ld", (long)(score + 0.5f));
+	for (k = 0; text[k]; k++)
+	{
+		if (!h3_font_glyph(6, (wchar_t)(unsigned char)text[k], &glyph))
+			return 0.0f;
+		width += (float)glyph.advance + 1.3f;
+	}
+	return width;
+}
+
 static boolean anchor_point(short anchor, float *x, float *y)
 {
 	float w = h3_hud.view_width, h = h3_hud.resolution[1];
@@ -1412,7 +1436,14 @@ static boolean anchor_point(short anchor, float *x, float *y)
 		if (!h3_hud_score_display_drawn)
 			return FALSE;
 		anchor = (short)(anchor - 19);
-		/* (fall through) */
+		/* (the marker keeps its place beside its side's score, which ends at a fixed point and grows to the left: it
+		moves left by the score's width past one digit's - "-1" one minus sign's step, "-10" a minus and a digit's) */
+		if (anchor_point(anchor, x, y))
+		{
+			*x -= score_extra_width(h3_hud_scores[anchor == 10 ? 0 : 1]);
+			return TRUE;
+		}
+		return FALSE;
 	case 10: case 11:
 		if (h3_hud_score_display_drawn)
 		{
@@ -1466,8 +1497,6 @@ static boolean item_point(struct chud_widget const *w, struct chud_item const *i
 /* ---------- private code: the shaders */
 
 /* (the score display's inputs: the friendly and the enemy score, the score to win) */
-static float h3_hud_scores[3];
-
 static float input_value(short input, struct chud_values const *values)
 {
 	switch (input)
