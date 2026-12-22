@@ -91,10 +91,11 @@ source/cache/xbox_sound_cache.c b54ecb5a60942f90
 source/camera/camera_scripting.c 6e034e7b0682a6e1
 source/camera/director.c 3d6ba113f8b9fc85
 source/camera/director.c 891cbc7a022a3f97
+source/camera/director.c 90240c669098de7c
 source/camera/director.c 9dfcb14cbbd17cf5
 source/camera/director.c e47442e3c3fad241
-source/camera/following_camera.c 645547266662c79f
-source/camera/following_camera.c c53eb1036bbc0754
+source/camera/following_camera.c 2371144049295ddb
+source/camera/following_camera.c 6ff46f03cf6e8d35
 source/camera/following_camera.c e8dccea12082d6fa
 source/devices/device_machines.c 2b49562788eb6a1e
 source/devices/device_machines.c 6535871b2c7eba96
@@ -130,6 +131,7 @@ source/effects/player_effects.c 3c2a9a4a5ef06341
 source/effects/weather_particle_systems.c f1dee2d9e1acbff7
 source/game/aim_assist.c 3e65cb6ab832a4ea
 source/game/aim_assist.c 4e9744f9ca0a3959
+source/game/game.c 00019d1dbdc765ac
 source/game/game.c 39d882df7808c320
 source/game/game.c 4aa36f7f44a43342
 source/game/game.c 8422fd73ae13bf09
@@ -221,7 +223,6 @@ source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
 source/game/players.c 01678a2928f56084
 source/game/players.c 0e35da8875e7453c
-source/game/players.c 2b7a2706da94a001
 source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
 source/game/players.c 3d9ed18d5017114e
@@ -322,7 +323,7 @@ source/interface/hud_messaging.c ac8945575eebeaf4
 source/interface/hud_messaging.c b42416194ce755e4
 source/interface/hud_messaging.c b6ecb587d0e02aa2
 source/interface/hud_nav_points.c 3dc1bc0b80b6a09a
-source/interface/interface.c 5c95b63caed8bd54
+source/interface/interface.c 2058f4bb7e5b83d4
 source/interface/motion_sensor.c 159a5f783a431d07
 source/interface/motion_sensor.c 6542d352a671bdb5
 source/interface/motion_sensor.c 92eee2dc16fe7c87
@@ -543,6 +544,8 @@ source/physics/physics.c 0fe852b647d056f0
 source/physics/physics.c 1d99e6e4f2ac195d
 source/physics/physics.c 2a0f3d189f7768ab
 source/physics/physics.c 30bd17fea4d7a5ac
+source/physics/physics.c 328d33a2c2964e2f
+source/physics/physics.c 3651cd9d658ddd4b
 source/physics/physics.c 7aa427f9bdcd699b
 source/physics/physics.c a19a0f598c27e6cf
 source/physics/physics.c b4625e17022f16ef
@@ -674,9 +677,7 @@ source/units/bipeds.c 1a90fcceefe20347
 source/units/bipeds.c 26e7bed9dd1e8217
 source/units/bipeds.c 29e2e1774a56260d
 source/units/bipeds.c 2f91309d99cbed46
-source/units/bipeds.c 3865070d89282088
 source/units/bipeds.c 38982fef4af7bf03
-source/units/bipeds.c 412647914290723a
 source/units/bipeds.c 4e6da0c1b378de3a
 source/units/bipeds.c 4edb54ff6142c8e9
 source/units/bipeds.c 4f54844edef7a3d5
@@ -704,12 +705,10 @@ source/units/bipeds.c d9e690130aef4d54
 source/units/bipeds.c dda5cfe298c6a1f7
 source/units/bipeds.c ddccca9cd6d6ba92
 source/units/bipeds.c dff7539d3f82ef6c
-source/units/bipeds.c ef09d05ac96b7a2a
 source/units/bipeds.c f1dee2d9e1acbff7
 source/units/bipeds.c f76ac109e61a4571
-source/units/bipeds.c f849db280eed0f34
+source/units/bipeds.c f7ee6396f8be3eba
 source/units/bipeds.c fc378ddb84186f89
-source/units/bipeds.c fff672f0c948f808
 source/units/unit_dialogue.c 1be8313e722cc814
 source/units/unit_dialogue.c 1f9ba2ba44f8fca0
 source/units/unit_dialogue.c afde73b875998c2a
@@ -731,6 +730,7 @@ source/units/units.c 2bc2905c7ee712e7
 source/units/units.c 2cd5d1534aa82937
 source/units/units.c 2e83dfda4140d7ed
 source/units/units.c 329b2cda837bc1ae
+source/units/units.c 355baf86c459b85b
 source/units/units.c 36fa81e59b108cd8
 source/units/units.c 37641841f95b02cb
 source/units/units.c 3bb51ebd11c6e737
