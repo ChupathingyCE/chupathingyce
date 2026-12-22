@@ -2314,6 +2314,7 @@ static struct
 	long fired[MAXIMUM_WEAPONS_PER_UNIT];       /* (... and the last tick end a round left) */
 	boolean grenade_done;
 	long impact_tick;           /* (h2-build5, AN-G round 4: the frag's first contact; NONE none yet) */
+	long logged_end;            /* (the log's: the update the frag was last said to go off at) */
 	real_vector3d grenade_velocity;
 	boolean have_velocity;
 } te[SPEC_MAXIMUM_PLAYERS];
@@ -2467,13 +2468,19 @@ static void spec_frag_check(long slot, struct unit_datum *unit, long tick)
 		end = te[slot].throw_tick + arming;
 		if (te[slot].impact_tick != NONE && te[slot].impact_tick + timer > end)
 			end = te[slot].impact_tick + timer;
+		if (sw.log && end != te[slot].logged_end)
+		{
+			te[slot].logged_end = end;
+			platform_log("h2 spec play %ld: frag %lx goes off at %ld (throw %ld + %ld, contact %ld + %ld)", tick, (unsigned long)te[slot].grenade,
+				end, te[slot].throw_tick, arming, te[slot].impact_tick, timer);
+		}
 		if (end - tick > 1 && grenade->projectile.arming_time < 1.0f)
 		{
 			real delta = (1.0f - grenade->projectile.arming_time) / (real)(end - tick);
 
 			if (sw.log && (delta < grenade->projectile.arming_time_delta - 0.0001f || delta > grenade->projectile.arming_time_delta + 0.0001f))
-				platform_log("h2 spec play %ld: frag %lx armed at %ld (throw %ld + %ld, contact %ld + %ld)", tick, (unsigned long)te[slot].grenade, end,
-					te[slot].throw_tick, arming, te[slot].impact_tick, timer);
+				platform_log("h2 spec play %ld: frag %lx armed at %ld (throw %ld, contact %ld)", tick, (unsigned long)te[slot].grenade, end,
+					te[slot].throw_tick, te[slot].impact_tick);
 			grenade->projectile.arming_time_delta = delta;
 		}
 	}
