@@ -4331,6 +4331,9 @@ void network_game_server_late_joiner_loaded(
 	}
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, TRUE);
 	machine->last_heard_time = system_milliseconds();
+	/* port: (Shadowrun, Halo 2 and Halo 3 modes) when, for its first frames' grace, as a machine loaded in the
+	pregame has (else the slot's last machine's time, long past) */
+	network_game_server_client_machine_loaded_times[machine->machine_index] = system_milliseconds();
 	network_event("machine #%d has loaded the game in progress", machine->machine_index);
 	/* (the host's game update every tick for its first second, which sets
 	its clock) */
