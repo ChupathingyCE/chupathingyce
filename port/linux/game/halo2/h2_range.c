@@ -2935,7 +2935,6 @@ static boolean line_update(void)
 			range_flags_now = 0;
 			range_forward_now = 0.0f;
 			test_input_hold_melee(0);
-			test_input_hold_action(0);
 			return FALSE;
 		}
 		/* (aimat=NAME:H - the player aimed H wu above a layout thing's feet each tick) */
@@ -2984,15 +2983,15 @@ static boolean line_update(void)
 			(trace_press_now(t, "reload") ? FLAG(_unit_control_weapon_reload_bit) : 0) |
 			/* (melee: the player's melee button sets the unit's "use equipment" bit - player_control.c; round 1's
 			test_input_hold_melee alone never reached the unit) */
-			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0);
+			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0) |
+			/* (action: the action button - a seat, a pick up, a flip) */
+			(trace_press_now(t, "action") ? FLAG(_unit_control_action_bit) : 0);
 		range_forward_now = trace_press_now(t, "run") ? 1.0f : 0.0f;
 		{
 			extern void test_input_hold_melee(int hold);
 			extern void test_input_hold_action(int hold);
 
 			test_input_hold_melee(trace_press_now(t, "melee"));
-			/* (action: the action button held - a seat, a pick up, a flip) */
-			test_input_hold_action(trace_press_now(t, "action"));
 		}
 		object_get_origin(TR.object_index, &at);
 		if (o->object.type == _object_type_biped || o->object.type == _object_type_vehicle)
