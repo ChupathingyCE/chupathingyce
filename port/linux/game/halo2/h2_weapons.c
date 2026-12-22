@@ -7760,6 +7760,175 @@ H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weap
 	f->overheated_heat_loss = w->heat[1] > 0.0f && w->heat[6] > 0.0f && w->heat[6] <= 1.0f ? w->heat[6] : 0.0f;
 }
 
+/* ---------- the shadow modes of the loaded level's other objects
+
+Halo 2 decides who casts a shadow by the object tag's lightmap shadow mode
+(the short at 0x18 in the Xbox's and the Master Chief Collection's layouts
+both: 0 default, 1 never, 2 always); by default only bipeds and vehicles
+cast one. Written on the loaded definitions as a level loads, so a level
+made by an older builder gets it too:
+- equipment (grenades, ammunition, powerups) casts none unless "always";
+- a vehicle set to "never" casts none, and neither does its gun (a weapon
+  of its own here, a part of the vehicle in Halo 2);
+- scenery, machines and controls (Halo 2's scenery, crates and devices) set
+  to "always" are marked to cast one after all (objects.c: this engine
+  makes them shadowless by type).
+HALO_H2_SHADOW_MODE_OLD=1: as before; HALO_H2_SHADOW_MODE_LOG=1 says what
+was written */
+
+/* the mode of the Halo 2 tag at an address; NONE: cannot be read */
+H2_ALIGN static short h2w_shadow_mode_at(struct h2_cache *cache, unsigned long address)
+{
+	unsigned char const *mode = h2_cache_at(cache, address + 0x18, 2);
+
+	return mode ? (short)read16(mode) : NONE;
+}
+
+/* the Halo 2 object tag of one of these groups whose short name is the name
+given, or the name's beginning before a space (a made variant's "<name>
+<variant>"); NONE: no such tag */
+H2_ALIGN static long h2w_shadow_tag_named(struct h2_cache *cache, unsigned long const *groups, int group_count, char const *name)
+{
+	long count = h2_cache_tag_count(cache), i, loose = NONE;
+
+	for (i = 0; i < count; i++)
+	{
+		struct h2_cache_tag t;
+		char const *path, *leaf;
+		size_t length;
+		int g;
+
+		if (!h2_cache_tag_get(cache, i, &t))
+			continue;
+		for (g = 0; g < group_count && groups[g] != t.group_tag; g++)
+			;
+		if (g == group_count || !(path = h2_cache_tag_name(cache, i)))
+			continue;
+		leaf = tag_short_name(path);
+		length = strlen(leaf);
+		if (!strcmp(leaf, name))
+			return i;
+		if (loose == NONE && length && !strncmp(leaf, name, length) && name[length] == ' ')
+			loose = i;
+	}
+	return loose;
+}
+
+H2_ALIGN static short h2w_shadow_mode_named(struct h2_cache *cache, unsigned long const *groups, int group_count, char const *name)
+{
+	struct h2_cache_tag t;
+	long tag = h2w_shadow_tag_named(cache, groups, group_count, name);
+
+	return tag != NONE && h2_cache_tag_get(cache, tag, &t) ? h2w_shadow_mode_at(cache, t.address) : NONE;
+}
+
+/* a loaded definition's flags by a mode: whether it casts, and Halo 2's
+"always" kept for the types this engine makes shadowless */
+H2_ALIGN static void h2w_shadow_mode_write(unsigned long group, long index, short mode, boolean casts_by_default)
+{
+	struct object_definition *definition = (struct object_definition *)tag_get(group, index);
+	boolean casts = mode == 2 || (mode != 1 && casts_by_default);
+
+	if (!definition)
+		return;
+	SET_FLAG(definition->object.flags, _object_does_not_cast_shadow_bit, !casts);
+	SET_FLAG(definition->object.flags, _object_mcc_cast_shadow_by_default_bit, mode == 2);
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+		platform_log("h2 shadow mode: loaded %s: mode %d, %s", tag_get_name(index), (int)mode, casts ? "casts" : "casts none");
+}
+
+H2_ALIGN static void h2w_shadow_modes_map_loaded(struct h2_cache *cache)
+{
+	static unsigned long const vehicle_groups[] = { 'vehi' };
+	static unsigned long const equipment_groups[] = { 'eqip' };
+	static unsigned long const scenery_groups[] = { 'scen', 'bloc', 'mach', 'ctrl', 'lifi' };
+	static unsigned long const made_scenery[] = { 'scen', 'mach', 'ctrl' };
+	struct tag_iterator iterator;
+	long index;
+	int g;
+
+	/* (a Halo 3 level's tags are laid out their own way: not read here) */
+	if (getenv("HALO_H2_SHADOW_MODE_OLD") || h3_weapons_grenades_h3())
+		return;
+	tag_iterator_new(&iterator, 'vehi');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		short mode;
+
+		if (!name || strncmp(name, "h2\\vehicles\\", 12))
+			continue;
+		mode = h2w_shadow_mode_named(cache, vehicle_groups, 1, name + 12);
+		if (mode != NONE)
+			h2w_shadow_mode_write('vehi', index, mode, TRUE);
+	}
+	tag_iterator_new(&iterator, 'weap');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		char vehicle[96];
+		size_t length;
+
+		if (!name || strncmp(name, "h2\\vehicles\\", 12) || (length = strlen(name + 12)) <= 4 || length >= sizeof(vehicle) ||
+			strcmp(name + 12 + length - 4, " gun"))
+		{
+			continue;
+		}
+		memcpy(vehicle, name + 12, length - 4);
+		vehicle[length - 4] = 0;
+		if (h2w_shadow_mode_named(cache, vehicle_groups, 1, vehicle) == 1)
+			h2w_shadow_mode_write('weap', index, 1, TRUE);
+	}
+	tag_iterator_new(&iterator, 'eqip');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		short mode = NONE;
+		char box[96];
+		long k;
+
+		if (!name)
+			continue;
+		for (k = 0; k < H2W_POWERUP_COUNT && mode == NONE; k++)
+		{
+			if (!strcmp(name, h2w_powerups[k].ce))
+				mode = h2w_shadow_mode_named(cache, equipment_groups, 1, tag_short_name(h2w_powerups[k].h2));
+		}
+		for (k = 0; k < H2W_GRENADE_COUNT && mode == NONE; k++)
+		{
+			if (!strcmp(name, h2w_grenades[k].ce))
+				mode = h2w_shadow_mode_named(cache, equipment_groups, 1, tag_short_name(h2w_grenades[k].h2_model));
+		}
+		/* (a made ammunition box, "h2\weapons\<weapon> ammo": Halo 2's
+		"<weapon>_ammo" where one is so named, else the default) */
+		if (mode == NONE && !strncmp(name, "h2\\weapons\\", 11) && strlen(name + 11) < sizeof(box))
+		{
+			char *c;
+
+			snprintf(box, sizeof(box), "%s", name + 11);
+			for (c = box; *c; c++)
+				*c = *c == ' ' ? '_' : *c;
+			mode = h2w_shadow_mode_named(cache, equipment_groups, 1, box);
+		}
+		h2w_shadow_mode_write('eqip', index, mode == NONE ? 0 : mode, FALSE);
+	}
+	for (g = 0; g < (int)(sizeof(made_scenery) / sizeof(made_scenery[0])); g++)
+	{
+		tag_iterator_new(&iterator, made_scenery[g]);
+		while ((index = tag_iterator_next(&iterator)) != NONE)
+		{
+			char const *name = tag_get_name(index);
+			short mode;
+
+			if (!name || strncmp(name, "h2\\objects\\", 11))
+				continue;
+			mode = h2w_shadow_mode_named(cache, scenery_groups, (int)(sizeof(scenery_groups) / sizeof(scenery_groups[0])), name + 11);
+			if (mode == 1 || mode == 2)
+				h2w_shadow_mode_write(made_scenery[g], index, mode, FALSE);
+		}
+	}
+}
+
 /* the loaded level's (h2_weapon_fields_map_loaded): read from its MCC map
 as it loads - a level loaded from its file has its weapons' fields too, not
 only one made in this session (Nov 3 2026: they were filled only as a level
@@ -8222,6 +8391,8 @@ void h2_weapon_fields_map_loaded(char const *map_name)
 	/* the vehicles' own values (h2_vehicles.c) */
 	if (values)
 		values_written += h2v_values_map_loaded(cache, &loaded);
+	/* (the other objects' shadows by their tags' modes) */
+	h2w_shadow_modes_map_loaded(cache);
 	if (w)
 		free(w);
 	h2_cache_close(cache);
