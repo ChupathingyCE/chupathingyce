@@ -74,6 +74,12 @@ float h3_hud_scoreboard_panel_shown(void) { return 0.0f; }
 
 #else
 
+#undef malloc
+#undef free
+#undef calloc
+#undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+
 void platform_log(char const *format, ...);
 extern unsigned long halo_map_generation;
 extern struct game_variant global_variant;   /* (game_engine.c) */
@@ -893,6 +899,8 @@ static void h3sb_load(void)
 		return;
 	if (!(cache = h3_hud_parts_cache()))
 		return;
+	if (h3sb_log())
+		platform_log("h3 scoreboard: reading the map's strings");
 	if (raw_open(&raw, scenario + 3))
 	{
 		strings_read(&raw);
@@ -905,6 +913,8 @@ static void h3sb_load(void)
 	team_colors_read(cache);
 	screen = h3_cache_find_tag(cache, 'scn3', "ui\\halox\\scoreboard\\scoreboard");
 	h3sb.loaded = screen_read(cache, screen);
+	if (h3sb_log())
+		platform_log("h3 scoreboard: %ld strings; reading the screen's bitmaps", h3sb.string_count);
 	if (h3sb.loaded)
 		textures_read(cache);
 	h3_cache_close(cache);
