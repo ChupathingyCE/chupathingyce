@@ -107,6 +107,7 @@ range's top - measured against Xenia's frames of the menu: h3_frame_render */
 static struct
 {
 	boolean read;
+	boolean start_tag;
 	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least, round5, snapped, meter_units;
 	float snap_values[5];
 	int snap_count;
@@ -794,6 +795,14 @@ void h3_frame_render(void)
 		frame_state.started = TRUE;
 		/* (the first frame's: the bake's, within the camera fx's range; rfix2: the range's least, where it settles) */
 		frame_state.stops = frame_state.at_least ? least : bake_stops < least ? least : bake_stops > most ? most : bake_stops;
+		/* (a level starts at its camera fx's own exposure - Sandtrap's 0 stops, under its range 0.25..2.5 - and moves from
+		there toward the metered, clamped stops: measured on the original at the start of a match on Sandtrap and High
+		Ground (0.006 stops at the first update, 0.126 after 5 s), and The Pit still climbing after 12 s. The first frames
+		were set at once to the metered stops before (the median of five), and a start drawn while the scene was still
+		dark took the range's top: Sandtrap's first seconds came out white. HALO_H3_EXPOSURE_START_TAG=0: as before) */
+		frame_state.start_tag = !f->menu && f->exposure_flags != 0 && setting_on("HALO_H3_EXPOSURE_START_TAG", TRUE);
+		if (frame_state.start_tag)
+			frame_state.stops = f->exposure_stops;
 		frame_state.last_time = frame_seconds();
 		frame_state.history_count = frame_state.history_next = 0;
 		frame_state.snapped = FALSE;
@@ -1224,13 +1233,15 @@ void h3_frame_render(void)
 		HALO_H3_EXPOSURE_AT_LEAST=0: the meter's, as before */
 		if (frame_state.at_least)
 			wanted = least;
-		if (frame_state.automatic && !fixed_by_tag && !frame_state.stops_set && measured[1] > -15.0f)
+		/* (from the camera fx's own exposure, a black frame - the scene not drawn yet, log -11 - is not metered: the
+		first frames of a match took the range's top and threw Sandtrap's start 0.45 stops up) */
+		if (frame_state.automatic && !fixed_by_tag && !frame_state.stops_set && measured[1] > (frame_state.start_tag ? -10.0f : -15.0f))
 		{
 			/* (rfix5, RL-8: a level's first lit frames set the exposure at once - the median of the first five lit
 			frames' wanted stops (one frame may be sky alone or a part still loading) - the live exposure from the start,
 			not climbing from the bake's for seconds. INFERRED: the 360's first frames were not captured.
 			HALO_H3_EXPOSURE_FIRST_SNAP=0: from the bake's, as rfix4) */
-			if (frame_state.round5 && !frame_state.snapped && frame_scene_lit && setting_on("HALO_H3_EXPOSURE_FIRST_SNAP", TRUE))
+			if (frame_state.round5 && !frame_state.snapped && !frame_state.start_tag && frame_scene_lit && setting_on("HALO_H3_EXPOSURE_FIRST_SNAP", TRUE))
 			{
 				frame_state.snap_values[frame_state.snap_count++] = wanted;
 				if (frame_state.snap_count >= 5)
