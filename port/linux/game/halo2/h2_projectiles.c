@@ -12,6 +12,9 @@ this port on the owner's maps.
         distance" (the shotgun: full at the muzzle, its lower bound at 8
         units). Observe: shotgun shots on a Marine at 2, 5 and 8 units in
         the H2EK tag test (debug_damage).
+        RE-DERIVED (Kirk's Halo 2 decompilation, the impact, with the
+        projectile tag's layout): 1 - flown / the air damage range's upper
+        bound, linear from the muzzle (h2_projectile_distance_scale).
   PRJ-3 a guided projectile's angular velocity a random one between its
         bounds for each projectile. Observe: needler rounds' curves at one
         target in MCC: their spread of turning.
@@ -563,12 +566,43 @@ Observed in the retail Xbox game in xemu (h2-game round 1): the needles
 past the count stuck in a Spartan went off together, its shield 47.5 to 0
 and its body to -260 in one tick (PRJ-4, re-derived: the parent's damage) */
 #include "objects/damage.h"
+short h2_projectile_super_combine_count(long definition_index, short fallback);
 void h2_projectile_super_combined(long projectile_index, long parent_index)
 {
 	struct projectile_datum *projectile = projectile_get(projectile_index);
 	struct h2_projectile_port const *port = h2_projectile_port(projectile_definition_get(projectile->definition_index));
 	struct damage_data damage;
 
+	/* (HALO_H2_SUPER_COMBINE_LOG=1: a line each super-combine, with how many of its kind were stuck) */
+	if (getenv("HALO_H2_SUPER_COMBINE_LOG") && atoi(getenv("HALO_H2_SUPER_COMBINE_LOG")) && parent_index != NONE && object_try_and_get(parent_index))
+	{
+		long child_index, stuck = 0;
+
+		for (child_index = object_get(parent_index)->object.first_child_object_index; child_index != NONE;
+			child_index = object_get(child_index)->object.next_object_index)
+		{
+			if (object_get(child_index)->definition_index == projectile->definition_index)
+				stuck++;
+		}
+		platform_log("h2 projectiles %ld: super-combine in %s with %ld stuck (more than %d)", (long)game_time_get(),
+			tag_get_name(object_get(parent_index)->definition_index), stuck,
+			(int)h2_projectile_super_combine_count(projectile->definition_index, 6));
+#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
+		/* (a test's: HALO_H2_SUPER_COMBINE_SHOT=NAME, a screenshot of the first one) */
+		{
+			void h2_range_inject(char const *command, long delay);
+			static boolean shot;
+			char command[80];
+
+			if (!shot && getenv("HALO_H2_SUPER_COMBINE_SHOT") && *getenv("HALO_H2_SUPER_COMBINE_SHOT"))
+			{
+				shot = TRUE;
+				snprintf(command, sizeof(command), "@shot %s", getenv("HALO_H2_SUPER_COMBINE_SHOT"));
+				h2_range_inject(command, 1);
+			}
+		}
+#endif
+	}
 	if (!port || port->attached_super_detonation_damage == NONE || parent_index == NONE || !object_try_and_get(parent_index))
 		return;
 	damage_data_new(&damage, port->attached_super_detonation_damage);
@@ -580,6 +614,30 @@ void h2_projectile_super_combined(long projectile_index, long parent_index)
 	damage.owner_player_index = projectile->object.owner_player_index;
 	damage.owner_team_index = projectile->object.owner_team_index;
 	object_cause_damage(&damage, parent_index, NONE, NONE, NONE, NULL);
+}
+
+/* (projectiles.c, a stuck projectile going off) how many projectiles of its
+kind stuck in one biped a super-combine takes more than: on a Halo 2 level
+the projectile tag's own count (the needler's 7, so the eighth needle
+combines), this engine's fixed one (fallback, 6) else. Behavior checked
+against Kirk's Halo 2 decompilation (the projectile's detonation: the count
+against the tag's, the blast moved to the combined projectiles' average
+place, the sum divided by the tag's count). HALO_H2_SUPER_COMBINE_OLD=1:
+the fixed count and the parent's origin */
+boolean h2_rules_level(void);
+short h2_projectile_super_combine_count(long definition_index, short fallback)
+{
+	struct h2_projectile_port const *port;
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_SUPER_COMBINE_OLD") && atoi(getenv("HALO_H2_SUPER_COMBINE_OLD"));
+	if (old || !h2_rules_level() || definition_index == NONE)
+		return fallback;
+	port = h2_projectile_port(projectile_definition_get(definition_index));
+	if (!port || !TEST_FLAG(port->flags, _h2_projectile_super_combines_bit) || port->super_detonation_count <= 0)
+		return fallback;
+	return port->super_detonation_count;
 }
 
 /* (projectiles.c's grenade hook) a frag grenade: arming from its throw
@@ -608,4 +666,34 @@ boolean h2_grenade_arm_from_bounce_old(void)
 	}
 	return value != 0;
 #endif
+}
+
+/* (projectiles.c, a projectile's impact damage) a projectile whose tag
+says "damage scales based on distance" (the shotgun's pellet, bit 4 of its
+flags) does its damage times 1 - (distance flown / its air damage range's
+upper bound), held to 0..1: full at the muzzle, none at the range's end
+(the shotgun's 8 units). The distance flown is the odometer plus the
+current move's way to the impact. The rule is Kirk's Halo 2
+decompilation's (the projectile's impact: the per-projectile distance it
+divides by is read from the projectile tag's word at 0x16C, the air
+damage range's upper bound, where this rule was marked PRJ-2 "to re-derive"
+above). Every other projectile: its scale. HALO_H2_DISTANCE_SCALE_OLD=1:
+full damage to the range's end, as before. */
+real h2_projectile_distance_scale(long projectile_index, real_point3d const *point, real scale)
+{
+	struct projectile_datum *projectile = (struct projectile_datum *)object_try_and_get(projectile_index);
+	struct h2_projectile_port const *port;
+	real flown;
+
+	if (!projectile || !(port = h2_projectile_port(projectile_definition_get(projectile->definition_index))) ||
+		!TEST_FLAG(port->flags, _h2_projectile_damage_scales_with_distance_bit) || port->damage_range <= 0.0f ||
+		HALO_ENV_ONCE("HALO_H2_DISTANCE_SCALE_OLD"))
+	{
+		return scale;
+	}
+	flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
+	if (HALO_ENV_ONCE("HALO_H2_DISTANCE_SCALE_LOG"))
+		platform_log("h2 distance scale: projectile %08lx flown %.3f of %.2f: x%.3f", (unsigned long)projectile_index, flown,
+			port->damage_range, PIN(scale * (1.0f - flown / port->damage_range), 0.0f, 1.0f));
+	return PIN(scale * (1.0f - flown / port->damage_range), 0.0f, 1.0f);
 }

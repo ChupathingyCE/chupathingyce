@@ -67,6 +67,8 @@ HALO_H3_SKY_RANGE=x        (round 16) a sky pixel shown at no more than x times 
 #include "render/render_cameras.h"
 #include "rasterizer/rasterizer_active_camouflage.h"
 #include "main/main_runtime.h"
+#include "game/game.h"
+#include "objects/objects.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -384,6 +386,14 @@ float h3_frame_shown_exposure(void)
 	return frame_last.valid ? frame_last.exposure : 1.0f;
 }
 
+/* (h3_equipment.c: the flare's exposure boost on the first local player's view, in stops; 0 none) */
+static float frame_exposure_boost;
+
+void h3_frame_exposure_boost_set(float stops)
+{
+	frame_exposure_boost = stops > 0.0f ? stops : 0.0f;
+}
+
 /* (round 12) the frame kept as it stands, before the main menu's lightning and digging beams are added to
 it (h3_menu_scene.c): this frame's pass then takes what was added since out of its haze over the plain - the
 effects stand before that haze - and adds it after, still before the exposure, the bloom, the tone curve
@@ -422,6 +432,158 @@ void h3_frame_brightness_set(int level)
 	frame_brightness = level < 0 ? 0 : level > 4 ? 4 : level;
 }
 
+/* ---------- a level's screen effects */
+
+enum { H3_SCREEN_EFFECTS_PLAYING = 32 };
+
+static struct
+{
+	struct h3_screen_effect effects[H3_SCREEN_EFFECTS];
+	int count;
+	struct
+	{
+		int effect;                 /* (its index + 1; 0 none) */
+		long start, object_index;
+		real_point3d point;
+		real_vector3d offset;       /* (from its object's place) */
+	} playing[H3_SCREEN_EFFECTS_PLAYING];
+} screen_effects;
+
+void h3_screen_effects_clear(void)
+{
+	memset(&screen_effects, 0, sizeof(screen_effects));
+}
+
+int h3_screen_effect_add(struct h3_screen_effect const *effect)
+{
+	int i;
+
+	for (i = 0; i < screen_effects.count; i++)
+	{
+		if (screen_effects.effects[i].tag == effect->tag && screen_effects.effects[i].layer == effect->layer)
+			return i;
+	}
+	if (screen_effects.count >= H3_SCREEN_EFFECTS)
+		return -1;
+	screen_effects.effects[screen_effects.count] = *effect;
+	return screen_effects.count++;
+}
+
+static float screen_effect_age(int slot)
+{
+	return (float)(game_time_get() - screen_effects.playing[slot].start) / (float)TICKS_PER_SECOND;
+}
+
+void h3_screen_effect_start(long first, long count, long object_index, float const *point)
+{
+	long k;
+
+	for (k = first; k < first + count && k >= 0 && k < screen_effects.count; k++)
+	{
+		struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+		int i, slot = -1;
+		float oldest = -1.0f;
+
+		/* (an effect that loops starts its event again and again: the one playing on its object goes on) */
+		for (i = 0; i < H3_SCREEN_EFFECTS_PLAYING && object; i++)
+		{
+			if (screen_effects.playing[i].effect == k + 1 && screen_effects.playing[i].object_index == object_index &&
+				screen_effect_age(i) >= 0.0f && screen_effect_age(i) < screen_effects.effects[k].lifetime)
+				break;
+		}
+		if (object && i < H3_SCREEN_EFFECTS_PLAYING)
+			continue;
+		for (i = 0; i < H3_SCREEN_EFFECTS_PLAYING; i++)
+		{
+			float age = screen_effects.playing[i].effect ? screen_effect_age(i) : 1e9f;
+
+			if (age < 0.0f)
+				age = 1e9f;
+			if (age > oldest)
+				oldest = age, slot = i;
+		}
+		screen_effects.playing[slot].effect = (int)k + 1;
+		screen_effects.playing[slot].start = game_time_get();
+		screen_effects.playing[slot].object_index = object ? object_index : NONE;
+		memcpy(screen_effects.playing[slot].point.n, point, sizeof(screen_effects.playing[slot].point.n));
+		if (object)
+			vector_from_points3d(&object->object.position, &screen_effects.playing[slot].point, &screen_effects.playing[slot].offset);
+		if (frame_state.log)
+			platform_log("h3 frame: screen effect %ld starts at %.2f %.2f %.2f", k, point[0], point[1], point[2]);
+	}
+}
+
+static float screen_effect_sample(float const *samples, float x)
+{
+	float at = (x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x) * (float)(H3_SCREEN_EFFECT_SAMPLES - 1);
+	int i = at >= (float)(H3_SCREEN_EFFECT_SAMPLES - 1) ? H3_SCREEN_EFFECT_SAMPLES - 2 : (int)at;
+
+	return samples[i] + (samples[i + 1] - samples[i]) * (at - (float)i);
+}
+
+/* what the playing ones make of the picture from an eye, as h3_frame_screen_effect_set's values and the stops the
+exposure is raised; FALSE: nothing. An Xbox 360 frame inside a bubble shield holds the tag's desaturation (0.3) by
+Rec. 709's weights, its filter whole (0.855 0.78 0.612) and 1 - its gamma reduce (0.7) as the power; a laser's shot,
+its strength by age and distance, the filter from white by that strength, the exposure 2 to the (stops x strength) and
+1 + gamma enhance x strength. Two at once: their stops and gammas added, their filters multiplied - INFERRED.
+HALO_H3_SCREEN_EFFECTS=0: none */
+static boolean screen_effects_now(real_point3d const *eye, float values[9], float *stops)
+{
+	boolean any = FALSE;
+	int i, c;
+
+	memset(values, 0, 9 * sizeof(float));
+	values[3] = values[4] = values[5] = 1.0f;
+	*stops = 0.0f;
+	if (!setting_on("HALO_H3_SCREEN_EFFECTS", TRUE))
+		return FALSE;
+	for (i = 0; i < H3_SCREEN_EFFECTS_PLAYING; i++)
+	{
+		struct h3_screen_effect const *e;
+		float age, reach, strength;
+
+		if (!screen_effects.playing[i].effect)
+			continue;
+		e = &screen_effects.effects[screen_effects.playing[i].effect - 1];
+		age = screen_effect_age(i);
+		if (age < 0.0f || age >= e->lifetime)
+		{
+			screen_effects.playing[i].effect = 0;
+			continue;
+		}
+		if (screen_effects.playing[i].object_index != NONE)
+		{
+			struct object_datum *object = object_try_and_get(screen_effects.playing[i].object_index);
+
+			if (object)
+				point_from_line3d(&object->object.position, &screen_effects.playing[i].offset, 1.0f, &screen_effects.playing[i].point);
+			else if (e->lifetime > 2.0f)
+			{
+				/* (an equipment's field, gone with it; a blast's outlives what blew) */
+				screen_effects.playing[i].effect = 0;
+				continue;
+			}
+		}
+		reach = distance3d(eye, &screen_effects.playing[i].point);
+		if (e->distance <= 0.0f || reach >= e->distance)
+			continue;
+		strength = screen_effect_sample(e->by_age, age / e->lifetime) * screen_effect_sample(e->by_distance, reach / e->distance);
+		if (strength <= 0.002f)
+			continue;
+		any = TRUE;
+		*stops += e->exposure * strength;
+		values[0] = 1.0f - (1.0f - values[0]) * (1.0f - e->desaturation * strength);
+		values[1] += e->gamma_reduce * strength;
+		values[2] += e->gamma_enhance * strength;
+		for (c = 0; c < 3; c++)
+		{
+			values[3 + c] *= 1.0f + (e->filter[c] - 1.0f) * strength;
+			values[6 + c] += e->floor[c] * strength;
+		}
+	}
+	return any;
+}
+
 void h3_frame_screen_effect_set(float const *values)
 {
 	frame_screen_effect_on = values != NULL;
@@ -436,9 +598,9 @@ void h3_frame_render(void)
 	static boolean level;
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
-	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
+	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4], boost = 0.0f;
 	static float cells[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
-	float measured_360[3] = { 0.0f, 0.0f, 0.0f };
+	float measured_360[3] = { 0.0f, 0.0f, 0.0f }, level_effect[9], level_stops = 0.0f;
 	boolean cells_valid = FALSE;
 	boolean fixed_by_tag;
 	boolean on;
@@ -601,7 +763,19 @@ void h3_frame_render(void)
 	}
 	parameters.z_near = render.camera.z_near;
 	parameters.z_far = render.camera.z_far;
-	if (frame_screen_effect_on && setting_on("HALO_H3_SCREEN_EFFECT", TRUE))
+	if (!h3_menu_scene() && !frame_screen_effect_on && screen_effects_now(&render.camera.position, level_effect, &level_stops))
+	{
+		parameters.screen_effect[0] = 1.0f;
+		parameters.screen_effect[1] = level_effect[0];
+		parameters.screen_effect[3] = 1.0f;
+		for (k = 0; k < 3; k++)
+		{
+			parameters.screen_filter[k] = level_effect[3 + k];
+			parameters.screen_floor[k] = level_effect[6 + k];
+		}
+		parameters.screen_filter[3] = MAX(0.05f, 1.0f + level_effect[2] - level_effect[1]);
+	}
+	else if (frame_screen_effect_on && setting_on("HALO_H3_SCREEN_EFFECT", TRUE))
 	{
 		parameters.screen_effect[0] = 1.0f;
 		for (k = 0; k < 3; k++)
@@ -614,7 +788,7 @@ void h3_frame_render(void)
 			parameters.screen_floor[k] = frame_screen_effect[6 + k];
 		}
 	}
-	if (parameters.screen_effect[0] > 0.0f)
+	if (parameters.screen_effect[0] > 0.0f && frame_screen_effect_on)
 	{
 		/* (the effect's gamma, the power final_composite raises the filtered color's mean to: the tag's
 		"gamma reduce" over its "gamma enhance" - which of the two darkens is a STAND-IN, the game's
@@ -709,7 +883,10 @@ void h3_frame_render(void)
 	frame_kept = FALSE;
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	parameters.sky_bake_exposure = f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : parameters.bake_exposure;
-	parameters.exposure = exp2f(frame_state.stops);
+	/* (an area screen effect's exposure boost - the flare's - on top of the camera's: the meter below takes it out
+	again, so the camera's own exposure does not move away from it) */
+	boost = frame_exposure_boost;
+	parameters.exposure = exp2f(frame_state.stops + boost);
 	/* (round 5) the sky's ceiling: its pixels shown at no more than the
 	exposure that brings its brightest broad layer's mean light to
 	sky_white of white - the pass shows a sky pixel at exposure / its
@@ -840,7 +1017,18 @@ void h3_frame_render(void)
 			cells[i] = -1.0f;
 		parameters.meter_cells = cells;
 	}
+	/* (a level's screen effects' stops: over what the camera's own exposure comes to) */
+	if (level_stops != 0.0f)
+	{
+		parameters.exposure *= exp2f(level_stops);
+		parameters.sky_most *= exp2f(level_stops);
+	}
 	halo_h3_frame_pass(&parameters, measured);
+	if (level_stops != 0.0f)
+	{
+		measured[0] -= level_stops;
+		measured[1] -= level_stops;
+	}
 	/* (rfix2: the per-draw log's record of the frame's own passes - exposure, tone, bloom - as the referee's final
 	composite constants) */
 	if (h3_draw_log_wanted())
@@ -901,7 +1089,7 @@ void h3_frame_render(void)
 		read 0.58 stops over the 360's and the exposure settled that far under: Guardian's views in the 360's own order
 		were shown at 1.26..1.62 stops where the 360 goes from 1.73 to 2.14. HALO_H3_METER_UNITS=0: as before) */
 		float units = frame_state.meter_units && parameters.tone[0] > 1.0f ? log2f(parameters.tone[0]) : 0.0f;
-		float scene = reading - units - frame_state.stops;
+		float scene = reading - units - frame_state.stops - boost;
 		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
 

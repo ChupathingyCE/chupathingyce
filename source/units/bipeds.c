@@ -294,6 +294,7 @@ boolean network_objects_may_delete(long object_index);
 the ground whose up is below it: 0 but in a network game whose version's
 layout says another) */
 real network_distributed_rider_ejection_up(void);
+HALO2(int h2_vehicle_physics_rider_turnover(long vehicle_index);)
 
 /* ---------- constants */
 
@@ -3234,7 +3235,7 @@ static void biped_update_physics(
 				}
 			}
 		}
-	} HALO2({ extern void h2_machine_rider_contact(long biped_index, long machine_index, real_point3d const *point, real_vector3d const *normal); extern void h2_machine_rider_no_contact(long biped_index, real_vector3d *velocity); short collision_index; boolean riding = FALSE; for (collision_index = 0; collision_index < collision_count && !riding; collision_index++) { long object_index = collisions[collision_index].object_index; if (object_index != NONE && collisions[collision_index].plane.n.k > 0.5f && object_try_and_get_and_verify_type(object_index, _object_mask_machine)) { h2_machine_rider_contact(physics->biped_index, object_index, &collisions[collision_index].point, &collisions[collision_index].plane.n); riding = TRUE; } } set_real_vector3d(&machine_left_velocity, 0.0f, 0.0f, 0.0f); if (!riding) h2_machine_rider_no_contact(physics->biped_index, &machine_left_velocity); })
+	} HALO2(if (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); })) { extern void h2_machine_rider_contact(long biped_index, long machine_index, real_point3d const *point, real_vector3d const *normal); extern void h2_machine_rider_no_contact(long biped_index, real_vector3d *velocity); short collision_index; boolean riding = FALSE; for (collision_index = 0; collision_index < collision_count && !riding; collision_index++) { long object_index = collisions[collision_index].object_index; if (object_index != NONE && collisions[collision_index].plane.n.k > 0.5f && object_try_and_get_and_verify_type(object_index, _object_mask_machine)) { h2_machine_rider_contact(physics->biped_index, object_index, &collisions[collision_index].point, &collisions[collision_index].plane.n); riding = TRUE; } } set_real_vector3d(&machine_left_velocity, 0.0f, 0.0f, 0.0f); if (!riding) h2_machine_rider_no_contact(physics->biped_index, &machine_left_velocity); })
 
 	physics->new_position = clipped_position;
 	physics->new_velocity = clipped_velocity;
@@ -3246,7 +3247,10 @@ static void biped_update_physics(
 		velocity_delta.k = clipped_velocity.k - velocity.k;
 		physics->collision_velocity = magnitude3d(&velocity_delta);
 	}
-	HALO2(physics->new_velocity.i += machine_left_velocity.i; physics->new_velocity.j += machine_left_velocity.j; physics->new_velocity.k += machine_left_velocity.k;) physics->new_velocity.k -= physics->crouch_velocity;
+	/* port: a machine's carried move added only in Halo 2 and Halo 3 games, and only when there is one (adding a
+	zero turned a velocity of -0 into +0 in every game, Halo 1's too, so a Halo 1 replay hashed apart from a build
+	without Halo 2 mode) */
+	HALO2(if (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }) && (machine_left_velocity.i != 0.0f || machine_left_velocity.j != 0.0f || machine_left_velocity.k != 0.0f)) { physics->new_velocity.i += machine_left_velocity.i; physics->new_velocity.j += machine_left_velocity.j; physics->new_velocity.k += machine_left_velocity.k; }) physics->new_velocity.k -= physics->crouch_velocity;
 
 	if (TEST_FLAG(physics->in_flags, _biped_physics_in_crouched_bit) &&
 		TEST_FLAG(physics->in_flags, _biped_physics_in_trying_to_stand_bit))
@@ -4008,7 +4012,7 @@ static void biped_update_moving(
 				if (biped->unit.player_index != NONE)
 				{
 					body_stun_scale =
-						player_get(biped->unit.player_index)->speed_multiplier;
+						player_get(biped->unit.player_index)->speed_multiplier; HALO2({ real h3_gameplay_powerup_speed(long, long); /* port: a Halo 3 level's custom powerup (h3_gameplay.c) */ body_stun_scale *= h3_gameplay_powerup_speed(biped->unit.player_index, biped_index); })
 				}
 
 				crouch = biped->biped.crouch; HALO2({ real h2_spec_speed_crouch(long, real); /* port: spec h2/animation.md AN-1b / AN-2 (h2_spec_play.c) */ crouch = h2_spec_speed_crouch(biped_index, crouch); })
@@ -4499,8 +4503,9 @@ boolean biped_update(
 			/* (port: below 0 as the Xbox's, but in a network game whose
 			version's layout says another height, network_distributed.c) */
 			if (rider_ejection HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle's riders thrown out by its own rule (spec h3/vehicles.md V2-F1, V2-F2: flyers and the Chopper never; the rest after the seat's turnover time) */ boolean h3_spec_vehicle_ejection_own(long vehicle_index); !h3_spec_vehicle_ejection_own(biped->object.parent_object_index); })) &&
-				vehicle->object.up.k<network_distributed_rider_ejection_up() &&
-				TEST_FLAG(vehicle->object.flags, _object_on_ground_bit))
+				(HALO2(h2_vehicle_physics_rider_turnover(biped->object.parent_object_index) >= 0 ? h2_vehicle_physics_rider_turnover(biped->object.parent_object_index) > 0 : /* port: a Halo 2 vehicle's riders after its seat's turnover time upside down (h2_vehicle_physics.c) */)
+				(vehicle->object.up.k<network_distributed_rider_ejection_up() &&
+				TEST_FLAG(vehicle->object.flags, _object_on_ground_bit))))
 			{
 				unit_exit_seat_end(biped_index);
 			}

@@ -34,7 +34,9 @@ The rules here:
 
 #include "cseries.h"
 
+#include "game/game.h"
 #include "game/game_engine.h"
+#include "game/players.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
@@ -560,6 +562,48 @@ void h3_spec_grenades_update(void)
 			sr_nades.object[i] = 0;
 		}
 	}
+}
+
+/* ---------- seats: the button held */
+
+/* (player_control.c, a local player's action button as its control is made:
+the updates it has been down, 0 none) Halo 3 takes a seat - an empty one, or
+a rider's it boards - once the button has been held: the original asks for
+the seat 13 to 14 updates after the button goes down and has the player in
+it an update later, and a button let go before that takes no seat (held 14
+updates: none; 15: seated). Halo CE takes the seat at the press. On a Halo 3
+level, while a seat is what the button would take, the control carries no
+action until the button's 14th update down; the press itself reloads, as a
+press away from a vehicle does, unless the key only acts. Made where the
+control is made, so every machine sees the player's action when the seat is
+taken, and a bot, whose press is one update long, takes its seat at once.
+Measured here: the player is in the seat 14 updates after the button goes
+down; a button held 13 updates takes none, one held 14 does (the original's
+first is 15).
+HALO_H3_SEAT_HOLD=0: at the press, as Halo CE */
+enum
+{
+	H3_SEAT_HOLD_TICKS = 14,
+};
+
+void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, unsigned long *unit_control_flags)
+{
+	static int off = -1;
+	struct unit_datum *unit;
+	struct player_datum *player;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SEAT_HOLD") && !atoi(getenv("HALO_H3_SEAT_HOLD"));
+	if (off || held_ticks <= 0 || held_ticks >= H3_SEAT_HOLD_TICKS || !h3_spec_rules() || unit_index == NONE ||
+		!(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index != NONE || unit->unit.player_index == NONE ||
+		!(player = player_try_and_get(unit->unit.player_index)) ||
+		(player->action_result != _player_action_result_enter_vehicle && player->action_result != _player_action_result_evict_from_vehicle))
+	{
+		return;
+	}
+	SET_FLAG(*unit_control_flags, _unit_control_action_bit, FALSE);
+	if (held_ticks == 1 && !action_only)
+		SET_FLAG(*unit_control_flags, _unit_control_weapon_reload_bit, TRUE);
 }
 
 /* ---------- semi-automatic and burst weapons: the fastest a shot follows
@@ -1150,4 +1194,101 @@ void h3_spec_level_update(void)
 
 		h3_spec_weapons_update();
 	}
+	{
+		/* (the energy sword's and the gravity hammer's dash at the one they lunge at: h2_sword.c) */
+		void h2_sword_update(void);
+
+		h2_sword_update();
+	}
+}
+
+/* ---------- capture the flag: the touch return */
+
+#include "game/players.h"
+#include "items/weapons.h"
+#include "memory/data.h"
+
+/* Halo 3's flag variants (Multi Flag, One Flag, Tank Flag, Attrition CTF) all
+carry a touch return time of 15 seconds: a dropped flag does not go home at
+its team's first touch. A team mate has to stand at it for that long; the
+count starts again when nobody of the team is at it. The reset time (nobody
+near it at all) runs beside it as before. How near "at it" is, and that the
+count starts again rather than pausing, are not measured: the flag's scoring
+distance and a fresh start are used. HALO_H3_CTF_TOUCH_RETURN=0: a touch sends
+it home at once, as Halo CE */
+#define SR_CTF_TOUCH_RETURN_TICKS (15 * TICKS_PER_SECOND)
+#define SR_CTF_TOUCH_RADIUS 1.0f
+/* (game_engine_ctf.c's own bit: the flag is away from its stand) */
+#define SR_CTF_WEAPON_HANDLED_BIT 6
+
+static struct
+{
+	long weapon_index;
+	long ticks;
+	long last_tick;
+} sr_ctf_touch[2];
+
+boolean h3_spec_ctf_touch_return_timed(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_CTF_TOUCH_RETURN") && !atoi(getenv("HALO_H3_CTF_TOUCH_RETURN"));
+	return !off && h3_spec_multiplayer();
+}
+
+/* (game_engine_ctf.c, the host's update of a flag) the player whose stand at
+the dropped flag has just lasted the touch return time, NONE otherwise */
+long h3_spec_ctf_touch_return(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	long team = weapon->object.owner_team_index, now = (long)game_time_get(), toucher = NONE;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	real nearest = SR_CTF_TOUCH_RADIUS * SR_CTF_TOUCH_RADIUS;
+
+	if (!h3_spec_ctf_touch_return_timed() || team < 0 || team >= (long)NUMBEROF(sr_ctf_touch))
+		return NONE;
+	if (sr_ctf_touch[team].weapon_index != weapon_index || sr_ctf_touch[team].last_tick != now - 1)
+		sr_ctf_touch[team].ticks = 0;
+	sr_ctf_touch[team].weapon_index = weapon_index;
+	sr_ctf_touch[team].last_tick = now;
+	if (!TEST_FLAG(weapon->weapon.flags, SR_CTF_WEAPON_HANDLED_BIT) || weapon->object.parent_object_index != NONE)
+	{
+		sr_ctf_touch[team].ticks = 0;
+		return NONE;
+	}
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit;
+		real distance;
+
+		if (player->team_index != team || player->unit_index == NONE || !(unit = unit_try_and_get(player->unit_index)) ||
+			TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || unit->object.parent_object_index != NONE)
+		{
+			continue;
+		}
+		distance = distance_squared3d(&unit->object.position, &weapon->object.position);
+		if (distance <= nearest)
+		{
+			nearest = distance;
+			toucher = iterator.datum_index;
+		}
+	}
+	if (toucher == NONE)
+	{
+		sr_ctf_touch[team].ticks = 0;
+		return NONE;
+	}
+	if (++sr_ctf_touch[team].ticks == 1 || sr_ctf_touch[team].ticks % TICKS_PER_SECOND == 0)
+	{
+		if (getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG")))
+			platform_log("h3 spec ctf %ld: team %ld's flag touched for %ld of %ld updates", now, team, sr_ctf_touch[team].ticks,
+				(long)SR_CTF_TOUCH_RETURN_TICKS);
+	}
+	if (sr_ctf_touch[team].ticks < SR_CTF_TOUCH_RETURN_TICKS)
+		return NONE;
+	sr_ctf_touch[team].ticks = 0;
+	return toucher;
 }
