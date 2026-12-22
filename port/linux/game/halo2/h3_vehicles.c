@@ -1652,10 +1652,11 @@ H2_ALIGN static char const *h3v_kind_path(long kind)
 	char const *base = h2v_kinds[kind].pieces[0].render_model;
 	char const *setting = getenv("HALO_H3_VEHICLE_SNOW");
 
-	if (slot < 0 || slot >= 24 || !h3w_level.on || h3w_level_names(base))
+	if (slot < 0 || slot >= 24 || !h3w_level.on)
 		return base;
-	/* (a map pack level's own variant of a kind under its own path: Avalanche's Hornets are hornet_lite - the Hornet
-	with its own gun, its own vehi -, none of the Hornet's own there. HALO_H3_VEHICLE_LEVEL_VARIANTS=0: none, as before) */
+	/* (a map pack level's own variant of a kind under its own path, made for the kind where the level has it: Avalanche
+	places hornet_lite - the Hornet with its own gun, its own vehi -, the Hornet's own only in its Forge palette.
+	HALO_H3_VEHICLE_LEVEL_VARIANTS=0: none, as before) */
 	{
 		static char const *const variants[][2] = { { "hornet", "objects\\levels\\dlc\\sidewinder\\hornet_lite\\hornet_lite" } };
 		char const *wanted = getenv("HALO_H3_VEHICLE_LEVEL_VARIANTS");
@@ -1670,7 +1671,7 @@ H2_ALIGN static char const *h3v_kind_path(long kind)
 			}
 		}
 	}
-	if (setting && !atoi(setting))
+	if (h3w_level_names(base) || (setting && !atoi(setting)))
 		return base;
 	snprintf(h3v_kind_paths[slot], sizeof(h3v_kind_paths[slot]), "%s_snow", base);
 	return h3w_level_names(h3v_kind_paths[slot]) ? h3v_kind_paths[slot] : base;
