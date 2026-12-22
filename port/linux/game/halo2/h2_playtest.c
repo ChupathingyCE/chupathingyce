@@ -2596,10 +2596,11 @@ static void devices_census_update(void)
 		hd.centre[1] = object->object.bounding_sphere_center;
 		census_position_set(device, hd.start_position);
 		h2_run_log("play", "device: machine %s %s at %.1f %.1f %.1f, radius %.1f%s; starts at %.2f, power %.2f, can change %d; at 0: rays forward %d/20 "
-			"side %d/20; at 1: forward %d/20 side %d/20; middle moved %.2f; read %.2f and %.2f", name_text, tag_get_name(object->definition_index), object->object.position.x,
+			"side %d/20; at 1: forward %d/20 side %d/20; middle moved %.2f; read %.2f and %.2f; machine flags %x, forward %.2f %.2f %.2f", name_text, tag_get_name(object->definition_index), object->object.position.x,
 			object->object.position.y, object->object.position.z, object->object.bounding_sphere_radius, named, hd.start_position, hd.power,
 			(int)hd.could_change, hd.rays[0][0], hd.rays[0][1], hd.rays[1][0], hd.rays[1][1], sqrtf(distance_squared3d(&hd.centre[0], &hd.centre[1])),
-			hd.position[0], hd.position[1]);
+			hd.position[0], hd.position[1], (unsigned)((struct machine_datum *)object)->machine.flags, object->object.forward.i, object->object.forward.j,
+			object->object.forward.k);
 		hd.index++;
 		hd.phase = 0;
 	}
