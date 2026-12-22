@@ -4596,6 +4596,13 @@ H3_ALIGN static boolean menu_storm_ring(struct build *build, char const *name)
 	return menu_storm_layers(build) && (!strcmp(name, "storm_outer") || !strcmp(name, "storm_mid") || !strcmp(name, "storm_inner"));
 }
 
+/* a sky dome's material by its name: skydome.., or a numbered sky's, sky_00_skydome (Sidewinder's: left undrawn, its sky
+was black once no haze covered the frame) */
+H3_ALIGN static boolean sky_dome_name(char const *name)
+{
+	return !strncmp(name, "skydome", 7) || (!strncmp(name, "sky_", 4) && name[4] >= '0' && name[4] <= '9' && strstr(name, "_skydome"));
+}
+
 /* a render method template's option in a category (its name's numbers:
 shader_templates\_A_B_C..., A the albedo's, B the bump mapping's ...); -1 */
 H3_ALIGN static int template_option(struct build *build, long template_tag, int category)
@@ -6375,7 +6382,7 @@ flash_done:
 	colour (its square root, lit as the rest are). HALO_H3_PLAIN_ALBEDO=0:
 	not) */
 	if (base_tag == NONE && t.group_tag == 'rmsh' && blend_mode == 0 && shader_asked_by_prop && s->bitmap == NONE &&
-		strncmp(name, "z_", 2) && strncmp(name, "skydome", 7) && env_float("HALO_H3_PLAIN_ALBEDO", 1.0f) != 0.0f &&
+		strncmp(name, "z_", 2) && !sky_dome_name(name) && env_float("HALO_H3_PLAIN_ALBEDO", 1.0f) != 0.0f &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0)
 	{
 		float albedo[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
@@ -7058,7 +7065,7 @@ flash_done:
 		s->bitmap = bitmap_generated(build, "h3\\bitmaps\\flat colour", 2);
 		s->rendered = s->bitmap != NONE;
 	}
-	else if (!strncmp(name, "skydome", 7) && t.group_tag == 'rmsh' && base_tag == NONE)
+	else if (sky_dome_name(name) && t.group_tag == 'rmsh' && base_tag == NONE)
 	{
 		/* (Halo 3's sky dome: a constant albedo its atmosphere lights; here a
 		gradient made for it, horizon to zenith) */
