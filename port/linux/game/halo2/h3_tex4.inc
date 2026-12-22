@@ -87,6 +87,7 @@ struct h3t4_record
 	float albedo_alpha;                /* its albedo_color's alpha (the mask's factor) */
 	boolean one_layer;                 /* (plain) a terrain's one layer, its template a terrain's: other options than a material's */
 	float layer_add[4][3];             /* (terrain) each layer's environment and area share as light, linear; by its alpha */
+	float transition[3];               /* (terrain) the layer laid over the others past a threshold + 1 (0 none), sharpness, threshold */
 	float base_scale[2];               /* what the make put into the vertices' coordinates */
 	char name[64];
 	/* (rfix8, h3_obj8.inc: a sandbox object's material - a vehicle's, a character's, a weapon's) its render method's tag + 1
@@ -710,11 +711,12 @@ H3_ALIGN static struct h3t4_record *h3t4_record_new(struct shader *s, int kind, 
 /* a terrain layer's environment and area specular as a share of the light on it, as material_env_share makes a plain
 material's: the template's options are its blending, its environment map, then a material each layer (0 diffuse alone,
 1 diffuse and specular, 2 no layer). The specular colour is the layer's tint, by its albedo_specular_tint_blend the
-albedo itself (taken as the tint too: the blend's albedo half is not split off - INFERRED). HALO_H3_TERRAIN_SHARE: its
-scale (0: none, as before) */
+albedo itself (taken as the tint too: the blend's albedo half is not split off - INFERRED). The light a surface reflects is
+not all that falls on it: against the original's pictures Sandtrap's copper plate asks 0.54 of it, Isolation's metal wall
+0.20, and one number stands for both. HALO_H3_TERRAIN_SHARE: that scale (0: none, as before) */
 H3_ALIGN static void h3t4_layer_share(struct build *build, unsigned long postprocess, long template_tag, int layer, float share[3])
 {
-	float scale = env_float("HALO_H3_TERRAIN_SHARE", 1.0f), coefficient[4], environment[4] = { 0.0f }, area[4] = { 0.0f };
+	float scale = env_float("HALO_H3_TERRAIN_SHARE", 0.4f), coefficient[4], environment[4] = { 0.0f }, area[4] = { 0.0f };
 	float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, env_tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	char name[64];
 	int k;
@@ -796,6 +798,28 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 			h3t4_layer_share(build, postprocess, template_tag, i, r->layer_add[i]);
 			if (getenv("HALO_H3_TEX4_LOG"))
 				platform_log("h3 tex4: terrain %s layer %d: share %.3f %.3f %.3f", name, i, r->layer_add[i][0], r->layer_add[i][1], r->layer_add[i][2]);
+		}
+	}
+	/* (the template's first option 1: one layer, named by dynamic_material, is not averaged with the others but laid over
+	them where its channel of the blend map passes transition_threshold, transition_sharpness the slope of its edge -
+	Isolation's rust on its metal walls, an even brown film when averaged. The ramp's shape INFERRED from the names and
+	the original's picture. HALO_H3_TERRAIN_TRANSITION=0: averaged, as before) */
+	if (template_option(build, template_tag, 0) == 1 && h3t4_switch("HALO_H3_TERRAIN_TRANSITION", TRUE))
+	{
+		float dynamic[4] = { 0.0f }, sharpness[4] = { 1.0f }, threshold[4] = { 0.0f };
+
+		if (shader_constant(build, postprocess, template_tag, "dynamic_material", dynamic) &&
+			shader_constant(build, postprocess, template_tag, "transition_sharpness", sharpness) &&
+			shader_constant(build, postprocess, template_tag, "transition_threshold", threshold))
+		{
+			for (i = 0; i < 4; i++)
+				if (dynamic[i] > 0.5f && (r->layers & (1 << i)))
+				{
+					r->transition[0] = (float)(i + 1);
+					r->transition[1] = sharpness[0] > 0.0f ? sharpness[0] : 1.0f;
+					r->transition[2] = threshold[0];
+					break;
+				}
 		}
 	}
 	if (!r->layers)
@@ -1514,7 +1538,7 @@ extern void (*halo_custom_fragment_program)(const char *source, const float *uni
 /* the passes' programs. h2u (the caller's u[k] is h2u[k + 1]): 1 kind (1 plain, 2 terrain), layers mask, debug,
 detail multiplier; 2 the base scale the vertices carry (x y), the bump scale the lightmap pass's T0 carries (x y);
 3 tint rgb, add; 4 add colour rgb, add by alpha; 5..21 the slots' transforms; 22..26 the slots' curves (4 a vec4);
-27..31 the slots' present flags (4 a vec4); 32 the material colour (lightmap pass), relief strength; 35..38 a terrain's
+27..31 the slots' present flags (4 a vec4); 32 the material colour (lightmap pass), relief strength; 34 a terrain's transition; 35..38 a terrain's
 layers' shares */
 #define H3T4_SOURCE_HEAD \
 	"#version 450 core\n" \
@@ -1548,6 +1572,14 @@ layers' shares */
 	"	vec4 present = vec4((layers & 1) != 0 ? 1.0 : 0.0, (layers & 2) != 0 ? 1.0 : 0.0, (layers & 4) != 0 ? 1.0 : 0.0, (layers & 8) != 0 ? 1.0 : 0.0);\n" \
 	"	vec4 w = b * present;\n" \
 	"	float sum = w.x + w.y + w.z + w.w;\n" \
+	"	if (h2u[34].x > 0.5)\n" \
+	"	{\n" \
+	"		vec4 own = vec4(1.0) - step(vec4(0.5), abs(vec4(1.0, 2.0, 3.0, 4.0) - h2u[34].xxxx));\n" \
+	"		float over = clamp((dot(w, own) - h2u[34].z) * h2u[34].y, 0.0, 1.0);\n" \
+	"		vec4 rest = w * (vec4(1.0) - own);\n" \
+	"		sum = rest.x + rest.y + rest.z + rest.w;\n" \
+	"		return sum > 0.0001 ? rest / sum * (1.0 - over) + own * over : own;\n" \
+	"	}\n" \
 	"	if (sum <= 0.0001) return present.x > 0.5 ? vec4(1.0, 0.0, 0.0, 0.0) : present.y > 0.5 ? vec4(0.0, 1.0, 0.0, 0.0) :\n" \
 	"		present.z > 0.5 ? vec4(0.0, 0.0, 1.0, 0.0) : vec4(0.0, 0.0, 0.0, 1.0);\n" \
 	"	return w / sum;\n" \
@@ -1719,6 +1751,7 @@ H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slo
 	u[2][3] = r->add;
 	for (i = 0; i < 4; i++)
 		memcpy(u[34 + i], r->layer_add[i], sizeof(r->layer_add[i]));
+	memcpy(u[33], r->transition, sizeof(r->transition));
 	u[3][3] = r->add_by_alpha ? 1.0f : 0.0f;
 	for (i = 0; i < H3T4_SLOTS; i++)
 	{

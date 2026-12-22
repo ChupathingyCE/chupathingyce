@@ -27626,6 +27626,15 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				extension[7] |= (unsigned char)(_h2_material_relief_once_bit >> 8);
 			}
 		}
+		/* (its texture animation: the function 0 is the constant one, its scale 0 read as 1 - the coordinates moved a whole
+		tile both ways. A map that repeats hides it; a terrain's blend map clamped at its edges was read past them, and a
+		detail map of a scale that is no whole number was moved by a part of itself. 1: the constant zero, no move.
+		HALO_H3_SHADER_STILL=0: as before) */
+		if (h3t4_switch("HALO_H3_SHADER_STILL", TRUE))
+		{
+			write16(region_at(wr->pt, root + 0x150), 1);
+			write16(region_at(wr->pt, root + 0x15C), 1);
+		}
 		if (s->scrolled)
 		{
 			write16(region_at(wr->pt, root + 0x150), 6);
