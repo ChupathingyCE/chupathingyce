@@ -856,7 +856,7 @@ void render_particles(
 
 						build_sprites_begin(
 							&sprite_data,
-							HALO2(h2_layers *) (render_particles_part_ends[part_index] - order_index),
+							HALO2_ELSE(__extension__ ({ short h2_particle_sprite_room(struct particle_definition const *, short); /* port: a Halo 2 particle model's triangles (h2_particle_draw.c) */ h2_particle_sprite_room(definition, (short)(h2_layers * (render_particles_part_ends[part_index] - order_index))); }), render_particles_part_ends[part_index] - order_index),
 							definition->bitmap.index,
 							&definition->shader,
 							rendered_particle->attached_to_first_person_weapon
@@ -917,7 +917,7 @@ void render_particles(
 											remaining_life / definition->fade_out_time;
 									}
 
-									flags = 0; HALO2(real_argb_color const *h2_color = &particle->color; real_argb_color h2_styled = particle->color; { extern int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb); /* (h2-sfx1 H2EF-2: Halo 2's particles' colour, alpha and size over their life - h2_particle_styles.c) */ if (h2_particle_life_style(definition, definition->shader.framebuffer_blend_function, particle->age, particle->lifespan, &scale, &fade, &h2_styled.alpha)) h2_color = &h2_styled; })
+									flags = 0; HALO2(real_argb_color const *h2_color = &particle->color; real_argb_color h2_styled = particle->color; { extern int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb); /* (h2-sfx1 H2EF-2: Halo 2's particles' colour, alpha and size over their life - h2_particle_styles.c) */ if (h2_particle_life_style(definition, definition->shader.framebuffer_blend_function, particle->age, particle->lifespan, &scale, &fade, &h2_styled.alpha)) h2_color = &h2_styled; if (__extension__ ({ int h2_particle_rules(void); int h2_particle_marked(void const *); h2_particle_rules() && h2_particle_marked(definition); })) SET_FLAG(flags, H2_BUILD_SPRITE_TRUE_ASPECT_BIT, TRUE); /* port: sized by its sprite's longer side (h2_particle_draw.c) */ })
 									particle_flags = particle->flags;
 									SET_FLAG(
 										flags,
@@ -943,7 +943,8 @@ void render_particles(
 											rendered_particle[particle_run_index].particle_index,
 											thinning))
 									{
-										HALO2(h2_particle_style_stretch(definition, particle->age, particle->lifespan, build_sprite_stretch); { extern void const *h2_particle_style_mesh(void const *definition); extern float h2_particle_style_nearer(void const *definition, float radius, float distance); if (!h2_particle_style_mesh(definition)) { real_point3d const *eye = &render.camera.position; real nearer; fade *= render_particle_edge_fade(definition, &position, &direction); nearer = rendered_particle->attached_to_first_person_weapon ? 0.0f : h2_particle_style_nearer(definition, radius, sqrtf((position.x - eye->x) * (position.x - eye->x) + (position.y - eye->y) * (position.y - eye->y) + (position.z - eye->z) * (position.z - eye->z))); if (nearer > 0.0f) { position.x += (eye->x - position.x) * nearer, position.y += (eye->y - position.y) * nearer, position.z += (eye->z - position.z) * nearer; scale *= 1.0f - nearer; } } } for (h2_layer = 0; h2_layer < h2_layers; h2_layer++) if (!render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
+										HALO2(boolean h2_particle_draw_mesh(struct build_sprite_data *, struct particle_definition const *, long, short, short, real_point3d const *, real_vector3d const *, real, real, real_argb_color const *, real); /* port: a Halo 2 particle's model in place of its sprite (h2_particle_draw.c) */ h2_particle_style_stretch(definition, particle->age, particle->lifespan, build_sprite_stretch); { extern void const *h2_particle_style_mesh(void const *definition); extern float h2_particle_style_nearer(void const *definition, float radius, float distance); if (!h2_particle_style_mesh(definition)) { real_point3d const *eye = &render.camera.position; real nearer; fade *= render_particle_edge_fade(definition, &position, &direction); nearer = rendered_particle->attached_to_first_person_weapon ? 0.0f : h2_particle_style_nearer(definition, radius, sqrtf((position.x - eye->x) * (position.x - eye->x) + (position.y - eye->y) * (position.y - eye->y) + (position.z - eye->z) * (position.z - eye->z))); if (nearer > 0.0f) { position.x += (eye->x - position.x) * nearer, position.y += (eye->y - position.y) * nearer, position.z += (eye->z - position.z) * nearer; scale *= 1.0f - nearer; } } } for (h2_layer = 0; h2_layer < h2_layers; h2_layer++) if (!h2_particle_draw_mesh(&sprite_data, definition, rendered_particle[particle_run_index].particle_index, particle->sequence_index, particle->frame_index, &position, &direction, particle->rotation, scale, h2_color, fade) &&
+											!render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
 										build_sprite(
 											&sprite_data,
 											definition->sprite_orientation,
@@ -951,7 +952,7 @@ void render_particles(
 											particle->frame_index,
 											&position,
 											&direction,
-											particle->rotation,
+											particle->rotation HALO2(+ __extension__ ({ real h2_particle_turn(struct particle_definition const *); /* port: an upright Halo 2 sprite's quarter turn (h2_particle_draw.c) */ h2_particle_turn(definition); })),
 											scale,
 											HALO2_ELSE(h2_color, &particle->color),
 											fade,
@@ -972,7 +973,7 @@ void render_particles(
 
 						((struct shader_effect_definition *)sprite_data.shader)->
 							secondary_map_radius = built_particle_count ?
-							total_radius / built_particle_count : 0.0f;
+							total_radius / built_particle_count : 0.0f; HALO2({ void h2_particle_sort(struct particle_definition const *, struct build_sprite_data *); /* port: a Halo 2 particle's sort bias (h2_particle_draw.c) */ h2_particle_sort(definition, &sprite_data); })
 						build_sprites_end(&sprite_data);
 					}
 

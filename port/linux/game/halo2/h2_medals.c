@@ -31,7 +31,8 @@ string ids); the same as the kill lines' (h2_hud.c h2_hud_player_killed):
 2 decompilation; re-stated here from the published rules above, which say
 the same. Where a detail below was only in that source - which counters
 the Xbox kept - it is not relied on.)
-The bomb's (21-23): no Assault here, never given.
+The bomb's (21-23): Assault's planting and carrier kills (h2_assault.c); its
+defuse never given (no rule for it here).
 
 Counted where the game is run (the host, a local game); a joiner is sent
 the host's records in the distributed netcode's own message
@@ -212,9 +213,11 @@ static unsigned long h2_medals_checksum(struct h2_medal_record const *record)
 }
 
 /* the distributed netcode carries them: this project's wire only */
+boolean h2_net_kinds_on(void);
+
 static boolean h2_medals_network_wanted(void)
 {
-	return h2_medals.counting && global_network_game_server_get() != NULL && !network_wire_crossplay();
+	return h2_medals.counting && h2_net_kinds_on() && global_network_game_server_get() != NULL && !network_wire_crossplay();
 }
 
 /* ---------- public code */
@@ -312,7 +315,10 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 	if (dead_absolute >= 0 && dead_absolute < H2_MEDALS_PLAYERS &&
 		(h2_medals.carrying[dead_absolute] || h2_medals_unit_carries_flag(dead->unit_index)))
 	{
-		h2_medals_award(killing_player_index, H2_MEDAL_FLAG_CARRIER_KILL);
+		boolean assault_active(void);
+
+		/* (Assault's flag is its bomb) */
+		h2_medals_award(killing_player_index, assault_active() ? H2_MEDAL_BOMB_CARRIER_KILL : H2_MEDAL_FLAG_CARRIER_KILL);
 	}
 	/* the opponent's vehicle destroyed, the driver with it (MCC's name of
 	the medal; the last tick's driver: the wreck may have thrown him out) */
@@ -383,6 +389,12 @@ void h2_medals_flag_returned(long player_index)
 {
 	if (h2_medals.counting && h2_medals_level())
 		h2_medals_award(player_index, H2_MEDAL_FLAG_RETURN);
+}
+
+void h2_medals_bomb_planted(long player_index)
+{
+	if (h2_medals.counting && h2_medals_level())
+		h2_medals_award(player_index, H2_MEDAL_BOMB_PLANT);
 }
 
 void h2_medals_boarded(long player_index)
@@ -722,7 +734,7 @@ void h2_medals_network_handle(void const *entries, short count, long machine_ind
 	/* (the host's alone - a client has no host of its own to send to -, on
 	this project's wire, on a joiner of a Halo 2 level's game) */
 	if (machine_index != NONE || h2_medals.counting || !network_game_distributed_client() || network_wire_crossplay() ||
-		!h2_medals_level())
+		!h2_net_kinds_on() || !h2_medals_level())
 	{
 		return;
 	}

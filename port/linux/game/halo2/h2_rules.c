@@ -135,6 +135,7 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "h2_rules.h"
 #include "render/render.h"
 #include "h2_territories.h"
+#include "h2_assault.h"
 #include "interface/hud_messaging.h"
 #include "physics/collision_features.h"
 #include "units/bipeds.h"
@@ -1403,6 +1404,7 @@ void h2_rules_map_loaded(
 	h2_rules.map_name[0] = 0;
 	h2_rules.generation = 0;
 	h2_territories_map_cleared();
+	h2_assault_map_cleared();
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name))
 		return;
 	cache = h2_cache_open(directory, map_name, why, sizeof(why));
@@ -1431,6 +1433,8 @@ void h2_rules_map_loaded(
 	h2_rules_read_item_angles(cache);
 	/* (its territories: h2_territories.c) */
 	h2_territories_map_loaded(cache, map_name);
+	/* (its bombs and plates: h2_assault.c) */
+	h2_assault_map_loaded(cache, shared, map_name);
 	if (shared)
 		h2_cache_close(shared);
 	h2_cache_close(cache);
@@ -1713,7 +1717,7 @@ static void h2_rules_objective_update(
 	struct game_variant const *variant;
 	long now = game_time_get();
 	long test_index = NONE, other_index = NONE, carrier_index = NONE;
-	boolean king, oddball, juggernaut, ctf;
+	boolean king, territories, oddball, juggernaut, ctf;
 
 	if (configured < 0)
 	{
@@ -1731,6 +1735,8 @@ static void h2_rules_objective_update(
 		return;
 	variant = game_engine_get_variant();
 	king = variant->game_engine_index == game_engine_king;
+	/* (a Territories game type is a King variant: h2_territories.c) */
+	territories = king && territories_active();
 	oddball = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 0;
 	juggernaut = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 2;
 	ctf = variant->game_engine_index == game_engine_ctf;
@@ -1750,7 +1756,7 @@ static void h2_rules_objective_update(
 
 #if HALO_MPBOTS
 			/* (King shows the hill's nav point to those off it) */
-			if (king && player->unit_index != NONE)
+			if (king && !territories && player->unit_index != NONE)
 			{
 				real_point3d goals[4];
 
@@ -1770,7 +1776,7 @@ static void h2_rules_objective_update(
 			}
 		}
 		platform_log("h2 objective: %s tick %ld %s to %ld %s |%s", network_game_distributed_client() ? "client" : "host", now,
-			king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
+			territories ? "territories" : king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
 			(long)variant->universal_variant.score_to_win, game_engine_can_score() ? "playing" : "over", line);
 	}
 
@@ -2375,10 +2381,71 @@ boolean h2_rules_speed_for_score(
 	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
 }
 
+/* (weapons.c, weapon_handle_potential_inventory_item) a player who walks
+over a weapon like the one he holds takes ammunition from it. Halo CE takes
+its spare rounds only, and removes it once they are gone - whatever was
+loaded in it is lost. Halo 2 takes spare and loaded rounds alike (the spare
+ones first) and removes it only when it has neither: a weapon dropped with a
+full magazine and no spare rounds still gives that magazine.
+HALO_H2_AMMO_SPARE_ONLY=1: as Halo CE */
+boolean h2_rules_ammo_from_loaded(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_AMMO_SPARE_ONLY") && atoi(getenv("HALO_H2_AMMO_SPARE_ONLY")) != 0;
+	return !old && h2_rules_level();
+}
+
+/* (game_engine.c) Halo CE has fewer grenades in a big game: with 5 or more
+players a grenade about to be made is left out 45 times in 100 and a player
+carries 2 of a kind at most; with 9 or more it is left out 70 times in 100
+and he carries 1 - which also cut a Halo 2 player's 2 starting frags
+(h2_rules_starting_grenades) to 1. These are Halo CE's own numbers; nothing
+of the kind was found for Halo 2 (its globals give 4 of each kind as the
+most a player carries, whatever the game's size), so a Halo 2 level's
+grenades do not depend on the number of players. Nor do a Halo 3 level's:
+its globals give the most a player carries of each kind and its game type
+gives what he starts with (h3_weapons.c, h3_gameplay.c), neither by the
+game's size.
+HALO_H2_GRENADES_BY_COUNT=1: as Halo CE */
+boolean h2_rules_grenades_by_player_count(
+	void)
+{
+	extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_GRENADES_BY_COUNT") && atoi(getenv("HALO_H2_GRENADES_BY_COUNT")) != 0;
+	if (old)
+		return TRUE;
+	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
+}
+
+long h2_rules_test_player_count(
+	long player_count)
+{
+#if !defined(HALO_RELEASE)
+	static long count = -1;
+
+	if (count < 0)
+		count = getenv("HALO_H2_TEST_PLAYER_COUNT") ? atol(getenv("HALO_H2_TEST_PLAYER_COUNT")) : 0;
+	if (count > 0)
+		return count;
+#endif
+	return player_count;
+}
+
 long h2_rules_ctf_flag_return_ticks(
 	long ticks)
 {
-	/* (MCC's multi flag CTF: flag reset time 30 s) */
+	/* (MCC's multi flag CTF: flag reset time 30 s; a Halo 3 level's: h3_gameplay.c) */
+	extern boolean h3_gameplay_ctf_flag_reset(long *ticks);
+	long h3_ticks;
+
+	if (h3_gameplay_ctf_flag_reset(&h3_ticks))
+		return h3_ticks;
 	return h2_rules_level() ? 30 * TICKS_PER_SECOND : ticks;
 }
 

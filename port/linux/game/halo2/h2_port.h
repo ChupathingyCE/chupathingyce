@@ -135,6 +135,10 @@ extern struct cache_file_tag_instance *global_tag_instances;
 /* (Ark's halo_port_capacity.h, the desktop tier) the surfaces of one
 structure BSP Ark's renderer has room for; this engine's MAXIMUM_SURFACES_PER_STRUCTURE */
 #define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE 0x20000
+/* (render.h's MAXIMUM_SURFACES_PER_STRUCTURE in a build with the modes: the surfaces a structure BSP may hold. The
+level makers still add instances up to the number above, so every level is made as before unless its own clusters pass
+it) */
+#define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD 0x40000
 
 /* (Ark's physical_memory_map.h) the largest tag cache a level may ask for:
 Halo 2 mode's 64 MB (TAG_CACHE_MAXIMUM_SIZE is Halo 3 mode's larger one) */
@@ -149,6 +153,7 @@ does not read them yet (PLAN-next: texture streaming) */
 /* (Ark's game_engine.h: Halo 2's Territories, h2_territories.c) */
 #define MAXIMUM_TERRITORIES 8
 unsigned char territories_active(void); /* (boolean) */
+unsigned char assault_active(void); /* (boolean): h2_assault.c */
 /* (64-bit) a pointer into the Xbox address space as the 32-bit address the
 data hold, and back (cseries/xbox_address.h; the same value on a 32-bit
 build). Expanded where used, after cseries.h */
