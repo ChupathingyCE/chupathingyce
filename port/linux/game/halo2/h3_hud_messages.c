@@ -151,17 +151,18 @@ enum
 	H3HM_STANDING_TIED,
 	H3HM_STANDING_AHEAD,
 
-	/* Halo 3's fonts (h3_font.h's numbers): the one whose letters match the
-	measured lines' size, the body's where it lacks a letter */
-	H3HM_FONT = 10,
-	H3HM_FONT_OTHER = 1,
+	/* Halo 3's fonts (h3_font.h's numbers): the body's, whose letters are
+	nearest the measured lines' size, the full screen HUD's where it lacks
+	a letter */
+	H3HM_FONT = 1,
+	H3HM_FONT_OTHER = 6,
 };
 
 /* where the newest line is, on a 1280 x 720 screen: its left edge, its
 baseline (the measured line's capitals' tops are at 493, its descenders'
 bottoms at 508), and a line's step up */
-#define H3HM_LINE_LEFT 108.0f
-#define H3HM_LINE_BASELINE 505.0f
+#define H3HM_LINE_LEFT 109.0f
+#define H3HM_LINE_BASELINE 504.0f
 /* while the player is dead (no motion tracker) the lines sit lower left */
 #define H3HM_DEAD_LEFT (-21.0f)
 #define H3HM_DEAD_DOWN 11.0f
