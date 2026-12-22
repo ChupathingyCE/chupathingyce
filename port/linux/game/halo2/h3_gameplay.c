@@ -2141,7 +2141,7 @@ static boolean gp_test_command(char const *command)
 				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
 				&from, &down, NONE, &hit))
 			{
-				object = hit.object_index != NONE ? object_get(hit.object_index) : NULL;
+				object = hit.type == _collision_result_object && hit.object_index != NONE ? (struct object_datum *)object_try_and_get(hit.object_index) : NULL;
 				platform_log("gp near: down from %.2f over it: met %s at z %.2f", 1.5f, object ? tag_get_name(object->definition_index) : "the level",
 					hit.point.z);
 			}
@@ -2173,7 +2173,7 @@ static boolean gp_test_command(char const *command)
 			count++;
 			if (collision_test_vector(_collision_test_for_bipeds_living_flags, &from, &along, unit_index, &hit))
 			{
-				struct object_datum *object = hit.object_index != NONE ? object_get(hit.object_index) : NULL;
+				struct object_datum *object = hit.type == _collision_result_object && hit.object_index != NONE ? (struct object_datum *)object_try_and_get(hit.object_index) : NULL;
 
 				hits++;
 				platform_log("gp ray %s: hit at %.3f %.3f %.3f (t %.4f) type %d surface %ld flags %x breakable %d %s", label, hit.point.x,
