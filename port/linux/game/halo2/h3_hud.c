@@ -66,6 +66,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_spartan.h"
 #include "h3_equipment.h"
 #include "h3_forge_ui.h"
+#include "h3_hud_parts.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -2595,3 +2596,110 @@ int h3_hud_sandbox_draw(
 }
 
 #endif
+
+/* ---------- the HUD's parts in files of their own (h3_hud_parts.h) */
+
+boolean h3_hud_parts_ready(void)
+{
+	return h3_hud.loaded && !h3_hud.odst;
+}
+
+unsigned long h3_hud_parts_serial(void)
+{
+	return h3_hud_load_serial;
+}
+
+struct h3_cache *h3_hud_parts_cache(void)
+{
+	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	char why[H3_CACHE_WHY_SIZE];
+
+	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded())
+		return NULL;
+	why[0] = 0;
+	return h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
+}
+
+float h3_hud_parts_width(void)
+{
+	return h3_hud.view_width;
+}
+
+float h3_hud_parts_height(void)
+{
+	return h3_hud.view_height;
+}
+
+float h3_hud_parts_scale(void)
+{
+	return h3_hud.view_scale;
+}
+
+void h3_hud_parts_point(float x, float y, boolean curved, float *screen_x, float *screen_y)
+{
+	if (curved)
+	{
+		h3_hud_warp(x, y, screen_x, screen_y);
+	}
+	else
+	{
+		*screen_x = x * h3_hud.view_scale;
+		*screen_y = y * h3_hud.view_scale;
+	}
+}
+
+float const *h3_hud_parts_global_color(short index)
+{
+	return h3_hud.colors[index >= 0 && index < (short)NUMBEROF(h3_hud.colors) ? index : 0];
+}
+
+struct bitmap_data *h3_hud_parts_texture_new(long width, long height, unsigned char const *bgra)
+{
+	return texture_new(width, height, bgra);
+}
+
+void h3_hud_parts_texture_update(struct bitmap_data *bitmap, unsigned char const *bgra)
+{
+	texture_update(bitmap, bgra);
+}
+
+void h3_hud_parts_texture_free(struct bitmap_data *bitmap)
+{
+	texture_free(bitmap);
+}
+
+void h3_hud_parts_quad(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
+	boolean premultiplied)
+{
+	if (!bitmap)
+	{
+		bitmap = h3_hud.white;
+		u0 = v0 = u1 = v1 = 0.5f;
+	}
+	if (bitmap)
+		quad_draw(bitmap, corners, u0, v0, u1, v1, color, premultiplied);
+}
+
+void h3_hud_parts_rectangle(struct bitmap_data *bitmap, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+	pixel32 color, boolean curved)
+{
+	float corners[4][2];
+
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	h3_hud_parts_point(x0, y0, curved, &corners[0][0], &corners[0][1]);
+	h3_hud_parts_point(x1, y0, curved, &corners[1][0], &corners[1][1]);
+	h3_hud_parts_point(x1, y1, curved, &corners[2][0], &corners[2][1]);
+	h3_hud_parts_point(x0, y1, curved, &corners[3][0], &corners[3][1]);
+	h3_hud_parts_quad(bitmap, (float const (*)[2])corners, u0, v0, u1, v1, color, FALSE);
+}
+
+float h3_hud_parts_text_width(char const *text, float height)
+{
+	return text_width(text, height);
+}
+
+void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha)
+{
+	text_draw(text, x, y, height, rgb, alpha);
+}
