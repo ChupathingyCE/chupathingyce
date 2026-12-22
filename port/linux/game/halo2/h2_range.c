@@ -2508,6 +2508,16 @@ static boolean line_start(char const *line)
 		TR.start = game_time_get();
 		return TR.object_index != NONE;
 	}
+	if (!strcmp(word, "cmd"))
+	{
+		/* "cmd COMMAND...": a harness or console command (@board 0 warthog 0) */
+		char const *rest = line + strspn(line, " \t") + 3;
+
+		rest += strspn(rest, " \t");
+		if (*rest)
+			h2_range_inject(rest, 1);
+		return FALSE;
+	}
 	if (!strcmp(word, "shot"))
 	{
 		/* "shot NAME": a screenshot NAME.png (the harness's @shot) */
