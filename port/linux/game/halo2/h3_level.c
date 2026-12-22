@@ -437,6 +437,9 @@ struct shader
 	float env_reflection[4];
 	/* (rfix4, h3_tex4.inc) its record + 1 (0 none): drawn per pixel from its textures as stored */
 	short t4_record_plus_one;
+	short sky_layer;            /* (the sky model's) its atmosphere: h3_frame.h's H3_SKY_LAYER_* */
+	short sky_light_index;      /* (a sky's lit layer whose map holds no light) its light in the frame's sky_layer_lights, 0 none */
+	float sky_light_sum[4];     /* its vertices' colours, summed, and their number */
 };
 
 struct bitmap
@@ -504,6 +507,7 @@ struct bitmap
 	boolean hazed;               /* a sky material's map: held (held_rgba) until its haze is known, then written (sky_haze_write) */
 	unsigned char *held_rgba;    /* (hazed) its RGBA at its made size, drawn colours */
 	double haze_sum[7];          /* (hazed) its sky vertices' extinction, inscatter (linear), and their count */
+	double air_sum[2];           /* (hazed, drawn through its own atmosphere) the luminance of what its vertices' air keeps and adds */
 	boolean cloud;               /* (hazed, mode 5) a sky's cloud held as it is: drawn by its vertices' colours through the atmosphere if they have them (haze_coloured), else brightened as before (sky_haze_write) */
 	boolean haze_coloured;       /* (hazed) its sky vertices have colours: haze_sum's extinction is times them */
 	boolean haze_added;          /* (haze_texel) an added layer: its light through the extinction, no inscatter */
@@ -538,6 +542,14 @@ H3_ALIGN static boolean h3t4_wanted(void);
 H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name);
 H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name,
 	unsigned long group_tag, int albedo);
+
+enum
+{
+	H3_LEVEL_COLLISION_MATERIALS = 1024,
+	H3_OBJECT_COLLISION_MATERIALS = 64,
+	H3_OBJECT_MATERIAL_TYPES = 32,         /* (MAXIMUM_MATERIALS_PER_COLLISION_MODEL) */
+	H3_OBJECT_MATERIAL_METAL = 7,          /* (thick metal) */
+};
 
 struct material
 {
@@ -717,6 +729,10 @@ struct build
 
 	long material_count;
 	short *material_shader;
+	/* (the structure's collision materials' types of this engine's, NONE none: bsp_write; its instanced geometry's
+	surfaces name them too) */
+	signed char collision_types[H3_LEVEL_COLLISION_MATERIALS];
+	long collision_type_count;
 	struct shader shaders[MAXIMUM_SHADERS];
 	long shader_count;
 	struct bitmap *bitmaps;
@@ -743,6 +759,8 @@ struct build
 	boolean exposure_set;        /* HALO_H3_LIGHTMAP_SCALE given: no auto exposure */
 	float exposure;              /* the level's (lightprobe_bake) */
 	struct atmosphere atmosphere_level, atmosphere_sky;
+	struct atmosphere sky_settings[H3_FRAME_SETTINGS];   /* (every setting of the level's: the sky's layers name theirs) */
+	long sky_setting_count;
 	/* (menu round 24: the sky's setting as the sky's lit layers and the storm's wall take their sun - round 20's reading on
 	the main menu, where those stand-ins were fitted with it; the sky's own elsewhere) */
 	struct atmosphere atmosphere_sky_lit;
@@ -758,6 +776,7 @@ struct build
 	SKY_DOME_SIDE a side, the zenith its middle and the horizon a circle
 	(sky_dome_coordinates): rgb and whether drawn, four reals a texel) */
 	float *sky_dome_image;
+	short sky_light_count;       /* the frame's sky_layer_lights in use, 0 left out */
 	float sky_dome_albedo[3];    /* (the sky dome's render method's albedo colour: what the atmosphere's extinction shows of space) */
 	/* (round 24) the sky model's vertices' mean distance from the view point by elevation (H3_SKY_RADIUS_BINS bins of 5
 	degrees from -30): where the frame pass puts a sky pixel for its atmosphere (sky_pixel_haze) */
@@ -848,6 +867,9 @@ struct build
 		boolean geometry_open;
 		struct collision_bsp collision;
 		long collision_bsps_left_out;   /* (the object's others) */
+		/* (its collision's materials' types of this engine's, NONE as it was: prop_collision_types) */
+		signed char collision_types[H3_OBJECT_COLLISION_MATERIALS];
+		long collision_type_count;
 		/* (round 6: a giant's other collision BSPs - the Scarab's legs, its
 		turret's -, each in the model's space at its node's default place:
 		written as more BSPs of the collision model's one node) */
@@ -4595,6 +4617,13 @@ H3_ALIGN static boolean menu_storm_ring(struct build *build, char const *name)
 	return menu_storm_layers(build) && (!strcmp(name, "storm_outer") || !strcmp(name, "storm_mid") || !strcmp(name, "storm_inner"));
 }
 
+/* a sky dome's material by its name: skydome.., or a numbered sky's, sky_00_skydome (Sidewinder's: left undrawn, its sky
+was black once no haze covered the frame) */
+H3_ALIGN static boolean sky_dome_name(char const *name)
+{
+	return !strncmp(name, "skydome", 7) || (!strncmp(name, "sky_", 4) && name[4] >= '0' && name[4] <= '9' && strstr(name, "_skydome"));
+}
+
 /* a render method template's option in a category (its name's numbers:
 shader_templates\_A_B_C..., A the albedo's, B the bump mapping's ...); -1 */
 H3_ALIGN static int template_option(struct build *build, long template_tag, int category)
@@ -5946,19 +5975,36 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	nothing, as the original draws it: the shell one sees is its effect's
 	sphere particles (h3_effects.inc draws their meshes).
 	HALO_H3_HALOGRAM_GLOW=x: that strength instead (0.25 was the gold sphere
-	drawn before those meshes were) */
+	drawn before those meshes were).
+	One whose edge fade is "simple", dark edge-on and whole face-on, is a soft
+	ball of light: Sandbox's red and blue light orbs (1 0.2 0.05 and 0.06 0.26 1
+	at 8, power 4). Drawn whole to its rim, each channel held at 1, the red one
+	was a flat yellow disc in the sky, taken for a second sun, and the blue one
+	cyan. Its strength is its intensity times that tint, its colour keeps its
+	hue where that is past 1, and it is faded edge-on (this engine's fade falls
+	with the facing, not its fourth power). HALO_H3_HALOGRAM_GLOW_FADE=0: as before */
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_GLOW", 1.0f) > 0.0f)
 	{
 		float power[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		float unused[2], colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, k = 0.0f;
-		float strength[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		float strength[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, edge[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", unused);
+		boolean faded = FALSE;
 
 		shader_constant(build, postprocess, template_tag, "self_illum_intensity", strength);
 		shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", centre);
 		k = getenv("HALO_H3_HALOGRAM_GLOW") ? env_float("HALO_H3_HALOGRAM_GLOW", 0.25f) :
 			strength[0] + (centre[0] + centre[1] + centre[2]) / 3.0f;
+		if (!getenv("HALO_H3_HALOGRAM_GLOW") && env_float("HALO_H3_HALOGRAM_GLOW_FADE", 1.0f) != 0.0f &&
+			template_option(build, template_tag, 6) == 1 && shader_constant(build, postprocess, template_tag, "edge_fade_edge_tint", edge) &&
+			edge[0] + edge[1] + edge[2] < 0.3f && centre[0] + centre[1] + centre[2] > 1.5f &&
+			/* (a power below 0 is a rim, below) */
+			!(shader_constant(build, postprocess, template_tag, "edge_fade_power", power) && power[0] < 0.0f))
+		{
+			faded = TRUE;
+			k = strength[0] * (centre[0] + centre[1] + centre[2]) / 3.0f;
+		}
 
 		if ((illum_tag == NONE || !bitmap_is_real(build, illum_tag)) &&
 			shader_constant(build, postprocess, template_tag, "self_illum_color", colour) && colour[0] + colour[1] + colour[2] > 0.05f)
@@ -5973,12 +6019,18 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			s = &build->shaders[build->shader_count];
 			if (glow != NONE)
 			{
+				float most = fmaxf(colour[0], fmaxf(colour[1], colour[2])) * k;
+
+				/* (its hue kept: all three by the brightest's share of 1) */
+				if (faded && most > 1.0f)
+					k /= most;
+				s->edge_fade = faded;
 				for (c = 0; c < 3; c++)
 					build->bitmaps[glow].product_tint[c] = colour[c] * k > 1.0f ? 1.0f : colour[c] * k;
 				s->bitmap = glow;
 				base_tag = detail_tag = NONE;
-				platform_log("h3 level: %s: an additive halogram of no texture drawn as its glow (%.2f %.2f %.2f x %.2f)", name,
-					colour[0], colour[1], colour[2], k);
+				platform_log("h3 level: %s: an additive halogram of no texture drawn as its glow (%.2f %.2f %.2f x %.2f%s)", name,
+					colour[0], colour[1], colour[2], k, faded ? ", faded edge-on" : "");
 				/* (its edge fade's power below 0 - the bubble's -2.5: a rim. Its intensity, 0 in the tag, is the
 				object's function's: 0.2, measured from the original while the shield is up) */
 				if (shader_constant(build, postprocess, template_tag, "edge_fade_power", power) && power[0] < 0.0f &&
@@ -6351,7 +6403,7 @@ flash_done:
 	colour (its square root, lit as the rest are). HALO_H3_PLAIN_ALBEDO=0:
 	not) */
 	if (base_tag == NONE && t.group_tag == 'rmsh' && blend_mode == 0 && shader_asked_by_prop && s->bitmap == NONE &&
-		strncmp(name, "z_", 2) && strncmp(name, "skydome", 7) && env_float("HALO_H3_PLAIN_ALBEDO", 1.0f) != 0.0f &&
+		strncmp(name, "z_", 2) && !sky_dome_name(name) && env_float("HALO_H3_PLAIN_ALBEDO", 1.0f) != 0.0f &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0)
 	{
 		float albedo[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
@@ -7034,7 +7086,7 @@ flash_done:
 		s->bitmap = bitmap_generated(build, "h3\\bitmaps\\flat colour", 2);
 		s->rendered = s->bitmap != NONE;
 	}
-	else if (!strncmp(name, "skydome", 7) && t.group_tag == 'rmsh' && base_tag == NONE)
+	else if (sky_dome_name(name) && t.group_tag == 'rmsh' && base_tag == NONE)
 	{
 		/* (Halo 3's sky dome: a constant albedo its atmosphere lights; here a
 		gradient made for it, horizon to zenith) */
@@ -7439,6 +7491,11 @@ H3_ALIGN static void atmosphere_read(struct build *build)
 		if (setting_name && strstr(setting_name, "skydome"))
 			sky = i;
 	}
+	for (i = 0; i < count && i < H3_FRAME_SETTINGS && !build->menu_level; i++)
+	{
+		atmosphere_setting_read(cache, settings + 0xA4 * i, &build->sky_settings[i]);
+		build->sky_setting_count = i + 1;
+	}
 	for (i = 0; i < 2; i++)
 	{
 		struct atmosphere *a = i ? &build->atmosphere_sky : &build->atmosphere_level;
@@ -7632,15 +7689,44 @@ H3_ALIGN static boolean sky_pixel_haze(struct build const *build)
 		env_float("HALO_H3_SKY_PIXEL_HAZE", 1.0f) != 0.0f;
 }
 
-H3_ALIGN static void sky_vertex_scatter(struct build *build, float const *point, float extinction[3], float inscatter[3])
+/* whether the sky's layers take the atmosphere their own materials name (h3_frame.c's sky layers) - not on the main menu,
+whose sky is made to captures, nor in ODST, whose materials' flags are not read */
+H3_ALIGN static boolean sky_layers_own(struct build const *build)
 {
-	if (sky_pixel_haze(build))
+	return !build->menu_level && !h3_odst && env_float("HALO_H3_SKY_LAYER_HAZE", 1.0f) != 0.0f;
+}
+
+/* a sky material's atmosphere from its render method: its fog flags (0x34: 1 no fog, 2 a setting of its own) and that
+setting's index (0x38) */
+H3_ALIGN static short sky_layer_of(struct build *build, long tag)
+{
+	struct h3_cache_tag t;
+	int flags;
+	long setting;
+
+	if (!sky_layers_own(build) || tag == NONE || !h3_cache_tag_get(build->cache, tag, &t))
+		return H3_SKY_LAYER_FRAME;
+	flags = h3_cache_read16(build->cache, t.address + 0x34);
+	setting = (long)(int)h3_cache_read32(build->cache, t.address + 0x38);
+	if (flags & 1)
+		return H3_SKY_LAYER_NONE;
+	return (flags & 2) && setting >= 0 && setting < build->sky_setting_count ? (short)(H3_SKY_LAYER_SETTING + setting) : H3_SKY_LAYER_FRAME;
+}
+
+/* what a sky's vertex keeps of its light and takes of haze where its map is made with them: by its material's own
+atmosphere */
+H3_ALIGN static void sky_vertex_scatter(struct build *build, short shader, float const *point, float extinction[3], float inscatter[3])
+{
+	short layer = shader != NONE ? build->shaders[shader].sky_layer : H3_SKY_LAYER_FRAME;
+
+	if (sky_pixel_haze(build) || (sky_layers_own(build) && layer == H3_SKY_LAYER_NONE))
 	{
 		extinction[0] = extinction[1] = extinction[2] = 1.0f;
 		inscatter[0] = inscatter[1] = inscatter[2] = 0.0f;
 		return;
 	}
-	atmosphere_scatter(&build->atmosphere_sky, build->view_point, point, extinction, inscatter);
+	atmosphere_scatter(!sky_layers_own(build) ? &build->atmosphere_sky : layer >= H3_SKY_LAYER_SETTING ?
+		&build->sky_settings[layer - H3_SKY_LAYER_SETTING] : &build->atmosphere_level, build->view_point, point, extinction, inscatter);
 }
 
 /* ---------- private code: lightmaps */
@@ -10045,6 +10131,43 @@ done:
 
 /* this engine's collision BSP (0x60 bytes) at field from a Halo 3 one (its
 arrays read), its surfaces' material material unless NONE */
+/* (h2_effects.c) this engine's material type of a material's name, NONE */
+short h2_effects_surface_material(char const *name);
+
+/* the name of a global material by its index (matg's, 0x464, 0x170 each, the name first: h3_weapons.c), NULL none */
+H3_ALIGN static char const *global_material_name(struct h3_cache *cache, short index)
+{
+	long matg = index >= 0 ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, count = 0;
+	unsigned long materials = 0;
+	struct h3_cache_tag t;
+
+	if (matg == NONE || !h3_cache_tag_get(cache, matg, &t) || !t.address || !h3_cache_block(cache, t.address + 0x464, 0x170, &count, &materials) ||
+		index >= count)
+	{
+		return NULL;
+	}
+	return h3_cache_string(cache, h3_cache_read32(cache, materials + 0x170 * (unsigned long)index));
+}
+
+/* this engine's material type of each of the structure BSP's collision materials, by its global material (its index at 0x10,
+physics-objects.md PO-8a): before the instanced geometry's objects and the BSP are written, which both take them */
+H3_ALIGN static void structure_material_types(struct build *build)
+{
+	long count, i;
+	unsigned long elements;
+
+	build->collision_type_count = 0;
+	if (getenv("HALO_H3_NO_SURFACE_MATERIALS") ||
+		!h3_cache_block(build->cache, build->sbsp + H3_SBSP_COLLISION_MATERIALS, H3_COLLISION_MATERIAL_SIZE, &count, &elements))
+	{
+		return;
+	}
+	for (i = 0; i < count && i < H3_LEVEL_COLLISION_MATERIALS; i++)
+		build->collision_types[i] = (signed char)h2_effects_surface_material(global_material_name(build->cache,
+			(short)h3_cache_read16(build->cache, elements + H3_COLLISION_MATERIAL_SIZE * (unsigned long)i + 0x10)));
+	build->collision_type_count = i;
+}
+
 /* (h3-play) the structure BSP's collision materials that are seam sealers
 (their render method's name holds "seamsealer"/"seam_sealer"): Halo 3 has
 the BSPs on both sides of a seam loaded and its collision lets the player
@@ -10234,6 +10357,10 @@ H3_ALIGN static boolean h3_seam_floor(struct collision_bsp const *bsp, unsigned 
 	return FALSE;
 }
 
+/* (an object's collision made: the index among its made materials each of its source's has - objects_write) */
+static __thread signed char const *collision_remap;
+static __thread long collision_remap_count;
+
 H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field, struct collision_bsp const *bsp,
 	short material, long material_count, float scale)
 {
@@ -10307,7 +10434,7 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 			o[9] = 0xFF;
 			breakable += (s[14] & 8) != 0;
 			if (material != NONE)
-				m = material;
+				m = m >= 0 && m < collision_remap_count ? collision_remap[m] : material;
 			else if (m < 0 || m >= material_count)
 				m = 0;
 			write16(o + 10, m);
@@ -10386,7 +10513,7 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 		o[9] = 0xFF;
 		breakable += (s[10] & 8) != 0;
 		if (material != NONE)
-			m = material;
+			m = m >= 0 && m < collision_remap_count ? collision_remap[m] : material;
 		else if (m < 0 || m >= material_count)
 			m = 0;
 		write16(o + 10, m);
@@ -11815,28 +11942,30 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		if (shader == NONE)
 			shader = 0;
 		region_reference(r, field + 20 * i, build->shaders[shader].group, ids->first_shader + ((unsigned long)shader << 16) + shader);
-		/* (object physics round 1b: the material's friction for the crates - its global material's, physics-objects.md
-		PO-8a: the collision material's global material index at 0x10 into matg's global materials (0x464, 0x170 each, the
-		name first, h3_weapons.c) - in the made collision material's pad word, 0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
-		if (i < count && h3_objphys_wanted())
+		/* (the collision material's type of this engine's, what a hit on the surface reads: structure_material_types. Left 0
+		every hit on a Halo 3 level was dirt: a needle stuck in a concrete floor it bounces off, and metal and glass threw
+		dirt. HALO_H3_NO_SURFACE_MATERIALS: left so) */
+		if (i < count)
 		{
-			short global = (short)h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x10);
-			long matg = h3_cache_find_tag(cache, 'matg', NULL), materials = 0;
-			unsigned long materials_at = 0;
-			struct h3_cache_tag mt;
-			char const *material = NULL;
-			float friction;
+			short global = (short)h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x10), type;
+			char const *material = global_material_name(cache, global);
 
-			if (global >= 0 && matg != NONE && h3_cache_tag_get(cache, matg, &mt) && mt.address &&
-				h3_cache_block(cache, mt.address + 0x464, 0x170, &materials, &materials_at) && global < materials)
+			type = i < build->collision_type_count ? build->collision_types[i] : NONE;
+			if (type != NONE)
+				write16(region_at(r, field + 20 * i + 18), (unsigned short)type);
+			if (getenv("HALO_H3_MATERIAL_LOG"))
+				platform_log("h3 level: collision material %ld: global material %d %s, type %d", i, (int)global, material ? material : "(none)", (int)type);
+			/* (object physics round 1b: the material's friction for the crates, in the made collision material's pad word,
+			0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
+			if (h3_objphys_wanted())
 			{
-				material = h3_cache_string(cache, h3_cache_read32(cache, materials_at + 0x170 * (unsigned long)global));
+				float friction = h3_objphys_material_friction(material);
+
+				write16(region_at(r, field + 20 * i + 16), (unsigned short)(0x8000u | (unsigned)(friction * 1000.0f + 0.5f)));
+				if (getenv("HALO_H3_OBJPHYS_DUMP") && atoi(getenv("HALO_H3_OBJPHYS_DUMP")))
+					platform_log("h3 objphys: collision material %ld: global material %d %s, friction %.2f", i, (int)global,
+						material ? material : "(none)", friction);
 			}
-			friction = h3_objphys_material_friction(material);
-			write16(region_at(r, field + 20 * i + 16), (unsigned short)(0x8000u | (unsigned)(friction * 1000.0f + 0.5f)));
-			if (getenv("HALO_H3_OBJPHYS_DUMP") && atoi(getenv("HALO_H3_OBJPHYS_DUMP")))
-				platform_log("h3 objphys: collision material %ld: global material %d %s, friction %.2f", i, (int)global,
-					material ? material : "(none)", friction);
 		}
 	}
 
@@ -15249,6 +15378,10 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				sum += 0.2126f * r * r + 0.7152f * g * g + 0.0722f * bl * bl;
 			}
 			sum /= (double)n * (exposure > 0.0f ? exposure : 1.0f);
+			/* (as it is seen, through its own air: Sidewinder's sunlit ice fields, 4.8 as made, lie far off in haze, and
+			held the whole sky three stops down, its dome black) */
+			if (sky_layers_own(build))
+				sum = sum * b->air_sum[0] / b->haze_sum[6] + b->air_sum[1] / b->haze_sum[6];
 			platform_log("h3 level: sky layer %s: mean light %.4f (%.0f vertices)", b->path, sum, b->haze_sum[6]);
 			if ((float)sum > build->sky_light)
 				build->sky_light = (float)sum;
@@ -17544,8 +17677,49 @@ H3_ALIGN static boolean node_place(struct h3_cache *cache, unsigned long nodes, 
 	return TRUE;
 }
 
-H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long collision_tag, long model)
+/* an object's collision materials' types: a collision model's materials (0x14, 4 each: the name) are named in its model's
+(hlmt's 0x7C, 0x14 each: the name, its global material's name at 0xC and index at 0x10), and that is what a hit on it reads */
+H3_ALIGN static void prop_collision_types(struct h3_cache *cache, struct prop *prop, unsigned long collision, unsigned long hlmt)
 {
+	long count, named, i, k;
+	unsigned long materials, names;
+
+	prop->collision_type_count = 0;
+	if (getenv("HALO_H3_NO_SURFACE_MATERIALS") || !h3_cache_block(cache, collision + 0x14, 4, &count, &materials) ||
+		!h3_cache_block(cache, hlmt + 0x7C, 0x14, &named, &names))
+	{
+		return;
+	}
+	for (i = 0; i < count && i < H3_OBJECT_COLLISION_MATERIALS; i++)
+	{
+		unsigned long name = h3_cache_read32(cache, materials + 4 * (unsigned long)i);
+
+		prop->collision_types[i] = NONE;
+		for (k = 0; k < named; k++)
+		{
+			unsigned long at = names + 0x14 * (unsigned long)k;
+
+			if (h3_cache_read32(cache, at) == name)
+			{
+				short index = (short)h3_cache_read16(cache, at + 0x10);
+				char const *material = h3_cache_string(cache, h3_cache_read32(cache, at + 0xC));
+
+				if (!material || !material[0])
+					material = global_material_name(cache, index);
+				prop->collision_types[i] = (signed char)h2_effects_surface_material(material);
+				if (getenv("HALO_H3_MATERIAL_LOG"))
+					platform_log("h3 level: %s: collision material %ld (%s): global material %d %s, type %d", prop->name, i,
+						h3_cache_string(cache, name), (int)index, material ? material : "(none)", (int)prop->collision_types[i]);
+				break;
+			}
+		}
+	}
+	prop->collision_type_count = i;
+}
+
+H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, unsigned long hlmt, long model)
+{
+	long collision_tag = h3_cache_reference(build->cache, hlmt + 0x10);
 	struct h3_cache *cache = build->cache;
 	struct h3_cache_tag c, m;
 	long region_count, r, node_count = 0, best_surfaces = 0, considered = 0;
@@ -17556,6 +17730,7 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 
 	if (!h3_cache_tag_get(cache, collision_tag, &c) || !h3_cache_block(cache, c.address + 0x20, 0x10, &region_count, &regions))
 		return;
+	prop_collision_types(cache, prop, c.address, hlmt);
 	if (h3_cache_tag_get(cache, model, &m))
 		h3_cache_block(cache, m.address + H3_MODE_NODES, 0x60, &node_count, &nodes);
 	for (r = 0; r < region_count; r++)
@@ -18911,7 +19086,7 @@ H3_ALIGN static void props_find(struct build *build)
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
 				{
 					prop_collision_machine = blocks[b].placements == H3_SCNR_MACHINES;
-					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision(build, prop, h.address, model);
 					prop_collision_machine = FALSE;
 				}
 				prop->equipment_kind = (short)(equipment_kind + 1);
@@ -19069,7 +19244,7 @@ H3_ALIGN static void props_find(struct build *build)
 							placed->equipment_kind = (short)(equipment_kind + 1);
 							placed->equipment_role = 1;
 							if (h3_equipment_deployed_collides(equipment_kind) && !placed->collision.counts[0])
-								prop_collision(build, placed, h3_cache_reference(cache, dh.address + 0x10), dm);
+								prop_collision(build, placed, dh.address, dm);
 						}
 					}
 					if (!known && h3_cache_tag_get(cache, equipment_deployed, &dt) &&
@@ -19088,7 +19263,7 @@ H3_ALIGN static void props_find(struct build *build)
 						deployed->equipment_kind = (short)(equipment_kind + 1);
 						deployed->equipment_role = 1;
 						if (h3_equipment_deployed_collides(equipment_kind))
-							prop_collision(build, deployed, h3_cache_reference(cache, dh.address + 0x10), dm);
+							prop_collision(build, deployed, dh.address, dm);
 						prop_shaders_ask(build, dm);
 						prop_animate(build, deployed, dm);
 					}
@@ -19292,7 +19467,7 @@ H3_ALIGN static void props_find(struct build *build)
 				prop->forge_kind = TRUE;
 				prop->equipment_kind = (short)(kind + 1);
 				if (forge_palettes[f] != 0x1F8)
-					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision(build, prop, h.address, model);
 				prop_shaders_ask(build, model);
 				added++;
 				/* (what the equipment deploys, as the placed equipment's) */
@@ -19319,7 +19494,7 @@ H3_ALIGN static void props_find(struct build *build)
 						d->equipment_kind = (short)(kind + 1);
 						d->equipment_role = 1;
 						if (h3_equipment_deployed_collides(kind))
-							prop_collision(build, d, h3_cache_reference(cache, dh.address + 0x10), dm);
+							prop_collision(build, d, dh.address, dm);
 						prop_shaders_ask(build, dm);
 						prop_animate(build, d, dm);
 					}
@@ -19368,7 +19543,7 @@ H3_ALIGN static void props_find(struct build *build)
 					/* (round 5: a turned node's BSP too, turned - the Scarab's are
 					all on turned nodes. HALO_H3_GIANT_TURNED=0: unturned ones only) */
 					prop_collision_turned_wanted = !(getenv("HALO_H3_GIANT_TURNED") && !atoi(getenv("HALO_H3_GIANT_TURNED")));
-					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision(build, prop, h.address, model);
 					prop_collision_turned_wanted = FALSE;
 				}
 				prop_shaders_ask(build, model);
@@ -20584,6 +20759,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		return build_fail(build, "out of memory"), FALSE;
 	for (i = 0; i < count; i++)
 		build->material_shader[i] = shader_for(build, h3_cache_reference(cache, elements + H3_MATERIAL_SIZE * i));
+	structure_material_types(build);
 	if (h3_cache_block(cache, build->sbsp + H3_SBSP_COLLISION_MATERIALS, H3_COLLISION_MATERIAL_SIZE, &count, &elements))
 	{
 		for (i = 0; i < count; i++)
@@ -21626,7 +21802,7 @@ H3_ALIGN static void sky_dome_coordinates(float const *q, float *uv)
 /* a dome texel's light from its triangle's corners (weights w): their lit
 colours mixed (texel_atmosphere off), or their albedo and positions mixed
 and that point put through the sky's atmosphere (sky_dome_draw) */
-H3_ALIGN static void sky_dome_texel(struct build *build, struct section const *s, long const corner[3], float const w[3],
+H3_ALIGN static void sky_dome_texel(struct build *build, short shader, struct section const *s, long const corner[3], float const w[3],
 	float const *lit, float const *albedo, boolean texel_atmosphere, float *o)
 {
 	int k;
@@ -21642,7 +21818,7 @@ H3_ALIGN static void sky_dome_texel(struct build *build, struct section const *s
 
 		for (k = 0; k < 3; k++)
 			point[k] = w[0] * s->positions[3 * corner[0] + k] + w[1] * s->positions[3 * corner[1] + k] + w[2] * s->positions[3 * corner[2] + k];
-		sky_vertex_scatter(build, point, extinction, inscatter);
+		sky_vertex_scatter(build, shader, point, extinction, inscatter);
 		for (k = 0; k < 3; k++)
 			o[k] = (w[0] * albedo[3 * corner[0] + k] + w[1] * albedo[3 * corner[1] + k] + w[2] * albedo[3 * corner[2] + k]) * extinction[k] +
 				inscatter[k];
@@ -21655,7 +21831,7 @@ vertex's colour times the albedo, times the atmosphere's extinction, plus its
 inscatter, between a triangle's corners), and the vertices given the map's
 coordinates. FALSE: it has no vertex colours or the sky no atmosphere (the
 made gradient, as before), or HALO_H3_SKY_DOME=0 */
-H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, long first, long count)
+H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct section *s, long first, long count)
 {
 	float *lit, *albedo;
 	long t, v;
@@ -21692,7 +21868,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 		float extinction[3], inscatter[3];
 		int k;
 
-		sky_vertex_scatter(build, s->positions + 3 * v, extinction, inscatter);
+		sky_vertex_scatter(build, shader, s->positions + 3 * v, extinction, inscatter);
 		for (k = 0; k < 3; k++)
 		{
 			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k] * colour_scale;
@@ -21753,11 +21929,11 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 						for (k = 0; k < 3; k++)
 							w[k] /= sum > 0.0f ? sum : 1.0f;
 					}
-					sky_dome_texel(build, s, corner, w, lit, albedo, texel_atmosphere, o);
+					sky_dome_texel(build, shader, s, corner, w, lit, albedo, texel_atmosphere, o);
 					o[3] = 0.5f;
 					continue;
 				}
-				sky_dome_texel(build, s, corner, w, lit, albedo, texel_atmosphere, o);
+				sky_dome_texel(build, shader, s, corner, w, lit, albedo, texel_atmosphere, o);
 				o[3] = 1.0f;
 			}
 		}
@@ -21888,6 +22064,68 @@ H3_ALIGN static boolean sky_part_opaque(struct build const *build, short shader)
 		build->shaders[shader].group == 'soso';
 }
 
+/* a material's self-illumination option, 0 none */
+H3_ALIGN static int material_self_illumination(struct build *build, long tag)
+{
+	struct h3_cache_tag t;
+	long count;
+	unsigned long postprocess;
+
+	if (tag == NONE || !h3_cache_tag_get(build->cache, tag, &t) ||
+		!h3_cache_block(build->cache, t.address + 0x28, 0x8C, &count, &postprocess) || count < 1)
+	{
+		return 0;
+	}
+	return template_option(build, h3_cache_reference(build->cache, postprocess), 6);
+}
+
+/* what lights a sky's blended layers. Halo 3 draws a sky's lit materials by the colours of their vertices, as its dome:
+albedo x vertex colour x 1.8 x exposure (sky_dome_draw's factor, and what Valhalla's clouds and Construct's backdrop come
+out at beside the original). A cloud of one map has them in its map (sky_haze_write); the others - Construct's far
+nebula and the backdrop it lies over, Valhalla's wisps - were drawn as their maps alone, as bright as the frame goes:
+their vertices' mean colour goes with their draws (h3_sky_layer.h). A material that lights itself keeps its own.
+HALO_H3_SKY_LAYER_LIGHT: the factor; 0: their maps alone, as before */
+H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section const *s, short const *shaders, long material_count)
+{
+	long p, t;
+
+	if (!s->colours || !sky_layers_own(build) || !sky_pixel_haze(build) || env_float("HALO_H3_SKY_LAYER_LIGHT", 1.0f) == 0.0f)
+		return;
+	for (p = 0; p < s->part_count; p++)
+	{
+		short shader = s->parts[p].material >= 0 && s->parts[p].material < material_count ? shaders[s->parts[p].material] : NONE;
+		struct shader *sh = shader != NONE ? &build->shaders[shader] : NULL;
+		struct bitmap const *b = sh && sh->bitmap != NONE ? &build->bitmaps[sh->bitmap] : NULL;
+		float least[3] = { 1e9f, 1e9f, 1e9f }, most[3] = { 0.0f, 0.0f, 0.0f };
+		int k, illumination;
+
+		if (!sh || sh->dome || !s->parts[p].count)
+			continue;
+		for (t = 0; t < s->parts[p].count; t++)
+		{
+			float const *c = s->colours + 3 * s->indices[s->parts[p].first + t];
+
+			for (k = 0; k < 3; k++)
+			{
+				sh->sky_light_sum[k] += c[k];
+				least[k] = fminf(least[k], c[k]);
+				most[k] = fmaxf(most[k], c[k]);
+			}
+			sh->sky_light_sum[3] += 1.0f;
+		}
+		illumination = material_self_illumination(build, sh->h3_tag);
+		if (getenv("HALO_H3_SKY_DEBUG"))
+			platform_log("h3 sky light: %s: %.3f %.3f %.3f (%.3f %.3f %.3f to %.3f %.3f %.3f)%s%s self-illumination %d", sh->path,
+				sh->sky_light_sum[0] / sh->sky_light_sum[3], sh->sky_light_sum[1] / sh->sky_light_sum[3], sh->sky_light_sum[2] / sh->sky_light_sum[3],
+				least[0], least[1], least[2], most[0], most[1], most[2], sky_part_opaque(build, shader) ? " opaque" : "",
+				b && b->cloud ? " cloud" : "", illumination);
+		if (sky_part_opaque(build, shader) || (b && b->cloud) || illumination != 0 || sh->sky_light_index)
+			continue;
+		if (build->sky_light_count + 1 < H3_SKY_LAYER_LIGHTS)
+			sh->sky_light_index = ++build->sky_light_count;
+	}
+}
+
 H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bounds)
 {
 	struct h3_cache *cache = build->cache;
@@ -21914,6 +22152,15 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			strstr(getenv("HALO_H3_SKIP"), tag_short_name(h3_cache_tag_name(cache, build->shaders[shaders[i]].h3_tag))))
 		{
 			shaders[i] = NONE;
+		}
+		if (shaders[i] != NONE)
+		{
+			struct shader *s = &build->shaders[shaders[i]];
+
+			s->sky_layer = sky_layer_of(build, s->h3_tag);
+			if (sky_layers_own(build))
+				platform_log("h3 level: sky layer %s: atmosphere %s", s->path, s->sky_layer == H3_SKY_LAYER_NONE ? "none" :
+					s->sky_layer == H3_SKY_LAYER_FRAME ? "the frame's" : build->sky_settings[s->sky_layer - H3_SKY_LAYER_SETTING].name);
 		}
 		/* (the sky's: two-sided, blended, drawn far off) */
 		if (shaders[i] != NONE && build->shaders[shaders[i]].group == 'senv' && !getenv("HALO_H3_SKY_OPAQUE"))
@@ -21986,7 +22233,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 
 				if (shader == NONE || !build->shaders[shader].dome)
 					continue;
-				if (sky_dome_draw(build, &s, s.parts[p].first, s.parts[p].count))
+				if (sky_dome_draw(build, shader, &s, s.parts[p].first, s.parts[p].count))
 					continue;
 				for (t = 0; t < s.parts[p].count; t++)
 				{
@@ -22036,6 +22283,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 					plo[3], phi[3], (long)s.parts[p].count);
 			}
 		}
+		sky_layer_lights_add(build, &s, shaders, material_count);
 		/* (each hazed map's sky vertices: their scattering from the level's
 		middle, summed - the sky model's own coordinates, Halo 3's sky object
 		at the origin) */
@@ -22055,7 +22303,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 					float extinction[3], inscatter[3];
 					int k;
 
-					sky_vertex_scatter(build, s.positions + 3 * v, extinction, inscatter);
+					sky_vertex_scatter(build, shader, s.positions + 3 * v, extinction, inscatter);
 					/* (tests, HALO_H3_SKY_HAZE_DEBUG=n: every nth hazed sky vertex's place, colour and scattering) */
 					if (getenv("HALO_H3_SKY_HAZE_DEBUG") && t % atoi(getenv("HALO_H3_SKY_HAZE_DEBUG")) == 0)
 					{
@@ -22075,6 +22323,20 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 						hb->haze_sum[3 + k] += inscatter[k];
 					}
 					hb->haze_sum[6] += 1.0;
+					/* (its map holds none of its haze: what its draws will take, for the sky's ceiling) */
+					if (sky_pixel_haze(build) && sky_layers_own(build) && build->shaders[shader].sky_layer != H3_SKY_LAYER_NONE)
+					{
+						short layer = build->shaders[shader].sky_layer;
+
+						atmosphere_scatter(layer >= H3_SKY_LAYER_SETTING ? &build->sky_settings[layer - H3_SKY_LAYER_SETTING] : &build->atmosphere_level,
+							build->view_point, s.positions + 3 * v, extinction, inscatter);
+						hb->air_sum[0] += 0.2126 * extinction[0] + 0.7152 * extinction[1] + 0.0722 * extinction[2];
+						hb->air_sum[1] += 0.2126 * inscatter[0] + 0.7152 * inscatter[1] + 0.0722 * inscatter[2];
+					}
+					else
+					{
+						hb->air_sum[0] += 1.0;
+					}
 				}
 				/* (a coloured cloud's light over its map, cell by cell: its vertices'
 				colours are its light - one mean for a whole layer drew the storm and
@@ -22125,7 +22387,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 							float extinction[3], inscatter[3];
 							int k;
 
-							sky_vertex_scatter(build, s.positions + 3 * tri[q], extinction, inscatter);
+							sky_vertex_scatter(build, shader, s.positions + 3 * tri[q], extinction, inscatter);
 							for (k = 0; k < 3; k++)
 							{
 								light[q][k] = extinction[k] * s.colours[3 * tri[q] + k];
@@ -24748,6 +25010,44 @@ H3_ALIGN static long key_extra_nodes(struct build const *build, struct object_ke
 	return build->props[key->prop].more_collision_count;
 }
 
+/* an object's made collision materials: the types its surfaces have (types, at most H3_OBJECT_MATERIAL_TYPES: how many)
+and which of them each of its source's materials is (remap). A material of no type of its own is metal, as all were */
+H3_ALIGN static long object_material_types(struct build const *build, struct object_key const *key, short *types, signed char *remap, long *remap_count)
+{
+	struct prop const *prop = key->prop != NONE ? &build->props[key->prop] : NULL;
+	signed char const *from = prop ? prop->collision_types : build->collision_types;
+	long count = prop ? prop->collision_type_count : build->collision_type_count, made = 0, b, i, k;
+
+	memset(remap, -1, H3_LEVEL_COLLISION_MATERIALS);
+	for (b = -1; b < (prop ? prop->more_collision_count : 0); b++)
+	{
+		struct collision_bsp const *bsp = b < 0 ? key_collision(build, key) : &prop->more_collision[b];
+
+		for (i = 0; bsp && bsp->arrays[5] && i < bsp->counts[5]; i++)
+		{
+			short m = read16(bsp->arrays[5] + COLLISION_SIZE(bsp, 5) * i + (bsp->large ? 8 : 4)), type;
+
+			if (m < 0 || m >= count || remap[m] >= 0)
+				continue;
+			type = from[m] != NONE ? from[m] : H3_OBJECT_MATERIAL_METAL;
+			for (k = 0; k < made && types[k] != type; k++)
+				;
+			if (k == made && made < H3_OBJECT_MATERIAL_TYPES)
+				types[made++] = type;
+			remap[m] = (signed char)(k < made ? k : 0);
+		}
+	}
+	for (i = 0; i < count; i++)
+	{
+		if (remap[i] < 0)
+			remap[i] = 0;
+	}
+	*remap_count = count;
+	if (!made)
+		types[made++] = H3_OBJECT_MATERIAL_METAL;
+	return made;
+}
+
 /* the instanced geometry's objects written: each slot's collision model
 (its definition's BSP at its scale), each model, each slot's object, the
 scenario's palettes and placements; the models' vertices and strips in the
@@ -24770,6 +25070,9 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 		struct object_key const *key = &build->keys[build->slot_key[i]];
 		unsigned long root, field, nodes;
 		static unsigned long const collision_nulls[] = { 0x70, 0x84, 0x98, 0xA8, 0xBC, 0x188, 0x198, 0x1A8 };
+		short types[H3_OBJECT_MATERIAL_TYPES];
+		signed char remap[H3_LEVEL_COLLISION_MATERIALS];
+		long type_count;
 
 		if (layout->slot_collision[i] == NONE)
 			continue;
@@ -24778,13 +25081,20 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 		for (k = 0; k < (long)(sizeof(collision_nulls) / sizeof(collision_nulls[0])); k++)
 			region_reference(tags, root + collision_nulls[k], 0, 0xFFFFFFFFUL);
 		writef(region_at(tags, root + 0x08), 1.0f);
-		field = region_block(tags, root + 0x234, 1, 72);
+		type_count = object_material_types(build, key, types, remap, &collision_remap_count);
+		collision_remap = remap;
+		field = region_block(tags, root + 0x234, type_count, 72);
 		if (tags->b.failed)
 			return;
-		memcpy(region_at(tags, field), "default", 8);
-		write16(region_at(tags, field + 0x24), 7);
-		writef(region_at(tags, field + 0x2C), 1.0f);
-		writef(region_at(tags, field + 0x3C), 1.0f);
+		for (k = 0; k < type_count; k++)
+		{
+			unsigned long at = field + 72 * (unsigned long)k;
+
+			memcpy(region_at(tags, at), "default", 8);
+			write16(region_at(tags, at + 0x24), (unsigned short)types[k]);
+			writef(region_at(tags, at + 0x2C), 1.0f);
+			writef(region_at(tags, at + 0x3C), 1.0f);
+		}
 		field = region_block(tags, root + 0x240, 1, 84);
 		if (tags->b.failed)
 			return;
@@ -24860,6 +25170,9 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 			}
 		}
 	}
+
+	collision_remap = NULL;
+	collision_remap_count = 0;
 
 	/* models: their vertices and strips in the tag data, a buffer each */
 	{
@@ -25777,6 +26090,11 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	memset(flag_spare, 0, sizeof(flag_spare));
 	for (i = 0; i < H3_STAND_IN_COUNT; i++)
 		ng->kit[i] = scene_pack_find(kit, h3_stand_ins[i].group, h3_stand_ins[i].ce);
+	{
+		void h3_gametypes_territories_clear(char const *map_name);
+
+		h3_gametypes_territories_clear(h3_cache_tag_name(cache, h3_cache_find_tag(cache, 'scnr', NULL)));
+	}
 	if (getenv("HALO_H3_NO_NETGAME"))
 		return;
 	/* the palettes' paths (the weapons' and equipment's, then the vehicles') */
@@ -25946,6 +26264,14 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 						(int)ng->hill_count, p.position[0], p.position[1], p.position[2], (int)shape, width, length, above, below);
 					ng->hill_count++;
 					continue;
+				}
+				/* (Territories' territories: territory_static, its boundary as a hill's - radius or width at +0x1C, heights
+				above and below at +0x24, +0x28 -, in the order the map places them: h3_gametypes.c gives them to Territories) */
+				if (path && strstr(path, "\\multi\\territories\\territory_static"))
+				{
+					void h3_gametypes_territory_add(float const position[3], float radius, float below, float above);
+
+					h3_gametypes_territory_add(p.position, readf(mp + 0x1C), readf(mp + 0x28), readf(mp + 0x24));
 				}
 				p.stand_in = h3_spawn_game_type(path);
 				if (p.stand_in != NONE && ng->start_count < NETGAME_MAXIMUM_STARTS)
@@ -26917,6 +27243,18 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 		/* (h3/pc-acc: the level's atmosphere as its outdoor fog,
 		atmosphere_fog - HALO_H3_FOG=0 none, as before -; a sky Halo 3
 		draws as the haze alone, no model: atmosphere_sky_hidden) */
+		/* (a sky whose layers take their own atmospheres as they are drawn: h3_frame.c h3_sky_layer_shader) */
+		if (sky_pixel_haze(build) && sky_layers_own(build) && h3_sky_layers_enabled())
+		{
+			short k;
+
+			make_frame->sky_inscatter = 3;
+			make_frame->sky_dome_layer = H3_SKY_LAYER_FRAME;
+			for (k = 0; k < build->shader_count; k++)
+				if (build->shaders[k].dome)
+					make_frame->sky_dome_layer = build->shaders[k].sky_layer;
+			platform_log("h3 level: the sky's layers drawn through their own atmospheres");
+		}
 		{
 			float fog[6];
 
@@ -26939,7 +27277,9 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 				/* (only where the frame pass draws that haze: a renderer with no pass - bgfx - was left a sky of nothing,
 				Guardian's background black. There the sky model is kept, its maps made through the sky's atmosphere.
 				HALO_H3_SKY_HAZE_ALONE=1: no model there either, as before) */
-				if (fog[3] >= 0.99f && (h3_frame_atmosphere_enabled() || env_float("HALO_H3_SKY_HAZE_ALONE", 0.0f) != 0.0f) &&
+				if (make_frame->sky_inscatter == 3)
+					;
+				else if (fog[3] >= 0.99f && (h3_frame_atmosphere_enabled() || env_float("HALO_H3_SKY_HAZE_ALONE", 0.0f) != 0.0f) &&
 					atmosphere_sky_hidden(build))
 				{
 					sky_model = FALSE;
@@ -27146,6 +27486,8 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		write32(region_at(wr->ti, instances + XBOX_TAG_INSTANCE_SIZE * (L->soso_first + i) + 20), wr->pt->link + root);
 		/* (rfix7, h3_obj8.inc: its material's record named) */
 		h3o8_soso_write(region_at(wr->pt, root), sh);
+		if ((sh->sky_layer || sh->sky_light_index) && !wr->pt->b.failed)
+			write16(region_at(wr->pt, root + H3_SKY_LAYER_SHADER_WORD), (unsigned short)(sh->sky_layer | sh->sky_light_index << 8));
 		region_reference(wr->pt, root + 0xA4, 'bitm', sh->model_glow != NONE ? tag_id(bitmap_first + sh->model_glow) :
 			sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0xBC, 'bitm', 0xFFFFFFFFUL);
@@ -27253,6 +27595,8 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		unsigned long bitmap = s->bitmap != NONE && !getenv("HALO_H3_NO_BASE_MAPS") ? tag_id(bitmap_first + s->bitmap) : 0xFFFFFFFFUL;
 
 		write32(region_at(wr->ti, instances + XBOX_TAG_INSTANCE_SIZE * (shader_first + i) + 20), wr->pt->link + root);
+		if ((s->sky_layer || s->sky_light_index) && !wr->pt->b.failed)
+			write16(region_at(wr->pt, root + H3_SKY_LAYER_SHADER_WORD), (unsigned short)(s->sky_layer | s->sky_light_index << 8));
 		if (s->group == 'swat')
 		{
 			water_shader_write(wr->pt, root, tag_id(bitmap_first + s->ripple), tag_id(bitmap_first + s->reflection),
@@ -28108,6 +28452,21 @@ part_things_done:
 		/* (integration build: the main menu keeps no sky ceiling - its look was matched to the 360's captures
 		without one, at the camera fx's 3 stops; the campaign's round 5 ceiling is for levels) */
 		f->sky_light = build->menu_level ? 0.0f : build->sky_light;
+		/* (before the dome's picture goes: what its added layers have behind them) */
+		f->sky_dome_light = build->sky_dome_image && sky_layers_own(build) ? sky_background_light(build) : 0.0f;
+		for (i = 0; i < build->shader_count; i++)
+		{
+			struct shader const *sh = &build->shaders[i];
+			int k;
+
+			if (sh->sky_light_index <= 0)
+				continue;
+			for (k = 0; k < 3; k++)
+				f->sky_layer_lights[sh->sky_light_index][k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * sky_exposure_of(build) *
+					env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
+			platform_log("h3 level: sky layer %s: lit by its vertices' colours, %.3f %.3f %.3f", sh->path, f->sky_layer_lights[sh->sky_light_index][0],
+				f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
+		}
 	}
 	free(build->sky_dome_image);
 	build->sky_dome_image = NULL;
