@@ -3615,7 +3615,7 @@ static boolean distributed_handle_report(
 	if (!valid)
 	{
 		if (damage_report_waits_for_shot && !last_chance)
-			return TRUE;
+			return TRUE; HALO2(if (getenv("HALO_NET_HIT_REPORT_LOG")) platform_log("hit report %ld: refused (%s): %s", (long)game_time_get(), damage_report_refusal ? damage_report_refusal : "other", tag_get_name(report->damage.definition_index));) /* port (a test's line per report: tools/h2_loopback_match.py) */
 		/* (a hit no shot paid for: whose, and their last shot's age) */
 		if (damage_report_waits_for_shot &&
 			line_of_sight_log_allowed(&damage_correction_log_limit, game_time_get(), REPORT_LOG_TICKS))
@@ -3646,6 +3646,7 @@ static boolean distributed_handle_report(
 #endif
 		return FALSE;
 	}
+	HALO2(if (getenv("HALO_NET_HIT_REPORT_LOG")) platform_log("hit report %ld: dealt: %s", (long)game_time_get(), tag_get_name(report->damage.definition_index));)
 	/* (a hit taken with no line of sight, counted too: host_evidence.h) */
 	if (damage_report_sight == 1 && !judge)
 		host_evidence_note(machine_index, _host_evidence_line_of_sight_taken);
