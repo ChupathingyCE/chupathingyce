@@ -3082,6 +3082,17 @@ VOID WINAPI DirectSoundDoWork(void)
 {
 	static unsigned long volume_read_at = (unsigned long)-1;
 
+	/* (the output lost or found: looked for about once a second) */
+	{
+		static Uint64 watched_at;
+		Uint64 now = SDL_GetTicks();
+
+		if (audio_started && now - watched_at >= 1000)
+		{
+			watched_at = now;
+			audio_device_watch();
+		}
+	}
 	/* (audio.volume, audio.loudness, audio.spatial, audio.resampling and
 	audio.device read again when the settings change: on the game's thread,
 	not the mixer's, whose lock the config's file I/O would hold) */
@@ -3095,17 +3106,6 @@ VOID WINAPI DirectSoundDoWork(void)
 		doppler_enabled = config_boolean("audio.doppler");
 		audio_device_update();
 		hrtf_update();
-	}
-	/* (the output lost or found: looked for about once a second) */
-	{
-		static Uint64 watched_at;
-		Uint64 now = SDL_GetTicks();
-
-		if (audio_started && now - watched_at >= 1000)
-		{
-			watched_at = now;
-			audio_device_watch();
-		}
 	}
 	else if (hrtf_automatic)
 	{
