@@ -99,7 +99,7 @@ enum
 	(halo2/h3_equipment.c, "the network"). A client that hears it follows
 	it; a build without it drops it as a kind it does not know and plays its
 	own equipment, as before. Kept whatever the build, as the ones above */
-	_distributed_message_h3_equipment = 61,
+	_distributed_message_h3_equipment = 62,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version

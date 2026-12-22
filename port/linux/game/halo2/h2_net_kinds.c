@@ -4,7 +4,7 @@ H2_NET_KINDS.C
 (Halo 2 and Halo 3 modes) The distributed message kinds that only those
 modes' games carry: the props' places (50), the medals (52), the emblems
 (53), dual wielding (55), Halo 3's appearances (60) and its equipment
-(61). (The lobby's own on the connection streams, 54, 56 and 61, ask
+(62). (The lobby's own on the connection streams, 54, 56 and 61, ask
 h2_net_kinds_on() where they are sent and read.)
 
 A Halo 1 game never has them, whichever build plays it: its other machines
