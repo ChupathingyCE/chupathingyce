@@ -396,6 +396,9 @@ static struct
 	long sandbox_definition;
 	/* Halo 3's score display, ui\chud\scoreboard (NONE: none - the plain bars), and its two lines' string ids */
 	long scoreboard_definition;
+	/* the game-start cards, multiplayer_globals' "<game type> Intro UI" chud definitions (NONE: none): by
+	H3_HUD_INTRO_* */
+	long intro_definitions[6];
 	unsigned long scoreboard_variant_string, scoreboard_time_string;
 	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part) and its HUD */
 	long weapon_count;
@@ -711,6 +714,17 @@ static void name_read(struct h3_cache *cache, unsigned long string_id, char *out
 
 	snprintf(out, size, "%s", text ? text : "");
 }
+
+/* the game-start cards' game types */
+enum
+{
+	H3_HUD_INTRO_CTF,
+	H3_HUD_INTRO_SLAYER,
+	H3_HUD_INTRO_ODDBALL,
+	H3_HUD_INTRO_KING,
+	H3_HUD_INTRO_ASSAULT,
+	H3_HUD_INTRO_COUNT
+};
 
 /* a definition read: its index, NONE */
 static long definition_read(struct h3_cache *cache, long tag)
@@ -1199,6 +1213,21 @@ static void h3_hud_load(void)
 				else if (name && !strcmp(name, "chud_time_left"))
 					h3_hud.scoreboard_time_string = h3_hud.items[k].string_id;
 			}
+		}
+	}
+	/* the game-start cards (hud-game-start GS-1: multiplayer_globals' Intro UI of each game type, the summary_* chud
+	definitions) */
+	{
+		static char const *const names[H3_HUD_INTRO_COUNT] = { "summary_ctf", "summary_slayer", "summary_oddball", "summary_king",
+			"summary_assault" };
+		char name[96];
+		long k, tag;
+
+		for (k = 0; k < H3_HUD_INTRO_COUNT; k++)
+		{
+			snprintf(name, sizeof(name), "ui\\chud\\multiplayer_intro\\%s", names[k]);
+			tag = h3_cache_find_tag(cache, 'chdt', name);
+			h3_hud.intro_definitions[k] = tag != NONE ? definition_read(cache, tag) : NONE;
 		}
 	}
 	/* each weapon's: the HUD its tag names */
@@ -2436,9 +2465,19 @@ canvas unit times its scale, each pen step the glyph's advance and 1.3 units mor
 the last one's too), the line placed by its origin (-1 starting at x, 0 centred on it, 1 ending at it) on its
 baseline, and every glyph's corner put through the helmet's curve - which leans the digits as the original's are;
 its colour through the HUD's colour write, no shadow. FALSE without the font (the stroke font then) */
+static boolean text_steps_draw(char const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha,
+	float step);
+
 static boolean number_draw(char const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha)
 {
-	struct h3_font_glyph glyphs[16];
+	return text_steps_draw(text, font, x, baseline, origin, scale, rgb, alpha, 1.3f);
+}
+
+/* (number_draw's, each pen step the glyph's advance and `step` units more) */
+static boolean text_steps_draw(char const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha,
+	float step)
+{
+	struct h3_font_glyph glyphs[64];
 	boolean gamma = h3_hud_gamma();
 	float width = 0.0f, pen;
 	pixel32 color;
@@ -2450,7 +2489,7 @@ static boolean number_draw(char const *text, short font, float x, float baseline
 	{
 		if (!h3_font_glyph(font, (wchar_t)(unsigned char)text[n], &glyphs[n]))
 			return FALSE;
-		width += (float)glyphs[n].advance + 1.3f;
+		width += (float)glyphs[n].advance + step;
 	}
 	color = ((pixel32)(255.0f * (alpha > 1.0f ? 1.0f : alpha) + 0.5f) << 24) |
 		((pixel32)(255.0f * (gamma ? hud_encode(rgb[0]) : rgb[0]) + 0.5f) << 16) |
@@ -2472,7 +2511,7 @@ static boolean number_draw(char const *text, short font, float x, float baseline
 			h3_hud_warp(x0, y1, &corners[3][0], &corners[3][1]);
 			quad_draw(g->texture, (float const (*)[2])corners, g->u0, g->v0, g->u1, g->v1, color, FALSE);
 		}
-		pen += scale * ((float)g->advance + 1.3f);
+		pen += scale * ((float)g->advance + step);
 	}
 	return TRUE;
 }
@@ -2607,6 +2646,20 @@ static boolean score_meter_team_present(long team_index)
 }
 
 static void definition_draw(short local_player_index, long definition, struct chud_values *values);
+
+/* (intro_draw) the card being drawn, and which of its collections: "ffa_" or "team_" ones; the sided cards' never (no
+offense or defense here yet: the neutral card) */
+static long h3_hud_intro_drawing = NONE;
+static boolean h3_hud_intro_teams;
+
+static boolean intro_collection_wanted(char const *name)
+{
+	if (!strncmp(name, "ffa_", 4))
+		return !h3_hud_intro_teams;
+	if (!strncmp(name, "team_", 5))
+		return h3_hud_intro_teams;
+	return strncmp(name, "sided_", 6) != 0;
+}
 static boolean state_holds(unsigned short const *wanted, unsigned short const *state);
 
 /* Halo 3's score display (multiplayer), the HUD definition ui\chud\scoreboard: its meters filled by the
@@ -2882,6 +2935,9 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		/* (the HUD's start-up wipe: lines only its animation shows right) */
 		if (!animated && !strncmp(widget->name, "init_wipe", 9))
 			continue;
+		/* (a game-start card: its collections for this game, intro_draw) */
+		if (definition == h3_hud_intro_drawing && !intro_collection_wanted(widget->name))
+			continue;
 		/* (ODST: the widgets that "die on active" are its start-up lines) */
 		if (h3_hud.odst && (widget->base_flags & 1))
 			continue;
@@ -2951,7 +3007,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			else if (h3_pv1_enabled() && item->rest_alpha > 0.0f && !h3_hud1_scope_item(widget, item) &&
 				(item->render.shader == CHUD_SHADER_SIMPLE || item->render.shader == 24))
 				alpha *= item->rest_alpha;
-			if (item->kind == CHUD_ITEM_TEXT && definition == h3_hud.scoreboard_definition)
+			if (item->kind == CHUD_ITEM_TEXT && (definition == h3_hud.scoreboard_definition || definition == h3_hud_intro_drawing))
 				continue;
 			if (item->kind == CHUD_ITEM_TEXT)
 			{
@@ -3267,6 +3323,127 @@ boolean h3_hud1_weapon_has_scope(long weapon_index)
 
 /* ---------- public code */
 
+/* ---------- the game-start card
+
+(hud-game-start GS-1..GS-8) The game type's card under the crosshair at the start of a multiplayer game - "Slayer /
+Kill the enemy" with the game type's icon on a panel -: the map's own summary chud definition of the game type, its
+FFA or team collections, drawn in the frames of the first 150 updates (5 s, the game engine's round-start period)
+with no fade of its own and gone at once after. Its panel's middle reaches from cap to cap (GS-4); its two lines are
+the strings its text widgets name, in Halo 3's HUD font along the helmet curve, the top-left of each at its point,
+each pen step the glyph's advance and 1 unit more (fitted to the original's "Slayer" and "Kill the enemy"). Not drawn after a respawn. Not
+yet: the sided one-flag card (offense / defense), the card in the dead view (GS-9), the team card's Meter
+Single-Color shading measured (the team colour as its colour here). HALO_H3_HUD_INTRO=0: none */
+enum
+{
+	H3_HUD_INTRO_UPDATES = 150
+};
+
+static void intro_draw(short local_player_index)
+{
+	char const *off = h3_hud_setting("HALO_H3_HUD_INTRO");
+	struct chud_definition const *d;
+	struct chud_values values;
+	long which, definition, w, i;
+	float saved[8];
+	long saved_item[8];
+	int saved_count = 0, k;
+
+	/* (the frame drawn after update n is drawn at game time n + 1: updates 0..149 are game times 1..150) */
+	if ((off && !atoi(off)) || !game_engine_running() || game_time_get() > H3_HUD_INTRO_UPDATES)
+		return;
+	switch (global_variant.game_engine_index)
+	{
+	case game_engine_ctf: which = H3_HUD_INTRO_CTF; break;
+	case game_engine_slayer: which = H3_HUD_INTRO_SLAYER; break;
+	case game_engine_oddball: which = H3_HUD_INTRO_ODDBALL; break;
+	case game_engine_king: which = H3_HUD_INTRO_KING; break;
+	case game_engine_bomb: which = H3_HUD_INTRO_ASSAULT; break;
+	default: return;
+	}
+	if ((definition = h3_hud.intro_definitions[which]) == NONE || definition < 0 || definition >= h3_hud.definition_count)
+		return;
+	d = &h3_hud.definitions[definition];
+	h3_hud_intro_teams = game_engine_has_teams();
+	/* (its collections are picked by name; every state of theirs - the round-start period, the game's FFA or team,
+	the team's side - taken as holding) */
+	memset(&values, 0, sizeof(values));
+	values.grenade = NONE;
+	for (k = 0; k < CHUD_STATE_WORDS; k++)
+		values.state[k] = 0xFFFF;
+	/* (GS-4: the panel's middle - the one sprite stretched across, its help bitmap's centre half - from the left
+	cap's inner edge to the right cap's: twice the caps' offset wide) */
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+		float reach = 0.0f;
+
+		if (!intro_collection_wanted(widget->name))
+			continue;
+		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
+		{
+			struct chud_item const *item = &h3_hud.items[i];
+
+			if (item->kind == CHUD_ITEM_BITMAP && item->placement.present && fabsf(item->placement.origin[0]) > 0.5f &&
+				fabsf(item->placement.offset[0]) > reach)
+				reach = fabsf(item->placement.offset[0]);
+		}
+		for (i = widget->first_item; i < widget->first_item + widget->item_count && reach > 0.0f; i++)
+		{
+			struct chud_item *item = &h3_hud.items[i];
+
+			if (item->kind == CHUD_ITEM_BITMAP && item->placement.present && fabsf(item->placement.origin[0]) < 0.5f &&
+				item->placement.scale[0] > 4.0f && item->crop_width > 0 && saved_count < (int)NUMBEROF(saved_item))
+			{
+				saved_item[saved_count] = i;
+				saved[saved_count++] = item->placement.scale[0];
+				item->placement.scale[0] = 2.0f * reach / (float)item->crop_width;
+			}
+		}
+	}
+	h3_hud_intro_drawing = definition;
+	definition_draw(local_player_index, definition, &values);
+	h3_hud_intro_drawing = NONE;
+	for (k = 0; k < saved_count; k++)
+		h3_hud.items[saved_item[k]].placement.scale[0] = saved[k];
+	/* (GS-6: the title and the description, the strings their widgets name, in the widget's font scaled by the
+	widget, the text's top-left at its point - its baseline the font's ascent under it -; the title white (Simple:
+	its colours a + c), the description the text shader's colour a) */
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+
+		if (!intro_collection_wanted(widget->name))
+			continue;
+		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
+		{
+			struct chud_item const *item = &h3_hud.items[i];
+			float x, y, scale[2], rgb[3];
+			char words[96];
+			wchar_t text[96];
+			float const *a = output_color(&item->render, 0), *c = output_color(&item->render, 2);
+			short font;
+
+			if (item->kind != CHUD_ITEM_TEXT || !item->string_id || !item_point(widget, item, &x, &y, scale) ||
+				!h3_forge_ui_string(item->string_id, words, sizeof(words)))
+				continue;
+			for (k = 0; words[k] && k < (int)NUMBEROF(text) - 1; k++)
+				text[k] = (wchar_t)(unsigned char)words[k];
+			text[k] = 0;
+			for (k = 0; k < 3; k++)
+				rgb[k] = item->render.shader == CHUD_SHADER_TEXT ? a[k] : fminf(1.0f, a[k] + c[k]);
+			/* (their font reads 0 as the score display's do: the full-screen HUD font, 6 - conduit-18 -, as measured) */
+			font = item->font > 0 ? item->font : 6;
+			if (h3_hud_setting("HALO_H3_HUD_LOG") && (game_time_get() % 30) == 0)
+				platform_log("h3 hud: card text \"%s\" font %d shader %d at %.1f %.1f scale %.2f origin %.1f ascent %d", words, (int)font,
+					(int)item->render.shader, x, y, scale[1], item->placement.origin[0], (int)h3_font_ascent(font));
+			if (!text_steps_draw(words, font, x, y + (float)h3_font_ascent(font) * fabsf(scale[1]), item->placement.origin[0], fabsf(scale[1]),
+				rgb, h3_hud_fade, 1.0f))
+				h3_hud_scoreboard_text_draw(text, font, x, y + (float)h3_font_ascent(font) * fabsf(scale[1]),
+					item->placement.origin[0], fabsf(scale[1]), rgb, h3_hud_fade);
+		}
+	}
+}
+
 int h3_hud_draw(
 	short local_player_index,
 	long unit_index)
@@ -3449,6 +3626,8 @@ int h3_hud_draw(
 	}
 	if (!campaign && !h3_hud.odst && !h3_hud1_zoomed)
 		score_meter_draw(local_player_index);
+	if (!campaign && !h3_hud.odst)
+		intro_draw(local_player_index);
 	if (!campaign && !h3_hud.odst)
 		medals_draw(local_player_index);
 	/* (the equipment carried, h3_equipment.c: its pickup's own HUD - its icon) */
