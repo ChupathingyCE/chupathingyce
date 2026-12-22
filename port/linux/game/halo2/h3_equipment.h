@@ -33,6 +33,11 @@ union real_point3d;
 /* (the level's make) no equipment known: a new level */
 void h3_equipment_clear(void);
 
+/* (the level's make) the effects the level itself has running - its lifts' beams, its man cannons' streams: none known;
+one more, its made effect's name, where it is and which way it goes (HALO_H3_LEVEL_FX=0: none are played) */
+void h3_level_effects_clear(void);
+void h3_level_effect_add(char const *effect, float const point[3], float const forward[3]);
+
 /* (the level's make) an equipment pickup the map places, its eqip tag in the
 cache: its values and its deployed object's read; the kind it is here (NONE:
 not usable) and the cache tag of what it deploys (NONE: nothing to make) */
@@ -40,6 +45,9 @@ short h3_equipment_gather(
 	struct h3_cache *cache,
 	long pickup_tag,
 	long *deployed_tag);
+
+/* (the level's make) the small explosion a deployed device of this model (hlmt) ends in, its effe tag in the cache; NONE */
+long h3_equipment_blast(struct h3_cache *cache, long model_tag);
 
 /* (the level's make) whether a pickup of this name ("bubbleshield_equipment")
 was gathered: the level makes it to carry and deploy */
@@ -100,5 +108,18 @@ boolean h3_equipment_test_command(
 /* (main.c's "@equip cam distance yaw pitch") where the object deployed last is; FALSE none */
 boolean h3_equipment_last_deployed(
 	float *position);
+
+/* (a network game: h3_equipment.c, "the network") the host's word on the level's equipment, to its clients
+(_distributed_message_h3_equipment): its entries' size; the host's tick; all of it to a machine that has loaded; a
+message of the kind (the host's, on a client: machine_index NONE) */
+unsigned short h3_equipment_net_entry_size(void);
+void h3_equipment_net_host_tick(void);
+void h3_equipment_net_send_all(long machine_index);
+void h3_equipment_net_handle(void const *entries, short count, long machine_index);
+
+/* (the host, network_damage.c) whether one of the host's bubble shields stands between a client's reported hit and
+its shooter (a shot: at is where it hit) or its explosion (at its epicenter, target the target's middle) */
+boolean h3_equipment_net_refuses_hit(long shooter_unit_index, boolean explosion, union real_point3d const *at,
+	union real_point3d const *target);
 
 #endif

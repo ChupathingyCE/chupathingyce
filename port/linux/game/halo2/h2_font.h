@@ -28,6 +28,10 @@ its size); NULL none, else the caller's to free */
 font `font_index`, remade here; 0 where it is not */
 real h2_font_file_scale(long font_index);
 unsigned char *h2_font_glyph_bgra(long character, short *width, short *height, short *units);
+/* (h2_hud.c's line pictures) the same at `scale` times the file's size,
+resampled (by its area, or made much larger by a cubic curve): *width x
+*height B G R A bytes; NULL none, else the caller's to free */
+unsigned char *h2_font_glyph_bgra_scaled(long character, real scale, short *width, short *height);
 
 /* (h2_hud.c) font `table_index` of the player's font table (font_table.txt)
 at `scale` screen pixels a pixel of MCC's fonts: its characters 32..126
@@ -77,6 +81,9 @@ the display's pixels (*pixels of them a unit of the 480 lines), its page
 *page. NULL: the tag's own characters drawn (no font files, or
 HALO_H2_SHARP_FONTS=0) */
 struct h2_font_atlas const *h2_font_tag_atlas(long font_index, struct bitmap_data **page, real *pixels);
+/* (h2_hud.c) whether the font files last found are the Xbox disc's (their
+units 2), not MCC's */
+boolean h2_font_files_xbox(void);
 /* font `table_index`'s capitals' height (its H's) in MCC's pixels; 0 none */
 real h2_font_cap_height(long table_index);
 

@@ -1412,6 +1412,7 @@ static void projectile_detonate(
 		struct object_datum *child;
 		long child_index;
 		short combining_projectile_count = 0;
+		HALO2(short h2_tag_limit = __extension__ ({ short h2_projectile_super_combine_count(long, short); /* port: Halo 2's tag count on a Halo 2 level, NONE else (h2_projectiles.c) */ h2_projectile_super_combine_count(projectile->definition_index, NONE); }); short h2_combining_limit = h2_tag_limit != NONE ? h2_tag_limit : MAXIMUM_COMBINING_PROJECTILES; real_point3d h2_combined_sum = { 0.0f, 0.0f, 0.0f };)
 
 		for (child_index = parent->object.first_child_object_index;
 			child_index != NONE;
@@ -1427,7 +1428,7 @@ static void projectile_detonate(
 
 		if (parent->object.type == _object_type_biped &&
 			(biped_get(projectile->object.parent_object_index)->unit.player_index == NONE || game_engine_running()) &&
-			combining_projectile_count > MAXIMUM_COMBINING_PROJECTILES)
+			combining_projectile_count > HALO2_ELSE(h2_combining_limit, MAXIMUM_COMBINING_PROJECTILES))
 		{
 			real_point3d parent_origin;
 			real_point3d known_good_point;
@@ -1442,8 +1443,9 @@ static void projectile_detonate(
 				{
 					struct projectile_datum *child_projectile = projectile_get(child_index);
 
-					if (combining_projectile_count <= MAXIMUM_COMBINING_PROJECTILES)
+					if (combining_projectile_count <= HALO2_ELSE(h2_combining_limit, MAXIMUM_COMBINING_PROJECTILES))
 					{
+						HALO2(if (h2_tag_limit != NONE) { real_point3d h2_child_origin; object_get_origin(child_index, &h2_child_origin); h2_combined_sum.x += h2_child_origin.x; h2_combined_sum.y += h2_child_origin.y; h2_combined_sum.z += h2_child_origin.z; } /* port: a Halo 2 blast at the combined projectiles' average place */)
 						SET_FLAG(child_projectile->projectile.flags, _projectile_already_super_exploded_bit, TRUE);
 						child_projectile->projectile.detonation_timer *= real_random();
 						child_projectile->projectile.arming_time *= real_random();
@@ -1459,6 +1461,7 @@ static void projectile_detonate(
 
 			effect_definition_index = definition->projectile.super_detonation.index; HALO2({ extern void h2_projectile_super_combined(long, long); h2_projectile_super_combined(projectile_index, projectile->object.parent_object_index); })
 			object_get_origin(projectile->object.parent_object_index, &parent_origin);
+			HALO2(if (h2_tag_limit != NONE) { parent_origin.x = h2_combined_sum.x / h2_combining_limit; parent_origin.y = h2_combined_sum.y / h2_combining_limit; parent_origin.z = h2_combined_sum.z / h2_combining_limit; })
 			object_detach(projectile_index);
 			known_good_point = projectile->object.position;
 			object_translate(projectile_index, &parent_origin, NULL);
@@ -1604,7 +1607,7 @@ static void projectile_collision(
 
 		damage_data_new(&damage, definition->projectile.impact_damage.index);
 		SET_FLAG(damage.flags, _damage_from_weapon_bit, TRUE);
-		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale_for(long projectile_definition_index, real scale); damage.scale = h2_spec_projectile_scale_for(projectile->definition_index, damage.scale); }) HALO2({ extern real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, real scale); /* port: spec h3/data-weapons.md DW-3/DW-4: a round's damage by the distance it flew (h3_spec_weapons.c) */ damage.scale = h3_spec_projectile_scale(projectile_index, &collision->point, damage.scale); })
+		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale_for(long projectile_definition_index, real scale); damage.scale = h2_spec_projectile_scale_for(projectile->definition_index, damage.scale); }) HALO2({ extern real h2_spec_dual_projectile_scale(long projectile_index); /* port: fired while both hands fired (h2_spec_play.c) */ damage.scale *= h2_spec_dual_projectile_scale(projectile_index); }) HALO2({ extern real h2_projectile_distance_scale(long, real_point3d const *, real); /* port: Halo 2's damage by the distance flown (h2_projectiles.c) */ damage.scale = h2_projectile_distance_scale(projectile_index, &collision->point, damage.scale); }) HALO2({ extern real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, real scale); /* port: spec h3/data-weapons.md DW-3/DW-4: a round's damage by the distance it flew (h3_spec_weapons.c) */ damage.scale = h3_spec_projectile_scale(projectile_index, &collision->point, damage.scale); })
 		damage.owner_player_index = projectile->object.owner_player_index;
 		damage.owner_object_index = projectile->object.owner_object_index;
 		damage.owner_team_index = projectile->object.owner_team_index;
