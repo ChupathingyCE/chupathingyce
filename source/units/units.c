@@ -3139,6 +3139,7 @@ boolean unit_can_enter_seat(
 	{
 		result = FALSE;
 	}
+	HALO2({ extern boolean h2_assault_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h2_assault_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 2's Assault, the bomb carrier takes no driver's or gunner's seat (h2_assault.c) */ })
 
 	child_object_index = target_unit->object.first_child_object_index;
 
@@ -9424,6 +9425,7 @@ void unit_cause_player_melee_damage(
 					((real)inner_component_i + (real)outer_index * perpendicular.j) * 0.1f;
 				ray.k = unit->unit.aiming_vector.k * 0.8f +
 					((real)outer_index * perpendicular.k + (real)inner_index * cross.k) * 0.1f;
+				HALO2({ boolean h2_spec_melee_pyramid_ray(long, long, long, real_vector3d *); /* port: a Halo 2 weapon's strike reaches over its damage pyramid (h2_spec_play.c) */ h2_spec_melee_pyramid_ray(unit_index, outer_index, inner_index, &ray); })
 #ifdef HALO_GAME_BROWSER
 				/* port: a Bomb game type's melee reach trait (game_engine_bomb.c) */
 				if (melee_reach!=1.f)
