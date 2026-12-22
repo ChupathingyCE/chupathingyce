@@ -807,8 +807,8 @@ at 0x78, 0x30 each: four x, four y, four z) */
 #define H2_PHMO_HINGE_SIZE 0x84
 #define H2_PHMO_RAGDOLLS 0xF0
 #define H2_PHMO_RAGDOLL_SIZE 0xA0
-/* (Halo 2's shapes: spheres 0x48 (0x70 each: radius 0x38, translation
-0x60), pills 0x58 (0x60: radius 0x38, bottom 0x40, top 0x50), boxes 0x60 (0xB0:
+/* (Halo 2's shapes: spheres 0x48 (0xA0 each: radius 0x38, translation
+0x90), pills 0x58 (0x60: radius 0x38, bottom 0x40, top 0x50), boxes 0x60 (0xB0:
 radius 0x38, half extents 0x40, axes 0x70/0x80/0x90, centre 0xA0), polyhedra
 0x70 (0x120: radius 0x38, four-vectors 0x68, inline 0x70, vertices 0x100,
 plane equations 0x110), the four-vectors block 0x78 (0x30), plane equations
@@ -820,7 +820,7 @@ phantom about a shape (its entry in the phantoms 0x108 names it at 0x18/0x1A):
 a trigger - Elongation's unseen crate_cushion, the lifts, the jump pads - not
 read, nothing solid) */
 #define H2_PHMO_SPHERES 0x48
-#define H2_PHMO_SPHERE_SIZE 0x70
+#define H2_PHMO_SPHERE_SIZE 0xA0
 #define H2_PHMO_MULTI_SPHERES 0x50
 #define H2_PHMO_PILLS 0x58
 #define H2_PHMO_PILL_SIZE 0x60
@@ -1196,8 +1196,14 @@ static boolean props_shape_read(struct h2_cache *cache, struct props_shape_block
 			return FALSE;
 		at = blocks->spheres + H2_PHMO_SPHERE_SIZE * (unsigned long)index;
 		shape->type = H2_PHYSICS_JOLT_SHAPE_SPHERE;
+		/* (0xA0 each: the radius 0x38; then a second header, a rotation of
+		three rows from 0x60 - none turned in any map seen, and a sphere has
+		no use for one - and its centre at 0x90) */
 		shape->radius = props_read_real(cache, at + 0x38);
-		props_read_vector(cache, at + 0x60, shape->a);
+		props_read_vector(cache, at + 0x90, shape->a);
+		if (props_log_level() >= 2)
+			platform_log("h2 physics: %s: sphere %d: radius %.4f, centre %.4f %.4f %.4f", name, (int)index, (double)shape->radius,
+				(double)shape->a[0], (double)shape->a[1], (double)shape->a[2]);
 		break;
 	case 1:
 		if (index < 0 || index >= blocks->pills_count)
