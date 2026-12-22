@@ -1697,9 +1697,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	key[0] = dynamic ? floorf(scalar[0] + 0.5f) : 0.0f;
 	key[1] = dynamic ? floorf(scalar[1] + 0.5f) : 0.0f;
 	key[2] = dynamic ? floorf(scalar[4] * 16.0f + 0.5f) : 0.0f;
-	/* (the score display's meters: their colours change with the sides) */
-	key[3] = h3_hud_score_display_drawn ? output_color(&item->render, 0)[0] + 2.0f * output_color(&item->render, 0)[1] +
-		4.0f * output_color(&item->render, 0)[2] : 0.0f;
+	key[3] = 0.0f;
 	if (item->made && item->made_width == width && item->made_height == height && !memcmp(key, item->made_key, sizeof(key)) &&
 		item->premultiplied == premultiplied)
 		return item->texture != NULL;
@@ -2102,6 +2100,15 @@ static boolean score_display_draw(short local_player_index)
 	h3_hud_scores[0] = (float)game.friendly;
 	h3_hud_scores[1] = (float)game.enemy;
 	h3_hud_scores[2] = (float)(game.goal > 0 ? game.goal : MAX(MAX(game.friendly, game.enemy), 1));
+	/* (the sides' colours changed - another leader, another team -: its meters made again) */
+	if (memcmp(h3_hud_score_colors[0], game.friendly_color, sizeof(h3_hud_score_colors[0])) ||
+		memcmp(h3_hud_score_colors[1], game.enemy_color, sizeof(h3_hud_score_colors[1])))
+	{
+		d = &h3_hud.definitions[h3_hud.scoreboard_definition];
+		for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+			for (i = h3_hud.widgets[w].first_item; i < h3_hud.widgets[w].first_item + h3_hud.widgets[w].item_count; i++)
+				h3_hud.items[i].made = FALSE;
+	}
 	memcpy(h3_hud_score_colors[0], game.friendly_color, sizeof(h3_hud_score_colors[0]));
 	memcpy(h3_hud_score_colors[1], game.enemy_color, sizeof(h3_hud_score_colors[1]));
 	h3_hud_score_display_drawn = TRUE;
