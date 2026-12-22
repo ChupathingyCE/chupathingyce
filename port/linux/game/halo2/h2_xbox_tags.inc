@@ -73,6 +73,23 @@ static struct h2x_span const h2x_phmo_list_spans[] =
 };
 static struct h2x_struct const h2x_phmo_list = H2X_STRUCT_SPANS(0x68, 0x38, h2x_phmo_list_spans);
 
+/* a list shape (MCC 0x10, the Xbox's 0x08): a child of a list of more than
+four - its type and index, then padding */
+static struct h2x_span const h2x_phmo_list_shape_spans[] =
+{
+	{ 0x00, 0x00, 0x04 },
+};
+static struct h2x_struct const h2x_phmo_list_shape = H2X_STRUCT_SPANS(0x10, 0x08, h2x_phmo_list_shape_spans);
+
+/* a bounding volume tree over a shape (MCC 0x28, the Xbox's 0x14): its
+havok header 12 bytes (MCC 24), then the shape it is over - type and index
+(MCC 0x18). Midship's platform's, over its list of eight */
+static struct h2x_span const h2x_phmo_mopp_spans[] =
+{
+	{ 0x18, 0x0C, 0x04 },
+};
+static struct h2x_struct const h2x_phmo_mopp = H2X_STRUCT_SPANS(0x28, 0x14, h2x_phmo_mopp_spans);
+
 static struct h2x_span const h2x_phmo_spans[] =
 {
 	{ 0x000, 0x000, 0x110 },
@@ -84,6 +101,8 @@ static struct h2x_block const h2x_phmo_blocks[] =
 	{ 0x60, 0x60, &h2x_phmo_box },
 	{ 0x70, 0x70, &h2x_phmo_polyhedron },
 	{ 0x90, 0x90, &h2x_phmo_list },
+	{ 0x98, 0x98, &h2x_phmo_list_shape },
+	{ 0xA0, 0xA0, &h2x_phmo_mopp },
 };
 static struct h2x_struct const h2x_phmo = H2X_STRUCT(0x110, 0x110, h2x_phmo_spans, h2x_phmo_blocks);
 
