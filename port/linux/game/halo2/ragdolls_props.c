@@ -7612,7 +7612,6 @@ debug camera that far from it, looking at it) */
 		int which = 0;
 		float distance = 4.f, yaw = 0.f, pitch = 0.f;
 		real_point3d centre;
-		FILE *file;
 
 		sscanf(arguments, " %31s %15s %d %f %f %f", word, what, &which, &distance, &yaw, &pitch);
 		if (!strcmp(what, "swing") && which >= 0 && which < props_swings.count)
@@ -7648,16 +7647,17 @@ debug camera that far from it, looking at it) */
 			forward.i = cosf(y) * cosf(p);
 			forward.j = sinf(y) * cosf(p);
 			forward.k = sinf(p);
-			if ((file = fopen("d:\\camera.txt", "w")) != NULL)
+			/* (the flying camera set there itself: the debug camera's file is
+			not there to write in a test's folders) */
 			{
-				extern void director_load_camera(void);
+				extern void director_set_flying_camera(short local_player_index, real_point3d const *position,
+					real_vector3d const *forward);
+				real_point3d from;
 
-				fprintf(file, "%f %f %f\n%f %f %f\n%f %f %f\n%f\n", (double)(centre.x - forward.i * distance),
-					(double)(centre.y - forward.j * distance), (double)(centre.z - forward.k * distance), (double)forward.i,
-					(double)forward.j, (double)forward.k, (double)(-cosf(y) * sinf(p)), (double)(-sinf(y) * sinf(p)),
-					(double)cosf(p), 1.2217305);
-				fclose(file);
-				director_load_camera();
+				from.x = centre.x - forward.i * distance;
+				from.y = centre.y - forward.j * distance;
+				from.z = centre.z - forward.k * distance;
+				director_set_flying_camera(0, &from, &forward);
 			}
 		}
 		return;
