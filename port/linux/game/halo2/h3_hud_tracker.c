@@ -265,6 +265,9 @@ static void h3t_update(long player_unit, long now)
 			dx = (center.x - u->last.x) / (real)steps;
 			dy = (center.y - u->last.y) / (real)steps;
 			dz = (center.z - u->last.z) / (real)steps / 3.0f;
+			/* (a jump of more than 3 world units in an update is a teleport, not a move: not counted) */
+			if (dx * dx + dy * dy + 9.0f * dz * dz > 9.0f)
+				dx = dy = dz = 0.0f;
 			for (steps = MIN(steps, 30); steps > 0; steps--)
 				u->speed += 0.3f * (sqrtf(dx * dx + dy * dy + dz * dz) * (real)TICKS_PER_SECOND - u->speed);
 			noticed = (boolean)(u->speed >= 1.0f);
