@@ -831,7 +831,13 @@ static void textures_read(struct h3_cache *cache)
 
 					out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = in[3];
 				}
+				/* (the padding to the power of two: the image's last column again, so that a stretched
+				image - a 352 x 1 bar - is not filtered towards the empty texels) */
+				for (x = texture->width; x < tw; x++)
+					memcpy(bgra + 4 * (y * tw + x), bgra + 4 * (y * tw + texture->width - 1), 4);
 			}
+			for (y = texture->height; y < th; y++)
+				memcpy(bgra + 4 * (y * tw), bgra + 4 * ((texture->height - 1) * tw), (size_t)tw * 4);
 			texture->bitmap = h3_hud_parts_texture_new(tw, th, bgra);
 			texture->texture_width = tw;
 			texture->texture_height = th;
@@ -1299,6 +1305,12 @@ static void row_draw(struct h3sb_row const *row, float top, float left, float al
 			if (!row->local)
 				continue;
 		}
+		else if (!strcmp(bitmap->name, "ring_of_light"))
+		{
+			/* (the talking ring left of a player's row: its resting frame - nobody talks here) */
+			if (row->team)
+				continue;
+		}
 		else if (!strcmp(bitmap->name, "dead"))
 		{
 			if (row->team || !row->dead)
@@ -1552,6 +1564,10 @@ boolean h3_hud_scoreboard_text(char const *name, wchar_t *out, long size)
 			return FALSE;
 		ticks = limit * 60L * TICKS_PER_SECOND - game_time_get();
 		seconds = (MAX(ticks, 0) + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
+		/* (the 360's built-in games, ten minutes long, show no time-left line in their first minutes: shown
+		here in the last one) */
+		if (seconds > 60)
+			return FALSE;
 		snprintf(text, sizeof(text), "%ld:%02ld", seconds / 60, seconds % 60);
 		wide_from_ascii(out, size, text);
 	}

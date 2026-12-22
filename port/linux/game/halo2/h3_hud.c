@@ -1624,7 +1624,16 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		pictures: an opaque bar in the primary colour, the spent share at its left lightened towards
 		white): the whole sprite in the primary colour at its own alpha, the spent part lightened.
 		INFERRED, no rule measured yet - to measure on the 360 referee) */
-		if (255.0f * u <= scalar[0])
+		/* (the score display's, ui\chud\scoreboard: the score - the first scalar - against the score to win
+		- the second - across the sprite: the share scored in the side's colour, the rest a faint wash of it, as
+		the 360's meter at 0 shows. STAND-IN: the scored part's look is not measured) */
+		if (h3_hud_score_display_drawn)
+		{
+			for (k = 0; k < 3; k++)
+				out[k] = a[k];
+			out[3] = scalar[1] > 0.0f && u * scalar[1] < scalar[0] ? t[3] : 0.3f * t[3];
+		}
+		else if (255.0f * u <= scalar[0])
 		{
 			for (k = 0; k < 3; k++)
 				out[k] = 0.45f * a[k] + 0.55f;
@@ -1688,7 +1697,9 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	key[0] = dynamic ? floorf(scalar[0] + 0.5f) : 0.0f;
 	key[1] = dynamic ? floorf(scalar[1] + 0.5f) : 0.0f;
 	key[2] = dynamic ? floorf(scalar[4] * 16.0f + 0.5f) : 0.0f;
-	key[3] = 0.0f;
+	/* (the score display's meters: their colours change with the sides) */
+	key[3] = h3_hud_score_display_drawn ? output_color(&item->render, 0)[0] + 2.0f * output_color(&item->render, 0)[1] +
+		4.0f * output_color(&item->render, 0)[2] : 0.0f;
 	if (item->made && item->made_width == width && item->made_height == height && !memcmp(key, item->made_key, sizeof(key)) &&
 		item->premultiplied == premultiplied)
 		return item->texture != NULL;
