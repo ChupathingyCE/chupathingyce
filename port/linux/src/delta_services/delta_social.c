@@ -30,16 +30,18 @@ static struct
 /* the join asked for (its serial: the backend's; 0 none) */
 static int join_serial;
 
-/* the state brought up to date: DELTA_SERVICE_OK, _WAITING or _OFFLINE */
-static int read_state(int screen_open)
+/* the state brought up to date: DELTA_SERVICE_OK, _WAITING or _OFFLINE.
+A read says the state is still wanted and nothing about where the player
+is: a friends screen says that itself, once (delta_social_screen) */
+static int read_state(void)
 {
 	const struct delta_services_backend *backend = delta_services_backend();
 	char handle[DELTA_SOCIAL_HANDLE_SIZE];
 
 	if (!backend->profile_linked || !backend->profile_linked(handle, (int)sizeof(handle)) || !backend->social_state)
 		return DELTA_SERVICE_OFFLINE;
-	if (backend->social_where)
-		backend->social_where(0, screen_open);
+	if (backend->social_keep)
+		backend->social_keep();
 	kept.answer = backend->social_state(&kept.state, &kept.serial);
 	if (kept.answer == DELTA_SERVICE_OK)
 		kept.read = 1;
@@ -53,7 +55,7 @@ int delta_social_friends(int title, struct delta_social_friend *rows, int most)
 {
 	const struct delta_title *row = delta_title(titles_known(title));
 	int length = row && row->name_length > 0 ? row->name_length : 15;
-	int state = read_state(1), index, count = 0;
+	int state = read_state(), index, count = 0;
 
 	if (state != DELTA_SERVICE_OK)
 		return state;
@@ -79,7 +81,7 @@ void delta_social_summarize(struct delta_social_summary *summary)
 	if (!summary)
 		return;
 	memset(summary, 0, sizeof(*summary));
-	summary->state = read_state(0);
+	summary->state = read_state();
 	if (summary->state != DELTA_SERVICE_OK)
 		return;
 	summary->friends = kept.state.friend_count;
@@ -108,6 +110,19 @@ int delta_social_summary_line(const struct delta_social_summary *summary, char *
 	return length < size ? length : size - 1;
 }
 
+void delta_social_screen(int open)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	static int said = -1;
+
+	open = open != 0;
+	if (open == said)
+		return;
+	said = open;
+	if (backend->social_where)
+		backend->social_where(0, open);
+}
+
 int delta_social_own_tag(char *tag, int size, char *handle, int handle_size)
 {
 	const struct delta_services_backend *backend = delta_services_backend();
@@ -119,7 +134,7 @@ int delta_social_own_tag(char *tag, int size, char *handle, int handle_size)
 	handle[0] = 0;
 	if (!backend->profile_linked || !backend->profile_linked(handle, handle_size) || !handle[0])
 		return 0;
-	read_state(0);
+	read_state();
 	delta_services_copy(tag, size, social_name(kept.read ? kept.state.display : "", handle));
 	return 1;
 }
@@ -147,7 +162,7 @@ int delta_social_join(int title, const char *handle, char *line, int size)
 	if (!line || size <= 0)
 		line = spare, size = (int)sizeof(spare);
 	line[0] = 0;
-	if (read_state(0) == DELTA_SERVICE_OFFLINE)
+	if (read_state() == DELTA_SERVICE_OFFLINE)
 	{
 		delta_services_copy(line, size, "Sign in to Delta to join your friends.");
 		return DELTA_SERVICE_OFFLINE;
