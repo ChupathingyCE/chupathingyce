@@ -638,7 +638,11 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 		{
 			if (apply && !aircraft && grounded && slowing > 0.0f)
 			{
-				real from = sv.tick[slot] == tick - 1 && fabs(sv.speed[slot]) < fabs(v) ? sv.speed[slot] : v;
+				/* (the last tick's speed where it gained some since; where the rate is the whole of its slowing, also
+				where its own coasting took some, but not what a wall took) */
+				boolean kept = sv.tick[slot] == tick - 1 && (fabs(sv.speed[slot]) < fabs(v) ||
+					(h3_vehicle_stall_slowing_whole(vehicle_index) && fabs(v) > fabs(sv.speed[slot]) - SV_WALL_LOSS));
+				real from = kept ? sv.speed[slot] : v;
 				real to = from > 0.0f ? MAX(from - slowing / TICKS_PER_SECOND, 0.0f) : MIN(from + slowing / TICKS_PER_SECOND, 0.0f);
 
 				vehicle->object.translational_velocity.i += forward.i * (to - v) / TICKS_PER_SECOND;
@@ -896,13 +900,17 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 A vehicle's body in points (no shield); the Elephant takes nothing.
 A direct hit's points by the weapon: bullets, needles and spikes x0.25
 of the Spartan value on the armour (the Scorpion's armour 0), the battle
-rifle x0.5, the plasma pistol bolt x0.1, the shotgun pellet ~x0.5, the
+rifle x0.5, the plasma pistol bolt x0.1 (the overcharged one, EMP, x0.001 on
+every vehicle: 0.4 of its 400), the shotgun pellet ~x0.5, the
 sniper rifle 20, the Spartan laser 114 a beam update (57 on the tanks), a
 rocket's direct hit 440 (350 on the Chopper, Banshee, Hornet; the Mongoose
 dies), a brute shot grenade's 73 (18.25 on the tanks). Applied to the
 body's share of a direct hit (not a blast: the blast values are built on the
 falloff, not here - not yet handled). The Mongoose's full-value parts
 (region names not measured) are taken as armour. HALO_H3_SPEC_VEHICLE_DAMAGE=0: off. */
+
+/* a damage effect's side effect "emp" (Halo 3's number is this engine's) */
+#define SD_SIDE_EFFECT_EMP 3
 
 struct sd_vehicle
 {
@@ -1089,6 +1097,12 @@ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index
 		points = v->tank && !strcmp(v->name, "scorpion") ? 0.0f : 20.0f;
 	else if (strstr(name, "h3_battle_rifle"))
 		points = !strcmp(v->name, "scorpion") ? 0.0f : 0.5f * spartan_points;
+	else if (((struct damage_effect_definition *)tag_get(DAMAGE_EFFECT_DEFINITION_TAG, damage_definition_index))->damage.side_effect ==
+		SD_SIDE_EFFECT_EMP)
+	{
+		/* (the overcharged plasma pistol bolt: 400 points, of which a vehicle's armor lets through a thousandth) */
+		points = 0.001f * spartan_points;
+	}
 	else if (strstr(name, "h3_plasma_pistol") || strstr(name, "h3_needler"))
 		points = !strcmp(v->name, "scorpion") ? 0.0f : 0.1f * spartan_points;
 	else if (strstr(name, "h3_shotgun"))
@@ -1759,7 +1773,23 @@ real h3_spec_object_water_depth(long object_index, real depth)
 	return -1.0f;
 }
 
-/* (vehicles.c, a hover vehicle's lift) the depth under it, as the mass points' - unless HALO_H3_SPEC_WATER_HOVER=0
+/* (physics.c) the ground a Halo 3 level's surface (object_index NONE) or one of its objects is to a vehicle's mass points:
+dirt and metal, whatever their materials. Its vehicles' grip was measured so, from before the surfaces had their materials'
+types (h3_level.c), and Halo 3's own grip is not Halo CE's materials' */
+short h3_spec_vehicle_ground_material(long object_index, short material_type)
+{
+	struct object_datum *object;
+
+	if (material_type == NONE || !sw_on())
+		return material_type;
+	if (object_index == NONE)
+		return _material_dirt;
+	object = object_try_and_get(object_index);
+	return object && (object->object.type == _object_type_scenery || object->object.type == _object_type_machine ||
+		object->object.type == _object_type_light_fixture) ? _material_thick_metal : material_type;
+}
+
+/* (vehicles.c, a hover vehicle's lift: round 4) the depth under it, as the mass points' - unless HALO_H3_SPEC_WATER_HOVER=0
 (the stock lift off in water deeper than 0.5) */
 real h3_spec_hover_water_depth(long object_index, real depth)
 {
@@ -2482,6 +2512,12 @@ real h3_spec_object_water_depth(long object_index, real depth)
 {
 	(void)object_index;
 	return depth;
+}
+
+short h3_spec_vehicle_ground_material(long object_index, short material_type)
+{
+	(void)object_index;
+	return material_type;
 }
 
 boolean h3_spec_vehicle_water_current(void)
