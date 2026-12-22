@@ -2414,7 +2414,10 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					h3_hud_warp(x0 + 0.5f * wide, y0 + 0.5f * high, &sx, &sy);
 					point.x = (short)(sx + 0.5f);
 					point.y = (short)(sy + 0.5f);
+					/* (the map's ping is played: the engine's sweep is not drawn over it) */
+					h3_hud_anims_sensor(animated);
 					motion_sensor_draw_screen(local_player_index, local_player_count() > 1, &point);
+					h3_hud_anims_sensor(FALSE);
 					/* (a radar jammer's false contacts, h3_equipment.c: the
 					disc's own points, the enemy's red) */
 					{

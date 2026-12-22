@@ -146,6 +146,7 @@ struct anim_instance
 	unsigned long frame;         /* (the player's frame it was last asked in) */
 	unsigned long swap;
 	boolean shown, leaving, flashing;
+	short slot;                  /* (the slot played last: the log's) */
 	double born, came, left, flashed;   /* (updates) */
 };
 
@@ -481,6 +482,18 @@ static double anim_now(void)
 
 /* ---------- public code */
 
+static boolean anim_sensor_own_ping;
+
+void h3_hud_anims_sensor(boolean own_ping)
+{
+	anim_sensor_own_ping = own_ping;
+}
+
+boolean h3_hud_anims_sweep_hidden(void)
+{
+	return anim_sensor_own_ping;
+}
+
 double h3_hud_anims_clock(void)
 {
 	return anim_log() ? 1.0e-6 * (double)vita_host_time_us() : 0.0;
@@ -790,6 +803,12 @@ boolean h3_hud_anims_widget(long index, boolean shown, boolean flashing, short g
 	}
 	if (slot != NONE && (a = slot_tag(widget, slot)) != NULL)
 		pose_apply(a, time, pose);
+	if (instance->slot != slot + 1 && anim_log())
+	{
+		platform_log("h3 hud anims: player %d at %.2f: widget %ld %s: slot %d%s%s (alpha %.2f flash %.2f)", (int)anims.player, now, index, widget->name, slot + 1,
+			shown ? "" : ", leaving", flashing ? ", flashing" : "", pose->alpha, pose->flash);
+		instance->slot = (short)(slot + 1);
+	}
 	/* (a pickup's, on top while it lasts) */
 	pickup = grenade >= 0 && grenade < 4 ? p->grenade_time[grenade] : p->pickup_time;
 	if ((a = slot_tag(widget, ANIM_SLOT_IMPULSE)) != NULL)
@@ -806,5 +825,6 @@ boolean h3_hud_anims_widget(long index, boolean shown, boolean flashing, short g
 #else
 
 boolean h3_hud_anims_enabled(void) { return FALSE; }
+boolean h3_hud_anims_sweep_hidden(void) { return FALSE; }
 
 #endif

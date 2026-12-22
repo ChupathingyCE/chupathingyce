@@ -64,4 +64,9 @@ added */
 double h3_hud_anims_clock(void);
 void h3_hud_anims_measure(double since);
 
+/* the motion sensor drawn on Halo 3's HUD, its ping the map's own (TRUE)
+or not: while it is, the engine's sweep is not drawn */
+void h3_hud_anims_sensor(boolean own_ping);
+boolean h3_hud_anims_sweep_hidden(void);
+
 #endif
