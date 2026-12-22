@@ -278,7 +278,7 @@ static void probe_line(long tick, long unit_index)
 		platform_log("h2 probe %ld: grenade %lx gone (%ld ticks after it was made)", tick, (unsigned long)pr.grenade, tick - pr.grenade_since);
 		pr.grenade = NONE;
 	}
-	platform_log("probe %ld: pos %.3f %.3f %.3f spd %.3f fwd %.3f thr %.2f %.2f ctl %lx | base %s act %s ov %s | w%d %s ld %d tot %d st %d/%d ms %d/%d | gr %d %d th %d | sh %.3f bo %.3f dead %d crouch %.2f%s | pvz %.3f | lk %.3f | zoom %d %d %d | heat %.3f oh %d age %.4f",
+	platform_log("probe %ld: pos %.3f %.3f %.3f spd %.3f fwd %.3f thr %.2f %.2f ctl %lx | base %s act %s ov %s | w%d %s ld %d tot %d st %d/%d ms %d/%d | gr %d %d th %d | sh %.3f bo %.3f dead %d crouch %.2f%s | pvz %.3f | lk %.3f pt %.3f | zoom %d %d %d | heat %.3f oh %d age %.4f",
 		tick, unit->object.position.x, unit->object.position.y, unit->object.position.z, speed, forward_speed, unit->unit.throttle.i,
 		unit->unit.throttle.j, (unsigned long)unit->unit.control_flags, base, action, overlay, (int)slot,
 		weapon ? probe_short_name(weapon->definition_index) : "-", weapon ? (int)weapon->weapon.magazines[0].rounds_loaded : -1,
@@ -291,11 +291,59 @@ static void probe_line(long tick, long unit_index)
 		unit->object.translational_velocity.k * TICKS_PER_SECOND,
 		/* (h2-build7: the camera's yaw, degrees - the look rate per update at any frame rate) */
 		player_control_get(0)->desired_angles.yaw * 57.29578f,
+		/* (the look's pitch, degrees: a weapon's climb a round, h2_recoil.c) */
+		player_control_get(0)->desired_angles.pitch * 57.29578f,
 		/* (hud1: the zoom - the player's control's level, the unit's desired and current) */
 		(int)player_control_get(0)->zoom_level, (int)unit->unit.desired_zoom_level, (int)unit->unit.current_zoom_level,
 		/* (the weapon's heat, overheated flag and age - a battery weapon's rounds and its overheat) */
 		weapon ? weapon->weapon.heat : -1.0f, weapon ? (TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit) ? 1 : 0) : -1,
 		weapon ? weapon->weapon.age : -1.0f);
+	/* (the weapon's first trigger's error, 0..1: its spread's growth while
+	firing - in a vehicle's seat with none in hand, the vehicle's gun's) */
+	{
+		struct weapon_datum *gun = weapon;
+
+		if (!gun && unit->object.parent_object_index != NONE && object_try_and_get(unit->object.parent_object_index))
+		{
+			struct unit_datum *vehicle = unit_get(unit->object.parent_object_index);
+			short at = vehicle->unit.current_weapon_index;
+			long index = at >= 0 ? vehicle->unit.weapon_object_indices[at] : NONE;
+
+			gun = index != NONE && object_try_and_get(index) ? weapon_get(index) : NULL;
+		}
+		if (gun)
+			platform_log("probe %ld: error %.4f", tick, gun->weapon.triggers[0].error);
+	}
+	/* (each new projectile of the player's or of his vehicle's: its angle off
+	that unit's aim, degrees - a gun's spread as fired) */
+	{
+		static long seen[64];
+		static long seen_next;
+		long shooter = unit->object.parent_object_index != NONE && object_try_and_get(unit->object.parent_object_index) ?
+			unit->object.parent_object_index : unit_index;
+		struct object_iterator projectiles;
+		struct object_datum *object;
+
+		object_iterator_new(&projectiles, _object_mask_projectile, 0);
+		while ((object = object_iterator_next(&projectiles)) != NULL)
+		{
+			long k, index = projectiles.index;
+			real_vector3d direction = object->object.translational_velocity;
+			real_vector3d const *aim = &unit_get(shooter)->unit.aiming_vector;
+			real dot;
+
+			if (object->object.owner_object_index != shooter && object->object.owner_object_index != unit_index)
+				continue;
+			for (k = 0; k < 64 && seen[k] != index; k++)
+				;
+			if (k < 64 || normalize3d(&direction) == 0.0f)
+				continue;
+			seen[seen_next++ % 64] = index;
+			dot = direction.i * aim->i + direction.j * aim->j + direction.k * aim->k;
+			platform_log("probe %ld: shot %s %.3f deg off the aim, direction %.6f %.6f %.6f", tick, probe_short_name(object->definition_index),
+				(real)acos(PIN(dot, -1.0f, 1.0f)) * 57.29578f, direction.i, direction.j, direction.k);
+		}
+	}
 }
 
 static void probe_spawn(long unit_index, char const *name, real distance, tag group)
@@ -802,8 +850,9 @@ static void probe_command(long tick, long unit_index, char const *text)
 		struct object_datum *dummy = pr.dummy != NONE ? object_try_and_get(pr.dummy) : NULL;
 		struct unit_datum *me = unit_try_and_get(unit_index);
 
+		/* ("dummyteam enemy": another team than the player's) */
 		if (dummy && me)
-			dummy->object.owner_team_index = me->object.owner_team_index;
+			dummy->object.owner_team_index = strstr(text + used, "enemy") ? (short)((me->object.owner_team_index + 1) % 8) : me->object.owner_team_index;
 		platform_log("h2 probe %ld: dummy team %d (the player's %d)", tick, dummy ? (int)dummy->object.owner_team_index : -1,
 			me ? (int)me->object.owner_team_index : -1);
 	}

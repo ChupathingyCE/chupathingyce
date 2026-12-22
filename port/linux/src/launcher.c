@@ -1282,7 +1282,7 @@ struct launcher_title
 static const struct launcher_title launcher_titles[] =
 {
 	{ 2, HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", "Halo 2", HALO2_FILES_FOLDER, halo2_files_folder },
-	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (early)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder },
+	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (Beta)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder },
 };
 
 static const struct launcher_title *launcher_title_find(const char *id)
@@ -1930,7 +1930,7 @@ static void build_rows(void)
 			{
 				snprintf(row->value, sizeof(row->value), "%s",
 					!strcmp(mode->id, "s") ? "Shadowrun maps needed" :
-					!strcmp(mode->id, HALO2_FILES_MODE_ID) ? "bloodgulch.map needed" : "Xbox maps needed");
+					!strcmp(mode->id, HALO2_FILES_MODE_ID) ? "Halo CE maps needed" : "Xbox maps needed");
 				row->value_color = COLOR_AMBER;
 				snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted((int)index));
 			}
@@ -5074,7 +5074,7 @@ void launcher_at_start(void)
 			launcher.section = _section_play;
 			enter_screen(_screen_play);
 			launcher.selected = launcher.mode;
-			set_status(COLOR_AMBER, "Add your Xbox maps to play Halo. Halo 2 is ready.");
+			set_status(COLOR_AMBER, "Halo 2 is ready. Halo CE needs your Xbox maps.");
 			run();
 			return;
 		}

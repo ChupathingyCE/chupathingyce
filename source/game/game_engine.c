@@ -4891,7 +4891,7 @@ void game_engine_post_rasterize(
 			break;
 		case game_engine_mode_postgame_rasterize_delay:
 		case game_engine_mode_postgame_rasterize:
-			HALO2(boolean h2_menu_postgame_wanted(void); if (!h2_menu_postgame_wanted()))
+			HALO2(boolean h2_menu_postgame_wanted(void); boolean h3_report_wanted(void); if (!h2_menu_postgame_wanted() && !h3_report_wanted()))
 			game_engine_post_rasterize_post_game();
 			break;
 		default:
@@ -4938,7 +4938,7 @@ void game_engine_nonplayer_post_rasterize(
 				rectangle2d window_bounds;
 				long local_player_index;
 
-				HALO2(int h2_menu_postgame_draw(void); if (!h2_menu_postgame_draw()))
+				HALO2(int h2_menu_postgame_draw(void); int h3_report_draw(void); if (!h2_menu_postgame_draw() && !h3_report_draw()))
 				game_engine_post_rasterize_post_game();
 				window_bounds.x0 = 0;
 				window_bounds.x1 = 640;
@@ -5501,7 +5501,7 @@ void game_engine_update(
 		game_engine_update_vehicle_respawn();
 
 		{
-			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update();)
+			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update();)
 
 			data_iterator_new(&player_iterator, player_data);
 			while (data_iterator_next(&player_iterator))
@@ -6831,7 +6831,7 @@ void game_engine_render_nav_points(
 							local_player_index,
 							&head_position,
 							&global_goal[goal_index].position,
-							NONE); HALO2({ extern boolean territories_goal_color(long, long, unsigned long *); unsigned long h2_tint; h2_hud_nav_point_tint(territories_goal_color(player_index, goal_index, &h2_tint) ? (long)h2_tint : NONE); /* port: a territory's nav point in its holder's colour (h2_territories.c) */ })
+							NONE); HALO2({ extern boolean territories_goal_color(long, long, unsigned long *); unsigned long h2_tint; h2_hud_nav_point_tint(territories_goal_color(player_index, goal_index, &h2_tint) ? (long)h2_tint : NONE); /* port: a territory's nav point in its holder's colour (h2_territories.c) */ h2_hud_nav_point_goal(player_index, global_goal[goal_index].ignore_player_index); /* port: Halo 2's arrow of its kind, red an enemy's (h2_hud.c) */ })
 
 						/* port: nav points in view only have no arrow at the
 						screen's edge, and Headhunter's skull falls back to
@@ -6842,7 +6842,7 @@ void game_engine_render_nav_points(
 							global_goal[goal_index].nav_index,
 							render_type,
 							global_variant.universal_variant.goal_radar == _radar_nav_point_in_view,
-							headhunter_enabled() ? "crown_blue" : NULL); HALO2(h2_hud_nav_point_tint(NONE);)
+							headhunter_enabled() ? "crown_blue" : NULL); HALO2(h2_hud_nav_point_tint(NONE); h2_hud_nav_point_goal(NONE, NONE);)
 					}
 				}
 			}
@@ -8234,8 +8234,8 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_team_headhunter(&temporary);
 #endif
 
-	HALO2({ extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) *variant = result;
-	HALO2({ extern struct game_variant *build_game_variant_assault(struct game_variant *); extern struct game_variant *build_game_variant_single_bomb(struct game_variant *); extern struct game_variant *build_game_variant_neutral_bomb(struct game_variant *); if (csstrcmp(name, "assault") == 0 || csstrcmp(name, "multi_bomb") == 0) { result = *build_game_variant_assault(&temporary); *variant = result; } else if (csstrcmp(name, "single_bomb") == 0) { result = *build_game_variant_single_bomb(&temporary); *variant = result; } else if (csstrcmp(name, "neutral_bomb") == 0) { result = *build_game_variant_neutral_bomb(&temporary); *variant = result; } /* port: Halo 2's Assault (h2_assault.c) */ })
+	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) *variant = result;
+	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_assault(struct game_variant *); extern struct game_variant *build_game_variant_single_bomb(struct game_variant *); extern struct game_variant *build_game_variant_neutral_bomb(struct game_variant *); if (csstrcmp(name, "assault") == 0 || csstrcmp(name, "multi_bomb") == 0) { result = *build_game_variant_assault(&temporary); *variant = result; } else if (csstrcmp(name, "single_bomb") == 0) { result = *build_game_variant_single_bomb(&temporary); *variant = result; } else if (csstrcmp(name, "neutral_bomb") == 0) { result = *build_game_variant_neutral_bomb(&temporary); *variant = result; } /* port: Halo 2's Assault (h2_assault.c) */ })
 
 	return variant;
 }
