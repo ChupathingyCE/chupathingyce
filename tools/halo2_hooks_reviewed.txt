@@ -123,7 +123,7 @@ source/effects/effects.c f47086e572bf13c4
 source/effects/effects.c f6ba761f36192aa4
 source/effects/material_effects.c 181abd03363df448
 source/effects/particles.c 50baaa7a62c16a73
-source/effects/particles.c 7b73d00e9584d303
+source/effects/particles.c 8d03253579835363
 source/effects/particles.c a2534a29fef40bd7
 source/effects/particles.c f691a3b815432a3e
 source/effects/particles.c fd19de02bc6c0ef5
@@ -400,6 +400,7 @@ source/items/weapons.c 198d0aa79bf4bffe
 source/items/weapons.c 1a069255d1a10306
 source/items/weapons.c 2116d52bef921db8
 source/items/weapons.c 2631921ad6b96a47
+source/items/weapons.c 275651bf9641e2d3
 source/items/weapons.c 324df0209337aded
 source/items/weapons.c 35afddd50dc289d7
 source/items/weapons.c 49f0a651f8e5ed30
@@ -466,7 +467,6 @@ source/objects/damage.c 17c525f78bdee88a
 source/objects/damage.c 18639535ea8d4aab
 source/objects/damage.c 2833182799f1a914
 source/objects/damage.c 3115e70ff714d534
-source/objects/damage.c 3fcce3e5e109d629
 source/objects/damage.c 4027d7ae32462f7e
 source/objects/damage.c 413720f0953fd202
 source/objects/damage.c 46de8751be2ccfbd
@@ -503,6 +503,7 @@ source/objects/damage.c d4314420f2cf34eb
 source/objects/damage.c db82c15bbecdb209
 source/objects/damage.c e48b91f9c510a65c
 source/objects/damage.c e61be1b95f9d150d
+source/objects/damage.c e6925b98d0e45886
 source/objects/damage.c ecb05e41b2d6657f
 source/objects/damage.c f1dee2d9e1acbff7
 source/objects/object_lights.c 042c99fe75a23ba3
@@ -633,9 +634,11 @@ source/render/render_objects.c b4e1f3eba0b5d079
 source/render/render_objects.c cec9b5633363b81c
 source/render/render_objects.c e3d284eb45e0398b
 source/render/render_objects.c f1dee2d9e1acbff7
+source/render/render_particles.c 07a18fd60e4fb585
 source/render/render_particles.c 1788bcb8a24120f7
 source/render/render_particles.c 1d333a8851c0ed9b
 source/render/render_particles.c 3596e079f6e3a3e3
+source/render/render_particles.c 412e445adfb1fefe
 source/render/render_particles.c 61772277e040b94a
 source/render/render_particles.c 70b7a6faabadd62f
 source/render/render_particles.c a54d868cff4ab424
@@ -723,6 +726,7 @@ source/units/bipeds.c c9ed02c7eaff6b3d
 source/units/bipeds.c cb0e6cee02d61e90
 source/units/bipeds.c d153f9df6417d9e2
 source/units/bipeds.c d1c0ce3ef72bcf98
+source/units/bipeds.c d5a9a005a20ef5cb
 source/units/bipeds.c d9e690130aef4d54
 source/units/bipeds.c ddccca9cd6d6ba92
 source/units/bipeds.c e20a233e91d20703
