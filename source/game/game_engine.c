@@ -2660,6 +2660,7 @@ static void game_engine_rasterize_in_game_score(
 	wchar_t *score_name;
 
 	HALO2({ /* port: a Halo 2 level's as Halo 2 lays it out (h2_hud.c) */ int h2_hud_draw_scores(long player_index, real alpha); if (h2_hud_draw_scores(player_index, alpha)) return; })
+	HALO2({ /* port: a Halo 3 level's is the map's own scoreboard screen (h3_hud_scoreboard.c) */ int h3_hud_scoreboard_draw(long player_index, float alpha); if (h3_hud_scoreboard_draw(player_index, alpha)) return; })
 	/* port: a full-screen view's its own, as is the campaign's
 	(game_engine_rasterize_scoreboard) */
 	if (local_player_count() <= 1 || !game_engine)
@@ -5497,7 +5498,7 @@ void game_engine_update(
 		game_engine_update_purge();
 		game_engine_update_weapons();
 		game_engine_update_item_spawn();
-		game_engine_update_vehicle_respawn();
+		game_engine_update_vehicle_respawn(); HALO2({ extern void h3_hud_messages_update(void); h3_hud_messages_update(); /* port: a Halo 3 level's event lines (h3_hud_messages.c) */ })
 
 		{
 			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update(); { extern void h3_gametypes_update(void); h3_gametypes_update(); /* port: Halo 3's Infection and VIP, the host's (h3_gametypes.c) */ })
@@ -6695,7 +6696,7 @@ void game_engine_end_game(
 		}
 #endif
 		game_engine_globals.postgame_state = game_engine_mode_postgame_delay;
-		game_engine_globals.postgame_timer = 7.0f;
+		game_engine_globals.postgame_timer = 7.0f; HALO2(if (!__extension__ ({ extern boolean h3_hud_messages_level(void); h3_hud_messages_level(); })) /* port: a Halo 3 level's game over is its own event's (h3_hud_messages.c) */)
 		game_engine_play_multiplayer_sound(_multiplayer_sound_game_over);
 		ui_widgets_close_all();
 	}
