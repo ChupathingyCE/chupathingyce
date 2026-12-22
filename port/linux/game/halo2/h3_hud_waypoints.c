@@ -137,6 +137,10 @@ static struct
 	{ "target", 0, 4 },
 };
 
+/* the off-screen clamp: past this radius of the view (its edges 1), or
+behind the camera, a marker is a chevron on that ellipse */
+#define H3W_CLAMP_RADIUS 0.777f
+
 /* the sheet's numbers 1..9 (a territory's) */
 static short const number_sprites[9] = { 11, 12, 13, 14, 15, 16, 17, 18, 19 };
 
@@ -541,14 +545,33 @@ static boolean h3w_project(real_point3d const *point, float *x, float *y)
 	return *x >= 0.0f && *y >= 0.0f && *x <= wide && *y <= high;
 }
 
-static boolean h3w_on_left(real_point3d const *point)
+/* a point's place across the view, -1..1 from the middle to each edge (x
+right, y down): projected when it is in front of the camera; behind it,
+its direction across the view */
+static boolean h3w_view_place(real_point3d const *point, float *nx, float *ny)
 {
-	real_vector3d const *f = &render.camera.forward, *u = &render.camera.up;
-	float dx = point->x - render.camera.position.x, dy = point->y - render.camera.position.y, dz = point->z - render.camera.position.z;
-	/* (left: up x forward) */
-	float lx = u->j * f->k - u->k * f->j, ly = u->k * f->i - u->i * f->k, lz = u->i * f->j - u->j * f->i;
+	float wide = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	float high = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	real_point3d view_point;
+	real_point2d screen;
 
-	return dx * lx + dy * ly + dz * lz > 0.0f;
+	matrix4x3_transform_point(&render.frustum.world_to_view, point, &view_point);
+	if (render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen) && wide > 0.0f && high > 0.0f)
+	{
+		*nx = ((float)screen.x - (float)render.camera.viewport_bounds.x0 - 0.5f * wide) / (0.5f * wide);
+		*ny = ((float)screen.y - (float)render.camera.viewport_bounds.y0 - 0.5f * high) / (0.5f * high);
+		return TRUE;
+	}
+	{
+		real_vector3d const *f = &render.camera.forward, *u = &render.camera.up;
+		float dx = point->x - render.camera.position.x, dy = point->y - render.camera.position.y, dz = point->z - render.camera.position.z;
+		/* (left: up x forward) */
+		float lx = u->j * f->k - u->k * f->j, ly = u->k * f->i - u->i * f->k, lz = u->i * f->j - u->j * f->i;
+
+		*nx = -(dx * lx + dy * ly + dz * lz);
+		*ny = -(dx * u->i + dy * u->j + dz * u->k);
+	}
+	return FALSE;
 }
 
 static float h3w_distance(short local_player_index, real_point3d const *point)
@@ -752,36 +775,43 @@ int h3_hud_waypoints_goal(short local_player_index, long player_index, long goal
 	distance = h3w_distance(local_player_index, position);
 	scale = h3w_distance_scale(distance);
 	(void)t;
-	if (h3w_project(position, &x, &y))
 	{
-		/* (on the view: the icon over a down chevron whose tip is on the
-		point; drawn over everything, walls too) */
-		short sequence = marker_sprites[marker].sequence, index = marker_sprites[marker].sprite;
-		float chevron = h3w_sprite_high(marker_sprites[_marker_chevron].sequence, marker_sprites[_marker_chevron].sprite, scale);
-		float icon;
-
-		if (marker == _marker_territory && goal_index >= 0)
-			index = number_sprites[goal_index % (long)NUMBEROF(number_sprites)];
-		icon = h3w_sprite_high(sequence, index, scale);
-		h3w_sprite_draw(_marker_chevron, x, y - 0.5f * chevron, scale, rgb, 1.0f);
-		/* (the icon's foot a third of the way down the chevron: the sprites
-		have room around their shapes) */
-		h3w_sprite_index_draw(sequence, index, x, y - 0.7f * chevron - 0.5f * icon, scale, 0.0f, rgb, 1.0f);
-	}
-	else
-	{
-		/* (off the view, behind it too: one chevron pointing out of the
-		side the point is on, at a fixed place beside the middle and a
-		little under it, dimmer) */
 		float wide = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
 		float high = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
-		float unit_size = h3_hud_parts_scale();
-		boolean left = h3w_on_left(position);
+		float nx, ny, radius;
+		boolean in_front = h3w_view_place(position, &nx, &ny);
 
-		x = 0.5f * wide + (left ? -500.0f : 503.0f) * unit_size;
-		y = 0.5f * high + 23.0f * unit_size;
-		h3w_sprite_index_draw(marker_sprites[_marker_chevron].sequence, marker_sprites[_marker_chevron].sprite, x, y, scale,
-			left ? 1.5707964f : -1.5707964f, rgb, 0.83f);
+		radius = sqrtf(nx * nx + ny * ny);
+		if (in_front && radius <= H3W_CLAMP_RADIUS)
+		{
+			/* (on the view: the icon over a down chevron whose tip is on the
+			point; drawn over everything, walls too) */
+			short sequence = marker_sprites[marker].sequence, index = marker_sprites[marker].sprite;
+			float chevron = h3w_sprite_high(marker_sprites[_marker_chevron].sequence, marker_sprites[_marker_chevron].sprite, scale);
+			float icon;
+
+			x = 0.5f * wide * (1.0f + nx), y = 0.5f * high * (1.0f + ny);
+			if (marker == _marker_territory && goal_index >= 0)
+				index = number_sprites[goal_index % (long)NUMBEROF(number_sprites)];
+			icon = h3w_sprite_high(sequence, index, scale);
+			h3w_sprite_draw(_marker_chevron, x, y - 0.5f * chevron, scale, rgb, 1.0f);
+			/* (the icon's foot a third of the way down the chevron: the sprites
+			have room around their shapes) */
+			h3w_sprite_index_draw(sequence, index, x, y - 0.7f * chevron - 0.5f * icon, scale, 0.0f, rgb, 1.0f);
+		}
+		else if (radius > 0.0f)
+		{
+			/* (off the view, near its edge or behind it: one chevron on the
+			ellipse at the clamp radius along the point's direction from the
+			middle, pointing out along it, dimmer) */
+			float ex = nx * H3W_CLAMP_RADIUS / radius, ey = ny * H3W_CLAMP_RADIUS / radius;
+			float px = ex * 0.5f * wide, py = ey * 0.5f * high;
+
+			x = 0.5f * wide + px, y = 0.5f * high + py;
+			/* (the chevron points down on the sheet: turned to point along the ray) */
+			h3w_sprite_index_draw(marker_sprites[_marker_chevron].sequence, marker_sprites[_marker_chevron].sprite, x, y, scale,
+				atan2f(py, px) - 1.5707964f, rgb, 0.83f);
+		}
 	}
 	if (h3w_log_on() && (game_time_get() % 30) == 0)
 		platform_log("h3 waypoints: goal %ld %s at %.0f %.0f, %.1f away, scale %.2f", goal_index, marker_sprites[marker].name, x, y,
