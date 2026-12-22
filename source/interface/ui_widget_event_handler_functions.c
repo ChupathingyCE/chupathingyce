@@ -1127,6 +1127,24 @@ static boolean ui_widget_port_map_hostable(
 	return FALSE;
 }
 
+/* port: whether this machine has the map the player chose (the list has the
+game's thirteen whether their files are in maps or not); if not, the player
+is told which file to copy. A game set on a map that is not there never
+starts: split screen sat at "Loading level..." */
+static boolean ui_widget_port_map_installed(
+	char const *map_name)
+{
+	void platform_show_message(char const *title, char const *message);
+	char const *file = tag_name_strip_path(map_name);
+	char message[192];
+
+	if (cache_files_map_installed(map_name))
+		return TRUE;
+	snprintf(message, sizeof(message), "You don't have the map %.63s. If you have it, copy %.63s.map into maps.", file, file);
+	platform_show_message("Halo: map missing", message);
+	return FALSE;
+}
+
 long playlist_profile_new(
 	short local_player_index,
 	wchar_t *name);
@@ -6488,6 +6506,9 @@ static boolean multiplayer_level_select(
 	{
 		return FALSE;
 	}
+	/* port: nor a map this machine does not have: said, and the list stays */
+	if (!ui_widget_port_map_installed(map_name))
+		return FALSE;
 	main_set_multiplayer_map_name(map_name);
 	game_engine_override_map_name(map_name);
 	{
