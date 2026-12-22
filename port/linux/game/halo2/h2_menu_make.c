@@ -31,7 +31,7 @@ same tags):
   0xA, top-left 0xC, texture wraps a second 0x10, bitmap 0x18, depth bias
   0x20, render scale 0x30;
 - skin: arrows 4, up and down arrows' offsets 0xC and 0x10, item
-  animations 0x14 (0x14 each: flags, period 4, keyframes 8 - 0x14 each, the
+  animations 0x14 (0x10 each: flags, period 4, keyframes 8 - 0x14 each, the
   alpha at 4), text blocks 0x1C, bitmap blocks 0x24;
 - unic (MCC): each language's first string and count at 0x10 (4 bytes a
   language, English first);
@@ -81,7 +81,7 @@ enum
 	H2M_KEYFRAME_SIZE = 0x14,
 	H2M_SKIN_TEXTS = 0x1C,
 	H2M_SKIN_BITMAPS = 0x24,
-	H2M_ANIMATION_SIZE = 0x14,
+	H2M_ANIMATION_SIZE = 0x10,
 	H2M_WIGL_SKINS = 0x138,
 	H2M_UNIC_LANGUAGES = 0x10,
 	/* (a font file's) */
@@ -388,7 +388,7 @@ recorded:
 /* (the collection's files are the host's) */
 #pragma push_macro("fopen")
 #undef fopen
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 char *realpath(char const *path, char *resolved);
 #endif
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
@@ -438,13 +438,21 @@ H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long
 			}
 		}
 	}
-	snprintf(guest, sizeof(guest), "%s%s.map", h2_level_maps_directory(), h2_cache_name(build->cache));
+	/* (the folder of the map being made - no Halo 2 level may have been
+loaded yet: a join's lobby made first) */
+	{
+		char const *directory = h2_maps_directory_of(h2_cache_name(build->cache));
+
+		snprintf(guest, sizeof(guest), "%s%s.map", directory ? directory : h2_level_maps_directory(),
+			h2_cache_name(build->cache));
+	}
 	host[0] = 0;
 	platform_translate_path(guest, host, sizeof(host));
 	if (!host[0])
 		return FALSE;
 	snprintf(resolved, sizeof(resolved), "%s", host);
-#ifdef __linux__
+	/* (a maps folder that is a link to MCC's: the fonts beside the real one) */
+#if defined(__linux__) || defined(__APPLE__)
 	{
 		char real[1024];
 
@@ -792,6 +800,29 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 				bitmap->scale[0], bitmap->blend, bitmap->bias, bitmap->animation);
 		if (bitmap->tag[0])
 			menu->bitmap_count++;
+		/* (the lobby's game type icon: every type's image - the block gives
+		Slayer's, the first -, each a bitmap of its own in its place; the
+		menu draws the one its game is, h2_menu_draw_bitmaps) */
+		if (bitmap->tag[0] && owner == H2_MENU_SCREEN_LOBBY && strstr(bitmap->tag, "mp_games2"))
+		{
+			short image;
+
+			for (image = 0; image < H2_MENU_GAME_ICONS && menu->bitmap_count < H2_MENU_MAXIMUM_BITMAPS; image++)
+			{
+				struct h2_menu_file_bitmap *other = &menu->bitmaps[menu->bitmap_count];
+
+				if (image == bitmap->frame)
+					continue;
+				*other = *bitmap;
+				other->frame = image;
+				if (h2m_image(build, tag, image, other->tag, sizeof(other->tag), &other->width, &other->height,
+						&other->canvas_width, &other->canvas_height) == NONE)
+				{
+					break;
+				}
+				menu->bitmap_count++;
+			}
+		}
 	}
 }
 
@@ -1350,6 +1381,36 @@ static char const *const h2m_screen_names[H2_MENU_SCREENS] =
 	"ui\\screens\\misc\\loading_screen\\loading_screen",
 };
 
+/* (a level's map: the screens its pause opens are Halo 2's in-game ones,
+under their own names - the main menu's are not in a level's map) */
+static struct
+{
+	short screen;
+	char const *name;
+} const h2m_screen_names_in_game[] =
+{
+	{ H2_MENU_SCREEN_CONTROLLER, "ui\\screens\\multiplayer\\mp_menu\\controller_settings\\controller_settings" },
+	{ H2_MENU_SCREEN_THUMBSTICKS, "ui\\screens\\game_shell\\settings_screen\\player_profile\\thumbstick_settings_ingame" },
+	{ H2_MENU_SCREEN_BUTTONS, "ui\\screens\\game_shell\\settings_screen\\player_profile\\button_settings_ingame" },
+};
+
+/* a screen's widget tag in the build's map (NONE: not there), its name */
+H2_ALIGN static long h2m_screen_tag(struct h2_cache *cache, short index, char const **name)
+{
+	long wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names[index]), k;
+
+	*name = h2m_screen_names[index];
+	for (k = 0; wgit == NONE && k < (long)NUMBEROF(h2m_screen_names_in_game); k++)
+	{
+		if (h2m_screen_names_in_game[k].screen == index &&
+			(wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names_in_game[k].name)) != NONE)
+		{
+			*name = h2m_screen_names_in_game[k].name;
+		}
+	}
+	return wgit;
+}
+
 /* the campaign's levels the maps folder has (the player's own maps, as MCC
 names their files): their scenarios' paths, and their names - each
 level's description string list's "name" (scenarios\descriptions\...) */
@@ -1505,8 +1566,9 @@ H2_ALIGN static void h2m_level_items(struct build *build, struct h2_menu_file *m
 				picture = h2m_campaign_level_picture(level);
 			/* (its picture - its level data's bitmap, the map's own, a
 			campaign level's map shot -: in place of the screen's
-			placeholder - the map select's unknown map, the level select's
-			load_level -, while it is focused) */
+			placeholder - the map select's unknown map or, the lobby's on the
+			Xbox's files, a picture of Zanzibar (global_bitmaps\\temp), the
+			level select's load_level -, while it is focused) */
 			if (picture != NONE && menu->bitmap_count < H2_MENU_MAXIMUM_BITMAPS)
 			{
 				long b;
@@ -1514,7 +1576,8 @@ H2_ALIGN static void h2m_level_items(struct build *build, struct h2_menu_file *m
 				for (b = 0; b < menu->bitmap_count; b++)
 				{
 					if (menu->bitmaps[b].owner == index &&
-						strstr(menu->bitmaps[b].tag, multiplayer ? "unknown_map" : "load_level_load_level"))
+						(strstr(menu->bitmaps[b].tag, multiplayer ? "unknown_map" : "load_level_load_level") ||
+						(multiplayer && strstr(menu->bitmaps[b].tag, "temp_map_mp_"))))
 					{
 						break;
 					}
@@ -1710,12 +1773,13 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 {
 	struct h2_cache *cache = build->cache;
 	struct h2_menu_file_screen *screen = &menu->screens[index];
-	long wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names[index]), count, k, first = 0, strings = 0, pane_count;
+	char const *screen_name;
+	long wgit = h2m_screen_tag(cache, index, &screen_name), count, k, first = 0, strings = 0, pane_count;
 	struct h2_cache_tag t;
 	unsigned long panes, blocks;
 	unsigned char const *p;
 
-	snprintf(screen->name, sizeof(screen->name), "%s", h2m_screen_names[index]);
+	snprintf(screen->name, sizeof(screen->name), "%s", screen_name);
 	if (wgit == NONE || !h2_cache_tag_get(cache, wgit, &t) ||
 		!h2_cache_block(cache, t.address + H2M_WGIT_PANES, H2M_PANE_SIZE, &count, &panes) || count < 1)
 	{
@@ -1939,9 +2003,12 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		}
 		screen->item_count++;
 	}
-	/* (the Xbox's files: its own items, then its lists in the
-	retail game's order - an item the order does not name left out) */
-	if (h2_map_source_layout(cache)->menu_units >= 2)
+	/* (menu round 1, the Xbox's files: its own items, then its lists in the
+	retail game's order - an item the order does not name left out. MCC's
+	files: APPEARANCE's rows too - its screen has their words under the
+	same names but no list of them, MCC drawing that screen its own way -
+	so EDIT PLAYER's Appearance opens the same screen on both) */
+	if (h2_map_source_layout(cache)->menu_units >= 2 || index == H2_MENU_SCREEN_APPEARANCE)
 	{
 		for (k = 0; k < (long)NUMBEROF(h2m_xbox_items) && screen->item_count < H2_MENU_MAXIMUM_ITEMS; k++)
 		{
@@ -2179,6 +2246,22 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 		if (have_fonts)
 		{
 			h2m_screen(build, menu, fonts, pause);
+			/* (the pause's Settings: Halo 2's in-game controller settings and
+			the screens its rows open) */
+			{
+				static short const settings[] =
+				{
+					H2_MENU_SCREEN_CONTROLLER, H2_MENU_SCREEN_LOOK_SENSITIVITY, H2_MENU_SCREEN_INVERT_LOOK, H2_MENU_SCREEN_VIBRATION,
+					H2_MENU_SCREEN_THUMBSTICKS, H2_MENU_SCREEN_BUTTONS, H2_MENU_SCREEN_RESTORE_CONTROLLER, H2_MENU_SCREEN_AUTO_CENTER,
+				};
+				char const *name;
+
+				if (h2m_screen_tag(cache, H2_MENU_SCREEN_CONTROLLER, &name) != NONE)
+				{
+					for (k = 0; k < (long)NUMBEROF(settings); k++)
+						h2m_screen(build, menu, fonts, settings[k]);
+				}
+			}
 			/* (the HUD's titles' faces - the location cards' Handel Gothic,
 			the chapter titles' Conduit (font table 2 and 9) -, drawn by
 			h2_script_text.c through h2_menu_hud_text) */
@@ -2318,8 +2401,13 @@ H2_ALIGN boolean h2_menu_make_loaded(char const *map_name, short what, struct h2
 	boolean ok;
 
 	*image_count = 0;
+	why[0] = 0;
 	if (!directory || !h2_level_is_halo2_map(directory, map_name) || !(cache = h2_cache_open(directory, map_name, why, sizeof(why))))
+	{
+		platform_log("h2 menu: %s: its map can't be read (%s)", map_name ? map_name : "(none)",
+			!directory ? "no Halo 2 maps folder" : why[0] ? why : "not a Halo 2 map");
 		return FALSE;
+	}
 	if (!(build = calloc(1, sizeof(*build))))
 	{
 		h2_cache_close(cache);
@@ -2354,8 +2442,10 @@ H2_ALIGN boolean h2_menu_make_loaded(char const *map_name, short what, struct h2
 	h2_menu_make_into(build, menu);
 	h2m.at_load = FALSE;
 	h2m.lobby = FALSE;
+	/* (the lobby's: its images made when first drawn - only its font pages
+are textures now, and with no h2_fonts folder there are none) */
 	ok = build->bitmap_count > 0 && !h2m_texture.failed && (what == H2_MENU_MADE_TEXTURES ? h2m_texture.given == build->bitmap_count :
-		h2m_texture.given > 0);
+		what == H2_MENU_MADE_ART || h2m_texture.given > 0);
 	*image_count = h2m_texture.given;
 	if (ok)
 		platform_log("h2 menu: %s: %ld bitmaps, %lu KB, made at load from the MCC map (no file)", map_name, h2m_texture.given,

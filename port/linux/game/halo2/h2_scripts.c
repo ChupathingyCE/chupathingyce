@@ -2677,6 +2677,8 @@ mass and friction are not Halo 2's. HALO_H2_CRATES_STILL=1: none thrown */
 static struct { long object; real_vector3d velocity; long since; } h2_thrown[H2_THROWN_MAXIMUM];
 static short h2_thrown_count;
 boolean h2_phantoms_crate_definition(long definition_index);
+/* ragdolls_props.c */
+boolean ragdolls_props_move_crates(void);
 
 static void crates_thrown_push(struct damage_data const *damage, long effect)
 {
@@ -2687,6 +2689,11 @@ static void crates_thrown_push(struct damage_data const *damage, long effect)
 	struct object_datum *object;
 
 	if (HALO_ENV_ONCE("HALO_H2_CRATES_STILL") || cutoff <= 0.0f)
+		return;
+	/* (the physics props throw the crates themselves, each by its own physics
+	model; thrown here as well, a crate whose body is fixed fell too:
+	Midship's unseen volume, and its platform after it) */
+	if (ragdolls_props_move_crates())
 		return;
 	object_iterator_new(&iterator, _object_mask_scenery, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
@@ -3107,15 +3114,21 @@ void h2_scripts_skull_sound(void)
 /* (biped_ragdoll <unit>): hs_doc "given a dead biped, turns on ragdoll" */
 H2_ALIGN static void biped_ragdoll_evaluate(short function_index, long thread_index, boolean initialize)
 {
+#ifdef HALO_PORT_RAGDOLLS
 	void ragdolls_unit_died(long unit_index);
+#endif
 	long *a = arguments_any(function_index, thread_index, 1, initialize);
 	struct object_datum *object;
 
 	if (!a)
 		return;
 	object = a[0] != NONE ? object_try_and_get(a[0]) : NULL;
+#ifdef HALO_PORT_RAGDOLLS
 	if (object && object->object.type == _object_type_biped && TEST_FLAG(object->object.damage_flags, _object_dead_bit))
 		ragdolls_unit_died(a[0]);
+#else
+	(void)object;
+#endif
 	hs_return(thread_index, 0);
 }
 
@@ -3719,9 +3732,9 @@ H2_ALIGN static void pvs_clear_evaluate(short function_index, long thread_index,
 }
 
 /* rasterizer_bloom_override (on), _reset (on), _threshold, _brightness
-(value), the rest logged: h2_bloom.c's override of the frame's bloom (MCC
-halo2.dll 0x18096fbf0: each value set replaces the frame's, after the sky's
-and its curve, unset -1). 01b's, 00a's and most scenes' lights rest on it */
+(value), the rest logged: h2_bloom.c's override of the frame's bloom (as in
+MCC's Halo 2: each value set replaces the frame's, after the sky's and its
+curve, unset -1). 01b's, 00a's and most scenes' lights rest on it */
 H2_ALIGN static void bloom_override_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -4672,6 +4685,38 @@ boolean h2_scripts_postprocess(
 	start too ("not automatically": a script makes them by name). The
 	shipped maps' come so from the tool; the builder's names do not */
 	object_names_postprocess(scenario, FALSE);
+	/* (a name the scripts use whose object the level does not make - its
+	placement left out, or of a kind not made -: its references make
+	nothing and find no object, logged once a name) */
+	{
+		unsigned char logged[MAXIMUM_OBJECT_NAMES_PER_SCENARIO / 8];
+
+		memset(logged, 0, sizeof(logged));
+		for (i = 0; i < c.node_count; i++)
+		{
+			struct hs_syntax_node const *node = &c.nodes[i];
+			short name_index;
+			struct scenario_object_name const *name;
+
+			if (!node->datum_header || !(node->flags & NODE_PRIMITIVE) || (node->flags & NODE_GLOBAL) ||
+				!HS_TYPE_IS_OBJECT_NAME(node->constant_type))
+			{
+				continue;
+			}
+			name_index = (short)node->data;
+			if (name_index < 0 || name_index >= scenario->object_names.count || name_index >= MAXIMUM_OBJECT_NAMES_PER_SCENARIO ||
+				(logged[name_index / 8] & (1 << (name_index % 8))))
+			{
+				continue;
+			}
+			name = TAG_BLOCK_GET_ELEMENT(&scenario->object_names, name_index, struct scenario_object_name);
+			if (name->runtime_object_type != NONE)
+				continue;
+			logged[name_index / 8] |= (unsigned char)(1 << (name_index % 8));
+			platform_log("h2 scripts: object name %.31s names no object of the level's: its script references make nothing",
+				name->name);
+		}
+	}
 	h2_scripts_globals.count = 0;
 	h2_scripts_globals.sound_count = 0;
 	h2_scripts_globals.hidden_count = 0;
@@ -5330,6 +5375,12 @@ static void kill_volumes_update(void)
 				unit_kill(iterator.index);
 				h2_scripts_globals.kills++;
 			}
+			/* (a flag or a ball is the game type's and may not be deleted:
+			objects.c halts. It lies there until its game type sends it home,
+			as it does any dropped flag or ball) */
+			else if (object->object.type == _object_type_weapon && weapon_is_flag(iterator.index))
+			{
+			}
 			else
 			{
 				platform_log("h2 scripts: kill volume %d took %s %08lx", h2_scripts_globals.kill_volumes[k],
@@ -5394,7 +5445,7 @@ boolean h2_scripts_cinematic_lighting(
 
 					/* (the light's travel: from its pitch and yaw towards
 					the object - 03a's sun 43 up at yaw 122, its warm primary -:
-					MCC halo2.dll 0x1808d0950 negates the vector too) */
+					MCC's Halo 2 negates the vector too) */
 					direction[0] = -cosf(pitch) * cosf(yaw);
 					direction[1] = -cosf(pitch) * sinf(yaw);
 					direction[2] = -sinf(pitch);

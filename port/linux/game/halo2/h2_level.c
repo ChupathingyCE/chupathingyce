@@ -81,6 +81,7 @@ const char *cache_files_map_directory(void);
 #include "scene_pack.h"
 #include "scene_packs.h"
 #include "cache_file_formats.h"
+#include "../content_map_header.h"
 #include "mcc_content.h"
 #include "tag_schema.h"
 #include "h2_sound.h"
@@ -374,6 +375,8 @@ struct shader
 		float sway_period, sway_range;
 	} waves[4];
 	short waves_count;
+	/* (one_add_two_plus_two: its maps in waves[], multiplied, colour and alpha) */
+	boolean waves_product;
 	float map_scale[2];         /* (a sky's) its moving map's u and v repeats; 0: 1 */
 	/* (schi, PC: plasma_pass_fill) Halo 2's plasma_alpha pass drawn as it
 	is: its noise_map_a, noise_map_b and alpha_map, its colours medium, wide
@@ -383,6 +386,9 @@ struct shader
 	short plasma_kind;          /* _plasma_kind_alpha (three maps) or _plasma_kind_mask_offset (four) */
 	long plasma_bitmap[4];
 	float plasma_colours[3][3], plasma_scroll[2][2], plasma_fade_bias;
+	/* (plasma_alpha's vertex constants: each map's u and v repeats, and the
+	brightness facing the camera and edge on) */
+	float plasma_map_scale[3][2], plasma_brightness[2];
 	/* (the shader's live functions, Halo 2's animation properties: the
 	colours' - plasma_alpha's medium, wide, sharp; plasma_mask_offset's
 	tint, glow - and plasma_mask_offset's two factors, evaluated a frame by
@@ -405,6 +411,15 @@ struct shader
 	boolean glass_pass;
 	float glass_environment[3], glass_alpha_blend[3], glass_opacity, glass_brightness[2];
 	short glass_specular_bitmap;
+	/* (Halo 2's pass drawn as it is - h2_bugfix1.c's glass pass: the tint colours
+	facing and glancing as the shader has them, whether the alpha blend map
+	made is already in its colour, the specular, alpha blend and illumination
+	maps' scales, the illumination map (NONE) and its colour) */
+	float glass_tint[2][3], glass_scales[3][2], glass_illumination[3];
+	boolean glass_blend_made_tinted;
+	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum) */
+	boolean glass_pass_known;
+	short glass_illumination_bitmap;
 	float noise_scale[2], noise_velocity[2][3];
 	/* ('spla') Halo 2's plasma_shield pass itself (h2_plasma_shield.h), for
 	the desktop's program */
@@ -468,7 +483,7 @@ enum
 	                                        halved to args[3] and made DXT1 - h2w_texture_reduced */
 	_derived_recipe_effect_dxt3,         /* an effect's sheet image: textures.dat's DXT3 (args[0] reference, args[1] bytes)
 	                                        made DXT5 - h2_effects.c h2fx_image_dxt3 */
-	_derived_recipe_effect_premultiplied /* (HALO_H2_BUGFIX1) an additive user's copy of an effect's sheet image on an Xbox map:
+	_derived_recipe_effect_premultiplied /* (h2-bugfix1) an additive user's copy of an effect's sheet image (Xbox or MCC):
 	                                        the cache's DXT3/DXT5/A8Y8/A4R4G4B4/A8R8G8B8 (args[0] reference, args[1] bytes,
 	                                        args[2] its format) with its colour times its alpha - h2_effects.c
 	                                        h2fx_image_premultiplied_copy, h2fx_premultiply_pixels */
@@ -634,7 +649,7 @@ enum
 {
 	MAXIMUM_MODEL_SHADER_ENTRIES = 32,  /* (MAXIMUM_SHADERS_PER_MODEL) */
 	MODEL_MAXIMUM_REGIONS = 8,          /* an object's (MAXIMUM_REGIONS_PER_OBJECT) */
-	MODEL_MAXIMUM_PERMUTATIONS = 8,
+	MODEL_MAXIMUM_PERMUTATIONS = 16,    /* (a Halo 3 player's helmets: eleven) */
 	MODEL_PERMUTATION_ALL = 0xFF
 };
 
@@ -990,6 +1005,7 @@ a maker that makes more than one may leave out what that one does not need */
 	short scenery_count;
 
 	unsigned long bump_bytes;   /* (the bump maps made: their P8 bytes, against HALO_H2_BUMP_BUDGET) */
+	boolean bump_budget_said;   /* (the first left out logged) */
 	/* (a multiplayer level's bump maps: a 4x4 flat placeholder each in the
 	file, its Halo 2 bump map's pixels full size in the PC tier's sidecar -
 	bump_bitmap_make) */
@@ -1659,6 +1675,9 @@ H2_ALIGN static unsigned long read32(void const *p)
 {
 	unsigned char const *b = p;
 
+	/* (a place the map does not have, h2_cache_at's NULL, reads 0) */
+	if (!b)
+		return 0;
 	return (unsigned long)b[0] | ((unsigned long)b[1] << 8) | ((unsigned long)b[2] << 16) | ((unsigned long)b[3] << 24);
 }
 
@@ -1666,6 +1685,8 @@ H2_ALIGN static short read16(void const *p)
 {
 	unsigned char const *b = p;
 
+	if (!b)
+		return 0;
 	return (short)(b[0] | (b[1] << 8));
 }
 
@@ -1673,6 +1694,8 @@ H2_ALIGN static float readf(void const *p)
 {
 	float f;
 
+	if (!p)
+		return 0.0f;
 	memcpy(&f, p, 4);
 	return f;
 }
@@ -1850,9 +1873,9 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 	}
 	{
 		unsigned char const *r = h2_cache_at(cache, resources, 16);
-		unsigned long rsize = read32(r + 8), roffset = read32(r + 12), at = 8 + section_size;
+		unsigned long rsize = r ? read32(r + 8) : 0, roffset = r ? read32(r + 12) : 0, at = 8 + section_size;
 
-		if (roffset <= size - at && rsize <= size - at - roffset)
+		if (r && roffset <= size - at && rsize <= size - at - roffset)
 			data = raw + at + roffset, data_size = rsize;
 	}
 	if (getenv("HALO_H2_DEBUG_PRT") && data)
@@ -1873,7 +1896,10 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 		float const *b = (float const *)h2_cache_at(cache, basis, (unsigned long)basis_count * 4);
 		double sum0 = 0.0;
 
-		if (data && b && pca <= 4 && clusters <= 64 && (unsigned long)(first + vertex_count) * (unsigned long)stride <= data_size &&
+		/* (the vertices' range in 64 bits: unsigned long is 32 on 64-bit
+		Windows, where the product could wrap) */
+		if (data && b && pca <= 4 && clusters <= 64 && first >= 0 &&
+			((unsigned long long)first + (unsigned long long)vertex_count) * (unsigned long long)stride <= data_size &&
 			(out = malloc((size_t)vertex_count * 5 * sizeof(float))) != NULL)
 		{
 			/* (the model's basis, once: as D3DX lays it out - each cluster
@@ -4661,6 +4687,31 @@ H2_ALIGN static boolean plasma_pass_fill(struct build *build, long shader_tag, u
 	for (k = 0; k < 3; k++)
 		s->plasma_bitmap[k] = made[k];
 	s->plasma_bitmap[3] = NONE;
+	/* (its vertex constants, 16 bytes each: a pair a map, its u repeats the
+	first's x, its v repeats the second's y; then the brightness facing and
+	edge on, in w. Midship's grav_bridge, the cone over its lift: its clouds
+	1 x 0.4 and 0.75 x 0.2, drawn out along it; its grav_beam, Lockout's and
+	Coagulation's grav_lift, the teleporters: 0 facing, 1 edge on) */
+	{
+		long count;
+		unsigned long constants;
+		boolean have = h2_cache_block(cache, definitions + 0x14, 16, &count, &constants) && count >= 8 &&
+			!getenv("HALO_H2_PLASMA_UNSCALED");
+
+		for (k = 0; k < 3; k++)
+		{
+			unsigned char const *u = have ? h2_cache_at(cache, constants + 32 * k, 32) : NULL;
+
+			s->plasma_map_scale[k][0] = u && readf(u) != 0.0f ? readf(u) : 1.0f;
+			s->plasma_map_scale[k][1] = u && readf(u + 20) != 0.0f ? readf(u + 20) : 1.0f;
+		}
+		for (k = 0; k < 2; k++)
+		{
+			unsigned char const *b = have ? h2_cache_at(cache, constants + 96 + 16 * k, 16) : NULL;
+
+			s->plasma_brightness[k] = b ? readf(b + 12) : 1.0f;
+		}
+	}
 	s->plasma_kind = _plasma_kind_alpha;
 	s->plasma_pass = TRUE;
 	platform_log("h2 level: plasma pass %s: medium %02x%02x%02x wide %02x%02x%02x sharp %02x%02x%02x fade %.2f, %d colour functions (%d %d %d), "
@@ -6103,13 +6154,21 @@ H2_ALIGN static void shader_material_apply(struct build *build, struct shader *s
 		m->blended = FALSE;
 	}
 	/* (its base map's own scale: Midship's rubber_mat_a 16, the floor's dots
-	drawn as big discs. HALO_H2_NO_BASE_SCALE: none) */
+	drawn as big discs. HALO_H2_NO_BASE_SCALE: none. The vertices' coordinates
+	carry it, and the detail maps' scales stay the tag's: the template's
+	vertex shader multiplies them on the base map's scaled coordinates -
+	rubber_mat_a's detail 0.05 is 0.8 a unit, a broad variation over the
+	base's 16 tiles. HALO_H2_SCALE_OLD=1: divided by the base's scale, as
+	before) */
 	if ((fabsf(m->base_scale[0] - 1.0f) > 0.01f || fabsf(m->base_scale[1] - 1.0f) > 0.01f) && !getenv("HALO_H2_NO_BASE_SCALE"))
 	{
 		s->base_scale[0] = m->base_scale[0];
 		s->base_scale[1] = m->base_scale[1];
-		s->detail_scale[0] /= m->base_scale[0];
-		s->detail_scale[1] /= m->base_scale[0];
+		if (getenv("HALO_H2_SCALE_OLD"))
+		{
+			s->detail_scale[0] /= m->base_scale[0];
+			s->detail_scale[1] /= m->base_scale[0];
+		}
 	}
 	if (s->overlay_bitmap_plus1 && (fabsf(m->base_scale[0] - 1.0f) > 0.01f || fabsf(m->base_scale[1] - 1.0f) > 0.01f) &&
 		!getenv("HALO_H2_NO_BASE_SCALE"))
@@ -6186,12 +6245,15 @@ H2_ALIGN static void shader_material_apply(struct build *build, struct shader *s
 }
 
 /* the bump maps of the shaders the level's structure draws with (their
-Halo 2 material's: 32-bit ones, made P8, 1 byte a texel, with mips) while
-the budget has room (HALO_H2_BUMP_BUDGET bytes, 8 MB; Zanzibar's are
-4.7 MB): the models' shaders (shader_model) have no bump map */
+Halo 2 material's: 32-bit ones, made P8, 1 byte a texel, with mips) and the
+models' while the budget has room (HALO_H2_BUMP_BUDGET bytes: 8 MB on the
+Vita, 32 MB elsewhere). At 8 MB Coagulation ran out: its vehicles are made
+last, so the Spectre, the Scorpion's cannon and the plasma turret had none,
+and with none a model's per-pixel pass (bump, highlight) is not drawn */
 H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 {
-	unsigned long budget = getenv("HALO_H2_BUMP_BUDGET") ? (unsigned long)atol(getenv("HALO_H2_BUMP_BUDGET")) : 8UL << 20;
+	unsigned long budget = getenv("HALO_H2_BUMP_BUDGET") ? (unsigned long)atol(getenv("HALO_H2_BUMP_BUDGET")) :
+		h2_caps_tier() == _h2_caps_tier_vita ? 8UL << 20 : 32UL << 20;
 	unsigned long bytes;
 	long d, k;
 	struct h2_cache_tag t;
@@ -6261,7 +6323,13 @@ H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 	if (build->bitmaps[d].usage != 5)
 	{
 		if (build->bump_bytes + bytes > budget)
+		{
+			if (!build->bump_budget_said)
+				platform_log("h2 level: bump maps: no room for %s (%lu of %lu KB used)", h2_cache_tag_name(build->cache, tag),
+					build->bump_bytes / 1024, budget / 1024);
+			build->bump_budget_said = TRUE;
 			return NONE;
+		}
 		build->bump_bytes += bytes;
 		build->bitmaps[d].usage = 5;
 	}
@@ -6296,7 +6364,7 @@ normal as the constant (0, 0, 1) - lightmap_tex_env_no_bump's C0 =
 is), the lightmap specular (R from N.L, N.E) and the reflection. This
 engine's passes read the shader's bump map for all three; with none they
 read the default 2D texture (the lightmap pass's relief from it, no
-specular pass at all - rasterizer_environment_h2_specular_lightmap_draw
+specular pass at all - rasterizer_environment_halo2_specular_lightmap_draw
 - and the flat reflection type): Triplicate's matte_grey/metal_slats walls
 0.7x the tag test. One 4x4 (128, 128, 255) map for the level. The
 desktop's alone (the Vita and its null build as before);
@@ -6385,7 +6453,12 @@ H2_ALIGN static void shader_bumps_make(struct build *build)
 			continue;
 		}
 		s->bump_bitmap = d;
-		s->bump_scale = s->material.bump_scale[0] / (s->base_scale[0] > 0.0f ? s->base_scale[0] : 1.0f);
+		/* (the tag's, on the base map's scaled coordinates as the template
+		draws it: rubber_mat_a's bump 1 tiles with its base map's 16.
+		HALO_H2_SCALE_OLD=1: divided by the base's scale, as before) */
+		s->bump_scale = s->material.bump_scale[0];
+		if (getenv("HALO_H2_SCALE_OLD"))
+			s->bump_scale /= s->base_scale[0] > 0.0f ? s->base_scale[0] : 1.0f;
 		made++;
 	}
 	platform_log("h2 level: bump maps: %ld shaders, %lu KB", made, build->bump_bytes / 1024);
@@ -6754,7 +6827,7 @@ H2_ALIGN static void shader_model_maps_make(struct build *build)
 				s->specular_multipurpose != NONE ? build->bitmaps[s->specular_multipurpose].path : "-",
 				s->bump_bitmap != NONE ? build->bitmaps[s->bump_bitmap].path : "-");
 	}
-	platform_log("h2 level: model reflection masks: %ld", made);
+	platform_log("h2 level: model reflection masks: %ld, bump maps with the models' %lu KB", made, build->bump_bytes / 1024);
 }
 
 /* (the PC's game.h2_blue_windshield, HALO_H2_BLUE_WINDSHIELD: a vehicle's
@@ -8291,6 +8364,47 @@ H2_ALIGN static short shader_index(struct build *build, long tag)
 	return index;
 }
 
+/* one_add_two_plus_two and its sky twin (sky_one_add_two_plus_two, the Xbox
+maps' name for the same shaders) - the containment gas behind Lockout's and
+Foundation's chamber glass: the pass is its three maps multiplied, colour
+and alpha (a mask and two gas layers that drift on their own), blended by
+that alpha (read from the MCC map's pass, its pixel program and states; the
+Xbox pass has the same blend). The maps go into the shader's waves[], each
+with its own repeats and movement; false: fewer than two maps found */
+H2_ALIGN static boolean gas_product_fill(struct build *build, unsigned long shader, struct shader *s)
+{
+	long definition_count, bitmap_count, k;
+	unsigned long definitions, bitmaps;
+
+	s->waves_count = 0;
+	if (!h2_cache_block(build->cache, shader + 0x20, 0x7C, &definition_count, &definitions) || definition_count <= 0 ||
+		!h2_cache_block(build->cache, definitions + 4, 0xC, &bitmap_count, &bitmaps))
+	{
+		return FALSE;
+	}
+	for (k = 0; k < bitmap_count && k < 3; k++)
+	{
+		long b = h2_cache_tag_from_handle(build->cache, h2_cache_read32(build->cache, bitmaps + 0xC * k));
+		char const *name = b != NONE ? h2_cache_tag_name(build->cache, b) : "";
+		long made;
+
+		if (b == NONE || strstr(name, "\\color_") || strstr(name, "\\default_") || (made = bitmap_for(build, b)) == NONE)
+			continue;
+		waves_map_animation(build, definitions, k, &s->waves[s->waves_count]);
+		s->waves[s->waves_count++].bitmap = made;
+	}
+	if (s->waves_count < 2)
+	{
+		s->waves_count = 0;
+		return FALSE;
+	}
+	s->bitmap = s->waves[0].bitmap;
+	s->group = 'schi';
+	s->blend = 0 | 0x100;
+	s->waves_product = TRUE;
+	return TRUE;
+}
+
 H2_ALIGN static short shader_index_made(struct build *build, long tag)
 {
 	struct h2_cache_tag t;
@@ -8330,6 +8444,7 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 	s->water_pool_fresnel = NONE;
 	template_tag = h2_cache_reference(build->cache, t.address);
 	template_name = template_tag != NONE ? h2_cache_tag_name(build->cache, template_tag) : "";
+	h2_material_dump(build->cache, t.address, h2_cache_tag_name(build->cache, tag), template_name);
 	/* (shad: the runtime properties at 0x0C, 0x50 each, their diffuse map
 	the first reference) */
 	if (h2_cache_block(build->cache, t.address + 0x0C, 0x50, &count, &properties) && count > 0)
@@ -8424,7 +8539,15 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		if (map_count > 0)
 		{
 			s->bitmap = maps[0];
-			if (strstr(template_name, "sky_one_add_illum_detail"))
+			/* (drawn as its mask alone, the gas was a still green haze. The
+			skies' own shaders of this template - Lockout's cloud banks, High
+			Charity's city - stay as they are: their pass in the MCC maps is
+			another one, not read yet) */
+			if (strstr(template_name, "sky_one_add_two_plus_two") && !getenv("HALO_H2_GAS_OLD") &&
+				!strstr(h2_cache_tag_name(build->cache, tag), "\\skies\\") && gas_product_fill(build, t.address, s))
+			{
+			}
+			else if (strstr(template_name, "sky_one_add_illum_detail"))
 			{
 				/* (drawn as the detail map times the mask's alpha - the mask's
 				colour is flat grey, its shape in its alpha) */
@@ -8767,7 +8890,10 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 					tinted_bitmap_made(build, build->bitmaps[s->bitmap].h2_tag, colour, FALSE, TRUE) : NONE;
 
 				if (tinted != NONE)
+				{
 					s->bitmap = tinted;
+					s->glass_blend_made_tinted = TRUE;
+				}
 				if (getenv("HALO_H2_DEBUG"))
 					platform_log("h2 level: glass %s: its alpha blend map in %06lx (%s)", h2_cache_tag_name(build->cache, tag), colour,
 						tinted != NONE ? "made" : "not made");
@@ -8789,7 +8915,8 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
-				(h2_cache_read32(build->cache, constants + 8) >> 24) == 0)
+				/* (the opacity: the MCC files' third constant, the Xbox files' second - h2w_glass_fill) */
+				(h2_cache_read32(build->cache, constants + (h2_cache_is_mcc(build->cache) ? 8 : 4)) >> 24) == 0)
 			{
 				if (getenv("HALO_H2_DEBUG"))
 					platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
@@ -8937,6 +9064,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 						build->bitmaps[cloud].path, build->bitmaps[mask].path, s->scroll_u, s->scroll_v);
 				goto transparent_done;
 			}
+		}
+		/* (drawn as its second map alone, added, the gas was a white wall) */
+		if (strstr(template_name, "\\transparent\\one_add_two_plus_two") && !getenv("HALO_H2_GAS_OLD") &&
+			gas_product_fill(build, t.address, s))
+		{
+			goto transparent_done;
 		}
 		/* (transparent\\waves - the waterfalls and water walls (Sanctuary,
 		Waterworks): mask * (waves1 + waves2) * detail, its alpha
@@ -9124,8 +9257,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		if (strstr(template_name, "\\transparent\\two_alpha_detail_masked") && !foam && !getenv("HALO_H2_MATTE_ADD"))
 			s->blend = 0;
 		/* (a multiplayer object's glow - the teleporters' emitter beam and
-		energy, single planes - seen from both sides, as Halo 2 draws them) */
-		if (additive && strstr(h2_cache_tag_name(build->cache, tag), "objects\\multi\\") && !getenv("HALO_H2_ONE_SIDED_GLOW"))
+		energy, single planes - seen from both sides, as Halo 2 draws them;
+		and a multiplayer level's own, scenarios\shaders\multi\: Lockout's
+		gravity lift tube, a plasma column seen only on its near half and not
+		at all from inside) */
+		if (additive && (strstr(h2_cache_tag_name(build->cache, tag), "objects\\multi\\") ||
+				strstr(h2_cache_tag_name(build->cache, tag), "scenarios\\shaders\\multi\\")) && !getenv("HALO_H2_ONE_SIDED_GLOW"))
 			s->blend |= 0x100;
 		/* (plasma - the flywheels' lightning and static: its mask's glow
 		in its colours, added, not its offset map) */
@@ -9603,7 +9740,13 @@ plasma_done:;
 					alpha: the brightness -, which this engine's reflection pass
 					does not draw; unmasked, Cairo's panel_hab walls were red
 					sheets, 1.2x the tag test) */
+					/* (not Halo 2's defaults - shaders\default_bitmaps\bitmaps\default_additive_cube_map,
+					rasterizer\default_cube_map, 4x4 and black: a template's stand-in for an environment map the
+					shader left unset, which adds nothing on the Xbox; taken for a reflection, it marked the
+					surface reflective and took its specular away - the shotgun's, the sniper rifle's grip,
+					the rocket's hull dark. HALO_H2_DEFAULT_CUBES=1: as before) */
 					if ((strstr(template_name, "env") || strstr(template_name, "\\prt_")) && s->cube_bitmap == NONE && !getenv("HALO_H2_NO_ENV") &&
+						(!strstr(h2_cache_tag_name(build->cache, b), "\\default_") || getenv("HALO_H2_DEFAULT_CUBES")) &&
 						bitmap_tag_is_cube(build, b) && !(strstr(template_name, "fast_masked") && bitmap_tag_monochrome(build, b)) &&
 						(made = bitmap_for(build, b)) != NONE && build->bitmaps[made].type == 2)
 					{
@@ -9641,8 +9784,12 @@ plasma_done:;
 						glow_hue_read(build, b, s->glow_hue);
 						/* (plasma_one_channel_self_illumination: the raw map for the
 						renderer's pass, the fusion coils' channel colours whole -
-						h2_materials_render.c) */
-						if (strstr(template_name, "plasma_one_channel") && !getenv("HALO_H2_PLASMA_ILLUM_OFF") &&
+						h2_materials_render.c. Only with HALO_H2_PLASMA_ILLUM=1: this
+						engine's model pass draws no such pass, and a coil whose
+						glow went to it drew none - its H panels unlit, the same
+						whole as hurt. Otherwise the glow above, its colour the
+						object's change colour A by its health) */
+						if (strstr(template_name, "plasma_one_channel") && getenv("HALO_H2_PLASMA_ILLUM") && atoi(getenv("HALO_H2_PLASMA_ILLUM")) &&
 							h2_material_plasma_illum_colours(h2_cache_tag_name(build->cache, tag), s->plasma_illum_colours))
 						{
 							s->plasma_illum_bitmap = made;
@@ -9658,6 +9805,8 @@ plasma_done:;
 		h2_materials.c; HALO_H2_MATERIALS_OLD keeps the guesses below) */
 		if (!getenv("HALO_H2_MATERIALS_OLD"))
 			h2_material_read(build->cache, t.address, template_name, &s->material);
+		if (getenv("HALO_H2_DEBUG") && !s->material.known)
+			fprintf(stderr, "h2 materials: %s: template %s has no row\n", h2_cache_tag_name(build->cache, tag), template_name);
 		if (!getenv("HALO_H2_NO_DETAIL") && !s->material.known)
 		{
 			/* (the template's maps in its order - bump, base, detail, secondary
@@ -9949,7 +10098,7 @@ plasma_done:;
 			s->detail_bitmap[1] != NONE ? build->bitmaps[s->detail_bitmap[1]].path : "-", s->detail_scale[1],
 			s->environment_type == 1 ? " (blended by the base's alpha)" : "");
 	if (getenv("HALO_H2_DEBUG") && s->group != 'senv')
-		fprintf(stderr, "h2 level: shader %s: %c%c%c%c blend %d bitmap %ld (%s)\n", h2_cache_tag_name(build->cache, tag),
+		fprintf(stderr, "h2 level: shader %s (%s): %c%c%c%c blend %d bitmap %ld (%s)\n", h2_cache_tag_name(build->cache, tag), template_name,
 			(int)(s->group >> 24), (int)(s->group >> 16 & 255), (int)(s->group >> 8 & 255), (int)(s->group & 255), s->blend,
 			s->bitmap, s->bitmap != NONE ? build->bitmaps[s->bitmap].path : "-");
 	snprintf(s->path, sizeof(s->path), "h2\\shaders\\%s", tag_short_name(h2_cache_tag_name(build->cache, tag)));
@@ -11875,6 +12024,8 @@ H2_ALIGN static void geometry_add_whole(struct build *build, struct section cons
 					position[k] = s->positions[3 * n + k];
 					packed[k] = s->packed[3 * n + k];
 				}
+				if (n == 0 && !matrix && getenv("HALO_H2_FIND") && strstr(build->shaders[shader].path, getenv("HALO_H2_FIND")))
+					fprintf(stderr, "h2 find: %s at %.2f %.2f %.2f\n", build->shaders[shader].path, position[0], position[1], position[2]);
 				if (matrix)
 				{
 					float world[3], vector[3], turned[3];
@@ -11886,6 +12037,8 @@ H2_ALIGN static void geometry_add_whole(struct build *build, struct section cons
 							(position[0] * matrix[k] + position[1] * matrix[3 + k] + position[2] * matrix[6 + k]);
 					}
 					memcpy(position, world, sizeof(world));
+					if (n == 0 && getenv("HALO_H2_FIND") && strstr(build->shaders[shader].path, getenv("HALO_H2_FIND")))
+						fprintf(stderr, "h2 find: %s at %.2f %.2f %.2f (instance)\n", build->shaders[shader].path, position[0], position[1], position[2]);
 					for (axis = 0; axis < 3; axis++)
 					{
 						unpack_vector(packed[axis], vector);
@@ -15104,8 +15257,10 @@ H2_ALIGN static void waves_shader_write(struct region *r, unsigned long root, un
 		unsigned char *o = region_at(r, maps + 220 * k);
 		struct waves_map const *m = &s->waves[k];
 
-		write16(o + 0x2C, k == 0 ? 4 : 2);
-		write16(o + 0x2E, k == 0 ? 4 : k == 1 ? 2 : 0);
+		/* (waves: (waves1 + waves2) x mask x detail, the detail's alpha left
+		out; a product: every map times the next) */
+		write16(o + 0x2C, s->waves_product ? 2 : k == 0 ? 4 : 2);
+		write16(o + 0x2E, s->waves_product ? 2 : k == 0 ? 4 : k == 1 ? 2 : 0);
 		writef(o + 0x54, m->scale_u);
 		writef(o + 0x58, m->scale_v);
 		writef(o + 0x5C, m->offset_u);
@@ -15151,10 +15306,11 @@ and functions are kept in the maps' padding, each map k (220 bytes):
   the tint, 3 the glow), 16..28 the colour its function ends at, 28..40 the
   one it passes through (three colours), 40 the function's shape (short,
   0 none), 42 its colour count (short), 0x30 its period, 0x34 its rate;
-  map 0: 0x38 fade_bias, 0x3C the perpendicular brightness (1: the
+  map 0: 0x38 fade_bias, 0x3C the brightness facing the camera (1: the
   template's default), 0x40 the kind (0 alpha, 1 mask offset), 0x44..0x54
   factor1's low, high, shape, period; map 1: 0x38 factor1's rate,
-  0x3C..0x50 factor2's low, high, shape, period, rate, 0x50 the brightness.
+  0x3C..0x50 factor2's low, high, shape, period, rate, 0x50 the brightness
+  (plasma_alpha: one more than the brightness edge on; 0 none).
 Without the program the maps multiply: a dim glow */
 H2_ALIGN static void plasma_shader_write(struct region *r, unsigned long root, unsigned long const *ids, struct shader const *s, boolean two_sided)
 {
@@ -15193,8 +15349,8 @@ H2_ALIGN static void plasma_shader_write(struct region *r, unsigned long root, u
 		writef(o + 0x34, f->rate);
 		write16(o + 0x2C, 2);   /* colour: times the next map's */
 		write16(o + 0x2E, 2);
-		writef(o + 0x54, 1.0f);
-		writef(o + 0x58, 1.0f);
+		writef(o + 0x54, s->plasma_kind == _plasma_kind_alpha ? s->plasma_map_scale[k][0] : 1.0f);
+		writef(o + 0x58, s->plasma_kind == _plasma_kind_alpha ? s->plasma_map_scale[k][1] : 1.0f);
 		writef(o + 0xA8, 1.0f);
 		writef(o + 0xB0, 1.0f);
 		writef(o + 0xB8, 1.0f);
@@ -15221,7 +15377,7 @@ H2_ALIGN static void plasma_shader_write(struct region *r, unsigned long root, u
 		unsigned char *o = region_at(r, maps);
 
 		writef(o + 0x38, s->plasma_kind == _plasma_kind_mask_offset ? 0.0f : s->plasma_fade_bias);
-		writef(o + 0x3C, 1.0f);
+		writef(o + 0x3C, s->plasma_kind == _plasma_kind_alpha ? s->plasma_brightness[0] : 1.0f);
 		writef(o + 0x40, (float)s->plasma_kind);
 		writef(o + 0x44, s->plasma_factor[0].low);
 		writef(o + 0x48, s->plasma_factor[0].high);
@@ -15234,7 +15390,7 @@ H2_ALIGN static void plasma_shader_write(struct region *r, unsigned long root, u
 		writef(o + 0x44, (float)s->plasma_factor[1].shape);
 		writef(o + 0x48, s->plasma_factor[1].period);
 		writef(o + 0x4C, s->plasma_factor[1].rate);
-		writef(o + 0x50, s->plasma_kind == _plasma_kind_mask_offset ? s->plasma_fade_bias : 0.0f);
+		writef(o + 0x50, s->plasma_kind == _plasma_kind_mask_offset ? s->plasma_fade_bias : 1.0f + s->plasma_brightness[1]);
 	}
 }
 
@@ -15397,6 +15553,43 @@ H2_ALIGN static boolean sky_outdoor_ambient(struct build *build, short which, fl
 			return FALSE;
 	}
 	return rgb[0] + rgb[1] + rgb[2] > 0.0f;
+}
+
+/* (a scenario sky's clear colour - Halo 2's sky tag at 0xA0, after its
+animations block: what the frame shows where no geometry and no fog is.
+Relic's 0.12 0.16 0.19, the colour of its sea's water fog, under its dome's
+rim; Zanzibar's 0.28 0.36 0.39. FALSE none, or out of range) */
+H2_ALIGN static boolean sky_clear_color(struct build *build, short which, float rgb[3])
+{
+	struct h2_cache *cache = build->cache;
+	struct h2_cache_tag scenario, sky;
+	long count, i;
+	unsigned long skies;
+	unsigned char const *p;
+
+	if (!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
+		!h2_cache_block(cache, scenario.address + H2_SCENARIO_SKIES, 8, &count, &skies) || count <= which || which < 0)
+	{
+		return FALSE;
+	}
+	i = which;
+	if (which == 0)
+	{
+		for (i = 0; i + 1 < count && h2_cache_reference(cache, skies + 8 * i) == NONE; i++)
+			;
+	}
+	if (!h2_cache_tag_get(cache, h2_cache_reference(cache, skies + 8UL * (unsigned long)i), &sky) ||
+		(p = h2_cache_at(cache, sky.address + 0xA0, 12)) == NULL)
+	{
+		return FALSE;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		rgb[i] = readf(p + 4 * i);
+		if (!(rgb[i] >= 0.0f && rgb[i] <= 1.0f))
+			return FALSE;
+	}
+	return TRUE;
 }
 
 /* (a scenario sky's atmospheric fog - Halo 2's sky tag, its block at 0x48,
@@ -17797,6 +17990,32 @@ H2_ALIGN static void objects_gather(struct build *build)
 	};
 	int k;
 
+	/* (a test: HALO_H2_SHADOW_MODE_LOG=1 lists every object tag's type,
+	flags and lightmap shadow mode, the shorts at 0x00, 0x02 and 0x18) */
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+	{
+		long count = h2_cache_tag_count(cache), i;
+
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+			unsigned char const *head;
+
+			if (!h2_cache_tag_get(cache, i, &t))
+				continue;
+			switch (t.group_tag)
+			{
+			case 'bipd': case 'vehi': case 'weap': case 'eqip': case 'garb': case 'proj': case 'scen': case 'mach':
+			case 'ctrl': case 'lifi': case 'ssce': case 'bloc': case 'crea':
+				if ((head = h2_cache_at(cache, t.address, 0x38)) != NULL)
+					fprintf(stderr, "h2 shadow mode: %c%c%c%c type %d flags %04x mode %d (%s) %s\n", (int)(t.group_tag >> 24),
+						(int)(t.group_tag >> 16 & 255), (int)(t.group_tag >> 8 & 255), (int)(t.group_tag & 255), (int)(short)read16(head),
+						(unsigned)read16(head + 2), (int)(short)read16(head + 0x18), h2_cache_is_mcc(cache) ? "mcc" : "xbox",
+						h2_cache_tag_name(cache, i));
+				break;
+			}
+		}
+	}
 	if (getenv("HALO_H2_NO_OBJECTS") || !h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario))
 		return;
 	for (k = 0; k < (int)(sizeof(kinds) / sizeof(kinds[0])); k++)
@@ -18749,7 +18968,7 @@ H2_ALIGN static short sea_floor_shader(struct build *build)
 	long bitmap, k;
 	float colour[3];
 
-	if (build->shader_count >= MAXIMUM_SHADERS || !(pixels = malloc(8 * 8 * 4)))
+	if (build->shader_count >= BUILD_SHADER_ROOM(build) || !(pixels = malloc(8 * 8 * 4)))
 		return NONE;
 	/* (the fog's own colour: the floor is the refraction's far plane, the
 	fog colour whether the planar fog has saturated on it or not; before,
@@ -19931,31 +20150,86 @@ static unsigned short h2_vehicle_spawn_flags(unsigned char const *game_types)
 	return (unsigned short)(flags | (flags << 8));
 }
 
+/* the multiplayer globals' lists of what a game may hand out whatever the
+level places (multiplayer\multiplayer_globals, its runtime block at 8):
+its weapons (0x68) and vehicles (0x70), a tag reference of 8 bytes each. A
+multiplayer map holds every one of them - Coagulation the carbine, beam
+rifle, energy sword and Brute plasma rifle, the Scorpion, Wraith and
+Spectre, none of which its scenario places. Whether a list has the tag
+named; none on the Vita, whose memory has no room for them all.
+HALO_H2_GLOBALS_ITEMS=0: only what the level places */
+enum
+{
+	H2_GLOBALS_WEAPONS = 0x68,
+	H2_GLOBALS_VEHICLES = 0x70,
+};
+
+H2_ALIGN static boolean h2_globals_hands_out(struct h2_cache *cache, unsigned long list, char const *wanted)
+{
+	char const *setting = getenv("HALO_H2_GLOBALS_ITEMS");
+	struct h2_cache_tag scenario, globals;
+	unsigned long block, runtime;
+	long tag, count, i;
+
+	if ((setting && !atoi(setting)) || !wanted || h2_caps_tier() == _h2_caps_tier_vita)
+		return FALSE;
+	/* (a multiplayer level alone: one with netgame placements) */
+	if (!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
+		!h2_cache_block(cache, scenario.address + 0x120, 0x90, &count, &block) || count < 1)
+	{
+		return FALSE;
+	}
+	tag = h2_cache_tag_find(cache, 'mulg', "multiplayer\\multiplayer_globals");
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &globals) ||
+		!h2_cache_block(cache, globals.address + 8, 0x540, &count, &runtime) || count < 1 ||
+		!h2_cache_block(cache, runtime + list, 8, &count, &block))
+	{
+		return FALSE;
+	}
+	for (i = 0; i < count; i++)
+	{
+		long item = h2_cache_reference(cache, block + 8 * (unsigned long)i);
+		char const *name = item != NONE ? h2_cache_tag_name(cache, item) : NULL;
+
+		if (name && !strcmp(name, wanted))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* Halo 2's netgame placements with no item or vehicle collection - a
 vehicle placed by its classification alone (0x14: 1 primary light land, 2
 secondary light land, 3 primary heavy land, 4 primary flying, 5 secondary
-heavy land, 6 primary turret, 7 secondary turret), which the game variant's
-vehicle set fills ("map default"): Containment's two secondary light land,
-two primary heavy land (all games but CTF) and two secondary turret spots.
-What Halo 2 spawns there is the game variant's vehicle set's choice (its
-vehicle options in the variant's menu; "map default" keeps the placement's
-own collection, which these spots have none of). MCC's stock variants play
-map default, so nothing stands on them, as here: each
-classification's vehicle collection's last name here (as
-"multiplayer\single_vehicles\<name>"), none for map default.
+heavy land, 6 primary turret, 7 secondary turret), which the game type's
+vehicles fill: Coagulation's two primary and two secondary heavy land and
+two primary turret spots, Containment's light and heavy ones. "Map default",
+the stock game types', leaves them empty. Each spot is placed here with its
+classification's vehicle and marked (H2_VEHICLE_SPAWN_BY_GAME_TYPE), and the
+game type's vehicle set says whether it is made (h2_rules.c
+h2_rules_vehicle_placement_allowed): a human vehicle on a primary spot, a
+Covenant one on a secondary. None on the Vita.
 HALO_H2_CLASS_VEHICLES="2:ghost,3:wraith,7:c_turret_mp" (a test's) sets
-them */
+them, made in every game */
 static char const *const h2_classification_vehicles[8] =
 {
-	NULL,       /* 0 (weapons) */
-	NULL,       /* 1 primary light land */
-	NULL,       /* 2 secondary light land */
-	NULL,       /* 3 primary heavy land */
-	NULL,       /* 4 primary flying */
-	NULL,       /* 5 secondary heavy land */
-	NULL,       /* 6 primary turret */
-	NULL,       /* 7 secondary turret */
+	NULL,              /* 0 (weapons) */
+	"warthog_gauss",   /* 1 primary light land */
+	"spectre",         /* 2 secondary light land */
+	"scorpion",        /* 3 primary heavy land */
+	"banshee",         /* 4 primary flying */
+	"wraith",          /* 5 secondary heavy land */
+	"h_turret_ap",     /* 6 primary turret */
+	"c_turret_ap",     /* 7 secondary turret */
 };
+
+static boolean h2_classification_vehicles_on(void)
+{
+	char const *setting = getenv("HALO_H2_GLOBALS_ITEMS");
+
+	return !(setting && !atoi(setting)) && h2_caps_tier() != _h2_caps_tier_vita;
+}
+
+static long netgame_stand_in(char const *name);
 
 /* a netgame placement's (at placement, its collection's tag collection)
 collection's name: its collection's, else its classification's vehicle
@@ -19991,10 +20265,41 @@ H2_ALIGN static char const *h2_netgame_collection_name(struct h2_cache *cache, u
 			}
 		}
 	}
-	if (!vehicle)
+	if (!vehicle || !h2_classification_vehicles_on())
 		return NULL;
 	snprintf(name, sizeof(name), "multiplayer\\single_vehicles\\%s", vehicle);
 	return name;
+}
+
+/* whether a placement (its collection NONE) is one the game type's vehicles
+fill, not a test's */
+static boolean h2_classification_by_game_type(int classification)
+{
+	char const *at = getenv("HALO_H2_CLASS_VEHICLES");
+
+	for (; at && *at; at = strchr(at, ','), at = at ? at + 1 : NULL)
+	{
+		if (atoi(at) == classification && strchr(at, ':'))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* a light land placement with a vehicle of its own - Coagulation's Warthogs
+and Ghosts - gets its classification's gunned one beside it, for a game type
+of those alone (h2_rules.c): its stand-in, NONE for any other placement */
+H2_ALIGN static long h2_netgame_gunned_stand_in(struct h2_cache *cache, unsigned long placement, long collection)
+{
+	unsigned char const *p = h2_cache_at(cache, placement + 0x14, 1);
+	int classification = p ? p[0] : 0;
+	char const *name;
+
+	if (collection == NONE || (classification != 1 && classification != 2) || !h2_classification_vehicles_on())
+		return NONE;
+	name = h2_cache_tag_name(cache, collection);
+	if (!name || !strstr(name, "single_vehicles") || strstr(name, h2_classification_vehicles[classification]))
+		return NONE;
+	return netgame_stand_in(h2_classification_vehicles[classification]);
 }
 
 /* the stand-in a Halo 2 collection's name has, NONE if none */
@@ -20623,23 +20928,23 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 	memset(&kit_build_result, 0, sizeof(kit_build_result));
 	/* (port) the player with MCC alone (Setup's Automatic way) has no Xbox
 	bloodgulch.map: the kit is made from a Halo Custom Edition or MCC
-	bloodgulch.map instead - the maps folder's, else MCC's own in the Halo
-	content folder - through the Custom Edition reader (scene_pack_ce.c), the
+	bloodgulch.map instead - the maps folder's, else the Custom Edition maps
+	folder's, else MCC's own in the Halo content folder - through the Custom Edition reader (scene_pack_ce.c), the
 	recipe's "map" line made a "cemap" line of that file's size and checksum */
 	if (!scene_pack_source_check(recipe, maps_directory, NULL, 0, NULL, why, sizeof(why)))
 	{
-		static char const *const folders[2] = { NULL, MCC_CONTENT_MAPS_DIRECTORY };
+		static char const *const folders[3] = { NULL, "d:\\maps_ce\\", MCC_CONTENT_MAPS_DIRECTORY };
 		long k;
 
-		for (k = 0; strstr(superset, "map bloodgulch\n") && k < 2; k++)
+		for (k = 0; strstr(superset, "map bloodgulch\n") && k < 3; k++)
 		{
 			char const *folder = folders[k] ? folders[k] : maps_directory;
 			unsigned char header[0x800];
 			char source_path[512];
 			FILE *source;
 			long size;
-			int opensauce;
-			enum cache_file_format format;
+			struct content_map_info info;
+			boolean mcc;
 
 			snprintf(source_path, sizeof(source_path), "%sbloodgulch.map", folder);
 			if ((source = fopen(source_path, "rb")) == NULL)
@@ -20652,10 +20957,13 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 			fseek(source, 0, SEEK_END);
 			size = ftell(source);
 			fclose(source);
-			format = cache_file_header_format(header, &opensauce);
-			if ((format != _cache_file_format_custom_edition_cache && format != _cache_file_format_mcc_cea_cache) ||
-				size <= 0)
+			/* (a Custom Edition map, or MCC's own Halo 1 map: 'head', 'foot'
+			at the end of the header, and its version; content_map_header.h) */
+			if (!content_map_probe(header, sizeof(header), &info) || info.footer != 1 ||
+				(info.compressed || (info.family != CONTENT_MAP_FAMILY_CUSTOM_EDITION &&
+				info.family != CONTENT_MAP_FAMILY_MCC)) || size <= 0)
 				continue;
+			mcc = info.family == CONTENT_MAP_FAMILY_MCC;
 			kit_source.custom_edition = TRUE;
 			/* (Halo PC's and MCC's multiplayer maps name the Warthog
 			mp_warthog: asked for by that name first - a build that fails on
@@ -20670,18 +20978,18 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 			effects and sounds 1.3 MB more tags a level carries, over the
 			Vita's multiplayer slot for Headlong; left out, as the Xbox kit
 			has none) */
-			kit_source.mcc = format == _cache_file_format_mcc_cea_cache;
+			kit_source.mcc = mcc;
 			if (!kit_recipe_text(superset, text, sizeof(text), TRUE) ||
 				!scene_pack_recipe_parse(text, (long)strlen(text), recipe, why, sizeof(why)) ||
 				!scene_pack_source_check(recipe, folder, NULL, 0, NULL, why, sizeof(why)))
 			{
 				platform_log("h2 level: the kit from %s (%s): %s", source_path,
-					format == _cache_file_format_mcc_cea_cache ? "MCC's own map" : "Halo Custom Edition's map", why);
+					mcc ? "MCC's own map" : "Halo Custom Edition's map", why);
 				memset(&kit_source, 0, sizeof(kit_source));
 				continue;
 			}
 			platform_log("h2 level: the kit (the game's globals, the player's weapons) from %s, %s",
-				source_path, format == _cache_file_format_mcc_cea_cache ? "MCC's own map" : "Halo Custom Edition's map");
+				source_path, mcc ? "MCC's own map" : "Halo Custom Edition's map");
 			kit_maps_directory = folder;
 			snprintf(folder_of_kit, sizeof(folder_of_kit), "%s", folder);
 			scene_packs_mcc_sound_hooks();
@@ -21135,6 +21443,8 @@ H2_ALIGN static short h2w_digit_shader(struct build *build, long shader_tag, int
 H2_ALIGN static void h2fx_dxt3_to_dxt5(unsigned char *block);
 H2_ALIGN static void h2fx_dxt5_premultiply(unsigned char *block);
 H2_ALIGN static int h2fx_premultiply_pixels(unsigned char *p, unsigned long size, int format);
+H2_ALIGN static unsigned long h2fx_mcc_swizzled(struct h2_cache *cache, unsigned char *p, unsigned long got, int format,
+	unsigned long w, unsigned long h, long levels);
 H2_ALIGN static boolean h2w_texture_reduced(unsigned char *p, unsigned long w, unsigned long h, unsigned long limit,
 	unsigned char **out, unsigned long *total, long *levels, unsigned long *out_w, unsigned long *out_h);
 H2_ALIGN static short h2w_meter_shader(struct build *build, long shader_tag, char const *name);
@@ -21228,7 +21538,14 @@ H2_ALIGN static boolean derived_make(struct h2_cache *cache, unsigned long flags
 		if (out)
 		{
 			memcpy(out, p, got);
-			if (h2fx_premultiply_pixels(out, got, (int)recipe->args[2]) != NONE)
+			int made = h2fx_premultiply_pixels(out, got, (int)recipe->args[2]);
+
+			/* (an MCC image's uncompressed levels swizzled as when it was
+			first made: h2fx_mcc_swizzled; a recipe without its size, an
+			older level's, as before) */
+			if (made != NONE && recipe->args[3])
+				got = h2fx_mcc_swizzled(cache, out, got, made, recipe->args[3] & 0xFFFF, recipe->args[3] >> 16, (long)recipe->args[4]);
+			if (made != NONE && got)
 				*pixels = out, *size = got, found = TRUE;
 			else
 				free(out);
@@ -21831,6 +22148,7 @@ H2_ALIGN static unsigned long long microseconds_now(void)
 #include "h3_weapons.c"
 #include "h3_vehicles.c"
 #include "h3_characters.c"
+#include "h3_players.inc"
 /* Halo 2's effects (h2_effects.c: a part of this file too) */
 #include "h2_effects.c"
 
@@ -25757,7 +26075,15 @@ H2_ALIGN static boolean level_make(
 						dat_converted_predicted++;
 				}
 			}
-			sidecar_add(build, &original, limit);
+			{
+				long sidecar_before = build->sidecar_count;
+
+				sidecar_add(build, &original, limit);
+				if (getenv("HALO_H2_TEXTURE_SIZES"))
+					fprintf(stderr, "TEXSIZE %s type %d format %d file %ux%u levels %u kept %ux%u levels %u%s\n", b->path, (int)original.type,
+						(int)original.format, original.width, original.height, original.mipmaps + 1, b->width, b->height, b->mipmaps + 1,
+						build->sidecar_count > sidecar_before ? " sidecar" : "");
+			}
 			/* (left in textures.dat, as it is there: its pixels offset a
 			range of its own, where the cache file's reads find the record) */
 			if (textures_from_dat && b->dat_straight && got)
@@ -26831,6 +27157,13 @@ H2_ALIGN static boolean level_make(
 					vehicles++;
 					if (vehicle_slot[n] == NONE)
 						vehicle_slot[n] = vehicle_kinds++;
+					n = h2_netgame_gunned_stand_in(build->cache, netgame_items + 0x90 * i, collection);
+					if (n != NONE && stand_in_kit[n] != NONE)
+					{
+						vehicles++;
+						if (vehicle_slot[n] == NONE)
+							vehicle_slot[n] = vehicle_kinds++;
+					}
 				}
 				else
 					items++;
@@ -26861,36 +27194,48 @@ H2_ALIGN static boolean level_make(
 				h = placement;
 				if (netgame_stand_ins[n].group == 'vehi')
 				{
-					o = region_at(&tags, vehicle_placements + 120 * done_vehicles++);
-					write16(o, (short)vehicle_slot[n]);
-					write16(o + 2, -1);
-					write16(o + 6, -1);
-					memcpy(o + 8, h + 0x40, 12);
-					memcpy(o + 0x14, h + 0x4C, 12);
-					o[0x24] = 0xFF;
-					writef(o + 0x48, 1.0f);
-					o[0x56] = 0;
-					o[0x58] = 0x0F;
-					o[0x59] = 0x0F;
-					/* (the game types it is placed in, Halo 2's - a vehicle
-					of one game type alone, Zanzibar's CTF Ghost, stays out
-					of the others - and Halo 2's respawn rules in the
-					padding after them, h2_rules.c's: its spawn time, its
-					respawn-on-empty time, its timer's start, its flags and
-					classification) */
-					write16(o + 0x5A, h2_vehicle_spawn_flags(h + 4));
-					/* (a test's: HALO_H2_VEHICLES_EVERY_GAME - every vehicle in
-					every game, Containment's CTF Scorpions in a Slayer test) */
-					if (getenv("HALO_H2_VEHICLES_EVERY_GAME"))
-						write16(o + 0x5A, 0x3F3F);
-					if (getenv("HALO_H2_DEBUG"))
-						platform_log("h2 level: vehicle placement %ld (%s): game types %d %d %d %d, spawn flags %04x", i, netgame_stand_ins[n].h2,
-							(short)read16(h + 4), (short)read16(h + 6), (short)read16(h + 8), (short)read16(h + 10), read16(o + 0x5A));
-					write16(o + 0x5C, h2_netgame_spawn_time(build->cache, h, collection));
-					write16(o + 0x5E, read16(h + 0x10));
-					write16(o + 0x60, read16(h + 0x12));
-					o[0x62] = (unsigned char)read32(h);
-					o[0x63] = h[0x14];
+					long const gunned = h2_netgame_gunned_stand_in(build->cache, netgame_items + 0x90 * i, collection);
+					int copy;
+
+					for (copy = 0; copy < 2; copy++)
+					{
+						if (copy && (gunned == NONE || stand_in_kit[gunned] == NONE))
+							break;
+						o = region_at(&tags, vehicle_placements + 120 * done_vehicles++);
+						write16(o, (short)vehicle_slot[copy ? gunned : n]);
+						write16(o + 2, -1);
+						write16(o + 6, -1);
+						memcpy(o + 8, h + 0x40, 12);
+						memcpy(o + 0x14, h + 0x4C, 12);
+						o[0x24] = 0xFF;
+						writef(o + 0x48, 1.0f);
+						o[0x56] = 0;
+						o[0x58] = 0x0F;
+						o[0x59] = 0x0F;
+						/* (the game types it is placed in, Halo 2's - a vehicle
+						of one game type alone, Zanzibar's CTF Ghost, stays out
+						of the others - and Halo 2's respawn rules in the
+						padding after them, h2_rules.c's: its spawn time, its
+						respawn-on-empty time, its timer's start, its flags and
+						classification) */
+						write16(o + 0x5A, h2_vehicle_spawn_flags(h + 4));
+						if (copy)
+							write16(o + 0x5A, (short)(read16(o + 0x5A) | H2_VEHICLE_SPAWN_IN_PLACE));
+						else if (collection == NONE && h2_classification_by_game_type(h[0x14]))
+							write16(o + 0x5A, (short)(read16(o + 0x5A) | H2_VEHICLE_SPAWN_BY_GAME_TYPE));
+						/* (a test's: HALO_H2_VEHICLES_EVERY_GAME - every vehicle in
+						every game, Containment's CTF Scorpions in a Slayer test) */
+						if (getenv("HALO_H2_VEHICLES_EVERY_GAME"))
+							write16(o + 0x5A, (short)(read16(o + 0x5A) | 0x3F3F));
+						if (getenv("HALO_H2_DEBUG"))
+							platform_log("h2 level: vehicle placement %ld (%s): game types %d %d %d %d, spawn flags %04x", i, netgame_stand_ins[n].h2,
+								(short)read16(h + 4), (short)read16(h + 6), (short)read16(h + 8), (short)read16(h + 10), read16(o + 0x5A));
+						write16(o + 0x5C, h2_netgame_spawn_time(build->cache, h, collection));
+						write16(o + 0x5E, read16(h + 0x10));
+						write16(o + 0x60, read16(h + 0x12));
+						o[0x62] = (unsigned char)read32(h);
+						o[0x63] = h[0x14];
+					}
 				}
 				else
 				{
@@ -27720,6 +28065,26 @@ H2_ALIGN static boolean level_make(
 						writef(o + 0x74, fog[5]);
 						platform_log("h2 level: sky %ld (scenario sky %d): its atmospheric fog %.3f %.3f %.3f, density %.2f, %.0f to %.0f",
 							k4, which, fog[0], fog[1], fog[2], fog[3], fog[4], fog[5]);
+						continue;
+					}
+				}
+				/* (no atmospheric fog: the sky's clear colour as the frame's
+				clear, no fog in it (density 0), before the dome rim's haze -
+				what shows under the dome's rim and past the sea's far edge.
+				With the haze (0.5 dense from 40 to 300 in the rim's grey),
+				Relic's horizon was a flat grey band and its far sea grey.
+				HALO_H2_SKY_CLEAR=0: as before) */
+				if (base_sky >= 0 && !(getenv("HALO_H2_SKY_CLEAR") && !atoi(getenv("HALO_H2_SKY_CLEAR"))))
+				{
+					short which2 = build->sky_count >= 1 ? build->sky_h2_index[base_sky < build->sky_count ? base_sky : 0] : 0;
+					float clear[3];
+
+					if (sky_clear_color(build, which2, clear) && clear[0] + clear[1] + clear[2] > 0.0f)
+					{
+						for (c = 0; c < 3; c++)
+							writef(o + 0x58 + 4 * c, clear[c]);
+						writef(o + 0x6C, 0.0f);
+						platform_log("h2 level: sky %ld: its clear colour %.3f %.3f %.3f", k4, clear[0], clear[1], clear[2]);
 						continue;
 					}
 				}
@@ -29800,6 +30165,23 @@ char const *h2_resource_directory(char const *preferred, char const *file)
 char const *h2_maps_directory(void)
 {
 	return h2_maps_directory_of("shared");
+}
+
+/* (models.c's model_get_marker_by_name) a marker a made model has on
+every permutation of its region (MODEL_PERMUTATION_ALL, the made vehicles'
+- the Warthog's and the turrets' "primary trigger", "gunner") found on
+whichever permutation the object shows: matched exactly, as this engine
+does, it was found by none, and a turret fired from its hull's origin along
+the hull, not from its barrel where its gunner aims. A Halo 2 level's
+only. HALO_H2_MARKER_EVERY_PERMUTATION=0: as before */
+boolean h2_model_marker_every_permutation(void)
+{
+	boolean h2_rules_level(void);
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H2_MARKER_EVERY_PERMUTATION") && !atoi(getenv("HALO_H2_MARKER_EVERY_PERMUTATION"));
+	return !off && h2_rules_level();
 }
 
 boolean h2_level_textures_missing(void)

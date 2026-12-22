@@ -1823,7 +1823,7 @@ static void h2vd_hull_blow(long unit_index, long occupant_index, boolean past_sh
 	on its hatch and nothing happened); HALO_H3_HULL_BLOW=0: none, as before) */
 	if (damage_index == NONE && !(getenv("HALO_H3_HULL_BLOW") && !atoi(getenv("HALO_H3_HULL_BLOW"))))
 	{
-		extern boolean h3_gameplay_boarding_seats_skipped(void) __attribute__((weak));
+		extern boolean h3_gameplay_boarding_seats_skipped(void);
 		long weapon_index = VALID_INDEX(unit->unit.current_weapon_index, MAXIMUM_WEAPONS_PER_UNIT) ?
 			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
 		short w;
@@ -1832,7 +1832,7 @@ static void h2vd_hull_blow(long unit_index, long occupant_index, boolean past_sh
 		for (w = 0; w < MAXIMUM_WEAPONS_PER_UNIT && weapon_index == NONE; w++)
 			weapon_index = unit->unit.weapon_object_indices[w];
 
-		if (weapon_index != NONE && h3_gameplay_boarding_seats_skipped && h3_gameplay_boarding_seats_skipped())
+		if (weapon_index != NONE && h3_gameplay_boarding_seats_skipped())
 			damage_index = weapon_definition_get(object_get(weapon_index)->definition_index)->weapon.melee_attack_damage.index;
 	}
 	if (damage_index == NONE)
@@ -1908,6 +1908,11 @@ static void h2vd_hull_grenade(long unit_index, long vehicle_index, short seat_in
 			(unsigned long)vehicle_index);
 }
 
+/* (h2_board_net.c: the animation started and sent to the joiners; the
+network test's presses) */
+boolean h2_board_net_start_animation(long unit_index, long graph_index, char const *name);
+unsigned long h2_board_net_test_pressed(long unit_index);
+
 /* (units.c's units_boarding_update, the host's: each boarder seated on a
 tank's hull, its board done) */
 void h2_vehicle_hull_boarder(long unit_index, long vehicle_index, short seat_index, short target_seat_index)
@@ -1960,6 +1965,7 @@ void h2_vehicle_hull_boarder(long unit_index, long vehicle_index, short seat_ind
 		}
 	}
 	pressed = unit->unit.control_flags & ~h2vd_boarders[k].held;
+	pressed |= h2_board_net_test_pressed(unit_index);   /* (the network test's scripted boarder: h2_board_net.c) */
 	h2vd_boarders[k].held = unit->unit.control_flags;
 	if (now < h2vd_boarders[k].busy_until)
 		return;
@@ -1983,7 +1989,7 @@ void h2_vehicle_hull_boarder(long unit_index, long vehicle_index, short seat_ind
 			return;
 		}
 		name = h2vd_seat_animation(unit, graph_index, action ? H2VD_SEAT_ANIMATION_THROW_GRENADE : H2VD_SEAT_ANIMATION_MELEE, &frames);
-		if (name && !unit_start_user_animation(unit_index, graph_index, name, FALSE))
+		if (name && !h2_board_net_start_animation(unit_index, graph_index, name))
 			name = NULL;
 		if (frames < 2)
 			frames = 30;

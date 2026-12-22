@@ -121,6 +121,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/discord_activity.h"
 #include "../src/guide_input.h"
 #include "../src/social.h"
+#include "titles.h"
 #include "../src/settings_rows.h"
 #include "../src/launcher.h"
 #include "../src/ui_overlay.h"
@@ -141,6 +142,9 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/delta_chat_game.h"
 #endif
 #include "../src/delta_input_rules.h"
+#include "../src/delta_services/delta_services.h"
+#include "../src/delta_services/delta_config_files.h"
+#include "titles.h"
 #include "guide_switch.h"
 #include "guide_record.h"
 #include "guide_workshop.h"
@@ -207,8 +211,16 @@ void platform_open_url(char const *url);
 capability, docs/delta/peer.md "Verified names") */
 int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
 #endif
+short network_game_client_get_state(struct network_game_client *client, short *state_data);
 
 /* ---------- constants */
+
+/* the game client's state once its host took it in (network_client_manager.c's
+pregame; ingame and postgame after it) */
+enum
+{
+	MATCH_CLIENT_STATE_PREGAME = 2,
+};
 
 /* the panel's place, in the menus' 640x480 */
 enum
@@ -2149,8 +2161,14 @@ static short item_options(struct friend_item const *item, short *options)
 	switch (item->kind)
 	{
 	case _item_friend:
-		if (friends_state.friends[item->index].playing)
+		/* (JOIN for a game of this copy's title only: a friend in another
+		title is named, nothing to join) */
+		if (friends_state.friends[item->index].playing &&
+			social_friend_join_check(&friends_state.friends[item->index], title_current(), NULL, 0) !=
+				SOCIAL_FRIEND_JOIN_OTHER_TITLE)
+		{
 			options[count++] = _option_join;
+		}
 		if (can_invite())
 			options[count++] = _option_invite;
 		/* (with no party yet, it starts one first: START PARTY AND INVITE) */
@@ -2499,7 +2517,7 @@ static void friends_news(boolean first)
 		struct social_friend const *buddy = &friends_fresh.friends[news.online];
 		char const *name = social_name(buddy->display, buddy->handle);
 
-		social_friend_status(buddy, line, sizeof(line));
+		social_friend_status_in(buddy, title_current(), line, sizeof(line));
 		social_toast_push(&guide.toasts, _toast_friend, buddy->handle, streamer ? "Friend online" : name, line,
 			streamer ? "" : name);
 	}
@@ -2985,7 +3003,7 @@ its own: the ticket goes to Delta Peer (delta_peer_game_set_match_ticket),
 the game's link is joined, and the site is told joined, or failed when it
 isn't reached in SOCIAL_MATCH_JOIN_TIME. Back from the game, SEARCH AGAIN.
 A playlist that needs maps this copy hasn't got (social_match_playable)
-shows Missing maps, greyed, as one the party is too big for.
+isn't listed (match_names_shown).
 
 HALO_MATCH_PREVIEW (none, pick, searching, looking, found, no_game) shows
 sample data instead of the site's, for screenshots (member: as a party's
@@ -3144,9 +3162,11 @@ static void match_has_refresh(void)
 	browser_match_set_has(has);
 }
 
-/* a playlist's name without the site's note of the maps some of its games
-need, on a copy that has them: "Big Team (needs Custom Edition maps)" is Big
-Team with Custom Edition's maps here (match_has_refresh's "ce") */
+/* the playlists as this copy shows them: one that needs maps this copy
+hasn't got (social_match_playable) left out, and the rest without the
+site's note of the maps some of their games need: "Big Team (needs Custom
+Edition maps)" is Big Team with Custom Edition's maps here
+(match_has_refresh's "ce") */
 static void match_names_shown(struct social_match *match)
 {
 	static struct
@@ -3157,9 +3177,18 @@ static void match_names_shown(struct social_match *match)
 	{
 		{ "ce", " (needs Custom Edition maps)" },
 	};
-	short index, note;
+	short index, note, kept = 0;
 
 	for (index = 0; index < match->playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+	{
+		if (!social_match_playable(&match->playlists[index], guide.match_has))
+			continue;
+		if (kept != index)
+			match->playlists[kept] = match->playlists[index];
+		kept++;
+	}
+	match->playlist_count = kept;
+	for (index = 0; index < match->playlist_count; index++)
 	{
 		char *name = match->playlists[index].name;
 		size_t length = strlen(name);
@@ -3418,7 +3447,11 @@ static void match_update(void)
 	if (guide.match_joining[0])
 	{
 		char invite[160];
-		boolean reached = global_network_game_client_get() != NULL && !global_network_game_server_get() &&
+		struct network_game_client *client = global_network_game_client_get();
+		/* (reached once the host took this machine in: its game's lobby or
+		the game itself, not a search or a join still waiting on the host) */
+		boolean reached = client != NULL && !global_network_game_server_get() &&
+			network_game_client_get_state(client, NULL) >= MATCH_CLIENT_STATE_PREGAME &&
 			p2p_joined_invite(invite, sizeof(invite)) && strstr(guide.match.join, invite) != NULL;
 
 		if (!guide.match_joined && reached)
@@ -3440,7 +3473,7 @@ static void match_update(void)
 			match_ticket_clear();
 			party_message_set("Couldn't reach the game.");
 		}
-		else if (guide.match_joined && !global_network_game_client_get())
+		else if (guide.match_joined && (!client || network_game_client_get_state(client, NULL) < MATCH_CLIENT_STATE_PREGAME))
 		{
 			/* (back from the game: the ticket was for that one alone) */
 			platform_log("Matchmaking: left the game");
@@ -3577,25 +3610,6 @@ The same search as PARTY's, from the menus' own screen (menu_find_game.c):
 its pick is the playlists, its A match_search, its CANCEL the leader's,
 and a game found is joined by match_update as it is from PARTY. */
 
-/* whether this copy is signed in to Delta: asked again at most every few
-seconds (the Guide's own guide.linked is read as it opens) */
-static boolean match_signed_in(void)
-{
-	static unsigned long asked_time;
-	static boolean linked;
-
-	if (debug_sample())
-		return TRUE;
-	if (!asked_time || system_milliseconds() - asked_time >= 5000)
-	{
-		char handle[64];
-
-		asked_time = system_milliseconds() | 1;
-		linked = browser_profile_linked(handle, sizeof(handle)) != 0;
-	}
-	return linked;
-}
-
 short guide_match_access(void)
 {
 	short preview = match_preview();
@@ -3606,8 +3620,9 @@ short guide_match_access(void)
 		return _guide_match_leader_searches;
 	if (preview == _match_preview_down)
 		return _guide_match_not_answering;
+	/* (signed in or not: a guest's copy searches too) */
 	if (!guide.match_known || guide.match.playlist_count <= 0)
-		return match_signed_in() ? _guide_match_not_answering : _guide_match_signed_out;
+		return _guide_match_not_answering;
 	return _guide_match_open;
 }
 
@@ -4649,6 +4664,39 @@ time Chupathingy starts (delta.hint_shown keeps the count of all). It waits
 its turn behind any other toast, and goes as DELTA opens */
 #define HINT_SETTLE 1500
 
+/* Delta's game files at the main menu (delta_config_files.h), when the site
+has a set for the title: its message of the day once a run, at the first
+visit it is there for, and a tip at each visit after it (or each visit, with
+no message). With no set, nothing: the menu is as it was */
+static void game_files_note(void)
+{
+	static boolean motd_said;
+	static unsigned int tip_next;
+	static boolean tip_started;
+	char heading[SOCIAL_TOAST_TEXT_SIZE], line[SOCIAL_TOAST_TEXT_SIZE];
+	unsigned int serial;
+	int title = title_current();
+
+	if (!motd_said && delta_config_motd(title, heading, sizeof(heading), line, sizeof(line), &serial) == DELTA_SERVICE_OK)
+	{
+		motd_said = TRUE;
+		platform_log("Delta: the message of the day (game files %u) at the main menu", serial);
+		social_toast_push(&guide.toasts, _toast_none, "motd", heading, line, "");
+		return;
+	}
+	/* (the tips in turn, from a different one each run) */
+	if (!tip_started)
+	{
+		tip_started = TRUE;
+		tip_next = (unsigned int)time(NULL);
+	}
+	if (delta_config_tip(title, tip_next, line, sizeof(line)) == DELTA_SERVICE_OK)
+	{
+		tip_next++;
+		social_toast_push(&guide.toasts, _toast_none, "tip", "Tip", line, "");
+	}
+}
+
 static void hint_update(boolean menu_open)
 {
 	/* (once a visit to the main menu, after it has been up a moment with no
@@ -4685,6 +4733,7 @@ static void hint_update(boolean menu_open)
 		social_toast_push(&guide.toasts, _toast_menus_retired, "menus_retired", "Gearbox menus were retired.",
 			"You're on the Xbox menus now. MENU STYLE is in the Guide.", "");
 	}
+	game_files_note();
 	shown = guide.hints_this_run;
 	if (delta_hint_due(shown, config_boolean("delta.menu_item")))
 	{
@@ -5040,6 +5089,11 @@ static void plasma_look(void)
 		platform_log("DELTA: no plasma map in ui.map; drawn from DELTA's own");
 }
 
+void guide_plasma_look(void)
+{
+	plasma_look();
+}
+
 /* (WORKSHOP's rows and options, for the pointer) */
 static void workshop_target(float x0, float y0, float x1, float y1, short kind, short index)
 {
@@ -5352,7 +5406,8 @@ static void item_row(struct friend_item const *item, struct social_row *row)
 		struct social_friend const *buddy = &friends_state.friends[item->index];
 
 		social_copy_text(row->tag, sizeof(row->tag), social_name(buddy->display, buddy->handle));
-		social_friend_status(buddy, row->status, sizeof(row->status));
+		/* (a friend in another title: "Playing <its name>") */
+		social_friend_status_in(buddy, title_current(), row->status, sizeof(row->status));
 		row->state = buddy->playing ? SOCIAL_STATE_IN_GAME : buddy->online ? SOCIAL_STATE_ONLINE : SOCIAL_STATE_OFFLINE;
 		break;
 	}
@@ -6208,7 +6263,7 @@ static void render_party(void)
 		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, guide.party.members[guide.party_member].name);
 	else if (guide.match_pick || match_busy() || match_state() == SOCIAL_MATCH_NO_GAME)
 	{
-		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "MATCHMAKING");
+		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "MATCHMAKING (BETA)");
 	}
 	else
 		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "PARTY");
@@ -7089,7 +7144,12 @@ void guide_update(boolean menu_open)
 		guide.toast_time = system_milliseconds();
 	/* (debug.delta_open and debug.delta_toast: for screenshots and tests,
 	once a run) */
-	if (!guide.debug_open_done && config_boolean("debug.delta_open") && (main_menu_is_active() || game_map_loaded()))
+	if (!guide.debug_open_done && config_boolean("debug.delta_open") && (main_menu_is_active() || game_map_loaded())
+#ifdef HALO_GUIDE_SWITCH
+		/* (Halo 2's and Halo 3's own main menus load after this engine's) */
+		&& guide_switch_front_end_up()
+#endif
+		)
 	{
 		char const *wanted = config_string("debug.delta_section");
 		short section;

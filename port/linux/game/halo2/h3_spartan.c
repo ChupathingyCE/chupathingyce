@@ -83,7 +83,7 @@ enum
 
 	MAXIMUM_H3_NODES = 64,
 	MAXIMUM_MESHES = 64,
-	MAXIMUM_REQUESTS = 2 * MAXIMUM_MESHES + 2 * H3_SPARTAN_MAXIMUM_BITMAPS,
+	MAXIMUM_REQUESTS = 3 * MAXIMUM_MESHES + 2 * H3_SPARTAN_MAXIMUM_BITMAPS, /* (+ a PRT stream a mesh) */
 
 	/* a multipurpose map's and a bump map's side, and the largest base map kept */
 	MULTIPURPOSE_SIDE = 512,
@@ -144,6 +144,16 @@ struct buffer_wanted
 	unsigned long index_offset, index_size;
 	unsigned char *vertices;
 	unsigned char *indices;
+	/* (the mesh's PRT vertex stream - prt_kind 1 ambient (one byte a
+	vertex), 4 linear (four signed bytes), 9 quadratic (three 10:10:10 words); 0 none) */
+	unsigned long prt_offset, prt_size;
+	short prt_kind, prt_stride;
+	short prt_order;            /* (prt_coefficient0's order, chosen from the data: prt_order_choose) */
+	/* the stored linear coefficient that lies along each model axis (0..2) and its sign: chosen from the data
+	(prt_axes_choose); prt_axes_known FALSE: the linear part is not carried */
+	signed char prt_axis[3], prt_sign[3];
+	boolean prt_axes_known;
+	unsigned char *prt;
 };
 
 /* a node's way to the skeleton: its rotation and offset, the skeleton's node */
@@ -570,6 +580,11 @@ H3_ALIGN static boolean method_argument(struct h3_cache *cache, long method_tag,
 	return FALSE;
 }
 
+H3_ALIGN boolean h3_material_argument(struct h3_cache *cache, long method_tag, char const *name, float *out)
+{
+	return method_argument(cache, method_tag, name, out);
+}
+
 /* a render method's template's option of a category (the digits of its name,
 _3_2_0_1_1_2_7_0_0_1_0_0_0: albedo, bump, alpha test, specular mask, material
 model, environment map, self-illumination, blend mode...): -1 if none */
@@ -713,6 +728,399 @@ H3_ALIGN static boolean buffer_find(struct h3_resource const *r, short vertex_bu
 		(unsigned long)b->vertex_count * (unsigned long)b->stride <= b->vertex_size &&
 		b->vertex_offset <= r->size[0] && b->vertex_size <= r->size[0] - b->vertex_offset &&
 		b->index_offset <= r->size[0] && b->index_size <= r->size[0] - b->index_offset;
+}
+
+/* a mesh's PRT vertex stream: the mesh's other vertex buffers (its
+slots 1..7 at 0x18) searched for one of the vertex count whose width is a PRT stream's - 1 byte a vertex ambient (stored
+four vertices to a 32-bit word: the buffer's size the count rounded up to 4), 4 signed bytes linear, 12 bytes
+quadratic ("the presence and width of a mesh's PRT stream tells it"). The declaration numbers are logged
+(HALO_H3_PRT_LOG=1), not relied on. HALO_H3_VERTEX_PRT=0: not read */
+H3_ALIGN static boolean prt_setting(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *e = getenv("HALO_H3_VERTEX_PRT");
+
+		on = !(e && e[0] == '0');
+	}
+	return on != 0;
+}
+
+H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *mesh, struct buffer_wanted *b)
+{
+	unsigned long kind, at, count = h3_resource_read32(r, r->root + 0x18);
+	boolean log = getenv("HALO_H3_PRT_LOG") != NULL;
+	int slot;
+
+	b->prt_kind = 0;
+	if (!prt_setting() || !h3_resource_pointer(r, r->root + 0x1C, &kind, &at) || kind != 2)
+		return;
+	for (slot = 1; slot < 8; slot++)
+	{
+		short vb = read16(mesh + 0x18 + 2 * slot);
+		unsigned long definition, data, vertices, word, size;
+		short declaration, stride, found = 0;
+
+		if (vb < 0 || (unsigned long)vb >= count || !h3_resource_pointer(r, at + 12 * (unsigned long)vb, &kind, &definition) || kind != 2 ||
+			!h3_resource_pointer(r, definition + 0x14, &kind, &data) || kind != 4)
+		{
+			continue;
+		}
+		vertices = h3_resource_read32(r, definition);
+		word = h3_resource_read32(r, definition + 4);
+		declaration = (short)(word & 0xFFFF);
+		stride = (short)(word >> 16);
+		size = h3_resource_read32(r, definition + 8);
+		if (log)
+			platform_log("h3 prt: mesh slot %d: buffer %d declaration %d stride %d count %lu size %lu (mesh vertices %ld, type bytes %02x %02x %02x)",
+				slot, (int)vb, (int)declaration, (int)stride, vertices, size, b->vertex_count, mesh[0x2C], mesh[0x2E], mesh[0x2F]);
+		if (data > r->size[0] || size > r->size[0] - data || b->prt_kind)
+			continue;
+		if (stride == 1 && (vertices == (unsigned long)b->vertex_count || vertices == (((unsigned long)b->vertex_count + 3) & ~3UL)) && size >= (unsigned long)b->vertex_count)
+			found = 1;
+		else if (stride == 4 && vertices == (unsigned long)b->vertex_count && size >= 4 * vertices)
+			found = 4;
+		else if (stride == 12 && vertices == (unsigned long)b->vertex_count && size >= 12 * vertices)
+			found = 9;
+		/* (an ambient stream declared a word wide: a quarter as many "vertices" as the mesh's) */
+		else if (stride == 4 && vertices == ((unsigned long)b->vertex_count + 3) / 4 && size >= (unsigned long)b->vertex_count)
+			found = 1;
+		if (found)
+		{
+			b->prt_kind = found;
+			b->prt_stride = stride;
+			b->prt_offset = data;
+			b->prt_size = size;
+		}
+	}
+}
+
+/* a vertex's occlusion from its mesh's PRT stream (AO = coefficient 0 x 3.54491 = 2 sqrt(pi); the
+ambient byte p / 255 x 3.54491, 72 fully open), 1 with no stream. order: the byte within the 32-bit word (an Xbox 360 map
+stores the words big-endian) */
+H3_ALIGN static float prt_coefficient0(struct buffer_wanted const *b, long v, int order)
+{
+	if (!b->prt || !b->prt_kind || v < 0 || v >= b->vertex_count)
+		return 0.282095f;
+	if (b->prt_kind == 1)
+	{
+		unsigned long at = (unsigned long)v;
+
+		if (order & 1)
+			at ^= 3UL;
+		return at < b->prt_size ? (float)b->prt[at] / 255.0f : 0.282095f;
+	}
+	if (b->prt_kind == 4)
+	{
+		unsigned long at = 4UL * (unsigned long)v + ((order & 2) ? 3UL : 0UL);
+
+		return at < b->prt_size ? (float)(signed char)b->prt[at] / 127.0f : 0.282095f;
+	}
+	{
+		unsigned long at = 12UL * (unsigned long)v;
+		unsigned long w;
+		long c;
+
+		if (at + 4 > b->prt_size)
+			return 0.282095f;
+		w = (order & 4) ? ((unsigned long)b->prt[at] << 24) | ((unsigned long)b->prt[at + 1] << 16) | ((unsigned long)b->prt[at + 2] << 8) | b->prt[at + 3] :
+			((unsigned long)b->prt[at + 3] << 24) | ((unsigned long)b->prt[at + 2] << 16) | ((unsigned long)b->prt[at + 1] << 8) | b->prt[at];
+		c = (long)((order & 8) ? (w >> 22) & 0x3FF : w & 0x3FF);
+		if (c & 0x200)
+			c -= 0x400;
+		return (float)c / 511.0f;
+	}
+}
+
+/* a candidate order's score over the mesh: its share of negative coefficients (coefficient 0 is an occlusion: never
+negative; another coefficient's field is, half the time) and how much it differs along the strip's edges (occlusion is
+smooth over a surface; the bytes of a word read backwards are not) - the lowest is the stream's order. The layouts are
+INFERRED from the data this way: only the widths are known beforehand, not the byte order */
+H3_ALIGN static double prt_order_score(struct buffer_wanted const *b, int order)
+{
+	unsigned short const *strip = (unsigned short const *)b->indices;
+	long count = (long)(b->index_size / 2), k, pairs = 0, v, negative = 0;
+	double sum = 0.0, rough = 0.0;
+
+	for (v = 0; v < b->vertex_count; v++)
+	{
+		float c = prt_coefficient0(b, v, order);
+
+		sum += fabs(c);
+		negative += c < 0.0f;
+	}
+	for (k = 0; strip && k + 1 < count; k++)
+	{
+		if (strip[k] < b->vertex_count && strip[k + 1] < b->vertex_count && strip[k] != strip[k + 1])
+		{
+			rough += fabs(prt_coefficient0(b, strip[k], order) - prt_coefficient0(b, strip[k + 1], order));
+			pairs++;
+		}
+	}
+	return 10.0 * (double)negative / (double)(b->vertex_count > 0 ? b->vertex_count : 1) +
+		(pairs && sum > 0.0 ? (rough / (double)pairs) / (sum / (double)b->vertex_count) : 0.0);
+}
+
+H3_ALIGN static void prt_order_choose(struct buffer_wanted *b, boolean x360)
+{
+	static int forced = -2;
+	int order, step = b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 4, last = b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 12;
+	double best = 0.0;
+
+	if (forced == -2)
+		forced = getenv("HALO_H3_PRT_ORDER") ? atoi(getenv("HALO_H3_PRT_ORDER")) : -1;
+	b->prt_order = 0;
+	if (!b->prt || !b->prt_kind)
+		return;
+	if (forced >= 0)
+	{
+		b->prt_order = (short)forced;
+		return;
+	}
+	/* (an Xbox 360 map's, measured on Sandtrap's 244 sandbox meshes: the ambient bytes in vertex order
+	(132 of 144 meshes smoother that way, 10 small ones the other), a linear vertex's coefficient 0 its word's last byte
+	(32 of 32), a quadratic vertex's the first big-endian word's low ten bits (68 of 68). Any other map's: from its data) */
+	if (x360)
+	{
+		b->prt_order = b->prt_kind == 1 ? 0 : b->prt_kind == 4 ? 2 : 4;
+		return;
+	}
+	for (order = 0; order <= last; order += step)
+	{
+		double score = prt_order_score(b, order);
+
+		if (order == 0 || score < best)
+		{
+			best = score;
+			b->prt_order = (short)order;
+		}
+	}
+}
+
+/* a vertex's three linear coefficients as stored (a linear stream: the word's other three bytes, going away from
+coefficient 0; a quadratic stream: the two ten-bit fields above coefficient 0 and the next word's low ten bits) */
+H3_ALIGN static void prt_linear_stored(struct buffer_wanted const *b, long v, float out[3])
+{
+	out[0] = out[1] = out[2] = 0.0f;
+	if (!b->prt || v < 0 || v >= b->vertex_count)
+		return;
+	if (b->prt_kind == 4)
+	{
+		unsigned long at = 4UL * (unsigned long)v;
+		int k;
+
+		if (at + 4 > b->prt_size)
+			return;
+		for (k = 0; k < 3; k++)
+			out[k] = (float)(signed char)b->prt[at + ((b->prt_order & 2) ? 2 - k : 1 + k)] / 127.0f;
+	}
+	else if (b->prt_kind == 9)
+	{
+		unsigned long at = 12UL * (unsigned long)v, w[2];
+		long c[3];
+		int k;
+
+		if (at + 8 > b->prt_size)
+			return;
+		for (k = 0; k < 2; k++)
+		{
+			unsigned char const *q = b->prt + at + 4 * k;
+
+			w[k] = (b->prt_order & 4) ? ((unsigned long)q[0] << 24) | ((unsigned long)q[1] << 16) | ((unsigned long)q[2] << 8) | q[3] :
+				((unsigned long)q[3] << 24) | ((unsigned long)q[2] << 16) | ((unsigned long)q[1] << 8) | q[0];
+		}
+		if (b->prt_order & 8)
+		{
+			c[0] = (long)((w[0] >> 12) & 0x3FF);
+			c[1] = (long)((w[0] >> 2) & 0x3FF);
+			c[2] = (long)((w[1] >> 22) & 0x3FF);
+		}
+		else
+		{
+			c[0] = (long)((w[0] >> 10) & 0x3FF);
+			c[1] = (long)((w[0] >> 20) & 0x3FF);
+			c[2] = (long)(w[1] & 0x3FF);
+		}
+		for (k = 0; k < 3; k++)
+			out[k] = (float)(c[k] & 0x200 ? c[k] - 0x400 : c[k]) / 511.0f;
+	}
+}
+
+/* which stored linear coefficient lies along which model axis, and its sign. An open vertex's linear transfer is its
+normal x 0.3257, and occlusion bends it only part of the way, so over a mesh each coefficient follows one component of
+the vertex normals: the signed pairing with the largest sum of products is taken. Measured on Sandtrap's sandbox
+models: model x = minus the third stored, y = minus the first, z = the second (the linear band in the order y, z, x
+with the usual alternating signs); the vector lies within 20 degrees of the normal on average and an open vertex's is
+0.32 long. Not known (the linear part then not carried) where the pairing does not explain the data: the mean of the
+vector along the normal under 0.1 */
+H3_ALIGN static void prt_axes_choose(struct buffer_wanted *b)
+{
+	static int const orders[6][3] = { { 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 } };
+	double products[3][3] = { { 0.0 } }, best = -1.0, along = 0.0;
+	long v;
+	int i, j, p, chosen = 0;
+
+	b->prt_axes_known = FALSE;
+	if (!b->prt || (b->prt_kind != 4 && b->prt_kind != 9) || !b->vertices || b->stride < 18 || b->vertex_count < 8)
+		return;
+	for (v = 0; v < b->vertex_count; v++)
+	{
+		unsigned char const *in = b->vertices + (unsigned long)b->stride * (unsigned long)v;
+		float c[3];
+
+		prt_linear_stored(b, v, c);
+		for (i = 0; i < 3; i++)
+			for (j = 0; j < 3; j++)
+				products[i][j] += (double)c[i] * (double)read16(in + 12 + 2 * j) / 32767.0;
+	}
+	for (p = 0; p < 6; p++)
+	{
+		double sum = fabs(products[orders[p][0]][0]) + fabs(products[orders[p][1]][1]) + fabs(products[orders[p][2]][2]);
+
+		if (sum > best)
+			best = sum, chosen = p;
+	}
+	for (j = 0; j < 3; j++)
+	{
+		b->prt_axis[j] = (signed char)orders[chosen][j];
+		b->prt_sign[j] = products[orders[chosen][j]][j] < 0.0 ? -1 : 1;
+		along += fabs(products[orders[chosen][j]][j]);
+	}
+	b->prt_axes_known = along / (double)b->vertex_count > 0.1;
+}
+
+/* a vertex's linear transfer along its own normal (both in the model's space): 0.3257 on an open vertex */
+H3_ALIGN static float prt_linear_along_normal(struct buffer_wanted const *b, long v)
+{
+	unsigned char const *in = b->vertices + (unsigned long)b->stride * (unsigned long)v;
+	float c[3], sum = 0.0f;
+	int j;
+
+	prt_linear_stored(b, v, c);
+	for (j = 0; j < 3; j++)
+		sum += (float)b->prt_sign[j] * c[b->prt_axis[j]] * (float)read16(in + 12 + 2 * j) / 32767.0f;
+	return sum;
+}
+
+/* a vertex's transfer, kept in the lengths of its tangent and binormal (the object program reads the lengths back -
+h3_obj8.inc, xVertexExtra; every other reader of a model vertex's tangent or binormal normalises it or does not read
+it):
+- the tangent's length: the occlusion AO = coefficient 0 x 3.54491, as 0.10 + 0.25 x AO on a PRT-ambient mesh and
+  0.55 + 0.25 x AO on a linear or quadratic one (AO to 1.6); a whole tangent: no stream;
+- the binormal's length, on a linear or quadratic mesh whose axes are known: 0.10 + 0.5 x (0.55 + the linear transfer
+  along the vertex normal, -0.55 .. 0.9), so under 0.83; a whole binormal: not carried.
+The linear transfer's part across the normal and a quadratic stream's five second-band coefficients are not carried.
+HALO_H3_PRT_KINDS: which streams are taken (1 ambient + 2 linear + 4 quadratic; all by default) */
+H3_ALIGN static void prt_vertex(struct buffer_wanted const *b, long v, float t[3], float bn[3])
+{
+	static int kinds = -1;
+	float ao, length, scale;
+
+	if (kinds < 0)
+		kinds = getenv("HALO_H3_PRT_KINDS") ? atoi(getenv("HALO_H3_PRT_KINDS")) : 7;
+	if (!b->prt || !b->prt_kind || !(kinds & (b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 4)))
+		return;
+	ao = prt_coefficient0(b, v, b->prt_order) * 3.54491f;
+	if (!(ao > 0.0f))
+		ao = 0.0f;
+	if (ao > 1.6f)
+		ao = 1.6f;
+	length = sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+	if (length < 1e-6f)
+	{
+		t[0] = 1.0f;
+		t[1] = t[2] = 0.0f;
+		length = 1.0f;
+	}
+	scale = ((b->prt_kind == 1 ? 0.10f : 0.55f) + 0.25f * ao) / length;
+	t[0] *= scale;
+	t[1] *= scale;
+	t[2] *= scale;
+	if (b->prt_kind != 1 && b->prt_axes_known)
+	{
+		float along = prt_linear_along_normal(b, v);
+
+		along = along < -0.55f ? -0.55f : along > 0.9f ? 0.9f : along;
+		length = sqrtf(bn[0] * bn[0] + bn[1] * bn[1] + bn[2] * bn[2]);
+		if (length < 1e-6f)
+		{
+			bn[0] = 1.0f;
+			bn[1] = bn[2] = 0.0f;
+			length = 1.0f;
+		}
+		scale = (0.10f + 0.5f * (along + 0.55f)) / length;
+		bn[0] *= scale;
+		bn[1] *= scale;
+		bn[2] *= scale;
+	}
+}
+
+H3_ALIGN static void prt_log(struct buffer_wanted const *b, long mesh_index, char const *name)
+{
+	int order;
+
+	if (!b->prt || !b->prt_kind)
+	{
+		platform_log("h3 prt: %s mesh %ld: no stream (%ld vertices)", name, mesh_index, b->vertex_count);
+		return;
+	}
+	for (order = 0; order < 16; order += b->prt_kind == 1 ? 1 : b->prt_kind == 4 ? 2 : 4)
+	{
+		unsigned short const *strip = (unsigned short const *)b->indices;
+		long count = (long)(b->index_size / 2), k, pairs = 0, v, open = 0, negative = 0;
+		double sum = 0.0, rough = 0.0;
+
+		if ((b->prt_kind == 1 && order > 1) || (b->prt_kind == 4 && order > 2))
+			break;
+		for (v = 0; v < b->vertex_count; v++)
+		{
+			float c = prt_coefficient0(b, v, order);
+
+			sum += c;
+			open += c >= 0.2815f;
+			negative += c < 0.0f;
+		}
+		for (k = 0; k + 1 < count; k++)
+		{
+			if (strip[k] < b->vertex_count && strip[k + 1] < b->vertex_count && strip[k] != strip[k + 1])
+			{
+				rough += fabs(prt_coefficient0(b, strip[k], order) - prt_coefficient0(b, strip[k + 1], order));
+				pairs++;
+			}
+		}
+		platform_log("h3 prt: %s mesh %ld kind %d stride %d size %lu vertices %ld order %d%s: mean c0 %.4f (AO %.3f), open %.1f%%, negative %.1f%%, edge difference %.4f",
+			name, mesh_index, (int)b->prt_kind, (int)b->prt_stride, b->prt_size, b->vertex_count, order, order == b->prt_order ? " (chosen)" : "", sum / (double)b->vertex_count,
+			sum / (double)b->vertex_count * 3.54491, 100.0 * (double)open / (double)b->vertex_count, 100.0 * (double)negative / (double)b->vertex_count,
+			pairs ? rough / (double)pairs : 0.0);
+	}
+	if (b->prt_kind != 1 && b->vertices && b->vertex_count > 0)
+	{
+		double along = 0.0, length = 0.0, largest = 0.0, largest_length = 0.0, fit[2] = { 0.0, 0.0 };
+		long v;
+
+		/* (along the normal against coefficient 0: the least-squares slope through zero - an open vertex has
+		0.3257 / 0.2821 = 1.155) */
+		for (v = 0; v < b->vertex_count; v++)
+		{
+			float c[3], a = prt_linear_along_normal(b, v), c0 = prt_coefficient0(b, v, b->prt_order);
+			double l;
+
+			prt_linear_stored(b, v, c);
+			l = sqrt((double)c[0] * c[0] + (double)c[1] * c[1] + (double)c[2] * c[2]);
+			along += a;
+			length += l;
+			largest = a > largest ? a : largest;
+			largest_length = l > largest_length ? l : largest_length;
+			fit[0] += (double)a * c0;
+			fit[1] += (double)c0 * c0;
+		}
+		platform_log("h3 prt: %s mesh %ld linear part: %s, model x y z = stored %c%d %c%d %c%d; along the normal: mean %.4f largest %.4f; length: mean %.4f largest %.4f; along / c0 %.3f",
+			name, mesh_index, b->prt_axes_known ? "known" : "not known", b->prt_sign[0] < 0 ? '-' : '+', (int)b->prt_axis[0],
+			b->prt_sign[1] < 0 ? '-' : '+', (int)b->prt_axis[1], b->prt_sign[2] < 0 ? '-' : '+', (int)b->prt_axis[2],
+			along / (double)b->vertex_count, largest, length / (double)b->vertex_count, largest_length, fit[1] > 0.0 ? fit[0] / fit[1] : 0.0);
+	}
 }
 
 /* a bitmap's requests: what it takes */
@@ -1194,6 +1602,35 @@ H3_ALIGN static boolean multipurpose_make(struct h3_spartan *spartan, char const
 			free(grown);
 		}
 	}
+	/* (the change colour map's red and green are read through the 360's
+	piecewise curve - a code of 128 weighs its colour by 0.251, not 0.5 - so the masks are stored as those weights here:
+	this pass reads them straight. Before: the codes as weights, each colour about twice as strong on half-painted texels
+	(the Spartan dummy's plates dyed dark olive). HALO_H3_SPARTAN_MASK_CURVE=0: the codes, as before) */
+	if (c && !(getenv("HALO_H3_SPARTAN_MASK_CURVE") && !atoi(getenv("HALO_H3_SPARTAN_MASK_CURVE"))))
+	{
+		static unsigned char table[256];
+		static boolean made_table;
+
+		if (!made_table)
+		{
+			int code;
+
+			for (code = 0; code < 256; code++)
+			{
+				int slope = code < 64 ? 1 : code < 96 ? 2 : code < 192 ? 4 : 8;
+				int level = code < 64 ? code : code < 96 ? 2 * code - 64 : code < 192 ? 4 * code - 256 : 8 * code - 1024;
+
+				level += level * slope / 1024;
+				table[code] = (unsigned char)((level * 255 + 511) / 1023);
+			}
+			made_table = TRUE;
+		}
+		for (y = 0; y < side * side; y++)
+		{
+			out[4 * y + 2] = table[out[4 * y + 2]];
+			out[4 * y + 3] = table[out[4 * y + 3]];
+		}
+	}
 	free(b);
 	free(c);
 	free(g);
@@ -1442,6 +1879,73 @@ H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image
 	return argb_bitmap_make(spartan, name, "illumination", rgba, w);
 }
 
+/* a plasma self-illumination made one map: its three colours, each times the intensity by how near the two noise maps are
+to each other there, the nearer the thinner the colour's band - a moment of it, still; its light in the frame's terms, as
+a weapon's screen's (illum_bitmap_make); NONE if it cannot be */
+H3_ALIGN static short plasma_bitmap_make(struct h3_cache *cache, struct h3_spartan *spartan, struct image_wanted const *a, struct image_wanted const *b,
+	struct h3_spartan_material const *m)
+{
+	static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
+	static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+	unsigned long w = 0, h = 0, w2 = 0, h2 = 0, i;
+	unsigned char *rgba = image_rgba(a, &w, &h), *other = image_rgba(b, &w2, &h2);
+	float colour[3][4], thin[3][4], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	int j, c, channel[2] = { 0, 0 };
+
+	if (!rgba || !other || w != h || (w & (w - 1)) || w < 4 || !w2 || !h2)
+	{
+		free(rgba);
+		free(other);
+		return NONE;
+	}
+	h3_material_argument(cache, m->render_method, "self_illum_intensity", intensity);
+	for (j = 0; j < 3; j++)
+	{
+		for (c = 0; c < 4; c++)
+			colour[j][c] = 0.0f, thin[j][c] = 1.0f;
+		h3_material_argument(cache, m->render_method, colours[j], colour[j]);
+		h3_material_argument(cache, m->render_method, thinness[j], thin[j]);
+		platform_log("h3 spartan: material %s: plasma %s %.2f %.2f %.2f, thinness %.2f, intensity %.2f", m->name, colours[j], colour[j][0],
+			colour[j][1], colour[j][2], thin[j][0], intensity[0]);
+	}
+	/* (a noise is in its map's alpha when that varies, else in its red) */
+	for (j = 0; j < 2; j++)
+	{
+		unsigned char const *t = j ? other : rgba;
+		int low = 255, high = 0;
+
+		for (i = 0; i < (j ? w2 * h2 : w * h); i++)
+		{
+			low = t[4 * i + 3] < low ? t[4 * i + 3] : low;
+			high = t[4 * i + 3] > high ? t[4 * i + 3] : high;
+		}
+		channel[j] = high - low > 8 ? 3 : 0;
+	}
+	for (i = 0; i < w * h; i++)
+	{
+		unsigned char *t = rgba + 4 * i;
+		unsigned char const *o = other + 4 * (((i / w) * h2 / h) * w2 + (i % w) * w2 / w);
+		float meet = 1.0f - fabsf((float)t[channel[0]] - (float)o[channel[1]]) / 255.0f, light[3] = { 0.0f, 0.0f, 0.0f };
+
+		for (j = 0; j < 3 && meet > 0.0f; j++)
+		{
+			float band = powf(meet, thin[j][0] > 0.0f ? thin[j][0] : 1.0f);
+
+			for (c = 0; c < 3; c++)
+				light[c] += band * colour[j][c] * intensity[0];
+		}
+		for (c = 0; c < 3; c++)
+		{
+			float v = 255.0f * 0.5f * sqrtf(light[c] * 0.927f * 3.78f);
+
+			t[c] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+		}
+		t[3] = 255;
+	}
+	free(other);
+	return argb_bitmap_make(spartan, m->name, "illumination", rgba, w);
+}
+
 /* a material of the Spartan's by its render method; NONE: not drawn (a decal,
 the first person arms' suit) */
 H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *spartan, long method, long *methods,
@@ -1482,6 +1986,14 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 	texture_tags[i][_material_detail] = method_texture(cache, method, "detail_map");
 	texture_tags[i][_material_bump] = method_texture(cache, method, "bump_map");
 	texture_tags[i][_material_illum] = method_texture(cache, method, "self_illum_map");
+	/* (an alpha blended plasma's base map is a one-texel default where it has one at all - the needler's needles: a
+	material of its plasma alone too) */
+	if (model_read_sandbox && texture_tags[i][_material_base] != NONE && method_option(cache, method, 6) == 3 &&
+		method_option(cache, method, 7) == 3 &&
+		strstr(h3_cache_tag_name(cache, texture_tags[i][_material_base]), "default_bitmaps") != NULL)
+	{
+		texture_tags[i][_material_base] = NONE;
+	}
 	if (texture_tags[i][_material_base] == NONE)
 	{
 		float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -1493,7 +2005,18 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 			platform_log("h3 spartan: material %s: no base map; illum %ld, options 6=%d 7=%d, albedo %.2f %.2f %.2f, sandbox %d", name,
 				texture_tags[i][_material_illum], (int)method_option(cache, method, 6), (int)method_option(cache, method, 7),
 				albedo[0], albedo[1], albedo[2], (int)model_read_sandbox);
-		if (!model_read_sandbox || texture_tags[i][_material_illum] == NONE || method_option(cache, method, 7) != 1 ||
+		/* (a plasma self-illumination, alpha blended: its two noise maps in the illumination's and the detail's places.
+		HALO_H3_WEAPON_PLASMA=0: not drawn, as before) */
+		if (model_read_sandbox && method_option(cache, method, 6) == 3 && method_option(cache, method, 7) == 3 &&
+			!(getenv("HALO_H3_WEAPON_PLASMA") && !atoi(getenv("HALO_H3_WEAPON_PLASMA"))))
+		{
+			texture_tags[i][_material_illum] = method_texture(cache, method, "noise_map_a");
+			texture_tags[i][_material_detail] = method_texture(cache, method, "noise_map_b");
+			m->plasma = texture_tags[i][_material_illum] != NONE && texture_tags[i][_material_detail] != NONE;
+			if (!m->plasma)
+				return NONE;
+		}
+		else if (!model_read_sandbox || texture_tags[i][_material_illum] == NONE || method_option(cache, method, 7) != 1 ||
 			(method_option(cache, method, 6) != 1 && method_option(cache, method, 6) != 8) || albedo[0] + albedo[1] + albedo[2] > 0.05f ||
 			(getenv("HALO_H3_WEAPON_DISPLAYS") && !atoi(getenv("HALO_H3_WEAPON_DISPLAYS"))))
 		{
@@ -1679,6 +2202,7 @@ H3_ALIGN static boolean mesh_add_range(struct h3_spartan *spartan, struct buffer
 		normalize(bn);
 		memcpy(o->position, moved, sizeof(moved));
 		memcpy(o->normal, n, sizeof(n));
+		prt_vertex(b, v, t, bn);
 		memcpy(o->tangent, t, sizeof(t));
 		memcpy(o->binormal, bn, sizeof(bn));
 		o->nodes[0] = (unsigned char)target_best;
@@ -1861,11 +2385,19 @@ H3_ALIGN static void idle_plan(struct h3_cache *cache, short model, char const *
 	long *request_count)
 {
 	static char const *const graphs[NUMBER_OF_H3_MODELS] = { "objects\\characters\\masterchief\\masterchief", "objects\\characters\\elite\\elite" };
+	/* (a multiplayer map's Elite's graph has none of its own: they are in the
+	one a player's Elite plays) */
+	static char const *const player_graphs[NUMBER_OF_H3_MODELS] = { NULL, "objects\\characters\\dervish\\dervish" };
 	long tag = h3_cache_find_tag(cache, 'jmad', graphs[model]), count = 0, group_count = 0, i, group, member, members_count;
 	unsigned long animations = 0, groups = 0, members, target, kind;
 	struct h3_cache_tag t;
 	unsigned char const *m;
 
+	if (player_graphs[model] && (tag == NONE || !h3_cache_tag_get(cache, tag, &t) ||
+		!h3_cache_block(cache, t.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &count, &animations) || count < 1))
+	{
+		tag = h3_cache_find_tag(cache, 'jmad', player_graphs[model]);
+	}
 	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) ||
 		!h3_cache_block(cache, t.address + JMAD_NODES, JMAD_NODE_SIZE, &idle->jmad_nodes, &idle->nodes) ||
 		!h3_cache_block(cache, t.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &count, &animations) ||
@@ -2290,9 +2822,13 @@ H3_ALIGN static boolean classic_permutation(char const *name)
 }
 
 /* whether a permutation is a choice of the catalog's */
+/* (a level's own map's model, h3_spartan_read_from: every permutation with a mesh is the game's own) */
+static __thread boolean catalog_every;
+
 H3_ALIGN static boolean catalog_offers(char const *name, short first_mesh)
 {
-	return permutation_real(name, first_mesh) && strlen(name) < H3_CATALOG_NAME_SIZE && catalog_name_valid(name) && classic_permutation(name);
+	return permutation_real(name, first_mesh) && strlen(name) < H3_CATALOG_NAME_SIZE && catalog_name_valid(name) &&
+		strcmp(name, "base") && (catalog_every ? !strncmp(name, "mp_", 3) : classic_permutation(name));
 }
 
 /* ---------- public code */
@@ -2669,6 +3205,18 @@ mesh's subparts 0xC, 8 each: index start, count, part) on its node */
 		requests[request_count].size = buffers[i].index_size;
 		requests[request_count].out = buffers[i].indices;
 		request_count++;
+		prt_find(&geometry, mesh, &buffers[i]);
+		if (buffers[i].prt_kind && request_count < MAXIMUM_REQUESTS &&
+			(buffers[i].prt = malloc(buffers[i].prt_size + 4)) != NULL)
+		{
+			requests[request_count].page = geometry.page[0];
+			requests[request_count].offset = geometry.offset[0] + buffers[i].prt_offset;
+			requests[request_count].size = buffers[i].prt_size;
+			requests[request_count].out = buffers[i].prt;
+			request_count++;
+		}
+		else
+			buffers[i].prt_kind = 0;
 		/* its parts' materials, and each new material's bitmaps wanted */
 		for (j = 0; j < part_count; j++)
 		{
@@ -2785,6 +3333,11 @@ reads it, for its fingers: fingers_held) */
 		}
 		for (i = 0; i < wanted; i++)
 		{
+			if (buffers[i].indices)
+				h3x_swap16(buffers[i].indices, buffers[i].index_size);
+		}
+		for (i = 0; i < wanted; i++)
+		{
 			short stride = 0;
 			unsigned char *made = buffers[i].vertices ? h3x_model_vertices(buffers[i].vertices, buffers[i].vertex_count,
 				buffers[i].stride, &stride) : NULL;
@@ -2796,9 +3349,15 @@ reads it, for its fingers: fingers_held) */
 				buffers[i].stride = stride;
 				buffers[i].vertex_size = (unsigned long)buffers[i].vertex_count * (unsigned long)stride;
 			}
-			if (buffers[i].indices)
-				h3x_swap16(buffers[i].indices, buffers[i].index_size);
 		}
+	}
+	/* (each mesh's PRT stream's order, from its data - the indices little-endian by now) */
+	for (i = 0; i < wanted; i++)
+	{
+		prt_order_choose(&buffers[i], h3_cache_is_x360(cache));
+		prt_axes_choose(&buffers[i]);
+		if (getenv("HALO_H3_PRT_LOG"))
+			prt_log(&buffers[i], i, look ? look : "");
 	}
 	/* (HALO_H2_DEBUG: the idle's bytes hashed, beside h3_animation.c's read
 	of the same animation for the biped's graph: the two must agree) */
@@ -2991,6 +3550,15 @@ reads it, for its fingers: fingers_held) */
 				/* (its illumination map times its colour, added) */
 				/* (a colour of nothing - a vehicle's boost glow, lit by a function
 				of its own: not drawn) */
+				if (m->plasma)
+				{
+					short const other = wanted_images[_material_detail];
+
+					m->base_bitmap = other != NONE ? plasma_bitmap_make(cache, spartan, illum, &images[other], m) : NONE;
+					m->specular_type = 0;
+					m->illuminated = FALSE;
+					continue;
+				}
 				m->base_bitmap = m->illum_color[0] + m->illum_color[1] + m->illum_color[2] > 0.01f ?
 					illum_bitmap_make(spartan, illum, m, m->name) : NONE;
 				platform_log("h3 spartan: material %s: its self-illumination alone (bitmap %d, colour %.2f %.2f %.2f%s%s)", m->name, m->base_bitmap,
@@ -3128,6 +3696,7 @@ done:
 	{
 		free(buffers[i].vertices);
 		free(buffers[i].indices);
+		free(buffers[i].prt);
 		free(part_materials[i]);
 	}
 	for (i = 0; i < image_count; i++)
@@ -3163,6 +3732,27 @@ H3_ALIGN struct h3_spartan *h3_spartan_read(struct h3_spartan_skeleton const *sk
 	spartan = model_read(cache, h3_cache_find_tag(cache, 'mode', mode_tag), skeleton, look, TRUE, control, why, why_size);
 	h3_cache_close(cache);
 	return spartan;
+}
+
+H3_ALIGN struct h3_spartan *h3_spartan_read_from(struct h3_cache *cache, struct h3_spartan_skeleton const *skeleton, char const *look,
+	char *why, long why_size)
+{
+	char const *mode_tag = look_model(look) == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
+	long tag = cache ? h3_cache_find_tag(cache, 'mode', mode_tag) : NONE;
+
+	if (tag == NONE)
+	{
+		why_set(why, why_size, "the map has no %s", mode_tag);
+		return NULL;
+	}
+	{
+		struct h3_spartan *spartan;
+
+		catalog_every = TRUE;
+		spartan = model_read(cache, tag, skeleton, look, TRUE, NULL, why, why_size);
+		catalog_every = FALSE;
+		return spartan;
+	}
 }
 
 H3_ALIGN struct h3_spartan *h3_model_read(struct h3_cache *cache, long mode_tag, char const *look,
@@ -3327,11 +3917,36 @@ H3_ALIGN void h3_spartan_free(struct h3_spartan *spartan)
 	free(spartan);
 }
 
+H3_ALIGN static boolean catalog_read(struct h3_cache *cache, short model, struct h3_model_catalog *catalog);
+
 H3_ALIGN boolean h3_model_catalog_read(short model, struct h3_model_catalog *catalog)
 {
 	char directory[1100], why[H3_SPARTAN_WHY_SIZE];
 	char const *mode_tag = model == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
 	struct h3_cache *cache = spartan_cache(why, sizeof(why), directory, sizeof(directory), mode_tag);
+	boolean read;
+
+	memset(catalog, 0, sizeof(*catalog));
+	if (!cache)
+		return FALSE;
+	read = catalog_read(cache, model, catalog);
+	h3_cache_close(cache);
+	return read;
+}
+
+H3_ALIGN boolean h3_model_catalog_read_from(struct h3_cache *cache, short model, struct h3_model_catalog *catalog)
+{
+	boolean read;
+
+	catalog_every = TRUE;
+	read = catalog_read(cache, model, catalog);
+	catalog_every = FALSE;
+	return read;
+}
+
+H3_ALIGN static boolean catalog_read(struct h3_cache *cache, short model, struct h3_model_catalog *catalog)
+{
+	char const *mode_tag = model == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
 	struct h3_cache_tag mode;
 	long region_count = 0, i, j, count;
 	unsigned long regions, permutations, hash = 2166136261UL;
@@ -3374,7 +3989,6 @@ H3_ALIGN boolean h3_model_catalog_read(short model, struct h3_model_catalog *cat
 	}
 	catalog->identity = hash;
 	catalog->read = catalog->region_count > 0;
-	h3_cache_close(cache);
 	return catalog->read;
 }
 
@@ -3408,6 +4022,175 @@ H3_ALIGN void h3_spartan_log_permutations(void)
 		}
 	}
 	h3_cache_close(cache);
+}
+
+/* ---------- public code: a particle model's mesh (h3_effects.inc)
+
+A particle model ('pmdf') holds a render geometry as a model does, at other
+offsets: its meshes at 4, its compression at 0x10, its resource at 0x7C. Its
+first mesh is read: each vertex's position and texture coordinates (five
+floats), its triangles as a list. Its resource may hold no index buffer:
+the vertices are then in drawing order, a list or a strip as the mesh's
+index buffer kind (a byte at 0x30) says. FALSE if it cannot be; the caller
+frees both with free */
+H3_ALIGN boolean h3_particle_model_read(struct h3_cache *cache, long tag, float **vertices_out, long *vertex_count_out,
+	unsigned short **triangles_out, long *triangle_count_out)
+{
+	enum { PMDF_MESHES = 0x04, PMDF_COMPRESSION = 0x10, PMDF_RESOURCE = 0x7C, INDEX_TRIANGLE_LIST = 3 };
+	struct h3_cache_tag t;
+	struct h3_resource geometry;
+	struct h3_page_request requests[2];
+	unsigned char mesh[MODE_MESH_SIZE];
+	unsigned char *vertex_bytes = NULL, *index_bytes = NULL;
+	unsigned long meshes = 0, compression = 0, parts = 0, kind, at, definition, data;
+	unsigned long vertex_offset = 0, vertex_size = 0, index_offset = 0, index_size = 0;
+	long mesh_count = 0, compression_count = 0, part_count = 0, vertex_count = 0, index_count = 0, request_count = 0, p, v, added = 0;
+	short stride = 0, vertex_buffer, index_buffer;
+	int index_kind = 0;
+	float bounds[10], *vertices = NULL;
+	unsigned short *triangles = NULL;
+	char why[128] = "";
+	boolean ok = FALSE;
+
+	*vertices_out = NULL, *triangles_out = NULL;
+	*vertex_count_out = *triangle_count_out = 0;
+	memset(&geometry, 0, sizeof(geometry));
+	memset(mesh, 0, sizeof(mesh));
+	if (!h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'pmdf' ||
+		!h3_cache_block(cache, t.address + PMDF_MESHES, MODE_MESH_SIZE, &mesh_count, &meshes) || mesh_count < 1 ||
+		!h3_cache_block(cache, t.address + PMDF_COMPRESSION, MODE_COMPRESSION_SIZE, &compression_count, &compression) || compression_count < 1 ||
+		!h3_cache_read(cache, compression + 4, sizeof(bounds), bounds) ||
+		!h3_cache_read(cache, meshes, MODE_MESH_SIZE, mesh) ||
+		!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, t.address + PMDF_RESOURCE) & 0xFFFF), &geometry))
+	{
+		return FALSE;
+	}
+	vertex_buffer = read16(mesh + 0x18);
+	index_buffer = read16(mesh + 0x28);
+	index_kind = mesh[0x30];
+	if (geometry.page[0] == NONE || vertex_buffer < 0 || (unsigned long)vertex_buffer >= h3_resource_read32(&geometry, geometry.root + 0x18) ||
+		!h3_resource_pointer(&geometry, geometry.root + 0x1C, &kind, &at) || kind != 2 ||
+		!h3_resource_pointer(&geometry, at + 12 * (unsigned long)vertex_buffer, &kind, &definition) || kind != 2 ||
+		!h3_resource_pointer(&geometry, definition + 0x14, &kind, &data) || kind != 4)
+	{
+		snprintf(why, sizeof(why), "no vertex buffer %d", (int)vertex_buffer);
+		goto done;
+	}
+	vertex_count = (long)h3_resource_read32(&geometry, definition);
+	stride = (short)(h3_resource_read32(&geometry, definition + 4) >> 16);
+	vertex_size = h3_resource_read32(&geometry, definition + 8);
+	vertex_offset = data;
+	/* (a particle model's own vertex is 16 bytes on the 360: the position's four shorts and the texture
+	coordinates' two, as a model's begin, then a packed normal; a model's 24 to 44 bytes are read too) */
+	if (vertex_count < 3 || vertex_count > 0xFFFF || (stride != 16 && stride != 20 && stride != 24 && stride != 32 && stride != 36 && stride != 44) ||
+		(unsigned long)vertex_count * (unsigned long)stride > vertex_size || vertex_offset > geometry.size[0] ||
+		vertex_size > geometry.size[0] - vertex_offset)
+	{
+		snprintf(why, sizeof(why), "its vertices are not a model's");
+		goto done;
+	}
+	if (index_buffer >= 0 && (unsigned long)index_buffer < h3_resource_read32(&geometry, geometry.root + 0x24) &&
+		h3_resource_pointer(&geometry, geometry.root + 0x28, &kind, &at) && kind == 2 &&
+		h3_resource_pointer(&geometry, at + 12 * (unsigned long)index_buffer, &kind, &definition) && kind == 2 &&
+		h3_resource_pointer(&geometry, definition + 0x10, &kind, &data) && kind == 4)
+	{
+		index_kind = (int)h3_resource_read32(&geometry, definition);
+		index_size = h3_resource_read32(&geometry, definition + 4);
+		index_offset = data;
+		if (index_offset > geometry.size[0] || index_size > geometry.size[0] - index_offset)
+			index_size = 0;
+	}
+	vertex_bytes = malloc(vertex_size);
+	index_bytes = index_size ? malloc(index_size) : NULL;
+	if (!vertex_bytes || (index_size && !index_bytes))
+		goto done;
+	memset(requests, 0, sizeof(requests));
+	requests[request_count].page = geometry.page[0];
+	requests[request_count].offset = geometry.offset[0] + vertex_offset;
+	requests[request_count].size = vertex_size;
+	requests[request_count++].out = vertex_bytes;
+	if (index_size)
+	{
+		requests[request_count].page = geometry.page[0];
+		requests[request_count].offset = geometry.offset[0] + index_offset;
+		requests[request_count].size = index_size;
+		requests[request_count++].out = index_bytes;
+	}
+	if (!h3_cache_pages_read(cache, requests, request_count, why, sizeof(why), NULL))
+		goto done;
+	if (h3_cache_is_x360(cache))
+	{
+		/* (the position and texture coordinates' six shorts made little-endian, each vertex) */
+		for (v = 0; v < vertex_count; v++)
+			h3x_swap16(vertex_bytes + (unsigned long)stride * (unsigned long)v, 12);
+		if (index_bytes)
+			h3x_swap16(index_bytes, index_size);
+	}
+	index_count = index_size ? (long)(index_size / 2) : vertex_count;
+	vertices = malloc((unsigned long)vertex_count * 5 * sizeof(float));
+	triangles = malloc((unsigned long)index_count * 3 * sizeof(unsigned short));
+	if (!vertices || !triangles)
+		goto done;
+	for (v = 0; v < vertex_count; v++)
+	{
+		unsigned char const *in = vertex_bytes + (unsigned long)stride * (unsigned long)v;
+		int k;
+
+		for (k = 0; k < 3; k++)
+			vertices[5 * v + k] = bounds[2 * k] + (float)(unsigned short)read16(in + 2 * k) / 65535.0f * (bounds[2 * k + 1] - bounds[2 * k]);
+		for (k = 0; k < 2; k++)
+			vertices[5 * v + 3 + k] = bounds[6 + 2 * k] + (float)(unsigned short)read16(in + 8 + 2 * k) / 65535.0f * (bounds[6 + 2 * k + 1] - bounds[6 + 2 * k]);
+	}
+	/* (a mesh with no parts is all of its indices) */
+	if (!h3_cache_block(cache, meshes, MODE_PART_SIZE, &part_count, &parts))
+		part_count = 0;
+	for (p = 0; p < (part_count > 0 ? part_count : 1); p++)
+	{
+		unsigned char const *e = part_count > 0 ? h3_cache_at(cache, parts + MODE_PART_SIZE * (unsigned long)p, MODE_PART_SIZE) : NULL;
+		long first = e ? (unsigned short)read16(e + 4) : 0, count = e ? (unsigned short)read16(e + 6) : part_count > 0 ? 0 : index_count, k;
+
+		if (first > index_count || count > index_count - first)
+			continue;
+		for (k = 0; k + 2 < count; k += index_kind == INDEX_TRIANGLE_LIST ? 3 : 1)
+		{
+			unsigned short corner[3];
+			int c;
+
+			for (c = 0; c < 3; c++)
+				corner[c] = index_bytes ? ((unsigned short const *)index_bytes)[first + k + c] : (unsigned short)(first + k + c);
+			if (corner[0] == corner[1] || corner[1] == corner[2] || corner[0] == corner[2] || corner[0] >= vertex_count ||
+				corner[1] >= vertex_count || corner[2] >= vertex_count)
+			{
+				continue;
+			}
+			triangles[3 * added] = corner[0];
+			triangles[3 * added + 1] = index_kind != INDEX_TRIANGLE_LIST && (k & 1) ? corner[2] : corner[1];
+			triangles[3 * added + 2] = index_kind != INDEX_TRIANGLE_LIST && (k & 1) ? corner[1] : corner[2];
+			added++;
+		}
+	}
+	ok = added > 0;
+done:
+	if (getenv("HALO_H3_FX_DEBUG"))
+		platform_log("h3 spartan: particle model %s: %ld vertices (stride %d, buffer %d of %lu), indices %ld (buffer %d of %lu, kind %d, "
+			"vertex kind %d), %ld parts, %ld triangles%s%s", h3_cache_tag_name(cache, tag), vertex_count, (int)stride, (int)vertex_buffer,
+			h3_resource_read32(&geometry, geometry.root + 0x18), index_count, (int)index_buffer,
+			h3_resource_read32(&geometry, geometry.root + 0x24), index_kind, (int)mesh[0x2E], part_count, added, ok ? "" : ": not read: ",
+			ok ? "" : why);
+	free(vertex_bytes);
+	free(index_bytes);
+	h3_resource_free(&geometry);
+	if (!ok)
+	{
+		free(vertices);
+		free(triangles);
+		return FALSE;
+	}
+	*vertices_out = vertices;
+	*vertex_count_out = vertex_count;
+	*triangles_out = triangles;
+	*triangle_count_out = added;
+	return TRUE;
 }
 
 /* ---------- public code: bitmaps read whole (h3_hud.c)

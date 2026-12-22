@@ -435,6 +435,15 @@ static boolean player_unit_get(void)
 {
 	long player_index = local_player_get_player_index(0);
 
+	/* (HALO_H2_RANGE_FIRST_PLAYER=1: a dedicated server's range drives the
+	first player's unit, a joined client's, for a network test of what the
+	host decides) */
+	if (player_index == NONE && getenv("HALO_H2_RANGE_FIRST_PLAYER") && atoi(getenv("HALO_H2_RANGE_FIRST_PLAYER")))
+	{
+		for (player_index = data_next_index(player_data, NONE); player_index != NONE && player_get(player_index)->unit_index == NONE;
+			player_index = data_next_index(player_data, player_index))
+			;
+	}
 	R.player_unit = player_index != NONE ? player_get(player_index)->unit_index : NONE;
 	return R.player_unit != NONE && object_try_and_get(R.player_unit) != NULL;
 }
@@ -875,7 +884,8 @@ static void player_stand(real_point3d const *at, real yaw)
 	position.z += 0.05f;
 	object_set_position(R.player_unit, &position, &forward, &up);
 	look = forward;
-	player_control_set_facing(0, &look);
+	if (local_player_get_player_index(0) != NONE)
+		player_control_set_facing(0, &look);
 }
 
 static void player_aim_at(real_point3d const *point)
@@ -2211,7 +2221,8 @@ static boolean line_start(char const *line)
 		R.log_rounds = strstr(line, "on") != NULL;
 		return FALSE;
 	}
-	if (!strcmp(word, "scan") || !strcmp(word, "sight") || !strcmp(word, "variants") || !strcmp(word, "squads") || !strcmp(word, "spot") || !strcmp(word, "tags"))
+	if (!strcmp(word, "scan") || !strcmp(word, "sight") || !strcmp(word, "variants") || !strcmp(word, "squads") || !strcmp(word, "spot") || !strcmp(word, "tags") ||
+		!strcmp(word, "devices"))
 	{
 		h2_range_command(line);
 		return FALSE;
@@ -2243,6 +2254,33 @@ static boolean line_start(char const *line)
 			object_get(thing->object_index)->object.translational_velocity.k = 0.0f;
 			platform_log("range: put %s at %.3f %.3f %.3f (cluster %d)", name, at.x, at.y, at.z,
 				(int)object_get(thing->object_index)->object.location.cluster_index);
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "roll"))
+	{
+		/* "roll NAME DEG": a layout thing turned DEG degrees about its forward and stilled (180: on its roof, 90: on its side) */
+		char name[32];
+		float degrees;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f", name, &degrees) == 2 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index))
+		{
+			struct object_datum *object = object_get(thing->object_index);
+			real_vector3d forward = object->object.forward, up = object->object.up;
+			real_point3d at = object->object.position;
+			real angle = degrees * (real)(3.14159265358979 / 180.0);
+
+			rotate_vector_about_axis(&up, &forward, (real)sin(angle), (real)cos(angle));
+			normalize3d(&up);
+			at.z += 1.0f;
+			object_set_position(thing->object_index, &at, &forward, &up);
+			object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+			object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
+			/* (woken, so it falls to the ground) */
+			object->object.flags &= ~FLAG(_object_at_rest_bit);
+			platform_log("range: roll %s %.0f: up %.3f %.3f %.3f", name, degrees, (double)up.i, (double)up.j, (double)up.k);
 		}
 		return FALSE;
 	}
@@ -2469,6 +2507,42 @@ static boolean line_start(char const *line)
 			TR.object_index = thing->object_index;
 		TR.start = game_time_get();
 		return TR.object_index != NONE;
+	}
+	if (!strcmp(word, "shot"))
+	{
+		/* "shot NAME": a screenshot NAME.png (the harness's @shot) */
+		char name[64], command[80];
+
+		if (sscanf(line, "%*s %63s", name) == 1)
+		{
+			snprintf(command, sizeof(command), "@shot %s", name);
+			h2_range_inject(command, 1);
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "standby"))
+	{
+		/* "standby NAME D BEARING": the player put on the ground D wu from a layout thing's centre, BEARING degrees left
+		of its heading, facing it */
+		char name[32];
+		float d, bearing;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f %f", name, &d, &bearing) == 3 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index) && player_unit_get())
+		{
+			struct object_datum *object = object_get(thing->object_index);
+			real heading = (real)atan2(object->object.forward.j, object->object.forward.i) + bearing * (real)(3.14159265358979 / 180.0);
+			real_point3d at = object->object.bounding_sphere_center;
+
+			at.x += d * (real)cos(heading);
+			at.y += d * (real)sin(heading);
+			if (!ground_at(&at, 2.0f))
+				at.z = object->object.position.z;
+			player_stand(&at, heading + (real)3.14159265358979);
+			platform_log("range: standby %s %.2f %.0f: at %.3f %.3f %.3f", name, d, bearing, (double)at.x, (double)at.y, (double)at.z);
+		}
+		return FALSE;
 	}
 	if (!strcmp(word, "stand"))
 	{
@@ -2947,7 +3021,9 @@ static boolean line_update(void)
 			(trace_press_now(t, "reload") ? FLAG(_unit_control_weapon_reload_bit) : 0) |
 			/* (melee: the player's melee button sets the unit's "use equipment" bit - player_control.c; an earlier
 			test_input_hold_melee alone never reached the unit) */
-			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0);
+			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0) |
+			/* (action: the action button - a seat, a pick up, a flip) */
+			(trace_press_now(t, "action") ? FLAG(_unit_control_action_bit) : 0);
 		range_forward_now = trace_press_now(t, "run") ? 1.0f : 0.0f;
 		{
 			extern void test_input_hold_melee(int hold);
@@ -2985,6 +3061,10 @@ static boolean line_update(void)
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
 			rounds, reserve, frags, plasmas, mag_state, mag_timer, ctl, melee_ticks, throw_state, trig_state, trig_flags, no_melee);
+		/* (a vehicle's up and spin: a flip back over, a roll) */
+		if (o->object.type == _object_type_vehicle)
+			snprintf(line + strlen(line), sizeof(line) - strlen(line), " up %.3f spin %.3f", (double)o->object.up.k,
+				(double)magnitude3d(&o->object.angular_velocity) * RANGE_TICKS_PER_SECOND);
 		if (TR.also[0])
 		{
 			struct range_thing *also = thing_find(TR.also);
@@ -3165,6 +3245,137 @@ H2_ALIGN void h2_range_command(char const *text)
 		R.log_rounds = strstr(rest, "on") != NULL;
 	else if (!strcmp(word, "run"))
 		script_file_add(rest);
+	/* ("@range_objects x y z r": each object within r of the point - its
+	body, damage flags and, a device, its power and position) */
+	else if (!strcmp(word, "objects"))
+	{
+		real_point3d at;
+		real radius = 0.0f;
+		long object_index;
+
+		if (sscanf(rest, "%f %f %f %f", &at.x, &at.y, &at.z, &radius) == 4)
+		{
+			for (object_index = data_next_index(object_header_data, NONE); object_index != NONE;
+				object_index = data_next_index(object_header_data, object_index))
+			{
+				struct object_datum *object = object_get(object_index);
+
+				if (distance_squared3d(&object->object.position, &at) > radius * radius)
+					continue;
+				if (TEST_FLAG(_object_mask_device, object->object.type))
+				{
+					struct device_datum *device = (struct device_datum *)object;
+
+					platform_log("range: object %08lx %s: body %.3f damage flags %lx, power %.3f position %.4f, flags %lx at %.2f %.2f %.2f",
+						(unsigned long)object_index, tag_get_name(object->definition_index), object->object.body_vitality,
+						(unsigned long)object->object.damage_flags, device->device.power, device->device.position,
+						(unsigned long)object->object.flags, object->object.position.x, object->object.position.y, object->object.position.z);
+				}
+				else
+				{
+					platform_log("range: object %08lx %s at %.2f %.2f %.2f: body %.3f shield %.3f damage flags %lx flags %lx, colour A %.2f %.2f %.2f, function A %.3f",
+						(unsigned long)object_index, tag_get_name(object->definition_index), object->object.position.x, object->object.position.y,
+						object->object.position.z, object->object.body_vitality, object->object.shield_vitality,
+						(unsigned long)object->object.damage_flags, (unsigned long)object->object.flags,
+						object->object.outgoing_change_colors[0].red, object->object.outgoing_change_colors[0].green,
+						object->object.outgoing_change_colors[0].blue, object->object.incoming_function_values[0]);
+				}
+			}
+		}
+	}
+	/* ("@range_devices": every machine and control - its tag, its power and
+	position groups and their values, its own power and position, whether a
+	player could change it; "@range_devices use INDEX": the control at that
+	object index used as a player's action uses it, logged before and after) */
+	else if (!strcmp(word, "devices"))
+	{
+		long use_index = NONE, object_index;
+
+		if (!strncmp(rest, "use ", 4))
+			use_index = strtol(rest + 4, NULL, 16);
+		if (!strncmp(rest, "aim ", 4))
+		{
+			struct object_datum *target = object_try_and_get(strtol(rest + 4, NULL, 16));
+
+			if (target && player_unit_get())
+				player_aim_at(&target->object.bounding_sphere_center);
+			return;
+		}
+		{
+			long player_index = data_next_index(player_data, NONE);
+			struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+
+			if (player && player->unit_index != NONE)
+			{
+				struct object_datum const *unit = object_get(player->unit_index);
+
+				platform_log("range: devices: player at %.2f %.2f %.2f, action result %d object %08lx",
+					(double)unit->object.position.x, (double)unit->object.position.y, (double)unit->object.position.z,
+					(int)player->action_result, (unsigned long)player->action_object_index);
+			}
+		}
+		for (object_index = data_next_index(object_header_data, NONE); object_index != NONE;
+			object_index = data_next_index(object_header_data, object_index))
+		{
+			struct object_datum *object = object_get(object_index);
+			struct device_datum *device;
+
+			if (!TEST_FLAG(_object_mask_device, object->object.type) || object->object.type == _object_type_light_fixture)
+				continue;
+			if (use_index != NONE && object_index != use_index)
+				continue;
+			device = (struct device_datum *)object;
+			platform_log("range: device %08lx %s %s: name %d flags %lx power group %d (%.3f) position group %d (%.3f), "
+				"power %.3f position %.4f velocity %.4f, changeable %d, at %.2f %.2f %.2f r %.2f",
+				(unsigned long)object_index, object->object.type == _object_type_control ? "ctrl" : "mach",
+				tag_get_name(object->definition_index), (int)object->object.name_index, (unsigned long)device->device.flags,
+				(int)device->device.power_group_index,
+				device->device.power_group_index != NONE ? (double)device_group_get_value(device->device.power_group_index) : -1.0,
+				(int)device->device.position_group_index,
+				device->device.position_group_index != NONE ? (double)device_group_get_value(device->device.position_group_index) : -1.0,
+				(double)device->device.power, (double)device->device.position, (double)device->device.position_velocity,
+				(int)device_can_change_position(object_index), (double)object->object.bounding_sphere_center.x,
+				(double)object->object.bounding_sphere_center.y, (double)object->object.bounding_sphere_center.z,
+				(double)object->object.bounding_sphere_radius);
+			if (use_index != NONE && object->object.type == _object_type_control)
+			{
+				device_touched(object_index, R.player_unit);
+				platform_log("range: device %08lx used: position group %d now wants %.3f", (unsigned long)object_index,
+					(int)device->device.position_group_index,
+					device->device.position_group_index != NONE ? (double)device_group_get_value(device->device.position_group_index) : -1.0);
+			}
+		}
+	}
+	/* ("@range_drop NAME": a new weapon whose tag's name ends in NAME at
+	the first player's feet - a pickup prompt's test) */
+	else if (!strcmp(word, "drop"))
+	{
+		struct tag_iterator tags;
+		long tag_index, definition = NONE, player_index;
+		struct player_datum *player;
+
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && definition == NONE)
+		{
+			char const *name = tag_get_name(tag_index);
+			size_t length = strlen(name), wanted = strlen(rest);
+
+			if (rest[0] && length >= wanted && !strcmp(name + length - wanted, rest))
+				definition = tag_index;
+		}
+		player_index = data_next_index(player_data, NONE);
+		player = player_index != NONE ? player_get(player_index) : NULL;
+		if (definition != NONE && player && player->unit_index != NONE)
+		{
+			struct object_placement_data placement;
+
+			object_placement_data_new(&placement, definition, NONE);
+			placement.position = object_get(player->unit_index)->object.position;
+			platform_log("range: dropped %s: %08lx", tag_get_name(definition), (unsigned long)object_new(&placement));
+		}
+		else
+			platform_log("range: no weapon %s to drop", rest);
+	}
 	else if (!strcmp(word, "summary"))
 		platform_log("range: %d things, %d missing, %d script lines (%d run)", R.thing_count, R.missing, R.line_count, R.line_next);
 	else

@@ -7,7 +7,7 @@
     port/linux/game/forge.c             modes/forge   port-game
     source/memory/data.c                decomp        game       console-keep-asserts
 
-Every build tool takes its units from it (`tools/modules.py`): the desktop builds (`tools/linux_build.py`, `lp64_build.py` for linux64, macOS, FreeBSD and the 64-bit servers, `windows_build.py`, `android_build.py`, `android64_build.py`, `server_build.py`), the console ports through `tools/console_build.py`, and the safety net's flags stage, which names each changed unit's module. Before the manifest, the folder a file sat in decided how it compiled (`port/linux/game` the game's ABI, `port/linux/src` the platform layer's, a `posix_` name the host's own). Now the set and tags do, so where a file sits decides nothing.
+Every build tool takes its units from it (`tools/modules.py`): the desktop builds (`tools/linux_build.py`, `lp64_build.py` for linux64, macOS and the 64-bit servers, `unix64_build.py` for FreeBSD, `windows_build.py`, `android_build.py`, `android64_build.py`, `server_build.py`), the console ports through `tools/console_build.py`, and the safety net's flags stage, which names each changed unit's module. Before the manifest, the folder a file sat in decided how it compiled (`port/linux/game` the game's ABI, `port/linux/src` the platform layer's, a `posix_` name the host's own). Now the set and tags do, so where a file sits decides nothing.
 
 ## The columns
 
@@ -21,7 +21,7 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `game-cxx` | named in warthog-xbox | the Xbox build's one C++ unit |
 | `port-game` | `port/linux/game/*.c` | the port's units that see the game as its sources do |
 | `ark` | `port/linux/game/ark/*.c` | Project Ark, only with `configure.py --ark` |
-| `jolt` | `physics_jolt.cpp` | Jolt's C face, with Jolt's flags |
+| `jolt` | `physics_jolt.cpp` | the ragdolls' C face on Rukus (`port/third_party/rukus`), with Jolt's flags |
 | `platform` | `port/linux/src/*.c` | the platform layer (tags say which take the host's ABI) |
 | `steam-content` | `port/linux/src/steam_content/*.c` | the Steam content client |
 | `va-loader` | `port/linux/src/va_loader` | FFmpeg's VA-API loader (an input of FFmpeg's build) |

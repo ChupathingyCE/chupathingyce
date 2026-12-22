@@ -1266,9 +1266,11 @@ static char const h2_water_fragment_source[] =
 	"		vec2 cell = vec2(mod(h2u[8].w, h2u[8].y), floor(h2u[8].w / h2u[8].y));\n"
 	"		vec2 ftc = tc + 0.5;\n"
 	"		vec2 px = ftc * float(textureSize(tex0, 0).x) / h2u[8].y;\n"
-	"		vec2 ddx = dFdx(px), ddy = dFdy(px);\n"
-	"		float lodshort = 0.5 * log2(max(min(dot(ddx, ddx), dot(ddy, ddy)), 1.0));\n"
-	"		float lodlong = 0.5 * log2(max(max(dot(ddx, ddx), dot(ddy, ddy)), 1.0));\n"
+	/* (not ddx and ddy: HLSL's derivative functions, which SPIRV-Cross keeps the
+	names of for Direct3D, where a variable of that name fails the compile) */
+	"		vec2 px_dx = dFdx(px), px_dy = dFdy(px);\n"
+	"		float lodshort = 0.5 * log2(max(min(dot(px_dx, px_dx), dot(px_dy, px_dy)), 1.0));\n"
+	"		float lodlong = 0.5 * log2(max(max(dot(px_dx, px_dx), dot(px_dy, px_dy)), 1.0));\n"
 	"		float lod = clamp(lodshort + h2u[9].w, 0.0, 3.0);\n"
 	"		float edge = 0.5 * h2u[8].y / float(textureSize(tex0, 0).x);\n"
 	"		b = textureLod(tex0, (cell + clamp(fract(ftc), edge, 1.0 - edge)) / sheet, lod);\n"
@@ -1351,9 +1353,11 @@ static char const h2_water_fragment_source_cube[] =
 	"		vec2 cell = vec2(mod(h2u[8].w, h2u[8].y), floor(h2u[8].w / h2u[8].y));\n"
 	"		vec2 ftc = tc + 0.5;\n"
 	"		vec2 px = ftc * float(textureSize(tex0, 0).x) / h2u[8].y;\n"
-	"		vec2 ddx = dFdx(px), ddy = dFdy(px);\n"
-	"		float lodshort = 0.5 * log2(max(min(dot(ddx, ddx), dot(ddy, ddy)), 1.0));\n"
-	"		float lodlong = 0.5 * log2(max(max(dot(ddx, ddx), dot(ddy, ddy)), 1.0));\n"
+	/* (not ddx and ddy: HLSL's derivative functions, which SPIRV-Cross keeps the
+	names of for Direct3D, where a variable of that name fails the compile) */
+	"		vec2 px_dx = dFdx(px), px_dy = dFdy(px);\n"
+	"		float lodshort = 0.5 * log2(max(min(dot(px_dx, px_dx), dot(px_dy, px_dy)), 1.0));\n"
+	"		float lodlong = 0.5 * log2(max(max(dot(px_dx, px_dx), dot(px_dy, px_dy)), 1.0));\n"
 	"		float lod = clamp(lodshort + h2u[9].w, 0.0, 3.0);\n"
 	"		float edge = 0.5 * h2u[8].y / float(textureSize(tex0, 0).x);\n"
 	"		b = textureLod(tex0, (cell + clamp(fract(ftc), edge, 1.0 - edge)) / sheet, lod);\n"
@@ -1990,6 +1994,15 @@ static char const h3_water_fragment_source[] =
 	"	fragment_color = vec4(sqrt(clamp(c, 0.0, h2u[7].w)), 1.0);\n"
 	"}\n";
 
+/* the water passes' fragment programs, for a device that makes them ahead
+and for its shader check: Halo 2's, its form with a cube, Halo 3's; NULL past
+them */
+char const *rasterizer_halo2_water_program_source(int index)
+{
+	return index == 0 ? h2_water_fragment_source : index == 1 ? h2_water_fragment_source_cube :
+		index == 2 ? h3_water_fragment_source : NULL;
+}
+
 static void h3_water_stage(int stage, boolean wrap, boolean mips)
 {
 	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_ADDRESSU, wrap ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
@@ -2131,8 +2144,10 @@ void rasterizer_halo2_water_begin(struct transparent_geometry_group const *group
 	(void)group;
 	halo2_water_pass = halo2_mode_active() && TEST_FLAG(water->flags, _shader_transparent_water_h2_pass_bit) &&
 		!HALO2_WATER_ENV_ONCE("HALO_H2_WATER_PASS_OFF") && halo_custom_fragment_program && rasterizer_halo2_copy_screen();
+	/* (a device with the pass's textures: the depth buffer's copy and the device's own stages at a slot, the ripples'
+	image - a renderer that sets the slots alone draws the water as before) */
 	halo3_water_pass = !halo2_water_pass && TEST_FLAG(water->flags, _shader_transparent_water_h3_pass_bit) && halo3_mode_active() &&
-		halo_custom_fragment_program && halo_custom_fragment_extra && rasterizer_halo2_copy_screen();
+		halo_custom_fragment_program && halo_custom_fragment_extra && halo_custom_fragment_image && rasterizer_halo2_copy_screen();
 }
 
 boolean rasterizer_halo2_water_draw(struct transparent_geometry_group const *group,

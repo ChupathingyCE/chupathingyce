@@ -1229,7 +1229,7 @@ void objects_initialize_for_new_map(
 void objects_dispose_from_old_map(
 	void)
 {
-	damage_dispose_from_old_map();
+	damage_dispose_from_old_map(); HALO2(/* port: a Halo 2 level's physics props and their world let go, and its level mesh no longer kept (ragdolls_props.c) */ ragdolls_props_map_left(); ragdolls_props_reset();)
 	widgets_dispose_from_old_map();
 	object_types_dispose_from_old_map();
 	lights_dispose_from_old_map();
@@ -3986,7 +3986,7 @@ long object_new(
 				made shadowless (scenery, devices, equipment) casts a dynamic
 				shadow after all, unless it "does not cast shadow" too. Read on
 				an MCC map alone: no other map's tools set the bit */
-				if (mcc_cache_tags_loaded() &&
+				if ((mcc_cache_tags_loaded() HALO2(/* port: or a Halo 2 level's object whose lightmap shadow mode is "always" (h2_weapons.c writes the bit as the level loads) */ || h2_scripts_level_fast())) &&
 					TEST_FLAG(object_definition->object.flags, _object_mcc_cast_shadow_by_default_bit) &&
 					!TEST_FLAG(object_definition->object.flags, _object_does_not_cast_shadow_bit))
 				{
@@ -4338,7 +4338,7 @@ static boolean object_update(
 		{
 			HALO_PERF_BEGIN(_halo_perf_objects_nodes);
 			object_compute_node_matrices(object_index);
-			HALO_PERF_END(_halo_perf_objects_nodes); HALO2(if (object->object.type == _object_type_machine) { void h2_machine_riders_end(long machine_index); h2_machine_riders_end(object_index); })
+			HALO_PERF_END(_halo_perf_objects_nodes); HALO2(if (object->object.type == _object_type_machine) { void h2_machine_riders_end(long machine_index); /* port: a swinging prop's nodes where it is drawn, its collision with them (ragdolls_props.c); then its riders moved */ ragdolls_props_swing_nodes_apply(object_index); h2_machine_riders_end(object_index); })
 		}
 
 		if (elevator_sampled)
@@ -4545,9 +4545,9 @@ long object_new_by_name(
 			name->runtime_scenario_datum_index,
 			placement_tag_block_element_size);
 
-	return object_new_from_scenario(
+	return HALO2(/* port: a Halo 2 level's crate a script made: a physics prop from the next tick (ragdolls_props.c) */ ragdolls_props_made_by_name)(object_new_from_scenario(
 		object,
-		palette);
+		palette));
 }
 
 void objects_scripting_attach(
@@ -5998,17 +5998,24 @@ static void object_compute_change_colors(
 				struct object_change_color_definition);
 
 			/* port: MCC signed RGB functions are clamped below, after darkening. */
+			real change_color_value = change_color->scaled_by ?
+				OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by) : 0.f;
+
 			if (change_color->scaled_by && !mcc_object_color_extrapolate(
 				&object->object.outgoing_change_colors[cc_index], change_color->scale_flags,
 				&change_color->color_lower_bound, &change_color->color_upper_bound,
-				OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by)))
+				change_color_value))
 			{
+				/* port: Halo 2 mode: a function value outside 0..1 here (a
+				fusion coil's as it blows up, -18) is held to it, as the
+				Xbox's release build, with no assert, kept the color sane */
+				HALO2(if (HALO2_MODE()) { static int h2_said; if ((change_color_value < 0.f || change_color_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f: held to 0..1", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, change_color_value); change_color_value = change_color_value < 0.f ? 0.f : change_color_value > 1.f ? 1.f : change_color_value; })
 				rgb_colors_interpolate(
 					&object->object.outgoing_change_colors[cc_index],
 					change_color->scale_flags,
 					&change_color->color_lower_bound,
 					&change_color->color_upper_bound,
-					OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by));
+					change_color_value);
 			}
 
 			if (change_color->darken_by)

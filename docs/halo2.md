@@ -33,13 +33,33 @@ ship: bring your own copy of MCC.
 
 - The 32-bit Linux build and the 64-bit macOS and Linux builds
   (`configure.py --halo2`). Windows doesn't yet.
-- Zanzibar, Ascension, Coagulation and the other multiplayer maps with
-  vehicles play: the level at its lightmaps' full light, its scenery,
-  weapons, items and vehicles by Halo 2's rules, its bitmaps read from your
-  `textures.dat`, with Halo 2's own HUD.
-- Beaver Creek, Midship and Lockout (the maps with no vehicles) are refused
-  for now: their tags come out of the level maker damaged, and the game says
-  so instead of loading them.
+- Zanzibar, Ascension, Coagulation, Beaver Creek, Midship, Lockout and the
+  other multiplayer maps play: the level at its lightmaps' full light, its
+  scenery, weapons, items and vehicles by Halo 2's rules, its bitmaps read
+  from your `textures.dat`, with Halo 2's own HUD.
+- A multiplayer map has every weapon and vehicle it holds, not only those
+  its level places: Coagulation's carbine, beam rifle, energy sword, Brute
+  plasma rifle, Scorpion, Wraith and Spectre. Its Scorpion, Wraith and
+  turret spots are the game type's to fill: empty with the stock game types
+  (the map's default), filled with a game type file's `vehicles.red` and
+  `vehicles.blue` at `"pc"` (every vehicle), and `"scorpion"` (Scorpions and
+  Wraiths), `"rocket_warthog"` (Gauss Warthogs and Spectres), `"banshee"`,
+  `"gun_turret"` or `"custom"` with counts give those alone.
+- Players wear their Halo 2 emblem on their armour, the Spartan and the
+  Elite, and in split screen each player has their own profile's model.
+- A level's loose objects move (`port/linux/game/halo2/ragdolls_props.c`):
+  its crates, drums, tires, pallets, fusion coils and power modules are
+  rigid bodies with their physics models' shapes, masses and inertia, on
+  Rukus, Chupathingy's physics module (`port/third_party/rukus`: Jolt
+  Physics with a C interface, the copy the ragdolls use; a world of its
+  own, `h2_physics_jolt.cpp`). Shots, explosions, players and
+  vehicles knock them; they come to rest and sleep. Hinged ones (Zanzibar's
+  crane, the hanging lights, the awnings) swing. Midship's platform floats
+  in its phantom volume: struck, it dips and tilts, and comes back to where
+  the level has it. The machine that runs the game moves them and tells its
+  clients where they are. A build without Jolt moves them with a small
+  particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
+  the level placed it.
 - Campaign levels load (Cairo Station) when the 32-bit game has the memory
   for their make; they play without their AI and scripts.
 - Offline and split screen only. Halo 2 mode joins no online games and hosts
@@ -48,10 +68,10 @@ ship: bring your own copy of MCC.
 ## What doesn't yet
 
 Halo 2's object lighting, materials, bloom, sky and water, physics props,
-ragdolls, Territories, campaign AI, multiplayer bots, and the Windows
+ragdolls, campaign AI, multiplayer bots, and the Windows
 build. They come in the following steps.
 
-## Halo 3 (early)
+## Halo 3 (Beta)
 
 Halo 3 is a mode the same way, from the same units:
 
@@ -79,11 +99,7 @@ mission to its scripts' `game_won`.
   [kirklandsig/halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled),
   by kirklandsig and its contributors (GPL-3.0-or-later since 2026-10-27,
   CC0 before): many of the mode's Halo 2 game rules (AI, scripts, units,
-  vehicles, damage, weapons) were written from what it shows Halo 2 does,
-  and its library is vendored at commit 84bef2f1
-  (`port/third_party/halo2-decompiled`, GPL-3.0, off unless a build asks
-  for it with `configure.py --h2-decomp`; its leaf rules then with
-  `HALO_H2_DECOMP_LEAVES=1`).
+  vehicles, damage, weapons, the Territories game type) were written from what it shows Halo 2 does.
 
 ## For developers
 
@@ -104,13 +120,11 @@ mission to its scripts' `game_won`.
   `HALO_H2_OUTSIDE_COLLISION=0` (objects outside the level's BSP leaves -
   03b's Scarab at the end of its walk - collide only through clusters, as
   before), `HALO_H2_BOARDING=0`, `HALO_H2_RUN_AIM=0`, `HALO_H2_GRAPH_LIFT=0`.
-- The decompilation's rules (`HALO_H2_DECOMP_LEAVES=1`, `h2d_leaves.c`):
-  the perception entry (0x1e51a0) and the animation codecs' channel
-  decoders (0x28c470..0x28d840). Its oracle,
-  `HALO_H2_DECOMP_ORACLE=<file.tsv>` (`h2d_oracle.c`; with
-  `HALO_H2_DECOMP_ORACLE_JMAD=all` every graph), compares this port's rules
-  with the decompilation's on every MCC map; the tag window
-  (`h2_tag_window.c`) relocates a tag below the lowest mappable address
-  alone (`HALO_H2_TAG_WINDOW_RELOCATE=0` refuses such maps, `=all` relocates
-  every map's globals, a test of the rewrite).
+- The physics props: `HALO_H2_PHYSICS=full|reduced|off`,
+  `HALO_PHYSICS_ENGINE=particles` (the particle solver in a build with
+  Jolt), `HALO_H2_PHYSICS_LOG=1..3`, and the tests' `@props list`, `@props
+  boom NAME [n]`, `@props shoot NAME [n]`, `@props push NAME n vx vy vz`,
+  `@props hash`, `@props stats` in `HALO_TEST_COMMANDS`. The vehicles'
+  rigid hulls on Jolt (`h2_jolt_hull.c`: the Warthogs and the Scorpion) are
+  off unless `HALO_H2_JOLT_HULLS=1`.
 - The test range (`h2_range.c`, `tools/h2range`): test builds only.

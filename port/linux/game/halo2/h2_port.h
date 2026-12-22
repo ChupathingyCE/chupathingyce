@@ -135,6 +135,9 @@ extern struct cache_file_tag_instance *global_tag_instances;
 /* (Ark's halo_port_capacity.h, the desktop tier) the surfaces of one
 structure BSP Ark's renderer has room for; this engine's MAXIMUM_SURFACES_PER_STRUCTURE */
 #define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE 0x20000
+/* (render.h's MAXIMUM_SURFACES_PER_STRUCTURE in a build with the modes: the surfaces a structure BSP may hold.
+Halo 3 mode's level maker adds instances up to it: Longshore with every instance is about 361000) */
+#define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD 0x60000
 
 /* (Ark's physical_memory_map.h) the largest tag cache a level may ask for:
 Halo 2 mode's 64 MB (TAG_CACHE_MAXIMUM_SIZE is Halo 3 mode's larger one) */
@@ -146,9 +149,10 @@ does not read them yet (PLAN-next: texture streaming) */
 #define levels_dropped mipmap_pad
 #define BITMAP_LEVELS_DROPPED_STREAM 0x100
 
-/* (Ark's game_engine.h: Halo 2's Territories, held back: h2_port_stubs.c) */
+/* (Ark's game_engine.h: Halo 2's Territories, h2_territories.c) */
 #define MAXIMUM_TERRITORIES 8
 unsigned char territories_active(void); /* (boolean) */
+unsigned char assault_active(void); /* (boolean): h2_assault.c */
 /* (64-bit) a pointer into the Xbox address space as the 32-bit address the
 data hold, and back (cseries/xbox_address.h; the same value on a 32-bit
 build). Expanded where used, after cseries.h */
@@ -158,6 +162,16 @@ build). Expanded where used, after cseries.h */
 what a 32-bit field of the game's structures points to; freed with the
 game's free) */
 void *h2_window_calloc(unsigned long count, unsigned long size);
+
+#if defined(__linux__) && defined(HALO_MUSL)
+/* (musl, the static server's C library: no 64-suffixed file calls and no
+glibc heap tuning; h2_host_compat.c's, under the names the units declare) */
+#define pread64 h2_host_pread64
+#define pwrite64 h2_host_pwrite64
+#define ftruncate64 h2_host_ftruncate64
+#define fallocate64 h2_host_fallocate64
+#define mallopt h2_host_mallopt
+#endif
 
 #if !defined(__linux__)
 /* (a host without Linux's anonymous memory files, fopencookie and glibc's

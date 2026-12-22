@@ -27,7 +27,9 @@ enum
 {
 	H3_LEVEL_WHY_SIZE = 192,
 	/* the make's version (the header's 0x704: what made the level's tags) */
-	H3_LEVEL_MAKE_VERSION = 12,
+	H3_LEVEL_MAKE_VERSION = 27,
+	/* (a shield shader's padding, 0x40: Halo 3's colours of it follow, a hit's then the overshield's) */
+	H3_SHIELD_LOOK_MARK = 0x68337368,
 };
 
 /* ---------- structures */
@@ -153,6 +155,21 @@ const struct h3_level_water *h3_level_water(long shader_tag_index);
 read) the range of the tag cache a made level's BSP already lies in - served
 from there when the loader reads it -: FALSE if none */
 boolean h3_level_direct_in_place_range(unsigned char **first, unsigned char **end);
+
+/* (tests, HALO_H3_COLLISION_LOG=1) the collision surfaces the map gave the
+level made last: a point on each, its normal, the placement of instanced
+geometry it belongs to (NONE: the level's own), the map's surface flags,
+its corners and material, how far its farthest corner is from the point,
+and whether the point just in front of it is in the solid of the map's own
+collision BSP; the count */
+struct h3_level_collision_sample
+{
+	float point[3], normal[3], across;
+	long piece;
+	unsigned char flags, corners, front_solid;
+	short material;
+};
+long h3_level_collision_samples(struct h3_level_collision_sample const **samples);
 
 /* the main menu's sky explosions (fx_explosion_*: their channels flash by functions of time the
 make cannot play): how many maps flash, each one's bitmap tag path, and its texels at a time - its

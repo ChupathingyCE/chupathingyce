@@ -1076,7 +1076,7 @@ boolean scenario_trigger_volume_test_point(
 	trigger_volume = TAG_BLOCK_GET_ELEMENT(
 		&global_scenario_get()->trigger_volumes,
 		trigger_volume_index,
-		struct scenario_trigger_volume); HALO2({ real_matrix4x3 const *h2_trigger_volume_node_matrix(short trigger_volume_index); real_matrix4x3 inverse; real_matrix4x3 const *node_matrix; if (*(unsigned short const *)(trigger_volume->unused + 0) == 0xB7B7) { if (!(node_matrix = h2_trigger_volume_node_matrix(trigger_volume_index))) return FALSE; matrix4x3_inverse(node_matrix, &inverse); matrix4x3_transform_point(&inverse, position, &h2_local); position = &h2_local; } })
+		struct scenario_trigger_volume); HALO2({ real_matrix4x3 const *h2_trigger_volume_node_matrix(short trigger_volume_index); real_matrix4x3 inverse; real_matrix4x3 const *node_matrix; if (HALO2_MODE() && *(unsigned short const *)(trigger_volume->unused + 0) == 0xB7B7) { if (!(node_matrix = h2_trigger_volume_node_matrix(trigger_volume_index))) return FALSE; matrix4x3_inverse(node_matrix, &inverse); matrix4x3_transform_point(&inverse, position, &h2_local); position = &h2_local; } })
 
 	switch (trigger_volume->type)
 	{
@@ -1768,8 +1768,12 @@ void scenario_structure_bsp_loaded_halo3(
 {
 	void h3_level_native_bitmaps_warm(void);
 	boolean halo3_mode_active(void);
+	boolean cache_file_open_is_direct(void);
 
-	if (halo3_mode_active())
+	/* (only while a made level is the map open: a campaign's end loads the
+	ui map, a cache file of its own, and the made level's bitmap records
+	name tags that map doesn't have - it halted as no tag index) */
+	if (halo3_mode_active() && cache_file_open_is_direct())
 		h3_level_native_bitmaps_warm();
 }
 #endif

@@ -32,6 +32,7 @@ Xenia:
   @equip gp stats          the player's rules as made (once)
   @equip gp hurt POINTS    POINTS of plain damage on the player (no effect, no direction)
   @equip gp heal           shields and body full
+  @equip gp put X Y Z YAW  the player put at X Y Z exactly, facing YAW degrees
   @equip gp line           one line now
   @equip gp script FILE    FILE's "TICKS COMMAND" lines, each that many ticks on
   @equip gp armed FILE     the same, once the player holds a weapon in a game
@@ -40,6 +41,7 @@ Xenia:
 
 #include "cseries.h"
 #include "h3_gameplay.h"
+#include "h3_level.h"
 
 #include "game/game_globals.h"
 #include "objects/damage.h"
@@ -218,6 +220,22 @@ static boolean h3_gameplay_boarding_level_any(void)
 	return answer;
 }
 
+/* (the two below) a Halo 2 level's seat the same: Halo 2 offers the seat
+whose entrance is nearest, within its entry radius, as Halo 3 does - this
+engine's nearer of the entrance and the seat itself, and its liking for
+the driver's seat, gave the Warthog's driver's seat at the turret's
+entrance, so its gunner's could not be had. HALO_H2_SEAT_BY_ENTRANCE=0:
+as before */
+static boolean h2_gameplay_seat_by_entrance(void)
+{
+	boolean h2_rules_level(void);
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H2_SEAT_BY_ENTRANCE") && !atoi(getenv("HALO_H2_SEAT_BY_ENTRANCE"));
+	return !off && h2_rules_level();
+}
+
 boolean h3_gameplay_boarding_level(void)
 {
 	static int off = -1;
@@ -267,7 +285,7 @@ boolean h3_gameplay_seat_by_entrance(void)
 
 	if (off < 0)
 		off = getenv("HALO_H3_SEAT_BY_ENTRANCE") && !atoi(getenv("HALO_H3_SEAT_BY_ENTRANCE"));
-	return !off && h3_gameplay_boarding_level_any();
+	return !off && (h3_gameplay_boarding_level_any() || h2_gameplay_seat_by_entrance());
 }
 
 /* (units.c's unit_find_nearby_seat) a Halo 3 level's nearest seat offered,
@@ -280,7 +298,7 @@ boolean h3_gameplay_nearest_seat(void)
 
 	if (off < 0)
 		off = getenv("HALO_H3_NEAREST_SEAT") && !atoi(getenv("HALO_H3_NEAREST_SEAT"));
-	return !off && h3_gameplay_boarding_level_any();
+	return !off && (h3_gameplay_boarding_level_any() || h2_gameplay_seat_by_entrance());
 }
 
 /* (units.c's unit_find_nearby_seat) on a Halo 3 level a
@@ -351,6 +369,8 @@ void h3_gameplay_map_loaded(void)
 #include "game/game.h"
 #include "game/game_globals.h"
 #include "game/players.h"
+#include "game/game_engine.h"
+#include "items/items.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
@@ -365,6 +385,8 @@ void h3_gameplay_map_loaded(void)
 #include "units/bipeds.h"
 #include "camera/observer.h"
 #include "physics/collisions.h"
+#include "physics/bsp3d.h"
+#include "h3_level.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -928,10 +950,28 @@ static void gp_script(char const *path)
 	platform_log("gp: script %s: %ld commands", path, count);
 }
 
+/* (tests, "@equip gp player N": the local player the probe's commands act on, 0 the first - a split screen's second
+looked at by its first) */
+static short gp_local_player;
+
 static struct unit_datum *gp_unit(long *unit_index)
 {
-	long player_index = local_player_get_player_index(0);
+	long player_index = local_player_get_player_index(gp_local_player);
 	struct player_datum *p = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	/* (a copy with no such local player - a dedicated server: the game's player of that place) */
+	if (!p && player_data)
+	{
+		struct data_iterator iterator;
+		struct player_datum *each;
+
+		data_iterator_new(&iterator, player_data);
+		while (!p && (each = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (each->local_player_index == NONE && DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) == gp_local_player)
+				p = each;
+		}
+	}
 
 	*unit_index = p ? p->unit_index : NONE;
 	return p && p->unit_index != NONE ? unit_try_and_get(p->unit_index) : NULL;
@@ -1067,6 +1107,8 @@ against the vehicle he sits in, and that vehicle's motion from its own
 displacement (not any rule's output), every N ticks */
 static char const *gp_short_name(long definition_index);
 
+enum { GP3_PARK_KINDS = 16 };
+
 static struct
 {
 	long cam_every, veh_every;
@@ -1075,6 +1117,12 @@ static struct
 	long veh_last_index;
 	long park_vehicle;
 	real park_body;
+	/* ("parkhold": where the parked vehicle is held every tick) */
+	boolean park_held;
+	long park_kinds[GP3_PARK_KINDS];     /* (definitions; 0 none yet) */
+	real park_rises[GP3_PARK_KINDS];
+	real_point3d park_at;
+	real_vector3d park_forward, park_up;
 } gp3 = { 0, 0, -1, { 0.0f, 0.0f, 0.0f }, NONE, NONE, -1.0f };
 
 static void gp3_trace(long tick)
@@ -1083,6 +1131,12 @@ static void gp3_trace(long tick)
 	struct unit_datum *unit = gp_unit(&unit_index);
 	struct object_datum *vehicle;
 
+	if (gp3.park_held && gp3.park_vehicle != NONE && (vehicle = object_try_and_get(gp3.park_vehicle)) != NULL)
+	{
+		object_set_position(gp3.park_vehicle, &gp3.park_at, &gp3.park_forward, &gp3.park_up);
+		memset(&vehicle->object.translational_velocity, 0, sizeof(vehicle->object.translational_velocity));
+		memset(&vehicle->object.angular_velocity, 0, sizeof(vehicle->object.angular_velocity));
+	}
 	/* (the parked vehicle's body on every change, in points of its made maximum) */
 	if (gp3.park_vehicle != NONE && (vehicle = object_try_and_get(gp3.park_vehicle)) != NULL &&
 		fabsf(vehicle->object.body_vitality - gp3.park_body) > 1e-7f)
@@ -1650,6 +1704,11 @@ static boolean gp_test_command(char const *command)
 	if (strncmp(command, "@equip gp ", 10))
 		return FALSE;
 	command += 10;
+	if (sscanf(command, "player %ld", &n) == 1)
+	{
+		gp_local_player = (short)(n >= 0 && n < MAXIMUM_LOCAL_PLAYERS ? n : 0);
+		return TRUE;
+	}
 	unit = gp_unit(&unit_index);
 	if (sscanf(command, "trace %ld", &n) == 1)
 	{
@@ -1894,6 +1953,271 @@ static boolean gp_test_command(char const *command)
 		else
 			platform_log("gp: vol %s: no such trigger volume", name);
 	}
+	else if (!strncmp(command, "surfaces", 8))
+	{
+		/* ("surfaces", with HALO_H3_COLLISION_LOG=1: the game's collision
+		tested across every collision surface the map gave the level -
+		h3_level_collision_samples: from just in front of each one's middle to
+		just behind it, against the level, scenery and machines, as a walking
+		player meets them. A surface nothing is hit at is one the made level
+		lost: counted for the level's own and for each placement of instanced
+		geometry, the worst placements named) */
+		struct h3_level_collision_sample const *samples;
+		long count = h3_level_collision_samples(&samples);
+		long i, tested = 0, missed = 0, level_tested = 0, level_missed = 0, breakable = 0, breakable_missed = 0, outside = 0, farther = 0, missed_cut = 0, own_solid = 0;
+		long missed_wide = 0, piece_missed_wide = 0, level_missed_wide = 0, pieces_wide = 0;
+		long piece = NONE - 1, piece_tested = 0, piece_missed = 0, pieces = 0, pieces_missing = 0, pieces_partly = 0;
+		float piece_at[3] = { 0.0f, 0.0f, 0.0f };
+		unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+			FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit);
+
+		for (i = 0; i <= count; i++)
+		{
+			struct h3_level_collision_sample const *sample = i < count ? &samples[i] : NULL;
+
+			if (!sample || sample->piece != piece)
+			{
+				if (piece >= 0 && piece_tested)
+				{
+					pieces++;
+					if (piece_missed == piece_tested)
+						pieces_missing++;
+					else if (piece_missed * 10 > piece_tested)
+						pieces_partly++;
+					if (piece_missed_wide)
+						pieces_wide++;
+					if (piece_missed * 10 > piece_tested || piece_missed_wide)
+						platform_log("gp surfaces: placement %ld about %.2f %.2f %.2f: %ld of its %ld surfaces have no collision (%ld of them "
+							"a quarter unit or more across)", piece, piece_at[0], piece_at[1], piece_at[2], piece_missed, piece_tested,
+							piece_missed_wide);
+				}
+				piece_tested = piece_missed = piece_missed_wide = 0;
+				if (sample)
+				{
+					piece = sample->piece;
+					memcpy(piece_at, sample->point, sizeof(piece_at));
+				}
+			}
+			if (sample)
+			{
+				real_point3d from;
+				real_vector3d along;
+				struct collision_result hit;
+				boolean met;
+
+				/* (the map's flag 0x10: a surface marked not valid, left out) */
+				if (sample->flags & 0x10)
+					continue;
+				/* (and one whose front is solid in the map's own collision BSP:
+				nothing reaches it there either) */
+				if (sample->front_solid)
+				{
+					own_solid++;
+					continue;
+				}
+				from.x = sample->point[0] + 0.05f * sample->normal[0];
+				from.y = sample->point[1] + 0.05f * sample->normal[1];
+				from.z = sample->point[2] + 0.05f * sample->normal[2];
+				along.i = -0.1f * sample->normal[0];
+				along.j = -0.1f * sample->normal[1];
+				along.k = -0.1f * sample->normal[2];
+				/* (a surface whose front is not in the level's leaves - a piece's
+				part sunk in the ground or in a wall - is not one a player meets,
+				and no test from there finds anything: counted apart) */
+				if (bsp3d_test_point(global_bsp3d_get(), 0, &from) == NONE)
+				{
+					outside++;
+					continue;
+				}
+				met = collision_test_vector(flags, &from, &along, NONE, &hit);
+				/* (nothing met from so near: from farther in front - the near
+				point may lie in a neighbouring piece's solid, where a test finds
+				nothing - and met only if what is hit is at the surface) */
+				{
+					static float const fronts[3] = { 0.2f, 0.5f, 1.0f };
+					int f;
+
+					for (f = 0; !met && f < 3; f++)
+					{
+						real_point3d far_from;
+						real_vector3d far_along;
+						struct collision_result far_hit;
+
+						far_from.x = sample->point[0] + fronts[f] * sample->normal[0];
+						far_from.y = sample->point[1] + fronts[f] * sample->normal[1];
+						far_from.z = sample->point[2] + fronts[f] * sample->normal[2];
+						far_along.i = -(fronts[f] + 0.05f) * sample->normal[0];
+						far_along.j = -(fronts[f] + 0.05f) * sample->normal[1];
+						far_along.k = -(fronts[f] + 0.05f) * sample->normal[2];
+						if (bsp3d_test_point(global_bsp3d_get(), 0, &far_from) != NONE &&
+							collision_test_vector(flags, &far_from, &far_along, NONE, &far_hit) &&
+							fabsf(far_hit.t * (fronts[f] + 0.05f) - fronts[f]) < 0.03f)
+						{
+							met = TRUE;
+							hit = far_hit;
+							farther++;
+						}
+					}
+				}
+				tested++, piece_tested++;
+				if (sample->piece < 0)
+					level_tested++;
+				if (sample->flags & 8)
+				{
+					if (breakable++ < 12)
+						platform_log("gp surfaces: breakable surface at %.2f %.2f %.2f (normal %.2f %.2f %.2f, material %d, placement %ld): %s",
+							sample->point[0], sample->point[1], sample->point[2], sample->normal[0], sample->normal[1], sample->normal[2],
+							(int)sample->material, sample->piece, met ? "collision" : "no collision");
+				}
+				if (!met)
+				{
+					missed++, piece_missed++;
+					if (sample->corners > 8)
+						missed_cut++;
+					/* (one a player could fit through: a quarter unit or more from the point to its farthest corner) */
+					if (sample->across >= 0.25f)
+					{
+						missed_wide++, piece_missed_wide++;
+						if (sample->piece < 0)
+							level_missed_wide++;
+					}
+					if (sample->piece < 0)
+					{
+						if (level_missed++ < 40)
+							platform_log("gp surfaces: the level's own surface at %.2f %.2f %.2f (normal %.2f %.2f %.2f, flags %x, material %d) "
+								"has no collision", sample->point[0], sample->point[1], sample->point[2], sample->normal[0], sample->normal[1],
+								sample->normal[2], (unsigned)sample->flags, (int)sample->material);
+					}
+					else if (sample->across >= 0.25f ? piece_missed_wide <= 6 : piece_missed <= 2)
+						platform_log("gp surfaces: placement %ld: its surface at %.2f %.2f %.2f (normal %.2f %.2f %.2f, flags %x, %d corners, "
+							"%.2f across) has no collision", sample->piece, sample->point[0], sample->point[1], sample->point[2],
+							sample->normal[0], sample->normal[1], sample->normal[2], (unsigned)sample->flags, (int)sample->corners,
+							sample->across);
+					if (sample->flags & 8)
+						breakable_missed++;
+				}
+			}
+		}
+		platform_log("gp %ld: surfaces: %ld tested, %ld without collision; the level's own %ld, %ld without; %ld placements, %ld with none "
+			"of their collision, %ld more missing over a tenth; breakable %ld, %ld without; %ld more surfaces face no leaf of the level "
+			"(not tested), %ld more lie behind another face of their own BSP (not tested); %ld of those met were met only from farther "
+			"in front; %ld of those without have more than 8 corners; WIDE (a quarter unit or more across) without collision: %ld, the "
+			"level's own %ld, in %ld placements", (long)game_time_get(), tested, missed, level_tested, level_missed,
+			pieces, pieces_missing, pieces_partly, breakable, breakable_missed, outside, own_solid, farther, missed_cut, missed_wide,
+			level_missed_wide, pieces_wide);
+	}
+	else if (!strncmp(command, "near ", 5))
+	{
+		/* ("near X Y Z R": the scenery, machines and light fixtures whose
+		bounding sphere's centre is within R of the point - each one's kind,
+		origin, sphere, cluster and whether the engine counts it outside the
+		map; and what a test straight down from the point meets) */
+		real_point3d at, from;
+		real_vector3d down = { 0.0f, 0.0f, -3.0f };
+		struct object_iterator iterator;
+		struct object_datum *object;
+		struct collision_result hit;
+		float r = 1.0f;
+		long count = 0;
+
+		if (sscanf(command + 5, "%f %f %f %f", &at.x, &at.y, &at.z, &r) >= 3)
+		{
+			object_iterator_new(&iterator, FLAG(_object_type_scenery) | FLAG(_object_type_machine) | FLAG(_object_type_light_fixture), 0);
+			while ((object = object_iterator_next(&iterator)) != NULL)
+			{
+				real_point3d const *c = &object->object.bounding_sphere_center;
+				float d = sqrtf((c->x - at.x) * (c->x - at.x) + (c->y - at.y) * (c->y - at.y) + (c->z - at.z) * (c->z - at.z));
+
+				if (d > r)
+					continue;
+				count++;
+				platform_log("gp near: %s type %d origin %.2f %.2f %.2f sphere %.2f %.2f %.2f radius %.2f (%.2f away) cluster %d leaf %ld%s",
+					tag_get_name(object->definition_index), (int)object->object.type, object->object.position.x, object->object.position.y,
+					object->object.position.z, c->x, c->y, c->z, object->object.bounding_sphere_radius, d,
+					(int)object->object.location.cluster_index, (long)object->object.location.leaf_index,
+					TEST_FLAG(object->object.flags, _object_outside_of_map_bit) ? ", OUTSIDE THE MAP" : "");
+			}
+			from = at;
+			from.z += 1.5f;
+			if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+				&from, &down, NONE, &hit))
+			{
+				object = hit.type == _collision_result_object && hit.object_index != NONE ? (struct object_datum *)object_try_and_get(hit.object_index) : NULL;
+				platform_log("gp near: down from %.2f over it: met %s at z %.2f", 1.5f, object ? tag_get_name(object->definition_index) : "the level",
+					hit.point.z);
+			}
+			else
+				platform_log("gp near: down from 1.50 over it: nothing within 3");
+			platform_log("gp %ld: near %.2f %.2f %.2f: %ld objects within %.2f, the point's leaf %ld", (long)game_time_get(), at.x, at.y, at.z,
+				count, r, (long)bsp3d_test_point(global_bsp3d_get(), 0, &at));
+		}
+	}
+	else if (!strncmp(command, "rays ", 5))
+	{
+		/* ("rays FILE": each line of FILE "X Y Z DX DY DZ LABEL" a collision
+		test from X Y Z along DX DY DZ against what stops a living biped -
+		the level, scenery, machines -, its first hit logged: a level's walls
+		and floors checked at many places in one run) */
+		FILE *file = fopen(command + 5, "r");
+		char text[256];
+		long count = 0, hits = 0;
+
+		while (file && fgets(text, sizeof(text), file))
+		{
+			real_point3d from;
+			real_vector3d along;
+			char label[64] = "";
+			struct collision_result hit;
+
+			if (sscanf(text, "%f %f %f %f %f %f %63s", &from.x, &from.y, &from.z, &along.i, &along.j, &along.k, label) < 6)
+				continue;
+			count++;
+			if (collision_test_vector(_collision_test_for_bipeds_living_flags, &from, &along, unit_index, &hit))
+			{
+				struct object_datum *object = hit.type == _collision_result_object && hit.object_index != NONE ? (struct object_datum *)object_try_and_get(hit.object_index) : NULL;
+
+				hits++;
+				platform_log("gp ray %s: hit at %.3f %.3f %.3f (t %.4f) type %d surface %ld flags %x breakable %d %s", label, hit.point.x,
+					hit.point.y, hit.point.z, hit.t, (int)hit.type, hit.surface_index, (unsigned)hit.flags, (int)hit.breakable_surface_index,
+					object ? tag_get_name(object->definition_index) : "level");
+			}
+			else
+				platform_log("gp ray %s: miss", label);
+		}
+		if (file)
+			fclose(file);
+		platform_log("gp %ld: rays %s: %ld tests, %ld hits", (long)game_time_get(), command + 5, count, hits);
+	}
+	else if (!strncmp(command, "put ", 4))
+	{
+		/* ("put X Y Z YAW": the player put at X Y Z as given, facing YAW
+		degrees - "tp" puts him on the level's own ground under the point,
+		which is not where a floor made of an object is) */
+		float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f;
+		real_point3d at;
+		real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
+
+		if (sscanf(command + 4, "%f %f %f %f", &x, &y, &z, &yaw) >= 3)
+		{
+			struct player_control *player_control_get(short local_player_index);
+			struct player_control *control = player_control_get(gp_local_player);
+			float turned = fmodf(yaw * 0.017453292f, 2.0f * (float)_pi);
+
+			if (!(turned >= 0.0f))
+				turned += 2.0f * (float)_pi;
+			if (!(turned >= 0.0f && turned < 2.0f * (float)_pi))
+				turned = 0.0f;
+			at.x = x, at.y = y, at.z = z;
+			forward.i = (real)cos(turned);
+			forward.j = (real)sin(turned);
+			forward.k = 0.0f;
+			object_set_position(unit_index, &at, &forward, &up);
+			if (control)
+				control->desired_angles.yaw = turned, control->desired_angles.pitch = 0.0f;
+			platform_log("gp %ld: put %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), x, y, z, yaw);
+		}
+	}
 	else if (!strncmp(command, "tp ", 3))
 	{
 		/* ("tp X Y YAW": the player put on the ground at X Y,
@@ -1931,7 +2255,7 @@ static boolean gp_test_command(char const *command)
 		object_set_position(unit_index, &at, &forward, &up);
 		{
 			struct player_control *player_control_get(short local_player_index);
-			struct player_control *control = player_control_get(0);
+			struct player_control *control = player_control_get(gp_local_player);
 
 			/* (the yaw in 0..2 pi, as the engine's angles are - a negative one (the graphics factory's -1.9, -90,
 			-180) failed player_control_modify_desired_angles' valid_euler_angles2d the next update and the game
@@ -2046,6 +2370,40 @@ static boolean gp_test_command(char const *command)
 			}
 		}
 	}
+	else if (!strncmp(command, "item ", 5))
+	{
+		/* ("item NAME X Y Z": the equipment of that whole tag name made at a place, at rest there as a placed powerup is) */
+		char name[128];
+		float place[3];
+		long found = NONE;
+
+		size_t length = strlen(command + 5);
+		int numbers = 0;
+
+		/* (a tag's name may hold spaces: the place is the last three words) */
+		while (length > 0 && numbers < 3)
+			if (command[5 + --length] == ' ')
+				numbers++;
+		snprintf(name, sizeof(name), "%.*s", (int)length, command + 5);
+		if (numbers == 3 && sscanf(command + 5 + length, "%f %f %f", &place[0], &place[1], &place[2]) == 3)
+			found = tag_loaded('eqip', name);
+		if (found != NONE)
+		{
+			struct object_placement_data data;
+			long item_index;
+
+			object_placement_data_new(&data, found, NONE);
+			data.position.x = place[0];
+			data.position.y = place[1];
+			data.position.z = place[2];
+			item_index = object_new(&data);
+			if (item_index != NONE)
+				SET_FLAG(object_get(item_index)->object.flags, _object_at_rest_bit, TRUE);
+			platform_log("gp: item %s: object %lx", name, item_index);
+		}
+		else
+			platform_log("gp: item %s: none", command + 5);
+	}
 	else if (!strncmp(command, "vehicle ", 8))
 	{
 		/* ("vehicle NAME": the vehicle whose tag name ends in NAME made 3 world
@@ -2133,11 +2491,12 @@ static boolean gp_test_command(char const *command)
 		if (sscanf(command + 10, "%63s %f", name, &d) >= 1)
 		{
 			tag_iterator_new(&tags, 'vehi');
-			while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+			/* (the level's made Halo 3 vehicle, h2\vehicles\NAME, before the kit's stand-in of the same name, as "vehicle NAME") */
+			while ((tag_index = tag_iterator_next(&tags)) != NONE)
 			{
 				char const *n = tag_get_name(tag_index), *slash = n ? strrchr(n, '\\') : NULL;
 
-				if (slash && !strcmp(slash + 1, name))
+				if (slash && !strcmp(slash + 1, name) && (found == NONE || (!strncmp(n, "h2\\", 3) && strncmp(tag_get_name(found), "h2\\", 3))))
 					found = tag_index;
 			}
 			if (found != NONE)
@@ -2160,6 +2519,96 @@ static boolean gp_test_command(char const *command)
 			else
 				platform_log("gp parkfront: no vehicle %s", name);
 		}
+	}
+	else if (!strncmp(command, "parkseat ", 9) || !strncmp(command, "parkrider ", 10))
+	{
+		/* ("parkseat SEAT": the player put in the seat of the vehicle parkfront made, getting in as from outside;
+		"parkrider SEAT": the dummy. SEAT a seat's label, or "driver": its first driver's seat) */
+		boolean rider = command[4] == 'r';
+		long who = rider ? gp.dummy : unit_index;
+		char const *label = command + (rider ? 10 : 9);
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		short seat = NONE, k;
+
+		for (k = 0; vehicle && seat == NONE && k < unit_definition_get(vehicle->definition_index)->unit.seats.count; k++)
+		{
+			struct unit_seat const *s = TAG_BLOCK_GET_ELEMENT(&unit_definition_get(vehicle->definition_index)->unit.seats, k, struct unit_seat);
+
+			if (!strcmp(label, "driver") ? TEST_FLAG(s->flags, _unit_seat_driver_bit) != 0 : !strcmp(label, s->label))
+				seat = k;
+		}
+		if (vehicle && seat != NONE && who != NONE && who != 0 && object_try_and_get(who))
+			platform_log("gp %ld %s: seat %d: %s", (long)game_time_get(), rider ? "parkrider" : "parkseat", (int)seat,
+				unit_enter_seat(who, gp3.park_vehicle, seat) ? "in" : "not in");
+	}
+	else if (!strncmp(command, "parkhome ", 9))
+	{
+		/* ("parkhome X Y Z YAW": the vehicle parkfront made put there, at rest, and no longer held) */
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		float x, y, z, yaw;
+
+		gp3.park_held = FALSE;
+		if (vehicle && sscanf(command + 9, "%f %f %f %f", &x, &y, &z, &yaw) == 4)
+		{
+			real_point3d at = { x, y, z };
+			real_vector3d forward = { cosf(yaw / 57.29578f), sinf(yaw / 57.29578f), 0.0f }, up = { 0.0f, 0.0f, 1.0f };
+
+			object_set_position(gp3.park_vehicle, &at, &forward, &up);
+			memset(&vehicle->object.translational_velocity, 0, sizeof(vehicle->object.translational_velocity));
+			memset(&vehicle->object.angular_velocity, 0, sizeof(vehicle->object.angular_velocity));
+		}
+	}
+	else if (!strncmp(command, "parkhold ", 9))
+	{
+		/* ("parkhold X Y Z FI FJ FK UI UJ UK": the vehicle parkfront made held there every tick, facing so - a
+		measured place and facing, for a picture from a measured camera; "parkhold off": let go.
+		"parkhold rest X Y Z ...": first, while it rests there by itself, how much higher its own origin rests than
+		the measured one is kept for its kind (its model's origin need not be the measured vehicle's), and every hold
+		of that kind is raised by it; a vehicle resting elsewhere or overturned keeps what its kind had) */
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		boolean rest = !strncmp(command + 9, "rest ", 5);
+		float v[9];
+		long k, slot = NONE;
+
+		gp3.park_held = vehicle && sscanf(command + (rest ? 14 : 9), "%f %f %f %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
+			&v[7], &v[8]) == 9;
+		for (k = 0; gp3.park_held && k < GP3_PARK_KINDS; k++)
+		{
+			if (slot == NONE && (gp3.park_kinds[k] == vehicle->definition_index || gp3.park_kinds[k] == 0))
+				slot = k;
+		}
+		if (gp3.park_held)
+		{
+			if (rest && slot != NONE)
+			{
+				real dx = vehicle->object.position.x - v[0], dy = vehicle->object.position.y - v[1];
+				real upright = vehicle->object.up.i * v[6] + vehicle->object.up.j * v[7] + vehicle->object.up.k * v[8];
+				boolean there = dx * dx + dy * dy < 1.5f * 1.5f && upright > 0.8f;
+
+				if (there || gp3.park_kinds[slot] == 0)
+					gp3.park_rises[slot] = there ? vehicle->object.position.z - v[2] : 0.0f;
+				gp3.park_kinds[slot] = vehicle->definition_index;
+				platform_log("gp %ld parkhold: %s rests at %.3f %.3f %.3f up %.3f %.3f %.3f (measured %.3f %.3f %.3f): %s, held %.3f higher",
+					(long)game_time_get(), gp_short_name(vehicle->definition_index), vehicle->object.position.x, vehicle->object.position.y,
+					vehicle->object.position.z, vehicle->object.up.i, vehicle->object.up.j, vehicle->object.up.k, v[0], v[1], v[2],
+					there ? "there" : "not there", gp3.park_rises[slot]);
+			}
+			gp3.park_at.x = v[0], gp3.park_at.y = v[1];
+			gp3.park_at.z = v[2] + (slot != NONE && gp3.park_kinds[slot] == vehicle->definition_index ? gp3.park_rises[slot] : 0.0f);
+			gp3.park_forward.i = v[3], gp3.park_forward.j = v[4], gp3.park_forward.k = v[5];
+			gp3.park_up.i = v[6], gp3.park_up.j = v[7], gp3.park_up.k = v[8];
+		}
+	}
+	else if (!strcmp(command, "parkleave"))
+	{
+		/* ("parkleave": the player gets out of his seat, as by his button) */
+		platform_log("gp %ld parkleave: %s", (long)game_time_get(), unit_try_and_exit_seat(unit_index) ? "getting out" : "not out");
+	}
+	else if (!strcmp(command, "dummykill"))
+	{
+		/* ("dummykill": the dummy killed where it is - in a seat too) */
+		if (gp.dummy != NONE && gp.dummy != 0 && object_try_and_get(gp.dummy))
+			unit_kill(gp.dummy);
 	}
 	else if (!strcmp(command, "lookdummy"))
 	{
@@ -2644,6 +3093,40 @@ static boolean gp_test_command(char const *command)
 			platform_log("gp %ld vehlift: %.2f to z %.3f", (long)game_time_get(), (double)atof(command + 8), at.z);
 		}
 	}
+	else if (!strncmp(command, "vehdrop ", 8))
+	{
+		/* ("vehdrop DZ [PITCH]", mp-gaps: the vehicle the player left last put DZ wu over where he stands, at rest, its
+		nose PITCH degrees up, and let go - an empty vehicle coming down on a standing player) */
+		long vehicle_index = unit->object.parent_object_index == NONE ? unit->unit.last_vehicle_index : NONE;
+		struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+		float dz = 0.0f, pitch = 0.0f;
+
+		sscanf(command + 8, "%f %f", &dz, &pitch);
+		if (vehicle && vehicle->object.parent_object_index == NONE)
+		{
+			void h2_vehicle_physics_forget(long vehicle_index);
+			real_point3d at = unit->object.position;
+			real_vector3d forward = vehicle->object.forward, up;
+			float c = cosf(pitch * 0.0174533f), s = sinf(pitch * 0.0174533f);
+
+			forward.k = 0.0f;
+			if (normalize3d(&forward) < 0.01f)
+				forward.i = 1.0f, forward.j = 0.0f;
+			up.i = -forward.i * s, up.j = -forward.j * s, up.k = c;
+			forward.i *= c, forward.j *= c, forward.k = s;
+			at.z += dz;
+			object_set_position(vehicle_index, &at, &forward, &up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+			h2_vehicle_physics_forget(vehicle_index);
+			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
+			platform_log("gp %ld vehdrop: %s %.2f over the player (z %.3f), pitch %.1f, %ld ticks after he left it", (long)game_time_get(),
+				tag_get_name(vehicle->definition_index), (double)dz, at.z, (double)pitch,
+				(long)game_time_get() - (long)unit->unit.game_time_at_last_vehicle_exit);
+		}
+		else
+			platform_log("gp %ld vehdrop: no vehicle left", (long)game_time_get());
+	}
 	else if (!strncmp(command, "vehyaw ", 7))
 	{
 		/* ("vehyaw DEGREES": the vehicle the player sits in turned to
@@ -2961,6 +3444,17 @@ static boolean gp_test_command(char const *command)
 			dummy->object.shield_stun_ticks = 150;
 		}
 	}
+	else if (!strcmp(command, "dummyenemy"))
+	{
+		/* ("dummyenemy": the dummy put on a team that is not the player's - a made dummy is on none, and a sword's or a
+		hammer's lunge goes only at an enemy) */
+		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+
+		if (dummy)
+			dummy->object.owner_team_index = (short)(unit->object.owner_team_index == 1 ? 0 : 1);
+		platform_log("gp %ld dummyenemy: %s (the player's team %d)", (long)game_time_get(), dummy ? "on the other team" : "no dummy",
+			(int)unit->object.owner_team_index);
+	}
 	else if (!strcmp(command, "dummyheal"))
 	{
 		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
@@ -2980,12 +3474,69 @@ static boolean gp_test_command(char const *command)
 		unit->object.translational_velocity.i = unit->object.translational_velocity.j = unit->object.translational_velocity.k = 0.0f;
 		platform_log("gp: drop %.2f from z %.3f", h, unit->object.position.z - h);
 	}
+	else if (!strncmp(command, "flagdrop", 8))
+	{
+		/* ("flagdrop D": the player's team's flag put D world units in front of the player as a flag dropped away from
+		its stand - a capture the flag game's touch return and reset can then be timed; "flagdrop" alone: where it is) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		float d = -1.0f;
+
+		sscanf(command + 8, "%f", &d);
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			if (!weapon_is_flag(weapons.index) || weapon->object.owner_team_index != unit->object.owner_team_index)
+				continue;
+			if (d >= 0.0f && weapon->object.parent_object_index == NONE)
+			{
+				real_point3d at = unit->object.position;
+
+				at.x += unit->object.forward.i * d;
+				at.y += unit->object.forward.j * d;
+				at.z += 0.3f;
+				object_set_position(weapons.index, &at, NULL, NULL);
+				/* (game_engine_ctf.c's "handled" bit: away from its stand) */
+				SET_FLAG(weapon->weapon.flags, 6, TRUE);
+				weapon->item.last_owned_time = game_time_get();
+			}
+			platform_log("gp %ld flag: team %d's at %.2f %.2f %.2f, %s, %.2f from the player", (long)game_time_get(),
+				(int)weapon->object.owner_team_index, weapon->object.position.x, weapon->object.position.y, weapon->object.position.z,
+				TEST_FLAG(weapon->weapon.flags, 6) ? "away" : "home", (real)sqrt(distance_squared3d(&weapon->object.position, &unit->object.position)));
+		}
+	}
 	else if (!strncmp(command, "act ", 4))
 	{
 		gp_act.flags = 0;
 		gp_act.ticks = 0;
 		sscanf(command + 4, "%lx %ld", &gp_act.flags, &gp_act.ticks);
 		gp_act.first_tick = NONE;
+	}
+	else if (!strcmp(command, "ball"))
+	{
+		/* ("ball": the player put on the nearest oddball lying in the level, to pick it up - the carrier's speed and score
+		can then be read) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		long nearest = NONE;
+		real best = 1e12f;
+
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			real d = distance_squared3d(&weapon->object.position, &unit->object.position);
+
+			if (weapon_is_flag(weapons.index) && weapon->object.parent_object_index == NONE && d < best)
+				best = d, nearest = weapons.index;
+		}
+		if (nearest != NONE)
+		{
+			real_point3d at = object_get(nearest)->object.position;
+
+			at.z += 0.1f;
+			object_set_position(unit_index, &at, NULL, NULL);
+		}
+		platform_log("gp %ld ball: %s", (long)game_time_get(), nearest != NONE ? "the player put on it" : "none lying in the level");
 	}
 	else if (!strncmp(command, "grenades ", 9))
 	{
@@ -3166,6 +3717,160 @@ static void pk_update(void)
 
 static volatile long gp_tick_now;
 
+/* ---------- loose items */
+
+/* (players.c, each item in a player's reach each tick) Halo 3 takes a loose
+weapon away 30 seconds after a player last held it or stood at it: one a
+player stands over stays, and its 30 seconds start as they leave. This engine
+counts from when it was last held (game_engine.c's game_engine_update_purge).
+At it: 0.75 world units kept a gun on the disc and 0.82 did not, whichever
+gun. A flag, a ball or a bomb keeps its own time: its return counts from it.
+A weapon the map itself made and nobody has held yet is left alone: this engine
+takes it away as it makes the next one in its place, so one kept would lie
+under the new one */
+#define ITEM_KEPT_REACH 0.78f
+#define ITEM_SPAWNS_KNOWN 512
+
+static struct
+{
+	long item_index;
+	/* (its time as it was made: another one, and it has been held since) */
+	long owned_time;
+} item_spawns[ITEM_SPAWNS_KNOWN];
+static long item_spawn_next;
+
+/* ---------- the player's shield */
+
+/* the colour and strength a unit's shield shader is drawn with on a Halo 3 level (h3_level.c's player_shield_write
+marked the shader): a hit's colour by the object's own functions, the overshield's while the shield is over whole - on
+all the while, gone over its last quarter. FALSE: another shader, drawn as it is */
+boolean h3_gameplay_shield_look(void const *shader, real vitality, long ticks_since_hit, real const *functions, real colour[3], real values[4])
+{
+	unsigned char const *tag = shader;
+	unsigned long mark = 0;
+	real over = (vitality - 1.0f) * 4.0f;
+	/* (a hit's arcs are over in a fifth of a second in Halo 3: whole two ticks, gone at the sixth. The object's own functions
+	take two seconds. HALO_H3_SHIELD_HIT_TICKS=0: as long as they do) */
+	static real gone = -1.0f, bright;
+	real left;
+	int i;
+
+	memcpy(&mark, tag + 0x40, 4);
+	if (mark != H3_SHIELD_LOOK_MARK)
+		return FALSE;
+	if (gone < 0.0f)
+	{
+		char const *ticks = getenv("HALO_H3_SHIELD_HIT_TICKS"), *share = getenv("HALO_H3_SHIELD_BRIGHT");
+
+		bright = share ? (real)atof(share) : 0.6f;
+		gone = ticks && atof(ticks) >= 0.0 ? (real)atof(ticks) : 6.0f;
+	}
+	left = ticks_since_hit == NONE ? 0.0f : gone > 2.0f ? (gone - (real)ticks_since_hit) / (gone - 2.0f) : 1.0f;
+	left = left > 1.0f ? 1.0f : left < 0.0f ? 0.0f : left;
+	over = over > 1.0f ? 1.0f : over < 0.0f ? 0.0f : over;
+	memcpy(colour, tag + (over > 0.0f ? 0x50 : 0x44), 3 * sizeof(real));
+	for (i = 0; i < 3; i++)
+		colour[i] *= bright;
+	for (i = 0; i < 4; i++)
+		values[i] = functions && functions[i] * left > over ? functions[i] * left : over;
+	return TRUE;
+}
+
+/* the shield over the player's own hands in first person, as Halo 3's hands have it (globals' first-person shield look):
+the unit's own shield shader with a hit's or the overshield's look, NULL while neither is on. HALO_H3_SHIELD_HANDS=0:
+never */
+void const *h3_gameplay_shield_hands(long unit_index, real const **colours, real const **values)
+{
+	static real hand_colours[4][3], hand_values[4];
+	static int off = -1;
+	struct object_datum const *object;
+	struct object_definition const *definition;
+	void const *shader;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SHIELD_HANDS") && !atoi(getenv("HALO_H3_SHIELD_HANDS"));
+	if (off || unit_index == NONE || !h3_level_direct_loaded())
+		return NULL;
+	object = object_get(unit_index);
+	definition = object_definition_get(object->definition_index);
+	if (definition->object.modifier_shader.index == NONE)
+		return NULL;
+	shader = tag_get('shdr', definition->object.modifier_shader.index);
+	if (!h3_gameplay_shield_look(shader, object->object.shield_vitality, object->object.shield_damage_decay_timer,
+			(real const *)object_get_function_values(unit_index), hand_colours[0], hand_values) ||
+		(hand_values[0] <= 0.0f && hand_values[1] <= 0.0f && hand_values[2] <= 0.0f && hand_values[3] <= 0.0f))
+	{
+		return NULL;
+	}
+	*colours = hand_colours[0];
+	*values = hand_values;
+	return shader;
+}
+
+/* ---------- the custom powerup (the yellow one) */
+
+/* (its default traits, as Halo 3's game types set them: 150% speed for 10 seconds) */
+enum { CUSTOM_POWERUP_PLAYERS = 128 };
+static struct { long unit_index, until; } custom_powerups[CUSTOM_POWERUP_PLAYERS];
+
+boolean h3_gameplay_powerup_take(long player_index, long unit_index, long definition_index)
+{
+	long slot = player_index & 0xFFFF;
+
+	if (!h3_level_direct_loaded() || slot >= CUSTOM_POWERUP_PLAYERS || strcmp(tag_get_name(definition_index), "h3\\powerups\\custom"))
+		return FALSE;
+	custom_powerups[slot].unit_index = unit_index;
+	custom_powerups[slot].until = game_time_get() + 10 * TICKS_PER_SECOND;
+	return TRUE;
+}
+
+real h3_gameplay_powerup_speed(long player_index, long unit_index)
+{
+	long slot = player_index & 0xFFFF;
+
+	/* (a Halo 3 level's alone: the table is not cleared between maps, so a
+	Halo 1 game after a Halo 3 one could meet its entry) */
+	if (!h3_level_direct_loaded())
+		return 1.0f;
+	return slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
+		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f;
+}
+
+/* (game_engine.c, each item the map's own placements make) */
+void h3_gameplay_item_spawned(long item_index)
+{
+	item_spawns[item_spawn_next].item_index = item_index;
+	item_spawns[item_spawn_next].owned_time = item_get(item_index)->item.last_owned_time;
+	item_spawn_next = (item_spawn_next + 1) % ITEM_SPAWNS_KNOWN;
+	/* (one made at rest - a powerup, hung where the map places it - stays there: a blast doesn't knock it down) */
+	if (h3_level_direct_loaded() && TEST_FLAG(item_get(item_index)->object.flags, _object_at_rest_bit))
+		SET_FLAG(item_get(item_index)->item.flags, _item_does_not_accelerate_bit, TRUE);
+}
+
+void h3_gameplay_item_reached(long unit_index, long item_index)
+{
+	struct item_datum *item;
+	struct object_datum *unit;
+	real dx, dy;
+	long spawn;
+
+	if (!h3_level_direct_loaded() || !game_engine_running())
+		return;
+	item = item_get(item_index);
+	if (item->object.parent_object_index != NONE || (weapon_try_and_get(item_index) && weapon_is_flag(item_index)))
+		return;
+	for (spawn = 0; spawn < ITEM_SPAWNS_KNOWN; spawn++)
+	{
+		if (item_spawns[spawn].item_index == item_index && item_spawns[spawn].owned_time == item->item.last_owned_time)
+			return;
+	}
+	unit = object_get(unit_index);
+	dx = item->object.position.x - unit->object.position.x;
+	dy = item->object.position.y - unit->object.position.y;
+	if (dx * dx + dy * dy <= ITEM_KEPT_REACH * ITEM_KEPT_REACH)
+		item->item.last_owned_time = game_time_get();
+}
+
 void h3_gameplay_update(void)
 {
 	/* (TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - for
@@ -3232,7 +3937,13 @@ void h3_gameplay_update(void)
 
 		h3_spec_grenades_update();
 		h3_spec_level_update();
-		/* (Halo 3's AI and vehicle rules) */
+		{
+			/* (the vehicles' canopies and hatches, h2_vehicle_boost.c) */
+			void h2_vehicle_hatches_update_halo3(void);
+
+			h2_vehicle_hatches_update_halo3();
+		}
+		/* (build round 2: spec h3/ai-*.md, vehicles.md) */
 		h3_spec_ai_update();
 		{
 			/* (more of Halo 3's AI rules, h3_spec_ai3.c) */
@@ -3287,7 +3998,147 @@ long test_virtual_pad_game_tick(void)
 	return gp_tick_now;
 }
 
+/* ---------- a team game's starts */
+
+/* most of a Halo 3 map's respawn points are no team's. In a game whose teams
+have their own starts (CTF, Bomb) either team may use them, and one inside
+the team's own respawn zone goes before the rest: Halo 3's zones add far more
+to a point than anything else that weighs on it, so a team comes back in its
+base until enemies hold it. */
+#define NEUTRAL_START_OUTSIDE_ZONE 0.001f
+
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
+{
+	return location->team_index == H3_NEUTRAL_TEAM && h3_level_direct_loaded();
+}
+
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)
+{
+	byte zones = ((byte const *)location)[H3_START_ZONES_OFFSET];
+
+	if (!h3_gameplay_neutral_start(location))
+		return 0.0f;
+	return VALID_INDEX(team_index, 2) && TEST_FLAG(zones, team_index) ? 1.0f : NEUTRAL_START_OUTSIDE_ZONE;
+}
+
+#include "game/game_engine_playlist.h"
+
+/* A Halo 3 level's stock game types play by Halo 3's own default variants of
+them, on every machine alike: how long a killed player waits, the wait a
+suicide adds, and the kills that win a Slayer game. This engine's stock
+variants carry Halo CE's (a Slayer player back at once, a Team Slayer player
+after 10 s, a King player after 5, King's hill never moved). The values are the defaults of Halo 3's
+built-in variants: Slayer 25 kills and 5 s, Team Slayer 50 and 5 s, Oddball 5 s
+(Team Oddball 10), Multi Flag and Assault 10 s, King of the Hill 3 s and a hill that moves; a
+suicide adds 10 s in all of them. A variant that is not one of the stock ones (a saved
+game type, a game mode's) is left as it is, and so is a score to win the lobby
+has set. King's and Oddball's scores to win are left alone: they count in
+seconds from Halo 3's lobby and in this engine's minutes otherwise. */
+void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	static struct
+	{
+		struct game_variant *(*build)(struct game_variant *variant);
+		char const *name;
+		long score_to_win;   /* (0: left alone) */
+		long respawn_seconds;
+		long suicide_seconds;
+	} const stock[] =
+	{
+		{ build_game_variant_slayer, "Slayer", 25, 5, 10 },
+		{ build_game_variant_team_slayer, "Team Slayer", 50, 5, 10 },
+		{ build_game_variant_oddball, "Oddball", 0, 5, 10 },
+		{ build_game_variant_team_oddball, "Team Oddball", 0, 10, 10 },
+		{ build_game_variant_ctf, "Multi Flag", 3, 10, 10 },
+		{ build_game_variant_king, "King of the Hill", 0, 3, 10 },
+		{ build_game_variant_team_king, "Team King", 0, 3, 10 },
+#ifdef HALO_GAME_BROWSER
+		{ build_game_variant_bomb, "Assault", 3, 10, 10 },
+#endif
+	};
+	int h3_net_score_seconds(void);
+	long k;
+
+	if (!variant || !h3_level_direct_loaded())
+		return;
+	for (k = 0; k < (long)NUMBEROF(stock); k++)
+	{
+		struct game_variant built;
+		long stock_score;
+
+		stock[k].build(&built);
+		stock_score = built.universal_variant.score_to_win;
+		/* (whatever vehicles it places, and the score to win as the lobby set it) */
+		built.universal_variant.vehicle_set = variant->universal_variant.vehicle_set;
+		built.universal_variant.score_to_win = variant->universal_variant.score_to_win;
+		if (memcmp(variant, &built, sizeof(built)))
+			continue;
+		/* (a game of Halo 3's lobby has its score to win from the lobby, whatever it is) */
+		if (stock[k].score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
+			variant->universal_variant.score_to_win = stock[k].score_to_win;
+		variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
+		variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
+		/* (Halo 3's King of the Hill moves its hill, every 30 s: h3_gameplay_hill_move_ticks) */
+		if (stock[k].build == build_game_variant_king)
+			variant->game_engine_variant.king.moving_hill = TRUE;
+		platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty",
+			stock[k].name, (long)variant->universal_variant.score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
+		return;
+	}
+}
+
+/* (game_engine_king.c) how long a Halo 3 level's hill stays before it moves to
+another, picked at random: 30 s in King of the Hill, a minute in Team King
+(this engine's time) */
+long h3_gameplay_hill_move_ticks(long ticks)
+{
+	if (!h3_level_direct_loaded() || !game_engine_running() || game_engine_get_variant()->universal_variant.teams)
+		return ticks;
+	if (game_engine_get_variant()->game_engine_variant.king.moving_hill)
+		platform_log("h3 gameplay: King of the Hill at %ld: the hill stays 30 s", (long)game_time_get());
+	return 30 * TICKS_PER_SECOND;
+}
+
+/* (game_engine_ctf.c, through h2_rules.c) a dropped flag nobody touches goes
+home after Halo 3's flag reset time, 30 s, on a Halo 3 level */
+boolean h3_gameplay_ctf_flag_reset(long *ticks)
+{
+	if (!h3_level_direct_loaded())
+		return FALSE;
+	*ticks = 30 * TICKS_PER_SECOND;
+	return TRUE;
+}
+
 #else
+
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
+{
+	(void)location;
+	return FALSE;
+}
+
+void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	(void)variant;
+}
+
+boolean h3_gameplay_ctf_flag_reset(long *ticks)
+{
+	(void)ticks;
+	return FALSE;
+}
+
+long h3_gameplay_hill_move_ticks(long ticks)
+{
+	return ticks;
+}
+
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)
+{
+	(void)location;
+	(void)team_index;
+	return 0.0f;
+}
 
 void h3_gameplay_update(void)
 {
@@ -3310,7 +4161,52 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 	return FALSE;
 }
 
-/* (test_virtual_pad.c links without the desktop branch too) */
+void h3_gameplay_item_spawned(long item_index)
+{
+	(void)item_index;
+}
+
+void const *h3_gameplay_shield_hands(long unit_index, real const **colours, real const **values)
+{
+	(void)unit_index;
+	(void)colours;
+	(void)values;
+	return NULL;
+}
+
+boolean h3_gameplay_shield_look(void const *shader, real vitality, long ticks_since_hit, real const *functions, real colour[3], real values[4])
+{
+	(void)shader;
+	(void)vitality;
+	(void)ticks_since_hit;
+	(void)functions;
+	(void)colour;
+	(void)values;
+	return FALSE;
+}
+
+boolean h3_gameplay_powerup_take(long player_index, long unit_index, long definition_index)
+{
+	(void)player_index;
+	(void)unit_index;
+	(void)definition_index;
+	return FALSE;
+}
+
+real h3_gameplay_powerup_speed(long player_index, long unit_index)
+{
+	(void)player_index;
+	(void)unit_index;
+	return 1.0f;
+}
+
+void h3_gameplay_item_reached(long unit_index, long item_index)
+{
+	(void)unit_index;
+	(void)item_index;
+}
+
+/* (build round 4, the Fable h3-build3 audit's B11: test_virtual_pad.c links without the desktop branch too) */
 long test_virtual_pad_game_tick(void)
 {
 	return -1;

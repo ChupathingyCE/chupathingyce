@@ -78,7 +78,7 @@ def test_halo3_is_a_mode_beside_halo2():
     text = read(LAUNCHER)
     guarded = guarded_lines(text)
     lines = text.splitlines()
-    entry = [number for number, line in enumerate(lines) if '"Halo 3 (early)"' in line]
+    entry = [number for number, line in enumerate(lines) if '"Halo 3 (Beta)"' in line]
     assert entry and all(guarded[number] for number in entry)
     # (its entry in the table of titles: its files found by halo3_files_folder)
     assert "halo3_files_folder" in lines[entry[0]]
@@ -183,3 +183,42 @@ def test_the_64_bit_builds_take_it_when_asked():
     # one; off by default)
     assert 'halo2=getattr(sln, "halo2", False)' in read(LINUX64)
     assert 'halo2=getattr(sln, "halo2", False)' in read(ROOT / "tools" / "macos_build.py")
+
+
+def test_a_join_checks_the_hosts_files():
+    # (the host's map version names its Halo 2 files - the Xbox's, MCC's - and
+    # their digest; a client of other files is refused before the game starts,
+    # in a plain line; a host of 0, an older one, is checked for nothing)
+    cache = read(ROOT / "source" / "cache" / "cache_files.c")
+    version = cache[cache.index("unsigned long cache_files_map_version("):]
+    version = version[:version.index("\n}\n")]
+    assert "halo2_mode_map_identity(map_name)" in version
+    guarded = guarded_lines(cache)
+    lines = cache.splitlines()
+    found = [number for number, line in enumerate(lines) if "halo2_mode_map_identity(" in line]
+    assert found and all(guarded[number] for number in found)
+    assert "(unsigned long)message_packet->map.version, client))" in read(CLIENT)
+    text = read(MODE)
+    refused = text[text.index("static boolean identity_refused("):]
+    refused = refused[:refused.index("\n}\n")]
+    # (the check and its line are the Delta content service's,
+    # tools/test_delta_services.py)
+    assert "if (!version" in refused and "delta_content_check(title, version, mine)" in refused
+    assert "delta_content_refusal(title, verdict, version, mine," in refused
+    content = read(ROOT / "port" / "linux" / "src" / "delta_services" / "delta_content.c")
+    assert "This server uses %s. Yours are %s." in content and "a different version of %s." in content
+
+
+def test_each_game_has_its_own_report():
+    # (a joined player's game goes from its report to the lobby and on to the
+    # next game with no frame of the report in between to close it: a report
+    # not drawn for a while is the last game's, and is read again from this
+    # one - the last game's rows and page were shown after every later game)
+    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    draw = menu[menu.index("static int h2_menu_postgame_draw_inner(void)\n{"):]
+    draw = draw[:draw.index("\n}\n")]
+    stale = draw.index("now - h2_pcr.drawn >= H2_PCR_STALE_MILLISECONDS")
+    assert stale < draw.index("h2_pcr.drawn = now;") < draw.index("carnage_report_read(&fresh)")
+    assert "memset(&h2_pcr, 0, sizeof(h2_pcr) - sizeof(h2_pcr.report));" in draw[stale:draw.index("h2_pcr.drawn = now;")]
+    up = menu[menu.index("boolean h2_menu_postgame_up(void)\n{"):]
+    assert "H2_PCR_STALE_MILLISECONDS" in up[:up.index("\n}\n")]

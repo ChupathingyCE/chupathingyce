@@ -3702,6 +3702,9 @@ holds the external globals and the map's */
 #define MAXIMUM_HS_GLOBALS 0x400
 /* port: the scripts block's maximum (hs_scripts_block) */
 #define MAXIMUM_HS_SCRIPTS_PER_SCENARIO HALO2_ELSE(1024, 512)
+/* port: the scripts a scenario may have in this game (Halo 1 games keep 512 in every build; the bit vector has
+room for the modes' 1024) */
+#define HS_SCRIPTS_LIMIT HALO2_ELSE((HALO2_MODE() ? 1024 : 512), 512)
 
 /* port: a script node's flags (as hs_compile.c and hs_runtime.c have them) */
 enum
@@ -15449,7 +15452,7 @@ boolean hs_scenario_script_disabled(
 	short script_index)
 {
 	return script_index>=0 &&
-		script_index<MAXIMUM_HS_SCRIPTS_PER_SCENARIO &&
+		script_index<HS_SCRIPTS_LIMIT &&
 		BIT_VECTOR_TEST_FLAG(hs_scenario_disabled_scripts, script_index);
 }
 
@@ -17950,16 +17953,16 @@ boolean hs_scenario_postprocess(
 	hs_scenario_functions_check marks them by has room for). The shipped
 	maps' most is d40's 297 */
 	if (scenario->hs_scripts.count<0 ||
-		scenario->hs_scripts.count>MAXIMUM_HS_SCRIPTS_PER_SCENARIO)
+		scenario->hs_scripts.count>HS_SCRIPTS_LIMIT)
 	{
 		error(_error_log, "the scenario has %ld scripts, more than the %d there is room for; its scripts won't run",
 			scenario->hs_scripts.count,
-			MAXIMUM_HS_SCRIPTS_PER_SCENARIO);
+			HS_SCRIPTS_LIMIT);
 		hs_scenario_scripts_disable(scenario);
 	}
 #ifdef HALO_ADDRESS_TRANSLATED
 	hs_syntax_data = (struct data_array *)xbox_pointer(scenario->hs_syntax_data.address);
-	hs_syntax_data->data = xbox_address((char *)hs_syntax_data+sizeof(struct data_array));
+	hs_syntax_data->data = xbox_address((char *)hs_syntax_data+sizeof(struct data_array)); HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore_syntax_data, saved_syntax_data);
 #else
 	hs_syntax_data = (struct data_array *)scenario->hs_syntax_data.address;
 	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array); HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore_syntax_data, saved_syntax_data);
@@ -18120,6 +18123,42 @@ static boolean hs_expression_changes_no_game(
 	return TRUE;
 }
 
+/* port: whether an expression names a cheat (a cheat_ function or global,
+"set cheat_jetpack true" too, in either case) */
+static boolean hs_expression_names_cheat(
+	char const *expression)
+{
+	char const *character = expression;
+
+	while (*character)
+	{
+		char const *start;
+
+		if (*character == '"')
+		{
+			character = strchr(character + 1, '"');
+			if (!character)
+				return FALSE;
+			character++;
+			continue;
+		}
+		if (isspace((unsigned char)*character) || *character == '(' || *character == ')')
+		{
+			character++;
+			continue;
+		}
+		start = character;
+		while (*character && !isspace((unsigned char)*character) && *character != '(' && *character != ')' &&
+			*character != '"')
+		{
+			character++;
+		}
+		if (character - start > 6 && !_strnicmp(start, "cheat_", 6))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
 
 static boolean hs_compile_and_evaluate_command(
@@ -18177,6 +18216,15 @@ static boolean hs_compile_and_evaluate_command(
 	(players.c; a client is told it is the host's) */
 	if (hs_host_player_command(expression, "bringto"))
 		return players_coop_bring_to_host();
+	/* port: SPV3's maps take no cheats, typed, bound or from a script's
+	execute_script (cheats.c's cheats_refused_on_map); its map's own scripts
+	never come here */
+	if (cheats_refused_on_map() && hs_expression_names_cheat(expression))
+	{
+		console_warning(CHEATS_REFUSED_ON_MAP_TEXT);
+		error(_error_log, "cheats: \"%s\" refused (an SPV3 map)", expression);
+		return FALSE;
+	}
 	/* port: the Shadowrun prototype's commands, only in Shadowrun mode
 	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
 	if (shadowrun_mode_active())

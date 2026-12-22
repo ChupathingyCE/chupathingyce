@@ -65,6 +65,10 @@ Logs: HALO_H3_SOUND1_LOG=1 (every start), =2 (and the Custom Edition sounds
 seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 */
 
+/* (glibc names the recursive mutex type only with its extensions on) */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "cseries.h"
 #include "h3_sound1.h"
 #include "h3_cache.h"
@@ -86,6 +90,9 @@ seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 #include <xtl.h>
 #include <math.h>
 #include <pthread.h>
+/* (the 64-bit builds compile the units as strict C, which hides this one
+of the POSIX threads calls; the C library has it whatever the macros) */
+int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
 #include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +108,9 @@ seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 #undef free
 #undef realloc
 #undef calloc
+#ifdef HALO_64BIT
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+#endif
 
 void platform_log(char const *format, ...);
 long h3_level_made_bsp(void);
@@ -3035,7 +3045,7 @@ void h3_sound1_level_loaded(struct h3_cache *cache, char const *map_name)
 		pthread_mutex_init(&s1.lock, NULL);
 		pthread_cond_init(&s1.work, NULL);
 		pthread_mutexattr_init(&recursive);
-#ifdef __linux__
+#if defined(__GLIBC__)
 		pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE_NP);
 #else
 		pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);
@@ -4062,6 +4072,34 @@ long h3_sound1_script_call(char const *name, struct h3_sound1_argument const *a,
 		return -1;
 	t0 = entry_lock();
 	result = h3_sound1_script_call_locked(name, a, count);
+	entry_unlock(t0, FALSE);
+	return result;
+}
+
+/* (h3_medals.c) a sound of the level's map by its tag's name, played
+unplaced as the announcer's lines are: its length in ticks; -1 when it is
+not in the map or nothing played */
+long h3_sound1_play_named(char const *tag_name)
+{
+	long result = -1;
+	unsigned long long t0;
+
+	if (!s1.active || !tag_name || !tag_name[0])
+		return -1;
+	t0 = entry_lock();
+	{
+		long tag = tag_index_of('snd!', tag_name), sound = tag != NONE ? sound_get(tag) : NONE, voice;
+		struct s1_play p;
+
+		if (sound != NONE)
+		{
+			play_defaults(&p, sound);
+			p.role = _role_line;
+			voice = play(&p);
+			if (voice != NONE)
+				result = ticks_of(sound, voice);
+		}
+	}
 	entry_unlock(t0, FALSE);
 	return result;
 }

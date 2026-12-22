@@ -6311,7 +6311,7 @@ static void render_state_text(
 	initial_indent = MAX(0, initial_indent);
 	draw_string_set_indents(initial_indent, 0);
 	draw_unicode_string_compute_bounds(bounds, text, &text_bounds, cursor_bounds);
-	cursor_bounds->x0 -= 3;
+	cursor_bounds->x0 -= HALO2_ELSE(__extension__ ({ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); /* port: Halo 2's font gives back no pixels after a run of text, as hud_messaging.c's (h2_font.c): its spaces about a button kept */ h2_font_is_halo2(draw_string_get_font()) ? 0 : 3; }), 3);
 	text_bounds.x0 = bounds->x0;
 #ifdef HALO_GAME_BROWSER
 	if (!draw_string_measuring)
@@ -6676,7 +6676,7 @@ static void ui_main_menu_music_missing(
 
 void ui_start_main_menu_music(
 	void)
-{ HALO2(extern int halo2_mode_game(void); if (halo2_mode_game() == 2) return;)
+{ HALO2(extern int halo2_mode_menu_music_off(void); if (halo2_mode_menu_music_off()) return;)
 	if (!widget_globals.main_menu_music_active && !main_menu_fade_active())
 	{
 		long sound_definition_index = tag_loaded(LOOPING_SOUND_DEFINITION_TAG, "sound\\music\\title1\\title1");
@@ -7506,7 +7506,7 @@ void main_screen_shell_load(
 		{
 			extern char const *pc_menus_root_name(void);
 
-			if (!ui_widget_load_by_name_or_tag(pc_menus_root_name(), NONE, NULL, NONE, NONE, NONE, NONE))
+			if (HALO2(!__extension__ ({ boolean halo2_mode_shell_active(void); /* port: Halo 2 mode's main menu is its own (halo2_mode.c): no screen of this engine's over it */ halo2_mode_shell_active(); }) &&) !ui_widget_load_by_name_or_tag(pc_menus_root_name(), NONE, NULL, NONE, NONE, NONE, NONE))
 				error(_error_silent, "failed to load main screen shell window");
 		}
 #ifdef HALO_GAME_BROWSER
@@ -7999,7 +7999,7 @@ static void widget_instance_render_text_box(
 #endif
 #ifdef HALO_GUIDE
 		else if (ui_widget_find_game_item(widget))
-			string = L"FIND GAME";
+			string = L"FIND GAME (BETA)";
 		else if (online_games.find_game_described && widget->definition_tag_index == online_games.description_text_tag)
 		{
 			extern wchar_t const *menu_find_game_description(void);
@@ -9865,6 +9865,14 @@ static boolean ui_mouse_menus_active(
 	if (forge_menu_active())
 		return TRUE;
 #endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS) && defined(HALO_HALO2)
+	/* (CONTROLS SETUP opened over another game's own menus, Halo 2's and Halo
+	3's, with no screen of widgets under it: the pointer and the keyboard
+	are its own while it is up) */
+	if (menu_controls_up())
+		return TRUE;
+#endif
+	HALO2({ /* port: Halo 2's own menus (h2_menu.c): the main menu, the lobby, the pause */ boolean h2_menu_pointer_wanted(void); if (h2_menu_pointer_wanted()) return TRUE; })
 	return virtual_keyboard_active() || ui_mouse_menu() != NULL || game_engine_showing_postgame();
 }
 
@@ -10054,6 +10062,7 @@ static void ui_widgets_process_mouse(
 		if (ui_debug_targets_enabled())
 			ui_debug_log_keyboard_tap(pointer.click_x, pointer.click_y, hit);
 	}
+	HALO2({ /* port: Halo 2's own menus take the pointer themselves (h2_menu.c) */ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer); if (pointer_active && !keyboard_active) h2_menu_pointer_take(&pointer); })
 #ifdef HALO_GAME_BROWSER
 	/* Online Games takes the pointer itself, as the virtual keyboard does
 	(and the clipboard invite's question, over it, and moderation's screen);
@@ -10512,6 +10521,7 @@ static void widget_instance_render_recursive(
 	struct bitmap_data *bitmap;
 	/* port: an MCC map's picture (ui_map_list_mcc_picture), and the frame drawn */
 	short mcc_picture = NONE;
+	short site_picture = NONE;
 	short picture_frame = widget->animation.current_frame_index;
 	/* port: the plain gamepad drawn instead (UI_WIDGET_PLAIN_GAMEPAD_FRAME) */
 	boolean plain_gamepad = picture_frame == UI_WIDGET_PLAIN_GAMEPAD_FRAME;
@@ -10551,6 +10561,11 @@ static void widget_instance_render_recursive(
 	menus' map list's own, past ui.map's */
 	mcc_picture = ui_map_list_mcc_picture(widget->animation.current_frame_index);
 	picture_frame = mcc_picture != NONE ? ui_map_list_unknown_picture() : widget->animation.current_frame_index;
+	/* (the site's picture of a map that has none of its own, drawn below
+	when had; the unknown level's picture under it until then) */
+	site_picture = ui_map_list_site_picture(picture_frame) != NONE ? picture_frame : NONE;
+	if (site_picture != NONE)
+		picture_frame = ui_map_list_unknown_picture();
 	bitmap = ui_map_list_picture(picture_frame);
 	if (!bitmap)
 #endif
@@ -10664,6 +10679,14 @@ static void widget_instance_render_recursive(
 			/* port: an MCC map's own picture, fitted to the box, instead */
 			if (mcc_picture != NONE && mcc_menu_preview_draw(mcc_picture, &bounds, clip, color, &multitexture_params))
 				shown = FALSE;
+#ifdef HALO_MAP_LIST
+			/* port: the site's picture of a map without one of its own, fitted to the box */
+			else if (site_picture != NONE &&
+				ui_map_list_site_picture_draw(site_picture, &bounds, clip, color, &multitexture_params))
+			{
+				shown = FALSE;
+			}
+#endif
 			else if (pc_menu_button_key_cap(
 				definition->background_bitmap.index,
 				bounds.x0,

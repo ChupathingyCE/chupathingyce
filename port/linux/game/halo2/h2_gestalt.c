@@ -27,6 +27,7 @@ enum
 	GESTALT_CODECS = 16,
 	GESTALT_PLAYBACK_BLOCK = 1,
 	GESTALT_SCALE_BLOCK = 2,
+	GESTALT_PITCH_PARAMETERS_BLOCK = 4,
 	GESTALT_RANGE_BLOCK = 5,
 	GESTALT_PERMUTATION_BLOCK = 6,
 	GESTALT_CHUNK_BLOCK = 12,
@@ -57,6 +58,8 @@ enum
 	XBOX_GESTALT_BLOCKS = 11,
 	XBOX_PLAYBACK_BLOCK = 0,
 	XBOX_SCALE_BLOCK = 1,
+	XBOX_PITCH_PARAMETERS_BLOCK = 3,
+	PITCH_PARAMETERS_BYTES = 10,
 	XBOX_RANGE_BLOCK = 4,
 	XBOX_PERMUTATION_BLOCK = 5,
 	XBOX_CHUNK_BLOCK = 8,
@@ -314,6 +317,12 @@ boolean h2_gestalt_sound(
 	if (!p)
 		return FALSE;
 	sound->flags = (unsigned short)((unsigned)p[0] | (unsigned)p[1] << 8);
+	/* (MCC's flags have two more bits, 10 and 11, ahead of the Xbox's 10 to
+	13 - its class distance flags among them -, which are its 12 to 15: put
+	where the Xbox has them, the flags read alike for either map; on
+	Coagulation every sound both have reads the same) */
+	if (!gestalt->is_xbox)
+		sound->flags = (unsigned short)((sound->flags & 0x3FF) | ((sound->flags >> 2) & 0x3C00));
 	sound->sound_class = p[2];
 	/* (the Xbox's: its encoding 2, "codec", a whole ASF file of WMA - the
 	announcer's compression 4, the main menu music's 1 -: h2_sound_codec.c) */
@@ -324,6 +333,15 @@ boolean h2_gestalt_sound(
 	sound->range_count = (signed char)p[10];
 	sound->scale_index = (signed char)p[11];
 	sound->maximum_play_ms = (long)le32(p + 16);
+	sound->source_rate = h2_gestalt_codec_rate(sound->codec);
+	if (!gestalt->is_xbox && p[3] < gestalt->codec_count)
+	{
+		/* (its sample rate: 0 22.05 kHz, 1 44.1, 2 32, 3 48 - Opus's) */
+		static long const rates[] = { 22050, 44100, 32000, 48000 };
+		unsigned char rate_index = gestalt->codecs[p[3]][0];
+
+		sound->source_rate = rate_index < sizeof(rates) / sizeof(rates[0]) ? rates[rate_index] : 0;
+	}
 	return TRUE;
 }
 
@@ -344,7 +362,8 @@ boolean h2_gestalt_playback(
 #define FLOAT_AT(offset) (u.bits = le32(p + (offset)), u.value)
 	playback->minimum_distance = FLOAT_AT(0);
 	playback->maximum_distance = FLOAT_AT(4);
-	playback->skip_fraction = FLOAT_AT(12);
+	/* (+12 is the maximum bend a second, an engine's pitch) */
+	playback->skip_fraction = FLOAT_AT(8);
 	playback->gain_db = FLOAT_AT(16);
 	playback->gain_variance_db = FLOAT_AT(20);
 #undef FLOAT_AT
@@ -389,6 +408,24 @@ boolean h2_gestalt_range(
 		return FALSE;
 	range->first_permutation = le16s(p + 8);
 	range->permutation_count = le16s(p + 10);
+	range->have_pitch = FALSE;
+	{
+		/* (+2: its record in the pitch range parameters, 10 bytes: the
+		natural pitch, the bend bounds and the pitch bounds - block 3 on the
+		Xbox, 4 in MCC's) */
+		unsigned char const *q = element(gestalt, gestalt->is_xbox ? XBOX_PITCH_PARAMETERS_BLOCK : GESTALT_PITCH_PARAMETERS_BLOCK,
+			le16s(p + 2), PITCH_PARAMETERS_BYTES);
+
+		if (q)
+		{
+			range->have_pitch = TRUE;
+			range->natural_pitch_cents = le16s(q);
+			range->bend_lower_cents = le16s(q + 2);
+			range->bend_upper_cents = le16s(q + 4);
+			range->pitch_lower_cents = le16s(q + 6);
+			range->pitch_upper_cents = le16s(q + 8);
+		}
+	}
 	return TRUE;
 }
 
@@ -408,12 +445,15 @@ boolean h2_gestalt_permutation(
 		/* (its Xbox ADPCM bytes: 36 a mono block of 64 frames, 72 a stereo
 		one's - either way 128 bytes of 16-bit PCM for each 36) */
 		permutation->name = (unsigned long)(unsigned short)le16s(p);
+		/* (its gain, dB, added to the sound's as it plays) */
+		permutation->gain_db = (float)(signed char)p[4];
 		permutation->decoded_bytes = le32(p + 8) / XBOX_ADPCM_MONO_BLOCK_BYTES * XBOX_ADPCM_BLOCK_FRAMES * 2;
 		permutation->first_chunk = le16s(p + 12);
 		permutation->chunk_count = le16s(p + 14);
 		return TRUE;
 	}
 	permutation->name = le32(p);
+	permutation->gain_db = 0.f;
 	/* (the per-language records: 9 of 8 bytes) */
 	record = (unsigned char const *)h2_cache_at(gestalt->cache, le32(p + 12) + (unsigned long)language * LANGUAGE_RECORD_BYTES,
 		LANGUAGE_RECORD_BYTES);

@@ -31,7 +31,8 @@ string ids); the same as the kill lines' (h2_hud.c h2_hud_player_killed):
 2 decompilation; re-stated here from the published rules above, which say
 the same. Where a detail below was only in that source - which counters
 the Xbox kept - it is not relied on.)
-The bomb's (21-23): no Assault here, never given.
+The bomb's (21-23): Assault's planting and carrier kills (h2_assault.c); its
+defuse never given (no rule for it here).
 
 Counted where the game is run (the host, a local game); a joiner is sent
 the host's records in the distributed netcode's own message
@@ -49,6 +50,7 @@ rate limited (h2_medals_protocol.c, fuzzed by net_fuzz_h2_medals.c).
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
+#include "scenario/scenario.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "objects/objects.h"
@@ -99,6 +101,9 @@ static struct
 	boolean counting;
 	struct h2_medal_record records[H2_MEDALS_PLAYERS];
 	boolean present[H2_MEDALS_PLAYERS];
+	/* the player last seen in each slot (its datum index): another one there
+	starts from nothing */
+	long players[H2_MEDALS_PLAYERS];
 	/* who carried a flag at the last tick (a carrier's death this tick) */
 	boolean carrying[H2_MEDALS_PLAYERS];
 	/* the vehicle each drove at the last tick (a driver's death with it) */
@@ -107,6 +112,8 @@ static struct
 	unsigned long sent[H2_MEDALS_PLAYERS];
 	short cursor;
 	boolean due;
+	/* (the game has ended and every record went once more, for the report) */
+	boolean ended_told;
 	/* a joiner's table of the host's */
 	struct h2_medals_table taken;
 	boolean any_taken;
@@ -192,6 +199,23 @@ static long h2_medals_unit_driving(long unit_index)
 	return unit->object.parent_object_index;
 }
 
+/* a slot's player has left and another has it: the records are the slot's,
+so the new player's start empty (its medals, its row and its column of the
+kills between players), and are told again */
+static void h2_medals_slot_clear(long absolute)
+{
+	long other;
+
+	memset(&h2_medals.records[absolute], 0, sizeof(h2_medals.records[absolute]));
+	h2_medals.carrying[absolute] = FALSE;
+	h2_medals.driving[absolute] = NONE;
+	for (other = 0; absolute < H2_MEDALS_VERSUS && other < H2_MEDALS_PLAYERS; other++)
+		h2_medals.records[other].kills_of[absolute] = 0;
+	h2_medals.due = TRUE;
+	if (getenv("HALO_H2_MEDAL_LOG"))
+		platform_log("h2 medals: slot %ld has a new player: its records start again", absolute);
+}
+
 static boolean h2_medals_vehicle_dead(long vehicle_index)
 {
 	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
@@ -199,21 +223,29 @@ static boolean h2_medals_vehicle_dead(long vehicle_index)
 	return vehicle && TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit);
 }
 
+/* (of what a change is sent for at once: everything but the ticks alive,
+which count up every tick of every living player and are read only by the
+report after the game - they go with the once-a-second refresh, to a
+machine as it loads, and with every record once as the game ends) */
 static unsigned long h2_medals_checksum(struct h2_medal_record const *record)
 {
-	unsigned char const *bytes = (unsigned char const *)record;
+	struct h2_medal_record counted = *record;
+	unsigned char const *bytes = (unsigned char const *)&counted;
 	unsigned long checksum = 2166136261UL;
 	size_t index;
 
-	for (index = 0; index < sizeof(*record); index++)
+	counted.life_ticks = 0;
+	for (index = 0; index < sizeof(counted); index++)
 		checksum = (checksum ^ bytes[index]) * 16777619UL;
 	return checksum;
 }
 
 /* the distributed netcode carries them: this project's wire only */
+boolean h2_net_kinds_on(void);
+
 static boolean h2_medals_network_wanted(void)
 {
-	return h2_medals.counting && global_network_game_server_get() != NULL && !network_wire_crossplay();
+	return h2_medals.counting && h2_net_kinds_on() && global_network_game_server_get() != NULL && !network_wire_crossplay();
 }
 
 /* ---------- public code */
@@ -252,6 +284,9 @@ void h2_medals_update(void)
 
 		if (absolute < 0 || absolute >= H2_MEDALS_PLAYERS || player->quit_out_of_game)
 			continue;
+		if (h2_medals.present[absolute] && h2_medals.players[absolute] != iterator.datum_index)
+			h2_medals_slot_clear(absolute);
+		h2_medals.players[absolute] = iterator.datum_index;
 		h2_medals.present[absolute] = TRUE;
 		if (alive && h2_medals.records[absolute].life_ticks < 0x7FFFFFFFUL)
 			h2_medals.records[absolute].life_ticks++;
@@ -311,7 +346,10 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 	if (dead_absolute >= 0 && dead_absolute < H2_MEDALS_PLAYERS &&
 		(h2_medals.carrying[dead_absolute] || h2_medals_unit_carries_flag(dead->unit_index)))
 	{
-		h2_medals_award(killing_player_index, H2_MEDAL_FLAG_CARRIER_KILL);
+		boolean assault_active(void);
+
+		/* (Assault's flag is its bomb) */
+		h2_medals_award(killing_player_index, assault_active() ? H2_MEDAL_BOMB_CARRIER_KILL : H2_MEDAL_FLAG_CARRIER_KILL);
 	}
 	/* the opponent's vehicle destroyed, the driver with it (MCC's name of
 	the medal; the last tick's driver: the wreck may have thrown him out) */
@@ -329,6 +367,49 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 	(void)killer_absolute;
 }
 
+/* (damage.c ahead of the kill's statistics, units.c unit_damage_aftermath)
+a Halo 2 level's damage to a unit as its marks: the damage's category in
+the low byte, bit 8 a stuck grenade's detonation (the damage effect h2w
+flags with this engine's damage flag 20: a grenade's attached detonation),
+bit 9 a melee from behind (a melee "lethal to the unsuspecting" landing on a
+unit that did not see it, as damage.c's instant kill). A Halo 1 level's: the
+category alone, as before. The kill lines and the medals read them
+(h2_hud.c, above); the host's kill and a joiner's replay of it (the same
+damage effect, the same direction) give the same marks. */
+short h2_medals_damage_marks(long unit_index, struct damage_data const *damage, short category)
+{
+	boolean unit_unsuspecting_h2(long unit_index, real_vector3d const *direction);
+	struct damage_effect_definition const *definition;
+	short marks = (short)(category & 0xFF);
+
+	if (!h2_rules_level() || !damage || damage->definition_index == NONE)
+		return category;
+	definition = damage_effect_definition_get(damage->definition_index);
+	if (definition->damage.flags & (1UL << 20))
+		marks |= 0x100;
+	if (category == H2_HUD_DAMAGE_MELEE && definition->damage.side_effect == 2 /* lethal to the unsuspecting */ &&
+		unit_index != NONE && object_try_and_get(unit_index) && unit_unsuspecting_h2(unit_index, &damage->direction))
+	{
+		marks |= 0x200;
+	}
+	/* (a test's kills of every kind in turn, HALO_H2_TEST_KINDS=1: a plain
+	kill, a stick, a beat down, an assassination, a splatter, a snipe - the
+	kill's marks as each would leave them, so its line and medals are told
+	as for that kind; every machine counts the kills it sees the same) */
+	{
+		static long test_kills;
+		static short const kinds[] = { 0, 0x100, H2_HUD_DAMAGE_MELEE, H2_HUD_DAMAGE_MELEE | 0x200, H2_HUD_DAMAGE_VEHICLE, H2_HUD_DAMAGE_SNIPER };
+		char const *test = getenv("HALO_H2_TEST_KINDS");
+
+		if (test && test[0] == '1')
+		{
+			marks = kinds[test_kills++ % (long)NUMBEROF(kinds)];
+			platform_log("h2 medals: the test's kill %ld: marks %x", test_kills, (unsigned)marks);
+		}
+	}
+	return marks;
+}
+
 void h2_medals_flag_grabbed(long player_index)
 {
 	if (h2_medals.counting && h2_medals_level())
@@ -339,6 +420,12 @@ void h2_medals_flag_returned(long player_index)
 {
 	if (h2_medals.counting && h2_medals_level())
 		h2_medals_award(player_index, H2_MEDAL_FLAG_RETURN);
+}
+
+void h2_medals_bomb_planted(long player_index)
+{
+	if (h2_medals.counting && h2_medals_level())
+		h2_medals_award(player_index, H2_MEDAL_BOMB_PLANT);
 }
 
 void h2_medals_boarded(long player_index)
@@ -465,6 +552,46 @@ boolean h2_medals_test_head_shot(struct damage_data *damage, long unit_index)
 	return FALSE;
 }
 
+/* (network_test.c's test kill, HALO_H2_TEST_STICK=N) the damage a plasma
+grenade stuck to the target does as it goes off - the attached detonation
+damage of the globals' grenade whose stuck detonation is flagged
+(h2_medals_damage_marks), dealt as projectiles.c deals it, the killer its
+owner -, for the target's every Nth death (1: each); NONE for the test's own
+kill */
+long h2_medals_test_stick_damage(long unit_index)
+{
+	struct game_globals *globals;
+	struct unit_datum *target;
+	struct player_datum *dead;
+	long every, k;
+
+	if (!getenv("HALO_H2_TEST_STICK") || (every = atol(getenv("HALO_H2_TEST_STICK"))) <= 0 || !h2_rules_level() ||
+		!object_try_and_get(unit_index) || !(globals = scenario_get_game_globals()))
+	{
+		return NONE;
+	}
+	target = unit_get(unit_index);
+	if (TEST_FLAG(target->object.damage_flags, _object_dead_bit))
+		return NONE;
+	dead = target->unit.player_index != NONE ? player_try_and_get(target->unit.player_index) : NULL;
+	if (!dead || dead->statistics.deaths % every != 0)
+		return NONE;
+	for (k = 0; k < globals->grenades.count; k++)
+	{
+		long projectile = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade)->projectile.index;
+		long attached = projectile != NONE ? projectile_definition_get(projectile)->projectile.attached_detonation_damage.index : NONE;
+
+		if (attached != NONE && (damage_effect_definition_get(attached)->damage.flags & (1UL << 20)))
+		{
+			platform_log("h2 medals: the test's kill: %s stuck to %08lx goes off (%s)", tag_get_name(projectile), (unsigned long)unit_index,
+				tag_get_name(attached));
+			return attached;
+		}
+	}
+	platform_log("h2 medals: the test's stick: no grenade with a stuck detonation in the globals");
+	return NONE;
+}
+
 static void h2_medals_type_count(long player_index, int which)
 {
 	struct h2_medal_record *record = h2_medals_own(player_index);
@@ -573,17 +700,22 @@ void h2_medals_network_send(boolean refresh)
 	struct h2_medals_message message;
 	short count = 0, refreshed = 0, step;
 	long game_time = game_time_get();
+	boolean ended;
 
 	if (!h2_medals_network_wanted())
 		return;
-	if (!h2_medals.due && game_time % H2_MEDALS_SEND_TICKS != 0)
+	/* (the game's end: every record once, with its ticks alive as they ended) */
+	ended = game_engine_postgame_mode() != 0 && !h2_medals.ended_told;
+	if (!h2_medals.due && !ended && game_time % H2_MEDALS_SEND_TICKS != 0)
 		return;
 	h2_medals.due = FALSE;
+	if (ended)
+		h2_medals.ended_told = TRUE;
 	for (step = 0; step < H2_MEDALS_PLAYERS; step++)
 	{
 		short player_index = (short)((h2_medals.cursor + step) % H2_MEDALS_PLAYERS);
 		unsigned long checksum;
-		boolean force = refresh && refreshed < H2_MEDALS_REFRESH_PLAYERS;
+		boolean force = ended || (refresh && refreshed < H2_MEDALS_REFRESH_PLAYERS);
 
 		if (!h2_medals.present[player_index] || !distributed_player(player_index))
 			continue;
@@ -638,7 +770,7 @@ void h2_medals_network_handle(void const *entries, short count, long machine_ind
 	/* (the host's alone - a client has no host of its own to send to -, on
 	this project's wire, on a joiner of a Halo 2 level's game) */
 	if (machine_index != NONE || h2_medals.counting || !network_game_distributed_client() || network_wire_crossplay() ||
-		!h2_medals_level())
+		!h2_net_kinds_on() || !h2_medals_level())
 	{
 		return;
 	}

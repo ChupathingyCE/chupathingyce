@@ -84,7 +84,10 @@ HALO_H2_LOOP_TEST="<seconds>:<name>" starts one, HALO_H2_MUSIC_SOLO=1 silences
 all but the music (tests).
 
 HALO_H2_SOUND=0 leaves the stand-ins; HALO_H2_SOUND_DUMP=1 logs every sound
-tag of the level (name, class, permutations, rate) and each row's outcome.
+tag of the level (name, class, permutations, rate) and each row's outcome;
+HALO_H2_SOUND_DUMP=3 also each sound as it starts and each loop twice a
+second (its pitch range, the rate it plays at, gain, distances, placed or
+not, and how far from the camera).
 */
 
 /* ---------- headers */
@@ -113,6 +116,7 @@ tag of the level (name, class, permutations, rate) and each row's outcome.
 #include "devices/devices.h"
 #include "sound/sound_manager.h"
 #include "camera/observer.h"
+#include "camera/director.h"
 #include "h2_sound.h"
 #include "h3_sound.h"
 #include "h2_gestalt.h"
@@ -126,6 +130,7 @@ tag of the level (name, class, permutations, rate) and each row's outcome.
 #include "h2_sound_codec.h"
 #include "xbox_adpcm_encoder.h"
 #include "cache/sound_cache.h"
+#include "memory/crc.h"
 #include "game/game.h"
 
 boolean sound_cache_sound_in_use(struct sound_permutation *sound);
@@ -352,6 +357,10 @@ struct pending_permutation
 	pending one before it) and its place in the range */
 	uint16_t link;
 	uint16_t place;
+	/* (the Xbox's) the permutation's own gain, dB */
+	float gain_db;
+	/* (a sound kept in its pitch ranges: pending_sound) its range */
+	uint16_t range;
 };
 
 struct pending_sound
@@ -372,6 +381,14 @@ struct pending_sound
 	first line's alone (a foley line's 5 units made a group's mission lines
 	inaudible past them) */
 	float group_minimum, group_maximum;
+	/* (a sound whose pitch ranges play at their own pitches: an
+	engine's, a crash's) its ranges, each with its permutations - those of
+	range 0 first, then 1's... 0: one range of them all */
+	long range_count;
+	struct h2_snd_range ranges[H2_SOUND_PITCH_RANGES];
+	/* (its first name's, a sound of one pitch range) the pitch it was
+	recorded at, cents */
+	short natural_pitch_cents;
 };
 
 struct h2_caches
@@ -385,6 +402,9 @@ struct candidate
 	long which;
 	struct h2_snd snd;
 	struct h2_snd_permutation permutation;
+	/* (its name's index in the row, and its pitch range's in the sound) */
+	short name;
+	short range;
 };
 
 /* a Halo 2 sound carried by a pool sound */
@@ -833,6 +853,73 @@ static boolean h2_sound_find(
 	return FALSE;
 }
 
+/* whether a sound keeps its pitch ranges (HALO_H2_SOUND_PITCH_RANGES=0:
+never, one range of them all, as before): its candidates are all one
+name's, its ranges no more than H2_SOUND_PITCH_RANGES and told apart by
+their pitch bounds (a vehicle's engine, a crash: each range recorded at its
+own pitch and played for the pitches its bounds hold, as on the Xbox; a
+sound whose ranges all have the same bounds - shell casings, rocks - picks
+among them by its rate limit, which this does not have: one range of them
+all). Its ranges to `ranges`; their count, 0 when it does not */
+/* the stand-ins' Halo 2 random gain, quarter dB (a tag index's low 16
+bits; set as the level's sounds are made) */
+static signed char gain_variance_quarter_db[0x10000];
+
+/* a sound's random gain, dB: as the Xbox's Halo 2 has it, each time a sound
+plays its playback record's variance times a random 0..1 is added to its
+gain (0: none; HALO_H2_SOUND_RANDOM_GAIN=0 never) */
+real h2_sound_random_gain_variance(
+	long definition_index)
+{
+	if (!h2_sound_globals.loaded || definition_index == NONE)
+		return 0.f;
+	return 0.25f * (real)gain_variance_quarter_db[definition_index & 0xffff];
+}
+
+static long snd_ranges_told_apart(
+	struct h2_gestalt const *gestalt,
+	struct h2_snd const *snd,
+	struct h2_snd_range *ranges)
+{
+	boolean told_apart = FALSE;
+	long i;
+
+	if (!gestalt || snd->range_count < 2 || snd->range_count > H2_SOUND_PITCH_RANGES || !setting("HALO_H2_SOUND_PITCH_RANGES", 1))
+		return 0;
+	for (i = 0; i < snd->range_count; i++)
+	{
+		if (!h2_gestalt_range(gestalt, snd->first_range + i, &ranges[i]) || !ranges[i].have_pitch ||
+			ranges[i].pitch_lower_cents > ranges[i].pitch_upper_cents)
+		{
+			return 0;
+		}
+		if (ranges[i].pitch_lower_cents != ranges[0].pitch_lower_cents || ranges[i].pitch_upper_cents != ranges[0].pitch_upper_cents ||
+			ranges[i].natural_pitch_cents != ranges[0].natural_pitch_cents)
+		{
+			told_apart = TRUE;
+		}
+	}
+	return told_apart ? snd->range_count : 0;
+}
+
+static long pitch_ranges_kept(
+	struct h2_gestalt const *gestalt,
+	struct candidate const *candidates,
+	long count,
+	struct h2_snd_range *ranges)
+{
+	long i;
+
+	if (count < 2)
+		return 0;
+	for (i = 0; i < count; i++)
+	{
+		if (candidates[i].name != candidates[0].name)
+			return 0;
+	}
+	return snd_ranges_told_apart(gestalt, &candidates[0].snd, ranges);
+}
+
 static long cap_index(long i, long count)
 {
 	/* the i-th of H2_SOUND_RANGE_PERMUTATIONS taken evenly from count */
@@ -862,9 +949,64 @@ static boolean xbox_map_file(char const *directory, char const *map_name)
 	return is_xbox;
 }
 
+/* whether a Halo 2 level's sounds keep their own rate, an Xbox map's or
+MCC's (HALO_H2_SOUND_RATE=0: 22.05 kHz, as before; the Vita's default) */
+static boolean own_rates(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return setting("HALO_H2_SOUND_RATE", 0) != 0;
+#else
+	return setting("HALO_H2_SOUND_RATE", 1) != 0;
+#endif
+}
+
+/* the stand-ins whose Halo 2 sound has its "always spatialize" flag (a
+tag index's low 16 bits; set as the level's sounds are made) */
+static unsigned char always_spatialized[0x10000 / 8];
+/* (h2_sound_local: HALO_H2_SOUND_LOCAL, and whether to log, read as the
+level's sounds are) */
+static boolean local_unplaced, local_log;
+
+/* the sounds kept in several pitch ranges whose Halo 2 sound crossfades
+them by pitch (its flag 0x2000: the Warthog's engines): each range's
+bounds in cents, where it plays at all and where at its full gain, for
+h2_sound_pitch_range_gain (set as the level's sounds are made) */
+enum
+{
+	PITCH_FADE_SOUNDS = 128
+};
+
+static struct
+{
+	long tag_index;
+	short range_count;
+	short minimum[H2_SOUND_PITCH_RANGES], full_minimum[H2_SOUND_PITCH_RANGES];
+	short full_maximum[H2_SOUND_PITCH_RANGES], maximum[H2_SOUND_PITCH_RANGES];
+} pitch_fades[PITCH_FADE_SOUNDS];
+static long pitch_fade_count;
+
+/* whether a Halo 2 level's stereo sounds stay stereo, an Xbox map's or
+MCC's (HALO_H2_SOUND_STEREO=0: made mono, as before; the Vita's default):
+the local player's own weapon, footsteps and vehicle play them as they are,
+as the Xbox's Halo 2 played them, and the world's copies are placed as
+stereo voices (h2_sound_local) */
+static boolean own_stereo(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return own_rates() && setting("HALO_H2_SOUND_STEREO", 0) != 0;
+#else
+	return own_rates() && setting("HALO_H2_SOUND_STEREO", 1) != 0;
+#endif
+}
+
 /* the made format a sound row keeps its candidates in: stereo when asked for
 and every candidate is, at 44.1 kHz when every one is Xbox ADPCM at that rate
-(copied as it lies), else 22.05 kHz */
+(copied as it lies), else 22.05 kHz. A Halo 2 level's sounds are played at
+their own rate, as the Xbox's Halo 2 played them: a row with any candidate
+made above 22.05 kHz (an Xbox map's 44.1 kHz Xbox ADPCM, 32 kHz, the WMA;
+MCC's Opus made from 44.1 kHz, which decodes at 48) is made at 44.1 kHz, a
+mono 44.1 kHz Xbox ADPCM one copied as it lies, never taken down to
+22.05 kHz (own_rates) */
 static void row_format(
 	struct candidate const *candidates,
 	long count,
@@ -883,8 +1025,16 @@ static void row_format(
 		all_copy = all_copy && !h2_gestalt_codec_is_opus(codec) && codec != H2_SOUND_CODEC_WMA && h2_gestalt_codec_channels(codec) == 2 &&
 			h2_gestalt_codec_rate(codec) == 44100;
 	}
-	*channels = want_stereo && all_stereo ? 2 : 1;
+	*channels = (want_stereo || own_stereo()) && all_stereo ? 2 : 1;
 	*rate = *channels == 2 && all_copy ? 44100 : H2_SOUND_OUTPUT_RATE;
+	if (own_rates())
+	{
+		for (i = 0; i < count; i++)
+		{
+			if (candidates[i].snd.source_rate > H2_SOUND_OUTPUT_RATE)
+				*rate = 44100;
+		}
+	}
 }
 
 /* a source for the permutation (its chunks added to the pool when new);
@@ -1313,11 +1463,33 @@ struct h2_sound_classes
 	short per_object[SOUND_CLASS_COUNT];
 	long preemption[SOUND_CLASS_COUNT];
 	short priority[SOUND_CLASS_COUNT];
+	/* its sounds' send to the reverb (dB, +16) */
+	float reverb_db[SOUND_CLASS_COUNT];
+	/* how much of the Doppler shift its sounds take (+72: 1 most, 0 the
+	dialog classes) */
+	float doppler[SOUND_CLASS_COUNT];
 	boolean read;
 };
 
 /* (the level's: h2_sound_classes_halo2 sets this engine's classes from it) */
 static struct h2_sound_classes classes;
+
+/* a sound's Doppler factor: its Halo 2 sound class's, as the Xbox's Halo 2
+multiplies the shift by it - 0 for the dialog classes, whose lines keep
+their pitch from a moving speaker (1: no Halo 2 level's sound;
+HALO_H2_SOUND_DOPPLER_CLASS=0: 1 for all, a test's) */
+static unsigned char doppler_class[0x10000];
+
+real h2_sound_doppler_factor(
+	long definition_index)
+{
+	unsigned char sound_class;
+
+	if (!h2_sound_globals.loaded || definition_index == NONE || !classes.read)
+		return 1.f;
+	sound_class = doppler_class[definition_index & 0xffff];
+	return sound_class < SOUND_CLASS_COUNT ? classes.doppler[sound_class] : 1.f;
+}
 
 static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_classes *classes)
 {
@@ -1369,10 +1541,56 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 						classes->preemption[k] = (long)((unsigned long)p[4] | (unsigned long)p[5] << 8 | (unsigned long)p[6] << 16 |
 							(unsigned long)p[7] << 24);
 						classes->priority[k] = (short)(p[12] | p[13] << 8);
+						u.bits = (unsigned long)p[16] | (unsigned long)p[17] << 8 | (unsigned long)p[18] << 16 | (unsigned long)p[19] << 24;
+						classes->reverb_db[k] = u.value >= -100.f && u.value <= 20.f ? u.value : -6.02f;
+						u.bits = (unsigned long)p[72] | (unsigned long)p[73] << 8 | (unsigned long)p[74] << 16 | (unsigned long)p[75] << 24;
+						classes->doppler[k] = u.value >= 0.f && u.value <= 8.f ? u.value : 1.f;
 					}
 					classes->read = TRUE;
 					return;
 				}
+			}
+		}
+	}
+}
+
+/* Halo 2's sound mix (the maps' sound\sound_mix, 0x58 bytes on the Xbox and
+in MCC's alike): its "stereo to 3D" gain (dB, +0x2C), the gain each channel
+of a stereo sound placed in the world goes into its one 3D voice at (the
+SDL mixer sums them there: dsound_sdl_stereo_3d_gain). FALSE: none read */
+static float mix_stereo_to_3d_db;
+static boolean mix_read;
+
+static void sound_mix_read(struct h2_caches const *caches)
+{
+	long c;
+
+	mix_read = FALSE;
+	for (c = 0; c < 2; c++)
+	{
+		long count, i;
+
+		if (!caches->cache[c])
+			continue;
+		count = h2_cache_tag_count(caches->cache[c]);
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+
+			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'snmx' && t.address && t.size >= 0x58 &&
+				!strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_mix"))
+			{
+				unsigned char const *p = (unsigned char const *)h2_cache_at(caches->cache[c], t.address, 0x58);
+				union { unsigned long bits; float value; } u;
+
+				if (!p)
+					continue;
+				u.bits = (unsigned long)p[0x2C] | (unsigned long)p[0x2D] << 8 | (unsigned long)p[0x2E] << 16 | (unsigned long)p[0x2F] << 24;
+				if (!(u.value >= -64.f && u.value <= 12.f))
+					continue;
+				mix_stereo_to_3d_db = u.value;
+				mix_read = TRUE;
+				return;
 			}
 		}
 	}
@@ -1791,6 +2009,157 @@ boolean h2_sound_object_loops(void)
 
 /* (game_sound.c's HALO2 line: the impulses at a gain play; off, they answer
 0 as the stubs did) */
+/* whether a sound on an object plays unplaced, at the listener, while a
+Halo 2 level is loaded: as on the Xbox's Halo 2, a sound on a local
+player's own unit, on what it carries (its weapon) or on what carries it
+(its vehicle) plays unspatialized while that player's camera is first or
+third person, stereo where the sound is - unless the Halo 2 sound is
+flagged to be always spatialized. Every other player's copy stays placed in
+the world. HALO_H2_SOUND_LOCAL=0 places them all, as before */
+/* whether `carried` is `carrier` or is held, at any depth, by it */
+static boolean object_carries(
+	long carrier,
+	long carried)
+{
+	long depth = 0;
+
+	while (carried != NONE && depth++ < 16)
+	{
+		struct object_datum *object;
+
+		if (carried == carrier)
+			return TRUE;
+		object = object_try_and_get(carried);
+		if (!object)
+			return FALSE;
+		carried = object->object.parent_object_index;
+	}
+	return FALSE;
+}
+
+/* the local player (0..) whose own the object is - their unit, held by it
+or holding it, their camera first or third person -, NONE if no one's */
+static short object_local_player(
+	long object_index)
+{
+	short local_player_index;
+
+	for (local_player_index = 0; local_player_index < local_player_count(); local_player_index++)
+	{
+		long player_index = local_player_get_player_index(local_player_index);
+		struct player_datum *player;
+		long unit_index;
+		short perspective;
+
+		if (player_index == NONE)
+			continue;
+		player = player_get(player_index);
+		unit_index = player->unit_index;
+		if (unit_index == NONE)
+			continue;
+		if (!object_carries(unit_index, object_index) && !object_carries(object_index, unit_index))
+			continue;
+		perspective = (short)director_get_perspective(local_player_index);
+		if (perspective != _director_perspective_first_person && perspective != _director_perspective_third_person)
+			return NONE;
+		return local_player_index;
+	}
+	return NONE;
+}
+
+boolean h2_sound_local(
+	long definition_index,
+	long object_index)
+{
+	short local_player_index;
+
+	if (!h2_sound_globals.loaded || object_index == NONE || definition_index == NONE ||
+		!local_unplaced || (always_spatialized[(definition_index & 0xffff) >> 3] & (1 << (definition_index & 7))))
+	{
+		return FALSE;
+	}
+	local_player_index = object_local_player(object_index);
+	if (local_player_index == NONE)
+		return FALSE;
+	if (local_log)
+		platform_log("h2 sound: %s plays unplaced: local player %d's own", tag_get_name(definition_index), (int)local_player_index);
+	return TRUE;
+}
+
+/* (game_sound.c) whether a looping sound on an object plays unplaced:
+as the Xbox's Halo 2 places an object's looping sound, one on a
+local player's own unit, weapon or vehicle is unplaced while that player's
+camera is first or third person (the looping sound's own flag keeping it
+spatialized has no copy in this engine's stand-in loops: the Warthog's,
+Ghost's and Banshee's engines). Every other player's stays where its object
+is. HALO_H2_SOUND_LOCAL=0 places them all, as before; HALO_H2_SOUND_LOCAL_LOOPS=0
+the loops alone */
+boolean h2_sound_local_loop(
+	long object_index)
+{
+	static long logged_object = NONE;
+	static int loops = -1;
+	short local_player_index;
+
+	if (loops < 0)
+		loops = setting("HALO_H2_SOUND_LOCAL_LOOPS", 1) != 0;
+	if (!h2_sound_globals.loaded || object_index == NONE || !local_unplaced || !loops)
+		return FALSE;
+	local_player_index = object_local_player(object_index);
+	if (local_player_index != NONE && local_log && logged_object != object_index)
+	{
+		logged_object = object_index;
+		platform_log("h2 sound: %s's loops play unplaced: local player %d's own",
+			tag_get_name(object_get(object_index)->definition_index), (int)local_player_index);
+	}
+	return local_player_index != NONE;
+}
+
+/* (sound_manager.c) the gain of a looping sound's pitch range at a pitch
+(a ratio): as Halo 2 crossfades a sound's ranges by pitch (its flag 0x2000,
+the Warthog's engines), full within the range's own bounds and down to
+silence at the bounds it plays to, along the square root of the way there.
+This engine plays one range of a loop at a time (it moves to the range whose
+bounds hold the pitch, crossfading half a second), so a range bent past its
+bounds while it fades out is heard at the gain Halo 2 gives it there, not
+at its full gain a quarter faster than it was recorded. 1 for every other
+sound; HALO_H2_SOUND_PITCH_FADE=0 leaves them all at 1, as before */
+real h2_sound_pitch_range_gain(
+	long definition_index,
+	short range_index,
+	real pitch)
+{
+	static int on = -1;
+	long i;
+
+	if (on < 0)
+		on = setting("HALO_H2_SOUND_PITCH_FADE", 1) != 0;
+	if (!on || !h2_sound_globals.loaded || definition_index == NONE || range_index < 0 || !(pitch > 0.f))
+		return 1.f;
+	for (i = 0; i < pitch_fade_count; i++)
+	{
+		if (pitch_fades[i].tag_index == definition_index && range_index < pitch_fades[i].range_count)
+		{
+			real cents = (real)(1200.0 * log(pitch) / log(2.0));
+			real lower = pitch_fades[i].minimum[range_index], full_lower = pitch_fades[i].full_minimum[range_index];
+			real full_upper = pitch_fades[i].full_maximum[range_index], upper = pitch_fades[i].maximum[range_index];
+			real t = 1.f;
+
+			if (cents < full_lower)
+				t = full_lower - lower > 0.0001f ? (cents - lower) / (full_lower - lower) : 0.f;
+			else if (cents > full_upper)
+				t = upper - full_upper > 0.0001f ? (upper - cents) / (upper - full_upper) : 0.f;
+			if (t >= 1.f)
+				return 1.f;
+			if (t < 0.f)
+				t = 0.f;
+			/* (from -64 dB, Halo 2's silence) */
+			return 0.000631f + (1.f - 0.000631f) * (real)sqrt(t);
+		}
+	}
+	return 1.f;
+}
+
 boolean h2_sound_gain_impulses(void)
 {
 	return h2_sound_object_loops();
@@ -2310,7 +2679,8 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 			long lsnd;
 			struct h2_cache_tag t;
 			unsigned char const *bytes;
-			unsigned long o;
+			unsigned char gathered[0x100 + 8 * 0x58 + 8 * 0x34];
+			unsigned long o, scan_size;
 			union { unsigned long bits; float value; } minimum, maximum_distance;
 			struct lsnd_track tracks[4];
 			long track_count;
@@ -2335,13 +2705,42 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 			{
 				continue;
 			}
+			/* (an Xbox map's looping sound is made again in MCC's layout -
+			h2_xbox_tags.c -, its root apart from its tracks, 0x58 each at
+			0x24, and its detail sounds, 0x34 each at 0x2C: those gathered
+			after the root, as they lie in an MCC map's tag) */
+			scan_size = t.size;
+			if (t.size >= 0x34 && t.size <= 0x100 && setting("HALO_H2_SOUND_SCENERY_BLOCKS", 1))
+			{
+				static struct { unsigned long offset, size; } const blocks[] = { { 0x24, 0x58 }, { 0x2C, 0x34 } };
+				int b;
+
+				memcpy(gathered, bytes, t.size);
+				for (b = 0; b < 2; b++)
+				{
+					long n;
+					unsigned long elements;
+					unsigned char const *q;
+
+					if (h2_cache_block(cache, t.address + blocks[b].offset, blocks[b].size, &n, &elements) && n > 0 && n <= 8 &&
+						(elements < t.address || elements >= t.address + t.size) &&
+						scan_size + (unsigned long)n * blocks[b].size <= sizeof(gathered) &&
+						(q = (unsigned char const *)h2_cache_at(cache, elements, (unsigned long)n * blocks[b].size)) != NULL)
+					{
+						memcpy(gathered + scan_size, q, (unsigned long)n * blocks[b].size);
+						scan_size += (unsigned long)n * blocks[b].size;
+					}
+				}
+				if (scan_size > t.size)
+					bytes = gathered;
+			}
 			minimum.bits = (unsigned long)p[0x3C] | (unsigned long)p[0x3D] << 8 | (unsigned long)p[0x3E] << 16 | (unsigned long)p[0x3F] << 24;
 			maximum_distance.bits = (unsigned long)p[0x40] | (unsigned long)p[0x41] << 8 | (unsigned long)p[0x42] << 16 |
 				(unsigned long)p[0x43] << 24;
 			if (!(minimum.value > 0.f && maximum_distance.value > minimum.value && maximum_distance.value < 1000.f))
 				minimum.value = maximum_distance.value = 0.f;
 			track_count = lsnd_tracks_read(cache, lsnd, tracks, 4);
-			for (o = 0; o + 16 <= t.size; o += 4)
+			for (o = 0; o + 16 <= scan_size; o += 4)
 			{
 				unsigned long group = (unsigned long)bytes[o] | (unsigned long)bytes[o + 1] << 8 | (unsigned long)bytes[o + 2] << 16 |
 					(unsigned long)bytes[o + 3] << 24;
@@ -3041,13 +3440,17 @@ static long environments_make(struct h2_caches const *caches, boolean dump)
 					{
 						definition->priority = (short)(p[at] | p[at + 1] << 8);
 						memcpy(&definition->room_intensity, p + at + 4, 12 * sizeof(real));
-						/* (Halo 2's intensities are decibels; this engine's are
-						gains, none above 1 - its DirectSound layer asserts it) */
+						/* (Halo 2's intensities are decibels, the I3DL2 levels
+						themselves; this engine's are gains of at most 1, its
+						DirectSound layer taking 1 as each level's top: the
+						room's 0 dB, the reflections' +10 dB and the reverb's
+						+20 dB) */
 						definition->room_intensity = db_to_gain(definition->room_intensity > 0.f ? 0.f : definition->room_intensity);
 						definition->room_intensity_hf = db_to_gain(definition->room_intensity_hf > 0.f ? 0.f : definition->room_intensity_hf);
-						definition->reflections_intensity =
-							db_to_gain(definition->reflections_intensity > 0.f ? 0.f : definition->reflections_intensity);
-						definition->reverb_intensity = db_to_gain(definition->reverb_intensity > 0.f ? 0.f : definition->reverb_intensity);
+						definition->reflections_intensity = db_to_gain(
+							(definition->reflections_intensity > 10.f ? 10.f : definition->reflections_intensity) - 10.f);
+						definition->reverb_intensity = db_to_gain(
+							(definition->reverb_intensity > 20.f ? 20.f : definition->reverb_intensity) - 20.f);
 						break;
 					}
 				}
@@ -3420,7 +3823,7 @@ void h2_sounds_map_loaded(
 	static char extra_rows[2048];
 	long sound_name_count = 0;
 	unsigned long long opened_at, named_at;
-	long pending_count = 0, pending_permutation_count = 0, source_count = 0, pool_count = 0;
+	long pending_count = 0, pending_permutation_count = 0, source_count = 0, pool_count = 0, range_total = 0;
 	unsigned long long started = vita_host_time_us();
 	long row_index, row_count = 0, dat;
 	long applied = 0, missing_stand_in = 0, missing_h2 = 0, skipped_permutations = 0, auto_rows = 0;
@@ -3600,7 +4003,11 @@ void h2_sounds_map_loaded(
 
 			fseek(map, 0, SEEK_END);
 			h2_sound_globals.map_bytes = (unsigned long)ftell(map);
-			h2_sound_globals.map_crc = cache_file_crc32_update(0, header, (uint32_t)got);
+			/* (the game's CRC-32 from 0: the reflected polynomial, no
+			inversions) */
+			h2_sound_globals.map_crc = 0;
+			crc_checksum_buffer(&h2_sound_globals.map_crc, header, (long)got);
+			h2_sound_globals.map_crc &= 0xFFFFFFFFUL;
 			fclose(map);
 		}
 	}
@@ -3609,6 +4016,7 @@ void h2_sounds_map_loaded(
 	sound_names = sound_names_make(&caches, &sound_name_count);
 	h2_load_step("sounds: the maps opened");
 	sound_classes_read(&caches, &classes);
+	sound_mix_read(&caches);
 	named_at = vita_host_time_us();
 	pending = (struct pending_sound *)calloc(MAXIMUM_ROWS, sizeof(*pending));
 	pending_permutations = (struct pending_permutation *)calloc(MAXIMUM_ROWS * H2_SOUND_RANGE_PERMUTATIONS, sizeof(*pending_permutations));
@@ -3935,6 +4343,8 @@ void h2_sounds_map_loaded(
 		long n;
 		long candidate_count = 0;
 		long first_candidate_cache = NONE;
+		static long order[H2_SOUND_RANGE_PERMUTATIONS * H2_SOUND_PITCH_RANGES];
+		long order_count;
 		long permutation_cap;
 		long chosen;
 		int out_channels;
@@ -4075,6 +4485,7 @@ void h2_sounds_map_loaded(
 					continue;
 				}
 				pending_permutations[pending_permutation_count].source = (uint32_t)source;
+				pending_permutations[pending_permutation_count].gain_db = candidates[chosen].permutation.gain_db;
 				snprintf(pending_permutations[pending_permutation_count].name, sizeof(pending_permutations[0].name), "%s",
 					length > 28 ? bare_name + length - 28 : bare_name);
 				pending_permutation_count++;
@@ -4154,10 +4565,23 @@ void h2_sounds_map_loaded(
 			}
 			if (first_candidate_cache == NONE)
 			{
+				struct h2_snd_range only;
+
+				if (snd.range_count == 1 && h2_gestalt_range(caches.gestalt[which], snd.first_range, &only) && only.have_pitch)
+					p->natural_pitch_cents = only.natural_pitch_cents;
 				first_candidate_cache = which;
 				p->snd = snd;
 				p->have_playback = h2_gestalt_playback(caches.gestalt[which], snd.playback_index, &p->playback);
 				p->have_scale = h2_gestalt_scale(caches.gestalt[which], snd.scale_index, &p->scale);
+			}
+			/* ("1:", the first range's only, was for an engine before its
+			ranges were kept: they are now, all of them) */
+			if (first_only[n] && name_count == 1)
+			{
+				struct h2_snd_range told[H2_SOUND_PITCH_RANGES];
+
+				if (snd_ranges_told_apart(caches.gestalt[which], &snd, told))
+					first_only[n] = FALSE;
 			}
 			for (r = 0; r < snd.range_count && !(first_only[n] && r > 0); r++)
 			{
@@ -4173,6 +4597,8 @@ void h2_sounds_map_loaded(
 					{
 						candidates[candidate_count].which = which;
 						candidates[candidate_count].snd = snd;
+						candidates[candidate_count].name = (short)n;
+						candidates[candidate_count].range = (short)r;
 						candidate_count++;
 					}
 				}
@@ -4192,10 +4618,47 @@ void h2_sounds_map_loaded(
 		row_format(candidates, candidate_count, want_stereo, &out_channels, &out_rate);
 		p->out_channels = out_channels;
 		p->out_rate = out_rate;
-		permutation_cap = candidate_count < H2_SOUND_RANGE_PERMUTATIONS ? candidate_count : H2_SOUND_RANGE_PERMUTATIONS;
-		for (chosen = 0; chosen < permutation_cap; chosen++)
+		/* the permutations it keeps: at most H2_SOUND_RANGE_PERMUTATIONS of
+		them all, evenly; or, a sound kept in its pitch ranges, as many of
+		each range's */
+		p->range_count = row->kind != ROW_MUSIC && row->kind != ROW_VESSEL ?
+			pitch_ranges_kept(caches.gestalt[candidates[0].which], candidates, candidate_count, p->ranges) : 0;
+		order_count = 0;
+		if (p->range_count)
 		{
-			long c = cap_index(chosen, candidate_count);
+			long k;
+
+			for (k = 0; k < p->range_count; k++)
+			{
+				long in_range = 0, taken, t, c;
+
+				for (c = 0; c < candidate_count; c++)
+					in_range += candidates[c].range == k;
+				taken = in_range < H2_SOUND_RANGE_PERMUTATIONS ? in_range : H2_SOUND_RANGE_PERMUTATIONS;
+				for (t = 0; t < taken; t++)
+				{
+					long wanted = cap_index(t, in_range), seen = 0;
+
+					for (c = 0; c < candidate_count; c++)
+					{
+						if (candidates[c].range == k && seen++ == wanted)
+						{
+							order[order_count++] = c;
+							break;
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			permutation_cap = candidate_count < H2_SOUND_RANGE_PERMUTATIONS ? candidate_count : H2_SOUND_RANGE_PERMUTATIONS;
+			for (chosen = 0; chosen < permutation_cap; chosen++)
+				order[order_count++] = cap_index(chosen, candidate_count);
+		}
+		for (chosen = 0; chosen < order_count; chosen++)
+		{
+			long c = order[chosen];
 			long links = 1, link;   /* (one: a long permutation is chained by custom_edition_sounds.c) */
 			long source = source_add(sources, &source_count, pool, &pool_count, caches.gestalt[candidates[c].which],
 				&candidates[c].snd, &candidates[c].permutation, out_channels, out_rate,
@@ -4215,6 +4678,8 @@ void h2_sounds_map_loaded(
 			{
 				pending_permutations[pending_permutation_count].source = (uint32_t)(source + link);
 				pending_permutations[pending_permutation_count].link = (uint16_t)link;
+				pending_permutations[pending_permutation_count].gain_db = candidates[c].permutation.gain_db;
+				pending_permutations[pending_permutation_count].range = (uint16_t)(p->range_count ? candidates[c].range : 0);
 				if (row->kind == ROW_VESSEL || row->kind == ROW_MUSIC)
 				{
 					char const *bare_name = bare(row->h2);
@@ -4280,8 +4745,10 @@ void h2_sounds_map_loaded(
 	}
 
 	/* the block: the chunks, the sources (sorted), the ranges and permutations, the work */
+	for (row_index = 0; row_index < pending_count; row_index++)
+		range_total += pending[row_index].range_count > 1 ? pending[row_index].range_count : 1;
 	arena_bytes = (unsigned long)pool_count * sizeof(struct h2_sound_codec_chunk) + (unsigned long)source_count * sizeof(struct source) +
-		(unsigned long)pending_count * sizeof(struct sound_pitch_range) +
+		(unsigned long)range_total * sizeof(struct sound_pitch_range) +
 		(unsigned long)pending_permutation_count * sizeof(struct sound_permutation) +
 		(unsigned long)loop_plan_count * LOOP_TRACKS * sizeof(struct looping_sound_track) + 64;
 	/* (port: the level's memory window when it has room, else the C heap -
@@ -4306,7 +4773,7 @@ void h2_sounds_map_loaded(
 	{
 		struct sound_pitch_range *ranges = (struct sound_pitch_range *)(h2_sound_globals.arena + offset);
 		struct sound_permutation *permutations;
-		long i, j;
+		long i, j, range_next = 0;
 		uint32_t *remap = (uint32_t *)calloc((size_t)source_count + 1, sizeof(uint32_t));
 		struct sorted_source
 		{
@@ -4314,7 +4781,7 @@ void h2_sounds_map_loaded(
 			uint32_t original;
 		} *sorted = (struct sorted_source *)calloc((size_t)source_count + 1, sizeof(struct sorted_source));
 
-		offset += (unsigned long)pending_count * sizeof(struct sound_pitch_range);
+		offset += (unsigned long)range_total * sizeof(struct sound_pitch_range);
 		permutations = (struct sound_permutation *)(h2_sound_globals.arena + offset);
 		offset += (unsigned long)pending_permutation_count * sizeof(struct sound_permutation);
 		loop_tracks = (struct looping_sound_track *)(h2_sound_globals.arena + offset);
@@ -4347,13 +4814,17 @@ void h2_sounds_map_loaded(
 		free(remap);
 		free(sorted);
 
-		for (i = 0; i < pending_count; i++)
+		memset(always_spatialized, 0, sizeof(always_spatialized));
+		pitch_fade_count = 0;
+		memset(gain_variance_quarter_db, 0, sizeof(gain_variance_quarter_db));
+		memset(doppler_class, 0xFF, sizeof(doppler_class));
+		for (i = 0; i < pending_count; i++, range_next += pending[i - 1].range_count > 1 ? pending[i - 1].range_count : 1)
 		{
 			struct pending_sound *p = &pending[i];
 			struct sound_definition *d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, p->tag_index);
 			struct sound_pitch_range *template_range;
 			struct sound_permutation template_permutation;
-			struct sound_pitch_range *range = &ranges[i];
+			struct sound_pitch_range *range = &ranges[range_next];
 			uint32_t longest = 0, chain_bytes = 0;
 			float trim = rows[p->row].trim_db;
 			boolean chained = FALSE;
@@ -4396,7 +4867,10 @@ void h2_sounds_map_loaded(
 				memset(permutation->name, 0, sizeof(permutation->name));
 				strncpy(permutation->name, q->name, sizeof(permutation->name) - 1);
 				permutation->skip_fraction = 0.f;
-				permutation->gain = 1.f;
+				/* (its own gain, added to the sound's as the Xbox's Halo 2 adds
+				it; HALO_H2_SOUND_PERMUTATION_GAIN=0 leaves it out) */
+				permutation->gain = setting("HALO_H2_SOUND_PERMUTATION_GAIN", 1) && q->gain_db >= -64.f && q->gain_db <= 12.f ?
+					db_to_gain(q->gain_db) : 1.f;
 				permutation->compression = H2_SOUND_PERMUTATION_COMPRESSION;
 				/* (a chain's: its next link) */
 				permutation->next_permutation_index = j + 1 < p->permutation_count && q[1].link ? (short)q[1].place : NONE;
@@ -4422,11 +4896,76 @@ void h2_sounds_map_loaded(
 			}
 			range->permutations.count = p->permutation_count;
 			range->permutations.address = XBOX_ADDRESS(&permutations[p->permutation_first]);
+			/* (its pitch: the Halo 2 sound's, not the stand-in's - a Halo 1
+			range's natural pitch, played at its inverse, made the Ghost's
+			sounds 6 semitones low and the rocks' an octave) */
+			if (dump && template_range->playback_rate != 1.f)
+				platform_log("h2 sound: %s: the stand-in's playback rate %.3f, the Halo 2 sound's natural pitch %d cents",
+					tag_get_name(p->tag_index), template_range->playback_rate, (int)p->natural_pitch_cents);
+			if (setting("HALO_H2_SOUND_NATURAL_PITCH", 1))
+			{
+				range->natural_pitch = cents_to_ratio(p->natural_pitch_cents);
+				range->playback_rate = 1.f / range->natural_pitch;
+			}
 			d->pitch_ranges.count = 1;
 			d->pitch_ranges.address = XBOX_ADDRESS(range);
+			/* (a sound kept in its pitch ranges: each its own permutations, at
+			its own natural pitch, played for the pitches its bounds hold;
+			Halo 1's pitches are ratios where Halo 2's are cents) */
+			if (p->range_count > 1 && !chained)
+			{
+				long k, first = 0;
+
+				for (k = 0; k < p->range_count; k++)
+				{
+					struct sound_pitch_range *kept = &ranges[range_next + k];
+					long in_range = 0;
+
+					for (j = 0; j < p->permutation_count; j++)
+						in_range += pending_permutations[p->permutation_first + j].range == k;
+					if (k)
+						*kept = *range;
+					kept->natural_pitch = cents_to_ratio(p->ranges[k].natural_pitch_cents);
+					kept->bend_bounds.lower = cents_to_ratio(p->ranges[k].pitch_lower_cents);
+					kept->bend_bounds.upper = cents_to_ratio(p->ranges[k].pitch_upper_cents);
+					kept->playback_rate = 1.f / kept->natural_pitch;
+					kept->actual_permutation_count = (short)in_range;
+					kept->played_permutation_mask = 0;
+					kept->previous_permutation_index = NONE;
+					kept->forced_permutation_index = NONE;
+					kept->permutations.count = in_range;
+					kept->permutations.address = XBOX_ADDRESS(&permutations[p->permutation_first + first]);
+					first += in_range;
+					if (dump)
+						platform_log("h2 sound: %s: pitch range %ld: %ld permutations, natural %d cents, plays for %d..%d", tag_get_name(p->tag_index),
+							k, in_range, (int)p->ranges[k].natural_pitch_cents, (int)p->ranges[k].pitch_lower_cents, (int)p->ranges[k].pitch_upper_cents);
+				}
+				d->pitch_ranges.count = p->range_count;
+				/* (its ranges crossfaded by pitch, as Halo 2 plays them:
+				h2_sound_pitch_range_gain) */
+				if ((p->snd.flags & 0x2000) && pitch_fade_count < PITCH_FADE_SOUNDS && p->range_count <= H2_SOUND_PITCH_RANGES)
+				{
+					pitch_fades[pitch_fade_count].tag_index = p->tag_index;
+					pitch_fades[pitch_fade_count].range_count = (short)p->range_count;
+					for (k = 0; k < p->range_count; k++)
+					{
+						pitch_fades[pitch_fade_count].minimum[k] = p->ranges[k].bend_lower_cents;
+						pitch_fades[pitch_fade_count].maximum[k] = p->ranges[k].bend_upper_cents;
+						pitch_fades[pitch_fade_count].full_minimum[k] = p->ranges[k].pitch_lower_cents;
+						pitch_fades[pitch_fade_count].full_maximum[k] = p->ranges[k].pitch_upper_cents;
+						if (dump)
+							platform_log("h2 sound: %s: pitch range %ld fades in from %d cents, out to %d", tag_get_name(p->tag_index), k,
+								(int)p->ranges[k].bend_lower_cents, (int)p->ranges[k].bend_upper_cents);
+					}
+					pitch_fade_count++;
+				}
+			}
 			d->sample_rate = p->out_rate == 44100 ? 1 : 0;
 			d->encoding = p->out_channels == 2 ? 1 : 0;
 			d->compression = 1;
+			/* (its "always spatialize" flag: h2_sound_local) */
+			if (p->snd.flags & 4)
+				always_spatialized[(p->tag_index & 0xffff) >> 3] |= (unsigned char)(1 << (p->tag_index & 7));
 			SET_FLAG(d->flags, _sound_definition_linked_permutations_bit, chained);
 			/* the distances: the Halo 2 sound's (its class's or its playback
 			record's, as its flags say), else the stand-in's */
@@ -4468,6 +5007,13 @@ void h2_sounds_map_loaded(
 				float lower_db = 0.f, upper_db = 0.f;
 				boolean mix = setting("HALO_H2_SOUND_MIX", 1) != 0;
 
+				doppler_class[p->tag_index & 0xffff] = (unsigned char)(setting("HALO_H2_SOUND_DOPPLER_CLASS", 1) &&
+					p->snd.sound_class < SOUND_CLASS_COUNT ? p->snd.sound_class : 0xFF);
+				gain_variance_quarter_db[p->tag_index & 0xffff] = (signed char)(pb && setting("HALO_H2_SOUND_RANDOM_GAIN", 1) &&
+					pb->gain_variance_db >= -24.f && pb->gain_variance_db <= 24.f ? (long)floorf(pb->gain_variance_db * 4.f + 0.5f) : 0);
+				if (dump && gain_variance_quarter_db[p->tag_index & 0xffff])
+					platform_log("h2 sound: %s: a random gain of 0..%.2f dB", tag_get_name(p->tag_index), pb->gain_variance_db);
+
 				if (mix && classes.read && p->snd.sound_class < SOUND_CLASS_COUNT)
 				{
 					lower_db = classes.gain_lower_db[p->snd.sound_class];
@@ -4500,6 +5046,15 @@ void h2_sounds_map_loaded(
 					d->skip_fraction = pb->skip_fraction > 0.f && pb->skip_fraction < 1.f ? pb->skip_fraction : 0.f;
 					d->zero_skip_fraction_modifier = 1.f;
 					d->one_skip_fraction_modifier = 1.f;
+					/* (the chance it is skipped: its playback record's skip
+					fraction times its scale's skip bounds, picked by its scale,
+					as the Xbox's Halo 2 has it) */
+					if (p->have_scale && p->scale.skip_lower >= 0.f && p->scale.skip_lower <= 1.f && p->scale.skip_upper >= 0.f &&
+						p->scale.skip_upper <= 1.f)
+					{
+						d->zero_skip_fraction_modifier = p->scale.skip_lower;
+						d->one_skip_fraction_modifier = p->scale.skip_upper;
+					}
 					if (pb->pitch_lower_cents || pb->pitch_upper_cents)
 					{
 						d->random_pitch_bounds.lower = cents_to_ratio(pb->pitch_lower_cents);
@@ -4526,6 +5081,19 @@ void h2_sounds_map_loaded(
 						p->have_scale ? p->scale.gain_lower_db : 0.f, p->have_scale ? p->scale.gain_upper_db : 0.f,
 						d->skip_fraction, p->have_scale ? p->scale.skip_lower : 0.f, p->have_scale ? p->scale.skip_upper : 0.f,
 						d->random_pitch_bounds.lower, d->random_pitch_bounds.upper, d->longest_permutation_length);
+				{
+					float low = 0.f, high = 0.f;
+
+					for (j = 0; j < p->permutation_count; j++)
+					{
+						float g = pending_permutations[p->permutation_first + j].gain_db;
+
+						low = j == 0 || g < low ? g : low;
+						high = j == 0 || g > high ? g : high;
+					}
+					if (low != 0.f || high != 0.f)
+						platform_log("h2 sound: %s: its permutations' own gains %.0f..%.0f dB", tag_get_name(p->tag_index), low, high);
+				}
 			}
 		}
 	}
@@ -4779,6 +5347,16 @@ static void h2_sound_classes_halo2(boolean halo2)
 {
 	long i;
 
+	/* (the mono 44.1 kHz channels: a Halo 2 map's sounds at their own rate,
+	row_format) */
+	{
+		extern boolean sound_mono_44k_enabled, sound_stereo_3d_enabled;
+
+		sound_mono_44k_enabled = halo2;
+		sound_stereo_3d_enabled = halo2 && own_stereo();
+		local_unplaced = halo2 && setting("HALO_H2_SOUND_LOCAL", 1) != 0;
+		local_log = setting("HALO_H2_SOUND_DUMP", 0) != 0;
+	}
 	/* (HALO_H2_SOUND_CLASSES=0 keeps Halo 1's: a test's) */
 	if (halo2 == h2_sound_class_limits_set || (halo2 && !setting("HALO_H2_SOUND_CLASSES", 1)))
 		return;
@@ -4806,6 +5384,15 @@ static void h2_sound_classes_halo2(boolean halo2)
 				if (classes.preemption[i] >= 0 && classes.preemption[i] < 10000)
 					definition->preemption_time = classes.preemption[i];
 				definition->priority = classes.priority[i];
+				/* the class's reverb send: this engine's channels send
+				(1 - wet_gain) halved, so at most -6 dB; Halo 2's are
+				decibels (HALO_H2_SOUND_REVERB_SEND=0 keeps Halo 1's) */
+				if (setting("HALO_H2_SOUND_REVERB_SEND", 1))
+				{
+					float send = classes.reverb_db[i] <= -64.f ? 0.f : (float)pow(10.0, classes.reverb_db[i] / 20.0);
+
+					definition->wet_gain = send >= 0.5f ? 0.f : 1.f - 2.f * send;
+				}
 			}
 		}
 		else
@@ -4828,13 +5415,27 @@ static void h2_sound_classes_halo2(boolean halo2)
 		}
 	}
 	h2_sound_class_limits_set = halo2;
-	/* (and a sound that takes a playing one's channel fades it out, not
-	cuts it: a battle rifle's burst's tail ends smoothly under the next;
-	HALO_SOUND_STEAL_FADE_MS another length, 0 cut - a test's) */
+	/* (and a sound stopped while it plays - its channel taken by another, or
+	stopped by the game - fades out over a tenth of a second, as Halo 2's
+	voices' envelopes let them, where this mixer's own fade is 5 ms: a battle
+	rifle's burst's tail ends smoothly under the next;
+	HALO_SOUND_STEAL_FADE_MS another length, 0 the mixer's own - a test's) */
 	{
 		extern long sound_steal_fade_milliseconds;
+		extern unsigned long dsound_sdl_cut_fade_frames;
 
-		sound_steal_fade_milliseconds = halo2 ? setting("HALO_SOUND_STEAL_FADE_MS", 80) : 0;
+		sound_steal_fade_milliseconds = halo2 ? setting("HALO_SOUND_STEAL_FADE_MS", 100) : 0;
+		dsound_sdl_cut_fade_frames = sound_steal_fade_milliseconds > 0 ? (unsigned long)sound_steal_fade_milliseconds * 48 : 0;
+	}
+	/* (and of a sound's like ones at its class's limit - an SMG's shots, two
+	an object -, the one that has played longest gives its channel to the
+	next, as in Halo 2, where this engine takes the first it finds: every
+	shot then plays as long as the others, not one whole and the rest a
+	shot's length; HALO_H2_SOUND_STEAL_OLDEST=0 this engine's - a test's) */
+	{
+		extern boolean sound_like_channel_oldest;
+
+		sound_like_channel_oldest = halo2 && setting("HALO_H2_SOUND_STEAL_OLDEST", 1);
 	}
 	/* (and Halo 2's distance falloff - inverse distance to nothing at the
 	maximum distance, its sound_get_distance_gain - in the sound manager and
@@ -4846,6 +5447,27 @@ static void h2_sound_classes_halo2(boolean halo2)
 
 		sound_distance_falloff_halo2 = halo2 && setting("HALO_H2_SOUND_FALLOFF", 1);
 		dsound_sdl_falloff_halo2 = sound_distance_falloff_halo2;
+	}
+	/* (and a placed stereo sound's two channels summed into its one 3D
+	voice at the sound mix's gain; HALO_H2_SOUND_STEREO_3D=0 keeps a channel
+	a side: a test's) */
+	{
+		extern float dsound_sdl_stereo_3d_gain;
+
+		dsound_sdl_stereo_3d_gain = halo2 && mix_read && own_stereo() && setting("HALO_H2_SOUND_STEREO_3D", 1) ?
+			db_to_gain(mix_stereo_to_3d_db) : 0.f;
+		if (halo2 && setting("HALO_H2_SOUND_DUMP", 0))
+		{
+			platform_log("h2 sound: the sound mix's stereo to 3D gain: %s%.1f dB", mix_read ? "" : "none read, ",
+				mix_read ? mix_stereo_to_3d_db : 0.f);
+		}
+	}
+	/* (and Halo 2's Doppler shift in the SDL mixer; HALO_H2_SOUND_DOPPLER=0
+	keeps DirectSound's: a test's) */
+	{
+		extern int dsound_sdl_doppler_halo2;
+
+		dsound_sdl_doppler_halo2 = halo2 && setting("HALO_H2_SOUND_DOPPLER", 1);
 	}
 }
 
@@ -5689,7 +6311,7 @@ long h2_sound_voice_play(
 			memset(p->name, 0, sizeof(p->name));
 			strncpy(p->name, length > 28 ? bare_name + length - 28 : bare_name, sizeof(p->name) - 1);
 			p->skip_fraction = 0.f;
-			p->gain = 1.f;
+			p->gain = permutation.gain_db >= -64.f && permutation.gain_db <= 12.f ? db_to_gain(permutation.gain_db) : 1.f;
 			p->compression = H2_SOUND_PERMUTATION_COMPRESSION;
 			p->next_permutation_index = NONE;
 			p->sample_buffer_size = made[0].adpcm_bytes;
@@ -5842,7 +6464,7 @@ boolean h2_sound_source_crc(
 	long index = source_find(pad, (uint32_t)dat_offset, (uint32_t)raw_bytes);
 	struct source const *s;
 	unsigned char buffer[4096];
-	uint32_t value = 0;
+	unsigned long value = 0;
 	long k;
 
 	if (index == NONE)
@@ -5859,11 +6481,11 @@ boolean h2_sound_source_crc(
 
 			if (!dat_read(s->dat, chunk->offset + done, size, buffer))
 				return FALSE;
-			value = cache_file_crc32_update(value, buffer, (uint32_t)size);
+			crc_checksum_buffer(&value, buffer, (long)size);
 			done += size;
 		}
 	}
-	*crc = value;
+	*crc = value & 0xFFFFFFFFUL;
 	return TRUE;
 }
 
@@ -6184,4 +6806,54 @@ boolean h2_sound_cache_load(
 			(double)took / 1000.0, (unsigned long)job.bytes);
 	}
 	return TRUE;
+}
+
+/* (HALO_H2_SOUND_DUMP=3: each sound as its channel starts - its pitch
+range, the rate it plays at against its made rate, its gain, distances and
+how far from the camera it is, placed or not: sound_manager.c) */
+void h2_sound_start_log(
+	long definition_index,
+	short type,
+	short range_index,
+	real pitch,
+	real ratio,
+	real gain,
+	real minimum,
+	real maximum,
+	short spatialization,
+	real_point3d const *position)
+{
+	static int level = -1;
+	struct sound_definition const *d;
+	struct sound_pitch_range const *range;
+	struct observer_result const *camera;
+	real distance = 0.f;
+
+	if (level < 0)
+		level = (int)setting("HALO_H2_SOUND_DUMP", 0);
+	if (level < 3 || !h2_sound_globals.loaded || definition_index == NONE)
+		return;
+	/* (a loop as it plays: twice a second) */
+	if (type >= 16)
+	{
+		static long said_at[256];
+		long now = game_time_get();
+
+		if (now - said_at[definition_index & 0xff] < 15 && now >= said_at[definition_index & 0xff])
+			return;
+		said_at[definition_index & 0xff] = now;
+	}
+	d = sound_definition_get(definition_index);
+	range = TAG_BLOCK_GET_ELEMENT(&d->pitch_ranges, range_index, struct sound_pitch_range);
+	camera = observer_get_camera(0);
+	if (camera && position)
+	{
+		real x = camera->position.x - position->x, y = camera->position.y - position->y, z = camera->position.z - position->z;
+
+		distance = (real)sqrt(x * x + y * y + z * z);
+	}
+	platform_log("h2 sound start: %s type %d range %d/%d natural %.3f pitch %.3f plays %.3f (%.0f Hz of %d) gain %.3f dist %.2f..%.2f "
+		"spatial %d at %.2f", tag_get_name(definition_index), (int)type, (int)range_index, (int)d->pitch_ranges.count, range->natural_pitch,
+		pitch, ratio, ratio * (d->sample_rate == 1 ? 44100.0 : 22050.0), d->sample_rate == 1 ? 44100 : 22050, gain, minimum, maximum,
+		(int)spatialization, distance);
 }

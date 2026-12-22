@@ -101,17 +101,9 @@ parser.add_argument(
     "--halo2",
     action=argparse.BooleanOptionalAction,
     default=False,
-    help="the Linux and macOS desktop builds: Project Ark's Halo 2 mode, an early look (HALO_HALO2; "
+    help="the Linux and macOS desktop builds and the 64-bit dedicated servers: Project Ark's Halo 2 mode, an early look (HALO_HALO2; "
     "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2 and never with "
     "--ark; without it every unit is as it is without the mode",
-)
-parser.add_argument(
-    "--h2-decomp",
-    action="store_true",
-    default=False,
-    help="with --halo2: link libh2d (port/third_party/halo2-decompiled, HALO_H2_DECOMP) for its opt-in rules "
-    "(HALO_H2_DECOMP_LEAVES=1) and the test oracle (HALO_H2_DECOMP_ORACLE); off by default, so Halo 2 mode's "
-    "build is this port's own code alone",
 )
 parser.add_argument(
     "--packaged",
@@ -183,7 +175,7 @@ parser.add_argument(
     dest="with_ragdolls",
     action="store_false",
     help="the desktop builds without ragdolls (display.ragdolls; port/linux/game/ragdolls.c) and the Jolt "
-    "Physics they need (port/third_party/jolt, C++17): for a toolchain that cannot build Jolt. The setting and "
+    "Physics they need (Rukus, port/third_party/rukus, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
 )
 parser.add_argument(
@@ -221,7 +213,6 @@ sln = SimpleNamespace(
     window_rebase=args.window_rebase,
     ark=args.ark,
     halo2=args.halo2,
-    h2_decomp=args.halo2 and args.h2_decomp,
     packaged=args.packaged,
     port_lto=args.lto,
     with_bgfx=args.with_bgfx,

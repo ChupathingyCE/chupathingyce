@@ -1104,7 +1104,7 @@ static void object_damage_aftermath(
 		damage_effect_definition_get(damage->definition_index);
 
 	/* port: (a client's replay of the host's nonlethal damage too) */
-	damage_data_validate_owner(damage);
+	damage_data_validate_owner(damage); HALO2(/* port: a blow to a Halo 2 level's physics prop (ragdolls_props.c) */ ragdolls_props_note_damage(object_index, damage);)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the blow, for the ragdoll of a death it brings or one it strikes
 	(port/linux/game/ragdolls.c; only the picture) */
@@ -1185,6 +1185,10 @@ static void object_damage_aftermath(
 		}
 	}
 
+	/* port: a Halo 2 level's kill is told from the dead unit's marks
+	(h2_medals.c): the killing blow's, before its kill is counted below
+	(unit_damage_aftermath's come after it) */
+	HALO2({ boolean h2_rules_level(void); short h2_medals_damage_marks(long, struct damage_data const *, short); if (TEST_FLAG(_object_mask_unit, object->object.type) && TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit) && h2_rules_level()) unit_get(object_index)->unit.last_damage_category = h2_medals_damage_marks(object_index, damage, damage_effect->damage.category); else if (TEST_FLAG(_object_mask_unit, object->object.type) && TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit)) { boolean h3_medals_level(void); short h3_medals_damage_marks(long, struct damage_data const *, short); if (h3_medals_level()) unit_get(object_index)->unit.last_damage_category = h3_medals_damage_marks(object_index, damage, damage_effect->damage.category); } })
 	if (game_engine_can_score() &&
 		!TEST_FLAG(damage->flags, _damage_no_statistics_bit))
 	{
@@ -1646,7 +1650,7 @@ void object_cause_damage(
 	HALO2({ boolean h3_ai3_damage_blocked(struct damage_data const *, long); /* port: rounds a Jackal's arm shield or a Hunter's armour stop */ if (h3_ai3_damage_blocked(damage, object_index)) return; })
 
 	/* port: a player who is gone is credited with nothing */
-	damage_data_validate_owner(damage); HALO2(if (node_index != NONE && !TEST_FLAG(damage->flags, _damage_area_of_effect_bit) && h2_damage_rules_fast() && object_get(object_index)->object.type == _object_type_vehicle) { h2_child_hit = h2_vehicle_physics_child_part(object_index, node_index); })
+	damage_data_validate_owner(damage); HALO2(/* port: the node a direct blow to a Halo 2 prop is on (ragdolls_props.c) */ ragdolls_props_note_struck_node(object_index, node_index);) HALO2(if (node_index != NONE && !TEST_FLAG(damage->flags, _damage_area_of_effect_bit) && h2_damage_rules_fast() && object_get(object_index)->object.type == _object_type_vehicle) { h2_child_hit = h2_vehicle_physics_child_part(object_index, node_index); })
 
 	damage_effect = damage_effect_definition_get(damage->definition_index);
 	damage_definition = &damage_effect->damage;
@@ -2841,7 +2845,7 @@ static void area_of_effect_cause_damage_to_object(
 		}
 	}
 
-	SET_FLAG(damage->flags, _damage_area_of_effect_bit, TRUE);
+	SET_FLAG(damage->flags, _damage_area_of_effect_bit, TRUE); HALO2(/* port: a Halo 2 prop held by a section: its indirect damage measured from its parts (ragdolls_props.c) */ ragdolls_props_note_area_damage(object_index, damage);)
 	if (can_damage)
 	{
 		real distance;
@@ -2878,7 +2882,7 @@ static void area_of_effect_cause_damage_to_object(
 
 		HALO2({ void h3_spec_log_explosion(long object_index, long definition_index, real distance, real scale); h3_spec_log_explosion(object_index, damage->definition_index, distance, scale); })
 		if (scale > 0.f)
-		{ HALO2(real h3_multiplier = damage->multiplier; { real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance); /* port: the spike zone's fixed extra (a Spartan only) */ damage->multiplier *= h3_spec_explosion_spike_object(object_index, damage->definition_index, distance); } { real h3_spec_laser_beam(long object_index, struct damage_data const *damage); /* port: the Halo 3 laser's beam, 57 a Spartan an update (h3_spec_weapons.c) */ damage->multiplier *= h3_spec_laser_beam(object_index, damage); })
+		{ HALO2(real h3_multiplier = damage->multiplier; { real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance); /* port: spec h3/grenades.md X-4c: the spike zone's fixed extra (a Spartan only) */ damage->multiplier *= h3_spec_explosion_spike_object(object_index, damage->definition_index, distance); } { real h3_spec_laser_beam(long object_index, struct damage_data const *damage); /* port: spec h3/weapons.md section 1: the Halo 3 laser's beam, 57 a Spartan an update (h3_spec_weapons.c) */ damage->multiplier *= h3_spec_laser_beam(object_index, damage);  { extern void h3_spec_vehicle_blast_begin(long object_index, real_point3d const *epicenter); /* port: whether the blast burst on a Halo 3 vehicle itself (h3_spec_vehicles.c) */ h3_spec_vehicle_blast_begin(object_index, epicenter); } })
 			object_cause_damage(
 				damage,
 				object_index,
@@ -2886,7 +2890,7 @@ static void area_of_effect_cause_damage_to_object(
 				NONE,
 				NONE,
 				NULL);
-				did_damage = TRUE; HALO2(damage->multiplier = h3_multiplier; { void h3_spec_explosion_spike_done(void); h3_spec_explosion_spike_done(); })
+				did_damage = TRUE; HALO2(damage->multiplier = h3_multiplier; { void h3_spec_explosion_spike_done(void); h3_spec_explosion_spike_done(); } { extern void h3_spec_vehicle_blast_end(void); h3_spec_vehicle_blast_end(); })
 		}
 
 		if (object_definition->object.collision_model.index != NONE)

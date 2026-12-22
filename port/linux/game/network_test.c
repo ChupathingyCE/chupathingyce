@@ -26,7 +26,9 @@ Automated system link sessions for testing the netcode without the menus
   connections): no other machine joins it, and nothing else about the test
   changes (the map, the variant, controller 1's player, the start);
 - "join" searches for games and joins the first it finds, as picking it in
-  the system link list does;
+  the system link list does (HALO_NETWORK_TEST_ADDRESS, a.b.c.d: asks the
+  host at that address, as Direct IP does, and joins its game once it
+  answers: copies on one computer share the port announcements reach);
 - "watch" (a dedicated server's) logs the game each second and plays the
   scripted bomb carry (debug.network_test_bomb), setting nothing up;
 - "download:<name>[:<checksum>]" downloads the Custom Edition map <name>
@@ -127,6 +129,7 @@ network_test_update, which does nothing there */
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 
 #include "cseries.h"
+#include <stdio.h>
 #include "main/main.h"
 #include "bink/bink_playback.h"
 #include "interface/player_ui.h"
@@ -233,6 +236,9 @@ static struct
 	boolean checked;
 	/* "local:": a local (split screen) game, not a system link one */
 	boolean local;
+#ifdef HALO_HALO2
+	boolean request_local;  /* (Halo 2's menu's Split Screen, hosted without a lobby screen) */
+#endif
 	short mode;
 	char map_name[64];
 	char variant_name[64];
@@ -277,6 +283,9 @@ static struct
 	real joined_seconds;
 	boolean team_set;
 	real kill_interval;
+	/* debug.network_test_leave: a client's game left this many seconds in (once) */
+	real leave_seconds;
+	boolean left;
 	real shoot_interval;
 	boolean shoot_walls;
 	/* debug.network_test_shoot_flight, debug.network_test_shoot_weapon: the
@@ -495,10 +504,18 @@ static void network_test_read_settings(
 	{
 		network_test.mode = _network_test_watch;
 	}
+	/* (a copy started again for another title's game it picked, which joins
+	that game itself: it watches, launcher.c's launcher_switch_title) */
+	else if ((!strcmp(setting, "browse") || !strcmp(setting, "browse:join")) && getenv("HALO_TITLE_RETURN") &&
+		getenv("HALO_TITLE_RETURN")[0])
+	{
+		network_test.mode = _network_test_watch;
+	}
 	else if (!strcmp(setting, "browse") || !strcmp(setting, "browse:join"))
 	{
 		network_test.mode = _network_test_browse;
-		network_test.browse_join = setting[6] != 0;
+		/* (a copy back from another title's game: it lists, and joins nothing) */
+		network_test.browse_join = setting[6] != 0 && !getenv("HALO_TITLE_RETURNED");
 	}
 #ifdef HALO_GAME_BROWSER
 	else if (!strncmp(setting, "fetch:", 6) && setting[6])
@@ -530,6 +547,7 @@ static void network_test_read_settings(
 	}
 	network_test.start_delay = (real)config_real("debug.network_test_start");
 	network_test.kill_interval = (real)config_real("debug.network_test_kill");
+	network_test.leave_seconds = (real)config_real("debug.network_test_leave");
 	network_test.shoot_interval = (real)config_real("debug.network_test_shoot");
 	network_test.shoot_walls = config_boolean("debug.network_test_shoot_walls") != 0;
 	network_test.shoot_flight = config_boolean("debug.network_test_shoot_flight") != 0;
@@ -959,6 +977,7 @@ static void network_test_shoot(
 				}
 			}
 		}
+		HALO2(if (!strcmp(network_test.shoot_weapon, "left")) { long dual_wield_left_weapon(long unit_index); weapon_index = dual_wield_left_weapon(player->unit_index); }) /* port (Halo 2 mode, debug.network_test_shoot_weapon "left"): the weapon in the left hand, or no shot */
 		if (weapon_index == NONE)
 			continue;
 		weapon = weapon_definition_get(object_get(weapon_index)->definition_index);
@@ -2230,6 +2249,39 @@ static void network_test_melee(
 }
 
 #ifdef HALO_GAME_BROWSER
+/* debug.network_test_kill's kill, credited to the player: the game's own (its
+falling damage, killing at once), or with a level whose globals have none
+(a Halo 2 level made in memory), the first damage effect killing at once */
+static void network_test_kill(
+	long unit_index,
+	long player_index)
+{
+	struct tag_iterator tags;
+	struct damage_data damage;
+	struct player_datum *player = player_get(player_index);
+	long damage_index;
+
+	void network_damage_host_kill_for_player(long object_index, long player_index);
+	void network_damage_host_deal_for_player(struct damage_data *damage, long object_index);
+
+	/* (a Halo 2 level's test of a stuck plasma grenade's kill: its damage, HALO_H2_TEST_STICK) */
+	HALO2({ long h2_medals_test_stick_damage(long); long stuck = h2_medals_test_stick_damage(unit_index); if (stuck != NONE) { damage_data_new(&damage, stuck); SET_FLAG(damage.flags, _damage_from_weapon_bit, TRUE); SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE); object_get_origin(unit_index, &damage.origin); damage.epicenter = damage.origin; damage.owner_player_index = player_index; damage.owner_object_index = player->unit_index; damage.owner_team_index = (short)player->team_index; network_damage_host_deal_for_player(&damage, unit_index); return; } })
+	/* (the host deals a client's player's damage only as that client's report: this is dealt as one) */
+	network_damage_host_kill_for_player(unit_index, player_index);
+	if (TEST_FLAG(object_get(unit_index)->object.damage_flags, _object_dead_bit))
+		return;
+	tag_iterator_new(&tags, 'jpt!');
+	if ((damage_index = tag_iterator_next(&tags)) == NONE)
+		return;
+	damage_data_new(&damage, damage_index);
+	damage.scale = 1.0f;
+	SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE);
+	damage.owner_player_index = player_index;
+	damage.owner_object_index = player->unit_index;
+	damage.owner_team_index = (short)player->team_index;
+	network_damage_host_deal_for_player(&damage, unit_index);
+}
+
 /* debug.network_test_password: the host's game's password, as Server Setup's
 PASSWORD sets it (its invite link a locked one); a joining machine's, typed
 as the password dialog would once its locked invite asks for it
@@ -2368,7 +2420,12 @@ static boolean network_test_server_without_lobby(
 	dispose_global_network_game_client();
 	game_connection_set(_game_connection_local);
 	game_engine_playlist_initialize();
+#ifdef HALO_HALO2
+	/* (Halo 2's menu's Split Screen: this machine's players alone) */
+	network_game_accept_remote_connections(!network_test.request_local);
+#else
 	network_game_accept_remote_connections(TRUE);
+#endif
 	if (create_global_network_game_server() && create_global_network_game_client())
 	{
 		game_engine_playlist_begin();
@@ -2379,6 +2436,35 @@ static boolean network_test_server_without_lobby(
 	dispose_global_network_game_client();
 	network_game_accept_remote_connections(FALSE);
 	return FALSE;
+}
+
+/* the network test's game to join: HALO_NETWORK_TEST_ADDRESS's host's
+(asked at its address, system link port 5150, as Direct IP does) once it
+answers, else the first game heard. TRUE once the join is under way */
+static boolean network_test_join_game(void)
+{
+	static boolean asked;
+	char const *address = getenv("HALO_NETWORK_TEST_ADDRESS");
+	unsigned int bytes[4];
+	unsigned long ipv4;
+
+	if (!address || !address[0] ||
+		sscanf(address, "%u.%u.%u.%u", &bytes[0], &bytes[1], &bytes[2], &bytes[3]) != 4 ||
+		bytes[0] > 255 || bytes[1] > 255 || bytes[2] > 255 || bytes[3] > 255)
+	{
+		return network_game_client_join_first_available_game();
+	}
+	ipv4 = (unsigned long)bytes[0] << 24 | (unsigned long)bytes[1] << 16 | (unsigned long)bytes[2] << 8 |
+		(unsigned long)bytes[3];
+	if (!asked)
+	{
+		asked = TRUE;
+		network_game_client_search_address(ipv4, 5150);
+	}
+	if (!network_game_client_join_address(ipv4, 5150, FALSE))
+		return FALSE;
+	network_game_client_search_address(0, 0);
+	return TRUE;
 }
 
 void network_test_update(
@@ -2550,6 +2636,17 @@ void network_test_update(
 #endif
 	if (network_test.melee_interval > 0.0f && game_in_progress() && !main_menu_loaded)
 		network_test_melee();
+	/* (a client's game left, as LEAVE GAME does) */
+	if (network_test.leave_seconds > 0.0f && !network_test.left && game_in_progress() && !main_menu_loaded &&
+		game_connection() == _game_connection_network_client &&
+		game_time_get() > (long)(network_test.leave_seconds * TICKS_PER_SECOND))
+	{
+		void network_game_client_local_player_quit(short controller_index);
+
+		network_test.left = TRUE;
+		platform_log("network test: leaving the game");
+		network_game_client_local_player_quit(0);
+	}
 	if (network_test.shoot_flight && game_in_progress() && !main_menu_loaded)
 		network_test_land_shots();
 	/* (once a tick: the elevator's riders are logged tick by tick) */
@@ -2582,7 +2679,7 @@ void network_test_update(
 		}
 		/* (the host brings the players near a second before they shoot;
 		not the last while the vehicle test has it) */
-		if (network_test.mode == _network_test_host && network_test.shoot_interval > 0.0f &&
+		if ((network_test.mode == _network_test_host HALO2(|| (network_test.mode == _network_test_watch && getenv("HALO_NETWORK_TEST_GATHER")))) && network_test.shoot_interval > 0.0f && /* port (HALO_NETWORK_TEST_GATHER=1: a watching dedicated server gathers them too, tools/h2_loopback_match.py) */
 			(game_time_get() + TICKS_PER_SECOND) % MAX(1, (long)(network_test.shoot_interval * TICKS_PER_SECOND)) <
 				TICKS_PER_SECOND)
 		{
@@ -2791,8 +2888,10 @@ void network_test_update(
 			}
 		}
 		/* debug.network_test_kill: the host kills the last player every so
-		often, to test deaths and respawns reaching the clients */
-		if (network_test.mode == _network_test_host && network_test.kill_interval > 0.0f &&
+		often, to test deaths and respawns reaching the clients (a dedicated
+		server's watch too) */
+		if ((network_test.mode == _network_test_host || network_test.mode == _network_test_watch) &&
+			network_test.kill_interval > 0.0f &&
 			game_time_get() % MAX(1, (long)(network_test.kill_interval * TICKS_PER_SECOND)) < TICKS_PER_SECOND)
 		{
 			struct data_iterator iterator;
@@ -2816,7 +2915,7 @@ void network_test_update(
 			{
 				/* killed by the first player: a kill that scores */
 				platform_log("network test: the first player kills the last");
-				damage_kill_object_for_player(last->unit_index, first_index);
+				network_test_kill(last->unit_index, first_index);
 				/* and picks up a weapon lying about, and two grenades of each kind */
 				{
 					struct object_iterator objects;
@@ -3212,7 +3311,7 @@ void network_test_update(
 				platform_log("network test: searching for games");
 			}
 		}
-		else if (!network_test.joined && network_game_client_join_first_available_game())
+		else if (!network_test.joined && network_test_join_game())
 		{
 			network_test.joined = TRUE;
 			ui_widgets_close_all();
@@ -3308,6 +3407,7 @@ void network_test_request(char const *map, char const *variant, int local)
 	network_test.player_added = FALSE;
 	network_test.game_over = FALSE;
 	network_test.start_delay = 1.0e9f;
+	network_test.request_local = local != 0;
 	network_test.variant_index = 0;
 	network_test.map_entry = 0;
 	if (network_test.local_players < 1)

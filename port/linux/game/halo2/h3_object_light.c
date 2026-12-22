@@ -19,6 +19,13 @@ coefficients come from:
   (the two nearest, by distance). Which of these Halo 3 picks for a moving
   object is its engine's, not measured: assumed (inferred).
 
+An object lit from the lightprobe texture gets more than the texel
+(measured on the 360's object constants, see object_probe_light below):
+the dominant light enters as a light from its direction in all three
+bands, and the ground under the object sends its own light back up - the
+texel's light on a surface facing up, times the ground's albedo at that
+place, times pi - as a light from straight below.
+
 This engine lights an object by an ambient color and two distant lights
 that multiply its maps as they are on the screen, so the probe's light E(n)
 is fitted in that space, as the level's lightmap texels are
@@ -49,6 +56,8 @@ no lights (a test of the model path's scale).
 #include "render/render_cameras.h"
 #include "render/render_cameras_internal.h"
 #include "tag_files/tag_groups.h"
+#include "game/players.h"
+#include "game/game_engine.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -127,6 +136,36 @@ static void order_3_light(float const terms[9][3], float const n[3], float light
 		float x3 = (n[1] * n[1] - n[0] * n[0]) * terms[8][k] + (1.0f / 3.0f - n[2] * n[2]) * 1.73205080756f * terms[6][k];
 
 		light[k] = (c4 * terms[0][k] - 2.0f * c2 * x1 - 2.0f * c1 * x2 - c1 * x3) / 3.1415926535f;
+	}
+}
+
+/* an object's light at a normal from the lightprobe texel under it, as the
+360's object constants hold it: the texel's constant and linear terms (the
+ground's light from below already added to them, ground_light), and in the
+quadratic band the dominant light and the light from below, each a light from
+one direction: colour / (4 pi) x (1 + 2 c + 5/8 (3 c c - 1)), c the cosine
+between the normal and the light. Read on the 360: the quadratic constants of
+an object over a lightmapped floor are the dominant light's own (colour x the
+band's functions at its direction) plus a term about the up axis alone, whose
+size goes with the same object's constant and vertical linear terms as a light
+from straight below does (1 : -1.732 : 2.236) */
+static void object_probe_light(float const sh[4][3], float const direction[3], float const intensity[3], float const bounce[3],
+	float const n[3], float light[3])
+{
+	float c = direction[0] * n[0] + direction[1] * n[1] + direction[2] * n[2];
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		float lx = sh[3][k] + 0.4886025f * direction[0] * intensity[k];
+		float ly = sh[1][k] + 0.4886025f * direction[1] * intensity[k];
+		float lz = -sh[2][k] + 0.4886025f * direction[2] * intensity[k];
+		float constant = sh[0][k] - 0.2820948f * intensity[k];
+		float rest = (0.886227f * constant - 2.0f * 0.511664f * (n[0] * lx + n[1] * ly + n[2] * lz)) / 3.1415926535f +
+			bounce[k] * 0.625f * (3.0f * n[2] * n[2] - 1.0f) / (4.0f * 3.1415926535f);
+		float lobe = intensity[k] * (1.0f + 2.0f * c + 0.625f * (3.0f * c * c - 1.0f)) / (4.0f * 3.1415926535f);
+
+		light[k] = (rest > 0.0f ? rest : 0.0f) + (lobe > 0.0f ? lobe : 0.0f);
 	}
 }
 
@@ -288,9 +327,15 @@ static struct h3_dominant
 	the per-pixel object program to light each pixel by it; has_sh FALSE: an order 3 probe, the fit's lights used) */
 	boolean has_sh;
 	float sh[4][3];
+	float scale;            /* (what the probe's light was multiplied by: the exposure and the gains) */
+	/* (an object over a lightmapped surface: the light the ground sends up, x the exposure; object_form: the probe is
+	such an object's - the dominant light and the ground's light in all three bands, object_probe_light) */
+	boolean object_form;
+	float bounce[3];
 } dominants[H3_DOMINANT_SLOTS], dominant_first_person;
 
-static void dominant_keep(long object_index, float const d[3], float const intensity[3], float exposure, float const (*sh)[3])
+static void dominant_keep(long object_index, float const d[3], float const intensity[3], float exposure, float const (*sh)[3],
+	float const *bounce)
 {
 	struct h3_dominant *k = h3_first_person_light_pass ? &dominant_first_person : &dominants[object_index & (H3_DOMINANT_SLOTS - 1)];
 	int i, c;
@@ -302,6 +347,10 @@ static void dominant_keep(long object_index, float const d[3], float const inten
 		k->intensity[i] = intensity[i] > 0.0f ? intensity[i] * exposure : 0.0f;
 	}
 	k->has_sh = sh != NULL;
+	k->scale = exposure;
+	k->object_form = sh != NULL && bounce != NULL;
+	for (i = 0; i < 3; i++)
+		k->bounce[i] = k->object_form && bounce[i] > 0.0f ? bounce[i] * exposure : 0.0f;
 	for (c = 0; sh && c < 4; c++)
 		for (i = 0; i < 3; i++)
 			k->sh[c][i] = sh[c][i] * exposure;
@@ -347,6 +396,39 @@ int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3])
 	return 1;
 }
 
+/* (h3_obj8.inc) whether the probe of the model being drawn is an object's over a lightmapped surface (object_probe_light),
+and the ground's light from below (x the exposure, light units) */
+int h3_obj8_probe_bounce(float bounce[3])
+{
+	struct h3_dominant const *k;
+
+	if (model_first_person)
+		k = &dominant_first_person;
+	else if (model_object != NONE)
+		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
+	else
+		return 0;
+	if (k->object != (model_first_person ? -2 : model_object) || !k->has_sh || !k->object_form)
+		return 0;
+	memcpy(bounce, k->bounce, sizeof(k->bounce));
+	return 1;
+}
+
+/* (h3_obj8.inc) what the probe of the model being drawn was multiplied by (the exposure and the gains): one unit of the
+probe's light in the frame's light units; 1 where no probe is kept */
+float h3_obj8_light_scale(void)
+{
+	struct h3_dominant const *k;
+
+	if (model_first_person)
+		k = &dominant_first_person;
+	else if (model_object != NONE)
+		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
+	else
+		return 1.0f;
+	return k->object == (model_first_person ? -2 : model_object) && k->scale > 0.0f ? k->scale : 1.0f;
+}
+
 /* (h3_obj8.inc) the dominant light of the model being drawn: TRUE and its direction (toward the light) and intensity */
 int h3_obj8_dominant(float direction[3], float intensity[3])
 {
@@ -380,8 +462,14 @@ void h3_obj8_point_lights_get(float out[2][12])
 	memcpy(out, model_point_lights, sizeof(model_point_lights));
 }
 
-/* the definition (its tag datum) of the object whose model is being drawn - a
-first-person draw's none -, NONE: h3_obj8.inc's per-object change colours */
+/* the object whose model is being drawn, NONE none */
+long h3_obj8_model_object(void)
+{
+	return model_object;
+}
+
+/* (render11, the rfix10 audit's M3) the definition (its tag datum) of the object whose model is being drawn - a
+first-person draw's none -, NONE: h3_obj8.inc's per-object change colours (RT-3b) */
 long h3_obj8_model_definition(void)
 {
 	struct object_datum *object;
@@ -391,7 +479,27 @@ long h3_obj8_model_definition(void)
 	return object->definition_index;
 }
 
-/* which change colours the model being drawn has, from what it is rather than its colours'
+/* the model being drawn's origin - its object's place (node 0's; a first-person
+draw's: the player's, its weapon's holder): TRUE and out, FALSE none */
+int h3_obj8_model_centre(float out[3])
+{
+	struct object_datum *object;
+	long index = model_object;
+	real_point3d origin;
+	int k;
+
+	if (index == NONE || !(object = object_try_and_get(index)))
+		return 0;
+	if (model_first_person && object->object.parent_object_index != NONE && object_try_and_get(object->object.parent_object_index))
+		index = object->object.parent_object_index;
+	/* (the world origin: an attached object's place is its parent's frame's) */
+	object_get_origin(index, &origin);
+	for (k = 0; k < 3; k++)
+		out[k] = origin.n[k];
+	return 1;
+}
+
+/* (rfix9, the rfix8 audit's M5) which change colours the model being drawn has, from what it is rather than its colours'
 values - 0 none (the material's own), 1 the object's A..D (a vehicle, a weapon, a unit with a definition that names
 them), 2 its C and D (an AI's unit: h3_characters.c gives its actor variant the biped's colours as C and D, A and B white).
 colours: the draw's (a first-person draw's are its weapon's or, the arms', its unit's) */
@@ -426,8 +534,168 @@ int h3_obj8_colour_mode(void const *colours)
 	return definition && definition->object.change_colors.count > 0 ? 1 : 0;
 }
 
-/* (h3_obj8.inc) the view's rays at the screen's centre, right edge and top, from the camera, world space;
-and the camera's place. Kept while the camera and frustum stay as they were (once a window a frame, not three
+/* (a multiplayer player's primary and secondary colours are the player's own, on body, arms and helmet materials alike;
+in a team game the primary is the team's from the colour table) the change colours of the model being drawnprimary) the change colours of the model being drawn when it is a player's unit - or its first-person arms and weapon
+view, whose colours are the player's unit's: TRUE and out (four rgb, as stored: no curve). Before, a player's Spartan
+(its definition names no change colours: h3_obj8_colour_mode 0) fell back to the material's white. Colours: the
+profile's look where the front end set one (h3_menu_appearance_set), else HALO_H3_PLAYER_COLOR / _COLOR2 (RRGGBB), else
+a default olive 546E26 for both; in a team game the primary is the team's from the table. The tertiary is
+the profile's detail colour (else the secondary) and the quaternary the secondary: INFERRED: only two are known.
+A biped with no player and no actor (a script's - the range's target dummy) takes its own tag's colours, not the
+profile's: mp_masterchief's change colour blocks 0 and 1, variant
+`default` (0.2275 0.2471 0.1373 / 0.1647 0.1765 0.1216 measured), read at the make (h3_obj8_dummy_colours_set);
+HALO_H3_PLAYER_COLOURS_DUMMY=0 off. HALO_H3_PLAYER_COLOURS=0: as before */
+int h3_menu_appearance_colours(unsigned long *primary, unsigned long *secondary, unsigned long *detail);
+
+static unsigned long player_colour_setting(char const *name, unsigned long fallback)
+{
+	char const *v = getenv(name);
+
+	return v && *v ? strtoul(v, NULL, 16) & 0xFFFFFFUL : fallback;
+}
+
+static float dummy_colours[2][3];
+static int dummy_known;
+
+void h3_obj8_dummy_colours_set(float const colours[2][3], int known)
+{
+	memcpy(dummy_colours, colours, sizeof(dummy_colours));
+	dummy_known = known;
+}
+
+static int player_colours_of(long index, int first_person, float out[4][3]);
+
+int h3_obj8_player_colours(float out[4][3])
+{
+	return player_colours_of(model_object, model_first_person, out);
+}
+
+/* (models.c render_model through HALO2: the draw's change colours) a player's unit's - or a
+biped's with no player's - colours as the old model path takes them (its change colour C the primary, D the secondary:
+scene_pack_blocks.c's model shaders): A..D = primary, secondary, primary, secondary; colors itself otherwise. The third
+person Spartan's armour is drawn by that path (its materials have no record), so it took the object's own C - white: its
+definition names no change colours */
+void const *h3_obj8_draw_colours(long object_index, int first_person, void const *colors)
+{
+	static float ring[64][4][3];
+	static int next;
+	float c[4][3];
+	float (*o)[3];
+	int k;
+
+	if (first_person || object_index == NONE || !h3_level_direct_loaded() || !player_colours_of(object_index, 0, c))
+		return colors;
+	o = ring[next++ & 63];
+	/* ("the colours themselves are used exactly as stored, with no curve, as
+	multipliers on the linear albedo". The old model path multiplies the base map by the colour in the frame's
+	square-root units (h3_frame.c), so a colour handed on as stored multiplied the linear albedo by its square - the kit's
+	cyborg in the default olive drew about a stop darker than the same colour does through the per-pixel program. Its
+	square root handed on: the linear albedo x the colour. HALO_H3_SPARTAN_COLOUR_LINEAR=0: as before) */
+	{
+		static int linear = -1;
+
+		if (linear < 0)
+		{
+			char const *e = getenv("HALO_H3_SPARTAN_COLOUR_LINEAR");
+
+			linear = !(e && e[0] == '0');
+		}
+		for (k = 0; k < 3; k++)
+		{
+			o[0][k] = o[2][k] = linear ? sqrtf(c[0][k] > 0.0f ? c[0][k] : 0.0f) : c[0][k];
+			o[1][k] = o[3][k] = linear ? sqrtf(c[1][k] > 0.0f ? c[1][k] : 0.0f) : c[1][k];
+		}
+	}
+	return o;
+}
+
+static int player_colours_of(long index, int first_person, float out[4][3])
+{
+	static unsigned char const team_colours[11][3] = { { 98, 11, 11 }, { 12, 36, 98 }, { 32, 55, 3 }, { 188, 78, 0 }, { 30, 16, 83 },
+		{ 167, 120, 8 }, { 28, 13, 2 }, { 255, 78, 139 }, { 217, 217, 217 }, { 11, 11, 11 }, { 118, 122, 63 } };
+	static int on = -1, dummy = -1;
+	struct object_datum *object;
+	struct unit_datum *unit;
+	unsigned long colours[4];
+	int i, k, team = -1;
+
+	if (on < 0)
+	{
+		on = h3_obj8_on("HALO_H3_PLAYER_COLOURS");
+		dummy = !(getenv("HALO_H3_PLAYER_COLOURS_DUMMY") && !atoi(getenv("HALO_H3_PLAYER_COLOURS_DUMMY")));
+	}
+	if (!on || index == NONE || !(object = object_try_and_get(index)))
+		return 0;
+	/* (first person: the weapon's owner, the player's unit) */
+	if (!TEST_FLAG(_object_mask_unit, object->object.type))
+	{
+		if (!first_person || object->object.parent_object_index == NONE)
+			return 0;
+		index = object->object.parent_object_index;
+		if (!(object = object_try_and_get(index)) || !TEST_FLAG(_object_mask_unit, object->object.type))
+			return 0;
+	}
+	unit = unit_get(index);
+	/* (a player's own Halo 3 model: its colours as h3_appearance.c puts them on the unit - the change colours C, D and B
+	its primary, secondary and detail, the primary its team's in a team game -, on its body too once it is dead. All
+	white: a unit no player had, as below) */
+	{
+		boolean h3_appearance_player_model(long definition_index);
+		static int const slots[4] = { 2, 3, 1, 3 };
+		real_rgb_color const *c = object->object.base_change_colors;
+		boolean set = unit->unit.player_index != NONE;
+
+		for (i = 1; i < 4; i++)
+			set |= c[i].red != 1.0f || c[i].green != 1.0f || c[i].blue != 1.0f;
+		if (set && h3_appearance_player_model(object->definition_index))
+		{
+			for (i = 0; i < 4; i++)
+			{
+				out[i][0] = c[slots[i]].red;
+				out[i][1] = c[slots[i]].green;
+				out[i][2] = c[slots[i]].blue;
+			}
+			return 1;
+		}
+	}
+	if (unit->unit.player_index != NONE)
+	{
+		struct player_datum *player = player_get(unit->unit.player_index);
+
+		if (game_engine_has_teams() && player->team_index >= 0 && player->team_index < 11)
+			team = (int)player->team_index;
+	}
+	else
+	{
+		if (!dummy || !dummy_known || unit->unit.actor_index != NONE || object->object.type != _object_type_biped)
+			return 0;
+		/* (the tag's own two colours; the third and fourth black - the tag has two blocks) */
+		for (k = 0; k < 3; k++)
+		{
+			out[0][k] = dummy_colours[0][k];
+			out[1][k] = dummy_colours[1][k];
+			out[2][k] = out[3][k] = 0.0f;
+		}
+		return 1;
+	}
+	if (!h3_menu_appearance_colours(&colours[0], &colours[1], &colours[2]))
+	{
+		colours[0] = player_colour_setting("HALO_H3_PLAYER_COLOR", 0x546E26UL);
+		colours[1] = player_colour_setting("HALO_H3_PLAYER_COLOR2", colours[0]);
+		colours[2] = player_colour_setting("HALO_H3_PLAYER_COLOR3", colours[1]);
+	}
+	colours[3] = colours[1];
+	for (i = 0; i < 4; i++)
+		for (k = 0; k < 3; k++)
+			out[i][k] = (float)((colours[i] >> (16 - 8 * k)) & 0xFF) / 255.0f;
+	if (team >= 0)
+		for (k = 0; k < 3; k++)
+			out[0][k] = (float)team_colours[team][k] / 255.0f;
+	return 1;
+}
+
+/* (rfix7, h3_obj8.inc) the view's rays at the screen's centre, right edge and top, from the camera, world space; (rfix9)
+and the camera's place. Kept while the camera and frustum stay as they were (M8: once a window a frame, not three
 render_camera_screen_to_world a draw) */
 void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3])
 {
@@ -556,16 +824,49 @@ void h3_model_scale_draw(int on)
 	halo_h3_model_scale_draw = model_scale_active && on;
 }
 
+/* the light the ground under an object sends back up, from the lightprobe texel there (sh, intensity) and the ground's
+own colour at that place (its base map's texel as the level holds it: the square root of its albedo): the texel's light
+on a level surface facing up x the albedo, x pi - a floor of that brightness all round below the object, gathered into
+one light from straight below. It joins the texel's terms as such a light - the constant term gains 0.2821 x it, the
+vertical linear term loses 0.4886 x it - and d is the dominant light's direction as the texel alone gives it.
+Measured on the 360: an object's constants over a lightmapped floor hold exactly such a light (what is left of its
+quadratic band after the dominant light's is about the up axis alone, and matches the constant and vertical terms'
+excess over the texel's), and it is the upward light x a colour that changes from floor to floor: 1.03 on Sandtrap's
+sand, 0.9 on The Pit's concrete, 0.2 on Guardian's dark floor. The x pi is INFERRED (those three read 0.8, 0.4 and 0.3
+with it: which of the floor's maps the 360 takes its colour from is not known).
+HALO_H3_OBJECT_GROUND_LIGHT=0: none, the texel alone lit as a level surface (as before) */
+static boolean ground_light(float sh[4][3], float const intensity[3], float const ground[3], float d[3], float bounce[3])
+{
+	static int on = -1;
+	static const float up[3] = { 0.0f, 0.0f, 1.0f };
+	float light[3];
+	int k;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_OBJECT_GROUND_LIGHT") && !atoi(getenv("HALO_H3_OBJECT_GROUND_LIGHT")));
+	if (!on || !ground)
+		return FALSE;
+	dominant_direction(sh, d);
+	order_2_dominant_light(sh, d, intensity, up, light);
+	for (k = 0; k < 3; k++)
+	{
+		bounce[k] = light[k] > 0.0f && ground[k] > 0.0f ? 3.1415926535f * light[k] * ground[k] * ground[k] : 0.0f;
+		sh[0][k] += 0.2820948f * bounce[k];
+		sh[2][k] -= 0.4886025f * bounce[k];
+	}
+	return TRUE;
+}
+
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
-	float u, float v)
+	float u, float v, float const ground[3])
 {
 	static int on = -1, log_on, test_on;
 	static float gain, test;
 	struct object_datum *object;
 	struct probe blended;
-	float sh[4][3], intensity[3], d[3], side[2][3], drawn[6][3];
+	float sh[4][3], intensity[3], d[3], side[2][3], drawn[6][3], bounce[3] = { 0.0f, 0.0f, 0.0f }, ground_d[3];
 	char const *source = NULL;
-	boolean order_3 = TRUE;
+	boolean order_3 = TRUE, object_form = FALSE;
 	long i, nearest[2] = { NONE, NONE };
 	float nearest_distance[2] = { 1e30f, 1e30f }, scenery_nearest = 1e30f, menu_gain = 1.0f;
 	int k, s;
@@ -741,6 +1042,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	{
 		order_3 = FALSE;
 		source = "lightprobe under it";
+		object_form = ground_light(sh, intensity, ground, ground_d, bounce);
 	}
 	/* the air probes nearest it */
 	if (!source)
@@ -826,35 +1128,13 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 				lighting->distant_lights[1].color.green, lighting->distant_lights[1].color.blue);
 		return FALSE;
 	}
-	/* the first-person weapon's and arms' constant term: the original's probe L0 constant on the
-	first-person assault rifle is 1.83x the L0 this probe gives at the same spot (measured,
-	Valhalla's spawn by the river base: 0.251 0.270 0.342 against 0.137 0.146 0.190; the dominant light's
-	direction and intensity the same). Where the factor comes from is not found (the Lbsp ranges, the decode
-	and a dominant-light share were checked; The Ark's one pair is not a constant factor - possibly another
-	sample place for a moving object). OFF by default (1): applied here it made the weapon BRIGHTER than the
-	original's at that very spot (weapon block median +0.50 -> +0.92 stops over the original game's, near-black
-	share 59 -> 39 % against its 69 %): the original's constant feeds its PRT shader, which multiplies it by
-	each vertex's precomputed transfer (an occlusion share - 1 / 1.83 = 0.55 would square the two), a term
-	this model path does not have. HALO_H3_FP_L0_SCALE=x: try a factor. The 0.35 ambient floor below stays
-	(Guardian's spawn without it: the weapon block 79 % black against the original's 16 %) */
-	if (h3_first_person_light_pass)
-	{
-		static float scale = -1.0f;
-
-
-		if (scale < 0.0f)
-			scale = env_value("HALO_H3_FP_L0_SCALE", 1.0f);
-		for (k = 0; k < 3; k++)
-		{
-			sh[0][k] *= scale;
-			blended.terms[0][k] *= scale;
-		}
-	}
 	/* the directions fitted: the dominant light's, behind it, four square to it */
 	if (order_3)
 	{
 		dominant_direction(blended.terms, d);
 	}
+	else if (object_form)
+		memcpy(d, ground_d, sizeof(d));
 	else
 		dominant_direction(sh, d);
 	{
@@ -883,6 +1163,8 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			n[k] = s == 0 ? d[k] : s == 1 ? -d[k] : s == 2 ? side[0][k] : s == 3 ? -side[0][k] : s == 4 ? side[1][k] : -side[1][k];
 		if (order_3)
 			order_3_light(blended.terms, n, light);
+		else if (object_form)
+			object_probe_light(sh, d, intensity, bounce, n, light);
 		else
 			order_2_dominant_light(sh, d, intensity, n, light);
 		for (k = 0; k < 3; k++)
@@ -891,7 +1173,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	/* (the dominant light kept for the per-pixel program's analytic specular - the probe's own intensity: the scenery and air
 	probes' as baked, the lightprobe's and the per-vertex mean's as read) */
 	dominant_keep(object_index, d, order_3 ? blended.intensity : intensity, globals.exposure * gain * gain * menu_gain * menu_gain,
-		order_3 ? NULL : (float const (*)[3])sh);
+		order_3 ? NULL : (float const (*)[3])sh, object_form ? bounce : NULL);
 	lighting->distant_light_count = 2;
 	for (k = 0; k < 3; k++)
 	{
@@ -921,8 +1203,11 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			lighting->distant_lights[1].color.blue, globals.exposure, scenery_nearest < 1e29f ? sqrtf(scenery_nearest) : -1.0f);
 		/* (the probe as read - L00 and the dominant light's intensity - to set beside the 360's object constants) */
 		if (!order_3)
-			platform_log("h3 object light: %s raw: L00 %.4f %.4f %.4f, dominant intensity %.4f %.4f %.4f, direction %.3f %.3f %.3f",
-				tag_get_name(object->definition_index), sh[0][0], sh[0][1], sh[0][2], intensity[0], intensity[1], intensity[2], d[0], d[1], d[2]);
+			platform_log("h3 object light: %s raw: L00 %.4f %.4f %.4f, dominant intensity %.4f %.4f %.4f, direction %.3f %.3f %.3f; linear y %.4f %.4f %.4f z %.4f %.4f %.4f x %.4f %.4f %.4f; ground %.3f %.3f %.3f, its light from below %.4f %.4f %.4f%s; at %.3f %.3f%s",
+				tag_get_name(object->definition_index), sh[0][0], sh[0][1], sh[0][2], intensity[0], intensity[1], intensity[2], d[0], d[1], d[2],
+				sh[1][0], sh[1][1], sh[1][2], sh[2][0], sh[2][1], sh[2][2], sh[3][0], sh[3][1], sh[3][2],
+				ground ? ground[0] : 0.0f, ground ? ground[1] : 0.0f, ground ? ground[2] : 0.0f, bounce[0], bounce[1], bounce[2],
+				object_form ? "" : " (none)", u, v, h3_first_person_light_pass ? ", first person" : "");
 	}
 	return TRUE;
 }
@@ -946,7 +1231,7 @@ void h3_object_light_end(float exposure, short lightprobe_atlas)
 
 struct render_lighting *h3_first_person_lighting(long unit_index, struct render_lighting *cached) { (void)unit_index; return cached; }
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
-	float u, float v)
+	float u, float v, float const ground[3])
 {
 	(void)object_index; (void)lighting; (void)sampled; (void)lightmap_bitmap; (void)u; (void)v;
 	return FALSE;
@@ -957,10 +1242,17 @@ int h3_model_obj8_is_active(void) { return 0; }
 int h3_model_first_person(void) { return 0; }
 int h3_obj8_dominant(float direction[3], float intensity[3]) { (void)direction; (void)intensity; return 0; }
 int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]) { (void)sh; (void)direction; (void)intensity; return 0; }
+int h3_obj8_probe_bounce(float bounce[3]) { (void)bounce; return 0; }
+float h3_obj8_light_scale(void) { return 1.0f; }
 void h3_obj8_point_lights(void const *constants) { (void)constants; }
 void h3_obj8_point_lights_get(float out[2][12]) { memset(out, 0, sizeof(float[2][12])); }
 int h3_obj8_colour_mode(void const *colours) { (void)colours; return 0; }
+int h3_obj8_player_colours(float out[4][3]) { (void)out; return 0; }
+void const *h3_obj8_draw_colours(long object_index, int first_person, void const *colors) { (void)object_index; (void)first_person; return colors; }
+void h3_obj8_dummy_colours_set(float const colours[2][3], int known) { (void)colours; (void)known; }
+int h3_obj8_model_centre(float out[3]) { (void)out; return 0; }
 long h3_obj8_model_definition(void) { return -1; }
+long h3_obj8_model_object(void) { return -1; }
 int h3_obj8_on(char const *name) { (void)name; return 0; }
 void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]) { (void)camera; (void)frustum; memset(rays, 0, sizeof(float[3][3])); memset(origin, 0, sizeof(float[3])); }
 void h3_obj8_lighting(void const *lighting, float out[5][3]) { (void)lighting; memset(out, 0, sizeof(float[5][3])); }

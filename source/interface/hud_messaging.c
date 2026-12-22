@@ -1887,6 +1887,7 @@ void hud_messaging_update(
 		boolean help_active;
 		boolean state_active;
 		short message_index;
+		HALO2(struct hud_messaging_parameters_definition *h2_saved_style = NULL;)
 
 #ifdef HALO_MEDAL_ICONS
 		/* port: medals no kill's line took, a line of their own */
@@ -1917,6 +1918,7 @@ void hud_messaging_update(
 			line_top = shadowrun_mode_hud_messages_top(line_top);
 		}
 		first_line_height = line_height;
+		HALO2({ /* port: a Halo 2 level's lines as Halo 2 writes them (h2_hud.c h2_hud_messages_style: its HUD's top left, 60 of its pixels down; its HUD globals' colour, times and spacing) */ boolean h2_hud_messages_style(short local_player_index, struct hud_messaging_parameters_definition *style, point2d *point); static struct hud_messaging_parameters_definition h2_style; h2_style = *hud_msg_def; if (h2_hud_messages_style(local_player_index, &h2_style, &screen_point)) { h2_saved_style = hud_msg_def; hud_msg_def = &h2_style; line_top = screen_point.y; } })
 		datum = &hud_messaging_globals->message_data[render.local_player_index];
 		maximum_message_count = 4 - (local_player_count() > 1);
 		objective_active = hud_messaging_globals->objective.message &&
@@ -2446,7 +2448,7 @@ void hud_messaging_update(
 					message_offset = message->message_offset;
 				item = item_definition_get(message->item_definition_index);
 				string_index = item->item.hud_message_index + message_offset;
-				item_text = hud_get_item_string(string_index);
+				item_text = hud_get_item_string(string_index); HALO2({ /* port: a Halo 2 weapon's "Picked up" line its own name, not its stand-in's (h2_hud.c) */ int h2_hud_weapon_pickup_text(long definition_index, long count, int ammunition, wchar_t *out, long out_count); static wchar_t h2_item_text[128]; if (h2_hud_weapon_pickup_text(message->item_definition_index, message->quantity / MAX(item->item.hud_message_value_scale, 1), message->quantity != 0, h2_item_text, NUMBEROF(h2_item_text))) { item_text = h2_item_text; message_offset = 0; } })
 				if ((message->message_offset == NONE && message_offset) ||
 					message->quantity)
 				{
@@ -2481,12 +2483,15 @@ void hud_messaging_update(
 			}
 			else
 			{
+				wchar_t const *words = message->text;
+
+				HALO2({ /* port: a Halo 2 line's picture at its start (its medal's: h2_hud.c), the words after it */ short h2_hud_message_picture(wchar_t c, long font_index, short x, short top, short line_height, real alpha); short across = h2_hud_message_picture(words[0], font_index, message_bounds.x0, message_bounds.y0, line_height, text_color.alpha); if (across) { words++; if (across > 0) message_bounds.x0 += across; } })
 				rasterizer_draw_unicode_string(
 					&message_bounds,
 					NULL,
 					NULL,
 					0,
-					message->text);
+					words);
 #ifdef HALO_MEDAL_ICONS
 				/* (the line's fade, not the text color's own translucence) */
 				hud_message_port_medals(local_player_index, message, &message_bounds, font_index,
@@ -2498,6 +2503,7 @@ void hud_messaging_update(
 			if (!message->valid)
 				message->time = NONE;
 		}
+		HALO2(if (h2_saved_style) hud_msg_def = h2_saved_style;)
 	}
 
 	return;

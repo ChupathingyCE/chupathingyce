@@ -1147,6 +1147,7 @@ void weapon_export_function_values(
 	return;
 }
 
+HALO2(extern boolean h2_rules_ammo_from_loaded(void);)
 boolean weapon_handle_potential_inventory_item(
 	long weapon_index,
 	long item_object_index,
@@ -1175,16 +1176,26 @@ boolean weapon_handle_potential_inventory_item(
 				struct weapon_datum *item_weapon = weapon_get(item_object_index);
 				struct weapon_magazine *item_magazine = weapon_magazine_get(item_weapon, magazine_index);
 
-				rounds_taken = MIN(item_magazine->rounds_total, rounds_needed);
+				/* port: on a Halo 2 level the rounds loaded in the weapon on
+				the ground are taken too, after its spare ones, and it stays
+				while it has any (h2_rules.c) */
+				HALO2(boolean h2_loaded_too = h2_rules_ammo_from_loaded();)
+
+				rounds_taken = MIN(item_magazine->rounds_total HALO2(+ (h2_loaded_too ? item_magazine->rounds_loaded : 0)), rounds_needed);
 
 				if (rounds_taken>0)
 				{
-					item_magazine->rounds_total -= rounds_taken;
+					HALO2_ELSE({
+						short spare_taken = MIN(item_magazine->rounds_total, rounds_taken);
+
+						item_magazine->rounds_total -= spare_taken;
+						item_magazine->rounds_loaded -= rounds_taken - spare_taken;
+					}, item_magazine->rounds_total -= rounds_taken);
 
 					if (weapon_definition->weapon.pickup_sound.index!=NONE && local_player_index!=NONE)
 						unspatialized_impulse_sound_new(weapon_definition->weapon.pickup_sound.index, 1.0f);
 
-					if (item_magazine->rounds_total==0)
+					if (item_magazine->rounds_total==0 HALO2(&& !(h2_loaded_too && item_magazine->rounds_loaded>0)))
 						object_delete(item_object_index);
 				}
 
@@ -2656,6 +2667,7 @@ static void trigger_create_projectiles(
 						trigger->error;
 
 					error= (1.0f-fraction)*trigger_definition->projectile_error_angle_lower_bound + fraction*trigger_definition->projectile_error_angle_upper_bound;
+					HALO2({ real h2_spec_dual_error(long, long, real, real, real, real); /* port: Halo 2's wider cone while both hands fire (h2_spec_play.c) */ error= h2_spec_dual_error(weapon_index, owner_object_index, fraction, trigger_definition->projectile_error_angle_lower_bound, trigger_definition->projectile_error_angle_upper_bound, error); })
 				}
 
 				/* port: Shadowrun's Smartlink (2004's 0x1642D0: the weapon's
@@ -2668,7 +2680,7 @@ static void trigger_create_projectiles(
 				if (!TEST_FLAG(trigger_definition->flags, _weapon_trigger_use_error_when_unzoomed_bit) ||
 					!TEST_FLAG(weapon->weapon.control_flags, _weapon_control_zoomed_bit))
 				{
-					random_vector_in_cone3d(&data.forward, trigger_definition->projectile_error_inner_cone_angle, error, &data.forward);
+					random_vector_in_cone3d(&data.forward, HALO2_ELSE(__extension__ ({ real h2_spec_dual_minimum(long, long, real); h2_spec_dual_minimum(weapon_index, owner_object_index, trigger_definition->projectile_error_inner_cone_angle); }), trigger_definition->projectile_error_inner_cone_angle), error, &data.forward);
 				}
 
 				if (projectile_index==0)
@@ -2711,6 +2723,7 @@ static void trigger_create_projectiles(
 				projectile_object_index= object_new(&data);
 				if (projectile_object_index!=NONE)
 				{
+					HALO2({ void h2_spec_dual_projectile(long, long, long); /* port: Halo 2's lesser damage while both hands fire (h2_spec_play.c) */ h2_spec_dual_projectile(weapon_index, owner_object_index, projectile_object_index); })
 					if (inside_bsp)
 					{
 						real_point3d camera_position;
@@ -3024,8 +3037,8 @@ static void weapon_trigger_fire(
 		}
 	}
 
-	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit); { extern void h2_burst_fired(long, short); extern void h2_burst_stop(long, short); if (fired && !misfired) h2_burst_fired(weapon_index, trigger_index); else h2_burst_stop(weapon_index, trigger_index); })
-	weapon_effect_new(weapon_index, effect_index, effect_scale, effect_error); HALO2({ extern void h3_sound1_weapon_round(long, short, short); /* port: a Halo 3 weapon's own round sound (h3_sound1.c) */ h3_sound1_weapon_round(weapon_index, trigger_index, (short)(!fired ? 2 : misfired ? 1 : 0)); })
+	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit); { extern void h2_burst_fired(long, short); extern void h2_burst_stop(long, short); extern void h2_spec_dual_fired(long); if (fired && !misfired) h2_spec_dual_fired(weapon_index); if (fired && !misfired) h2_burst_fired(weapon_index, trigger_index); else h2_burst_stop(weapon_index, trigger_index); })
+	weapon_effect_new(weapon_index, effect_index, effect_scale, effect_error); HALO2({ extern void h3_sound1_weapon_round(long, short, short); /* port: a Halo 3 weapon's own round sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_weapon_round(weapon_index, trigger_index, (short)(!fired ? 2 : misfired ? 1 : 0)); })
 
 	return;
 }
@@ -3254,7 +3267,7 @@ boolean weapon_update(
 
 		if (weapon->weapon.overcharged==0.0f)
 		{
-			real heat_loss= weapon_definition->weapon.heat_loss_per_second*(1.0f/TICKS_PER_SECOND);
+			real heat_loss= weapon_definition->weapon.heat_loss_per_second*(1.0f/TICKS_PER_SECOND); HALO2({ extern real h2_weapon_heat_loss(long weapon_index, real heat_loss); /* port: Halo 2's slower heat loss while overheated (h2_burst.c) */ heat_loss= h2_weapon_heat_loss(weapon_index, heat_loss); })
 
 			if (weapon_definition->weapon.age_heat_recovery_penalty>0.0f)
 			{
@@ -3423,7 +3436,8 @@ boolean weapon_update(
 		{
 			SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, TRUE);
 		}
-		HALO2({ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean down); boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean down, boolean charging); /* port: Halo 3's last round and charge release (h3_spec_weapons.c) */ h3_spec_weapon_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); if (h3_spec_weapon_discharge(weapon_index, trigger_index, triggers_down[trigger_index], trigger->state == _trigger_charging || trigger->state == _trigger_charged)) triggers_down[trigger_index] = FALSE; })
+		HALO2({ extern void h2_burst_trigger_note(long, short, boolean); /* port: Halo 2 keeps a press made during a soft fire recovery (h2_burst.c) */ h2_burst_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); })
+		HALO2({ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean down); boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean down, boolean charging); /* port: spec h3/data-weapons.md DW-13, DW-18 (h3_spec_weapons.c) */ h3_spec_weapon_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); if (h3_spec_weapon_discharge(weapon_index, trigger_index, triggers_down[trigger_index], trigger->state == _trigger_charging || trigger->state == _trigger_charged)) triggers_down[trigger_index] = FALSE; })
 
 		if (trigger->ejection_port_position>0.0f)
 		{

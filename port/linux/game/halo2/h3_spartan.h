@@ -144,8 +144,11 @@ struct h3_spartan_material
 	a weapon's counter, the model's digit_bitmaps drawn by its rounds) */
 	boolean illum_only;
 	short digit;
-	/* its render method's tag (rmsh) in the cache it was read from, NONE none: a Halo 3 level's sandbox reads
-	from the level's own map - the retail 360 map -, so the level draws it with that material's own record (h3_obj8.inc) */
+	/* (one of a plasma self-illumination alone, alpha blended - the needler's needles: its base bitmap a moment of the
+	plasma, drawn over the frame, not added) */
+	boolean plasma;
+	/* (rfix8) its render method's tag (rmsh) in the cache it was read from, NONE none: a Halo 3 level's sandbox reads
+	from the level's own map - the 360 disc's -, so the level draws it with that material's own record (h3_obj8.inc) */
 	long render_method;
 };
 
@@ -257,6 +260,22 @@ struct h3_spartan *h3_spartan_read(
 	char *why,
 	long why_size);
 
+/* the same from an open cache (a Halo 3 level's own map: its player's model,
+h3_players.inc): the Spartan or the Elite as look says, rebound to skeleton;
+the cache stays the caller's */
+struct h3_spartan *h3_spartan_read_from(
+	struct h3_cache *cache,
+	struct h3_spartan_skeleton const *skeleton,
+	char const *look,
+	char *why,
+	long why_size);
+
+/* a model's catalog from an open cache */
+boolean h3_model_catalog_read_from(
+	struct h3_cache *cache,
+	short model,
+	struct h3_model_catalog *catalog);
+
 void h3_spartan_free(
 	struct h3_spartan *spartan);
 
@@ -273,6 +292,24 @@ struct h3_spartan *h3_model_read(
 	struct h3_cache_read_control const *control,
 	char *why,
 	long why_size);
+
+/* a render method tag's value of a name (four numbers); FALSE if it has none */
+boolean h3_material_argument(
+	struct h3_cache *cache,
+	long method_tag,
+	char const *name,
+	float *out);
+
+/* a particle model's ('pmdf') first mesh: each vertex's position and texture
+coordinates (five floats) and its triangles (three indices each); FALSE if it
+cannot be read. The caller frees both with free */
+boolean h3_particle_model_read(
+	struct h3_cache *cache,
+	long tag,
+	float **vertices,
+	long *vertex_count,
+	unsigned short **triangles,
+	long *triangle_count);
 
 /* every region's permutations, written to the log (h3_spartan_command) */
 void h3_spartan_log_permutations(

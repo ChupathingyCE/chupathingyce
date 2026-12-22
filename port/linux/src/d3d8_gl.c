@@ -101,6 +101,20 @@ static BOOL bg_hdr10(void);
 /* display.glow's bloom over a window's 3D view (modern_lighting.c's
 halo_ml_bloom, drawn by bgfx) */
 static void bg_glow(short x0, short y0, short x1, short y1);
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* a Halo 3 level's frame pass drawn by bgfx (h3_frame_bgfx.inl) */
+struct halo_h3_frame_parameters;
+static int bg_h3_frame_capable(void);
+static void bg_h3_frame_float(int on);
+static void bg_h3_frame_effects_mark(void);
+static void bg_h3_frame_keep(void);
+static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, float measured[2]);
+/* its decorators (h3_foliage_bgfx.inl) */
+struct halo_h3_foliage_frame;
+static int bg_h3_foliage_capable(void);
+static void bg_h3_foliage_release(void);
+static void bg_h3_foliage_draw(const struct halo_h3_foliage_frame *frame);
+#endif
 #ifndef HALO_CONSOLE_NO_GPU_TRACE
 /* the draw list's frame (the tracing section): 0 its start, 1 its end, 2
 the next frame's end */
@@ -812,6 +826,12 @@ struct vertex_shader_object
 	BOOL plasma_lighting_failed;
 	GLuint plasma_shader[2], plasma_lit_shader[2];
 	unsigned char plasma_tried;
+	/* as shader[], handing on attribute 3's length (nv2a_vertex_extra_output) for Halo 3 mode's object
+	program (h3_obj8.inc: the per-vertex occlusion); the packed mask each was made for, plus one (0 not made) */
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	GLuint extra_shader[2];
+	unsigned long extra_mask_plus_one[2];
+#endif
 #ifdef HALO_BGFX
 	/* as shader[], lit_shader[] and their Light effects forms, the bgfx
 	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4 + world * 8],
@@ -9235,6 +9255,10 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 			return;
 		width = (GLsizei)depth->target.gl_width;
 		height = (GLsizei)depth->target.gl_height;
+		/* (with multisampling the depth is drawn into the target's renderbuffer: its samples put into the texture
+		first, as the post passes do - else the copy held the texture's stale depth, the water's bed read as at the
+		camera and the water left out of the picture) */
+		render_target_resolve(&depth->target);
 		if (!halo2_custom_extra_state.texture)
 			glGenTextures(1, &halo2_custom_extra_state.texture);
 		if (halo2_custom_extra_state.width != width || halo2_custom_extra_state.height != height)
@@ -9655,10 +9679,16 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	}
 	if (!halo2_billboard_state.program)
 	{
+#define BILLBOARD_VERTEX_INPUTS \
+	"layout(location = 0) in vec4 a;\nlayout(location = 1) in vec4 b;\nlayout(location = 2) in vec4 e;\n" \
+	"out vec4 va;\nout vec4 vb;\nout vec4 ve;\n"
 		halo2_billboard_state.program = bloom_program_make(
-			"layout(location = 0) in vec4 a;\nlayout(location = 1) in vec4 b;\nlayout(location = 2) in vec4 e;\n"
-			"out vec4 va;\nout vec4 vb;\nout vec4 ve;\n"
-			"void main() { va = a; vb = b; ve = e; gl_Position = vec4(a.xy, 0.0, 1.0); }\n",
+			/* (a context without glClipControl - macOS's 4.1, an older driver's: rows
+			from the bottom and depth -1..1, as the translated programs flip them,
+			nv2a_vsh.c; else the sprites draw upside down) */
+			XGPU_GL_LEGACY ?
+				BILLBOARD_VERTEX_INPUTS "void main() { va = a; vb = b; ve = e; gl_Position = vec4(a.x, -a.y, -1.0, 1.0); }\n" :
+				BILLBOARD_VERTEX_INPUTS "void main() { va = a; vb = b; ve = e; gl_Position = vec4(a.xy, 0.0, 1.0); }\n",
 			"in vec4 va;\nin vec4 vb;\nin vec4 ve;\nout vec4 c;\nuniform sampler2D sprite;\nuniform sampler2D scene_depth;\nuniform vec4 p[3];\n"
 			"void main() {\n"
 			"  float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;\n"
@@ -9681,6 +9711,7 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 			"  if (p[0].z > 1.5) c = vec4(mix(vec3(1.0), c.rgb, alpha), 1.0);\n"
 			"  else if (p[0].z > 0.5) c = vec4(c.rgb * alpha, 1.0);\n"
 			"}\n", "Halo 3 water sprites");
+#undef BILLBOARD_VERTEX_INPUTS
 		if (!halo2_billboard_state.program)
 		{
 			halo2_billboard_state.failed = TRUE;
@@ -9761,6 +9792,8 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 as the game starts, as Ark's device_create sets it) */
 extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
 extern void (*halo_custom_fragment_extra)(int slot, int stage, int wrap);
+extern void (*halo_custom_vertex_extra)(int on);
+static void halo2_custom_vertex_extra_set(int on);
 extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
 extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
 
@@ -9830,6 +9863,7 @@ void halo2_custom_fragment_install(void)
 {
 	halo_custom_fragment_program = halo2_custom_fragment_set;
 	halo_custom_fragment_extra = halo2_custom_extra_set;
+	halo_custom_vertex_extra = halo2_custom_vertex_extra_set;
 	halo_custom_fragment_image = halo2_custom_extra_image;
 	halo_custom_billboards = halo2_custom_billboards;
 	h2_materials_custom_program = halo2_custom_pair_set;
@@ -9840,6 +9874,36 @@ void halo2_custom_fragment_install(void)
 	halo_h3t4_release = h3t4_release;
 	halo_h3t4_release_id = h3t4_release_id;
 	halo_h3t4_vram_mb = h3t4_vram_mb;
+	halo_h3t4_no_swizzle = 0;
+	halo_h3t4_passes = NULL;
+}
+
+/* the draw's vertex shader with xVertexExtra (attribute 3's length); 0 if it does not compile */
+extern int nv2a_vertex_extra_output;
+static BOOL halo2_custom_vertex_extra;
+
+static void halo2_custom_vertex_extra_set(int on)
+{
+	halo2_custom_vertex_extra = on != 0;
+}
+
+static GLuint vertex_shader_extra_get(struct vertex_shader_object *program, BOOL immediate)
+{
+	int variant = immediate ? 1 : 0;
+	unsigned long mask = immediate ? 0 : device.vertex_shader->packed_mask;
+
+	if (program->extra_mask_plus_one[variant] != mask + 1)
+	{
+		char *source;
+
+		nv2a_vertex_extra_output = 1;
+		source = nv2a_vertex_shader_to_glsl(program->instructions, program->instruction_count, mask, NULL, FALSE);
+		nv2a_vertex_extra_output = 0;
+		program->extra_shader[variant] = source ? xgpu_compile_shader(GL_VERTEX_SHADER, source, "Halo 3 object vertex") : 0;
+		program->extra_mask_plus_one[variant] = mask + 1;
+		free(source);
+	}
+	return program->extra_shader[variant];
 }
 
 struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
@@ -9849,6 +9913,12 @@ struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *pr
 			program_get(halo2_custom_pair.vertex, halo2_custom_pair.fragment) : NULL;
 	if (!halo2_custom_fragment.source || !halo2_custom_fragment.fragment)
 		return NULL;
+	if (halo2_custom_vertex_extra)
+	{
+		GLuint extra = vertex_shader_extra_get(program, immediate);
+
+		return extra ? program_get(extra, halo2_custom_fragment.fragment) : NULL;
+	}
 	return program_get(vertex_shader_get(program, immediate, FALSE, FALSE), halo2_custom_fragment.fragment);
 }
 
@@ -10268,6 +10338,7 @@ extern void (*halo_h3_frame_float)(int on);
 extern void (*halo_h3_frame_effects_mark)(void);
 extern void (*halo_h3_frame_particles_mark)(void);
 extern void (*halo_h3_frame_keep)(void);
+extern int (*halo_h3_frame_device)(void);
 
 enum
 {
@@ -10289,6 +10360,7 @@ static struct
 	GLsizei width, height;
 	GLuint float_texture;
 	GLsizei float_width, float_height;
+	int float_samples;
 	BOOL float_on, failed;
 	/* (the frame before its effects, h3_frame_effects_mark: kept this frame) */
 	GLuint before;
@@ -10331,6 +10403,18 @@ static GLuint h3_frame_program_make(const char *vertex, const char *fragment, co
 
 static BOOL h3_frame_ready(GLsizei width, GLsizei height);
 
+
+/* (display.anti_aliasing's multisampling - the default on the 64-bit builds: the frame and its depth are drawn into
+multisampled renderbuffers, and their textures hold nothing drawn since the last resolve. The pass and its copies read
+the textures: resolved first; and the pass's result goes where the frame is drawn, the renderbuffer, or the display
+shows the frame as it was before the pass - no exposure, no atmosphere, a sky dome lit by its inscatter alone black) */
+static GLuint h3_frame_scene_framebuffer(struct render_target_entry *back_buffer, struct render_target_entry *depth)
+{
+	if (back_buffer->target.samples)
+		return framebuffer_find(back_buffer->target.multisample, depth && depth->target.samples ? depth->target.multisample : 0, TRUE);
+	return framebuffer_get(back_buffer->target.texture, depth ? depth->target.texture : 0);
+}
+
 /* (h3_frame_effects_begin, before the effects) the float frame as it stands
 copied: the pass exposes it and adds what was drawn after as it is */
 static void h3_frame_effects_mark(void)
@@ -10338,6 +10422,13 @@ static void h3_frame_effects_mark(void)
 	struct render_target_entry *back_buffer;
 	GLsizei width, height;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_frame_effects_mark();
+		return;
+	}
+#endif
 	h3_frame_state.before_valid = FALSE;
 	if (!device.gl_ready || !h3_frame_state.float_on || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
@@ -10354,6 +10445,7 @@ static void h3_frame_effects_mark(void)
 
 		glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
 		glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+		render_target_resolve(&back_buffer->target);
 		glDisable(GL_SCISSOR_TEST);
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.before, 0));
@@ -10401,6 +10493,7 @@ static void h3_frame_particles_mark(void)
 	scissor = glIsEnabled(GL_SCISSOR_TEST);
 	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
 	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+	render_target_resolve(&back_buffer->target);
 	glDisable(GL_SCISSOR_TEST);
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.particles, 0));
@@ -10417,13 +10510,21 @@ static void h3_frame_float(int on)
 {
 	struct render_target_entry *back_buffer;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_frame_float(on);
+		return;
+	}
+#endif
 	if (!device.gl_ready || (!on && !h3_frame_state.float_on))
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
 	if (!back_buffer)
 		return;
 	if ((on != 0) == (h3_frame_state.float_on != 0) && (!on || (h3_frame_state.float_texture == back_buffer->target.texture &&
-		h3_frame_state.float_width == (GLsizei)back_buffer->target.gl_width && h3_frame_state.float_height == (GLsizei)back_buffer->target.gl_height)))
+		h3_frame_state.float_width == (GLsizei)back_buffer->target.gl_width && h3_frame_state.float_height == (GLsizei)back_buffer->target.gl_height &&
+		h3_frame_state.float_samples == back_buffer->target.samples)))
 	{
 		return;
 	}
@@ -10434,6 +10535,16 @@ static void h3_frame_float(int on)
 	else
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)back_buffer->target.gl_width, (GLsizei)back_buffer->target.gl_height,
 			0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+	/* (and the multisampled renderbuffer the frame is drawn into, when there is one: the same room above white) */
+	if (back_buffer->target.samples && back_buffer->target.multisample)
+	{
+		glBindRenderbuffer(GL_RENDERBUFFER, back_buffer->target.multisample);
+		glRenderbufferStorageMultisample(GL_RENDERBUFFER, back_buffer->target.samples, on ? GL_RGBA16F : GL_RGBA8,
+			(GLsizei)back_buffer->target.gl_width, (GLsizei)back_buffer->target.gl_height);
+		glBindRenderbuffer(GL_RENDERBUFFER, 0);
+		back_buffer->target.unresolved = FALSE;
+	}
+	h3_frame_state.float_samples = back_buffer->target.samples;
 	h3_frame_state.float_on = on != 0;
 	h3_frame_state.float_texture = back_buffer->target.texture;
 	h3_frame_state.float_width = (GLsizei)back_buffer->target.gl_width;
@@ -10839,6 +10950,13 @@ static void h3_frame_keep(void)
 	struct render_target_entry *back_buffer, *depth;
 	GLsizei width, height;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_frame_keep();
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -10857,12 +10975,13 @@ static void h3_frame_keep(void)
 		h3_frame_state.kept_width = width;
 		h3_frame_state.kept_height = height;
 	}
+	render_target_resolve(&back_buffer->target);
 	glDisable(GL_SCISSOR_TEST);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.kept, 0));
 	glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, depth ? depth->target.texture : 0));
+	glBindFramebuffer(GL_FRAMEBUFFER, h3_frame_scene_framebuffer(back_buffer, depth));
 	xgpu_gl_state_invalidate();
 }
 
@@ -10875,6 +10994,13 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	float sky_ground[4];
 	int i;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_frame_pass(parameters, measured);
+		return;
+	}
+#endif
 	measured[0] = measured[1] = -20.0f;
 	if (!device.gl_ready || !device.render_target || !device.depth_stencil || device.render_target->Data != device.back_buffer.Data)
 		return;
@@ -10891,6 +11017,8 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	scale_x = back_buffer->target.scale[0];
 	scale_y = back_buffer->target.scale[1];
+	render_target_resolve(&back_buffer->target);
+	render_target_resolve(&depth->target);
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_STENCIL_TEST);
 	glDisable(GL_CULL_FACE);
@@ -11083,7 +11211,13 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 
 	/* the composite, into the frame */
 	program = h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM];
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	if (back_buffer->target.samples)
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_find(back_buffer->target.multisample, 0, TRUE));
+		back_buffer->target.unresolved = TRUE;
+	}
+	else
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
 	glViewport(0, 0, width, height);
 	glUseProgram(program);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -11131,13 +11265,24 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_TRUE);
 	glBindVertexArray(device.vertex_array);
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, depth->target.texture));
+	glBindFramebuffer(GL_FRAMEBUFFER, h3_frame_scene_framebuffer(back_buffer, depth));
 	xgpu_gl_state_invalidate();
 }
 
 
+/* (h3_frame.c: whether this device can run the pass - OpenGL's with its context, bgfx's with the pass's programs) */
+static int h3_frame_device(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+		return bg_h3_frame_capable();
+#endif
+	return device.gl_ready != 0;
+}
+
 __attribute__((constructor)) static void halo3_frame_install(void)
 {
+	halo_h3_frame_device = h3_frame_device;
 	halo_h3_frame_pass = h3_frame_pass;
 	halo_h3_frame_float = h3_frame_float;
 	halo_h3_frame_effects_mark = h3_frame_effects_mark;
@@ -11161,6 +11306,7 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 	GLint r[4];
 	int source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY, pass;
 	float step = 1.0f;
+	GLuint frame, half, blurred[2];
 
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
@@ -11177,6 +11323,13 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 		return;
 	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
+	/* (all found first: making a framebuffer binds it, and the first pass's copies would read another) */
+	frame = framebuffer_get(back_buffer->target.texture, 0);
+	half = framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0);
+	blurred[0] = framebuffer_get(targets[BLOOM_PRIMARY], 0);
+	blurred[1] = framebuffer_get(targets[BLOOM_SECONDARY], 0);
+	/* (a multisampled frame's pixels are in its renderbuffer) */
+	render_target_resolve(&back_buffer->target);
 	/* (the rectangle in the frame's texels: its rows bottom up, as GL's) */
 	r[0] = (GLint)(x0 * (float)frame_width);
 	r[2] = (GLint)(x1 * (float)frame_width + 0.5f);
@@ -11190,24 +11343,36 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 	glDisable(GL_BLEND);
 	glDepthMask(GL_FALSE);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, frame);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, half);
 	glBlitFramebuffer(r[0], r[1], r[2], r[3], 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, half);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, blurred[0]);
 	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 	for (pass = 0; pass < passes; pass++)
 	{
 		int swap = source;
 
-		bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[destination], 0), small_width, small_height,
+		bloom_draw(BLOOM_BLUR_PROGRAM, blurred[destination == BLOOM_SECONDARY], small_width, small_height,
 			targets[source], 0.5f * step / (float)small_width, 0.5f * step / (float)small_height, 0.25f);
 		source = destination, destination = swap;
 		step *= 1.25f;
 	}
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[source], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, blurred[source == BLOOM_SECONDARY]);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
 	glBlitFramebuffer(0, 0, small_width, small_height, r[0], r[1], r[2], r[3], GL_COLOR_BUFFER_BIT, GL_LINEAR);
+#ifndef HALO_GL_ES
+	/* (put back into the renderbuffer, which the next draws add to and which is resolved over the
+	texture after them; ES blits into no multisampled framebuffer: not blurred there) */
+	if (back_buffer->target.samples)
+	{
+		GLuint drawn = framebuffer_find(back_buffer->target.multisample, 0, TRUE);
+
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, frame);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawn);
+		glBlitFramebuffer(r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3], GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	}
+#endif
 	glDepthMask(GL_TRUE);
 	glBindVertexArray(device.vertex_array);
 	glBindSampler(0, 0);

@@ -61,6 +61,7 @@ H2_ALIGN static void h3_sandbox_begin_state(void)
 		h2w.grenade_scale[k] = 0.0f;
 		memset(&h2w.grenade_data[k], 0, sizeof(h2w.grenade_data[k]));
 	}
+	h2w_model_begin(&h2w.custom_powerup);
 	for (k = 0; k < H2W_POWERUP_COUNT; k++)
 	{
 		h2w_model_begin(&h2w.powerups[k]);
@@ -136,6 +137,8 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	h3_vehicles_gather(build);
 	/* (a mission's characters: their models into this build, h3_characters.c) */
 	h3c_gather(build, cache, palettes, kit);
+	/* (a multiplayer map's players: its own Spartan and Elite, h3_players.inc) */
+	h3p_gather(build, cache, kit);
 	/* (Halo 3's own effects for the weapons and grenades: their sheets
 	among the build's bitmaps) */
 	sb->effects = h3_effects_gather(build, cache);
@@ -219,6 +222,17 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 		sb->tag_count, sb->shader_first, build->shader_count, sb->soso_count, build->bitmap_count, build->model_count,
 		(double)(vita_host_time_us() - started) / 1000.0);
 	return sb;
+}
+
+void h3_sandbox_players_graph(struct h3_sandbox const *sandbox, struct region *region, unsigned long instances, long first)
+{
+	if (sandbox)
+		h3p_graph(region, instances, first + sandbox->characters_first + h3c_own_tag_count());
+}
+
+long h3_sandbox_elite_biped(struct h3_sandbox const *sandbox)
+{
+	return sandbox && h3p.made[H3_MODEL_ELITE] && h3p.elite.graph ? sandbox->characters_first + h3c_own_tag_count() + H3P_TAG_BIPED : NONE;
 }
 
 long h3_sandbox_tag_count(struct h3_sandbox const *sandbox)
@@ -489,7 +503,29 @@ long h3_sandbox_grenade(struct h3_sandbox const *sandbox, char const *h3_path)
 		if (!strcmp(slash ? slash + 1 : h3_path, h2w.extra_grenade[k].name))
 			return sandbox->weapons_first + h2w_extra_grenade_first() + H2W_EXTRA_GRENADE_TAGS * k;
 	}
+	/* (the custom powerup: an equipment of the sandbox's too) */
+	if (h2w.custom_powerup.model != NONE && !strcmp(h3_path, H3W_CUSTOM_POWERUP))
+		return sandbox->weapons_first + h2w_custom_powerup_first();
 	return NONE;
+}
+
+boolean h3_sandbox_item_fitted(struct h3_sandbox const *sandbox, char const *h3_path)
+{
+	long k;
+
+	if (!sandbox || !h3_path || !h3_path[0])
+		return FALSE;
+	for (k = 0; k < H2W_GRENADE_COUNT; k++)
+	{
+		if (!strcmp(h3_path, h2w_grenades[k].h2_model) && h2w.grenades[k].model != NONE && h3w_grenades_made)
+			return TRUE;
+	}
+	for (k = 0; k < H3W_POWERUP_COUNT; k++)
+	{
+		if (!strcmp(h3_path, h3w_powerups[k].h3) && h2w.powerups[h3w_powerups[k].kit].model != NONE)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 boolean h3_sandbox_friendly_start(struct h3_sandbox const *sandbox, float *start)

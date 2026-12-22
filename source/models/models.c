@@ -1007,7 +1007,7 @@ short model_get_marker_by_name(
 			}
 
 			if (!region_permutations ||
-				region_permutations[instance->region_index]==instance->permutation_index)
+				region_permutations[instance->region_index]==instance->permutation_index HALO2(|| (instance->permutation_index==0xFF && __extension__ ({ boolean h2_model_marker_every_permutation(void); /* port: a made Halo 2 model's marker on every permutation of its region (h2_level.c) */ h2_model_marker_every_permutation(); }))))
 			{
 				struct object_marker *object_marker;
 				short marker_node_index;
@@ -1283,6 +1283,7 @@ void render_model(
 		{
 			change_colors = default_render_model_change_colors;
 		}
+		HALO2({ extern void const *h3_obj8_draw_colours(long, int, void const *); change_colors = (real_rgb_color const *)h3_obj8_draw_colours(unique_identifier, TEST_FLAG(flags, _render_model_first_person_bit) ? 1 : 0, change_colors); })
 		if (!function_values)
 		{
 			function_values = default_function_values;

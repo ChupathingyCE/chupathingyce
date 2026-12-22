@@ -1233,7 +1233,7 @@ void main_switch_structure_bsp(
 
 void main_goto_main_menu(
 	void)
-{
+{ HALO2(if (__extension__ ({ boolean halo2_mode_shell_note(char const *, void const *, boolean); halo2_mode_shell_note("the main menu", __builtin_return_address(0), main_globals.main_menu_scenario_loaded && !main_globals.defer_map_change); })) { main_globals.switch_to_structure_bsp_index = NONE; main_globals.saving_map = FALSE; return; })
 	main_globals.switch_to_structure_bsp_index = NONE;
 	main_globals.saving_map = FALSE;
 	main_globals.want_to_be_at_main_menu = TRUE;
@@ -1258,7 +1258,7 @@ void main_menu_precache_resources(
 	void)
 {
 	struct scenario *scenario = global_scenario_get();
-	if (scenario)
+	if (scenario HALO2(&& /* port: Halo 2 mode's main menu, a level of its own with no menu resources to predict (halo2_mode.c's shell) */ scenario->type == _scenario_type_main_menu))
 	{
 		match_assert("c:\\halo\\SOURCE\\main\\main.c", 0x46d, scenario->type==_scenario_type_main_menu);
 		predicted_resources_precache(&scenario->predicted_ui_resources);
@@ -2655,25 +2655,25 @@ void main_load_last_solo_map(
 void main_load_ui_scenario(
 	boolean precache_resources)
 {
-	struct game_options options;
+	struct game_options options; HALO2({ boolean halo2_mode_shell_note(char const *, void const *, boolean); halo2_mode_shell_note("the main menu's map", __builtin_return_address(0), FALSE); })
 
 #ifdef HALO_GAME_BROWSER
 	/* port: a menus' map that can't be copied into the cache (a pack's maps
 	the game can't read, as Stubbs maps a tool unpacked: no zlib stream)
 	goes back to the setup screen (main_new_map), where the copy's assert
 	stopped the game on a blue screen. Loaded, it is as before */
-	if (!game_precache_new_map_refusable("levels\\ui\\ui"))
+	if (!game_precache_new_map_refusable(HALO2_SHELL_MAP("levels\\ui\\ui")))
 	{
 		extern boolean pc_menu_setup_after_failed_menus(char const *map_name);
 
-		pc_menu_setup_after_failed_menus("levels\\ui\\ui");
+		pc_menu_setup_after_failed_menus(HALO2_SHELL_MAP("levels\\ui\\ui"));
 	}
 #endif
-	game_precache_new_map("levels\\ui\\ui", TRUE);
+	game_precache_new_map(HALO2_SHELL_MAP("levels\\ui\\ui"), TRUE);
 	match_assert("c:\\halo\\SOURCE\\main\\main.c", 1092,
 		!main_globals.main_menu_scenario_loaded);
 	game_options_new(&options);
-	csstrncpy(options.map_name, "levels\\ui\\ui", NUMBEROF(options.map_name) - 1);
+	csstrncpy(options.map_name, HALO2_SHELL_MAP("levels\\ui\\ui"), NUMBEROF(options.map_name) - 1);
 	options.map_name[NUMBEROF(options.map_name) - 1] = 0;
 	game_precache_new_map(options.map_name, TRUE);
 	game_dispose_from_old_map();
@@ -3023,6 +3023,10 @@ static void main_lost_map_private(
 		/* port: MCC's Iron skull: a dead solo player's level restarts (mcc_skulls.c) */
 		if (mcc_skulls_restart_on_death())
 			main_reset_map();
+		/* port: Firefight on an ODST level (h3_survival.h): a death takes one of the team's lives and the player is back at a
+		start, the game going on; with none left he stays dead, and the level's own scripts end the game */
+		HALO2(else if (__extension__ ({ boolean h3_survival_death(void); h3_survival_death(); }))
+			;)
 		else if (game_connection() != _game_connection_network_server)
 			HALO2_ELSE((void)(halo2_mode_active() && (platform_log("main: the game lost (game tick %ld): reverted to its saved state", game_time_get()), 0)), (void)0), game_state_revert();
 		else if (players_are_all_dead() || !main_coop_host_revert())
@@ -3259,7 +3263,7 @@ static void main_won_map_private(
 
 void main_set_map_name(
 	char const *map_name)
-{
+{ HALO2(if (__extension__ ({ boolean halo2_mode_shell_map_name(char const *, void const *); halo2_mode_shell_map_name(map_name, __builtin_return_address(0)); })) { main_goto_main_menu(); return; })
 #ifdef HALO_MAP_LIST
 	/* port: with a map pack's own menus (game.pack_menus), a level only the
 	pack has is the pack's: its menus name cex_museum, which is
@@ -4004,6 +4008,7 @@ static void main_version_watermark_render(
 		shown = main_version_box_frame == render.frame_index; HALO2(extern int halo2_mode_shell_hidden(void); if (halo2_mode_shell_hidden()) shown = FALSE;)
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
+	HALO2(extern int halo2_mode_version_shown(void); if (main_menu_is_active() && halo2_mode_version_shown() >= 0) shown = halo2_mode_version_shown() != 0;)
 	/* (port: not over the Shadowrun prototype's menus, which are its own:
 	port/linux/game/shadowrun_mode.c) */
 	{
@@ -5007,7 +5012,7 @@ void main_loop(
 				void discord_game_update(void);
 
 				MAIN_STAGE("dedicated_server_update");
-				dedicated_server_update();
+				dedicated_server_update(); HALO2({ void h2_lobby_info_update(void); h2_lobby_info_update(); /* port: a dedicated server's lobby told its playlist (h2_lobby_info.c) */ })
 				MAIN_STAGE("probe_update");
 				probe_update();
 				MAIN_STAGE("game_list_claims_update");
@@ -5053,7 +5058,10 @@ void main_loop(
 				if (!console_update() || main_globals.connection!=_game_connection_local)
 				{
 					MAIN_STAGE("debug_keys_update");
-					debug_keys_update();
+					/* port: not on SPV3's maps (F6 erases every actor; cheats.c's
+					cheats_refused_on_map) */
+					if (!cheats_refused_on_map())
+						debug_keys_update();
 					MAIN_STAGE("cheats_update");
 					cheats_update();
 					MAIN_STAGE("player_control_update");
@@ -8704,7 +8712,7 @@ static void halo2_test_commands_service(
 			extern boolean h3_equipment_test_command(char const *command);
 
 			h3_equipment_test_command(command);
-		}
+		} else if (!strncmp(command, "@props", 6)) { extern void ragdolls_props_test_command(char const *arguments); /* (port: the physics props' tests, ragdolls_props.c) */ ragdolls_props_test_command(command + 6); }
 #endif
 		else
 			hs_compile_and_evaluate(command);

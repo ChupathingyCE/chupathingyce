@@ -609,6 +609,7 @@ boolean projectile_new(
 	projectile->object.translational_velocity.k =
 		projectile->object.forward.k * initial_velocity +
 		projectile->object.translational_velocity.k;
+	HALO2({ extern void h2_projectile_owner_speed(long, real); /* port: Halo 2's bolts at the difficulty's speed when not a player's (h2_projectiles.c) */ h2_projectile_owner_speed(projectile_index, initial_velocity); })
 
 	underwater = scenario_location_underwater(
 		&projectile->object.location,
@@ -851,7 +852,7 @@ boolean projectile_update(
 			valid_real_vector3d(&new_velocity),
 			"projectile velocity is bad after steering.");
 
-		HALO2(if (__extension__ ({ boolean h3_phys_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: Halo 3's speed by the distance flown (h3_spec_physics.c) */ h3_phys_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed); })) { } else)
+		HALO2(if (__extension__ ({ boolean h3_phys_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: spec h3/physics.md P-21: speed by the distance flown (h3_spec_physics.c) */ boolean h2_projectile_speed(long, real, real_vector3d *, real_vector3d *, real *); /* port: Halo 2's speed over its acceleration range (h2_projectiles.c) */ h3_phys_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed) || h2_projectile_speed(projectile_index, time_remaining, &new_velocity, &average_velocity, &average_speed); })) { } else)
 		if (projectile->projectile.deceleration_timer >= 1.0f)
 		{
 			if (speed > definition->projectile.final_velocity &&
@@ -1495,7 +1496,7 @@ static void projectile_detonate(
 		NULL,
 		TRUE);
 
-	if (projectile->object.parent_object_index != NONE &&
+	if (HALO2(!h2_attached_first &&) projectile->object.parent_object_index != NONE &&
 		definition->projectile.attached_detonation_damage.index != NONE)
 	{
 		struct damage_data damage;
@@ -1603,7 +1604,7 @@ static void projectile_collision(
 
 		damage_data_new(&damage, definition->projectile.impact_damage.index);
 		SET_FLAG(damage.flags, _damage_from_weapon_bit, TRUE);
-		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale_for(long projectile_definition_index, real scale); damage.scale = h2_spec_projectile_scale_for(projectile->definition_index, damage.scale); }) HALO2({ extern real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, real scale); /* port: Halo 3's bullet damage by the distance it flew (h3_spec_weapons.c) */ damage.scale = h3_spec_projectile_scale(projectile_index, &collision->point, damage.scale); })
+		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale_for(long projectile_definition_index, real scale); damage.scale = h2_spec_projectile_scale_for(projectile->definition_index, damage.scale); }) HALO2({ extern real h2_spec_dual_projectile_scale(long projectile_index); /* port: fired while both hands fired (h2_spec_play.c) */ damage.scale *= h2_spec_dual_projectile_scale(projectile_index); }) HALO2({ extern real h2_projectile_distance_scale(long, real_point3d const *, real); /* port: Halo 2's damage by the distance flown (h2_projectiles.c) */ damage.scale = h2_projectile_distance_scale(projectile_index, &collision->point, damage.scale); }) HALO2({ extern real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, real scale); /* port: spec h3/data-weapons.md DW-3/DW-4: a round's damage by the distance it flew (h3_spec_weapons.c) */ damage.scale = h3_spec_projectile_scale(projectile_index, &collision->point, damage.scale); })
 		damage.owner_player_index = projectile->object.owner_player_index;
 		damage.owner_object_index = projectile->object.owner_object_index;
 		damage.owner_team_index = projectile->object.owner_team_index;

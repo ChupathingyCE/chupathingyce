@@ -30,6 +30,12 @@ when the data root has none) */
 #define HALO3_MODE_PACK_ID "halo3"
 #define HALO3_MODE_FOLDER "maps_halo3"
 #define HALO3_MODE_MAPS_PATH "d:\\" HALO3_MODE_FOLDER "\\"
+/* Halo 3: ODST, hidden (game.pack_menus = "halo3odst" only; no Play pick,
+no list): Halo 3 mode on ODST's maps, which are Halo 3's engine's. Its
+maps keep the mode's maps_halo3 paths and "@halo3" names (halo2_files.c
+gives ODST's folder for them). Offline only */
+#define HALO3ODST_MODE_PACK_ID "halo3odst"
+#define HALO3ODST_MODE_FOLDER "maps_halo3odst"
 /* which of Project Ark's games' modes is on: 2 Halo 2's, 3 Halo 3's, 0 none
 (picked, in this build, with the player's files here) */
 int halo2_mode_game(void);
@@ -40,6 +46,8 @@ void halo2_mode_controls_changed(void);
 offline rules and its fixed tick); halo3_mode_active: Halo 3's */
 boolean halo2_mode_active(void);
 boolean halo3_mode_active(void);
+/* whether Halo 3 mode plays ODST's maps (ODST's id picked, with its files here) */
+boolean halo3odst_mode_active(void);
 /* (render.c, models.c) Halo 3 mode: the sky model drawn depth-tested - its parts hide one another
 by distance (a level's backdrop mountains in front of its cloud layers and dome) - before the scene,
 the depth cleared after it. HALO_H3_SKY_DEPTH=0: drawn as Halo CE draws a sky, in part order */
@@ -77,6 +85,22 @@ unsigned long halo2_mode_game_state_base(unsigned long halo_base);
 /* (cache_files.c) whether map_name (as a game names it, its path or its bare
 name) is a Halo 2 map in maps_halo2: Halo 2 mode only */
 boolean halo2_mode_map_installed(char const *map_name);
+/* (the dedicated server's playlist and sv_map) whether map_name is one of
+Halo 2's multiplayer maps in maps_halo2: Halo 2 mode only, never a campaign
+level */
+boolean halo2_mode_multiplayer_map(char const *map_name);
+/* (titles.c) the title whose maps include map_name, as a closed game of
+another title names it: 2 (Halo 2) when this build has Halo 2 mode and the
+player's Halo 2 files have it as a multiplayer map; to a copy in Halo 3 mode,
+3 (Halo 3) when its Halo 3 files have it as one; else 0 */
+int halo2_mode_title_of_map(char const *map_name);
+/* (titles.c) whether this copy can play a game of title (2: Halo 2, with
+this build's Halo 2 mode and the player's files here) */
+int halo2_mode_title_playable(int title);
+/* a game of title picked in a game list, by its invite link or its address
+(host order; 0 for none): this copy started again in that title's mode to
+join it (launcher.c); FALSE when it can't be */
+boolean halo2_mode_switch_to_title(int title, char const *link, unsigned long address);
 
 /* (cache_files_windows.c) the header of the Halo 2 level map_name, prepared
 by its resolve (halo2_mode_map_path) and made in memory as it loads: no
@@ -151,13 +175,23 @@ boolean halo2_mode_map_picture(short frame, void **bitmap);
 
 /* Halo 2's own name for the map file (zanzibar: Zanzibar), else file */
 char const *halo2_mode_map_title(char const *file);
+char const *halo2_mode_title_map_title(int title, char const *file);
+char const *halo2_mode_title_name(int title);
 
 /* whether a game on another machine is not joined: in Halo 2 mode, one
 whose host is not on this network (system link plays: the host's address
 private, link-local or loopback - network_rules_address_is_local); online
 games not yet (the player is told) */
 struct network_game_client;
-boolean halo2_mode_join_refused(char const *map_name, struct network_game_client *client);
+boolean halo2_mode_join_refused(char const *map_name, unsigned long version, struct network_game_client *client);
+
+/* a Halo 2 or Halo 3 mode map's identity, the version a host sends in its
+game record (cache_files_map_version): which files it is (its top 4 bits:
+1 the Xbox's, 2 MCC's, 3 the Xbox 360's) and a digest of the map file and
+of its shared.map, so a client of other files is told before the game
+starts (halo2_mode_join_refused) rather than never loading the level. 0 for
+any other map, or outside those modes; a host of 0 is checked for nothing */
+unsigned long halo2_mode_map_identity(char const *map_name);
 
 /* whether a machine from elsewhere is kept out of this one's game: in Halo
 2 mode, one whose address (host order) is not on this network */

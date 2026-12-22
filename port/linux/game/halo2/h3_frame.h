@@ -4,8 +4,9 @@ H3_FRAME.H
 A Halo 3 level's frame (h3_frame.c): what Halo 3 does to every frame after
 its surfaces are lit - its atmosphere between the eye and each surface, its
 exposure, its bloom and its tone curve -, the one pass between the game's
-frame and the PC's GL (d3d8_gl.c). NULL on the Vita and the null build: no
-pass there, the level drawn as before.
+frame and the PC's renderer (OpenGL: d3d8_gl.c; bgfx: h3_frame_bgfx.inl).
+NULL on the Vita and the null build: no pass there, the level drawn as
+before.
 */
 #ifndef H3_FRAME_H
 #define H3_FRAME_H
@@ -80,6 +81,9 @@ level's frame pass is on: its sun-lit surfaces past 1 are the bloom's */
 extern void (*halo_h3_frame_float)(int on);
 /* (the frame's colour copied as it stands; the pass's sky_ground[3] says to read it) */
 extern void (*halo_h3_frame_keep)(void);
+/* whether the device that set the pass can run it now (OpenGL's: its context is there; bgfx's: its programs are made
+and it has a float back buffer). NULL: as halo_h3_frame_pass says */
+extern int (*halo_h3_frame_device)(void);
 
 /* (render.c, after the frame's 3D and before its interface) */
 void h3_frame_render(void);
@@ -121,6 +125,7 @@ struct h3_frame_level
 	float exposure_target;          /* the "auto-exposure screen brightness", log2 */
 	float exposure_delay;
 	int exposure_flags;
+	int menu;                       /* the main menu's level: its fixed exposure keeps its own rule (h3_frame.c) */
 	float sensitivity, anti_bloom;
 	/* Halo 3's auto exposure weight map (shaders\default_bitmaps\bitmaps\auto_exposure_weight, 18 x 10,
 	rows from the top, 0..1); meter_weights_read FALSE: not read (every cell 1) */
@@ -160,6 +165,27 @@ frame's encoded picture to a power) */
 void h3_frame_brightness_set(int level);
 /* (whether this level's scene has been in the frame yet - the pass's meter has read light) */
 boolean h3_frame_scene_lit(void);
+
+/* a level's screen effects (sefc: a layer each): read at the level's making (h3_effects.inc), started by an
+effect's event (effects.c), laid over the frame by h3_frame_render */
+enum { H3_SCREEN_EFFECTS = 64, H3_SCREEN_EFFECT_SAMPLES = 33 };
+
+struct h3_screen_effect
+{
+	long tag, layer;
+	float distance, lifetime;       /* world units, seconds */
+	/* (its strength by the eye's distance over the greatest, and by its age over its life) */
+	float by_distance[H3_SCREEN_EFFECT_SAMPLES], by_age[H3_SCREEN_EFFECT_SAMPLES];
+	float exposure;                 /* stops */
+	float desaturation, gamma_enhance, gamma_reduce;
+	float filter[3], floor[3];
+};
+
+void h3_screen_effects_clear(void);
+/* its index, -1 when the table is full */
+int h3_screen_effect_add(struct h3_screen_effect const *effect);
+/* count of them from first, at a point; on an object (NONE none) they go with it */
+void h3_screen_effect_start(long first, long count, long object_index, float const *point);
 
 struct h3_frame_level *h3_frame_level(void);
 

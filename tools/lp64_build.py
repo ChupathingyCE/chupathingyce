@@ -355,9 +355,12 @@ class Lp64Build:
         if host.halo2:
             for source in halo2_sources():
                 # (-iquote the sources' own folder: their includes of
-                # ../../../third_party, which the rewritten copy has none of)
+                # ../../../third_party, which the rewritten copy has none of;
+                # FFmpeg's define and headers: Halo 3's sounds are XMA2, decoded
+                # by the movies' FFmpeg, h3_sound.c)
                 add(lp64(source), f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} "
-                    f"-iquote {_quote(HALO2_DIR)} -include {_quote(lp64(HALO2_PORT_HEADER))}")
+                    f"-iquote {_quote(HALO2_DIR)} -include {_quote(lp64(HALO2_PORT_HEADER))} "
+                    + " ".join(host.ffmpeg_cflags))
             add(WMA_DIR / "wma_decoder.c", " ".join([*host.target_flags, "-std=gnu11", "-O2", "-w"]), native=True)
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
@@ -478,12 +481,12 @@ class Lp64Build:
         if host.lua:
             for source in lua_sources():
                 add(source, " ".join([*native_third_party, f"-I{LUA_DIR}"]), native=True)
-        # the ragdolls' Jolt Physics and its C face (port/third_party/jolt;
+        # the ragdolls' physics, Rukus, and its C face (port/third_party/rukus;
         # ragdolls.c), with the host's ABI: the C face takes only ints,
         # floats and pointers (physics_jolt.h)
         if host.jolt:
-            for source in jolt_sources():
-                add(source, jolt_cflags(host.target_flags), native=True)
+            for source in jolt_sources(host.halo2):
+                add(source, jolt_cflags(host.target_flags, host.halo2), native=True)
         third_party = " ".join([abi, "-std=gnu11", "-w"])
         add(lp64(TOML_DIR / "tomlc17.c"), third_party)
         add(lp64(KCP_DIR / "ikcp.c"), third_party)

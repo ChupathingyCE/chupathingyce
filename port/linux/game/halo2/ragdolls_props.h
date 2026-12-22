@@ -38,9 +38,8 @@ void ragdolls_props_tick(void);
 made): a prop from the next tick if it is a loose crate */
 void ragdolls_props_note_made_by_name(long object_index);
 /* (breakable_surfaces.c) a breakable surface (centre, radius) broke: the
-props resting near it woken - one on a pane falls through, as Havok's
-bodies on Halo 2's glass do (Beaver Creek's skylight, insider.5 tester:
-a rock left floating over the hole) */
+props resting near it woken - one on a pane falls through, as Halo 2's
+do (Beaver Creek's skylight: a rock was left floating over the hole) */
 void ragdolls_props_note_surface_broken(real_point3d const *centre, real radius);
 /* (ragdolls_note_damage) a blow to an object */
 void ragdolls_props_note_damage(long object_index, struct damage_data const *damage);
@@ -49,6 +48,12 @@ void ragdolls_props_note_struck_node(long object_index, short node_index);
 /* (area_of_effect_cause_damage_to_object) an explosion near a prop whose
 section holds it: Halo 2's indirect damage, measured from its parts */
 void ragdolls_props_note_area_damage(long object_index, struct damage_data const *damage);
+
+/* (h2_scripts.c's thrown crates, the approximation from before the props)
+the props move this level's crates, as rigid bodies of their physics models:
+a blast throws the loose ones there, and one whose body is fixed (Midship's
+unseen volume that holds its platform up) stays where the level placed it */
+boolean ragdolls_props_move_crates(void);
 
 /* the render's: the object is a prop that moves now (its poses copied each
 tick, ragdolls_object_has_pose) */
@@ -76,7 +81,6 @@ void ragdolls_props_jolt_step(void);
 need be whatever engine the props are on; a tick's step, once; a body's
 rotation from its forward and up, and back */
 boolean ragdolls_props_hull_world(void);
-void ragdolls_props_rigid_ragdolls_tick(void);
 void ragdolls_props_hull_step(void);
 void ragdolls_props_jolt_quaternion(real_vector3d const *forward, real_vector3d const *up, float q[4]);
 void ragdolls_props_jolt_axes(float const q[4], real_vector3d *forward, real_vector3d *up);

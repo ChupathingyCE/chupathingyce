@@ -53,9 +53,9 @@ HALO_H3_FRAME_AUTO=0       the exposure stays the level's (the bake's)
 HALO_H3_EXPOSURE_STOPS=n   the exposure fixed at n stops (a test: the tag test's frozen exposure)
 HALO_H3_EXPOSURE_INSTANT=1 the exposure follows its meter at once (tests' still frames)
 HALO_H3_FRAME_DEBUG=n      1 the atmosphere's share, 2 the bloom alone, 3 the frame's light before the pass, 4 depth
-HALO_H3_FRAME_LOG=1        the exposure and the meter, once a second
-HALO_H3_SKY_WHITE=x        the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
-HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at the bake's exposure (4, a level surface's most; 0 off)
+HALO_H3_FRAME_LOG=1        the exposure and the meter, every 20th pass (2: for the whole run)
+HALO_H3_SKY_WHITE=x        (round 5) the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
+HALO_H3_SKY_RANGE=x        (round 16) a sky pixel shown at no more than x times white at the bake's exposure (4, a level surface's most; 0 off)
 */
 
 #include "cseries/cseries.h"
@@ -67,6 +67,8 @@ HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at th
 #include "render/render_cameras.h"
 #include "rasterizer/rasterizer_active_camouflage.h"
 #include "main/main_runtime.h"
+#include "game/game.h"
+#include "objects/objects.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -81,6 +83,7 @@ boolean h3_level_direct_loaded(void);
 
 void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 void (*halo_h3_frame_float)(int on);
+int (*halo_h3_frame_device)(void);
 void (*halo_h3_frame_effects_mark)(void);
 /* (d3d8_gl.c sets it: the frame after the particles and contrails, kept - h3_frame_particles_end) */
 void (*halo_h3_frame_particles_mark)(void);
@@ -104,7 +107,7 @@ range's top - measured against Xenia's frames of the menu: h3_frame_render */
 static struct
 {
 	boolean read;
-	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least, round5, snapped;
+	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least, round5, snapped, meter_units;
 	float snap_values[5];
 	int snap_count;
 	boolean stops_set;
@@ -217,6 +220,7 @@ static void frame_settings_read(void)
 	frame_state.exposure_follow = setting_float("HALO_H3_EXPOSURE_FOLLOW", 1.0f);
 	frame_state.meter_center = setting_float("HALO_H3_METER_CENTER", 0.0f);
 	frame_state.meter_360 = setting_on("HALO_H3_METER_360", TRUE);
+	frame_state.meter_units = setting_on("HALO_H3_METER_UNITS", TRUE);
 	frame_state.history_updates = setting_float("HALO_H3_EXPOSURE_HISTORY", 64.0f);
 	frame_state.bloom_scale = setting_float("HALO_H3_BLOOM_SCALE", 1.0f);
 	frame_state.sky_white = setting_float("HALO_H3_SKY_WHITE", 0.65f);
@@ -245,6 +249,18 @@ int h3_frame_enabled(void)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return FALSE;
 #else
+	/* (a renderer that cannot run the pass - bgfx where its programs were not made or it has no float back buffer -
+	draws the level as a build without the pass does: its atmosphere made into the level's fog and the sky's maps, the
+	sky's own setting on the sky. HALO_H3_FRAME_DEVICE=0: the level made for the pass whatever the device says) */
+	if (frame_state.on && halo_h3_frame_device && !halo_h3_frame_device())
+	{
+		static int by_device = -1;
+
+		if (by_device < 0)
+			by_device = setting_on("HALO_H3_FRAME_DEVICE", TRUE);
+		if (by_device)
+			return FALSE;
+	}
 	return frame_state.on;
 #endif
 }
@@ -408,6 +424,158 @@ void h3_frame_brightness_set(int level)
 	frame_brightness = level < 0 ? 0 : level > 4 ? 4 : level;
 }
 
+/* ---------- a level's screen effects */
+
+enum { H3_SCREEN_EFFECTS_PLAYING = 32 };
+
+static struct
+{
+	struct h3_screen_effect effects[H3_SCREEN_EFFECTS];
+	int count;
+	struct
+	{
+		int effect;                 /* (its index + 1; 0 none) */
+		long start, object_index;
+		real_point3d point;
+		real_vector3d offset;       /* (from its object's place) */
+	} playing[H3_SCREEN_EFFECTS_PLAYING];
+} screen_effects;
+
+void h3_screen_effects_clear(void)
+{
+	memset(&screen_effects, 0, sizeof(screen_effects));
+}
+
+int h3_screen_effect_add(struct h3_screen_effect const *effect)
+{
+	int i;
+
+	for (i = 0; i < screen_effects.count; i++)
+	{
+		if (screen_effects.effects[i].tag == effect->tag && screen_effects.effects[i].layer == effect->layer)
+			return i;
+	}
+	if (screen_effects.count >= H3_SCREEN_EFFECTS)
+		return -1;
+	screen_effects.effects[screen_effects.count] = *effect;
+	return screen_effects.count++;
+}
+
+static float screen_effect_age(int slot)
+{
+	return (float)(game_time_get() - screen_effects.playing[slot].start) / (float)TICKS_PER_SECOND;
+}
+
+void h3_screen_effect_start(long first, long count, long object_index, float const *point)
+{
+	long k;
+
+	for (k = first; k < first + count && k >= 0 && k < screen_effects.count; k++)
+	{
+		struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+		int i, slot = -1;
+		float oldest = -1.0f;
+
+		/* (an effect that loops starts its event again and again: the one playing on its object goes on) */
+		for (i = 0; i < H3_SCREEN_EFFECTS_PLAYING && object; i++)
+		{
+			if (screen_effects.playing[i].effect == k + 1 && screen_effects.playing[i].object_index == object_index &&
+				screen_effect_age(i) >= 0.0f && screen_effect_age(i) < screen_effects.effects[k].lifetime)
+				break;
+		}
+		if (object && i < H3_SCREEN_EFFECTS_PLAYING)
+			continue;
+		for (i = 0; i < H3_SCREEN_EFFECTS_PLAYING; i++)
+		{
+			float age = screen_effects.playing[i].effect ? screen_effect_age(i) : 1e9f;
+
+			if (age < 0.0f)
+				age = 1e9f;
+			if (age > oldest)
+				oldest = age, slot = i;
+		}
+		screen_effects.playing[slot].effect = (int)k + 1;
+		screen_effects.playing[slot].start = game_time_get();
+		screen_effects.playing[slot].object_index = object ? object_index : NONE;
+		memcpy(screen_effects.playing[slot].point.n, point, sizeof(screen_effects.playing[slot].point.n));
+		if (object)
+			vector_from_points3d(&object->object.position, &screen_effects.playing[slot].point, &screen_effects.playing[slot].offset);
+		if (frame_state.log)
+			platform_log("h3 frame: screen effect %ld starts at %.2f %.2f %.2f", k, point[0], point[1], point[2]);
+	}
+}
+
+static float screen_effect_sample(float const *samples, float x)
+{
+	float at = (x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x) * (float)(H3_SCREEN_EFFECT_SAMPLES - 1);
+	int i = at >= (float)(H3_SCREEN_EFFECT_SAMPLES - 1) ? H3_SCREEN_EFFECT_SAMPLES - 2 : (int)at;
+
+	return samples[i] + (samples[i + 1] - samples[i]) * (at - (float)i);
+}
+
+/* what the playing ones make of the picture from an eye, as h3_frame_screen_effect_set's values and the stops the
+exposure is raised; FALSE: nothing. An Xbox 360 frame inside a bubble shield holds the tag's desaturation (0.3) by
+Rec. 709's weights, its filter whole (0.855 0.78 0.612) and 1 - its gamma reduce (0.7) as the power; a laser's shot,
+its strength by age and distance, the filter from white by that strength, the exposure 2 to the (stops x strength) and
+1 + gamma enhance x strength. Two at once: their stops and gammas added, their filters multiplied - INFERRED.
+HALO_H3_SCREEN_EFFECTS=0: none */
+static boolean screen_effects_now(real_point3d const *eye, float values[9], float *stops)
+{
+	boolean any = FALSE;
+	int i, c;
+
+	memset(values, 0, 9 * sizeof(float));
+	values[3] = values[4] = values[5] = 1.0f;
+	*stops = 0.0f;
+	if (!setting_on("HALO_H3_SCREEN_EFFECTS", TRUE))
+		return FALSE;
+	for (i = 0; i < H3_SCREEN_EFFECTS_PLAYING; i++)
+	{
+		struct h3_screen_effect const *e;
+		float age, reach, strength;
+
+		if (!screen_effects.playing[i].effect)
+			continue;
+		e = &screen_effects.effects[screen_effects.playing[i].effect - 1];
+		age = screen_effect_age(i);
+		if (age < 0.0f || age >= e->lifetime)
+		{
+			screen_effects.playing[i].effect = 0;
+			continue;
+		}
+		if (screen_effects.playing[i].object_index != NONE)
+		{
+			struct object_datum *object = object_try_and_get(screen_effects.playing[i].object_index);
+
+			if (object)
+				point_from_line3d(&object->object.position, &screen_effects.playing[i].offset, 1.0f, &screen_effects.playing[i].point);
+			else if (e->lifetime > 2.0f)
+			{
+				/* (an equipment's field, gone with it; a blast's outlives what blew) */
+				screen_effects.playing[i].effect = 0;
+				continue;
+			}
+		}
+		reach = distance3d(eye, &screen_effects.playing[i].point);
+		if (e->distance <= 0.0f || reach >= e->distance)
+			continue;
+		strength = screen_effect_sample(e->by_age, age / e->lifetime) * screen_effect_sample(e->by_distance, reach / e->distance);
+		if (strength <= 0.002f)
+			continue;
+		any = TRUE;
+		*stops += e->exposure * strength;
+		values[0] = 1.0f - (1.0f - values[0]) * (1.0f - e->desaturation * strength);
+		values[1] += e->gamma_reduce * strength;
+		values[2] += e->gamma_enhance * strength;
+		for (c = 0; c < 3; c++)
+		{
+			values[3 + c] *= 1.0f + (e->filter[c] - 1.0f) * strength;
+			values[6 + c] += e->floor[c] * strength;
+		}
+	}
+	return any;
+}
+
 void h3_frame_screen_effect_set(float const *values)
 {
 	frame_screen_effect_on = values != NULL;
@@ -424,7 +592,7 @@ void h3_frame_render(void)
 	struct h3_frame_level const *f = &frame_level;
 	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
 	static float cells[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
-	float measured_360[3] = { 0.0f, 0.0f, 0.0f };
+	float measured_360[3] = { 0.0f, 0.0f, 0.0f }, level_effect[9], level_stops = 0.0f;
 	boolean cells_valid = FALSE;
 	boolean fixed_by_tag;
 	boolean on;
@@ -550,7 +718,14 @@ void h3_frame_render(void)
 		the fitted menu (H3_MENU_EXPOSURE_UNDER_TOP under the range's top) and the screen's power of 1.3 were stand-ins that
 		stood in for the menu's own composite, now read: its bloom alpha (frame x bloom.a), its effect's matrix and
 		gamma, its encode, its sky's self-illumination share and the atmosphere's sun - see below and h3_level.c.
-		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: the fitted menu's) */
+		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: round 20's) */
+		/* (a level whose camera fx does not auto-adjust - Sandbox's, flags 0x10, 0 stops in 0..0.75 - is shown at its
+		own stops held within its range, as Halo 3 holds an exposure that is not metered: round 20's rule above is the
+		main menu's alone. Read as the menu's, Sandbox came out 0.35 stops under its tag. HALO_H3_LEVEL_STOPS_R20=1: as
+		before) */
+		if (!f->menu && !getenv("HALO_H3_FIXED_EXPOSURE_LIFT") && !setting_on("HALO_H3_LEVEL_STOPS_R20", FALSE))
+			frame_state.stops = f->exposure_stops < least ? least : f->exposure_stops > most ? most : f->exposure_stops;
+		else
 		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
 			setting_on("HALO_H3_MENU_STOPS_R20", !h3_frame_menu_from_data()) && f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
 				f->exposure_maximum - f->exposure_stops - H3_MENU_EXPOSURE_UNDER_TOP : 0.0f);
@@ -580,7 +755,19 @@ void h3_frame_render(void)
 	}
 	parameters.z_near = render.camera.z_near;
 	parameters.z_far = render.camera.z_far;
-	if (frame_screen_effect_on && setting_on("HALO_H3_SCREEN_EFFECT", TRUE))
+	if (!h3_menu_scene() && !frame_screen_effect_on && screen_effects_now(&render.camera.position, level_effect, &level_stops))
+	{
+		parameters.screen_effect[0] = 1.0f;
+		parameters.screen_effect[1] = level_effect[0];
+		parameters.screen_effect[3] = 1.0f;
+		for (k = 0; k < 3; k++)
+		{
+			parameters.screen_filter[k] = level_effect[3 + k];
+			parameters.screen_floor[k] = level_effect[6 + k];
+		}
+		parameters.screen_filter[3] = MAX(0.05f, 1.0f + level_effect[2] - level_effect[1]);
+	}
+	else if (frame_screen_effect_on && setting_on("HALO_H3_SCREEN_EFFECT", TRUE))
 	{
 		parameters.screen_effect[0] = 1.0f;
 		for (k = 0; k < 3; k++)
@@ -593,7 +780,7 @@ void h3_frame_render(void)
 			parameters.screen_floor[k] = frame_screen_effect[6 + k];
 		}
 	}
-	if (parameters.screen_effect[0] > 0.0f)
+	if (parameters.screen_effect[0] > 0.0f && frame_screen_effect_on)
 	{
 		/* (the effect's gamma, the power final_composite raises the filtered color's mean to: the tag's
 		"gamma reduce" over its "gamma enhance" - which of the two darkens is a STAND-IN, the game's
@@ -819,8 +1006,19 @@ void h3_frame_render(void)
 			cells[i] = -1.0f;
 		parameters.meter_cells = cells;
 	}
+	/* (a level's screen effects' stops: over what the camera's own exposure comes to) */
+	if (level_stops != 0.0f)
+	{
+		parameters.exposure *= exp2f(level_stops);
+		parameters.sky_most *= exp2f(level_stops);
+	}
 	halo_h3_frame_pass(&parameters, measured);
-	/* (the per-draw log's record of the frame's own passes - exposure, tone, bloom - as the Xbox 360 game's (under Xenia) final
+	if (level_stops != 0.0f)
+	{
+		measured[0] -= level_stops;
+		measured[1] -= level_stops;
+	}
+	/* (rfix2: the per-draw log's record of the frame's own passes - exposure, tone, bloom - as the referee's final
 	composite constants) */
 	if (h3_draw_log_wanted())
 	{
@@ -855,9 +1053,12 @@ void h3_frame_render(void)
 		frame_scene_lit = TRUE;
 	if (getenv("HALO_H3_FRAME_LOG"))
 	{
-		static int count;
+		static int count, every = -1;
 
-		if (count < 400 && count++ % 20 == 0)
+		/* (HALO_H3_FRAME_LOG=2: every 20th pass for the whole run, not the first 400 alone) */
+		if (every < 0)
+			every = atoi(getenv("HALO_H3_FRAME_LOG")) >= 2;
+		if ((count < 400 || every) && count++ % 20 == 0)
 			platform_log("h3 frame: pass %d at %.2f s: metered %.2f %.2f, stops %.2f, effect %.0f, camera %.1f %.1f %.1f, cluster %ld", count, frame_seconds(), measured[0], measured[1],
 				frame_state.stops, parameters.screen_effect[0], render.camera.position.x, render.camera.position.y, render.camera.position.z, (long)render.cluster_index);
 	}
@@ -872,7 +1073,12 @@ void h3_frame_render(void)
 		double now = frame_seconds();
 		float reading = cells_valid ? measured_360[2] :
 			measured[0] + (measured[1] - measured[0]) * (f->anti_bloom < 0.0f ? 0.0f : f->anti_bloom > 1.0f ? 1.0f : f->anti_bloom);
-		float scene = reading - frame_state.stops;
+		/* (the meter in the 360's units. The 360 meters the frame it drew, and that frame holds the light x its exposure
+		constant, 2^stops / the tone curve's white (1.4938); this pass's frame holds the light x 2^stops, so its meter
+		read 0.58 stops over the 360's and the exposure settled that far under: Guardian's views in the 360's own order
+		were shown at 1.26..1.62 stops where the 360 goes from 1.73 to 2.14. HALO_H3_METER_UNITS=0: as before) */
+		float units = frame_state.meter_units && parameters.tone[0] > 1.0f ? log2f(parameters.tone[0]) : 0.0f;
+		float scene = reading - units - frame_state.stops;
 		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
 
@@ -1016,6 +1222,7 @@ zoomed, seated and third-person views as before. HALO_H3_FOV_ACROSS_WIDTH=0, HAL
 HALO_H3_FP_SCALE=1 undo each; HALO_H3_FP_VIEW_LOG=1 logs the view. */
 static float h3_fp_view_pitch[4];
 static float h3_fp_view_half_height_tangent[4];
+static float h3_fp_view_weapon_ratio[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   /* (the unzoomed view's tangent over rfix2's) */
 
 static float h3_fp_env(char const *name, float fallback)
 {
@@ -1063,13 +1270,29 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 	if (!eligible || h3_menu_scene() || !(aspect > 0.0f) || !vertical_field_of_view || !forward || !up)
 		return;
 	half = tanf(0.5f * *vertical_field_of_view);
+	h3_fp_view_weapon_ratio[local_player_index] = 1.0f;
 	if (h3_fp_env("HALO_H3_FOV_ACROSS_WIDTH", 1.0f) != 0.0f)
 	{
-		/* (this engine's vertical tangent is 0.75 x 0.85 x the unit's tangent - Hor+ from a 4:3 picture: the same
-		0.85 x the unit's tangent across the width instead. Measured: the original's frames are 1.32x this engine's Hor+
-		view, 1.16x a plain 70 degrees across the width = 1 / 0.85; 61.5 degrees across 16:9) */
+		/* (this engine's vertical tangent is 0.75 x 0.85 x the unit's tangent - Hor+ from a 4:3 picture. rfix2 drew the
+		same 0.85 x the unit's tangent across the width: 61.5 degrees across 16:9, 37.0 high) */
 		float across = half / 0.75f / (aspect > 16.0f / 9.0f ? 16.0f / 9.0f : aspect);
 
+		if (h3_fp_env("HALO_H3_FOV_MEASURED", 1.0f) != 0.0f)
+		{
+			/* (mp-gaps, spec h3/hud-zoom.md HZ-2, HZ-6: the unzoomed view as measured from the frame's projection -
+			43.50 degrees high, 70.69 across at 16:9 (half tangent 0.3989); a screen narrower than 16:9 the
+			non-widescreen picture's, measured at 5:4: 47 degrees high (half tangent 0.4348) - the two bases
+			hud1_zoom.c's levels divide. The engine's own tangent over its default (a 70 degree unit) carries the
+			player's field of view setting. A view wider than 16:9 keeps 16:9's height, as before.
+			The first-person weapon keeps the size on screen it had (rfix2's 1.12 on the 37 degree view: no spec rule
+			for the weapon's own view yet, Q-R9-5 / Q-MPG-1): its projection scaled by the views' ratio.
+			HALO_H3_FOV_MEASURED=0: rfix2's view) */
+			float setting = half / (0.75f * 0.85f * 0.7002075f);
+			float measured = (aspect >= 1.7f ? 0.3989f : 0.4348f) * setting;
+
+			h3_fp_view_weapon_ratio[local_player_index] = measured / across;
+			across = measured;
+		}
 		*vertical_field_of_view = 2.0f * atanf(across);
 		half = across;
 	}
@@ -1092,7 +1315,9 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 			return;
 		}
 	}
-	fraction = h3_fp_env("HALO_H3_RETICLE", 7.0f / 32.0f);
+	/* (HZ-4: unzoomed the aim sits 0.112 of the height under the middle - the camera 5.10 degrees over the aim on the
+	measured view; rfix2's 7/32 with its view) */
+	fraction = h3_fp_env("HALO_H3_RETICLE", h3_fp_view_weapon_ratio[local_player_index] != 1.0f ? 0.224f : 7.0f / 32.0f);
 	if (fraction > 0.0f && fraction < 1.0f)
 	{
 		real_vector3d left, turned_forward, turned_up;
@@ -1155,7 +1380,7 @@ float h3_first_person_weapon_scale(short local_player_index)
 	}
 	if (local_player_index < 0 || local_player_index >= 4 || h3_fp_view_half_height_tangent[local_player_index] <= 0.0f)
 		return 1.0f;
-	return h3_fp_env("HALO_H3_FP_SCALE", 1.12f);
+	return h3_fp_env("HALO_H3_FP_SCALE", 1.12f) * h3_fp_view_weapon_ratio[local_player_index];
 }
 
 /* ---------- the per-draw log's names (HALO_RENDER_DRAWLOG, d3d8_gl.c writes the log)

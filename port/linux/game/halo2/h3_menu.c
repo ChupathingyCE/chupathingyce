@@ -53,6 +53,8 @@ HALO_TEST_H3_MENU="u,d,a,b,w,...": scripted presses (w: none), one each 1.5 s
 this front end alone, never to this engine's menus or its Guide).
 */
 
+#include "halo_console_features.h"
+#include "halo_port_features.h"
 #include "cseries.h"
 #include "h3_cache.h"
 #include "h3_level.h"
@@ -179,10 +181,13 @@ enum
 	H3M_MAXIMUM_COLLECTIONS = 64,
 	H3M_MAXIMUM_KEYS = 8,
 	H3M_MAXIMUM_PICTURES = 24,
-	H3M_TEXT = 128,
+	H3M_TEXT = 256,
 	H3M_REPEAT_FIRST_MS = 400,
 	H3M_REPEAT_MS = 150,
 	H3M_STICK_PUSH = 20000,
+	/* (the stick let go only back under this, so a stick resting near the
+	push is not pressed again and again) */
+	H3M_STICK_LET_GO = 12000,
 	/* (the lobbies' camera scripts, read from the scenario's script: "camera_set X_in 0, camera_set
 	X 11" - the fly in takes 11 ticks -, a second later "camera_set X_path_02 700", and every
 	"sleep_ui 250" the next point, 700 ticks each: the camera eases towards a point it never
@@ -271,6 +276,16 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 };
 
+/* this engine's controls page (menu_controls.c), where the build has it */
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS)
+#define H3M_CONTROLS_PAGE 1
+#define H3M_CONTROLS_PAGE_ROW 7
+boolean menu_controls_open(int game, int device, boolean mouse_settings);
+boolean menu_controls_up(void);
+#else
+#define H3M_CONTROLS_PAGE 0
+#endif
+
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
 static char const *const h3m_settings[][2] =
 {
@@ -286,6 +301,11 @@ static char const *const h3m_settings_controls[][2] =
 	{ "button_layout", "button_layout_description" }, { "joystick_layout", "joystick_layout_description" },
 	{ "look_centering", "look_centering_description" }, { "crouch_lock", "crouch_lock_description" },
 	{ "camera_settings", "camera_description" },
+#if H3M_CONTROLS_PAGE
+	/* (this engine's own row, after the disc's: its controls page on Halo 3's keys and the mouse - menu_controls.c;
+	no string of the disc's has these names, and a row with none shows its name) */
+	{ "KEYBOARD / MOUSE", "Change Halo 3's keys and the mouse's settings." },
+#endif
 };
 static char const *const h3m_settings_appearance[][2] =
 {
@@ -459,10 +479,15 @@ static boolean h3m_forge_start(char const *level)
 	return FALSE;
 }
 
+/* (the disc's eleven, then the map packs' sixteen: a map pack level is listed where its map is in the
+folder - map_installed) */
 static char const *const h3m_maps[] =
 {
 	"construct", "riverworld", "deadlock", "guardian", "isolation", "salvation", "shrine", "snowbound", "zanzibar", "chill", "cyberdyne",
+	"armory", "bunkerworld", "chillout", "descent", "docks", "fortress", "ghosttown", "lockout", "midship", "sandbox", "sidewinder",
+	"spacecamp", "warehouse", "s3d_edge", "s3d_turf", "s3d_waterfall",
 };
+enum { H3M_DISC_MAPS = 11 };
 /* (name, this engine's variant, description - none here: Halo 3's are in its variants' files, not
 the map's strings -, the game's sprite in gametypes_large_ui: Halo 3's game engine index) */
 static char const *const h3m_games[][4] =
@@ -502,6 +527,11 @@ static boolean const h3m_main_offered[] = { TRUE, TRUE, TRUE, TRUE, TRUE, TRUE }
 port's Halo 3 mode does not keep yet -: the campaign's chosen mission at once, alone. The rows
 after it are the scenes', H3M_MAIN_FIRST on: the focus starts on CAMPAIGN, as the 360 captures) */
 enum { H3M_MAIN_FIRST = 1 };
+/* (the rows listed: MATCHMAKING and THEATER are left off - no Xbox LIVE and no film list here, so each only led to a
+screen that said so. A row is an index of this; h3m_main_items' and the scenes' numbers stay Halo 3's) */
+static short const h3m_main_shown[] = { 0, 1, 3, 4 };
+/* (SWITCH LOBBY's rows, the same two left off: the lobbies' numbers) */
+static short const h3m_lobbies_shown[] = { 0, 2, 3 };
 static char const *const h3m_main_cameras[][3] =
 {
 	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },
@@ -1713,6 +1743,17 @@ static void mapinfo_read(char const *name, wchar_t *title, long title_size, wcha
 		description[k] = 0;
 	}
 	fclose(file);
+	/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows, no description) */
+	if (title[0] == '$')
+	{
+		static char const *const named[][2] = { { "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" } };
+
+		wide_from_ascii(title, title_size, name);
+		for (k = 0; k < (long)NUMBEROF(named); k++)
+			if (!_stricmp(named[k][0], name))
+				wide_from_ascii(title, title_size, named[k][1]);
+		description[0] = 0;
+	}
 }
 
 /* ---------- private code: the gui animations (wacd, wgan, wclr, wpos: Assembly's plugins'
@@ -2264,6 +2305,22 @@ static void legend_read(struct h3_cache *cache, struct h3m_raw *raw, unsigned lo
 		{
 			wide_from_utf8(screen->legend_text, H3M_TEXT, h3m.string_data + h3m.strings[k].offset);
 			screen->legend_present = TRUE;
+			if (getenv("HALO_H3_MENU_LOG"))
+			{
+				/* (its words, each button picture as its character's number) */
+				char words[H3M_TEXT * 2];
+				long n = 0, c;
+
+				for (c = 0; screen->legend_text[c] && n < (long)sizeof(words) - 8; c++)
+				{
+					if (screen->legend_text[c] >= 0x20 && screen->legend_text[c] < 0x7F)
+						words[n++] = (char)screen->legend_text[c];
+					else
+						n += snprintf(words + n, 8, "<%04X>", (unsigned)screen->legend_text[c]);
+				}
+				words[n] = 0;
+				platform_log("h3 menu: legend \"%s\"", words);
+			}
 			break;
 		}
 	}
@@ -2641,6 +2698,39 @@ static void game_settings_apply(void)
 }
 
 static void profile_read(void);
+static void profile_save(void);
+
+/* Halo 3's BUTTON LAYOUT for the controls page of this engine's menus (menu_controls.c): the
+layout chosen (controller_layout.c's number), and with set 0 or more that one chosen, kept with
+Halo 3's settings and in force. FALSE while Halo 3 is not the game being played: its settings
+are its own menus' then */
+boolean h3_menu_button_layout(int set, int *preset)
+{
+	struct h3m_spinner const *spinner = &h3m_spinners[_h3m_slot_controls][2];
+	short option;
+
+	if (halo2_mode_game() != 3)
+		return FALSE;
+	if (!h3p.read)
+		profile_read();
+	if (set >= 0 && set != button_layout_preset(h3p.options[_h3m_slot_controls][2]))
+	{
+		short chosen = (short)set;
+
+		/* (the option of that name on the disc's list; before the list is read, its place) */
+		for (option = 0; option < spinner->count; option++)
+		{
+			if (button_layout_preset(option) == set)
+				chosen = option;
+		}
+		h3p.options[_h3m_slot_controls][2] = chosen;
+		profile_save();
+		button_layout_apply();
+	}
+	if (preset)
+		*preset = button_layout_preset(h3p.options[_h3m_slot_controls][2]);
+	return TRUE;
+}
 
 boolean h3_menu_subtitles_shown(void)
 {
@@ -3724,8 +3814,17 @@ static void h3m_load(void)
 			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
 			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
 		};
+		/* (its pixels from a copy in the heap: the bitmap's pixel field is an
+		Xbox address, which the program's own data has none of on 64-bit) */
+		unsigned char *pixels = malloc(sizeof(white));
 
-		h3m.white = texture_new(4, 4, white);
+		h3m.white = NULL;
+		if (pixels)
+		{
+			memcpy(pixels, white, sizeof(white));
+			h3m.white = texture_new(4, 4, pixels);
+			free(pixels);
+		}
 	}
 	h3m.loaded = h3m.screens[_h3m_screen_main].read && h3m.string_count > 0;
 	/* (the custom games lobby's first map The Pit, as a new profile's on the 360 - Xenia's lobby with a
@@ -3805,17 +3904,36 @@ static int wide_compare(wchar_t const *a, wchar_t const *b)
 }
 
 static short map_order[NUMBEROF(h3m_maps)];
+static short map_order_count;
 static boolean map_order_made;
 
-static short map_of_row(short row)
+/* whether a map is listed: the disc's always (as before), a map pack's level when its map is in the folder */
+static boolean map_installed(short map)
+{
+	char path[512];
+	FILE *file;
+
+	if (map < H3M_DISC_MAPS)
+		return TRUE;
+	snprintf(path, sizeof(path), "%s%s.map", H3_MAPS_FOLDER, h3m_maps[map]);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	fclose(file);
+	return TRUE;
+}
+
+/* the maps listed, in their names' order */
+static short map_rows(void)
 {
 	short k, j;
 
 	if (!map_order_made)
 	{
+		map_order_count = 0;
 		for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
-			map_order[k] = k;
-		for (k = 1; k < (short)NUMBEROF(h3m_maps); k++)
+			if (map_installed(k))
+				map_order[map_order_count++] = k;
+		for (k = 1; k < map_order_count; k++)
 			for (j = k; j > 0 && wide_compare(h3m.map_names[map_order[j - 1]], h3m.map_names[map_order[j]]) > 0; j--)
 			{
 				short t = map_order[j];
@@ -3824,15 +3942,24 @@ static short map_of_row(short row)
 				map_order[j - 1] = t;
 			}
 		map_order_made = h3m.map_names[0][0] != 0;
+		if (map_order_made)
+			platform_log("h3 menu: %d maps listed (%d of the map packs')", (int)map_order_count, (int)(map_order_count - H3M_DISC_MAPS));
 	}
-	return row >= H3M_LIST_HEADERS && row < H3M_LIST_HEADERS + (short)NUMBEROF(h3m_maps) ? map_order[row - H3M_LIST_HEADERS] : (short)-1;
+	return map_order_count;
+}
+
+static short map_of_row(short row)
+{
+	short count = map_rows();
+
+	return row >= H3M_LIST_HEADERS && row < H3M_LIST_HEADERS + count ? map_order[row - H3M_LIST_HEADERS] : (short)-1;
 }
 
 static short row_of_map(short map)
 {
-	short row;
+	short row, count = map_rows();
 
-	for (row = H3M_LIST_HEADERS; row < H3M_LIST_HEADERS + (short)NUMBEROF(h3m_maps); row++)
+	for (row = H3M_LIST_HEADERS; row < H3M_LIST_HEADERS + count; row++)
 		if (map_of_row(row) == map)
 			return row;
 	return H3M_LIST_HEADERS;
@@ -3843,13 +3970,13 @@ static short screen_row_count(short screen)
 {
 	switch (screen)
 	{
-	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_items);
+	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_shown);
 	case _h3m_screen_difficulty: return (short)NUMBEROF(h3m_difficulties);
 	case _h3m_screen_level: return (short)NUMBEROF(h3m_missions);
 	case _h3m_screen_lobby: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_forge: return H3M_SIDE_LOBBY_ROWS;
 	case _h3m_screen_lobby_theater: return H3M_SIDE_LOBBY_ROWS;
-	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_switch_lobbies);
+	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_lobbies_shown);
 	case _h3m_screen_network: return (short)NUMBEROF(h3m_networks);
 	case _h3m_screen_dialog: return 2;
 	case _h3m_screen_browser: return (short)h3o.listed_count;
@@ -3862,7 +3989,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_settings_model: return 5;
 	case _h3m_screen_settings_colors: return 6;
 	case _h3m_screen_settings_emblem: return (short)(emblem_lists_on() ? 2 : 3);
-	case _h3m_screen_selection_map: return (short)(H3M_LIST_HEADERS + NUMBEROF(h3m_maps));
+	case _h3m_screen_selection_map: return (short)(H3M_LIST_HEADERS + map_rows());
 	}
 	{
 		short count;
@@ -3968,7 +4095,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	{
 	case _h3m_screen_main:
 		/* (the main menu's strings, ui\halox\main_menu\strings, by the datasource's names) */
-		memcpy(out, h3m.main_texts[row], sizeof(wchar_t) * (size_t)MIN(size, 32));
+		memcpy(out, h3m.main_texts[h3m_main_shown[row]], sizeof(wchar_t) * (size_t)MIN(size, 32));
 		out[size - 1] = 0;
 		/* (RESUME SOLO GAME once the campaign has a mission started: the 360's own string) */
 		if (row == 0 && h3p.solo_saved && !string_by_text("RESUME SOLO GAME", out, size) && !string_by_text("Resume Solo Game", out, size))
@@ -4072,7 +4199,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		out[size - 1] = 0;
 		break;
 	case _h3m_screen_switch_lobby:
-		wide_from_ascii(out, size, h3m_switch_lobbies[row][0]);
+		wide_from_ascii(out, size, h3m_switch_lobbies[h3m_lobbies_shown[row]][0]);
 		break;
 	case _h3m_screen_network:
 		wide_from_ascii(out, size, h3m_networks[row]);
@@ -4524,6 +4651,62 @@ static short text_font(short font, wchar_t const *text)
 	return NONE;
 }
 
+/* a legend as the device in use shows it: the controller's button pictures
+as they are, and while the prompts show the keyboard's keys, each picture the
+key that presses it in the menus - "[Enter] Select   [Backspace] Back" -, the
+HUD's own answer for a button's key (input_abstraction_port_icon_key: the
+font's U+E100 to U+E103 are A, B, X and Y, the HUD's first four icons); Start
+(U+E10C) is F2, its key in the menus (xinput_sdl.c's keyboard_gamepad). The
+keys in square brackets, or in round ones or bare where the legend's font has
+no such character (the legend stays in Halo 3's font). The text itself with
+nothing to change, else out */
+static wchar_t const *legend_keys(wchar_t const *text, wchar_t *out, long size, short font)
+{
+	boolean input_abstraction_port_icon_key(short local_player_index, short icon_type, boolean menus, wchar_t *text, long count);
+	int halo_keyboard_prompts(void);
+	static wchar_t const brackets[3][2] = { { L'[', L']' }, { L'(', L')' }, { 0, 0 } };
+	wchar_t const *in;
+	long n, k, style;
+
+	if (!halo_keyboard_prompts())
+		return text;
+	for (style = 0; style < 3; style++)
+	{
+		n = 0;
+		for (in = text; *in && n < size - 3; in++)
+		{
+			wchar_t key[40];
+
+			key[0] = 0;
+			if (*in >= 0xE100 && *in <= 0xE103)
+				input_abstraction_port_icon_key(0, (short)(*in - 0xE100), TRUE, key, NUMBEROF(key));
+			else if (*in == 0xE10C)
+				key[0] = L'[', key[1] = L'F', key[2] = L'2', key[3] = L']', key[4] = 0;
+			if (!key[0])
+			{
+				out[n++] = *in;
+				continue;
+			}
+			/* (the key's name between its brackets) */
+			if (brackets[style][0])
+				out[n++] = brackets[style][0];
+			for (k = 1; key[k] && key[k + 1] && n < size - 2; k++)
+				out[n++] = key[k];
+			if (brackets[style][1])
+				out[n++] = brackets[style][1];
+		}
+		out[n] = 0;
+		/* (every character in the legend's own font: this style) */
+		for (k = 0; out[k] && (out[k] == ' ' || out[k] == '\n' || h3_font_has(font, out[k])); k++)
+			;
+		if (!out[k])
+			break;
+		if (getenv("HALO_H3_MENU_LOG"))
+			platform_log("h3 menu: legend keys: font %d has no U+%04X", (int)font, (unsigned)out[k]);
+	}
+	return out;
+}
+
 /* text in the frame's bounds (top, left, bottom, right) moved by offset: Halo 3's font of
 the widget's (flags: justification, uppercase, drop shadow, wrapping), argb its colour */
 static void text_draw(wchar_t const *source, short const *bounds, float const *offset, float const *argb, unsigned long flags, short font_id)
@@ -4793,9 +4976,9 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				}
 			}
 			else if (which == _h3m_screen_switch_lobby)
-				wide_from_ascii(text, H3M_TEXT, h3m_switch_lobbies[focus][1]);
+				wide_from_ascii(text, H3M_TEXT, h3m_switch_lobbies[h3m_lobbies_shown[focus]][1]);
 			else if (which == _h3m_screen_network && focus == H3M_NETWORK_LOCAL)
-				wide_from_ascii(text, H3M_TEXT, "Play only on this Xbox 360 console. Up to 4 players may play splitscreen.");
+				wide_from_ascii(text, H3M_TEXT, "Play on this computer only.");
 			/* (System Link's descriptions, the disc's: the row's, HOST GAME's, FIND GAME...'s) */
 			else if (which == _h3m_screen_network && focus == 1)
 			{
@@ -5079,6 +5262,8 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 	/* the legend (A Select  B Back): its text at the button key's place */
 	if (screen->legend_present)
 	{
+		wchar_t legend_shown[H3M_TEXT + 64];
+		short legend_font;
 		float animation[4], offset[2], argb[4];
 		short bounds[4];
 
@@ -5087,7 +5272,13 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			bounds[3] = H3M_FRAME_WIDTH;
 		widget_state(screen->legend.animation, FALSE, animation, offset);
 		text_color(&screen->legend, animation, argb);
-		text_draw(screen->legend_text, bounds, offset, argb, screen->legend.flags | FLAG(3) | FLAG(18), screen->legend.font);
+		/* (the keys in the font the legend with its pictures is drawn in: the body text's where
+		the legend's own has no button pictures - its own would draw the keys' words in another face) */
+		legend_font = text_font(screen->legend.font, screen->legend_text);
+		if (legend_font == NONE)
+			legend_font = screen->legend.font;
+		text_draw(legend_keys(screen->legend_text, legend_shown, NUMBEROF(legend_shown), legend_font), bounds, offset, argb,
+			screen->legend.flags | FLAG(3) | FLAG(18), legend_font);
 	}
 }
 
@@ -5239,7 +5430,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		wchar_t text[H3M_TEXT];
 		/* (as Xenia's lobbies - SWITCH LOBBY and NETWORK offered in every lobby; matchmaking's START
 		MATCHMAKING and the theater's START FILM dim, nothing to start; SELECT NETWORK MODE's Local alone) */
-		boolean offered = (which != _h3m_screen_main || h3m_main_offered[row]) &&
+		boolean offered = (which != _h3m_screen_main || h3m_main_offered[h3m_main_shown[row]]) &&
 			(which != _h3m_screen_lobby_matchmaking || row != 3) && (which != _h3m_screen_lobby_theater || row != _h3m_side_start) &&
 			(which != _h3m_screen_network || row != 0) && (which != _h3m_screen_lobby || row != _h3m_lobby_start ||
 			h3_net_mode() != H3_NET_JOINED) && (which != _h3m_screen_browser || (h3o.listed[row].open && h3o.listed[row].compatible)) &&
@@ -6326,6 +6517,18 @@ static short test_press(void)
 	return NONE;
 }
 
+/* the stick pushed one way (sign: -1 left or down, 1 right or up; the
+axis's value): past H3M_STICK_PUSH, and held until it is back under
+H3M_STICK_LET_GO */
+static boolean stick_toward(short input, short value, int sign)
+{
+	static boolean pushed[NUMBER_OF_H3M_INPUTS];
+	long along = sign * (long)value;
+
+	pushed[input] = along > H3M_STICK_PUSH || (pushed[input] && along > H3M_STICK_LET_GO);
+	return pushed[input];
+}
+
 static boolean input_down(short input)
 {
 	struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
@@ -6341,16 +6544,16 @@ static boolean input_down(short input)
 	switch (input)
 	{
 	case _h3m_up:
-		return (pad && (pad->buttons[_gamepad_binary_button_dpad_up] || pad->sticks[_gamepad_stick_left].y > H3M_STICK_PUSH)) ||
+		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].y, 1) | (pad->buttons[_gamepad_binary_button_dpad_up] != 0))) ||
 			input_key_is_down(_key_up_arrow);
 	case _h3m_down:
-		return (pad && (pad->buttons[_gamepad_binary_button_dpad_down] || pad->sticks[_gamepad_stick_left].y < -H3M_STICK_PUSH)) ||
+		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].y, -1) | (pad->buttons[_gamepad_binary_button_dpad_down] != 0))) ||
 			input_key_is_down(_key_down_arrow);
 	case _h3m_left:
-		return (pad && (pad->buttons[_gamepad_binary_button_dpad_left] || pad->sticks[_gamepad_stick_left].x < -H3M_STICK_PUSH)) ||
+		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].x, -1) | (pad->buttons[_gamepad_binary_button_dpad_left] != 0))) ||
 			input_key_is_down(_key_left_arrow);
 	case _h3m_right:
-		return (pad && (pad->buttons[_gamepad_binary_button_dpad_right] || pad->sticks[_gamepad_stick_left].x > H3M_STICK_PUSH)) ||
+		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].x, 1) | (pad->buttons[_gamepad_binary_button_dpad_right] != 0))) ||
 			input_key_is_down(_key_right_arrow);
 	case _h3m_accept:
 		return (pad && pad->buttons[_gamepad_analog_button_a]) || input_key_is_down(_key_return);
@@ -6371,6 +6574,14 @@ static boolean pressed(short input, unsigned long now)
 {
 	boolean down = input_down(input), result = FALSE;
 
+#if H3M_CONTROLS_PAGE
+	/* (this engine's controls page over the menu takes the presses, and those held as it closes) */
+	if (menu_controls_up())
+	{
+		h3m.held[input] = TRUE;
+		return FALSE;
+	}
+#endif
 	if (down && !h3m.held[input])
 	{
 		result = TRUE;
@@ -6497,7 +6708,14 @@ MODE, Local focused) */
 static void lobby_row_open(boolean switching, short lobby)
 {
 	if (switching)
-		screen_open(_h3m_screen_switch_lobby, lobby);
+	{
+		short row;
+
+		/* (its own lobby's row focused) */
+		for (row = 0; row < (short)NUMBEROF(h3m_lobbies_shown) - 1 && h3m_lobbies_shown[row] != lobby; row++)
+			;
+		screen_open(_h3m_screen_switch_lobby, row);
+	}
 	else
 		screen_open(_h3m_screen_network, H3M_NETWORK_LOCAL);
 }
@@ -6740,6 +6958,16 @@ static void h3o_update(short screen)
 	}
 }
 
+/* the emblem icon's second colour on or off ("Toggle Icon") */
+static void emblem_icon_toggle(void)
+{
+	h3p.options[_h3m_slot_emblem][2] = (short)!h3p.options[_h3m_slot_emblem][2];
+	h3p.appearance_chosen = TRUE;
+	h3m_emblem_changed = TRUE;
+	appearance_apply();
+	textures_reload();
+}
+
 static boolean accept(void)
 {
 	short screen = h3m.stack[h3m.depth - 1], focus = h3m.focus[h3m.depth - 1];
@@ -6770,7 +6998,7 @@ static boolean accept(void)
 			main_set_map_name(level);
 			break;
 		}
-		focus = (short)(focus - H3M_MAIN_FIRST);
+		focus = (short)(h3m_main_shown[focus] - H3M_MAIN_FIRST);
 		if (focus == _h3m_main_campaign)
 			screen_open(_h3m_screen_lobby_campaign, _h3m_lobby_start);
 		else if (focus == _h3m_main_custom_games)
@@ -6878,7 +7106,7 @@ static boolean accept(void)
 		accepted = FALSE;
 		break;
 	case _h3m_screen_switch_lobby:
-		lobby_switch(focus);
+		lobby_switch(h3m_lobbies_shown[focus]);
 		break;
 	case _h3m_screen_network:
 		accepted = h3o_network_accept(focus);
@@ -6920,14 +7148,10 @@ static boolean accept(void)
 		short slot = pane_slot(screen);
 
 		/* (the EMBLEM pane's lists: A turns the icon's second colour on or off - the 360's X, "Toggle
-		Icon"; this front end's keys have no X) */
+		Icon") */
 		if (screen == _h3m_screen_settings_emblem && emblem_lists_on())
 		{
-			h3p.options[_h3m_slot_emblem][2] = (short)!h3p.options[_h3m_slot_emblem][2];
-			h3p.appearance_chosen = TRUE;
-			h3m_emblem_changed = TRUE;
-			appearance_apply();
-			textures_reload();
+			emblem_icon_toggle();
 			break;
 		}
 		/* (a row being changed: A keeps its new value - saved with the profile) */
@@ -6937,6 +7161,15 @@ static boolean accept(void)
 			profile_changed(slot, *option_of(slot, focus) != h3m.edit_before);
 			break;
 		}
+#if H3M_CONTROLS_PAGE
+		/* (KEYBOARD / MOUSE: this engine's controls page, on Halo 3's keys) */
+		if (slot == _h3m_slot_controls && focus == H3M_CONTROLS_PAGE_ROW)
+		{
+			platform_log("h3 menu: KEYBOARD / MOUSE: the controls page, Halo 3's (%s)",
+				menu_controls_open(3, 0, FALSE) ? "opened" : "not available");
+			break;
+		}
+#endif
 		/* (the game controls' BUTTON LAYOUT and STICK LAYOUT: their screens - the controller's
 		picture, the layout picked between the spinner's arrows) */
 		if (slot == _h3m_slot_controls && focus == 2 && h3m.screens[_h3m_screen_settings_button].read)
@@ -7293,6 +7526,17 @@ void h3_menu_update(void)
 	h3m_load();
 	if (!h3m.loaded)
 		return;
+	/* (a game joined by its invite from outside the menu - another title's game list, a link opened: h3_net.c -: the
+	custom games lobby, the joined game's, over the main menu, as SYSTEM LINK GAMES' Join Game leaves it) */
+	if (h3_net_outside_join_take())
+	{
+		h3m.depth = 1;
+		h3o_defaults();
+		h3o.network = H3_NET_SYSTEM_LINK;
+		screen_open(_h3m_screen_lobby, _h3m_lobby_start);
+		h3m.leaving = NONE;
+		platform_log("h3 menu: the custom games lobby for a game joined by its invite");
+	}
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
 	h3o_update(screen);
@@ -7463,8 +7707,8 @@ void h3_menu_update(void)
 			sound_play(accept() ? H3_MENU_SOUND_ACCEPT : H3_MENU_SOUND_ERROR);
 			return;
 		case _h3m_start:
-			/* (Start on the main menu: Halo 3's settings, as its legend says; on a pane: closed) */
-			if (screen == _h3m_screen_main)
+			/* (Start on the main menu or in a lobby: Halo 3's settings, as their legends say; on a pane: closed) */
+			if (screen == _h3m_screen_main || H3M_IS_LOBBY(screen))
 			{
 				sound_play(H3_MENU_SOUND_START);
 				screen_open(_h3m_screen_settings, 0);
@@ -7498,6 +7742,12 @@ void h3_menu_update(void)
 			}
 			if (screen == _h3m_screen_lobby)
 				sound_play(H3_MENU_SOUND_ERROR);
+			/* (COLORS: "Toggle Icon", its legend's - the emblem icon's second colour on or off) */
+			if (screen == _h3m_screen_settings_colors && !h3m.editing)
+			{
+				emblem_icon_toggle();
+				sound_play(H3_MENU_SOUND_ACCEPT);
+			}
 			break;
 		/* (LB / RB: Change Teams, a team game's) */
 		case _h3m_change_teams:
