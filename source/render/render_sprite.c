@@ -354,7 +354,7 @@ real build_sprite_compute_vertex_fade(
 
 	return fade;
 }
-
+HALO2(float build_sprite_stretch[2] = { 1.0f, 1.0f };) /* port: (render_particles.c: a Halo 3 sprite's aspect ratio) */
 void build_sprite(
 	struct build_sprite_data *data,
 	short mode,
@@ -486,8 +486,8 @@ void build_sprite(
 							? sprite->bounds.x1
 							: sprite->bounds.x0;
 						real v = (vertex&2) ? sprite->bounds.y0 : sprite->bounds.y1;
-						real offset_x = u - (sprite->bounds.x0 + sprite->registration_point.x);
-						real offset_y = (sprite->registration_point.y + sprite->bounds.y0) - v;
+						real offset_x = u - (sprite->bounds.x0 + sprite->registration_point.x); HALO2(offset_x *= build_sprite_stretch[0];)
+						real offset_y = (sprite->registration_point.y + sprite->bounds.y0) - v; HALO2(offset_y *= build_sprite_stretch[1];)
 						real x = offset_x*rotation_cosine - offset_y*rotation_sine;
 						real y = offset_y*rotation_cosine + offset_x*rotation_sine;
 

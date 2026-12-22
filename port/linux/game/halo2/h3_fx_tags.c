@@ -531,5 +531,6 @@ boolean h3fxt_particle_read(struct h3_cache *cache, long prt3, struct h3fxt_part
 	h3fxt_function_read(cache, a + H3FXT_PRT3_ALPHA, &p->alpha);
 	h3fxt_function_read(cache, a + H3FXT_PRT3_FRAME, &p->frame);
 	h3fxt_function_read(cache, a + H3FXT_PRT3_PALETTE, &p->palette);
+	h3fxt_function_read(cache, a + H3FXT_PRT3_ASPECT, &p->aspect);
 	return TRUE;
 }

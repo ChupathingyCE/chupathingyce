@@ -151,6 +151,10 @@ static struct
 		short albedo, blend;
 		float palette_v;
 		float strip;            /* (a beam's: its thickness over its length - h3fx_sheet_for's strip, 0 none) */
+		float gain[3];          /* (its light past white baked in: h3fx_sheet_gain) */
+		boolean light;
+		boolean placed, upright;    /* (h3fx_sheet_placing_set) */
+		float center[2];
 		float black;            /* (h3-gren1: its black point's cut, 0 none - h3fx_black_cut) */
 		boolean rows_known;
 		float rows[16][3];      /* (a palettized one: its palette's rows' mean colours, v 0..1 in 16) */
@@ -283,6 +287,17 @@ H2_ALIGN static void h3fx_function_made(struct h3fxt_function const *g, struct h
 			f->data[0] = 0.0f;
 			f->data[1] = 1.0f;
 			f->data_count = 2;
+			/* (ranged by its particle's own age: from the one to the other over its life - a muzzle's smoke from half its
+			size to one and a half -, no spread among them. HALO_H3_FX_RANGE_AGE=0: as before) */
+			if ((f->flags & 1) && f->range == 0 && h3fx_knob("HALO_H3_FX_RANGE_AGE"))
+			{
+				f->type = 5;
+				f->flags &= (unsigned char)~1;
+				f->input = 0;
+				for (k = 0; k < 4; k++)
+					f->data[2 * k] = f->data[2 * k + 1] = (float)k / 3.0f;
+				f->data_count = 20;
+			}
 			break;
 		case 8:
 		{
@@ -392,6 +407,63 @@ H2_ALIGN static void h3fx_sheet_refused(long tag)
 /* (h3-gren1) the black point cut the next sheet is baked with (h3fx_emitter_make sets it around its sheet; 0 none) */
 static float h3fx_black_cut;
 
+/* the next sheet's gain (red, green, blue: its texels times this, each held at white after it - a flash whose colour is
+many times white is white in its middle and coloured at its edge) and whether it is made for the frame's square root of
+light (h3fx_light_make's: an added one's texels to H3FX_ADDED_POWER, any other's as they are; h3fx_emitter_make and h3fx_system_parts set them around their sheets) */
+static float h3fx_sheet_gain[3] = { 1.0f, 1.0f, 1.0f };
+static boolean h3fx_sheet_light;
+
+H2_ALIGN static void h3fx_sheet_gain_set(float const gain[3], boolean light)
+{
+	long i;
+
+	for (i = 0; i < 3; i++)
+		h3fx_sheet_gain[i] = gain ? gain[i] : 1.0f;
+	h3fx_sheet_light = light;
+}
+
+/* how the next sheet's sprites lie on their particle (h3fx_emitter_make sets it around a sprite's sheet, not a model's):
+placed - in their own shape, not drawn out to a square, about their centre offset (the particle's: how much of its own
+width and height a sprite is moved, up and along: -0.5 stands it on its place, -1 the bubble shield's arcs half their
+height above it); upright - authored standing (appearance bit 5) and drawn along its direction, which in this engine is a
+sprite's u: turned a quarter */
+static boolean h3fx_sheet_placed, h3fx_sheet_upright;
+static float h3fx_sheet_center[2];
+
+H2_ALIGN static void h3fx_sheet_placing_set(boolean placed, boolean upright, float const center[2])
+{
+	h3fx_sheet_placed = placed;
+	h3fx_sheet_upright = placed && upright;
+	h3fx_sheet_center[0] = placed && center[0] > -4.0f && center[0] < 4.0f ? center[0] : 0.0f;
+	h3fx_sheet_center[1] = placed && center[1] > -4.0f && center[1] < 4.0f ? center[1] : 0.0f;
+}
+
+/* a sprite of an image w x h put as the sheet is (h3fx_sheet_placing_set) in its square page */
+H2_ALIGN static void h3fx_sprite_place(struct h2fx_sprite *sp, unsigned long w, unsigned long h)
+{
+	float x = sp->bounds[1] - sp->bounds[0], y = sp->bounds[3] - sp->bounds[2], side = (float)(w > h ? w : h), old[4], pivot[2];
+
+	pivot[0] = sp->registration[0] - h3fx_sheet_center[0] * x;
+	pivot[1] = sp->registration[1] - h3fx_sheet_center[1] * y;
+	memcpy(old, sp->bounds, sizeof(old));
+	if (h3fx_sheet_upright)
+	{
+		unsigned long turned = w;
+
+		sp->bounds[0] = 1.0f - old[3], sp->bounds[1] = 1.0f - old[2];
+		sp->bounds[2] = old[0], sp->bounds[3] = old[1];
+		sp->registration[0] = y - pivot[1];
+		sp->registration[1] = pivot[0];
+		w = h, h = turned;
+	}
+	else
+		memcpy(sp->registration, pivot, sizeof(pivot));
+	sp->bounds[0] *= (float)w / side, sp->bounds[1] *= (float)w / side;
+	sp->bounds[2] *= (float)h / side, sp->bounds[3] *= (float)h / side;
+	sp->registration[0] *= (float)w / side;
+	sp->registration[1] *= (float)h / side;
+}
+
 /* (h3fx_sheet_for's strip, as made: its first row, rows, side) */
 static unsigned long h3fx_strip_first, h3fx_strip_rows, h3fx_strip_side;
 
@@ -432,6 +504,7 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 	struct h3_cache_tag t;
 	float rects[64][4];
 	long rect_count;
+	unsigned long image_w, image_h;
 
 	if (base == NONE)
 		return NONE;
@@ -444,7 +517,10 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		struct h3fx_sheet_key const *k = &h3fx.keys[i];
 
 		if (k->base == base && k->palette == palette && k->alpha == alpha && k->albedo == albedo && k->blend == blend &&
-			fabsf(k->palette_v - palette_v) < 0.01f && fabsf(k->strip - strip) < 0.001f && fabsf(k->black - h3fx_black_cut) < 0.01f)
+			fabsf(k->palette_v - palette_v) < 0.01f && fabsf(k->strip - strip) < 0.001f && fabsf(k->black - h3fx_black_cut) < 0.01f && k->light == h3fx_sheet_light &&
+			fabsf(k->gain[0] - h3fx_sheet_gain[0]) < 0.01f && fabsf(k->gain[1] - h3fx_sheet_gain[1]) < 0.01f &&
+			fabsf(k->gain[2] - h3fx_sheet_gain[2]) < 0.01f && k->placed == h3fx_sheet_placed && k->upright == h3fx_sheet_upright &&
+			fabsf(k->center[0] - h3fx_sheet_center[0]) < 0.01f && fabsf(k->center[1] - h3fx_sheet_center[1]) < 0.01f)
 			return (short)i;
 	}
 	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
@@ -590,8 +666,14 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		alpha its intensity, the colour times it: the palette's dark end can
 		be a full colour of no alpha, and 100's drones' plasma drew as
 		magenta squares) */
+		/* (the frame holds the square root of its light, and what is added is the texel's light times its alpha: the
+		square root of the alpha with the texel as stored) */
+		float added = h3fx_sheet_light ? sqrtf(a) : a;
+
 		if ((blend == H3FX_BLEND_ADDITIVE || blend == H3FX_BLEND_ADD_SRC_TIMES_DSTALPHA) && palettized)
 		{
+			float a = added;
+
 			p[0] = (unsigned char)((float)p[0] * a + 0.5f);
 			p[1] = (unsigned char)((float)p[1] * a + 0.5f);
 			p[2] = (unsigned char)((float)p[2] * a + 0.5f);
@@ -613,9 +695,28 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			a = h3fx_black_cut >= 0.999f ? 0.0f : h2fx_clamp01((a - h3fx_black_cut) / (1.0f - h3fx_black_cut));
 		if (blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA || blend == H3FX_BLEND_PRE_MULTIPLIED_ALPHA)
 		{
-			p[0] = (unsigned char)((float)p[0] * a + 0.5f);
-			p[1] = (unsigned char)((float)p[1] * a + 0.5f);
-			p[2] = (unsigned char)((float)p[2] * a + 0.5f);
+			float times = h3fx_sheet_light && blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA ? sqrtf(a) : a;
+
+			p[0] = (unsigned char)((float)p[0] * times + 0.5f);
+			p[1] = (unsigned char)((float)p[1] * times + 0.5f);
+			p[2] = (unsigned char)((float)p[2] * times + 0.5f);
+		}
+		{
+			int c;
+
+			boolean added_light = h3fx_sheet_light && (blend == H3FX_BLEND_ADDITIVE || blend == H3FX_BLEND_ADD_SRC_TIMES_DSTALPHA ||
+				blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA);
+
+			for (c = 0; c < 3; c++)
+			{
+				if (h3fx_sheet_gain[c] != 1.0f || added_light)
+				{
+					/* (the texel is a root: its cube's root is H3FX_ADDED_POWER of its light) */
+					float root = (float)p[c] / 255.0f, lit = 255.0f * (added_light ? root * sqrtf(root) : root) * h3fx_sheet_gain[c] + 0.5f;
+
+					p[c] = (unsigned char)(lit > 255.0f ? 255.0f : lit);
+				}
+			}
 		}
 		p[3] = (unsigned char)(a * 255.0f + 0.5f);
 	}
@@ -717,6 +818,24 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			w /= 2, h /= 2;
 		}
 	}
+	image_w = w, image_h = h;
+	if (h3fx_sheet_placed && strip <= 0.0f && (h3fx_sheet_upright || w != h))
+	{
+		unsigned long page = w > h ? w : h, x, y;
+		unsigned char *turned = calloc(page * page, 4);
+
+		if (!turned)
+		{
+			h3_bitmap_free(pixels[0]);
+			return NONE;
+		}
+		for (y = 0; y < h; y++)
+			for (x = 0; x < w; x++)
+				memcpy(turned + 4 * (h3fx_sheet_upright ? x * page + (h - 1 - y) : y * page + x), pixels[0] + 4 * (y * w + x), 4);
+		h3_bitmap_free(pixels[0]);
+		pixels[0] = turned;
+		w = h = page;
+	}
 	out = pixels[0];
 	/* (HALO_H3_FX_SHEET_DUMP=1: each sheet as baked, fx-sheet-N.pam in the
 	working folder - tests) */
@@ -813,6 +932,13 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 	h3fx.keys[h2fx.sheet_count].palette_v = palette_v;
 	h3fx.keys[h2fx.sheet_count].strip = strip;
 	h3fx.keys[h2fx.sheet_count].black = h3fx_black_cut;
+	for (i = 0; h3fx_sheet_placed && strip <= 0.0f && i < s->sprite_count; i++)
+		h3fx_sprite_place(&s->sprites[i], image_w, image_h);
+	h3fx.keys[h2fx.sheet_count].light = h3fx_sheet_light;
+	h3fx.keys[h2fx.sheet_count].placed = h3fx_sheet_placed;
+	h3fx.keys[h2fx.sheet_count].upright = h3fx_sheet_upright;
+	memcpy(h3fx.keys[h2fx.sheet_count].center, h3fx_sheet_center, sizeof(h3fx_sheet_center));
+	memcpy(h3fx.keys[h2fx.sheet_count].gain, h3fx_sheet_gain, sizeof(h3fx_sheet_gain));
 	if (h3fx.debug)
 		platform_log("h3 effects: sheet %ld: %s (albedo %d, blend %d, palette %s v %.2f, alpha %s, strip %.3f): %lux%lu, %ld sequences, %ld sprites",
 			h2fx.sheet_count, h3_cache_tag_name(cache, base), (int)albedo, (int)blend, palette != NONE ? h3_cache_tag_name(cache, palette) : "none",
@@ -1090,6 +1216,103 @@ H2_ALIGN static short h3fx_physics_kind(long pmov)
 
 static int h3fx_emitter_refused;
 
+/* a particle's light. Halo 3 adds a particle's texel times its colour, its intensity (many times white for a flash) and
+the exposure to a frame of light; this engine's frame on a Halo 3 level holds the square root of its light, white at most.
+A blended one's is the product's square root. An added one's is not: over a frame that holds D already, light L makes it
+sqrt(D^2 + L), and the part of what is left to white it takes is (sqrt(D^2 + L) - D) / (1 - D) - for the middling D of a
+level (0.25) L to the 0.75 within a tenth. So an added particle is drawn with that power of its light, each draw taking
+its part of what is left (soft_add), several draws for one past white and the rest of it baked in the sheet (each texel
+held at white).
+HALO_H3_FX_LIGHT=0: colours held at white, additive particles at their size and colour of birth, as before.
+HALO_H3_FX_LIGHT_SCALE (1): the light times this (tests) */
+#define H3FX_ADDED_POWER 0.75f
+
+/* a share of a particle's light as this frame takes it (blend: this engine's) */
+H2_ALIGN static float h3fx_light_share(float light, short blend)
+{
+	return light > 0.0f ? powf(light, blend == 3 ? H3FX_ADDED_POWER : 0.5f) : 0.0f;
+}
+
+struct h3fx_light
+{
+	float gain[3];              /* the sheet's */
+	float times[3];             /* the birth tint's, when the sheet has none */
+	long layers;
+};
+
+H2_ALIGN static boolean h3fx_light_on(void)
+{
+	return h3fx_knob("HALO_H3_FX_LIGHT");
+}
+
+enum { H3FX_MOST_LAYERS = 4 };
+
+/* the most light (red, green, blue: linear, 1 white) a particle of this blend adds, unlit when it is not lit by the level */
+H2_ALIGN static void h3fx_light_make(float const most[3], short blend, boolean unlit, struct h3fx_light *light)
+{
+	static float scale = -1.0f;
+	float root[3], peak = 0.0f;
+	long i;
+
+	if (scale < 0.0f)
+		scale = getenv("HALO_H3_FX_LIGHT_SCALE") ? (float)atof(getenv("HALO_H3_FX_LIGHT_SCALE")) : 1.0f;
+	light->layers = 1;
+	for (i = 0; i < 3; i++)
+	{
+		float value = most[i] > 0.0f ? most[i] : 0.0f;
+
+		if (unlit && blend != 1 && blend != 2)
+			value *= (h3fx1_bake_exposure > 0.0f ? h3fx1_bake_exposure : 1.0f) * scale;
+		root[i] = h3fx_light_share(value < 4096.0f ? value : 4096.0f, blend);
+		if (root[i] > peak)
+			peak = root[i];
+	}
+	if (blend == 3 && peak > 1.0f)
+		light->layers = peak >= (float)H3FX_MOST_LAYERS ? H3FX_MOST_LAYERS : (long)ceilf(peak);
+	for (i = 0; i < 3; i++)
+	{
+		root[i] /= (float)light->layers;
+		light->gain[i] = 1.0f;
+		light->times[i] = root[i];
+	}
+	if (peak / (float)light->layers > 1.0f)
+	{
+		for (i = 0; i < 3; i++)
+		{
+			/* (in quarters of a doubling: few sheets) */
+			light->gain[i] = root[i] > 0.01f ? exp2f(floorf(4.0f * log2f(root[i]) + 0.5f) / 4.0f) : 0.0f;
+			light->times[i] = 1.0f;
+		}
+	}
+}
+
+/* an emitter's function's middle value, none when it has none */
+H2_ALIGN static float h3fx_function_middle(struct h3fxt_function const *read, float none)
+{
+	struct h2fx_function made;
+	float bounds[2];
+
+	if (!read->present)
+		return none;
+	h3fx_function_made(read, &made);
+	h2fx_bounds(&made, none, bounds);
+	return 0.5f * (bounds[0] + bounds[1]);
+}
+
+/* the share of its light an additive sprite is drawn with, by how many of its emitter's lie over one another: those alive
+at once, spread over where they are born and drift to */
+H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e)
+{
+	float life = h3fx_function_middle(&e->life, 1.0f), size = h3fx_function_middle(&e->size, 1.0f), over;
+	float alive = h3fx_function_middle(&e->start, 0.0f) + h3fx_function_middle(&e->rate, 0.0f) * life;
+	float spread = size + h3fx_function_middle(&e->radius, 0.0f) + 0.5f * life * fabsf(h3fx_function_middle(&e->velocity, 0.0f));
+
+	if (!(size > 0.0f) || !(spread > 0.0f) || !(alive > 1.0f))
+		return 1.0f;
+	over = alive * (size / spread) * (size / spread);
+	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, -1.0f / 3.0f) : 1.0f;
+}
+
 H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effect *e, short effect_index, short event_index, unsigned long system,
 	unsigned long emitter, float event_duration)
 {
@@ -1100,11 +1323,14 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	struct h2fx_function start, rate, life, velocity, spin, size, scale, tint, alpha, radius, angle, accel;
 	struct h2fx_function color, intensity, p_alpha, frame, palette_anim;
 	short albedo, blend_mode, special, lighting;
-	float bounds[2], start_bounds[2], palette_v = 0.0f, model_length = 0.0f, model_aspect = 1.0f;
+	float bounds[2], start_bounds[2], palette_v = 0.0f, model_length = 0.0f, model_aspect = 1.0f, sprite_length = 1.0f;
 	unsigned long appearance;
 	long pmdf = NONE, distortion_map = NONE;
 	struct h3fxt_emitter read_emitter;
 	struct h3fxt_particle read_particle;
+	struct h3fx_light light;
+	float light_birth[2][3], light_birth_most[3], light_life[H2_PARTICLE_STYLE_SAMPLES][3], light_most[3] = { 0.0f, 0.0f, 0.0f };
+	boolean lit_by_light = FALSE;
 
 	if (prt3 == NONE || !h3_cache_tag_get(cache, prt3, &p) || p.group_tag != 'prt3' ||
 		!h2fx_room((void **)&h2fx.emitters, &h2fx.emitter_capacity, h2fx.emitter_count, 64, H2FX_MAXIMUM_EMITTERS, sizeof(*h2fx.emitters)))
@@ -1226,6 +1452,99 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		h2fx_bounds(&palette_anim, 0.0f, bounds);
 		palette_v = h2fx_clamp01(0.5f * (bounds[0] + bounds[1]));
 	}
+	/* its light: the most its colour, tint and intensity make over its life and at birth */
+	if (h3fx_light_on() && distortion_map == NONE)
+	{
+		boolean additive = m->blend == 3;
+		/* (a model's alpha by its system's age that lasts as long as it: over its life, as below) */
+		boolean alpha_ages = pmdf != NONE && alpha.present && alpha.type != 1 && alpha.input == 4 && h3fx_knob("HALO_H3_FX_MODEL_AGE") &&
+			life.present;
+		float most[3] = { 0.0f, 0.0f, 0.0f }, crowd = 1.0f;
+		int c, end;
+		long s;
+
+		if (alpha_ages)
+		{
+			h2fx_bounds(&life, 1.0f, bounds);
+			alpha_ages = bounds[1] >= 0.9f * event_duration;
+		}
+		for (end = 0; end < 2; end++)
+		{
+			float x = (float)end, rgb[3] = { 1.0f, 1.0f, 1.0f }, other[3], range[2];
+
+			if (tint.present && h2fx_function_is_color(&tint) && !h2fx_over_life(&tint))
+				h2fx_rgb(&tint, x, x, rgb);
+			if (color.present && h2fx_function_is_color(&color) && color.input != 0)
+			{
+				h2fx_rgb(&color, x, x, other);
+				for (c = 0; c < 3; c++)
+					rgb[c] *= other[c];
+			}
+			if (intensity.present && !h2fx_over_life(&intensity))
+			{
+				h2fx_bounds(&intensity, 1.0f, range);
+				for (c = 0; c < 3; c++)
+					rgb[c] *= range[end];
+			}
+			if (additive && !h2fx_over_life(&alpha) && !alpha_ages)
+			{
+				h2fx_bounds(&alpha, 1.0f, range);
+				for (c = 0; c < 3; c++)
+					rgb[c] *= h2fx_clamp01(range[end]);
+			}
+			if (additive && p_alpha.present && !h2fx_over_life(&p_alpha))
+			{
+				h2fx_bounds(&p_alpha, 1.0f, range);
+				for (c = 0; c < 3; c++)
+					rgb[c] *= h2fx_clamp01(range[end]);
+			}
+			for (c = 0; c < 3; c++)
+				light_birth[end][c] = rgb[c] > 0.0f ? rgb[c] : 0.0f;
+		}
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		{
+			float t = (float)s / (float)(H2_PARTICLE_STYLE_SAMPLES - 1), rgb[3] = { 1.0f, 1.0f, 1.0f }, other[3];
+			float in = h2fx_over_life(&intensity) ? h2fx_scalar(&intensity, t, 0.5f, 1.0f) : 1.0f;
+
+			if (h2fx_over_life(&tint) && h2fx_function_is_color(&tint))
+				h2fx_rgb(&tint, t, 0.5f, rgb);
+			if (color.present && color.input == 0 && h2fx_function_is_color(&color))
+			{
+				h2fx_rgb(&color, t, 0.5f, other);
+				for (c = 0; c < 3; c++)
+					rgb[c] *= other[c];
+			}
+			for (c = 0; c < 3; c++)
+			{
+				light_life[s][c] = rgb[c] * in > 0.0f ? rgb[c] * in : 0.0f;
+				if (light_life[s][c] > light_most[c])
+					light_most[c] = light_life[s][c];
+			}
+		}
+		for (c = 0; c < 3; c++)
+		{
+			light_birth_most[c] = light_birth[0][c] > light_birth[1][c] ? light_birth[0][c] : light_birth[1][c];
+			most[c] = light_most[c] * light_birth_most[c];
+		}
+		/* (the bubble shield's two spheres: the hexagons drawn at a quarter of their light - Halo 3 dims both by their
+		distance, not read here. HALO_H3_BUBBLE_GLOW, HALO_H3_BUBBLE_HEX: other shares) */
+		if (pmdf != NONE && !strcmp(m->name, "shield_sphere_glow"))
+			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : 1.0f;
+		else if (pmdf != NONE && !strcmp(m->name, "shield_sphere_hex_glow"))
+			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : 0.25f;
+		/* (many over one another: their lights add before the root is taken, and a power of each less than one counts them
+		over. n of them over a place want each its light over the cube root of n. HALO_H3_FX_CROWD=0: as before) */
+		else if (pmdf == NONE && m->blend == 3 && h3fx_knob("HALO_H3_FX_CROWD"))
+			crowd = h3fx_crowd_share(&read_emitter);
+		for (c = 0; c < 3; c++)
+			most[c] *= crowd;
+		h3fx_light_make(most, m->blend, !((read_particle.appearance & (1UL << 3)) || lighting > 0), &light);
+		h3fx_sheet_gain_set(light.gain, TRUE);
+		lit_by_light = TRUE;
+		if (h3fx.debug)
+			platform_log("h3 effects: light of %s: %.2f %.2f %.2f, %ld layers, gain %.2f %.2f %.2f times %.2f %.2f %.2f", m->name, most[0], most[1],
+				most[2], light.layers, light.gain[0], light.gain[1], light.gain[2], light.times[0], light.times[1], light.times[2]);
+	}
 	/* its sheet: its base map in Halo 3's look (a model's: its silhouette,
 	alpha blended) */
 	/* (a blended model - an energy shell, a ring - is drawn as its own mesh in its base map, as a sprite is in its
@@ -1252,6 +1571,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		m->sheet = h3fx_model_sheet_for(build, pmdf, h3fx_parameter_bitmap(p.address, "base_map"), &model_length, &model_aspect);
 		if (m->sheet == NONE)
 		{
+			h3fx_sheet_gain_set(NULL, FALSE);
 			h3fx.left_out_meshes++;
 			return h3fx_emitter_refused = 3, FALSE;
 		}
@@ -1285,10 +1605,21 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			if (h3fx.debug || getenv("HALO_H3_GREN1_LOG"))
 				platform_log("h3 gren1: particle %s: black point cut %.2f", h3_cache_tag_name(cache, prt3), h3fx_black_cut);
 		}
+		h3fx_sheet_placing_set(h3fx_knob("HALO_H3_FX_UPRIGHT"), (read_particle.appearance & (1UL << 5)) != 0 && read_particle.billboard == 2, read_particle.center);
 		m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
 			h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v, 0.0f);
+		/* (its size is its longer side's: this engine's is its u's) */
+		if (h3fx_sheet_placed && m->sheet != NONE && h2fx.sheets[m->sheet].sprite_count > 0)
+		{
+			float const *b = h2fx.sheets[m->sheet].sprites[0].bounds;
+
+			if (b[3] - b[2] > b[1] - b[0] && b[1] > b[0])
+				sprite_length = (b[1] - b[0]) / (b[3] - b[2]);
+		}
+		h3fx_sheet_placing_set(FALSE, FALSE, read_particle.center);
 		h3fx_black_cut = 0.0f;
 	}
+	h3fx_sheet_gain_set(NULL, FALSE);
 	if (m->sheet == NONE)
 		return h3fx_emitter_refused = 5, FALSE;
 	/* (a model that lasts its whole event - a shell held to one - whose alpha follows the system's age: the
@@ -1441,7 +1772,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		folded into the colour. HALO_H3_GREN1_FLASH=0: as before) */
 		/* (not a model's: its alpha reaches the frame once, through its entry's tint and its fade - folded in
 		here too, a shell of alpha 0.2 was drawn at 0.04) */
-		if (h3fx_blend(blend_mode) == 3 && h3_gren1_on("FLASH") && !m->made_mesh)
+		if (h3fx_blend(blend_mode) == 3 && h3_gren1_on("FLASH") && !m->made_mesh && !h3fx_light_on())
 		{
 			for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 				for (i = 0; i < 3; i++)
@@ -1465,6 +1796,8 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			m->radius[1] *= ps[1];
 		}
 		/* (a model's: its size a scale of the model - the sprite its length) */
+		m->radius[0] *= sprite_length;
+		m->radius[1] *= sprite_length;
 		if (pmdf != NONE && model_length > 0.0f)
 		{
 			m->radius[0] *= model_length;
@@ -1478,6 +1811,29 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		if (!(m->radius[1] < 40.0f) || !(m->radius[0] >= 0.0f))
 			return h3fx_emitter_refused = 8, FALSE;
 	}
+	/* (its aspect ratio over its life: its sprite's own width against its height - a spark drawn out to ten times its width
+	as it flies. An upright one's width is this sheet's v: h3fx_sheet_placing_set. HALO_H3_FX_ASPECT=0: as wide as high) */
+	if (read_particle.aspect.present && pmdf == NONE && h3fx_knob("HALO_H3_FX_ASPECT"))
+	{
+		struct h2fx_function aspect;
+		boolean stretched = FALSE;
+		float range[2];
+		long s;
+
+		h3fx_function_made(&read_particle.aspect, &aspect);
+		h2fx_bounds(&aspect, 1.0f, range);
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		{
+			float at = h2fx_over_life(&aspect) ? h2fx_scalar(&aspect, (float)s / (float)(H2_PARTICLE_STYLE_SAMPLES - 1), 0.5f, 1.0f) :
+				0.5f * (range[0] + range[1]);
+
+			m->style.stretch[s] = at > 0.03f && at < 40.0f ? at : 1.0f;
+			if (fabsf(m->style.stretch[s] - 1.0f) > 0.02f)
+				stretched = TRUE;
+		}
+		if (stretched)
+			m->style.stretch_side = h3fx_knob("HALO_H3_FX_UPRIGHT") && (read_particle.appearance & (1UL << 5)) != 0 && read_particle.billboard == 2 ? 2 : 1;
+	}
 	/* (a distortion's shimmer: faint) */
 	if (distortion_map != NONE)
 	{
@@ -1488,24 +1844,6 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			for (i = 0; i < 3; i++)
 				m->style.color[s][i] = h2fx_clamp01(m->style.color[s][i] * glow);
 		h3fx.distortion_made++;
-	}
-	/* (an animated palette: its colour over the particle's life the palette's
-	rows' at the palette animation's v, against the row the sheet was baked
-	at) */
-	if (palette_anim.present && h2fx_over_life(&palette_anim) && h3fx.keys[m->sheet].rows_known && !getenv("HALO_H3_FX_PALETTE_STILL"))
-	{
-		struct h3fx_sheet_key const *key = &h3fx.keys[m->sheet];
-		long s0 = (long)(key->palette_v * 15.0f + 0.5f), s;
-
-		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
-		{
-			float t = (float)s / (float)(H2_PARTICLE_STYLE_SAMPLES - 1);
-			long row = (long)(h2fx_clamp01(h2fx_scalar(&palette_anim, t, 0.5f, 0.0f)) * 15.0f + 0.5f);
-
-			for (i = 0; i < 3; i++)
-				m->style.color[s][i] = h2fx_clamp01(m->style.color[s][i] *
-					(key->rows[s0][i] > 0.01f ? key->rows[row][i] / key->rows[s0][i] : 1.0f));
-		}
 	}
 	/* its tint at birth: the emitter's tint and alpha, the particle's colour
 	and intensity when they are not of its age */
@@ -1553,7 +1891,48 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			m->tint[1][1 + i] = h2fx_clamp01(rgb1[i]);
 		}
 	}
+	/* (its light's: the most of it the sheet's gain and the draws', what is less over its life the samples', at birth the
+	tint's, each as the frame takes it; an additive one's alpha at birth is in its tint, over its life its samples') */
+	if (lit_by_light)
+	{
+		long s;
 
+		m->layers = light.layers;
+		m->soft_add = m->blend == 3;
+		m->style.flags |= H2_PARTICLE_STYLE_GROWS;
+		for (i = 0; i < 3; i++)
+		{
+			for (s = 0; s < 2; s++)
+				m->tint[s][1 + i] = light_birth_most[i] > 0.0f ? h2fx_clamp01(h3fx_light_share(light_birth[s][i] / light_birth_most[i], m->blend) * light.times[i]) : 0.0f;
+			for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+				m->style.color[s][i] = light_most[i] > 0.0f ? h2fx_clamp01(h3fx_light_share(light_life[s][i] / light_most[i], m->blend)) : 0.0f;
+		}
+		if (m->blend == 3)
+		{
+			for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+				m->style.alpha[s] = h3fx_light_share(m->style.alpha[s], 3);
+			m->tint[0][0] = m->tint[1][0] = 1.0f;
+		}
+	}
+
+	/* (an animated palette: its colour over the particle's life the palette's
+	rows' at the palette animation's v, against the row the sheet was baked
+	at) */
+	if (palette_anim.present && h2fx_over_life(&palette_anim) && h3fx.keys[m->sheet].rows_known && !getenv("HALO_H3_FX_PALETTE_STILL"))
+	{
+		struct h3fx_sheet_key const *key = &h3fx.keys[m->sheet];
+		long s0 = (long)(key->palette_v * 15.0f + 0.5f), s;
+
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		{
+			float t = (float)s / (float)(H2_PARTICLE_STYLE_SAMPLES - 1);
+			long row = (long)(h2fx_clamp01(h2fx_scalar(&palette_anim, t, 0.5f, 0.0f)) * 15.0f + 0.5f);
+
+			for (i = 0; i < 3; i++)
+				m->style.color[s][i] = h2fx_clamp01(m->style.color[s][i] *
+					(key->rows[s0][i] > 0.01f ? key->rows[row][i] / key->rows[s0][i] : 1.0f));
+		}
+	}
 	/* its sprites: the sheet's sequences from the prt3's first, as many as
 	its count (0: all); a frame index of its age plays the sequence over
 	its life, else a random frame */
@@ -1635,6 +2014,8 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		m->attached = coordinates == 1;
 	}
 	m->style.flags |= H2_PARTICLE_STYLE_SCALE | H2_PARTICLE_STYLE_ALPHA | H2_PARTICLE_STYLE_COLOR;
+	if (h3fx_light_on())
+		m->style.flags |= H2_PARTICLE_STYLE_GROWS;
 	if (h3fx.debug)
 	{
 		platform_log("h3 effects: %s event %d: %s albedo %d blend %d->%d orient %d seq %d+%d fps %.1f%s life %.2f-%.2f count %d-%d x%d dist %d "
@@ -1845,8 +2226,9 @@ H2_ALIGN static short h3fx_lens_for(long tag)
 		/* (disabled for debugging) */
 		if (flags & (1U << 8))
 			continue;
-		/* (this engine's: rotate from the centre 1, radius NOT scaled by distance 2) */
-		o->flags = (unsigned short)((flags & 1) | (flags & 2 ? 0 : 2));
+		/* (this engine's: rotate from the centre 1, radius times its distance 2. A radius is world units without it, in
+		Halo 3 too: the bubble shield's of 0.125 stands 0.125 across its dome of 1.45. HALO_H3_FX_LENS_WORLD=0: as before) */
+		o->flags = (unsigned short)((flags & 1) | (((flags & 2) != 0) == (h3fx_knob("HALO_H3_FX_LENS_WORLD") != 0) ? 2 : 0));
 		o->sequence = image >= 0 && image < h2fx.sheets[sheet].real_sequence_count ? image : 0;
 		o->position = h3_cache_readf(cache, q + 0x1C);
 		o->rotation = h3_cache_readf(cache, q + 0x18);
@@ -2240,6 +2622,22 @@ enum
 	H3FX_VOLUME_SIZE = 0x17C,
 };
 
+/* a system's blend mode (H3FX_BLEND_*) by its render method's option's name */
+H2_ALIGN static short h3fx_system_blend(unsigned long rm)
+{
+	static char const *const blends[] = { "opaque", "additive", "multiply", "alpha_blend", "double_multiply", "maximum", "multiply_add",
+		"add_src_times_dstalpha", "add_src_times_srcalpha", "inv_alpha_blend", "pre_multiplied_alpha" };
+	char const *name;
+	short value = h3fx_rm_option(rm, "blend_mode", &name), i;
+
+	for (i = 0; i < (short)NUMBEROF(blends); i++)
+	{
+		if (!strcmp(name, blends[i]))
+			return i;
+	}
+	return value >= 0 && value <= H3FX_BLEND_PRE_MULTIPLIED_ALPHA ? value : H3FX_BLEND_ADDITIVE;
+}
+
 /* a system's look: its sheet (h2fx.sheets'), NONE; its blend mode (the
 particle's enum) in *blend */
 H2_ALIGN static short h3fx_system_sheet(struct build *build, unsigned long rm, unsigned long palette_property, float strip, short *blend)
@@ -2247,20 +2645,12 @@ H2_ALIGN static short h3fx_system_sheet(struct build *build, unsigned long rm, u
 	char const *albedo_name, *blend_name;
 	short albedo_value = h3fx_rm_option(rm, "albedo", &albedo_name), blend_value = h3fx_rm_option(rm, "blend_mode", &blend_name);
 	long base = h3fx_rm_bitmap(rm, "base_map"), palette = h3fx_rm_bitmap(rm, "palette"), alpha = h3fx_rm_bitmap(rm, "alpha_map");
-	static char const *const blends[] = { "opaque", "additive", "multiply", "alpha_blend", "double_multiply", "maximum", "multiply_add",
-		"add_src_times_dstalpha", "add_src_times_srcalpha", "inv_alpha_blend", "pre_multiplied_alpha" };
 	boolean palettized = strstr(albedo_name, "palettized") != NULL && palette != NONE;
 	boolean alpha_mapped = strstr(albedo_name, "alpha") != NULL && alpha != NONE;
-	short albedo, mode = NONE, i;
+	short albedo, mode;
 	float palette_v = 0.5f, bounds[2];
 
-	for (i = 0; i < (short)NUMBEROF(blends); i++)
-	{
-		if (!strcmp(blend_name, blends[i]))
-			mode = i;
-	}
-	if (mode == NONE)
-		mode = blend_value >= 0 && blend_value <= H3FX_BLEND_PRE_MULTIPLIED_ALPHA ? blend_value : H3FX_BLEND_ADDITIVE;
+	mode = h3fx_system_blend(rm);
 	albedo = palettized ? (alpha_mapped ? H3FX_ALBEDO_PALETTIZED_SPRITE_ALPHA : H3FX_ALBEDO_PALETTIZED) :
 		alpha_mapped ? H3FX_ALBEDO_DIFFUSE_SPRITE_ALPHA : H3FX_ALBEDO_DIFFUSE;
 	if (palettized && palette_property)
@@ -2330,7 +2720,10 @@ H2_ALIGN static float h3fx_property_most(unsigned long address, float none)
 
 /* a system's colour (its colour property's middle times its intensity's
 peak; white) and alpha (its alpha's peak, 1) */
-H2_ALIGN static void h3fx_system_colour(unsigned long color, unsigned long intensity, unsigned long alpha, float rgb[3], float *a)
+/* (light: not NULL, the colour's light made as a particle's - the next sheet's gain set, its layers in it; blend the
+system's framebuffer blend) */
+H2_ALIGN static void h3fx_system_colour(unsigned long color, unsigned long intensity, unsigned long alpha, float rgb[3], float *a, short blend,
+	struct h3fx_light *light)
 {
 	struct h2fx_function f;
 	float in = intensity ? h3fx_property_most(intensity, 1.0f) : 1.0f;
@@ -2343,17 +2736,64 @@ H2_ALIGN static void h3fx_system_colour(unsigned long color, unsigned long inten
 		rgb[0] = rgb[1] = rgb[2] = 1.0f;
 	if (!(in > 0.0f) || in > 100.0f)
 		in = 1.0f;
-	for (i = 0; i < 3; i++)
-		rgb[i] = h2fx_clamp01(rgb[i] * in);
 	*a = alpha ? h2fx_clamp01(h3fx_property_most(alpha, 1.0f)) : 1.0f;
 	if (!(*a > 0.0f))
 		*a = 1.0f;
+	if (light && h3fx_light_on())
+	{
+		float most[3];
+
+		for (i = 0; i < 3; i++)
+			most[i] = rgb[i] * in * (blend == 3 ? *a : 1.0f);
+		if (blend == 3)
+			*a = 1.0f;
+		h3fx_light_make(most, blend, TRUE, light);
+		h3fx_sheet_gain_set(light->gain, TRUE);
+		for (i = 0; i < 3; i++)
+			rgb[i] = h2fx_clamp01(light->times[i]);
+		return;
+	}
+	if (light)
+		light->layers = 1;
+	for (i = 0; i < 3; i++)
+		rgb[i] = h2fx_clamp01(rgb[i] * in);
+}
+
+/* a beam's light over its life: its colour, intensity and alpha at each of a style's samples, the most of it in *light (the
+next sheet's gain set, as h3fx_system_colour), the samples each a share of that most */
+H2_ALIGN static void h3fx_beam_light(unsigned long beam, struct h3fx_light *light, float shares[H2_PARTICLE_STYLE_SAMPLES][3])
+{
+	struct h2fx_function color, intensity, alpha;
+	float most[3] = { 0.0f, 0.0f, 0.0f };
+	long s, i;
+
+	h3fx_property_read(beam + 0x138, &color);
+	h3fx_property_read(beam + 0x1B8, &intensity);
+	h3fx_property_read(beam + 0x158, &alpha);
+	for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+	{
+		float t = (float)s / (float)(H2_PARTICLE_STYLE_SAMPLES - 1);
+		float in = h2fx_scalar(&intensity, t, 0.5f, 1.0f) * h2fx_clamp01(h2fx_scalar(&alpha, t, 0.5f, 1.0f));
+
+		h2fx_rgb(&color, t, 0.5f, shares[s]);
+		for (i = 0; i < 3; i++)
+		{
+			shares[s][i] = shares[s][i] * in > 0.0f ? shares[s][i] * in : 0.0f;
+			if (shares[s][i] > most[i])
+				most[i] = shares[s][i];
+		}
+	}
+	h3fx_light_make(most, 3, TRUE, light);
+	h3fx_sheet_gain_set(light->gain, TRUE);
+	for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		for (i = 0; i < 3; i++)
+			shares[s][i] = most[i] > 0.0f ? h2fx_clamp01(h3fx_light_share(shares[s][i] / most[i], 3)) : 0.0f;
 }
 
 /* a new emitter of a system part (h2fx.emitters', its fields as a still
 self-illuminated sprite's of one count), NULL */
 H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, short sheet, short blend, unsigned long part, short location,
-	float life, float rgb[3], float alpha, float fade_end)
+	float life, float rgb[3], float alpha, float fade_end, struct h3fx_light const *light)
 {
 	struct h3_cache *cache = h3fx.cache;
 	struct h2fx_emitter *m;
@@ -2373,6 +2813,8 @@ H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, 
 	snprintf(m->name, sizeof(m->name), "%s", tag_short_name(h3_cache_tag_name(cache, tag)));
 	m->sheet = sheet;
 	m->blend = h3fx_blend(blend);
+	m->layers = h3fx_light_on() ? light->layers : 1;
+	m->soft_add = h3fx_light_on() && m->blend == 3;
 	m->first_sequence = 0;
 	m->sequence_count = 1;
 	m->flags = 1UL << 9;
@@ -2400,7 +2842,8 @@ H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, 
 	m->tint[0][0] = m->tint[1][0] = alpha;
 	for (i = 0; i < 3; i++)
 		m->tint[0][1 + i] = m->tint[1][1 + i] = 1.0f;
-	m->style.flags = H2_PARTICLE_STYLE_SCALE | H2_PARTICLE_STYLE_ALPHA | H2_PARTICLE_STYLE_COLOR | H2_PARTICLE_STYLE_MOTION;
+	m->style.flags = H2_PARTICLE_STYLE_SCALE | H2_PARTICLE_STYLE_ALPHA | H2_PARTICLE_STYLE_COLOR | H2_PARTICLE_STYLE_MOTION |
+		(h3fx_light_on() ? H2_PARTICLE_STYLE_GROWS : 0);
 	for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 	{
 		float t = (float)s / (float)(H2_PARTICLE_STYLE_SAMPLES - 1);
@@ -2488,8 +2931,11 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 		for (n = 0; n < system_count && n < 4; n++)
 		{
 			struct h2fx_emitter *m;
+			struct h3fx_light light = { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, 1 };
 			float rgb[3], alpha;
 			short sheet, blend;
+
+			h3fx_sheet_gain_set(NULL, FALSE);
 
 			if (group == 'beam')
 			{
@@ -2503,6 +2949,86 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					length = longest;
 				if (!(thickness > 0.0f) || thickness > length)
 					thickness = length * 0.02f;
+				/* (over its life: as thick as its thickness then - the Spartan laser's from its thickest to a quarter of it -,
+				drawn as three beams of its thicknesses at its start, its middle and its end, each fading into the next; its
+				colour, intensity and alpha its samples'. Each one's strip twelve rows of the sheet, eight sprites at most: a
+				few rows lost the red edge of the laser's white core. HALO_H3_FX_BEAM_LIFE=0: at its most throughout) */
+				if (h3fx_light_on() && h3fx_blend(h3fx_system_blend(b + 4)) == 3 && h3fx_knob("HALO_H3_FX_BEAM_LIFE"))
+				{
+					static short const knots[3] = { 0, 3, H2_PARTICLE_STYLE_SAMPLES - 1 };
+					struct h2fx_function thick;
+					float shares[H2_PARTICLE_STYLE_SAMPLES][3], at[3], low, high;
+					long slices, slice, drawn = 0;
+
+					h3fx_property_read(b + 0x118, &thick);
+					h3fx_beam_light(b, &light, shares);
+					low = high = at[0] = h2fx_scalar(&thick, 0.0f, 0.5f, thickness);
+					for (slice = 1; slice < 3; slice++)
+					{
+						at[slice] = h2fx_scalar(&thick, (float)knots[slice] / (float)(H2_PARTICLE_STYLE_SAMPLES - 1), 0.5f, thickness);
+						low = at[slice] < low ? at[slice] : low;
+						high = at[slice] > high ? at[slice] : high;
+					}
+					slices = high > 1.2f * low ? 3 : 1;
+					if (slices == 1)
+						at[0] = thickness;
+					side = (float)(h3fx.sheet_side >= 32 ? h3fx.sheet_side : 32);
+					for (slice = 0; slice < slices; slice++)
+					{
+						float wide = at[slice] > 0.02f * thickness ? at[slice] : 0.02f * thickness;
+
+						pieces = (long)ceilf(12.0f / side * length / wide);
+						pieces = pieces < 1 ? 1 : pieces > 8 ? 8 : pieces;
+						h3fx_sheet_gain_set(light.gain, TRUE);
+						sheet = h3fx_system_sheet(build, b + 4, b + 0x198, wide * (float)pieces / length > 1.0f ? 1.0f :
+							wide * (float)pieces / length, &blend);
+						if (sheet == NONE)
+							continue;
+						for (piece = 0; piece < pieces; piece++)
+						{
+							long s, i;
+
+							m = h3fx_system_emitter(event, tag, sheet, blend, q, location, held, light.times, 1.0f, 1.0f, &light);
+							if (!m)
+								break;
+							m->orientation = 1;
+							m->offset[0] = ((float)piece + 0.5f) * length / (float)pieces;
+							m->velocity[0] = m->velocity[1] = 0.001f;
+							m->radius[0] = m->radius[1] = 0.5f * length / (float)pieces;
+							m->attached = TRUE;
+							if (beam_view && m->camera_mode == 1)
+								m->camera_mode = 3;
+							for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+							{
+								float weight = 1.0f;
+
+								if (slices > 1)
+								{
+									if (s < knots[slice])
+										weight = slice > 0 ? (float)(s - knots[slice - 1]) / (float)(knots[slice] - knots[slice - 1]) : 1.0f;
+									else if (s > knots[slice])
+										weight = slice < 2 ? (float)(knots[slice + 1] - s) / (float)(knots[slice + 1] - knots[slice]) : 1.0f;
+									weight = h2fx_clamp01(weight);
+								}
+								for (i = 0; i < 3; i++)
+									m->style.color[s][i] = h2fx_clamp01(light.times[i] * shares[s][i] * weight);
+							}
+							h2fx.emitter_count++;
+							drawn++;
+						}
+						if (h3fx.debug)
+							platform_log("h3 effects: beam %s system %ld: length %.2f thickness %.3f in %ld pieces, slice %ld of %ld, %ld layers, "
+								"gain %.2f %.2f %.2f life %.2f sheet %d", h3_cache_tag_name(cache, tag), n, length, wide, pieces, slice, slices,
+								light.layers, light.gain[0], light.gain[1], light.gain[2], held, (int)sheet);
+					}
+					h3fx_sheet_gain_set(NULL, FALSE);
+					if (drawn > 0)
+					{
+						h3fx.beams_made++;
+						made++;
+					}
+					continue;
+				}
 				/* (its sprites end to end: as many as keep each one's strip
 				two rows of the sheet at least - a long thin beam's -, 8 at
 				most) */
@@ -2515,7 +3041,7 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				of the thickness, the rest as tagged. INFERRED - retail's near-eye look of the 1p beam is not measured; EF-1's
 				shot frame warms by +7 red only) */
 				unsigned char part_camera = 0;
-				float near = h3fx_knob("HALO_H3_FX_BEAM_NEAR_THIN") && h3_cache_read(cache, q + 0xB, 1, &part_camera) && part_camera == 1 ?
+				float near = getenv("HALO_H3_FX_BEAM_NEAR_THIN") && atoi(getenv("HALO_H3_FX_BEAM_NEAR_THIN")) && h3_cache_read(cache, q + 0xB, 1, &part_camera) && part_camera == 1 ?
 					(getenv("HALO_H3_FX_BEAM_NEAR") ? (float)atof(getenv("HALO_H3_FX_BEAM_NEAR")) : 2.0f) : 0.0f;
 				float near_scale = getenv("HALO_H3_FX_BEAM_NEAR_SCALE") ? (float)atof(getenv("HALO_H3_FX_BEAM_NEAR_SCALE")) : 0.15f;
 				float rest;
@@ -2524,6 +3050,7 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				if (!(near > 0.0f) || near > 0.5f * length)
 					near = 0.0f;
 				rest = length - near;
+				h3fx_system_colour(b + 0x138, b + 0x1B8, b + 0x158, rgb, &alpha, h3fx_blend(h3fx_system_blend(b + 4)), &light);
 				sheet = h3fx_system_sheet(build, b + 4, b + 0x198, thickness * (float)pieces / rest > 1.0f ? 1.0f :
 					thickness * (float)pieces / rest, &blend);
 				if (sheet == NONE)
@@ -2531,10 +3058,10 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				if (near > 0.0f)
 					near_sheet = h3fx_system_sheet(build, b + 4, b + 0x198, thickness * near_scale / near > 1.0f ? 1.0f :
 						thickness * near_scale / near, &blend);
-				h3fx_system_colour(b + 0x138, b + 0x1B8, b + 0x158, rgb, &alpha);
+				h3fx_sheet_gain_set(NULL, FALSE);
 				for (piece = near_sheet != NONE ? -1 : 0; piece < pieces; piece++)
 				{
-					m = h3fx_system_emitter(event, tag, piece < 0 ? near_sheet : sheet, blend, q, location, held, rgb, alpha, 0.3f);
+					m = h3fx_system_emitter(event, tag, piece < 0 ? near_sheet : sheet, blend, q, location, held, rgb, alpha, 0.3f, &light);
 					if (!m)
 						break;
 					/* (each a sprite a piece of the beam long, its middle out
@@ -2568,11 +3095,12 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					continue;
 				if (life > 10.0f)
 					life = 10.0f;
+				h3fx_system_colour(c + 0x180, c + 0x220, c + 0x1A0, rgb, &alpha, h3fx_blend(h3fx_system_blend(c + 0x130)), &light);
 				sheet = h3fx_system_sheet(build, c + 0x130, c + 0x200, 0.0f, &blend);
 				if (sheet == NONE)
 					continue;
-				h3fx_system_colour(c + 0x180, c + 0x220, c + 0x1A0, rgb, &alpha);
-				m = h3fx_system_emitter(event, tag, sheet, blend, q, location, life, rgb, alpha, 0.0f);
+				h3fx_sheet_gain_set(NULL, FALSE);
+				m = h3fx_system_emitter(event, tag, sheet, blend, q, location, life, rgb, alpha, 0.0f, &light);
 				if (!m)
 					continue;
 				/* (its profiles left behind over the event, in the world) */
@@ -2602,11 +3130,12 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					continue;
 				if (!(length > 0.0f))
 					length = 0.0f;
+				h3fx_system_colour(v + 0xEC, v + 0x12C, v + 0x10C, rgb, &alpha, h3fx_blend(h3fx_system_blend(v + 4)), &light);
 				sheet = h3fx_system_sheet(build, v + 4, 0, 0.0f, &blend);
 				if (sheet == NONE)
 					continue;
-				h3fx_system_colour(v + 0xEC, v + 0x12C, v + 0x10C, rgb, &alpha);
-				m = h3fx_system_emitter(event, tag, sheet, blend, q, location, held, rgb, alpha, 0.0f);
+				h3fx_sheet_gain_set(NULL, FALSE);
+				m = h3fx_system_emitter(event, tag, sheet, blend, q, location, held, rgb, alpha, 0.0f, &light);
 				if (!m)
 					continue;
 				/* (glows a thickness apart along its length: a line
@@ -2654,6 +3183,7 @@ H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 	long count, i;
 	unsigned long systems;
 	float rate, life, size, rgb[3], alpha;
+	struct h3fx_light light;
 	short sheet, blend;
 
 	for (i = 0; i < h2fx.contrail_count; i++)
@@ -2669,11 +3199,12 @@ H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 	size = h3fx_property_most(systems + 0x9C, 0.0f);
 	if (!(rate > 0.0f) || !(life > 0.0f) || !(size > 0.0f) || size > 20.0f)
 		return NONE;
+	h3fx_system_colour(systems + 0x180, systems + 0x220, systems + 0x1A0, rgb, &alpha, h3fx_blend(h3fx_system_blend(systems + 0x130)), &light);
 	sheet = h3fx_system_sheet(build, systems + 0x130, systems + 0x200, 0.0f, &blend);
+	h3fx_sheet_gain_set(NULL, FALSE);
 	if (sheet == NONE ||
 		!h2fx_room((void **)&h2fx.contrails, &h2fx.contrail_capacity, h2fx.contrail_count, 8, 32, sizeof(*h2fx.contrails)))
 		return NONE;
-	h3fx_system_colour(systems + 0x180, systems + 0x220, systems + 0x1A0, rgb, &alpha);
 	if (life > 10.0f)
 		life = 10.0f;
 	if (getenv("HALO_H3_FX_LIFE") && atof(getenv("HALO_H3_FX_LIFE")) > 0.0)
@@ -3881,6 +4412,313 @@ H2_ALIGN static void h3fx1_weapon_purposes(struct build *build, struct h2w_weapo
 	h3fx.build = NULL;
 }
 
+/* ---------- private code: the powerups' ball */
+
+/* A Halo 3 powerup is a ball of plasma (a halogram: two noise maps sliding over each other, bright where they meet, in
+three colours of three thinnesses, its rim and its middle tinted apart) round its core's effect, over its model's fins.
+This engine's models have no such material: the ball is drawn as a sprite facing the viewer, a sheet of its looks at
+H3FX_BALL_FRAMES moments baked from the material's own maps and values, one fading into the next. */
+enum { H3FX_BALL_FRAMES = 8, H3FX_BALL_SIDE = 128 };
+
+/* a map's channel that varies: its alpha, or its red where its alpha is one value */
+H2_ALIGN static int h3fx_ball_channel(unsigned char const *pixels, unsigned long count)
+{
+	unsigned char low = 255, high = 0;
+	unsigned long i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (pixels[4 * i + 3] < low)
+			low = pixels[4 * i + 3];
+		if (pixels[4 * i + 3] > high)
+			high = pixels[4 * i + 3];
+	}
+	return high > low + 8 ? 3 : 0;
+}
+
+/* a map's value at a place, repeated past its edges, between its four nearest texels */
+H2_ALIGN static float h3fx_ball_sample(unsigned char const *pixels, unsigned long w, unsigned long h, int channel, float u, float v)
+{
+	float x = (u - floorf(u)) * (float)w - 0.5f, y = (v - floorf(v)) * (float)h - 0.5f;
+	long x0 = (long)floorf(x), y0 = (long)floorf(y);
+	float fx = x - (float)x0, fy = y - (float)y0;
+	unsigned long xa = (unsigned long)(x0 + (long)w) % w, xb = (xa + 1) % w, ya = (unsigned long)(y0 + (long)h) % h, yb = (ya + 1) % h;
+	float a = (float)pixels[4 * (ya * w + xa) + channel], b = (float)pixels[4 * (ya * w + xb) + channel];
+	float c = (float)pixels[4 * (yb * w + xa) + channel], d = (float)pixels[4 * (yb * w + xb) + channel];
+
+	return ((a + (b - a) * fx) * (1.0f - fy) + (c + (d - c) * fx) * fy) / 255.0f;
+}
+
+/* the ball's sheet (h2fx.sheets' index, NONE) for a plasma halogram; layers: how often it is drawn over itself */
+H2_ALIGN static short h3fx_ball_sheet(struct build *build, long method, long *layers)
+{
+	static char const *const colour_names[3] = { "color_medium", "color_sharp", "color_wide" };
+	static char const *const thinness_names[3] = { "thinness_medium", "thinness_sharp", "thinness_wide" };
+	struct h3_cache *cache = h3fx.cache;
+	struct h3_cache_tag t;
+	long tags[3], made, i, j, k, x, y;
+	unsigned char *pixels[3] = { NULL, NULL, NULL }, *rgba = NULL, *encoded = NULL;
+	unsigned long widths[3], heights[3], w = 4 * H3FX_BALL_SIDE, h = 2 * H3FX_BALL_SIDE, encoded_size = 0;
+	unsigned short format = 0, mipmaps = 0;
+	float *light = NULL, colours[3][4], thin[3][4], intensity[4] = { 1, 1, 1, 1 }, scale_a[4] = { 1, 1, 0, 0 }, scale_b[4] = { 1, 1, 0, 0 };
+	float edge[4] = { 1, 1, 1, 1 }, centre[4] = { 1, 1, 1, 1 }, power[4] = { 1, 1, 1, 1 }, most = 0.0f, fold, exposure, share;
+	int channels[3];
+	struct h2fx_sheet *s;
+	short result = NONE;
+	char path[160];
+
+	if (method == NONE || !h3_cache_tag_get(cache, method, &t) || h2fx.sheet_count >= H2FX_MAXIMUM_SHEETS ||
+		!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
+		return NONE;
+	tags[0] = h3fx_rm_bitmap(t.address, "noise_map_a");
+	tags[1] = h3fx_rm_bitmap(t.address, "noise_map_b");
+	tags[2] = h3fx_rm_bitmap(t.address, "alpha_mask_map");
+	if (tags[0] == NONE || tags[1] == NONE)
+		return NONE;
+	h3_bitmaps_read_rgba(cache, tags, 3, pixels, widths, heights);
+	light = malloc(3 * w * h * sizeof(*light));
+	rgba = malloc(4 * w * h);
+	if (!pixels[0] || !pixels[1] || !light || !rgba)
+		goto done;
+	for (i = 0; i < 3; i++)
+	{
+		channels[i] = pixels[i] ? h3fx_ball_channel(pixels[i], widths[i] * heights[i]) : 3;
+		for (k = 0; k < 4; k++)
+			colours[i][k] = 0.0f, thin[i][k] = 1.0f;
+		h3_material_argument(cache, method, colour_names[i], colours[i]);
+		h3_material_argument(cache, method, thinness_names[i], thin[i]);
+	}
+	h3_material_argument(cache, method, "self_illum_intensity", intensity);
+	h3_material_argument(cache, method, "noise_map_a", scale_a);
+	h3_material_argument(cache, method, "noise_map_b", scale_b);
+	h3_material_argument(cache, method, "edge_fade_edge_tint", edge);
+	h3_material_argument(cache, method, "edge_fade_center_tint", centre);
+	h3_material_argument(cache, method, "edge_fade_power", power);
+	exposure = h3fx1_bake_exposure > 0.0f ? h3fx1_bake_exposure : 1.0f;
+	share = getenv("HALO_H3_FX_BALL_LIGHT") ? (float)atof(getenv("HALO_H3_FX_BALL_LIGHT")) : 1.0f;
+	fold = getenv("HALO_H3_FX_BALL_THIN") ? (float)atof(getenv("HALO_H3_FX_BALL_THIN")) : 1.0f;
+	memset(light, 0, 3 * w * h * sizeof(*light));
+	for (k = 0; k < H3FX_BALL_FRAMES; k++)
+	{
+		float slide = ((float)k + 0.37f) / (float)H3FX_BALL_FRAMES;
+
+		for (y = 0; y < H3FX_BALL_SIDE; y++)
+		{
+			for (x = 0; x < H3FX_BALL_SIDE; x++)
+			{
+				/* (the ball fills all but a texel or two of its frame) */
+				float px = (((float)x + 0.5f) / (0.5f * H3FX_BALL_SIDE) - 1.0f) * 1.03f, py = (1.0f - ((float)y + 0.5f) / (0.5f * H3FX_BALL_SIDE)) * 1.03f;
+				float out = px * px + py * py, facing, u, v, meet, tint, mask, *o;
+
+				if (out >= 1.0f)
+					continue;
+				facing = sqrtf(1.0f - out);
+				u = atan2f(px, facing) / 6.2831853f;
+				v = 0.5f - asinf(py) / 3.1415927f;
+				/* (bright where the two maps meet, the narrower the thinner: the engine's measured plasma shape, a band
+				round the maps' meeting) */
+				meet = 1.0f - fabsf(h3fx_ball_sample(pixels[0], widths[0], heights[0], channels[0], u * scale_a[0] + slide, v * scale_a[1]) -
+					h3fx_ball_sample(pixels[1], widths[1], heights[1], channels[1], u * scale_b[0], v * scale_b[1] + slide));
+				mask = pixels[2] ? h3fx_ball_sample(pixels[2], widths[2], heights[2], channels[2], u, v) : 1.0f;
+				tint = powf(facing, power[0] > 0.0f ? power[0] : 1.0f);
+				o = light + 3 * ((k / 4 * H3FX_BALL_SIDE + y) * (long)w + k % 4 * H3FX_BALL_SIDE + x);
+				for (i = 0; i < 3; i++)
+				{
+					float sum = 0.0f;
+
+					for (j = 0; j < 3; j++)
+						sum += colours[j][i] * powf(meet, thin[j][0] * fold);
+					/* (its last tenth softened: the ball's outline is not a cut edge) */
+					o[i] = sum * mask * intensity[0] * exposure * share * (edge[i] + (centre[i] - edge[i]) * tint) * (facing < 0.3f ? facing / 0.3f : 1.0f);
+					if (o[i] < 0.0f)
+						o[i] = 0.0f;
+					if (o[i] > most)
+						most = o[i];
+				}
+			}
+		}
+	}
+	*layers = (long)ceilf(h3fx_light_share(most, 3));
+	if (*layers < 1)
+		*layers = 1;
+	if (*layers > H3FX_MOST_LAYERS)
+		*layers = H3FX_MOST_LAYERS;
+	for (i = 0; i < (long)(w * h); i++)
+	{
+		for (j = 0; j < 3; j++)
+		{
+			float value = 255.0f * h3fx_light_share(light[3 * i + j], 3) / (float)*layers + 0.5f;
+
+			rgba[4 * i + j] = (unsigned char)(value > 255.0f ? 255.0f : value);
+		}
+		rgba[4 * i + 3] = 255;
+	}
+	platform_log("h3 effects: ball %s: maps %s %s %s (channels %d %d %d), scales %.2f %.2f, %.2f %.2f, thinness %.0f %.0f %.0f, intensity %.2f, rim "
+		"%.2f %.2f %.2f, middle %.2f %.2f %.2f, power %.2f, light %.2f, %ld times", h3_cache_tag_name(cache, method), h3_cache_tag_name(cache, tags[0]),
+		h3_cache_tag_name(cache, tags[1]), tags[2] != NONE ? h3_cache_tag_name(cache, tags[2]) : "none", channels[0], channels[1], channels[2],
+		scale_a[0], scale_a[1], scale_b[0], scale_b[1], thin[0][0], thin[1][0], thin[2][0], intensity[0], edge[0], edge[1], edge[2], centre[0], centre[1],
+		centre[2], power[0], most, *layers);
+	if (getenv("HALO_H3_FX_SHEET_DUMP") && atoi(getenv("HALO_H3_FX_SHEET_DUMP")))
+	{
+		for (i = 0; i < 4; i++)
+		{
+			unsigned char const *dumped = i < 3 ? pixels[i] : rgba;
+			char name[64];
+			FILE *f;
+
+			snprintf(name, sizeof(name), "fx-ball-%ld-%ld.pam", h2fx.sheet_count, i);
+			if (dumped && (f = fopen(name, "wb")) != NULL)
+			{
+				fprintf(f, "P7\nWIDTH %lu\nHEIGHT %lu\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", i < 3 ? widths[i] : w, i < 3 ? heights[i] : h);
+				fwrite(dumped, 4, i < 3 ? widths[i] * heights[i] : w * h, f);
+				fclose(f);
+			}
+		}
+	}
+	if (!h3_level_image_encode(rgba, w, h, &encoded, &encoded_size, &format, &mipmaps))
+		goto done;
+	snprintf(path, sizeof(path), "h3\\fx\\%s ball %ld", tag_short_name(h3_cache_tag_name(cache, method)), h2fx.sheet_count);
+	made = bitmap_made(build, path, (unsigned short)w, (unsigned short)h, format, mipmaps, 0, encoded, encoded_size);
+	if (made == NONE)
+		goto done;
+	s = &h2fx.sheets[h2fx.sheet_count];
+	memset(s, 0, sizeof(*s));
+	s->h2_tag = NONE;
+	s->images[0] = made;
+	s->image_count = 1;
+	/* (a sequence a moment: each particle takes one by chance) */
+	for (k = 0; k < H3FX_BALL_FRAMES; k++)
+	{
+		struct h2fx_sprite *sp = &s->sprites[k];
+
+		sp->bounds[0] = (float)(k % 4) / 4.0f;
+		sp->bounds[1] = (float)(k % 4 + 1) / 4.0f;
+		sp->bounds[2] = (float)(k / 4) / 2.0f;
+		sp->bounds[3] = (float)(k / 4 + 1) / 2.0f;
+		sp->registration[0] = 0.5f * (sp->bounds[1] - sp->bounds[0]);
+		sp->registration[1] = 0.5f * (sp->bounds[3] - sp->bounds[2]);
+		s->sequences[k].first = (short)k;
+		s->sequences[k].count = 1;
+	}
+	s->sprite_count = s->sequence_count = s->real_sequence_count = H3FX_BALL_FRAMES;
+	/* (no other effect's sheet: its key matches none) */
+	memset(&h3fx.keys[h2fx.sheet_count], 0, sizeof(h3fx.keys[0]));
+	h3fx.keys[h2fx.sheet_count].base = NONE;
+	result = (short)h2fx.sheet_count++;
+done:
+	for (i = 0; i < 3; i++)
+		h3_bitmap_free(pixels[i]);
+	free(light);
+	free(rgba);
+	return result;
+}
+
+/* the ball as an effect that loops: a moment's look every H3FX_BALL_STEP seconds, each living two, up and down again */
+H2_ALIGN static short h3fx_ball_effect(struct build *build, long method)
+{
+	struct h2fx_effect *e;
+	struct h2fx_emitter *m;
+	struct h3fx_light light;
+	float white[3] = { 1.0f, 1.0f, 1.0f }, step = 0.4f, radius = 0.28f;
+	long layers = 1, i;
+	short sheet = h3fx_ball_sheet(build, method, &layers);
+
+	if (sheet == NONE || !h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, h2fx_maximum_effects(), sizeof(*h2fx.effects)))
+		return NONE;
+	if (getenv("HALO_H3_FX_BALL_RADIUS") && atof(getenv("HALO_H3_FX_BALL_RADIUS")) > 0.0)
+		radius = (float)atof(getenv("HALO_H3_FX_BALL_RADIUS"));
+	e = &h2fx.effects[h2fx.effect_count];
+	memset(e, 0, sizeof(*e));
+	snprintf(e->name, sizeof(e->name), "h3\\%s ball", h3_cache_tag_name(h3fx.cache, method));
+	e->first_emitter = h2fx.emitter_count;
+	e->first_part = h2fx.part_count;
+	e->loop_start = 0;
+	e->events[0].duration[0] = e->events[0].duration[1] = step;
+	e->events[0].acceleration_location[0] = e->events[0].acceleration_location[1] = NONE;
+	e->event_count = 1;
+	h2fx_location(e, "");
+	e->has_lights = e->has_decals = TRUE;
+	memset(&light, 0, sizeof(light));
+	light.layers = layers;
+	m = h3fx_system_emitter(0, method, sheet, H3FX_BLEND_ADDITIVE, 0, 0, 2.0f * step, white, 1.0f, 0.0f, &light);
+	if (!m)
+		return NONE;
+	m->environment = m->disposition = m->camera_mode = 0;
+	m->sequence_count = H3FX_BALL_FRAMES;
+	m->layers = layers;
+	m->soft_add = TRUE;
+	m->radius[0] = m->radius[1] = radius * 1.03f;
+	/* (two at a time, the one's rise the other's fall: their light steady) */
+	for (i = 0; i < H2_PARTICLE_STYLE_SAMPLES; i++)
+	{
+		float t = (float)i / (float)(H2_PARTICLE_STYLE_SAMPLES - 1);
+
+		m->style.alpha[i] = t < 0.5f ? 2.0f * t : 2.0f - 2.0f * t;
+	}
+	h2fx.emitter_count++;
+	e = &h2fx.effects[h2fx.effect_count];
+	e->emitter_count = 1;
+	return (short)h2fx.effect_count++;
+}
+
+/* the powerups the map places: on this engine's equipment that stands for each, Halo 3's own attached effects, lights and
+lens flares (its core's streaks) and its ball. HALO_H3_FX_POWERUPS=0: neither */
+H2_ALIGN static void h3fx_powerup_purposes(struct build *build)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long k;
+
+	if (!h3fx_knob("HALO_H3_FX_POWERUPS"))
+		return;
+	h3fx.build = build;
+	for (k = 0; k <= H3W_POWERUP_COUNT; k++)
+	{
+		/* (past the kit's two: the yellow one, its own equipment) */
+		boolean custom = k == H3W_POWERUP_COUNT;
+		char const *source = custom ? H3W_CUSTOM_POWERUP : h3w_powerups[k].h3;
+		long tag = h3_cache_find_tag(cache, 'eqip', source), count, i;
+		char const *name = custom ? H3_CUSTOM_POWERUP_NAME : h2w_powerups[h3w_powerups[k].kit].ce, *colour = strrchr(source, '_');
+		char path[96];
+		unsigned long attachments;
+		struct h3_cache_tag t;
+		short effect;
+
+		if (tag == NONE || (custom ? h2w.custom_powerup.model : h2w.powerups[h3w_powerups[k].kit].model) == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address)
+			continue;
+		if (h3_cache_block(cache, t.address + 0xBC, 0x20, &count, &attachments))
+		{
+			for (i = 0; i < count && i < 5; i++)
+			{
+				unsigned long a = attachments + 0x20 * (unsigned long)i, group = h3_cache_read32(cache, a);
+				long attached = h3_cache_reference(cache, a);
+				short light = NONE;
+				char marker[32];
+
+				effect = NONE;
+				snprintf(marker, sizeof(marker), "%s", h3_cache_string(cache, h3_cache_read32(cache, a + 0x10)));
+				if (group == 'effe')
+					effect = h3fx_effect_made(build, attached);
+				else if (group == 'ligh')
+					light = h3fx1_held_light(attached);
+				else if (group == 'lens')
+					light = h3fx_lens_light_for(attached, 0.0f);
+				if (effect != NONE || light != NONE)
+					h2fx_attachment_add(build, NONE, name, 'eqip', effect, NONE, light, NONE, H3_POWERUP_CENTRE_MARKER, "");
+				platform_log("h3 effects: powerup %s: %c%c%c%c %s at '%s': %s", source, (int)(group >> 24 & 255), (int)(group >> 16 & 255),
+					(int)(group >> 8 & 255), (int)(group & 255), attached != NONE ? h3_cache_tag_name(cache, attached) : "-", marker,
+					effect != NONE || light != NONE ? "made" : "left out");
+			}
+		}
+		/* (its ball's material: the blue one's has no colour in its name) */
+		snprintf(path, sizeof(path), "objects\\multi\\powerups\\shaders\\powerup_plasma%s", colour && strcmp(colour, "_blue") ? colour : "");
+		effect = h3fx_ball_effect(build, h3_cache_find_tag(cache, 'rmhg', path));
+		if (effect != NONE)
+			h2fx_attachment_add(build, NONE, name, 'eqip', effect, NONE, NONE, NONE, H3_POWERUP_CENTRE_MARKER, "");
+		platform_log("h3 effects: powerup %s: its ball %s: %s", source, path, effect != NONE ? "made" : "left out");
+	}
+	h3fx.build = NULL;
+}
+
 H2_ALIGN static void h3fx_purposes(struct build *build)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -4034,6 +4872,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 	}
 	h3fx.build = NULL;
 	h3fx_equipment_purposes(build);
+	h3fx_powerup_purposes(build);
 	h3fx.build = NULL;
 }
 
@@ -4048,6 +4887,10 @@ H2_ALIGN static void h3fx_native_make(void)
 	long i, s;
 
 	free(h3fx.native);
+	h3fx.native = NULL;
+	/* (each particle drawn by its style's samples instead: twice faded with both) */
+	if (h3fx_light_on())
+		return;
 	h3fx.native = calloc((size_t)h2fx.emitter_count + 1, sizeof(*h3fx.native));
 	if (!h3fx.native)
 		return;

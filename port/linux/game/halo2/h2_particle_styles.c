@@ -6,7 +6,7 @@ their tags' reserved bytes: h2_particle_styles.h. The layout (offsets of
 the particle tag, struct particle_definition):
 0x34  a particle model's mesh's address (h2_particle_mesh), 0 a sprite
 0x6C  'h2fx'
-0x70  flags (H2_PARTICLE_STYLE_*), a byte; the tint's weight, a byte; the
+0x70  flags (H2_PARTICLE_STYLE_*), a byte; the tint's weight or the layers, a byte; the
       sort bias, a signed byte (world units); a zero byte
 0xA0  scale samples, a byte each (255: 1)        (reservedA0[2])
 0xE0  colour samples, red, green, blue a byte    (its shader's reserved bytes before the secondary map)
@@ -16,6 +16,7 @@ the particle tag, struct particle_definition):
 #include "h2_particle_styles.h"
 #include "render_epoch.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -41,6 +42,10 @@ enum
 	STYLE_CHILD_RATE = 0x15C,
 	STYLE_CHILD_BYTES = 0x160,
 	STYLE_CHILD_RADIUS_RATIO = 0x73,
+	/* a sprite's stretch over its life (one with no child, whose bytes these are): which side of it, and its samples,
+	each a stretch of 2 to the (byte - 128) / 24 */
+	STYLE_STRETCH_SIDE = 0x73,
+	STYLE_STRETCH = 0x15C,
 	STYLE_MARK_VALUE = ('h' << 24) | ('2' << 16) | ('f' << 8) | 'x',
 };
 
@@ -95,6 +100,16 @@ void h2_particle_style_write(void *definition, struct h2_particle_style const *s
 		p[STYLE_FLAGS + 2] = (unsigned char)(signed char)(bias < 0.0f ? bias - 0.5f : bias + 0.5f);
 	}
 	p[STYLE_FLAGS + 3] = 0;
+	if (style->stretch_side)
+	{
+		p[STYLE_STRETCH_SIDE] = style->stretch_side;
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		{
+			float at = 128.5f + 24.0f * log2f(style->stretch[s] > 0.03f ? style->stretch[s] : 0.03f);
+
+			p[STYLE_STRETCH + s] = (unsigned char)(at < 1.0f ? 1.0f : at > 255.0f ? 255.0f : at);
+		}
+	}
 	for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 	{
 		p[STYLE_SCALE + s] = style_byte(style->scale[s]);
@@ -341,7 +356,7 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 		size = !z || !*z ? H2_PARTICLE_LIFE_SIZE_DEFAULT :
 			!(!strcmp(z, "0") || !strcasecmp(z, "off") || !strcasecmp(z, "false") || !strcasecmp(z, "no"));
 	}
-	if (!mode || !h2_rules_level())
+	if (!mode)
 		return 0;
 	/* (a particle that grows from little over its life - a muzzle flash, small and bright at its start, large and
 	gone at its end - drawn by its size, alpha and colour over its life whatever its blend: drawn at its largest and
@@ -349,7 +364,46 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	before) */
 	if (h2_particle_style_grows(definition))
 		return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+	/* (a Halo 3 level's particles all are the kind above; any other is drawn so by Halo 2's rules alone) */
+	if (!h2_rules_level())
+		return 0;
 	if (mode == 1 && blend != 0)
 		return 0;
 	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, size ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
+}
+
+void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[2])
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark, child;
+
+	stretch[0] = stretch[1] = 1.0f;
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE)
+		return;
+	memcpy(&child, p + STYLE_CHILD, 4);
+	if ((child != 0 && child != 0xFFFFFFFFUL) || (p[STYLE_STRETCH_SIDE] != 1 && p[STYLE_STRETCH_SIDE] != 2))
+		return;
+	stretch[p[STYLE_STRETCH_SIDE] - 1] = exp2f((255.0f * style_sample(p + STYLE_STRETCH, 1, lifespan > 0.0f ? age / lifespan : 0.0f, 0) - 128.0f) / 24.0f);
+}
+
+void h2_particle_style_layers_write(void *definition, long layers)
+{
+	unsigned char *p = (unsigned char *)definition;
+
+	/* (the byte is the tint's weight in a particle that has one) */
+	if (layers > 1 && !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_TINT))
+	{
+		p[STYLE_FLAGS] |= H2_PARTICLE_STYLE_LAYERS;
+		p[STYLE_FLAGS + 1] = (unsigned char)(layers > 255 ? 255 : layers);
+	}
+}
+
+long h2_particle_style_layers(void const *definition)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) ? p[STYLE_FLAGS + 1] : 1;
 }

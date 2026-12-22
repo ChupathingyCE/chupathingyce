@@ -447,6 +447,7 @@ static boolean render_particle_model(
 	real fade,
 	boolean first_person)
 {
+	enum { MODEL_FACE_AWAY = 1024 };   /* (added to a u, while the faces are counted) */
 	struct model_vertex { real_point3d point; real_point2d texture_coordinates; pixel32 color; };
 	extern void const *h2_particle_style_mesh(void const *definition);
 	unsigned short const *header = (unsigned short const *)h2_particle_style_mesh(definition);
@@ -520,6 +521,9 @@ static boolean render_particle_model(
 		HALO_H2_PARTICLE_MODEL_FACES=0: both, -1: those turned away) */
 		static int faces = 2;
 
+		struct model_vertex *all = out;
+		long turned = 0;
+
 		if (faces == 2)
 			faces = getenv("HALO_H2_PARTICLE_MODEL_FACES") ? atoi(getenv("HALO_H2_PARTICLE_MODEL_FACES")) : 1;
 		for (triangle = 0; triangle < triangle_count; triangle++)
@@ -553,8 +557,21 @@ static boolean render_particle_model(
 				cross_product3d(&ab, &ac, &normal);
 				facing = normal.i * first[0].point.x + normal.j * first[0].point.y + normal.k * first[0].point.z;
 				if ((faces > 0) == (facing > 0.0f))
-					first[1].point = first[2].point = first[3].point = first[0].point;
+					first[1].texture_coordinates.x += MODEL_FACE_AWAY;
+				else
+					turned++;
 			}
+		}
+		/* (none turned to the viewer - within a shell of one skin -: all of them drawn) */
+		for (triangle = 0; faces && triangle < triangle_count; triangle++)
+		{
+			struct model_vertex *first = all + NUMBER_OF_VERTICES_PER_QUADRILATERAL * triangle;
+
+			if (first[1].texture_coordinates.x < 0.5f * MODEL_FACE_AWAY)
+				continue;
+			first[1].texture_coordinates.x -= MODEL_FACE_AWAY;
+			if (turned > 0)
+				first[1].point = first[2].point = first[3].point = first[0].point;
 		}
 	}
 	rasterizer_dynamic_vertices_unlock(vertex_buffer_index);
@@ -770,10 +787,18 @@ void render_particles(
 					{
 						real total_radius = 0.0f;
 						short built_particle_count = 0;
+#ifdef HALO_HALO2
+						/* port: a Halo 3 flash's light past white, its sprite drawn over itself (h2_particle_styles.h) */
+						extern long h2_particle_style_layers(void const *definition);
+						extern void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[2]);
+						extern float build_sprite_stretch[2];
+						short h2_layers = (short)h2_particle_style_layers(definition);
+						short h2_layer;
+#endif
 
 						build_sprites_begin(
 							&sprite_data,
-							render_particles_part_ends[part_index] - order_index,
+							HALO2(h2_layers *) (render_particles_part_ends[part_index] - order_index),
 							definition->bitmap.index,
 							&definition->shader,
 							rendered_particle->attached_to_first_person_weapon
@@ -860,7 +885,7 @@ void render_particles(
 											rendered_particle[particle_run_index].particle_index,
 											thinning))
 									{
-										HALO2(if (!render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
+										HALO2(h2_particle_style_stretch(definition, particle->age, particle->lifespan, build_sprite_stretch); for (h2_layer = 0; h2_layer < h2_layers; h2_layer++) if (!render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
 										build_sprite(
 											&sprite_data,
 											definition->sprite_orientation,
@@ -872,7 +897,7 @@ void render_particles(
 											scale,
 											HALO2_ELSE(h2_color, &particle->color),
 											fade,
-											flags);
+											flags); HALO2(build_sprite_stretch[0] = build_sprite_stretch[1] = 1.0f;)
 									}
 									else
 									{

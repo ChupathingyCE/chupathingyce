@@ -40,6 +40,7 @@ Xenia:
 
 #include "cseries.h"
 #include "h3_gameplay.h"
+#include "h3_level.h"
 
 #include "game/game_globals.h"
 #include "objects/damage.h"
@@ -2101,6 +2102,40 @@ static boolean gp_test_command(char const *command)
 			}
 		}
 	}
+	else if (!strncmp(command, "item ", 5))
+	{
+		/* ("item NAME X Y Z": the equipment of that whole tag name made at a place, at rest there as a placed powerup is) */
+		char name[128];
+		float place[3];
+		long found = NONE;
+
+		size_t length = strlen(command + 5);
+		int numbers = 0;
+
+		/* (a tag's name may hold spaces: the place is the last three words) */
+		while (length > 0 && numbers < 3)
+			if (command[5 + --length] == ' ')
+				numbers++;
+		snprintf(name, sizeof(name), "%.*s", (int)length, command + 5);
+		if (numbers == 3 && sscanf(command + 5 + length, "%f %f %f", &place[0], &place[1], &place[2]) == 3)
+			found = tag_loaded('eqip', name);
+		if (found != NONE)
+		{
+			struct object_placement_data data;
+			long item_index;
+
+			object_placement_data_new(&data, found, NONE);
+			data.position.x = place[0];
+			data.position.y = place[1];
+			data.position.z = place[2];
+			item_index = object_new(&data);
+			if (item_index != NONE)
+				SET_FLAG(object_get(item_index)->object.flags, _object_at_rest_bit, TRUE);
+			platform_log("gp: item %s: object %lx", name, item_index);
+		}
+		else
+			platform_log("gp: item %s: none", command + 5);
+	}
 	else if (!strncmp(command, "vehicle ", 8))
 	{
 		/* ("vehicle NAME": the vehicle whose tag name ends in NAME made 3 world
@@ -3368,6 +3403,53 @@ static struct
 } item_spawns[ITEM_SPAWNS_KNOWN];
 static long item_spawn_next;
 
+/* ---------- the player's shield */
+
+/* the colour and strength a unit's shield shader is drawn with on a Halo 3 level (h3_level.c's player_shield_write
+marked the shader): a hit's colour by the object's own functions, the overshield's while the shield is over whole - on
+all the while, gone over its last quarter. FALSE: another shader, drawn as it is */
+boolean h3_gameplay_shield_look(void const *shader, real vitality, real const *functions, real colour[3], real values[4])
+{
+	unsigned char const *tag = shader;
+	unsigned long mark = 0;
+	real over = (vitality - 1.0f) * 4.0f;
+	int i;
+
+	memcpy(&mark, tag + 0x40, 4);
+	if (mark != H3_SHIELD_LOOK_MARK)
+		return FALSE;
+	over = over > 1.0f ? 1.0f : over < 0.0f ? 0.0f : over;
+	memcpy(colour, tag + (over > 0.0f ? 0x50 : 0x44), 3 * sizeof(real));
+	for (i = 0; i < 4; i++)
+		values[i] = functions && functions[i] > over ? functions[i] : over;
+	return TRUE;
+}
+
+/* ---------- the custom powerup (the yellow one) */
+
+/* (its default traits, as Halo 3's game types set them: 150% speed for 10 seconds) */
+enum { CUSTOM_POWERUP_PLAYERS = 128 };
+static struct { long unit_index, until; } custom_powerups[CUSTOM_POWERUP_PLAYERS];
+
+boolean h3_gameplay_powerup_take(long player_index, long unit_index, long definition_index)
+{
+	long slot = player_index & 0xFFFF;
+
+	if (!h3_level_direct_loaded() || slot >= CUSTOM_POWERUP_PLAYERS || strcmp(tag_get_name(definition_index), "h3\\powerups\\custom"))
+		return FALSE;
+	custom_powerups[slot].unit_index = unit_index;
+	custom_powerups[slot].until = game_time_get() + 10 * TICKS_PER_SECOND;
+	return TRUE;
+}
+
+real h3_gameplay_powerup_speed(long player_index, long unit_index)
+{
+	long slot = player_index & 0xFFFF;
+
+	return slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
+		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f;
+}
+
 /* (game_engine.c, each item the map's own placements make) */
 void h3_gameplay_item_spawned(long item_index)
 {
@@ -3589,6 +3671,31 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 void h3_gameplay_item_spawned(long item_index)
 {
 	(void)item_index;
+}
+
+boolean h3_gameplay_shield_look(void const *shader, real vitality, real const *functions, real colour[3], real values[4])
+{
+	(void)shader;
+	(void)vitality;
+	(void)functions;
+	(void)colour;
+	(void)values;
+	return FALSE;
+}
+
+boolean h3_gameplay_powerup_take(long player_index, long unit_index, long definition_index)
+{
+	(void)player_index;
+	(void)unit_index;
+	(void)definition_index;
+	return FALSE;
+}
+
+real h3_gameplay_powerup_speed(long player_index, long unit_index)
+{
+	(void)player_index;
+	(void)unit_index;
+	return 1.0f;
 }
 
 void h3_gameplay_item_reached(long unit_index, long item_index)
