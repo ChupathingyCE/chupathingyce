@@ -148,16 +148,20 @@ enum
 	H3HM_STANDING_TIED,
 	H3HM_STANDING_AHEAD,
 
-	/* Halo 3's fonts (h3_font.h's numbers): the full screen HUD's, the body's */
-	H3HM_FONT = 6,
+	/* Halo 3's fonts (h3_font.h's numbers): the one whose letters match the
+	measured lines' size, the body's where it lacks a letter */
+	H3HM_FONT = 10,
 	H3HM_FONT_OTHER = 1,
 };
 
 /* where the newest line is, on a 1280 x 720 screen: its left edge, its
 baseline (the measured line's capitals' tops are at 493, its descenders'
 bottoms at 508), and a line's step up */
-#define H3HM_LINE_LEFT 111.0f
+#define H3HM_LINE_LEFT 108.0f
 #define H3HM_LINE_BASELINE 505.0f
+/* while the player is dead (no motion tracker) the lines sit lower left */
+#define H3HM_DEAD_LEFT (-21.0f)
+#define H3HM_DEAD_DOWN 11.0f
 #define H3HM_LINE_STEP 20.0f
 /* the stroke text's capital height where Halo 3's fonts are not installed */
 #define H3HM_STROKE_HEIGHT 12.0f
@@ -396,6 +400,24 @@ static void h3hm_show(short local_player_index, wchar_t const *text, int context
 
 	if (local_player_index < 0 || local_player_index >= H3HM_LOCAL_PLAYERS || !text || !text[0])
 		return;
+	/* (the same words again while they still show - a flag dropped and
+	taken back and forth - keep the one line, made the newest, without a
+	second arrival) */
+	for (k = 0; k < h3hm.shown[local_player_index].count; k++)
+	{
+		struct h3hm_line *line = &h3hm.shown[local_player_index].lines[k];
+
+		if (game_time_get() - line->start < H3HM_STEADY_TICKS && !wcsncmp(line->text, text, H3HM_TEXT - 1))
+		{
+			struct h3hm_line again = *line;
+
+			for (; k > 0; k--)
+				h3hm.shown[local_player_index].lines[k] = h3hm.shown[local_player_index].lines[k - 1];
+			again.start = game_time_get() - H3HM_ARRIVAL_TICKS;
+			h3hm.shown[local_player_index].lines[0] = again;
+			return;
+		}
+	}
 	if (h3hm.shown[local_player_index].count >= H3HM_LINES)
 		h3hm.shown[local_player_index].count = H3HM_LINES - 1;
 	for (k = h3hm.shown[local_player_index].count; k > 0; k--)
@@ -784,10 +806,15 @@ place, the older ones each a line higher */
 void h3_hud_messages_draw(short local_player_index)
 {
 	float height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0), scale = height / 720.0f;
-	long now = game_time_get(), k, row = 0;
+	long now = game_time_get(), k, row = 0, player_index;
+	struct player_datum *player;
+	boolean dead;
 
 	if (local_player_index < 0 || local_player_index >= H3HM_LOCAL_PLAYERS || !h3hm_level() || height < 16.0f)
 		return;
+	player_index = local_player_get_player_index(local_player_index);
+	player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	dead = player && player->unit_index == NONE;
 	if (h3hm.shown[local_player_index].count > 0 && h3hm.shown[local_player_index].lines[0].start > now)
 		h3hm.shown[local_player_index].count = 0;
 	for (k = 0; k < h3hm.shown[local_player_index].count; k++)
@@ -796,7 +823,8 @@ void h3_hud_messages_draw(short local_player_index)
 		long age = now - line->start, fading = age - H3HM_STEADY_TICKS, length = (long)wcslen(line->text), c;
 		unsigned char const *flash = h3hm_flash[line->context < H3HM_CONTEXTS ? line->context : H3HM_CONTEXT_NEUTRAL];
 		unsigned char rgb[3];
-		float alpha = 1.0f, x = H3HM_LINE_LEFT * scale, baseline = (H3HM_LINE_BASELINE - H3HM_LINE_STEP * (float)row) * scale;
+		float alpha = 1.0f, x = (H3HM_LINE_LEFT + (dead ? H3HM_DEAD_LEFT : 0.0f)) * scale;
+		float baseline = (H3HM_LINE_BASELINE + (dead ? H3HM_DEAD_DOWN : 0.0f) - H3HM_LINE_STEP * (float)row) * scale;
 		float settled = age < H3HM_ARRIVAL_TICKS ? h3hm_settle[age < 0 ? 0 : age] : 1.0f;
 		float spread = age < H3HM_ARRIVAL_TICKS ? 1.0f - (float)age / (float)H3HM_ARRIVAL_TICKS : 0.0f;
 		short font = NONE;
