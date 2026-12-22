@@ -40,12 +40,13 @@ int halo2_mode_game(void);
 extern boolean pc_menu_setup_offered(void);
 boolean h2_menu_scene(void);
 boolean h3_menu_scene(void);
+boolean main_menu_is_active(void);
 
 enum
 {
 	ROW_HEIGHT = 26,
 	LINE_HEIGHT = 15,
-	PANE_HEIGHT = 112,
+	PANE_HEIGHT = 56,
 };
 
 static struct
@@ -59,9 +60,9 @@ static char const *game_name(void)
 	switch (halo2_mode_game())
 	{
 	case 2:
-		return "HALO 2";
+		return "HALO 2 (BETA)";
 	case 3:
-		return "HALO 3";
+		return "HALO 3 (BETA)";
 	default:
 		return "HALO: COMBAT EVOLVED";
 	}
@@ -79,6 +80,22 @@ static boolean playing(boolean in_game)
 		return in_game && !h3_menu_scene();
 	default:
 		return in_game;
+	}
+}
+
+/* (guide.c, debug.delta_open) the title's own front end is up, or a game:
+Halo 2's and Halo 3's main menus load after this engine's, and the Guide
+opened before them was closed by their load */
+boolean guide_switch_front_end_up(void)
+{
+	switch (halo2_mode_game())
+	{
+	case 2:
+		return !main_menu_is_active() || h2_menu_scene();
+	case 3:
+		return !main_menu_is_active() || h3_menu_scene();
+	default:
+		return TRUE;
 	}
 }
 
@@ -104,7 +121,7 @@ void guide_switch_activate(boolean in_game, void (*message)(char const *text))
 	{
 		guide_switch.armed = TRUE;
 		if (message)
-			message("Press A again to leave this game and switch.");
+			message("Press again to switch.");
 		return;
 	}
 	guide_switch.armed = FALSE;
@@ -131,23 +148,14 @@ void guide_switch_render(float left, float top, float right, float bottom, boole
 	ui_style_text(UI_TEXT_LABEL, x, y + 8, UI_ALIGN_LEFT, "NOW PLAYING");
 	snprintf(text, sizeof(text), "%s", game_name());
 	ui_style_text(UI_TEXT_TITLE, x, y + 22, UI_ALIGN_LEFT, text);
-	y += 46;
-	ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, "Chupathingy starts again on the setup screen's Play list:");
-	ui_style_text(UI_TEXT_LINE, x, y + LINE_HEIGHT, UI_ALIGN_LEFT, "pick Halo: Combat Evolved, Halo 2 or Halo 3 there.");
-	ui_style_text(UI_TEXT_LINE, x, y + 2 * LINE_HEIGHT, UI_ALIGN_LEFT, "Each game keeps its own saves and settings.");
 	y = top + PANE_HEIGHT + 10;
 	ui_style_setting_opens();
 	ui_style_setting(left, y, right - left, ROW_HEIGHT, 1.0f, "SWITCH GAME", NULL,
-		in_game && guide_switch.armed ? "PRESS A AGAIN" : NULL, selected);
+		in_game && guide_switch.armed ? "CONFIRM" : NULL, selected);
 	y += ROW_HEIGHT + 10;
 	if (in_game)
-		ui_style_text(guide_switch.armed ? UI_TEXT_WARNING : UI_TEXT_STATUS, left + 4, y, UI_ALIGN_LEFT,
-			"This game ends: a campaign goes back to its last checkpoint.");
-	y += LINE_HEIGHT + 6;
-	ui_style_text(UI_TEXT_STATUS, left + 4, MAX(y, bottom - 2 * LINE_HEIGHT), UI_ALIGN_LEFT,
-		"In the Play list: up and down pick, A plays, X makes it the default, B goes back.");
-	ui_style_text(UI_TEXT_STATUS, left + 4, MAX(y, bottom - 2 * LINE_HEIGHT) + LINE_HEIGHT, UI_ALIGN_LEFT,
-		"Open this Guide: the Guide button, or hold Back and Start a second. LB from FRIENDS: here.");
+		ui_style_text(guide_switch.armed ? UI_TEXT_WARNING : UI_TEXT_STATUS, left + 4, y, UI_ALIGN_LEFT, "You'll leave this game.");
+	(void)bottom;
 }
 
 #endif
