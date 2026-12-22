@@ -1642,12 +1642,13 @@ void object_cause_damage(
 	/* the distributed netcode (port/linux/NETCODE.md): the host deals
 	damage; a client reports its own players' hits instead, and the host
 	deals those (port/linux/game/network_damage.c) */
-	if (!network_damage_deals(damage, object_index, node_index, region_index, material_index, object_normal,
+	HALO2({ extern short h3_spec_head_material(struct damage_data const *damage, long object_index, short node_index, short material_index); material_index = h3_spec_head_material(damage, object_index, node_index, material_index); /* port: Halo 3's Spartan, how far down its head takes a hit (h3_spec_weapons.c) */ }) if (!network_damage_deals(damage, object_index, node_index, region_index, material_index, object_normal,
 		distributed_damage_authorized))
 	{
 		return;
 	}
-	HALO2({ boolean h3_ai3_damage_blocked(struct damage_data const *, long); /* port: rounds a Jackal's arm shield or a Hunter's armour stop */ if (h3_ai3_damage_blocked(damage, object_index)) return; })
+	HALO2({ boolean h3_ai3_damage_blocked(struct damage_data const *, long); /* port: spec h3/ai-jackal.md J-8, ai-hunter.md H-7: rounds a Jackal's arm shield or a Hunter's armour stop */ if (h3_ai3_damage_blocked(damage, object_index)) return; })
+	HALO2({ void h3_vehicle_stall_damage(long, struct damage_data const *); /* port: a Halo 3 vehicle an EMP damage effect reaches is stalled (h3_vehicle_stall.c) */ h3_vehicle_stall_damage(object_index, damage); })
 
 	/* port: a player who is gone is credited with nothing */
 	damage_data_validate_owner(damage); HALO2(/* port: the node a direct blow to a Halo 2 prop is on (ragdolls_props.c) */ ragdolls_props_note_struck_node(object_index, node_index);) HALO2(if (node_index != NONE && !TEST_FLAG(damage->flags, _damage_area_of_effect_bit) && h2_damage_rules_fast() && object_get(object_index)->object.type == _object_type_vehicle) { h2_child_hit = h2_vehicle_physics_child_part(object_index, node_index); })
@@ -2161,7 +2162,7 @@ void object_cause_damage(
 				current_object_index == object_index ? node_index : NONE,
 				current_object_index == object_index ? region_index : NONE,
 				current_object_index == object_index ? material_index : NONE,
-				victim_player_index); HALO2({ void h2_damage_log(long object_index, long definition_index, real shield_before, real body_before); extern void h2_ai_fire_log_hit(long object_index, long owner_object_index, long definition_index, real shield_before, real body_before); h2_damage_log(current_object_index, damage->definition_index, h2_shield_before, h2_body_before); { void h3_spec_hit_log(long, long, real, real, short); h3_spec_hit_log(current_object_index, damage->definition_index, h2_shield_before, h2_body_before, material_index); } h2_ai_fire_log_hit(current_object_index, damage->owner_object_index, damage->definition_index, h2_shield_before, h2_body_before); }) HALO2_RANGE({ extern void h2_range_damage(long object_index, struct damage_data const *damage, real shield_before, real body_before, short node_index, short region_index, short material_index, boolean direct); h2_range_damage(current_object_index, damage, h2_shield_before, h2_body_before, node_index, region_index, material_index, current_object_index == object_index); })
+				victim_player_index); HALO2({ void h2_damage_log(long object_index, long definition_index, real shield_before, real body_before); extern void h2_ai_fire_log_hit(long object_index, long owner_object_index, long definition_index, real shield_before, real body_before); h2_damage_log(current_object_index, damage->definition_index, h2_shield_before, h2_body_before); { void h3_spec_hit_log(long, long, real, real, short); void h3_spec_hit_point_log(long, struct damage_data const *, short, short, short); h3_spec_hit_log(current_object_index, damage->definition_index, h2_shield_before, h2_body_before, material_index); h3_spec_hit_point_log(current_object_index, damage, node_index, region_index, material_index); } h2_ai_fire_log_hit(current_object_index, damage->owner_object_index, damage->definition_index, h2_shield_before, h2_body_before); }) HALO2_RANGE({ extern void h2_range_damage(long object_index, struct damage_data const *damage, real shield_before, real body_before, short node_index, short region_index, short material_index, boolean direct); h2_range_damage(current_object_index, damage, h2_shield_before, h2_body_before, node_index, region_index, material_index, current_object_index == object_index); })
 			if (TEST_FLAG(
 				being_damaged_flags,
 				_object_being_damaged_body_destroyed_bit))
@@ -3038,6 +3039,7 @@ void damage_replay_aftermath(
 	the player's suicide: the damage it records the host's statistics
 	overwrite, and no kill, without the body depleted) */
 	SET_FLAG(damage->flags, _damage_no_statistics_bit, FALSE);
+	HALO2({ void h3_vehicle_stall_damage(long, struct damage_data const *); /* port: the host's EMP damage to a Halo 3 vehicle stalls it here too (h3_vehicle_stall.c) */ h3_vehicle_stall_damage(object_index, damage); })
 	object_damage_aftermath(object_index, damage, being_damaged_flags & ~FLAG(_object_being_damaged_body_depleted_bit),
 		shield_damage, body_damage, body_damage_multiplier, body_part);
 }
