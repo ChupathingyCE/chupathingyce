@@ -3084,6 +3084,13 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 			*value = TEST_FLAG(o->object.damage_flags, _object_dead_bit) ? 0.0f : shield ? o->object.shield_vitality : o->object.body_vitality;
 			return TRUE;
 		}
+		/* (Firefight: a player who is not in the game, or whose body is gone: -1, an object that does not exist - the
+		scripts' survival_players_dead asks all four players before it ends a game with no lives left) */
+		if (unit == NONE && h3_survival_state()->on && (expression_is_player(object, 0) || expression_is_other_player(object, 0)))
+		{
+			*value = -1.0f;
+			return TRUE;
+		}
 		/* (a vehicle made here - a handle the scripts keep -: its body's, a
 		dropship whole while it is there; one gone -1) */
 		if (index == NONE)

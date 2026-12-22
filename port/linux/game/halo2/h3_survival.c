@@ -114,6 +114,17 @@ boolean h3_survival_death(void)
 		if (!h3v.over)
 			platform_log("h3 survival: no lives left: the game is over (set %d, round %d, wave %d, score %ld)", (int)h3v.set + 1,
 				(int)h3v.round + 1, (int)h3v.wave + 1, h3v.score);
+		/* (a STAND-IN for the level's own ending: its survival_end_game waits for survival_players_dead, plays about four
+		seconds of sounds and calls game_won. The level's scripts are not walked while no player has a body, so that thread
+		never gets there; the death has been watched for the engine's three seconds by now, and the game goes back to the
+		main menu from here) */
+		if (!h3v.over)
+		{
+			void main_goto_main_menu(void);
+
+			platform_log("h3 survival: back to the main menu (a stand-in for the scripts' own ending)");
+			main_goto_main_menu();
+		}
 		h3v.over = TRUE;
 		return TRUE;
 	}
