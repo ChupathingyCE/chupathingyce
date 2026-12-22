@@ -2375,6 +2375,23 @@ boolean h2_rules_speed_for_score(
 	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
 }
 
+/* (weapons.c, weapon_handle_potential_inventory_item) a player who walks
+over a weapon like the one he holds takes ammunition from it. Halo CE takes
+its spare rounds only, and removes it once they are gone - whatever was
+loaded in it is lost. Halo 2 takes spare and loaded rounds alike (the spare
+ones first) and removes it only when it has neither: a weapon dropped with a
+full magazine and no spare rounds still gives that magazine.
+HALO_H2_AMMO_SPARE_ONLY=1: as Halo CE */
+boolean h2_rules_ammo_from_loaded(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_AMMO_SPARE_ONLY") && atoi(getenv("HALO_H2_AMMO_SPARE_ONLY")) != 0;
+	return !old && h2_rules_level();
+}
+
 long h2_rules_ctf_flag_return_ticks(
 	long ticks)
 {
