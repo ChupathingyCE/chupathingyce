@@ -200,6 +200,7 @@ source/game/player_control.c 7419266278549360
 source/game/player_control.c 8eab6f9faed93d20
 source/game/player_control.c bb9f04e98fcb7c7a
 source/game/player_control.c ccefccca864028d5
+source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
 source/game/players.c 2b7a2706da94a001
 source/game/players.c 32acb818d569acd1
@@ -377,6 +378,7 @@ source/models/models.c 03250ff11128798b
 source/models/models.c 1e9ed08c2a413087
 source/models/models.c 32683c3892fbf500
 source/models/models.c 8a96824f56349441
+source/networking/network_client_manager.c 8dc637ac5e01cd3c
 source/networking/network_client_manager.c f1dee2d9e1acbff7
 source/networking/network_client_message_handler.c 44df4e5e0c3e517b
 source/networking/network_server_manager.c f1dee2d9e1acbff7
