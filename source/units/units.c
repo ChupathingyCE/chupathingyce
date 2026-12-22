@@ -7311,7 +7311,7 @@ void unit_damage_aftermath(
 		}
 	}
 
-	if (TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit))
+	if (TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) HALO2(&& !__extension__ ({ boolean h2_spec_camo_damage(long, real, real, real); /* port: Halo 2's own rule on a Halo 2 level (h2_spec_play.c) */ h2_spec_camo_damage(unit_index, damage_definition->active_camouflage_damage, shield_damage, body_damage); })))
 	{
 		unit->unit.active_camouflage -=
 			damage_definition->active_camouflage_damage;
