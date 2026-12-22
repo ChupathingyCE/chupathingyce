@@ -734,7 +734,9 @@ int h3_hud_waypoints_goal(short local_player_index, long player_index, long goal
 	}
 	else if (nav_index == hud_nav_point_index("crown_blue"))
 	{
+		/* (the active hill: the crown, in the friendly colour) */
 		marker = _marker_hill;
+		rgb = h3w_color(_navpoint_color_normal);
 	}
 	else if (nav_index == hud_nav_point_index("target_blue") || nav_index == hud_nav_point_index("target_red"))
 	{
