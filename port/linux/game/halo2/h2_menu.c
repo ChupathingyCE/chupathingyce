@@ -2797,7 +2797,10 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		{ H2_MENU_SCREEN_SETTINGS, "settings_variant" },
 		{ H2_MENU_SCREEN_SETTINGS, "settings_playlist" },
 		{ H2_MENU_SCREEN_SETTINGS, "settings_network" },
+#if !defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NO_CONTROLS)
+		/* (no Controls screen in this build) */
 		{ H2_MENU_SCREEN_PLAYER, "keyboard_menu_settings" },
+#endif
 		/* (the Xbox's voice and Xbox Live rows: no voice chat, no Xbox Live here) */
 		{ H2_MENU_SCREEN_PLAYER, "voice_output" },
 		{ H2_MENU_SCREEN_PLAYER, "voice_masking" },
@@ -4403,15 +4406,28 @@ static boolean h2_menu_join_under_way(void)
 	return state >= 0 && state <= 2;
 }
 
+/* whether the Controls screen is up over the menu (controls_screen.c) */
+static boolean h2_menu_controls_shown(void)
+{
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_CONTROLS)
+	extern boolean controls_screen_active(void);
+
+	return controls_screen_active();
+#else
+	return FALSE;
+#endif
+}
+
 /* a press (its first frame down, then repeated while held: up and down) */
 static boolean h2_menu_pressed(short input, unsigned long now)
 {
 	boolean down = h2_menu_input_down(input), pressed = FALSE;
 	boolean invite_prompt_active(void);
 
-	/* (a question over the menu - invite_prompt.c - takes the presses; a
+	/* (a question over the menu - invite_prompt.c - takes the presses, as
+	the Controls screen does - controls_screen.c, Keyboard/Mouse's -; a
 	join under way holds them until it lands or fails) */
-	if (invite_prompt_active() || h2_menu_join_under_way())
+	if (invite_prompt_active() || h2_menu_controls_shown() || h2_menu_join_under_way())
 	{
 		h2_menu.held[input] = down;
 		return FALSE;
@@ -5131,6 +5147,17 @@ static void h2_menu_choose(short screen, long item)
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_CONTROLS)
+	/* (the player's Keyboard/Mouse: this engine's Controls screen, its
+	keyboard page, over the menu) */
+	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "keyboard_menu_settings"))
+	{
+		extern void controls_screen_open(short local_player_index, short page);
+
+		controls_screen_open(0, 1);
+		return;
+	}
+#endif
 	/* (MEDIA, EXTRAS: their dialogs, in CAMPAIGN OPTIONS' look; CAMPAIGN
 	its own) */
 	if (screen == H2_MENU_SCREEN_MAIN)
@@ -9953,7 +9980,7 @@ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer)
 	extern boolean invite_prompt_active(void);
 	short button;
 
-	if (!h2_menu_pointer_wanted() || invite_prompt_active())
+	if (!h2_menu_pointer_wanted() || invite_prompt_active() || h2_menu_controls_shown())
 		return FALSE;
 #ifdef HALO_GUIDE
 	{
