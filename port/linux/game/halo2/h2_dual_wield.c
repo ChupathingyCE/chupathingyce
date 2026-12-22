@@ -1132,7 +1132,8 @@ static void dw_network_ask(long player_index, boolean drop)
 
 /* (halo2_mode.c, a keyboard player with a key for the left weapon's reload, while he holds two weapons and a reload key is
 down) the keys down: the left weapon's reload key, and the reload key, which is then the right weapon's alone. The
-host's and a lone game's players' go to their unit's entry; a network client's are told to its host once an update */
+host's and a lone game's players' go to their unit's entry; a network client's are told to its host once an update,
+over its machine's stream like its takes (the host knows the machine only from that) */
 void h2_dual_wield_reload_keys(long unit_index, boolean left, boolean right)
 {
 	static long told_time[DW_PADS];
@@ -1158,7 +1159,7 @@ void h2_dual_wield_reload_keys(long unit_index, boolean left, boolean right)
 			return;
 		told_time[pad] = game_time_get();
 		dw_net_put(message.entries[0], DW_NET_RELOAD, (int)pad, keys, unit_index, NONE);
-		dw_net_send(&message, 1, _distributed_to_host);
+		dw_net_send(&message, 1, _distributed_to_host_reliably);
 	}
 }
 
