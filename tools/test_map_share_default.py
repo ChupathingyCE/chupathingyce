@@ -67,3 +67,19 @@ def test_question_text():
     # (asked just after the player starts a game: Return answers nothing)
     assert '{ 0, 1, "Share maps" }' in ask
     assert '{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Don\'t share" }' in ask
+
+
+def test_no_press_of_before_answers():
+    ask = function(PLATFORM, "platform_map_share_ask")
+    # (the press that started the game let go first, the game's events cleared)
+    assert "map_share_input_held()" in ask and "SDL_FlushEvents" in ask
+    held = function(PLATFORM, "map_share_input_held")
+    assert "SDL_GetKeyboardState" in held and "SDL_GetMouseState" in held and "SDL_GetGamepadButton" in held
+    # (an answer too soon, or from a key held down, is not taken: asked again)
+    assert "#define MAP_SHARE_GUARD 0.5" in PLATFORM
+    assert re.search(r"map_share_now\(\) - shown < MAP_SHARE_GUARD \|\| \(pressed > 0\.0 && pressed < shown \+ MAP_SHARE_GUARD\) \|\| repeat\)", ask)
+    assert "continue;" in ask
+    # (the game's hold on the mouse - its cursor over the box - let go while it is up)
+    assert ask.index("platform_mouse_capture(FALSE)") < ask.index("SDL_ShowMessageBox") < ask.index("platform_mouse_capture(TRUE)")
+    # (every answer logged with its press and where it came from)
+    assert 'platform_log("map share: answered' in ask and "map_share_answer_press(" in ask

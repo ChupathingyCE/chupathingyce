@@ -395,12 +395,127 @@ static void new_defaults_offer(BOOL quiet)
 	config_new_defaults_answer(answer);
 }
 
+/* ---------- map sharing's question */
+
+/* the press that answered a native box, as far as this platform can tell
+it: "key 36", "mouse 1" and so on in what (empty when it can't), its
+press time in *pressed (seconds, the box's own clock: map_share_now), a
+key held down (repeating) in *repeat, and the process that sent it in
+*source (0: not known) */
+#ifdef __APPLE__
+#include <dlfcn.h>
+#include <time.h>
+
+static double map_share_now(void)
+{
+	return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9;
+}
+
+static void map_share_answer_press(char *what, size_t size, double *pressed, int *repeat, long *source)
+{
+	typedef void *(*message)(void *, void *);
+	void *(*get_class)(char const *) = (void *(*)(char const *))dlsym(RTLD_DEFAULT, "objc_getClass");
+	void *(*selector)(char const *) = (void *(*)(char const *))dlsym(RTLD_DEFAULT, "sel_registerName");
+	void *send = dlsym(RTLD_DEFAULT, "objc_msgSend");
+	long long (*field)(void *, int) = (long long (*)(void *, int))dlsym(RTLD_DEFAULT, "CGEventGetIntegerValueField");
+	void *application, *event, *cg;
+	unsigned long type;
+
+	what[0] = 0;
+	*pressed = 0.0;
+	*repeat = 0;
+	*source = 0;
+	if (!get_class || !selector || !send)
+		return;
+	application = ((message)send)(get_class("NSApplication"), selector("sharedApplication"));
+	event = application ? ((message)send)(application, selector("currentEvent")) : NULL;
+	if (!event)
+		return;
+	type = ((unsigned long (*)(void *, void *))send)(event, selector("type"));
+	*pressed = ((double (*)(void *, void *))send)(event, selector("timestamp"));
+	/* (NSEventTypeKeyDown 10, KeyUp 11; mouse downs and ups 1 to 4, 25
+	and 26) */
+	if (type == 10 || type == 11)
+	{
+		snprintf(what, size, "key %d%s", (int)((unsigned short (*)(void *, void *))send)(event, selector("keyCode")),
+			type == 11 ? " (up)" : "");
+		*repeat = ((signed char (*)(void *, void *))send)(event, selector("isARepeat")) != 0;
+	}
+	else if ((type >= 1 && type <= 4) || type == 25 || type == 26)
+		snprintf(what, size, "mouse %d%s", type <= 2 ? 1 : type <= 4 ? 2 : 3, type % 2 ? "" : " (up)");
+	else
+		snprintf(what, size, "event %d", (int)type);
+	cg = ((message)send)(event, selector("CGEvent"));
+	/* (kCGEventSourceUnixProcessID) */
+	if (cg && field)
+		*source = (long)field(cg, 41);
+}
+#else
+static double map_share_now(void)
+{
+	return (double)SDL_GetTicksNS() / 1e9;
+}
+
+/* (the system's box says nothing of the press) */
+static void map_share_answer_press(char *what, size_t size, double *pressed, int *repeat, long *source)
+{
+	(void)size;
+	what[0] = 0;
+	*pressed = 0.0;
+	*repeat = 0;
+	*source = 0;
+}
+#endif
+
+/* whether a key, a mouse button or a game controller's button is held: the
+press that started the game, not yet let go */
+static int map_share_input_held(void)
+{
+	int count = 0, index;
+	bool const *keys = SDL_GetKeyboardState(&count);
+	SDL_JoystickID *pads;
+
+	SDL_PumpEvents();
+	for (index = 0; keys && index < count; index++)
+	{
+		if (keys[index])
+			return 1;
+	}
+	if (SDL_GetMouseState(NULL, NULL))
+		return 1;
+	pads = SDL_GetGamepads(&count);
+	for (index = 0; pads && index < count; index++)
+	{
+		SDL_Gamepad *pad = SDL_GetGamepadFromID(pads[index]);
+		int button;
+
+		for (button = 0; pad && button < SDL_GAMEPAD_BUTTON_COUNT; button++)
+		{
+			if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)button))
+			{
+				SDL_free(pads);
+				return 1;
+			}
+		}
+	}
+	SDL_free(pads);
+	return 0;
+}
+
 /* map sharing's one question (map_share_host.c's host_sharing_ask): asked
 the first time a game the player hosts from the menus would share its map.
 1: share, 0: don't, -1: it cannot be asked in this run (a test run, Steam
-Deck Game Mode) or the box could not be shown. It comes up just after the
-player starts a game, so Return answers nothing (a held or late Enter must
-not share for them); Escape is "Don't share" */
+Deck Game Mode) or the box could not be shown.
+
+It comes up just after the player starts a game, so no press of then may
+answer it: the box waits (up to 3 s) for every key, mouse button and
+controller button to be let go, and comes up with the game's events
+cleared; Return answers nothing (Escape is "Don't share"); and an answer
+within MAP_SHARE_GUARD of the box coming up, or from a key held down since
+before it, is not taken: the box comes up again. Every answer is logged
+with the press that gave it (on macOS: key or mouse, its code, and the
+process that sent it), so a stray one shows in debug.txt */
+#define MAP_SHARE_GUARD 0.5
 int platform_map_share_ask(void)
 {
 	static const SDL_MessageBoxButtonData buttons[] = {
@@ -410,16 +525,53 @@ int platform_map_share_ask(void)
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: map sharing",
 		"This shares maps you have with players who need them.\n"
 		"You can turn it off in Settings (MAP SHARING).", 2, buttons, NULL };
-	int answer = 0;
+	double waited = map_share_now();
+	/* (the game's hold on the mouse - a hidden cursor kept at the window's
+	middle, which can be right over the box's buttons - let go while it is
+	up, and taken again after) */
+	bool held = platform_window &&
+		(SDL_GetWindowRelativeMouseMode(platform_window) || SDL_GetWindowMouseGrab(platform_window));
+	int tries, result = -1;
 
 	if (platform_run_is_quiet() && !(getenv("HALO_TEST_MAP_SHARE_ASK") && atoi(getenv("HALO_TEST_MAP_SHARE_ASK"))))
 		return -1;
-	if (!SDL_ShowMessageBox(&question, &answer))
+	while (map_share_input_held() && map_share_now() - waited < 3.0)
+		SDL_Delay(20);
+	if (held)
 	{
-		platform_log("map share: the question about map sharing could not be shown");
-		return -1;
+		platform_log("map share: the game held the mouse; let go while the question is up");
+		platform_mouse_capture(FALSE);
 	}
-	return answer == 1 ? 1 : 0;
+	SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+	for (tries = 0; tries < 5 && result < 0; tries++)
+	{
+		char what[32];
+		double shown = map_share_now(), pressed;
+		int answer = -1, repeat;
+		long source;
+
+		if (!SDL_ShowMessageBox(&question, &answer))
+		{
+			platform_log("map share: the question about map sharing could not be shown");
+			break;
+		}
+		map_share_answer_press(what, sizeof(what), &pressed, &repeat, &source);
+		platform_log("map share: answered \"%s\" after %.2f s by %s%s (from process %ld%s)",
+			answer == 1 ? "Share maps" : "Don't share", map_share_now() - shown, what[0] ? what : "an unknown press",
+			repeat ? ", held down" : "", source, source == (long)getpid() ? ", this game" : "");
+		if (map_share_now() - shown < MAP_SHARE_GUARD || (pressed > 0.0 && pressed < shown + MAP_SHARE_GUARD) || repeat)
+		{
+			platform_log("map share: that answer came too soon or from a key held down: not taken, asked again");
+			continue;
+		}
+		result = answer == 1 ? 1 : 0;
+	}
+	SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+	if (held)
+		platform_mouse_capture(TRUE);
+	if (result < 0)
+		platform_log("map share: no answer was taken; nothing is shared this run");
+	return result;
 }
 
 #ifdef HALO_METAL_ASK
