@@ -1954,7 +1954,7 @@ static float text_width(char const *text, float height)
 
 	for (; *text; text++)
 	{
-		int wanted = *text == '$' ? 'S' : (unsigned char)*text;
+		int wanted = *text == '$' ? 'S' : *text == '+' ? '-' : (unsigned char)*text;
 		long i;
 
 		for (i = 0; i < (long)NUMBEROF(h2_font_glyphs); i++)
@@ -1985,7 +1985,9 @@ static void text_draw(char const *text, float x, float y, float height, float co
 		long glyph = NONE, i, s;
 		/* (round 14: the font has no '$' - Forge's money, "$487" -: its S with a bar through it) */
 		boolean dollar = *text == '$';
-		int wanted = dollar ? 'S' : (unsigned char)*text;
+		/* (nor a '+' - a pickup's "+96" -: its '-' with an upright bar of the same length through the middle) */
+		boolean plus = *text == '+';
+		int wanted = dollar ? 'S' : plus ? '-' : (unsigned char)*text;
 
 		for (i = 0; i < (long)NUMBEROF(h2_font_glyphs); i++)
 		{
@@ -2004,6 +2006,14 @@ static void text_draw(char const *text, float x, float y, float height, float co
 
 				stroke_draw(x + a[0] * height, y + a[1] * height, x + b[0] * height, y + b[1] * height, half, color, premultiplied);
 			}
+		}
+		if (plus && h2_font_glyphs[glyph].stroke_count > 0 && h2_font_strokes[h2_font_glyphs[glyph].first_stroke].count >= 2)
+		{
+			long first = h2_font_strokes[h2_font_glyphs[glyph].first_stroke].first;
+			float const *a = h2_font_points[first], *b = h2_font_points[first + 1];
+			float middle_x = x + 0.5f * (a[0] + b[0]) * height, middle_y = y + 0.5f * (a[1] + b[1]) * height, reach = 0.5f * fabsf(b[0] - a[0]) * height;
+
+			stroke_draw(middle_x, middle_y - reach, middle_x, middle_y + reach, half, color, premultiplied);
 		}
 		if (dollar)
 		{

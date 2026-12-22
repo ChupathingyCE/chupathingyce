@@ -462,8 +462,11 @@ static void pose_apply(struct anim_tag const *a, float time, struct h3_hud_anim_
 	}
 	if (a->tracks[ANIM_TRACK_ALPHA].key_count)
 		track_at(&a->tracks[ANIM_TRACK_ALPHA], a->period, time, &pose->alpha);
+	/* (the flash at the update's step, as the original shows it: a meter's sprite is made again only when its
+	flash changes, at most once an update, not every frame) */
 	if (a->tracks[ANIM_TRACK_FLASH].key_count)
-		track_at(&a->tracks[ANIM_TRACK_FLASH], a->period, time, &pose->flash);
+		track_at(&a->tracks[ANIM_TRACK_FLASH], a->period, (float)(floor(time / ANIM_UPDATE_MILLISECONDS) * ANIM_UPDATE_MILLISECONDS),
+			&pose->flash);
 	if (a->tracks[ANIM_TRACK_TEXTURE].key_count)
 	{
 		track_at(&a->tracks[ANIM_TRACK_TEXTURE], a->period, time, values);
