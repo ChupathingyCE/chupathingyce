@@ -288,6 +288,8 @@ static struct
 	{ "gravity_hammer", "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer" },
 	{ "flamethrower", "objects\\weapons\\turret\\flamethrower\\flamethrower" },
 	{ "missile_pod", "objects\\weapons\\turret\\missile_pod\\missile_pod" },
+	{ "machinegun_turret", "objects\\weapons\\turret\\machinegun_turret\\machinegun_turret" },
+	{ "plasma_cannon", "objects\\weapons\\turret\\plasma_cannon\\plasma_cannon" },
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced" },
 	/* (h3pc7) the Hunter's particle cannon, an AI's only (h2w_kinds'
 	ai_only row: Halo 2's Hunter weapon of the same name): no world or
@@ -2334,6 +2336,12 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	hammer classes have no weapon type of their own) */
 	snprintf(h3->label, sizeof(h3->label), "%s",
 		h2w_kinds[w->kind].sword ? h3->class_name : h3_cache_string(cache, h3_cache_read32(cache, address + H3W_WEAP_LABEL)));
+	/* (the machine gun turret torn off its stand, "mgt": the player graph's
+	turret class has the plasma cannon's, the flamethrower's and the missile
+	pod's types and not its own; held as the plasma cannon is, the other gun
+	carried at the hip in both hands. Without it no seat takes it) */
+	if (!strcmp(h3->class_name, "turret") && !strcmp(h3->label, "mgt"))
+		snprintf(h3->label, sizeof(h3->label), "pgt");
 }
 
 /* a multiplayer map's Elite's first-person arms (its render model's tag), NONE: the map has none, or its players' models
@@ -2778,13 +2786,16 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 			if (!explosion.valid)
 			{
 				h3w_extra_grenade_fire(cache, a, k, x, &explosion);
-				/* (h3-gren1, spec h3/grenades.md section 1: a thrown firebomb's own
-				hit is its impact damage - "firebomb impact" 60 on a Spartan, seen
-				only within 0.32 wu, nothing past ~0.4 -, the fire doing the rest;
-				the equipment's blast, 37.5 out to 1.25, is a firebomb lying in the
-				world set off, not one thrown. Its impact damage (proj 0x1F0) has no
-				radius on the disc: given the spec's 0.32 full, 0.4 outer
-				(STAND-IN radius, Q-GR1-1). HALO_H3_GREN1_FIREBOMB=0: the
+				/* (a thrown firebomb's own hit is its impact damage - 60 points on a
+				Spartan's shield - and Halo 3 deals it only to what the grenade
+				strikes: measured in the game, a firebomb that struck a Spartan took
+				60 from him, and one that burst 0.11, 0.23 and 0.33 world units from
+				a Spartan's body took nothing from him by it - the fire it throws
+				does the rest. The equipment's blast, 37.5 out to 1.25, is a firebomb
+				lying in the world set off, not one thrown. Its impact damage (proj
+				0x1F0) has no radius on the disc; this engine's grenade deals its
+				burst as an area, so the area is 0.05 about the point it struck: the
+				body it touched and nothing beside it. HALO_H3_GREN1_FIREBOMB=0: the
 				equipment's blast as before) */
 				if (h3_gren1_on("FIREBOMB"))
 				{
@@ -2792,13 +2803,13 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 
 					if (h3w_jpt_read(cache, h3_cache_reference(cache, a + H3W_PROJ_IMPACT_DAMAGE), &impact))
 					{
-						impact.radius[0] = 0.32f;
-						impact.radius[1] = 0.4f;
-						impact.radius[2] = 0.32f;
+						impact.radius[0] = 0.04f;
+						impact.radius[1] = 0.05f;
+						impact.radius[2] = 0.04f;
 						impact.damage[0] = impact.damage[1];
 						explosion = impact;
-						platform_log("h3 weapons: grenade %s: thrown, its impact damage %s (%.0f..%.0f, x%.2f/x%.2f on a Spartan) within 0.32..0.40 "
-							"(h3-gren1)", x->name, impact.name, impact.damage[0], impact.damage[1], impact.spartan[0], impact.spartan[1]);
+						platform_log("h3 weapons: grenade %s: thrown, its impact damage %s (%.0f..%.0f, x%.2f/x%.2f on a Spartan) on what it strikes "
+							"(within 0.05)", x->name, impact.name, impact.damage[0], impact.damage[1], impact.spartan[0], impact.spartan[1]);
 					}
 				}
 			}

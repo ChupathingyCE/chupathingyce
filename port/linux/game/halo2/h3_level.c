@@ -12630,6 +12630,15 @@ static struct
 	FILE *pack;                     /* h2kit.pack, open for the kit's data */
 	unsigned long kept_bytes;       /* (the log) memory kept */
 	unsigned long spilled_bytes;    /* (the log) the spill's */
+	/* (another level prepared while this one is made and may be up: the host's map looked up from its lobby, over the
+	front end's level. Kept apart until it is made; before, this one's pixels were let go and its frame pass ended) */
+	struct
+	{
+		boolean prepared;
+		char name[64];
+		char maps_directory[512];
+		unsigned char header[CACHE_HEADER_SIZE];
+	} next;
 	unsigned char in_place_header[24];  /* the BSP made in place: its header as made, checked at its read */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
 
@@ -13212,7 +13221,7 @@ static boolean curve_tables_made;
 
 H3_ALIGN static unsigned char const *curve_table(unsigned char curve)
 {
-	if (getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")))
+	if (HALO_ENV_TICK("HALO_H3_CURVES") && !atoi(HALO_ENV_TICK("HALO_H3_CURVES")))
 		return NULL;
 	if (curve != 3 && curve != 5)
 		return NULL;
@@ -13240,7 +13249,7 @@ H3_ALIGN static float detail_multiplier_drawn(void)
 {
 	float multiplier = env_float("HALO_H3_DETAIL_MULTIPLIER", 4.59479f);
 
-	return getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")) ? multiplier : sqrtf(multiplier);
+	return HALO_ENV_TICK("HALO_H3_CURVES") && !atoi(HALO_ENV_TICK("HALO_H3_CURVES")) ? multiplier : sqrtf(multiplier);
 }
 
 H3_ALIGN static float bitmap_scale_mean(struct build const *build, struct bitmap const *b)
@@ -25761,8 +25770,11 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	struct h3_cache *cache = build->cache;
 	unsigned b;
 	long i;
+	/* (each flag's: a CTF flag stand placed for asymmetric games only 1, or no team's 2) */
+	unsigned char flag_spare[NETGAME_MAXIMUM_STARTS];
 
 	memset(ng, 0, sizeof(*ng));
+	memset(flag_spare, 0, sizeof(flag_spare));
 	for (i = 0; i < H3_STAND_IN_COUNT; i++)
 		ng->kit[i] = scene_pack_find(kit, h3_stand_ins[i].group, h3_stand_ins[i].ce);
 	{
@@ -26032,8 +26044,22 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					if (flag_type == 2)
 						f->team = ng->ball_count++;
 					if (flag_type == 0)
-						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f",
-							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2]);
+					{
+						/* (the placement's symmetry, just before its multiplayer properties: 0 every game, 1
+						symmetric games only, 2 asymmetric games only - the MCC and 360 files alike) */
+						unsigned char symmetry[4];
+
+						if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x34,
+								sizeof(symmetry), symmetry) && read32(symmetry) == 2)
+						{
+							flag_spare[ng->flag_count - 1] = 1;
+						}
+						else if (!(team >= 0 && team < 8))
+							flag_spare[ng->flag_count - 1] = 2;
+						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f%s",
+							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2],
+							flag_spare[ng->flag_count - 1] == 1 ? " (asymmetric games only)" : "");
+					}
 				}
 				continue;
 			}
@@ -26076,6 +26102,36 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			}
 			platform_log("h3 level: netgame: %ld two-way teleporters of channel %d joined", count, -1 - (int)channel);
 		}
+	}
+	/* CTF's flags: this engine's are symmetric - a flag at each team's stand, one-flag games swapping between
+	them -, so a stand Halo 3 places for asymmetric games only (Orbital's second team 0 stand) or for no team
+	(Turf's neutral stand, made team 0's) is left out when the team has a stand of its own; kept as the team's
+	stand if not. Two of a team were a "duplicate ctf flag", and only the first in the map's order was used
+	(Turf's flags stood at its asymmetric stands). HALO_H3_CTF_SYMMETRY=0: all, as before */
+	if (!(getenv("HALO_H3_CTF_SYMMETRY") && !atoi(getenv("HALO_H3_CTF_SYMMETRY"))))
+	{
+		long a, c, kept = 0;
+
+		for (a = 0; a < ng->flag_count; a++)
+		{
+			boolean other = FALSE;
+
+			for (c = 0; flag_spare[a] && ng->flags[a].type == 0 && c < ng->flag_count; c++)
+			{
+				if (c != a && ng->flags[c].type == 0 && ng->flags[c].team == ng->flags[a].team && !flag_spare[c])
+					other = TRUE;
+			}
+			if (other)
+			{
+				platform_log("h3 level: netgame: CTF flag stand of team %d at %.1f %.1f %.1f left out (%s)",
+					(int)ng->flags[a].team, ng->flags[a].position[0], ng->flags[a].position[1], ng->flags[a].position[2],
+					flag_spare[a] == 1 ? "asymmetric games only" : "no team's");
+				continue;
+			}
+			flag_spare[kept] = flag_spare[a];
+			ng->flags[kept++] = ng->flags[a];
+		}
+		ng->flag_count = kept;
 	}
 	ng->multiplayer = ng->start_count > 0;
 	if (ng->multiplayer)
@@ -29326,7 +29382,8 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 	long why_size)
 {
 	char source[512], shared[512];
-	unsigned char *h = direct.header;
+	unsigned char *h;
+	boolean apart;
 
 	/* (Halo 3's ground is seen at a slant - the main menu's desert was a
 	blur a few metres off: anisotropic filtering 16 unless the player chose
@@ -29354,8 +29411,13 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 		return FALSE;
 	}
 	pthread_mutex_lock(&direct.lock);
-	direct_ranges_free();
-	direct.made = FALSE;
+	apart = direct.made && strcasecmp(direct.name, name) != 0;
+	h = apart ? direct.next.header : direct.header;
+	if (!apart)
+	{
+		direct_ranges_free();
+		direct.made = FALSE;
+	}
 	memset(h, 0, CACHE_HEADER_SIZE);
 	write32(h, 'head');
 	write32(h + 4, 5);
@@ -29380,9 +29442,19 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 		write32(h + 0x730, hint ? hint : (unsigned long)TAG_CACHE_SIZE);
 	}
 	write32(h + 0x7FC, 'foot');
-	snprintf(direct.name, sizeof(direct.name), "%s", name);
-	snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", maps_directory);
-	direct.prepared = TRUE;
+	if (apart)
+	{
+		snprintf(direct.next.name, sizeof(direct.next.name), "%s", name);
+		snprintf(direct.next.maps_directory, sizeof(direct.next.maps_directory), "%s", maps_directory);
+		direct.next.prepared = TRUE;
+	}
+	else
+	{
+		snprintf(direct.name, sizeof(direct.name), "%s", name);
+		snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", maps_directory);
+		direct.prepared = TRUE;
+		direct.next.prepared = FALSE;
+	}
 	pthread_mutex_unlock(&direct.lock);
 	snprintf(path, (size_t)path_size, "%s", source);
 	platform_log("h3 level: %s: a direct level - no level file: made as it loads from %s", name, source);
@@ -29397,6 +29469,11 @@ H3_ALIGN boolean h3_level_direct_header(char const *name, void *header)
 	if (direct.prepared && name && !strcasecmp(direct.name, name))
 	{
 		memcpy(header, direct.header, CACHE_HEADER_SIZE);
+		got = TRUE;
+	}
+	else if (direct.next.prepared && name && !strcasecmp(direct.next.name, name))
+	{
+		memcpy(header, direct.next.header, CACHE_HEADER_SIZE);
 		got = TRUE;
 	}
 	pthread_mutex_unlock(&direct.lock);
@@ -29639,6 +29716,20 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	unsigned char made_header[CACHE_HEADER_SIZE];
 	boolean ok;
 
+	/* (prepared while another level was up: that one let go now) */
+	pthread_mutex_lock(&direct.lock);
+	if (direct.next.prepared && name && !strcasecmp(direct.next.name, name) &&
+		(!direct.prepared || strcasecmp(direct.name, name)))
+	{
+		direct_ranges_free();
+		direct.made = FALSE;
+		memcpy(direct.header, direct.next.header, CACHE_HEADER_SIZE);
+		snprintf(direct.name, sizeof(direct.name), "%s", direct.next.name);
+		snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", direct.next.maps_directory);
+		direct.prepared = TRUE;
+		direct.next.prepared = FALSE;
+	}
+	pthread_mutex_unlock(&direct.lock);
 	if (!direct.prepared || !name || strcasecmp(direct.name, name))
 	{
 		snprintf(why, (size_t)why_size, "no direct Halo 3 level was prepared for %s", name ? name : "?");
@@ -29955,6 +30046,8 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 H3_ALIGN void h3_level_direct_unload_named(char const *name)
 {
 	pthread_mutex_lock(&direct.lock);
+	if (!name || !name[0] || !strcasecmp(direct.next.name, name))
+		direct.next.prepared = FALSE;
 	if ((direct.made || direct.prepared) && (!name || !name[0] || !strcasecmp(direct.name, name)))
 	{
 		platform_log("h3 level: %s: the direct level let go (%lu KB of memory)", direct.name, direct.kept_bytes / 1024);
