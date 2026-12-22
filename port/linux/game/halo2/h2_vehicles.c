@@ -642,6 +642,7 @@ static struct h2v_kind
 	},
 	/* (the levels' own turrets, which the level's script arms and nobody
 	rides, h3_auto_turret.c: Snowbound's defenders, with a gun of their own,
+	Sandbox's Guardians, high over the edges, with a warning beam and a killing one,
 	and The Pit's security cameras, which only look. Sandtrap's, 75 units up
 	and faded out 7 units off, are never seen: not made.
 	HALO_H3_AUTO_TURRETS=0: none made) */
@@ -649,6 +650,11 @@ static struct h2v_kind
 		"cov_defender", "vehicles\\warthog\\warthog", NULL, 0, NULL,
 		{ { "objects\\levels\\multi\\snowbound\\cov_defender\\cov_defender", { 0.0f, 0.0f, 0.0f } } },
 		"cov_defender", FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_auto_turret_seats, TRUE, NULL, TRUE,
+	},
+	{
+		"sandbox_defender", "vehicles\\warthog\\warthog", NULL, 0, NULL,
+		{ { "objects\\levels\\dlc\\sandbox\\sandbox_defender\\sandbox_defender", { 0.0f, 0.0f, 0.0f } } },
+		"sandbox_defender", FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_auto_turret_seats, TRUE, NULL, TRUE,
 	},
 	{
 		"security_camera", "vehicles\\warthog\\warthog", NULL, 0, NULL,
@@ -670,6 +676,7 @@ struct h2v_vehicle
 	float gun_rounds_per_second_maximum;
 	float gun_rate_times[2];    /* (its barrel's spin up and down, seconds) */
 	float gun_error[2];         /* (its barrel's error angles, radians) */
+	float gun_error_times[2], gun_error_minimum;   /* (its barrel's error rise and fall times, seconds, and least error, radians) */
 	float gun_velocity;
 	float gun_tag_range;        /* (its projectile's maximum range, Halo 2's proj @E0, world units) */
 	float gun_gravity;          /* (its projectile's air gravity scale, 0x164) */
@@ -677,6 +684,7 @@ struct h2v_vehicle
 	button: its shots a second - one each fire recovery time -, its
 	projectile's speed, gravity scale and guided turn rate) */
 	float gun2_rate, gun2_velocity, gun2_gravity, gun2_guided;
+	float gun2_range;           /* (a Halo 3 second barrel's projectile: its maximum range; 0 the stand-in's) */
 	long gun2_projectile;       /* (Halo 2's: its damage and effects, h2w_projectile_write) */
 	float gun_damage[3];
 	float gun_radius[2];
@@ -3420,6 +3428,9 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			v->gun_rate_times[1] = h2w_read_real(cache, block + 0x10);
 			v->gun_error[0] = h2w_read_real(cache, block + 0x74);
 			v->gun_error[1] = h2w_read_real(cache, block + 0x78);
+			v->gun_error_times[0] = h2w_read_real(cache, block + 0x38);
+			v->gun_error_times[1] = h2w_read_real(cache, block + 0x3C);
+			v->gun_error_minimum = h2w_read_real(cache, block + 0x70);
 			/* (a single shot's: its recovery its time) */
 			if (v->gun_rounds_per_second <= 0.0f && h2w_read_real(cache, block + 0x20) > 0.0f)
 				v->gun_rounds_per_second = 1.0f / h2w_read_real(cache, block + 0x20);
@@ -6240,6 +6251,35 @@ Halo 2's is) */
 						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_lower_bound)), v->gun_error[0]);
 						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_upper_bound)), v->gun_error[1]);
 					}
+					/* (the barrel's error rise and fall times and its least
+					error, Halo 2's barrel's @38, @3C and @70 as a hand-held
+					weapon's - h2_weapons.c -, not the stand-in's: the Warthog
+					chaingun's spread grows over 3 s held and settles in 1 s;
+					the Wraith's mortar keeps the stand-in's, as its angles) */
+					if ((!h2v_kinds[v->kind].gun_bolt || !h2v_kinds[v->kind].gun_arc) && v->gun_error[1] > 0.0f && !getenv("HALO_H2_GUN_ERROR_TIMES_OLD"))
+					{
+						int q;
+
+						platform_log("h2 vehicles: %s: its gun's error rise %.2f s fall %.2f s least %.3f deg (the stand-in's %.2f s, %.2f s, %.3f deg)",
+							v->name, v->gun_error_times[0], v->gun_error_times[1], v->gun_error_minimum * 57.29578f,
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, error_acceleration_time))),
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, error_deceleration_time))),
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_inner_cone_angle))) * 57.29578f);
+						for (q = 0; q < 2; q++)
+						{
+							float time = v->gun_error_times[q] > 0.0f ? v->gun_error_times[q] : 0.0f;
+
+							writef(region_at(r, triggers + (q ? offsetof(struct weapon_trigger_definition, error_deceleration_time) :
+								offsetof(struct weapon_trigger_definition, error_acceleration_time))), time);
+							writef(region_at(r, triggers + (q ? offsetof(struct weapon_trigger_definition, runtime_error_deceleration_time) :
+								offsetof(struct weapon_trigger_definition, runtime_error_acceleration_time))),
+								time > 0.0f ? 1.0f / (time * 30.0f) : 1.0f);
+						}
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_inner_cone_angle)),
+							v->gun_error_minimum > 0.0f ? v->gun_error_minimum : 0.0f);
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, initial_error)), 0.0f);
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, final_error)), 1.0f);
+					}
 				}
 				if (base_projectile >= 0 && h2w_root(r, instances, base_projectile))
 				{
@@ -6471,6 +6511,8 @@ Halo 2's is) */
 							}
 							writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.air_gravity_scale)), v->gun2_gravity);
 							writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.guided_angular_velocity)), v->gun2_guided);
+							if (v->gun2_range > 0.0f)
+								writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.maximum_range)), v->gun2_range);
 							if (v->gun2_velocity > 0.0f)
 							{
 								writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.initial_velocity)), v->gun2_velocity / 30.0f);
