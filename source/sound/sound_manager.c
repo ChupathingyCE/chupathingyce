@@ -772,6 +772,9 @@ boolean sound_mono_44k_enabled;
 /* (and its stereo sounds: placed in the world on the stereo 3D channels,
 played unplaced (a local player's own: h2_sound_local) on the stereo ones) */
 boolean sound_stereo_3d_enabled;
+/* (and, of a sound's like ones at its class's limit, the one that has played
+longest gives its channel up, as in Halo 2: sound_find_like_channel) */
+boolean sound_like_channel_oldest;
 #endif
 
 /* ---------- public code */
@@ -2451,6 +2454,31 @@ static short sound_find_like_channel(
 		&sound->source);
 	short index;
 
+	HALO2({
+		/* (port, a Halo 2 level's sounds: h2_sound.c) Halo 2's choice: of
+		the like sounds that have played their class's preemption time, the
+		one that has played longest */
+		if (sound_like_channel_oldest)
+		{
+			long oldest_age = 0;
+			short oldest_channel_index = NONE;
+
+			for (index = 0; index < channel_count; index++)
+			{
+				long age = (long)(sound_manager_globals.render_time -
+					sound_get(channel_get(channel_indices[index])->sound_index)->start_time);
+
+				if (age >= sound_class_get(definition->sound_class)->preemption_time && age > oldest_age)
+				{
+					oldest_age = age;
+					oldest_channel_index = channel_indices[index];
+				}
+			}
+
+			return oldest_channel_index;
+		}
+	})
+
 	for (index = 0; index < channel_count; index++)
 	{
 		short channel_index = channel_indices[index];
@@ -2525,6 +2553,7 @@ static void update_channel_for_impulse_sound(
 			sound_cache_sound_loaded(permutation));
 		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, sound->pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 		channel_queue_sound(channel_index, permutation);
 		sound->playing_channel_index = channel_index;
 	}
@@ -3202,6 +3231,7 @@ static void update_channel_for_looping_sound(
 			sound_cache_sound_loaded(permutation));
 		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 		channel_queue_sound(channel_index, permutation);
 		sound->playing_channel_index = channel_index;
 	}
@@ -3347,6 +3377,7 @@ static void update_channel_for_looping_sound(
 			sound->permutation_index,
 			struct sound_permutation)->gain;
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
+		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 	}
 
 	sound_manager_globals.platform_definition->channel_update(channel_index);
