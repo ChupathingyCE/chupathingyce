@@ -9255,6 +9255,10 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 			return;
 		width = (GLsizei)depth->target.gl_width;
 		height = (GLsizei)depth->target.gl_height;
+		/* (with multisampling the depth is drawn into the target's renderbuffer: its samples put into the texture
+		first, as the post passes do - else the copy held the texture's stale depth, the water's bed read as at the
+		camera and the water left out of the picture) */
+		render_target_resolve(&depth->target);
 		if (!halo2_custom_extra_state.texture)
 			glGenTextures(1, &halo2_custom_extra_state.texture);
 		if (halo2_custom_extra_state.width != width || halo2_custom_extra_state.height != height)

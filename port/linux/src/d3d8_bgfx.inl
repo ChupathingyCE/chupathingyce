@@ -11162,8 +11162,9 @@ static BOOL bg_initialize(void)
 /* a Halo 3 level's frame pass, its decorators */
 #include "h3_frame_bgfx.inl"
 #include "h3_foliage_bgfx.inl"
-/* its material passes */
+/* its material passes, its water */
 #include "h3_materials_bgfx.inl"
+#include "h3_water_bgfx.inl"
 #endif
 
 /* HALO_BGFX_SHADER_CHECK (game issue #1833) */
