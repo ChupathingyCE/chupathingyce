@@ -25753,9 +25753,11 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					flag_type = 0;
 				else if (path && strstr(path, "\\multi\\oddball\\oddball_ball_spawn_point"))
 					flag_type = 2;
-				else if (path && strstr(path, "\\multi\\teleporter") && strstr(path, "sender"))
+				/* (objects\multi\teleporter_sender and _reciever, and a level's own under its folder: Cold Storage's
+				objects\levels\dlc\chillout\teleporter_sender, _reciever) */
+				else if (path && strstr(path, "\\teleporter_sender\\"))
 					flag_type = 6, team = mp[0xE];
-				else if (path && strstr(path, "\\multi\\teleporter") && (strstr(path, "reciever") || strstr(path, "receiver")))
+				else if (path && (strstr(path, "\\teleporter_reciever\\") || strstr(path, "\\teleporter_receiver\\")))
 					flag_type = 7, team = mp[0xE];
 				/* (a two-way teleporter - objects\multi\teleporter_2way, Avalanche's - both sends and receives:
 				a sender and a receiver here, joined to the other two-way ones of its channel below) */
