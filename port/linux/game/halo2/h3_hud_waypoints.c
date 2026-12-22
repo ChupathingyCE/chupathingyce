@@ -860,7 +860,9 @@ void h3_hud_waypoints_players(short local_player_index)
 		struct unit_datum *unit;
 		real_point3d head;
 		float x, y;
-		short state = _navpoint_color_standing_by;
+		/* (at rest the triangle is the navpoint normal colour; the player
+		navpoint colours are for what he is doing) */
+		short state = _navpoint_color_normal;
 
 		if (iterator.datum_index == player_index || player->team_index != own->team_index || unit_index == NONE ||
 			!object_try_and_get_and_verify_type(unit_index, _object_mask_unit))
@@ -898,7 +900,7 @@ void h3_hud_waypoints_players(short local_player_index)
 			}
 		}
 		/* (taking damage: while his recent damage lasts - not measured) */
-		if (state == _navpoint_color_standing_by && (unit->object.recent_body_damage > 0.0f || unit->object.recent_shield_damage > 0.0f))
+		if (state == _navpoint_color_normal && (unit->object.recent_body_damage > 0.0f || unit->object.recent_shield_damage > 0.0f))
 			state = _navpoint_color_taking_damage;
 		if (!h3w_project(&head, &x, &y))
 			continue;
