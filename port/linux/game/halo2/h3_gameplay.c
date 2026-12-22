@@ -710,10 +710,14 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	*frames = animation->frame_count;
 	*key = animation->private_key_frame_index;
 	*fire = animation->private_second_key_frame_index;
-	/* (no frame to fire from: at the end, the rounds in at the key frame
-	still - the Elite's SMG) */
 	if (*fire == NONE && definition != weapon_definition_get(weapon->definition_index))
+	{
+		/* (no frame to fire from: not before the reload ends, however short
+		the holder's own reload is; the rounds still go in at the key frame -
+		the Elite's SMG, ready at 49 of 50) */
 		*fire = (short)(*frames - 1);
+	}
+	else
 	{
 		/* (animation round 1, spec h3/animation.md AN-6: usable at the
 		first-person allow-interrupt frame or the third-person reload's
