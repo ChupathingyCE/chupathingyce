@@ -2409,10 +2409,32 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					float rest = 9.0f * fabsf(scale[1]) / grow[1], tall = 9.0f * fabsf(scale[1]);
 					float middle_x, middle_y;
 
+					float const *rgb = output_color(&item->render, 0);
+					float faded[3];
+					int c;
+
 					snprintf(text, sizeof(text), "+%ld", (long)(value + 0.5f));
 					middle_x = x + 0.5f * text_width(text, rest);
 					middle_y = y + 6.0f * scale[1] / grow[1] + 0.5f * rest;
-					text_draw(text, middle_x - 0.5f * text_width(text, tall), middle_y - 0.5f * tall, tall, output_color(&item->render, 0), alpha);
+					/* (it fades out as the original's does, its shown colour by its alpha over what is behind: the colour
+					whose stored value, premultiplied, is alpha x the stored value of its own) */
+					for (c = 0; c < 3; c++)
+					{
+						float low = 0.0f, high = rgb[c], goal = alpha * hud_encode(rgb[c]);
+						int step;
+
+						for (step = 0; step < 20 && alpha > 0.0f && hud_premultiplied() && h3_hud_gamma(); step++)
+						{
+							float mid = 0.5f * (low + high);
+
+							if (hud_encode(alpha * mid) < goal)
+								low = mid;
+							else
+								high = mid;
+						}
+						faded[c] = alpha > 0.0f && hud_premultiplied() && h3_hud_gamma() ? 0.5f * (low + high) : rgb[c];
+					}
+					text_draw(text, middle_x - 0.5f * text_width(text, tall), middle_y - 0.5f * tall, tall, faded, alpha);
 				}
 				else
 					text_draw(text, x, y + 6.0f * scale[1], 9.0f * fabsf(scale[1]), output_color(&item->render, 0), alpha);
