@@ -22,30 +22,50 @@ infected, -1 for a suicide or a betrayal):
   everyone human again and new zombies. After the third the game ends.
 - the points are Team Slayer's: one a kill of the other side, to the killer
   and to the side the killer is on then.
-- a zombie carries the energy sword where the level has one.
-Not from the disc's data, which lists none of these: that zombies carry the
-sword, that any death (not only a zombie's kill) infects, and how the next
-round's zombies are picked (the variant says "winner"; picked at random
-here). The humans' and zombies' own traits and the last human's are not
-applied.
+- a zombie has the zombie's traits of the built-in variant (below).
+Not from the disc's data: that any death (not only a zombie's kill) infects,
+and how the next round's zombies are picked (the variant says "winner";
+picked at random here).
 
 VIP (Halo 3's built-in variant: teams, 10 points to win, 1 point for killing
 the other team's VIP, respawn 5 s, the next VIP by "next kill"):
-- each team has one VIP: a living player picked at random 3 s into the game.
+- each team has one VIP: a living player picked at random as the game starts
+  (the original's lone player is its team's VIP by its 20th update).
 - only a kill of the other team's VIP scores. A team whose VIP dies has none
   until one of its players gets a kill, who becomes it; after 10 s without
   one a living player is picked at random.
-- the host's own screens mark each VIP with a nav point; a joined machine
-  sees the teams and the score only.
-The VIP's own traits are not applied (not in the disc's data read so far).
+- each VIP has a nav point on every screen, and the VIP's traits (below).
 
 Juggernaut (Halo 3's built-in variant: a random first juggernaut, 3 s after
 the game is without one; killing the juggernaut makes the killer it): this
 engine's own Juggernaut waits for the first kill instead, so on a Halo 3
 level a living player is picked at random after those 3 s.
 
+The players' traits, as the disc's built-in variants name them (the trait
+sets "infection_zombie", "infection_human_last_man", "juggernaut_juggernaut"
+and "vip_vip"; everything a set leaves unchanged is left alone):
+- a zombie: the energy sword alone, where the level has one, with a battery
+  that does not run down; no grenades; picks up no weapon; takes no seat of a
+  vehicle; three quarters of gravity.
+- the last human: a nav point everyone sees.
+- the juggernaut: shields of twice the strength, recharging at half the
+  rate; 125 % damage dealt; everyone's speed; takes no seat of a vehicle; a
+  nav point everyone sees (the stock game's own).
+- a VIP: shields of twice the strength, recharging at half the rate; damage
+  resistance 90 % (a ninth more damage taken); the magnum in hand; rides as a
+  passenger only; a nav point everyone sees.
+Shields of half the rate wait twice as long after a hit before they recharge
+(10 s), then rise through normal strength to the role's without a stop, as
+measured on the original's VIP and juggernaut. A new body has its role's
+full shields; a living player given the role keeps what he has and it rises
+from there at once; one who loses the role is cut back to full normal
+shields. That a set's weapon is
+given to a living player at once is the reading taken here, not measured.
+HALO_H3_TRAITS=0: none of these but the zombie's sword.
+
 HALO_H3_GAMETYPES_LOG=1: each change logged. Host authoritative: a client
-does none of this.
+does none of this but the nav points, the seats refused and its own players'
+gravity; it has the VIPs from the host in the Slayer state's target bytes.
 */
 
 #include "cseries.h"
@@ -54,12 +74,14 @@ does none of this.
 #include "game/game_engine_playlist.h"
 #include "game/players.h"
 #include "interface/hud_messaging.h"
+#include "items/weapons.h"
 #include "math/real_math.h"
 #include "memory/data.h"
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files.h"
 #include "text/unicode.h"
+#include "units/unit_definitions.h"
 #include "units/units.h"
 
 #include "h2_port.h"
@@ -94,9 +116,55 @@ enum
 	H3GT_ROUND_START_TICKS = TICKS_PER_SECOND,
 	H3GT_ROUND_END_TICKS = 3 * TICKS_PER_SECOND,
 	H3GT_ROUND_SETTLE_TICKS = 10,
-	H3GT_VIP_START_TICKS = 3 * TICKS_PER_SECOND,
+	H3GT_VIP_START_TICKS = 10,
 	H3GT_VIP_WAIT_TICKS = 10 * TICKS_PER_SECOND,
 	H3GT_JUGGERNAUT_DELAY_TICKS = 3 * TICKS_PER_SECOND,
+	/* a player's role, by the game type */
+	_h3gt_role_none = 0,
+	_h3gt_role_zombie,
+	_h3gt_role_last_human,
+	_h3gt_role_juggernaut,
+	_h3gt_role_vip,
+	/* which seats a role may take */
+	_h3gt_vehicles_full = 0,
+	_h3gt_vehicles_passenger,
+	_h3gt_vehicles_none,
+	/* the nav point of Infection's last human (0 and 1 are the VIPs', a team's each) */
+	H3GT_GOAL_LAST_HUMAN = 2,
+	/* this engine's Juggernaut: the ball type and the trait its juggernaut has */
+	H3GT_ODDBALL_JUGGERNAUT = 2,
+	/* ... and its "speed with ball" that leaves the speed alone */
+	H3GT_ODDBALL_SPEED_NORMAL = 1,
+	/* Halo 3's shields: the delay before they recharge, the ticks a full recharge takes */
+	H3GT_SHIELD_DELAY_TICKS = 5 * TICKS_PER_SECOND,
+	H3GT_SHIELD_RECHARGE_TICKS = 2 * TICKS_PER_SECOND,
+};
+
+/* the least a hit takes from the shields (a fraction of normal strength): a smaller fall is the game letting shields
+past normal strength run down */
+#define H3GT_SHIELD_HIT 0.002f
+
+/* a role's traits: what the disc's built-in variant changes for it */
+struct h3gt_traits
+{
+	real damage;            /* dealt */
+	real resistance;        /* damage taken is divided by it */
+	real shield_multiplier;
+	real shield_recharge;
+	real gravity;
+	byte vehicles;
+	boolean sword_only;     /* the energy sword alone, never run down, no grenades, no pick-up */
+	boolean magnum;         /* the magnum in hand */
+	boolean waypoint;       /* a nav point everyone sees */
+};
+
+static struct h3gt_traits const h3gt_role_traits[] =
+{
+	/* none */       { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, _h3gt_vehicles_full, FALSE, FALSE, FALSE },
+	/* zombie */     { 1.0f, 1.0f, 1.0f, 1.0f, 0.75f, _h3gt_vehicles_none, TRUE, FALSE, FALSE },
+	/* last human */ { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, _h3gt_vehicles_full, FALSE, FALSE, TRUE },
+	/* juggernaut */ { 1.25f, 1.0f, 2.0f, 0.5f, 1.0f, _h3gt_vehicles_none, FALSE, FALSE, TRUE },
+	/* VIP */        { 1.0f, 0.9f, 2.0f, 0.5f, 1.0f, _h3gt_vehicles_passenger, FALSE, TRUE, TRUE },
 };
 
 /* the game type's bytes in the variant, where Slayer's are (Slayer's three
@@ -132,6 +200,14 @@ static struct
 	long vip_next[2];
 	/* Juggernaut: the tick the game was first seen without one */
 	long juggernaut_none_tick;
+	/* the traits: each player's role as last seen, and the unit and shield it was last worked on */
+	byte role[H3GT_PLAYERS];
+	long trait_unit[H3GT_PLAYERS];
+	real trait_shield[H3GT_PLAYERS];
+	/* (a role's own weapon being put in its hands: not a pick-up) */
+	boolean giving;
+	/* ... and the ticks left before shields past normal strength recharge (the recharge delay, from the last hit) */
+	long trait_delay[H3GT_PLAYERS];
 	/* the level's territories */
 	long territory_count;
 	real_point3d territory_centers[MAXIMUM_TERRITORIES];
@@ -140,6 +216,15 @@ static struct
 	real territory_above[MAXIMUM_TERRITORIES];
 	char territory_map[64];
 } h3gt = { .vip = { NONE, NONE }, .vip_next = { NONE, NONE }, .juggernaut_none_tick = NONE };
+
+static boolean h3gt_traits_on(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_TRAITS") && !atoi(getenv("HALO_H3_TRAITS"));
+	return !off;
+}
 
 static boolean h3gt_log(void)
 {
@@ -211,9 +296,12 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 		h3gt_build(variant, _h3gt_vip);
 	else if (!strcmp(name, "juggernaut") && halo3_mode_active())
 	{
-		/* (Halo 3's: 10 points, respawn 5 s, a suicide 10 s more) */
+		/* (Halo 3's: 10 points, respawn 5 s, a suicide 10 s more; its juggernaut runs at everyone's speed - this
+		engine's is slowed to three quarters) */
 		build_game_variant_juggernaut(variant);
 		variant->universal_variant.suicide_penalty = 10 * TICKS_PER_SECOND;
+		if (h3gt_traits_on())
+			variant->game_engine_variant.oddball.speed_with_ball = H3GT_ODDBALL_SPEED_NORMAL;
 	}
 	else if (!strcmp(name, "territories") && halo3_mode_active())
 	{
@@ -301,6 +389,9 @@ static void h3gt_new_game(void)
 		h3gt.vip_lost_tick[k] = NONE;
 	}
 	h3gt.juggernaut_none_tick = NONE;
+	csmemset(h3gt.role, 0, sizeof(h3gt.role));
+	for (k = 0; k < H3GT_PLAYERS; k++)
+		h3gt.trait_unit[k] = NONE;
 }
 
 /* ---------- Infection */
@@ -333,9 +424,24 @@ static void h3gt_arm_zombie(long player_index, struct player_datum *player)
 		weapon_index = object_new(&data);
 		if (weapon_index != NONE)
 		{
+			long held[MAXIMUM_WEAPONS_PER_UNIT];
+			short k;
+
+			memcpy(held, unit_get(player->unit_index)->unit.weapon_object_indices, sizeof(held));
 			unit_drop_current_weapon(player->unit_index, TRUE);
+			/* (a zombie picks up no weapon: this one is given) */
+			h3gt.giving = TRUE;
 			if (!unit_add_weapon_to_inventory(player->unit_index, weapon_index, TRUE))
 				object_delete(weapon_index);
+			h3gt.giving = FALSE;
+			/* (the sword alone: the weapon the body came with is gone, not left on the ground) */
+			for (k = 0; k < MAXIMUM_WEAPONS_PER_UNIT && h3gt_traits_on(); k++)
+			{
+				struct object_datum *old = held[k] != NONE ? object_try_and_get(held[k]) : NULL;
+
+				if (old && old->object.parent_object_index == NONE)
+					object_delete(held[k]);
+			}
 		}
 	}
 	if (h3gt_log())
@@ -499,19 +605,353 @@ static void h3gt_vip_update(void)
 			{
 				h3gt_vip_set(team, players[random_range(0, (short)count)], "picked at random");
 			}
-			game_engine_clear_goal_position((short)team);
+		}
+	}
+}
+
+/* ---------- the traits */
+
+boolean h3_gametypes_refuses_seat(long unit_index, long target_unit_index, short seat_index);
+real h3_gametypes_gravity_scale(long player_index);
+
+static boolean h3gt_juggernaut_game(void)
+{
+	struct game_variant const *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+
+	return variant && variant->game_engine_index == game_engine_oddball &&
+		variant->game_engine_variant.oddball.oddball_ball_type == H3GT_ODDBALL_JUGGERNAUT && h3_level_direct_loaded();
+}
+
+/* a player's role now. A client has the teams, the juggernaut and the VIPs from the host */
+static long h3gt_role(long player_index)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	long kind;
+
+	if (!player || !h3gt_traits_on() || !game_engine_running())
+		return _h3gt_role_none;
+	if (h3gt_juggernaut_game())
+	{
+		long trait = game_engine_get_variant()->game_engine_variant.oddball.trait_with_ball;
+
+		return trait && game_engine_test_trait(player_index, trait) ? _h3gt_role_juggernaut : _h3gt_role_none;
+	}
+	kind = h3gt_kind();
+	if (kind == _h3gt_vip)
+		return VALID_INDEX(player->team_index, 2) && h3gt.vip[player->team_index] == player_index ? _h3gt_role_vip : _h3gt_role_none;
+	if (kind == _h3gt_infection && (h3gt.assigned || !h3gt_host()))
+	{
+		long players[H3GT_PLAYERS];
+
+		if (player->team_index == H3GT_ZOMBIES)
+			return _h3gt_role_zombie;
+		if (h3gt_players(players, H3GT_PLAYERS, H3GT_HUMANS, FALSE) == 1 && h3gt_players(players, H3GT_PLAYERS, H3GT_ZOMBIES, FALSE) >= 1)
+			return _h3gt_role_last_human;
+	}
+	return _h3gt_role_none;
+}
+
+static struct h3gt_traits const *h3gt_traits_of(long player_index)
+{
+	return &h3gt_role_traits[h3gt_role(player_index)];
+}
+
+static long h3gt_find_weapon(char const *part)
+{
+	struct tag_iterator tags;
+	long tag_index;
+
+	tag_iterator_new(&tags, 'weap');
+	while ((tag_index = tag_iterator_next(&tags)) != NONE)
+	{
+		char const *name = tag_get_name(tag_index);
+
+		if (name && strstr(name, part))
+			return tag_index;
+	}
+	return NONE;
+}
+
+/* a role's weapon put in the unit's hand in place of the one there, unless it holds one already */
+static void h3gt_give_weapon(long unit_index, char const *part)
+{
+	long definition_index = h3gt_find_weapon(part), weapon_index;
+	struct unit_datum *unit = unit_get(unit_index);
+	struct object_placement_data data;
+	short k;
+
+	if (definition_index == NONE)
+		return;
+	for (k = 0; k < MAXIMUM_WEAPONS_PER_UNIT; k++)
+	{
+		struct object_datum *held = unit->unit.weapon_object_indices[k] != NONE ? object_try_and_get(unit->unit.weapon_object_indices[k]) : NULL;
+
+		if (held && held->definition_index == definition_index)
+			return;
+	}
+	object_placement_data_new(&data, definition_index, NONE);
+	data.position = unit->object.position;
+	weapon_index = object_new(&data);
+	if (weapon_index == NONE)
+		return;
+	if (VALID_INDEX(unit->unit.current_weapon_index, MAXIMUM_WEAPONS_PER_UNIT) &&
+		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] != NONE)
+	{
+		long old = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
+
+		unit_drop_current_weapon(unit_index, TRUE);
+		if (object_try_and_get(old) && object_get(old)->object.parent_object_index == NONE)
+			object_delete(old);
+	}
+	if (!unit_add_weapon_to_inventory(unit_index, weapon_index, TRUE))
+		object_delete(weapon_index);
+}
+
+/* (the log, once a second) a player with a role: its shields, weapons and grenades, and which seats of the nearest
+vehicle it may take */
+static void h3gt_traits_log(long player_index, long absolute, long role, struct unit_datum *unit)
+{
+	struct object_iterator vehicles;
+	struct object_datum *vehicle;
+	char weapons[160] = "", seats[96] = "no vehicle";
+	long nearest = NONE, used = 0;
+	real best = 1e12f;
+	short k;
+
+	for (k = 0; k < MAXIMUM_WEAPONS_PER_UNIT; k++)
+	{
+		struct object_datum *weapon = unit->unit.weapon_object_indices[k] != NONE ? object_try_and_get(unit->unit.weapon_object_indices[k]) : NULL;
+		char const *name = weapon ? tag_get_name(weapon->definition_index) : NULL;
+
+		if (name && used < (long)sizeof(weapons) - 48)
+			used += snprintf(weapons + used, sizeof(weapons) - used, "%s%s", used ? "," : "", strrchr(name, '\\') ? strrchr(name, '\\') + 1 : name);
+	}
+	object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+	while ((vehicle = (struct object_datum *)object_iterator_next(&vehicles)) != NULL)
+	{
+		real d = distance_squared3d(&vehicle->object.position, &unit->object.position);
+
+		if (d < best)
+			best = d, nearest = vehicles.index;
+	}
+	if (nearest != NONE)
+	{
+		struct unit_definition *definition = unit_definition_get(object_get(nearest)->definition_index);
+		long driver = 0, gunner = 0, passenger = 0;
+
+		for (k = 0; k < definition->unit.seats.count; k++)
+		{
+			boolean refused = h3_gametypes_refuses_seat(player_get(player_index)->unit_index, nearest, k);
+
+			if (unit_seat_is_driver(nearest, k))
+				driver += !refused;
+			else if (unit_seat_is_gunner(nearest, k))
+				gunner += !refused;
+			else
+				passenger += !refused;
+		}
+		snprintf(seats, sizeof(seats), "seats allowed: driver %ld gunner %ld passenger %ld of %ld", driver, gunner, passenger,
+			(long)definition->unit.seats.count);
+	}
+	platform_log("h3 gametypes %ld: traits: player %ld role %ld: shield %.3f (stun %d), speed %.2f, weapons %s, grenades %d %d, gravity %.2f, %s%s",
+		(long)game_time_get(), absolute, role, unit->object.shield_vitality, (int)unit->object.shield_stun_ticks,
+		player_get(player_index)->speed_multiplier, weapons,
+		(int)unit->unit.grenade_counts[0], (int)unit->unit.grenade_counts[1], h3_gametypes_gravity_scale(player_index), seats,
+		unit->object.parent_object_index != NONE ? ", in a seat" : "");
+}
+
+/* (each tick, the host) each living player's traits kept on its body */
+static void h3gt_traits_update(void)
+{
+	long players[H3GT_PLAYERS], count = h3gt_players(players, H3GT_PLAYERS, NONE, FALSE), k;
+
+	for (k = 0; k < count; k++)
+	{
+		long absolute = h3gt_absolute(players[k]), role = h3gt_role(players[k]), was;
+		struct h3gt_traits const *traits = &h3gt_role_traits[role];
+		struct player_datum *player = player_get(players[k]);
+		struct unit_datum *unit;
+		boolean new_body;
+
+		if (absolute == NONE)
+			continue;
+		was = h3gt.role[absolute];
+		h3gt.role[absolute] = (byte)role;
+		if (!h3gt_living(player))
+		{
+			h3gt.trait_unit[absolute] = NONE;
 			continue;
 		}
-		/* (its nav point, over its head, for everyone but itself) */
-		if (h3gt_living(vip))
+		unit = unit_get(player->unit_index);
+		new_body = h3gt.trait_unit[absolute] != player->unit_index;
+		if (was != role && h3gt_log())
+			platform_log("h3 gametypes %ld: traits: player %ld role %ld -> %ld", (long)game_time_get(), absolute, was, role);
+		/* shields: a new body has the role's full strength; a living player given the role keeps the shields he has,
+		which rise to the role's strength at its rate at once (the original's new juggernaut: from normal strength to
+		twice it in 120 updates); one who loses it is cut back to full normal shields */
+		if (was != role || new_body)
 		{
-			real_point3d position = object_get(vip->unit_index)->object.position;
+			if (new_body && traits->shield_multiplier > 1.0f)
+				unit->object.shield_vitality *= traits->shield_multiplier;
+			else if (unit->object.shield_vitality > traits->shield_multiplier)
+				unit->object.shield_vitality = traits->shield_multiplier;
+			if (traits->magnum)
+				h3gt_give_weapon(player->unit_index, "magnum");
+			h3gt.trait_shield[absolute] = unit->object.shield_vitality;
+			h3gt.trait_delay[absolute] = 0;
+		}
+		h3gt.trait_unit[absolute] = player->unit_index;
+		if (traits->shield_multiplier > 1.0f || traits->shield_recharge != 1.0f)
+		{
+			real now = unit->object.shield_vitality, last = h3gt.trait_shield[absolute];
 
-			game_engine_set_goal_position((short)team, &position, 0.8f, "default", NONE, NONE, h3gt.vip[team]);
+			/* (as measured on the original's VIP, whose shields recharge at half the rate: after a hit they stay where
+			they are for 300 updates - the usual 150 over the rate -, then rise a 120th of normal strength an update -
+			the usual 60th times the rate -, through normal strength and on to the role's, without a stop.
+			The game here recharges to normal strength only, at its own rate and after its own delay, and lets
+			stronger shields run down: until the role's delay is over nothing rises and nothing runs down; after it
+			the shields rise at the role's rate, whatever the game added) */
+			if (now < last - H3GT_SHIELD_HIT)
+				h3gt.trait_delay[absolute] = (long)((real)H3GT_SHIELD_DELAY_TICKS / traits->shield_recharge + 0.5f);
+			else
+			{
+				if (h3gt.trait_delay[absolute] > 0)
+					h3gt.trait_delay[absolute]--;
+				now = last;
+				if (h3gt.trait_delay[absolute] <= 0 && now < traits->shield_multiplier)
+					now = MIN(now + traits->shield_recharge / (real)H3GT_SHIELD_RECHARGE_TICKS, traits->shield_multiplier);
+			}
+			unit->object.shield_vitality = now;
+		}
+		h3gt.trait_shield[absolute] = unit->object.shield_vitality;
+		if (role != _h3gt_role_none && h3gt_log() && game_time_get() % TICKS_PER_SECOND == 0)
+			h3gt_traits_log(players[k], absolute, role, unit);
+		if (traits->sword_only)
+		{
+			short w;
+
+			csmemset(unit->unit.grenade_counts, 0, sizeof(unit->unit.grenade_counts));
+			for (w = 0; w < MAXIMUM_WEAPONS_PER_UNIT; w++)
+			{
+				struct weapon_datum *weapon = unit->unit.weapon_object_indices[w] != NONE ?
+					(struct weapon_datum *)object_try_and_get(unit->unit.weapon_object_indices[w]) : NULL;
+
+				if (weapon)
+					weapon->weapon.age = 0.0f;
+			}
+		}
+	}
+}
+
+/* (each tick, every machine) the nav points everyone sees: the VIPs' (a team's each) and the last human's */
+static void h3gt_waypoints_update(long kind)
+{
+	long team;
+
+	if (kind == _h3gt_vip)
+	{
+		for (team = 0; team < 2; team++)
+		{
+			struct player_datum *vip = h3gt.vip[team] != NONE ? player_try_and_get(h3gt.vip[team]) : NULL;
+
+			if (vip && h3gt_living(vip))
+			{
+				real_point3d position = object_get(vip->unit_index)->object.position;
+
+				game_engine_set_goal_position((short)team, &position, 0.8f, "default", NONE, NONE, h3gt.vip[team]);
+			}
+			else
+				game_engine_clear_goal_position((short)team);
+		}
+	}
+	else if (kind == _h3gt_infection)
+	{
+		long players[H3GT_PLAYERS], count = h3gt_players(players, H3GT_PLAYERS, H3GT_HUMANS, TRUE);
+
+		if (count == 1 && h3gt_role(players[0]) == _h3gt_role_last_human)
+		{
+			real_point3d position = object_get(player_get(players[0])->unit_index)->object.position;
+
+			game_engine_set_goal_position(H3GT_GOAL_LAST_HUMAN, &position, 0.8f, "default", NONE, NONE, players[0]);
 		}
 		else
-			game_engine_clear_goal_position((short)team);
+			game_engine_clear_goal_position(H3GT_GOAL_LAST_HUMAN);
 	}
+}
+
+/* (game_engine.c, the damage one player deals another) the roles' share: the juggernaut's 125 % in place of this
+engine's own 150 %, a VIP's damage resistance of 90 % */
+real h3_gametypes_damage_scale(long damaging_player_index, long damaged_player_index)
+{
+	real scale = 1.0f;
+
+	if (!h3_level_direct_loaded() || !game_engine_running())
+		return 1.0f;
+	if (h3gt_role(damaging_player_index) == _h3gt_role_juggernaut)
+		scale *= h3gt_role_traits[_h3gt_role_juggernaut].damage / 1.5f;
+	else
+		scale *= h3gt_traits_of(damaging_player_index)->damage;
+	scale /= h3gt_traits_of(damaged_player_index)->resistance;
+	if (scale != 1.0f && h3gt_log())
+		platform_log("h3 gametypes %ld: traits: damage of player %ld on player %ld scaled %.3f", (long)game_time_get(),
+			h3gt_absolute(damaging_player_index), h3gt_absolute(damaged_player_index), scale);
+	return scale;
+}
+
+/* (bipeds.c, a player's body in the air) the role's share of gravity */
+real h3_gametypes_gravity_scale(long player_index)
+{
+	if (!h3_level_direct_loaded() || !game_engine_running())
+		return 1.0f;
+	return h3gt_traits_of(player_index)->gravity;
+}
+
+/* (units.c, a unit asking for a seat) whether the player's role refuses it: every seat, or all but a passenger's */
+boolean h3_gametypes_refuses_seat(long unit_index, long target_unit_index, short seat_index)
+{
+	struct unit_datum *unit;
+	byte vehicles;
+
+	if (!h3_level_direct_loaded() || !game_engine_running() || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
+		return FALSE;
+	vehicles = h3gt_traits_of(unit->unit.player_index)->vehicles;
+	if (vehicles == _h3gt_vehicles_none)
+		return TRUE;
+	return vehicles == _h3gt_vehicles_passenger &&
+		(unit_seat_is_driver(target_unit_index, seat_index) || unit_seat_is_gunner(target_unit_index, seat_index));
+}
+
+/* (game_engine.c, a unit about to pick a weapon up) whether the player's role picks up none */
+boolean h3_gametypes_refuses_pick_up(long unit_index)
+{
+	struct unit_datum *unit;
+
+	if (!h3_level_direct_loaded() || !game_engine_running() || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
+		return FALSE;
+	return !h3gt.giving && h3gt_traits_of(unit->unit.player_index)->sword_only;
+}
+
+/* (game_engine_slayer.c, the host's Slayer state) the byte the state carries for a player: in a VIP game his team's
+VIP, so every machine knows both; and that byte taken by a client */
+long h3_gametypes_state_target(long player_index, long target)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (h3gt_kind() != _h3gt_vip || !player || !VALID_INDEX(player->team_index, 2))
+		return target;
+	return h3gt.vip[player->team_index];
+}
+
+void h3_gametypes_state_target_read(long player_index, long target)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (h3gt_kind() != _h3gt_vip || h3gt_host() || !player || !VALID_INDEX(player->team_index, 2))
+		return;
+	if (h3gt.vip[player->team_index] != target)
+		platform_log("h3 gametypes %ld: vip: the host says team %ld's VIP is player %ld", (long)game_time_get(), (long)player->team_index,
+			h3gt_absolute(target));
+	h3gt.vip[player->team_index] = target;
 }
 
 /* ---------- the game's hooks */
@@ -520,17 +960,43 @@ static void h3gt_vip_update(void)
 void h3_gametypes_update(void)
 {
 	long kind = h3gt_kind(), now;
+	boolean juggernaut = h3gt_juggernaut_game();
 
-	if (kind == _h3gt_none || !h3gt_host())
+	if (kind == _h3gt_none && !juggernaut)
 		return;
 	now = game_time_get();
 	if (now < h3gt.last_tick || h3gt.last_tick == 0)
+	{
+		long juggernaut_none_tick = h3gt.juggernaut_none_tick;
+
 		h3gt_new_game();
+		/* (Juggernaut's own count, started by the stock game before this update) */
+		if (juggernaut)
+			h3gt.juggernaut_none_tick = juggernaut_none_tick;
+	}
 	h3gt.last_tick = MAX(now, 1);
-	if (kind == _h3gt_infection)
-		h3gt_infection_update();
-	else
-		h3gt_vip_update();
+	/* (Halo 3's juggernaut runs at everyone's speed; this engine's is slowed to three quarters. Set on the game's own
+	variant, on every machine, whichever way the game was started) */
+	if (juggernaut && h3gt_traits_on())
+	{
+		struct game_variant *variant = (struct game_variant *)game_engine_get_variant();
+
+		if (variant->game_engine_variant.oddball.speed_with_ball != H3GT_ODDBALL_SPEED_NORMAL)
+		{
+			variant->game_engine_variant.oddball.speed_with_ball = H3GT_ODDBALL_SPEED_NORMAL;
+			platform_log("h3 gametypes %ld: juggernaut: the juggernaut's speed is everyone's", now);
+		}
+	}
+	if (h3gt_host())
+	{
+		if (kind == _h3gt_infection)
+			h3gt_infection_update();
+		else if (kind == _h3gt_vip)
+			h3gt_vip_update();
+		if (h3gt_traits_on())
+			h3gt_traits_update();
+	}
+	h3gt_waypoints_update(kind);
 }
 
 /* (game_engine_should_end_game) a team game ends when only one team has players left. Infection is such a game on

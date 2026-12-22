@@ -6896,7 +6896,7 @@ boolean game_engine_allow_pick_up(
 	if (game_engine && game_engine->allow_pick_up)
 		allow_pick_up = game_engine->allow_pick_up(unit_index, weapon_index);
 
-	return allow_pick_up;
+	HALO2({ extern boolean h3_gametypes_refuses_pick_up(long unit_index); if (game_engine && h3_gametypes_refuses_pick_up(unit_index)) allow_pick_up = FALSE; /* port: Halo 3's Infection, a zombie picks up no weapon (h3_gametypes.c) */ }) return allow_pick_up;
 }
 
 boolean game_engine_picking_up(
@@ -9187,7 +9187,7 @@ real game_engine_get_damage_multiplier(
 		{
 			result *= 0.5f;
 		}
-		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ })
+		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ }) HALO2({ extern real h3_gametypes_damage_scale(long damaging_player_index, long damaged_player_index); result *= h3_gametypes_damage_scale(damaging_player_index, damaged_player_index); /* port: Halo 3's juggernaut and VIP traits (h3_gametypes.c) */ })
 	}
 #ifdef HALO_GAME_BROWSER
 	/* port: a Bomb game type's player traits (game_engine_bomb.c) */
