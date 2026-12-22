@@ -2059,6 +2059,11 @@ static boolean score_display_draw(short local_player_index, struct chud_values c
 	values = *unit_values;
 	values.grenade = NONE;
 	values.state[CHUD_STATE_SCOREBOARD] = (unsigned short)(0x0001 | (game.enemy_present ? 0x0002 : 0) | 0x0004 | (time_left ? 0x0020 : 0));
+	/* (who holds the game's object: CTF's flags its own bits, the ball's and the others' 6 and 7) */
+	if (global_variant.game_engine_index == game_engine_ctf)
+		values.state[CHUD_STATE_SCOREBOARD] |= (unsigned short)((game.friendly_holds ? 0x0100 : 0) | (game.enemy_holds ? 0x0200 : 0));
+	else
+		values.state[CHUD_STATE_SCOREBOARD] |= (unsigned short)((game.friendly_holds ? 0x0040 : 0) | (game.enemy_holds ? 0x0080 : 0));
 	values.score_friendly = (float)game.friendly;
 	values.score_enemy = (float)game.enemy;
 	values.score_maximum = (float)(game.goal > 0 ? game.goal : MAX(MAX(game.friendly, game.enemy), 1));

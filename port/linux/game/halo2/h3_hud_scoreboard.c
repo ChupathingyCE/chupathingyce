@@ -1496,6 +1496,23 @@ boolean h3_hud_scoreboard_values(short local_player_index, struct h3_hud_scorebo
 			player_color(best, values->enemy_color);
 	}
 	values->enemy_present = best != NONE;
+	{
+		struct data_iterator iterator;
+		struct player_datum *other;
+
+		data_iterator_new(&iterator, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			boolean friendly = values->teams ? other->team_index == me->team_index : iterator.datum_index == player_index;
+
+			if (other->quit_out_of_game || other->unit_index == NONE || !game_engine_player_has_flag(iterator.datum_index))
+				continue;
+			if (friendly)
+				values->friendly_holds = TRUE;
+			else
+				values->enemy_holds = TRUE;
+		}
+	}
 	return TRUE;
 }
 

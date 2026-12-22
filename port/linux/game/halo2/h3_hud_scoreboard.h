@@ -17,6 +17,8 @@ struct h3_hud_scoreboard_values
 	/* the player's (his team's) score and the best other's, the score to win (0: none) */
 	long friendly, enemy, goal;
 	boolean enemy_present;
+	/* the game's object (a flag, the ball) held by the player's side, by another */
+	boolean friendly_holds, enemy_holds;
 	/* the two bars' colours (red, green, blue: linear) */
 	float friendly_color[3], enemy_color[3];
 };
