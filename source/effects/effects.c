@@ -1859,7 +1859,7 @@ static void effect_generate_part(
 	}
 
 	return;
-} HALO2(static void effect_h2_acceleration( struct effect_datum *effect, struct effect_event_definition *event) { extern void h2_vehicle_effect_push(long object_index, real_point3d const *point, real_vector3d const *forward, real acceleration, real inner_cone, real outer_cone); short const *locations = (short const *)&event->unused018[4]; short i; if (*(unsigned long const *)&event->unused018[0] != H2_EFFECT_ACCELERATION_MARK || effect->object_index == NONE || effect->event_duration < 0.1f) { return; } for (i = 0; i < 2; i++) { long location_datum_index; struct effect_location_datum *instance; if (locations[i] < 0 || locations[i] >= (short)NUMBEROF(effect->location_datum_indices)) continue; location_datum_index = effect->location_datum_indices[locations[i]]; if ((instance = effect_location_get_next_instance( effect, &location_datum_index, _effect_camera_mode_independent_of_camera_mode)) != NULL) { real_point3d point = instance->matrix.position; real_vector3d forward = instance->matrix.forward; if (instance->node_designator != NONE) { real_matrix4x3 *node_matrix = effect_get_node_matrix(effect, instance->node_designator); matrix4x3_transform_point(node_matrix, &instance->matrix.position, &point); matrix4x3_transform_vector(node_matrix, &instance->matrix.forward, &forward); } h2_vehicle_effect_push(effect->object_index, &point, &forward, event->unused018[1], event->unused018[2], event->unused018[3]); } } })
+} HALO2(static void effect_h2_acceleration( struct effect_datum *effect, struct effect_event_definition *event) { extern void h2_vehicle_effect_push(long object_index, real_point3d const *point, real_vector3d const *forward, real acceleration, real inner_cone, real outer_cone); short const *locations = (short const *)&event->unused018[4]; short i; if (*(unsigned long const *)&event->unused018[0] != H2_EFFECT_ACCELERATION_MARK || effect->object_index == NONE || effect->event_duration < 0.1f) { return; } for (i = 0; i < 2; i++) { long location_datum_index; struct effect_location_datum *instance; if (locations[i] < 0 || locations[i] >= (short)NUMBEROF(effect->location_datum_indices)) continue; location_datum_index = effect->location_datum_indices[locations[i]]; if ((instance = effect_location_get_next_instance( effect, &location_datum_index, _effect_camera_mode_independent_of_camera_mode)) != NULL) { real_point3d point = instance->matrix.position; real_vector3d forward = instance->matrix.forward; if (instance->node_designator != NONE) { real_matrix4x3 *node_matrix = effect_get_node_matrix(effect, instance->node_designator); matrix4x3_transform_point(node_matrix, &instance->matrix.position, &point); matrix4x3_transform_vector(node_matrix, &instance->matrix.forward, &forward); } h2_vehicle_effect_push(effect->object_index, &point, &forward, event->unused018[1], event->unused018[2], event->unused018[3]); } } }) HALO2(static void effect_h3_screen_effect( struct effect_datum *effect, struct effect_event_definition *event) { extern void h3_screen_effect_start(long first, long count, long object_index, float const *point); short const *values = (short const *)&event->unused018[1]; long location_datum_index; struct effect_location_datum *instance; if (*(unsigned long const *)&event->unused018[0] != H3_EFFECT_SCREEN_MARK || values[2] < 0 || values[2] >= (short)NUMBEROF(effect->location_datum_indices)) { return; } location_datum_index = effect->location_datum_indices[values[2]]; if ((instance = effect_location_get_next_instance( effect, &location_datum_index, _effect_camera_mode_independent_of_camera_mode)) != NULL) { real_point3d point = instance->matrix.position; if (instance->node_designator != NONE) matrix4x3_transform_point(effect_get_node_matrix(effect, instance->node_designator), &instance->matrix.position, &point); h3_screen_effect_start(values[0], values[1], effect->object_index, point.n); } })
 
 static void effect_generate_parts(
 	struct effect_datum *effect)
@@ -2061,7 +2061,7 @@ static void effect_generate_particles(
 					particles->scale_b_flags,
 					_effect_particle_distribution_radius_bit);
 
-				local_random_direction3d(&random_offset);
+				local_random_direction3d(&random_offset); HALO2(if ((unsigned long)particles->unused078[0]==H2_EFFECT_SHAPE_MARK && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); }) && h2_effect_emission_shape(particles->unused06a, &particles->runtime_direction, emission_radius, &random_offset)) { real_vector3d h2_offset= random_offset; /* port: a Halo 2 emitter's emission shape - a line, a disc, a ring - in place of the sphere (h2_particle_styles.h) */ matrix4x3_transform_vector(&instance->matrix, &h2_offset, &random_offset); emission_radius= 1.0f; })
 				matrix4x3_transform_vector(
 					&instance->matrix,
 					&particles->offset,
@@ -2519,7 +2519,7 @@ static void effect_update(
 
 			SET_FLAG(effect->header.flags, _effect_in_duration_bit, TRUE);
 			effect->event_time = 0.0f;
-			effect->last_event_fraction = -1.0f;
+			effect->last_event_fraction = -1.0f; HALO2(effect_h3_screen_effect(effect, event);)
 			effect->event_duration = real_seed_random_range(
 				effect_get_random_seed(effect->definition_index),
 				event->duration_lower_bound,
@@ -2553,7 +2553,7 @@ static void effect_update(
 					particles->count_upper_bound,
 					particles->scale_a_flags,
 					particles->scale_b_flags,
-					_effect_particle_count_bit);
+					_effect_particle_count_bit); HALO2(if ((unsigned long)particles->unused078[0]==H2_EFFECT_SHAPE_MARK && particles->unused078[1]!=0 && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); })) { real h2_chance; /* port: a Halo 2 emitter looped at under a particle a tick: this tick's one a chance of its rate */ csmemcpy(&h2_chance, &particles->unused078[1], sizeof(h2_chance)); if (real_local_random_range(0.0f, 1.0f)>=h2_chance) count= 0; })
 
 				effect->particle_counts[particle_index] = count;
 
