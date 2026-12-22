@@ -4400,6 +4400,54 @@ int h2_hud_draw(
 }
 
 
+/* a player's standing in the game: 1 ahead, 0 tied, -1 behind - his score
+(his team's in a team game) against the best of the rest; *own his score */
+static long h2_hud_standing(long player_index, long *own)
+{
+	boolean teams = game_engine_has_teams();
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long best_other = NONE;
+
+	*own = NONE;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		boolean mine = iterator.datum_index == player_index ||
+			(teams && player_index != NONE && player->team_index == player_get(player_index)->team_index);
+		long score = teams ? game_engine_get_team_score(player->team_index) :
+			game_engine->get_player_score(iterator.datum_index, _get_score_individual);
+
+		if (player->quit_out_of_game)
+			continue;
+		if (mine)
+			*own = *own == NONE || score > *own ? score : *own;
+		else
+			best_other = best_other == NONE || score > best_other ? score : best_other;
+	}
+	if (*own == NONE)
+		*own = 0;
+	return best_other == NONE || *own > best_other ? 1 : *own == best_other ? 0 : -1;
+}
+
+/* (game_engine.c) a Halo 2 level's line once the game is over, Halo 2's
+state_game_over_won/tied/lost: "You win!", "Tie game!", "You lose!".
+FALSE: not a Halo 2 level */
+boolean h2_hud_game_over_line(long player_index, wchar_t *out, long out_count)
+{
+	extern boolean h2_rules_level(void);
+	wchar_t const *text;
+	long own, standing;
+
+	if (!h2_rules_level() || !game_engine || player_index == NONE || out_count < 2)
+		return FALSE;
+	standing = h2_hud_standing(player_index, &own);
+	text = standing > 0 ? L"You win!" : standing == 0 ? L"Tie game!" : L"You lose!";
+	ustrncpy(out, text, out_count - 1);
+	out[out_count - 1] = 0;
+	return TRUE;
+}
+
 /* (game_engine.c, a Halo 2 level's) the score held open as Halo 2 lays it
 out: "Winning with N of M" (or the leader) over a list - a header bar,
 Name and Score, a row each, the player's own brighter - in the HUD's
@@ -4408,14 +4456,11 @@ view's height left of the middle, 0.8 of it wide); TRUE if drawn */
 int h2_hud_draw_scores(long player_index, real alpha)
 {
 	struct { long player; long score; long place; } rows[16];
-	long ranked[16], ranked_places[16];
-	boolean ranked_tied[16];
-	long count = 0, ranked_count, i, k, white, limit;
+	long count = 0, i, k, white, limit;
 	/* (the columns, of the view's height: the place, the emblem, the name,
 	the score - the owner's MCC frame: a place column 0.05 wide, the emblem
 	beside the name, the score's column 0.11 wide after a rule) */
 	real place_width, emblem_size, score_width;
-	long game_engine_in_game_ranking(long *player_indices, long *places, boolean *tied, long maximum);
 	struct data_iterator iterator;
 	struct player_datum *player;
 	rectangle2d window = render.camera.window_bounds;
@@ -4448,12 +4493,6 @@ int h2_hud_draw_scores(long player_index, real alpha)
 		rows[count].place = NONE;
 		count++;
 	}
-	/* (each row's place: the game's own in-game ranking, a tie sharing it) */
-	ranked_count = game_engine_in_game_ranking(ranked, ranked_places, ranked_tied, 16);
-	for (i = 0; i < count; i++)
-		for (k = 0; k < ranked_count; k++)
-			if (ranked[k] == rows[i].player)
-				rows[i].place = ranked_places[k];
 	/* (highest first) */
 	for (i = 1; i < count; i++)
 	{
@@ -4465,6 +4504,9 @@ int h2_hud_draw_scores(long player_index, real alpha)
 			rows[k - 1].player = p, rows[k - 1].score = sc, rows[k - 1].place = pl;
 		}
 	}
+	/* (each row's place, from the top: a tie sharing it) */
+	for (i = 0; i < count; i++)
+		rows[i].place = i > 0 && rows[i].score == rows[i - 1].score ? rows[i - 1].place : i;
 	x0 = cx - 0.48f * height;
 	x1 = cx + 0.32f * height;
 	row = 0.036f * height;
@@ -4475,19 +4517,19 @@ int h2_hud_draw_scores(long player_index, real alpha)
 	limit = global_variant.universal_variant.score_to_win;
 	if (count > 0)
 	{
-		struct player_datum *leader = player_get(rows[0].player);
-		boolean self = rows[0].player == player_index;
+		/* (Halo 2's line, its playing_winning/tied/losing strings: "Winning
+		with 5 of 25", "Tied with ...", "Losing with ..." - the player's own
+		score, or his team's, against the best of the rest; no "of" in a game
+		with no limit) */
+		long own;
+		long standing = h2_hud_standing(player_index, &own);
+		char const *state;
 
-		if (self)
-			snprintf(title, sizeof(title), "Winning with %ld of %ld", rows[0].score, limit);
+		state = standing > 0 ? "Winning" : standing == 0 ? "Tied" : "Losing";
+		if (limit > 0)
+			snprintf(title, sizeof(title), "%s with %ld of %ld", state, own, limit);
 		else
-		{
-			long n;
-
-			for (n = 0; n < 31 && leader->name[n]; n++)
-				title[n] = leader->name[n] < 0x80 ? (char)leader->name[n] : '?';
-			snprintf(title + n, sizeof(title) - n, " leads with %ld of %ld", rows[0].score, limit);
-		}
+			snprintf(title, sizeof(title), "%s with %ld", state, own);
 		for (i = 0; title[i] && i < (long)NUMBEROF(wide) - 1; i++)
 			wide[i] = (wchar_t)title[i];
 		wide[i] = 0;
