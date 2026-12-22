@@ -3581,6 +3581,7 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 			if (h3_cache_tag_get(cache, tag, &t) && h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &event_count, &events) &&
 				h3fx_knob("HALO_H3_FX_CONTRAILS"))
 			{
+				short loop = h3_cache_read16(cache, t.address + H3FXT_EFFE_LOOP_START);
 				float at = 0.0f;
 
 				for (e = 0; e < event_count; e++)
@@ -3603,7 +3604,7 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 						if (contrail != NONE && contrail >= known && h3fx_knob("HALO_H3_FX_CONTRAIL_WINDOWS"))
 						{
 							h2fx.contrails[contrail].window[0] = from;
-							h2fx.contrails[contrail].window[1] = e + 1 < event_count ? to : 0.0f;
+							h2fx.contrails[contrail].window[1] = e + 1 < event_count && !(loop >= 0 && e >= loop) ? to : 0.0f;
 							if (h3fx.debug)
 								platform_log("h3 effects: %s: contrail of event %ld from %.2f to %.2f s", name, e, from, h2fx.contrails[contrail].window[1]);
 						}
@@ -3937,9 +3938,6 @@ H2_ALIGN static long h3fx_material_effect(long foot, long event, char const *mat
 /* (h3-gren1) set while a grenade's projectile is made: its bounces too */
 static boolean h3fx_gren1_grenade;
 
-/* a Halo 3 projectile's effects in the places of this engine's projectile
-named name: its detonation, and its impacts (material effects event 15) on
-each material */
 /* an effect of nothing (h2fx.effects', made once), for a place where Halo 3 has none and the stand-in has one */
 H2_ALIGN static short h3fx_effect_of_nothing(void)
 {
@@ -3985,6 +3983,9 @@ H2_ALIGN static boolean h3fx_projectile_hits_bare(long detonation, long foot, ch
 	return h3fx_material_effect(foot, 15, "default_material") == NONE;
 }
 
+/* a Halo 3 projectile's effects in the places of this engine's projectile
+named name: its detonation, and its impacts (material effects event 15) on
+each material */
 H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, char const *name)
 {
 	struct h3_cache *cache = h3fx.cache;
