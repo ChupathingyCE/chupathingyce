@@ -901,6 +901,10 @@ static const char *const binding_settings[NUMBER_OF_HALO_KEYBOARD_ACTIONS] =
 	"controls.flashlight", "controls.scoreboard", "controls.pause", "controls.chat_all", "controls.chat_team",
 	"controls.chat_log", "controls.push_to_talk", "controls.voice_channel", "controls.vehicle_secondary_fire",
 	"controls.walk",
+#ifdef HALO_HALO2
+	/* (Halo 2 and Halo 3 modes' own: binding_setting names each game's) */
+	NULL, NULL, NULL,
+#endif
 };
 
 static const struct
@@ -949,6 +953,35 @@ static const char *const forge_binding_settings[NUMBER_OF_HALO_FORGE_KEYS] =
 };
 static int forge_bindings[NUMBER_OF_HALO_FORGE_KEYS][MAXIMUM_BINDINGS];
 static unsigned long forge_keys_held;
+
+/* the setting that names an action's keys: [controls]', and for the actions
+only Halo 2 and Halo 3 modes have, the game's own table's (NULL: no such
+action in the game being played, Halo's own among them) */
+static const char *binding_setting(int action)
+{
+#ifdef HALO_HALO2
+	extern int halo2_mode_game(void);
+	int game = halo2_mode_game();
+
+	switch (action)
+	{
+	case HALO_KEYBOARD_DUAL_WIELD:
+		return game == 3 ? "controls_halo3.dual_wield" : game ? "controls_halo2.dual_wield" : NULL;
+	case HALO_KEYBOARD_FIRE_LEFT:
+		return game == 3 ? "controls_halo3.fire_left" : game ? "controls_halo2.fire_left" : NULL;
+	case HALO_KEYBOARD_EQUIPMENT:
+		return game == 3 ? "controls_halo3.equipment" : NULL;
+	default:
+		break;
+	}
+#ifndef HALO_CONSOLE_NO_CONTROLS
+	/* ([controls]' actions: the game's own table's keys where it names any,
+	[controls_halo2] or [controls_halo3]; else [controls]', as in Halo) */
+	return config_game_binding(halo2_mode_game(), binding_settings[action]);
+#endif
+#endif
+	return binding_settings[action];
+}
 
 /* (the C library's case: SDL's string functions are not the Android
 guest's) */
@@ -1053,7 +1086,9 @@ int halo_keyboard_action_shown(int action, char *shown, unsigned long size)
 
 	if (action < 0 || action >= NUMBER_OF_HALO_KEYBOARD_ACTIONS || !size)
 		return 0;
-	text = config_string(binding_settings[action]);
+	if (!binding_setting(action))
+		return 0;
+	text = config_string(binding_setting(action));
 	text += strspn(text, " ");
 	length = strcspn(text, ",");
 	while (length && text[length - 1] == ' ')
@@ -1080,7 +1115,7 @@ int halo_keyboard_prompts(void)
 /* a setting's keys ("Left Ctrl, C") as inputs, -1 for none */
 static void binding_read(const char *setting, int inputs[MAXIMUM_BINDINGS])
 {
-	const char *text = config_string(setting);
+	const char *text = setting ? config_string(setting) : "";
 	int slot;
 
 	for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
@@ -1098,7 +1133,9 @@ static void binding_read(const char *setting, int inputs[MAXIMUM_BINDINGS])
 		while (*name && name[strlen(name) - 1] == ' ')
 			name[strlen(name) - 1] = 0;
 		inputs[slot] = halo_input_from_name(name);
-		if (inputs[slot] < 0)
+		/* ("None": no key, said outright - a game's own table's way to
+		leave an action [controls] has a key for without one) */
+		if (inputs[slot] < 0 && !same_name(name, "None"))
 			platform_log("controls: %s has no key or button named \"%s\"", setting, name);
 		text += length;
 	}
@@ -1112,7 +1149,18 @@ static void bindings_read(void)
 		return;
 	bindings_read_at = config_changes();
 	for (action = 0; action < NUMBER_OF_HALO_KEYBOARD_ACTIONS; action++)
-		binding_read(binding_settings[action], bindings[action]);
+	{
+		binding_read(binding_setting(action), bindings[action]);
+#ifdef HALO_HALO2
+		/* (HALO_CONTROLS_LOG=1: the actions whose keys are a game's own) */
+		if (binding_setting(action) && binding_setting(action) != binding_settings[action] &&
+			getenv("HALO_CONTROLS_LOG") && atoi(getenv("HALO_CONTROLS_LOG")))
+		{
+			platform_log("controls: %s = \"%s\"%s%s", binding_setting(action), config_string(binding_setting(action)),
+				binding_settings[action] ? " in place of " : "", binding_settings[action] ? binding_settings[action] : "");
+		}
+#endif
+	}
 	for (action = 0; action < NUMBER_OF_HALO_FORGE_KEYS; action++)
 		binding_read(forge_binding_settings[action], forge_bindings[action]);
 }
