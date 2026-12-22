@@ -45,6 +45,12 @@ PC only (HALO_H3_HUD_WAYPOINTS=0: this engine's nav point arrows as before).
 #include "memory/data.h"
 #include "h3_font.h"
 
+#undef malloc
+#undef free
+#undef calloc
+#undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,7 +92,7 @@ enum
 /* where each of them sits among the 28 dynamic colours of a biped's HUD
 (chud globals: a biped's HUD, its colours from 4, 4 bytes each, blue,
 green, red, alpha) */
-static short const navpoint_color_slot[NUMBER_OF_NAVPOINT_COLORS] = { 18, 19, 20, 21, 22, 23, 24, 25 };
+static short const navpoint_color_slot[NUMBER_OF_NAVPOINT_COLORS] = { 15, 16, 17, 18, 24, 25, 26, 27 };
 
 /* the markers drawn, and the sprite each is (sequence, sprite): this
 engine's choice by the sprites' shapes until it is measured */
@@ -197,7 +203,8 @@ static void h3w_discard(void)
 		if (h3w.sheets[k].texture)
 			h3_hud_parts_texture_free(h3w.sheets[k].texture);
 	}
-	free(h3w.pixels);
+	if (h3w.pixels)
+		free(h3w.pixels);
 	csmemset(&h3w, 0, sizeof(h3w));
 }
 
@@ -384,6 +391,10 @@ static void h3w_load(void)
 			fwrite(h3w.pixels, 4, (size_t)h3w.width * (size_t)h3w.height, file);
 			fclose(file);
 		}
+		else
+		{
+			platform_log("h3 waypoints: could not write %s", path);
+		}
 	}
 	h3w.loaded = h3w.sprite_count[0] > 0;
 	platform_log("h3 waypoints: %ldx%ld sheet, %d and %d sprites, size by distance %.2f .. %.2f", h3w.width, h3w.height,
@@ -523,7 +534,12 @@ static float const *h3w_color(short which)
 static boolean h3w_active(void)
 {
 	if (!h3_hud_waypoints_setting() || !h3_level_direct_loaded() || !h3_hud_parts_ready() || !game_engine_running())
+	{
+		if (h3w_log_on() && (game_time_get() % 300) == 0)
+			platform_log("h3 waypoints: off (setting %d, Halo 3 level %d, HUD read %d, game %d)", (int)h3_hud_waypoints_setting(),
+				(int)h3_level_direct_loaded(), (int)h3_hud_parts_ready(), (int)game_engine_running());
 		return FALSE;
+	}
 	h3w_load();
 	return h3w.loaded;
 }
@@ -565,6 +581,20 @@ static void h3w_name_draw(wchar_t const *name, float x, float y, float const *rg
 	}
 }
 
+static boolean h3w_team_present(long team_index)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->team_index == team_index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* ---------- public code */
 
 /* (game_engine_render_nav_points) a game's goal drawn as Halo 3's
@@ -594,7 +624,10 @@ int h3_hud_waypoints_goal(short local_player_index, long player_index, long goal
 		{
 			/* (a team's flag: the goal is its team's) */
 			marker = _marker_flag;
-			rgb = h3w_color(goal_index == viewer->team_index ? _navpoint_color_normal : _navpoint_color_enemy);
+			rgb = h3w_color(_navpoint_color_enemy);
+			/* (a team with no players: its flag is not marked) */
+			if (goal_index != viewer->team_index && !h3w_team_present(goal_index))
+				return TRUE;
 			/* (a team's own flag at home has no marker for that team: home is
 			where the flag was first seen this game, a flag back on its stand
 			is there again) */
@@ -685,7 +718,21 @@ void h3_hud_waypoints_players(short local_player_index)
 	struct player_datum *own, *player;
 	struct data_iterator iterator;
 
-	if (!h3w_active() || player_index == NONE || !(own = player_try_and_get(player_index)) || !game_engine_has_teams())
+	if (!h3w_active() || player_index == NONE || !(own = player_try_and_get(player_index)))
+		return;
+	/* (a test: HALO_H3_WAYPOINTS_SHEET=1 shows the whole sheet, white, twice its size, at the view's left) */
+	if (getenv("HALO_H3_WAYPOINTS_SHEET") && atoi(getenv("HALO_H3_WAYPOINTS_SHEET")))
+	{
+		static float const white[3] = { 1.0f, 1.0f, 1.0f };
+		struct bitmap_data *texture = h3w_sheet(white);
+		float corners[4][2] = { { 10.0f, 100.0f }, { 10.0f + 2.0f * (float)h3w.width, 100.0f },
+			{ 10.0f + 2.0f * (float)h3w.width, 100.0f + 2.0f * (float)h3w.height }, { 10.0f, 100.0f + 2.0f * (float)h3w.height } };
+
+		if (texture)
+			h3_hud_parts_quad(texture, (float const (*)[2])corners, 0.0f, 0.0f, (float)h3w.width / (float)h3w.texture_width,
+				(float)h3w.height / (float)h3w.texture_height, 0xFFFFFFFFUL, h3_hud_parts_premultiplied());
+	}
+	if (!game_engine_has_teams())
 		return;
 	h3w.frame++;
 	data_iterator_new(&iterator, player_data);
