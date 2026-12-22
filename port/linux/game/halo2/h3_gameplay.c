@@ -367,6 +367,8 @@ void h3_gameplay_map_loaded(void)
 #include "game/game.h"
 #include "game/game_globals.h"
 #include "game/players.h"
+#include "game/game_engine.h"
+#include "items/items.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
@@ -3344,6 +3346,60 @@ static void pk_update(void)
 
 static volatile long gp_tick_now;
 
+/* ---------- loose items */
+
+/* (players.c, each item in a player's reach each tick) Halo 3 takes a loose
+weapon away 30 seconds after a player last held it or stood at it: one a
+player stands over stays, and its 30 seconds start as they leave. This engine
+counts from when it was last held (game_engine.c's game_engine_update_purge).
+At it: 0.75 world units kept a gun on the disc and 0.82 did not, whichever
+gun. A flag, a ball or a bomb keeps its own time: its return counts from it.
+A weapon the map itself made and nobody has held yet is left alone: this engine
+takes it away as it makes the next one in its place, so one kept would lie
+under the new one */
+#define ITEM_KEPT_REACH 0.78f
+#define ITEM_SPAWNS_KNOWN 512
+
+static struct
+{
+	long item_index;
+	/* (its time as it was made: another one, and it has been held since) */
+	long owned_time;
+} item_spawns[ITEM_SPAWNS_KNOWN];
+static long item_spawn_next;
+
+/* (game_engine.c, each item the map's own placements make) */
+void h3_gameplay_item_spawned(long item_index)
+{
+	item_spawns[item_spawn_next].item_index = item_index;
+	item_spawns[item_spawn_next].owned_time = item_get(item_index)->item.last_owned_time;
+	item_spawn_next = (item_spawn_next + 1) % ITEM_SPAWNS_KNOWN;
+}
+
+void h3_gameplay_item_reached(long unit_index, long item_index)
+{
+	struct item_datum *item;
+	struct object_datum *unit;
+	real dx, dy;
+	long spawn;
+
+	if (!h3_level_direct_loaded() || !game_engine_running())
+		return;
+	item = item_get(item_index);
+	if (item->object.parent_object_index != NONE || (weapon_try_and_get(item_index) && weapon_is_flag(item_index)))
+		return;
+	for (spawn = 0; spawn < ITEM_SPAWNS_KNOWN; spawn++)
+	{
+		if (item_spawns[spawn].item_index == item_index && item_spawns[spawn].owned_time == item->item.last_owned_time)
+			return;
+	}
+	unit = object_get(unit_index);
+	dx = item->object.position.x - unit->object.position.x;
+	dy = item->object.position.y - unit->object.position.y;
+	if (dx * dx + dy * dy <= ITEM_KEPT_REACH * ITEM_KEPT_REACH)
+		item->item.last_owned_time = game_time_get();
+}
+
 void h3_gameplay_update(void)
 {
 	/* (h3-camp10 TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - the bug
@@ -3471,7 +3527,147 @@ long test_virtual_pad_game_tick(void)
 	return gp_tick_now;
 }
 
+/* ---------- a team game's starts */
+
+/* most of a Halo 3 map's respawn points are no team's. In a game whose teams
+have their own starts (CTF, Bomb) either team may use them, and one inside
+the team's own respawn zone goes before the rest: Halo 3's zones add far more
+to a point than anything else that weighs on it, so a team comes back in its
+base until enemies hold it. */
+#define NEUTRAL_START_OUTSIDE_ZONE 0.001f
+
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
+{
+	return location->team_index == H3_NEUTRAL_TEAM && h3_level_direct_loaded();
+}
+
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)
+{
+	byte zones = ((byte const *)location)[H3_START_ZONES_OFFSET];
+
+	if (!h3_gameplay_neutral_start(location))
+		return 0.0f;
+	return VALID_INDEX(team_index, 2) && TEST_FLAG(zones, team_index) ? 1.0f : NEUTRAL_START_OUTSIDE_ZONE;
+}
+
+#include "game/game_engine_playlist.h"
+
+/* A Halo 3 level's stock game types play by Halo 3's own default variants of
+them, on every machine alike: how long a killed player waits, the wait a
+suicide adds, and the kills that win a Slayer game. This engine's stock
+variants carry Halo CE's (a Slayer player back at once, a Team Slayer player
+after 10 s, a King player after 5, King's hill never moved). The values are the defaults of Halo 3's
+built-in variants: Slayer 25 kills and 5 s, Team Slayer 50 and 5 s, Oddball 5 s
+(Team Oddball 10), Multi Flag and Assault 10 s, King of the Hill 3 s and a hill that moves; a
+suicide adds 10 s in all of them. A variant that is not one of the stock ones (a saved
+game type, a game mode's) is left as it is, and so is a score to win the lobby
+has set. King's and Oddball's scores to win are left alone: they count in
+seconds from Halo 3's lobby and in this engine's minutes otherwise. */
+void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	static struct
+	{
+		struct game_variant *(*build)(struct game_variant *variant);
+		char const *name;
+		long score_to_win;   /* (0: left alone) */
+		long respawn_seconds;
+		long suicide_seconds;
+	} const stock[] =
+	{
+		{ build_game_variant_slayer, "Slayer", 25, 5, 10 },
+		{ build_game_variant_team_slayer, "Team Slayer", 50, 5, 10 },
+		{ build_game_variant_oddball, "Oddball", 0, 5, 10 },
+		{ build_game_variant_team_oddball, "Team Oddball", 0, 10, 10 },
+		{ build_game_variant_ctf, "Multi Flag", 3, 10, 10 },
+		{ build_game_variant_king, "King of the Hill", 0, 3, 10 },
+		{ build_game_variant_team_king, "Team King", 0, 3, 10 },
+#ifdef HALO_GAME_BROWSER
+		{ build_game_variant_bomb, "Assault", 3, 10, 10 },
+#endif
+	};
+	int h3_net_score_seconds(void);
+	long k;
+
+	if (!variant || !h3_level_direct_loaded())
+		return;
+	for (k = 0; k < (long)NUMBEROF(stock); k++)
+	{
+		struct game_variant built;
+		long stock_score;
+
+		stock[k].build(&built);
+		stock_score = built.universal_variant.score_to_win;
+		/* (whatever vehicles it places, and the score to win as the lobby set it) */
+		built.universal_variant.vehicle_set = variant->universal_variant.vehicle_set;
+		built.universal_variant.score_to_win = variant->universal_variant.score_to_win;
+		if (memcmp(variant, &built, sizeof(built)))
+			continue;
+		/* (a game of Halo 3's lobby has its score to win from the lobby, whatever it is) */
+		if (stock[k].score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
+			variant->universal_variant.score_to_win = stock[k].score_to_win;
+		variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
+		variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
+		/* (Halo 3's King of the Hill moves its hill, every 30 s: h3_gameplay_hill_move_ticks) */
+		if (stock[k].build == build_game_variant_king)
+			variant->game_engine_variant.king.moving_hill = TRUE;
+		platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty",
+			stock[k].name, (long)variant->universal_variant.score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
+		return;
+	}
+}
+
+/* (game_engine_king.c) how long a Halo 3 level's hill stays before it moves to
+another, picked at random: 30 s in King of the Hill, a minute in Team King
+(this engine's time) */
+long h3_gameplay_hill_move_ticks(long ticks)
+{
+	if (!h3_level_direct_loaded() || !game_engine_running() || game_engine_get_variant()->universal_variant.teams)
+		return ticks;
+	if (game_engine_get_variant()->game_engine_variant.king.moving_hill)
+		platform_log("h3 gameplay: King of the Hill at %ld: the hill stays 30 s", (long)game_time_get());
+	return 30 * TICKS_PER_SECOND;
+}
+
+/* (game_engine_ctf.c, through h2_rules.c) a dropped flag nobody touches goes
+home after Halo 3's flag reset time, 30 s, on a Halo 3 level */
+boolean h3_gameplay_ctf_flag_reset(long *ticks)
+{
+	if (!h3_level_direct_loaded())
+		return FALSE;
+	*ticks = 30 * TICKS_PER_SECOND;
+	return TRUE;
+}
+
 #else
+
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
+{
+	(void)location;
+	return FALSE;
+}
+
+void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	(void)variant;
+}
+
+boolean h3_gameplay_ctf_flag_reset(long *ticks)
+{
+	(void)ticks;
+	return FALSE;
+}
+
+long h3_gameplay_hill_move_ticks(long ticks)
+{
+	return ticks;
+}
+
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)
+{
+	(void)location;
+	(void)team_index;
+	return 0.0f;
+}
 
 void h3_gameplay_update(void)
 {
@@ -3492,6 +3688,17 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 	(void)fragmentation;
 	(void)plasma;
 	return FALSE;
+}
+
+void h3_gameplay_item_spawned(long item_index)
+{
+	(void)item_index;
+}
+
+void h3_gameplay_item_reached(long unit_index, long item_index)
+{
+	(void)unit_index;
+	(void)item_index;
 }
 
 /* (build round 4, the Fable h3-build3 audit's B11: test_virtual_pad.c links without the desktop branch too) */

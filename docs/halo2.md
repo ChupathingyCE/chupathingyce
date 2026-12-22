@@ -33,10 +33,10 @@ ship: bring your own copy of MCC.
 
 - The 32-bit Linux build and the 64-bit macOS and Linux builds
   (`configure.py --halo2`). Windows doesn't yet.
-- Zanzibar, Ascension, Coagulation and the other multiplayer maps with
-  vehicles play: the level at its lightmaps' full light, its scenery,
-  weapons, items and vehicles by Halo 2's rules, its bitmaps read from your
-  `textures.dat`, with Halo 2's own HUD.
+- Zanzibar, Ascension, Coagulation, Beaver Creek, Midship, Lockout and the
+  other multiplayer maps play: the level at its lightmaps' full light, its
+  scenery, weapons, items and vehicles by Halo 2's rules, its bitmaps read
+  from your `textures.dat`, with Halo 2's own HUD.
 - A multiplayer map has every weapon and vehicle it holds, not only those
   its level places: Coagulation's carbine, beam rifle, energy sword, Brute
   plasma rifle, Scorpion, Wraith and Spectre. Its Scorpion, Wraith and
@@ -47,9 +47,6 @@ ship: bring your own copy of MCC.
   `"gun_turret"` or `"custom"` with counts give those alone.
 - Players wear their Halo 2 emblem on their armour, the Spartan and the
   Elite, and in split screen each player has their own profile's model.
-- Beaver Creek, Midship and Lockout (the maps with no vehicles) are refused
-  for now: their tags come out of the level maker damaged, and the game says
-  so instead of loading them.
 - A level's loose objects move (`port/linux/game/halo2/ragdolls_props.c`):
   its crates, drums, tires, pallets, fusion coils and power modules are
   rigid bodies with their physics models' shapes, masses and inertia, on
@@ -101,11 +98,7 @@ mission to its scripts' `game_won`.
   [kirklandsig/halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled),
   by kirklandsig and its contributors (GPL-3.0-or-later since 2026-10-27,
   CC0 before): many of the mode's Halo 2 game rules (AI, scripts, units,
-  vehicles, damage, weapons, the Territories game type) were written from what it shows Halo 2 does,
-  and its library is vendored at commit 84bef2f1
-  (`port/third_party/halo2-decompiled`, GPL-3.0, off unless a build asks
-  for it with `configure.py --h2-decomp`; its leaf rules then with
-  `HALO_H2_DECOMP_LEAVES=1`).
+  vehicles, damage, weapons, the Territories game type) were written from what it shows Halo 2 does.
 
 ## For developers
 
@@ -133,13 +126,4 @@ mission to its scripts' `game_won`.
   `@props hash`, `@props stats` in `HALO_TEST_COMMANDS`. The vehicles'
   rigid hulls on Jolt (`h2_jolt_hull.c`: the Warthogs and the Scorpion) are
   off unless `HALO_H2_JOLT_HULLS=1`.
-- The decompilation's rules (`HALO_H2_DECOMP_LEAVES=1`, `h2d_leaves.c`):
-  the perception entry (0x1e51a0) and the animation codecs' channel
-  decoders (0x28c470..0x28d840). Its oracle,
-  `HALO_H2_DECOMP_ORACLE=<file.tsv>` (`h2d_oracle.c`; with
-  `HALO_H2_DECOMP_ORACLE_JMAD=all` every graph), compares this port's rules
-  with the decompilation's on every MCC map; the tag window
-  (`h2_tag_window.c`) relocates a tag below the lowest mappable address
-  alone (`HALO_H2_TAG_WINDOW_RELOCATE=0` refuses such maps, `=all` relocates
-  every map's globals, a test of the rewrite).
 - The test range (`h2_range.c`, `tools/h2range`): test builds only.

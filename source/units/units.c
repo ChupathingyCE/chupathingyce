@@ -3139,6 +3139,7 @@ boolean unit_can_enter_seat(
 	{
 		result = FALSE;
 	}
+	HALO2({ extern boolean h2_assault_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h2_assault_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 2's Assault, the bomb carrier takes no driver's or gunner's seat (h2_assault.c) */ })
 
 	child_object_index = target_unit->object.first_child_object_index;
 
@@ -7993,6 +7994,7 @@ short unit_inventory_next_weapon(
 		delta);
 }
 
+HALO2(boolean h2_dual_wield_stays_dropped(long weapon_index); /* port: Halo 2: a dual-wieldable weapon out of rounds stays where it is dropped */)
 boolean unit_drop_current_weapon(
 	long unit_index,
 	boolean immediate)
@@ -8015,7 +8017,7 @@ boolean unit_drop_current_weapon(
 		unit->unit.current_weapon_index = NONE;
 		unit->unit.desired_weapon_index = unit_weapon_next_index(unit_index, NONE, 0);
 		
-		if (!weapon_can_be_fired(current_weapon_index))
+		if (!weapon_can_be_fired(current_weapon_index) HALO2(&& !h2_dual_wield_stays_dropped(current_weapon_index)))
 		{
 			object_delete(current_weapon_index);
 		}
@@ -8046,7 +8048,7 @@ boolean unit_drop_selected_weapon(
 	unit->unit.weapon_object_indices[slot] = NONE;
 	unit->unit.desired_weapon_index = unit->unit.current_weapon_index!=NONE ?
 		unit->unit.current_weapon_index : unit_weapon_next_index(unit_index, NONE, 0);
-	if (!weapon_can_be_fired(weapon_index))
+	if (!weapon_can_be_fired(weapon_index) HALO2(&& !h2_dual_wield_stays_dropped(weapon_index)))
 	{
 		object_delete(weapon_index);
 	}
@@ -12711,9 +12713,8 @@ boolean unit_release_item(
 
 #ifdef HALO_HALO2
 /* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
-/* port: (a Halo 2 level) Halo 2's test, halo2-decompiled unit_object_type.cpp
-0xcc010: a biped whose definition is not "never unsuspecting" is unsuspecting
-of damage along DIRECTION when it plays its asleep animation, else when its
+/* port: (a Halo 2 level) Halo 2's test: a biped whose definition is not
+"never unsuspecting" is unsuspecting of damage along DIRECTION when it plays its asleep animation, else when its
 look (+0x18c) and the damage's direction point the same way across the
 ground - the sign of their i, j dot product; not where the damage came from
 nor how high (this engine's test below: the epicenter to the unit's sphere
