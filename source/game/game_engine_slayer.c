@@ -492,6 +492,7 @@ static void slayer_engine_player_killed_player(
 				find_next_target(killing_player_index);
 			}
 
+			HALO2({ extern boolean h3_gametypes_kill_scores(long killing_player_index, long dead_player_index); if (!h3_gametypes_kill_scores(killing_player_index, dead_player_index)) return; /* port: Halo 3's VIP: the other team's VIP's death alone scores (h3_gametypes.c) */ })
 			slayer_engine_adjust_score(killing_player_index, 1);
 		}
 		else
