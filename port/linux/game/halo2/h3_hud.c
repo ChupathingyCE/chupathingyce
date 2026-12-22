@@ -284,6 +284,8 @@ struct chud_render
 	short output_color[6], output_scalar[6];
 };
 
+enum { CHUD_MADE_BEFORE = 6 };
+
 struct chud_item
 {
 	char name[32];
@@ -317,6 +319,16 @@ struct chud_item
 	when the weapon in hand changes) */
 	long anim;
 	unsigned char base_flags;
+	/* (an item an animation's flash shades: its textures made before, for other flash steps, kept to be drawn again -
+	a flash goes back and forth over the same few steps) */
+	struct
+	{
+		struct bitmap_data *texture;
+		long width, height, texture_width, texture_height;
+		float key[4];
+		boolean premultiplied;
+		unsigned long used;
+	} made_before[CHUD_MADE_BEFORE];
 };
 
 struct chud_widget
@@ -497,7 +509,11 @@ static void h3_hud_discard(void)
 
 	for (i = 0; i < h3_hud.item_count; i++)
 	{
+		int k;
+
 		texture_free(h3_hud.items[i].texture);
+		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+			texture_free(h3_hud.items[i].made_before[k].texture);
 		free(h3_hud.items[i].texels);
 		free(h3_hud.items[i].crop);
 	}
@@ -1673,6 +1689,62 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	if (item->made && item->made_width == width && item->made_height == height && !memcmp(key, item->made_key, sizeof(key)) &&
 		item->premultiplied == premultiplied)
 		return item->texture != NULL;
+	/* (shaded by an animation's flash: a texture made before for these values is drawn again, and the one made last
+	kept for later in the place of the one longest unused) */
+	if (dynamic && (item->render.output_scalar[0] == 6 || item->render.output_scalar[1] == 6 || item->render.output_scalar[4] == 6))
+	{
+		static unsigned long uses;
+		int found = -1, spare = 0;
+
+		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+		{
+			if (item->made_before[k].texture && item->made_before[k].width == width && item->made_before[k].height == height &&
+				!memcmp(key, item->made_before[k].key, sizeof(key)) && item->made_before[k].premultiplied == premultiplied)
+			{
+				found = k;
+			}
+			if (item->made_before[k].used < item->made_before[spare].used)
+				spare = k;
+		}
+		if (found >= 0)
+			spare = found;
+		if (found >= 0 || (item->made && item->texture))
+		{
+			struct bitmap_data *texture = item->made_before[spare].texture;
+			long w = item->made_before[spare].width, h = item->made_before[spare].height;
+			long t_w = item->made_before[spare].texture_width, t_h = item->made_before[spare].texture_height;
+			boolean was_premultiplied = item->made_before[spare].premultiplied;
+			float was_key[4];
+
+			memcpy(was_key, item->made_before[spare].key, sizeof(was_key));
+			item->made_before[spare].texture = item->made ? item->texture : NULL;
+			item->made_before[spare].width = item->made_width;
+			item->made_before[spare].height = item->made_height;
+			item->made_before[spare].texture_width = item->texture_width;
+			item->made_before[spare].texture_height = item->texture_height;
+			memcpy(item->made_before[spare].key, item->made_key, sizeof(item->made_key));
+			item->made_before[spare].premultiplied = item->premultiplied;
+			item->made_before[spare].used = ++uses;
+			if (!item->made && item->texture)
+				texture_free(item->texture);
+			if (found >= 0)
+			{
+				item->texture = texture;
+				item->made = TRUE;
+				item->made_width = w;
+				item->made_height = h;
+				item->texture_width = t_w;
+				item->texture_height = t_h;
+				memcpy(item->made_key, was_key, sizeof(item->made_key));
+				item->premultiplied = was_premultiplied;
+				return TRUE;
+			}
+			/* (the one let go to make room) */
+			texture_free(texture);
+			item->texture = NULL;
+			item->made = FALSE;
+		}
+	}
 	scalar[0] = dynamic ? key[0] : scalar[0];
 	scalar[1] = dynamic ? key[1] : scalar[1];
 	while (tw < width + 1)
