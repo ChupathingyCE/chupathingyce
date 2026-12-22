@@ -1986,6 +1986,14 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 	texture_tags[i][_material_detail] = method_texture(cache, method, "detail_map");
 	texture_tags[i][_material_bump] = method_texture(cache, method, "bump_map");
 	texture_tags[i][_material_illum] = method_texture(cache, method, "self_illum_map");
+	/* (an alpha blended plasma's base map is a one-texel default where it has one at all - the needler's needles: a
+	material of its plasma alone too) */
+	if (model_read_sandbox && texture_tags[i][_material_base] != NONE && method_option(cache, method, 6) == 3 &&
+		method_option(cache, method, 7) == 3 &&
+		strstr(h3_cache_tag_name(cache, texture_tags[i][_material_base]), "default_bitmaps") != NULL)
+	{
+		texture_tags[i][_material_base] = NONE;
+	}
 	if (texture_tags[i][_material_base] == NONE)
 	{
 		float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };

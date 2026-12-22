@@ -3502,6 +3502,9 @@ void h3_gameplay_item_spawned(long item_index)
 	item_spawns[item_spawn_next].item_index = item_index;
 	item_spawns[item_spawn_next].owned_time = item_get(item_index)->item.last_owned_time;
 	item_spawn_next = (item_spawn_next + 1) % ITEM_SPAWNS_KNOWN;
+	/* (one made at rest - a powerup, hung where the map places it - stays there: a blast doesn't knock it down) */
+	if (h3_level_direct_loaded() && TEST_FLAG(item_get(item_index)->object.flags, _object_at_rest_bit))
+		SET_FLAG(item_get(item_index)->item.flags, _item_does_not_accelerate_bit, TRUE);
 }
 
 void h3_gameplay_item_reached(long unit_index, long item_index)

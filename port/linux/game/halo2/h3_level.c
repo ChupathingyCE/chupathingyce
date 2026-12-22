@@ -5028,7 +5028,7 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	if (option == 105)
 		build->bitmaps[sources[0]].needs_alpha = TRUE;
 	if (option == 106)
-		build->bitmaps[sources[1]].needs_alpha = build->bitmaps[sources[2]].needs_alpha = TRUE;
+		build->bitmaps[sources[0]].needs_alpha = build->bitmaps[sources[1]].needs_alpha = build->bitmaps[sources[2]].needs_alpha = TRUE;
 	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s %s", tag_short_name(h3_cache_tag_name(build->cache, base_tag)),
 		option >= 100 ? "illumination" : "albedo");
 
@@ -16075,7 +16075,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 	long layer_tap[8 * 64][2], layer_taps = 0;  /* the layers' samples' texel steps */
 	float layer_weight[8 * 64];  /* and weights) */
 	boolean sky_alpha_empty;     /* (a sky layer whose base map has no alpha: drawn as before the render-distance round) */
-	int plasma_channels[2];      /* (option 106: which channel each noise map holds its value in) */
+	int plasma_channels[3];      /* (option 106: which channel each noise map holds its value in, and whether the shape is its map's alpha) */
 
 	if (!base->kept || (detail && !detail->kept) || (detail2 && !detail2->kept) || !w || !h)
 	{
@@ -16086,21 +16086,21 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		w *= 2;
 	while (detail && h < 1024 && h < detail->made_height * b->source_scales[1])
 		h *= 2;
-	plasma_channels[0] = plasma_channels[1] = 0;
+	plasma_channels[0] = plasma_channels[1] = plasma_channels[2] = 0;
 	if (b->product_option == 106 && detail && detail2)
 	{
 		unsigned long i, j;
 		int n;
 
-		/* (a noise's value: its alpha where that varies, else its red) */
-		for (n = 0; n < 2; n++)
+		/* (a noise's value: its alpha where that varies, else its red; the shape's the same) */
+		for (n = 0; n < 3; n++)
 		{
 			float lowest = 2.0f, highest = -1.0f, c[4];
 
 			for (j = 0; j < 32; j++)
 				for (i = 0; i < 32; i++)
 				{
-					kept_sample(n ? detail2 : detail, (i + 0.5f) / 32.0f, (j + 0.5f) / 32.0f, c);
+					kept_sample(n == 2 ? base : n ? detail2 : detail, (i + 0.5f) / 32.0f, (j + 0.5f) / 32.0f, c);
 					lowest = c[3] < lowest ? c[3] : lowest;
 					highest = c[3] > highest ? c[3] : highest;
 				}
@@ -16163,7 +16163,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 						float band = powf(meet, b->plasma_colours[j][3]);
 
 						for (k = 0; k < 3; k++)
-							o[k] += c[k] * band * b->plasma_colours[j][k];
+							o[k] += (plasma_channels[2] ? c[3] : c[k]) * band * b->plasma_colours[j][k];
 					}
 					o[3] = 1.0f;
 				}
@@ -16457,6 +16457,17 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				fwrite(base->kept + 4 * i + 3, 1, 1, f);
 			fclose(f);
 		}
+	}
+	/* (tests: HALO_H3_PRODUCT_CARD=part of a path - that made map a card instead, red along u, green along v) */
+	if (getenv("HALO_H3_PRODUCT_CARD") && strstr(b->path, getenv("HALO_H3_PRODUCT_CARD")))
+	{
+		for (y = 0; y < h; y++)
+			for (x = 0; x < w; x++)
+			{
+				rgba[4 * (y * w + x)] = (unsigned char)(255 * x / w);
+				rgba[4 * (y * w + x) + 1] = (unsigned char)(255 * y / h);
+				rgba[4 * (y * w + x) + 2] = 0;
+			}
 	}
 	if (b->hazed)
 	{

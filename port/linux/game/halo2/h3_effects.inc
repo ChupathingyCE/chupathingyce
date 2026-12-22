@@ -1124,22 +1124,25 @@ H2_ALIGN static short h3fx_model_sheet_for(struct build *build, long pmdf, long 
 /* ---------- private code: emitters */
 
 /* a particle model's mesh read for the particles that are drawn as it (h2fx.made_meshes' index plus one; 0 if it
-cannot be read): an energy shell, a blast's ring. Its texture coordinates are its base map's own. Read once a model */
-H2_ALIGN static short h3fx_made_mesh_for(long pmdf)
+cannot be read): an energy shell, a blast's ring. Its texture coordinates are its base map's own. Read once a model.
+Its axes are its location's: at the "up" one (upright) its x is the world's up and its z the y across it - the bubble
+shield's glow, a band round its middle, stands as a ring about its centre, not as a belt along the ground.
+HALO_H3_FX_MODEL_UP=0: the world's axes, as before */
+H2_ALIGN static short h3fx_made_mesh_for(long pmdf, boolean upright)
 {
 	struct h2fx_made_mesh *mesh;
-	long i;
+	long i, key = upright ? ~pmdf : pmdf;
 
 	for (i = 0; i < h2fx.made_mesh_count; i++)
 	{
-		if (h2fx.made_meshes[i].key == pmdf)
+		if (h2fx.made_meshes[i].key == key)
 			return h2fx.made_meshes[i].triangle_count > 0 ? (short)(i + 1) : 0;
 	}
 	if (h2fx.made_mesh_count >= (long)NUMBEROF(h2fx.made_meshes))
 		return 0;
 	mesh = &h2fx.made_meshes[h2fx.made_mesh_count++];
 	memset(mesh, 0, sizeof(*mesh));
-	mesh->key = pmdf;
+	mesh->key = key;
 	/* (a mesh past what one draw's vertices hold - four a triangle - is not drawn as itself) */
 	if (!h3_particle_model_read(h3fx.cache, pmdf, &mesh->vertices, &mesh->vertex_count, &mesh->triangles, &mesh->triangle_count) ||
 		mesh->triangle_count > 2048)
@@ -1149,6 +1152,12 @@ H2_ALIGN static short h3fx_made_mesh_for(long pmdf)
 		mesh->vertices = NULL, mesh->triangles = NULL;
 		mesh->vertex_count = mesh->triangle_count = 0;
 		return 0;
+	}
+	for (i = 0; upright && i < mesh->vertex_count; i++)
+	{
+		float *v = &mesh->vertices[5 * i], x = v[0];
+
+		v[0] = v[1], v[1] = v[2], v[2] = x;
 	}
 	if (h3fx.debug)
 	{
@@ -1351,6 +1360,14 @@ H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e)
 		return 1.0f;
 	over = alive * (size / spread) * (size / spread);
 	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, -1.0f / 3.0f) : 1.0f;
+}
+
+/* whether a particle system's location (of its effect's) is the one named */
+H2_ALIGN static boolean h3fx_location_is(unsigned long system, struct h2fx_effect const *e, char const *name)
+{
+	long location = (long)h3_cache_read32(h3fx.cache, system + 0x14);
+
+	return !strcmp(e->locations[location >= 0 && location < e->location_count ? location : 0], name);
 }
 
 H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effect *e, short effect_index, short event_index, unsigned long system,
@@ -1591,7 +1608,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	/* (a blended model - an energy shell, a ring - is drawn as its own mesh in its base map, as a sprite is in its
 	sheet: its size then the model's scale. HALO_H3_FX_MESHES=0: its silhouette, as before) */
 	if (pmdf != NONE && blend_mode != H3FX_BLEND_OPAQUE && h3fx_knob("HALO_H3_FX_MESHES") &&
-		h3fx_parameter_bitmap(p.address, "base_map") != NONE && (m->made_mesh = h3fx_made_mesh_for(pmdf)) != 0)
+		h3fx_parameter_bitmap(p.address, "base_map") != NONE && (m->made_mesh = h3fx_made_mesh_for(pmdf, h3fx_knob("HALO_H3_FX_MODEL_UP") && h3fx_location_is(system, e, "up"))) != 0)
 	{
 		m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
 			h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v, 0.0f);
@@ -3236,13 +3253,135 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 
 H2_ALIGN static short h3fx_effect_for(struct build *build, long tag);
 
+/* a contrail's profile over its life: its width and its colour (alpha, red, green, blue) at H3FX_PROFILE_SAMPLES ages, the
+next sheet's gain set (as h3fx_system_colour) */
+enum { H3FX_PROFILE_SAMPLES = 33 };
+
+H2_ALIGN static float h3fx_profile_value(struct h2fx_function const *f, float t, float none)
+{
+	float v = h2fx_scalar(f, f->input == 0 ? t : 0.5f, 0.5f, none);
+
+	return v > 0.0f ? v : 0.0f;
+}
+
+H2_ALIGN static void h3fx_contrail_profile(unsigned long system, float width[H3FX_PROFILE_SAMPLES], float color[H3FX_PROFILE_SAMPLES][4])
+{
+	struct h2fx_function size, alpha, tint, intensity;
+	struct h3fx_light light;
+	float rgb[3], a, most_alpha = 0.0f, most[3] = { 0.0f, 0.0f, 0.0f };
+	short blend = h3fx_blend(h3fx_system_blend(system + 0x130));
+	boolean added = blend == 3 && h3fx_light_on();
+	long s, i;
+
+	h3fx_property_read(system + 0x9C, &size);
+	h3fx_property_read(system + 0x180, &tint);
+	h3fx_property_read(system + 0x1A0, &alpha);
+	h3fx_property_read(system + 0x220, &intensity);
+	for (s = 0; s < H3FX_PROFILE_SAMPLES; s++)
+	{
+		float t = (float)s / (float)(H3FX_PROFILE_SAMPLES - 1);
+
+		width[s] = h3fx_profile_value(&size, t, 0.0f);
+		color[s][0] = h2fx_clamp01(h3fx_profile_value(&alpha, t, 1.0f));
+		if (color[s][0] > most_alpha)
+			most_alpha = color[s][0];
+		if (added)
+		{
+			float in = h3fx_profile_value(&intensity, t, 1.0f) * color[s][0];
+
+			h2fx_rgb(&tint, tint.input == 0 ? t : 0.5f, 0.5f, rgb);
+			for (i = 0; i < 3; i++)
+			{
+				color[s][1 + i] = rgb[i] * in;
+				if (color[s][1 + i] > most[i])
+					most[i] = color[s][1 + i];
+			}
+		}
+	}
+	if (added)
+	{
+		h3fx_light_make(most, blend, TRUE, &light);
+		h3fx_sheet_gain_set(light.gain, TRUE);
+		for (s = 0; s < H3FX_PROFILE_SAMPLES; s++)
+		{
+			color[s][0] = 1.0f;
+			for (i = 0; i < 3; i++)
+				color[s][1 + i] = most[i] > 0.0f ? h2fx_clamp01(light.times[i] * h3fx_light_share(color[s][1 + i] / most[i], blend)) : 0.0f;
+		}
+		return;
+	}
+	h3fx_system_colour(system + 0x180, system + 0x220, system + 0x1A0, rgb, &a, blend, &light);
+	for (s = 0; s < H3FX_PROFILE_SAMPLES; s++)
+	{
+		color[s][0] = most_alpha > 0.0f ? a * color[s][0] / most_alpha : 0.0f;
+		for (i = 0; i < 3; i++)
+			color[s][1 + i] = rgb[i];
+	}
+}
+
+/* the ages (samples) a profile's point states stand at: its first, its last that shows, and those between a straight line
+misses the most, none nearer another than apart samples; how many */
+H2_ALIGN static long h3fx_profile_knots(float const width[H3FX_PROFILE_SAMPLES], float const color[H3FX_PROFILE_SAMPLES][4], long apart,
+	long knots[], long most_knots)
+{
+	float value[H3FX_PROFILE_SAMPLES][2], most[2] = { 0.0f, 0.0f };
+	long s, k, count = 2, end = 0;
+
+	for (s = 0; s < H3FX_PROFILE_SAMPLES; s++)
+	{
+		float light = color[s][1] > color[s][2] ? color[s][1] : color[s][2];
+
+		value[s][0] = width[s];
+		value[s][1] = color[s][0] * (light > color[s][3] ? light : color[s][3]);
+		for (k = 0; k < 2; k++)
+			if (value[s][k] > most[k])
+				most[k] = value[s][k];
+	}
+	for (s = 0; s < H3FX_PROFILE_SAMPLES; s++)
+	{
+		value[s][0] = most[0] > 0.0f ? value[s][0] / most[0] : 0.0f;
+		value[s][1] = most[1] > 0.0f ? value[s][1] / most[1] : 0.0f;
+		if (value[s][0] > 0.01f && value[s][1] > 0.01f)
+			end = s;
+	}
+	end = end + 1 < H3FX_PROFILE_SAMPLES ? end + 1 : H3FX_PROFILE_SAMPLES - 1;
+	knots[0] = 0, knots[1] = end;
+	while (count < most_knots)
+	{
+		float worst = 0.04f;
+		long at = NONE, after = 0;
+
+		for (k = 0; k + 1 < count; k++)
+		{
+			long from = knots[k], to = knots[k + 1];
+
+			for (s = from + apart; s <= to - apart; s++)
+			{
+				float x = (float)(s - from) / (float)(to - from);
+				float w = fabsf(value[s][0] - (value[from][0] + (value[to][0] - value[from][0]) * x));
+				float l = fabsf(value[s][1] - (value[from][1] + (value[to][1] - value[from][1]) * x));
+
+				if (w > worst || l > worst)
+					worst = w > l ? w : l, at = s, after = k + 1;
+			}
+		}
+		if (at == NONE)
+			break;
+		for (k = count; k > after; k--)
+			knots[k] = knots[k - 1];
+		knots[after] = at;
+		count++;
+	}
+	return count;
+}
+
 /* a Halo 3 contrail (cntl, its first system) made this engine's contrail
 (h2fx.contrails', a ribbon a moving object leaves: a projectile's tracer),
 NONE: its points made at its emission rate (at most 90 a second), viewer
-facing (this engine's render type 4), as wide as its profile size, its
-colour and alpha (h3fx_system_colour) held over the first half of its
-profile lifespan and faded out over the rest (two point states); its look
-its render method's (h3fx_system_sheet) */
+facing (this engine's render type 4), its width, colour and alpha those of
+its profile over its lifespan (h3fx_contrail_profile: up to eight point
+states, a line between two); its look its render method's
+(h3fx_system_sheet) */
 H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -3250,8 +3389,8 @@ H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 	struct h2fx_contrail *c;
 	long count, i;
 	unsigned long systems;
-	float rate, life, size, rgb[3], alpha;
-	struct h3fx_light light;
+	float rate, life, size, width[H3FX_PROFILE_SAMPLES], color[H3FX_PROFILE_SAMPLES][4];
+	long knots[NUMBEROF(h2fx.contrails->states)], apart;
 	short sheet, blend;
 
 	for (i = 0; i < h2fx.contrail_count; i++)
@@ -3267,7 +3406,7 @@ H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 	size = h3fx_property_most(systems + 0x9C, 0.0f);
 	if (!(rate > 0.0f) || !(life > 0.0f) || !(size > 0.0f) || size > 20.0f)
 		return NONE;
-	h3fx_system_colour(systems + 0x180, systems + 0x220, systems + 0x1A0, rgb, &alpha, h3fx_blend(h3fx_system_blend(systems + 0x130)), &light);
+	h3fx_contrail_profile(systems, width, color);
 	sheet = h3fx_system_sheet(build, systems + 0x130, systems + 0x200, 0.0f, &blend);
 	h3fx_sheet_gain_set(NULL, FALSE);
 	if (sheet == NONE ||
@@ -3293,25 +3432,28 @@ H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 	c->sequence_count = 1;
 	c->blend = h3fx_blend(blend);
 	c->fade = 0;
-	c->state_count = 2;
-	for (i = 0; i < 2; i++)
+	/* (no state shorter than a tick: a point changes state at an update) */
+	apart = (long)ceilf((float)(H3FX_PROFILE_SAMPLES - 1) * 0.034f / life);
+	c->state_count = h3fx_profile_knots(width, color, apart < 1 ? 1 : apart, knots, NUMBEROF(knots));
+	for (i = 0; i < c->state_count; i++)
 	{
 		struct h2fx_contrail_state *o = &c->states[i];
-		long k;
+		long k, at = knots[i];
 
-		o->duration[0] = o->duration[1] = 0.5f * life;
-		o->transition[0] = o->transition[1] = i == 0 ? 0.5f * life : 0.0f;
+		o->duration[0] = o->duration[1] = 0.0f;
+		o->transition[0] = o->transition[1] = i + 1 < c->state_count ?
+			life * (float)(knots[i + 1] - at) / (float)(H3FX_PROFILE_SAMPLES - 1) : 0.0f;
 		o->physics = _h2fx_physics_drift;
-		o->width = size;
+		o->width = width[at];
 		for (k = 0; k < 2; k++)
-		{
-			o->color[k][0] = i == 0 ? alpha : 0.0f;
-			o->color[k][1] = rgb[0], o->color[k][2] = rgb[1], o->color[k][3] = rgb[2];
-		}
+			memcpy(o->color[k], color[at], sizeof(o->color[k]));
+		if (h3fx.debug)
+			platform_log("h3 effects: contrail %s state %ld: age %.3f of %.2f s width %.3f colour %.2f %.2f %.2f %.2f", h3_cache_tag_name(cache, tag),
+				i, (float)at / (float)(H3FX_PROFILE_SAMPLES - 1), life, width[at], color[at][0], color[at][1], color[at][2], color[at][3]);
 	}
 	if (h3fx.debug)
-		platform_log("h3 effects: contrail %s as a ribbon: rate %.1f life %.2f size %.3f colour %.2f %.2f %.2f alpha %.2f blend %d sheet %d",
-			h3_cache_tag_name(cache, tag), rate, life, size, rgb[0], rgb[1], rgb[2], alpha, (int)c->blend, (int)sheet);
+		platform_log("h3 effects: contrail %s as a ribbon: rate %.1f life %.2f size %.3f states %ld blend %d sheet %d",
+			h3_cache_tag_name(cache, tag), rate, life, size, c->state_count, (int)c->blend, (int)sheet);
 	h3fx.contrails_made++;
 	return (short)h2fx.contrail_count++;
 }
@@ -3760,6 +3902,51 @@ static boolean h3fx_gren1_grenade;
 /* a Halo 3 projectile's effects in the places of this engine's projectile
 named name: its detonation, and its impacts (material effects event 15) on
 each material */
+/* an effect of nothing (h2fx.effects', made once), for a place where Halo 3 has none and the stand-in has one */
+H2_ALIGN static short h3fx_effect_of_nothing(void)
+{
+	static char const name[] = "h3\\nothing";
+	struct h2fx_effect *e;
+	long i;
+
+	for (i = 0; i < h2fx.effect_count; i++)
+	{
+		if (!strcmp(h2fx.effects[i].name, name))
+			return (short)i;
+	}
+	if (!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, h2fx_maximum_effects(), sizeof(*h2fx.effects)))
+		return NONE;
+	e = &h2fx.effects[h2fx.effect_count];
+	memset(e, 0, sizeof(*e));
+	snprintf(e->name, sizeof(e->name), "%s", name);
+	e->first_emitter = h2fx.emitter_count;
+	e->first_part = h2fx.part_count;
+	e->loop_start = NONE;
+	e->events[0].acceleration_location[0] = e->events[0].acceleration_location[1] = NONE;
+	e->event_count = 1;
+	h2fx_location(e, "");
+	return (short)h2fx.effect_count++;
+}
+
+/* whether a made weapon's bullet shows nothing where it hits in Halo 3 - the Sentinel beam's: no detonation effect, and none
+in its material effects' impacts */
+H2_ALIGN static boolean h3fx_projectile_hits_bare(long detonation, long foot, char const *name)
+{
+	long m, k;
+
+	if (detonation != NONE || foot == NONE || strncmp(name, "h2\\weapons\\", 11))
+		return FALSE;
+	for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
+	{
+		for (k = 0; k < 3 && h2fx_materials[m].h2[k]; k++)
+		{
+			if (h3fx_material_effect(foot, 15, h2fx_materials[m].h2[k]) != NONE)
+				return FALSE;
+		}
+	}
+	return h3fx_material_effect(foot, 15, "default_material") == NONE;
+}
+
 H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, char const *name)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -3813,6 +4000,25 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 	}
 	if (getenv("HALO_H3_FX_IMPACTS") && !atoi(getenv("HALO_H3_FX_IMPACTS")))
 		return;
+	/* (the stand-in's there - the kit plasma rifle's splash, a white and cyan ball thirty times a second - taken away.
+	HALO_H3_FX_BARE_IMPACTS=0: kept) */
+	if (h3fx_knob("HALO_H3_FX_BARE_IMPACTS") && h3fx_projectile_hits_bare(ground != NONE ? ground : airborne, foot, name))
+	{
+		short nothing = h3fx_effect_of_nothing();
+
+		h2fx_target_add(_h2fx_target_projectile_effect, 0, name, 'proj', nothing);
+		for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
+		{
+			long k = h2fx.target_count;
+
+			h2fx_target_add(_h2fx_target_projectile_material, h2fx_materials[m].ce, name, 'proj', nothing);
+			if (h2fx.target_count > k)
+				h2fx.targets[k].event = 15;
+			h2fx_target_add(_h2fx_target_projectile_detonation, h2fx_materials[m].ce, name, 'proj', nothing);
+		}
+		platform_log("h3 effects: %s shows nothing where it hits, as Halo 3's: the stand-in's impacts taken away", name);
+		return;
+	}
 	for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
 	{
 		long effect = NONE, k;
@@ -3965,12 +4171,17 @@ H2_ALIGN static void h3fx_vehicle_attachments(struct build *build)
 			unsigned long a = attachments + 0x20 * (unsigned long)k, group = h3_cache_read32(cache, a);
 			long tag = h3_cache_reference(cache, a);
 			short effect = NONE, light = NONE, function;
-			boolean off;
+			boolean off, beam;
+			struct h3_cache_tag lit;
 			char marker[32], scale[16], *c;
 
 			if (tag == NONE || (group != 'effe' && group != 'ligh' && group != 'lens'))
 				continue;
 			function = h3fx_vehicle_scale(build, t.address, h3_cache_read32(cache, a + 0x18), scorpion, &off);
+			/* (a light with a beam - the Mongoose's headlight, 10 over 10 units - lights the ground all round it here, this
+			engine's lights having none: daylit sand gone white, where Halo 3's shows nothing of it. Not lit) */
+			beam = group == 'ligh' && h3_cache_tag_get(cache, tag, &lit) && h3_cache_read16(cache, lit.address + 4) == 1;
+			off = off || beam;
 			if (!off && function == NONE)
 				continue;
 			if (!off && group == 'effe')
@@ -3994,7 +4205,7 @@ H2_ALIGN static void h3fx_vehicle_attachments(struct build *build)
 					h2fx.targets[before].off = off;
 			}
 			platform_log("h3 effects: %s: its %s at '%s': %s", h2v.vehicles[i]->name, h3_cache_tag_name(cache, tag), marker,
-				off ? "off in multiplayer" : function == 3 && !scorpion ? "by its boost" : function ? "by its driver's power" : "always");
+				beam ? "a beam, left out" : off ? "off in multiplayer" : function == 3 && !scorpion ? "by its boost" : function ? "by its driver's power" : "always");
 		}
 	}
 	h3fx.build = was;
@@ -5302,6 +5513,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	if ((setting && !atoi(setting)) || !cache)
 		return FALSE;
 	h3fx.cache = cache;
+	h2fx_range_ends = h3fx_knob("HALO_H3_FX_RANGE_ENDS");
 	h3fx.x360 = h3_cache_is_x360(cache);
 	h3fx.debug = getenv("HALO_H3_FX_DEBUG") && atoi(getenv("HALO_H3_FX_DEBUG"));
 	h3fx.sheet_side = getenv("HALO_H3_FX_SHEET") ? atol(getenv("HALO_H3_FX_SHEET")) : 256;
@@ -5385,10 +5597,12 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	if (!h2fx.target_count)
 	{
 		h2_effects_dispose();
+		h2fx_range_ends = FALSE;
 		h3_effects_water_impacts = FALSE;
 		return FALSE;
 	}
 	h3fx.cache = NULL;
+	h2fx_range_ends = FALSE;
 	return TRUE;
 }
 

@@ -756,6 +756,25 @@ H2_ALIGN static void h3w_model_done(struct h3_cache *cache, long mode_tag, struc
 	h3_spartan_free(sp);
 }
 
+/* the most nodes a first-person arms model may keep so that the gun's own (render model tag gun) all fit after them: the
+Spartan's 37 and the needler's 15, a needle each, are more than this engine skins, and a node past its last has none - its
+needle flew off. The arms' fingertips move with their fingers instead */
+H2_ALIGN static long h3w_arms_node_limit(struct h3_cache *cache, long gun)
+{
+	struct h3_cache_tag t;
+	long count = 0;
+	unsigned long nodes = 0;
+
+	if (getenv("HALO_H3_ARMS_FOLD") && !atoi(getenv("HALO_H3_ARMS_FOLD")))
+		return 0;
+	if (!h3_cache_tag_get(cache, gun, &t) || t.group_tag != 'mode' ||
+		!h3_cache_block(cache, t.address + H3W_MODE_NODES, H3W_MODE_NODE_SIZE, &count, &nodes) || count < 1 || count >= H2W_MAXIMUM_NODES)
+	{
+		return 0;
+	}
+	return H2W_MAXIMUM_NODES - count;
+}
+
 /* (h3_characters.c) look: the permutations wanted of its regions
 ("region=permutation,...", h3_model_read's; NULL: each region's base);
 node_limit: the most nodes m may hold after it (0: no limit) - a model of
@@ -2260,7 +2279,8 @@ H2_ALIGN static struct h2w_weapon *h3w_weapon_make(struct build *build, struct h
 		for (i = 0; i < (long)(sizeof(arms_names) / sizeof(arms_names[0])) && arms == NONE; i++)
 			arms = h3_cache_find_tag(cache, 'mode', arms_names[i]);
 		if (arms != NONE && fp_model != NONE && jmad != NONE &&
-			h3w_model_add(build, &w->first_person, cache, arms, NULL, NULL) && h3w_model_add(build, &w->first_person, cache, fp_model, NULL, NULL))
+			h3w_model_add_look(build, &w->first_person, cache, arms, NULL, NULL, NULL, h3w_arms_node_limit(cache, fp_model)) &&
+			h3w_model_add(build, &w->first_person, cache, fp_model, NULL, NULL))
 		{
 			struct h2_graph_source source;
 			struct h3_animation_source *opened;
