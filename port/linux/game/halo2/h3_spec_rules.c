@@ -367,6 +367,101 @@ void h3_spec_king_contested(long player_index)
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
 }
 
+/* ---------- assault: the bomb's arming, fuse and disarming */
+
+/* Halo 3's Assault, as its built-in variant has it and as the original plays
+it with one player: the carrier arms the bomb at the other team's goal at
+once (arming time 0: the bomb leaves his hands two updates after he is
+there), the armed bomb lies at the goal out of everyone's hands and goes off
+494 updates later (the variant's 15 s fuse and a second and a half more),
+scoring, and is back at its place within the next third of a second.
+From the variant's data, not played in the original (it needs a second
+player): a living defender who stays at the armed bomb for 5 s disarms it,
+and the bomb goes back to its place ("reset bomb on disarm"). Chosen here:
+the fuse runs on while it is being disarmed, and a defender who leaves
+starts again from nothing.
+This engine's own Bomb game armed for 3 s in the carrier's hands and scored
+then, and a defender's touch saved it.
+HALO_H3_ASSAULT=0: this engine's own */
+enum
+{
+	H3_ASSAULT_ARM_TICKS = 0,
+	H3_ASSAULT_FUSE_TICKS = 494,
+	H3_ASSAULT_DISARM_TICKS = 5 * TICKS_PER_SECOND,
+};
+
+static struct
+{
+	long last_tick;
+	long ticks;
+} sr_disarm = { NONE, 0 };
+
+static boolean sr_assault(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_ASSAULT") && !atoi(getenv("HALO_H3_ASSAULT"));
+	return !off && h3_spec_multiplayer();
+}
+
+static boolean sr_assault_log(void)
+{
+	return getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG"));
+}
+
+/* (game_engine_bomb.c, the carrier in the goal) the ticks he arms for */
+long h3_spec_assault_arm_ticks(long ticks)
+{
+	return sr_assault() ? H3_ASSAULT_ARM_TICKS : ticks;
+}
+
+/* (game_engine_bomb.c, the bomb armed at the goal) its fuse */
+long h3_spec_assault_fuse_ticks(long ticks)
+{
+	if (!sr_assault())
+		return ticks;
+	sr_disarm.last_tick = NONE;
+	sr_disarm.ticks = 0;
+	if (sr_assault_log())
+		platform_log("h3 spec: %ld assault: the bomb is armed, fuse %d ticks", (long)game_time_get(), (int)H3_ASSAULT_FUSE_TICKS);
+	return H3_ASSAULT_FUSE_TICKS;
+}
+
+/* (game_engine_bomb.c, each tick a living defender is at the armed bomb) whether he has disarmed it now */
+boolean h3_spec_assault_disarm_tick(long player_index)
+{
+	long now = (long)game_time_get();
+
+	if (!sr_assault())
+		return TRUE;
+	if (sr_disarm.last_tick == NONE || now - sr_disarm.last_tick > 1)
+		sr_disarm.ticks = 0;
+	if (sr_disarm.last_tick != now)
+		sr_disarm.ticks++;
+	sr_disarm.last_tick = now;
+	if (sr_assault_log() && (sr_disarm.ticks == 1 || sr_disarm.ticks % TICKS_PER_SECOND == 0))
+		platform_log("h3 spec: %ld assault: player %ld at the armed bomb for %ld ticks of %d", now, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index),
+			sr_disarm.ticks, (int)H3_ASSAULT_DISARM_TICKS);
+	if (sr_disarm.ticks < H3_ASSAULT_DISARM_TICKS)
+		return FALSE;
+	sr_disarm.last_tick = NONE;
+	sr_disarm.ticks = 0;
+	if (sr_assault_log())
+		platform_log("h3 spec: %ld assault: the bomb is disarmed", now);
+	return TRUE;
+}
+
+/* (game_engine_bomb.c, the armed bomb's fuse ended and scored) the ticks to the next round: no second countdown */
+long h3_spec_assault_hold_ticks(long hold_ticks, long pause_ticks)
+{
+	if (!sr_assault())
+		return hold_ticks;
+	if (sr_assault_log())
+		platform_log("h3 spec: %ld assault: the bomb goes off", (long)game_time_get());
+	return pause_ticks;
+}
+
 /* ---------- grenade fuses */
 
 #include "game/game_globals.h"

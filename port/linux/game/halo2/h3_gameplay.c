@@ -813,6 +813,8 @@ static struct
 	boolean board_direct;       /* (round 4: "hijack": gp_board's hold started by the caller) */
 	long hold_delay;            /* (round 4: "hijack": ticks before its hold of hold_buttons, 45 ticks) */
 	long freeze_vehicle, freeze_ticks;  /* (round 4: "hijack": the boarded vehicle held where it was while its bot rider sits) */
+	long other_ticks;           /* ("otherat": another player kept at a place this many ticks) */
+	real_point3d other_position;
 	real_point3d freeze_position;
 	real_vector3d freeze_forward, freeze_up;
 	/* (build round 1: "dummy D": a Spartan biped with no player D in front;
@@ -1405,6 +1407,27 @@ static void gp_update(void)
 	}
 	gp_watch(tick);
 	gp3_trace(tick);
+	if (gp.other_ticks > 0)
+	{
+		/* ("otherat": the first living player who is not this machine's, kept where the command put him - a second
+		player at a place for a rule that needs one, such as a defender at an armed bomb) */
+		struct data_iterator players;
+		struct player_datum *other;
+
+		gp.other_ticks--;
+		data_iterator_new(&players, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&players)) != NULL)
+		{
+			struct object_datum *body = other->local_player_index == NONE && other->unit_index != NONE ? object_try_and_get(other->unit_index) : NULL;
+
+			if (body && !TEST_FLAG(body->object.damage_flags, _object_dead_bit) && body->object.parent_object_index == NONE)
+			{
+				object_set_position(other->unit_index, &gp.other_position, NULL, NULL);
+				body->object.translational_velocity.i = body->object.translational_velocity.j = body->object.translational_velocity.k = 0.0f;
+				break;
+			}
+		}
+	}
 	if (gp.freeze_ticks > 0)
 	{
 		struct object_datum *vehicle = gp.freeze_vehicle != NONE ? object_try_and_get(gp.freeze_vehicle) : NULL;
@@ -3718,6 +3741,71 @@ static boolean gp_test_command(char const *command)
 		}
 		platform_log("gp %ld camo: %s, %.3f", (long)game_time_get(), TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? "on" : "off",
 			unit->unit.active_camouflage);
+	}
+	else if (!strncmp(command, "otherat ", 8))
+	{
+		/* ("otherat TICKS [X Y Z]": the first living player of another machine or a bot kept at X Y Z - at the player's
+		own place without them - for TICKS game ticks) */
+		float x = unit->object.position.x, y = unit->object.position.y, z = unit->object.position.z;
+		long ticks = 0;
+
+		sscanf(command + 8, "%ld %f %f %f", &ticks, &x, &y, &z);
+		gp.other_ticks = ticks;
+		gp.other_position.x = x, gp.other_position.y = y, gp.other_position.z = z;
+		platform_log("gp %ld otherat: %ld ticks at %.2f %.2f %.2f", (long)game_time_get(), ticks, x, y, z);
+	}
+	else if (!strncmp(command, "tpat ", 5))
+	{
+		/* ("tpat X Y Z": the player put at that very point, still - "tp" looks for the ground under it, which a
+		level of several floors does not always give) */
+		real_point3d at = unit->object.position;
+		float x = at.x, y = at.y, z = at.z;
+
+		sscanf(command + 5, "%f %f %f", &x, &y, &z);
+		at.x = x, at.y = y, at.z = z;
+		object_set_position(unit_index, &at, NULL, NULL);
+		unit->object.translational_velocity.i = unit->object.translational_velocity.j = unit->object.translational_velocity.k = 0.0f;
+		platform_log("gp %ld tpat: %.2f %.2f %.2f", (long)game_time_get(), x, y, z);
+	}
+	else if (!strcmp(command, "bombwhere"))
+	{
+		/* ("bombwhere": each ball, flag or bomb of the level logged - where it is and whether it is held) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			if (weapon_is_flag(weapons.index))
+				platform_log("gp %ld bombwhere: %08lx at %.2f %.2f %.2f, %s", (long)game_time_get(), (unsigned long)weapons.index,
+					weapon->object.position.x, weapon->object.position.y, weapon->object.position.z,
+					weapon->object.parent_object_index != NONE ? "held" : "lying");
+		}
+	}
+	else if (!strcmp(command, "bombtake"))
+	{
+		/* ("bombtake": the player put on the nearest ball, flag or bomb lying in the level, to pick it up) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		long nearest = NONE;
+		real best = 1e12f;
+
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			real d = distance_squared3d(&weapon->object.position, &unit->object.position);
+
+			if (weapon_is_flag(weapons.index) && weapon->object.parent_object_index == NONE && d < best)
+				best = d, nearest = weapons.index;
+		}
+		if (nearest != NONE)
+		{
+			real_point3d at = object_get(nearest)->object.position;
+
+			at.z += 0.1f;
+			object_set_position(unit_index, &at, NULL, NULL);
+		}
+		platform_log("gp %ld bombtake: %s", (long)game_time_get(), nearest != NONE ? "the player put on it" : "none lying in the level");
 	}
 	else if (!strcmp(command, "line"))
 		gp_line(unit_index, unit, "now");
