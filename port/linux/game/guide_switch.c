@@ -28,6 +28,7 @@ takes the Guide button).
 /* (launcher.h says whether the setup screen is in this build: HALO_LAUNCHER) */
 #include "../src/launcher.h"
 #include "guide_switch.h"
+#include "titles.h"
 
 #ifdef HALO_GUIDE_SWITCH
 
@@ -55,16 +56,31 @@ static struct
 	boolean armed;
 } guide_switch;
 
+/* NOW PLAYING: the title this copy plays (titles.h), named as the setup
+screen's list and the game list name it */
 static char const *game_name(void)
 {
-	switch (halo2_mode_game())
+	static char name[64];
+	char const *plain;
+	int index;
+
+	switch (title_current())
 	{
-	case 2:
+	case TITLE_HALO2:
 		return "HALO 2 (BETA)";
-	case 3:
+	case TITLE_HALO3:
+	case TITLE_HALO3ODST:
 		return "HALO 3 (BETA)";
-	default:
+	case TITLE_STUBBS:
+		return "STUBBS THE ZOMBIE (EARLY)";
+	case TITLE_HALO1:
 		return "HALO: COMBAT EVOLVED";
+	default:
+		plain = titles_plain_name(title_current());
+		for (index = 0; plain[index] && index < (int)sizeof(name) - 1; index++)
+			name[index] = (char)(plain[index] >= 'a' && plain[index] <= 'z' ? plain[index] - 32 : plain[index]);
+		name[index] = 0;
+		return name;
 	}
 }
 
