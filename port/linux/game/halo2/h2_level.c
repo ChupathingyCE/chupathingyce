@@ -417,8 +417,12 @@ struct shader
 	maps' scales, the illumination map (NONE) and its colour) */
 	float glass_tint[2][3], glass_scales[3][2], glass_illumination[3];
 	boolean glass_blend_made_tinted;
-	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum) */
+	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum,
+	two_alpha_env_illum, roadsign_glass_newmombasa) */
 	boolean glass_pass_known;
+	/* (its pass draws both sides - default_transparent, two_alpha_env_illum's;
+	the others' is default_transparent_one_sided) */
+	boolean glass_two_sided;
 	short glass_illumination_bitmap;
 	float noise_scale[2], noise_velocity[2][3];
 	/* ('spla') Halo 2's plasma_shield pass itself (h2_plasma_shield.h), for
@@ -9410,8 +9414,15 @@ plasma_done:;
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2)
 			{
-				unsigned long colour = h2_cache_read32(build->cache, constants + 4) & 0xFFFFFFUL;
-				unsigned long opacity = h2_cache_read32(build->cache, constants + 8) >> 24;
+				/* (the Xbox maps keep the two the other way round, the opacity
+				second and the colour third, as for one_alpha_env: the Prophet of
+				Regret's brow there is ff000000 then 00ffffff. Read the MCC way,
+				the opacity came from the colour's empty top byte: every one of
+				these shaders was left out on the Xbox maps.
+				HALO_H2_XBOX_DETAIL_CONSTANTS_OLD=1: as before) */
+				boolean swapped = !h2_cache_is_mcc(build->cache) && !getenv("HALO_H2_XBOX_DETAIL_CONSTANTS_OLD");
+				unsigned long colour = h2_cache_read32(build->cache, constants + (swapped ? 8 : 4)) & 0xFFFFFFUL;
+				unsigned long opacity = h2_cache_read32(build->cache, constants + (swapped ? 4 : 8)) >> 24;
 
 				if (opacity == 0)
 					s->bitmap = NONE;
