@@ -1225,12 +1225,20 @@ static void h3e_end_effect(struct h3e_deployed *d, struct object_datum const *ob
 
 static void h3e_deployed_delete(struct h3e_deployed *d)
 {
+	struct object_datum *object = d->object_index != NONE ? object_try_and_get(d->object_index) : NULL;
+
 	if (d->kind != NONE)
 		h3e_net_ended(d);
 	if (d->kind != NONE && h3e.kinds[d->kind].bubble && h3e.bubbles > 0)
 		h3e.bubbles--;
-	if (d->object_index != NONE && object_try_and_get(d->object_index))
+	if (object)
+	{
+		/* (its animation stopped first: a deleted object is still updated until the tick's end, and the trip mine's
+		one-frame animation ending there leaves an index that halts the game - h3e_animation_time) */
+		if (object->object.type == _object_type_scenery)
+			((struct scenery_datum *)object)->flags &= ~FLAG(0);
 		object_delete(d->object_index);
+	}
 	d->kind = NONE;
 	d->object_index = NONE;
 }
