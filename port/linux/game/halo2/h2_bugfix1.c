@@ -208,7 +208,7 @@ static void h2bf_plasma_live_colour(unsigned char const *map, real time, float o
 	memcpy(&colours, map + 42, sizeof(short));
 	memcpy(&period, map + 0x30, sizeof(float));
 	memcpy(&rate, map + 0x34, sizeof(float));
-	if (shape <= 0 || shape > 11 || period <= 0.0f || rate <= 0.0f || getenv("HALO_H2_PLASMA_STILL"))
+	if (shape <= 0 || shape > 11 || period <= 0.0f || rate <= 0.0f || HALO_ENV_TICK("HALO_H2_PLASMA_STILL"))
 		return;
 	v = (shape & 1) && shape >= 3 && shape <= 7 ? 0.0f : periodic_function_evaluate(shape, time * rate / period);
 	v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
@@ -249,7 +249,7 @@ void halo2_plasma_chicago_program_set(unsigned short extra_flags, struct tag_blo
 		return;
 	}
 	time = global_frame_parameters.game_time_sec;
-	debug = getenv("HALO_H2_PLASMA_DEBUG") ? (float)atoi(getenv("HALO_H2_PLASMA_DEBUG")) : 0.0f;
+	debug = HALO_ENV_TICK("HALO_H2_PLASMA_DEBUG") ? (float)atoi(HALO_ENV_TICK("HALO_H2_PLASMA_DEBUG")) : 0.0f;
 	map0 = TAG_BLOCK_GET_ELEMENT(maps, 0, struct h2bf_chicago_map)->bytes;
 	memset(uniforms, 0, sizeof(uniforms));
 	if (mask_offset)
@@ -307,7 +307,7 @@ void halo2_plasma_chicago_program_clear(void)
 	}
 }
 
-/* ---------- GLASS_PASS: Halo 2's glass pass (one_alpha_env, one_alpha_env_illum, two_alpha_env_illum, roadsign_glass)
+/* ---------- GLASS_PASS: Halo 2's glass pass (one_alpha_env, one_alpha_env_illum, two_alpha_env_illum, roadsign_glass_newmombasa)
 
 Halo 2 draws this glass in one pass (default_transparent_one_sided; read from the MCC map's pass, its pixel and vertex
 programs and its render states):
@@ -392,7 +392,8 @@ enum
 	GLASS_BLEND_LEFT = 0xEC,        /* r, g, b: the alpha blend colour the diffuse map is not already in */
 	GLASS_SCALES = 0xF8,            /* the specular map's u, v, the alpha blend map's, the illumination map's */
 	GLASS_ILLUMINATION = 0x110,     /* r, g, b */
-	GLASS_ILLUMINATION_MAP = 0x11C  /* its bitmap's tag, NONE */
+	GLASS_ILLUMINATION_MAP = 0x11C, /* its bitmap's tag, NONE */
+	GLASS_TWO_SIDED = 0x120         /* whether its pass draws both sides */
 };
 
 static boolean h2bf_glass_program_set;
@@ -441,7 +442,7 @@ boolean halo2_glass_pass_set(void const *glass, float fade)
 	memcpy(&uniforms[0][0], g + GLASS_ENVIRONMENT, 3 * sizeof(float));
 	memcpy(&uniforms[0][3], g + GLASS_OPACITY, sizeof(float));
 	memcpy(&uniforms[1][0], g + GLASS_BLEND_LEFT, 3 * sizeof(float));
-	uniforms[1][3] = getenv("HALO_H2_GLASS_DEBUG") ? (float)atoi(getenv("HALO_H2_GLASS_DEBUG")) : 0.0f;
+	uniforms[1][3] = HALO_ENV_TICK("HALO_H2_GLASS_DEBUG") ? (float)atoi(HALO_ENV_TICK("HALO_H2_GLASS_DEBUG")) : 0.0f;
 	memcpy(brightness, g + GLASS_BRIGHTNESS, sizeof(brightness));
 	for (k = 0; k < 2; k++)
 	{
@@ -468,15 +469,20 @@ long halo2_glass_pass_illumination_map(void const *glass)
 	return (long)index;
 }
 
-/* whether the pass draws one side only, as Halo 2's (default_transparent_one_sided). HALO_H2_GLASS_TWO_SIDED=1:
-both, a test */
-boolean halo2_glass_pass_one_sided(void)
+/* whether the pass draws one side only - default_transparent_one_sided: one_alpha_env, one_alpha_env_illum and the
+road signs' glass; a pane of theirs seen from both sides is two surfaces back to back in the level - or both,
+default_transparent: two_alpha_env_illum (a rail's or a shop window's single sheet). HALO_H2_GLASS_TWO_SIDED=1: both
+for every one, a test */
+boolean halo2_glass_pass_one_sided(void const *glass)
 {
 	static int two_sided = -1;
+	int sides = 0;
 
 	if (two_sided < 0)
 		two_sided = getenv("HALO_H2_GLASS_TWO_SIDED") != NULL && atoi(getenv("HALO_H2_GLASS_TWO_SIDED")) != 0;
-	return !two_sided;
+	if (glass)
+		memcpy(&sides, (unsigned char const *)glass + GLASS_TWO_SIDED, sizeof(sides));
+	return !two_sided && sides != 1;
 }
 
 /* (the draw made) the program cleared */
