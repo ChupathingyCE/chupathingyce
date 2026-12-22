@@ -57,4 +57,10 @@ width, and a line drawn with its cap top at the canvas's (x, y) */
 float h3_hud_parts_text_width(char const *text, float height);
 void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha);
 
+/* whether the HUD's sprites are drawn premultiplied (source x 1 + destination
+x (1 - alpha)), and a colour (0..1 each) at an alpha written as the HUD writes
+its colours: premultiplied, the colour times the alpha */
+boolean h3_hud_parts_premultiplied(void);
+pixel32 h3_hud_parts_color(float const *rgb, float alpha, boolean premultiplied);
+
 #endif

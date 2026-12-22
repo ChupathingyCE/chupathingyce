@@ -146,6 +146,7 @@ source/game/game_engine.c 2b4f4e13124644ea
 source/game/game_engine.c 2ded039f3788d20f
 source/game/game_engine.c 2e596966c9e52fab
 source/game/game_engine.c 337a040b6d0163a6
+source/game/game_engine.c 33a93d40f5777c92
 source/game/game_engine.c 33ec04f5e2921d88
 source/game/game_engine.c 35049efb2b6ed864
 source/game/game_engine.c 37c59bfbc2a9338a
@@ -315,6 +316,7 @@ source/interface/hud.c 1b3099692600d36b
 source/interface/hud.c 239752a840eebe5f
 source/interface/hud.c 39418a1f9a7e9ab2
 source/interface/hud.c 464a61e393422477
+source/interface/hud.c 471cec501f93e3be
 source/interface/hud.c 9151c972717b1a0b
 source/interface/hud.c a1f13ac2f82a3f8b
 source/interface/hud.c c6b6c265d0ab9b91
@@ -323,6 +325,7 @@ source/interface/hud.c e26b52735ec93703
 source/interface/hud.c e8f1d60eea551569
 source/interface/hud.c f1c1440cdc90db3e
 source/interface/hud.c f3116eaffc7851c1
+source/interface/hud.c f760801285066166
 source/interface/hud_messaging.c 42442a1559cb7c84
 source/interface/hud_messaging.c 480c0cda9e64a8fe
 source/interface/hud_messaging.c 4fc8431a99736a74
@@ -335,6 +338,7 @@ source/interface/hud_messaging.c ac8945575eebeaf4
 source/interface/hud_messaging.c b42416194ce755e4
 source/interface/hud_messaging.c b6ecb587d0e02aa2
 source/interface/hud_nav_points.c 3dc1bc0b80b6a09a
+source/interface/hud_nav_points.c ff493b3ea82e6b72
 source/interface/interface.c 5c95b63caed8bd54
 source/interface/motion_sensor.c 159a5f783a431d07
 source/interface/motion_sensor.c 6542d352a671bdb5
