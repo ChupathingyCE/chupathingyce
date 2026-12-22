@@ -1156,6 +1156,11 @@ static void h3_hud_load(void)
 		h3_hud.weapon_count, h3_hud.widget_count, h3_hud.item_count, h3_hud.loaded ? "" : " - no Spartan HUD: this engine's HUD");
 }
 
+/* (the whole HUD's fade: out while Halo 3's scoreboard panel shows, h3_hud_scoreboard.c) */
+static float h3_hud_fade = 1.0f;
+/* (Halo 3's score display being drawn: its own places for anchors 10 and 11 - Forge's budget meter keeps the old) */
+static boolean h3_hud_score_display_drawn;
+
 /* ---------- private code: where things go */
 
 /* ---------- the helmet's curve (spec h3/render-hud.md PV-6)
@@ -1343,12 +1348,12 @@ static boolean anchor_point(short anchor, float *x, float *y)
 	ends, the friendly over the enemy. Forge's budget bar hangs from the friendly's) */
 	/* (29, 30: the score display's markers beside its friendly and enemy bars, at their points) */
 	case 29: case 30:
-		if (h3_hud.scoreboard_definition == NONE)
+		if (!h3_hud_score_display_drawn)
 			return FALSE;
 		anchor = (short)(anchor - 19);
 		/* (fall through) */
 	case 10: case 11:
-		if (h3_hud.scoreboard_definition != NONE)
+		if (h3_hud_score_display_drawn)
 		{
 			/* (Halo 3's score display, ui\chud\scoreboard: its bars' right ends - the friendly's lowest, the
 			enemy's a spacing above it. Fitted to the 360's frames: the friendly bar's corner 8 x 32 in from the
@@ -1758,9 +1763,6 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 /* ---------- private code: drawing */
 
-/* (the whole HUD's fade: out while Halo 3's scoreboard panel shows, h3_hud_scoreboard.c) */
-static float h3_hud_fade = 1.0f;
-
 static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
 	boolean premultiplied)
 {
@@ -2046,7 +2048,11 @@ static boolean score_display_draw(short local_player_index, struct chud_values c
 	boolean time_left;
 	long w, i;
 
-	if (h3_hud.scoreboard_definition == NONE || !h3_hud_scoreboard_values(local_player_index, &game))
+	char const *off = h3_hud_setting("HALO_H3_HUD_SCORE");
+
+	if (off && !atoi(off))
+		return TRUE;
+	if (h3_hud.scoreboard_definition == NONE || !h3_hud_scoreboard_enabled() || !h3_hud_scoreboard_values(local_player_index, &game))
 		return FALSE;
 	time_left = h3_hud_scoreboard_text("chud_time_left", lines[1], (long)NUMBEROF(lines[1]));
 	h3_hud_scoreboard_text("chud_variant_name", lines[0], (long)NUMBEROF(lines[0]));
@@ -2058,6 +2064,7 @@ static boolean score_display_draw(short local_player_index, struct chud_values c
 	values.score_maximum = (float)(game.goal > 0 ? game.goal : MAX(MAX(game.friendly, game.enemy), 1));
 	memcpy(h3_hud_score_colors[0], game.friendly_color, sizeof(h3_hud_score_colors[0]));
 	memcpy(h3_hud_score_colors[1], game.enemy_color, sizeof(h3_hud_score_colors[1]));
+	h3_hud_score_display_drawn = TRUE;
 	definition_draw(local_player_index, h3_hud.scoreboard_definition, &values);
 	/* its texts: the numbers (an input's value), the two lines (their strings') - right-justified, their
 	baselines at their points */
@@ -2106,6 +2113,7 @@ static boolean score_display_draw(short local_player_index, struct chud_values c
 				output_color(&item->render, 0), 1.0f);
 		}
 	}
+	h3_hud_score_display_drawn = FALSE;
 	return TRUE;
 }
 
