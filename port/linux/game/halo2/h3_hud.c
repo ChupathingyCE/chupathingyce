@@ -98,6 +98,8 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "cutscene/cinematics.h"
 #include "mcc_grenades.h"
 #include "h3_hud_scoreboard.h"
+#include "h3_hud_tracker.h"
+#include "h3_font.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -2197,6 +2199,52 @@ static void text_draw(char const *text, float x, float y, float height, float co
 	}
 }
 
+/* a number in Halo 3's font of its text widget (the HUD numbers' font, conduit-18 on the disc): a font pixel is a
+canvas unit times its scale, each pen step the glyph's advance and 1.3 units more (the line's width every step's,
+the last one's too), the line placed by its origin (-1 starting at x, 0 centred on it, 1 ending at it) on its
+baseline, and every glyph's corner put through the helmet's curve - which leans the digits as the original's are;
+its colour through the HUD's colour write, no shadow. FALSE without the font (the stroke font then) */
+static boolean number_draw(char const *text, short font, float x, float baseline, float origin, float scale, float const *rgb, float alpha)
+{
+	struct h3_font_glyph glyphs[16];
+	boolean gamma = h3_hud_gamma();
+	float width = 0.0f, pen;
+	pixel32 color;
+	long n, k;
+
+	if (!h3_font_ready() || alpha <= 0.0f)
+		return !h3_font_ready() ? FALSE : TRUE;
+	for (n = 0; text[n] && n < (long)NUMBEROF(glyphs); n++)
+	{
+		if (!h3_font_glyph(font, (wchar_t)(unsigned char)text[n], &glyphs[n]))
+			return FALSE;
+		width += (float)glyphs[n].advance + 1.3f;
+	}
+	color = ((pixel32)(255.0f * (alpha > 1.0f ? 1.0f : alpha) + 0.5f) << 24) |
+		((pixel32)(255.0f * (gamma ? hud_encode(rgb[0]) : rgb[0]) + 0.5f) << 16) |
+		((pixel32)(255.0f * (gamma ? hud_encode(rgb[1]) : rgb[1]) + 0.5f) << 8) |
+		(pixel32)(255.0f * (gamma ? hud_encode(rgb[2]) : rgb[2]) + 0.5f);
+	pen = x - 0.5f * (origin + 1.0f) * width * scale;
+	for (k = 0; k < n; k++)
+	{
+		struct h3_font_glyph const *g = &glyphs[k];
+		float x0 = pen + scale * (float)g->origin_x, y0 = baseline - scale * (float)g->origin_y;
+		float x1 = x0 + scale * (float)g->width, y1 = y0 + scale * (float)g->height;
+		float corners[4][2];
+
+		if (g->width > 0 && g->height > 0 && g->texture)
+		{
+			h3_hud_warp(x0, y0, &corners[0][0], &corners[0][1]);
+			h3_hud_warp(x1, y0, &corners[1][0], &corners[1][1]);
+			h3_hud_warp(x1, y1, &corners[2][0], &corners[2][1]);
+			h3_hud_warp(x0, y1, &corners[3][0], &corners[3][1]);
+			quad_draw(g->texture, (float const (*)[2])corners, g->u0, g->v0, g->u1, g->v1, color, FALSE);
+		}
+		pen += scale * ((float)g->advance + 1.3f);
+	}
+	return TRUE;
+}
+
 extern struct game_variant global_variant;   /* (game_engine.c) */
 
 /* a rectangle of the canvas filled with one colour, through the curve */
@@ -2417,10 +2465,26 @@ static boolean score_display_draw(short local_player_index)
 			/* (a number starts at its point, its baseline 13 units over it - level with its bar's marker -, as the
 			360's frames show; the lines end at theirs) */
 			origin = item->placement.origin[0];
+			if (h3_hud_setting("HALO_H3_HUD_LOG") && (game_time_get() % 60) == 0)
+				platform_log("h3 hud: score text %d (input %d) at %.1f %.1f origin %.1f %.1f font %d", (int)text[0], (int)item->render.input, x, y,
+					item->placement.origin[0], item->placement.origin[1], (int)item->font);
 			if (item->render.input == CHUD_INPUT_SCORE_FRIENDLY || item->render.input == CHUD_INPUT_SCORE_ENEMY)
 			{
+				/* (a score: Halo 3's HUD-numbers font as the ammo's, leaning with the curve, ending 8.6 units right of
+				its point - growing to the left as it gets longer -, its baseline 13.3 over it, level with its bar's marker) */
+				if (number_draw(ascii, 6, x + 8.6f, y - 13.3f, 1.0f, fabsf(scale[1]), output_color(&item->render, 0), 1.0f))
+					continue;
 				origin = -1.0f;
 				y -= 13.0f;
+			}
+			/* (the time left: Halo 3's HUD-numbers font, ending at its point, its baseline 8 units over it) */
+			if (item->string_id && item->string_id == h3_hud.scoreboard_time_string)
+			{
+				for (k = 0; text[k] && k < (int)sizeof(ascii) - 1; k++)
+					ascii[k] = text[k] < 0x80 ? (char)text[k] : '?';
+				ascii[k] = 0;
+				if (number_draw(ascii, 6, x, y - 8.0f, 1.0f, fabsf(scale[1]), output_color(&item->render, 0), 1.0f))
+					continue;
 			}
 			if (h3_hud_scoreboard_text_draw(text, 6, x, y, origin, fabsf(scale[1]), output_color(&item->render, 0), h3_hud_fade))
 				continue;
@@ -2743,12 +2807,18 @@ static void definition_draw(short local_player_index, long definition, struct ch
 						}
 						faded[c] = alpha > 0.0f && hud_premultiplied() && h3_hud_gamma() ? 0.5f * (low + high) : rgb[c];
 					}
-					text_draw(text, middle_x - 0.5f * text_width(text, tall), middle_y - 0.5f * tall, tall, faded, alpha);
+					/* (in Halo 3's font: centred on its point, grown about its middle - 7.5 units, half a digit, over
+					its baseline) */
+					if (!number_draw(text, item->font, x, y + (5.4f - 7.5f) * fabsf(scale[1]) / grow[1] + 7.5f * fabsf(scale[1]),
+						0.0f, fabsf(scale[1]), faded, alpha))
+						text_draw(text, middle_x - 0.5f * text_width(text, tall), middle_y - 0.5f * tall, tall, faded, alpha);
 				}
-				else
+				/* (Halo 3's font of the widget, centred on its point, its baseline 5.4 units under it) */
+				else if (!number_draw(text, item->font, x, y + 5.4f * fabsf(scale[1]), 0.0f, fabsf(scale[1]), output_color(&item->render, 0), alpha))
 					text_draw(text, x, y + 6.0f * scale[1], 9.0f * fabsf(scale[1]), output_color(&item->render, 0), alpha);
 				if (log)
-					platform_log("h3 hud: %s/%s/%s: \"%s\" at %.0f %.0f", d->name, widget->name, item->name, text, x, y);
+					platform_log("h3 hud: %s/%s/%s: \"%s\" at %.0f %.0f, font %d flags %lx origin %.1f %.1f scale %.2f %.2f", d->name, widget->name, item->name, text, x, y,
+						(int)item->font, (unsigned long)item->flags, item->placement.origin[0], item->placement.origin[1], scale[0], scale[1]);
 			}
 			else
 			{
@@ -2824,10 +2894,14 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					h3_hud_warp(x0 + 0.5f * wide, y0 + 0.5f * high, &sx, &sy);
 					point.x = (short)(sx + 0.5f);
 					point.y = (short)(sy + 0.5f);
-					/* (the map's ping is played: the engine's sweep is not drawn over it) */
-					h3_hud_anims_sensor(animated);
-					motion_sensor_draw_screen(local_player_index, local_player_count() > 1, &point);
-					h3_hud_anims_sensor(FALSE);
+					/* (Halo 3's contacts on its disc, h3_hud_tracker.c; else this engine's motion sensor) */
+					if (!h3_hud_tracker_draw(local_player_index, alpha))
+					{
+						/* (the map's ping is played: the engine's sweep is not drawn over it) */
+						h3_hud_anims_sensor(animated);
+						motion_sensor_draw_screen(local_player_index, local_player_count() > 1, &point);
+						h3_hud_anims_sensor(FALSE);
+					}
 					/* (a radar jammer's false contacts, h3_equipment.c: the
 					disc's own points, the enemy's red) */
 					{
@@ -3269,6 +3343,18 @@ float const *h3_hud_parts_global_color(short index)
 	return h3_hud.colors[index >= 0 && index < (short)NUMBEROF(h3_hud.colors) ? index : 0];
 }
 
+float h3_hud_parts_encode(float c)
+{
+	return h3_hud_gamma() ? hud_encode(c) : c;
+}
+
+void h3_hud_parts_sensor(float *center, float *radius)
+{
+	center[0] = h3_hud.sensor_offset[0];
+	center[1] = h3_hud.sensor_offset[1];
+	*radius = h3_hud.sensor_radius;
+}
+
 struct bitmap_data *h3_hud_parts_texture_new(long width, long height, unsigned char const *bgra)
 {
 	return texture_new(width, height, bgra);
@@ -3318,4 +3404,25 @@ float h3_hud_parts_text_width(char const *text, float height)
 void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha)
 {
 	text_draw(text, x, y, height, rgb, alpha);
+}
+
+boolean h3_hud_parts_premultiplied(void)
+{
+	return hud_premultiplied();
+}
+
+pixel32 h3_hud_parts_color(float const *rgb, float alpha, boolean premultiplied)
+{
+	boolean gamma = h3_hud_gamma();
+	float a = alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha, f = premultiplied ? a : 1.0f;
+	pixel32 color = (pixel32)(255.0f * a + 0.5f) << 24;
+	short k;
+
+	for (k = 0; k < 3; k++)
+	{
+		float c = f * (rgb[k] < 0.0f ? 0.0f : rgb[k] > 1.0f ? 1.0f : rgb[k]);
+
+		color |= (pixel32)(255.0f * (gamma ? hud_encode(c) : c) + 0.5f) << (16 - 8 * k);
+	}
+	return color;
 }
