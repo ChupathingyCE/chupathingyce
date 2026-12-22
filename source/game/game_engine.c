@@ -2660,6 +2660,7 @@ static void game_engine_rasterize_in_game_score(
 	wchar_t *score_name;
 
 	HALO2({ /* port: a Halo 2 level's as Halo 2 lays it out (h2_hud.c) */ int h2_hud_draw_scores(long player_index, real alpha); if (h2_hud_draw_scores(player_index, alpha)) return; })
+	HALO2({ /* port: a Halo 3 level's is the map's own scoreboard screen (h3_hud_scoreboard.c) */ int h3_hud_scoreboard_draw(long player_index, float alpha); if (h3_hud_scoreboard_draw(player_index, alpha)) return; })
 	/* port: a full-screen view's its own, as is the campaign's
 	(game_engine_rasterize_scoreboard) */
 	if (local_player_count() <= 1 || !game_engine)
