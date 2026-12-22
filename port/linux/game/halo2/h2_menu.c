@@ -92,6 +92,9 @@ skin's words' height below the one before.
 #include "game/game_modes.h"
 #include "network_rules.h"
 #include "../../src/p2p.h"
+#include "../../src/delta_services/delta_services.h"
+#include "../../src/delta_services/delta_social.h"
+#include "../../src/delta_services/adapters/delta_adapters.h"
 #include "lang.h"
 #include "units/units.h"
 #include "networking/network_game_manager.h"
@@ -1053,9 +1056,13 @@ enum
 	_h2_menu_dialog_campaign = 0,
 	_h2_menu_dialog_media,
 	_h2_menu_dialog_modes,
+	/* (Xbox Live's FRIENDS: the Delta profile's friends, ark_halo2.c) */
+	_h2_menu_dialog_friends,
 };
 static short h2_menu_dialog;
 static char h2_menu_target[32];
+/* (the friends count last logged) */
+static int h2_menu_friends_said = -100;
 /* (the words of Halo 2's own menu are its map's language - MCC's English -:
 these rows and dialogs in that language too, never a mix; T's otherwise) */
 static boolean h2_menu_words_english;
@@ -4434,6 +4441,37 @@ static void h2_menu_campaign_refresh(short screen)
 	shown->item_count = 0;
 	/* (MEDIA's and EXTRAS' dialogs: CAMPAIGN OPTIONS' look, their own
 	header and items) */
+	/* (Xbox Live's FRIENDS: a row a friend - their Delta Tag, what they're
+	doing below it -, or one row saying why there are none) */
+	if (h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		struct delta_social_friend friends[ARK_MENU_FRIENDS_MOST];
+		struct ark_menu_live live;
+		int found = ark_halo2_menu_friends(friends, ARK_MENU_FRIENDS_MOST), rows = found > 0 ? found : 1;
+
+		snprintf(shown->header, sizeof(shown->header), "%s", h2_menu_words("FRIENDS"));
+		/* (the player first: their name, and Delta's line for them -
+		signed in or not, friends on, the playlist - beside it) */
+		ark_halo2_menu_live(player_models_first_profile(), &live);
+		snprintf(shown->items[count], sizeof(shown->items[0]), "%s", live.player.name);
+		snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "%s", "you");
+		ark_halo2_menu_live_line(&live, shown->descriptions[count], sizeof(shown->descriptions[0]));
+		count++;
+		for (k = 0; k < rows && count < H2_MENU_MAXIMUM_ITEMS; k++)
+		{
+			snprintf(shown->items[count], sizeof(shown->items[0]), "%s", friends[k].name);
+			snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "friend:%s", found > 0 ? friends[k].handle : "");
+			snprintf(shown->descriptions[count], sizeof(shown->descriptions[0]), "%s", friends[k].status);
+			count++;
+		}
+		shown->item_count = count;
+		if (found != h2_menu_friends_said)
+		{
+			h2_menu_friends_said = found;
+			platform_log("h2 menu: friends: %d (%s)", found, found >= 0 ? "Delta" : delta_service_result_text(found));
+		}
+		return;
+	}
 	if (h2_menu_dialog != _h2_menu_dialog_campaign)
 	{
 		snprintf(shown->header, sizeof(shown->header), "%s",
@@ -4707,6 +4745,80 @@ static void h2_menu_choose_rename(void)
 		;
 }
 
+/* (Xbox Live's FRIENDS) A on a friend's row: their game joined the way an
+invite is - the site hands out its invite, Halo 2 mode's invite join takes
+it, the host's map files checked as for any invite (halo2_mode.c) -, or a
+plain line why not: the title they play ("Playing Halo 3"),
+"They're offline.", the site's reason (delta_social.h) */
+static struct
+{
+	boolean on;
+	unsigned long since;
+	char handle[DELTA_SOCIAL_HANDLE_SIZE];
+} h2_menu_friend_join;
+
+static void h2_menu_error_open(char const *text);
+
+/* (the site's answer, not heard in this long: a plain line) */
+#define H2_MENU_FRIEND_JOIN_WAIT 15000
+
+static void h2_menu_friend_choose(char const *id)
+{
+	char line[H2_MENU_DESCRIPTION];
+	char const *handle = !strncmp(id, "friend:", 7) ? id + 7 : "";
+	int answer;
+
+	/* (the placeholder row - none yet, loading, not signed in -, or a
+	join already asked) */
+	if (!handle[0] || h2_menu_friend_join.on)
+	{
+		h2_menu_sound(_h2_menu_sound_error);
+		return;
+	}
+	answer = ark_halo2_menu_join(handle, line, sizeof(line));
+	platform_log("h2 menu: friends: %s chosen: %s%s%s", handle, delta_service_result_text(answer), line[0] ? ": " : "",
+		line);
+	if (answer != DELTA_SERVICE_WAITING)
+	{
+		h2_menu_error_open(line[0] ? line : "Can't join right now.");
+		return;
+	}
+	h2_menu_friend_join.on = TRUE;
+	h2_menu_friend_join.since = system_milliseconds();
+	snprintf(h2_menu_friend_join.handle, sizeof(h2_menu_friend_join.handle), "%s", handle);
+	h2_menu_sound(_h2_menu_sound_forward);
+}
+
+/* (each frame) that join's answer: the invite joined, or the line why */
+static void h2_menu_friend_join_update(void)
+{
+	boolean halo2_mode_join_invite(char const *link, int open);
+	char link[192], line[H2_MENU_DESCRIPTION];
+	int answer;
+
+	if (!h2_menu_friend_join.on)
+		return;
+	answer = ark_halo2_menu_join_answer(link, sizeof(link), line, sizeof(line));
+	if (answer == DELTA_SERVICE_WAITING && system_milliseconds() - h2_menu_friend_join.since < H2_MENU_FRIEND_JOIN_WAIT)
+		return;
+	h2_menu_friend_join.on = FALSE;
+	if (answer != DELTA_SERVICE_OK)
+	{
+		platform_log("h2 menu: friends: %s's game not joined: %s", h2_menu_friend_join.handle,
+			line[0] ? line : "no answer");
+		h2_menu_error_open(answer == DELTA_SERVICE_WAITING || !line[0] ? "Can't join right now." : line);
+		return;
+	}
+	/* (Halo 2 mode's invite join, as an invite opened from outside) */
+	if (!halo2_mode_join_invite(link, 0))
+	{
+		platform_log("h2 menu: friends: %s's game: the invite join didn't start", h2_menu_friend_join.handle);
+		h2_menu_error_open("Can't join right now.");
+		return;
+	}
+	platform_log("h2 menu: friends: joining %s's game", h2_menu_friend_join.handle);
+}
+
 static void h2_menu_choose(short screen, long item)
 {
 	struct h2_menu_file_screen const *s = &h2_menu.file->screens[screen];
@@ -4735,6 +4847,11 @@ static void h2_menu_choose(short screen, long item)
 	}
 	/* (a dialog's item: Halo 2's menu left for this engine's main menu, that
 	screen opened over it) */
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		h2_menu_friend_choose(id);
+		return;
+	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog != _h2_menu_dialog_campaign)
 	{
 		for (k = 0; k < (long)NUMBEROF(h2_menu_dialog_items); k++)
@@ -5714,6 +5831,25 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		h2_menu_squad.states[0][0] = 0;
 		rows = 1;
 	}
+	/* (Delta: the profile's FRIENDS last, how many are on in its name;
+	ark_halo2.c) */
+	if (rows < H2_MENU_MAXIMUM_ITEMS)
+	{
+		struct delta_social_summary summary;
+
+		delta_social_summarize(&summary);
+		if (summary.state == DELTA_SERVICE_OK && summary.friends)
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s (%d ONLINE)", h2_menu_words("FRIENDS"), summary.online);
+		else
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s", h2_menu_words("FRIENDS"));
+		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_friends");
+		delta_social_summary_line(&summary, screen->descriptions[rows], H2_MENU_DESCRIPTION);
+		h2_menu_squad.games[rows] = NONE;
+		h2_menu_squad.maps[rows][0] = 0;
+		h2_menu_squad.type_words[rows][0] = 0;
+		h2_menu_squad.states[rows][0] = 0;
+		rows++;
+	}
 	return rows;
 }
 
@@ -5856,6 +5992,14 @@ static void h2_menu_squad_choose(long item)
 	{
 		struct p2p_lobby_entry const *entry;
 
+		/* (FRIENDS: the Delta friends, in CAMPAIGN OPTIONS' look) */
+		if (item >= 0 && item < h2_menu_squad.rows &&
+			!strcmp(h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].item_ids[item], "delta_friends"))
+		{
+			h2_menu_dialog = _h2_menu_dialog_friends;
+			h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+			return;
+		}
 		if (item < 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
 		{
 			h2_menu_sound(_h2_menu_sound_error);
@@ -6041,6 +6185,8 @@ static void h2_menu_update(unsigned long now)
 
 	if (h2_menu.leaving)
 		return;
+	/* (FRIENDS: a friend's join, its answer) */
+	h2_menu_friend_join_update();
 	/* (AVAILABLE GAMES: its search on while it is the screen up, its rows
 	made again each frame) */
 	if (!h2_menu.pause)
@@ -6080,6 +6226,52 @@ static void h2_menu_update(unsigned long now)
 		{
 			if (!h2_menu_item_unavailable(screen, s->item_ids[k]))
 				h2_menu.focus[screen] = k;
+		}
+	}
+	/* (Delta on the main menu: XBOX LIVE's line says who plays, their
+	friends and the playlist, from the Delta services - ark_halo2.c -, a
+	few times a second) */
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta())
+	{
+		static unsigned long said;
+
+		if (!said || now - said >= 500)
+		{
+			struct ark_menu_live live;
+			long k;
+
+			said = now | 1;
+			for (k = 0; k < s->item_count; k++)
+			{
+				if (!strcmp(s->item_ids[k], "xbox_live"))
+				{
+					static char logged[H2_MENU_DESCRIPTION];
+
+					ark_halo2_menu_live(player_models_first_profile(), &live);
+					ark_halo2_menu_live_line(&live, s->descriptions[k], H2_MENU_DESCRIPTION);
+					if (strcmp(logged, s->descriptions[k]))
+					{
+						snprintf(logged, sizeof(logged), "%s", s->descriptions[k]);
+						platform_log("h2 menu: xbox live: %s", logged);
+					}
+				}
+			}
+		}
+	}
+	/* (Xbox Live's FRIENDS: open or not, told once as it changes; its rows
+made again as the Delta state comes) */
+	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends);
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		static unsigned long made;
+
+		if (!made || now - made >= 500)
+		{
+			made = now | 1;
+			h2_menu_campaign_refresh(screen);
+			count = s->item_count;
+			if (*focus >= count)
+				*focus = count - 1;
 		}
 	}
 	if (screen == H2_MENU_SCREEN_BROWSER)
