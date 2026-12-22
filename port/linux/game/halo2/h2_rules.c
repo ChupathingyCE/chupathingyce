@@ -139,6 +139,10 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "physics/collision_features.h"
 #include "units/bipeds.h"
 #include "game/player_control.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
+#include "items/projectile_definitions.h"
+#include "objects/damage.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -1866,6 +1870,119 @@ static void h2_rules_objective_update(
 #endif
 }
 
+/* HALO_H2_TEST_HIT=seconds (tests, the host's): the first player's carried
+gun (not a flag or ball) hits the last player with its bullet's damage,
+as a shot that lands does, the moment the last player's new body appears
+and 45 ticks later; and every that many seconds the first and the last
+hit each other. Each hit logs its target's shield and body before and
+after, whose drop shows the rules that scale a player's damage (spawn
+protection, a carrier's extra damage) */
+static void h2_rules_test_hit(
+	long shooter_index,
+	long target_index,
+	char const *why)
+{
+	struct player_datum *shooter = player_get(shooter_index);
+	struct player_datum *target = player_get(target_index);
+	struct unit_datum *unit;
+	struct object_datum *target_object;
+	struct damage_data damage;
+	long damage_index = NONE;
+	real shield, body;
+	short slot;
+
+	if (shooter->unit_index == NONE || target->unit_index == NONE)
+		return;
+	unit = unit_get(shooter->unit_index);
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT && damage_index == NONE; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+		struct weapon_definition *weapon;
+
+		if (weapon_index == NONE || weapon_is_flag(weapon_index))
+			continue;
+		weapon = weapon_definition_get(object_get(weapon_index)->definition_index);
+		if (weapon->weapon.triggers.count > 0)
+		{
+			struct weapon_trigger_definition *trigger = TAG_BLOCK_GET_ELEMENT(&weapon->weapon.triggers, 0,
+				struct weapon_trigger_definition);
+
+			if (trigger->projectile.index != NONE)
+				damage_index = projectile_definition_get(trigger->projectile.index)->projectile.impact_damage.index;
+		}
+	}
+	if (damage_index == NONE)
+		return;
+	target_object = object_get(target->unit_index);
+	shield = target_object->object.shield_vitality;
+	body = target_object->object.body_vitality;
+	damage_data_new(&damage, damage_index);
+	damage.owner_player_index = shooter_index;
+	damage.owner_object_index = shooter->unit_index;
+	damage.owner_team_index = unit->object.owner_team_index;
+	damage.origin = target_object->object.position;
+	damage.epicenter = target_object->object.position;
+	damage.direction.i = target_object->object.position.x - unit->object.position.x;
+	damage.direction.j = target_object->object.position.y - unit->object.position.y;
+	damage.direction.k = target_object->object.position.z - unit->object.position.z;
+	normalize3d(&damage.direction);
+	damage.scale = 1.0f;
+	scenario_location_from_point(&damage.location, &damage.epicenter);
+	object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
+	target_object = object_try_and_get(target->unit_index);
+	platform_log("h2 test hit: tick %ld %s: player %ld%s hits player %ld%s: shield %.3f -> %.3f, body %.3f -> %.3f",
+		game_time_get(), why, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(shooter_index),
+		game_engine_player_has_flag(shooter_index) || player_has_ball(shooter_index) ? " (carrier)" : "",
+		(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(target_index),
+		game_engine_player_has_flag(target_index) || player_has_ball(target_index) ? " (carrier)" : "",
+		shield, target_object ? target_object->object.shield_vitality : 0.0f,
+		body, target_object ? target_object->object.body_vitality : 0.0f);
+}
+
+static void h2_rules_test_hit_update(
+	void)
+{
+	static int configured = -1;
+	static long interval, last_unit = NONE, life_start;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long first = NONE, last = NONE, now = game_time_get();
+
+	if (configured < 0)
+	{
+		char const *value = getenv("HALO_H2_TEST_HIT");
+
+		interval = value ? (long)(atof(value) * TICKS_PER_SECOND) : 0;
+		configured = 1;
+	}
+	if (interval <= 0 || network_game_distributed_client() || !game_engine_can_score())
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (first == NONE)
+			first = iterator.datum_index;
+		last = iterator.datum_index;
+	}
+	if (first == NONE || first == last)
+		return;
+	player = player_get(last);
+	if (player->unit_index != last_unit)
+	{
+		last_unit = player->unit_index;
+		life_start = now;
+		if (last_unit != NONE)
+			h2_rules_test_hit(first, last, "life tick 0");
+	}
+	else if (last_unit != NONE && now - life_start == 45)
+		h2_rules_test_hit(first, last, "life tick 45");
+	if (now > 0 && now % interval == 0)
+	{
+		h2_rules_test_hit(first, last, "timed");
+		h2_rules_test_hit(last, first, "timed");
+	}
+}
+
 boolean h2_rules_update_teleporters(
 	void)
 {
@@ -1879,6 +1996,7 @@ boolean h2_rules_update_teleporters(
 		return FALSE;
 	h2_rules_game_check();
 	h2_rules_objective_update();
+	h2_rules_test_hit_update();
 	/* (Halo 2's teleporters_initialize: each key's first entrance and
 	first exit, which the level builder wrote as the netgame flags'
 	teleporter sources and targets, the key their team index) */
