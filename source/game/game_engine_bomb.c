@@ -1809,7 +1809,7 @@ static void bomb_award_score(long player_index)
 		bomb_globals.blast_done = FALSE;
 		bomb_globals.countdown_shown = 0;
 		bomb_place(bomb_globals.has_goal[goal_team] ? &bomb_globals.goals[goal_team] : &bomb_globals.spawn);
-		bomb_globals.hold_ticks = BOMB_COUNTDOWN_TICKS + BOMB_BLAST_PAUSE_TICKS; HALO2({ extern long h3_spec_assault_hold_ticks(long hold_ticks, long pause_ticks); bomb_globals.hold_ticks = h3_spec_assault_hold_ticks(bomb_globals.hold_ticks, BOMB_BLAST_PAUSE_TICKS); /* port: Halo 3's Assault, the bomb goes off when its fuse ends (h3_spec_rules.c) */ })
+		bomb_globals.hold_ticks = BOMB_COUNTDOWN_TICKS + BOMB_BLAST_PAUSE_TICKS; HALO2(if (HALO2_MODE()) { extern long h3_spec_assault_hold_ticks(long hold_ticks, long pause_ticks); bomb_globals.hold_ticks = h3_spec_assault_hold_ticks(bomb_globals.hold_ticks, BOMB_BLAST_PAUSE_TICKS); /* port: Halo 3's Assault, the bomb goes off when its fuse ends (h3_spec_rules.c) */ })
 	}
 }
 
@@ -1824,7 +1824,7 @@ static void bomb_plant(long player_index)
 	long ticks = arm_time > 0.0 ?
 		(long)(MIN(arm_time, BOMB_ARM_TIME_MAXIMUM) * TICKS_PER_SECOND + 0.5) : 0;
 
-	HALO2({ extern long h3_spec_assault_fuse_ticks(long ticks); ticks = h3_spec_assault_fuse_ticks(ticks); /* port: Halo 3's Assault, the planted bomb's fuse (h3_spec_rules.c) */ }) if (ticks <= 0 || !bomb_globals.has_goal[goal_team])
+	HALO2(if (HALO2_MODE()) { extern long h3_spec_assault_fuse_ticks(long ticks); ticks = h3_spec_assault_fuse_ticks(ticks); /* port: Halo 3's Assault, the planted bomb's fuse (h3_spec_rules.c) */ }) if (ticks <= 0 || !bomb_globals.has_goal[goal_team])
 	{
 		bomb_award_score(player_index);
 		return;
@@ -1864,7 +1864,7 @@ static void bomb_plant_update(void)
 		{
 			continue;
 		}
-		HALO2({ extern boolean h3_spec_assault_disarm_tick(long player_index); if (!h3_spec_assault_disarm_tick(iterator.datum_index)) break; /* port: Halo 3's Assault, a defender disarms the bomb by staying at it (h3_spec_rules.c) */ }) bomb_log_player("save", iterator.datum_index);
+		HALO2(if (HALO2_MODE()) { extern boolean h3_spec_assault_disarm_tick(long player_index); if (!h3_spec_assault_disarm_tick(iterator.datum_index)) break; /* port: Halo 3's Assault, a defender disarms the bomb by staying at it (h3_spec_rules.c) */ }) bomb_log_player("save", iterator.datum_index);
 		bomb_reset();
 		bomb_events.resets++;
 		bomb_show_reset();
@@ -2013,7 +2013,7 @@ static void bomb_engine_player_update(long player_index)
 		{
 			bomb_globals.arm_ticks++;
 			if (bomb_globals.arm_ticks >=
-				HALO2(__extension__ ({ extern long h3_spec_assault_arm_ticks(long ticks); h3_spec_assault_arm_ticks(game_engine_get_variant()->game_engine_variant.bomb.arm_time * TICKS_PER_SECOND); /* port: Halo 3's Assault, the carrier's arming time (h3_spec_rules.c) */ }) + 0 *) game_engine_get_variant()->game_engine_variant.bomb.arm_time * TICKS_PER_SECOND)
+				HALO2(__extension__ ({ extern long h3_spec_assault_arm_ticks(long ticks); HALO2_MODE() ? h3_spec_assault_arm_ticks(game_engine_get_variant()->game_engine_variant.bomb.arm_time * TICKS_PER_SECOND) : (long)(game_engine_get_variant()->game_engine_variant.bomb.arm_time * TICKS_PER_SECOND); /* port: Halo 3's Assault, the carrier's arming time (h3_spec_rules.c) */ }) + 0 *) game_engine_get_variant()->game_engine_variant.bomb.arm_time * TICKS_PER_SECOND)
 			{
 				bomb_plant(player_index);
 			}
