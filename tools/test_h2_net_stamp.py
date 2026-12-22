@@ -31,7 +31,7 @@ def test_the_stamp_is_a_number_from_1():
 
 def test_the_host_tells_a_machine_that_has_loaded():
     text = read(DISTRIBUTED)
-    ready = text[text.index("case _distributed_message_client_ready:"):]
+    ready = text[text.index("network_objects_client_asked(machine_index, header.count != 0);"):]
     ready = ready[:ready.index("case _distributed_message_damage_events:")]
     assert "HALO2(h2_net_stamp_send(machine_index);)" in ready
     send = function(read(STAMP), "void h2_net_stamp_send(long machine_index)")
@@ -52,5 +52,5 @@ def test_a_joiner_of_another_build_leaves_and_says_why():
     assert "Update the game to join it." in handle and "Ask its host to update." in handle
     assert "h2_net_stamp.refused = TRUE;" in handle
     client = read(ROOT / "source" / "networking" / "network_client_manager.c")
-    idle = function(client, "static boolean network_game_client_idle_ingame(")
+    idle = function(client, "static boolean network_game_client_idle_ingame(\n\tstruct network_game_client *client)\n{")
     assert "h2_net_stamp_refused();" in idle and "_error_network_failed_to_join_game" in idle
