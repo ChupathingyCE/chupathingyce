@@ -206,7 +206,7 @@ boolean h2_rules_sky_layer_fog_at(void const *shader, float maximum_density, flo
 boolean halo2_glass_pass_set(void const *glass, float fade);   /* (port/linux/game/halo2/h2_bugfix1.c) */
 long halo2_glass_pass_illumination_map(void const *glass);
 void halo2_glass_pass_clear(void);
-boolean halo2_glass_pass_one_sided(void);
+boolean halo2_glass_pass_one_sided(void const *glass);
 long halo2_glass_detail_map(void const *glass, long detail_map);
 #endif
 
@@ -230,6 +230,7 @@ enum
 {
 	_shader_effect_uses_nonlinear_tint_bit = 1,
 	_shader_effect_flags_dont_overdraw_first_person_weapon_bit,
+	_shader_effect_halo3_soft_add_bit = 11,   /* port: (Halo 3 mode's made particles alone) */
 };
 
 enum
@@ -1213,7 +1214,7 @@ void rasterizer_transparent_geometry_group_draw(
 	struct transparent_geometry_group *group,
 	boolean dirty)
 {
-	HALO2(HALO2_DRAW_LABEL("transparent", group ? group->shader : NULL))
+	HALO2(HALO2_DRAW_LABEL("transparent", group ? group->shader : NULL)) HALO3_HOOK_SKY_LAYER(group ? group->shader : NULL)
 	boolean success = TRUE;
 	boolean draw_active_camouflage_groups2 = FALSE;
 
@@ -1748,6 +1749,15 @@ void rasterizer_transparent_geometry_group_draw(
 								SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
 								rasterizer_set_framebuffer_blend_function(
 									shader_effect->framebuffer_blend_function);
+#ifdef HALO_HALO2
+								/* port: a Halo 3 particle's light added to a frame that holds light's square root: what is
+								there keeps less of itself the brighter the particle, near the root of the two lights' sum */
+								if (TEST_FLAG(shader_effect->flags, _shader_effect_halo3_soft_add_bit) &&
+									shader_effect->framebuffer_blend_function == _framebuffer_blend_function_add)
+								{
+									IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_DESTBLEND, D3DBLEND_INVSRCCOLOR);
+								}
+#endif
 								rasterizer_set_vertex_shader_permutation(
 									TRANSPARENT_GEOMETRY_VERTEX_SHADER_EFFECT,
 									vertex_type,
@@ -3139,8 +3149,9 @@ void rasterizer_transparent_geometry_group_draw(
 								SetTextureStageStateSmart(3, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
 								SetTextureStageStateSmart(3, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
 								/* (one side: a pane seen from both sides is two surfaces in a
-								Halo 2 level, back to back) */
-								SetRenderStateSmart(D3DRS_CULLMODE, halo2_glass_pass_one_sided() ? D3DCULL_CCW : D3DCULL_NONE);
+								Halo 2 level, back to back; both for the templates whose pass
+								culls neither) */
+								SetRenderStateSmart(D3DRS_CULLMODE, halo2_glass_pass_one_sided(glass) ? D3DCULL_CCW : D3DCULL_NONE);
 								SetRenderStateSmart(
 									D3DRS_COLORWRITEENABLE,
 									D3DCOLORWRITEENABLE_RED|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_BLUE);

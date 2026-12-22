@@ -60,6 +60,16 @@ void h3_sound1_unit_event(
 	long object_index,
 	short sound_class);
 
+/* (h3_vehicle_stall.c) a looping sound whose tag's name ends in name begun
+on an object: its loop (NONE: no such sound, or nothing plays here); and
+that loop stopped (its out played), if it is still that object's */
+long h3_sound1_object_loop_start(
+	char const *name,
+	long object_index);
+void h3_sound1_object_loop_stop(
+	long loop,
+	long object_index);
+
 /* ---------- the mission scripts (h3_campaign.c) */
 
 /* (h3_campaign.c's checkpoint_take / checkpoint_restore / campaign_start)
@@ -79,6 +89,12 @@ enum
 void h3_sound1_checkpoint(
 	int what);
 
+
+/* (h3_medals.c) a sound of the level's map by its tag's name
+("sound\\dialog\\..."), played unplaced: its length in ticks, -1 when it is
+not in the map or nothing played */
+long h3_sound1_play_named(
+	char const *tag_name);
 
 /* whether a script function is one of the sound calls played here */
 boolean h3_sound1_script_function(

@@ -3138,10 +3138,10 @@ boolean unit_can_enter_seat(
 	if (unit_index==target_unit_index)
 	{
 		result = FALSE;
-	}
+	} HALO2({ extern boolean h3_gametypes_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_gametypes_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's zombies and juggernaut take no seat, its VIP a passenger's only (h3_gametypes.c) */ })
 	HALO2({ extern boolean h2_assault_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h2_assault_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 2's Assault, the bomb carrier takes no driver's or gunner's seat (h2_assault.c) */ })
 
-	child_object_index = target_unit->object.first_child_object_index;
+	child_object_index = target_unit->object.first_child_object_index; HALO2({ extern boolean h3_spec_carrier_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h3_spec_carrier_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 3's ball, flag and bomb carriers ride as passengers only (h3_spec_rules.c) */ })
 
 	while (child_object_index!=NONE)
 	{
@@ -5781,7 +5781,7 @@ boolean unit_update(
 					);
 					unit->unit.control_flags |= driver_unit->unit.control_flags&UNIT_CONTROL_DRIVER_MASK;
 					unit->unit.desired_facing_vector = driver_unit->unit.desired_facing_vector;
-					unit->unit.throttle = driver_unit->unit.throttle;
+					unit->unit.throttle = driver_unit->unit.throttle; HALO2({ boolean h3_vehicle_stalled(long vehicle_index); /* port: a stalled Halo 3 vehicle takes no stick and no boost from its driver (h3_vehicle_stall.c) */ if (h3_vehicle_stalled(unit_index)) { unit->unit.throttle = *global_zero_vector3d; unit->unit.control_flags &= ~(unsigned long)FLAG(_unit_control_crouch_modifier_bit); } })
 				}
 			}
 
@@ -6306,6 +6306,7 @@ boolean unit_update(
 			{
 				v96 = unit->unit.gunner_object_index!=NONE && unit->unit.gunner_object_index!=unit->unit.driver_object_index;
 			}
+			HALO2({ boolean h3_vehicle_stalled(long vehicle_index); /* port: a stalled Halo 3 vehicle has no power, at once (h3_vehicle_stall.c) */ if (seat_index==0 && h3_vehicle_stalled(unit_index)) { v96 = FALSE; unit->unit.seat_power[0] = 0.f; } })
 
 			if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || !v96)
 			{
@@ -9348,6 +9349,7 @@ long unit_unarmed_melee_damage(
 		weapon_definition_get(weapon_definition_index)->weapon.melee_attack_damage.index : NONE;
 }
 
+HALO2(boolean h2_spec_melee_objects(void);)
 void unit_cause_player_melee_damage(
 	long unit_index)
 {
@@ -9576,7 +9578,7 @@ void unit_cause_player_melee_damage(
 		{
 			struct object_datum *best_object = object_get(best_object_index);
 
-			if (best_object->object.type==_object_type_vehicle)
+			if (best_object->object.type==_object_type_vehicle HALO2(&& !h2_spec_melee_objects()))
 			{
 				struct object_definition *best_object_definition =
 					object_definition_get(best_object->definition_index);
@@ -9685,6 +9687,7 @@ void unit_cause_player_melee_damage(
 						NONE,
 						NULL);
 				}
+				HALO2(else if (h2_spec_melee_objects()) { /* port: a Halo 2 strike damages whatever object it lands on (h2_spec_play.c) */ object_cause_damage(&damage_data, best_object_index, NONE, NONE, NONE, NULL); })
 				HALO2({ void h3_phys_not_blast(boolean); h3_phys_not_blast(FALSE); })
 			}
 		}
@@ -11963,7 +11966,7 @@ static void unit_throw_grenade_release(
 		{
 			long grenade_index = unit->unit.grenade_object_index;
 			
-			object_detach(grenade_index);
+			object_detach(grenade_index); HALO2({ extern void h3_gameplay_camo_ding(long, int) __attribute__((weak)); if (h3_gameplay_camo_ding) h3_gameplay_camo_ding(unit_index, 1); /* port: a Halo 3 player's grenade throw costs camouflage (h3_gameplay.c) */ })
 			
 			// Get new grenade origin from the actor
 			if (unit->unit.actor_index!=NONE)
@@ -13225,6 +13228,8 @@ void units_boarding_update(
 		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) % MAXIMUM_OBJECTS_PER_MAP;
 		short target;
 		boolean struck = FALSE;
+		extern long h3_spec_boarding_strike_ticks(long vehicle_index);
+		long h3_strike_ticks = vehicle_index != NONE ? h3_spec_boarding_strike_ticks(vehicle_index) : 0;
 
 		if (vehicle_index == NONE || unit->unit.parent_seat_index == NONE ||
 			(target = unit_seat_boarding_target(vehicle_index, unit->unit.parent_seat_index)) == NONE)
@@ -13261,8 +13266,9 @@ void units_boarding_update(
 
 			/* (the rider thrown out at the board's key frame, the boarder
 			in the seat at its end) */
-			if (animation && !unit_boarders[absolute].struck && animation->private_key_frame_index > 0 &&
-				unit->object.animation.state.frame_index >= animation->private_key_frame_index)
+			/* (a Halo 3 vehicle: at Halo 3's own time after the boarder took the boarding seat, h3_spec_vehicles.c) */
+			if (animation && !unit_boarders[absolute].struck && (h3_strike_ticks > 0 ? now - unit_boarders[absolute].since >= h3_strike_ticks :
+				animation->private_key_frame_index > 0 && unit->object.animation.state.frame_index >= animation->private_key_frame_index))
 			{
 				long occupant_index = unit_seat_occupant(vehicle_index, target);
 
@@ -13276,11 +13282,14 @@ void units_boarding_update(
 
 					csstrncpy(seat_label, seat->label, TAG_STRING_LENGTH);
 					seat_label[TAG_STRING_LENGTH] = 0;
+					{ extern void h3_spec_boarding_hit(long boarder_index, long occupant_index); h3_spec_boarding_hit(unit_index, occupant_index); /* (Halo 3's boarding hit on the one thrown out: h3_spec_vehicles.c) */ }
 					unit_boarding_eject(occupant_index, vehicle_index, seat_label);
 				}
 			}
 			struck = !animation || unit->object.animation.state.frame_index + 1 >= animation->frame_count;
 		}
+		if (h3_strike_ticks > 0 && !unit_boarders[absolute].struck && now - unit_boarders[absolute].since < h3_strike_ticks)
+			continue;
 		if (!struck && now - unit_boarders[absolute].since < UNIT_BOARDING_MAXIMUM_TICKS)
 			continue;
 		{
@@ -13304,6 +13313,7 @@ void units_boarding_update(
 			if (occupant_index != NONE && !unit_boarders[absolute].struck)
 			{
 				unit_boarders[absolute].struck = TRUE;
+				{ extern void h3_spec_boarding_hit(long boarder_index, long occupant_index); h3_spec_boarding_hit(unit_index, occupant_index); }
 				unit_boarding_eject(occupant_index, vehicle_index, seat_label);
 				occupant_index = unit_seat_occupant(vehicle_index, target);
 			}
@@ -13325,6 +13335,16 @@ void units_boarding_update(
 			if (occupant_index != NONE)
 				unit_boarding_victim_out(occupant_index, vehicle_index);
 			unit_exit_seat_end(unit_index);
+			{
+				/* (Halo 3's Warthog: the hijacker drops off beside it and has to get in himself: h3_spec_vehicles.c) */
+				extern boolean h3_spec_boarding_enters_seat(long vehicle_index);
+
+				if (!h3_spec_boarding_enters_seat(vehicle_index))
+				{
+					platform_log("boarding: unit %08lx drops off beside '%s' of %08lx", (unsigned long)unit_index, seat_label, (unsigned long)vehicle_index);
+					continue;
+				}
+			}
 			if (unit_enter_seat_ignoring_enemies(unit_index, vehicle_index, target))
 			{
 				unit_boarding_face_vehicle(unit_index, vehicle_index);

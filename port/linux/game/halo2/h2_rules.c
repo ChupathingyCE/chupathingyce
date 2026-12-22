@@ -122,6 +122,7 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "game/players_runtime.h"
+#include "game/game_allegiance.h"
 #include "items/equipment_definitions.h"
 #include "items/items.h"
 #include "math/real_math.h"
@@ -176,7 +177,10 @@ enum
 	H2_RULES_ZONES = 64,
 	H2_RULES_ITEMS = 256,
 	H2_RULES_VEHICLES = 32,
-	H2_RULES_PLAYERS = 16,
+	/* (every player the build takes, by absolute index: spawn places, the
+	dead allies' influence and the teleporters are each player's, on a
+	server of more than sixteen too) */
+	H2_RULES_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 	H2_RULES_INFLUENCES = 0x80,
 	/* (Halo 2's teleporter keys, 0..15: teleporters_initialize) */
 	H2_RULES_TELEPORTERS = 16,
@@ -2381,6 +2385,61 @@ boolean h2_rules_speed_for_score(
 	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
 }
 
+/* (bipeds.c, a biped's jump) Halo CE jumps for as long as the jump button is
+held: a player who keeps it down jumps again the moment he lands. Halo 2
+counts the updates the button has been held and starts a jump only while
+that is under 0.3 seconds (9 updates), and a jump fills the count - so one
+press is one jump, a press up to 0.3 seconds before he can jump (in the air,
+landing) still jumps, and holding the button does nothing more. Bipeds
+nobody plays (and Halo CE's and Halo 3's levels) jump as before.
+HALO_H2_JUMP_HELD=1: as Halo CE */
+#define H2_RULES_JUMP_PRESS_TICKS 9
+static unsigned char h2_rules_jump_held[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+static boolean h2_rules_jump_rule(
+	long player_index,
+	long *slot)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_JUMP_HELD") && atoi(getenv("HALO_H2_JUMP_HELD")) != 0;
+	if (old || player_index == NONE || !h2_rules_level())
+		return FALSE;
+	*slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	return *slot >= 0 && *slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
+}
+
+boolean h2_rules_jump_pressed(
+	long player_index,
+	boolean test)
+{
+	long slot;
+	struct player_datum *player;
+	struct unit_datum *unit;
+
+	if (!h2_rules_jump_rule(player_index, &slot))
+		return TRUE;
+	if (test)
+		return h2_rules_jump_held[slot] < H2_RULES_JUMP_PRESS_TICKS;
+	player = player_get(player_index);
+	unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+	if (!unit || !TEST_FLAG(unit->unit.control_flags, _unit_control_jump_bit))
+		h2_rules_jump_held[slot] = 0;
+	else if (h2_rules_jump_held[slot] < 127)
+		h2_rules_jump_held[slot]++;
+	return TRUE;
+}
+
+void h2_rules_jumped(
+	long player_index)
+{
+	long slot;
+
+	if (h2_rules_jump_rule(player_index, &slot))
+		h2_rules_jump_held[slot] = H2_RULES_JUMP_PRESS_TICKS;
+}
+
 /* (weapons.c, weapon_handle_potential_inventory_item) a player who walks
 over a weapon like the one he holds takes ammunition from it. Halo CE takes
 its spare rounds only, and removes it once they are gone - whatever was
@@ -2405,16 +2464,22 @@ and he carries 1 - which also cut a Halo 2 player's 2 starting frags
 (h2_rules_starting_grenades) to 1. These are Halo CE's own numbers; nothing
 of the kind was found for Halo 2 (its globals give 4 of each kind as the
 most a player carries, whatever the game's size), so a Halo 2 level's
-grenades do not depend on the number of players.
+grenades do not depend on the number of players. Nor do a Halo 3 level's:
+its globals give the most a player carries of each kind and its game type
+gives what he starts with (h3_weapons.c, h3_gameplay.c), neither by the
+game's size.
 HALO_H2_GRENADES_BY_COUNT=1: as Halo CE */
 boolean h2_rules_grenades_by_player_count(
 	void)
 {
+	extern boolean h3_level_direct_loaded(void) __attribute__((weak));
 	static int old = -1;
 
 	if (old < 0)
 		old = getenv("HALO_H2_GRENADES_BY_COUNT") && atoi(getenv("HALO_H2_GRENADES_BY_COUNT")) != 0;
-	return old || !h2_rules_level();
+	if (old)
+		return TRUE;
+	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
 }
 
 long h2_rules_test_player_count(
@@ -2551,4 +2616,40 @@ boolean h2_rules_hud_message_style(
 	*fade_seconds = h2_rules.hud_message_fade_seconds;
 	*spacing = h2_rules.hud_message_spacing > 0.5f && h2_rules.hud_message_spacing < 3.0f ? h2_rules.hud_message_spacing : 1.0f;
 	return TRUE;
+}
+
+/* (game_statistics.c, a kill counted) on a Halo 2 level the driver of the
+vehicle the killer rides in gets an assist when the killer is someone else
+in it (a Warthog's gunner's kill is its driver's assist), if the driver is
+the victim's enemy. Behavior checked against Kirk's Halo 2 decompilation
+(the kill's statistics: the killer's unit's outermost parent, its driver).
+Returns the driver's player, or NONE. HALO_H2_DRIVER_ASSIST_OLD=1: none,
+as before */
+long h2_rules_vehicle_driver_assist(long killer_player_index, short dead_team_index)
+{
+	static int old = -1;
+	struct player_datum *killer, *driver_player;
+	long root, driver;
+
+	if (old < 0)
+		old = getenv("HALO_H2_DRIVER_ASSIST_OLD") && atoi(getenv("HALO_H2_DRIVER_ASSIST_OLD"));
+	if (old || !h2_rules_level() || killer_player_index == NONE || !(killer = player_try_and_get(killer_player_index)) ||
+		killer->unit_index == NONE || !object_try_and_get(killer->unit_index))
+	{
+		return NONE;
+	}
+	root = object_get_ultimate_parent(killer->unit_index);
+	if (root == killer->unit_index || !object_try_and_get_and_verify_type(root, _object_mask_unit))
+		return NONE;
+	driver = unit_get(root)->unit.driver_object_index;
+	if (driver == NONE || driver == killer->unit_index || !object_try_and_get(driver) || unit_get(driver)->unit.player_index == NONE ||
+		!(driver_player = player_try_and_get(unit_get(driver)->unit.player_index)) ||
+		!game_team_is_enemy(dead_team_index, (short)driver_player->team_index))
+	{
+		return NONE;
+	}
+	if (getenv("HALO_H2_DRIVER_ASSIST_LOG") && atoi(getenv("HALO_H2_DRIVER_ASSIST_LOG")))
+		platform_log("h2 rules %ld: player %ld's kill from the vehicle player %ld drives: his assist", (long)game_time_get(),
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer_player_index), (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_get(driver)->unit.player_index));
+	return unit_get(driver)->unit.player_index;
 }

@@ -732,7 +732,7 @@ static boolean oddball_engine_initialize_for_new_map(
 
 		for (ball_index = 0; ball_index < ball_spawn_count; ball_index++)
 		{
-			spawn_delay += ODDBALL_SPAWN_DELAY_TICKS;
+			spawn_delay += ODDBALL_SPAWN_DELAY_TICKS; HALO2({ extern long h3_spec_oddball_ticks(long ticks, long halo3_seconds); spawn_delay += h3_spec_oddball_ticks(ODDBALL_SPAWN_DELAY_TICKS, 3) - ODDBALL_SPAWN_DELAY_TICKS; /* port: Halo 3's ball spawn delay is 3 s, not Halo CE's 15 (h3_spec_rules.c) */ })
 			oddball_globals.ball_spawn_timer[ball_index] = spawn_delay;
 		}
 	}
@@ -785,7 +785,7 @@ static void oddball_engine_player_update(
 			player->speed_multiplier = 1.25f;
 			break;
 		default:
-			player->speed_multiplier = 0.75f;
+			player->speed_multiplier = 0.75f; HALO2({ extern real h3_spec_oddball_carrier_speed(real speed); player->speed_multiplier = h3_spec_oddball_carrier_speed(player->speed_multiplier); /* port: Halo 3's ball carrier runs at 90 %, not Halo CE's 75 % (h3_spec_rules.c) */ })
 			break;
 		}
 	}
@@ -871,7 +871,7 @@ static void oddball_engine_weapon_update(
 	/* (a client of the distributed netcode has the ball where the host
 	puts it) */
 	if (!network_game_distributed_client() &&
-		(unsigned long)(game_time_get() - weapon->item.last_owned_time) > ODDBALL_UNTOUCHED_RESET_TICKS &&
+		(unsigned long)(game_time_get() - weapon->item.last_owned_time) > HALO2((unsigned long)__extension__ ({ extern long h3_spec_oddball_ticks(long ticks, long halo3_seconds); h3_spec_oddball_ticks(ODDBALL_UNTOUCHED_RESET_TICKS, 30); /* port: Halo 3 puts a ball nobody holds back after 30 s, not Halo CE's 40 (h3_spec_rules.c) */ }) + 0 *) ODDBALL_UNTOUCHED_RESET_TICKS &&
 		weapon_is_flag(weapon_index))
 	{
 		boolean connected_to_map = TEST_FLAG(weapon->object.flags, _object_connected_to_map_bit);
@@ -960,7 +960,7 @@ static void oddball_engine_update(
 	if (oddball_ball_transfer_by_killing())
 	{
 		for (ball_index = 0; ball_index < ball_spawn_count; ball_index++)
-		{ HALO2(if (!network_game_distributed_client() && game_engine_can_score() && oddball_globals.ball_spawn_timer[ball_index] == 0 && (oddball_globals.current_ball_owner[ball_index] == NONE || !player_try_and_get(oddball_globals.current_ball_owner[ball_index])) && __extension__ ({ extern boolean h2_rules_juggernaut(void); h2_rules_juggernaut(); })) { extern long h2_rules_juggernaut_pick(long dead_player_index); long h2_picked = h2_rules_juggernaut_pick(NONE); if (h2_picked != NONE) { game_show_score_you_ally_enemy(h2_picked, NONE, _oddball_message_ally_is_it, _oddball_message_enemy_is_it, h2_picked); oddball_events.transfers++; oddball_events.transfer_player = (byte)DATUM_INDEX_TO_ABSOLUTE_INDEX(h2_picked); oddball_globals.current_ball_owner[ball_index] = h2_picked; } /* port: Halo 2's Juggernaut is never without one: a living player at random (h2_rules.c) */ })
+		{ HALO2(if (!network_game_distributed_client() && game_engine_can_score() && oddball_globals.ball_spawn_timer[ball_index] == 0 && (oddball_globals.current_ball_owner[ball_index] == NONE || !player_try_and_get(oddball_globals.current_ball_owner[ball_index])) ) { extern boolean h2_rules_juggernaut(void); extern long h2_rules_juggernaut_pick(long dead_player_index); extern long h3_gametypes_juggernaut_pick(void); long h2_picked = h2_rules_juggernaut() ? h2_rules_juggernaut_pick(NONE) : h3_gametypes_juggernaut_pick(); /* (port: a Halo 3 level's: a random one 3 s in, h3_gametypes.c) */ if (h2_picked != NONE) { game_show_score_you_ally_enemy(h2_picked, NONE, _oddball_message_ally_is_it, _oddball_message_enemy_is_it, h2_picked); oddball_events.transfers++; oddball_events.transfer_player = (byte)DATUM_INDEX_TO_ABSOLUTE_INDEX(h2_picked); oddball_globals.current_ball_owner[ball_index] = h2_picked; } /* port: Halo 2's Juggernaut is never without one: a living player at random (h2_rules.c) */ })
 			long owner_player_index = oddball_globals.current_ball_owner[ball_index];
 			/* port: an owner who quit keeps the ball here (it passes by
 			killing him, and his unit was deleted, not killed), and his slot
