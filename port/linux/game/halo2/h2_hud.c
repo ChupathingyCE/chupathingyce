@@ -2535,7 +2535,7 @@ static struct
 	/* the dead player's state lines (the pack's strings of the names in
 	h2_hud_state_names: "Respawn in #local_spawn_time", the lives left);
 	"" none */
-	wchar_t state_text[3][64];
+	wchar_t state_text[6][64];
 	long weapon_count;
 	struct h2_hud_mp_weapon
 	{
@@ -2657,7 +2657,9 @@ static void h2_hud_mp_text_glyphs(char const *words, wchar_t *out, long out_coun
 /* the events read from a cache that has the multiplayer globals (FALSE: it
 has not) */
 /* the names of the dead player's state lines read (h2_hud_mp.state_text) */
-static char const *const h2_hud_state_names[] = { "state_respawning_soon", "state_limited_lives_multiple", "state_limited_lives_single" };
+static char const *const h2_hud_state_names[] = { "state_respawning_soon", "state_limited_lives_multiple", "state_limited_lives_single",
+	/* (the game over: 3 won, 4 tied, 5 lost) */
+	"state_game_over_won", "state_game_over_tied", "state_game_over_lost" };
 
 static boolean h2_hud_mp_read(struct h2_cache *cache)
 {
@@ -4587,10 +4589,10 @@ static long h2_hud_standing(long player_index, long *own)
 	return best_other == NONE || *own > best_other ? 1 : *own == best_other ? 0 : -1;
 }
 
-/* (game_engine.c) a Halo 2 level's line once the game is over, Halo 2's
-state_game_over_won/tied/lost: "You win!", "Tie game!", "You lose!".
-FALSE: not a Halo 2 level */
-boolean h2_hud_game_over_line(long player_index, wchar_t *out, long out_count)
+/* the scoreboard's line once the game is over, the pack's
+state_game_over_won/tied/lost: "You win!", "Tie game!", "You lose!"
+(Halo 2's own words where the pack has none). FALSE: not a Halo 2 level */
+static boolean h2_hud_game_over_line(long player_index, wchar_t *out, long out_count)
 {
 	extern boolean h2_rules_level(void);
 	wchar_t const *text;
@@ -4599,9 +4601,12 @@ boolean h2_hud_game_over_line(long player_index, wchar_t *out, long out_count)
 	if (!h2_rules_level() || !game_engine || player_index == NONE || out_count < 2)
 		return FALSE;
 	standing = h2_hud_standing(player_index, &own);
-	text = standing > 0 ? L"You win!" : standing == 0 ? L"Tie game!" : L"You lose!";
-	ustrncpy(out, text, out_count - 1);
-	out[out_count - 1] = 0;
+	h2_hud_mp_load();
+	text = h2_hud_mp.state_text[standing > 0 ? 3 : standing == 0 ? 4 : 5];
+	if (!text[0])
+		text = standing > 0 ? L"You win!" : standing == 0 ? L"Tie game!" : L"You lose!";
+	out[0] = 0;
+	h2_hud_wide_append(out, out_count, text);
 	return TRUE;
 }
 
@@ -4690,6 +4695,15 @@ int h2_hud_draw_scores(long player_index, real alpha)
 		for (i = 0; title[i] && i < (long)NUMBEROF(wide) - 1; i++)
 			wide[i] = (wchar_t)title[i];
 		wide[i] = 0;
+		/* (the game over: the same line says who won - the game's state
+		strings are one family, playing_* while it runs, state_game_over_*
+		after) */
+		{
+			long game_engine_postgame_mode(void);
+
+			if (game_engine_postgame_mode() != 0)
+				h2_hud_game_over_line(player_index, wide, NUMBEROF(wide));
+		}
 		color.alpha = alpha;
 		color.red = h2_hud_tint[1][0], color.green = h2_hud_tint[1][1], color.blue = h2_hud_tint[1][2];
 		bounds.x0 = (short)x0, bounds.x1 = (short)x1, bounds.y0 = (short)(y - 2.0f), bounds.y1 = (short)(y + row + 24.0f);

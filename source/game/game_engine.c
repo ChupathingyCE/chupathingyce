@@ -10926,7 +10926,6 @@ boolean game_engine_get_state_message(
 
 	if (game_engine)
 	{
-		HALO2({ /* port: a Halo 2 level's game over: "You win!" (h2_hud.c) */ boolean h2_hud_game_over_line(long player_index, wchar_t *out, long out_count); if (game_engine_globals.postgame_state != game_engine_mode_active && h2_hud_game_over_line(player_index, message, message_character_count)) return TRUE; })
 		player = player_get(player_index);
 
 		if (player->state_message >= _game_engine_message_odd_man_out &&
