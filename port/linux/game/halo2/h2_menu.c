@@ -2148,8 +2148,8 @@ static real h2_menu_item_alpha(struct h2_menu_file_skin const *skin, boolean foc
 
 		return t >= 1.0f ? in->alpha[1] : in->alpha[0] + (in->alpha[1] - in->alpha[0]) * t;
 	}
-	/* (no brighter than 0.6: the default skin's third animation, past
-	its keyframes' block, reads as 1 - every item lit as the focused one) */
+	/* (no brighter than 0.6: a skin without a third animation's keyframes
+	reads as 1 - every item lit as the focused one) */
 	{
 		real alpha = skin->animations[2].alpha[1];
 
@@ -5229,7 +5229,7 @@ static void h2_menu_pause_choose(short screen, char const *id)
 	}
 	else if (!strcmp(id, "controller_settings") && h2_menu_controls_page(1, FALSE))
 	{
-		/* (Controller: Halo 2's pause has no screen of its own for it - the
+		/* (Controller: where the level's map has no controller screen - the
 		controls page, on Halo 2's controller) */
 		h2_menu_pause_close("controller: the controls page");
 	}

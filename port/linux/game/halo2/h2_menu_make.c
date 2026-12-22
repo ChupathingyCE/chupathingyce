@@ -31,7 +31,7 @@ same tags):
   0xA, top-left 0xC, texture wraps a second 0x10, bitmap 0x18, depth bias
   0x20, render scale 0x30;
 - skin: arrows 4, up and down arrows' offsets 0xC and 0x10, item
-  animations 0x14 (0x14 each: flags, period 4, keyframes 8 - 0x14 each, the
+  animations 0x14 (0x10 each: flags, period 4, keyframes 8 - 0x14 each, the
   alpha at 4), text blocks 0x1C, bitmap blocks 0x24;
 - unic (MCC): each language's first string and count at 0x10 (4 bytes a
   language, English first);
@@ -81,7 +81,7 @@ enum
 	H2M_KEYFRAME_SIZE = 0x14,
 	H2M_SKIN_TEXTS = 0x1C,
 	H2M_SKIN_BITMAPS = 0x24,
-	H2M_ANIMATION_SIZE = 0x14,
+	H2M_ANIMATION_SIZE = 0x10,
 	H2M_WIGL_DIALOG_GROUPS = 0x88,
 	H2M_DIALOG_GROUP_SIZE = 0x28,
 	H2M_DIALOG_SIZE = 0x18,
