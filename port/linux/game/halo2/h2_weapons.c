@@ -456,6 +456,7 @@ struct h2w_weapon
 	its tracking (_h2_tracking_...) */
 	struct h2w_projectile projectiles[2];
 	short tracking;
+	short shadow_mode;          /* (the object's lightmap shadow mode, 0x18: 0 default, 1 never, 2 always) */
 	float projectile_velocity[2];
 	float projectile_range;
 	float projectile_gravity;
@@ -5094,6 +5095,9 @@ H2_ALIGN static struct h2w_weapon *h2w_weapon_make(struct build *build, long kin
 	h2w_projectile_read(cache, NONE, &w->projectiles[1]);
 	/* (its tracking, 0x294: none, human - the rocket's lock -, plasma) */
 	w->tracking = h2w_read_short(cache, t.address + 0x294);
+	/* (its lightmap shadow mode, the object's short at 0x18 in the Xbox's and
+	the Master Chief Collection's layouts both: 0 default, 1 never, 2 always) */
+	w->shadow_mode = h2w_read_short(cache, t.address + 0x18);
 	snprintf(w->name, sizeof(w->name), "%s", tag_short_name(h2w_kinds[kind].h2));
 	h2w_model_begin(&w->world);
 	w->world.levels = TRUE;
@@ -8117,6 +8121,7 @@ void h2_weapon_fields_map_loaded(char const *map_name)
 		h2w_projectile_read(cache, NONE, &w->projectiles[1]);
 		snprintf(w->name, sizeof(w->name), "%s", tag_short_name(h2w_kinds[kind].h2));
 		h2w_weapon_values_read(cache, t.address, kind, w);
+		w->shadow_mode = h2w_read_short(cache, t.address + 0x18);
 		loop_frames += h2w_loop_frames_patch(cache, t.address, made);
 		/* its values written again on the loaded tags (the level's file
 		may be of an older builder: a value fixed here needs no new level) */
@@ -8788,6 +8793,22 @@ level is made and again as one is loaded (h2_weapons_map_loaded), the same
 writes: none of them reads what another wrote */
 H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned long root, struct h2w_weapon const *w)
 {
+	/* (its shadow as Halo 2 decides it: by default only bipeds and vehicles
+	cast one, so a weapon lying in the world casts none unless its tag's
+	lightmap shadow mode is "always" - the ball, the Brute Shot. This
+	engine's weapons all cast one unless the definition says not.
+	HALO_H2_SHADOW_MODE_OLD=1: as before) */
+	if (!getenv("HALO_H2_SHADOW_MODE_OLD"))
+	{
+		unsigned char *flags = region_at(r, root + offsetof(struct object_definition, object.flags));
+		unsigned short value = (unsigned short)read16(flags);
+
+		if (w->shadow_mode == 2)
+			value &= (unsigned short)~FLAG(_object_does_not_cast_shadow_bit);
+		else
+			value |= FLAG(_object_does_not_cast_shadow_bit);
+		write16(flags, (short)value);
+	}
 	/* (lying in a multiplayer game at its own size: the game engine
 	draws an item there at its item scale, the kit's 1.8 - Halo 2 does
 	not; HALO_H2_ITEM_KIT_SCALE keeps it, a test's) */
