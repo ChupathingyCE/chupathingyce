@@ -1420,7 +1420,7 @@ static float score_extra_width(float score)
 	if (!h3_font_ready() || !h3_font_glyph(6, L'0', &glyph))
 		return 0.0f;
 	width = -((float)glyph.advance + 1.3f);
-	snprintf(text, sizeof(text), "%ld", (long)(score + 0.5f));
+	snprintf(text, sizeof(text), "%ld", (long)floorf(score + 0.5f));
 	for (k = 0; text[k]; k++)
 	{
 		if (!h3_font_glyph(6, (wchar_t)(unsigned char)text[k], &glyph))
@@ -2642,6 +2642,9 @@ static boolean score_display_draw(short local_player_index)
 		values.state[CHUD_STATE_SCOREBOARD] |= (unsigned short)((game.friendly_holds ? 0x0100 : 0) | (game.enemy_holds ? 0x0200 : 0));
 	else
 		values.state[CHUD_STATE_SCOREBOARD] |= (unsigned short)((game.friendly_holds ? 0x0040 : 0) | (game.enemy_holds ? 0x0080 : 0));
+	/* (tests: HALO_H3_HUD_SCORE_TEST=N, the friendly score shown as N) */
+	if (h3_hud_setting("HALO_H3_HUD_SCORE_TEST"))
+		game.friendly = atol(h3_hud_setting("HALO_H3_HUD_SCORE_TEST"));
 	h3_hud_scores[0] = (float)game.friendly;
 	h3_hud_scores[1] = (float)game.enemy;
 	h3_hud_scores[2] = (float)(game.goal > 0 ? game.goal : MAX(MAX(game.friendly, game.enemy), 1));
@@ -2684,7 +2687,7 @@ static boolean score_display_draw(short local_player_index)
 				memcpy(text, lines[1], sizeof(text));
 			else if (item->render.input == CHUD_INPUT_SCORE_FRIENDLY || item->render.input == CHUD_INPUT_SCORE_ENEMY)
 			{
-				snprintf(ascii, sizeof(ascii), "%ld", (long)(input_value(item->render.input, &values) + 0.5f));
+				snprintf(ascii, sizeof(ascii), "%ld", (long)floorf(input_value(item->render.input, &values) + 0.5f));
 				for (k = 0; ascii[k]; k++)
 					text[k] = (wchar_t)ascii[k];
 				text[k] = 0;
