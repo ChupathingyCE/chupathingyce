@@ -12131,6 +12131,9 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 {
 	unsigned long maps;
 	unsigned char *o;
+	/* (the map's rotation, its function always one: this many degrees. It was 1: a map repeated 22 times along Construct's
+	lift beam turned a third of its width aside at the end. HALO_H3_MAP_TURN=1: as before) */
+	float turn = env_float("HALO_H3_MAP_TURN", 0.0f);
 
 	write16(region_at(r, root + 0x02), 2);
 	write16(region_at(r, root + 0x24), 6);
@@ -12158,7 +12161,7 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 		writef(o + 0xB8, 1.0f);
 		writef(o + 0xC0, 1.0f);
 		writef(o + 0xC8, 1.0f);
-		writef(o + 0xD0, 1.0f);
+		writef(o + 0xD0, turn);
 		if (second_slide && second_slide[0] != 0.0f)
 		{
 			write16(o + 0xA6, 6);
@@ -12182,7 +12185,7 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 	writef(o + 0xB8, 1.0f);
 	writef(o + 0xC0, 1.0f);
 	writef(o + 0xC8, 1.0f);
-	writef(o + 0xD0, 1.0f);
+	writef(o + 0xD0, turn);
 	if (water)
 	{
 		/* (u slides over 40 seconds, v over 55: the swell's drift) */
