@@ -124,6 +124,7 @@ dz], shoot NAME [n], push NAME n vx vy vz, hash, stats.
 #include "ragdolls_props.h"
 #include "h2_jolt_ragdoll.h"
 #include "h2_physics_jolt.h"
+#include "h2_player_body.h"
 #ifdef HALO_JOLT
 #include "h2_jolt_hull.h"
 #endif
@@ -788,6 +789,38 @@ static void props_local_to_world(real_point3d const *origin, real_vector3d const
 	world->x = origin->x + scale * (axes[0].i * local->x + axes[1].i * local->y + axes[2].i * local->z);
 	world->y = origin->y + scale * (axes[0].j * local->x + axes[1].j * local->y + axes[2].j * local->z);
 	world->z = origin->z + scale * (axes[0].k * local->x + axes[1].k * local->y + axes[2].k * local->z);
+}
+
+/* a prop's hull points in the world, where its object is now (0: a kind
+with no hull read) */
+static short props_hull_in_world(struct props_prop const *prop, struct object_datum const *object,
+	real_point3d points[PROPS_MAXIMUM_PARTICLES])
+{
+	struct props_kind const *kind = &props.kinds[prop->kind];
+	real_vector3d axes[3];
+	short k;
+
+	props_object_axes(&object->object.forward, &object->object.up, axes);
+	for (k = 0; k < kind->hull_count && k < PROPS_MAXIMUM_PARTICLES; k++)
+		props_local_to_world(&object->object.position, axes, props_object_scale(object), &kind->hull[k], &points[k]);
+	return k;
+}
+
+/* whether a phantom that holds bodies holds this prop where it is: its
+centre of mass in it, or its hull reaching into it (HALO_H2_HOLD_OVERLAP=0:
+the centre of mass alone, as before) */
+static boolean props_phantom_holds(struct props_prop const *prop, struct object_datum const *object,
+	real_point3d const *centre, real_point3d *marker, real hold[2], boolean *negates, real alignment[3])
+{
+	static int overlap = -1;
+	real_point3d points[PROPS_MAXIMUM_PARTICLES];
+	short count = 0;
+
+	if (overlap < 0)
+		overlap = !(getenv("HALO_H2_HOLD_OVERLAP") && !strcmp(getenv("HALO_H2_HOLD_OVERLAP"), "0"));
+	if (overlap)
+		count = props_hull_in_world(prop, object, points);
+	return h2_phantoms_body_hold(prop->object_index, centre, count ? points : NULL, count, marker, hold, negates, alignment);
 }
 
 /* ---------- Halo 2's physics models (map load) */
@@ -2567,6 +2600,34 @@ static void props_find(
 				if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
 						&upper->placed, &down, upper->object_index, &collision))
 				{
+					upper->hung = TRUE;
+					upper->settled = TRUE;
+					props.unsettled--;
+					continue;
+				}
+			}
+			/* (nor one a phantom holds where it stands - Gemini's column caps,
+			their feet in their holders, the columns under them: woken to
+			settle, nothing held them and they toppled off) */
+			{
+				struct object_datum const *upper_object = object_try_and_get(upper->object_index);
+				struct props_kind const *upper_kind = &props.kinds[upper->kind];
+				real_vector3d axes[3];
+				real_point3d centre, marker;
+				real hold[2], alignment[3];
+				boolean negates = FALSE;
+
+				if (upper_object)
+				{
+					props_object_axes(&upper_object->object.forward, &upper_object->object.up, axes);
+					props_local_to_world(&upper_object->object.position, axes, props_object_scale(upper_object),
+						&upper_kind->center_of_mass, &centre);
+				}
+				if (upper_object && props_phantom_holds(upper, upper_object, &centre, &marker, hold, &negates, alignment))
+				{
+					if (props_log_level())
+						platform_log("h2 physics: %s %08lx stands in a phantom that holds it: hung there",
+							upper_kind->name, (unsigned long)upper->object_index);
 					upper->hung = TRUE;
 					upper->settled = TRUE;
 					props.unsettled--;
@@ -5425,7 +5486,7 @@ static void props_jolt_phantom(
 	real length;
 
 	props_jolt_centre(prop, object, &centre);
-	if (!h2_phantoms_body_hold(prop->object_index, &centre, &marker, hold, &negates, alignment))
+	if (!props_phantom_holds(prop, object, &centre, &marker, hold, &negates, alignment))
 	{
 		if (props_log_level() >= 3 && prop->awake_ticks % 5 == 0)
 			platform_log("h2 physics: %08lx hung, in no phantom at %.3f %.3f %.3f (object at z %.3f)",
@@ -5745,8 +5806,10 @@ static void props_jolt_tick(
 	props_jolt_riders();
 	props_jolt_vehicles();
 	h2_jolt_hulls_before_step();
+	h2_player_bodies_before_step();
 	h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
 	h2_jolt_hulls_after_step();
+	h2_player_bodies_after_step();
 	props_jolt.stepped_tick = props.ticks;
 	for (index = 0; index < props.count; index++)
 	{
@@ -5852,8 +5915,10 @@ void ragdolls_props_jolt_step(
 		return;
 	props_jolt.stepped_tick = props.ticks;
 	h2_jolt_hulls_before_step();
+	h2_player_bodies_before_step();
 	h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
 	h2_jolt_hulls_after_step();
+	h2_player_bodies_after_step();
 #endif
 }
 
@@ -5910,8 +5975,10 @@ void ragdolls_props_hull_step(
 		return;
 	props_jolt.stepped_tick = props.ticks;
 	h2_jolt_hulls_before_step();
+	h2_player_bodies_before_step();
 	h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
 	h2_jolt_hulls_after_step();
+	h2_player_bodies_after_step();
 }
 #endif
 
@@ -7113,8 +7180,10 @@ static boolean props_swing_bodies_tick(struct props_swing *swing)
 	if (props_jolt.stepped_tick + 1 != props.ticks && props_jolt.stepped_tick != props.ticks)
 	{
 		h2_jolt_hulls_before_step();
+		h2_player_bodies_before_step();
 		h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
 		h2_jolt_hulls_after_step();
+		h2_player_bodies_after_step();
 		props_jolt.stepped_tick = props.ticks - 1;
 	}
 	props_swing_bodies_read(swing);

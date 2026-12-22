@@ -1391,9 +1391,9 @@ static void projectile_detonate(
 {
 	struct projectile_datum *projectile;
 	struct projectile_definition const *definition;
-	char const *marker_names[2];
-	real_point3d marker_points[2];
-	real_vector3d marker_forwards[2];
+	char const *marker_names[2 HALO2(+ 1)];
+	real_point3d marker_points[2 HALO2(+ 1)];
+	real_vector3d marker_forwards[2 HALO2(+ 1)];
 	real_vector3d up;
 	long effect_definition_index; HALO2(boolean h2_attached_first; void projectile_attached_detonation_damage(long, struct projectile_definition *);)
 
@@ -1401,7 +1401,7 @@ static void projectile_detonate(
 	definition = projectile_definition_get(projectile->definition_index);
 
 	marker_names[0] = "";
-	marker_names[1] = "gravity";
+	marker_names[1] = "gravity"; HALO2(marker_names[2] = "normal";)
 	effect_definition_index = definition->projectile.effect.index;
 
 	if (TEST_FLAG(definition->projectile.flags, _projectile_super_combining_explosion_bit) &&
@@ -1412,6 +1412,7 @@ static void projectile_detonate(
 		struct object_datum *child;
 		long child_index;
 		short combining_projectile_count = 0;
+		HALO2(short h2_tag_limit = __extension__ ({ short h2_projectile_super_combine_count(long, short); /* port: Halo 2's tag count on a Halo 2 level, NONE else (h2_projectiles.c) */ h2_projectile_super_combine_count(projectile->definition_index, NONE); }); short h2_combining_limit = h2_tag_limit != NONE ? h2_tag_limit : MAXIMUM_COMBINING_PROJECTILES; real_point3d h2_combined_sum = { 0.0f, 0.0f, 0.0f };)
 
 		for (child_index = parent->object.first_child_object_index;
 			child_index != NONE;
@@ -1427,7 +1428,7 @@ static void projectile_detonate(
 
 		if (parent->object.type == _object_type_biped &&
 			(biped_get(projectile->object.parent_object_index)->unit.player_index == NONE || game_engine_running()) &&
-			combining_projectile_count > MAXIMUM_COMBINING_PROJECTILES)
+			combining_projectile_count > HALO2_ELSE(h2_combining_limit, MAXIMUM_COMBINING_PROJECTILES))
 		{
 			real_point3d parent_origin;
 			real_point3d known_good_point;
@@ -1442,8 +1443,9 @@ static void projectile_detonate(
 				{
 					struct projectile_datum *child_projectile = projectile_get(child_index);
 
-					if (combining_projectile_count <= MAXIMUM_COMBINING_PROJECTILES)
+					if (combining_projectile_count <= HALO2_ELSE(h2_combining_limit, MAXIMUM_COMBINING_PROJECTILES))
 					{
+						HALO2(if (h2_tag_limit != NONE) { real_point3d h2_child_origin; object_get_origin(child_index, &h2_child_origin); h2_combined_sum.x += h2_child_origin.x; h2_combined_sum.y += h2_child_origin.y; h2_combined_sum.z += h2_child_origin.z; } /* port: a Halo 2 blast at the combined projectiles' average place */)
 						SET_FLAG(child_projectile->projectile.flags, _projectile_already_super_exploded_bit, TRUE);
 						child_projectile->projectile.detonation_timer *= real_random();
 						child_projectile->projectile.arming_time *= real_random();
@@ -1459,6 +1461,7 @@ static void projectile_detonate(
 
 			effect_definition_index = definition->projectile.super_detonation.index; HALO2({ extern void h2_projectile_super_combined(long, long); h2_projectile_super_combined(projectile_index, projectile->object.parent_object_index); })
 			object_get_origin(projectile->object.parent_object_index, &parent_origin);
+			HALO2(if (h2_tag_limit != NONE) { parent_origin.x = h2_combined_sum.x / h2_combining_limit; parent_origin.y = h2_combined_sum.y / h2_combining_limit; parent_origin.z = h2_combined_sum.z / h2_combining_limit; })
 			object_detach(projectile_index);
 			known_good_point = projectile->object.position;
 			object_translate(projectile_index, &parent_origin, NULL);
@@ -1480,7 +1483,7 @@ static void projectile_detonate(
 
 	object_get_origin(projectile_index, &marker_points[0]);
 	object_get_orientation(projectile_index, &marker_forwards[0], &up);
-	marker_points[1] = marker_points[0];
+	marker_points[1] = marker_points[0]; HALO2(marker_points[2] = marker_points[0]; marker_forwards[2] = marker_forwards[0];)
 	marker_forwards[1] = *global_down3d; HALO2({ extern boolean h2_damage_rules(void); h2_attached_first = h2_damage_rules_fast(); } if (h2_attached_first) projectile_attached_detonation_damage(projectile_index, definition);)
 	effect_new_unattached_from_markers(
 		effect_definition_index,
@@ -1521,7 +1524,7 @@ static void projectile_detonate(
 				&definition->projectile.material_responses,
 				projectile->projectile.hit_material_type,
 				struct projectile_material_response_definition) :
-			&default_projectile_material_response;
+			&default_projectile_material_response; HALO2({ /* port: the surface it last hit, for a Halo 2 material's effect */ void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal); h2_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
 
 		effect_new_unattached_from_markers(
 			material_response->detonation_effect.index,
@@ -1805,7 +1808,7 @@ static void projectile_collision(
 		scale_vector3d(&direction, -1.0f, &marker_forwards[_effect_vector_incident]);
 		marker_forwards[_effect_vector_negative_incident] = direction;
 		marker_forwards[_effect_vector_gravity] = *global_down3d;
-		marker_forwards[_effect_vector_normal] = collision->plane.n;
+		marker_forwards[_effect_vector_normal] = collision->plane.n; HALO2({ void h2_projectile_surface_hit(long projectile_index, real_vector3d const *normal); h2_projectile_surface_hit(projectile_index, &collision->plane.n); })
 		reflect_vector3d(&direction, &collision->plane.n, &marker_forwards[_effect_vector_reflected]);
 		for (marker_index = 0; marker_index < NUMBER_OF_EFFECT_MARKERS; marker_index++)
 			marker_points[marker_index] = collision->point;
