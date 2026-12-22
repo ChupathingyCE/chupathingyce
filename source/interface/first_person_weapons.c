@@ -2260,8 +2260,8 @@ static void first_person_weapon_update(
 				&first_person_weapon->position.i,
 				&first_person_weapon->position_velocity.i,
 				unit->unit.throttle.i,
-				0.08f,
-				0.5f,
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 0, 0.08f), 0.08f),
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 1, 0.5f), 0.5f),
 				-1.0f,
 				1.0f,
 				FALSE);
@@ -2269,8 +2269,8 @@ static void first_person_weapon_update(
 				&first_person_weapon->position.j,
 				&first_person_weapon->position_velocity.j,
 				unit->unit.throttle.j,
-				0.08f,
-				0.5f,
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 0, 0.08f), 0.08f),
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 1, 0.5f), 0.5f),
 				-1.0f,
 				1.0f,
 				FALSE);
@@ -2289,8 +2289,8 @@ static void first_person_weapon_update(
 				&first_person_weapon->turning.i,
 				&first_person_weapon->turning_velocity.i,
 				turning.i,
-				0.03f,
-				0.2f,
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 2, 0.03f), 0.03f),
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 3, 0.2f), 0.2f),
 				-1.0f,
 				1.0f,
 				FALSE);
@@ -2298,8 +2298,8 @@ static void first_person_weapon_update(
 				&first_person_weapon->turning.j,
 				&first_person_weapon->turning_velocity.j,
 				turning.j,
-				0.03f,
-				0.2f,
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 2, 0.03f), 0.03f),
+				HALO2_ELSE(HALO2_FP_SWAY(weapon_definition, 3, 0.2f), 0.2f),
 				-1.0f,
 				1.0f,
 				FALSE);
