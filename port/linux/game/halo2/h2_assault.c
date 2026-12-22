@@ -42,10 +42,12 @@ files (halo2/game_variants: 29_multi_bomb, 30_single_bomb, 31_single_bomb_fast,
   in single bomb the defenders change. The game ends after its rounds (or,
   of one round, when a team has the score to win), the most points winning.
 
-Not yet (noted for later): Halo 2's own bomb model (the stand-in flag of the
-player's Halo map carries it, as CTF's flag); the carrier's speed and
-vehicle rules (MCC's 0xF8, 0xFC); the defuse Halo 2's events name (no rule
-for it is in the decompilation's part read here).
+The bomb is Halo 2's own weapon (h2_weapons.c's "assault_bomb", made on the
+stand-in's ball as the oddball is); where the level's file has none made,
+or with HALO_ASSAULT_FLAG_MODEL=1, the stand-in flag of the player's Halo
+map, as CTF's.
+
+Not yet (noted for later): the carrier's speed and vehicle rules.
 
 Built on CTF: an Assault game type is a CTF variant with Assault's magic and
 settings in the variant's bytes past CTF's own (struct assault_variant here;
@@ -76,6 +78,7 @@ bomb (the test's player is red).
 #include "interface/hud_messaging.h"
 #include "items/items.h"
 #include "items/projectile_definitions.h"
+#include "items/weapon_definitions.h"
 #include "items/weapons.h"
 #include "math/real_math.h"
 #include "memory/data.h"
@@ -831,14 +834,39 @@ static void h2a_bomb_home(long slot)
 		h2a_bomb_place(weapon_index, &h2a.spawns[slot].point);
 }
 
+/* Halo 2's bomb, where the level has it made (h2_weapons.c's
+"assault_bomb"); NONE none */
+static long h2a_bomb_definition(void)
+{
+	if (getenv("HALO_ASSAULT_FLAG_MODEL") && atol(getenv("HALO_ASSAULT_FLAG_MODEL")) == 1)
+		return NONE;
+	return tag_loaded(WEAPON_DEFINITION_TAG, "h2\\weapons\\assault_bomb");
+}
+
 static void h2a_bomb_create(long slot)
 {
 	struct scenario_netgame_flag flag;
-	long weapon_index;
+	long definition_index = h2a_bomb_definition();
+	long weapon_index = NONE;
 
-	csmemset(&flag, 0, sizeof(flag));
-	flag.position = h2a.spawns[slot].point;
-	weapon_index = ctf_create_flag_object(&flag);
+	if (definition_index != NONE)
+	{
+		struct object_placement_data placement;
+
+		object_placement_data_new(&placement, definition_index, NONE);
+		placement.position = h2a.spawns[slot].point;
+		weapon_index = object_new(&placement);
+		if (weapon_index != NONE)
+			object_set_automatic_deactivation(weapon_index, FALSE);
+	}
+	if (weapon_index == NONE)
+	{
+		/* (none made: the stand-in flag) */
+		csmemset(&flag, 0, sizeof(flag));
+		flag.position = h2a.spawns[slot].point;
+		weapon_index = ctf_create_flag_object(&flag);
+		definition_index = NONE;
+	}
 	h2a.bombs[slot] = weapon_index;
 	if (weapon_index == NONE)
 	{
@@ -848,8 +876,9 @@ static void h2a_bomb_create(long slot)
 	/* (its team: red's, blue's; the neutral one none) */
 	weapon_get(weapon_index)->object.owner_team_index = slot < H2A_TEAMS ? (short)slot : NONE;
 	h2a_bomb_home(slot);
-	platform_log("assault: bomb %ld made (object %lx) at (%.2f %.2f %.2f)", slot, (unsigned long)weapon_index,
-		h2a.spawns[slot].point.x, h2a.spawns[slot].point.y, h2a.spawns[slot].point.z);
+	platform_log("assault: bomb %ld made (object %lx, %s) at (%.2f %.2f %.2f)", slot, (unsigned long)weapon_index,
+		definition_index != NONE ? "Halo 2's bomb" : "the stand-in flag", h2a.spawns[slot].point.x, h2a.spawns[slot].point.y,
+		h2a.spawns[slot].point.z);
 }
 
 /* the bombs of the round, at home: a bomb out of play (single bomb's last
