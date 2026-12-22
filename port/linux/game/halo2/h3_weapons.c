@@ -67,6 +67,7 @@ agree with Halo 2's meaning, else "?" and left alone):
 #include "h3_spartan.h"
 #include "h3_animation.h"
 #include "h3_grenades.h"
+#include "h3_auto_turret.h"
 #include "h3_gren1.h"
 #include "h3_forge_ui.h"
 #include "h3_spec_rules.h"
@@ -329,6 +330,10 @@ struct h3w_weapon
 	char class_name[32];        /* its weapon class sid (rifle, pistol, missile, support, sword, hammer, turret) */
 	char h3_name[64];
 	unsigned long flags;        /* the weap's flags (H3W_WEAP_FLAGS) */
+	/* its melee's [0] and its lunge's [1] damage on the Spartan: the damage
+	table's multipliers for the shield and the body (h3w_spartan_multipliers);
+	-1: none read */
+	float hit_spartan[2][2];
 	/* its barrels' projectiles' damage effects (the jpt!s): [0] the primary
 	barrel's, [1] the secondary's (the charged bolt's, the laser beam's) -
 	the impact's, the detonation's (the rocket's, grenade's, beam's
@@ -1860,6 +1865,40 @@ H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *g
 
 /* a Halo 3 damage effect read whole (h3w_jpt): FALSE (valid FALSE) if
 there is none */
+/* a melee or lunge damage effect's multipliers on the Spartan's shield and
+body, from the damage table; -1 where it has none */
+H2_ALIGN static void h3w_hit_spartan_read(struct h3_cache *cache, long tag, float *out)
+{
+	struct h3_cache_tag t;
+
+	out[0] = out[1] = -1.0f;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'jpt!')
+		return;
+	h3w_spartan_multipliers(cache, h3_cache_string(cache, h3_cache_read32(cache, t.address + H3W_JPT_CATEGORY)),
+		h3_cache_string(cache, h3_cache_read32(cache, t.address + H3W_JPT_CATEGORY + 4)), out);
+}
+
+/* (h2_weapons.c, h2w_melee_values_write) a Halo 3 weapon's melee (k 0) or
+lunge (k 1) damage effect at damage_root: its multipliers on the Spartan, as
+its projectiles' effects have them (h3w_jpt_write). Without them the effect
+kept the stand-in's material response, which made every blow x1.4: a rocket
+launcher's 80 took 112, and a brute shot's 90 killed a full Spartan at once */
+H2_ALIGN static void h3_weapons_melee_modifiers_write(struct region *r, unsigned long damage_root, struct h2w_weapon const *w, int k)
+{
+	float const *spartan;
+
+	if (!w->h3)
+		return;
+	spartan = w->h3->hit_spartan[k ? 1 : 0];
+	if (spartan[0] < 0.0f || spartan[1] < 0.0f)
+		return;
+	platform_log("h3 weapons: %s: its %s damage: the Spartan's shield x%.3g, body x%.3g", w->h3->h3_name, k ? "lunge" : "melee", spartan[0],
+		spartan[1]);
+	writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.material_modifiers) + 4 * _material_cyborg_energy_shield),
+		spartan[0]);
+	writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.material_modifiers) + 4 * _material_cyborg), spartan[1]);
+}
+
 H2_ALIGN static boolean h3w_jpt_read(struct h3_cache *cache, long tag, struct h3w_jpt *j)
 {
 	struct h3_cache_tag t;
@@ -2086,6 +2125,7 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		w->lunge_hit[0] = w->lunge_hit[1] = w->lunge_hit[2] = w->lunge_hit[3] = 0.0f;
 		h3w_damage_read(cache, h3_cache_reference(cache, address + H3W_WEAP_MELEE_DAMAGE), w->melee_hit, &w->hit_flags[0], category,
 			sizeof(category));
+		h3w_hit_spartan_read(cache, h3_cache_reference(cache, address + H3W_WEAP_MELEE_DAMAGE), w->h3->hit_spartan[0]);
 		/* (h3pc7) an AI's only weapon of no melee of its own - the Hunter's
 		cannon - strikes with its holder's: the biped's unit melee damage
 		(bipd 0x1A8 in the MCC maps, the kit's 0x1D8: the Hunter's
@@ -2114,6 +2154,7 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 			if (jpt != NONE && h3_cache_tag_get(cache, jpt, &j) && j.group_tag == 'jpt!')
 			{
 				h3w_damage_read(cache, jpt, w->melee_hit, &w->hit_flags[0], category, sizeof(category));
+				h3w_hit_spartan_read(cache, jpt, w->h3->hit_spartan[0]);
 				platform_log("h3 weapons: %s: its melee its holder's (%s): %s, %.0f..%.0f", w->h3->h3_name, biped,
 					h3_cache_tag_name(cache, jpt), w->melee_hit[1], w->melee_hit[2]);
 			}
@@ -2122,6 +2163,7 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		{
 			h3w_damage_read(cache, h3_cache_reference(cache, address + H3W_WEAP_LUNGE_DAMAGE), w->lunge_hit, &w->hit_flags[1], category,
 				sizeof(category));
+			h3w_hit_spartan_read(cache, h3_cache_reference(cache, address + H3W_WEAP_LUNGE_DAMAGE), w->h3->hit_spartan[1]);
 			w->lunge_angle = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM);
 			w->lunge_range = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 4);
 		}
@@ -2165,6 +2207,7 @@ H2_ALIGN static struct h2w_weapon *h3w_weapon_make(struct build *build, struct h
 	}
 	w->kind = kind;
 	w->h3->h3_kind = h3_kind;
+	w->h3->hit_spartan[0][0] = w->h3->hit_spartan[0][1] = w->h3->hit_spartan[1][0] = w->h3->hit_spartan[1][1] = -1.0f;
 	w->h2_tag = NONE;
 	w->base_weapon = NONE;
 	w->ammo_tag = w->ammo_slot = NONE;
@@ -2461,7 +2504,7 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 
 			if (!listed || !listed[0])
 			{
-				platform_log("h3 weapons: the globals list no grenade type %ld: the spike and firebomb grenades not made", k);
+				platform_log("h3 weapons: this map's globals list %ld grenade types: the spike and firebomb grenades are not in it, not made here", k);
 				break;
 			}
 			name = listed;
@@ -2632,6 +2675,58 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 	}
 }
 
+/* Halo 3's powerups a multiplayer map places (its equipment palette): each
+is this engine's powerup of the same effect - the blue one the active
+camouflage, the red one the overshield - wearing Halo 3's model, as the frag
+and plasma grenades wear theirs. The engine's powerup keeps its effect and
+its time. HALO_H3_POWERUPS=0: this engine's own look, as before. Halo 3's
+third powerup (the yellow one, a game type's custom traits) has no powerup
+here and is not made */
+static struct
+{
+	char const *h3;            /* Halo 3's equipment */
+	long kit;                  /* h2w_powerups' */
+} const h3w_powerups[] =
+{
+	{ "objects\\multi\\powerups\\powerup_blue\\powerup_blue", 0 },
+	{ "objects\\multi\\powerups\\powerup_red\\powerup_red", 1 },
+};
+#define H3W_POWERUP_COUNT ((long)(sizeof(h3w_powerups) / sizeof(h3w_powerups[0])))
+
+H2_ALIGN static void h3_weapons_powerups_gather(struct build *build, struct h3_cache *cache)
+{
+	long k;
+
+	if (!h3w_level.on || (getenv("HALO_H3_POWERUPS") && !atoi(getenv("HALO_H3_POWERUPS"))))
+		return;
+	for (k = 0; k < H3W_POWERUP_COUNT; k++)
+	{
+		long tag = h3_cache_find_tag(cache, 'eqip', h3w_powerups[k].h3);
+		struct h3_cache_tag t, hlmt;
+		struct h2w_model m;
+
+		if (tag == NONE || !h3w_level_names(h3w_powerups[k].h3))
+			continue;
+		if (!h3_cache_tag_get(cache, tag, &t) || !t.address ||
+			!h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + H3W_WEAP_MODEL), &hlmt) || hlmt.group_tag != 'hlmt')
+		{
+			platform_log("h3 weapons: powerup %s: no model: the engine's own look stays", h3w_powerups[k].h3);
+			continue;
+		}
+		h2w_model_begin(&m);
+		if (h3w_model_add(build, &m, cache, h3_cache_reference(cache, hlmt.address), NULL, NULL) && h2w_model_finish(build, &m))
+		{
+			h2w.powerups[h3w_powerups[k].kit] = m;
+			h2w.powerup_scale[h3w_powerups[k].kit] = 0.0f;
+			h2w.powerup_sound[h3w_powerups[k].kit] = NONE;
+			h2w.powerup_keeps_reach[h3w_powerups[k].kit] = TRUE;
+			platform_log("h3 weapons: powerup %s: Halo 3's model (%ld) on %s", h3w_powerups[k].h3, m.model, h2w_powerups[h3w_powerups[k].kit].ce);
+		}
+		else
+			platform_log("h3 weapons: powerup %s: its model could not be made: the engine's own look stays", h3w_powerups[k].h3);
+	}
+}
+
 /* (h3-gren1: h3_characters.c's AI grenade types) how many of Halo 3's
 third and fourth grenade types (spike, firebomb) this level made: an AI's
 type 2 + k is thrown as itself when k is under it */
@@ -2763,12 +2858,18 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 		}
 		else if (w)
 		{
-			/* (the flamethrower and the turrets: no first-person set in the
-			maps - Halo 3 carries a turret in third person; M-B5's) */
-			platform_log("h3 weapons: %s not made (%s): the stand-in stays", h3w_kinds[i].h3,
-				w->first_person.model == NONE && w->world.model != NONE ?
-				"no first-person model or graph: Halo 3 carries it in third person, a turret - not made until the turrets are" :
-				"its models or animations could not be read");
+			/* (a weapon with its world model alone is one of two things: a
+			turret, which Halo 3 carries in third person and has no first-person
+			set anywhere, or a first-person weapon in a map that holds only what
+			its characters carry - the main menu's assault rifle and plasma
+			rifle, shown in the lobby's hands and never fired there) */
+			boolean world_only = w->first_person.model == NONE && w->world.model != NONE;
+			boolean turret = world_only && w->h3 && !strcmp(w->h3->class_name, "turret");
+
+			platform_log("h3 weapons: %s not made (%s)%s", h3w_kinds[i].h3,
+				turret ? "a turret, carried in third person: turret weapons are switched off" :
+				world_only ? "a first-person weapon whose first-person model and animations are not in this map: it holds its world model alone" :
+				"its models or animations could not be read", turret || !world_only ? ": the stand-in stays" : "");
 			h2w_graph_free(w->graph);
 			free(w->h3);
 			free(w);
@@ -2777,6 +2878,7 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 			platform_log("h3 weapons: %s not found in %s", h3w_kinds[i].h3, h3_cache_name(cache));
 	}
 	h3_weapons_grenades_gather(build, cache);
+	h3_weapons_powerups_gather(build, cache);
 	h3w_model_kept_free();
 	if (cache != h3w_level.cache)
 		h3_cache_close(cache);
