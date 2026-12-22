@@ -3399,6 +3399,7 @@ static long find_closest_player_index(
 	return best_object_index;
 }
 
+HALO2(extern boolean h2_rules_grenades_by_player_count(void); extern long h2_rules_test_player_count(long player_count);)
 long game_engine_remap_equipment(
 	long equipment_definition_index)
 {
@@ -3461,6 +3462,9 @@ long game_engine_remap_equipment(
 			}
 		}
 
+		/* port: a Halo 2 level's grenades are not thinned out by the
+		number of players (h2_rules.c) */
+		HALO2(if (!h2_rules_grenades_by_player_count()) { } else)
 		if (TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit))
 		{
 			if (real_seed_random(get_global_random_seed_address()) > 0.3f)
@@ -4787,6 +4791,7 @@ static void game_engine_build_lighting(
 	game_engine_hide_flashlight_beams = limits.no_flashlights ? TRUE : FALSE;
 #endif
 
+	HALO2(player_count = (short)h2_rules_test_player_count(player_count);) /* port: (test builds) a bigger game's rules in a small one, h2_rules.c */
 	if (player_count >= 5)
 		SET_FLAG(game_engine_globals.flags, _game_engine_5_or_more_players_bit, TRUE);
 
@@ -4885,7 +4890,7 @@ void game_engine_post_rasterize(
 			break;
 		case game_engine_mode_postgame_rasterize_delay:
 		case game_engine_mode_postgame_rasterize:
-			HALO2(boolean h2_menu_postgame_wanted(void); if (!h2_menu_postgame_wanted()))
+			HALO2(boolean h2_menu_postgame_wanted(void); boolean h3_report_wanted(void); if (!h2_menu_postgame_wanted() && !h3_report_wanted()))
 			game_engine_post_rasterize_post_game();
 			break;
 		default:
@@ -4932,7 +4937,7 @@ void game_engine_nonplayer_post_rasterize(
 				rectangle2d window_bounds;
 				long local_player_index;
 
-				HALO2(int h2_menu_postgame_draw(void); if (!h2_menu_postgame_draw()))
+				HALO2(int h2_menu_postgame_draw(void); int h3_report_draw(void); if (!h2_menu_postgame_draw() && !h3_report_draw()))
 				game_engine_post_rasterize_post_game();
 				window_bounds.x0 = 0;
 				window_bounds.x1 = 640;
@@ -5495,7 +5500,7 @@ void game_engine_update(
 		game_engine_update_vehicle_respawn();
 
 		{
-			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update();)
+			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); extern void h3_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update(); h3_medals_update();)
 
 			data_iterator_new(&player_iterator, player_data);
 			while (data_iterator_next(&player_iterator))
@@ -10794,6 +10799,8 @@ void game_engine_postspawn_player_update(
 	plasma_grenade_count = plasma_grenade->maximum_count;
 	fragmentation_grenade_count = fragmentation_grenade->maximum_count;
 
+	/* port: nor is what a Halo 2 level's player starts with and carries */
+	HALO2(if (!h2_rules_grenades_by_player_count()) { } else)
 	if (TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit))
 	{
 		fragmentation_grenade_count = 1;

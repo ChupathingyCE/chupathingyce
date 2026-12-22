@@ -686,7 +686,7 @@ static boolean player_control_port_menu_has_controller(
 			return TRUE;
 	}
 #endif
-	HALO2({ extern boolean h2_menu_pause_has_controller(short); /* port: a Halo 2 level's pause has the first controller (h2_menu.c) */ if (h2_menu_pause_has_controller(gamepad_index)) return TRUE; })
+	HALO2({ extern boolean h2_menu_pause_has_controller(short); /* port: a Halo 2 level's pause has the first controller (h2_menu.c) */ if (h2_menu_pause_has_controller(gamepad_index)) return TRUE; extern boolean h3_pause_has_controller(short); /* (a Halo 3 level's, h3_pause.c) */ if (h3_pause_has_controller(gamepad_index)) return TRUE; })
 	return gamepad_index >= 0 && gamepad_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS &&
 		ui_widgets_active_for_local_player(gamepad_index);
 }
@@ -807,6 +807,7 @@ static void handle_one_player_input(
 
 		must_be_readied_weapon = unit_inventory_get_must_be_readied_weapon(
 			player->unit_index);
+		HALO2({ extern boolean h2_assault_carrier_swap(long, short, boolean); /* port: Halo 2's Assault, the carrier's weapon switch drops the bomb: his action asks for no weapon, which players.c takes as the drop on every machine, in place of the bomb chosen again (h2_assault.c) */ if (must_be_readied_weapon != NONE && h2_assault_carrier_swap(player->unit_index, must_be_readied_weapon, TEST_FLAG(input.player_control_flags, _player_control_rotate_weapons_bit))) { must_be_readied_weapon = NONE; player->desired_weapon_index = NONE; } })
 		if (must_be_readied_weapon != NONE &&
 			player->desired_weapon_index != must_be_readied_weapon)
 		{

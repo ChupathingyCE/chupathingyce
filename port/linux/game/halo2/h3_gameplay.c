@@ -32,6 +32,7 @@ Xenia:
   @equip gp stats          the player's rules as made (once)
   @equip gp hurt POINTS    POINTS of plain damage on the player (no effect, no direction)
   @equip gp heal           shields and body full
+  @equip gp put X Y Z YAW  the player put at X Y Z exactly, facing YAW degrees
   @equip gp line           one line now
   @equip gp script FILE    FILE's "TICKS COMMAND" lines, each that many ticks on
   @equip gp armed FILE     the same, once the player holds a weapon in a game
@@ -383,6 +384,8 @@ void h3_gameplay_map_loaded(void)
 #include "units/bipeds.h"
 #include "camera/observer.h"
 #include "physics/collisions.h"
+#include "physics/bsp3d.h"
+#include "h3_level.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1949,6 +1952,271 @@ static boolean gp_test_command(char const *command)
 		else
 			platform_log("gp: vol %s: no such trigger volume", name);
 	}
+	else if (!strncmp(command, "surfaces", 8))
+	{
+		/* ("surfaces", with HALO_H3_COLLISION_LOG=1: the game's collision
+		tested across every collision surface the map gave the level -
+		h3_level_collision_samples: from just in front of each one's middle to
+		just behind it, against the level, scenery and machines, as a walking
+		player meets them. A surface nothing is hit at is one the made level
+		lost: counted for the level's own and for each placement of instanced
+		geometry, the worst placements named) */
+		struct h3_level_collision_sample const *samples;
+		long count = h3_level_collision_samples(&samples);
+		long i, tested = 0, missed = 0, level_tested = 0, level_missed = 0, breakable = 0, breakable_missed = 0, outside = 0, farther = 0, missed_cut = 0, own_solid = 0;
+		long missed_wide = 0, piece_missed_wide = 0, level_missed_wide = 0, pieces_wide = 0;
+		long piece = NONE - 1, piece_tested = 0, piece_missed = 0, pieces = 0, pieces_missing = 0, pieces_partly = 0;
+		float piece_at[3] = { 0.0f, 0.0f, 0.0f };
+		unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+			FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit);
+
+		for (i = 0; i <= count; i++)
+		{
+			struct h3_level_collision_sample const *sample = i < count ? &samples[i] : NULL;
+
+			if (!sample || sample->piece != piece)
+			{
+				if (piece >= 0 && piece_tested)
+				{
+					pieces++;
+					if (piece_missed == piece_tested)
+						pieces_missing++;
+					else if (piece_missed * 10 > piece_tested)
+						pieces_partly++;
+					if (piece_missed_wide)
+						pieces_wide++;
+					if (piece_missed * 10 > piece_tested || piece_missed_wide)
+						platform_log("gp surfaces: placement %ld about %.2f %.2f %.2f: %ld of its %ld surfaces have no collision (%ld of them "
+							"a quarter unit or more across)", piece, piece_at[0], piece_at[1], piece_at[2], piece_missed, piece_tested,
+							piece_missed_wide);
+				}
+				piece_tested = piece_missed = piece_missed_wide = 0;
+				if (sample)
+				{
+					piece = sample->piece;
+					memcpy(piece_at, sample->point, sizeof(piece_at));
+				}
+			}
+			if (sample)
+			{
+				real_point3d from;
+				real_vector3d along;
+				struct collision_result hit;
+				boolean met;
+
+				/* (the map's flag 0x10: a surface marked not valid, left out) */
+				if (sample->flags & 0x10)
+					continue;
+				/* (and one whose front is solid in the map's own collision BSP:
+				nothing reaches it there either) */
+				if (sample->front_solid)
+				{
+					own_solid++;
+					continue;
+				}
+				from.x = sample->point[0] + 0.05f * sample->normal[0];
+				from.y = sample->point[1] + 0.05f * sample->normal[1];
+				from.z = sample->point[2] + 0.05f * sample->normal[2];
+				along.i = -0.1f * sample->normal[0];
+				along.j = -0.1f * sample->normal[1];
+				along.k = -0.1f * sample->normal[2];
+				/* (a surface whose front is not in the level's leaves - a piece's
+				part sunk in the ground or in a wall - is not one a player meets,
+				and no test from there finds anything: counted apart) */
+				if (bsp3d_test_point(global_bsp3d_get(), 0, &from) == NONE)
+				{
+					outside++;
+					continue;
+				}
+				met = collision_test_vector(flags, &from, &along, NONE, &hit);
+				/* (nothing met from so near: from farther in front - the near
+				point may lie in a neighbouring piece's solid, where a test finds
+				nothing - and met only if what is hit is at the surface) */
+				{
+					static float const fronts[3] = { 0.2f, 0.5f, 1.0f };
+					int f;
+
+					for (f = 0; !met && f < 3; f++)
+					{
+						real_point3d far_from;
+						real_vector3d far_along;
+						struct collision_result far_hit;
+
+						far_from.x = sample->point[0] + fronts[f] * sample->normal[0];
+						far_from.y = sample->point[1] + fronts[f] * sample->normal[1];
+						far_from.z = sample->point[2] + fronts[f] * sample->normal[2];
+						far_along.i = -(fronts[f] + 0.05f) * sample->normal[0];
+						far_along.j = -(fronts[f] + 0.05f) * sample->normal[1];
+						far_along.k = -(fronts[f] + 0.05f) * sample->normal[2];
+						if (bsp3d_test_point(global_bsp3d_get(), 0, &far_from) != NONE &&
+							collision_test_vector(flags, &far_from, &far_along, NONE, &far_hit) &&
+							fabsf(far_hit.t * (fronts[f] + 0.05f) - fronts[f]) < 0.03f)
+						{
+							met = TRUE;
+							hit = far_hit;
+							farther++;
+						}
+					}
+				}
+				tested++, piece_tested++;
+				if (sample->piece < 0)
+					level_tested++;
+				if (sample->flags & 8)
+				{
+					if (breakable++ < 12)
+						platform_log("gp surfaces: breakable surface at %.2f %.2f %.2f (normal %.2f %.2f %.2f, material %d, placement %ld): %s",
+							sample->point[0], sample->point[1], sample->point[2], sample->normal[0], sample->normal[1], sample->normal[2],
+							(int)sample->material, sample->piece, met ? "collision" : "no collision");
+				}
+				if (!met)
+				{
+					missed++, piece_missed++;
+					if (sample->corners > 8)
+						missed_cut++;
+					/* (one a player could fit through: a quarter unit or more from the point to its farthest corner) */
+					if (sample->across >= 0.25f)
+					{
+						missed_wide++, piece_missed_wide++;
+						if (sample->piece < 0)
+							level_missed_wide++;
+					}
+					if (sample->piece < 0)
+					{
+						if (level_missed++ < 40)
+							platform_log("gp surfaces: the level's own surface at %.2f %.2f %.2f (normal %.2f %.2f %.2f, flags %x, material %d) "
+								"has no collision", sample->point[0], sample->point[1], sample->point[2], sample->normal[0], sample->normal[1],
+								sample->normal[2], (unsigned)sample->flags, (int)sample->material);
+					}
+					else if (sample->across >= 0.25f ? piece_missed_wide <= 6 : piece_missed <= 2)
+						platform_log("gp surfaces: placement %ld: its surface at %.2f %.2f %.2f (normal %.2f %.2f %.2f, flags %x, %d corners, "
+							"%.2f across) has no collision", sample->piece, sample->point[0], sample->point[1], sample->point[2],
+							sample->normal[0], sample->normal[1], sample->normal[2], (unsigned)sample->flags, (int)sample->corners,
+							sample->across);
+					if (sample->flags & 8)
+						breakable_missed++;
+				}
+			}
+		}
+		platform_log("gp %ld: surfaces: %ld tested, %ld without collision; the level's own %ld, %ld without; %ld placements, %ld with none "
+			"of their collision, %ld more missing over a tenth; breakable %ld, %ld without; %ld more surfaces face no leaf of the level "
+			"(not tested), %ld more lie behind another face of their own BSP (not tested); %ld of those met were met only from farther "
+			"in front; %ld of those without have more than 8 corners; WIDE (a quarter unit or more across) without collision: %ld, the "
+			"level's own %ld, in %ld placements", (long)game_time_get(), tested, missed, level_tested, level_missed,
+			pieces, pieces_missing, pieces_partly, breakable, breakable_missed, outside, own_solid, farther, missed_cut, missed_wide,
+			level_missed_wide, pieces_wide);
+	}
+	else if (!strncmp(command, "near ", 5))
+	{
+		/* ("near X Y Z R": the scenery, machines and light fixtures whose
+		bounding sphere's centre is within R of the point - each one's kind,
+		origin, sphere, cluster and whether the engine counts it outside the
+		map; and what a test straight down from the point meets) */
+		real_point3d at, from;
+		real_vector3d down = { 0.0f, 0.0f, -3.0f };
+		struct object_iterator iterator;
+		struct object_datum *object;
+		struct collision_result hit;
+		float r = 1.0f;
+		long count = 0;
+
+		if (sscanf(command + 5, "%f %f %f %f", &at.x, &at.y, &at.z, &r) >= 3)
+		{
+			object_iterator_new(&iterator, FLAG(_object_type_scenery) | FLAG(_object_type_machine) | FLAG(_object_type_light_fixture), 0);
+			while ((object = object_iterator_next(&iterator)) != NULL)
+			{
+				real_point3d const *c = &object->object.bounding_sphere_center;
+				float d = sqrtf((c->x - at.x) * (c->x - at.x) + (c->y - at.y) * (c->y - at.y) + (c->z - at.z) * (c->z - at.z));
+
+				if (d > r)
+					continue;
+				count++;
+				platform_log("gp near: %s type %d origin %.2f %.2f %.2f sphere %.2f %.2f %.2f radius %.2f (%.2f away) cluster %d leaf %ld%s",
+					tag_get_name(object->definition_index), (int)object->object.type, object->object.position.x, object->object.position.y,
+					object->object.position.z, c->x, c->y, c->z, object->object.bounding_sphere_radius, d,
+					(int)object->object.location.cluster_index, (long)object->object.location.leaf_index,
+					TEST_FLAG(object->object.flags, _object_outside_of_map_bit) ? ", OUTSIDE THE MAP" : "");
+			}
+			from = at;
+			from.z += 1.5f;
+			if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+				&from, &down, NONE, &hit))
+			{
+				object = hit.type == _collision_result_object && hit.object_index != NONE ? (struct object_datum *)object_try_and_get(hit.object_index) : NULL;
+				platform_log("gp near: down from %.2f over it: met %s at z %.2f", 1.5f, object ? tag_get_name(object->definition_index) : "the level",
+					hit.point.z);
+			}
+			else
+				platform_log("gp near: down from 1.50 over it: nothing within 3");
+			platform_log("gp %ld: near %.2f %.2f %.2f: %ld objects within %.2f, the point's leaf %ld", (long)game_time_get(), at.x, at.y, at.z,
+				count, r, (long)bsp3d_test_point(global_bsp3d_get(), 0, &at));
+		}
+	}
+	else if (!strncmp(command, "rays ", 5))
+	{
+		/* ("rays FILE": each line of FILE "X Y Z DX DY DZ LABEL" a collision
+		test from X Y Z along DX DY DZ against what stops a living biped -
+		the level, scenery, machines -, its first hit logged: a level's walls
+		and floors checked at many places in one run) */
+		FILE *file = fopen(command + 5, "r");
+		char text[256];
+		long count = 0, hits = 0;
+
+		while (file && fgets(text, sizeof(text), file))
+		{
+			real_point3d from;
+			real_vector3d along;
+			char label[64] = "";
+			struct collision_result hit;
+
+			if (sscanf(text, "%f %f %f %f %f %f %63s", &from.x, &from.y, &from.z, &along.i, &along.j, &along.k, label) < 6)
+				continue;
+			count++;
+			if (collision_test_vector(_collision_test_for_bipeds_living_flags, &from, &along, unit_index, &hit))
+			{
+				struct object_datum *object = hit.type == _collision_result_object && hit.object_index != NONE ? (struct object_datum *)object_try_and_get(hit.object_index) : NULL;
+
+				hits++;
+				platform_log("gp ray %s: hit at %.3f %.3f %.3f (t %.4f) type %d surface %ld flags %x breakable %d %s", label, hit.point.x,
+					hit.point.y, hit.point.z, hit.t, (int)hit.type, hit.surface_index, (unsigned)hit.flags, (int)hit.breakable_surface_index,
+					object ? tag_get_name(object->definition_index) : "level");
+			}
+			else
+				platform_log("gp ray %s: miss", label);
+		}
+		if (file)
+			fclose(file);
+		platform_log("gp %ld: rays %s: %ld tests, %ld hits", (long)game_time_get(), command + 5, count, hits);
+	}
+	else if (!strncmp(command, "put ", 4))
+	{
+		/* ("put X Y Z YAW": the player put at X Y Z as given, facing YAW
+		degrees - "tp" puts him on the level's own ground under the point,
+		which is not where a floor made of an object is) */
+		float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f;
+		real_point3d at;
+		real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
+
+		if (sscanf(command + 4, "%f %f %f %f", &x, &y, &z, &yaw) >= 3)
+		{
+			struct player_control *player_control_get(short local_player_index);
+			struct player_control *control = player_control_get(gp_local_player);
+			float turned = fmodf(yaw * 0.017453292f, 2.0f * (float)_pi);
+
+			if (!(turned >= 0.0f))
+				turned += 2.0f * (float)_pi;
+			if (!(turned >= 0.0f && turned < 2.0f * (float)_pi))
+				turned = 0.0f;
+			at.x = x, at.y = y, at.z = z;
+			forward.i = (real)cos(turned);
+			forward.j = (real)sin(turned);
+			forward.k = 0.0f;
+			object_set_position(unit_index, &at, &forward, &up);
+			if (control)
+				control->desired_angles.yaw = turned, control->desired_angles.pitch = 0.0f;
+			platform_log("gp %ld: put %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), x, y, z, yaw);
+		}
+	}
 	else if (!strncmp(command, "tp ", 3))
 	{
 		/* ("tp X Y YAW", build round 2: the player put on the ground at X Y,
@@ -3141,6 +3409,17 @@ static boolean gp_test_command(char const *command)
 			dummy->object.shield_stun_ticks = 150;
 		}
 	}
+	else if (!strcmp(command, "dummyenemy"))
+	{
+		/* ("dummyenemy": the dummy put on a team that is not the player's - a made dummy is on none, and a sword's or a
+		hammer's lunge goes only at an enemy) */
+		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+
+		if (dummy)
+			dummy->object.owner_team_index = (short)(unit->object.owner_team_index == 1 ? 0 : 1);
+		platform_log("gp %ld dummyenemy: %s (the player's team %d)", (long)game_time_get(), dummy ? "on the other team" : "no dummy",
+			(int)unit->object.owner_team_index);
+	}
 	else if (!strcmp(command, "dummyheal"))
 	{
 		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
@@ -3160,12 +3439,69 @@ static boolean gp_test_command(char const *command)
 		unit->object.translational_velocity.i = unit->object.translational_velocity.j = unit->object.translational_velocity.k = 0.0f;
 		platform_log("gp: drop %.2f from z %.3f", h, unit->object.position.z - h);
 	}
+	else if (!strncmp(command, "flagdrop", 8))
+	{
+		/* ("flagdrop D": the player's team's flag put D world units in front of the player as a flag dropped away from
+		its stand - a capture the flag game's touch return and reset can then be timed; "flagdrop" alone: where it is) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		float d = -1.0f;
+
+		sscanf(command + 8, "%f", &d);
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			if (!weapon_is_flag(weapons.index) || weapon->object.owner_team_index != unit->object.owner_team_index)
+				continue;
+			if (d >= 0.0f && weapon->object.parent_object_index == NONE)
+			{
+				real_point3d at = unit->object.position;
+
+				at.x += unit->object.forward.i * d;
+				at.y += unit->object.forward.j * d;
+				at.z += 0.3f;
+				object_set_position(weapons.index, &at, NULL, NULL);
+				/* (game_engine_ctf.c's "handled" bit: away from its stand) */
+				SET_FLAG(weapon->weapon.flags, 6, TRUE);
+				weapon->item.last_owned_time = game_time_get();
+			}
+			platform_log("gp %ld flag: team %d's at %.2f %.2f %.2f, %s, %.2f from the player", (long)game_time_get(),
+				(int)weapon->object.owner_team_index, weapon->object.position.x, weapon->object.position.y, weapon->object.position.z,
+				TEST_FLAG(weapon->weapon.flags, 6) ? "away" : "home", (real)sqrt(distance_squared3d(&weapon->object.position, &unit->object.position)));
+		}
+	}
 	else if (!strncmp(command, "act ", 4))
 	{
 		gp_act.flags = 0;
 		gp_act.ticks = 0;
 		sscanf(command + 4, "%lx %ld", &gp_act.flags, &gp_act.ticks);
 		gp_act.first_tick = NONE;
+	}
+	else if (!strcmp(command, "ball"))
+	{
+		/* ("ball": the player put on the nearest oddball lying in the level, to pick it up - the carrier's speed and score
+		can then be read) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+		long nearest = NONE;
+		real best = 1e12f;
+
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			real d = distance_squared3d(&weapon->object.position, &unit->object.position);
+
+			if (weapon_is_flag(weapons.index) && weapon->object.parent_object_index == NONE && d < best)
+				best = d, nearest = weapons.index;
+		}
+		if (nearest != NONE)
+		{
+			real_point3d at = object_get(nearest)->object.position;
+
+			at.z += 0.1f;
+			object_set_position(unit_index, &at, NULL, NULL);
+		}
+		platform_log("gp %ld ball: %s", (long)game_time_get(), nearest != NONE ? "the player put on it" : "none lying in the level");
 	}
 	else if (!strncmp(command, "grenades ", 9))
 	{
