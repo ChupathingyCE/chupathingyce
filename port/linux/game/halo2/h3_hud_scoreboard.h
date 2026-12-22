@@ -33,7 +33,7 @@ boolean h3_hud_scoreboard_text(
 	char const *name,
 	wchar_t *out,
 	long size);
-/* a line of the HUD in Halo 3's font at the canvas's (x, y) - origin -1 from the point, 1 up
+/* a line of the HUD in Halo 3's font, its baseline at the canvas's (x, y) - origin -1 from the point, 1 up
 to it, 0 about it -, along the helmet's curve; FALSE without the font */
 boolean h3_hud_scoreboard_text_draw(
 	wchar_t const *text,

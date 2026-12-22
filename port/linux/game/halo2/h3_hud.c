@@ -235,6 +235,10 @@ enum
 	CHUD_INPUT_AUTOAIM,
 	CHUD_INPUT_GRENADE,
 	CHUD_INPUT_GRENADE_COUNT,
+	/* (the score display's, ui\chud\scoreboard: the friendly and the enemy score, the score to win) */
+	CHUD_INPUT_SCORE_FRIENDLY = 17,
+	CHUD_INPUT_SCORE_ENEMY,
+	CHUD_INPUT_SCORE_MAXIMUM,
 	CHUD_INPUT_CAMERA_YAW = 28,     /* (ODST's compass) */
 	/* (Forge's: the budget's fraction spent and the money left - Assembly's Halo 3 0x1E, 0x1F, two
 	later here as the others from 4 on) */
@@ -252,6 +256,10 @@ enum
 	CHUD_STATE_WEAPON_PLACE = 0x1E / 2,
 	CHUD_STATE_LOCK = 0x20 / 2,
 	CHUD_STATE_GRENADES = 0x24 / 2,
+	/* (the score display's: bit 0 the friendly score shown, 1 the enemy's, 2 the game type's name, 3 a player
+	talking, 4 an arming meter, 5 the time left, 6 and 7 the friendly side or the enemy holds the game's object,
+	8 and 9 the friendly side or the enemy has a flag, 10 a flag dropped) */
+	CHUD_STATE_SCOREBOARD = 0x0C / 2,
 	CHUD_STATE_AMMUNITION = 0x26 / 2,
 	/* (Forge's: the sandbox state - bit 0 the default reticle, 1 on an object, 2 holding one, 3 not
 	allowed, 4 a budget -, the word ui\chud\sandbox's widgets read at 0x06 as h3_cache.c gives them) */
@@ -340,6 +348,7 @@ struct chud_values
 	short grenade_counts[4];
 	short grenade;              /* (the widget's own: 0..3, NONE not a grenade's) */
 	float budget_fraction, budget_left;   /* (Forge's) */
+	float score_friendly, score_enemy, score_maximum;   /* (the score display's) */
 };
 
 static struct
@@ -354,6 +363,9 @@ static struct
 	long unit_definition;
 	/* (multiplayer round 13) Halo 3 Forge's monitor HUD, ui\chud\sandbox (NONE: none) */
 	long sandbox_definition;
+	/* Halo 3's score display, ui\chud\scoreboard (NONE: none - the plain bars), and its two lines' string ids */
+	long scoreboard_definition;
+	unsigned long scoreboard_variant_string, scoreboard_time_string;
 	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part) and its HUD */
 	long weapon_count;
 	struct { char name[48]; long definition; } weapons[CHUD_MAXIMUM_DEFINITIONS];
@@ -770,7 +782,7 @@ and middle, the grenades') */
 static boolean anchor_known(short anchor)
 {
 	return (anchor >= CHUD_ANCHOR_TOP_LEFT && anchor <= CHUD_ANCHOR_GRENADE_D) || anchor == CHUD_ANCHOR_MIDDLE ||
-		anchor == CHUD_ANCHOR_EQUIPMENT || anchor == 10 || anchor == 11;
+		anchor == CHUD_ANCHOR_EQUIPMENT || anchor == 10 || anchor == 11 || anchor == 29 || anchor == 30;
 }
 
 /* whether an item can come to be drawn at all (what its sprite is read for) */
@@ -1001,6 +1013,7 @@ static void h3_hud_load(void)
 	h3_hud.scenario_index = global_scenario_index;
 	h3_hud.generation = halo_map_generation;
 	h3_hud.sandbox_definition = NONE;
+	h3_hud.scoreboard_definition = NONE;
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
 		return;
 	why[0] = 0;
@@ -1060,6 +1073,27 @@ static void h3_hud_load(void)
 						item->placement.present ? (int)item->placement.anchor : -1, item->placement.offset[0], item->placement.offset[1],
 						(int)item->render.shader, (int)item->render.input, (int)item->hidden, state);
 				}
+			}
+		}
+	}
+	/* the score display: its lines' strings by their names */
+	{
+		long scoreboard_tag = h3_hud_scoreboard_enabled() ? h3_cache_find_tag(cache, 'chdt', "ui\\chud\\scoreboard") : NONE;
+
+		h3_hud.scoreboard_definition = scoreboard_tag != NONE ? definition_read(cache, scoreboard_tag) : NONE;
+		if (h3_hud.scoreboard_definition != NONE)
+		{
+			struct chud_definition const *d = &h3_hud.definitions[h3_hud.scoreboard_definition];
+			long k;
+
+			for (k = d->widget_count > 0 ? h3_hud.widgets[d->first_widget].first_item : h3_hud.item_count; k < h3_hud.item_count; k++)
+			{
+				char const *name = h3_hud.items[k].string_id ? h3_cache_string(cache, h3_hud.items[k].string_id) : NULL;
+
+				if (name && !strcmp(name, "chud_variant_name"))
+					h3_hud.scoreboard_variant_string = h3_hud.items[k].string_id;
+				else if (name && !strcmp(name, "chud_time_left"))
+					h3_hud.scoreboard_time_string = h3_hud.items[k].string_id;
 			}
 		}
 	}
@@ -1307,8 +1341,23 @@ static boolean anchor_point(short anchor, float *x, float *y)
 	case CHUD_ANCHOR_EQUIPMENT: *x = 37.0f, *y = 0.0f; break;
 	/* (the scoreboard's places - S.B. Friendly 10, S.B. Enemy 11 -: score_meter_draw's two bars' right
 	ends, the friendly over the enemy. Forge's budget bar hangs from the friendly's) */
-	case 10: *x = w - 30.0f, *y = h - 40.0f - 2.0f * 14.0f - 4.0f; break;
-	case 11: *x = w - 30.0f, *y = h - 40.0f - 14.0f; break;
+	/* (29, 30: the score display's markers beside its friendly and enemy bars, at their points) */
+	case 29: case 30:
+		if (h3_hud.scoreboard_definition == NONE)
+			return FALSE;
+		anchor = (short)(anchor - 19);
+		/* (fall through) */
+	case 10: case 11:
+		if (h3_hud.scoreboard_definition != NONE)
+		{
+			/* (Halo 3's score display, ui\chud\scoreboard: its bars' right ends - the friendly's lowest, the
+			enemy's a spacing above it. Fitted to the 360's frames: the friendly bar's corner 8 x 32 in from the
+			canvas's; the spacing is the HUD globals' 26) */
+			*x = w - 8.0f, *y = h - 32.0f - (anchor == 11 ? 26.0f : 0.0f);
+			break;
+		}
+		*x = w - 30.0f, *y = h - 40.0f - (anchor == 10 ? 2.0f * 14.0f + 4.0f : 14.0f);
+		break;
 	default:
 		if (anchor >= CHUD_ANCHOR_GRENADE_A && anchor <= CHUD_ANCHOR_GRENADE_D)
 		{
@@ -1367,6 +1416,9 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_GRENADE_COUNT: return values->grenade != NONE ? (float)values->grenade_counts[values->grenade] : 0.0f;
 	case CHUD_INPUT_BUDGET_FRACTION: return 255.0f * values->budget_fraction;
 	case CHUD_INPUT_BUDGET_LEFT: return values->budget_left;
+	case CHUD_INPUT_SCORE_FRIENDLY: return values->score_friendly;
+	case CHUD_INPUT_SCORE_ENEMY: return values->score_enemy;
+	case CHUD_INPUT_SCORE_MAXIMUM: return values->score_maximum;
 	default: return 0.0f;
 	}
 }
@@ -1384,11 +1436,16 @@ static float output_scalar(struct chud_render const *render, int k, struct chud_
 	return 0.0f;
 }
 
+/* (the score display's two sides' colours: its meters' output colours 6 and 7) */
+static float h3_hud_score_colors[2][3] = { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } };
+
 static float const *output_color(struct chud_render const *render, int k)
 {
 	static float const white[3] = { 1.0f, 1.0f, 1.0f };
 	short which = render->output_color[k];
 
+	if (which == 6 || which == 7)
+		return h3_hud_score_colors[which - 6];
 	if (which >= 0 && which <= 3)
 		return render->local_color[which];
 	if (which >= 14 && which < 14 + 28)
@@ -1973,6 +2030,85 @@ static boolean score_meter_team_present(long team_index)
 	return FALSE;
 }
 
+static void definition_draw(short local_player_index, long definition, struct chud_values *values);
+static boolean state_holds(unsigned short const *wanted, unsigned short const *state);
+
+/* Halo 3's score display (multiplayer), the HUD definition ui\chud\scoreboard: its meters filled by the
+two sides' scores (the player's or his team's, the best other's) against the score to win, in their
+colours (h3_hud_scoreboard.c), each one's number beside it, the game type's name and the time left over
+them - in Halo 3's font where installed. FALSE when it has none (the plain bars then) */
+static boolean score_display_draw(short local_player_index, struct chud_values const *unit_values)
+{
+	struct h3_hud_scoreboard_values game;
+	struct chud_definition const *d;
+	struct chud_values values;
+	wchar_t lines[2][48];
+	boolean time_left;
+	long w, i;
+
+	if (h3_hud.scoreboard_definition == NONE || !h3_hud_scoreboard_values(local_player_index, &game))
+		return FALSE;
+	time_left = h3_hud_scoreboard_text("chud_time_left", lines[1], (long)NUMBEROF(lines[1]));
+	h3_hud_scoreboard_text("chud_variant_name", lines[0], (long)NUMBEROF(lines[0]));
+	values = *unit_values;
+	values.grenade = NONE;
+	values.state[CHUD_STATE_SCOREBOARD] = (unsigned short)(0x0001 | (game.enemy_present ? 0x0002 : 0) | 0x0004 | (time_left ? 0x0020 : 0));
+	values.score_friendly = (float)game.friendly;
+	values.score_enemy = (float)game.enemy;
+	values.score_maximum = (float)(game.goal > 0 ? game.goal : MAX(MAX(game.friendly, game.enemy), 1));
+	memcpy(h3_hud_score_colors[0], game.friendly_color, sizeof(h3_hud_score_colors[0]));
+	memcpy(h3_hud_score_colors[1], game.enemy_color, sizeof(h3_hud_score_colors[1]));
+	definition_draw(local_player_index, h3_hud.scoreboard_definition, &values);
+	/* its texts: the numbers (an input's value), the two lines (their strings') - right-justified, their
+	baselines at their points */
+	d = &h3_hud.definitions[h3_hud.scoreboard_definition];
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+
+		if (!state_holds(widget->state, values.state))
+			continue;
+		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
+		{
+			struct chud_item const *item = &h3_hud.items[i];
+			float x, y, scale[2], tall;
+			wchar_t text[48];
+			char ascii[48];
+			int k;
+
+			if (item->kind != CHUD_ITEM_TEXT || !item->render.present || !state_holds(item->state, values.state) ||
+				!item_point(widget, item, &x, &y, scale))
+				continue;
+			if (item->string_id && item->string_id == h3_hud.scoreboard_variant_string)
+				memcpy(text, lines[0], sizeof(text));
+			else if (item->string_id && item->string_id == h3_hud.scoreboard_time_string)
+				memcpy(text, lines[1], sizeof(text));
+			else if (item->render.input == CHUD_INPUT_SCORE_FRIENDLY || item->render.input == CHUD_INPUT_SCORE_ENEMY)
+			{
+				snprintf(ascii, sizeof(ascii), "%ld", (long)(input_value(item->render.input, &values) + 0.5f));
+				for (k = 0; ascii[k]; k++)
+					text[k] = (wchar_t)ascii[k];
+				text[k] = 0;
+			}
+			else
+				continue;
+			if (!text[0])
+				continue;
+			/* (Halo 3's full-screen HUD font; else the stroke font, its caps 12 units high) */
+			if (h3_hud_scoreboard_text_draw(text, 6, x, y, item->placement.origin[0], fabsf(scale[1]), output_color(&item->render, 0),
+				h3_hud_fade))
+				continue;
+			tall = 12.0f * fabsf(scale[1]);
+			for (k = 0; text[k] && k < (int)sizeof(ascii) - 1; k++)
+				ascii[k] = text[k] < 0x80 ? (char)text[k] : '?';
+			ascii[k] = 0;
+			text_draw(ascii, x - 0.5f * (item->placement.origin[0] + 1.0f) * text_width(ascii, tall), y - tall, tall,
+				output_color(&item->render, 0), 1.0f);
+		}
+	}
+	return TRUE;
+}
+
 /* the score meter (multiplayer: Slayer, CTF and the others): Halo 3's sits
 in the bottom right corner, two bars - the player's (or his team's) score
 under the leader's (or, when he leads, the next best's) -, each filled to
@@ -2154,6 +2290,8 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			else if (h3_pv1_enabled() && item->rest_alpha > 0.0f && !h3_hud1_scope_item(widget, item) &&
 				(item->render.shader == CHUD_SHADER_SIMPLE || item->render.shader == 24))
 				alpha *= item->rest_alpha;
+			if (item->kind == CHUD_ITEM_TEXT && definition == h3_hud.scoreboard_definition)
+				continue;
 			if (item->kind == CHUD_ITEM_TEXT)
 			{
 				char text[16];
@@ -2542,7 +2680,8 @@ int h3_hud_draw(
 		}
 	}
 	if (!campaign && !h3_hud.odst && !h3_hud1_zoomed)
-		score_meter_draw(local_player_index);
+		if (!score_display_draw(local_player_index, &values))
+			score_meter_draw(local_player_index);
 	/* (the equipment carried, h3_equipment.c: its pickup's own HUD - its icon) */
 	{
 		char const *carried = h3_equipment_carried(local_player_index);

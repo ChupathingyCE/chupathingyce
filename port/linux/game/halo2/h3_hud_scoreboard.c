@@ -1653,8 +1653,19 @@ boolean h3_hud_scoreboard_text(char const *name, wchar_t *out, long size)
 
 boolean h3_hud_scoreboard_text_draw(wchar_t const *text, short font, float x, float y, float origin, float scale, float const *rgb, float alpha)
 {
-	(void)text; (void)font; (void)x; (void)y; (void)origin; (void)scale; (void)rgb; (void)alpha;
-	return FALSE;
+	long n;
+	float wide, sx, sy, argb[4];
+
+	if (!text || !text[0] || alpha <= 0.0f || !font_has_all(font, text))
+		return FALSE;
+	for (n = 0; text[n]; n++)
+		;
+	wide = h3_font_measure(font, text, n) * scale;
+	/* (its point on the screen through the helmet's curve; the line itself drawn flat from there) */
+	h3_hud_parts_point(x - 0.5f * (origin + 1.0f) * wide, y, TRUE, &sx, &sy);
+	argb[0] = alpha;
+	memcpy(argb + 1, rgb, 3 * sizeof(float));
+	return h3_font_draw(font, text, n, sx, sy, scale * h3_hud_parts_scale(), argb_of(argb), 0);
 }
 
 #endif
