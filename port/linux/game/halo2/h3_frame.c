@@ -386,14 +386,6 @@ float h3_frame_shown_exposure(void)
 	return frame_last.valid ? frame_last.exposure : 1.0f;
 }
 
-/* (h3_equipment.c: the flare's exposure boost on the first local player's view, in stops; 0 none) */
-static float frame_exposure_boost;
-
-void h3_frame_exposure_boost_set(float stops)
-{
-	frame_exposure_boost = stops > 0.0f ? stops : 0.0f;
-}
-
 /* (round 12) the frame kept as it stands, before the main menu's lightning and digging beams are added to
 it (h3_menu_scene.c): this frame's pass then takes what was added since out of its haze over the plain - the
 effects stand before that haze - and adds it after, still before the exposure, the bloom, the tone curve
@@ -591,6 +583,123 @@ void h3_frame_screen_effect_set(float const *values)
 		memcpy(frame_screen_effect, values, sizeof(frame_screen_effect));
 }
 
+/* ---------- the sky's layers' own atmospheres */
+
+/* Halo 3's render methods carry two fog flags and a setting's index: "no fog" (a sun's card, the moon, an added glow),
+"own setting" (the index into the level's atmosphere settings), neither - the setting the rest of the frame is drawn
+through. Valhalla's dome, clouds and mountains name setting 1 and one matte setting 3, as measured on the original's
+draws. Each layer of the sky model is put through its own as it is drawn (port/linux/src/h3_sky_layer.h), from the eye
+to the layer's own place, before it is blended; the frame pass then leaves the sky's pixels alone.
+HALO_H3_SKY_LAYER_HAZE=0: one setting for every sky pixel, in the pass, as before */
+int halo_h3_sky_layer;
+float halo_h3_sky_values[18][4];
+
+static struct
+{
+	boolean active;
+	/* the exposure the last frame's pass took the sky's pixels as made at (0: none yet on this map) */
+	float made;
+	unsigned long generation;
+} sky_layers;
+
+int h3_sky_layers_enabled(void)
+{
+	return h3_frame_atmosphere_enabled() && setting_on("HALO_H3_SKY_LAYER_HAZE", TRUE);
+}
+
+static void sky_layer_values(int code, int at);
+
+/* (a model's draws begin, h3_object_light.c h3_model_scale_begin: the sky's or not) */
+void h3_sky_layer_begin(int sky)
+{
+	struct h3_frame_level const *f = &frame_level;
+	float corner[3][3];
+	int i, k;
+
+	halo_h3_sky_layer = 0;
+	sky_layers.active = sky && f->valid && f->sky_inscatter == 3 && h3_frame_atmosphere_enabled() && render.frustum.projection_valid;
+	if (!sky_layers.active)
+		return;
+	for (i = 0; i < 3; i++)
+	{
+		real_point2d screen;
+		real_point3d origin;
+		real_vector3d vector;
+
+		/* (the viewport's first corner, the one across from it, the one down from it) */
+		screen.n[0] = i == 1 ? 1.0f : -1.0f;
+		screen.n[1] = i == 2 ? 1.0f : -1.0f;
+		render_camera_screen_to_world(&render.camera, &render.frustum, &screen, &origin, &vector);
+		for (k = 0; k < 3; k++)
+			corner[i][k] = vector.n[k];
+	}
+	memset(halo_h3_sky_values, 0, sizeof(halo_h3_sky_values));
+	for (k = 0; k < 3; k++)
+	{
+		halo_h3_sky_values[1][k] = render.camera.position.n[k];
+		halo_h3_sky_values[2][k] = corner[0][k];
+		halo_h3_sky_values[3][k] = corner[1][k] - corner[0][k];
+		halo_h3_sky_values[4][k] = corner[2][k] - corner[0][k];
+	}
+	halo_h3_sky_values[1][3] = render.camera.z_near;
+	halo_h3_sky_values[2][3] = render.camera.z_far;
+	/* (the pass shows a sky pixel at the frame's exposure over the one it takes it as made at: the haze is given that
+	one, so it is shown at the frame's) */
+	halo_h3_sky_values[11][0] = sky_layers.generation == halo_map_generation && sky_layers.made > 0.0f ? sky_layers.made :
+		f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
+	/* (render_sky.c draws the sky's model at 1 / 1024 of its size) */
+	halo_h3_sky_values[11][1] = 1024.0f;
+	/* (the dome: what the added layers have behind them) */
+	halo_h3_sky_values[11][2] = f->sky_dome_light;
+	sky_layer_values(f->sky_dome_layer, 12);
+}
+
+/* a layer's atmosphere by its code (H3_SKY_LAYER_*), at values[at..at + 5]; none: air that does nothing */
+static void sky_layer_values(int code, int at)
+{
+	struct h3_frame_level const *f = &frame_level;
+	struct halo_h3_frame_atmosphere const *a = code >= H3_SKY_LAYER_SETTING && code - H3_SKY_LAYER_SETTING < f->setting_count ?
+		&f->settings[code - H3_SKY_LAYER_SETTING] :
+		frame_state.atmosphere_valid && frame_state.generation == halo_map_generation ? &frame_state.atmosphere_now : &f->level;
+	float (*v)[4] = &halo_h3_sky_values[at];
+	int k;
+
+	memset(v, 0, 6 * sizeof(*v));
+	v[2][3] = v[3][3] = 1.0f;
+	if (code == H3_SKY_LAYER_NONE || !a->on)
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		v[0][k] = a->sun[k];
+		v[1][k] = a->sun_intensity[k];
+		v[2][k] = a->rayleigh[k];
+		v[3][k] = a->mie[k];
+		v[4][k] = a->rayleigh_theta[k];
+		v[5][k] = a->mie_theta[k];
+	}
+	v[0][3] = a->g;
+	v[1][3] = a->sea_level;
+	v[2][3] = a->rayleigh_height > 0.0f ? a->rayleigh_height : 1.0f;
+	v[3][3] = a->mie_height > 0.0f ? a->mie_height : 1.0f;
+	v[4][3] = a->distance_bias;
+	v[5][3] = a->maximum_thickness > 0.0f ? a->maximum_thickness : 100000.0f;
+}
+
+/* (a sky's draws of one shader begin) */
+void h3_sky_layer_shader(void const *shader)
+{
+	int word = shader ? *(unsigned short const *)((char const *)shader + H3_SKY_LAYER_SHADER_WORD) : H3_SKY_LAYER_NONE;
+	int light = word >> 8, k;
+
+	if (!sky_layers.active)
+		return;
+	sky_layer_values(word & 0xFF, 5);
+	/* (the layer's light: the fourth of 3, 4 and 11) */
+	for (k = 0; k < 3; k++)
+		halo_h3_sky_values[k == 2 ? 11 : 3 + k][3] = light > 0 && light < H3_SKY_LAYER_LIGHTS ? frame_level.sky_layer_lights[light][k] : 1.0f;
+	halo_h3_sky_layer = 1;
+}
+
 int h3_draw_log_wanted(void);
 void h3_frame_render(void)
 {
@@ -598,7 +707,7 @@ void h3_frame_render(void)
 	static boolean level;
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
-	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4], boost = 0.0f;
+	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
 	static float cells[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
 	float measured_360[3] = { 0.0f, 0.0f, 0.0f }, level_effect[9], level_stops = 0.0f;
 	boolean cells_valid = FALSE;
@@ -694,7 +803,7 @@ void h3_frame_render(void)
 		platform_log("h3 frame: on: the light made at %.2f stops, exposure %.2f..%.2f toward %.2f, sky light %.3f (ceiling %.2f stops), atmosphere %s%s, bloom %s, tone curve %s, exposure %s",
 			bake_stops, least, most, f->exposure_target, f->sky_light,
 			f->sky_light > 0.0f && frame_state.sky_white > 0.0f ? log2f(frame_state.sky_white / f->sky_light) : 99.0f, frame_state.atmosphere && f->level.on ? "on" : "off",
-			f->sky_inscatter ? " (the sky its inscatter)" : "", frame_state.bloom ? "on" : "off", frame_state.tone ? "on" : "off",
+			f->sky_inscatter == 3 ? " (the sky's layers their own)" : f->sky_inscatter ? " (the sky its inscatter)" : "", frame_state.bloom ? "on" : "off", frame_state.tone ? "on" : "off",
 			frame_state.stops_set ? "fixed" : frame_state.automatic ? "automatic" : "the level's");
 	}
 	/* (a camera fx whose exposure flags lack "auto-adjust target" (bit 2) is shown at its own stops:
@@ -878,15 +987,15 @@ void h3_frame_render(void)
 	memcpy(parameters.sky_ground, frame_sky_ground, sizeof(parameters.sky_ground));
 	if (!frame_state.atmosphere || !parameters.level.on)
 		parameters.sky_ground[0] = 0.0f;
+	/* (3 leaves the sky's pixels alone but for the level's edge: the ground's haze goes before it) */
+	if (parameters.sky_inscatter == 3 && parameters.sky_ground[0] > 0.0f)
+		parameters.sky_inscatter = 0;
 	/* (round 12: the frame was kept before the menu's effects - see h3_frame_keep_before_effects) */
 	parameters.sky_ground[3] = frame_kept ? 1.0f : 0.0f;
 	frame_kept = FALSE;
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	parameters.sky_bake_exposure = f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : parameters.bake_exposure;
-	/* (an area screen effect's exposure boost - the flare's - on top of the camera's: the meter below takes it out
-	again, so the camera's own exposure does not move away from it) */
-	boost = frame_exposure_boost;
-	parameters.exposure = exp2f(frame_state.stops + boost);
+	parameters.exposure = exp2f(frame_state.stops);
 	/* (round 5) the sky's ceiling: its pixels shown at no more than the
 	exposure that brings its brightest broad layer's mean light to
 	sky_white of white - the pass shows a sky pixel at exposure / its
@@ -920,6 +1029,8 @@ void h3_frame_render(void)
 		if (parameters.exposure > ceiling)
 			parameters.sky_bake_exposure *= parameters.exposure / ceiling;
 	}
+	sky_layers.made = parameters.sky_bake_exposure;
+	sky_layers.generation = halo_map_generation;
 	/* (round 16) the sky's pixels held to the frame's one range. Halo 3 draws its sky and its level into
 	the same target at the frame's exposure, a target of one range, and blooms and meters from it; here a
 	level surface holds up to 4 x white at the bake's exposure (its texel sqrt(light x exposure) / 2 through
@@ -962,11 +1073,13 @@ void h3_frame_render(void)
 	lines (the disc's custom_gamma_correct's literals): under 1/16 of white the 360's picture is
 	darker than sRGB's, and the menu's filtered red and green are all there - the 360's captures of
 	the lobby's sky hold red : green as the filter's own 1 : 1.58 encoded, 26 : 41, where sRGB
-	gives 1 : 1.23. HALO_H3_DISPLAY_360: 0 never, 1 under a screen effect (default), 2 always) */
+	gives 1 : 1.23. A level's own screen effects - a flare, a blast, a bubble shield - leave the level's encode
+	alone: with the front end's, the whole picture brightened by a step as soon as one began, however weak.
+	HALO_H3_DISPLAY_360: 0 never, 1 under the front end's screen effect (default), 2 always) */
 	{
 		int piecewise = (int)setting_float("HALO_H3_DISPLAY_360", 1.0f);
 
-		if (frame_state.display_power == 0.0f && parameters.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
+		if (frame_state.display_power == 0.0f && parameters.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && frame_screen_effect_on && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
 			parameters.display_power = -1.0f;
 	}
 	/* (round 21: the main menu's picture as the 360 composes it, read from Xenia's command buffers on the menu: its bloom
@@ -1007,7 +1120,7 @@ void h3_frame_render(void)
 	memcpy(parameters.visr_color, visr_color, sizeof(parameters.visr_color));
 	frame_last.valid = TRUE;
 	frame_last.level = parameters.level;
-	frame_last.sky_inscatter = parameters.sky_inscatter;
+	frame_last.sky_inscatter = parameters.sky_inscatter == 3 ? 0 : parameters.sky_inscatter;
 	frame_last.exposure = parameters.exposure;
 	memcpy(frame_last.sky_ground, parameters.sky_ground, sizeof(frame_last.sky_ground));
 	cells_valid = FALSE;
@@ -1089,7 +1202,7 @@ void h3_frame_render(void)
 		read 0.58 stops over the 360's and the exposure settled that far under: Guardian's views in the 360's own order
 		were shown at 1.26..1.62 stops where the 360 goes from 1.73 to 2.14. HALO_H3_METER_UNITS=0: as before) */
 		float units = frame_state.meter_units && parameters.tone[0] > 1.0f ? log2f(parameters.tone[0]) : 0.0f;
-		float scene = reading - units - frame_state.stops - boost;
+		float scene = reading - units - frame_state.stops;
 		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
 
