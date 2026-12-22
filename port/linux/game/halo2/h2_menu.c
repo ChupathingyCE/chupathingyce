@@ -1420,7 +1420,9 @@ static void h2_menu_load(void)
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
 		h2_menu_controller_additions(&f->screens[H2_MENU_SCREEN_CONTROLLER]);
 		h2_menu_hide_unavailable(f);
-		if (!h2_menu.lobby_loading && h2_menu_main_chosen[0])
+		/* (the lobby's loads too: the lobby is shown over the main menu, and
+		its load clears the focus the main menu comes back with) */
+		if (h2_menu_main_chosen[0])
 		{
 			struct h2_menu_file_screen const *main_screen = &f->screens[H2_MENU_SCREEN_MAIN];
 
@@ -1429,7 +1431,8 @@ static void h2_menu_load(void)
 				if (!strcmp(main_screen->item_ids[k], h2_menu_main_chosen))
 				{
 					h2_menu.focus[H2_MENU_SCREEN_MAIN] = k;
-					platform_log("h2 menu: the main menu's focus on %s, chosen last", h2_menu_main_chosen);
+					if (!h2_menu.lobby_loading)
+						platform_log("h2 menu: the main menu's focus on %s, chosen last", h2_menu_main_chosen);
 				}
 			}
 		}
