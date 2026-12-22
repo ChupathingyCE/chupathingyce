@@ -254,6 +254,36 @@ void h3_spec_explosion_spike_done(void)
 	sr_spike_on = FALSE;
 }
 
+/* ---------- oddball: the ball carrier's speed */
+
+/* (game_engine_oddball.c, the stock game type's slowed carrier) Halo 3's
+Oddball variants give the player with the ball 90 % of the running speed
+(its "oddball carrier" traits); this engine's stock Oddball is Halo CE's,
+75 %. On a Halo 3 level the carrier runs at Halo 3's. A game type that sets
+the carrier's speed to normal or faster keeps its own.
+HALO_H3_ODDBALL_CARRIER_SPEED=0: as Halo CE */
+real h3_spec_oddball_carrier_speed(real speed)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_ODDBALL_CARRIER_SPEED") && !atoi(getenv("HALO_H3_ODDBALL_CARRIER_SPEED"));
+	return !off && h3_spec_multiplayer() ? 0.9f : speed;
+}
+
+/* (game_engine_oddball.c) a time of the oddball game: Halo 3's on a Halo 3
+level - the ball appears 3 s into the game (Halo CE: 15) and one nobody
+holds goes back to its place after 30 s (Halo CE: 40), as Halo 3's Oddball
+variants have them. HALO_H3_ODDBALL_TIMES=0: Halo CE's */
+long h3_spec_oddball_ticks(long ticks, long halo3_seconds)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_ODDBALL_TIMES") && !atoi(getenv("HALO_H3_ODDBALL_TIMES"));
+	return !off && h3_spec_rules() ? halo3_seconds * TICKS_PER_SECOND : ticks;
+}
+
 /* ---------- falls */
 
 /* spec h3/damage.md D-16: multiplayer (Slayer defaults) takes no falling
@@ -279,6 +309,34 @@ void h3_spec_log_explosion(long object_index, long definition_index, real distan
 			object->object.position.x, object->object.position.y, object->object.position.z, object->object.bounding_sphere_center.x,
 			object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z);
 	}
+}
+
+/* ---------- king of the hill: a contested hill in Team King */
+
+/* (game_engine_king.c) Halo 3's Team King scores by its "uncontested hill
+bonus" alone, a point a second for the one team in the hill: with players of
+both teams in it nobody's time runs. This engine's King is Halo CE's, where
+every team in the hill is paid. On a Halo 3 level a team game's hill counts
+for nobody while two teams stand in it. Free for all (Crazy King: a point a
+second for everyone inside) is left as it is.
+HALO_H3_TEAM_KING_UNCONTESTED=0: as Halo CE */
+boolean h3_spec_king_uncontested(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_TEAM_KING_UNCONTESTED") && !atoi(getenv("HALO_H3_TEAM_KING_UNCONTESTED"));
+	return !off && h3_spec_multiplayer() && game_engine_get_variant()->universal_variant.teams;
+}
+
+/* (tests: HALO_H3_SPEC_LOG=1) a player in a hill two sides stand in, once a second */
+void h3_spec_king_contested(long player_index)
+{
+	long game_time_get(void);
+
+	if ((long)game_time_get() % TICKS_PER_SECOND == 0 && getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG")))
+		platform_log("h3 spec king %ld: the hill is contested: no time for player %ld", (long)game_time_get(),
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
 }
 
 /* ---------- grenade fuses */
