@@ -59,6 +59,7 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include "items/weapon_definitions.h"
 #include "models/model_animation_definitions.h"
 #include "game/players.h"
+#include "interface/first_person_weapons.h"
 #include "items/projectiles.h"
 #include "items/projectile_definitions.h"
 #include "items/weapons.h"
@@ -143,6 +144,7 @@ static struct
 	int reload_factory, strike20;
 	/* (a seat offered only to a player who faces its entrance) */
 	int seat_facing;
+	int flip_rules;
 	/* (h2-build8: HALO_H2_BUILD8=0 all four off) */
 	int melee_speed, warthog_contact, warthog_slope, look_table, flip_ground;
 	/* (the strike over the weapon's damage pyramid, the lunge up to the target) */
@@ -203,6 +205,9 @@ static void spec_switches(void)
 	/* (SEAT_FACING: a seat is offered to a player whose aim is within the seat's own angle of its entrance; =0 by
 	distance alone) */
 	sw.seat_facing = spec_switch("SEAT_FACING", 1);
+	/* (FLIP_RULES: an overturned vehicle of any kind is righted by the action button of a player beside it, its spin
+	held for up to two seconds - h2_spec_flip_level; =0 the earlier rule, tanks only, turned upright in place) */
+	sw.flip_rules = spec_switch("FLIP_RULES", 1);
 	/* (h2-build7: GHOST_RISE removed, audit M-1; RELOAD_FACTORY: the factory's sniper 71 / brute shot 94 / rocket 102,
 	=0 AN-R's 70 / 70 / 104 - audit item 4; MELEE_STRIKE_20: h2-build6's hook that kept a lunging strike at the
 	standing value, opt-in OFF until the spec settles 20 against 60 - audit M-3) */
@@ -1500,6 +1505,32 @@ static short spec_put_away_frames(long weapon_index)
 	return 4;
 }
 
+/* the weapon being put away in a player's switch, NONE without one */
+static long spec_switch_held(long slot)
+{
+	struct unit_datum *unit = pa[slot].have && pa[slot].switch_request != NONE ? unit_try_and_get(pa[slot].unit) : NULL;
+
+	return unit && pa[slot].switch_from >= 0 && pa[slot].switch_from < MAXIMUM_WEAPONS_PER_UNIT ?
+		unit->unit.weapon_object_indices[pa[slot].switch_from] : NONE;
+}
+
+/* (first_person_weapons.c, a weapon held at the end of its put_away) TRUE when nothing is putting it away any more: its
+switch was dropped (the old weapon asked for again, a revert in the middle of it) */
+boolean h2_spec_lowering_dropped(long weapon_index)
+{
+	struct weapon_datum *weapon;
+	long slot;
+
+	if (!spec_level() || weapon_index == NONE || !(weapon = weapon_try_and_get(weapon_index)) || weapon->weapon.state == _weapon_state_put_away)
+		return FALSE;
+	for (slot = 0; slot < SPEC_MAXIMUM_PLAYERS; slot++)
+	{
+		if (spec_switch_held(slot) == weapon_index)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 /* (players.c, a player's action as the update queue gives it, before anything acts on it - the vehicle's
 seat, the pick-up, the reload the action button falls back to) */
 void h2_spec_player_action(long player_index, long unit_index, void *player_action)
@@ -1563,7 +1594,7 @@ void h2_spec_player_action(long player_index, long unit_index, void *player_acti
 		pa[slot].action_tick = tick;
 	}
 	/* FLIPS: the action button as the unit is given it (h2-build6) */
-	if (sw.flips && TEST_FLAG(action->control_flags, _unit_control_action_bit))
+	if (sw.flips && !sw.flip_rules && TEST_FLAG(action->control_flags, _unit_control_action_bit))
 		spec_flip_try(slot, unit_index);
 }
 
@@ -1628,6 +1659,15 @@ void h2_spec_player_control(long player_index, long unit_index, void *control_da
 					control->control_flags &= (word)~(FLAG(_unit_control_weapon_primary_trigger_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit) |
 						FLAG(SPEC_MELEE_BIT) | FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_weapon_reload_bit));
 					control->primary_trigger = 0.0f;
+				}
+				/* (and lowered in first person from then on: the engine puts it away and draws the new one in one
+				update, so its put_away would never be seen) */
+				if (tick == pa[slot].switch_request + SPEC_SWITCH_START)
+				{
+					long held = spec_switch_held(slot);
+
+					if (held != NONE && first_person_weapon_get_local_index(held) != NONE)
+						first_person_weapon_message_from_weapon(held, _first_person_weapon_message_put_away);
 				}
 			}
 			else
@@ -1997,6 +2037,59 @@ static boolean spec_flip_tank(long definition_index)
 	char const *name = spec_short_name(definition_index);
 
 	return !strncmp(name, "scorpion", 8) || !strncmp(name, "wraith", 6);
+}
+
+/* ---------- FLIP_RULES: righting an overturned vehicle (players.c, vehicles.c)
+
+Behavior checked against Kirk's Halo 2 decompilation: the action button
+offers a flip for any overturned vehicle (overturned as this engine
+already tests it, from the globals' flipping angle) that is not already
+flipping and is not carried by another object, driver or not, when the
+player's bounding sphere is within 0.2 wu of touching the vehicle's. The
+flip is the same spin as this engine's (0.3 of the tag's flipping
+angular velocity, about the side or forward axis by the approach), but
+held for up to two seconds, not one, while the vehicle's up is at most
+0.9; a fighter's fall is not held back during it. This engine's flip
+asked for an empty vehicle whose sphere touched the player's and spun
+for one second, which stopped a Warthog short of its wheels. */
+
+boolean h2_spec_flip_level(void)
+{
+	return spec_level() && sw.flip_rules && !h3_level_direct_loaded();
+}
+
+/* (players.c, an overturned vehicle near a player: whether he may flip it) */
+boolean h2_spec_flip_reach(long unit_index, long vehicle_index)
+{
+	struct object_datum *unit = object_try_and_get(unit_index), *vehicle = object_try_and_get(vehicle_index);
+	real reach, d2;
+
+	if (!unit || !vehicle)
+		return FALSE;
+	if (vehicle->object.parent_object_index != NONE)
+		return FALSE;
+	reach = unit->object.bounding_sphere_radius + vehicle->object.bounding_sphere_radius + 0.2f;
+	d2 = distance_squared3d(&unit->object.bounding_sphere_center, &vehicle->object.bounding_sphere_center);
+	if (sw.log)
+	{
+		static long logged_tick = -1;
+
+		if (logged_tick != (long)game_time_get())
+		{
+			logged_tick = (long)game_time_get();
+			platform_log("h2 spec play %ld: flip: %s %lx up %.2f, %.2f wu from the player (reach %.2f; %.2f between their origins), driver %s: %s",
+				logged_tick, spec_short_name(vehicle->definition_index), (unsigned long)vehicle_index, vehicle->object.up.k, sqrtf(d2), reach,
+				sqrtf(distance_squared3d(&unit->object.position, &vehicle->object.position)),
+				((struct unit_datum *)vehicle)->unit.driver_object_index != NONE ? "yes" : "no", d2 < reach * reach ? "offered" : "out of reach");
+		}
+	}
+	return d2 < reach * reach;
+}
+
+/* (vehicles.c) how many updates a flip's spin is held: two seconds on a Halo 2 level, this engine's 30 else */
+long h2_spec_flip_ticks(void)
+{
+	return h2_spec_flip_level() ? (long)floor(TICKS_PER_SECOND * 2.0f + 0.5f) : 30;
 }
 
 /* (h2_spec_player_action: a player's action button pressed this update - the one-update press this engine makes of X)
@@ -2775,6 +2868,6 @@ void h2_spec_play_update(void)
 	h2_sword_update();
 	if (spec_level() && sw.lunge)
 		spec_lunge_update();
-	if (spec_level() && sw.flips)
+	if (spec_level() && sw.flips && !sw.flip_rules)
 		spec_flips_update();
 }

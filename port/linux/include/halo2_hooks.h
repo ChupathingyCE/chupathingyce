@@ -224,7 +224,10 @@ model draw's vertex program is chosen: its reflection permutation where the draw
 program and textures; after: the translated programs again. environment: the shader is an environment shader (the
 Scarab's hull drawn as a model) */
 /* (rfix9, the rfix7 audit's L3: a planar-fogged draw keeps its permutation and the translated programs) */
+/* (a Halo 3 sky's draws of one shader begin: its layer's own atmosphere - h3_frame.c h3_sky_layer_shader) */
+#define HALO3_HOOK_SKY_LAYER(shader) { extern void h3_sky_layer_shader(void const *); h3_sky_layer_shader((shader)); }
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation) \
+	HALO3_HOOK_SKY_LAYER(shader) \
 	{ extern int h3_obj8_wanted(void const *, int); extern void h3_obj8_planar_fog(int); \
 	h3_obj8_planar_fog((permutation) == _model_vertex_shader_permutation_planar_fog); \
 	if ((permutation) != _model_vertex_shader_permutation_planar_fog && h3_obj8_wanted((shader), (environment))) \
@@ -465,6 +468,9 @@ NULL: the button's bitmap, as Halo draws it */
 /* Project Ark's Halo 2 code moved into an engine file on one of its own
 lines (tools: transplant): the code itself with the mode, nothing without */
 #define HALO2(...) __VA_ARGS__
+/* whether this game is a Halo 2 or Halo 3 one (halo2_mode.c): a hook in shared code that can change a Halo 1
+game's state asks it, so that a Halo 1 game plays bit for bit as in a build without the modes */
+#define HALO2_MODE() (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }))
 /* the Halo 2 test range's hooks (h2_range.c: test builds only - not release,
 not the Vita), on an engine file's own line as HALO2's */
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
@@ -512,6 +518,7 @@ void h2_item_physics_trace(long object_index);
 /* (render_sprite.c's build_sprite flag for a Halo 2 particle, past the engine's own: h2_particle_draw.c) */
 #define H2_BUILD_SPRITE_TRUE_ASPECT_BIT 8
 #define H2_EFFECT_ACCELERATION_MARK (('h' << 24) | ('2' << 16) | ('a' << 8) | 'c')
+#define H3_EFFECT_SCREEN_MARK (('h' << 24) | ('3' << 16) | ('s' << 8) | 'e')
 #define H2_EMISSION_SHAPE_SPRAYER 0
 #define H2_EMISSION_SHAPE_DISC 1
 #define H2_EMISSION_SHAPE_GLOBE 2
@@ -546,6 +553,7 @@ void platform_log(const char *format, ...);
 #else
 
 #define HALO2(...)
+#define HALO2_MODE() 0
 #define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
 #define HALO2_FIRST_PERSON_DEFINITION(weapon) NULL
@@ -603,6 +611,7 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_MODEL_DRAW(self_illumination, perpendicular, parallel)
 #define HALO3_HOOK_MODEL_DRAW_FLAG(on)
 #define HALO3_HOOK_MODEL_FOG(cc0, cc0_error, cc1)
+#define HALO3_HOOK_SKY_LAYER(shader)
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation)
 #define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended, true_fog)
 #define HALO3_HOOK_OBJ8_END()

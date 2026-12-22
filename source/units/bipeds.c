@@ -294,6 +294,7 @@ boolean network_objects_may_delete(long object_index);
 the ground whose up is below it: 0 but in a network game whose version's
 layout says another) */
 real network_distributed_rider_ejection_up(void);
+HALO2(int h2_vehicle_physics_rider_turnover(long vehicle_index);)
 
 /* ---------- constants */
 
@@ -2498,7 +2499,7 @@ static real biped_trait_gravity(
 
 	if (biped->unit.player_index==NONE)
 		return 1.f;
-	return game_engine_traits_gravity_multiplier(biped->unit.player_index);
+	return game_engine_traits_gravity_multiplier(biped->unit.player_index) HALO2(* __extension__ ({ extern real h3_gametypes_gravity_scale(long player_index); h3_gametypes_gravity_scale(biped->unit.player_index); /* port: Halo 3's Infection, a zombie's gravity (h3_gametypes.c) */ }));
 }
 #endif
 
@@ -4011,7 +4012,7 @@ static void biped_update_moving(
 				if (biped->unit.player_index != NONE)
 				{
 					body_stun_scale =
-						player_get(biped->unit.player_index)->speed_multiplier;
+						player_get(biped->unit.player_index)->speed_multiplier; HALO2({ real h3_gameplay_powerup_speed(long, long); /* port: a Halo 3 level's custom powerup (h3_gameplay.c) */ body_stun_scale *= h3_gameplay_powerup_speed(biped->unit.player_index, biped_index); })
 				}
 
 				crouch = biped->biped.crouch; HALO2({ real h2_spec_speed_crouch(long, real); /* port: spec h2/animation.md AN-1b / AN-2 (h2_spec_play.c) */ crouch = h2_spec_speed_crouch(biped_index, crouch); })
@@ -4502,8 +4503,9 @@ boolean biped_update(
 			/* (port: below 0 as the Xbox's, but in a network game whose
 			version's layout says another height, network_distributed.c) */
 			if (rider_ejection HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle's riders thrown out by its own rule (spec h3/vehicles.md V2-F1, V2-F2: flyers and the Chopper never; the rest after the seat's turnover time) */ boolean h3_spec_vehicle_ejection_own(long vehicle_index); !h3_spec_vehicle_ejection_own(biped->object.parent_object_index); })) &&
-				vehicle->object.up.k<network_distributed_rider_ejection_up() &&
-				TEST_FLAG(vehicle->object.flags, _object_on_ground_bit))
+				(HALO2(h2_vehicle_physics_rider_turnover(biped->object.parent_object_index) >= 0 ? h2_vehicle_physics_rider_turnover(biped->object.parent_object_index) > 0 : /* port: a Halo 2 vehicle's riders after its seat's turnover time upside down (h2_vehicle_physics.c) */)
+				(vehicle->object.up.k<network_distributed_rider_ejection_up() &&
+				TEST_FLAG(vehicle->object.flags, _object_on_ground_bit))))
 			{
 				unit_exit_seat_end(biped_index);
 			}
@@ -4646,7 +4648,7 @@ boolean biped_update(
 #endif
 					first_person_weapon_message_from_unit(
 						biped_index,
-						_first_person_weapon_message_melee); HALO2({ extern void h3_sound1_unit_event(long, short); /* port: a Halo 3 weapon's own melee sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_unit_event(weapon_index, 11); })
+						_first_person_weapon_message_melee); HALO2({ extern void h3_sound1_unit_event(long, short); /* port: a Halo 3 weapon's own melee sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_unit_event(weapon_index, 11); }) HALO2({ extern void h3_gameplay_camo_ding(long, int) __attribute__((weak)); if (h3_gameplay_camo_ding) h3_gameplay_camo_ding(biped_index, 0); /* port: a Halo 3 player's melee costs camouflage (h3_gameplay.c) */ })
 					biped->biped.player_melee_ticks = weapon_get_first_person_animation_time(
 						weapon_index,
 						_weapon_first_person_animation_time_frame_count,

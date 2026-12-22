@@ -31,6 +31,7 @@ a starting location of the squad in bits 16..28), the index below.
 #include "h3_campaign.h"
 #include "h3_survival.h"
 #include "h3_auto_turret.h"
+#include "h3_vehicle_stall.h"
 boolean h3_spec_rules(void);
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
@@ -66,6 +67,7 @@ boolean h3_spec_rules(void);
 #include "objects/damage_effect_definitions.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
+#include "h3_gameplay.h"
 #include "tag_files/tag_files.h"
 #include "models/model_definitions.h"
 #include "models/models.h"
@@ -4406,7 +4408,7 @@ static void parts_deferred_place(void)
 	- spare_waits_for_bsp - takes an encounter now that its BSP is: before,
 	nothing came back to it, and 120's boss squads (Johnson's, Guilty
 	Spark's) were never made. HALO_H3_SPARE_ARRIVAL=0: not) */
-	for (i = 0; installed != NONE && i < h3s.squad_count && !(getenv("HALO_H3_SPARE_ARRIVAL") && !atoi(getenv("HALO_H3_SPARE_ARRIVAL"))); i++)
+	for (i = 0; installed != NONE && i < h3s.squad_count && !(HALO_ENV_TICK("HALO_H3_SPARE_ARRIVAL") && !atoi(HALO_ENV_TICK("HALO_H3_SPARE_ARRIVAL"))); i++)
 	{
 		struct h3s_squad *s = &h3s.squads[i];
 		float p[3];
@@ -6298,7 +6300,7 @@ next one: each mission's every BSP loaded, as a play through would, in a
 few minutes (h3_memory.c logs the address space at each load) */
 static boolean test_tour_on(void)
 {
-	char const *setting = getenv("HALO_H3_TEST_TOUR");
+	char const *setting = HALO_ENV_TICK("HALO_H3_TEST_TOUR");
 
 	return setting && atol(setting) > 0;
 }
@@ -9127,6 +9129,12 @@ static void parts_objects_make(void)
 		h3_level_parts_installed(), made, count, refused, ungrouped, (unsigned long)(vita_host_time_us() / 1000ULL - began));
 }
 
+/* (h3_net.c) the objects of a level just put in, made now and not at its next tick */
+void h3_campaign_level_objects_make(void)
+{
+	parts_objects_make();
+}
+
 /* ---------- (h3-play round 2) a crewed ground vehicle driven where a script waits for it
 
 This engine's AI does not drive Halo 3's vehicles (h3_campaign_vehicles.inc), so 040's intro Warthog - Johnson's, the
@@ -9574,7 +9582,7 @@ void h3_campaign_update(void)
 	if (h3s.clock == 2)
 		equipment_spawn_check();
 	/* (HALO_H3_SCRIPTS_HOLD=1, a test: the scripts held where they start - a route or a device set by hand alone) */
-	for (i = 0; i < h3s.script_count && !test_tour_on() && !(getenv("HALO_H3_SCRIPTS_HOLD") && atoi(getenv("HALO_H3_SCRIPTS_HOLD"))); i++)
+	for (i = 0; i < h3s.script_count && !test_tour_on() && !(HALO_ENV_TICK("HALO_H3_SCRIPTS_HOLD") && atoi(HALO_ENV_TICK("HALO_H3_SCRIPTS_HOLD"))); i++)
 	{
 		if (h3s.scripts[i].running)
 			script_run(i, h3s.clock);
@@ -10148,8 +10156,10 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 	h3k.recycled = 0;
 	h3k.recycling_tick = 0;
 	h3_auto_turrets_clear();
+	h3_vehicle_stall_clear();
 	if (!cache || odst)
 		return;
+	h3_vehicle_stall_gather(cache);
 	/* (a multiplayer level's alone: a mission's are its scripts' to enable
 	and disable - kill_volume_enable / kill_volume_disable, The Ark's
 	f3_manage_kill_volumes - and taken as always on they killed the squads
@@ -10164,7 +10174,10 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 
 			if (h3_cache_tag_get(cache, t, &tag) && tag.group_tag == 'scnr' && tag.address == scenario)
 			{
-				multiplayer = strstr(h3_cache_tag_name(cache, t), "\\multi\\") != NULL;
+				/* (the scenario's type, 1 a multiplayer level: the map packs' levels are under levels\dlc, and with the
+				path alone their kill triggers were a mission's - the player put back, bots never killed - and their
+				recycling and auto turrets never armed) */
+				multiplayer = strstr(h3_cache_tag_name(cache, t), "\\multi\\") != NULL || h3_cache_read16(cache, scenario) == 1;
 				break;
 			}
 		}
@@ -10439,6 +10452,14 @@ static void campaign_kills_update(void)
 	unit_kill(unit);
 }
 
+/* a game type's flag, ball or bomb is never deleted here: the engine holds it by index and halts the host when one goes
+("weapon_is_flag" in object_delete). Its game type takes it home once it has lain untouched for its time: made so at once
+for one a kill volume has (INFERRED: as Halo 3's objectives do; not measured) */
+static boolean objective_item(long object_index, struct object_datum const *object)
+{
+	return object->object.type == _object_type_weapon && weapon_is_flag(object_index);
+}
+
 /* what lies in the level's recycling volume past the number it keeps -
 loose weapons and equipment, bodies no player watches - taken, every ten
 seconds as the level's script asks. Vehicles are not: one past the edge
@@ -10467,7 +10488,11 @@ static void recycling_update(void)
 				continue;
 			}
 		}
-		if (found++ < h3k.recycling_most)
+		/* (garbage alone: dropped weapons and the dead - not an item the map made that nobody has held, nor a flag, ball
+		or bomb. Sandbox's volume holds the whole level, where Construct's and Guardian's lie far under it) */
+		else if (h3_gameplay_item_unheld_spawn(iterator.index) || (weapon_try_and_get(iterator.index) && weapon_is_flag(iterator.index)))
+			continue;
+		if (objective_item(iterator.index, object) || found++ < h3k.recycling_most)
 			continue;
 		platform_log("h3 level: recycling volume %s took %s %08lx at %.1f %.1f %.1f", h3k.recycling.name,
 			tag_get_name(object->definition_index), (unsigned long)iterator.index, object->object.bounding_sphere_center.x,
@@ -10605,6 +10630,18 @@ void h3_kill_volumes_update(void)
 				p != NONE ? " (a player's)" : "");
 			unit_kill(iterator.index);
 			h3k.kills++;
+		}
+		else if (objective_item(iterator.index, object))
+		{
+			struct item_datum *item = (struct item_datum *)object;
+			long long_ago = (long)game_time_get() - 60 * 60 * TICKS_PER_SECOND;
+
+			if (item->item.last_owned_time > long_ago)
+			{
+				platform_log("h3 level: %s has %s %08lx at %.1f %.1f %.1f: its game type takes it home", h3k.volumes[k].name,
+					tag_get_name(object->definition_index), (unsigned long)iterator.index, center.x, center.y, center.z);
+				item->item.last_owned_time = long_ago;
+			}
 		}
 		else
 		{

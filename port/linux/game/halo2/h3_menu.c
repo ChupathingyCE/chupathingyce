@@ -106,6 +106,7 @@ int h3_menu_draw(void);
 void h3_menu_update(void);
 boolean h3_menu_wanted(void);
 void h3_menu_declined_reset(void);
+#include "h3_loading.h"
 short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index));
 boolean halo3_mode_active(void);
 /* (h3_menu_scene.c: the scene's life - its explosions, banshees and cruisers) */
@@ -135,6 +136,11 @@ int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
 boolean h3_menu_wanted(void) { return FALSE; }
 void h3_menu_declined_reset(void) {}
+boolean h3_loading_level_begin(char const *name) { (void)name; return FALSE; }
+boolean h3_loading_active(void) { return FALSE; }
+void h3_loading_draw(float progress) { (void)progress; }
+void h3_loading_end(void) {}
+void h3_loading_level_gone(char const *name) { (void)name; }
 
 #else
 
@@ -175,6 +181,7 @@ enum
 	H3M_MAXIMUM_ROWS = 32,
 	H3M_MAXIMUM_TEXTURES = 96,
 	H3M_MAXIMUM_SEQUENCES = 12,
+	H3M_MAXIMUM_FRAMES = 32,
 	H3M_MAXIMUM_STRINGS = 4400,
 	H3M_MAXIMUM_CAMERAS = 32,
 	H3M_MAXIMUM_ANIMATIONS = 320,
@@ -495,6 +502,10 @@ static char const *const h3m_games[][4] =
 	{ "Slayer", "slayer", "", "2" }, { "Capture the Flag", "ctf", "", "1" }, { "Oddball", "oddball", "", "3" }, { "King of the Hill", "king", "", "4" },
 	/* (Assault: this engine's Bomb - its goals at the CTF stands, one bomb a team: Multi Bomb) */
 	{ "Assault", "bomb", "", "9" },
+	/* (Territories and Juggernaut: this engine's own, with Halo 3's times; Infection and VIP: played on Team Slayer by
+	the host - h3_gametypes.c) */
+	{ "Territories", "territories", "", "8" }, { "Juggernaut", "juggernaut", "", "7" }, { "Infection", "infection", "", "10" },
+	{ "VIP", "vip", "", "6" },
 };
 /* (menu round 24) SELECT GAME TYPE as Xenia's: RECENT GAMES and FILE SHARE (Xbox LIVE's file share, not offered here), then
 Halo 3's nine game types in the disc's order, each with its built-in variants listed beside it (dim: a variant is not picked
@@ -509,10 +520,10 @@ static struct { char const *name; short game, sprite; char const *description; c
 	{ "King of the Hill", 3, 4, "Control the hill to earn points.", { "CRAZY KING", "TEAM KING", "MOSH PIT" } },
 	{ "Capture the Flag", 1, 1, "Invade your opponent's stronghold", { "MULTI FLAG", "ONE FLAG", "TANK FLAG", "ATTRITION CTF" } },
 	{ "Assault", 4, 9, "Carry your bomb to the enemy base", { "ASSAULT", "NEUTRAL BOMB", "ONE BOMB", "ATTRITION BOMB" } },
-	{ "Territories", -1, 8, "Defend your territory and control the land.", { "TERRITORIES", "LAND GRAB", "FLAG RALLY" } },
-	{ "Juggernaut", -1, 7, "If you meet the Juggernaut", { "JUGGERNAUT", "MAD DASH", "NINJANAUT" } },
-	{ "Infection", -1, 10, "The timeless struggle of human versus zombie.", { "INFECTION", "SAVE ONE BULLET", "ALPHA ZOMBIE", "HIDE AND SEEK" } },
-	{ "VIP", -1, 6, "One Player on each team is Very Important.", { "VIP", "ONE SIDED VIP", "ESCORT", "INFLUENTIAL VIP" } },
+	{ "Territories", 5, 8, "Defend your territory and control the land.", { "TERRITORIES", "LAND GRAB", "FLAG RALLY" } },
+	{ "Juggernaut", 6, 7, "If you meet the Juggernaut", { "JUGGERNAUT", "MAD DASH", "NINJANAUT" } },
+	{ "Infection", 7, 10, "The timeless struggle of human versus zombie.", { "INFECTION", "SAVE ONE BULLET", "ALPHA ZOMBIE", "HIDE AND SEEK" } },
+	{ "VIP", 8, 6, "One Player on each team is Very Important.", { "VIP", "ONE SIDED VIP", "ESCORT", "INFLUENTIAL VIP" } },
 };
 static char const *const h3m_list_headers[2][2] = { { "Recent Games", "File Share" }, { "Recent Maps", "File Share" } };
 
@@ -581,13 +592,13 @@ struct h3m_texture
 	long texture_width, texture_height;
 	short sequence_count;
 	float sequences[H3M_MAXIMUM_SEQUENCES][4]; /* (left, right, top, bottom: 0..1 of the image) */
-	/* (the first sequence's sprites: the difficulty sheet's four) */
+	/* (the first sequence's sprites: the difficulty sheet's four, the game types' twelve, the spinners' thirty) */
 	short frame_count;
-	float frames[8][4];
+	float frames[H3M_MAXIMUM_FRAMES][4];
 	/* (which of the tag's images this is - 0 its first -, and each sprite's image: the stick
 	layout's sheet is five pictures, a sprite each) */
 	long image;
-	short frame_images[8];
+	short frame_images[H3M_MAXIMUM_FRAMES];
 };
 
 struct h3m_bitmap
@@ -3158,7 +3169,7 @@ static void textures_read(struct h3_cache *cache)
 				{
 					long f;
 
-					for (f = 0; s == 0 && f < sprite_count && f < 8; f++)
+					for (f = 0; s == 0 && f < sprite_count && f < H3M_MAXIMUM_FRAMES; f++)
 					{
 						texture->frames[f][0] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 8);
 						texture->frames[f][1] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0xC);
@@ -4524,21 +4535,13 @@ unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *w
 void posix_ui_image_free(unsigned char *pixels);
 #endif
 
-static struct h3m_picture const *picture_of(char const *name)
+/* a level's or map's picture (maps\images\NAME.blf) made a texture in picture (its name, size
+and bitmap; no bitmap where it is not read) */
+static void picture_load(struct h3m_picture *picture, char const *name)
 {
-	struct h3m_picture *picture;
-	long k;
-
-	for (k = 0; k < h3m.picture_count; k++)
-	{
-		if (!strcmp(h3m.pictures[k].name, name))
-			return h3m.pictures[k].bitmap ? &h3m.pictures[k] : NULL;
-	}
-	if (h3m.picture_count >= H3M_MAXIMUM_PICTURES)
-		return NULL;
-	picture = &h3m.pictures[h3m.picture_count++];
 	memset(picture, 0, sizeof(*picture));
 	snprintf(picture->name, sizeof(picture->name), "%s", name);
+	picture->tried = TRUE;
 #ifdef HALO_GAME_BROWSER
 	{
 		char path[512];
@@ -4586,6 +4589,22 @@ static struct h3m_picture const *picture_of(char const *name)
 		platform_log("h3 menu: picture %s: %dx%d%s", name, w, h, picture->bitmap ? "" : " (not read)");
 	}
 #endif
+}
+
+static struct h3m_picture const *picture_of(char const *name)
+{
+	struct h3m_picture *picture;
+	long k;
+
+	for (k = 0; k < h3m.picture_count; k++)
+	{
+		if (!strcmp(h3m.pictures[k].name, name))
+			return h3m.pictures[k].bitmap ? &h3m.pictures[k] : NULL;
+	}
+	if (h3m.picture_count >= H3M_MAXIMUM_PICTURES)
+		return NULL;
+	picture = &h3m.pictures[h3m.picture_count++];
+	picture_load(picture, name);
 	return picture->bitmap ? picture : NULL;
 }
 
@@ -4711,7 +4730,7 @@ static wchar_t const *legend_keys(wchar_t const *text, wchar_t *out, long size, 
 the widget's (flags: justification, uppercase, drop shadow, wrapping), argb its colour */
 static void text_draw(wchar_t const *source, short const *bounds, float const *offset, float const *argb, unsigned long flags, short font_id)
 {
-	wchar_t text[256];
+	wchar_t text[256], keyed[256];
 	short font;
 	float right = bounds[3] > bounds[1] ? (float)bounds[3] : (float)bounds[1] + 600.0f;
 	float bottom = bounds[2] > bounds[0] ? (float)bounds[2] : (float)bounds[0] + 40.0f;
@@ -4748,6 +4767,20 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 	extra_reset();
 	if (argb[0] <= 0.0f || !source[0])
 		return;
+	/* (a text with a button's picture in it, the lobby's "X Edit Game Options": the key that presses the
+	button while the prompts show the keyboard's, as the legend's - in the font the pictures' text is drawn in) */
+	for (n = 0; source[n] && !((source[n] >= 0xE100 && source[n] <= 0xE103) || source[n] == 0xE10C); n++)
+		;
+	if (source[n])
+	{
+		short shown_font = text_font(font_id, source);
+
+		if (shown_font == NONE)
+			shown_font = font_id;
+		source = legend_keys(source, keyed, NUMBEROF(keyed), shown_font);
+		if (source == keyed)
+			font_id = shown_font;
+	}
 	if (transformed)
 		h3_font_transform(matrix);
 	for (n = 0; source[n] && n < (long)NUMBEROF(text) - 1; n++)
@@ -5743,7 +5776,7 @@ static void screen_draw(short which, short focus)
 			/* (the Forge lobby's: the sheet's sprite 5, Halo 3's sandbox engine's - its engines' order: none, ctf, slayer,
 			oddball, king, sandbox... as the game types' sprites here) */
 			bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1,
-				which == _h3m_screen_lobby_forge ? (short)5 : (short)(h3m_games[which == _h3m_screen_selection ? focus : h3m.game][3][0] - '0'), color);
+				which == _h3m_screen_lobby_forge ? (short)5 : (short)atoi(h3m_games[which == _h3m_screen_selection ? focus : h3m.game][3]), color);
 			continue;
 		}
 		/* (a settings row's picture: its group's bitmap has no bounds of its own - the pane's
@@ -6561,9 +6594,10 @@ static boolean input_down(short input)
 		return (pad && pad->buttons[_gamepad_binary_button_start]) || input_key_is_down(_key_tab);
 	case _h3m_back:
 		return (pad && (pad->buttons[_gamepad_analog_button_b] || pad->buttons[_gamepad_binary_button_back])) || input_key_is_down(_key_escape);
-	/* (X: the 360's X - Edit Game Options; LB and RB: Change Teams - the pad's, or X and Q on the keyboard) */
+	/* (X: the 360's X - Edit Game Options; LB and RB: Change Teams - the pad's, or X and Q on the keyboard; E too,
+	the menus' key for X everywhere else and the one "[E] Edit Game Options" names) */
 	case _h3m_x:
-		return (pad && pad->buttons[_gamepad_analog_button_x]) || input_key_is_down(_key_x);
+		return (pad && pad->buttons[_gamepad_analog_button_x]) || input_key_is_down(_key_x) || input_key_is_down(_key_e);
 	case _h3m_change_teams:
 		return (pad && (pad->buttons[_gamepad_analog_button_black] || pad->buttons[_gamepad_analog_button_white])) || input_key_is_down(_key_q);
 	}
@@ -7441,7 +7475,7 @@ boolean h3_menu_scene(void)
 	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 	static char logged[128];
 
-	if (name && strncmp(logged, name, sizeof(logged) - 1) && getenv("HALO_H3_MENU_LOG"))
+	if (name && strncmp(logged, name, sizeof(logged) - 1) && HALO_ENV_TICK("HALO_H3_MENU_LOG"))
 	{
 		snprintf(logged, sizeof(logged), "%s", name);
 		platform_log("h3 menu: the scenario is %s", name);
@@ -7907,5 +7941,8 @@ int h3_menu_draw(void)
 	}
 	return TRUE;
 }
+
+/* (Halo 3's loading screen: its pictures, words and fonts are the menus') */
+#include "h3_loading_ui.inc"
 
 #endif
