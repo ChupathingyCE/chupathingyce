@@ -260,6 +260,7 @@ struct h3fxt_particle
 	unsigned long address;
 	unsigned long appearance;
 	short billboard, first_sequence, sequence_count;
+	float edge_fade[2];   /* (appearance bit 12) its angle fade: range, cutoff, degrees */
 	float center[2];
 	long model;                 /* (its particle model, NONE) */
 	struct h3fxt_function color, intensity, alpha, frame, palette, aspect;

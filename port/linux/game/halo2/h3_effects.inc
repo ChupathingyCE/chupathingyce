@@ -1214,6 +1214,46 @@ H2_ALIGN static short h3fx_physics_kind(long pmov)
 	return _h2fx_physics_drift;
 }
 
+/* an emitter's own particle physics (its movements 0x17C, 0x18 each: a kind at 0, its parameters at 4 - 0x24 each, the
+number at 0, a constant at 0x1C): the physics' (kind 0) gravity - of the world's: 1 falls, -0.2 rises - and air friction,
+its velocity's loss a second; *collides whether it has the collider's (kind 1). An emitter with none moves straight on.
+They are the emitter's own values, not its template's: a powerup's streaks are its default's with a friction of 5, and
+stop 0.1 to 0.2 from its middle */
+H2_ALIGN static void h3fx_movements(unsigned long emitter, float *gravity, float *drag, boolean *collides)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long count, k, parameter_count, q;
+	unsigned long movements, parameters;
+
+	*gravity = *drag = 0.0f;
+	*collides = FALSE;
+	if (!h3_cache_block(cache, emitter + H3FXT_EMITTER_MOVEMENTS, 0x18, &count, &movements))
+		return;
+	for (k = 0; k < count && k < 8; k++)
+	{
+		unsigned long movement = movements + 0x18 * (unsigned long)k;
+		short kind = h3_cache_read16(cache, movement);
+
+		if (kind == 1)
+			*collides = TRUE;
+		if (kind != 0 || !h3_cache_block(cache, movement + 4, 0x24, &parameter_count, &parameters))
+			continue;
+		for (q = 0; q < parameter_count && q < 8; q++)
+		{
+			unsigned long parameter = parameters + 0x24 * (unsigned long)q;
+			unsigned long number = h3_cache_read32(cache, parameter);
+			float value = h3_cache_readf(cache, parameter + 0x1C);
+
+			if (!(fabsf(value) < 100.0f))
+				continue;
+			if (number == 0)
+				*gravity = value;
+			else if (number == 1)
+				*drag = value < 0.0f ? 0.0f : value > 20.0f ? 20.0f : value;
+		}
+	}
+}
+
 static int h3fx_emitter_refused;
 
 /* a particle's light. Halo 3 adds a particle's texel times its colour, its intensity (many times white for a flash) and
@@ -1327,6 +1367,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	unsigned long appearance;
 	long pmdf = NONE, distortion_map = NONE;
 	struct h3fxt_emitter read_emitter;
+	float moved_gravity = 0.0f, moved_drag = 0.0f;
 	struct h3fxt_particle read_particle;
 	struct h3fx_light light;
 	float light_birth[2][3], light_birth_most[3], light_life[H2_PARTICLE_STYLE_SAMPLES][3], light_most[3] = { 0.0f, 0.0f, 0.0f };
@@ -1526,12 +1567,12 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			light_birth_most[c] = light_birth[0][c] > light_birth[1][c] ? light_birth[0][c] : light_birth[1][c];
 			most[c] = light_most[c] * light_birth_most[c];
 		}
-		/* (the bubble shield's two spheres: the hexagons drawn at a quarter of their light - Halo 3 dims both by their
+		/* (the bubble shield's two spheres: the hexagons drawn at an eighth of their light - Halo 3 dims both by their
 		distance, not read here. HALO_H3_BUBBLE_GLOW, HALO_H3_BUBBLE_HEX: other shares) */
 		if (pmdf != NONE && !strcmp(m->name, "shield_sphere_glow"))
 			crowd = getenv("HALO_H3_BUBBLE_GLOW") ? (float)atof(getenv("HALO_H3_BUBBLE_GLOW")) : 1.0f;
 		else if (pmdf != NONE && !strcmp(m->name, "shield_sphere_hex_glow"))
-			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : 0.25f;
+			crowd = getenv("HALO_H3_BUBBLE_HEX") ? (float)atof(getenv("HALO_H3_BUBBLE_HEX")) : 0.12f;
 		/* (many over one another: their lights add before the root is taken, and a power of each less than one counts them
 		over. n of them over a place want each its light over the cube root of n. HALO_H3_FX_CROWD=0: as before) */
 		else if (pmdf == NONE && m->blend == 3 && h3fx_knob("HALO_H3_FX_CROWD"))
@@ -1608,12 +1649,14 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		h3fx_sheet_placing_set(h3fx_knob("HALO_H3_FX_UPRIGHT"), (read_particle.appearance & (1UL << 5)) != 0 && read_particle.billboard == 2, read_particle.center);
 		m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
 			h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v, 0.0f);
-		/* (its size is its longer side's: this engine's is its u's) */
+		/* (its size is its image's height, its width that image's share of it: an arc twice as wide as high of size 0.55
+		is that high. This engine's is its u's, an upright one's height. HALO_H3_FX_SIZE_HEIGHT=0: its longer side's) */
 		if (h3fx_sheet_placed && m->sheet != NONE && h2fx.sheets[m->sheet].sprite_count > 0)
 		{
 			float const *b = h2fx.sheets[m->sheet].sprites[0].bounds;
 
-			if (b[3] - b[2] > b[1] - b[0] && b[1] > b[0])
+			if (h3fx_knob("HALO_H3_FX_SIZE_HEIGHT") ? !h3fx_sheet_upright && b[3] > b[2] && b[1] > b[0] :
+				b[3] - b[2] > b[1] - b[0] && b[1] > b[0])
 				sprite_length = (b[1] - b[0]) / (b[3] - b[2]);
 		}
 		h3fx_sheet_placing_set(FALSE, FALSE, read_particle.center);
@@ -1719,8 +1762,14 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		m->cone = 3.14159265f;
 	if (m->cone > 3.14159265f)
 		m->cone = 3.14159265f;
-	for (i = 0; i < 3; i++)
-		m->offset[i] = read_emitter.offset_from[i];
+	/* (its offset: between its two ends by its function's value - a powerup's core at the second, its middle, not the
+	first, 0.15 aside. HALO_H3_FX_OFFSET_ENDS=0: the first, as before) */
+	{
+		float at = read_emitter.offset.present && h3fx_knob("HALO_H3_FX_OFFSET_ENDS") ? h2fx_clamp01(h3fx_function_middle(&read_emitter.offset, 0.0f)) : 0.0f;
+
+		for (i = 0; i < 3; i++)
+			m->offset[i] = read_emitter.offset_from[i] + (read_emitter.offset_to[i] - read_emitter.offset_from[i]) * at;
+	}
 	m->direction[0] = read_emitter.direction_angles[0];
 	m->direction[1] = read_emitter.direction_angles[1];
 
@@ -1810,6 +1859,15 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		explosion's: refused, not drawn as a blob over the level) */
 		if (!(m->radius[1] < 40.0f) || !(m->radius[0] >= 0.0f))
 			return h3fx_emitter_refused = 8, FALSE;
+	}
+	/* (seen edge on it fades - appearance bit 12: nothing of it to its cutoff, whole its range past that: a shell's fill
+	stands clear of its outline, an arc turned at the viewer is not drawn. HALO_H3_FX_EDGE_FADE=0: never) */
+	if ((read_particle.appearance & (1UL << 12)) && h3fx_knob("HALO_H3_FX_EDGE_FADE"))
+	{
+		float range = read_particle.edge_fade[0], cutoff = read_particle.edge_fade[1];
+
+		if (range > 0.0f && range <= 90.0f && cutoff >= 0.0f && cutoff < 90.0f)
+			m->style.edge_fade[0] = range, m->style.edge_fade[1] = cutoff;
 	}
 	/* (its aspect ratio over its life: its sprite's own width against its height - a spark drawn out to ten times its width
 	as it flies. An upright one's width is this sheet's v: h3fx_sheet_placing_set. HALO_H3_FX_ASPECT=0: as wide as high) */
@@ -1979,6 +2037,15 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	the rest drift by Halo 3's own acceleration (its self acceleration's
 	up: a smoke's rise, gravity's world 3 wu/s2) */
 	m->physics = h3fx_physics_kind(read_emitter.physics);
+	/* (HALO_H3_FX_MOVEMENTS=0: the kind by its template's name, no friction, as before) */
+	if (h3fx_knob("HALO_H3_FX_MOVEMENTS"))
+	{
+		boolean collides;
+
+		h3fx_movements(emitter, &moved_gravity, &moved_drag, &collides);
+		m->physics = m->mesh != NONE && m->physics == _h2fx_physics_debris ? m->physics :
+			collides && moved_gravity >= 0.05f && moved_drag < 2.0f ? _h2fx_physics_debris : _h2fx_physics_drift;
+	}
 	if (m->physics != _h2fx_physics_debris && m->physics != _h2fx_physics_light)
 	{
 		float up = h3_cache_readf(cache, emitter + 0x1A8 + 8), a[2];
@@ -1987,11 +2054,12 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		m->physics = _h2fx_physics_drift;
 		m->style.flags |= H2_PARTICLE_STYLE_MOTION;
 		m->style.gravity = accel.present ? -0.5f * (a[0] + a[1]) * (up != 0.0f ? up : 0.0f) / 3.0f : 0.0f;
+		m->style.gravity += moved_gravity;
 		if (m->style.gravity < -2.0f)
 			m->style.gravity = -2.0f;
 		if (m->style.gravity > 2.0f)
 			m->style.gravity = 2.0f;
-		m->style.drag = 0.0f;
+		m->style.drag = moved_drag;
 	}
 	/* the entry: its location, camera mode, attached when local */
 	{
@@ -3397,6 +3465,71 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 
 /* ---------- private code: effects */
 
+/* an event's screen effects (sefc: 0x84 a layer - its greatest distance 8, that's function 0xC, its lifetime 0x20, that's
+function 0x24, exposure 0x4C (stops), desaturation 0x5C, gamma enhance 0x64 and reduce 0x68, filter 0x6C, floor 0x78)
+in h3_frame.c's table. (Its contrast, 0x60, is not made) */
+H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned long parts, long part_count, short const *location_map, long location_count)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long j, k, n, layers;
+
+	for (j = 0; j < part_count; j++)
+	{
+		unsigned long part = parts + H3FXT_PART_SIZE * (unsigned long)j, layer;
+		long tag, location = h3_cache_read16(cache, part + H3FXT_PART_LOCATION);
+		struct h3_cache_tag t;
+
+		if (h3_cache_read32(cache, part + 0xC) != 'sefc' || (tag = h3_cache_reference(cache, part + 0x10)) == NONE ||
+			!h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'sefc' || !h3_cache_block(cache, t.address, 0x84, &layers, &layer))
+			continue;
+		for (k = 0; k < layers; k++, layer += 0x84)
+		{
+			struct h3_screen_effect e;
+			struct h3fxt_function by_distance, by_age;
+			int index;
+
+			memset(&e, 0, sizeof(e));
+			e.tag = tag;
+			e.layer = k;
+			e.distance = h3_cache_readf(cache, layer + 8);
+			e.lifetime = h3_cache_readf(cache, layer + 0x20);
+			h3fxt_function_read(cache, layer + 0xC - 4, &by_distance);
+			h3fxt_function_read(cache, layer + 0x24 - 4, &by_age);
+			by_distance.input = by_distance.range = by_age.input = by_age.range = 0;
+			for (n = 0; n < H3_SCREEN_EFFECT_SAMPLES; n++)
+			{
+				float x = (float)n / (float)(H3_SCREEN_EFFECT_SAMPLES - 1);
+
+				e.by_distance[n] = by_distance.present ? h3fxt_value(&by_distance, &x, 1, 0, 0) : 1.0f;
+				e.by_age[n] = by_age.present ? h3fxt_value(&by_age, &x, 1, 0, 0) : 1.0f;
+			}
+			e.exposure = h3_cache_readf(cache, layer + 0x4C);
+			e.desaturation = h3_cache_readf(cache, layer + 0x5C);
+			e.gamma_enhance = h3_cache_readf(cache, layer + 0x64);
+			e.gamma_reduce = h3_cache_readf(cache, layer + 0x68);
+			for (n = 0; n < 3; n++)
+			{
+				e.filter[n] = h3_cache_readf(cache, layer + 0x6C + 4 * (unsigned long)n);
+				e.floor[n] = h3_cache_readf(cache, layer + 0x78 + 4 * (unsigned long)n);
+			}
+			index = h3_screen_effect_add(&e);
+			if (index < 0)
+				continue;
+			/* (one run of the table an event: a second one of another place in it is left out) */
+			if (o->screen_effect_count == 0)
+			{
+				o->screen_effect = (short)index;
+				o->screen_effect_location = location >= 0 && location < location_count && location < H2FX_MAXIMUM_LOCATIONS ? location_map[location] : location_map[0];
+			}
+			if (index == o->screen_effect + o->screen_effect_count)
+				o->screen_effect_count++;
+			if (h3fx.debug)
+				platform_log("h3 effects: screen effect %d: %s layer %ld: %.2f wu, %.2f s, %.2f stops, gamma +%.2f -%.2f, filter %.3f %.3f %.3f", index,
+					h3_cache_tag_name(cache, tag), k, e.distance, e.lifetime, e.exposure, e.gamma_enhance, e.gamma_reduce, e.filter[0], e.filter[1], e.filter[2]);
+		}
+	}
+}
+
 /* a Halo 3 effect made (h2fx.effects' index), NONE if none of it can be */
 H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 {
@@ -3487,6 +3620,7 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 		{
 			if (h3fx_light_parts(e, base, parts, part_count, location_map, location_count > 0 ? location_count : 1, o->duration[1]) > 0)
 				e->has_lights = TRUE;
+			h3fx_screen_effect_parts(o, parts, part_count, location_map, location_count > 0 ? location_count : 1);
 			/* (h3-fx1: its decals - a bullet hole, a scorch) */
 			decals_made += h3fx1_decal_parts(build, e, base, parts, part_count, location_map, location_count > 0 ? location_count : 1);
 			for (j = 0; j < part_count; j++)
@@ -3763,6 +3897,109 @@ static struct h3fx_kit_gun
 	{ "vehicles\\scorpion\\scorpion_mp", "vehicles\\scorpion\\scorpion cannon fire", "vehicles\\scorpion\\tank shell", ",scorpion,behemoth," },
 };
 
+/* the input a Halo 3 vehicle's attachment is scaled by, followed through the vehicle's functions (obje 0xAC, 0x2C each:
+import 4, export 8, scaled by 0x28): this engine's object function that has it - the stand-ins' first the driver's seat's
+power (the Scorpion's third), their third the boost -, 0 always on, NONE one this engine has not. *off set where
+flashlights_allowed scales it: no multiplayer game turns those on */
+H2_ALIGN static short h3fx_vehicle_scale(struct build *build, unsigned long vehicle, unsigned long sid, boolean scorpion, boolean *off)
+{
+	struct h3_cache *cache = h3fx.cache;
+	char name[64];
+	long count, hop, k;
+	unsigned long functions;
+
+	*off = FALSE;
+	snprintf(name, sizeof(name), "%s", sid ? h3_cache_string(cache, sid) : "");
+	if (!name[0])
+		return 0;
+	for (hop = 0; hop < 4; hop++)
+	{
+		if (!strcmp(name, "driver_seat_power") || !strcmp(name, "driver_seat_occupied"))
+			return scorpion ? 3 : 1;
+		if (!strcmp(name, "boost"))
+			return scorpion ? NONE : 3;
+		if (!h3_cache_block(cache, vehicle + 0xAC, 0x2C, &count, &functions))
+			return NONE;
+		for (k = 0; k < count; k++)
+		{
+			unsigned long f = functions + 0x2C * (unsigned long)k;
+
+			if (strcmp(h3_cache_string(cache, h3_cache_read32(cache, f + 8)), name))
+				continue;
+			if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, f + 0x28)), "flashlights_allowed") && build->multiplayer)
+				*off = TRUE;
+			snprintf(name, sizeof(name), "%s", h3_cache_string(cache, h3_cache_read32(cache, f + 4)));
+			break;
+		}
+		if (k == count)
+			return NONE;
+	}
+	return NONE;
+}
+
+/* the made vehicles' own attachments (obje 0xBC, 0x20 each: type 0, marker 0x10, scale 0x18): their running effects and
+lights - the anti-gravity glow under a driven Ghost - in place of the stand-in's; a light no multiplayer game turns on
+(the Warthog's headlights) not made, and the stand-in's dropped. HALO_H3_FX_VEHICLE_ATTACHMENTS=0: the stand-in's */
+H2_ALIGN static void h3fx_vehicle_attachments(struct build *build)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct build *was = h3fx.build;
+	long i;
+
+	if (!h3fx_knob("HALO_H3_FX_VEHICLE_ATTACHMENTS"))
+		return;
+	h3fx.build = build;
+	for (i = 0; i < h3v_made_count && i < h2v.count; i++)
+	{
+		struct h3_cache_tag t;
+		boolean scorpion = strstr(h2v_kinds[h3v_made_kind[i]].base, "scorpion") != NULL;
+		char name[96];
+		long count, k;
+		unsigned long attachments;
+
+		if (!h3_cache_tag_get(cache, h3v_made[i].vehi, &t) || !h3_cache_block(cache, t.address + 0xBC, 0x20, &count, &attachments))
+			continue;
+		snprintf(name, sizeof(name), "h2\\vehicles\\%s", h2v.vehicles[i]->name);
+		for (k = 0; k < count; k++)
+		{
+			unsigned long a = attachments + 0x20 * (unsigned long)k, group = h3_cache_read32(cache, a);
+			long tag = h3_cache_reference(cache, a);
+			short effect = NONE, light = NONE, function;
+			boolean off;
+			char marker[32], scale[16], *c;
+
+			if (tag == NONE || (group != 'effe' && group != 'ligh' && group != 'lens'))
+				continue;
+			function = h3fx_vehicle_scale(build, t.address, h3_cache_read32(cache, a + 0x18), scorpion, &off);
+			if (!off && function == NONE)
+				continue;
+			if (!off && group == 'effe')
+				effect = h3fx_effect_for(build, tag);
+			else if (!off)
+				light = group == 'ligh' ? h3fx1_held_light(tag) : h3fx_lens_light_for(tag, 0.0f);
+			if (!off && effect == NONE && light == NONE)
+				continue;
+			snprintf(marker, sizeof(marker), "%s", h3_cache_string(cache, h3_cache_read32(cache, a + 0x10)));
+			for (c = marker; *c; c++)
+			{
+				if (*c == '_')
+					*c = ' ';
+			}
+			snprintf(scale, sizeof(scale), "h3v:%d", (int)function);
+			{
+				long before = h2fx.target_count;
+
+				h2fx_attachment_add(build, NONE, name, 'vehi', effect, NONE, light, NONE, marker, scale);
+				if (h2fx.target_count > before)
+					h2fx.targets[before].off = off;
+			}
+			platform_log("h3 effects: %s: its %s at '%s': %s", h2v.vehicles[i]->name, h3_cache_tag_name(cache, tag), marker,
+				off ? "off in multiplayer" : function == 3 && !scorpion ? "by its boost" : function ? "by its driver's power" : "always");
+		}
+	}
+	h3fx.build = was;
+}
+
 H2_ALIGN static void h3fx_vehicle_guns(struct build *build)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -4016,7 +4253,7 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 		char const *name;
 		long attachment_count, mine_count, k;
 		unsigned long attachments, mine;
-		long effects[8];
+		long effects[9], blast;
 		int effect_count = 0, attachment_effects;
 
 		if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'eqip' || !t.address || !(name = h3_cache_tag_name(cache, i)) ||
@@ -4101,6 +4338,10 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 					effects[effect_count++] = end;
 			}
 		}
+		/* (the blast its device ends in: h3_equipment.c plays it) */
+		blast = h3_equipment_blast(cache, h3_cache_reference(cache, t.address + 0x34));
+		if (blast != NONE)
+			effects[effect_count++] = blast;
 		for (k = 0; k < effect_count; k++)
 		{
 			short effect = h3fx_effect_made(build, effects[k]);
@@ -4418,7 +4659,7 @@ H2_ALIGN static void h3fx1_weapon_purposes(struct build *build, struct h2w_weapo
 three colours of three thinnesses, its rim and its middle tinted apart) round its core's effect, over its model's fins.
 This engine's models have no such material: the ball is drawn as a sprite facing the viewer, a sheet of its looks at
 H3FX_BALL_FRAMES moments baked from the material's own maps and values, one fading into the next. */
-enum { H3FX_BALL_FRAMES = 8, H3FX_BALL_SIDE = 128 };
+enum { H3FX_BALL_FRAMES = 16, H3FX_BALL_SIDE = 128 };   /* (4 x 4, a square sheet: a sprite's shape is its share of the sheet's) */
 
 /* a map's channel that varies: its alpha, or its red where its alpha is one value */
 H2_ALIGN static int h3fx_ball_channel(unsigned char const *pixels, unsigned long count)
@@ -4458,7 +4699,7 @@ H2_ALIGN static short h3fx_ball_sheet(struct build *build, long method, long *la
 	struct h3_cache_tag t;
 	long tags[3], made, i, j, k, x, y;
 	unsigned char *pixels[3] = { NULL, NULL, NULL }, *rgba = NULL, *encoded = NULL;
-	unsigned long widths[3], heights[3], w = 4 * H3FX_BALL_SIDE, h = 2 * H3FX_BALL_SIDE, encoded_size = 0;
+	unsigned long widths[3], heights[3], w = 4 * H3FX_BALL_SIDE, h = 4 * H3FX_BALL_SIDE, encoded_size = 0;
 	unsigned short format = 0, mipmaps = 0;
 	float *light = NULL, colours[3][4], thin[3][4], intensity[4] = { 1, 1, 1, 1 }, scale_a[4] = { 1, 1, 0, 0 }, scale_b[4] = { 1, 1, 0, 0 };
 	float edge[4] = { 1, 1, 1, 1 }, centre[4] = { 1, 1, 1, 1 }, power[4] = { 1, 1, 1, 1 }, most = 0.0f, fold, exposure, share;
@@ -4593,8 +4834,8 @@ H2_ALIGN static short h3fx_ball_sheet(struct build *build, long method, long *la
 
 		sp->bounds[0] = (float)(k % 4) / 4.0f;
 		sp->bounds[1] = (float)(k % 4 + 1) / 4.0f;
-		sp->bounds[2] = (float)(k / 4) / 2.0f;
-		sp->bounds[3] = (float)(k / 4 + 1) / 2.0f;
+		sp->bounds[2] = (float)(k / 4) / 4.0f;
+		sp->bounds[3] = (float)(k / 4 + 1) / 4.0f;
 		sp->registration[0] = 0.5f * (sp->bounds[1] - sp->bounds[0]);
 		sp->registration[1] = 0.5f * (sp->bounds[3] - sp->bounds[2]);
 		s->sequences[k].first = (short)k;
@@ -4769,6 +5010,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 	/* the vehicles' guns (the kit's stand-in guns: Halo 3's effects in the
 	kit gun's places) */
 	h3fx_vehicle_guns(build);
+	h3fx_vehicle_attachments(build);
 	/* the vehicles' deaths: their hull's destruction effect, by its name
 	(objects\vehicles\<vehicle>\fx\destruction\trans_hull_destroyed - the
 	hlmt's damage sections are not read here), on the stand-in's collision
@@ -5055,6 +5297,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	h2_effects_dispose();
 	free(h3fx.native);
 	memset(&h3fx, 0, sizeof(h3fx));
+	h3_screen_effects_clear();
 	h3_effects_water_impacts = FALSE;
 	if ((setting && !atoi(setting)) || !cache)
 		return FALSE;

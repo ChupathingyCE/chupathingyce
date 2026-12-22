@@ -491,6 +491,7 @@ void h2_item_physics_trace(long object_index);
 /* (h2_particle_styles.h's, for effects.c's moved code) */
 #define H2_EFFECT_SHAPE_MARK (('h' << 24) | ('2' << 16) | ('s' << 8) | 'h')
 #define H2_EFFECT_ACCELERATION_MARK (('h' << 24) | ('2' << 16) | ('a' << 8) | 'c')
+#define H3_EFFECT_SCREEN_MARK (('h' << 24) | ('3' << 16) | ('s' << 8) | 'e')
 #define H2_EMISSION_SHAPE_SPRAYER 0
 #define H2_EMISSION_SHAPE_DISC 1
 #define H2_EMISSION_SHAPE_GLOBE 2

@@ -3408,21 +3408,67 @@ static long item_spawn_next;
 /* the colour and strength a unit's shield shader is drawn with on a Halo 3 level (h3_level.c's player_shield_write
 marked the shader): a hit's colour by the object's own functions, the overshield's while the shield is over whole - on
 all the while, gone over its last quarter. FALSE: another shader, drawn as it is */
-boolean h3_gameplay_shield_look(void const *shader, real vitality, real const *functions, real colour[3], real values[4])
+boolean h3_gameplay_shield_look(void const *shader, real vitality, long ticks_since_hit, real const *functions, real colour[3], real values[4])
 {
 	unsigned char const *tag = shader;
 	unsigned long mark = 0;
 	real over = (vitality - 1.0f) * 4.0f;
+	/* (a hit's arcs are over in a fifth of a second in Halo 3: whole two ticks, gone at the sixth. The object's own functions
+	take two seconds. HALO_H3_SHIELD_HIT_TICKS=0: as long as they do) */
+	static real gone = -1.0f, bright;
+	real left;
 	int i;
 
 	memcpy(&mark, tag + 0x40, 4);
 	if (mark != H3_SHIELD_LOOK_MARK)
 		return FALSE;
+	if (gone < 0.0f)
+	{
+		char const *ticks = getenv("HALO_H3_SHIELD_HIT_TICKS"), *share = getenv("HALO_H3_SHIELD_BRIGHT");
+
+		bright = share ? (real)atof(share) : 0.6f;
+		gone = ticks && atof(ticks) >= 0.0 ? (real)atof(ticks) : 6.0f;
+	}
+	left = ticks_since_hit == NONE ? 0.0f : gone > 2.0f ? (gone - (real)ticks_since_hit) / (gone - 2.0f) : 1.0f;
+	left = left > 1.0f ? 1.0f : left < 0.0f ? 0.0f : left;
 	over = over > 1.0f ? 1.0f : over < 0.0f ? 0.0f : over;
 	memcpy(colour, tag + (over > 0.0f ? 0x50 : 0x44), 3 * sizeof(real));
+	for (i = 0; i < 3; i++)
+		colour[i] *= bright;
 	for (i = 0; i < 4; i++)
-		values[i] = functions && functions[i] > over ? functions[i] : over;
+		values[i] = functions && functions[i] * left > over ? functions[i] * left : over;
 	return TRUE;
+}
+
+/* the shield over the player's own hands in first person, as Halo 3's hands have it (globals' first-person shield look):
+the unit's own shield shader with a hit's or the overshield's look, NULL while neither is on. HALO_H3_SHIELD_HANDS=0:
+never */
+void const *h3_gameplay_shield_hands(long unit_index, real const **colours, real const **values)
+{
+	static real hand_colours[4][3], hand_values[4];
+	static int off = -1;
+	struct object_datum const *object;
+	struct object_definition const *definition;
+	void const *shader;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SHIELD_HANDS") && !atoi(getenv("HALO_H3_SHIELD_HANDS"));
+	if (off || unit_index == NONE || !h3_level_direct_loaded())
+		return NULL;
+	object = object_get(unit_index);
+	definition = object_definition_get(object->definition_index);
+	if (definition->object.modifier_shader.index == NONE)
+		return NULL;
+	shader = tag_get('shdr', definition->object.modifier_shader.index);
+	if (!h3_gameplay_shield_look(shader, object->object.shield_vitality, object->object.shield_damage_decay_timer,
+			(real const *)object_get_function_values(unit_index), hand_colours[0], hand_values) ||
+		(hand_values[0] <= 0.0f && hand_values[1] <= 0.0f && hand_values[2] <= 0.0f && hand_values[3] <= 0.0f))
+	{
+		return NULL;
+	}
+	*colours = hand_colours[0];
+	*values = hand_values;
+	return shader;
 }
 
 /* ---------- the custom powerup (the yellow one) */
@@ -3673,10 +3719,19 @@ void h3_gameplay_item_spawned(long item_index)
 	(void)item_index;
 }
 
-boolean h3_gameplay_shield_look(void const *shader, real vitality, real const *functions, real colour[3], real values[4])
+void const *h3_gameplay_shield_hands(long unit_index, real const **colours, real const **values)
+{
+	(void)unit_index;
+	(void)colours;
+	(void)values;
+	return NULL;
+}
+
+boolean h3_gameplay_shield_look(void const *shader, real vitality, long ticks_since_hit, real const *functions, real colour[3], real values[4])
 {
 	(void)shader;
 	(void)vitality;
+	(void)ticks_since_hit;
 	(void)functions;
 	(void)colour;
 	(void)values;

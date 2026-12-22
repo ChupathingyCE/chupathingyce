@@ -45,6 +45,7 @@ enum
 	its unused078[0]: effects.c places the particle by the shape */
 	H2_EFFECT_SHAPE_MARK = ('h' << 24) | ('2' << 16) | ('s' << 8) | 'h',
 	H2_EFFECT_ACCELERATION_MARK = ('h' << 24) | ('2' << 16) | ('a' << 8) | 'c',   /* (an event's unused018: h2_effects.c, effects.c) */
+	H3_EFFECT_SCREEN_MARK = ('h' << 24) | ('3' << 16) | ('s' << 8) | 'e',   /* (and with a Halo 3 screen effect: its first and count) */
 	H2_EMISSION_SHAPE_SPRAYER = 0,
 	H2_EMISSION_SHAPE_DISC = 1,
 	H2_EMISSION_SHAPE_GLOBE = 2,
@@ -76,6 +77,7 @@ struct h2_particle_style
 	float sort_bias;                            /* Halo 2's particle system's sort bias (-10..10: negative nearer), world units */
 	unsigned char stretch_side;                 /* (Halo 3's) its sprite stretched over its life: 1 along its u, 2 along its v, 0 not */
 	float stretch[H2_PARTICLE_STYLE_SAMPLES];   /* (stretch_side) how many times, 1 as it is */
+	float edge_fade[2];                         /* (Halo 3's) seen edge on, degrees: nothing of it to the second, whole the first past that; 0 and 0 never faded */
 };
 
 /* a Halo 2 particle's attached particle system (its prt3's "attached
@@ -147,6 +149,10 @@ int h2_particle_style_grows(void const *definition);
 
 /* a particle's sprite's stretch at its age, along its u and its v: 1 and 1 for any but a Halo 3 one with an aspect ratio */
 void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[2]);
+
+/* the angles a particle fades between as it is seen edge on (its style's edge_fade), degrees: gone at from, whole at to;
+FALSE for one that does not */
+int h2_particle_style_edge(void const *definition, float *from, float *to);
 
 /* how many times over itself a particle's sprite is drawn (a Halo 3 flash's light past white, in a frame that holds it):
 written into its tag after its style, 1 for any other */

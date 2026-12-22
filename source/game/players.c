@@ -3953,7 +3953,7 @@ static void player_over_shield_screen_effect(
 				over_shield_screen_flash_green;
 			screen_flash.screen_flash_color.blue =
 				players_static_data.screen_flash_parameters[0].green;
-			player_effect_screen_flash(player_index, &screen_flash, 1.f);
+			HALO2(if (__extension__ ({ extern boolean h3_level_direct_loaded(void); !h3_level_direct_loaded(); })) /* (a Halo 3 powerup tints nothing) */) player_effect_screen_flash(player_index, &screen_flash, 1.f);
 		}
 	}
 
@@ -3990,7 +3990,7 @@ static void player_active_camo_screen_effect(
 				players_static_data.screen_flash_parameters[1].green;
 			screen_flash.screen_flash_color.blue =
 				active_camo_screen_flash_blue;
-			player_effect_screen_flash(player_index, &screen_flash, 1.f);
+			HALO2(if (__extension__ ({ extern boolean h3_level_direct_loaded(void); !h3_level_direct_loaded(); })) /* (a Halo 3 powerup tints nothing) */) player_effect_screen_flash(player_index, &screen_flash, 1.f);
 		}
 	}
 

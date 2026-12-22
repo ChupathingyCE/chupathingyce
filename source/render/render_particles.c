@@ -431,6 +431,48 @@ static long render_particles_part_group_bound(
 }
 
 #ifdef HALO_HALO2
+/* port: (Halo 3 mode) how much of a particle is left as it is seen edge on (h2_particle_styles.h's h2_particle_style_edge):
+sine the sine of the angle between its plane and the way it is looked at */
+static real render_particle_edge_share(
+	struct particle_definition const *definition,
+	real sine)
+{
+	extern int h2_particle_style_edge(void const *definition, float *from, float *to);
+	float from, to;
+
+	if (!h2_particle_style_edge(definition, &from, &to))
+		return 1.0f;
+	sine = asinf(PIN(sine, 0.0f, 1.0f)) * (180.0f / 3.14159265f);
+
+	return PIN((sine - from) / (to - from), 0.0f, 1.0f);
+}
+
+/* (a sprite laid along its direction shows nothing of itself to one looking along it; one laid across it, to one
+looking across) */
+static real render_particle_edge_fade(
+	struct particle_definition const *definition,
+	real_point3d const *position,
+	real_vector3d const *direction)
+{
+	real_point3d seen;
+	real_point3d ahead, seen_ahead;
+	real_vector3d along;
+	real cosine;
+
+	if (definition->sprite_orientation != 1 && definition->sprite_orientation != 2)
+		return 1.0f;
+	ahead.x = position->x + direction->i, ahead.y = position->y + direction->j, ahead.z = position->z + direction->k;
+	matrix4x3_transform_point(&render.frustum.world_to_view, position, &seen);
+	matrix4x3_transform_point(&render.frustum.world_to_view, &ahead, &seen_ahead);
+	along.i = seen_ahead.x - seen.x, along.j = seen_ahead.y - seen.y, along.k = seen_ahead.z - seen.z;
+	cosine = sqrtf((along.i * along.i + along.j * along.j + along.k * along.k) * (seen.x * seen.x + seen.y * seen.y + seen.z * seen.z));
+	if (!(cosine > 0.0f))
+		return 1.0f;
+	cosine = fabsf(along.i * seen.x + along.j * seen.y + along.k * seen.z) / cosine;
+
+	return render_particle_edge_share(definition, definition->sprite_orientation == 1 ? sqrtf(PIN(1.0f - cosine * cosine, 0.0f, 1.0f)) : cosine);
+}
+
 /* port: (Halo 2 and Halo 3 modes) a particle whose tag holds a particle
 model's mesh (h2_particle_styles.h: an energy shell, a blast's ring) drawn as
 that mesh about its position, in its bitmap, where its sprite would be: the
@@ -457,6 +499,7 @@ static boolean render_particle_model(
 	struct bitmap_data *bitmap;
 	float const *vertices;
 	unsigned short const *indices;
+	float const *normals = NULL;   /* (each vertex's, when it fades as it is seen edge on) */
 	struct model_vertex *out;
 	long vertex_buffer_index;
 	long triangle_count, triangle;
@@ -493,6 +536,14 @@ static boolean render_particle_model(
 	/* (its first model's triangles: at most a vertex buffer's) */
 	vertices = (float const *)(header + 4 + 2 * header[0]);
 	indices = (unsigned short const *)(vertices + 5 * header[1]);
+	if (header[3])
+	{
+		extern int h2_particle_style_edge(void const *definition, float *from, float *to);
+		float from, to;
+
+		if (h2_particle_style_edge(definition, &from, &to))
+			normals = (float const *)((char const *)header + ((((char const *)(indices + header[2]) - (char const *)header) + 3) & ~3L));
+	}
 	indices += header[4];
 	triangle_count = header[5] / 3;
 	if (triangle_count < 1 || triangle_count * NUMBER_OF_VERTICES_PER_QUADRILATERAL > RASTERIZER_MAXIMUM_DYNAMIC_UNLIT_VERTICES / 2 ||
@@ -544,6 +595,26 @@ static boolean render_particle_model(
 				out->texture_coordinates.x = sprite->bounds.x0 + v[3] * (sprite->bounds.x1 - sprite->bounds.x0);
 				out->texture_coordinates.y = sprite->bounds.y0 + v[4] * (sprite->bounds.y1 - sprite->bounds.y0);
 				out->color = pixel;
+				if (normals)
+				{
+					float const *n = normals + 3 * (index < header[1] ? index : 0);
+					real_point3d ahead;
+					real_vector3d turned_normal;
+					real length;
+
+					ahead.x = point.x + n[0], ahead.y = point.y + n[1], ahead.z = point.z + n[2];
+					matrix4x3_transform_point(&render.frustum.world_to_view, &ahead, &ahead);
+					turned_normal.i = ahead.x - out->point.x, turned_normal.j = ahead.y - out->point.y, turned_normal.k = ahead.z - out->point.z;
+					length = sqrtf((turned_normal.i * turned_normal.i + turned_normal.j * turned_normal.j + turned_normal.k * turned_normal.k) *
+						(out->point.x * out->point.x + out->point.y * out->point.y + out->point.z * out->point.z));
+					if (length > 0.0f)
+					{
+						real share = render_particle_edge_share(definition,
+							fabsf(turned_normal.i * out->point.x + turned_normal.j * out->point.y + turned_normal.k * out->point.z) / length);
+
+						out->color = (pixel & 0x00ffffff) | ((unsigned long)(byte)PIN(alpha * share, 0.0f, 255.0f) << 24);
+					}
+				}
 				out++;
 			}
 			if (faces)
@@ -885,7 +956,7 @@ void render_particles(
 											rendered_particle[particle_run_index].particle_index,
 											thinning))
 									{
-										HALO2(h2_particle_style_stretch(definition, particle->age, particle->lifespan, build_sprite_stretch); for (h2_layer = 0; h2_layer < h2_layers; h2_layer++) if (!render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
+										HALO2(h2_particle_style_stretch(definition, particle->age, particle->lifespan, build_sprite_stretch); { extern void const *h2_particle_style_mesh(void const *definition); if (!h2_particle_style_mesh(definition)) fade *= render_particle_edge_fade(definition, &position, &direction); } for (h2_layer = 0; h2_layer < h2_layers; h2_layer++) if (!render_particle_model(definition, particle, &position, definition->runtime_oo_width > 0.0f ? 0.5f * scale / definition->runtime_oo_width : radius, h2_color, fade, rendered_particle->attached_to_first_person_weapon)))
 										build_sprite(
 											&sprite_data,
 											definition->sprite_orientation,

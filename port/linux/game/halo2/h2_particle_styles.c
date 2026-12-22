@@ -61,6 +61,9 @@ static unsigned char style_byte(float value)
 	return (unsigned char)(value <= 0.0f ? 0 : value >= 1.0f ? 255 : (int)(value * 255.0f + 0.5f));
 }
 
+/* (an edge fade's range, degrees, by its number: 0 none) */
+static float const edge_ranges[8] = { 0.0f, 10.0f, 15.0f, 20.0f, 25.0f, 30.0f, 35.0f, 55.0f };
+
 /* a sample's value at fraction (0..1) of the samples, linear between */
 static float style_sample(unsigned char const *samples, int stride, float fraction, int channel)
 {
@@ -100,9 +103,21 @@ void h2_particle_style_write(void *definition, struct h2_particle_style const *s
 		p[STYLE_FLAGS + 2] = (unsigned char)(signed char)(bias < 0.0f ? bias - 0.5f : bias + 0.5f);
 	}
 	p[STYLE_FLAGS + 3] = 0;
+	/* (its edge fade in the same byte: the second angle in fives, the first by its place in edge_ranges) */
+	if (style->edge_fade[0] > 0.0f)
+	{
+		int k, nearest = 1, from = (int)(style->edge_fade[1] / 5.0f + 0.5f);
+
+		for (k = 2; k < 8; k++)
+		{
+			if (fabsf(edge_ranges[k] - style->edge_fade[0]) < fabsf(edge_ranges[nearest] - style->edge_fade[0]))
+				nearest = k;
+		}
+		p[STYLE_STRETCH_SIDE] = (unsigned char)((nearest << 5) | ((from < 0 ? 0 : from > 7 ? 7 : from) << 2));
+	}
 	if (style->stretch_side)
 	{
-		p[STYLE_STRETCH_SIDE] = style->stretch_side;
+		p[STYLE_STRETCH_SIDE] |= style->stretch_side;
 		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 		{
 			float at = 128.5f + 24.0f * log2f(style->stretch[s] > 0.03f ? style->stretch[s] : 0.03f);
@@ -382,9 +397,23 @@ void h2_particle_style_stretch(void const *definition, float age, float lifespan
 	if (mark != STYLE_MARK_VALUE)
 		return;
 	memcpy(&child, p + STYLE_CHILD, 4);
-	if ((child != 0 && child != 0xFFFFFFFFUL) || (p[STYLE_STRETCH_SIDE] != 1 && p[STYLE_STRETCH_SIDE] != 2))
+	if ((child != 0 && child != 0xFFFFFFFFUL) || ((p[STYLE_STRETCH_SIDE] & 3) != 1 && (p[STYLE_STRETCH_SIDE] & 3) != 2))
 		return;
-	stretch[p[STYLE_STRETCH_SIDE] - 1] = exp2f((255.0f * style_sample(p + STYLE_STRETCH, 1, lifespan > 0.0f ? age / lifespan : 0.0f, 0) - 128.0f) / 24.0f);
+	stretch[(p[STYLE_STRETCH_SIDE] & 3) - 1] = exp2f((255.0f * style_sample(p + STYLE_STRETCH, 1, lifespan > 0.0f ? age / lifespan : 0.0f, 0) - 128.0f) / 24.0f);
+}
+
+int h2_particle_style_edge(void const *definition, float *from, float *to)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark, child;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	memcpy(&child, p + STYLE_CHILD, 4);
+	if (mark != STYLE_MARK_VALUE || (child != 0 && child != 0xFFFFFFFFUL) || !(p[STYLE_STRETCH_SIDE] >> 5))
+		return 0;
+	*from = 5.0f * (float)((p[STYLE_STRETCH_SIDE] >> 2) & 7);
+	*to = *from + edge_ranges[p[STYLE_STRETCH_SIDE] >> 5];
+	return 1;
 }
 
 void h2_particle_style_layers_write(void *definition, long layers)

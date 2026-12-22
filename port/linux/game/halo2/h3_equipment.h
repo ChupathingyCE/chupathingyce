@@ -41,6 +41,9 @@ short h3_equipment_gather(
 	long pickup_tag,
 	long *deployed_tag);
 
+/* (the level's make) the small explosion a deployed device of this model (hlmt) ends in, its effe tag in the cache; NONE */
+long h3_equipment_blast(struct h3_cache *cache, long model_tag);
+
 /* (the level's make) whether a pickup of this name ("bubbleshield_equipment")
 was gathered: the level makes it to carry and deploy */
 boolean h3_equipment_pickup_known(
