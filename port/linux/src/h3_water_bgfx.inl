@@ -30,9 +30,10 @@ pass needs past that is here:
   (halo_custom_billboards): d3d8_gl.c's program in bgfx's names, drawn
   straight into the frame with the depth copy.
 
-The translated vertex programs' clip space here has its rows the other way
-up from OpenGL's (bgfx keeps them unflipped: bg_vulkan_glsl), so the
-sprites' own vertex program turns them over to stay with the scene.
+The sprites' corners come in the viewport's -1..1 as OpenGL's billboards
+take them, which is bgfx's clip space here too: the translated vertex
+programs' own flip of the rows is left out under bgfx (bg_vulkan_glsl), so
+the sprites go where the scene is without one of their own.
 
 The pass is drawn only where its program compiles for the backend: until it
 is known to, its hooks are set, and once it is known not to they are taken
@@ -65,7 +66,7 @@ static const char bg_h3w_sprite_vertex_source[] =
 	"	xT0 = a_position;\n"
 	"	xT1 = a_normal;\n"
 	"	xT2 = a_tangent;\n"
-	"	gl_Position = vec4(a_position.x, -a_position.y, 0.0, 1.0);\n"
+	"	gl_Position = vec4(a_position.xy, 0.0, 1.0);\n"
 	"}\n";
 
 static const char bg_h3w_sprite_fragment_source[] =
