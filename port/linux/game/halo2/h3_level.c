@@ -484,6 +484,7 @@ struct bitmap
 	boolean sprite;              /* a detail object collection's: its sequence a sprite of all of it */      /* (composite, no overlay) its materials' own detail maps: their mean colours only */
 	short shader;
 	unsigned short made_width, made_height;
+	float detail_levels;         /* (a detail map) the level its contrast is gone at: detail_fade_levels; 0 none, it keeps it */
 	unsigned char curve;         /* its image's curve (0x15): 0 unknown, 1 xRGB, 2 gamma 2, 3 linear, 5 sRGB */
 	boolean not_colour;          /* (a terrain's blend map) weights, not colours: no curve */
 	boolean product;             /* a render method's albedo made one map (bitmap_product_write): sources base, detail, detail 2; source_scales their scales over the base's; product_option its albedo option */
@@ -2063,6 +2064,25 @@ H3_ALIGN static void bitmap_tint_set(float const *tint, float add)
 	}
 }
 
+/* a detail map (the bitmap tag's usage, its first long, 4) is stored fading level by level into its mean, so that its
+repeats do not show from afar: its contrast at level l is 1 - l / ((1 - fade) x its count of levels down to 1 x 1),
+fade the tag's real at 0xC (0.5 on most, 0.25 on Sandtrap's broken stone, 0 on some). Checked against the stored levels
+of Sandtrap's detail maps: 0.02 off in the mean; its colour maps keep their contrast. The levels made here (h3t4_make)
+follow it.
+The level it ends at; 0 no detail map. HALO_H3_DETAIL_FADE=0: none, as before */
+H3_ALIGN static float detail_fade_levels(struct h3_cache *cache, unsigned long bitmap_address, unsigned long side)
+{
+	float fade;
+	long count = 1;
+
+	if (h3_cache_read32(cache, bitmap_address) != 4 || (getenv("HALO_H3_DETAIL_FADE") && !atoi(getenv("HALO_H3_DETAIL_FADE"))))
+		return 0.0f;
+	fade = h3_cache_readf(cache, bitmap_address + 0xC);
+	while (side > 1)
+		side >>= 1, count++;
+	return !(fade >= 0.0f) ? 0.0f : fade < 0.95f ? (1.0f - fade) * (float)count : 0.05f * (float)count;
+}
+
 H3_ALIGN static long bitmap_for(struct build *build, long tag)
 {
 	return bitmap_for_mode(build, tag, 0);
@@ -2335,6 +2355,7 @@ planned:
 		memcpy(b->material_add_colour, bitmap_add_colour, sizeof(b->material_add_colour));
 	}
 	b->curve = image[0x15];
+	b->detail_levels = detail_fade_levels(cache, t.address, top_w > top_h ? top_w : top_h);
 	b->scale_source = NONE;
 	/* (what it will be: a DXT5's bytes at its made sides, its mips a third) */
 	if (mode != 8)
@@ -4749,7 +4770,11 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 		platform_log("h3 constant: pp %08lx area share %.3f", postprocess, area_share);
 	}
 
-	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2 && !(model == 7 && build->menu_level && env_float("HALO_H3_MENU_ARK_ENV", 1.0f) != 0.0f)) ||
+	/* (a level's single lobe phong material as well: Sandtrap's copper strips and Forerunner trims are nearly black
+	maps whose colour is their environment map's, env contribution 5 x a copper tint; without it they were grey-brown.
+	HALO_H3_ENV_SINGLE_LOBE=0: left out, as before) */
+	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2 &&
+		!(model == 7 && env_float(build->menu_level ? "HALO_H3_MENU_ARK_ENV" : "HALO_H3_ENV_SINGLE_LOBE", 1.0f) != 0.0f)) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
 	{
@@ -4768,7 +4793,7 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	reflection at 1.6 to 4.5 times. Folded as the blend's mean over the directions a surface is seen from,
 	cosine weighted: 2 / ((s + 1)(s + 2)) of the way to grazing (0.048 at the usual 5). Not on the main menu (its
 	scene was matched with round 11's share). HALO_H3_ENV_SPECULAR_TINT=0: as before) */
-	if (!build->menu_level && env_float("HALO_H3_ENV_SPECULAR_TINT", 1.0f) != 0.0f && (model == 1 || model == 2))
+	if (!build->menu_level && env_float("HALO_H3_ENV_SPECULAR_TINT", 1.0f) != 0.0f && (model == 1 || model == 2 || model == 7))
 	{
 		float face[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, grazing[4], steepness[4] = { 5.0f, 5.0f, 5.0f, 5.0f }, toward, mean = 0.0f;
 		int k;
@@ -5718,10 +5743,10 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			highlight - material model 2 - its normal specular tint times its
 			specular coefficient times its analytical (dominant light) share,
 			its curve by its power) */
-			if (t.group_tag == 'rmsh' && !getenv("HALO_H3_NO_BUMP"))
+			if ((t.group_tag == 'rmsh' || t.group_tag == 'rmtr') && !getenv("HALO_H3_NO_BUMP"))
 			{
 				float bump_scale[2];
-				long bump_tag = shader_texture(build, postprocess, template_tag, "bump_map", bump_scale);
+				long bump_tag = shader_texture(build, postprocess, template_tag, t.group_tag == 'rmtr' ? "bump_map_m_0" : "bump_map", bump_scale);
 
 				if (bump_tag != NONE && bitmap_is_real(build, bump_tag))
 				{
@@ -23270,6 +23295,140 @@ static long fit_surface_default;
 /* (level_make_fitted) the last make was a level made in parts */
 static boolean parts_made_last;
 
+/* (level_make_fitted: no repeated piece in the level's geometry, a make with them being too big; and how many the last
+make put there) */
+static boolean fit_no_repeats;
+static long repeats_baked_last;
+
+/* a definition's triangles counted in each cluster that draws one of its places */
+H3_ALIGN static void repeats_cluster_surfaces(struct build *build, long instance_count, long definition, long triangles, long held[512])
+{
+	long i, j;
+
+	for (i = 0; i < instance_count; i++)
+	{
+		if (build->instances[i].definition != definition)
+			continue;
+		for (j = build->instance_cluster_first[i]; j < build->instance_cluster_first[i + 1]; j++)
+			if (build->instance_clusters[j] >= 0 && build->instance_clusters[j] < 512)
+				held[build->instance_clusters[j]] += triangles;
+	}
+}
+
+/* the repeated definitions that are the level's own walls and floors rather than props: one with a terrain material,
+or a large one placed a few times (Sandtrap's bases are mirrored halves: their stone, 274 of its 330 instances, was
+models, each lit by one probe and its terrain drawn from the one low map its layers are mixed into). They go into the
+level's geometry, as a definition placed once does - the terrain's layers and relief per pixel, the lightmap's own
+light -, the largest first, while the level keeps a quarter of its budgets free and every cluster that draws them has
+room for them (CLUSTER_SURFACE_ROOM: past it a cluster leaves pieces out, Construct's outer walls); the rest stay models. Their
+collision is made as before. HALO_H3_REPEATS: 0 none (as before; the Vita's default: its budgets are small and it draws
+no material per pixel), 1 terrain ones alone, 2 (the default) large ones too */
+H3_ALIGN static void repeats_bake(struct build *build, struct instance_order const *order, long instance_count, long const *uses,
+	boolean *modelled, struct section *sections, boolean *sections_read, long vertex_budget, long surface_budget)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	long mode = getenv("HALO_H3_REPEATS") ? atol(getenv("HALO_H3_REPEATS")) : 0;
+#else
+	long mode = getenv("HALO_H3_REPEATS") ? atol(getenv("HALO_H3_REPEATS")) : 2;
+#endif
+	long mesh_count = build->bsp_geometry.mesh_count, vertices = build->result->vertices, surfaces = build->result->surfaces;
+	long candidates = 0, baked = 0, placed = 0, full = 0, i;
+	float large = env_float("HALO_H3_REPEATS_LARGE", 2.5f);
+	float *size;
+	long held[512], added[512];
+
+	repeats_baked_last = 0;
+	if (mode <= 0 || fit_no_repeats || build->menu_level || !build->instance_cluster_first ||
+		(size = calloc(mesh_count + 1, sizeof(float))) == NULL)
+	{
+		return;
+	}
+	memcpy(held, build->cluster_surfaces, sizeof(held));
+	for (i = 0; i < instance_count; i++)
+	{
+		short d = build->instances[order[i].index].definition;
+
+		if (d >= 0 && d < mesh_count && order[i].size > size[d])
+			size[d] = order[i].size;
+	}
+	for (i = 0; i < mesh_count; i++)
+	{
+		struct section *s = &sections[i];
+		boolean terrain = FALSE, foliage = FALSE;
+		long p;
+
+		if (!uses[i])
+			continue;
+		if (!sections_read[i])
+		{
+			sections_read[i] = TRUE;
+			section_read(build, &build->bsp_geometry, i, s);
+		}
+		if (!modelled[i])
+		{
+			vertices += uses[i] * s->vertex_count;
+			surfaces += uses[i] * (s->index_count / 3);
+			repeats_cluster_surfaces(build, instance_count, i, s->index_count / 3, held);
+			size[i] = 0.0f;
+			continue;
+		}
+		for (p = 0; p < s->part_count; p++)
+		{
+			short material = s->parts[p].material;
+			struct h3_cache_tag t;
+
+			if (material < 0 || material >= build->material_count || build->material_shader[material] == NONE ||
+				!h3_cache_tag_get(build->cache, build->shaders[build->material_shader[material]].h3_tag, &t))
+			{
+				continue;
+			}
+			terrain = terrain || t.group_tag == 'rmtr';
+			foliage = foliage || t.group_tag == 'rmfl';
+		}
+		if (!s->vertex_count || foliage || !(terrain || (mode >= 2 && size[i] >= large && uses[i] <= 8)))
+			size[i] = 0.0f;
+		else
+			candidates++;
+	}
+	for (;;)
+	{
+		long best = NONE;
+		struct section const *s;
+
+		for (i = 0; i < mesh_count; i++)
+			if (size[i] > 0.0f && (best == NONE || size[i] > size[best]))
+				best = i;
+		if (best == NONE)
+			break;
+		s = &sections[best];
+		size[best] = 0.0f;
+		if (vertices + uses[best] * s->vertex_count > vertex_budget / 4 * 3 ||
+			surfaces + uses[best] * (s->index_count / 3) > surface_budget / 4 * 3)
+		{
+			continue;
+		}
+		memcpy(added, held, sizeof(added));
+		repeats_cluster_surfaces(build, instance_count, best, s->index_count / 3, added);
+		for (i = 0; i < 512 && (added[i] == held[i] || added[i] <= CLUSTER_SURFACE_ROOM / 8 * 7); i++)
+			;
+		if (i < 512)
+		{
+			full++;
+			continue;
+		}
+		memcpy(held, added, sizeof(held));
+		vertices += uses[best] * s->vertex_count;
+		surfaces += uses[best] * (s->index_count / 3);
+		modelled[best] = FALSE;
+		baked++;
+		placed += uses[best];
+	}
+	free(size);
+	repeats_baked_last = placed;
+	platform_log("h3 level: %ld repeated definitions of %ld that are walls or floors put into the level's geometry at their %ld places (%ld surfaces of %ld, %ld vertices of %ld; %ld stay models, their clusters full)",
+		baked, candidates, placed, surfaces, surface_budget, vertices, vertex_budget, full);
+}
+
 H3_ALIGN static boolean level_gather(struct build *build)
 {
 	struct h3_cache *cache = build->cache;
@@ -23660,6 +23819,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		}
 		for (i = 0; i < build->bsp_geometry.mesh_count; i++)
 			modelled[i] = minimum > 0 && uses[i] >= minimum;
+		repeats_bake(build, order, instance_count, uses, modelled, definition_sections, definition_read, budget, surface_budget);
 		free(uses);
 	}
 	for (i = 0; i < instance_count; i++)
@@ -25838,8 +25998,106 @@ region - the level's tag data being laid out) from a Halo 3 one in the
 map's tag data (a collision model's: its eight blocks at address), its
 surfaces keeping their materials (below material_count); FALSE if it
 cannot be read or made */
+static void collision_bsp_turn(struct collision_bsp *bsp, float const *turn);
+
+boolean h3_level_collision_bsp_write_turned(void *region, unsigned long field, struct h3_cache *cache, unsigned long address,
+	long material_count, float const *turn);
+
 boolean h3_level_collision_bsp_write(void *region, unsigned long field, struct h3_cache *cache, unsigned long address,
 	long material_count)
+{
+	return h3_level_collision_bsp_write_turned(region, field, cache, address, material_count, NULL);
+}
+
+/* a collision BSP turned about its origin (turn: a rotation, its rows the new axes' - new[c] = turn[3 * c + i] * old[i]).
+The planes and vertices turn; the 3D nodes, leaves, surfaces and edges stay. A 2D BSP's lines are written in two of the
+three axes, picked by its reference's plane: each is taken as a function in space, turned, and written again in the two
+axes the turned plane has, the third put out by the plane itself */
+static void collision_bsp_turn(struct collision_bsp *bsp, float const *turn)
+{
+	unsigned char *planes = bsp->arrays[1], *done = calloc(bsp->counts[4] > 0 ? bsp->counts[4] : 1, 1);
+	long *stack = malloc(sizeof(long) * (bsp->counts[4] > 0 ? bsp->counts[4] : 1)), i;
+	int c;
+
+	for (i = 0; done && stack && i < bsp->counts[3]; i++)
+	{
+		unsigned short designator = read16(bsp->arrays[3] + 4 * i), root = read16(bsp->arrays[3] + 4 * i + 2);
+		long plane = designator & 0x7FFF, depth = 0;
+		float n[3], m[3], d;
+		short from, to;
+		boolean from_sign, to_sign;
+		short const *a, *b;
+
+		if (plane >= bsp->counts[1] || (root & 0x8000) || root >= bsp->counts[4] || done[root])
+			continue;
+		for (c = 0; c < 3; c++)
+			n[c] = readf(planes + 16 * plane + 4 * c);
+		d = readf(planes + 16 * plane + 12);
+		for (c = 0; c < 3; c++)
+			m[c] = turn[3 * c] * n[0] + turn[3 * c + 1] * n[1] + turn[3 * c + 2] * n[2];
+		from = fabsf(n[2]) >= fabsf(n[1]) && fabsf(n[2]) >= fabsf(n[0]) ? 2 : fabsf(n[1]) >= fabsf(n[0]) ? 1 : 0;
+		to = fabsf(m[2]) >= fabsf(m[1]) && fabsf(m[2]) >= fabsf(m[0]) ? 2 : fabsf(m[1]) >= fabsf(m[0]) ? 1 : 0;
+		from_sign = (n[from] > 0.0f) != ((designator & 0x8000) != 0);
+		to_sign = (m[to] > 0.0f) != ((designator & 0x8000) != 0);
+		a = global_projection3d_mappings[from][from_sign];
+		b = global_projection3d_mappings[to][to_sign];
+		stack[depth++] = root;
+		done[root] = 1;
+		while (depth > 0)
+		{
+			unsigned char *node = bsp->arrays[4] + 16 * stack[--depth];
+			float u = readf(node), w = readf(node + 4), e = readf(node + 8), g[3], out[2], length;
+
+			for (c = 0; c < 3; c++)
+				g[c] = u * turn[3 * c + a[0]] + w * turn[3 * c + a[1]];
+			out[0] = g[b[0]] - g[to] * m[b[0]] / m[to];
+			out[1] = g[b[1]] - g[to] * m[b[1]] / m[to];
+			e -= g[to] * d / m[to];
+			length = sqrtf(out[0] * out[0] + out[1] * out[1]);
+			if (length > 0.0f)
+			{
+				writef(node, out[0] / length);
+				writef(node + 4, out[1] / length);
+				writef(node + 8, e / length);
+			}
+			for (c = 0; c < 2; c++)
+			{
+				unsigned short child = read16(node + 12 + 2 * c);
+
+				if (!(child & 0x8000) && child < bsp->counts[4] && !done[child])
+				{
+					done[child] = 1;
+					stack[depth++] = child;
+				}
+			}
+		}
+	}
+	for (i = 0; i < bsp->counts[1]; i++)
+	{
+		float n[3];
+
+		for (c = 0; c < 3; c++)
+			n[c] = readf(planes + 16 * i + 4 * c);
+		for (c = 0; c < 3; c++)
+			writef(planes + 16 * i + 4 * c, turn[3 * c] * n[0] + turn[3 * c + 1] * n[1] + turn[3 * c + 2] * n[2]);
+	}
+	for (i = 0; i < bsp->counts[7]; i++)
+	{
+		unsigned char *at = bsp->arrays[7] + 16 * i;
+		float n[3];
+
+		for (c = 0; c < 3; c++)
+			n[c] = readf(at + 4 * c);
+		for (c = 0; c < 3; c++)
+			writef(at + 4 * c, turn[3 * c] * n[0] + turn[3 * c + 1] * n[1] + turn[3 * c + 2] * n[2]);
+	}
+	free(done);
+	free(stack);
+}
+
+/* (turn: NULL, or the turn of the node it is on: collision_bsp_turn) */
+boolean h3_level_collision_bsp_write_turned(void *region, unsigned long field, struct h3_cache *cache, unsigned long address,
+	long material_count, float const *turn)
 {
 	struct collision_bsp bsp;
 	boolean made = TRUE;
@@ -25859,6 +26117,8 @@ boolean h3_level_collision_bsp_write(void *region, unsigned long field, struct h
 		bsp.arrays[k] = malloc((unsigned long)count * h3_collision_sizes[k]);
 		made = bsp.arrays[k] && h3_cache_read(cache, elements, (unsigned long)count * h3_collision_sizes[k], bsp.arrays[k]);
 	}
+	if (made && turn)
+		collision_bsp_turn(&bsp, turn);
 	made = made && bsp.counts[0] > 0 && bsp.counts[5] > 0 &&
 		collision_convert(region, field, &bsp, NONE, material_count > 0 ? material_count : 1, 1.0f);
 	collision_free(&bsp);
@@ -27809,6 +28069,15 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 					extension[6] &= (unsigned char)~_h2_material_relative_bump_bit;
 				extension[7] |= (unsigned char)(_h2_material_relief_once_bit >> 8);
 			}
+		}
+		/* (its texture animation: the function 0 is the constant one, its scale 0 read as 1 - the coordinates moved a whole
+		tile both ways. A map that repeats hides it; a terrain's blend map clamped at its edges was read past them, and a
+		detail map of a scale that is no whole number was moved by a part of itself. 1: the constant zero, no move.
+		HALO_H3_SHADER_STILL=0: as before) */
+		if (h3t4_switch("HALO_H3_SHADER_STILL", TRUE))
+		{
+			write16(region_at(wr->pt, root + 0x150), 1);
+			write16(region_at(wr->pt, root + 0x15C), 1);
 		}
 		if (s->scrolled)
 		{
@@ -29961,12 +30230,24 @@ H3_ALIGN static boolean level_make_fitted(char const *maps_directory, char const
 	boolean ok;
 
 	fit_surface_default = 0;
+	fit_no_repeats = FALSE;
 	if (getenv("HALO_H3_SURFACE_BUDGET"))
 		return level_make_fitted_earlier(maps_directory, name, tags, room, header, result);
 	fit_vertex_budget = fit_surface_budget = 0;
 	fit_slot_budget = 0;
 	fit_shared_vertex_light = FALSE;
 	ok = level_make(maps_directory, name, tags, room, header, result);
+	/* (too big with its repeated pieces in the BSP: those models again, before anything is made coarser) */
+	if (!ok && result->too_big && repeats_baked_last > 0)
+	{
+		platform_log("h3 level: %s: %ld KB of tags and %ld KB of BSP over %lu KB room: made again, its repeated pieces models",
+			name, result->tag_bytes / 1024, result->bsp_bytes / 1024, room / 1024);
+		pthread_mutex_lock(&direct.lock);
+		direct_ranges_free();
+		pthread_mutex_unlock(&direct.lock);
+		fit_no_repeats = TRUE;
+		ok = level_make(maps_directory, name, tags, room, header, result);
+	}
 	if (ok || !result->too_big || result->tags_overflowed)
 		return ok;
 	{
