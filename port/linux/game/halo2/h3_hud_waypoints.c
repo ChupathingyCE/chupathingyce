@@ -94,11 +94,14 @@ enum
 green, red, alpha) */
 static short const navpoint_color_slot[NUMBER_OF_NAVPOINT_COLORS] = { 15, 16, 17, 18, 24, 25, 26, 27 };
 
-/* the markers drawn, and the sprite each is (sequence, sprite): this
-engine's choice by the sprites' shapes until it is measured */
+/* the markers drawn, and the sprite of the sheet each is (sequence,
+sprite), picked by the sheet's shapes: sequence 0 holds the icons (the
+numbers 1..9 are sprites 11, 12..19), sequence 1 the filled triangle (0)
+and the chevron (2) */
 enum
 {
 	_marker_teammate = 0,
+	_marker_chevron,
 	_marker_flag,
 	_marker_flag_capture,
 	_marker_ball,
@@ -120,18 +123,22 @@ static struct
 	short sprite;
 } const marker_sprites[NUMBER_OF_MARKERS] = {
 	{ "teammate", 1, 0 },
-	{ "flag", 0, 1 },
-	{ "flag capture", 0, 2 },
-	{ "ball", 0, 3 },
-	{ "bomb", 0, 4 },
-	{ "bomb plant", 0, 5 },
-	{ "hill", 0, 6 },
+	{ "chevron", 1, 2 },
+	{ "flag", 0, 6 },
+	{ "flag capture", 0, 3 },
+	{ "ball", 0, 7 },
+	{ "bomb", 0, 5 },
+	{ "bomb plant", 0, 4 },
+	{ "hill", 0, 8 },
 	{ "territory", 0, 11 },
 	{ "carrier", 0, 7 },
-	{ "vip", 0, 8 },
-	{ "juggernaut", 0, 9 },
-	{ "target", 0, 0 },
+	{ "vip", 0, 9 },
+	{ "juggernaut", 0, 7 },
+	{ "target", 0, 4 },
 };
+
+/* the sheet's numbers 1..9 (a territory's) */
+static short const number_sprites[9] = { 11, 12, 13, 14, 15, 16, 17, 18, 19 };
 
 /* ---------- globals */
 
@@ -165,6 +172,11 @@ static struct
 	boolean flag_home_known[2];
 	real_point3d flag_home[2];
 	long flag_home_time[2];
+	/* (each player's first and last update with the trigger held, NONE none) */
+	struct
+	{
+		long first, last;
+	} fired[16];
 } h3w;
 
 /* ---------- private code: settings */
@@ -285,6 +297,8 @@ static void h3w_load(void)
 	h3w.tried = TRUE;
 	h3w.serial = h3_hud_parts_serial();
 	h3w.distance_scale[0] = h3w.distance_scale[1] = 1.0f;
+	for (k = 0; k < (long)NUMBEROF(h3w.fired); k++)
+		h3w.fired[k].first = h3w.fired[k].last = NONE;
 	if (!h3_hud_parts_ready() || (cache = h3_hud_parts_cache()) == NULL)
 		return;
 	globals_tag = h3_cache_find_tag(cache, 'chgd', NULL);
@@ -464,27 +478,30 @@ static struct bitmap_data *h3w_sheet(float const *rgb)
 
 /* a sprite of the sheet, its centre at (x, y) of the view (pixels), scale
 times its size on the HUD's canvas, in a colour at an alpha */
-static void h3w_sprite_draw(short marker, float x, float y, float scale, float const *rgb, float alpha)
+static void h3w_sprite_index_draw(short sequence, short index, float x, float y, float scale, float angle, float const *rgb, float alpha)
 {
-	short sequence = marker_sprites[marker].sequence, index = marker_sprites[marker].sprite;
 	struct waypoint_sprite const *sprite;
 	struct bitmap_data *texture;
-	float half_wide, half_high, corners[4][2];
+	float half_wide, half_high, corners[4][2], c = cosf(angle), s = sinf(angle);
 	boolean premultiplied = h3_hud_parts_premultiplied();
 	pixel32 color;
 	pixel32 a;
+	short k;
 
-	if (sequence >= WAYPOINT_SEQUENCES || index >= h3w.sprite_count[sequence])
-		sequence = 0, index = 0;
-	if (index >= h3w.sprite_count[sequence] || (texture = h3w_sheet(rgb)) == NULL)
+	if (sequence < 0 || sequence >= WAYPOINT_SEQUENCES || index < 0 || index >= h3w.sprite_count[sequence])
+		return;
+	if ((texture = h3w_sheet(rgb)) == NULL)
 		return;
 	sprite = &h3w.sprites[sequence][index];
 	half_wide = 0.5f * (float)(sprite->x1 - sprite->x0) * scale * h3_hud_parts_scale();
 	half_high = 0.5f * (float)(sprite->y1 - sprite->y0) * scale * h3_hud_parts_scale();
-	corners[0][0] = x - half_wide, corners[0][1] = y - half_high;
-	corners[1][0] = x + half_wide, corners[1][1] = y - half_high;
-	corners[2][0] = x + half_wide, corners[2][1] = y + half_high;
-	corners[3][0] = x - half_wide, corners[3][1] = y + half_high;
+	for (k = 0; k < 4; k++)
+	{
+		float dx = k == 1 || k == 2 ? half_wide : -half_wide, dy = k >= 2 ? half_high : -half_high;
+
+		corners[k][0] = x + dx * c - dy * s;
+		corners[k][1] = y + dx * s + dy * c;
+	}
 	/* (the sheet holds the colour already: a fade of the whole sprite in
 	every channel when it is drawn premultiplied) */
 	a = (pixel32)(255.0f * (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) + 0.5f);
@@ -492,6 +509,19 @@ static void h3w_sprite_draw(short marker, float x, float y, float scale, float c
 	h3_hud_parts_quad(texture, (float const (*)[2])corners, (float)sprite->x0 / (float)h3w.texture_width,
 		(float)sprite->y0 / (float)h3w.texture_height, (float)sprite->x1 / (float)h3w.texture_width,
 		(float)sprite->y1 / (float)h3w.texture_height, color, premultiplied);
+}
+
+static void h3w_sprite_draw(short marker, float x, float y, float scale, float const *rgb, float alpha)
+{
+	h3w_sprite_index_draw(marker_sprites[marker].sequence, marker_sprites[marker].sprite, x, y, scale, 0.0f, rgb, alpha);
+}
+
+/* a sprite's height on the view at a scale (view pixels) */
+static float h3w_sprite_high(short sequence, short index, float scale)
+{
+	if (sequence < 0 || sequence >= WAYPOINT_SEQUENCES || index < 0 || index >= h3w.sprite_count[sequence])
+		return 0.0f;
+	return (float)(h3w.sprites[sequence][index].y1 - h3w.sprites[sequence][index].y0) * scale * h3_hud_parts_scale();
 }
 
 /* a point of the world on the view: its pixel (the view's top left 0, 0)
@@ -511,6 +541,16 @@ static boolean h3w_project(real_point3d const *point, float *x, float *y)
 	return *x >= 0.0f && *y >= 0.0f && *x <= wide && *y <= high;
 }
 
+static boolean h3w_on_left(real_point3d const *point)
+{
+	real_vector3d const *f = &render.camera.forward, *u = &render.camera.up;
+	float dx = point->x - render.camera.position.x, dy = point->y - render.camera.position.y, dz = point->z - render.camera.position.z;
+	/* (left: up x forward) */
+	float lx = u->j * f->k - u->k * f->j, ly = u->k * f->i - u->i * f->k, lz = u->i * f->j - u->j * f->i;
+
+	return dx * lx + dy * ly + dz * lz > 0.0f;
+}
+
 static float h3w_distance(short local_player_index, real_point3d const *point)
 {
 	long player_index = local_player_get_player_index(local_player_index);
@@ -523,6 +563,17 @@ static float h3w_distance(short local_player_index, real_point3d const *point)
 	unit_get_camera_position(player->unit_index, &camera);
 	dx = point->x - camera.x, dy = point->y - camera.y, dz = point->z - camera.z;
 	return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+/* a waypoint's size by its distance from the camera: the chud globals'
+range (largest near, within 10 world units; smallest from 20; straight
+between), as a fraction of the sprite's own size on the sheet (the largest) */
+static float h3w_distance_scale(float distance)
+{
+	float t = (distance - 10.0f) / 10.0f;
+
+	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+	return (1.75f + (1.0f - 1.75f) * t) / 1.75f;
 }
 
 /* the local player's biped HUD's colours (0 the Spartan's, 1 the Elite's) */
@@ -545,11 +596,11 @@ static boolean h3w_active(void)
 }
 
 /* a name over a marker: its middle at x, its bottom at y (view pixels) */
-static void h3w_name_draw(wchar_t const *name, float x, float y, float const *rgb, float alpha)
+static void h3w_name_draw(wchar_t const *name, float x, float y, float height, float const *rgb, float alpha)
 {
 	wchar_t text[16];
 	long count = 0;
-	float scale = h3_hud_parts_scale();
+	float scale = h3_font_ready() && h3_font_ascent(1) > 0 ? height / (float)h3_font_ascent(1) : h3_hud_parts_scale();
 	pixel32 color = h3_hud_parts_color(rgb, alpha, FALSE);
 
 	while (count < 15 && name[count])
@@ -570,14 +621,15 @@ static void h3w_name_draw(wchar_t const *name, float x, float y, float const *rg
 	else
 	{
 		char narrow[16];
-		float height = 11.0f;
 		long k;
 
 		for (k = 0; k <= count; k++)
 			narrow[k] = text[k] < 128 ? (char)text[k] : '?';
 		/* (canvas units: the stroke text goes through the helmet's curve, so
 		near the middle of the view it lands where it is asked) */
-		h3_hud_parts_text(narrow, x / scale - 0.5f * h3_hud_parts_text_width(narrow, height), y / scale - height, height, rgb, alpha);
+		height /= h3_hud_parts_scale();
+		h3_hud_parts_text(narrow, x / h3_hud_parts_scale() - 0.5f * h3_hud_parts_text_width(narrow, height), y / h3_hud_parts_scale() - height,
+			height, rgb, alpha);
 	}
 }
 
@@ -696,14 +748,40 @@ int h3_hud_waypoints_goal(short local_player_index, long player_index, long goal
 			rgb = held;
 		}
 	}
-	if (!h3w_project(position, &x, &y))
-		return TRUE;
-	/* (bigger the further it is, across the chud globals' range over 0..30 world units: STAND-IN for the measured rule) */
 	distance = h3w_distance(local_player_index, position);
-	t = distance / 30.0f;
-	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-	scale = h3w.distance_scale[0] + (h3w.distance_scale[1] - h3w.distance_scale[0]) * t;
-	h3w_sprite_draw(marker, x, y, scale, rgb, 1.0f);
+	scale = h3w_distance_scale(distance);
+	(void)t;
+	if (h3w_project(position, &x, &y))
+	{
+		/* (on the view: the icon over a down chevron whose tip is on the
+		point; drawn over everything, walls too) */
+		short sequence = marker_sprites[marker].sequence, index = marker_sprites[marker].sprite;
+		float chevron = h3w_sprite_high(marker_sprites[_marker_chevron].sequence, marker_sprites[_marker_chevron].sprite, scale);
+		float icon;
+
+		if (marker == _marker_territory && goal_index >= 0)
+			index = number_sprites[goal_index % (long)NUMBEROF(number_sprites)];
+		icon = h3w_sprite_high(sequence, index, scale);
+		h3w_sprite_draw(_marker_chevron, x, y - 0.5f * chevron, scale, rgb, 1.0f);
+		/* (the icon's foot a third of the way down the chevron: the sprites
+		have room around their shapes) */
+		h3w_sprite_index_draw(sequence, index, x, y - 0.7f * chevron - 0.5f * icon, scale, 0.0f, rgb, 1.0f);
+	}
+	else
+	{
+		/* (off the view, behind it too: one chevron pointing out of the
+		side the point is on, at a fixed place beside the middle and a
+		little under it, dimmer) */
+		float wide = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+		float high = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+		float unit_size = h3_hud_parts_scale();
+		boolean left = h3w_on_left(position);
+
+		x = 0.5f * wide + (left ? -500.0f : 503.0f) * unit_size;
+		y = 0.5f * high + 23.0f * unit_size;
+		h3w_sprite_index_draw(marker_sprites[_marker_chevron].sequence, marker_sprites[_marker_chevron].sprite, x, y, scale,
+			left ? 1.5707964f : -1.5707964f, rgb, 0.83f);
+	}
 	if (h3w_log_on() && (game_time_get() % 30) == 0)
 		platform_log("h3 waypoints: goal %ld %s at %.0f %.0f, %.1f away, scale %.2f", goal_index, marker_sprites[marker].name, x, y,
 			distance, scale);
@@ -750,28 +828,50 @@ void h3_hud_waypoints_players(short local_player_index)
 			continue;
 		}
 		unit = unit_get(unit_index);
-		unit_get_head_position(unit_index, &head);
 		{
-			/* (where the head is drawn this frame, not where the last tick left it) */
+			/* (where he is drawn this frame, not where the last tick left him) */
 			real_point3d centre = unit->object.bounding_sphere_center, moved = centre;
 
 			render_interpolation_object_point(unit_index, &moved);
+			head = unit->object.position;
 			head.x += moved.x - centre.x, head.y += moved.y - centre.y, head.z += moved.z - centre.z;
 		}
-		/* (over the head: STAND-IN height) */
-		head.z += 0.25f;
-		if (unit->object.recent_body_damage > 0.0f || unit->object.recent_shield_damage > 0.0f)
+		/* (the triangle's tip 0.64 world units over his feet: the top of his head) */
+		head.z += 0.64f;
+		{
+			/* (firing: from his first shot, a couple of updates after the
+			trigger, until about a second after his last) */
+			long slot = iterator.datum_index & 0xFFFF;
+
+			if (slot >= 0 && slot < (long)NUMBEROF(h3w.fired))
+			{
+				long now = game_time_get();
+
+				if (unit->unit.primary_trigger > 0.0f)
+				{
+					if (h3w.fired[slot].last == NONE || now - h3w.fired[slot].last > 31 || now < h3w.fired[slot].last)
+						h3w.fired[slot].first = now;
+					h3w.fired[slot].last = now;
+				}
+				if (h3w.fired[slot].last != NONE && now >= h3w.fired[slot].first + 2 && now - h3w.fired[slot].last <= 31)
+					state = _navpoint_color_firing;
+			}
+		}
+		/* (taking damage: while his recent damage lasts - not measured) */
+		if (state == _navpoint_color_standing_by && (unit->object.recent_body_damage > 0.0f || unit->object.recent_shield_damage > 0.0f))
 			state = _navpoint_color_taking_damage;
-		else if (unit->unit.primary_trigger > 0.0f)
-			state = _navpoint_color_firing;
 		if (!h3w_project(&head, &x, &y))
 			continue;
-		h3w_sprite_draw(_marker_teammate, x, y, 1.0f, h3w_color(state), 1.0f);
 		{
 			struct waypoint_sprite const *sprite = &h3w.sprites[marker_sprites[_marker_teammate].sequence][marker_sprites[_marker_teammate].sprite];
-			float above = 0.5f * (float)(sprite->y1 - sprite->y0) * h3_hud_parts_scale() + 2.0f;
+			float scale = h3w_distance_scale(h3w_distance(local_player_index, &head)), unit_size = h3_hud_parts_scale();
+			float high = (float)(sprite->y1 - sprite->y0) * scale * unit_size;
 
-			h3w_name_draw(player->name, x, y - above, h3w_color(_navpoint_color_normal), 1.0f);
+			/* (drawn with its tip on the point; the name centred over it, its
+			foot a few pixels over the triangle, its letters the triangle's
+			height over 1.1 on the full screen at the largest size) */
+			h3w_sprite_draw(_marker_teammate, x, y - 0.5f * high, scale, h3w_color(state), 1.0f);
+			h3w_name_draw(player->name, x, y - high - 9.0f * scale * unit_size, 18.75f * scale * unit_size, h3w_color(_navpoint_color_normal), 1.0f);
 		}
 		if (h3w_log_on() && (game_time_get() % 30) == 0)
 			platform_log("h3 waypoints: teammate %ld at %.0f %.0f, colour %d", iterator.datum_index, x, y, (int)state);
