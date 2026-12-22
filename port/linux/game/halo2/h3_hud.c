@@ -2149,9 +2149,14 @@ static boolean score_display_draw(short local_player_index)
 			if (!text[0])
 				continue;
 			/* (Halo 3's full-screen HUD font; else the stroke font, its caps 12 units high) */
-			/* (a number starts at its point, as the 360's; the lines end at theirs) */
-			origin = item->render.input == CHUD_INPUT_SCORE_FRIENDLY || item->render.input == CHUD_INPUT_SCORE_ENEMY ? -1.0f :
-				item->placement.origin[0];
+			/* (a number starts at its point, its baseline 13 units over it - level with its bar's marker -, as the
+			360's frames show; the lines end at theirs) */
+			origin = item->placement.origin[0];
+			if (item->render.input == CHUD_INPUT_SCORE_FRIENDLY || item->render.input == CHUD_INPUT_SCORE_ENEMY)
+			{
+				origin = -1.0f;
+				y -= 13.0f;
+			}
 			if (h3_hud_scoreboard_text_draw(text, 6, x, y, origin, fabsf(scale[1]), output_color(&item->render, 0), h3_hud_fade))
 				continue;
 			tall = 12.0f * fabsf(scale[1]);
