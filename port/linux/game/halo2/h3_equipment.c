@@ -2069,6 +2069,70 @@ static void h3_team_colours_update(void)
 
 /* ---------- public code: the game */
 
+/* ---------- the level's own effects */
+
+enum { H3E_LEVEL_EFFECTS = 128 };
+
+static struct
+{
+	long count, seen_scenario;
+	boolean resolved;
+	struct
+	{
+		char name[128];
+		real_point3d point;
+		real_vector3d forward;
+		long tag, effect;
+	} places[H3E_LEVEL_EFFECTS];
+} h3e_level;
+
+void h3_level_effects_clear(void)
+{
+	memset(&h3e_level, 0, sizeof(h3e_level));
+	h3e_level.seen_scenario = NONE;
+}
+
+void h3_level_effect_add(char const *effect, float const point[3], float const forward[3])
+{
+	long i = h3e_level.count;
+
+	if (i >= H3E_LEVEL_EFFECTS || strlen(effect) >= sizeof(h3e_level.places[0].name))
+		return;
+	snprintf(h3e_level.places[i].name, sizeof(h3e_level.places[i].name), "%s", effect);
+	h3e_level.places[i].point.x = point[0], h3e_level.places[i].point.y = point[1], h3e_level.places[i].point.z = point[2];
+	h3e_level.places[i].forward.i = forward[0], h3e_level.places[i].forward.j = forward[1], h3e_level.places[i].forward.k = forward[2];
+	h3e_level.places[i].tag = h3e_level.places[i].effect = NONE;
+	h3e_level.count++;
+}
+
+/* each played again as it ends, for as long as the level is */
+static void h3e_level_effects_update(void)
+{
+	char const *markers[1] = { "" };
+	long i, found = 0;
+
+	if (h3e_level.count == 0 || !h3_level_direct_loaded() || game_time_get() < 2 || h3e_setting_off("HALO_H3_LEVEL_FX"))
+		return;
+	if (!h3e_level.resolved || h3e_level.seen_scenario != global_scenario_index)
+	{
+		h3e_level.resolved = TRUE;
+		h3e_level.seen_scenario = global_scenario_index;
+		for (i = 0; i < h3e_level.count; i++)
+		{
+			h3e_level.places[i].tag = tag_loaded('effe', h3e_level.places[i].name);
+			h3e_level.places[i].effect = NONE;
+			found += h3e_level.places[i].tag != NONE;
+		}
+		platform_log("h3 level: %ld of the level's %ld own effects found", found, h3e_level.count);
+	}
+	for (i = 0; i < h3e_level.count; i++)
+	{
+		if (h3e_level.places[i].tag != NONE && (h3e_level.places[i].effect == NONE || !datum_try_and_get(effect_data, h3e_level.places[i].effect)))
+			h3e_level.places[i].effect = effect_new_unattached_from_markers(h3e_level.places[i].tag, NONE, NULL, 1, markers,
+				&h3e_level.places[i].point, &h3e_level.places[i].forward, 1.0f, 1.0f, NULL, NULL, FALSE);
+	}
+}
+
 void h3_equipment_update(void)
 {
 	static long seen_serial = NONE;
@@ -2081,6 +2145,7 @@ void h3_equipment_update(void)
 	h3_team_colours_update();
 	/* (round 14: the spike's and firebomb's detonations) */
 	h3_grenades_update();
+	h3e_level_effects_update();
 	if (!h3e.any || !h3_level_direct_loaded())
 		return;
 	/* (a level begun again - a death in the campaign, a new round -: the
@@ -2460,6 +2525,17 @@ boolean h3_equipment_test_command(
 
 void h3_equipment_clear(void)
 {
+}
+
+void h3_level_effects_clear(void)
+{
+}
+
+void h3_level_effect_add(char const *effect, float const point[3], float const forward[3])
+{
+	(void)effect;
+	(void)point;
+	(void)forward;
 }
 
 long h3_equipment_blast(struct h3_cache *cache, long model_tag)

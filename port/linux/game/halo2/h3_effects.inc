@@ -475,6 +475,23 @@ H2_ALIGN static unsigned char const *h3fx_texel(unsigned char const *rgba, unsig
 	return rgba + 4 * (y * w + x);
 }
 
+/* whether a bitmap's first image holds light as it is (its curve byte: 1 the console's gamma, 2 a square, 5 sRGB; 3 and
+0 are read as they are) */
+H2_ALIGN static boolean h3fx_map_linear(struct h3_cache *cache, long bitmap)
+{
+	struct h3_cache_tag t;
+	unsigned long images;
+	long count;
+	unsigned char curve = 0;
+
+	if (!h3_cache_tag_get(cache, bitmap, &t) || !h3_cache_block(cache, t.address + 0x60, 0x30, &count, &images) || count <= 0 ||
+		!h3_cache_read(cache, images + 0x15, 1, &curve))
+	{
+		return FALSE;
+	}
+	return curve == 0 || curve == 3;
+}
+
 /* the sheet of a base map, palette and alpha map baked in Halo 3's look
 (h2fx.sheets' index), NONE. strip > 0 (a beam's thickness over its
 length): the image laid along a strip that wide across a square sheet - its
@@ -615,6 +632,17 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 				if (rects[rect_count][1] > rects[rect_count][0] && rects[rect_count][3] > rects[rect_count][2])
 					rect_count++;
 			}
+		}
+	}
+	/* (a map of light itself, not of its root: its colours made roots, as the rest of the sheet takes them) */
+	if (h3fx_sheet_light && !palettized && albedo != H3FX_ALBEDO_DISTORTION && h3fx_knob("HALO_H3_FX_MAP_CURVE") && h3fx_map_linear(cache, base))
+	{
+		if (h3fx.debug)
+			platform_log("h3 effects: sheet %s: a map of light", h3_cache_tag_name(cache, base));
+		for (i = 0; i < (long)(4 * w * h); i++)
+		{
+			if ((i & 3) != 3)
+				pixels[0][i] = (unsigned char)(sqrtf((float)pixels[0][i] / 255.0f) * 255.0f + 0.5f);
 		}
 	}
 	/* the look, per texel */
@@ -2903,6 +2931,43 @@ H2_ALIGN static void h3fx_beam_light(unsigned long beam, struct h3fx_light *ligh
 			shares[s][i] = most[i] > 0.0f ? h2fx_clamp01(h3fx_light_share(shares[s][i] / most[i], 3)) : 0.0f;
 }
 
+/* a light volume's profiles, count of them evenly along it: each one's thickness, and its light - its colour, intensity and
+alpha there - as a share of the most of it, which goes in *light (the next sheet's gain set, as h3fx_system_colour) */
+H2_ALIGN static void h3fx_volume_profiles(unsigned long volume, struct h3fx_light *light, long count, float thickness[], float shares[][3])
+{
+	struct h2fx_function thick, color, intensity, alpha;
+	float most[3] = { 0.0f, 0.0f, 0.0f };
+	long k, i;
+
+	h3fx_property_read(volume + 0xCC, &thick);
+	h3fx_property_read(volume + 0xEC, &color);
+	h3fx_property_read(volume + 0x10C, &alpha);
+	h3fx_property_read(volume + 0x12C, &intensity);
+	for (k = 0; k < count; k++)
+	{
+		float t = ((float)k + 0.5f) / (float)count;
+		float in = h2fx_scalar(&intensity, intensity.input == 0 ? t : 0.5f, 0.5f, 1.0f) *
+			h2fx_clamp01(h2fx_scalar(&alpha, alpha.input == 0 ? t : 0.5f, 0.5f, 1.0f));
+
+		thickness[k] = h2fx_scalar(&thick, thick.input == 0 ? t : 0.5f, 0.5f, 0.0f);
+		if (color.present && h2fx_function_is_color(&color))
+			h2fx_rgb(&color, color.input == 0 ? t : 0.5f, 0.5f, shares[k]);
+		else
+			shares[k][0] = shares[k][1] = shares[k][2] = 1.0f;
+		for (i = 0; i < 3; i++)
+		{
+			shares[k][i] = shares[k][i] * in > 0.0f ? shares[k][i] * in : 0.0f;
+			if (shares[k][i] > most[i])
+				most[i] = shares[k][i];
+		}
+	}
+	h3fx_light_make(most, 3, TRUE, light);
+	h3fx_sheet_gain_set(light->gain, TRUE);
+	for (k = 0; k < count; k++)
+		for (i = 0; i < 3; i++)
+			shares[k][i] = most[i] > 0.0f ? h2fx_clamp01(h3fx_light_share(shares[k][i] / most[i], 3)) : 0.0f;
+}
+
 /* a new emitter of a system part (h2fx.emitters', its fields as a still
 self-illuminated sprite's of one count), NULL */
 H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, short sheet, short blend, unsigned long part, short location,
@@ -3246,6 +3311,52 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					continue;
 				if (!(length > 0.0f))
 					length = 0.0f;
+				/* (its profiles in their places: a glow each a stretch of it, as thick and as bright as the volume is there - a bolt's
+				bright head and its thin tail. They were up to six at random along it, each at its thickest and brightest.
+				HALO_H3_FX_VOLUME_PROFILES=0: as before) */
+				if (length > 0.0f && h3fx_light_on() && h3fx_blend(h3fx_system_blend(v + 4)) == 3 && h3fx_knob("HALO_H3_FX_VOLUME_PROFILES"))
+				{
+					enum { PROFILES = 8 };
+					float thick[PROFILES], shares[PROFILES][3], fill = length / thickness, offset;
+					struct h2fx_function f;
+					long profiles = (long)(2.0f * fill + 0.5f), p, s, i, drawn = 0;
+
+					profiles = profiles < 3 ? 3 : profiles > PROFILES ? PROFILES : profiles;
+					/* (closer than a thickness: the light of that many) */
+					fill = fill < (float)profiles ? h3fx_light_share(fill / (float)profiles, 3) : 1.0f;
+					h3fx_property_read(v + 0x6C, &f);
+					offset = f.present ? h2fx_scalar(&f, 0.5f, 0.5f, 0.0f) : 0.0f;
+					h3fx_volume_profiles(v, &light, profiles, thick, shares);
+					sheet = h3fx_system_sheet(build, v + 4, 0, 0.0f, &blend);
+					h3fx_sheet_gain_set(NULL, FALSE);
+					for (p = 0; p < profiles && sheet != NONE; p++)
+					{
+						if (!(thick[p] > 0.0f) || !(shares[p][0] + shares[p][1] + shares[p][2] > 0.03f))
+							continue;
+						m = h3fx_system_emitter(event, tag, sheet, blend, q, location, held, light.times, 1.0f, 1.0f, &light);
+						if (!m)
+							break;
+						m->radius[0] = m->radius[1] = thick[p];
+						m->offset[0] = offset + ((float)p + 0.5f) * length / (float)profiles;
+						m->spins = TRUE;
+						m->attached = TRUE;
+						for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+							for (i = 0; i < 3; i++)
+								m->style.color[s][i] = h2fx_clamp01(light.times[i] * shares[p][i] * fill);
+						h2fx.emitter_count++;
+						drawn++;
+					}
+					if (h3fx.debug)
+						platform_log("h3 effects: light volume %s system %ld: length %.2f from %.2f thickness %.3f..%.3f, %ld of %ld profiles, %ld "
+							"layers, fill %.2f, life %.2f", h3_cache_tag_name(cache, tag), n, length, offset, thick[0], thick[profiles - 1], drawn,
+							profiles, light.layers, fill, held);
+					if (drawn > 0)
+					{
+						h3fx.volumes_made++;
+						made++;
+					}
+					continue;
+				}
 				h3fx_system_colour(v + 0xEC, v + 0x12C, v + 0x10C, rgb, &alpha, h3fx_blend(h3fx_system_blend(v + 4)), &light);
 				sheet = h3fx_system_sheet(build, v + 4, 0, 0.0f, &blend);
 				if (sheet == NONE)
@@ -3618,8 +3729,10 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 					unsigned long event = events + H3FXT_EVENT_SIZE * (unsigned long)e;
 					float from = at + h3_cache_readf(cache, event + H3FXT_EVENT_DELAY), to = from + h3_cache_readf(cache, event + H3FXT_EVENT_DELAY + 8);
 
-					/* (the events one after another: the fuel rod's wide trail a third of a second out, its thin one until then) */
-					at = to;
+					/* (the events one after another: the fuel rod's wide trail a third of a second out, its thin one until then;
+					an effect's of flag bit 1 beside one another) */
+					if (!(h3_cache_read32(cache, t.address + H3FXT_EFFE_FLAGS) & 2) || !h3fx_knob("HALO_H3_FX_BESIDE"))
+						at = to;
 					if (!h3_cache_block(cache, events + H3FXT_EVENT_SIZE * (unsigned long)e + H3FXT_EVENT_PARTS, H3FXT_PART_SIZE, &part_count, &parts))
 						continue;
 					for (j = 0; j < part_count; j++)
@@ -3738,6 +3851,182 @@ H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned lon
 					h3_cache_tag_name(cache, tag), k, e.distance, e.lifetime, e.exposure, e.gamma_enhance, e.gamma_reduce, e.filter[0], e.filter[1], e.filter[2]);
 		}
 	}
+}
+
+/* the entries an emitter writes in its event */
+H2_ALIGN static long h3fx_emitter_entries(struct h2fx_emitter const *m)
+{
+	return m->repeat > 0 ? m->repeat : 1;
+}
+
+/* the events of an effect whose events run beside one another (its flag bit 1), each its own delay after the effect
+starts, made this engine's, which run one after another: a new event at each time one starts, holding all that starts
+then, and at each time a steady stream ends. A stream is cut at those times, its count shared by time to the particle.
+More than an event holds goes into another of no length before it. FALSE: left as they are */
+H2_ALIGN static boolean h3fx_events_beside(struct h2fx_effect *e)
+{
+	enum { SAME = 6 };   /* (thousandths of a second: times this near are one) */
+	struct h2fx_event made[H2FX_MAXIMUM_EVENTS];
+	float start[H2FX_MAXIMUM_EVENTS], lasts[H2FX_MAXIMUM_EVENTS], times[2 * H2FX_MAXIMUM_EVENTS], end = 0.0f;
+	short place[H2FX_MAXIMUM_EVENTS], held[2 * H2FX_MAXIMUM_EVENTS];
+	long entries[H2FX_MAXIMUM_EVENTS], streams[H2FX_MAXIMUM_EVENTS], parts[H2FX_MAXIMUM_EVENTS];
+	long time_count = 0, made_count = 0, emitter_count = h2fx.emitter_count, extra = 0, k, n, i, j;
+	boolean loops = e->loop_start != NONE;
+
+	if (e->event_count < 2)
+		return FALSE;
+	for (k = 0; k < e->event_count; k++)
+	{
+		start[k] = 0.5f * (e->events[k].delay[0] + e->events[k].delay[1]);
+		lasts[k] = 0.5f * (e->events[k].duration[0] + e->events[k].duration[1]);
+		entries[k] = streams[k] = parts[k] = 0;
+		/* (a loop: only one of all its events at once, each as long) */
+		if (e->events[k].skip > 0.0f || !(start[k] >= 0.0f) || !(lasts[k] >= 0.0f) ||
+			(loops && (e->loop_start != 0 || start[k] > 0.0f || fabsf(lasts[k] - lasts[0]) > 0.001f)))
+		{
+			return FALSE;
+		}
+		if (start[k] + lasts[k] > end)
+			end = start[k] + lasts[k];
+	}
+	for (n = e->first_emitter; n < emitter_count; n++)
+	{
+		struct h2fx_emitter const *m = &h2fx.emitters[n];
+
+		if (m->event < 0 || m->event >= e->event_count)
+			return FALSE;
+		if (m->distribution != 0 && !loops)
+			streams[m->event] += h3fx_emitter_entries(m);
+		else
+			entries[m->event] += h3fx_emitter_entries(m);
+	}
+	for (n = e->first_part; n < h2fx.part_count; n++)
+	{
+		if (h2fx.parts[n].event < 0 || h2fx.parts[n].event >= e->event_count)
+			return FALSE;
+		parts[h2fx.parts[n].event]++;
+	}
+	/* the times, in order */
+	for (k = 0; k < 2 * e->event_count; k++)
+	{
+		float at = k < e->event_count ? start[k] : start[k - e->event_count] + lasts[k - e->event_count];
+
+		if (k >= e->event_count && streams[k - e->event_count] == 0)
+			continue;
+		for (i = 0; i < time_count && times[i] < at - 0.001f * SAME; i++)
+			;
+		if (i < time_count && times[i] <= at + 0.001f * SAME)
+			continue;
+		for (j = time_count++; j > i; j--)
+			times[j] = times[j - 1];
+		times[i] = at;
+	}
+	/* what starts at each */
+	for (i = 0; i < time_count; i++)
+	{
+		long used = 0, used_parts = 0, across = 0;
+		boolean open = FALSE;
+
+		for (k = 0; k < e->event_count; k++)
+		{
+			if (streams[k] > 0 && start[k] <= times[i] + 0.001f * SAME && start[k] + lasts[k] > times[i] + 0.001f * SAME)
+			{
+				across += streams[k];
+				extra += streams[k];
+			}
+		}
+		if (across > MAXIMUM_EFFECT_PARTICLES_PER_EVENT)
+			return FALSE;
+		for (k = 0; k <= e->event_count; k++)
+		{
+			/* (last, the streams that run on from here: in the event that lasts) */
+			long wants = k < e->event_count ? entries[k] : across, wants_parts = k < e->event_count ? parts[k] : 0;
+			struct h2fx_event *o;
+
+			if (k < e->event_count && fabsf(start[k] - times[i]) > 0.001f * SAME)
+				continue;
+			if (!open || used + wants > MAXIMUM_EFFECT_PARTICLES_PER_EVENT || used_parts + wants_parts > MAXIMUM_EFFECT_PARTS_PER_EVENT ||
+				(k < e->event_count && e->events[k].screen_effect_count > 0 && made[made_count - 1].screen_effect_count > 0))
+			{
+				if (made_count >= H2FX_MAXIMUM_EVENTS)
+					return FALSE;
+				memset(&made[made_count], 0, sizeof(made[0]));
+				made[made_count].acceleration_location[0] = made[made_count].acceleration_location[1] = NONE;
+				made_count++;
+				used = used_parts = 0;
+				open = TRUE;
+			}
+			o = &made[made_count - 1];
+			used += wants, used_parts += wants_parts;
+			if (k < e->event_count)
+			{
+				place[k] = (short)(made_count - 1);
+				if (e->events[k].screen_effect_count > 0)
+				{
+					o->screen_effect = e->events[k].screen_effect;
+					o->screen_effect_count = e->events[k].screen_effect_count;
+					o->screen_effect_location = e->events[k].screen_effect_location;
+				}
+			}
+		}
+		held[i] = (short)(made_count - 1);
+		made[made_count - 1].duration[0] = made[made_count - 1].duration[1] =
+			i + 1 < time_count ? times[i + 1] - times[i] : end > times[i] ? end - times[i] : 0.0f;
+	}
+	if (!h2fx_room((void **)&h2fx.emitters, &h2fx.emitter_capacity, h2fx.emitter_count + extra, 64 + extra, H2FX_MAXIMUM_EMITTERS,
+		sizeof(*h2fx.emitters)))
+	{
+		return FALSE;
+	}
+	made[0].delay[0] = made[0].delay[1] = times[0];
+	for (n = e->first_part; n < h2fx.part_count; n++)
+		h2fx.parts[n].event = place[h2fx.parts[n].event];
+	for (n = e->first_emitter; n < emitter_count; n++)
+	{
+		struct h2fx_emitter whole = h2fx.emitters[n];
+		long most = h3fx_emitter_entries(&whole);
+		boolean first = TRUE;
+
+		k = whole.event;
+		if (whole.distribution == 0 || loops || !(lasts[k] > 0.0f))
+		{
+			h2fx.emitters[n].event = place[k];
+			continue;
+		}
+		for (i = 0; i < time_count; i++)
+		{
+			float from = (times[i] - start[k]) / lasts[k], to = ((i + 1 < time_count ? times[i + 1] : end) - start[k]) / lasts[k];
+			struct h2fx_emitter *m;
+			long count[2], c;
+
+			if (from < -0.001f * SAME / lasts[k] || from > 1.0f - 0.001f * SAME / lasts[k])
+				continue;
+			from = from < 0.0f ? 0.0f : from;
+			to = to > 1.0f - 0.001f * SAME / lasts[k] ? 1.0f : to;
+			for (c = 0; c < 2; c++)
+				count[c] = (long)((float)(whole.count[c] * most) * to + 0.5f) - (long)((float)(whole.count[c] * most) * from + 0.5f);
+			if (count[1] < count[0])
+				count[1] = count[0];
+			if (count[1] <= 0 && !first)
+				continue;
+			m = first ? &h2fx.emitters[n] : &h2fx.emitters[h2fx.emitter_count++];
+			*m = whole;
+			m->event = held[i];
+			m->repeat = (short)(count[1] > H2FX_ENTRY_COUNT ? (count[1] + H2FX_ENTRY_COUNT - 1) / H2FX_ENTRY_COUNT : 1);
+			m->count[0] = (short)(count[0] / m->repeat);
+			m->count[1] = (short)(count[1] / m->repeat);
+			first = FALSE;
+		}
+	}
+	if (h3fx.debug)
+	{
+		for (k = 0; k < e->event_count; k++)
+			platform_log("h3 effects: %s event %ld: from %.3f for %.3f s%s, in event %d of %ld", e->name, k, start[k], lasts[k],
+				streams[k] ? " (a stream)" : "", (int)place[k], made_count);
+	}
+	memcpy(e->events, made, made_count * sizeof(made[0]));
+	e->event_count = made_count;
+	return TRUE;
 }
 
 /* a Halo 3 effect made (h2fx.effects' index), NONE if none of it can be */
@@ -3892,6 +4181,13 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 		e->loop_start = NONE;
 	if (e->location_count == 0)
 		h2fx_location(e, "");
+	if ((h3_cache_read32(cache, t.address + H3FXT_EFFE_FLAGS) & 2) && !h3fx.first_event && h3fx_knob("HALO_H3_FX_BESIDE"))
+	{
+		boolean beside = h3fx_events_beside(e);
+
+		if (h3fx.debug && !beside && e->event_count > 1)
+			platform_log("h3 effects: %s: its events left one after another", e->name);
+	}
 	e->emitter_count = h2fx.emitter_count - e->first_emitter;
 	if (h3fx.debug)
 		platform_log("h3 effects: %s: %ld events, %ld emitters, %ld locations, loop start %d", e->name, e->event_count, e->emitter_count,
@@ -4665,6 +4961,76 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 		platform_log("h3 effects: %ld of the equipment's effects made", made);
 }
 
+/* the scenario's effect scenery (its placements 0x1B0, 0x54 each: its palette's index 0, flags 4 - 1 and 8 not placed
+by itself -, position 8, yaw, pitch and roll 0x14; its palette 0x1BC, 0x30 each): an object with no model, whose attached
+effects run where it stands, along its up. The effect's loop alone, played again as it ends (h3_equipment.c) */
+H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long placement_count, palette_count, attachment_count, i, k, placed = 0;
+	unsigned long placements, palette, attachments;
+	struct h3_cache_tag scenario;
+
+	h3_level_effects_clear();
+	if (!h3fx_knob("HALO_H3_LEVEL_FX") || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario) ||
+		!h3_cache_block(cache, scenario.address + 0x1B0, 0x54, &placement_count, &placements) ||
+		!h3_cache_block(cache, scenario.address + 0x1BC, 0x10, &palette_count, &palette))
+	{
+		return;
+	}
+	for (i = 0; i < placement_count; i++)
+	{
+		unsigned long at = placements + 0x54 * (unsigned long)i;
+		long kind = h3_cache_read16(cache, at), object;
+		float point[3], angles[3], up[3];
+		struct h3_cache_tag t;
+
+		if (h3fx.debug)
+			platform_log("h3 effects: effect scenery %ld of %ld: kind %ld of %ld, flags %08lx", i, placement_count, kind, palette_count,
+				(unsigned long)h3_cache_read32(cache, at + 4));
+		if (kind < 0 || kind >= palette_count || (h3_cache_read32(cache, at + 4) & 9))
+			continue;
+		object = h3_cache_reference(cache, palette + 0x10 * (unsigned long)kind);
+		if (object == NONE || !h3_cache_tag_get(cache, object, &t) || t.group_tag != 'efsc' ||
+			!h3_cache_block(cache, t.address + 0xBC, 0x20, &attachment_count, &attachments))
+		{
+			continue;
+		}
+		for (k = 0; k < 3; k++)
+		{
+			point[k] = h3_cache_readf(cache, at + 8 + 4 * (unsigned long)k);
+			angles[k] = h3_cache_readf(cache, at + 0x14 + 4 * (unsigned long)k);
+		}
+		up[0] = -cosf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) + sinf(angles[0]) * sinf(angles[2]);
+		up[1] = -sinf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) - cosf(angles[0]) * sinf(angles[2]);
+		up[2] = cosf(angles[1]) * cosf(angles[2]);
+		for (k = 0; k < attachment_count; k++)
+		{
+			unsigned long a = attachments + 0x20 * (unsigned long)k;
+			long tag = h3_cache_reference(cache, a);
+			struct h3_cache_tag e;
+			short effect, loop;
+
+			if (h3_cache_read32(cache, a) != 'effe' || tag == NONE || !h3_cache_tag_get(cache, tag, &e) || !e.address)
+				continue;
+			loop = h3_cache_read16(cache, e.address + H3FXT_EFFE_LOOP_START);
+			h3fx.first_event = loop > 0 ? loop : 0;
+			effect = h3fx_effect_made(build, tag);
+			h3fx.first_event = 0;
+			if (h3fx.debug)
+				platform_log("h3 effects: effect scenery %ld at %.2f %.2f %.2f up %.2f %.2f %.2f: %s: %s", i, point[0], point[1], point[2], up[0], up[1],
+					up[2], h3_cache_tag_name(cache, tag), effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
+			if (effect == NONE)
+				continue;
+			h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
+			h3_level_effect_add(h2fx.effects[effect].name, point, up);
+			placed++;
+		}
+	}
+	if (placed)
+		platform_log("h3 effects: %ld of the level's effect scenery made", placed);
+}
+
 /* (h3-fx1) an effect of nothing (one event, no particles, no lights or decals of its own) made in a place
 whose stand-in's particles, lights and decals go and its sounds stay: a Halo 3 weapon's charging effect */
 H2_ALIGN static short h3fx1_empty_effect(char const *name)
@@ -5393,6 +5759,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 	}
 	h3fx.build = NULL;
 	h3fx_equipment_purposes(build);
+	h3fx_scenery_purposes(build);
 	h3fx_powerup_purposes(build);
 	h3fx.build = NULL;
 }
