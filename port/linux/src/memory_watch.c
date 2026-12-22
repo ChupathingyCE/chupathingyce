@@ -412,11 +412,6 @@ unsigned long memory_watch_serial(void)
 	return current_generation;
 }
 
-BOOL memory_watch_active(void)
-{
-	return watch_active;
-}
-
 #ifdef HALO_64BIT
 /* the part of a host range inside the contiguous window, as Xbox addresses */
 static BOOL clip_to_window(void *address, unsigned int size, unsigned int *start, unsigned int *clipped_size)

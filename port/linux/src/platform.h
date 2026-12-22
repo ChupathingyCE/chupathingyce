@@ -419,9 +419,6 @@ unsigned long memory_watch_generation(unsigned long address, unsigned long size)
 /* changes whenever any page's generation does: while it stays the same, so
 do all generations */
 unsigned long memory_watch_serial(void);
-/* whether writes are being watched (memory_watch_initialize took): without
-it, no generation ever changes */
-BOOL memory_watch_active(void);
 /* call before the host itself (read(), the kernel) writes into the range */
 void memory_watch_prepare_write(void *address, unsigned long size);
 /* the range was remapped or reprotected: treat it as written and unwatched */

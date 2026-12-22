@@ -6825,24 +6825,17 @@ static void bg_draw_vertices(D3DPRIMITIVETYPE type, unsigned long start, unsigne
 
 static void bg_draw_indexed(D3DPRIMITIVETYPE type, unsigned long count, const WORD *indices)
 {
-	unsigned long minimum, maximum, address, size = count * sizeof(WORD), generation = 0;
-	BOOL watched;
+	unsigned long minimum = 0xffff, maximum = 0, index;
 
 	if (!count || !indices)
 		return;
-	/* (the same ranges are drawn frame after frame: index_extent keeps their
-	smallest and largest index by their pages' write generation, as the
-	OpenGL path does. Their pages are watched from their first draw on, so a
-	write is seen; indices outside the window are read each time) */
-	address = (unsigned long)XBOX_ADDRESS(indices);
-	watched = memory_watch_active() && address >= PLATFORM_CONTIGUOUS_BASE &&
-		address - PLATFORM_CONTIGUOUS_BASE + size <= PLATFORM_CONTIGUOUS_SIZE;
-	if (watched)
+	for (index = 0; index < count; index++)
 	{
-		memory_watch_protect(address, size);
-		generation = memory_watch_generation(address, size);
+		if (indices[index] < minimum)
+			minimum = indices[index];
+		if (indices[index] > maximum)
+			maximum = indices[index];
 	}
-	index_extent(indices, count, generation, watched, &minimum, &maximum);
 	/* (the vertices from the base vertex on: index i is vertex base + i;
 	the indices are drawn made relative to the first vertex staged) */
 	bg_draw(type, FALSE, device.base_vertex_index + minimum, maximum - minimum + 1, indices, count, minimum);

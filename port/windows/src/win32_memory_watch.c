@@ -157,11 +157,6 @@ unsigned long memory_watch_serial(void)
 	return (unsigned long)current_generation;
 }
 
-BOOL memory_watch_active(void)
-{
-	return watch_active;
-}
-
 unsigned long memory_watch_generation(unsigned long address, unsigned long size)
 {
 	unsigned long first, last, page, newest = 0;
