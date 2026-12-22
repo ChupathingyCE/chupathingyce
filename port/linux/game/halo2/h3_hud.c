@@ -1529,15 +1529,20 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 			out[3] = t[3] * scalar[3];
 		}
 		/* (a meter whose second scalar is its animations' flash - the bullets, the red sprites behind a weapon's panel,
-		the shield bar's glow -: the flash brings in its fourth colour, the flash colour, and the empty part's full
-		alpha. INFERRED, as the shield meter's flash below: not measured) */
+		the shield bar's glow -: the flash brings its empty part to its fourth colour, the flash colour, at full alpha;
+		the filled part stays as it is - the rounds left stay blue while the spent ones flash red -, but for a sprite
+		whose empty colour is its flash colour, a flash and nothing else, which turns that colour whole) */
 		if (render->output_scalar[1] == 6 && scalar[1] > 0.0f)
 		{
 			float flash = scalar[1] > 1.0f ? 1.0f : scalar[1];
+			boolean empty = !(255.0f * t[2] - scalar[0] < 0.5f);
 
-			for (k = 0; k < 3; k++)
-				out[k] += (d[k] - out[k]) * flash;
-			if (!(255.0f * t[2] - scalar[0] < 0.5f))
+			if (empty || render->output_color[2] == render->output_color[3])
+			{
+				for (k = 0; k < 3; k++)
+					out[k] += (d[k] - out[k]) * flash;
+			}
+			if (empty)
 				out[3] = t[3] * (scalar[3] + (1.0f - scalar[3]) * flash);
 		}
 		break;

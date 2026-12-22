@@ -61,6 +61,12 @@ played - the HUD as before).
 
 #if !(defined(HALO_VITA) || defined(HALO_GXM_NULL))
 
+#undef malloc
+#undef free
+#undef calloc
+#undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+
 void platform_log(char const *format, ...);
 real render_interpolation_fraction(void);
 unsigned long long vita_host_time_us(void);
