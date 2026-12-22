@@ -33,6 +33,10 @@ boolean h2_rules_jump_pressed(long player_index, boolean test);
 /* (bipeds.c) the player jumped: his hold starts no other jump */
 void h2_rules_jumped(long player_index);
 
+/* (weapons.c) walking over a weapon like one's own takes its loaded rounds
+as well as its spare ones: a Halo 2 level's */
+boolean h2_rules_ammo_from_loaded(void);
+
 /* (game_engine.c) whether a game of 5 or more players has fewer grenades
 (fewer lying about, fewer carried), as Halo CE's: not on a Halo 2 level */
 boolean h2_rules_grenades_by_player_count(void);
