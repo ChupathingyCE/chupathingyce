@@ -5423,6 +5423,13 @@ static void h2_sound_classes_halo2(boolean halo2)
 				mix_read ? mix_stereo_to_3d_db : 0.f);
 		}
 	}
+	/* (and Halo 2's Doppler shift in the SDL mixer; HALO_H2_SOUND_DOPPLER=0
+	keeps DirectSound's: a test's) */
+	{
+		extern int dsound_sdl_doppler_halo2;
+
+		dsound_sdl_doppler_halo2 = halo2 && setting("HALO_H2_SOUND_DOPPLER", 1);
+	}
 }
 
 /* (the tables a level that went had: kept until the sound cache has let go
