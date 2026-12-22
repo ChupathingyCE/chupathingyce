@@ -566,14 +566,15 @@ static float h3w_distance(short local_player_index, real_point3d const *point)
 }
 
 /* a waypoint's size by its distance from the camera: the chud globals'
-range (largest near, within 10 world units; smallest from 20; straight
-between), as a fraction of the sprite's own size on the sheet (the largest) */
+range, its largest (1.75) near, then shrinking as an object of fixed size
+in the world would (19.75 over the distance) down to its smallest (1); as
+a fraction of the sprite's own size on the sheet, which is the largest */
 static float h3w_distance_scale(float distance)
 {
-	float t = (distance - 10.0f) / 10.0f;
+	float scale = distance > 0.0f ? 19.75f / distance : 1.75f;
 
-	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-	return (1.75f + (1.0f - 1.75f) * t) / 1.75f;
+	scale = scale < 1.0f ? 1.0f : scale > 1.75f ? 1.75f : scale;
+	return scale / 1.75f;
 }
 
 /* the local player's biped HUD's colours (0 the Spartan's, 1 the Elite's) */
