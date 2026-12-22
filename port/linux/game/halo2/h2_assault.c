@@ -773,6 +773,50 @@ static void h2a_event(long event, long cause_player_index, long cause_team, long
 
 /* ---------- the host's bombs */
 
+/* the bomb out of whoever holds it (in hands or holstered: a unit's
+inventory is not in the map, where it is to be put), no "dropped" told;
+FALSE no holder found to drop it */
+static boolean h2a_bomb_free(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	long owner_index = NONE;
+	boolean dropped;
+
+	if (!TEST_FLAG(weapon->item.flags, _item_attached_to_unit_bit) && weapon->object.parent_object_index == NONE)
+		return TRUE;
+	if (weapon->object.parent_object_index != NONE &&
+		object_try_and_get_and_verify_type(weapon->object.parent_object_index, _object_mask_unit))
+	{
+		owner_index = weapon->object.parent_object_index;
+	}
+	else
+	{
+		struct object_iterator units;
+
+		object_iterator_new(&units, _object_mask_unit, 0);
+		while (owner_index == NONE && object_iterator_next(&units))
+		{
+			if (unit_has_weapon(units.index, weapon_index))
+				owner_index = units.index;
+		}
+	}
+	h2a.planting = TRUE;
+	dropped = owner_index != NONE && unit_drop_weapon(owner_index, weapon_index);
+	h2a.planting = FALSE;
+	if (!dropped)
+		platform_log("assault: no unit holds the bomb it is attached to (object %lx)", (unsigned long)weapon_index);
+	return dropped;
+}
+
+/* the bomb put at a point (out of its holder first) */
+static boolean h2a_bomb_place(long weapon_index, real_point3d const *point)
+{
+	if (!h2a_bomb_free(weapon_index))
+		return FALSE;
+	game_engine_flag_reset(weapon_index, point);
+	return TRUE;
+}
+
 static void h2a_bomb_home(long slot)
 {
 	long weapon_index = h2a.bombs[slot];
@@ -784,7 +828,7 @@ static void h2a_bomb_home(long slot)
 	h2a.arming_plates[slot] = NONE;
 	h2a.dropped_ticks[slot] = 0;
 	if (weapon_index != NONE && weapon_try_and_get(weapon_index))
-		game_engine_flag_reset(weapon_index, &h2a.spawns[slot].point);
+		h2a_bomb_place(weapon_index, &h2a.spawns[slot].point);
 }
 
 static void h2a_bomb_create(long slot)
@@ -1003,11 +1047,9 @@ static void h2a_plant(long slot, long carrier, long plate)
 	long weapon_index = h2a.bombs[slot];
 	long absolute_index = h2a_absolute(carrier);
 
-	h2a.planting = TRUE;
-	if (player->unit_index != NONE && unit_has_weapon(player->unit_index, weapon_index))
-		unit_drop_current_weapon(player->unit_index, TRUE);
-	h2a.planting = FALSE;
-	game_engine_flag_reset(weapon_index, &h2a.plates[plate].point);
+	(void)player;
+	if (!h2a_bomb_place(weapon_index, &h2a.plates[plate].point))
+		return;
 	h2a.carriers[slot] = NONE;
 	h2a.planted[slot] = TRUE;
 	h2a.fuses[slot] = MAX(h2a.fuse_ticks, 1);
