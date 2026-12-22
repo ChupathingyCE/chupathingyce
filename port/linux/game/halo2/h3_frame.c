@@ -105,7 +105,7 @@ range's top - measured against Xenia's frames of the menu: h3_frame_render */
 static struct
 {
 	boolean read;
-	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least, round5, snapped;
+	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least, round5, snapped, meter_units;
 	float snap_values[5];
 	int snap_count;
 	boolean stops_set;
@@ -218,6 +218,7 @@ static void frame_settings_read(void)
 	frame_state.exposure_follow = setting_float("HALO_H3_EXPOSURE_FOLLOW", 1.0f);
 	frame_state.meter_center = setting_float("HALO_H3_METER_CENTER", 0.0f);
 	frame_state.meter_360 = setting_on("HALO_H3_METER_360", TRUE);
+	frame_state.meter_units = setting_on("HALO_H3_METER_UNITS", TRUE);
 	frame_state.history_updates = setting_float("HALO_H3_EXPOSURE_HISTORY", 64.0f);
 	frame_state.bloom_scale = setting_float("HALO_H3_BLOOM_SCALE", 1.0f);
 	frame_state.sky_white = setting_float("HALO_H3_SKY_WHITE", 0.65f);
@@ -888,7 +889,12 @@ void h3_frame_render(void)
 		double now = frame_seconds();
 		float reading = cells_valid ? measured_360[2] :
 			measured[0] + (measured[1] - measured[0]) * (f->anti_bloom < 0.0f ? 0.0f : f->anti_bloom > 1.0f ? 1.0f : f->anti_bloom);
-		float scene = reading - frame_state.stops;
+		/* (the meter in the 360's units. The 360 meters the frame it drew, and that frame holds the light x its exposure
+		constant, 2^stops / the tone curve's white (1.4938); this pass's frame holds the light x 2^stops, so its meter
+		read 0.58 stops over the 360's and the exposure settled that far under: Guardian's views in the 360's own order
+		were shown at 1.26..1.62 stops where the 360 goes from 1.73 to 2.14. HALO_H3_METER_UNITS=0: as before) */
+		float units = frame_state.meter_units && parameters.tone[0] > 1.0f ? log2f(parameters.tone[0]) : 0.0f;
+		float scene = reading - units - frame_state.stops;
 		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
 
