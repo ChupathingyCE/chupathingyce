@@ -6835,6 +6835,7 @@ void game_engine_render_nav_points(
 						/* port: nav points in view only have no arrow at the
 						screen's edge, and Headhunter's skull falls back to
 						King's crown in a view whose HUD has no skull */
+						HALO2(if (!__extension__ ({ extern int h3_hud_waypoints_goal(short, long, long, real_point3d const *, short, short, long, short); h3_hud_waypoints_goal(local_player_index, player_index, goal_index, &global_goal[goal_index].position, global_goal[goal_index].nav_index, global_goal[goal_index].team_index, global_goal[goal_index].player_index, render_type); /* port: a Halo 3 level's goals as its own waypoints (h3_hud_waypoints.c) */ })))
 						hud_render_nav_point(
 							local_player_index,
 							&global_goal[goal_index].position,

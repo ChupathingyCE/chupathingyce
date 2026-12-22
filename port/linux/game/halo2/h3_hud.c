@@ -2703,3 +2703,24 @@ void h3_hud_parts_text(char const *text, float x, float y, float height, float c
 {
 	text_draw(text, x, y, height, rgb, alpha);
 }
+
+boolean h3_hud_parts_premultiplied(void)
+{
+	return hud_premultiplied();
+}
+
+pixel32 h3_hud_parts_color(float const *rgb, float alpha, boolean premultiplied)
+{
+	boolean gamma = h3_hud_gamma();
+	float a = alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha, f = premultiplied ? a : 1.0f;
+	pixel32 color = (pixel32)(255.0f * a + 0.5f) << 24;
+	short k;
+
+	for (k = 0; k < 3; k++)
+	{
+		float c = f * (rgb[k] < 0.0f ? 0.0f : rgb[k] > 1.0f ? 1.0f : rgb[k]);
+
+		color |= (pixel32)(255.0f * (gamma ? hud_encode(c) : c) + 0.5f) << (16 - 8 * k);
+	}
+	return color;
+}
