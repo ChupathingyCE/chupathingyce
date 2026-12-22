@@ -20,7 +20,9 @@ list multiplayer\team_names in the teams' order, for "#cause_team" and
 Who is told what: an event has a cause player or team and an effect player
 or team. Each local player gets the line of the most particular audience
 he is in - the cause player's, the effect player's, the cause team's, the
-effect team's, everyone's - less the entries that leave his audience out.
+effect team's, everyone's - less the entries that leave his audience out;
+the cause player only ever the cause player's entry (picking up the ball
+tells the one who did nothing).
 The names stand for "#cause_player", "#effect_player", "#cause_team" and
 "#effect_team". The entry's sound goes to the announcer's queue once.
 
@@ -540,7 +542,8 @@ static boolean h3hm_tell(int list, int event, long cause_player_index, long effe
 		{
 			int kind, number, audience;
 
-			if (!in[order[a]])
+			/* (the cause player is told only his own entry: none, nothing) */
+			if (!in[order[a]] || (in[H3HM_AUDIENCE_CAUSE_PLAYER] && order[a] != H3HM_AUDIENCE_CAUSE_PLAYER))
 				continue;
 			for (k = 0; k < H3HM_EVENTS && h3_medals_event_entry(k, &kind, &number, &audience, &text, &sound); k++)
 			{
