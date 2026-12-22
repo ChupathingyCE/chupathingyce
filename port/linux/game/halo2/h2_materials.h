@@ -50,7 +50,7 @@ enum
 	H2_MATERIAL_EXTENSION_SIZE = 0x18,
 	/* the materials' part of the level builder's version (the level file's
 	header 0x710): a file made by another is made again */
-	H2_MATERIALS_BUILDER_VERSION = 18,   /* (18: tex_bump_detail_blend_specular_dblmult read; 17: the fusion coils' glow the model's own, by their health - no plasma pass; 16 (birchwood-h2 r9): model shaders carry their lightmap type and lightmap specular brightness; 15: model shaders carry their own specular type; 14 (r03a r16): detail blend terrains, env clamped combined; 13 (r03a r7): prt templates marked; 12 (r03a r4): tex_bump_dprs_env's own environment map pass flagged) */
+	H2_MATERIALS_BUILDER_VERSION = 19,   /* (19: tex_bump_illum_no_specular and tex_bump_env_illum_tiling_specular read; 18: tex_bump_detail_blend_specular_dblmult read; 17: the fusion coils' glow the model's own, by their health - no plasma pass; 16 (birchwood-h2 r9): model shaders carry their lightmap type and lightmap specular brightness; 15: model shaders carry their own specular type; 14 (r03a r16): detail blend terrains, env clamped combined; 13 (r03a r7): prt templates marked; 12 (r03a r4): tex_bump_dprs_env's own environment map pass flagged) */
 	/* a model shader's (shader_model) extension: in its reserved bytes after
 	the change colour source (0x4E-0x6B, zero in every Halo CE shader) */
 	H2_MODEL_MATERIAL_MAGIC = 0x68326D6F, /* 'h2mo' */
@@ -444,11 +444,16 @@ boolean h2_material_lightmap_program(
 	boolean alpha_tested);
 
 /* whether the specular lightmap pass draws Halo 2's specular for it (the
-full tier, a specular colour), and its program */
+full tier, a specular colour, bgfx's device), its program set (NULL: the
+device's own again; 1 masked by the blend, 2 in the program - the base map
+in stage 2) and the program's text */
 boolean h2_material_specular_wanted(
 	struct h2_material_extension const *extension);
-void h2_material_specular_program(
+int h2_material_specular_program(
 	struct h2_material_extension const *extension,
-	void *pixel_shader);
+	float bump_scale_u,
+	float bump_scale_v);
+char const *h2_material_specular_source(
+	void);
 
 #endif

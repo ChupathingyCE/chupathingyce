@@ -113,6 +113,7 @@ long h3_obj8_model_definition(void);
 long h3_obj8_model_object(void);
 int h3_obj8_dominant(float direction[3], float intensity[3]);
 int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]);
+int h3_obj8_probe_bounce(float bounce[3]);
 float h3_obj8_light_scale(void);
 void h3_obj8_point_lights_get(float out[2][12]);
 int h3_model_obj8_is_active(void);
@@ -832,6 +833,18 @@ int h3_obj8_wanted(void const *shader, int environment)
 	return h3o8_record_of(shader, environment) != NULL;
 }
 
+/* (an area table's two functions, written out for each table's sampler: a program for bgfx may not hand a sampler to a
+function) */
+#define H3O8_TABLE_SOURCE(n) \
+	"vec3 table" #n "_texel(ivec2 p) { return (texelFetch(tex" #n ", p, 0).rgb * 65280.0 + texelFetch(tex" #n ", p + ivec2(0, 32), 0).rgb * 255.0) / 65535.0 * 32.0 - 1.0; }\n" \
+	"vec3 table" #n "_at(vec2 uv)\n" \
+	"{\n" \
+	"	vec2 p = clamp(uv * 32.0 - 0.5, 0.0, 31.0);\n" \
+	"	ivec2 i = ivec2(floor(p)), j = min(i + 1, ivec2(31));\n" \
+	"	vec2 f = p - vec2(i);\n" \
+	"	return mix(mix(table" #n "_texel(i), table" #n "_texel(ivec2(j.x, i.y)), f.x), mix(table" #n "_texel(ivec2(i.x, j.y)), table" #n "_texel(j), f.x), f.y);\n" \
+	"}\n"
+
 static char const h3o8_source[] =
 	"#version 450 core\n"
 	"in vec4 xD0;\n"
@@ -900,14 +913,8 @@ static char const h3o8_source[] =
 	"}\n"
 	/* (an area table's texel - 16 bits a value over two rows, h3_cube.inc - and the table at a point: the four texels
 	round it blended, the edges clamped; texel (column, row) sits at ((column + 0.5) / 32, (row + 0.5) / 32)) */
-	"vec3 table_texel(sampler2D t, ivec2 p) { return (texelFetch(t, p, 0).rgb * 65280.0 + texelFetch(t, p + ivec2(0, 32), 0).rgb * 255.0) / 65535.0 * 32.0 - 1.0; }\n"
-	"vec3 table_at(sampler2D t, vec2 uv)\n"
-	"{\n"
-	"	vec2 p = clamp(uv * 32.0 - 0.5, 0.0, 31.0);\n"
-	"	ivec2 i = ivec2(floor(p)), j = min(i + 1, ivec2(31));\n"
-	"	vec2 f = p - vec2(i);\n"
-	"	return mix(mix(table_texel(t, i), table_texel(t, ivec2(j.x, i.y)), f.x), mix(table_texel(t, ivec2(i.x, j.y)), table_texel(t, j), f.x), f.y);\n"
-	"}\n"
+	H3O8_TABLE_SOURCE(13)
+	H3O8_TABLE_SOURCE(14)
 	"vec3 lin(vec3 v, int i)\n"
 	"{\n"
 	"	float c = curve_of(i);\n"
@@ -942,11 +949,24 @@ static char const h3o8_source[] =
 	the vertex programs add them; else the fit's lights squared as before (they darken the half-tones: the square of a sum) */
 	/* (vis: the vertex's visibility ratio, on the probe's light less its dominant light (x) and on the dominant light (y)) */
 	"vec2 vis = vec2(1.0);\n"
+	/* (h2u[47].w: the probe is an object's over a lightmapped surface, h3_object_light.c object_probe_light - the
+	dominant light a light from its direction in all three bands, colour / (4 pi) x (1 + 2 c + 5/8 (3 c c - 1)), and the
+	ground's light from below (h2u[48].w, h2u[49].w, h2u[50].w its red, green and blue; its constant and linear parts are
+	in the terms already) adding its quadratic part about the up axis. Else a level surface's form: the dominant light x
+	0.281 x the cosine) */
 	"vec3 sh_parts(vec3 n, vec2 w)\n"
 	"{\n"
 	"	vec3 d = h2u[51].xyz, I = h2u[39].rgb;\n"
 	"	vec3 lx = h2u[50].rgb + 0.4886025 * d.x * I, ly = h2u[48].rgb + 0.4886025 * d.y * I, lz = -h2u[49].rgb + 0.4886025 * d.z * I;\n"
-	"	vec3 e = max((0.886227 * (h2u[47].rgb - 0.2820948 * I) - 1.023328 * (n.x * lx + n.y * ly + n.z * lz)) / 3.1415926535, vec3(0.0)) * w.x + max(dot(d, n), 0.0) * I * 0.281 * w.y;\n"
+	"	vec3 rest = (0.886227 * (h2u[47].rgb - 0.2820948 * I) - 1.023328 * (n.x * lx + n.y * ly + n.z * lz)) / 3.1415926535;\n"
+	"	float c = dot(d, n);\n"
+	"	vec3 lobe = max(c, 0.0) * I * 0.281;\n"
+	"	if (h2u[47].w > 0.5)\n"
+	"	{\n"
+	"		rest += vec3(h2u[48].w, h2u[49].w, h2u[50].w) * (0.625 * (3.0 * n.z * n.z - 1.0) / 12.566370614);\n"
+	"		lobe = max(I * ((1.0 + 2.0 * c + 0.625 * (3.0 * c * c - 1.0)) / 12.566370614), vec3(0.0));\n"
+	"	}\n"
+	"	vec3 e = max(rest, vec3(0.0)) * w.x + lobe * w.y;\n"
 	"	return max(e, vec3(0.0));\n"
 	"}\n"
 	"vec3 sh_light(vec3 n) { return sh_parts(n, vec2(1.0)); }\n"
@@ -1154,7 +1174,7 @@ static char const h3o8_source[] =
 	"		{\n"
 	"			float sv = sqrt(max(1.0 - nv * nv, 0.0));\n"
 	"			vec2 tuv = vec2(sv + 1.0 / 64.0, max(h2u[12].y, 0.05));\n"
-	"			vec3 Tc = table_at(tex13, tuv), Td = table_at(tex14, tuv);\n"
+	"			vec3 Tc = table13_at(tuv), Td = table14_at(tuv);\n"
 	"			vec3 tg = v - n * dot(n, v); tg = dot(tg, tg) > 1e-8 ? normalize(tg) : vec3(0.0);\n"
 	"			vec3 ln = -(n.x * Lx + n.y * Ly + n.z * Lz), lt = -(tg.x * Lx + tg.y * Ly + tg.z * Lz);\n"
 	"			vec3 Sc = max(Tc.x * h2u[47].rgb + ww * (Tc.y * ln + Tc.z * lt), vec3(0.0));\n"
@@ -1248,6 +1268,13 @@ static char const h3o8_source[] =
 
 /* (h3_object_light.c: the view's rays for a camera and frustum; a render_lighting's ambient, first distant light's
 travel and colour, second's) */
+/* (the device's: its shader check, and a renderer that compiles them before a level is made) the material passes'
+fragment programs - 0 the level's texture pass, 1 its lightmap pass's relief, 2 an object material; NULL past them */
+char const *h3_material_pass_source(int index)
+{
+	return index == 0 ? h3t4_texture_source : index == 1 ? h3t4_lightmap_source : index == 2 ? h3o8_source : NULL;
+}
+
 void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]);
 void h3_obj8_lighting(void const *lighting, float out[5][3]);
 
@@ -1540,6 +1567,17 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 					u[46 + c][i] = sh[c][i];
 			for (i = 0; i < 3; i++)
 				u[50][i] = sd[i];
+			/* (an object's probe over a lightmapped surface: its form, and the ground's light from below) */
+			{
+				float ground[3];
+
+				if (h3_obj8_probe_bounce(ground))
+				{
+					u[46][3] = 1.0f;
+					for (i = 0; i < 3; i++)
+						u[47 + i][3] = ground[i];
+				}
+			}
 			/* (2: first person - its ambient floor kept, h3_first_person_lighting's stand-in) */
 			{
 				int h3_model_first_person(void);
@@ -1581,7 +1619,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	keeps its folded share, HALO_H3_OBJ8_CAP=0: the lobe capped at 1, HALO_H3_OBJ8_AREA=0: no area term with the cube,
 	HALO_H3_OBJ8_AO=x: a factor on the occlusion (1)) */
 	{
-		static int level_cube = -1, cap = -1, area = -1, vertex_ao, vertex_vis, vertex_transfer, static_cube, two_lobe_probe;
+		static int level_cube = -1, cap = -1, area = -1, vertex_ao, vertex_vis, vertex_transfer, static_cube, two_lobe_probe, area_no_cube;
 		static float ao = 1.0f, area_mode = 3.0f, whole_probe = 0.0f, cap_mode = 1.0f;
 		float centre[3];
 		long cube;
@@ -1601,6 +1639,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			vertex_vis = h3_obj8_on("HALO_H3_OBJ8_VERTEX_VIS");
 			vertex_transfer = h3_obj8_on("HALO_H3_OBJ8_VERTEX_TRANSFER");
 			static_cube = h3_obj8_on("HALO_H3_OBJ8_STATIC_CUBE");
+			area_no_cube = h3_obj8_on("HALO_H3_OBJ8_AREA_NO_CUBE");
 			/* (HALO_H3_OBJ8_TWO_LOBE_PROBE=0: a two-lobe material's area light from the tables, as cook_torrance's, and
 			its highlight lit by the surface's own light; 2: the area light from the probe, the highlight as 0) */
 			two_lobe_probe = (int)h3o8_setting("HALO_H3_OBJ8_TWO_LOBE_PROBE", 1.0f);
@@ -1646,6 +1685,13 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			u[52][3] = h3t4_curve(cube);
 			u[53][0] = 4.0f * m->env_roughness_scale * m->roughness;
 		}
+		/* (a material with no environment map, or one whose object has no level cube: the same terms with no reflection -
+		its area light still comes from the probe and the tables, whatever the environment option. Before, such a
+		material's area light was its share times the diffuse light at the pixel, which is near nothing on a face turned
+		from the dominant light: a rifle's rubber stock, lit mostly by its area light on the 360, was near black.
+		HALO_H3_OBJ8_AREA_NO_CUBE=0: as before) */
+		else if (level_cube && u[30][1] > 0.5f && (m->environment == 0 || m->environment == 2) && area_no_cube)
+			u[52][1] = 1.0f;
 		/* (the tables: a cook_torrance material's; a two-lobe one binds none unless its area light is switched to them) */
 		if (u[53][3] > 2.5f && (m->model != 2 || !two_lobe_probe) && !(u[52][1] > 0.5f && h3cube_tables_bind()))
 			u[53][3] = 1.0f;

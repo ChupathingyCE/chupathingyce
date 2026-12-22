@@ -20,8 +20,8 @@ joint types and limits come from the animation graph's limp body nodes,
 knees and elbows bending as far as its hinges let them (150 and 145
 degrees), a body thrown by the blow that killed it. None of its code or rig
 files is used: each rig here is made at run time from the dying body's own
-model, collision model and animation graph, and the physics is Jolt Physics
-(port/third_party/jolt, MIT; physics_jolt.cpp).
+model, collision model and animation graph, and the physics is Rukus (Jolt)
+(port/third_party/rukus, MIT; physics_jolt.cpp).
 
 Which bodies: those the game itself lays limp, by their biped's own flag
 (uses limp body physics): the marines, crewmen, the Master Chief and the
@@ -3640,7 +3640,7 @@ void ragdolls_tick(
 			{
 				unsigned int watching = ragdoll_now();
 
-				ragdoll_watch(pending, object);
+				ragdoll_watch(pending, object); HALO2({ boolean h3_objphys_no_ragdoll(long); /* (Halo 3's multiplayer Elite killed by a round lies as his death leaves him: h3_objphys.c) */ if (h3_objphys_no_ragdoll(pending->object_index)) pending->handoff = NONE; })
 				ragdoll_stats.watched++;
 				ragdoll_stats.watch_ms += ragdoll_ms_since(watching);
 			}

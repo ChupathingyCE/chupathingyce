@@ -125,6 +125,7 @@ struct h3_frame_level
 	float exposure_target;          /* the "auto-exposure screen brightness", log2 */
 	float exposure_delay;
 	int exposure_flags;
+	int menu;                       /* the main menu's level: its fixed exposure keeps its own rule (h3_frame.c) */
 	float sensitivity, anti_bloom;
 	/* (round 20) Halo 3's auto exposure weight map (shaders\default_bitmaps\bitmaps\auto_exposure_weight, 18 x 10,
 	rows from the top, 0..1); meter_weights_read FALSE: not read (every cell 1) */
@@ -164,6 +165,27 @@ frame's encoded picture to a power) */
 void h3_frame_brightness_set(int level);
 /* (round 9: whether this level's scene has been in the frame yet - the pass's meter has read light) */
 boolean h3_frame_scene_lit(void);
+
+/* a level's screen effects (sefc: a layer each): read at the level's making (h3_effects.inc), started by an
+effect's event (effects.c), laid over the frame by h3_frame_render */
+enum { H3_SCREEN_EFFECTS = 64, H3_SCREEN_EFFECT_SAMPLES = 33 };
+
+struct h3_screen_effect
+{
+	long tag, layer;
+	float distance, lifetime;       /* world units, seconds */
+	/* (its strength by the eye's distance over the greatest, and by its age over its life) */
+	float by_distance[H3_SCREEN_EFFECT_SAMPLES], by_age[H3_SCREEN_EFFECT_SAMPLES];
+	float exposure;                 /* stops */
+	float desaturation, gamma_enhance, gamma_reduce;
+	float filter[3], floor[3];
+};
+
+void h3_screen_effects_clear(void);
+/* its index, -1 when the table is full */
+int h3_screen_effect_add(struct h3_screen_effect const *effect);
+/* count of them from first, at a point; on an object (NONE none) they go with it */
+void h3_screen_effect_start(long first, long count, long object_index, float const *point);
 
 struct h3_frame_level *h3_frame_level(void);
 

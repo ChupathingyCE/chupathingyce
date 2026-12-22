@@ -230,6 +230,7 @@ enum
 {
 	_shader_effect_uses_nonlinear_tint_bit = 1,
 	_shader_effect_flags_dont_overdraw_first_person_weapon_bit,
+	_shader_effect_halo3_soft_add_bit = 11,   /* port: (Halo 3 mode's made particles alone) */
 };
 
 enum
@@ -1748,6 +1749,15 @@ void rasterizer_transparent_geometry_group_draw(
 								SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
 								rasterizer_set_framebuffer_blend_function(
 									shader_effect->framebuffer_blend_function);
+#ifdef HALO_HALO2
+								/* port: a Halo 3 particle's light added to a frame that holds light's square root: what is
+								there keeps less of itself the brighter the particle, near the root of the two lights' sum */
+								if (TEST_FLAG(shader_effect->flags, _shader_effect_halo3_soft_add_bit) &&
+									shader_effect->framebuffer_blend_function == _framebuffer_blend_function_add)
+								{
+									IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_DESTBLEND, D3DBLEND_INVSRCCOLOR);
+								}
+#endif
 								rasterizer_set_vertex_shader_permutation(
 									TRANSPARENT_GEOMETRY_VERTEX_SHADER_EFFECT,
 									vertex_type,
@@ -1934,7 +1944,7 @@ void rasterizer_transparent_geometry_group_draw(
 									pixel_shader.rgb_inputs[0] = 0x08050000;
 									pixel_shader.rgb_outputs[0] = 0x000000C0;
 									combiner_index = 1;
-								}
+								} HALO2(if (TEST_FLAG(shader_effect->flags, 14) && !uses_nonlinear_tint && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); })) { /* port: a Halo 2 additive tint (the level builder's flag: h2_effects.c) - the texel times the colour, plus its fourth power times what the colour leaves: a bright texel white whatever the colour */ pixel_shader.rgb_inputs[0] = 0x08080000; pixel_shader.rgb_outputs[0] = 0x000000D0; pixel_shader.rgb_inputs[1] = 0x0D0D0000; pixel_shader.rgb_outputs[1] = 0x000000D0; pixel_shader.rgb_inputs[2] = 0x08050D25; pixel_shader.rgb_outputs[2] = 0x00000C00; combiner_index = 3; })
 
 								if (secondary_map_active)
 								{

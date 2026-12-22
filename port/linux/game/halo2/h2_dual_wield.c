@@ -22,7 +22,7 @@ and is in none of the unit's weapon slots. The table here is a cache of that: af
 the objects (h2_dual_wield_rebuild).
 
 In a network game the host decides, as it does every pick-up. A client's Y held over a weapon that pairs asks its host
-(_distributed_message_h2_dual_wield, a take, with its input in its next updates: the player's input word has no room
+(_distributed_message_h2_dual_wield, a take, over its machine's stream: the player's input word has no room
 for the take's bit); the
 host takes it as its own player's take would, and tells its clients every unit's left weapon, whenever that changes
 and twice a second. A client holds the left weapons its host says, and only those: it fires them with the triggers
@@ -30,7 +30,8 @@ as the host does, and never lets one go by itself.
 
 HALO_H2_DUAL_WIELD=0: none of it. HALO_H2_DUAL_WIELD_LOG=1: a line per change. Tests only: HALO_H2_DUAL_WIELD_TEST=2
 (the player's unit given a copy of the pairing weapon in hand, once), =3 (that and h2_ai.c's =1), =4 (a host: a
-client's take finds a copy of its right weapon at its feet), =5 (a network client: its players ask every 3 seconds).
+client's take finds a copy of its right weapon at its feet - or, with HALO_H2_DUAL_WIELD_TEST_LEFT=<part of a tag's name>,
+another weapon that pairs), =5 (a network client: its players ask every 3 seconds).
 */
 
 #include "cseries.h"
@@ -44,6 +45,8 @@ client's take finds a copy of its right weapon at its feet), =5 (a network clien
 #include "items/weapons.h"
 #include "models/models.h"
 #include "objects/objects.h"
+#include "cache/cache_files.h"
+#include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "units/unit_definitions.h"
@@ -78,6 +81,18 @@ struct dw_entry
 	long left;           /* the left weapon's datum index */
 	boolean right_was;   /* last update: the right weapon's trigger down */
 	boolean left_was;    /* last update: the left weapon's trigger down (before the stagger) */
+	/* the player's own reload keys for the two weapons (h2_dual_wield_reload_keys), and the update they were told in:
+	while they are fresh the left weapon reloads by its own key, not by the reload control (0: X reloads both) */
+	unsigned char reload_keys;
+	long reload_time;
+};
+
+enum
+{
+	DW_RELOAD_LEFT = 1,   /* the left weapon's reload key is down */
+	DW_RELOAD_RIGHT = 2,  /* the reload key is down: the right weapon's alone */
+	/* the keys told this long ago still stand (a client's come with its input, an update or two apart) */
+	DW_RELOAD_FRESH_TICKS = 3,
 };
 
 static struct dw_entry dw_table[DW_TABLE_SIZE];
@@ -86,6 +101,9 @@ int dual_wield_units_ever;
 /* the Y button of each local pad: 0 not ours, 1 held with a dual-wieldable weapon in hand (no take yet), 2 the take
 asked, 3 held while dual wielding */
 static unsigned char dw_pad_state[DW_PADS];
+/* Y is down by the keyboard's left hand key alone, not by the switch weapon button or key (halo2_mode.c) */
+static boolean dw_pad_key[DW_PADS];
+boolean halo2_mode_controls_dual_key(short controller_index);
 
 static void dw_net_reset(void);
 static void dw_network_ask(long player_index, boolean drop);
@@ -514,9 +532,30 @@ static void dw_test_place(long unit_index)
 	struct object_placement_data data;
 	long right = dw_right_weapon(unit, unit_index);
 
+	long definition_index;
+	char const *other = getenv("HALO_H2_DUAL_WIELD_TEST_LEFT");
+
 	if (right == NONE || !dual_wield_weapon_pairs(right))
 		return;
-	object_placement_data_new(&data, weapon_get(right)->definition_index, NONE);
+	definition_index = weapon_get(right)->definition_index;
+	/* (HALO_H2_DUAL_WIELD_TEST_LEFT=plasma_rifle: a weapon unlike the right one, the first that pairs whose tag's name
+	has that in it) */
+	if (other && other[0])
+	{
+		struct tag_iterator iterator;
+		long index;
+
+		tag_iterator_new(&iterator, WEAPON_DEFINITION_TAG);
+		while ((index = tag_iterator_next(&iterator)) != NONE)
+		{
+			if (index != definition_index && dw_definition_is_dual(index) && strstr(tag_get_name(index), other))
+			{
+				definition_index = index;
+				break;
+			}
+		}
+	}
+	object_placement_data_new(&data, definition_index, NONE);
 	object_get_origin(unit_index, &data.position);
 	object_new(&data);
 }
@@ -672,8 +711,14 @@ void h2_dual_wield_unit_update(long unit_index)
 	}
 	if (fire)
 		flags |= FLAG(_weapon_control_primary_trigger_bit);
-	/* (AN-D: X reloads both at once) */
-	if (TEST_FLAG(unit->unit.control_flags, _unit_control_weapon_reload_bit))
+	/* (AN-D: X reloads both at once. A keyboard player with a key for the left weapon's reload: that key reloads it,
+	and the reload key the right weapon alone - this project's, Halo 2's keyboard has no such key) */
+	if (entry && entry->reload_keys && (unsigned long)(game_time_get() - entry->reload_time) <= DW_RELOAD_FRESH_TICKS)
+	{
+		if (entry->reload_keys & DW_RELOAD_LEFT)
+			flags |= FLAG(_weapon_control_reload_bit);
+	}
+	else if (TEST_FLAG(unit->unit.control_flags, _unit_control_weapon_reload_bit))
 		flags |= FLAG(_weapon_control_reload_bit);
 	if (unit->object.type == _object_type_biped && ((struct biped_datum *)unit)->biped.player_melee_ticks > 0)
 		flags |= FLAG(_weapon_control_user_busy_bit);
@@ -981,9 +1026,11 @@ static boolean dw_take(long unit_index)
 Entries of 12 bytes, little endian: kind (1), the player's controller on its machine (1: a take's), the take's number (1),
 reserved (1), the unit (4: its datum index, which a client's copy shares) and its left weapon (4). The host's: a
 table (kind 1) first, then a held (kind 2) entry for each unit holding a left weapon, the whole of it each time; a
-client's: a take (kind 3) for one of its players, numbered, sent in several updates, its unit and the weapon it saw
-(the host finds its own, and takes each number once), or a drop of its left weapon (kind 4), numbered and sent alike. A kind
-not known is passed over. */
+client's: a take (kind 3) for one of its players, numbered, sent once over its machine's stream, its unit and the weapon
+it saw (the host finds its own, and takes each number once), or a drop of its left weapon (kind 4), numbered and sent alike;
+its player's own reload keys (kind 5: the number's byte is the keys down, sent each update one is). The host takes a
+client's entries from that machine's stream alone (network_distributed.c: a datagram says only the address it came
+from), as it does emblems and hit reports. A kind not known is passed over. */
 
 enum
 {
@@ -991,10 +1038,11 @@ enum
 	DW_NET_HELD = 2,
 	DW_NET_TAKE = 3,
 	DW_NET_DROP = 4,
+	DW_NET_RELOAD = 5,
 	DW_NET_ENTRY_SIZE = 12,
 	DW_NET_ENTRIES = 32,
-	/* a client's take sent in this many updates (with its input, unreliably: the host takes each number once) */
-	DW_NET_ASK_UPDATES = 8,
+	/* a client's take sent again in this many updates: none, since it goes over the stream, which delivers it */
+	DW_NET_ASK_UPDATES = 0,
 	/* the host's table told again this often without a change */
 	DW_NET_REFRESH_TICKS = 15,
 	DW_NET_PLAYERS = 256,
@@ -1023,6 +1071,9 @@ static struct
 	short table_count;
 	unsigned char taken[DW_NET_PLAYERS];
 	boolean taken_known[DW_NET_PLAYERS];
+	/* (the host) the player those were taken from (its datum index): another player in the slot counts from its own
+	first take */
+	long taker[DW_NET_PLAYERS];
 } dw_net;
 
 static void dw_net_reset(void)
@@ -1077,8 +1128,13 @@ static long dw_net_player_index(long machine_index, long controller_index)
 	return NONE;
 }
 
+/* (halo2/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode) */
+boolean h2_net_kinds_on(void);
+
 static void dw_net_send(struct dw_net_message *message, short count, short destination)
 {
+	if (!h2_net_kinds_on())
+		return;
 	distributed_send(message, _distributed_message_h2_dual_wield, count,
 		(word)(sizeof(message->header) + (size_t)count * DW_NET_ENTRY_SIZE), destination);
 }
@@ -1100,10 +1156,43 @@ static void dw_network_ask(long player_index, boolean drop)
 	dw_net.dropping[absolute] = drop;
 	dw_net_put(message.entries[0], drop ? DW_NET_DROP : DW_NET_TAKE, player->network_player_data.controller_index, dw_net.asked[absolute],
 		player->unit_index, drop ? NONE : dw_weapon_to_take(player->unit_index));
-	dw_net_send(&message, 1, _distributed_to_host);
+	dw_net_send(&message, 1, _distributed_to_host_reliably);
 	if (dw_logging())
 		platform_log("h2 dual wield %ld: player %ld asks the host %s (ask %d)", (long)game_time_get(),
 			absolute, drop ? "to drop its left weapon" : "for the weapon nearby", (int)dw_net.asked[absolute]);
+}
+
+/* (halo2_mode.c, a keyboard player with a key for the left weapon's reload, while he holds two weapons and a reload key is
+down) the keys down: the left weapon's reload key, and the reload key, which is then the right weapon's alone. The
+host's and a lone game's players' go to their unit's entry; a network client's are told to its host once an update,
+over its machine's stream like its takes (the host knows the machine only from that) */
+void h2_dual_wield_reload_keys(long unit_index, boolean left, boolean right)
+{
+	static long told_time[DW_PADS];
+	unsigned char keys = (unsigned char)((left ? DW_RELOAD_LEFT : 0) | (right ? DW_RELOAD_RIGHT : 0));
+	struct dw_entry *entry;
+	struct unit_datum *unit;
+
+	if (!dw_active() || !keys || unit_index == NONE || !(entry = dw_entry_of(unit_index)) || entry->owner != unit_index || entry->left == NONE)
+		return;
+	if ((entry->reload_keys != keys || entry->reload_time != game_time_get()) && dw_logging())
+		platform_log("h2 dual wield %ld: unit %08lx reload keys:%s%s", (long)game_time_get(), (unsigned long)unit_index,
+			left ? " left" : "", right ? " right alone" : "");
+	entry->reload_keys = keys;
+	entry->reload_time = game_time_get();
+	unit = unit_get(unit_index);
+	if (network_game_distributed_client() && unit->unit.player_index != NONE)
+	{
+		struct player_datum *player = (struct player_datum *)datum_try_and_get(player_data, unit->unit.player_index);
+		struct dw_net_message message;
+		long pad = player ? player->network_player_data.controller_index : NONE;
+
+		if (pad < 0 || pad >= DW_PADS || told_time[pad] == game_time_get())
+			return;
+		told_time[pad] = game_time_get();
+		dw_net_put(message.entries[0], DW_NET_RELOAD, (int)pad, keys, unit_index, NONE);
+		dw_net_send(&message, 1, _distributed_to_host_reliably);
+	}
 }
 
 /* (a client, each update of its player's unit) the player's last take again, while it is still sent */
@@ -1121,7 +1210,7 @@ static void dw_network_ask_again(long player_index)
 	dw_net.asking[absolute]--;
 	dw_net_put(message.entries[0], dw_net.dropping[absolute] ? DW_NET_DROP : DW_NET_TAKE, player->network_player_data.controller_index,
 		dw_net.asked[absolute], player->unit_index, NONE);
-	dw_net_send(&message, 1, _distributed_to_host);
+	dw_net_send(&message, 1, _distributed_to_host_reliably);
 }
 
 /* (a client, each update of a unit) the left weapon its host's last table gives it, once this machine has it */
@@ -1227,7 +1316,7 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 	if (dw_logging() && machine_index != NONE)
 		platform_log("h2 dual wield: %d entries from machine %ld (active %d, connection %d)", (int)count, machine_index,
 			(int)dw_active(), (int)game_connection());
-	if (!dw_active())
+	if (!dw_active() || !h2_net_kinds_on())
 		return;
 	if (machine_index == NONE)
 	{
@@ -1282,6 +1371,21 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 		long player_index;
 		struct player_datum *player;
 
+		/* (a client's player's own reload keys, for its unit's entry: the machine's own player's only) */
+		if (entry[0] == DW_NET_RELOAD)
+		{
+			struct dw_entry *slot;
+
+			player_index = dw_net_player_index(machine_index, entry[1]);
+			player = player_index != NONE ? (struct player_datum *)datum_try_and_get(player_data, player_index) : NULL;
+			if (player && player->unit_index != NONE && (slot = dw_entry_of(player->unit_index)) != NULL &&
+				slot->owner == player->unit_index && slot->left != NONE)
+			{
+				slot->reload_keys = (unsigned char)(entry[2] & (DW_RELOAD_LEFT | DW_RELOAD_RIGHT));
+				slot->reload_time = game_time_get();
+			}
+			continue;
+		}
 		if (entry[0] != DW_NET_TAKE && entry[0] != DW_NET_DROP)
 			continue;
 		player_index = dw_net_player_index(machine_index, entry[1]);
@@ -1289,6 +1393,16 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 		if (dw_logging())
 			platform_log("h2 dual wield %ld: machine %ld's take %d for its controller %d (%s)", (long)game_time_get(),
 				machine_index, (int)entry[2], (int)entry[1], player_index != NONE ? "found" : "none");
+		/* (a player new to its slot - the last one left, this one joined: its takes are numbered from its own first,
+		not on from the last player's) */
+		if (player_index != NONE && absolute >= 0 && absolute < DW_NET_PLAYERS && dw_net.taker[absolute] != player_index)
+		{
+			if (dw_logging() && dw_net.taken_known[absolute])
+				platform_log("h2 dual wield %ld: player %ld is new to its slot: its takes count from its first", (long)game_time_get(),
+					absolute);
+			dw_net.taker[absolute] = player_index;
+			dw_net.taken_known[absolute] = FALSE;
+		}
 		/* (the machine's own player only, each take once) */
 		if (player_index == NONE || !(player = (struct player_datum *)datum_try_and_get(player_data, player_index)) ||
 			absolute < 0 || absolute >= DW_NET_PLAYERS || player->unit_index == NONE ||
@@ -1328,18 +1442,31 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 	struct unit_datum *unit;
 	long right;
 	unsigned char state;
+	boolean key;
 
 	*rotate = FALSE;
 	*take = FALSE;
 	*drop = FALSE;
-	if (pad < 0 || pad >= DW_PADS || !dw_active())
+	if (pad < 0 || pad >= DW_PADS)
 		return FALSE;
+	/* (the keyboard's own left hand key, halo2_mode.c: Y's takes and drops without its switch, so it decides Y every
+	update it is down and the one it comes up) */
+	if (held)
+		dw_pad_key[pad] = halo2_mode_controls_dual_key(pad);
+	key = dw_pad_key[pad];
+	if (!dw_active())
+	{
+		if (held == 0)
+			dw_pad_key[pad] = FALSE;
+		return key;
+	}
 	state = dw_pad_state[pad];
 	if (held == 0)
 	{
 		dw_pad_state[pad] = 0;
+		dw_pad_key[pad] = FALSE;
 		/* (released without a take: the switch now; dual wielding, the left weapon dropped and the right one kept) */
-		*rotate = state == 1;
+		*rotate = state == 1 && !key;
 		if (state == 3 && dual_wield_left_weapon(unit_index) != NONE)
 		{
 			if (network_game_distributed_client())
@@ -1349,10 +1476,10 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 			if (dw_logging())
 				platform_log("h2 dual wield %ld: Y while dual wielding: the left weapon's drop asked", (long)game_time_get());
 		}
-		return state != 0;
+		return state != 0 || key;
 	}
 	if (unit_index == NONE || !(unit = unit_try_and_get(unit_index)))
-		return FALSE;
+		return key;
 	if (dual_wield_left_weapon(unit_index) != NONE)
 	{
 		if (state == 0 || state == 3)
@@ -1376,7 +1503,7 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 		/* (a press: ours only with a dual-wieldable weapon in hand) */
 		right = dw_right_weapon(unit, unit_index);
 		if (held > 1 || right == NONE || !dual_wield_weapon_pairs(right))
-			return FALSE;
+			return key;
 		dw_pad_state[pad] = state = 1;
 	}
 	if (state == 1 && held >= DW_TAKE_HOLD && dw_weapon_to_take(unit_index) != NONE)
