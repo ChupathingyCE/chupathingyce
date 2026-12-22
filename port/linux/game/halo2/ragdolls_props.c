@@ -212,12 +212,13 @@ enum
 	_props_tier_full,
 };
 
-/* the joint types (Halo 2's phmo: limited hinges at 0xE8, ragdoll
-constraints at 0xF0) */
+/* the joint types (Halo 2's phmo: limited hinges at 0xE8, ball and
+sockets at 0xF0, ragdoll constraints at 0xB8) */
 enum
 {
 	_props_joint_hinge = 0,
 	_props_joint_ball,
+	_props_joint_ragdoll,
 };
 
 /* the props' particles' radius (2 cm) and their tests' surfaces: the
@@ -305,6 +306,12 @@ struct props_joint
 	real_vector3d reference;
 	real_vector3d parent_reference;
 	real minimum, maximum;      /* radians, Halo 2's (Havok's: B's turn from A) */
+	/* frame A's left, and frame B's left and up (reference and axis are A's
+	forward and up, parent_reference B's forward), and a ragdoll
+	constraint's limits: the low and high of its twist (about forward), its
+	cone (about left) and its plane (about up), radians */
+	real_vector3d left, parent_left, parent_axis;
+	real limits[6];
 	/* a hinge's name (a string id), and whether a damage section holds it
 	fast until that section is destroyed (the model's damage constraints:
 	the main crane's arm, held by its pin) */
@@ -785,7 +792,8 @@ type 0x1A, linear and angular damping 0x24/0x28, shape type 0x38, mass
 (0x0C each: name, flags, parent, sibling, child), limited hinges at 0xE8
 (0x84 each: name, body nodes A and B at 4/6, frames A and B at 8 and 0x3C
 - scale, forward, left, up, position -, limits 0x7C/0x80 in degrees),
-ragdoll constraints at 0xF0 (nodes at 4/6, frame A at 8)) */
+ball and sockets at 0xF0 (0x78 each) and ragdoll constraints at 0xB8 (0x94
+each: twist, cone and plane limits 0x78..0x8C), the same nodes and frames) */
 #define H2_OBJECT_MODEL 0x34
 #define H2_MODEL_PHYSICS_MODEL 0x20
 #define H2_PHMO_MASS 0x04
@@ -805,8 +813,10 @@ at 0x78, 0x30 each: four x, four y, four z) */
 #define H2_PHMO_NODE_SIZE 0x0C
 #define H2_PHMO_HINGES 0xE8
 #define H2_PHMO_HINGE_SIZE 0x84
-#define H2_PHMO_RAGDOLLS 0xF0
-#define H2_PHMO_RAGDOLL_SIZE 0xA0
+#define H2_PHMO_BALL_SOCKETS 0xF0
+#define H2_PHMO_BALL_SOCKET_SIZE 0x78
+#define H2_PHMO_RAGDOLLS 0xB8
+#define H2_PHMO_RAGDOLL_SIZE 0x94
 /* (Halo 2's shapes: spheres 0x48 (0xA0 each: radius 0x38, translation
 0x90), pills 0x58 (0x60: radius 0x38, bottom 0x40, top 0x50), boxes 0x60 (0xB0:
 radius 0x38, half extents 0x40, axes 0x70/0x80/0x90, centre 0xA0), polyhedra
@@ -1414,8 +1424,8 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 	struct h2_cache_tag t, model, physics;
 	char const *name = h2_cache_tag_name(cache, crate_tag);
 	char const *slash = name ? strrchr(name, '\\') : NULL;
-	unsigned long bodies, hinges, ragdolls, nodes, render_nodes = 0;
-	long body_count = 0, hinge_count = 0, ragdoll_count = 0, node_count = 0, render_node_count = 0, index;
+	unsigned long bodies, hinges, balls, ragdolls, nodes, render_nodes = 0;
+	long body_count = 0, hinge_count = 0, ball_count = 0, ragdoll_count = 0, node_count = 0, render_node_count = 0, index;
 
 	memset(kind, 0, sizeof(*kind));
 	snprintf(kind->name, sizeof(kind->name), "%s", slash ? slash + 1 : name ? name : "");
@@ -1431,6 +1441,7 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 	kind->acceleration_scale = MAX(0.f, props_read_real(cache, t.address + H2_OBJECT_ACCELERATION_SCALE));
 	h2_cache_block(cache, physics.address + H2_PHMO_RIGID_BODIES, H2_PHMO_RIGID_BODY_SIZE, &body_count, &bodies);
 	h2_cache_block(cache, physics.address + H2_PHMO_HINGES, H2_PHMO_HINGE_SIZE, &hinge_count, &hinges);
+	h2_cache_block(cache, physics.address + H2_PHMO_BALL_SOCKETS, H2_PHMO_BALL_SOCKET_SIZE, &ball_count, &balls);
 	h2_cache_block(cache, physics.address + H2_PHMO_RAGDOLLS, H2_PHMO_RAGDOLL_SIZE, &ragdoll_count, &ragdolls);
 	h2_cache_block(cache, physics.address + H2_PHMO_NODES, H2_PHMO_NODE_SIZE, &node_count, &nodes);
 	/* (the render model's nodes, by their names' string ids: a physics
@@ -1532,18 +1543,24 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 			}
 		}
 	}
-	/* (the joints: limited hinges, then ragdoll constraints taken as a ball
-	and socket; a body hinged to another or to the world) */
-	for (index = 0; index < hinge_count + ragdoll_count && kind->joint_count < PROPS_MAXIMUM_JOINTS; index++)
+	/* (the joints: ragdoll constraints (0xB8, 0x94 each), limited hinges
+	(0xE8, 0x84), ball and sockets (0xF0, 0x78) - every kind begins with the
+	same 0x74 bytes: name, node a 4, node b 6 (-1 the world), frame A's
+	forward 0x0C, left 0x18, up 0x24, position 0x30, frame B's the same from
+	0x40. The one that hangs a thing from the world first: of Headlong's
+	beam's two, its ragdoll constraint before the hinge under it) */
+	for (index = 0; index < ragdoll_count + hinge_count + ball_count && kind->joint_count < PROPS_MAXIMUM_JOINTS; index++)
 	{
-		boolean hinge = index < hinge_count;
-		unsigned long entry = hinge ? hinges + H2_PHMO_HINGE_SIZE * index :
-			ragdolls + H2_PHMO_RAGDOLL_SIZE * (index - hinge_count);
+		boolean ragdoll = index < ragdoll_count;
+		boolean hinge = !ragdoll && index < ragdoll_count + hinge_count;
+		unsigned long entry = ragdoll ? ragdolls + H2_PHMO_RAGDOLL_SIZE * index :
+			hinge ? hinges + H2_PHMO_HINGE_SIZE * (index - ragdoll_count) :
+			balls + H2_PHMO_BALL_SOCKET_SIZE * (index - ragdoll_count - hinge_count);
 		struct props_joint *joint = &kind->joints[kind->joint_count];
 		real frame[3];
 
 		memset(joint, 0, sizeof(*joint));
-		joint->type = hinge ? _props_joint_hinge : _props_joint_ball;
+		joint->type = ragdoll ? _props_joint_ragdoll : hinge ? _props_joint_hinge : _props_joint_ball;
 		joint->name_sid = h2_cache_read32(cache, entry);
 		joint->node = props_read_short(cache, entry + 4);
 		joint->parent = props_read_short(cache, entry + 6);
@@ -1562,27 +1579,50 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 		joint->pivot.x = frame[0];
 		joint->pivot.y = frame[1];
 		joint->pivot.z = frame[2];
+		/* (frame A's forward at 0x0C, frame B's at 0x40: a hinge's angle,
+		the one its limits hold, is B's forward from A's about A's up) */
+		props_read_vector(cache, entry + 0x0C, frame);
+		joint->reference.i = frame[0], joint->reference.j = frame[1], joint->reference.k = frame[2];
+		props_read_vector(cache, entry + 0x18, frame);
+		joint->left.i = frame[0], joint->left.j = frame[1], joint->left.k = frame[2];
+		props_read_vector(cache, entry + 0x40, frame);
+		joint->parent_reference.i = frame[0], joint->parent_reference.j = frame[1], joint->parent_reference.k = frame[2];
+		props_read_vector(cache, entry + 0x4C, frame);
+		joint->parent_left.i = frame[0], joint->parent_left.j = frame[1], joint->parent_left.k = frame[2];
+		props_read_vector(cache, entry + 0x58, frame);
+		joint->parent_axis.i = frame[0], joint->parent_axis.j = frame[1], joint->parent_axis.k = frame[2];
 		if (hinge)
 		{
-			/* (frame A's forward at 0x0C, frame B's at 0x40: the angle the
-			limits hold, B's forward from A's about A's up) */
-			props_read_vector(cache, entry + 0x0C, frame);
-			joint->reference.i = frame[0];
-			joint->reference.j = frame[1];
-			joint->reference.k = frame[2];
-			props_read_vector(cache, entry + 0x40, frame);
-			joint->parent_reference.i = frame[0];
-			joint->parent_reference.j = frame[1];
-			joint->parent_reference.k = frame[2];
 			joint->minimum = props_read_real(cache, entry + 0x7C) * 0.017453292f;
 			joint->maximum = props_read_real(cache, entry + 0x80) * 0.017453292f;
 		}
+		else if (ragdoll)
+		{
+			short l;
+			real reach = 0.f;
+
+			/* (twist 0x78, cone 0x80, plane 0x88: low then high, degrees) */
+			for (l = 0; l < 6; l++)
+			{
+				joint->limits[l] = props_read_real(cache, entry + 0x78 + 4 * (unsigned long)l) * 0.017453292f;
+				if (!(joint->limits[l] >= -3.1415927f && joint->limits[l] <= 3.1415927f))
+					joint->limits[l] = 0.f;
+				if (l >= 2)
+					reach = MAX(reach, fabsf(joint->limits[l]));
+			}
+			/* (the swing of the older code, of one range: its widest) */
+			joint->minimum = -reach;
+			joint->maximum = reach;
+		}
 		else
 		{
-			/* (a ragdoll constraint's cone: Halo 2's limits are not read;
-			a hanging light swings 35 degrees) */
+			/* (a ball and socket has no limits in the file: a hanging light
+			swings 35 degrees, and turns freely about its hang) */
 			joint->minimum = -0.61f;
 			joint->maximum = 0.61f;
+			joint->limits[0] = -3.1415927f, joint->limits[1] = 3.1415927f;
+			joint->limits[2] = joint->limits[4] = -0.61f;
+			joint->limits[3] = joint->limits[5] = 0.61f;
 		}
 		if (!(joint->maximum >= joint->minimum))
 			joint->minimum = joint->maximum = 0.f;
@@ -1998,7 +2038,8 @@ void ragdolls_props_map_loaded(
 					platform_log("h2 physics:   joint %d (render node %d from %d): %s node %d from %d, pivot %.3f %.3f %.3f, axis %.3f %.3f %.3f, "
 						"%.1f..%.1f degrees, mass %.1f, centre %.3f %.3f %.3f, inertia %.2f", (int)j, (int)joint->render_node,
 						(int)joint->render_parent,
-						joint->type == _props_joint_hinge ? "hinge" : "ball", (int)joint->node, (int)joint->parent,
+						joint->type == _props_joint_hinge ? "hinge" : joint->type == _props_joint_ragdoll ? "ragdoll" : "ball",
+						(int)joint->node, (int)joint->parent,
 						(double)joint->pivot.x, (double)joint->pivot.y, (double)joint->pivot.z, (double)joint->axis.i,
 						(double)joint->axis.j, (double)joint->axis.k, (double)(joint->minimum * 57.29578f),
 						(double)(joint->maximum * 57.29578f), (double)joint->mass, (double)joint->center_of_mass.x,
