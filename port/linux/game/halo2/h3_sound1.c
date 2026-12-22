@@ -310,7 +310,7 @@ struct s1_loop
 	long detail_count;
 	boolean alternate;
 	boolean stopping;
-	short owner;                /* 0 scripts, 1 background, 2 scenery, 3 weapon, 4 radio */
+	short owner;                /* 0 scripts, 1 background, 2 scenery, 3 weapon, 4 radio, 5 an object's (h3_sound1_object_loop_start) */
 	long owner_index;
 };
 
@@ -4063,6 +4063,49 @@ void h3_sound1_unit_event(long object_index, short sound_class)
 	entry_unlock(t0, FALSE);
 }
 
+long h3_sound1_object_loop_start(char const *name, long object_index)
+{
+	long count, i, tag = NONE, loop = NONE;
+	size_t length = name ? strlen(name) : 0;
+	unsigned long long t0;
+
+	if (!s1.active || !length || object_index == NONE)
+		return NONE;
+	t0 = entry_lock();
+	count = h3_cache_tag_count(s1.cache);
+	for (i = 0; i < count && tag == NONE; i++)
+	{
+		struct h3_cache_tag t;
+		char const *tag_name;
+
+		if (h3_cache_tag_get(s1.cache, i, &t) && t.group_tag == 'lsnd' && (tag_name = h3_cache_tag_name(s1.cache, i)) != NULL &&
+			strlen(tag_name) >= length && !strcmp(tag_name + strlen(tag_name) - length, name))
+		{
+			tag = i;
+		}
+	}
+	if (tag != NONE)
+	{
+		real_point3d point = { 0.0f, 0.0f, 0.0f };
+
+		loop = loop_start(tag, TRUE, object_index, &point, 0.0f, 5, object_index);
+	}
+	entry_unlock(t0, FALSE);
+	return loop;
+}
+
+void h3_sound1_object_loop_stop(long loop, long object_index)
+{
+	unsigned long long t0;
+
+	if (!s1.active || loop < 0 || loop >= S1_LOOPS)
+		return;
+	t0 = entry_lock();
+	if (s1.loops[loop].used && s1.loops[loop].owner == 5 && s1.loops[loop].owner_index == object_index)
+		loop_stop(loop, FALSE);
+	entry_unlock(t0, FALSE);
+}
+
 long h3_sound1_script_call(char const *name, struct h3_sound1_argument const *a, long count)
 {
 	long result;
@@ -4072,6 +4115,34 @@ long h3_sound1_script_call(char const *name, struct h3_sound1_argument const *a,
 		return -1;
 	t0 = entry_lock();
 	result = h3_sound1_script_call_locked(name, a, count);
+	entry_unlock(t0, FALSE);
+	return result;
+}
+
+/* (h3_medals.c) a sound of the level's map by its tag's name, played
+unplaced as the announcer's lines are: its length in ticks; -1 when it is
+not in the map or nothing played */
+long h3_sound1_play_named(char const *tag_name)
+{
+	long result = -1;
+	unsigned long long t0;
+
+	if (!s1.active || !tag_name || !tag_name[0])
+		return -1;
+	t0 = entry_lock();
+	{
+		long tag = tag_index_of('snd!', tag_name), sound = tag != NONE ? sound_get(tag) : NONE, voice;
+		struct s1_play p;
+
+		if (sound != NONE)
+		{
+			play_defaults(&p, sound);
+			p.role = _role_line;
+			voice = play(&p);
+			if (voice != NONE)
+				result = ticks_of(sound, voice);
+		}
+	}
 	entry_unlock(t0, FALSE);
 	return result;
 }

@@ -841,6 +841,10 @@ boolean h3_phys_projectile_speed(long projectile_index, real time_remaining, rea
 		return FALSE;
 	now = ph_band_speed(k, projectile->projectile.odometer) / TICKS_PER_SECOND;
 	next = ph_band_speed(k, projectile->projectile.odometer + now * time_remaining) / TICKS_PER_SECOND;
+	/* (one that lost speed to a bounce: no slower than the band's end, and not back to what the distance gives. A spike
+	bounced off a floor 3 units from the muzzle leaves at 17.5 in the game, not the 21 it came in at) */
+	if (length < 0.97f * now)
+		now = next = MAX(length, ph_band_speed(k, 1e6f) / TICKS_PER_SECOND);
 	scale_vector3d(new_velocity, next / length, new_velocity);
 	*average_velocity = *new_velocity;
 	scale_vector3d(average_velocity, 0.5f * (now + next) / next, average_velocity);
@@ -1115,6 +1119,9 @@ boolean h3_phys_test_command(char const *command, long unit_index, struct unit_d
 			if (*c == 't') halo2_test_keys |= 1UL << HALO_KEYBOARD_FLASHLIGHT;
 			if (*c == 'k') halo2_test_keys |= 1UL << HALO_KEYBOARD_DUAL_WIELD;
 			if (*c == 'l') halo2_test_keys |= 1UL << HALO_KEYBOARD_FIRE_LEFT;
+			/* (reload, and the left weapon's reload) */
+			if (*c == 'r') halo2_test_keys |= 1UL << HALO_KEYBOARD_RELOAD;
+			if (*c == 'o') halo2_test_keys |= 1UL << HALO_KEYBOARD_RELOAD_LEFT;
 			if (*c == 'q') halo2_test_keys |= 1UL << HALO_KEYBOARD_EQUIPMENT;
 		}
 		ph_probe.keys_ticks = n;

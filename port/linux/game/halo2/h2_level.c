@@ -375,6 +375,8 @@ struct shader
 		float sway_period, sway_range;
 	} waves[4];
 	short waves_count;
+	/* (one_add_two_plus_two: its maps in waves[], multiplied, colour and alpha) */
+	boolean waves_product;
 	float map_scale[2];         /* (a sky's) its moving map's u and v repeats; 0: 1 */
 	/* (schi, PC: plasma_pass_fill) Halo 2's plasma_alpha pass drawn as it
 	is: its noise_map_a, noise_map_b and alpha_map, its colours medium, wide
@@ -415,8 +417,12 @@ struct shader
 	maps' scales, the illumination map (NONE) and its colour) */
 	float glass_tint[2][3], glass_scales[3][2], glass_illumination[3];
 	boolean glass_blend_made_tinted;
-	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum) */
+	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum,
+	two_alpha_env_illum, roadsign_glass_newmombasa) */
 	boolean glass_pass_known;
+	/* (its pass draws both sides - default_transparent, two_alpha_env_illum's;
+	the others' is default_transparent_one_sided) */
+	boolean glass_two_sided;
 	short glass_illumination_bitmap;
 	float noise_scale[2], noise_velocity[2][3];
 	/* ('spla') Halo 2's plasma_shield pass itself (h2_plasma_shield.h), for
@@ -6152,13 +6158,21 @@ H2_ALIGN static void shader_material_apply(struct build *build, struct shader *s
 		m->blended = FALSE;
 	}
 	/* (its base map's own scale: Midship's rubber_mat_a 16, the floor's dots
-	drawn as big discs. HALO_H2_NO_BASE_SCALE: none) */
+	drawn as big discs. HALO_H2_NO_BASE_SCALE: none. The vertices' coordinates
+	carry it, and the detail maps' scales stay the tag's: the template's
+	vertex shader multiplies them on the base map's scaled coordinates -
+	rubber_mat_a's detail 0.05 is 0.8 a unit, a broad variation over the
+	base's 16 tiles. HALO_H2_SCALE_OLD=1: divided by the base's scale, as
+	before) */
 	if ((fabsf(m->base_scale[0] - 1.0f) > 0.01f || fabsf(m->base_scale[1] - 1.0f) > 0.01f) && !getenv("HALO_H2_NO_BASE_SCALE"))
 	{
 		s->base_scale[0] = m->base_scale[0];
 		s->base_scale[1] = m->base_scale[1];
-		s->detail_scale[0] /= m->base_scale[0];
-		s->detail_scale[1] /= m->base_scale[0];
+		if (getenv("HALO_H2_SCALE_OLD"))
+		{
+			s->detail_scale[0] /= m->base_scale[0];
+			s->detail_scale[1] /= m->base_scale[0];
+		}
 	}
 	if (s->overlay_bitmap_plus1 && (fabsf(m->base_scale[0] - 1.0f) > 0.01f || fabsf(m->base_scale[1] - 1.0f) > 0.01f) &&
 		!getenv("HALO_H2_NO_BASE_SCALE"))
@@ -6443,7 +6457,12 @@ H2_ALIGN static void shader_bumps_make(struct build *build)
 			continue;
 		}
 		s->bump_bitmap = d;
-		s->bump_scale = s->material.bump_scale[0] / (s->base_scale[0] > 0.0f ? s->base_scale[0] : 1.0f);
+		/* (the tag's, on the base map's scaled coordinates as the template
+		draws it: rubber_mat_a's bump 1 tiles with its base map's 16.
+		HALO_H2_SCALE_OLD=1: divided by the base's scale, as before) */
+		s->bump_scale = s->material.bump_scale[0];
+		if (getenv("HALO_H2_SCALE_OLD"))
+			s->bump_scale /= s->base_scale[0] > 0.0f ? s->base_scale[0] : 1.0f;
 		made++;
 	}
 	platform_log("h2 level: bump maps: %ld shaders, %lu KB", made, build->bump_bytes / 1024);
@@ -7070,10 +7089,16 @@ H2_ALIGN static long three_channel_colours_bitmap(struct build *build, long tag,
 }
 
 /* a 3_channel template's channel colours: the three pixel constants after
-its two channel masks (red 0xFF0000 then green 0x00FF00) - as MCC lays
-them out (pcmap_all.py) - or from first; FALSE if there are none */
+its two channel masks (a red then a green: 0xFF0000 and 0x00FF00 at full) -
+as MCC lays them out (pcmap_all.py) - or from first; FALSE if there are
+none. A mask below full is its channel's brightness (the template's pass,
+multichannel_self_illumination, multiplies the glow map's red by the first
+mask's red and its green by the second's green before the colours): the
+first two colours are scaled by them. HALO_H2_GLOW_OLD=1: only masks at
+full are taken, unscaled */
 H2_ALIGN static boolean three_channel_colours(unsigned long const *colours, long count, long first, unsigned long out[3])
 {
+	boolean dim = !getenv("HALO_H2_GLOW_OLD");
 	long k;
 
 	if (first < 0)
@@ -7082,12 +7107,29 @@ H2_ALIGN static boolean three_channel_colours(unsigned long const *colours, long
 		{
 			if ((colours[k] & 0xFFFFFF) == 0xFF0000 && (colours[k + 1] & 0xFFFFFF) == 0x00FF00)
 				first = k + 2;
+			else if (dim && (colours[k] & 0x00FFFF) == 0 && (colours[k] & 0xFF0000) != 0 && (colours[k + 1] & 0xFF00FF) == 0 &&
+				(colours[k + 1] & 0x00FF00) != 0)
+				first = k + 2;
 		}
 	}
 	if (first < 0 || first + 2 >= count)
 		return FALSE;
 	for (k = 0; k < 3; k++)
 		out[k] = colours[first + k] & 0xFFFFFF;
+	if (dim && first >= 2 && (colours[first - 2] & 0x00FFFF) == 0 && (colours[first - 1] & 0xFF00FF) == 0)
+	{
+		unsigned long mask[2] = { (colours[first - 2] >> 16) & 255, (colours[first - 1] >> 8) & 255 };
+		int c;
+
+		for (k = 0; k < 2; k++)
+		{
+			unsigned long scaled = 0;
+
+			for (c = 0; c < 3; c++)
+				scaled |= (((out[k] >> (8 * c)) & 255) * mask[k] / 255) << (8 * c);
+			out[k] = scaled;
+		}
+	}
 	return TRUE;
 }
 
@@ -8349,6 +8391,47 @@ H2_ALIGN static short shader_index(struct build *build, long tag)
 	return index;
 }
 
+/* one_add_two_plus_two and its sky twin (sky_one_add_two_plus_two, the Xbox
+maps' name for the same shaders) - the containment gas behind Lockout's and
+Foundation's chamber glass: the pass is its three maps multiplied, colour
+and alpha (a mask and two gas layers that drift on their own), blended by
+that alpha (read from the MCC map's pass, its pixel program and states; the
+Xbox pass has the same blend). The maps go into the shader's waves[], each
+with its own repeats and movement; false: fewer than two maps found */
+H2_ALIGN static boolean gas_product_fill(struct build *build, unsigned long shader, struct shader *s)
+{
+	long definition_count, bitmap_count, k;
+	unsigned long definitions, bitmaps;
+
+	s->waves_count = 0;
+	if (!h2_cache_block(build->cache, shader + 0x20, 0x7C, &definition_count, &definitions) || definition_count <= 0 ||
+		!h2_cache_block(build->cache, definitions + 4, 0xC, &bitmap_count, &bitmaps))
+	{
+		return FALSE;
+	}
+	for (k = 0; k < bitmap_count && k < 3; k++)
+	{
+		long b = h2_cache_tag_from_handle(build->cache, h2_cache_read32(build->cache, bitmaps + 0xC * k));
+		char const *name = b != NONE ? h2_cache_tag_name(build->cache, b) : "";
+		long made;
+
+		if (b == NONE || strstr(name, "\\color_") || strstr(name, "\\default_") || (made = bitmap_for(build, b)) == NONE)
+			continue;
+		waves_map_animation(build, definitions, k, &s->waves[s->waves_count]);
+		s->waves[s->waves_count++].bitmap = made;
+	}
+	if (s->waves_count < 2)
+	{
+		s->waves_count = 0;
+		return FALSE;
+	}
+	s->bitmap = s->waves[0].bitmap;
+	s->group = 'schi';
+	s->blend = 0 | 0x100;
+	s->waves_product = TRUE;
+	return TRUE;
+}
+
 H2_ALIGN static short shader_index_made(struct build *build, long tag)
 {
 	struct h2_cache_tag t;
@@ -8483,7 +8566,15 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		if (map_count > 0)
 		{
 			s->bitmap = maps[0];
-			if (strstr(template_name, "sky_one_add_illum_detail"))
+			/* (drawn as its mask alone, the gas was a still green haze. The
+			skies' own shaders of this template - Lockout's cloud banks, High
+			Charity's city - stay as they are: their pass in the MCC maps is
+			another one, not read yet) */
+			if (strstr(template_name, "sky_one_add_two_plus_two") && !getenv("HALO_H2_GAS_OLD") &&
+				!strstr(h2_cache_tag_name(build->cache, tag), "\\skies\\") && gas_product_fill(build, t.address, s))
+			{
+			}
+			else if (strstr(template_name, "sky_one_add_illum_detail"))
 			{
 				/* (drawn as the detail map times the mask's alpha - the mask's
 				colour is flat grey, its shape in its alpha) */
@@ -9001,6 +9092,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 				goto transparent_done;
 			}
 		}
+		/* (drawn as its second map alone, added, the gas was a white wall) */
+		if (strstr(template_name, "\\transparent\\one_add_two_plus_two") && !getenv("HALO_H2_GAS_OLD") &&
+			gas_product_fill(build, t.address, s))
+		{
+			goto transparent_done;
+		}
 		/* (transparent\\waves - the waterfalls and water walls (Sanctuary,
 		Waterworks): mask * (waves1 + waves2) * detail, its alpha
 		mask * (waves1 + waves2) too, alpha blended (the pass
@@ -9317,8 +9414,15 @@ plasma_done:;
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2)
 			{
-				unsigned long colour = h2_cache_read32(build->cache, constants + 4) & 0xFFFFFFUL;
-				unsigned long opacity = h2_cache_read32(build->cache, constants + 8) >> 24;
+				/* (the Xbox maps keep the two the other way round, the opacity
+				second and the colour third, as for one_alpha_env: the Prophet of
+				Regret's brow there is ff000000 then 00ffffff. Read the MCC way,
+				the opacity came from the colour's empty top byte: every one of
+				these shaders was left out on the Xbox maps.
+				HALO_H2_XBOX_DETAIL_CONSTANTS_OLD=1: as before) */
+				boolean swapped = !h2_cache_is_mcc(build->cache) && !getenv("HALO_H2_XBOX_DETAIL_CONSTANTS_OLD");
+				unsigned long colour = h2_cache_read32(build->cache, constants + (swapped ? 8 : 4)) & 0xFFFFFFUL;
+				unsigned long opacity = h2_cache_read32(build->cache, constants + (swapped ? 4 : 8)) >> 24;
 
 				if (opacity == 0)
 					s->bitmap = NONE;
@@ -15187,8 +15291,10 @@ H2_ALIGN static void waves_shader_write(struct region *r, unsigned long root, un
 		unsigned char *o = region_at(r, maps + 220 * k);
 		struct waves_map const *m = &s->waves[k];
 
-		write16(o + 0x2C, k == 0 ? 4 : 2);
-		write16(o + 0x2E, k == 0 ? 4 : k == 1 ? 2 : 0);
+		/* (waves: (waves1 + waves2) x mask x detail, the detail's alpha left
+		out; a product: every map times the next) */
+		write16(o + 0x2C, s->waves_product ? 2 : k == 0 ? 4 : 2);
+		write16(o + 0x2E, s->waves_product ? 2 : k == 0 ? 4 : k == 1 ? 2 : 0);
 		writef(o + 0x54, m->scale_u);
 		writef(o + 0x58, m->scale_v);
 		writef(o + 0x5C, m->offset_u);
@@ -17918,6 +18024,32 @@ H2_ALIGN static void objects_gather(struct build *build)
 	};
 	int k;
 
+	/* (a test: HALO_H2_SHADOW_MODE_LOG=1 lists every object tag's type,
+	flags and lightmap shadow mode, the shorts at 0x00, 0x02 and 0x18) */
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+	{
+		long count = h2_cache_tag_count(cache), i;
+
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+			unsigned char const *head;
+
+			if (!h2_cache_tag_get(cache, i, &t))
+				continue;
+			switch (t.group_tag)
+			{
+			case 'bipd': case 'vehi': case 'weap': case 'eqip': case 'garb': case 'proj': case 'scen': case 'mach':
+			case 'ctrl': case 'lifi': case 'ssce': case 'bloc': case 'crea':
+				if ((head = h2_cache_at(cache, t.address, 0x38)) != NULL)
+					fprintf(stderr, "h2 shadow mode: %c%c%c%c type %d flags %04x mode %d (%s) %s\n", (int)(t.group_tag >> 24),
+						(int)(t.group_tag >> 16 & 255), (int)(t.group_tag >> 8 & 255), (int)(t.group_tag & 255), (int)(short)read16(head),
+						(unsigned)read16(head + 2), (int)(short)read16(head + 0x18), h2_cache_is_mcc(cache) ? "mcc" : "xbox",
+						h2_cache_tag_name(cache, i));
+				break;
+			}
+		}
+	}
 	if (getenv("HALO_H2_NO_OBJECTS") || !h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario))
 		return;
 	for (k = 0; k < (int)(sizeof(kinds) / sizeof(kinds[0])); k++)
@@ -25296,6 +25428,18 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 			sh->bump_bitmap != NONE ? tag_id(bitmap_first + sh->bump_bitmap) : 0xFFFFFFFFUL);
 		if (sh->detail_alpha >= 0.0f && !getenv("HALO_H2_NO_DETAIL_MASK"))
 			h2_material_model_detail_alpha_write(region_at(r, root), sh->detail_alpha);
+		/* (a multiplayer player's own arms - the first-person arms' shader, a
+		two change colour template as the armour's: its secondary colour too,
+		the change colour map's green, the mask's alpha - h2_materials.h; the
+		third-person armour's has it, h2_biped.c. HALO_H2_FP_ARMS_PRIMARY_ONLY=1
+		as before) */
+		if (sh->change_colour && sh->multipurpose_bitmap == NONE && sh->specular_multipurpose != NONE && sh->h2_tag != NONE &&
+			strstr(h2_cache_tag_name(build->cache, sh->h2_tag), "\\characters\\") &&
+			!strstr(h2_cache_scenario_path(build->cache), "\\solo\\") && !getenv("HALO_H2_FP_ARMS_PRIMARY_ONLY"))
+		{
+			region_at(r, root)[H2_MODEL_MATERIAL_EXTENSION_OFFSET + offsetof(struct h2_model_material_extension, flags)] |=
+				_h2_model_material_secondary_bit;
+		}
 		/* (the plates' colour: the object's change colour C, the player's -
 		as the biped's armour has it) */
 		if (sh->change_colour && sh->multipurpose_bitmap == NONE && !getenv("HALO_H2_BIPED_NO_COLOUR"))

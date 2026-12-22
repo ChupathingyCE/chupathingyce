@@ -49,9 +49,13 @@ and after, in points) logged - the probes of this round.
 #include "objects/damage_effect_definitions.h"
 #include "objects/damage_resistances.h"
 #include "objects/objects.h"
+#include "objects/object_definitions.h"
+#include "physics/collision_model_definitions.h"
+#include "units/biped_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "h3_spec_rules.h"
+#include "game/aim_assist.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -616,20 +620,140 @@ void h3_spec_hit_log(long object_index, long definition_index, real shield_befor
 		TEST_FLAG(object->object.damage_flags, _object_dead_bit) ? " dead" : "");
 }
 
-/* ---------- the shotgun's pellets: spec h3/data-weapons.md DW-4, DW-14
-("each pellet a separate hit"; 13 pellets landed at 2 wu, 7 at 3 wu, 6 at
-5 wu). The disc's barrel reads 1 projectile a shot (DW-T1, its field name
-inferred) and the spec gives no pellet count or cone: STAND-IN (builder
-round 6, a question to the spec writer): 15 pellets, each in its own
-random direction up to 6 deg off the aim (a uniform angle), fitted on
-this engine: ~13 of 15 on the dummy at 2 wu, ~7 at 5 wu. The magazine still
-loses one shell a shot (rounds per shot 1). */
+/* ---------- the Spartan's head */
 
-enum
+/* The multiplayer Spartan here wears the kit cyborg's collision model, whose
+head begins higher than Halo 3's: shot from the front, the original's
+Spartan takes a hit as the head's from 0.55 to 0.67 world units above his
+feet, the cyborg's from 0.61 to 0.65, with his collar - a part of his body -
+in front of the rest. A level shot from another Spartan's eye, 0.62 up,
+landed on the edge and was the body's as often as the head's; the original's
+is the head's every time.
+So a hit on a multiplayer Spartan that lands within the head's reach of his
+head bone is the head's, whichever part of the cyborg's model it met first.
+HALO_H3_HEAD=0: the cyborg's own parts. HALO_H3_HEAD_RADIUS, _UP, _FORWARD:
+the reach and where its middle is from the bone (world units) */
+#define H3_HEAD_RADIUS 0.085f
+#define H3_HEAD_UP 0.02f
+#define H3_HEAD_FORWARD 0.0f
+
+static struct
 {
-	SW_SHOTGUN_PELLETS = 15,
+	int read;
+	boolean off;
+	real radius, up, forward;
+} sw_head;
+
+static void sw_head_read(void)
+{
+	if (sw_head.read)
+		return;
+	sw_head.read = 1;
+	sw_head.off = getenv("HALO_H3_HEAD") && !atoi(getenv("HALO_H3_HEAD"));
+	sw_head.radius = getenv("HALO_H3_HEAD_RADIUS") ? (real)atof(getenv("HALO_H3_HEAD_RADIUS")) : H3_HEAD_RADIUS;
+	sw_head.up = getenv("HALO_H3_HEAD_UP") ? (real)atof(getenv("HALO_H3_HEAD_UP")) : H3_HEAD_UP;
+	sw_head.forward = getenv("HALO_H3_HEAD_FORWARD") ? (real)atof(getenv("HALO_H3_HEAD_FORWARD")) : H3_HEAD_FORWARD;
+}
+
+/* the middle of the head's reach of a multiplayer Spartan (FALSE: the object is none) */
+static boolean sw_head_centre(long object_index, real_point3d *centre)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	struct biped_definition *definition;
+	char const *name;
+	real_matrix4x3 *matrix;
+	short node;
+
+	if (!object || object->object.type != _object_type_biped || !(name = tag_get_name(object->definition_index)) || !strstr(name, "cyborg_mp"))
+		return FALSE;
+	definition = biped_definition_get(object->definition_index);
+	node = definition->biped.runtime_head_node_index;
+	if (node == NONE || !(matrix = object_get_node_matrix(object_index, node)))
+		return FALSE;
+	sw_head_read();
+	*centre = matrix->position;
+	centre->x += object->object.forward.i * sw_head.forward;
+	centre->y += object->object.forward.j * sw_head.forward;
+	centre->z += sw_head.up;
+	return TRUE;
+}
+
+/* (damage.c, a hit about to be dealt: the material it met) the head's, where it landed within the head's reach */
+short h3_spec_head_material(struct damage_data const *damage, long object_index, short node_index, short material_index)
+{
+	struct object_datum *object;
+	struct object_definition *definition;
+	struct collision_model *model;
+	real_point3d centre;
+	short k;
+
+	sw_head_read();
+	if (sw_head.off || !damage || node_index == NONE || material_index == NONE || !h3_spec_rules() || !sw_head_centre(object_index, &centre) ||
+		distance_squared3d(&centre, &damage->epicenter) > sw_head.radius * sw_head.radius)
+	{
+		return material_index;
+	}
+	object = object_get(object_index);
+	definition = object_definition_get(object->definition_index);
+	if (definition->object.collision_model.index == NONE)
+		return material_index;
+	model = collision_model_definition_get(definition->object.collision_model.index);
+	for (k = 0; k < model->resistance.materials.count; k++)
+	{
+		struct damage_resistance_material *material = TAG_BLOCK_GET_ELEMENT(&model->resistance.materials, k, struct damage_resistance_material);
+
+		if (TEST_FLAG(material->flags, 0))
+			return k;
+	}
+	return material_index;
+}
+
+/* (damage.c, with the hit's log) where a hit on a biped landed: the point,
+how far above the body's feet, and the node, region and material it met */
+void h3_spec_hit_point_log(long object_index, struct damage_data const *damage, short node_index, short region_index, short material_index)
+{
+	struct object_datum *object;
+
+	if (!sw_log() || !h3_spec_rules() || !damage || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
+		return;
+	platform_log("h3 spec hit point: %ld %08lx at %.3f %.3f %.3f (%.3f above the feet), direction %.3f %.3f %.3f, node %d region %d material %d",
+		(long)game_time_get(), (unsigned long)object_index, damage->epicenter.x, damage->epicenter.y, damage->epicenter.z,
+		damage->epicenter.z - object->object.position.z, damage->direction.i, damage->direction.j, damage->direction.k, (int)node_index,
+		(int)region_index, (int)material_index);
+	{
+		real_point3d centre;
+
+		if (sw_head_centre(object_index, &centre))
+			platform_log("h3 spec hit point: %ld %08lx the head's middle %.3f above the feet, %.3f in front of them; the hit %.3f from it",
+				(long)game_time_get(), (unsigned long)object_index, centre.z - object->object.position.z,
+				(centre.x - object->object.position.x) * object->object.forward.i + (centre.y - object->object.position.y) * object->object.forward.j,
+				distance3d(&centre, &damage->epicenter));
+	}
+}
+
+/* ---------- the shotgun's and the mauler's pellets
+
+Each fires 15 pellets a shot, every pellet its own hit, and the magazine
+loses one round. The disc's barrels read 1 projectile a shot, so the count
+is the one counted in the original: 15 hits of 15 on a Spartan 1 world unit
+away, three shots of each weapon. Their directions lay up to 7.5 degrees off
+the shot's middle, 3.7 on average - an even spread of the angle, the same
+for both weapons.
+
+The shotgun keeps the 6 degrees it had: with them this engine lands as many
+of its pellets on a standing Spartan at 2 and 5 world units as the original
+does. The mauler gets the measured 7.5. Before, the mauler fired one pellet. */
+
+static struct
+{
+	char const *name;
+	short pellets;
+	float cone_degrees;
+} const sw_pellet_weapons[] =
+{
+	{ "h2\\weapons\\h3_shotgun", 15, 6.0f },
+	{ "h2\\weapons\\h3_excavator", 15, 7.5f },
 };
-#define SW_SHOTGUN_CONE_DEGREES 6.0f
 
 static void sw_pellets_apply(void)
 {
@@ -646,21 +770,27 @@ static void sw_pellets_apply(void)
 		char const *name = tag_get_name(tag_index);
 		struct weapon_definition *definition;
 		struct weapon_trigger_definition *trigger;
+		long k;
 
-		if (!name || strcmp(name, "h2\\weapons\\h3_shotgun"))
+		for (k = 0; name && k < (long)NUMBEROF(sw_pellet_weapons) && strcmp(name, sw_pellet_weapons[k].name); k++)
+			;
+		if (!name || k == (long)NUMBEROF(sw_pellet_weapons))
+			continue;
+		/* (HALO_H3_MAULER_PELLETS=0: the mauler's one pellet, as before) */
+		if (k > 0 && getenv("HALO_H3_MAULER_PELLETS") && !atoi(getenv("HALO_H3_MAULER_PELLETS")))
 			continue;
 		definition = (struct weapon_definition *)tag_get('weap', tag_index);
 		if (!definition || definition->weapon.triggers.count < 1)
 			continue;
 		trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition);
-		trigger->projectiles_per_shot = SW_SHOTGUN_PELLETS;
+		trigger->projectiles_per_shot = sw_pellet_weapons[k].pellets;
 		trigger->projectile_error_inner_cone_angle = 0.0f;
-		trigger->projectile_error_angle_lower_bound = SW_SHOTGUN_CONE_DEGREES * 0.0174533f;
-		trigger->projectile_error_angle_upper_bound = SW_SHOTGUN_CONE_DEGREES * 0.0174533f;
+		trigger->projectile_error_angle_lower_bound = sw_pellet_weapons[k].cone_degrees * 0.0174533f;
+		trigger->projectile_error_angle_upper_bound = sw_pellet_weapons[k].cone_degrees * 0.0174533f;
 		trigger->projectile_distribution_angle = 0.0f;
 		SET_FLAG(trigger->flags, _weapon_trigger_projectiles_have_identical_error_bit, FALSE);
-		platform_log("h3 spec weapons: %s: %d pellets a shot, each up to %.1f deg off the aim (DW-4/DW-14 stand-in)", name,
-			(int)SW_SHOTGUN_PELLETS, SW_SHOTGUN_CONE_DEGREES);
+		platform_log("h3 spec weapons: %s: %d pellets a shot, each up to %.1f deg off the aim", name, (int)sw_pellet_weapons[k].pellets,
+			sw_pellet_weapons[k].cone_degrees);
 	}
 }
 
@@ -687,9 +817,35 @@ static struct
 	measurements, not the data's 2..4: a question for the spec writer, where
 	the distance is counted from) */
 	{ "h3_shotgun", 0.29f, 4.27f },
-	{ "h3_excavator", 2.5f, 5.0f },         /* (the mauler) excavator_shard 2.5..5, 7 -> 1.5 (data only) */
+	/* (the mauler: a pellet's 7 points fall to 1.5 in a straight line over the first 5 wu it flies, as counted in the
+	original - 6.30 a pellet on a Spartan 1 wu from the eye, 5.2 at 2, 3.5 at 3.5, 1.9 at 5, 1.5 at 8. The disc's
+	"damage range" 2.5..5 read as full damage out to 2.5 wu gave 7.0 at 2) */
+	{ "h3_excavator", 0.0f, 5.0f },
 	{ "h3_shotgun", 2.0f, 4.0f },           /* (HALO_H3_SPEC_ROUND9=0: round 6's, the data's 2..4) */
 };
+
+/* (projectiles.c projectile_collision) the speed a material response's bounds are for: Halo 3's the round's whole speed, this
+engine's its part into the surface. A spike (24.5 units a second, a bounce between 20 and 30) aimed 8 to 50 degrees down at
+The Pit's floor bounces every time in the game; by the part into the surface, 3 to 19, none did. The speed it had as the
+update began: one that slows below its bound within the update of the hit bounces still */
+real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocity, real impact_velocity)
+{
+	struct object_datum *projectile;
+	real speed;
+
+	if (!h3_spec_rules() || !(projectile = object_try_and_get(projectile_index)))
+		return impact_velocity;
+	speed = magnitude3d(velocity);
+	return MAX(speed, magnitude3d(&projectile->object.translational_velocity));
+}
+
+/* (projectiles.c projectile_collision) a round a bounce left slower than its minimum speed, on a surface it vanishes on where
+it does not bounce: it vanishes. The engine sets it off, once it is armed: a needle (9 units a second at the least, armed after
+5 seconds) aimed 50 degrees down flew on. The game's bounce up to 35 degrees and are gone at 50 */
+boolean h3_spec_slow_bounce_ends(boolean reflects, boolean vanishes)
+{
+	return reflects && vanishes && h3_spec_rules();
+}
 
 /* (projectiles.c projectile_collision) the impact damage's scale for a
 round that hit at point: 1 at or before its damage range's near end, 0 (the
@@ -745,6 +901,127 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 }
 
 /* (h3_spec_rules.c h3_spec_level_update, each update of a Halo 3 level) */
+/* ---------- aim assist: the distances Halo 3's falls off from
+
+A Halo 3 weapon gives its autoaim and its magnetism each two distances: it
+is at full strength out to the shorter and gone at the longer. This engine
+has one distance each and falls off from half of it. The level's make notes
+each made weapon's shorter distances (h3_weapons.c), aim_assist.c says which
+weapon it is taking the aim assist of, and the strengths it then works out
+are worked out again with Halo 3's distances - by angle as the engine does
+(full inside half the angle, none at it), which is Halo 3's too: measured in
+the game with the plasma pistol (autoaim 5 degrees), a bolt went to the
+target's head from aims up to 2.7 degrees off it, turned 2.6 of the 2.9 it
+needed at 3.2 degrees, 1.5 of 4.3 at 4.6, and not at all at 6.5.
+HALO_H3_SPEC_AIM=0: the engine's half distances, as before */
+
+enum
+{
+	SW_AIM_WEAPONS = 64,
+};
+
+static struct
+{
+	long count;
+	struct
+	{
+		char name[48];
+		real autoaim_start, magnetism_start;
+	} weapons[SW_AIM_WEAPONS];
+	/* (the weapon whose parameters aim_assist.c last took: those parameters, and its distances scaled as they are) */
+	boolean current;
+	struct aim_assist_parameters parameters;
+	real autoaim_start, magnetism_start;
+} sw_aim;
+
+static boolean sw_aim_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_SPEC_AIM");
+
+		on = !(setting && !atoi(setting));
+	}
+	return on && h3_spec_rules();
+}
+
+void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start)
+{
+	long i;
+
+	if (!made_name || !made_name[0])
+		return;
+	for (i = 0; i < sw_aim.count && strcmp(sw_aim.weapons[i].name, made_name); i++)
+		;
+	if (i >= SW_AIM_WEAPONS)
+		return;
+	if (i == sw_aim.count)
+		sw_aim.count++;
+	snprintf(sw_aim.weapons[i].name, sizeof(sw_aim.weapons[i].name), "%s", made_name);
+	sw_aim.weapons[i].autoaim_start = autoaim_start;
+	sw_aim.weapons[i].magnetism_start = magnetism_start;
+}
+
+void h3_spec_aim_weapon(long weapon_definition_index, real magnification, struct aim_assist_parameters const *parameters)
+{
+	char const *name = weapon_definition_index != NONE ? tag_get_name(weapon_definition_index) : NULL;
+	char const *last = name ? strrchr(name, '\\') : NULL;
+	long i;
+
+	sw_aim.current = FALSE;
+	if (!sw_aim_on() || !name || !parameters)
+		return;
+	last = last ? last + 1 : name;
+	for (i = 0; i < sw_aim.count && strcmp(sw_aim.weapons[i].name, last); i++)
+		;
+	if (i >= sw_aim.count)
+		return;
+	sw_aim.current = TRUE;
+	sw_aim.parameters = *parameters;
+	/* (a zoom's magnification stretches the distances, as the engine's own) */
+	sw_aim.autoaim_start = sw_aim.weapons[i].autoaim_start * magnification;
+	sw_aim.magnetism_start = sw_aim.weapons[i].magnetism_start * magnification;
+}
+
+/* full to start, none from end */
+static real sw_aim_by_distance(real distance, real start, real end)
+{
+	if (distance >= end)
+		return 0.0f;
+	if (distance <= start || !(end > start))
+		return 1.0f;
+	return (end - distance) / (end - start);
+}
+
+/* (the engine's own, by angle: full inside half the angle, none at it) */
+static real sw_aim_by_angle(real angle, real maximum)
+{
+	if (angle >= maximum)
+		return 0.0f;
+	if (angle <= 0.5f * maximum)
+		return 1.0f;
+	return (maximum - angle) / (0.5f * maximum);
+}
+
+void h3_spec_aim_levels(struct aim_assist_parameters const *parameters, real distance, real angle, real *autoaim_level, real *magnetism_level)
+{
+	/* (the parameters those of the weapon last told of: no other's) */
+	if (!sw_aim.current || !parameters || !sw_aim_on() || parameters->autoaim_angle != sw_aim.parameters.autoaim_angle ||
+		parameters->autoaim_distance != sw_aim.parameters.autoaim_distance || parameters->magnetism_angle != sw_aim.parameters.magnetism_angle ||
+		parameters->magnetism_distance != sw_aim.parameters.magnetism_distance)
+	{
+		return;
+	}
+	if (sw_aim.autoaim_start > 0.0f && sw_aim.autoaim_start <= parameters->autoaim_distance)
+		*autoaim_level = sw_aim_by_distance(distance, sw_aim.autoaim_start, parameters->autoaim_distance) *
+			sw_aim_by_angle(angle, parameters->autoaim_angle);
+	if (sw_aim.magnetism_start > 0.0f && sw_aim.magnetism_start <= parameters->magnetism_distance)
+		*magnetism_level = sw_aim_by_distance(distance, sw_aim.magnetism_start, parameters->magnetism_distance) *
+			sw_aim_by_angle(angle, parameters->magnetism_angle);
+}
+
 void h3_spec_weapons_update(void)
 {
 	if (sw_on(_sw_pellets))

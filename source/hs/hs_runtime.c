@@ -4584,7 +4584,7 @@ static void hs_runtime_collect_volumes(
 			return;
 		}
 	}
-	if (!negated && (!strncmp(name, "vehicle_test_seat", 17) || !strcmp(name, "unit_in_vehicle")))
+	if (!negated && (!strncmp(name, "vehicle_test_seat", 17) || !strcmp(name, "unit_in_vehicle") || !strcmp(name, "player_in_vehicle")))
 	{
 		/* (a vehicle named first - Halo CE's (vehicle_test_seat_list
 		banshee_1 "B-driver" (players)), c40's end -: -100 - its name's
@@ -5258,7 +5258,6 @@ long hs_runtime_waited_object_values(
 				long condition = hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index;
 
 				hs_runtime_collect_object_values(condition, names, kinds, values, &count, maximum, 0);
-				{ static int n; char text[300]; if (n++ < 6) { hs_runtime_expression_text(condition, text, sizeof(text), 0); platform_log("XOV %s: %ld found in %s", hs_thread_format(thread_index), count - before, text); } }
 				for (k = before; k < count; k++)
 					scripts[k] = thread->type == _hs_thread_type_script ? hs_thread_format(thread_index) : "";
 				break;
