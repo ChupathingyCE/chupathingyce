@@ -96,6 +96,7 @@ skin's words' height below the one before.
 #include "../../src/delta_services/delta_social.h"
 #include "../../src/delta_services/delta_config_files.h"
 #include "../../src/delta_services/adapters/delta_adapters.h"
+#include "titles.h"
 #include "lang.h"
 #include "units/units.h"
 #include "networking/network_game_manager.h"
