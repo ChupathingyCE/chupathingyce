@@ -82,7 +82,7 @@ void ark_halo2_menu_live(long profile_index, struct ark_menu_live *live);
 int ark_halo2_menu_live_line(const struct ark_menu_live *live, char *text, int size);
 /* A on a friend's row (by their handle): DELTA_SERVICE_WAITING (asked:
 the answer by ark_halo2_menu_join_answer), else not joinable and line the
-plain line the menu shows ("Playing Project Ark (Halo 3)", "They're
+plain line the menu shows ("Playing Halo 3", "They're
 offline.") - delta_social_join */
 int ark_halo2_menu_join(const char *handle, char *line, int size);
 /* its answer: DELTA_SERVICE_OK and the link the mode's invite join takes,

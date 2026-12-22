@@ -12,7 +12,8 @@ Invites and a party's go name the title of the game they lead to ("title":
 says the title they play when the site sends it (the friends state's
 "title", under the same privacy rules as their game: nothing to a player
 they block, while they appear offline or hide their game): one online in
-another title reads "Playing <its name>". With none said, their line is as
+another title reads "Playing Halo 2" (a hidden one, or one not known here,
+"Playing another game"). With none said, their line is as
 it always was.
 
 Joining a friend (A on their row) goes the way an invite does: the site's

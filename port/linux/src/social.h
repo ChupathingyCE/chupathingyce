@@ -229,7 +229,8 @@ struct social_friend
 	int joinable;
 	struct social_game game;
 	/* the title they play (titles.h's; 0: the site said none, as a site
-	from before titles does, and for a friend not online or who hides it) */
+	from before titles does, and for a friend not online or who hides it;
+	-1: one this build doesn't know) */
 	int title;
 };
 
@@ -407,8 +408,9 @@ int social_game_line(const struct social_game *game, char *text, int size);
 listed), "Online" or "Offline" */
 void social_friend_status(const struct social_friend *buddy, char *text, int size);
 /* the same as a copy of own_title shows it: a friend online in another
-title is "Playing <its name>" (titles.h's); with no title said, as
-social_friend_status */
+title is "Playing <its plain name>" ("Playing Halo 2", titles.h's), or
+"Playing another game" for a hidden title or one not known here; with no
+title said, as social_friend_status */
 void social_friend_status_in(const struct social_friend *buddy, int own_title, char *text, int size);
 
 /* whether a copy of own_title can join a friend's game (A on their row) */
@@ -417,8 +419,8 @@ enum
 	/* ask the site (POST /v1/social/join): it hands out the invite, or
 	says why not (social_join_refusal) */
 	SOCIAL_FRIEND_JOIN_ASK = 0,
-	/* they play another title: text is "Playing <its name>", nothing else
-	is offered */
+	/* they play another title: text is "Playing Halo 3" (or "Playing
+	another game"), nothing else is offered */
 	SOCIAL_FRIEND_JOIN_OTHER_TITLE,
 	/* not now: text says why, in the site's words ("They're offline.") */
 	SOCIAL_FRIEND_JOIN_NO,

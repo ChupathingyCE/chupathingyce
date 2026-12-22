@@ -1090,11 +1090,13 @@ static void read_social_friend(struct reader *reader, struct social_friend *budd
 		else if (!strcmp(key, "game"))
 			read_social_game(reader, &buddy->game);
 		/* (the title they play, by its key: one this build doesn't know
-		is none) */
+		is -1, "another game") */
 		else if (!strcmp(key, "title"))
 		{
 			text_value(reader, title, sizeof(title));
-			buddy->title = titles_from_key(title);
+			buddy->title = title[0] ? titles_from_key(title) : 0;
+			if (title[0] && !buddy->title)
+				buddy->title = -1;
 		}
 		else
 			skip_value(reader, 1);

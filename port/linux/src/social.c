@@ -269,15 +269,30 @@ void social_friend_status(const struct social_friend *buddy, char *text, int siz
 	social_copy_text(text, size, buddy->playing ? "In a game" : buddy->online ? "Online" : "Offline");
 }
 
-/* (a friend online in a title other than own_title: theirs; else 0) */
+/* (a friend online in a title other than own_title: theirs, -1 for one
+this build doesn't know; else 0) */
 static int friend_other_title(const struct social_friend *buddy, int own_title)
 {
 	int title;
 
 	if (!buddy->online)
 		return 0;
+	if (buddy->title < 0)
+		return -1;
 	title = titles_known(buddy->title);
 	return title != titles_known(own_title) ? title : 0;
+}
+
+/* ("Playing Halo 3"; a title with no plain name - hidden, or not known
+here -: "Playing another game") */
+static void other_title_line(int title, char *text, int size)
+{
+	const char *plain = title > 0 ? titles_plain_name(title) : "";
+
+	if (plain[0])
+		snprintf(text, (size_t)size, "Playing %s", plain);
+	else
+		social_copy_text(text, size, "Playing another game");
 }
 
 void social_friend_status_in(const struct social_friend *buddy, int own_title, char *text, int size)
@@ -291,7 +306,7 @@ void social_friend_status_in(const struct social_friend *buddy, int own_title, c
 		social_friend_status(buddy, text, size);
 		return;
 	}
-	snprintf(text, (size_t)size, "Playing %s", titles_name(other));
+	other_title_line(other, text, size);
 }
 
 int social_friend_join_check(const struct social_friend *buddy, int own_title, char *text, int size)
@@ -309,7 +324,7 @@ int social_friend_join_check(const struct social_friend *buddy, int own_title, c
 	}
 	if (other)
 	{
-		snprintf(text, (size_t)size, "Playing %s", titles_name(other));
+		other_title_line(other, text, size);
 		return SOCIAL_FRIEND_JOIN_OTHER_TITLE;
 	}
 	if (!buddy->playing)

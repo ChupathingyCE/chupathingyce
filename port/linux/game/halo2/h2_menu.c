@@ -4748,7 +4748,7 @@ static void h2_menu_choose_rename(void)
 /* (Xbox Live's FRIENDS) A on a friend's row: their game joined the way an
 invite is - the site hands out its invite, Halo 2 mode's invite join takes
 it, the host's map files checked as for any invite (halo2_mode.c) -, or a
-plain line why not: the title they play ("Playing Project Ark (Halo 3)"),
+plain line why not: the title they play ("Playing Halo 3"),
 "They're offline.", the site's reason (delta_social.h) */
 static struct
 {

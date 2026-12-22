@@ -1,9 +1,9 @@
 """Joining a friend and their title (port/linux/src/social.c, delta_profile.c,
 delta_services/delta_social.c).
 
-- the friends state's "title" is read by its key (one this build doesn't
-  know, or none, is 0), and nothing else of a friend's row changes;
-- a friend's line names another title ("Playing Project Ark (Halo 3)"),
+- the friends state's "title" is read by its key (none is 0, one this
+  build doesn't know -1), and nothing else of a friend's row changes;
+- a friend's line names another title ("Playing Halo 3"),
   as Halo 1's Guide and Halo 2's FRIENDS show it; with no title said, or
   their own title, the line is as before (Halo 1's Guide unchanged);
 - A on a friend: a friend in the same title is asked of the site (the
@@ -136,7 +136,7 @@ int main(void)
 	CHECK(by_handle(&parsed, "caboose")->title == TITLE_HALO3, "Halo 3");
 	CHECK(by_handle(&parsed, "donut")->title == TITLE_HALO1, "Halo 1");
 	CHECK(by_handle(&parsed, "grif")->title == 0, "none said: 0");
-	CHECK(by_handle(&parsed, "sarge")->title == 0, "a title this build doesn't know: 0");
+	CHECK(by_handle(&parsed, "sarge")->title == -1, "a title this build doesn't know: -1");
 	for (index = 0; index < 6; index++)
 	{
 		struct social_friend with = parsed.friends[index];
@@ -156,16 +156,27 @@ int main(void)
 		CHECK(!strcmp(a, b), "Halo 2 with no title said: the line as before");
 	}
 	social_friend_status_in(by_handle(&parsed, "tucker"), TITLE_HALO1, a, sizeof(a));
-	CHECK(!strcmp(a, "Playing Project Ark (Halo 2)"), "Halo 1's Guide: a friend in Halo 2");
+	CHECK(!strcmp(a, "Playing Halo 2"), "Halo 1's Guide: a friend in Halo 2");
 	social_friend_status_in(by_handle(&parsed, "tucker"), TITLE_HALO2, a, sizeof(a));
 	social_friend_status(by_handle(&parsed, "tucker"), b, sizeof(b));
 	CHECK(!strcmp(a, b) && strstr(a, "16"), "the same title: their game's line");
 	social_friend_status_in(by_handle(&parsed, "caboose"), TITLE_HALO2, a, sizeof(a));
-	CHECK(!strcmp(a, "Playing Project Ark (Halo 3)"), "Halo 2's FRIENDS: a friend in Halo 3");
+	CHECK(!strcmp(a, "Playing Halo 3"), "Halo 2's FRIENDS: a friend in Halo 3");
 	social_friend_status_in(by_handle(&parsed, "donut"), TITLE_HALO2, a, sizeof(a));
 	CHECK(!strcmp(a, "Playing Halo"), "Halo 2's FRIENDS: a friend in Halo 1");
 	social_friend_status_in(by_handle(&parsed, "donut"), TITLE_HALO1, a, sizeof(a));
 	CHECK(!strcmp(a, "Online"), "Halo 1's Guide: a friend in Halo 1, as before");
+	social_friend_status_in(by_handle(&parsed, "sarge"), TITLE_HALO2, a, sizeof(a));
+	CHECK(!strcmp(a, "Playing another game"), "a title not known here: another game");
+	{
+		struct social_friend hidden = *by_handle(&parsed, "caboose");
+
+		hidden.title = TITLE_HALO3ODST;
+		social_friend_status_in(&hidden, TITLE_HALO1, a, sizeof(a));
+		CHECK(!strcmp(a, "Playing another game"), "a hidden title is never named");
+		CHECK(social_friend_join_check(&hidden, TITLE_HALO3, a, sizeof(a)) == SOCIAL_FRIEND_JOIN_OTHER_TITLE &&
+			!strcmp(a, "Playing another game"), "nor joined");
+	}
 	social_friend_status_in(by_handle(&parsed, "grif"), TITLE_HALO2, a, sizeof(a));
 	CHECK(!strcmp(a, "Offline"), "offline");
 	{
@@ -183,9 +194,9 @@ int main(void)
 	CHECK(social_friend_join_check(by_handle(&parsed, "simmons"), TITLE_HALO2, a, sizeof(a)) == SOCIAL_FRIEND_JOIN_ASK,
 		"in a game the site won't hand out: still asked (the site says why)");
 	CHECK(social_friend_join_check(by_handle(&parsed, "caboose"), TITLE_HALO2, a, sizeof(a)) ==
-		SOCIAL_FRIEND_JOIN_OTHER_TITLE && !strcmp(a, "Playing Project Ark (Halo 3)"), "another title: named");
+		SOCIAL_FRIEND_JOIN_OTHER_TITLE && !strcmp(a, "Playing Halo 3"), "another title: named");
 	CHECK(social_friend_join_check(by_handle(&parsed, "tucker"), TITLE_HALO1, a, sizeof(a)) ==
-		SOCIAL_FRIEND_JOIN_OTHER_TITLE && !strcmp(a, "Playing Project Ark (Halo 2)"), "Halo 1: a Halo 2 game, named");
+		SOCIAL_FRIEND_JOIN_OTHER_TITLE && !strcmp(a, "Playing Halo 2"), "Halo 1: a Halo 2 game, named");
 	CHECK(social_friend_join_check(by_handle(&parsed, "grif"), TITLE_HALO2, a, sizeof(a)) == SOCIAL_FRIEND_JOIN_NO &&
 		!strcmp(a, "They're offline."), "offline: the site's words");
 	CHECK(social_friend_join_check(by_handle(&parsed, "donut"), TITLE_HALO1, a, sizeof(a)) == SOCIAL_FRIEND_JOIN_NO &&
@@ -212,7 +223,7 @@ int main(void)
 	backend.social_join_answer = join_result;
 	CHECK(delta_social_join_answer(link, sizeof(link), a, sizeof(a)) == DELTA_SERVICE_BAD, "no join asked");
 	CHECK(delta_social_join(TITLE_HALO2, "caboose", a, sizeof(a)) == DELTA_SERVICE_REFUSED &&
-		!strcmp(a, "Playing Project Ark (Halo 3)") && !join_asks, "another title: named, the site not asked");
+		!strcmp(a, "Playing Halo 3") && !join_asks, "another title: named, the site not asked");
 	CHECK(delta_social_join(TITLE_HALO2, "grif", a, sizeof(a)) == DELTA_SERVICE_REFUSED &&
 		!strcmp(a, "They're offline.") && !join_asks, "offline: not asked");
 	CHECK(delta_social_join(TITLE_HALO2, "nobody", a, sizeof(a)) == DELTA_SERVICE_REFUSED &&
@@ -239,7 +250,7 @@ int main(void)
 
 		CHECK(count == 6, "the rows");
 		CHECK(rows[0].title == TITLE_HALO2 && rows[1].title == TITLE_HALO3, "the rows' titles");
-		CHECK(!strcmp(rows[1].status, "Playing Project Ark (Halo 3)"), "a row names another title");
+		CHECK(!strcmp(rows[1].status, "Playing Halo 3"), "a row names another title");
 		CHECK(!strcmp(rows[2].status, "Playing Halo"), "a Halo 1 friend from Halo 2");
 	}
 
