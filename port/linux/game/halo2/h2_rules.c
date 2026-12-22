@@ -1665,6 +1665,41 @@ long h2_rules_juggernaut_ally_kill_points(
 	return h2_rules_juggernaut() && !kept ? -1 : 0;
 }
 
+/* (game_allegiance.c game_team_is_enemy) whether two players' teams are
+allies in a Halo 2 level's Juggernaut: Halo 2 makes everyone but the
+juggernaut one side (no juggernaut: everyone is everyone's enemy), so the
+others are friends to each other - their HUD and motion sensor show each
+other as friends, only the juggernaut's marker is an enemy's, and a kill of
+one is a betrayal. Halo CE's Juggernaut leaves every player everyone's
+enemy. HALO_H2_JUGGERNAUT_ENEMIES=1: as Halo CE */
+boolean h2_rules_juggernaut_allies(
+	short team_a,
+	short team_b)
+{
+	static int kept = -1;
+	struct game_variant const *variant;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	short juggernaut_team = NONE;
+
+	if (team_a == team_b || team_a < 0 || team_b < 0 || !game_engine || !game_engine_running() || !h2_rules_level())
+		return FALSE;
+	variant = game_engine_get_variant();
+	if (variant->game_engine_index != game_engine_oddball || variant->game_engine_variant.oddball.oddball_ball_type != 2)
+		return FALSE;
+	if (kept < 0)
+		kept = getenv("HALO_H2_JUGGERNAUT_ENEMIES") && atoi(getenv("HALO_H2_JUGGERNAUT_ENEMIES")) != 0;
+	if (kept)
+		return FALSE;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player_has_ball(iterator.datum_index))
+			juggernaut_team = player->team_index;
+	}
+	return juggernaut_team != NONE && team_a != juggernaut_team && team_b != juggernaut_team;
+}
+
 long h2_rules_juggernaut_pick(
 	long dead_player_index)
 {
