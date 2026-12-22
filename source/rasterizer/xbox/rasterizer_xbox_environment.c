@@ -3714,6 +3714,9 @@ boolean rasterizer_environment_halo2_specular_lightmap_draw(
 	rasterizer_set_texture(2, 0, 1, shader_environment->environment.diffuse.base_map.index, bitmap_index);
 	D3DDevice_SetTextureState_Deferred(2, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
 	D3DDevice_SetTextureState_Deferred(2, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
 
 	texture_transform_constants[0].i = shader_environment->environment.diffuse.runtime_bump_map_scale.i;
 	texture_transform_constants[0].j = shader_environment->environment.diffuse.runtime_bump_map_scale.j;
