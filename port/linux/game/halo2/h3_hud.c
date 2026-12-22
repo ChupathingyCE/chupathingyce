@@ -323,6 +323,9 @@ struct chud_item
 	/* its texture as last made: for these values, at this size */
 	struct bitmap_data *texture;
 	unsigned char *texels;
+	/* (premultiplied: what of the scene shows through it, per channel - see hud_through) */
+	struct bitmap_data *through;
+	unsigned char *through_texels;
 	long made_width, made_height, texture_width, texture_height;
 	float made_key[4];
 	boolean made;
@@ -335,7 +338,7 @@ struct chud_item
 	a flash goes back and forth over the same few steps) */
 	struct
 	{
-		struct bitmap_data *texture;
+		struct bitmap_data *texture, *through;
 		long width, height, texture_width, texture_height;
 		float key[4];
 		boolean premultiplied;
@@ -527,9 +530,14 @@ static void h3_hud_discard(void)
 		int k;
 
 		texture_free(h3_hud.items[i].texture);
+		texture_free(h3_hud.items[i].through);
 		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+		{
 			texture_free(h3_hud.items[i].made_before[k].texture);
+			texture_free(h3_hud.items[i].made_before[k].through);
+		}
 		free(h3_hud.items[i].texels);
+		free(h3_hud.items[i].through_texels);
 		free(h3_hud.items[i].crop);
 	}
 	texture_free(h3_hud.white);
@@ -921,6 +929,16 @@ static void sprites_read(struct h3_cache *cache)
 					continue;
 				for (y = 0; y < item->crop_height; y++)
 					memcpy(item->crop + 4 * y * item->crop_width, pixels[k] + 4 * ((y0 + y) * (long)widths[k] + x0), (size_t)item->crop_width * 4);
+				if (h3_hud_setting("HALO_H3_HUD_LOG"))
+				{
+					long image_count = 0;
+					unsigned long images = 0;
+					unsigned char const *image = h3_cache_block(cache, t.address + 0x60, 0x30, &image_count, &images) && image_count > 0 ?
+						h3_cache_at(cache, images, 0x30) : NULL;
+
+					platform_log("h3 hud: sprite %s: %ld x %ld, format %d curve %d", item->name, item->crop_width, item->crop_height,
+						image ? (int)get16(image + 0xC) : -1, image ? (int)image[0x15] : -1);
+				}
 				/* (a test: HALO_H3_HUD_DUMP=folder, each sprite as it was read, a PAM file) */
 				if (h3_hud_setting("HALO_H3_HUD_DUMP"))
 				{
@@ -1624,6 +1642,104 @@ static boolean hud_premultiplied(void)
 	return h3_hud_gamma() && h3_pv1_enabled() && !h3_hud.odst;
 }
 
+/* (the 360 blends the HUD in its own x32 target and shows target and scene through its ramp together (PV-1); this
+engine draws each sprite on the finished, already encoded picture. Over a dark scene that gives the same; over a bright
+one a stored-space blend lets more of the scene through in some channels and less in others than an alpha blend of the
+encoded values does - a dim blue sprite over the sand stays bluer and darker on the 360, ours went pale. So: for a texel
+of encoded colour e (hud_encode of colour x alpha) and alpha a, what the 360 shows over a scene value d is
+encode(decode(e) + decode(d) (1 - a)) - decode the inverse of hud_encode. Its line through d = 0 fitted over d 0..1 (least
+squares) is e + m d; m per channel is drawn as a multiply of the scene, then e added. Measured check (tracker disc body
+over sand 247 213 153, HUD colour and alpha as ours): 162 161 146 by the formula, 161 160 147 on the 360's frame - our
+alpha blend gave 135 168 169. HALO_H3_HUD_BLEND=0: the alpha blend as before) */
+static boolean hud_through_enabled(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(h3_hud_setting("HALO_H3_HUD_BLEND") && !atoi(h3_hud_setting("HALO_H3_HUD_BLEND")));
+	return on;
+}
+
+/* (decode: the colour c, 0..1, whose hud_encode is e) */
+static float hud_decode(float e)
+{
+	float low = 0.0f, high = 1.0f;
+	int k;
+
+	if (e <= 0.0f)
+		return 0.0f;
+	if (e >= 1.0f)
+		return 1.0f;
+	for (k = 0; k < 24; k++)
+	{
+		float middle = 0.5f * (low + high);
+
+		if (hud_encode(middle) < e)
+			low = middle;
+		else
+			high = middle;
+	}
+	return 0.5f * (low + high);
+}
+
+#define HUD_THROUGH_STEPS 32
+#define HUD_THROUGH_SAMPLES 24
+
+/* the share m of the scene that shows through a texel of encoded colour e and alpha a (see above) */
+static float hud_through(float e, float a)
+{
+	static float table[HUD_THROUGH_STEPS + 1][HUD_THROUGH_STEPS + 1];
+	static boolean made;
+	static int made_pv1 = -1;
+	float fe, fa, m0, m1;
+	int ie, ia;
+
+	if (!made || made_pv1 != (int)h3_pv1_enabled())
+	{
+		float scene[HUD_THROUGH_SAMPLES + 1], sum_dd = 0.0f;
+		int i, j, k;
+
+		for (k = 0; k <= HUD_THROUGH_SAMPLES; k++)
+		{
+			float d = (float)k / (float)HUD_THROUGH_SAMPLES;
+
+			scene[k] = hud_decode(d);
+			sum_dd += d * d;
+		}
+		for (i = 0; i <= HUD_THROUGH_STEPS; i++)
+		{
+			float alpha = (float)i / (float)HUD_THROUGH_STEPS;
+
+			for (j = 0; j <= HUD_THROUGH_STEPS; j++)
+			{
+				float encoded = (float)j / (float)HUD_THROUGH_STEPS, stored = hud_decode(encoded), sum = 0.0f, m;
+
+				for (k = 1; k <= HUD_THROUGH_SAMPLES; k++)
+				{
+					float d = (float)k / (float)HUD_THROUGH_SAMPLES;
+
+					sum += d * (hud_encode(stored + scene[k] * (1.0f - alpha)) - encoded);
+				}
+				m = sum / sum_dd;
+				table[i][j] = m < 0.0f ? 0.0f : m > 1.0f ? 1.0f : m;
+			}
+		}
+		made = TRUE;
+		made_pv1 = (int)h3_pv1_enabled();
+	}
+	e = e < 0.0f ? 0.0f : e > 1.0f ? 1.0f : e;
+	a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
+	fe = e * (float)HUD_THROUGH_STEPS;
+	fa = a * (float)HUD_THROUGH_STEPS;
+	ie = (int)fe > HUD_THROUGH_STEPS - 1 ? HUD_THROUGH_STEPS - 1 : (int)fe;
+	ia = (int)fa > HUD_THROUGH_STEPS - 1 ? HUD_THROUGH_STEPS - 1 : (int)fa;
+	fe -= (float)ie;
+	fa -= (float)ia;
+	m0 = table[ia][ie] + (table[ia][ie + 1] - table[ia][ie]) * fe;
+	m1 = table[ia + 1][ie] + (table[ia + 1][ie + 1] - table[ia + 1][ie]) * fe;
+	return m0 + (m1 - m0) * fa;
+}
+
 /* a quad's vertex colour: white at this alpha; premultiplied, the alpha in every channel (a fade of the whole sprite
 scales its encoded colour too - INFERRED: the 360 fades the stored value, so ramp(code(32 c a f)), not f x ramp(..)) */
 static pixel32 hud_vertex_color(float alpha, boolean premultiplied)
@@ -1791,7 +1907,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	float scalar[6], key[4];
 	long tw = 4, th = 4, x, y;
 	int k;
-	boolean premultiplied = hud_premultiplied();
+	boolean premultiplied = hud_premultiplied(), through;
 	boolean dynamic = item->render.shader == CHUD_SHADER_METER || item->render.shader == CHUD_SHADER_METER_SHIELD ||
 		item->render.shader == CHUD_SHADER_METER_SINGLE ||
 		item->render.shader == CHUD_SHADER_METER_GRADIENT || item->render.shader == CHUD_SHADER_CROSSHAIR;
@@ -1834,7 +1950,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 			spare = found;
 		if (found >= 0 || (item->made && item->texture))
 		{
-			struct bitmap_data *texture = item->made_before[spare].texture;
+			struct bitmap_data *texture = item->made_before[spare].texture, *through = item->made_before[spare].through;
 			long w = item->made_before[spare].width, h = item->made_before[spare].height;
 			long t_w = item->made_before[spare].texture_width, t_h = item->made_before[spare].texture_height;
 			boolean was_premultiplied = item->made_before[spare].premultiplied;
@@ -1842,6 +1958,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 			memcpy(was_key, item->made_before[spare].key, sizeof(was_key));
 			item->made_before[spare].texture = item->made ? item->texture : NULL;
+			item->made_before[spare].through = item->made ? item->through : NULL;
 			item->made_before[spare].width = item->made_width;
 			item->made_before[spare].height = item->made_height;
 			item->made_before[spare].texture_width = item->texture_width;
@@ -1851,9 +1968,12 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 			item->made_before[spare].used = ++uses;
 			if (!item->made && item->texture)
 				texture_free(item->texture);
+			if (!item->made && item->through)
+				texture_free(item->through);
 			if (found >= 0)
 			{
 				item->texture = texture;
+				item->through = through;
 				item->made = TRUE;
 				item->made_width = w;
 				item->made_height = h;
@@ -1865,7 +1985,9 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 			}
 			/* (the one let go to make room) */
 			texture_free(texture);
+			texture_free(through);
 			item->texture = NULL;
+			item->through = NULL;
 			item->made = FALSE;
 		}
 	}
@@ -1878,8 +2000,12 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	if (!item->texture || item->texture_width != tw || item->texture_height != th)
 	{
 		texture_free(item->texture);
+		texture_free(item->through);
 		free(item->texels);
+		free(item->through_texels);
 		item->texture = NULL;
+		item->through = NULL;
+		item->through_texels = NULL;
 		item->texels = calloc((size_t)tw * (size_t)th, 4);
 		item->texture_width = tw;
 		item->texture_height = th;
@@ -1888,6 +2014,12 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	}
 	else
 		memset(item->texels, 0, (size_t)tw * (size_t)th * 4);
+	/* (premultiplied and not a scope mask: what shows through it, white - all of the scene - where it is clear) */
+	through = premultiplied && hud_through_enabled() && !(h3_hud1_enabled() && (item->flags & 7) == 7);
+	if (through && !item->through_texels)
+		item->through_texels = malloc((size_t)tw * (size_t)th * 4);
+	if (item->through_texels)
+		memset(item->through_texels, 0xFF, (size_t)tw * (size_t)th * 4);
 	for (y = 0; y < height; y++)
 	{
 		long sy0 = y * item->crop_height / height, sy1 = (y + 1) * item->crop_height / height;
@@ -1929,6 +2061,13 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 					o[0] = (unsigned char)(255.0f * hud_encode(sum[2] / n) + 0.5f);
 					o[1] = (unsigned char)(255.0f * hud_encode(sum[1] / n) + 0.5f);
 					o[2] = (unsigned char)(255.0f * hud_encode(sum[0] / n) + 0.5f);
+					if (through && item->through_texels)
+					{
+						unsigned char *t = item->through_texels + 4 * (y * tw + x);
+
+						for (k = 0; k < 3; k++)
+							t[k] = (unsigned char)(255.0f * hud_through((float)o[k] / 255.0f, sum[3] / n) + 0.5f);
+					}
 				}
 				else
 				{
@@ -1950,6 +2089,18 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 		item->texture = texture_new(tw, th, item->texels);
 	else
 		texture_update(item->texture, item->texels);
+	if (through && item->through_texels)
+	{
+		if (!item->through)
+			item->through = texture_new(tw, th, item->through_texels);
+		else
+			texture_update(item->through, item->through_texels);
+	}
+	else if (item->through)
+	{
+		texture_free(item->through);
+		item->through = NULL;
+	}
 	item->made = TRUE;
 	item->premultiplied = premultiplied;
 	item->made_width = width;
@@ -1960,8 +2111,18 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 /* ---------- private code: drawing */
 
+static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
+	boolean premultiplied, short blend);
+
 static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
 	boolean premultiplied)
+{
+	quad_draw_blend(bitmap, corners, u0, v0, u1, v1, color, premultiplied, premultiplied ? 7 : 0);
+}
+
+/* (blend: the framebuffer blend function - 0 alpha blend; 1 multiply, dst x src; 7 src x 1 + dst x (1 - src alpha)) */
+static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
+	boolean premultiplied, short blend)
 {
 	struct dynamic_screen_vertex vertices[4];
 	struct rasterizer_dynamic_screen_geometry_parameters parameters;
@@ -1986,8 +2147,7 @@ static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], flo
 	csmemset(&parameters, 0, sizeof(parameters));
 	parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
-	/* (0 alpha blend; 7 src x 1 + dst x (1 - src alpha), for the PV-1 stand-in) */
-	parameters.framebuffer_blend_function = premultiplied ? 7 : 0;
+	parameters.framebuffer_blend_function = blend;
 	parameters.map[0] = bitmap;
 	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 }
@@ -2019,6 +2179,9 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 	long strips = (long)(fabsf(x1 - x0) / 48.0f) + 1, s;
 	float u_most = (float)item->made_width / (float)item->texture_width, v_most = (float)item->made_height / (float)item->texture_height;
 	pixel32 color = hud_vertex_color(alpha, item->premultiplied);
+	/* (whole - not faded -, with what shows through it made: the scene multiplied by that, then the sprite's colour
+	added, see hud_through; a fading sprite as before, its alpha over the scene) */
+	boolean two = item->premultiplied && item->through && alpha >= 1.0f && h3_hud_fade >= 1.0f;
 
 	if (strips > 16)
 		strips = 16;
@@ -2035,7 +2198,13 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 		item_corner(xb, y0, &corners[1][0], &corners[1][1]);
 		item_corner(xb, y1, &corners[2][0], &corners[2][1]);
 		item_corner(xa, y1, &corners[3][0], &corners[3][1]);
-		quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, item->premultiplied);
+		if (two)
+		{
+			quad_draw_blend(item->through, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, 0xFFFFFFFFUL, FALSE, 1);
+			quad_draw_blend(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, 0x00FFFFFFUL, TRUE, 7);
+		}
+		else
+			quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, item->premultiplied);
 	}
 }
 
