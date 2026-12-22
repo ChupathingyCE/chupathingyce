@@ -1237,6 +1237,10 @@ static boolean h2_menu_slot_switch(int which, long scenario_index)
 	return TRUE;
 }
 
+/* (the main menu's row chosen last, by its id: Halo 2 shows its main menu
+again with that row focused - after a game, not on the first row) */
+static char h2_menu_main_chosen[96];
+
 static void h2_menu_load(void)
 {
 	long k;
@@ -1374,6 +1378,19 @@ static void h2_menu_load(void)
 		h2_menu_campaign_master_valid = FALSE;
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
 		h2_menu_hide_unavailable(f);
+		if (!h2_menu.lobby_loading && h2_menu_main_chosen[0])
+		{
+			struct h2_menu_file_screen const *main_screen = &f->screens[H2_MENU_SCREEN_MAIN];
+
+			for (k = 0; k < main_screen->item_count; k++)
+			{
+				if (!strcmp(main_screen->item_ids[k], h2_menu_main_chosen))
+				{
+					h2_menu.focus[H2_MENU_SCREEN_MAIN] = k;
+					platform_log("h2 menu: the main menu's focus on %s, chosen last", h2_menu_main_chosen);
+				}
+			}
+		}
 		/* (asked again from the lobby: its game select open over the main menu) */
 		if (!h2_menu.lobby_loading && h2_menu.reopen != NONE && h2_menu.reopen > 0 && h2_menu.reopen < H2_MENU_SCREENS)
 		{
@@ -5030,6 +5047,9 @@ static void h2_menu_choose(short screen, long item)
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
+	/* (the main menu's row chosen last: focused when the menu is shown again) */
+	if (screen == H2_MENU_SCREEN_MAIN)
+		snprintf(h2_menu_main_chosen, sizeof(h2_menu_main_chosen), "%s", id);
 	/* (MEDIA, EXTRAS: their dialogs, in CAMPAIGN OPTIONS' look; CAMPAIGN
 	its own) */
 	if (screen == H2_MENU_SCREEN_MAIN)
