@@ -951,11 +951,13 @@ void h3_frame_render(void)
 	lines (the disc's custom_gamma_correct's literals): under 1/16 of white the 360's picture is
 	darker than sRGB's, and the menu's filtered red and green are all there - the 360's captures of
 	the lobby's sky hold red : green as the filter's own 1 : 1.58 encoded, 26 : 41, where sRGB
-	gives 1 : 1.23. HALO_H3_DISPLAY_360: 0 never, 1 under a screen effect (default), 2 always) */
+	gives 1 : 1.23. A level's own screen effects - a flare, a blast, a bubble shield - leave the level's encode
+	alone: with the front end's, the whole picture brightened by a step as soon as one began, however weak.
+	HALO_H3_DISPLAY_360: 0 never, 1 under the front end's screen effect (default), 2 always) */
 	{
 		int piecewise = (int)setting_float("HALO_H3_DISPLAY_360", 1.0f);
 
-		if (frame_state.display_power == 0.0f && parameters.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
+		if (frame_state.display_power == 0.0f && parameters.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && frame_screen_effect_on && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
 			parameters.display_power = -1.0f;
 	}
 	/* (round 21: the main menu's picture as the 360 composes it, read from Xenia's command buffers on the menu: its bloom
