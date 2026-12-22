@@ -1528,22 +1528,19 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 				out[k] = c[k];
 			out[3] = t[3] * scalar[3];
 		}
-		/* (a meter whose second scalar is its animations' flash - the bullets, the red sprites behind a weapon's panel,
-		the shield bar's glow -: the flash brings its empty part to its fourth colour, the flash colour, at full alpha;
-		the filled part stays as it is - the rounds left stay blue while the spent ones flash red -, but for a sprite
-		whose empty colour is its flash colour, a flash and nothing else, which turns that colour whole) */
-		if (render->output_scalar[1] == 6 && scalar[1] > 0.0f)
+		/* (a meter whose second scalar is its animations' flash: the bullets, the red glow behind a weapon's panel, the
+		shield bar's bleed. The flash brings the empty part to the fourth colour, the flash colour, and from the empty
+		alpha to full - the spent rounds flash solid red while the rounds left stay blue. A sprite whose empty colour
+		is already its flash colour - a glow that is a flash and nothing else - keeps its empty alpha: the original's
+		glow is faint) */
+		if (render->output_scalar[1] == 6 && scalar[1] > 0.0f && !(255.0f * t[2] - scalar[0] < 0.5f) &&
+			render->output_color[2] != render->output_color[3])
 		{
 			float flash = scalar[1] > 1.0f ? 1.0f : scalar[1];
-			boolean empty = !(255.0f * t[2] - scalar[0] < 0.5f);
 
-			if (empty || render->output_color[2] == render->output_color[3])
-			{
-				for (k = 0; k < 3; k++)
-					out[k] += (d[k] - out[k]) * flash;
-			}
-			if (empty)
-				out[3] = t[3] * (scalar[3] + (1.0f - scalar[3]) * flash);
+			for (k = 0; k < 3; k++)
+				out[k] += (d[k] - out[k]) * flash;
+			out[3] = t[3] * (scalar[3] + (1.0f - scalar[3]) * flash);
 		}
 		break;
 	case CHUD_SHADER_METER_SHIELD:
@@ -2654,7 +2651,10 @@ int h3_hud_draw(
 	/* (the unit: the sensor, the grenade chosen, shields; bit 7 is set of
 	everything the Spartan's HUD shows in play; bit 8 the helmet's edges, which
 	the tag test shows in the campaign and not in a multiplayer game) */
-	values.state[CHUD_STATE_UNIT] = (unsigned short)(0x0001 | 0x0080 | 0x8000 | (campaign ? 0x0100 : 0) |
+	/* (with the animations played bit 8, first person, in a multiplayer game too: the helmet's edges dim from full to
+	their rest at the spawn, and the start-up wipe runs, as on the original's multiplayer levels) */
+	values.state[CHUD_STATE_UNIT] = (unsigned short)(0x0001 | 0x0080 | 0x8000 |
+		(campaign || (h3_hud_anims_enabled() && !h3_hud.odst) ? 0x0100 : 0) |
 		(unit->unit.current_grenade_index >= 0 && unit->unit.current_grenade_index < 4 ? 0x0004 << unit->unit.current_grenade_index : 0));
 	values.state[CHUD_STATE_AUTOAIM] = 0x0001;
 	values.state[CHUD_STATE_LOCK] = 0x0001;
