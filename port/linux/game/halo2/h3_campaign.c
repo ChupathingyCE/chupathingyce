@@ -4407,7 +4407,7 @@ static void parts_deferred_place(void)
 	- spare_waits_for_bsp - takes an encounter now that its BSP is: before,
 	nothing came back to it, and 120's boss squads (Johnson's, Guilty
 	Spark's) were never made. HALO_H3_SPARE_ARRIVAL=0: not) */
-	for (i = 0; installed != NONE && i < h3s.squad_count && !(getenv("HALO_H3_SPARE_ARRIVAL") && !atoi(getenv("HALO_H3_SPARE_ARRIVAL"))); i++)
+	for (i = 0; installed != NONE && i < h3s.squad_count && !(HALO_ENV_TICK("HALO_H3_SPARE_ARRIVAL") && !atoi(HALO_ENV_TICK("HALO_H3_SPARE_ARRIVAL"))); i++)
 	{
 		struct h3s_squad *s = &h3s.squads[i];
 		float p[3];
@@ -6299,7 +6299,7 @@ next one: each mission's every BSP loaded, as a play through would, in a
 few minutes (h3_memory.c logs the address space at each load) */
 static boolean test_tour_on(void)
 {
-	char const *setting = getenv("HALO_H3_TEST_TOUR");
+	char const *setting = HALO_ENV_TICK("HALO_H3_TEST_TOUR");
 
 	return setting && atol(setting) > 0;
 }
@@ -9575,7 +9575,7 @@ void h3_campaign_update(void)
 	if (h3s.clock == 2)
 		equipment_spawn_check();
 	/* (HALO_H3_SCRIPTS_HOLD=1, a test: the scripts held where they start - a route or a device set by hand alone) */
-	for (i = 0; i < h3s.script_count && !test_tour_on() && !(getenv("HALO_H3_SCRIPTS_HOLD") && atoi(getenv("HALO_H3_SCRIPTS_HOLD"))); i++)
+	for (i = 0; i < h3s.script_count && !test_tour_on() && !(HALO_ENV_TICK("HALO_H3_SCRIPTS_HOLD") && atoi(HALO_ENV_TICK("HALO_H3_SCRIPTS_HOLD"))); i++)
 	{
 		if (h3s.scripts[i].running)
 			script_run(i, h3s.clock);
@@ -10443,6 +10443,14 @@ static void campaign_kills_update(void)
 	unit_kill(unit);
 }
 
+/* a game type's flag, ball or bomb is never deleted here: the engine holds it by index and halts the host when one goes
+("weapon_is_flag" in object_delete). Its game type takes it home once it has lain untouched for its time: made so at once
+for one a kill volume has (INFERRED: as Halo 3's objectives do; not measured) */
+static boolean objective_item(long object_index, struct object_datum const *object)
+{
+	return object->object.type == _object_type_weapon && weapon_is_flag(object_index);
+}
+
 /* what lies in the level's recycling volume past the number it keeps -
 loose weapons and equipment, bodies no player watches - taken, every ten
 seconds as the level's script asks. Vehicles are not: one past the edge
@@ -10475,7 +10483,7 @@ static void recycling_update(void)
 		or bomb. Sandbox's volume holds the whole level, where Construct's and Guardian's lie far under it) */
 		else if (h3_gameplay_item_unheld_spawn(iterator.index) || (weapon_try_and_get(iterator.index) && weapon_is_flag(iterator.index)))
 			continue;
-		if (found++ < h3k.recycling_most)
+		if (objective_item(iterator.index, object) || found++ < h3k.recycling_most)
 			continue;
 		platform_log("h3 level: recycling volume %s took %s %08lx at %.1f %.1f %.1f", h3k.recycling.name,
 			tag_get_name(object->definition_index), (unsigned long)iterator.index, object->object.bounding_sphere_center.x,
@@ -10613,6 +10621,18 @@ void h3_kill_volumes_update(void)
 				p != NONE ? " (a player's)" : "");
 			unit_kill(iterator.index);
 			h3k.kills++;
+		}
+		else if (objective_item(iterator.index, object))
+		{
+			struct item_datum *item = (struct item_datum *)object;
+			long long_ago = (long)game_time_get() - 60 * 60 * TICKS_PER_SECOND;
+
+			if (item->item.last_owned_time > long_ago)
+			{
+				platform_log("h3 level: %s has %s %08lx at %.1f %.1f %.1f: its game type takes it home", h3k.volumes[k].name,
+					tag_get_name(object->definition_index), (unsigned long)iterator.index, center.x, center.y, center.z);
+				item->item.last_owned_time = long_ago;
+			}
 		}
 		else
 		{
