@@ -1349,8 +1349,10 @@ H2_ALIGN static float h3fx_function_middle(struct h3fxt_function const *read, fl
 }
 
 /* the share of its light an additive sprite is drawn with, by how many of its emitter's lie over one another: those alive
-at once, spread over where they are born and drift to */
-H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e)
+at once, spread over where they are born and drift to. steady: a stream of them, a loop's or one longer than their lives -
+the grav lift's flame, the regenerator's haze -, there to be looked at: as much light as they add to in Halo 3 (the root of
+n lights, not n roots). A burst's keep more of theirs */
+H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean steady)
 {
 	float life = h3fx_function_middle(&e->life, 1.0f), size = h3fx_function_middle(&e->size, 1.0f), over;
 	float alive = h3fx_function_middle(&e->start, 0.0f) + h3fx_function_middle(&e->rate, 0.0f) * life;
@@ -1359,7 +1361,7 @@ H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e)
 	if (!(size > 0.0f) || !(spread > 0.0f) || !(alive > 1.0f))
 		return 1.0f;
 	over = alive * (size / spread) * (size / spread);
-	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, -1.0f / 3.0f) : 1.0f;
+	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, steady ? -0.5f / H3FX_ADDED_POWER : -1.0f / 3.0f) : 1.0f;
 }
 
 /* whether a particle system's location (of its effect's) is the one named */
@@ -1593,7 +1595,12 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		/* (many over one another: their lights add before the root is taken, and a power of each less than one counts them
 		over. n of them over a place want each its light over the cube root of n. HALO_H3_FX_CROWD=0: as before) */
 		else if (pmdf == NONE && m->blend == 3 && h3fx_knob("HALO_H3_FX_CROWD"))
-			crowd = h3fx_crowd_share(&read_emitter);
+		{
+			boolean loops = e->loop_start != NONE && event_index >= e->loop_start;
+
+			crowd = h3fx_crowd_share(&read_emitter, h3fx_knob("HALO_H3_FX_STEADY") && !h3fx_contrails_ribbons &&
+				h3fx_function_middle(&read_emitter.start, 0.0f) < 1.0f && (loops || event_duration > 2.0f * h3fx_function_middle(&read_emitter.life, 1.0f)));
+		}
 		for (c = 0; c < 3; c++)
 			most[c] *= crowd;
 		h3fx_light_make(most, m->blend, !((read_particle.appearance & (1UL << 3)) || lighting > 0), &light);
@@ -2954,7 +2961,10 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 	/* (how long a beam's or light volume's sprites last: its event's
 	duration; a moment - a tick and a half, an attached loop's every tick -
 	when it has none) */
-	float held = event_duration > 0.034f && event_duration < 10.0f ? event_duration : h3fx_contrails_ribbons ? 0.05f : 0.1f;
+	struct h2fx_effect const *made_for = &h2fx.effects[h2fx.effect_count];
+	/* (a loop of one tick makes them anew each: held longer, three lay over one another) */
+	boolean each_tick = made_for->loop_start != NONE && event >= made_for->loop_start && h3fx_knob("HALO_H3_FX_STEADY");
+	float held = event_duration > 0.034f && event_duration < 10.0f ? event_duration : h3fx_contrails_ribbons ? 0.05f : each_tick ? 0.034f : 0.1f;
 	long k;
 	/* (render11, the h3-fx1 audit's M2, EF-5: an event with a first-person-only beam (its part's camera mode 1) and a
 	third-person-only one - the laser's firing_1p, 0.2 wu thick, and firing_3p, 0.5 wu -: this engine has no "third
