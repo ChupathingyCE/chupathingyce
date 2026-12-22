@@ -3633,7 +3633,7 @@ DWORD WINAPI XInputDebugGetKeystroke(PXINPUT_DEBUG_KEYSTROKE keystroke)
 harnesses' "@aim pad lx ly rx ry buttons reads" (player_control.c): the
 sticks (-1 to 1) and buttons held for that many pad reads - buttons 1 the
 right trigger, 2 the left, 4 the left stick's click, 8 A, 16 B, 32 the
-right stick's click, 64 Y, 128 X, 256 white, 512 black -, let go in a
+right stick's click, 64 Y, 128 X, 256 white, 512 black, 1024 Back -, let go in a
 cutscene (a press there skips it) */
 static struct
 {
@@ -3673,7 +3673,7 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 			pad->sThumbLX = pad->sThumbLY = pad->sThumbRX = pad->sThumbRY = 0;
 			for (b = 0; b < 8; b++)
 				pad->bAnalogButtons[b] = 0;
-			pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
+			pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB | XINPUT_GAMEPAD_BACK);
 		}
 		return;
 	}
@@ -3686,7 +3686,7 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 
 		for (b = 0; b < 8; b++)
 			pad->bAnalogButtons[b] = 0;
-		pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
+		pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB | XINPUT_GAMEPAD_BACK);
 	}
 	held_trigger = halo2_test_pad_hold.trigger;
 	held = 1;
@@ -3715,5 +3715,8 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 		pad->bAnalogButtons[XINPUT_GAMEPAD_WHITE] = 255;
 	if (halo2_test_pad_hold.trigger & 512)
 		pad->bAnalogButtons[XINPUT_GAMEPAD_BLACK] = 255;
+	/* (Back: the scoreboard while held) */
+	if (halo2_test_pad_hold.trigger & 1024)
+		pad->wButtons |= XINPUT_GAMEPAD_BACK;
 }
 #endif
