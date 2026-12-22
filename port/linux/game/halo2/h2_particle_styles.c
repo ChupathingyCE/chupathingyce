@@ -421,15 +421,16 @@ int h2_particle_style_edge(void const *definition, float *from, float *to)
 	return 1;
 }
 
-void h2_particle_style_layers_write(void *definition, long layers, int soft)
+void h2_particle_style_layers_write(void *definition, long layers, int soft, int both_sides)
 {
 	unsigned char *p = (unsigned char *)definition;
 
-	/* (the byte is the tint's weight in a particle that has one; its top bit a soft one's) */
-	if ((layers > 1 || soft) && !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_TINT))
+	/* (the byte is the tint's weight in a particle that has one; its top bit a soft one's, the next a mesh's drawn
+	from both its sides) */
+	if ((layers > 1 || soft || both_sides) && !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_TINT))
 	{
 		p[STYLE_FLAGS] |= H2_PARTICLE_STYLE_LAYERS;
-		p[STYLE_FLAGS + 1] = (unsigned char)((layers > 127 ? 127 : layers < 1 ? 1 : layers) | (soft ? 0x80 : 0));
+		p[STYLE_FLAGS + 1] = (unsigned char)((layers > 63 ? 63 : layers < 1 ? 1 : layers) | (soft ? 0x80 : 0) | (both_sides ? 0x40 : 0));
 	}
 }
 
@@ -452,5 +453,14 @@ long h2_particle_style_layers(void const *definition)
 	unsigned long mark;
 
 	memcpy(&mark, p + STYLE_MARK, 4);
-	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) ? p[STYLE_FLAGS + 1] & 0x7F : 1;
+	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) ? p[STYLE_FLAGS + 1] & 0x3F : 1;
+}
+
+int h2_particle_style_both_sides(void const *definition)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) && (p[STYLE_FLAGS + 1] & 0x40);
 }

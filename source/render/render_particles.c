@@ -489,7 +489,6 @@ static boolean render_particle_model(
 	real fade,
 	boolean first_person)
 {
-	enum { MODEL_FACE_AWAY = 1024 };   /* (added to a u, while the faces are counted) */
 	struct model_vertex { real_point3d point; real_point2d texture_coordinates; pixel32 color; };
 	extern void const *h2_particle_style_mesh(void const *definition);
 	unsigned short const *header = (unsigned short const *)h2_particle_style_mesh(definition);
@@ -572,11 +571,12 @@ static boolean render_particle_model(
 		HALO_H2_PARTICLE_MODEL_FACES=0: both, -1: those turned away) */
 		static int faces = 2;
 
-		struct model_vertex *all = out;
-		long turned = 0;
+		extern int h2_particle_style_both_sides(void const *definition);
+		boolean culled;
 
 		if (faces == 2)
 			faces = getenv("HALO_H2_PARTICLE_MODEL_FACES") ? atoi(getenv("HALO_H2_PARTICLE_MODEL_FACES")) : 1;
+		culled = faces != 0 && !h2_particle_style_both_sides(definition);
 		for (triangle = 0; triangle < triangle_count; triangle++)
 		{
 			struct model_vertex *first = out;
@@ -617,7 +617,7 @@ static boolean render_particle_model(
 				}
 				out++;
 			}
-			if (faces)
+			if (culled)
 			{
 				/* (the viewer is the view's origin: a face is turned to it when its normal points back along the way to it) */
 				real_vector3d ab, ac, normal;
@@ -628,21 +628,8 @@ static boolean render_particle_model(
 				cross_product3d(&ab, &ac, &normal);
 				facing = normal.i * first[0].point.x + normal.j * first[0].point.y + normal.k * first[0].point.z;
 				if ((faces > 0) == (facing > 0.0f))
-					first[1].texture_coordinates.x += MODEL_FACE_AWAY;
-				else
-					turned++;
+					first[1].point = first[2].point = first[3].point = first[0].point;
 			}
-		}
-		/* (none turned to the viewer - within a shell of one skin -: all of them drawn) */
-		for (triangle = 0; faces && triangle < triangle_count; triangle++)
-		{
-			struct model_vertex *first = all + NUMBER_OF_VERTICES_PER_QUADRILATERAL * triangle;
-
-			if (first[1].texture_coordinates.x < 0.5f * MODEL_FACE_AWAY)
-				continue;
-			first[1].texture_coordinates.x -= MODEL_FACE_AWAY;
-			if (turned > 0)
-				first[1].point = first[2].point = first[3].point = first[0].point;
 		}
 	}
 	rasterizer_dynamic_vertices_unlock(vertex_buffer_index);

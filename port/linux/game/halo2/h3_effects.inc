@@ -1975,6 +1975,8 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	}
 	/* (a depth faded one: h2_particle_style_nearer) */
 	m->soft = h3fx_option(p.address, "depth_fade") > 0 && h3fx_knob("HALO_H3_FX_SOFT");
+	/* (appearance bit 14: a mesh with no side left out) */
+	m->both_sides = m->made_mesh && (read_particle.appearance & (1UL << 14)) != 0 && h3fx_knob("HALO_H3_FX_BOTH_SIDES");
 	/* (its light's: the most of it the sheet's gain and the draws', what is less over its life the samples', at birth the
 	tint's, each as the frame takes it; an additive one's alpha at birth is in its tint, over its life its samples') */
 	if (lit_by_light)

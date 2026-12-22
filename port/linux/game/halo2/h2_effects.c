@@ -518,6 +518,7 @@ struct h2fx_emitter
 	struct h2_particle_style style;
 	boolean spins;              /* (Halo 2's prt3 flag 0: turned any way as it is born; else upright) */
 	boolean soft;               /* (Halo 3's: it fades where it meets a surface) */
+	boolean both_sides;         /* (Halo 3's: its mesh is drawn from both sides) */
 	long layers;                /* (Halo 3's: its sprite drawn this many times over itself, its light past white; 0, 1 once) */
 	boolean soft_add;           /* (Halo 3's: added as light is to a frame of square roots, shader flag 11) */
 	boolean tint_white_pass;    /* (particle_additive_tint: its pass's white stays white, shader flag 14) */
@@ -5450,7 +5451,7 @@ H2_ALIGN static void h2fx_particle_write(struct region *r, unsigned long root, s
 		p = region_at(r, root);
 	}
 	h2_particle_style_write(p, &m->style);
-	h2_particle_style_layers_write(p, m->layers, m->soft);
+	h2_particle_style_layers_write(p, m->layers, m->soft, m->both_sides);
 	/* (a particle_plasma model's colours and scales: past the style's samples,
 	which fill the shader's reserved bytes, written after it: under them the
 	renderer read white and no scale - one texel of each noise, white rings) */

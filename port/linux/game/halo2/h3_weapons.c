@@ -1108,7 +1108,9 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 	struct h2w_graph *graph;
 	unsigned long group_tag, address, nodes, animations, screens = 0;
 	long node_count, animation_count, screen_count = 0, i, k;
-	boolean ammunition_nodes[2][H2W_MAXIMUM_GRAPH_NODES];
+	/* (by node: 1 its rotation, 2 its translation, 4 its scale) */
+	unsigned char ammunition_nodes[2][H2W_MAXIMUM_GRAPH_NODES];
+	boolean ammunition_still = !getenv("HALO_H3_AMMUNITION_STILL") || atoi(getenv("HALO_H3_AMMUNITION_STILL"));
 	boolean ammunition_on = !getenv("HALO_H3_AMMUNITION_ANIMATION") || atoi(getenv("HALO_H3_AMMUNITION_ANIMATION"));
 
 	if (!(source->tag_get)(source->context, jmad, &group_tag, &address) || group_tag != 'jmad' ||
@@ -1217,7 +1219,9 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 	for (k = 0; k < H2W_FIRST_PERSON_SLOTS; k++)
 		graph->slots[0][k] = graph->slots[1][k] = NONE;
 	/* the nodes each set's ammunition animation moves (the needler's needles): a replacement in Halo 3 as in Halo 2,
-	made an overlay on the model's own pose of them, so the base animations leave them there (h2w_graph_make) */
+	made an overlay on the model's own pose of them, so the base animations leave them there (h2w_graph_make) - in what it
+	holds alone: it moves and scales a needle, and the needle's turn stays the base animations'.
+	HALO_H3_AMMUNITION_STILL=0: they leave the turn too, as before */
 	memset(ammunition_nodes, 0, sizeof(ammunition_nodes));
 	for (i = 0; i < animation_count && ammunition_on; i++)
 	{
@@ -1245,8 +1249,16 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 		{
 			short from = graph->nodes[n].source;
 
-			ammunition_nodes[set][n] = (s.rotation[from] && s.rotation_animated[from]) ||
-				(s.translation[from] && s.translation_animated[from]) || (s.scale[from] && s.scale_animated[from]);
+			if (!(s.rotation[from] && s.rotation_animated[from]) && !(s.translation[from] && s.translation_animated[from]) &&
+				!(s.scale[from] && s.scale_animated[from]))
+				continue;
+			ammunition_nodes[set][n] = !ammunition_still ? 7 : (unsigned char)((s.rotation[from] ? 1 : 0) | (s.translation[from] ? 2 : 0) |
+				(s.scale[from] ? 4 : 0));
+			if (getenv("HALO_H2_DEBUG") && n < graph->node_count)
+				fprintf(stderr, "h3 weapons: ammunition: %s: rotation %s, translation %s, scale %s\n", graph->nodes[n].name,
+					!s.rotation[from] ? "none" : s.rotation_animated[from] ? "moves" : "still",
+					!s.translation[from] ? "none" : s.translation_animated[from] ? "moves" : "still",
+					!s.scale[from] ? "none" : s.scale_animated[from] ? "moves" : "still");
 		}
 		h2w_samples_free(&s);
 	}
@@ -1339,6 +1351,16 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 		}
 		if (type == 2)
 		{
+			long n;
+
+			for (n = 0; n < graph->node_count && ammunition_still; n++)
+			{
+				if (!ammunition_nodes[set][n])
+					continue;
+				s.rotation_animated[n] = s.rotation[n] != NULL;
+				s.translation_animated[n] = s.translation[n] != NULL;
+				s.scale_animated[n] = s.scale[n] != NULL;
+			}
 			/* (its own frames, one for each round loaded) */
 			if (!h2w_replacement_to_overlay(&s, graph, model, (short)(frames > 256 ? 255 : frames - 1)))
 			{
@@ -1354,13 +1376,24 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 
 			for (n = 0; n < graph->node_count; n++)
 			{
-				if (!ammunition_nodes[set][n])
-					continue;
-				free(s.rotation[n]);
-				free(s.translation[n]);
-				free(s.scale[n]);
-				s.rotation[n] = s.translation[n] = s.scale[n] = NULL;
-				s.rotation_animated[n] = s.translation_animated[n] = s.scale_animated[n] = FALSE;
+				if (ammunition_nodes[set][n] & 1)
+				{
+					free(s.rotation[n]);
+					s.rotation[n] = NULL;
+					s.rotation_animated[n] = FALSE;
+				}
+				if (ammunition_nodes[set][n] & 2)
+				{
+					free(s.translation[n]);
+					s.translation[n] = NULL;
+					s.translation_animated[n] = FALSE;
+				}
+				if (ammunition_nodes[set][n] & 4)
+				{
+					free(s.scale[n]);
+					s.scale[n] = NULL;
+					s.scale_animated[n] = FALSE;
+				}
 			}
 		}
 		a = &graph->animations[graph->animation_count];
