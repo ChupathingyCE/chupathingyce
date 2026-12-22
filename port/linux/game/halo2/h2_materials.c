@@ -334,6 +334,20 @@ static struct material_template const material_templates[] =
 	{ "tex_bump_detail_blend_specular_dblmult", 0, 1, 2, 3, -1, 0, 4, 5, C_PC(2), C_PC(3), ENV_NONE, _h2_lightmap_type_default, TRUE, TRUE, 1 },
 	{ "tex_bump_env_clamped_combined", 0, 1, 2, -1, 3, 2, 0, -1, C_PC(5), C_PC(6), C_PC(1), C_PC(2), V_PC(3), V_PC(4), _h2_lightmap_type_default, FALSE, TRUE, 1 },
 	{ "tex_bump_env_clamped_combined@old", 0, 1, 2, -1, 3, -1, 0, -1, C_PC(5), C_PC(6), C_PC(1), C_PC(2), V_PC(3), V_PC(4), _h2_lightmap_type_default, FALSE },
+	/* (the last two opaque templates the multiplayer maps used with no row,
+	read off MCC's maps as the others: their shaders' bitmaps and
+	constants. tex_bump_illum_no_specular - Turf's and Street Sweeper's
+	store signs: maps bump, base, detail, glow 3; scales bump 0, base 1,
+	detail 2; colours specular 1, glancing 2 (MCC copies both into vertex
+	constants 8 and 9); its lightmap pass has no specular term.
+	tex_bump_env_illum_tiling_specular - Headlong's skylight windows: maps
+	bump, base, detail, -, the tiled specular map, cube 5, glow 6; scales
+	bump 0, base 1, detail 2; colours specular 1, glancing 2 (vertex
+	constants 11, 12), the cube's tints vertex constants 7 and 8 and its
+	brightnesses 9.w and 10.w, as tex_bump_env_fast_masked's. Without a
+	row both drew their base map alone, flat, no bump or detail) */
+	{ "tex_bump_illum_no_specular", 0, 1, 2, -1, -1, 0, 2, -1, C_PC(1), C_PC(2), ENV_NONE, _h2_lightmap_type_default, FALSE, TRUE, 1 },
+	{ "tex_bump_env_illum_tiling_specular", 0, 1, 2, -1, 5, 0, 2, -1, C_PC(1), C_PC(2), C_VC(7), C_VC(8), V_VC(9, 3), V_VC(10, 3), _h2_lightmap_type_default, FALSE, TRUE, 1 },
 	/* no bump: the cut-out foliage - its alpha test map 0, base 1, detail 2 */
 	{ "tex_alpha_test", -1, 1, 2, -1, -1, -1, 1, -1, -1, -1, ENV_NONE, _h2_lightmap_type_default, FALSE },
 };
@@ -433,12 +447,19 @@ H2_ALIGN static long material_bitmap(struct h2_cache *cache, long const *bitmaps
 	return bitmaps[index];
 }
 
-/* a vertex constant as a map's scale: x y positive, z w 0 (else 1 1) */
+/* a vertex constant as a map's scale: x y positive (else 1 1). Its z w are
+the map's offset, which a template adds after the scale - Midship's
+cov_machine_a's base 1 by 2 has 1 1 there, and was read as 1 by 1. The
+offset is not taken. HALO_H2_SCALE_OLD=1: z w 0 only, as before */
 H2_ALIGN static void material_scale(float const (*constants)[4], long count, int index, float scale[2])
 {
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_SCALE_OLD") != NULL;
 	scale[0] = scale[1] = 1.0f;
 	if (index >= 0 && index < count && constants[index][0] > 0.0f && constants[index][1] > 0.0f &&
-		constants[index][3] == 0.0f)
+		(!old || constants[index][3] == 0.0f))
 	{
 		scale[0] = constants[index][0];
 		scale[1] = constants[index][1];

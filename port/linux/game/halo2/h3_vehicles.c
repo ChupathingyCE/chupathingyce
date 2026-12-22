@@ -679,6 +679,12 @@ H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long inst
 			}
 		}
 	}
+	/* (a level's own turret has no health: nothing breaks it) */
+	if (h2v_auto_turret(v))
+	{
+		writef(region_at(r, coll + offsetof(struct collision_model, resistance.maximum_body_vitality)), 0.0f);
+		writef(region_at(r, coll + offsetof(struct collision_model, resistance.maximum_shield_vitality)), 0.0f);
+	}
 	field = coll + offsetof(struct collision_model, pathfinding_spheres);
 	memset(region_at(r, field), 0, 12);
 	if (h3_cache_block(cache, t.address + H3V_COLL_SPHERES, 0x14, &sphere_count, &h3_spheres) && sphere_count > 0)
@@ -1168,6 +1174,16 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 				v->gun_damage[1] = h3_cache_readf(cache, jt.address + H3W_JPT_DAMAGE + 4);
 				v->gun_damage[2] = h3_cache_readf(cache, jt.address + H3W_JPT_DAMAGE + 8);
 			}
+			/* (a gun of its own, h2v_kinds: the damage table's multipliers) */
+			if (h2v_kinds[v->kind].gun)
+			{
+				struct h3w_jpt j;
+
+				v->gun_range = h3_cache_readf(cache, pt.address + H3W_PROJ_MAXIMUM_RANGE);
+				v->gun_collision_radius = h3_cache_readf(cache, pt.address + H3W_PROJ_COLLISION_RADIUS);
+				if (h3w_jpt_read(cache, damage, &j))
+					v->gun_spartan[0] = j.spartan[0], v->gun_spartan[1] = j.spartan[1];
+			}
 			platform_log("h3 vehicles: %s: gun %s: %.2f..%.2f a second (spin %.2f/%.2f s), error %.2f..%.2f deg, %s at %.1f wu/s gravity %.2f, "
 				"%s %s damage %.1f..%.1f radius %.2f..%.2f",
 				v->name, tag_short_name(h3_cache_tag_name(cache, weapon)), v->gun_rounds_per_second, v->gun_rounds_per_second_maximum,
@@ -1636,7 +1652,26 @@ H2_ALIGN static char const *h3v_kind_path(long kind)
 	char const *base = h2v_kinds[kind].pieces[0].render_model;
 	char const *setting = getenv("HALO_H3_VEHICLE_SNOW");
 
-	if (slot < 0 || slot >= 24 || !h3w_level.on || h3w_level_names(base) || (setting && !atoi(setting)))
+	if (slot < 0 || slot >= 24 || !h3w_level.on)
+		return base;
+	/* (a map pack level's own variant of a kind under its own path, made for the kind where the level has it: Avalanche
+	places hornet_lite - the Hornet with its own gun, its own vehi -, the Hornet's own only in its Forge palette.
+	HALO_H3_VEHICLE_LEVEL_VARIANTS=0: none, as before) */
+	{
+		static char const *const variants[][2] = { { "hornet", "objects\\levels\\dlc\\sidewinder\\hornet_lite\\hornet_lite" } };
+		char const *wanted = getenv("HALO_H3_VEHICLE_LEVEL_VARIANTS");
+		int k;
+
+		for (k = 0; (!wanted || atoi(wanted)) && k < (int)(sizeof(variants) / sizeof(variants[0])); k++)
+		{
+			if (!strcmp(h2v_kinds[kind].collection, variants[k][0]) && h3w_level_names(variants[k][1]))
+			{
+				snprintf(h3v_kind_paths[slot], sizeof(h3v_kind_paths[slot]), "%s", variants[k][1]);
+				return h3v_kind_paths[slot];
+			}
+		}
+	}
+	if (h3w_level_names(base) || (setting && !atoi(setting)))
 		return base;
 	snprintf(h3v_kind_paths[slot], sizeof(h3v_kind_paths[slot]), "%s_snow", base);
 	return h3w_level_names(h3v_kind_paths[slot]) ? h3v_kind_paths[slot] : base;
@@ -1923,7 +1958,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 
 		v->h3_collision = h3_cache_reference(cache, ht.address + H3V_HLMT_COLLISION);
 		v->has_h3_collision = v->h3_collision != NONE && h3w_level.cache == cache && !(setting && !strcmp(setting, "0")) &&
-			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose"));
+			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose") || !strcmp(v->name, "cov_defender"));
 	}
 	v->physics.secondary_on_melee = v->gun2_rate > 0.0f;
 	/* its vitality (the hlmt's damage info) */
@@ -2029,6 +2064,8 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 		{
 			continue;
 		}
+		if (getenv("HALO_H3_AUTO_TURRETS") && !atoi(getenv("HALO_H3_AUTO_TURRETS")) && h2v_kinds[k].seat_names == h3v_auto_turret_seats)
+			continue;
 		if (getenv("HALO_H3_VEHICLES_MORE") && !atoi(getenv("HALO_H3_VEHICLES_MORE")) && (!strcmp(h2v_kinds[k].collection, "mauler") ||
 			!strcmp(h2v_kinds[k].collection, "behemoth") || !strcmp(h2v_kinds[k].collection, "warthog_troop")))
 		{
@@ -2086,6 +2123,16 @@ long h3_vehicles_for(char const *h3_name)
 			continue;
 		if (!strcmp(h3_name, h2v_kinds[v->kind].pieces[0].render_model) || !strcmp(slash ? slash + 1 : h3_name, tag_short_name(h2v_kinds[v->kind].pieces[0].render_model)))
 			return v->tag;
+		/* (a map pack level's own variant made for the kind - h3v_kind_path - under its path) */
+		{
+			long slot = v->kind - H2V_H3_KIND_FIRST;
+
+			if (slot >= 0 && slot < 24 && h3v_kind_paths[slot][0] && !strcmp(h3_name, h3v_kind_paths[slot]) &&
+				!strstr(h3v_kind_paths[slot], "_snow"))
+			{
+				return v->tag;
+			}
+		}
 		/* (its snow variant's path: the same made vehicle - h3v_kind_path) */
 		{
 			size_t base = strlen(h2v_kinds[v->kind].pieces[0].render_model);

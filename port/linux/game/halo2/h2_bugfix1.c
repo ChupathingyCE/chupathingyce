@@ -224,12 +224,6 @@ static void h2bf_plasma_live_colour(unsigned char const *map, real time, float o
 	}
 }
 
-/* (the plasma passes' fragment programs, for a device's check that each compiles for it; NULL past them) */
-char const *halo2_plasma_chicago_program_source(int index)
-{
-	return index == 0 ? h2bf_plasma_fragment_source : index == 1 ? h2bf_plasma_mask_offset_fragment_source : NULL;
-}
-
 /* (rasterizer_xbox_transparent_geometry.c, a transparent chicago draw about to be made) its extra flags and maps
 block: a Halo 2 plasma pass's program set for it */
 void halo2_plasma_chicago_program_set(unsigned short extra_flags, struct tag_block const *maps)
@@ -313,6 +307,203 @@ void halo2_plasma_chicago_program_clear(void)
 	}
 }
 
+/* ---------- GLASS_PASS: Halo 2's glass pass (one_alpha_env, one_alpha_env_illum, two_alpha_env_illum, roadsign_glass)
+
+Halo 2 draws this glass in one pass (default_transparent_one_sided; read from the MCC map's pass, its pixel and vertex
+programs and its render states):
+  facing = max(N.E, 0); tint = facing (tint colour, brightness) + (1 - facing) (glancing tint colour, glancing brightness)
+  cover = alpha blend map's alpha x opacity
+  colour = min(1, sat(sat(cube x environment colour) x specular map + illumination map x its colour)
+           + cover x alpha blend map x alpha blend colour) x tint colour x brightness
+  alpha = cover x brightness; blended one, 1 - alpha; no depth write; one side (a pane seen from both sides is two
+  surfaces back to back in the level - drawn two-sided each was drawn twice over).
+The facing term is the surface's normal against the direction to the eye. The engine's flat reflection vertex
+program hands on the normal (xT2) and the eye vector mirrored in the surface (xT3), whose share along the normal is
+the eye vector's own, so N.E = N.xT3 with both made unit vectors. (Its xT1 is not the eye vector: it is a view axis
+in the surface's own frame. Taken for the eye vector, a window seen head on came out glancing - Zanzibar's base
+windows and Headlong's high-rise windows drew in their glancing tint and brightness, darker - and Lockout's floor
+one flat value from every side. HALO_H2_GLASS_FACING=0: that term again, a test.)
+The pass takes the vertex program's fog term - what is left of the surface through the fog, 1 where there is
+none - into both halves: the reflection and glow times it, and the cover times it. Glass deep in fog thins away to
+what is behind it, which has its fog already; without the term a far pane shone through the haze at full strength.
+The engine's flat reflection vertex program gives that term in its colour's alpha (xD0.a: one less the atmospheric
+density, times one less the planar). HALO_H2_GLASS_FOG=0: without it, a test.
+Nothing in it is lit: no lightmap, no vertex light. The level's writer (h2_weapons.c, h2w_shell_shader_write) makes
+the glass this engine's glass shader, and that drew it in two passes of its own: the reflection added, then the
+alpha blend map as a diffuse map times a detail map - the slot the specular map was kept in - times the lightmap.
+Lockout's floor glass has a specular map that is black toward its edges, so its frost ring (the alpha blend map's
+alpha) came out black. Here the pass is drawn as Halo 2's, from the fields the writer keeps beside the engine's
+(marked H2GL, and H2G2 for the second set). A device with no programs of its own keeps the two passes, less the
+detail map (halo2_glass_detail_map). HALO_H2_GLASS_PASS=0: the two passes as before, detail map and all. */
+
+/* tex0 the alpha blend map, tex1 the specular map, tex2 the illumination map, tex3 the cube; xT0 the surface's
+coordinates, xT2 the normal, xT3 the eye vector mirrored in the surface (the engine's flat glass reflection
+vertex program). h2u[1] environment colour, opacity; h2u[2] alpha blend colour, a debug view; h2u[3] tint and
+brightness facing, h2u[4] glancing; h2u[5] the specular map's and the alpha blend map's scales; h2u[6] the
+illumination colour, whether the facing term is the earlier one (a test); h2u[7] the illumination map's scale, a
+fade (active camouflage), whether the fog term is taken */
+static char const h2bf_glass_fragment_source[] =
+	"#version 450 core\n"
+	"in vec4 xD0;\n"
+	"in vec4 xD1;\n"
+	"in vec4 xT0;\n"
+	"in vec4 xT1;\n"
+	"in vec4 xT2;\n"
+	"in vec4 xT3;\n"
+	"in float xFog;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex1;\n"
+	"uniform sampler2D tex2;\n"
+	"uniform samplerCube tex3;\n"
+	"uniform vec4 texture_scale[4];\n"
+	"uniform vec4 h2u[8];\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 blend = texture(tex0, xT0.xy * h2u[5].zw * texture_scale[0].xy);\n"
+	"	vec3 specular = texture(tex1, xT0.xy * h2u[5].xy * texture_scale[1].xy).rgb;\n"
+	"	vec3 glow = texture(tex2, xT0.xy * h2u[7].xy * texture_scale[2].xy).rgb * h2u[6].rgb;\n"
+	"	vec3 cube = clamp(texture(tex3, xT3.xyz).rgb * h2u[1].rgb, 0.0, 1.0);\n"
+	"	float facing = clamp(dot(normalize(h2u[6].a > 0.5 ? xT1.xyz : xT3.xyz), normalize(xT2.xyz)), 0.0, 1.0);\n"
+	"	vec4 tint = clamp(mix(h2u[4], h2u[3], facing), 0.0, 1.0);\n"
+	"	float fog = mix(1.0, clamp(xD0.a, 0.0, 1.0), h2u[7].w);\n"
+	"	float cover = clamp(blend.a * h2u[1].a, 0.0, 1.0) * fog;\n"
+	"	vec3 colour = min(clamp(cube * specular + glow, 0.0, 1.0) * fog + cover * clamp(blend.rgb * h2u[2].rgb, 0.0, 1.0), vec3(1.0));\n"
+	"	float brightness = tint.a * h2u[7].z;\n"
+	"	if (h2u[2].a > 5.5) { fragment_color = vec4(vec3(clamp(xD0.a, 0.0, 1.0)), 1.0); return; }\n"
+	"	if (h2u[2].a > 4.5) { fragment_color = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); return; }\n"
+	"	if (h2u[2].a > 3.5) { fragment_color = vec4(vec3(facing), 1.0); return; }\n"
+	"	if (h2u[2].a > 2.5) { fragment_color = vec4(cube, 1.0); return; }\n"
+	"	if (h2u[2].a > 1.5) { fragment_color = vec4(specular, 1.0); return; }\n"
+	"	if (h2u[2].a > 0.5) { fragment_color = vec4(blend.rgb, 1.0); return; }\n"
+	"	fragment_color = vec4(colour * tint.rgb * brightness, cover * brightness);\n"
+	"}\n";
+
+enum
+{
+	/* (the glass shader's tag: h2w_shell_shader_write's fields) */
+	GLASS_MARK = 0x2C,              /* "H2GL": Halo 2's pass kept */
+	GLASS_ENVIRONMENT = 0x30,       /* r, g, b */
+	GLASS_ALPHA_BLEND = 0x3C,       /* r, g, b */
+	GLASS_OPACITY = 0x48,
+	GLASS_BRIGHTNESS = 0x4C,        /* facing, glancing */
+	GLASS_MARK_2 = 0xD0,            /* "H2G2": the fields below kept */
+	GLASS_TINT = 0xD4,              /* facing r, g, b, glancing r, g, b */
+	GLASS_BLEND_LEFT = 0xEC,        /* r, g, b: the alpha blend colour the diffuse map is not already in */
+	GLASS_SCALES = 0xF8,            /* the specular map's u, v, the alpha blend map's, the illumination map's */
+	GLASS_ILLUMINATION = 0x110,     /* r, g, b */
+	GLASS_ILLUMINATION_MAP = 0x11C  /* its bitmap's tag, NONE */
+};
+
+static boolean h2bf_glass_program_set;
+
+static boolean h2bf_glass_marked(void const *glass)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = h2_bugfix1_switch("GLASS_PASS");
+	return on && glass && halo2_mode_active() && !halo3_mode_active() &&
+		!memcmp((unsigned char const *)glass + GLASS_MARK, "H2GL", 4) && !memcmp((unsigned char const *)glass + GLASS_MARK_2, "H2G2", 4);
+}
+
+static boolean h2bf_glass_fog(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !getenv("HALO_H2_GLASS_FOG") || atoi(getenv("HALO_H2_GLASS_FOG")) != 0;
+	return on != 0;
+}
+
+static boolean h2bf_glass_facing_earlier(void)
+{
+	static int earlier = -1;
+
+	if (earlier < 0)
+		earlier = getenv("HALO_H2_GLASS_FACING") != NULL && atoi(getenv("HALO_H2_GLASS_FACING")) == 0;
+	return earlier != 0;
+}
+
+/* (rasterizer_xbox_transparent_geometry.c, a glass shader about to be drawn) Halo 2's pass set for it: TRUE where
+the device draws it - the caller makes the one draw and clears it -, FALSE: the engine's own passes */
+boolean halo2_glass_pass_set(void const *glass, float fade)
+{
+	unsigned char const *g = glass;
+	float uniforms[7][4];
+	float brightness[2];
+	int k;
+
+	h2bf_glass_program_set = FALSE;
+	if (!halo_custom_fragment_program || !h2bf_glass_marked(glass))
+		return FALSE;
+	memset(uniforms, 0, sizeof(uniforms));
+	memcpy(&uniforms[0][0], g + GLASS_ENVIRONMENT, 3 * sizeof(float));
+	memcpy(&uniforms[0][3], g + GLASS_OPACITY, sizeof(float));
+	memcpy(&uniforms[1][0], g + GLASS_BLEND_LEFT, 3 * sizeof(float));
+	uniforms[1][3] = getenv("HALO_H2_GLASS_DEBUG") ? (float)atoi(getenv("HALO_H2_GLASS_DEBUG")) : 0.0f;
+	memcpy(brightness, g + GLASS_BRIGHTNESS, sizeof(brightness));
+	for (k = 0; k < 2; k++)
+	{
+		memcpy(&uniforms[2 + k][0], g + GLASS_TINT + 12 * k, 3 * sizeof(float));
+		uniforms[2 + k][3] = brightness[k];
+	}
+	memcpy(&uniforms[4][0], g + GLASS_SCALES, 4 * sizeof(float));
+	memcpy(&uniforms[5][0], g + GLASS_ILLUMINATION, 3 * sizeof(float));
+	uniforms[5][3] = h2bf_glass_facing_earlier() ? 1.0f : 0.0f;
+	memcpy(&uniforms[6][0], g + GLASS_SCALES + 16, 2 * sizeof(float));
+	uniforms[6][2] = fade < 0.0f ? 0.0f : fade > 1.0f ? 1.0f : fade;
+	uniforms[6][3] = h2bf_glass_fog() ? 1.0f : 0.0f;
+	halo_custom_fragment_program(h2bf_glass_fragment_source, &uniforms[0][0], 7);
+	h2bf_glass_program_set = TRUE;
+	return TRUE;
+}
+
+/* its illumination map's bitmap tag (NONE: the device's default map; its colour is black then) */
+long halo2_glass_pass_illumination_map(void const *glass)
+{
+	int index;
+
+	memcpy(&index, (unsigned char const *)glass + GLASS_ILLUMINATION_MAP, sizeof(index));
+	return (long)index;
+}
+
+/* whether the pass draws one side only, as Halo 2's (default_transparent_one_sided). HALO_H2_GLASS_TWO_SIDED=1:
+both, a test */
+boolean halo2_glass_pass_one_sided(void)
+{
+	static int two_sided = -1;
+
+	if (two_sided < 0)
+		two_sided = getenv("HALO_H2_GLASS_TWO_SIDED") != NULL && atoi(getenv("HALO_H2_GLASS_TWO_SIDED")) != 0;
+	return !two_sided;
+}
+
+/* (the draw made) the program cleared */
+void halo2_glass_pass_clear(void)
+{
+	if (h2bf_glass_program_set)
+	{
+		halo_custom_fragment_program(NULL, NULL, 0);
+		h2bf_glass_program_set = FALSE;
+	}
+}
+
+/* (the engine's own glass passes, a device with no programs of its own) the diffuse pass's detail map: none for
+Halo 2's glass - that slot keeps its specular map, which is the reflection's alone */
+long halo2_glass_detail_map(void const *glass, long detail_map)
+{
+	return h2bf_glass_marked(glass) ? NONE : detail_map;
+}
+
+/* (the plasma passes' fragment programs and the glass pass's, for a device's check that each compiles for it; NULL
+past them) */
+char const *halo2_plasma_chicago_program_source(int index)
+{
+	return index == 0 ? h2bf_plasma_fragment_source : index == 1 ? h2bf_plasma_mask_offset_fragment_source :
+		index == 2 ? h2bf_glass_fragment_source : NULL;
+}
+
 /* ---------- PAD_PROMPTS (bugs.md H-02) */
 
 /* (xinput_sdl.c, a pad's poll) whether its look stick counts as the pad used, for the prompts' device: the engine
@@ -352,6 +543,7 @@ long h2_bugfix1_time_limit_minutes(void)
 
 /* ---------- FP_VIEW: the first-person view's field of view and view pitch (spec h2/render.md RV-1..RV-4) */
 
+#include "render/render.h"
 #include "h2_level_fast.h"
 
 boolean main_menu_is_active(void);
@@ -362,7 +554,7 @@ static float h2bf_view_half_tangent[4];
 /* (main.c set_window_camera_values, after this engine set the view; its Halo 3 twin is h3_frame.c's) a Halo 2 level's
 first-person view as retail draws it: RV-1/RV-2 the world 50.29 deg high at any width (64.08 x 50.29 at 4:3, 79.68 at
 16:9 - this engine's Hor+ view of the units' 70 deg x CE's 0.85 was 48.1 deg high: the world and weapon 1.05x too big); RV-3 the arms and
-weapon at the same field of view and eye (this engine draws them with the view's own projection: the same rule);
+weapon at the same eye in a narrower view (h2_first_person_weapon_view);
 RV-4 the view pitched 4.95 deg above the aim - the reticle 0.092 of the height under the middle -, on foot and
 unzoomed (zoomed and seated views: not measured, the pitch left out, INFERRED). The field of view's scale is applied
 on a first-person view only (cutscene cameras keep their own). HALO_H2_FP_VIEW=0: as before */
@@ -442,6 +634,37 @@ float halo2_first_person_view_pitch(short local_player_index)
 	if (halo3_mode_active())
 		return h3_first_person_view_pitch(local_player_index);
 	return 0.0f;
+}
+
+/* (first_person_weapons.c halo2_first_person_offset) Halo 2 draws the arms and weapon in a narrower view than the
+world's: 1.123 times the size, by the battle rifle, sniper rifle and shotgun of an Xbox at 640x480 (points matched on
+each within 2 pixels). This engine has one view for both, so the pose is drawn in along the camera's forward by as much:
+the same picture, the muzzle and its effects with it. A Halo 3 level's is left as it is */
+void h2_first_person_weapon_view(struct real_matrix4x3 *matrices, long count)
+{
+	static real const narrower = 1.123f;
+	real_vector3d const *forward = &render.camera.forward;
+	real back;
+	long n;
+	short k;
+
+	if (!h2_rules_level_fast() || halo3_mode_active())
+		return;
+	for (n = 0; n < count; n++)
+	{
+		struct real_matrix4x3 *m = &matrices[n];
+		real_vector3d *axes[3];
+
+		axes[0] = &m->forward, axes[1] = &m->left, axes[2] = &m->up;
+		for (k = 0; k < 3; k++)
+		{
+			back = dot_product3d(axes[k], forward) * (1.0f / narrower - 1.0f);
+			axes[k]->i += forward->i * back, axes[k]->j += forward->j * back, axes[k]->k += forward->k * back;
+		}
+		back = ((m->position.x - render.camera.position.x) * forward->i + (m->position.y - render.camera.position.y) * forward->j +
+			(m->position.z - render.camera.position.z) * forward->k) * (1.0f / narrower - 1.0f);
+		m->position.x += forward->i * back, m->position.y += forward->j * back, m->position.z += forward->k * back;
+	}
 }
 
 /* (h2_hud.c) the reticle's drop in pixels for a view half_height pixels high: where the aim falls under the pitched

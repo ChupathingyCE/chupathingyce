@@ -28,10 +28,14 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "networking/network_game_globals.h"
 #include "network_rules.h"
 #include "content_sha256.h"
+#include "titles.h"
+#include "../src/delta_services/delta_content.h"
 #if defined(HALO_HALO2)
 #include "input/input.h"
 #include "input/input_abstraction.h"
 #include "../src/controller_layout.h"
+#include "halo_keyboard.h"
+#include "units/dual_wield.h"
 #endif
 #ifdef HALO_HALO2
 #include "math/real_math.h"
@@ -65,11 +69,14 @@ void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
 int halo3odst_files_folder(char *path, unsigned long size);
+void h2_memory_mode_started(void);
 void h3_memory_mode_started(void);
 int platform_gamepad_describe(int index, char *name, size_t size);
 
 /* (halo2_mode_game's: Halo 3 mode on ODST's maps) */
 static boolean halo2_mode_odst;
+/* (the mode picked whose files are not here: 2 or 3; the menus say so once) */
+static int halo2_mode_files_missing;
 
 int halo2_mode_game(
 	void)
@@ -93,9 +100,13 @@ int halo2_mode_game(
 				platform_log("halo2: the mode is picked, but no Halo 2 files are here (a " HALO2_MODE_FOLDER
 					" folder, or MCC's install): playing Halo");
 				game = 0;
+				halo2_mode_files_missing = 2;
 			}
 			else
+			{
 				platform_log("halo2: Halo 2 mode is on (an early look: offline and split screen)");
+				h2_memory_mode_started();
+			}
 		}
 		else if (value && (!_stricmp(value, HALO3_MODE_PACK_ID) || !_stricmp(value, HALO3_MODE_FOLDER)))
 		{
@@ -105,6 +116,7 @@ int halo2_mode_game(
 				platform_log("halo3: the mode is picked, but no Halo 3 files are here (a " HALO3_MODE_FOLDER
 					" folder, or MCC's install): playing Halo");
 				game = 0;
+				halo2_mode_files_missing = 3;
 			}
 			else
 			{
@@ -245,6 +257,9 @@ static void halo2_mode_header_name(
 
 #ifdef HALO_HALO2
 #include "halo2/map_loaders.h"
+#ifdef HALO_HALO2
+#include "halo2/h3_pause.h"
+#endif
 
 extern unsigned long halo_map_generation;
 extern unsigned long halo_scenario_generation;
@@ -537,6 +552,12 @@ void halo2_mode_level_loaded(
 		h2_bipeds_overshields_map_loaded();
 		h2_bipeds_globals_map_loaded(name);
 		h2_cache_keep_end();
+	}
+	/* (what the make freed given back to the system - h3_memory.c) */
+	{
+		void h2_memory_level_loaded(void);
+
+		h2_memory_level_loaded();
 	}
 	halo2_mode_sources_open = TRUE;
 #else
@@ -1815,7 +1836,7 @@ static void halo2_mode_switch_update(
 		asked = TRUE;
 		platform_log("halo2: the game list's server left: asking whether to go back");
 		invite_prompt_ask_words(halo2_mode_game() == 3 ? "HALO 3 (BETA)" : "HALO 2 (BETA)", "Back to the game list?",
-			"The game restarts in Halo 1.", "YES", halo2_mode_game() == 3 ? "STAY IN HALO 3" : "STAY IN HALO 2",
+			"Chupathingy restarts in Halo: Combat Evolved.", "YES", "STAY",
 			halo2_mode_switch_answer);
 		return;
 	}
@@ -1961,6 +1982,22 @@ static boolean h3_shell_standing_in(void)
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
+	/* (the mode picked, its files gone: Halo: Combat Evolved plays, and the
+	menus say why, once) */
+	{
+		extern boolean main_menu_is_active(void);
+
+		if (halo2_mode_files_missing && main_menu_is_active())
+		{
+#ifdef HALO_GUIDE
+			void guide_toast(char const *title, char const *line);
+
+			guide_toast(halo2_mode_files_missing == 3 ? "HALO 3 FILES NOT FOUND" : "HALO 2 FILES NOT FOUND",
+				"Playing Halo: Combat Evolved");
+#endif
+			halo2_mode_files_missing = 0;
+		}
+	}
 	halo2_mode_switch_update();
 	halo2_mode_view_hold();
 	/* (tests: HALO_H2_DUMP_MAP_PICTURES, halo2/h2_map_picture.c) */
@@ -1985,6 +2022,9 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 3)
 			h3_appearance_update();
 	}
+	/* (Halo 3's pause menu: its presses) */
+	if (halo2_mode_game() == 3)
+		h3_pause_update();
 	boolean testing = front_end_testing();
 
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -
@@ -2137,7 +2177,7 @@ int halo2_mode_menu_draw(void)
 	int h3_menu_draw(void);
 
 	if (halo2_mode_game() == 3)
-		return h3_menu_draw();
+		return h3_menu_draw() || h3_pause_draw();
 	return halo2_mode_game() == 2 && h2_menu_draw();
 #else
 	return 0;
@@ -2292,6 +2332,8 @@ int halo2_mode_menu_lobby_holds_input(void)
 int halo2_mode_menu_pause_open(void)
 {
 #ifdef HALO_HALO2
+	if (halo2_mode_game() == 3)
+		return h3_pause_open();
 	return halo2_mode_game() == 2 && h2_menu_pause_open();
 #else
 	return 0;
@@ -2315,6 +2357,12 @@ enum
 	it, and its ends, read in a moment) */
 	IDENTITY_SAMPLE = 0x10000,
 };
+
+/* (the same layout as the Delta content service's, delta_content.h) */
+typedef char identity_layout_check[DELTA_CONTENT_KIND_SHIFT == IDENTITY_KIND_SHIFT &&
+	DELTA_CONTENT_MAP_SHIFT == IDENTITY_MAP_SHIFT && DELTA_CONTENT_MAP_MASK == IDENTITY_MAP_MASK &&
+	DELTA_CONTENT_SHARED_MASK == IDENTITY_SHARED_MASK && DELTA_CONTENT_KIND_XBOX == IDENTITY_KIND_XBOX &&
+	DELTA_CONTENT_KIND_MCC == IDENTITY_KIND_MCC && DELTA_CONTENT_KIND_XBOX360 == IDENTITY_KIND_XBOX360 ? 1 : -1];
 
 /* a file's sample (above) added to context; FALSE if it can't be read */
 static boolean identity_add_file(
@@ -2373,63 +2421,30 @@ static unsigned long identity_file_bits(
 	return bits ? bits : 1;
 }
 
-/* the files a kind names, as said to the player: the host's ("This server
-uses ..."), then the player's ("Yours are ...") */
-static char const *identity_kind_host(
-	unsigned long kind)
-{
-	int game = halo2_mode_game();
-
-	if (kind == IDENTITY_KIND_MCC)
-		return game == 3 ? "MCC's Halo 3 files" : "MCC's Halo 2 files";
-	if (kind == IDENTITY_KIND_XBOX360)
-		return "the Xbox 360 Halo 3 files";
-	return "the Xbox Halo 2 files";
-}
-
-static char const *identity_kind_mine(
-	unsigned long kind)
-{
-	if (kind == IDENTITY_KIND_MCC)
-		return "the MCC files";
-	if (kind == IDENTITY_KIND_XBOX360)
-		return "the Xbox 360 files";
-	return "the Xbox files";
-}
-
 /* whether a host's map identity (version: halo2_mode_map_identity on the
 host; 0 from a host older than it, checked for nothing) is not this
-machine's for the map: then the player is told which files differ */
+machine's for the map: then the player is told which files differ (the
+Delta content service's check and its line, delta_services/delta_content.h) */
 static boolean identity_refused(
 	char const *map_name,
 	unsigned long version)
 {
-	unsigned long mine, host_kind, my_kind;
+	int title = halo2_mode_game() == 3 ? TITLE_HALO3 : TITLE_HALO2;
+	unsigned long mine;
 	char message[192], file[64];
 	char const *name;
+	int verdict;
 
-	if (!version || !(host_kind = version >> IDENTITY_KIND_SHIFT))
+	/* (an older host's 0: nothing to check, and no file read) */
+	if (!version || !(version >> DELTA_CONTENT_KIND_SHIFT))
 		return FALSE;
 	mine = halo2_mode_map_identity(map_name);
-	if (!mine || mine == version)
+	verdict = delta_content_check(title, version, mine);
+	if (!delta_content_refused(verdict))
 		return FALSE;
-	my_kind = mine >> IDENTITY_KIND_SHIFT;
 	name = halo2_mode_file_name(map_name, file, sizeof(file));
-	if (host_kind != my_kind)
-	{
-		snprintf(message, sizeof(message), "This server uses %s. Yours are %s.", identity_kind_host(host_kind),
-			identity_kind_mine(my_kind));
-	}
-	else if (((mine ^ version) >> IDENTITY_MAP_SHIFT) & IDENTITY_MAP_MASK)
-	{
-		snprintf(message, sizeof(message), "This server has a different version of %s.",
-			name ? halo2_mode_map_title(name) : map_name);
-	}
-	else
-	{
-		snprintf(message, sizeof(message), "This server has a different version of %s's shared.map.",
-			halo2_mode_game() == 3 ? "Halo 3" : "Halo 2");
-	}
+	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,
+		(int)sizeof(message));
 	platform_log("halo2: not joining the game on %s: its files are %08lx, ours %08lx", map_name, version, mine);
 	/* (Halo 2's front end: its own error dialog, which shows in a full
 	screen game too; Halo 3's: the message box) */
@@ -2492,6 +2507,7 @@ boolean halo2_mode_join_refused(
 	if (halo3odst_mode_active())
 	{
 		platform_log("halo3odst: not joining the game on %s: ODST plays offline", map_name ? map_name : "?");
+		platform_show_message(JOIN_FAILED_TITLE, "ODST plays offline.");
 		return TRUE;
 	}
 	/* (the host's files not this machine's - MCC's and the Xbox's, or
@@ -2517,6 +2533,7 @@ boolean halo2_mode_join_refused(
 #ifdef HALO_HALO2
 	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 	{
+		int game = halo2_mode_game();
 		char file[64];
 
 		if (map_name && map_name[0] && !halo2_mode_multiplayer_map(map_name))
@@ -2524,13 +2541,9 @@ boolean halo2_mode_join_refused(
 			char message[192];
 			char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
 
-			if (halo2_mode_game() == 3)
-				snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 3 files. Halo 3 "
-					"plays the maps of your own copy of Halo 3.", name ? name : map_name);
-			else
-				snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 2 files. Halo 2 (Beta) "
-					"plays the maps of your own copy of Halo 2.", name ? halo2_mode_map_title(name) : map_name);
-			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, halo2_mode_game());
+			snprintf(message, sizeof(message), "%s isn't in your Halo %d files.",
+				name ? halo2_mode_title_map_title(game, name) : map_name, game);
+			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, game);
 			platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
 		}
@@ -2586,6 +2599,7 @@ void halo3_mode_update(
 	void h3_ai_update(void);
 	void h3_equipment_update(void);
 	void h3_kill_volumes_update(void);
+	void h3_auto_turrets_update(void);
 	void h3_water_update(void);
 
 	/* (hud1: each local player's zoom followed, both modes - hud1_zoom.c) */
@@ -2609,6 +2623,7 @@ void halo3_mode_update(
 	h3_ai_update();
 	h3_equipment_update();
 	h3_kill_volumes_update();
+	h3_auto_turrets_update();
 	h3_water_update();
 #endif
 }
@@ -2646,6 +2661,130 @@ void halo2_mode_controls_buttons(
 {
 	if (halo2_mode_game() != 0)
 		controller_layout_game_buttons(buttons);
+}
+
+/* (input_abstraction.c's keyboard_controls_update) the keyboard and mouse's actions that only Halo 2 and Halo 3 have
+(halo_keyboard.h; their keys are [controls_halo2]'s and [controls_halo3]'s),
+given to the controls the game reads them from, here and nowhere else:
+- the left hand's key is the switch weapon control held, which takes a weapon
+  into the left hand and drops it (h2_dual_wield.c); by itself it never
+  switches weapons (halo2_mode_controls_dual_key);
+- the left weapon's trigger, when it has a key, is the grenade control while
+  two weapons are held, in place of the grenade key (which throws nothing
+  then); with no key the grenade key fires it, as before;
+- the left weapon's reload, when it has a key, reloads the left weapon alone
+  while two are held, and the reload key then reloads the right one alone
+  (h2_dual_wield_reload_keys); with no key the reload key reloads both, as
+  before;
+- Halo 3's equipment key is the flashlight control, which deploys what is
+  carried (h3_equipment.c).
+Halo's own game has none of them. pad_switch: the controller's own switch
+weapon button is down. HALO_CONTROLS_LOG=1: a line each time the keys held
+change, before and after */
+static boolean halo2_controls_dual_key[MAXIMUM_GAMEPADS];
+
+unsigned long halo2_mode_controls_keyboard(
+	short controller_index,
+	unsigned long held,
+	boolean pad_switch)
+{
+	static unsigned long logged[MAXIMUM_GAMEPADS][2];
+	static int logging = -1;
+	unsigned long keys = held;
+	int game = halo2_mode_game();
+	long player_index;
+	struct player_datum *player;
+	boolean dual = FALSE;
+
+	held &= ~(FLAG(HALO_KEYBOARD_DUAL_WIELD) | FLAG(HALO_KEYBOARD_FIRE_LEFT) | FLAG(HALO_KEYBOARD_EQUIPMENT) |
+		FLAG(HALO_KEYBOARD_RELOAD_LEFT));
+	if (game == 0 || controller_index < 0 || controller_index >= MAXIMUM_GAMEPADS)
+		return held;
+	halo2_controls_dual_key[controller_index] = FALSE;
+	if (TEST_FLAG(keys, HALO_KEYBOARD_DUAL_WIELD))
+	{
+		halo2_controls_dual_key[controller_index] = !TEST_FLAG(held, HALO_KEYBOARD_SWITCH_WEAPON) && !pad_switch;
+		held |= FLAG(HALO_KEYBOARD_SWITCH_WEAPON);
+	}
+	if (halo_keyboard_action_bound(HALO_KEYBOARD_FIRE_LEFT))
+	{
+		player_index = controller_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ? local_player_get_player_index(controller_index) : NONE;
+		player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		dual = player && player->unit_index != NONE && dual_wield_left_weapon(player->unit_index) != NONE;
+		if (dual)
+			SET_FLAG(held, HALO_KEYBOARD_THROW_GRENADE, TEST_FLAG(keys, HALO_KEYBOARD_FIRE_LEFT));
+	}
+	if (halo_keyboard_action_bound(HALO_KEYBOARD_RELOAD_LEFT))
+	{
+		void h2_dual_wield_reload_keys(long unit_index, boolean left, boolean right);
+
+		player_index = controller_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ? local_player_get_player_index(controller_index) : NONE;
+		player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		if (player && player->unit_index != NONE && dual_wield_left_weapon(player->unit_index) != NONE &&
+			(TEST_FLAG(keys, HALO_KEYBOARD_RELOAD_LEFT) || TEST_FLAG(keys, HALO_KEYBOARD_RELOAD)))
+		{
+			h2_dual_wield_reload_keys(player->unit_index, TEST_FLAG(keys, HALO_KEYBOARD_RELOAD_LEFT), TEST_FLAG(keys, HALO_KEYBOARD_RELOAD));
+		}
+	}
+	if (game == 3 && TEST_FLAG(keys, HALO_KEYBOARD_EQUIPMENT))
+		held |= FLAG(HALO_KEYBOARD_FLASHLIGHT);
+	if (logging < 0)
+		logging = getenv("HALO_CONTROLS_LOG") && atoi(getenv("HALO_CONTROLS_LOG")) ? 1 : 0;
+	if (logging && (logged[controller_index][0] != keys || logged[controller_index][1] != held))
+	{
+		logged[controller_index][0] = keys;
+		logged[controller_index][1] = held;
+		platform_log("controls %ld: player %d keys %06lx%s%s%s%s -> game %06lx%s%s%s%s", (long)game_time_get(), (int)controller_index, keys,
+			TEST_FLAG(keys, HALO_KEYBOARD_DUAL_WIELD) ? " dual_wield" : "",
+			TEST_FLAG(keys, HALO_KEYBOARD_FIRE_LEFT) ? " fire_left" : "",
+			TEST_FLAG(keys, HALO_KEYBOARD_RELOAD_LEFT) ? " reload_left" : "",
+			TEST_FLAG(keys, HALO_KEYBOARD_EQUIPMENT) ? " equipment" : "", held,
+			TEST_FLAG(held, HALO_KEYBOARD_SWITCH_WEAPON) ? " switch_weapon" : "",
+			TEST_FLAG(held, HALO_KEYBOARD_THROW_GRENADE) ? " throw_grenade" : "",
+			TEST_FLAG(held, HALO_KEYBOARD_FLASHLIGHT) ? " flashlight" : "",
+			halo2_controls_dual_key[controller_index] ? " (left hand only: no switch)" : dual ? " (two weapons held)" : "");
+	}
+	return held;
+}
+
+/* (h2_dual_wield.c) the controller's switch weapon control is down by the
+keyboard's left hand key alone: it takes and drops, and switches nothing */
+boolean halo2_mode_controls_dual_key(
+	short controller_index)
+{
+	return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS && halo2_controls_dual_key[controller_index];
+}
+
+/* (h2_hud.c's dual wield prompt) the left hand's key as the prompts show a
+key, "[LEFT SHIFT]", while they show the keyboard's (the first player's, as
+input_abstraction_port_icon_key); FALSE: the switch weapon button's picture
+or key, as before */
+boolean halo2_mode_controls_dual_prompt(
+	short local_player_index,
+	wchar_t *text,
+	long count)
+{
+	boolean input_abstraction_port_prompt_capitals(void);
+	char shown[64] = "";
+	long index;
+
+	if (local_player_index != 0 || count < 4 || !halo_keyboard_prompts() ||
+		!halo_keyboard_action_shown(HALO_KEYBOARD_DUAL_WIELD, shown, sizeof(shown)))
+	{
+		return FALSE;
+	}
+	text[0] = L'[';
+	for (index = 0; shown[index] && index < count - 3; index++)
+	{
+		char c = shown[index];
+
+		if (input_abstraction_port_prompt_capitals() && c >= 'a' && c <= 'z')
+			c = (char)(c - 'a' + 'A');
+		text[index + 1] = (wchar_t)(unsigned char)c;
+	}
+	text[index + 1] = L']';
+	text[index + 2] = 0;
+	return TRUE;
 }
 
 /* the game's layout changed on its menu: every controller's buttons */

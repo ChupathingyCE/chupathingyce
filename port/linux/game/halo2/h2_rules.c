@@ -135,6 +135,7 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "h2_rules.h"
 #include "render/render.h"
 #include "h2_territories.h"
+#include "h2_assault.h"
 #include "interface/hud_messaging.h"
 #include "physics/collision_features.h"
 #include "units/bipeds.h"
@@ -175,7 +176,10 @@ enum
 	H2_RULES_ZONES = 64,
 	H2_RULES_ITEMS = 256,
 	H2_RULES_VEHICLES = 32,
-	H2_RULES_PLAYERS = 16,
+	/* (every player the build takes, by absolute index: spawn places, the
+	dead allies' influence and the teleporters are each player's, on a
+	server of more than sixteen too) */
+	H2_RULES_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 	H2_RULES_INFLUENCES = 0x80,
 	/* (Halo 2's teleporter keys, 0..15: teleporters_initialize) */
 	H2_RULES_TELEPORTERS = 16,
@@ -1403,6 +1407,7 @@ void h2_rules_map_loaded(
 	h2_rules.map_name[0] = 0;
 	h2_rules.generation = 0;
 	h2_territories_map_cleared();
+	h2_assault_map_cleared();
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name))
 		return;
 	cache = h2_cache_open(directory, map_name, why, sizeof(why));
@@ -1431,6 +1436,8 @@ void h2_rules_map_loaded(
 	h2_rules_read_item_angles(cache);
 	/* (its territories: h2_territories.c) */
 	h2_territories_map_loaded(cache, map_name);
+	/* (its bombs and plates: h2_assault.c) */
+	h2_assault_map_loaded(cache, shared, map_name);
 	if (shared)
 		h2_cache_close(shared);
 	h2_cache_close(cache);
@@ -1625,12 +1632,18 @@ long game_engine_port_player_goals(long player_index, real_point3d *positions, l
 #endif
 
 /* (game_engine_king.c) King on a Halo 2 level counts the hill's time for
-its only holder: with players of two sides in the hill (two players, in a
-free for all) nobody's time runs */
+its only holder when its variant's "uncontested hill" is on: with players of
+two teams in the hill nobody's time runs. MCC's Team King has it on; its King
+and Crazy King have it off, so in a free for all everyone in the hill scores
+(Halo CE's rule too). HALO_H2_KING_UNCONTESTED=1: every King uncontested */
 boolean h2_rules_king_uncontested(
 	void)
 {
-	return h2_rules_level();
+	static int every = -1;
+
+	if (every < 0)
+		every = getenv("HALO_H2_KING_UNCONTESTED") && atoi(getenv("HALO_H2_KING_UNCONTESTED")) != 0;
+	return h2_rules_level() && (every || game_engine_has_teams());
 }
 
 /* (game_engine_oddball.c) Juggernaut on a Halo 2 level: killing the
@@ -1642,6 +1655,21 @@ boolean h2_rules_juggernaut(
 	void)
 {
 	return h2_rules_level();
+}
+
+/* (game_engine_oddball.c) the points a player who is not the juggernaut
+loses for killing another who is not: Halo 2 makes everyone but the
+juggernaut allies, and MCC's Juggernaut takes a point for such a kill (its
+betrayal point loss, @0xF0 bit 3). Halo CE scores nothing for it.
+HALO_H2_JUGGERNAUT_NO_PENALTY=1: as Halo CE */
+long h2_rules_juggernaut_ally_kill_points(
+	void)
+{
+	static int kept = -1;
+
+	if (kept < 0)
+		kept = getenv("HALO_H2_JUGGERNAUT_NO_PENALTY") && atoi(getenv("HALO_H2_JUGGERNAUT_NO_PENALTY")) != 0;
+	return h2_rules_juggernaut() && !kept ? -1 : 0;
 }
 
 long h2_rules_juggernaut_pick(
@@ -1670,7 +1698,7 @@ long h2_rules_juggernaut_pick(
 /* HALO_H2_OBJECTIVE_LOG=1 (tests): each second, on every machine, the game
 type, its score to win and each player's team, own score, team's score and
 whether he stands on the hill (h), has the ball or is the juggernaut (b),
-has a flag (f) or is dead (x).
+has a flag (f) or is dead (x), and his speed multiplier (s).
 HALO_H2_OBJECTIVE_TEST=seconds (tests, the host's): every that many
 seconds one player (HALO_H2_OBJECTIVE_TEST_PLAYER=index, the last by
 default) is put where his nav point is: on the hill, on the ball, on the
@@ -1692,7 +1720,7 @@ static void h2_rules_objective_update(
 	struct game_variant const *variant;
 	long now = game_time_get();
 	long test_index = NONE, other_index = NONE, carrier_index = NONE;
-	boolean king, oddball, juggernaut, ctf;
+	boolean king, territories, oddball, juggernaut, ctf;
 
 	if (configured < 0)
 	{
@@ -1710,6 +1738,8 @@ static void h2_rules_objective_update(
 		return;
 	variant = game_engine_get_variant();
 	king = variant->game_engine_index == game_engine_king;
+	/* (a Territories game type is a King variant: h2_territories.c) */
+	territories = king && territories_active();
 	oddball = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 0;
 	juggernaut = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 2;
 	ctf = variant->game_engine_index == game_engine_ctf;
@@ -1729,7 +1759,7 @@ static void h2_rules_objective_update(
 
 #if HALO_MPBOTS
 			/* (King shows the hill's nav point to those off it) */
-			if (king && player->unit_index != NONE)
+			if (king && !territories && player->unit_index != NONE)
 			{
 				real_point3d goals[4];
 
@@ -1738,18 +1768,18 @@ static void h2_rules_objective_update(
 #endif
 			if (length < (int)sizeof(line) - 64)
 			{
-				length += snprintf(line + length, sizeof(line) - length, " %ld:t%d:%ld/%ld:%s%s%s%s",
+				length += snprintf(line + length, sizeof(line) - length, " %ld:t%d:%ld/%ld:%s%s%s%s:s%.3f",
 					(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (int)player->team_index,
 					game_engine->get_player_score ? game_engine->get_player_score(iterator.datum_index, _get_score_individual) : -1L,
 					game_engine->get_player_score ? game_engine->get_player_score(iterator.datum_index, _get_score_team) : -1L,
 					on_hill ? "h" : "",
 					variant->game_engine_index == game_engine_oddball && player_has_ball(iterator.datum_index) ? "b" : "",
 					ctf && game_engine_player_has_flag(iterator.datum_index) ? "f" : "",
-					player->unit_index == NONE ? "x" : "");
+					player->unit_index == NONE ? "x" : "", player->speed_multiplier);
 			}
 		}
 		platform_log("h2 objective: %s tick %ld %s to %ld %s |%s", network_game_distributed_client() ? "client" : "host", now,
-			king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
+			territories ? "territories" : king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
 			(long)variant->universal_variant.score_to_win, game_engine_can_score() ? "playing" : "over", line);
 	}
 
@@ -2300,12 +2330,25 @@ static boolean h2_rules_variant_stock(
 		variant->universal_variant.score_to_win = stock[k].score_to_win;
 		variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
 		variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
+		/* (Juggernaut: MCC's juggernaut movement (@0xF4) 1, normal speed;
+		Halo CE's stock Juggernaut leaves him the slow speed, 0.75 times.
+		HALO_H2_JUGGERNAUT_SLOW=1: as Halo CE) */
+		if (stock[k].build == build_game_variant_juggernaut &&
+			!(getenv("HALO_H2_JUGGERNAUT_SLOW") && atoi(getenv("HALO_H2_JUGGERNAUT_SLOW")) != 0))
+			variant->game_engine_variant.oddball.speed_with_ball = 1;
 		/* (CTF: MCC's multi flag CTF's flags (@0xF0) 2, sudden death
 		alone - "flag may be returned" (bit 2) off: touching one's own
 		dropped flag does not send it home, its reset time does,
 		h2_rules_ctf_flag_return_ticks) */
 		if (variant->game_engine_index == game_engine_ctf)
 			variant->game_engine_variant.ctf.flag_must_reset = TRUE;
+		/* (Team King: MCC's hill movement (@0xF4) 0, the hill stays where it
+		is all game; Halo CE's Team King moves it every minute, as Crazy King
+		does - MCC's Crazy King every 60 s too. HALO_H2_TEAM_KING_MOVES=1: as
+		Halo CE) */
+		if (stock[k].build == build_game_variant_team_king &&
+			!(getenv("HALO_H2_TEAM_KING_MOVES") && atoi(getenv("HALO_H2_TEAM_KING_MOVES")) != 0))
+			variant->game_engine_variant.king.moving_hill = FALSE;
 		if (log)
 			platform_log("h2 rules: the stock game type as MCC's Halo 2 %s: score to win %ld, %ld s respawn, %ld s suicide penalty, no time limit",
 				stock[k].mcc, stock[k].score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
@@ -2321,11 +2364,204 @@ short h2_rules_time_limit(
 	return options_time_limit;
 }
 
+/* (game_engine_slayer.c, a kill) whether a kill changes the players' speeds:
+Halo CE's Slayer makes a player who dies 0.1 faster, up to 1.5 times, and one
+who kills slower, down to 0.9, and with its stock variants never brings them
+back. Halo 2 and Halo 3 have no such rule: a player runs at his game type's
+speed all game. On their levels it made a player who died a few times run
+far too fast (five deaths: 3.4 world units a second, not 2.25).
+HALO_H2_SPEED_FOR_SCORE=1: as Halo CE */
+boolean h2_rules_speed_for_score(
+	void)
+{
+	extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+	static int kept = -1;
+
+	if (kept < 0)
+		kept = getenv("HALO_H2_SPEED_FOR_SCORE") && atoi(getenv("HALO_H2_SPEED_FOR_SCORE")) != 0;
+	if (kept)
+		return TRUE;
+	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
+}
+
+/* (bipeds.c, a biped's jump) Halo CE jumps for as long as the jump button is
+held: a player who keeps it down jumps again the moment he lands. Halo 2
+counts the updates the button has been held and starts a jump only while
+that is under 0.3 seconds (9 updates), and a jump fills the count - so one
+press is one jump, a press up to 0.3 seconds before he can jump (in the air,
+landing) still jumps, and holding the button does nothing more. Bipeds
+nobody plays (and Halo CE's and Halo 3's levels) jump as before.
+HALO_H2_JUMP_HELD=1: as Halo CE */
+#define H2_RULES_JUMP_PRESS_TICKS 9
+static unsigned char h2_rules_jump_held[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+static boolean h2_rules_jump_rule(
+	long player_index,
+	long *slot)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_JUMP_HELD") && atoi(getenv("HALO_H2_JUMP_HELD")) != 0;
+	if (old || player_index == NONE || !h2_rules_level())
+		return FALSE;
+	*slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	return *slot >= 0 && *slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
+}
+
+boolean h2_rules_jump_pressed(
+	long player_index,
+	boolean test)
+{
+	long slot;
+	struct player_datum *player;
+	struct unit_datum *unit;
+
+	if (!h2_rules_jump_rule(player_index, &slot))
+		return TRUE;
+	if (test)
+		return h2_rules_jump_held[slot] < H2_RULES_JUMP_PRESS_TICKS;
+	player = player_get(player_index);
+	unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+	if (!unit || !TEST_FLAG(unit->unit.control_flags, _unit_control_jump_bit))
+		h2_rules_jump_held[slot] = 0;
+	else if (h2_rules_jump_held[slot] < 127)
+		h2_rules_jump_held[slot]++;
+	return TRUE;
+}
+
+void h2_rules_jumped(
+	long player_index)
+{
+	long slot;
+
+	if (h2_rules_jump_rule(player_index, &slot))
+		h2_rules_jump_held[slot] = H2_RULES_JUMP_PRESS_TICKS;
+}
+
+/* (weapons.c, weapon_handle_potential_inventory_item) a player who walks
+over a weapon like the one he holds takes ammunition from it. Halo CE takes
+its spare rounds only, and removes it once they are gone - whatever was
+loaded in it is lost. Halo 2 takes spare and loaded rounds alike (the spare
+ones first) and removes it only when it has neither: a weapon dropped with a
+full magazine and no spare rounds still gives that magazine.
+HALO_H2_AMMO_SPARE_ONLY=1: as Halo CE */
+boolean h2_rules_ammo_from_loaded(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_AMMO_SPARE_ONLY") && atoi(getenv("HALO_H2_AMMO_SPARE_ONLY")) != 0;
+	return !old && h2_rules_level();
+}
+
+/* (game_engine.c) Halo CE has fewer grenades in a big game: with 5 or more
+players a grenade about to be made is left out 45 times in 100 and a player
+carries 2 of a kind at most; with 9 or more it is left out 70 times in 100
+and he carries 1 - which also cut a Halo 2 player's 2 starting frags
+(h2_rules_starting_grenades) to 1. These are Halo CE's own numbers; nothing
+of the kind was found for Halo 2 (its globals give 4 of each kind as the
+most a player carries, whatever the game's size), so a Halo 2 level's
+grenades do not depend on the number of players. Nor do a Halo 3 level's:
+its globals give the most a player carries of each kind and its game type
+gives what he starts with (h3_weapons.c, h3_gameplay.c), neither by the
+game's size.
+HALO_H2_GRENADES_BY_COUNT=1: as Halo CE */
+boolean h2_rules_grenades_by_player_count(
+	void)
+{
+	extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_GRENADES_BY_COUNT") && atoi(getenv("HALO_H2_GRENADES_BY_COUNT")) != 0;
+	if (old)
+		return TRUE;
+	return !h2_rules_level() && !(h3_level_direct_loaded && h3_level_direct_loaded());
+}
+
+long h2_rules_test_player_count(
+	long player_count)
+{
+#if !defined(HALO_RELEASE)
+	static long count = -1;
+
+	if (count < 0)
+		count = getenv("HALO_H2_TEST_PLAYER_COUNT") ? atol(getenv("HALO_H2_TEST_PLAYER_COUNT")) : 0;
+	if (count > 0)
+		return count;
+#endif
+	return player_count;
+}
+
 long h2_rules_ctf_flag_return_ticks(
 	long ticks)
 {
-	/* (MCC's multi flag CTF: flag reset time 30 s) */
+	/* (MCC's multi flag CTF: flag reset time 30 s; a Halo 3 level's: h3_gameplay.c) */
+	extern boolean h3_gameplay_ctf_flag_reset(long *ticks);
+	long h3_ticks;
+
+	if (h3_gameplay_ctf_flag_reset(&h3_ticks))
+		return h3_ticks;
 	return h2_rules_level() ? 30 * TICKS_PER_SECOND : ticks;
+}
+
+/* HALO_H2_CARRIER_RULES=0: the flag and ball carriers as Halo CE's (no
+flag carrier speed, no carrier damage, speeds changed at once) */
+static boolean h2_rules_carriers(
+	void)
+{
+	static int kept = -1;
+
+	if (kept < 0)
+		kept = getenv("HALO_H2_CARRIER_RULES") && atoi(getenv("HALO_H2_CARRIER_RULES")) == 0;
+	return !kept && h2_rules_level();
+}
+
+/* a player's speed as Halo 2 moves it toward his game type's: down to it at
+once, up to it by 0.15 a second (a dropped flag or ball gives his speed back
+over a second and a half, not at once) */
+real h2_rules_speed_toward(
+	real current,
+	real target)
+{
+	if (!h2_rules_carriers() || current >= target)
+		return target;
+	return MIN(MAX(current + 0.15f / TICKS_PER_SECOND, 0.0f), target);
+}
+
+void h2_rules_flag_carrier_speed(
+	long player_index,
+	boolean carrying)
+{
+	struct player_datum *player = player_get(player_index);
+
+	/* (MCC's multi flag CTF: flag carrier speed (@0xF8) 0, the slow one,
+	0.75 times; Halo CE's flag carrier runs at full speed) */
+	if (h2_rules_carriers())
+		player->speed_multiplier = h2_rules_speed_toward(player->speed_multiplier, carrying ? 0.75f : 1.0f);
+}
+
+real h2_rules_carrier_damage_scale(
+	long damaging_player_index)
+{
+	struct game_variant const *variant;
+
+	if (!h2_rules_carriers() || damaging_player_index == NONE || !game_engine)
+		return 1.0f;
+	/* (the carrier's "extra damage" trait, 1.5 times his damage to other
+	players: MCC's multi flag CTF's flag carrier damage (@0xFC) and Oddball's
+	ball carrier damage (@0xF6) are 0, which Halo 2 reads as extra damage;
+	Halo CE's carriers deal normal damage. The juggernaut's extra damage is
+	the variant's own trait, as Halo CE's) */
+	variant = game_engine_get_variant();
+	if (variant->game_engine_index == game_engine_ctf && game_engine_player_has_flag(damaging_player_index))
+		return 1.5f;
+	if (variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 0 &&
+		variant->game_engine_variant.oddball.trait_with_ball == 0 && player_has_ball(damaging_player_index))
+		return 1.5f;
+	return 1.0f;
 }
 
 long h2_rules_vehicle_respawn_ticks(

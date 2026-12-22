@@ -12,6 +12,9 @@ this port on the owner's maps.
         distance" (the shotgun: full at the muzzle, its lower bound at 8
         units). Observe: shotgun shots on a Marine at 2, 5 and 8 units in
         the H2EK tag test (debug_damage).
+        RE-DERIVED (Kirk's Halo 2 decompilation, the impact, with the
+        projectile tag's layout): 1 - flown / the air damage range's upper
+        bound, linear from the muzzle (h2_projectile_distance_scale).
   PRJ-3 a guided projectile's angular velocity a random one between its
         bounds for each projectile. Observe: needler rounds' curves at one
         target in MCC: their spread of turning.
@@ -43,6 +46,7 @@ the lock-on's states and the shots it fires.
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "game/game_globals.h"
 
 #include "h2_projectiles.h"
 
@@ -268,6 +272,13 @@ struct h2_projectile_port const *h2_projectile_port(struct projectile_definition
 	return words[0] == H2_PROJECTILE_PORT_TAG ? (struct h2_projectile_port const *)words : NULL;
 }
 
+enum
+{
+	/* (the projectile's own flags: its speed is another's than a player's,
+	h2_projectile_owner_speed; projectiles.c uses bits 0 to 7) */
+	H2_PROJECTILE_DIFFICULTY_SPEED_BIT = 16,
+};
+
 /* (projectiles.c, a projectile's move, before this engine's own slowing: speeds in world units an update,
 time_remaining the update's share left) Halo 2's speed over the distance flown: its initial speed until its
 acceleration range's lower end, then straight to its final speed at the upper end, and the final speed after - the
@@ -291,6 +302,14 @@ boolean h2_projectile_speed(long projectile_index, real time_remaining, real_vec
 	if (!answer || !(projectile = (struct projectile_datum *)object_try_and_get(projectile_index)))
 		return FALSE;
 	definition = (struct projectile_definition const *)tag_get('proj', object_get(projectile_index)->definition_index);
+	/* (another's than a player's "faster when owned by player" shot: its
+	slower speed kept, not brought back to the tag's - h2_projectile_owner_speed) */
+	if (TEST_FLAG(projectile->projectile.flags, H2_PROJECTILE_DIFFICULTY_SPEED_BIT) && (length = magnitude3d(new_velocity)) > 1e-6f)
+	{
+		*average_velocity = *new_velocity;
+		*average_speed = length;
+		return TRUE;
+	}
 	if (!definition || !(port = h2_projectile_port(definition)) || !TEST_FLAG(port->flags, _h2_projectile_accelerates_bit))
 		return FALSE;
 	length = magnitude3d(new_velocity);
@@ -321,6 +340,34 @@ boolean h2_projectile_speed(long projectile_index, real time_remaining, real_vec
 	scale_vector3d(average_velocity, 0.5f * (now + next) / next, average_velocity);
 	*average_speed = 0.5f * (now + next);
 	return TRUE;
+}
+
+/* (projectiles.c, a projectile made, its speed just given) a "faster when
+owned by player" projectile not a player's - an Elite's or a Grunt's plasma
+bolt - flies at the difficulty's speed instead of a player's 1.5 times: its
+scale is the difficulty's row 10 (Kirk's Halo 2 decompilation, the
+projectile's creation: 1.5 with an owning player, the difficulty table's
+value without). Its speed is kept so after (h2_projectile_speed).
+HALO_H2_PROJECTILE_OWNER_SPEED_OLD=1: every shot a player's */
+void h2_projectile_owner_speed(long projectile_index, real initial_velocity)
+{
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+	struct projectile_definition const *definition = projectile_definition_get(projectile->definition_index);
+	struct h2_projectile_port const *port = h2_projectile_port(definition);
+	long owner = projectile->object.owner_object_index;
+	real scale;
+
+	if (!port || !TEST_FLAG(port->flags, _h2_projectile_difficulty_scaled_bit) || HALO_ENV_ONCE("HALO_H2_PROJECTILE_OWNER_SPEED_OLD"))
+		return;
+	if (owner != NONE && TEST_FLAG(_object_mask_unit, object_header_get(owner)->type) && unit_get(owner)->unit.player_index != NONE)
+		return;
+	scale = game_difficulty_get_value(_game_difficulty_value_rate_of_fire) / 1.5f;
+	if (scale <= 0.0f || fabsf(scale - 1.0f) < 1e-4f)
+		return;
+	projectile->object.translational_velocity.i += projectile->object.forward.i * initial_velocity * (scale - 1.0f);
+	projectile->object.translational_velocity.j += projectile->object.forward.j * initial_velocity * (scale - 1.0f);
+	projectile->object.translational_velocity.k += projectile->object.forward.k * initial_velocity * (scale - 1.0f);
+	SET_FLAG(projectile->projectile.flags, H2_PROJECTILE_DIFFICULTY_SPEED_BIT, TRUE);
 }
 
 real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port, long projectile_index)
@@ -564,4 +611,34 @@ boolean h2_grenade_arm_from_bounce_old(void)
 	}
 	return value != 0;
 #endif
+}
+
+/* (projectiles.c, a projectile's impact damage) a projectile whose tag
+says "damage scales based on distance" (the shotgun's pellet, bit 4 of its
+flags) does its damage times 1 - (distance flown / its air damage range's
+upper bound), held to 0..1: full at the muzzle, none at the range's end
+(the shotgun's 8 units). The distance flown is the odometer plus the
+current move's way to the impact. The rule is Kirk's Halo 2
+decompilation's (the projectile's impact: the per-projectile distance it
+divides by is read from the projectile tag's word at 0x16C, the air
+damage range's upper bound, where this rule was marked PRJ-2 "to re-derive"
+above). Every other projectile: its scale. HALO_H2_DISTANCE_SCALE_OLD=1:
+full damage to the range's end, as before. */
+real h2_projectile_distance_scale(long projectile_index, real_point3d const *point, real scale)
+{
+	struct projectile_datum *projectile = (struct projectile_datum *)object_try_and_get(projectile_index);
+	struct h2_projectile_port const *port;
+	real flown;
+
+	if (!projectile || !(port = h2_projectile_port(projectile_definition_get(projectile->definition_index))) ||
+		!TEST_FLAG(port->flags, _h2_projectile_damage_scales_with_distance_bit) || port->damage_range <= 0.0f ||
+		HALO_ENV_ONCE("HALO_H2_DISTANCE_SCALE_OLD"))
+	{
+		return scale;
+	}
+	flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
+	if (HALO_ENV_ONCE("HALO_H2_DISTANCE_SCALE_LOG"))
+		platform_log("h2 distance scale: projectile %08lx flown %.3f of %.2f: x%.3f", (unsigned long)projectile_index, flown,
+			port->damage_range, PIN(scale * (1.0f - flown / port->damage_range), 0.0f, 1.0f));
+	return PIN(scale * (1.0f - flown / port->damage_range), 0.0f, 1.0f);
 }
