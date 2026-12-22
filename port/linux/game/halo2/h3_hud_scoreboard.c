@@ -178,7 +178,7 @@ static struct
 	struct h3sb_string *strings;
 	long string_count;
 	char *string_data;
-	long screen_strings[2], team_strings[2], chud_strings[2];
+	long screen_strings[2], team_strings[2];
 	char const *title_string;   /* (the header's: the screen's string "game") */
 	/* the teams' */
 	float team_colors[H3SB_TEAMS][3];
@@ -713,157 +713,32 @@ static void colors_read(struct h3_cache *cache)
 	}
 }
 
-/* (the log: what the tags hold that is not read yet - the multiplayer globals' blocks, the HUD
-globals' numbers, the strings) */
-static void tags_log(struct h3_cache *cache)
-{
-	long tag = h3_cache_find_tag(cache, 'mulg', NULL), count, k, i;
-	struct h3_cache_tag t;
-	unsigned long universal, elements, at;
-
-	if (tag != NONE && h3_cache_tag_get(cache, tag, &t))
-	{
-		for (at = 0; at < 0x30; at += 0xC)
-			if (h3_cache_block(cache, t.address + at, 4, &count, &universal) && count > 0)
-				platform_log("h3 scoreboard: mulg block at %lx: %ld", at, count);
-		if (h3_cache_block(cache, t.address, 4, &count, &universal) && count > 0)
-		{
-			for (at = 0; at < 0x120; at += 4)
-			{
-				if (h3_cache_block(cache, universal + at, 0xC, &count, &elements) && count > 0 && count <= 64)
-				{
-					platform_log("h3 scoreboard: mulg universal block at %lx: %ld of 0xC or more", at, count);
-					for (i = 0; i < count && i < 10 && count <= 10; i++)
-						platform_log("h3 scoreboard:   %ld: %.3f %.3f %.3f", i, h3_cache_readf(cache, elements + 0xC * (unsigned long)i),
-							h3_cache_readf(cache, elements + 0xC * (unsigned long)i + 4), h3_cache_readf(cache, elements + 0xC * (unsigned long)i + 8));
-				}
-				else if (h3_cache_read32(cache, universal + at) > 0x20202020UL && h3_cache_reference(cache, universal + at) != NONE)
-					platform_log("h3 scoreboard: mulg universal reference at %lx: %s", at,
-						h3_cache_tag_name(cache, h3_cache_reference(cache, universal + at)));
-			}
-		}
-	}
-	tag = h3_cache_find_tag(cache, 'chgd', NULL);
-	if (tag != NONE && h3_cache_tag_get(cache, tag, &t))
-	{
-		for (at = 0; at < 0x120; at += 4)
-		{
-			unsigned long word = h3_cache_read32(cache, t.address + at);
-			long referenced = word > 0x20202020UL ? h3_cache_reference(cache, t.address + at) : NONE;
-
-			platform_log("h3 scoreboard: chgd %03lx: %08lx %g%s%s", at, word, h3_cache_readf(cache, t.address + at), referenced != NONE ? " -> " : "",
-				referenced != NONE ? h3_cache_tag_name(cache, referenced) : "");
-		}
-		if (h3_cache_block(cache, t.address, 0x1C8, &count, &elements) && count > 0)
-			for (at = 0x70; at < 0x1C8; at += 4)
-				platform_log("h3 scoreboard: chgd biped %03lx: %08lx %g", at, h3_cache_read32(cache, elements + at), h3_cache_readf(cache, elements + at));
-	}
-	for (k = 0; k < 3; k++)
-	{
-		long const *range = k == 0 ? h3sb.screen_strings : k == 1 ? h3sb.team_strings : h3sb.chud_strings;
-
-		for (i = range[0]; i < range[0] + range[1] && i < h3sb.string_count; i++)
-			platform_log("h3 scoreboard: string list %ld: %s = \"%s\"", k, h3_cache_string(cache, h3sb.strings[i].id),
-				h3sb.string_data + h3sb.strings[i].offset);
-	}
-	for (i = 0; i < h3sb.string_count; i++)
-	{
-		char const *name = h3_cache_string(cache, h3sb.strings[i].id);
-
-		if (name && (!strncmp(name, "chud_", 5) || strstr(name, "time_left") || strstr(name, "variant")))
-			platform_log("h3 scoreboard: string %ld: %s = \"%s\"", i, name, h3sb.string_data + h3sb.strings[i].offset);
-	}
-	/* (the HUD definition, as stored) */
-	tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\scoreboard");
-	if (tag != NONE && h3_cache_tag_get(cache, tag, &t) && h3_cache_block(cache, t.address, 0x50, &count, &elements))
-	{
-		for (k = 0; k < count; k++)
-		{
-			unsigned long widget = elements + 0x50 * (unsigned long)k, items, block;
-			long item_count, block_count;
-			int pass, w;
-			char line[400];
-			int n;
-
-			n = snprintf(line, sizeof(line), "h3 scoreboard: chud widget %s special %d", h3_cache_string(cache, h3_cache_read32(cache, widget)),
-				(int)h3_cache_read16(cache, widget + 4));
-			if (h3_cache_block(cache, widget + 8, 0x28, &block_count, &block) && block_count > 0)
-				for (w = 0; w < 20; w++)
-					if (h3_cache_read16(cache, block + 2 * (unsigned long)w))
-						n += snprintf(line + n, sizeof(line) - (size_t)n, " state %02x:%04x", 2 * w, (unsigned)(unsigned short)h3_cache_read16(cache, block + 2 * (unsigned long)w));
-			if (h3_cache_block(cache, widget + 0x14, 0x1C, &block_count, &block) && block_count > 0)
-				n += snprintf(line + n, sizeof(line) - (size_t)n, " anchor %d origin %g %g offset %g %g scale %g %g", (int)h3_cache_read16(cache, block),
-					h3_cache_readf(cache, block + 4), h3_cache_readf(cache, block + 8), h3_cache_readf(cache, block + 0xC),
-					h3_cache_readf(cache, block + 0x10), h3_cache_readf(cache, block + 0x14), h3_cache_readf(cache, block + 0x18));
-			platform_log("%s", line);
-			for (pass = 0; pass < 2; pass++)
-			{
-				unsigned long size = pass ? 0x48 : 0x54;
-
-				if (!h3_cache_block(cache, widget + (pass ? 0x44 : 0x38), size, &item_count, &items))
-					continue;
-				for (i = 0; i < item_count; i++)
-				{
-					unsigned long item = items + size * (unsigned long)i;
-
-					n = snprintf(line, sizeof(line), "h3 scoreboard:   %s %s flags %lx", pass ? "text" : "bitmap",
-						h3_cache_string(cache, h3_cache_read32(cache, item)), h3_cache_read32(cache, item + 0x3C));
-					if (pass)
-						n += snprintf(line + n, sizeof(line) - (size_t)n, " font %d string %s", (int)h3_cache_read16(cache, item + 0x40),
-							h3_cache_string(cache, h3_cache_read32(cache, item + 0x44)));
-					else
-						n += snprintf(line + n, sizeof(line) - (size_t)n, " bitmap %s sprite %d",
-							h3_cache_reference(cache, item + 0x40) != NONE ? h3_cache_tag_name(cache, h3_cache_reference(cache, item + 0x40)) : "-",
-							(int)(h3_cache_read16(cache, item + 0x50) & 0xFF));
-					if (h3_cache_block(cache, item + 8, 0x28, &block_count, &block) && block_count > 0)
-						for (w = 0; w < 20; w++)
-							if (h3_cache_read16(cache, block + 2 * (unsigned long)w))
-								n += snprintf(line + n, sizeof(line) - (size_t)n, " state %02x:%04x", 2 * w,
-									(unsigned)(unsigned short)h3_cache_read16(cache, block + 2 * (unsigned long)w));
-					platform_log("%s", line);
-					n = snprintf(line, sizeof(line), "h3 scoreboard:    ");
-					if (h3_cache_block(cache, item + 0x14, 0x1C, &block_count, &block) && block_count > 0)
-						n += snprintf(line + n, sizeof(line) - (size_t)n, " anchor %d origin %g %g offset %g %g scale %g %g", (int)h3_cache_read16(cache, block),
-							h3_cache_readf(cache, block + 4), h3_cache_readf(cache, block + 8), h3_cache_readf(cache, block + 0xC),
-							h3_cache_readf(cache, block + 0x10), h3_cache_readf(cache, block + 0x14), h3_cache_readf(cache, block + 0x18));
-					if (h3_cache_block(cache, item + 0x20, 0x78, &block_count, &block) && block_count > 0)
-						for (w = 0; w < 7; w++)
-						{
-							long animation = h3_cache_reference(cache, block + 4 + 0x10 * (unsigned long)w + 4);
-
-							if (animation != NONE)
-								n += snprintf(line + n, sizeof(line) - (size_t)n, " animation %d %s", w, strrchr(h3_cache_tag_name(cache, animation), '\\') ?
-									strrchr(h3_cache_tag_name(cache, animation), '\\') + 1 : h3_cache_tag_name(cache, animation));
-						}
-					platform_log("%s", line);
-					if (h3_cache_block(cache, item + 0x2C, 0x40, &block_count, &block) && block_count > 0)
-					{
-						n = snprintf(line, sizeof(line), "h3 scoreboard:     shader %d input %d range %d colours", (int)h3_cache_read16(cache, block),
-							(int)h3_cache_read16(cache, block + 4), (int)h3_cache_read16(cache, block + 6));
-						for (w = 0; w < 4; w++)
-							n += snprintf(line + n, sizeof(line) - (size_t)n, " %08lx", h3_cache_read32(cache, block + 8 + 4 * (unsigned long)w));
-						n += snprintf(line + n, sizeof(line) - (size_t)n, " scalars");
-						for (w = 0; w < 4; w++)
-							n += snprintf(line + n, sizeof(line) - (size_t)n, " %g", h3_cache_readf(cache, block + 0x18 + 4 * (unsigned long)w));
-						n += snprintf(line + n, sizeof(line) - (size_t)n, " out colours");
-						for (w = 0; w < 6; w++)
-							n += snprintf(line + n, sizeof(line) - (size_t)n, " %d", (int)h3_cache_read16(cache, block + 0x28 + 2 * (unsigned long)w));
-						n += snprintf(line + n, sizeof(line) - (size_t)n, " out scalars");
-						for (w = 0; w < 6; w++)
-							n += snprintf(line + n, sizeof(line) - (size_t)n, " %d", (int)h3_cache_read16(cache, block + 0x34 + 2 * (unsigned long)w));
-						platform_log("%s", line);
-					}
-				}
-			}
-		}
-	}
-}
-
-/* the teams' colours: the multiplayer globals' universal block's team colours (linear red,
-green, blue) */
+/* the teams' colours: the multiplayer globals' universal block's (0) team colours (0x30, of
+0xC: linear red, green, blue), the first eight */
 static void team_colors_read(struct h3_cache *cache)
 {
-	(void)cache;
+	long tag = h3_cache_find_tag(cache, 'mulg', NULL), count, k;
+	struct h3_cache_tag t;
+	unsigned long universal, colors;
+
+	h3sb.team_colors_read = FALSE;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address, 4, &count, &universal) || count < 1 ||
+		!h3_cache_block(cache, universal + 0x30, 0xC, &count, &colors) || count < H3SB_TEAMS)
+	{
+		return;
+	}
+	for (k = 0; k < H3SB_TEAMS; k++)
+	{
+		int c;
+
+		for (c = 0; c < 3; c++)
+		{
+			float v = h3_cache_readf(cache, colors + 0xC * (unsigned long)k + 4 * (unsigned long)c);
+
+			h3sb.team_colors[k][c] = v > 0.0f && v <= 1.0f ? v : 0.0f;
+		}
+	}
+	h3sb.team_colors_read = TRUE;
 }
 
 /* ---------- private code: textures */
@@ -1023,7 +898,6 @@ static void h3sb_load(void)
 		strings_read(&raw);
 		unic_range(&raw, "ui\\halox\\scoreboard\\scoreboard_strings", h3sb.screen_strings);
 		unic_range(&raw, "multiplayer\\team_names", h3sb.team_strings);
-		unic_range(&raw, "ui\\chud\\chud_strings", h3sb.chud_strings);
 		raw_close(&raw);
 	}
 	h3sb.title_string = string_named(cache, h3sb.screen_strings, "game");
@@ -1033,8 +907,6 @@ static void h3sb_load(void)
 	h3sb.loaded = screen_read(cache, screen);
 	if (h3sb.loaded)
 		textures_read(cache);
-	if (h3sb_log())
-		tags_log(cache);
 	h3_cache_close(cache);
 	{
 		unsigned char white[4 * 4 * 4];
@@ -1579,6 +1451,8 @@ boolean h3_hud_scoreboard_values(short local_player_index, struct h3_hud_scorebo
 	memset(values, 0, sizeof(*values));
 	if (!me || !game_engine || !game_engine->get_player_score || !game_engine_running())
 		return FALSE;
+	/* (the map's team colours and strings) */
+	h3sb_load();
 	values->teams = game_engine_has_teams();
 	values->goal = score_goal();
 	if (values->teams)
