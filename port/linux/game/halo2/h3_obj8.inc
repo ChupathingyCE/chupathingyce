@@ -1606,7 +1606,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	keeps its folded share, HALO_H3_OBJ8_CAP=0: the lobe capped at 1, HALO_H3_OBJ8_AREA=0: no area term with the cube,
 	HALO_H3_OBJ8_AO=x: a factor on the occlusion (1)) */
 	{
-		static int level_cube = -1, cap = -1, area = -1, vertex_ao, vertex_vis, vertex_transfer, static_cube, two_lobe_probe;
+		static int level_cube = -1, cap = -1, area = -1, vertex_ao, vertex_vis, vertex_transfer, static_cube, two_lobe_probe, area_no_cube;
 		static float ao = 1.0f, area_mode = 3.0f, whole_probe = 0.0f, cap_mode = 1.0f;
 		float centre[3];
 		long cube;
@@ -1626,6 +1626,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			vertex_vis = h3_obj8_on("HALO_H3_OBJ8_VERTEX_VIS");
 			vertex_transfer = h3_obj8_on("HALO_H3_OBJ8_VERTEX_TRANSFER");
 			static_cube = h3_obj8_on("HALO_H3_OBJ8_STATIC_CUBE");
+			area_no_cube = h3_obj8_on("HALO_H3_OBJ8_AREA_NO_CUBE");
 			/* (HALO_H3_OBJ8_TWO_LOBE_PROBE=0: a two-lobe material's area light from the tables, as cook_torrance's, and
 			its highlight lit by the surface's own light; 2: the area light from the probe, the highlight as 0) */
 			two_lobe_probe = (int)h3o8_setting("HALO_H3_OBJ8_TWO_LOBE_PROBE", 1.0f);
@@ -1671,6 +1672,13 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			u[52][3] = h3t4_curve(cube);
 			u[53][0] = 4.0f * m->env_roughness_scale * m->roughness;
 		}
+		/* (a material with no environment map, or one whose object has no level cube: the same terms with no reflection -
+		its area light still comes from the probe and the tables, whatever the environment option. Before, such a
+		material's area light was its share times the diffuse light at the pixel, which is near nothing on a face turned
+		from the dominant light: a rifle's rubber stock, lit mostly by its area light on the 360, was near black.
+		HALO_H3_OBJ8_AREA_NO_CUBE=0: as before) */
+		else if (level_cube && u[30][1] > 0.5f && (m->environment == 0 || m->environment == 2) && area_no_cube)
+			u[52][1] = 1.0f;
 		/* (the tables: a cook_torrance material's; a two-lobe one binds none unless its area light is switched to them) */
 		if (u[53][3] > 2.5f && (m->model != 2 || !two_lobe_probe) && !(u[52][1] > 0.5f && h3cube_tables_bind()))
 			u[53][3] = 1.0f;
