@@ -6154,13 +6154,21 @@ H2_ALIGN static void shader_material_apply(struct build *build, struct shader *s
 		m->blended = FALSE;
 	}
 	/* (its base map's own scale: Midship's rubber_mat_a 16, the floor's dots
-	drawn as big discs. HALO_H2_NO_BASE_SCALE: none) */
+	drawn as big discs. HALO_H2_NO_BASE_SCALE: none. The vertices' coordinates
+	carry it, and the detail maps' scales stay the tag's: the template's
+	vertex shader multiplies them on the base map's scaled coordinates -
+	rubber_mat_a's detail 0.05 is 0.8 a unit, a broad variation over the
+	base's 16 tiles. HALO_H2_SCALE_OLD=1: divided by the base's scale, as
+	before) */
 	if ((fabsf(m->base_scale[0] - 1.0f) > 0.01f || fabsf(m->base_scale[1] - 1.0f) > 0.01f) && !getenv("HALO_H2_NO_BASE_SCALE"))
 	{
 		s->base_scale[0] = m->base_scale[0];
 		s->base_scale[1] = m->base_scale[1];
-		s->detail_scale[0] /= m->base_scale[0];
-		s->detail_scale[1] /= m->base_scale[0];
+		if (getenv("HALO_H2_SCALE_OLD"))
+		{
+			s->detail_scale[0] /= m->base_scale[0];
+			s->detail_scale[1] /= m->base_scale[0];
+		}
 	}
 	if (s->overlay_bitmap_plus1 && (fabsf(m->base_scale[0] - 1.0f) > 0.01f || fabsf(m->base_scale[1] - 1.0f) > 0.01f) &&
 		!getenv("HALO_H2_NO_BASE_SCALE"))
@@ -6445,7 +6453,12 @@ H2_ALIGN static void shader_bumps_make(struct build *build)
 			continue;
 		}
 		s->bump_bitmap = d;
-		s->bump_scale = s->material.bump_scale[0] / (s->base_scale[0] > 0.0f ? s->base_scale[0] : 1.0f);
+		/* (the tag's, on the base map's scaled coordinates as the template
+		draws it: rubber_mat_a's bump 1 tiles with its base map's 16.
+		HALO_H2_SCALE_OLD=1: divided by the base's scale, as before) */
+		s->bump_scale = s->material.bump_scale[0];
+		if (getenv("HALO_H2_SCALE_OLD"))
+			s->bump_scale /= s->base_scale[0] > 0.0f ? s->base_scale[0] : 1.0f;
 		made++;
 	}
 	platform_log("h2 level: bump maps: %ld shaders, %lu KB", made, build->bump_bytes / 1024);
@@ -17984,6 +17997,32 @@ H2_ALIGN static void objects_gather(struct build *build)
 	};
 	int k;
 
+	/* (a test: HALO_H2_SHADOW_MODE_LOG=1 lists every object tag's type,
+	flags and lightmap shadow mode, the shorts at 0x00, 0x02 and 0x18) */
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+	{
+		long count = h2_cache_tag_count(cache), i;
+
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+			unsigned char const *head;
+
+			if (!h2_cache_tag_get(cache, i, &t))
+				continue;
+			switch (t.group_tag)
+			{
+			case 'bipd': case 'vehi': case 'weap': case 'eqip': case 'garb': case 'proj': case 'scen': case 'mach':
+			case 'ctrl': case 'lifi': case 'ssce': case 'bloc': case 'crea':
+				if ((head = h2_cache_at(cache, t.address, 0x38)) != NULL)
+					fprintf(stderr, "h2 shadow mode: %c%c%c%c type %d flags %04x mode %d (%s) %s\n", (int)(t.group_tag >> 24),
+						(int)(t.group_tag >> 16 & 255), (int)(t.group_tag >> 8 & 255), (int)(t.group_tag & 255), (int)(short)read16(head),
+						(unsigned)read16(head + 2), (int)(short)read16(head + 0x18), h2_cache_is_mcc(cache) ? "mcc" : "xbox",
+						h2_cache_tag_name(cache, i));
+				break;
+			}
+		}
+	}
 	if (getenv("HALO_H2_NO_OBJECTS") || !h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario))
 		return;
 	for (k = 0; k < (int)(sizeof(kinds) / sizeof(kinds[0])); k++)
