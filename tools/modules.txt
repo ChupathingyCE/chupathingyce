@@ -252,6 +252,7 @@ port/linux/game/halo2/h2_load_tags.c                                modes/halo2 
 port/linux/game/halo2/h2_loading.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_lobby_info.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_net_kinds.c                                modes/halo2       halo2
+port/linux/game/halo2/h2_net_stamp.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_machine_riders.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_map_picture.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_map_source.c                               modes/halo2       halo2
@@ -278,6 +279,7 @@ port/linux/game/halo2/h2_progress.c                                 modes/halo2 
 port/linux/game/halo2/h2_projectiles.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_ragdoll_rules.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_range.c                                    modes/halo2       halo2
+port/linux/game/halo2/h2_recoil.c                                   modes/halo2       halo2
 port/linux/game/halo2/h2_render_nodes.c                             modes/halo2       halo2
 port/linux/game/halo2/h2_render_only.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_render_port.c                              modes/halo2       halo2
@@ -313,6 +315,7 @@ port/linux/game/halo2/h3_cache.c                                    modes/halo2 
 port/linux/game/halo2/h3_campaign.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_characters.c                               modes/halo2       halo2
 port/linux/game/halo2/h3_equipment.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_medals.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_font.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_forge.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_forge_ui.c                                 modes/halo2       halo2
@@ -330,6 +333,8 @@ port/linux/game/halo2/h3_menu_scene.c                               modes/halo2 
 port/linux/game/halo2/h3_net.c                                      modes/halo2       halo2
 port/linux/game/halo2/h3_object_light.c                             modes/halo2       halo2
 port/linux/game/halo2/h3_objphys.c                                  modes/halo2       halo2
+port/linux/game/halo2/h3_pause.c                                    modes/halo2       halo2
+port/linux/game/halo2/h3_report.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_sandbox.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_sound.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_appearance.c                               modes/halo2       halo2

@@ -1278,6 +1278,10 @@ static boolean h2_menu_slot_switch(int which, long scenario_index)
 	return TRUE;
 }
 
+/* (the main menu's row chosen last, by its id: Halo 2 shows its main menu
+again with that row focused - after a game, not on the first row) */
+static char h2_menu_main_chosen[96];
+
 static void h2_menu_load(void)
 {
 	long k;
@@ -1416,6 +1420,22 @@ static void h2_menu_load(void)
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
 		h2_menu_controller_additions(&f->screens[H2_MENU_SCREEN_CONTROLLER]);
 		h2_menu_hide_unavailable(f);
+		/* (the lobby's loads too: the lobby is shown over the main menu, and
+		its load clears the focus the main menu comes back with) */
+		if (h2_menu_main_chosen[0])
+		{
+			struct h2_menu_file_screen const *main_screen = &f->screens[H2_MENU_SCREEN_MAIN];
+
+			for (k = 0; k < main_screen->item_count; k++)
+			{
+				if (!strcmp(main_screen->item_ids[k], h2_menu_main_chosen))
+				{
+					h2_menu.focus[H2_MENU_SCREEN_MAIN] = k;
+					if (!h2_menu.lobby_loading)
+						platform_log("h2 menu: the main menu's focus on %s, chosen last", h2_menu_main_chosen);
+				}
+			}
+		}
 		/* (asked again from the lobby: its game select open over the main menu) */
 		if (!h2_menu.lobby_loading && h2_menu.reopen != NONE && h2_menu.reopen > 0 && h2_menu.reopen < H2_MENU_SCREENS)
 		{
@@ -1615,6 +1635,10 @@ and button key in its bars: not the Xbox's popups */
 static boolean h2_menu_shell_screen(short index)
 {
 	if (h2_menu_xbox() && (H2_MENU_POPUP_SCREEN(index) || H2_MENU_CHOOSER_SCREEN(index)))
+		return FALSE;
+	/* (a level's pause and the screens over it: dialogs over the game, no
+	shell behind them) */
+	if (h2_menu.pause)
 		return FALSE;
 	return H2_MENU_SHELL_SCREEN(index);
 }
@@ -2144,8 +2168,8 @@ static real h2_menu_item_alpha(struct h2_menu_file_skin const *skin, boolean foc
 
 		return t >= 1.0f ? in->alpha[1] : in->alpha[0] + (in->alpha[1] - in->alpha[0]) * t;
 	}
-	/* (no brighter than 0.6: the default skin's third animation, past
-	its keyframes' block, reads as 1 - every item lit as the focused one) */
+	/* (no brighter than 0.6: a skin without a third animation's keyframes
+	reads as 1 - every item lit as the focused one) */
 	{
 		real alpha = skin->animations[2].alpha[1];
 
@@ -2848,6 +2872,22 @@ static boolean h2_menu_beta(void)
 /* (the level whose main menu the beta's focus was set in) */
 static long h2_menu_beta_focus_scenario = NONE;
 
+/* CAMPAIGN on the beta's main menu: greyed like the other rows that do not
+play end to end yet, unless the campaign's own switch asks for it
+(HALO_H2_CAMPAIGN=1, off by default) */
+static boolean h2_menu_campaign_asked(void)
+{
+	static int asked = -1;
+
+	if (asked < 0)
+	{
+		char const *setting = getenv("HALO_H2_CAMPAIGN");
+
+		asked = setting && !strcmp(setting, "1");
+	}
+	return asked != 0;
+}
+
 static boolean h2_menu_item_unavailable(short screen, char const *id)
 {
 	static struct
@@ -2859,7 +2899,10 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		{ H2_MENU_SCREEN_SETTINGS, "settings_variant" },
 		{ H2_MENU_SCREEN_SETTINGS, "settings_playlist" },
 		{ H2_MENU_SCREEN_SETTINGS, "settings_network" },
+#if !defined(HALO_GUIDE) || defined(HALO_CONSOLE_NO_CONTROLS)
+		/* (no controls page in this build) */
 		{ H2_MENU_SCREEN_PLAYER, "keyboard_menu_settings" },
+#endif
 		/* (the Xbox's voice and Xbox Live rows: no voice chat, no Xbox Live here) */
 		{ H2_MENU_SCREEN_PLAYER, "voice_output" },
 		{ H2_MENU_SCREEN_PLAYER, "voice_masking" },
@@ -2880,7 +2923,7 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		if (unavailable[k].screen == screen && !strcmp(unavailable[k].id, id))
 			return TRUE;
 	}
-	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && (!strcmp(id, "campaign") || !strcmp(id, "splitscreen") ||
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && ((!strcmp(id, "campaign") && !h2_menu_campaign_asked()) || !strcmp(id, "splitscreen") ||
 		!strcmp(id, "systemlink") || !strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
 	{
 		return TRUE;
@@ -3920,8 +3963,8 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				/* (the Xbox's popup: inside its dialog, at its top left) */
 				if (h2_menu_xbox() && H2_MENU_POPUP_SCREEN(index))
 					header.bounds[0] = 194, header.bounds[2] = 146, header.bounds[1] = -244, header.bounds[3] = 400;
-				if (H2_MENU_SHELL_SCREEN(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
-					(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE)))
+				if (h2_menu_shell_screen(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
+					(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause)))
 				{
 					short font;
 
@@ -3982,8 +4025,8 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	h2_menu_buttons_shown) */
 	char const *button_words = index == H2_MENU_SCREEN_PCR && h2_menu_buttons_shown ? h2_menu_buttons_shown : screen->buttons;
 
-	if (button_words[0] && skin && !h2_menu_motion_out && (H2_MENU_SHELL_SCREEN(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
-		(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE))))
+	if (button_words[0] && skin && !h2_menu_motion_out && (h2_menu_shell_screen(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
+		(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause))))
 	{
 		for (k = 0; k < f->text_count; k++)
 		{
@@ -4009,11 +4052,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				/* (menu round 2, the Xbox's pause: inside its dialog, at its
 				bottom right - the retail game's capture: its right end 555
 				pixels in, 331 down) */
-				else if (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE)
+				else if (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause)
 				{
 					buttons.bounds[0] = -158, buttons.bounds[2] = -206, buttons.bounds[1] = -400, buttons.bounds[3] = 470;
-					/* (the multiplayer GAME MENU's dialog is the narrower) */
-					if (index == H2_MENU_SCREEN_MP_PAUSE)
+					/* (the multiplayer GAME MENU's dialog is the narrower, and
+					the settings over either pause are its size) */
+					if (index != H2_MENU_SCREEN_SP_PAUSE)
 						buttons.bounds[3] = 250;
 					h2_menu_draw_text(frame, &buttons, button_words, 0.0f, 0.0f, 1.0f);
 				}
@@ -5147,15 +5191,25 @@ static void h2_menu_change_teams(void)
 	platform_log("h2 pause: change teams: the player to team %ld", team);
 }
 
+static void h2_menu_open(short screen);
+
 /* an item of Halo 2's pause chosen: what this engine's pause does for it
-(Settings: this engine's own pause screen, its settings there) */
+(Settings: Halo 2's controller settings; this engine's own pause screen
+where the level's map has none) */
 static void h2_menu_pause_choose(short screen, char const *id)
 {
 	if (!strcmp(id, "continue"))
 		h2_menu_pause_close("continue");
+	else if ((!strcmp(id, "settings") || !strcmp(id, "controller_settings")) &&
+		h2_menu.file->screens[H2_MENU_SCREEN_CONTROLLER].item_count > 0)
+	{
+		/* (Halo 2's own in-game controller settings, over the pause, where
+		the level's map has them) */
+		h2_menu_open(H2_MENU_SCREEN_CONTROLLER);
+	}
 	else if (!strcmp(id, "controller_settings") && h2_menu_controls_page(1, FALSE))
 	{
-		/* (Controller: Halo 2's pause has no screen of its own for it - the
+		/* (Controller: where the level's map has no controller screen - the
 		controls page, on Halo 2's controller) */
 		h2_menu_pause_close("controller: the controls page");
 	}
@@ -5300,6 +5354,13 @@ static void h2_menu_choose(short screen, long item)
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
+	/* (the main menu's row chosen last: focused when the menu is shown again) */
+	if (screen == H2_MENU_SCREEN_MAIN)
+		snprintf(h2_menu_main_chosen, sizeof(h2_menu_main_chosen), "%s", id);
+	/* (the player's Keyboard/Mouse: the controls page, Halo 2's keyboard
+	and mouse keys, over the menu) */
+	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "keyboard_menu_settings") && h2_menu_controls_page(0, FALSE))
+		return;
 	/* (MEDIA, EXTRAS: their dialogs, in CAMPAIGN OPTIONS' look; CAMPAIGN
 	its own) */
 	if (screen == H2_MENU_SCREEN_MAIN)
@@ -8516,7 +8577,7 @@ void h2_menu_main_menu_update(void)
 	/* (port: in Halo 2 mode too, once this engine's main menu's game runs) */
 	if ((system_milliseconds() - main_menu_since < 2500 && !h2_menu.hub_now) || (halo2_mode_active() && !game_in_progress()))
 		return;
-	if (getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0] && !h2_menu.hub_now)
+	if (HALO_ENV_TICK("HALO_TEST_PAD") && HALO_ENV_TICK("HALO_TEST_PAD")[0] && !h2_menu.hub_now)
 	{
 		int test_input_main_menu_ready(void);
 
@@ -8549,7 +8610,7 @@ boolean h2_menu_shell_standing_in(void)
 {
 	if (halo2_mode_game() != 2 || !h2_menu_wanted() || h2_menu_scene() || h2_menu_lobby_shown() || h2_menu.lobby)
 		return FALSE;
-	if (getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0])
+	if (HALO_ENV_TICK("HALO_TEST_PAD") && HALO_ENV_TICK("HALO_TEST_PAD")[0])
 		return FALSE;
 	return main_menu_is_active();
 }
@@ -10150,7 +10211,7 @@ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer)
 	extern boolean invite_prompt_active(void);
 	short button;
 
-	if (!h2_menu_pointer_wanted() || invite_prompt_active())
+	if (!h2_menu_pointer_wanted() || invite_prompt_active() || h2_menu_controls_page_up())
 		return FALSE;
 #ifdef HALO_GUIDE
 	{
