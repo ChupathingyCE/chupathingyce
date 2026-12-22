@@ -355,6 +355,7 @@ struct h2fx_light
 	/* (h3-fx1, a Halo 3 light - h3_effects.inc, HALO_H3_FX1_LIGHTS -: > 0 its colour times this (white at most) - its
 	intensity times the level's bake exposure, the light as the frame is drawn - at its own radius, never wider) */
 	float hdr;
+	float event_life;           /* (a Halo 3 light's life, its event's where it has none itself) */
 };
 
 /* a Halo 2 lens flare (lens) made this engine's (0xF0): its bitmap a sheet,

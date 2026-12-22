@@ -1360,7 +1360,8 @@ H2_ALIGN static float h3fx_crowd_share(struct h3fxt_emitter const *e, boolean st
 
 	if (!(size > 0.0f) || !(spread > 0.0f) || !(alive > 1.0f))
 		return 1.0f;
-	over = alive * (size / spread) * (size / spread);
+	/* (a stream one way is a line of them, not a disc) */
+	over = alive * (size / spread) * (steady && h3fx_function_middle(&e->angle, 0.0f) < 20.0f ? 1.0f : size / spread);
 	return over > 1.0f ? powf(over < 1000.0f ? over : 1000.0f, steady ? -0.5f / H3FX_ADDED_POWER : -1.0f / 3.0f) : 1.0f;
 }
 
@@ -2143,6 +2144,13 @@ H2_ALIGN static int h3fx1_brightest_setting(void)
 	return setting;
 }
 
+/* the longest event a light, a flare or a beam lasts as long as, seconds */
+H2_ALIGN static float h3fx_longest_event(void)
+{
+	/* (the regenerator's event of fifteen seconds, the bubble shield's of twenty) */
+	return h3fx_knob("HALO_H3_FX_EVENT_LIFE") ? 120.0f : 10.0f;
+}
+
 /* a Halo 3 light (ligh) made this engine's (h2fx.lights' index), NONE: its
 layout (Assembly's Halo3 ligh.xml) - flags 0, type 4 (0 sphere, 1
 frustum), maximum distance 8, colour (its input and range sids 0x18/0x1C,
@@ -2160,13 +2168,18 @@ H2_ALIGN static short h3fx_light_for(long tag, float event_duration)
 	float bounds[2], rgb[3], most, life;
 	long i;
 
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'ligh')
+		return NONE;
+	/* (one a tag, and a life where its event gives it that) */
+	life = h3_cache_readf(cache, t.address + 0x7C);
+	if (!(life > 0.0f) || life > 60.0f)
+		life = event_duration > 0.0f && event_duration < h3fx_longest_event() ? event_duration : 0.1f;
 	for (i = 0; i < h2fx.light_count; i++)
 	{
-		if (h2fx.lights[i].h2_tag == tag)
+		if (h2fx.lights[i].h2_tag == tag && (h2fx.lights[i].event_life == life || !h3fx_knob("HALO_H3_FX_EVENT_LIFE")))
 			return (short)i;
 	}
-	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'ligh' ||
-		!h2fx_room((void **)&h2fx.lights, &h2fx.light_capacity, h2fx.light_count, 16, 256, sizeof(*h2fx.lights)))
+	if (!h2fx_room((void **)&h2fx.lights, &h2fx.light_capacity, h2fx.light_count, 16, 256, sizeof(*h2fx.lights)))
 		return NONE;
 	/* (the property reader's head is 4 bytes before its data: here the
 	output modifier input's sid - its inputs set apart, below) */
@@ -2218,9 +2231,7 @@ H2_ALIGN static short h3fx_light_for(long tag, float event_duration)
 	for (i = 0; i < 3; i++)
 		o->color[i] = rgb[i] * (bounds[1] > 0.0f && bounds[1] < 1000.0f ? bounds[1] : 1.0f);
 	o->brightness = 1.0f;
-	life = h3_cache_readf(cache, t.address + 0x7C);
-	if (!(life > 0.0f) || life > 60.0f)
-		life = event_duration > 0.0f && event_duration < 10.0f ? event_duration : 0.1f;
+	o->event_life = life;
 	/* (HALO_H3_FX_LIFE=n: as the particles, n times as long - tests) */
 	if (getenv("HALO_H3_FX_LIFE") && atof(getenv("HALO_H3_FX_LIFE")) > 0.0)
 		life *= (float)atof(getenv("HALO_H3_FX_LIFE"));
@@ -2356,10 +2367,15 @@ H2_ALIGN static short h3fx_lens_light_for(long tag, float event_duration)
 	struct h2fx_light *o;
 	short lens;
 	long i;
+	/* (a quarter of a second at least, a flash's; but one a loop makes anew each tick - event_duration below 0, its
+	length - no longer than that, or eight lie over one another. One a tag and a length: the regenerator's of its first
+	tick is not its fifteen seconds'. HALO_H3_FX_EVENT_LIFE=0: as before) */
+	float longest = h3fx_longest_event();
+	float life = event_duration < 0.0f ? -event_duration : event_duration > 0.25f ? (event_duration < longest ? event_duration : longest) : 0.25f;
 
 	for (i = 0; i < h2fx.light_count; i++)
 	{
-		if (h2fx.lights[i].h2_tag == tag && h2fx.lights[i].lens_only)
+		if (h2fx.lights[i].h2_tag == tag && h2fx.lights[i].lens_only && (h2fx.lights[i].duration == life || !h3fx_knob("HALO_H3_FX_EVENT_LIFE")))
 			return (short)i;
 	}
 	lens = h3fx_lens_for(tag);
@@ -2374,7 +2390,7 @@ H2_ALIGN static short h3fx_lens_light_for(long tag, float event_duration)
 	memcpy(o->color, h2fx.lenses[lens].reflections[0].color, sizeof(o->color));
 	o->strength = 1.0f;
 	o->brightness = 1.0f;
-	o->duration = event_duration > 0.25f ? (event_duration < 10.0f ? event_duration : 10.0f) : 0.25f;
+	o->duration = life;
 	o->radius = 0.0f;
 	return (short)h2fx.light_count++;
 }
@@ -2388,6 +2404,7 @@ H2_ALIGN static long h3fx_light_parts(struct h2fx_effect *e, short event, unsign
 {
 	struct h3_cache *cache = h3fx.cache;
 	long k, made = 0;
+	boolean each_tick = e->loop_start != NONE && event >= e->loop_start && event_duration < 0.05f && h3fx_knob("HALO_H3_FX_EVENT_LIFE");
 
 	if ((getenv("HALO_H3_FX_LIGHTS") && !atoi(getenv("HALO_H3_FX_LIGHTS"))) || h3fx_contrails_ribbons)
 		return 0;
@@ -2398,7 +2415,7 @@ H2_ALIGN static long h3fx_light_parts(struct h2fx_effect *e, short event, unsign
 		short index, location;
 
 		if (h3_cache_read32(cache, q + 0xC) == 'lens')
-			index = h3fx_lens_light_for(h3_cache_reference(cache, q + 0x10), event_duration);
+			index = h3fx_lens_light_for(h3_cache_reference(cache, q + 0x10), each_tick ? -0.034f : event_duration);
 		else if (h3_cache_read32(cache, q + 0xC) == 'ligh')
 			index = h3fx_light_for(h3_cache_reference(cache, q + 0x10), event_duration);
 		else
@@ -2966,7 +2983,7 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 	struct h2fx_effect const *made_for = &h2fx.effects[h2fx.effect_count];
 	/* (a loop of one tick makes them anew each: held longer, three lay over one another) */
 	boolean each_tick = made_for->loop_start != NONE && event >= made_for->loop_start && h3fx_knob("HALO_H3_FX_STEADY");
-	float held = event_duration > 0.034f && event_duration < 10.0f ? event_duration : h3fx_contrails_ribbons ? 0.05f : each_tick ? 0.034f : 0.1f;
+	float held = event_duration > 0.034f && event_duration < h3fx_longest_event() ? event_duration : h3fx_contrails_ribbons ? 0.05f : each_tick ? 0.034f : 0.1f;
 	long k;
 	/* (render11, the h3-fx1 audit's M2, EF-5: an event with a first-person-only beam (its part's camera mode 1) and a
 	third-person-only one - the laser's firing_1p, 0.2 wu thick, and firing_3p, 0.5 wu -: this engine has no "third
