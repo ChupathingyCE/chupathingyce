@@ -818,6 +818,10 @@ static void textures_read(struct h3_cache *cache)
 		tw = power_of_two(texture->width);
 		th = power_of_two(texture->height);
 		n = (unsigned long)(texture->width * texture->height);
+		if (h3sb_log() && texture->height == 1)
+			for (x = 0; x < texture->width; x += 16)
+				platform_log("h3 scoreboard:   %s texel %ld: %d %d %d %d", h3_cache_tag_name(cache, texture->tag), x, pixels[k][4 * x],
+					pixels[k][4 * x + 1], pixels[k][4 * x + 2], pixels[k][4 * x + 3]);
 		for (i = 0; i < n; i++)
 			ui_linear_texel(pixels[k] + 4 * i);
 		if ((bgra = calloc((size_t)(tw * th), 4)) != NULL)
@@ -1302,8 +1306,26 @@ static void row_draw(struct h3sb_row const *row, float top, float left, float al
 			memcpy(argb + 1, row->color, sizeof(row->color));
 		else if (!strcmp(bitmap->name, "top_hilite") || !strcmp(bitmap->name, "bottom_hilite"))
 		{
+			struct h3sb_texture const *texture = texture_of(bitmap->tag);
+			boolean top_line = !strcmp(bitmap->name, "top_hilite");
+			float edge[4] = { 0.0f, 0.83f, 0.86f, 0.77f }, inner[4] = { 0.0f, 0.83f, 0.86f, 0.77f };
+			float y0 = top + (float)bitmap->bounds[0], y1 = top + (float)bitmap->bounds[2];
+
 			if (!row->local)
 				continue;
+			/* (the skin's highlight is a frame of the list's focus sprite the map's bitmap keeps no
+			sprite table for here: drawn as the 360 shows it - a near-white line at the row's edge and a
+			softer one inside it) */
+			if (!texture || texture->sequence_count <= bitmap->sequence || y1 - y0 < 2.0f)
+			{
+				edge[0] = alpha;
+				inner[0] = 0.7f * alpha;
+				rectangle_draw(top_line ? y0 : y1 - 1.0f, left + (float)bitmap->bounds[1], top_line ? y0 + 1.0f : y1,
+					left + (float)bitmap->bounds[3], edge);
+				rectangle_draw(top_line ? y0 + 1.0f : y1 - 2.0f, left + (float)bitmap->bounds[1], top_line ? y0 + 2.0f : y1 - 1.0f,
+					left + (float)bitmap->bounds[3], inner);
+				continue;
+			}
 		}
 		else if (!strcmp(bitmap->name, "ring_of_light"))
 		{
