@@ -4315,17 +4315,24 @@ short h3_gameplay_powerup_ticks(short powerup_type, short ticks)
 	return 30 * TICKS_PER_SECOND;
 }
 
-/* (game_engine.c's player_killed) whether a death that was not a kill by another player adds the game type's suicide penalty:
-on a Halo 3 level a player killed by nobody (a blast nobody set off) waits the plain respawn time, as in Halo 3 (Slayer:
-5 s); one who killed himself waits the penalty on top (Slayer: 15 s). HALO_H3_DEATH_PENALTY=0: every such death penalized,
-as before */
-boolean h3_gameplay_death_penalized(long killing_player_index)
+/* (game_engine.c's player_killed) whether a death that was not a kill by another player adds the game type's suicide penalty.
+On a Halo 3 level, as in Halo 3 (Slayer, 5 s respawn and a 10 s penalty): a player killed by a blast that nobody owns waits
+the plain respawn time (5 s); one who killed himself, or who fell to his death or into a kill volume (the level's own
+death), waits the penalty on top (15 s). HALO_H3_DEATH_PENALTY=0: every such death penalized, as before */
+boolean h3_gameplay_death_penalized(long killing_player_index, long dead_player_index)
 {
 	char const *off = getenv("HALO_H3_DEATH_PENALTY");
+	struct player_datum *player;
+	struct object_datum *unit;
 
-	if ((off && !atoi(off)) || !h3_level_direct_loaded())
+	if ((off && !atoi(off)) || !h3_level_direct_loaded() || killing_player_index != NONE || dead_player_index == NONE)
 		return TRUE;
-	return killing_player_index != NONE;
+	player = player_get(dead_player_index);
+	unit = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+	/* (a fall, a kill volume, the world's floor: the engine's act of god) */
+	return !unit || TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_bit) ||
+		TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_silent_bit) ||
+		TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_no_statistics_bit);
 }
 
 #else
