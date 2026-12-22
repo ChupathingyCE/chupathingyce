@@ -3940,8 +3940,10 @@ void h2_play_update(void)
 				if ((hp.goal_kind == GOAL_VOLUME && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) &&
 					(hp.goal_wait_age < 180 * 30 || (hp.encounter_in_play >= 1000 && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3)) &&
 					((hp.goal_encounter >= 0 && hp.goal_encounter <= hp.encounter_in_play) ||
-					(atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 2 && !hp.goal_mission && !closed_script_door_near(unit, &here)))) ||
-					/* (=3: a BSP switch volume too - 01b's hangar catwalk, no way down found to the switch toward the armory) */
+					(atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 2 && (!hp.goal_mission || atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3) &&
+					!closed_script_door_near(unit, &here)))) ||
+					/* (=3: the mission thread's own volumes too - 06b's tv_vehicle_int, past a drop the walker will not step
+					off - and a BSP switch volume - 01b's hangar catwalk, no way down found to the switch toward the armory) */
 					(hp.goal_kind == GOAL_SWITCH && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) >= 3))
 				{
 					real_point3d middle;
