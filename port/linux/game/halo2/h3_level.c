@@ -22214,7 +22214,8 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 	struct collision_bsp const *b = key_collision(build, key);
 	static float const fronts[3] = { 0.1f, 0.3f, 0.6f };
 	float scale = key->scale / (float)SCALE_KEY_UNIT, old[3], best[3], best_distance = 1e30f;
-	long *needing, needing_count = 0, best_count = 0, i, step;
+	long *needing, needing_count = 0, best_count = 0, best_open = 0, i, step;
+	boolean centre_open = !(getenv("HALO_H3_COLLISION_CENTRE_OPEN") && !atoi(getenv("HALO_H3_COLLISION_CENTRE_OPEN")));
 	int k, f;
 
 	*left = 0;
@@ -22274,7 +22275,7 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 		for (f = 0; f < 3; f++)
 		{
 			float distance = 0.0f;
-			long count = 0, n;
+			long count = 0, open = 0, n;
 
 			for (k = 0; k < 3; k++)
 			{
@@ -22284,9 +22285,28 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 			}
 			for (n = 0; n < needing_count; n++)
 				count += instance_centre_in_level(build, &build->instances[needing[n]], key) ? 1 : 0;
-			if (count > best_count || (count == best_count && count && distance < best_distance))
+			/* (of the points that bring in as many, one with open space before
+			it first: a point a unit farther from the surface is in a leaf too.
+			A point in a pocket - the gap under a slab that lies on the ground -
+			is in a leaf, but one of another cluster than the space the piece
+			stands in, and tests beside the piece do not find it there.
+			HALO_H3_COLLISION_CENTRE_OPEN=0: the nearest, as before) */
+			if (count && count >= best_count && centre_open)
+			{
+				float at[3];
+
+				memcpy(at, key->centre, sizeof(at));
+				for (k = 0; k < 3; k++)
+					key->centre[k] = at[k] + readf(b->arrays[1] + 16 * plane + 4 * k) * (flipped ? -1.0f : 1.0f);
+				for (n = 0; n < needing_count; n++)
+					open += instance_centre_in_level(build, &build->instances[needing[n]], key) ? 1 : 0;
+				memcpy(key->centre, at, sizeof(at));
+			}
+			if (count > best_count || (count == best_count && count &&
+				(open > best_open || (open == best_open && distance < best_distance))))
 			{
 				best_count = count;
+				best_open = open;
 				best_distance = distance;
 				memcpy(best, key->centre, sizeof(best));
 			}
