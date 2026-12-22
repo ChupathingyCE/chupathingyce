@@ -1385,7 +1385,7 @@ static void row_draw(struct h3sb_row const *row, float top, float left, float al
 	cell_draw("score", top, left, text, alpha);
 }
 
-/* the panel's alpha, as the 360 times it: nothing for the first 195 ms Back is held, then a
+/* the panel's alpha, as the 360 times it: nothing for the first 187 ms Back is held, then a
 straight rise to full over 133 ms; let go, full for one more update and a straight fall over
 133 ms. This engine's scoreboard alpha rises while Back is held and falls after: when it was
 first seen and when it began to fall time the two */
@@ -1419,7 +1419,7 @@ static float panel_alpha(float alpha)
 	else if (h3sb.closing)
 		shown = 1.0f - ((float)(now - h3sb.closing_at) - 33.0f) / 133.0f;
 	else
-		shown = ((float)(now - h3sb.opened_at) - 195.0f) / 133.0f;
+		shown = ((float)(now - h3sb.opened_at) - 187.0f) / 133.0f;
 	h3sb.shown = shown < 0.0f ? 0.0f : shown > 1.0f ? 1.0f : shown;
 	return h3sb.shown;
 }
