@@ -1319,6 +1319,9 @@ H2_ALIGN static boolean h2w_glass_fill(struct build *build, long shader_tag, str
 	template_name = template_tag != NONE ? h2_cache_tag_name(cache, template_tag) : NULL;
 	illumination = !template_name ? NONE : strstr(template_name, "\\one_alpha_env_illum") ? 3 :
 		strstr(template_name, "\\one_alpha_env") && !strstr(template_name, "one_alpha_env_") ? 4 : NONE;
+	/* (two_alpha_env_illum and the road signs' glass have passes of their
+	own, not read yet: they keep the engine's two passes) */
+	sh->glass_pass_known = illumination != NONE;
 	for (i = 0; i < bitmap_count; i++)
 	{
 		long b = h2_cache_tag_from_handle(cache, h2_cache_read32(cache, bitmaps + 0xC * i));
@@ -1643,7 +1646,7 @@ H2_ALIGN static boolean h2w_shell_shader_write(struct region *r, unsigned long i
 		colours as they are, the alpha blend colour still to apply - white
 		where the diffuse map was made in it -, the maps' scales, the
 		illumination colour and map) */
-		memcpy(region_at(r, root + 0xD0), "H2G2", 4);
+		memcpy(region_at(r, root + 0xD0), sh->glass_pass_known ? "H2G2" : "\0\0\0\0", 4);
 		for (n = 0; n < 2; n++)
 		{
 			for (c = 0; c < 3; c++)
