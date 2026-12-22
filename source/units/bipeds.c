@@ -1917,6 +1917,7 @@ static void biped_vehicle_speech(
 	return;
 }
 
+HALO2(boolean h2_spec_late_jump(long biped_index);)
 static boolean biped_jump(
 	long biped_index)
 {
@@ -1924,7 +1925,7 @@ static boolean biped_jump(
 	struct biped_definition *definition = biped_definition_get(biped->definition_index);
 	boolean jumped = FALSE;
 
-	if (!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+	if ((!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) HALO2(|| h2_spec_late_jump(biped_index))) &&
 		biped->biped.landing!=1)
 	{
 		long actor_index;
@@ -2346,10 +2347,11 @@ static void biped_update_jumping(
 	struct biped_datum *biped = biped_get(biped_index);
 
 	biped_definition_get(biped->definition_index);
-	if (!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+	/* (port: on a Halo 2 level a player just off a ledge may still jump - h2_spec_play.c) */
+	if ((!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) HALO2(|| h2_spec_late_jump(biped_index))) &&
 		biped->biped.landing != 1)
 	{
-		if (biped->biped.jump_recovery_timer < SCHAR_MAX)
+		if (biped->biped.jump_recovery_timer < SCHAR_MAX && !TEST_FLAG(biped->biped.flags, _biped_airborne_bit))
 			++biped->biped.jump_recovery_timer;
 
 		if (TEST_FLAG(biped->unit.control_flags, _unit_control_jump_bit) &&
