@@ -531,7 +531,7 @@ void platform_log(const char *format, ...);
 #define HALO2(...)
 #define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
-#define HALO2_FIRST_PERSON_DEFINITION(weapon) weapon_definition_get((weapon)->definition_index)
+#define HALO2_FIRST_PERSON_DEFINITION(weapon) NULL
 #define HALO2_SHELL_MAP(ui_map_name) (ui_map_name)
 /* (helpers used only inside HALO2(...) hooks: never expanded without the mode) */
 #define HALO2_AI_ACTIVE() 0
