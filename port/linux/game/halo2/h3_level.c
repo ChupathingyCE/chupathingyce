@@ -253,6 +253,7 @@ enum
 	tag_validate.c) */
 	MAXIMUM_MACHINE_PALETTE_MORE = 500,
 	MAXIMUM_OBJECT_SLOTS = 3 * MAXIMUM_OBJECT_PALETTE + MAXIMUM_MACHINE_PALETTE_MORE,
+	SCALE_KEY_UNIT = 10000,               /* a kind's scale is kept in ten-thousandths */
 	MAXIMUM_PARTS_PER_GEOMETRY = 32,      /* a model geometry's parts, a model's shaders and regions */
 	/* the H3 lightprobe atlas, kept at its size: 8 slices (two for each of
 	the four spherical harmonics' coefficients), its intensity's 2 */
@@ -383,6 +384,8 @@ struct shader
 	long reflection;
 	short blend;
 	boolean edge_fade;          /* (a halogram) faded edge-on: this engine's framebuffer fade */
+	float rim[3], rim_power;    /* (a halogram lit at its edge alone, the bubble shield's shell: group 'sotr') its light face-on, and the
+	                            power of the facing it rises by; power 0: none */
 	boolean rendered;
 	short character_variant;    /* (a main menu lobby character's material, made once for each lobby's characters: 1 the custom games', 2 the campaign's; 0 anything else's) */
 	short character_light;      /* (a main menu lobby character's) 1 the custom games lobby's light cube, 2 the campaign's and the appearance screen's; 0 none */
@@ -486,6 +489,7 @@ struct bitmap
 	short armor;                 /* (product option 110, the player's: its h3_menu_armors record + 1) */
 	short flash;                 /* (product option 103 on the main menu: its h3_menu_flashes record + 1 - made again as it flashes) */
 	float product_tint[3];       /* (product options 100, 101: a halogram's self-illumination) its colour times its intensity */
+	float plasma_colours[3][4];  /* (product option 106: a plasma self-illumination) each colour times the intensity, and its thinness */
 	boolean product_plain;       /* (rfix3, a custom shader's layers, option 7) the maps' product without the detail multiplier */
 	short layer_count;           /* (menu round 24, product option 102: the main menu's multilayer halogram) its layers, */
 	float layer_depth, layer_darken; /* their depth (uv) and each layer's darkening */
@@ -4986,8 +4990,8 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 			return NONE;
 	}
 	else if (getenv("HALO_H3_NO_PRODUCT") || base_tag == NONE || !bitmap_is_real(build, detail_tag) ||
-		!(option == 0 || option == 1 || option == 7 || option == 9 || option == 100 || option == 105) ||
-		((option == 1 || (option >= 7 && option < 100)) && detail2_tag == NONE))
+		!(option == 0 || option == 1 || option == 7 || option == 9 || option == 100 || option == 105 || option == 106) ||
+		((option == 1 || (option >= 7 && option < 100) || option == 106) && detail2_tag == NONE))
 	{
 		return NONE;
 	}
@@ -5002,9 +5006,10 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 		}
 	}
 	sources[0] = bitmap_for_mode(build, base_tag, 2);
-	sources[1] = option >= 101 && option != 105 ? NONE : bitmap_for_mode(build, detail_tag, 2);
-	sources[2] = option && option < 100 ? bitmap_for_mode(build, detail2_tag, 2) : NONE;
-	if (sources[0] == NONE || ((option < 101 || option == 105) && sources[1] == NONE) || (option && option < 100 && sources[2] == NONE))
+	sources[1] = option >= 101 && option != 105 && option != 106 ? NONE : bitmap_for_mode(build, detail_tag, 2);
+	sources[2] = (option && option < 100) || option == 106 ? bitmap_for_mode(build, detail2_tag, 2) : NONE;
+	if (sources[0] == NONE || ((option < 101 || option == 105 || option == 106) && sources[1] == NONE) ||
+		(((option && option < 100) || option == 106) && sources[2] == NONE))
 		return NONE;
 	b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
 	if (!b)
@@ -5027,11 +5032,11 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	b->sources[2] = sources[2];
 	b->sources[3] = base_tag;
 	b->sources[4] = detail_tag;
-	b->sources[5] = option && option < 100 ? detail2_tag : NONE;
+	b->sources[5] = (option && option < 100) || option == 106 ? detail2_tag : NONE;
 	b->source_scales[0] = detail_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f);
 	b->source_scales[1] = detail_scale[1] / (base_scale[1] > 0.0f ? base_scale[1] : 1.0f);
-	b->source_scales[2] = option && option < 100 && detail2_scale ? detail2_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f) : 1.0f;
-	b->source_scales[3] = option && option < 100 && detail2_scale ? detail2_scale[1] / (base_scale[1] > 0.0f ? base_scale[1] : 1.0f) : 1.0f;
+	b->source_scales[2] = ((option && option < 100) || option == 106) && detail2_scale ? detail2_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f) : 1.0f;
+	b->source_scales[3] = ((option && option < 100) || option == 106) && detail2_scale ? detail2_scale[1] / (base_scale[1] > 0.0f ? base_scale[1] : 1.0f) : 1.0f;
 	b->product_tint[0] = b->product_tint[1] = b->product_tint[2] = 1.0f;
 	b->needs_alpha = TRUE;
 	/* (its maps' alpha kept for it: a map no shader draws the alpha of is
@@ -5046,10 +5051,47 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	}
 	if (option == 105)
 		build->bitmaps[sources[0]].needs_alpha = TRUE;
+	if (option == 106)
+		build->bitmaps[sources[0]].needs_alpha = build->bitmaps[sources[1]].needs_alpha = build->bitmaps[sources[2]].needs_alpha = TRUE;
 	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s %s", tag_short_name(h3_cache_tag_name(build->cache, base_tag)),
 		option >= 100 ? "illumination" : "albedo");
 
 	return index;
+}
+
+/* a plasma self-illumination made one map (product option 106): the shape's map times each colour, times the intensity, by
+how near the two noise maps are to each other there, the nearer the thinner the colour's band - a moment of it, still:
+the maps slide over each other in Halo 3. NONE when a map cannot be had. HALO_H3_PLASMA_BANDS=0: none made, each colour
+over its thinness instead, the bands' mean guessed */
+H3_ALIGN static long bitmap_plasma(struct build *build, unsigned long postprocess, long template_tag, long shape, float const *shape_scale)
+{
+	static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
+	static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+	float scale_a[2] = { 1.0f, 1.0f }, scale_b[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	long a, b, product;
+	int j, c;
+
+	if (env_float("HALO_H3_PLASMA_BANDS", 1.0f) == 0.0f)
+		return NONE;
+	a = shader_texture(build, postprocess, template_tag, "noise_map_a", scale_a);
+	b = shader_texture(build, postprocess, template_tag, "noise_map_b", scale_b);
+	if (a == NONE || b == NONE || !bitmap_is_real(build, a) || !bitmap_is_real(build, b))
+		return NONE;
+	product = bitmap_product(build, 106, shape, shape_scale, a, scale_a, b, scale_b);
+	if (product == NONE)
+		return NONE;
+	shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+	for (j = 0; j < 3; j++)
+	{
+		float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		shader_constant(build, postprocess, template_tag, colours[j], colour);
+		shader_constant(build, postprocess, template_tag, thinness[j], thin);
+		for (c = 0; c < 3; c++)
+			build->bitmaps[product].plasma_colours[j][c] = colour[c] * intensity[0];
+		build->bitmaps[product].plasma_colours[j][3] = thin[0] > 0.0f ? thin[0] : 1.0f;
+	}
+	return product;
 }
 
 /* a main menu lobby character's armour albedo made one map (product option 110): the base
@@ -5916,6 +5958,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_GLOW", 1.0f) > 0.0f)
 	{
+		float power[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		float unused[2], colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, k = 0.0f;
 		float strength[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, edge[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", unused);
@@ -5927,7 +5970,9 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			strength[0] + (centre[0] + centre[1] + centre[2]) / 3.0f;
 		if (!getenv("HALO_H3_HALOGRAM_GLOW") && env_float("HALO_H3_HALOGRAM_GLOW_FADE", 1.0f) != 0.0f &&
 			template_option(build, template_tag, 6) == 1 && shader_constant(build, postprocess, template_tag, "edge_fade_edge_tint", edge) &&
-			edge[0] + edge[1] + edge[2] < 0.3f && centre[0] + centre[1] + centre[2] > 1.5f)
+			edge[0] + edge[1] + edge[2] < 0.3f && centre[0] + centre[1] + centre[2] > 1.5f &&
+			/* (a power below 0 is a rim, below) */
+			!(shader_constant(build, postprocess, template_tag, "edge_fade_power", power) && power[0] < 0.0f))
 		{
 			faded = TRUE;
 			k = strength[0] * (centre[0] + centre[1] + centre[2]) / 3.0f;
@@ -5958,6 +6003,16 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				base_tag = detail_tag = NONE;
 				platform_log("h3 level: %s: an additive halogram of no texture drawn as its glow (%.2f %.2f %.2f x %.2f%s)", name,
 					colour[0], colour[1], colour[2], k, faded ? ", faded edge-on" : "");
+				/* (its edge fade's power below 0 - the bubble's -2.5: a rim. Its intensity, 0 in the tag, is the
+				object's function's: 0.2, measured from the original while the shield is up) */
+				if (shader_constant(build, postprocess, template_tag, "edge_fade_power", power) && power[0] < 0.0f &&
+					!getenv("HALO_H3_HALOGRAM_GLOW") && env_float("HALO_H3_BUBBLE_RIM", 1.0f) > 0.0f)
+				{
+					for (c = 0; c < 3; c++)
+						s->rim[c] = colour[c] * (strength[0] > 0.0f ? strength[0] : 0.2f) * centre[c];
+					s->rim_power = power[0];
+					platform_log("h3 level: %s: lit at its edge (%.5f %.5f %.5f, power %.2f)", name, s->rim[0], s->rim[1], s->rim[2], power[0]);
+				}
 			}
 		}
 	}
@@ -6193,12 +6248,14 @@ flash_done:
 		if (map != NONE && bitmap_is_real(build, map) && tint[0] + tint[1] + tint[2] > 0.01f)
 		{
 			int option = illum == 5 && bitmap_is_real(build, detail) ? 100 : 101;
-			long product = bitmap_product(build, option, map, map_scale, detail, detail_scale, NONE, NULL);
+			long product = illum == 3 ? bitmap_plasma(build, postprocess, template_tag, map, map_scale) : NONE;
 
+			if (product == NONE)
+				product = bitmap_product(build, option, map, map_scale, detail, detail_scale, NONE, NULL);
 			s = &build->shaders[build->shader_count];
 			if (product != NONE)
 			{
-				for (c = 0; c < 3; c++)
+				for (c = 0; c < 3 && build->bitmaps[product].product_option != 106; c++)
 					build->bitmaps[product].product_tint[c] = tint[c] > 1.0f ? 1.0f : tint[c];
 				s->bitmap = product;
 				base_tag = map;
@@ -6242,11 +6299,13 @@ flash_done:
 			for (c = 0; c < 3; c++)
 				tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
 		}
-		product = map != NONE && bitmap_is_real(build, map) ? bitmap_product(build, 101, map, map_scale, NONE, map_scale, NONE, NULL) : NONE;
+		product = map != NONE && bitmap_is_real(build, map) ? bitmap_plasma(build, postprocess, template_tag, map, map_scale) : NONE;
+		if (product == NONE && map != NONE && bitmap_is_real(build, map))
+			product = bitmap_product(build, 101, map, map_scale, NONE, map_scale, NONE, NULL);
 		s = &build->shaders[build->shader_count];
 		if (product != NONE)
 		{
-			for (c = 0; c < 3; c++)
+			for (c = 0; c < 3 && build->bitmaps[product].product_option != 106; c++)
 				build->bitmaps[product].product_tint[c] = tint[c] > 1.0f ? 1.0f : tint[c];
 			s->bitmap = product;
 			base_tag = map;
@@ -7035,6 +7094,8 @@ flash_done:
 		}
 		if (s->edge_fade)
 			s->blend |= 0x200;
+		if (s->rim_power < 0.0f)
+			s->group = 'sotr';
 	}
 	/* (the main menu's sky's alpha-blended solids - the space tether's debris on the cliff, the
 	skyline along the horizon, the cruisers' plates: lit in Halo 3, dark shapes against the storm
@@ -11879,11 +11940,11 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 						worst = fabsf(made[k] - x[k]);
 				det = x[0] * (x[4] * x[8] - x[5] * x[7]) - x[1] * (x[3] * x[8] - x[5] * x[6]) + x[2] * (x[3] * x[7] - x[4] * x[6]);
 				platform_log("h3 level: collision piece %ld: definition %d centre %.3f %.3f %.3f radius %.3f, %ld surfaces, %s%s; "
-					"scale %.3f (kind's %.2f), axes' determinant %.3f, turn off by %.3f", i,
+					"scale %.3f (kind's %.4f), axes' determinant %.3f, turn off by %.3f", i,
 					key->definition, centre[0], centre[1], centre[2],
 					build->definition_radius[key->definition] * (x[12] > 0.0f ? x[12] : 1.0f), piece->counts[5],
 					group == 'scen' ? "scenery" : group == 'mach' ? "machine" : group == 'lifi' ? "light fixture" : "no kind",
-					instance->placed ? "" : ", not placed", x[12], key->scale / 100.0f, det, worst);
+					instance->placed ? "" : ", not placed", x[12], key->scale / (float)SCALE_KEY_UNIT, det, worst);
 			}
 		}
 	}
@@ -12391,6 +12452,9 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 {
 	unsigned long maps;
 	unsigned char *o;
+	/* (the map's rotation, its function always one: this many degrees. It was 1: a map repeated 22 times along Construct's
+	lift beam turned a third of its width aside at the end. HALO_H3_MAP_TURN=1: as before) */
+	float turn = env_float("HALO_H3_MAP_TURN", 0.0f);
 
 	write16(region_at(r, root + 0x02), 2);
 	write16(region_at(r, root + 0x24), 6);
@@ -12418,7 +12482,7 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 		writef(o + 0xB8, 1.0f);
 		writef(o + 0xC0, 1.0f);
 		writef(o + 0xC8, 1.0f);
-		writef(o + 0xD0, 1.0f);
+		writef(o + 0xD0, turn);
 		if (second_slide && second_slide[0] != 0.0f)
 		{
 			write16(o + 0xA6, 6);
@@ -12442,7 +12506,7 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 	writef(o + 0xB8, 1.0f);
 	writef(o + 0xC0, 1.0f);
 	writef(o + 0xC8, 1.0f);
-	writef(o + 0xD0, 1.0f);
+	writef(o + 0xD0, turn);
 	if (water)
 	{
 		/* (u slides over 40 seconds, v over 55: the swell's drift) */
@@ -12457,6 +12521,48 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 		writef(o + 0xA8, slide_period);
 	}
 	region_reference(r, maps + 0x6C, 'bitm', bitmap_id);
+}
+
+/* a shell lit at its edge alone (shader_transparent_generic, no map): Halo 3's light is light * n.v ^ power, power
+below 0 - next to nothing face-on, bright in a thin line where the shell turns away. This engine's vertex shader gives
+1 - n.v (vertex colour 1's alpha): four stages, each the square of the last, make its sixteenth power, as thin a line;
+a fifth gives it its colour. The frame holds the square root of light, so a line over a lit background is less than its
+own root: the two are matched at n.v 0.07 over a background of 0.55 */
+H3_ALIGN static void rim_shader_write(struct region *r, unsigned long root, float const *light, float power, float exposure)
+{
+	unsigned long stages;
+	unsigned char *o;
+	float const behind = 0.55f;
+	float at = powf(0.07f, power);
+	int k, c;
+
+	write16(region_at(r, root + 0x02), 2);
+	write16(region_at(r, root + 0x24), 5);      /* shader type: transparent generic */
+	write16(region_at(r, root + 0x2C), 3);      /* added */
+	region_reference(r, root + 0x38, 'lens', 0xFFFFFFFFUL);
+	stages = region_block(r, root + 0x60, 5, 0x70);
+	if (r->b.failed)
+		return;
+	for (k = 0; k < 5; k++)
+		writef(region_at(r, stages + 0x70 * k) + 0x08, 1.0f);  /* its colour's period: the engine stops at 0 */
+	for (k = 0; k < 4; k++)
+	{
+		o = region_at(r, stages + 0x70 * k);
+		write16(o + 0x58, k ? 11 : 10);         /* alpha A, B: vertex colour 1's, then scratch 0's */
+		write16(o + 0x5C, k ? 11 : 10);
+		write16(o + 0x68, 1);                   /* to scratch 0's */
+	}
+	o = region_at(r, stages + 0x70 * 4);
+	writef(o + 0x2C, 1.0f);
+	for (c = 0; c < 3; c++)
+	{
+		float value = (sqrtf(behind * behind + light[c] * exposure * at) - behind) / powf(0.93f, 16.0f) * env_float("HALO_H3_BUBBLE_RIM", 1.0f);
+
+		writef(o + 0x30 + 4 * c, PIN(value, 0.0f, 1.0f));
+	}
+	write16(o + 0x3C, 21);                      /* colour A: scratch 0's alpha, B: the stage's second colour */
+	write16(o + 0x40, 14);
+	write16(o + 0x4C, 1);                       /* to scratch 0 */
 }
 
 /* this engine's water (shader_transparent_water, 0x140 bytes; h2_level.c's
@@ -16298,6 +16404,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 	long layer_tap[8 * 64][2], layer_taps = 0;  /* the layers' samples' texel steps */
 	float layer_weight[8 * 64];  /* and weights) */
 	boolean sky_alpha_empty;     /* (a sky layer whose base map has no alpha: drawn as before the render-distance round) */
+	int plasma_channels[3];      /* (option 106: which channel each noise map holds its value in, and whether the shape is its map's alpha) */
 
 	if (!base->kept || (detail && !detail->kept) || (detail2 && !detail2->kept) || !w || !h)
 	{
@@ -16308,6 +16415,27 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		w *= 2;
 	while (detail && h < 1024 && h < detail->made_height * b->source_scales[1])
 		h *= 2;
+	plasma_channels[0] = plasma_channels[1] = plasma_channels[2] = 0;
+	if (b->product_option == 106 && detail && detail2)
+	{
+		unsigned long i, j;
+		int n;
+
+		/* (a noise's value: its alpha where that varies, else its red; the shape's the same) */
+		for (n = 0; n < 3; n++)
+		{
+			float lowest = 2.0f, highest = -1.0f, c[4];
+
+			for (j = 0; j < 32; j++)
+				for (i = 0; i < 32; i++)
+				{
+					kept_sample(n == 2 ? base : n ? detail2 : detail, (i + 0.5f) / 32.0f, (j + 0.5f) / 32.0f, c);
+					lowest = c[3] < lowest ? c[3] : lowest;
+					highest = c[3] > highest ? c[3] : highest;
+				}
+			plasma_channels[n] = highest - lowest > 8.0f / 255.0f ? 3 : 0;
+		}
+	}
 	rgba = malloc(w * h * 4);
 	if (!rgba)
 		return;
@@ -16351,6 +16479,24 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				kept_sample(detail2, u * b->source_scales[2], v * b->source_scales[3], d2);
 			switch (b->product_option)
 			{
+			case 106:
+				/* (a plasma self-illumination: bitmap_plasma. A colour's texel is read as light, the square of what the map holds; a noise is a plain number) */
+				{
+					float na = plasma_channels[0] ? d[3] : sqrtf(d[0] > 0.0f ? d[0] : 0.0f), nb = plasma_channels[1] ? d2[3] : sqrtf(d2[0] > 0.0f ? d2[0] : 0.0f);
+					float meet = 1.0f - fabsf(na - nb);
+					int j;
+
+					o[0] = o[1] = o[2] = 0.0f;
+					for (j = 0; j < 3 && meet > 0.0f; j++)
+					{
+						float band = powf(meet, b->plasma_colours[j][3]);
+
+						for (k = 0; k < 3; k++)
+							o[k] += (plasma_channels[2] ? c[3] : c[k]) * band * b->plasma_colours[j][k];
+					}
+					o[3] = 1.0f;
+				}
+				break;
 			case 105:
 				/* (the main menu's storm's wall: its albedo lit through its bump map by the level's sun -
 				the sky atmosphere's own direction. The wall is a still, flat-mapped dome (its mesh's u
@@ -16640,6 +16786,17 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				fwrite(base->kept + 4 * i + 3, 1, 1, f);
 			fclose(f);
 		}
+	}
+	/* (tests: HALO_H3_PRODUCT_CARD=part of a path - that made map a card instead, red along u, green along v) */
+	if (getenv("HALO_H3_PRODUCT_CARD") && strstr(b->path, getenv("HALO_H3_PRODUCT_CARD")))
+	{
+		for (y = 0; y < h; y++)
+			for (x = 0; x < w; x++)
+			{
+				rgba[4 * (y * w + x)] = (unsigned char)(255 * x / w);
+				rgba[4 * (y * w + x) + 1] = (unsigned char)(255 * y / h);
+				rgba[4 * (y * w + x) + 2] = 0;
+			}
 	}
 	if (b->hazed)
 	{
@@ -19595,6 +19752,17 @@ theirs, found by a first pass) */
 			for (v = 0; v < s.vertex_count && atoi(getenv("HALO_H3_MENU_STORM_LOG")) > 1; v++)
 				platform_log("h3 level:   vertex %ld: %.1f %.1f %.1f uv %.4f %.4f", v, s.rest[3 * v], s.rest[3 * v + 1], s.rest[3 * v + 2], s.coordinates[2 * v], s.coordinates[2 * v + 1]);
 		}
+		/* (HALO_H3_PROP_LOG=name: that prop's small meshes, their vertices, texture coordinates and triangles) */
+		if (getenv("HALO_H3_PROP_LOG") && !strcmp(getenv("HALO_H3_PROP_LOG"), prop->name) && s.vertex_count < 400)
+		{
+			for (v = 0; v < s.vertex_count; v++)
+				platform_log("h3 level: %s mesh %ld vertex %ld: %.3f %.3f %.3f uv %.3f %.3f", prop->name, i, v, s.positions[3 * v],
+					s.positions[3 * v + 1], s.positions[3 * v + 2], s.coordinates[2 * v], s.coordinates[2 * v + 1]);
+			for (k = 0; k < s.part_count; k++)
+				for (v = s.parts[k].first; v + 2 < s.parts[k].first + s.parts[k].count; v += 3)
+					platform_log("h3 level: %s mesh %ld part %d material %d: %d %d %d", prop->name, i, (int)k, (int)s.parts[k].material,
+						(int)s.indices[v], (int)s.indices[v + 1], (int)s.indices[v + 2]);
+		}
 		if (getenv("HALO_H3_MENU_DECAL_LOG") && s.vertex_count < 400 && s.rest && s.skin_nodes)
 			for (v = 0; v < s.vertex_count; v++)
 				platform_log("h3 level: %s mesh %ld vertex %ld: %.3f %.3f %.3f uv %.3f %.3f node %d", prop->name, i, v, s.rest[3 * v], s.rest[3 * v + 1],
@@ -21391,12 +21559,31 @@ H3_ALIGN static void model_free(struct model_made *model)
 	memset(model, 0, sizeof(*model));
 }
 
-/* an instance's scale as a key's (hundredths) */
+/* an instance's scale as a key's (SCALE_KEY_UNIT: ten-thousandths), kept to
+the hundredth */
 H3_ALIGN static long scale_key(float scale)
 {
 	long key = (long)floorf(scale * 100.0f + 0.5f);
 
-	return key < 1 ? 100 : key;
+	return (key < 1 ? 100 : key) * (SCALE_KEY_UNIT / 100);
+}
+
+/* (and of a definition that has collision, kept to the ten-thousandth: an
+object's collision is made at its kind's scale, about the placement's
+origin, so a kind's scale a hundredth off puts every surface of a piece off
+by that share of its distance from the origin. Guardian's trees are scaled
+copies, 0.025 to 0.8, of definitions up to 26 units across: at 0.025 kept as
+0.03 the trunk was a fifth too wide, at 0.525 kept as 0.52 its far branches
+lay 0.14 from where the map has them. Few placements share a hundredth and
+not the scale itself - 2 kinds more on Guardian, 12 on High Ground.
+HALO_H3_COLLISION_SCALE=0: the hundredth, as before) */
+H3_ALIGN static long scale_key_collision(float scale)
+{
+	long key = (long)floorf(scale * (float)SCALE_KEY_UNIT + 0.5f);
+
+	if (key < 1 || (getenv("HALO_H3_COLLISION_SCALE") && !atoi(getenv("HALO_H3_COLLISION_SCALE"))))
+		return scale_key(scale);
+	return key;
 }
 
 /* the object (key) of a definition at a scale: found or added (NONE: none) */
@@ -22345,8 +22532,9 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 	struct object_key *key = &build->keys[key_index];
 	struct collision_bsp const *b = key_collision(build, key);
 	static float const fronts[3] = { 0.1f, 0.3f, 0.6f };
-	float scale = key->scale / 100.0f, old[3], best[3], best_distance = 1e30f;
-	long *needing, needing_count = 0, best_count = 0, i, step;
+	float scale = key->scale / (float)SCALE_KEY_UNIT, old[3], best[3], best_distance = 1e30f;
+	long *needing, needing_count = 0, best_count = 0, best_open = 0, i, step;
+	boolean centre_open = !(getenv("HALO_H3_COLLISION_CENTRE_OPEN") && !atoi(getenv("HALO_H3_COLLISION_CENTRE_OPEN")));
 	int k, f;
 
 	*left = 0;
@@ -22406,7 +22594,7 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 		for (f = 0; f < 3; f++)
 		{
 			float distance = 0.0f;
-			long count = 0, n;
+			long count = 0, open = 0, n;
 
 			for (k = 0; k < 3; k++)
 			{
@@ -22416,9 +22604,28 @@ H3_ALIGN static long key_centre_into_level(struct build *build, long key_index, 
 			}
 			for (n = 0; n < needing_count; n++)
 				count += instance_centre_in_level(build, &build->instances[needing[n]], key) ? 1 : 0;
-			if (count > best_count || (count == best_count && count && distance < best_distance))
+			/* (of the points that bring in as many, one with open space before
+			it first: a point a unit farther from the surface is in a leaf too.
+			A point in a pocket - the gap under a slab that lies on the ground -
+			is in a leaf, but one of another cluster than the space the piece
+			stands in, and tests beside the piece do not find it there.
+			HALO_H3_COLLISION_CENTRE_OPEN=0: the nearest, as before) */
+			if (count && count >= best_count && centre_open)
+			{
+				float at[3];
+
+				memcpy(at, key->centre, sizeof(at));
+				for (k = 0; k < 3; k++)
+					key->centre[k] = at[k] + readf(b->arrays[1] + 16 * plane + 4 * k) * (flipped ? -1.0f : 1.0f);
+				for (n = 0; n < needing_count; n++)
+					open += instance_centre_in_level(build, &build->instances[needing[n]], key) ? 1 : 0;
+				memcpy(key->centre, at, sizeof(at));
+			}
+			if (count > best_count || (count == best_count && count &&
+				(open > best_open || (open == best_open && distance < best_distance))))
 			{
 				best_count = count;
+				best_open = open;
 				best_distance = distance;
 				memcpy(best, key->centre, sizeof(best));
 			}
@@ -23334,7 +23541,9 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		struct instance *instance = &build->instances[i];
 
 		instance->key = instance->definition >= 0 && instance->definition < build->bsp_geometry.mesh_count ?
-			object_key(build, instance->definition, scale_key(instance->matrix[12])) : NONE;
+			object_key(build, instance->definition, instance->definition < build->definition_count &&
+				build->definition_collision[instance->definition].counts[5] > 0 ? scale_key_collision(instance->matrix[12]) :
+				scale_key(instance->matrix[12])) : NONE;
 		if (instance->key != NONE)
 			build->keys[instance->key].uses++;
 	}
@@ -23907,7 +24116,7 @@ of Halo 3's angles, which instance_angles gives back) */
 	{
 		struct object_key *key = &build->keys[i];
 		struct section const *s;
-		float scale = key->scale / 100.0f;
+		float scale = key->scale / (float)SCALE_KEY_UNIT;
 		int k;
 
 		if (key->prop != NONE)
@@ -24747,7 +24956,7 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 				struct prop const *kp = &build->props[key->prop];
 
 				field = region_block(tags, nodes + 0x34, 1, 0x60);
-				if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1, key->scale / 100.0f))
+				if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1, key->scale / (float)SCALE_KEY_UNIT))
 				{
 					build_fail(build, "an instance's collision BSP is damaged");
 					return;
@@ -24755,7 +24964,7 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 				for (j = 0; j < extra; j++)
 				{
 					field = region_block(tags, nodes + 64 * (unsigned long)(j + 1) + 0x34, 1, 0x60);
-					if (tags->b.failed || !collision_convert(tags, field, &kp->more_collision[j], 0, 1, key->scale / 100.0f))
+					if (tags->b.failed || !collision_convert(tags, field, &kp->more_collision[j], 0, 1, key->scale / (float)SCALE_KEY_UNIT))
 					{
 						build_fail(build, "a machine's collision BSP is damaged");
 						return;
@@ -24771,7 +24980,7 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 
 			field = region_block(tags, nodes + 0x34, 1 + more, 0x60);
 			if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1,
-				key->scale / 100.0f))
+				key->scale / (float)SCALE_KEY_UNIT))
 			{
 				build_fail(build, "an instance's collision BSP is damaged");
 				return;
@@ -24779,7 +24988,7 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 			for (j = 0; j < more; j++)
 			{
 				if (tags->b.failed || !collision_convert(tags, field + 0x60 * (unsigned long)(j + 1), &kp->more_collision[j], 0, 1,
-					key->scale / 100.0f))
+					key->scale / (float)SCALE_KEY_UNIT))
 				{
 					build_fail(build, "a giant's collision BSP is damaged");
 					return;
@@ -25905,10 +26114,35 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					flag_type = 0;
 				else if (path && strstr(path, "\\multi\\oddball\\oddball_ball_spawn_point"))
 					flag_type = 2;
-				else if (path && strstr(path, "\\multi\\teleporter") && strstr(path, "sender"))
+				/* (objects\multi\teleporter_sender and _reciever, and a level's own under its folder: Cold Storage's
+				objects\levels\dlc\chillout\teleporter_sender, _reciever) */
+				else if (path && strstr(path, "\\teleporter_sender\\"))
 					flag_type = 6, team = mp[0xE];
-				else if (path && strstr(path, "\\multi\\teleporter") && (strstr(path, "reciever") || strstr(path, "receiver")))
+				else if (path && (strstr(path, "\\teleporter_reciever\\") || strstr(path, "\\teleporter_receiver\\")))
 					flag_type = 7, team = mp[0xE];
+				/* (a two-way teleporter - objects\multi\teleporter_2way, Avalanche's - both sends and receives:
+				a sender and a receiver here, joined to the other two-way ones of its channel below) */
+				else if (path && strstr(path, "teleporter_2way") && ng->flag_count + 2 <= NETGAME_MAXIMUM_STARTS &&
+					!(getenv("HALO_H3_TELEPORTER_2WAY") && !atoi(getenv("HALO_H3_TELEPORTER_2WAY"))))
+				{
+					int side;
+
+					for (side = 0; side < 2; side++)
+					{
+						struct netgame_flag *f = &ng->flags[ng->flag_count++];
+
+						memcpy(f->position, p.position, sizeof(f->position));
+						f->yaw = p.yaw;
+						f->type = (short)(side ? 7 : 6);
+						f->team = (short)(-1 - mp[0xE]);
+					}
+					platform_log("h3 level: netgame: two-way teleporter of channel %d at %.1f %.1f %.1f", (int)mp[0xE],
+						p.position[0], p.position[1], p.position[2]);
+					continue;
+				}
+				if (flag_type == NONE && path && strstr(path, "teleporter"))
+					platform_log("h3 level: netgame: %s at %.1f %.1f %.1f not made (a teleporter of no known kind)", path,
+						p.position[0], p.position[1], p.position[2]);
 				if (flag_type != NONE && ng->flag_count < NETGAME_MAXIMUM_STARTS)
 				{
 					struct netgame_flag *f = &ng->flags[ng->flag_count++];
@@ -25947,6 +26181,32 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			}
 			else if (ng->item_count < NETGAME_MAXIMUM_ITEMS)
 				ng->items[ng->item_count++] = p;
+		}
+	}
+	/* the two-way teleporters (their flags' team -1 - channel), each channel's in a ring: each one's sender leads to
+	the next one's receiver (two of a channel: each to the other), by a number of their own past the one-way
+	teleporters' channels (0..255) */
+	{
+		long a, c, link = 256;
+
+		for (a = 0; a < ng->flag_count; a++)
+		{
+			short channel = ng->flags[a].team;
+			long ring[16], count = 0;
+
+			if (ng->flags[a].type != 6 || channel >= 0)
+				continue;
+			for (c = a; c < ng->flag_count && count < 16; c++)
+				if (ng->flags[c].type == 6 && ng->flags[c].team == channel)
+					ring[count++] = c;
+			for (c = 0; c < count; c++)
+			{
+				/* (a sender's receiver is the flag after it) */
+				ng->flags[ring[c]].team = (short)link;
+				ng->flags[ring[(c + 1) % count] + 1].team = (short)(count > 1 ? link : -1);
+				link++;
+			}
+			platform_log("h3 level: netgame: %ld two-way teleporters of channel %d joined", count, -1 - (int)channel);
 		}
 	}
 	ng->multiplayer = ng->start_count > 0;
@@ -26220,6 +26480,11 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 	{
 		unsigned char *o = region_at(tags, equipment + 144 * i);
 
+		/* (a powerup hangs where the map places it, as Halo 3's does: made at rest, it never falls.
+		HALO_H3_POWERUPS_FLOAT=0: laid on the floor) */
+		if (ng->items[i].path != NONE && strstr(ng->paths[ng->items[i].path], "\\powerups\\") &&
+			env_float("HALO_H3_POWERUPS_FLOAT", 1.0f) != 0.0f)
+			write32(o, 1);
 		write16(o + 4, 12);   /* every game */
 		write16(o + 0xC, -1);
 		write32(o + 0x10, 0xFFFFFFFFUL);
@@ -26428,6 +26693,55 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 	platform_log("h3 level: the player's damage rules from %s: body %.0f (stunned %.1f s, back in %.1f s to %.2f), shield %.0f (stunned %.1f s,"
 		" back in %.1f s)", h3_cache_tag_name(build->cache, model), rules.body, rules.body_stun, rules.body_recharge, rules.body_fraction,
 		rules.shield, rules.shield_stun, rules.shield_recharge);
+}
+
+/* the player's shield as Halo 3 colours it: the map's shield look (its globals' "global_shield_impact_settings": two
+noise maps, the shell's distance at 0x20, then a colour and its strength six times - at 0x44 the overshield's sharp,
+medium and wide band, at 0x74 a hit's) on this level's copy of the kit's shield shader, which has one colour and draws
+where its two noises are near. That colour is the medium band's, the widest that is bright. The shader's colour source is
+made the object's first colour, and render_objects.c gives the hit's or the overshield's there (h3_level_shield_look):
+both are kept in the shader's padding. HALO_H3_SHIELD_COLOURS=0: Halo CE's */
+H3_ALIGN static void player_shield_write(struct build *build, struct region *tags, unsigned long instances, long shield)
+{
+	struct h3_cache_tag t;
+	long look = h3_cache_find_tag(build->cache, 0x73686974UL, "globals\\global_shield_impact_settings");
+	float exposure = build->exposure > 0.0f ? build->exposure : 1.0f, colours[2][3];
+	unsigned char *o;
+	int i, k;
+
+	if (shield == NONE || env_float("HALO_H3_SHIELD_COLOURS", 1.0f) == 0.0f || look == NONE || !h3_cache_tag_get(build->cache, look, &t) || !t.address)
+	{
+		platform_log("h3 level: the player's shield: Halo CE's colours stay");
+		return;
+	}
+	for (i = 0; i < 2; i++)
+	{
+		unsigned long at = t.address + (i ? 0x54 : 0x84);
+		float strength = h3_cache_readf(build->cache, at + 0xC), most = 0.0f;
+
+		/* (the frame holds the square root of light; past white, the hue is kept) */
+		for (k = 0; k < 3; k++)
+		{
+			colours[i][k] = sqrtf(PIN(h3_cache_readf(build->cache, at + 4 * k) * strength * exposure, 0.0f, 100.0f));
+			if (colours[i][k] > most)
+				most = colours[i][k];
+		}
+		for (k = 0; k < 3 && most > 1.0f; k++)
+			colours[i][k] /= most;
+	}
+	o = region_at(tags, read32(region_at(tags, instances + XBOX_TAG_INSTANCE_SIZE * shield + 20)) - tags->link);
+	write32(o + 0x40, H3_SHIELD_LOOK_MARK);
+	for (k = 0; k < 3; k++)
+	{
+		writef(o + 0x44 + 4 * k, colours[0][k]);
+		writef(o + 0x50 + 4 * k, colours[1][k]);
+		/* (whole at the rim as the kit's is, its middle's share kept: white, the colour the object's) */
+		writef(o + 0x64 + 4 * k, 1.0f);
+		writef(o + 0x74 + 4 * k, 1.0f);
+	}
+	write16(o + 0x80, 1);
+	platform_log("h3 level: the player's shield: a hit %.2f %.2f %.2f, the overshield %.2f %.2f %.2f (from %s; middle %.2f, rim %.2f)", colours[0][0],
+		colours[0][1], colours[0][2], colours[1][0], colours[1][1], colours[1][2], h3_cache_tag_name(build->cache, look), readf(o + 0x60), readf(o + 0x70));
 }
 
 /* ---------- private code: the Spartan's Halo 3 animation graph
@@ -27040,7 +27354,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 	for (i = 0; i < build->shader_count && !wr->pt->b.failed; i++)
 	{
 		struct shader const *s = &build->shaders[i];
-		unsigned long root = region_alloc(wr->pt, s->group == 'schi' ? 108 : s->group == 'swat' ? 0x140 : 836);
+		unsigned long root = region_alloc(wr->pt, s->group == 'schi' || s->group == 'sotr' ? 108 : s->group == 'swat' ? 0x140 : 836);
 		unsigned long bitmap = s->bitmap != NONE && !getenv("HALO_H3_NO_BASE_MAPS") ? tag_id(bitmap_first + s->bitmap) : 0xFFFFFFFFUL;
 
 		write32(region_at(wr->ti, instances + XBOX_TAG_INSTANCE_SIZE * (shader_first + i) + 20), wr->pt->link + root);
@@ -27116,6 +27430,11 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				else
 					platform_log("h3 level: water: no water corners to fit its maps' coordinates (%.0f)", f[5]);
 			}
+			continue;
+		}
+		if (s->group == 'sotr')
+		{
+			rim_shader_write(wr->pt, root, s->rim, s->rim_power, build->exposure > 0.0f ? build->exposure : 1.0f);
 			continue;
 		}
 		if (s->group == 'schi')
@@ -28603,6 +28922,7 @@ part_sandbox_done:
 		}
 		/* the player's Halo 3 damage rules (gameplay round 1) */
 		player_rules_write(build, &tags, instances, cyborg_mp, FALSE);
+		player_shield_write(build, &tags, instances, scene_pack_find(kit, 'spla', "characters\\cyborg\\shaders\\shield hit"));
 		if (sandbox)
 			h3_sandbox_players_graph(sandbox, &tags, instances, sandbox_first);
 		if (h3_sandbox_elite_biped(sandbox) != NONE)
