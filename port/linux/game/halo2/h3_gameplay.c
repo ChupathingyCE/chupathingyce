@@ -374,6 +374,7 @@ void h3_gameplay_map_loaded(void)
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
+#include "items/equipment_definitions.h"
 #include "effects/effect_definitions.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
@@ -1841,6 +1842,12 @@ static boolean gp_test_command(char const *command)
 			unit->object.body_vitality = MAX(0.0f, unit->object.body_vitality - left / unit->object.maximum_body_vitality);
 		platform_log("gp: hurt %.2f: shield %.4f body %.4f", points, unit->object.shield_vitality, unit->object.body_vitality);
 	}
+	else if (sscanf(command, "stun %ld", &n) == 1)
+	{
+		/* ("stun N": the shield kept from recharging N ticks, as after a hit - the HUD's empty-shield flash) */
+		unit->object.shield_stun_ticks = (short)n;
+		platform_log("gp %ld: shield stunned %ld ticks", (long)game_time_get(), n);
+	}
 	else if (!strncmp(command, "blast ", 6))
 	{
 		/* ("blast NAME DISTANCE": the damage effect so named exploding that
@@ -2616,9 +2623,10 @@ static boolean gp_test_command(char const *command)
 		if (gp.dummy != NONE && gp.dummy != 0 && object_try_and_get(gp.dummy))
 			unit_kill(gp.dummy);
 	}
-	else if (!strcmp(command, "lookdummy"))
+	else if (!strncmp(command, "lookdummy", 9))
 	{
-		/* (build round 3, the audit's B6: the look turned to the dummy's middle - round 2's points run missed it) */
+		/* (build round 3, the audit's B6: the look turned to the dummy's middle - round 2's points run missed it;
+		"lookdummy H": to the point H over its feet) */
 		struct object_datum *dummy = gp.dummy != NONE && gp.dummy != 0 ? object_try_and_get(gp.dummy) : NULL;
 
 		if (dummy)
@@ -2626,14 +2634,45 @@ static boolean gp_test_command(char const *command)
 			void player_control_set_facing(short local_player_index, real_vector3d const *facing);
 			real_point3d eye;
 			real_vector3d to;
+			float over = 0.0f;
 
 			unit_get_camera_position(unit_index, &eye);
 			to.i = dummy->object.bounding_sphere_center.x - eye.x;
 			to.j = dummy->object.bounding_sphere_center.y - eye.y;
 			to.k = dummy->object.bounding_sphere_center.z - eye.z;
+			if (sscanf(command + 9, "%f", &over) == 1)
+			{
+				to.i = dummy->object.position.x - eye.x;
+				to.j = dummy->object.position.y - eye.y;
+				to.k = dummy->object.position.z + over - eye.z;
+			}
 			normalize3d(&to);
 			player_control_set_facing(0, &to);
 			platform_log("gp %ld lookdummy: pitch %.1f", (long)game_time_get(), asinf(PIN(to.k, -1.0f, 1.0f)) * 57.29578f);
+		}
+	}
+	else if (!strncmp(command, "aimdummy ", 9))
+	{
+		/* ("aimdummy H": the look turned to the point H above the dummy's feet, from the player's eye - where a shot
+		aimed at a height lands, and which part of the body it meets) */
+		struct object_datum *dummy = gp.dummy != NONE && gp.dummy != 0 ? object_try_and_get(gp.dummy) : NULL;
+		float height = 0.62f;
+
+		sscanf(command + 9, "%f", &height);
+		if (dummy)
+		{
+			void player_control_set_facing(short local_player_index, real_vector3d const *facing);
+			real_point3d eye;
+			real_vector3d to;
+
+			unit_get_camera_position(unit_index, &eye);
+			to.i = dummy->object.position.x - eye.x;
+			to.j = dummy->object.position.y - eye.y;
+			to.k = dummy->object.position.z + height - eye.z;
+			normalize3d(&to);
+			player_control_set_facing(0, &to);
+			platform_log("gp %ld aimdummy %.2f: eye %.3f %.3f %.3f (%.3f above the feet), pitch %.2f, the dummy's feet at %.3f", (long)game_time_get(),
+				height, eye.x, eye.y, eye.z, eye.z - unit->object.position.z, asinf(PIN(to.k, -1.0f, 1.0f)) * 57.29578f, dummy->object.position.z);
 		}
 	}
 	else if (!strncmp(command, "aigive ", 7))
@@ -2682,6 +2721,38 @@ static boolean gp_test_command(char const *command)
 		}
 		else
 			platform_log("gp %ld: aigive %s: no AI or no weapon", (long)game_time_get(), weapon_name);
+	}
+	else if (!strncmp(command, "look ", 5))
+	{
+		/* ("look YAW PITCH": the look turned to these angles, degrees) */
+		void player_control_set_facing(short local_player_index, real_vector3d const *facing);
+		float yaw = 0.0f, pitch = 0.0f;
+		real_vector3d to;
+
+		sscanf(command + 5, "%f %f", &yaw, &pitch);
+		yaw *= 0.017453292f;
+		pitch *= 0.017453292f;
+		to.i = cosf(yaw) * cosf(pitch);
+		to.j = sinf(yaw) * cosf(pitch);
+		to.k = sinf(pitch);
+		player_control_set_facing(0, &to);
+	}
+	else if (!strcmp(command, "surface"))
+	{
+		/* ("surface": what a round along the look would land on - the point, the surface's collision material and its material type) */
+		real_point3d eye;
+		real_vector3d along;
+		struct collision_result hit;
+
+		unit_get_camera_position(unit_index, &eye);
+		scale_vector3d(&((struct unit_datum *)unit)->unit.looking_vector, 100.0f, &along);
+		if (collision_test_vector(_collision_test_for_projectiles_flags, &eye, &along, unit_index, &hit))
+		{
+			struct object_datum *object = hit.type == _collision_result_object ? object_try_and_get(hit.object_index) : NULL;
+
+			platform_log("gp %ld surface: %.2f %.2f %.2f, %s, collision material %d, type %d", (long)game_time_get(), hit.point.x, hit.point.y,
+				hit.point.z, object ? tag_get_name(object->definition_index) : "the level", (int)hit.material_index, (int)hit.material_type);
+		}
 	}
 	else if (!strcmp(command, "lookpark"))
 	{
@@ -3544,6 +3615,63 @@ static boolean gp_test_command(char const *command)
 		}
 		platform_log("gp %ld ball: %s", (long)game_time_get(), nearest != NONE ? "the player put on it" : "none lying in the level");
 	}
+	else if (!strcmp(command, "ballwhere"))
+	{
+		/* ("ballwhere": each ball, flag or bomb of the level logged - where it is, who holds it and how long since it
+		was last held: the time a ball nobody holds takes to go back) */
+		struct object_iterator weapons;
+		struct weapon_datum *weapon;
+
+		object_iterator_new(&weapons, _object_mask_weapon, 0);
+		while ((weapon = (struct weapon_datum *)object_iterator_next(&weapons)) != NULL)
+		{
+			if (weapon_is_flag(weapons.index))
+				platform_log("gp %ld ballwhere: %08lx at %.2f %.2f %.2f, %s, last held %ld ticks ago", (long)game_time_get(),
+					(unsigned long)weapons.index, weapon->object.position.x, weapon->object.position.y, weapon->object.position.z,
+					weapon->object.parent_object_index != NONE ? "held" : "lying", (long)(game_time_get() - weapon->item.last_owned_time));
+		}
+	}
+	else if (!strcmp(command, "balldrop"))
+	{
+		/* ("balldrop": the weapon in the player's hands dropped where he stands - the ball let go) */
+		unit_drop_current_weapon(unit_index, TRUE);
+		platform_log("gp %ld balldrop", (long)game_time_get());
+	}
+	else if (!strcmp(command, "seatsallowed"))
+	{
+		/* ("seatsallowed": for the vehicle nearest the player, which of its seats he could take now - a carrier's or a
+		role's refused seats) */
+		struct object_iterator vehicles;
+		struct object_datum *vehicle;
+		long nearest = NONE;
+		real best = 1e12f;
+
+		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+		while ((vehicle = (struct object_datum *)object_iterator_next(&vehicles)) != NULL)
+		{
+			real d = distance_squared3d(&vehicle->object.position, &unit->object.position);
+
+			if (d < best)
+				best = d, nearest = vehicles.index;
+		}
+		if (nearest != NONE)
+		{
+			struct unit_definition *definition = unit_definition_get(object_get(nearest)->definition_index);
+			short k;
+
+			for (k = 0; k < definition->unit.seats.count; k++)
+			{
+				long occupant = NONE;
+				boolean can = unit_can_enter_seat(unit_index, nearest, k, &occupant);
+
+				platform_log("gp %ld seatsallowed: %s seat %d (%s): %s", (long)game_time_get(), tag_get_name(object_get(nearest)->definition_index),
+					(int)k, unit_seat_is_driver(nearest, k) ? "driver" : unit_seat_is_gunner(nearest, k) ? "gunner" : "passenger",
+					can ? "may enter" : "refused");
+			}
+		}
+		else
+			platform_log("gp %ld seatsallowed: no vehicle", (long)game_time_get());
+	}
 	else if (!strncmp(command, "grenades ", 9))
 	{
 		/* ("grenades F P S B CURRENT", build round 1: the player's grenade
@@ -3574,6 +3702,22 @@ static boolean gp_test_command(char const *command)
 	{
 		unit->object.shield_vitality = 1.0f;
 		unit->object.body_vitality = 1.0f;
+	}
+	else if (!strcmp(command, "camo") || !strncmp(command, "camo ", 5))
+	{
+		/* ("camo [X Y Z]": the player's active camouflage logged - whether he has it and how much of it is on; with a
+		point, he is put there first, on a powerup say) */
+		float x, y, z;
+
+		if (sscanf(command + 4, "%f %f %f", &x, &y, &z) == 3)
+		{
+			real_point3d at;
+
+			at.x = x, at.y = y, at.z = z;
+			object_set_position(unit_index, &at, NULL, NULL);
+		}
+		platform_log("gp %ld camo: %s, %.3f", (long)game_time_get(), TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? "on" : "off",
+			unit->unit.active_camouflage);
 	}
 	else if (!strcmp(command, "line"))
 		gp_line(unit_index, unit, "now");
@@ -3991,7 +4135,9 @@ void h3_gameplay_update(void)
 
 boolean h3_gameplay_test_command(char const *command)
 {
-	return gp_test_command(command);
+	boolean h3_vehicle_stall_test_command(char const *command);
+
+	return gp_test_command(command) || h3_vehicle_stall_test_command(command);
 }
 
 /* (hud1, tests only: Halo 2 mode's tick - "gp hold"'s count and the virtual
@@ -4129,6 +4275,39 @@ boolean h3_gameplay_ctf_flag_reset(long *ticks)
 	return TRUE;
 }
 
+/* (units.c's melee and grenade throw) on a Halo 3 level a camouflaged player's melee costs him 0.6 of his camouflage and a
+grenade thrown all of it down to the least, 0.05 - as a round fired costs its weapon's own amount (game_engine_weapon_fired) -,
+and it grows back as after a shot, a 120th an update. kind 0: a melee begun, 1: a grenade let go. HALO_H3_CAMO_DING=0: none */
+void h3_gameplay_camo_ding(long unit_index, int kind)
+{
+	struct unit_datum *unit;
+	char const *off = getenv("HALO_H3_CAMO_DING");
+
+	if ((off && !atoi(off)) || !h3_level_direct_loaded() || !game_engine_running() || unit_index == NONE)
+		return;
+	unit = unit_get(unit_index);
+	if (unit->unit.player_index == NONE || !TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) || unit->unit.active_camouflage < 0.05f)
+		return;
+	unit->unit.active_camouflage = MAX(0.05f, unit->unit.active_camouflage - (kind ? 1.0f : 0.6f));
+	unit->unit.cause_for_camo_regrowth = cause_for_camo_regrowth_default;
+	if (getenv("HALO_H3_SPEC_LOG"))
+		platform_log("h3 gameplay: %ld: camouflage after a %s: %.3f", (long)game_time_get(), kind ? "grenade" : "melee", unit->unit.active_camouflage);
+}
+
+
+/* (players.c's powerup pick-up) on a Halo 3 level the blue powerup's camouflage lasts 900 updates (30 s) from the pick-up, then
+fades out in 120 as this engine's does; the engine's own powerup lasted its tag's time. HALO_H3_CAMO_DING=0: the tag's */
+short h3_gameplay_powerup_ticks(short powerup_type, short ticks)
+{
+	char const *off = getenv("HALO_H3_CAMO_DING");
+
+	if ((off && !atoi(off)) || !h3_level_direct_loaded() || powerup_type != _equipment_powerup_active_camouflage || ticks <= 0)
+		return ticks;
+	if (getenv("HALO_H3_SPEC_LOG"))
+		platform_log("h3 gameplay: %ld: camouflage for %d updates (the powerup's own %d)", (long)game_time_get(), 30 * TICKS_PER_SECOND, (int)ticks);
+	return 30 * TICKS_PER_SECOND;
+}
+
 #else
 
 boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
@@ -4237,5 +4416,6 @@ long test_virtual_pad_game_tick(void)
 {
 	return -1;
 }
+
 
 #endif
