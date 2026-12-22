@@ -660,6 +660,25 @@ static boolean h2_hud_reticle_on_head(short local_player_index, long unit_index,
 	return across_squared < 0.12f * 0.12f;
 }
 
+/* whether the unit's weapon tracks its target as plasma does: its first
+trigger's tracking, Halo 2's weapon tag's, and a biped aimed at (a vehicle
+is not tracked by plasma, h2_projectiles.c) */
+static boolean h2_hud_plasma_tracks(long unit_index, long target_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	long weapon_index = unit->unit.current_weapon_index != NONE ? unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	struct weapon_definition const *definition;
+
+	if (weapon_index == NONE || !object_try_and_get(weapon_index) || target_index == NONE ||
+		!object_try_and_get_and_verify_type(target_index, _object_mask_biped))
+	{
+		return FALSE;
+	}
+	definition = weapon_definition_get(object_get(weapon_index)->definition_index);
+	return definition->weapon.triggers.count > 0 &&
+		h2_trigger_tracking(TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition)) == _h2_tracking_plasma;
+}
+
 /* whether a friendly unit is under the local player's reticle: in his weapon's
 autoaim range and angle (this engine's aim assist parameters, Halo 2's
 weapon tag's) and in sight. Aim assist itself looks for enemies only. */
@@ -1850,18 +1869,22 @@ static boolean h2_hud_text_draw(long table_index, char const *text, real x, real
 	struct h2_font_atlas const *atlas;
 	char const *c;
 	real width = 0.0f, pen, line;
+	boolean origin_steps;
 
 	if (!(pixels > 0.0f && pixels < 16.0f))
 		pixels = 1.0f;
 	unit = 1.0f / pixels;
 	if (!(atlas = h2_font_atlas_get(table_index, scale * pixels, &page)))
 		return FALSE;
+	/* (the Xbox disc's Conduit: a glyph steps on by its origin too, as the
+	menus' words do - h2_menu.c's line, h2_menu_make.c's font) */
+	origin_steps = h2_font_files_xbox() && !strncmp(atlas->file, "conduit", 7);
 	for (c = text; *c; c++)
 	{
 		long k = (long)(unsigned char)*c - 32;
 
 		if (k >= 0 && k < H2_FONT_ATLAS_GLYPHS)
-			width += atlas->glyphs[k].advance;
+			width += atlas->glyphs[k].advance + (origin_steps && atlas->glyphs[k].origin_x > 0.0f ? atlas->glyphs[k].origin_x : 0.0f);
 	}
 	/* (the display's pixels from here on) */
 	x *= pixels;
@@ -1888,7 +1911,7 @@ static boolean h2_hud_text_draw(long table_index, char const *text, real x, real
 				(real)g->x / (real)atlas->width, (real)g->y / (real)atlas->height, (real)(g->x + g->width) / (real)atlas->width,
 				(real)(g->y + g->height) / (real)atlas->height, color, 0);
 		}
-		pen += g->advance;
+		pen += g->advance + (origin_steps && g->origin_x > 0.0f ? g->origin_x : 0.0f);
 	}
 	return TRUE;
 }
@@ -4662,6 +4685,11 @@ int h2_hud_draw(
 	it is red for; only a precision weapon's HUD has a widget for it) */
 	if (state.target && h2_hud_reticle_on_head(local_player_index, unit_index, player_control_get_target_object_index(local_player_index)))
 		state.extra |= 1 << 2;
+	/* (flag 1, "autoaim - plasma": a weapon whose shots track as plasma
+	does - the plasma pistol's - with the enemy it is red for one they can
+	track, a biped: its HUD's tracking reticle then) */
+	if (state.target && h2_hud_plasma_tracks(unit_index, player_control_get_target_object_index(local_player_index)))
+		state.extra |= 1 << 1;
 	/* (Halo 2's engine flags: 0 the campaign alone, 1 the campaign in
 	co-op, 2 a free for all, 3 a team game) */
 	state.engine = game_engine_running() ? (game_engine_has_teams() ? 1 << 3 : 1 << 2) : game_is_cooperative() ? 1 << 1 : 1 << 0;

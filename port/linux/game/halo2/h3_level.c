@@ -267,7 +267,13 @@ enum
 	361236 surfaces, 502917 vertices with all of them) */
 	DEFAULT_VERTEX_BUDGET = 900000,
 	MAXIMUM_BSP_SURFACES = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD,
-	DEFAULT_SURFACE_BUDGET = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE - 3072,
+	/* (the instances' share of the structure BSP's room, MAXIMUM_BSP_SURFACES: at the old 131072 nine multiplayer
+	levels left instances out - Longshore 314, Icebox 542, Waterfall 323, Edge 102. HALO_H3_SURFACE_BUDGET=128000: as
+	before) */
+	DEFAULT_SURFACE_BUDGET = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD - 3072,
+	/* (the instances' budget before the room was raised: a level too big for the tag cache with the larger one is
+	made at least as before - level_make_fitted) */
+	EARLIER_SURFACE_BUDGET = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE - 3072,
 };
 
 /* ---------- structures */
@@ -13206,7 +13212,7 @@ static boolean curve_tables_made;
 
 H3_ALIGN static unsigned char const *curve_table(unsigned char curve)
 {
-	if (getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")))
+	if (HALO_ENV_TICK("HALO_H3_CURVES") && !atoi(HALO_ENV_TICK("HALO_H3_CURVES")))
 		return NULL;
 	if (curve != 3 && curve != 5)
 		return NULL;
@@ -13234,7 +13240,7 @@ H3_ALIGN static float detail_multiplier_drawn(void)
 {
 	float multiplier = env_float("HALO_H3_DETAIL_MULTIPLIER", 4.59479f);
 
-	return getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")) ? multiplier : sqrtf(multiplier);
+	return HALO_ENV_TICK("HALO_H3_CURVES") && !atoi(HALO_ENV_TICK("HALO_H3_CURVES")) ? multiplier : sqrtf(multiplier);
 }
 
 H3_ALIGN static float bitmap_scale_mean(struct build const *build, struct bitmap const *b)
@@ -22988,6 +22994,8 @@ static long fit_vertex_budget, fit_surface_budget;
 slots it may hand out; 0 no budget) */
 static long fit_slot_budget;
 static boolean fit_shared_vertex_light;
+/* (level_make_fitted: the instances' surface budget in place of DEFAULT_SURFACE_BUDGET; 0 that one) */
+static long fit_surface_default;
 /* (level_make_fitted) the last make was a level made in parts */
 static boolean parts_made_last;
 
@@ -23005,7 +23013,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 	long budget = fit_vertex_budget ? fit_vertex_budget :
 		getenv("HALO_H3_VERTEX_BUDGET") ? atol(getenv("HALO_H3_VERTEX_BUDGET")) : DEFAULT_VERTEX_BUDGET;
 	long surface_budget = fit_surface_budget ? fit_surface_budget :
-		getenv("HALO_H3_SURFACE_BUDGET") ? atol(getenv("HALO_H3_SURFACE_BUDGET")) : DEFAULT_SURFACE_BUDGET;
+		getenv("HALO_H3_SURFACE_BUDGET") ? atol(getenv("HALO_H3_SURFACE_BUDGET")) :
+		fit_surface_default ? fit_surface_default : DEFAULT_SURFACE_BUDGET;
 	long sky_cluster = 0, sky_cluster_size = -1;
 	boolean *modelled = NULL;
 
@@ -25752,8 +25761,11 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	struct h3_cache *cache = build->cache;
 	unsigned b;
 	long i;
+	/* (each flag's: a CTF flag stand placed for asymmetric games only 1, or no team's 2) */
+	unsigned char flag_spare[NETGAME_MAXIMUM_STARTS];
 
 	memset(ng, 0, sizeof(*ng));
+	memset(flag_spare, 0, sizeof(flag_spare));
 	for (i = 0; i < H3_STAND_IN_COUNT; i++)
 		ng->kit[i] = scene_pack_find(kit, h3_stand_ins[i].group, h3_stand_ins[i].ce);
 	if (getenv("HALO_H3_NO_NETGAME"))
@@ -26010,8 +26022,22 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					if (flag_type == 2)
 						f->team = ng->ball_count++;
 					if (flag_type == 0)
-						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f",
-							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2]);
+					{
+						/* (the placement's symmetry, just before its multiplayer properties: 0 every game, 1
+						symmetric games only, 2 asymmetric games only - the MCC and 360 files alike) */
+						unsigned char symmetry[4];
+
+						if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x34,
+								sizeof(symmetry), symmetry) && read32(symmetry) == 2)
+						{
+							flag_spare[ng->flag_count - 1] = 1;
+						}
+						else if (!(team >= 0 && team < 8))
+							flag_spare[ng->flag_count - 1] = 2;
+						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f%s",
+							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2],
+							flag_spare[ng->flag_count - 1] == 1 ? " (asymmetric games only)" : "");
+					}
 				}
 				continue;
 			}
@@ -26054,6 +26080,36 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			}
 			platform_log("h3 level: netgame: %ld two-way teleporters of channel %d joined", count, -1 - (int)channel);
 		}
+	}
+	/* CTF's flags: this engine's are symmetric - a flag at each team's stand, one-flag games swapping between
+	them -, so a stand Halo 3 places for asymmetric games only (Orbital's second team 0 stand) or for no team
+	(Turf's neutral stand, made team 0's) is left out when the team has a stand of its own; kept as the team's
+	stand if not. Two of a team were a "duplicate ctf flag", and only the first in the map's order was used
+	(Turf's flags stood at its asymmetric stands). HALO_H3_CTF_SYMMETRY=0: all, as before */
+	if (!(getenv("HALO_H3_CTF_SYMMETRY") && !atoi(getenv("HALO_H3_CTF_SYMMETRY"))))
+	{
+		long a, c, kept = 0;
+
+		for (a = 0; a < ng->flag_count; a++)
+		{
+			boolean other = FALSE;
+
+			for (c = 0; flag_spare[a] && ng->flags[a].type == 0 && c < ng->flag_count; c++)
+			{
+				if (c != a && ng->flags[c].type == 0 && ng->flags[c].team == ng->flags[a].team && !flag_spare[c])
+					other = TRUE;
+			}
+			if (other)
+			{
+				platform_log("h3 level: netgame: CTF flag stand of team %d at %.1f %.1f %.1f left out (%s)",
+					(int)ng->flags[a].team, ng->flags[a].position[0], ng->flags[a].position[1], ng->flags[a].position[2],
+					flag_spare[a] == 1 ? "asymmetric games only" : "no team's");
+				continue;
+			}
+			flag_spare[kept] = flag_spare[a];
+			ng->flags[kept++] = ng->flags[a];
+		}
+		ng->flag_count = kept;
 	}
 	ng->multiplayer = ng->start_count > 0;
 	if (ng->multiplayer)
@@ -29416,7 +29472,7 @@ the tags and BSP are more than the tag cache holds (Edge: 32 MB of tags and
 39 MB of BSP with all of its instanced geometry, 64 MB room): its surface
 and vertex budgets scaled down by the room over the BSP's bytes, at most
 three times. The instances left out are logged ("left out") */
-H3_ALIGN static boolean level_make_fitted(char const *maps_directory, char const *name, unsigned char *tags, unsigned long room,
+H3_ALIGN static boolean level_make_fitted_earlier(char const *maps_directory, char const *name, unsigned char *tags, unsigned long room,
 	unsigned char *header, struct h3_level_build_result *result)
 {
 	boolean ok;
@@ -29501,6 +29557,55 @@ H3_ALIGN static boolean level_make_fitted(char const *maps_directory, char const
 	fit_vertex_budget = fit_surface_budget = 0;
 	fit_slot_budget = 0;
 	fit_shared_vertex_light = FALSE;
+	return ok;
+}
+
+/* a level made with the instances' budget of the larger room (DEFAULT_SURFACE_BUDGET). One then too big for the tag
+cache (Edge: 56 MB of tags and 45 MB of BSP, 96 MB room) is made again with that budget scaled to the room, its
+instances' per-vertex light kept, when that still leaves more than the earlier budget; otherwise, or if that fails,
+as before the room was raised (EARLIER_SURFACE_BUDGET, then the steps above). Made first with the larger budget and
+too big, Edge's instances had their per-vertex light averaged. HALO_H3_SURFACE_BUDGET: that budget, the steps above
+alone */
+H3_ALIGN static boolean level_make_fitted(char const *maps_directory, char const *name, unsigned char *tags, unsigned long room,
+	unsigned char *header, struct h3_level_build_result *result)
+{
+	boolean ok;
+
+	fit_surface_default = 0;
+	if (getenv("HALO_H3_SURFACE_BUDGET"))
+		return level_make_fitted_earlier(maps_directory, name, tags, room, header, result);
+	fit_vertex_budget = fit_surface_budget = 0;
+	fit_slot_budget = 0;
+	fit_shared_vertex_light = FALSE;
+	ok = level_make(maps_directory, name, tags, room, header, result);
+	if (ok || !result->too_big || result->tags_overflowed)
+		return ok;
+	{
+		long margin = 256 * 1024;
+		double scale = (double)((long)room - result->tag_bytes - margin) / (double)(result->bsp_bytes > 0 ? result->bsp_bytes : 1) * 0.97;
+
+		if (scale > 0.05 && scale < 1.0 && result->surfaces * scale > EARLIER_SURFACE_BUDGET && result->vertices > 0)
+		{
+			fit_vertex_budget = (long)(result->vertices * scale);
+			fit_surface_budget = (long)(result->surfaces * scale);
+			platform_log("h3 level: %s: %ld KB of tags and %ld KB of BSP over %lu KB room: made again, the instances' budgets %ld surfaces, %ld vertices",
+				name, result->tag_bytes / 1024, result->bsp_bytes / 1024, room / 1024, fit_surface_budget, fit_vertex_budget);
+			pthread_mutex_lock(&direct.lock);
+			direct_ranges_free();
+			pthread_mutex_unlock(&direct.lock);
+			ok = level_make(maps_directory, name, tags, room, header, result);
+			fit_vertex_budget = fit_surface_budget = 0;
+			if (ok)
+				return ok;
+		}
+	}
+	platform_log("h3 level: %s: made again with the earlier instances' budget, %ld surfaces", name, (long)EARLIER_SURFACE_BUDGET);
+	pthread_mutex_lock(&direct.lock);
+	direct_ranges_free();
+	pthread_mutex_unlock(&direct.lock);
+	fit_surface_default = EARLIER_SURFACE_BUDGET;
+	ok = level_make_fitted_earlier(maps_directory, name, tags, room, header, result);
+	fit_surface_default = 0;
 	return ok;
 }
 
