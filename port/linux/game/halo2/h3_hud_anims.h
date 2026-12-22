@@ -58,4 +58,10 @@ is not drawn (not shown and not leaving, ended, or clear) */
 boolean h3_hud_anims_widget(long index, boolean shown, boolean flashing, short grenade, float const *externals, boolean swaps,
 	boolean dies, struct h3_hud_anim_pose *pose);
 
+/* the log's measure of the HUD's sprite making (HALO_H3_HUD_ANIMS_LOG=1):
+the clock (seconds; 0 when not logged), and the time since a reading of it
+added */
+double h3_hud_anims_clock(void);
+void h3_hud_anims_measure(double since);
+
 #endif

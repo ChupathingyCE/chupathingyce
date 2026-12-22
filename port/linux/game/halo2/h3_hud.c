@@ -2349,8 +2349,16 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					item_draw_window(item, x0, y0, x0 + wide, y0 + high, input_value(item->render.input, values), alpha);
 					continue;
 				}
-				if (!item->crop || !item_bake(item, values, (long)(wide / grow[0] * h3_hud.view_scale + 0.5f), (long)(high / grow[1] * h3_hud.view_scale + 0.5f)))
-					continue;
+				{
+					/* (the time the sprites' making takes, for the animations' log: a flash makes its sprite again) */
+					double made = h3_hud_anims_clock();
+					boolean baked = item->crop && item_bake(item, values, (long)(wide / grow[0] * h3_hud.view_scale + 0.5f),
+						(long)(high / grow[1] * h3_hud.view_scale + 0.5f));
+
+					h3_hud_anims_measure(made);
+					if (!baked)
+						continue;
+				}
 				if (posed)
 				{
 					item_turn[0] = pose.rotation[0];
@@ -2588,11 +2596,12 @@ int h3_hud_draw(
 		weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
 	/* (the animations': the HUD made anew for another unit, the pickups, and the warnings widgets flash by - the
 	shields out, each grenade kind with none left: the 360's bits 2..5 of their word, MCC's 8..11) */
+	if (!h3_hud.odst)
+		h3_hud_anims_begin(local_player_index, unit_index, weapon_index, values.grenade_counts);
 	if (h3_hud_anims_enabled() && !h3_hud.odst)
 	{
 		short kind;
 
-		h3_hud_anims_begin(local_player_index, unit_index, weapon_index, values.grenade_counts);
 		values.warnings[0] = (unsigned short)(values.shield <= 0.0f ? 0x0002 : 0);
 		for (kind = 0; kind < 4; kind++)
 		{

@@ -63,6 +63,7 @@ played - the HUD as before).
 
 void platform_log(char const *format, ...);
 real render_interpolation_fraction(void);
+unsigned long long vita_host_time_us(void);
 extern volatile unsigned long halo_settings_generation;
 
 /* ---------- constants */
@@ -164,6 +165,8 @@ static struct
 	float impulse_longest;             /* (the longest pickup animation read, milliseconds) */
 	struct anim_player players[ANIM_MAXIMUM_PLAYERS];
 	short player;
+	double made_seconds;               /* (the log's: the sprites' making since its last line) */
+	unsigned long made_frames;
 } anims;
 
 /* ---------- private code */
@@ -472,6 +475,17 @@ static double anim_now(void)
 
 /* ---------- public code */
 
+double h3_hud_anims_clock(void)
+{
+	return anim_log() ? 1.0e-6 * (double)vita_host_time_us() : 0.0;
+}
+
+void h3_hud_anims_measure(double since)
+{
+	if (since > 0.0)
+		anims.made_seconds += h3_hud_anims_clock() - since;
+}
+
 boolean h3_hud_anims_enabled(void)
 {
 	static unsigned long seen = ~0UL;
@@ -599,6 +613,13 @@ void h3_hud_anims_begin(short local_player_index, long unit_index, long weapon_i
 	}
 	p->frame++;
 	p->now = now;
+	if (local_player_index == 0 && anim_log() && ++anims.made_frames >= 600)
+	{
+		platform_log("h3 hud anims: sprites made in %.1f us a frame (%lu frames)", 1.0e6 * anims.made_seconds / (double)anims.made_frames,
+			anims.made_frames);
+		anims.made_seconds = 0.0;
+		anims.made_frames = 0;
+	}
 	if (p->weapon_index != weapon_index)
 	{
 		p->weapon_index = weapon_index;
