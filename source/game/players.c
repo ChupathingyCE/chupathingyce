@@ -3813,6 +3813,7 @@ static void player_reset_action_result(
 	return;
 }
 
+HALO2(boolean h2_dual_wield_ready_right(long unit_index, long weapon_index);)
 static boolean player_handle_weapon_swap(
 	long player_index)
 {
@@ -3833,9 +3834,9 @@ static boolean player_handle_weapon_swap(
 		the Xbox (mid-switch, the one still being put away); another
 		machine's player the one they selected, whose choice reaches the host
 		before its copy of them has finished switching */
-		if ((player->local_player_index != NONE ?
+		if ((HALO2(h2_dual_wield_ready_right(player->unit_index, player->action_object_index) ||) (player->local_player_index != NONE ?
 				unit_drop_current_weapon(player->unit_index, TRUE) :
-				unit_drop_selected_weapon(player->unit_index)) &&
+				unit_drop_selected_weapon(player->unit_index))) &&
 			unit_add_weapon_to_inventory(
 				player->unit_index,
 				player->action_object_index,
@@ -3853,6 +3854,7 @@ static boolean player_handle_weapon_swap(
 		break;
 
 	case _player_action_result_add_weapon_to_inventory:
+		HALO2((void)h2_dual_wield_ready_right(player->unit_index, player->action_object_index); /* port: Halo 2's hands made ready for it */)
 		if (unit_add_weapon_to_inventory(
 			player->unit_index,
 			player->action_object_index,
@@ -5020,6 +5022,7 @@ void players_update_before_game(
 					weapon_index = unit_inventory_get_weapon(
 						player->unit_index,
 						unit_get(player->unit_index)->unit.current_weapon_index);
+					HALO2({ extern boolean h2_assault_carrier_action(long, long, unsigned long *, real *, short *); /* port: Halo 2's Assault, the bomb carrier's controls as Halo 2's - the weapon swap drops the bomb, the trigger swings it, no grenades - in place of the rule below (h2_assault.c) */ if (h2_assault_carrier_action(player->unit_index, weapon_index, &action->control_flags, &action->primary_trigger, &action->desired_weapon_index)) weapon_index = NONE; })
 					if (weapon_index != NONE && weapon_must_be_readied(weapon_index))
 					{
 						if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) ||

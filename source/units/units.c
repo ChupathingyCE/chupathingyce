@@ -3139,6 +3139,7 @@ boolean unit_can_enter_seat(
 	{
 		result = FALSE;
 	}
+	HALO2({ extern boolean h2_assault_refuses_seat(long unit_index, long target_unit_index, short seat_index); if (h2_assault_refuses_seat(unit_index, target_unit_index, seat_index)) result = FALSE; /* port: Halo 2's Assault, the bomb carrier takes no driver's or gunner's seat (h2_assault.c) */ })
 
 	child_object_index = target_unit->object.first_child_object_index;
 
@@ -7993,6 +7994,7 @@ short unit_inventory_next_weapon(
 		delta);
 }
 
+HALO2(boolean h2_dual_wield_stays_dropped(long weapon_index); /* port: Halo 2: a dual-wieldable weapon out of rounds stays where it is dropped */)
 boolean unit_drop_current_weapon(
 	long unit_index,
 	boolean immediate)
@@ -8015,7 +8017,7 @@ boolean unit_drop_current_weapon(
 		unit->unit.current_weapon_index = NONE;
 		unit->unit.desired_weapon_index = unit_weapon_next_index(unit_index, NONE, 0);
 		
-		if (!weapon_can_be_fired(current_weapon_index))
+		if (!weapon_can_be_fired(current_weapon_index) HALO2(&& !h2_dual_wield_stays_dropped(current_weapon_index)))
 		{
 			object_delete(current_weapon_index);
 		}
@@ -8046,7 +8048,7 @@ boolean unit_drop_selected_weapon(
 	unit->unit.weapon_object_indices[slot] = NONE;
 	unit->unit.desired_weapon_index = unit->unit.current_weapon_index!=NONE ?
 		unit->unit.current_weapon_index : unit_weapon_next_index(unit_index, NONE, 0);
-	if (!weapon_can_be_fired(weapon_index))
+	if (!weapon_can_be_fired(weapon_index) HALO2(&& !h2_dual_wield_stays_dropped(weapon_index)))
 	{
 		object_delete(weapon_index);
 	}
@@ -9423,6 +9425,7 @@ void unit_cause_player_melee_damage(
 					((real)inner_component_i + (real)outer_index * perpendicular.j) * 0.1f;
 				ray.k = unit->unit.aiming_vector.k * 0.8f +
 					((real)outer_index * perpendicular.k + (real)inner_index * cross.k) * 0.1f;
+				HALO2({ boolean h2_spec_melee_pyramid_ray(long, long, long, real_vector3d *); /* port: a Halo 2 weapon's strike reaches over its damage pyramid (h2_spec_play.c) */ h2_spec_melee_pyramid_ray(unit_index, outer_index, inner_index, &ray); })
 #ifdef HALO_GAME_BROWSER
 				/* port: a Bomb game type's melee reach trait (game_engine_bomb.c) */
 				if (melee_reach!=1.f)
