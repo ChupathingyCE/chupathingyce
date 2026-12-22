@@ -92,6 +92,9 @@ skin's words' height below the one before.
 #include "game/game_modes.h"
 #include "network_rules.h"
 #include "../../src/p2p.h"
+#include "../../src/delta_services/delta_services.h"
+#include "../../src/delta_services/delta_social.h"
+#include "../../src/delta_services/adapters/delta_adapters.h"
 #include "lang.h"
 #include "units/units.h"
 #include "networking/network_game_manager.h"
@@ -1053,9 +1056,13 @@ enum
 	_h2_menu_dialog_campaign = 0,
 	_h2_menu_dialog_media,
 	_h2_menu_dialog_modes,
+	/* (Xbox Live's FRIENDS: the Delta profile's friends, ark_halo2.c) */
+	_h2_menu_dialog_friends,
 };
 static short h2_menu_dialog;
 static char h2_menu_target[32];
+/* (the friends count last logged) */
+static int h2_menu_friends_said = -100;
 /* (the words of Halo 2's own menu are its map's language - MCC's English -:
 these rows and dialogs in that language too, never a mix; T's otherwise) */
 static boolean h2_menu_words_english;
@@ -4440,6 +4447,37 @@ static void h2_menu_campaign_refresh(short screen)
 	shown->item_count = 0;
 	/* (MEDIA's and EXTRAS' dialogs: CAMPAIGN OPTIONS' look, their own
 	header and items) */
+	/* (Xbox Live's FRIENDS: a row a friend - their Delta Tag, what they're
+	doing below it -, or one row saying why there are none) */
+	if (h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		struct delta_social_friend friends[ARK_MENU_FRIENDS_MOST];
+		struct ark_menu_live live;
+		int found = ark_halo2_menu_friends(friends, ARK_MENU_FRIENDS_MOST), rows = found > 0 ? found : 1;
+
+		snprintf(shown->header, sizeof(shown->header), "%s", h2_menu_words("FRIENDS"));
+		/* (the player first: their name, and Delta's line for them -
+		signed in or not, friends on, the playlist - beside it) */
+		ark_halo2_menu_live(player_models_first_profile(), &live);
+		snprintf(shown->items[count], sizeof(shown->items[0]), "%s", live.player.name);
+		snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "%s", "you");
+		ark_halo2_menu_live_line(&live, shown->descriptions[count], sizeof(shown->descriptions[0]));
+		count++;
+		for (k = 0; k < rows && count < H2_MENU_MAXIMUM_ITEMS; k++)
+		{
+			snprintf(shown->items[count], sizeof(shown->items[0]), "%s", friends[k].name);
+			snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "friend:%s", found > 0 ? friends[k].handle : "");
+			snprintf(shown->descriptions[count], sizeof(shown->descriptions[0]), "%s", friends[k].status);
+			count++;
+		}
+		shown->item_count = count;
+		if (found != h2_menu_friends_said)
+		{
+			h2_menu_friends_said = found;
+			platform_log("h2 menu: friends: %d (%s)", found, found >= 0 ? "Delta" : delta_service_result_text(found));
+		}
+		return;
+	}
 	if (h2_menu_dialog != _h2_menu_dialog_campaign)
 	{
 		snprintf(shown->header, sizeof(shown->header), "%s",
@@ -4741,6 +4779,14 @@ static void h2_menu_choose(short screen, long item)
 	}
 	/* (a dialog's item: Halo 2's menu left for this engine's main menu, that
 	screen opened over it) */
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		/* (joining a friend from here comes with invites in this game,
+		delta_social.h) */
+		platform_log("h2 menu: friends: %s chosen (%s)", id, delta_service_not_yet(DELTA_SERVICE_SOCIAL));
+		h2_menu_sound(_h2_menu_sound_error);
+		return;
+	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog != _h2_menu_dialog_campaign)
 	{
 		for (k = 0; k < (long)NUMBEROF(h2_menu_dialog_items); k++)
@@ -5720,6 +5766,25 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		h2_menu_squad.states[0][0] = 0;
 		rows = 1;
 	}
+	/* (Delta: the profile's FRIENDS last, how many are on in its name;
+	ark_halo2.c) */
+	if (rows < H2_MENU_MAXIMUM_ITEMS)
+	{
+		struct delta_social_summary summary;
+
+		delta_social_summarize(&summary);
+		if (summary.state == DELTA_SERVICE_OK && summary.friends)
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s (%d ONLINE)", h2_menu_words("FRIENDS"), summary.online);
+		else
+			snprintf(screen->items[rows], H2_MENU_WORDS, "%s", h2_menu_words("FRIENDS"));
+		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_friends");
+		delta_social_summary_line(&summary, screen->descriptions[rows], H2_MENU_DESCRIPTION);
+		h2_menu_squad.games[rows] = NONE;
+		h2_menu_squad.maps[rows][0] = 0;
+		h2_menu_squad.type_words[rows][0] = 0;
+		h2_menu_squad.states[rows][0] = 0;
+		rows++;
+	}
 	return rows;
 }
 
@@ -5862,6 +5927,14 @@ static void h2_menu_squad_choose(long item)
 	{
 		struct p2p_lobby_entry const *entry;
 
+		/* (FRIENDS: the Delta friends, in CAMPAIGN OPTIONS' look) */
+		if (item >= 0 && item < h2_menu_squad.rows &&
+			!strcmp(h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].item_ids[item], "delta_friends"))
+		{
+			h2_menu_dialog = _h2_menu_dialog_friends;
+			h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+			return;
+		}
 		if (item < 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
 		{
 			h2_menu_sound(_h2_menu_sound_error);
@@ -6086,6 +6159,52 @@ static void h2_menu_update(unsigned long now)
 		{
 			if (!h2_menu_item_unavailable(screen, s->item_ids[k]))
 				h2_menu.focus[screen] = k;
+		}
+	}
+	/* (Delta on the main menu: XBOX LIVE's line says who plays, their
+	friends and the playlist, from the Delta services - ark_halo2.c -, a
+	few times a second) */
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta())
+	{
+		static unsigned long said;
+
+		if (!said || now - said >= 500)
+		{
+			struct ark_menu_live live;
+			long k;
+
+			said = now | 1;
+			for (k = 0; k < s->item_count; k++)
+			{
+				if (!strcmp(s->item_ids[k], "xbox_live"))
+				{
+					static char logged[H2_MENU_DESCRIPTION];
+
+					ark_halo2_menu_live(player_models_first_profile(), &live);
+					ark_halo2_menu_live_line(&live, s->descriptions[k], H2_MENU_DESCRIPTION);
+					if (strcmp(logged, s->descriptions[k]))
+					{
+						snprintf(logged, sizeof(logged), "%s", s->descriptions[k]);
+						platform_log("h2 menu: xbox live: %s", logged);
+					}
+				}
+			}
+		}
+	}
+	/* (Xbox Live's FRIENDS: open or not, told once as it changes; its rows
+made again as the Delta state comes) */
+	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends);
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	{
+		static unsigned long made;
+
+		if (!made || now - made >= 500)
+		{
+			made = now | 1;
+			h2_menu_campaign_refresh(screen);
+			count = s->item_count;
+			if (*focus >= count)
+				*focus = count - 1;
 		}
 	}
 	if (screen == H2_MENU_SCREEN_BROWSER)
@@ -7904,6 +8023,9 @@ enum
 	H2_PCR_READ_MILLISECONDS = 250,
 	/* (the time the report is read again for after it opens: the host's last numbers) */
 	H2_PCR_SETTLE_MILLISECONDS = 5000,
+	/* (a report is drawn every frame while it is up: one not drawn for this
+	long belongs to a game that is over) */
+	H2_PCR_STALE_MILLISECONDS = 3000,
 };
 
 static struct
@@ -7913,6 +8035,10 @@ static struct
 	long offset;        /* the first row shown */
 	long focus;         /* the row focused (the pvp page's player) */
 	unsigned long opened, read_time;
+	/* when the report was last drawn: a report not drawn for a while was
+	another game's (the game went on to its lobby and its next game with no
+	frame of this in between to close it) */
+	unsigned long drawn;
 	char said[128];
 	/* B asks first, as Halo 2 does: the question up, its row (0 stay, 1 leave) */
 	boolean asking;
@@ -8135,7 +8261,7 @@ boolean h2_menu_postgame_wanted(void)
 
 boolean h2_menu_postgame_up(void)
 {
-	return h2_pcr.up;
+	return h2_pcr.up && system_milliseconds() - h2_pcr.drawn < H2_PCR_STALE_MILLISECONDS;
 }
 
 /* (game_engine.c, for its own A and B on the scores) what the player chose on
@@ -8821,6 +8947,15 @@ static int h2_menu_postgame_draw_inner(void)
 		}
 		return FALSE;
 	}
+	/* (the last game's report, never closed: a joined player's game goes from
+	its report to the lobby and the next game without a frame here, and the
+	next game's report then showed the last one's rows and page) */
+	if (h2_pcr.up && now - h2_pcr.drawn >= H2_PCR_STALE_MILLISECONDS)
+	{
+		platform_log("h2 pcr: the last game's report closed (last drawn %lu ms ago)", now - h2_pcr.drawn);
+		memset(&h2_pcr, 0, sizeof(h2_pcr) - sizeof(h2_pcr.report));
+	}
+	h2_pcr.drawn = now;
 	/* (the game's record as it ended: read again for its first seconds, as
 	the host's last numbers come, then kept - a dedicated host goes back to
 	its lobby and on to its next game while this is up, and its players'
