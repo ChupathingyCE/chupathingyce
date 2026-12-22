@@ -2257,6 +2257,31 @@ static boolean line_start(char const *line)
 		}
 		return FALSE;
 	}
+	if (!strcmp(word, "roll"))
+	{
+		/* "roll NAME DEG": a layout thing turned DEG degrees about its forward and stilled (180: on its roof, 90: on its side) */
+		char name[32];
+		float degrees;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f", name, &degrees) == 2 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index))
+		{
+			struct object_datum *object = object_get(thing->object_index);
+			real_vector3d forward = object->object.forward, up = object->object.up;
+			real_point3d at = object->object.position;
+			real angle = degrees * (real)(3.14159265358979 / 180.0);
+
+			rotate_vector_about_axis(&up, &forward, (real)sin(angle), (real)cos(angle));
+			normalize3d(&up);
+			at.z += 1.0f;
+			object_set_position(thing->object_index, &at, &forward, &up);
+			object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+			object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
+			platform_log("range: roll %s %.0f: up %.3f %.3f %.3f", name, degrees, (double)up.i, (double)up.j, (double)up.k);
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "blast"))
 	{
 		char what[160] = "";
@@ -2910,6 +2935,7 @@ static boolean line_update(void)
 			range_flags_now = 0;
 			range_forward_now = 0.0f;
 			test_input_hold_melee(0);
+			test_input_hold_action(0);
 			return FALSE;
 		}
 		/* (aimat=NAME:H - the player aimed H wu above a layout thing's feet each tick) */
@@ -2965,6 +2991,8 @@ static boolean line_update(void)
 			extern void test_input_hold_action(int hold);
 
 			test_input_hold_melee(trace_press_now(t, "melee"));
+			/* (action: the action button held - a seat, a pick up, a flip) */
+			test_input_hold_action(trace_press_now(t, "action"));
 		}
 		object_get_origin(TR.object_index, &at);
 		if (o->object.type == _object_type_biped || o->object.type == _object_type_vehicle)
@@ -2996,6 +3024,10 @@ static boolean line_update(void)
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
 			rounds, reserve, frags, plasmas, mag_state, mag_timer, ctl, melee_ticks, throw_state, trig_state, trig_flags, no_melee);
+		/* (a vehicle's up and spin: a flip back over, a roll) */
+		if (o->object.type == _object_type_vehicle)
+			snprintf(line + strlen(line), sizeof(line) - strlen(line), " up %.3f spin %.3f", (double)o->object.up.k,
+				(double)magnitude3d(&o->object.angular_velocity) * RANGE_TICKS_PER_SECOND);
 		if (TR.also[0])
 		{
 			struct range_thing *also = thing_find(TR.also);
