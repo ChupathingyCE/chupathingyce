@@ -46,6 +46,9 @@ void h3_hud_anims_weapon(long weapon_index, long rounds);
 /* the pickups whose animations are still played: bits 0..3 a grenade of
 the kind, bit 4 rounds for the weapon whose HUD is drawn */
 unsigned short h3_hud_anims_pickups(void);
+/* what the last pickup gave: grenades of the kind (NONE: rounds for the
+weapon whose HUD is drawn) */
+long h3_hud_anims_gained(short grenade);
 
 /* a widget this frame: shown - its states hold -, flashing - one of its
 warnings is on -, its grenade kind (NONE: not a grenade's), its two external

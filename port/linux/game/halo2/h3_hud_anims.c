@@ -149,8 +149,10 @@ struct anim_player
 	double now;
 	short grenades[4];
 	double grenade_time[4];      /* (when a grenade of the kind was last picked up; < 0 never) */
-	struct { long weapon_index; long rounds; double time; unsigned long frame; } weapons[ANIM_MAXIMUM_WEAPONS];
+	short grenade_gained[4];
+	struct { long weapon_index; long rounds, gained; double time; unsigned long frame; } weapons[ANIM_MAXIMUM_WEAPONS];
 	double pickup_time;          /* (of the weapon whose HUD is drawn) */
+	long pickup_gained;
 };
 
 static struct
@@ -605,10 +607,14 @@ void h3_hud_anims_begin(short local_player_index, long unit_index, long weapon_i
 	for (k = 0; k < 4; k++)
 	{
 		if (grenade_counts[k] > p->grenades[k])
+		{
 			p->grenade_time[k] = now;
+			p->grenade_gained[k] = (short)(grenade_counts[k] - p->grenades[k]);
+		}
 		p->grenades[k] = grenade_counts[k];
 	}
 	p->pickup_time = -1.0;
+	p->pickup_gained = 0;
 }
 
 void h3_hud_anims_weapon(long weapon_index, long rounds)
@@ -617,6 +623,7 @@ void h3_hud_anims_weapon(long weapon_index, long rounds)
 	int k, spare = 0;
 
 	p->pickup_time = -1.0;
+	p->pickup_gained = 0;
 	if (weapon_index == NONE)
 		return;
 	for (k = 0; k < ANIM_MAXIMUM_WEAPONS && p->weapons[k].weapon_index != weapon_index; k++)
@@ -633,10 +640,21 @@ void h3_hud_anims_weapon(long weapon_index, long rounds)
 		p->weapons[k].time = -1.0;
 	}
 	if (rounds > p->weapons[k].rounds)
+	{
 		p->weapons[k].time = p->now;
+		p->weapons[k].gained = rounds - p->weapons[k].rounds;
+	}
 	p->weapons[k].rounds = rounds;
 	p->weapons[k].frame = p->frame;
 	p->pickup_time = p->weapons[k].time;
+	p->pickup_gained = p->weapons[k].gained;
+}
+
+long h3_hud_anims_gained(short grenade)
+{
+	struct anim_player const *p = &anims.players[anims.player];
+
+	return grenade >= 0 && grenade < 4 ? p->grenade_gained[grenade] : p->pickup_gained;
 }
 
 unsigned short h3_hud_anims_pickups(void)

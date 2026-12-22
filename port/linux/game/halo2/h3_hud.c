@@ -1388,8 +1388,8 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_HEAT: return 255.0f * values->heat;
 	case CHUD_INPUT_BATTERY: return 100.0f * values->battery;
 	case CHUD_INPUT_AUTOAIM: return values->autoaim;
-	/* (a pickup's number - the count's twin that swells and fades -: the count as it now is; not measured) */
-	case CHUD_INPUT_PICKUP: return values->grenade != NONE ? (float)values->grenade_counts[values->grenade] : values->total;
+	/* (a pickup's number - the count's twin that swells and fades -: what the pickup gave) */
+	case CHUD_INPUT_PICKUP: return h3_hud_anims_enabled() ? (float)h3_hud_anims_gained(values->grenade) : 0.0f;
 	case CHUD_INPUT_GRENADE_COUNT: return values->grenade != NONE ? (float)values->grenade_counts[values->grenade] : 0.0f;
 	case CHUD_INPUT_BUDGET_FRACTION: return 255.0f * values->budget_fraction;
 	case CHUD_INPUT_BUDGET_LEFT: return values->budget_left;
@@ -2319,6 +2319,17 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				if (definition == h3_hud.sandbox_definition && item->render.input == CHUD_INPUT_BUDGET_LEFT)
 					text_draw(text, x - text_width(text, 9.0f * fabsf(scale[1])), y - 9.0f * fabsf(scale[1]), 9.0f * fabsf(scale[1]),
 						output_color(&item->render, 0), alpha);
+				/* (a pickup's "+N": grown about the middle of the text as it is at rest) */
+				else if (item->render.input == CHUD_INPUT_PICKUP)
+				{
+					float rest = 9.0f * fabsf(scale[1]) / grow[1], tall = 9.0f * fabsf(scale[1]);
+					float middle_x, middle_y;
+
+					snprintf(text, sizeof(text), "+%ld", (long)(value + 0.5f));
+					middle_x = x + 0.5f * text_width(text, rest);
+					middle_y = y + 6.0f * scale[1] / grow[1] + 0.5f * rest;
+					text_draw(text, middle_x - 0.5f * text_width(text, tall), middle_y - 0.5f * tall, tall, output_color(&item->render, 0), alpha);
+				}
 				else
 					text_draw(text, x, y + 6.0f * scale[1], 9.0f * fabsf(scale[1]), output_color(&item->render, 0), alpha);
 				if (log)
