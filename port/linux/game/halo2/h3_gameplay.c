@@ -32,6 +32,7 @@ Xenia:
   @equip gp stats          the player's rules as made (once)
   @equip gp hurt POINTS    POINTS of plain damage on the player (no effect, no direction)
   @equip gp heal           shields and body full
+  @equip gp put X Y Z YAW  the player put at X Y Z exactly, facing YAW degrees
   @equip gp line           one line now
   @equip gp script FILE    FILE's "TICKS COMMAND" lines, each that many ticks on
   @equip gp armed FILE     the same, once the player holds a weapon in a game
@@ -2186,6 +2187,35 @@ static boolean gp_test_command(char const *command)
 		if (file)
 			fclose(file);
 		platform_log("gp %ld: rays %s: %ld tests, %ld hits", (long)game_time_get(), command + 5, count, hits);
+	}
+	else if (!strncmp(command, "put ", 4))
+	{
+		/* ("put X Y Z YAW": the player put at X Y Z as given, facing YAW
+		degrees - "tp" puts him on the level's own ground under the point,
+		which is not where a floor made of an object is) */
+		float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f;
+		real_point3d at;
+		real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
+
+		if (sscanf(command + 4, "%f %f %f %f", &x, &y, &z, &yaw) >= 3)
+		{
+			struct player_control *player_control_get(short local_player_index);
+			struct player_control *control = player_control_get(gp_local_player);
+			float turned = fmodf(yaw * 0.017453292f, 2.0f * (float)_pi);
+
+			if (!(turned >= 0.0f))
+				turned += 2.0f * (float)_pi;
+			if (!(turned >= 0.0f && turned < 2.0f * (float)_pi))
+				turned = 0.0f;
+			at.x = x, at.y = y, at.z = z;
+			forward.i = (real)cos(turned);
+			forward.j = (real)sin(turned);
+			forward.k = 0.0f;
+			object_set_position(unit_index, &at, &forward, &up);
+			if (control)
+				control->desired_angles.yaw = turned, control->desired_angles.pitch = 0.0f;
+			platform_log("gp %ld: put %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), x, y, z, yaw);
+		}
 	}
 	else if (!strncmp(command, "tp ", 3))
 	{
