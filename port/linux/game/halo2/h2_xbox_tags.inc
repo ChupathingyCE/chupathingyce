@@ -22,6 +22,18 @@ static struct h2x_span const h2x_phmo_rigid_body_spans[] =
 };
 static struct h2x_struct const h2x_phmo_rigid_body = H2X_STRUCT_SPANS(0xA0, 0x90, h2x_phmo_rigid_body_spans);
 
+/* a sphere (MCC 0xA0, the Xbox's 0x80): name, material and the rest to
+0x20; its havok header 12 bytes and the radius after it (MCC 0x38, after
+24); a second header of 16 bytes (MCC 32), then the rotation's three rows
+and the translation - its centre (MCC 0x60, 0x90) */
+static struct h2x_span const h2x_phmo_sphere_spans[] =
+{
+	{ 0x00, 0x00, 0x20 },
+	{ 0x38, 0x2C, 0x04 },
+	{ 0x60, 0x40, 0x40 },
+};
+static struct h2x_struct const h2x_phmo_sphere = H2X_STRUCT_SPANS(0xA0, 0x80, h2x_phmo_sphere_spans);
+
 /* a box (MCC 0xB0, the Xbox's 0x90): name, material and the rest to 0x20;
 two havok headers of 16 bytes where MCC's are 32 - the half extents after
 the first (MCC 0x40), the rotation and translation after the second (MCC
@@ -97,6 +109,7 @@ static struct h2x_span const h2x_phmo_spans[] =
 static struct h2x_block const h2x_phmo_blocks[] =
 {
 	{ 0x38, 0x38, &h2x_phmo_rigid_body },
+	{ 0x48, 0x48, &h2x_phmo_sphere },
 	{ 0x58, 0x58, &h2x_phmo_pill },
 	{ 0x60, 0x60, &h2x_phmo_box },
 	{ 0x70, 0x70, &h2x_phmo_polyhedron },
