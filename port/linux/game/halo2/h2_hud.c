@@ -73,6 +73,7 @@ the screen in four mirrored quarters, dim, red).
 #include "render/render_cameras_internal.h"
 #include "h2_projectiles.h"
 #include "h2_territories.h"
+#include "h2_assault.h"
 #include "h2_cache.h"
 #include "h2_build_heap.h"
 #include "cutscene/cinematics.h"
@@ -282,6 +283,7 @@ static void h2_hud_pictures_let_go(void);
 void h2_hud_map_unloaded(void)
 {
 	h2_hud_pictures_let_go();
+	h2_font_atlases_let_go();
 	if (h2_hud_loaded.count)
 		platform_log("h2 hud: %ld textures (%lu KB) let go with the map", h2_hud_loaded.count, h2_hud_loaded.bytes / 1024);
 	h2_hud_loaded_discard();
@@ -1811,6 +1813,102 @@ static void h2_hud_font_draw_timed(char const *text, real x, real y, real height
 	h2_hud_font_flush();
 }
 
+/* ---------- the text widgets in Halo 2's own fonts
+
+The text widgets of Halo 2's HUDs all name the default font (their font
+fields 0, every nhdt of the MCC files read): the HUD message font, Conduit.
+Their text is drawn in it from the player's font files at the display's
+pixels (h2_font_atlas_get: the family's size nearest the screen's, a texel
+a pixel), every glyph on whole pixels. Without the font files: the stroke
+font. */
+enum
+{
+	/* (font_table.txt's lines: Halo 2's font ids) */
+	H2_HUD_FONT_SPLIT_SCREEN_MESSAGE = 5,
+	H2_HUD_FONT_FULL_SCREEN_MESSAGE = 6,
+};
+
+/* a text in font `table_index` (its baseline at y, justified at x: 0
+left, 1 centred, 2 right) at the HUD's scale: FALSE not drawn (no font).
+(The HUD's units are the 480 lines' (h2_hud_view_scale); the font is made
+at the display's pixels, halo_screen_pixel_scale, and each glyph put on
+the display's whole pixels) */
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+float halo_screen_pixel_scale(void);
+#else
+#define halo_screen_pixel_scale() 1.0f
+#endif
+
+static boolean h2_hud_text_draw(long table_index, char const *text, real x, real baseline, real scale, long justification, pixel32 color)
+{
+	struct bitmap_data *page = NULL;
+	real pixels = (real)halo_screen_pixel_scale(), unit;
+	struct h2_font_atlas const *atlas;
+	char const *c;
+	real width = 0.0f, pen, line;
+
+	if (!(pixels > 0.0f && pixels < 16.0f))
+		pixels = 1.0f;
+	unit = 1.0f / pixels;
+	if (!(atlas = h2_font_atlas_get(table_index, scale * pixels, &page)))
+		return FALSE;
+	for (c = text; *c; c++)
+	{
+		long k = (long)(unsigned char)*c - 32;
+
+		if (k >= 0 && k < H2_FONT_ATLAS_GLYPHS)
+			width += atlas->glyphs[k].advance;
+	}
+	/* (the display's pixels from here on) */
+	x *= pixels;
+	if (justification == 2)
+		x -= width;
+	else if (justification == 1)
+		x -= 0.5f * width;
+	pen = h2_hud_floor(x + 0.5f);
+	line = h2_hud_floor(baseline * pixels + 0.5f);
+	for (c = text; *c; c++)
+	{
+		long k = (long)(unsigned char)*c - 32;
+		struct h2_font_atlas_glyph const *g;
+		real gx, gy;
+
+		if (k < 0 || k >= H2_FONT_ATLAS_GLYPHS)
+			continue;
+		g = &atlas->glyphs[k];
+		if (g->width)
+		{
+			gx = h2_hud_floor(pen + g->origin_x + 0.5f);
+			gy = line - h2_hud_floor(g->origin_y + 0.5f);
+			h2_hud_quad_blend(page, gx * unit, gy * unit, (gx + (real)g->width) * unit, (gy + (real)g->height) * unit,
+				(real)g->x / (real)atlas->width, (real)g->y / (real)atlas->height, (real)(g->x + g->width) / (real)atlas->width,
+				(real)(g->y + g->height) / (real)atlas->height, color, 0);
+		}
+		pen += g->advance;
+	}
+	return TRUE;
+}
+
+/* (the stroke font's places and sizes, measured on MCC's frames) a text
+widget's text in Halo 2's HUD font - its widgets' "default", the font
+table's full screen HUD message font (its split screen one for a split
+screen) - its capitals `cap` units tall, their top at `cap_top`: FALSE not
+drawn */
+static boolean h2_hud_text_draw_capped(char const *text, real x, real cap_top, real cap, real scale, long justification, pixel32 color)
+{
+	long font = local_player_count() > 1 ? H2_HUD_FONT_SPLIT_SCREEN_MESSAGE : H2_HUD_FONT_FULL_SCREEN_MESSAGE;
+	static real caps[2] = { -1.0f, -1.0f };
+	real *font_cap = &caps[font == H2_HUD_FONT_FULL_SCREEN_MESSAGE];
+
+	/* (the font at the size whose capitals are `cap`: its own capitals'
+	height read once) */
+	if (*font_cap < 0.0f)
+		*font_cap = h2_font_cap_height(font);
+	if (*font_cap <= 0.0f)
+		return FALSE;
+	return h2_hud_text_draw(font, text, x, cap_top + cap * scale, scale * cap / *font_cap, justification, color);
+}
+
 /* a scoreboard's string (the variant's name, the time left) in this
 engine's HUD font, justified at the widget's point */
 static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widget const *f, struct h2_hud_state const *state)
@@ -1841,6 +1939,8 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 			text[i] = c < 0x80 ? (char)c : '?';
 		}
 		text[i] = 0;
+		/* (Assault's: its mode's whole name, the variant's cut short) */
+		h2_assault_display_name(&global_variant, text, sizeof(text));
 		/* (a variant without a name: its game's, as Halo 2 names them) */
 		if (!text[0])
 		{
@@ -1857,8 +1957,13 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 	if (!text[0])
 		return;
 	h2_hud_point(local_player_index, f, &point, &scale);
-	/* (the scoreboard's: the stroke font, 20 units of cap height, its top
-	about 11 units under the widget's point, its right edge 3.5 in - the owner's frames) */
+	/* (the scoreboard's: 20 units of cap height, its top about 11 units
+	under the widget's point, its right edge 3.5 in - the owner's frames) */
+	if (h2_hud_text_draw_capped(text, (real)point.x - (f->justification == 2 ? 3.5f * scale : 0.0f), (real)point.y + 10.1f * scale,
+		20.0f, scale, f->justification, h2_hud_tinted(0xCCFFFFFFUL, 1)))
+	{
+		return;
+	}
 	h2_hud_font_draw(text, (real)point.x - (f->justification == 2 ? 3.5f * scale : 0.0f), (real)point.y + 10.1f * scale, 20.0f * scale,
 		f->justification, h2_hud_tinted(0xCCFFFFFFUL, 1), 0.14f);
 }
@@ -1909,6 +2014,11 @@ static void h2_hud_draw_text(short local_player_index, struct h2_hud_widget cons
 
 		real row = f->text_input == H2_HUD_TEXT_OTHER_SCORE ? 36.0f : 0.0f;
 
+		if (h2_hud_text_draw_capped(text, (real)point.x - (score && f->justification == 2 ? 8.0f * scale : 0.0f),
+			(real)point.y + ((score ? 11.6f : 10.2f) + row) * scale, score ? 20.0f : 22.4f, scale, f->justification, color))
+		{
+			return;
+		}
 		h2_hud_font_draw(text, (real)point.x - (score && f->justification == 2 ? 8.0f * scale : 0.0f),
 			(real)point.y + ((score ? 11.6f : 10.2f) + row) * scale, (score ? 20.0f : 22.4f) * scale, f->justification, color, 0.0f);
 	}
@@ -2535,7 +2645,7 @@ static struct
 	/* the dead player's state lines (the pack's strings of the names in
 	h2_hud_state_names: "Respawn in #local_spawn_time", the lives left);
 	"" none */
-	wchar_t state_text[3][64];
+	wchar_t state_text[6][64];
 	long weapon_count;
 	struct h2_hud_mp_weapon
 	{
@@ -2657,7 +2767,9 @@ static void h2_hud_mp_text_glyphs(char const *words, wchar_t *out, long out_coun
 /* the events read from a cache that has the multiplayer globals (FALSE: it
 has not) */
 /* the names of the dead player's state lines read (h2_hud_mp.state_text) */
-static char const *const h2_hud_state_names[] = { "state_respawning_soon", "state_limited_lives_multiple", "state_limited_lives_single" };
+static char const *const h2_hud_state_names[] = { "state_respawning_soon", "state_limited_lives_multiple", "state_limited_lives_single",
+	/* (the game over: 3 won, 4 tied, 5 lost) */
+	"state_game_over_won", "state_game_over_tied", "state_game_over_lost" };
 
 static boolean h2_hud_mp_read(struct h2_cache *cache)
 {
@@ -3088,6 +3200,23 @@ int h2_hud_mp_event_line(int kind, int event, int audience, long cause_player_in
 		}
 	}
 	return FALSE;
+}
+
+/* (h2_assault.c) the announcer's line of one of Halo 2's events for one
+audience (NULL: none) */
+char const *h2_hud_mp_event_audience_sound(int kind, int event, int audience)
+{
+	long k;
+
+	h2_hud_mp_load();
+	for (k = 0; k < h2_hud_mp.count; k++)
+	{
+		struct h2_hud_mp_event const *e = &h2_hud_mp.events[k];
+
+		if (e->kind == kind && e->event == event && e->audience == audience)
+			return e->sound[0] ? e->sound : NULL;
+	}
+	return NULL;
 }
 
 /* (game_engine_multiplayer_sounds.c) the announcer's line of one of Halo
@@ -3656,6 +3785,19 @@ static boolean h2_hud_prompt_names(void)
 	return value && atoi(value) != 0;
 }
 
+/* the dual wield line's button: the switch weapon button, drawn as the
+player's own, or the keyboard's own left hand key while the prompts show
+keys (halo2_mode.c) */
+static short h2_hud_prompt_player;
+
+static wchar_t const *h2_hud_dual_button(short local_player_index)
+{
+	boolean halo2_mode_controls_dual_prompt(short local_player_index, wchar_t *text, long count);
+	static wchar_t key[40];
+
+	return halo2_mode_controls_dual_prompt(local_player_index, key, NUMBEROF(key)) ? key : L"%rotate-weapons";
+}
+
 static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolean buttons, wchar_t *out, long out_count)
 {
 	boolean after_button = buttons;
@@ -3672,7 +3814,12 @@ static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolea
 			if (!after_button)
 				after_button = TRUE;
 			else
-				h2_hud_ascii_append(out, out_count, c == 0xE449 || c == 0xE46A ? "%rotate-weapons" : "%action");
+			{
+				if (c == 0xE449 || c == 0xE46A)
+					h2_hud_wide_append(out, out_count, h2_hud_dual_button(h2_hud_prompt_player));
+				else
+					h2_hud_ascii_append(out, out_count, "%action");
+			}
 			continue;
 		}
 		if (!after_button)
@@ -3742,6 +3889,7 @@ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
 	{
 		return FALSE;
 	}
+	h2_hud_prompt_player = local_player_index;
 	object_index = player->action_object_index;
 	switch (player->action_result)
 	{
@@ -3774,7 +3922,9 @@ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
 	out = tails[local_player_index];
 	/* (our dual wield line: "Hold <switch weapon> to dual wield <name>") */
 	dual_words[0] = 0;
-	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), "Hold %rotate-weapons ");
+	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), "Hold ");
+	h2_hud_wide_append(dual_words, NUMBEROF(dual_words), h2_hud_dual_button(local_player_index));
+	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), " ");
 	h2_hud_wide_append(dual_words, NUMBEROF(dual_words), h2_hud_dual_wield_words());
 	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), " ");
 	/* (the map's line: with a weapon the left hand could take, its
@@ -4464,12 +4614,14 @@ int h2_hud_draw(
 		neutral, its contender's - team colour; a free for all's one default
 		colour, not read: the HUD's own mark colour here; a player taking
 		a territory has a charge, and the "player is arming bomb" flag's meter
-		shows it - there is no Assault here to arm a bomb in) */
+		shows it - as it shows an Assault carrier's arming, h2_assault.c) */
 		{
 			long holders[8], contenders[8], k;
 			real fractions[8], charge = 0.0f;
 
 			state.zone_count = h2_territories_hud(player_index, holders, contenders, fractions, 8, &charge);
+			if (charge <= 0.0f)
+				h2_assault_hud_charge(player_index, &charge);
 			for (k = 0; k < state.zone_count; k++)
 			{
 				long owner = holders[k] != NONE ? holders[k] : contenders[k];
@@ -4557,6 +4709,57 @@ int h2_hud_draw(
 }
 
 
+/* a player's standing in the game: 1 ahead, 0 tied, -1 behind - his score
+(his team's in a team game) against the best of the rest; *own his score */
+static long h2_hud_standing(long player_index, long *own)
+{
+	boolean teams = game_engine_has_teams();
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long best_other = NONE;
+
+	*own = NONE;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		boolean mine = iterator.datum_index == player_index ||
+			(teams && player_index != NONE && player->team_index == player_get(player_index)->team_index);
+		long score = teams ? game_engine_get_team_score(player->team_index) :
+			game_engine->get_player_score(iterator.datum_index, _get_score_individual);
+
+		if (player->quit_out_of_game)
+			continue;
+		if (mine)
+			*own = *own == NONE || score > *own ? score : *own;
+		else
+			best_other = best_other == NONE || score > best_other ? score : best_other;
+	}
+	if (*own == NONE)
+		*own = 0;
+	return best_other == NONE || *own > best_other ? 1 : *own == best_other ? 0 : -1;
+}
+
+/* the scoreboard's line once the game is over, the pack's
+state_game_over_won/tied/lost: "You win!", "Tie game!", "You lose!"
+(Halo 2's own words where the pack has none). FALSE: not a Halo 2 level */
+static boolean h2_hud_game_over_line(long player_index, wchar_t *out, long out_count)
+{
+	extern boolean h2_rules_level(void);
+	wchar_t const *text;
+	long own, standing;
+
+	if (!h2_rules_level() || !game_engine || player_index == NONE || out_count < 2)
+		return FALSE;
+	standing = h2_hud_standing(player_index, &own);
+	h2_hud_mp_load();
+	text = h2_hud_mp.state_text[standing > 0 ? 3 : standing == 0 ? 4 : 5];
+	if (!text[0])
+		text = standing > 0 ? L"You win!" : standing == 0 ? L"Tie game!" : L"You lose!";
+	out[0] = 0;
+	h2_hud_wide_append(out, out_count, text);
+	return TRUE;
+}
+
 /* (game_engine.c, a Halo 2 level's) the score held open as Halo 2 lays it
 out: "Winning with N of M" (or the leader) over a list - a header bar,
 Name and Score, a row each, the player's own brighter - in the HUD's
@@ -4565,14 +4768,11 @@ view's height left of the middle, 0.8 of it wide); TRUE if drawn */
 int h2_hud_draw_scores(long player_index, real alpha)
 {
 	struct { long player; long score; long place; } rows[16];
-	long ranked[16], ranked_places[16];
-	boolean ranked_tied[16];
-	long count = 0, ranked_count, i, k, white, limit;
+	long count = 0, i, k, white, limit;
 	/* (the columns, of the view's height: the place, the emblem, the name,
 	the score - the owner's MCC frame: a place column 0.05 wide, the emblem
 	beside the name, the score's column 0.11 wide after a rule) */
 	real place_width, emblem_size, score_width;
-	long game_engine_in_game_ranking(long *player_indices, long *places, boolean *tied, long maximum);
 	struct data_iterator iterator;
 	struct player_datum *player;
 	rectangle2d window = render.camera.window_bounds;
@@ -4605,12 +4805,6 @@ int h2_hud_draw_scores(long player_index, real alpha)
 		rows[count].place = NONE;
 		count++;
 	}
-	/* (each row's place: the game's own in-game ranking, a tie sharing it) */
-	ranked_count = game_engine_in_game_ranking(ranked, ranked_places, ranked_tied, 16);
-	for (i = 0; i < count; i++)
-		for (k = 0; k < ranked_count; k++)
-			if (ranked[k] == rows[i].player)
-				rows[i].place = ranked_places[k];
 	/* (highest first) */
 	for (i = 1; i < count; i++)
 	{
@@ -4622,6 +4816,9 @@ int h2_hud_draw_scores(long player_index, real alpha)
 			rows[k - 1].player = p, rows[k - 1].score = sc, rows[k - 1].place = pl;
 		}
 	}
+	/* (each row's place, from the top: a tie sharing it) */
+	for (i = 0; i < count; i++)
+		rows[i].place = i > 0 && rows[i].score == rows[i - 1].score ? rows[i - 1].place : i;
 	x0 = cx - 0.48f * height;
 	x1 = cx + 0.32f * height;
 	row = 0.036f * height;
@@ -4632,22 +4829,31 @@ int h2_hud_draw_scores(long player_index, real alpha)
 	limit = global_variant.universal_variant.score_to_win;
 	if (count > 0)
 	{
-		struct player_datum *leader = player_get(rows[0].player);
-		boolean self = rows[0].player == player_index;
+		/* (Halo 2's line, its playing_winning/tied/losing strings: "Winning
+		with 5 of 25", "Tied with ...", "Losing with ..." - the player's own
+		score, or his team's, against the best of the rest; no "of" in a game
+		with no limit) */
+		long own;
+		long standing = h2_hud_standing(player_index, &own);
+		char const *state;
 
-		if (self)
-			snprintf(title, sizeof(title), "Winning with %ld of %ld", rows[0].score, limit);
+		state = standing > 0 ? "Winning" : standing == 0 ? "Tied" : "Losing";
+		if (limit > 0)
+			snprintf(title, sizeof(title), "%s with %ld of %ld", state, own, limit);
 		else
-		{
-			long n;
-
-			for (n = 0; n < 31 && leader->name[n]; n++)
-				title[n] = leader->name[n] < 0x80 ? (char)leader->name[n] : '?';
-			snprintf(title + n, sizeof(title) - n, " leads with %ld of %ld", rows[0].score, limit);
-		}
+			snprintf(title, sizeof(title), "%s with %ld", state, own);
 		for (i = 0; title[i] && i < (long)NUMBEROF(wide) - 1; i++)
 			wide[i] = (wchar_t)title[i];
 		wide[i] = 0;
+		/* (the game over: the same line says who won - the game's state
+		strings are one family, playing_* while it runs, state_game_over_*
+		after) */
+		{
+			long game_engine_postgame_mode(void);
+
+			if (game_engine_postgame_mode() != 0)
+				h2_hud_game_over_line(player_index, wide, NUMBEROF(wide));
+		}
 		color.alpha = alpha;
 		color.red = h2_hud_tint[1][0], color.green = h2_hud_tint[1][1], color.blue = h2_hud_tint[1][2];
 		bounds.x0 = (short)x0, bounds.x1 = (short)x1, bounds.y0 = (short)(y - 2.0f), bounds.y1 = (short)(y + row + 24.0f);
