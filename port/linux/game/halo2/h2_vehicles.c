@@ -6095,7 +6095,7 @@ Halo 2's is) */
 			/* (Halo 2's own collision model: it is hit and destroyed) */
 			if (h2v_own_collision(v))
 				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 'coll', tag_id(first + h2v_physics_tag(v) + 1));
-			else if (!v->has_h3_collision)
+			else if (!(v->has_h3_collision && h2v_auto_turret(v)))
 				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 0, 0xFFFFFFFFUL);
 		}
 		/* (one nobody rides: its aim turns as fast as Halo 3's - a second and
