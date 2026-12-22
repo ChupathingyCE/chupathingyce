@@ -383,6 +383,14 @@ float h3_frame_shown_exposure(void)
 	return frame_last.valid ? frame_last.exposure : 1.0f;
 }
 
+/* (h3_equipment.c: the flare's exposure boost on the first local player's view, in stops; 0 none) */
+static float frame_exposure_boost;
+
+void h3_frame_exposure_boost_set(float stops)
+{
+	frame_exposure_boost = stops > 0.0f ? stops : 0.0f;
+}
+
 /* (round 12) the frame kept as it stands, before the main menu's lightning and digging beams are added to
 it (h3_menu_scene.c): this frame's pass then takes what was added since out of its haze over the plain - the
 effects stand before that haze - and adds it after, still before the exposure, the bloom, the tone curve
@@ -435,7 +443,7 @@ void h3_frame_render(void)
 	static boolean level;
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
-	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
+	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4], boost = 0.0f;
 	static float cells[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
 	float measured_360[3] = { 0.0f, 0.0f, 0.0f };
 	boolean cells_valid = FALSE;
@@ -708,7 +716,10 @@ void h3_frame_render(void)
 	frame_kept = FALSE;
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	parameters.sky_bake_exposure = f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : parameters.bake_exposure;
-	parameters.exposure = exp2f(frame_state.stops);
+	/* (an area screen effect's exposure boost - the flare's - on top of the camera's: the meter below takes it out
+	again, so the camera's own exposure does not move away from it) */
+	boost = frame_exposure_boost;
+	parameters.exposure = exp2f(frame_state.stops + boost);
 	/* (round 5) the sky's ceiling: its pixels shown at no more than the
 	exposure that brings its brightest broad layer's mean light to
 	sky_white of white - the pass shows a sky pixel at exposure / its
@@ -892,7 +903,7 @@ void h3_frame_render(void)
 		double now = frame_seconds();
 		float reading = cells_valid ? measured_360[2] :
 			measured[0] + (measured[1] - measured[0]) * (f->anti_bloom < 0.0f ? 0.0f : f->anti_bloom > 1.0f ? 1.0f : f->anti_bloom);
-		float scene = reading - frame_state.stops;
+		float scene = reading - frame_state.stops - boost;
 		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
 
