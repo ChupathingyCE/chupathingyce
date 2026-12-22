@@ -34,10 +34,12 @@ What raises them:
   the flag or the ball, the game over.
 
 Where they are drawn: lines one above the other, the newest lowest, left
-justified above the motion tracker, in the HUD's blue; a line stays for a
-little under three seconds and fades over most of another. The place, the
-colour and the times are as measured on the game's start line; the other
-contexts' colours and the stacking are this engine's until measured.
+justified above the motion tracker. A line arrives spread out to the right
+and in its display context's flash colour, settles into place and into the
+HUD's blue over six ticks, stays for a little over three seconds and fades
+to nothing over 22 ticks. The place, colours and times are as measured on
+the game's start line; the step between stacked lines is this engine's
+until measured.
 
 HALO_H3_HUD_MESSAGES=0: none of it (the lines as before).
 HALO_H3_HUD_MESSAGES_LOG=1: each event and line in the log.
@@ -131,13 +133,14 @@ enum
 	H3HM_ODDBALL_BALL_DROPPED = 3,
 	H3HM_ODDBALL_BALL_RESET = 4,
 
-	/* a line's times, in ticks: when the game's start is told, how long a
-	line is whole, and its fade - how much of it is left every fourth tick
-	after (in 256ths), as measured on the start line */
-	H3HM_START_TICK = 26,
-	H3HM_WHOLE_TICKS = 82,
-	H3HM_FADE_STEP = 4,
-	H3HM_FADE_STEPS = 7,
+	/* a line's life, in ticks, as measured on the game's start line: when
+	the start is told; its arrival (drawn spread out and in its flash
+	colour, settling into place and into the HUD's blue); the age its fade
+	starts at, and the fade's length (straight down to nothing) */
+	H3HM_START_TICK = 14,
+	H3HM_ARRIVAL_TICKS = 6,
+	H3HM_STEADY_TICKS = 97,
+	H3HM_FADE_TICKS = 22,
 
 	/* a player's standing among the scores */
 	H3HM_STANDING_UNKNOWN = 0,
@@ -197,24 +200,33 @@ static struct
 	long carried_team[H3HM_PLAYERS];        /* (a flag's team) */
 	long quiet_until[H3HM_PLAYERS];         /* (no "dropped" before this tick: it was scored or sent home) */
 	boolean away[H3HM_TEAMS];               /* (a team's flag was dropped and is not home yet) */
+
+	/* (tests: the lines in another of Halo 3's fonts and at another size, 0 as measured) */
+	short test_font;
+	float test_scale;
 } h3hm;
 
 extern struct game_variant global_variant;   /* (game_engine.c) */
 void platform_log(char const *format, ...);
 
-/* the colours of the lines by display context (red, green, blue: as the
-screen shows them). The HUD's blue is the measured one - the game's start,
-a neutral line -; the others are this engine's until they are measured */
-static unsigned char const h3hm_colors[H3HM_CONTEXTS][3] =
+/* a settled line's colour (the HUD's blue, as the screen shows it), and
+the flash colour a line arrives in by its display context (the HUD
+globals' message flash colours: self, friendly, enemy, neutral) */
+static unsigned char const h3hm_color[3] = { 136, 189, 238 };
+static unsigned char const h3hm_flash[H3HM_CONTEXTS][3] =
 {
-	{ 136, 189, 238 },
-	{ 136, 189, 238 },
-	{ 136, 189, 238 },
-	{ 136, 189, 238 },
+	{ 0, 255, 34 },
+	{ 0, 255, 9 },
+	{ 255, 0, 0 },
+	{ 255, 255, 255 },
 };
 
-/* a fading line's share left (256ths) each fourth tick of its fade */
-static short const h3hm_fade[H3HM_FADE_STEPS + 1] = { 256, 248, 215, 161, 100, 46, 23, 0 };
+/* an arriving line's share of the settled colour each tick of its arrival */
+static float const h3hm_settle[H3HM_ARRIVAL_TICKS + 1] = { 0.0f, 0.4f, 0.8f, 0.87f, 0.91f, 0.95f, 1.0f };
+/* how far an arriving line is spread on its first tick: right (pixels of a
+720-high screen) and down (times its height); none once settled */
+#define H3HM_ARRIVAL_SPREAD 200.0f
+#define H3HM_ARRIVAL_TALL 1.2f
 
 /* ---------- private code */
 
@@ -394,7 +406,14 @@ static void h3hm_show(short local_player_index, wchar_t const *text, int context
 	h3hm.shown[local_player_index].lines[0].start = game_time_get();
 	h3hm.shown[local_player_index].count++;
 	if (h3hm_log())
-		platform_log("h3 messages: tick %ld local player %d context %d: \"%ls\"", (long)game_time_get(), (int)local_player_index, context, text);
+	{
+		char plain[H3HM_TEXT];
+
+		for (k = 0; k < H3HM_TEXT - 1 && text[k]; k++)
+			plain[k] = text[k] < 0x7F ? (char)text[k] : '?';
+		plain[k] = 0;
+		platform_log("h3 messages: tick %ld local player %d context %d: \"%s\"", (long)game_time_get(), (int)local_player_index, context, plain);
+	}
 }
 
 static wchar_t const *h3hm_team_name(long team_index)
@@ -774,23 +793,25 @@ void h3_hud_messages_draw(short local_player_index)
 	for (k = 0; k < h3hm.shown[local_player_index].count; k++)
 	{
 		struct h3hm_line const *line = &h3hm.shown[local_player_index].lines[k];
-		long age = now - line->start, fading = age - H3HM_WHOLE_TICKS, length = (long)wcslen(line->text), c;
-		unsigned char const *rgb = h3hm_colors[line->context < H3HM_CONTEXTS ? line->context : H3HM_CONTEXT_NEUTRAL];
+		long age = now - line->start, fading = age - H3HM_STEADY_TICKS, length = (long)wcslen(line->text), c;
+		unsigned char const *flash = h3hm_flash[line->context < H3HM_CONTEXTS ? line->context : H3HM_CONTEXT_NEUTRAL];
+		unsigned char rgb[3];
 		float alpha = 1.0f, x = H3HM_LINE_LEFT * scale, baseline = (H3HM_LINE_BASELINE - H3HM_LINE_STEP * (float)row) * scale;
+		float settled = age < H3HM_ARRIVAL_TICKS ? h3hm_settle[age < 0 ? 0 : age] : 1.0f;
+		float spread = age < H3HM_ARRIVAL_TICKS ? 1.0f - (float)age / (float)H3HM_ARRIVAL_TICKS : 0.0f;
 		short font = NONE;
 
-		if (age < 0 || fading >= H3HM_FADE_STEP * H3HM_FADE_STEPS)
+		if (age < 0 || fading >= H3HM_FADE_TICKS)
 			continue;
 		if (fading > 0)
-		{
-			long step = fading / H3HM_FADE_STEP;
-			float along = (float)(fading % H3HM_FADE_STEP) / (float)H3HM_FADE_STEP;
-
-			alpha = ((float)h3hm_fade[step] + ((float)h3hm_fade[step + 1] - (float)h3hm_fade[step]) * along) / 256.0f;
-		}
+			alpha = 1.0f - (float)fading / (float)H3HM_FADE_TICKS;
+		for (c = 0; c < 3; c++)
+			rgb[c] = (unsigned char)((float)flash[c] + ((float)h3hm_color[c] - (float)flash[c]) * settled + 0.5f);
 		row++;
 		/* (Halo 3's own font where it is installed and has the line's letters) */
-		if (h3_font_ready())
+		if (h3_font_ready() && h3hm.test_font > 0)
+			font = h3hm.test_font - 1;
+		else if (h3_font_ready())
 		{
 			static short const fonts[2] = { H3HM_FONT, H3HM_FONT_OTHER };
 			short f;
@@ -809,8 +830,20 @@ void h3_hud_messages_draw(short local_player_index)
 		if (font != NONE)
 		{
 			pixel32 color = ((pixel32)(255.0f * alpha + 0.5f) << 24) | ((pixel32)rgb[0] << 16) | ((pixel32)rgb[1] << 8) | (pixel32)rgb[2];
+			float size = h3hm.test_scale > 0.0f ? h3hm.test_scale * scale : scale;
 
-			h3_font_draw(font, line->text, length, x, baseline, scale, color, 0);
+			/* (arriving: stretched right from its left edge and down from its top) */
+			if (spread > 0.0f)
+			{
+				float width = h3_font_measure(font, line->text, length) * size, top = baseline - (float)h3_font_ascent(font) * size;
+				float wide = width > 1.0f ? 1.0f + spread * H3HM_ARRIVAL_SPREAD * scale / width : 1.0f, tall = 1.0f + spread * H3HM_ARRIVAL_TALL;
+				float const matrix[6] = { wide, 0.0f, x * (1.0f - wide), 0.0f, tall, top * (1.0f - tall) };
+
+				h3_font_transform(matrix);
+			}
+			h3_font_draw(font, line->text, length, x, baseline, size, color, 0);
+			if (spread > 0.0f)
+				h3_font_transform(NULL);
 		}
 		else
 		{
@@ -830,7 +863,8 @@ void h3_hud_messages_draw(short local_player_index)
 	}
 }
 
-/* (tests' "@equip msg <list> <event> [cause player] [effect player] [cause
+/* (tests' "@equip msgfont <font> [scale]": the lines in that font, -1 as
+measured; "@equip msg <list> <event> [cause player] [effect player] [cause
 team] [effect team]": an event told as if it had happened - players by
 their place in the game, -1 none) */
 boolean h3_hud_messages_test_command(char const *command)
@@ -839,6 +873,20 @@ boolean h3_hud_messages_test_command(char const *command)
 	long cause_player_index = NONE, effect_player_index = NONE;
 	struct data_iterator iterator;
 
+	if (!strncmp(command, "@equip msgfont ", 15))
+	{
+		int font = -1;
+		float size = 0.0f;
+		short f;
+
+		sscanf(command + 15, "%d %f", &font, &size);
+		h3hm.test_font = (short)(font + 1);
+		h3hm.test_scale = size;
+		for (f = 0; f <= 10 && h3_font_ready(); f++)
+			platform_log("h3 messages: font %d: ascent %d descent %d, \"Slayer\" %.1f wide", (int)f, (int)h3_font_ascent(f), (int)h3_font_descent(f),
+				h3_font_measure(f, L"Slayer", 6));
+		return TRUE;
+	}
 	if (strncmp(command, "@equip msg ", 11))
 		return FALSE;
 	if (sscanf(command + 11, "%d %d %d %d %d %d", &list, &event, &cause, &effect, &cause_team, &effect_team) < 2 || !h3hm_level() || !player_data)
