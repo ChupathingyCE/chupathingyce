@@ -67,7 +67,6 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_equipment.h"
 #include "h3_forge_ui.h"
 #include "h3_hud_parts.h"
-#include "h3_hud_scoreboard.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -93,6 +92,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "render/render_cameras_internal.h"
 #include "cutscene/cinematics.h"
 #include "mcc_grenades.h"
+#include "h3_hud_scoreboard.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -348,7 +348,6 @@ struct chud_values
 	short grenade_counts[4];
 	short grenade;              /* (the widget's own: 0..3, NONE not a grenade's) */
 	float budget_fraction, budget_left;   /* (Forge's) */
-	float score_friendly, score_enemy, score_maximum;   /* (the score display's) */
 };
 
 static struct
@@ -1404,6 +1403,9 @@ static boolean item_point(struct chud_widget const *w, struct chud_item const *i
 
 /* ---------- private code: the shaders */
 
+/* (the score display's inputs: the friendly and the enemy score, the score to win) */
+static float h3_hud_scores[3];
+
 static float input_value(short input, struct chud_values const *values)
 {
 	switch (input)
@@ -1421,9 +1423,9 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_GRENADE_COUNT: return values->grenade != NONE ? (float)values->grenade_counts[values->grenade] : 0.0f;
 	case CHUD_INPUT_BUDGET_FRACTION: return 255.0f * values->budget_fraction;
 	case CHUD_INPUT_BUDGET_LEFT: return values->budget_left;
-	case CHUD_INPUT_SCORE_FRIENDLY: return values->score_friendly;
-	case CHUD_INPUT_SCORE_ENEMY: return values->score_enemy;
-	case CHUD_INPUT_SCORE_MAXIMUM: return values->score_maximum;
+	case CHUD_INPUT_SCORE_FRIENDLY: return h3_hud_scores[0];
+	case CHUD_INPUT_SCORE_ENEMY: return h3_hud_scores[1];
+	case CHUD_INPUT_SCORE_MAXIMUM: return h3_hud_scores[2];
 	default: return 0.0f;
 	}
 }
@@ -2039,7 +2041,7 @@ static boolean state_holds(unsigned short const *wanted, unsigned short const *s
 two sides' scores (the player's or his team's, the best other's) against the score to win, in their
 colours (h3_hud_scoreboard.c), each one's number beside it, the game type's name and the time left over
 them - in Halo 3's font where installed. FALSE when it has none (the plain bars then) */
-static boolean score_display_draw(short local_player_index, struct chud_values const *unit_values)
+static boolean score_display_draw(short local_player_index)
 {
 	struct h3_hud_scoreboard_values game;
 	struct chud_definition const *d;
@@ -2056,17 +2058,21 @@ static boolean score_display_draw(short local_player_index, struct chud_values c
 		return FALSE;
 	time_left = h3_hud_scoreboard_text("chud_time_left", lines[1], (long)NUMBEROF(lines[1]));
 	h3_hud_scoreboard_text("chud_variant_name", lines[0], (long)NUMBEROF(lines[0]));
-	values = *unit_values;
+	/* (its widgets ask the biped - a Spartan here -, the screen's view - unzoomed - and the game's words) */
+	memset(&values, 0, sizeof(values));
 	values.grenade = NONE;
+	values.state[CHUD_STATE_BIPED] = 0x0001;
+	values.state[CHUD_STATE_SCREEN] = 0x0001;
+	values.state[CHUD_STATE_ZOOM] = 0x0001;
 	values.state[CHUD_STATE_SCOREBOARD] = (unsigned short)(0x0001 | (game.enemy_present ? 0x0002 : 0) | 0x0004 | (time_left ? 0x0020 : 0));
 	/* (who holds the game's object: CTF's flags its own bits, the ball's and the others' 6 and 7) */
 	if (global_variant.game_engine_index == game_engine_ctf)
 		values.state[CHUD_STATE_SCOREBOARD] |= (unsigned short)((game.friendly_holds ? 0x0100 : 0) | (game.enemy_holds ? 0x0200 : 0));
 	else
 		values.state[CHUD_STATE_SCOREBOARD] |= (unsigned short)((game.friendly_holds ? 0x0040 : 0) | (game.enemy_holds ? 0x0080 : 0));
-	values.score_friendly = (float)game.friendly;
-	values.score_enemy = (float)game.enemy;
-	values.score_maximum = (float)(game.goal > 0 ? game.goal : MAX(MAX(game.friendly, game.enemy), 1));
+	h3_hud_scores[0] = (float)game.friendly;
+	h3_hud_scores[1] = (float)game.enemy;
+	h3_hud_scores[2] = (float)(game.goal > 0 ? game.goal : MAX(MAX(game.friendly, game.enemy), 1));
 	memcpy(h3_hud_score_colors[0], game.friendly_color, sizeof(h3_hud_score_colors[0]));
 	memcpy(h3_hud_score_colors[1], game.enemy_color, sizeof(h3_hud_score_colors[1]));
 	h3_hud_score_display_drawn = TRUE;
@@ -2139,7 +2145,7 @@ static void score_meter_draw(short local_player_index)
 	float right = h3_hud.view_width - 30.0f, bottom = h3_hud.resolution[1] - 40.0f, bar = 150.0f, tall = 14.0f;
 	int row;
 
-	if (!me || !game_engine || !game_engine->get_player_score)
+	if (!me || !game_engine || !game_engine->get_player_score || score_display_draw(local_player_index))
 		return;
 	{
 		char const *off = h3_hud_setting("HALO_H3_HUD_SCORE");
@@ -2693,8 +2699,7 @@ int h3_hud_draw(
 		}
 	}
 	if (!campaign && !h3_hud.odst && !h3_hud1_zoomed)
-		if (!score_display_draw(local_player_index, &values))
-			score_meter_draw(local_player_index);
+		score_meter_draw(local_player_index);
 	/* (the equipment carried, h3_equipment.c: its pickup's own HUD - its icon) */
 	{
 		char const *carried = h3_equipment_carried(local_player_index);
