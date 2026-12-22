@@ -23,7 +23,7 @@ plugins give them, checked on both sets of files):
   in that list, its picture the sheet's sequence of that number. The medal
   scale and width are the skin's first attributes' (0x74: 0x4C, 0x50).
 
-A map lists its own medals (MCC's files 78, the Xbox 360's 58), so the set
+A map lists its own medals (MCC's files 114, the Xbox 360's 56), so the set
 is the map's: an event names its medal by string id and the count is kept
 under that medal's place in the map's list.
 

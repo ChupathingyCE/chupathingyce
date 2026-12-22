@@ -15,8 +15,8 @@ sounds. Nothing of Halo 3's is kept in the program.
 
 enum
 {
-	/* the most medals a map's list may name (MCC's has 78, the disc's 58) */
-	H3_MEDALS_MAXIMUM = 96,
+	/* the most medals a map's list may name (MCC's has 114, the disc's 56) */
+	H3_MEDALS_MAXIMUM = 160,
 	/* the medals shown at once on a player's HUD */
 	H3_MEDALS_SHOWN = 6,
 };
