@@ -315,7 +315,8 @@ programs and its render states):
   cover = alpha blend map's alpha x opacity
   colour = min(1, sat(sat(cube x environment colour) x specular map + illumination map x its colour)
            + cover x alpha blend map x alpha blend colour) x tint colour x brightness
-  alpha = cover x brightness; blended one, 1 - alpha; no depth write.
+  alpha = cover x brightness; blended one, 1 - alpha; no depth write; one side (a pane seen from both sides is two
+  surfaces back to back in the level - drawn two-sided each was drawn twice over).
 Nothing in it is lit: no lightmap, no vertex light. The level's writer (h2_weapons.c, h2w_shell_shader_write) makes
 the glass this engine's glass shader, and that drew it in two passes of its own: the reflection added, then the
 alpha blend map as a diffuse map times a detail map - the slot the specular map was kept in - times the lightmap.
@@ -356,6 +357,7 @@ static char const h2bf_glass_fragment_source[] =
 	"	float cover = clamp(blend.a * h2u[1].a, 0.0, 1.0);\n"
 	"	vec3 colour = min(clamp(cube * specular + glow, 0.0, 1.0) + cover * clamp(blend.rgb * h2u[2].rgb, 0.0, 1.0), vec3(1.0));\n"
 	"	float brightness = tint.a * h2u[7].z;\n"
+	"	if (h2u[2].a > 4.5) { fragment_color = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); return; }\n"
 	"	if (h2u[2].a > 3.5) { fragment_color = vec4(vec3(facing), 1.0); return; }\n"
 	"	if (h2u[2].a > 2.5) { fragment_color = vec4(cube, 1.0); return; }\n"
 	"	if (h2u[2].a > 1.5) { fragment_color = vec4(specular, 1.0); return; }\n"
@@ -430,6 +432,17 @@ long halo2_glass_pass_illumination_map(void const *glass)
 
 	memcpy(&index, (unsigned char const *)glass + GLASS_ILLUMINATION_MAP, sizeof(index));
 	return (long)index;
+}
+
+/* whether the pass draws one side only, as Halo 2's (default_transparent_one_sided). HALO_H2_GLASS_TWO_SIDED=1:
+both, a test */
+boolean halo2_glass_pass_one_sided(void)
+{
+	static int two_sided = -1;
+
+	if (two_sided < 0)
+		two_sided = getenv("HALO_H2_GLASS_TWO_SIDED") != NULL && atoi(getenv("HALO_H2_GLASS_TWO_SIDED")) != 0;
+	return !two_sided;
 }
 
 /* (the draw made) the program cleared */
