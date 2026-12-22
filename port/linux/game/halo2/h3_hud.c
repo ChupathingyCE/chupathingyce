@@ -2470,9 +2470,9 @@ static boolean score_display_draw(short local_player_index)
 					item->placement.origin[0], item->placement.origin[1], (int)item->font);
 			if (item->render.input == CHUD_INPUT_SCORE_FRIENDLY || item->render.input == CHUD_INPUT_SCORE_ENEMY)
 			{
-				/* (a score: Halo 3's HUD-numbers font as the ammo's, leaning with the curve, its digits from 3.7 units
-				left of its point, its baseline 13.3 over it - level with its bar's marker) */
-				if (number_draw(ascii, 6, x - 3.7f, y - 13.3f, -1.0f, fabsf(scale[1]), output_color(&item->render, 0), 1.0f))
+				/* (a score: Halo 3's HUD-numbers font as the ammo's, leaning with the curve, ending 8.6 units right of
+				its point - growing to the left as it gets longer -, its baseline 13.3 over it, level with its bar's marker) */
+				if (number_draw(ascii, 6, x + 8.6f, y - 13.3f, 1.0f, fabsf(scale[1]), output_color(&item->render, 0), 1.0f))
 					continue;
 				origin = -1.0f;
 				y -= 13.0f;
@@ -3343,6 +3343,18 @@ float const *h3_hud_parts_global_color(short index)
 	return h3_hud.colors[index >= 0 && index < (short)NUMBEROF(h3_hud.colors) ? index : 0];
 }
 
+float h3_hud_parts_encode(float c)
+{
+	return h3_hud_gamma() ? hud_encode(c) : c;
+}
+
+void h3_hud_parts_sensor(float *center, float *radius)
+{
+	center[0] = h3_hud.sensor_offset[0];
+	center[1] = h3_hud.sensor_offset[1];
+	*radius = h3_hud.sensor_radius;
+}
+
 struct bitmap_data *h3_hud_parts_texture_new(long width, long height, unsigned char const *bgra)
 {
 	return texture_new(width, height, bgra);
@@ -3392,16 +3404,4 @@ float h3_hud_parts_text_width(char const *text, float height)
 void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha)
 {
 	text_draw(text, x, y, height, rgb, alpha);
-}
-
-float h3_hud_parts_encode(float c)
-{
-	return h3_hud_gamma() ? hud_encode(c) : c;
-}
-
-void h3_hud_parts_sensor(float *center, float *radius)
-{
-	center[0] = h3_hud.sensor_offset[0];
-	center[1] = h3_hud.sensor_offset[1];
-	*radius = h3_hud.sensor_radius;
 }

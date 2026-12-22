@@ -18,14 +18,15 @@ ground, a climb or fall counted a third, so a crouched walk and a hop in
 place do not; its speed smoothed, so it shows some updates after it starts
 moving and goes a few after it stops - or that fired its weapon a moment
 ago, or that has just come into the world. A vehicle shows as one larger blip, in its driver's colour,
-or the neutral one empty; the player's own unit and vehicle never. Where:
+or the neutral one empty; the player himself (or his vehicle) at the middle
+in his own colour, by the same rule. Where:
 its place from the player along the ground, height left out, turned so his
 facing is up, out to the sensor's radius at 25 metres; nothing beyond that.
 
 How: a blip appears two updates after its unit is noticed, small, and grows
 to its size over eight; follows its unit while noticed; then stays where it
 was last and fades over eight updates as it spreads a third larger. Noticed
-again while it fades, a new blip starts at the new place.
+again while it fades, it is back the next update, small and growing in again.
 */
 
 #include "cseries.h"
@@ -72,7 +73,7 @@ struct h3t_unit
 	long noticed_first;         /* (the blip's: the first and last update its unit was noticed; NONE none) */
 	long noticed_last;
 	real_point3d position;      /* (the blip's place: its unit's while noticed) */
-	short kind;                 /* (0 enemy, 1 friend, 2 neutral) */
+	short kind;                 /* (0 enemy, 1 friend, 2 neutral, 3 the player himself) */
 	boolean large;
 };
 
@@ -245,7 +246,7 @@ static void h3t_update(long player_unit, long now)
 		boolean vehicle, noticed;
 		short team;
 
-		if (!unit || index == player_unit || index == own_vehicle || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+		if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 			continue;
 		vehicle = object_get_type(index) == _object_type_vehicle;
 		/* (one in a seat shows as his vehicle) */
@@ -276,13 +277,17 @@ static void h3t_update(long player_unit, long now)
 		if (!noticed)
 			continue;
 		team = h3t_team(index);
-		/* (noticed again after its blip faded - or while it fades -: a new blip) */
-		if (u->noticed_first == NONE || now - u->noticed_last > 1)
+		/* (noticed again: while its blip still fades, back the next update, small and growing in again where it is;
+		after it faded, a new blip) */
+		if (u->noticed_first != NONE && now - u->noticed_last > 1 && now - u->noticed_last < H3T_DELAY + H3T_FADE)
+			u->noticed_first = now - H3T_DELAY + 1;
+		else if (u->noticed_first == NONE || now - u->noticed_last > 1)
 			u->noticed_first = now;
 		u->noticed_last = now;
 		u->position = center;
 		u->large = vehicle;
-		u->kind = team == NONE ? 2 : game_team_is_enemy(team, own_team) ? 0 : 1;
+		/* (the player himself, or the vehicle he is in: his own colour) */
+		u->kind = index == player_unit || index == own_vehicle ? 3 : team == NONE ? 2 : game_team_is_enemy(team, own_team) ? 0 : 1;
 	}
 	/* (those gone from the world: their blips fade where they were) */
 	for (k = 0; k < h3t.unit_count; k++)
@@ -354,7 +359,7 @@ boolean h3_hud_tracker_draw(short local_player_index, float alpha)
 		x = center[0] - l * radius / range - 0.85f;
 		y = center[1] - f * radius / range + 0.64f;
 		size = h3t_sprite * h3t.blip_radius * (u->large ? h3t.large_scale : h3t.medium_scale) * grow;
-		rgb = h3_hud_parts_global_color(u->kind == 0 ? 9 : u->kind == 1 ? 11 : 10);
+		rgb = h3_hud_parts_global_color(u->kind == 0 ? 9 : u->kind == 1 ? 11 : u->kind == 3 ? 8 : 10);
 		a = alpha * fade;
 		color = ((pixel32)(255.0f * a + 0.5f) << 24) | ((pixel32)(255.0f * h3_hud_parts_encode(rgb[0]) + 0.5f) << 16) |
 			((pixel32)(255.0f * h3_hud_parts_encode(rgb[1]) + 0.5f) << 8) | (pixel32)(255.0f * h3_hud_parts_encode(rgb[2]) + 0.5f);
