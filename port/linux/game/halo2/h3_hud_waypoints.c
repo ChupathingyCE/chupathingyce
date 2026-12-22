@@ -819,6 +819,13 @@ int h3_hud_waypoints_goal(short local_player_index, long player_index, long goal
 	return TRUE;
 }
 
+/* (hud.c) whether a Halo 3 level's waypoints draw the players' markers and
+names, in place of this engine's triangles and names over their heads */
+int h3_hud_waypoints_players_drawn(void)
+{
+	return h3w_active();
+}
+
 /* (hud_render_nav_points) a team game's living teammates: an arrow over
 each one's head in the colour of what he is doing, his name over it */
 void h3_hud_waypoints_players(short local_player_index)
