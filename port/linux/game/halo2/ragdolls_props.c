@@ -1327,6 +1327,82 @@ static void props_kind_shapes_read(struct h2_cache *cache, unsigned long physics
 	}
 }
 
+/* a loose prop's one body hangs on a node of its physics model, and its
+shapes and centre of mass are in that node's frame (Halo 2 puts the body
+where the node is, and the object's root where the node's place in the
+model says: Midship's platform's body is on its 'center_platform' node, 1.08
+world units under the root and 1.03 along). The props keep them in the
+object's frame: the node's place from the root - the render model's node of
+its name, its translation and its parents' (0x0C in each node of 0x60) -
+added to each. A node the model turns (none does among the crates of the
+multiplayer maps) is left as it was read, and said. */
+static void props_kind_body_node_apply(struct h2_cache *cache, unsigned long bodies, unsigned long nodes, long node_count,
+	unsigned long render_nodes, long render_node_count, struct props_kind *kind)
+{
+	short node = props_read_short(cache, bodies);
+	real offset[3] = { 0.f, 0.f, 0.f };
+	unsigned long sid;
+	long r, found = NONE, depth;
+	short index;
+
+	if (kind->body_count != 1 || node < 0 || node >= node_count)
+		return;
+	sid = h2_cache_read32(cache, nodes + H2_PHMO_NODE_SIZE * (unsigned long)node);
+	for (r = 0; r < render_node_count; r++)
+	{
+		if (h2_cache_read32(cache, render_nodes + 0x60 * (unsigned long)r) == sid)
+		{
+			found = r;
+			break;
+		}
+	}
+	for (r = found, depth = 0; r >= 0 && r < render_node_count && depth < 32; depth++)
+	{
+		unsigned long at = render_nodes + 0x60 * (unsigned long)r;
+		real translation[3], rotation[3];
+
+		props_read_vector(cache, at + 0x0C, translation);
+		props_read_vector(cache, at + 0x18, rotation);
+		if (fabsf(rotation[0]) > 0.0005f || fabsf(rotation[1]) > 0.0005f || fabsf(rotation[2]) > 0.0005f)
+		{
+			platform_log("h2 physics: %s: its body's node is turned in its model: its shapes left in the node's frame",
+				kind->name);
+			return;
+		}
+		offset[0] += translation[0], offset[1] += translation[1], offset[2] += translation[2];
+		r = props_read_short(cache, at + 4);
+	}
+	if (!(fabsf(offset[0]) < 100.f && fabsf(offset[1]) < 100.f && fabsf(offset[2]) < 100.f) ||
+		(fabsf(offset[0]) < 0.0001f && fabsf(offset[1]) < 0.0001f && fabsf(offset[2]) < 0.0001f))
+	{
+		return;
+	}
+	kind->center_of_mass.x += offset[0];
+	kind->center_of_mass.y += offset[1];
+	kind->center_of_mass.z += offset[2];
+	for (index = 0; index < kind->shape_count; index++)
+	{
+		struct props_shape *shape = &props_shapes.shapes[kind->shape_first + index];
+		long k;
+		int c;
+
+		for (c = 0; c < 3; c++)
+		{
+			shape->a[c] += offset[c];
+			shape->b[c] += offset[c];
+			shape->centre[c] += offset[c];
+		}
+		for (k = 0; k < shape->point_count; k++)
+		{
+			for (c = 0; c < 3; c++)
+				props_shapes.points[3 * (shape->first_point + k) + c] += offset[c];
+		}
+	}
+	if (props_log_level() >= 2)
+		platform_log("h2 physics: %s: its body on node %d, %.3f %.3f %.3f from its root: its %d shapes and centre of mass there",
+			kind->name, (int)node, (double)offset[0], (double)offset[1], (double)offset[2], (int)kind->shape_count);
+}
+
 static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props_kind *kind)
 {
 	struct h2_cache_tag t, model, physics;
@@ -1414,6 +1490,7 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 		kind->linear_damping = PIN(props_read_real(cache, bodies + 0x24), 0.f, 4.f);
 		kind->angular_damping = PIN(props_read_real(cache, bodies + 0x28), 0.f, 4.f);
 		props_kind_shapes_read(cache, physics.address, bodies, body_count, kind);
+		props_kind_body_node_apply(cache, bodies, nodes, node_count, render_nodes, render_node_count, kind);
 	}
 	/* (its shape: Halo 2's convex hull - its one polyhedron's vertices,
 	four to a four-vector, inline in the polyhedron up to three of them, else
@@ -5592,6 +5669,12 @@ void ragdolls_props_tick(
 }
 
 /* ---------- the render */
+
+boolean ragdolls_props_move_crates(
+	void)
+{
+	return props.kind_count > 0 && props_tier() != _props_tier_off;
+}
 
 boolean ragdolls_props_object_moving(
 	long object_index)
