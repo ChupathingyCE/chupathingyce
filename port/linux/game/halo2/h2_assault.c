@@ -34,7 +34,20 @@ files (halo2/game_variants: 29_multi_bomb, 30_single_bomb, 31_single_bomb_fast,
   are the carrier's kills, his own team's count nothing), the carrier and
   his team score a point ("#cause_team scored!"), and the bomb is home again.
 - A dropped bomb no one carries goes home after the variant's reset time
-  (MCC's 0xF4: 30 s, the fast game's 20 s).
+  (MCC's 0xF4: 30 s, the fast game's 20 s). The countdown waits while a
+  player who could carry it stands within the multiplayer globals' reset
+  stop distance of it (one riding by in a vehicle, say).
+- The carrier runs at the variant's speed (MCC's 0xF8: 0 slow, 0.75 times;
+  1 normal; 2 fast, 1.25 times - every MCC Assault game but Blast Resort is
+  slow), given back over a second and a half as Halo 2's CTF and Oddball
+  carriers' (h2_rules.c, which also gives him the carrier's extra damage).
+- The carrier takes no driver's seat and no gunner's: Halo 2's bomb weapon
+  is flagged "prevents driving" and "prevents gunning" (its weapon flags'
+  bits 20 and 21, read from the map), which a unit entering a seat of that
+  kind is refused by, unless the variant allows it (bit 4 of MCC's flags, set
+  in no MCC game). He may ride as a passenger.
+- No defusing: Halo 2's Assault has none. A planted bomb is no one's to
+  touch and goes off when its fuse is done.
 - Rounds (MCC's rounds at 0x4C, score to win a round at 0x50, round time at
   0x54): the round ends when a team reaches the score to win it, or its time
   runs out (with sudden death, bit 1, not while a bomb is carried or armed);
@@ -46,8 +59,6 @@ The bomb is Halo 2's own weapon (h2_weapons.c's "assault_bomb", made on the
 stand-in's ball as the oddball is); where the level's file has none made,
 or with HALO_ASSAULT_FLAG_MODEL=1, the stand-in flag of the player's Halo
 map, as CTF's.
-
-Not yet (noted for later): the carrier's speed and vehicle rules.
 
 Built on CTF: an Assault game type is a CTF variant with Assault's magic and
 settings in the variant's bytes past CTF's own (struct assault_variant here;
@@ -66,7 +77,11 @@ host and on a client (what it has from the host). HALO_ASSAULT_TEST=<s> has
 the host play the objective: every that many seconds the last player is
 stood on his bomb, two seconds later on the plate it arms at, and kept there
 while it arms; HALO_ASSAULT_TEST_DEFENDER=1 has blue defend first in single
-bomb (the test's player is red).
+bomb (the test's player is red); HALO_ASSAULT_TEST_SEATS=1 has the test's
+carrier stood by the nearest vehicle instead of the plate, and logs which
+of its seats he may take; HALO_ASSAULT_TEST_CARRIER_DRIVES=1 plays with the
+variant's "carrier drives" setting on; HALO_ASSAULT_TEST_DROP=1 has the
+test's carrier drop the bomb once a third armed.
 */
 
 #include "cseries.h"
@@ -88,11 +103,13 @@ bomb (the test's player is red).
 #include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "text/unicode.h"
+#include "units/unit_definitions.h"
 #include "units/units.h"
 
 #include "h2_cache.h"
 #include "h2_assault.h"
 #include "h2_medals.h"
+#include "h2_rules.h"
 #include "lang.h"
 
 #include <math.h>
@@ -144,6 +161,8 @@ enum
 	H2A_EVENT_SIDES = 6,
 	H2A_EVENT_PLANTED = 13,
 	H2A_EVENT_ARMING = 14,
+	/* (a player by his team's dropped bomb, its reset waiting) */
+	H2A_EVENT_CONTESTED = 16,
 	/* the audiences */
 	H2A_AUDIENCE_CAUSE_PLAYER = 0,
 	H2A_AUDIENCE_CAUSE_TEAM = 1,
@@ -165,6 +184,12 @@ the map's damage effect is not read */
 #define H2A_ARM_RADIUS 1.0f
 #define H2A_HOME_RADIUS 1.0f
 #define H2A_BLAST_RADIUS 2.5f
+/* (the reach of a player by a dropped bomb that stops its reset, where the
+multiplayer globals' is not read) */
+#define H2A_RESET_STOP_RADIUS 1.0f
+/* Halo 2's weapon flags: "prevents driving", "prevents gunning" */
+#define H2A_WEAPON_PREVENTS_DRIVING (1UL << 20)
+#define H2A_WEAPON_PREVENTS_GUNNING (1UL << 21)
 
 /* the game's scores no state may pass */
 #define H2A_MAXIMUM_SCORE 10000L
@@ -191,6 +216,8 @@ enum
 {
 	_assault_sudden_death_bit = 1,
 	_assault_touch_return_bit = 2,
+	/* (the carrier may drive and gun) */
+	_assault_carrier_drives_bit = 4,
 	_assault_sticky_arming_bit = 5,
 };
 
@@ -277,12 +304,16 @@ static struct
 	struct h2a_plate plates[H2A_MAXIMUM_PLATES];
 	long plate_count;
 	real blast_radius;
+	real reset_stop_radius;
+	/* (Halo 2's bomb weapon's flags: what its holder is refused) */
+	unsigned long bomb_weapon_flags;
 	/* the game's settings */
 	long mode;
 	long arming_ticks;
 	long fuse_ticks;
 	long reset_ticks;
 	unsigned long flags;
+	long carrier_speed;
 	long rounds;
 	long round_ticks;
 	/* the bombs: their objects, carriers (and the last), arming done and
@@ -295,6 +326,9 @@ static struct
 	boolean planted[H2A_SLOTS];
 	long fuses[H2A_SLOTS];
 	long dropped_ticks[H2A_SLOTS];
+	/* (how long it has lain with no one by it, whether someone is) */
+	long lying_ticks[H2A_SLOTS];
+	boolean contested[H2A_SLOTS];
 	/* (the host's: dropping the bomb to plant it, no "dropped") */
 	boolean planting;
 	/* the game's */
@@ -433,6 +467,8 @@ void h2_assault_map_cleared(
 	csmemset(h2a.spawns, 0, sizeof(h2a.spawns));
 	h2a.plate_count = 0;
 	h2a.blast_radius = H2A_BLAST_RADIUS;
+	h2a.reset_stop_radius = H2A_RESET_STOP_RADIUS;
+	h2a.bomb_weapon_flags = 0;
 	h2a.map_name[0] = 0;
 }
 
@@ -465,6 +501,56 @@ static boolean h2a_read_blast(struct h2_cache *cache)
 		}
 	}
 	return FALSE;
+}
+
+/* the multiplayer globals' reset stop distance (mulg: its runtime block's
+constants, the distance of a player from a dropped flag or bomb that stops
+its reset) and the bomb weapon's flags, from a cache that has them */
+static boolean h2a_read_globals(struct h2_cache *cache)
+{
+	long tag = cache ? h2_cache_tag_find(cache, 'mulg', "multiplayer\\multiplayer_globals") : NONE;
+	struct h2_cache_tag mulg;
+	unsigned long runtime, constants;
+	long count = 0;
+	unsigned char const *p;
+	real radius;
+
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &mulg) || mulg.group_tag != 'mulg' ||
+		!h2_cache_block(cache, mulg.address + 8, 0x540, &count, &runtime) || count < 1)
+	{
+		return FALSE;
+	}
+	count = 0;
+	if (!h2_cache_block(cache, runtime + 0x530, 0xDC, &count, &constants) || count < 1 ||
+		!(p = h2_cache_at(cache, constants + 0xD8, 4)))
+	{
+		return FALSE;
+	}
+	radius = h2a_readf(p);
+	platform_log("assault: the multiplayer globals' reset stop distance %.2f", radius);
+	if (!(radius == radius && radius > 0.1f && radius < 10.0f))
+		return FALSE;
+	h2a.reset_stop_radius = radius;
+	return TRUE;
+}
+
+static boolean h2a_read_bomb_weapon(struct h2_cache *cache)
+{
+	long tag = cache ? h2_cache_tag_find(cache, 'weap', "objects\\weapons\\multiplayer\\assault_bomb\\assault_bomb") : NONE;
+	struct h2_cache_tag weapon;
+	unsigned char const *p;
+
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &weapon) || weapon.group_tag != 'weap' ||
+		!(p = h2_cache_at(cache, weapon.address + 0x12C, 4)))
+	{
+		return FALSE;
+	}
+	h2a.bomb_weapon_flags = (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) |
+		((unsigned long)p[3] << 24);
+	platform_log("assault: the bomb weapon's flags %08lx (prevents driving %s, gunning %s)", h2a.bomb_weapon_flags,
+		h2a.bomb_weapon_flags & H2A_WEAPON_PREVENTS_DRIVING ? "yes" : "no",
+		h2a.bomb_weapon_flags & H2A_WEAPON_PREVENTS_GUNNING ? "yes" : "no");
+	return TRUE;
 }
 
 void h2_assault_map_loaded(
@@ -529,6 +615,10 @@ void h2_assault_map_loaded(
 	}
 	if (!h2a_read_blast(shared) && !h2a_read_blast(cache))
 		platform_log("assault: %s: no bomb damage read: the blast reaches %.2f", h2a.map_name, h2a.blast_radius);
+	if (!h2a_read_globals(shared) && !h2a_read_globals(cache))
+		platform_log("assault: %s: no reset stop distance read: %.2f", h2a.map_name, h2a.reset_stop_radius);
+	if (!h2a_read_bomb_weapon(cache) && !h2a_read_bomb_weapon(shared))
+		platform_log("assault: %s: no bomb weapon read: its carrier is refused no seat", h2a.map_name);
 	platform_log("assault: %s has bombs red %s, blue %s, neutral %s and %ld plates", h2a.map_name,
 		h2a.spawns[0].present ? "yes" : "no", h2a.spawns[1].present ? "yes" : "no", h2a.spawns[2].present ? "yes" : "no",
 		h2a.plate_count);
@@ -830,6 +920,8 @@ static void h2a_bomb_home(long slot)
 	h2a.arming[slot] = 0;
 	h2a.arming_plates[slot] = NONE;
 	h2a.dropped_ticks[slot] = 0;
+	h2a.lying_ticks[slot] = 0;
+	h2a.contested[slot] = FALSE;
 	if (weapon_index != NONE && weapon_try_and_get(weapon_index))
 		h2a_bomb_place(weapon_index, &h2a.spawns[slot].point);
 }
@@ -1110,6 +1202,27 @@ static long h2a_plate_under(long carrier)
 	return NONE;
 }
 
+/* a living player who could carry the dropped bomb (its team's; anyone,
+the neutral one) within the reset stop distance of it: NONE none */
+static long h2a_bomb_contester(long slot, real_point3d const *position)
+{
+	struct data_iterator iterator;
+	real radius = h2a.reset_stop_radius;
+
+	data_iterator_new(&iterator, player_data);
+	while (data_iterator_next(&iterator))
+	{
+		real_point3d origin;
+
+		if (h2a_may_carry(iterator.datum_index, slot) && h2a_living_unit(iterator.datum_index, &origin) != NONE &&
+			distance_squared3d(position, &origin) < radius * radius)
+		{
+			return iterator.datum_index;
+		}
+	}
+	return NONE;
+}
+
 static void h2a_update_bomb(long slot)
 {
 	long weapon_index = h2a.bombs[slot];
@@ -1136,6 +1249,8 @@ static void h2a_update_bomb(long slot)
 
 		h2a.last_carriers[slot] = carrier;
 		h2a.dropped_ticks[slot] = 0;
+		h2a.lying_ticks[slot] = 0;
+		h2a.contested[slot] = FALSE;
 		if (plate != NONE)
 		{
 			if (h2a.arming[slot] == 0 || h2a.arming_plates[slot] != plate)
@@ -1153,13 +1268,32 @@ static void h2a_update_bomb(long slot)
 	/* lying about: home after the reset time */
 	{
 		real_point3d position;
+		long contester;
 
 		item_get_position_even_if_in_inventory(weapon_index, &position);
 		if (distance_squared3d(&position, &h2a.spawns[slot].point) <= H2A_HOME_RADIUS * H2A_HOME_RADIUS)
 		{
 			h2a.dropped_ticks[slot] = 0;
+			h2a.lying_ticks[slot] = 0;
+			h2a.contested[slot] = FALSE;
 			return;
 		}
+		/* (someone of its team by it: its reset waits, told once where it
+		had lain alone over four seconds) */
+		contester = h2a_bomb_contester(slot, &position);
+		if (contester != NONE)
+		{
+			if (!h2a.contested[slot] && h2a.lying_ticks[slot] > 4 * TICKS_PER_SECOND)
+			{
+				platform_log("assault: bomb %ld's reset waits: a player of its team is by it", slot);
+				h2a_event(H2A_EVENT_CONTESTED, contester, NONE, slot < H2A_TEAMS ? slot : NONE, NONE);
+			}
+			h2a.contested[slot] = TRUE;
+			h2a.lying_ticks[slot] = 0;
+			return;
+		}
+		h2a.contested[slot] = FALSE;
+		h2a.lying_ticks[slot]++;
 		if (h2a.reset_ticks > 0 && ++h2a.dropped_ticks[slot] >= h2a.reset_ticks)
 		{
 			platform_log("assault: bomb %ld lay %ld s: home again", slot, h2a.reset_ticks / TICKS_PER_SECOND);
@@ -1199,9 +1333,69 @@ static void h2a_test_update(void)
 		h2a.test_next = game_time_get() + 2 * TICKS_PER_SECOND;
 		return;
 	}
+	if (getenv("HALO_ASSAULT_TEST_SEATS") && atol(getenv("HALO_ASSAULT_TEST_SEATS")) == 1)
+	{
+		/* (by the nearest vehicle of three seats or more: the seats he may
+		take, logged) */
+		struct object_iterator vehicles;
+		long nearest = NONE;
+		real nearest_distance = 0.0f;
+		real_point3d origin, place;
+		short seat;
+
+		object_get_origin(unit_index, &origin);
+		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+		while (object_iterator_next(&vehicles))
+		{
+			real distance;
+
+			/* (one with a driver, a gunner and a passenger - a Warthog) */
+			if (unit_definition_get(object_get(vehicles.index)->definition_index)->unit.seats.count < 3)
+				continue;
+			object_get_origin(vehicles.index, &place);
+			distance = distance_squared3d(&origin, &place);
+			if (nearest == NONE || distance < nearest_distance)
+				nearest = vehicles.index, nearest_distance = distance;
+		}
+		h2a.test_next = game_time_get() + 600 * TICKS_PER_SECOND;
+		if (nearest == NONE)
+		{
+			platform_log("assault: test: no vehicle for the carrier");
+			return;
+		}
+		object_get_origin(nearest, &place);
+		for (seat = 0; seat < unit_definition_get(object_get(nearest)->definition_index)->unit.seats.count; seat++)
+		{
+			platform_log("assault: test: the carrier and seat %d of %s (%s): %s", (int)seat,
+				tag_get_name(object_get(nearest)->definition_index),
+				unit_seat_is_driver(nearest, seat) ? "driver" : unit_seat_is_gunner(nearest, seat) ? "gunner" : "passenger",
+				unit_can_enter_seat(unit_index, nearest, seat, NULL) ? "may enter" : "refused");
+		}
+		/* (at its left side, the driver's) */
+		{
+			struct object_datum *vehicle = object_get(nearest);
+			real_vector3d left;
+
+			cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+			place.x += 1.1f * left.i;
+			place.y += 1.1f * left.j;
+			place.z += 1.1f * left.k + 0.2f;
+		}
+		object_set_position(unit_index, &place, NULL, NULL);
+		return;
+	}
 	for (plate = 0; plate < h2a.plate_count && !h2a_plate_armable(plate, h2a_team(last)); plate++);
 	if (plate == h2a.plate_count)
 		return;
+	if (getenv("HALO_ASSAULT_TEST_DROP") && atol(getenv("HALO_ASSAULT_TEST_DROP")) == 1 && h2a.arming[slot] == h2a.arming_ticks / 3)
+	{
+		/* (a third armed: the bomb dropped where he stands, once) */
+		platform_log("assault: test: the carrier drops the bomb");
+		h2a.arming[slot]++;
+		unit_drop_current_weapon(unit_index, TRUE);
+		h2a.test_next = game_time_get() + seconds * TICKS_PER_SECOND;
+		return;
+	}
 	target = h2a.plates[plate].point;
 	target.z += 0.05f;
 	object_set_position(unit_index, &target, NULL, NULL);
@@ -1230,9 +1424,11 @@ static void h2a_log_state(void)
 			continue;
 		item_get_position_even_if_in_inventory(h2a.bombs[slot], &position);
 		h2a_player_name(h2a.carriers[slot], name, sizeof(name));
-		length += snprintf(text + length, sizeof(text) - length, " | bomb %ld at (%.1f %.1f %.1f) carrier %s arming %ld/%ld%s",
-			slot, position.x, position.y, position.z, name, h2a.arming[slot], h2a.arming_ticks,
-			h2a.planted[slot] ? " planted" : "");
+		length += snprintf(text + length, sizeof(text) - length,
+			" | bomb %ld at (%.1f %.1f %.1f) carrier %s (speed %.3f) arming %ld/%ld%s%s", slot, position.x, position.y,
+			position.z, name, h2a.carriers[slot] != NONE && player_try_and_get(h2a.carriers[slot]) ?
+			player_get(h2a.carriers[slot])->speed_multiplier : 1.0f, h2a.arming[slot], h2a.arming_ticks,
+			h2a.planted[slot] ? " planted" : "", h2a.contested[slot] ? " reset waiting" : "");
 	}
 	platform_log("assault: %s tick %ld round %ld/%ld (%ld s left) red %ld blue %ld%s", h2a_host() ? "host" : "client",
 		(long)game_time_get(), h2a.round + 1, h2a.rounds, h2a.round_ticks_left != NONE ? h2a.round_ticks_left / TICKS_PER_SECOND : -1L,
@@ -1240,6 +1436,29 @@ static void h2a_log_state(void)
 }
 
 /* ---------- the engine */
+
+/* the carrier's speed: Halo 2's values of the variant's setting (1 normal,
+2 fast, any other slow) */
+static real h2a_carrier_speed(void)
+{
+	return h2a.carrier_speed == 1 ? 1.0f : h2a.carrier_speed == 2 ? 1.25f : 0.75f;
+}
+
+/* whether the unit has one of the game's bombs in its hands */
+static boolean h2a_unit_holds_bomb(long unit_index)
+{
+	long slot;
+
+	for (slot = 0; unit_index != NONE && slot < H2A_SLOTS; slot++)
+	{
+		if (h2a.bombs[slot] != NONE && !h2a.planted[slot] && weapon_try_and_get(h2a.bombs[slot]) &&
+			unit_has_weapon(unit_index, h2a.bombs[slot]))
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
 
 static boolean h2a_initialize_for_new_map(void)
 {
@@ -1254,19 +1473,26 @@ static boolean h2a_initialize_for_new_map(void)
 	h2a.fuse_ticks = PIN(settings.fuse_seconds, 0, 15) * TICKS_PER_SECOND;
 	h2a.reset_ticks = PIN(settings.reset_seconds, 0, 0x7FFF) * TICKS_PER_SECOND;
 	h2a.flags = settings.flags;
+	h2a.carrier_speed = PIN(settings.carrier_speed, 0, 2);
+	/* (the test's: the variant's "carrier drives" on) */
+	if (getenv("HALO_ASSAULT_TEST_CARRIER_DRIVES") && atol(getenv("HALO_ASSAULT_TEST_CARRIER_DRIVES")) == 1)
+		h2a.flags |= FLAG(_assault_carrier_drives_bit);
 	h2a.rounds = MAX(settings.rounds, 1);
 	h2a.round_ticks = PIN(settings.round_seconds, 0, 3600) * TICKS_PER_SECOND;
 	for (slot = 0; slot < H2A_SLOTS; slot++)
 	{
 		h2a.bombs[slot] = h2a.carriers[slot] = h2a.last_carriers[slot] = h2a.arming_plates[slot] = NONE;
-		h2a.arming[slot] = h2a.fuses[slot] = h2a.dropped_ticks[slot] = 0;
-		h2a.planted[slot] = FALSE;
+		h2a.arming[slot] = h2a.fuses[slot] = h2a.dropped_ticks[slot] = h2a.lying_ticks[slot] = 0;
+		h2a.planted[slot] = h2a.contested[slot] = FALSE;
 	}
 	h2a.planting = FALSE;
 	h2a.team_score[0] = h2a.team_score[1] = 0;
 	h2a.round = 0;
-	/* (single bomb: red defends first, the decompilation's first team;
-	HALO_ASSAULT_TEST_DEFENDER=1 has blue, for the test) */
+	/* (single bomb: red defends first. Kirk's Halo 2 decompilation: the
+	game starts with the first active team, counted from team 0, defending,
+	and every round after gives the plate to the next active team, back to
+	the first after the last - h2a_start_round. HALO_ASSAULT_TEST_DEFENDER=1
+	has blue first, for the test) */
 	h2a.defender = getenv("HALO_ASSAULT_TEST_DEFENDER") && atol(getenv("HALO_ASSAULT_TEST_DEFENDER")) == 1 ? 1 : 0;
 	csmemset(h2a.armed, 0, sizeof(h2a.armed));
 	csmemset(h2a.carrier_kills, 0, sizeof(h2a.carrier_kills));
@@ -1286,10 +1512,11 @@ static boolean h2a_initialize_for_new_map(void)
 		if (grenade->projectile.index != NONE)
 			h2a.blast_effects[index] = projectile_definition_get(grenade->projectile.index)->projectile.effect.index;
 	}
-	platform_log("assault: %s: %s, %ld s arming, %ld s fuse, %ld s reset, %ld rounds of %ld s, %ld to win%s%s", h2a.map_name,
+	platform_log("assault: %s: %s, %ld s arming, %ld s fuse, %ld s reset, %ld rounds of %ld s, %ld to win, carrier speed %.2f%s%s%s", h2a.map_name,
 		h2a.mode == _assault_single_bomb ? "single bomb" : h2a.mode == _assault_neutral_bomb ? "neutral bomb" : "multi bomb",
 		h2a.arming_ticks / TICKS_PER_SECOND, h2a.fuse_ticks / TICKS_PER_SECOND, h2a.reset_ticks / TICKS_PER_SECOND, h2a.rounds,
-		h2a.round_ticks / TICKS_PER_SECOND, (long)variant->universal_variant.score_to_win,
+		h2a.round_ticks / TICKS_PER_SECOND, (long)variant->universal_variant.score_to_win, h2a_carrier_speed(),
+		TEST_FLAG(h2a.flags, _assault_carrier_drives_bit) ? ", the carrier drives" : "",
 		TEST_FLAG(h2a.flags, _assault_sticky_arming_bit) ? ", sticky arming" : "",
 		TEST_FLAG(h2a.flags, _assault_sudden_death_bit) ? ", sudden death" : "");
 	/* (the host makes the bombs; a client has the host's) */
@@ -1319,16 +1546,29 @@ static void h2a_player_added(long player_index)
 	h2a.carrier_kills[absolute_index] = 0;
 }
 
-/* every machine: a carrier's camouflage goes */
+/* every machine: a carrier's camouflage goes, and he runs at the carrier's
+speed (his own speed back gradually once the bomb is out of his hands; a
+machine's own players slow by the bomb in their hands too, ahead of the
+host's word) */
 static void h2a_player_update(long player_index)
 {
+	struct player_datum *player = player_try_and_get(player_index);
+	boolean carrying = FALSE;
 	long slot;
 
 	for (slot = 0; slot < H2A_SLOTS; slot++)
 	{
 		if (h2a.carriers[slot] == player_index)
+		{
 			game_engine_player_depower_active_camo(player_index);
+			carrying = TRUE;
+		}
 	}
+	if (!player)
+		return;
+	if (!carrying && player->unit_index != NONE && (player->local_player_index != NONE || !network_game_distributed_client()))
+		carrying = h2a_unit_holds_bomb(player->unit_index);
+	player->speed_multiplier = h2_rules_speed_toward(player->speed_multiplier, carrying ? h2a_carrier_speed() : 1.0f);
 }
 
 static void h2a_weapon_update(long weapon_index, struct weapon_datum *weapon)
@@ -1573,6 +1813,22 @@ boolean h2_assault_hud_charge(
 		}
 	}
 	return FALSE;
+}
+
+boolean h2_assault_refuses_seat(
+	long unit_index,
+	long target_unit_index,
+	short seat_index)
+{
+	unsigned long refused = h2a.bomb_weapon_flags;
+
+	if (!assault_active() || TEST_FLAG(h2a.flags, _assault_carrier_drives_bit) ||
+		!(refused & (H2A_WEAPON_PREVENTS_DRIVING | H2A_WEAPON_PREVENTS_GUNNING)) || !h2a_unit_holds_bomb(unit_index))
+	{
+		return FALSE;
+	}
+	return ((refused & H2A_WEAPON_PREVENTS_DRIVING) && unit_seat_is_driver(target_unit_index, seat_index)) ||
+		((refused & H2A_WEAPON_PREVENTS_GUNNING) && unit_seat_is_gunner(target_unit_index, seat_index));
 }
 
 boolean h2_assault_hides_pickup(

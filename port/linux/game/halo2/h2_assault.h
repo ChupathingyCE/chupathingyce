@@ -65,6 +65,13 @@ boolean h2_assault_hud_charge(
 	long player_index,
 	real *fraction);
 
+/* (units.c's unit_can_enter_seat) the unit carries a bomb and the seat is
+one Halo 2's bomb weapon refuses its holder (a driver's, a gunner's), the
+variant not allowing it */
+boolean h2_assault_refuses_seat(
+	long unit_index,
+	long target_unit_index,
+	short seat_index);
 /* (h2_hud.c's scoreboard, h2_menu.c's lobby) an Assault variant's name as
 shown: its mode's whole name where the variant's 11 characters cut it short
 ("Neutral Bomb"); text the variant's name, changed in place */
