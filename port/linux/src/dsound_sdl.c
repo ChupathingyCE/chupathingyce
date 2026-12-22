@@ -2401,6 +2401,8 @@ static SDL_AudioStream *audio_stream;
 static BOOL audio_started = FALSE;
 static BOOL audio_silent_clock = FALSE;
 static SDL_AudioSpec audio_spec;
+/* the console's own output plays (console_audio_start), not a stream of SDL's */
+static BOOL audio_console_output = FALSE;
 /* audio.device as the stream was opened for it ("" for the system's) */
 static char audio_device_name[256];
 /* the output it plays on (SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK for the system's) */
@@ -2461,26 +2463,44 @@ static void *silent_clock_thread(void *parameter)
 default output, which SDL moves to wherever the system's default goes.
 audio.device chooses the game's; a voice output of its own, later, would
 open its stream on audio.voice_device's the same way. */
-static SDL_AudioDeviceID audio_device_named(char const *name)
+static BOOL audio_device_is_named(char const *name)
+{
+	return name && name[0] && strcmp(name, "default");
+}
+
+/* the playback device SDL lists by that name, or by that ID (name NULL);
+SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK when it lists none such. count, if
+given, is how many it lists in all */
+static SDL_AudioDeviceID audio_device_listed(char const *name, SDL_AudioDeviceID device, int *listed)
 {
 	SDL_AudioDeviceID found = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
 	SDL_AudioDeviceID *devices;
 	int count = 0, index;
 
-	if (!name || !name[0] || !strcmp(name, "default"))
-		return found;
 	devices = SDL_GetAudioPlaybackDevices(&count);
 	for (index = 0; devices && index < count; index++)
 	{
-		char const *device_name = SDL_GetAudioDeviceName(devices[index]);
+		char const *device_name = name ? SDL_GetAudioDeviceName(devices[index]) : NULL;
 
-		if (device_name && !strcmp(device_name, name))
+		if (name ? device_name && !strcmp(device_name, name) : devices[index] == device)
 		{
 			found = devices[index];
 			break;
 		}
 	}
 	SDL_free(devices);
+	if (listed)
+		*listed = devices ? count : 0;
+	return found;
+}
+
+static SDL_AudioDeviceID audio_device_named(char const *name)
+{
+	SDL_AudioDeviceID found;
+
+	if (!audio_device_is_named(name))
+		return SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+	found = audio_device_listed(name, 0, NULL);
 	if (found == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
 		platform_log("audio: there is no output named \"%s\"; the system's default plays", name);
 	return found;
@@ -2560,6 +2580,67 @@ static void audio_device_update(void)
 	{
 		platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
 		audio_silent_clock_start();
+	}
+}
+
+/* (the game's thread, about once a second) the output lost or found while
+the game runs. SDL moves a stream on the system's default output by itself
+when that changes. The rest is here:
+- no stream (none could be opened at the start, or since): one is opened
+  once the system lists an output, and the silent clock stops mixing
+  (silent_clock_thread mixes only without a stream);
+- the stream on audio.device's own output, and that output gone (unplugged,
+  switched off): the system's default plays, the setting left as it is;
+- the default playing in the place of audio.device's output, and that
+  output listed again: the game's sound goes back to it.
+Never with the console's own output (audio_console_output) */
+static void audio_device_watch(void)
+{
+	char const *name = config_string("audio.device");
+	int listed = 0;
+
+	if (!audio_spec.freq || audio_console_output)
+		return;
+	if (!audio_stream)
+	{
+		audio_device_listed(NULL, 0, &listed);
+		if (listed > 0 && audio_stream_open())
+			platform_log("audio: an output is there now; sound plays");
+		return;
+	}
+	if (audio_device != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
+	{
+		if (audio_device_listed(NULL, audio_device, NULL) != audio_device)
+		{
+			platform_log("audio: \"%s\" is gone; the system's default plays until it is back", audio_device_name);
+			SDL_DestroyAudioStream(audio_stream);
+			audio_device = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+			audio_stream = SDL_OpenAudioDeviceStream(audio_device, &audio_spec, audio_callback, NULL);
+			if (audio_stream)
+			{
+				SDL_ResumeAudioStreamDevice(audio_stream);
+			}
+			else
+			{
+				platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
+				audio_silent_clock_start();
+			}
+		}
+	}
+	else if (audio_device_is_named(name) && !strcmp(name, audio_device_name) &&
+		audio_device_listed(name, 0, NULL) != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
+	{
+		SDL_DestroyAudioStream(audio_stream);
+		audio_stream = NULL;
+		if (audio_stream_open())
+		{
+			platform_log("audio: \"%s\" is back; sound plays on it", name);
+		}
+		else
+		{
+			platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
+			audio_silent_clock_start();
+		}
 	}
 }
 
@@ -2712,6 +2793,7 @@ static void audio_start(void)
 		output_channels = 2;
 		if (console_audio_start(OUTPUT_RATE, (int)output_channels, mix))
 		{
+			audio_console_output = TRUE;
 			platform_log("sound: the console's own output");
 			return;
 		}
@@ -3013,6 +3095,17 @@ VOID WINAPI DirectSoundDoWork(void)
 		doppler_enabled = config_boolean("audio.doppler");
 		audio_device_update();
 		hrtf_update();
+	}
+	/* (the output lost or found: looked for about once a second) */
+	{
+		static Uint64 watched_at;
+		Uint64 now = SDL_GetTicks();
+
+		if (audio_started && now - watched_at >= 1000)
+		{
+			watched_at = now;
+			audio_device_watch();
+		}
 	}
 	else if (hrtf_automatic)
 	{
