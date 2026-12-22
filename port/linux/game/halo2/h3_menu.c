@@ -1726,6 +1726,17 @@ static void mapinfo_read(char const *name, wchar_t *title, long title_size, wcha
 		description[k] = 0;
 	}
 	fclose(file);
+	/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows, no description) */
+	if (title[0] == '$')
+	{
+		static char const *const named[][2] = { { "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" } };
+
+		wide_from_ascii(title, title_size, name);
+		for (k = 0; k < (long)NUMBEROF(named); k++)
+			if (!_stricmp(named[k][0], name))
+				wide_from_ascii(title, title_size, named[k][1]);
+		description[0] = 0;
+	}
 }
 
 /* ---------- private code: the gui animations (wacd, wgan, wclr, wpos: Assembly's plugins'
