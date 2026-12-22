@@ -2508,6 +2508,18 @@ static boolean line_start(char const *line)
 		TR.start = game_time_get();
 		return TR.object_index != NONE;
 	}
+	if (!strcmp(word, "shot"))
+	{
+		/* "shot NAME": a screenshot NAME.png (the harness's @shot) */
+		char name[64], command[80];
+
+		if (sscanf(line, "%*s %63s", name) == 1)
+		{
+			snprintf(command, sizeof(command), "@shot %s", name);
+			h2_range_inject(command, 1);
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "standby"))
 	{
 		/* "standby NAME D BEARING": the player put on the ground D wu from a layout thing's centre, BEARING degrees left
