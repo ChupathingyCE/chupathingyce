@@ -2278,6 +2278,8 @@ static boolean line_start(char const *line)
 			object_set_position(thing->object_index, &at, &forward, &up);
 			object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
 			object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
+			/* (woken, so it falls to the ground) */
+			object->object.flags &= ~FLAG(_object_at_rest_bit);
 			platform_log("range: roll %s %.0f: up %.3f %.3f %.3f", name, degrees, (double)up.i, (double)up.j, (double)up.k);
 		}
 		return FALSE;
@@ -2505,6 +2507,30 @@ static boolean line_start(char const *line)
 			TR.object_index = thing->object_index;
 		TR.start = game_time_get();
 		return TR.object_index != NONE;
+	}
+	if (!strcmp(word, "standby"))
+	{
+		/* "standby NAME D BEARING": the player put on the ground D wu from a layout thing's centre, BEARING degrees left
+		of its heading, facing it */
+		char name[32];
+		float d, bearing;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f %f", name, &d, &bearing) == 3 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index) && player_unit_get())
+		{
+			struct object_datum *object = object_get(thing->object_index);
+			real heading = (real)atan2(object->object.forward.j, object->object.forward.i) + bearing * (real)(3.14159265358979 / 180.0);
+			real_point3d at = object->object.bounding_sphere_center;
+
+			at.x += d * (real)cos(heading);
+			at.y += d * (real)sin(heading);
+			if (!ground_at(&at, 2.0f))
+				at.z = object->object.position.z;
+			player_stand(&at, heading + (real)3.14159265358979);
+			platform_log("range: standby %s %.2f %.0f: at %.3f %.3f %.3f", name, d, bearing, (double)at.x, (double)at.y, (double)at.z);
+		}
+		return FALSE;
 	}
 	if (!strcmp(word, "stand"))
 	{
