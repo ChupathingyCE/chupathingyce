@@ -98,6 +98,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "cutscene/cinematics.h"
 #include "mcc_grenades.h"
 #include "h3_hud_scoreboard.h"
+#include "h3_hud_tracker.h"
 #include "h3_font.h"
 
 #include <math.h>
@@ -2893,10 +2894,14 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					h3_hud_warp(x0 + 0.5f * wide, y0 + 0.5f * high, &sx, &sy);
 					point.x = (short)(sx + 0.5f);
 					point.y = (short)(sy + 0.5f);
-					/* (the map's ping is played: the engine's sweep is not drawn over it) */
-					h3_hud_anims_sensor(animated);
-					motion_sensor_draw_screen(local_player_index, local_player_count() > 1, &point);
-					h3_hud_anims_sensor(FALSE);
+					/* (Halo 3's contacts on its disc, h3_hud_tracker.c; else this engine's motion sensor) */
+					if (!h3_hud_tracker_draw(local_player_index, alpha))
+					{
+						/* (the map's ping is played: the engine's sweep is not drawn over it) */
+						h3_hud_anims_sensor(animated);
+						motion_sensor_draw_screen(local_player_index, local_player_count() > 1, &point);
+						h3_hud_anims_sensor(FALSE);
+					}
 					/* (a radar jammer's false contacts, h3_equipment.c: the
 					disc's own points, the enemy's red) */
 					{
@@ -3387,4 +3392,16 @@ float h3_hud_parts_text_width(char const *text, float height)
 void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha)
 {
 	text_draw(text, x, y, height, rgb, alpha);
+}
+
+float h3_hud_parts_encode(float c)
+{
+	return h3_hud_gamma() ? hud_encode(c) : c;
+}
+
+void h3_hud_parts_sensor(float *center, float *radius)
+{
+	center[0] = h3_hud.sensor_offset[0];
+	center[1] = h3_hud.sensor_offset[1];
+	*radius = h3_hud.sensor_radius;
 }

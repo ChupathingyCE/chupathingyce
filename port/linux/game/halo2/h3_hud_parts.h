@@ -52,5 +52,9 @@ void h3_hud_parts_rectangle(struct bitmap_data *bitmap, float x0, float y0, floa
 width, and a line drawn with its cap top at the canvas's (x, y) */
 float h3_hud_parts_text_width(char const *text, float height);
 void h3_hud_parts_text(char const *text, float x, float y, float height, float const *rgb, float alpha);
+/* a HUD colour channel (0..1) as the HUD's colour write puts it on the screen */
+float h3_hud_parts_encode(float c);
+/* the motion sensor's middle on the canvas and its radius (the HUD globals') */
+void h3_hud_parts_sensor(float *center, float *radius);
 
 #endif
