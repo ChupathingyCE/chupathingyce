@@ -265,7 +265,7 @@ enum
 	instances of nine levels, their geometry missing: Longshore's BSP is
 	361236 surfaces, 502917 vertices with all of them) */
 	DEFAULT_VERTEX_BUDGET = 900000,
-	MAXIMUM_BSP_SURFACES = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE,
+	MAXIMUM_BSP_SURFACES = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD,
 	DEFAULT_SURFACE_BUDGET = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE - 3072,
 };
 
@@ -11882,6 +11882,17 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	for (i = 0; i < build->ce_material_count; i++)
 	{
 		material_first[i] = total_surfaces;
+		/* (the surfaces the engine's structure BSP holds, MAXIMUM_BSP_SURFACES: a material past them keeps what fits.
+		Written whole, the map's check emptied each material past the block's end and the level halted at its first
+		frame, its lightmap's last material holding no surface - Longshore, 135892 surfaces of its own against 131072) */
+		if (total_surfaces + build->materials[i].triangle_count > MAXIMUM_BSP_SURFACES)
+		{
+			long kept = MAXIMUM_BSP_SURFACES - total_surfaces;
+
+			platform_log("h3 level: material %ld: %ld of its %ld surfaces are past the structure BSP's %ld: left out", i,
+				build->materials[i].triangle_count - kept, build->materials[i].triangle_count, (long)MAXIMUM_BSP_SURFACES);
+			build->materials[i].triangle_count = kept;
+		}
 		total_surfaces += build->materials[i].triangle_count;
 		total_vertices += build->materials[i].vertex_count;
 	}
@@ -27417,7 +27428,11 @@ H3_ALIGN static boolean level_make(
 					unsigned char e[0x18];
 
 					/* (ODST: the first insertion point's first start) */
-					if (h3_cache_read(build->cache, starts + H3_PLAYER_START_SIZE * i, sizeof(e), e) && read16(e + (h3_odst ? 0x14 : 0x16)) == 0)
+					/* (Firefight: the first start marked for it - the word after the insertion point's, bit 0: sc110's nineteen
+					survival starts carry it, with the insertion point its scripts wake the survival script on) */
+					if (h3_cache_read(build->cache, starts + H3_PLAYER_START_SIZE * i, sizeof(e), e) &&
+						(h3_odst && __extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }) ? (read16(e + 0x16) & 1) != 0 :
+						read16(e + (h3_odst ? 0x14 : 0x16)) == 0))
 					{
 						memcpy(p, e, 12);
 						have = TRUE;
@@ -28184,8 +28199,15 @@ part_sandbox_done:
 				{
 					if (h3_cache_read(build->cache, h3_starts + H3_PLAYER_START_SIZE * count, 0x18, h[kept]))
 					{
+						if (h3_odst && getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG")))
+							platform_log("odst player start %ld: %.2f %.2f %.2f, words %04x %04x %04x %04x", count, readf(h[kept]), readf(h[kept] + 4),
+								readf(h[kept] + 8), (unsigned)read16(h[kept] + 0x10), (unsigned)read16(h[kept] + 0x12), (unsigned)read16(h[kept] + 0x14),
+								(unsigned)read16(h[kept] + 0x16));
 						/* (ODST: the starts of the first insertion point the level's) */
-						if (h3_odst)
+						/* (Firefight: the starts marked for it, as above) */
+						if (h3_odst && __extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }))
+							write16(h[kept] + 0x16, (read16(h[kept] + 0x16) & 1) ? 0 : 1);
+						else if (h3_odst)
 							write16(h[kept] + 0x16, read16(h[kept] + 0x14));
 						if (read16(h[kept] + 0x16) == 0)
 							chiefs++;

@@ -22,7 +22,7 @@ and is in none of the unit's weapon slots. The table here is a cache of that: af
 the objects (h2_dual_wield_rebuild).
 
 In a network game the host decides, as it does every pick-up. A client's Y held over a weapon that pairs asks its host
-(_distributed_message_h2_dual_wield, a take, with its input in its next updates: the player's input word has no room
+(_distributed_message_h2_dual_wield, a take, over its machine's stream: the player's input word has no room
 for the take's bit); the
 host takes it as its own player's take would, and tells its clients every unit's left weapon, whenever that changes
 and twice a second. A client holds the left weapons its host says, and only those: it fires them with the triggers
@@ -30,7 +30,8 @@ as the host does, and never lets one go by itself.
 
 HALO_H2_DUAL_WIELD=0: none of it. HALO_H2_DUAL_WIELD_LOG=1: a line per change. Tests only: HALO_H2_DUAL_WIELD_TEST=2
 (the player's unit given a copy of the pairing weapon in hand, once), =3 (that and h2_ai.c's =1), =4 (a host: a
-client's take finds a copy of its right weapon at its feet), =5 (a network client: its players ask every 3 seconds).
+client's take finds a copy of its right weapon at its feet - or, with HALO_H2_DUAL_WIELD_TEST_LEFT=<part of a tag's name>,
+another weapon that pairs), =5 (a network client: its players ask every 3 seconds).
 */
 
 #include "cseries.h"
@@ -44,6 +45,8 @@ client's take finds a copy of its right weapon at its feet), =5 (a network clien
 #include "items/weapons.h"
 #include "models/models.h"
 #include "objects/objects.h"
+#include "cache/cache_files.h"
+#include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "units/unit_definitions.h"
@@ -517,9 +520,30 @@ static void dw_test_place(long unit_index)
 	struct object_placement_data data;
 	long right = dw_right_weapon(unit, unit_index);
 
+	long definition_index;
+	char const *other = getenv("HALO_H2_DUAL_WIELD_TEST_LEFT");
+
 	if (right == NONE || !dual_wield_weapon_pairs(right))
 		return;
-	object_placement_data_new(&data, weapon_get(right)->definition_index, NONE);
+	definition_index = weapon_get(right)->definition_index;
+	/* (HALO_H2_DUAL_WIELD_TEST_LEFT=plasma_rifle: a weapon unlike the right one, the first that pairs whose tag's name
+	has that in it) */
+	if (other && other[0])
+	{
+		struct tag_iterator iterator;
+		long index;
+
+		tag_iterator_new(&iterator, WEAPON_DEFINITION_TAG);
+		while ((index = tag_iterator_next(&iterator)) != NONE)
+		{
+			if (index != definition_index && dw_definition_is_dual(index) && strstr(tag_get_name(index), other))
+			{
+				definition_index = index;
+				break;
+			}
+		}
+	}
+	object_placement_data_new(&data, definition_index, NONE);
 	object_get_origin(unit_index, &data.position);
 	object_new(&data);
 }
@@ -984,9 +1008,10 @@ static boolean dw_take(long unit_index)
 Entries of 12 bytes, little endian: kind (1), the player's controller on its machine (1: a take's), the take's number (1),
 reserved (1), the unit (4: its datum index, which a client's copy shares) and its left weapon (4). The host's: a
 table (kind 1) first, then a held (kind 2) entry for each unit holding a left weapon, the whole of it each time; a
-client's: a take (kind 3) for one of its players, numbered, sent in several updates, its unit and the weapon it saw
-(the host finds its own, and takes each number once), or a drop of its left weapon (kind 4), numbered and sent alike. A kind
-not known is passed over. */
+client's: a take (kind 3) for one of its players, numbered, sent once over its machine's stream, its unit and the weapon
+it saw (the host finds its own, and takes each number once), or a drop of its left weapon (kind 4), numbered and sent alike.
+The host takes a client's entries from that machine's stream alone (network_distributed.c: a datagram says only the
+address it came from), as it does emblems and hit reports. A kind not known is passed over. */
 
 enum
 {
@@ -996,8 +1021,8 @@ enum
 	DW_NET_DROP = 4,
 	DW_NET_ENTRY_SIZE = 12,
 	DW_NET_ENTRIES = 32,
-	/* a client's take sent in this many updates (with its input, unreliably: the host takes each number once) */
-	DW_NET_ASK_UPDATES = 8,
+	/* a client's take sent again in this many updates: none, since it goes over the stream, which delivers it */
+	DW_NET_ASK_UPDATES = 0,
 	/* the host's table told again this often without a change */
 	DW_NET_REFRESH_TICKS = 15,
 	DW_NET_PLAYERS = 256,
@@ -1080,8 +1105,13 @@ static long dw_net_player_index(long machine_index, long controller_index)
 	return NONE;
 }
 
+/* (halo2/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode) */
+boolean h2_net_kinds_on(void);
+
 static void dw_net_send(struct dw_net_message *message, short count, short destination)
 {
+	if (!h2_net_kinds_on())
+		return;
 	distributed_send(message, _distributed_message_h2_dual_wield, count,
 		(word)(sizeof(message->header) + (size_t)count * DW_NET_ENTRY_SIZE), destination);
 }
@@ -1103,7 +1133,7 @@ static void dw_network_ask(long player_index, boolean drop)
 	dw_net.dropping[absolute] = drop;
 	dw_net_put(message.entries[0], drop ? DW_NET_DROP : DW_NET_TAKE, player->network_player_data.controller_index, dw_net.asked[absolute],
 		player->unit_index, drop ? NONE : dw_weapon_to_take(player->unit_index));
-	dw_net_send(&message, 1, _distributed_to_host);
+	dw_net_send(&message, 1, _distributed_to_host_reliably);
 	if (dw_logging())
 		platform_log("h2 dual wield %ld: player %ld asks the host %s (ask %d)", (long)game_time_get(),
 			absolute, drop ? "to drop its left weapon" : "for the weapon nearby", (int)dw_net.asked[absolute]);
@@ -1124,7 +1154,7 @@ static void dw_network_ask_again(long player_index)
 	dw_net.asking[absolute]--;
 	dw_net_put(message.entries[0], dw_net.dropping[absolute] ? DW_NET_DROP : DW_NET_TAKE, player->network_player_data.controller_index,
 		dw_net.asked[absolute], player->unit_index, NONE);
-	dw_net_send(&message, 1, _distributed_to_host);
+	dw_net_send(&message, 1, _distributed_to_host_reliably);
 }
 
 /* (a client, each update of a unit) the left weapon its host's last table gives it, once this machine has it */
@@ -1230,7 +1260,7 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 	if (dw_logging() && machine_index != NONE)
 		platform_log("h2 dual wield: %d entries from machine %ld (active %d, connection %d)", (int)count, machine_index,
 			(int)dw_active(), (int)game_connection());
-	if (!dw_active())
+	if (!dw_active() || !h2_net_kinds_on())
 		return;
 	if (machine_index == NONE)
 	{
