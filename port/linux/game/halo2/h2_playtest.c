@@ -1429,6 +1429,10 @@ static boolean point_assist(long unit, real_point3d const *here)
 				continue;
 			at = collision.point;
 			at.z += 0.2f;
+			/* (a spot in the level only: 01b's elevator room has a floor found outside it - a balcony's far side, by its
+			Covenant -, and he was put there, outside the BSP, and the life ended: a revert twice in two runs) */
+			if (scenario_leaf_index_from_point(&at) == NONE)
+				continue;
 			hp.nav_assists++;
 			if (hp.first_assist == NONE)
 				hp.first_assist = now_tick();
