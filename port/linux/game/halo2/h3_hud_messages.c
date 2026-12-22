@@ -236,6 +236,12 @@ static float const h3hm_settle[H3HM_ARRIVAL_TICKS + 1] = { 0.0f, 0.4f, 0.8f, 0.8
 720-high screen) and down (times its height); none once settled */
 #define H3HM_ARRIVAL_SPREAD 200.0f
 #define H3HM_ARRIVAL_TALL 1.2f
+/* how much of that spread is left each tick of the arrival (most of it
+gone after the first) */
+static float const h3hm_spread[H3HM_ARRIVAL_TICKS] = { 1.0f, 0.35f, 0.12f, 0.04f, 0.0f, 0.0f };
+/* the lines' letters drawn this much wider than the font's (the measured
+lines are wider than the body font's at their height) */
+#define H3HM_WIDE 1.1f
 
 /* ---------- private code */
 
@@ -887,7 +893,7 @@ void h3_hud_messages_draw(short local_player_index)
 		float alpha = 1.0f, x = (H3HM_LINE_LEFT + (dead ? H3HM_DEAD_LEFT : 0.0f)) * scale;
 		float baseline = (H3HM_LINE_BASELINE + (dead ? H3HM_DEAD_DOWN : 0.0f) + H3HM_LINE_STEP * (float)row) * scale;
 		float settled = age < H3HM_ARRIVAL_TICKS ? h3hm_settle[age < 0 ? 0 : age] : 1.0f;
-		float spread = age < H3HM_ARRIVAL_TICKS ? 1.0f - (float)age / (float)H3HM_ARRIVAL_TICKS : 0.0f;
+		float spread = age >= 0 && age < H3HM_ARRIVAL_TICKS ? h3hm_spread[age] : 0.0f;
 		short font = NONE;
 
 		if (age < 0 || fading >= H3HM_FADE_TICKS)
@@ -921,9 +927,10 @@ void h3_hud_messages_draw(short local_player_index)
 			pixel32 color = ((pixel32)(255.0f * alpha + 0.5f) << 24) | ((pixel32)rgb[0] << 16) | ((pixel32)rgb[1] << 8) | (pixel32)rgb[2];
 			float size = h3hm.test_scale > 0.0f ? h3hm.test_scale * scale : scale;
 
-			/* (arriving: stretched right from its left edge and down from its
-			top - S -, then onto the curve about its pen - C; drawn through C S) */
-			float wide = 1.0f, tall = 1.0f, top = baseline;
+			/* (the letters a little wider than the font's, and arriving
+			stretched right from the left edge and down from the top - S -,
+			then onto the curve about the pen - C; drawn through C S) */
+			float wide = H3HM_WIDE, tall = 1.0f, top = baseline;
 			float ax = 1.0f, ay = 0.0f, dx = 0.0f, dy = 1.0f;
 
 			if (curved)
@@ -936,13 +943,12 @@ void h3_hud_messages_draw(short local_player_index)
 			}
 			if (spread > 0.0f)
 			{
-				float width = h3_font_measure(font, line->text, length) * size;
+				float width = h3_font_measure(font, line->text, length) * size * H3HM_WIDE;
 
 				top = baseline - (float)h3_font_ascent(font) * size;
-				wide = width > 1.0f ? 1.0f + spread * H3HM_ARRIVAL_SPREAD * scale / width : 1.0f;
+				wide = H3HM_WIDE * (width > 1.0f ? 1.0f + spread * H3HM_ARRIVAL_SPREAD * scale / width : 1.0f);
 				tall = 1.0f + spread * H3HM_ARRIVAL_TALL;
 			}
-			if (curved || spread > 0.0f)
 			{
 				/* (S: (u, v) -> (x + wide (u - x), top + tall (v - top)); C: (u, v) -> (x, baseline) + (u - x) across + (v - baseline) down) */
 				float sx0 = x * (1.0f - wide), sy0 = top * (1.0f - tall);
@@ -955,8 +961,7 @@ void h3_hud_messages_draw(short local_player_index)
 				h3_font_transform(matrix);
 			}
 			h3_font_draw(font, line->text, length, x, baseline, size, color, 0);
-			if (curved || spread > 0.0f)
-				h3_font_transform(NULL);
+			h3_font_transform(NULL);
 		}
 		else
 		{
