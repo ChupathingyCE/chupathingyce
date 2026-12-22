@@ -375,6 +375,8 @@ struct shader
 		float sway_period, sway_range;
 	} waves[4];
 	short waves_count;
+	/* (one_add_two_plus_two: its maps in waves[], multiplied, colour and alpha) */
+	boolean waves_product;
 	float map_scale[2];         /* (a sky's) its moving map's u and v repeats; 0: 1 */
 	/* (schi, PC: plasma_pass_fill) Halo 2's plasma_alpha pass drawn as it
 	is: its noise_map_a, noise_map_b and alpha_map, its colours medium, wide
@@ -409,6 +411,15 @@ struct shader
 	boolean glass_pass;
 	float glass_environment[3], glass_alpha_blend[3], glass_opacity, glass_brightness[2];
 	short glass_specular_bitmap;
+	/* (Halo 2's pass drawn as it is - h2_bugfix1.c's glass pass: the tint colours
+	facing and glancing as the shader has them, whether the alpha blend map
+	made is already in its colour, the specular, alpha blend and illumination
+	maps' scales, the illumination map (NONE) and its colour) */
+	float glass_tint[2][3], glass_scales[3][2], glass_illumination[3];
+	boolean glass_blend_made_tinted;
+	/* (its template one whose pass that is: one_alpha_env, one_alpha_env_illum) */
+	boolean glass_pass_known;
+	short glass_illumination_bitmap;
 	float noise_scale[2], noise_velocity[2][3];
 	/* ('spla') Halo 2's plasma_shield pass itself (h2_plasma_shield.h), for
 	the desktop's program */
@@ -1664,6 +1675,9 @@ H2_ALIGN static unsigned long read32(void const *p)
 {
 	unsigned char const *b = p;
 
+	/* (a place the map does not have, h2_cache_at's NULL, reads 0) */
+	if (!b)
+		return 0;
 	return (unsigned long)b[0] | ((unsigned long)b[1] << 8) | ((unsigned long)b[2] << 16) | ((unsigned long)b[3] << 24);
 }
 
@@ -1671,6 +1685,8 @@ H2_ALIGN static short read16(void const *p)
 {
 	unsigned char const *b = p;
 
+	if (!b)
+		return 0;
 	return (short)(b[0] | (b[1] << 8));
 }
 
@@ -1678,6 +1694,8 @@ H2_ALIGN static float readf(void const *p)
 {
 	float f;
 
+	if (!p)
+		return 0.0f;
 	memcpy(&f, p, 4);
 	return f;
 }
@@ -1855,9 +1873,9 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 	}
 	{
 		unsigned char const *r = h2_cache_at(cache, resources, 16);
-		unsigned long rsize = read32(r + 8), roffset = read32(r + 12), at = 8 + section_size;
+		unsigned long rsize = r ? read32(r + 8) : 0, roffset = r ? read32(r + 12) : 0, at = 8 + section_size;
 
-		if (roffset <= size - at && rsize <= size - at - roffset)
+		if (r && roffset <= size - at && rsize <= size - at - roffset)
 			data = raw + at + roffset, data_size = rsize;
 	}
 	if (getenv("HALO_H2_DEBUG_PRT") && data)
@@ -1878,7 +1896,10 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 		float const *b = (float const *)h2_cache_at(cache, basis, (unsigned long)basis_count * 4);
 		double sum0 = 0.0;
 
-		if (data && b && pca <= 4 && clusters <= 64 && (unsigned long)(first + vertex_count) * (unsigned long)stride <= data_size &&
+		/* (the vertices' range in 64 bits: unsigned long is 32 on 64-bit
+		Windows, where the product could wrap) */
+		if (data && b && pca <= 4 && clusters <= 64 && first >= 0 &&
+			((unsigned long long)first + (unsigned long long)vertex_count) * (unsigned long long)stride <= data_size &&
 			(out = malloc((size_t)vertex_count * 5 * sizeof(float))) != NULL)
 		{
 			/* (the model's basis, once: as D3DX lays it out - each cluster
@@ -6335,7 +6356,7 @@ normal as the constant (0, 0, 1) - lightmap_tex_env_no_bump's C0 =
 is), the lightmap specular (R from N.L, N.E) and the reflection. This
 engine's passes read the shader's bump map for all three; with none they
 read the default 2D texture (the lightmap pass's relief from it, no
-specular pass at all - rasterizer_environment_h2_specular_lightmap_draw
+specular pass at all - rasterizer_environment_halo2_specular_lightmap_draw
 - and the flat reflection type): Triplicate's matte_grey/metal_slats walls
 0.7x the tag test. One 4x4 (128, 128, 255) map for the level. The
 desktop's alone (the Vita and its null build as before);
@@ -8330,6 +8351,47 @@ H2_ALIGN static short shader_index(struct build *build, long tag)
 	return index;
 }
 
+/* one_add_two_plus_two and its sky twin (sky_one_add_two_plus_two, the Xbox
+maps' name for the same shaders) - the containment gas behind Lockout's and
+Foundation's chamber glass: the pass is its three maps multiplied, colour
+and alpha (a mask and two gas layers that drift on their own), blended by
+that alpha (read from the MCC map's pass, its pixel program and states; the
+Xbox pass has the same blend). The maps go into the shader's waves[], each
+with its own repeats and movement; false: fewer than two maps found */
+H2_ALIGN static boolean gas_product_fill(struct build *build, unsigned long shader, struct shader *s)
+{
+	long definition_count, bitmap_count, k;
+	unsigned long definitions, bitmaps;
+
+	s->waves_count = 0;
+	if (!h2_cache_block(build->cache, shader + 0x20, 0x7C, &definition_count, &definitions) || definition_count <= 0 ||
+		!h2_cache_block(build->cache, definitions + 4, 0xC, &bitmap_count, &bitmaps))
+	{
+		return FALSE;
+	}
+	for (k = 0; k < bitmap_count && k < 3; k++)
+	{
+		long b = h2_cache_tag_from_handle(build->cache, h2_cache_read32(build->cache, bitmaps + 0xC * k));
+		char const *name = b != NONE ? h2_cache_tag_name(build->cache, b) : "";
+		long made;
+
+		if (b == NONE || strstr(name, "\\color_") || strstr(name, "\\default_") || (made = bitmap_for(build, b)) == NONE)
+			continue;
+		waves_map_animation(build, definitions, k, &s->waves[s->waves_count]);
+		s->waves[s->waves_count++].bitmap = made;
+	}
+	if (s->waves_count < 2)
+	{
+		s->waves_count = 0;
+		return FALSE;
+	}
+	s->bitmap = s->waves[0].bitmap;
+	s->group = 'schi';
+	s->blend = 0 | 0x100;
+	s->waves_product = TRUE;
+	return TRUE;
+}
+
 H2_ALIGN static short shader_index_made(struct build *build, long tag)
 {
 	struct h2_cache_tag t;
@@ -8464,7 +8526,15 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		if (map_count > 0)
 		{
 			s->bitmap = maps[0];
-			if (strstr(template_name, "sky_one_add_illum_detail"))
+			/* (drawn as its mask alone, the gas was a still green haze. The
+			skies' own shaders of this template - Lockout's cloud banks, High
+			Charity's city - stay as they are: their pass in the MCC maps is
+			another one, not read yet) */
+			if (strstr(template_name, "sky_one_add_two_plus_two") && !getenv("HALO_H2_GAS_OLD") &&
+				!strstr(h2_cache_tag_name(build->cache, tag), "\\skies\\") && gas_product_fill(build, t.address, s))
+			{
+			}
+			else if (strstr(template_name, "sky_one_add_illum_detail"))
 			{
 				/* (drawn as the detail map times the mask's alpha - the mask's
 				colour is flat grey, its shape in its alpha) */
@@ -8807,7 +8877,10 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 					tinted_bitmap_made(build, build->bitmaps[s->bitmap].h2_tag, colour, FALSE, TRUE) : NONE;
 
 				if (tinted != NONE)
+				{
 					s->bitmap = tinted;
+					s->glass_blend_made_tinted = TRUE;
+				}
 				if (getenv("HALO_H2_DEBUG"))
 					platform_log("h2 level: glass %s: its alpha blend map in %06lx (%s)", h2_cache_tag_name(build->cache, tag), colour,
 						tinted != NONE ? "made" : "not made");
@@ -8829,7 +8902,8 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
-				(h2_cache_read32(build->cache, constants + 8) >> 24) == 0)
+				/* (the opacity: the MCC files' third constant, the Xbox files' second - h2w_glass_fill) */
+				(h2_cache_read32(build->cache, constants + (h2_cache_is_mcc(build->cache) ? 8 : 4)) >> 24) == 0)
 			{
 				if (getenv("HALO_H2_DEBUG"))
 					platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
@@ -8977,6 +9051,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 						build->bitmaps[cloud].path, build->bitmaps[mask].path, s->scroll_u, s->scroll_v);
 				goto transparent_done;
 			}
+		}
+		/* (drawn as its second map alone, added, the gas was a white wall) */
+		if (strstr(template_name, "\\transparent\\one_add_two_plus_two") && !getenv("HALO_H2_GAS_OLD") &&
+			gas_product_fill(build, t.address, s))
+		{
+			goto transparent_done;
 		}
 		/* (transparent\\waves - the waterfalls and water walls (Sanctuary,
 		Waterworks): mask * (waves1 + waves2) * detail, its alpha
@@ -15164,8 +15244,10 @@ H2_ALIGN static void waves_shader_write(struct region *r, unsigned long root, un
 		unsigned char *o = region_at(r, maps + 220 * k);
 		struct waves_map const *m = &s->waves[k];
 
-		write16(o + 0x2C, k == 0 ? 4 : 2);
-		write16(o + 0x2E, k == 0 ? 4 : k == 1 ? 2 : 0);
+		/* (waves: (waves1 + waves2) x mask x detail, the detail's alpha left
+		out; a product: every map times the next) */
+		write16(o + 0x2C, s->waves_product ? 2 : k == 0 ? 4 : 2);
+		write16(o + 0x2E, s->waves_product ? 2 : k == 0 ? 4 : k == 1 ? 2 : 0);
 		writef(o + 0x54, m->scale_u);
 		writef(o + 0x58, m->scale_v);
 		writef(o + 0x5C, m->offset_u);
@@ -18847,7 +18929,7 @@ H2_ALIGN static short sea_floor_shader(struct build *build)
 	long bitmap, k;
 	float colour[3];
 
-	if (build->shader_count >= MAXIMUM_SHADERS || !(pixels = malloc(8 * 8 * 4)))
+	if (build->shader_count >= BUILD_SHADER_ROOM(build) || !(pixels = malloc(8 * 8 * 4)))
 		return NONE;
 	/* (the fog's own colour: the floor is the refraction's far plane, the
 	fog colour whether the planar fog has saturated on it or not; before,
@@ -22026,8 +22108,8 @@ H2_ALIGN static unsigned long long microseconds_now(void)
 /* Halo 3's weapons (h3_weapons.c: a part of this file too, on h2_weapons.c's) */
 #include "h3_weapons.c"
 #include "h3_vehicles.c"
-#include "h3_players.inc"
 #include "h3_characters.c"
+#include "h3_players.inc"
 /* Halo 2's effects (h2_effects.c: a part of this file too) */
 #include "h2_effects.c"
 
