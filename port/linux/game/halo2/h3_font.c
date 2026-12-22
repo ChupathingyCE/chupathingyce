@@ -313,6 +313,10 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 		;
 	if (y + row + 1 > height || !(bgra = calloc((size_t)(H3F_ATLAS_WIDTH * height), 4)))
 		return;
+	/* (white where no letter is too, at no cover: a letter's edge, filtered with the clear texels round it, stays its
+	colour rather than darkening) */
+	for (k = 0; k < H3F_ATLAS_WIDTH * height; k++)
+		bgra[4 * k] = bgra[4 * k + 1] = bgra[4 * k + 2] = 255;
 	alpha = malloc(4 * 256 * 256);
 	/* (each character's pixels again, by its key) */
 	for (b = 0; alpha && b < blocks; b++)
