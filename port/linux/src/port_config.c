@@ -2051,12 +2051,17 @@ static const struct config_setting config_settings[] =
 		"Experimental: let the console's ce_connect <address> join a Halo\n"
 		"Custom Edition 1.0.10 server (a server you run yourself, for now).\n"
 		"Not finished: no menu, and only part of the game works yet." },
-	{ "network.map_share", _config_boolean, "false", "HALO_NET_MAP_SHARE", _environment_value,
+	{ "network.map_share", _config_boolean, "true", "HALO_NET_MAP_SHARE", _environment_value,
 		_platform_all | _platform_server,
 		"Hand the Custom Edition map your game is on to players who join\n"
 		"without it and ask (map sharing, over TCP port 5153): a dedicated\n"
 		"server's game or one you host from the menus. Only the map file the\n"
-		"game is on now, only to machines in the game." },
+		"game is on now, only to machines in the game. On by default; a game\n"
+		"you host from the menus asks once before it first shares." },
+	{ "network.map_share_asked", _config_boolean, "false", "HALO_NET_MAP_SHARE_ASKED", _environment_value,
+		_platform_all,
+		"Chupathingy sets this after it asks once, before a game you host\n"
+		"first shares a map, whether to share maps. Don't edit it." },
 	{ "network.map_share_upload", _config_integer, "1024", "HALO_NET_MAP_SHARE_UPLOAD", _environment_value,
 		_platform_all | _platform_server,
 		"The most map sharing sends, in KB a second, for everyone downloading\n"

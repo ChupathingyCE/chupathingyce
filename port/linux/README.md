@@ -793,7 +793,7 @@ the setting for one start of the game. It has priority over the file.
 | `network.map_downloads_from_host` | `"ask"` | `HALO_NET_MAP_DOWNLOADS_FROM_HOST` | A missing Custom Edition map from the game's host, peer to peer, when neither the community repositories nor Chupathingy maps give it: `"off"`, `"ask"` or `"always"`. Left at the default, the first map from a host asks once (Allow or Don't allow, with a warning that maps come from other players and we don't check them) and writes `"always"` or `"off"`. `"ask"` written in the file asks each time, with the disclaimer (Don't ask again writes `"always"` or `"off"`). A file that names `"off"` keeps it. The file goes into `assets_halo/quarantine`, and into `assets_halo/ce` only after quick checks and the blacklist. MAPS FROM HOSTS in Network Settings and the setup screen. Refer to "From the host" in [docs/maps.md](../../docs/maps.md#halo-pc-maps). Desktop and Android. |
 | `network.map_downloads_from_host_limit` | `512` | `HALO_NET_MAP_DOWNLOADS_FROM_HOST_LIMIT` | The largest map taken from a host, in MB (16 to 768). |
 | `network.ce_servers` | `false` | `HALO_NET_CE_SERVERS` | Experimental: the console's `ce_connect <address>[:port]` joins a Halo Custom Edition 1.0.10 server and `ce_disconnect` leaves (port/linux/game/ce_session.c). Not finished: no menu, and only the map, chat and the message of the day so far. Off by default. |
-| `network.map_share` | `false` | `HALO_NET_MAP_SHARE` | Map sharing: a player who joins without your Custom Edition map, and asks for it, gets it from your game, a dedicated server's or one you host from the menus. Only the map your game is on now, only the map file (never `bitmaps.map`, `sounds.map` or `loc.map`), only to machines in your game, over TCP port 5153. Off by default. Refer to "Map sharing". |
+| `network.map_share` | `true` | `HALO_NET_MAP_SHARE` | Map sharing: a player who joins without your Custom Edition map, and asks for it, gets it from your game, a dedicated server's or one you host from the menus. Only the map your game is on now, only the map file (never `bitmaps.map`, `sounds.map` or `loc.map`), only to machines in your game, over TCP port 5153. On by default; a game you host from the menus asks once before it first shares. Refer to "Map sharing". |
 | `network.map_share_upload` | `1024` | `HALO_NET_MAP_SHARE_UPLOAD` | The most map sharing sends, in KB a second, shared by everyone downloading at once (16 to 20480). A game you host from the menus sends 256 unless you set it. |
 | `network.playlist_downloads` | `"ask"` | `HALO_NET_PLAYLIST_DOWNLOADS` | Retired (until v0.9.3): a playlist's missing maps follow `network.map_downloads` (MAP DOWNLOADS). Read for older files: alone while `network.map_downloads` isn't set, and with both set the stricter of the two (`"never"`, `"ask"`, `"always"`); MAP DOWNLOADS chosen anywhere (its rows, the setup screen's, either offer's Don't ask again) or reset comments its line out where it is (`config_map_downloads_choose`), so the choice decides for playlists from then on (refer to [docs/playlist-maps.md](../../docs/playlist-maps.md)). `HALO_NET_PLAYLIST_DOWNLOADS` still decides over both. Not in new files, never added to older ones (`config_playlist_downloads`). Desktop and Android. |
 | `network.tunnel_port` | `2302` on the desktop and Android, `0` on the consoles and the server | `HALO_NET_TUNNEL_PORT` | The UDP port for internet play. At its default, every copy of the game starts on a port it selects, and moves to 2302 when it hosts an internet game (Server Setup, or the game's start); if another program has 2302, the next free port up to 2306; if all are taken, the selected port stays. The log names the port. A port that you set (in the file, Server Setup's PORT, or the environment variable) is used from the start, to join as well as to host, and no other is tried; one the system won't give (in use, or under 1024 on Linux, which keeps those for administrators) is named in the log with the reason, and the game selects a port for that run. Server Setup's PORT offers 0 or 1024 and up, and reads a port under 1024 as 0. `0`: the game selects a port each run, also to host. Refer to "Internet play". |
@@ -1672,11 +1672,15 @@ name of the profile) gives `ok <code> <seconds> <token>`.
 
 ### Map sharing
 
-A host with `network.map_share` on (off by default) hands the Custom
+A host with `network.map_share` on (on by default) hands the Custom
 Edition map its game is on to a machine that joined and asks for it, as
 OpenCE's hosts do: players missing the map get it from the game. That's a
 dedicated server's game or a game hosted from the menus (a listen host),
-with the same limits. Over an invite, port 5153 goes through the invite's
+with the same limits. The first time a game hosted from the menus would
+share (on a Custom Edition map), the player is asked once whether to share
+maps; "Don't share" turns the setting off, and a run that cannot ask (a
+test run, Steam Deck Game Mode) shares nothing until it is asked. A
+`config.toml` that sets the setting keeps its value. Over an invite, port 5153 goes through the invite's
 tunnel like the game's own traffic. Our [C] servers turn it on only after
 the map bot's first invite test. The
 request, the offer, the list of other sources and the progress ride the

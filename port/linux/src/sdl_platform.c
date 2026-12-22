@@ -395,6 +395,33 @@ static void new_defaults_offer(BOOL quiet)
 	config_new_defaults_answer(answer);
 }
 
+/* map sharing's one question (map_share_host.c's host_sharing_ask): asked
+the first time a game the player hosts from the menus would share its map.
+1: share, 0: don't, -1: it cannot be asked in this run (a test run, Steam
+Deck Game Mode) or the box could not be shown. It comes up just after the
+player starts a game, so Return answers nothing (a held or late Enter must
+not share for them); Escape is "Don't share" */
+int platform_map_share_ask(void)
+{
+	static const SDL_MessageBoxButtonData buttons[] = {
+		{ 0, 1, "Share maps" },
+		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Don't share" },
+	};
+	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: map sharing",
+		"This shares maps you have with players who need them.\n"
+		"You can turn it off in Settings (MAP SHARING).", 2, buttons, NULL };
+	int answer = 0;
+
+	if (platform_run_is_quiet() && !(getenv("HALO_TEST_MAP_SHARE_ASK") && atoi(getenv("HALO_TEST_MAP_SHARE_ASK"))))
+		return -1;
+	if (!SDL_ShowMessageBox(&question, &answer))
+	{
+		platform_log("map share: the question about map sharing could not be shown");
+		return -1;
+	}
+	return answer == 1 ? 1 : 0;
+}
+
 #ifdef HALO_METAL_ASK
 /* a Mac player on Metal asked once whether to go back to OpenGL (#2028:
 0.9.1's setup screen offered Metal with no testing mark). Asked before the
