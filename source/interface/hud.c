@@ -1616,7 +1616,7 @@ void hud_draw_screen(
 			stubbs_player_hud_draw(render.local_player_index, player->unit_index);
 		}
 
-		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); h2_script_text_draw(render.local_player_index); })
+		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); extern void h3_hud_messages_draw(short local_player_index); h2_script_text_draw(render.local_player_index); h3_hud_messages_draw(render.local_player_index); /* port: a Halo 3 level's event lines (h3_hud_messages.c) */ })
 		/* port: mods' Lua scripts' draw_text (port/linux/game/lua_chimera_text.c) */
 		lua_scripting_draw_text(render.local_player_index);
 	}
