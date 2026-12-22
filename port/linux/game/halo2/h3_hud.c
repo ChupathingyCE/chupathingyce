@@ -1711,7 +1711,7 @@ one a stored-space blend lets more of the scene through in some channels and les
 encoded values does - a dim blue sprite over the sand stays bluer and darker on the 360, ours went pale. So: for a texel
 of encoded colour e (hud_encode of colour x alpha) and alpha a, what the 360 shows over a scene value d is
 encode(decode(e) + decode(d) (1 - a)) - decode the inverse of hud_encode. Its line through d = 0 fitted over d 0..1 (least
-squares) is e + m d; m per channel is drawn as a multiply of the scene, then e added. Measured check (tracker disc body
+squares) is e + m d; m per channel is drawn as a multiply of the scene, then the sprite over it as before. Measured check (tracker disc body
 over sand 247 213 153, HUD colour and alpha as ours): 162 161 146 by the formula, 161 160 147 on the 360's frame - our
 alpha blend gave 135 168 169. HALO_H3_HUD_BLEND=0: the alpha blend as before) */
 static boolean hud_through_enabled(void)
@@ -2077,12 +2077,13 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	}
 	else
 		memset(item->texels, 0, (size_t)tw * (size_t)th * 4);
-	/* (premultiplied and not a scope mask: what shows through it, white - all of the scene - where it is clear) */
+	/* (premultiplied and not a scope mask: what shows through it, halved - the double multiply doubles it -, divided by
+	what the sprite's own pass lets through; 0.5 - all of the scene - where it is clear) */
 	through = premultiplied && hud_through_enabled() && !(h3_hud1_enabled() && (item->flags & 7) == 7);
 	if (through && !item->through_texels)
 		item->through_texels = malloc((size_t)tw * (size_t)th * 4);
 	if (item->through_texels)
-		memset(item->through_texels, 0xFF, (size_t)tw * (size_t)th * 4);
+		memset(item->through_texels, 0x80, (size_t)tw * (size_t)th * 4);
 	for (y = 0; y < height; y++)
 	{
 		long sy0 = y * item->crop_height / height, sy1 = (y + 1) * item->crop_height / height;
@@ -2128,8 +2129,14 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 					{
 						unsigned char *t = item->through_texels + 4 * (y * tw + x);
 
+						float clear = 1.0f - sum[3] / n;
+
 						for (k = 0; k < 3; k++)
-							t[k] = (unsigned char)(255.0f * hud_through((float)o[k] / 255.0f, sum[3] / n) + 0.5f);
+						{
+							float m = clear > 1.0f / 512.0f ? 0.5f * hud_through((float)o[k] / 255.0f, sum[3] / n) / clear : 0.5f;
+
+							t[k] = (unsigned char)(255.0f * (m > 1.0f ? 1.0f : m) + 0.5f);
+						}
 					}
 				}
 				else
@@ -2183,7 +2190,8 @@ static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], flo
 	quad_draw_blend(bitmap, corners, u0, v0, u1, v1, color, premultiplied, premultiplied ? 7 : 0);
 }
 
-/* (blend: the framebuffer blend function - 0 alpha blend; 1 multiply, dst x src; 7 src x 1 + dst x (1 - src alpha)) */
+/* (blend: the framebuffer blend function - 0 alpha blend; 2 double multiply, 2 x dst x src; 7 src x 1 + dst x (1 - src
+alpha)) */
 static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
 	boolean premultiplied, short blend)
 {
@@ -2242,8 +2250,10 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 	long strips = (long)(fabsf(x1 - x0) / 48.0f) + 1, s;
 	float u_most = (float)item->made_width / (float)item->texture_width, v_most = (float)item->made_height / (float)item->texture_height;
 	pixel32 color = hud_vertex_color(alpha, item->premultiplied);
-	/* (whole - not faded -, with what shows through it made: the scene multiplied by that, then the sprite's colour
-	added, see hud_through; a fading sprite as before, its alpha over the scene) */
+	/* (whole - not faded -, with what shows through it made: the scene multiplied by that over what the sprite's own
+	pass lets through (a double multiply: 2 x texel x scene, the texel half of it), then the sprite as before - its
+	colour added, the scene x (1 - its alpha) -, so the target's alpha is written as before; see hud_through. A fading
+	sprite as before alone) */
 	boolean two = item->premultiplied && item->through && alpha >= 1.0f && h3_hud_fade >= 1.0f;
 
 	if (strips > 16)
@@ -2263,8 +2273,8 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 		item_corner(xa, y1, &corners[3][0], &corners[3][1]);
 		if (two)
 		{
-			quad_draw_blend(item->through, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, 0xFFFFFFFFUL, FALSE, 1);
-			quad_draw_blend(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, 0x00FFFFFFUL, TRUE, 7);
+			quad_draw_blend(item->through, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, 0xFFFFFFFFUL, FALSE, 2);
+			quad_draw_blend(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, TRUE, 7);
 		}
 		else
 			quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, item->premultiplied);
