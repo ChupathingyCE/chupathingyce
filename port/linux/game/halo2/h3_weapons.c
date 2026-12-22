@@ -55,8 +55,11 @@ agree with Halo 2's meaning, else "?" and left alone):
   maximum range (the rocket's 175, Halo 2's), 0x1F0 impact damage, 0x224 air
   gravity scale, 0x228/0x22C air damage range (the rocket's 0..150, Halo 2's),
   0x230 water gravity, 0x234/0x238 water damage range, 0x23C/0x240 initial and
-  final velocity, 0x244/0x248 guided angular velocity, 0x24C/0x250
-  acceleration range - Halo 2's projectile 0xC0 further;
+  final velocity, 0x24C/0x250 guided angular velocity (the needler's 50 and
+  60 degrees a second, the plasma rifle's and the spike rifle's none), 0x254
+  a third such rate, 0x258/0x25C acceleration range (the spike rifle's
+  0..6, the brute shot's 6..15) - Halo 2's projectile 0xC0 further but for
+  these two pairs, 8 and 0xC more;
 - jpt!: Halo 2's to 0x48 (0x14 flags - bit 1 headshots -, 0x1C minimum, 0x20
   and 0x24 bounds, 0x40 instantaneous acceleration), 0x50 category sid.
 */
@@ -153,8 +156,8 @@ enum
 	H3W_PROJ_WATER_GRAVITY_H3 = 0x230,
 	H3W_PROJ_WATER_DAMAGE_RANGE_H3 = 0x234,
 	H3W_PROJ_VELOCITY_H3 = 0x23C,
-	H3W_PROJ_GUIDED_H3 = 0x244,
-	H3W_PROJ_ACCELERATION_RANGE_H3 = 0x24C,
+	H3W_PROJ_GUIDED_H3 = 0x24C,
+	H3W_PROJ_ACCELERATION_RANGE_H3 = 0x258,
 
 	/* (a damage effect: 0/4 its radius - falloff, cutoff -, 0x18 its core
 	radius, as Halo 2's and this engine's) */
@@ -1596,12 +1599,17 @@ H2_ALIGN static void h3w_projectile_read(struct h3_cache *cache, long tag, struc
 	p->velocity[1] = h3_cache_readf(cache, a + H3W_PROJ_VELOCITY + 4);
 	p->guided_angular_velocity[0] = h3_cache_readf(cache, a + H3W_PROJ_GUIDED);
 	p->guided_angular_velocity[1] = h3_cache_readf(cache, a + H3W_PROJ_GUIDED + 4);
+	/* (a third rate after the two, 50 degrees a second on the needler's and on the overcharged plasma pistol's bolt: that
+	bolt's two are 2, and it turns up to 1.7 degrees a tick to its target in the game, as this rate has it) */
+	p->guided_angular_velocity[0] = MAX(p->guided_angular_velocity[0], h3_cache_readf(cache, a + H3W_PROJ_GUIDED + 8));
+	p->guided_angular_velocity[1] = MAX(p->guided_angular_velocity[1], p->guided_angular_velocity[0]);
 	p->acceleration_range[0] = h3_cache_readf(cache, a + H3W_PROJ_ACCELERATION_RANGE);
 	p->acceleration_range[1] = h3_cache_readf(cache, a + H3W_PROJ_ACCELERATION_RANGE + 4);
 	platform_log("h3 weapons: %s: flags %lx, timer %d %.2f..%.2f, range %.0f, velocity %.1f..%.1f over %.2f..%.2f, damage range %.1f..%.1f, "
-		"gravity %.2f, collision radius %.3f", tag_short_name(h3_cache_tag_name(cache, tag)), p->flags, (int)p->timer_starts, p->timer[0],
+		"gravity %.2f, guided %.1f..%.1f deg/s, collision radius %.3f", tag_short_name(h3_cache_tag_name(cache, tag)), p->flags, (int)p->timer_starts, p->timer[0],
 		p->timer[1], p->maximum_range, p->velocity[0], p->velocity[1], p->acceleration_range[0], p->acceleration_range[1],
-		p->air_damage_range[0], p->air_damage_range[1], p->air_gravity_scale, p->collision_radius);
+		p->air_damage_range[0], p->air_damage_range[1], p->air_gravity_scale, p->guided_angular_velocity[0] * 57.29578f,
+		p->guided_angular_velocity[1] * 57.29578f, p->collision_radius);
 }
 
 /* a Halo 3 damage effect's bounds (minimum, lower, upper), acceleration and
