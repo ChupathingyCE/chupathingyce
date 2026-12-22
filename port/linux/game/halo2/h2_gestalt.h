@@ -96,7 +96,9 @@ struct h2_snd_scale
 };
 
 /* a playback parameters record (block 1): the distances (0: the class's),
-the skip fraction, the gains (dB) and the random pitch (cents) */
+the skip fraction, the gains (dB), the random pitch (cents) and the sound
+cone (its angles from where the sound faces, radians, and the gain beyond
+the outer one, dB) */
 struct h2_snd_playback
 {
 	float minimum_distance;
@@ -106,6 +108,9 @@ struct h2_snd_playback
 	float gain_variance_db;
 	short pitch_lower_cents;
 	short pitch_upper_cents;
+	float inner_cone_angle;
+	float outer_cone_angle;
+	float outer_cone_gain_db;
 };
 
 /* a pitch range (block 5): its permutations in the permutation block */

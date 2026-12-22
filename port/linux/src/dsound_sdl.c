@@ -708,6 +708,12 @@ static float voice_cone_gain(const struct sdl_stream *stream)
 	if (angle >= outside || outside <= inside)
 		return gain_from_millibels(stream->cone_outside_volume);
 	fraction = (angle - inside) / (outside - inside);
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: between the angles the Xbox's Halo 2 goes from 1 to the
+	outside gain along the gain, not along its decibels) */
+	if (dsound_sdl_falloff_halo2)
+		return 1.0f + (gain_from_millibels(stream->cone_outside_volume) - 1.0f) * fraction;
+#endif
 	return gain_from_millibels((LONG)(fraction * (float)stream->cone_outside_volume));
 }
 
@@ -843,6 +849,12 @@ static void voice_gains(const struct sdl_stream *stream, float *left, float *rig
 
 			/* (the quiet floor's of twice the volume and rolloff) */
 			*room = gain_from_millibels(level) * quiet_floor(2.0f * stream->volume * rolloff);
+#ifdef HALO_HALO2
+			/* (Halo 2 mode: the Xbox's Halo 2 works the cone into the voice's
+			own gain, so its room send has it too) */
+			if (dsound_sdl_falloff_halo2)
+				*room *= voice_cone_gain(stream);
+#endif
 			if (*room > 0.0f && high_level < level)
 				*room_lowpass = lowpass_coefficient(gain_from_millibels(high_level - level), cosine);
 		}

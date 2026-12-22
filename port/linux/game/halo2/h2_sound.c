@@ -291,6 +291,12 @@ struct row
 	char const *key;
 	float distance_minimum;
 	float distance_maximum;
+	/* (an emitter's vessel) the placement's override sound cone: the angles
+	from where it faces (radians) and the gain beyond the outer one (dB) -
+	0: the sound's own */
+	float cone_inner;
+	float cone_outer;
+	float cone_gain_db;
 };
 
 /* (h2_scripts.c) the level's scripts' sounds, as the maps name them
@@ -497,6 +503,8 @@ struct emitter
 	times between period_minimum and period_maximum seconds apart */
 	boolean loop;
 	boolean unspatialized;
+	/* (where a sound scenery faces: its sound cone's axis) */
+	real_vector3d forward;
 	real period_minimum;
 	real period_maximum;
 	double next_time;
@@ -1584,19 +1592,30 @@ struct emitter_plan
 	/* the placement's override distance bounds (0: the sound's own) */
 	real distance_minimum;
 	real distance_maximum;
+	/* the placement's override sound cone (0: the sound's own) and where
+	the placement faces */
+	real cone_inner;
+	real cone_outer;
+	real cone_gain_db;
+	real_vector3d forward;
 	/* its vessel's key (plan_vessel_key) */
 	char key[200];
 };
 
 /* the vessel key of a plan's sound: its name, and its override distances
-when it has them (a vessel sound tag for each sound and distances, as the
-distances are the tag's) */
+and sound cone when it has them (a vessel sound tag for each sound,
+distances and cone, as they are the tag's) */
 static void plan_vessel_key(struct emitter_plan const *plan, char *out, size_t size)
 {
+	size_t length;
+
 	if (plan->distance_minimum > 0.f && plan->distance_maximum > plan->distance_minimum)
 		snprintf(out, size, "%s@%.1f-%.1f", bare(plan->name), plan->distance_minimum, plan->distance_maximum);
 	else
 		snprintf(out, size, "%s", bare(plan->name));
+	length = strlen(out);
+	if ((plan->cone_inner > 0.f || plan->cone_outer > 0.f) && length < size)
+		snprintf(out + length, size - length, "@cone%.2f-%.2f,%.1f", plan->cone_inner, plan->cone_outer, plan->cone_gain_db);
 }
 
 /* a looping sound's tracks' loop sounds and gains (dB): the tracks at 0x24,
@@ -1751,7 +1770,7 @@ static boolean h2_sound_radio_static_on(void)
 	return on;
 }
 
-static double vessel_fire(long tag_index, real_point3d const *position, boolean unspatialized, real gain);
+static double vessel_fire(long tag_index, real_point3d const *position, real_vector3d const *forward, boolean unspatialized, real gain);
 static long vessel_fire_sound;
 
 static void radio_static_queue_add(short sound, double at)
@@ -1809,7 +1828,7 @@ static void radio_static_update(void)
 		{
 			char const *name = radio_static_sounds[radio_static_queue[k].sound - 1];
 			long tag_index = h2_sound_vessel(name);
-			double length = tag_index != NONE ? vessel_fire(tag_index, NULL, TRUE, 1.f) : 0.0;
+			double length = tag_index != NONE ? vessel_fire(tag_index, NULL, NULL, TRUE, 1.f) : 0.0;
 
 			if (HALO_ENV_ONCE("HALO_H2_CINEMATIC_LOG"))
 				platform_log("h2 sound: radio static %s at %.2f s: %s", name, h2_sound_globals.time,
@@ -1832,7 +1851,7 @@ static void radio_static_update(void)
 		{
 			char const *name = radio_static_sounds[radio_bed.sound - 1];
 			long tag_index = h2_sound_vessel(name);
-			double length = tag_index != NONE ? vessel_fire(tag_index, NULL, TRUE, 1.f) : 0.0;
+			double length = tag_index != NONE ? vessel_fire(tag_index, NULL, NULL, TRUE, 1.f) : 0.0;
 
 			radio_bed.sound_index = length > 0.0 ? vessel_fire_sound : NONE;
 			radio_bed.next = h2_sound_globals.time + (length > 0.0 ? length - 0.04 : 0.3);
@@ -2619,6 +2638,9 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 			union { unsigned long bits; float value; } minimum, maximum_distance;
 			struct lsnd_track tracks[4];
 			long track_count;
+			union { unsigned long bits; float value; } cone[3];
+			real_euler_angles3d facing;
+			real_vector3d forward, up;
 
 			if (!p)
 				continue;
@@ -2645,6 +2667,31 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 				(unsigned long)p[0x43] << 24;
 			if (!(minimum.value > 0.f && maximum_distance.value > minimum.value && maximum_distance.value < 1000.f))
 				minimum.value = maximum_distance.value = 0.f;
+			/* (its override sound cone: an angle above 0 and a gain under 0 dB
+			override the sound's own, as the Xbox's Halo 2 takes a sound
+			scenery's; it faces where the placement does, the placement's
+			angles at +0x14) */
+			{
+				int c;
+
+				for (c = 0; c < 3; c++)
+				{
+					unsigned char const *q = p + 0x44 + 4 * c;
+
+					cone[c].bits = (unsigned long)q[0] | (unsigned long)q[1] << 8 | (unsigned long)q[2] << 16 | (unsigned long)q[3] << 24;
+				}
+				if (!(cone[0].value > 0.f && cone[0].value <= 3.1416f))
+					cone[0].value = 0.f;
+				if (!(cone[1].value > 0.f && cone[1].value <= 3.1416f))
+					cone[1].value = 0.f;
+				if (!(cone[2].value < 0.f && cone[2].value >= -100.f))
+					cone[2].value = 0.f;
+				memcpy(&facing, p + 0x14, 12);
+				forward.i = 1.f;
+				forward.j = forward.k = 0.f;
+				if (facing.yaw > -7.f && facing.yaw < 7.f && facing.pitch > -7.f && facing.pitch < 7.f && facing.roll > -7.f && facing.roll < 7.f)
+					vectors3d_from_euler_angles3d(&forward, &up, &facing);
+			}
 			track_count = lsnd_tracks_read(cache, lsnd, tracks, 4);
 			for (o = 0; o + 16 <= t.size; o += 4)
 			{
@@ -2686,6 +2733,10 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 					plans[count].loop = track;
 					plans[count].distance_minimum = minimum.value;
 					plans[count].distance_maximum = maximum_distance.value;
+					plans[count].cone_inner = cone[0].value;
+					plans[count].cone_outer = cone[1].value;
+					plans[count].cone_gain_db = cone[2].value;
+					plans[count].forward = forward;
 					if (track)
 					{
 						plans[count].period_minimum = plans[count].period_maximum = 0;
@@ -2865,9 +2916,10 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 	{
 		for (i = 0; i < count; i++)
 		{
-			platform_log("h2 sound: emitter plan %ld: %s at %.1f %.1f %.1f %s, %.1f dB, distances %.1f-%.1f%s", i, plans[i].name,
+			platform_log("h2 sound: emitter plan %ld: %s at %.1f %.1f %.1f %s, %.1f dB, distances %.1f-%.1f%s, cone %.2f-%.2f %.1f dB facing %.2f %.2f %.2f", i, plans[i].name,
 				plans[i].position.x, plans[i].position.y, plans[i].position.z, plans[i].loop ? "loop" : "details", plans[i].gain_db,
-				plans[i].distance_minimum, plans[i].distance_maximum, plans[i].distance_minimum > 0.f ? " (the placement's)" : " (the sound's)");
+				plans[i].distance_minimum, plans[i].distance_maximum, plans[i].distance_minimum > 0.f ? " (the placement's)" : " (the sound's)",
+				plans[i].cone_inner, plans[i].cone_outer, plans[i].cone_gain_db, plans[i].forward.i, plans[i].forward.j, plans[i].forward.k);
 		}
 	}
 	return count;
@@ -4059,6 +4111,9 @@ void h2_sounds_map_loaded(
 				rows[row_count].key = plans[p].key;
 				rows[row_count].distance_minimum = plans[p].distance_minimum;
 				rows[row_count].distance_maximum = plans[p].distance_maximum;
+				rows[row_count].cone_inner = plans[p].cone_inner;
+				rows[row_count].cone_outer = plans[p].cone_outer;
+				rows[row_count].cone_gain_db = plans[p].cone_gain_db;
 				row_count++;
 			}
 		}
@@ -4895,6 +4950,35 @@ void h2_sounds_map_loaded(
 					d->maximum_distance = maximum;
 				}
 			}
+			/* its sound cone: a sound scenery placement's override (an angle it
+			leaves is the sound's playback record's; the retail maps' sounds
+			are all flagged to have no cone of their own, so only a placement
+			gives one). Halo 2's angles are from where the sound faces, this
+			engine's across the whole cone: twice them
+			(HALO_H2_SOUND_CONES=0 leaves the cone out: a test's) */
+			d->inner_cone_angle = d->outer_cone_angle = 0.f;
+			d->outer_cone_gain = 1.f;
+			if ((rows[p->row].cone_inner > 0.f || rows[p->row].cone_outer > 0.f) && setting("HALO_H2_SOUND_CONES", 1))
+			{
+				struct h2_snd_playback const *pb = p->have_playback ? &p->playback : NULL;
+				float inner = rows[p->row].cone_inner > 0.f ? rows[p->row].cone_inner : pb ? pb->inner_cone_angle : 3.1415927f;
+				float outer = rows[p->row].cone_outer > 0.f ? rows[p->row].cone_outer : pb ? pb->outer_cone_angle : 3.1415927f;
+				float gain_db = rows[p->row].cone_gain_db < 0.f ? rows[p->row].cone_gain_db : pb ? pb->outer_cone_gain_db : 0.f;
+
+				if (inner > 0.f && inner <= 3.1416f && outer > 0.f && outer <= 3.1416f && gain_db < 0.f && gain_db >= -100.f)
+				{
+					if (outer < inner)
+						outer = inner;
+					d->inner_cone_angle = 2.f * inner;
+					d->outer_cone_angle = 2.f * outer;
+					d->outer_cone_gain = db_to_gain(gain_db);
+					if (dump)
+					{
+						platform_log("h2 sound: %s: a sound cone of %.0f to %.0f degrees from where it faces, %.1f dB beyond", tag_get_name(p->tag_index),
+							inner * 57.29578f, outer * 57.29578f, gain_db);
+					}
+				}
+			}
 			/* Halo 2's gain for the sound (SND-1): its
 			playback parameters' gain base, plus, picked by its scale (0 to 1)
 			between the lower and upper bound, its class's gain bounds added to
@@ -5027,6 +5111,7 @@ void h2_sounds_map_loaded(
 				e->position = plans[p].position;
 				e->loop = plans[p].loop;
 				e->unspatialized = plans[p].unspatialized;
+				e->forward = plans[p].forward;
 				e->period_minimum = plans[p].period_minimum;
 				e->period_maximum = plans[p].period_maximum;
 				/* (spread: the scenery does not all start at once) */
@@ -5522,7 +5607,7 @@ static double object_fire(long tag_index, long object_index, real gain, long *so
 /* (h2-sfx1) the sound vessel_fire started last (NONE none) */
 static long vessel_fire_sound = NONE;
 
-static double vessel_fire(long tag_index, real_point3d const *position, boolean unspatialized, real gain)
+static double vessel_fire(long tag_index, real_point3d const *position, real_vector3d const *forward, boolean unspatialized, real gain)
 {
 	struct sound_definition *d;
 	struct sound_pitch_range *range;
@@ -5551,8 +5636,11 @@ static double vessel_fire(long tag_index, real_point3d const *position, boolean 
 
 		memset(&location, 0, sizeof(location));
 		location.position = *position;
-		/* (a direction that is a direction: the sound manager asserts it) */
+		/* (a direction that is a direction: the sound manager asserts it;
+		a sound scenery's: where it faces, its sound cone's axis) */
 		location.forward.i = 1.f;
+		if (forward && valid_real_normal3d(forward))
+			location.forward = *forward;
 		scenario_location_from_point(&location.game_location, position);
 		/* (a place outside the structure has no cluster to be heard from) */
 		if (location.game_location.cluster_index == NONE)
@@ -5788,7 +5876,7 @@ void h2_sounds_update(
 			e->next_time = h2_sound_globals.time + 0.3;
 			continue;
 		}
-		length = vessel_fire(h2_sound_globals.vessels[e->vessel].tag_index, &e->position, e->unspatialized, e->gain);
+		length = vessel_fire(h2_sound_globals.vessels[e->vessel].tag_index, &e->position, &e->forward, e->unspatialized, e->gain);
 		e->sound_index = length > 0.0 ? vessel_fire_sound : NONE;
 		/* (HALO_H2_SOUND_DUMP=2: each start, with the camera's distance) */
 		if (setting("HALO_H2_SOUND_DUMP", 0) >= 2)
@@ -5830,7 +5918,7 @@ boolean h2_sound_play_at(
 {
 	long tag_index = h2_sound_vessel(h2_name);
 
-	return tag_index != NONE && position && vessel_fire(tag_index, position, FALSE, 1.f) > 0.0;
+	return tag_index != NONE && position && vessel_fire(tag_index, position, NULL, FALSE, 1.f) > 0.0;
 }
 
 /* the permutations radio lines have played as (dsound_sdl.c filters them) */

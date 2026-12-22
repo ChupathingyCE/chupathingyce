@@ -366,6 +366,9 @@ boolean h2_gestalt_playback(
 	playback->skip_fraction = FLOAT_AT(8);
 	playback->gain_db = FLOAT_AT(16);
 	playback->gain_variance_db = FLOAT_AT(20);
+	playback->inner_cone_angle = FLOAT_AT(28);
+	playback->outer_cone_angle = FLOAT_AT(32);
+	playback->outer_cone_gain_db = FLOAT_AT(36);
 #undef FLOAT_AT
 	playback->pitch_lower_cents = le16s(p + 24);
 	playback->pitch_upper_cents = le16s(p + 26);
