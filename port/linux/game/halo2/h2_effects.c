@@ -303,6 +303,11 @@ struct h2fx_target
 };
 
 /* a Halo 2 contrail (cont) made this engine's: its bitmap a sheet */
+enum
+{
+	H3_CONTRAIL_WINDOW_MARK = 0x68336377   /* ('h3cw': the made contrail's unused words hold its window) */
+};
+
 struct h2fx_contrail
 {
 	long h2_tag;
@@ -310,6 +315,7 @@ struct h2fx_contrail
 	unsigned char fields[0x30];     /* Halo 2's flags..frames a second (0..0x2F: this engine's the same) */
 	short first_sequence, sequence_count;
 	short blend, fade;
+	float window[2];               /* (Halo 3's: the seconds of its object's life it runs from and to, 0 to 0 all of it) */
 	long state_count;
 	struct h2fx_contrail_state
 	{
@@ -511,6 +517,7 @@ struct h2fx_emitter
 	short physics;              /* h2fx_physics' */
 	struct h2_particle_style style;
 	boolean spins;              /* (Halo 2's prt3 flag 0: turned any way as it is born; else upright) */
+	boolean soft;               /* (Halo 3's: it fades where it meets a surface) */
 	long layers;                /* (Halo 3's: its sprite drawn this many times over itself, its light past white; 0, 1 once) */
 	boolean soft_add;           /* (Halo 3's: added as light is to a frame of square roots, shader flag 11) */
 	boolean tint_white_pass;    /* (particle_additive_tint: its pass's white stays white, shader flag 14) */
@@ -5443,7 +5450,7 @@ H2_ALIGN static void h2fx_particle_write(struct region *r, unsigned long root, s
 		p = region_at(r, root);
 	}
 	h2_particle_style_write(p, &m->style);
-	h2_particle_style_layers_write(p, m->layers);
+	h2_particle_style_layers_write(p, m->layers, m->soft);
 	/* (a particle_plasma model's colours and scales: past the style's samples,
 	which fill the shader's reserved bytes, written after it: under them the
 	renderer read white and no scale - one texel of each noise, white rings) */
@@ -5857,6 +5864,12 @@ H2_ALIGN static void h2fx_contrail_write(struct region *r, unsigned long root, s
 	write16(region_at(r, root + 0x40), c->first_sequence);
 	write16(region_at(r, root + 0x42), c->sequence_count);
 	memset(region_at(r, root + 0x44), 0, 64);
+	if (c->window[0] > 0.0f || c->window[1] > 0.0f)
+	{
+		write32(region_at(r, root + 0x44), H3_CONTRAIL_WINDOW_MARK);
+		writef(region_at(r, root + 0x48), c->window[0]);
+		writef(region_at(r, root + 0x4C), c->window[1]);
+	}
 	write16(region_at(r, root + 0x84 + 0x28), 0);
 	write16(region_at(r, root + 0x84 + 0x2A), c->blend);
 	write16(region_at(r, root + 0x84 + 0x2C), c->fade);

@@ -1966,6 +1966,8 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			m->tint[1][1 + i] = h2fx_clamp01(rgb1[i]);
 		}
 	}
+	/* (a depth faded one: h2_particle_style_nearer) */
+	m->soft = h3fx_option(p.address, "depth_fade") > 0 && h3fx_knob("HALO_H3_FX_SOFT");
 	/* (its light's: the most of it the sheet's gain and the draws', what is less over its life the samples', at birth the
 	tint's, each as the frame takes it; an additive one's alpha at birth is in its tint, over its life its samples') */
 	if (lit_by_light)
@@ -3486,6 +3488,27 @@ static boolean h3fx1_projectile_lights_wanted;
 static long h3fx1_projectile_lights_made;
 static boolean h3fx1_projectile_glows;   /* (its attached effect has a light volume: a plasma bolt, a needle, a spike) */
 
+/* whether a contrail runs now: one made with a window (h2fx_contrail_write) only between those seconds of its life. Asked as
+it is made and at each update; the ticks they were made at are the program's own, so one from a loaded game starts anew */
+boolean h3_contrail_on(long contrail_index, long const *window)
+{
+	extern long game_time_get(void);
+	static struct { long contrail_index, born; } known[256];
+	unsigned long at = (unsigned long)contrail_index & 0xFF;
+	float from, to, age;
+	long now;
+
+	if (window[0] != H3_CONTRAIL_WINDOW_MARK)
+		return TRUE;
+	now = game_time_get();
+	if (known[at].contrail_index != contrail_index || known[at].born > now)
+		known[at].contrail_index = contrail_index, known[at].born = now;
+	memcpy(&from, &window[1], 4);
+	memcpy(&to, &window[2], 4);
+	age = (float)(now - known[at].born) / (float)TICKS_PER_SECOND;
+	return age >= from && (!(to > 0.0f) || age < to);
+}
+
 /* a Halo 3 projectile's attachments (obje's 0xBC: 0x20 each - type 0,
 marker sid 0x10) on this engine's projectile named name: an attached
 effect made (its particles, light volumes...) and its contrail parts this
@@ -3558,17 +3581,32 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 			if (h3_cache_tag_get(cache, tag, &t) && h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &event_count, &events) &&
 				h3fx_knob("HALO_H3_FX_CONTRAILS"))
 			{
+				float at = 0.0f;
+
 				for (e = 0; e < event_count; e++)
 				{
+					unsigned long event = events + H3FXT_EVENT_SIZE * (unsigned long)e;
+					float from = at + h3_cache_readf(cache, event + H3FXT_EVENT_DELAY), to = from + h3_cache_readf(cache, event + H3FXT_EVENT_DELAY + 8);
+
+					/* (the events one after another: the fuel rod's wide trail a third of a second out, its thin one until then) */
+					at = to;
 					if (!h3_cache_block(cache, events + H3FXT_EVENT_SIZE * (unsigned long)e + H3FXT_EVENT_PARTS, H3FXT_PART_SIZE, &part_count, &parts))
 						continue;
 					for (j = 0; j < part_count; j++)
 					{
+						long known = h2fx.contrail_count;
 						short contrail;
 
 						if (h3_cache_read32(cache, parts + H3FXT_PART_SIZE * (unsigned long)j + 0xC) != 'cntl')
 							continue;
 						contrail = h3fx_contrail_for(build, h3_cache_reference(cache, parts + H3FXT_PART_SIZE * (unsigned long)j + 0x10));
+						if (contrail != NONE && contrail >= known && h3fx_knob("HALO_H3_FX_CONTRAIL_WINDOWS"))
+						{
+							h2fx.contrails[contrail].window[0] = from;
+							h2fx.contrails[contrail].window[1] = e + 1 < event_count ? to : 0.0f;
+							if (h3fx.debug)
+								platform_log("h3 effects: %s: contrail of event %ld from %.2f to %.2f s", name, e, from, h2fx.contrails[contrail].window[1]);
+						}
 						if (contrail != NONE)
 							h2fx_attachment_add(build, NONE, name, 'proj', NONE, contrail, NONE, NONE, marker, "");
 						else

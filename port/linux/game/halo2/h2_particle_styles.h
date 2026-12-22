@@ -156,8 +156,12 @@ int h2_particle_style_edge(void const *definition, float *from, float *to);
 
 /* how many times over itself a particle's sprite is drawn (a Halo 3 flash's light past white, in a frame that holds it):
 written into its tag after its style, 1 for any other */
-void h2_particle_style_layers_write(void *definition, long layers);
+void h2_particle_style_layers_write(void *definition, long layers, int soft);
 long h2_particle_style_layers(void const *definition);
+
+/* how far towards the eye, a share of its distance, a soft particle (Halo 3's depth fade) is drawn, as much smaller: by its
+radius, so that a wall or floor it touches does not cut it straight across. 0 for any other */
+float h2_particle_style_nearer(void const *definition, float radius, float distance);
 
 /* a Halo 2 particle's sort bias (its particle system's: render_particles.c
 draws its group as if that much farther from the camera, a negative one

@@ -421,16 +421,29 @@ int h2_particle_style_edge(void const *definition, float *from, float *to)
 	return 1;
 }
 
-void h2_particle_style_layers_write(void *definition, long layers)
+void h2_particle_style_layers_write(void *definition, long layers, int soft)
 {
 	unsigned char *p = (unsigned char *)definition;
 
-	/* (the byte is the tint's weight in a particle that has one) */
-	if (layers > 1 && !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_TINT))
+	/* (the byte is the tint's weight in a particle that has one; its top bit a soft one's) */
+	if ((layers > 1 || soft) && !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_TINT))
 	{
 		p[STYLE_FLAGS] |= H2_PARTICLE_STYLE_LAYERS;
-		p[STYLE_FLAGS + 1] = (unsigned char)(layers > 255 ? 255 : layers);
+		p[STYLE_FLAGS + 1] = (unsigned char)((layers > 127 ? 127 : layers < 1 ? 1 : layers) | (soft ? 0x80 : 0));
 	}
+}
+
+float h2_particle_style_nearer(void const *definition, float radius, float distance)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+	float share;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE || !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) || !(p[STYLE_FLAGS + 1] & 0x80) || !(distance > 0.0f))
+		return 0.0f;
+	share = radius / distance;
+	return share < 0.5f ? share : 0.5f;
 }
 
 long h2_particle_style_layers(void const *definition)
@@ -439,5 +452,5 @@ long h2_particle_style_layers(void const *definition)
 	unsigned long mark;
 
 	memcpy(&mark, p + STYLE_MARK, 4);
-	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) ? p[STYLE_FLAGS + 1] : 1;
+	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) ? p[STYLE_FLAGS + 1] & 0x7F : 1;
 }
