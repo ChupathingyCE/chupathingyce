@@ -53,7 +53,7 @@ HALO_H3_FRAME_AUTO=0       the exposure stays the level's (the bake's)
 HALO_H3_EXPOSURE_STOPS=n   the exposure fixed at n stops (a test: the tag test's frozen exposure)
 HALO_H3_EXPOSURE_INSTANT=1 the exposure follows its meter at once (tests' still frames)
 HALO_H3_FRAME_DEBUG=n      1 the atmosphere's share, 2 the bloom alone, 3 the frame's light before the pass, 4 depth
-HALO_H3_FRAME_LOG=1        the exposure and the meter, once a second
+HALO_H3_FRAME_LOG=1        the exposure and the meter, every 20th pass (2: for the whole run)
 HALO_H3_SKY_WHITE=x        (round 5) the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
 HALO_H3_SKY_RANGE=x        (round 16) a sky pixel shown at no more than x times white at the bake's exposure (4, a level surface's most; 0 off)
 */
@@ -868,9 +868,12 @@ void h3_frame_render(void)
 		frame_scene_lit = TRUE;
 	if (getenv("HALO_H3_FRAME_LOG"))
 	{
-		static int count;
+		static int count, every = -1;
 
-		if (count < 400 && count++ % 20 == 0)
+		/* (HALO_H3_FRAME_LOG=2: every 20th pass for the whole run, not the first 400 alone) */
+		if (every < 0)
+			every = atoi(getenv("HALO_H3_FRAME_LOG")) >= 2;
+		if ((count < 400 || every) && count++ % 20 == 0)
 			platform_log("h3 frame: pass %d at %.2f s: metered %.2f %.2f, stops %.2f, effect %.0f, camera %.1f %.1f %.1f, cluster %ld", count, frame_seconds(), measured[0], measured[1],
 				frame_state.stops, parameters.screen_effect[0], render.camera.position.x, render.camera.position.y, render.camera.position.z, (long)render.cluster_index);
 	}

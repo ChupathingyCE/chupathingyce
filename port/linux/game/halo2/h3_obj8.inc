@@ -113,6 +113,7 @@ long h3_obj8_model_definition(void);
 long h3_obj8_model_object(void);
 int h3_obj8_dominant(float direction[3], float intensity[3]);
 int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]);
+int h3_obj8_probe_bounce(float bounce[3]);
 float h3_obj8_light_scale(void);
 void h3_obj8_point_lights_get(float out[2][12]);
 int h3_model_obj8_is_active(void);
@@ -942,11 +943,24 @@ static char const h3o8_source[] =
 	the vertex programs add them; else the fit's lights squared as before (they darken the half-tones: the square of a sum) */
 	/* (vis: the vertex's visibility ratio, on the probe's light less its dominant light (x) and on the dominant light (y)) */
 	"vec2 vis = vec2(1.0);\n"
+	/* (h2u[47].w: the probe is an object's over a lightmapped surface, h3_object_light.c object_probe_light - the
+	dominant light a light from its direction in all three bands, colour / (4 pi) x (1 + 2 c + 5/8 (3 c c - 1)), and the
+	ground's light from below (h2u[48].w, h2u[49].w, h2u[50].w its red, green and blue; its constant and linear parts are
+	in the terms already) adding its quadratic part about the up axis. Else a level surface's form: the dominant light x
+	0.281 x the cosine) */
 	"vec3 sh_parts(vec3 n, vec2 w)\n"
 	"{\n"
 	"	vec3 d = h2u[51].xyz, I = h2u[39].rgb;\n"
 	"	vec3 lx = h2u[50].rgb + 0.4886025 * d.x * I, ly = h2u[48].rgb + 0.4886025 * d.y * I, lz = -h2u[49].rgb + 0.4886025 * d.z * I;\n"
-	"	vec3 e = max((0.886227 * (h2u[47].rgb - 0.2820948 * I) - 1.023328 * (n.x * lx + n.y * ly + n.z * lz)) / 3.1415926535, vec3(0.0)) * w.x + max(dot(d, n), 0.0) * I * 0.281 * w.y;\n"
+	"	vec3 rest = (0.886227 * (h2u[47].rgb - 0.2820948 * I) - 1.023328 * (n.x * lx + n.y * ly + n.z * lz)) / 3.1415926535;\n"
+	"	float c = dot(d, n);\n"
+	"	vec3 lobe = max(c, 0.0) * I * 0.281;\n"
+	"	if (h2u[47].w > 0.5)\n"
+	"	{\n"
+	"		rest += vec3(h2u[48].w, h2u[49].w, h2u[50].w) * (0.625 * (3.0 * n.z * n.z - 1.0) / 12.566370614);\n"
+	"		lobe = max(I * ((1.0 + 2.0 * c + 0.625 * (3.0 * c * c - 1.0)) / 12.566370614), vec3(0.0));\n"
+	"	}\n"
+	"	vec3 e = max(rest, vec3(0.0)) * w.x + lobe * w.y;\n"
 	"	return max(e, vec3(0.0));\n"
 	"}\n"
 	"vec3 sh_light(vec3 n) { return sh_parts(n, vec2(1.0)); }\n"
@@ -1540,6 +1554,17 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 					u[46 + c][i] = sh[c][i];
 			for (i = 0; i < 3; i++)
 				u[50][i] = sd[i];
+			/* (an object's probe over a lightmapped surface: its form, and the ground's light from below) */
+			{
+				float ground[3];
+
+				if (h3_obj8_probe_bounce(ground))
+				{
+					u[46][3] = 1.0f;
+					for (i = 0; i < 3; i++)
+						u[47 + i][3] = ground[i];
+				}
+			}
 			/* (2: first person - its ambient floor kept, h3_first_person_lighting's stand-in) */
 			{
 				int h3_model_first_person(void);
