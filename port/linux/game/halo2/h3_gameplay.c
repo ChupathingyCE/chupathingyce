@@ -821,7 +821,13 @@ static struct
 	boolean nades;
 	real shield_value;          /* (build round 4: "shield F N": the player's shield held at F for N ticks - D-17d's trials) */
 	long shield_ticks;
-} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE, FALSE, 0, NONE, 0, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, NONE, 1.0f, 1.0f, FALSE, 0.0f, 0 };
+} gp =
+{
+	.last_tick = -1, .last_shield = -1.0f, .last_body = -1.0f, .last_unit = NONE,
+	.watch_last_parent = NONE, .watch_last_result = -1, .watch_last_seat = -1,
+	.rider = NONE, .freeze_vehicle = NONE,
+	.dummy = NONE, .dummy_shield = 1.0f, .dummy_body = 1.0f,
+};
 
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
 
@@ -3904,6 +3910,20 @@ void h3_gameplay_item_spawned(long item_index)
 		SET_FLAG(item_get(item_index)->item.flags, _item_does_not_accelerate_bit, TRUE);
 }
 
+/* (h3_campaign.c's recycling) whether an item is one the map made that nobody has held yet: not garbage */
+boolean h3_gameplay_item_unheld_spawn(long item_index)
+{
+	struct item_datum *item = item_get(item_index);
+	long spawn;
+
+	for (spawn = 0; spawn < ITEM_SPAWNS_KNOWN; spawn++)
+	{
+		if (item_spawns[spawn].item_index == item_index && item_spawns[spawn].owned_time == item->item.last_owned_time)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 void h3_gameplay_item_reached(long unit_index, long item_index)
 {
 	struct item_datum *item;
@@ -4221,6 +4241,12 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 void h3_gameplay_item_spawned(long item_index)
 {
 	(void)item_index;
+}
+
+boolean h3_gameplay_item_unheld_spawn(long item_index)
+{
+	(void)item_index;
+	return FALSE;
 }
 
 void const *h3_gameplay_shield_hands(long unit_index, real const **colours, real const **values)
