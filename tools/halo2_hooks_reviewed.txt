@@ -307,6 +307,7 @@ source/interface/first_person_weapons.c c32f77f28b91853d
 source/interface/first_person_weapons.c c3ca4bbae416ce77
 source/interface/first_person_weapons.c c7edee163baa99d0
 source/interface/first_person_weapons.c d744b103da4d9282
+source/interface/first_person_weapons.c d92d48a606991a0c
 source/interface/first_person_weapons.c dabe36e832ea1ba6
 source/interface/first_person_weapons.c e06c1854fe55661a
 source/interface/first_person_weapons.c e357ebebcd764f3a
@@ -317,6 +318,7 @@ source/interface/first_person_weapons.c e8351a30a7f070c3
 source/interface/first_person_weapons.c e899b268c1cc6105
 source/interface/first_person_weapons.c ef52a38d5fb4dbb3
 source/interface/first_person_weapons.c f1dee2d9e1acbff7
+source/interface/first_person_weapons.c f85a1176161a381a
 source/interface/first_person_weapons.c ff352bad28dcdd23
 source/interface/hud.c 1b3099692600d36b
 source/interface/hud.c 239752a840eebe5f

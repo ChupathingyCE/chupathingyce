@@ -201,6 +201,22 @@ real h2_fp_sway_rate(struct weapon_definition const *definition, short kind, rea
 	return kind & 1 ? value / 30.0f : value / 900.0f;
 }
 
+/* (first_person_weapons.c) the updates a first-person weapon's walk (its moving animation) is blended over: Halo 2
+blends it in over 0.1335 s when the player starts to move, and out over 0.267 s when it stops while the weapon is idle
+- 3 and 7 updates, its blend counting from the first (this engine: in at once, out over 6). Elsewhere, and with
+HALO_H2_FP_SWAY_OLD=1, the engine's own */
+short h2_fp_moving_blend(boolean starting, short frames)
+{
+	static int old = -1;
+	boolean halo3_mode_active(void);
+
+	if (old < 0)
+		old = getenv("HALO_H2_FP_SWAY_OLD") && atoi(getenv("HALO_H2_FP_SWAY_OLD")) ? 1 : 0;
+	if (old || !h2_scripts_level_fast() || halo3_mode_active())
+		return frames;
+	return starting ? 3 : 7;
+}
+
 /* ---------- Halo 2's pitch_and_turn */
 
 /* the overlay "pitch_and_turn", in the slot after this engine's (h2_weapons.c makes it; no other graph has the slot): a
