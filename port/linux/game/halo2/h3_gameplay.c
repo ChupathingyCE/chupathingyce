@@ -1896,6 +1896,13 @@ static boolean gp_test_command(char const *command)
 			data.location = unit->object.location;
 			data.direction.i = data.direction.j = 0.0f;
 			data.direction.k = -1.0f;
+			/* ("blast NAME DISTANCE own": the player's own blast, as his grenade's would be - a suicide) */
+			if (strstr(command + 6, " own"))
+			{
+				data.owner_player_index = unit->unit.player_index;
+				data.owner_object_index = unit_index;
+				data.owner_team_index = player_get(unit->unit.player_index)->team_index;
+			}
 			area_of_effect_cause_damage(&data, NONE);
 			{
 				/* (build round 1: and from the body capsule, spec h3/grenades.md X-2) */
@@ -4306,6 +4313,19 @@ short h3_gameplay_powerup_ticks(short powerup_type, short ticks)
 	if (getenv("HALO_H3_SPEC_LOG"))
 		platform_log("h3 gameplay: %ld: camouflage for %d updates (the powerup's own %d)", (long)game_time_get(), 30 * TICKS_PER_SECOND, (int)ticks);
 	return 30 * TICKS_PER_SECOND;
+}
+
+/* (game_engine.c's player_killed) whether a death that was not a kill by another player adds the game type's suicide penalty:
+on a Halo 3 level a player killed by nobody (a blast nobody set off) waits the plain respawn time, as in Halo 3 (Slayer:
+5 s); one who killed himself waits the penalty on top (Slayer: 15 s). HALO_H3_DEATH_PENALTY=0: every such death penalized,
+as before */
+boolean h3_gameplay_death_penalized(long killing_player_index)
+{
+	char const *off = getenv("HALO_H3_DEATH_PENALTY");
+
+	if ((off && !atoi(off)) || !h3_level_direct_loaded())
+		return TRUE;
+	return killing_player_index != NONE;
 }
 
 #else
