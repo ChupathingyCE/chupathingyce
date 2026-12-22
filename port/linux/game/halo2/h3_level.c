@@ -5905,18 +5905,33 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	nothing, as the original draws it: the shell one sees is its effect's
 	sphere particles (h3_effects.inc draws their meshes).
 	HALO_H3_HALOGRAM_GLOW=x: that strength instead (0.25 was the gold sphere
-	drawn before those meshes were) */
+	drawn before those meshes were).
+	One whose edge fade is "simple", dark edge-on and whole face-on, is a soft
+	ball of light: Sandbox's red and blue light orbs (1 0.2 0.05 and 0.06 0.26 1
+	at 8, power 4). Drawn whole to its rim, each channel held at 1, the red one
+	was a flat yellow disc in the sky, taken for a second sun, and the blue one
+	cyan. Its strength is its intensity times that tint, its colour keeps its
+	hue where that is past 1, and it is faded edge-on (this engine's fade falls
+	with the facing, not its fourth power). HALO_H3_HALOGRAM_GLOW_FADE=0: as before */
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_GLOW", 1.0f) > 0.0f)
 	{
 		float unused[2], colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, k = 0.0f;
-		float strength[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		float strength[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, edge[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", unused);
+		boolean faded = FALSE;
 
 		shader_constant(build, postprocess, template_tag, "self_illum_intensity", strength);
 		shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", centre);
 		k = getenv("HALO_H3_HALOGRAM_GLOW") ? env_float("HALO_H3_HALOGRAM_GLOW", 0.25f) :
 			strength[0] + (centre[0] + centre[1] + centre[2]) / 3.0f;
+		if (!getenv("HALO_H3_HALOGRAM_GLOW") && env_float("HALO_H3_HALOGRAM_GLOW_FADE", 1.0f) != 0.0f &&
+			template_option(build, template_tag, 6) == 1 && shader_constant(build, postprocess, template_tag, "edge_fade_edge_tint", edge) &&
+			edge[0] + edge[1] + edge[2] < 0.3f && centre[0] + centre[1] + centre[2] > 1.5f)
+		{
+			faded = TRUE;
+			k = strength[0] * (centre[0] + centre[1] + centre[2]) / 3.0f;
+		}
 
 		if ((illum_tag == NONE || !bitmap_is_real(build, illum_tag)) &&
 			shader_constant(build, postprocess, template_tag, "self_illum_color", colour) && colour[0] + colour[1] + colour[2] > 0.05f)
@@ -5931,12 +5946,18 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			s = &build->shaders[build->shader_count];
 			if (glow != NONE)
 			{
+				float most = fmaxf(colour[0], fmaxf(colour[1], colour[2])) * k;
+
+				/* (its hue kept: all three by the brightest's share of 1) */
+				if (faded && most > 1.0f)
+					k /= most;
+				s->edge_fade = faded;
 				for (c = 0; c < 3; c++)
 					build->bitmaps[glow].product_tint[c] = colour[c] * k > 1.0f ? 1.0f : colour[c] * k;
 				s->bitmap = glow;
 				base_tag = detail_tag = NONE;
-				platform_log("h3 level: %s: an additive halogram of no texture drawn as its glow (%.2f %.2f %.2f x %.2f)", name,
-					colour[0], colour[1], colour[2], k);
+				platform_log("h3 level: %s: an additive halogram of no texture drawn as its glow (%.2f %.2f %.2f x %.2f%s)", name,
+					colour[0], colour[1], colour[2], k, faded ? ", faded edge-on" : "");
 			}
 		}
 	}
