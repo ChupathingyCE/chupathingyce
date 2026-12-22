@@ -160,7 +160,7 @@ enum
 
 /* where the newest line is, on a 1280 x 720 screen: its left edge, its
 baseline (the measured line's capitals' tops are at 493, its descenders'
-bottoms at 508), and a line's step up */
+bottoms at 508), and the step down to an older line */
 #define H3HM_LINE_LEFT 109.0f
 #define H3HM_LINE_BASELINE 504.0f
 /* while the player is dead (no motion tracker) the lines sit lower left */
