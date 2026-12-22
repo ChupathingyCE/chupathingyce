@@ -1397,6 +1397,25 @@ static float input_value(short input, struct chud_values const *values)
 	}
 }
 
+/* an input as a share of its whole (0..1): what an animation driven by it is
+played at */
+static float input_fraction(short input, struct chud_values const *values)
+{
+	float value = input_value(input, values);
+
+	switch (input)
+	{
+	case CHUD_INPUT_SHIELD:
+	case CHUD_INPUT_SHIELD_PREVIOUS:
+	case CHUD_INPUT_BODY:
+	case CHUD_INPUT_HEAT:
+	case CHUD_INPUT_BUDGET_FRACTION: value /= 255.0f; break;
+	case CHUD_INPUT_BATTERY: value /= 100.0f; break;
+	default: break;
+	}
+	return PIN(value, 0.0f, 1.0f);
+}
+
 static float output_scalar(struct chud_render const *render, int k, struct chud_values const *values)
 {
 	short which = render->output_scalar[k];
@@ -2211,8 +2230,8 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				boolean flashing = (((item->state[CHUD_STATE_GRENADES] | widget->state[CHUD_STATE_GRENADES]) & values->warnings[0]) ||
 					((item->state[CHUD_STATE_AMMUNITION] | widget->state[CHUD_STATE_AMMUNITION]) & values->warnings[1]));
 
-				externals[0] = input_value(item->render.input, values);
-				externals[1] = input_value(item->render.range_input, values);
+				externals[0] = input_fraction(item->render.input, values);
+				externals[1] = input_fraction(item->render.range_input, values);
 				if (!h3_hud_anims_widget(item->anim, widget_shown && state_holds(item->state, values->state), flashing, values->grenade, externals,
 					(item->base_flags & 8) != 0, (widget->base_flags & 1) != 0, &pose))
 					continue;

@@ -25,11 +25,11 @@ the public plugin layouts serve as a map of the fields only):
   coefficients; 7 a cubic, four, the highest power first), the fraction it
   ends at, its coefficients.
 
-How a track is read: the fraction of the period gone is put through the
-function, and the keys are read (straight lines between them) at that
-fraction of the period. INFERRED: the function could as well ease each span
-between two keys; the tags of the Spartan's HUD read the same either way but
-for the sensor's ping.
+How a track is read: the fraction of the whole period gone is put through
+the function, and the keys are read (straight lines between them) at that
+fraction of the period (the sensor's ping reaches its full size 28.6 updates
+after it starts, as on the original). The clock is the game's: updates of
+30 Hz, here with the frame's share of the next update.
 
 The six slots, in the order they are asked each frame: 5 while the widget
 leaves (its states no longer hold; it is drawn until the animation ends),
@@ -410,7 +410,11 @@ static boolean slot_time(struct anim_widget const *widget, int slot, double elap
 			t = 2.0 * period - t;
 	}
 	else if (a->flags & ANIM_FLAG_LOOP)
-		t = fmod(t < 0.0 ? 0.0 : t, period);
+	{
+		/* (a lap counts from 0 to its period inclusive and then starts again: an update longer than the period) */
+		t = fmod(t < 0.0 ? 0.0 : t, period + ANIM_UPDATE_MILLISECONDS);
+		t = t > period ? period : t;
+	}
 	else
 	{
 		ended = t >= period;
@@ -732,9 +736,11 @@ boolean h3_hud_anims_widget(long index, boolean shown, boolean flashing, short g
 		slot_time(widget, ANIM_SLOT_FLASHING, now - instance->flashed, externals, &time);
 		slot = ANIM_SLOT_FLASHING;
 	}
-	else if (slot_tag(widget, ANIM_SLOT_STEADY))
+	else if ((a = slot_tag(widget, ANIM_SLOT_STEADY)) != NULL)
 	{
-		slot_time(widget, ANIM_SLOT_STEADY, now - instance->came, externals, &time);
+		/* (one that loops keeps the clock of the HUD's making - the sensor's first ping at the spawn -; one that runs
+		once starts when the widget comes) */
+		slot_time(widget, ANIM_SLOT_STEADY, now - ((a->flags & (ANIM_FLAG_LOOP | ANIM_FLAG_SEESAW)) ? instance->born : instance->came), externals, &time);
 		slot = ANIM_SLOT_STEADY;
 	}
 	if (slot != NONE && (a = slot_tag(widget, slot)) != NULL)
