@@ -44,6 +44,8 @@ boolean h3_hud_scoreboard_text_draw(
 	float scale,
 	float const *rgb,
 	float alpha);
+/* how far the panel held Back shows (0..1): the HUD is faded by the rest */
+float h3_hud_scoreboard_panel_shown(void);
 /* (game_engine.c) the panel in place of this engine's scoreboard; FALSE: not drawn */
 int h3_hud_scoreboard_draw(
 	long player_index,

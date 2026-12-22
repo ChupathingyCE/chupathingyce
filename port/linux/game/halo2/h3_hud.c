@@ -67,6 +67,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_equipment.h"
 #include "h3_forge_ui.h"
 #include "h3_hud_parts.h"
+#include "h3_hud_scoreboard.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -1700,6 +1701,9 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 /* ---------- private code: drawing */
 
+/* (the whole HUD's fade: out while Halo 3's scoreboard panel shows, h3_hud_scoreboard.c) */
+static float h3_hud_fade = 1.0f;
+
 static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
 	boolean premultiplied)
 {
@@ -1707,6 +1711,13 @@ static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], flo
 	struct rasterizer_dynamic_screen_geometry_parameters parameters;
 	short k;
 
+	if (h3_hud_fade < 1.0f)
+	{
+		float f = h3_hud_fade > 0.0f ? h3_hud_fade : 0.0f;
+
+		color = premultiplied ? ((pixel32)((color >> 24) * f) << 24) | ((pixel32)(((color >> 16) & 0xFF) * f) << 16) |
+			((pixel32)(((color >> 8) & 0xFF) * f) << 8) | (pixel32)((color & 0xFF) * f) : ((pixel32)((color >> 24) * f) << 24) | (color & 0xFFFFFFUL);
+	}
 	/* (top left, top right, bottom right, bottom left) */
 	for (k = 0; k < 4; k++)
 	{
@@ -2391,6 +2402,9 @@ int h3_hud_draw(
 	}
 	if (!h3_hud.loaded || unit_index == NONE || !(unit = unit_try_and_get(unit_index)))
 		return FALSE;
+	/* (Halo 3's scoreboard panel hides the whole HUD while it shows, fading it as the panel fades in) */
+	if ((h3_hud_fade = 1.0f - h3_hud_scoreboard_panel_shown()) <= 0.0f)
+		return TRUE;
 	width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
 	height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
 	if (width < 16.0f || height < 16.0f)

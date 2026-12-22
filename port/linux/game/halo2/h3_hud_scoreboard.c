@@ -26,8 +26,9 @@ same layouts - MCC's, as h3_cache.c translates the 360's -, the same 1152 x
 the interface's colours and texels).
 
 The rows: a team game's teams by score, each team's bar and then its players
-by score; else the players by score. A place is shared by equal scores. The
-viewer's own row has the skin's highlight lines; a dead player's emblem is
+by score (a team's players without a place of their own); else the players
+by score. A place is shared by equal scores. The viewer's own row - in a team
+game the viewer's team's row - has the skin's highlight lines; a dead player's emblem is
 under the skin's dead marker. The emblem itself is a stand-in: a square of
 the player's armour colour.
 
@@ -69,6 +70,7 @@ boolean h3_hud_scoreboard_values(short local_player_index, struct h3_hud_scorebo
 boolean h3_hud_scoreboard_text(char const *name, wchar_t *out, long size) { (void)name; (void)out; (void)size; return FALSE; }
 boolean h3_hud_scoreboard_text_draw(wchar_t const *text, short font, float x, float y, float origin, float scale, float const *rgb, float alpha) { (void)text; (void)font; (void)x; (void)y; (void)origin; (void)scale; (void)rgb; (void)alpha; return FALSE; }
 int h3_hud_scoreboard_draw(long player_index, float alpha) { (void)player_index; (void)alpha; return FALSE; }
+float h3_hud_scoreboard_panel_shown(void) { return 0.0f; }
 
 #else
 
@@ -1121,6 +1123,7 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 	struct h3sb_row players[H3SB_MAXIMUM_PLAYERS], teams[H3SB_TEAMS];
 	short player_count = 0, team_count = 0, count = 0, i, k;
 	boolean has_teams = game_engine_has_teams();
+	long viewer_team = NONE;
 	struct data_iterator iterator;
 	struct player_datum *player;
 
@@ -1135,7 +1138,9 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 		row->player_index = iterator.datum_index;
 		row->team_index = player->team_index;
 		row->score = score_shown(game_engine->get_player_score(iterator.datum_index, _get_score_individual));
-		row->local = iterator.datum_index == viewer_index;
+		row->local = iterator.datum_index == viewer_index && !has_teams;
+		if (iterator.datum_index == viewer_index)
+			viewer_team = player->team_index;
 		row->dead = player->unit_index == NONE;
 		if (has_teams)
 			team_color(player->team_index, row->color);
@@ -1172,6 +1177,8 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 		row.team = TRUE;
 		row.team_index = i;
 		row.player_index = NONE;
+		/* (the viewer's team's row carries the highlight lines, not the viewer's own) */
+		row.local = viewer_team == i;
 		row.score = score_shown(game_engine_get_team_score(i));
 		team_color(i, row.color);
 		for (k = team_count; k > 0 && teams[k - 1].score < row.score; k--)
@@ -1182,8 +1189,6 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 	}
 	for (i = 0; i < team_count; i++)
 	{
-		short place_in_team = 0, previous = NONE;
-
 		teams[i].place = (short)(i > 0 && teams[i].score == teams[i - 1].score ? teams[i - 1].place : i + 1);
 		if (count < H3SB_MAXIMUM_ROWS)
 			rows[count++] = teams[i];
@@ -1191,9 +1196,8 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 		{
 			if (players[k].team_index != teams[i].team_index)
 				continue;
-			place_in_team++;
-			players[k].place = previous != NONE && players[k].score == players[previous].score ? players[previous].place : place_in_team;
-			previous = k;
+			/* (a team's players carry no place of their own: the team row's is theirs) */
+			players[k].place = 0;
 			rows[count++] = players[k];
 		}
 	}
@@ -1438,9 +1442,12 @@ static void row_draw(struct h3sb_row const *row, float top, float left, float al
 			continue;
 		bitmap_draw(bitmap, top + (float)bitmap->bounds[0], left + (float)bitmap->bounds[1], argb);
 	}
-	snprintf(number, sizeof(number), "%d", (int)row->place);
-	wide_from_ascii(text, H3SB_TEXT, number);
-	cell_draw("place", top, left, text, alpha);
+	if (row->place > 0)
+	{
+		snprintf(number, sizeof(number), "%d", (int)row->place);
+		wide_from_ascii(text, H3SB_TEXT, number);
+		cell_draw("place", top, left, text, alpha);
+	}
 	if (row->team)
 	{
 		team_name(row->team_index, text, H3SB_TEXT);
@@ -1556,19 +1563,92 @@ int h3_hud_scoreboard_draw(long player_index, float alpha)
 	return TRUE;
 }
 
+float h3_hud_scoreboard_panel_shown(void)
+{
+	/* (not drawn for a tenth of a second: closed) */
+	if (!h3sb.drawn_at || system_milliseconds() - h3sb.drawn_at > 100)
+		return 0.0f;
+	return h3sb.shown;
+}
+
 boolean h3_hud_scoreboard_values(short local_player_index, struct h3_hud_scoreboard_values *values)
 {
-	(void)local_player_index;
-	(void)values;
-	return FALSE;
+	long player_index = local_player_get_player_index(local_player_index), best = NONE;
+	struct player_datum *me = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	memset(values, 0, sizeof(*values));
+	if (!me || !game_engine || !game_engine->get_player_score || !game_engine_running())
+		return FALSE;
+	values->teams = game_engine_has_teams();
+	values->goal = score_goal();
+	if (values->teams)
+	{
+		long team;
+
+		values->friendly = score_shown(game_engine_get_team_score(me->team_index));
+		team_color(me->team_index, values->friendly_color);
+		for (team = 0; team < H3SB_TEAMS; team++)
+		{
+			long s;
+
+			if (team == me->team_index || !team_present(team))
+				continue;
+			s = score_shown(game_engine_get_team_score(team));
+			if (best == NONE || s > values->enemy)
+				values->enemy = s, best = team;
+		}
+		if (best != NONE)
+			team_color(best, values->enemy_color);
+	}
+	else
+	{
+		struct data_iterator iterator;
+		struct player_datum *other;
+
+		values->friendly = score_shown(game_engine->get_player_score(player_index, _get_score_individual));
+		player_color(player_index, values->friendly_color);
+		data_iterator_new(&iterator, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			long s;
+
+			if (iterator.datum_index == player_index || other->quit_out_of_game)
+				continue;
+			s = score_shown(game_engine->get_player_score(iterator.datum_index, _get_score_individual));
+			if (best == NONE || s > values->enemy)
+				values->enemy = s, best = iterator.datum_index;
+		}
+		if (best != NONE)
+			player_color(best, values->enemy_color);
+	}
+	values->enemy_present = best != NONE;
+	return TRUE;
 }
 
 boolean h3_hud_scoreboard_text(char const *name, wchar_t *out, long size)
 {
-	(void)name;
-	(void)out;
-	(void)size;
-	return FALSE;
+	if (size < 1)
+		return FALSE;
+	out[0] = 0;
+	if (!game_engine || !game_engine_running())
+		return FALSE;
+	if (!strcmp(name, "chud_variant_name"))
+		variant_name(out, size);
+	else if (!strcmp(name, "chud_time_left"))
+	{
+		long limit = game_variant_options_get()->time_limit, ticks;
+		long seconds;
+		char text[16];
+
+		/* (no time limit: no line) */
+		if (limit <= 0)
+			return FALSE;
+		ticks = limit * 60L * TICKS_PER_SECOND - game_time_get();
+		seconds = (MAX(ticks, 0) + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
+		snprintf(text, sizeof(text), "%ld:%02ld", seconds / 60, seconds % 60);
+		wide_from_ascii(out, size, text);
+	}
+	return out[0] != 0;
 }
 
 boolean h3_hud_scoreboard_text_draw(wchar_t const *text, short font, float x, float y, float origin, float scale, float const *rgb, float alpha)
