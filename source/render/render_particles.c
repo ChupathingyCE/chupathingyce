@@ -861,8 +861,8 @@ void render_particles(
 #ifdef HALO_HALO2
 						/* port: a Halo 3 flash's light past white, its sprite drawn over itself (h2_particle_styles.h) */
 						extern long h2_particle_style_layers(void const *definition);
-						extern void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[2]);
-						extern float build_sprite_stretch[2];
+						extern void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[3]);
+						extern float build_sprite_stretch[3];
 						short h2_layers = (short)h2_particle_style_layers(definition);
 						short h2_layer;
 #endif
@@ -968,7 +968,7 @@ void render_particles(
 											scale,
 											HALO2_ELSE(h2_color, &particle->color),
 											fade,
-											flags); HALO2(build_sprite_stretch[0] = build_sprite_stretch[1] = 1.0f;)
+											flags); HALO2(build_sprite_stretch[0] = build_sprite_stretch[1] = 1.0f, build_sprite_stretch[2] = 0.0f;)
 									}
 									else
 									{

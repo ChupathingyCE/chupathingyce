@@ -387,15 +387,20 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, size ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
 }
 
-void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[2])
+void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[3])
 {
+	extern unsigned char halo3_mode_active(void);
 	unsigned char const *p = (unsigned char const *)definition;
 	unsigned long mark, child;
 
 	stretch[0] = stretch[1] = 1.0f;
+	stretch[2] = 0.0f;
 	memcpy(&mark, p + STYLE_MARK, 4);
 	if (mark != STYLE_MARK_VALUE)
 		return;
+	/* (a Halo 3 sprite is as large as its size says, one frame of a sheet of sixteen as a whole image) */
+	if (halo3_mode_active() && !HALO_ENV_ONCE("HALO_H3_NO_FRAME_SIZE"))
+		stretch[2] = 1.0f;
 	memcpy(&child, p + STYLE_CHILD, 4);
 	if ((child != 0 && child != 0xFFFFFFFFUL) || ((p[STYLE_STRETCH_SIDE] & 3) != 1 && (p[STYLE_STRETCH_SIDE] & 3) != 2))
 		return;

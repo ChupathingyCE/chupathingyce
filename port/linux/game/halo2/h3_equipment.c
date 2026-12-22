@@ -569,8 +569,9 @@ static void h3e_markers_read(struct h3_cache *cache, long model_tag, struct h3e_
 	}
 }
 
-/* the small explosion a deployed device ends in: its model's damage information (hlmt 0x88, its sections at 0xC4:
-0x44 each, their responses at 0xC: 0x88 each) destroys it as its time runs out, and the response to that names two
+/* the small explosion a deployed device ends in: its model's damage information (hlmt 0x88, its sections at 0x68:
+0x2C each, their responses at 0xC: 0x88 each - as h3_cache.c gives the tag, not the disc's places) destroys it as its
+time runs out, and the response to that names two
 effects, a blast (0x10) and the device's own transition (0x20: its explosion_name). NONE where the first section's
 response names no two (the deployable cover's). HALO_H3_EQUIPMENT_BLAST=0: NONE */
 long h3_equipment_blast(struct h3_cache *cache, long model_tag)
@@ -580,8 +581,8 @@ long h3_equipment_blast(struct h3_cache *cache, long model_tag)
 	long count;
 
 	if (h3e_setting_off("HALO_H3_EQUIPMENT_BLAST") || !h3_cache_tag_get(cache, model_tag, &model) || model.group_tag != 'hlmt' || !model.address ||
-		!h3_cache_block(cache, model.address + 0x88, 0x100, &count, &info) || count < 1 ||
-		!h3_cache_block(cache, info + 0xC4, 0x44, &count, &sections) || count < 1 ||
+		!h3_cache_block(cache, model.address + 0x88, 0xA4, &count, &info) || count < 1 ||
+		!h3_cache_block(cache, info + 0x68, 0x2C, &count, &sections) || count < 1 ||
 		!h3_cache_block(cache, sections + 0xC, 0x88, &count, &responses) || count < 1 ||
 		h3_cache_read32(cache, responses + 0x10) != 'effe' || h3_cache_read32(cache, responses + 0x20) != 'effe')
 	{

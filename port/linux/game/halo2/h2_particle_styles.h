@@ -148,7 +148,7 @@ blend) */
 int h2_particle_style_grows(void const *definition);
 
 /* a particle's sprite's stretch at its age, along its u and its v: 1 and 1 for any but a Halo 3 one with an aspect ratio */
-void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[2]);
+void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[3]);
 
 /* the angles a particle fades between as it is seen edge on (its style's edge_fade), degrees: gone at from, whole at to;
 FALSE for one that does not */

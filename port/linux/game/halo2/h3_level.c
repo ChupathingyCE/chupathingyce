@@ -12200,38 +12200,39 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 }
 
 /* a shell lit at its edge alone (shader_transparent_generic, no map): Halo 3's light is light * n.v ^ power, power
-below 0 - next to nothing face-on, bright in a thin line where the shell turns away. The frame holds the square root
-of light, so what is added is sqrt(light) * n.v ^ (power / 2); this engine's vertex shader gives 1 - n.v (vertex
-colour 1's alpha), and its eighth power - three stages, each the square of the last - follows the -1.25 of the bubble
-shield's within a tenth from n.v 0.05 to 0.3. A fourth stage gives it its colour. The two are matched at n.v 0.1 */
+below 0 - next to nothing face-on, bright in a thin line where the shell turns away. This engine's vertex shader gives
+1 - n.v (vertex colour 1's alpha): four stages, each the square of the last, make its sixteenth power, as thin a line;
+a fifth gives it its colour. The frame holds the square root of light, so a line over a lit background is less than its
+own root: the two are matched at n.v 0.07 over a background of 0.55 */
 H3_ALIGN static void rim_shader_write(struct region *r, unsigned long root, float const *light, float power, float exposure)
 {
 	unsigned long stages;
 	unsigned char *o;
-	float at = powf(0.1f, 0.5f * power) / powf(0.9f, 8.0f);
+	float const behind = 0.55f;
+	float at = powf(0.07f, power);
 	int k, c;
 
 	write16(region_at(r, root + 0x02), 2);
 	write16(region_at(r, root + 0x24), 5);      /* shader type: transparent generic */
 	write16(region_at(r, root + 0x2C), 3);      /* added */
 	region_reference(r, root + 0x38, 'lens', 0xFFFFFFFFUL);
-	stages = region_block(r, root + 0x60, 4, 0x70);
+	stages = region_block(r, root + 0x60, 5, 0x70);
 	if (r->b.failed)
 		return;
-	for (k = 0; k < 4; k++)
+	for (k = 0; k < 5; k++)
 		writef(region_at(r, stages + 0x70 * k) + 0x08, 1.0f);  /* its colour's period: the engine stops at 0 */
-	for (k = 0; k < 3; k++)
+	for (k = 0; k < 4; k++)
 	{
 		o = region_at(r, stages + 0x70 * k);
 		write16(o + 0x58, k ? 11 : 10);         /* alpha A, B: vertex colour 1's, then scratch 0's */
 		write16(o + 0x5C, k ? 11 : 10);
 		write16(o + 0x68, 1);                   /* to scratch 0's */
 	}
-	o = region_at(r, stages + 0x70 * 3);
+	o = region_at(r, stages + 0x70 * 4);
 	writef(o + 0x2C, 1.0f);
 	for (c = 0; c < 3; c++)
 	{
-		float value = sqrtf(PIN(light[c] * exposure, 0.0f, 1.0f)) * at * env_float("HALO_H3_BUBBLE_RIM", 1.0f);
+		float value = (sqrtf(behind * behind + light[c] * exposure * at) - behind) / powf(0.93f, 16.0f) * env_float("HALO_H3_BUBBLE_RIM", 1.0f);
 
 		writef(o + 0x30 + 4 * c, PIN(value, 0.0f, 1.0f));
 	}
