@@ -11,8 +11,9 @@ Halo 3 draws them, in Halo 3's font.
 
 What is read here, from the player's own map (h3_cache.c; the lists'
 layout as h3_medals.c has it): for each entry of the event lists the
-audience it leaves out (a short at 8: none, or an audience's number plus
-one) and its display context (a short at 0xC: self, friendly, enemy,
+audience it leaves out (a short at 8, an audience's number: the cause
+player's is 0, so most entries leave him out; an entry is never left out
+of its own audience) and its display context (a short at 0xC: self, friendly, enemy,
 neutral), which picks the line's colour; and the teams' names, the string
 list multiplayer\team_names in the teams' order, for "#cause_team" and
 "#effect_team".
@@ -20,9 +21,8 @@ list multiplayer\team_names in the teams' order, for "#cause_team" and
 Who is told what: an event has a cause player or team and an effect player
 or team. Each local player gets the line of the most particular audience
 he is in - the cause player's, the effect player's, the cause team's, the
-effect team's, everyone's - less the entries that leave his audience out;
-the cause player only ever the cause player's entry (picking up the ball
-tells the one who did nothing).
+effect team's, everyone's - less the entries that leave his audience out
+(picking up the ball tells the one who did nothing).
 The names stand for "#cause_player", "#effect_player", "#cause_team" and
 "#effect_team". The entry's sound goes to the announcer's queue once.
 
@@ -67,6 +67,7 @@ HALO_H3_HUD_MESSAGES_LOG=1: each event and line in the log.
 #include "h3_level.h"
 #include "h3_medals.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -188,7 +189,7 @@ static struct
 	long scenario_index;
 
 	/* (by the place in h3_medals.c's table) */
-	unsigned char excluded[H3HM_EVENTS];    /* (an audience plus one; 0 none) */
+	unsigned char excluded[H3HM_EVENTS];    /* (the audience left out plus one; 0 none) */
 	unsigned char context[H3HM_EVENTS];
 	wchar_t team_names[H3HM_TEAMS][32];
 
@@ -346,7 +347,7 @@ static void h3hm_read(struct h3_cache *cache)
 				platform_log("h3 messages: %s: the event lists are not the ones read for the medals: no lines", h3_cache_name(cache));
 				return;
 			}
-			h3hm.excluded[index] = e[8] <= H3HM_AUDIENCES ? e[8] : 0;
+			h3hm.excluded[index] = e[8] < H3HM_AUDIENCES && !e[9] ? (unsigned char)(e[8] + 1) : 0;
 			h3hm.context[index] = e[0xC] < H3HM_CONTEXTS ? e[0xC] : H3HM_CONTEXT_NEUTRAL;
 			if (h3hm_log())
 			{
@@ -543,12 +544,12 @@ static boolean h3hm_tell(int list, int event, long cause_player_index, long effe
 		{
 			int kind, number, audience;
 
-			/* (the cause player is told only his own entry: none, nothing) */
-			if (!in[order[a]] || (in[H3HM_AUDIENCE_CAUSE_PLAYER] && order[a] != H3HM_AUDIENCE_CAUSE_PLAYER))
+			if (!in[order[a]])
 				continue;
 			for (k = 0; k < H3HM_EVENTS && h3_medals_event_entry(k, &kind, &number, &audience, &text, &sound); k++)
 			{
-				if (kind == list && number == event && audience == order[a] && !(h3hm.excluded[k] && in[h3hm.excluded[k] - 1]))
+				if (kind == list && number == event && audience == order[a] &&
+					!(h3hm.excluded[k] && h3hm.excluded[k] - 1 != audience && in[h3hm.excluded[k] - 1]))
 				{
 					found = k;
 					break;
@@ -809,6 +810,52 @@ boolean h3_hud_messages_line(short local_player_index, wchar_t const *text, long
 	return TRUE;
 }
 
+/* the helmet's curve where a living player's lines are drawn: the canvas
+point (cx, cy) that lands on the screen's (x, y), found by a few steps of
+Newton's method (FALSE: no curve here, the lines flat;
+HALO_H3_HUD_MESSAGES_FLAT=1 too) */
+static boolean h3hm_curve_at(float x, float y, float *cx, float *cy)
+{
+	float unit = h3_hud_parts_scale();
+	int step;
+
+	if (unit <= 0.0f || (getenv("HALO_H3_HUD_MESSAGES_FLAT") && atoi(getenv("HALO_H3_HUD_MESSAGES_FLAT"))))
+		return FALSE;
+	*cx = x / unit, *cy = y / unit;
+	for (step = 0; step < 6; step++)
+	{
+		float px, py, ax, ay, bx, by, a, b, c, d, det;
+
+		h3_hud_parts_point(*cx, *cy, TRUE, &px, &py);
+		h3_hud_parts_point(*cx + 1.0f, *cy, TRUE, &ax, &ay);
+		h3_hud_parts_point(*cx, *cy + 1.0f, TRUE, &bx, &by);
+		a = ax - px, c = ay - py, b = bx - px, d = by - py;
+		det = a * d - b * c;
+		if (fabsf(det) < 1.0e-6f)
+			return FALSE;
+		*cx += (d * (x - px) - b * (y - py)) / det;
+		*cy += (a * (y - py) - c * (x - px)) / det;
+	}
+	return TRUE;
+}
+
+/* a canvas point on the screen (px, py) and the curve's directions there -
+across (ax, ay) and down (dx, dy), each one pixel long -, and the canvas
+step down a screen pixel */
+static void h3hm_curve_frame(float cx, float cy, float *px, float *py, float *ax, float *ay, float *dx, float *dy, float *down)
+{
+	float x1, y1, x2, y2, length;
+
+	h3_hud_parts_point(cx, cy, TRUE, px, py);
+	h3_hud_parts_point(cx + 1.0f, cy, TRUE, &x1, &y1);
+	h3_hud_parts_point(cx, cy + 1.0f, TRUE, &x2, &y2);
+	length = sqrtf((x1 - *px) * (x1 - *px) + (y1 - *py) * (y1 - *py));
+	*ax = length > 0.0f ? (x1 - *px) / length : 1.0f, *ay = length > 0.0f ? (y1 - *py) / length : 0.0f;
+	length = sqrtf((x2 - *px) * (x2 - *px) + (y2 - *py) * (y2 - *py));
+	*dx = length > 0.0f ? (x2 - *px) / length : 0.0f, *dy = length > 0.0f ? (y2 - *py) / length : 1.0f;
+	*down = length > 0.0f ? 1.0f / length : 1.0f;
+}
+
 /* (hud.c, with the HUD's messages) a local player's lines drawn: the newest at the measured
 place, the older ones each a line lower */
 void h3_hud_messages_draw(short local_player_index)
@@ -816,13 +863,19 @@ void h3_hud_messages_draw(short local_player_index)
 	float height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0), scale = height / 720.0f;
 	long now = game_time_get(), k, row = 0, player_index;
 	struct player_datum *player;
-	boolean dead;
+	boolean dead, curved;
+	float canvas_x = 0.0f, canvas_y = 0.0f;
 
 	if (local_player_index < 0 || local_player_index >= H3HM_LOCAL_PLAYERS || !h3hm_level() || height < 16.0f)
 		return;
 	player_index = local_player_get_player_index(local_player_index);
 	player = player_index != NONE ? player_try_and_get(player_index) : NULL;
 	dead = player && player->unit_index == NONE;
+	/* (a living player's lines lie on the helmet's curve: the newest's
+	baseline starts at the measured place, the older ones a line further
+	down the canvas, and each leans as the curve does there; a dead
+	player's are flat) */
+	curved = !dead && h3_font_ready() && h3hm_curve_at(H3HM_LINE_LEFT * scale, H3HM_LINE_BASELINE * scale, &canvas_x, &canvas_y);
 	if (h3hm.shown[local_player_index].count > 0 && h3hm.shown[local_player_index].lines[0].start > now)
 		h3hm.shown[local_player_index].count = 0;
 	for (k = 0; k < h3hm.shown[local_player_index].count; k++)
@@ -868,17 +921,41 @@ void h3_hud_messages_draw(short local_player_index)
 			pixel32 color = ((pixel32)(255.0f * alpha + 0.5f) << 24) | ((pixel32)rgb[0] << 16) | ((pixel32)rgb[1] << 8) | (pixel32)rgb[2];
 			float size = h3hm.test_scale > 0.0f ? h3hm.test_scale * scale : scale;
 
-			/* (arriving: stretched right from its left edge and down from its top) */
+			/* (arriving: stretched right from its left edge and down from its
+			top - S -, then onto the curve about its pen - C; drawn through C S) */
+			float wide = 1.0f, tall = 1.0f, top = baseline;
+			float ax = 1.0f, ay = 0.0f, dx = 0.0f, dy = 1.0f;
+
+			if (curved)
+			{
+				float down, px, py;
+
+				h3hm_curve_frame(canvas_x, canvas_y, &px, &py, &ax, &ay, &dx, &dy, &down);
+				h3hm_curve_frame(canvas_x, canvas_y + (baseline - H3HM_LINE_BASELINE * scale) * down, &x, &baseline, &ax, &ay, &dx, &dy, &down);
+				(void)px, (void)py;
+			}
 			if (spread > 0.0f)
 			{
-				float width = h3_font_measure(font, line->text, length) * size, top = baseline - (float)h3_font_ascent(font) * size;
-				float wide = width > 1.0f ? 1.0f + spread * H3HM_ARRIVAL_SPREAD * scale / width : 1.0f, tall = 1.0f + spread * H3HM_ARRIVAL_TALL;
-				float const matrix[6] = { wide, 0.0f, x * (1.0f - wide), 0.0f, tall, top * (1.0f - tall) };
+				float width = h3_font_measure(font, line->text, length) * size;
+
+				top = baseline - (float)h3_font_ascent(font) * size;
+				wide = width > 1.0f ? 1.0f + spread * H3HM_ARRIVAL_SPREAD * scale / width : 1.0f;
+				tall = 1.0f + spread * H3HM_ARRIVAL_TALL;
+			}
+			if (curved || spread > 0.0f)
+			{
+				/* (S: (u, v) -> (x + wide (u - x), top + tall (v - top)); C: (u, v) -> (x, baseline) + (u - x) across + (v - baseline) down) */
+				float sx0 = x * (1.0f - wide), sy0 = top * (1.0f - tall);
+				float const matrix[6] =
+				{
+					ax * wide, dx * tall, ax * (sx0 - x) + dx * (sy0 - baseline) + x,
+					ay * wide, dy * tall, ay * (sx0 - x) + dy * (sy0 - baseline) + baseline,
+				};
 
 				h3_font_transform(matrix);
 			}
 			h3_font_draw(font, line->text, length, x, baseline, size, color, 0);
-			if (spread > 0.0f)
+			if (curved || spread > 0.0f)
 				h3_font_transform(NULL);
 		}
 		else
