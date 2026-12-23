@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked LIT-n here are
+/* Not yet confirmed against the original game: the rules used here are
 listed, with how each could be observed, at the top of h2_lighting.c. */
 
 /*
@@ -8,7 +8,7 @@ Halo 2's lighting on a converted Halo 2 level (h2_level.c builds the level;
 this module decides how its light is carried into this engine's).
 
 What Halo 2 keeps for a level's light (Assembly's Halo 2 MCC plugins,
-checked against the owner's zanzibar.map):
+checked against the retail zanzibar.map):
 - the lightmap (ltmp): one group with the section palettes (0x08, Xbox
   only), the bitmap of pages (0x18: MCC's are 32-bit BGRA, linear 0..1,
   alpha unused), each cluster's and each instance's page (0x28, 0x48), two
@@ -29,7 +29,7 @@ checked against the owner's zanzibar.map):
 
 How Halo 2 (MCC's classic renderer) draws it - its lightmap pass's DX11
 pixel shader, shaders\shader_passes\lightmap\lightmap_tex_detail_no_alpha,
-as the owner's MCC zanzibar.map ships it (the map's own shader data, read
+as MCC's zanzibar.map ships it (the map's own shader data, read
 with D3DDisassemble), its scale checked
 against the real engine's frames (h2_materials_render.c H2_LEVEL_RELIEF):
   light = saturate(L * (1 + |I| (n.i - i.z)))   L the lightmap texel, i
@@ -178,7 +178,7 @@ none - the BSP's averaged default lighting as before) */
 void h2_lighting_environments_read(struct h2_cache *cache);
 /* (object_lights.c) a PRT object's light as Halo 2 gives it: the lighting
 environment at a position of the structure BSP - the nearest sample and the
-nearest on its far side, blended (LIT-1) - as this engine's lighting
+nearest on its far side, blended - as this engine's lighting
 (h2_lighting_prt_environment's layout); FALSE with no samples kept for the BSP */
 boolean h2_lighting_prt_object(short structure_bsp_index, float const position[3], float lighting[16]);
 /* the same environment's order-3 coefficients, each colour's nine (D3DX's
@@ -194,8 +194,8 @@ constants, at most maximum; the number written */
 struct real_matrix4x3;
 long h2_lighting_prt_cluster_constants(float const sh[3][9], struct real_matrix4x3 const *node, float const *basis, long basis_count,
 	float gain, float (*constants)[4], long maximum);
-/* whether Halo 2's own object light record is used (opt-in,
-HALO_H2_OBJECT_LIGHT_RECORD=1; otherwise the tuned shares): its secondary light then comes from the side away from its
+/* whether Halo 2's own object light record is used (on by default on the
+desktop, HALO_H2_OBJECT_LIGHT_RECORD=0 the tuned shares): its secondary light then comes from the side away from its
 primary - object_lights.c turns it */
 boolean h2_lighting_object_halo2(void);
 boolean h2_lighting_object_terms(float const light[3], float accuracy, float const diffuse[3],
@@ -214,7 +214,7 @@ boolean h2_lighting_surface_below_point(union real_point3d const *point, float d
 once (set around the overbright texture pass) */
 extern unsigned char halo_blend_alpha_single;
 
-/* (h2/render-accuracy) Halo 2's baked scenery light - the lightmap's scenery
+/* Halo 2's baked scenery light - the lightmap's scenery
 object info and its buckets' per-vertex colours (h2_lighting.c's notes):
 whether it is used (HALO_H2_BAKED_OBJECTS, default on the desktop's GL
 renderer in the h2 tier, off on the Vita and its null build) */
@@ -237,7 +237,7 @@ boolean h2_lighting_baked_part(long object_index, short bsp, void const *model_b
 boolean h2_lighting_baked_summary(long object_index, short bsp, void const *model_block, long model_block_bytes,
 	float color[3], float incident[3]);
 
-/* (h2/render-accuracy) a Halo 2 light's brightness animation (its light
+/* a Halo 2 light's brightness animation (its light
 tag's 0xC4: a function of the game's time in seconds - Cairo's emergency
 lights flash, a cosine clipped to on and off), written by h2_effects.c into
 the made light tag's free bytes: 'H2BA', type, flags, shapes, the
@@ -254,6 +254,36 @@ the animation's brightness over the light's own, 0..1 -; 1 for a light
 without one or with HALO_H2_LIGHT_ANIMATION=0 (the old look; the
 desktop's alone by default: =1 forces it on the Vita and its null build) */
 float h2_light_animation_scale(void const *light_definition, float seconds);
+
+/* a Halo 2 light's lens flare is drawn in the light's colour times each
+reflection's tint, the light's brightness no part of it. The colour's two
+bounds are in the made light tag's free bytes: 'H2FL', then red, green and
+blue at no intensity and at full */
+enum
+{
+	H2_LIGHT_FLARE_MAGIC = 0x4832464C, /* 'H2FL' */
+	H2_LIGHT_FLARE_OFFSET = 0xBC,
+	/* (a made lens flare's reflections' own flags, past the engine's four:
+	one of Halo 2's, and one its light's colour tints) */
+	H2_LENS_REFLECTION_FLAG = 0x40,
+	H2_LENS_REFLECTION_LIGHT_TINT_FLAG = 0x80,
+};
+/* (object_lights.c) the colour of the light's lens flare at an intensity,
+scaled (its unit's camouflage); color itself for a light without its own */
+float const *h2_light_flare_color(void const *light_definition, float intensity, float scale, float const *color);
+/* a made lens flare's flag for Halo 2's "not on a first-person weapon" (the plasma weapons' idle glint), in its flags;
+(object_lights.c) whether it is one */
+enum
+{
+	H2_LENS_FLARE_FLAGS_OFFSET = 0x30,
+	H2_LENS_FLARE_THIRD_PERSON_FLAG = 0x8000,
+};
+unsigned char h2_lens_flare_not_first_person(void const *lens_flare_definition);
+/* (rasterizer_lights.c) a reflection's colour by its light's (packed, red
+high); the animation's place between its colours, Halo 2's function's range
+past 0..1 cut off */
+void h2_lens_reflection_tint(unsigned short flags, unsigned long light_color, float rgb[3]);
+float h2_lens_reflection_animation(unsigned short flags, float value, void const *lower, void const *upper);
 /* (h2_level.c) an instance Halo 2 lights per vertex (no lightmap page): its
 baked colours' mean (0..1, a lightmap texel's light), FALSE none */
 boolean h2_lighting_instance_baked_mean(struct h2_cache *cache, unsigned long lightmap_group, long instance, long vertex_count,

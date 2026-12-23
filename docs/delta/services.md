@@ -22,14 +22,11 @@ menu shows nothing rather than something made up.
 | 0 | `unknown` | not said: read as Halo CE | | |
 | 1 | `halo1` | Halo: Combat Evolved (every content family) | yes | yes |
 | 2 | `halo2` | Project Ark (Halo 2) | yes (its own list) | yes |
-| 3 | `halo3` | Project Ark (Halo 3) | System Link | yes |
+| 3 | `halo3` | Project Ark (Halo 3) | yes (its own list) | yes |
 | 4 | `stubbs` | Stubbs the Zombie | no | yes |
 | 5 | `shadowrun` | the Shadowrun prototype | yes (its own list) | yes |
-| 6 | `halo3odst` | Project Ark (Halo 3: ODST) | no | hidden, offline |
-| 7 | `reach` | Halo: Reach | no | hidden |
 
 Numbers are kept forever and never reused (the registry's `titles`).
-Hidden titles are reserved: no list shows them and no mode plays them yet.
 
 ## The services
 
@@ -40,8 +37,8 @@ Hidden titles are reserved: no list shows them and no mode plays them yet.
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
 | 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title (no activity sent yet) | presence without a game ("Halo 2 · Campaign") |
-| 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title | friends' rows by title, messages |
-| 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | not yet | |
+| 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title; a friend in another title reads "Playing <title>"; joining a friend from Halo 2's FRIENDS goes through the invite join | messages |
+| 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | live in the game: it reads a signed set when the site has one (none yet), its message of the day and tips on the main menu (Halo CE on the Guide's toast, Halo 2 in its own style) | each title's readers of the JSON kinds |
 | 8 | `playlists` | Playlists | live: FIND GAME's Halo CE playlists; a dedicated server's playlist in its lobby | playlists v2 (types, parties, guests, skill range, vetoes, game sets) |
 | 9 | `stats` | Stats and carnage reports | live: Halo CE's reports; Project Ark's say their title | per title and playlist records |
 | 10 | `ratings` | Ranks and ratings | not yet | |
@@ -103,10 +100,11 @@ of a planned service (and anything under it) answers 501 with
 an unknown path still answers 404. `version` changes only if the shape
 does; new members may be added and readers skip what they don't know.
 
-## Game files (proposed)
+## Game files
 
-The game files service is not built in the game yet; nodes serve it
-first. This is the format the game will read. It follows the signed
+The format nodes serve and the game reads (port/linux/src/game_files.c
+checks it; delta_services/delta_config_files.c fetches and caches it on
+the game list's thread). It follows the signed
 legacy table: one signed document, checked against the network's keys,
 a serial that only goes up.
 

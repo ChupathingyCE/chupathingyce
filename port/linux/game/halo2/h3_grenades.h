@@ -8,7 +8,7 @@ spike's shrapnel, the firebomb's fire that burns on the ground, and the
 spike sticking to every surface (h3_grenades.c says what is Halo 3's and
 what is not).
 
-Switch: HALO_H3_GRENADE_FX=0 (none of it: the grenades as round 13 made
+Switch: HALO_H3_GRENADE_FX=0 (none of it: the grenades as the earlier code made
 them). HALO_H3_GRENADE_LOG=1 logs each detonation.
 
 Desktop only (PC, not the Vita, not the null renderer build).
@@ -20,6 +20,14 @@ Desktop only (PC, not the Vita, not the null renderer build).
 #include "cseries.h"
 
 struct h3_cache;
+
+/* a Halo 3 damage effect's blast: full damage (upper) to radius[0], down to
+the lower at radius[1] */
+struct h3g_damage
+{
+	boolean valid;
+	float radius[2], core, lower, upper, acceleration;
+};
 
 /* ---------- prototypes/H3_GRENADES.C */
 
@@ -51,5 +59,11 @@ boolean h3_grenades_test_throw(
 
 /* (each tick: h3_equipment_update) */
 void h3_grenades_update(void);
+
+/* a Halo 3 damage effect read, and its blast at a point, nobody's own, the
+rest of it (its multipliers, its look) a loaded damage effect's
+(h3_auto_turret.c's mines) */
+void h3_grenades_damage_read(struct h3_cache *cache, long tag, struct h3g_damage *damage);
+void h3_grenades_blast(struct h3g_damage const *damage, long base_damage_tag, union real_point3d const *at);
 
 #endif

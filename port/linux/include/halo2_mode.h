@@ -54,7 +54,7 @@ the depth cleared after it. HALO_H3_SKY_DEPTH=0: drawn as Halo CE draws a sky, i
 #ifdef HALO_HALO2
 boolean halo3_mode_sky_depth(void);
 #else
-/* (combined build, the Fable milestone A audit's C-5: compiled out where there is no Halo 3 mode, so those builds'
+/* (combined build: compiled out where there is no Halo 3 mode, so those builds'
 render.c and models.c stay as they were) */
 #define halo3_mode_sky_depth() FALSE
 #endif
@@ -85,6 +85,10 @@ unsigned long halo2_mode_game_state_base(unsigned long halo_base);
 /* (cache_files.c) whether map_name (as a game names it, its path or its bare
 name) is a Halo 2 map in maps_halo2: Halo 2 mode only */
 boolean halo2_mode_map_installed(char const *map_name);
+/* whether the mode is on and map_name is no map of its game (nor Halo's ui
+map, its menus' level): cache_files_map_loadable refuses it, the reason in
+reason when given */
+boolean halo2_mode_refuses_map(char const *map_name, char *reason, long reason_size);
 /* (the dedicated server's playlist and sv_map) whether map_name is one of
 Halo 2's multiplayer maps in maps_halo2: Halo 2 mode only, never a campaign
 level */
@@ -94,6 +98,10 @@ another title names it: 2 (Halo 2) when this build has Halo 2 mode and the
 player's Halo 2 files have it as a multiplayer map; to a copy in Halo 3 mode,
 3 (Halo 3) when its Halo 3 files have it as one; else 0 */
 int halo2_mode_title_of_map(char const *map_name);
+/* whether map_name is one of a title's (2: Halo 2, 3: Halo 3) multiplayer
+maps in the player's files of that title, whichever this copy plays (a
+listed game that does not say its title, on a map of both: browser.c) */
+int halo2_mode_title_has_map(int title, char const *map_name);
 /* (titles.c) whether this copy can play a game of title (2: Halo 2, with
 this build's Halo 2 mode and the player's files here) */
 int halo2_mode_title_playable(int title);
@@ -176,7 +184,6 @@ boolean halo2_mode_map_picture(short frame, void **bitmap);
 /* Halo 2's own name for the map file (zanzibar: Zanzibar), else file */
 char const *halo2_mode_map_title(char const *file);
 char const *halo2_mode_title_map_title(int title, char const *file);
-char const *halo2_mode_title_name(int title);
 
 /* whether a game on another machine is not joined: in Halo 2 mode, one
 whose host is not on this network (system link plays: the host's address

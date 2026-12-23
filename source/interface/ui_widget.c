@@ -7999,7 +7999,8 @@ static void widget_instance_render_text_box(
 #endif
 #ifdef HALO_GUIDE
 		else if (ui_widget_find_game_item(widget))
-			string = L"FIND GAME (BETA)";
+			/* (the Chupathingy menus' without "(BETA)") */
+			string = pc_menus_chupathingy() ? L"FIND GAME" : L"FIND GAME (BETA)";
 		else if (online_games.find_game_described && widget->definition_tag_index == online_games.description_text_tag)
 		{
 			extern wchar_t const *menu_find_game_description(void);
@@ -9865,6 +9866,14 @@ static boolean ui_mouse_menus_active(
 	if (forge_menu_active())
 		return TRUE;
 #endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS) && defined(HALO_HALO2)
+	/* (CONTROLS SETUP opened over another game's own menus, Halo 2's and Halo
+	3's, with no screen of widgets under it: the pointer and the keyboard
+	are its own while it is up) */
+	if (menu_controls_up())
+		return TRUE;
+#endif
+	HALO2({ /* port: Halo 2's own menus (h2_menu.c): the main menu, the lobby, the pause */ boolean h2_menu_pointer_wanted(void); if (h2_menu_pointer_wanted()) return TRUE; })
 	return virtual_keyboard_active() || ui_mouse_menu() != NULL || game_engine_showing_postgame();
 }
 
@@ -10054,6 +10063,7 @@ static void ui_widgets_process_mouse(
 		if (ui_debug_targets_enabled())
 			ui_debug_log_keyboard_tap(pointer.click_x, pointer.click_y, hit);
 	}
+	HALO2({ /* port: Halo 2's own menus take the pointer themselves (h2_menu.c) */ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer); if (pointer_active && !keyboard_active) h2_menu_pointer_take(&pointer); })
 #ifdef HALO_GAME_BROWSER
 	/* Online Games takes the pointer itself, as the virtual keyboard does
 	(and the clipboard invite's question, over it, and moderation's screen);
@@ -13122,6 +13132,21 @@ boolean ui_widget_port_main_menu_work(
 
 	if (attract_mode_should_start() || widget_globals.deferred_dashboard_error_code != NONE)
 		return TRUE;
+	for (index = 0; index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; index++)
+	{
+		if (widget_globals.deferred_errors[index].error_code != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* port: whether an error waits for its dialog (display_error_deferred),
+which a screen on the overlay steps aside a frame for (Select Map's) */
+boolean ui_widget_port_error_due(
+	void)
+{
+	short index;
+
 	for (index = 0; index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; index++)
 	{
 		if (widget_globals.deferred_errors[index].error_code != NONE)

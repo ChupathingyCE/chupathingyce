@@ -1,26 +1,29 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked PRJ-n here were
+/* Not yet confirmed against the original game. The rules 1-4 below were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  PRJ-1 the lock-on's times: locking takes half a second, a lock is kept a
+this port on the retail maps.
+  1. the lock-on's times: locking takes half a second, a lock is kept a
         second without its target, a target is available a second after it
         was last in the reticle; the trigger's lock states. Observe: the
         rocket launcher's lock on a Ghost in MCC, timed from video (the lock
         tone's start and the reticle's change).
-  PRJ-2 damage scaled by the distance flown when "damage scales based on
+  2. damage scaled by the distance flown when "damage scales based on
         distance" (the shotgun: full at the muzzle, its lower bound at 8
         units). Observe: shotgun shots on a Marine at 2, 5 and 8 units in
         the H2EK tag test (debug_damage).
+        RE-DERIVED (Kirk's Halo 2 decompilation, the impact, with the
+        projectile tag's layout): 1 - flown / the air damage range's upper
+        bound, linear from the muzzle (h2_projectile_distance_scale).
   PRJ-3 a guided projectile's angular velocity a random one between its
         bounds for each projectile. Observe: needler rounds' curves at one
         target in MCC: their spread of turning.
-  PRJ-4 the super-combine at the tag's count of stuck projectiles, the
+  4. the super-combine at the tag's count of stuck projectiles, the
         parent then taking the attached super detonation damage. Observe:
         needles counted into an Elite until it supercombines in MCC.
-        RE-DERIVED (h2-game round 1, retail Xbox game in xemu): the parent's
+        Confirmed in the retail Xbox game: the parent's
         damage - needles stuck in a Spartan went off together, shield 47.5
-        to 0, body to -260 then -308 (work/h2-game/results.md row 19). */
+        to 0, body to -260 then -308. */
 
 /*
 H2_PROJECTILES.C
@@ -43,6 +46,7 @@ the lock-on's states and the shots it fires.
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "game/game_globals.h"
 
 #include "h2_projectiles.h"
 
@@ -57,7 +61,7 @@ boolean game_team_is_enemy(short team_index0, short team_index1);
 
 enum
 {
-	/* PRJ-1: locking takes half a second, a lock is kept a second without
+	/* rule 1: locking takes half a second, a lock is kept a second without
 	its target, a target is available a second after it was last in the
 	reticle */
 	H2_LOCK_LOCKING_TICKS = TICKS_PER_SECOND / 2,
@@ -66,7 +70,7 @@ enum
 	H2_LOCK_MAXIMUM_WEAPONS = 32,
 };
 
-/* the trigger's states (PRJ-1: 0, 5, 6, 7) */
+/* the trigger's states (rule 1: 0, 5, 6, 7) */
 enum
 {
 	_h2_lock_idle = 0,
@@ -268,6 +272,13 @@ struct h2_projectile_port const *h2_projectile_port(struct projectile_definition
 	return words[0] == H2_PROJECTILE_PORT_TAG ? (struct h2_projectile_port const *)words : NULL;
 }
 
+enum
+{
+	/* (the projectile's own flags: its speed is another's than a player's,
+	h2_projectile_owner_speed; projectiles.c uses bits 0 to 7) */
+	H2_PROJECTILE_DIFFICULTY_SPEED_BIT = 16,
+};
+
 /* (projectiles.c, a projectile's move, before this engine's own slowing: speeds in world units an update,
 time_remaining the update's share left) Halo 2's speed over the distance flown: its initial speed until its
 acceleration range's lower end, then straight to its final speed at the upper end, and the final speed after - the
@@ -291,6 +302,14 @@ boolean h2_projectile_speed(long projectile_index, real time_remaining, real_vec
 	if (!answer || !(projectile = (struct projectile_datum *)object_try_and_get(projectile_index)))
 		return FALSE;
 	definition = (struct projectile_definition const *)tag_get('proj', object_get(projectile_index)->definition_index);
+	/* (another's than a player's "faster when owned by player" shot: its
+	slower speed kept, not brought back to the tag's - h2_projectile_owner_speed) */
+	if (TEST_FLAG(projectile->projectile.flags, H2_PROJECTILE_DIFFICULTY_SPEED_BIT) && (length = magnitude3d(new_velocity)) > 1e-6f)
+	{
+		*average_velocity = *new_velocity;
+		*average_speed = length;
+		return TRUE;
+	}
 	if (!definition || !(port = h2_projectile_port(definition)) || !TEST_FLAG(port->flags, _h2_projectile_accelerates_bit))
 		return FALSE;
 	length = magnitude3d(new_velocity);
@@ -323,9 +342,37 @@ boolean h2_projectile_speed(long projectile_index, real time_remaining, real_vec
 	return TRUE;
 }
 
+/* (projectiles.c, a projectile made, its speed just given) a "faster when
+owned by player" projectile not a player's - an Elite's or a Grunt's plasma
+bolt - flies at the difficulty's speed instead of a player's 1.5 times: its
+scale is the difficulty's row 10 (Kirk's Halo 2 decompilation, the
+projectile's creation: 1.5 with an owning player, the difficulty table's
+value without). Its speed is kept so after (h2_projectile_speed).
+HALO_H2_PROJECTILE_OWNER_SPEED_OLD=1: every shot a player's */
+void h2_projectile_owner_speed(long projectile_index, real initial_velocity)
+{
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+	struct projectile_definition const *definition = projectile_definition_get(projectile->definition_index);
+	struct h2_projectile_port const *port = h2_projectile_port(definition);
+	long owner = projectile->object.owner_object_index;
+	real scale;
+
+	if (!port || !TEST_FLAG(port->flags, _h2_projectile_difficulty_scaled_bit) || HALO_ENV_ONCE("HALO_H2_PROJECTILE_OWNER_SPEED_OLD"))
+		return;
+	if (owner != NONE && TEST_FLAG(_object_mask_unit, object_header_get(owner)->type) && unit_get(owner)->unit.player_index != NONE)
+		return;
+	scale = game_difficulty_get_value(_game_difficulty_value_rate_of_fire) / 1.5f;
+	if (scale <= 0.0f || fabsf(scale - 1.0f) < 1e-4f)
+		return;
+	projectile->object.translational_velocity.i += projectile->object.forward.i * initial_velocity * (scale - 1.0f);
+	projectile->object.translational_velocity.j += projectile->object.forward.j * initial_velocity * (scale - 1.0f);
+	projectile->object.translational_velocity.k += projectile->object.forward.k * initial_velocity * (scale - 1.0f);
+	SET_FLAG(projectile->projectile.flags, H2_PROJECTILE_DIFFICULTY_SPEED_BIT, TRUE);
+}
+
 real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port, long projectile_index)
 {
-	/* (PRJ-3: a random one between the bounds for each
+	/* (rule 3: a random one between the bounds for each
 	projectile - here from its identifier, the same on every machine) */
 	unsigned long hash = (unsigned long)DATUM_INDEX_TO_IDENTIFIER(projectile_index) * 2654435761UL;
 	real fraction = (real)((hash >> 16) & 0xFFFF) / 65535.0f;
@@ -515,16 +562,47 @@ boolean h2_lock_on_hud(long weapon_index, boolean *lockable, boolean *locking, b
 going off in their parent) the parent takes the projectile's attached super
 detonation damage - Halo 2's needler supercombine kills where this engine's
 super detonation effect alone took 25 shield points of a Spartan's 70.
-Observed in the retail Xbox game in xemu (h2-game round 1): the needles
+Observed in the retail Xbox game: the needles
 past the count stuck in a Spartan went off together, its shield 47.5 to 0
-and its body to -260 in one tick (PRJ-4, re-derived: the parent's damage) */
+and its body to -260 in one tick (rule 4, confirmed: the parent's damage) */
 #include "objects/damage.h"
+short h2_projectile_super_combine_count(long definition_index, short fallback);
 void h2_projectile_super_combined(long projectile_index, long parent_index)
 {
 	struct projectile_datum *projectile = projectile_get(projectile_index);
 	struct h2_projectile_port const *port = h2_projectile_port(projectile_definition_get(projectile->definition_index));
 	struct damage_data damage;
 
+	/* (HALO_H2_SUPER_COMBINE_LOG=1: a line each super-combine, with how many of its kind were stuck) */
+	if (getenv("HALO_H2_SUPER_COMBINE_LOG") && atoi(getenv("HALO_H2_SUPER_COMBINE_LOG")) && parent_index != NONE && object_try_and_get(parent_index))
+	{
+		long child_index, stuck = 0;
+
+		for (child_index = object_get(parent_index)->object.first_child_object_index; child_index != NONE;
+			child_index = object_get(child_index)->object.next_object_index)
+		{
+			if (object_get(child_index)->definition_index == projectile->definition_index)
+				stuck++;
+		}
+		platform_log("h2 projectiles %ld: super-combine in %s with %ld stuck (more than %d)", (long)game_time_get(),
+			tag_get_name(object_get(parent_index)->definition_index), stuck,
+			(int)h2_projectile_super_combine_count(projectile->definition_index, 6));
+#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
+		/* (a test's: HALO_H2_SUPER_COMBINE_SHOT=NAME, a screenshot of the first one) */
+		{
+			void h2_range_inject(char const *command, long delay);
+			static boolean shot;
+			char command[80];
+
+			if (!shot && getenv("HALO_H2_SUPER_COMBINE_SHOT") && *getenv("HALO_H2_SUPER_COMBINE_SHOT"))
+			{
+				shot = TRUE;
+				snprintf(command, sizeof(command), "@shot %s", getenv("HALO_H2_SUPER_COMBINE_SHOT"));
+				h2_range_inject(command, 1);
+			}
+		}
+#endif
+	}
 	if (!port || port->attached_super_detonation_damage == NONE || parent_index == NONE || !object_try_and_get(parent_index))
 		return;
 	damage_data_new(&damage, port->attached_super_detonation_damage);
@@ -538,16 +616,40 @@ void h2_projectile_super_combined(long projectile_index, long parent_index)
 	object_cause_damage(&damage, parent_index, NONE, NONE, NONE, NULL);
 }
 
+/* (projectiles.c, a stuck projectile going off) how many projectiles of its
+kind stuck in one biped a super-combine takes more than: on a Halo 2 level
+the projectile tag's own count (the needler's 7, so the eighth needle
+combines), this engine's fixed one (fallback, 6) else. Behavior checked
+against Kirk's Halo 2 decompilation (the projectile's detonation: the count
+against the tag's, the blast moved to the combined projectiles' average
+place, the sum divided by the tag's count). HALO_H2_SUPER_COMBINE_OLD=1:
+the fixed count and the parent's origin */
+boolean h2_rules_level(void);
+short h2_projectile_super_combine_count(long definition_index, short fallback)
+{
+	struct h2_projectile_port const *port;
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_SUPER_COMBINE_OLD") && atoi(getenv("HALO_H2_SUPER_COMBINE_OLD"));
+	if (old || !h2_rules_level() || definition_index == NONE)
+		return fallback;
+	port = h2_projectile_port(projectile_definition_get(definition_index));
+	if (!port || !TEST_FLAG(port->flags, _h2_projectile_super_combines_bit) || port->super_detonation_count <= 0)
+		return fallback;
+	return port->super_detonation_count;
+}
+
 /* (projectiles.c's grenade hook) a frag grenade: arming from its throw
-and its timer from its first bounce off any surface (h2-game round 1); in
-round 2 the retail game in xemu went off 39 ticks after the release
-whenever it landed early (arming decides: traces fuse-feet-3/4, fuse-p1/2)
-and 15 ticks after the first bounce when that came late (fuse-p3) - ours
-the same release-to-detonation (runs/r2-fuse2). The hook sets the
+and its timer from its first bounce off any surface; in
+later tests the retail game went off 39 ticks after the release
+whenever it landed early (arming decides)
+and 15 ticks after the first bounce when that came late - ours
+the same release-to-detonation. The hook sets the
 counting-down bit itself at the first collision, which is why the
 after-first-bounce case's fall-through into the at-rest case in
 projectile_update no longer matters for it. HALO_H2_GRENADE_ARM_FROM_BOUNCE=1
-(exactly "1", test builds only; the audit's F2) brings back the old rule:
+(exactly "1", test builds only) brings back the old rule:
 arming restarted at the first floor bounce, the timer only at rest. */
 boolean h2_grenade_arm_from_bounce_old(void)
 {
@@ -564,4 +666,34 @@ boolean h2_grenade_arm_from_bounce_old(void)
 	}
 	return value != 0;
 #endif
+}
+
+/* (projectiles.c, a projectile's impact damage) a projectile whose tag
+says "damage scales based on distance" (the shotgun's pellet, bit 4 of its
+flags) does its damage times 1 - (distance flown / its air damage range's
+upper bound), held to 0..1: full at the muzzle, none at the range's end
+(the shotgun's 8 units). The distance flown is the odometer plus the
+current move's way to the impact. The rule is Kirk's Halo 2
+decompilation's (the projectile's impact: the per-projectile distance it
+divides by is read from the projectile tag's word at 0x16C, the air
+damage range's upper bound, where this rule was marked PRJ-2 "to re-derive"
+above). Every other projectile: its scale. HALO_H2_DISTANCE_SCALE_OLD=1:
+full damage to the range's end, as before. */
+real h2_projectile_distance_scale(long projectile_index, real_point3d const *point, real scale)
+{
+	struct projectile_datum *projectile = (struct projectile_datum *)object_try_and_get(projectile_index);
+	struct h2_projectile_port const *port;
+	real flown;
+
+	if (!projectile || !(port = h2_projectile_port(projectile_definition_get(projectile->definition_index))) ||
+		!TEST_FLAG(port->flags, _h2_projectile_damage_scales_with_distance_bit) || port->damage_range <= 0.0f ||
+		HALO_ENV_ONCE("HALO_H2_DISTANCE_SCALE_OLD"))
+	{
+		return scale;
+	}
+	flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
+	if (HALO_ENV_ONCE("HALO_H2_DISTANCE_SCALE_LOG"))
+		platform_log("h2 distance scale: projectile %08lx flown %.3f of %.2f: x%.3f", (unsigned long)projectile_index, flown,
+			port->damage_range, PIN(scale * (1.0f - flown / port->damage_range), 0.0f, 1.0f));
+	return PIN(scale * (1.0f - flown / port->damage_range), 0.0f, 1.0f);
 }

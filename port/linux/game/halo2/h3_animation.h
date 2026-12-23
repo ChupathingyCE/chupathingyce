@@ -13,8 +13,8 @@ and everything after the read is h2_animation.c's: the tables, the baking of
 overlays into base animations, the variants, this engine's compression and
 the tag written into the level.
 
-Layouts: read against the owner's zanzibar.map (~/halo-test-out/h3-anim/
-AUDIT.md: the table and what verified each offset); the field names are
+Layouts: read against the retail zanzibar.map;
+the field names are
 Assembly's Halo3MCC plugins' (a reference, no code).
 
 Switch: HALO_H3_ANIMATION=1 (off by default; PC for now: the maps are read
@@ -43,6 +43,13 @@ struct h3_animation_source;
 /* the jmad tag at jmad_tag of an open cache (the caller's: it stays open)
 as a graph source, source filled in; NULL and why if it cannot be read */
 struct h3_animation_source *h3_animation_source_open(
+	struct h3_cache *cache,
+	long jmad_tag,
+	struct h2_graph_source *source,
+	char *why,
+	long why_size);
+/* (with the graphs it inherits) */
+struct h3_animation_source *h3_animation_source_open_inheriting(
 	struct h3_cache *cache,
 	long jmad_tag,
 	struct h2_graph_source *source,

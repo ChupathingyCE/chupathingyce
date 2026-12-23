@@ -51,6 +51,7 @@ short h3_net_seconds_to_start(void) { return NONE; }
 boolean h3_net_game_get(struct h3_net_game *game) { (void)game; return FALSE; }
 void h3_net_update(void) {}
 void h3_net_menu_loading(void) {}
+void h3_net_outside_game_keep(void) {}
 boolean h3_net_lobby_kept(boolean *forge) { (void)forge; return FALSE; }
 void h3_net_lobby_forge(boolean forge) { (void)forge; }
 int h3_net_bots_hosted(void) { return 0; }
@@ -416,6 +417,9 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		its host sets it up within a second) */
 		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || game->engine_type <= 0)
 			continue;
+		/* (Halo 3's games alone: each title its own list, titles.h) */
+		if (!network_game_client_advertised_game_own_title(client, (struct network_advertised_game const *)game))
+			continue;
 		memset(row, 0, sizeof(*row));
 		ascii_of(game->game_name, row->leader, sizeof(row->leader), 16);
 		name = strrchr(game->map_name, '\\');
@@ -727,18 +731,44 @@ boolean h3_net_game_get(struct h3_net_game *out)
 {
 	struct network_game *game = lobby_game();
 	static char const *const engines[] = { "none", "ctf", "slayer", "oddball", "king", "race", "bomb" };
+	char const *h3_gametypes_variant_name(struct game_variant const *variant);
+	char const *name;
 
 	if (!game || !out)
 		return FALSE;
 	memset(out, 0, sizeof(*out));
 	snprintf(out->map, sizeof(out->map), "%s", game->map.name);
-	snprintf(out->variant, sizeof(out->variant), "%s", game->variant.game_engine_index >= 0 &&
+	name = h3_gametypes_variant_name(&game->variant);
+	snprintf(out->variant, sizeof(out->variant), "%s", name ? name : game->variant.game_engine_index >= 0 &&
 		game->variant.game_engine_index < (long)NUMBEROF(engines) ? engines[game->variant.game_engine_index] : "none");
 	out->score_to_win = game->variant.universal_variant.score_to_win;
 	out->teams = game->variant.universal_variant.teams;
 	out->time_limit = game->variant_options.time_limit;
 	out->no_friendly_fire = game->variant_options.friendly_fire == _friendly_fire_off;
 	return TRUE;
+}
+
+/* (halo2_mode.c, this engine's main menu up in Halo 3 mode) a game this machine joined past the front end - this
+engine's game list, an address, a test - is back in its host's lobby between two games: kept as a lobby joined from
+the front end is, so that Halo 3's lobby comes up for it. Before, no lobby was known here, the front end's level was not
+loaded over the connection, and this engine's own lobby was shown until the next game */
+void h3_net_outside_game_keep(void)
+{
+	struct network_game_client *client = global_network_game_client_get();
+
+	if (h3n.mode != H3_NET_NONE || !client || global_network_game_server_get() ||
+		game_connection() != _game_connection_network_client || network_game_client_get_state(client, NULL) < 2)
+	{
+		return;
+	}
+	memset(&h3n, 0, sizeof(h3n));
+	h3n.mode = H3_NET_JOINED;
+	h3n.connection = _game_connection_network_client;
+	h3n.join_time = h3n.since = system_milliseconds();
+	h3n.said_count = h3n.said_players = NONE;
+	/* (joined, its player added, before the front end knew of it) */
+	h3n.join_initiated = h3n.player_added = TRUE;
+	platform_log("h3 net: a game joined past the front end: its lobby kept");
 }
 
 void h3_net_menu_loading(void)
@@ -860,7 +890,14 @@ void h3_net_update(void)
 		(h3_menu_basic_active() && h3n.away && main_menu_is_active() && game_in_progress()))
 	{
 		if (game_connection() == _game_connection_local)
+		{
+			/* (the level's objects are made at its first tick, and a lobby kept over the network has none: after a game
+			the lobby's Spartan, Elite and flag were missing) */
+			void h3_campaign_level_objects_make(void);
+
+			h3_campaign_level_objects_make();
 			game_connection_set(h3n.connection);
+		}
 		if (h3n.loading || h3n.away)
 		{
 			platform_log("h3 net: the front end is up: the %s lobby again", mode_name(h3n.mode));

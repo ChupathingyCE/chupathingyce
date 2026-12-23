@@ -1,7 +1,7 @@
-/* Provenance (birchwood-h2 round 10): the font files' run-length glyph
+/* Provenance: the font files' run-length glyph
 code below was first written with a decompilation as a guide; it is
-re-cited to observation - every glyph of the owner's Xbox and MCC font
-files decodes to the text every menu and HUD draws (rounds 4-9). */
+checked against observation - every glyph of the retail Xbox and MCC font
+files decodes to the text every menu and HUD draws. */
 
 /*
 H2_MENU_MAKE.C
@@ -31,7 +31,7 @@ same tags):
   0xA, top-left 0xC, texture wraps a second 0x10, bitmap 0x18, depth bias
   0x20, render scale 0x30;
 - skin: arrows 4, up and down arrows' offsets 0xC and 0x10, item
-  animations 0x14 (0x14 each: flags, period 4, keyframes 8 - 0x14 each, the
+  animations 0x14 (0x10 each: flags, period 4, keyframes 8 - 0x14 each, the
   alpha at 4), text blocks 0x1C, bitmap blocks 0x24;
 - unic (MCC): each language's first string and count at 0x10 (4 bytes a
   language, English first);
@@ -39,8 +39,8 @@ same tags):
   leading), each character's glyph's index at 0x400 (4 bytes, 65536 of
   them), the glyphs at 0x40400 (16 bytes: advance, its pixels' size, width,
   height, origin x and y, the pixels' file offset), the pixels run-length
-  coded 16-bit A4R4G4B4 (the decoder below: every glyph of the owner's
-  Xbox and MCC font files decodes to the text every menu draws, rounds 4-9).
+  coded 16-bit A4R4G4B4 (the decoder below: every glyph of the retail
+  Xbox and MCC font files decodes to the text every menu draws).
 */
 
 #ifdef H2_LEVEL_INTERNAL
@@ -81,7 +81,10 @@ enum
 	H2M_KEYFRAME_SIZE = 0x14,
 	H2M_SKIN_TEXTS = 0x1C,
 	H2M_SKIN_BITMAPS = 0x24,
-	H2M_ANIMATION_SIZE = 0x14,
+	H2M_ANIMATION_SIZE = 0x10,
+	H2M_WIGL_DIALOG_GROUPS = 0x88,
+	H2M_DIALOG_GROUP_SIZE = 0x28,
+	H2M_DIALOG_SIZE = 0x18,
 	H2M_WIGL_SKINS = 0x138,
 	H2M_UNIC_LANGUAGES = 0x10,
 	/* (a font file's) */
@@ -115,7 +118,7 @@ static struct
 
 /* (a menu made at load, h2_menu_make_loaded) each bitmap handed to the
 caller as it is made - made a texture there - and its pixels let go here at
-once: no image is held past its own texture (feat/h2-direct-hud-menu) */
+once: no image is held past its own texture */
 static struct
 {
 	h2_menu_texture_proc proc;
@@ -486,7 +489,7 @@ H2_ALIGN static boolean h2m_font_file(char const *directory, short custom_font, 
 }
 
 /* a glyph's run-length coded pixels to A4R4G4B4 (count of them; out NULL:
-counted only) - the font files' run-length code, read off the owner's
+counted only) - the font files' run-length code, read off the retail
 files */
 static unsigned short h2m_font_pixel(long alpha, long color)
 {
@@ -610,7 +613,7 @@ H2_ALIGN static boolean h2m_font_make(struct build *build, char const *directory
 			continue;
 		glyph->advance = read16(g);
 		glyph->origin_x = (short)read16(g + 8);
-		/* (menu round 1, the Xbox's files: the retail game's Conduit words
+		/* (the Xbox's files: the retail game's Conduit words
 		are wider than their glyphs' advances by the sum of the glyphs' x
 		origins - measured on native 640x480 captures, three strings of
 		Conduit 12 and 13 within a pixel; its Handel Gothic headers are not -:
@@ -802,8 +805,9 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 			menu->bitmap_count++;
 		/* (the lobby's game type icon: every type's image - the block gives
 		Slayer's, the first -, each a bitmap of its own in its place; the
-		menu draws the one its game is, h2_menu_draw_bitmaps) */
-		if (bitmap->tag[0] && owner == H2_MENU_SCREEN_LOBBY && strstr(bitmap->tag, "mp_games2"))
+		menu draws the one its game is, h2_menu_draw_bitmaps; and the
+		network browser's card's, its focused game's) */
+		if (bitmap->tag[0] && (owner == H2_MENU_SCREEN_LOBBY || owner == H2_MENU_SCREEN_SQUAD_BROWSER) && strstr(bitmap->tag, "mp_games2"))
 		{
 			short image;
 
@@ -877,8 +881,11 @@ H2_ALIGN static void h2m_texts(struct build *build, struct h2_menu_file *menu, c
 				menu->text_count++;
 				continue;
 			}
-			if (!string_id && owner != H2_MENU_SCREEN_SP_PAUSE && owner != H2_MENU_SCREEN_KEYBOARD && owner != H2_MENU_SCREEN_ERROR)
+			if (!string_id && owner != H2_MENU_SCREEN_SP_PAUSE && owner != H2_MENU_SCREEN_KEYBOARD && owner != H2_MENU_SCREEN_ERROR &&
+				owner != H2_MENU_SCREEN_CONFIRM)
+			{
 				continue;
+			}
 			name[0] = 0;
 			h2_cache_string(cache, string_id, name, sizeof(name));
 			n = strlen(name);
@@ -886,7 +893,7 @@ H2_ALIGN static void h2m_texts(struct build *build, struct h2_menu_file *menu, c
 			dialog's "..._help") */
 			text->description = !h2m_pane_literal &&
 				((n > 12 && !strcmp(name + n - 12, "_description")) || (n > 5 && !strcmp(name + n - 5, "_help")));
-			/* (menu round 5: the SUBTITLES popup's "subtitle_description" is
+			/* (the SUBTITLES popup's "subtitle_description" is
 			its own words - "Automatically display subtitles when needed or
 			force them on or off." -, its subheader as the other popups'
 			"subheader": its items have none of their own) */
@@ -1036,7 +1043,7 @@ H2_ALIGN static long h2m_skin_tag(struct build *build, struct h2_menu_file *menu
 
 		made->item_height = height > made->item_height ? height : made->item_height;
 	}
-	/* (menu round 1, the Xbox's files: an item's height as the retail game
+	/* (the Xbox's files: an item's height as the retail game
 	spaces its lists - measured on native 640x480 captures: 22 pixels the
 	default skin's, 26 the setting lists', 28 the main menu's and
 	APPEARANCE's -: the span of the skin's words' bounds and its item
@@ -1139,9 +1146,9 @@ static struct
 {
 	/* (the PC's main menu: no sign out, a quit) */
 	/* (the pauses: Halo 2's items this engine does; B or Start resumes) */
+	{ H2_MENU_SCREEN_MP_PAUSE, "leave_game", NULL },
 	{ H2_MENU_SCREEN_MP_PAUSE, "settings", NULL },
 	{ H2_MENU_SCREEN_MP_PAUSE, "change_teams", NULL },
-	{ H2_MENU_SCREEN_MP_PAUSE, "end_game", NULL },
 	{ H2_MENU_SCREEN_SP_PAUSE, "continue", NULL },
 	{ H2_MENU_SCREEN_SP_PAUSE, "revert_to_last_save", NULL },
 	{ H2_MENU_SCREEN_SP_PAUSE, "restart_level", NULL },
@@ -1278,9 +1285,9 @@ static struct
 	{ H2_MENU_SCREEN_RESTORE_AUDIO, "use_current_audio_settings", NULL },
 };
 
-/* (menu round 1) the Xbox's own items, its files' alone - MCC's lists stay
+/* the Xbox's own items, its files' alone - MCC's lists stay
 as they were -, and its lists' order as the retail Xbox game shows them
-(public captures, work/h2-xbox/refs-web/menu; a screen of a pane an item
+(public captures of its menus; a screen of a pane an item
 has its panes in this order): Edit Profile's Controls, Appearance, Voice
 Output, Voice Masking, Online Status, Subtitles (Rename Profile, this
 port's, after them); Controls' Thumbstick Layout, Button Layout, Look
@@ -1298,7 +1305,7 @@ static struct
 	{ H2_MENU_SCREEN_CONTROLLER, "auto_center", "autocenter_description" },
 	{ H2_MENU_SCREEN_AUTO_CENTER, "enable", NULL },
 	{ H2_MENU_SCREEN_AUTO_CENTER, "disable", NULL },
-	/* (menu round 2: AVAILABLE GAMES' words - h2_menu.c makes its rows -) */
+	/* (AVAILABLE GAMES' words - h2_menu.c makes its rows -) */
 	{ H2_MENU_SCREEN_SQUAD_BROWSER, "create_new_game", NULL },
 	{ H2_MENU_SCREEN_SQUAD_BROWSER, "unknown", NULL },
 	{ H2_MENU_SCREEN_SQUAD_BROWSER, "idle_open", NULL },
@@ -1379,7 +1386,38 @@ static char const *const h2m_screen_names[H2_MENU_SCREENS] =
 	"ui\\screens\\game_shell\\profile_picker\\profile_picker",
 	"ui\\screens\\game_shell\\settings_screen\\player_profile\\handicap_settings",
 	"ui\\screens\\misc\\loading_screen\\loading_screen",
+	"ui\\screens\\misc\\error_dialog_ok_cancel",
 };
+
+/* (a level's map: the screens its pause opens are Halo 2's in-game ones,
+under their own names - the main menu's are not in a level's map) */
+static struct
+{
+	short screen;
+	char const *name;
+} const h2m_screen_names_in_game[] =
+{
+	{ H2_MENU_SCREEN_CONTROLLER, "ui\\screens\\multiplayer\\mp_menu\\controller_settings\\controller_settings" },
+	{ H2_MENU_SCREEN_THUMBSTICKS, "ui\\screens\\game_shell\\settings_screen\\player_profile\\thumbstick_settings_ingame" },
+	{ H2_MENU_SCREEN_BUTTONS, "ui\\screens\\game_shell\\settings_screen\\player_profile\\button_settings_ingame" },
+};
+
+/* a screen's widget tag in the build's map (NONE: not there), its name */
+H2_ALIGN static long h2m_screen_tag(struct h2_cache *cache, short index, char const **name)
+{
+	long wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names[index]), k;
+
+	*name = h2m_screen_names[index];
+	for (k = 0; wgit == NONE && k < (long)NUMBEROF(h2m_screen_names_in_game); k++)
+	{
+		if (h2m_screen_names_in_game[k].screen == index &&
+			(wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names_in_game[k].name)) != NONE)
+		{
+			*name = h2m_screen_names_in_game[k].name;
+		}
+	}
+	return wgit;
+}
 
 /* the campaign's levels the maps folder has (the player's own maps, as MCC
 names their files): their scenarios' paths, and their names - each
@@ -1743,12 +1781,13 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 {
 	struct h2_cache *cache = build->cache;
 	struct h2_menu_file_screen *screen = &menu->screens[index];
-	long wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names[index]), count, k, first = 0, strings = 0, pane_count;
+	char const *screen_name;
+	long wgit = h2m_screen_tag(cache, index, &screen_name), count, k, first = 0, strings = 0, pane_count;
 	struct h2_cache_tag t;
 	unsigned long panes, blocks;
 	unsigned char const *p;
 
-	snprintf(screen->name, sizeof(screen->name), "%s", h2m_screen_names[index]);
+	snprintf(screen->name, sizeof(screen->name), "%s", screen_name);
 	if (wgit == NONE || !h2_cache_tag_get(cache, wgit, &t) ||
 		!h2_cache_block(cache, t.address + H2M_WGIT_PANES, H2M_PANE_SIZE, &count, &panes) || count < 1)
 	{
@@ -1827,7 +1866,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 			screen->tab_count++;
 		}
 	}
-	/* (menu round 1, the Xbox's files: a screen of a pane a focused item -
+	/* (the Xbox's files: a screen of a pane a focused item -
 	Settings, Edit Profile, the layouts, the difficulty: its picture, its
 	callouts, the layout's labels - keeps every pane's bitmaps and texts,
 	each marked with its pane, its texts' own strings their words) */
@@ -1855,7 +1894,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 				menu->bitmaps[k].unused = (short)(pane + 1);
 			for (k = first_text; k < menu->text_count; k++)
 				menu->texts[k].pane = (short)(pane + 1);
-			/* (menu round 3, the postgame report: each page's own list - its
+			/* (the postgame report: each page's own list - its
 			rows' bar and columns, its skin -, the first's the screen's) */
 			if (index == H2_MENU_SCREEN_PCR)
 			{
@@ -1972,7 +2011,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		}
 		screen->item_count++;
 	}
-	/* (menu round 1, the Xbox's files: its own items, then its lists in the
+	/* (the Xbox's files: its own items, then its lists in the
 	retail game's order - an item the order does not name left out. MCC's
 	files: APPEARANCE's rows too - its screen has their words under the
 	same names but no list of them, MCC drawing that screen its own way -
@@ -2048,6 +2087,87 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 	platform_log("h2 menu: %s: header \"%s\", %ld items, list at %d %d (%d visible, skin %d)", screen->name, screen->header,
 		screen->item_count, screen->list_x, screen->list_y, screen->list_visible, screen->list_skin);
 	return TRUE;
+}
+
+/* the choice dialog's questions (the shared UI globals' dialog groups, wigl
+0x88, 0x28 each: their string list 0x8, their default title, message and two
+answers' string ids 0x10.., their dialogs 0x20 - 0x18 each: title 0x8,
+message 0xC, first answer 0x10, second 0x14, a zero the group's default):
+the ones this menu asks, by their message's name */
+static char const *const h2m_dialog_names[] =
+{
+	"error_confirm_restart_level",
+	"error_confirm_quit_single_player",
+	"confirm_lose_progress",
+	"confirm_exit_game_session",
+};
+
+H2_ALIGN static void h2m_dialogs(struct build *build, struct h2_menu_file *menu)
+{
+	struct h2_cache *cache = build->cache;
+	long wigl = NONE, group_count, g, k;
+	struct h2_cache_tag globals;
+	unsigned long groups;
+
+	menu->dialog_count = 0;
+	for (k = 0; k < h2_cache_tag_count(cache) && wigl == NONE; k++)
+	{
+		struct h2_cache_tag c;
+
+		if (h2_cache_tag_get(cache, k, &c) && c.group_tag == 'wigl')
+			wigl = k;
+	}
+	if (wigl == NONE || !h2_cache_tag_get(cache, wigl, &globals) ||
+		!h2_cache_block(cache, globals.address + H2M_WIGL_DIALOG_GROUPS, H2M_DIALOG_GROUP_SIZE, &group_count, &groups))
+	{
+		return;
+	}
+	for (g = 0; g < group_count; g++)
+	{
+		unsigned char const *group = h2_cache_at(cache, groups + H2M_DIALOG_GROUP_SIZE * g, H2M_DIALOG_GROUP_SIZE);
+		long first = 0, strings = 0, dialog_count, d;
+		unsigned long dialogs;
+
+		if (!group || !h2_cache_block(cache, groups + H2M_DIALOG_GROUP_SIZE * g + 0x20, H2M_DIALOG_SIZE, &dialog_count, &dialogs))
+			continue;
+		h2m_string_list(cache, h2_cache_reference(cache, groups + H2M_DIALOG_GROUP_SIZE * g + 8), &first, &strings);
+		for (d = 0; d < dialog_count && menu->dialog_count < H2_MENU_MAXIMUM_DIALOGS; d++)
+		{
+			unsigned char const *dialog = h2_cache_at(cache, dialogs + H2M_DIALOG_SIZE * d, H2M_DIALOG_SIZE);
+			struct h2_menu_file_dialog *made = &menu->dialogs[menu->dialog_count];
+			char name[96];
+			int word;
+
+			name[0] = 0;
+			if (!dialog || !h2_cache_string(cache, read32(dialog + 0xC), name, sizeof(name)))
+				continue;
+			for (k = 0; k < (long)NUMBEROF(h2m_dialog_names) && strcmp(h2m_dialog_names[k], name); k++)
+				;
+			if (k >= (long)NUMBEROF(h2m_dialog_names))
+				continue;
+			memset(made, 0, sizeof(*made));
+			snprintf(made->name, sizeof(made->name), "%s", name);
+			for (word = 0; word < 4; word++)
+			{
+				unsigned long id = read32(dialog + 8 + 4 * word);
+				char words[H2_MENU_DESCRIPTION];
+
+				if (!id)
+					id = read32(group + 0x10 + 4 * word);
+				h2m_words(cache, first, strings, id, NULL, words, sizeof(words));
+				if (word == 0)
+					snprintf(made->title, sizeof(made->title), "%s", words);
+				else if (word == 1)
+					snprintf(made->message, sizeof(made->message), "%s", words);
+				else
+					snprintf(made->choices[word - 2], sizeof(made->choices[0]), "%s", words);
+			}
+			if (!made->message[0] || !made->choices[0][0] || !made->choices[1][0])
+				continue;
+			platform_log("h2 menu: dialog %s: \"%s\", \"%s\" or \"%s\"", made->name, made->title, made->choices[0], made->choices[1]);
+			menu->dialog_count++;
+		}
+	}
 }
 
 /* the menu file made: the main menu's map only */
@@ -2215,6 +2335,25 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 		if (have_fonts)
 		{
 			h2m_screen(build, menu, fonts, pause);
+			/* (the pause's Settings: Halo 2's in-game controller settings and
+			the screens its rows open) */
+			{
+				static short const settings[] =
+				{
+					H2_MENU_SCREEN_CONTROLLER, H2_MENU_SCREEN_LOOK_SENSITIVITY, H2_MENU_SCREEN_INVERT_LOOK, H2_MENU_SCREEN_VIBRATION,
+					H2_MENU_SCREEN_THUMBSTICKS, H2_MENU_SCREEN_BUTTONS, H2_MENU_SCREEN_RESTORE_CONTROLLER, H2_MENU_SCREEN_AUTO_CENTER,
+				};
+				char const *name;
+
+				if (h2m_screen_tag(cache, H2_MENU_SCREEN_CONTROLLER, &name) != NONE)
+				{
+					for (k = 0; k < (long)NUMBEROF(settings); k++)
+						h2m_screen(build, menu, fonts, settings[k]);
+				}
+			}
+			/* (the choice dialog, and the questions the pause asks in it) */
+			if (h2m_screen(build, menu, fonts, H2_MENU_SCREEN_CONFIRM))
+				h2m_dialogs(build, menu);
 			/* (the HUD's titles' faces - the location cards' Handel Gothic,
 			the chapter titles' Conduit (font table 2 and 9) -, drawn by
 			h2_script_text.c through h2_menu_hud_text) */
@@ -2259,7 +2398,7 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_START);
 	for (k = H2_MENU_SCREEN_VIBRATION; k < H2_MENU_SCREENS; k++)
 	{
-		/* (menu round 3: the postgame report's images kept with the lobby's
+		/* (the postgame report's images kept with the lobby's
 		art - it is drawn over a game's end, as the lobby is) */
 		h2m.keep = k == H2_MENU_SCREEN_PCR;
 		h2m_screen(build, menu, have_fonts ? fonts : NULL, (short)k);

@@ -50,7 +50,7 @@ enum
 	H2_MATERIAL_EXTENSION_SIZE = 0x18,
 	/* the materials' part of the level builder's version (the level file's
 	header 0x710): a file made by another is made again */
-	H2_MATERIALS_BUILDER_VERSION = 18,   /* (18: tex_bump_detail_blend_specular_dblmult read; 17: the fusion coils' glow the model's own, by their health - no plasma pass; 16 (birchwood-h2 r9): model shaders carry their lightmap type and lightmap specular brightness; 15: model shaders carry their own specular type; 14 (r03a r16): detail blend terrains, env clamped combined; 13 (r03a r7): prt templates marked; 12 (r03a r4): tex_bump_dprs_env's own environment map pass flagged) */
+	H2_MATERIALS_BUILDER_VERSION = 19,   /* (19: tex_bump_illum_no_specular and tex_bump_env_illum_tiling_specular read; 18: tex_bump_detail_blend_specular_dblmult read; 17: the fusion coils' glow the model's own, by their health - no plasma pass; 16 (birchwood-h2 r9): model shaders carry their lightmap type and lightmap specular brightness; 15: model shaders carry their own specular type; 14 (r03a r16): detail blend terrains, env clamped combined; 13 (r03a r7): prt templates marked; 12 (r03a r4): tex_bump_dprs_env's own environment map pass flagged) */
 	/* a model shader's (shader_model) extension: in its reserved bytes after
 	the change colour source (0x4E-0x6B, zero in every Halo CE shader) */
 	H2_MODEL_MATERIAL_MAGIC = 0x68326D6F, /* 'h2mo' */
@@ -85,12 +85,12 @@ enum
 	engine's primary, secondary and micro detail maps;
 	rasterizer_xbox_environment.c's texture pass) */
 	_h2_material_three_detail_bit = 0x0010,
-	/* (h2/render-accuracy: the shader's own 'lightmap specular brightness'
+	/* (the shader's own 'lightmap specular brightness'
 	- Halo 2's $lightmap_specular_brightness, the shader tag's 0x44 - in the
 	specular colour's top byte, times 64: the desktop's specular pass,
 	h2_material_specular_brightness) */
 	_h2_material_specular_brightness_bit = 0x0020,
-	/* (h2/render-accuracy: the specular's mask as the template's PC
+	/* (the specular's mask as the template's PC
 	lightmap pass makes it - h2_material_specular_mask: the lightmap_tex_
 	detail family sat((2|I| - 1) base.a) base.a, the base alone ones
 	sat((2|I| - 1) base.a), the detail_overlay and no_specular ones none;
@@ -98,7 +98,7 @@ enum
 	_h2_material_specular_mask_double_bit = 0x0040,
 	_h2_material_specular_mask_base_bit = 0x0080,
 	_h2_material_specular_masked_out_bit = 0x0100,
-	/* (h2/render-accuracy: a glow Halo 2 adds after the lit pass - its
+	/* (a glow Halo 2 adds after the lit pass - its
 	self-illumination passes, default_self_illumination(_scroll, _detail),
 	"add" T0 x $self_illum_color, and lightmap_tex_detail_illum_no_bump's
 	SRCCOLOR = T2 + [R0 + D1] -, unlit and not times the base map; this
@@ -108,7 +108,7 @@ enum
 	_h2_material_glow_added_bit = 0x0200,
 	/* (a Halo 3 level's, h3_level.c) the relief as the formula has it, once:
 	Halo 3's dominant light's share is its a - not H2_LEVEL_RELIEF's
-	doubling, chosen against Halo 2's frames; 0x0008 on h3/vita-mem,
+	doubling, chosen against Halo 2's frames; 0x0008 on the Vita memory branch,
 	moved here at the 1.2.0 merge: 0x0008-0x0200 are 1.2.0's) */
 	_h2_material_relief_once_bit = 0x0400,
 };
@@ -431,12 +431,19 @@ struct shader first), NULL when it has none: every Halo CE shader */
 struct h2_material_extension const *h2_material_extension_get(
 	void const *shader_environment);
 
+/* (h2_materials_render.c) a Halo 2 level's reflection as its template
+passes draw it, and the reflection pass's program changed for it; FALSE: no
+reflection drawn */
+boolean h2_material_reflection_as_halo2(void);
+boolean h2_material_reflection_program(struct h2_material_extension const *extension, void *pixel_shader);
+
+/* the level lightmap relief's combiner output scale: 1, 2 or 4 */
+int h2_material_level_relief(void);
+
 /* the environment lightmap pass's program for a shader with an extension
 (lightmap present, no self-illumination; pixel_shader a struct
 pixel_shader_definition), material_color its final constant: TRUE when
 written (the cheap tier: the lightmap without bump) */
-/* the level lightmap relief's combiner output scale: 1, 2 or 4 */
-int h2_material_level_relief(void);
 boolean h2_material_lightmap_program(
 	struct h2_material_extension const *extension,
 	void *pixel_shader,
@@ -444,11 +451,16 @@ boolean h2_material_lightmap_program(
 	boolean alpha_tested);
 
 /* whether the specular lightmap pass draws Halo 2's specular for it (the
-full tier, a specular colour), and its program */
+full tier, a specular colour, bgfx's device), its program set (NULL: the
+device's own again; 1 masked by the blend, 2 in the program - the base map
+in stage 2) and the program's text */
 boolean h2_material_specular_wanted(
 	struct h2_material_extension const *extension);
-void h2_material_specular_program(
+int h2_material_specular_program(
 	struct h2_material_extension const *extension,
-	void *pixel_shader);
+	float bump_scale_u,
+	float bump_scale_v);
+char const *h2_material_specular_source(
+	void);
 
 #endif
