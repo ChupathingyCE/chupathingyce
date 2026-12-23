@@ -4,10 +4,10 @@ H3_FX_TAGS.C
 Halo 3's effects tags read once for every Halo 3 mode user (h3_fx_tags.h
 says what each is and what is shared).
 
-Which user's code each piece is (round 17: three readers made one):
+Which user's code each piece is (three readers made one):
 - a property's function read: the menu's (fxm_function_read: its bytes made
   the host's by the cache's endianness - the water's took them big-endian
-  always, right on the owner's 360 maps only), in the campaign's room (0x200
+  always, right on the retail 360 maps only), in the campaign's room (0x200
   bytes), with the water's modifier bytes and constant (0x18);
 - a type 8 curve walked: the campaign's (h3fx_segments_value: a segment's
   kind its word's top byte, else its bottom - MCC's); each user's answer to
@@ -521,6 +521,8 @@ boolean h3fxt_particle_read(struct h3_cache *cache, long prt3, struct h3fxt_part
 	a = p->address = t.address;
 	p->appearance = h3_cache_read32(cache, a + H3FXT_PRT3_APPEARANCE);
 	p->billboard = h3_cache_read16(cache, a + H3FXT_PRT3_BILLBOARD);
+	p->edge_fade[0] = h3_cache_readf(cache, a + 0x28);
+	p->edge_fade[1] = h3_cache_readf(cache, a + 0x2C);
 	p->first_sequence = h3_cache_read16(cache, a + H3FXT_PRT3_FIRST_SEQUENCE);
 	p->sequence_count = h3_cache_read16(cache, a + H3FXT_PRT3_SEQUENCE_COUNT);
 	p->center[0] = h3_cache_readf(cache, a + H3FXT_PRT3_CENTER);
@@ -531,5 +533,6 @@ boolean h3fxt_particle_read(struct h3_cache *cache, long prt3, struct h3fxt_part
 	h3fxt_function_read(cache, a + H3FXT_PRT3_ALPHA, &p->alpha);
 	h3fxt_function_read(cache, a + H3FXT_PRT3_FRAME, &p->frame);
 	h3fxt_function_read(cache, a + H3FXT_PRT3_PALETTE, &p->palette);
+	h3fxt_function_read(cache, a + H3FXT_PRT3_ASPECT, &p->aspect);
 	return TRUE;
 }

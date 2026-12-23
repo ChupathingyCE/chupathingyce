@@ -2,9 +2,9 @@
 H2_XBOX_TAGS.INC
 
 The Xbox-to-MCC tag tables (h2_xbox_tags.c). Each span: { MCC offset, Xbox
-offset, bytes }. Found by comparing the same tags of the owner's retail Xbox
-maps (build 02.09.27.09809) and MCC maps (work/h2-xbox/tools/spans.py and
-hexcmp.py); where MCC's havok shapes carry a 32-byte header (a 64-bit
+offset, bytes }. Found by comparing the same tags of the retail Xbox
+maps (build 02.09.27.09809) and MCC maps (with byte-comparison
+tools); where MCC's havok shapes carry a 32-byte header (a 64-bit
 pointer and its padding) the Xbox's carry 16, and where MCC pads a vector to
 16 bytes the Xbox's may not.
 */
@@ -21,6 +21,18 @@ static struct h2x_span const h2x_phmo_rigid_body_spans[] =
 	{ 0x50, 0x40, 0x50 },
 };
 static struct h2x_struct const h2x_phmo_rigid_body = H2X_STRUCT_SPANS(0xA0, 0x90, h2x_phmo_rigid_body_spans);
+
+/* a sphere (MCC 0xA0, the Xbox's 0x80): name, material and the rest to
+0x20; its havok header 12 bytes and the radius after it (MCC 0x38, after
+24); a second header of 16 bytes (MCC 32), then the rotation's three rows
+and the translation - its centre (MCC 0x60, 0x90) */
+static struct h2x_span const h2x_phmo_sphere_spans[] =
+{
+	{ 0x00, 0x00, 0x20 },
+	{ 0x38, 0x2C, 0x04 },
+	{ 0x60, 0x40, 0x40 },
+};
+static struct h2x_struct const h2x_phmo_sphere = H2X_STRUCT_SPANS(0xA0, 0x80, h2x_phmo_sphere_spans);
 
 /* a box (MCC 0xB0, the Xbox's 0x90): name, material and the rest to 0x20;
 two havok headers of 16 bytes where MCC's are 32 - the half extents after
@@ -73,6 +85,23 @@ static struct h2x_span const h2x_phmo_list_spans[] =
 };
 static struct h2x_struct const h2x_phmo_list = H2X_STRUCT_SPANS(0x68, 0x38, h2x_phmo_list_spans);
 
+/* a list shape (MCC 0x10, the Xbox's 0x08): a child of a list of more than
+four - its type and index, then padding */
+static struct h2x_span const h2x_phmo_list_shape_spans[] =
+{
+	{ 0x00, 0x00, 0x04 },
+};
+static struct h2x_struct const h2x_phmo_list_shape = H2X_STRUCT_SPANS(0x10, 0x08, h2x_phmo_list_shape_spans);
+
+/* a bounding volume tree over a shape (MCC 0x28, the Xbox's 0x14): its
+havok header 12 bytes (MCC 24), then the shape it is over - type and index
+(MCC 0x18). Midship's platform's, over its list of eight */
+static struct h2x_span const h2x_phmo_mopp_spans[] =
+{
+	{ 0x18, 0x0C, 0x04 },
+};
+static struct h2x_struct const h2x_phmo_mopp = H2X_STRUCT_SPANS(0x28, 0x14, h2x_phmo_mopp_spans);
+
 static struct h2x_span const h2x_phmo_spans[] =
 {
 	{ 0x000, 0x000, 0x110 },
@@ -80,10 +109,13 @@ static struct h2x_span const h2x_phmo_spans[] =
 static struct h2x_block const h2x_phmo_blocks[] =
 {
 	{ 0x38, 0x38, &h2x_phmo_rigid_body },
+	{ 0x48, 0x48, &h2x_phmo_sphere },
 	{ 0x58, 0x58, &h2x_phmo_pill },
 	{ 0x60, 0x60, &h2x_phmo_box },
 	{ 0x70, 0x70, &h2x_phmo_polyhedron },
 	{ 0x90, 0x90, &h2x_phmo_list },
+	{ 0x98, 0x98, &h2x_phmo_list_shape },
+	{ 0xA0, 0xA0, &h2x_phmo_mopp },
 };
 static struct h2x_struct const h2x_phmo = H2X_STRUCT(0x110, 0x110, h2x_phmo_spans, h2x_phmo_blocks);
 
@@ -103,7 +135,7 @@ static struct h2x_struct const h2x_lsnd = H2X_STRUCT_SPANS(0x34, 0x2C, h2x_lsnd_
 
 /* (MCC 0x104, the Xbox's 0xEC): alike to 0xEC - its flags, its parent and
 unit and variants' references, and every block from 0x2C to 0xE4 at the
-same offsets, their elements alike (work/h2-xbox/tools/layout.py over 03a's
+same offsets, their elements alike (a layout comparison over 03a's
 characters: generic, generic_turret, marine, elite, grunt) -; MCC's root
 goes on 0x18 bytes the Xbox's has not, a block at 0xFC among them (MCC
 only): left empty */

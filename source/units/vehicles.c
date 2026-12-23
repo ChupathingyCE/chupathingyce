@@ -2172,7 +2172,7 @@ static void update_alien_scout_physics(
 	short mass_point_index;
 
 	water_depth = scenario_location_water_depth(&vehicle->object.location,
-		&vehicle->object.position); HALO2({ /* port: a Halo 3 hover vehicle keeps its lift over water (spec h3/vehicles.md V2-W4; the Fable h3-build3 audit: the Ghost slowed in the river) */ real h3_spec_hover_water_depth(long object_index, real depth); water_depth = h3_spec_hover_water_depth(vehicle_index, water_depth); })
+		&vehicle->object.position); HALO2({ /* port: a Halo 3 hover vehicle keeps its lift over water (without it the Ghost slowed in the river) */ real h3_spec_hover_water_depth(long object_index, real depth); water_depth = h3_spec_hover_water_depth(vehicle_index, water_depth); })
 
 	magic_force = *global_zero_vector3d;
 	magic_torque = *global_zero_vector3d;
@@ -2549,7 +2549,7 @@ boolean vehicle_update(
 	{
 		if (TEST_FLAG(vehicle->vehicle.flags, 4) &&
 			vehicle->vehicle.upending_type &&
-			vehicle->vehicle.upending_ticks<30 &&
+			vehicle->vehicle.upending_ticks<HALO2_ELSE(__extension__ ({ long h2_spec_flip_ticks(void); /* port: two seconds on a Halo 2 level (h2_spec_play.c) */ h2_spec_flip_ticks(); }), 30) &&
 			vehicle->object.up.k<=0.9f)
 		{
 			real_vector3d torque_axis;
@@ -2589,6 +2589,7 @@ boolean vehicle_update(
 			switch (definition->vehicle_type)
 			{
 			case _vehicle_type_alien_fighter:
+				HALO2(if (!__extension__ ({ boolean h2_spec_flip_level(void); /* port: not held on a Halo 2 level */ h2_spec_flip_level(); })))
 				vehicle->object.translational_velocity.k =
 					MIN(-0.01f, vehicle->object.translational_velocity.k);
 				break;
@@ -2720,7 +2721,7 @@ boolean vehicle_update(
 		if (!update_suspension(vehicle_index))
 			create_crashing_effects(vehicle_index, &previous_velocity, mass_points);
 		compute_airborne_ticks(vehicle_index, mass_points, powered_mass_points); HALO2(if (h2_model) { extern void h2_vehicle_physics_ground_ticks(long vehicle_index); h2_vehicle_physics_ground_ticks(vehicle_index); })
-		HALO2(if (!h2_model) { extern void h3_spec_vehicle_govern(long vehicle_index, boolean grounded); h3_spec_vehicle_govern(vehicle_index, vehicle->vehicle.airborne_ticks == 0); } /* (a Halo 3 vehicle on the stock physics: spec h3/vehicles.md, h3_spec_vehicles.c) */)
+		HALO2(if (!h2_model) { extern void h3_spec_vehicle_govern(long vehicle_index, boolean grounded); h3_spec_vehicle_govern(vehicle_index, vehicle->vehicle.airborne_ticks == 0); } /* (a Halo 3 vehicle on the stock physics: h3_spec_vehicles.c) */)
 
 		if (TEST_FLAG(vehicle->object.flags, _object_at_rest_bit))
 			vehicle->vehicle.stop_time = 15;

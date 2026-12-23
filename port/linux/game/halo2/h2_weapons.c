@@ -1,46 +1,46 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked WPN-n here were
+/* Not yet confirmed against the original game. The rules numbered here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  WPN-1 the animation codecs' formats (first read with a decompilation's
-        samplers as a guide; the owner's animations decoded, drawn and
+this port on the retail maps.
+  1. the animation codecs' formats (first read with a decompilation's
+        samplers as a guide; the game's animations decoded, drawn and
         compared since). Observe: every first-person animation of the 15
-        missions and the MP maps drawn against MCC's frames (round 8's FP
+        missions and the MP maps drawn against MCC's frames (the first-person
         poses matched).
-  WPN-2 melee: a strike meeting a surface does its self-damage response (the
+  2. melee: a strike meeting a surface does its self-damage response (the
         strike's own entry's second reference) and jolts the camera; a
         player's strikes 1..4 all its first hit's; the damage pyramid used
         halved over five rays each way. Observe: a player's melee on a wall
         and on targets at the pyramid's edge in MCC.
-  WPN-3 material responses: the projectile's response block's fields and the
+  3. material responses: the projectile's response block's fields and the
         lookup up the global materials' parent chain; Halo 2's response
         types as this engine's. Observe: shots of each weapon on each
         surface kind in MCC (ricochet, fizzle, attach, overpenetrate).
-  WPN-4 overpenetration by the region's material (an Elite's skinned parts
+  4. overpenetration by the region's material (an Elite's skinned parts
         let a BR round through). Observe: BR rounds through an Elite's arm
         into a second target in MCC.
-  WPN-5 the sword's lunge target: its aim assist's, the autoaim level full,
+  5. the sword's lunge target: its aim assist's, the autoaim level full,
         within the autoaim angle and range. Observe: sword lunges at targets
         just inside and outside the range and angle in MCC.
-  WPN-6 every detonation damages its area by the projectile's detonation
+  6. every detonation damages its area by the projectile's detonation
         damage, stuck or not, after a stuck one's parent takes its attached
         damage. Observe: a stuck plasma grenade on an Elite and the Marines
         beside it in MCC (damage logged in the tag test).
-  WPN-7 the shake radius: past the damage radius, players out to the shake
+  7. the shake radius: past the damage radius, players out to the shake
         radius are added at no damage and shaken by 1 - distance / radius.
         Observe: a rocket's blast 3..12 units from the player in MCC, the
         shake seen.
-  WPN-8 the sniper and beam rifle kills reported as "sniped" though their
+  8. the sniper and beam rifle kills reported as "sniped" though their
         categories are bullet and plasma. Observe: kill lines of both
         weapons in MCC multiplayer.
-  WPN-9 "faster when owned by player" (bit 10): a player's shot at 1.5 times
+  9. "faster when owned by player" (bit 10): a player's shot at 1.5 times
         its speed. Observe: a projectile's flight time over a measured
         distance fired by a player and by an AI in the tag test.
-  WPN-10 a projectile with no range disappears past its air damage range's
+  10. a projectile with no range disappears past its air damage range's
         end. Observe: where a needler round or a plasma bolt fired into the
         sky ends in MCC.
-  WPN-11 the super detonation's count of stuck projectiles a short at the
+  11. the super detonation's count of stuck projectiles a short at the
         projectile's 0xE6. Observe: the needler round's value read off the
         map against the needles it takes to supercombine in MCC. */
 
@@ -69,9 +69,9 @@ What a weapon is made of, each from the player's own MCC shared.map:
   movement penalties; its projectile and that projectile's damage made from
   the stand-in's with Halo 2's speed, range and damage.
 
-Layouts: Assembly's Halo 2 plugins (read only) checked against the owner's
+Layouts: Assembly's Halo 2 plugins (read only) checked against the retail
 shared.map; the codecs from reading its animations (decoded, drawn and
-compared, ~/halo-test-out/h2port/wv; WPN-1):
+compared, header rule 1):
 - a jmad's skeleton nodes at 0xC (0x20 each: name, sibling, child, parent),
   its animations at 0x2C (0x60 each: name, type at 0x10, node count 0x13,
   frame count 0x14, data size and address at 0x28/0x2C, the data's sizes
@@ -135,7 +135,7 @@ MCC's offset where this source has it - h2_map_source.h) */
 #include "text/text_group.h"
 #include "text/unicode.h"
 #ifdef HALO_LINUX
-#include "h2_level_fast.h" /* (perf/ce-floor-2) the Halo 2 level tests inline */
+#include "h2_level_fast.h" /* the Halo 2 level tests inline */
 #endif
 #undef tag_id
 
@@ -145,7 +145,7 @@ enum
 {
 	/* (the made levels' files are made again when it changes: their
 	header's builder version is h2_level.h's plus a thousand times it) */
-	H2_WEAPONS_BUILDER_VERSION = 137,   /* (137: Assault's bomb made, Halo 2's assault_bomb on the stand-in's ball) (136: the sword's battery, its age a strike - a tenth where it has no barrel) (135 (h2-bugfix1): an explosion's damage flash pure red 0.59 over 23 updates, spec render.md DF-1/DF-2) (134 (h2-build3): the campaign mounted machine gun fires the AP turret's weapon, a vehicle gun's round draws from Halo 2's upper pair - spec h2/combat-damage.md D-9) (133 (h2/xemu r1): glass reflection colours the tint times the environment colour, at its brightnesses - h2w_glass_fill) (132 (h2/logic-accuracy r7): an animation's Halo 2 effect event kept (its effect and frame, the made animation's unused words), the animations' effects' damage effects made - the hammer's blow) (131 (h2/logic-accuracy r6): the gravity hammer made an AI's held weapon (Tartarus's), Halo 2's lighten flashes an opacity of alpha x fade) (130 (h2/logic-accuracy): the needler's ammunition overlay frame f Halo 2's frame f - min(rounds, last) -, not the rounds spread over every frame) (129 (fix/h2-campaign-2): a campaign level's scripts' damage effects made - damage_new, damage_players: h2\\<name>) (128 (fix/h2-outskirts-9): a campaign level's ammunition boxes made - its equipment palette's) (127: merge of 126 and the Vita full-detail 125) (125b (perf/h2-vita-textures-full: the Vita's vehicles and weapons their finest level, as the PC's)) (126: merge of 124 and 125) (125 (fix/h2-weapons-audit-2): the strikes' self damage Halo 2's (two more tags a weapon, " melee response", " lunge response"), a melee's damage the weapon's own 0x190 where its strike has none; the bipeds' head materials by Halo 2's headshotable sections) (124 (feat/vita-renderer-parity): the damage flashes' fade functions Halo 2's) (123 (fix/h2-vehicle-fx): a model's markers on every permutation) (122 (fix/h2-rocket-hunter): the armor classes' multipliers in a damage effect; 121 (fix/h2-rocket-hunter): character material types in a damage effect's modifiers; 120 (h2cine): the Scarab's main gun; 119 (fix/h2-vehicle-fx): grenade flashes, marker copies; 118 (feat/h2-campaign-11): skull weapons; 116 (fix/h2-weapons-11): grenades' damage categories Halo 2's, the stuck one flagged; 115 (fix/h2-weapons-11): a damage effect's "lethal to the unsuspecting" kept, melee from behind; 114 (fix/h2-weapons-11): a graph's melee_strike_3 and 4 kept, Halo 2 picks among all four (g_4407f4); 113 (fix/h2-mapfx-11): a weapon's overheated effect Halo 2's (a 19th tag a weapon, " overheated"); 112 (h2bugs): a damage effect's table on Halo 2's thick and thin metal, slots 33, 34 of its material modifiers; 111: fix/h2-weapons-11 - the ready effect's Halo 2 sound parts (the sword's sword_ready), 192 weapon sounds; 110: fix/h2-weapons-11 - a weapon's ready effect Halo 2's (an 18th tag a weapon, " ready"), a burst's sounding firing effect second; 109: fix/h2-weapons-11 - each trigger's rounds between tracers Halo 2's barrel's; 108: fix/h2-weapons-11 - the stand-in's muzzle light taken away where Halo 2's weapon has none (carbine, Brute Shot, beam rifle); 107: fix/h2-hud-11 - a grenade's attached detonation damage flagged (bit 20) for Halo 2's stuck kills; 106: fix/h2-hud-11 - each damage effect keeps Halo 2's damage category (the sniper rifle's and beam rifle's the sniper's), the kill's kind in Halo 2's kill lines; 105: fix/h2-anim-fx - Halo 2's shake radius kept in each damage effect (players past the damage radius shaken), the grenades' camera impulse and shaking Halo 2's; 104: fix/h2-vehicle-deaths - each vehicle's damage definition kept in the level, the second string of its "<name> physics" list (a level read back from its cached file has Halo 2's damage sections), its pieces' markers, speeds, cones and spins, its effects' markers; 103: fix/h2-weapon-look - Halo 2's muzzle lights (radius, colour, marker, illumination recovery) in place of the stand-ins', a detonation damage part where the stand-in's detonation has none (the needler), damage effects' camera impulse and shaking Halo 2's; 102: fix/h2-mp-core2 - the rate of fire's rise and fall times Halo 2's (the plasma rifles' spin), its movement penalties Halo 2's (none); 101: h2ai a5b0c978 - the gravity throne boarding seats in the vehicle table, merged on h2engine/play; 100: h2/characters 59a8df3d - Sentinels' built-in guns, merged on h2engine/play; 99 (r03a r7): the meters' maps their colour, outside black; 98 (r03a r6): the meters' maps their DXT alpha; 97 (r03a r5): the meters made shader_transparent_meter, filled live; 96: play 95 + r03a 95 merged - r03a: the plasma current in bands; 95: fix/h2-vehicle-damage 4d0f35bc 6c420e0b - the Hunter's assault cannon, long bursts, merged on h2engine/play; 94: play 91 + r03a 93 merged - r03a: the plasma currents their noise in their colour, h2cc's plasma noise cards undrawn; 91: fix/h2-vehicle-damage d14065e9 - extra seat cameras, merged on h2engine/play; 90: fix/h2-vehicle-damage 8fc03ccd e47aa1d2 - only the weapons a level starts with, no dead collision copies, merged on h2engine/play; 89: fix/h2-vehicle-damage 7e5b38ea - a campaign level's weapon palette made Halo 2's, Shadow seats, merged on h2engine/play; 88: h2ai/squad-vehicles ae8ac2b9 - the Phantom's turret, merged on h2engine/play; 87: fix/h2-vehicle-damage - the Shadow and the insertion pod, nearest-door seats, merged on h2engine/play; 86: h2ai/squad-vehicles - the Phantom and Pelican rigs and seats, merged on h2engine/play; 85: fix/h2-vehicle-damage b8359040 - the Covenant and gun tower turrets, 12 vehicle kinds, merged on h2engine/play; 84: r03a merged - 83 (r03a): damage effects' screen flashes from Halo 2's player responses; 83: fix/h2-vehicle-damage 2f9fcb27 799a9d9d - h_turret_mp, one burst a pull, merged on h2engine/play; 82: h2mcc/03a-fixes - a campaign starting profile's unloaded rounds Halo 2's total minus loaded; 81: fix/h2-vehicle-damage 0b44cdb6 - the plasma cannon gunner seat c_turret_mp_d, merged on h2engine/play; 80: fix/h2-vehicle-damage - armor, damage sections, collision spheres, death blasts, merged on h2engine/play; 79: fix/h2-props-weapon-physics e0076c82 - first-person animation node flags, merged on h2engine/play; 78: T5 - a campaign level's starting profile Halo 2's weapons, merged on h2engine/play; 77: S2 merged; 74: S2 - the tanks' hull boarding seats, the boarding melee damage (S2); 76: S2 merged; 73: S2 - the Banshee bomb's own damage (S2); 75: S2 merged; 72 (S2): the vehicles' hatches and canopies; 74: T1 merged; 73 (T1): no zoom where Halo 2 has none; 72 (T1): the carbine, beam rifle and Brute plasma rifle made, a trigger's own barrel; 72: S8 - the Pelican and the gravity thrones on campaign levels, merged on h2engine/play; 71: S2 - seat rules, the Banshee bomb tag, boarding seats, merged on h2engine/play; 70: S2 - the vehicles' own rigs and graphs, merged on h2engine/play; 69: S7 - the powerups' plasma orbs and glass shells; 68: S7 - Halo 2's powerups' models; 67: S7 - the Sentinel Beam, battery ages, the random powerup; 62: pitch_and_turn, the first-person sway; 63: the oddball Halo 2's; 64: the weapons' animation labels Halo 2's types; 65: merged with projectiles + scope lens; 66: the vehicles' force model tags, h2_vehicle_physics.h) */
+	H2_WEAPONS_BUILDER_VERSION = 146,   /* (146: a weapon's first-person sway its Halo 2 rates - the rocket launcher's, brute shot's and flak cannon's -, h2_dual_fp.c) (145: a vehicle's gun's projectile its Halo 2 maximum range, h2_vehicles.c) (144: a vehicle's gun its barrel's error rise and fall times and least error, h2_vehicles.c) (143: a glass shader keeps whether its pass draws both sides - two_alpha_env_illum's -, and two_alpha_env_illum and the road signs' glass take Halo 2's pass too) (142: a pitch_and_turn without a blend screen kept as the set's own, the Elite's two SMGs) (141: Halo 3's ammunition animation made - the needler's needles) (139: the Elite's first-person arms on a multiplayer level, objects\\characters\\elite\\fp_arms) (138: a glass shader keeps the rest of Halo 2's pass - its tint colours, maps' scales, illumination - for the pass drawn as Halo 2's, h2_bugfix1.c) (137: Assault's bomb made, Halo 2's assault_bomb on the stand-in's ball) (136: the sword's battery, its age a strike - a tenth where it has no barrel) (135 (h2-bugfix1): an explosion's damage flash pure red 0.59 over 23 updates, spec render.md DF-1/DF-2) (134 (h2-build3): the campaign mounted machine gun fires the AP turret's weapon, a vehicle gun's round draws from Halo 2's upper pair - spec h2/combat-damage.md D-9) (133: glass reflection colours the tint times the environment colour, at its brightnesses - h2w_glass_fill) (132 (h2/logic-accuracy r7): an animation's Halo 2 effect event kept (its effect and frame, the made animation's unused words), the animations' effects' damage effects made - the hammer's blow) (131 (h2/logic-accuracy r6): the gravity hammer made an AI's held weapon (Tartarus's), Halo 2's lighten flashes an opacity of alpha x fade) (130 (h2/logic-accuracy): the needler's ammunition overlay frame f Halo 2's frame f - min(rounds, last) -, not the rounds spread over every frame) (129 (fix/h2-campaign-2): a campaign level's scripts' damage effects made - damage_new, damage_players: h2\\<name>) (128 (fix/h2-outskirts-9): a campaign level's ammunition boxes made - its equipment palette's) (127: merge of 126 and the Vita full-detail 125) (125b (perf/h2-vita-textures-full: the Vita's vehicles and weapons their finest level, as the PC's)) (126: merge of 124 and 125) (125 (fix/h2-weapons-audit-2): the strikes' self damage Halo 2's (two more tags a weapon, " melee response", " lunge response"), a melee's damage the weapon's own 0x190 where its strike has none; the bipeds' head materials by Halo 2's headshotable sections) (124 (feat/vita-renderer-parity): the damage flashes' fade functions Halo 2's) (123 (fix/h2-vehicle-fx): a model's markers on every permutation) (122 (fix/h2-rocket-hunter): the armor classes' multipliers in a damage effect; 121 (fix/h2-rocket-hunter): character material types in a damage effect's modifiers; 120 (h2cine): the Scarab's main gun; 119 (fix/h2-vehicle-fx): grenade flashes, marker copies; 118 (feat/h2-campaign-11): skull weapons; 116 (fix/h2-weapons-11): grenades' damage categories Halo 2's, the stuck one flagged; 115 (fix/h2-weapons-11): a damage effect's "lethal to the unsuspecting" kept, melee from behind; 114 (fix/h2-weapons-11): a graph's melee_strike_3 and 4 kept, Halo 2 picks among all four (g_4407f4); 113 (fix/h2-mapfx-11): a weapon's overheated effect Halo 2's (a 19th tag a weapon, " overheated"); 112 (h2bugs): a damage effect's table on Halo 2's thick and thin metal, slots 33, 34 of its material modifiers; 111: fix/h2-weapons-11 - the ready effect's Halo 2 sound parts (the sword's sword_ready), 192 weapon sounds; 110: fix/h2-weapons-11 - a weapon's ready effect Halo 2's (an 18th tag a weapon, " ready"), a burst's sounding firing effect second; 109: fix/h2-weapons-11 - each trigger's rounds between tracers Halo 2's barrel's; 108: fix/h2-weapons-11 - the stand-in's muzzle light taken away where Halo 2's weapon has none (carbine, Brute Shot, beam rifle); 107: fix/h2-hud-11 - a grenade's attached detonation damage flagged (bit 20) for Halo 2's stuck kills; 106: fix/h2-hud-11 - each damage effect keeps Halo 2's damage category (the sniper rifle's and beam rifle's the sniper's), the kill's kind in Halo 2's kill lines; 105: fix/h2-anim-fx - Halo 2's shake radius kept in each damage effect (players past the damage radius shaken), the grenades' camera impulse and shaking Halo 2's; 104: fix/h2-vehicle-deaths - each vehicle's damage definition kept in the level, the second string of its "<name> physics" list (a level read back from its cached file has Halo 2's damage sections), its pieces' markers, speeds, cones and spins, its effects' markers; 103: fix/h2-weapon-look - Halo 2's muzzle lights (radius, colour, marker, illumination recovery) in place of the stand-ins', a detonation damage part where the stand-in's detonation has none (the needler), damage effects' camera impulse and shaking Halo 2's; 102: fix/h2-mp-core2 - the rate of fire's rise and fall times Halo 2's (the plasma rifles' spin), its movement penalties Halo 2's (none); 101: h2ai a5b0c978 - the gravity throne boarding seats in the vehicle table, merged on h2engine/play; 100: h2/characters 59a8df3d - Sentinels' built-in guns, merged on h2engine/play; 99 (r03a r7): the meters' maps their colour, outside black; 98 (r03a r6): the meters' maps their DXT alpha; 97 (r03a r5): the meters made shader_transparent_meter, filled live; 96: play 95 + r03a 95 merged - r03a: the plasma current in bands; 95: fix/h2-vehicle-damage 4d0f35bc 6c420e0b - the Hunter's assault cannon, long bursts, merged on h2engine/play; 94: play 91 + r03a 93 merged - r03a: the plasma currents their noise in their colour, h2cc's plasma noise cards undrawn; 91: fix/h2-vehicle-damage d14065e9 - extra seat cameras, merged on h2engine/play; 90: fix/h2-vehicle-damage 8fc03ccd e47aa1d2 - only the weapons a level starts with, no dead collision copies, merged on h2engine/play; 89: fix/h2-vehicle-damage 7e5b38ea - a campaign level's weapon palette made Halo 2's, Shadow seats, merged on h2engine/play; 88: h2ai/squad-vehicles ae8ac2b9 - the Phantom's turret, merged on h2engine/play; 87: fix/h2-vehicle-damage - the Shadow and the insertion pod, nearest-door seats, merged on h2engine/play; 86: h2ai/squad-vehicles - the Phantom and Pelican rigs and seats, merged on h2engine/play; 85: fix/h2-vehicle-damage b8359040 - the Covenant and gun tower turrets, 12 vehicle kinds, merged on h2engine/play; 84: r03a merged - 83 (r03a): damage effects' screen flashes from Halo 2's player responses; 83: fix/h2-vehicle-damage 2f9fcb27 799a9d9d - h_turret_mp, one burst a pull, merged on h2engine/play; 82: h2mcc/03a-fixes - a campaign starting profile's unloaded rounds Halo 2's total minus loaded; 81: fix/h2-vehicle-damage 0b44cdb6 - the plasma cannon gunner seat c_turret_mp_d, merged on h2engine/play; 80: fix/h2-vehicle-damage - armor, damage sections, collision spheres, death blasts, merged on h2engine/play; 79: fix/h2-props-weapon-physics e0076c82 - first-person animation node flags, merged on h2engine/play; 78: T5 - a campaign level's starting profile Halo 2's weapons, merged on h2engine/play; 77: S2 merged; 74: S2 - the tanks' hull boarding seats, the boarding melee damage (S2); 76: S2 merged; 73: S2 - the Banshee bomb's own damage (S2); 75: S2 merged; 72 (S2): the vehicles' hatches and canopies; 74: T1 merged; 73 (T1): no zoom where Halo 2 has none; 72 (T1): the carbine, beam rifle and Brute plasma rifle made, a trigger's own barrel; 72: S8 - the Pelican and the gravity thrones on campaign levels, merged on h2engine/play; 71: S2 - seat rules, the Banshee bomb tag, boarding seats, merged on h2engine/play; 70: S2 - the vehicles' own rigs and graphs, merged on h2engine/play; 69: S7 - the powerups' plasma orbs and glass shells; 68: S7 - Halo 2's powerups' models; 67: S7 - the Sentinel Beam, battery ages, the random powerup; 62: pitch_and_turn, the first-person sway; 63: the oddball Halo 2's; 64: the weapons' animation labels Halo 2's types; 65: merged with projectiles + scope lens; 66: the vehicles' force model tags, h2_vehicle_physics.h) */
 
 	H2W_MAXIMUM_NODES = 43,             /* (the renderer's skinned nodes, less one) */
 	H2W_MAXIMUM_MARKERS = 128,           /* (the Warthog has 96 with its turret's and its "left hand" copies) */
@@ -184,12 +184,12 @@ enum
 	H2W_SLOT_OVERHEATED_EFFECT,
 	/* (its melee's and its lunge's self damage: Halo 2's weap 0x1C4 and
 	0x1F4, the strike's own entry's second reference - else 0x198 -, done
-	to the striker when the strike meets a surface, WPN-2: the
+	to the striker when the strike meets a surface, header rule 2: the
 	"strike_melee_response" its camera's jolt; made at
 	"<name> melee response" and "<name> lunge response") */
 	H2W_SLOT_MELEE_RESPONSE,
 	H2W_SLOT_LUNGE_RESPONSE,
-	H2W_MAXIMUM_SOUNDS = 192,   /* (192: with every weapon made the 128 were full before the sword's ready effect asked for its sword_ready - fix/h2-weapons-11) */
+	H2W_MAXIMUM_SOUNDS = 192,   /* (192: with every weapon made the 128 were full before the sword's ready effect asked for its sword_ready) */
 	H2W_FIRING_EFFECTS = 2,
 	/* (a trigger's firing effect, items/weapons.c's: shot bounds, 32 bytes,
 	three effects, three damages) */
@@ -209,7 +209,7 @@ Halo 2's own close-up model (its L5 and L6 sections the same ones in the
 Warthog, the Ghost, the battle rifle: the finest Halo 2 plays with). The
 Vita had the vehicles' L3 and the weapons' L2 - a Warthog 506 triangles of
 2394, a Ghost 214 of 1302, a battle rifle 366 of 1118 - until
-feat/h2-vita-full-model-detail. HALO_H2_VEHICLE_DETAIL,
+the Vita got the full detail too. HALO_H2_VEHICLE_DETAIL,
 HALO_H2_WEAPON_DETAIL=<0..5>: that one (a test's) */
 #define H2W_VEHICLE_DETAIL_DEFAULT 5
 #define H2W_WORLD_DETAIL_DEFAULT 5
@@ -261,12 +261,12 @@ struct h2w_model
 	boolean regioned;
 	char const *const *merge;
 	char const *piece_region;
-	/* (perf/h2-object-lods) levels: made at Halo 2's own levels of detail
+	/* levels: made at Halo 2's own levels of detail
 	(an object's world model: a vehicle's, a weapon's, equipment's, debris'),
 	its first render model's distances the object's (made.h2_reduce, once
 	reduce_known) */
 	boolean levels, reduce_known;
-	/* (rfix3, a Halo 3 character's - h3_characters.c) its "right hand" written on its first region's first
+	/* (a Halo 3 character's - h3_characters.c) its "right hand" written on its first region's first
 	permutation as well: a marker written on "every permutation" (0xFF) is found by none - models.c matches an
 	object's permutation exactly -, and a unit's weapon taken in hand was put at its first node, its pelvis */
 	boolean hand_on_first_permutation;
@@ -343,7 +343,7 @@ material name): flags 0, response 2, material name 0xC, its global material
 index 0x10, potential response 0x14, its flags 0x16, chance 0x18, between
 (angles) 0x1C, and (velocities) 0x24, scale effects by 0x34, angular noise
 0x38, velocity noise 0x3C, initial friction 0x48, maximum distance 0x4C,
-parallel and perpendicular friction 0x50 (WPN-3) */
+parallel and perpendicular friction 0x50 (header rule 3) */
 struct h2w_response
 {
 	unsigned short flags, potential_flags;
@@ -403,7 +403,7 @@ struct h2w_weapon
 	/* (an AI's held weapon of no first person: Halo 2's gravity hammer -
 	h2_weapons_gather, H2W_HELD_ONLY) */
 	boolean held_only;
-	/* (menu round 4: the main menu's APPEARANCE model's weapon - its world
+	/* (the main menu's APPEARANCE model's weapon - its world
 	model alone, no first person, no graph) */
 	boolean menu_only;
 	/* Halo 2's fields */
@@ -451,11 +451,15 @@ struct h2w_weapon
 	short movement_penalized;
 	float movement_penalty[2];
 	float first_person_offset[3];
+	/* its first-person sway's rates: max movement acceleration and
+	velocity, max turning acceleration and velocity (0: the engine's) */
+	float sway[4];
 	/* its barrels' projectiles (the first barrel's; the second's - the
 	plasma pistol's charged bolt, the rocket launcher's locked rocket) and
 	its tracking (_h2_tracking_...) */
 	struct h2w_projectile projectiles[2];
 	short tracking;
+	short shadow_mode;          /* (the object's lightmap shadow mode, 0x18: 0 default, 1 never, 2 always) */
 	float projectile_velocity[2];
 	float projectile_range;
 	float projectile_gravity;
@@ -467,7 +471,7 @@ struct h2w_weapon
 	height, depth), its first hit's damage and its lunge's (a jpt's minimum,
 	lower and upper bound - 0x1C, 0x20, 0x24 - and instantaneous
 	acceleration, 0x40; [3] 0: none) - the hits a player's melee does
-	(WPN-2: a player's strikes,
+	(header rule 2: a player's strikes,
 	melee_strike_1..4, all its first hit's; the second and third hits only
 	the AI's combo names') */
 	float melee_pyramid[3];
@@ -487,6 +491,9 @@ struct h2w_weapon
 	misfire chance) */
 	float age_per_round;
 	float age_penalties[4];
+	/* its second barrel's heat and age a round (@A4, @A8: the plasma
+	pistol's charged bolt), 0 for none */
+	float second_heat_per_round, second_age_per_round;
 	/* its barrel's first-person offset (@7C: forward, left, up - where a
 	player's projectile starts, from the camera: the Sentinel Beam's at its
 	muzzle; the others' none) */
@@ -576,7 +583,7 @@ static struct
 	h2_skulls.c; 07a's is ball\\head) */
 	{ "ball\\head_sp", "objects\\weapons\\multiplayer\\ball\\head_sp", "weapons\\ball\\ball", FALSE, FALSE, "hp" },
 	{ "ball\\head", "objects\\weapons\\multiplayer\\ball\\head", "weapons\\ball\\ball", FALSE, FALSE, "hp" },
-	/* (S7: the Sentinel Beam, Backwash's and Desolation's - the sentinel
+	/* (the Sentinel Beam, Backwash's and Desolation's - the sentinel
 	aggressor's beam, as Halo 2's multiplayer has it: a battery and heat
 	weapon spewing an instantaneous beam thirty times a second, its beam a
 	liquid (tdtl) drawn here as contrails - h2_effects.c's
@@ -591,7 +598,7 @@ static struct
 	plasma rifle) */
 	{ "scarab_main_gun", "scenarios\\objects\\covenant\\military\\scarab\\weapons\\main_gun\\scarab_main_gun_handheld",
 		"weapons\\plasma rifle\\plasma rifle", FALSE, FALSE, "ds" },
-	/* (T1: the last three stand-ins made Halo 2's. The Covenant carbine on
+	/* (the last three stand-ins made Halo 2's. The Covenant carbine on
 	the kit's pistol - a magazine and a 2x zoom; its trigger fires its second
 	barrel, h2w_barrels_read -, the players' graphs' "cb" type. The beam
 	rifle on the kit's plasma rifle - a heat and battery weapon, no magazine
@@ -608,7 +615,7 @@ static struct
 	arm; the kit's rocket launcher it is made on, which Hunters carried) */
 	{ "hunter_particle_cannon", "objects\\characters\\hunter\\hunter_particle_cannon\\hunter_particle_cannon",
 		"weapons\\rocket launcher\\rocket launcher", FALSE, FALSE, "rl", TRUE },
-	/* (h3pc7: Halo 3's Hunter cannon, h3_weapons.c - its own row, made on a
+	/* (Halo 3's Hunter cannon, h3_weapons.c - its own row, made on a
 	Halo 3 level alone: Halo 3's green particle stream on the kit's plasma
 	pistol, whose bolt is the kit's green plasma - not the rocket and its
 	smoke trail; Halo 2's row above keeps its rocket launcher) */
@@ -651,6 +658,11 @@ static struct
 	/* (Halo 3's missile pod, a turret carried in third person: its world
 	model on the kit's rocket launcher, no first-person set - h3_weapons.c) */
 	{ "missile_pod", "objects\\weapons\\turret\\missile_pod\\missile_pod", "weapons\\rocket launcher\\rocket launcher", FALSE, FALSE, "mp" },
+	/* (Halo 3's mounted turrets torn off their stands and carried, as the
+	missile pod is: the machine gun turret on the kit's assault rifle, the
+	plasma cannon on its plasma rifle - h3_auto_turret.c tears them off) */
+	{ "machinegun_turret", "objects\\weapons\\turret\\machinegun_turret\\machinegun_turret", "weapons\\assault rifle\\assault rifle", FALSE, FALSE, "mgt" },
+	{ "plasma_cannon", "objects\\weapons\\turret\\plasma_cannon\\plasma_cannon", "weapons\\plasma rifle\\plasma rifle", FALSE, FALSE, "pgt" },
 	/* (the silenced SMG every Halo 3 map holds and some place: the SMG's
 	type - its weap's label is "smg" -, its own model, values and graph) */
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced", "weapons\\assault rifle\\assault rifle", FALSE, FALSE, "smg" },
@@ -731,6 +743,10 @@ projectile, detonation effect, detonation damage and stuck damage) */
 #define H2W_GRENADE_MAXIMUM 4
 #define H2W_EXTRA_GRENADE_MAXIMUM (H2W_GRENADE_MAXIMUM - 2)
 #define H2W_EXTRA_GRENADE_TAGS 5
+/* (h3_gameplay.c knows it by this name when a player takes it) */
+#define H3_CUSTOM_POWERUP_NAME "h3\\powerups\\custom"
+/* (a Halo 3 powerup's model's marker at its middle, made) */
+#define H3_POWERUP_CENTRE_MARKER "h3 powerup centre"
 
 /* the powerups: Halo 2's look on the kit's (its model - Halo 2's glass
 cubes, their shaders -, its on-ground scale and pickup sound; the kit's
@@ -784,8 +800,8 @@ static struct
 	struct h2w_grenade_data grenade_data[H2W_GRENADE_MAXIMUM];
 	/* (their multiplayer on-ground scales, Halo 2's equipment's @C4; 0: not read) */
 	float grenade_scale[H2W_GRENADE_MAXIMUM];
-	/* (h3-gren1: a Halo 3 level's frag and plasma maximum counts, its
-	globals' - 2 each, data-equipment DE-1 -, written over the kit's; 0 the
+	/* (a Halo 3 level's frag and plasma maximum counts, its
+	globals' - 2 each -, written over the kit's; 0 the
 	kit's kept) */
 	short grenade_maximum[H2W_GRENADE_COUNT];
 	/* (a Halo 3 level's extra grenade types made, 0..2 - h2w.grenades[2 +
@@ -826,6 +842,8 @@ static struct
 	/* the powerups' (h2w_powerups') models (NONE: not made), the kit's
 	equipment, Halo 2's on-ground scale and pickup sound (h2w.sounds', NONE) */
 	struct h2w_model powerups[H2W_POWERUP_COUNT];
+	/* a Halo 3 level's custom powerup, the yellow one (its model NONE: not made): an equipment of its own, the last tag */
+	struct h2w_model custom_powerup;
 	long powerup_equipment[H2W_POWERUP_COUNT];
 	float powerup_scale[H2W_POWERUP_COUNT];
 	/* (a Halo 3 level's: the kit's equipment keeps its bounding sphere, its
@@ -1255,7 +1273,7 @@ H2_ALIGN static boolean h2w_section_read(struct build *build, unsigned long mode
 	return TRUE;
 }
 
-/* ---------- private code: the powerups' shells (S7)
+/* ---------- private code: the powerups' shells
 
 Halo 2's powerups (H2EK: objects\powerups\<over_shield|active_camouflage>)
 are an orb in a glass box with metal corners. The orb is a plasma_shield
@@ -1303,8 +1321,9 @@ H2_ALIGN static boolean h2w_glass_fill(struct build *build, long shader_tag, str
 {
 	struct h2_cache *cache = build->cache;
 	struct h2_cache_tag t;
-	long definition_count, bitmap_count, vertex_count, i;
+	long definition_count, bitmap_count, vertex_count, i, template_tag, illumination;
 	unsigned long definitions, bitmaps, vertices;
+	char const *template_name;
 	int c;
 
 	if (!h2_cache_tag_get(cache, shader_tag, &t) ||
@@ -1316,6 +1335,23 @@ H2_ALIGN static boolean h2w_glass_fill(struct build *build, long shader_tag, str
 	}
 	sh->group = 'sgla';
 	sh->glass_specular_bitmap = NONE;
+	sh->glass_illumination_bitmap = NONE;
+	/* (the pass's third stage, its illumination map: the template's fourth
+	map for one_alpha_env_illum, the fifth - the default, black - for
+	one_alpha_env; read from the templates' own tables in the MCC maps) */
+	template_tag = h2_cache_reference(cache, t.address);
+	template_name = template_tag != NONE ? h2_cache_tag_name(cache, template_tag) : NULL;
+	illumination = !template_name ? NONE : strstr(template_name, "\\one_alpha_env_illum") ? 3 :
+		strstr(template_name, "\\one_alpha_env") && !strstr(template_name, "one_alpha_env_") ? 4 :
+		/* (two_alpha_env_illum: one_alpha_env_illum's own table - the MCC
+		maps keep one copy for both - on the pass default_transparent, the
+		same pixel program and blend with no side culled. The New Mombasa
+		road signs' glass: a pass of its own name, the same programs,
+		states and table as one_alpha_env_illum's) */
+		(strstr(template_name, "\\two_alpha_env_illum") || strstr(template_name, "\\roadsign_glass_newmombasa")) &&
+		!getenv("HALO_H2_GLASS_PASS_TEMPLATES_OLD") ? 3 : NONE;   /* (the switch: the engine's two passes for these, as before) */
+	sh->glass_pass_known = illumination != NONE;
+	sh->glass_two_sided = template_name != NULL && strstr(template_name, "\\two_alpha_env_illum") != NULL;
 	for (i = 0; i < bitmap_count; i++)
 	{
 		long b = h2_cache_tag_from_handle(cache, h2_cache_read32(cache, bitmaps + 0xC * i));
@@ -1329,6 +1365,11 @@ H2_ALIGN static boolean h2w_glass_fill(struct build *build, long shader_tag, str
 			sh->bitmap = made;
 		else if (i == 1 && !bitmap_tag_is_cube(build, b) && (made = bitmap_for(build, b)) != NONE && build->bitmaps[made].type == 0)
 			sh->glass_specular_bitmap = made;
+		else if (i == illumination && !bitmap_tag_is_cube(build, b) && !strstr(h2_cache_tag_name(cache, b), "default_additive") &&
+			(made = bitmap_for(build, b)) != NONE && build->bitmaps[made].type == 0)
+		{
+			sh->glass_illumination_bitmap = made;
+		}
 	}
 	for (c = 0; c < 3; c++)
 	{
@@ -1336,6 +1377,21 @@ H2_ALIGN static boolean h2w_glass_fill(struct build *build, long shader_tag, str
 		sh->shell_colors[1][c] = h2w_read_real(cache, vertices + 0x10 + 4 * c);
 	}
 	sh->shell_colors[0][3] = sh->shell_colors[1][3] = 1.0f;
+	memcpy(sh->glass_tint[0], sh->shell_colors[0], sizeof(sh->glass_tint[0]));
+	memcpy(sh->glass_tint[1], sh->shell_colors[1], sizeof(sh->glass_tint[1]));
+	sh->glass_blend_made_tinted = FALSE;
+	sh->glass_illumination[0] = sh->glass_illumination[1] = sh->glass_illumination[2] = 0.0f;
+	/* (the maps' coordinates: vertex constants 4 and 5 the specular map's u
+	and v rows, 6 and 7 the illumination map's, 8 and 9 the alpha blend
+	map's - their scales) */
+	for (c = 0; c < 3; c++)
+	{
+		float u = vertex_count > 5 + 2 * c ? h2w_read_real(cache, vertices + 0x10 * (4 + 2 * c)) : 1.0f;
+		float v = vertex_count > 5 + 2 * c ? h2w_read_real(cache, vertices + 0x10 * (5 + 2 * c) + 4) : 1.0f;
+
+		sh->glass_scales[c == 0 ? 0 : c == 2 ? 1 : 2][0] = u != 0.0f ? u : 1.0f;
+		sh->glass_scales[c == 0 ? 0 : c == 2 ? 1 : 2][1] = v != 0.0f ? v : 1.0f;
+	}
 	/* (Halo 2's pass, default_transparent_one_sided: pixel constants
 	environment colour, alpha blend colour, the opacity in the third's top
 	byte; vertex constants 2 and 3 the brightness facing and glancing, in w) */
@@ -1345,19 +1401,30 @@ H2_ALIGN static boolean h2w_glass_fill(struct build *build, long shader_tag, str
 
 		if (h2_cache_block(cache, definitions + 0xC, 4, &pixel_count, &pixels) && pixel_count >= 3 && vertex_count >= 4)
 		{
+			/* (the MCC files keep the alpha blend colour second and the
+			opacity third; the Xbox files the opacity second and the colour
+			third - Lockout's glass_floor: 787899 and ff000000 in both) */
+			boolean mcc = h2_cache_is_mcc(cache);
 			unsigned long environment = h2_cache_read32(cache, pixels);
-			unsigned long alpha_blend = h2_cache_read32(cache, pixels + 4);
+			unsigned long alpha_blend = h2_cache_read32(cache, pixels + (mcc ? 4 : 8));
 
 			for (c = 0; c < 3; c++)
 			{
 				sh->glass_environment[c] = ((environment >> (16 - 8 * c)) & 255) / 255.0f;
 				sh->glass_alpha_blend[c] = ((alpha_blend >> (16 - 8 * c)) & 255) / 255.0f;
 			}
-			sh->glass_opacity = (h2_cache_read32(cache, pixels + 8) >> 24) / 255.0f;
+			sh->glass_opacity = (h2_cache_read32(cache, pixels + (mcc ? 8 : 4)) >> 24) / 255.0f;
+			if (pixel_count >= 4)
+			{
+				unsigned long glow = h2_cache_read32(cache, pixels + 12);
+
+				for (c = 0; c < 3; c++)
+					sh->glass_illumination[c] = ((glow >> (16 - 8 * c)) & 255) / 255.0f;
+			}
 			sh->glass_brightness[0] = h2w_read_real(cache, vertices + 0x20 + 12);
 			sh->glass_brightness[1] = h2w_read_real(cache, vertices + 0x30 + 12);
 			sh->glass_pass = TRUE;
-			/* (h2/xemu r1: this tree draws the glass by this engine's sgla
+			/* (this tree draws the glass by this engine's sgla
 			alone - no H2GL pass reads the fields above -, so its reflection
 			colours are Halo 2's whole: the tint times the environment colour,
 			at the brightness facing and glancing. 01a's armory window,
@@ -1605,6 +1672,28 @@ H2_ALIGN static boolean h2w_shell_shader_write(struct region *r, unsigned long i
 		writef(region_at(r, root + 0x48), sh->glass_opacity);
 		writef(region_at(r, root + 0x4C), sh->glass_brightness[0]);
 		writef(region_at(r, root + 0x50), sh->glass_brightness[1]);
+		/* (the rest of it, in the padding before the diffuse map: the tint
+		colours as they are, the alpha blend colour still to apply - white
+		where the diffuse map was made in it -, the maps' scales, the
+		illumination colour and map) */
+		memcpy(region_at(r, root + 0xD0), sh->glass_pass_known ? "H2G2" : "\0\0\0\0", 4);
+		for (n = 0; n < 2; n++)
+		{
+			for (c = 0; c < 3; c++)
+				writef(region_at(r, root + 0xD4 + 12 * n + 4 * c), sh->glass_tint[n][c]);
+		}
+		for (c = 0; c < 3; c++)
+		{
+			writef(region_at(r, root + 0xEC + 4 * c), sh->bitmap == NONE ? 0.0f : sh->glass_blend_made_tinted ? 1.0f : sh->glass_alpha_blend[c]);
+			writef(region_at(r, root + 0xF8 + 8 * c), sh->glass_scales[c][0]);
+			writef(region_at(r, root + 0xFC + 8 * c), sh->glass_scales[c][1]);
+			writef(region_at(r, root + 0x110 + 4 * c), sh->glass_illumination_bitmap != NONE ? sh->glass_illumination[c] : 0.0f);
+		}
+		write32(region_at(r, root + 0x11C), sh->glass_illumination_bitmap != NONE ? tag_id(bitmap_first + sh->glass_illumination_bitmap) : 0xFFFFFFFFUL);
+		/* (whether its pass draws both sides) */
+		write32(region_at(r, root + 0x120), sh->glass_two_sided ? 1UL : 0UL);
+		if (sh->bitmap == NONE)
+			writef(region_at(r, root + 0x48), 0.0f);
 	}
 	return TRUE;
 }
@@ -1659,8 +1748,8 @@ level's header, so a level of the other tier is made again) */
 H2_ALIGN static boolean h2w_scope_camera_wanted(void)
 {
 	/* (every tier: Halo 2's lens shows the view down the barrel on the Vita
-	too - it had the flat "scope screen" glow, no view at all (Fable audit
-	Nov 7). Its cost, a copy of the screen while the rifle is out unzoomed,
+	too - it had the flat "scope screen" glow, no view at all (found on
+	the Vita). Its cost, a copy of the screen while the rifle is out unzoomed,
 	is the PC's; HALO_H2_SCOPE_CAMERA_PC_ONLY=1: the PC tier's alone, as
 	before) */
 	return h2_caps_tier() == _h2_caps_tier_pc || !getenv("HALO_H2_SCOPE_CAMERA_PC_ONLY");
@@ -2322,7 +2411,7 @@ H2_ALIGN static short h2w_plasma_masked_made(struct build *build, long shader_ta
 /* Halo 2's crystal shell (the needler's needles: one_alpha_env - a
 reflection cube, a specular mask and a colour map that Halo 2 draws glassy,
 each facet its own shade, the edges brightest) as a model shader, lit: a
-magenta base (Halo 2's needles as the owner's MCC frames show them, its own
+magenta base (Halo 2's needles as MCC frames show them, its own
 colour map a dark gradient for its blend), part of it glowing (the
 multipurpose map's green: the side away from the light still pink, the lit
 side paler), the cube over every facet (red: the reflection's mask) faint
@@ -2424,7 +2513,7 @@ H2_ALIGN static short h2w_crystal_shader(struct build *build, long shader_tag)
 alpha, a half) as a transparent shader of their own colour map (a dark root
 to a magenta tip, its alpha the half) blended so - this engine's alpha
 multiply add (one, one less the alpha): the crystals see-through as the
-owner's MCC frames show them, the gun and the world behind them; NONE if
+MCC frames show them, the gun and the world behind them; NONE if
 it cannot be (then the lit crystal) */
 H2_ALIGN static short h2w_crystal_transparent(struct build *build, long shader_tag)
 {
@@ -2622,7 +2711,7 @@ H2_ALIGN static void h2w_model_add_section(struct h2w_model *m, struct h2w_secti
 	free(remap);
 }
 
-/* (perf/h2-object-lods) a render model's section (section_index of its
+/* a render model's section (section_index of its
 sections) added, its vertices moved by offset: its finest (its bounds m's),
 or a coarser level's (m's bounds kept its finest's); FALSE if unread */
 struct h2w_section_adder
@@ -2672,7 +2761,7 @@ H2_ALIGN static boolean h2w_model_add_coarser(void *context, short section)
 	return h2w_model_add_section_at(context, section, FALSE);
 }
 
-/* (perf/h2-object-lods) the sections of render model tag's permutation
+/* the sections of render model tag's permutation
 (its address) m's levels draw (h2_level.c model_level_sections: level 4
 the detail asked for; every level it without levels) */
 H2_ALIGN static void h2w_level_sections(struct build *build, struct h2w_model *m, long tag, unsigned long permutation, short detail,
@@ -2744,7 +2833,7 @@ H2_ALIGN static void h2w_model_add_regions(struct build *build, struct h2w_model
 {
 	struct h2_cache *cache = build->cache;
 	long i, j, e;
-	/* (perf/h2-object-lods) each permutation added: its region and
+	/* each permutation added: its region and
 	permutation, its sections at this engine's levels, its finest's parts */
 	struct h2w_region_entry
 	{
@@ -2828,7 +2917,7 @@ H2_ALIGN static void h2w_model_add_regions(struct build *build, struct h2w_model
 				m->made.parts[k].permutation = (unsigned char)p;
 			}
 			/* (its sections at this engine's levels, its coarser ones added
-			after every finest one - perf/h2-object-lods) */
+			after every finest one) */
 			if ((grown = realloc(entries, (unsigned long)(entry_count + 1) * sizeof(*entries))) != NULL)
 			{
 				entries = grown;
@@ -2907,6 +2996,14 @@ H2_ALIGN static boolean h2w_node_folds(char const *name, int fold)
 	return FALSE;
 }
 
+/* the Elite's first-person arms: the Arbiter's on a campaign level, the multiplayer Elite's on a multiplayer one */
+H2_ALIGN static long h2w_elite_arms(struct h2_cache *cache)
+{
+	long arms = h2v_tag_named(cache, 'mode', "objects\\characters\\dervish\\fp\\fp");
+
+	return arms != NONE ? arms : h2v_tag_named(cache, 'mode', "objects\\characters\\elite\\fp_arms\\fp_arms");
+}
+
 /* how far a first-person arms' nodes fold (h2w_node_folds) to leave the gun
 (render model tag gun) room among this engine's nodes: the arms' tag arms */
 H2_ALIGN static int h2w_arms_fold(struct h2_cache *cache, long arms, long gun)
@@ -2975,7 +3072,7 @@ H2_ALIGN static boolean h2w_model_add_renamed(struct build *build, struct h2w_mo
 	{
 		return FALSE;
 	}
-	/* (perf/h2-object-lods: the first render model's distances the
+	/* (the first render model's distances the
 	object's - a vehicle's hull's, its turret then drawn by them) */
 	if (m->levels && !m->reduce_known)
 	{
@@ -3201,7 +3298,7 @@ H2_ALIGN static boolean h2w_model_add_renamed(struct build *build, struct h2w_mo
 	the detail asked for -, each section once: the finest sections added
 	first, in the regions' order as before, then each coarser one
 	(model_level_effective: one drawing with the finest's shaders alone,
-	else the next finer level's drawn there) - perf/h2-object-lods) */
+	else the next finer level's drawn there)) */
 	{
 		short (*level_sections)[5] = region_count > 0 ? calloc((unsigned long)region_count, sizeof(*level_sections)) : NULL;
 		long *begin = malloc(((unsigned long)section_count + 1) * sizeof(long));
@@ -3287,7 +3384,7 @@ H2_ALIGN static boolean h2w_model_finish(struct build *build, struct h2w_model *
 
 	if (!model->part_count)
 		return FALSE;
-	/* (its finest level's parts' first - perf/h2-object-lods: the scale as
+	/* (its finest level's parts' first: the scale as
 	before -, then a coarser one's past it grows it) */
 	for (p = 0; p < 2 * model->part_count; p++)
 	{
@@ -4229,16 +4326,20 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 			int screen = (signed char)e[0x12];
 			unsigned char const *b;
 
-			if (screen < 0 || !h2_cache_block(cache, t.address + 0x24, 0x1C, &screen_count, &screens) || screen >= screen_count ||
-				!(b = h2_cache_at(cache, screens + 0x1C * screen, 0x1C)) || read16(b + 12) != 1 || read16(b + 14) != 1 ||
-				read16(b + 24) != 1 || read16(b + 26) != 1 || read16(e + 0x14) != 9)
+			/* (without a screen it moves nothing, but the set has it: the Elite's two SMGs. Its reach stays 0) */
+			if (screen >= 0)
 			{
-				continue;
+				if (!h2_cache_block(cache, t.address + 0x24, 0x1C, &screen_count, &screens) || screen >= screen_count ||
+					!(b = h2_cache_at(cache, screens + 0x1C * screen, 0x1C)) || read16(b + 12) != 1 || read16(b + 14) != 1 ||
+					read16(b + 24) != 1 || read16(b + 26) != 1 || read16(e + 0x14) != 9)
+				{
+					continue;
+				}
+				graph->pitch_and_turn_screen[set][0] = readf(b + 4);
+				graph->pitch_and_turn_screen[set][1] = readf(b + 8);
+				graph->pitch_and_turn_screen[set][2] = readf(b + 16);
+				graph->pitch_and_turn_screen[set][3] = readf(b + 20);
 			}
-			graph->pitch_and_turn_screen[set][0] = readf(b + 4);
-			graph->pitch_and_turn_screen[set][1] = readf(b + 8);
-			graph->pitch_and_turn_screen[set][2] = readf(b + 16);
-			graph->pitch_and_turn_screen[set][3] = readf(b + 20);
 		}
 		if (!h2w_animation_decode(build, animations + H2W_JMAD_ENTRY(cache) * i, node_count, &s))
 		{
@@ -4578,7 +4679,7 @@ H2_ALIGN static short const *h2w_material_stand_ins(struct h2_cache *cache, unsi
 			the hit region's material - an Elite's armored parts are
 			hard_metal_thin_cov_elite (an impact), its skinned ones
 			soft_organic_flesh_elite (a Battle Rifle round passes through,
-			WPN-4's overpenetrate); this engine's hit carries one
+			header rule 4's overpenetrate); this engine's hit carries one
 			type for the whole Elite, which h2_effects.c's table stands in
 			for with its flesh (blue blood). The body material - the Elite's
 			armor - is the region most of it is (4 of its 8 materials, the
@@ -4634,7 +4735,7 @@ H2_ALIGN static short const *h2w_material_stand_ins(struct h2_cache *cache, unsi
 
 /* the response (an element of in's, H2W_RESPONSE_NONE: none) a global
 material gets: the material's own, else its parent's, and so on up
-(WPN-3) */
+(header rule 3) */
 H2_ALIGN static signed char h2w_response_of_material(struct h2_cache *cache, struct h2w_responses const *in,
 	unsigned long materials, long material_count, short material)
 {
@@ -4653,7 +4754,7 @@ H2_ALIGN static signed char h2w_response_of_material(struct h2_cache *cache, str
 
 /* a Halo 2 projectile's (its proj at address) material responses read, and
 the one each of this engine's material types gets: Halo 2's for the global
-material standing for it (h2w_material_stand_ins), found as WPN-3 has it -
+material standing for it (h2w_material_stand_ins), found as header rule 3 has it -
 the material's own, else its
 parent's, and so on up; none at all: Halo 2's zero response, an impact */
 H2_ALIGN static void h2w_responses_read(struct h2_cache *cache, unsigned long address, struct h2w_responses *out)
@@ -4705,7 +4806,7 @@ H2_ALIGN static void h2w_responses_read(struct h2_cache *cache, unsigned long ad
 
 
 /* Halo 2's response (impact, fizzle, overpenetrate, attach, bounce, bounce
-as a dud, fizzle with a ricochet - WPN-3) as this
+as a dud, fizzle with a ricochet - header rule 3) as this
 engine's (disappear, detonate, reflect, overpenetrate, attach) */
 H2_ALIGN static short h2w_response_type(short response)
 {
@@ -4810,7 +4911,7 @@ H2_ALIGN static void h2w_projectile_read(struct h2_cache *cache, long tag, struc
 	p->minimum_velocity = h2w_read_real(cache, t.address + 0xDC);
 	p->maximum_range = h2w_read_real(cache, t.address + 0xE0);
 	/* (the detonation noise a short at 0xE4, the super detonation's count
-	of stuck projectiles at 0xE6 - WPN-11) */
+	of stuck projectiles at 0xE6 - header rule 11) */
 	p->super_detonation_count = h2w_read_short(cache, t.address + 0xE6);
 	p->detonation_damage = h2_cache_reference(cache, t.address + 0x100);
 	p->attached_detonation_damage = h2_cache_reference(cache, t.address + 0x108);
@@ -4981,6 +5082,8 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 
 			h2w_projectile_read(cache, h2_cache_reference(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0x8C),
 				&w->projectiles[1]);
+			w->second_heat_per_round = h2w_read_real(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0xA4);
+			w->second_age_per_round = h2w_read_real(cache, barrels + 0xEC * (unsigned long)w->second_barrel_index + 0xA8);
 		}
 		if (projectile != NONE && h2_cache_tag_get(cache, projectile, &model_tag))
 		{
@@ -5008,7 +5111,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 	/* its melee: the damage pyramid (0x1B0 width, 0x1B4 height, 0x1B8
 	depth: the width and height its extents at that depth in world units -
 	the kit's angles stored as tan(angle) x depth -, used halved over five
-	rays each way, WPN-2, units.c), its first hit's damage (0x1BC) and its lunge's (0x1EC) */
+	rays each way, header rule 2, units.c), its first hit's damage (0x1BC) and its lunge's (0x1EC) */
 	for (i = 0; i < 3; i++)
 		w->melee_pyramid[i] = h2w_read_real(cache, address + 0x1B0 + 4 * i);
 	for (i = 0; i < 2; i++)
@@ -5018,7 +5121,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 		struct h2_cache_tag d;
 
 		/* (a strike's entry - damage, then its self damage -, each
-		missing one the weapon's own: 0x190 and 0x198, WPN-2. A
+		missing one the weapon's own: 0x190 and 0x198, header rule 2. A
 		lunge without its own damage strikes with its melee's here) */
 		if (!i && damage == NONE)
 			damage = h2_cache_reference(cache, address + 0x190);
@@ -5039,7 +5142,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 			w->hit_flags[i] = h2_cache_read32(cache, d.address + 0x14);
 		}
 	}
-	/* (a sword's lunge: at its aim assist's target - WPN-5: the
+	/* (a sword's lunge: at its aim assist's target - header rule 5: the
 	target's autoaim level full, within the autoaim
 	angle 0x208 and range 0x20C) */
 	if (h2w_kinds[kind].sword)
@@ -5066,6 +5169,12 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 	w->movement_penalty[1] = h2w_read_real(cache, address + 0x234);
 	for (i = 0; i < 3; i++)
 		w->first_person_offset[i] = h2w_read_real(cache, address + 0x308 + 4 * i);
+	/* (Halo 2's "max movement acceleration", "max movement velocity", "max
+	turning acceleration", "max turning velocity" - the first-person sway's
+	rates, the same place in the Xbox's and MCC's weapons; the rocket
+	launcher's, brute shot's and flak cannon's 20 each, the rest none) */
+	for (i = 0; i < 4; i++)
+		w->sway[i] = h2w_read_real(cache, address + 0x2E0 + 4 * i);
 }
 
 H2_ALIGN static struct h2w_weapon *h2w_weapon_make(struct build *build, long kind)
@@ -5099,6 +5208,9 @@ H2_ALIGN static struct h2w_weapon *h2w_weapon_make(struct build *build, long kin
 	h2w_projectile_read(cache, NONE, &w->projectiles[1]);
 	/* (its tracking, 0x294: none, human - the rocket's lock -, plasma) */
 	w->tracking = h2w_read_short(cache, t.address + 0x294);
+	/* (its lightmap shadow mode, the object's short at 0x18 in the Xbox's and
+	the Master Chief Collection's layouts both: 0 default, 1 never, 2 always) */
+	w->shadow_mode = h2w_read_short(cache, t.address + 0x18);
 	snprintf(w->name, sizeof(w->name), "%s", tag_short_name(h2w_kinds[kind].h2));
 	h2w_model_begin(&w->world);
 	w->world.levels = TRUE;
@@ -5155,7 +5267,7 @@ H2_ALIGN static struct h2w_weapon *h2w_weapon_make(struct build *build, long kin
 		{
 			long elite_model = h2_cache_reference(cache, block + 0x10);
 			long elite_jmad = h2_cache_reference(cache, block + 0x10 + 8);
-			long elite_arms = h2v_tag_named(cache, 'mode', "objects\\characters\\dervish\\fp\\fp");
+			long elite_arms = h2w_elite_arms(cache);
 
 			h2w_model_begin(&w->first_person);
 			if (elite_arms != NONE && elite_model != NONE && elite_jmad != NONE &&
@@ -5176,7 +5288,7 @@ H2_ALIGN static struct h2w_weapon *h2w_weapon_make(struct build *build, long kin
 		{
 			long elite_model = h2_cache_reference(cache, block + 0x10);
 			long elite_jmad = h2_cache_reference(cache, block + 0x10 + 8);
-			long elite_arms = h2v_tag_named(cache, 'mode', "objects\\characters\\dervish\\fp\\fp");
+			long elite_arms = h2w_elite_arms(cache);
 
 			if (elite_arms != NONE && elite_model != NONE && elite_jmad != NONE &&
 				h2w_model_add(build, &w->first_person_elite, elite_arms, NULL, 5, h2w_arms_fold(cache, elite_arms, elite_model)) &&
@@ -5925,7 +6037,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		/* (a Halo 3 weapon's own row, h3pc7: never a Halo 2 level's) */
 		if (!strncmp(h2w_kinds[k].collection, "h3_", 3))
 			continue;
-		/* (menu round 4: the Xbox's main menu - its APPEARANCE screen's
+		/* (the Xbox's main menu - its APPEARANCE screen's
 		model holds the battle rifle (Spartan) or the plasma rifle (Elite), as
 		the retail captures show; mainmenu.map holds both weapons' models,
 		first-person models and graphs. HALO_H2_MENU_MODEL=0: neither) */
@@ -6087,7 +6199,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 H2_ALIGN static long h2_weapons_tag_count(void)
 {
 	return h2w.count * H2W_TAGS_PER_WEAPON + h2_vehicles_tag_count() + h2w.sound_count + H2W_GRENADE_COUNT + h2w.loop_count +
-		h2w.ammo_count + h2w.light_count + h2w.extra_grenades * H2W_EXTRA_GRENADE_TAGS;
+		h2w.ammo_count + h2w.light_count + h2w.extra_grenades * H2W_EXTRA_GRENADE_TAGS + (h2w.custom_powerup.model != NONE ? 1 : 0);
 }
 
 /* a Halo 3 level's extra grenades' first tag (from the weapons' first), after the muzzle lights */
@@ -6095,6 +6207,12 @@ H2_ALIGN static long h2w_extra_grenade_first(void)
 {
 	return h2w.count * H2W_TAGS_PER_WEAPON + h2_vehicles_tag_count() + h2w.sound_count + H2W_GRENADE_COUNT + h2w.loop_count +
 		h2w.ammo_count + h2w.light_count;
+}
+
+/* a Halo 3 level's custom powerup's tag (from the weapons' first), after the extra grenades */
+H2_ALIGN static long h2w_custom_powerup_first(void)
+{
+	return h2w_extra_grenade_first() + h2w.extra_grenades * H2W_EXTRA_GRENADE_TAGS;
 }
 
 /* (an extra grenade's tags, H2W_EXTRA_GRENADE_TAGS: their groups and names after its own) */
@@ -6140,6 +6258,13 @@ H2_ALIGN static void h2_weapons_tag_name(long index, unsigned long *group, char 
 {
 	struct h2w_weapon const *w;
 
+	/* (last: its custom powerup) */
+	if (h2w.custom_powerup.model != NONE && index == h2w_custom_powerup_first())
+	{
+		*group = 'eqip';
+		snprintf(text, size, "%s", H3_CUSTOM_POWERUP_NAME);
+		return;
+	}
 	/* (after the muzzle lights: a Halo 3 level's extra grenades) */
 	if (h2w.extra_grenades > 0 && index >= h2w_extra_grenade_first())
 	{
@@ -6564,7 +6689,7 @@ H2_ALIGN static long h2w_effect_damage_copy(struct region *r, unsigned long inst
 	added to its first event at its first location. Halo 2 damages the
 	area about every detonation by its projectile's detonation damage,
 	stuck or not - after the stuck one's parent takes its attached damage
-	(WPN-6); this engine's area damage is its
+	(header rule 6); this engine's area damage is its
 	detonation effect's damage part's (effects.c). HALO_H2_NO_DETONATION_PART:
 	none added, as before) */
 	if (damage_id != 0xFFFFFFFFUL && !damage_parts && event_count > 0 && events &&
@@ -6670,13 +6795,13 @@ H2_ALIGN static void h2w_damage_screen_flashes(struct h2_cache *cache, unsigned 
 			}
 		}
 	}
-	/* (h2-bugfix1, spec h2/render.md DF-1/DF-2, answers.md R8-7) an explosion's damage flash (a damage effect with an
+	/* an explosion's damage flash (a damage effect with an
 	area: its cutoff radius > 0 - the frag's and the rocket's measured, the Sentinels' rocket on 06a the same kind) is
 	pure red over the whole picture and the HUD, 0.59 strong as the damage lands, gone on the 23rd update: lighten, colour
 	(1, 1, 0, 0), maximum 0.59, 23 updates, faded linearly (the shape between INFERRED: 0.07 by the 22nd measured, 0.03
 	this way). Both the shielded and the unshielded flash (the frag's survived hit took the shield to 0 and the body 10).
 	Bullet, beam and melee flashes (no area) are not measured: their tags' strength and timing kept, their colour made
-	red too (DF-1 "pure red", "no yellow or olive at any point" - INFERRED for them, question 22): the 06a yellow wash
+	red too ("pure red", "no yellow or olive at any point" - INFERRED for them): the 06a yellow wash
 	was the Sentinel welder beam's own flash (its tag: alpha 0.3, colour 1.0 0.97 0.35) held on while the beam burned.
 	HALO_H2_DAMAGE_FLASH_RED=0: the tags' colours as before */
 	if (h2w_read_real(cache, damage + 4) <= 0.0f && !getenv("HALO_H2_NO_DAMAGE_FLASH"))
@@ -6790,7 +6915,7 @@ H2_ALIGN static void h2w_damage_camera(struct h2_cache *cache, unsigned long dam
 	period = h2w_read_real(cache, damage + 0xA0);
 	writef(region_at(r, shake + offsetof(struct camera_shake_definition, periodic_period)), period > 0.0f ? period : 1.0f);
 	writef(region_at(r, shake + offsetof(struct camera_shake_definition, periodic_weight)), h2w_read_real(cache, damage + 0xA4));
-	/* (Halo 2's shake radius, 0x64 - WPN-7: when it is past the damage radius, players
+	/* (Halo 2's shake radius, 0x64 - header rule 7: when it is past the damage radius, players
 	between the two are added to the area damage at no damage, their
 	screens shaken at 1 - distance / shake radius - the rocket's 12 against
 	its damage's 2 -: kept in the tag's unused area bytes, marked, for
@@ -6841,7 +6966,7 @@ H2_ALIGN static void h2w_damage_values_write(struct h2_cache *cache, struct regi
 	behind kills through the shield (MCC shared.map: strike, smash, slice and
 	dash melee 2; the tag test's real engine: "object is killed instantly" on
 	both species). The other values stay the stand-in's (harmless, emp are
-	not this lane's) */
+	not handled here) */
 	if ((short)read16(h2_cache_at(cache, d.address + 0x10, 2)) == 2)
 		write16(region_at(r, root + offsetof(struct damage_effect_definition, damage.side_effect)), 2);
 	/* its flags: Halo 2's first ten are this engine's; its headshots are
@@ -6855,7 +6980,7 @@ H2_ALIGN static void h2w_damage_values_write(struct h2_cache *cache, struct regi
 	bullet, grenade, high explosive, sniper, melee, flame, mounted weapon,
 	vehicle, plasma, needle), the kill's kind in Halo 2's kill lines
 	(h2_hud.c): the sniper rifle's and beam rifle's damage the sniper's, as
-	Halo 2 reports those two weapons' kills (WPN-8: damage reporting types
+	Halo 2 reports those two weapons' kills (header rule 8: damage reporting types
 	13 and 14 are "sniped") though their category is the
 	bullet's and plasma's */
 	{
@@ -6924,7 +7049,7 @@ H2_ALIGN static void h2w_projectile_values_write(struct region *r, unsigned long
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.initial_velocity)), p->velocity[0] * speed_scale / 30.0f);
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.final_velocity)), p->velocity[1] * speed_scale / 30.0f);
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.minimum_velocity)), p->minimum_velocity / 30.0f);
-	/* (its range; none: as far as its damage reaches, WPN-10: gone past
+	/* (its range; none: as far as its damage reaches, header rule 10: gone past
 	the air damage range's end) */
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.maximum_range)),
 		p->maximum_range > 0.0f || p->timer[1] > 0.0f ? p->maximum_range : p->air_damage_range[1]);
@@ -6994,7 +7119,7 @@ H2_ALIGN static void h2w_projectile_write(struct build *build, struct region *r,
 	long effect_damage = h2w_effect_damage_part(r, instances, stand_in_effect);
 	long super_damage = h2w_effect_damage_part(r, instances, stand_in_super);
 	/* ("faster when owned by player", bit 10: a player's at 1.5 times its
-	speed - WPN-9; every shot here a player's) */
+	speed - header rule 9; every shot here a player's) */
 	float speed_scale = (p->flags & (1UL << 10)) ? 1.5f : 1.0f;
 	unsigned long flags;
 	long damage_parts;
@@ -7356,7 +7481,7 @@ H2_ALIGN static void h2w_grenade_explosion_values_write(struct h2_cache *cache, 
 	{
 		h2w_damage_camera(cache, jd.address, r, damage_root, g->explosion.tag);
 		/* (its flashes Halo 2's: the kit grenade's full yellow, 0.7 for a
-		second, lit the whole screen from any blast in reach, the owner's
+		second, lit the whole screen from any blast in reach, seen in a
 		playtest) */
 		h2w_damage_screen_flashes(cache, jd.address, r, damage_root);
 	}
@@ -7535,7 +7660,7 @@ H2_ALIGN static void h2w_extra_grenades_pickup_text(struct region *r, unsigned l
 	}
 }
 
-/* (h3-gren1, data-equipment DE-1: at most 2 of each kind carried) a Halo 3
+/* (at most 2 of each kind carried) a Halo 3
 level's frag and plasma maximum counts (h2w.grenade_maximum, its globals')
 written into the kit globals' first two grenades; HALO_H3_GREN1_COUNTS=0:
 the kit's */
@@ -7756,6 +7881,225 @@ H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weap
 	f->overheated_heat_loss = w->heat[1] > 0.0f && w->heat[6] > 0.0f && w->heat[6] <= 1.0f ? w->heat[6] : 0.0f;
 }
 
+/* ---------- the shadow modes of the loaded level's other objects
+
+Halo 2 decides who casts a shadow by the object tag's lightmap shadow mode
+(the short at 0x18 in the Xbox's and the Master Chief Collection's layouts
+both: 0 default, 1 never, 2 always); by default only bipeds and vehicles
+cast one. Written on the loaded definitions as a level loads, so a level
+made by an older builder gets it too:
+- equipment (grenades, ammunition, powerups) casts none unless "always";
+- a vehicle set to "never" casts none, and neither does its gun (a weapon
+  of its own here, a part of the vehicle in Halo 2);
+- scenery, machines and controls (Halo 2's scenery, crates and devices) set
+  to "always" are marked to cast one after all (objects.c: this engine
+  makes them shadowless by type).
+HALO_H2_SHADOW_MODE_OLD=1: as before; HALO_H2_SHADOW_MODE_LOG=1 says what
+was written */
+
+/* the mode of the Halo 2 tag at an address; NONE: cannot be read */
+H2_ALIGN static short h2w_shadow_mode_at(struct h2_cache *cache, unsigned long address)
+{
+	unsigned char const *mode = h2_cache_at(cache, address + 0x18, 2);
+
+	return mode ? (short)read16(mode) : NONE;
+}
+
+/* the Halo 2 object tag of one of these groups whose short name is the name
+given, or the name's beginning before a space (a made variant's "<name>
+<variant>"); NONE: no such tag */
+H2_ALIGN static long h2w_shadow_tag_named(struct h2_cache *cache, unsigned long const *groups, int group_count, char const *name)
+{
+	long count = h2_cache_tag_count(cache), i, loose = NONE;
+
+	for (i = 0; i < count; i++)
+	{
+		struct h2_cache_tag t;
+		char const *path, *leaf;
+		size_t length;
+		int g;
+
+		if (!h2_cache_tag_get(cache, i, &t))
+			continue;
+		for (g = 0; g < group_count && groups[g] != t.group_tag; g++)
+			;
+		if (g == group_count || !(path = h2_cache_tag_name(cache, i)))
+			continue;
+		leaf = tag_short_name(path);
+		length = strlen(leaf);
+		if (!strcmp(leaf, name))
+			return i;
+		if (loose == NONE && length && !strncmp(leaf, name, length) && name[length] == ' ')
+			loose = i;
+	}
+	return loose;
+}
+
+H2_ALIGN static short h2w_shadow_mode_named(struct h2_cache *cache, unsigned long const *groups, int group_count, char const *name)
+{
+	struct h2_cache_tag t;
+	long tag = h2w_shadow_tag_named(cache, groups, group_count, name);
+
+	return tag != NONE && h2_cache_tag_get(cache, tag, &t) ? h2w_shadow_mode_at(cache, t.address) : NONE;
+}
+
+/* the distance a Halo 2 object's shadow begins to fade at: its model tag's
+(the object's reference at 0x34) "shadow fade distance" choice, the short
+at 0x4C, among its five level of detail distances, the reals from 0x34
+(super low first): choice 0 the last of them, 3 the second, 4 and 5 none.
+Kept for the loaded definition (h2_shadows.c) */
+H2_ALIGN static void h2w_shadow_fade_read(struct h2_cache *cache, long tag, long loaded_index)
+{
+	struct h2_cache_tag t, model;
+	unsigned char const *fields;
+	short choice;
+	float start;
+
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_cache_tag_get(cache, h2_cache_reference(cache, t.address + 0x34), &model) ||
+		model.group_tag != 'hlmt' || !(fields = h2_cache_at(cache, model.address + 0x34, 0x1A)))
+	{
+		return;
+	}
+	choice = (short)read16(fields + 0x18);
+	if (choice >= 0 && choice <= 3)
+		start = readf(fields + 4 * (4 - choice));
+	else
+		start = -1.0f;
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+		platform_log("h2 shadow fade: %s: distances %.2f %.2f %.2f %.2f %.2f, choice %d: from %.2f (%s)", tag_get_name(loaded_index),
+			readf(fields), readf(fields + 4), readf(fields + 8), readf(fields + 12), readf(fields + 16), (int)choice, start,
+			h2_cache_is_mcc(cache) ? "mcc" : "xbox");
+	if (start >= 0.0f && start < 100000.0f)
+		h2_shadows_fade_set(loaded_index, start);
+}
+
+/* a loaded definition's flags by a mode: whether it casts, and Halo 2's
+"always" kept for the types this engine makes shadowless */
+H2_ALIGN static void h2w_shadow_mode_write(unsigned long group, long index, short mode, boolean casts_by_default)
+{
+	struct object_definition *definition = (struct object_definition *)tag_get(group, index);
+	boolean casts = mode == 2 || (mode != 1 && casts_by_default);
+
+	if (!definition)
+		return;
+	SET_FLAG(definition->object.flags, _object_does_not_cast_shadow_bit, !casts);
+	SET_FLAG(definition->object.flags, _object_mcc_cast_shadow_by_default_bit, mode == 2);
+	if (getenv("HALO_H2_SHADOW_MODE_LOG"))
+		platform_log("h2 shadow mode: loaded %s: mode %d, %s", tag_get_name(index), (int)mode, casts ? "casts" : "casts none");
+}
+
+H2_ALIGN static void h2w_shadow_modes_map_loaded(struct h2_cache *cache)
+{
+	static unsigned long const vehicle_groups[] = { 'vehi' };
+	static unsigned long const equipment_groups[] = { 'eqip' };
+	static unsigned long const biped_groups[] = { 'bipd' };
+	static unsigned long const scenery_groups[] = { 'scen', 'bloc', 'mach', 'ctrl', 'lifi' };
+	static unsigned long const made_scenery[] = { 'scen', 'mach', 'ctrl' };
+	struct tag_iterator iterator;
+	long index;
+	int g;
+
+	/* (a Halo 3 level's tags are laid out their own way: not read here) */
+	if (getenv("HALO_H2_SHADOW_MODE_OLD") || h3_weapons_grenades_h3())
+		return;
+	tag_iterator_new(&iterator, 'vehi');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		short mode;
+
+		if (!name || strncmp(name, "h2\\vehicles\\", 12))
+			continue;
+		mode = h2w_shadow_mode_named(cache, vehicle_groups, 1, name + 12);
+		if (mode != NONE)
+			h2w_shadow_mode_write('vehi', index, mode, TRUE);
+		h2w_shadow_fade_read(cache, h2w_shadow_tag_named(cache, vehicle_groups, 1, name + 12), index);
+	}
+	tag_iterator_new(&iterator, 'bipd');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+
+		if (name && !strncmp(name, "h2\\", 3))
+		{
+			/* (the builder's Spartan is Halo 2's masterchief) */
+			char const *leaf = tag_short_name(name);
+			long tag = h2w_shadow_tag_named(cache, biped_groups, 1, !strcmp(leaf, "spartan_mp") ? "masterchief_mp" :
+				!strcmp(leaf, "spartan") ? "masterchief" : leaf);
+
+			h2w_shadow_fade_read(cache, tag, index);
+		}
+	}
+	tag_iterator_new(&iterator, 'weap');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		char vehicle[96];
+		size_t length;
+
+		if (!name || strncmp(name, "h2\\vehicles\\", 12) || (length = strlen(name + 12)) <= 4 || length >= sizeof(vehicle) ||
+			strcmp(name + 12 + length - 4, " gun"))
+		{
+			continue;
+		}
+		memcpy(vehicle, name + 12, length - 4);
+		vehicle[length - 4] = 0;
+		if (h2w_shadow_mode_named(cache, vehicle_groups, 1, vehicle) == 1)
+			h2w_shadow_mode_write('weap', index, 1, TRUE);
+	}
+	tag_iterator_new(&iterator, 'eqip');
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		char const *name = tag_get_name(index);
+		short mode = NONE;
+		char box[96];
+		long k;
+
+		if (!name)
+			continue;
+		for (k = 0; k < H2W_POWERUP_COUNT && mode == NONE; k++)
+		{
+			if (!strcmp(name, h2w_powerups[k].ce))
+				mode = h2w_shadow_mode_named(cache, equipment_groups, 1, tag_short_name(h2w_powerups[k].h2));
+		}
+		for (k = 0; k < H2W_GRENADE_COUNT && mode == NONE; k++)
+		{
+			if (!strcmp(name, h2w_grenades[k].ce))
+				mode = h2w_shadow_mode_named(cache, equipment_groups, 1, tag_short_name(h2w_grenades[k].h2_model));
+		}
+		/* (a made ammunition box, "h2\weapons\<weapon> ammo": Halo 2's
+		"<weapon>_ammo" where one is so named, else the default) */
+		if (mode == NONE && !strncmp(name, "h2\\weapons\\", 11) && strlen(name + 11) < sizeof(box))
+		{
+			char *c;
+
+			snprintf(box, sizeof(box), "%s", name + 11);
+			for (c = box; *c; c++)
+				*c = *c == ' ' ? '_' : *c;
+			mode = h2w_shadow_mode_named(cache, equipment_groups, 1, box);
+		}
+		h2w_shadow_mode_write('eqip', index, mode == NONE ? 0 : mode, FALSE);
+	}
+	for (g = 0; g < (int)(sizeof(made_scenery) / sizeof(made_scenery[0])); g++)
+	{
+		tag_iterator_new(&iterator, made_scenery[g]);
+		while ((index = tag_iterator_next(&iterator)) != NONE)
+		{
+			char const *name = tag_get_name(index);
+			short mode;
+
+			if (!name || strncmp(name, "h2\\objects\\", 11))
+				continue;
+			mode = h2w_shadow_mode_named(cache, scenery_groups, (int)(sizeof(scenery_groups) / sizeof(scenery_groups[0])), name + 11);
+			if (mode == 1 || mode == 2)
+				h2w_shadow_mode_write(made_scenery[g], index, mode, FALSE);
+			if (mode == 2)
+				h2w_shadow_fade_read(cache, h2w_shadow_tag_named(cache, scenery_groups,
+					(int)(sizeof(scenery_groups) / sizeof(scenery_groups[0])), name + 11), index);
+		}
+	}
+}
+
 /* the loaded level's (h2_weapon_fields_map_loaded): read from its MCC map
 as it loads - a level loaded from its file has its weapons' fields too, not
 only one made in this session (Nov 3 2026: they were filled only as a level
@@ -7918,7 +8262,7 @@ H2_ALIGN static void h2w_loaded_values_write(struct region *loaded, struct h2_ca
 			h2w_loaded_damage(loaded, cache, made, k ? H2W_SLOT_LUNGE_RESPONSE : H2W_SLOT_MELEE_RESPONSE, name, w->response_tags[k], NONE);
 		}
 		h2w_melee_root_values_write(loaded, (unsigned long)H2_XA(definition) - loaded->link, w);
-		/* (h2-build10, spec h2/combat-damage.md D-M1: an AI's strike is its weapon's melee effect - "non-players use
+		/* (an AI's strike is its weapon's melee effect - "non-players use
 		melee damage" set on a weapon with Halo 2's melee, at load only (no rebuild; HALO_H2_AI_MELEE=0: not set, as
 		before). The strike itself: h2_ai_melee.c) */
 		{
@@ -8123,6 +8467,7 @@ void h2_weapon_fields_map_loaded(char const *map_name)
 		h2w_projectile_read(cache, NONE, &w->projectiles[1]);
 		snprintf(w->name, sizeof(w->name), "%s", tag_short_name(h2w_kinds[kind].h2));
 		h2w_weapon_values_read(cache, t.address, kind, w);
+		w->shadow_mode = h2w_read_short(cache, t.address + 0x18);
 		loop_frames += h2w_loop_frames_patch(cache, t.address, made);
 		/* its values written again on the loaded tags (the level's file
 		may be of an older builder: a value fixed here needs no new level) */
@@ -8217,6 +8562,8 @@ void h2_weapon_fields_map_loaded(char const *map_name)
 	/* the vehicles' own values (h2_vehicles.c) */
 	if (values)
 		values_written += h2v_values_map_loaded(cache, &loaded);
+	/* (the other objects' shadows by their tags' modes) */
+	h2w_shadow_modes_map_loaded(cache);
 	if (w)
 		free(w);
 	h2_cache_close(cache);
@@ -8664,7 +9011,7 @@ H2_ALIGN static void h2w_trigger_values_write(struct region *r, unsigned long ro
 		/* (Halo 2's latch: one shot - one burst - a pull; its
 		latch-zoom, 4, the battle rifle's and carbine's, latches too:
 		MCC's battle rifle fires one 3-round burst a pull, held or
-		tapped - the owner's Outskirts footage) */
+		tapped - Outskirts footage) */
 		if (w->trigger_behavior == 1 || w->trigger_behavior == 4 || w->trigger_behavior == 5)
 			flags |= FLAG(_weapon_trigger_latched_bit);
 		else
@@ -8756,6 +9103,28 @@ H2_ALIGN static void h2w_trigger_values_write(struct region *r, unsigned long ro
 		333 rounds - eleven seconds of its beam) */
 		if (w->rounds_loaded <= 0 && w->age_per_round > 0.0f)
 			writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, age_generated_per_round)), w->age_per_round);
+		/* (a battery weapon's second trigger, its second barrel's heat and
+		age a round where it has them: the plasma pistol's charged bolt
+		takes 0.15 of its battery and all its heat, Halo 2's - the kit's
+		0.11 left nine charged shots in a battery where Halo 2 has six) */
+		if (!w->h3 && w->rounds_loaded <= 0 && w->second_barrel_index != NONE &&
+			(long)read32(region_at(r, root + offsetof(struct weapon_definition, weapon.triggers))) > 1)
+		{
+			unsigned long second = triggers + sizeof(struct weapon_trigger_definition);
+
+			if (getenv("HALO_H2_WEAPON_LOG"))
+				platform_log("h2 weapon fields: %s second trigger: heat %.3f a round -> %.3f, age %.4f a round -> %.4f", w->name,
+					readf(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round))),
+					w->second_heat_per_round > 0.0f && w->second_heat_per_round <= 1.0f ? w->second_heat_per_round :
+						readf(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round))),
+					readf(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round))),
+					w->second_age_per_round > 0.0f && w->second_age_per_round <= 1.0f ? w->second_age_per_round :
+						readf(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round))));
+			if (w->second_heat_per_round > 0.0f && w->second_heat_per_round <= 1.0f)
+				writef(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round)), w->second_heat_per_round);
+			if (w->second_age_per_round > 0.0f && w->second_age_per_round <= 1.0f)
+				writef(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round)), w->second_age_per_round);
+		}
 		/* (a player's projectile starting at Halo 2's barrel offset,
 		where it has one - the Sentinel Beam's beam from its muzzle, not
 		the eye: its contrail drawn from there; the rest keep the
@@ -8794,6 +9163,22 @@ level is made and again as one is loaded (h2_weapons_map_loaded), the same
 writes: none of them reads what another wrote */
 H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned long root, struct h2w_weapon const *w)
 {
+	/* (its shadow as Halo 2 decides it: by default only bipeds and vehicles
+	cast one, so a weapon lying in the world casts none unless its tag's
+	lightmap shadow mode is "always" - the ball, the Brute Shot. This
+	engine's weapons all cast one unless the definition says not.
+	HALO_H2_SHADOW_MODE_OLD=1: as before) */
+	if (!getenv("HALO_H2_SHADOW_MODE_OLD"))
+	{
+		unsigned char *flags = region_at(r, root + offsetof(struct object_definition, object.flags));
+		unsigned short value = (unsigned short)read16(flags);
+
+		if (w->shadow_mode == 2)
+			value &= (unsigned short)~FLAG(_object_does_not_cast_shadow_bit);
+		else
+			value |= FLAG(_object_does_not_cast_shadow_bit);
+		write16(flags, (short)value);
+	}
 	/* (lying in a multiplayer game at its own size: the game engine
 	draws an item there at its item scale, the kit's 1.8 - Halo 2 does
 	not; HALO_H2_ITEM_KIT_SCALE keeps it, a test's) */
@@ -8921,6 +9306,23 @@ H2_ALIGN static void h2w_root_point(struct h2w_model const *m, float const *poin
 
 	for (k = 0; k < 3; k++)
 		out[k] = m->node_count > 0 ? inverse[k] * point[0] + inverse[3 + k] * point[1] + inverse[6 + k] * point[2] + inverse[9 + k] : point[k];
+}
+
+/* a marker at a Halo 3 powerup's object's origin, the middle of its shell - its root node hangs under it -, where its
+effects are (h3_effects.inc's h3fx_powerup_purposes) */
+H2_ALIGN static void h2w_powerup_centre_marker(struct h2w_model *m)
+{
+	static float const origin[3] = { 0.0f, 0.0f, 0.0f };
+	struct h2w_marker *made = &m->markers[m->marker_count];
+
+	if (m->marker_count >= H2W_MAXIMUM_MARKERS)
+		return;
+	memset(made, 0, sizeof(*made));
+	snprintf(made->name, sizeof(made->name), "%s", H3_POWERUP_CENTRE_MARKER);
+	made->rotation[3] = 1.0f;
+	h2w_root_point(m, origin, made->translation);
+	made->permutation_plus1 = 1;  /* (its shell's one permutation: "every permutation" is found by none on a Halo 3 level) */
+	m->marker_count++;
 }
 
 /* A Halo 3 level's powerup: Halo 3's model takes the kit's model's place on
@@ -9059,7 +9461,7 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 		}
 	}
 	h2w_grenades_write(build, r, instances, first);
-	/* (h3-gren1) a Halo 3 level's frag and plasma maximum counts */
+	/* a Halo 3 level's frag and plasma maximum counts */
 	h2w_grenade_maximum_write(r, instances, first);
 	/* a Halo 3 level's spike and firebomb grenades: kit-style pairs of
 	their own, the globals' grenades four */
@@ -9073,7 +9475,10 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 		if (h2w.powerups[i].model == NONE || !root)
 			continue;
 		if (h2w.powerup_keeps_reach[i])
+		{
+			h2w_powerup_centre_marker(&h2w.powerups[i]);
 			h2w_powerup_kit_frame(r, instances, root, &h2w.powerups[i], kit_centre);
+		}
 		h2w_model_write(r, h2w_root(r, instances, model_first + h2w.powerups[i].model), &h2w.powerups[i]);
 		region_reference(r, root + offsetof(struct equipment_definition, object.model), 'mode', tag_id(model_first + h2w.powerups[i].model));
 		if (h2w.powerup_keeps_reach[i])
@@ -9087,6 +9492,33 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 		if (h2w.powerup_sound[i] != NONE)
 			region_reference(r, root + offsetof(struct equipment_definition, equipment.pickup_sound), 'snd!',
 				tag_id(first + h2w_sound_first() + h2w.powerup_sound[i]));
+	}
+	/* a Halo 3 level's custom powerup: the kit's camouflage's equipment, Halo 3's model on it */
+	if (h2w.custom_powerup.model != NONE && h2w.powerup_equipment[0] >= 0)
+	{
+		unsigned long kit = h2w_root(r, instances, h2w.powerup_equipment[0]), instance = instances + XBOX_TAG_INSTANCE_SIZE *
+			(unsigned long)(first + h2w_custom_powerup_first());
+		/* (the kit's block of attachments is the blue one's by now or later: h2fx_attachments_write makes each its own) */
+		unsigned long root = kit ? h2w_tag_copy(r, kit, sizeof(struct equipment_definition), 'eqip') : region_alloc(r, sizeof(struct equipment_definition));
+
+		if (!r->b.failed)
+		{
+			write32(region_at(r, instance + 20), r->link + root);
+			write32(region_at(r, instance + 4), 'item');
+			write32(region_at(r, instance + 8), 'obje');
+			/* (its ground point the blue one's, whose equipment this is a copy of: the three shells are alike) */
+			h2w_powerup_centre_marker(&h2w.custom_powerup);
+			for (i = 0; i < h2w.powerups[0].marker_count && h2w.powerup_keeps_reach[0] && h2w.powerups[0].model != NONE; i++)
+			{
+				if (!strcmp(h2w.powerups[0].markers[i].name, "ground point") && h2w.custom_powerup.marker_count < H2W_MAXIMUM_MARKERS)
+				{
+					h2w.custom_powerup.markers[h2w.custom_powerup.marker_count++] = h2w.powerups[0].markers[i];
+					h2w.custom_powerup.ground_on_first_permutation = TRUE;
+				}
+			}
+			h2w_model_write(r, h2w_root(r, instances, model_first + h2w.custom_powerup.model), &h2w.custom_powerup);
+			region_reference(r, root + offsetof(struct equipment_definition, object.model), 'mode', tag_id(model_first + h2w.custom_powerup.model));
+		}
 	}
 	/* the globals' multiplayer weapons (the list the game engines start
 	players with and weapon sets choose from, the assault rifle first): each
@@ -9307,7 +9739,7 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 				starts a trigger's firing effects at the element after its
 				index, 0 at first, so the second element serves the first
 				shot; with the sound first, each battle rifle burst's sound
-				came on its third round, 0.13 s late - owner playtest Oct 30) */
+				came on its third round, 0.13 s late - seen in a playtest) */
 				short sound = w->burst_shots > 1 ? (k == 1 ? w->firing_sounds[0] : NONE) :
 					k < w->firing_effect_count ? w->firing_sounds[k] : w->firing_sounds[0];
 
@@ -9372,13 +9804,24 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 			for (c = 0; c < 3; c++)
 				writef(region_at(r, root + offsetof(struct weapon_definition, weapon.port_first_person_offset) + 4 * c), w->first_person_offset[c]);
 		}
+		/* (its first-person sway's rates, in hundredths: first_person_weapons.c, h2_dual_fp.c's h2_fp_sway_rate) */
+		{
+			unsigned long packed[4];
+			int c;
+
+			for (c = 0; c < 4; c++)
+				packed[c] = w->sway[c] > 0.0f && w->sway[c] < 655.0f ? (unsigned long)(w->sway[c] * 100.0f + 0.5f) : 0;
+			write32(region_at(r, root + offsetof(struct weapon_definition, weapon.port_first_person_sway_movement)), packed[0] | (packed[1] << 16));
+			write32(region_at(r, root + offsetof(struct weapon_definition, weapon.interface_definition.port_first_person_sway_turning)),
+				packed[2] | (packed[3] << 16));
+		}
 		h2w_melee_write(build, r, instances, root, weapon_index, w);
 		/* (a Halo 3 melee weapon's strike explosion - the gravity hammer's) */
 		if (w->h3)
 			h3_weapons_melee_area_write(r, instances, root, weapon_index, w);
 		/* its ready effect: Halo 2's where it has one (h2_effects.c fills the
 		slot: the sword's blade_activate_fp ignites it with its sound as it is
-		picked up or drawn - owner playtest Oct 30 item 3 -, the SMG's and
+		picked up or drawn - seen in a playtest -, the SMG's and
 		needler's "ready"); none where Halo 2 has none (the kit stand-in's
 		own left behind) */
 		{

@@ -87,7 +87,7 @@ highlight, scaled by the light's overbrightness (1, 2 or 4; the lightmap
 pass's doubling "to emulate stupid bug that the artists like"); the
 objects' light here is already doubled (the lighting's, h2_lighting.c), the
 light's specular colour and overbrightness are not in any tag the H2EK has
-- their product the one factor chosen against the owner's MCC frames with
+- their product the one factor chosen against the MCC frames with
 the pass drawn as Halo 2's: 1.5 (6 was chosen before, when the pass's tint
 ran to the glancing colour over the whole gun; the first-person SMG and
 battle rifle were chrome, and at 2.5 their flat tops still a white band;
@@ -96,9 +96,9 @@ green with the hood's highlights alone); and their environment maps' gain
 (HALO_H2_MODEL_SPECULAR, HALO_H2_MODEL_ENV) */
 /* the level's lightmap relief (its bump map's directional term): Halo 2's
 pass's term (h2_lighting.h: the map's own shader), scale 1. It was 2 from Oct, chosen by
-eye against the owner's MCC Zanzibar frames; measured against the real
-engine (the H2EK's halo2_tag_test, the same cameras, 26 views on 6 maps,
-~/halo-test-out/h2acc-render-runs) scale 1 is the closer on every one: the
+eye against the MCC Zanzibar frames; measured against the real
+engine (the H2EK's halo2_tag_test, the same cameras, 26 views on 6 maps)
+scale 1 is the closer on every one: the
 mean pixel difference 11.6 -> 10.3 grey levels, the surfaces' fine contrast
 (a 9-pixel high pass) 1.2-1.4x the real engine's at 2, 0.9-1.1x at 1 (the
 doubled term darkened every bump's slopes: Burial Mounds' rock 0.87 of the
@@ -115,7 +115,7 @@ pass reads the same program for every template, but its mask is the
 texaccum's alpha, which the environment mapped templates' own passes write
 (their reflection's mask), not the base map's alpha this engine masks by;
 whole, the plasma rifle's body blew out white at 1.5 - 0.15 was chosen
-with the brightness at 6 (0.9 whole), 0.3 here (0.45): the owner's frames'
+with the brightness at 6 (0.9 whole), 0.3 here (0.45): the reference frames'
 plasma rifle, a mild purple sheen) */
 #define H2_MODEL_ENV_SPECULAR 0.3f
 #define H2_MODEL_ENVIRONMENT_GAIN 1.0f
@@ -199,6 +199,40 @@ int h2_material_level_relief(void)
 	return relief;
 }
 
+/* whether a Halo 2 level's reflection is drawn as Halo 2's template passes
+draw it (lightmap_tex_env_detail's math, read from the map's pass tags):
+the cube map times a tint and a brightness, each between the facing and the
+glancing value by N.E itself, masked by the light there. This engine's own
+pass squares N.E and uses the tint to choose between the cube map and its
+eighth power. HALO_H2_ENV_OLD=1: this engine's */
+boolean h2_material_reflection_as_halo2(void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+		setting = getenv("HALO_H2_ENV_OLD") == NULL;
+	return setting != 0;
+}
+
+/* (rasterizer_xbox_environment.c, the reflection pass's program built) a
+Halo 2 level's shader's: stage 1 keeps N.E (not its square), stage 4 the
+cube map times the tint. FALSE: no reflection is drawn - the templates whose
+reflection the builder found masked out */
+boolean h2_material_reflection_program(
+	struct h2_material_extension const *extension,
+	void *pixel_shader)
+{
+	struct pixel_shader_definition *ps = (struct pixel_shader_definition *)pixel_shader;
+
+	if (!extension || !h2_material_reflection_as_halo2())
+		return TRUE;
+	if (extension->flags & _h2_material_env_masked_out_bit)
+		return FALSE;
+	ps->rgb_inputs[1] = INPUTS(IN_R0, IN_ONE, IN_R1, IN_R1);
+	ps->rgb_inputs[4] = INPUTS(IN_R0, IN_T3, IN_ZERO, IN_ZERO);
+	return TRUE;
+}
+
 /* the lightmap pass's program (lightmap present, no self-illumination) for a
 shader with the extension: TRUE written to pixel_shader; material_color its
 colour (the final combiner's constant 0) */
@@ -256,6 +290,21 @@ boolean h2_material_lightmap_program(
 	ps->final_combiner_inputs_abcd = INPUTS(IN_R0, IN_C0, IN_ZERO, IN_ZERO);
 	ps->final_combiner_inputs_efg = INPUTS(IN_ZERO, IN_ZERO, IN_T0 | IN_ALPHA, IN_ZERO);
 	ps->final_combiner_constant_0 = material_color;
+	/* (the alpha the later passes are masked by - the reflection's, the
+	speculars': Halo 2's lightmap passes write it times the light there,
+	min(1, 0.753 (r + g + b)) of the lit texel, so a reflection fades where
+	the lightmap is dark. An alpha tested shader's alpha stays the test's.
+	HALO_H2_ENV_OLD=1: the bump map's alpha alone) */
+	if (!alpha_tested && h2_material_reflection_as_halo2())
+	{
+		ps->combiner_count = 6 | 0x1000;    /* (each stage its own constant 0) */
+		ps->constant_0[4] = 0x00C0C0C0UL;
+		ps->rgb_inputs[4] = INPUTS(IN_R0, IN_C0, IN_ZERO, IN_ZERO);
+		ps->rgb_outputs[4] = OUT_AB_DOT | OUT_AB(IN_R1);
+		ps->alpha_inputs[5] = INPUTS(IN_R1, IN_T0 | IN_ALPHA, IN_ZERO, IN_ZERO);
+		ps->alpha_outputs[5] = OUT_AB(IN_R1);
+		ps->final_combiner_inputs_efg = INPUTS(IN_ZERO, IN_ZERO, IN_R1 | IN_ALPHA, IN_ZERO);
+	}
 	return TRUE;
 }
 

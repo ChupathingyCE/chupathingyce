@@ -82,7 +82,7 @@ enum
 	PHANTOM_OBJECTS_MAXIMUM = 32,
 	/* the scenario's placements of the kinds (those the level has no
 	object for kept: static_frames) */
-	PHANTOM_PLACEMENTS_MAXIMUM = 64, /* (04a has 34 phantom machine placements: 32 dropped the last ones - h2-play2) */
+	PHANTOM_PLACEMENTS_MAXIMUM = 64, /* (04a has 34 phantom machine placements: 32 dropped the last ones) */
 	/* who is in one, remembered for the log */
 	PHANTOM_RIDERS_MAXIMUM = 64
 };
@@ -135,18 +135,36 @@ enum
 their placements: the block, the size of one) */
 static unsigned long const h2_scenario_palettes[] = { 0x58, 0x330, 0xB0 };
 
-/* (h2-r4) the scenario's crates' short names (its crate palette, 0x330): the
+/* the scenario's crates' short names (its crate palette, 0x330): the
 objects h2_level.c makes of them are "h2\objects\<name>" scenery, which
 h2_crates_thrown_push moves when a blast throws them (retail's are physics
-objects: 01b's bulkhead blasts throw the trashcan and a chair, xemu) */
+objects: 01b's bulkhead blasts throw the trashcan and a chair) */
 static struct { short count; char names[96][48]; } h2_crate_names;
 static unsigned long const h2_scenario_placements[][2] = { { 0x50, 0x5C }, { 0x328, 0x4C }, { 0xA8, 0x48 } };
+
+/* the sizes of the map's objects' bodies, by their tags' short names: the
+largest size (a rigid body's, 0x1E of its 0xA0) in each object's physics
+model, those of none or of size 0 left out; and the definitions last asked */
+static struct
+{
+	short count;
+	char names[512][40];
+	unsigned char sizes[512];
+	long asked[64];
+	short asked_size[64];
+	boolean asked_valid[64];
+} h2_body_sizes;
 
 /* ---------- structures */
 
 struct phantom_type
 {
 	unsigned long flags;
+	/* (0x04, 0x05) the sizes of body it acts on, least and most: a body's
+	size is its physics model's rigid body's (0x1E; an object of several: the
+	largest; of none: 0). Every lift's is 0..6 - all of them; Midship's
+	holding volume's 6..6: its platform, not the shotgun beside it */
+	unsigned char minimum_size, maximum_size;
 	char marker[32];
 	real hookes_law;
 	real dead_radius;
@@ -188,7 +206,7 @@ struct phantom_kind
 	struct phantom_shape shapes[PHANTOM_SHAPES_MAXIMUM];
 	short plane_count;
 	real planes[PHANTOM_PLANES_MAXIMUM][4];
-	boolean tick_start; /* (Halo 3 man cannons, physics round 10: inside by where the update started too - h3_phys_cannon_kind) */
+	boolean tick_start; /* (Halo 3 man cannons: inside by where the update started too - h3_phys_cannon_kind) */
 };
 
 /* where a phantom's object is: its place, its axes and scale, and the
@@ -223,7 +241,7 @@ static struct
 	short placement_kinds[PHANTOM_PLACEMENTS_MAXIMUM];
 	struct phantom_frame placements[PHANTOM_PLACEMENTS_MAXIMUM];
 	boolean placement_static[PHANTOM_PLACEMENTS_MAXIMUM];
-	/* (h2-play2) a machine's placement: never a fixed volume once its object was seen (destroyed, or its BSP unloaded),
+	/* a machine's placement: never a fixed volume once its object was seen (destroyed, or its BSP unloaded),
 	nor when the placement starts "initially off" - a powered-off device does not come back as an always-on phantom */
 	boolean placement_device[PHANTOM_PLACEMENTS_MAXIMUM];
 	boolean placement_initially_off[PHANTOM_PLACEMENTS_MAXIMUM];
@@ -232,7 +250,7 @@ static struct
 	/* (the log) who was in one last tick */
 	short rider_count;
 	long riders[PHANTOM_RIDERS_MAXIMUM];
-	/* (h2-build10, BC-3) the bipeds that glided out of a box, still in the air: their speed along the ground when
+	/* the bipeds that glided out of a box, still in the air: their speed along the ground when
 	they left it, kept until they land (a ballistic fall, not steered) */
 	short glider_count;
 	long gliders[PHANTOM_RIDERS_MAXIMUM];
@@ -250,10 +268,10 @@ static int h2_phantoms_log_level(void)
 	return level;
 }
 
-/* (h2-build10, spec h2/boarding-craft.md BC-2/BC-3, answers.md R9-4: 01b's boarding ejector) a phantom type that names
+/* (01b's boarding ejector) a phantom type that names
 no ordinary marker takes its direction from its alignment marker (0x0C; the ejector's `wall_direction`), else the
 object's own forward - not world up; and a biped pushed sideways in a phantom that negates gravity glides (airborne,
-its own walk not holding it on the floor). HALO_H2_BREACHER=0: as h2-build9 (world up, the walk keeps it grounded) */
+its own walk not holding it on the floor). HALO_H2_BREACHER=0: as before (world up, the walk keeps it grounded) */
 static boolean h2_phantoms_breacher(void)
 {
 	static int on = -1;
@@ -263,7 +281,7 @@ static boolean h2_phantoms_breacher(void)
 	return on != 0;
 }
 
-/* (audit M3) the glide is Halo 2's alone: this file serves Halo 3's man cannons too */
+/* the glide is Halo 2's alone: this file serves Halo 3's man cannons too */
 static boolean h2_phantoms_glide_level(void)
 {
 	boolean h2_rules_level(void);
@@ -380,6 +398,10 @@ static short h2_phantoms_kind_read(struct h2_cache *cache, long tag)
 		struct phantom_type *type = &kind->types[k];
 
 		type->flags = h2_cache_read32(cache, t);
+		type->minimum_size = (unsigned char)(h2_cache_read32(cache, t + 0x04) & 0xFF);
+		type->maximum_size = (unsigned char)((h2_cache_read32(cache, t + 0x04) >> 8) & 0xFF);
+		if (h2_phantoms_log_level() >= 1)
+			platform_log("h2 phantoms: %s type %ld: bodies of size %d..%d", kind->name, k, (int)type->minimum_size, (int)type->maximum_size);
 		h2_cache_string(cache, h2_cache_read32(cache, t + 0x08), type->marker, sizeof(type->marker));
 		type->hookes_law = h2_phantoms_read_real(cache, t + 0x18);
 		type->dead_radius = h2_phantoms_read_real(cache, t + 0x1C);
@@ -395,7 +417,7 @@ static short h2_phantoms_kind_read(struct h2_cache *cache, long tag)
 		type->marker_forward = *global_up3d;
 		type->marker_found = type->marker[0] && render.address &&
 			h2_phantoms_marker(cache, render.address, type->marker, &type->marker_position, &type->marker_forward);
-		/* (h2-build10, BC-2: no ordinary marker - the alignment marker's frame, else the object's forward) */
+		/* (no ordinary marker - the alignment marker's frame, else the object's forward) */
 		if (!type->marker_found && h2_phantoms_breacher())
 		{
 			char alignment[32] = "";
@@ -414,8 +436,8 @@ static short h2_phantoms_kind_read(struct h2_cache *cache, long tag)
 				kind->name, k, type->marker_found ? "the alignment marker" : "the object's forward (no alignment marker)",
 				alignment, (double)type->marker_forward.i, (double)type->marker_forward.j, (double)type->marker_forward.k);
 		}
-		/* (h2-r5, R4-C10: every phantom type with a negative value, as the
-		level loads - round 4 made a negative direction acceleration push
+		/* (every phantom type with a negative value, as the
+		level loads - a negative direction acceleration now pushes
 		the other way (h2_phantoms_accelerate); a negative axis
 		acceleration is still ignored by h2_phantoms_pull) */
 		if (type->center_acceleration < 0.0f || type->axis_acceleration < 0.0f || type->direction_acceleration < 0.0f ||
@@ -613,7 +635,7 @@ static real h2_phantoms_kind_reach(struct phantom_kind const *kind)
 	return reach;
 }
 
-/* (h2-play3) a phantom owner's frame with its sphere grown to hold its
+/* a phantom owner's frame with its sphere grown to hold its
 phantoms: the object's bounding sphere is its model's, and a lift's phantom
 can reach far past it - 07a's high_jail_down, a tube's top, runs its phantom
 82 units down the shaft (type 0) and slows the rider over its last 4 (type
@@ -768,13 +790,13 @@ static real h2_phantoms_segment_distance(real_point3d const *point, real_point3d
 
 /* velocity (world units a second) along unit vector `toward` brought up to
 `most` at `acceleration` a tick (no further than `most`, and not slowed) */
-/* (h2-r4) a negative acceleration is one the other way along the direction:
+/* a negative acceleration is one the other way along the direction:
 07a's high_jail_down tube reads -10 (most 5) along its marker's up, its
 bottom part -5 (most 2) - a lift down. Before, a negative one did nothing:
 gravity negated in the tube, a rider kept whatever vertical speed he came
 in with - he fell down the shaft at the 3.6 wu/s he entered with, and a
-jump at its floor carried him back up it at 1.8 wu/s for good (t9g, round
-3's "rider back up the shaft"). HALO_H2_PHANTOM_NEGATIVE_OLD=1: as before */
+jump at its floor carried him back up it at 1.8 wu/s for good (a rider
+carried back up the shaft). HALO_H2_PHANTOM_NEGATIVE_OLD=1: as before */
 static void h2_phantoms_accelerate(real_vector3d *velocity, real_vector3d const *toward, real acceleration, real most)
 {
 	real along, wanted;
@@ -814,6 +836,62 @@ static void h2_phantoms_pull(real_vector3d *velocity, real_vector3d const *offse
 	velocity->i += toward.i * (wanted - along);
 	velocity->j += toward.j * (wanted - along);
 	velocity->k += toward.k * (wanted - along);
+}
+
+/* (HALO_H2_PHANTOM_SIZES=0: a type's sizes not asked, as before) */
+static boolean h2_phantoms_sizes_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H2_PHANTOM_SIZES");
+
+		on = !setting || atoi(setting) != 0;
+	}
+	return on != 0;
+}
+
+/* the size of an object's body: its kind's in the map's table, by its
+definition's short name (the level's objects are named by their tags' last
+part); 0 for one of no physics model */
+static short h2_phantoms_object_size(struct object_datum const *object)
+{
+	long definition_index = object->definition_index;
+	short slot = (short)((unsigned long)definition_index % NUMBEROF(h2_body_sizes.asked));
+	char const *name, *leaf;
+	short k, size = 0;
+
+	if (!h2_body_sizes.count)
+		return 0;
+	if (h2_body_sizes.asked[slot] == definition_index && h2_body_sizes.asked_valid[slot])
+		return h2_body_sizes.asked_size[slot];
+	name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
+	leaf = name ? strrchr(name, '\\') : NULL;
+	leaf = leaf ? leaf + 1 : name;
+	for (k = 0; leaf && k < h2_body_sizes.count; k++)
+	{
+		if (!strcmp(leaf, h2_body_sizes.names[k]))
+		{
+			size = h2_body_sizes.sizes[k];
+			break;
+		}
+	}
+	h2_body_sizes.asked[slot] = definition_index;
+	h2_body_sizes.asked_size[slot] = size;
+	h2_body_sizes.asked_valid[slot] = TRUE;
+	return size;
+}
+
+/* whether the object's body is too small or too large for a phantom type */
+static boolean h2_phantoms_size_outside(struct phantom_type const *type, struct object_datum const *object)
+{
+	short size;
+
+	if (!h2_phantoms_sizes_on() || (type->minimum_size == 0 && type->maximum_size >= 6))
+		return FALSE;
+	size = h2_phantoms_object_size(object);
+	return size < (short)type->minimum_size || size > (short)type->maximum_size;
 }
 
 /* whether a phantom type's flags leave the object alone */
@@ -904,12 +982,91 @@ static boolean h2_phantoms_shape_contains(struct phantom_kind const *kind, struc
 	return TRUE;
 }
 
+/* whether a body overlaps a shape: its middle or its hull's points (the
+world's; none: its middle alone), tested on the shape's own separating axes -
+a box's three, a polyhedron's planes, a pill's segment. A body is held by a
+volume it reaches into, not only by one its centre of mass is in: Gemini's
+column caps stand with their lower part in their holders, their centre of
+mass 2 wu up, outside the holder's box */
+static boolean h2_phantoms_shape_overlaps(struct phantom_kind const *kind, struct phantom_shape const *shape,
+	struct phantom_frame const *owner, real_point3d const *middle, real_point3d const *points, short point_count, real reach)
+{
+	short n, k;
+
+	if (h2_phantoms_shape_contains(kind, shape, owner, middle, reach))
+		return TRUE;
+	if (!points || point_count <= 0)
+		return FALSE;
+	if (shape->polyhedron)
+	{
+		real_vector3d left;
+		real scale = owner->scale;
+
+		cross_product3d(&owner->up, &owner->forward, &left);
+		for (n = 0; n < shape->plane_count; n++)
+		{
+			real const *plane = kind->planes[shape->plane_first + n];
+			real nearest = 0.f;
+
+			for (k = 0; k < point_count; k++)
+			{
+				real_vector3d to;
+				real distance;
+
+				vector_from_points3d(&owner->position, &points[k], &to);
+				distance = plane[0] * dot_product3d(&to, &owner->forward) / scale + plane[1] * dot_product3d(&to, &left) / scale +
+					plane[2] * dot_product3d(&to, &owner->up) / scale + plane[3];
+				if (k == 0 || distance < nearest)
+					nearest = distance;
+			}
+			if (nearest > reach / scale)
+				return FALSE;
+		}
+		return TRUE;
+	}
+	if (shape->box)
+	{
+		real_point3d box_middle;
+		short a;
+
+		h2_phantoms_to_world(owner, &shape->middle, &box_middle);
+		for (a = 0; a < 3; a++)
+		{
+			real_vector3d axis;
+			real low = 0.f, high = 0.f, half = shape->half_extents[a] * owner->scale + reach;
+
+			h2_phantoms_direction_to_world(owner, &shape->axes[a], &axis);
+			for (k = 0; k < point_count; k++)
+			{
+				real_vector3d to;
+				real along;
+
+				vector_from_points3d(&box_middle, &points[k], &to);
+				along = dot_product3d(&to, &axis);
+				if (k == 0 || along < low)
+					low = along;
+				if (k == 0 || along > high)
+					high = along;
+			}
+			if (low > half || high < -half)
+				return FALSE;
+		}
+		return TRUE;
+	}
+	for (k = 0; k < point_count; k++)
+	{
+		if (h2_phantoms_shape_contains(kind, shape, owner, &points[k], reach))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* (h2-play) an owner whose phantoms act now: present, and a device only while it has power. Observed: 01a's zapper cage
 (player_cage_strict, a machine with no collision model whose physics model's phantom holds a player at its marker) is
 powered by the scripts for the shield test and unpowered after it, before the player is sent to the elevator - the power
 is the cage's only switch -, and it is unpowered from the level's start, when the player walks into the charger; with
 its phantom always on, a player who stepped into the charger was held there for good and the mission waited on him at
-the elevator (h2-play runs a3-01a, rt7..rt12-01a). HALO_H2_PHANTOM_POWER_OLD=1: every owner's phantoms on, as before */
+the elevator. HALO_H2_PHANTOM_POWER_OLD=1: every owner's phantoms on, as before */
 static boolean h2_phantoms_owner_acts(struct object_datum const *owner, long owner_index)
 {
 	static int old = -1;
@@ -962,7 +1119,7 @@ static short h3_cache_read8_(struct h3_cache *cache, unsigned long address)
 	return byte;
 }
 
-/* (multiplayer round 13) a vector turned by a quaternion (x y z w), the rotation the marker's
+/* a vector turned by a quaternion (x y z w), the rotation the marker's
 forward is read with below */
 static void h3_phantoms_turn(real const *q, real_vector3d const *v, real_vector3d *out)
 {
@@ -973,7 +1130,7 @@ static void h3_phantoms_turn(real const *q, real_vector3d const *v, real_vector3
 	out->k = 2.f * (x * z - w * y) * v->i + 2.f * (y * z + w * x) * v->j + (1.f - 2.f * (x * x + y * y)) * v->k;
 }
 
-/* (multiplayer round 13) a marker's place and forward out of its node's space into the model's: a
+/* a marker's place and forward out of its node's space into the model's: a
 Halo 3 render model's marker (0x24: node index byte 2, translation 4, rotation 0x10) is its node's,
 and its node (nodes 0x30, 0x60 each: parent 4, default translation 0xC, rotation 0x18) is its
 parent's. Before, the marker was taken as the model's (right where its node is the model's origin -
@@ -1049,6 +1206,9 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 		long group_count = 0, marker_count = 0, g;
 
 		type->flags = h3_cache_read32(cache, at);
+		/* (its sizes not read: every size) */
+		type->minimum_size = 0;
+		type->maximum_size = 0xFF;
 		snprintf(type->marker, sizeof(type->marker), "%s", marker ? marker : "");
 		type->hookes_law = h3_cache_readf(cache, at + 0x18);
 		type->dead_radius = h3_cache_readf(cache, at + 0x1C);
@@ -1059,7 +1219,7 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 		type->direction_acceleration = h3_cache_readf(cache, at + 0x30);
 		type->direction_maximum = h3_cache_readf(cache, at + 0x34);
 		{
-			/* (builder round 7: spec h3/physics.md P-15's man cannons - h3_spec_physics.c) */
+			/* (Halo 3's man cannons - h3_spec_physics.c) */
 			void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximum);
 
 			boolean h3_phys_cannon_kind(char const *kind_name);
@@ -1328,6 +1488,7 @@ void h3_phantoms_level_loaded(
 	char const *map_name)
 {
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
+	memset(&h2_body_sizes, 0, sizeof(h2_body_sizes));
 	h2_phantoms.objects_found_at = NONE;
 	/* (on: Guardian's holy light lift, man cannons and minilift;
 	HALO_H3_PHANTOMS=0 off) */
@@ -1335,6 +1496,56 @@ void h3_phantoms_level_loaded(
 		return;
 	h3_phantoms_own_type = getenv("HALO_H3_PHANTOM_OWN_TYPE") && atoi(getenv("HALO_H3_PHANTOM_OWN_TYPE"));
 	h3_phantoms_map_loaded(map_name);
+}
+
+/* the map's objects' body sizes (h2_body_sizes) */
+static void h2_phantoms_body_sizes_read(struct h2_cache *cache)
+{
+	long count = h2_cache_tag_count(cache), index;
+
+	for (index = 0; index < count; index++)
+	{
+		struct h2_cache_tag object, model, physics;
+		unsigned long bodies;
+		long body_count = 0, b;
+		char const *name, *leaf;
+		short size = 0, k;
+
+		if (!h2_cache_tag_get(cache, index, &object) || !object.address ||
+			(object.group_tag != 'bipd' && object.group_tag != 'vehi' && object.group_tag != 'weap' && object.group_tag != 'eqip' &&
+			object.group_tag != 'garb' && object.group_tag != 'bloc' && object.group_tag != 'scen' && object.group_tag != 'mach' &&
+			object.group_tag != 'ctrl' && object.group_tag != 'crea') ||
+			!h2_cache_tag_get(cache, h2_cache_reference(cache, object.address + H2_OBJECT_MODEL), &model) || !model.address ||
+			!h2_cache_tag_get(cache, h2_cache_reference(cache, model.address + H2_MODEL_PHYSICS_MODEL), &physics) || !physics.address ||
+			!h2_cache_block(cache, physics.address + 0x38, 0xA0, &body_count, &bodies))
+		{
+			continue;
+		}
+		for (b = 0; b < body_count && b < 256; b++)
+		{
+			short body_size = h2_phantoms_read_short(cache, bodies + 0xA0 * (unsigned long)b + 0x1E);
+
+			if (body_size > size)
+				size = body_size;
+		}
+		name = h2_cache_tag_name(cache, index);
+		leaf = name ? strrchr(name, '\\') : NULL;
+		leaf = leaf ? leaf + 1 : name;
+		if (size < 1 || size > 0xFF || !leaf || !leaf[0])
+			continue;
+		for (k = 0; k < h2_body_sizes.count && strcmp(h2_body_sizes.names[k], leaf); k++)
+			;
+		if (k < h2_body_sizes.count)
+		{
+			if (size > (short)h2_body_sizes.sizes[k])
+				h2_body_sizes.sizes[k] = (unsigned char)size;
+			continue;
+		}
+		if (h2_body_sizes.count >= (short)NUMBEROF(h2_body_sizes.names))
+			break;
+		snprintf(h2_body_sizes.names[h2_body_sizes.count], sizeof(h2_body_sizes.names[0]), "%s", leaf);
+		h2_body_sizes.sizes[h2_body_sizes.count++] = (unsigned char)size;
+	}
 }
 
 void h2_phantoms_map_loaded(
@@ -1347,6 +1558,7 @@ void h2_phantoms_map_loaded(
 	short p;
 
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
+	memset(&h2_body_sizes, 0, sizeof(h2_body_sizes));
 	h2_crate_names.count = 0;
 	h2_phantoms.objects_found_at = NONE;
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name) ||
@@ -1357,6 +1569,7 @@ void h2_phantoms_map_loaded(
 	cache = h2_cache_open(directory, map_name, why, sizeof(why));
 	if (!cache)
 		return;
+	h2_phantoms_body_sizes_read(cache);
 	if (h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario))
 	{
 		for (p = 0; p < (short)NUMBEROF(h2_scenario_palettes); p++)
@@ -1372,7 +1585,7 @@ void h2_phantoms_map_loaded(
 				long tag = h2_cache_reference(cache, palette + 0x28 * index);
 
 				palette_kinds[index] = tag != NONE ? h2_phantoms_kind_read(cache, tag) : NONE;
-				/* (h2-r4: the crates' names) */
+				/* (the crates' names) */
 				if (p == 1 && tag != NONE && h2_crate_names.count < (short)NUMBEROF(h2_crate_names.names))
 				{
 					char const *name = h2_cache_tag_name(cache, tag), *leaf = name ? strrchr(name, '\\') : NULL;
@@ -1404,7 +1617,7 @@ void h2_phantoms_map_loaded(
 				}
 				if (h2_phantoms.placement_count >= PHANTOM_PLACEMENTS_MAXIMUM)
 				{
-					/* (h2-play2: said, not dropped silently) */
+					/* (said, not dropped silently) */
 					if (!h2_phantoms.placements_dropped++)
 						platform_log("h2 phantoms: more than %d phantom placements on %s: the rest are left out", PHANTOM_PLACEMENTS_MAXIMUM, map_name);
 					continue;
@@ -1441,7 +1654,7 @@ void h2_phantoms_map_loaded(
 	h2_cache_close(cache);
 }
 
-/* (h2-r4) whether an object definition is one the level made of a scenario crate */
+/* whether an object definition is one the level made of a scenario crate */
 boolean h2_phantoms_crate_definition(
 	long definition_index)
 {
@@ -1485,7 +1698,7 @@ boolean h2_phantoms_lift_get(
 	{
 		struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
 
-		/* (h2-play2: a device without power lifts no one - as h2_phantoms_owner_acts) */
+		/* (a device without power lifts no one - as h2_phantoms_owner_acts) */
 		if (!owner_object || !h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
 			return FALSE;
 		h2_phantoms_object_frame(owner_object, &frame);
@@ -1508,7 +1721,7 @@ boolean h2_phantoms_lift_get(
 	if ((type->flags & (FLAG(_h2_phantom_ignores_players_bit) | FLAG(_h2_phantom_ignores_bipeds_bit))) ||
 		type->direction_maximum <= 0.f || (type->direction_acceleration < 0.f && !HALO_ENV_ONCE("HALO_H2_PHANTOM_NEGATIVE_OLD")))
 	{
-		/* (h2-r4: a negative acceleration takes riders down - no lift up) */
+		/* (a negative acceleration takes riders down - no lift up) */
 		return FALSE;
 	}
 	h2_phantoms_to_world(&frame, &type->marker_position, &marker);
@@ -1542,10 +1755,10 @@ boolean h2_phantoms_riding(
 	return h2_phantoms.kind_count && h2_phantoms_was_riding(object_index);
 }
 
-/* (Halo 3 man cannons, physics round 10: spec h3/physics.md P-15 round 6)
+/* (Halo 3 man cannons)
 a man cannon pushes, every update, whatever overlaps its pad volume, capped
 at its top speed along the launch direction, and nothing after the volume
-is left (rounds 8-9's run-on removed). The engine's update checks the
+is left (no run-on after it). The engine's update checks the
 overlap before it moves the unit; this tick runs after the move, so a
 rider also counts as inside where the update's move started (the position
 less one update of its velocity): the update he leaves the volume in is
@@ -1604,7 +1817,7 @@ void h2_phantoms_tick(
 		h2_phantoms_objects_find();
 		h2_phantoms.objects_found_at = game_time_get();
 	}
-	/* (audit L10: a glider erased or given a parent in the air is let go here, not only when it is next iterated) */
+	/* (a glider erased or given a parent in the air is let go here, not only when it is next iterated) */
 	for (o = 0; o < h2_phantoms.glider_count; o++)
 	{
 		struct object_datum const *glider = object_try_and_get(h2_phantoms.gliders[o]);
@@ -1618,7 +1831,7 @@ void h2_phantoms_tick(
 			o--;
 		}
 	}
-	/* (perf/cairo-30fps-2) each owner looked up and its frame made once a
+	/* each owner looked up and its frame made once a
 	tick, not once for each unit and item: the loop below writes only the
 	riders' velocities and flags, nothing of a frame (HALO_PHANTOM_FRAMES=0:
 	as before) */
@@ -1639,7 +1852,7 @@ void h2_phantoms_tick(
 				h2_phantoms_owner_frame(owner_object, &h2_phantoms.kinds[h2_phantoms.object_kinds[o]], &owner_frames[o]);
 		}
 	}
-	/* (perf/vita-native) every unit and item against every phantom volume
+	/* every unit and item against every phantom volume
 	each tick (Cairo Station: ~250 of them against each of the level's
 	volumes; "phantoms" 0.85-1.0 ms a tick on the Vita, nearly all of them
 	nowhere near one): the box around all the volumes that can act this
@@ -1695,7 +1908,7 @@ void h2_phantoms_tick(
 		}
 		bounds_slack = 1.0 + 0.002 * largest;
 	}
-	/* (perf/grunt-tick) the volumes that can act this tick sorted by their
+	/* the volumes that can act this tick sorted by their
 	middle's x, for each object only those its x is within reach of: Cairo's
 	Grunt fight asked ~215 objects each of its ~23 volumes a tick (the box
 	around them all holds the fight) and ~6% passed the loop's first test,
@@ -1900,7 +2113,7 @@ void h2_phantoms_tick(
 				real_vector3d direction, offset, axis_offset;
 				real along;
 
-				if (h2_phantoms_ignores(type->flags, object))
+				if (h2_phantoms_ignores(type->flags, object) || h2_phantoms_size_outside(type, object))
 					continue;
 				/* (its middle in the shape, or a biped's feet - the bottom of its
 				capsule: Havok's phantom finds the whole of it, and Gemini's
@@ -1925,9 +2138,9 @@ void h2_phantoms_tick(
 				h2_phantoms_pull(&velocity, &offset, type->center_acceleration, type->center_maximum, type->dead_radius);
 				h2_phantoms_pull(&velocity, &axis_offset, type->axis_acceleration, type->axis_maximum, type->dead_radius);
 				h2_phantoms_accelerate(&velocity, &direction, type->direction_acceleration, type->direction_maximum);
-				/* (h2-build10, BC-3: a push along the ground in a box that negates gravity - the ejector - is a glide) */
-				/* (audit M3: Halo 2 levels only, a near-level push only - the ejector's is level -, an AI's biped only:
-				a player keeps build9's push) */
+				/* (a push along the ground in a box that negates gravity - the ejector - is a glide) */
+				/* (Halo 2 levels only, a near-level push only - the ejector's is level -, an AI's biped only:
+				a player keeps the plain push) */
 				if ((type->flags & FLAG(_h2_phantom_negates_gravity_bit)) && type->direction_acceleration > 0.f &&
 					fabsf(direction.k) < 0.2f && h2_phantoms_breacher() && h2_phantoms_glide_level() &&
 					!(TEST_FLAG(_object_mask_unit, object->object.type) && ((struct unit_datum *)object)->unit.player_index != NONE))
@@ -1948,7 +2161,7 @@ void h2_phantoms_tick(
 			}
 		}
 		}
-		/* (h2-build10, BC-3: out of the box a glider falls as it was thrown - its own movement plays no part until it
+		/* (out of the box a glider falls as it was thrown - its own movement plays no part until it
 		lands, then the AI has it back) */
 		{
 			short g;
@@ -1981,7 +2194,7 @@ void h2_phantoms_tick(
 		/* (gravity undone: the game's own, a tick's, given back) */
 		if (negate_gravity)
 			velocity.k += global_gravity * TICKS_PER_SECOND;
-		/* (h2-build10, BC-3: a gliding biped's height is held - no fall it brought in from its walk on the floor) */
+		/* (a gliding biped's height is held - no fall it brought in from its walk on the floor) */
 		if (glide && biped && velocity.k < global_gravity * TICKS_PER_SECOND)
 			velocity.k = global_gravity * TICKS_PER_SECOND;
 		if (rider_count < PHANTOM_RIDERS_MAXIMUM)
@@ -1994,7 +2207,7 @@ void h2_phantoms_tick(
 		/* (a biped lifted leaves the ground: its own physics then fly it) */
 		if (biped && upward && velocity.k > 0.f)
 			SET_FLAG(((struct biped_datum *)object)->biped.flags, _biped_airborne_bit, TRUE);
-		/* (h2-build10, BC-3: in a phantom that negates gravity and pushes it along, a biped glides - airborne from the
+		/* (in a phantom that negates gravity and pushes it along, a biped glides - airborne from the
 		first update, its height held - so its own walk on the floor neither holds nor steers it; out of the box it
 		falls to the floor and walks again) */
 		else if (biped && glide)
@@ -2056,7 +2269,8 @@ boolean h2_phantoms_push_body(long object_index, real_point3d const *middle, rea
 			real_vector3d direction, offset, axis_offset;
 			real along;
 
-			if (h2_phantoms_ignores(type->flags, object) || !h2_phantoms_shape_contains(kind, shape, &frame, middle, 0.05f))
+			if (h2_phantoms_ignores(type->flags, object) || h2_phantoms_size_outside(type, object) ||
+				!h2_phantoms_shape_contains(kind, shape, &frame, middle, 0.05f))
 				continue;
 			in = TRUE;
 			if (negates_gravity && (type->flags & FLAG(_h2_phantom_negates_gravity_bit)))
@@ -2084,3 +2298,72 @@ boolean h2_phantoms_push_body(long object_index, real_point3d const *middle, rea
 	}
 	return in;
 }
+
+/* (ragdolls_props.c) the phantom that holds a rigid body: the first of them
+its middle is in that pulls to its centre - the marker's place in the world,
+the centre's acceleration and most speed (world units a second), whether it
+gives gravity back, its alignment (spring, acceleration, most speed). The
+velocity is the props' to change: Halo 2 holds a body in such a volume by
+another rule than it pushes a unit by (ragdolls_props.c, props_jolt_phantom).
+FALSE: in none that pulls */
+boolean h2_phantoms_body_hold(long object_index, real_point3d const *middle, real_point3d const *points, short point_count,
+	real_point3d *marker, real centre[2], boolean *negates_gravity, real alignment[3])
+{
+	struct object_datum const *object = object_try_and_get(object_index);
+	short o, s;
+
+	if (!h2_phantoms.kind_count || !object)
+		return FALSE;
+	/* (asked before the phantoms' first tick - the props as the map begins:
+	the level's objects found now) */
+	if (h2_phantoms.objects_found_at == NONE)
+	{
+		h2_phantoms_objects_find();
+		h2_phantoms.objects_found_at = game_time_get();
+	}
+	for (o = 0; o < h2_phantoms.object_count + h2_phantoms.placement_count; o++)
+	{
+		struct phantom_frame frame;
+		struct phantom_kind const *kind;
+
+		if (o < h2_phantoms.object_count)
+		{
+			struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
+
+			if (h2_phantoms.objects[o] == object_index || !h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
+				continue;
+			kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
+			h2_phantoms_owner_frame(owner_object, kind, &frame);
+		}
+		else
+		{
+			short p = (short)(o - h2_phantoms.object_count);
+
+			if (!h2_phantoms.placement_static[p])
+				continue;
+			frame = h2_phantoms.placements[p];
+			kind = &h2_phantoms.kinds[h2_phantoms.placement_kinds[p]];
+		}
+		for (s = 0; s < kind->shape_count; s++)
+		{
+			struct phantom_shape const *shape = &kind->shapes[s];
+			struct phantom_type const *type = &kind->types[shape->type];
+
+			if (type->center_acceleration <= 0.f || type->center_maximum <= 0.f || h2_phantoms_ignores(type->flags, object) ||
+				h2_phantoms_size_outside(type, object) || !h2_phantoms_shape_overlaps(kind, shape, &frame, middle, points, point_count, 0.05f))
+			{
+				continue;
+			}
+			h2_phantoms_to_world(&frame, &type->marker_position, marker);
+			centre[0] = type->center_acceleration;
+			centre[1] = type->center_maximum;
+			*negates_gravity = (type->flags & FLAG(_h2_phantom_negates_gravity_bit)) != 0;
+			alignment[0] = type->alignment_hookes_law;
+			alignment[1] = type->alignment_acceleration;
+			alignment[2] = type->alignment_maximum;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+

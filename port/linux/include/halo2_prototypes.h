@@ -80,6 +80,10 @@ float h2_item_spin_per_tick(float radians_per_second);
 /* (h2_lighting.c) */
 void h2_lighting_object_lightmap_color(float color[3]);
 /* (h2_lighting.c) */
+float const *h2_light_flare_color(void const *light_definition, float intensity, float scale, float const *color);
+unsigned char h2_lens_flare_not_first_person(void const *lens_flare_definition);
+float h2_lens_reflection_animation(unsigned short flags, float value, void const *lower, void const *upper);
+void h2_lens_reflection_tint(unsigned short flags, unsigned long light_color, float rgb[3]);
 unsigned char h2_lighting_object_reject(float const light[3]);
 /* (h2_object_lighting.c) */
 unsigned char h2_lighting_surface_at_point(union real_point3d const *point, short *lightmap_index, short *material_index,
@@ -174,7 +178,13 @@ void h3_appearance_net_host_tick(void);
 void h3_appearance_net_client_tick(void);
 void h3_appearance_net_send_all(long machine_index);
 void h3_appearance_net_handle(void const *entries, short count, long machine_index);
+/* (Halo 3 mode: halo2/h3_equipment.c, the level's equipment as the host has it) */
+unsigned short h3_equipment_net_entry_size(void);
+void h3_equipment_net_host_tick(void);
+void h3_equipment_net_send_all(long machine_index);
+void h3_equipment_net_handle(void const *entries, short count, long machine_index);
 void h2_hud_nav_point_tint(long rgb);
+void h2_hud_nav_point_goal(long viewer_player_index, long subject_player_index);
 void h2_lighting_object_type(short type);
 unsigned short h2_medals_network_entry_size(void);
 void h2_medals_network_handle(void const *entries, short count, long machine_index);

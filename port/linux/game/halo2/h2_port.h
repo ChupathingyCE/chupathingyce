@@ -24,7 +24,7 @@ maps as it loads, h2_texture_sidecar.c) */
 #define HALO_PC_TEXTURE_TIER 1
 #endif
 
-/* (Ark's unit_definitions.h, round 9) a made Halo 2 biped's unit definition
+/* (Ark's unit_definitions.h) a made Halo 2 biped's unit definition
 unused[0]: it holds a weapon by its graph's grip marker, or by the origin
 (h2_biped.c; Ark's units.c weapon grip - not yet hooked in the fork) */
 #ifndef H2_UNIT_GUN_MARKER_MAGIC
@@ -126,6 +126,22 @@ int h2_host_fclose(FILE *stream);
 	} \
 	halo_env_value_; }))
 
+/* a switch's value from the environment for code that runs every tick or
+frame, or in a loop: read once, then again only when the settings change
+(halo_settings_generation), as the HUD's are (h2_hud.c). getenv walks the
+whole environment, and a Halo 3 campaign tick asked it thousands of times */
+extern volatile unsigned long halo_settings_generation;
+#define HALO_ENV_TICK(name) (__extension__ ({ \
+	static unsigned long halo_env_generation_; \
+	static char const *halo_env_value_; \
+	unsigned long halo_env_now_ = __atomic_load_n(&halo_settings_generation, __ATOMIC_ACQUIRE); \
+	if (__atomic_load_n(&halo_env_generation_, __ATOMIC_ACQUIRE) != halo_env_now_) \
+	{ \
+		__atomic_store_n(&halo_env_value_, getenv(name), __ATOMIC_RELAXED); \
+		__atomic_store_n(&halo_env_generation_, halo_env_now_, __ATOMIC_RELEASE); \
+	} \
+	__atomic_load_n(&halo_env_value_, __ATOMIC_RELAXED); }))
+
 /* changes with every map loaded (halo2_mode.c) */
 extern unsigned long halo_map_generation;
 
@@ -135,6 +151,9 @@ extern struct cache_file_tag_instance *global_tag_instances;
 /* (Ark's halo_port_capacity.h, the desktop tier) the surfaces of one
 structure BSP Ark's renderer has room for; this engine's MAXIMUM_SURFACES_PER_STRUCTURE */
 #define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE 0x20000
+/* (render.h's MAXIMUM_SURFACES_PER_STRUCTURE in a build with the modes: the surfaces a structure BSP may hold.
+Halo 3 mode's level maker adds instances up to it: Longshore with every instance is about 361000) */
+#define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD 0x60000
 
 /* (Ark's physical_memory_map.h) the largest tag cache a level may ask for:
 Halo 2 mode's 64 MB (TAG_CACHE_MAXIMUM_SIZE is Halo 3 mode's larger one) */

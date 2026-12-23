@@ -10,7 +10,7 @@ deflate - in this map or in the shared maps beside it), read in one pass
 per page for everything a level wants from it. Read only; every count,
 offset and address checked against what was read: the file is anyone's.
 
-Layouts: the file read against the owner's zanzibar.map and guardian.map
+Layouts: the file read against the retail zanzibar.map and guardian.map
 (tools/h3port's h3map.py on h3engine/guardian); the field names from
 Assembly's Halo3MCC plugins (XboxChaos, read as a reference, no code).
 
@@ -182,6 +182,22 @@ char const *h3_cache_string(
 	struct h3_cache const *cache,
 	unsigned long string_id);
 
+/* a string list's (unic) English range of the map's strings: its first
+string and how many (FALSE: not one) */
+boolean h3_cache_unic_range(
+	struct h3_cache *cache,
+	long tag,
+	long *first,
+	long *count);
+/* the English text (UTF-8; the cache's, good until it is closed) of a string
+id among count of the map's strings from first - a string list's range; count
+0: all of them. NULL: none */
+char const *h3_cache_locale_text(
+	struct h3_cache *cache,
+	unsigned long string_id,
+	long first,
+	long count);
+
 /* a resource (of a datum's low 16 bits), its control copied and fixed
 up; FALSE if it cannot be */
 boolean h3_cache_resource_get(
@@ -253,5 +269,13 @@ void h3_cache_access_keep(
 wanted): a cache kept for its pages alone */
 void h3_cache_trim(
 	struct h3_cache *cache);
+
+/* the English text (UTF-8, as h3_cache_locale_text's) of the map's index-th
+string, its string id in *string_id (either may be NULL): a string list's
+strings in order, from the first of its range. NULL past the last */
+char const *h3_cache_locale_text_at(
+	struct h3_cache *cache,
+	long index,
+	unsigned long *string_id);
 
 #endif

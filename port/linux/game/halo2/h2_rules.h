@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked RUL-n here are
+/* Not yet confirmed against the original game: the rules noted here are
 listed, with how each could be observed, at the top of h2_rules.c. */
 
 /*
@@ -25,6 +25,13 @@ boolean h2_rules_level(void);
 /* (game_engine_slayer.c) whether a kill changes the killer's and the dead
 player's speeds, as Halo CE's Slayer does: not on a Halo 2 or Halo 3 level */
 boolean h2_rules_speed_for_score(void);
+
+/* (bipeds.c) a Halo 2 level's player jumps on a press: `test`, whether the
+jump button's hold is fresh enough to start a jump; else the update's count
+of how long he has held it (once an update, after the test) */
+boolean h2_rules_jump_pressed(long player_index, boolean test);
+/* (bipeds.c) the player jumped: his hold starts no other jump */
+void h2_rules_jumped(long player_index);
 
 /* (weapons.c) walking over a weapon like one's own takes its loaded rounds
 as well as its spare ones: a Halo 2 level's */
@@ -62,7 +69,7 @@ vehicles' respawn by Halo 2's rules: TRUE when done (a Halo 2 level) */
 boolean h2_rules_update_items(void);
 
 /* (game_engine.c game_engine_update) a Halo 2 level's teleporters for
-the tick, by Halo 2's rules (RUL-10): each key's first entrance
+the tick, by Halo 2's rules: each key's first entrance
 and exit, the nearest player standing within half a unit of an entrance
 and riding nothing sent, a teleporter resting its recharge time after,
 a filled exit holding the player with its message every 4 seconds (no

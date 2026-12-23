@@ -1,7 +1,7 @@
 /*
 H3_MENU_NET.INC (included by h3_menu.c)
 
-The custom games lobby's network and options, as Halo 3's (Xenia, the owner's disc, 12-09):
+The custom games lobby's network and options, as Halo 3's (Xenia, the retail disc, 12-09):
 
 - SELECT NETWORK MODE: XBOX LIVE (not offered), SYSTEM LINK - its second column HOST GAME ("Host a game on System Link.
   Only players on your local area network may join.") and FIND GAME... ("Find games that are being hosted on System
@@ -23,7 +23,7 @@ GAME, kept after it), SYSTEM LINK hosted at HOST GAME, or joined.
 
 /* the games this front end offers (h3m_games' rows): each one's score choices (points: Slayer kills, Oddball and King
 seconds, CTF captures, Assault detonations), its default (Halo 3's: the free for all variant's, then the team one's) */
-enum { H3O_GAMES = 5, H3O_SCORES = 14 };
+enum { H3O_GAMES = 9, H3O_SCORES = 14 };
 static long const h3o_scores[H3O_GAMES][H3O_SCORES] =
 {
 	{ 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 0 },
@@ -31,10 +31,16 @@ static long const h3o_scores[H3O_GAMES][H3O_SCORES] =
 	{ 25, 50, 75, 100, 150, 200, 250, 300, 500, 0 },
 	{ 25, 50, 75, 100, 150, 200, 250, 300, 500, 0 },
 	{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0 },
+	/* (Territories: minutes of territory held; Juggernaut: kills; Infection: none, its rounds end it; VIP: VIPs killed) */
+	{ 1, 2, 3, 4, 5, 8, 10, 15, 0 },
+	{ 5, 10, 15, 20, 25, 0 },
+	{ 0 },
+	{ 5, 10, 15, 20, 25, 0 },
 };
 /* (Xenia, the disc's built-in variants, 12-09: Slayer 25 / Team Slayer 50, Multi Flag 3, Oddball 50 / TEAM ODDBALL 100,
 Crazy King 100 / TEAM KING 150 - "Hold the Hill as a team ... 150 points to win." -, Assault 3) */
-static long const h3o_default_scores[H3O_GAMES][2] = { { 25, 50 }, { 3, 3 }, { 50, 100 }, { 100, 150 }, { 3, 3 } };
+static long const h3o_default_scores[H3O_GAMES][2] = { { 25, 50 }, { 3, 3 }, { 50, 100 }, { 100, 150 }, { 3, 3 },
+	{ 5, 5 }, { 10, 10 }, { 0, 0 }, { 10, 10 } };
 /* (TIME LIMIT's: minutes, 0 No Limit) */
 static short const h3o_time_limits[] = { 0, 1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 45, 60 };
 static char const *const h3o_skills[] = { "easy", "normal", "heroic", "legendary" };
@@ -105,13 +111,17 @@ static char const *h3o_variant(short game)
 	case 2: return h3o.teams[2] ? "team_oddball" : "oddball";
 	case 3: return h3o.teams[3] ? "team_king" : "king";
 	case 4: return "bomb";
+	case 5: return "territories";
+	case 6: return "juggernaut";
+	case 7: return "infection";
+	case 8: return "vip";
 	}
 	return "slayer";
 }
 
 static boolean h3o_team_game(short game)
 {
-	return game == 1 || game == 4 || (game >= 0 && game < H3O_GAMES && h3o.teams[game]);
+	return game == 1 || game == 4 || game == 5 || game == 7 || game == 8 || (game >= 0 && game < H3O_GAMES && h3o.teams[game]);
 }
 
 /* the lobby's game as h3_net.c sets it on the server */
@@ -160,7 +170,8 @@ static void h3o_rows_make(boolean forge)
 		h3o.rows[h3o.row_count++] = _h3o_friendly_fire;
 		return;
 	}
-	h3o.rows[h3o.row_count++] = _h3o_score;
+	if (game != 7)
+		h3o.rows[h3o.row_count++] = _h3o_score;
 	if (game == 0 || game == 2 || game == 3)
 		h3o.rows[h3o.row_count++] = _h3o_teams;
 	h3o.rows[h3o.row_count++] = _h3o_general;
@@ -221,7 +232,7 @@ static void h3o_row_name(short row, wchar_t *out, long size)
 
 	switch (row >= 0 && row < h3o.row_count ? h3o.rows[row] : NONE)
 	{
-	case _h3o_score: name = game == 1 ? "CAPTURES TO WIN" : game == 4 ? "DETONATIONS TO WIN" : "SCORE TO WIN"; break;
+	case _h3o_score: name = game == 1 ? "CAPTURES TO WIN" : game == 4 ? "DETONATIONS TO WIN" : game == 5 ? "MINUTES TO WIN" : "SCORE TO WIN"; break;
 	case _h3o_teams: name = game == 2 ? "TEAM ODDBALL" : game == 3 ? "TEAM KING OF THE HILL" : "TEAM SLAYER"; break;
 	case _h3o_general: name = "GENERAL SETTINGS"; break;
 	case _h3o_bots_page: name = "BOTS"; break;
@@ -293,15 +304,15 @@ static void h3o_row_description(short row, wchar_t *out, long size)
 			return;
 		break;
 	case _h3o_teams: text = "Play the game in teams: red against blue."; break;
-	case _h3o_general: text = "Change the general settings: the time limit and friendly fire."; break;
-	case _h3o_bots_page: text = "Change how many bots join the game and how well they play."; break;
-	case _h3o_rounds: text = "The number of rounds in the game. This engine plays one."; break;
+	case _h3o_general: text = "Time limit and friendly fire."; break;
+	case _h3o_bots_page: text = "Bot count and skill."; break;
+	case _h3o_rounds: text = "The number of rounds in the game."; break;
 	case _h3o_friendly_fire: text = "Teammates can damage each other."; break;
 	case _h3o_time_limit: text = "The length of each round. With no limit a round lasts until someone wins it."; break;
 	case _h3o_bots:
-		text = "Computer players who join your game - Halo CE's SPLIT SCREEN BOTS setting, which the Guide shows too. Halo 3 had none.";
+		text = "Computer players who join your game.";
 		break;
-	case _h3o_bot_skill: text = "How well the bots play, scaled as the campaign's difficulty scales its enemies."; break;
+	case _h3o_bot_skill: text = "How well the bots play."; break;
 	}
 	wide_from_ascii(out, size, text);
 }
@@ -440,7 +451,9 @@ static char const *h3o_game_label(void)
 		variant = h3o_variant(h3m.game);
 	return !strcmp(variant, "slayer") ? "Slayer" : !strcmp(variant, "team_slayer") ? "Team Slayer" : !strcmp(variant, "oddball") ? "Oddball" :
 		!strcmp(variant, "team_oddball") ? "Team Oddball" : !strcmp(variant, "king") ? "Crazy King" : !strcmp(variant, "team_king") ?
-		"Team King" : !strcmp(variant, "ctf") ? "Multi Flag" : !strcmp(variant, "bomb") ? "Assault" : "Unknown";
+		"Team King" : !strcmp(variant, "ctf") ? "Multi Flag" : !strcmp(variant, "bomb") ? "Assault" : !strcmp(variant, "territories") ?
+		"Territories" : !strcmp(variant, "juggernaut") ? "Juggernaut" : !strcmp(variant, "infection") ? "Infection" : !strcmp(variant, "vip") ?
+		"VIP" : "Unknown";
 }
 
 /* the lobby's map's name: a joined machine's the host's */
@@ -475,7 +488,7 @@ static boolean h3o_variant_offered(short type, short variant)
 	switch (h3m_types[type].game)
 	{
 	case 0: case 2: case 3: return variant == 0 || variant == 1;
-	case 1: case 4: return variant == 0;
+	case 1: case 4: case 5: case 6: case 7: case 8: return variant == 0;
 	}
 	return FALSE;
 }

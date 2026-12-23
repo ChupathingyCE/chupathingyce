@@ -112,7 +112,7 @@ by name there, in place of this engine's postprocess */
 level's lightmap holds half its light: the texture pass doubles it, the
 source's colour times the destination's added to itself
 (port/linux/game/halo2/h2_lighting.c h2_lighting_overbright) */
-/* (rfix5, review L5: the doubled blend doubles the alpha too - the specular mask the later passes read reaches 2 on a
+/* (the doubled blend doubles the alpha too - the specular mask the later passes read reaches 2 on a
 Halo 3 level, in step with the doubled diffuse; it rests on the frame being a float target there, h3_frame.c) */
 #define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal) \
 	{ extern int halo2_mode_environment_overbright(void); \
@@ -175,7 +175,7 @@ lightmap as Halo 2's (port/linux/game/halo2/h2_render_port.c) */
 	(shader_environment)->environment.self_illumination.map.index, \
 	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
 
-/* (rfix4, rasterizer_xbox_environment.c's texture and lightmap passes) a Halo 3 level's material drawn per pixel by
+/* (rasterizer_xbox_environment.c's texture and lightmap passes) a Halo 3 level's material drawn per pixel by
 its own program from its textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc); HALO3_HOOK_TEX4_END
 after the draw gives the translated programs back */
 #define HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, normal_mode) \
@@ -186,7 +186,7 @@ after the draw gives the translated programs back */
 	h3_tex4_lightmap_pass((shader_environment), (material_color), (bump_scale), (self_illumination_map), (lightmap_ok), \
 	global_frame_parameters.game_time_sec); }
 #define HALO3_HOOK_TEX4_END() { extern void h3_tex4_pass_end(void); h3_tex4_pass_end(); }
-/* (rfix6, render-lighting.md RL-4: an object's light is not capped) a Halo 3 level's model draws - not the sky's - with
+/* (an object's light is not capped) a Halo 3 level's model draws - not the sky's - with
 their lights, reflection and self-illumination at a quarter (the NV2A's vertex colours and combiners stop at 1) and the
 draw's colour times 4 into the float frame (d3d8_gl.c, nv2a_psh.c's _xgpu_hdr_tag_h3_object): h3_object_light.c */
 #define HALO3_HOOK_MODEL_BEGIN(sky, parameters) \
@@ -211,7 +211,7 @@ draw's colour times 4 into the float frame (d3d8_gl.c, nv2a_psh.c's _xgpu_hdr_ta
 		(self_illumination).blue *= h3_s_; (perpendicular).alpha *= h3_s_; (parallel).alpha *= h3_s_; } } \
 	HALO3_HOOK_MODEL_DRAW_FLAG(1)
 #define HALO3_HOOK_MODEL_DRAW_FLAG(on) { extern void h3_model_scale_draw(int); h3_model_scale_draw(on); }
-/* (rfix9, the rfix6 audit's H1) a model draw's fog constants (the final combiner's planar colour, its error, the
+/* a model draw's fog constants (the final combiner's planar colour, its error, the
 atmospheric colour x density: out = (1 - v0.a) r0 c0.a + v0.a c0 + c1[5] - v0.a c0[5]) at the quarter its lights are
 given, for the draw's colour x 4 (d3d8_gl.c, nv2a_psh.c) - fog no longer x4 at distance */
 #define HALO3_HOOK_MODEL_FOG(cc0, cc0_error, cc1) \
@@ -219,12 +219,15 @@ given, for the draw's colour x 4 (d3d8_gl.c, nv2a_psh.c) - fog no longer x4 at d
 	if (h3_f_ != 1.0f) { (cc0).red *= h3_f_; (cc0).green *= h3_f_; (cc0).blue *= h3_f_; \
 		(cc0_error).red *= h3_f_; (cc0_error).green *= h3_f_; (cc0_error).blue *= h3_f_; \
 		(cc1).red *= h3_f_; (cc1).green *= h3_f_; (cc1).blue *= h3_f_; } }
-/* (rfix7, render-textures.md RT-8: a Halo 3 material drawn through the model path per pixel - h3_obj8.inc) before the
+/* (a Halo 3 material drawn through the model path per pixel - h3_obj8.inc) before the
 model draw's vertex program is chosen: its reflection permutation where the draw is drawn there; before it draws: its
 program and textures; after: the translated programs again. environment: the shader is an environment shader (the
 Scarab's hull drawn as a model) */
 /* (rfix9, the rfix7 audit's L3: a planar-fogged draw keeps its permutation and the translated programs) */
+/* (a Halo 3 sky's draws of one shader begin: its layer's own atmosphere - h3_frame.c h3_sky_layer_shader) */
+#define HALO3_HOOK_SKY_LAYER(shader) { extern void h3_sky_layer_shader(void const *); h3_sky_layer_shader((shader)); }
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation) \
+	HALO3_HOOK_SKY_LAYER(shader) \
 	{ extern int h3_obj8_wanted(void const *, int); extern void h3_obj8_planar_fog(int); \
 	h3_obj8_planar_fog((permutation) == _model_vertex_shader_permutation_planar_fog); \
 	if ((permutation) != _model_vertex_shader_permutation_planar_fog && h3_obj8_wanted((shader), (environment))) \
@@ -234,11 +237,11 @@ Scarab's hull drawn as a model) */
 	h3_obj8_begin((shader), (environment), (lighting), &global_window_parameters.camera, &global_window_parameters.frustum, \
 		(alpha_tested) ? 1 : 0, (blended) ? 1 : 0, (true_fog) ? 1 : 0); }
 #define HALO3_HOOK_OBJ8_END() { extern void h3_obj8_end(void); h3_obj8_end(); }
-/* (rfix8, h3_obj8.inc) a model draw's change colours (its render animation's four), before HALO3_HOOK_OBJ8_BEGIN */
+/* (h3_obj8.inc) a model draw's change colours (its render animation's four), before HALO3_HOOK_OBJ8_BEGIN */
 #define HALO3_HOOK_OBJ8_COLOURS(colours) { extern void h3_obj8_colours(void const *); h3_obj8_colours((colours)); }
 #define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment) \
 	{ extern void h3_tex4_draw_begin(void const *); h3_tex4_draw_begin(shader_environment); }
-/* (rfix4, rasterizer_xbox.c rasterizer_set_texture_bitmap_data) a Halo 3 level's bitmap set at a stage drawn from its
+/* (rasterizer_xbox.c rasterizer_set_texture_bitmap_data) a Halo 3 level's bitmap set at a stage drawn from its
 texels at the size the disc stores (h3_tex4.inc's substitutes) */
 #define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture) \
 	{ extern void h3_tex4_stage(short, long, short, short, long, void const *); \
@@ -304,7 +307,7 @@ savegame_h2.bin chosen until it is called again with FALSE */
 int halo2_checkpoint_to_profile(int begin);
 /* (rasterizer_xbox_models.c, an opaque model part drawn) a Halo 2
 material's per-pixel pass over it (bump, specular; the end of that file) */
-/* (rfix9, the rfix8 audit's L9: not over a part RT-8's program drew - h3_obj8.inc) */
+/* (not over a part the per-pixel material program drew - h3_obj8.inc) */
 #define HALO2_MODEL_PASS(shader_model, permutation, triangles, dynamic_triangles, count, vertices, dynamic_vertices, \
 	decal) { void rasterizer_model_h2_pass_after_part(struct shader_model_definition const *, short, \
 	struct triangle_buffer const *, long, long, struct vertex_buffer const *, long, boolean); extern int h3_obj8_drew(void); \
@@ -346,6 +349,23 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 	|| ((first_person_weapon)->weapon_node_remapping_table_valid && __extension__ ({ boolean halo2_mode_active(void); \
 	halo2_mode_active() && TEST_FLAG((weapon_definition)->weapon.flags, _weapon_first_person_model_has_hands_bit); }))
 
+/* (first_person_weapons.c) a weapon's first-person model and animation graph for the unit that holds it: an Elite's own
+set on a Halo 2 level (h2_dual_fp.c) */
+#define HALO2_FP_MODEL(weapon_definition, unit_index) \
+	(__extension__ ({ long h2_fp_model(struct weapon_definition const *, long); h2_fp_model((weapon_definition), (unit_index)); }))
+#define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) \
+	(__extension__ ({ long h2_fp_animations(struct weapon_definition const *, long); h2_fp_animations((weapon_definition), (unit_index)); }))
+
+/* (first_person_weapons.c) the rate a first-person weapon's sway moves by: a Halo 2 weapon's own where it has one
+(h2_dual_fp.c), the engine's otherwise */
+#define HALO2_FP_SWAY(weapon_definition, kind, rate) \
+	(__extension__ ({ real h2_fp_sway_rate(struct weapon_definition const *, short, real); h2_fp_sway_rate((weapon_definition), (kind), (rate)); }))
+
+/* (first_person_weapons.c) the updates a first-person weapon's walk is blended in (starting TRUE) or out over: a Halo 2
+level's (h2_dual_fp.c), the engine's otherwise */
+#define HALO2_FP_MOVING_BLEND(starting, frames) \
+	(__extension__ ({ short h2_fp_moving_blend(boolean, short); h2_fp_moving_blend((starting), (frames)); }))
+
 /* (first_person_weapons.c) a Halo 2 weapon's first-person offset */
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count) \
 	{ boolean halo2_mode_active(void); \
@@ -354,7 +374,7 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 	if (halo2_mode_active()) { halo2_first_person_offset((weapon_definition), (node_matrices), (long)(node_count)); \
 	h2_dual_fp_right_arm((weapon_definition), (node_matrices), (long)(node_count)); } }
 
-/* (rfix2, the rasterizer's draw code) the per-draw log's label for the draws
+/* (the rasterizer's draw code) the per-draw log's label for the draws
 that follow: the pass and the shader's tag data (d3d8_gl.c,
 HALO_RENDER_DRAWLOG); render_model's: the model and its light */
 #define HALO2_DRAW_LABEL(pass, shader) \
@@ -376,11 +396,11 @@ the level but not the effects drawn over it (h3_frame.c) */
 #define HALO2_HOOK_EFFECTS_BEGIN(primary) \
 	{ boolean halo3_mode_active(void); void h3_frame_effects_begin(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_effects_begin(); }
-/* (render.c, h3-foliage1: after the opaque surfaces' passes, before the level's transparent geometry) a Halo 3
+/* (render.c: after the opaque surfaces' passes, before the level's transparent geometry) a Halo 3
 level's decorators (port/linux/game/halo2/h3_foliage.c) */
 #define HALO3_HOOK_FOLIAGE(primary) \
 	{ void h3_foliage_render(int); h3_foliage_render((primary) ? 1 : 0); }
-/* (render.c, rfix3: after the particles and contrails, before the sorted transparents) the frame as it stands
+/* (render.c: after the particles and contrails, before the sorted transparents) the frame as it stands
 kept again: what the particles added glows (h3_frame.c's effects_bloom) */
 #define HALO2_HOOK_PARTICLES_END(primary) \
 	{ boolean halo3_mode_active(void); void h3_frame_particles_end(void); \
@@ -458,6 +478,9 @@ NULL: the button's bitmap, as Halo draws it */
 /* Project Ark's Halo 2 code moved into an engine file on one of its own
 lines (tools: transplant): the code itself with the mode, nothing without */
 #define HALO2(...) __VA_ARGS__
+/* whether this game is a Halo 2 or Halo 3 one (halo2_mode.c): a hook in shared code that can change a Halo 1
+game's state asks it, so that a Halo 1 game plays bit for bit as in a build without the modes */
+#define HALO2_MODE() (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }))
 /* the Halo 2 test range's hooks (h2_range.c: test builds only - not release,
 not the Vita), on an engine file's own line as HALO2's */
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
@@ -502,7 +525,10 @@ void h2_item_physics_trace(long object_index);
 #define h2_rules_level_fast() h2_rules_level()
 /* (h2_particle_styles.h's, for effects.c's moved code) */
 #define H2_EFFECT_SHAPE_MARK (('h' << 24) | ('2' << 16) | ('s' << 8) | 'h')
+/* (render_sprite.c's build_sprite flag for a Halo 2 particle, past the engine's own: h2_particle_draw.c) */
+#define H2_BUILD_SPRITE_TRUE_ASPECT_BIT 8
 #define H2_EFFECT_ACCELERATION_MARK (('h' << 24) | ('2' << 16) | ('a' << 8) | 'c')
+#define H3_EFFECT_SCREEN_MARK (('h' << 24) | ('3' << 16) | ('s' << 8) | 'e')
 #define H2_EMISSION_SHAPE_SPRAYER 0
 #define H2_EMISSION_SHAPE_DISC 1
 #define H2_EMISSION_SHAPE_GLOBE 2
@@ -537,6 +563,7 @@ void platform_log(const char *format, ...);
 #else
 
 #define HALO2(...)
+#define HALO2_MODE() 0
 #define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
 #define HALO2_FIRST_PERSON_DEFINITION(weapon) NULL
@@ -566,6 +593,10 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_PARTICLES_END(primary)
 #define HALO3_HOOK_FOLIAGE(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
+#define HALO2_FP_MODEL(weapon_definition, unit_index) 0
+#define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) 0
+#define HALO2_FP_SWAY(weapon_definition, kind, rate) 0
+#define HALO2_FP_MOVING_BLEND(starting, frames) 0
 #define HALO2_DRAW_LABEL(pass, shader)
 #define HALO2_HOOK_SPECULAR_LIGHTMAP(shader, bitmap_index, dynamic_triangles, first_triangle, count, vertices)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)
@@ -592,6 +623,7 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_MODEL_DRAW(self_illumination, perpendicular, parallel)
 #define HALO3_HOOK_MODEL_DRAW_FLAG(on)
 #define HALO3_HOOK_MODEL_FOG(cc0, cc0_error, cc1)
+#define HALO3_HOOK_SKY_LAYER(shader)
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation)
 #define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended, true_fog)
 #define HALO3_HOOK_OBJ8_END()
