@@ -529,8 +529,9 @@ static void data_check_maps(void)
 	platform_maps_folder_check(&maps);
 #ifdef HALO_HALO2
 	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2
-	files it needs only the Xbox bloodgulch.map for its kit, h2_level.c's
-	kit_open. Halo 3 mode needs that kit too, and starts on this engine's
+	files it needs only a bloodgulch.map for its kit (the Xbox's, Custom
+	Edition's or MCC's: halo2_files_kit_source, h2_level.c's kit_open).
+	Halo 3 mode needs that kit too, and starts on this engine's
 	main menu, ui.map: without the Xbox maps it never plays, said so) */
 	{
 		int title = maps.state != _maps_folder_xbox ? halo2_mode_wanted() : 0;

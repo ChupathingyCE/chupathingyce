@@ -103,3 +103,18 @@ def test_the_mcc_install_is_read_in_both_modes():
     start = text.index("static void translate_mcc_install(")
     body = text[start:text.index("\n}\n", start)]
     assert "HALO2_FILES_MODE_ID" in body and "HALO3_FILES_MODE_ID" in body
+
+
+def test_the_readiness_asks_each_maps_header_as_kit_open_does():
+    # (a file named bloodgulch.map that is no map the kit is made of - a
+    # Halo PC retail map, a compressed one - is not counted)
+    text = read(FILES)
+    start = text.index("static int kit_map_usable(")
+    usable = text[start:text.index("\n}\n", start)]
+    assert "content_map_probe" in usable and "info.compressed" in usable
+    for family in ("CONTENT_MAP_FAMILY_XBOX", "CONTENT_MAP_FAMILY_CUSTOM_EDITION", "CONTENT_MAP_FAMILY_MCC"):
+        assert family in usable
+    assert "CONTENT_MAP_FAMILY_HALO_PC" not in usable
+    assert kit_source_body().count("kit_map_usable(") == 2
+    level = read(LEVEL)
+    assert "info.family != CONTENT_MAP_FAMILY_CUSTOM_EDITION" in level and "info.compressed" in level
