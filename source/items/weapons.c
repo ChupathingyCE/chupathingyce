@@ -2557,6 +2557,7 @@ static void trigger_create_projectiles(
 	{
 		marker_count= 1;
 	}
+	HALO2({ short h2_burst_stagger_marker(long weapon_index, short trigger_index, long owner_object_index, short marker_count); /* port: a Halo 2 or Halo 3 gun whose barrel staggers its fire shoots from one marker a shot, in turn (h2_burst.c) */ short h2_stagger= h2_burst_stagger_marker(weapon_index, trigger_index, owner_object_index, marker_count); if (h2_stagger!=NONE) { markers[0]= markers[h2_stagger]; marker_count= 1; } })
 
 	for (marker_index= 0; marker_index<marker_count; marker_index++)
 	{
@@ -3638,7 +3639,7 @@ boolean weapon_update(
 			break;
 		}
 
-		if (triggers_down[trigger_index])
+		if (triggers_down[trigger_index] HALO2(|| __extension__ ({ boolean h3_spec_weapon_next_round_set(long weapon_index, short trigger_index); /* port: a Halo 3 automatic weapon's next round, set, comes as a held trigger's (h3_spec_weapons.c) */ h3_spec_weapon_next_round_set(weapon_index, trigger_index); })))
 		{
 			trigger->rate_of_fire+= trigger_definition->runtime_rate_of_fire_acceleration_time;
 			if (trigger->rate_of_fire>1.0f)
