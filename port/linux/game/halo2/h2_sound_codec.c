@@ -612,7 +612,7 @@ static int asf_header_read(uint8_t const *h, uint32_t bytes, struct asf_format *
 	if (bytes < 30 || memcmp(h, asf_header_guid, 16))
 		return 0;
 	header_bytes = read_le(h + 16, 4);
-	if (read_le(h + 20, 4) || header_bytes < 30 || header_bytes > bytes - ASF_DATA_HEADER_BYTES)
+	if (read_le(h + 20, 4) || header_bytes < 30 || bytes < ASF_DATA_HEADER_BYTES || header_bytes > bytes - ASF_DATA_HEADER_BYTES)
 		return 0;
 	for (at = 30; at + ASF_OBJECT_HEADER_BYTES <= header_bytes;)
 	{
@@ -723,7 +723,7 @@ static int asf_packet_read(uint8_t const *p, uint32_t size, struct asf_format co
 	}
 	at += 6;   /* (send time, duration) */
 	end = (length && length <= size ? length : size);
-	if (padding > end - at)
+	if (end < at || padding > end - at)
 		return 0;
 	end -= padding;
 	if (multiple)
@@ -1006,7 +1006,7 @@ static enum h2_sound_codec_status wma_stream(
 }
 #else
 /* (port) Halo 2's WMA (its Xbox maps' and the main menu's music): not in this
-build (Project Ark's port/third_party/ffmpeg-wma, LGPL-2.1: PLAN-next) */
+build (Project Ark's port/third_party/ffmpeg-wma, LGPL-2.1: planned) */
 static enum h2_sound_codec_status wma_stream(
 	struct h2_sound_codec_stream const *stream,
 	struct reader *reader,

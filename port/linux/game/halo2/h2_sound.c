@@ -1,20 +1,20 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked SND-n here were
+/* Not yet confirmed against the original game. The rules listed here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  SND-1 a sound's gain: its playback gain base plus, picked by its scale
+this port on the retail maps.
+  1) a sound's gain: its playback gain base plus, picked by its scale
         (0..1) between lower and upper, its class's gain bounds added to its
         own gain modifier bounds, all in dB. Observe: one sound played at
         scale 0, 0.5 and 1 (a Warthog's engine at idle and full throttle)
         captured from MCC and here, levels compared.
-  SND-2 a sound scenery placement's override distance bounds taken before
+  2) a sound scenery placement's override distance bounds taken before
         the sound's own. Observe: a placed sound scenery with an override
         heard from known distances in MCC.
-  SND-3 a script's sound length from its tag (the duration in ticks).
+  3) a script's sound length from its tag (the duration in ticks).
         Observe: the missions' scripted dialogue timing - lines and their
-        sleeps play without gaps or overlaps on every mission here (rounds
-        6-8) against MCC's cutscene timing. */
+        sleeps play without gaps or overlaps on every mission here; compare
+        that against MCC's cutscene timing. */
 
 /*
 H2_SOUND.C
@@ -1449,7 +1449,7 @@ where its flags say so (snd_distances). `minimum` and `maximum`
 on the Xbox, 0x78 in MCC's, the same fields first):
 each one's distance bounds at +24 and gain bounds (dB) at +32 - the gain a
 sound of the class plays at, its lower bound at scale 0 and its upper at
-scale 1 (SND-1: they add to the sound's own gain modifiers; the sound's
+scale 1 (rule 1 above: they add to the sound's own gain modifiers; the sound's
 scale picks between them) */
 struct h2_sound_classes
 {
@@ -1465,11 +1465,31 @@ struct h2_sound_classes
 	short priority[SOUND_CLASS_COUNT];
 	/* its sounds' send to the reverb (dB, +16) */
 	float reverb_db[SOUND_CLASS_COUNT];
+	/* how much of the Doppler shift its sounds take (+72: 1 most, 0 the
+	dialog classes) */
+	float doppler[SOUND_CLASS_COUNT];
 	boolean read;
 };
 
 /* (the level's: h2_sound_classes_halo2 sets this engine's classes from it) */
 static struct h2_sound_classes classes;
+
+/* a sound's Doppler factor: its Halo 2 sound class's, as the Xbox's Halo 2
+multiplies the shift by it - 0 for the dialog classes, whose lines keep
+their pitch from a moving speaker (1: no Halo 2 level's sound;
+HALO_H2_SOUND_DOPPLER_CLASS=0: 1 for all, a test's) */
+static unsigned char doppler_class[0x10000];
+
+real h2_sound_doppler_factor(
+	long definition_index)
+{
+	unsigned char sound_class;
+
+	if (!h2_sound_globals.loaded || definition_index == NONE || !classes.read)
+		return 1.f;
+	sound_class = doppler_class[definition_index & 0xffff];
+	return sound_class < SOUND_CLASS_COUNT ? classes.doppler[sound_class] : 1.f;
+}
 
 static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_classes *classes)
 {
@@ -1523,10 +1543,54 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 						classes->priority[k] = (short)(p[12] | p[13] << 8);
 						u.bits = (unsigned long)p[16] | (unsigned long)p[17] << 8 | (unsigned long)p[18] << 16 | (unsigned long)p[19] << 24;
 						classes->reverb_db[k] = u.value >= -100.f && u.value <= 20.f ? u.value : -6.02f;
+						u.bits = (unsigned long)p[72] | (unsigned long)p[73] << 8 | (unsigned long)p[74] << 16 | (unsigned long)p[75] << 24;
+						classes->doppler[k] = u.value >= 0.f && u.value <= 8.f ? u.value : 1.f;
 					}
 					classes->read = TRUE;
 					return;
 				}
+			}
+		}
+	}
+}
+
+/* Halo 2's sound mix (the maps' sound\sound_mix, 0x58 bytes on the Xbox and
+in MCC's alike): its "stereo to 3D" gain (dB, +0x2C), the gain each channel
+of a stereo sound placed in the world goes into its one 3D voice at (the
+SDL mixer sums them there: dsound_sdl_stereo_3d_gain). FALSE: none read */
+static float mix_stereo_to_3d_db;
+static boolean mix_read;
+
+static void sound_mix_read(struct h2_caches const *caches)
+{
+	long c;
+
+	mix_read = FALSE;
+	for (c = 0; c < 2; c++)
+	{
+		long count, i;
+
+		if (!caches->cache[c])
+			continue;
+		count = h2_cache_tag_count(caches->cache[c]);
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+
+			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'snmx' && t.address && t.size >= 0x58 &&
+				!strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_mix"))
+			{
+				unsigned char const *p = (unsigned char const *)h2_cache_at(caches->cache[c], t.address, 0x58);
+				union { unsigned long bits; float value; } u;
+
+				if (!p)
+					continue;
+				u.bits = (unsigned long)p[0x2C] | (unsigned long)p[0x2D] << 8 | (unsigned long)p[0x2E] << 16 | (unsigned long)p[0x2F] << 24;
+				if (!(u.value >= -64.f && u.value <= 12.f))
+					continue;
+				mix_stereo_to_3d_db = u.value;
+				mix_read = TRUE;
+				return;
 			}
 		}
 	}
@@ -1694,19 +1758,19 @@ static void plan_clear(struct emitter_plan *plan)
 	memset(plan, 0, sizeof(*plan));
 }
 
-/* ---------- (h2-sfx1, h2/sound.md H2S-1) the radio's static
+/* ---------- the radio's static
 
 A script's sound_impulse_start_effect of a radio effect plays the radio's
 static with the line, unspatialized (the line itself has the radio filter,
 h2_sound_radio_mark), as the maps' looping sound tags of the effects' names
-lay it out (audit M4; the spec names the effects, not their sounds:
-INFERRED, question Q-SFX1-1):
+lay it out (the measured rules name the effects, not their sounds:
+inferred):
   radio_default_in    (radio_static_in: in, loop)  - the "in", then the static bed under the line
   radio_default_loop  (radio_static_loop: loop)    - the bed under the line
   radio_default_out   (radio_static_out: loop, out) - the bed, then the "out" as the line ends
 radio_covy_* the same with covy_radio's. The bed is the loop sound started
 again as it ends until the line's length, then cut. HALO_H2_RADIO_STATIC=0:
-none (build10). */
+none, as before. */
 
 enum
 {
@@ -1843,7 +1907,7 @@ static void radio_static_update(void)
 	}
 }
 
-/* ---------- (h2-sfx1, h2/sound.md H2S-2) the objects' looping sounds
+/* ---------- the objects' looping sounds
 
 An object whose Halo 2 tag carries a looping sound among its attachments (a
 door's, a gun rack's, a klaxon's, a fire's, a computer's, the Pelican's
@@ -1854,13 +1918,13 @@ starts when the object comes within the sound's maximum distance of the
 listener, stopping beyond it. Each loop is its track's loop sound played as
 an impulse started again as it ends (the vessels, as the scenery's). Its
 attachment's scale function decides when it is heard: none, "shield",
-"engine_audio", "hover_audio" always (INFERRED for the last three: the
+"engine_audio", "hover_audio" always (inferred for the last three: the
 Phantom's and Pelican's are flown by scripts); "change_in_position" and
 "audio_elevator" while the device moves; "power" while the device has
 power; any other (a vehicle's banking, a weapon's trigger) left to the
 stand-in. A vehicle whose made definition carries looping sounds of its own
 (the Warthog's and Ghost's stand-ins' engines) keeps those and gets none
-here. HALO_H2_OBJECT_LOOPS=0: build10's (no object loops, the scenery's
+here. HALO_H2_OBJECT_LOOPS=0: as before (no object loops, the scenery's
 impulses silent as the stubs left them); HALO_H2_OBJECT_LOOPS_LOG=1 logs
 each kind, start and stop. */
 
@@ -1882,7 +1946,7 @@ struct object_loop_sound
 	float gain_db;
 	short when;
 	long vessel;             /* NONE: not carried */
-	/* (audit M3) a machine emitter (this file's table, a named machine's
+	/* a machine emitter (this file's table, a named machine's
 	attached loop) plays it already: not again on the object */
 	boolean covered;
 };
@@ -2232,12 +2296,12 @@ static void object_loops_stand_ins(void)
 
 		if (kind->group != 'vehi')
 			continue;
-		/* (audit H1: only the craft the scripts fly - the Pelican, the
+		/* (only the craft the scripts fly - the Pelican, the
 		Phantom, the creep - lose their Ghost stand-in's engine: their own
-		engines play at their authored gain always (INFERRED). Every other
+		engines play at their authored gain always (inferred). Every other
 		vehicle - Warthog, Ghost, Banshee, Wraith, Spectre, Scorpion... -
 		keeps its stand-in's engine, which follows its throttle, until an
-		engine_audio value can be followed here (Q-SFX1-2)) */
+		engine_audio value can be followed here (not yet known)) */
 		if (strcmp(kind->short_name, "pelican") && strcmp(kind->short_name, "phantom") && strcmp(kind->short_name, "creep"))
 		{
 			kind->stand_in_own = TRUE;
@@ -2398,7 +2462,7 @@ static double object_loop_fire(struct object_loop_voice *v)
 	return permutation_seconds(d, k);
 }
 
-/* (audit M1: split screen) the distance from a point to the nearest local
+/* (split screen) the distance from a point to the nearest local
 player's camera - each screen a listener, as the sound manager hears the
 nearest -; a large number with none */
 static real listeners_distance(real_point3d const *point)
@@ -2615,7 +2679,8 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 			long lsnd;
 			struct h2_cache_tag t;
 			unsigned char const *bytes;
-			unsigned long o;
+			unsigned char gathered[0x100 + 8 * 0x58 + 8 * 0x34];
+			unsigned long o, scan_size;
 			union { unsigned long bits; float value; } minimum, maximum_distance;
 			struct lsnd_track tracks[4];
 			long track_count;
@@ -2640,13 +2705,42 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 			{
 				continue;
 			}
+			/* (an Xbox map's looping sound is made again in MCC's layout -
+			h2_xbox_tags.c -, its root apart from its tracks, 0x58 each at
+			0x24, and its detail sounds, 0x34 each at 0x2C: those gathered
+			after the root, as they lie in an MCC map's tag) */
+			scan_size = t.size;
+			if (t.size >= 0x34 && t.size <= 0x100 && setting("HALO_H2_SOUND_SCENERY_BLOCKS", 1))
+			{
+				static struct { unsigned long offset, size; } const blocks[] = { { 0x24, 0x58 }, { 0x2C, 0x34 } };
+				int b;
+
+				memcpy(gathered, bytes, t.size);
+				for (b = 0; b < 2; b++)
+				{
+					long n;
+					unsigned long elements;
+					unsigned char const *q;
+
+					if (h2_cache_block(cache, t.address + blocks[b].offset, blocks[b].size, &n, &elements) && n > 0 && n <= 8 &&
+						(elements < t.address || elements >= t.address + t.size) &&
+						scan_size + (unsigned long)n * blocks[b].size <= sizeof(gathered) &&
+						(q = (unsigned char const *)h2_cache_at(cache, elements, (unsigned long)n * blocks[b].size)) != NULL)
+					{
+						memcpy(gathered + scan_size, q, (unsigned long)n * blocks[b].size);
+						scan_size += (unsigned long)n * blocks[b].size;
+					}
+				}
+				if (scan_size > t.size)
+					bytes = gathered;
+			}
 			minimum.bits = (unsigned long)p[0x3C] | (unsigned long)p[0x3D] << 8 | (unsigned long)p[0x3E] << 16 | (unsigned long)p[0x3F] << 24;
 			maximum_distance.bits = (unsigned long)p[0x40] | (unsigned long)p[0x41] << 8 | (unsigned long)p[0x42] << 16 |
 				(unsigned long)p[0x43] << 24;
 			if (!(minimum.value > 0.f && maximum_distance.value > minimum.value && maximum_distance.value < 1000.f))
 				minimum.value = maximum_distance.value = 0.f;
 			track_count = lsnd_tracks_read(cache, lsnd, tracks, 4);
-			for (o = 0; o + 16 <= t.size; o += 4)
+			for (o = 0; o + 16 <= scan_size; o += 4)
 			{
 				unsigned long group = (unsigned long)bytes[o] | (unsigned long)bytes[o + 1] << 8 | (unsigned long)bytes[o + 2] << 16 |
 					(unsigned long)bytes[o + 3] << 24;
@@ -3446,7 +3540,7 @@ static void loops_make(
 			track->gain = db_to_gain(plan->tracks[k].gain_db);
 			/* (a palette entry's scale, which this engine's background sound
 			has not (it starts at 1): the loop sound's gain at it over its
-			gain at 1, in the track's gain - SND-1: the scale picks between
+			gain at 1, in the track's gain - rule 1 above: the scale picks between
 			the sound's gain bounds) */
 			if (plan->palette && plan->scale != 1.f && sounds[_loop_loop] != NONE)
 			{
@@ -3573,7 +3667,7 @@ static void sound_tables_dump(char const *path, char const *map_name)
 Halo 2's scripts time themselves on their sounds' lengths -
 (sleep (sound_impulse_language_time line)), (sleep (ai_play_line ...)), a
 command script's cs_play_line -, and Halo 2 knows every sound's length from
-its tag (SND-3: the duration, in ticks). Here a sound no pool sound
+its tag (rule 3 above: the duration, in ticks). Here a sound no pool sound
 carries has no tag of its own, so its length is kept from the load, while the
 gestalt is open: each script sound's and each mission dialogue line's longest
 permutation, in ticks (decoded bytes over 2 bytes a sample, the codec's
@@ -3922,6 +4016,7 @@ void h2_sounds_map_loaded(
 	sound_names = sound_names_make(&caches, &sound_name_count);
 	h2_load_step("sounds: the maps opened");
 	sound_classes_read(&caches, &classes);
+	sound_mix_read(&caches);
 	named_at = vita_host_time_us();
 	pending = (struct pending_sound *)calloc(MAXIMUM_ROWS, sizeof(*pending));
 	pending_permutations = (struct pending_permutation *)calloc(MAXIMUM_ROWS * H2_SOUND_RANGE_PERMUTATIONS, sizeof(*pending_permutations));
@@ -3987,7 +4082,7 @@ void h2_sounds_map_loaded(
 		}
 	}
 	plan_count = emitter_plans_read(caches.cache[0], plans, MAXIMUM_EMITTERS, dump);
-	/* (h2-sfx1 H2S-2: the objects' looping sounds, their sounds vessel rows after the scenery's) */
+	/* (the objects' looping sounds, their sounds vessel rows after the scenery's) */
 	memset(&h2_object_loops, 0, sizeof(h2_object_loops));
 	memset(radio_static_queue, 0, sizeof(radio_static_queue));
 	memset(&radio_bed, 0, sizeof(radio_bed));
@@ -4066,7 +4161,7 @@ void h2_sounds_map_loaded(
 	{
 		long q, r;
 
-		/* (h2-sfx1 H2S-1: the radio's static in and out, a campaign level's) */
+		/* (the radio's static in and out, a campaign level's) */
 		if (h2_sound_radio_static_on() && caches.cache[0] && strstr(h2_cache_scenario_path(caches.cache[0]), "\\solo\\"))
 		{
 			for (q = 0; q < (long)NUMBEROF(radio_static_sounds) && row_count < MAXIMUM_ROWS - 1; q++)
@@ -4722,6 +4817,7 @@ void h2_sounds_map_loaded(
 		memset(always_spatialized, 0, sizeof(always_spatialized));
 		pitch_fade_count = 0;
 		memset(gain_variance_quarter_db, 0, sizeof(gain_variance_quarter_db));
+		memset(doppler_class, 0xFF, sizeof(doppler_class));
 		for (i = 0; i < pending_count; i++, range_next += pending[i - 1].range_count > 1 ? pending[i - 1].range_count : 1)
 		{
 			struct pending_sound *p = &pending[i];
@@ -4883,7 +4979,7 @@ void h2_sounds_map_loaded(
 					maximum = p->group_maximum;
 				}
 				/* (a sound scenery placement's override distance bounds:
-				SND-2, a sound's override first) */
+				rule 2 at the top, a sound's override first) */
 				if (rows[p->row].distance_minimum > 0.f && rows[p->row].distance_maximum > rows[p->row].distance_minimum)
 				{
 					minimum = rows[p->row].distance_minimum;
@@ -4895,7 +4991,7 @@ void h2_sounds_map_loaded(
 					d->maximum_distance = maximum;
 				}
 			}
-			/* Halo 2's gain for the sound (SND-1): its
+			/* Halo 2's gain for the sound (rule 1 at the top): its
 			playback parameters' gain base, plus, picked by its scale (0 to 1)
 			between the lower and upper bound, its class's gain bounds added to
 			its own gain modifier bounds - in decibels, all of them. Here: the
@@ -4911,6 +5007,8 @@ void h2_sounds_map_loaded(
 				float lower_db = 0.f, upper_db = 0.f;
 				boolean mix = setting("HALO_H2_SOUND_MIX", 1) != 0;
 
+				doppler_class[p->tag_index & 0xffff] = (unsigned char)(setting("HALO_H2_SOUND_DOPPLER_CLASS", 1) &&
+					p->snd.sound_class < SOUND_CLASS_COUNT ? p->snd.sound_class : 0xFF);
 				gain_variance_quarter_db[p->tag_index & 0xffff] = (signed char)(pb && setting("HALO_H2_SOUND_RANDOM_GAIN", 1) &&
 					pb->gain_variance_db >= -24.f && pb->gain_variance_db <= 24.f ? (long)floorf(pb->gain_variance_db * 4.f + 0.5f) : 0);
 				if (dump && gain_variance_quarter_db[p->tag_index & 0xffff])
@@ -5048,7 +5146,7 @@ void h2_sounds_map_loaded(
 			}
 		}
 	}
-	/* (h2-sfx1) the objects' loops' vessels */
+	/* the objects' loops' vessels */
 	{
 		long q, v;
 
@@ -5317,13 +5415,27 @@ static void h2_sound_classes_halo2(boolean halo2)
 		}
 	}
 	h2_sound_class_limits_set = halo2;
-	/* (and a sound that takes a playing one's channel fades it out, not
-	cuts it: a battle rifle's burst's tail ends smoothly under the next;
-	HALO_SOUND_STEAL_FADE_MS another length, 0 cut - a test's) */
+	/* (and a sound stopped while it plays - its channel taken by another, or
+	stopped by the game - fades out over a tenth of a second, as Halo 2's
+	voices' envelopes let them, where this mixer's own fade is 5 ms: a battle
+	rifle's burst's tail ends smoothly under the next;
+	HALO_SOUND_STEAL_FADE_MS another length, 0 the mixer's own - a test's) */
 	{
 		extern long sound_steal_fade_milliseconds;
+		extern unsigned long dsound_sdl_cut_fade_frames;
 
-		sound_steal_fade_milliseconds = halo2 ? setting("HALO_SOUND_STEAL_FADE_MS", 80) : 0;
+		sound_steal_fade_milliseconds = halo2 ? setting("HALO_SOUND_STEAL_FADE_MS", 100) : 0;
+		dsound_sdl_cut_fade_frames = sound_steal_fade_milliseconds > 0 ? (unsigned long)sound_steal_fade_milliseconds * 48 : 0;
+	}
+	/* (and of a sound's like ones at its class's limit - an SMG's shots, two
+	an object -, the one that has played longest gives its channel to the
+	next, as in Halo 2, where this engine takes the first it finds: every
+	shot then plays as long as the others, not one whole and the rest a
+	shot's length; HALO_H2_SOUND_STEAL_OLDEST=0 this engine's - a test's) */
+	{
+		extern boolean sound_like_channel_oldest;
+
+		sound_like_channel_oldest = halo2 && setting("HALO_H2_SOUND_STEAL_OLDEST", 1);
 	}
 	/* (and Halo 2's distance falloff - inverse distance to nothing at the
 	maximum distance, its sound_get_distance_gain - in the sound manager and
@@ -5335,6 +5447,27 @@ static void h2_sound_classes_halo2(boolean halo2)
 
 		sound_distance_falloff_halo2 = halo2 && setting("HALO_H2_SOUND_FALLOFF", 1);
 		dsound_sdl_falloff_halo2 = sound_distance_falloff_halo2;
+	}
+	/* (and a placed stereo sound's two channels summed into its one 3D
+	voice at the sound mix's gain; HALO_H2_SOUND_STEREO_3D=0 keeps a channel
+	a side: a test's) */
+	{
+		extern float dsound_sdl_stereo_3d_gain;
+
+		dsound_sdl_stereo_3d_gain = halo2 && mix_read && own_stereo() && setting("HALO_H2_SOUND_STEREO_3D", 1) ?
+			db_to_gain(mix_stereo_to_3d_db) : 0.f;
+		if (halo2 && setting("HALO_H2_SOUND_DUMP", 0))
+		{
+			platform_log("h2 sound: the sound mix's stereo to 3D gain: %s%.1f dB", mix_read ? "" : "none read, ",
+				mix_read ? mix_stereo_to_3d_db : 0.f);
+		}
+	}
+	/* (and Halo 2's Doppler shift in the SDL mixer; HALO_H2_SOUND_DOPPLER=0
+	keeps DirectSound's: a test's) */
+	{
+		extern int dsound_sdl_doppler_halo2;
+
+		dsound_sdl_doppler_halo2 = halo2 && setting("HALO_H2_SOUND_DOPPLER", 1);
 	}
 }
 
@@ -5519,7 +5652,7 @@ static double object_fire(long tag_index, long object_index, real gain, long *so
 	return permutation_seconds(d, k);
 }
 
-/* (h2-sfx1) the sound vessel_fire started last (NONE none) */
+/* the sound vessel_fire started last (NONE none) */
 static long vessel_fire_sound = NONE;
 
 static double vessel_fire(long tag_index, real_point3d const *position, boolean unspatialized, real gain)
@@ -5604,7 +5737,7 @@ void h2_sounds_update(
 	}
 	if (!h2_sound_globals.loaded || global_structure_bsp_tag_index_get() == NONE)
 		return;
-	/* (audit M2: a checkpoint revert - the game time goes back - stops every
+	/* (a checkpoint revert - the game time goes back - stops every
 	sound (game_state.c's sound_stop_all): the loops, the scenery and the
 	machines are started again at once, the radio's queue emptied) */
 	{
@@ -5762,7 +5895,7 @@ void h2_sounds_update(
 			e->next_time = h2_sound_globals.time + (length > 0.0 ? length - 0.04 : 0.3);
 			continue;
 		}
-		/* (h2-sfx1 H2S-2: a sound scenery's loop stopped when the listener goes
+		/* (a sound scenery's loop stopped when the listener goes
 		beyond its maximum distance, not left to run out) */
 		if (e->loop && e->sound_index != NONE && h2_sound_object_loops() && !e->unspatialized)
 		{
@@ -5780,7 +5913,7 @@ void h2_sounds_update(
 		}
 		if (h2_sound_globals.time < e->next_time)
 			continue;
-		/* (audit M1: a loop beyond every listener's range not started - the
+		/* (a loop beyond every listener's range not started - the
 		stop above would cut it again: no start/stop flapping) */
 		if (e->loop && h2_sound_object_loops() && !e->unspatialized &&
 			listeners_distance(&e->position) > sound_maximum_distance(sound_definition_get(h2_sound_globals.vessels[e->vessel].tag_index)))

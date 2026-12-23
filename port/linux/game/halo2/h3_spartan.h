@@ -126,7 +126,7 @@ struct h3_spartan_material
 	boolean visor;               /* the player's visor colour tints its reflection */
 	boolean illuminated;         /* green of the multipurpose map glows */
 	boolean additive;            /* Halo 3 adds it: lights, drawn only by their glow */
-	unsigned char blend_mode;    /* (rfix9) its template's blend option: 0 opaque, 1 additive, 2 multiply, 3 alpha blend */
+	unsigned char blend_mode;    /* its template's blend option: 0 opaque, 1 additive, 2 multiply, 3 alpha blend */
 	float detail_scale[2];
 	float bump_scale[2];
 	/* the highlight: its colour facing and glancing (0xRRGGBB), its curve
@@ -144,6 +144,9 @@ struct h3_spartan_material
 	a weapon's counter, the model's digit_bitmaps drawn by its rounds) */
 	boolean illum_only;
 	short digit;
+	/* (one of a plasma self-illumination alone, alpha blended - the needler's needles: its base bitmap a moment of the
+	plasma, drawn over the frame, not added) */
+	boolean plasma;
 	/* (rfix8) its render method's tag (rmsh) in the cache it was read from, NONE none: a Halo 3 level's sandbox reads
 	from the level's own map - the 360 disc's -, so the level draws it with that material's own record (h3_obj8.inc) */
 	long render_method;
@@ -177,7 +180,7 @@ struct h3_spartan
 	/* (a weapon's counter: its numbers bitmap's ten images, tinted; NONE each
 	when it has none) */
 	short digit_bitmaps[10];
-	/* (hud1, HW-4: the assault rifle's compass - its bitmap's eight images, made as its own, picked by the facing;
+	/* (the assault rifle's compass - its bitmap's eight images, made as its own, picked by the facing;
 	NONE each when there is none) */
 	short compass_bitmaps[8];
 };
@@ -289,6 +292,13 @@ struct h3_spartan *h3_model_read(
 	struct h3_cache_read_control const *control,
 	char *why,
 	long why_size);
+
+/* a render method tag's value of a name (four numbers); FALSE if it has none */
+boolean h3_material_argument(
+	struct h3_cache *cache,
+	long method_tag,
+	char const *name,
+	float *out);
 
 /* a particle model's ('pmdf') first mesh: each vertex's position and texture
 coordinates (five floats) and its triangles (three indices each); FALSE if it

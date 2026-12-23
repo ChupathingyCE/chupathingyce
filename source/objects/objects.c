@@ -157,6 +157,9 @@ makes the host's objects at the host's datum indices, and deletes them only
 on the host's word */
 long network_objects_new_object_index(void);
 boolean network_objects_creating_host_object(void);
+/* (and a multiplayer game's automatic scenery keeps its first variant and
+region permutations across BSP switches) */
+void network_objects_preserve_scenery_permutations(short scenery_index, long object_index);
 #ifndef HALO_CONSOLE_NO_FORGE
 /* (port: Forge's placement, port/linux/game/forge.c: the object chosen, as
 it is, not the game type's in its place) */
@@ -3779,8 +3782,11 @@ void object_translate(
 	return;
 }
 
-long object_new(
-	struct object_placement_data *data)
+/* port: keep the placement index local to this creation. An attachment
+created inside it has no scenery placement of its own. */
+static long object_new_internal(
+	struct object_placement_data *data,
+	short scenery_index)
 {
 	long object_index = NONE;
 	long definition_index;
@@ -3986,7 +3992,7 @@ long object_new(
 				made shadowless (scenery, devices, equipment) casts a dynamic
 				shadow after all, unless it "does not cast shadow" too. Read on
 				an MCC map alone: no other map's tools set the bit */
-				if (mcc_cache_tags_loaded() &&
+				if ((mcc_cache_tags_loaded() HALO2(/* port: or a Halo 2 level's object whose lightmap shadow mode is "always" (h2_weapons.c writes the bit as the level loads) */ || h2_scripts_level_fast())) &&
 					TEST_FLAG(object_definition->object.flags, _object_mcc_cast_shadow_by_default_bit) &&
 					!TEST_FLAG(object_definition->object.flags, _object_does_not_cast_shadow_bit))
 				{
@@ -3996,6 +4002,10 @@ long object_new(
 				object_choose_random_change_colors(object_index, data->change_colors);
 				stubbs_regions_object_new(object_index); /* port: Stubbs mode only */
 				object_choose_random_region_permutations(object_index);
+				/* port: keep the usual random draws, then restore the placement
+				before its nodes, collision and attachments use the new object. */
+				if (scenery_index != NONE)
+					network_objects_preserve_scenery_permutations(scenery_index, object_index);
 				stubbs_regions_changed(object_index); /* port: Stubbs mode only */
 				object_initialize_vitality(object_index, NULL, NULL);
 				object_compute_node_matrices(object_index);
@@ -4068,6 +4078,12 @@ long object_new(
 	return object_index;
 }
 
+/* port: an object created outside scenario placement has no scenery index. */
+long object_new(
+	struct object_placement_data *data)
+{
+	return object_new_internal(data, NONE);
+}
 
 void object_attach_to_node(
 	long parent_object_index,
@@ -4409,7 +4425,8 @@ void object_compute_node_matrices_recursive(
 
 long object_new_from_scenario(
 	struct scenario_object_datum *scenario_object,
-	struct tag_block *palette)
+	struct tag_block *palette,
+	short scenery_index) /* port: the placement survives a BSP switch */
 {
 	struct object_placement_data placement_data;
 	
@@ -4448,7 +4465,7 @@ long object_new_from_scenario(
 					&scenario_object->rotation);
 				placement_data.variant_number = scenario_object->variant_number;
 				
-				result = object_new(&placement_data);
+				result = object_new_internal(&placement_data, scenery_index); /* port: NONE except for automatic scenery */
 				if (result!=NONE)
 				{
 					object_type_place(result, scenario_object);
@@ -4547,7 +4564,8 @@ long object_new_by_name(
 
 	return HALO2(/* port: a Halo 2 level's crate a script made: a physics prop from the next tick (ragdolls_props.c) */ ragdolls_props_made_by_name)(object_new_from_scenario(
 		object,
-		palette));
+		palette,
+		NONE)); /* port: scripted creation */
 }
 
 void objects_scripting_attach(
@@ -6009,7 +6027,7 @@ static void object_compute_change_colors(
 				/* port: Halo 2 mode: a function value outside 0..1 here (a
 				fusion coil's as it blows up, -18) is held to it, as the
 				Xbox's release build, with no assert, kept the color sane */
-				HALO2({ static int h2_said; if ((change_color_value < 0.f || change_color_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f: held to 0..1", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, change_color_value); change_color_value = change_color_value < 0.f ? 0.f : change_color_value > 1.f ? 1.f : change_color_value; })
+				HALO2(if (HALO2_MODE()) { static int h2_said; if ((change_color_value < 0.f || change_color_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f: held to 0..1", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, change_color_value); change_color_value = change_color_value < 0.f ? 0.f : change_color_value > 1.f ? 1.f : change_color_value; })
 				rgb_colors_interpolate(
 					&object->object.outgoing_change_colors[cc_index],
 					change_color->scale_flags,

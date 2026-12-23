@@ -465,7 +465,7 @@ void render_object_shadows(
 
 		rasterizer_environment_shadows_begin();
 
-		data.shadow = TRUE;
+		data.shadow = TRUE; HALO2({ /* port: a Halo 2 level's view casts four objects' shadows at most (h2_shadows.h) */ extern void h2_shadows_view_begin(long const *object_indices, short object_count, real (*object_pixels)(long object_index), boolean (*object_is_first_person)(long object_index)); h2_shadows_view_begin(render_object_globals.rendered_object_indices, render_object_globals.rendered_object_count, object_get_level_of_detail_pixels, object_is_first_person_camera); })
 		process_rendered_objects(&data);
 
 		rasterizer_environment_shadows_end();
@@ -740,7 +740,7 @@ static void render_object_list(
 							model_effect.intensity = active_camouflage;
 							model_effect.parameter = super_amount;
 						}
-					} HALO2(if (object->object.shield_vitality > 1.f && TEST_FLAG(_object_mask_unit, object->object.type)) { extern long h2_bipeds_overshield_shader(long definition_index); extern void h2_bipeds_overshield_colour(float amount, float colour[3]); static real_rgb_color overshield_colors[32][4]; static real overshield_values[32][4]; static long overshield_slot = 0; long shader_index = h2_bipeds_overshield_shader(object->definition_index); if (shader_index != NONE) { long slot = overshield_slot++ & 31; float colour[3]; real camouflage = unit_get(object_index)->unit.active_camouflage; h2_bipeds_overshield_colour((object->object.shield_vitality - 1.f) * 0.5f, colour); overshield_colors[slot][0].red = colour[0]; overshield_colors[slot][0].green = colour[1]; overshield_colors[slot][0].blue = colour[2]; overshield_values[slot][0] = PIN(1.f - camouflage + 0.25f, 0.f, 1.f); overshield_values[slot][1] = overshield_values[slot][2] = overshield_values[slot][3] = 0.f; model_effect.modifier_shader = shader_definition_get(shader_index); model_effect.modifier_animation.colors = overshield_colors[slot]; model_effect.modifier_animation.values = overshield_values[slot]; } })
+					} HALO2(if (object->object.shield_vitality > 1.f && TEST_FLAG(_object_mask_unit, object->object.type)) { extern long h2_bipeds_overshield_shader(long definition_index); extern void h2_bipeds_overshield_colour(float amount, float colour[3]); static real_rgb_color overshield_colors[32][4]; static real overshield_values[32][4]; static long overshield_slot = 0; long shader_index = h2_bipeds_overshield_shader(object->definition_index); if (shader_index != NONE) { long slot = overshield_slot++ & 31; float colour[3]; real camouflage = unit_get(object_index)->unit.active_camouflage; h2_bipeds_overshield_colour((object->object.shield_vitality - 1.f) * 0.5f, colour); overshield_colors[slot][0].red = colour[0]; overshield_colors[slot][0].green = colour[1]; overshield_colors[slot][0].blue = colour[2]; overshield_values[slot][0] = PIN(1.f - camouflage + 0.25f, 0.f, 1.f); overshield_values[slot][1] = overshield_values[slot][2] = overshield_values[slot][3] = 0.f; model_effect.modifier_shader = shader_definition_get(shader_index); model_effect.modifier_animation.colors = overshield_colors[slot]; model_effect.modifier_animation.values = overshield_values[slot]; } }) HALO2(if (model_effect.modifier_shader && TEST_FLAG(_object_mask_unit, object->object.type)) { extern boolean h3_gameplay_shield_look(void const *, real, long, real const *, real *, real *); static real_rgb_color shield_colors[32][4]; static real shield_values[32][4]; static long shield_slot = 0; long slot = shield_slot & 31; if (h3_gameplay_shield_look(model_effect.modifier_shader, object->object.shield_vitality, object->object.shield_damage_decay_timer, (real const *)model_effect.modifier_animation.values, (real *)&shield_colors[slot][0], shield_values[slot])) { shield_slot++; model_effect.modifier_animation.colors = shield_colors[slot]; model_effect.modifier_animation.values = shield_values[slot]; } })
 
 					if (TEST_FLAG(
 						definition->object.flags,
@@ -956,7 +956,7 @@ static boolean render_object_shadow_begin(
 		&shadow_right,
 		&data->lighting->shadow_vector);
 
-	shadow_color = data->lighting->shadow_color;
+	shadow_color = data->lighting->shadow_color; HALO2({ /* port: a Halo 2 level's sun shadows (h2_shadows.h, HALO_H2_SUN_SHADOWS=1): cast from the level's sun and darker; the lighting's own shadow vector is kept for the object's light */ extern unsigned char h2_shadows_object(float *shadow_vector, float *shadow_color); real_vector3d h2_shadow_vector = data->lighting->shadow_vector; if (h2_shadows_object(&h2_shadow_vector.i, &shadow_color.red)) { perpendicular3d(&h2_shadow_vector, &shadow_right); normalize3d(&shadow_right); matrix4x3_from_point_and_vectors(&data->shadow_matrix, &center, &shadow_right, &h2_shadow_vector); } })
 
 	object = object_get(data->object_index);
 	if (TEST_FLAG(_object_mask_unit, object->object.type))
@@ -1358,6 +1358,7 @@ static void render_object(
 				size_fraction = PIN(size_fraction, 0.f, 1.f);
 				darkness_fraction = PIN(darkness_fraction, 0.f, 1.f);
 
+				HALO2({ /* port: its place among a Halo 2 view's four shadows and its distance's fade (h2_shadows.h) */ extern float h2_shadows_view_alpha(long object_index); size_fraction *= h2_shadows_view_alpha(data->object_index); if (size_fraction <= 0.0f) return; })
 				if (render_object_shadow_begin(data, darkness_fraction * size_fraction))
 				{
 					render_object_list(data, NULL, data->object_index);
@@ -1440,7 +1441,7 @@ static void process_rendered_objects(
 }
 
 #ifdef HALO_HALO2
-/* port (Halo 2 mode, menu round 3): one object drawn alone, through its own
+/* port (Halo 2 mode): one object drawn alone, through its own
 camera, over the frame drawn so far - nothing cleared but the depth - for
 Halo 2's APPEARANCE screen's turning player model (port/linux/game/halo2/
 h2_menu.c h2_menu_model_render). A window of its own: the camera's

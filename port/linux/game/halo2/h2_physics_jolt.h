@@ -1,7 +1,7 @@
 /*
 H2_PHYSICS_JOLT.H
 
-A small C face on Jolt Physics (port/third_party/jolt, MIT;
+A small C face on Rukus (port/third_party/rukus, MIT;
 h2_physics_jolt.cpp) for Halo 2 mode's physics: the props (ragdolls_props.c)
 and the vehicles' rigid hulls (h2_jolt_hull.c), in a world of their own apart
 from the ragdolls' (physics_jolt.h). Units are the caller's (metres);
@@ -174,6 +174,67 @@ float h2_physics_jolt_ray(float const origin[3], float const direction[3]);
 int h2_physics_jolt_take_contacts(struct h2_physics_jolt_contact *contacts, int most);
 /* whether the hull of a slot touched anything in the last step */
 int h2_physics_jolt_hull_touching(int slot);
+
+/* ---------- a player's pill beside the game's own player (h2_player_body.c):
+a moving body that meets the level alone, upright, without friction or
+gravity, awake always; slot 0..H2_PHYSICS_JOLT_PLAYER_SLOTS - 1 names it in
+its contacts. seams: 1 it feels the edges between the level's polygons, 0
+they are removed for it as for the props. Metres; centre the pill's middle. */
+enum
+{
+	H2_PHYSICS_JOLT_PLAYER_SLOTS = 16,
+	H2_PHYSICS_JOLT_PLAYER_CONTACTS = 8,
+};
+
+struct h2_physics_jolt_player_contacts
+{
+	/* (count: all of the step's; the first H2_PHYSICS_JOLT_PLAYER_CONTACTS kept) */
+	int count;
+	/* how far inside the level (> 0), the normal out of the level, the point */
+	float depth[H2_PHYSICS_JOLT_PLAYER_CONTACTS];
+	float normal[H2_PHYSICS_JOLT_PLAYER_CONTACTS][3];
+	float point[H2_PHYSICS_JOLT_PLAYER_CONTACTS][3];
+};
+
+int h2_physics_jolt_add_player_body(int slot, float radius, float half_height, float mass, float const centre[3], int seams);
+/* the last step's contacts of a slot's pill (they are forgotten) */
+void h2_physics_jolt_take_player_contacts(int slot, struct h2_physics_jolt_player_contacts *contacts);
+
+/* a hanging or hinged part of a prop (ragdolls_props.c's swings): a moving
+body that meets nothing - the level, the props, the units -, a small ball at
+its centre of mass (the world, metres) of the mass and inertia given (the
+same about every axis, kg m^2), asleep. Held by joints: */
+int h2_physics_jolt_add_swing_body(float const centre[3], float mass, float inertia, float damping);
+
+/* a joint of a body to its parent (-1: the world), both where they were
+made, everything in the world (metres):
+- H2_PHYSICS_JOLT_JOINT_HINGE: turns about axis; the parent's turn from the
+  body's, measured from normal to parent_normal about it, kept between
+  limits[0] and limits[1] radians (Halo 2's limited hinge: frame B from
+  frame A);
+- H2_PHYSICS_JOLT_JOINT_CONE: axis the body's forward and normal its left,
+  the parent's its own; limits[0..5] the low and high of the twist about
+  forward, the swing about left and the swing about up, radians (Halo 2's
+  ragdoll constraint; a ball and socket with wide limits).
+-1: none made. */
+enum
+{
+	H2_PHYSICS_JOLT_JOINT_HINGE = 0,
+	H2_PHYSICS_JOLT_JOINT_CONE,
+};
+
+struct h2_physics_jolt_joint_desc
+{
+	int kind;
+	int body, parent;
+	float pivot[3];
+	float axis[3], normal[3];
+	float parent_axis[3], parent_normal[3];
+	float limits[6];
+};
+
+int h2_physics_jolt_add_joint(struct h2_physics_jolt_joint_desc const *desc);
+void h2_physics_jolt_remove_joint(int joint);
 
 unsigned int h2_physics_jolt_generation(void);
 /* (collision_steps <= 0: HALO_JOLT_STEPS, else the default) */
