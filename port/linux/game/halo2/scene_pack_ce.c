@@ -71,9 +71,10 @@ What Custom Edition holds otherwise, and what the pack holds instead:
 #include "scene_pack_ce.h"
 #include "tag_schema.h"
 #include "tag_relocate.h"
-#include "../src/ogg_sound.h"
-#include "../src/xbox_adpcm_encoder.h"
-#include "../../third_party/zlib/zlib_prefixed.h"
+#include "h2_ce_check.h"
+#include "ogg_sound.h"
+#include "xbox_adpcm_encoder.h"
+#include "../../../third_party/zlib/zlib_prefixed.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -228,6 +229,8 @@ struct scene_pack_ce
 	long bitmaps_halved;
 	long permutations_transcoded;
 	long permutations_truncated;
+	/* (port) MCC's CELT streams left out (silent): scene_pack_ce_permutation_write */
+	long permutations_silent;
 	/* (port) MCC's own map's structure bsps as the map links them, and the
 	one read's vertices in the file (the menus' backdrop from MCC's a30:
 	scene_pack_ce_structure_bsp, scene_pack_ce_bsp_material_buffers) */
@@ -857,6 +860,9 @@ void scene_pack_ce_close(
 
 	if (!ce)
 		return;
+	if (ce->permutations_silent)
+		platform_log("scene packs: %s.map: %ld sounds of MCC's CELT banks left silent (no reader of them here)",
+			ce->name, ce->permutations_silent);
 	ce_file_close(&ce->map);
 	for (type = 0; type < NUMBER_OF_RESOURCE_MAP_TYPES; type++)
 		ce_file_close(&ce->resources[type]);
@@ -892,7 +898,8 @@ unsigned char *scene_pack_ce_tags(
 /* the converted tags' bytes at a (moved) address, if they are loaded */
 static unsigned char *ce_at(struct scene_pack_ce const *ce, unsigned long address, unsigned long size)
 {
-	unsigned long base = (unsigned long)ce->tags;
+	/* (the tags hold Xbox addresses: the window's, xbox_address.h) */
+	unsigned long base = (unsigned long)(uintptr_t)XBOX_ADDRESS(ce->tags);
 	unsigned long offset = address - base;
 
 	if (address < base || offset > ce->loaded_bytes || size > ce->loaded_bytes - offset)
@@ -2375,6 +2382,20 @@ boolean scene_pack_ce_permutation_write(
 		bank's: tag_validate.c) */
 		unsigned long block_bytes = (unsigned long)OGG_SOUND_ADPCM_BLOCK_BYTES * (unsigned long)channels;
 
+#ifdef HALO_HALO2
+		/* (port) this game's packs have no reader of MCC's CELT banks
+		(Halo 2 mode's kit, scene_packs.c's load and its tag check take
+		samples in the pack's data only): the stream is left out and the
+		permutation is silent, as a sound the game cannot decode plays */
+		(void)block_bytes;
+		permutation.compression = SOUND_COMPRESSION_XBOX_ADPCM;
+		permutation.sample_buffer_size = 0;
+		permutation.samples.size = 0;
+		permutation.samples.file_offset = 0;
+		ce->permutations_silent++;
+		memcpy(permutation_bytes, &permutation, sizeof(permutation));
+		return TRUE;
+#endif
 		if (permutation.sample_buffer_size > OGG_SOUND_MAXIMUM_ADPCM_BYTES)
 		{
 			permutation.sample_buffer_size = OGG_SOUND_MAXIMUM_ADPCM_BYTES / block_bytes * block_bytes;
@@ -2444,7 +2465,7 @@ boolean scene_pack_ce_permutation_write(
 			{
 				ce->working = malloc(OGG_SOUND_WORKING_BYTES + 8);
 				ce->working_aligned = ce->working ?
-					(void *)(((unsigned long)ce->working + 7) & ~7UL) : NULL;
+					(void *)(((uintptr_t)ce->working + 7) & ~(uintptr_t)7) : NULL;
 			}
 			memset(&request, 0, sizeof(request));
 			request.read = ogg_read;
