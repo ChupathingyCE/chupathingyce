@@ -856,19 +856,19 @@ void mutators_new_game(void)
 	mutator_tags_undo();
 	mutator_tags.made = 0;
 	mutator_tags.passed_over = 0;
-	/* a network game plays none until Delta carries them (the plan's phase
-	4): a mutator changes the rules, so a machine playing one against
-	machines that are not would desync. The main menu's map plays none
-	either */
-	if (game_connection() != _game_connection_local)
+	/* a client plays the host's, not its own, and until Delta carries them
+	(the plan's phase 4) that means none: a client playing its own against a
+	host's would desync. A host plays its own, as GulchCE's does. The main
+	menu's map plays none either */
+	if (game_connection() == _game_connection_network_client)
 	{
 		static boolean said;
 
 		if (!said && port_mutators_tag_edits(edits, (long)sizeof(edits)))
 		{
 			said = TRUE;
-			error(_error_log, "mutators: a network game plays none yet: they wait for Delta");
-			console_printf(FALSE, "mutators: a network game plays none yet");
+			error(_error_log, "mutators: a client plays the host's, and they do not come over yet: none played");
+			console_printf(FALSE, "mutators: a client plays none yet");
 		}
 		return;
 	}
