@@ -29,5 +29,8 @@ boolean mutator_tags_play(byte const *edits, long size);
 /* how many edits the last play made, and how many it passed over */
 long mutator_tags_made(void);
 long mutator_tags_passed_over(void);
+/* (game.c's new game) the mutators this game plays, their edits made in the
+map's tags: none in a network game or on the main menu's map */
+void mutators_new_game(void);
 
 #endif

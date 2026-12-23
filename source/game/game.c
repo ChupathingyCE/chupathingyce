@@ -794,6 +794,18 @@ void game_initialize_for_new_map(
 	the host's indices, not its own objects' of the last game's */
 	network_distributed_new_game();
 	render_interpolation_reset(); HALO2(/* port: the last map's physics props let go (ragdolls_props.c) */ ragdolls_props_reset();)
+#ifdef HALO_PORT_MUTATORS
+	/* port: the mutators this game plays, their values set in the map's tags
+	(port/linux/game/mutator_tags.c): here, after the netcode is cleared and
+	before anything of the map makes an object, so that every object made
+	sees the edited tags. None in a network game, which waits for Delta to
+	carry them */
+	{
+		extern void mutators_new_game(void);
+
+		mutators_new_game();
+	}
+#endif
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the last map's ragdolls let go, and its level's mesh
 	(port/linux/game/ragdolls.c) */

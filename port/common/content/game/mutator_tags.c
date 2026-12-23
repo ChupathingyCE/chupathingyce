@@ -32,9 +32,13 @@ they are.
 
 #include "cseries.h"
 #include "cseries/errors.h"
+#include "game/game.h"
 #include "items/projectile_definitions.h"
 #include "items/weapon_definitions.h"
 #include "interface/weapon_hud_interface_definition.h"
+#include "main/console.h"
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
 
 #include "../../../linux/game/mutators.h"
@@ -541,6 +545,10 @@ static boolean mutator_tags_name_set(struct mutator_tag_field const *field, void
 	}
 }
 
+/* ---------- prototypes/PORT_MUTATORS.C (port_mutators.h's) */
+
+long port_mutators_tag_edits(unsigned char *edits, long maximum);
+
 /* ---------- public code */
 
 void mutator_tags_loaded(void)
@@ -831,6 +839,53 @@ boolean mutator_tags_play(byte const *edits, long size)
 		mutator_tags.made++;
 	}
 	return TRUE;
+}
+
+/* (game.c's new game, before anything of the map makes an object) the
+mutators this game plays, their edits made in the map's tags.
+
+This lives here, and not in mutators.c, because it is mutators.c that the
+tests compile on its own: that unit keeps to the bytes of an edit and needs
+nothing of the map. When the scripts come (phase 6) and there is more to a
+new game than the tag edits, it moves there with them. */
+void mutators_new_game(void)
+{
+	static byte edits[MAXIMUM_MUTATOR_TAG_EDIT_BYTES];
+	long size;
+
+	mutator_tags_undo();
+	mutator_tags.made = 0;
+	mutator_tags.passed_over = 0;
+	/* a network game plays none until Delta carries them (the plan's phase
+	4): a mutator changes the rules, so a machine playing one against
+	machines that are not would desync. The main menu's map plays none
+	either */
+	if (game_connection() != _game_connection_local)
+	{
+		static boolean said;
+
+		if (!said && port_mutators_tag_edits(edits, (long)sizeof(edits)))
+		{
+			said = TRUE;
+			error(_error_log, "mutators: a network game plays none yet: they wait for Delta");
+			console_printf(FALSE, "mutators: a network game plays none yet");
+		}
+		return;
+	}
+	if (global_scenario_get() && global_scenario_get()->type == _scenario_type_main_menu)
+		return;
+	/* (port_mutators.c checked each of them with mutators_tag_edit_check) */
+	size = port_mutators_tag_edits(edits, (long)sizeof(edits));
+	if (!size)
+		return;
+	if (!mutator_tags_play(edits, size))
+	{
+		error(_error_log, "mutators: the tag edits are not this build's: none played");
+		return;
+	}
+	error(_error_log, "mutators: %ld of the map's tags set, %ld passed over",
+		mutator_tags.made, mutator_tags.passed_over);
+	console_printf(FALSE, "mutators: %ld set, %ld passed over", mutator_tags.made, mutator_tags.passed_over);
 }
 
 #endif
