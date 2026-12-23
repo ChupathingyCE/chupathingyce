@@ -59,6 +59,14 @@ static long edit_make(unsigned char *bytes, int kind, const char *group, const c
 	return at;
 }
 
+/* whether the bytes are read as an edit at all (mutators_tag_edit_check,
+which says whether the game makes it, is mutator_tags.c's and needs the
+map's tags: it cannot be run on its own) */
+static int edit_reads(const unsigned char *bytes, long size)
+{
+	return mutators_tag_edit_read(bytes, size, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+}
+
 static void test_number_edit_reads(void)
 {
 	unsigned char bytes[256];
@@ -68,7 +76,6 @@ static void test_number_edit_reads(void)
 	const char *group = NULL, *tag = NULL, *path = NULL, *text = NULL;
 	float number = 0.f;
 	long elements = -1;
-	char reason[160];
 
 	check(mutators_tag_edit_read(bytes, size, &kind, &group, &tag, &path, &text, &number, &elements),
 		"a value's edit is read");
@@ -79,7 +86,7 @@ static void test_number_edit_reads(void)
 	check(text && !text[0], "its text is empty");
 	check(number == 3.f, "its number is read");
 	check(elements == 0, "it copies no elements");
-	check(mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "this build makes it");
+	check(edit_reads(bytes, size), "it reads as an edit");
 }
 
 static void test_text_and_copy_edits_are_made(void)
@@ -87,30 +94,36 @@ static void test_text_and_copy_edits_are_made(void)
 	unsigned char bytes[256];
 	short elements[2] = { 1, 2 };
 	long size;
-	char reason[160];
+	int kind = -1;
+	long read_elements = -1;
 
 	size = edit_make(bytes, _mutator_tag_edit_text, "weapon", "weapons\\pistol\\pistol", "triggers.0.firing_effect",
 		"weapons\\pistol\\effects\\fire", 0.f, NULL, 0);
-	check(mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "a name's edit is made");
+	check(edit_reads(bytes, size), "a name's edit reads");
 	size = edit_make(bytes, _mutator_tag_edit_copy, "weapon_hud_interface", "weapons\\assault rifle\\assault rifle",
 		"crosshairs", "weapons\\pistol\\pistol", 0.f, elements, 2);
-	check(mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "a block's copy is made");
+	check(mutators_tag_edit_read(bytes, size, &kind, NULL, NULL, NULL, NULL, NULL, &read_elements),
+		"a block's copy reads");
+	check(kind == _mutator_tag_edit_copy, "its kind is a copy's");
+	check(read_elements == 2, "its two elements are read");
 }
 
-/* the kinds the later phases add: refused now, and the line says which */
-static void test_unplayed_kinds_are_refused(void)
+/* the kinds the later phases add still read: whether the game makes them is
+mutator_tags.c's to say */
+static void test_unplayed_kinds_still_read(void)
 {
 	unsigned char bytes[256];
 	long size = edit_make(bytes, _mutator_tag_edit_pose, "biped", "", "head", "", 2.5f, NULL, 0);
-	char reason[160];
+	int kind = -1;
+	float number = 0.f;
 
-	check(!mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "a pose is refused");
-	check(strstr(reason, "pose") != NULL, "the line says it is a pose");
-	check(strstr(reason, "yet") != NULL, "the line says it is not played yet");
+	check(mutators_tag_edit_read(bytes, size, &kind, NULL, NULL, NULL, NULL, &number, NULL), "a pose reads");
+	check(kind == _mutator_tag_edit_pose, "its kind is a pose's");
+	check(number == 2.5f, "its scale is read");
 	size = edit_make(bytes, _mutator_tag_edit_death, "biped", "", "", "vanish", 0.f, NULL, 0);
-	check(!mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "a death is refused");
+	check(edit_reads(bytes, size), "a death reads");
 	size = edit_make(bytes, _mutator_tag_edit_explosion, "decal", "effects\\decal", "", "", 0.f, NULL, 0);
-	check(!mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "an explosion's decal is refused");
+	check(edit_reads(bytes, size), "an explosion's decal reads");
 }
 
 /* bytes that are not an edit: never read past, always refused */
@@ -118,30 +131,20 @@ static void test_malformed_edits_are_refused(void)
 {
 	unsigned char bytes[256];
 	long size = edit_make(bytes, _mutator_tag_edit_number, "weapon", "tag", "field", "", 1.f, NULL, 0);
-	char reason[160];
 	long cut;
 
-	check(!mutators_tag_edit_check(NULL, size, reason, sizeof(reason)), "no bytes are refused");
-	check(!mutators_tag_edit_check(bytes, 0, reason, sizeof(reason)), "no size is refused");
-	check(!mutators_tag_edit_check(bytes, 7, reason, sizeof(reason)), "fewer bytes than a header are refused");
-	/* every cut of a good edit: a string not ended inside the bytes */
+	check(!edit_reads(NULL, size), "no bytes are refused");
+	check(!edit_reads(bytes, 0), "no size is refused");
+	check(!edit_reads(bytes, 7), "fewer bytes than a header are refused");
+	/* every cut of a good edit: a string not ended inside the bytes, or the
+	copy's elements not all there */
 	for (cut = 8; cut < size; cut++)
-		check(!mutators_tag_edit_check(bytes, cut, reason, sizeof(reason)),
-			"an edit cut short is refused");
+		check(!edit_reads(bytes, cut), "an edit cut short is refused");
 	/* a copy that says more elements than its bytes hold */
 	bytes[1] = 4;
-	check(!mutators_tag_edit_check(bytes, size, reason, sizeof(reason)),
-		"an edit whose elements are not there is refused");
+	check(!edit_reads(bytes, size), "an edit whose elements are not there is refused");
 	bytes[1] = 0;
-	/* a kind past the last */
-	bytes[0] = (unsigned char)NUMBER_OF_MUTATOR_TAG_EDIT_KINDS;
-	check(!mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "a kind past the last is refused");
-	bytes[0] = 0xFF;
-	check(!mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "a kind of 255 is refused");
-	bytes[0] = _mutator_tag_edit_number;
-	/* an edit that names no group */
-	size = edit_make(bytes, _mutator_tag_edit_number, "", "tag", "field", "", 1.f, NULL, 0);
-	check(!mutators_tag_edit_check(bytes, size, reason, sizeof(reason)), "an edit with no group is refused");
+	check(edit_reads(bytes, size), "the good edit still reads");
 }
 
 /* the game has no effects built in, so every key is refused and said */
@@ -158,7 +161,7 @@ int main(void)
 {
 	test_number_edit_reads();
 	test_text_and_copy_edits_are_made();
-	test_unplayed_kinds_are_refused();
+	test_unplayed_kinds_still_read();
 	test_malformed_edits_are_refused();
 	test_every_key_is_refused();
 	if (failures)

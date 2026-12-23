@@ -1,0 +1,743 @@
+/*
+MUTATOR_TAGS.C
+
+A mutator's tag edits (docs/mutators.md, "Tag edits"): values that a mutator
+sets in the tags of the map a game plays, after the map has loaded and been
+checked (tag_validate.c), before any of its objects is made. A mutator is
+still only data: it can set no field but those listed here, each checked
+against its type and range, so it does no more than a map built with those
+values would.
+
+The list below is the whole of what a mutator may touch. It is not taken from
+tag_schema*.c: that describes the structural fields a map is validated by
+(blocks, references, enums, strings) and names no plain number, so a field
+like zoom_level_count is invisible to it. The offsets here come from
+offsetof on the real structures, which is safe in the 64-bit builds because
+the tag structures keep the Xbox layout (never a literal offset).
+
+An edit names a tag (its group, by a name of this file's, and its name), a
+field in it (a path: a field's name, then for a block the element's index or
+name, "triggers.0.rounds_between_tracers") and a value: a number, a name (a
+tag's, an enum's, flags' separated by commas) or, for a block, elements of
+the same block in another tag of the group, copied. A tag, element or tag
+named that the map does not have is passed over and logged, on every machine
+alike, since every machine of a game plays the same map: the rest are made.
+
+Each edit is undone (its old bytes put back) before the next game's are made,
+unless the map's tags have loaded again since (mutator_tags_loaded).
+
+The bytes of an edit are port_mutators.c's; mutators.c's header says what
+they are.
+*/
+
+#include "cseries.h"
+#include "cseries/errors.h"
+#include "items/projectile_definitions.h"
+#include "items/weapon_definitions.h"
+#include "interface/weapon_hud_interface_definition.h"
+#include "tag_files/tag_groups.h"
+
+#include "../../../linux/game/mutators.h"
+#include "../../../linux/game/mutator_tags.h"
+
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifdef HALO_PORT_MUTATORS
+
+/* ---------- constants */
+
+enum
+{
+	/* the most edits one game undoes, and the bytes one edit puts back (a
+	block's elements are undone whole, by their block) */
+	MAXIMUM_MUTATOR_TAG_UNDOS = 4096,
+	MUTATOR_TAG_UNDO_BYTES = 16,
+};
+
+/* a field's kind, and how a mutator's value becomes the tag's */
+enum
+{
+	_mutator_field_short,
+	_mutator_field_real,
+	/* degrees in a mutator, radians in the tag */
+	_mutator_field_angle,
+	/* world units a second in a mutator, a tick in the tag */
+	_mutator_field_speed,
+	/* a short: one of the field's names */
+	_mutator_field_enum,
+	/* an unsigned long (or a word, by its size): some of the field's names,
+	each a bit */
+	_mutator_field_flags,
+	/* a tag of the field's group, by its name, or none ("") */
+	_mutator_field_reference,
+	/* a block whose elements' fields are the definition's, by index or by
+	the field's names */
+	_mutator_field_block,
+};
+
+/* ---------- structures */
+
+struct mutator_tag_definition;
+
+struct mutator_tag_field
+{
+	char const *name;
+	short type;
+	short size;
+	long offset;
+	/* the least and most a mutator may set it to */
+	float minimum;
+	float maximum;
+	/* a reference's group */
+	unsigned long group_tag;
+	/* an enum's or flags' values, or a block's elements' names */
+	char const *const *names;
+	long name_count;
+	/* a block's elements' definition */
+	struct mutator_tag_definition const *definition;
+};
+
+struct mutator_tag_definition
+{
+	char const *name;
+	struct mutator_tag_field const *fields;
+};
+
+struct mutator_tag_group
+{
+	char const *name;
+	unsigned long group_tag;
+	struct mutator_tag_definition const *definition;
+};
+
+/* an edit's old bytes, put back when the next game's edits are made */
+struct mutator_tag_undo
+{
+	void *address;
+	long size;
+	byte bytes[MUTATOR_TAG_UNDO_BYTES];
+};
+
+/* ---------- the fields a mutator may set */
+
+#define MUTATOR_FIELD(structure, field, type, minimum, maximum) \
+	{ #field, (type), (short)sizeof(((structure *)0)->field), (long)offsetof(structure, field), (minimum), \
+		(maximum), 0, NULL, 0, NULL }
+#define MUTATOR_ENUM_FIELD(structure, field, names) \
+	{ #field, _mutator_field_enum, (short)sizeof(((structure *)0)->field), (long)offsetof(structure, field), 0.f, \
+		0.f, 0, (names), NUMBEROF(names), NULL }
+/* (a flags field's name in a mutator is the tag's without _flags) */
+#define MUTATOR_FLAGS_FIELD(name, structure, field, names) \
+	{ (name), _mutator_field_flags, (short)sizeof(((structure *)0)->field), (long)offsetof(structure, field), 0.f, \
+		0.f, 0, (names), NUMBEROF(names), NULL }
+#define MUTATOR_REFERENCE_FIELD(structure, field, group) \
+	{ #field, _mutator_field_reference, (short)sizeof(struct tag_reference), (long)offsetof(structure, field), 0.f, \
+		0.f, (group), NULL, 0, NULL }
+#define MUTATOR_BLOCK_FIELD(structure, field, element, names, definition) \
+	{ #field, _mutator_field_block, (short)sizeof(element), (long)offsetof(structure, field), 0.f, 0.f, 0, (names), \
+		(names) ? NUMBEROF(names) : 0, &(definition) }
+#define MUTATOR_FIELDS_END { NULL, 0, 0, 0, 0.f, 0.f, 0, NULL, 0, NULL }
+
+/* an object group's definition is composed (struct weapon_definition is its
+object's, its item's and its weapon's one after another), so a weapon's or a
+projectile's own fields are named in the mutator without that prefix while
+the offset carries it */
+#define MUTATOR_SUB_FIELD(structure, sub, field, type, minimum, maximum) \
+	{ #field, (type), (short)sizeof(((structure *)0)->sub.field), (long)offsetof(structure, sub.field), (minimum), \
+		(maximum), 0, NULL, 0, NULL }
+#define MUTATOR_SUB_REFERENCE_FIELD(structure, sub, field, group) \
+	{ #field, _mutator_field_reference, (short)sizeof(struct tag_reference), (long)offsetof(structure, sub.field), \
+		0.f, 0.f, (group), NULL, 0, NULL }
+#define MUTATOR_SUB_BLOCK_FIELD(structure, sub, field, element, names, definition) \
+	{ #field, _mutator_field_block, (short)sizeof(element), (long)offsetof(structure, sub.field), 0.f, 0.f, 0, \
+		(names), (names) ? NUMBEROF(names) : 0, &(definition) }
+
+/* the material types a projectile's responses are indexed by
+(source/game/game_globals.h's materials, in their order) */
+static char const *const mutator_material_type_names[] =
+{
+	"dirt", "sand", "stone", "snow", "wood", "metal_hollow", "metal_thin", "metal_thick", "rubber", "glass",
+	"force_field", "grunt", "hunter_armor", "elite_energy_shield", "ice", "hunter_shield", "leaves",
+	"elite_energy_shield_nomate", "jackal_energy_shield", "wall_energy_shield", "cyborg_armor",
+	"cyborg_energy_shield", "human_armor", "human_skin", "sentinel", "monitor", "plastic", "water", "leather",
+	"dirt_wet", "grunt_energy_shield", "engineer_skin", "engineer_force_field", "flood_shield", "hollow_metal",
+	"thin_metal", "thick_metal",
+};
+
+/* (projectile_definitions.h's enum) */
+static char const *const mutator_material_response_names[] =
+{
+	"impact", "fizzle", "overpenetrate", "attach", "bounce", "bounce_dud", "fizzle_ricochet",
+};
+
+/* (hud_weapon.c's enum weapon_crosshair_type) */
+static char const *const mutator_crosshair_type_names[] =
+{
+	"aim", "zoom", "charge", "flash_ammo", "flash_heat", "flash_total_ammo", "flash_total_battery", "reload",
+	"fired_with_no_ammo", "threw_with_no_grenade", "flash_ammo_none_for_reload", "flash_secondary_ammo",
+	"flash_secondary_total_ammo", "secondary_reload", "fired_secondary_with_no_ammo",
+	"flash_secondary_ammo_none_for_reload", "primary_trigger_ready", "secondary_trigger_ready",
+	"flash_fired_battery_depleted",
+};
+
+static struct mutator_tag_field const mutator_weapon_trigger_fields[] =
+{
+	MUTATOR_FIELD(struct weapon_trigger_definition, initial_rate_of_fire, _mutator_field_real, 0.f, 300.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, final_rate_of_fire, _mutator_field_real, 0.f, 300.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, rate_of_fire_acceleration_time, _mutator_field_real, 0.f, 60.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, rate_of_fire_deceleration_time, _mutator_field_real, 0.f, 60.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, rounds_between_tracers, _mutator_field_short, 0.f, 32767.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, error_acceleration_time, _mutator_field_real, 0.f, 60.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, error_deceleration_time, _mutator_field_real, 0.f, 60.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, projectile_error_angle_lower_bound, _mutator_field_angle, 0.f,
+		180.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, projectile_error_angle_upper_bound, _mutator_field_angle, 0.f,
+		180.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, heat_generated_per_round, _mutator_field_real, 0.f, 10.f),
+	MUTATOR_FIELD(struct weapon_trigger_definition, age_generated_per_round, _mutator_field_real, 0.f, 10.f),
+	MUTATOR_FIELDS_END
+};
+
+static struct mutator_tag_definition const mutator_weapon_trigger_definition =
+	{ "trigger", mutator_weapon_trigger_fields };
+
+static struct mutator_tag_field const mutator_weapon_fields[] =
+{
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, zoom_level_count, _mutator_field_short, 0.f, 32767.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, zoom_magnification_minimum, _mutator_field_real, 0.f, 100.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, zoom_magnification_maximum, _mutator_field_real, 0.f, 100.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, heat_recovery_threshold, _mutator_field_real, 0.f, 1.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, heat_loss_per_second, _mutator_field_real, 0.f, 10.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, age_heat_recovery_penalty, _mutator_field_real, 0.f, 10.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, age_rate_of_fire_penalty, _mutator_field_real, 0.f, 10.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, age_misfire_start, _mutator_field_real, 0.f, 1.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, age_misfire_chance, _mutator_field_real, 0.f, 1.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, active_camo_ding, _mutator_field_real, 0.f, 1.f),
+	MUTATOR_SUB_FIELD(struct weapon_definition, weapon, active_camo_regrowth_rate, _mutator_field_real, 0.f, 10.f),
+	MUTATOR_SUB_REFERENCE_FIELD(struct weapon_definition, weapon, zoom_in_sound, 'snd!'),
+	MUTATOR_SUB_REFERENCE_FIELD(struct weapon_definition, weapon, zoom_out_sound, 'snd!'),
+	MUTATOR_SUB_BLOCK_FIELD(struct weapon_definition, weapon, triggers, struct weapon_trigger_definition, NULL,
+		mutator_weapon_trigger_definition),
+	MUTATOR_FIELDS_END
+};
+
+static struct mutator_tag_definition const mutator_weapon_definition = { "weapon", mutator_weapon_fields };
+
+static struct mutator_tag_field const mutator_projectile_material_response_fields[] =
+{
+	MUTATOR_ENUM_FIELD(struct projectile_material_response_definition, default_response,
+		mutator_material_response_names),
+	MUTATOR_ENUM_FIELD(struct projectile_material_response_definition, potential_response,
+		mutator_material_response_names),
+	MUTATOR_FIELD(struct projectile_material_response_definition, potential_skip_fraction, _mutator_field_real, 0.f,
+		1.f),
+	MUTATOR_FIELD(struct projectile_material_response_definition, potential_angle_lower_bound,
+		_mutator_field_angle, 0.f, 180.f),
+	MUTATOR_FIELD(struct projectile_material_response_definition, potential_angle_upper_bound,
+		_mutator_field_angle, 0.f, 180.f),
+	MUTATOR_REFERENCE_FIELD(struct projectile_material_response_definition, potential_effect, 'effe'),
+	MUTATOR_FIELDS_END
+};
+
+static struct mutator_tag_definition const mutator_projectile_material_response_definition =
+	{ "material response", mutator_projectile_material_response_fields };
+
+static struct mutator_tag_field const mutator_projectile_fields[] =
+{
+	MUTATOR_SUB_FIELD(struct projectile_definition, projectile, maximum_range, _mutator_field_real, 0.f, 10000.f),
+	MUTATOR_SUB_FIELD(struct projectile_definition, projectile, initial_velocity, _mutator_field_speed, 0.f, 1000.f),
+	MUTATOR_SUB_FIELD(struct projectile_definition, projectile, final_velocity, _mutator_field_speed, 0.f, 1000.f),
+	MUTATOR_SUB_FIELD(struct projectile_definition, projectile, air_damage_range_lower_bound, _mutator_field_real,
+		0.f, 10000.f),
+	MUTATOR_SUB_FIELD(struct projectile_definition, projectile, air_damage_range_upper_bound, _mutator_field_real,
+		0.f, 10000.f),
+	MUTATOR_SUB_FIELD(struct projectile_definition, projectile, water_damage_range_lower_bound, _mutator_field_real,
+		0.f, 10000.f),
+	MUTATOR_SUB_FIELD(struct projectile_definition, projectile, water_damage_range_upper_bound, _mutator_field_real,
+		0.f, 10000.f),
+	MUTATOR_SUB_BLOCK_FIELD(struct projectile_definition, projectile, material_responses,
+		struct projectile_material_response_definition, mutator_material_type_names,
+		mutator_projectile_material_response_definition),
+	MUTATOR_FIELDS_END
+};
+
+static struct mutator_tag_definition const mutator_projectile_definition =
+	{ "projectile", mutator_projectile_fields };
+
+static struct mutator_tag_field const mutator_weapon_hud_interface_fields[] =
+{
+	MUTATOR_FLAGS_FIELD("valid_crosshair_types", struct weapon_hud_interface_definition,
+		valid_crosshair_types_flags, mutator_crosshair_type_names),
+	MUTATOR_FIELDS_END
+};
+
+static struct mutator_tag_definition const mutator_weapon_hud_interface_definition =
+	{ "weapon HUD interface", mutator_weapon_hud_interface_fields };
+
+/* the groups a mutator may edit, by the name a mutator.toml gives */
+static struct mutator_tag_group const mutator_tag_groups[] =
+{
+	{ "weapon", 'weap', &mutator_weapon_definition },
+	{ "projectile", 'proj', &mutator_projectile_definition },
+	{ "weapon_hud_interface", 'wphi', &mutator_weapon_hud_interface_definition },
+	{ NULL, 0, NULL },
+};
+
+/* ---------- globals */
+
+static struct
+{
+	struct mutator_tag_undo undos[MAXIMUM_MUTATOR_TAG_UNDOS];
+	long undo_count;
+	long made;
+	long passed_over;
+	/* whether the map's tags have loaded since the edits were made, so that
+	the undos name memory that is no longer the map's */
+	boolean tags_loaded_since;
+} mutator_tags;
+
+/* ---------- private code */
+
+static struct mutator_tag_group const *mutator_tag_group_find(char const *name)
+{
+	long index;
+
+	for (index = 0; mutator_tag_groups[index].name; index++)
+		if (!strcmp(mutator_tag_groups[index].name, name))
+			return &mutator_tag_groups[index];
+	return NULL;
+}
+
+static struct mutator_tag_field const *mutator_tag_field_find(struct mutator_tag_definition const *definition,
+	char const *name, long length)
+{
+	long index;
+
+	for (index = 0; definition->fields[index].name; index++)
+		if (!strncmp(definition->fields[index].name, name, (size_t)length) &&
+			!definition->fields[index].name[length])
+			return &definition->fields[index];
+	return NULL;
+}
+
+/* one of a block's elements' names, or its index */
+static long mutator_tag_element_find(struct mutator_tag_field const *field, char const *name, long length)
+{
+	long index;
+
+	if (length > 0 && name[0] >= '0' && name[0] <= '9')
+	{
+		long value = 0;
+
+		for (index = 0; index < length; index++)
+		{
+			if (name[index] < '0' || name[index] > '9')
+				return NONE;
+			value = value * 10 + (name[index] - '0');
+		}
+		return value;
+	}
+	for (index = 0; index < field->name_count; index++)
+		if (field->names[index] && !strncmp(field->names[index], name, (size_t)length) &&
+			!field->names[index][length])
+			return index;
+	return NONE;
+}
+
+/* one of an enum's or flags' names */
+static long mutator_tag_name_find(struct mutator_tag_field const *field, char const *name, long length)
+{
+	long index;
+
+	for (index = 0; index < field->name_count; index++)
+		if (field->names[index] && !strncmp(field->names[index], name, (size_t)length) &&
+			!field->names[index][length])
+			return index;
+	return NONE;
+}
+
+static void mutator_tags_pass_over(char const *group, char const *tag, char const *path, char const *reason)
+{
+	mutator_tags.passed_over++;
+	error(_error_log, "mutators: the edit of %s %s's %s passed over: %s", group, tag, path, reason);
+}
+
+/* an edit's old bytes kept, so that the next game can put them back */
+static boolean mutator_tags_undo_keep(void *address, long size)
+{
+	struct mutator_tag_undo *undo;
+
+	if (mutator_tags.undo_count == MAXIMUM_MUTATOR_TAG_UNDOS || size > MUTATOR_TAG_UNDO_BYTES)
+		return FALSE;
+	undo = &mutator_tags.undos[mutator_tags.undo_count++];
+	undo->address = address;
+	undo->size = size;
+	csmemcpy(undo->bytes, address, (size_t)size);
+	return TRUE;
+}
+
+/* the element of a block a path names, walked to from a tag's root: the
+structure it is in, and the field in it */
+static boolean mutator_tags_walk(struct mutator_tag_definition const *definition, void *base, char const *path,
+	void **element, struct mutator_tag_field const **found)
+{
+	while (*path)
+	{
+		struct mutator_tag_field const *field;
+		char const *dot = strchr(path, '.');
+		long length = dot ? (long)(dot - path) : (long)strlen(path);
+
+		field = mutator_tag_field_find(definition, path, length);
+		if (!field)
+			return FALSE;
+		if (field->type != _mutator_field_block)
+		{
+			/* a field: it must end the path */
+			if (dot)
+				return FALSE;
+			*element = base;
+			*found = field;
+			return TRUE;
+		}
+		/* a block: the next part of the path is one of its elements */
+		{
+			struct tag_block const *block = (struct tag_block const *)((byte *)base + field->offset);
+			long index;
+
+			if (!dot)
+				return FALSE;
+			path = dot + 1;
+			dot = strchr(path, '.');
+			length = dot ? (long)(dot - path) : (long)strlen(path);
+			index = mutator_tag_element_find(field, path, length);
+			if (index == NONE || index >= block->count)
+				return FALSE;
+			if (!dot)
+				return FALSE;
+			/* through tag_block_get_element_with_size, so that the element is
+			reached by XBOX_POINTER in the 64-bit builds rather than by a host
+			pointer read out of the tag (risk 1) */
+			base = (byte *)tag_block_get_element_with_size(block, index, field->size);
+			if (!base)
+				return FALSE;
+			definition = field->definition;
+			path = dot + 1;
+		}
+	}
+	return FALSE;
+}
+
+/* a number put in a field, in the units the tag keeps it in */
+static boolean mutator_tags_number_set(struct mutator_tag_field const *field, void *element, float number)
+{
+	void *address = (byte *)element + field->offset;
+
+	if (number < field->minimum || number > field->maximum)
+		return FALSE;
+	switch (field->type)
+	{
+		case _mutator_field_short:
+			if (field->size != sizeof(short) || !mutator_tags_undo_keep(address, field->size))
+				return FALSE;
+			*(short *)address = (short)number;
+			return TRUE;
+		case _mutator_field_real:
+			if (field->size != sizeof(real) || !mutator_tags_undo_keep(address, field->size))
+				return FALSE;
+			*(real *)address = (real)number;
+			return TRUE;
+		case _mutator_field_angle:
+			if (field->size != sizeof(real) || !mutator_tags_undo_keep(address, field->size))
+				return FALSE;
+			/* degrees in a mutator, radians in the tag */
+			*(real *)address = (real)(number * 0.0174532925199433);
+			return TRUE;
+		case _mutator_field_speed:
+			if (field->size != sizeof(real) || !mutator_tags_undo_keep(address, field->size))
+				return FALSE;
+			/* world units a second in a mutator, a tick in the tag */
+			*(real *)address = (real)(number / 30.);
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
+/* ---------- public code */
+
+void mutator_tags_loaded(void)
+{
+	mutator_tags.undo_count = 0;
+	mutator_tags.tags_loaded_since = TRUE;
+}
+
+void mutator_tags_undo(void)
+{
+	long index;
+
+	if (mutator_tags.tags_loaded_since)
+	{
+		/* the map's tags are not the ones the edits were made in */
+		mutator_tags.undo_count = 0;
+		return;
+	}
+	for (index = mutator_tags.undo_count - 1; index >= 0; index--)
+		csmemcpy(mutator_tags.undos[index].address, mutator_tags.undos[index].bytes,
+			(size_t)mutator_tags.undos[index].size);
+	mutator_tags.undo_count = 0;
+}
+
+long mutator_tags_made(void)
+{
+	return mutator_tags.made;
+}
+
+long mutator_tags_passed_over(void)
+{
+	return mutator_tags.passed_over;
+}
+
+int mutators_tag_edit_check(byte const *edit, long size, char *reason, unsigned long reason_size)
+{
+	struct mutator_tag_group const *group_entry;
+	struct mutator_tag_field const *field = NULL;
+	struct mutator_tag_definition const *definition;
+	int kind = 0;
+	long elements = 0;
+	char const *group = NULL, *tag = NULL, *path = NULL, *text = NULL;
+	float number = 0.f;
+	char const *part;
+
+	if (reason && reason_size)
+		reason[0] = 0;
+	if (!mutators_tag_edit_read(edit, size, &kind, &group, &tag, &path, &text, &number, &elements))
+	{
+		if (reason && reason_size)
+			snprintf(reason, (size_t)reason_size, "one of its tag edits is not an edit this build reads");
+		return 0;
+	}
+	if (kind < 0 || kind >= NUMBER_OF_MUTATOR_TAG_EDIT_KINDS)
+	{
+		if (reason && reason_size)
+			snprintf(reason, (size_t)reason_size, "one of its tag edits is of a kind this build does not know");
+		return 0;
+	}
+	/* the kinds the later phases add */
+	if (kind == _mutator_tag_edit_pose || kind == _mutator_tag_edit_death || kind == _mutator_tag_edit_explosion)
+	{
+		if (reason && reason_size)
+			snprintf(reason, (size_t)reason_size,
+				"it sets %s, which this build does not play yet",
+				kind == _mutator_tag_edit_pose ? "a pose" :
+					(kind == _mutator_tag_edit_death ? "a death" : "an explosion's decal"));
+		return 0;
+	}
+	group_entry = mutator_tag_group_find(group);
+	if (!group_entry)
+	{
+		if (reason && reason_size)
+			snprintf(reason, (size_t)reason_size, "it edits the group %s, which this build does not edit", group);
+		return 0;
+	}
+	/* the path's fields, without a tag to walk: each part must be a field or
+	an element of the one before it */
+	definition = group_entry->definition;
+	part = path;
+	while (*part)
+	{
+		char const *dot = strchr(part, '.');
+		long length = dot ? (long)(dot - part) : (long)strlen(part);
+
+		field = mutator_tag_field_find(definition, part, length);
+		if (!field)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it sets %s's %s, which this build does not set",
+					group, path);
+			return 0;
+		}
+		if (field->type != _mutator_field_block)
+			break;
+		if (!dot)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it sets %s's %s, which is a block, not a value",
+					group, path);
+			return 0;
+		}
+		part = dot + 1;
+		dot = strchr(part, '.');
+		if (!dot)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it names an element of %s's %s and no field in it",
+					group, path);
+			return 0;
+		}
+		if (mutator_tag_element_find(field, part, (long)(dot - part)) == NONE)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it names an element of %s's %s that this build does not know",
+					group, path);
+			return 0;
+		}
+		definition = field->definition;
+		part = dot + 1;
+	}
+	if (!field)
+	{
+		if (reason && reason_size)
+			snprintf(reason, (size_t)reason_size, "one of its tag edits names no field");
+		return 0;
+	}
+	/* the value against the field's kind */
+	if (kind == _mutator_tag_edit_number)
+	{
+		if (field->type == _mutator_field_enum || field->type == _mutator_field_flags ||
+			field->type == _mutator_field_reference)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it sets %s's %s to a number, and it takes a name",
+					group, path);
+			return 0;
+		}
+		if (number < field->minimum || number > field->maximum)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it sets %s's %s to %g, outside the %g to %g this build takes",
+					group, path, (double)number, (double)field->minimum, (double)field->maximum);
+			return 0;
+		}
+	}
+	else if (kind == _mutator_tag_edit_text)
+	{
+		if (field->type == _mutator_field_enum)
+		{
+			if (mutator_tag_name_find(field, text, (long)strlen(text)) == NONE)
+			{
+				if (reason && reason_size)
+					snprintf(reason, (size_t)reason_size, "it sets %s's %s to %s, which is not one of its names",
+						group, path, text);
+				return 0;
+			}
+		}
+		else if (field->type == _mutator_field_flags)
+		{
+			char const *one = text;
+
+			while (*one)
+			{
+				char const *comma = strchr(one, ',');
+				long length = comma ? (long)(comma - one) : (long)strlen(one);
+
+				if (length && mutator_tag_name_find(field, one, length) == NONE)
+				{
+					if (reason && reason_size)
+						snprintf(reason, (size_t)reason_size,
+							"it sets one of %s's %s that is not one of its names", group, path);
+					return 0;
+				}
+				one = comma ? comma + 1 : one + length;
+			}
+		}
+		else if (field->type != _mutator_field_reference)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it sets %s's %s to a name, and it takes a number",
+					group, path);
+			return 0;
+		}
+	}
+	else if (kind == _mutator_tag_edit_copy)
+	{
+		if (field->type != _mutator_field_block)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it copies %s's %s, which is not a block", group, path);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+boolean mutator_tags_play(byte const *edits, long size)
+{
+	long at = 0;
+
+	/* every edit checked before any is made, so that a bad one leaves the
+	map's tags as they were */
+	while (at < size)
+	{
+		long remaining = size - at;
+		long used;
+		int kind = 0;
+		long elements = 0;
+		char const *group = NULL, *tag = NULL, *path = NULL, *text = NULL;
+		float number = 0.f;
+
+		if (!mutators_tag_edit_read(edits + at, remaining, &kind, &group, &tag, &path, &text, &number, &elements))
+			return FALSE;
+		used = 8 + (long)strlen(group) + 1 + (long)strlen(tag) + 1 + (long)strlen(path) + 1 +
+			(long)strlen(text) + 1 + elements * 2;
+		if (!mutators_tag_edit_check(edits + at, used, NULL, 0))
+			return FALSE;
+		at += used;
+	}
+	mutator_tags_undo();
+	mutator_tags.made = 0;
+	mutator_tags.passed_over = 0;
+	mutator_tags.tags_loaded_since = FALSE;
+	at = 0;
+	while (at < size)
+	{
+		struct mutator_tag_group const *group_entry;
+		struct mutator_tag_field const *field = NULL;
+		void *element = NULL;
+		long tag_index;
+		long used;
+		int kind = 0;
+		long elements = 0;
+		char const *group = NULL, *tag = NULL, *path = NULL, *text = NULL;
+		float number = 0.f;
+
+		mutators_tag_edit_read(edits + at, size - at, &kind, &group, &tag, &path, &text, &number, &elements);
+		used = 8 + (long)strlen(group) + 1 + (long)strlen(tag) + 1 + (long)strlen(path) + 1 +
+			(long)strlen(text) + 1 + elements * 2;
+		at += used;
+		group_entry = mutator_tag_group_find(group);
+		if (!group_entry)
+			continue;
+		tag_index = tag_loaded(group_entry->group_tag, tag);
+		if (tag_index == NONE)
+		{
+			mutator_tags_pass_over(group, tag, path, "the map has no such tag");
+			continue;
+		}
+		if (!mutator_tags_walk(group_entry->definition, tag_get(group_entry->group_tag, tag_index), path, &element,
+			&field))
+		{
+			mutator_tags_pass_over(group, tag, path, "the map's tag has no such field or element");
+			continue;
+		}
+		if (kind == _mutator_tag_edit_number)
+		{
+			if (!mutator_tags_number_set(field, element, number))
+			{
+				mutator_tags_pass_over(group, tag, path, "its value could not be put in the field");
+				continue;
+			}
+		}
+		else
+		{
+			/* names and copies wait for the rest of this phase */
+			mutator_tags_pass_over(group, tag, path, "this build does not set it from a name or a copy yet");
+			continue;
+		}
+		mutator_tags.made++;
+	}
+	return TRUE;
+}
+
+#endif

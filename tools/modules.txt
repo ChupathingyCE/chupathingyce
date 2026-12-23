@@ -60,6 +60,7 @@ port/common/content/game/map_packs.c                                content     
 port/common/content/game/mod_hud_pictures.c                         content           port-game
 port/common/content/game/mod_sounds.c                               content           port-game
 port/common/content/game/mods.c                                     content           port-game
+port/common/content/game/mutator_tags.c                             content           port-game
 port/common/content/game/mutators.c                                 content           port-game
 port/common/content/game/pal_tags.c                                 content           port-game
 port/common/content/game/tag_schema_collision.c                     content           port-game       validator

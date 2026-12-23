@@ -43,30 +43,6 @@ The bytes of an edit (port_mutators.c writes them):
 /* an edit's bytes before its strings: its kind, its copy's elements and
 whether they are appended, a byte unused, and its number */
 #define MUTATOR_TAG_EDIT_HEADER_SIZE 8
-/* a copy's most elements (port_mutators.c's MAXIMUM_TAG_EDIT_ELEMENTS) */
-#define MAXIMUM_MUTATOR_TAG_EDIT_ELEMENTS 64
-
-/* the kinds this build makes. The phases of the port add to these: poses
-(phase 2), then deaths and explosions with them */
-static const int mutator_tag_edit_kinds_played[NUMBER_OF_MUTATOR_TAG_EDIT_KINDS] =
-{
-	1, /* _mutator_tag_edit_number */
-	1, /* _mutator_tag_edit_text */
-	1, /* _mutator_tag_edit_copy */
-	0, /* _mutator_tag_edit_pose */
-	0, /* _mutator_tag_edit_death */
-	0, /* _mutator_tag_edit_explosion */
-};
-
-static const char *const mutator_tag_edit_kind_names[NUMBER_OF_MUTATOR_TAG_EDIT_KINDS] =
-{
-	"a value",
-	"a name",
-	"a block's elements",
-	"a pose",
-	"a death",
-	"an explosion's decal",
-};
 
 /* ---------- private code */
 
@@ -139,48 +115,6 @@ int mutators_tag_edit_read(const unsigned char *edit, long size, int *kind, cons
 		*number = edit_number(edit + 4);
 	if (element_count)
 		*element_count = elements;
-	return 1;
-}
-
-int mutators_tag_edit_check(const unsigned char *edit, long size, char *reason, unsigned long reason_size)
-{
-	int kind = 0;
-	long elements = 0;
-	const char *group = NULL;
-
-	if (reason && reason_size)
-		reason[0] = 0;
-	if (!mutators_tag_edit_read(edit, size, &kind, &group, NULL, NULL, NULL, NULL, &elements))
-	{
-		if (reason && reason_size)
-			snprintf(reason, (size_t)reason_size, "one of its tag edits is not an edit this build reads");
-		return 0;
-	}
-	if (kind < 0 || kind >= NUMBER_OF_MUTATOR_TAG_EDIT_KINDS)
-	{
-		if (reason && reason_size)
-			snprintf(reason, (size_t)reason_size, "one of its tag edits is of a kind this build does not know");
-		return 0;
-	}
-	if (elements > MAXIMUM_MUTATOR_TAG_EDIT_ELEMENTS)
-	{
-		if (reason && reason_size)
-			snprintf(reason, (size_t)reason_size, "one of its tag edits copies more elements than a mutator may");
-		return 0;
-	}
-	if (!mutator_tag_edit_kinds_played[kind])
-	{
-		if (reason && reason_size)
-			snprintf(reason, (size_t)reason_size, "it sets %s, which this build does not play yet",
-				mutator_tag_edit_kind_names[kind]);
-		return 0;
-	}
-	if (!group || !group[0])
-	{
-		if (reason && reason_size)
-			snprintf(reason, (size_t)reason_size, "one of its tag edits names no group");
-		return 0;
-	}
 	return 1;
 }
 
