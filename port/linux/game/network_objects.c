@@ -50,6 +50,8 @@ same datum index (identifier and all), so that any message can name one:
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "networking/network_game_globals.h"
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
 #include "objects/objects.h"
 #include "objects/damage.h"
 #include "objects/object_definitions.h"
@@ -784,6 +786,61 @@ boolean network_objects_client_deleting(
 	return objects_client_deleting;
 }
 
+/* the machines place the same scenery before play, but by a BSP switch
+each has drawn different random numbers. Keep the first choice for each
+placement, including the variant the model's regions resolved to. */
+struct scenery_permutation
+{
+	long definition_index;
+	short variant_number;
+	byte region_permutations[MAXIMUM_REGIONS_PER_OBJECT];
+};
+
+static struct scenery_permutation scenery_permutations[MAXIMUM_SCENERY_DATUMS_PER_SCENARIO];
+static long scenery_permutation_count;
+
+static void scenery_permutations_new_game(void)
+{
+	struct scenario *scenario = global_scenario_get();
+
+	scenery_permutation_count = 0;
+	if (scenario->structure_bsp_references.count > 1 && game_engine_running() &&
+		network_game_is_active() && !network_game_is_splitscreen_local())
+	{
+		scenery_permutation_count = PIN(scenario->scenery.count, 0, MAXIMUM_SCENERY_DATUMS_PER_SCENARIO);
+		/* (definition_index is NONE until the placement first appears) */
+		csmemset(scenery_permutations, 0xFF, scenery_permutation_count * sizeof(*scenery_permutations));
+	}
+}
+
+void network_objects_preserve_scenery_permutations(
+	short scenery_index,
+	long object_index)
+{
+	struct scenery_permutation *choice;
+	struct object_datum *object;
+
+	if (!VALID_INDEX(scenery_index, scenery_permutation_count))
+		return;
+
+	object = object_get(object_index);
+	if (object->object.type != _object_type_scenery)
+		return;
+
+	choice = &scenery_permutations[scenery_index];
+	if (choice->definition_index != object->definition_index)
+	{
+		choice->definition_index = object->definition_index;
+		choice->variant_number = object->object.variant_number;
+		csmemcpy(choice->region_permutations, object->object.region_permutations, sizeof(choice->region_permutations));
+	}
+	else
+	{
+		object->object.variant_number = choice->variant_number;
+		csmemcpy(object->object.region_permutations, choice->region_permutations, sizeof(choice->region_permutations));
+	}
+}
+
 /* the map's objects placed (game.c): a client's own come from the upper
 half from now on */
 void network_objects_placed(
@@ -1188,7 +1245,7 @@ static struct
 	short sends;
 } host_damage_animations[MAXIMUM_QUEUED_DAMAGE_ANIMATIONS];
 static short host_damage_animation_count;
-static byte host_damage_animation_number;
+static byte host_damage_animation_number; HALO2(/* port (Halo 2 mode, port/linux/game/halo2/h2_board_net.c - one line, so that the mode-off build's line numbers stay): a player's unit's boarding animation the host started (its ejection, its blow or grenade on a hull), queued with the picks as an entry of type 0xB0, no damage animation's: a build without it lets the entry go */ void network_objects_h2_board_animation(long unit_index, short animation_index) { if (game_connection() == _game_connection_network_server && host_damage_animation_count < MAXIMUM_QUEUED_DAMAGE_ANIMATIONS) { struct distributed_damage_animation *animation = &host_damage_animations[host_damage_animation_count].animation; animation->unit_index = unit_index; animation->animation_index = animation_index; animation->type = 0xB0; animation->number = ++host_damage_animation_number; host_damage_animations[host_damage_animation_count++].sends = DAMAGE_ANIMATION_SENDS; } })
 
 
 /* whether the animation is one of the unit's graph */
@@ -1278,7 +1335,7 @@ void network_objects_handle_damage_animations(
 	{
 		struct distributed_damage_animation const *animation = &animations[index];
 		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(animation->unit_index);
-		short type;
+		short type; HALO2(if (animation->type == 0xB0) { extern void h2_board_net_handle_animation(long unit_index, short animation_index, byte number); h2_board_net_handle_animation(animation->unit_index, animation->animation_index, animation->number); continue; })
 
 		if (!distributed_object_index_valid(animation->unit_index) || absolute_index >= MAXIMUM_TRACKED_OBJECTS ||
 			animation->type >= NUMBER_OF_UNIT_DAMAGE_ANIMATIONS || !network_objects_client_has(animation->unit_index) ||
@@ -4320,7 +4377,7 @@ void network_objects_set_seat(
 	short seat_index)
 {
 	struct unit_datum *unit = (struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
-	long occupant_index = NONE;
+	long occupant_index = NONE; HALO2(extern boolean h2_board_net_seat_boarded(long unit_index, long vehicle_index, short seat_index); extern void h2_board_net_seat_taken(long unit_index, long vehicle_index, short seat_index); boolean h2_boarded = h2_board_net_seat_boarded(unit_index, vehicle_index, seat_index);)
 
 	if (!unit)
 		return;
@@ -4380,7 +4437,7 @@ void network_objects_set_seat(
 	unit_can_enter_seat(unit_index, vehicle_index, seat_index, &occupant_index);
 	if (occupant_index != NONE && occupant_index != unit_index)
 		unit_exit_seat_end(occupant_index);
-	unit_enter_seat(unit_index, vehicle_index, seat_index);
+	unit_enter_seat(unit_index, vehicle_index, seat_index); HALO2(if (h2_boarded) h2_board_net_seat_taken(unit_index, vehicle_index, seat_index);)
 }
 
 /* the vehicles its own players drive, to the host, with this tick (which
@@ -4619,6 +4676,7 @@ void network_objects_new_game(
 	short index;
 
 	mcc_network_new_game();
+	scenery_permutations_new_game();
 #ifdef HALO_PORT_CONSOLE_LIMITS
 	objects_cross_play_new_game();
 #endif

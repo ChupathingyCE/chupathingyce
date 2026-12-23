@@ -451,6 +451,9 @@ short director_desired_perspective(
 				third_person_on_enter = TEST_FLAG(seat->flags, _unit_seat_third_person_on_enter_bit);
 				if (TEST_FLAG(seat->flags, _unit_seat_third_person_camera_bit))
 					following = TRUE;
+				HALO2({ /* port: every seat of a Halo 3 vehicle is third person (the Mongoose's
+					passenger seat, its stand-in's, was first person) */ boolean h3_vehicle_seat_third_person(long vehicle_index);
+					if (h3_vehicle_seat_third_person(unit->object.parent_object_index)) following = TRUE; })
 				if (third_person_on_enter)
 				{
 					if (unit->unit.animation.state == _unit_state_entering_seat)
@@ -482,6 +485,11 @@ short director_desired_perspective(
 		*perspective = _director_perspective_third_person;
 		following = TRUE;
 	}
+	/* port: a Halo 3 turret carried off its mount (missile pod,
+	flamethrower) seen from behind, as Halo 3 shows it: no first-person model
+	for it in the maps (h3_weapon_camera.c) */
+	HALO2({ boolean h3_weapon_camera_following(long unit_index); if (h3_weapon_camera_following(unit_index)) {
+		*perspective = _director_perspective_third_person; following = TRUE; } })
 	/* port: Stubbs mode's camera behind Stubbs, the same for drawing and
 	aiming (port/linux/game/stubbs_player.c) */
 	if (stubbs_mode_active() && stubbs_player_camera_following(unit_index, perspective))
@@ -761,6 +769,7 @@ static void director_rotate_cameras(
 	return;
 }
 
+HALO2(boolean h3_chase_camera_cut(long unit_index);)
 static void director_choose_game_perspective(
 	short local_player_index,
 	boolean force)
@@ -782,7 +791,7 @@ static void director_choose_game_perspective(
 				director_set_camera(
 					local_player_index,
 					(director_camera_update_proc)following_camera_update,
-					!force);
+					!force HALO2(&& !h3_chase_camera_cut(unit_index)));
 			}
 		}
 		else if (force || director->camera_proc == (director_camera_update_proc)following_camera_update)
@@ -871,17 +880,29 @@ static void director_choose_camera_game(
 				alive; in multiplayer, one with a long wait to respawn follows a
 				living player once the death camera is done
 				(port/linux/game/follow_camera.c) */
-				long watched_unit_index = coop_spectating() ? coop_spectate_unit(local_player_index) :
+				boolean coop = coop_spectating();
+				long watched_unit_index = coop ? coop_spectate_unit(local_player_index) :
 					follow_camera_unit(local_player_index);
+				/* port: NONE asks dead_camera_new for the body. A respawn and
+				another death can fall between frames, leaving the camera on
+				the last teammate. In co-op, compare the actual target in
+				either case. */
+				long target_unit_index = watched_unit_index != NONE ? watched_unit_index : player->dead_unit_index;
 
 				if (director->camera_proc != (director_camera_update_proc)dead_camera_update ||
-					(watched_unit_index != NONE &&
+					(coop && ((struct dead_camera *)director->camera_data)->unit_index != target_unit_index) ||
+					(!coop && watched_unit_index != NONE &&
 						((struct dead_camera *)director->camera_data)->unit_index != watched_unit_index))
 				{
 					dead_camera_new(
 						(struct dead_camera *)director->camera_data,
 						local_player_index,
 						watched_unit_index);
+					/* port: and in network co-op the camera stays on the body until
+					coop_spectate_unit moves it to a teammate, rather than going round
+					the living itself */
+					if (coop)
+						((struct dead_camera *)director->camera_data)->switch_timer = FLT_MAX;
 					director_set_camera(
 						local_player_index,
 						(director_camera_update_proc)dead_camera_update,
@@ -1005,7 +1026,7 @@ static boolean director_update_controls(
 		second). Backspace still switches in a game */
 		ticks = director_globals.game_mode == _director_mode_game ||
 			director_globals.game_mode == _director_mode_netgame ? key_ticks :
-			MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks);
+			MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks); HALO2({ /* port: not in Halo 3, where the button is RB (enter/leave a seat); h3_spec_vehicles.c */ boolean h3_camera_switch_by_pad(void); if (!h3_camera_switch_by_pad()) ticks = key_ticks; })
 
 		if (director_camera_switch_fast)
 		{

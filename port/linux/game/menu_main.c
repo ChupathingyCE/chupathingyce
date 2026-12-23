@@ -52,6 +52,7 @@ boolean pc_menu_konami_event(boolean button, short index, short value);
 void pc_menu_konami_keys(void);
 boolean pc_menu_duct_tape_logo(int *drop);
 boolean ui_widget_port_main_menu_work(void);
+boolean virtual_keyboard_active(void);
 #ifdef HALO_GAME_BROWSER
 boolean browser_screen_active(void);
 #endif
@@ -118,6 +119,16 @@ boolean menu_main_should_open(
 #ifdef HALO_GAME_BROWSER
 	if (browser_screen_active())
 		return FALSE;
+#endif
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: this engine's main menu only Halo 2's front end's
+	stand-in, halo2_mode.c) */
+	{
+		extern int halo2_mode_shell_hidden(void);
+
+		if (halo2_mode_shell_hidden())
+			return FALSE;
+	}
 #endif
 	return menu_main_shown();
 }
@@ -220,8 +231,14 @@ static void main_render(
 	short focused = ui_widget_port_screen_row_focused();
 	short row;
 	int drop = 0;
-	boolean tape = pc_menu_duct_tape_logo(&drop);
+	boolean tape;
 
+	/* (nothing while the on-screen keyboard is up over it, PROFILES' name
+	for a first profile: the menus take no input then, so this screen stays
+	open under the keyboard, and the overlay is drawn after it) */
+	if (virtual_keyboard_active())
+		return;
+	tape = pc_menu_duct_tape_logo(&drop);
 	/* (the logo, and the tape over it: the Konami code's) */
 	menu_picture_in_widget("pc\\main_menu\\halo_logo", 0, 0.0f, LOGO_Y + drop, 640.0f, LOGO_Y + drop + 256.0f, 0xFFFFFFFF);
 	if (tape)

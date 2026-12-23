@@ -339,6 +339,8 @@ enum
 	BROWSER_LIST_FAILED,
 	/* no list (network.browser_url empty) */
 	BROWSER_LIST_NONE,
+	/* internet play off (network.online): no list asked for */
+	BROWSER_LIST_OFF,
 };
 int browser_list_status(void);
 
@@ -502,6 +504,9 @@ enum
 whether the Guide is open (opening it asks again soon); quiet longer, and
 no polling */
 void browser_social_where(int in_game, int guide_open);
+/* the friends state still wanted, where the player is left as it was said
+(the Delta services' reads: delta_social.c) */
+void browser_social_keep(void);
 /* the state into state when its serial is not *serial (then *serial is
 its serial); returns BROWSER_SOCIAL_* */
 int browser_social_get(struct social_state *state, int *serial);
@@ -591,6 +596,14 @@ if the text was one */
 int browser_party_link(const char *text);
 /* the party link waiting (its code), taken: 1, or 0 for none */
 int browser_party_take_link(char *code, int size);
+/* a halo://find/<playlist> link (opened, handed over, or on the command
+line): kept for the menus, which open FIND GAME with that playlist chosen
+and search only on the player's A. 1 if the text was one (one that doesn't
+read too: the menus say so) */
+int browser_find_link(const char *text);
+/* the find link waiting, taken: 1 with its playlist's ID in key, -1 for one
+that didn't read (key ""), 0 for none */
+int browser_find_take_link(char *key, int size);
 
 /* matchmaking (social.h's /v1/match): the site's playlists and this copy's
 search as last heard into match, when its serial is not *serial; 1 when the
