@@ -28,6 +28,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "port/linux/tests/mutators_test.c"
 GAME_SOURCE = ROOT / "port/common/content/game/mutators.c"
+MEMORY_SOURCE = ROOT / "port/common/content/game/mutator_tag_memory.c"
+MEMORY_TEST = ROOT / "port/linux/tests/mutator_tag_memory_test.c"
 DEFAULT_REPO = ROOT.parent / "clmb-mutator-repo"
 
 # the formats the phases of the port play, and what each adds. A mutator.toml
@@ -70,6 +72,38 @@ def test_edit_bytes(tmp_path):
     if build.returncode != 0:
         # (a toolchain without the sanitizers: the checks still hold)
         command = [cc, *flags, str(TEST_SOURCE), str(GAME_SOURCE), "-o", str(binary)]
+        build = subprocess.run(command, capture_output=True, text=True)
+    assert build.returncode == 0, build.stdout + build.stderr
+    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0 and "ok" in result.stdout, result.stdout + result.stderr
+
+
+def test_tag_memory(tmp_path):
+    """The room a mutator adds tags in (port/linux/game/mutator_tag_memory.c).
+
+    A leaf unit: it needs only a few of cseries' types, so the shim below
+    stands in for them and the allocator is checked on its own, with the
+    sanitizers, without the game.
+    """
+    cc = compiler()
+    if not cc:
+        pytest.skip("no C compiler")
+    shim = tmp_path / "cseries.h"
+    shim.write_text(
+        "#ifndef CSERIES_SHIM\n#define CSERIES_SHIM\n"
+        "typedef unsigned char byte;\ntypedef int boolean;\n"
+        "#define TRUE 1\n#define FALSE 0\n#endif\n")
+    errors = tmp_path / "cseries"
+    errors.mkdir()
+    (errors / "errors.h").write_text("#ifndef ERRORS_SHIM\n#define ERRORS_SHIM\n#endif\n")
+    binary = tmp_path / "mutator_tag_memory_test"
+    flags = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-DHALO_PORT_MUTATORS",
+             f"-I{tmp_path}"]
+    command = [cc, *flags, "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+               str(MEMORY_TEST), str(MEMORY_SOURCE), "-o", str(binary)]
+    build = subprocess.run(command, capture_output=True, text=True)
+    if build.returncode != 0:
+        command = [cc, *flags, str(MEMORY_TEST), str(MEMORY_SOURCE), "-o", str(binary)]
         build = subprocess.run(command, capture_output=True, text=True)
     assert build.returncode == 0, build.stdout + build.stderr
     result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
