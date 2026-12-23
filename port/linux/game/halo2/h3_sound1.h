@@ -1,15 +1,15 @@
 /*
 H3_SOUND1.H
 
-Halo 3's sound played natively on a Halo 3 level (h3_sound1.c, builder round
-h3-sound1, from work/spec/h3/sound.md S-1..S-12): Halo 3's own sound tags
+Halo 3's sound played natively on a Halo 3 level (h3_sound1.c, from the
+original game's sound rules): Halo 3's own sound tags
 (snd!) and looping sounds (lsnd) read from the player's Xbox 360 map, their
 XMA2 decoded at their own rate and channels (FFmpeg, the repo's decoder),
 played through the port's DirectSound voices (dsound_sdl.c: 3D, stereo or 5.1,
 LFE) at the tags' gains - the level's ambience bed, its sound scenery, the
 mission scripts' sounds, music and dialogue, and the weapons' own sounds.
 
-HALO_H3_SOUND1=0: none of it - Halo 3 levels sound as B.3 (h3_sound.c's
+HALO_H3_SOUND1=0: none of it - Halo 3 levels sound as before (h3_sound.c's
 stand-in table).
 */
 
@@ -60,6 +60,16 @@ void h3_sound1_unit_event(
 	long object_index,
 	short sound_class);
 
+/* (h3_vehicle_stall.c) a looping sound whose tag's name ends in name begun
+on an object: its loop (NONE: no such sound, or nothing plays here); and
+that loop stopped (its out played), if it is still that object's */
+long h3_sound1_object_loop_start(
+	char const *name,
+	long object_index);
+void h3_sound1_object_loop_stop(
+	long loop,
+	long object_index);
+
 /* ---------- the mission scripts (h3_campaign.c) */
 
 /* (h3_campaign.c's checkpoint_take / checkpoint_restore / campaign_start)
@@ -79,6 +89,12 @@ enum
 void h3_sound1_checkpoint(
 	int what);
 
+
+/* (h3_medals.c) a sound of the level's map by its tag's name
+("sound\\dialog\\..."), played unplaced: its length in ticks, -1 when it is
+not in the map or nothing played */
+long h3_sound1_play_named(
+	char const *tag_name);
 
 /* whether a script function is one of the sound calls played here */
 boolean h3_sound1_script_function(

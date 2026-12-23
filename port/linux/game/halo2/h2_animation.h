@@ -5,7 +5,7 @@ Halo 2's animation graphs (model_animation_graph, 'jmad') made this engine's
 (model_animations, 'antr') for the player models (h2_animation.c), read from
 the player's own MCC maps.
 
-How MCC's Halo 2 keeps an animation (read from the owner's shared.map and
+How MCC's Halo 2 keeps an animation (read from the retail shared.map and
 checked frame by frame against the H2EK's source animations of the same
 names - the uncompressed codecs exactly, the keyframed ones at their keys):
 its tag data (its animation entry's data field, 0x28) holds a static codec
@@ -102,6 +102,9 @@ struct h2_graph_layout
 	/* whether the graph's node names are matched to the model's loosely (case,
 	'_' and ' ', a "bip01 " prefix): Halo 3's l_thigh is Halo 2's l thigh */
 	boolean names_loose;
+	/* the entry's byte the aiming and looking screens are taken by: a_screen, but 0x12 (its type, so always the second
+	screen) for the Halo 3 graphs made before the players' Elite, whose aim is as it was */
+	unsigned short screen_used;
 };
 
 /* an animation's data: Halo 2's layout (the top of this file) */

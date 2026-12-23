@@ -78,7 +78,7 @@ def test_halo3_is_a_mode_beside_halo2():
     text = read(LAUNCHER)
     guarded = guarded_lines(text)
     lines = text.splitlines()
-    entry = [number for number, line in enumerate(lines) if '"Halo 3 (early)"' in line]
+    entry = [number for number, line in enumerate(lines) if '"Halo 3 (Beta)"' in line]
     assert entry and all(guarded[number] for number in entry)
     # (its entry in the table of titles: its files found by halo3_files_folder)
     assert "halo3_files_folder" in lines[entry[0]]
@@ -201,8 +201,12 @@ def test_a_join_checks_the_hosts_files():
     text = read(MODE)
     refused = text[text.index("static boolean identity_refused("):]
     refused = refused[:refused.index("\n}\n")]
-    assert "if (!version" in refused and "This server uses %s. Yours are %s." in refused
-    assert "a different version of %s." in refused
+    # (the check and its line are the Delta content service's,
+    # tools/test_delta_services.py)
+    assert "if (!version" in refused and "delta_content_check(title, version, mine)" in refused
+    assert "delta_content_refusal(title, verdict, version, mine," in refused
+    content = read(ROOT / "port" / "linux" / "src" / "delta_services" / "delta_content.c")
+    assert "This server uses %s. Yours are %s." in content and "a different version of %s." in content
 
 
 def test_each_game_has_its_own_report():
@@ -218,3 +222,18 @@ def test_each_game_has_its_own_report():
     assert "memset(&h2_pcr, 0, sizeof(h2_pcr) - sizeof(h2_pcr.report));" in draw[stale:draw.index("h2_pcr.drawn = now;")]
     up = menu[menu.index("boolean h2_menu_postgame_up(void)\n{"):]
     assert "H2_PCR_STALE_MILLISECONDS" in up[:up.index("\n}\n")]
+
+
+def test_quit_goes_back_to_the_game_picker():
+    # (Halo 2 mode's main menu has no hub behind it: its QUIT starts the game
+    # again on the setup screen's PLAY, the game picker, as the Guide's SWITCH
+    # does - quitting from there -, and quits only where that screen can't
+    # open)
+    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    quit = menu[menu.index('if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "quit"))'):]
+    quit = quit[:quit.index('h2_menu_leave_for_hub("quit");')]
+    shell = quit[quit.index("if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())"):]
+    assert shell.index("if (pc_menu_setup_open())\n\t\t\t\treturn;") < shell.index("platform_request_quit();")
+    setup = read(ROOT / "port" / "linux" / "game" / "menu_functions.c")
+    opened = setup[setup.index("boolean pc_menu_setup_open(void)\n{"):]
+    assert "return launcher_restart_to_setup() != 0;" in opened[:opened.index("\n}\n")]

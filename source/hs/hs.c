@@ -3702,6 +3702,9 @@ holds the external globals and the map's */
 #define MAXIMUM_HS_GLOBALS 0x400
 /* port: the scripts block's maximum (hs_scripts_block) */
 #define MAXIMUM_HS_SCRIPTS_PER_SCENARIO HALO2_ELSE(1024, 512)
+/* port: the scripts a scenario may have in this game (Halo 1 games keep 512 in every build; the bit vector has
+room for the modes' 1024) */
+#define HS_SCRIPTS_LIMIT HALO2_ELSE((HALO2_MODE() ? 1024 : 512), 512)
 
 /* port: a script node's flags (as hs_compile.c and hs_runtime.c have them) */
 enum
@@ -14884,6 +14887,39 @@ static char const *const hs_globals_denied_to_downloaded_maps[]=
 (hs_scenario_functions_check) */
 static boolean hs_scenario_downloaded = FALSE;
 
+static boolean hs_name_listed_any_case(
+	char const *name,
+	char const *const *list)
+{
+	for (; name && *list; list++)
+	{
+		if (!_stricmp(name, *list))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
+/* port: whether the loaded map's scripts may not call or set this name
+(the lists above and hs_external_global_name_denied_to_maps): asked for
+what a map's Lua script hands to the console's compiler (lua_scripting.c),
+so both kinds of script a map brings are held to the same lists. The
+console's names are found in any case, so these are too. cond is left out:
+the console compiles it to if */
+boolean hs_name_denied_to_map_scripts(
+	char const *name)
+{
+	if (!name || !_stricmp(name, "cond"))
+		return FALSE;
+	if (hs_name_listed_any_case(name, hs_functions_denied_to_maps) || hs_external_global_name_denied_to_maps(name))
+		return TRUE;
+	if (hs_scenario_downloaded && (hs_name_listed_any_case(name, hs_functions_denied_to_downloaded_maps) ||
+		hs_name_listed_any_case(name, hs_globals_denied_to_downloaded_maps)))
+		return TRUE;
+
+	return FALSE;
+}
+
 #ifdef HALO_CUSTOM_EDITION
 /* port: the gameplay settings a map's scripts may set (rider_ejection,
 stun_enable), as they were before the map was loaded (the console's or the
@@ -15449,7 +15485,7 @@ boolean hs_scenario_script_disabled(
 	short script_index)
 {
 	return script_index>=0 &&
-		script_index<MAXIMUM_HS_SCRIPTS_PER_SCENARIO &&
+		script_index<HS_SCRIPTS_LIMIT &&
 		BIT_VECTOR_TEST_FLAG(hs_scenario_disabled_scripts, script_index);
 }
 
@@ -17638,17 +17674,24 @@ HS_EVALUATE_VOID_FROM_ARGUMENTS(player_add_equipment_evaluate, struct hs_argumen
 HS_EVALUATE_VOID_FROM_ARGUMENTS(debug_player_teleport_evaluate, struct hs_arguments_short_word, (debug_player_teleport(arguments->value0, arguments->value1)))
 /* port: map_name. While SPV3's own ui is loaded, only a level of
 maps_spv3 (spv3a10, which is spv3a10@ce here); any other name is dropped
-and said once (spv3_mode_level_name) */
+and said once (spv3_mode_level_name). In a level, SPV3 mode's levels name
+the next one the same way (spv3a30 at the end of spv3a10): a plain name of
+maps_spv3's levels is that level, any other name is left as it is */
 static void hs_map_name_set(
 	char const *map_name)
 {
 #ifdef HALO_MAP_LIST
+	char level[64];
+
 	if (hs_scenario_spv3_ui)
 	{
-		char level[64];
-
 		if (spv3_mode_level_name(map_name, level, sizeof(level)))
 			main_set_map_name(level);
+		return;
+	}
+	if (spv3_mode_active() && spv3_mode_level_find(map_name, level, sizeof(level)))
+	{
+		main_set_map_name(level);
 		return;
 	}
 #endif
@@ -17950,11 +17993,11 @@ boolean hs_scenario_postprocess(
 	hs_scenario_functions_check marks them by has room for). The shipped
 	maps' most is d40's 297 */
 	if (scenario->hs_scripts.count<0 ||
-		scenario->hs_scripts.count>MAXIMUM_HS_SCRIPTS_PER_SCENARIO)
+		scenario->hs_scripts.count>HS_SCRIPTS_LIMIT)
 	{
 		error(_error_log, "the scenario has %ld scripts, more than the %d there is room for; its scripts won't run",
 			scenario->hs_scripts.count,
-			MAXIMUM_HS_SCRIPTS_PER_SCENARIO);
+			HS_SCRIPTS_LIMIT);
 		hs_scenario_scripts_disable(scenario);
 	}
 #ifdef HALO_ADDRESS_TRANSLATED
@@ -18577,7 +18620,7 @@ this engine's functions where they may (h2_scripts.c), as Project Ark's */
 boolean hs_function_allowed_in_map_scripts(
 	short function_index)
 {
-	/* TEST ONLY merge: main dropped the map script allow-lists (ec27d2475) */
+	/* the map script allow-lists are gone: any function in the table */
 	return function_index >= 0 && function_index < hs_function_table_count;
 }
 #endif

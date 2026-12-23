@@ -48,7 +48,7 @@ boolean h3_hud1_enabled(void);
 #undef calloc
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
-/* (h3up: the Vita tier - what a Halo 3 level's make allocates is the
+/* (the Vita tier - what a Halo 3 level's make allocates is the
 builder's own heap's, user RAM outside newlib's 48 MB C heap, as Halo 2's
 make's: h2_build_heap.h; the desktop's PC tier as before) */
 #define H2_BUILD_HEAP_WRAP
@@ -578,6 +578,11 @@ H3_ALIGN static boolean method_argument(struct h3_cache *cache, long method_tag,
 		}
 	}
 	return FALSE;
+}
+
+H3_ALIGN boolean h3_material_argument(struct h3_cache *cache, long method_tag, char const *name, float *out)
+{
+	return method_argument(cache, method_tag, name, out);
 }
 
 /* a render method's template's option of a category (the digits of its name,
@@ -1125,8 +1130,8 @@ H3_ALIGN static void prt_log(struct buffer_wanted const *b, long mesh_index, cha
 with their mips, so at 1024 a side a Halo 3 level's sandbox kept 133 MB of
 pixels (Guardian), more than the Vita's whole user memory allows beside the
 make. A measured Vita fallback, the real fix named: keep the maps' own DXT
-blocks (or DXT-compress the made ones) and stream the top mips (M-V2) */
-/* (h3vita) a model read for the sandbox (h3_model_read: a weapon's, a
+blocks (or DXT-compress the made ones) and stream the top mips */
+/* a model read for the sandbox (h3_model_read: a weapon's, a
 vehicle's, the arms'), not the player's Spartan for the look pack
 (scene_pack_blocks.c reads A8R8G8B8 or DXT of the maps made here) */
 static boolean model_read_sandbox;
@@ -1134,17 +1139,17 @@ static boolean model_read_sandbox;
 is gathered again with its multipurpose maps DXT-encoded */
 int h3_spartan_multipurpose_compact;
 
-/* (h3vita) the sandbox's maps on the Vita tier: a bump map as this engine's
+/* the sandbox's maps on the Vita tier: a bump map as this engine's
 P8 bump - the level's bump maps' format (h3_level.c), a byte a texel where
 A8R8G8B8 normals took four -, and a base map whose sides are not powers of two
 DXT-encoded at its made side as the level's are (h3_level.c bitmap_got), not
-A8R8G8B8. (h3/pc-acc) The desktop too, the sandbox's reads only: decoded
+A8R8G8B8. The desktop too, the sandbox's reads only: decoded
 A8R8G8B8 up to 1024 a side its 17-21 weapons' and vehicles' maps were
 107-131 bitmaps of 120-145 MB of pixels, more than the desktop's 96 MB
 texture cache by themselves (physical_memory_map.h) - the cache thrashed
 (a level map read again 100-200 times a minute) and the world drew through
 the weapons' bump maps, red/green, on 11 of the 27 multiplayer maps once
-the bots' weapons loaded (~/halo-test-out/h3pc-out/NOTES.md); encoded, 38-86
+the bots' weapons loaded; encoded, 38-86
 MB and no bands. Halo 3 holds these maps block-compressed itself (DXT
 bases, DXN bumps). HALO_H3_SPARTAN_P8_BUMP / HALO_H3_SPARTAN_DXT 0 or 1 say
 either way on either tier (0 and 0: the desktop's A8R8G8B8 as before) */
@@ -1239,7 +1244,7 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 		then the first's and the second's smaller levels, each its tiles (32
 		blocks a row) rounded up to 4 KB: numbers_plate's 32 x 32 DXT1 digits
 		at 0 and 0x1000, their small levels at 0x2000 and 0x3000; read from
-		the owner's construct.map). HALO_H3X_INTERLEAVE=offset: its offset
+		the retail construct.map). HALO_H3X_INTERLEAVE=offset: its offset
 		less the first's, as before (wrong for numbers_plate); x / y: its
 		blocks beside the first's in the same tiles */
 		if (data[0x17] && index > 0)
@@ -1822,13 +1827,13 @@ H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image
 		free(rgba);
 		return NONE;
 	}
-	/* (hud1, spec h3/hud-weapon-screens.md HW-2: a weapon's on-gun screen - the assault rifle's backing glass, compass
+	/* (a weapon's on-gun screen - the assault rifle's backing glass, compass
 	and digits - is light added to the frame: emitted = the image x colour x intensity (x its alpha, the compass's and
 	the glass's) x g_alt_exposure (0.927 measured; this engine has none) - not a clamped colour, so the screen comes out
 	the saturated cyan of retail's frames, not white. Written in the frame's square-root terms (h3_frame.c: the frame
 	holds the root of light x exposure, /2 here as the level's light): sqrt(emitted x 3.78) / 2. The 3.78 and the
 	image's values taken back to light as texel^1.6 are a STAND-IN fitted to retail's Valhalla digits (mean R 90-106 /
-	G 214-234 / B 234-246; ours R 80-89 / G 197 / B 212): the level's own bake exposure in its place (the spec's chain
+	G 214-234 / B 234-246; this port's R 80-89 / G 197 / B 212): the level's own bake exposure in its place (Halo 3's chain
 	read literally) left the screen 1-2 stops dimmer on low-bake levels (Narrows) while these first-person pixels do
 	not come through the pass's bake -> live exposure step as the level's do - not traced further. HALO_H3_HUD1=0:
 	the clamped colour as before) */
@@ -1874,6 +1879,73 @@ H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image
 	return argb_bitmap_make(spartan, name, "illumination", rgba, w);
 }
 
+/* a plasma self-illumination made one map: its three colours, each times the intensity by how near the two noise maps are
+to each other there, the nearer the thinner the colour's band - a moment of it, still; its light in the frame's terms, as
+a weapon's screen's (illum_bitmap_make); NONE if it cannot be */
+H3_ALIGN static short plasma_bitmap_make(struct h3_cache *cache, struct h3_spartan *spartan, struct image_wanted const *a, struct image_wanted const *b,
+	struct h3_spartan_material const *m)
+{
+	static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
+	static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+	unsigned long w = 0, h = 0, w2 = 0, h2 = 0, i;
+	unsigned char *rgba = image_rgba(a, &w, &h), *other = image_rgba(b, &w2, &h2);
+	float colour[3][4], thin[3][4], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	int j, c, channel[2] = { 0, 0 };
+
+	if (!rgba || !other || w != h || (w & (w - 1)) || w < 4 || !w2 || !h2)
+	{
+		free(rgba);
+		free(other);
+		return NONE;
+	}
+	h3_material_argument(cache, m->render_method, "self_illum_intensity", intensity);
+	for (j = 0; j < 3; j++)
+	{
+		for (c = 0; c < 4; c++)
+			colour[j][c] = 0.0f, thin[j][c] = 1.0f;
+		h3_material_argument(cache, m->render_method, colours[j], colour[j]);
+		h3_material_argument(cache, m->render_method, thinness[j], thin[j]);
+		platform_log("h3 spartan: material %s: plasma %s %.2f %.2f %.2f, thinness %.2f, intensity %.2f", m->name, colours[j], colour[j][0],
+			colour[j][1], colour[j][2], thin[j][0], intensity[0]);
+	}
+	/* (a noise is in its map's alpha when that varies, else in its red) */
+	for (j = 0; j < 2; j++)
+	{
+		unsigned char const *t = j ? other : rgba;
+		int low = 255, high = 0;
+
+		for (i = 0; i < (j ? w2 * h2 : w * h); i++)
+		{
+			low = t[4 * i + 3] < low ? t[4 * i + 3] : low;
+			high = t[4 * i + 3] > high ? t[4 * i + 3] : high;
+		}
+		channel[j] = high - low > 8 ? 3 : 0;
+	}
+	for (i = 0; i < w * h; i++)
+	{
+		unsigned char *t = rgba + 4 * i;
+		unsigned char const *o = other + 4 * (((i / w) * h2 / h) * w2 + (i % w) * w2 / w);
+		float meet = 1.0f - fabsf((float)t[channel[0]] - (float)o[channel[1]]) / 255.0f, light[3] = { 0.0f, 0.0f, 0.0f };
+
+		for (j = 0; j < 3 && meet > 0.0f; j++)
+		{
+			float band = powf(meet, thin[j][0] > 0.0f ? thin[j][0] : 1.0f);
+
+			for (c = 0; c < 3; c++)
+				light[c] += band * colour[j][c] * intensity[0];
+		}
+		for (c = 0; c < 3; c++)
+		{
+			float v = 255.0f * 0.5f * sqrtf(light[c] * 0.927f * 3.78f);
+
+			t[c] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+		}
+		t[3] = 255;
+	}
+	free(other);
+	return argb_bitmap_make(spartan, m->name, "illumination", rgba, w);
+}
+
 /* a material of the Spartan's by its render method; NONE: not drawn (a decal,
 the first person arms' suit) */
 H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *spartan, long method, long *methods,
@@ -1914,6 +1986,14 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 	texture_tags[i][_material_detail] = method_texture(cache, method, "detail_map");
 	texture_tags[i][_material_bump] = method_texture(cache, method, "bump_map");
 	texture_tags[i][_material_illum] = method_texture(cache, method, "self_illum_map");
+	/* (an alpha blended plasma's base map is a one-texel default where it has one at all - the needler's needles: a
+	material of its plasma alone too) */
+	if (model_read_sandbox && texture_tags[i][_material_base] != NONE && method_option(cache, method, 6) == 3 &&
+		method_option(cache, method, 7) == 3 &&
+		strstr(h3_cache_tag_name(cache, texture_tags[i][_material_base]), "default_bitmaps") != NULL)
+	{
+		texture_tags[i][_material_base] = NONE;
+	}
 	if (texture_tags[i][_material_base] == NONE)
 	{
 		float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -1925,7 +2005,18 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 			platform_log("h3 spartan: material %s: no base map; illum %ld, options 6=%d 7=%d, albedo %.2f %.2f %.2f, sandbox %d", name,
 				texture_tags[i][_material_illum], (int)method_option(cache, method, 6), (int)method_option(cache, method, 7),
 				albedo[0], albedo[1], albedo[2], (int)model_read_sandbox);
-		if (!model_read_sandbox || texture_tags[i][_material_illum] == NONE || method_option(cache, method, 7) != 1 ||
+		/* (a plasma self-illumination, alpha blended: its two noise maps in the illumination's and the detail's places.
+		HALO_H3_WEAPON_PLASMA=0: not drawn, as before) */
+		if (model_read_sandbox && method_option(cache, method, 6) == 3 && method_option(cache, method, 7) == 3 &&
+			!(getenv("HALO_H3_WEAPON_PLASMA") && !atoi(getenv("HALO_H3_WEAPON_PLASMA"))))
+		{
+			texture_tags[i][_material_illum] = method_texture(cache, method, "noise_map_a");
+			texture_tags[i][_material_detail] = method_texture(cache, method, "noise_map_b");
+			m->plasma = texture_tags[i][_material_illum] != NONE && texture_tags[i][_material_detail] != NONE;
+			if (!m->plasma)
+				return NONE;
+		}
+		else if (!model_read_sandbox || texture_tags[i][_material_illum] == NONE || method_option(cache, method, 7) != 1 ||
 			(method_option(cache, method, 6) != 1 && method_option(cache, method, 6) != 8) || albedo[0] + albedo[1] + albedo[2] > 0.05f ||
 			(getenv("HALO_H3_WEAPON_DISPLAYS") && !atoi(getenv("HALO_H3_WEAPON_DISPLAYS"))))
 		{
@@ -2262,7 +2353,7 @@ The graph (jmad) the model's own game plays, read as the model is. Its nodes at
 resource's datum at 4). A resource's root is its members' block (0x30 each: frames
 at 8, flags' sizes at 0xC and 0xD, static block at 0x12, animated at 0x18, the
 data's pointer at 0x28); the data as Halo 2's (h2_animation.h). Offsets read from
-the owner's maps: rifle idle's blocks and sizes add up to the byte */
+the retail maps: rifle idle's blocks and sizes add up to the byte */
 
 enum
 {
@@ -2294,11 +2385,19 @@ H3_ALIGN static void idle_plan(struct h3_cache *cache, short model, char const *
 	long *request_count)
 {
 	static char const *const graphs[NUMBER_OF_H3_MODELS] = { "objects\\characters\\masterchief\\masterchief", "objects\\characters\\elite\\elite" };
+	/* (a multiplayer map's Elite's graph has none of its own: they are in the
+	one a player's Elite plays) */
+	static char const *const player_graphs[NUMBER_OF_H3_MODELS] = { NULL, "objects\\characters\\dervish\\dervish" };
 	long tag = h3_cache_find_tag(cache, 'jmad', graphs[model]), count = 0, group_count = 0, i, group, member, members_count;
 	unsigned long animations = 0, groups = 0, members, target, kind;
 	struct h3_cache_tag t;
 	unsigned char const *m;
 
+	if (player_graphs[model] && (tag == NONE || !h3_cache_tag_get(cache, tag, &t) ||
+		!h3_cache_block(cache, t.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &count, &animations) || count < 1))
+	{
+		tag = h3_cache_find_tag(cache, 'jmad', player_graphs[model]);
+	}
 	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) ||
 		!h3_cache_block(cache, t.address + JMAD_NODES, JMAD_NODE_SIZE, &idle->jmad_nodes, &idle->nodes) ||
 		!h3_cache_block(cache, t.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &count, &animations) ||
@@ -3171,7 +3270,7 @@ mesh's subparts 0xC, 8 each: index start, count, part) on its node */
 				}
 				digit_material = before;
 			}
-			/* (hud1, HW-4: a compass's eight images - the assault rifle's - once; made with HALO_H3_HUD1=0 too, so the switch never shifts tag indices - off, the first alone is drawn) */
+			/* (a compass's eight images - the assault rifle's - once; made with HALO_H3_HUD1=0 too, so the switch never shifts tag indices - off, the first alone is drawn) */
 			if (spartan->material_count > before && spartan->materials[before].illum_only && !strcmp(spartan->materials[before].name, "compass") &&
 				compass_images[0] == NONE && texture_tags[before][_material_illum] != NONE)
 			{
@@ -3451,6 +3550,15 @@ reads it, for its fingers: fingers_held) */
 				/* (its illumination map times its colour, added) */
 				/* (a colour of nothing - a vehicle's boost glow, lit by a function
 				of its own: not drawn) */
+				if (m->plasma)
+				{
+					short const other = wanted_images[_material_detail];
+
+					m->base_bitmap = other != NONE ? plasma_bitmap_make(cache, spartan, illum, &images[other], m) : NONE;
+					m->specular_type = 0;
+					m->illuminated = FALSE;
+					continue;
+				}
 				m->base_bitmap = m->illum_color[0] + m->illum_color[1] + m->illum_color[2] > 0.01f ?
 					illum_bitmap_make(spartan, illum, m, m->name) : NONE;
 				platform_log("h3 spartan: material %s: its self-illumination alone (bitmap %d, colour %.2f %.2f %.2f%s%s)", m->name, m->base_bitmap,
@@ -3561,7 +3669,7 @@ reads it, for its fingers: fingers_held) */
 			}
 		}
 	}
-	/* (hud1: the compass's eight bitmaps) */
+	/* (the compass's eight bitmaps) */
 	if (compass_material != NONE)
 	{
 		for (i = 0; i < 8; i++)
@@ -3916,6 +4024,175 @@ H3_ALIGN void h3_spartan_log_permutations(void)
 	h3_cache_close(cache);
 }
 
+/* ---------- public code: a particle model's mesh (h3_effects.inc)
+
+A particle model ('pmdf') holds a render geometry as a model does, at other
+offsets: its meshes at 4, its compression at 0x10, its resource at 0x7C. Its
+first mesh is read: each vertex's position and texture coordinates (five
+floats), its triangles as a list. Its resource may hold no index buffer:
+the vertices are then in drawing order, a list or a strip as the mesh's
+index buffer kind (a byte at 0x30) says. FALSE if it cannot be; the caller
+frees both with free */
+H3_ALIGN boolean h3_particle_model_read(struct h3_cache *cache, long tag, float **vertices_out, long *vertex_count_out,
+	unsigned short **triangles_out, long *triangle_count_out)
+{
+	enum { PMDF_MESHES = 0x04, PMDF_COMPRESSION = 0x10, PMDF_RESOURCE = 0x7C, INDEX_TRIANGLE_LIST = 3 };
+	struct h3_cache_tag t;
+	struct h3_resource geometry;
+	struct h3_page_request requests[2];
+	unsigned char mesh[MODE_MESH_SIZE];
+	unsigned char *vertex_bytes = NULL, *index_bytes = NULL;
+	unsigned long meshes = 0, compression = 0, parts = 0, kind, at, definition, data;
+	unsigned long vertex_offset = 0, vertex_size = 0, index_offset = 0, index_size = 0;
+	long mesh_count = 0, compression_count = 0, part_count = 0, vertex_count = 0, index_count = 0, request_count = 0, p, v, added = 0;
+	short stride = 0, vertex_buffer, index_buffer;
+	int index_kind = 0;
+	float bounds[10], *vertices = NULL;
+	unsigned short *triangles = NULL;
+	char why[128] = "";
+	boolean ok = FALSE;
+
+	*vertices_out = NULL, *triangles_out = NULL;
+	*vertex_count_out = *triangle_count_out = 0;
+	memset(&geometry, 0, sizeof(geometry));
+	memset(mesh, 0, sizeof(mesh));
+	if (!h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'pmdf' ||
+		!h3_cache_block(cache, t.address + PMDF_MESHES, MODE_MESH_SIZE, &mesh_count, &meshes) || mesh_count < 1 ||
+		!h3_cache_block(cache, t.address + PMDF_COMPRESSION, MODE_COMPRESSION_SIZE, &compression_count, &compression) || compression_count < 1 ||
+		!h3_cache_read(cache, compression + 4, sizeof(bounds), bounds) ||
+		!h3_cache_read(cache, meshes, MODE_MESH_SIZE, mesh) ||
+		!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, t.address + PMDF_RESOURCE) & 0xFFFF), &geometry))
+	{
+		return FALSE;
+	}
+	vertex_buffer = read16(mesh + 0x18);
+	index_buffer = read16(mesh + 0x28);
+	index_kind = mesh[0x30];
+	if (geometry.page[0] == NONE || vertex_buffer < 0 || (unsigned long)vertex_buffer >= h3_resource_read32(&geometry, geometry.root + 0x18) ||
+		!h3_resource_pointer(&geometry, geometry.root + 0x1C, &kind, &at) || kind != 2 ||
+		!h3_resource_pointer(&geometry, at + 12 * (unsigned long)vertex_buffer, &kind, &definition) || kind != 2 ||
+		!h3_resource_pointer(&geometry, definition + 0x14, &kind, &data) || kind != 4)
+	{
+		snprintf(why, sizeof(why), "no vertex buffer %d", (int)vertex_buffer);
+		goto done;
+	}
+	vertex_count = (long)h3_resource_read32(&geometry, definition);
+	stride = (short)(h3_resource_read32(&geometry, definition + 4) >> 16);
+	vertex_size = h3_resource_read32(&geometry, definition + 8);
+	vertex_offset = data;
+	/* (a particle model's own vertex is 16 bytes on the 360: the position's four shorts and the texture
+	coordinates' two, as a model's begin, then a packed normal; a model's 24 to 44 bytes are read too) */
+	if (vertex_count < 3 || vertex_count > 0xFFFF || (stride != 16 && stride != 20 && stride != 24 && stride != 32 && stride != 36 && stride != 44) ||
+		(unsigned long)vertex_count * (unsigned long)stride > vertex_size || vertex_offset > geometry.size[0] ||
+		vertex_size > geometry.size[0] - vertex_offset)
+	{
+		snprintf(why, sizeof(why), "its vertices are not a model's");
+		goto done;
+	}
+	if (index_buffer >= 0 && (unsigned long)index_buffer < h3_resource_read32(&geometry, geometry.root + 0x24) &&
+		h3_resource_pointer(&geometry, geometry.root + 0x28, &kind, &at) && kind == 2 &&
+		h3_resource_pointer(&geometry, at + 12 * (unsigned long)index_buffer, &kind, &definition) && kind == 2 &&
+		h3_resource_pointer(&geometry, definition + 0x10, &kind, &data) && kind == 4)
+	{
+		index_kind = (int)h3_resource_read32(&geometry, definition);
+		index_size = h3_resource_read32(&geometry, definition + 4);
+		index_offset = data;
+		if (index_offset > geometry.size[0] || index_size > geometry.size[0] - index_offset)
+			index_size = 0;
+	}
+	vertex_bytes = malloc(vertex_size);
+	index_bytes = index_size ? malloc(index_size) : NULL;
+	if (!vertex_bytes || (index_size && !index_bytes))
+		goto done;
+	memset(requests, 0, sizeof(requests));
+	requests[request_count].page = geometry.page[0];
+	requests[request_count].offset = geometry.offset[0] + vertex_offset;
+	requests[request_count].size = vertex_size;
+	requests[request_count++].out = vertex_bytes;
+	if (index_size)
+	{
+		requests[request_count].page = geometry.page[0];
+		requests[request_count].offset = geometry.offset[0] + index_offset;
+		requests[request_count].size = index_size;
+		requests[request_count++].out = index_bytes;
+	}
+	if (!h3_cache_pages_read(cache, requests, request_count, why, sizeof(why), NULL))
+		goto done;
+	if (h3_cache_is_x360(cache))
+	{
+		/* (the position and texture coordinates' six shorts made little-endian, each vertex) */
+		for (v = 0; v < vertex_count; v++)
+			h3x_swap16(vertex_bytes + (unsigned long)stride * (unsigned long)v, 12);
+		if (index_bytes)
+			h3x_swap16(index_bytes, index_size);
+	}
+	index_count = index_size ? (long)(index_size / 2) : vertex_count;
+	vertices = malloc((unsigned long)vertex_count * 5 * sizeof(float));
+	triangles = malloc((unsigned long)index_count * 3 * sizeof(unsigned short));
+	if (!vertices || !triangles)
+		goto done;
+	for (v = 0; v < vertex_count; v++)
+	{
+		unsigned char const *in = vertex_bytes + (unsigned long)stride * (unsigned long)v;
+		int k;
+
+		for (k = 0; k < 3; k++)
+			vertices[5 * v + k] = bounds[2 * k] + (float)(unsigned short)read16(in + 2 * k) / 65535.0f * (bounds[2 * k + 1] - bounds[2 * k]);
+		for (k = 0; k < 2; k++)
+			vertices[5 * v + 3 + k] = bounds[6 + 2 * k] + (float)(unsigned short)read16(in + 8 + 2 * k) / 65535.0f * (bounds[6 + 2 * k + 1] - bounds[6 + 2 * k]);
+	}
+	/* (a mesh with no parts is all of its indices) */
+	if (!h3_cache_block(cache, meshes, MODE_PART_SIZE, &part_count, &parts))
+		part_count = 0;
+	for (p = 0; p < (part_count > 0 ? part_count : 1); p++)
+	{
+		unsigned char const *e = part_count > 0 ? h3_cache_at(cache, parts + MODE_PART_SIZE * (unsigned long)p, MODE_PART_SIZE) : NULL;
+		long first = e ? (unsigned short)read16(e + 4) : 0, count = e ? (unsigned short)read16(e + 6) : part_count > 0 ? 0 : index_count, k;
+
+		if (first > index_count || count > index_count - first)
+			continue;
+		for (k = 0; k + 2 < count; k += index_kind == INDEX_TRIANGLE_LIST ? 3 : 1)
+		{
+			unsigned short corner[3];
+			int c;
+
+			for (c = 0; c < 3; c++)
+				corner[c] = index_bytes ? ((unsigned short const *)index_bytes)[first + k + c] : (unsigned short)(first + k + c);
+			if (corner[0] == corner[1] || corner[1] == corner[2] || corner[0] == corner[2] || corner[0] >= vertex_count ||
+				corner[1] >= vertex_count || corner[2] >= vertex_count)
+			{
+				continue;
+			}
+			triangles[3 * added] = corner[0];
+			triangles[3 * added + 1] = index_kind != INDEX_TRIANGLE_LIST && (k & 1) ? corner[2] : corner[1];
+			triangles[3 * added + 2] = index_kind != INDEX_TRIANGLE_LIST && (k & 1) ? corner[1] : corner[2];
+			added++;
+		}
+	}
+	ok = added > 0;
+done:
+	if (getenv("HALO_H3_FX_DEBUG"))
+		platform_log("h3 spartan: particle model %s: %ld vertices (stride %d, buffer %d of %lu), indices %ld (buffer %d of %lu, kind %d, "
+			"vertex kind %d), %ld parts, %ld triangles%s%s", h3_cache_tag_name(cache, tag), vertex_count, (int)stride, (int)vertex_buffer,
+			h3_resource_read32(&geometry, geometry.root + 0x18), index_count, (int)index_buffer,
+			h3_resource_read32(&geometry, geometry.root + 0x24), index_kind, (int)mesh[0x2E], part_count, added, ok ? "" : ": not read: ",
+			ok ? "" : why);
+	free(vertex_bytes);
+	free(index_bytes);
+	h3_resource_free(&geometry);
+	if (!ok)
+	{
+		free(vertices);
+		free(triangles);
+		return FALSE;
+	}
+	*vertices_out = vertices;
+	*vertex_count_out = vertex_count;
+	*triangles_out = triangles;
+	*triangle_count_out = added;
+	return TRUE;
+}
+
 /* ---------- public code: bitmaps read whole (h3_hud.c)
 
 A bitmap tag's first image's top level as RGBA, for the HUD's sprite sheets
@@ -4150,7 +4427,16 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 				pixels[k] = out;
 			}
 			else
+			{
 				pixels[k] = dxt_rgba(requests[i].out, requests[i].size, w, h, formats[k]);
+				/* (MCC's alpha-only maps are A8 where the Xbox 360's are DXT5A: the interface's black layers and the
+				scopes' masks. They sample black there and here; read white, the pause menu was washed out) */
+				if (pixels[k] && formats[k] == H3_FORMAT_A8 && !h3_cache_is_x360(cache))
+				{
+					for (n = 0; n < w * h; n++)
+						pixels[k][4 * n] = pixels[k][4 * n + 1] = pixels[k][4 * n + 2] = 0;
+				}
+			}
 		}
 		free(requests[i].out);
 		if (pixels[k] && swapped[k])

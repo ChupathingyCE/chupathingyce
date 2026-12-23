@@ -7,7 +7,7 @@ font's characters unpacked into one texture (white, the glyphs' coverage its
 alpha), drawn as quads by h3_menu.c with Halo 3's metrics: each character's
 advance, bitmap origin, the font's ascent and descent and its kerning pairs.
 
-The file (worked out from the owner's disc; field names as the public
+The file (worked out from the retail maps; field names as the public
 TagTool's FontPackage.cs reads the same format, Halo Online's - read as a
 reference only, nothing taken from it):
 - header: version 0xC0000003, font count, 16 font entries of 12 bytes (font
@@ -57,6 +57,11 @@ short h3_font_descent(short font_id) { (void)font_id; return 0; }
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend)
 {
 	(void)font_id; (void)text; (void)count; (void)x; (void)baseline; (void)scale; (void)color; (void)blend;
+	return FALSE;
+}
+boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *glyph)
+{
+	(void)font_id; (void)character; (void)glyph;
 	return FALSE;
 }
 
@@ -308,6 +313,10 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 		;
 	if (y + row + 1 > height || !(bgra = calloc((size_t)(H3F_ATLAS_WIDTH * height), 4)))
 		return;
+	/* (white where no letter is too, at no cover: a letter's edge, filtered with the clear texels round it, stays its
+	colour rather than darkening) */
+	for (k = 0; k < H3F_ATLAS_WIDTH * height; k++)
+		bgra[4 * k] = bgra[4 * k + 1] = bgra[4 * k + 2] = 255;
 	alpha = malloc(4 * 256 * 256);
 	/* (each character's pixels again, by its key) */
 	for (b = 0; alpha && b < blocks; b++)
@@ -517,7 +526,7 @@ float h3_font_measure(short font_id, wchar_t const *text, long count)
 	return width * font_wide();
 }
 
-/* (round 25: the 360's text is wider than this build's by about 7% at the same height - Xenia's main menu rows
+/* (the 360's text is wider than this build's by about 7% at the same height - Xenia's main menu rows
 against ours at the same camera, fitted per row by correlating their column profiles: START SOLO GAME 1.072,
 CAMPAIGN 1.075, MATCHMAKING 1.062, CUSTOM GAMES 1.075, THEATER 1.050, Settings 1.092; FORGE 1.135 left out).
 Its cause - a scale in the font package or the text widgets - is not found: a STAND-IN, the glyphs and their
@@ -595,6 +604,26 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 		if (k + 1 < count && text[k + 1])
 			x += across * (float)kerning(font, text[k], text[k + 1]);
 	}
+	return TRUE;
+}
+
+boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *glyph)
+{
+	struct h3f_font const *font = font_of(font_id);
+	struct h3f_glyph const *g = font ? glyph_of(font, (unsigned short)character) : NULL;
+
+	if (!g)
+		return FALSE;
+	glyph->advance = g->advance;
+	glyph->width = g->width;
+	glyph->height = g->height;
+	glyph->origin_x = g->origin_x;
+	glyph->origin_y = g->origin_y;
+	glyph->u0 = (float)g->x / (float)font->atlas_width;
+	glyph->v0 = (float)g->y / (float)font->atlas_height;
+	glyph->u1 = (float)(g->x + g->width) / (float)font->atlas_width;
+	glyph->v1 = (float)(g->y + g->height) / (float)font->atlas_height;
+	glyph->texture = font->atlas;
 	return TRUE;
 }
 

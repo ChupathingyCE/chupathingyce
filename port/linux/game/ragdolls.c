@@ -20,8 +20,8 @@ joint types and limits come from the animation graph's limp body nodes,
 knees and elbows bending as far as its hinges let them (150 and 145
 degrees), a body thrown by the blow that killed it. None of its code or rig
 files is used: each rig here is made at run time from the dying body's own
-model, collision model and animation graph, and the physics is Jolt Physics
-(port/third_party/jolt, MIT; physics_jolt.cpp).
+model, collision model and animation graph, and the physics is Rukus (Jolt)
+(port/third_party/rukus, MIT; physics_jolt.cpp).
 
 Which bodies: those the game itself lays limp, by their biped's own flag
 (uses limp body physics): the marines, crewmen, the Master Chief and the
@@ -3315,7 +3315,7 @@ static void ragdoll_watch(
 	}
 	else if (pending->have_previous)
 	{
-		short key = animation->private_key_frame_index; HALO2(short h3_due = __extension__ ({ short h3_objphys_ragdoll_due(long, char const *); /* (a Halo 3 Spartan's bullet death: its ragdoll due that many updates after the death by the side hit - spec h3/animation.md AN-12/AN-46, h3_objphys.c; NONE: the rules below) */ h3_objphys_ragdoll_due(pending->object_index, animation->name); }); if (h3_due != NONE) { if (ragdoll_ticks - pending->tick >= (unsigned long)h3_due) handoff = _ragdoll_handoff_time; else if (ragdoll_meets_level(pending, object, live, node_count)) handoff = _ragdoll_handoff_impact; /* (audit L-6: a fall into a wall still hands over at once) */ } else)
+		short key = animation->private_key_frame_index; HALO2(short h3_due = __extension__ ({ short h3_objphys_ragdoll_due(long, char const *); /* (a Halo 3 Spartan's bullet death: its ragdoll due that many updates after the death by the side hit, as measured - h3_objphys.c; NONE: the rules below) */ h3_objphys_ragdoll_due(pending->object_index, animation->name); }); if (h3_due != NONE) { if (ragdoll_ticks - pending->tick >= (unsigned long)h3_due) handoff = _ragdoll_handoff_time; else if (ragdoll_meets_level(pending, object, live, node_count)) handoff = _ragdoll_handoff_impact; /* (a fall into a wall still hands over at once) */ } else)
 
 		if (frame >= animation->frame_count - 1)
 			handoff = _ragdoll_handoff_animation_over;
@@ -3640,7 +3640,7 @@ void ragdolls_tick(
 			{
 				unsigned int watching = ragdoll_now();
 
-				ragdoll_watch(pending, object);
+				ragdoll_watch(pending, object); HALO2({ boolean h3_objphys_no_ragdoll(long); /* (Halo 3's multiplayer Elite killed by a round lies as his death leaves him: h3_objphys.c) */ if (h3_objphys_no_ragdoll(pending->object_index)) pending->handoff = NONE; })
 				ragdoll_stats.watched++;
 				ragdoll_stats.watch_ms += ragdoll_ms_since(watching);
 			}

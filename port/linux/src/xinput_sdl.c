@@ -70,6 +70,8 @@ drive the controller.
 
 /* main/console.c */
 extern unsigned char console_is_active(void);
+/* (game_engine.c: whether the carnage report is shown) */
+extern unsigned char game_engine_showing_postgame(void);
 /* the host's policy on the mouse's aiming assist (network_distributed.c) */
 extern unsigned char network_aim_assist_blocked(void);
 /* port/linux/game/menu_functions.c: two or more players on this machine
@@ -237,6 +239,27 @@ static int last_input_scheme = 1;
 static BOOL last_input_seen = FALSE;
 /* (the kind of pad used last, for prompts that never show keys) */
 static int last_pad_scheme = 1;
+#ifdef HALO_HALO2
+/* split screen (halo_keyboard_prompts_player): the first player's own
+devices are the keyboard, the mouse and the first port's pad; which of them
+he used last (-1: none yet), whatever the other players' pads do. The port
+sdl_gamepad_state is reading, and the first port's pad (NULL none) */
+static int first_player_scheme = -1;
+static int gamepad_state_port;
+static SDL_Gamepad *first_port_pad;
+/* the pad he may have used last, and its scheme: a pad's port can change
+after it is used (the launcher's screen, platform_input_scheme_used, has no
+ports; one pad is the first port's until a second player joins, and its A
+can still be down from the launcher as the game starts), so it counts for
+the first player only while it is the first port's pad, at the time his
+prompts are asked for (halo_keyboard_prompts_player) */
+static SDL_Gamepad *first_player_pad_pending;
+static int first_player_pad_pending_scheme;
+#define FIRST_PLAYER_USED(scheme) (first_player_scheme = (scheme), first_player_pad_pending = NULL)
+#define FIRST_PLAYER_PAD_USED(pad, scheme) (first_player_pad_pending = (pad), first_player_pad_pending_scheme = (scheme))
+#else
+#define FIRST_PLAYER_USED(scheme) ((void)0)
+#endif
 
 int platform_input_scheme(void)
 {
@@ -318,6 +341,12 @@ void platform_input_scheme_used(void *gamepad)
 		last_input_scheme = 0;
 	}
 	last_input_seen = TRUE;
+#ifdef HALO_HALO2
+	if (gamepad)
+		FIRST_PLAYER_PAD_USED((SDL_Gamepad *)gamepad, last_input_scheme);
+	else
+#endif
+		FIRST_PLAYER_USED(last_input_scheme);
 }
 
 /* collects the motion the game has not asked for yet; motion that nobody
@@ -348,6 +377,7 @@ static void mouse_poll(const struct platform_input_state *input)
 		{
 			last_input_scheme = 0;
 			last_input_seen = TRUE;
+			FIRST_PLAYER_USED(0);
 		}
 		/* (the wheel scrolls the console while it is open, never the
 		weapons) */
@@ -459,6 +489,7 @@ static void keyboard_gamepad(const struct platform_input_state *input, XINPUT_GA
 			{
 				last_input_scheme = 0;
 				last_input_seen = TRUE;
+				FIRST_PLAYER_USED(0);
 				break;
 			}
 		}
@@ -901,6 +932,10 @@ static const char *const binding_settings[NUMBER_OF_HALO_KEYBOARD_ACTIONS] =
 	"controls.flashlight", "controls.scoreboard", "controls.pause", "controls.chat_all", "controls.chat_team",
 	"controls.chat_log", "controls.push_to_talk", "controls.voice_channel", "controls.vehicle_secondary_fire",
 	"controls.walk",
+#ifdef HALO_HALO2
+	/* (Halo 2 and Halo 3 modes' own: binding_setting names each game's) */
+	NULL, NULL, NULL,
+#endif
 };
 
 static const struct
@@ -949,6 +984,37 @@ static const char *const forge_binding_settings[NUMBER_OF_HALO_FORGE_KEYS] =
 };
 static int forge_bindings[NUMBER_OF_HALO_FORGE_KEYS][MAXIMUM_BINDINGS];
 static unsigned long forge_keys_held;
+
+/* the setting that names an action's keys: [controls]', and for the actions
+only Halo 2 and Halo 3 modes have, the game's own table's (NULL: no such
+action in the game being played, Halo's own among them) */
+static const char *binding_setting(int action)
+{
+#ifdef HALO_HALO2
+	extern int halo2_mode_game(void);
+	int game = halo2_mode_game();
+
+	switch (action)
+	{
+	case HALO_KEYBOARD_DUAL_WIELD:
+		return game == 3 ? "controls_halo3.dual_wield" : game ? "controls_halo2.dual_wield" : NULL;
+	case HALO_KEYBOARD_FIRE_LEFT:
+		return game == 3 ? "controls_halo3.fire_left" : game ? "controls_halo2.fire_left" : NULL;
+	case HALO_KEYBOARD_EQUIPMENT:
+		return game == 3 ? "controls_halo3.equipment" : NULL;
+	case HALO_KEYBOARD_RELOAD_LEFT:
+		return game == 3 ? "controls_halo3.reload_left" : game ? "controls_halo2.reload_left" : NULL;
+	default:
+		break;
+	}
+#ifndef HALO_CONSOLE_NO_CONTROLS
+	/* ([controls]' actions: the game's own table's keys where it names any,
+	[controls_halo2] or [controls_halo3]; else [controls]', as in Halo) */
+	return config_game_binding(halo2_mode_game(), binding_settings[action]);
+#endif
+#endif
+	return binding_settings[action];
+}
 
 /* (the C library's case: SDL's string functions are not the Android
 guest's) */
@@ -1053,7 +1119,9 @@ int halo_keyboard_action_shown(int action, char *shown, unsigned long size)
 
 	if (action < 0 || action >= NUMBER_OF_HALO_KEYBOARD_ACTIONS || !size)
 		return 0;
-	text = config_string(binding_settings[action]);
+	if (!binding_setting(action))
+		return 0;
+	text = config_string(binding_setting(action));
 	text += strspn(text, " ");
 	length = strcspn(text, ",");
 	while (length && text[length - 1] == ' ')
@@ -1077,10 +1145,47 @@ int halo_keyboard_prompts(void)
 	return platform_prompt_scheme() == 0;
 }
 
+#ifdef HALO_HALO2
+/* the same for one player of a split screen game (Halo 2 and Halo 3 modes'
+prompts): the first player's show the keys while the keyboard or mouse is
+the one of his own devices he used last - another player's controller does
+not turn his prompts into buttons, nor his keyboard theirs into keys -, and
+the other players' are their controllers' always. One player: as
+halo_keyboard_prompts. HALO_PROMPTS_PER_PLAYER=0: the device used last by
+anyone, as before. HALO_TEST_PROMPT_PAD=<port>: tests, that port's
+controller counts as used at every reading. HALO_CONTROLS_LOG=1: a line
+when the first player's answer changes */
+int halo_keyboard_prompts_player(int local_player_index)
+{
+	extern short local_player_count(void);
+	static int per_player = -1, logged = -1;
+	int scheme, keys;
+
+	if (local_player_count() <= 1)
+		return local_player_index <= 0 && halo_keyboard_prompts();
+	if (local_player_index != 0)
+		return 0;
+	if (per_player < 0)
+		per_player = !(SDL_getenv("HALO_PROMPTS_PER_PLAYER") && !atoi(SDL_getenv("HALO_PROMPTS_PER_PLAYER")));
+	if (!per_player || prompt_scheme_named(config_string("debug.prompt_device")) >= 0 || !config_boolean("input.keyboard_prompts"))
+		return halo_keyboard_prompts();
+	scheme = first_player_pad_pending && first_player_pad_pending == first_port_pad ? first_player_pad_pending_scheme :
+		first_player_scheme >= 0 ? first_player_scheme : first_port_pad ? 1 : 0;
+	keys = scheme == 0;
+	if (logged != (keys | (halo_keyboard_prompts() ? 2 : 0)) && SDL_getenv("HALO_CONTROLS_LOG"))
+	{
+		logged = keys | (halo_keyboard_prompts() ? 2 : 0);
+		platform_log("prompts: split screen, the first player's show %s (the device used last by anyone: %s)",
+			keys ? "the keyboard's keys" : "his controller's buttons", halo_keyboard_prompts() ? "the keyboard" : "a controller");
+	}
+	return keys;
+}
+#endif
+
 /* a setting's keys ("Left Ctrl, C") as inputs, -1 for none */
 static void binding_read(const char *setting, int inputs[MAXIMUM_BINDINGS])
 {
-	const char *text = config_string(setting);
+	const char *text = setting ? config_string(setting) : "";
 	int slot;
 
 	for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
@@ -1098,7 +1203,9 @@ static void binding_read(const char *setting, int inputs[MAXIMUM_BINDINGS])
 		while (*name && name[strlen(name) - 1] == ' ')
 			name[strlen(name) - 1] = 0;
 		inputs[slot] = halo_input_from_name(name);
-		if (inputs[slot] < 0)
+		/* ("None": no key, said outright - a game's own table's way to
+		leave an action [controls] has a key for without one) */
+		if (inputs[slot] < 0 && !same_name(name, "None"))
 			platform_log("controls: %s has no key or button named \"%s\"", setting, name);
 		text += length;
 	}
@@ -1112,7 +1219,18 @@ static void bindings_read(void)
 		return;
 	bindings_read_at = config_changes();
 	for (action = 0; action < NUMBER_OF_HALO_KEYBOARD_ACTIONS; action++)
-		binding_read(binding_settings[action], bindings[action]);
+	{
+		binding_read(binding_setting(action), bindings[action]);
+#ifdef HALO_HALO2
+		/* (HALO_CONTROLS_LOG=1: the actions whose keys are a game's own) */
+		if (binding_setting(action) && binding_setting(action) != binding_settings[action] &&
+			getenv("HALO_CONTROLS_LOG") && atoi(getenv("HALO_CONTROLS_LOG")))
+		{
+			platform_log("controls: %s = \"%s\"%s%s", binding_setting(action), config_string(binding_setting(action)),
+				binding_settings[action] ? " in place of " : "", binding_settings[action] ? binding_settings[action] : "");
+		}
+#endif
+	}
 	for (action = 0; action < NUMBER_OF_HALO_FORGE_KEYS; action++)
 		binding_read(forge_binding_settings[action], forge_bindings[action]);
 }
@@ -1257,6 +1375,27 @@ static BOOL keyboard_key_taken_by_shadowrun(int code)
 	(void)code;
 #endif
 	return FALSE;
+}
+
+/* the text chat's keys held (say, say to team, the log), alone: at the
+carnage report, whose keys are the menus' (it takes A and B as they do),
+so that the players can talk there too */
+static unsigned long keyboard_chat_actions(const struct platform_input_state *input)
+{
+	static const int actions[] = { HALO_KEYBOARD_CHAT_ALL, HALO_KEYBOARD_CHAT_TEAM, HALO_KEYBOARD_CHAT_LOG };
+	unsigned long held = 0;
+	int index, slot;
+
+	bindings_read();
+	for (index = 0; index < (int)(sizeof(actions) / sizeof(actions[0])); index++)
+	{
+		for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
+		{
+			if (input_held(input, bindings[actions[index]][slot]))
+				held |= 1UL << actions[index];
+		}
+	}
+	return held;
 }
 
 static void keyboard_controls(const struct platform_input_state *input, XINPUT_GAMEPAD *pad)
@@ -1565,6 +1704,22 @@ static const char *test_input_menu_token(size_t *length)
 	}
 }
 
+/* a key by its name in a test token: SDL's ("`", "Return"), the game's
+own as config.toml names keys (halo_input_from_name: "Backslash",
+"Comma"), or Grave for the console's key; SDL_SCANCODE_UNKNOWN for none */
+static SDL_Scancode test_input_key_named(const char *name)
+{
+	SDL_Scancode scancode = SDL_GetScancodeFromName(name);
+	int key;
+
+	if (scancode != SDL_SCANCODE_UNKNOWN)
+		return scancode;
+	if (!SDL_strcasecmp(name, "Grave"))
+		return SDL_SCANCODE_GRAVE;
+	key = halo_input_from_name(name);
+	return key > 0 && key < SDL_SCANCODE_COUNT ? (SDL_Scancode)key : SDL_SCANCODE_UNKNOWN;
+}
+
 #ifndef HALO_ANDROID
 BOOL halo_ui_point_to_window(short x, short y, float *window_x, float *window_y);
 void halo_test_screenshot(void);
@@ -1596,7 +1751,7 @@ static void test_input_type(const char *text)
 			else if (!SDL_strcasecmp(name, "alt"))
 				modifiers |= SDL_KMOD_LALT;
 			else
-				scancode = SDL_GetScancodeFromName(name);
+				scancode = test_input_key_named(name);
 		}
 		if (scancode != SDL_SCANCODE_UNKNOWN)
 			platform_test_keystroke(scancode, modifiers);
@@ -1616,6 +1771,7 @@ static void test_input_menu_pointer(void)
 {
 	static Uint64 step_done = (Uint64)-1;
 	static Uint64 click_step = (Uint64)-1;
+	static Uint64 script_done = 0;
 	Uint64 elapsed;
 	Uint64 step;
 	const char *token = test_input_menu;
@@ -1626,6 +1782,14 @@ static void test_input_menu_pointer(void)
 
 	if (!test_input_menu[0])
 		return;
+	/* (a new script counts its steps from the start again: its shot at the
+	step number of the last script's shot still runs) */
+	if (script_done != test_input_menu_since)
+	{
+		script_done = test_input_menu_since;
+		step_done = (Uint64)-1;
+		click_step = (Uint64)-1;
+	}
 	elapsed = SDL_GetTicks() - test_input_menu_since;
 	step = elapsed / 1000;
 	for (;;)
@@ -1718,6 +1882,46 @@ static void test_input_menu_pointer(void)
 }
 #endif
 
+/* hold:<keys>'s keys held for the game's own keyboard too (the keys it
+reads as held: the console's ` opens it, input_key_is_down): pressed as
+the token starts, let go of as it ends (the next token, or a new script) */
+static void test_input_hold_keystrokes(const char *token, size_t length)
+{
+	static SDL_Scancode held[8];
+	static int held_count;
+	static Uint64 held_step = (Uint64)-1, held_script;
+	Uint64 step = (SDL_GetTicks() - test_input_menu_since) / 1000;
+	char names[64];
+	char *name, *next;
+	int index;
+
+	if (token && held_count && held_step == step && held_script == test_input_menu_since)
+		return;
+	for (index = 0; index < held_count; index++)
+		platform_test_key(held[index], 0, 0);
+	held_count = 0;
+	held_step = (Uint64)-1;
+	if (!token)
+		return;
+	held_step = step;
+	held_script = test_input_menu_since;
+	snprintf(names, sizeof(names), "%.*s", (int)length, token);
+	for (name = names; name && held_count < (int)(sizeof(held) / sizeof(held[0])); name = next)
+	{
+		SDL_Scancode scancode;
+
+		next = strchr(name, '+');
+		if (next)
+			*next++ = 0;
+		scancode = test_input_key_named(name);
+		if (scancode != SDL_SCANCODE_UNKNOWN)
+		{
+			platform_test_key(scancode, 0, 1);
+			held[held_count++] = scancode;
+		}
+	}
+}
+
 /* (a key goes in with the keyboard's, as if typed, before the keys drive
 the controller; key:W+C holds both) */
 static void test_input_menu_keys(struct platform_input_state *input)
@@ -1737,9 +1941,11 @@ static void test_input_menu_keys(struct platform_input_state *input)
 	{
 		memcpy(names, token + 5, length - 5);
 		names[length - 5] = 0;
+		test_input_hold_keystrokes(token + 5, length - 5);
 	}
 	else
 	{
+		test_input_hold_keystrokes(NULL, 0);
 		token = test_input_menu_token(&length);
 		if (!token || length <= 4 || length - 4 >= sizeof(names) || strncmp(token, "key:", 4))
 			return;
@@ -1753,7 +1959,7 @@ static void test_input_menu_keys(struct platform_input_state *input)
 		next = strchr(name, '+');
 		if (next)
 			*next++ = 0;
-		scancode = SDL_GetScancodeFromName(name);
+		scancode = test_input_key_named(name);
 		if (scancode != SDL_SCANCODE_UNKNOWN)
 			input->keys[scancode] = 1;
 	}
@@ -1799,6 +2005,7 @@ start */
 static void test_input_debug_camera(struct platform_input_state *input)
 {
 	static Uint64 step_done = (Uint64)-1;
+	static Uint64 script_done = 0;
 	Uint64 step;
 	size_t length;
 	const char *token = test_input_menu_current(&length);
@@ -1807,6 +2014,11 @@ static void test_input_debug_camera(struct platform_input_state *input)
 
 	if (!token || length < 3 || length >= sizeof(text) || strncmp(token, "fly", 3))
 		return;
+	if (script_done != test_input_menu_since)
+	{
+		script_done = test_input_menu_since;
+		step_done = (Uint64)-1;
+	}
 	memcpy(text, token, length);
 	text[length] = 0;
 	step = (SDL_GetTicks() - test_input_menu_since) / 1000;
@@ -2422,15 +2634,136 @@ static BOOL gamepad_shares_first_port(int port, BOOL sharing, BOOL present, BOOL
 
 static BOOL gamepad_idle(SDL_Gamepad *gamepad);
 
+/* more gamepads listed than there are ports (a receiver's or a driver's
+virtual pads, Steam Input's, some keyboards, listed before the one in
+hand): the ones that had a button pressed, which a device nobody holds
+never has, while they stay connected */
+enum
+{
+	MAXIMUM_LISTED_GAMEPADS = 32,
+};
+static SDL_JoystickID used_gamepad_ids[MAXIMUM_LISTED_GAMEPADS];
+
+static BOOL gamepad_used(SDL_JoystickID id)
+{
+	int index;
+
+	for (index = 0; index < MAXIMUM_LISTED_GAMEPADS; index++)
+	{
+		if (id && used_gamepad_ids[index] == id)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the used gamepads kept in step with the ones listed: pressed[index] for
+one with a button down now; one no longer listed is forgotten */
+static void gamepads_used_update(const SDL_JoystickID *listed, const BOOL *pressed, int count)
+{
+	int index, slot;
+
+	for (slot = 0; slot < MAXIMUM_LISTED_GAMEPADS; slot++)
+	{
+		for (index = 0; index < count && listed[index] != used_gamepad_ids[slot]; index++)
+			;
+		if (index >= count)
+			used_gamepad_ids[slot] = 0;
+	}
+	for (index = 0; index < count; index++)
+	{
+		if (!pressed[index] || gamepad_used(listed[index]))
+			continue;
+		for (slot = 0; slot < MAXIMUM_LISTED_GAMEPADS && used_gamepad_ids[slot]; slot++)
+			;
+		if (slot < MAXIMUM_LISTED_GAMEPADS)
+			used_gamepad_ids[slot] = listed[index];
+	}
+}
+
+/* which of the listed gamepads are given to the ports (chosen: their places
+in the list, in the list's order; returns how many, PORT_COUNT at most).
+All of them when they fit. With more than fit: while people play here
+(keep), first the ones that hold a port, so that nobody loses theirs to a
+device listed before it; then player 1's own, then the ones used, each in
+the list's order; then, while one person plays, the rest (while people play
+here a port left free waits for a gamepad someone presses a button on, not
+for a device nobody holds) */
+static int gamepads_choose(const SDL_JoystickID *listed, int count, BOOL keep, int *chosen)
+{
+	BOOL picked[MAXIMUM_LISTED_GAMEPADS] = { FALSE };
+	int index, pass, port, found = 0, total = 0;
+
+	if (count > MAXIMUM_LISTED_GAMEPADS)
+		count = MAXIMUM_LISTED_GAMEPADS;
+	if (count <= PORT_COUNT)
+	{
+		for (index = 0; index < count; index++)
+			chosen[index] = index;
+		return count;
+	}
+	for (pass = 0; pass < (keep ? 3 : 4) && found < PORT_COUNT; pass++)
+	{
+		for (index = 0; index < count && found < PORT_COUNT; index++)
+		{
+			BOOL wanted = FALSE;
+
+			if (picked[index])
+				continue;
+			switch (pass)
+			{
+			case 0:
+				for (port = 0; keep && port < PORT_COUNT && !wanted; port++)
+					wanted = port_gamepad_ids[port] == listed[index];
+				break;
+			case 1:
+				wanted = first_gamepad_id && listed[index] == first_gamepad_id;
+				break;
+			case 2:
+				wanted = gamepad_used(listed[index]);
+				break;
+			default:
+				wanted = TRUE;
+				break;
+			}
+			if (wanted)
+			{
+				picked[index] = TRUE;
+				found++;
+			}
+		}
+	}
+	for (index = 0; index < count; index++)
+	{
+		if (picked[index])
+			chosen[total++] = index;
+	}
+	return total;
+}
+
+static BOOL gamepad_any_button_down(SDL_Gamepad *gamepad)
+{
+	int index;
+
+	for (index = 0; index < SDL_GAMEPAD_BUTTON_COUNT; index++)
+	{
+		if (SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)index))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the SDL gamepads by port (NULL for a port with none: gamepad_ports_assign);
 returns the number of ports in use */
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 {
 	SDL_JoystickID *ids;
+	SDL_JoystickID all_ids[MAXIMUM_LISTED_GAMEPADS];
+	SDL_Gamepad *all[MAXIMUM_LISTED_GAMEPADS];
 	SDL_JoystickID listed_ids[PORT_COUNT];
 	SDL_Gamepad *listed[PORT_COUNT];
+	int chosen[PORT_COUNT];
 	int port_of[PORT_COUNT];
-	int count = 0, index, found = 0, ports;
+	int count = 0, index, found = 0, ports, every = 0;
 
 	memset(gamepads, 0, sizeof(SDL_Gamepad *) * PORT_COUNT);
 	ids = SDL_GetGamepads(&count);
@@ -2443,7 +2776,7 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 
 		for (pass = 0; pass < 2 && ids; pass++)
 		{
-			for (index = 0; index < count && found < PORT_COUNT; index++)
+			for (index = 0; index < count && every < MAXIMUM_LISTED_GAMEPADS; index++)
 			{
 				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(ids[index]);
 				SDL_GamepadType type;
@@ -2455,24 +2788,40 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 				recognised = type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD;
 				if (recognised == (pass == 0))
 				{
-					listed_ids[found] = ids[index];
-					listed[found++] = gamepad;
+					all_ids[every] = ids[index];
+					all[every++] = gamepad;
 				}
 			}
 		}
 	}
 #else
-	for (index = 0; ids && index < count && found < PORT_COUNT; index++)
+	for (index = 0; ids && index < count && every < MAXIMUM_LISTED_GAMEPADS; index++)
 	{
 		SDL_Gamepad *gamepad = SDL_GetGamepadFromID(ids[index]);
 
 		if (gamepad)
 		{
-			listed_ids[found] = ids[index];
-			listed[found++] = gamepad;
+			all_ids[every] = ids[index];
+			all[every++] = gamepad;
 		}
 	}
 #endif
+	/* (every one listed is looked at, not the first four: with more than
+	fit, the ones in use get the ports: gamepads_choose) */
+	if (every > PORT_COUNT)
+	{
+		BOOL pressed[MAXIMUM_LISTED_GAMEPADS];
+
+		for (index = 0; index < every; index++)
+			pressed[index] = gamepad_any_button_down(all[index]);
+		gamepads_used_update(all_ids, pressed, every);
+	}
+	found = gamepads_choose(all_ids, every, pc_menu_split_players() != 0, chosen);
+	for (index = 0; index < found; index++)
+	{
+		listed_ids[index] = all_ids[chosen[index]];
+		listed[index] = all[chosen[index]];
+	}
 	SDL_free(ids);
 	/* (player 1's gamepad, asked for, once every gamepad is at rest) */
 	if (first_asked)
@@ -3117,6 +3466,10 @@ static void sdl_gamepad_state(SDL_Gamepad *gamepad, XINPUT_GAMEPAD *pad)
 			last_input_scheme = scheme_of(gamepad);
 			last_pad_scheme = last_input_scheme;
 			last_input_seen = TRUE;
+#ifdef HALO_HALO2
+			if (gamepad_state_port == 0)
+				FIRST_PLAYER_PAD_USED(gamepad, last_input_scheme);
+#endif
 #ifdef GAMEPAD_IDS_AND_NAMES
 			last_used_gamepad = SDL_GetGamepadID(gamepad);
 #endif
@@ -3367,10 +3720,17 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			{
 				keyboard_gamepad(&input, &state->Gamepad);
 				menu_letters_held = menu_letters(&input);
+				/* (the carnage report: the chat's keys too) */
+				if (game_engine_showing_postgame())
+					keyboard_actions_held = keyboard_chat_actions(&input);
 			}
 			else
 				keyboard_controls(&input, &state->Gamepad);
 		}
+#ifdef HALO_HALO2
+		gamepad_state_port = 0;
+		first_port_pad = port_gamepad(gamepads, count, 0);
+#endif
 		if (port_gamepad(gamepads, count, 0))
 			sdl_gamepad_state(gamepads[0], &state->Gamepad);
 		{
@@ -3446,8 +3806,27 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 	}
 	else if (port_gamepad(gamepads, count, port))
 	{
+#ifdef HALO_HALO2
+		gamepad_state_port = port;
+#endif
 		sdl_gamepad_state(port_gamepad(gamepads, count, port), &state->Gamepad);
 	}
+#ifdef HALO_HALO2
+	/* (tests: HALO_TEST_PROMPT_PAD=<port>, that port's controller used, at every reading of any port) */
+	{
+		static int test_port = -2;
+
+		if (test_port == -2)
+			test_port = SDL_getenv("HALO_TEST_PROMPT_PAD") ? atoi(SDL_getenv("HALO_TEST_PROMPT_PAD")) : -1;
+		if (test_port >= 0)
+		{
+			last_input_scheme = last_pad_scheme = 1;
+			last_input_seen = TRUE;
+			if (test_port == 0)
+				FIRST_PLAYER_USED(1);
+		}
+	}
+#endif
 
 	if (memcmp(&state->Gamepad, &controllers[port].previous, sizeof(state->Gamepad)))
 	{
@@ -3585,7 +3964,7 @@ DWORD WINAPI XInputDebugGetKeystroke(PXINPUT_DEBUG_KEYSTROKE keystroke)
 harnesses' "@aim pad lx ly rx ry buttons reads" (player_control.c): the
 sticks (-1 to 1) and buttons held for that many pad reads - buttons 1 the
 right trigger, 2 the left, 4 the left stick's click, 8 A, 16 B, 32 the
-right stick's click, 64 Y, 128 X, 256 white, 512 black -, let go in a
+right stick's click, 64 Y, 128 X, 256 white, 512 black, 1024 Back -, let go in a
 cutscene (a press there skips it) */
 static struct
 {
@@ -3616,7 +3995,7 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 	{
 		/* (a hold ended: what it set let go - the state is the caller's,
 		kept from read to read, and nothing else clears a trigger or a
-		button that no pad holds; Halo 3 gameplay round 2) */
+		button that no pad holds) */
 		if (held)
 		{
 			int b;
@@ -3625,11 +4004,11 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 			pad->sThumbLX = pad->sThumbLY = pad->sThumbRX = pad->sThumbRY = 0;
 			for (b = 0; b < 8; b++)
 				pad->bAnalogButtons[b] = 0;
-			pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
+			pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB | XINPUT_GAMEPAD_BACK);
 		}
 		return;
 	}
-	/* (Halo 3 animation round 1: a hold whose buttons changed lets go of
+	/* (a hold whose buttons changed lets go of
 	the ones it no longer holds - they stayed down before, as a release does
 	not come from anywhere else) */
 	if (held && halo2_test_pad_hold.trigger != held_trigger)
@@ -3638,7 +4017,7 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 
 		for (b = 0; b < 8; b++)
 			pad->bAnalogButtons[b] = 0;
-		pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
+		pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB | XINPUT_GAMEPAD_BACK);
 	}
 	held_trigger = halo2_test_pad_hold.trigger;
 	held = 1;
@@ -3667,5 +4046,8 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 		pad->bAnalogButtons[XINPUT_GAMEPAD_WHITE] = 255;
 	if (halo2_test_pad_hold.trigger & 512)
 		pad->bAnalogButtons[XINPUT_GAMEPAD_BLACK] = 255;
+	/* (Back: the scoreboard while held) */
+	if (halo2_test_pad_hold.trigger & 1024)
+		pad->wButtons |= XINPUT_GAMEPAD_BACK;
 }
 #endif

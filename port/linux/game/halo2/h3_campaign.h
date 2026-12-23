@@ -59,7 +59,7 @@ squad h3_squad (TRUE when no scripts were gathered) */
 boolean h3_campaign_squad_named(
 	long h3_squad);
 
-/* (the level's make, round 4) a named squad past the encounters' limit:
+/* (the level's make) a named squad past the encounters' limit:
 its team, starting locations (x, y, z, facing) and actor variants (the
 level's actor palette's), placed in a finished squad's encounter when the
 scripts place it */
@@ -70,7 +70,7 @@ void h3_campaign_spare_squad(
 	float const (*positions)[4],
 	short const *variants);
 
-/* (the level's make, round 5) a squad made with an encounter of its own:
+/* (the level's make) a squad made with an encounter of its own:
 its places kept as well, so that its encounter can be lent to a spare
 while the squad is not in play and given back (as a spare's) when the
 scripts place it - encounters shared by the level's sections */
@@ -93,5 +93,23 @@ each tick (hs_runtime.c) */
 struct h3_cache;
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario);
 void h3_kill_volumes_update(void);
+
+/* what a multiplayer level's scripts ask for, read without running them: a
+function's calls with their constant arguments, and a trigger volume (its
+forward, left and up axes, its corner, its size along each axis) */
+enum
+{
+	H3_SCRIPT_CALL_ARGUMENTS = 8
+};
+
+struct h3_trigger_box
+{
+	char name[48];
+	float axis[3][3], corner[3], extents[3];
+};
+
+long h3_script_calls_find(struct h3_cache *cache, unsigned long scenario, char const *function, long argument_count,
+	unsigned long (*arguments)[H3_SCRIPT_CALL_ARGUMENTS], long maximum);
+boolean h3_trigger_box_read(struct h3_cache *cache, unsigned long scenario, long index, struct h3_trigger_box *box);
 
 #endif

@@ -117,7 +117,7 @@ void machine_place(
 	if (TEST_FLAG(scenario_machine->flags, _machine_opened_by_melee_attack_bit))
 	{
 		machine->machine.flags |= FLAG(_machine_opened_by_melee_attack_bit);
-	} HALO2({ void device_h2_placement_scale(long device_index, void const *scenario_device); if (TEST_FLAG(scenario_machine->flags, _machine_does_not_close_automatically_bit)) machine->machine.flags |= FLAG(_machine_does_not_close_automatically_bit); if (TEST_FLAG(scenario_machine->flags, _machine_one_sided_for_player_bit)) machine->machine.flags |= FLAG(_machine_one_sided_for_player_bit); device_h2_placement_scale(machine_index, scenario_machine); })
+	} HALO2(if (HALO2_MODE()) { void device_h2_placement_scale(long device_index, void const *scenario_device); if (TEST_FLAG(scenario_machine->flags, _machine_does_not_close_automatically_bit)) machine->machine.flags |= FLAG(_machine_does_not_close_automatically_bit); if (TEST_FLAG(scenario_machine->flags, _machine_one_sided_for_player_bit)) machine->machine.flags |= FLAG(_machine_one_sided_for_player_bit); device_h2_placement_scale(machine_index, scenario_machine); })
 
 	return;
 }
@@ -417,7 +417,7 @@ void machine_elevator_carry_riders(
 /* ---------- private code */
 
 #ifdef HALO_HALO2
-/* (port) Halo 2 mode: Project Ark's (device_machines.c, logic round 9) - a
+/* (port) Halo 2 mode: Project Ark's (device_machines.c) - a
 Halo 2 level's gear: its position is what its scripts set (its position
 group's value), device_get_position reads it; its turn is its own
 (device.position, the model's pose). This engine wrote the turn into the

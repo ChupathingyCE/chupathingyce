@@ -4,7 +4,7 @@ H3_SANDBOX.H
 A Halo 3 level's sandbox (h3_sandbox.c, compiled as a part of h2_level.c):
 the Halo 3 weapons, grenades and vehicles its scenario can place, made from
 the level's own MCC map by h3_weapons.c and h3_vehicles.c - the readers the
-h3/animation lane wrote on h2_weapons.c's and h2_vehicles.c's writers - and
+animation work built on h2_weapons.c's and h2_vehicles.c's writers - and
 written into the Halo 3 level's tags (h3_level.c) as they are written into a
 Halo 2 level's: each weapon on its kit stand-in with Halo 3's values, models,
 first-person arms and graphs; each vehicle on its own rig. h3_level.c then
@@ -70,7 +70,7 @@ struct h3_sandbox *h3_sandbox_gather(
 	struct h3_sandbox_palettes const *palettes,
 	unsigned char *kit);
 
-/* (h3-fx1) the level's bake exposure - the light its frame is drawn at - for the sandbox's lights, set before
+/* the level's bake exposure - the light its frame is drawn at - for the sandbox's lights, set before
 it is gathered */
 void h3_sandbox_bake_exposure_set(
 	float exposure);
@@ -124,6 +124,11 @@ void h3_sandbox_players_graph(
 	unsigned long instances,
 	long first);
 
+/* the players' Elite's biped (index from the sandbox's first) where it has a
+collision model of its own, NONE otherwise */
+long h3_sandbox_elite_biped(
+	struct h3_sandbox const *sandbox);
+
 /* a made weapon's or vehicle's tag (index from the sandbox's first) by its
 Halo 3 tag path (or its last part), NONE if none is made - good after the
 gather */
@@ -159,7 +164,7 @@ boolean h3_sandbox_friendly_start(
 boolean h3_sandbox_grenades_made(
 	struct h3_sandbox const *sandbox);
 
-/* (rfix8, h3_obj8.inc) its model shaders (soso): how many, the tag index of the i-th among the sandbox's (add the
+/* (h3_obj8.inc) its model shaders (soso): how many, the tag index of the i-th among the sandbox's (add the
 first the level gave h3_sandbox_write), and the render method (a tag of the level's map) its material was read from,
 NONE none */
 long h3_sandbox_soso_count(

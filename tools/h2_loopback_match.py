@@ -10,6 +10,9 @@ machine: headless server, isolated clients, logs kept per copy. Builds nothing.
         --h3-maps ~/halo3/maps --halo-maps ~/halo/maps \\
         --map riverworld --gametype slayer --clients 2 --seconds 180 --work /tmp/h3match
 
+--title 1 plays a Halo 1 game on the same build (no mode picked, no title
+maps): what such a game sends and does not (HALO_NET_KIND_LOG=1).
+
 --title 3 plays Halo 3 mode (Delta title 3): every copy picks Halo 3 mode, the
 data folders link --h3-maps as maps_halo3, and the server's playlist hosts
 Halo 3 multiplayer maps (riverworld is Valhalla, cyberdyne The Pit).
@@ -29,7 +32,9 @@ Clients use the windowed game (--renderer gl) unless --null-clients.
 
 Addresses: the server's game listens at UDP/TCP 5150 (5160 for Delta), so
 only one match runs on a machine at a time (wrap the command
-in lockf/flock on a shared lock file if others test there too). On Linux the
+in lockf/flock on a shared lock file if others test there too), unless
+--port-base N moves every copy's game ports to N on (HALO_TEST_PORT_BASE:
+5150 at N, 5160 at N + 10), when matches on other bases run side by side. On Linux the
 server is at 127.0.0.2 and clients use 127.0.0.<10 + n> (the whole 127/8 is
 loopback); on macOS all use 127.0.0.1, where the server tells them apart by their ports (a server takes one
 machine per address from elsewhere, but any number from loopback). Nothing
@@ -78,7 +83,7 @@ def data_folder(folder, halo_maps, title_maps, playlist):
     """title_maps: (folder name, path) of the Halo 2 or Halo 3 maps"""
     data = folder / "data"
     (data / "playlists").mkdir(parents=True, exist_ok=True)
-    for name, target in (("maps", halo_maps), title_maps):
+    for name, target in (("maps", halo_maps), title_maps) if title_maps else (("maps", halo_maps),):
         link = data / name
         if link.is_symlink() or link.exists():
             link.unlink()
@@ -86,6 +91,10 @@ def data_folder(folder, halo_maps, title_maps, playlist):
     if playlist:
         (data / "playlists" / playlist[0]).write_text(playlist[1])
     return data
+
+
+# (--port-base: every copy's game ports moved there, HALO_TEST_PORT_BASE)
+PORT_BASE = 0
 
 
 def environment(folder, data, renderer, extra, pack="halo2"):
@@ -96,6 +105,9 @@ def environment(folder, data, renderer, extra, pack="halo2"):
         "HOME": str(folder / "home"),
         "HALO_DATA_ROOT": str(data),
         "HALO_SAVE_ROOT": str(folder / "save"),
+        # (its own settings: on Linux config.toml is otherwise beside the
+        # executable, shared by every copy of the build)
+        "HALO_CONFIG_PATH": str(folder / "save" / "config.toml"),
         "HALO_LOG_ROOT": str(folder / "logs"),
         "HALO_SCREENSHOT_DIR": str(folder / "shots"),
         "HALO_NET_ONLINE": "false",
@@ -119,6 +131,8 @@ def environment(folder, data, renderer, extra, pack="halo2"):
     for name in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "LD_LIBRARY_PATH"):
         if name in os.environ:
             env[name] = os.environ[name]
+    if PORT_BASE:
+        env["HALO_TEST_PORT_BASE"] = str(PORT_BASE)
     env.update(extra)
     return env
 
@@ -163,8 +177,9 @@ def pairs(values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", required=True, help="the game's executable (a --halo2 build)")
-    parser.add_argument("--title", type=int, choices=(2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
-                        "or 3 (Halo 3)")
+    parser.add_argument("--title", type=int, choices=(1, 2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
+                        "or 3 (Halo 3); 1: a Halo 1 game on the same build, no mode picked (what a Halo 1 game "
+                        "sends, HALO_NET_KIND_LOG=1)")
     parser.add_argument("--h2-maps", help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11): --title 2")
     parser.add_argument("--client-h2-maps", help="the clients' Halo 2 maps folder when not the server's (an Xbox "
                         "one, say, against a server on MCC's: the join is refused, saying which files differ)")
@@ -207,19 +222,24 @@ def main():
                         help="with --game-list: the clients start in Halo 2 mode with the server's invite, as a "
                         "copy started again for a game of another title's list does (HALO_TITLE_JOIN), its menus "
                         "up (no network test)")
+    parser.add_argument("--port-base", type=int, default=0, metavar="N",
+                        help="every copy's game ports moved to N on (HALO_TEST_PORT_BASE; 0: 5150)")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
     parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client (@N:NAME=VALUE for "
                         "client N alone)")
     args = parser.parse_args()
-    title_maps = args.h3_maps if args.title == 3 else args.h2_maps
-    if not title_maps:
+    global PORT_BASE
+    PORT_BASE = args.port_base
+    title_maps = args.h3_maps if args.title == 3 else args.h2_maps if args.title == 2 else None
+    if not title_maps and args.title != 1:
         parser.error(f"--title {args.title} needs --h{args.title}-maps")
-    title_maps = (f"maps_halo{args.title}", title_maps)
-    pack = f"halo{args.title}"
+    title_maps = (f"maps_halo{args.title}", title_maps) if title_maps else None
+    # (Halo 1: no mode picked)
+    pack = f"halo{args.title}" if args.title != 1 else ""
     if not args.map:
-        args.map = "riverworld" if args.title == 3 else "zanzibar"
+        args.map = "riverworld" if args.title == 3 else "zanzibar" if args.title == 2 else "bloodgulch"
 
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)

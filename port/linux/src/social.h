@@ -228,6 +228,10 @@ struct social_friend
 	/* the site would let this player join now */
 	int joinable;
 	struct social_game game;
+	/* the title they play (titles.h's; 0: the site said none, as a site
+	from before titles does, and for a friend not online or who hides it;
+	-1: one this build doesn't know) */
+	int title;
 };
 
 /* a friend request to this player */
@@ -403,6 +407,27 @@ int social_game_line(const struct social_game *game, char *text, int size);
 /* a friend's status line: their game's line, "In a game" (one not
 listed), "Online" or "Offline" */
 void social_friend_status(const struct social_friend *buddy, char *text, int size);
+/* the same as a copy of own_title shows it: a friend online in another
+title is "Playing <its plain name>" ("Playing Halo 2", titles.h's), or
+"Playing another game" for a hidden title or one not known here; with no
+title said, as social_friend_status */
+void social_friend_status_in(const struct social_friend *buddy, int own_title, char *text, int size);
+
+/* whether a copy of own_title can join a friend's game (A on their row) */
+enum
+{
+	/* ask the site (POST /v1/social/join): it hands out the invite, or
+	says why not (social_join_refusal) */
+	SOCIAL_FRIEND_JOIN_ASK = 0,
+	/* they play another title: text is "Playing Halo 3" (or "Playing
+	another game"), nothing else is offered */
+	SOCIAL_FRIEND_JOIN_OTHER_TITLE,
+	/* not now: text says why, in the site's words ("They're offline.") */
+	SOCIAL_FRIEND_JOIN_NO,
+};
+/* which (a friend online with no title said plays Halo 1, as any record
+without one) */
+int social_friend_join_check(const struct social_friend *buddy, int own_title, char *text, int size);
 /* how many friends are online */
 int social_online_count(const struct social_state *state);
 
@@ -842,6 +867,22 @@ const struct social_match_playlist *social_match_playlist(const struct social_ma
 /* whether a copy with the map sets has ("xbox,ce") can play the playlist:
 it needs no set, or has one of those it needs */
 int social_match_playable(const struct social_match_playlist *playlist, const char *has);
+
+/* FIND GAME's link, halo://find/<playlist> (the site's Play page): the
+playlist's ID as /v1/match lists it, 1 to SOCIAL_FIND_KEY_LENGTH of a-z,
+0-9 and _ (capitals read as small letters), one slash at its end allowed,
+nothing else. 1: a find link, its ID in key (size SOCIAL_MATCH_ID_SIZE);
+-1: a find link whose playlist doesn't read (key ""); 0: not a find link.
+The link only opens FIND GAME with the playlist chosen: the player's A
+searches, never the link */
+#define SOCIAL_FIND_LINK "halo://find/"
+#define SOCIAL_FIND_KEY_LENGTH 32
+int social_find_link_key(const char *text, char *key, int size);
+/* whether a link given to a second copy of the game is one it passes to
+the copy running (p2p_hand_off_invite), besides invites: a party's link,
+halo://party/CODE (shorter than 64), or FIND GAME's (any halo://find/:
+the running copy reads it, and says so when it doesn't read) */
+int social_link_handed_over(const char *text);
 /* the members of POST /v1/match besides the key: action ("" a poll,
 "search" with value a playlist ID, "cancel", "joined" and "failed" with
 value the match ID), the local players (1 to 4), the name and platform as

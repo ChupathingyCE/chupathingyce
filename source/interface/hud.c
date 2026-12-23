@@ -830,6 +830,7 @@ void hud_picked_up_weapon(
 	if (game_engine_bomb_hides_pickup(weapon_definition_index))
 		return;
 #endif
+	HALO2({ /* port: Assault's bomb is the stand-in flag: no "flag" line (h2_assault.c tells its taking) */ boolean h2_assault_hides_pickup(long); if (h2_assault_hides_pickup(weapon_definition_index)) return; })
 	if (local_player_index != NONE)
 	{
 		hud_add_item_message(
@@ -1175,6 +1176,7 @@ static boolean hud_player_name_in_sight(
 static real hud_player_name_enemy_range(
 	void)
 {
+	HALO2({ /* port: a Halo 2 level's sensor reach, Halo 2's HUD globals' (h2_hud.c) */ int h2_hud_motion_sensor(real *range, real *minimum_speed); real h2_range; if (h2_hud_motion_sensor(&h2_range, NULL)) return h2_range; })
 	return hud_globals ? hud_globals->defaults.motion_sensor_range : 0.0f;
 }
 
@@ -1362,6 +1364,18 @@ static void hud_draw_player_names(
 
 #endif /* HALO_CONSOLE_NO_PLAYER_NAMES */
 
+/* port: on a Halo 2 level the player under the reticle has his name over his
+head, as Halo 2 draws it (red for an enemy), not in the Halo CE spot a sixth
+of the way down the screen (game_engine.c). FALSE: not a Halo 2 level, or no
+names drawn in this build (the engine's line then) */
+HALO2(boolean hud_h2_draw_aimed_player_name(long player_index) { extern unsigned char h2_rules_level(void); long viewer_index = local_player_get_player_index(render.local_player_index); if (!h2_rules_level() || viewer_index == NONE || player_index == NONE || player_get(player_index)->unit_index == NONE) return FALSE;)
+#ifndef HALO_CONSOLE_NO_PLAYER_NAMES
+HALO2(hud_draw_player_name(player_index, player_get(player_index)->team_index == player_get(viewer_index)->team_index, FALSE, 25.0f); return TRUE;)
+#else
+HALO2(return FALSE;)
+#endif
+HALO2(})
+
 static void temporary_hud_draw(
 	void)
 {
@@ -1517,14 +1531,14 @@ void hud_draw_screen(
 		struct player_datum *player = player_get(player_index);
 
 		if ((!game_engine_running() || game_engine_display_team_indicators()) &&
-			!cinematic_in_progress())
+			!cinematic_in_progress() HALO2(&& !__extension__ ({ extern int h3_hud_waypoints_players_drawn(void); h3_hud_waypoints_players_drawn(); /* port: a Halo 3 level's teammates have its own waypoints (h3_hud_waypoints.c) */ })))
 		{
 			hud_draw_players();
 		}
 
 		/* port: players' names above their heads, in multiplayer and network co-op */
 #ifndef HALO_CONSOLE_NO_PLAYER_NAMES
-		if ((game_engine_running() || network_coop_active()) && !cinematic_in_progress())
+		if ((game_engine_running() || network_coop_active()) && !cinematic_in_progress() HALO2(&& !__extension__ ({ extern int h3_hud_waypoints_players_drawn(void); h3_hud_waypoints_players_drawn(); })))
 			hud_draw_player_names();
 #endif
 		/* port: who a dead network co-op player is watching */
@@ -1602,7 +1616,7 @@ void hud_draw_screen(
 			stubbs_player_hud_draw(render.local_player_index, player->unit_index);
 		}
 
-		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); h2_script_text_draw(render.local_player_index); })
+		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); extern void h3_hud_messages_draw(short local_player_index); h2_script_text_draw(render.local_player_index); h3_hud_messages_draw(render.local_player_index); /* port: a Halo 3 level's event lines (h3_hud_messages.c) */ })
 		/* port: mods' Lua scripts' draw_text (port/linux/game/lua_chimera_text.c) */
 		lua_scripting_draw_text(render.local_player_index);
 	}

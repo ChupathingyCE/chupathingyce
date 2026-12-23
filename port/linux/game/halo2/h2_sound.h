@@ -22,7 +22,7 @@ the thread fills in the background, the shortest first; Xbox ADPCM at the
 right format is copied as it lies in the dat.
 
 The tags are changed in memory, so nothing about them is in a cache file that
-another branch's converter makes, and a stand-in sound with no row is left
+another converter makes, and a stand-in sound with no row is left
 alone.
 */
 
@@ -111,6 +111,8 @@ long h2_sound_menu_music(void);
 /* whether a sound on an object plays unplaced: a local player's own, in
 first or third person (h2_sound.c) */
 boolean h2_sound_local(long definition_index, long object_index);
+boolean h2_sound_local_loop(long object_index);
+real h2_sound_pitch_range_gain(long definition_index, short range_index, real pitch);
 /* (h2_scripts.c, h2_ai.c) the length in ticks of a script sound or a
 mission dialogue line, carried or not (the longest permutation, from the
 level's gestalt at load - Halo 2's sound_impulse_language_time knows every
@@ -135,7 +137,7 @@ none or it cannot be heard; *seconds its length */
 /* (h2_sound_play_on_object's object for a sound heard unspatialized) */
 #define H2_SOUND_UNSPATIALIZED (-2L)
 void h2_sound_radio_mark(char const *h2_name, long tag_index);
-/* (h2-sfx1) a script line played with a radio effect (radio_default_in/_out ...): the radio's static with it */
+/* a script line played with a radio effect (radio_default_in/_out ...): the radio's static with it */
 void h2_sound_radio_effect(char const *effect, real seconds);
 
 /* a Halo 2 sound played unspatialized - a radio line -: the sound, NONE if

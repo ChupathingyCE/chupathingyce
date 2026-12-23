@@ -19,7 +19,7 @@ shader at 0x28, sequence at 0x30, offset at 0x34, registration point at
 0x40, special type at 0x60), its text widgets at 0x10 (0x54: the same to
 0x1F, shader at 0x20, string at 0x28, justification, offset at 0x40), its
 low clip and low ammo cutoffs at 0x18 (Assembly's Halo 2 nhdt plugin,
-checked against the owner's shared.map). A bitmap's sequences at 0x3C
+checked against the retail shared.map). A bitmap's sequences at 0x3C
 (0x3C each: first image at 0x20, count at 0x22), images at 0x44.
 */
 
@@ -58,7 +58,7 @@ static struct
 /* the HUD file's bytes as they are made (h2_hud.h's structures one after
 another): in memory - a level being made writes them to its .h2hud file
 after, a level loaded (h2_hud_make_loaded) reads them as they are, no file
-(feat/h2-direct-hud-menu) */
+at all) */
 struct h2h_sink
 {
 	unsigned char *data;
@@ -98,7 +98,7 @@ H2_ALIGN static void h2h_sink_free(struct h2h_sink *sink)
 
 /* (a HUD made at load, h2_hud_make_loaded) each image handed to the caller as
 it is made - made a texture there - and its pixels let go here at once: no
-sheet is held past its own texture (feat/h2-direct-hud-menu) */
+sheet is held past its own texture) */
 static struct
 {
 	h2_hud_texture_proc proc;
@@ -603,8 +603,9 @@ H2_ALIGN static void h2h_write_hud(struct build *build, struct h2h_sink *sink, l
 		wd.type = text ? H2_HUD_WIDGET_TEXT : H2_HUD_WIDGET_BITMAP;
 		memcpy(wd.inputs, c + 4, 4);
 		memcpy(wd.draw_flags, c + 8, sizeof(wd.draw_flags));
-		/* (the widgets of what this build has not: binoculars, the weak-spot and friendly reticles, voice and
-		text chat - not drawn, their bitmaps not carried; the bomb's arming meter and the Territories bars are
+		/* (the widgets of what this build has not: binoculars, the weak-spot reticle, voice and text chat -
+		not drawn, their bitmaps not carried; the friendly, headshot and plasma tracking reticles are, h2_hud.c
+		setting their flags; the bomb's arming meter and the Territories bars are
 		carried: h2_hud.c draws the territories' bars and a territory's taking) */
 		/* (the scoreboard's emblems, h2_emblem.h: the shader's waypoint_emblem
 		over emblem_dummy, half its 64 units a side by the widget's effect;
@@ -628,8 +629,7 @@ H2_ALIGN static void h2h_write_hud(struct build *build, struct h2h_sink *sink, l
 		if (strstr(wd.name, "binocular") ||
 			strstr(wd.name, "emblem") ||
 			strstr(wd.name, "talking") || strstr(wd.name, "text_chat") ||
-			strstr(wd.name, "weakspot") || strstr(wd.name, "headshot") || strstr(wd.name, "friend") ||
-			strstr(wd.name, "plasma_tracking"))
+			strstr(wd.name, "weakspot"))
 		{
 			wd.type = 0xFF;
 			h2h_put(sink, &wd, sizeof(wd));
@@ -849,6 +849,16 @@ H2_ALIGN static long h2h_waypoints(struct build *build, struct h2h_sink *sink)
 					snprintf(wp.bitmap[k], sizeof(wp.bitmap[k]), "h2\\hud\\%s#%d.%d", tag_short_name(h2_cache_tag_name(cache, bitmap)),
 						image, H2_HUD_SHADER_LIGHT);
 				}
+			}
+		}
+		/* (a map source whose HUD is laid out at half MCC's units - the
+		Xbox's -: its images drawn twice as big, as the widgets' are) */
+		if (h2_map_source_layout(cache)->hud_units > 1)
+		{
+			for (k = 0; k < H2_HUD_WAYPOINT_IMAGES; k++)
+			{
+				if (wp.bitmap[k][0] && wp.shift[k] < 3)
+					wp.shift[k]++;
 			}
 		}
 		h2h_put(sink, &wp, sizeof(wp));

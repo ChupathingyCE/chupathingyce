@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked PRJ-n here are
+/* Not yet confirmed against the original game: the rules 1-4 used here are
 listed, with how each could be observed, at the top of h2_projectiles.c. */
 
 /*
@@ -16,12 +16,12 @@ Projectiles (items/projectiles.c): no speed falloff (Halo 2's air damage range i
 a distance, not a deceleration); a speed that follows its acceleration
 range (the rocket: 8 to 20 world units a second over its first 20); damage
 scaled by the distance flown when "damage scales based on distance" (the
-shotgun: full at the muzzle, its lower bound at 8 world units - PRJ-2); a
+shotgun: full at the muzzle, its lower bound at 8 world units - rule 2); a
 guided angular velocity picked between its bounds for each projectile
-(PRJ-3); the super-combine at the tag's count of stuck projectiles, the
-parent then taking the attached super detonation damage (PRJ-4, WPN-6).
+(rule 3); the super-combine at the tag's count of stuck projectiles, the
+parent then taking the attached super detonation damage (rule 4).
 
-Lock-on (items/weapons.c, PRJ-1: trigger behaviour 5, the
+Lock-on (items/weapons.c, rule 1: trigger behaviour 5, the
 rocket launcher's "latch-rocketlauncher"): a pull with a lockable target in
 the reticle starts locking (0.5 s) instead of firing; held on the same
 target the lock is made and kept while the target stays;
@@ -59,6 +59,11 @@ enum
 	magnum's, sniper rifle's, carbine's, beam rifle's rounds - moved one
 	tick's way the moment they are fired, weapons.c) */
 	_h2_projectile_travels_instantaneously_bit,
+	/* (Halo 2's "faster when owned by player", its flag 10: the plasma
+	pistol's, plasma rifle's and Brute plasma rifle's bolts - the tag's
+	speed is a player's, 1.5 times Halo 2's; another's shot is slowed to
+	the difficulty's, h2_projectile_owner_speed) */
+	_h2_projectile_difficulty_scaled_bit,
 };
 
 enum
@@ -106,6 +111,7 @@ struct weapon_trigger_definition;
 
 /* a projectile definition's Halo 2 data (NULL: none, a Halo CE one) */
 struct h2_projectile_port const *h2_projectile_port(struct projectile_definition const *definition);
+void h2_projectile_owner_speed(long projectile_index, real initial_velocity);
 /* its guided angular velocity for one projectile */
 real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port, long projectile_index);
 

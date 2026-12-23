@@ -1,9 +1,9 @@
 /*
 H3_FORGE_UI.C
 
-Halo 3's own Forge interface (h3_forge_ui.h), multiplayer round 13. On a
+Halo 3's own Forge interface (h3_forge_ui.h). On a
 Halo 3 multiplayer map the Forge menu the monitor opens (X) is drawn with
-the map's own sandbox screens - read from the owner's map as it is first
+the map's own sandbox screens - read from the game's map as it is first
 opened, nothing kept in any file:
 - ui\halox\sandbox_ui\sandbox_object_creation_menu (the categories and a
   category's objects, their prices and counts),
@@ -14,7 +14,7 @@ each screen's groups, bitmaps, texts, lists (lst3, skn3), datasources
 (dsrc: the categories' names, the properties' names), button keys (bkey:
 "A Select B Done") and strings (unic: the map's English locale, matg's).
 
-How it is read and drawn is the main menu's (h3_menu.c, birchwood-h3-menu:
+How it is read and drawn is the main menu's (h3_menu.c:
 the same layouts - MCC's, as h3_cache.c translates the 360's -, the same
 1152 x 640 frame, Halo 3's fonts from maps\fonts, the same linear-light
 blending of the interface's colours and texels); the code is a port of the
@@ -34,6 +34,9 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include "h3_cache.h"
 #include "h3_level.h"
 #include "h3_forge_ui.h"
+#include "h3_pause.h"
+#include "h3_report.h"
+#include "h3_medals.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "input/input.h"
@@ -67,7 +70,14 @@ boolean h3_forge_ui_string(unsigned long id, char *out, int size) { (void)id; if
 boolean h3_forge_ui_words(char const *text, char *out, int size) { (void)text; if (size > 0) out[0] = 0; return FALSE; }
 boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret) { (void)title; (void)description; (void)name; (void)caret; return FALSE; }
 boolean h3_forge_ui_keyboard_draw(char const *title, char const *description, char const *name, boolean caret, struct h3_forge_ui_keyboard const *keyboard) { (void)title; (void)description; (void)name; (void)caret; (void)keyboard; return FALSE; }
+boolean h3_forge_ui_weapon_line(char const *weapon, long count, boolean ammunition, wchar_t *out, int size) { (void)weapon; (void)count; (void)ammunition; (void)out; (void)size; return FALSE; }
 boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_t *one, int one_size, wchar_t *many, int many_size) { (void)cache; (void)name; (void)one; (void)one_size; (void)many; (void)many_size; return FALSE; }
+
+boolean h3_pause_ui_available(boolean campaign) { (void)campaign; return FALSE; }
+boolean h3_pause_ui_words(char const *id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
+boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view) { (void)view; return FALSE; }
+boolean h3_report_ui_available(void) { return FALSE; }
+boolean h3_report_ui_draw(struct h3_report_ui_view const *view) { (void)view; return FALSE; }
 
 #else
 
@@ -91,8 +101,9 @@ enum
 {
 	H3FU_FRAME_WIDTH = 1152,
 	H3FU_FRAME_HEIGHT = 640,
-	H3FU_MAXIMUM_BITMAPS = 48,
-	H3FU_MAXIMUM_TEXTS = 48,
+	/* (the carnage report's: each of its pages' columns and headings) */
+	H3FU_MAXIMUM_BITMAPS = 96,
+	H3FU_MAXIMUM_TEXTS = 96,
 	H3FU_MAXIMUM_LISTS = 12,
 	H3FU_MAXIMUM_ROWS = 24,
 	H3FU_MAXIMUM_TEXTURES = 64,
@@ -101,6 +112,16 @@ enum
 	H3FU_MAXIMUM_CATEGORIES = 24,
 	H3FU_TEXT = 160,
 	H3FU_NAME_BYTES = 96,
+	/* (a set's screens: the Forge's, or the pause menu's frame, panes and dialog) */
+	H3FU_MAXIMUM_SCREENS = 4,
+};
+
+enum
+{
+	H3FU_SET_FORGE,
+	H3FU_SET_PAUSE,
+	H3FU_SET_REPORT,
+	NUMBER_OF_H3FU_SETS
 };
 
 static char const *const h3fu_screen_names[NUMBER_OF_H3_FORGE_UI_SCREENS] =
@@ -160,7 +181,7 @@ struct h3fu_list
 	boolean skin_read;
 	short skin_text_count, skin_bitmap_count;
 	struct h3fu_text skin_texts[6];
-	struct h3fu_bitmap skin_bitmaps[8];
+	struct h3fu_bitmap skin_bitmaps[16];
 	/* (its template's scroll arrows - lst3 0x50 up, 0x60 down: bmp3 -, from the list's corner) */
 	boolean arrows[2];
 	struct h3fu_bitmap arrow[2];
@@ -186,6 +207,14 @@ struct h3fu_string
 	unsigned long offset;
 };
 
+enum { H3FU_MAXIMUM_WEAPONS = 64 };
+
+struct h3fu_weapon
+{
+	char name[40];
+	unsigned long picked_up;     /* (a string id) */
+};
+
 struct h3fu_category
 {
 	char name[32];               /* (its datasource name: "weapons") */
@@ -197,7 +226,7 @@ static struct
 	boolean tried, loaded;
 	long scenario_index;
 	unsigned long generation;
-	struct h3fu_screen screens[NUMBER_OF_H3_FORGE_UI_SCREENS];
+	struct h3fu_screen screens[H3FU_MAXIMUM_SCREENS];
 	struct h3fu_texture textures[H3FU_MAXIMUM_TEXTURES];
 	long texture_count;
 	long color_count;
@@ -210,7 +239,10 @@ static struct
 	struct h3fu_category editor_items[H3FU_MAXIMUM_CATEGORIES];
 	short editor_item_count;
 	struct bitmap_data *white;
-} h3fu;
+} h3fu_sets[NUMBER_OF_H3FU_SETS], *h3fu_set = &h3fu_sets[H3FU_SET_FORGE];
+
+/* (the set being read or drawn: the Forge screens', the pause menu's while h3_pause_ui.inc has it, or the carnage report's: h3_report_ui.inc) */
+#define h3fu (*h3fu_set)
 
 /* the map's English strings, kept apart from the screens (palette names are asked for as the
 Forge game starts, before any screen is drawn) */
@@ -223,7 +255,12 @@ static struct
 	long string_count;
 	char *string_data;
 	unsigned long string_data_size;
-} h3fs;
+	struct h3fu_weapon weapons[H3FU_MAXIMUM_WEAPONS];
+	long weapon_count;
+} h3fs_sets[2], *h3fs_set = &h3fs_sets[0];
+
+/* (the level's; the second mainmenu.map's, for the carnage report) */
+#define h3fs (*h3fs_set)
 
 static float h3fu_scale, h3fu_left, h3fu_top;
 
@@ -461,6 +498,44 @@ static char const *string_raw(struct h3fu_screen const *screen, unsigned long id
 		if (h3fs.strings[i].id == id)
 			return h3fs.string_data + h3fs.strings[i].offset;
 	return NULL;
+}
+
+/* the weapons' "picked up" message string ids (weap 0x118, among its item
+messages; 0x10 on in an ODST map), by the last part of their tags' names */
+static void weapon_lines_read(struct h3fu_raw *raw)
+{
+	long i;
+
+	for (i = 0; i < raw->tag_count && i < raw->name_count && h3fs.weapon_count < H3FU_MAXIMUM_WEAPONS; i++)
+	{
+		unsigned short g = be16(raw->tags + 8 * i);
+		unsigned char ids[0x14];
+		unsigned long at, k;
+		char const *name, *slash;
+
+		if (g == 0xFFFF || g >= raw->group_count || be32(raw->groups + 16 * g) != 'weap' ||
+			raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
+			continue;
+		at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
+		if (at >= raw->debug_size || !memchr(raw->debug + at, 0, raw->debug_size - at) ||
+			!raw_at(raw, raw_v2f(raw, be32(raw->tags + 8 * i + 4)) + 0x118, sizeof(ids), ids))
+			continue;
+		name = (char const *)raw->debug + at;
+		slash = strrchr(name, '\\');
+		for (k = 0; k <= 0x10; k += 0x10)
+		{
+			char const *text = string_raw(NULL, be32(ids + k));
+
+			if (text && !strncmp(text, "Picked up ", 10))
+			{
+				struct h3fu_weapon *w = &h3fs.weapons[h3fs.weapon_count++];
+
+				snprintf(w->name, sizeof(w->name), "%s", slash ? slash + 1 : name);
+				w->picked_up = be32(ids + k);
+				break;
+			}
+		}
+	}
 }
 
 /* (a string with a token this does not fill - <budget-spent/> -: FALSE) */
@@ -1179,8 +1254,9 @@ static void h3fs_load(void)
 	if (!level_map_name(name, sizeof(name)) || !raw_open(&raw, name))
 		return;
 	strings_read(&raw);
+	weapon_lines_read(&raw);
 	raw_close(&raw);
-	platform_log("h3 forge ui: %s: %ld English strings", name, h3fs.string_count);
+	platform_log("h3 forge ui: %s: %ld English strings, %ld weapons' pickup lines", name, h3fs.string_count, h3fs.weapon_count);
 }
 
 static void h3fu_load(void)
@@ -1356,13 +1432,43 @@ static void bitmap_draw(struct h3fu_bitmap const *b, float top, float left, floa
 		argb_of(argb), blend_function_of(b->blend));
 }
 
+/* (engine_text_draw, its draw mode set) breaks text into lines no wider than width, each at its last space that fits:
+draw_string.c looks for no words in a wide string, so its own wrap cuts them */
+static void engine_text_wrap(wchar_t const *text, short width, wchar_t *wrapped)
+{
+	rectangle2d open = { 0, 0, 480, 16000 }, bounds, cursor;
+	long i, start = 0, last_space = NONE;
+
+	for (i = 0; text[i] && i < H3FU_TEXT - 1; i++)
+	{
+		wrapped[i] = text[i] == '\n' ? '\r' : text[i];
+		wrapped[i + 1] = 0;
+		if (wrapped[i] == '\r')
+			start = i + 1, last_space = NONE;
+		else if (wrapped[i] == ' ')
+			last_space = i;
+		else if (last_space != NONE)
+		{
+			draw_unicode_string_compute_bounds(&open, wrapped + start, &bounds, &cursor);
+			if (bounds.x1 - bounds.x0 >= width)
+			{
+				wrapped[last_space] = '\r';
+				start = last_space + 1;
+				last_space = NONE;
+			}
+		}
+	}
+	wrapped[i] = 0;
+}
+
 /* a line in this engine's interface font (a character Halo 3's fonts lack) */
-static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification)
+static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification, boolean one_line)
 {
 	long font = interface_get_tag_index(_interface_font_terminal);
 	long system_font = interface_get_tag_index(_interface_font_system);
 	real_argb_color color;
 	rectangle2d r;
+	wchar_t wrapped[H3FU_TEXT];
 	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
 
 	if (system_font != NONE)
@@ -1378,6 +1484,11 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
 	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
+	if (!one_line)
+	{
+		engine_text_wrap(text, (short)(r.x1 - r.x0), wrapped);
+		text = wrapped;
+	}
 	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
 }
 
@@ -1422,7 +1533,7 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *a
 	if (font == NONE)
 	{
 		engine_text_draw(text, h3fu_left + h3fu_scale * left, h3fu_top + h3fu_scale * top, h3fu_left + h3fu_scale * right,
-			h3fu_top + h3fu_scale * bottom, argb, justification);
+			h3fu_top + h3fu_scale * bottom, argb, justification, (flags & FLAG(18)) != 0);
 		return;
 	}
 	for (start = 0; start < n; line++)
@@ -1905,6 +2016,67 @@ boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_
 	return done;
 }
 
+/* a string's words with its count token (a private-use letter) the count */
+static boolean weapon_line_wide(char const *raw, long count, wchar_t *out, int size)
+{
+	wchar_t text[H3FU_TEXT];
+	char number[16];
+	long k, d, n = 0;
+
+	wide_from_utf8(text, H3FU_TEXT, raw);
+	snprintf(number, sizeof(number), "%ld", count);
+	for (k = 0; text[k]; k++)
+	{
+		if (n + (long)sizeof(number) >= size)
+			return FALSE;
+		if (text[k] >= 0xE000 && text[k] < 0xF900)
+		{
+			for (d = 0; number[d]; d++)
+				out[n++] = (wchar_t)number[d];
+		}
+		else
+			out[n++] = text[k];
+	}
+	out[n] = 0;
+	return n > 0;
+}
+
+boolean h3_forge_ui_weapon_line(char const *weapon, long count, boolean ammunition, wchar_t *out, int size)
+{
+	char const *line = NULL, *name, *found = NULL;
+	long i;
+
+	if (!weapon || size < 32)
+		return FALSE;
+	h3fs_load();
+	for (i = 0; i < h3fs.weapon_count && !line; i++)
+	{
+		if (!strcmp(h3fs.weapons[i].name, weapon))
+			line = string_raw(NULL, h3fs.weapons[i].picked_up);
+	}
+	if (!line)
+		return FALSE;
+	if (!ammunition)
+		return weapon_line_wide(line, count, out, size);
+	/* (its rounds' lines, one and several, name it at their end: "Picked up
+	<count> shells for Shotgun", after the article of its own line) */
+	name = line + 10;
+	name += !strncmp(name, "a ", 2) ? 2 : !strncmp(name, "an ", 3) ? 3 : !strncmp(name, "the ", 4) ? 4 : 0;
+	for (i = 0; i < h3fs.string_count; i++)
+	{
+		char const *text = h3fs.string_data + h3fs.strings[i].offset;
+		size_t length = strlen(text), tail = strlen(name);
+
+		if (length <= tail + 15 || strncmp(text, "Picked up ", 10) || (unsigned char)text[10] < 0xE0 || strcmp(text + length - tail, name) ||
+			strncmp(text + length - tail - 5, " for ", 5))
+			continue;
+		/* (the shorter is the one round's) */
+		if (!found || (count == 1) == (length < strlen(found)))
+			found = text;
+	}
+	return found && weapon_line_wide(found, count, out, size);
+}
+
 boolean h3_forge_ui_hints_draw(wchar_t const *line)
 {
 	struct h3fu_screen const *screen;
@@ -1933,7 +2105,7 @@ boolean h3_forge_ui_hints_draw(wchar_t const *line)
 	return TRUE;
 }
 
-/* (round 15) the level's map's English string that is text (case aside), or - text ending in "..." -
+/* the level's map's English string that is text (case aside), or - text ending in "..." -
 that starts with it, as stored (tokens left in) */
 boolean h3_forge_ui_words(char const *text, char *out, int size)
 {
@@ -1961,7 +2133,7 @@ boolean h3_forge_ui_words(char const *text, char *out, int size)
 	return FALSE;
 }
 
-/* (round 15) the save-as name screen in Halo 3's words: the budget screen's panel (its bitmaps), its
+/* the save-as name screen in Halo 3's words: the budget screen's panel (its bitmaps), its
 item text's place the title ("MAP VARIANT NAME"), its description's the line ("Enter a name for your map
 variant."), the name typed in a focus bar under them, and a legend of Halo 3's glyphs */
 boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret)
@@ -1969,7 +2141,7 @@ boolean h3_forge_ui_name_draw(char const *title, char const *description, char c
 	return h3_forge_ui_keyboard_draw(title, description, name, caret, NULL);
 }
 
-/* (round 16) the name screen, and under the name an on-screen keyboard (keyboard, NULL none): a grid
+/* the name screen, and under the name an on-screen keyboard (keyboard, NULL none): a grid
 of keys in the panel's width, the focused one on the focus bar's colour, the legend the keyboard's
 buttons. Not Halo 3's own (its keyboard is the Xbox 360's system one, not on the disc): its look is
 this screen's (the panel, the bar, the font) */
@@ -2102,5 +2274,8 @@ boolean h3_forge_ui_hud_draw(char const *budget, char const *held)
 	(void)held;
 	return FALSE;
 }
+
+#include "h3_pause_ui.inc"
+#include "h3_report_ui.inc"
 
 #endif

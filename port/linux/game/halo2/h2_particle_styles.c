@@ -6,7 +6,7 @@ their tags' reserved bytes: h2_particle_styles.h. The layout (offsets of
 the particle tag, struct particle_definition):
 0x34  a particle model's mesh's address (h2_particle_mesh), 0 a sprite
 0x6C  'h2fx'
-0x70  flags (H2_PARTICLE_STYLE_*), a byte; the tint's weight, a byte; the
+0x70  flags (H2_PARTICLE_STYLE_*), a byte; the tint's weight or the layers, a byte; the
       sort bias, a signed byte (world units); a zero byte
 0xA0  scale samples, a byte each (255: 1)        (reservedA0[2])
 0xE0  colour samples, red, green, blue a byte    (its shader's reserved bytes before the secondary map)
@@ -16,6 +16,7 @@ the particle tag, struct particle_definition):
 #include "h2_particle_styles.h"
 #include "render_epoch.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -30,6 +31,7 @@ enum
 	STYLE_ALPHA = 0x150,
 	STYLE_GRAVITY = 0x7C,   /* (reserved7C) */
 	STYLE_DRAG = 0x94,      /* (reserved94) */
+	STYLE_BEAM = 0xAE,      /* (padAE) 1 a piece of a beam: the flags' byte is full */
 	STYLE_MESH = 0x34,      /* (reserved34) a particle model's mesh's address, 0 none */
 	/* an attached particle system (h2_particle_child): the child's tag
 	index after the colour samples; its rate a tick after the distortion
@@ -41,6 +43,10 @@ enum
 	STYLE_CHILD_RATE = 0x15C,
 	STYLE_CHILD_BYTES = 0x160,
 	STYLE_CHILD_RADIUS_RATIO = 0x73,
+	/* a sprite's stretch over its life (one with no child, whose bytes these are): which side of it, and its samples,
+	each a stretch of 2 to the (byte - 128) / 24 */
+	STYLE_STRETCH_SIDE = 0x73,
+	STYLE_STRETCH = 0x15C,
 	STYLE_MARK_VALUE = ('h' << 24) | ('2' << 16) | ('f' << 8) | 'x',
 };
 
@@ -48,6 +54,9 @@ enum
 caller's own - rasterizer_xbox_transparent_geometry.c's Halo 2 distortion
 particles; NULL elsewhere, and they are not drawn) */
 void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count) = NULL;
+/* (set by bgfx's device, d3d8_bgfx.inl: a pass of Halo 2's that is bgfx's
+alone asks it - h2_materials_render.c's lightmap specular) */
+int halo_custom_fragment_bgfx = 0;
 
 /* ---------- private code */
 
@@ -55,6 +64,9 @@ static unsigned char style_byte(float value)
 {
 	return (unsigned char)(value <= 0.0f ? 0 : value >= 1.0f ? 255 : (int)(value * 255.0f + 0.5f));
 }
+
+/* (an edge fade's range, degrees, by its number: 0 none) */
+static float const edge_ranges[8] = { 0.0f, 10.0f, 15.0f, 20.0f, 25.0f, 30.0f, 35.0f, 55.0f };
 
 /* a sample's value at fraction (0..1) of the samples, linear between */
 static float style_sample(unsigned char const *samples, int stride, float fraction, int channel)
@@ -75,7 +87,7 @@ static float style_sample(unsigned char const *samples, int stride, float fracti
 
 /* ---------- public code */
 
-/* (perf/ce-floor-2, h2_particle_styles.h) */
+/* (h2_particle_styles.h) */
 int h2_particle_children_written;
 int h2_particle_styles_written;
 
@@ -95,6 +107,29 @@ void h2_particle_style_write(void *definition, struct h2_particle_style const *s
 		p[STYLE_FLAGS + 2] = (unsigned char)(signed char)(bias < 0.0f ? bias - 0.5f : bias + 0.5f);
 	}
 	p[STYLE_FLAGS + 3] = 0;
+	p[STYLE_BEAM] = (style->flags & H2_PARTICLE_STYLE_BEAM) != 0;
+	/* (its edge fade in the same byte: the second angle in fives, the first by its place in edge_ranges) */
+	if (style->edge_fade[0] > 0.0f)
+	{
+		int k, nearest = 1, from = (int)(style->edge_fade[1] / 5.0f + 0.5f);
+
+		for (k = 2; k < 8; k++)
+		{
+			if (fabsf(edge_ranges[k] - style->edge_fade[0]) < fabsf(edge_ranges[nearest] - style->edge_fade[0]))
+				nearest = k;
+		}
+		p[STYLE_STRETCH_SIDE] = (unsigned char)((nearest << 5) | ((from < 0 ? 0 : from > 7 ? 7 : from) << 2));
+	}
+	if (style->stretch_side)
+	{
+		p[STYLE_STRETCH_SIDE] |= style->stretch_side;
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		{
+			float at = 128.5f + 24.0f * log2f(style->stretch[s] > 0.03f ? style->stretch[s] : 0.03f);
+
+			p[STYLE_STRETCH + s] = (unsigned char)(at < 1.0f ? 1.0f : at > 255.0f ? 255.0f : at);
+		}
+	}
 	for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 	{
 		p[STYLE_SCALE + s] = style_byte(style->scale[s]);
@@ -169,6 +204,15 @@ int h2_particle_style_motion(void const *definition, float velocity[3], float dt
 	return 1;
 }
 
+/* whether h2_effects.c wrote the particle */
+int h2_particle_marked(void const *definition)
+{
+	unsigned long mark;
+
+	memcpy(&mark, (unsigned char const *)definition + STYLE_MARK, 4);
+	return mark == STYLE_MARK_VALUE;
+}
+
 int h2_particle_style_vertical(void const *definition)
 {
 	unsigned char const *p = (unsigned char const *)definition;
@@ -176,6 +220,19 @@ int h2_particle_style_vertical(void const *definition)
 
 	memcpy(&mark, p + STYLE_MARK, 4);
 	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_VERTICAL) && !HALO_ENV_ONCE("HALO_H2_NO_VERTICAL");
+}
+
+int h2_particle_style_beam(void const *definition, float *along)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE || !p[STYLE_BEAM])
+		return 0;
+	if (along)
+		memcpy(along, p + STYLE_DRAG, 4);
+	return 1;
 }
 
 float h2_particle_style_sort_bias(void const *definition)
@@ -294,17 +351,22 @@ float h2_particle_style_size_scale(void)
 	return scale > 0.0f ? scale : 1.0f;
 }
 
-/* (h2-sfx1, h2/effects.md H2EF-2) a Halo 2 particle drawn with its own
+/* a Halo 2 particle drawn with its own
 colour, alpha and size over its life - the samples h2_effects.c wrote from
 its emitter's and particle's functions of its age (the 03a fires' dark
 smoke: dark, fading in and out, where it was drawn white and opaque: this
 engine's renderer had never read them). render_particles.c's HALO2 line
 asks for each particle drawn: its definition, its shader's framebuffer
 blend, its age and life; scale, fade and the colour (a, r, g, b) changed
-when it answers 1. HALO_H2_PARTICLE_LIFE: unset or 1 the alpha-blended
-particles (blend 0: smoke, dust, steam - the spec's rule), "all" every
-Halo 2 particle, 0 none (build10) */
+when it answers 1. A Halo 2 level: every particle, its size too (a grenade's
+burst, its fire and its smoke each start small, swell and go: drawn at their
+largest and brightest for all of their lives they were white walls that
+stayed). A Halo 3 one: the alpha-blended particles (blend 0: smoke, dust,
+steam), without the size. HALO_H2_PARTICLE_LIFE: 1 the alpha-blended ones,
+"all" every one, 0 none; HALO_H2_PARTICLE_LIFE_SIZE: 1 with the size, 0
+without */
 unsigned char h2_rules_level(void);
+int h2_particle_rules(void);   /* (h2_particle_draw.c) */
 #include <strings.h>
 int h2_particle_style_grows(void const *definition)
 {
@@ -316,32 +378,31 @@ int h2_particle_style_grows(void const *definition)
 	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_GROWS) && !(setting && !strcmp(setting, "0"));
 }
 
-/* (audit M5) the size over life: off by default - the spec names tint and alpha; 05a/06a sweeps too thin to judge sizes - HALO_H2_PARTICLE_LIFE_SIZE=1 adds it */
-#define H2_PARTICLE_LIFE_SIZE_DEFAULT 0
 
 int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb)
 {
 	static int mode = -1, size = -1;
 	float unscaled = 1.0f;
+	int drawn_whole = h2_particle_rules();
 
 	if (mode < 0)
 	{
 		char const *v = getenv("HALO_H2_PARTICLE_LIFE");
 		char const *z = getenv("HALO_H2_PARTICLE_LIFE_SIZE");
 
-		/* (audit L2: case and the usual words) */
+		/* (case and the usual words) */
 		if (!v || !*v)
-			mode = 1;
+			mode = 3;
 		else if (!strcasecmp(v, "all"))
 			mode = 2;
 		else if (!strcmp(v, "0") || !strcasecmp(v, "off") || !strcasecmp(v, "false") || !strcasecmp(v, "no"))
 			mode = 0;
 		else
 			mode = 1;
-		size = !z || !*z ? H2_PARTICLE_LIFE_SIZE_DEFAULT :
+		size = !z || !*z ? 2 :
 			!(!strcmp(z, "0") || !strcasecmp(z, "off") || !strcasecmp(z, "false") || !strcasecmp(z, "no"));
 	}
-	if (!mode || !h2_rules_level())
+	if (!mode)
 		return 0;
 	/* (a particle that grows from little over its life - a muzzle flash, small and bright at its start, large and
 	gone at its end - drawn by its size, alpha and colour over its life whatever its blend: drawn at its largest and
@@ -349,7 +410,88 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	before) */
 	if (h2_particle_style_grows(definition))
 		return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
-	if (mode == 1 && blend != 0)
+	/* (a Halo 3 level's particles all are the kind above; any other is drawn so by Halo 2's rules alone) */
+	if (!h2_rules_level())
 		return 0;
-	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, size ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
+	if ((mode == 1 || (mode == 3 && !drawn_whole)) && blend != 0)
+		return 0;
+	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, (size == 2 ? drawn_whole : size) ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
+}
+
+void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[3])
+{
+	extern unsigned char halo3_mode_active(void);
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark, child;
+
+	stretch[0] = stretch[1] = 1.0f;
+	stretch[2] = 0.0f;
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE)
+		return;
+	/* (a Halo 3 sprite is as large as its size says, one frame of a sheet of sixteen as a whole image) */
+	if (halo3_mode_active() && !HALO_ENV_ONCE("HALO_H3_NO_FRAME_SIZE"))
+		stretch[2] = 1.0f;
+	memcpy(&child, p + STYLE_CHILD, 4);
+	if ((child != 0 && child != 0xFFFFFFFFUL) || ((p[STYLE_STRETCH_SIDE] & 3) != 1 && (p[STYLE_STRETCH_SIDE] & 3) != 2))
+		return;
+	stretch[(p[STYLE_STRETCH_SIDE] & 3) - 1] = exp2f((255.0f * style_sample(p + STYLE_STRETCH, 1, lifespan > 0.0f ? age / lifespan : 0.0f, 0) - 128.0f) / 24.0f);
+}
+
+int h2_particle_style_edge(void const *definition, float *from, float *to)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark, child;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	memcpy(&child, p + STYLE_CHILD, 4);
+	if (mark != STYLE_MARK_VALUE || (child != 0 && child != 0xFFFFFFFFUL) || !(p[STYLE_STRETCH_SIDE] >> 5))
+		return 0;
+	*from = 5.0f * (float)((p[STYLE_STRETCH_SIDE] >> 2) & 7);
+	*to = *from + edge_ranges[p[STYLE_STRETCH_SIDE] >> 5];
+	return 1;
+}
+
+void h2_particle_style_layers_write(void *definition, long layers, int soft, int both_sides)
+{
+	unsigned char *p = (unsigned char *)definition;
+
+	/* (the byte is the tint's weight in a particle that has one; its top bit a soft one's, the next a mesh's drawn
+	from both its sides) */
+	if ((layers > 1 || soft || both_sides) && !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_TINT))
+	{
+		p[STYLE_FLAGS] |= H2_PARTICLE_STYLE_LAYERS;
+		p[STYLE_FLAGS + 1] = (unsigned char)((layers > 63 ? 63 : layers < 1 ? 1 : layers) | (soft ? 0x80 : 0) | (both_sides ? 0x40 : 0));
+	}
+}
+
+float h2_particle_style_nearer(void const *definition, float radius, float distance)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+	float share;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE || !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) || !(p[STYLE_FLAGS + 1] & 0x80) || !(distance > 0.0f))
+		return 0.0f;
+	share = radius / distance;
+	return share < 0.5f ? share : 0.5f;
+}
+
+long h2_particle_style_layers(void const *definition)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) ? p[STYLE_FLAGS + 1] & 0x3F : 1;
+}
+
+int h2_particle_style_both_sides(void const *definition)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) && (p[STYLE_FLAGS + 1] & 0x40);
 }

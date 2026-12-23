@@ -1478,8 +1478,8 @@ static boolean h2_water_pass_draw(struct transparent_geometry_group *group,
 	h2_shadows_sun_get(&sun);
 	/* (the texbem offset: Halo 2's is a pass constant the H2EK does not
 	list; 0.02 of the screen a unit of normal reads as MCC's soft wobble
-	(owner3 065529's near water), 0.03 as a cell texture over the softened
-	sky map - runs/r6f vs r6g) */
+	(a capture's near water), 0.03 as a cell texture over the softened
+	sky map - two runs compared) */
 	uniforms[0][0] = h2_water_env("HALO_H2_WATER_BUMP", 0.02f);
 	/* (the copy upside down to the fragment's place: GL's to
 	gl_FragCoord, and on the Vita's hardware the GXM device's to its WPOS too
@@ -1590,17 +1590,10 @@ static boolean h2_water_pass_draw(struct transparent_geometry_group *group,
 	return FALSE;
 }
 
-/* (the pass's fragment programs, for a device's check that each compiles
-for it: 0 the 2D reflection's, 1 the cube's, NULL past them) */
-char const *rasterizer_halo2_water_program_source(int index)
-{
-	return index == 0 ? h2_water_fragment_source : index == 1 ? h2_water_fragment_source_cube : NULL;
-}
-
 /* (port) Halo 3 mode: a made Halo 3 level's water (h3_level.c flags it:
 bit 9, which of the level's waters in bits 12 to 14) drawn by Halo 3's own
-water shading (Project Ark's h3_water_pass_draw, the desktop's; spec
-h3/render-frame.md RF-4 and PV-12, the rest INFERRED) on the map's own values -
+water shading (Project Ark's h3_water_pass_draw, the desktop's; measured
+in the original game, the rest inferred) on the map's own values -
  - the waves: the wave slope array's slices (tex0, a sheet of them 4 across,
    two slices blended by time_warp) read three times (the main waves, the
    auxiliary ones scrolled, the detail), weighed by the wave heights times
@@ -2001,6 +1994,15 @@ static char const h3_water_fragment_source[] =
 	"	fragment_color = vec4(sqrt(clamp(c, 0.0, h2u[7].w)), 1.0);\n"
 	"}\n";
 
+/* the water passes' fragment programs, for a device that makes them ahead
+and for its shader check: Halo 2's, its form with a cube, Halo 3's; NULL past
+them */
+char const *rasterizer_halo2_water_program_source(int index)
+{
+	return index == 0 ? h2_water_fragment_source : index == 1 ? h2_water_fragment_source_cube :
+		index == 2 ? h3_water_fragment_source : NULL;
+}
+
 static void h3_water_stage(int stage, boolean wrap, boolean mips)
 {
 	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_ADDRESSU, wrap ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
@@ -2142,8 +2144,10 @@ void rasterizer_halo2_water_begin(struct transparent_geometry_group const *group
 	(void)group;
 	halo2_water_pass = halo2_mode_active() && TEST_FLAG(water->flags, _shader_transparent_water_h2_pass_bit) &&
 		!HALO2_WATER_ENV_ONCE("HALO_H2_WATER_PASS_OFF") && halo_custom_fragment_program && rasterizer_halo2_copy_screen();
+	/* (a device with the pass's textures: the depth buffer's copy and the device's own stages at a slot, the ripples'
+	image - a renderer that sets the slots alone draws the water as before) */
 	halo3_water_pass = !halo2_water_pass && TEST_FLAG(water->flags, _shader_transparent_water_h3_pass_bit) && halo3_mode_active() &&
-		halo_custom_fragment_program && halo_custom_fragment_extra && rasterizer_halo2_copy_screen();
+		halo_custom_fragment_program && halo_custom_fragment_extra && halo_custom_fragment_image && rasterizer_halo2_copy_screen();
 }
 
 boolean rasterizer_halo2_water_draw(struct transparent_geometry_group const *group,
