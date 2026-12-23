@@ -931,12 +931,10 @@ symbols in this file:
 #include "interface/ui_widget_instance.h"
 #include "saved games/saved_game_files.h"
 #include "saved games/player_profile_list.h" /* port: the profile list's start */
-#ifdef HALO_64BIT
 /* port: (saved games/playlist_profile.h's, whose other prototypes this unit
-declares its own way; the 64-bit build takes no implicit declarations) */
+declares its own way) */
 boolean playlist_profile_get_options(long playlist_profile_index, struct game_variant_options *options);
 boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *modes);
-#endif
 #include "text/unicode.h"
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "halo_console_features.h" /* port: HALO_GUIDE */
@@ -1123,7 +1121,7 @@ static boolean ui_widget_port_map_hostable(
 
 	if (!cache_files_map_host_refused(map_name, message, sizeof(message)))
 		return TRUE;
-	platform_show_message("Halo: map blocked", message);
+	platform_show_message("Map blocked", message);
 	return FALSE;
 }
 
@@ -6506,6 +6504,10 @@ static boolean multiplayer_level_select(
 	{
 		return FALSE;
 	}
+	/* port: nor an MCC map that can't be played here: said, and the list
+	stays (mcc_ui.c) */
+	if (!mcc_ui_map_pick(map_name, event ? event->controller_index : 0))
+		return FALSE;
 	/* port: nor a map this machine does not have: said, and the list stays */
 	if (!ui_widget_port_map_installed(map_name))
 		return FALSE;
