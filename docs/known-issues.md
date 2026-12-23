@@ -51,7 +51,6 @@ Found something that isn't here? Post it in #bug-reports on the
   with no animations or sounds.
 - With MCC's files, the announcer is silent.
 - A turret torn off its stand is held without its carry pose.
-- With MCC's files, Spartan armor is shaded too dark.
 - Some round games play only one round, and saved game types aren't read
   yet.
 - Spike and firebomb grenade fragments can land differently on each
