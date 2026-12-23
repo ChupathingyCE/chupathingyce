@@ -13,9 +13,13 @@ any of its objects is made.
 
 /* ---------- prototypes/MUTATOR_TAGS.C */
 
-/* (scenario_tags_load) a map's tags loaded: none of them edited, so the next
-play makes its edits afresh rather than undoing another map's */
+/* (scenario_tags_load) a map's tags loading: the last game's edits are not in
+these tags, so they are forgotten rather than undone into memory that is no
+longer the map's. Hooked once before the three load paths (MCC, Custom
+Edition and Xbox) branch */
 void mutator_tags_loaded(void);
+/* (scenario_tags_unload) the map's tags going: the same */
+void mutator_tags_unloaded(void);
 /* the edits made undone, in reverse order */
 void mutator_tags_undo(void);
 /* the last edits undone, then these made: an edit of a tag, element or tag

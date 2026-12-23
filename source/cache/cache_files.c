@@ -946,6 +946,15 @@ void scenario_tags_unload(
 		mods_tags_unloaded();
 	}
 #endif
+#ifdef HALO_PORT_MUTATORS
+	/* port: and a mutator's edits in them are forgotten, the tags they were
+	made in going (port/linux/game/mutator_tags.c) */
+	{
+		extern void mutator_tags_unloaded(void);
+
+		mutator_tags_unloaded();
+	}
+#endif
 #ifdef HALO_CUSTOM_EDITION
 	/* port: what an OpenSauce map changed put back (port/common/modes/opensauce/game/opensauce_map.c) */
 	opensauce_map_unloaded();
@@ -2284,6 +2293,18 @@ long scenario_tags_load(
 	cache_file_loaded_name[sizeof(cache_file_loaded_name) - 1] = 0;
 	texture_cache_open();
 	sound_cache_open();
+#ifdef HALO_PORT_MUTATORS
+	/* port: a map's tags are loading, so a mutator's edits in the last
+	map's are forgotten rather than undone into memory that is no longer
+	the map's (port/linux/game/mutator_tags.c). Once here, before the MCC,
+	Custom Edition and Xbox paths below branch, so that all three are
+	covered by one hook */
+	{
+		extern void mutator_tags_loaded(void);
+
+		mutator_tags_loaded();
+	}
+#endif
 	if (mcc_level_name(scenario_name))
 	{
 		cache_file_globals.tag_header = mcc_cache_tags_load(scenario_name, &cache_file_globals.header);

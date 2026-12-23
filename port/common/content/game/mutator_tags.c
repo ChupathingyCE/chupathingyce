@@ -465,9 +465,91 @@ static boolean mutator_tags_number_set(struct mutator_tag_field const *field, vo
 	}
 }
 
+/* a name put in a field: one of an enum's values, some of flags' bits, or a
+tag of the field's group.
+
+A reference gets its index alone. GulchCE also writes the name pointer, which
+is safe where a tag's pointers are host pointers but not here: in the 64-bit
+builds tag_reference's name is an XPTR, a 32-bit Xbox address, and a host
+pointer written there is the trap risk 1 describes. The game loads a
+reference by its index, and the name is the authored one, so leaving it is
+both safe and truthful about what the map says. */
+static boolean mutator_tags_name_set(struct mutator_tag_field const *field, void *element, char const *text)
+{
+	void *address = (byte *)element + field->offset;
+
+	switch (field->type)
+	{
+		case _mutator_field_enum:
+		{
+			long value = mutator_tag_name_find(field, text, (long)strlen(text));
+
+			if (value == NONE || field->size != sizeof(short) ||
+				!mutator_tags_undo_keep(address, field->size))
+				return FALSE;
+			*(short *)address = (short)value;
+			return TRUE;
+		}
+		case _mutator_field_flags:
+		{
+			unsigned long bits = 0;
+			char const *one = text;
+
+			while (*one)
+			{
+				char const *comma = strchr(one, ',');
+				long length = comma ? (long)(comma - one) : (long)strlen(one);
+
+				if (length)
+				{
+					long value = mutator_tag_name_find(field, one, length);
+
+					if (value == NONE || value >= 32)
+						return FALSE;
+					bits |= 1UL << value;
+				}
+				one = comma ? comma + 1 : one + length;
+			}
+			if (!mutator_tags_undo_keep(address, field->size))
+				return FALSE;
+			if (field->size == sizeof(unsigned long))
+				*(unsigned long *)address = bits;
+			else if (field->size == sizeof(word))
+			{
+				if (bits > 0xFFFF)
+					return FALSE;
+				*(word *)address = (word)bits;
+			}
+			else
+				return FALSE;
+			return TRUE;
+		}
+		case _mutator_field_reference:
+		{
+			struct tag_reference *reference = (struct tag_reference *)address;
+			long index = text[0] ? tag_loaded(field->group_tag, text) : NONE;
+
+			if (text[0] && index == NONE)
+				return FALSE;
+			if (!mutator_tags_undo_keep(&reference->index, (long)sizeof(reference->index)))
+				return FALSE;
+			reference->index = index;
+			return TRUE;
+		}
+		default:
+			return FALSE;
+	}
+}
+
 /* ---------- public code */
 
 void mutator_tags_loaded(void)
+{
+	mutator_tags.undo_count = 0;
+	mutator_tags.tags_loaded_since = TRUE;
+}
+
+void mutator_tags_unloaded(void)
 {
 	mutator_tags.undo_count = 0;
 	mutator_tags.tags_loaded_since = TRUE;
@@ -729,10 +811,21 @@ boolean mutator_tags_play(byte const *edits, long size)
 				continue;
 			}
 		}
+		else if (kind == _mutator_tag_edit_text)
+		{
+			if (!mutator_tags_name_set(field, element, text))
+			{
+				mutator_tags_pass_over(group, tag, path,
+					"its name is not one of the field's, or names a tag the map has not");
+				continue;
+			}
+		}
 		else
 		{
-			/* names and copies wait for the rest of this phase */
-			mutator_tags_pass_over(group, tag, path, "this build does not set it from a name or a copy yet");
+			/* a copy makes new elements of a block, which must be allocated
+			inside the Xbox window in the 64-bit builds: that is risk 1, and
+			it waits for its prototype */
+			mutator_tags_pass_over(group, tag, path, "this build does not copy a block's elements yet");
 			continue;
 		}
 		mutator_tags.made++;
