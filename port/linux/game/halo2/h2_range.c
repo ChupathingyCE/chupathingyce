@@ -366,7 +366,7 @@ H2_ALIGN void h2_range_damage(long object_index, struct damage_data const *damag
 	/* (in units of the object's maximum vitality, so both engines' numbers are alike) */
 	/* (what was there to take: a body past empty is not damage dealt) */
 	/* (and from what was left: a body already past empty - a second hit in the killing tick - takes nothing more;
-	round 1's needler kill summed -507 for its pull from those - the audit's C4) */
+	a needler kill once summed -507 for its pull from those) */
 	if (shield_before < 0.0f)
 		shield_before = 0.0f;
 	if (body_before < 0.0f)
@@ -479,7 +479,7 @@ static long tag_find_named(long group, char const *needle)
 	struct tag_iterator tags;
 	long tag_index, found = NONE;
 
-	/* (h2-r5: a whole name first - "h2\vehicles\warthog" is also the start of the gauss hog's) */
+	/* (a whole name first - "h2\vehicles\warthog" is also the start of the gauss hog's) */
 	tag_iterator_new(&tags, group);
 	while ((tag_index = tag_iterator_next(&tags)) != NONE)
 	{
@@ -506,8 +506,8 @@ static void face_object(long object_index, real_point3d const *at, real degrees)
 	real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
 	real_point3d position;
 
-	/* (h2-build3: "face=strike:N" - 3000 + N: the strike direction (from the player to the thing) turned by N degrees, so
-	the angle between a strike from the player and the thing's facing is N - spec h2/combat-damage.md D-17's measure) */
+	/* ("face=strike:N" - 3000 + N: the strike direction (from the player to the thing) turned by N degrees, so
+	the angle between a strike from the player and the thing's facing is N - the measure used against the original game) */
 	if (degrees >= 2000.0f)
 		yaw = (real)atan2(at->y - R.origin.y, at->x - R.origin.x) + (degrees - 3000.0f) * (real)(3.14159265358979 / 180.0);
 	else if (degrees >= 1000.0f)
@@ -914,7 +914,7 @@ static boolean object_refill(long object_index)
 
 /* "trace NAME|player TICKS [press=fire|melee|grenade|jump|reload@TICK:HOLD,...]": every tick something changes, a line
 with the tick, the object's shield and body points, its place and speed, and (the player) its weapon's rounds and its
-grenades - the same numbers h2-game's xemu reader takes from the retail game, for timings and damage over time */
+grenades - the same numbers a memory reader takes from the retail game, for timings and damage over time */
 static struct { long object_index; long start, ticks; char name[32]; char last[300]; char presses[160]; char aimat[32]; float aimz; char plast[400]; float pitch; int have_pitch; char also[32]; } TR = { NONE };
 static int trace_press_now(long t, char const *what)
 {
@@ -955,7 +955,7 @@ static void aim_point_of(struct range_thing const *thing, char const *aim, real_
 			*point = marker.matrix.position;
 		return;
 	}
-	/* (aim=z:H: H wu above its feet, as h2-game's xemu runs aim - tools/combat.py CHEST) */
+	/* (aim=z:H: H wu above its feet, as the retail runs aim at the chest) */
 	if (!strncmp(aim, "z:", 2))
 	{
 		object_get_origin(thing->object_index, point);
@@ -1122,7 +1122,7 @@ static boolean test_fire_update(void)
 			platform_log("range: target %s: %s, shield %.1f body %.1f, centre %.2f above its feet, radius %.2f", F.target, tag_get_name(o->definition_index),
 				(double)T.maximum_shield, (double)T.maximum_body, (double)(o->object.bounding_sphere_center.z - feet.z), (double)o->object.bounding_sphere_radius);
 			{
-				/* (its nodes' heights above its feet: the head's against the retail game's, h2-game round 1) */
+				/* (its nodes' heights above its feet: the head's against the retail game's) */
 				real_matrix4x3 *nodes = object_get_node_matrices(thing->object_index);
 				struct object_definition *od = object_definition_get(o->definition_index);
 				char heights[400] = "";
@@ -1512,12 +1512,12 @@ struct test_watch
 	long start;
 	real_point3d last;
 	boolean have_last;
-	/* (audit13) orders=NAME: the squad's orders set right after it is placed; moves=T:X,Y,Z;...: the player stood
+	/* orders=NAME: the squad's orders set right after it is placed; moves=T:X,Y,Z;...: the player stood
 	at X Y Z at second T of the watch (allies following the player) - a "player" row each second */
 	char orders[48];
 	int move_count, move_next;
 	struct { float t, x, y, z; } moves[16];
-	/* (audit14) quiet=GROUP: that squad group erased each second of the watch (a quiet test: the level's scripts go on
+	/* quiet=GROUP: that squad group erased each second of the watch (a quiet test: the level's scripts go on
 	placing its squads) */
 	char quiet[48];
 };
@@ -1677,7 +1677,7 @@ static boolean test_watch_squad_update(void)
 		(void)line;
 		if (n > 0)
 		{
-			/* (as ours' damage_object does - h2_scripts.c: the shield and body depleted, a death by damage) */
+			/* (as this port's damage_object does - h2_scripts.c: the shield and body depleted, a death by damage) */
 			short k;
 
 			for (k = 0; k < n; k++)
@@ -1905,7 +1905,7 @@ static boolean test_watch_squad_update(void)
 
 /* (watch, fight) every animation an actor starts that is not plain locomotion - a dive, an evade, a surprise, a throw, a
 gesture, a melee, a mode of its own (flee, panic, stunned, cower ...) - one row each to range-track.tsv:
-"anim TICK S UNIT CHANNEL NAME ACTION" (the special behaviours' tables, ~/halo-test-out/behav10-runs) */
+"anim TICK S UNIT CHANNEL NAME ACTION" (for the special behaviours' tables) */
 static struct { long actor; char base[64], action[64]; } range_anim_seen[64];
 
 static boolean range_anim_plain(char const *name)
@@ -2236,7 +2236,7 @@ static boolean line_start(char const *line)
 	}
 	if (!strcmp(word, "wait"))
 		return TRUE;
-	/* (h2-r5, R4-C2/C4) "put NAME X Y Z": a layout thing moved to that point (its connection to the map made again, so an
+	/* "put NAME X Y Z": a layout thing moved to that point (its connection to the map made again, so an
 	area of effect finds it there); "blast EFFECT X Y Z": the damage effect (a tag name or part of one, 'jpt!') goes off
 	at that point as an explosion would (no owner), the targets' vitality before and after logged ("range: blast") */
 	if (!strcmp(word, "put"))
@@ -2254,6 +2254,33 @@ static boolean line_start(char const *line)
 			object_get(thing->object_index)->object.translational_velocity.k = 0.0f;
 			platform_log("range: put %s at %.3f %.3f %.3f (cluster %d)", name, at.x, at.y, at.z,
 				(int)object_get(thing->object_index)->object.location.cluster_index);
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "roll"))
+	{
+		/* "roll NAME DEG": a layout thing turned DEG degrees about its forward and stilled (180: on its roof, 90: on its side) */
+		char name[32];
+		float degrees;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f", name, &degrees) == 2 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index))
+		{
+			struct object_datum *object = object_get(thing->object_index);
+			real_vector3d forward = object->object.forward, up = object->object.up;
+			real_point3d at = object->object.position;
+			real angle = degrees * (real)(3.14159265358979 / 180.0);
+
+			rotate_vector_about_axis(&up, &forward, (real)sin(angle), (real)cos(angle));
+			normalize3d(&up);
+			at.z += 1.0f;
+			object_set_position(thing->object_index, &at, &forward, &up);
+			object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+			object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
+			/* (woken, so it falls to the ground) */
+			object->object.flags &= ~FLAG(_object_at_rest_bit);
+			platform_log("range: roll %s %.0f: up %.3f %.3f %.3f", name, degrees, (double)up.i, (double)up.j, (double)up.k);
 		}
 		return FALSE;
 	}
@@ -2303,11 +2330,11 @@ static boolean line_start(char const *line)
 			platform_log("range: blast: no damage effect \"%s\" or no point", what);
 		return FALSE;
 	}
-	/* (h2-build2, spec h2 round 2) "killchar SQUAD PREFIX": the level squad's actors whose character starts with PREFIX
-	killed as by damage (unit_kill - not ai_kill, which a leader's Grunts ignore): ai-grunt.md G-F1's leader kill.
-	"blastat EFFECT NAME DX DY DZ": "blast" at a layout thing's origin + (DX, DY, DZ) - combat-damage.md D-12/D-14's
+	/* "killchar SQUAD PREFIX": the level squad's actors whose character starts with PREFIX
+	killed as by damage (unit_kill - not ai_kill, which a leader's Grunts ignore): a Grunt leader's death, as tested in the original game.
+	"blastat EFFECT NAME DX DY DZ": "blast" at a layout thing's origin + (DX, DY, DZ) - the original game's damage tests'
 	distances from the unit's origin */
-	/* (h2-build2) "place SQUAD" / "erase SQUAD": a level squad placed at its own starting points (as ai_place) / erased */
+	/* "place SQUAD" / "erase SQUAD": a level squad placed at its own starting points (as ai_place) / erased */
 	if (!strcmp(word, "place") || !strcmp(word, "erase"))
 	{
 		char squad[48];
@@ -2336,7 +2363,7 @@ static boolean line_start(char const *line)
 				platform_log("range: killchar %s: %s (unit %08lx)", squad, slash ? slash + 1 : name, (unsigned long)actor->meta.unit_index);
 				track_line("event\t%ld\t0\t%s\tkillchar %s %08lx", (long)game_time_get(), squad, slash ? slash + 1 : name,
 					(unsigned long)actor->meta.unit_index);
-				/* (h2-build3: killed by the player's battle-rifle round with kill-instantly, as the spec's runs kill the
+				/* (killed by the player's battle-rifle round with kill-instantly, as the original game's tests kill the
 				leader with the BR - unit_kill's act of god never came for an actor asleep in the object sleep, and a
 				death by damage is credited to the player; falls back to unit_kill) */
 				{
@@ -2373,7 +2400,7 @@ static boolean line_start(char const *line)
 		}
 		return FALSE;
 	}
-	/* (h2-bugfix1, tests: "blastplayer EFFECT dx dy dz" - a blast beside the player, for the damage flash) */
+	/* (tests: "blastplayer EFFECT dx dy dz" - a blast beside the player, for the damage flash) */
 	if (!strcmp(word, "blastplayer"))
 	{
 		char what[160] = "", *plus;
@@ -2480,6 +2507,114 @@ static boolean line_start(char const *line)
 			TR.object_index = thing->object_index;
 		TR.start = game_time_get();
 		return TR.object_index != NONE;
+	}
+	/* "seat P THING SEAT": player P (absolute index, a bot or the player) put
+	in a layout thing's seat at once; "killplayer P BY Q": player P's unit
+	killed by damage player Q's unit dealt (Q's kill, as from his seat);
+	"stats": each player's kills, assists and deaths in the log */
+	if (!strcmp(word, "seat") || !strcmp(word, "killplayer") || !strcmp(word, "stats"))
+	{
+		struct data_iterator players;
+		struct player_datum *player, *victim = NULL, *killer = NULL;
+		long who = NONE, by = NONE, seat = 0;
+		char name[32] = "";
+		struct range_thing *thing = NULL;
+
+		if (!strcmp(word, "seat") && sscanf(line, "%*s %ld %31s %ld", &who, name, &seat) < 3)
+			return FALSE;
+		if (!strcmp(word, "killplayer") && sscanf(line, "%*s %ld by %ld", &who, &by) < 2)
+			return FALSE;
+		data_iterator_new(&players, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&players)) != NULL)
+		{
+			long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(players.datum_index);
+
+			if (absolute == who)
+				victim = player;
+			if (absolute == by)
+				killer = player;
+			if (!strcmp(word, "stats"))
+				platform_log("range: stats player %ld team %d: kills %d assists %d deaths %d", absolute, (int)player->team_index,
+					(int)player->statistics.kills[0], (int)player->statistics.assists[0], (int)player->statistics.deaths);
+		}
+		if (!strcmp(word, "seat"))
+		{
+			if (victim && victim->unit_index != NONE && (thing = thing_find(name)) != NULL && thing->object_index != NONE)
+				platform_log("range: seat player %ld in %s seat %ld: %s", who, name, seat,
+					unit_enter_seat_ignoring_enemies(victim->unit_index, thing->object_index, (short)seat) ? "in" : "refused");
+			else
+				platform_log("range: seat player %ld in %s seat %ld: no such player or thing", who, name, seat);
+		}
+		if (!strcmp(word, "killplayer") && victim && killer && victim->unit_index != NONE && killer->unit_index != NONE)
+		{
+			long victim_unit = victim->unit_index, killer_unit = killer->unit_index;
+			struct damage_data damage;
+			long effect = tag_find_named('jpt!', "melee");
+			struct object_datum *o;
+
+			if (effect != NONE && (o = object_try_and_get(victim_unit)) != NULL)
+			{
+				damage_data_new(&damage, effect);
+				damage.origin = damage.epicenter = object_get(killer_unit)->object.position;
+				damage.owner_object_index = killer_unit;
+				damage.owner_player_index = unit_get(killer_unit)->unit.player_index;
+				damage.owner_team_index = object_get(killer_unit)->object.owner_team_index;
+				damage.scale = 1.0f;
+				SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE);
+				scenario_location_from_point(&damage.location, &damage.epicenter);
+				o->object.shield_vitality = 0.0f;
+				object_cause_damage(&damage, victim_unit, NONE, NONE, NONE, NULL);
+			}
+			platform_log("range: killplayer %ld by %ld (%s): %s", who, by, effect != NONE ? tag_get_name(effect) : "no damage effect",
+				(o = object_try_and_get(victim_unit)) == NULL || TEST_FLAG(o->object.damage_flags, _object_dead_bit) ? "dead" : "alive");
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "cmd"))
+	{
+		/* "cmd COMMAND...": a harness or console command (@board 0 warthog 0) */
+		char const *rest = line + strspn(line, " \t") + 3;
+
+		rest += strspn(rest, " \t");
+		if (*rest)
+			h2_range_inject(rest, 1);
+		return FALSE;
+	}
+	if (!strcmp(word, "shot"))
+	{
+		/* "shot NAME": a screenshot NAME.png (the harness's @shot) */
+		char name[64], command[80];
+
+		if (sscanf(line, "%*s %63s", name) == 1)
+		{
+			snprintf(command, sizeof(command), "@shot %s", name);
+			h2_range_inject(command, 1);
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "standby"))
+	{
+		/* "standby NAME D BEARING": the player put on the ground D wu from a layout thing's centre, BEARING degrees left
+		of its heading, facing it */
+		char name[32];
+		float d, bearing;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f %f", name, &d, &bearing) == 3 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index) && player_unit_get())
+		{
+			struct object_datum *object = object_get(thing->object_index);
+			real heading = (real)atan2(object->object.forward.j, object->object.forward.i) + bearing * (real)(3.14159265358979 / 180.0);
+			real_point3d at = object->object.bounding_sphere_center;
+
+			at.x += d * (real)cos(heading);
+			at.y += d * (real)sin(heading);
+			if (!ground_at(&at, 2.0f))
+				at.z = object->object.position.z;
+			player_stand(&at, heading + (real)3.14159265358979);
+			platform_log("range: standby %s %.2f %.0f: at %.3f %.3f %.3f", name, d, bearing, (double)at.x, (double)at.y, (double)at.z);
+		}
+		return FALSE;
 	}
 	if (!strcmp(word, "stand"))
 	{
@@ -2613,7 +2748,7 @@ static boolean line_start(char const *line)
 	}
 	if (!strcmp(word, "devlog"))
 	{
-		/* "devlog NAME [EVERY]" (audit13): a "dev" row to range-track.tsv every EVERY ticks (1) - the named scenario
+		/* "devlog NAME [EVERY]": a "dev" row to range-track.tsv every EVERY ticks (1) - the named scenario
 		object's device position and the player's origin (the door probe: tests/door_*.txt); "devlog off" stops */
 		char name[48] = "";
 
@@ -2632,7 +2767,7 @@ static boolean line_start(char const *line)
 	}
 	if (!strcmp(word, "bipeds"))
 	{
-		/* "bipeds" (audit14, ours): a "biped" row to range-track.tsv for each living biped but the player's - its tag,
+		/* "bipeds" (this port only): a "biped" row to range-track.tsv for each living biped but the player's - its tag,
 		where it is, its actor and team (what a quiet test left alive) */
 		struct object_iterator iterator;
 		struct object_datum *object;
@@ -2658,7 +2793,7 @@ static boolean line_start(char const *line)
 			track_line("biped\t%ld\t%s\t%.2f\t%.2f\t%.2f\tactor %lx\tteam %d\tvitality %.1f/%.1f\t%s", (long)game_time_get(), tag_get_name(object->definition_index),
 				(double)object->object.position.x, (double)object->object.position.y, (double)object->object.position.z,
 				(unsigned long)unit->unit.actor_index, (int)object->object.owner_team_index,
-				/* (h2-build2: its maximum body / shield and its actor variant - combat-damage.md D-11b's Legendary vitality) */
+				/* (its maximum body / shield and its actor variant - the Legendary vitality) */
 				(double)object->object.maximum_body_vitality, (double)object->object.maximum_shield_vitality,
 				unit->unit.actor_index != NONE && actor_try_and_get(unit->unit.actor_index) &&
 					actor_get(unit->unit.actor_index)->meta.variant_definition_index != NONE ?
@@ -2668,13 +2803,13 @@ static boolean line_start(char const *line)
 	}
 	if (!strcmp(word, "hs"))
 	{
-		/* "hs LINE": a console line (ours: the script compiler's; the real runner sends it to the tag test's console) */
+		/* "hs LINE": a console line (this port: the script compiler's; the real runner sends it to the tag test's console) */
 		hs_compile_and_evaluate(line + 3);
 		return FALSE;
 	}
 	if (!strcmp(word, "regions"))
 	{
-		/* "regions NAME" (ours, debug): the layout object's 16 regions - permutation, damage (of 255) and destroyed flag */
+		/* "regions NAME" (this port only, debug): the layout object's 16 regions - permutation, damage (of 255) and destroyed flag */
 		char name[32], buf[512];
 		struct range_thing *t;
 		struct object_datum *object;
@@ -2697,7 +2832,7 @@ static boolean line_start(char const *line)
 	}
 	if (!strcmp(word, "markers"))
 	{
-		/* "markers NAME MARKER..." (ours, debug): each instance of the named markers - node, world position, and
+		/* "markers NAME MARKER..." (this port only, debug): each instance of the named markers - node, world position, and
 		the position in the object's own frame (forward, left, up from its origin) */
 		char name[32], marker_names[4][48];
 		struct range_thing *t;
@@ -2764,8 +2899,8 @@ static boolean line_start(char const *line)
 		}
 		return FALSE;
 	}
-	/* "rounds LOADED [RESERVE]": the player's weapon's first magazine set (round 2: the retail runs wrote the
-	magazine of the host's weapon in xemu's memory the same way - a battle rifle with 1 or 2 rounds loaded, a
+	/* "rounds LOADED [RESERVE]": the player's weapon's first magazine set (the retail runs wrote the
+	magazine of the host's weapon in the emulator's memory the same way - a battle rifle with 1 or 2 rounds loaded, a
 	needler with N needles) */
 	if (!strcmp(word, "rounds"))
 	{
@@ -2832,7 +2967,7 @@ static boolean line_update(void)
 			if (!player_unit_get())
 				return TRUE;
 			hs_runtime_end_all_threads();
-			/* (a Halo 2 campaign level's scripts asleep for good - HALO_H2_RANGE_SCRIPTS=1 keeps them running, as before audit16) */
+			/* (a Halo 2 campaign level's scripts asleep for good - HALO_H2_RANGE_SCRIPTS=1 keeps them running, as before) */
 			if (h2_ai_running() && !(getenv("HALO_H2_RANGE_SCRIPTS") && atoi(getenv("HALO_H2_RANGE_SCRIPTS"))))
 				platform_log("range: %ld script threads put to sleep", hs_runtime_sleep_all_script_threads());
 			hs_compile_and_evaluate("ai_erase_all");
@@ -2896,7 +3031,7 @@ static boolean line_update(void)
 		real_point3d at;
 		long rounds = -1, reserve = -1;
 		int frags = -1, plasmas = -1, mag_state = -1, mag_timer = -1;
-		/* (round 4: the unit's control flags, its melee ticks (bipeds), grenade throw state, the weapon's
+		/* (the unit's control flags, its melee ticks (bipeds), grenade throw state, the weapon's
 		trigger 0 state and flags - to see what a press inside a burst does) */
 		unsigned long ctl = 0, trig_flags = 0;
 		int melee_ticks = -1, throw_state = -1, trig_state = -1, no_melee = -1;
@@ -2956,9 +3091,11 @@ static boolean line_update(void)
 			(trace_press_now(t, "crouch") ? FLAG(_unit_control_crouch_modifier_bit) : 0) |
 			(trace_press_now(t, "grenade") ? FLAG(_unit_control_throw_grenade_bit) : 0) |
 			(trace_press_now(t, "reload") ? FLAG(_unit_control_weapon_reload_bit) : 0) |
-			/* (melee: the player's melee button sets the unit's "use equipment" bit - player_control.c; round 1's
+			/* (melee: the player's melee button sets the unit's "use equipment" bit - player_control.c; an earlier
 			test_input_hold_melee alone never reached the unit) */
-			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0);
+			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0) |
+			/* (action: the action button - a seat, a pick up, a flip) */
+			(trace_press_now(t, "action") ? FLAG(_unit_control_action_bit) : 0);
 		range_forward_now = trace_press_now(t, "run") ? 1.0f : 0.0f;
 		{
 			extern void test_input_hold_melee(int hold);
@@ -2996,6 +3133,13 @@ static boolean line_update(void)
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
 			rounds, reserve, frags, plasmas, mag_state, mag_timer, ctl, melee_ticks, throw_state, trig_state, trig_flags, no_melee);
+		/* (a biped's seat: riding or not) */
+		if (o->object.type == _object_type_biped)
+			snprintf(line + strlen(line), sizeof(line) - strlen(line), " riding %s", o->object.parent_object_index != NONE ? "yes" : "no");
+		/* (a vehicle's up and spin: a flip back over, a roll) */
+		if (o->object.type == _object_type_vehicle)
+			snprintf(line + strlen(line), sizeof(line) - strlen(line), " up %.3f spin %.3f", (double)o->object.up.k,
+				(double)magnitude3d(&o->object.angular_velocity) * RANGE_TICKS_PER_SECOND);
 		if (TR.also[0])
 		{
 			struct range_thing *also = thing_find(TR.also);
@@ -3197,9 +3341,10 @@ H2_ALIGN void h2_range_command(char const *text)
 				{
 					struct device_datum *device = (struct device_datum *)object;
 
-					platform_log("range: object %08lx %s: body %.3f damage flags %lx, power %.3f position %.4f",
+					platform_log("range: object %08lx %s: body %.3f damage flags %lx, power %.3f position %.4f, flags %lx at %.2f %.2f %.2f",
 						(unsigned long)object_index, tag_get_name(object->definition_index), object->object.body_vitality,
-						(unsigned long)object->object.damage_flags, device->device.power, device->device.position);
+						(unsigned long)object->object.damage_flags, device->device.power, device->device.position,
+						(unsigned long)object->object.flags, object->object.position.x, object->object.position.y, object->object.position.z);
 				}
 				else
 				{

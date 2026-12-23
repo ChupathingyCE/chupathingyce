@@ -4584,7 +4584,7 @@ static void hs_runtime_collect_volumes(
 			return;
 		}
 	}
-	if (!negated && (!strncmp(name, "vehicle_test_seat", 17) || !strcmp(name, "unit_in_vehicle")))
+	if (!negated && (!strncmp(name, "vehicle_test_seat", 17) || !strcmp(name, "unit_in_vehicle") || !strcmp(name, "player_in_vehicle")))
 	{
 		/* (a vehicle named first - Halo CE's (vehicle_test_seat_list
 		banshee_1 "B-driver" (players)), c40's end -: -100 - its name's
@@ -5258,7 +5258,6 @@ long hs_runtime_waited_object_values(
 				long condition = hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index;
 
 				hs_runtime_collect_object_values(condition, names, kinds, values, &count, maximum, 0);
-				{ static int n; char text[300]; if (n++ < 6) { hs_runtime_expression_text(condition, text, sizeof(text), 0); platform_log("XOV %s: %ld found in %s", hs_thread_format(thread_index), count - before, text); } }
 				for (k = before; k < count; k++)
 					scripts[k] = thread->type == _hs_thread_type_script ? hs_thread_format(thread_index) : "";
 				break;
@@ -5368,7 +5367,7 @@ void hs_runtime_log_threads(
 	}
 }
 
-/* (h2-play, the play harness: h2_play.c) the stand-in functions an
+/* (the play harness: h2_play.c) the stand-in functions an
 expression calls (h2_scripts.c's functions with no Halo 2 behaviour here),
 by name into text */
 boolean h2_scripts_function_is_stand_in(short function_index);
@@ -5401,7 +5400,7 @@ static void hs_runtime_stand_ins(
 		hs_runtime_stand_ins(child, text, size, depth + 1);
 }
 
-/* (h2-play's device census) every call in the scenario's scripts of a
+/* (the play harness's device census) every call in the scenario's scripts of a
 device_ or object_ function whose first argument is an object's name: the
 function's name and the name's index, given to the callback; how many */
 long hs_runtime_play_device_calls(
@@ -5433,7 +5432,7 @@ long hs_runtime_play_device_calls(
 	return count;
 }
 
-/* (h2-play) every script thread sleeping in a sleep_until: its script's
+/* (the play harness) every script thread sleeping in a sleep_until: its script's
 name ("" a command script's), the condition's text and the stand-in
 functions it calls, given to the callback; how many */
 long hs_runtime_play_waits(
