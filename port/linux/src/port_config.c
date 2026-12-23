@@ -1549,6 +1549,10 @@ static const struct config_setting config_settings[] =
 	{ "controls_halo2.fire_left", _config_string, "\"\"", "HALO_H2_KEY_FIRE_LEFT", _environment_value,
 		_platform_desktop | _platform_unlisted,
 		"Halo 2's second weapon's fire. Empty uses the grenade key." },
+	{ "controls_halo2.reload_left", _config_string, "\"\"", "HALO_H2_KEY_RELOAD_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Reload Halo 2's second weapon alone. With a key here, the reload key\n"
+		"reloads the right weapon alone. Empty: the reload key reloads both." },
 	{ "controls_halo3.dual_wield", _config_string, "\"Left Shift\"", "HALO_H3_KEY_DUAL_WIELD", _environment_value,
 		_platform_desktop | _platform_unlisted,
 		"Halo 3's left hand: hold it over a weapon to pick it up as a second\n"
@@ -1556,9 +1560,47 @@ static const struct config_setting config_settings[] =
 	{ "controls_halo3.fire_left", _config_string, "\"\"", "HALO_H3_KEY_FIRE_LEFT", _environment_value,
 		_platform_desktop | _platform_unlisted,
 		"Halo 3's second weapon's fire. Empty uses the grenade key." },
+	{ "controls_halo3.reload_left", _config_string, "\"\"", "HALO_H3_KEY_RELOAD_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Reload Halo 3's second weapon alone. With a key here, the reload key\n"
+		"reloads the right weapon alone. Empty: the reload key reloads both." },
 	{ "controls_halo3.equipment", _config_string, "\"\"", "HALO_H3_KEY_EQUIPMENT", _environment_value,
 		_platform_desktop | _platform_unlisted,
 		"Use Halo 3's equipment. The flashlight key uses it too." },
+	/* ---- each game's own keys for [controls]' actions: empty (the default)
+	follows [controls], "None" is no key in that game (config_game_binding) */
+#define CONTROLS_GAME_KEY(name, variable) \
+	{ "controls_halo2." name, _config_string, "\"\"", "HALO_H2_KEY_" variable, _environment_value, \
+		_platform_desktop | _platform_unlisted, \
+		"Halo 2's own keys for this control. Empty uses [controls]'. \"None\" is no key." }, \
+	{ "controls_halo3." name, _config_string, "\"\"", "HALO_H3_KEY_" variable, _environment_value, \
+		_platform_desktop | _platform_unlisted, \
+		"Halo 3's own keys for this control. Empty uses [controls]'. \"None\" is no key." },
+	CONTROLS_GAME_KEY("move_forward", "MOVE_FORWARD")
+	CONTROLS_GAME_KEY("move_backward", "MOVE_BACKWARD")
+	CONTROLS_GAME_KEY("strafe_left", "STRAFE_LEFT")
+	CONTROLS_GAME_KEY("strafe_right", "STRAFE_RIGHT")
+	CONTROLS_GAME_KEY("jump", "JUMP")
+	CONTROLS_GAME_KEY("crouch", "CROUCH")
+	CONTROLS_GAME_KEY("fire", "FIRE")
+	CONTROLS_GAME_KEY("throw_grenade", "THROW_GRENADE")
+	CONTROLS_GAME_KEY("melee", "MELEE")
+	CONTROLS_GAME_KEY("reload", "RELOAD")
+	CONTROLS_GAME_KEY("zoom", "ZOOM")
+	CONTROLS_GAME_KEY("switch_weapon", "SWITCH_WEAPON")
+	CONTROLS_GAME_KEY("switch_grenade", "SWITCH_GRENADE")
+	CONTROLS_GAME_KEY("action", "ACTION")
+	CONTROLS_GAME_KEY("flashlight", "FLASHLIGHT")
+	CONTROLS_GAME_KEY("scoreboard", "SCOREBOARD")
+	CONTROLS_GAME_KEY("pause", "PAUSE")
+	CONTROLS_GAME_KEY("chat_all", "CHAT_ALL")
+	CONTROLS_GAME_KEY("chat_team", "CHAT_TEAM")
+	CONTROLS_GAME_KEY("chat_log", "CHAT_LOG")
+	CONTROLS_GAME_KEY("push_to_talk", "PUSH_TO_TALK")
+	CONTROLS_GAME_KEY("voice_channel", "VOICE_CHANNEL")
+	CONTROLS_GAME_KEY("vehicle_secondary_fire", "VEHICLE_SECONDARY_FIRE")
+	CONTROLS_GAME_KEY("walk", "WALK")
+#undef CONTROLS_GAME_KEY
 #endif
 
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -1724,6 +1766,11 @@ static const struct config_setting config_settings[] =
 		"player on each team. false waits for a second player, as on the Xbox." },
 	{ "game.unlock_all_levels", _config_boolean, "false", "HALO_UNLOCK_ALL_LEVELS", _environment_value, _platform_all | _platform_xbox,
 		"New profiles start with every campaign level unlocked." },
+	{ "game.weapon_tracking_fix", _config_boolean, "false", "HALO_WEAPON_TRACKING_FIX", _environment_value,
+		_platform_all | _platform_xbox,
+		"true: a new weapon starts with no tracked object. false (the default):\n"
+		"it starts tied to whatever object is in the first slot until a tracking\n"
+		"trigger finishes, as on the Xbox. No stock weapon has a tracking trigger." },
 	{ "game.language", _config_string, "\"\"", "HALO_LANGUAGE", _environment_value, _platform_all,
 		"The game's language: \"ja\", \"de\", \"fr\", \"es\" or \"it\". Leave it\n"
 		"empty for English." },
@@ -1856,6 +1903,12 @@ static const struct config_setting config_settings[] =
 		"games comes from. Its index is signed, so a copy of it elsewhere works\n"
 		"too. Leave it empty to turn it off: nothing is fetched from it and no\n"
 		"map is blocked." },
+	{ "network.spv3_news_url", _config_string, "\"https://raw.githubusercontent.com/Masterz1337/SPV3.4/main/news.json\"",
+		"HALO_NET_SPV3_NEWS_URL", _environment_value, _platform_all,
+		"SPV3's news and file list, as SPV3.4's own launcher reads them. The\n"
+		"setup screen shows the news and how many of your SPV3 files have\n"
+		"updates, and opens SPV3's page to get them. Leave it empty to turn it\n"
+		"off: nothing is fetched from it." },
 	/* (network.map_downloads's since v0.9.3: read while it isn't set, and
 	HALO_NET_PLAYLIST_DOWNLOADS over both, config_playlist_downloads) */
 	{ "network.playlist_downloads", _config_string, "\"ask\"", "HALO_NET_PLAYLIST_DOWNLOADS", _environment_value,
@@ -1888,6 +1941,10 @@ static const struct config_setting config_settings[] =
 	{ "network.chat_legacy", _config_boolean, "true", "HALO_NET_CHAT_LEGACY", _environment_value, _platform_all,
 		"In games you host, let OpenCE players chat too while network.chat is\n"
 		"on. Their own text chat is bridged in." },
+	{ "network.chat_announcer", _config_boolean, "false", "HALO_NET_CHAT_ANNOUNCER", _environment_value,
+		_platform_all,
+		"In games you host, the chat repeats the announcer's multi-kills and\n"
+		"sprees: \"Player1 got a Double Kill!\". Off, as retail had none." },
 	{ "network.opence_welcome", _config_boolean, "false", "HALO_NET_OPENCE_WELCOME", _environment_value,
 		_platform_all,
 		"In games you host, tell each OpenCE player once, in their chat, that\n"
@@ -2551,6 +2608,11 @@ static const struct config_setting config_settings[] =
 		"The test players shoot with the weapon they carry whose tag's name has\n"
 		"this in it (\"plasma pistol\"), else the one in their hands. A test host\n"
 		"gives the last player one lying about while they carry none." },
+	{ "debug.network_test_preview", _config_real, "0.0", "HALO_NETWORK_TEST_PREVIEW", _environment_value, _platform_all,
+		"With debug.network_test's join: seconds to look at a game under way\n"
+		"before joining it, its players as its host's roster preview says them\n"
+		"(an OpenCE host's, or ours: opence_wire.h), written to the log. 0\n"
+		"joins at once." },
 	{ "debug.network_test_vehicle", _config_real, "0.0", "HALO_NETWORK_TEST_VEHICLE", _environment_value, _platform_all,
 		"Seconds into a test game to seat the last player in a vehicle. 0 never\n"
 		"does." },
@@ -2862,8 +2924,9 @@ static const struct config_setting config_settings[] =
 		"\"<item id>:<title>\", for tests. Leave it empty for none." },
 	{ "debug.join_screen", _config_string, "\"\"", "HALO_JOIN_SCREEN_PREVIEW", _environment_value, _platform_desktop,
 		"The join screen (display.join_screen) over the main menu once, with\n"
-		"nothing joined, for tests and screenshots: \"connecting\" or\n"
-		"\"downloading\", then \":<game name>\" if you like. Leave it empty for none." },
+		"nothing joined, for tests and screenshots: \"connecting\",\n"
+		"\"downloading\" or \"password\" (a locked game's password box), then\n"
+		"\":<game name>\" if you like. Leave it empty for none." },
 	{ "debug.lobby_preview", _config_string, "\"\"", "HALO_LOBBY_PREVIEW", _environment_value, _platform_desktop,
 		"The game lobby over the main menu once, with sample players, for\n"
 		"tests and screenshots: \"hosted\", \"joined\", \"server\",\n"
@@ -3353,6 +3416,12 @@ struct config_value
 static struct config_value config_values[NUMBER_OF_CONFIG_SETTINGS];
 /* whether the file or the environment gives the setting a value */
 static int config_given[NUMBER_OF_CONFIG_SETTINGS];
+/* a title's value for this session (config_override, title_overrides.c),
+read in place of config_values' while it stands; and the Settings row's note
+for it. The player's value and config.toml are left as they are */
+static int config_overridden[NUMBER_OF_CONFIG_SETTINGS];
+static struct config_value config_override_values[NUMBER_OF_CONFIG_SETTINGS];
+static const char *config_override_notes[NUMBER_OF_CONFIG_SETTINGS];
 /* the settings an existing file would see change with this version's
 defaults, until the player is asked (config_find_new_defaults): 1 for one
 that follows the default (commented out, or not there), 2 for one that an
@@ -7778,6 +7847,9 @@ static const struct config_value *config_value(const char *name, enum config_typ
 		return &none;
 	}
 #endif
+	/* (a title's value for this session: config_override) */
+	if (config_overridden[index])
+		return &config_override_values[index];
 	return &config_values[index];
 }
 
@@ -7800,6 +7872,53 @@ int config_set(const char *name, const char *value)
 	config_change_count++;
 	config_unlock_and_say();
 	return 1;
+}
+
+int config_override(const char *name, const char *value, const char *note)
+{
+	long index = config_setting_index(name);
+
+	if (index < 0)
+		return 0;
+	/* (the file read first, as config_set does) */
+	config_value(name, config_settings[index].type);
+	pthread_mutex_lock(&config_lock);
+	config_override_values[index] = config_values[index];
+	config_set_from_text(&config_override_values[index], config_settings[index].type, value);
+	config_override_notes[index] = note;
+	config_overridden[index] = 1;
+	config_change_count++;
+	pthread_mutex_unlock(&config_lock);
+	return 1;
+}
+
+void config_override_clear(const char *name)
+{
+	long index = config_setting_index(name);
+
+	if (index < 0)
+		return;
+	pthread_mutex_lock(&config_lock);
+	if (config_overridden[index])
+	{
+		config_overridden[index] = 0;
+		config_override_notes[index] = NULL;
+		config_change_count++;
+	}
+	pthread_mutex_unlock(&config_lock);
+}
+
+const char *config_override_note(const char *name)
+{
+	long index = config_setting_index(name);
+	const char *note;
+
+	if (index < 0)
+		return NULL;
+	pthread_mutex_lock(&config_lock);
+	note = config_overridden[index] ? (config_override_notes[index] ? config_override_notes[index] : "") : NULL;
+	pthread_mutex_unlock(&config_lock);
+	return note;
 }
 
 /* ---------- writing a setting */
@@ -8443,6 +8562,26 @@ const char *config_string(const char *name)
 
 	return string ? string : "";
 }
+
+#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
+/* the setting whose keys are in force for one of [controls]' actions in a
+game (0 Halo, 2 Halo 2, 3 Halo 3): the game's own table's,
+"controls_halo2.jump" for "controls.jump", when it names any; else
+[controls]' own, as in Halo. A setting that is not [controls]' is itself. */
+const char *config_game_binding(int game, const char *setting)
+{
+	char name[64];
+	long index;
+
+	if ((game != 2 && game != 3) || strncmp(setting, "controls.", 9))
+		return setting;
+	snprintf(name, sizeof(name), "controls_halo%d.%s", game, setting + 9);
+	index = config_setting_index(name);
+	if (index < 0 || !config_string(name)[0])
+		return setting;
+	return config_settings[index].name;
+}
+#endif
 
 /* ---------- the setup screen's Settings (launcher.c, settings_rows.c) */
 

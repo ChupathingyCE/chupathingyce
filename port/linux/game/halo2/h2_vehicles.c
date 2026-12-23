@@ -1,19 +1,19 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked VEH-n here were
+/* Not yet confirmed against the original game. The rules listed here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  VEH-1 boarding: a boarder no faster or slower than the vehicle by more
+this port on the retail maps.
+  - boarding: a boarder no faster or slower than the vehicle by more
         than the seat's maximum relative velocity. Observe: boarding a
         moving Ghost and Warthog at rising speeds in MCC.
-  VEH-2 a standing turret's aim limits from the aim screen of the animation
+  - a standing turret's aim limits from the aim screen of the animation
         it aims with (yaw: right frames x right yaw a frame .. left frames x
         left yaw a frame, pitch the same). Observe: a player on 03a's and
         05b's turrets in MCC: how far each turns.
-  VEH-3 an actor on a turret: the seat's yaw minimum and maximum, not its
+  - an actor on a turret: the seat's yaw minimum and maximum, not its
         aim (the anti-personnel turret's -5..5). Observe: an AI gunner's arc
         on the same turrets in MCC.
-  VEH-4 a vehicle's flip back over: Halo 2's spin bounds a tick's. Observe:
+  - a vehicle's flip back over: Halo 2's spin bounds a tick's. Observe:
         a flipped Warthog righting itself in MCC, timed. */
 
 /*
@@ -605,7 +605,7 @@ static struct h2v_kind
 		"scorpion", "vehicles\\scorpion\\scorpion_mp", NULL, 0, NULL,
 		{ { "objects\\vehicles\\scorpion\\scorpion", { 0.0f, 0.0f, 0.0f } } },
 		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h2v_scorpion_seats, TRUE, NULL, TRUE,
-	},	/* (round 4: the Prowler, the Elephant, the troop Warthog - HALO_H3_VEHICLES_MORE=0: not made) */
+	},	/* (the Prowler, the Elephant, the troop Warthog - HALO_H3_VEHICLES_MORE=0: not made) */
 	{
 		"mauler", "vehicles\\warthog\\warthog", NULL, 0, NULL,
 		{ { "objects\\vehicles\\mauler\\mauler", { 0.0f, 0.0f, 0.0f } } },
@@ -642,6 +642,7 @@ static struct h2v_kind
 	},
 	/* (the levels' own turrets, which the level's script arms and nobody
 	rides, h3_auto_turret.c: Snowbound's defenders, with a gun of their own,
+	Sandbox's Guardians, high over the edges, with a warning beam and a killing one,
 	and The Pit's security cameras, which only look. Sandtrap's, 75 units up
 	and faded out 7 units off, are never seen: not made.
 	HALO_H3_AUTO_TURRETS=0: none made) */
@@ -649,6 +650,11 @@ static struct h2v_kind
 		"cov_defender", "vehicles\\warthog\\warthog", NULL, 0, NULL,
 		{ { "objects\\levels\\multi\\snowbound\\cov_defender\\cov_defender", { 0.0f, 0.0f, 0.0f } } },
 		"cov_defender", FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_auto_turret_seats, TRUE, NULL, TRUE,
+	},
+	{
+		"sandbox_defender", "vehicles\\warthog\\warthog", NULL, 0, NULL,
+		{ { "objects\\levels\\dlc\\sandbox\\sandbox_defender\\sandbox_defender", { 0.0f, 0.0f, 0.0f } } },
+		"sandbox_defender", FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_auto_turret_seats, TRUE, NULL, TRUE,
 	},
 	{
 		"security_camera", "vehicles\\warthog\\warthog", NULL, 0, NULL,
@@ -670,12 +676,15 @@ struct h2v_vehicle
 	float gun_rounds_per_second_maximum;
 	float gun_rate_times[2];    /* (its barrel's spin up and down, seconds) */
 	float gun_error[2];         /* (its barrel's error angles, radians) */
+	float gun_error_times[2], gun_error_minimum;   /* (its barrel's error rise and fall times, seconds, and least error, radians) */
 	float gun_velocity;
+	float gun_tag_range;        /* (its projectile's maximum range, Halo 2's proj @E0, world units) */
 	float gun_gravity;          /* (its projectile's air gravity scale, 0x164) */
 	/* (its second barrel's - the Banshee's fuel rod bomb, on the melee
 	button: its shots a second - one each fire recovery time -, its
 	projectile's speed, gravity scale and guided turn rate) */
 	float gun2_rate, gun2_velocity, gun2_gravity, gun2_guided;
+	float gun2_range;           /* (a Halo 3 second barrel's projectile: its maximum range; 0 the stand-in's) */
 	long gun2_projectile;       /* (Halo 2's: its damage and effects, h2w_projectile_write) */
 	float gun_damage[3];
 	float gun_radius[2];
@@ -695,13 +704,13 @@ struct h2v_vehicle
 	/* Halo 2's driving (h2v_vehicle_make) */
 	float driving[9];
 	boolean has_driving;
-	/* (vehicles round 2, a Halo 3 vehicle on another's shape - the Mongoose
+	/* (a Halo 3 vehicle on another's shape - the Mongoose
 	on the Warthog's -) its own collision model made from the disc's: its
 	tag after its body's; h3_collision the Halo 3 map's coll (has_h3_collision
 	0: the stand-in's) */
 	boolean has_h3_collision;
 	long h3_collision;
-	/* (vehicles round 2) a Halo 3 vehicle's own change colours, the disc's
+	/* a Halo 3 vehicle's own change colours, the disc's
 	object's (has_h3_change_colors 0: the stand-in's): up to 4, each up to 4
 	permutations of weight, lower and upper colour */
 	boolean has_h3_change_colors;
@@ -714,7 +723,7 @@ struct h2v_vehicle
 	/* (its damage info's damage seats: a seat's label, its direct scale,
 	fall-off radius, maximum and minimum transfer scales; h2_damage.c) */
 	long damage_seat_count;
-	/* (its seats' labels and maximum relative velocities: boarding, VEH-1 -
+	/* (its seats' labels and maximum relative velocities: boarding -
 	a boarder no faster or slower than
 	the vehicle by more than it) */
 	long seat_count;
@@ -724,10 +733,10 @@ struct h2v_vehicle
 		char marker[32];        /* (its marker name, 8) */
 		float maximum_relative_velocity;
 		float entry_radius;         /* (0x98) how near a unit is to enter it (Halo 2's 1.25..2; this engine's 1) */
-		float facing_angle;         /* (Halo 3's, radians; 0 none) how far from the unit's facing its entrance may be */
+		float facing_angle;         /* (radians; 0 none) how far from the unit's facing its entrance may be: Halo 2's 0xA0, Halo 3's */
 		char entry_marker[32];      /* (h3-camp10, Halo 3's: its entry marker's name, 0xC - spec DV-13) */
 		float cone_angle;           /* (Halo 3's: the entry marker's cone, radians: how far off its forward the unit may stand) */
-		boolean entry_found;        /* (h3-camp10: the entry marker's place and forward in the made model's frame - h3_vehicles.c) */
+		boolean entry_found;        /* (the entry marker's place and forward in the made model's frame - h3_vehicles.c) */
 		float entry_place[3], entry_forward[3];
 		unsigned long flags;
 		char camera_marker[32];     /* (0x60, as h2w_name writes it) its camera's marker */
@@ -755,7 +764,7 @@ struct h2v_vehicle
 	/* (splatter: its collision damage transfer scale, obje +0x6C) */
 	float collision_transfer_scale;
 	/* (its acceleration scale, obje +0x14: how far a damage's or an
-	effect's push moves it - VPH-5, VPH-8) */
+	effect's push moves it) */
 	float acceleration_scale;
 	struct
 	{
@@ -781,7 +790,7 @@ struct h2v_vehicle
 	{
 		float W[9], Wp[9], Dt[3], t[3];
 	} native[H2W_MAXIMUM_NODES];
-	/* (vehphys2, h3_vehicles.c: a Halo 3 rig made unturned - native[].W its bind turns) */
+	/* (h3_vehicles.c: a Halo 3 rig made unturned - native[].W its bind turns) */
 	boolean unturned_all;
 	int convention;
 	struct h2w_graph *graph;
@@ -1972,7 +1981,7 @@ its engine and gears (0x260..0x26C, 0x44 each), its driving, its physics
 model's mass (its hlmt's 0x20, the phmo's 4), a rider's mass and its
 driver's seat's turnover time */
 /* a standing turret's aim limits: Halo 2's unit takes them from the aim screen
-of the animation it aims with (VEH-2: yaw -right frames x right yaw a frame .. left frames x left yaw a frame, pitch
+of the animation it aims with (yaw -right frames x right yaw a frame .. left frames x left yaw a frame, pitch
 the same way) - a turret's "combat:fixed:aim_still_up" in its model's (hlmt at
 obje 0x34) animation graph (0x10): blend screens at 0x24, 0x1C each, their
 bounds at 4; animations at 0x2C, 0x60 each, the name's string id at 0, the
@@ -2117,8 +2126,8 @@ H2_ALIGN static void h2v_physics_read(struct h2_cache *cache, struct h2v_vehicle
 	p->ground_moving_friction = h2w_read_real(cache, physics + 0x10);
 	p->slope[0] = h2w_read_real(cache, physics + 0x14);
 	p->slope[1] = h2w_read_real(cache, physics + 0x18);
-	/* (vehphys2: +0x1C as Halo 3's "maximum normal force contribution" - logged by h2_vehphys1.inc, used only if it reads
-	as one, INFERRED) */
+	/* (+0x1C as Halo 3's "maximum normal force contribution" - logged by h2_vehphys1.inc, used only if it reads
+	as one, inferred) */
 	p->maximum_normal_force = h2w_read_real(cache, physics + 0x1C);
 	p->bank_lift = h2w_read_real(cache, physics + 0x2C);
 	p->bank_reaction = h2w_read_real(cache, physics + 0x30);
@@ -2200,7 +2209,7 @@ H2_ALIGN static void h2v_physics_read(struct h2_cache *cache, struct h2v_vehicle
 	}
 	/* (its first seat's yaw limits - the seat's yaw minimum and maximum
 	after its enter string: Halo 2 gives its actors these, not its aim -
-	VEH-3, the anti-personnel turret's -5..5 -; kept for the
+	the anti-personnel turret's -5..5 -; kept for the
 	vehicles with no aim screen of their own here) */
 	else if (h2v_kinds[v->kind].own_graph && h2_cache_block(cache, vehicle + 0x1C8, 0xB0, &count, &block) && count > 0)
 	{
@@ -2977,6 +2986,8 @@ H2_ALIGN static boolean h2v_seat_read(struct h2_cache *cache, unsigned long at, 
 	seat->camera_pitch[1] = h2w_read_real(cache, at + 0x70);
 	h2v_seat_track_read(cache, at, &seat->camera_point_count, seat->camera_points);
 	seat->maximum_relative_velocity = h2w_read_real(cache, at + 0xA4);
+	/* (0xA0: how far from the unit's aim its entry marker may be, radians - the Warthog driver's 70 degrees) */
+	seat->facing_angle = h2w_read_real(cache, at + 0xA0);
 	seat->enter_string = h2_cache_read32(cache, at + 0x84);
 	/* (0x24: its rider's acceleration scale, forward, left and up) */
 	seat->acceleration_range[0] = h2w_read_real(cache, at + 0x24);
@@ -3299,7 +3310,7 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			h2v_damage_seats_read(cache, v, info, FALSE);
 		}
 		/* (its child objects' - its turret's: the Warthog's gunner's seat is
-		the chaingun's in Halo 2, DMG-6 passes the
+		the chaingun's in Halo 2, which passes the
 		vehicle's damage on to them) damage seats, and the nodes that are
 		theirs alone */
 		h2v_child_parts_read(cache, v);
@@ -3340,10 +3351,10 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 		long gun = h2v_tag_named(cache, 'weap', k->gun);
 		struct h2_cache_tag t, projectile_tag, damage_tag;
 
-		/* (spec h2/answers.md Q-B / combat-damage.md D-9, round 3, tags + measured: the campaign's mounted machine gun -
+		/* (from the tags, and measured: the campaign's mounted machine gun -
 		01b's, the vehicle objects\weapons\fixed\h_turret_mp - fires the damage effect h_turret_ap_bullet, 15 a round; its
 		map has no weapon by the multiplayer name above, so the stand-in gun's own damage was used (23.81 a round with the
-		spec's fixed damage, 16..23.81 before). With the spec's rules (HALO_H2_AI_SPEC=0: as before) the weapon the
+		measured fixed damage, 16..23.81 before). With the measured rules (HALO_H2_AI_SPEC=0: as before) the weapon the
 		campaign maps carry for it, the AP turret's) */
 		if (gun == NONE && !strcmp(k->collection, "h_turret_mp") &&
 			!(getenv("HALO_H2_AI_SPEC") && atoi(getenv("HALO_H2_AI_SPEC")) == 0))
@@ -3417,6 +3428,9 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			v->gun_rate_times[1] = h2w_read_real(cache, block + 0x10);
 			v->gun_error[0] = h2w_read_real(cache, block + 0x74);
 			v->gun_error[1] = h2w_read_real(cache, block + 0x78);
+			v->gun_error_times[0] = h2w_read_real(cache, block + 0x38);
+			v->gun_error_times[1] = h2w_read_real(cache, block + 0x3C);
+			v->gun_error_minimum = h2w_read_real(cache, block + 0x70);
 			/* (a single shot's: its recovery its time) */
 			if (v->gun_rounds_per_second <= 0.0f && h2w_read_real(cache, block + 0x20) > 0.0f)
 				v->gun_rounds_per_second = 1.0f / h2w_read_real(cache, block + 0x20);
@@ -3432,6 +3446,7 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 				if (damage == NONE)
 					damage = v->gun_detonation_tag;
 				v->gun_velocity = h2w_read_real(cache, projectile_tag.address + 0x17C);
+				v->gun_tag_range = h2w_read_real(cache, projectile_tag.address + 0xE0);
 				v->gun_gravity = h2w_read_real(cache, projectile_tag.address + 0x164);
 				if (damage != NONE && h2_cache_tag_get(cache, damage, &damage_tag))
 				{
@@ -3837,6 +3852,16 @@ H2_ALIGN static boolean h2v_own_collision(struct h2v_vehicle const *v)
 	return h2v_kinds[v->kind].own_collision && v->h2_collision != NONE && v->h2_render_model != NONE && v->camera_point_count > 0;
 }
 
+/* whether a Halo 3 turret somebody mounts - the machine gun, the plasma
+cannon, the Shade - keeps its own collision model: it stops who walks into it
+and what is shot at it, and breaks. HALO_H3_TURRET_SOLID=0: none, walked and
+shot through */
+H2_ALIGN static boolean h3v_turret_solid(struct h2v_vehicle const *v)
+{
+	return h2v_kinds[v->kind].h3 && h2v_turret(v) && !h2v_auto_turret(v) && v->has_h3_collision &&
+		!(getenv("HALO_H3_TURRET_SOLID") && !atoi(getenv("HALO_H3_TURRET_SOLID")));
+}
+
 H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long instances, unsigned long root, long tag, struct h2v_vehicle const *v);
 
 H2_ALIGN static long h2v_tags(struct h2v_vehicle const *v)
@@ -4197,7 +4222,7 @@ static struct
 	knows its grenade marker by its label) */
 	boolean beats;
 	char const *grenade_marker;     /* (Halo 2's; h2_vehicle_damage.c's table the same) */
-	boolean h3_only;                /* (vehicles round 2) a Halo 3 vehicle's alone: never a Halo 2 level's */
+	boolean h3_only;                /* a Halo 3 vehicle's alone: never a Halo 2 level's */
 } const h2v_boarding_seats[] =
 {
 	{ "warthog", "W-driver", "warthog_b_d", "warthog b d enter board" },
@@ -4226,7 +4251,7 @@ static struct
 	"training_melee") */
 	{ "gravity_throne", "throne_d", "throne_b_l", "throne b l", TRUE, "driver grenade" },
 	{ "gravity_throne", "throne_d", "throne_b_r", "throne b r", TRUE, "driver grenade" },
-	/* (vehicles round 2, the review's V7: the Halo 3 vehicles' own boarding
+	/* (the Halo 3 vehicles' own boarding
 	seats the disc carries and the Spartan's graph has a mode for - the
 	Chopper's from behind and the front, the Hornet pilot's from either side
 	("boarding enters seat", flags 0x2810: the rider thrown out); the
@@ -4243,7 +4268,7 @@ static struct
 
 static short h2v_seat_text_gunner = NONE, h2v_seat_text_passenger = NONE;
 
-/* (h3-camp10, spec DV-13) the Halo 3 seats' entry markers: name, cone (radians), entry radius - a seat's unused[6] its index here,
+/* the Halo 3 seats' entry markers: name, cone (radians), entry radius - a seat's unused[6] its index here,
 unused[7] UNIT_SEAT_H3_ENTRY_MAGIC; read by h3_gameplay.c's h3_gameplay_seat_candidate */
 #define UNIT_SEAT_H3_ENTRY_MAGIC 0x48334545UL   /* (also in h3_gameplay.c) */
 struct h3_seat_entry { char marker[32]; float cone, radius, place[3], forward[3]; };
@@ -4279,19 +4304,31 @@ boolean h3_seat_entry_get(long index, char const **marker, float *cone, float *r
 	return TRUE;
 }
 
-/* (port, Halo 3 mode, gameplay round 3) a Halo 3 seat's entry marker facing
+/* (port, Halo 3 mode) a Halo 3 seat's entry marker facing
 angle - the disc's: "angle from unit facing the marker must be", the
 Warthog driver's 70 degrees, the Mongoose's 50 - kept in the seat's unused
 words 4 (its cosine) and 5 (UNIT_SEAT_FACING_MAGIC) for units.c's
 unit_find_nearby_seat; HALO_H3_SEAT_FACING=1 to write it (off by default) */
-static void h2v_seat_facing_write(struct unit_seat *seat, float facing_angle)
+static void h2v_seat_facing_write(struct unit_seat *seat, float facing_angle, boolean h3)
 {
 	float c;
 
-	/* (off by default: on, the final boarding run - work/h3-game3/runs/b2-* -
+	/* (a Halo 2 seat's own angle, its tag's: always written - a Halo 2 level's test is h2_spec_play.c's
+	h2_spec_seat_faced) */
+	if (!h3)
+	{
+		if (!(facing_angle > 0.05f && facing_angle < 3.1f))
+			return;
+		c = cosf(facing_angle);
+		memcpy(&seat->unused[4], &c, sizeof(c));
+		seat->unused[5] = (long)UNIT_SEAT_FACING_MAGIC;
+		return;
+	}
+
+	/* (off by default: on, the last boarding test run
 	offered no seat of the Banshee, Elephant or most Mongoose drivers: the
 	unit's aim the test reads is not where the player was turned; to be
-	checked against the disc before it is on. HALO_H3_SEAT_FACING=1: on) */
+	checked against the original game before it is on. HALO_H3_SEAT_FACING=1: on) */
 	if (!(facing_angle > 0.05f && facing_angle < 3.1f) || !(getenv("HALO_H3_SEAT_FACING") && atoi(getenv("HALO_H3_SEAT_FACING"))))
 		return;
 	c = cosf(facing_angle);
@@ -4404,13 +4441,13 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 		if (n->marker)
 			snprintf(seats[i].marker_name, sizeof(seats[i].marker_name), "%s", n->marker);
 	}
-	/* (port, Halo 3 mode, gameplay round 3) a Halo 3 vehicle that names its
+	/* (port, Halo 3 mode) a Halo 3 vehicle that names its
 	seats keeps those alone: the stand-in's others - the Mongoose's Warthog
 	gunner's seat (W-gunner: no gun, a Warthog gunner's sitting), the
 	Elephant's four Scorpion riders' (no animations: nobody sat there) - are
 	not Halo 3's, and a player at the Mongoose's back would have been put in
 	the gunner's. HALO_H3_SEAT_VALUES=0: kept, as before */
-	/* (vehicles round 2, the review's F8: the troop Warthog - the stand-in's
+	/* (the troop Warthog - the stand-in's
 	labels kept, no table - loses the stand-in's W-gunner the same way: the
 	disc's troop variant carries the troop bench (three riders), no gun) */
 	if (h2v_kinds[v->kind].h3 && !strcmp(h2v_kinds[v->kind].collection, "warthog_troop") &&
@@ -4445,7 +4482,7 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 			struct h2v_seat_name const *n;
 			boolean named = FALSE;
 
-			/* (vehicles round 2, the review's F9: the extra seats' first moved
+			/* (the extra seats' first moved
 			down with the seats left out before it - their camera tracks are
 			copied from there below) */
 			if (i == extra_first)
@@ -4469,7 +4506,7 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 		extra_first = extra_kept;
 		count = kept;
 	}
-	/* (h3pc7) a Halo 3 vehicle's seat whose marker its model has not - the
+	/* a Halo 3 vehicle's seat whose marker its model has not - the
 	Hornet's pilot at the Ghost stand-in's "driver", its skid riders and the
 	Prowler's at Halo 3's underscored names, which its model's markers have
 	spaced (h3w_name): the rider sat at the vehicle's origin - takes its Halo
@@ -4557,10 +4594,10 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 	{
 		char const *label = seats[i].label;
 
-		/* (port, Halo 3 mode, gameplay round 3: a Halo 3 Warthog's and
+		/* (port, Halo 3 mode: a Halo 3 Warthog's and
 		Ghost's seats keep the stand-in's labels - W-driver... - and found
 		none of Halo 3's: their entry radius stayed this engine's 1.0, the
-		disc's 1.25 - work/h3-game3/tools/seats.py; HALO_H3_SEAT_VALUES=0:
+		disc's 1.25, read from the seats' tags; HALO_H3_SEAT_VALUES=0:
 		as before) */
 		if (h2v_kinds[v->kind].h3 && !(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
 		{
@@ -4584,7 +4621,7 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 			seats[i].unused[2] = (long)UNIT_SEAT_H2_FLAGS_MAGIC;
 			/* (and its entry radius: units.c's unit_find_nearby_seat) */
 			memcpy(&seats[i].unused[3], &v->seats[k].entry_radius, sizeof(float));
-			h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle);
+			h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle, h2v_kinds[v->kind].h3);
 			/* (h3-camp10, spec DV-13: a Halo 3 seat's entry marker and cone, for units.c's unit_find_nearby_seat) */
 			if (h2v_kinds[v->kind].h3 && v->seats[k].entry_marker[0] && v->seats[k].entry_found)
 			{
@@ -4598,7 +4635,7 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 				}
 			}
 		}
-		/* (round 3: a Halo 3 gunner's seat is its turret's - a child's -: the
+		/* (a Halo 3 gunner's seat is its turret's - a child's -: the
 		chaingun's 1.4) */
 		else if (k >= v->seat_count && h2v_kinds[v->kind].h3 && !seats[i].unused[2] &&
 			!(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
@@ -4610,7 +4647,27 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 				seats[i].unused[1] = (long)v->child_seats[k].flags;
 				seats[i].unused[2] = (long)UNIT_SEAT_H2_FLAGS_MAGIC;
 				memcpy(&seats[i].unused[3], &v->child_seats[k].entry_radius, sizeof(float));
-				h2v_seat_facing_write(&seats[i], v->child_seats[k].facing_angle);
+				h2v_seat_facing_write(&seats[i], v->child_seats[k].facing_angle, h2v_kinds[v->kind].h3);
+			}
+		}
+		/* (a Halo 2 Warthog's and Ghost's seats keep the stand-in's labels - W-driver... - and match none of Halo 2's
+		by name: their facing angle from Halo 2's seat of that place) */
+		if (!h2v_kinds[v->kind].h3 && (unsigned long)seats[i].unused[5] != UNIT_SEAT_FACING_MAGIC)
+		{
+			static char const *const stock[][2] =
+			{
+				{ "W-driver", "warthog_d" }, { "W-passenger", "warthog_p" }, { "G-driver", "ghost_d" },
+			};
+			long l;
+
+			for (l = 0; l < (long)(sizeof(stock) / sizeof(stock[0])); l++)
+			{
+				if (strcmp(seats[i].label, stock[l][0]))
+					continue;
+				for (k = 0; k < v->seat_count && strcmp(v->seats[k].label, stock[l][1]); k++)
+					;
+				if (k < v->seat_count)
+					h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle, FALSE);
 			}
 		}
 	}
@@ -4664,7 +4721,7 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 					memcpy(&b->unused2[0], &per_tick, sizeof(per_tick));
 					b->unused2[1] = (long)UNIT_SEAT_BOARDING_SPEED_MAGIC;
 				}
-				/* (vehicles round 2, the review's V7: a Halo 3 boarding seat's own
+				/* (a Halo 3 boarding seat's own
 				entry radius - the disc's Banshee 2.50, Warthog/Ghost/Chopper
 				1.50, tanks 1.75-2.00 -, not its target seat's copied with it
 				(1.25: no Banshee board offered from beside its wing).
@@ -5047,7 +5104,7 @@ static struct
 	{ "suspension right back", ":suspension:right_back" },
 	{ "suspension left front", ":suspension:left_front" },
 	{ "suspension right front", ":suspension:right_front" },
-	/* (vehphys2: Halo 3's names - "suspension:left:back", the wheels' "vehicle:ground_speed", the Ghost's seat
+	/* (Halo 3's names - "suspension:left:back", the wheels' "vehicle:ground_speed", the Ghost's seat
 	"vehicle:suspension"; none of them was found, so the Mongoose's and Warthog's arms and wheels never moved. Halo 3
 	kinds only) */
 	{ "suspension left back", ":suspension:left:back" },
@@ -5263,9 +5320,9 @@ H2_ALIGN static void h2v_graph_write_from(struct region *r, unsigned long instan
 			short old = (short)read16(region_at(r, at));
 
 			write16(region_at(r, at), (unsigned short)(old >= 0 && old < old_count ? map[old] : NONE));
-			/* (vehphys2: a Halo 3 Warthog's or Mongoose's arms follow its own wheels on the force model
+			/* (a Halo 3 Warthog's or Mongoose's arms follow its own wheels on the force model
 			(h2_vehphys1.inc vp1_suspension_write), not the stand-in's mass points: no mass point here. HALO_H3_VEHPHYS1=0
-			as B.2) */
+			as before) */
 			if (h2v_kinds[v->kind].h3 && (!strncmp(v->name, "warthog", 7) || !strncmp(v->name, "mongoose", 8)) &&
 				!(getenv("HALO_H3_VEHPHYS1") && !atoi(getenv("HALO_H3_VEHPHYS1"))))
 			{
@@ -5320,7 +5377,7 @@ H2_ALIGN static void h2v_root_values_write(struct region *r, unsigned long root,
 		deceleration a tick's a tick; vehicles.c strafes by them on a
 		Halo 2 level) */
 		/* (its flip back over: Halo 2's spin bounds a tick's, vehicles.c
-		VEH-4 - the stand-in's, spun for two seconds on a Halo 2
+		- the stand-in's, spun for two seconds on a Halo 2
 		level) */
 		if (v->flip[1] > v->flip[0] && v->flip[0] > 0.0f)
 		{
@@ -5569,6 +5626,10 @@ H2_ALIGN static void h2_vehicles_write(struct build *build, struct region *r, un
 		every driven Ghost, none in MCC's frames. Halo 2's glow under it is
 		its own attachment, antigravity_particles1 by driver_seat_power) */
 		region_reference(r, root + 0x3E0, 'effe', 0xFFFFFFFFUL);
+		/* (a Halo 3 vehicle's tyres and treads throw nothing up: its own ground effects name none for them, only for
+		knocks and grinding. The stand-in's, at 0x3D0, threw Halo CE's dirt. HALO_H3_VEHICLE_DIRT=1: the stand-in's) */
+		if (v->physics.pad == 1 && !(getenv("HALO_H3_VEHICLE_DIRT") && atoi(getenv("HALO_H3_VEHICLE_DIRT"))))
+			region_reference(r, root + 0x3D0, 'foot', 0xFFFFFFFFUL);
 		/* the Ghost's glow panels (its plasma vent shader) follow its boost: Halo 2
 		lights them only while it boosts. The vehicle's third function input (C) is
 		the boost power (vehicles.c: mode 13, the one the enum leaves free), a third function
@@ -5755,7 +5816,7 @@ H2_ALIGN static void h2_vehicles_write(struct build *build, struct region *r, un
 				platform_log("h2 vehicles: %s: its bounding radius %.2f (the stand-in's %.2f)", v->name, wanted, radius);
 			}
 		}
-		/* (vehicles round 2) a Halo 3 vehicle's change colours the disc's
+		/* a Halo 3 vehicle's change colours the disc's
 		object's, not the stand-in's: the Wraith, on the Ghost's, drew the
 		Ghost's bright blue where the disc's - no change colours - is its
 		own dark metal. HALO_H3_CHANGE_COLORS=0: the stand-in's */
@@ -5793,7 +5854,7 @@ H2_ALIGN static void h2_vehicles_write(struct build *build, struct region *r, un
 			if (r->b.failed)
 				break;
 		}
-		/* (vehicles round 2) a Halo 3 vehicle's own collision model, made
+		/* a Halo 3 vehicle's own collision model, made
 from the disc's (h3_vehicles.c's h3v_collision_write) in its own tag after
 its body's, in place of the stand-in's: the Mongoose's was the Warthog's -
 two parked 1.3 apart (Valhalla's garage, nose to tail) were thrown apart
@@ -5810,11 +5871,11 @@ and its vitality the Warthog's shared copy's */
 		}
 		/* its collision model's damage (the stand-in's, this level's copy):
 		Halo 2's vehicles smoke when hurt and blow up in fire when killed
-		(the owner's MCC frames) - the frag grenade's smoke and fire
+		(as seen in MCC) - the frag grenade's smoke and fire
 		explosion as its damaged and destroyed effects */
 		{
 			/* (the turret's is none: the stand-in's is the Warthog's) */
-			long coll = h2v_own_collision(v) ? first + h2v_physics_tag(v) + 1 : !h2v_turret(v) ?
+			long coll = h2v_own_collision(v) ? first + h2v_physics_tag(v) + 1 : !h2v_turret(v) || h3v_turret_solid(v) ?
 				(short)read16(region_at(r, root + offsetof(struct unit_definition, object.collision_model) + 12)) : NONE;
 			unsigned long coll_root = coll >= 0 ? h2w_root(r, instances, coll) : 0;
 
@@ -5878,7 +5939,7 @@ physics did not - its weight tipped it over on the ground) */
 						v->name, m, mp->name, mp->position.x, mp->position.y, mp->position.z, mp->radius, (int)mp->powered_mass_point_index,
 						(int)mp->model_node_index, mp->relative_mass, (unsigned long)mp->flags);
 				}
-				/* (vehicles round 2: a Halo 3 vehicle's points moved in its own copy
+				/* (a Halo 3 vehicle's points moved in its own copy
 				of the block - the body root is this vehicle's copy, its points the
 				stand-in's shared ones: the Mongoose's and the Halo 3 Warthog's
 				moves added up in the kit Warthog's. HALO_H3_OWN_POINTS=0: as before) */
@@ -5919,7 +5980,7 @@ physics did not - its weight tipped it over on the ground) */
 					memcpy(template_point, region_at(r, points - r->link), sizeof(template_point));
 					for (m = 0; m < count && m < MAXIMUM_MASS_POINTS_PER_PHYSICS; m++)
 						memcpy(made[m], region_at(r, points - r->link + sizeof(struct mass_point_definition) * (unsigned long)m), sizeof(made[m]));
-					/* (vehicles round 2) a Halo 3 jeep with its own collision model
+					/* a Halo 3 jeep with its own collision model
 					(the Mongoose on the Warthog's body): the stand-in's points
 					fitted to its own wheels - the stand-in's tires (its powered
 					points) onto Halo 3's friction points' span, every point
@@ -6083,7 +6144,7 @@ Halo 2's is) */
 			write16(region_at(r, root + 0x2F4), 6);
 			region_reference(r, root + offsetof(struct unit_definition, object.physics), 0, 0xFFFFFFFFUL);
 		}
-		/* (vehicles round 2, a test: HALO_H3_NO_VEHICLE_COLLISION=NAME - that
+		/* (a test: HALO_H3_NO_VEHICLE_COLLISION=NAME - that
 		vehicle without a collision model, to tell whether its stand-in's
 		pushes a neighbour apart at spawn) */
 		if (getenv("HALO_H3_NO_VEHICLE_COLLISION") && !strcmp(getenv("HALO_H3_NO_VEHICLE_COLLISION"), v->name))
@@ -6095,7 +6156,7 @@ Halo 2's is) */
 			/* (Halo 2's own collision model: it is hit and destroyed) */
 			if (h2v_own_collision(v))
 				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 'coll', tag_id(first + h2v_physics_tag(v) + 1));
-			else if (!(v->has_h3_collision && h2v_auto_turret(v)))
+			else if (!(v->has_h3_collision && h2v_auto_turret(v)) && !h3v_turret_solid(v))
 				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 0, 0xFFFFFFFFUL);
 		}
 		/* (one nobody rides: its aim turns as fast as Halo 3's - a second and
@@ -6187,10 +6248,47 @@ Halo 2's is) */
 							offsetof(struct weapon_trigger_definition, runtime_rate_of_fire_acceleration_time))),
 							time > 0.0f ? 1.0f / (time * 30.0f) : 1.0f);
 					}
-					if (!h2v_kinds[v->kind].gun_bolt && v->gun_error[1] > 0.0f)
+					/* (the gauss cannon's too: its tag's 0.1 degrees, not
+					the stand-in chaingun's wide cone; the Wraith's mortar
+					keeps the stand-in's) */
+					if ((!h2v_kinds[v->kind].gun_bolt || !h2v_kinds[v->kind].gun_arc) && v->gun_error[1] > 0.0f)
 					{
+						if (h2v_kinds[v->kind].gun_bolt)
+							platform_log("h2 vehicles: %s: its gauss cannon's error %.2f..%.2f degrees (the stand-in's %.2f..%.2f)", v->name,
+								v->gun_error[0] * 57.29578f, v->gun_error[1] * 57.29578f,
+								readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_lower_bound))) * 57.29578f,
+								readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_upper_bound))) * 57.29578f);
 						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_lower_bound)), v->gun_error[0]);
 						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_angle_upper_bound)), v->gun_error[1]);
+					}
+					/* (the barrel's error rise and fall times and its least
+					error, Halo 2's barrel's @38, @3C and @70 as a hand-held
+					weapon's - h2_weapons.c -, not the stand-in's: the Warthog
+					chaingun's spread grows over 3 s held and settles in 1 s;
+					the Wraith's mortar keeps the stand-in's, as its angles) */
+					if ((!h2v_kinds[v->kind].gun_bolt || !h2v_kinds[v->kind].gun_arc) && v->gun_error[1] > 0.0f && !getenv("HALO_H2_GUN_ERROR_TIMES_OLD"))
+					{
+						int q;
+
+						platform_log("h2 vehicles: %s: its gun's error rise %.2f s fall %.2f s least %.3f deg (the stand-in's %.2f s, %.2f s, %.3f deg)",
+							v->name, v->gun_error_times[0], v->gun_error_times[1], v->gun_error_minimum * 57.29578f,
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, error_acceleration_time))),
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, error_deceleration_time))),
+							readf(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_inner_cone_angle))) * 57.29578f);
+						for (q = 0; q < 2; q++)
+						{
+							float time = v->gun_error_times[q] > 0.0f ? v->gun_error_times[q] : 0.0f;
+
+							writef(region_at(r, triggers + (q ? offsetof(struct weapon_trigger_definition, error_deceleration_time) :
+								offsetof(struct weapon_trigger_definition, error_acceleration_time))), time);
+							writef(region_at(r, triggers + (q ? offsetof(struct weapon_trigger_definition, runtime_error_deceleration_time) :
+								offsetof(struct weapon_trigger_definition, runtime_error_acceleration_time))),
+								time > 0.0f ? 1.0f / (time * 30.0f) : 1.0f);
+						}
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_error_inner_cone_angle)),
+							v->gun_error_minimum > 0.0f ? v->gun_error_minimum : 0.0f);
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, initial_error)), 0.0f);
+						writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, final_error)), 1.0f);
 					}
 				}
 				if (base_projectile >= 0 && h2w_root(r, instances, base_projectile))
@@ -6225,6 +6323,15 @@ Halo 2's is) */
 						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.air_gravity_scale)),
 							h2v_kinds[v->kind].gun_arc ? v->gun_gravity : 0.0f);
 						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.guided_angular_velocity)), 0.0f);
+					}
+					/* (its range: the tag's, not the stand-in's - how far
+					its rounds fly before they are gone; an auto turret's
+					below) */
+					if (v->gun_tag_range > 0.0f && v->gun_range <= 0.0f && !getenv("HALO_H2_GUN_RANGE_OLD"))
+					{
+						platform_log("h2 vehicles: %s: its gun's range %.1f (the stand-in's %.1f)", v->name, v->gun_tag_range,
+							readf(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.maximum_range))));
+						writef(region_at(r, projectile_root + offsetof(struct projectile_definition, projectile.maximum_range)), v->gun_tag_range);
 					}
 					if (v->gun_velocity > 0.0f)
 					{
@@ -6281,8 +6388,8 @@ Halo 2's is) */
 						{
 							/* (Halo 2's damage and its multipliers on the
 							players, h2_damage.c) */
-							/* (spec h2/combat-damage.md D-9: a round draws between the effect's upper pair - the lower
-							bound is not used; with the spec's rules the pair, before Halo 2's lower bound to the top) */
+							/* (a round draws between the effect's upper pair - the lower
+							bound is not used; with the measured rules the pair, before Halo 2's lower bound to the top) */
 							writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.damage_lower_bound)),
 								getenv("HALO_H2_AI_SPEC") && atoi(getenv("HALO_H2_AI_SPEC")) == 0 ? v->gun_damage[0] : v->gun_damage[1]);
 							writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.damage_upper_bound)), v->gun_damage[2]);
@@ -6414,6 +6521,8 @@ Halo 2's is) */
 							}
 							writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.air_gravity_scale)), v->gun2_gravity);
 							writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.guided_angular_velocity)), v->gun2_guided);
+							if (v->gun2_range > 0.0f)
+								writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.maximum_range)), v->gun2_range);
 							if (v->gun2_velocity > 0.0f)
 							{
 								writef(region_at(r, bomb + offsetof(struct projectile_definition, projectile.initial_velocity)), v->gun2_velocity / 30.0f);

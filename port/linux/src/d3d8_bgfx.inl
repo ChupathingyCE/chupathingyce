@@ -502,6 +502,9 @@ static const char *const bg_varyings[] =
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	/* (a Halo 3 object material's: nv2a_vsh.c's nv2a_vertex_extra_output) */
 	"xVertexExtra",
+	/* (Halo 2 mode's model passes': the lights' and eye's directions,
+	h2_materials_render.c) */
+	"xL0", "xL1", "xE",
 #endif
 };
 /* their types, as the translators declare them */
@@ -510,6 +513,7 @@ static const char *const bg_varying_types[] =
 	"vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "float", "vec4", "vec3",
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	"vec2",
+	"vec3", "vec3", "vec3",
 #endif
 };
 
@@ -612,6 +616,10 @@ struct bg_texture
 	/* the frame it is made again from, when bgfx could not make it (out of
 	textures, game issue #2028: never given up on for the session) */
 	unsigned long retry_frame;
+	/* its pages' newest write generation, and the watch serial it was found
+	at (memory_watch_serial; 0 never): found again only once a watched page
+	has been written since */
+	unsigned long watched_serial, watched_generation;
 };
 
 /* a render target: a surface's address, its size and kind, at a scale */
@@ -3209,6 +3217,45 @@ static uint64_t bg_blend_operation(DWORD operation)
 	}
 }
 
+/* whether either factor is the constant's alpha, or its color */
+static BOOL bg_blend_constant_alpha(DWORD source, DWORD destination)
+{
+	return source == 0x8003 || source == 0x8004 || destination == 0x8003 || destination == 0x8004;
+}
+
+static BOOL bg_blend_constant_color(DWORD source, DWORD destination)
+{
+	return source == 0x8001 || source == 0x8002 || destination == 0x8001 || destination == 0x8002;
+}
+
+/* a blend that adds with the constant's alpha on one side and its color on
+the other (a meter's: source x alpha + destination x tint): bgfx has one
+constant for both, so the draw goes twice, the destination's factor first
+and then the source added, each with its own constant. The first pass's
+state and constant, and the second's, from the draw's state; FALSE for any
+other blend */
+static BOOL bg_blend_two_constants(uint64_t state, uint64_t passes[2], uint32_t constants[2])
+{
+	DWORD *rs = D3D__RenderState;
+	DWORD source = rs[D3DRS_SRCBLEND], destination = rs[D3DRS_DESTBLEND];
+	uint32_t color = (uint32_t)((rs[D3DRS_BLENDCOLOR] << 8) | (rs[D3DRS_BLENDCOLOR] >> 24));
+	uint32_t alpha = (rs[D3DRS_BLENDCOLOR] >> 24) * 0x01010101u;
+	uint64_t rest = state & ~(uint64_t)(BGFX_STATE_BLEND_MASK | BGFX_STATE_BLEND_EQUATION_MASK);
+
+	if (!rs[D3DRS_ALPHABLENDENABLE] || bg_blend_operation(rs[D3DRS_BLENDOP]) != BGFX_STATE_BLEND_EQUATION_ADD ||
+		!bg_blend_constant_alpha(source, destination) || !bg_blend_constant_color(source, destination) ||
+		bg_blend_constant_alpha(source, source) == bg_blend_constant_alpha(destination, destination))
+	{
+		return FALSE;
+	}
+	/* (the destination scaled, its depth left for the second pass to write) */
+	passes[0] = (rest & ~(uint64_t)BGFX_STATE_WRITE_Z) | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ZERO, bg_blend_factor(destination));
+	constants[0] = bg_blend_constant_alpha(destination, destination) ? alpha : color;
+	passes[1] = rest | BGFX_STATE_BLEND_FUNC(bg_blend_factor(source), BGFX_STATE_BLEND_ONE);
+	constants[1] = bg_blend_constant_alpha(source, source) ? alpha : color;
+	return TRUE;
+}
+
 /* the draw's state from the render states (apply_raster_state's), and its
 stencil (the back's read mask carries the write mask, bgfx's convention); the blend
 constant in *rgba */
@@ -3259,6 +3306,13 @@ static uint64_t bg_state(BOOL has_depth, uint32_t *stencil, uint32_t *back_stenc
 	}
 	/* (D3DCOLOR's ARGB as bgfx's RGBA) */
 	*rgba = (uint32_t)((rs[D3DRS_BLENDCOLOR] << 8) | (rs[D3DRS_BLENDCOLOR] >> 24));
+	/* (bgfx's one constant is a color: where the blend asks for the constant
+	alpha alone, the alpha goes in every channel of it) */
+	if (rs[D3DRS_ALPHABLENDENABLE] && bg_blend_constant_alpha(rs[D3DRS_SRCBLEND], rs[D3DRS_DESTBLEND]) &&
+		!bg_blend_constant_color(rs[D3DRS_SRCBLEND], rs[D3DRS_DESTBLEND]))
+	{
+		*rgba = (rs[D3DRS_BLENDCOLOR] >> 24) * 0x01010101u;
+	}
 	/* the cull mode names the winding to discard (GL_CW, GL_CCW), in the
 	target's rows from the top, as Metal's are */
 	if (rs[D3DRS_CULLMODE] == 0x900)
@@ -3424,8 +3478,8 @@ static struct bg_target **bg_target_bucket(DWORD data)
 /* the screen's multisampled depth buffer made readable, not write-only
 (bg_samples_flags): OpenSauce's post-processing reads it for its G-buffer
 (opensauce_postprocess_bgfx.inl), which asks for it on a map that draws
-some. Metal's only: it resolves a depth buffer's samples, which bgfx
-does not on every renderer */
+some and lets it go as the map unloads. bgfx resolves its samples to one
+on every renderer: bgpp_depth_readable_ask */
 static BOOL bg_depth_readable;
 
 static struct bg_target *bg_target_get(const D3DSurface *surface)
@@ -4247,6 +4301,8 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 		bg_hash(&size_word, sizeof(size_word), 14695981039346656037ULL))) % BG_TEXTURE_BUCKETS);
 	struct bg_texture *entry;
 	unsigned long generation;
+	/* (read before its pages are: a write after it is seen next time) */
+	unsigned long watch_serial = memory_watch_serial();
 
 	*override = -1;
 	bg_texture_cache_trim();
@@ -4277,7 +4333,17 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 	*description = entry->description;
 	if (entry->failed || !entry->size || (entry->retry_frame && bg.frame < entry->retry_frame))
 		return FALSE;
-	generation = memory_watch_generation(entry->address, entry->size);
+	/* (its pages scanned only once a watched page has been written: a large
+	texture's pages were walked for every draw that bound it. The OpenGL
+	path's xbox_textures.c keeps it the same way) */
+	if (entry->watched_serial && entry->watched_serial == watch_serial)
+		generation = entry->watched_generation;
+	else
+	{
+		generation = memory_watch_generation(entry->address, entry->size);
+		entry->watched_serial = watch_serial;
+		entry->watched_generation = generation;
+	}
 	if (!entry->generation || generation > entry->generation || entry->override_settings != hud_hires_settings())
 	{
 		entry->description.pc_layout = (resource[0] & D3DCOMMON_PORT_PC_LAYOUT) != 0;
@@ -4927,6 +4993,9 @@ struct bg_vertex_entry
 	in place (BG_VERTEX_DYNAMIC_MAXIMUM) */
 	bgfx_dynamic_vertex_buffer_handle_t dynamic;
 	unsigned long generation;
+	/* its streams' newest write generation, and the watch serial it was
+	found at (memory_watch_serial; 0 never) */
+	unsigned long watched_serial, watched_generation;
 	unsigned long used_frame, rewritten_frame, volatile_frame;
 	/* the time of its last draw, its draws (up to 2) and the times it was
 	written again (up to 2) */
@@ -5084,7 +5153,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	bgfx_vertex_buffer_handle_t none = BGFX_INVALID_HANDLE;
 	unsigned long previous_use;
 	BOOL to_dynamic = FALSE;
-	unsigned long address[16], stride[16], stream, index, hash, generation = 0;
+	unsigned long address[16], stride[16], stream, index, hash, generation = 0, watch_serial;
 	unsigned short provided = bg_vertex_provided(declaration);
 	struct bg_vertex_entry *entry;
 	const bgfx_memory_t *memory;
@@ -5181,16 +5250,26 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 #endif
 		) || bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM))
 		return none;
-	for (stream = 0; stream < 16; stream++)
+	/* (its streams' pages scanned only once a watched page has been written
+	since the last scan: memory_watch_serial) */
+	watch_serial = memory_watch_serial();
+	if (entry->watched_serial && entry->watched_serial == watch_serial)
+		generation = entry->watched_generation;
+	else
 	{
-		if (address[stream])
+		for (stream = 0; stream < 16; stream++)
 		{
-			unsigned long newest = memory_watch_generation(address[stream],
-				stride[stream] ? stride[stream] * vertex_count : 64);
+			if (address[stream])
+			{
+				unsigned long newest = memory_watch_generation(address[stream],
+					stride[stream] ? stride[stream] * vertex_count : 64);
 
-			if (newest > generation)
-				generation = newest;
+				if (newest > generation)
+					generation = newest;
+			}
 		}
+		entry->watched_serial = watch_serial;
+		entry->watched_generation = generation;
 	}
 	/* (the registers the streams leave out are part of the vertices) */
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
@@ -6178,7 +6257,8 @@ draw: the SMG's dark base map alone, no blade. Here the same GLSL goes
 through bg_vulkan_glsl as the translators' does; the pair's packed normals
 read as the floats bg_vertex_element stages them as. Halo 3 mode's material
 passes go the same way, with their textures past the four stages
-(h3_materials_bgfx.inl). */
+(h3_materials_bgfx.inl). The main menu's lobby characters'
+(h3_menu_characters.c) program reads the four alone and goes without them. */
 
 #define BG_H2_UNIFORMS 56
 
@@ -6186,6 +6266,7 @@ extern void (*halo_custom_fragment_program)(const char *source, const float *uni
 extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
 	const float *uniforms, int vec4_count);
 unsigned char halo3_mode_active(void);
+unsigned char h3_menu_character_program(const char *source);
 
 static struct
 {
@@ -6311,7 +6392,10 @@ static struct bg_shader *bg_h2_shader(const char *source, BOOL fragment, int fla
 
 static void bg_h2_fragment_set(const char *source, const float *uniforms, int vec4_count)
 {
-	if (source && halo3_mode_active() && !bg_h3m_fragment_allowed())
+	/* (the lobby characters' materials are made for their program wherever this pointer is set -
+	h3_level.c, menu_pixel_light -: without it their undyed maps were drawn by the parts' own
+	combiners, white armour patched in the bump and change colour maps' purple and cyan) */
+	if (source && halo3_mode_active() && !h3_menu_character_program(source) && !bg_h3m_fragment_allowed())
 		source = NULL;
 	bg_h2.fragment_source = source;
 	if (vec4_count > BG_H2_UNIFORMS - 1)
@@ -6422,8 +6506,9 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	float texture_scale[4][4];
 	unsigned short rect[4];
 	unsigned long generated, uniform_bytes, transient_need;
-	uint32_t stencil, back_stencil, rgba;
-	uint64_t state;
+	uint32_t stencil, back_stencil, rgba, constants[2];
+	uint64_t state, passes[2];
+	BOOL two_passes = FALSE;
 	BOOL has_depth, native, starved = FALSE, past_cap = FALSE, failed = FALSE;
 	/* (the game's wireframe, a filled primitive's: bg_wire_indices) */
 	BOOL wire = D3D__RenderState[D3DRS_FILLMODE] == D3DFILL_WIREFRAME && type >= D3DPT_TRIANGLELIST &&
@@ -6509,6 +6594,8 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 			key.hdr = NUMBER_OF_XGPU_HDR_TAGS;
 			bg_h3_quarter_fog = TRUE;
 		}
+		if (halo_h3_sky_layer && key.hdr == _xgpu_hdr_tag_none)
+			key.hdr = (unsigned char)H3_SKY_LAYER_DRAW_TAG();
 	}
 #endif
 	/* (an OpenSauce map's model shader extensions: bg_draw_program; its
@@ -6751,6 +6838,17 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	if (h2_pass)
 		bg_h3m_apply_textures();
+	else if (key.hdr > NUMBER_OF_XGPU_HDR_TAGS)
+	{
+		/* (a Halo 3 sky's layer: its values, the viewport the draw's - as the OpenGL path's h3_sky_layer_uniforms) */
+		halo_h3_sky_values[0][0] = (float)scaled_pixel((float)device.viewport.X, bg.target_scale[0]);
+		halo_h3_sky_values[0][1] = (float)scaled_pixel((float)device.viewport.Y, bg.target_scale[1]);
+		halo_h3_sky_values[0][2] = (float)scaled_pixel((float)(device.viewport.X + device.viewport.Width), bg.target_scale[0]) -
+			halo_h3_sky_values[0][0];
+		halo_h3_sky_values[0][3] = (float)scaled_pixel((float)(device.viewport.Y + device.viewport.Height), bg.target_scale[1]) -
+			halo_h3_sky_values[0][1];
+		bgfx_set_uniform(bg.h2u, &halo_h3_sky_values[0][0], H3_SKY_LAYER_VALUES);
+	}
 #endif
 	if (plasma_mask)
 		bg_plasma_apply_textures();
@@ -6766,12 +6864,28 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 	else
 	{
+		/* (a constant alpha beside a constant color: twice, bg_blend_two_constants) */
+		two_passes = bg_blend_two_constants(state, passes, constants);
+		if (two_passes)
+		{
+			bgfx_set_state(passes[0], constants[0]);
+			bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_NONE);
+			bgfx_set_state(passes[1], constants[1]);
+		}
 		bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_ALL);
 	}
 #ifdef HALO_SHADER_PREP
 	/* (the pipeline it is drawn with, into the map's list: made at its
-	loading screen next time) */
-	if (drawn_program && !h2_pass)
+	loading screen next time; a draw that went twice has two, and neither is
+	the state it asked for) */
+	if (drawn_program && !h2_pass && two_passes)
+	{
+		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
+			declaration->packed_mask, passes[0], stencil, back_stencil);
+		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
+			declaration->packed_mask, passes[1], stencil, back_stencil);
+	}
+	else if (drawn_program && !h2_pass)
 		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
 			declaration->packed_mask, state, stencil, back_stencil);
 #endif

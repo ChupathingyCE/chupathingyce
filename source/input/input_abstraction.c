@@ -491,8 +491,11 @@ boolean input_abstraction_port_icon_key(
 
 	if (local_player_index == NONE)
 		local_player_index = 0;
-	if (local_player_index != 0 || count < 4 || !halo_keyboard_prompts())
+	if (local_player_index != 0 || count < 4 ||
+		!HALO2_ELSE(/* port: Halo 2 and Halo 3 modes, split screen: the first player's own devices decide, not another player's controller (xinput_sdl.c) */ __extension__ ({ extern int halo2_mode_game(void); halo2_mode_game() ? halo_keyboard_prompts_player(0) : halo_keyboard_prompts(); }), halo_keyboard_prompts()))
+	{
 		return FALSE;
+	}
 	if (icon_type == _port_icon_accept)
 		icon_type = menus ? _port_icon_start_button : _port_icon_a_button;
 	else if (icon_type == _port_icon_back)
@@ -1257,5 +1260,5 @@ static void set_default_game_input_preferences(
 	return;
 }
 
-HALO2(boolean input_abstraction_default_stick_layout(short controller_index) { /* port: whether the left stick moves the player (the default layout: spec h3/physics.md P-6's stick reading, h3_spec_physics.c) */ return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS && input_abstraction_globals.player_control_preferences[controller_index].joystick_controls == _joystick_controls_default; })
+HALO2(boolean input_abstraction_default_stick_layout(short controller_index) { /* port: whether the left stick moves the player (the default layout: Halo 3's stick reading, h3_spec_physics.c) */ return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS && input_abstraction_globals.player_control_preferences[controller_index].joystick_controls == _joystick_controls_default; })
 HALO2(void input_abstraction_test_stick_layout(short controller_index, short layout) { /* port, tests only: "@equip gp phys layout N" (h3_spec_physics.c) */ if (controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS) input_abstraction_globals.player_control_preferences[controller_index].joystick_controls = layout; })

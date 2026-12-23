@@ -1,8 +1,8 @@
 /*
 H3_GAMEPLAY.H
 
-port: Halo 3's gameplay rules where this engine's differ, and gameplay round
-1's probe (h3_gameplay.c, which says what each is and how it was measured).
+port: Halo 3's gameplay rules where this engine's differ, and the first gameplay
+probe (h3_gameplay.c, which says what each is and how it was measured).
 */
 
 #ifndef __H3_GAMEPLAY_H
@@ -37,6 +37,7 @@ boolean h3_gameplay_test_command(char const *command);
 /* (halo2_mode.c, a multiplayer spawn on a Halo 3 level) the spawn's grenades
 at most the scenario's first starting profile's; FALSE: as they are */
 boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma);
+boolean h3_gameplay_item_unheld_spawn(long item_index);
 
 /* a multiplayer level's starts (h3_level.c): Halo 3's neutral team, and the
 byte of a starting location that holds the teams (a bit each) whose CTF

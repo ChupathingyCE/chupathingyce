@@ -95,8 +95,11 @@ enum
 	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > 0x02280000 ? TAG_CACHE_LARGEST_SIZE : 0x02280000,
 #elif defined(HALO_CUSTOM_EDITION)
 	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > 0x01700000 ? TAG_CACHE_LARGEST_SIZE : 0x01700000,
-#else
+#elif defined(HALO_CONSOLE_XBOX_TAG_CACHE)
 	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE,
+#else
+	/* (the Asia release's, where the data folder's maps are its) */
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > TAG_CACHE_ASIA_SIZE ? TAG_CACHE_LARGEST_SIZE : TAG_CACHE_ASIA_SIZE,
 #endif
 	CLAIM_WORDS = CLAIM_CACHE_SIZE / CLAIM_BITS,
 
@@ -1391,7 +1394,7 @@ static long field_maximum(
 	{
 		return 4;
 	}
-	/* (port, Halo 3 mode only, multiplayer round 13: a made Halo 3 level's
+	/* (port, Halo 3 mode only: a made Halo 3 level's
 	collision BSP may hold more 2D references than the Xbox's 131072 - Last
 	Resort's own has 142271 -: they are reached through each leaf's long
 	first reference, no array of the game's is sized by them, and the cut
@@ -1401,13 +1404,23 @@ static long field_maximum(
 		/* (asked directly: a level's BSP is checked as it loads, after the
 		level's tags' check has put tag_validate_halo3_graph_animations
 		back) */
+		/* (weak: the map tools link this file without Halo 3 mode; on
+		Windows, which builds no map tools, plain: its linker took the weak
+		h3_level_direct_loaded for a second definition) */
+#ifdef _WIN32
+		extern boolean halo3_mode_active(void);
+		extern boolean h3_level_direct_loaded(void);
+
+		if (tag_validate_halo3_graph_animations || (halo3_mode_active() && h3_level_direct_loaded()))
+			return 1L << 20;
+#else
 		extern boolean halo3_mode_active(void) __attribute__((weak));
 		extern boolean h3_level_direct_loaded(void) __attribute__((weak));
 
-		/* (weak: the map tools link this file without Halo 3 mode) */
 		if (tag_validate_halo3_graph_animations ||
 			(halo3_mode_active && h3_level_direct_loaded && halo3_mode_active() && h3_level_direct_loaded()))
 			return 1L << 20;
+#endif
 	}
 #endif
 	return maximum;
@@ -2776,7 +2789,7 @@ boolean tag_validate_halo2_block_lifted(
 	{
 		return TRUE;
 	}
-	/* (Halo 3 mode, gameplay round 3: and its player graph's unit seats past
+	/* (Halo 3 mode: and its player graph's unit seats past
 	the Xbox's 32, as a Halo 2 level's below - the Spartan's graph has 45:
 	Halo 3's own seats, then the stock vehicles' labels the made Warthog and
 	Ghost seats carry (W-driver, G-driver...); cut to 32, those went and no
@@ -2786,6 +2799,19 @@ boolean tag_validate_halo2_block_lifted(
 		!strcmp(field->name, "unit_seats") && !(getenv("HALO_H3_GRAPH_SEATS") && !atoi(getenv("HALO_H3_GRAPH_SEATS"))))
 	{
 		return TRUE;
+	}
+	/* (Halo 3 mode: a Halo 3 level's scenario may name more kinds of machine
+	than Halo CE's 100 a palette, and place more than its 400: the level's
+	pieces of instanced geometry with collision that found no other slot are
+	machines past the hundredth - cut, a player walked through them.
+	HALO_H3_MACHINE_PALETTE_MORE=0: cut, as before) */
+	if (tag_validate_halo3_graph_animations && field->name && validation->tag_index != NONE &&
+		(!strcmp(field->name, "machine_palette") || !strcmp(field->name, "machines")) &&
+		!(getenv("HALO_H3_MACHINE_PALETTE_MORE") && !atoi(getenv("HALO_H3_MACHINE_PALETTE_MORE"))))
+	{
+		instance = instance_get(validation->tag_index);
+		if (instance && instance->group_tag == 0x73636E72UL /* 'scnr' */)
+			return TRUE;
 	}
 	if (!tag_validate_halo2_tool_maximums || !field->name || validation->tag_index == NONE)
 		return FALSE;
