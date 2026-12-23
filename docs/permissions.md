@@ -51,6 +51,13 @@ authors.
   startupfoundry's and pastudan's pieces came from OpenCE before its change:
   the resampler and limiter (pull request 221, merged 2026-10-09) and the
   scope zoom (pull request 392, its 2026-10-17 commit only).
+- **Jonas Volman's Custom Edition map loader**
+  (`port/linux/game/halo2/cache_file_formats.c`), CC0 1.0: his commits in
+  bnunu/halo-ce-universal from 2026-09-26 to 2026-09-28 (5eceb6ca6 to
+  09e04684c), as BirchWood took them into Project Ark. BirchWood's changes
+  to it, and his kit reader beside it (`scene_pack_ce.c`), are his Project
+  Ark code above. They carry MrBruh's OpenCE commits c3657ae9, 5f1abf16,
+  43dc11f2 and f823a18d from 2026-10-07, before the license change.
 - **The menu redraws** (`port/assets/menus/svg`), CC0 1.0: added by MrBruh
   on 2026-10-04, before the license change. Who drew them is not confirmed
   yet ([NOTICE](../port/assets/menus/NOTICE.md)).
