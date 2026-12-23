@@ -415,6 +415,19 @@ HALO_CONSOLE_NO_RAGDOLLS */
 #define HALO_PORT_RAGDOLLS
 #endif
 
+/* the mutators (port/linux/src/port_mutators.c, port/linux/game/mutators.c,
+port/linux/game/mutator_tags.c, game.mutators): a mutator changes the rules
+of a game, so every machine in a network game plays the same ones. Only data:
+a mutator.toml naming the values of tags it sets and the effects the game has
+built in. The desktop builds, Android and the dedicated server, which plays
+the mutators its playlist names; on no console, Warthog included, since none
+may compile the mutator code and those that set HALO_CONSOLE_CE_SHARED_TAG_CACHE
+have no free Xbox tag cache to put an add-on's tags in */
+#if !(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER))
+#define HALO_PORT_MUTATORS
+#endif
+
 /* Ray tracing and glow
 (port/linux/src/modern_lighting.c), their MODERN LIGHTING pages in Video
 Setup and the Guide's SETTINGS: the 64-bit desktop

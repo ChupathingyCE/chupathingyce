@@ -2429,6 +2429,17 @@ static const struct config_setting config_settings[] =
 		"(sounds for now) over a map's own, as a resource pack. Nothing happens\n"
 		"while the folder is empty. Local games only: a network game plays the\n"
 		"map's own tags. See docs/mods.md." },
+	{ "game.mutators", _config_string, "\"\"", "HALO_MUTATORS", _environment_value, _platform_all,
+		"The mutators to play, their ids separated by commas, from the mutators\n"
+		"and stock_mutators folders beside maps. A mutator changes the rules of a\n"
+		"game (the values in the map's tags), so unlike a mod every machine must\n"
+		"play the same ones: a network game plays none yet. Empty plays none. See\n"
+		"docs/mutators.md." },
+	{ "game.mutator_options", _config_string, "\"\"", NULL, _environment_value, _platform_all,
+		"The percentages the host has set for the mutators' options, each the\n"
+		"mutator's id, a dot, the option's id, an equals sign and the percentage,\n"
+		"separated by commas (big_head.scale=150). An option left out is played at\n"
+		"its default. MUTATOR SETTINGS writes this." },
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* (the Shadowrun prototype's mode, port/linux/game/shadowrun_mode.c:
 	where its two builds differ, which one's look is used) */

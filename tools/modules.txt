@@ -60,6 +60,7 @@ port/common/content/game/map_packs.c                                content     
 port/common/content/game/mod_hud_pictures.c                         content           port-game
 port/common/content/game/mod_sounds.c                               content           port-game
 port/common/content/game/mods.c                                     content           port-game
+port/common/content/game/mutators.c                                 content           port-game
 port/common/content/game/pal_tags.c                                 content           port-game
 port/common/content/game/tag_schema_collision.c                     content           port-game       validator
 port/common/content/game/tag_schema_effects.c                       content           port-game       validator
@@ -88,6 +89,7 @@ port/common/content/host/map_quick_check.c                          content     
 port/common/content/host/map_report.c                               content           platform
 port/common/content/host/pc_disc.c                                  content           platform
 port/common/content/host/port_mods.c                                content           platform
+port/common/content/host/port_mutators.c                            content           platform
 port/common/content/host/xiso.c                                     content           platform
 
 # port/common/input/game
