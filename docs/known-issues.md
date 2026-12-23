@@ -51,6 +51,7 @@ Found something that isn't here? Post it in #bug-reports on the
   with no animations or sounds.
 - With MCC's files, the announcer is silent.
 - A turret torn off its stand is held without its carry pose.
+- A Mongoose's rider doesn't sit right on it.
 - Some round games play only one round, and saved game types aren't read
   yet.
 - Spike and firebomb grenade fragments can land differently on each
