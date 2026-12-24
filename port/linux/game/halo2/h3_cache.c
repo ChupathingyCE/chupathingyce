@@ -1317,6 +1317,34 @@ H3_ALIGN char const *h3_cache_string(struct h3_cache const *cache, unsigned long
 	return cache->strings + cache->string_offsets[index];
 }
 
+H3_ALIGN unsigned long h3_cache_string_id(struct h3_cache const *cache, char const *text)
+{
+	long index, set;
+	unsigned long first = 0, all = 0;
+
+	if (!text || !text[0] || cache->x360 || cache->string_set_count < 1)
+		return 0;
+	for (index = 0; index < cache->string_count; index++)
+		if (cache->string_offsets[index] >= 0 && !strcmp(cache->strings + cache->string_offsets[index], text))
+			break;
+	if (index >= cache->string_count)
+		return 0;
+	for (set = 0; set < cache->string_set_count; set++)
+		all += cache->string_sets[set];
+	/* (h3_cache_string's, undone: set 0's first part, then each set's in turn, then set 0's rest) */
+	if ((unsigned long)index < cache->string_sets[0])
+		return (unsigned long)index;
+	if ((unsigned long)index >= all)
+		return (unsigned long)index - all + cache->string_sets[0];
+	for (set = 0; set < cache->string_set_count; set++)
+	{
+		if ((unsigned long)index < first + cache->string_sets[set])
+			return set == 0 ? (unsigned long)index : ((unsigned long)set << 19) | ((unsigned long)index - first);
+		first += cache->string_sets[set];
+	}
+	return 0;
+}
+
 H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struct h3_resource *resource)
 {
 	unsigned char const *e;

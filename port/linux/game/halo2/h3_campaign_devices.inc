@@ -239,7 +239,12 @@ done:
 
 /* (ODST: its scenario's blocks lie higher - H3S_AT. Read there in Firefight alone, whose closets' doors must open for a
 wave; ODST's campaign is left as it was) */
-#define H3D_AT(h3) (h3s_odst && h3_survival_asked() ? H3S_AT(h3) : (unsigned long)(h3))
+#define H3D_AT(h3) (h3s_odst_objects() ? H3S_AT(h3) : (unsigned long)(h3))
+
+/* (ODST's mach tag: its device and machine fields 0x10 higher than Halo 3's - the transition time at 0x114, the automatic radius
+0x19C, the type 0x1A0, the door open time 0x1A4: checked in sc120.map's glass_door_split_firefight, 1.5 wu, 3 s; read so in
+Firefight alone, as H3D_AT) */
+#define H3D_MACH(h3) ((unsigned long)(h3) + (h3s_odst_objects() ? 0x10UL : 0UL))
 
 /* the machines read (objects_gather) */
 static void devices_gather(struct h3_cache *cache, unsigned long scenario)
@@ -281,16 +286,25 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 		m->power_group = (short)get16(e + 0x6C);
 		m->device_flags = get32(e + 0x70);
 		m->machine_flags = get32(e + 0x74);
-		m->type = h3_cache_read16(cache, t.address + 0x190);
-		m->tag_flags = (unsigned short)h3_cache_read16(cache, t.address + 0x192);
-		m->radius = h3_cache_readf(cache, t.address + 0x18C);
+		m->type = h3_cache_read16(cache, t.address + H3D_MACH(0x190));
+		m->tag_flags = (unsigned short)h3_cache_read16(cache, t.address + H3D_MACH(0x192));
+		m->radius = h3_cache_readf(cache, t.address + H3D_MACH(0x18C));
+		/* (Firefight: ODST's monster closet doors - h100_100_monster_closet_door, a wave's closet - have no automatic radius in
+		their tag (0) yet operate automatically for AI alone (machine flags: ignores the player). How the original opens one
+		for the wave inside is not read; a STAND-IN radius opens it while an AI stands within it. HALO_ODST_CLOSET_RADIUS=n
+		another, 0 none) */
+		if (h3s_odst_objects() && h3_survival_asked() && !(m->radius > 0.0f) && h3_cache_tag_name(cache, tag) &&
+			strstr(h3_cache_tag_name(cache, tag), "monster_closet") && !(m->machine_flags & 1) && !(m->machine_flags & (1UL << 7)))
+		{
+			m->radius = getenv("HALO_ODST_CLOSET_RADIUS") ? (float)atof(getenv("HALO_ODST_CLOSET_RADIUS")) : 4.0f;
+		}
 		/* (an earlier rule took the Door Open Time - how long a door stays open, as Halo's
 		machine_update closes it - for the travel, falling back on the transition time, then 1 s: 020's evac elevator got
 		18 units in 0.1 s. Now the Position Transition Time is the travel; a platform without one takes its position
 		animation's length) */
-		m->raw_open_time = h3_cache_readf(cache, t.address + 0x194);
-		m->raw_transition = h3_cache_readf(cache, t.address + 0x104);
-		m->depowered_travel = h3_cache_readf(cache, t.address + 0x10C);
+		m->raw_open_time = h3_cache_readf(cache, t.address + H3D_MACH(0x194));
+		m->raw_transition = h3_cache_readf(cache, t.address + H3D_MACH(0x104));
+		m->depowered_travel = h3_cache_readf(cache, t.address + H3D_MACH(0x10C));
 		if (!(m->depowered_travel > 0.0f && m->depowered_travel < 600.0f))
 			m->depowered_travel = 0.0f;
 		m->stay_open = m->raw_open_time > 0.0f && m->raw_open_time < 600.0f ? m->raw_open_time : 0.0f;
@@ -768,8 +782,18 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 	struct object_datum *object;
 	long player = local_player_get_player_index(0);
 	long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
-	float r2 = m->radius * m->radius;
+	float r2 = m->radius * m->radius, ai_r2 = r2;
 
+	/* (Firefight: a wave's AI behind one of its doors - sc120's glass_door_split_firefight, 1.5 wu - stands farther from it
+	than that, and this engine's searches will not lead it through the closed door: within H3D_ODST_AI_DOOR_REACH of it opens
+	it for an AI. STAND-IN; HALO_ODST_AI_DOOR_REACH=n another, 0 the tag's) */
+	if (h3s_odst_objects() && h3_survival_asked())
+	{
+		float reach = getenv("HALO_ODST_AI_DOOR_REACH") ? (float)atof(getenv("HALO_ODST_AI_DOOR_REACH")) : 4.0f;
+
+		if (reach > m->radius)
+			ai_r2 = reach * reach;
+	}
 	object_iterator_new(&iterator, _object_mask_unit, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
@@ -785,7 +809,7 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 		dx = object->object.position.x - m->place[0] - m->center_offset.i;
 		dy = object->object.position.y - m->place[1] - m->center_offset.j;
 		dz = object->object.position.z - m->place[2] - m->center_offset.k;
-		if (dx * dx + dy * dy + dz * dz < r2)
+		if (dx * dx + dy * dy + dz * dz < (is_player ? r2 : ai_r2))
 			return TRUE;
 	}
 	return FALSE;

@@ -343,6 +343,23 @@ void h3_frame_visr_set(int on)
 	frame_visr = on;
 }
 
+int h3_frame_visr_on(void)
+{
+	return frame_level.visr_valid && h3_level_direct_loaded() && setting_on("HALO_ODST_VISR", TRUE) &&
+		(frame_visr || setting_on("HALO_ODST_VISR_ON", FALSE));
+}
+
+int h3_frame_visr_class(int class_index, float rgb[3])
+{
+	int k;
+
+	if (class_index < 0 || class_index >= 5 || !frame_level.visr_valid)
+		return 0;
+	for (k = 0; k < 3; k++)
+		rgb[k] = frame_level.visr_classes[class_index][k];
+	return rgb[0] + rgb[1] + rgb[2] > 0.0f;
+}
+
 static float frame_sky_ground[4];
 
 /* the last frame's pass: its level's atmosphere and its sky_ground, as they were handed over */
@@ -729,7 +746,7 @@ void h3_frame_render(void)
 	static boolean level;
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
-	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
+	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4], visr_target = 0.0f;
 	static float cells[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
 	float measured_360[3] = { 0.0f, 0.0f, 0.0f }, level_effect[9], level_stops = 0.0f;
 	boolean cells_valid = FALSE;
@@ -795,6 +812,19 @@ void h3_frame_render(void)
 	{
 		boolean visr = f->visr_valid && setting_on("HALO_ODST_VISR", TRUE) && (frame_visr || setting_on("HALO_ODST_VISR_ON", FALSE));
 
+		visr_target = f->exposure_target;
+		/* (Halo 3: ODST's files: the meter's target no brighter than HALO_ODST_TARGET_MOST (-2.5) - Uplift Reserve's
+		-1.51 metered its sunny day to 1.95 stops, washed out in this engine's light, where its range's least, 1.0, reads
+		as the 360's; the other missions' targets are under it but Kizingo's (-2.32). A STAND-IN fitted by eye.
+		HALO_ODST_TARGET_MOST=0: the level's, as before) */
+		if (h3_level_direct_loaded() && h3_level_odst())
+		{
+			float most_target = setting_float("HALO_ODST_TARGET_MOST", -2.5f);
+
+			if (most_target != 0.0f && visr_target > most_target)
+				visr_target = most_target;
+		}
+
 		memset(visr_on, 0, sizeof(visr_on));
 		memset(visr_color, 0, sizeof(visr_color));
 		if (visr)
@@ -803,10 +833,27 @@ void h3_frame_render(void)
 			visr_on[1] = f->visr_radius > 1.0f ? f->visr_radius : 30.0f;
 			for (k = 0; k < 3; k++)
 				visr_color[k] = f->visr_color[k] * setting_float("HALO_ODST_VISR_SCALE", 0.0125f);
+			/* (and its target, 0x18: Kikowani's -4.06 where the level's is -6.97 - the night vision's view 2.9 stops
+			brighter, as ODST's. Before, the level's target stayed, the outlines' light raised the meter and the view
+			went darker with VISR on. HALO_ODST_VISR_TARGET=0: the level's, as before) */
 			if (f->visr_exposure_valid)
 			{
 				least = f->visr_minimum;
 				most = f->visr_maximum;
+				if (setting_on("HALO_ODST_VISR_TARGET", TRUE) && f->visr_target > -20.0f && f->visr_target < 20.0f)
+					visr_target = f->visr_target;
+			}
+			/* (a level with no vision mode camera fx of its own - Mombasa Streets: the night vision brightens the
+			view all the same; the top of the frame's range raised HALO_ODST_VISR_STOPS (2) and its target
+			HALO_ODST_VISR_TARGET_STOPS (0.75) - STAND-INS fitted by eye: a dark street comes up 2 stops, held at the
+			range's top before, and a daylit one less than one - with the target raised by 2 too, Tayari Plaza's day
+			went white) */
+			else
+			{
+				float lift = setting_float("HALO_ODST_VISR_STOPS", 2.0f);
+
+				most += lift;
+				visr_target += setting_float("HALO_ODST_VISR_TARGET_STOPS", 0.75f);
 			}
 		}
 	}
@@ -1070,7 +1117,15 @@ void h3_frame_render(void)
 	}
 	parameters.bloom_point = f->bloom_point;
 	parameters.bloom_inherent = f->bloom_inherent;
-	parameters.bloom_intensity = frame_state.bloom ? f->bloom_intensity * frame_state.bloom_scale : 0.0f;
+	/* (Halo 3: ODST's files: their bloom at 0.3 - HALO_ODST_BLOOM_SCALE, a STAND-IN fitted by eye. At the camera fx's
+	own, Uplift Reserve's daylight went to a milky haze and NMPD's white walls glowed, its bloom point 0 and inherent
+	bloom 1 blooming the whole frame. Halo 3's own levels as before) */
+	{
+		boolean h3_level_odst(void);
+		float odst = h3_level_direct_loaded() && h3_level_odst() ? setting_float("HALO_ODST_BLOOM_SCALE", 0.3f) : 1.0f;
+
+		parameters.bloom_intensity = frame_state.bloom ? f->bloom_intensity * frame_state.bloom_scale * odst : 0.0f;
+	}
 	memcpy(parameters.bloom_colors, f->bloom_colors, sizeof(parameters.bloom_colors));
 	/* the effects' light in the bloom. Halo 3 draws its effects into the frame's high-range light before the
 	bloom chain and its muzzle flashes and explosion fire are sums of light on top
@@ -1085,6 +1140,14 @@ void h3_frame_render(void)
 	bloom's source through the same threshold (d3d8_gl.c); HALO_H3_EFFECTS_BLOOM 1, the x4 gone; the particles' own
 	mark (its full-frame copy) only with HALO_H3_EFFECTS_BLOOM_PARTICLES=1, a test) */
 	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 1.0f);
+	/* (ODST's files: a muzzle flash's light into the bloom at a quarter - HALO_ODST_EFFECTS_BLOOM, a STAND-IN fitted by
+	eye: the silenced SMG's flash blew out a third of the view) */
+	{
+		boolean h3_level_odst(void);
+
+		if (h3_level_direct_loaded() && h3_level_odst())
+			parameters.effects_bloom *= setting_float("HALO_ODST_EFFECTS_BLOOM", 0.25f);
+	}
 	{
 		static int bloom_all = -1;
 
@@ -1244,7 +1307,7 @@ void h3_frame_render(void)
 		were shown at 1.26..1.62 stops where the 360 goes from 1.73 to 2.14. HALO_H3_METER_UNITS=0: as before) */
 		float units = frame_state.meter_units && parameters.tone[0] > 1.0f ? log2f(parameters.tone[0]) : 0.0f;
 		float scene = reading - units - frame_state.stops;
-		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
+		float wanted = frame_state.stops + frame_state.exposure_follow * (visr_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
 
 		frame_state.last_time = now;
