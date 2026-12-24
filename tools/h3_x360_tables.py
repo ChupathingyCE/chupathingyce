@@ -25,7 +25,10 @@ the root and each tag block. What MCC has and the 360 does not is left zero
 (MCC's 64-bit runtime pointers, its added blocks); what the 360 has and MCC
 does not is dropped.
 
-  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/halo2/h3_x360_tags.inc [--report]
+A flags field whose bits lie at other places in MCC's layout gets a bit map
+(FLAG_FIELDS below; Halo 3 only): --maps prints each mapped field and its moved bits.
+
+  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/halo2/h3_x360_tags.inc [--report] [--maps]
 
 Halo 3: ODST's 360 maps (build 13895) the same way, from Plugins/ODST and
 Plugins/ODSTMCC, into their own table (h3xo_ names, read when the map's
@@ -41,7 +44,27 @@ import sys
 import xml.etree.ElementTree as ET
 
 # swap kinds (h3_x360.c's enum, same order)
-K_COPY, K_SWAP2, K_SWAP4, K_REF, K_DATA, K_BLOCK, K_DATUM, K_SWAP8 = range(8)
+K_COPY, K_SWAP2, K_SWAP4, K_REF, K_DATA, K_BLOCK, K_DATUM, K_SWAP8, K_FLAGS = range(9)
+
+# A flags field's bits are not all at the same places in the two layouts: MCC
+# took bits out and put bits in. The fields below are given a map, the 360's
+# bit to MCC's of the same name in the two plugins; a 360 bit with no MCC bit
+# of its name is dropped. They are the fields where the files themselves show
+# the move (the same tag in a map's 360 and MCC copies, tools/tag_diff.py): an
+# object's flags, a unit's, an item's and a weapon's, and a scenario
+# placement's. The plugins' names alone are not enough: they also differ
+# where the files' bits do not (a style's behaviors, a HUD widget's flash
+# states), and those fields are copied as before.
+FLAG_FIELDS = re.compile(r'^((bipd|bloc|crea|ctrl|efsc|eqip|gint|mach|proj|scen|ssce|term|vehi|weap)/Flags'
+                         r'|scnr/[^/]+/Placement Flags)$')
+
+# One field the plugins do not say (there is no MCC plugin for the group),
+# taken from the files in the same way: an effect's flags, whose 360 bits 8
+# and up are two higher in MCC's (seen for 8..12, 14 and 15; no 360 file sets
+# a bit above 15).
+FLAG_OVERRIDES = {
+    'effe/Flags': dict([(i, i) for i in range(8)] + [(i, i + 2) for i in range(8, 16)]),
+}
 
 SIMPLE = {
     # name: (size, kind)
@@ -63,11 +86,12 @@ SKIP = {'comment', 'revisions', 'revision', 'option', 'bit', 'unicList'.lower()}
 
 
 class Field:
-    __slots__ = ('name', 'type', 'offset', 'size', 'kind', 'element_size', 'children')
+    __slots__ = ('name', 'type', 'offset', 'size', 'kind', 'element_size', 'children', 'bits')
 
-    def __init__(self, name, type_, offset, size, kind, element_size=0, children=None):
+    def __init__(self, name, type_, offset, size, kind, element_size=0, children=None, bits=None):
         self.name, self.type, self.offset, self.size, self.kind = name, type_, offset, size, kind
         self.element_size, self.children = element_size, children or []
+        self.bits = bits
 
     def key(self):
         n = re.sub(r'[^a-z0-9]', '', self.name.lower())
@@ -99,11 +123,42 @@ def parse_fields(node):
                 out.append(Field(name, t, off, 16, K_REF))
         elif t in SIMPLE:
             size, kind = SIMPLE[t]
-            out.append(Field(name, t, off, size, kind))
+            bits = None
+            if t.startswith('flags'):
+                bits = {int(b.get('index'), 0): b.get('name', '') for b in e if b.tag.lower() == 'bit'}
+            out.append(Field(name, t, off, size, kind, bits=bits))
         else:
             raise SystemExit('unknown plugin field type %s' % e.tag)
     out.sort(key=lambda f: f.offset)
     return out
+
+
+def bit_key(name):
+    """a bit's name as the two plugins' are compared ('' for a bit neither names: Bit 7, Unknown)"""
+    n = re.sub(r'[^a-z0-9]', '', name.lower())
+    return '' if re.fullmatch(r'(bit|unknown|unused)?\d*', n) else n
+
+
+def flag_map(xf, mf, path):
+    """the 360 field's bits' places in MCC's field: a tuple of 32 (-1: dropped), or None where no bit moves"""
+    if path in FLAG_OVERRIDES:
+        m = FLAG_OVERRIDES[path]
+        return tuple(m.get(i, -1) for i in range(32))
+    if not FLAG_FIELDS.match(path) or not xf.bits or not mf.bits:
+        return None
+    width = xf.size * 8
+    places = {}
+    for j, name in mf.bits.items():
+        if bit_key(name):
+            places.setdefault(bit_key(name), j)
+    to = {}
+    for i, name in xf.bits.items():
+        k = bit_key(name)
+        if k and k in places and i < width and places[k] < width:
+            to[i] = places[k]
+    if all(i == j for i, j in to.items()):
+        return None
+    return tuple(to.get(i, -1) for i in range(32))
 
 
 def load(path):
@@ -116,6 +171,9 @@ class Tables:
         self.structs = []   # (mcc_size, x360_size, first, count)
         self.fields = []    # (mcc, x360, kind, size, child)
         self.report = []
+        self.flag_maps = []     # tuples of 32: the 360 bit's place in MCC's field, -1 dropped
+        self.mapped = []        # (path, map) for the report
+        self.flags = True       # bit maps (Halo 3's tables; ODST's are copied as before)
 
     def pair(self, x_fields, x_size, m_fields, m_size, path):
         """the struct's table: its index"""
@@ -174,7 +232,15 @@ class Tables:
                     if gx % 4 == 0 and lx % 4 == 0 and lm % 4 == 0:
                         rows.append((lm, lx, K_SWAP4, gx, -1))
                     covered += gx
-            rows.append((mf.offset, xf.offset, xf.kind, size, child))
+            kind = xf.kind
+            if self.flags and kind in (K_COPY, K_SWAP2, K_SWAP4) and size in (1, 2, 4) and xf.type == mf.type:
+                fm = flag_map(xf, mf, path + '/' + xf.name) if xf.type.startswith('flags') else None
+                if fm is not None:
+                    if fm not in self.flag_maps:
+                        self.flag_maps.append(fm)
+                    kind, child = K_FLAGS, self.flag_maps.index(fm)
+                    self.mapped.append((path + '/' + xf.name, fm))
+            rows.append((mf.offset, xf.offset, kind, size, child))
             covered += xf.size
             last = (xf.offset + xf.size, mf.offset + mf.size)
         self.report.append('%-60s x360 0x%X mcc 0x%X: %d/%d fields paired, %d/%d bytes' % (
@@ -210,6 +276,7 @@ def main():
     x_dir = os.path.join(plugins, x_name)
     m_dir = os.path.join(plugins, m_name)
     t = Tables()
+    t.flags = not odst
     groups = []
     for fn in sorted(os.listdir(x_dir)):
         if not fn.endswith('.xml'):
@@ -260,12 +327,18 @@ def main():
         else:
             f.write('/* h3_x360_tags.inc: written by tools/h3_x360_tables.py from the\n'
                     'public Assembly plugins (XboxChaos/Assembly %s: Plugins/Halo3, the 360\n'
-                    'retail layout, and Plugins/Halo3MCC, MCC\'s), offsets and sizes only. Do not edit. */\n\n'
+                    'retail layout, and Plugins/Halo3MCC, MCC\'s), offsets, sizes and bit places only. Do not edit. */\n\n'
                     % os.environ.get('ASSEMBLY_COMMIT', ''))
             f.write('#define H3X_SLDT_LIGHTMAP_BSPS 0x%X\n#define H3X_SLDT_LIGHTMAP_BSP_SIZE 0x%X\n\n' % (lbsp_block, lb.element_size))
         n = max(script_sizes) + 1 if script_sizes else 1
         f.write('/* the script value types\' sizes (%s) */\nstatic unsigned char const %sscript_type_sizes[%d] =\n{\n\t%s\n};\n\n'
                 % (scripting, p, n, ', '.join(str(script_sizes.get(i, 4)) for i in range(n))))
+        if not odst:
+            f.write('/* a flags field\'s bits: the 360 bit\'s place in MCC\'s field (-1: MCC has no such bit) */\n'
+                    'static signed char const h3x_flag_maps[%d][32] =\n{\n' % max(len(t.flag_maps), 1))
+            for m in t.flag_maps or [tuple(range(32))]:
+                f.write('\t{%s},\n' % ', '.join(str(b) for b in m))
+            f.write('};\n\n')
         f.write('static struct h3x_field const %sfields[] =\n{\n' % p)
         for r in t.fields:
             f.write('\t{0x%X, 0x%X, %d, 0x%X, %d},\n' % r)
@@ -279,6 +352,10 @@ def main():
         f.write('};\n')
     if '--report' in sys.argv:
         print('\n'.join(t.report))
+    if '--maps' in sys.argv:
+        # the mapped fields: PATH, then 360 bit>MCC bit (x: dropped) for each bit that is not kept in place
+        for path, m in t.mapped:
+            print('%s: %s' % (path, ' '.join('%d>%s' % (i, 'x' if j < 0 else j) for i, j in enumerate(m) if i != j)))
     print('%d groups, %d structs, %d rows' % (len(groups), len(t.structs), len(t.fields)), file=sys.stderr)
 
 

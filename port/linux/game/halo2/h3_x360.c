@@ -50,6 +50,8 @@ enum
 	K_BLOCK,
 	K_DATUM,
 	K_SWAP8,
+	/* a flags field whose bits lie elsewhere in MCC's: child is its map in h3x_flag_maps */
+	K_FLAGS,
 };
 
 struct h3x_field
@@ -269,6 +271,32 @@ H3X_ALIGN static unsigned long h3x_output_budget(unsigned long tags_size)
 H3X_ALIGN static struct h3x_done *done_place(struct translation const *t, long structure, unsigned long address, long count);
 H3X_ALIGN static void done_add(struct translation *t, long structure, unsigned long address, long count, unsigned long to);
 
+/* a flags field (1, 2 or 4 bytes, big-endian) written little-endian with
+each bit that is set at its place in MCC's field, by the field's map; a bit
+MCC's field has no place for is dropped */
+H3X_ALIGN static void h3x_flags(unsigned char *out, unsigned char const *in, struct h3x_field const *f)
+{
+	unsigned long value = 0, result = 0;
+	long k, bits = (long)f->size * 8;
+	signed char const *map;
+
+	if ((f->size != 1 && f->size != 2 && f->size != 4) || f->child < 0 ||
+		f->child >= (long)(sizeof(h3x_flag_maps) / sizeof(h3x_flag_maps[0])))
+	{
+		return;
+	}
+	map = h3x_flag_maps[f->child];
+	for (k = 0; k < (long)f->size; k++)
+		value = (value << 8) | in[k];
+	for (k = 0; k < bits; k++)
+	{
+		if (((value >> k) & 1) && map[k] >= 0 && map[k] < bits)
+			result |= 1UL << map[k];
+	}
+	for (k = 0; k < (long)f->size; k++)
+		out[k] = (unsigned char)(result >> (8 * k));
+}
+
 /* one element of structure: at in_at of the input to out_at of the output */
 H3X_ALIGN static void translate_element(struct translation *t, long structure, unsigned long in_at, unsigned long out_at)
 {
@@ -305,6 +333,9 @@ H3X_ALIGN static void translate_element(struct translation *t, long structure, u
 				h3x_collision_node(t->out + out_at + f->mcc + k, in + k);
 			break;
 		}
+		case K_FLAGS:
+			h3x_flags(t->out + out_at + f->mcc, in, f);
+			break;
 		case K_REF:
 			swap4_copy(t->out + out_at + f->mcc, in, 4);
 			swap4_copy(t->out + out_at + f->mcc + 0xC, in + 0xC, 4);
