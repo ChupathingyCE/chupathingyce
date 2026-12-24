@@ -472,6 +472,14 @@ static const struct settings_row settings_rows[] =
 	{ _in_audio, "DOPPLER", "audio.doppler", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "HIT SOUNDS", "audio.hit_sounds", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "MODS FOLDER", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
+#ifdef HALO_PORT_MUTATORS
+	/* (the mutators on, and their options' percentages: shown here and
+	changed in config.toml, as a folder's row is, until the Mods menu lists
+	them one by one to be turned on and off. A mutator changes the rules of
+	a game, so these are not a mod's switch and do not sit with it) */
+	{ _in_guide, "MUTATORS", "game.mutators", _kind_folder, NULL, NULL, 0, 0 },
+	{ _in_guide, "MUTATOR OPTIONS", "game.mutator_options", _kind_folder, NULL, NULL, 0, 0 },
+#endif
 	/* (lua.scripts: the builds without Lua leave it out, as a key they
 	have not) */
 	{ _in_guide, "CHIMERA SCRIPTS", "lua.scripts", _kind_toggle, NULL, NULL, 0, 0 },
@@ -1168,10 +1176,14 @@ static const char *const game_lines[] =
 	NULL
 };
 /* (every switch for mods in one place: Chimera's scripts and the mods
-folder, then OpenSauce's looks, which only its maps draw) */
+folder, then the mutators, which are not mods but are what a player comes to
+this page for, then OpenSauce's looks, which only its maps draw) */
 static const char *const mods_lines[] =
 {
 	"lua.scripts", "game.mods",
+#ifdef HALO_PORT_MUTATORS
+	"#MUTATORS", "game.mutators", "game.mutator_options",
+#endif
 	"#OPENSAUCE", "display.opensauce_effects", "display.opensauce_motion_blur", "display.opensauce_motion_blur_amount",
 	"display.opensauce_weapon_forward", "display.opensauce_weapon_right",
 	"display.opensauce_weapon_up",
