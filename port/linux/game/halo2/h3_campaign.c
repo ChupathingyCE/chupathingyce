@@ -2007,6 +2007,11 @@ static boolean h3cin_enabled(void)
 
 	if (setting && !atoi(setting))
 		return FALSE;
+	/* (Halo 3: ODST's, read now, are not played unless asked: the camera stays where it is through them -
+	nothing here moves it yet -, and a level would open on a still, letterboxed minute.
+	HALO_ODST_CINEMATICS=1: played as Halo 3's) */
+	if (h3s_odst && !(getenv("HALO_ODST_CINEMATICS") && atoi(getenv("HALO_ODST_CINEMATICS"))))
+		return FALSE;
 	if (run && !strncmp(run, "fast", 4) && !(run_cinematics && atoi(run_cinematics)))
 		return FALSE;
 	return h3cin.count > 0;
@@ -2041,9 +2046,10 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 	unsigned long elements = 0, flags = 0;
 
 	h3cin_clear();
-	if (!h3_cache_block(cache, scenario + H3CIN_SCNR_CINEMATICS, 0x10, &count, &elements) || count < 1)
+	/* (H3S_AT: in Halo 3: ODST's scenarios both 0x40 later) */
+	if (!h3_cache_block(cache, scenario + H3S_AT(H3CIN_SCNR_CINEMATICS), 0x10, &count, &elements) || count < 1)
 		return;
-	h3_cache_block(cache, scenario + H3CIN_SCNR_CUTSCENE_FLAGS, 0x1C, &flag_count, &flags);
+	h3_cache_block(cache, scenario + H3S_AT(H3CIN_SCNR_CUTSCENE_FLAGS), 0x1C, &flag_count, &flags);
 	for (i = 0; i < count && h3cin.count < H3CIN_MAXIMUM; i++)
 	{
 		long tag = h3_cache_reference(cache, elements + 0x10 * i), scene_count = 0, k;
@@ -2056,16 +2062,17 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 			continue;
 		c = &h3cin.list[h3cin.count];
 		memset(c, 0, sizeof(*c));
-		name = h3_cache_string(cache, h3_cache_read32(cache, t.address + 0x24));
+		/* (Halo 3: ODST's 'cine': 4 bytes more before its name - the name 0x28, the scenes 0x80) */
+		name = h3_cache_string(cache, h3_cache_read32(cache, t.address + (h3s_odst ? 0x28 : 0x24)));
 		snprintf(c->name, sizeof(c->name), "%s", name ? name : "");
-		if (!h3_cache_block(cache, t.address + 0x7C, 0x10, &scene_count, &scenes))
+		if (!h3_cache_block(cache, t.address + (h3s_odst ? 0x80 : 0x7C), 0x10, &scene_count, &scenes))
 			scene_count = 0;
 		for (k = 0; k < scene_count && c->scene_count < H3CIN_SCENES; k++)
 		{
 			long scene_tag = h3_cache_reference(cache, scenes + 0x10 * k), shots_n = 0, f, n;
 			struct h3_cache_tag st;
 			struct h3cin_scene *scene;
-			unsigned long shots = 0;
+			unsigned long shots = 0, shot_size;
 			char anchor[33];
 
 			if (scene_tag == NONE || !h3_cache_tag_get(cache, scene_tag, &st) || st.group_tag != 'cisc' || !st.address)
@@ -2089,7 +2096,9 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 					break;
 				}
 			}
-			if (!h3_cache_block(cache, st.address + 0x48, 0xA4, &shots_n, &shots))
+			/* (Halo 3: ODST's shots: 0xBC each, the frames 0x18 later - 0xB0 -, the dialogue not read) */
+			shot_size = h3s_odst ? 0xBC : 0xA4;
+			if (!h3_cache_block(cache, st.address + 0x48, shot_size, &shots_n, &shots))
 				shots_n = 0;
 			for (n = 0; n < shots_n && scene->shot_count < H3CIN_SHOTS; n++)
 			{
@@ -2097,7 +2106,7 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 				long frame_count = 0, line_count = 0, j;
 				unsigned long frames = 0, lines = 0;
 
-				if (!h3_cache_block(cache, shots + 0xA4 * n + 0x98, 0x44, &frame_count, &frames) || frame_count < 1 || frame_count > 20000)
+				if (!h3_cache_block(cache, shots + shot_size * n + (h3s_odst ? 0xB0 : 0x98), 0x44, &frame_count, &frames) || frame_count < 1 || frame_count > 20000)
 				{
 					scene->shot_count++;
 					continue;
@@ -2117,7 +2126,7 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 					memcpy(&shot->frames[j].fov, e + 0x24, 4);
 				}
 				shot->frame_count = j;
-				if (h3_cache_block(cache, shots + 0xA4 * n + 0x38, 0x24, &line_count, &lines) && line_count > 0 && line_count < 512)
+				if (!h3s_odst && h3_cache_block(cache, shots + shot_size * n + 0x38, 0x24, &line_count, &lines) && line_count > 0 && line_count < 512)
 				{
 					shot->lines = calloc((size_t)line_count, sizeof(*shot->lines));
 					for (j = 0; shot->lines && j < line_count; j++)
