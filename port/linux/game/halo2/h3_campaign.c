@@ -5367,9 +5367,17 @@ families:
 		in_group = FALSE;
 		goto families;
 	}
+	/* (an arena with no families of the kind but its first wave's - h100's arena a: sq_sur_a_initial_NN alone, the variant's
+	templates making each wave there -: that family, before the other arenas'. STAND-IN until the variant's templates are read) */
+	if (!family_count && arena && (kind == _h3_survival_wave_main || kind == _h3_survival_wave_boss))
+	{
+		kind = _h3_survival_wave_initial;
+		goto families;
+	}
 	if (!family_count && arena)
 	{
 		arena = 0;
+		kind = h3_survival_wave_kind();
 		goto families;
 	}
 	if (!family_count && !h3s_wave_bare)
