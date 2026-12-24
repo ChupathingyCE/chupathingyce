@@ -20892,6 +20892,69 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 			}
 		}
 	}
+	/* (ODST: a level's prop draws each region's one permutation, as the game does - its "default",
+	else "base", else the first. Every mesh of every permutation was drawn: Mombasa's breakable
+	scenery - its pieces and broken states modelled around the whole one - stood as slabs and
+	shards at odd angles over the street. Halo 3's own levels as before.
+	HALO_ODST_PERMUTATIONS=0: every mesh, as before) */
+	else if (h3_odst && !build->menu_level && prop->geometry.mesh_count > 0 && env_float("HALO_ODST_PERMUTATIONS", 1.0f) != 0.0f)
+	{
+		long region_count = 0, r, left = 0;
+		unsigned long regions = 0;
+
+		mesh_left_out = calloc((size_t)prop->geometry.mesh_count, 1);
+		if (mesh_left_out && h3_cache_block(cache, t.address + 0xC, 0x10, &region_count, &regions))
+		{
+			unsigned char *kept = calloc((size_t)prop->geometry.mesh_count, 1);
+
+			for (r = 0; kept && r < region_count; r++)
+			{
+				long permutation_count = 0, j, chosen = 0;
+				unsigned long permutations = 0;
+
+				if (!h3_cache_block(cache, regions + 0x10 * (unsigned long)r + 4, 0x18, &permutation_count, &permutations) || permutation_count < 1)
+					continue;
+				for (j = permutation_count - 1; j >= 0; j--)
+				{
+					char const *text = h3_cache_string(cache, h3_cache_read32(cache, permutations + 0x18 * (unsigned long)j));
+
+					if (text && !strcmp(text, "base"))
+						chosen = j;
+				}
+				for (j = permutation_count - 1; j >= 0; j--)
+				{
+					char const *text = h3_cache_string(cache, h3_cache_read32(cache, permutations + 0x18 * (unsigned long)j));
+
+					if (text && !strcmp(text, "default"))
+						chosen = j;
+				}
+				for (j = 0; j < permutation_count; j++)
+				{
+					unsigned char const *p = h3_cache_at(cache, permutations + 0x18 * (unsigned long)j, 0x18);
+					short first = p ? read16(p + 4) : NONE, n = p ? read16(p + 6) : 0, k2;
+
+					for (k2 = 0; first >= 0 && k2 < n; k2++)
+					{
+						if (first + k2 >= prop->geometry.mesh_count)
+							continue;
+						if (j == chosen)
+							kept[first + k2] = 1;
+						else
+							mesh_left_out[first + k2] = 1;
+					}
+				}
+			}
+			for (r = 0; kept && r < prop->geometry.mesh_count; r++)
+			{
+				if (kept[r])
+					mesh_left_out[r] = 0;
+				left += mesh_left_out[r];
+			}
+			free(kept);
+		}
+		if (left && getenv("HALO_H3_PROP_LOG"))
+			platform_log("h3 level: prop %s: %ld meshes of other permutations left out", prop->name, left);
+	}
 	saved_shaders = build->material_shader;
 	saved_count = build->material_count;
 	build->material_shader = shaders;
@@ -30612,6 +30675,19 @@ part_sandbox_done:
 					if (start_count)
 					{
 						memcpy(o, h[count], 16);
+						/* (tests: HALO_ODST_START=x,y,z,facing-degrees puts an ODST level's first start there) */
+						if (count == 0 && h3_odst && getenv("HALO_ODST_START"))
+						{
+							float p4[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+							if (sscanf(getenv("HALO_ODST_START"), "%f,%f,%f,%f", &p4[0], &p4[1], &p4[2], &p4[3]) >= 3)
+							{
+								writef(o, p4[0]);
+								writef(o + 4, p4[1]);
+								writef(o + 8, p4[2]);
+								writef(o + 12, p4[3] / 57.29578f);
+							}
+						}
 						if (!ng->multiplayer)
 							platform_log("h3 level: player start %ld at %.2f %.2f %.2f facing %.1f", count, readf(o), readf(o + 4),
 								readf(o + 8), readf(o + 12) * 57.29578f);
