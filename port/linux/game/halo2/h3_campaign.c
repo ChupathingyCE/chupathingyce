@@ -5300,6 +5300,9 @@ static void survival_wave_place(unsigned long group_value, long count, char cons
 	char families[H3S_WAVE_FAMILIES][32], family[32];
 	long family_count = 0, fresh = 0, members[H3S_WAVE_FAMILY_SQUADS], member_count = 0, i, k, pick, placed = 0, actors = 0;
 	boolean in_group = FALSE;
+	/* (the arena's letter - sc130's sq_sur_a_.., sq_sur_a2_.. against sq_sur_b_..: that of most of the group's squads, 0 none):
+	where the group holds none of the kind, the families of its arena before every one) */
+	char arena = 0;
 
 	if (!h3s_wave_member)
 		h3s_wave_member = calloc((size_t)(h3s.squad_count > 0 ? h3s.squad_count : 1), 1);
@@ -5309,12 +5312,32 @@ static void survival_wave_place(unsigned long group_value, long count, char cons
 		h3s_waves.used_count = 0, h3s_waves.round = state->round;
 	/* (the families of the wave's group alone - h100's arena's - where the group holds any of the kind; else every one) */
 	in_group = (group_value >> 29) == 2;
+	if (in_group)
+	{
+		long letters[26];
+
+		memset(letters, 0, sizeof(letters));
+		for (i = 0; i < h3s.squad_count; i++)
+		{
+			char const *n = h3s.squads[i].name;
+
+			if (!strncmp(n, "sq_sur_", 7) && n[7] >= 'a' && n[7] <= 'z' && (n[8] == '_' || (n[8] >= '0' && n[8] <= '9')) &&
+				squad_in_group(i, (long)(group_value & 0xFFFF)))
+				letters[n[7] - 'a']++;
+		}
+		for (k = 0; k < 26; k++)
+			if (letters[k] > (arena ? letters[arena - 'a'] : 0))
+				arena = (char)('a' + k);
+	}
 families:
 	for (i = 0; i < h3s.squad_count; i++)
 	{
 		/* (one made in this level, or a spare that can take a finished squad's encounter) */
 		if ((h3s.squads[i].encounter == NONE && !h3s.squads[i].spare) || !wave_family(h3s.squads[i].name, kind, family, sizeof(family)) ||
 			(in_group && !squad_in_group(i, (long)(group_value & 0xFFFF))))
+			continue;
+		if (!in_group && arena && !(!strncmp(h3s.squads[i].name, "sq_sur_", 7) && h3s.squads[i].name[7] == arena &&
+			(h3s.squads[i].name[8] == '_' || (h3s.squads[i].name[8] >= '0' && h3s.squads[i].name[8] <= '9'))))
 			continue;
 		for (k = 0; k < family_count && strcmp(families[k], family); k++)
 			;
@@ -5327,6 +5350,11 @@ families:
 	if (!family_count && in_group)
 	{
 		in_group = FALSE;
+		goto families;
+	}
+	if (!family_count && arena)
+	{
+		arena = 0;
 		goto families;
 	}
 	if (!family_count && kind == _h3_survival_wave_bonus)

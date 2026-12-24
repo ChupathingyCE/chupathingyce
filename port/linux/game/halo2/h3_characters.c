@@ -257,6 +257,8 @@ static struct
 	struct h3c_squad *squads;
 	short squad_count;
 	long squads_seen, squads_elsewhere, squads_vehicle, locations_unmade, squads_unnamed;
+	long dropped;           /* (ODST Firefight: squads put at a drop point, h3c_odst_drop_point; dealt by arena) */
+	unsigned long drop_counts[16];
 	long crews;                 /* (vehicle cells whose crews are made) */
 	long pilots;                /* (dropship cells whose pilots are made) */
 	long spares;                /* (named squads past the limit kept for a finished squad's encounter) */
@@ -1487,6 +1489,69 @@ boolean h3_survival_asked(void);
 
 /* (ODST) one squad of the scenario gathered: its spawn points where it has
 them, else its cells' characters in rows behind its first spawn formation */
+/* (ODST Firefight, STAND-IN for the Phantoms) the drop point a wave squad that waits off the map - sc110's and sc130's stand
+in a staging grid outside the level and come only by Phantom, which does not fly here - is put at: the scenario's point sets
+ps_sur_phantom_NN (ps_sur_<arena>_phantom_NN for a squad sq_sur_<arena>_..), their point "drop", the squads dealt to them
+in turn and each a few units along from the last one put at that drop. The scripting data's point sets: scnr 0x45C in ODST
+(Halo 3's 0x41C), 0x38 each (name 32, points at 0x20), a point 0x3C (name 32, position at 0x20). FALSE none */
+H2_ALIGN static boolean h3c_odst_drop_point(struct h3_cache *cache, unsigned long scenario, char const *squad_name, float *point)
+{
+	unsigned long *counts = h3c.drop_counts;
+	long data_count = 0, set_count = 0, i, found = 0, want;
+	unsigned long data = 0, sets = 0;
+	char arena[8] = "";
+	float drops[16][3];
+	char prefix[40];
+
+	if (!scenario || !h3_cache_block(cache, scenario + 0x45C, 0x84, &data_count, &data) || data_count < 1 ||
+		!h3_cache_block(cache, data, 0x38, &set_count, &sets))
+		return FALSE;
+	/* (the arena's letter: sq_sur_b_.. -> b) */
+	if (!strncmp(squad_name, "sq_sur_", 7) && squad_name[7] && squad_name[8] == '_' && squad_name[7] >= 'a' && squad_name[7] <= 'e')
+		arena[0] = squad_name[7], arena[1] = 0;
+	for (want = arena[0] ? 1 : 0; want >= 0 && !found; want--)
+	{
+		if (want)
+			snprintf(prefix, sizeof(prefix), "ps_sur_%s_phantom_", arena);
+		else
+			snprintf(prefix, sizeof(prefix), "ps_sur_phantom_");
+		for (i = 0; i < set_count && found < (long)NUMBEROF(drops); i++)
+		{
+			unsigned long set = sets + 0x38UL * (unsigned long)i, points;
+			char set_name[33];
+			long point_count = 0, k;
+
+			memset(set_name, 0, sizeof(set_name));
+			if (!h3_cache_read(cache, set, 32, set_name) || strncmp(set_name, prefix, strlen(prefix)) || set_name[strlen(prefix)] < '0' ||
+				set_name[strlen(prefix)] > '9' || !h3_cache_block(cache, set + 0x20, 0x3C, &point_count, &points))
+				continue;
+			for (k = 0; k < point_count; k++)
+			{
+				unsigned char const *pt = h3_cache_at(cache, points + 0x3CUL * (unsigned long)k, 0x3C);
+
+				if (pt && !strncmp((char const *)pt, "drop", 32))
+				{
+					memcpy(drops[found++], pt + 0x20, 12);
+					break;
+				}
+			}
+		}
+	}
+	if (!found)
+		return FALSE;
+	{
+		/* (dealt in turn: the squads of an arena go round its drops; a few units along the x axis from the drop's last one) */
+		unsigned long *count = &counts[(arena[0] ? arena[0] - 'a' + 1 : 0) % NUMBEROF(h3c.drop_counts)];
+		long drop = (long)(*count % (unsigned long)found), along = (long)((*count / (unsigned long)found) % 4);
+
+		(*count)++;
+		point[0] = drops[drop][0] + 2.5f * (float)(along % 2 ? -(along + 1) / 2 : along / 2);
+		point[1] = drops[drop][1] + (along % 2 ? 1.5f : 0.0f);
+		point[2] = drops[drop][2];
+	}
+	return TRUE;
+}
+
 H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes,
 	unsigned long squad, long index)
 {
@@ -1496,6 +1561,8 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 	char name[32];
 	boolean firefight = h3_survival_asked() && !(getenv("HALO_ODST_SURVIVAL_SQUADS") && !atoi(getenv("HALO_ODST_SURVIVAL_SQUADS")));
 	static struct h3c_squad spare;
+	float drop_moved[3] = { 0.0f, 0.0f, 0.0f };
+	boolean drop_on = FALSE;
 
 	if (!h3_cache_read(cache, squad, 32, name))
 		return;
@@ -1604,6 +1671,25 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		}
 		memcpy(origin, f + 0x10, 12);
 		memcpy(&facing, f + 0x20, 4);
+		/* (Firefight: a wave squad off the map, waiting for its Phantom: at a drop point - h3c_odst_drop_point. HALO_ODST_DROP_POINTS=0
+		not) */
+		if (firefight && k == 0 && palettes->in_level && !palettes->in_level(palettes->context, origin) &&
+			!(getenv("HALO_ODST_DROP_POINTS") && !atoi(getenv("HALO_ODST_DROP_POINTS"))))
+		{
+			float drop[3];
+
+			if (h3c_odst_drop_point(cache, palettes->scenario, name, drop))
+			{
+				if (getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG")))
+					platform_log("odst squad %s: off the map at %.1f %.1f %.1f: at the drop point %.1f %.1f %.1f (a stand-in for its Phantom)", name,
+						origin[0], origin[1], origin[2], drop[0], drop[1], drop[2]);
+				drop_moved[0] = drop[0] - origin[0], drop_moved[1] = drop[1] - origin[1], drop_moved[2] = drop[2] - origin[2];
+				drop_on = TRUE;
+				h3c.dropped++;
+			}
+		}
+		if (drop_on)
+			origin[0] += drop_moved[0], origin[1] += drop_moved[1], origin[2] += drop_moved[2];
 		if (wanted < 1)
 			wanted = 1;
 		for (n = 0; n < wanted; n++, placed++)
@@ -1952,8 +2038,8 @@ the ranks' shots) */
 	}
 	h3c.gathered = h3c.squad_count > 0;
 	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld no script places, %ld starting locations of "
-		"characters not made; %ld crews' cells made; %ld dropships' pilots' cells made; %ld spare squads), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
-		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, h3c.crews, h3c.pilots, h3c.spares, (int)h3c.character_count, (int)h3c.variant_count,
+		"characters not made; %ld crews' cells made; %ld dropships' pilots' cells made; %ld spare squads, %ld at drop points), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
+		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, h3c.crews, h3c.pilots, h3c.spares, h3c.dropped, (int)h3c.character_count, (int)h3c.variant_count,
 		(int)h3c.biped_count, (int)h3c.species_count, (double)(vita_host_time_us() - started) / 1000.0);
 }
 
