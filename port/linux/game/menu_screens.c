@@ -1956,6 +1956,20 @@ void menu_screens_update(
 	}
 	/* (FIND GAME's link, once the menus are up: menu_find_game.c) */
 	menu_find_game_link_update(menu_open);
+#ifdef HALO_HALO2
+	/* (Halo 2's and Halo 3's own front ends over this engine's main menu -
+	Halo 3's basic one back from a game - take its place: the overlay's main
+	menu, opened a frame before they were up, closed) */
+	{
+		extern int halo2_mode_shell_hidden(void);
+
+		if (menu_screens.active && menu_screens.class == &menu_main_screen && halo2_mode_shell_hidden())
+		{
+			platform_log("menus: the main menu on the overlay closed: the game's own front end is up");
+			close_screen();
+		}
+	}
+#endif
 	/* (the main menu, and GAME SETUP and the game type editor, on the
 	overlay whenever their screen of widgets is the screen up and nothing
 	else of the overlay's is: menu_main.c, menu_game_setup.c) */
