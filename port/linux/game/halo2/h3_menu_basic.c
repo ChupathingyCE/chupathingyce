@@ -199,8 +199,12 @@ static struct
 	{ "JUGGERNAUT", "juggernaut", FALSE, "SCORE TO WIN", basic_counts, 10 },
 	{ "INFECTION", "infection", TRUE, "SCORE TO WIN", basic_infection, 1000 },
 	{ "VIP", "vip", TRUE, "SCORE TO WIN", basic_counts, 10 },
+	/* (Halo 3's built-in variants read from the level - h3_gametypes.c: the score is a round's) */
+	{ "ROCKETS", "rockets", FALSE, "SCORE TO WIN", basic_kills, 25 },
+	{ "ELIMINATION", "elimination", TRUE, "KILLS TO WIN A ROUND", basic_kills, 5 },
+	{ "ONE FLAG", "one_flag", TRUE, "CAPTURES TO WIN A ROUND", basic_counts, 1 },
 };
-#define BASIC_GAMES 12
+#define BASIC_GAMES 15
 /* (TIME LIMIT's minutes, 0 no limit; BOT SKILL's names, mpbots.skill's) */
 static short const basic_time_limits[] = { 0, 1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 45, 60 };
 static char const *const basic_skills[] = { "easy", "normal", "heroic", "legendary" };
@@ -1565,6 +1569,9 @@ static char const *host_game_label(struct h3_net_game const *game)
 	if (!strcmp(game->variant, "juggernaut")) return "JUGGERNAUT";
 	if (!strcmp(game->variant, "infection")) return "INFECTION";
 	if (!strcmp(game->variant, "vip")) return "VIP";
+	if (!strcmp(game->variant, "rockets")) return "ROCKETS";
+	if (!strcmp(game->variant, "elimination")) return "ELIMINATION";
+	if (!strcmp(game->variant, "one_flag")) return "ONE FLAG";
 	if (!strcmp(game->variant, "race")) return "RACE";
 	return "CUSTOM GAME";
 }
