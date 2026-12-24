@@ -8034,3 +8034,147 @@ long network_game_server_machines_lacking(
 	}
 	return count;
 }
+
+#ifdef HALO_HALO2
+/* ---------- port: a game taken over from its host (Halo 3 mode's host
+migration, port/linux/game/halo2/h3_host_migration.c; no other game calls
+these)
+
+The machine that was a client of the game makes this server and gives it
+the game as its client has it. The server is in the game at once: no lobby,
+no countdown, no start message. Every machine with a player in that game
+gets its old slot as a machine with no connection (as a bot's virtual
+machine is kept), until its connection arrives and says which machine it is
+(network_game_server_port_adopt_connection), or it is given up on
+(network_game_server_port_remove_virtual_machine). Machine and player
+indices stay as they were. */
+
+boolean network_game_server_port_adopt_game(
+	struct network_game const *game,
+	long update_number)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	long player_index;
+	long index;
+
+	if (!server || !game || server->state != _network_game_server_state_pregame)
+		return FALSE;
+	csmemcpy(&server->game, game, sizeof(server->game));
+	server->game.local_data.game_objects_loaded = TRUE;
+	server->game.machine_count = 0;
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		struct network_machine *machine = &server->game.machines[index];
+		boolean has_players = FALSE;
+
+		for (player_index = 0; player_index < (long)NUMBEROF(server->game.players); player_index++)
+		{
+			if (network_player_is_valid(&server->game.players[player_index]) &&
+				server->game.players[player_index].machine_index == index)
+			{
+				has_players = TRUE;
+			}
+		}
+		if (!has_players)
+		{
+			machine->machine_index = NONE;
+			machine->name[0] = 0;
+			continue;
+		}
+		/* (a machine that joined the game in progress has no record on a client) */
+		if (machine->machine_index != index)
+			machine->name[0] = 0;
+		machine->machine_index = (char)index;
+		server->game.machine_count++;
+		server->client_machines[index].connection = NULL;
+		server->client_machines[index].last_received_update_sequence_number = 0;
+		server->client_machines[index].last_heard_time = system_milliseconds();
+		server->client_machines[index].machine_index = (short)index;
+		server->client_machines[index].flags = FLAG(_network_client_machine_validated_bit) |
+			FLAG(_network_client_machine_level_loaded_bit) | FLAG(_network_client_machine_precached_bit) |
+			FLAG(_network_client_machine_virtual_bit);
+		network_game_server_kick_pending[index] = _kick_none;
+		network_game_server_hardware_ids[index][0] = 0;
+		network_game_server_client_machine_addresses[index] = 0;
+		network_game_server_forget_datagram_port(index);
+		network_game_server_client_machine_join_times[index] = system_milliseconds();
+		network_game_server_late_joiner_pick_times[index] = 0;
+		network_game_server_late_joiner_reply_times[index] = 0;
+		network_game_server_late_joiner_reply_due[index] = FALSE;
+		network_game_server_frequent_updates_until[index] = 0;
+	}
+	server->state = _network_game_server_state_ingame;
+	SET_FLAG(server->flags, _network_game_server_game_open_bit, TRUE);
+	server->sent_start_game_message = TRUE;
+	server->next_update_number = update_number;
+	server->time_of_first_client_loading_completion = 0;
+	server->queued_player_valid = FALSE;
+	server->waiting_player_count = 0;
+	network_event("server took over a game in progress: %d machines, %d players, update #%ld",
+		(int)server->game.machine_count, (int)server->game.player_count, update_number);
+	return TRUE;
+}
+
+/* a connection that has not joined says it is the machine at machine_index
+of the game taken over: it takes that machine's slot, if the slot still
+waits for its connection. The slot the connection was accepted in is free
+again. FALSE: not such a machine (the caller drops the connection) */
+boolean network_game_server_port_adopt_connection(
+	struct network_game_server_client_machine *connected,
+	long machine_index)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game_server_client_machine *slot;
+	long connected_index;
+
+	if (!server || !connected || server->state != _network_game_server_state_ingame ||
+		!connected->connection || network_game_server_client_machine_is_joined_to_game(server, connected) ||
+		!network_game_server_port_machine_is_virtual(machine_index))
+	{
+		return FALSE;
+	}
+	connected_index = (long)(connected - server->client_machines);
+	if (connected_index < 0 || connected_index >= MAXIMUM_NETWORK_MACHINE_COUNT || connected_index == machine_index)
+		return FALSE;
+	slot = &server->client_machines[machine_index];
+	slot->connection = connected->connection;
+	slot->last_received_update_sequence_number = 0;
+	slot->last_heard_time = system_milliseconds();
+	slot->flags = FLAG(_network_client_machine_connected_bit) | FLAG(_network_client_machine_validated_bit) |
+		FLAG(_network_client_machine_level_loaded_bit) | FLAG(_network_client_machine_precached_bit);
+	{
+		struct transport_address address = { 0 };
+
+		network_connection_get_address(slot->connection, &address, NULL);
+		network_game_server_client_machine_addresses[machine_index] = address.address.long_words[0];
+	}
+	network_game_server_forget_datagram_port(machine_index);
+	network_game_server_client_machine_join_times[machine_index] = system_milliseconds();
+	network_game_server_client_machine_loaded_times[machine_index] = system_milliseconds();
+	network_game_server_frequent_updates_until[machine_index] = server->next_update_number + TICKS_PER_SECOND;
+	connected->connection = NULL;
+	connected->last_received_update_sequence_number = 0;
+	connected->last_heard_time = 0;
+	connected->machine_index = NONE;
+	connected->flags = 0;
+	network_game_server_client_machine_addresses[connected_index] = 0;
+	network_game_server_forget_datagram_port(connected_index);
+	network_event("machine #%ld of the game taken over is connected again", machine_index);
+	return TRUE;
+}
+
+/* the address the host has a machine of its game at (0: none) */
+unsigned long network_game_server_port_machine_address(
+	long machine_index)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	if (!server || machine_index < 0 || machine_index >= MAXIMUM_NETWORK_MACHINE_COUNT ||
+		server->client_machines[machine_index].machine_index != machine_index ||
+		!server->client_machines[machine_index].connection)
+	{
+		return 0;
+	}
+	return network_game_server_client_machine_addresses[machine_index];
+}
+#endif

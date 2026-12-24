@@ -253,6 +253,7 @@ source/game/player_control.c ccefccca864028d5
 source/game/player_control.c e0e59c34499981ad
 source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
+source/game/player_queues_new.c f1dee2d9e1acbff7
 source/game/players.c 01678a2928f56084
 source/game/players.c 0e35da8875e7453c
 source/game/players.c 32acb818d569acd1
@@ -453,6 +454,7 @@ source/items/weapons.c f52465d4439e5333
 source/items/weapons.c f6dd2574f45bb3f5
 source/main/main.c 0c46ec70021cc57f
 source/main/main.c 109e73f526910e6c
+source/main/main.c 1b37cfafe81831b1
 source/main/main.c 1b856aa9625bfea4
 source/main/main.c 230b9c0443ac1445
 source/main/main.c 2b57c068b261990b
@@ -482,6 +484,7 @@ source/networking/network_client_manager.c f1dee2d9e1acbff7
 source/networking/network_client_message_handler.c 44df4e5e0c3e517b
 source/networking/network_server_manager.c f1dee2d9e1acbff7
 source/networking/network_server_message_handler.c 2dd5c513070e18b6
+source/networking/network_server_message_handler.c fa2bdaa92502124b
 source/objects/damage.c 00c9b1768b49bf67
 source/objects/damage.c 03e17e8ba3b88472
 source/objects/damage.c 06e1cdee42183730
