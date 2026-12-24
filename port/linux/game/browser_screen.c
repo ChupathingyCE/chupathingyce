@@ -5412,8 +5412,18 @@ static void draw_map_picture(
 		word) */
 		if (!drawn)
 		{
-			draw_card(map_label, mcc_level_name(map) ? MAP_FAMILY_TAG_MCC : map_family_kind(family),
-				map_family_color(family), x, y, width, height);
+			char const *kind = mcc_level_name(map) ? MAP_FAMILY_TAG_MCC : map_family_kind(family);
+
+#ifdef HALO_HALO2
+			/* (a Halo 3 map without its picture, MCC's: Halo 3, not a map pack) */
+			{
+				char halo3_file[BROWSER_MAP_LENGTH];
+
+				if (halo3_map_file(map, halo3_file, sizeof(halo3_file)))
+					kind = "Halo 3";
+			}
+#endif
+			draw_card(map_label, kind, map_family_color(family), x, y, width, height);
 		}
 	}
 	ui_overlay_outline(x - 1, y - 1, width + 2, height + 2, 2, 1.0f, 0x4F9DFFC0);
