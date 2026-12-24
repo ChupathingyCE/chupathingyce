@@ -80,7 +80,7 @@ What each one does: [What plays where](docs/features.md). What doesn't work yet:
 <img src="docs/screenshots/game-project-ark-halo-3.jpg" width="49%" alt="Halo 3 in Project Ark">
 </p>
 
-- **Halo 2 (Beta) and Halo 3 (Beta), with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine. Multiplayer, split screen and online, each with its own game list. Their physics runs on Rukus, our own physics engine, built on Jolt. Bring your own copy (MCC on Steam, or the Xbox and Xbox 360 maps), then pick it in **PLAY**. Many of the Halo 2 rules were written from what [kirklandsig](https://github.com/kirklandsig)'s [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled) shows Halo 2 does. Screenshots by Lord BirchWood. [How](docs/halo2.md).
+- **Halo 2 (Beta) and Halo 3 (Beta), with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine. Multiplayer and online games, each with its own game list. Halo 3 has split screen. In Halo 2's beta, SPLIT SCREEN is grayed out on the main menu for now. Their physics runs on Rukus, our own physics engine, built on Jolt. Bring your own copy (MCC on Steam, or the Xbox and Xbox 360 maps), then pick it in **PLAY**. Many of the Halo 2 rules were written from what [kirklandsig](https://github.com/kirklandsig)'s [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled) shows Halo 2 does. Screenshots by Lord BirchWood. [How](docs/halo2.md).
 
 <p align="center">
 <img src="docs/screenshots/game-mcc-workshop.jpg" width="49%" alt="Combat Revolved, a Workshop campaign from MCC, in game">

@@ -17,14 +17,20 @@ Pick your device:
 
 ## The first start
 
-The first time you start Chupathingy, it opens the setup screen on **MAPS**.
+The first time you start Chupathingy, and any time it can't find your Xbox maps, it opens the **ADD YOUR MAPS** (Welcome) screen. It has four buttons:
 
-![The setup screen's MAPS page, before any maps are added](../screenshots/setup-maps.png)
+- **COPY FROM MY XBOX DISC IMAGE**: pick your disc image. You can also pick a Halo PC CD image or the Custom Edition installer.
+- **MAKE THE FOLDERS, I'LL ADD THE FILES**: makes the maps folders for you and opens them. Put the maps in, then press **CHECK AGAIN**.
+- **ADD HALO PC OR CUSTOM EDITION TOO**: pick a Halo PC CD image or the Custom Edition installer.
+- **I ALREADY HAVE A MAPS FOLDER**: pick the folder that holds your `maps` folder.
 
-1. Pick **XBOX MAPS**.
-2. Pick **ADD FROM MY DISC IMAGE** and choose your disc image. You can also drop the disc image on the window.
-3. Wait while it copies the maps. It needs about 2 GB of space.
-4. Go to **PLAY** and pick **PLAY**.
+To get going:
+
+1. Pick **COPY FROM MY XBOX DISC IMAGE** and choose your disc image (`.iso` or `.xiso`).
+2. Wait while it copies the maps. It needs about 2 GB of space.
+3. When the Xbox maps are in, the game goes to **PLAY**. Pick **PLAY**.
+
+At the bottom, **CHECK AGAIN** looks for your maps again, **OPEN FOLDER** opens the game's folder and **QUIT** closes the game.
 
 With more than one way to play, such as SPV3 or Stubbs the Zombie, **PLAY** lists each one. **START WITH** picks the one the game starts with next time, or **ASK EACH TIME**.
 
