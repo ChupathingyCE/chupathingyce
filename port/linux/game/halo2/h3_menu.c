@@ -7020,7 +7020,8 @@ static void h3o_update(short screen)
 					platform_log("h3 menu: the host's map: %s", h3m_maps[k]);
 				}
 			}
-			game = !strcmp(joined.variant, "slayer") ? 0 : !strcmp(joined.variant, "ctf") ? 1 : !strcmp(joined.variant, "oddball") ? 2 :
+			game = !strcmp(joined.variant, "slayer") || !strcmp(joined.variant, "rockets") || !strcmp(joined.variant, "elimination") ? 0 :
+				!strcmp(joined.variant, "ctf") || !strcmp(joined.variant, "one_flag") ? 1 : !strcmp(joined.variant, "oddball") ? 2 :
 				!strcmp(joined.variant, "king") ? 3 : !strcmp(joined.variant, "bomb") ? 4 : !strcmp(joined.variant, "territories") ? 5 :
 				!strcmp(joined.variant, "juggernaut") ? 6 : !strcmp(joined.variant, "infection") ? 7 : !strcmp(joined.variant, "vip") ? 8 : NONE;
 			if (game != NONE && (h3m.game != game || h3o.teams[game] != joined.teams))
@@ -7380,7 +7381,8 @@ static boolean accept(void)
 			short game = h3m_types[type_of_row(focus)].game;
 
 			h3o_defaults();
-			h3o.sub = (short)(game == h3m.game && h3o.teams[game] ? 1 : 0);
+			h3o.sub = (short)(game == h3m.game && game >= 0 && game < H3O_GAMES && h3o.built_in[game] ? h3o.built_in[game] :
+				game == h3m.game && h3o.teams[game] ? 1 : 0);
 			break;
 		}
 		if (!h3o_variant_offered(type_of_row(focus), h3o.sub))
@@ -7391,7 +7393,17 @@ static boolean accept(void)
 			break;
 		}
 		h3m.game = h3m_types[type_of_row(focus)].game;
-		if (h3m.game == 0 || h3m.game == 2 || h3m.game == 3)
+		if (h3m.game >= 0 && h3m.game < H3O_GAMES)
+			h3o.built_in[h3m.game] = 0;
+		if ((h3m.game == 0 && h3o.sub >= 2) || (h3m.game == 1 && h3o.sub == 1))
+		{
+			/* (ROCKETS, ELIMINATION, ONE FLAG: the level's own settings for the variant; the score shown is the
+			variant's - 25 kills, 5 kills a round, 1 capture a round) */
+			h3o.built_in[h3m.game] = h3o.sub;
+			h3o.teams[h3m.game] = h3m.game == 0 && h3o.sub == 3;
+			h3o.score[h3m.game] = h3m.game == 1 ? 1 : h3o.sub == 3 ? 5 : 25;
+		}
+		else if (h3m.game == 0 || h3m.game == 2 || h3m.game == 3)
 		{
 			boolean teams = h3o.sub == 1;
 
