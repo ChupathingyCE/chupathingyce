@@ -57,11 +57,10 @@ Chupathingy doesn't include the game's maps, sounds or art. You need an Xbox
 disc image (`.iso` or `.xiso`) of Halo: Combat Evolved. Any region works.
 
 1. Start Chupathingy.
-2. The first time, the setup screen opens on **MAPS**. Pick **XBOX MAPS**,
-   then **ADD FROM MY DISC IMAGE**, and pick your image. (With the OpenGL
-   renderer, a Welcome screen asks instead: **COPY FROM MY XBOX DISC IMAGE**.)
+2. The first time, a Welcome screen (**ADD YOUR MAPS**) opens. Pick
+   **COPY FROM MY XBOX DISC IMAGE** and choose your image.
 3. It copies the disc's `maps` folder into `assets_halo/maps` (about 2 GB).
-   Then go to **PLAY**.
+   Then the game goes to **PLAY**.
 
 The same screen takes the Halo PC disc and the Custom Edition installer: see [docs/maps.md](maps.md#importing-at-first-start).
 
