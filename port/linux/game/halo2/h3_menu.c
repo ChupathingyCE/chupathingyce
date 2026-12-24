@@ -4632,6 +4632,9 @@ static void picture_draw(char const *name, struct h3m_bitmap const *b, float top
 
 /* ---------- private code: text */
 
+/* (a list's row being drawn: its bar's top and height in the view's pixels; no height outside a row with a bar) */
+static float h3m_row_bar[2];
+
 /* a line in this engine's interface font (the fallback: a character Halo 3's fonts lack) */
 static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification)
 {
@@ -4640,6 +4643,7 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	real_argb_color color;
 	rectangle2d r;
 	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
+	short fitted = NONE;
 
 	/* (the loading screen draws while a level loads, when no map's globals,
 	and so none of this engine's fonts, are there: MCC's files have no Halo 3
@@ -4648,7 +4652,37 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 		return;
 	font = interface_get_tag_index(_interface_font_terminal);
 	system_font = interface_get_tag_index(_interface_font_system);
-	if (system_font != NONE)
+	/* (a list's row - the files have no font package, so every text comes here -: the system font's line is taller
+	than the row's bar, and the rows' texts ran into each other and over the bar's edges. Of this engine's interface
+	fonts - the system one, the terminal one, the small one -, the tallest whose line fits the bar is used there, the
+	shortest if none does, its line in the middle of the bar) */
+	if (h3m_row_bar[1] > 0.0f)
+	{
+		long fonts[3], chosen = NONE;
+		short k, line, chosen_line = 0;
+
+		fonts[0] = system_font;
+		fonts[1] = font;
+		fonts[2] = tag_loaded(FONT_GROUP_TAG, "ui\\small_ui");
+		for (k = 0; k < 3; k++)
+		{
+			if (fonts[k] == NONE)
+				continue;
+			line = (short)(font_definition_get(fonts[k])->ascending_height + font_definition_get(fonts[k])->descending_height);
+			if (chosen == NONE || ((float)line <= h3m_row_bar[1] * unit ? (float)chosen_line > h3m_row_bar[1] * unit || line > chosen_line :
+				line < chosen_line))
+			{
+				chosen = fonts[k];
+				chosen_line = line;
+			}
+		}
+		if (chosen != NONE)
+		{
+			font = chosen;
+			fitted = chosen_line;
+		}
+	}
+	else if (system_font != NONE)
 		font = system_font;
 	if (font == NONE || !text[0])
 		return;
@@ -4661,6 +4695,11 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.x1 = (short)(x1 * unit);
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
+	if (fitted != NONE)
+	{
+		r.y0 = (short)((h3m_row_bar[0] + 0.5f * h3m_row_bar[1]) * unit - 0.5f * (float)fitted);
+		r.y1 = (short)(r.y0 + 2 * fitted);
+	}
 	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
 	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
 }
@@ -5488,12 +5527,19 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			(which != _h3m_screen_selection || (type_of_row(row) >= 0 && h3m_types[type_of_row(row)].game >= 0)) &&
 			(which != _h3m_screen_selection_map || map_of_row(row) >= 0), focused = row == focus;
 
+		h3m_row_bar[1] = 0.0f;
 		if (slot >= list->rows || row >= rows)
 			continue;
 		top = (float)(list->point[0] + list->row_top[slot]) + list_offset[1];
 		left = (float)list->point[1] + list_offset[0];
 		if (list->skin_bar_present)
 		{
+			/* (the row's bar, for a text drawn in this engine's font: engine_text_draw) */
+			if (list->skin_bar.bounds[2] > list->skin_bar.bounds[0])
+			{
+				h3m_row_bar[0] = h3m_top + h3m_scale_y * (top + (float)list->skin_bar.bounds[0]);
+				h3m_row_bar[1] = h3m_scale_y * (float)(list->skin_bar.bounds[2] - list->skin_bar.bounds[0]);
+			}
 			widget_state(list->skin_bar.animation, focused, color, offset);
 			focus_event(list->skin_bar.animation, focused, row, color, offset);
 			/* (without an animation, the bar is the focused row's) */
@@ -5619,6 +5665,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			}
 		}
 	}
+	h3m_row_bar[1] = 0.0f;
 }
 
 /* (a screen blur's widget: how much of its bitmap's alpha is drawn over the blur - HALO_H3_BLUR_TINT, 0.5) */
