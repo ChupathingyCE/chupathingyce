@@ -497,7 +497,7 @@ static void slayer_engine_player_killed_player(
 		}
 		else
 		{
-			slayer_engine_adjust_score(killing_player_index, -1);
+			slayer_engine_adjust_score(killing_player_index, HALO2_ELSE(__extension__ ({ extern long h3_gametypes_slayer_penalty(long killing_player_index, long dead_player_index); /* port: one of Halo 3's built-in variants: its own points for a suicide or a betrayal (h3_gametypes.c) */ HALO2_MODE() ? h3_gametypes_slayer_penalty(killing_player_index, dead_player_index) : -1; }), -1));
 		}
 	}
 

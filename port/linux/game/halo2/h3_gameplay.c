@@ -4587,9 +4587,13 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 #endif
 	};
 	int h3_net_score_seconds(void);
+	boolean h3_gametypes_builtin_apply(struct game_variant *variant);
 	long k;
 
 	if (!variant || !h3_level_direct_loaded())
+		return;
+	/* (one of Halo 3's built-in variants played by name: the level's own settings for it - h3_gametypes.c) */
+	if (h3_gametypes_builtin_apply(variant))
 		return;
 	/* (a game mode's variant - Headhunter is King's under another name - is left as it is) */
 	if (__extension__ ({ long game_mode_active(void); game_mode_active(); }))

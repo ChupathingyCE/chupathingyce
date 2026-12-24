@@ -195,6 +195,7 @@ source/game/game_engine_bomb.c dbf3ec3d119ea016
 source/game/game_engine_ctf.c 067886906adc7dff
 source/game/game_engine_ctf.c 0984f3728b58c6bc
 source/game/game_engine_ctf.c 0a54e41e5a5ebd6e
+source/game/game_engine_ctf.c 0af6c9ff778f5179
 source/game/game_engine_ctf.c 0d4a38329eb12260
 source/game/game_engine_ctf.c 19b71bad958898e1
 source/game/game_engine_ctf.c 4c886eb3e2b57c58
@@ -228,6 +229,7 @@ source/game/game_engine_oddball.c cdef2eb06e302aa0
 source/game/game_engine_slayer.c 19b71bad958898e1
 source/game/game_engine_slayer.c 34d9cde2acfbb0c0
 source/game/game_engine_slayer.c 40070d2f83cec1b7
+source/game/game_engine_slayer.c 42ef08847aa93988
 source/game/game_engine_slayer.c dd01b995c6a17980
 source/game/game_engine_slayer.c ea75bc8e8abfdf64
 source/game/game_statistics.c 241176cb21f5be4c
