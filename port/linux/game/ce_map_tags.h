@@ -12,8 +12,16 @@ reason.
 
 The game's own state is left as it was: the map last checked to be opened
 stays the one checked (its digests, its structure BSPs' references, the
-message for a player), and no check of the game's runs while this one
-does.
+message for a player, its mod data set), and no check of the game's runs
+while this one does. Such a check tells the game nothing (no survey, no
+console line, no note for the open map): it is only logged.
+
+The lock is the checks' alone: the game thread's readers of what the last
+check left (ce_checked_bsps, ce_checked_digests, ce_checked_stale,
+ce_map_cache_version, as a map loads) do not take it. While this check
+runs they could see its values, which are put back when it ends. That is
+safe because the kit is made only in Halo 2 and Halo 3 modes, which open
+no Custom Edition map of their own while it is made.
 */
 
 #ifndef __CE_MAP_TAGS_H

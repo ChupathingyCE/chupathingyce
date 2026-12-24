@@ -285,6 +285,12 @@ static struct ce_map_tags *ce_kept_tags;
 /* one check at a time: the game's (to open a map, on its thread) and the
 kit reader's (on its builder's), which share the check's state */
 static pthread_mutex_t ce_check_lock = PTHREAD_MUTEX_INITIALIZER;
+/* (a check for ce_map_tags_read: of no map the game opens, off its
+thread - so it tells the game nothing: no survey, no console, no mod data
+set or note for the map it has open; only the log) */
+#define CE_KEEPING() (ce_kept_tags != NULL)
+#else
+#define CE_KEEPING() FALSE
 #endif
 
 /* ---------- private code */
@@ -1475,7 +1481,7 @@ boolean ce_map_check(
 	memset(&ce_checking_digests, 0, sizeof(ce_checking_digests));
 	/* (an OpenSauce map's survey, logged before the checks: nothing for
 	other maps outside SPV3 mode) */
-	if (file_size != INVALID_FILE_SIZE && !file_size_high)
+	if (file_size != INVALID_FILE_SIZE && !file_size_high && !CE_KEEPING())
 		ce_survey(file, map_name, file_size, (unsigned long)tag_data_offset, (unsigned long)tag_data_size);
 	if (file_size == INVALID_FILE_SIZE || file_size_high || file_size > CE_MAXIMUM_FILE_SIZE)
 		valid = ce_refuse("its size could not be read, or is over 2 GB");
@@ -1512,14 +1518,18 @@ boolean ce_map_check(
 	else
 		valid = ce_map_check_tags(file, file_size, (unsigned long)tag_data_offset, (unsigned long)tag_data_size);
 	ce_checking = FALSE;
-	map_kind_check_done(valid);
+	/* (as a refused map's: the mod data set opened stays the open map's) */
+	map_kind_check_done(CE_KEEPING() ? FALSE : valid);
 	if (!valid && ce_retry)
 		ce_message[0] = 0;
 	else if (!valid)
 	{
 		error(_error_silent, "%s map %s refused: %s", family, map_name, ce_refusal);
-		map_kind_checked(map_name, ce_refusal);
-		console_warning("%s map %s refused: %s", family, map_name, ce_refusal);
+		if (!CE_KEEPING())
+		{
+			map_kind_checked(map_name, ce_refusal);
+			console_warning("%s map %s refused: %s", family, map_name, ce_refusal);
+		}
 		/* (the game shows it in place of the damaged disc error:
 		cache_files_windows.c) */
 		if (ce_explanation[0])
@@ -1541,8 +1551,11 @@ boolean ce_map_check(
 		ce_checked_digests = ce_checking_digests;
 		ce_checked_stale = FALSE;
 		error(_error_silent, "%s map %s: checked (%lu ms)", family, map_name, system_milliseconds() - started);
-		ce_map_note_limits(file, map_name, file_size, opensauce_flags);
-		map_kind_checked(map_name, NULL);
+		if (!CE_KEEPING())
+		{
+			ce_map_note_limits(file, map_name, file_size, opensauce_flags);
+			map_kind_checked(map_name, NULL);
+		}
 	}
 	return valid;
 }
