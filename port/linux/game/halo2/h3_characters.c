@@ -93,6 +93,7 @@ enum
 	H3C_CHAR_RETREAT = 0x108,
 	H3C_CHAR_SEARCH = 0x114,
 	H3C_CHAR_GRENADES = 0x18C,
+	H3C_CHAR_METAGAME = 0x1E0,              /* (ODST's metagame properties) */
 	H3C_CHAR_CHARGE = 0xE4,
 	H3C_CHAR_WEAPONS = 0x174,
 	H3C_CHAR_WEAPON_SIZE = 0xE0,
@@ -214,6 +215,7 @@ struct h3c_character
 	/* (Halo 3's behaviour blocks, the first up the parents; 0 none) */
 	unsigned long look, engage, evasion, cover, retreat, search, grenades;
 	long berserk_plus1;         /* (h3pc6) its berserk record (h3_ai_berserk_add) + 1, 0 not made yet */
+	short kill_points;          /* (ODST: its metagame properties' points - Firefight's score for a kill; 0 none) */
 };
 
 struct h3c_variant
@@ -427,6 +429,22 @@ H2_ALIGN static float h3c_real(struct h3_cache *cache, unsigned long address, fl
 		return fallback;
 	value = h3_cache_readf(cache, address);
 	return value == value && fabsf(value) < 1.0e6f ? value : fallback;
+}
+
+/* (Firefight, h3_survival.c) the points a kill of an actor of this actor variant is worth: its character's metagame points
+(ODST's levels; 0 none), kept by variant past the make (h3c is let go after it). The variant's tag name is h3c_tag_name's,
+its index last */
+static short h3c_variant_points[H3C_MAXIMUM_VARIANTS];
+
+long h3_characters_kill_points(char const *variant_tag_name)
+{
+	char const *space = variant_tag_name ? strrchr(variant_tag_name, ' ') : NULL;
+	long v;
+
+	if (!space || strncmp(variant_tag_name, "h3\\ai\\", 6))
+		return 0;
+	v = atol(space + 1);
+	return v >= 0 && v < H3C_MAXIMUM_VARIANTS ? h3c_variant_points[v] : 0;
 }
 
 /* ---------- private code: the gather */
@@ -1252,6 +1270,18 @@ H2_ALIGN static short h3c_character_for(struct build *build, struct h3_cache *ca
 	c->retreat = h3c_property(cache, c, H3C_CHAR_RETREAT, 0x58);
 	c->search = h3c_property(cache, c, H3C_CHAR_SEARCH, 0x20);
 	c->grenades = h3c_property(cache, c, H3C_CHAR_GRENADES, 0x3C);
+	/* (ODST: the metagame properties at 0x1E0 - flags 0, unit type 1, classification 2, points 4: sc120's grunt 10, jackal
+	15, brute 20, elite 50, hunter and brute chieftain 150 -, the first up the parents) */
+	if (h3c_odst())
+	{
+		unsigned long metagame = h3c_property(cache, c, H3C_CHAR_METAGAME, 8);
+
+		c->kill_points = metagame ? h3_cache_read16(cache, metagame + 4) : 0;
+		if (c->kill_points < 0)
+			c->kill_points = 0;
+		if (getenv("HALO_H3_SURVIVAL_LOG") && atoi(getenv("HALO_H3_SURVIVAL_LOG")))
+			platform_log("h3 characters: %s: %d points a kill (metagame %lx)", c->name, (int)c->kill_points, metagame);
+	}
 	c->h3_type = c->general ? h3_cache_read16(cache, c->general + 4) : 7;
 	c->ce_type = h3c_actor_type(c->h3_type);
 	c->team = c->ce_type == _actor_marine || c->ce_type == _actor_crew ? H3C_TEAM_HUMAN : H3C_TEAM_COVENANT;
@@ -1337,6 +1367,7 @@ H2_ALIGN static short h3c_variant_for(struct h3_cache *cache, short character, l
 		return NONE;
 	}
 	h3c.variants[h3c.variant_count].character = character;
+	h3c_variant_points[h3c.variant_count] = h3c.characters[character].kill_points;
 	h3c.variants[h3c.variant_count].weapon = weapon;
 	return h3c.variant_count++;
 }
@@ -1418,6 +1449,13 @@ H2_ALIGN static boolean h3c_odst_location(struct build *build, struct h3_cache *
 	character = h3c_character_for(build, cache, h3c_palette(cache, palettes->scenario, H3C_SCNR_CHARACTERS, character_index));
 	if (character == NONE || h3c.characters[character].biped == NONE)
 	{
+		if (getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG")))
+		{
+			long tag = h3c_palette(cache, palettes->scenario, H3C_SCNR_CHARACTERS, character_index);
+
+			platform_log("odst squad %s: a starting location's character not made: %s (%s)", s->name, tag != NONE ? h3_cache_tag_name(cache, tag) : "none",
+				character == NONE ? "no character" : "no biped");
+		}
 		h3c.locations_unmade++;
 		return FALSE;
 	}
@@ -1443,6 +1481,8 @@ H2_ALIGN static short h3c_odst_choice(struct h3_cache *cache, unsigned long cell
 	return h3_cache_read16(cache, choices + 0xC);
 }
 
+boolean h3_survival_asked(void);
+
 /* (ODST) one squad of the scenario gathered: its spawn points where it has
 them, else its cells' characters in rows behind its first spawn formation */
 H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes,
@@ -1452,12 +1492,22 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 	long cell_count = 0, point_count = 0, formation_count = 0, k, n, outside = 0, vehicle_cells = 0, placed = 0;
 	struct h3c_squad *s;
 	char name[32];
+	boolean firefight = h3_survival_asked() && !(getenv("HALO_ODST_SURVIVAL_SQUADS") && !atoi(getenv("HALO_ODST_SURVIVAL_SQUADS")));
+	static struct h3c_squad spare;
 
 	if (!h3_cache_read(cache, squad, 32, name))
 		return;
 	name[31] = 0;
 	h3c.squads_seen++;
-	if (h3c.squad_count >= H3C_MAXIMUM_SQUADS && !(getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG"))))
+	/* (Firefight: its survival squads alone - sq_sur_..: the mission's own are never placed -, and those past the encounters'
+	limit kept as spares, placed in a finished squad's encounter: sc120 has 167 of them, its bosses' and bonus round's last.
+	HALO_ODST_SURVIVAL_SQUADS=0: in order, as before) */
+	if (firefight && !h3_campaign_squad_named(index))
+	{
+		h3c.squads_unnamed++;
+		return;
+	}
+	if (h3c.squad_count >= H3C_MAXIMUM_SQUADS && !firefight && !(getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG"))))
 		return;
 	/* (the designer's cells, else the squad template's) */
 	if (!h3_cache_block(cache, squad + 0x54, 0x84, &cell_count, &cells) || cell_count < 1)
@@ -1498,9 +1548,9 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 			(int)h3_cache_read16(cache, squad + 0x26), (int)h3_cache_read16(cache, squad + 0x28), designer, templated, point_count,
 			formation_count, line);
 	}
-	if (h3c.squad_count >= H3C_MAXIMUM_SQUADS)
+	if (h3c.squad_count >= H3C_MAXIMUM_SQUADS && !firefight)
 		return;
-	s = &h3c.squads[h3c.squad_count];
+	s = h3c.squad_count >= H3C_MAXIMUM_SQUADS ? &spare : &h3c.squads[h3c.squad_count];
 	memset(s, 0, sizeof(*s));
 	s->h3_index = index;
 	snprintf(s->name, sizeof(s->name), "%s", name);
@@ -1575,6 +1625,21 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 			h3c.squads_vehicle++;
 		return;
 	}
+	if (s == &spare)
+	{
+		float positions[H3C_MAXIMUM_LOCATIONS][4];
+		short variants[H3C_MAXIMUM_LOCATIONS];
+
+		for (n = 0; n < s->location_count; n++)
+		{
+			memcpy(positions[n], s->locations[n].position, 12);
+			positions[n][3] = s->locations[n].facing;
+			variants[n] = s->locations[n].variant;
+		}
+		h3_campaign_spare_squad(s->h3_index, s->team != NONE ? s->team : H3C_TEAM_COVENANT, s->location_count, positions, variants);
+		h3c.spares++;
+		return;
+	}
 	h3c.squad_count++;
 }
 
@@ -1591,6 +1656,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 
 	h3c_free();
 	h3c_melee_count = 0;
+	memset(h3c_variant_points, 0, sizeof(h3c_variant_points));
 	/* (the falling damage's, every level's: h3c_falling_write) */
 	h3c_falling_cache = cache;
 	h3c_falling_kit = scene_pack_find(kit, 'matg', "globals\\globals");
