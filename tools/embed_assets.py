@@ -57,6 +57,11 @@ FONT_ASSETS = Path("port/assets/fonts")
 FONT_LIST = FONT_ASSETS / "fonts.json"
 MENU_ASSETS = Path("port/assets/menus")
 MENU_LIST = MENU_ASSETS / "menus.json"
+# the stock mutators (port/linux/src/mutator_files.h): each one's
+# mutator.toml, which port_mutators.c writes into the data root's
+# stock_mutators folder at each start
+MUTATOR_ASSETS = Path("port/assets/mutators")
+MUTATOR_LIST = MUTATOR_ASSETS / "mutators.json"
 # SMAA's files and the names port/linux/src/xgpu_post.c declares them by
 SMAA_ASSETS = Path("port/third_party/smaa")
 SMAA_FILES = (("SMAA.hlsl", "xgpu_smaa_shader"), ("area_tex.zlib", "xgpu_smaa_area_texture"),
@@ -179,6 +184,13 @@ def menu_files() -> List[str]:
     return json.loads((ROOT / MENU_LIST).read_text())["files"]
 
 
+def mutator_files() -> List[str]:
+    """The stock mutators' files mutators.json lists, relative to their folder."""
+    if not (ROOT / MUTATOR_LIST).is_file():
+        return []
+    return json.loads((ROOT / MUTATOR_LIST).read_text())["files"]
+
+
 def smaa_files() -> List[tuple]:
     """SMAA's files that the checkout has, with their symbols."""
     return [(name, symbol) for name, symbol in SMAA_FILES if (ROOT / SMAA_ASSETS / name).is_file()]
@@ -186,10 +198,12 @@ def smaa_files() -> List[tuple]:
 
 def hud_asset_inputs() -> List[Path]:
     """The files the generated source is made from."""
-    inputs = [listing for listing in (LAYOUT, MCC_LAYOUT, TITLE_LIST, TITLE_CYBORG_LIST, FONT_LIST, MENU_LIST)
+    inputs = [listing for listing in (LAYOUT, MCC_LAYOUT, TITLE_LIST, TITLE_CYBORG_LIST, FONT_LIST, MENU_LIST,
+                                      MUTATOR_LIST)
               if (ROOT / listing).is_file()]
     return [*inputs, *(folder / f"{asset['name']}.png" for folder, asset, _ in textures()),
             *(FONT_ASSETS / name for name in font_files()), *(MENU_ASSETS / name for name in menu_files()),
+            *(MUTATOR_ASSETS / name for name in mutator_files()),
             *(SMAA_ASSETS / name for name, _ in smaa_files()),
             *([LOADING_PICTURE_FILE] if (ROOT / LOADING_PICTURE_FILE).is_file() else []),
             *([SHADER_KEYS_FILE] if (ROOT / SHADER_KEYS_FILE).is_file() else [])]
@@ -203,7 +217,8 @@ def hud_configure_inputs() -> List[Path]:
     for folder, listing in ((HUD_ASSETS, LAYOUT), (MCC_HUD_ASSETS, MCC_LAYOUT), (TITLE_ASSETS, TITLE_LIST),
                             (TITLE_CYBORG_ASSETS, TITLE_CYBORG_LIST),
                             (FONT_ASSETS, FONT_LIST),
-                            (MENU_ASSETS, MENU_LIST)):
+                            (MENU_ASSETS, MENU_LIST),
+                            (MUTATOR_ASSETS, MUTATOR_LIST)):
         if (ROOT / listing).is_file():
             inputs += [folder, listing]
     if (ROOT / SMAA_ASSETS).is_dir():
@@ -510,6 +525,29 @@ def main() -> None:
     lines.append("};")
     lines.append("const unsigned int menu_files_embedded_count = " +
                  ("sizeof(menu_files_embedded) / sizeof(menu_files_embedded[0]);" if menus else "0;"))
+    lines.append("")
+    # the stock mutators (mutator_files.h), only where the build plays
+    # mutators: a console's has none of the mutator code, and so none of these
+    lines.append("#ifdef HALO_PORT_MUTATORS")
+    lines.append('#include "mutator_files.h"')
+    lines.append("")
+    mutators = mutator_files()
+    for index, name in enumerate(mutators):
+        lines.append(f"static const unsigned int mutator{index}[] = {{")
+        lines.extend(words((ROOT / MUTATOR_ASSETS / name).read_bytes()))
+        lines.append("};")
+        lines.append("")
+    lines.append("const struct mutator_file_embedded mutator_files_embedded[] =")
+    lines.append("{")
+    for index, name in enumerate(mutators):
+        size = (ROOT / MUTATOR_ASSETS / name).stat().st_size
+        lines.append(f'\t{{ "{name}", mutator{index}, {size} }},')
+    if not mutators:
+        lines.append("\t{ 0 },")
+    lines.append("};")
+    lines.append("const unsigned int mutator_files_embedded_count = " +
+                 ("sizeof(mutator_files_embedded) / sizeof(mutator_files_embedded[0]);" if mutators else "0;"))
+    lines.append("#endif")
     lines.append("")
     # SMAA's shader, as text a GLSL compiler takes (ASCII, ending in a NUL),
     # and its lookup textures (xgpu_post.c); each of size 0 that the

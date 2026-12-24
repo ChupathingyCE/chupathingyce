@@ -761,6 +761,8 @@ static boolean mutator_tags_pose_set(char const *group, char const *tag, char co
 /* ---------- prototypes/PORT_MUTATORS.C (port_mutators.h's) */
 
 long port_mutators_tag_edits(unsigned char *edits, long maximum);
+long port_mutators_scan(void);
+unsigned long port_mutators_scans(void);
 
 /* ---------- prototypes/CACHE_FILES.C */
 
@@ -774,6 +776,12 @@ void mutator_tags_loaded(void)
 	mutator_tags.undo_count = 0;
 	mutator_tags.tags_loaded_since = TRUE;
 	object_pose_clear();
+	/* the mutators found the first time any map's tags load, which is the
+	main menu's (ui.map) as the game starts: so the stock mutators are written
+	into stock_mutators for a player to find before a game is ever played, as
+	the mods are found when a map's tags load (mods.c) */
+	if (!port_mutators_scans())
+		port_mutators_scan();
 }
 
 void mutator_tags_unloaded(void)

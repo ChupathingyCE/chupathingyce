@@ -1,0 +1,8 @@
+{
+ "comment": "The stock mutators the game embeds and writes into the data root's stock_mutators folder at each start (tools/embed_assets.py, port/linux/src/port_mutators.c). Only mutators this build plays belong here: one it refuses would greet every player with a refusal. paintball is GulchCE's fourth, and waits for format 7 (options, deaths, explosions).",
+ "files": [
+  "accurized_ma5b/mutator.toml",
+  "big_head/mutator.toml",
+  "revolved_plasma_rifle/mutator.toml"
+ ]
+}

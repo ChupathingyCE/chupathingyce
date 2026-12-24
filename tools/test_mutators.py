@@ -286,6 +286,57 @@ def test_stock_mutators_are_in_the_allowlist():
     assert not missing, "not in mutator_tags.c's allowlist:\n  " + "\n  ".join(missing)
 
 
+SERVER = ROOT / "build/server-x64/chupathingyce-server"
+DEFAULT_MAPS = ROOT.parent / "maps"
+
+
+def test_stock_mutators_are_played_by_the_server(tmp_path):
+    """The whole file layer, run: the dedicated server, headless, loads the
+    main menu's map, which scans the mutators, writes the stock ones into
+    stock_mutators, and says what it found. Every stock mutator must be found,
+    be playable and be on.
+
+    This is the one test that runs port_mutators.c's own writer against
+    mutator_tags.c's own check: mutators_test.c makes its edits itself, which
+    is how every edit came to be read 4 bytes late (edit_write returned the
+    number's offset, and the check took it for the edit's start) and every
+    mutator was refused, unnoticed until the code first ran.
+    """
+    maps = Path(os.environ.get("MUTATOR_MAPS", DEFAULT_MAPS))
+    if not SERVER.is_file():
+        pytest.skip(f"no dedicated server at {SERVER} (ninja server)")
+    if not (maps / "ui.map").is_file():
+        pytest.skip(f"no maps at {maps} (MUTATOR_MAPS)")
+    data = tmp_path / "data"
+    (data / "playlists").mkdir(parents=True)
+    (data / "maps").symlink_to(maps)
+    shutil.copy(ROOT / "server/playlists/bloodgulch.txt", data / "playlists")
+    stock = ["accurized_ma5b", "big_head", "revolved_plasma_rifle"]
+    environment = dict(os.environ, HALO_DATA_ROOT=str(data), HALO_SAVE_ROOT=str(tmp_path / "saves"),
+                       HALO_DEDICATED="playlists/bloodgulch.txt", HALO_DEDICATED_PUBLIC="false",
+                       HALO_DEDICATED_CONSOLE="false", HALO_MUTATORS=",".join(stock))
+    try:
+        run = subprocess.run([str(SERVER)], env=environment, capture_output=True, text=True, timeout=90)
+        output = run.stdout + run.stderr
+    except subprocess.TimeoutExpired as expired:
+        # (the server hosts until it is stopped: the scan is long done by now)
+        output = (expired.stdout or b"").decode(errors="replace") + (expired.stderr or b"").decode(errors="replace")
+    found = re.search(r"mutators: (\d+) found \((\d+) stock\), (\d+) cannot be played, (\d+) on", output)
+    assert found, "the server said nothing of the mutators:\n" + "\n".join(
+        line for line in output.splitlines() if "mutator" in line.lower())
+    total, stock_found, refused, on = (int(part) for part in found.groups())
+    refusals = [line for line in output.splitlines() if "cannot be played" in line and " is on " in line]
+    assert refused == 0, "stock mutators refused:\n" + "\n".join(refusals)
+    assert stock_found == len(stock) and on == len(stock), found.group(0)
+    # the stock folder, written for the player to read and copy
+    written = sorted(path.parent.name for path in (data / "stock_mutators").glob("*/mutator.toml"))
+    assert written == stock, written
+    assert (data / "stock_mutators" / "README.txt").is_file()
+    for name in stock:
+        assert (data / "stock_mutators" / name / "mutator.toml").read_bytes() == \
+            (ROOT / "port/assets/mutators" / name / "mutator.toml").read_bytes(), name
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=str(DEFAULT_REPO), help="the mutators to read")

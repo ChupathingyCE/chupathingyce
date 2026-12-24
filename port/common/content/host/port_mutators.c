@@ -72,12 +72,14 @@ A network game plays no mutator yet: that waits for Delta (the plan's phase
 
 #include "../../../linux/src/platform.h"
 #include "../../../linux/src/port_config.h"
+#include "../../../linux/src/mutator_files.h"
 #include "../../../linux/src/port_mutators.h"
 #include "../../../linux/src/posix.h"
 #include "tomlc17.h"
 
 #include "../../../linux/game/content_sha256.h"
 
+#include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -223,6 +225,10 @@ static struct
 	int stock_unwritten_logged;
 } port_mutators;
 
+/* ---------- prototypes/POSIX_FILES.C */
+
+int posix_make_directory(const char *path);
+
 /* ---------- prototypes/MUTATORS.C (port/linux/game/mutators.h's) */
 
 int mutators_key_check(const char *key, double value, char *reason, unsigned long size);
@@ -330,8 +336,16 @@ static void edit_number_write(unsigned char *bytes, double number)
 
 /* an edit's bytes, as mutator_tags.c reads them: its kind, its copy's
 elements and whether they are appended, its number, then its group, tag,
-path and text each ended by a 0, then its copy's elements. Where it returns
-the offset of the number, so that an option can scale it later */
+path and text each ended by a 0, then its copy's elements. It returns where
+the edit starts in the mutator's bytes (-1 if it was refused), which is what
+edit_check_last checks from; the number is MUTATOR_EDIT_NUMBER_OFFSET past
+that, for an option that scales it.
+
+(It once returned the number's offset, 4 bytes in, and the check took that as
+the edit's start: every edit was read 4 bytes late, its group found in the
+middle of its own name, "on" for "weapon" and "d" for "biped", and every
+mutator was refused. The first run of the code showed it) */
+#define MUTATOR_EDIT_NUMBER_OFFSET 4
 static long edit_write(struct port_mutator *mutator, const char *path, int kind, const char *group,
 	const char *tag, const char *field, const char *text, double number, const short *elements,
 	long element_count, int append)
@@ -339,8 +353,8 @@ static long edit_write(struct port_mutator *mutator, const char *path, int kind,
 	unsigned char header[8];
 	long size = (long)sizeof(header) + (long)strlen(group) + 1 + (long)strlen(tag) + 1 +
 		(long)strlen(field) + 1 + (long)strlen(text) + 1 + element_count * 2;
-	long at = mutator->tag_edit_size;
-	long number_at;
+	long start = mutator->tag_edit_size;
+	long at = start;
 	long index;
 	unsigned char *grown;
 
@@ -367,7 +381,6 @@ static long edit_write(struct port_mutator *mutator, const char *path, int kind,
 	header[2] = (unsigned char)(append ? 1 : 0);
 	edit_number_write(header + 4, number);
 	memcpy(mutator->tag_edits + at, header, sizeof(header));
-	number_at = at + 4;
 	at += (long)sizeof(header);
 	memcpy(mutator->tag_edits + at, group, strlen(group) + 1);
 	at += (long)strlen(group) + 1;
@@ -384,7 +397,7 @@ static long edit_write(struct port_mutator *mutator, const char *path, int kind,
 	}
 	mutator->tag_edit_size += size;
 	mutator->tag_edit_count++;
-	return number_at;
+	return start;
 }
 
 /* whether the game makes the edit just written, and if not, why not */
@@ -421,12 +434,17 @@ static int edit_number_read(toml_datum_t value, double *number, int required, st
 }
 
 /* the option a tag edit's number names (scale = { option = "damage" }), so
-that the host's percent scales it */
-static void scaled_edit_add(struct port_mutator *mutator, const char *path, long number_at, double number,
+that the host's percent scales it. `edit_at` is where the edit starts, as
+edit_write returns it; the number is MUTATOR_EDIT_NUMBER_OFFSET past that.
+(Nothing calls this yet: options are format 7's, which this build does not
+play. It takes the edit's start so that whoever wires it up cannot repeat
+the offset mix-up above) */
+static void scaled_edit_add(struct port_mutator *mutator, const char *path, long edit_at, double number,
 	toml_datum_t option)
 {
 	long index;
 	int found = 0;
+	long number_at = edit_at < 0 ? -1 : edit_at + MUTATOR_EDIT_NUMBER_OFFSET;
 
 	if (number_at < 0 || option.type != TOML_STRING)
 		return;
@@ -937,6 +955,35 @@ static int mutators_setting_names(const char *setting, const char *id)
 	return 0;
 }
 
+/* one mutator taken into the list from its mutator.toml's text: read, its id
+checked, and added. `path` is only for what the log says. The text is the
+caller's to free */
+static void mutator_take(const char *folder, const char *path, char *text, size_t size, int stock)
+{
+	struct port_mutator mutator;
+
+	memset(&mutator, 0, sizeof(mutator));
+	mutator.stock = stock;
+	text_copy(mutator.folder, sizeof(mutator.folder), folder, 0);
+	text_copy(mutator.given_id, sizeof(mutator.given_id), folder, 0);
+	text_copy(mutator.name, sizeof(mutator.name), folder, 0);
+	if (size > MAXIMUM_MUTATOR_FILE_SIZE)
+		refuse(&mutator, path, "its mutator.toml is larger than a mutator's may be");
+	else
+		mutator_parse(&mutator, path, text, size);
+	if (!id_valid(mutator.given_id))
+	{
+		/* its folder's name is its id where its mutator.toml names none:
+		one a setting cannot name is refused rather than renamed */
+		refuse(&mutator, path, "its folder is not named in lowercase letters, digits and underscores");
+		text_copy(mutator.given_id, sizeof(mutator.given_id), "mutator", 0);
+	}
+	/* the list takes its tag edits' bytes; they are freed here only where
+	there was no room for it */
+	if (!mutator_add(&mutator))
+		free(mutator.tag_edits);
+}
+
 /* the folders of a root, in their names' alphabetical order, each read */
 static void mutators_find(const char *root, int stock)
 {
@@ -979,16 +1026,10 @@ static void mutators_find(const char *root, int stock)
 	}
 	for (index = 0; index < name_count; index++)
 	{
-		struct port_mutator mutator;
 		char path[MAXIMUM_PATH_LENGTH];
 		size_t size = 0;
 		char *text;
 
-		memset(&mutator, 0, sizeof(mutator));
-		mutator.stock = stock;
-		text_copy(mutator.folder, sizeof(mutator.folder), names[index], 0);
-		text_copy(mutator.given_id, sizeof(mutator.given_id), names[index], 0);
-		text_copy(mutator.name, sizeof(mutator.name), names[index], 0);
 		snprintf(path, sizeof(path), "%s/%s/mutator.toml", root, names[index]);
 		text = config_file_read(path, &size);
 		if (!text)
@@ -996,22 +1037,120 @@ static void mutators_find(const char *root, int stock)
 			platform_log("mutators: %s/%s has no mutator.toml: it is not a mutator", root, names[index]);
 			continue;
 		}
-		if (size > MAXIMUM_MUTATOR_FILE_SIZE)
-			refuse(&mutator, path, "its mutator.toml is larger than a mutator's may be");
-		else
-			mutator_parse(&mutator, path, text, size);
+		mutator_take(names[index], path, text, size, stock);
 		free(text);
-		if (!id_valid(mutator.given_id))
-		{
-			/* its folder's name is its id where its mutator.toml names none:
-			one a setting cannot name is refused rather than renamed */
-			refuse(&mutator, path, "its folder is not named in lowercase letters, digits and underscores");
-			text_copy(mutator.given_id, sizeof(mutator.given_id), "mutator", 0);
-		}
-		/* the list takes its tag edits' bytes; they are freed here only where
-		there was no room for it */
-		if (!mutator_add(&mutator))
-			free(mutator.tag_edits);
+	}
+}
+
+/* one file written whole, or not at all: to a .new beside it, then renamed
+over it, as port_mods.c writes its load order */
+static int stock_file_write(const char *path, const void *bytes, size_t size)
+{
+	char temporary[MAXIMUM_PATH_LENGTH];
+	int written;
+#ifdef HALO_ARM64_GUEST
+	FILE *file;
+#endif
+
+	if (snprintf(temporary, sizeof(temporary), "%s.new", path) >= (int)sizeof(temporary))
+		return 0;
+#ifdef HALO_ARM64_GUEST
+	/* (the guest's own C library: SDL's are the host's) */
+	file = fopen(temporary, "wb");
+	if (!file)
+		return 0;
+	written = fwrite(bytes, 1, size, file) == size;
+	written = fclose(file) == 0 && written;
+	if (written)
+		written = rename(temporary, path) == 0;
+	if (!written)
+		remove(temporary);
+#else
+	written = SDL_SaveFile(temporary, bytes, size);
+	if (written)
+		written = SDL_RenamePath(temporary, path);
+	if (!written)
+		SDL_RemovePath(temporary);
+#endif
+	return written;
+}
+
+/* the folder an embedded stock mutator's file is in ("big_head/mutator.toml":
+big_head), else 0 */
+static int stock_mutator_folder(const char *path, char *folder, size_t size)
+{
+	const char *slash = strchr(path, '/');
+	size_t length;
+
+	if (!slash || strcmp(slash + 1, "mutator.toml"))
+		return 0;
+	length = (size_t)(slash - path);
+	if (!length || length >= size || length >= MAXIMUM_MUTATOR_FOLDER_LENGTH)
+		return 0;
+	memcpy(folder, path, length);
+	folder[length] = 0;
+	return 1;
+}
+
+/* the stock mutators written into the data root's stock_mutators folder, in
+place of what is there, so that a player can read them and copy one to make
+their own. Only a copy: the game plays them from what it has embedded
+(stock_mutators_add), so a change made to the folder, or a folder added to it,
+is never played. Its failing is said once, and changes nothing else */
+static void stock_mutators_write(const char *root)
+{
+	char path[MAXIMUM_PATH_LENGTH];
+	unsigned int index;
+	int written = 1;
+
+	posix_make_directory(root);
+	snprintf(path, sizeof(path), "%s/README.txt", root);
+	written = stock_file_write(path, stock_mutators_readme, sizeof(stock_mutators_readme) - 1) && written;
+	for (index = 0; index < mutator_files_embedded_count; index++)
+	{
+		const struct mutator_file_embedded *file = &mutator_files_embedded[index];
+		char folder[MAXIMUM_MUTATOR_FOLDER_LENGTH];
+
+		if (!file->path || !stock_mutator_folder(file->path, folder, sizeof(folder)))
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", root, folder);
+		posix_make_directory(path);
+		snprintf(path, sizeof(path), "%s/%s", root, file->path);
+		written = stock_file_write(path, file->data, file->size) && written;
+	}
+	if (!written && !port_mutators.stock_unwritten_logged)
+	{
+		port_mutators.stock_unwritten_logged = 1;
+		platform_log("mutators: the stock mutators could not be written into %s: they are played as the game "
+			"has them", root);
+	}
+}
+
+/* the stock mutators, played from what the game has embedded rather than from
+the folder they are written into, so that they are always the build's own */
+static void stock_mutators_add(void)
+{
+	unsigned int index;
+
+	for (index = 0; index < mutator_files_embedded_count; index++)
+	{
+		const struct mutator_file_embedded *file = &mutator_files_embedded[index];
+		char folder[MAXIMUM_MUTATOR_FOLDER_LENGTH];
+		char path[MAXIMUM_PATH_LENGTH];
+		char *text;
+
+		if (!file->path || !file->data || !stock_mutator_folder(file->path, folder, sizeof(folder)))
+			continue;
+		/* a copy, ended: the parser takes text, and the embedded words are
+		the build's own, not to be written to */
+		text = (char *)malloc((size_t)file->size + 1);
+		if (!text)
+			continue;
+		memcpy(text, file->data, (size_t)file->size);
+		text[file->size] = 0;
+		snprintf(path, sizeof(path), "stock_mutators/%s", file->path);
+		mutator_take(folder, path, text, (size_t)file->size, 1);
+		free(text);
 	}
 }
 
@@ -1027,8 +1166,12 @@ long port_mutators_scan(void)
 		free(port_mutators.mutators[index].tag_edits);
 	memset(port_mutators.mutators, 0, sizeof(port_mutators.mutators));
 	port_mutators.count = 0;
+	/* the stock mutators first, from what the game has embedded, with a copy
+	written for the player to read; then the player's own, from the mutators
+	folder, in their folders' names' order */
 	snprintf(root, sizeof(root), "%s/stock_mutators", platform_data_root());
-	mutators_find(root, 1);
+	stock_mutators_write(root);
+	stock_mutators_add();
 	snprintf(root, sizeof(root), "%s/mutators", platform_data_root());
 	mutators_find(root, 0);
 	for (index = 0; index < port_mutators.count; index++)
@@ -1040,6 +1183,23 @@ long port_mutators_scan(void)
 			on++;
 	}
 	port_mutators.scans++;
+	/* what was found, once a scan: the log is where a player looks first
+	when a mutator does not play */
+	{
+		long stock = 0, refused = 0;
+
+		for (index = 0; index < port_mutators.count; index++)
+		{
+			stock += port_mutators.mutators[index].stock != 0;
+			refused += port_mutators.mutators[index].refusal[0] != 0;
+		}
+		platform_log("mutators: %ld found (%ld stock), %ld cannot be played, %ld on (game.mutators: \"%s\")",
+			port_mutators.count, stock, refused, on, config_string("game.mutators"));
+		for (index = 0; index < port_mutators.count; index++)
+			if (port_mutators.mutators[index].on && port_mutators.mutators[index].refusal[0])
+				platform_log("mutators: %s is on but cannot be played: %s", port_mutators.mutators[index].id,
+					port_mutators.mutators[index].refusal);
+	}
 	return on;
 }
 
