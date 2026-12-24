@@ -68,6 +68,12 @@ void platform_log(char const *format, ...);
 void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
+int halo2_files_pick(const char *id, const char **set);
+const char *halo2_files_pick_id(int game, const char *set);
+int halo2_files_set_folder(int game, const char *set, char *path, unsigned long size);
+const char *halo2_files_set(void);
+const char *halo3_files_set(void);
+const char *halo2_files_none_why(int game, const char *set);
 int halo3odst_files_folder(char *path, unsigned long size);
 void h2_memory_mode_started(void);
 void h3_memory_mode_started(void);
@@ -77,6 +83,61 @@ int platform_gamepad_describe(int index, char *name, size_t size);
 static boolean halo2_mode_odst;
 /* (the mode picked whose files are not here: 2 or 3; the menus say so once) */
 static int halo2_mode_files_missing;
+
+#ifdef HALO_HALO2
+#if !defined(HALO_SERVER)
+int launcher_restart_to_setup(void);
+#ifdef _WIN32
+int _putenv_s(char const *name, char const *value);
+#define setenv(name, value, overwrite) _putenv_s((name), (value))
+#else
+int setenv(const char *name, const char *value, int overwrite);
+#endif
+#endif
+int platform_run_is_unwatched(void);
+
+/* a pick (value, its set: NULL for a bare id) whose files are not here: the
+setup screen again, on Play with why (HALO_SETUP_STATUS, launcher.c), or in
+a run no one watches or a server, the start refused with why - never Halo:
+Combat Evolved in its place */
+static void halo2_mode_files_refused(
+	int game,
+	char const *value,
+	char const *set)
+{
+	char line[512];
+
+	snprintf(line, sizeof(line), "Halo %d's files aren't here. %s", game, halo2_files_none_why(game, set));
+#if !defined(HALO_SERVER)
+	if (!(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]) && !platform_run_is_unwatched())
+	{
+		setenv("HALO_SETUP_STATUS", line, 1);
+		if (launcher_restart_to_setup())
+			return;
+	}
+#endif
+	platform_log("halo%d: not starting: the %s pick has no files here", game, value ? value : "?");
+	platform_show_message("Chupathingy", line);
+	exit(EXIT_FAILURE);
+}
+
+/* the files a pick plays, in a line: a bare id's (halo2, halo3) are the set
+found, MCC's first */
+static void halo2_mode_log_set(
+	char const *game,
+	char const *value,
+	char const *asked,
+	char const *found)
+{
+	if (asked)
+		platform_log("%s: the %s pick plays the %s files", game, value, found ? found : "?");
+	else if (getenv("HALO_FILES_SET") && getenv("HALO_FILES_SET")[0])
+		platform_log("%s: the bare %s id plays the %s files (HALO_FILES_SET)", game, value, found ? found : "?");
+	else
+		platform_log("%s: the bare %s id plays the %s files (the data folder's first, MCC's set first among them; "
+			"MCC's install only with none there)", game, value, found ? found : "?");
+}
+#endif
 
 int halo2_mode_game(
 	void)
@@ -92,35 +153,45 @@ int halo2_mode_game(
 
 		/* (the id, or its folder's name) */
 		game = 0;
-		if (value && (!_stricmp(value, HALO2_MODE_PACK_ID) || !_stricmp(value, HALO2_MODE_FOLDER)))
+		/* (a pick by its set, halo2_xbox ..., or the bare id: halo2_files.h) */
+		char const *set = NULL;
+		int picked = halo2_files_pick(value, &set);
+
+		if (picked == 2)
 		{
 			game = 2;
 			if (!halo2_files_folder(NULL, 1024))
 			{
-				platform_log("halo2: the mode is picked, but no Halo 2 files are here (a " HALO2_MODE_FOLDER
-					" folder, or MCC's install): playing Halo");
+				platform_log("halo2: the %s pick, but no Halo 2 files are here: %s", value, halo2_files_none_why(2, set));
+				/* (never Halo: Combat Evolved in its place - the setup screen
+				says why, else the start is refused) */
+				halo2_mode_files_refused(2, value, set);
 				game = 0;
 				halo2_mode_files_missing = 2;
 			}
 			else
 			{
 				platform_log("halo2: Halo 2 mode is on (an early look: offline and split screen)");
+				halo2_mode_log_set("halo2", value, set, halo2_files_set());
 				h2_memory_mode_started();
 			}
 		}
-		else if (value && (!_stricmp(value, HALO3_MODE_PACK_ID) || !_stricmp(value, HALO3_MODE_FOLDER)))
+		else if (picked == 3)
 		{
 			game = 3;
 			if (!halo3_files_folder(NULL, 1024))
 			{
-				platform_log("halo3: the mode is picked, but no Halo 3 files are here (a " HALO3_MODE_FOLDER
-					" folder, or MCC's install): playing Halo");
+				platform_log("halo3: the %s pick, but no Halo 3 files are here: %s", value, halo2_files_none_why(3, set));
+				/* (never Halo: Combat Evolved in its place - the setup screen
+				says why, else the start is refused) */
+				halo2_mode_files_refused(3, value, set);
 				game = 0;
 				halo2_mode_files_missing = 3;
 			}
 			else
 			{
 				platform_log("halo3: Halo 3 mode is on (an early look: offline)");
+				halo2_mode_log_set("halo3", value, set, halo3_files_set());
 				/* (Halo 3 mode only: its threads' stacks sized before most
 				are made - h3_memory.c) */
 				h3_memory_mode_started();
@@ -1137,10 +1208,73 @@ the ui map under Halo 2's main menu, as before (a test's comparison) */
 boolean h2_menu_wanted(void);
 boolean h2_level_textures_missing(void);
 
+/* Halo 3 mode with no ui.map in the maps folder: this engine's main menu's
+map is another in its place - the kit's Xbox bloodgulch.map where it is in
+the maps folder, else one of Halo 3's own multiplayer levels (the kit made
+from a Custom Edition or MCC bloodgulch.map elsewhere, h2_level.c's
+kit_open). It is never seen, heard or pressed - Halo 3's front end stands
+over it as over ui.map (h3_shell_standing_in, the basic front end's dark
+quad) - and no player is made in it (no game variant, the main menu's).
+With ui.map there, as before. HALO_H3_SHELL_LEVEL=<Halo 3 map>: that level
+in bloodgulch.map's place (tests) */
+static char halo3_mode_shell_map[128];
+
+static boolean halo2_mode_file(char const *folder, char const *name)
+{
+	char path[160];
+	FILE *file;
+
+	snprintf(path, sizeof(path), "%s%s.map", folder, name);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	fclose(file);
+	return TRUE;
+}
+
+boolean halo3_mode_without_ui_map(void)
+{
+	static int without = -1;
+
+	if (halo2_mode_game() != 3 || (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
+		return FALSE;
+	if (without < 0)
+	{
+		/* (Halo 3's smaller multiplayer levels first: the main menu's map is loaded at each return to it) */
+		static char const *const levels[] = { "cyberdyne", "chill", "guardian", "riverworld", "construct", "isolation",
+			"deadlock", "shrine", "salvation", "snowbound", "zanzibar", "armory", "bunkerworld", "chillout", "descent",
+			"docks", "fortress", "ghosttown", "lockout", "midship", "sandbox", "sidewinder", "spacecamp", "warehouse" };
+		char const *asked = getenv("HALO_H3_SHELL_LEVEL");
+		size_t k;
+
+		without = 0;
+		if (!halo2_mode_file("d:\\maps\\", "ui"))
+		{
+			if (asked && asked[0] && strlen(asked) < 40 && !strchr(asked, '\\') && !strchr(asked, '/') &&
+				halo2_mode_file(HALO3_MODE_MAPS_PATH, asked))
+			{
+				snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\multi\\%s\\%s", asked, asked);
+			}
+			else if (halo2_mode_file("d:\\maps\\", "bloodgulch"))
+				snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\test\\bloodgulch\\bloodgulch");
+			for (k = 0; !halo3_mode_shell_map[0] && k < sizeof(levels) / sizeof(*levels); k++)
+			{
+				if (halo2_mode_file(HALO3_MODE_MAPS_PATH, levels[k]))
+					snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\multi\\%s\\%s", levels[k], levels[k]);
+			}
+			without = halo3_mode_shell_map[0] != 0;
+			platform_log("halo3: no ui.map in the maps folder: the main menu's map is %s, under Halo 3's front end",
+				without ? halo3_mode_shell_map : "none (no bloodgulch.map, no Halo 3 multiplayer level)");
+		}
+	}
+	return without != 0;
+}
+
 boolean halo2_mode_shell_active(void)
 {
 	static int dedicated = -1, off = -1;
 
+	if (halo2_mode_game() == 3)
+		return halo3_mode_without_ui_map();
 	if (halo2_mode_game() != 2)
 		return FALSE;
 	if (dedicated < 0)
@@ -1172,7 +1306,9 @@ static void halo2_mode_shell_caller(void const *caller, char *text, size_t size)
 mode, ui_map_name otherwise */
 char const *halo2_mode_shell_map(char const *ui_map_name)
 {
-	return halo2_mode_shell_active() ? HALO2_MODE_SHELL_MAP : ui_map_name;
+	if (!halo2_mode_shell_active())
+		return ui_map_name;
+	return halo2_mode_game() == 3 ? halo3_mode_shell_map : HALO2_MODE_SHELL_MAP;
 }
 
 /* (main.c) the menus asked for (what: the request; caller: its return
@@ -1237,9 +1373,14 @@ boolean halo2_mode_join_invite(char const *link, int open)
 	boolean ui_online_games_start_network(void);
 	void h2_menu_join_from_outside(int system_link);
 	unsigned long system_milliseconds(void);
+	int halo2_mode_join_switches(char const *invite);
 	char const *start;
 	long length = 0;
 
+	/* (a listed game on the other set of this title's files, which this copy
+	has too: started again in that set's pick, which joins it - h2_port_stubs.c) */
+	if (link && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]) && halo2_mode_join_switches(link))
+		return TRUE;
 	/* (Halo 3 mode: joined from Halo 3's own front end - halo2/h3_net.c -, its custom games lobby the joined game's) */
 	if (link && halo3_mode_active() && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
 	{
@@ -1805,6 +1946,37 @@ boolean halo2_mode_switch_to_title(
 #endif
 }
 
+boolean halo2_mode_switch_to_files(
+	char const *pick,
+	char const *link,
+	unsigned long address)
+{
+#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+	char text[24];
+	char const *set = NULL;
+	int title = halo2_files_pick(pick, &set);
+
+	if (!title || !set || !halo2_files_set_folder(title, set, NULL, 1024))
+	{
+		platform_log("halo2: no %s files here to join that game with", pick ? pick : "?");
+		return FALSE;
+	}
+	text[0] = 0;
+	if (address)
+	{
+		snprintf(text, sizeof(text), "%lu.%lu.%lu.%lu", (address >> 24) & 0xFF, (address >> 16) & 0xFF,
+			(address >> 8) & 0xFF, address & 0xFF);
+	}
+	platform_log("halo%d: the game plays the %s files: starting again in the %s pick to join it", title, set, pick);
+	return launcher_switch_title(pick, link, text[0] ? text : NULL) != 0;
+#else
+	(void)pick;
+	(void)link;
+	(void)address;
+	return FALSE;
+#endif
+}
+
 #ifdef HALO_HALO2
 /* (each pass of the main loop) a copy started for another title's game:
 back to the mode it came from once the player is at the menus after that
@@ -2155,6 +2327,22 @@ void halo2_mode_menu_update(void)
 		char const *asked_mission = getenv("HALO_H3_START_MISSION");
 		boolean menu_ready;
 
+		/* (no ui.map: a network game's machines back at the main menu after a game - its pregame,
+		network_game_reset_for_next_round, which ends the main menu's game time - have the time started again, as
+		ui.map's pregame screen starts it (ui_widget.c) and main_menu_load at every other return: without it neither
+		front end came back, a black screen) */
+		if (halo3_mode_without_ui_map() && main_menu_is_active() && !game_in_progress() &&
+			game_connection() != _game_connection_local)
+		{
+			void game_time_dispose_from_old_map(void);
+			void game_time_initialize_for_new_map(void);
+			void game_time_start(void);
+
+			platform_log("halo3: no ui.map: the main menu's time started again (a network game's pregame)");
+			game_time_dispose_from_old_map();
+			game_time_initialize_for_new_map();
+			game_time_start();
+		}
 		/* (Halo 3's own front end, h3_menu.c, when no mission is asked for:
 		its main menu's level each time this engine's main menu comes up -
 		until B on it chose this engine's menus) */

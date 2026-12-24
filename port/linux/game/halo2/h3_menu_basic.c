@@ -81,6 +81,7 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 unsigned long system_milliseconds(void);
 boolean halo3_mode_active(void);
 boolean h3_menu_wanted(void);
+boolean halo3_mode_without_ui_map(void);
 boolean halo2_mode_join_invite(char const *link, int open);
 void draw_quad(rectangle2d *rectangle, pixel32 color);
 const char *config_string(char const *name);
@@ -174,6 +175,14 @@ struct basic_online
 	char map[48];
 	short players, maximum;
 	boolean closed;
+	/* (its files' tag, "MCC" or "360", and when they are not this copy's,
+	the line saying so: browser.h's browser_files_differ) */
+	char files[8];
+	char files_differ[96];
+	/* (or, with those files here too under their own pick, that pick, which
+	the join starts again in, and its line: browser.h's browser_files_switch) */
+	char files_pick[16];
+	char files_switch[48];
 };
 
 struct basic_map
@@ -257,31 +266,44 @@ static void utf8_of_wide(wchar_t const *in, long most, char *out, long size)
 	out[at] = 0;
 }
 
-/* a map of the info folder: listed if its .map is one of Halo 3's multiplayer levels here. Its .mapinfo (the same
-file on the Xbox 360's disc and in MCC: big-endian, 'levl' at 0x30) names it in English at 0x44, 32 characters, and
-describes it at 0x344, 128 */
-static void map_found(char const *file_name)
+/* a map of the info folder (suffix ".mapinfo"), or of the maps folder itself (".map": a copy of the files without
+their info folder): listed if its .map is one of Halo 3's multiplayer levels here. Its .mapinfo (the same file on the
+Xbox 360's disc and in MCC: big-endian, 'levl' at 0x30) names it in English at 0x44, 32 characters, and describes it
+at 0x344, 128; without one, the name the game shows for it */
+static void map_found(char const *file_name, char const *suffix)
 {
-	size_t length = strlen(file_name);
+	size_t length = strlen(file_name), suffix_length = strlen(suffix);
 	struct basic_map *map;
 	char path[300];
 	unsigned char data[0x444];
 	FILE *file;
 
-	if (length < 9 || length - 8 >= sizeof(map->file) || _stricmp(file_name + length - 8, ".mapinfo") ||
-		basic.map_count >= BASIC_MAXIMUM_MAPS)
+	if (length <= suffix_length || length - suffix_length >= sizeof(map->file) ||
+		_stricmp(file_name + length - suffix_length, suffix) || basic.map_count >= BASIC_MAXIMUM_MAPS)
 	{
 		return;
 	}
 	map = &basic.maps[basic.map_count];
 	memset(map, 0, sizeof(*map));
-	memcpy(map->file, file_name, length - 8);
+	memcpy(map->file, file_name, length - suffix_length);
 	if (!halo2_mode_multiplayer_map(map->file))
 		return;
 	snprintf(map->title, sizeof(map->title), "%s", map->file);
 	{
-		/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows) */
-		static char const *const named[][2] = { { "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" } };
+		/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows; and the
+		names of the Xbox 360's and MCC's multiplayer maps, for files with no info folder) */
+		static char const *const named[][2] =
+		{
+			{ "s3d_edge", "Edge" }, { "s3d_turf", "Icebox" }, { "s3d_waterfall", "Waterfall" },
+			{ "armory", "Rat's Nest" }, { "bunkerworld", "Standoff" }, { "chill", "Narrows" },
+			{ "chillout", "Cold Storage" }, { "construct", "Construct" }, { "cyberdyne", "The Pit" },
+			{ "deadlock", "High Ground" }, { "descent", "Assembly" }, { "docks", "Longshore" },
+			{ "fortress", "Citadel" }, { "ghosttown", "Ghost Town" }, { "guardian", "Guardian" },
+			{ "isolation", "Isolation" }, { "lockout", "Blackout" }, { "midship", "Heretic" },
+			{ "riverworld", "Valhalla" }, { "salvation", "Epitaph" }, { "sandbox", "Sandbox" },
+			{ "shrine", "Sandtrap" }, { "sidewinder", "Avalanche" }, { "snowbound", "Snowbound" },
+			{ "spacecamp", "Orbital" }, { "warehouse", "Foundry" }, { "zanzibar", "Last Resort" }
+		};
 		short n;
 
 		for (n = 0; n < (short)NUMBEROF(named); n++)
@@ -310,42 +332,90 @@ static int map_compare(void const *a, void const *b)
 	return _stricmp(((struct basic_map const *)a)->title, ((struct basic_map const *)b)->title);
 }
 
+/* each file of a folder of Halo 3's files (folder: its game path, ending in a separator) with suffix, map_found */
+static void maps_list(char const *folder, char const *suffix)
+{
+#ifdef _WIN32
+	/* (the port's FindFirstFileA takes the game's path and finds its folder itself, xbox_files.c: never a host path;
+	its handle closed with CloseHandle, the XDK's FindClose) */
+	char pattern[300];
+	WIN32_FIND_DATAA data;
+	HANDLE find;
+
+	snprintf(pattern, sizeof(pattern), "%s*%s", folder, suffix);
+	if ((find = FindFirstFileA(pattern, &data)) != INVALID_HANDLE_VALUE)
+	{
+		do
+			map_found(data.cFileName, suffix);
+		while (FindNextFileA(find, &data));
+		CloseHandle(find);
+	}
+#else
+	char host[1024];
+	DIR *directory;
+	struct dirent *entry;
+
+	platform_translate_path(folder, host, sizeof(host));
+	directory = opendir(host);
+	while (directory && (entry = readdir(directory)) != NULL)
+		map_found(entry->d_name, suffix);
+	if (directory)
+		closedir(directory);
+#endif
+}
+
+/* whether the Halo 3 files' folder has a folder of that name (info, fonts, images) */
+static boolean maps_folder_has(char const *name)
+{
+	char path[300];
+
+#ifdef _WIN32
+	{
+		/* (any file in it, through the port's FindFirstFileA as maps_list's) */
+		WIN32_FIND_DATAA data;
+		HANDLE find;
+
+		snprintf(path, sizeof(path), "%s%s\\*", H3_MAPS_FOLDER, name);
+		if ((find = FindFirstFileA(path, &data)) == INVALID_HANDLE_VALUE)
+			return FALSE;
+		CloseHandle(find);
+		return TRUE;
+	}
+#else
+	snprintf(path, sizeof(path), "%s%s", H3_MAPS_FOLDER, name);
+	{
+		char host[1024];
+		DIR *directory;
+
+		platform_translate_path(path, host, sizeof(host));
+		if ((directory = opendir(host)) == NULL)
+			return FALSE;
+		closedir(directory);
+		return TRUE;
+	}
+#endif
+}
+
 static void maps_read(void)
 {
-	char host[1024];
+	boolean named_by_files = FALSE;
 	short k;
 
 	if (basic.maps_read)
 		return;
 	basic.maps_read = TRUE;
 	basic.map_count = 0;
-	platform_translate_path(H3_MAPS_FOLDER "info\\", host, sizeof(host));
-#ifdef _WIN32
+	maps_list(H3_MAPS_FOLDER "info\\", ".mapinfo");
+	/* (files copied without their info folder: the maps themselves, by their names) */
+	if (!basic.map_count)
 	{
-		char pattern[1100];
-		WIN32_FIND_DATAA data;
-		HANDLE find;
-
-		snprintf(pattern, sizeof(pattern), "%s*.mapinfo", host);
-		if ((find = FindFirstFileA(pattern, &data)) != INVALID_HANDLE_VALUE)
-		{
-			do
-				map_found(data.cFileName);
-			while (FindNextFileA(find, &data));
-			CloseHandle(find);
-		}
+		named_by_files = TRUE;
+		maps_list(H3_MAPS_FOLDER, ".map");
+		platform_log("h3 menu: the Halo 3 files have no maps\\info%s%s: the maps listed by their files%s",
+			maps_folder_has("fonts") ? "" : ", no fonts", maps_folder_has("images") ? "" : ", no images",
+			maps_folder_has("fonts") && maps_folder_has("images") ? "" :
+			" (without fonts, this engine's font; without images, no map pictures)");
 	}
-#else
-	{
-		DIR *directory = opendir(host);
-		struct dirent *entry;
-
-		while (directory && (entry = readdir(directory)) != NULL)
-			map_found(entry->d_name);
-		if (directory)
-			closedir(directory);
-	}
-#endif
 	qsort(basic.maps, (size_t)basic.map_count, sizeof(basic.maps[0]), map_compare);
 	/* (the lobby's first map: Valhalla where it is there, as a new lobby's on the Xbox 360 is its own first) */
 	basic.map = 0;
@@ -354,7 +424,8 @@ static void maps_read(void)
 		if (!strcmp(basic.maps[k].file, "riverworld"))
 			basic.map = k;
 	}
-	platform_log("h3 menu: the basic front end: %d multiplayer maps named by maps\\info", (int)basic.map_count);
+	platform_log("h3 menu: the basic front end: %d multiplayer maps named by %s", (int)basic.map_count,
+		named_by_files ? "their files" : "maps\\info");
 }
 
 static short map_of_file(char const *name)
@@ -414,6 +485,13 @@ static void online_fill(void)
 		row->players = games[k].players;
 		row->maximum = games[k].maximum_players;
 		row->closed = games[k].joins_locked || games[k].locked;
+		snprintf(row->files, sizeof(row->files), "%s", browser_files_tag(games[k].files) ? browser_files_tag(games[k].files) : "");
+		browser_files_differ(&games[k], TITLE_HALO3, row->files_differ, (int)sizeof(row->files_differ));
+		{
+			char const *pick = browser_files_switch(&games[k], TITLE_HALO3, row->files_switch, (int)sizeof(row->files_switch));
+
+			snprintf(row->files_pick, sizeof(row->files_pick), "%s", pick ? pick : "");
+		}
 		basic.online_count++;
 	}
 #else
@@ -645,6 +723,22 @@ static void basic_accept(void)
 			note("That game takes no new players now.");
 			break;
 		}
+		if (basic.online[focus].files_differ[0])
+		{
+			note(basic.online[focus].files_differ);
+			break;
+		}
+		/* (on the other set of Halo 3's files, which this copy has too: started
+		again in that set's pick, which joins it) */
+		if (basic.online[focus].files_pick[0])
+		{
+			platform_log("h3 menu: basic: joining the listed game \"%s\" with the %s pick", basic.online[focus].name,
+				basic.online[focus].files_pick);
+			note(basic.online[focus].files_switch);
+			if (!halo2_mode_switch_to_files(basic.online[focus].files_pick, basic.online[focus].invite, 0))
+				note("That game could not be joined.");
+			break;
+		}
 		/* (joined by its invite, as one picked in another title's list: the lobby opens once the join has begun) */
 		platform_log("h3 menu: basic: joining the listed game \"%s\"", basic.online[focus].name);
 		if (!halo2_mode_join_invite(basic.online[focus].invite, 0))
@@ -660,6 +754,12 @@ static void back(void)
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
+		/* (no ui.map: this engine's main menu has nothing of its own to show, halo2_mode.c - B stays here) */
+		if (halo3_mode_without_ui_map())
+		{
+			platform_log("h3 menu: basic: B: no ui.map, no other menus to go back to");
+			break;
+		}
 		basic.declined = TRUE;
 		platform_log("h3 menu: basic: B: this engine's menus");
 		break;
@@ -1009,9 +1109,10 @@ static void online_row(short k, char *text, long size, char *value, long value_s
 {
 	struct basic_online const *game = &basic.online[k];
 
-	snprintf(text, (size_t)size, "%s  -  %s", game->name[0] ? game->name : "Halo 3", game->map);
+	snprintf(text, (size_t)size, "%s  -  %s%s%s", game->name[0] ? game->name : "Halo 3", game->map,
+		game->files[0] ? "  " : "", game->files);
 	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)(game->maximum > 16 ? 16 : game->maximum),
-		game->closed ? "  CLOSED" : "");
+		game->closed ? "  CLOSED" : game->files_differ[0] ? "  OTHER FILES" : "");
 }
 
 static void game_row(short k, char *text, long size, char *value, long value_size)
@@ -1281,7 +1382,9 @@ int h3_menu_basic_draw(void const *bounds)
 
 		if (!(basic.screen == _basic_screen_lobby && h3_net_mode() == H3_NET_JOINED))
 			px = prompt_draw(px, 420.0f, UI_BUTTON_A, "ENTER", basic.screen == _basic_screen_browser || basic.screen == _basic_screen_online ? "Join Game" : "Select");
-		prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" : "Back");
+		/* (no ui.map: no Halo menus to go back to, so no B on the main screen) */
+		if (basic.screen != _basic_screen_main || !halo3_mode_without_ui_map())
+			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" : "Back");
 	}
 	return TRUE;
 }

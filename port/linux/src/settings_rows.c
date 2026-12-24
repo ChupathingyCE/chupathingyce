@@ -1361,6 +1361,14 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "HEADPHONES ONLY");
 		return;
 	}
+	/* (an output or a microphone not plugged in now: the system's plays,
+	as the old Audio Setup showed it; the name stays in config.toml for
+	when it is back) */
+	if ((row->kind == _kind_audio_devices || row->kind == _kind_audio_inputs) && values.count)
+	{
+		snprintf(text, (size_t)size, "%s", values.name[0]);
+		return;
+	}
 	shown(value, text, size);
 }
 
@@ -1560,7 +1568,7 @@ static const struct
 	{ "display.per_pixel_lighting",
 	  "Light models per pixel instead of per vertex." },
 	{ "display.light_effects",
-	  "Light from shots, muzzle flashes and glowing things. Off looks like the Xbox. Auto turns it off when slow." },
+	  "Light from shots and glowing things. Off looks like the Xbox. Auto turns it off when slow." },
 	{ "display.camo_weapon_fix",
 	  "Walls never cut your camouflaged weapon. Off looks like the Xbox." },
 	{ "display.doors_block_light",
@@ -1578,7 +1586,7 @@ static const struct
 	{ "display.menus",
 	  "The menus' look. Takes effect on restart." },
 	{ "display.title_font",
-	  "Classic looks like Halo's titles. Cyborg matches the text. Halo makes them from your own Halo files." },
+	  "Classic looks like Halo's titles. Cyborg matches the text. Halo uses your own Halo files." },
 	{ "display.high_res_text",
 	  "Draw text and titles in high resolution." },
 	{ "display.high_res_hud",
@@ -1620,7 +1628,7 @@ static const struct
 	{ "display.hdr",
 	  "For HDR screens. Takes effect on restart." },
 	{ "display.hdr_tone_mapping",
-	  "Neutral keeps the picture and rolls off only the brightest parts. ACES is filmic, Reinhard softer." },
+	  "Neutral only rolls off the brightest parts. ACES is filmic, Reinhard softer." },
 	{ "display.hdr_exposure",
 	  "The view's brightness before tone mapping." },
 	{ "display.hdr_paper_white",
@@ -1636,7 +1644,7 @@ static const struct
 	{ "display.ray_tracing",
 	  "Ray-traced sun shadows of characters and vehicles, and AO. Off looks like the Xbox." },
 	{ "display.ray_tracing_quality",
-	  "How much ray tracing costs. Lower is faster and softer. Auto is Medium on laptops and handhelds, High elsewhere." },
+	  "Lower is faster and softer. Auto is Medium on laptops and handhelds, else High." },
 	{ "audio.volume",
 	  "Adjust the overall volume." },
 	{ "audio.music_volume",
@@ -1825,6 +1833,10 @@ static int choice_of(const struct settings_row *row, const char *stored)
 		if (same(values.value[index], value) || same_number(values.value[index], value))
 			return index;
 	}
+	/* (an output or a microphone not plugged in now: SYSTEM DEFAULT, what
+	plays, chosen; left as it is, the name is kept) */
+	if ((row->kind == _kind_audio_devices || row->kind == _kind_audio_inputs) && values.count)
+		return 0;
 	return -1;
 }
 

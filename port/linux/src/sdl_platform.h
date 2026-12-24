@@ -191,6 +191,8 @@ float platform_display_refresh_rate(void);
 display.interpolation is false (port/linux/game/render_interpolation.c) */
 int halo_interpolation_enabled(void);
 void platform_mouse_capture(BOOL capture);
+/* the window lost the focus to another, and hasn't got it back */
+BOOL platform_window_unfocused(void);
 
 /* handles the window's and input devices' events; main thread only, a no-op
 elsewhere; on Android this is where finger events reach touch_input.c, which
@@ -246,6 +248,7 @@ BOOL platform_ui_pointer_read(struct platform_ui_pointer *pointer);
 /* debug.test_input's mouse: a move (button 0), a click of an SDL button, or
 wheel notches, at a point of the window (desktop builds) */
 void platform_test_pointer_event(float x, float y, int button, int wheel);
+void platform_test_pointer_button(float x, float y, int button, int down);
 
 /* returns the window's size in the units that pointer positions come in,
 which differ from the drawable's pixels on displays that scale */
