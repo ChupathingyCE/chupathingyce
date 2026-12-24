@@ -239,7 +239,7 @@ done:
 
 /* (ODST: its scenario's blocks lie higher - H3S_AT. Read there in Firefight alone, whose closets' doors must open for a
 wave; ODST's campaign is left as it was) */
-#define H3D_AT(h3) (h3s_odst && h3_survival_asked() ? H3S_AT(h3) : (unsigned long)(h3))
+#define H3D_AT(h3) (h3s_odst_objects() ? H3S_AT(h3) : (unsigned long)(h3))
 
 /* the machines read (objects_gather) */
 static void devices_gather(struct h3_cache *cache, unsigned long scenario)

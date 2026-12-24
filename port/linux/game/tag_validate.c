@@ -1422,6 +1422,29 @@ static long field_maximum(
 			return 1L << 20;
 #endif
 	}
+	/* (port, Halo 3 mode, Halo 3: ODST's files only: a made level's collision BSP's 2D nodes past Halo CE's 65535 -
+	Kizingo Boulevard's has 79228 -, to the checks' marks' room, 0x20000 (tag_schema_collision.c): the game's
+	children and roots are longs. Cut, 63 of its references went to no surface and the player fell through the
+	street a few steps from the start. HALO_ODST_BSP2D_MORE=0: cut, as before) */
+	if (field->type == _tag_schema_block && maximum == 0xFFFF && field->definition &&
+		((struct tag_schema_definition const *)field->definition)->name &&
+		!strcmp(((struct tag_schema_definition const *)field->definition)->name, "bsp2d_node") &&
+		!(getenv("HALO_ODST_BSP2D_MORE") && !atoi(getenv("HALO_ODST_BSP2D_MORE"))))
+	{
+#ifdef _WIN32
+		extern boolean halo3_mode_active(void);
+		extern boolean h3_level_odst(void);
+
+		if (halo3_mode_active() && h3_level_odst())
+			return 0x20000;
+#else
+		extern boolean halo3_mode_active(void) __attribute__((weak));
+		extern boolean h3_level_odst(void) __attribute__((weak));
+
+		if (halo3_mode_active && h3_level_odst && halo3_mode_active() && h3_level_odst())
+			return 0x20000;
+#endif
+	}
 #endif
 	return maximum;
 }

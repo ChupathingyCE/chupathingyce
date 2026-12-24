@@ -119,6 +119,15 @@ cells at 0x54 and 0x60, 0x84 each, a vehicle at 0x46; spawn points 0x3C,
 zone sets are laid out as Halo 3's. HALO_ODST_AI=0: nothing of an ODST map */
 boolean h3_level_odst(void);
 static boolean h3s_odst;
+boolean h3_survival_asked(void);
+/* (ODST: its scenario's named objects, machines and device groups read at its own places - H3S_AT - in its
+campaign as in Firefight. Before, in Firefight alone: the campaign knew no device group, so h100's
+(device_group_get dg_beacon_sc100) was not known, its wait passed at once and the level went to its
+first scene before the drop pod opened. HALO_ODST_CAMPAIGN_OBJECTS=0: Firefight alone, as before) */
+static boolean h3s_odst_objects(void)
+{
+	return h3s_odst && (h3_survival_asked() || !(getenv("HALO_ODST_CAMPAIGN_OBJECTS") && !atoi(getenv("HALO_ODST_CAMPAIGN_OBJECTS"))));
+}
 #define H3S_AT(h3) ((unsigned long)(h3) + (!h3s_odst || (h3) < 0x34 ? 0 : (h3) < 0x168 ? 0x1C : (h3) < 0x39C ? 0x34 : 0x40))
 
 /* ---------- constants */
@@ -248,6 +257,7 @@ enum
 	_h3s_volume_test_object, /* (volume_test_object(s) of a player: as volume_test_players; of another object: not known) */
 	_h3s_unit_in_vehicle,   /* (the player in a vehicle - any: this engine does not name Halo 3's vehicles -; NOT in one: false) */
 	_h3s_vehicle_test_seat, /* (its unit, the third argument: as unit_in_vehicle) */
+	_h3s_vehicle_test_seat_unit, /* (ODST's files alone: vehicle_test_seat's) */
 	_h3s_device_set_position, /* (device_set_position(_immediate): the device's position as the scripts set it, kept here) */
 	_h3s_device_get_position, /* (a device's position the scripts set: known; one they never set - the player's switch -: not known) */
 	_h3s_script_finished,   /* (script_finished, script_started: a dormant script woken - and ended -) */
@@ -293,6 +303,9 @@ enum
 	_h3s_kill_volume,       /* (kill_volume_enable / kill_volume_disable: the scenario's kill trigger volume on or off) */
 	_h3s_unit_add_equipment, /* (unit_add_equipment of the player: a starting profile's weapons and grenades) */
 	_h3s_object_set_shield, /* (object_set_shield of a machine the scripts made that this engine does not make: its stand-in shield) */
+	_h3s_gp_get,            /* (ODST: gp_boolean_get, gp_integer_get - the campaign's progress, h3s_gp) */
+	_h3s_gp_set,            /* (ODST: gp_boolean_set, gp_integer_set) */
+	_h3s_survival_enabled,  /* (ODST: campaign_survival_enabled - Firefight asked for, h3_survival.c) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
 
@@ -334,7 +347,7 @@ static struct
 	{ "volume_test_object", _h3s_volume_test_object }, { "volume_test_objects", _h3s_volume_test_object },
 	{ "volume_test_objects_all", _h3s_volume_test_object },
 	{ "unit_in_vehicle", _h3s_unit_in_vehicle }, { "vehicle_test_seat", _h3s_vehicle_test_seat },
-	{ "vehicle_test_seat_list", _h3s_vehicle_test_seat },
+	{ "vehicle_test_seat_list", _h3s_vehicle_test_seat }, { "vehicle_test_seat_unit", _h3s_vehicle_test_seat_unit },
 	{ "device_set_position", _h3s_device_set_position }, { "device_set_position_immediate", _h3s_device_set_position },
 	{ "device_get_position", _h3s_device_get_position },
 	{ "kill_volume_enable", _h3s_kill_volume }, { "kill_volume_disable", _h3s_kill_volume },
@@ -369,6 +382,8 @@ static struct
 	{ "object_model_target_destroyed", _h3s_target_destroyed }, { "object_model_targets_destroyed", _h3s_target_destroyed },
 	{ "object_buckling_magnitude_get", _h3s_answer_zero },
 	{ "object_set_shield", _h3s_object_set_shield }, { "unit_add_equipment", _h3s_unit_add_equipment },
+	{ "gp_boolean_get", _h3s_gp_get }, { "gp_integer_get", _h3s_gp_get }, { "gp_boolean_set", _h3s_gp_set }, { "gp_integer_set", _h3s_gp_set },
+	{ "campaign_survival_enabled", _h3s_survival_enabled },
 };
 
 /* statements that do nothing here on purpose: this engine's
@@ -446,6 +461,7 @@ enum
 	_step_survival,         /* (Firefight, h3_survival.c: a: the call's expression) */
 	_step_wave,             /* (Firefight: ai_place_wave(_in_limbo): a: the call's expression) */
 	_step_objective_reset,  /* (Firefight: ai_reset_objective: a: the call's expression) */
+	_step_gp,               /* (ODST: gp_boolean_set / gp_integer_set: a: the progress value's slot, b: the expression of its value) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -1998,6 +2014,11 @@ static boolean h3cin_enabled(void)
 
 	if (setting && !atoi(setting))
 		return FALSE;
+	/* (Halo 3: ODST's, read now, are not played unless asked: the camera stays where it is through them -
+	nothing here moves it yet -, and a level would open on a still, letterboxed minute.
+	HALO_ODST_CINEMATICS=1: played as Halo 3's) */
+	if (h3s_odst && !(getenv("HALO_ODST_CINEMATICS") && atoi(getenv("HALO_ODST_CINEMATICS"))))
+		return FALSE;
 	if (run && !strncmp(run, "fast", 4) && !(run_cinematics && atoi(run_cinematics)))
 		return FALSE;
 	return h3cin.count > 0;
@@ -2032,9 +2053,10 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 	unsigned long elements = 0, flags = 0;
 
 	h3cin_clear();
-	if (!h3_cache_block(cache, scenario + H3CIN_SCNR_CINEMATICS, 0x10, &count, &elements) || count < 1)
+	/* (H3S_AT: in Halo 3: ODST's scenarios both 0x40 later) */
+	if (!h3_cache_block(cache, scenario + H3S_AT(H3CIN_SCNR_CINEMATICS), 0x10, &count, &elements) || count < 1)
 		return;
-	h3_cache_block(cache, scenario + H3CIN_SCNR_CUTSCENE_FLAGS, 0x1C, &flag_count, &flags);
+	h3_cache_block(cache, scenario + H3S_AT(H3CIN_SCNR_CUTSCENE_FLAGS), 0x1C, &flag_count, &flags);
 	for (i = 0; i < count && h3cin.count < H3CIN_MAXIMUM; i++)
 	{
 		long tag = h3_cache_reference(cache, elements + 0x10 * i), scene_count = 0, k;
@@ -2047,16 +2069,17 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 			continue;
 		c = &h3cin.list[h3cin.count];
 		memset(c, 0, sizeof(*c));
-		name = h3_cache_string(cache, h3_cache_read32(cache, t.address + 0x24));
+		/* (Halo 3: ODST's 'cine': 4 bytes more before its name - the name 0x28, the scenes 0x80) */
+		name = h3_cache_string(cache, h3_cache_read32(cache, t.address + (h3s_odst ? 0x28 : 0x24)));
 		snprintf(c->name, sizeof(c->name), "%s", name ? name : "");
-		if (!h3_cache_block(cache, t.address + 0x7C, 0x10, &scene_count, &scenes))
+		if (!h3_cache_block(cache, t.address + (h3s_odst ? 0x80 : 0x7C), 0x10, &scene_count, &scenes))
 			scene_count = 0;
 		for (k = 0; k < scene_count && c->scene_count < H3CIN_SCENES; k++)
 		{
 			long scene_tag = h3_cache_reference(cache, scenes + 0x10 * k), shots_n = 0, f, n;
 			struct h3_cache_tag st;
 			struct h3cin_scene *scene;
-			unsigned long shots = 0;
+			unsigned long shots = 0, shot_size;
 			char anchor[33];
 
 			if (scene_tag == NONE || !h3_cache_tag_get(cache, scene_tag, &st) || st.group_tag != 'cisc' || !st.address)
@@ -2080,7 +2103,9 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 					break;
 				}
 			}
-			if (!h3_cache_block(cache, st.address + 0x48, 0xA4, &shots_n, &shots))
+			/* (Halo 3: ODST's shots: 0xBC each, the frames 0x18 later - 0xB0 -, the dialogue not read) */
+			shot_size = h3s_odst ? 0xBC : 0xA4;
+			if (!h3_cache_block(cache, st.address + 0x48, shot_size, &shots_n, &shots))
 				shots_n = 0;
 			for (n = 0; n < shots_n && scene->shot_count < H3CIN_SHOTS; n++)
 			{
@@ -2088,7 +2113,7 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 				long frame_count = 0, line_count = 0, j;
 				unsigned long frames = 0, lines = 0;
 
-				if (!h3_cache_block(cache, shots + 0xA4 * n + 0x98, 0x44, &frame_count, &frames) || frame_count < 1 || frame_count > 20000)
+				if (!h3_cache_block(cache, shots + shot_size * n + (h3s_odst ? 0xB0 : 0x98), 0x44, &frame_count, &frames) || frame_count < 1 || frame_count > 20000)
 				{
 					scene->shot_count++;
 					continue;
@@ -2108,7 +2133,7 @@ static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
 					memcpy(&shot->frames[j].fov, e + 0x24, 4);
 				}
 				shot->frame_count = j;
-				if (h3_cache_block(cache, shots + 0xA4 * n + 0x38, 0x24, &line_count, &lines) && line_count > 0 && line_count < 512)
+				if (!h3s_odst && h3_cache_block(cache, shots + shot_size * n + 0x38, 0x24, &line_count, &lines) && line_count > 0 && line_count < 512)
 				{
 					shot->lines = calloc((size_t)line_count, sizeof(*shot->lines));
 					for (j = 0; shot->lines && j < line_count; j++)
@@ -2426,6 +2451,57 @@ char const *h3_cinematic_subtitle(void)
 	return h3cin.playing != NONE && h3cin.subtitle[0] && h3s.clock < h3cin.subtitle_until ? h3cin.subtitle : NULL;
 }
 
+/* ---------- Halo 3: ODST's campaign progress
+
+ODST's scripts keep the campaign's progress in named values across its
+levels - gp_boolean_get / gp_integer_get / their _set, the name an
+argument (gp_l100_complete, gp_sc100_complete, gp_current_scene...). A new
+campaign has them all 0, the game's own start: h100 then wakes l100_mission,
+the Rookie's drop pod. Kept here for the session (a level's next one reads
+what the last set), not saved. HALO_ODST_GP=0: not known, as before */
+enum { H3S_GP_MAXIMUM = 96 };
+static struct { char name[48]; float value; } h3s_gp[H3S_GP_MAXIMUM];
+static long h3s_gp_count;
+
+static boolean gp_on(void)
+{
+	return h3s_odst && !(getenv("HALO_ODST_GP") && !atoi(getenv("HALO_ODST_GP")));
+}
+
+/* the slot of a progress value named by an expression (NONE: none) */
+static long gp_slot(unsigned char const *e)
+{
+	char const *name = e ? expression_text(e) : "";
+	long k;
+
+	if (!name[0] || strlen(name) >= sizeof(h3s_gp[0].name))
+		return NONE;
+	for (k = 0; k < h3s_gp_count; k++)
+	{
+		if (!strcmp(h3s_gp[k].name, name))
+			return k;
+	}
+	if (h3s_gp_count >= H3S_GP_MAXIMUM)
+		return NONE;
+	snprintf(h3s_gp[h3s_gp_count].name, sizeof(h3s_gp[0].name), "%s", name);
+	h3s_gp[h3s_gp_count].value = 0.0f;
+	return h3s_gp_count++;
+}
+
+/* (ODST) (player_get n): the player n's unit; n a number, a global or a
+static script's parameter - one not known yet (a step being made) is taken
+as the first player's: the co-op players' calls stand behind coop_players_2.. */
+static boolean player_get_index(unsigned char const *e, long *index)
+{
+	unsigned char const *name;
+	float value;
+
+	if (!e || !expression_is_group(e) || !(name = expression_at(get32(e + 0x10))) || strcmp(expression_text(name), "player_get"))
+		return FALSE;
+	*index = evaluate(expression_next(name), &value, 0) ? (long)value : 0;
+	return TRUE;
+}
+
 /* whether an object expression is the player's: the missions' static
 scripts player0..player3 ((unit (list_get (players) n))), (players), or
 (unit ..) of one of those - this engine has one player, player0 */
@@ -2447,6 +2523,12 @@ static boolean expression_is_player(unsigned char const *e, int depth)
 			return TRUE;
 		if (!strcmp(text, "unit") || !strcmp(text, "object_get_parent"))
 			return expression_is_player(expression_at(expression_next(name)), depth + 1);
+		if (h3s_odst && !strcmp(text, "player_get"))
+		{
+			long index;
+
+			return player_get_index(e, &index) && index == 0;
+		}
 	}
 	return FALSE;
 }
@@ -2473,6 +2555,12 @@ static boolean expression_is_other_player(unsigned char const *e, int depth)
 
 		if (!strcmp(text, "unit") || !strcmp(text, "object_get_parent"))
 			return expression_is_other_player(expression_at(expression_next(name)), depth + 1);
+		if (h3s_odst && !strcmp(text, "player_get"))
+		{
+			long index;
+
+			return player_get_index(e, &index) && index > 0 && index < 4;
+		}
 	}
 	return FALSE;
 }
@@ -3206,6 +3294,7 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		*value = h3s.group_value[group];
 		return TRUE;
 	}
+	case _h3s_vehicle_test_seat_unit:
 	case _h3s_unit_in_vehicle:
 	case _h3s_vehicle_test_seat:
 	{
@@ -3218,6 +3307,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
 		struct object_datum *object;
 
+		/* (ODST: vehicle_test_seat_unit - its vehicle, seat and unit as vehicle_test_seat's. Not known, Oni Alpha
+		Site's (sc130's) level_exit took the player to the Pelican and ended the level at its tick 8. Halo 3's
+		files: not known, as before. HALO_ODST_SEAT_UNIT=0: not known) */
+		if (function == _h3s_vehicle_test_seat_unit)
+		{
+			if (!h3s_odst || (getenv("HALO_ODST_SEAT_UNIT") && !atoi(getenv("HALO_ODST_SEAT_UNIT"))))
+				return FALSE;
+			function = _h3s_vehicle_test_seat;
+		}
 		if (function == _h3s_vehicle_test_seat)
 		{
 			unit = unit ? expression_at(expression_next(unit)) : NULL;
@@ -3509,6 +3607,22 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 	case _h3s_zero:
 		*value = 0.0f;
 		return TRUE;
+	case _h3s_survival_enabled:
+		/* (not known before: taken as true, so a campaign level's start went its Firefight way - h100's
+		start woke h100_mission, never the drop pod's l100_mission. HALO_ODST_GP=0: as before) */
+		if (!gp_on())
+			return FALSE;
+		*value = h3_survival_asked() ? 1.0f : 0.0f;
+		return TRUE;
+	case _h3s_gp_get:
+	{
+		long slot = gp_on() ? gp_slot(expression_at(argument)) : NONE;
+
+		if (slot == NONE)
+			return FALSE;
+		*value = h3s_gp[slot].value;
+		return TRUE;
+	}
 	case _h3s_current_zone_set:
 		*value = (float)h3s.zone_set;
 		return h3s.zone_set != NONE;
@@ -3932,6 +4046,15 @@ static void flatten(unsigned long datum, int depth)
 		}
 		if (index >= 0 && index < H3S_MAXIMUM_DEVICES && expression_at(expression_next(device)))
 			step_add(_step_device_flag, index | (which << 16), (long)expression_next(device));
+		break;
+	}
+	case _h3s_gp_set:
+	{
+		unsigned char const *name = expression_at(argument);
+		long slot = gp_on() ? gp_slot(name) : NONE;
+
+		if (slot != NONE && expression_at(expression_next(name)))
+			step_add(_step_gp, slot, (long)expression_next(name));
 		break;
 	}
 	case _h3s_kill_volume:
@@ -5657,6 +5780,15 @@ static void script_run_steps(long script, long tick)
 					(step->a & 0xFFFF) < h3s.object_count ? h3s.objects[step->a & 0xFFFF].name : "?");
 			s->pc++;
 			break;
+		case _step_gp:
+			if (step->a >= 0 && step->a < h3s_gp_count && evaluate((unsigned long)step->b, &value, 0))
+			{
+				if (h3s_gp[step->a].value != value)
+					platform_log("h3 campaign: tick %ld: %s: progress %s = %g", tick, s->name, h3s_gp[step->a].name, (double)value);
+				h3s_gp[step->a].value = value;
+			}
+			s->pc++;
+			break;
 		case _step_kill_volume:
 			h3s.kill_volume_off[step->a] = step->b ? 0 : 1;
 			if (h3s.log || getenv("HALO_H3_KILL_LOG"))
@@ -7096,7 +7228,7 @@ void h3_campaign_gather(
 	the position at 4, the facing at 0x10) */
 	/* (ODST: read at its own places - H3S_AT - in Firefight alone: its scripts take the campaign's doors and scenery out of
 	the arena and make the survival ones, and a wave's closets open by their doors; ODST's campaign is left as it was) */
-	if (!h3s_odst || h3_survival_asked())
+	if (!h3s_odst || h3s_odst_objects())
 		objects_gather(cache, scenario);
 	/* (HALO_H3_VOLUME_DUMP=1 also lists each volume attached to an object - the object's name, kind, placement) */
 	if (getenv("HALO_H3_VOLUME_DUMP") && atoi(getenv("HALO_H3_VOLUME_DUMP")))
@@ -10083,7 +10215,7 @@ remake_later:
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "bink", "text", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound", "disregard", "migrate", "survival", "wave", "objective reset" };
+			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound", "disregard", "migrate", "survival", "wave", "objective reset", "progress" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)

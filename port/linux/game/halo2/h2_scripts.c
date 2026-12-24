@@ -5494,6 +5494,20 @@ boolean h2_scripts_object_cinematic_lit(long object_index)
 {
 	long i, depth;
 
+	/* (Halo 3: ODST's VISR, on or just turned off: an object's light made again each frame, its class's mark put on
+	or taken off at once - h3_object_light.c) */
+	{
+		int h3_frame_visr_on(void);
+		static int was;
+		static long until;
+		int now = h3_frame_visr_on();
+
+		if (now != was)
+			until = game_time_get() + 15;
+		was = now;
+		if (now || game_time_get() < until)
+			return TRUE;
+	}
 	if (!h2_scripts_globals.cinematic_lit_count)
 		return FALSE;
 	for (depth = 0; depth < 4 && object_index != NONE; depth++)
