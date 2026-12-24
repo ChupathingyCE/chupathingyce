@@ -3429,6 +3429,9 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		/* (a command script's (ai_get_squad ai_current_actor) and the like - only while its thread evaluates) */
 		if (ai && h3s_current_squad != NONE && (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE && (ai_value = ai_value_of(ai)) != 0)
 			;
+		/* (Firefight: a global holding an AI value - the scripts' ai_sur_wave_spawns, ai_sur_bonus_wave -: its value's count) */
+		else if (ai && h3_survival_asked() && (get16(ai + 6) & 0xFF) == H3S_EXPRESSION_GLOBAL && (ai_value = ai_value_of(ai)) != 0)
+			;
 		else if (!ai || (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE)
 			return FALSE;
 		else
