@@ -5,22 +5,22 @@ Scene packs built from Halo Custom Edition maps (scene_pack_ce.h, which says
 what it does; the pack itself and the builder: scene_pack.c).
 
 A Custom Edition map is anyone's file from the internet, as are the
-resource maps beside it: it is read only through the checks of the game's
-own Custom Edition loader, in the order the game takes them
-(custom_edition_cache.c, custom_edition_cache_tags_load_private), on the
-builder's thread rather than the game's:
-- its identity (cache_file_identify: every header field against the file)
-  and the recipe's (its size and header checksum);
-- its tags and the resource maps' (custom_edition_cache_load_tags: the tag
-  index, every instance, name and address, the scenario's structure BSPs'
-  references, every bitmap's pixels and sound's samples in their file,
-  every model part's geometry in the model data), into the tag cache's free
-  room or the heap, never more than there is;
-- their bytes made this build's (custom_edition_cache_combine_resource_
-  offsets, custom_edition_cache_convert), moved where they are
-  (halo_tag_relocate_linked_tags_isolated) and checked against their
-  groups' schemas (tag_validate_custom_edition_tags_isolated), the game's
-  own walk and check states kept as they were;
+resource maps beside it: it is read only by the game's own readers of such
+maps, on the builder's thread rather than the game's (h2_ce_map.c):
+- its identity (its header: a Custom Edition or MCC Halo 1 map's, its tag
+  data in the file) and the recipe's (its size and header checksum);
+- its tags: a Custom Edition map's as the game's check takes them before it
+  opens one (ce_map_checks.c, ce_map_tags_read: the tag index, every
+  instance, name and address, the scenario and its structure BSPs, the
+  resource maps' tags copied in and relocated, every bitmap's pixels and
+  sound's samples in their file, every model part's geometry in the model
+  data), the game's own check state kept as it was; MCC's by the game's MCC
+  reader (mcc_cache_load); into the tag cache's free room or the heap,
+  never more than there is;
+- their bytes made what the builder reads (h2_ce_map_combine, h2_ce_convert,
+  h2_ce_hud_convert, h2_ce_mcc_sounds_map, h2_ce_pause_lists_trim), moved
+  where they are (halo_tag_relocate_linked_tags_isolated) and checked
+  against their groups' schemas (tag_validate_custom_edition_tags_isolated);
 then, as the builder takes each tag of the pack, what Custom Edition holds
 otherwise is made what an Xbox map holds, with the game's own checks again
 (custom_edition_geometry.c's of each model part, custom_edition_bitmaps.c's
@@ -72,6 +72,7 @@ What Custom Edition holds otherwise, and what the pack holds instead:
 #include "tag_schema.h"
 #include "tag_relocate.h"
 #include "h2_ce_check.h"
+#include "h2_ce_map.h"
 #include "ogg_sound.h"
 #include "xbox_adpcm_encoder.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
@@ -88,7 +89,7 @@ void platform_log(char const *format, ...);
 enum
 {
 	/* the combined offset space the converted tags' pixels and samples
-	count in (custom_edition_cache.c): the map, bitmaps.map, sounds.map */
+	count in (h2_ce_map_combine): the map, bitmaps.map, sounds.map */
 	COMBINED_BITMAPS_OFFSET = 0x40000000,
 	COMBINED_SOUNDS_OFFSET = 0x60000000,
 
@@ -143,7 +144,7 @@ enum
 	MAXIMUM_BITMAP_BYTES = 24 * 1024 * 1024,
 	REDUCED_TEXTURE_LEVEL_BYTES = 128 * 1024,
 
-	/* sounds (cache_file_formats.c's, sound_definitions.h) */
+	/* sounds (sound_definitions.h) */
 	SOUND_COMPRESSION_NONE = 0,
 	SOUND_COMPRESSION_XBOX_ADPCM = 1,
 	SOUND_COMPRESSION_OGG_VORBIS = 3,
@@ -235,7 +236,7 @@ struct scene_pack_ce
 	one read's vertices in the file (the menus' backdrop from MCC's a30:
 	scene_pack_ce_structure_bsp, scene_pack_ce_bsp_material_buffers) */
 	long mcc_bsp_count;
-	struct mcc_cea_structure_bsp mcc_bsps[CACHE_FILE_MAXIMUM_STRUCTURE_BSPS];
+	struct h2_ce_map_bsp mcc_bsps[H2_CE_MAP_MAXIMUM_BSPS];
 	boolean bsp_read;
 	unsigned long bsp_vertices_offset;
 	unsigned long bsp_vertices_size;
@@ -447,19 +448,12 @@ static void map_path(char *path, long path_size, char const *maps_directory, cha
 
 static char const *const resource_map_names[NUMBER_OF_RESOURCE_MAP_TYPES] = { NULL, "bitmaps", "sounds", "loc" };
 
-/* a map this reader takes: Halo Custom Edition's, or (port) MCC's own, a
-Halo: CE Anniversary cache the game loads the same way (custom_edition_cache.c) */
-static boolean ce_source_format(enum cache_file_format format)
-{
-	return format == _cache_file_format_custom_edition_cache || format == _cache_file_format_mcc_cea_cache;
-}
-
 boolean (*scene_pack_ce_mcc_sound_open)(unsigned long combined_offset, unsigned long bank_bytes, char *reason,
 	long reason_size) = NULL;
 void (*scene_pack_ce_mcc_sound_close)(void) = NULL;
 
 /* (port) the sound effects' bank of MCC's own maps, which have no sounds.map
-(custom_edition_cache.c's resource loop): its path (mcc_sound.h's) */
+(the game's MCC sounds): its path (mcc_sound.h's) */
 static void mcc_sound_bank_path(char *path, long path_size)
 {
 	snprintf(path, (size_t)path_size, "d:\\mcc\\halo1\\sound\\pc\\sounds_adpcm.fsb");
@@ -510,7 +504,7 @@ boolean scene_pack_ce_source_check(
 	for (index = 0; index < recipe->custom_edition_map_count; index++)
 	{
 		struct scene_pack_recipe_custom_edition_map const *wanted = &recipe->custom_edition_maps[index];
-		struct cache_file_identity identity;
+		struct h2_ce_map_identity identity;
 		struct ce_file file;
 		unsigned char header[CACHE_FILE_HEADER_BYTES];
 		char path[512];
@@ -521,8 +515,7 @@ boolean scene_pack_ce_source_check(
 		map_path(path, sizeof(path), maps_directory, wanted->name);
 		if (!ce_file_open(&file, path))
 			continue;
-		if (cache_file_identify(&file.source, &identity) != _cache_file_status_ok ||
-			!ce_source_format(identity.format))
+		if (!h2_ce_map_identify(&file.source, &identity))
 		{
 			not_custom_edition = TRUE;
 			ce_file_close(&file);
@@ -532,7 +525,7 @@ boolean scene_pack_ce_source_check(
 		version of it - scene_pack_recipe_mcc_fallback -, its identity the
 		header's and size's below; a Custom Edition map is never taken so) */
 		if ((wanted->file_size || wanted->checksum ? identity.file_size != wanted->file_size ||
-			identity.checksum != wanted->checksum : identity.format != _cache_file_format_mcc_cea_cache) ||
+			identity.checksum != wanted->checksum : !identity.mcc) ||
 			!ce_file_read(&file, 0, CACHE_FILE_HEADER_BYTES, header))
 		{
 			other_version = TRUE;
@@ -540,7 +533,7 @@ boolean scene_pack_ce_source_check(
 			continue;
 		}
 		/* (the resource maps it takes tags from must be there) */
-		used = custom_edition_cache_resource_maps_used(&file.source, &identity);
+		used = h2_ce_map_resource_maps_used(&file.source, &identity);
 		hash = fnv_bytes(0xCBF29CE484222325ULL, header, sizeof(header));
 		{
 			unsigned char size_bytes[4];
@@ -555,8 +548,7 @@ boolean scene_pack_ce_source_check(
 			unsigned char size_bytes[4];
 
 			map_path(path, sizeof(path), maps_directory, resource_map_names[type]);
-			if (!ce_file_open(&resource, path) && identity.format == _cache_file_format_mcc_cea_cache &&
-				type == _resource_map_sounds)
+			if (!ce_file_open(&resource, path) && identity.mcc && type == _resource_map_sounds)
 			{
 				mcc_sound_bank_path(path, sizeof(path));
 				ce_file_open(&resource, path);
@@ -612,64 +604,53 @@ struct scene_pack_ce *scene_pack_ce_open(
 	long why_size)
 {
 	struct scene_pack_ce *ce = zeroed(sizeof(*ce));
-	struct resource_map maps[NUMBER_OF_RESOURCE_MAP_TYPES];
-	struct resource_map *map_pointers[NUMBER_OF_RESOURCE_MAP_TYPES];
-	struct cache_file_identity identity;
-	struct custom_edition_load_report *report = NULL;
-	struct custom_edition_conversion_report *conversion = NULL;
+	struct h2_ce_map_identity identity;
+	struct h2_ce_map_tags *tags = NULL;
+	struct h2_ce_conversion conversion;
+	struct h2_ce_hud_report hud;
+	struct h2_ce_mcc_sound_report sounds;
+	struct h2_ce_pause_list_report pause;
 	struct tag_validate_file_range ranges[4];
-	enum cache_file_status status;
 	char path[512];
+	char map_file[512];
+	char reason[200];
 	unsigned long room;
 	unsigned long anomalies;
 	long corrections = 0;
 	short type;
 
-	memset(maps, 0, sizeof(maps));
-	memset(map_pointers, 0, sizeof(map_pointers));
 	if (!ce)
 	{
 		why_set(why, why_size, "there is no memory to build the pack%s", NULL);
 		return NULL;
 	}
 	snprintf(ce->name, sizeof(ce->name), "%s", map_name);
-	map_path(path, sizeof(path), maps_directory, map_name);
-	if (!ce_file_open(&ce->map, path))
+	map_path(map_file, sizeof(map_file), maps_directory, map_name);
+	if (!ce_file_open(&ce->map, map_file))
 	{
 		snprintf(why, (size_t)why_size, "%s.map cannot be read", map_name);
 		goto failed;
 	}
 	ce->map.hooked = TRUE;
-	if (cache_file_identify(&ce->map.source, &identity) != _cache_file_status_ok ||
-		!ce_source_format(identity.format) || identity.file_size > COMBINED_BITMAPS_OFFSET)
+	if (!h2_ce_map_identify(&ce->map.source, &identity) || identity.file_size > COMBINED_BITMAPS_OFFSET)
 	{
 		snprintf(why, (size_t)why_size, "%s.map is not a Custom Edition map this game loads", map_name);
 		goto failed;
 	}
-	ce->mcc = identity.format == _cache_file_format_mcc_cea_cache;
-	/* the resource maps, as the game opens them (no OpenSauce mod set:
-	the maps folder's own) */
+	ce->mcc = identity.mcc;
+	/* the resource maps beside it, which its pixels and samples are read
+	from (its tags in them are the game's check's to copy in: h2_ce_map.c) */
 	for (type = _resource_map_bitmaps; type < NUMBER_OF_RESOURCE_MAP_TYPES; type++)
 	{
 		map_path(path, sizeof(path), maps_directory, resource_map_names[type]);
-		if (!ce_file_open(&ce->resources[type], path))
+		if (!ce_file_open(&ce->resources[type], path) && ce->mcc && type == _resource_map_sounds)
 		{
 			/* (port) MCC's own map: the sounds slot is its sound effects'
-			bank, whose streams the conversion points the permutations at
-			(custom_edition_cache_convert_mcc_sounds); not a resource map */
-			if (ce->mcc && type == _resource_map_sounds)
-			{
-				mcc_sound_bank_path(path, sizeof(path));
-				ce_file_open(&ce->resources[type], path);
-			}
-			continue;
+			bank, whose streams its permutations are pointed at
+			(h2_ce_mcc_sounds.c); not a resource map */
+			mcc_sound_bank_path(path, sizeof(path));
+			ce_file_open(&ce->resources[type], path);
 		}
-		if (resource_map_open(&ce->resources[type].source, (enum resource_map_type)type, &maps[type]) != _cache_file_status_ok)
-		{
-			snprintf(why, (size_t)why_size, "the maps folder's %s.map is damaged", resource_map_names[type]);
-			goto failed;
-		}
-		map_pointers[type] = &maps[type];
 	}
 	if ((ce->resources[_resource_map_bitmaps].file &&
 		ce->resources[_resource_map_bitmaps].size > COMBINED_SOUNDS_OFFSET - COMBINED_BITMAPS_OFFSET) ||
@@ -707,73 +688,45 @@ struct scene_pack_ce *scene_pack_ce_open(
 		ce->tags_room = room & ~15UL;
 		ce->tags_owned = TRUE;
 	}
-	report = zeroed(sizeof(*report));
-	conversion = zeroed(sizeof(*conversion));
-	if (!ce->tags || !report || !conversion)
+	tags = zeroed(sizeof(*tags));
+	if (!ce->tags || !tags)
 	{
 		why_set(why, why_size, "there is no memory for the map's tags%s", NULL);
 		goto failed;
 	}
-	status = custom_edition_cache_load_tags(&ce->map.source, map_pointers, ce->tags, (uint32_t)ce->tags_room, ce->mcc, report);
-	for (type = _resource_map_bitmaps; type < NUMBER_OF_RESOURCE_MAP_TYPES; type++)
+	/* read by the game's own reader of its kind: a Custom Edition map's
+	checks (as the game opens it), MCC's reader */
+	if (!h2_ce_map_load(map_file, map_name, &ce->map.source, &identity, ce->tags, (uint32_t)ce->tags_room, tags, reason,
+		sizeof(reason)))
 	{
-		if (map_pointers[type])
-			resource_map_close(&maps[type]);
-		map_pointers[type] = NULL;
+		platform_log("scene packs: %s.map cannot be loaded: %s", map_name, reason);
+		snprintf(why, (size_t)why_size, "%s.map is damaged or not supported (%s)", map_name, reason);
+		goto failed;
 	}
 	if (progress)
 		*progress = 15;
-	if (status != _cache_file_status_ok)
-	{
-		platform_log("scene packs: %s.map cannot be loaded: %s (tag %ld, 0x%08lX)", map_name,
-			cache_file_status_describe(status), (long)report->problem_tag_index, (unsigned long)report->problem_location);
-		snprintf(why, (size_t)why_size, "%s.map is damaged or not supported (%s)", map_name,
-			cache_file_status_describe(status));
-		goto failed;
-	}
-	/* (port) MCC's own map: its tags made what this build takes, as the
-	game's loader makes them before it converts them (custom_edition_cache.c:
-	mcc_cea_cache_fix) - its bitmaps' CEA "environment" flag, which
-	bitmap_verify refuses, cleared (a lightmap the menus' backdrop's object
-	lighting reads: bitmaps.c), and the rest */
+	ce->loaded_bytes = tags->bytes;
+	ce->tag_count = tags->tag_count;
 	if (ce->mcc)
 	{
-		struct mcc_cea_fix_report fix;
-
-		status = mcc_cea_cache_fix(ce->tags, report->tag_data_bytes, &fix);
-		if (status != _cache_file_status_ok)
-		{
-			platform_log("scene packs: %s.map cannot be made this build's: %s (tag %ld)", map_name,
-				cache_file_status_describe(status), (long)fix.problem_tag_index);
-			snprintf(why, (size_t)why_size, "%s.map is damaged or not supported (%s)", map_name,
-				cache_file_status_describe(status));
-			goto failed;
-		}
+		ce->mcc_bsp_count = tags->bsp_count;
+		memcpy(ce->mcc_bsps, tags->bsps, sizeof(ce->mcc_bsps));
 	}
-	ce->loaded_bytes = report->tag_data_bytes + report->resource_tag_bytes;
-	ce->tag_count = report->tag_count;
-	if (ce->mcc)
-	{
-		ce->mcc_bsp_count = report->structure_bsp_count < 0 ? 0 :
-			report->structure_bsp_count > CACHE_FILE_MAXIMUM_STRUCTURE_BSPS ? CACHE_FILE_MAXIMUM_STRUCTURE_BSPS : report->structure_bsp_count;
-		memcpy(ce->mcc_bsps, report->mcc_cea_structure_bsps, sizeof(ce->mcc_bsps));
-	}
-	ce->model_data_offset = report->model_data_offset;
-	ce->model_index_data_offset = report->model_index_data_offset;
-	ce->model_data_bytes = report->model_data_bytes;
+	ce->model_data_offset = tags->model_data_offset;
+	ce->model_index_data_offset = tags->model_index_data_offset;
+	ce->model_data_bytes = tags->model_data_bytes;
 	if (cancel && *cancel)
 		goto stopped;
 
-	/* made this build's, moved where they are, checked */
-	custom_edition_cache_combine_resource_offsets(ce->tags, (uint32_t)ce->loaded_bytes, COMBINED_BITMAPS_OFFSET,
-		COMBINED_SOUNDS_OFFSET);
+	/* made what the builder reads, moved where they are, checked */
+	h2_ce_map_combine(tags, COMBINED_BITMAPS_OFFSET, COMBINED_SOUNDS_OFFSET);
 	{
 		/* (port) MCC's own map: its sound effects from its bank, as the game
-		converts them (custom_edition_cache.c); none when the bank or its
-		list is not there, and the map's sounds are silent */
+		gives them theirs; none when the bank or its list is not there, and
+		the map's sounds are silent */
 		boolean mcc_sounds_open = FALSE;
-		char reason[160];
 
+		memset(&sounds, 0, sizeof(sounds));
 		if (ce->mcc && ce->resources[_resource_map_sounds].file && scene_pack_ce_mcc_sound_open)
 		{
 			mcc_sounds_open = scene_pack_ce_mcc_sound_open(COMBINED_SOUNDS_OFFSET,
@@ -783,19 +736,15 @@ struct scene_pack_ce *scene_pack_ce_open(
 		}
 		else if (ce->mcc)
 			platform_log("scene packs: %s.map: MCC's sound effects are silent (no bank)", map_name);
-		status = custom_edition_cache_convert(ce->tags, (uint32_t)ce->loaded_bytes, identity.name, conversion);
+		if (mcc_sounds_open)
+			h2_ce_mcc_sounds_map(tags, &sounds);
 		if (mcc_sounds_open && scene_pack_ce_mcc_sound_close)
 			scene_pack_ce_mcc_sound_close();
 	}
-	if (status != _cache_file_status_ok)
-	{
-		snprintf(why, (size_t)why_size, "%s.map cannot be converted (%s)", map_name, cache_file_status_describe(status));
-		goto failed;
-	}
-	/* (MCC's own map: its tags linked at MCC_CEA_TAG_CACHE_ADDRESS, as the
-	loader says) */
-	anomalies = halo_tag_relocate_linked_tags_isolated(ce->tags, ce->loaded_bytes,
-		ce->mcc ? custom_edition_cache_linked_address() : CUSTOM_EDITION_TAG_CACHE_ADDRESS, ce->tags_room);
+	h2_ce_convert(tags, &conversion);
+	h2_ce_hud_convert(tags, ce->mcc, &hud);
+	h2_ce_pause_lists_trim(tags, &pause);
+	anomalies = halo_tag_relocate_linked_tags_isolated(ce->tags, ce->loaded_bytes, tags->linked_address, ce->tags_room);
 	if (anomalies == (unsigned long)-1)
 	{
 		why_set(why, why_size, "there is no memory to move the map's tags%s", NULL);
@@ -820,10 +769,11 @@ struct scene_pack_ce *scene_pack_ce_open(
 		goto failed;
 	}
 	platform_log("scene packs: %s.map: %ld tags loaded (%lu KB, %lu KB from the resource maps), %ld shaders renumbered, "
-		"%ld bitmaps prepared, %ld Ogg Vorbis sounds; the walk found %lu inconsistencies, the check made %ld corrections",
-		map_name, ce->tag_count, ce->loaded_bytes / 1024, (unsigned long)report->resource_tag_bytes / 1024,
-		(long)conversion->shaders_retyped, (long)conversion->bitmaps_prepared, (long)conversion->sounds_ogg_vorbis,
-		anomalies, corrections);
+		"%ld bitmaps prepared, %ld Ogg Vorbis sounds, %ld HUD placements, %ld MCC sounds given their streams; the walk "
+		"found %lu inconsistencies, the check made %ld corrections",
+		map_name, ce->tag_count, ce->loaded_bytes / 1024, (unsigned long)tags->resource_tag_bytes / 1024,
+		conversion.shaders_renumbered, conversion.bitmaps_prepared, conversion.sounds_ogg_vorbis, hud.placements,
+		(long)sounds.mcc_sounds_mapped, anomalies, corrections);
 	if (progress)
 		*progress = 30;
 	ce->channels = malloc((unsigned long)ce->tag_count);
@@ -833,22 +783,14 @@ struct scene_pack_ce *scene_pack_ce_open(
 		goto failed;
 	}
 	memset(ce->channels, CHANNELS_UNKNOWN, (unsigned long)ce->tag_count);
-	free(report);
-	free(conversion);
+	free(tags);
 	return ce;
 
 stopped:
 	why_set(why, why_size, "it was stopped%s", NULL);
 failed:
-	for (type = _resource_map_bitmaps; type < NUMBER_OF_RESOURCE_MAP_TYPES; type++)
-	{
-		if (map_pointers[type])
-			resource_map_close(&maps[type]);
-	}
-	if (report)
-		free(report);
-	if (conversion)
-		free(conversion);
+	if (tags)
+		free(tags);
 	scene_pack_ce_close(ce);
 	return NULL;
 }
@@ -1158,8 +1100,8 @@ static boolean vector_compressible(float const *vector)
 }
 
 /* (port) the menus' backdrop from MCC's a30 (scene_pack.c): a structure
-bsp of MCC's own map, read as the game reads it (custom_edition_cache.c's
-custom_edition_cache_structure_bsp_moved): the one the map links at
+bsp of MCC's own map, as the game's MCC reader found it (mcc_cache_load's
+report, h2_ce_map.h): the one the map links at
 file_offset and size, its header's vertex fields taken (where its vertices
 are in the file) and cleared, its pointers moved from where the map links
 them to `address` */
@@ -1172,7 +1114,7 @@ boolean scene_pack_ce_structure_bsp(
 	char *why,
 	long why_size)
 {
-	struct mcc_cea_structure_bsp const *found = NULL;
+	struct h2_ce_map_bsp const *found = NULL;
 	long index;
 	unsigned long anomalies;
 
@@ -1362,7 +1304,7 @@ boolean scene_pack_ce_part_buffers(
 	}
 	source_bytes = (unsigned long)part->vertex_count * UNCOMPRESSED_MODEL_VERTEX_SIZE;
 	strip_bytes = (unsigned long)part->strip_index_count * 2;
-	/* (cache_file_formats.c checked both lie within the model data; again) */
+	/* (the reader checked both lie within the model data; again) */
 	if (part->vertex_offset > ce->model_data_bytes || source_bytes > ce->model_data_bytes - part->vertex_offset ||
 		ce->model_index_data_offset > ce->model_data_bytes ||
 		part->strip_offset > ce->model_data_bytes - ce->model_index_data_offset ||
@@ -2407,8 +2349,8 @@ boolean scene_pack_ce_permutation_write(
 	}
 	if (compression == SOUND_COMPRESSION_XBOX_ADPCM)
 	{
-		/* (as it is: Xbox ADPCM of whole blocks, cache_file_formats.c's
-		sound_prepare) */
+		/* (as it is: Xbox ADPCM of whole blocks, h2_ce_convert.c's
+		sound_convert) */
 		output_bytes = reader.size;
 		if (output_bytes > 0x400000UL)
 			output_bytes = 0;
@@ -2579,7 +2521,7 @@ boolean scene_pack_ce_permutation_write(
 
 /* the bytes of a CE map's tag data at a linked address, read from its file:
 FALSE if they are not all within its tag data */
-static boolean unit_scan_read(struct ce_file *file, struct cache_file_identity const *identity, unsigned long address,
+static boolean unit_scan_read(struct ce_file *file, struct h2_ce_map_identity const *identity, unsigned long address,
 	unsigned long size, void *buffer)
 {
 	unsigned long offset = address - CUSTOM_EDITION_TAG_CACHE_ADDRESS;
@@ -2594,7 +2536,7 @@ static boolean unit_scan_read(struct ce_file *file, struct cache_file_identity c
 
 /* a tag's name (at most size - 1 characters, printable), read from the tag
 data: FALSE if it is not there */
-static boolean unit_scan_name(struct ce_file *file, struct cache_file_identity const *identity, unsigned long address,
+static boolean unit_scan_name(struct ce_file *file, struct h2_ce_map_identity const *identity, unsigned long address,
 	char *name, long size)
 {
 	long length;
@@ -2624,7 +2566,7 @@ boolean scene_pack_ce_multiplayer_unit(
 	long why_size)
 {
 	struct ce_file file;
-	struct cache_file_identity identity;
+	struct h2_ce_map_identity identity;
 	unsigned char header[0x28];
 	unsigned char *instances = NULL;
 	unsigned char globals[0x170];
@@ -2642,8 +2584,7 @@ boolean scene_pack_ce_multiplayer_unit(
 		why_set(why, why_size, "it cannot be read%s", NULL);
 		return FALSE;
 	}
-	if (cache_file_identify(&file.source, &identity) != _cache_file_status_ok ||
-		identity.format != _cache_file_format_custom_edition_cache)
+	if (!h2_ce_map_identify(&file.source, &identity) || identity.mcc)
 	{
 		ce_file_close(&file);
 		why_set(why, why_size, "it is not a Halo Custom Edition map%s", NULL);

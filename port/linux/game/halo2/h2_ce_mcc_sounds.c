@@ -1,4 +1,62 @@
-/* ---------- MCC's sounds (port) */
+/*
+H2_CE_MCC_SOUNDS.C
+
+(port) The sounds of an MCC Halo 1 map the kit is made from (h2_ce_map.h)
+given their samples from MCC's own banks (mcc_sound.c): each sound tag's
+permutations matched to the streams MCC's sound lists name for it, before
+the conversion makes them what the builder reads (h2_ce_convert.c).
+
+The mapping is BirchWood's (mcc_sound_map and what it calls, moved from
+Halo 2's former cache_file_formats.c, f8265a563); its reads of the tags are
+the kit reader's (h2_ce_tags_block). Offsets: sound_definitions.h (c20
+agrees).
+*/
+
+#include "cseries.h"
+
+#include "cache_file_formats.h"
+#include "h2_ce_map.h"
+
+#include <stdio.h>
+#include <string.h>
+
+/* ---------- constants */
+
+enum
+{
+	TAG_INSTANCE_GROUP = 0x00,
+
+	/* a tag data field: its size, flags, place in its file */
+	TAG_DATA_SIZE_OFFSET = 0x00,
+	TAG_DATA_FLAGS_OFFSET = 0x04,
+	TAG_DATA_FILE_OFFSET_OFFSET = 0x08,
+	/* (a sound's samples: in sounds.map, or the combined space's sounds
+	slot) */
+	SOUND_SAMPLES_IN_RESOURCE_MAP_BIT = 0,
+
+	/* a sound: its rate, encoding, compression, longest permutation and
+	pitch ranges; a pitch range's permutations; a permutation's
+	compression, buffer size and samples */
+	SOUND_DEFINITION_BYTES = 0xa4,
+	SOUND_SAMPLE_RATE_OFFSET = 0x06,
+	SOUND_ENCODING_OFFSET = 0x6c,
+	SOUND_COMPRESSION_OFFSET = 0x6e,
+	SOUND_LONGEST_PERMUTATION_LENGTH_OFFSET = 0x84,
+	SOUND_PITCH_RANGES_OFFSET = 0x98,
+	SOUND_PITCH_RANGE_BYTES = 0x48,
+	SOUND_PITCH_RANGE_PERMUTATIONS_OFFSET = 0x3c,
+	SOUND_PERMUTATION_BYTES = 0x7c,
+	SOUND_PERMUTATION_COMPRESSION_OFFSET = 0x28,
+	SOUND_PERMUTATION_BUFFER_SIZE_OFFSET = 0x38,
+	SOUND_PERMUTATION_SAMPLES_OFFSET = 0x40,
+	SOUND_SAMPLE_RATE_22KHZ = 0,
+	SOUND_SAMPLE_RATE_44KHZ = 1,
+	SOUND_ENCODING_MONO = 0,
+	SOUND_ENCODING_STEREO = 1,
+	SOUND_COMPRESSION_XBOX_ADPCM = 1,
+};
+
+#define SOUND_GROUP ((uint32_t)'s' << 24 | (uint32_t)'n' << 16 | (uint32_t)'d' << 8 | (uint32_t)'!')
 
 /* the source MCC's own maps' sounds come from (custom_edition_cache_convert_mcc_sounds) */
 static struct mcc_sound_source const *mcc_sound_source_current;
@@ -176,7 +234,7 @@ permutations as streams): mcc_sound_map maps it one to one. */
 #define SOUND_PERMUTATION_NEXT_OFFSET 0x2A
 
 static int mcc_sound_map_chains(
-	struct load_state const *state,
+	struct h2_ce_map_tags const *tags,
 	uint8_t *sound,
 	char const *path,
 	int bank,
@@ -185,13 +243,13 @@ static int mcc_sound_map_chains(
 	uint32_t const *count,
 	uint32_t total_first,
 	uint32_t total_count,
-	int32_t pitch_range_count,
-	uint32_t pitch_ranges_offset,
-	struct custom_edition_conversion_report *report)
+	uint32_t pitch_range_count,
+	unsigned char *pitch_ranges,
+	struct h2_ce_mcc_sound_report *report)
 {
 	struct mcc_sound_source const *source = mcc_sound_source_current;
-	int tag_channels = read_u16(sound + SOUND_ENCODING_OFFSET) == SOUND_ENCODING_STEREO ? 2 : 1;
-	uint32_t tag_rate = read_u16(sound + SOUND_SAMPLE_RATE_OFFSET) == SOUND_SAMPLE_RATE_44KHZ ? 44100 : 22050;
+	int tag_channels = h2_ce_u16(sound + SOUND_ENCODING_OFFSET) == SOUND_ENCODING_STEREO ? 2 : 1;
+	uint32_t tag_rate = h2_ce_u16(sound + SOUND_SAMPLE_RATE_OFFSET) == SOUND_SAMPLE_RATE_44KHZ ? 44100 : 22050;
 	uint32_t permutations = 0;
 	uint32_t channels = 0;
 	uint32_t output_rate = 0;
@@ -201,28 +259,23 @@ static int mcc_sound_map_chains(
 	int by_name = 0;
 	char const *failure = NULL;
 	char line[256];
-	int32_t range_index;
+	uint32_t range_index;
 	int pass;
 
-	if (!(read_u32(sound) & (1U << SOUND_SPLIT_LONG_SOUND_BIT)) || pitch_range_count <= 0 ||
+	if (!(h2_ce_u32(sound) & (1U << SOUND_SPLIT_LONG_SOUND_BIT)) || pitch_range_count == 0 ||
 		pitch_range_count > MCC_SOUND_RANGES)
 	{
 		return 0;
 	}
 	for (range_index = 0; range_index < pitch_range_count; range_index++)
 	{
-		uint8_t const *range = state->tag_cache + pitch_ranges_offset + (uint32_t)range_index * SOUND_PITCH_RANGE_BYTES;
-		int32_t range_permutations;
-		uint32_t offset;
+		uint32_t range_permutations;
 
-		if (!loaded_block_get(range + SOUND_PITCH_RANGE_PERMUTATIONS_OFFSET, tag_cache_address, state->used_bytes,
-			SOUND_PERMUTATION_BYTES, &range_permutations, &offset))
-		{
-			range_permutations = 0;
-		}
-		if (named && (uint32_t)range_permutations <= count[range_index])
+		h2_ce_tags_block(tags, pitch_ranges + range_index * SOUND_PITCH_RANGE_BYTES + SOUND_PITCH_RANGE_PERMUTATIONS_OFFSET,
+			SOUND_PERMUTATION_BYTES, &range_permutations);
+		if (named && range_permutations <= count[range_index])
 			return 0;
-		permutations += (uint32_t)range_permutations;
+		permutations += range_permutations;
 	}
 	if (!named && permutations <= total_count)
 		return 0;
@@ -234,18 +287,15 @@ static int mcc_sound_map_chains(
 		heads_mapped = 0;
 		for (range_index = 0; range_index < pitch_range_count && !failure; range_index++)
 		{
-			uint8_t const *range = state->tag_cache + pitch_ranges_offset + (uint32_t)range_index * SOUND_PITCH_RANGE_BYTES;
-			int32_t range_permutations;
-			uint32_t permutations_offset;
+			unsigned char const *range = pitch_ranges + range_index * SOUND_PITCH_RANGE_BYTES;
+			uint32_t permutation_total;
+			unsigned char *range_permutation = h2_ce_tags_block(tags, range + SOUND_PITCH_RANGE_PERMUTATIONS_OFFSET,
+				SOUND_PERMUTATION_BYTES, &permutation_total);
+			int32_t range_permutations = (int32_t)permutation_total;
 			int32_t heads;
 			int32_t head;
 
-			if (!loaded_block_get(range + SOUND_PITCH_RANGE_PERMUTATIONS_OFFSET, tag_cache_address, state->used_bytes,
-				SOUND_PERMUTATION_BYTES, &range_permutations, &permutations_offset))
-			{
-				range_permutations = 0;
-			}
-			heads = read_s16(range + SOUND_PITCH_RANGE_ACTUAL_PERMUTATION_COUNT_OFFSET);
+			heads = (int16_t)h2_ce_u16(range + SOUND_PITCH_RANGE_ACTUAL_PERMUTATION_COUNT_OFFSET);
 			if (heads < 1 || heads > range_permutations)
 			{
 				failure = "a pitch range choosing from no permutations";
@@ -260,10 +310,10 @@ static int mcc_sound_map_chains(
 			range's alone) */
 			by_name = (named || pitch_range_count == 1) &&
 				mcc_sound_streams_by_name(source, bank, named ? first[range_index] : total_first,
-					named ? count[range_index] : total_count, state->tag_cache + permutations_offset, heads, by_name_streams);
+					named ? count[range_index] : total_count, range_permutation, heads, by_name_streams);
 			for (head = 0; head < heads && !failure; head++)
 			{
-				uint8_t *head_permutation = state->tag_cache + permutations_offset + (uint32_t)head * SOUND_PERMUTATION_BYTES;
+				uint8_t *head_permutation = range_permutation + (uint32_t)head * SOUND_PERMUTATION_BYTES;
 				struct mcc_sound_stream stream;
 				uint32_t index = by_name ? by_name_streams[head] : named ? first[range_index] + (uint32_t)head : total_first + cursor;
 				uint64_t chain_bytes = 0;
@@ -283,20 +333,20 @@ static int mcc_sound_map_chains(
 				/* the chain: the head and its pieces, each once at most */
 				while (piece >= 0 && piece < range_permutations && steps <= range_permutations)
 				{
-					uint8_t *permutation = state->tag_cache + permutations_offset + (uint32_t)piece * SOUND_PERMUTATION_BYTES;
+					uint8_t *permutation = range_permutation + (uint32_t)piece * SOUND_PERMUTATION_BYTES;
 
-					chain_bytes += read_u32(permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET);
+					chain_bytes += h2_ce_u32(permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET);
 					if (pass == 1 && piece != head)
 					{
 						uint8_t *samples = permutation + SOUND_PERMUTATION_SAMPLES_OFFSET;
 
 						/* (a piece no head reaches now: no samples) */
-						write_u16(permutation + SOUND_PERMUTATION_COMPRESSION_OFFSET, SOUND_COMPRESSION_XBOX_ADPCM);
-						write_u32(samples + TAG_DATA_SIZE_OFFSET, 0);
-						write_u32(samples + TAG_DATA_FILE_OFFSET_OFFSET, 0);
-						write_u32(permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET, 0);
+						h2_ce_put_u16(permutation + SOUND_PERMUTATION_COMPRESSION_OFFSET, SOUND_COMPRESSION_XBOX_ADPCM);
+						h2_ce_put_u32(samples + TAG_DATA_SIZE_OFFSET, 0);
+						h2_ce_put_u32(samples + TAG_DATA_FILE_OFFSET_OFFSET, 0);
+						h2_ce_put_u32(permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET, 0);
 					}
-					piece = read_s16(permutation + SOUND_PERMUTATION_NEXT_OFFSET);
+					piece = (int16_t)h2_ce_u16(permutation + SOUND_PERMUTATION_NEXT_OFFSET);
 					steps++;
 				}
 				if (steps > range_permutations)
@@ -345,15 +395,15 @@ static int mcc_sound_map_chains(
 				{
 					uint8_t *samples = head_permutation + SOUND_PERMUTATION_SAMPLES_OFFSET;
 
-					write_u16(head_permutation + SOUND_PERMUTATION_COMPRESSION_OFFSET,
+					h2_ce_put_u16(head_permutation + SOUND_PERMUTATION_COMPRESSION_OFFSET,
 						(uint16_t)(CUSTOM_EDITION_PERMUTATION_MCC_CELT | (uint32_t)bank));
-					write_u16(head_permutation + SOUND_PERMUTATION_NEXT_OFFSET, 0xFFFF);
-					write_u32(samples + TAG_DATA_SIZE_OFFSET, stream.bytes);
-					write_u32(samples + TAG_DATA_FILE_OFFSET_OFFSET, stream.offset);
-					write_u32(samples + TAG_DATA_FLAGS_OFFSET,
-						(read_u32(samples + TAG_DATA_FLAGS_OFFSET) & ~(1U << SOUND_SAMPLES_IN_RESOURCE_MAP_BIT)) |
+					h2_ce_put_u16(head_permutation + SOUND_PERMUTATION_NEXT_OFFSET, 0xFFFF);
+					h2_ce_put_u32(samples + TAG_DATA_SIZE_OFFSET, stream.bytes);
+					h2_ce_put_u32(samples + TAG_DATA_FILE_OFFSET_OFFSET, stream.offset);
+					h2_ce_put_u32(samples + TAG_DATA_FLAGS_OFFSET,
+						(h2_ce_u32(samples + TAG_DATA_FLAGS_OFFSET) & ~(1U << SOUND_SAMPLES_IN_RESOURCE_MAP_BIT)) |
 						CUSTOM_EDITION_SAMPLES_MCC_CELT_FLAG);
-					write_u32(head_permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET, (uint32_t)need);
+					h2_ce_put_u32(head_permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET, (uint32_t)need);
 					report->mcc_sound_celt_adpcm_bytes += need;
 				}
 				heads_mapped++;
@@ -373,9 +423,9 @@ static int mcc_sound_map_chains(
 		}
 		return 1;
 	}
-	write_u16(sound + SOUND_SAMPLE_RATE_OFFSET, output_rate == 44100 ? SOUND_SAMPLE_RATE_44KHZ : SOUND_SAMPLE_RATE_22KHZ);
-	write_u16(sound + SOUND_ENCODING_OFFSET, channels == 2 ? SOUND_ENCODING_STEREO : SOUND_ENCODING_MONO);
-	write_u16(sound + SOUND_COMPRESSION_OFFSET, SOUND_COMPRESSION_XBOX_ADPCM);
+	h2_ce_put_u16(sound + SOUND_SAMPLE_RATE_OFFSET, output_rate == 44100 ? SOUND_SAMPLE_RATE_44KHZ : SOUND_SAMPLE_RATE_22KHZ);
+	h2_ce_put_u16(sound + SOUND_ENCODING_OFFSET, channels == 2 ? SOUND_ENCODING_STEREO : SOUND_ENCODING_MONO);
+	h2_ce_put_u16(sound + SOUND_COMPRESSION_OFFSET, SOUND_COMPRESSION_XBOX_ADPCM);
 	report->mcc_sounds_mapped++;
 	report->mcc_sound_permutations_mapped += (int32_t)heads_mapped;
 	report->mcc_sounds_celt_mapped++;
@@ -391,13 +441,12 @@ static int mcc_sound_map_chains(
 }
 
 static void mcc_sound_map(
-	struct load_state const *state,
-	uint32_t sound_offset,
+	struct h2_ce_map_tags const *tags,
+	uint8_t *sound,
 	char const *path,
-	struct custom_edition_conversion_report *report)
+	struct h2_ce_mcc_sound_report *report)
 {
 	struct mcc_sound_source const *source = mcc_sound_source_current;
-	uint8_t *sound = state->tag_cache + sound_offset;
 	char line[256];
 	char range_path[200];
 	struct mcc_sound_stream stream;
@@ -414,9 +463,10 @@ static void mcc_sound_map(
 	uint32_t total_first = 0;
 	uint32_t total_count = 0;
 	int elsewhere = 0;
-	int32_t pitch_range_count = 0;
-	uint32_t pitch_ranges_offset = 0;
-	int32_t pitch_range_index;
+	uint32_t pitch_range_count;
+	unsigned char *pitch_ranges = h2_ce_tags_block(tags, sound + SOUND_PITCH_RANGES_OFFSET, SOUND_PITCH_RANGE_BYTES,
+		&pitch_range_count);
+	uint32_t pitch_range_index;
 	uint32_t streams_done = 0;
 	uint32_t rate = 0;
 	uint32_t channels = 0;
@@ -425,16 +475,6 @@ static void mcc_sound_map(
 	char const *failure = NULL;
 	int pass;
 
-	if (!loaded_block_get(
-		sound + SOUND_PITCH_RANGES_OFFSET,
-		tag_cache_address,
-		state->used_bytes,
-		SOUND_PITCH_RANGE_BYTES,
-		&pitch_range_count,
-		&pitch_ranges_offset))
-	{
-		pitch_range_count = 0;
-	}
 	if (source->find(source->context, path, &bank, &total_first, &total_count, &elsewhere))
 	{
 		first[0] = total_first;
@@ -445,7 +485,7 @@ static void mcc_sound_map(
 		named = 1;
 		for (pitch_range_index = 0; pitch_range_index < pitch_range_count; pitch_range_index++)
 		{
-			uint8_t const *pitch_range = state->tag_cache + pitch_ranges_offset + (uint32_t)pitch_range_index * SOUND_PITCH_RANGE_BYTES;
+			unsigned char const *pitch_range = pitch_ranges + pitch_range_index * SOUND_PITCH_RANGE_BYTES;
 			char range_name[33];
 			int range_elsewhere = 0;
 
@@ -480,12 +520,12 @@ static void mcc_sound_map(
 	/* (a sound of a CELT bank: made Xbox ADPCM as it loads, at its own
 	rate where the game plays it - a mono sound at 22 kHz only) */
 	celt = bank != MCC_SOUND_SOURCE_ADPCM_BANK;
-	if (celt && mcc_sound_map_chains(state, sound, path, bank, named, first, count, total_first, total_count,
-		pitch_range_count, pitch_ranges_offset, report))
+	if (celt && mcc_sound_map_chains(tags, sound, path, bank, named, first, count, total_first, total_count,
+		pitch_range_count, pitch_ranges, report))
 	{
 		return;
 	}
-	if (pitch_range_count <= 0)
+	if (pitch_range_count == 0)
 		failure = "no pitch ranges";
 	/* pass 0 checks every permutation against its stream, pass 1 changes them */
 	for (pass = 0; pass < 2 && !failure; pass++)
@@ -493,22 +533,13 @@ static void mcc_sound_map(
 		streams_done = 0;
 		for (pitch_range_index = 0; pitch_range_index < pitch_range_count && !failure; pitch_range_index++)
 		{
-			uint8_t const *pitch_range = state->tag_cache + pitch_ranges_offset + (uint32_t)pitch_range_index * SOUND_PITCH_RANGE_BYTES;
-			int32_t permutation_count;
-			uint32_t permutations_offset;
-			int32_t permutation_index;
+			uint32_t permutation_count;
+			unsigned char *permutations = h2_ce_tags_block(tags,
+				pitch_ranges + pitch_range_index * SOUND_PITCH_RANGE_BYTES + SOUND_PITCH_RANGE_PERMUTATIONS_OFFSET,
+				SOUND_PERMUTATION_BYTES, &permutation_count);
+			uint32_t permutation_index;
 
-			if (!loaded_block_get(
-				pitch_range + SOUND_PITCH_RANGE_PERMUTATIONS_OFFSET,
-				tag_cache_address,
-				state->used_bytes,
-				SOUND_PERMUTATION_BYTES,
-				&permutation_count,
-				&permutations_offset))
-			{
-				permutation_count = 0;
-			}
-			if (named && (uint32_t)permutation_count != count[pitch_range_index])
+			if (named && permutation_count != count[pitch_range_index])
 			{
 				failure = "a pitch range with another number of permutations than its record's streams";
 				break;
@@ -517,12 +548,12 @@ static void mcc_sound_map(
 			range's alone: mcc_sound_streams_by_name) */
 			by_name = celt && (named || pitch_range_count == 1) &&
 				mcc_sound_streams_by_name(source, bank, named ? first[pitch_range_index] : total_first,
-					named ? count[pitch_range_index] : total_count, state->tag_cache + permutations_offset, permutation_count,
+					named ? count[pitch_range_index] : total_count, permutations, (int32_t)permutation_count,
 					by_name_streams);
 			for (permutation_index = 0; permutation_index < permutation_count && !failure; permutation_index++)
 			{
-				uint8_t *permutation = state->tag_cache + permutations_offset + (uint32_t)permutation_index * SOUND_PERMUTATION_BYTES;
-				uint32_t local = named ? (uint32_t)permutation_index : streams_done;
+				uint8_t *permutation = permutations + permutation_index * SOUND_PERMUTATION_BYTES;
+				uint32_t local = named ? permutation_index : streams_done;
 				uint32_t index;
 				uint64_t need;
 
@@ -550,7 +581,7 @@ static void mcc_sound_map(
 					need = ((uint64_t)stream.samples + 63) / 64 * 36 * stream.channels;
 				if (stream.channels < 1 || stream.channels > 2 || (stream.rate != 22050 && stream.rate != 44100))
 					failure = "a rate or channel count the game does not play";
-				else if (stream.name_range >= 0 && (stream.name_range != pitch_range_index ||
+				else if (stream.name_range >= 0 && ((uint32_t)stream.name_range != pitch_range_index ||
 					(uint32_t)stream.name_permutation != local))
 					failure = "a stream whose name's numbers are not its permutation's";
 				else if (!celt && !mcc_sound_name_matches(permutation, stream.name))
@@ -583,26 +614,26 @@ static void mcc_sound_map(
 
 					/* (the stream's place in its bank's file: read and made
 					Xbox ADPCM by the sound cache, custom_edition_sounds.c) */
-					write_u16(permutation + SOUND_PERMUTATION_COMPRESSION_OFFSET,
+					h2_ce_put_u16(permutation + SOUND_PERMUTATION_COMPRESSION_OFFSET,
 						(uint16_t)(CUSTOM_EDITION_PERMUTATION_MCC_CELT | (uint32_t)bank));
-					write_u32(samples + TAG_DATA_SIZE_OFFSET, stream.bytes);
-					write_u32(samples + TAG_DATA_FILE_OFFSET_OFFSET, stream.offset);
-					write_u32(samples + TAG_DATA_FLAGS_OFFSET,
-						(read_u32(samples + TAG_DATA_FLAGS_OFFSET) & ~(1U << SOUND_SAMPLES_IN_RESOURCE_MAP_BIT)) |
+					h2_ce_put_u32(samples + TAG_DATA_SIZE_OFFSET, stream.bytes);
+					h2_ce_put_u32(samples + TAG_DATA_FILE_OFFSET_OFFSET, stream.offset);
+					h2_ce_put_u32(samples + TAG_DATA_FLAGS_OFFSET,
+						(h2_ce_u32(samples + TAG_DATA_FLAGS_OFFSET) & ~(1U << SOUND_SAMPLES_IN_RESOURCE_MAP_BIT)) |
 						CUSTOM_EDITION_SAMPLES_MCC_CELT_FLAG);
-					write_u32(permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET, (uint32_t)need);
+					h2_ce_put_u32(permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET, (uint32_t)need);
 					report->mcc_sound_celt_adpcm_bytes += need;
 				}
 				else
 				{
 					uint8_t *samples = permutation + SOUND_PERMUTATION_SAMPLES_OFFSET;
 
-					write_u16(permutation + SOUND_PERMUTATION_COMPRESSION_OFFSET, SOUND_COMPRESSION_XBOX_ADPCM);
-					write_u32(samples + TAG_DATA_SIZE_OFFSET, (uint32_t)need);
-					write_u32(samples + TAG_DATA_FILE_OFFSET_OFFSET, source->combined_offset + stream.offset);
-					write_u32(samples + TAG_DATA_FLAGS_OFFSET,
-						read_u32(samples + TAG_DATA_FLAGS_OFFSET) | (1U << SOUND_SAMPLES_IN_RESOURCE_MAP_BIT));
-					write_u32(permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET, (uint32_t)need);
+					h2_ce_put_u16(permutation + SOUND_PERMUTATION_COMPRESSION_OFFSET, SOUND_COMPRESSION_XBOX_ADPCM);
+					h2_ce_put_u32(samples + TAG_DATA_SIZE_OFFSET, (uint32_t)need);
+					h2_ce_put_u32(samples + TAG_DATA_FILE_OFFSET_OFFSET, source->combined_offset + stream.offset);
+					h2_ce_put_u32(samples + TAG_DATA_FLAGS_OFFSET,
+						h2_ce_u32(samples + TAG_DATA_FLAGS_OFFSET) | (1U << SOUND_SAMPLES_IN_RESOURCE_MAP_BIT));
+					h2_ce_put_u32(permutation + SOUND_PERMUTATION_BUFFER_SIZE_OFFSET, (uint32_t)need);
 					report->mcc_sound_adpcm_bytes += need;
 				}
 				streams_done++;
@@ -614,7 +645,7 @@ static void mcc_sound_map(
 		{
 			/* the game plays a mono sound at 22 kHz only, a stereo one at
 			its tag's rate */
-			output_rate = channels == 1 || read_u16(sound + SOUND_SAMPLE_RATE_OFFSET) != SOUND_SAMPLE_RATE_44KHZ ? 22050 : 44100;
+			output_rate = channels == 1 || h2_ce_u16(sound + SOUND_SAMPLE_RATE_OFFSET) != SOUND_SAMPLE_RATE_44KHZ ? 22050 : 44100;
 		}
 	}
 	if (failure)
@@ -629,14 +660,14 @@ static void mcc_sound_map(
 		return;
 	}
 	{
-		uint16_t tag_rate = read_u16(sound + SOUND_SAMPLE_RATE_OFFSET);
-		uint16_t tag_encoding = read_u16(sound + SOUND_ENCODING_OFFSET);
+		uint16_t tag_rate = h2_ce_u16(sound + SOUND_SAMPLE_RATE_OFFSET);
+		uint16_t tag_encoding = h2_ce_u16(sound + SOUND_ENCODING_OFFSET);
 		uint32_t played_rate = celt ? output_rate : rate;
 
-		write_u16(sound + SOUND_SAMPLE_RATE_OFFSET, played_rate == 44100 ? SOUND_SAMPLE_RATE_44KHZ : SOUND_SAMPLE_RATE_22KHZ);
-		write_u16(sound + SOUND_ENCODING_OFFSET, channels == 2 ? SOUND_ENCODING_STEREO : SOUND_ENCODING_MONO);
-		write_u16(sound + SOUND_COMPRESSION_OFFSET, SOUND_COMPRESSION_XBOX_ADPCM);
-		tag_longest_ms = read_u32(sound + SOUND_LONGEST_PERMUTATION_LENGTH_OFFSET);
+		h2_ce_put_u16(sound + SOUND_SAMPLE_RATE_OFFSET, played_rate == 44100 ? SOUND_SAMPLE_RATE_44KHZ : SOUND_SAMPLE_RATE_22KHZ);
+		h2_ce_put_u16(sound + SOUND_ENCODING_OFFSET, channels == 2 ? SOUND_ENCODING_STEREO : SOUND_ENCODING_MONO);
+		h2_ce_put_u16(sound + SOUND_COMPRESSION_OFFSET, SOUND_COMPRESSION_XBOX_ADPCM);
+		tag_longest_ms = h2_ce_u32(sound + SOUND_LONGEST_PERMUTATION_LENGTH_OFFSET);
 		report->mcc_sounds_mapped++;
 		report->mcc_sound_permutations_mapped += (int32_t)streams_done;
 		if (celt)
@@ -652,6 +683,34 @@ static void mcc_sound_map(
 				tag_rate == SOUND_SAMPLE_RATE_44KHZ ? "44 kHz" : "22 kHz", tag_encoding == SOUND_ENCODING_STEREO ? "stereo" : "mono",
 				celt ? ", CELT made Xbox ADPCM" : "", celt && names_matched != streams_done ? ", stream names not the permutations'" : "");
 			source->trace(source->context, line);
+		}
+	}
+}
+
+/* ---------- public code */
+
+void h2_ce_mcc_sounds_map(
+	struct h2_ce_map_tags const *tags,
+	struct h2_ce_mcc_sound_report *report)
+{
+	int32_t index;
+
+	memset(report, 0, sizeof(*report));
+	if (!mcc_sound_source_current)
+		return;
+	for (index = 0; index < tags->tag_count; index++)
+	{
+		unsigned char *instance = h2_ce_tags_instance(tags, index);
+		unsigned char *sound;
+		char const *name;
+
+		if (!instance)
+			return;
+		if (h2_ce_u32(instance + TAG_INSTANCE_GROUP) == SOUND_GROUP &&
+			(sound = h2_ce_tags_root(tags, index, SOUND_DEFINITION_BYTES)) != NULL &&
+			(name = h2_ce_tags_name(tags, index)) != NULL)
+		{
+			mcc_sound_map(tags, sound, name, report);
 		}
 	}
 }

@@ -2,9 +2,11 @@
 bloodgulch.map: the Xbox map first, else Halo Custom Edition's, else MCC's
 own Halo 1 map (port/linux/game/halo2/h2_level.c, kit_open). The Custom
 Edition and MCC maps go through the kit reader (scene_pack_ce.c) and the
-loader under it (cache_file_formats.c), which are built in, not stubs; and
-the setup screen's readiness (halo2_files_kit_source) counts the same
-folders kit_open reads, in the same order.
+readers under it (h2_ce_map.c: a Custom Edition map's tags from the game's
+own check, ce_map_checks.c's ce_map_tags_read; MCC's from the game's MCC
+reader, mcc_cache_load), which are built in, not stubs; and the setup
+screen's readiness (halo2_files_kit_source) counts the same folders kit_open
+reads, in the same order.
 
 These read the source."""
 import re
@@ -16,7 +18,9 @@ LEVEL = HALO2 / "h2_level.c"
 FILES = ROOT / "port" / "linux" / "src" / "halo2_files.c"
 MODULES = ROOT / "tools" / "modules.txt"
 
-READER_UNITS = ("scene_pack_ce.c", "cache_file_formats.c", "ogg_sound.c", "h2_ce_check.c")
+READER_UNITS = ("scene_pack_ce.c", "h2_ce_map.c", "h2_ce_convert.c", "h2_ce_hud.c", "h2_ce_mcc_sounds.c",
+                "h2_ce_pause_lists.c", "ogg_sound.c", "h2_ce_check.c")
+CHECKS = ROOT / "port" / "linux" / "game" / "ce_map_checks.c"
 READER_ENTRY_POINTS = (
     "scene_pack_ce_source_check",
     "scene_pack_ce_open",
@@ -60,6 +64,25 @@ def test_no_stub_stands_in_for_the_reader():
             assert not defines(text, name), "%s stands in for %s" % (unit.name, name)
     for name in READER_ENTRY_POINTS:
         assert defines(reader, name), "scene_pack_ce.c has no " + name
+
+
+def test_custom_edition_tags_come_from_the_games_own_check():
+    reader = read(HALO2 / "h2_ce_map.c")
+    assert "ce_map_tags_read(" in reader and "mcc_cache_load(" in reader
+    checks = read(CHECKS)
+    assert defines(checks, "ce_map_tags_read")
+    # (the check's own path: ce_map_check_one, as the game's open runs it)
+    body = checks[checks.index("int ce_map_tags_read("):]
+    assert "ce_map_check_one(" in body.split("\n}\n")[0]
+
+
+def test_the_old_loader_is_gone():
+    assert not (HALO2 / "cache_file_formats.c").exists()
+    for unit in sorted(HALO2.glob("*.c")):
+        text = read(unit)
+        for name in ("loaded_block_get", "struct load_state", "custom_edition_cache_load_tags",
+                     "custom_edition_cache_convert("):
+            assert name not in text, "%s still has %s" % (unit.name, name)
 
 
 def kit_open_folders():
