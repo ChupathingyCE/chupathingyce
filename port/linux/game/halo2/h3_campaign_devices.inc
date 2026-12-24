@@ -337,6 +337,10 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 				m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : "(no name)", m->tag, (int)m->type, m->travel,
 				m->raw_transition, m->raw_open_time, m->depowered_travel, m->type == 1 && m->path && !(m->raw_transition > 0.05f) ?
 				"; its animation's length" : "");
+		if (h3d.log)
+			platform_log("h3 devices: machine %ld %s at %.1f %.1f %.1f: device flags %lx, machine flags %lx, power group %d, position group %d, type %d, "
+				"radius %.2f, tag flags %x", i, m->tag, m->place[0], m->place[1], m->place[2], m->device_flags, m->machine_flags, (int)m->power_group,
+				(int)m->position_group, (int)m->type, m->radius, (unsigned)m->tag_flags);
 		/* (moved out of the way: a "door" that is one - a pathfinding obstacle not when open, a portal blocker, or named a
 		door/gate/shutter; Halo 3's type 0 holds lights and props that switch too (070's cov_portable_light): their
 		position is kept, nothing moved) */
@@ -774,8 +778,11 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
 		float dx, dy, dz;
+		/* (any player's unit is a player's - a network game's other players and a dedicated server's, which has no
+		local player, open a door as this machine's player does) */
 		boolean is_player = iterator.index == player_unit ||
-			(player_unit != NONE && object_try_and_get(player_unit) && object_get(player_unit)->object.parent_object_index == iterator.index);
+			(player_unit != NONE && object_try_and_get(player_unit) && object_get(player_unit)->object.parent_object_index == iterator.index) ||
+			((struct unit_datum *)object)->unit.player_index != NONE;
 
 		if (TEST_FLAG(object->object.damage_flags, _object_dead_bit))
 			continue;
@@ -791,6 +798,36 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 	return FALSE;
 }
 
+
+/* (a level without scripts) a machine as the level starts it: its position and power its groups' initial values, where
+it has groups (the scripts never set them there); else its own flags' */
+static void devices_alone_start(struct h3d_machine *m)
+{
+	m->position = m->wanted = (m->device_flags & 1) ? 1.0f : 0.0f;
+	m->power = (m->device_flags & 2) ? 0.0f : 1.0f;
+	if (m->position_group >= 0 && m->position_group < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_initial_known[m->position_group])
+		m->position = m->wanted = h3s.group_initial[m->position_group];
+	if (m->power_group >= 0 && m->power_group < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_initial_known[m->power_group])
+		m->power = h3s.group_initial[m->power_group];
+}
+
+/* (a level without scripts, its game begun again: every machine as placed, its object found again) */
+static void devices_alone_reset(void)
+{
+	long i;
+
+	for (i = 0; i < h3d.count; i++)
+	{
+		struct h3d_machine *m = &h3d.machines[i];
+
+		m->object = NONE;
+		devices_alone_start(m);
+		m->moved_ever = FALSE;
+		m->open_ticks = 0;
+		m->held = FALSE;
+	}
+	h3d.bind_clock = h3s.clock - 60;
+}
 
 /* a living unit (biped or vehicle) in a door's way: within its bounding sphere at its closed place */
 static boolean devices_unit_under(struct h3d_machine const *m)
@@ -1116,7 +1153,10 @@ static void devices_update(void)
 	}
 	if (!h3d.on || !h3d.count)
 		return;
-	devices_controls_update();
+	/* (a level without scripts is a multiplayer level: a switch pressed on one machine would move a door on that
+	machine alone - the press is not sent to the others yet -, so the switches are left alone there) */
+	if (!h3s.devices_alone)
+		devices_controls_update();
 	devices_test_commands();
 	if (h3s.clock - h3d.bind_clock >= 60 || h3s.clock < h3d.bind_clock)
 	{
