@@ -520,9 +520,102 @@ boolean player_ui_assign_player1_profile(void);
 boolean pc_menu_profile_edit_begin(void);
 void player_ui_end_editing_profile(void);
 
+#include "saved games/player_profile.h"
+
+void player_profiles_enumerate_available_to_local_player_index(short local_player_index, word *number_of_profiles,
+	long *player_profile_indices, boolean include_default_profiles);
+void saved_game_file_get_useable_untitled_profile_name(wchar_t *display_name);
+long player_profile_new(short local_player_index, wchar_t *name);
+void player_ui_set_active_player_profile(short local_player_index, long profile_index, struct player_profile *profile);
+
+/* whether a profile here has that name already */
+static boolean profile_name_taken(wchar_t const *name)
+{
+	long indices[32];
+	word count = NUMBEROF(indices), k;
+
+	player_profiles_enumerate_available_to_local_player_index(0, &count, indices, FALSE);
+	for (k = 0; k < count; k++)
+	{
+		struct player_profile profile;
+		int c;
+
+		if (!player_profile_get(indices[k], &profile))
+			continue;
+		for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[c] == name[c] && name[c]; c++)
+			;
+		if (c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[c] == name[c])
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* a new profile's name: the untitled one this engine's menus give ("New001"), from Halo's own strings; in Halo 2 and
+Halo 3 mode those are not loaded (their levels are the games' own), and the name came back empty - the profile was made
+with no name, which the menus showed as PLAYER, and no second one could be made -: "Player 1", "Player 2", ... the first
+not taken */
+void halo2_mode_untitled_profile_name(wchar_t *name)
+{
+	int number;
+
+	saved_game_file_get_useable_untitled_profile_name(name);
+	name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1] = 0;
+	if (name[0])
+		return;
+	for (number = 1; number < 100; number++)
+	{
+		char text[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+		int c;
+
+		snprintf(text, sizeof(text), "Player %d", number);
+		for (c = 0; text[c]; c++)
+			name[c] = (wchar_t)text[c];
+		name[c] = 0;
+		if (!profile_name_taken(name))
+			return;
+	}
+}
+
+void player_ui_remember_player1_profile(boolean save);
+void saved_game_file_remember_player1_last_used_profile_directory(char const *directory_path);
+
+/* player 1's profile remembered as the one last played, by its folder as it is now (a renamed profile's folder is a new
+one: Halo kept the old, which was gone, and the next start took the first profile instead) */
+void halo2_mode_profile_remember(void)
+{
+	long index = player_ui_get_active_player_profile_index(0);
+	char path[300];
+
+	if (index == NONE || !player_profile_get_enclosing_directory_path(index, path) || !path[0])
+		return;
+	player_ui_remember_player1_profile(FALSE);
+	saved_game_file_remember_player1_last_used_profile_directory(path);
+}
+
+/* a new profile made with that name and made player 1's (NONE: none could be made) */
+long halo2_mode_profile_new(void)
+{
+	wchar_t name[128];
+	long index;
+	struct player_profile profile;
+
+	halo2_mode_untitled_profile_name(name);
+	index = player_profile_new(0, name);
+	if (index != NONE && player_profile_get(index, &profile))
+	{
+		player_ui_set_active_player_profile(0, index, &profile);
+		halo2_mode_profile_remember();
+	}
+	return index;
+}
+
 boolean menus_campaign_profile_ensure(void)
 {
 	if (player_ui_get_active_player_profile_index(0) != NONE || player_ui_assign_player1_profile())
+		return TRUE;
+	/* (Halo 2 and Halo 3 mode: one made with a name of its own - Halo's untitled names come from strings their levels do not
+	load) */
+	if (halo2_mode_profile_new() != NONE)
 		return TRUE;
 	if (!pc_menu_profile_edit_begin())
 		return FALSE;
