@@ -813,6 +813,17 @@ void h3_frame_render(void)
 		boolean visr = f->visr_valid && setting_on("HALO_ODST_VISR", TRUE) && (frame_visr || setting_on("HALO_ODST_VISR_ON", FALSE));
 
 		visr_target = f->exposure_target;
+		/* (Halo 3: ODST's files: the meter's target no brighter than HALO_ODST_TARGET_MOST (-2.5) - Uplift Reserve's
+		-1.51 metered its sunny day to 1.95 stops, washed out in this engine's light, where its range's least, 1.0, reads
+		as the 360's; the other missions' targets are under it but Kizingo's (-2.32). A STAND-IN fitted by eye.
+		HALO_ODST_TARGET_MOST=0: the level's, as before) */
+		if (h3_level_direct_loaded() && h3_level_odst())
+		{
+			float most_target = setting_float("HALO_ODST_TARGET_MOST", -2.5f);
+
+			if (most_target != 0.0f && visr_target > most_target)
+				visr_target = most_target;
+		}
 
 		memset(visr_on, 0, sizeof(visr_on));
 		memset(visr_color, 0, sizeof(visr_color));
@@ -842,7 +853,7 @@ void h3_frame_render(void)
 				float lift = setting_float("HALO_ODST_VISR_STOPS", 2.0f);
 
 				most += lift;
-				visr_target = f->exposure_target + setting_float("HALO_ODST_VISR_TARGET_STOPS", 0.75f);
+				visr_target += setting_float("HALO_ODST_VISR_TARGET_STOPS", 0.75f);
 			}
 		}
 	}
