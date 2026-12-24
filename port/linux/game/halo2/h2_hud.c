@@ -1022,7 +1022,19 @@ boolean h2_hud_messages_style(short local_player_index, struct hud_messaging_par
 
 	(void)local_player_index;
 	if (!h2_rules_hud_message_style(&color, &up, &fade, &spacing))
-		return FALSE;
+	{
+		/* (Halo 3: ODST: its lines - "Checkpoint... done" - stood the kit's 8 s, Halo CE's up and fade times; ODST
+		shows one about 3 s: 2.5 up, 0.5 to fade (INFERRED from play, not read from its tags). Its place and colour stay.
+		HALO_ODST_MESSAGE_TIMES=0: as before) */
+		boolean h3_level_odst(void);
+		boolean h3_level_direct_loaded(void);
+
+		if (!h3_level_direct_loaded() || !h3_level_odst() || (h2_hud_getenv("HALO_ODST_MESSAGE_TIMES") && !atoi(h2_hud_getenv("HALO_ODST_MESSAGE_TIMES"))))
+			return FALSE;
+		style->up_time = 2.5f;
+		style->fade_time = 0.5f;
+		return TRUE;
+	}
 	style->text_color.alpha = 1.0f;
 	style->text_color.red = color.red;
 	style->text_color.green = color.green;

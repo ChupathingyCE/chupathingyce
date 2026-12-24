@@ -213,11 +213,15 @@ static const char bg_h3f_light_source[] =
 	"	{\n"
 	"		float lx = -6.0 * view_depth;\n"
 	"		float ly = -6.0 * view_depth;\n"
+	/* (the taps held inside the 3D view: past its edge the depth read 0, and the frame's whole rim drew as an
+	outline - ODST's VISR's solid yellow line around the screen) */
+	"		ivec2 v_low = ivec2(bounds.xy);\n"
+	"		ivec2 v_high = max(v_low, ivec2(bounds.xy + bounds.zw) - 1);\n"
 	"		for (int k = -3; k <= 3; k++)\n"
 	"		{\n"
 	"			if (k == 0) continue;\n"
-	"			lx += view_depth_of(texelFetch(tex1, pixel + ivec2(k, 0), 0).r);\n"
-	"			ly += view_depth_of(texelFetch(tex1, pixel + ivec2(0, k), 0).r);\n"
+	"			lx += view_depth_of(texelFetch(tex1, clamp(pixel + ivec2(k, 0), v_low, v_high), 0).r);\n"
+	"			ly += view_depth_of(texelFetch(tex1, clamp(pixel + ivec2(0, k), v_low, v_high), 0).r);\n"
 	"		}\n"
 	"		float gradient = clamp(length(vec2(lx, ly)) / view_depth, 0.0, 1.0);\n"
 	"		float range = view_depth * length(ray);\n"

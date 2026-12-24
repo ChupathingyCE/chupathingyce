@@ -729,7 +729,7 @@ void h3_frame_render(void)
 	static boolean level;
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
-	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
+	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4], visr_target = 0.0f;
 	static float cells[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
 	float measured_360[3] = { 0.0f, 0.0f, 0.0f }, level_effect[9], level_stops = 0.0f;
 	boolean cells_valid = FALSE;
@@ -795,6 +795,8 @@ void h3_frame_render(void)
 	{
 		boolean visr = f->visr_valid && setting_on("HALO_ODST_VISR", TRUE) && (frame_visr || setting_on("HALO_ODST_VISR_ON", FALSE));
 
+		visr_target = f->exposure_target;
+
 		memset(visr_on, 0, sizeof(visr_on));
 		memset(visr_color, 0, sizeof(visr_color));
 		if (visr)
@@ -803,10 +805,26 @@ void h3_frame_render(void)
 			visr_on[1] = f->visr_radius > 1.0f ? f->visr_radius : 30.0f;
 			for (k = 0; k < 3; k++)
 				visr_color[k] = f->visr_color[k] * setting_float("HALO_ODST_VISR_SCALE", 0.0125f);
+			/* (and its target, 0x18: Kikowani's -4.06 where the level's is -6.97 - the night vision's view 2.9 stops
+			brighter, as ODST's. Before, the level's target stayed, the outlines' light raised the meter and the view
+			went darker with VISR on. HALO_ODST_VISR_TARGET=0: the level's, as before) */
 			if (f->visr_exposure_valid)
 			{
 				least = f->visr_minimum;
 				most = f->visr_maximum;
+				if (setting_on("HALO_ODST_VISR_TARGET", TRUE) && f->visr_target > -20.0f && f->visr_target < 20.0f)
+					visr_target = f->visr_target;
+			}
+			/* (a level with no vision mode camera fx of its own - Mombasa Streets: the night vision brightens the
+			view all the same; the frame's range and target raised HALO_ODST_VISR_STOPS, 2 by default, a STAND-IN
+			fitted by eye) */
+			else
+			{
+				float lift = setting_float("HALO_ODST_VISR_STOPS", 2.0f);
+
+				least += lift;
+				most += lift;
+				visr_target = f->exposure_target + lift;
 			}
 		}
 	}
@@ -1244,7 +1262,7 @@ void h3_frame_render(void)
 		were shown at 1.26..1.62 stops where the 360 goes from 1.73 to 2.14. HALO_H3_METER_UNITS=0: as before) */
 		float units = frame_state.meter_units && parameters.tone[0] > 1.0f ? log2f(parameters.tone[0]) : 0.0f;
 		float scene = reading - units - frame_state.stops;
-		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
+		float wanted = frame_state.stops + frame_state.exposure_follow * (visr_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
 
 		frame_state.last_time = now;

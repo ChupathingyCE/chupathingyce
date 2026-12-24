@@ -159,7 +159,7 @@ struct h3_frame_level
 	int visr_valid;
 	float visr_color[3], visr_radius;
 	int visr_exposure_valid;
-	float visr_minimum, visr_maximum;
+	float visr_minimum, visr_maximum, visr_target;
 };
 /* (ODST) VISR on or off - the HUD sets it from the player's flashlight */
 void h3_frame_visr_set(int on);

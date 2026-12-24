@@ -119,6 +119,15 @@ cells at 0x54 and 0x60, 0x84 each, a vehicle at 0x46; spawn points 0x3C,
 zone sets are laid out as Halo 3's. HALO_ODST_AI=0: nothing of an ODST map */
 boolean h3_level_odst(void);
 static boolean h3s_odst;
+boolean h3_survival_asked(void);
+/* (ODST: its scenario's named objects, machines and device groups read at its own places - H3S_AT - in its
+campaign as in Firefight. Before, in Firefight alone: the campaign knew no device group, so h100's
+(device_group_get dg_beacon_sc100) was not known, its wait passed at once and the level went to its
+first scene before the drop pod opened. HALO_ODST_CAMPAIGN_OBJECTS=0: Firefight alone, as before) */
+static boolean h3s_odst_objects(void)
+{
+	return h3s_odst && (h3_survival_asked() || !(getenv("HALO_ODST_CAMPAIGN_OBJECTS") && !atoi(getenv("HALO_ODST_CAMPAIGN_OBJECTS"))));
+}
 #define H3S_AT(h3) ((unsigned long)(h3) + (!h3s_odst || (h3) < 0x34 ? 0 : (h3) < 0x168 ? 0x1C : (h3) < 0x39C ? 0x34 : 0x40))
 
 /* ---------- constants */
@@ -7192,7 +7201,7 @@ void h3_campaign_gather(
 	the position at 4, the facing at 0x10) */
 	/* (ODST: read at its own places - H3S_AT - in Firefight alone: its scripts take the campaign's doors and scenery out of
 	the arena and make the survival ones, and a wave's closets open by their doors; ODST's campaign is left as it was) */
-	if (!h3s_odst || h3_survival_asked())
+	if (!h3s_odst || h3s_odst_objects())
 		objects_gather(cache, scenario);
 	/* (HALO_H3_VOLUME_DUMP=1 also lists each volume attached to an object - the object's name, kind, placement) */
 	if (getenv("HALO_H3_VOLUME_DUMP") && atoi(getenv("HALO_H3_VOLUME_DUMP")))

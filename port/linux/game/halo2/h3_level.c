@@ -24931,7 +24931,10 @@ H3_ALIGN static boolean level_gather(struct build *build)
 							f->visr_minimum = h3_cache_readf(cache, x.address + 0x10);
 							f->visr_maximum = h3_cache_readf(cache, x.address + 0x14);
 							f->visr_exposure_valid = f->visr_minimum <= f->visr_maximum;
-							platform_log("h3 level: VISR camera fx %s: exposure %.2f..%.2f", xn, f->visr_minimum, f->visr_maximum);
+							/* (its exposure's target, 0x18, as the level's camera fx has it) */
+							f->visr_target = h3_cache_readf(cache, x.address + 0x18);
+							platform_log("h3 level: VISR camera fx %s: exposure %.2f..%.2f, flags %08lx, stops %.2f, target %.2f", xn, f->visr_minimum, f->visr_maximum,
+								(unsigned long)h3_cache_read32(cache, x.address), h3_cache_readf(cache, x.address + 4), f->visr_target);
 							break;
 						}
 					}
