@@ -27452,6 +27452,9 @@ static struct
 	{ "\\warthog\\", 'vehi', "vehicles\\warthog\\warthog" },
 	{ "\\ghost\\", 'vehi', "vehicles\\ghost\\ghost_mp" },
 	{ "\\mongoose\\", 'vehi', "vehicles\\ghost\\ghost_mp" },
+	/* (Halo 3: ODST's health packs - its walls' medkits, health_pack_small/medium/large: the kit's, which heals the
+	body as ODST's do. Its files' alone: h3_stand_in) */
+	{ "\\powerups\\health_pack\\", 'eqip', "powerups\\health pack" },
 };
 
 enum
@@ -27534,7 +27537,15 @@ H3_ALIGN static long h3_stand_in(char const *path)
 	for (i = 0; path && i < H3_STAND_IN_COUNT; i++)
 	{
 		if (strstr(path, h3_stand_ins[i].h3))
+		{
+			/* (HALO_ODST_HEALTH_PACKS=0: none, as before) */
+			if (!strcmp(h3_stand_ins[i].h3, "\\powerups\\health_pack\\") &&
+				(!h3_odst || (getenv("HALO_ODST_HEALTH_PACKS") && !atoi(getenv("HALO_ODST_HEALTH_PACKS")))))
+			{
+				return NONE;
+			}
 			return i;
+		}
 	}
 	return NONE;
 }
@@ -28232,6 +28243,10 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 				memcpy(o + 8, ng->items[i].position, 12);
 				writef(o + 0x14, ng->items[i].yaw);
 				o[0x24] = 0xFF;
+				/* (Halo 3: ODST's health packs hang in their wall mounts, as its files place them: the levitate bit
+				of the placement's flags, equipment.c. Before, none was made) */
+				if (kind && h3_odst && ng->items[i].path != NONE && strstr(ng->paths[ng->items[i].path], "\\powerups\\health_pack\\"))
+					write16(o + 0x22, 1);
 			}
 		}
 	}
@@ -28417,8 +28432,14 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 		"objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief", "objects\\characters\\masterchief\\masterchief"
 	};
 	static char const *const elites[] = { "objects\\characters\\elite\\mp_elite\\mp_elite" };
-	char const *const *models = elite ? elites : spartans;
-	size_t model_count = elite ? sizeof(elites) / sizeof(elites[0]) : sizeof(spartans) / sizeof(spartans[0]);
+	static char const *const rookies[] = { "objects\\characters\\odst_recon\\odst_recon" };
+	/* (Halo 3: ODST's files: the Rookie's own - odst_recon's model's damage info is at 0x94, a block more before it
+	than Halo 3's; its biped's jump at 0x2F0, camera 0x310 (crouching 0x318), collision 0x3A8. Its landings' times
+	read none there, left the cyborg's. HALO_ODST_PLAYER_RULES=0: Halo CE's, as before) */
+	boolean odst = h3_odst && !elite && !(getenv("HALO_ODST_PLAYER_RULES") && !atoi(getenv("HALO_ODST_PLAYER_RULES")));
+	unsigned long damage_info = odst ? 0x94 : 0x88;
+	char const *const *models = odst ? rookies : elite ? elites : spartans;
+	size_t model_count = odst ? 1 : elite ? sizeof(elites) / sizeof(elites[0]) : sizeof(spartans) / sizeof(spartans[0]);
 	struct h3_player_rules rules;
 	struct h3_cache_tag t;
 	unsigned long info = 0, biped_root, coll_root, coll_id;
@@ -28430,7 +28451,7 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 	for (i = 0; i < model_count && model == NONE; i++)
 		model = h3_cache_find_tag(build->cache, 0x686C6D74UL, models[i]);
 	if (model == NONE || !h3_cache_tag_get(build->cache, model, &t) || !t.address ||
-		!h3_cache_block(build->cache, t.address + 0x88, 0xA4, &count, &info) || count < 1)
+		!h3_cache_block(build->cache, t.address + damage_info, 0xA4, &count, &info) || count < 1)
 	{
 		platform_log("h3 level: the player's damage rules: no Halo 3 player model's damage info here: Halo CE's stay");
 		return;
@@ -28464,6 +28485,17 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 		if (tag != NONE && h3_cache_tag_get(build->cache, tag, &b) && b.address && !(getenv("HALO_H3_PLAYER_BIPED") && !atoi(getenv("HALO_H3_PLAYER_BIPED"))))
 		{
 			rules.have_biped = TRUE;
+			if (odst)
+			{
+				rules.jump = h3_cache_readf(build->cache, b.address + 0x2F0);
+				rules.camera_standing = h3_cache_readf(build->cache, b.address + 0x310);
+				rules.camera_crouching = h3_cache_readf(build->cache, b.address + 0x318);
+				rules.height_standing = h3_cache_readf(build->cache, b.address + 0x3A8);
+				rules.height_crouching = h3_cache_readf(build->cache, b.address + 0x3AC);
+				rules.radius = h3_cache_readf(build->cache, b.address + 0x3B0);
+			}
+			else
+			{
 			rules.jump = h3_cache_readf(build->cache, b.address + 0x2C8);
 			rules.soft_landing_time = h3_cache_readf(build->cache, b.address + 0x2CC);
 			rules.hard_landing_time = h3_cache_readf(build->cache, b.address + 0x2D0);
@@ -28476,6 +28508,7 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 			rules.height_standing = h3_cache_readf(build->cache, b.address + 0x340);
 			rules.height_crouching = h3_cache_readf(build->cache, b.address + 0x344);
 			rules.radius = h3_cache_readf(build->cache, b.address + 0x348);
+			}
 			platform_log("h3 level: the player's biped from %s: jump %.2f, landings %.2f/%.2f s at %.2f/%.2f..%.2f (death %.2f), camera %.3f/%.3f,"
 				" height %.3f/%.3f radius %.3f", h3_cache_tag_name(build->cache, tag), rules.jump, rules.soft_landing_time, rules.hard_landing_time,
 				rules.soft_landing, rules.hard_landing, rules.hard_landing_maximum, rules.death_landing, rules.camera_standing,
