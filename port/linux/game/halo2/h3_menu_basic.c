@@ -506,7 +506,9 @@ unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int
 			}
 			fclose(in);
 		}
-		free(data);
+		/* (this engine's free halts on NULL: none read without the file) */
+		if (data)
+			free(data);
 		if (picture.pixels && (picture.width <= 0 || picture.height <= 0 || picture.width > 2048 || picture.height > 2048))
 		{
 			posix_ui_image_free(picture.pixels);
