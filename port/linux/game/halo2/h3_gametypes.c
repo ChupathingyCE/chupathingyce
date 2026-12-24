@@ -78,6 +78,8 @@ gravity; it has the VIPs from the host in the Slayer state's target bytes.
 #include "math/real_math.h"
 #include "memory/data.h"
 #include "objects/objects.h"
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files.h"
 #include "text/unicode.h"
@@ -312,7 +314,13 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 		variant->universal_variant.suicide_penalty = 10 * TICKS_PER_SECOND;
 	}
 	else
+	{
+		/* (a stock game type named in Halo 3 mode: Halo 3's score to win and respawn times from now - h3_gameplay.c) */
+		void h3_gameplay_variant_named(struct game_variant *variant);
+
+		h3_gameplay_variant_named(variant);
 		return FALSE;
+	}
 	return TRUE;
 }
 
@@ -993,6 +1001,198 @@ void h3_gametypes_state_target_read(long player_index, long target)
 	h3gt.vip[player->team_index] = target;
 }
 
+/* ---------- a flag stand on a vehicle
+
+Sandtrap's two Capture the Flag stands are on its Elephants' upper decks, 2.5 units over the sand. This engine's
+flag is put at its stand's place and then falls as any item does until something holds it; nothing of a vehicle
+holds an item, so after every reset the flag fell through the deck to the sand and lay there, away from its
+stand.
+
+A flag at home - nobody has taken it since its last reset - that falls from where the reset put it (more than
+H3GT_STAND_FALL: a stand with nothing under it) is put back and held there from then on, on the host; a flag whose stand
+is on the ground settles as before. And a stand that lies inside a big vehicle's bounds when the game starts rides that vehicle: its place (the
+level's flag point, which the reset, the capture and the nav points all read) is kept at the same spot of the vehicle
+as it drives, on every machine.
+
+That the stand belongs to the vehicle is taken from where it is placed (inside the vehicle's bounding sphere, a
+vehicle over H3GT_STAND_VEHICLE_RADIUS across); the placement's own parent object is not read yet.
+HALO_H3_FLAG_STANDS=0: none of this, as before. */
+
+enum
+{
+	H3GT_STAND_BIND_TICK = 45,
+	/* (the flag's own bit: someone has taken it since it was last put on its stand - game_engine_ctf.c) */
+	H3GT_FLAG_HANDLED_BIT = 6,
+};
+
+/* the least bounding radius of a vehicle a stand can stand on (an Elephant's is over 5; a Warthog's about 1) */
+#define H3GT_STAND_VEHICLE_RADIUS 3.0f
+/* a flag at home this far from where it was put has fallen or been pushed: put back */
+#define H3GT_STAND_SLACK 0.02f
+/* a flag at home that has sunk this far under where it was put has nothing to stand on */
+#define H3GT_STAND_FALL 0.3f
+
+static struct
+{
+	long last_tick;
+	boolean bound;
+	struct
+	{
+		long vehicle;           /* (NONE: the stand does not ride) */
+		real_point3d local;     /* (the stand's place in the vehicle's frame: along its forward, left and up) */
+		long flag;              /* (the flag object at home, NONE) */
+		real_point3d home;      /* (where the last reset put it) */
+		boolean held;           /* (it fell from there once: held from then on) */
+	} stands[2];
+} h3gt_stands = { 0, FALSE, { { NONE, { 0 }, NONE, { 0 }, FALSE }, { NONE, { 0 }, NONE, { 0 }, FALSE } } };
+
+static struct scenario_netgame_flag *h3gt_stand_point(short team)
+{
+	struct scenario *scenario = global_scenario_get();
+	long k;
+
+	for (k = 0; scenario && k < scenario->netgame_flags.count; k++)
+	{
+		struct scenario_netgame_flag *flag = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, k, struct scenario_netgame_flag);
+
+		if (flag->type == _netgame_flag_ctf_flag && flag->team_index == team)
+			return flag;
+	}
+	return NULL;
+}
+
+static void h3gt_stands_bind(void)
+{
+	short team;
+
+	for (team = 0; team < 2; team++)
+	{
+		struct scenario_netgame_flag *point = h3gt_stand_point(team);
+		struct object_iterator vehicles;
+		struct object_datum *vehicle;
+		real best = 1e12f;
+
+		h3gt_stands.stands[team].vehicle = NONE;
+		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+		while (point && (vehicle = (struct object_datum *)object_iterator_next(&vehicles)) != NULL)
+		{
+			real radius = vehicle->object.bounding_sphere_radius, d = distance_squared3d(&vehicle->object.bounding_sphere_center, &point->position);
+			real_vector3d offset, left;
+
+			if (radius < H3GT_STAND_VEHICLE_RADIUS || d > radius * radius || d >= best)
+				continue;
+			best = d;
+			offset.i = point->position.x - vehicle->object.position.x;
+			offset.j = point->position.y - vehicle->object.position.y;
+			offset.k = point->position.z - vehicle->object.position.z;
+			cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+			h3gt_stands.stands[team].vehicle = vehicles.index;
+			h3gt_stands.stands[team].local.x = dot_product3d(&offset, &vehicle->object.forward);
+			h3gt_stands.stands[team].local.y = dot_product3d(&offset, &left);
+			h3gt_stands.stands[team].local.z = dot_product3d(&offset, &vehicle->object.up);
+		}
+		if (h3gt_stands.stands[team].vehicle != NONE)
+			platform_log("h3 gametypes: team %d's flag stand at %.1f %.1f %.1f rides %s", (int)team, point->position.x, point->position.y,
+				point->position.z, tag_get_name(object_get(h3gt_stands.stands[team].vehicle)->definition_index));
+	}
+}
+
+/* (each tick, every machine) */
+static void h3gt_stands_update(void)
+{
+	static int off = -1;
+	long now;
+	short team;
+	struct object_iterator weapons;
+	struct object_datum *object;
+
+	if (off < 0)
+		off = getenv("HALO_H3_FLAG_STANDS") && !atoi(getenv("HALO_H3_FLAG_STANDS"));
+	if (off || !h3_level_direct_loaded() || !game_engine_running() || game_engine_get_variant()->game_engine_index != game_engine_ctf)
+		return;
+	now = game_time_get();
+	if (now < h3gt_stands.last_tick || !h3gt_stands.last_tick)
+	{
+		h3gt_stands.bound = FALSE;
+		for (team = 0; team < 2; team++)
+		{
+			h3gt_stands.stands[team].vehicle = h3gt_stands.stands[team].flag = NONE;
+			h3gt_stands.stands[team].held = FALSE;
+		}
+	}
+	h3gt_stands.last_tick = MAX(now, 1);
+	if (!h3gt_stands.bound && now >= H3GT_STAND_BIND_TICK)
+	{
+		h3gt_stands.bound = TRUE;
+		h3gt_stands_bind();
+	}
+	/* (a stand on a vehicle: at the same spot of it) */
+	for (team = 0; team < 2; team++)
+	{
+		struct scenario_netgame_flag *point = h3gt_stands.stands[team].vehicle != NONE ? h3gt_stand_point(team) : NULL;
+		struct object_datum *vehicle = point ? (struct object_datum *)object_try_and_get(h3gt_stands.stands[team].vehicle) : NULL;
+		real_point3d const *local = &h3gt_stands.stands[team].local;
+		real_vector3d left;
+
+		if (!vehicle)
+			continue;
+		cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+		point->position.x = vehicle->object.position.x + local->x * vehicle->object.forward.i + local->y * left.i + local->z * vehicle->object.up.i;
+		point->position.y = vehicle->object.position.y + local->x * vehicle->object.forward.j + local->y * left.j + local->z * vehicle->object.up.j;
+		point->position.z = vehicle->object.position.z + local->x * vehicle->object.forward.k + local->y * left.k + local->z * vehicle->object.up.k;
+	}
+	if (!h3gt_host())
+		return;
+	/* (the flags at home held on their stands) */
+	object_iterator_new(&weapons, _object_mask_weapon, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&weapons)) != NULL)
+	{
+		struct weapon_datum *weapon = (struct weapon_datum *)object;
+		struct scenario_netgame_flag *point;
+		real_point3d home;
+
+		team = object->object.owner_team_index;
+		if (!weapon_is_flag(weapons.index) || !VALID_INDEX(team, 2) || !(point = h3gt_stand_point(team)))
+			continue;
+		if (object->object.parent_object_index != NONE || TEST_FLAG(weapon->weapon.flags, H3GT_FLAG_HANDLED_BIT))
+		{
+			h3gt_stands.stands[team].flag = NONE;
+			continue;
+		}
+		/* (just reset: where it was put is its home; a riding stand's home is the stand) */
+		if (h3gt_stands.stands[team].flag != weapons.index)
+		{
+			h3gt_stands.stands[team].flag = weapons.index;
+			h3gt_stands.stands[team].home = object->object.position;
+			/* (only a flag put on its stand: one that lies elsewhere untaken - a round's start elsewhere - is left) */
+			if (distance_squared3d(&object->object.position, &point->position) > 1.0f)
+			{
+				h3gt_stands.stands[team].flag = NONE;
+				continue;
+			}
+		}
+		home = h3gt_stands.stands[team].vehicle != NONE ? point->position : h3gt_stands.stands[team].home;
+		if (!h3gt_stands.stands[team].held)
+		{
+			if (object->object.position.z > home.z - H3GT_STAND_FALL)
+				continue;
+			h3gt_stands.stands[team].held = TRUE;
+			platform_log("h3 gametypes %ld: team %d's flag fell from its stand at %.1f %.1f %.1f (nothing holds it there): held on the stand from now on",
+				now, (int)team, home.x, home.y, home.z);
+		}
+		if (distance_squared3d(&object->object.position, &home) > H3GT_STAND_SLACK * H3GT_STAND_SLACK)
+		{
+			real_vector3d forward = object->object.forward, up = object->object.up;
+
+			object_set_position(weapons.index, &home, &forward, &up);
+		}
+		csmemset(&object->object.translational_velocity, 0, sizeof(object->object.translational_velocity));
+		if (h3gt_log() && now % (10 * TICKS_PER_SECOND) == 0)
+			platform_log("h3 gametypes %ld: team %d's flag is held on its stand at %.2f %.2f %.2f", now, (int)team, object->object.position.x,
+				object->object.position.y, object->object.position.z);
+	}
+}
+
 /* ---------- the game's hooks */
 
 /* (game_engine_update, each tick) */
@@ -1001,6 +1201,7 @@ void h3_gametypes_update(void)
 	long kind = h3gt_kind(), now;
 	boolean juggernaut = h3gt_juggernaut_game();
 
+	h3gt_stands_update();
 	if (kind == _h3gt_none && !juggernaut)
 		return;
 	now = game_time_get();
