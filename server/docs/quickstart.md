@@ -105,8 +105,10 @@ server lands in `dist/chupathingyce-server-linux-x64/`
 **The files.** The players' own game files, read in place. Nothing is
 downloaded.
 
-- `maps` holds Halo's `ui.map` and `bloodgulch.map`, as for a Halo
-  server. Halo 2 needs both. Halo 3 needs `bloodgulch.map`.
+- `maps` holds Halo's `ui.map` and `bloodgulch.map`. A Halo 2 or Halo 3
+  server needs both: it waits between games on `ui.map`, and makes its
+  kit of effects and sounds from `bloodgulch.map`. (The Halo 3
+  game can start without `ui.map`. Its server can't.)
 - Halo 2's maps go in `maps_halo2_mcc` (MCC's `halo2/h2_maps_win64_dx11`
   folder) or `maps_halo2_xbox` (the Xbox game's maps).
 - Halo 3's maps go in `maps_halo3_mcc` (MCC's `halo3/maps` folder) or
