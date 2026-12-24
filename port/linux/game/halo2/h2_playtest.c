@@ -2718,6 +2718,44 @@ static void probe_log(long unit)
 		if (setting)
 			setting++;
 	}
+	/* (HALO_H2_PLAY_PROBE_SECTORS="n n ...": each mesh sector's flags, links and hops - why a route does not cross) */
+	setting = getenv("HALO_H2_PLAY_PROBE_SECTORS");
+	while (setting && *setting)
+	{
+		void h2_ai_play_sector_log(long sector);
+		char *end;
+		long sector = strtol(setting, &end, 10);
+
+		if (end == setting)
+			break;
+		h2_ai_play_sector_log(sector);
+		setting = end;
+	}
+	/* (HALO_H2_PLAY_PROBE_ROUTES="x y z x y z; ...": the walker's route between each pair, and whether the foot
+	rules found it or only the old rule) */
+	setting = getenv("HALO_H2_PLAY_PROBE_ROUTES");
+	while (setting && *setting)
+	{
+		extern long h2_ai_play_route_loose;
+		real_point3d a, b, out[64];
+		unsigned char kinds[64];
+		long loose = h2_ai_play_route_loose;
+		short count, k;
+		char line[900];
+		int used = 0;
+
+		if (sscanf(setting, " %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) != 6)
+			break;
+		count = h2_ai_play_route(&a, &b, out, 64, kinds);
+		line[0] = 0;
+		for (k = 0; k < count && used < (int)sizeof(line) - 40; k++)
+			used += snprintf(line + used, sizeof(line) - used, " %.1f,%.1f,%.1f%s", out[k].x, out[k].y, out[k].z, kinds[k] ? "J" : "");
+		h2_run_log("play", "probe: route %.1f %.1f %.1f to %.1f %.1f %.1f: %d points%s:%s", a.x, a.y, a.z, b.x, b.y, b.z, (int)count,
+			h2_ai_play_route_loose != loose ? " (the old rule only)" : "", line);
+		setting = strchr(setting, ';');
+		if (setting)
+			setting++;
+	}
 	setting = getenv("HALO_H2_PLAY_PROBE_VOLUMES");
 	while (setting && *setting)
 	{
