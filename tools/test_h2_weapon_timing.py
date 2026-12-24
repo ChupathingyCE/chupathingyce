@@ -322,3 +322,16 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+H2_WEAPONS = ROOT / "port" / "linux" / "game" / "halo2" / "h2_weapons.c"
+
+
+def test_the_ready_ends_at_its_type_4_frame():
+    # (the SMG on Lockout: its ready's type 4 frame 15 of 19; the first round 16 updates after it is in hand, was 20)
+    text = read(SPEC_PLAY)
+    assert "static short spec_ready_interrupt_frame(long weapon_index, short *frames, short *key)" in text
+    assert "weapon->weapon.state_timer = interrupt;" in text and "HALO_H2_READY_INTERRUPT_OLD" in text
+    weapons = read(H2_WEAPONS)
+    assert "else if (h2w_read_short(cache, events + 4 * e) == 4)" in weapons
+    assert "offsetof(struct animation, unused_rotation)" in weapons
