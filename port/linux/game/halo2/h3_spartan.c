@@ -3898,10 +3898,33 @@ H3_ALIGN struct h3_spartan *h3_spartan_read(struct h3_spartan_skeleton const *sk
 	return spartan;
 }
 
+/* (Halo 3: ODST's files: the level's player is the Rookie - the map's odst_recon, which it has in mp_masterchief's
+place -, his model on the cyborg's bones as the Spartan's is. Before, a mission of these files had no player model
+of its own and the kit's cyborg - Halo CE's Master Chief - was seen driving and dead. HALO_ODST_PLAYER_MODEL=0: as
+before) */
+#define ODST_MODE_TAG "objects\\characters\\odst_recon\\odst_recon"
+boolean h3_level_odst(void);
+
+#define ODST_SQUAD_MODE_TAG "objects\\characters\\odst\\odst"
+
+H3_ALIGN static char const *spartan_mode_tag_in(struct h3_cache *cache)
+{
+	if (cache && h3_level_odst() && !(getenv("HALO_ODST_PLAYER_MODEL") && !atoi(getenv("HALO_ODST_PLAYER_MODEL"))) &&
+		h3_cache_find_tag(cache, 'mode', SPARTAN_MODE_TAG) == NONE)
+	{
+		if (h3_cache_find_tag(cache, 'mode', ODST_MODE_TAG) != NONE)
+			return ODST_MODE_TAG;
+		/* (the squad's shared model, each one a permutation of it) */
+		if (h3_cache_find_tag(cache, 'mode', ODST_SQUAD_MODE_TAG) != NONE)
+			return ODST_SQUAD_MODE_TAG;
+	}
+	return SPARTAN_MODE_TAG;
+}
+
 H3_ALIGN struct h3_spartan *h3_spartan_read_from(struct h3_cache *cache, struct h3_spartan_skeleton const *skeleton, char const *look,
 	char *why, long why_size)
 {
-	char const *mode_tag = look_model(look) == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
+	char const *mode_tag = look_model(look) == H3_MODEL_ELITE ? ELITE_MODE_TAG : spartan_mode_tag_in(cache);
 	long tag = cache ? h3_cache_find_tag(cache, 'mode', mode_tag) : NONE;
 
 	if (tag == NONE)
@@ -4110,7 +4133,7 @@ H3_ALIGN boolean h3_model_catalog_read_from(struct h3_cache *cache, short model,
 
 H3_ALIGN static boolean catalog_read(struct h3_cache *cache, short model, struct h3_model_catalog *catalog)
 {
-	char const *mode_tag = model == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
+	char const *mode_tag = model == H3_MODEL_ELITE ? ELITE_MODE_TAG : spartan_mode_tag_in(cache);
 	struct h3_cache_tag mode;
 	long region_count = 0, i, j, count;
 	unsigned long regions, permutations, hash = 2166136261UL;
