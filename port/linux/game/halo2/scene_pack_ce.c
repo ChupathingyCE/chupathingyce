@@ -1566,11 +1566,12 @@ static unsigned long level_bytes(struct bitmap_data const *bitmap, short level)
 }
 
 /* where a level is in Halo PC's layout (bitmap_2d/3d/cube_map_address:
-levels one after another, compressed levels at least 4 by 4) */
+levels one after another, compressed levels at least 4 by 4 - the first
+too, so a level's room here is level_bytes's) */
 static unsigned long pc_level_offset(struct bitmap_data const *bitmap, short level)
 {
-	long width = bitmap->width, height = bitmap->height, depth = bitmap->depth;
 	long minimum = (bitmap->flags & BITMAP_FLAG_COMPRESSED) ? 4 : 1;
+	long width = MAX(minimum, bitmap->width), height = MAX(minimum, bitmap->height), depth = bitmap->depth;
 	unsigned long pixels = 0;
 	short index;
 
