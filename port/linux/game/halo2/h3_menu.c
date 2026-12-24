@@ -80,6 +80,9 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_font.h"
 #include "h3_frame.h"
 #include "h3_net.h"
+#include "h3_appearance.h"
+#include "title_profile.h"
+#include "player_models.h"
 #include "../../src/controller_layout.h"
 #include "halo2_mode.h"
 #include "mpbots.h"
@@ -2585,12 +2588,22 @@ static void profile_read(void)
 	game_settings_apply();
 }
 
+static void look_to_store(void);
+
 static void profile_save(void)
 {
 	char path[400];
 	FILE *file;
 	short const *o;
 
+	/* (no profile yet, a new install: one made - the one in use, else the one last used, else a new untitled one -, as
+	Halo 2's EDIT PROFILE makes it, so what is chosen here is kept with a profile and plays online) */
+	if (player_ui_get_active_player_profile_index(0) == NONE)
+	{
+		boolean menus_campaign_profile_ensure(void);
+
+		platform_log("h3 menu: no profile in use: %s", menus_campaign_profile_ensure() ? "the last one or a new one taken" : "none could be made");
+	}
 	file = profile_path(path, sizeof(path), 0) ? fopen(path, "w") : NULL;
 	if (!file)
 		file = profile_path(path, sizeof(path), 1) ? host_fopen(path, "w") : NULL;
@@ -2618,6 +2631,129 @@ static void profile_save(void)
 		fprintf(file, "solo %s %d\n", h3p.solo_mission, (int)h3p.solo_difficulty);
 	fclose(file);
 	platform_log("h3 menu: Halo 3's settings saved to %s", path);
+	look_to_store();
+}
+
+static unsigned long profile_color(short row);
+
+/* an armour option's key ("cobra", "default") as the permutation's name the game puts on the model (h3_appearance.c:
+"base" the model's own), or "base" when it is not one */
+static void look_part_name(char const *key, char *name, size_t size)
+{
+	size_t k;
+
+	snprintf(name, size, "%s", key && strcmp(key, "default") ? key : "base");
+	for (k = 0; name[k]; k++)
+	{
+		if (name[k] >= 'A' && name[k] <= 'Z')
+			name[k] = (char)(name[k] - 'A' + 'a');
+		if (!((name[k] >= 'a' && name[k] <= 'z') || (name[k] >= '0' && name[k] <= '9') || name[k] == '_'))
+		{
+			snprintf(name, size, "base");
+			return;
+		}
+	}
+	if (!name[0])
+		snprintf(name, size, "base");
+}
+
+/* the look chosen here kept in the player's one store of each game's profile (title_profile.h, Halo 3's fields:
+h3_appearance.h) - what the game puts on the player's Spartan or Elite and tells the other machines, and what Halo 3's
+basic front end (h3_menu_basic.c, MCC's files) edits -: the model, each part's armour, the three armour colours, the
+emblem's icon, background and toggle and its three colours' places among the profile colours */
+static void look_to_store(void)
+{
+	struct h3_appearance a;
+	long profile_index = player_models_first_profile();
+	short species = h3p.options[_h3m_slot_model][0] ? 1 : 0, region, k;
+
+	if (!h3p.appearance_chosen || profile_index == NONE || h3m.profile_color_count <= 0)
+		return;
+	h3_appearance_profile_get(profile_index, &a);
+	a.model = (uint8_t)species;
+	for (region = 0; region < H3_APPEARANCE_PARTS; region++)
+	{
+		struct h3m_spinner const *spinner = &h3m_armor[species][region];
+		short chosen = h3p.armor[species][region];
+
+		memset(a.armor[region], 0, H3_APPEARANCE_NAME_SIZE);
+		look_part_name(chosen >= 0 && chosen < spinner->count ? spinner->options[chosen].key : NULL, a.armor[region], H3_APPEARANCE_NAME_SIZE);
+	}
+	for (k = 0; k < H3_APPEARANCE_COLORS; k++)
+	{
+		unsigned long rgb = profile_color(k);
+
+		a.colors[k][0] = (uint8_t)(rgb >> 16);
+		a.colors[k][1] = (uint8_t)(rgb >> 8);
+		a.colors[k][2] = (uint8_t)rgb;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		a.emblem[k] = (uint8_t)option_value(_h3m_slot_emblem, k);
+		a.emblem[3 + k] = (uint8_t)option_value(_h3m_slot_colors, (short)(3 + k));
+	}
+	platform_log("h3 menu: the look kept with profile %ld for the game (%s %s %s %s %s, %02X%02X%02X): %s", profile_index,
+		a.model ? "elite" : "spartan", a.armor[0], a.armor[1], a.armor[2], a.armor[3], a.colors[0][0], a.colors[0][1], a.colors[0][2],
+		h3_appearance_profile_set(profile_index, &a) ? "kept" : "not kept");
+}
+
+/* the look kept in that store - chosen here, or on MCC's files in the basic front end - taken by the appearance panes
+once their choices are read: the model, the armour by name, each colour the profile colour nearest it, the emblem */
+static void look_from_store(void)
+{
+	char text[TITLE_PROFILE_VALUE_LENGTH];
+	struct h3_appearance a;
+	long profile_index = player_models_first_profile();
+	short species, region, k, i;
+
+	if (profile_index == NONE || h3m.profile_color_count <= 0 || !title_profile_get(profile_index, TITLE_PROFILE_HALO3, "model", text, sizeof(text)))
+		return;
+	h3_appearance_profile_get(profile_index, &a);
+	species = a.model ? 1 : 0;
+	h3p.options[_h3m_slot_model][0] = species;
+	for (region = 0; region < H3_APPEARANCE_PARTS; region++)
+	{
+		struct h3m_spinner const *spinner = &h3m_armor[species][region];
+
+		for (i = 0; i < spinner->count; i++)
+		{
+			char name[H3_APPEARANCE_NAME_SIZE];
+
+			look_part_name(spinner->options[i].key, name, sizeof(name));
+			if (!strcmp(name, a.armor[region]))
+			{
+				h3p.armor[species][region] = i;
+				break;
+			}
+		}
+	}
+	for (k = 0; k < H3_APPEARANCE_COLORS; k++)
+	{
+		long best = -1, best_distance = 0;
+
+		for (i = 0; i < h3m.profile_color_count; i++)
+		{
+			unsigned long rgb = h3m.profile_colors[i];
+			long dr = (long)((rgb >> 16) & 0xFF) - a.colors[k][0], dg = (long)((rgb >> 8) & 0xFF) - a.colors[k][1], db = (long)(rgb & 0xFF) - a.colors[k][2];
+			long distance = dr * dr + dg * dg + db * db;
+
+			if (best < 0 || distance < best_distance)
+			{
+				best = i;
+				best_distance = distance;
+			}
+		}
+		if (best >= 0)
+			h3p.options[_h3m_slot_colors][k] = (short)best;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		h3p.options[_h3m_slot_emblem][k] = (short)(a.emblem[k] < H3M_MAXIMUM_OPTIONS ? a.emblem[k] : 0);
+		if (a.emblem[3 + k] < h3m.profile_color_count)
+			h3p.options[_h3m_slot_colors][3 + k] = (short)a.emblem[3 + k];
+	}
+	h3p.appearance_chosen = TRUE;
+	platform_log("h3 menu: the look kept with profile %ld taken (%s)", profile_index, a.model ? "elite" : "spartan");
 }
 
 /* BUTTON LAYOUT's option as Halo 3's layout (controller_layout.c's, by the option's name; by
@@ -3814,6 +3950,14 @@ static void h3m_load(void)
 	named_string(cache, &h3m.screens[_h3m_screen_settings_button], "button_layout_standard", h3m.settings_layouts[0], 48);
 	named_string(cache, &h3m.screens[_h3m_screen_settings_stick], "joystick_layout_standard", h3m.settings_layouts[1], 48);
 	spinners_read(cache);
+	/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are its) */
+	if (player_ui_get_active_player_profile_index(0) == NONE)
+	{
+		boolean player_ui_assign_player1_profile(void);
+
+		player_ui_assign_player1_profile();
+	}
+	look_from_store();
 	h3_menu_scene_read(cache);
 	raw_close(&raw);
 	h3_cache_close(cache);

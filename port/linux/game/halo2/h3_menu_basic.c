@@ -21,7 +21,14 @@ alone are offered:
 - the game list's games of Halo 3 (ONLINE GAMES, where the build has the
   game list), one joined by its invite;
 - CONTROLS: this engine's controls page on Halo 3's keys and layout
-  (menu_controls.c), where the build has it.
+  (menu_controls.c), where the build has it;
+- PROFILE: the player's profile - one made if there is none -, as the
+  Xbox 360's front end keeps it (h3_menu.c): which profile plays (another
+  one picked, or a new one made), its name, and its look in the player's one
+  store of each game's profile (h3_appearance.h, title_profile.h: the same
+  fields the full front end writes) - the Spartan or the Elite, the three
+  armour colours (the profile colours of the files' globals), the emblem's
+  icon and background. Armour parts the full front end chose are kept.
 
 A game picked in another title's game list, or an invite link opened, opens
 the lobby on that game (h3_net.c's invite join).
@@ -41,6 +48,13 @@ interface font.
 #include "h3_net.h"
 #include "halo2_mode.h"
 #include "mpbots.h"
+#include "h3_appearance.h"
+#include "h3_cache.h"
+#include "player_models.h"
+#include "title_profile.h"
+#include "interface/player_ui.h"
+#include "saved games/player_profile.h"
+#include "saved games/saved_game_files.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/interface.h"
@@ -98,6 +112,7 @@ enum
 	_basic_screen_maps,
 	_basic_screen_browser,
 	_basic_screen_online,
+	_basic_screen_profile,
 	NUMBER_OF_BASIC_SCREENS,
 
 	_basic_up = 0,
@@ -112,7 +127,25 @@ enum
 	_basic_main_find,
 	_basic_main_online,
 	_basic_main_controls,
+	_basic_main_profile,
 	NUMBER_OF_BASIC_MAIN_ROWS,
+
+	_basic_profile_which = 0,
+	_basic_profile_new,
+	_basic_profile_name,
+	_basic_profile_model,
+	_basic_profile_primary,
+	_basic_profile_secondary,
+	_basic_profile_detail,
+	_basic_profile_emblem,
+	_basic_profile_emblem_background,
+	NUMBER_OF_BASIC_PROFILE_ROWS,
+
+	BASIC_PROFILES = 16,
+	BASIC_COLORS = 32,
+	/* (the emblem's choices, as numbers: the full front end's lists hold fewer, its own clamps them) */
+	BASIC_EMBLEM_ICONS = 64,
+	BASIC_EMBLEM_BACKGROUNDS = 32,
 
 	_basic_lobby_game = 0,
 	_basic_lobby_map,
@@ -222,6 +255,14 @@ static struct
 	unsigned long shown_at;
 	char note[96];
 	unsigned long note_at;
+	/* (PROFILE: the profile colours, read once from the files' globals; the name being typed) */
+	boolean colors_read;
+	unsigned long colors[BASIC_COLORS];
+	short color_count;
+	boolean naming;
+	char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+	short name_at;
+	boolean keys_held[40];
 } basic;
 
 /* ---------- private code: the maps */
@@ -679,6 +720,323 @@ static void note(char const *text)
 	basic.note_at = system_milliseconds();
 }
 
+/* ---------- private code: the profile */
+
+boolean menus_campaign_profile_ensure(void);
+char const *h3_maps_directory_of(char const *name);
+
+/* the profile that plays: the one in use, else the one last used or the only one (player_models.c); with make, one made
+when there is none (as Halo 2's EDIT PROFILE and the full front end make one) */
+static long profile_now(boolean make)
+{
+	long index = player_models_first_profile();
+
+	if (index == NONE && make && menus_campaign_profile_ensure())
+		index = player_models_first_profile();
+	return index;
+}
+
+static void profile_name_of(long index, char *name, size_t size)
+{
+	struct player_profile profile;
+	size_t k;
+
+	name[0] = 0;
+	if (index == NONE || !player_profile_get(index, &profile))
+		return;
+	for (k = 0; k + 1 < size && k < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[k]; k++)
+		name[k] = profile.player_name[k] >= 0x20 && profile.player_name[k] < 0x7F ? (char)profile.player_name[k] : '?';
+	name[k] = 0;
+}
+
+void halo2_mode_profile_remember(void);
+
+/* the profile made player 1's, the one that plays (its name, controls and look), and remembered for the next start */
+static void profile_use(long index)
+{
+	struct player_profile profile;
+	char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+
+	if (index == NONE || !player_profile_get(index, &profile))
+		return;
+	player_ui_set_active_player_profile(0, index, &profile);
+	halo2_mode_profile_remember();
+	profile_name_of(index, name, sizeof(name));
+	platform_log("h3 menu: basic: profile %ld (\"%s\") plays", index, name);
+}
+
+/* PROFILE's first row: the next or the last of the profiles here */
+static void profile_step(short delta)
+{
+	long indices[BASIC_PROFILES], now = profile_now(FALSE);
+	word count = BASIC_PROFILES;
+	short k;
+
+	player_profiles_enumerate_available_to_local_player_index(0, &count, indices, FALSE);
+	if (!count)
+	{
+		profile_use(profile_now(TRUE));
+		return;
+	}
+	for (k = 0; k < (short)count && indices[k] != now; k++)
+		;
+	k = (short)(k >= (short)count ? 0 : (k + delta + (short)count) % (short)count);
+	profile_use(indices[k]);
+}
+
+/* NEW PROFILE: one made with the first unused untitled name ("New001", else "Player 1": h2_port_stubs.c), and played */
+static void profile_new(void)
+{
+	long halo2_mode_profile_new(void);
+	long index = halo2_mode_profile_new();
+
+	if (index == NONE)
+	{
+		note("A new profile could not be made.");
+		return;
+	}
+	platform_log("h3 menu: basic: a new profile %ld made", index);
+	profile_use(index);
+	note("Profile made. Name it below.");
+}
+
+/* the profile colours: the files' globals' (MCC's matg, its block at 0x470 - the Xbox 360's at 0x188, where the full front
+end reads them from its mainmenu.map -: 30 of 0xC, red, green and blue, Steel first), from the first multiplayer map that
+opens; none: the new profile's colour alone */
+static void colors_read(void)
+{
+	short k;
+
+	if (basic.colors_read)
+		return;
+	basic.colors_read = TRUE;
+	basic.color_count = 0;
+	for (k = 0; k < basic.map_count && !basic.color_count; k++)
+	{
+		char why[160];
+		struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(basic.maps[k].file), basic.maps[k].file, why, sizeof(why));
+		long tag, count = 0, i;
+		struct h3_cache_tag t;
+		unsigned long elements = 0;
+
+		if (!cache)
+			continue;
+		tag = h3_cache_find_tag(cache, 'matg', NULL);
+		if (tag != NONE && h3_cache_tag_get(cache, tag, &t) && t.address && h3_cache_block(cache, t.address + 0x470, 0xC, &count, &elements) &&
+			count > 0 && count <= BASIC_COLORS)
+		{
+			for (i = 0; i < count; i++)
+			{
+				unsigned long rgb = 0;
+				int c;
+
+				for (c = 0; c < 3; c++)
+				{
+					float v = h3_cache_readf(cache, elements + 0xC * (unsigned long)i + 4 * (unsigned long)c);
+
+					rgb = (rgb << 8) | (unsigned long)(255.0f * (v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v) + 0.5f);
+				}
+				basic.colors[basic.color_count++] = rgb;
+			}
+		}
+		h3_cache_close(cache);
+		platform_log("h3 menu: basic: %d profile colours from %s's globals", (int)basic.color_count, basic.maps[k].file);
+		break;
+	}
+	if (!basic.color_count)
+	{
+		struct h3_appearance a;
+
+		h3_appearance_default(&a);
+		basic.colors[basic.color_count++] = ((unsigned long)a.colors[0][0] << 16) | ((unsigned long)a.colors[0][1] << 8) | a.colors[0][2];
+	}
+}
+
+/* the profile colour nearest an armour colour */
+static short color_nearest(uint8_t const rgb[3])
+{
+	short best = 0, k;
+	long best_distance = -1;
+
+	for (k = 0; k < basic.color_count; k++)
+	{
+		long dr = (long)((basic.colors[k] >> 16) & 0xFF) - rgb[0], dg = (long)((basic.colors[k] >> 8) & 0xFF) - rgb[1],
+			db = (long)(basic.colors[k] & 0xFF) - rgb[2];
+		long distance = dr * dr + dg * dg + db * db;
+
+		if (best_distance < 0 || distance < best_distance)
+		{
+			best = k;
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
+/* a look row's value one choice on (delta 1) or back (-1), kept with the profile (one made if there is none) */
+static void look_change(short row, short delta)
+{
+	long index = profile_now(TRUE);
+	struct h3_appearance a;
+	short k;
+
+	if (index == NONE)
+	{
+		note("No profile could be made.");
+		return;
+	}
+	colors_read();
+	h3_appearance_profile_get(index, &a);
+	switch (row)
+	{
+	case _basic_profile_model:
+		a.model = (uint8_t)!a.model;
+		break;
+	case _basic_profile_primary:
+	case _basic_profile_secondary:
+	case _basic_profile_detail:
+		k = (short)(row - _basic_profile_primary);
+		{
+			short chosen = (short)((color_nearest(a.colors[k]) + delta + basic.color_count) % basic.color_count);
+			unsigned long rgb = basic.colors[chosen];
+
+			a.colors[k][0] = (uint8_t)(rgb >> 16);
+			a.colors[k][1] = (uint8_t)(rgb >> 8);
+			a.colors[k][2] = (uint8_t)rgb;
+		}
+		break;
+	case _basic_profile_emblem:
+		a.emblem[0] = (uint8_t)((a.emblem[0] % BASIC_EMBLEM_ICONS + delta + BASIC_EMBLEM_ICONS) % BASIC_EMBLEM_ICONS);
+		break;
+	case _basic_profile_emblem_background:
+		a.emblem[1] = (uint8_t)((a.emblem[1] % BASIC_EMBLEM_BACKGROUNDS + delta + BASIC_EMBLEM_BACKGROUNDS) % BASIC_EMBLEM_BACKGROUNDS);
+		break;
+	default:
+		return;
+	}
+	platform_log("h3 menu: basic: profile %ld's look: %s %02X%02X%02X %02X%02X%02X %02X%02X%02X, emblem %d on %d (%s)", index,
+		a.model ? "elite" : "spartan", a.colors[0][0], a.colors[0][1], a.colors[0][2], a.colors[1][0], a.colors[1][1], a.colors[1][2],
+		a.colors[2][0], a.colors[2][1], a.colors[2][2], (int)a.emblem[0], (int)a.emblem[1],
+		h3_appearance_profile_set(index, &a) ? "kept" : "not kept");
+}
+
+/* NAME: the profile's own name (the one Halo 3 plays under, as the full front end's roster shows it), typed - the
+keyboard's letters, or up and down on the letter, left and right along the name -, kept with A */
+static char const basic_name_letters[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+static void name_begin(void)
+{
+	long index = profile_now(TRUE);
+
+	if (index == NONE)
+	{
+		note("No profile could be made.");
+		return;
+	}
+	profile_name_of(index, basic.name, sizeof(basic.name));
+	basic.name_at = (short)strlen(basic.name);
+	if (basic.name_at >= MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1)
+		basic.name_at = MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 2;
+	basic.naming = TRUE;
+	memset(basic.keys_held, TRUE, sizeof(basic.keys_held));
+}
+
+static void name_letter(short delta)
+{
+	long length = (long)strlen(basic.name), count = (long)sizeof(basic_name_letters) - 1, k;
+	char const *found;
+
+	while (length <= basic.name_at)
+		basic.name[length++] = ' ', basic.name[length] = 0;
+	found = strchr(basic_name_letters, basic.name[basic.name_at]);
+	k = found ? (long)(found - basic_name_letters) : 0;
+	basic.name[basic.name_at] = basic_name_letters[(k + delta + count) % count];
+}
+
+static void name_move(short delta)
+{
+	short at = (short)(basic.name_at + delta);
+
+	if (at < 0 || at >= MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1)
+		return;
+	if (at > (short)strlen(basic.name))
+		return;
+	basic.name_at = at;
+}
+
+static void name_type(char c)
+{
+	long length = (long)strlen(basic.name);
+
+	if (c == '\b')
+	{
+		if (basic.name_at > 0)
+		{
+			memmove(basic.name + basic.name_at - 1, basic.name + basic.name_at, (size_t)(length - basic.name_at + 1));
+			basic.name_at--;
+		}
+		return;
+	}
+	if (length >= MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1)
+		return;
+	memmove(basic.name + basic.name_at + 1, basic.name + basic.name_at, (size_t)(length - basic.name_at + 1));
+	basic.name[basic.name_at] = c;
+	if (basic.name_at < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 2)
+		basic.name_at++;
+}
+
+static void name_end(boolean keep)
+{
+	long index = profile_now(FALSE), length = (long)strlen(basic.name), k;
+	struct player_profile profile;
+
+	basic.naming = FALSE;
+	while (length > 0 && basic.name[length - 1] == ' ')
+		basic.name[--length] = 0;
+	if (!keep)
+		return;
+	if (!length || index == NONE || !player_profile_get(index, &profile))
+	{
+		note("The name was not changed.");
+		return;
+	}
+	for (k = 0; k < length && k < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1; k++)
+		profile.player_name[k] = (wchar_t)(unsigned char)basic.name[k];
+	profile.player_name[k] = 0;
+	/* (Halo 3's own name in the store of each game's profile, which Halo 3's Delta card shows - kept first: the profile's
+	save that follows moves its folder to the new name, carrying the store with it, mcc_progress.c) */
+	title_profile_set(index, TITLE_PROFILE_HALO3, "name", basic.name);
+	player_profile_save(index, &profile);
+	player_ui_set_active_player_profile(0, index, &profile);
+	platform_log("h3 menu: basic: profile %ld named \"%s\"", index, basic.name);
+}
+
+/* (while NAME is typed) the keyboard's letters, digits, space and backspace, each once as it goes down */
+static void name_keys(void)
+{
+	static struct { short key; char lower, upper; } const keys[] =
+	{
+		{ _key_a, 'a', 'A' }, { _key_b, 'b', 'B' }, { _key_c, 'c', 'C' }, { _key_d, 'd', 'D' }, { _key_e, 'e', 'E' }, { _key_f, 'f', 'F' },
+		{ _key_g, 'g', 'G' }, { _key_h, 'h', 'H' }, { _key_i, 'i', 'I' }, { _key_j, 'j', 'J' }, { _key_k, 'k', 'K' }, { _key_l, 'l', 'L' },
+		{ _key_m, 'm', 'M' }, { _key_n, 'n', 'N' }, { _key_o, 'o', 'O' }, { _key_p, 'p', 'P' }, { _key_q, 'q', 'Q' }, { _key_r, 'r', 'R' },
+		{ _key_s, 's', 'S' }, { _key_t, 't', 'T' }, { _key_u, 'u', 'U' }, { _key_v, 'v', 'V' }, { _key_w, 'w', 'W' }, { _key_x, 'x', 'X' },
+		{ _key_y, 'y', 'Y' }, { _key_z, 'z', 'Z' }, { _key_0, '0', '0' }, { _key_1, '1', '1' }, { _key_2, '2', '2' }, { _key_3, '3', '3' },
+		{ _key_4, '4', '4' }, { _key_5, '5', '5' }, { _key_6, '6', '6' }, { _key_7, '7', '7' }, { _key_8, '8', '8' }, { _key_9, '9', '9' },
+		{ _key_space, ' ', ' ' }, { _key_backspace, '\b', '\b' }, { _key_dash, '-', '_' },
+	};
+	boolean shift = input_key_is_down(_key_left_shift) || input_key_is_down(_key_right_shift);
+	short k;
+
+	for (k = 0; k < (short)NUMBEROF(keys) && k < (short)NUMBEROF(basic.keys_held); k++)
+	{
+		boolean down = input_key_is_down(keys[k].key);
+
+		if (down && !basic.keys_held[k])
+			name_type(shift ? keys[k].upper : keys[k].lower);
+		basic.keys_held[k] = down;
+	}
+}
+
 static void screen_open(short screen)
 {
 	basic.screen = screen;
@@ -688,6 +1046,14 @@ static void screen_open(short screen)
 		basic.focus[screen] = h3_net_mode() == H3_NET_JOINED ? 0 : _basic_lobby_start;
 	else if (screen == _basic_screen_browser)
 		basic.focus[screen] = 0;
+	else if (screen == _basic_screen_profile)
+	{
+		basic.naming = FALSE;
+		colors_read();
+		/* (no profile yet: one made, which this screen edits) */
+		if (profile_now(TRUE) == NONE)
+			note("No profile could be made.");
+	}
 }
 
 /* this engine's controls page (menu_controls.c), where the build has it: Halo 3's keys and layout */
@@ -699,17 +1065,41 @@ boolean menu_controls_up(void);
 #define BASIC_CONTROLS_PAGE 0
 #endif
 
-/* the main screen's row at a place: ONLINE GAMES only where it is offered, CONTROLS after it */
+/* the main screen's rows: ONLINE GAMES only where it is offered, CONTROLS where the build has it, PROFILE last */
+static short main_rows(short *rows)
+{
+	short count = 0;
+
+	rows[count++] = _basic_main_host;
+	rows[count++] = _basic_main_find;
+	if (online_offered())
+		rows[count++] = _basic_main_online;
+#if BASIC_CONTROLS_PAGE
+	rows[count++] = _basic_main_controls;
+#endif
+	rows[count++] = _basic_main_profile;
+	return count;
+}
+
+/* the main screen's row at a place */
 static short main_row(short place)
 {
-	return (short)(place >= _basic_main_online && !online_offered() ? place + 1 : place);
+	short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows);
+
+	return place >= 0 && place < count ? rows[place] : NONE;
 }
 
 static short row_count(void)
 {
 	switch (basic.screen)
 	{
-	case _basic_screen_main: return (short)(_basic_main_online + (online_offered() ? 1 : 0) + BASIC_CONTROLS_PAGE);
+	case _basic_screen_main:
+	{
+		short rows[NUMBER_OF_BASIC_MAIN_ROWS];
+
+		return main_rows(rows);
+	}
+	case _basic_screen_profile: return NUMBER_OF_BASIC_PROFILE_ROWS;
 	case _basic_screen_lobby: return h3_net_mode() == H3_NET_JOINED ? 0 : NUMBER_OF_BASIC_LOBBY_ROWS;
 	case _basic_screen_maps: return basic.map_count;
 	case _basic_screen_browser: return (short)basic.listed_count;
@@ -727,6 +1117,12 @@ static void basic_accept(void)
 	{
 	case _basic_screen_main:
 		focus = main_row(focus);
+		if (focus == _basic_main_profile)
+		{
+			platform_log("h3 menu: basic: PROFILE");
+			screen_open(_basic_screen_profile);
+			break;
+		}
 #if BASIC_CONTROLS_PAGE
 		if (focus == _basic_main_controls)
 		{
@@ -757,12 +1153,24 @@ static void basic_accept(void)
 			platform_log("h3 menu: basic: FIND GAME");
 			screen_open(_basic_screen_browser);
 		}
-		else
+		else if (focus == _basic_main_online)
 		{
 			basic.online_at = 0;
 			platform_log("h3 menu: basic: ONLINE GAMES");
 			screen_open(_basic_screen_online);
 		}
+		break;
+	case _basic_screen_profile:
+		if (basic.naming)
+			name_end(TRUE);
+		else if (focus == _basic_profile_which)
+			profile_step(1);
+		else if (focus == _basic_profile_new)
+			profile_new();
+		else if (focus == _basic_profile_name)
+			name_begin();
+		else
+			look_change(focus, 1);
 		break;
 	case _basic_screen_lobby:
 		if (h3_net_mode() == H3_NET_JOINED || option_change(focus, 1))
@@ -867,6 +1275,16 @@ static void back(void)
 		break;
 	case _basic_screen_online:
 		screen_open(_basic_screen_main);
+		break;
+	case _basic_screen_profile:
+		if (basic.naming)
+			name_end(FALSE);
+		else
+		{
+			/* (remembered again as the screen is left: a profile renamed here is in a new folder now) */
+			halo2_mode_profile_remember();
+			screen_open(_basic_screen_main);
+		}
 		break;
 	}
 }
@@ -1271,6 +1689,14 @@ void h3_menu_basic_update(void)
 		return;
 	if (!was_on)
 	{
+		/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are
+		its) */
+		if (player_ui_get_active_player_profile_index(0) == NONE)
+		{
+			boolean player_ui_assign_player1_profile(void);
+
+			player_ui_assign_player1_profile();
+		}
 		basic.shown_at = now | 1;
 		memset(basic.held, TRUE, sizeof(basic.held));
 		/* (back from a game: its lobby, kept; none: the main screen) */
@@ -1315,10 +1741,21 @@ void h3_menu_basic_update(void)
 	}
 #endif
 	scripted = test_press();
+	if (basic.screen == _basic_screen_profile && basic.naming)
+		name_keys();
 	for (input = 0; input < NUMBER_OF_BASIC_INPUTS; input++)
 	{
 		if (!pressed(input, now) && scripted != input)
 			continue;
+		/* (NAME being typed: up and down the letter, left and right along the name) */
+		if (basic.screen == _basic_screen_profile && basic.naming && input <= _basic_right)
+		{
+			if (input == _basic_up || input == _basic_down)
+				name_letter((short)(input == _basic_up ? 1 : -1));
+			else
+				name_move((short)(input == _basic_left ? -1 : 1));
+			break;
+		}
 		switch (input)
 		{
 		case _basic_up:
@@ -1333,6 +1770,10 @@ void h3_menu_basic_update(void)
 		case _basic_right:
 			if (basic.screen == _basic_screen_lobby && h3_net_is_host())
 				option_change(basic.focus[basic.screen], (short)(input == _basic_left ? -1 : 1));
+			else if (basic.screen == _basic_screen_profile && basic.focus[basic.screen] == _basic_profile_which)
+				profile_step((short)(input == _basic_left ? -1 : 1));
+			else if (basic.screen == _basic_screen_profile && basic.focus[basic.screen] >= _basic_profile_model)
+				look_change(basic.focus[basic.screen], (short)(input == _basic_left ? -1 : 1));
 			break;
 		case _basic_accept:
 			basic_accept();
@@ -1348,7 +1789,8 @@ void h3_menu_basic_update(void)
 
 int h3_menu_basic_draw(void const *bounds)
 {
-	static char const *const titles[NUMBER_OF_BASIC_SCREENS] = { "CUSTOM GAMES", "CUSTOM GAMES LOBBY", "SELECT MAP", "FIND GAME", "ONLINE GAMES" };
+	static char const *const titles[NUMBER_OF_BASIC_SCREENS] = { "CUSTOM GAMES", "CUSTOM GAMES LOBBY", "SELECT MAP", "FIND GAME", "ONLINE GAMES",
+		"PROFILE" };
 	short focus = basic.focus[basic.screen];
 	float x = 56.0f, y = 112.0f;
 	char line[160];
@@ -1369,16 +1811,70 @@ int h3_menu_basic_draw(void const *bounds)
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
-		row_draw(x, y, 260.0f, focus == _basic_main_host, TRUE, "HOST GAME", NULL);
-		row_draw(x, y + 22.0f, 260.0f, focus == _basic_main_find, TRUE, "FIND GAME", NULL);
-		if (online_offered())
-			row_draw(x, y + 44.0f, 260.0f, focus == _basic_main_online, TRUE, "ONLINE GAMES", NULL);
-#if BASIC_CONTROLS_PAGE
-		row_draw(x, y + (online_offered() ? 66.0f : 44.0f), 260.0f, main_row(focus) == _basic_main_controls, TRUE, "CONTROLS", NULL);
-#endif
+	{
+		static char const *const labels[NUMBER_OF_BASIC_MAIN_ROWS] = { "HOST GAME", "FIND GAME", "ONLINE GAMES", "CONTROLS", "PROFILE" };
+		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
+		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+
+		for (k = 0; k < count; k++)
+		{
+			if (rows[k] == _basic_main_profile)
+				profile_name_of(profile_now(FALSE), name, sizeof(name));
+			row_draw(x, y + 22.0f * (float)k, 260.0f, focus == k, TRUE, labels[rows[k]], rows[k] == _basic_main_profile && name[0] ? name : NULL);
+		}
 		snprintf(line, sizeof(line), "%d multiplayer maps in your Halo 3 files.", (int)basic.map_count);
-		text_draw(FALSE, 10.0f, x + 8.0f, y + (BASIC_CONTROLS_PAGE ? 104.0f : 82.0f), UI_ALIGN_LEFT, BASIC_DIM, line);
+		text_draw(FALSE, 10.0f, x + 8.0f, y + 22.0f * (float)count + 16.0f, UI_ALIGN_LEFT, BASIC_DIM, line);
 		break;
+	}
+	case _basic_screen_profile:
+	{
+		static char const *const labels[NUMBER_OF_BASIC_PROFILE_ROWS] = { "PROFILE", "NEW PROFILE", "NAME", "MODEL", "PRIMARY COLOR",
+			"SECONDARY COLOR", "DETAIL COLOR", "EMBLEM", "EMBLEM BACKGROUND" };
+		long index = profile_now(FALSE);
+		struct h3_appearance a;
+		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH], value[48];
+		short k;
+
+		profile_name_of(index, name, sizeof(name));
+		h3_appearance_profile_get(index, &a);
+		for (k = 0; k < NUMBER_OF_BASIC_PROFILE_ROWS; k++)
+		{
+			float top = y + 22.0f * (float)k;
+
+			value[0] = 0;
+			switch (k)
+			{
+			case _basic_profile_which: snprintf(value, sizeof(value), "%s", name[0] ? name : "NONE"); break;
+			case _basic_profile_name:
+				if (basic.naming)
+					snprintf(value, sizeof(value), "%.*s[%c]%s", (int)basic.name_at, basic.name,
+						basic.name[basic.name_at] ? basic.name[basic.name_at] : ' ', basic.name[basic.name_at] ? basic.name + basic.name_at + 1 : "");
+				else
+					snprintf(value, sizeof(value), "%s", name);
+				break;
+			case _basic_profile_model: snprintf(value, sizeof(value), "%s", a.model ? "ELITE" : "SPARTAN"); break;
+			case _basic_profile_emblem: snprintf(value, sizeof(value), "ICON %d", (int)a.emblem[0] + 1); break;
+			case _basic_profile_emblem_background: snprintf(value, sizeof(value), "BACKGROUND %d", (int)a.emblem[1] + 1); break;
+			}
+			row_draw(x, top, 300.0f, focus == k, index != NONE || k <= _basic_profile_new, labels[k], value[0] ? value : NULL);
+			/* (an armour colour: its swatch at the row's end) */
+			if (k >= _basic_profile_primary && k <= _basic_profile_detail)
+			{
+				uint8_t const *c = a.colors[k - _basic_profile_primary];
+
+				rect_draw(x + 300.0f - 48.0f, top + 3.0f, 40.0f, 14.0f, ((unsigned int)c[0] << 24) | ((unsigned int)c[1] << 16) | ((unsigned int)c[2] << 8) | 0xFFu);
+			}
+		}
+		/* (the look as a card beside the rows: the armour's three colours, the emblem's numbers) */
+		rect_draw(384.0f, y, 200.0f, 120.0f, ((unsigned int)a.colors[0][0] << 24) | ((unsigned int)a.colors[0][1] << 16) | ((unsigned int)a.colors[0][2] << 8) | 0xFFu);
+		rect_draw(384.0f, y + 120.0f, 100.0f, 30.0f, ((unsigned int)a.colors[1][0] << 24) | ((unsigned int)a.colors[1][1] << 16) | ((unsigned int)a.colors[1][2] << 8) | 0xFFu);
+		rect_draw(484.0f, y + 120.0f, 100.0f, 30.0f, ((unsigned int)a.colors[2][0] << 24) | ((unsigned int)a.colors[2][1] << 16) | ((unsigned int)a.colors[2][2] << 8) | 0xFFu);
+		text_draw(TRUE, 16.0f, 392.0f, y + 8.0f, UI_ALIGN_LEFT, BASIC_WHITE, name[0] ? name : "No profile");
+		text_draw(FALSE, 11.0f, 392.0f, y + 32.0f, UI_ALIGN_LEFT, BASIC_WHITE, a.model ? "Elite" : "Spartan");
+		text_draw(FALSE, 10.0f, x + 8.0f, y + 22.0f * NUMBER_OF_BASIC_PROFILE_ROWS + 12.0f, UI_ALIGN_LEFT, BASIC_DIM,
+			basic.naming ? "Type the name, or change each letter with up and down." : "Kept with the profile, as the Xbox 360's menus keep it.");
+		break;
+	}
 	case _basic_screen_lobby:
 	{
 		boolean joined = h3_net_mode() == H3_NET_JOINED;
@@ -1472,10 +1968,12 @@ int h3_menu_basic_draw(void const *bounds)
 		float px = x;
 
 		if (!(basic.screen == _basic_screen_lobby && h3_net_mode() == H3_NET_JOINED))
-			px = prompt_draw(px, 420.0f, UI_BUTTON_A, "ENTER", basic.screen == _basic_screen_browser || basic.screen == _basic_screen_online ? "Join Game" : "Select");
+			px = prompt_draw(px, 420.0f, UI_BUTTON_A, "ENTER", basic.screen == _basic_screen_browser || basic.screen == _basic_screen_online ? "Join Game" :
+				basic.naming ? "Done" : "Select");
 		/* (no ui.map: no Halo menus to go back to, so no B on the main screen) */
 		if (basic.screen != _basic_screen_main || !halo3_mode_without_ui_map())
-			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" : "Back");
+			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" :
+				basic.naming ? "Cancel" : "Back");
 	}
 	return TRUE;
 }

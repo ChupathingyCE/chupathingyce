@@ -5255,14 +5255,15 @@ static void h2_menu_campaign_refresh(short screen)
 static void h2_menu_open(short screen)
 {
 	h2_menu_campaign_refresh(screen);
-	/* (Player Profiles with no profile yet, a new install: one made as the
-	game's Settings makes it, menu_functions.c, so the Halo 2 profile its
-	Appearance sets is kept) */
+	/* (Player Profiles with no profile yet, a new install: one made, so the
+	Halo 2 profile its Appearance sets is kept - with a name of its own,
+	"Player 1", h2_port_stubs.c: Halo's untitled names come from strings
+	Halo 2's level does not load, and the profile was made nameless) */
 	if (screen == H2_MENU_SCREEN_PLAYER && player_models_first_profile() == NONE)
 	{
-		boolean pc_menu_profile_edit_begin(void);
+		boolean menus_campaign_profile_ensure(void);
 
-		pc_menu_profile_edit_begin();
+		menus_campaign_profile_ensure();
 	}
 	if (h2_menu.depth < H2_MENU_STACK && (h2_menu.file->screens[screen].item_count > 0 ||
 		(screen == H2_MENU_SCREEN_KEYBOARD && h2_menu.file->key_count > 0) || screen == H2_MENU_SCREEN_ERROR ||
@@ -5722,9 +5723,9 @@ static void h2_menu_choose(short screen, long item)
 
 		if (player_models_first_profile() == NONE)
 		{
-			boolean pc_menu_profile_edit_begin(void);
+			boolean menus_campaign_profile_ensure(void);
 
-			pc_menu_profile_edit_begin();
+			menus_campaign_profile_ensure();
 		}
 		profile = player_models_first_profile();
 		h2_menu.game_kind = 2;
