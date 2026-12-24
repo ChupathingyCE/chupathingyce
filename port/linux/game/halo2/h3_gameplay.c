@@ -4581,6 +4581,9 @@ left as it is, and so is a score to win the lobby has set. King's and Oddball's 
 Halo 3's lobby; a stock one started elsewhere takes the level's points and counts them in seconds too (above); one a game
 type file gave its own score stays in this engine's minutes. The values themselves are read from the level's game engine
 settings (h3_variants.c); the table's are for a level without them. */
+/* (h3_gameplay_variant_named) a variant being built by its name in Halo 3 mode, no level loaded yet */
+static boolean h3_variant_defaults_named;
+
 void h3_gameplay_variant_defaults(struct game_variant *variant)
 {
 	static struct
@@ -4610,7 +4613,7 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 	boolean h3_gametypes_builtin_apply(struct game_variant *variant);
 	long k;
 
-	if (!variant || !h3_level_direct_loaded())
+	if (!variant || (!h3_level_direct_loaded() && !h3_variant_defaults_named))
 		return;
 	/* (one of Halo 3's built-in variants played by name: the level's own settings for it - h3_gametypes.c) */
 	if (h3_gametypes_builtin_apply(variant))
@@ -4677,13 +4680,27 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 		/* (Halo 3's King of the Hill moves its hill, every 30 s: h3_gameplay_hill_move_ticks) */
 		if (king)
 			variant->game_engine_variant.king.moving_hill = TRUE;
-		platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty (%s)",
-			stock[k].name, (long)variant->universal_variant.score_to_win,
-			(long)(variant->universal_variant.respawn_time / TICKS_PER_SECOND),
-			(long)(variant->universal_variant.suicide_penalty / TICKS_PER_SECOND),
-			settings ? "the level's settings" : "the level has no settings for it");
+		if (!h3_variant_defaults_named)
+			platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty (%s)",
+				stock[k].name, (long)variant->universal_variant.score_to_win,
+				(long)(variant->universal_variant.respawn_time / TICKS_PER_SECOND),
+				(long)(variant->universal_variant.suicide_penalty / TICKS_PER_SECOND),
+				settings ? "the level's settings" : "the level has no settings for it");
 		return;
 	}
+}
+
+/* (h3_gametypes.c, a game type asked for by its name in Halo 3 mode) the stock game types are Halo 3's variants of them
+from the moment they are named, not only once the game engine starts on the level: the network game's variant is what
+the game list, the lobby's card and a joining machine show before the game, and it said Halo CE's Slayer to 15 for a
+game played to 25. The same values as at the level's start, which leaves a variant that has them alone */
+void h3_gameplay_variant_named(struct game_variant *variant)
+{
+	if (!variant || !halo3_mode_active())
+		return;
+	h3_variant_defaults_named = TRUE;
+	h3_gameplay_variant_defaults(variant);
+	h3_variant_defaults_named = FALSE;
 }
 
 /* (game_engine_king.c) how long a Halo 3 level's hill stays before it moves to
@@ -4802,6 +4819,11 @@ boolean h3_gameplay_score_in_seconds(void)
 }
 
 void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	(void)variant;
+}
+
+void h3_gameplay_variant_named(struct game_variant *variant)
 {
 	(void)variant;
 }
