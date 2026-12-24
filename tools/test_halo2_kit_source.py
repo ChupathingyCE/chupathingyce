@@ -102,7 +102,8 @@ def test_the_mcc_install_is_read_in_both_modes():
     text = read(ROOT / "port" / "linux" / "src" / "xbox_files.c")
     start = text.index("static void translate_mcc_install(")
     body = text[start:text.index("\n}\n", start)]
-    assert "HALO2_FILES_MODE_ID" in body and "HALO3_FILES_MODE_ID" in body
+    # (any Halo 2 or Halo 3 pick, either set: halo2_files_pick says 2 or 3)
+    assert "!halo2_files_pick(pack, NULL)" in body and "!= 2" not in body
 
 
 def test_the_readiness_asks_each_maps_header_as_kit_open_does():
