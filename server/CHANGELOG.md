@@ -11,6 +11,8 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+## 0.9.3
+
 - Bots on a dedicated server, for playtesting: `HALO_MPBOTS_DEDICATED=true`
   with `HALO_MPBOTS_COUNT=<n>` puts that many bots in the lobby, with a
   slot kept free for the next person; one leaves as each person joins and
@@ -35,9 +37,6 @@ gets "No server changes listed." Each version with release notes in
   3 servers no longer say "no such setting display.hud_scale".
 - The quick start has a part on Halo 2 and Halo 3 servers: the build, the
   files, the settings, the playlists, and how much memory they take.
-
-## 0.9.3
-
 - `delta_only`: a server can take Delta players alone. A game without
   Delta is told "Delta players only here. Get Chupathingy:
   chupathingy.org" and dropped a few seconds later. Off unless set.
