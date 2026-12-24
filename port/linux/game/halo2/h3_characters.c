@@ -422,6 +422,17 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 				return TRUE;
 		}
 	}
+	boolean h3_survival_asked(void);
+
+	/* (ODST Firefight: the Drone too - Halo 3's made one, its flight its standing seat (h3pc7, above); a third of sc120's
+	wave places are Drones'. HALO_ODST_BUGGERS=0: not) */
+	if (h3c_odst() && h3_survival_asked() && !(getenv("HALO_ODST_BUGGERS") && !atoi(getenv("HALO_ODST_BUGGERS"))))
+	{
+		size_t length = strlen(path), suffix = strlen("\\bugger\\bugger");
+
+		if (length >= suffix && !strcmp(path + length - suffix, "\\bugger\\bugger"))
+			return TRUE;
+	}
 	return FALSE;
 }
 
