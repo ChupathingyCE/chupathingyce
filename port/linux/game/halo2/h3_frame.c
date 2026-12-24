@@ -343,6 +343,23 @@ void h3_frame_visr_set(int on)
 	frame_visr = on;
 }
 
+int h3_frame_visr_on(void)
+{
+	return frame_level.visr_valid && h3_level_direct_loaded() && setting_on("HALO_ODST_VISR", TRUE) &&
+		(frame_visr || setting_on("HALO_ODST_VISR_ON", FALSE));
+}
+
+int h3_frame_visr_class(int class_index, float rgb[3])
+{
+	int k;
+
+	if (class_index < 0 || class_index >= 5 || !frame_level.visr_valid)
+		return 0;
+	for (k = 0; k < 3; k++)
+		rgb[k] = frame_level.visr_classes[class_index][k];
+	return rgb[0] + rgb[1] + rgb[2] > 0.0f;
+}
+
 static float frame_sky_ground[4];
 
 /* the last frame's pass: its level's atmosphere and its sky_ground, as they were handed over */
@@ -816,15 +833,16 @@ void h3_frame_render(void)
 					visr_target = f->visr_target;
 			}
 			/* (a level with no vision mode camera fx of its own - Mombasa Streets: the night vision brightens the
-			view all the same; the frame's range and target raised HALO_ODST_VISR_STOPS, 2 by default, a STAND-IN
-			fitted by eye) */
+			view all the same; the top of the frame's range raised HALO_ODST_VISR_STOPS (2) and its target
+			HALO_ODST_VISR_TARGET_STOPS (0.75) - STAND-INS fitted by eye: a dark street comes up 2 stops, held at the
+			range's top before, and a daylit one less than one - with the target raised by 2 too, Tayari Plaza's day
+			went white) */
 			else
 			{
 				float lift = setting_float("HALO_ODST_VISR_STOPS", 2.0f);
 
-				least += lift;
 				most += lift;
-				visr_target = f->exposure_target + lift;
+				visr_target = f->exposure_target + setting_float("HALO_ODST_VISR_TARGET_STOPS", 0.75f);
 			}
 		}
 	}

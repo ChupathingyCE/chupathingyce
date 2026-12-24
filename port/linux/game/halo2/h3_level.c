@@ -24916,6 +24916,23 @@ H3_ALIGN static boolean level_gather(struct build *build)
 								f->visr_color[c] = d[4 + 2 - c] / 255.0f * intensity;
 							f->visr_radius = h3_cache_readf(cache, v.address + 4);
 							f->visr_valid = TRUE;
+							/* (the five classes' colors, each its intensity's: h3_frame_visr_class) */
+							{
+								int cl;
+
+								for (cl = 0; cl < 5; cl++)
+								{
+									unsigned long cat = v.address + 0x50 + 0x38 * cl;
+									unsigned long csize = 0, cbytes = 0;
+									unsigned char const *cd = h3_cache_data(cache, cat, &csize, &cbytes) && csize >= 8 ? h3_cache_at(cache, cbytes, 8) : NULL;
+									float ci = h3_cache_readf(cache, cat + 0x2C);
+
+									for (c = 0; c < 3; c++)
+										f->visr_classes[cl][c] = cd ? cd[4 + 2 - c] / 255.0f * ci : 0.0f;
+									platform_log("h3 level: VISR class %d: %.2f %.2f %.2f (intensity %.2f)", cl, f->visr_classes[cl][0], f->visr_classes[cl][1],
+										f->visr_classes[cl][2], ci);
+								}
+							}
 							platform_log("h3 level: VISR (%s): the environment's outline %.2f %.2f %.2f, radius %.1f",
 								h3_cache_tag_name(cache, vmdx), f->visr_color[0], f->visr_color[1], f->visr_color[2], f->visr_radius);
 						}
