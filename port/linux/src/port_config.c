@@ -700,6 +700,13 @@ static const struct config_setting config_settings[] =
 		"Halo 2 mode only: the HUD's size, 0.5 to 2. 1 is Halo 2's own. The\n"
 		"HUD size choice in Halo 2's video settings sets 1.2 (large), 1\n"
 		"(medium) or 0.8 (small). Changes at once." },
+	/* (Halo 2 mode's Brightness: h2_menu.c's Video Setup; no renderer reads
+	it yet, so the picture is drawn as before) */
+	{ "display.brightness", _config_integer, "5", "HALO_BRIGHTNESS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the Brightness choice in Halo 2's video settings,\n"
+		"1 to 10. 5, the default, is the picture as drawn. Only kept and shown\n"
+		"for now: it doesn't change the picture yet." },
 #endif
 	{ "display.crosshair_position", _config_string, "\"retail\"", "HALO_CROSSHAIR_POSITION", _environment_value,
 		_platform_all,

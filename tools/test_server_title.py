@@ -142,6 +142,13 @@ def test_the_halo2_hud_size_is_a_registered_setting():
     assert '{ "display.hud_scale", _config_real, "1.0", "HALO_HUD_SCALE"' in config
 
 
+def test_the_halo2_brightness_is_a_registered_setting():
+    # (the menu's Brightness: registered, so its read and write never log "no such setting")
+    config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
+    assert '{ "display.brightness", _config_integer, "5", "HALO_BRIGHTNESS"' in config
+    assert config.index('"display.brightness"') > config.index("#if defined(HALO_HALO2) || defined(HALO_ARK)")
+
+
 def test_the_quick_start_covers_halo2_and_halo3_servers():
     part = QUICKSTART[QUICKSTART.index("## Halo 2 and Halo 3 servers"):]
     for word in ("--halo2", "HALO_PACK_MENUS", "HALO_FILES_SET", "HALO_MPBOTS_DEDICATED", "HALO_NET_PREGAME_LOAD_TIMEOUT",
