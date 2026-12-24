@@ -313,7 +313,7 @@ struct shader
 	long overlay_bitmap_plus1;
 	/* (soso) its base map with its added glow over it (glow_base_bitmap),
 	the model shader's base in its place; 0 none, the base as it is */
-	long model_base_bitmap_plus1;
+	long model_base_bitmap_plus1, model_base_of_plus1;   /* (and the base it was made over, + 1: used while the base is still that one) */
 	float overlay_scale;
 	short environment_type;     /* (senv) 0 normal, 1 blended: the base map's alpha blends the details */
 	float detail_scale[2], bump_scale;
@@ -6121,7 +6121,9 @@ lamps on the grey metal showing. Each texel made (b L + g) / (L + g) (g the
 glow's luminance, the mask; L a room's light, a quarter), which drawn as
 base x (light + glow) gives Halo 2's b x light + glow at that light: the
 base unchanged where there is no glow, white where the glow is whole over
-black. Made only where the glow is over a darker base (some texel's glow a
+black. Not over a base made elsewhere (a black base's glow map, the color_black
+rule below, the tinted bases): the base it was made over. Made only where
+the glow is over a darker base (some texel's glow a
 quarter brighter than its base), 32-bit, the base's alpha kept; NONE
 otherwise. The desktop's alone: the Vita and its null build keep the base;
 HALO_H2_MODEL_GLOW_OLD=1 too */
@@ -6134,8 +6136,8 @@ H2_ALIGN static long glow_base_bitmap(struct build *build, long base_tag, long g
 	return NONE;
 #else
 	static float const room_light = 0.25f;
-	unsigned short w = 0, h = 0, gw = 0, gh = 0;
-	unsigned char *base, *glow, *pixels;
+	unsigned short bw = 0, bh = 0, gw = 0, gh = 0, w, h;
+	unsigned char *base, *glow, *out, *pixels;
 	char path[256];
 	unsigned long n, k, x, y;
 	boolean darker = FALSE;
@@ -6149,25 +6151,37 @@ H2_ALIGN static long glow_base_bitmap(struct build *build, long base_tag, long g
 		if (!strcmp(build->bitmaps[k].path, path))
 			return (long)k;
 	}
-	if (!(base = image_decoded_limit(build, base_tag, &w, &h, 1024)))
+	if (!(base = image_decoded_limit(build, base_tag, &bw, &bh, 1024)))
 		return NONE;
-	if (!(glow = image_decoded_limit(build, glow_tag, &gw, &gh, 1024)) || (w & (w - 1)) || (h & (h - 1)) || !gw || !gh)
+	if (!(glow = image_decoded_limit(build, glow_tag, &gw, &gh, 1024)) || !bw || !bh || !gw || !gh)
 	{
 		free(base);
 		free(glow);
 		return NONE;
 	}
-	/* (the glow sampled at the base's size, its nearest texel; its luminance
-	weighed as multipurpose_from_glow weighs it - B G R) */
+	/* (at the larger of the two maps' sizes, each sampled at its nearest
+	texel - Midship's blue lights: a black 8x8 base under a 128 glow) */
+	w = bw > gw ? bw : gw;
+	h = bh > gh ? bh : gh;
+	n = (unsigned long)w * h;
+	if ((w & (w - 1)) || (h & (h - 1)) || !(out = malloc(n * 4)))
+	{
+		free(base);
+		free(glow);
+		return NONE;
+	}
+	/* (the glow's luminance weighed as multipurpose_from_glow weighs it -
+	B G R) */
 	for (y = 0; y < h; y++)
 	{
 		for (x = 0; x < w; x++)
 		{
-			unsigned char *q = base + 4 * (y * w + x);
+			unsigned char *q = out + 4 * (y * w + x);
 			unsigned char const *g = glow + 4 * ((y * gh / h) * gw + x * gw / w);
 			float l = (float)((g[0] * 29 + g[1] * 150 + g[2] * 77) >> 8) / 255.0f;
 			int c;
 
+			memcpy(q, base + 4 * ((y * bh / h) * bw + x * bw / w), 4);
 			if (l <= 0.0f)
 				continue;
 			for (c = 0; c < 3; c++)
@@ -6181,15 +6195,15 @@ H2_ALIGN static long glow_base_bitmap(struct build *build, long base_tag, long g
 			}
 		}
 	}
+	free(base);
 	free(glow);
-	n = (unsigned long)w * h;
 	if (!darker || !(pixels = malloc(n * 4)))
 	{
-		free(base);
+		free(out);
 		return NONE;
 	}
-	swizzle_into(pixels, base, w, h, 4);
-	free(base);
+	swizzle_into(pixels, out, w, h, 4);
+	free(out);
 	return bitmap_made(build, path, w, h, 11, 0, 0, pixels, n * 4);
 #endif
 }
@@ -8151,7 +8165,7 @@ H2_ALIGN static void shader_image_variants(struct build *build, long tag, short 
 		*v = build->shaders[base];
 		v->image = (unsigned char)image;
 		/* (its base another image: no glow over it - the base as it is) */
-		v->model_base_bitmap_plus1 = 0;
+		v->model_base_bitmap_plus1 = v->model_base_of_plus1 = 0;
 		build->variant_image = (unsigned char)image;
 		if (v->bitmap != NONE && build->bitmaps[v->bitmap].h2_tag == multi)
 			v->bitmap = bitmap_for(build, multi);
@@ -9867,11 +9881,13 @@ plasma_done:;
 								glow_hue_read(build, b, s->glow_hue);
 								/* (its glow added, as Halo 2 adds it, on a model:
 								its base with the glow over it - glow_base_bitmap) */
-								if (s->glow_added && s->multipurpose_bitmap != NONE)
+								if (s->glow_added && s->multipurpose_bitmap != NONE && s->bitmap != NONE &&
+									build->bitmaps[s->bitmap].h2_tag == diffuse && !strstr(build->bitmaps[s->bitmap].path, "color_black"))
 								{
 									long over = glow_base_bitmap(build, diffuse, b);
 
 									s->model_base_bitmap_plus1 = over != NONE ? over + 1 : 0;
+									s->model_base_of_plus1 = s->bitmap + 1;
 								}
 							}
 							/* (a glow alone: nothing lit under it) */
@@ -25442,7 +25458,8 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 	unsigned char *o;
 
 	write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (index) + 20), r->link + root);
-	region_reference(r, root + 0xA4, 'bitm', sh->model_base_bitmap_plus1 ? tag_id(bitmap_first + sh->model_base_bitmap_plus1 - 1) :
+	region_reference(r, root + 0xA4, 'bitm', sh->model_base_bitmap_plus1 && sh->model_base_of_plus1 == sh->bitmap + 1 ?
+		tag_id(bitmap_first + sh->model_base_bitmap_plus1 - 1) :
 		sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
 	region_reference(r, root + 0xBC, 'bitm', sh->multipurpose_bitmap != NONE ?
 		tag_id(bitmap_first + sh->multipurpose_bitmap) : 0xFFFFFFFFUL);
