@@ -55,6 +55,7 @@ interface font.
 #include "interface/player_ui.h"
 #include "saved games/player_profile.h"
 #include "saved games/saved_game_files.h"
+#include "h3_menu_basic_look.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/interface.h"
@@ -1427,6 +1428,8 @@ static short test_press(void)
 #define BASIC_LINE 0x5F8FD060u
 
 static boolean basic_overlay;
+/* (drawn with Halo 3's look, h3_menu_basic_look.c: HALO_H3_BASIC_PLAIN=1 the plain panel) */
+static boolean basic_look;
 
 static void rect_draw(float x, float y, float width, float height, unsigned int rgba)
 {
@@ -1488,7 +1491,7 @@ static void text_draw(boolean title, float size, float x, float y, int align, un
 /* a list's row: its bar when focused */
 static void row_draw(float x, float y, float width, boolean focused, boolean enabled, char const *text, char const *value)
 {
-	if (focused)
+	if (focused && !(basic_look && h3_menu_basic_look_band(x, y, width, 20.0f)))
 		rect_draw(x, y, width, 20.0f, BASIC_BAR);
 	text_draw(FALSE, 12.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, focused ? BASIC_WHITE : enabled ? BASIC_TEXT : BASIC_DIM, text);
 	if (value)
@@ -1579,9 +1582,13 @@ static void roster_draw(float x, float y)
 		char name[64];
 		float top = y + 16.0f + 20.0f * (float)k;
 
+		float emblem = 0.0f;
+
 		utf8_of_wide(players[k].name, 12, name, sizeof(name));
 		rect_draw(x, top, 200.0f, 18.0f, players[k].team == 0 ? 0x8E2A2AD0u : players[k].team == 1 ? 0x2A4E9AD0u : 0x30405CD0u);
-		text_draw(FALSE, 11.0f, x + 8.0f, top + 3.0f, UI_ALIGN_LEFT, players[k].local ? BASIC_WHITE : BASIC_TEXT, name[0] ? name : "Player");
+		if (basic_look && players[k].local && !players[k].bot)
+			emblem = h3_menu_basic_look_roster_own(x, top, 200.0f, 18.0f);
+		text_draw(FALSE, 11.0f, x + 8.0f + emblem, top + 3.0f, UI_ALIGN_LEFT, players[k].local ? BASIC_WHITE : BASIC_TEXT, name[0] ? name : "Player");
 		if (players[k].host)
 			text_draw(FALSE, 9.0f, x + 192.0f, top + 4.0f, UI_ALIGN_RIGHT, BASIC_DIM, "HOST");
 	}
@@ -1803,10 +1810,24 @@ int h3_menu_basic_draw(void const *bounds)
 #else
 	basic_overlay = FALSE;
 #endif
-	rect_draw(40.0f, 36.0f, 560.0f, 408.0f, BASIC_PANEL);
-	rect_draw(40.0f, 96.0f, 560.0f, 1.0f, BASIC_LINE);
-	rect_draw(40.0f, 410.0f, 560.0f, 1.0f, BASIC_LINE);
-	text_draw(TRUE, 20.0f, x, 48.0f, UI_ALIGN_LEFT, BASIC_WHITE, "HALO 3");
+	basic_look = basic_overlay && h3_menu_basic_look_on();
+	if (basic_look)
+	{
+		h3_menu_basic_look_backdrop();
+		h3_menu_basic_look_panel(40.0f, 36.0f, 560.0f, 408.0f, 60.0f);
+		if (!h3_menu_basic_look_line(40.0f, 96.0f, 560.0f))
+			rect_draw(40.0f, 96.0f, 560.0f, 1.0f, BASIC_LINE);
+		if (!h3_menu_basic_look_line(40.0f, 410.0f, 560.0f))
+			rect_draw(40.0f, 410.0f, 560.0f, 1.0f, BASIC_LINE);
+		h3_menu_basic_look_title(x, 48.0f, 20.0f, "HALO 3");
+	}
+	else
+	{
+		rect_draw(40.0f, 36.0f, 560.0f, 408.0f, BASIC_PANEL);
+		rect_draw(40.0f, 96.0f, 560.0f, 1.0f, BASIC_LINE);
+		rect_draw(40.0f, 410.0f, 560.0f, 1.0f, BASIC_LINE);
+		text_draw(TRUE, 20.0f, x, 48.0f, UI_ALIGN_LEFT, BASIC_WHITE, "HALO 3");
+	}
 	text_draw(FALSE, 12.0f, 584.0f, 72.0f, UI_ALIGN_RIGHT, BASIC_TEXT, titles[basic.screen]);
 	switch (basic.screen)
 	{
@@ -1822,6 +1843,8 @@ int h3_menu_basic_draw(void const *bounds)
 				profile_name_of(profile_now(FALSE), name, sizeof(name));
 			row_draw(x, y + 22.0f * (float)k, 260.0f, focus == k, TRUE, labels[rows[k]], rows[k] == _basic_main_profile && name[0] ? name : NULL);
 		}
+		if (basic_look)
+			h3_menu_basic_look_card(496.0f, y, 72.0f);
 		snprintf(line, sizeof(line), "%d multiplayer maps in your Halo 3 files.", (int)basic.map_count);
 		text_draw(FALSE, 10.0f, x + 8.0f, y + 22.0f * (float)count + 16.0f, UI_ALIGN_LEFT, BASIC_DIM, line);
 		break;

@@ -67,3 +67,44 @@ def test_gameplay_and_presentation():
     assert tag_diff.domain('snd!', 'Flags') == 'presentation'
     assert tag_diff.domain('hlmt', 'Disappear Distance') == 'presentation'
     assert tag_diff.domain('scnr', 'Weapons[]/Placement Flags') == 'gameplay'
+
+
+def test_title_update_table_reads_whole():
+    """h2_xbox_tags.c's table of the title update's values, as --updates reads it: every row parsed (38 tag
+    values and Beaver Creek's two teleporter exits), each one a change, its offsets in reach."""
+    rows = tag_diff.update_rows()
+    assert len(rows) == 40
+    assert {row[0] for row in rows} == {'weap', 'jpt!', 'proj', 'vehi', 'scnr'}
+    for group, tag, block, size, element, offset, disc, update, xbe in rows:
+        assert tag.startswith(('objects\\', 'scenarios\\')) and '\\\\' not in tag
+        assert disc != update
+        assert offset < 0x1000 and (not block or size)
+        assert 0 < xbe < 0x500000
+    magnum = [row for row in rows if row[1].endswith('magnum_bullet')]
+    assert [(row[5], row[6], row[7]) for row in magnum] == [(0x1C, 8.0, 5.5), (0x20, 8.0, 5.5), (0x24, 8.0, 5.5)]
+
+
+class FakeSource:
+    """a map's tags at made-up addresses: bytes from address 0x1000"""
+
+    def __init__(self, tags, data):
+        self.tags = {key: (self, address) for key, address in tags.items()}
+        self.data = data
+
+    def read(self, address, n):
+        at = address - 0x1000
+        return self.data[at:at + n] if 0 <= at and at + n <= len(self.data) else None
+
+    def pointer(self, raw):
+        return raw
+
+
+def test_title_update_value_reads_a_block_element():
+    """a row in a block reads its element's word; a tag the map lacks or an element past the count is None"""
+    data = bytearray(0x100)
+    struct.pack_into('<II', data, 0x10, 2, 0x1040)  # (the block: 2 elements at 0x1040, 0x20 each)
+    struct.pack_into('<f', data, 0x40 + 0x20 + 4, 19.25)
+    source = FakeSource({('scnr', 'a'): 0x1000}, bytes(data))
+    assert tag_diff.update_value(source, ('scnr', 'a', 0x10, 0x20, 1, 4)) == 19.25
+    assert tag_diff.update_value(source, ('scnr', 'a', 0x10, 0x20, 2, 4)) is None
+    assert tag_diff.update_value(source, ('scnr', 'b', 0x10, 0x20, 1, 4)) is None

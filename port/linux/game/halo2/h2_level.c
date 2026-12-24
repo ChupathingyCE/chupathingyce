@@ -7906,7 +7906,9 @@ H2_ALIGN static void shader_image_variants(struct build *build, long tag, short 
 	}
 	/* (its animation by an input this engine gives an object: a device's
 	position or power, an object's random constant - the military decals',
-	the Scorpion's number and icons', the containers' labels') */
+	the Scorpion's number and icons', the containers' labels' -, the local
+	date's holiday - Zanzibar's beach sign, h2_weapon_counter.c
+	h2_object_holiday) */
 	for (k = 0; k < overlay_count && !data && multi != NONE; k++)
 	{
 		unsigned char const *o = h2_cache_at(build->cache, overlays + 0x14 * k, 0x14);
@@ -7919,7 +7921,8 @@ H2_ALIGN static void shader_image_variants(struct build *build, long tag, short 
 		Banshee's change_to_heretic. Halo 2's "variant" input is the
 		object's variant index + 1 over its model's variant count, 0 with
 		none - halo2 draw_queue.c, key 0x700055d) */
-		if (strcmp(name, "position") && strcmp(name, "power") && strcmp(name, "random_constant") && !getenv("HALO_H2_NO_VARIANT_IMAGES"))
+		if (strcmp(name, "position") && strcmp(name, "power") && strcmp(name, "random_constant") && strcmp(name, "holiday") &&
+			!getenv("HALO_H2_NO_VARIANT_IMAGES"))
 		{
 			long v, q, count;
 			unsigned long functions;
@@ -31197,8 +31200,9 @@ H2_ALIGN static void *direct_make_thread(void *argument)
 #endif
 	{
 		/* (the host's struct timespec: two of its longs, 64-bit on the 64-bit
-		builds; Windows' own, from its platform layer's time.h) */
-#if defined(HALO_64BIT) && !defined(_WIN32)
+		builds; Windows' own, from its platform layer's time.h, and the C
+		library's where its time.h declares it in strict C too, as bionic's) */
+#if defined(HALO_64BIT) && !defined(_WIN32) && !defined(CLOCK_MONOTONIC)
 		struct { long long tv_sec, tv_nsec; } cpu;
 		int clock_gettime(int clock, void *time);
 #else
