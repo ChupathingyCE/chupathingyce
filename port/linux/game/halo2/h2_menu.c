@@ -322,6 +322,9 @@ static struct
 	boolean held_keys[64];
 	boolean capitals, shifted;  /* (a name: CAPS LOCK held, SHIFT for one letter) */
 	boolean then_browse;        /* (the beta's XBOX LIVE: the games' list once named) */
+	long cursor;                /* (where the next letter goes: a place in code) */
+	boolean selected;           /* (the name as it was, selected: the first letter typed replaces it, as the Xbox's) */
+	boolean typing;             /* (the PC's keys this screen's text, platform_text_field's) */
 } h2_menu_keyboard;
 
 /* (PROFILE NAME typed with no profile to keep it in: this run's) */
@@ -3795,6 +3798,12 @@ static struct
 	char message[H2_MENU_DESCRIPTION];
 } h2_menu_confirm;
 
+
+/* (the virtual keyboard's, below) */
+static char h2_menu_key_character(char const *id);
+static boolean h2_menu_keyboard_key_hidden(long key);
+static long h2_menu_keyboard_cursor(void);
+
 static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, unsigned long now, real seconds)
 {
 	/* (a game shell screen whose top would reach into the frame's top bar
@@ -3852,33 +3861,47 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			struct h2_menu_file_key const *key = &f->keys[k];
 			boolean focused = k == focus;
 			struct h2_menu_file_text words;
+			char label[sizeof(key->words)];
+			/* (SHIFT and CAPS LOCK lit while on, as the Xbox's - their other image -) */
+			boolean lit = h2_menu_keyboard.naming && ((h2_menu_keyboard.shifted && !strcmp(key->id, "shift")) ||
+				(h2_menu_keyboard.capitals && !strcmp(key->id, "caps_lock")));
 
+			if (h2_menu_keyboard_key_hidden(k))
+				continue;
 			h2_menu_target_units(frame, H2_MENU_TARGET_ITEM, k, (real)MIN(key->bounds[1], key->bounds[3]), (real)MAX(key->bounds[0], key->bounds[2]),
 				(real)MAX(key->bounds[1], key->bounds[3]), (real)MIN(key->bounds[0], key->bounds[2]));
 
 			if (key->bitmap >= 0 && key->bitmap < f->bitmap_count)
 			{
-				long tag = focused && h2_menu.bitmap_other_tags[key->bitmap] != NONE ? h2_menu.bitmap_other_tags[key->bitmap] :
+				long tag = (focused || lit) && h2_menu.bitmap_other_tags[key->bitmap] != NONE ? h2_menu.bitmap_other_tags[key->bitmap] :
 					h2_menu.bitmap_tags[key->bitmap];
 
 				if (tag != NONE)
 				{
 					h2_menu_draw_bitmap(frame, &f->bitmaps[key->bitmap], tag, (real)f->bitmaps[key->bitmap].x,
-						(real)f->bitmaps[key->bitmap].y, focused ? 1.0f : 0.7f, seconds);
+						(real)f->bitmaps[key->bitmap].y, focused || lit ? 1.0f : 0.7f, seconds);
 				}
 			}
 			memset(&words, 0, sizeof(words));
 			words.font = (unsigned char)key->font;
 			words.flags = 0;
 			words.color[0] = 1.0f;
-			words.color[1] = focused ? 1.0f : 0.39f;
-			words.color[2] = focused ? 1.0f : 0.58f;
-			words.color[3] = focused ? 1.0f : 0.76f;
+			words.color[1] = focused || lit ? 1.0f : 0.39f;
+			words.color[2] = focused || lit ? 1.0f : 0.58f;
+			words.color[3] = focused || lit ? 1.0f : 0.76f;
 			words.bounds[0] = (short)(key->bounds[0] - 12);
 			words.bounds[1] = key->bounds[1];
 			words.bounds[2] = key->bounds[2];
 			words.bounds[3] = key->bounds[3];
-			h2_menu_draw_text(frame, &words, key->words[0] ? key->words : key->id, 0.0f, 0.0f, 1.0f);
+			/* (the letters' keys their capitals while SHIFT or CAPS LOCK says so,
+			as the Xbox's keys change their texts) */
+			snprintf(label, sizeof(label), "%s", key->words[0] ? key->words : key->id);
+			if (h2_menu_keyboard.naming && h2_menu_keyboard.capitals != h2_menu_keyboard.shifted && h2_menu_key_character(key->id) &&
+				label[0] >= 'a' && label[0] <= 'z' && !label[1])
+			{
+				label[0] = (char)(label[0] - 'a' + 'A');
+			}
+			h2_menu_draw_text(frame, &words, label, 0.0f, 0.0f, 1.0f);
 		}
 	}
 	for (k = 0; k < f->text_count; k++)
@@ -3952,7 +3975,27 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			else if (index == H2_MENU_SCREEN_CONFIRM)
 				snprintf(text, sizeof(text), "%s", h2_menu_confirm.message);
 			else if (first && h2_menu_keyboard.naming)
-				snprintf(text, sizeof(text), "%s_", h2_menu_keyboard.code);
+			{
+				/* (the name, and its cursor at its place fading in and out, as the
+				Xbox's - its fade (cos(t * 0.003) + 1) / 2 -; a selected name
+				brighter, to be typed over) */
+				struct h2_menu_file_font const *face = &f->fonts[shown.font < f->font_count ? shown.font : 0];
+				real fade = (real)((cos((double)system_milliseconds() * 0.003) + 1.0) * 0.5);
+
+				/* (its place: after the text's run to the cursor - the text drawn
+				at the left, flags bit 0 -, else at its end, as before) */
+				if (shown.flags & 1)
+				{
+					real at = h2_menu_text_width(face, h2_menu_keyboard.code, h2_menu_keyboard_cursor());
+
+					h2_menu_draw_text(frame, &shown, "_", at, 0.0f, fade);
+					snprintf(text, sizeof(text), "%s", h2_menu_keyboard.code);
+				}
+				else
+					snprintf(text, sizeof(text), "%s_", h2_menu_keyboard.code);
+				if (h2_menu_keyboard.selected)
+					shown.color[1] = 1.0f, shown.color[2] = 0.86f, shown.color[3] = 0.35f;
+			}
 			else if (first)
 			{
 				long n = 0, c;
@@ -5538,6 +5581,9 @@ static void h2_menu_choose_rename(void)
 	h2_menu_keyboard_open();
 	h2_menu_keyboard.naming = TRUE;
 	h2_menu_profile_name(h2_menu_keyboard.code, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH);
+	/* (the name as it is, selected: the first letter typed a new one, as the Xbox's) */
+	h2_menu_keyboard.cursor = (long)strlen(h2_menu_keyboard.code);
+	h2_menu_keyboard.selected = h2_menu_keyboard.code[0] != 0;
 	snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type your name, then DONE");
 	/* (the PC's keys typed before it opened: not its letters) */
 	while (input_get_key(&key))
@@ -6115,20 +6161,138 @@ static char h2_menu_key_character(char const *id)
 	return 0;
 }
 
+/* (the virtual keyboard's keys as the Xbox's tag lists them - 47, numerals,
+letters, then BACKSPACE 0x24, SPACE, the arrows, DONE 0x28, SHIFT, CAPS LOCK,
+the symbols' two 0x2B and 0x2C and their two others 0x2D and 0x2E - by their
+rows and columns, the Xbox's virtual keyboard's grid: the focus moves along
+it, round at the ends) */
+#define H2_MENU_KEYBOARD_KEYS 0x2F
+static char const h2_menu_keyboard_grid[5][11] =
+{
+	{ 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x2C },
+	{ 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x29 },
+	{ 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x2A },
+	{ 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x24, 0x24, 0x24, 0x2B },
+	{ 0x25, 0x25, 0x25, 0x25, 0x25, 0x25, 0x26, 0x26, 0x27, 0x27, 0x28 }
+};
+
+/* the keys are the Xbox's 47, in its order (the grid's) */
+static boolean h2_menu_keyboard_xbox_keys(void)
+{
+	struct h2_menu_file const *f = h2_menu.file;
+
+	return f->key_count == H2_MENU_KEYBOARD_KEYS && !strcmp(f->keys[0x24].id, "backspace") && !strcmp(f->keys[0x28].id, "done") &&
+		!strcmp(f->keys[0x29].id, "shift");
+}
+
+/* a key the screen does not show: the symbols' keys of 0x2B and 0x2C - the
+Xbox hides them for a name, as its letters and digits are all a name may
+hold, and shows their others, 0x2D and 0x2E, in their place - */
+static boolean h2_menu_keyboard_key_hidden(long key)
+{
+	return h2_menu_keyboard_xbox_keys() && (key == 0x2B || key == 0x2C);
+}
+
+/* the selected name let go of: empty, the cursor at its start */
+static void h2_menu_keyboard_unselect(void)
+{
+	if (!h2_menu_keyboard.selected)
+		return;
+	h2_menu_keyboard.code[0] = 0;
+	h2_menu_keyboard.cursor = 0;
+	h2_menu_keyboard.selected = FALSE;
+}
+
+/* the cursor kept in the text */
+static long h2_menu_keyboard_cursor(void)
+{
+	long length = (long)strlen(h2_menu_keyboard.code);
+
+	if (h2_menu_keyboard.cursor < 0 || h2_menu_keyboard.cursor > length)
+		h2_menu_keyboard.cursor = length;
+	return h2_menu_keyboard.cursor;
+}
+
+/* BACKSPACE (X): the character before the cursor gone - a selected name all of it - */
+static void h2_menu_keyboard_backspace(void)
+{
+	long cursor;
+
+	h2_menu_sound(_h2_menu_sound_back);
+	if (h2_menu_keyboard.selected)
+	{
+		h2_menu_keyboard_unselect();
+		return;
+	}
+	cursor = h2_menu_keyboard_cursor();
+	if (cursor > 0)
+	{
+		memmove(h2_menu_keyboard.code + cursor - 1, h2_menu_keyboard.code + cursor, strlen(h2_menu_keyboard.code + cursor) + 1);
+		h2_menu_keyboard.cursor = cursor - 1;
+	}
+	h2_menu_keyboard.hint[0] = 0;
+}
+
+/* the arrows (and the triggers): the cursor a character left or right */
+static void h2_menu_keyboard_move_cursor(long direction)
+{
+	long cursor = h2_menu_keyboard_cursor();
+
+	h2_menu_keyboard.selected = FALSE;
+	if (direction > 0 && h2_menu_keyboard.code[cursor])
+		h2_menu_keyboard.cursor = cursor + 1;
+	else if (direction < 0 && cursor > 0)
+		h2_menu_keyboard.cursor = cursor - 1;
+	h2_menu_sound(_h2_menu_sound_cursor);
+}
+
+/* c typed at the cursor */
+static void h2_menu_keyboard_insert(char c)
+{
+	long cursor;
+
+	h2_menu_keyboard_unselect();
+	cursor = h2_menu_keyboard_cursor();
+	memmove(h2_menu_keyboard.code + cursor + 1, h2_menu_keyboard.code + cursor, strlen(h2_menu_keyboard.code + cursor) + 1);
+	h2_menu_keyboard.code[cursor] = c;
+	h2_menu_keyboard.cursor = cursor + 1;
+	h2_menu_keyboard.hint[0] = 0;
+}
+
+/* (the PC's keys this screen's text while a name is typed: the letters type
+and only the arrows, Enter and Escape move or leave - xinput_sdl.c's
+typing_gamepad -; let go of once it is not up) */
+void platform_text_field(int typing);
+
+static void h2_menu_keyboard_typing(boolean typing)
+{
+	if (typing == h2_menu_keyboard.typing)
+		return;
+	h2_menu_keyboard.typing = typing;
+	platform_text_field(typing);
+}
+
 static void h2_menu_keyboard_type(char c)
 {
 	size_t length = strlen(h2_menu_keyboard.code);
 
 	if (h2_menu_keyboard.naming)
 	{
+		/* (a name's letters, digits and spaces only, as the Xbox's profile
+		names hold - its keyboard's check of them -) */
+		if (!isalnum((unsigned char)c) && c != ' ')
+		{
+			h2_menu_sound(_h2_menu_sound_error);
+			return;
+		}
+		if (h2_menu_keyboard.selected)
+			length = 0;
 		if (length >= MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1)
 		{
 			h2_menu_sound(_h2_menu_sound_error);
 			return;
 		}
-		h2_menu_keyboard.code[length] = c;
-		h2_menu_keyboard.code[length + 1] = 0;
-		h2_menu_keyboard.hint[0] = 0;
+		h2_menu_keyboard_insert(c);
 		return;
 	}
 	c = h2_menu_code_character(c);
@@ -6143,9 +6307,7 @@ static void h2_menu_keyboard_type(char c)
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
-	h2_menu_keyboard.code[length] = c;
-	h2_menu_keyboard.code[length + 1] = 0;
-	h2_menu_keyboard.hint[0] = 0;
+	h2_menu_keyboard_insert(c);
 }
 
 static void h2_menu_keyboard_open(void)
@@ -6156,10 +6318,17 @@ static void h2_menu_keyboard_open(void)
 	h2_menu_keyboard.naming = FALSE;
 	h2_menu_keyboard.capitals = h2_menu_keyboard.shifted = FALSE;
 	h2_menu_keyboard.then_browse = FALSE;
+	h2_menu_keyboard.cursor = 0;
+	h2_menu_keyboard.selected = FALSE;
 	snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type the host's code, then DONE");
 	h2_menu_open(H2_MENU_SCREEN_KEYBOARD);
-	/* (the focus on its first letter) */
+	/* (the focus on DONE, as the Xbox's keyboard opens; else its first letter) */
 	h2_menu.focus[H2_MENU_SCREEN_KEYBOARD] = 0;
+	if (h2_menu_keyboard_xbox_keys())
+	{
+		h2_menu.focus[H2_MENU_SCREEN_KEYBOARD] = 0x28;
+		return;
+	}
 	for (k = 0; k < h2_menu.file->key_count; k++)
 	{
 		if (h2_menu_key_character(h2_menu.file->keys[k].id) && !isdigit((unsigned char)h2_menu_key_character(h2_menu.file->keys[k].id)))
@@ -6228,6 +6397,7 @@ static void h2_menu_keyboard_done(void)
 		platform_log("h2 menu: Halo 2's profile named %s (%s)", h2_menu_keyboard.code,
 			h2_menu_name_this_run[0] ? "no profile: this run" : "kept");
 		h2_menu_sound(_h2_menu_sound_forward);
+		h2_menu_keyboard_typing(FALSE);
 		h2_menu_back();
 		if (h2_menu_keyboard.then_browse)
 		{
@@ -6242,6 +6412,7 @@ static void h2_menu_keyboard_done(void)
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
+	h2_menu_keyboard_typing(FALSE);
 	snprintf(code, sizeof(code), "%.4s-%.4s", h2_menu_keyboard.code, h2_menu_keyboard.code + 4);
 	platform_log("h2 menu: joining the code %s", code);
 	h2_menu_sound(_h2_menu_sound_forward);
@@ -6268,32 +6439,37 @@ static void h2_menu_keyboard_press(long key)
 		h2_menu_keyboard.shifted = FALSE;
 		h2_menu_keyboard_type(c);
 	}
-	else if (h2_menu_keyboard.naming && !strcmp(id, "space") && h2_menu_keyboard.code[0])
+	else if (h2_menu_keyboard.naming && !strcmp(id, "space") && (h2_menu_keyboard.code[0] || h2_menu_keyboard.selected))
 	{
 		h2_menu_sound(_h2_menu_sound_cursor);
-		h2_menu_keyboard_type(' ');
+		/* (a selected name: SPACE lets it go, no leading space) */
+		if (h2_menu_keyboard.selected)
+			h2_menu_keyboard_unselect();
+		else
+			h2_menu_keyboard_type(' ');
 	}
 	else if (h2_menu_keyboard.naming && (!strcmp(id, "caps_lock") || !strcmp(id, "shift")))
 	{
+		/* (the Xbox's: SHIFT for one letter lets CAPS LOCK go, CAPS LOCK lets
+		SHIFT go - one of them lit at a time -; the keys' letters follow) */
 		h2_menu_sound(_h2_menu_sound_cursor);
 		if (!strcmp(id, "caps_lock"))
-			h2_menu_keyboard.capitals = !h2_menu_keyboard.capitals;
+			h2_menu_keyboard.capitals = !h2_menu_keyboard.capitals, h2_menu_keyboard.shifted = FALSE;
 		else
-			h2_menu_keyboard.shifted = !h2_menu_keyboard.shifted;
+			h2_menu_keyboard.shifted = !h2_menu_keyboard.shifted, h2_menu_keyboard.capitals = FALSE;
 	}
 	else if (!strcmp(id, "cancel"))
 	{
 		h2_menu_sound(_h2_menu_sound_back);
+		h2_menu_keyboard_typing(FALSE);
 		h2_menu_back();
 	}
 	else if (!strcmp(id, "backspace"))
-	{
-		size_t length = strlen(h2_menu_keyboard.code);
-
-		h2_menu_sound(_h2_menu_sound_back);
-		if (length)
-			h2_menu_keyboard.code[length - 1] = 0;
-	}
+		h2_menu_keyboard_backspace();
+	else if (!strcmp(id, "left_arrow"))
+		h2_menu_keyboard_move_cursor(-1);
+	else if (!strcmp(id, "right_arrow"))
+		h2_menu_keyboard_move_cursor(1);
 	else if (!strcmp(id, "done"))
 		h2_menu_keyboard_done();
 }
@@ -6347,14 +6523,9 @@ and Escape the screen's own) */
 		while (input_get_key(&key))
 		{
 			if (key.key_code == _key_backspace)
-			{
-				size_t length = strlen(h2_menu_keyboard.code);
-
-				if (length)
-					h2_menu_keyboard.code[length - 1] = 0;
-			}
+				h2_menu_keyboard_backspace();
 			else if ((unsigned char)key.ascii_code >= ' ' && (unsigned char)key.ascii_code <= '~' &&
-				(key.ascii_code != ' ' || h2_menu_keyboard.code[0]))
+				(key.ascii_code != ' ' || (h2_menu_keyboard.code[0] && !h2_menu_keyboard.selected)))
 			{
 				h2_menu_keyboard_type(key.ascii_code);
 			}
@@ -6367,12 +6538,7 @@ and Escape the screen's own) */
 		if (down && !h2_menu_keyboard.held_keys[k])
 		{
 			if (typed[k].c == 8)
-			{
-				size_t length = strlen(h2_menu_keyboard.code);
-
-				if (length)
-					h2_menu_keyboard.code[length - 1] = 0;
-			}
+				h2_menu_keyboard_backspace();
 			else
 				h2_menu_keyboard_type(typed[k].c);
 		}
@@ -6380,21 +6546,72 @@ and Escape the screen's own) */
 	}
 	/* (X: backspace, as the Xbox's - its key shows it) */
 	if (h2_menu_pressed(_h2_menu_x, now))
+		h2_menu_keyboard_backspace();
+	/* (the triggers: the cursor left and right, as the Xbox's) */
 	{
-		size_t length = strlen(h2_menu_keyboard.code);
+		struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+		static boolean triggers_were[2];
+		boolean triggers[2];
 
-		h2_menu_sound(_h2_menu_sound_back);
-		if (length)
-			h2_menu_keyboard.code[length - 1] = 0;
+		triggers[0] = pad && pad->buttons[_gamepad_analog_button_left_trigger];
+		triggers[1] = pad && pad->buttons[_gamepad_analog_button_right_trigger];
+		if (triggers[0] && !triggers_were[0])
+			h2_menu_keyboard_move_cursor(-1);
+		if (triggers[1] && !triggers_were[1])
+			h2_menu_keyboard_move_cursor(1);
+		triggers_were[0] = triggers[0], triggers_were[1] = triggers[1];
 	}
-	if (h2_menu_pressed(_h2_menu_up, now))
-		next = h2_menu_key_toward(*focus, 0, 1);
-	if (h2_menu_pressed(_h2_menu_down, now))
-		next = h2_menu_key_toward(*focus, 0, -1);
-	if (h2_menu_pressed(_h2_menu_left, now))
-		next = h2_menu_key_toward(*focus, -1, 0);
-	if (h2_menu_pressed(_h2_menu_right, now))
-		next = h2_menu_key_toward(*focus, 1, 0);
+	if (h2_menu_keyboard_xbox_keys() && *focus >= 0 && *focus < H2_MENU_KEYBOARD_KEYS)
+	{
+		/* (the Xbox's grid: a step to the next other key that way, round at
+		the ends, past the hidden ones) */
+		static int const steps[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+		static short const directions[4] = { _h2_menu_up, _h2_menu_down, _h2_menu_left, _h2_menu_right };
+		long d;
+
+		for (d = 0; d < 4; d++)
+		{
+			long row = -1, column = -1, r, c, tries;
+			char from;
+
+			if (!h2_menu_pressed(directions[d], now))
+				continue;
+			/* (the focused key's place: its first in the grid) */
+			for (r = 0; r < 5 && row < 0; r++)
+			{
+				for (c = 0; c < 11; c++)
+				{
+					if (h2_menu_keyboard_grid[r][c] == *focus)
+					{
+						row = r, column = c;
+						break;
+					}
+				}
+			}
+			if (row < 0)
+				row = 4, column = 10;
+			from = h2_menu_keyboard_grid[row][column];
+			for (tries = 0; tries < 22; tries++)
+			{
+				row = (row + steps[d][0] + 5) % 5;
+				column = (column + steps[d][1] + 11) % 11;
+				if (h2_menu_keyboard_grid[row][column] != from && !h2_menu_keyboard_key_hidden(h2_menu_keyboard_grid[row][column]))
+					break;
+			}
+			next = h2_menu_keyboard_grid[row][column];
+		}
+	}
+	else
+	{
+		if (h2_menu_pressed(_h2_menu_up, now))
+			next = h2_menu_key_toward(*focus, 0, 1);
+		if (h2_menu_pressed(_h2_menu_down, now))
+			next = h2_menu_key_toward(*focus, 0, -1);
+		if (h2_menu_pressed(_h2_menu_left, now))
+			next = h2_menu_key_toward(*focus, -1, 0);
+		if (h2_menu_pressed(_h2_menu_right, now))
+			next = h2_menu_key_toward(*focus, 1, 0);
+	}
 	if (next != *focus)
 	{
 		*focus = next;
@@ -6403,15 +6620,20 @@ and Escape the screen's own) */
 	}
 	if (h2_menu_pressed(_h2_menu_accept, now))
 	{
-		/* (Enter on the PC's keyboard: DONE, whatever the focus) */
-		if (input_key_is_down(_key_return))
+		/* (Enter on the PC's keyboard - and Start, as the Xbox's -: DONE,
+		whatever the focus) */
+		struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+
+		if (input_key_is_down(_key_return) || (pad && pad->buttons[_gamepad_binary_button_start]))
 			h2_menu_keyboard_done();
 		else if (*focus >= 0 && *focus < h2_menu.file->key_count)
 			h2_menu_keyboard_press(*focus);
 	}
 	if (!h2_menu.leaving && h2_menu_pressed(_h2_menu_back, now))
 	{
+		/* (B: nothing kept - the name as it was -, as the Xbox's) */
 		h2_menu_sound(_h2_menu_sound_back);
+		h2_menu_keyboard_typing(FALSE);
 		h2_menu_back();
 	}
 }
@@ -7284,6 +7506,19 @@ made again as the Delta state comes) */
 						h2_menu_keyboard_press(k);
 						step++;
 					}
+					else
+					{
+						/* (a key the path names that is not there: the keys' ids told, once) */
+						static boolean told;
+						char line[1200];
+						size_t used = 0;
+
+						for (k = 0; !told && k < h2_menu.file->key_count && used + 40 < sizeof(line); k++)
+							used += (size_t)snprintf(line + used, sizeof(line) - used, "%s ", h2_menu.file->keys[k].id);
+						if (!told)
+							platform_log("h2 menu path: no key %s; the keys: %s", id, used ? line : "");
+						told = TRUE;
+					}
 				}
 				/* (AVAILABLE GAMES' "game": no step until a game is listed, then
 				the first one chosen - Xbox Live's list has no Create New Game
@@ -7564,6 +7799,10 @@ int h2_menu_draw(void)
 	unsigned long now = system_milliseconds();
 	real seconds;
 
+	/* (a name typed on the virtual keyboard: the PC's keys its text while it is up) */
+	h2_menu_keyboard_typing(h2_menu_scene() && h2_menu.loaded && !h2_menu.leaving && h2_menu.depth > 0 &&
+		h2_menu_screen() == H2_MENU_SCREEN_KEYBOARD &&
+		h2_menu_keyboard.naming);
 	if (!h2_menu_scene())
 	{
 		/* (a Halo 2 level's pause, drawn in place of the HUD) */
