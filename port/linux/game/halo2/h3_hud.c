@@ -2159,11 +2159,20 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 				item->premultiplied = was_premultiplied;
 				return TRUE;
 			}
-			/* (the one let go to make room) */
-			texture_free(texture);
-			texture_free(through);
-			item->texture = NULL;
-			item->through = NULL;
+			/* (the one let go to make room: of the size the item's texels are, it is written again below rather than
+			freed and a new one made - a flashing meter let one go and made one with every frame) */
+			if (texture && item->texels && t_w == item->texture_width && t_h == item->texture_height)
+			{
+				item->texture = texture;
+				item->through = through;
+			}
+			else
+			{
+				texture_free(texture);
+				texture_free(through);
+				item->texture = NULL;
+				item->through = NULL;
+			}
 			item->made = FALSE;
 		}
 	}
