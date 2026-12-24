@@ -33,6 +33,9 @@ alone are offered:
 A game picked in another title's game list, or an invite link opened, opens
 the lobby on that game (h3_net.c's invite join).
 
+Halo 3: ODST (halo3odst_mode_active, an Alpha, offline): the main screen's rows are CAMPAIGN (its levels that play,
+each from its start) and FIREFIGHT (the ten arenas, h3_survival.c), then CONTROLS and PROFILE; no custom games.
+
 B on the main screen: this engine's own menus, until the game is started
 again (as B on the Xbox 360's main menu).
 HALO_TEST_H3_MENU="d,a,w,h,...": scripted presses, as h3_menu.c's.
@@ -46,6 +49,8 @@ interface font.
 #include "cseries.h"
 #include "h3_level.h"
 #include "h3_net.h"
+#include "h3_survival.h"
+#include "main/main.h"
 #include "halo2_mode.h"
 #include "mpbots.h"
 #include "h3_appearance.h"
@@ -114,6 +119,8 @@ enum
 	_basic_screen_browser,
 	_basic_screen_online,
 	_basic_screen_profile,
+	_basic_screen_campaign,
+	_basic_screen_firefight,
 	NUMBER_OF_BASIC_SCREENS,
 
 	_basic_up = 0,
@@ -129,6 +136,8 @@ enum
 	_basic_main_online,
 	_basic_main_controls,
 	_basic_main_profile,
+	_basic_main_campaign,
+	_basic_main_firefight,
 	NUMBER_OF_BASIC_MAIN_ROWS,
 
 	_basic_profile_which = 0,
@@ -209,6 +218,39 @@ static struct
 static short const basic_time_limits[] = { 0, 1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 45, 60 };
 static char const *const basic_skills[] = { "easy", "normal", "heroic", "legendary" };
 
+/* Halo 3: ODST (halo3odst_mode_active): offline, its own rows on the main screen, CAMPAIGN and FIREFIGHT, in place of
+the custom games'. The campaign's levels that play here, in the game's order (c100, the drop, and c200, the epilogue,
+are cinematics alone: left out), and the ten Firefight arenas - eight levels' own, two on sc130 and two on h100, each
+started at its insertion point (NONE: the level's first Firefight start). Names as the files' maps\info give them. A
+row shows only when its level's file is in the player's ODST files */
+static struct
+{
+	char const *file;
+	char const *title;
+} const basic_odst_levels[] =
+{
+	{ "h100", "Mombasa Streets" }, { "sc100", "Tayari Plaza" }, { "sc110", "Uplift Reserve" },
+	{ "sc120", "Kizingo Blvd." }, { "sc130", "ONI Alpha Site" }, { "sc140", "NMPD HQ" },
+	{ "sc150", "Kikowani Stn." }, { "l200", "Data Hive" }, { "l300", "Coastal Highway" },
+};
+static struct
+{
+	char const *file;
+	char const *title;
+	short insertion;
+} const basic_odst_arenas[] =
+{
+	{ "sc100", "Crater", NONE }, { "sc110", "Lost Platoon", NONE }, { "sc120", "Rally Point", NONE },
+	{ "sc130", "Security Zone", NONE }, { "sc130", "Alpha Site", 5 }, { "sc140", "Windward", NONE },
+	{ "l200", "Chasm Ten", NONE }, { "l300", "Last Exit", NONE }, { "h100", "Crater (Night)", NONE },
+	{ "h100", "Rally (Night)", 8 },
+};
+enum
+{
+	BASIC_ODST_LEVELS = sizeof(basic_odst_levels) / sizeof(basic_odst_levels[0]),
+	BASIC_ODST_ARENAS = sizeof(basic_odst_arenas) / sizeof(basic_odst_arenas[0]),
+};
+
 /* a game of the game list (ONLINE GAMES' row) */
 struct basic_online
 {
@@ -268,6 +310,11 @@ static struct
 	char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
 	short name_at;
 	boolean keys_held[40];
+	/* (ODST: which levels' files are here, read once; the rows shown, as indices of the tables above) */
+	boolean odst_read;
+	boolean odst_here[BASIC_ODST_LEVELS];
+	short odst_levels[BASIC_ODST_LEVELS], odst_level_count;
+	short odst_arenas[BASIC_ODST_ARENAS], odst_arena_count;
 } basic;
 
 /* ---------- private code: the maps */
@@ -383,7 +430,7 @@ static int map_compare(void const *a, void const *b)
 }
 
 /* each file of a folder of Halo 3's files (folder: its game path, ending in a separator) with suffix, map_found */
-static void maps_list(char const *folder, char const *suffix)
+static void maps_list(char const *folder, char const *suffix, void (*found)(char const *file_name, char const *suffix))
 {
 #ifdef _WIN32
 	/* (the port's FindFirstFileA takes the game's path and finds its folder itself, xbox_files.c: never a host path;
@@ -396,7 +443,7 @@ static void maps_list(char const *folder, char const *suffix)
 	if ((find = FindFirstFileA(pattern, &data)) != INVALID_HANDLE_VALUE)
 	{
 		do
-			map_found(data.cFileName, suffix);
+			found(data.cFileName, suffix);
 		while (FindNextFileA(find, &data));
 		CloseHandle(find);
 	}
@@ -408,7 +455,7 @@ static void maps_list(char const *folder, char const *suffix)
 	platform_translate_path(folder, host, sizeof(host));
 	directory = opendir(host);
 	while (directory && (entry = readdir(directory)) != NULL)
-		map_found(entry->d_name, suffix);
+		found(entry->d_name, suffix);
 	if (directory)
 		closedir(directory);
 #endif
@@ -455,12 +502,12 @@ static void maps_read(void)
 		return;
 	basic.maps_read = TRUE;
 	basic.map_count = 0;
-	maps_list(H3_MAPS_FOLDER "info\\", ".mapinfo");
+	maps_list(H3_MAPS_FOLDER "info\\", ".mapinfo", map_found);
 	/* (files copied without their info folder: the maps themselves, by their names) */
 	if (!basic.map_count)
 	{
 		named_by_files = TRUE;
-		maps_list(H3_MAPS_FOLDER, ".map");
+		maps_list(H3_MAPS_FOLDER, ".map", map_found);
 		platform_log("h3 menu: the Halo 3 files have no maps\\info%s%s: the maps listed by their files%s",
 			maps_folder_has("fonts") ? "" : ", no fonts", maps_folder_has("images") ? "" : ", no images",
 			maps_folder_has("fonts") && maps_folder_has("images") ? "" :
@@ -476,6 +523,66 @@ static void maps_read(void)
 	}
 	platform_log("h3 menu: the basic front end: %d multiplayer maps named by %s", (int)basic.map_count,
 		named_by_files ? "their files" : "maps\\info");
+}
+
+/* (ODST) a file of the folder: which of the levels it is */
+static void odst_found(char const *file_name, char const *suffix)
+{
+	size_t length = strlen(file_name), suffix_length = strlen(suffix);
+	short k;
+
+	if (length <= suffix_length || _stricmp(file_name + length - suffix_length, suffix))
+		return;
+	for (k = 0; k < BASIC_ODST_LEVELS; k++)
+	{
+		if (strlen(basic_odst_levels[k].file) == length - suffix_length && !_strnicmp(basic_odst_levels[k].file, file_name, length - suffix_length))
+			basic.odst_here[k] = TRUE;
+	}
+}
+
+static boolean odst_level_here(char const *file)
+{
+	short k;
+
+	for (k = 0; k < BASIC_ODST_LEVELS; k++)
+	{
+		if (!strcmp(basic_odst_levels[k].file, file))
+			return basic.odst_here[k];
+	}
+	return FALSE;
+}
+
+/* (ODST) the campaign's and Firefight's rows: those whose levels are in the files */
+static void odst_read(void)
+{
+	short k;
+
+	if (basic.odst_read)
+		return;
+	basic.odst_read = TRUE;
+	memset(basic.odst_here, 0, sizeof(basic.odst_here));
+	maps_list(H3_MAPS_FOLDER, ".map", odst_found);
+	basic.odst_level_count = basic.odst_arena_count = 0;
+	for (k = 0; k < BASIC_ODST_LEVELS; k++)
+		if (basic.odst_here[k])
+			basic.odst_levels[basic.odst_level_count++] = k;
+	for (k = 0; k < BASIC_ODST_ARENAS; k++)
+		if (odst_level_here(basic_odst_arenas[k].file))
+			basic.odst_arenas[basic.odst_arena_count++] = k;
+	platform_log("h3 menu: basic: Halo 3: ODST: %d campaign levels, %d Firefight arenas in the files", (int)basic.odst_level_count,
+		(int)basic.odst_arena_count);
+}
+
+/* (ODST) a level started from the menu: the campaign's from its start, or a Firefight arena (h3_survival.c), on Normal */
+static void odst_start(char const *file, boolean firefight, short insertion, char const *title)
+{
+	char level[128];
+
+	snprintf(level, sizeof(level), "levels\\atlas\\%s\\%s", file, file);
+	h3_survival_pick(firefight, insertion);
+	platform_log("h3 menu: basic: ODST %s: %s (%s)", firefight ? "FIREFIGHT" : "CAMPAIGN", level, title);
+	main_set_difficulty(_game_difficulty_level_normal);
+	main_set_map_name(level);
 }
 
 static short map_of_file(char const *name)
@@ -1075,10 +1182,19 @@ static short main_rows(short *rows)
 {
 	short count = 0;
 
-	rows[count++] = _basic_main_host;
-	rows[count++] = _basic_main_find;
-	if (online_offered())
-		rows[count++] = _basic_main_online;
+	/* (ODST plays offline: its campaign and Firefight, no custom games) */
+	if (halo3odst_mode_active())
+	{
+		rows[count++] = _basic_main_campaign;
+		rows[count++] = _basic_main_firefight;
+	}
+	else
+	{
+		rows[count++] = _basic_main_host;
+		rows[count++] = _basic_main_find;
+		if (online_offered())
+			rows[count++] = _basic_main_online;
+	}
 #if BASIC_CONTROLS_PAGE
 	rows[count++] = _basic_main_controls;
 #endif
@@ -1109,6 +1225,8 @@ static short row_count(void)
 	case _basic_screen_maps: return basic.map_count;
 	case _basic_screen_browser: return (short)basic.listed_count;
 	case _basic_screen_online: return (short)basic.online_count;
+	case _basic_screen_campaign: return basic.odst_level_count;
+	case _basic_screen_firefight: return basic.odst_arena_count;
 	}
 	return 0;
 }
@@ -1122,6 +1240,12 @@ static void basic_accept(void)
 	{
 	case _basic_screen_main:
 		focus = main_row(focus);
+		if (focus == _basic_main_campaign || focus == _basic_main_firefight)
+		{
+			platform_log("h3 menu: basic: %s", focus == _basic_main_campaign ? "CAMPAIGN" : "FIREFIGHT");
+			screen_open(focus == _basic_main_campaign ? _basic_screen_campaign : _basic_screen_firefight);
+			break;
+		}
 		if (focus == _basic_main_profile)
 		{
 			platform_log("h3 menu: basic: PROFILE");
@@ -1219,6 +1343,18 @@ static void basic_accept(void)
 			screen_open(_basic_screen_lobby);
 		}
 		break;
+	case _basic_screen_campaign:
+		if (focus >= 0 && focus < basic.odst_level_count)
+			odst_start(basic_odst_levels[basic.odst_levels[focus]].file, FALSE, NONE, basic_odst_levels[basic.odst_levels[focus]].title);
+		break;
+	case _basic_screen_firefight:
+		if (focus >= 0 && focus < basic.odst_arena_count)
+		{
+			short arena = basic.odst_arenas[focus];
+
+			odst_start(basic_odst_arenas[arena].file, TRUE, basic_odst_arenas[arena].insertion, basic_odst_arenas[arena].title);
+		}
+		break;
 	case _basic_screen_online:
 		if (focus < 0 || focus >= basic.online_count)
 			break;
@@ -1279,6 +1415,8 @@ static void back(void)
 		screen_open(_basic_screen_main);
 		break;
 	case _basic_screen_online:
+	case _basic_screen_campaign:
+	case _basic_screen_firefight:
 		screen_open(_basic_screen_main);
 		break;
 	case _basic_screen_profile:
@@ -1638,6 +1776,20 @@ static void online_row(short k, char *text, long size, char *value, long value_s
 		game->closed ? "  CLOSED" : game->files_differ[0] ? "  OTHER FILES" : "");
 }
 
+static void odst_level_row(short k, char *text, long size, char *value, long value_size)
+{
+	(void)value;
+	(void)value_size;
+	snprintf(text, (size_t)size, "%s", basic_odst_levels[basic.odst_levels[k]].title);
+}
+
+static void odst_arena_row(short k, char *text, long size, char *value, long value_size)
+{
+	(void)value;
+	(void)value_size;
+	snprintf(text, (size_t)size, "%s", basic_odst_arenas[basic.odst_arenas[k]].title);
+}
+
 static void game_row(short k, char *text, long size, char *value, long value_size)
 {
 	struct h3_net_listed const *game = &basic.listed[k];
@@ -1690,6 +1842,8 @@ void h3_menu_basic_update(void)
 	if (!basic.on)
 		return;
 	maps_read();
+	if (halo3odst_mode_active())
+		odst_read();
 	/* (a game joined by its invite - another title's game list, a link opened, ONLINE GAMES' row -: the lobby, that
 	game's) */
 	if (h3_net_outside_join_take())
@@ -1804,7 +1958,9 @@ void h3_menu_basic_update(void)
 int h3_menu_basic_draw(void const *bounds)
 {
 	static char const *const titles[NUMBER_OF_BASIC_SCREENS] = { "CUSTOM GAMES", "CUSTOM GAMES LOBBY", "SELECT MAP", "FIND GAME", "ONLINE GAMES",
-		"PROFILE" };
+		"PROFILE", "CAMPAIGN", "FIREFIGHT" };
+	boolean odst = halo3odst_mode_active();
+	char const *game_title = odst ? "HALO 3: ODST" : "HALO 3";
 	short focus = basic.focus[basic.screen];
 	float x = 56.0f, y = 112.0f;
 	char line[160];
@@ -1826,21 +1982,23 @@ int h3_menu_basic_draw(void const *bounds)
 			rect_draw(40.0f, 96.0f, 560.0f, 1.0f, BASIC_LINE);
 		if (!h3_menu_basic_look_line(40.0f, 410.0f, 560.0f))
 			rect_draw(40.0f, 410.0f, 560.0f, 1.0f, BASIC_LINE);
-		h3_menu_basic_look_title(x, 48.0f, 20.0f, "HALO 3");
+		h3_menu_basic_look_title(x, 48.0f, 20.0f, game_title);
 	}
 	else
 	{
 		rect_draw(40.0f, 36.0f, 560.0f, 408.0f, BASIC_PANEL);
 		rect_draw(40.0f, 96.0f, 560.0f, 1.0f, BASIC_LINE);
 		rect_draw(40.0f, 410.0f, 560.0f, 1.0f, BASIC_LINE);
-		text_draw(TRUE, 20.0f, x, 48.0f, UI_ALIGN_LEFT, BASIC_WHITE, "HALO 3");
+		text_draw(TRUE, 20.0f, x, 48.0f, UI_ALIGN_LEFT, BASIC_WHITE, game_title);
 	}
-	text_draw(FALSE, 12.0f, 584.0f, 72.0f, UI_ALIGN_RIGHT, BASIC_TEXT, titles[basic.screen]);
+	text_draw(FALSE, 12.0f, 584.0f, 72.0f, UI_ALIGN_RIGHT, BASIC_TEXT, odst && basic.screen == _basic_screen_main ? "ALPHA" :
+		titles[basic.screen]);
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
 	{
-		static char const *const labels[NUMBER_OF_BASIC_MAIN_ROWS] = { "HOST GAME", "FIND GAME", "ONLINE GAMES", "CONTROLS", "PROFILE" };
+		static char const *const labels[NUMBER_OF_BASIC_MAIN_ROWS] = { "HOST GAME", "FIND GAME", "ONLINE GAMES", "CONTROLS", "PROFILE",
+			"CAMPAIGN", "FIREFIGHT" };
 		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
 		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
 
@@ -1852,7 +2010,10 @@ int h3_menu_basic_draw(void const *bounds)
 		}
 		if (basic_look)
 			h3_menu_basic_look_card(496.0f, y, 72.0f);
-		snprintf(line, sizeof(line), "%d multiplayer maps in your Halo 3 files.", (int)basic.map_count);
+		if (odst)
+			snprintf(line, sizeof(line), "Early. Expect rough edges.");
+		else
+			snprintf(line, sizeof(line), "%d multiplayer maps in your Halo 3 files.", (int)basic.map_count);
 		text_draw(FALSE, 10.0f, x + 8.0f, y + 22.0f * (float)count + 16.0f, UI_ALIGN_LEFT, BASIC_DIM, line);
 		break;
 	}
@@ -1980,6 +2141,18 @@ int h3_menu_basic_draw(void const *bounds)
 			text_draw(FALSE, 12.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic.maps[focus].title);
 			wrapped_draw(340.0f, y + 26.0f, 40, 8, basic.maps[focus].description);
 		}
+		break;
+	case _basic_screen_campaign:
+		if (!basic.odst_level_count)
+			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No campaign levels in your ODST files.");
+		list_draw(x, y, 260.0f, basic.odst_level_count, focus, odst_level_row);
+		text_draw(FALSE, 10.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Each level starts from its beginning, on Normal.");
+		break;
+	case _basic_screen_firefight:
+		if (!basic.odst_arena_count)
+			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No Firefight maps in your ODST files.");
+		list_draw(x, y, 260.0f, basic.odst_arena_count, focus, odst_arena_row);
+		text_draw(FALSE, 10.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Solo, on Normal. Dropships don't fly yet.");
 		break;
 	case _basic_screen_browser:
 		if (!basic.listed_count)

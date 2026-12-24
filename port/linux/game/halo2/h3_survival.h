@@ -10,8 +10,9 @@ this file keeps: which set, round and wave it is, the lives left, the score,
 which squad the wave is made of. h3_campaign.c walks the scripts and calls
 here for every survival_mode_* function and the few others Firefight needs.
 
-Hidden: asked for with HALO_H3_SURVIVAL=1 on an ODST level only (no menu or
-list entry). Nothing here runs on a Halo 3 level or with the switch unset.
+Picked from ODST's menu (FIREFIGHT: h3_survival_pick), or for tests with
+HALO_H3_SURVIVAL=1, on an ODST level only. Nothing here runs on a Halo 3
+level, or with neither the pick nor the switch.
 
 Desktop only (PC, not the Vita, not the null renderer build): elsewhere the
 calls do nothing.
@@ -24,6 +25,14 @@ calls do nothing.
 
 /* Firefight is asked for and the level is ODST's */
 boolean h3_survival_asked(void);
+
+/* (h3_menu_basic.c) Firefight picked from the menu, at an insertion point
+(NONE: the level's first Firefight start), or the campaign picked (FALSE) */
+void h3_survival_pick(boolean on, long insertion);
+
+/* the insertion point asked for: HALO_H3_INSERTION where it is set (tests),
+else the menu's Firefight pick's, else NONE */
+long h3_insertion_asked(void);
 
 /* (the mission's start) a new game: no set begun, the lives the start has */
 void h3_survival_begin(void);

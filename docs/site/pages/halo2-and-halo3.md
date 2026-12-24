@@ -63,6 +63,10 @@ A few things to know:
 - The menus are stand-ins for now. With MCC's files you get our own basic screens. With the Xbox 360 files you get Halo 3's own screens, in our font.
 - With the Xbox 360 files, Halo 3's menus open the campaign too. It's early.
 
+### Halo 3: ODST (Alpha)
+
+With ODST's files from MCC (or its maps in `maps_halo3odst`, beside `assets_halo`), **Halo 3: ODST (Alpha)** shows in PLAY. Its menu has **CAMPAIGN** and **FIREFIGHT**, solo and offline. It's early. Expect rough edges.
+
 ## Playing online
 
 Each game has its own list. Halo's **ONLINE GAMES** shows only Halo games, and Halo 2 and Halo 3 games show only in their own game's list.
@@ -82,6 +86,7 @@ To run a Halo 2 or Halo 3 server, see [Hosting and Servers](hosting-and-servers.
 - **Halo 2:** **CAMPAIGN**, **SPLIT SCREEN** and **SYSTEM LINK** are grayed out on the main menu in this beta. So are a few settings rows the engine sets elsewhere, such as resolution and the Xbox Live profile.
 - **Halo 2:** you can't host a game from the menus yet. Online games are on dedicated servers.
 - **Halo 3:** **MATCHMAKING** and **THEATER** are left off.
+- **Halo 3: ODST:** loose debris doesn't move, and some of it hangs in the air. The sky doesn't move, its clouds look blocky, and its seams show.
 - Both: some effects and sounds are missing. Dialogue and music kept in MCC's sound banks are silent.
 
 ## Platforms
