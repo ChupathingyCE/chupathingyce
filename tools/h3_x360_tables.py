@@ -26,7 +26,8 @@ the root and each tag block. What MCC has and the 360 does not is left zero
 does not is dropped.
 
 A flags field whose bits lie at other places in MCC's layout gets a bit map
-(FLAG_FIELDS below; Halo 3 only): --maps prints each mapped field and its moved bits.
+(FLAG_FIELDS below), and an enum MCC numbers otherwise a list of values
+(ENUM_FIELDS), both Halo 3 only: --maps prints each mapped field and its moved bits or values.
 
   python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/halo2/h3_x360_tags.inc [--report] [--maps]
 
@@ -44,7 +45,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 # swap kinds (h3_x360.c's enum, same order)
-K_COPY, K_SWAP2, K_SWAP4, K_REF, K_DATA, K_BLOCK, K_DATUM, K_SWAP8, K_FLAGS = range(9)
+K_COPY, K_SWAP2, K_SWAP4, K_REF, K_DATA, K_BLOCK, K_DATUM, K_SWAP8, K_FLAGS, K_ENUM = range(10)
 
 # A flags field's bits are not all at the same places in the two layouts: MCC
 # took bits out and put bits in. The fields below are given a map, the 360's
@@ -65,6 +66,18 @@ FLAG_FIELDS = re.compile(r'^((bipd|bloc|crea|ctrl|efsc|eqip|gint|mach|proj|scen|
 FLAG_OVERRIDES = {
     'effe/Flags': dict([(i, i) for i in range(8)] + [(i, i + 2) for i in range(8, 16)]),
 }
+
+# An enum MCC numbers otherwise: the damage reporting type, the cause a kill
+# is put down to (a weapon's melee and its barrels', a projectile's, a
+# model's collision and response damage). The two plugins give both sides the
+# same list, so the map is taken from the files (the same tag in a map's 360
+# and MCC copies, tools/tag_diff.py): 0..43 are the same, and the 360's 46 and
+# up are two less in MCC's, which dropped two entries (seen for 46..53, 55, 56
+# and 60: the Warthog's 46 is 44, the Chopper's 52 is 50). No file has the
+# 360's 44 or 45; they are left as they are.
+ENUM_FIELDS = (
+    (re.compile(r'Reporting Type$'), list(range(46)) + [i - 2 for i in range(46, 63)]),
+)
 
 SIMPLE = {
     # name: (size, kind)
@@ -161,6 +174,15 @@ def flag_map(xf, mf, path):
     return tuple(to.get(i, -1) for i in range(32))
 
 
+def enum_map(xf, mf):
+    """the 360 enum's values in MCC's numbering: a tuple, or None for an enum numbered alike"""
+    if xf.type.startswith('enum') and mf.type == xf.type:
+        for pattern, values in ENUM_FIELDS:
+            if pattern.search(xf.name):
+                return tuple(values)
+    return None
+
+
 def load(path):
     root = ET.parse(path).getroot()
     return int(root.get('baseSize'), 0), parse_fields(root)
@@ -172,6 +194,7 @@ class Tables:
         self.fields = []    # (mcc, x360, kind, size, child)
         self.report = []
         self.flag_maps = []     # tuples of 32: the 360 bit's place in MCC's field, -1 dropped
+        self.enum_maps = []     # tuples: the 360 value's MCC value
         self.mapped = []        # (path, map) for the report
         self.flags = True       # bit maps (Halo 3's tables; ODST's are copied as before)
 
@@ -235,11 +258,17 @@ class Tables:
             kind = xf.kind
             if self.flags and kind in (K_COPY, K_SWAP2, K_SWAP4) and size in (1, 2, 4) and xf.type == mf.type:
                 fm = flag_map(xf, mf, path + '/' + xf.name) if xf.type.startswith('flags') else None
+                em = enum_map(xf, mf)
                 if fm is not None:
                     if fm not in self.flag_maps:
                         self.flag_maps.append(fm)
                     kind, child = K_FLAGS, self.flag_maps.index(fm)
                     self.mapped.append((path + '/' + xf.name, fm))
+                elif em is not None:
+                    if em not in self.enum_maps:
+                        self.enum_maps.append(em)
+                    kind, child = K_ENUM, self.enum_maps.index(em)
+                    self.mapped.append((path + '/' + xf.name, em))
             rows.append((mf.offset, xf.offset, kind, size, child))
             covered += xf.size
             last = (xf.offset + xf.size, mf.offset + mf.size)
@@ -338,6 +367,17 @@ def main():
                     'static signed char const h3x_flag_maps[%d][32] =\n{\n' % max(len(t.flag_maps), 1))
             for m in t.flag_maps or [tuple(range(32))]:
                 f.write('\t{%s},\n' % ', '.join(str(b) for b in m))
+            f.write('};\n\n/* an enum\'s values: MCC\'s for the 360\'s (a value past its list\'s end is kept) */\n'
+                    'static unsigned char const h3x_enum_values[] =\n{\n')
+            firsts = []
+            n_values = 0
+            for m in t.enum_maps or [(0,)]:
+                firsts.append((n_values, len(m)))
+                n_values += len(m)
+                f.write('\t%s,\n' % ', '.join(str(v) for v in m))
+            f.write('};\n\nstatic struct h3x_enum const h3x_enums[] =\n{\n')
+            for first, count in firsts:
+                f.write('\t{%d, %d},\n' % (first, count))
             f.write('};\n\n')
         f.write('static struct h3x_field const %sfields[] =\n{\n' % p)
         for r in t.fields:
@@ -356,6 +396,7 @@ def main():
         # the mapped fields: PATH, then 360 bit>MCC bit (x: dropped) for each bit that is not kept in place
         for path, m in t.mapped:
             print('%s: %s' % (path, ' '.join('%d>%s' % (i, 'x' if j < 0 else j) for i, j in enumerate(m) if i != j)))
+        # (an enum's line has the same form: 360 value>MCC value)
     print('%d groups, %d structs, %d rows' % (len(groups), len(t.structs), len(t.fields)), file=sys.stderr)
 
 

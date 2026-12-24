@@ -4,6 +4,8 @@ flags fields do not have their bits at the same places in the two: MCC took
 bits out and put bits in (a weapon's "can be dual wielded" is bit 22 on the
 360 and bit 16 in MCC's; an object's bits 9 and 11..15 are 8 and 9..13). The
 tables give such a field a map and the reader writes each bit at MCC's place.
+An enum MCC numbers otherwise (the damage reporting type) has a list of MCC's
+values in the same way.
 
 h3_x360.c is compiled as it is, with the output budget test's stand-ins for
 the game's headers, and given a section made here: one weapon tag with bits
@@ -156,3 +158,14 @@ def test_an_objects_and_an_items_flags_go_to_mccs_bits(binary):
 def test_a_field_with_no_map_is_copied(binary):
     # (the object's bounding radius' word at 4: byte order only)
     assert translated(binary, 0x4, 0x4, 4, 0x3F800000) == 0x3F800000
+
+
+def test_a_damage_reporting_type_gets_mccs_number(binary):
+    # the weapon's melee damage reporting type (a byte, the 360's at 0x33C, MCC's at 0x31C): the same up to 43,
+    # two less from 46 (the Warthog's 46 is MCC's 44, the Chopper's 52 is 50); NONE and values past the list kept
+    assert translated(binary, 0x33C, 0x31C, 1, 25) == 25
+    assert translated(binary, 0x33C, 0x31C, 1, 43) == 43
+    assert translated(binary, 0x33C, 0x31C, 1, 46) == 44
+    assert translated(binary, 0x33C, 0x31C, 1, 52) == 50
+    assert translated(binary, 0x33C, 0x31C, 1, 60) == 58
+    assert translated(binary, 0x33C, 0x31C, 1, 0xFF) == 0xFF

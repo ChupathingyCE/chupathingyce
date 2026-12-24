@@ -52,6 +52,8 @@ enum
 	K_SWAP8,
 	/* a flags field whose bits lie elsewhere in MCC's: child is its map in h3x_flag_maps */
 	K_FLAGS,
+	/* an enum MCC numbers otherwise: child is its list in h3x_enums */
+	K_ENUM,
 };
 
 struct h3x_field
@@ -72,6 +74,11 @@ struct h3x_group
 {
 	unsigned long tag;
 	long structure;
+};
+
+struct h3x_enum
+{
+	unsigned short first, count;
 };
 
 #include "h3_x360_tags.inc"
@@ -297,6 +304,29 @@ H3X_ALIGN static void h3x_flags(unsigned char *out, unsigned char const *in, str
 		out[k] = (unsigned char)(result >> (8 * k));
 }
 
+/* an enum (1, 2 or 4 bytes, big-endian) written little-endian with MCC's
+number for the 360's value, from the field's list; a value past the list's
+end is kept (NONE, and what MCC added) */
+H3X_ALIGN static void h3x_enum_value(unsigned char *out, unsigned char const *in, struct h3x_field const *f)
+{
+	struct h3x_enum const *e;
+	unsigned long value = 0;
+	long k;
+
+	if ((f->size != 1 && f->size != 2 && f->size != 4) || f->child < 0 ||
+		f->child >= (long)(sizeof(h3x_enums) / sizeof(h3x_enums[0])))
+	{
+		return;
+	}
+	e = &h3x_enums[f->child];
+	for (k = 0; k < (long)f->size; k++)
+		value = (value << 8) | in[k];
+	if (value < e->count)
+		value = h3x_enum_values[e->first + value];
+	for (k = 0; k < (long)f->size; k++)
+		out[k] = (unsigned char)(value >> (8 * k));
+}
+
 /* one element of structure: at in_at of the input to out_at of the output */
 H3X_ALIGN static void translate_element(struct translation *t, long structure, unsigned long in_at, unsigned long out_at)
 {
@@ -335,6 +365,9 @@ H3X_ALIGN static void translate_element(struct translation *t, long structure, u
 		}
 		case K_FLAGS:
 			h3x_flags(t->out + out_at + f->mcc, in, f);
+			break;
+		case K_ENUM:
+			h3x_enum_value(t->out + out_at + f->mcc, in, f);
 			break;
 		case K_REF:
 			swap4_copy(t->out + out_at + f->mcc, in, 4);
