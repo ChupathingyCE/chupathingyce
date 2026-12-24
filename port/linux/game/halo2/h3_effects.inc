@@ -3215,6 +3215,9 @@ H2_ALIGN static void h3fx_volume_profiles(unsigned long volume, struct h3fx_ligh
 
 /* a new emitter of a system part (h2fx.emitters', its fields as a still
 self-illuminated sprite's of one count), NULL */
+/* (h3fx_system_parts': the event's systems are a one-tick loop's, each tick's sprites replacing the last tick's) */
+static boolean h3fx_system_one_generation;
+
 H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, short sheet, short blend, unsigned long part, short location,
 	float life, float rgb[3], float alpha, float fade_end, struct h3fx_light const *light)
 {
@@ -3244,6 +3247,7 @@ H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, 
 	if (getenv("HALO_H3_FX_LIFE") && atof(getenv("HALO_H3_FX_LIFE")) > 0.0)
 		life *= (float)atof(getenv("HALO_H3_FX_LIFE"));
 	m->life[0] = m->life[1] = life;
+	m->one_generation = h3fx_system_one_generation;
 	m->physics = _h2fx_physics_drift;
 	m->count[0] = m->count[1] = 1;
 	m->repeat = 1;
@@ -3307,6 +3311,12 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 	/* (a loop of one tick makes them anew each: held longer, three lay over one another) */
 	boolean each_tick = made_for->loop_start != NONE && event >= made_for->loop_start && h3fx_knob("HALO_H3_FX_STEADY");
 	float held = event_duration > 0.034f && event_duration < h3fx_longest_event() ? event_duration : h3fx_contrails_ribbons ? 0.05f : each_tick ? 0.034f : 0.1f;
+	/* (a one-tick loop's sprites are made by the game's ticks and aged by the frames drawn: at 0.034 s how many ticks'
+	sprites lay over one another in a frame went with the frame rate - one at 30 and 60 frames a second, none or one at
+	45, one or two at 20: a grav lift's shaft of light flickered, and two renderers at two frame rates drew it thin
+	and wide. Now each tick's sprites replace the last tick's as they are made, and last long enough to be there in
+	every frame until the next tick's are. HALO_H3_FX_ONE_GENERATION=0: as before) */
+	boolean one_generation = each_tick && held == 0.034f && !h3fx_contrails_ribbons && h3fx_knob("HALO_H3_FX_ONE_GENERATION");
 	long k;
 	/* (an event with a first-person-only beam (its part's camera mode 1) and a
 	third-person-only one - the laser's firing_1p, 0.2 wu thick, and firing_3p, 0.5 wu -: this engine has no "third
@@ -3330,6 +3340,9 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				beam_view = TRUE;
 		}
 	}
+	if (one_generation)
+		held = 0.1f;
+	h3fx_system_one_generation = one_generation;
 	for (k = 0; k < count; k++)
 	{
 		unsigned long q = parts + H3FXT_PART_SIZE * (unsigned long)k, systems;
@@ -3544,6 +3557,8 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				m = h3fx_system_emitter(event, tag, sheet, blend, q, location, life, rgb, alpha, 0.0f, &light);
 				if (!m)
 					continue;
+				/* (a contrail's profiles stay behind for their own life) */
+				m->one_generation = FALSE;
 				/* (its profiles left behind over the event, in the world) */
 				if (!(number >= 1.0f))
 					number = 1.0f;
@@ -3678,6 +3693,7 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 		if (!made)
 			(*left_out)++;
 	}
+	h3fx_system_one_generation = FALSE;
 }
 
 H2_ALIGN static short h3fx_effect_for(struct build *build, long tag);
