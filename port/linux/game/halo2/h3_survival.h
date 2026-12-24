@@ -58,6 +58,13 @@ struct h3_survival_state
 	float multiplier;       /* (the set's) */
 	long waves_begun;
 	long deaths;
+	long over_ticks;        /* (ticks since the game was over, 0 not over) */
+	long bonus_target;
+	/* (the bonus round's clock, as the scripts' chud_bonus_round_* set it: its ticks when stopped, the tick it
+	started at - NONE stopped -, shown; the score when it started) */
+	long bonus_timer_ticks, bonus_timer_since;
+	boolean bonus_timer_shown;
+	long bonus_score_start;      /* (the bonus round's points for its lives, as the scripts set it: chud_bonus_round_set_target_score) */
 };
 
 struct h3_survival_state const *h3_survival_state(void);
@@ -66,8 +73,21 @@ short h3_survival_wave_kind(void);
 /* (h3_campaign.c) points for a kill, the set's multiplier applied */
 void h3_survival_award(long points);
 
+/* (h3_campaign.c) the scripts' survival_mode_event_new: the event's name - "survival_new_wave" -, shown on the HUD */
+void h3_survival_event(char const *name);
+
+/* (h3_hud.c) the events' names, NONE-ended at count; and the one shown now (NONE: none), how long it has been up in ticks */
+long h3_survival_event_count(void);
+char const *h3_survival_event_name(long event);
+long h3_survival_event_shown(long *ticks);
+
+/* (h3_campaign.c, each tick) the kills the players made scored: each enemy's metagame points */
+void h3_survival_kills_update(void);
+
 /* (main.c: the solo player's death, its wait over) FALSE: no game of Firefight is on - the engine's own revert. TRUE: handled
 here - a life taken and the player made again at a start, or none left and he stays dead */
 boolean h3_survival_death(void);
+void h3_survival_over_update(void);
+long h3_survival_bonus_ticks_left(void);
 
 #endif /* __H3_SURVIVAL_H */
