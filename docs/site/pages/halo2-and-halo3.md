@@ -86,6 +86,7 @@ To run a Halo 2 or Halo 3 server, see [Hosting and Servers](hosting-and-servers.
 - **Halo 2:** **CAMPAIGN**, **SPLIT SCREEN** and **SYSTEM LINK** are grayed out on the main menu in this beta. So are a few settings rows the engine sets elsewhere, such as resolution and the Xbox Live profile.
 - **Halo 2:** you can't host a game from the menus yet. Online games are on dedicated servers.
 - **Halo 3:** **MATCHMAKING** and **THEATER** are left off.
+- **Halo 3: ODST:** loose debris doesn't move, and some of it hangs in the air. The sky doesn't move, its clouds look blocky, and its seams show.
 - Both: some effects and sounds are missing. Dialogue and music kept in MCC's sound banks are silent.
 
 ## Platforms
