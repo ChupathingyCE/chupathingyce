@@ -363,7 +363,7 @@ jobs:
       # only, after the upload so that dist/ keeps the plain server
       - name: Halo 2 server links
         if: matrix.arch == 'x64'
-        run: python3 tools/ci_build.py server-x64 debug --alpine --halo2
+        run: python3 tools/ci_build.py server-x64 release --alpine --halo2
 
   server-container:
     # the servers in server/deploy/Dockerfile's image, for each architecture
