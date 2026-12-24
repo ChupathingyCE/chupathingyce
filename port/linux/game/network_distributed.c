@@ -6787,7 +6787,7 @@ static void distributed_handle_message(
 		{
 			distributed_send_all_statistics(machine_index);
 			distributed_send_game_state(machine_index);
-		} HALO2(h2_medals_network_send_all(machine_index); h2_emblem_net_send_all(machine_index); h3_appearance_net_send_all(machine_index); h3_equipment_net_send_all(machine_index);)
+		} HALO2(h2_medals_network_send_all(machine_index); h2_emblem_net_send_all(machine_index); h3_appearance_net_send_all(machine_index); h3_equipment_net_send_all(machine_index);) HALO2({ void h3_static_state_send_all(long machine_index); /* port (a Halo 3 level: its broken scenery and machines, network_damage.c) */ h3_static_state_send_all(machine_index); })
 		break;
 	}
 	case _distributed_message_damage_events:
