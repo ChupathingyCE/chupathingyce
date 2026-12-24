@@ -68,6 +68,7 @@ boolean h3_spec_rules(void);
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "h3_gameplay.h"
+#include "h3_equipment.h"
 #include "tag_files/tag_files.h"
 #include "models/model_definitions.h"
 #include "models/models.h"
@@ -4970,6 +4971,7 @@ static void object_step(long a, long b, char const *who)
 		if (a >= 0 && a < h3s.object_count)
 		{
 			h3s.object_state[a] = b == H3S_OBJECT_DO_CREATE ? H3S_OBJECT_CREATED : H3S_OBJECT_DESTROYED, changed = 1;
+			h3_level_effects_scripted(a, NONE, b == H3S_OBJECT_DO_CREATE);
 			vehicle_named(a, b == H3S_OBJECT_DO_CREATE, who);
 			if (b == H3S_OBJECT_DO_CREATE)
 				stand_in_shield_set(a, 1.0f, who);
@@ -4985,6 +4987,8 @@ static void object_step(long a, long b, char const *who)
 				changed++;
 			}
 		}
+		/* (the folder's effect scenery, named or not: h3_equipment.c plays the level's) */
+		h3_level_effects_scripted(NONE, a, b == H3S_OBJECT_DO_CREATE_FOLDER);
 		b = b == H3S_OBJECT_DO_CREATE_FOLDER ? H3S_OBJECT_DO_CREATE : H3S_OBJECT_DO_DESTROY;
 	}
 	else
@@ -4997,6 +5001,7 @@ static void object_step(long a, long b, char const *who)
 			if (strstr(h3s.objects[i].name, part))
 			{
 				h3s.object_state[i] = b == H3S_OBJECT_DO_CREATE_CONTAINING ? H3S_OBJECT_CREATED : H3S_OBJECT_DESTROYED;
+				h3_level_effects_scripted(i, NONE, b == H3S_OBJECT_DO_CREATE_CONTAINING);
 				changed++;
 			}
 		}

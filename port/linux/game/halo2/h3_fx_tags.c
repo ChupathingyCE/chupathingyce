@@ -31,6 +31,7 @@ map can be compared without their structures being alike.
 #include "cseries.h"
 #include "h3_fx_tags.h"
 #include "h3_cache.h"
+#include "h3_level.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -480,6 +481,27 @@ long h3fxt_sprites(struct h3_cache *cache, long bitm, long sequence, unsigned lo
 
 /* ---------- public code: emitters, particles */
 
+boolean h3fxt_odst(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = !(getenv("HALO_H3_FX_ODST") && !atoi(getenv("HALO_H3_FX_ODST")));
+	return wanted && h3_level_odst();
+}
+
+unsigned long h3fxt_emitter_size(struct h3_cache *cache)
+{
+	if (!h3fxt_odst())
+		return H3FXT_EMITTER_SIZE;
+	return h3_cache_is_x360(cache) ? H3FXT_EMITTER_SIZE_ODST_360 : H3FXT_EMITTER_SIZE_ODST;
+}
+
+unsigned long h3fxt_emitter_at(unsigned long field)
+{
+	return field >= 0x8 && h3fxt_odst() ? field + H3FXT_EMITTER_ODST_SHIFT : field;
+}
+
 void h3fxt_emitter_read(struct h3_cache *cache, unsigned long address, struct h3fxt_emitter *e)
 {
 	unsigned char shape = 0;
@@ -490,28 +512,47 @@ void h3fxt_emitter_read(struct h3_cache *cache, unsigned long address, struct h3
 		e->shape = shape;
 	for (k = 0; k < 3; k++)
 	{
-		e->offset_from[k] = h3_cache_readf(cache, address + H3FXT_EMITTER_OFFSET_FROM + 4 * (unsigned long)k);
-		e->offset_to[k] = h3_cache_readf(cache, address + H3FXT_EMITTER_OFFSET_TO + 4 * (unsigned long)k);
+		e->offset_from[k] = h3_cache_readf(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_OFFSET_FROM) + 4 * (unsigned long)k);
+		e->offset_to[k] = h3_cache_readf(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_OFFSET_TO) + 4 * (unsigned long)k);
+		e->acceleration_from[k] = h3_cache_readf(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_ACCELERATION_ENDS) + 4 * (unsigned long)k);
+		e->acceleration_to[k] = h3_cache_readf(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_ACCELERATION_ENDS) + 0xC + 4 * (unsigned long)k);
 	}
-	e->direction_angles[0] = h3_cache_readf(cache, address + H3FXT_EMITTER_DIRECTION_ANGLES);
-	e->direction_angles[1] = h3_cache_readf(cache, address + H3FXT_EMITTER_DIRECTION_ANGLES + 4);
-	e->physics = h3_cache_reference(cache, address + H3FXT_EMITTER_PHYSICS);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_OFFSET, &e->offset);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_RADIUS, &e->radius);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_ANGLE, &e->angle);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_START, &e->start);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_MAXIMUM, &e->maximum);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_RATE, &e->rate);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_LIFE, &e->life);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_ACCELERATION, &e->acceleration);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_VELOCITY, &e->velocity);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_ROTATION, &e->rotation);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_SPIN, &e->spin);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_SIZE_PROPERTY, &e->size);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_SCALE, &e->scale);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_TINT, &e->tint);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_ALPHA, &e->alpha);
-	h3fxt_function_read(cache, address + H3FXT_EMITTER_BLACK_POINT, &e->black_point);
+	if (h3fxt_odst())
+	{
+		/* (ODST's first end is a vector: the yaw and pitch it points along, as Halo 3's first end's angles) */
+		float v[3], flat;
+
+		for (k = 0; k < 3; k++)
+			v[k] = h3_cache_readf(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_DIRECTION_ENDS) + 4 * (unsigned long)k);
+		flat = sqrtf(v[0] * v[0] + v[1] * v[1]);
+		if (flat > 0.0f || v[2] != 0.0f)
+		{
+			e->direction_angles[0] = flat > 0.0f ? atan2f(v[1], v[0]) : 0.0f;
+			e->direction_angles[1] = atan2f(v[2], flat);
+		}
+	}
+	else
+	{
+		e->direction_angles[0] = h3_cache_readf(cache, address + H3FXT_EMITTER_DIRECTION_ANGLES);
+		e->direction_angles[1] = h3_cache_readf(cache, address + H3FXT_EMITTER_DIRECTION_ANGLES + 4);
+	}
+	e->physics = h3_cache_reference(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_PHYSICS));
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_OFFSET), &e->offset);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_RADIUS), &e->radius);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_ANGLE), &e->angle);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_START), &e->start);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_MAXIMUM), &e->maximum);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_RATE), &e->rate);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_LIFE), &e->life);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_ACCELERATION), &e->acceleration);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_VELOCITY), &e->velocity);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_ROTATION), &e->rotation);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_SPIN), &e->spin);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_SIZE_PROPERTY), &e->size);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_SCALE), &e->scale);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_TINT), &e->tint);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_ALPHA), &e->alpha);
+	h3fxt_function_read(cache, address + h3fxt_emitter_at(H3FXT_EMITTER_BLACK_POINT), &e->black_point);
 }
 
 boolean h3fxt_particle_read(struct h3_cache *cache, long prt3, struct h3fxt_particle *p)

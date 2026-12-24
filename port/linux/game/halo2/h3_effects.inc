@@ -1308,7 +1308,7 @@ H2_ALIGN static void h3fx_movements(unsigned long emitter, float *gravity, float
 
 	*gravity = *drag = 0.0f;
 	*collides = FALSE;
-	if (!h3_cache_block(cache, emitter + H3FXT_EMITTER_MOVEMENTS, 0x18, &count, &movements))
+	if (!h3_cache_block(cache, emitter + h3fxt_emitter_at(H3FXT_EMITTER_MOVEMENTS), 0x18, &count, &movements))
 		return;
 	for (k = 0; k < count && k < 8; k++)
 	{
@@ -1333,6 +1333,76 @@ H2_ALIGN static void h3fx_movements(unsigned long emitter, float *gravity, float
 				*drag = value < 0.0f ? 0.0f : value > 20.0f ? 20.0f : value;
 		}
 	}
+}
+
+/* what an emitter's function's input is as a particle of it flies (h2_particle_styles.h's H3_PARTICLE_INPUT_*, by
+Assembly's names for the numbers): the particle's age; a random number - the particle's random and its correlations
+(2, 4..7), and the system's and location's (3, 8, 9, 16) and the numbers past the named ones (21 on: seen as range
+inputs alone), which are given the particle's own here, a stand-in: one a system in the original; the rest (the
+system's age, the emission time, the level of detail, the effect's scales...) held at a half, a stand-in */
+H2_ALIGN static unsigned char h3fx_input_kind(unsigned char input)
+{
+	if (input == 0)
+		return H3_PARTICLE_INPUT_AGE;
+	if ((input >= 2 && input <= 9) || input == 0x10 || input >= 0x15)
+		return H3_PARTICLE_INPUT_RANDOM;
+	return H3_PARTICLE_INPUT_HELD;
+}
+
+/* an emitter's particles' self acceleration (its property 0x188 and the two vectors after it, 0x1A8 and 0x1B4: world
+units a second squared) added to the level's table: *number its number there, 0 when it has none; local: its system's
+coordinates are its effect's own (the vector is in them: a grav lift's sparks sped along the lift). The property's
+function says where between the two vectors a particle's acceleration is: 0 the first, 1 the second - an emitter
+with one constant acceleration has it in the first, the function 0 (a smoke blown aside: 2 0 -0.2), or in the second,
+the function 1. Read as a turn from the first's direction to the second's with the length going from the one's to
+the other's (h3_particle_acceleration), a stand-in for what lies between and past the ends, by what the maps hold:
+pairs of equal length a little off opposite (0.25 -0.25 0 and -0.246 0.25 0) or a quarter turn apart (0 1 0 and
+1 0 0) under functions that range over -1..1 or 0..4, a particle's random number their range input - every level
+direction as a turn, one side only as a straight line between. FALSE: the table is full */
+H2_ALIGN static boolean h3fx_self_acceleration(struct h3fxt_emitter const *e, boolean local, unsigned char *number)
+{
+	struct h3fxt_function const *f = &e->acceleration;
+	struct h3_particle_acceleration a;
+	float inputs[32], most = 0.0f;
+	int i, k;
+
+	*number = 0;
+	memset(&a, 0, sizeof(a));
+	for (k = 0; k < 3; k++)
+	{
+		if (!(fabsf(e->acceleration_from[k]) < 1000.0f) || !(fabsf(e->acceleration_to[k]) < 1000.0f))
+			return TRUE;
+		a.from[k] = e->acceleration_from[k];
+		a.to[k] = e->acceleration_to[k];
+		most += fabsf(a.from[k]) + fabsf(a.to[k]);
+	}
+	if (!(most > 0.0f))
+		return TRUE;
+	a.input = h3fx_input_kind(f->input);
+	a.input_number = f->input;
+	a.range = f->range == f->input ? a.input : h3fx_input_kind(f->range);
+	a.range_number = f->range;
+	a.local = local != 0;
+	for (k = 0; f->present && k < H3_PARTICLE_ACCELERATION_SAMPLES; k++)
+	{
+		float x = (float)k / (float)(H3_PARTICLE_ACCELERATION_SAMPLES - 1);
+
+		for (i = 0; i < 32; i++)
+			inputs[i] = 0.5f;
+		inputs[f->input & 31] = x;
+		if (f->range != f->input)
+			inputs[f->range & 31] = 0.0f;
+		a.low[k] = h3fxt_value(f, inputs, 32, 0, H3FXT_RULE_UNCLAMPED);
+		if (f->range != f->input)
+			inputs[f->range & 31] = 1.0f;
+		a.high[k] = h3fxt_value(f, inputs, 32, 0, H3FXT_RULE_UNCLAMPED);
+		if (!(fabsf(a.low[k]) < 64.0f))
+			a.low[k] = 0.0f;
+		if (!(fabsf(a.high[k]) < 64.0f))
+			a.high[k] = 0.0f;
+	}
+	*number = h3_particle_acceleration_add(&a);
+	return *number != 0;
 }
 
 static int h3fx_emitter_refused;
@@ -2288,12 +2358,25 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	}
 	if (m->physics != _h2fx_physics_debris && m->physics != _h2fx_physics_light)
 	{
-		float up = h3_cache_readf(cache, emitter + 0x1A8 + 8), a[2];
+		float up = read_emitter.acceleration_from[2], a[2];
+		/* (its self acceleration: the vector its emitter gives each particle, as it flies - a smoke's rise, a
+		spark's drift aside, paper blown along a street. HALO_H3_FX_SELF_ACCELERATION=0: the first vector's up
+		times its function's middle value alone, as before - nothing sideways, and none where the function's
+		value is 0 at the first vector) */
+		boolean own = h3fx_knob("HALO_H3_FX_SELF_ACCELERATION") && h3fx_self_acceleration(&read_emitter,
+			h3_cache_read16(cache, system + H3FXT_SYSTEM_COORDINATE) == 1, &m->style.acceleration);
 
 		h2fx_bounds(&accel, 0.0f, a);
 		m->physics = _h2fx_physics_drift;
 		m->style.flags |= H2_PARTICLE_STYLE_MOTION;
-		m->style.gravity = accel.present ? -0.5f * (a[0] + a[1]) * (up != 0.0f ? up : 0.0f) / 3.0f : 0.0f;
+		m->style.gravity = !own && accel.present ? -0.5f * (a[0] + a[1]) * (up != 0.0f ? up : 0.0f) / 3.0f : 0.0f;
+		if (h3fx.debug && own && m->style.acceleration)
+			platform_log("h3 effects: %s: self acceleration %d: %.3f %.3f %.3f to %.3f %.3f %.3f, function type %d input %d range %d, "
+				"%.3f..%.3f", h3_cache_tag_name(cache, prt3), (int)m->style.acceleration, read_emitter.acceleration_from[0],
+				read_emitter.acceleration_from[1], read_emitter.acceleration_from[2], read_emitter.acceleration_to[0],
+				read_emitter.acceleration_to[1], read_emitter.acceleration_to[2], (int)read_emitter.acceleration.type,
+				(int)read_emitter.acceleration.input, (int)read_emitter.acceleration.range, read_emitter.acceleration.minimum,
+				read_emitter.acceleration.maximum);
 		m->style.gravity += moved_gravity;
 		if (m->style.gravity < -2.0f)
 			m->style.gravity = -2.0f;
@@ -4435,13 +4518,13 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 
 			if (flags & ((1U << 5) | (1U << 7)))
 				continue;
-			if (!h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, H3FXT_EMITTER_SIZE, &emitter_count, &emitters))
+			if (!h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, h3fxt_emitter_size(cache), &emitter_count, &emitters))
 				continue;
 			for (j = 0; j < emitter_count; j++)
 			{
 				long before = h2fx.emitter_count;
 
-				if (!h3fx_emitter_make(build, e, (short)h2fx.effect_count, base, system, emitters + H3FXT_EMITTER_SIZE * (unsigned long)j,
+				if (!h3fx_emitter_make(build, e, (short)h2fx.effect_count, base, system, emitters + h3fxt_emitter_size(cache) * (unsigned long)j,
 					o->duration[1]))
 				{
 					h2fx.left_out_emitters++;
@@ -5272,20 +5355,31 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 		platform_log("h3 effects: %ld of the equipment's effects made", made);
 }
 
-/* the scenario's effect scenery (its placements 0x1B0, 0x54 each: its palette's index 0, flags 4 - 1 and 8 not placed
-by itself -, position 8, yaw, pitch and roll 0x14; its palette 0x1BC, 0x30 each): an object with no model, whose attached
-effects run where it stands, along its up. The effect's loop alone, played again as it ends (h3_equipment.c) */
+/* the scenario's effect scenery (its placements 0x1B0, 0x54 each: its palette's index 0, its name's index 2, flags 4 -
+1 not placed by itself: a script makes it; 8 never placed -, position 8, yaw, pitch and roll 0x14, its editor folder
+0x42; its palette 0x1BC, 0x10 each): an object with no model, whose attached effects (the tag's attachments 0xBC, 0x20
+each: the reference first) run where it stands, along its up. The effect's loop alone, played again as it ends
+(h3_equipment.c). One a script makes waits for the script's object_create of its name or its folder
+(h3_level_effects_scripted). HALO_H3_FX_SCRIPTED_SCENERY=0: those left out, as before.
+Halo 3: ODST's scenario has both blocks 0x34 later, and its attachments are 0x24 each, a flags word before the
+reference (Assembly's ODSTMCC plugins, checked against the maps: the hub's 161 placements, all made by scripts,
+folder by folder) */
 H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 {
 	struct h3_cache *cache = h3fx.cache;
-	long placement_count, palette_count, attachment_count, i, k, placed = 0;
+	long placement_count, palette_count, attachment_count, i, k, placed = 0, waiting = 0;
 	unsigned long placements, palette, attachments;
+	unsigned long later = h3fxt_odst() ? 0x34 : 0, attachment_size = h3fxt_odst() ? 0x24 : 0x20;
+	unsigned long attachment_reference = h3fxt_odst() ? 4 : 0;
+	boolean scripted_wanted = h3fx_knob("HALO_H3_FX_SCRIPTED_SCENERY");
+	/* (a test's, HALO_H3_FX_SCRIPTED_SCENERY=2: those played from the level's start, whatever the scripts do) */
+	boolean scripted_at_once = getenv("HALO_H3_FX_SCRIPTED_SCENERY") && atoi(getenv("HALO_H3_FX_SCRIPTED_SCENERY")) == 2;
 	struct h3_cache_tag scenario;
 
 	h3_level_effects_clear();
 	if (!h3fx_knob("HALO_H3_LEVEL_FX") || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario) ||
-		!h3_cache_block(cache, scenario.address + 0x1B0, 0x54, &placement_count, &placements) ||
-		!h3_cache_block(cache, scenario.address + 0x1BC, 0x10, &palette_count, &palette))
+		!h3_cache_block(cache, scenario.address + 0x1B0 + later, 0x54, &placement_count, &placements) ||
+		!h3_cache_block(cache, scenario.address + 0x1BC + later, 0x10, &palette_count, &palette))
 	{
 		return;
 	}
@@ -5293,17 +5387,19 @@ H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 	{
 		unsigned long at = placements + 0x54 * (unsigned long)i;
 		long kind = h3_cache_read16(cache, at), object;
+		unsigned long placement_flags = h3_cache_read32(cache, at + 4);
+		boolean scripted = (placement_flags & 9) == 1;
 		float point[3], angles[3], up[3];
 		struct h3_cache_tag t;
 
 		if (h3fx.debug)
 			platform_log("h3 effects: effect scenery %ld of %ld: kind %ld of %ld, flags %08lx", i, placement_count, kind, palette_count,
 				(unsigned long)h3_cache_read32(cache, at + 4));
-		if (kind < 0 || kind >= palette_count || (h3_cache_read32(cache, at + 4) & 9))
+		if (kind < 0 || kind >= palette_count || ((placement_flags & 9) && !(scripted && scripted_wanted)))
 			continue;
 		object = h3_cache_reference(cache, palette + 0x10 * (unsigned long)kind);
 		if (object == NONE || !h3_cache_tag_get(cache, object, &t) || t.group_tag != 'efsc' ||
-			!h3_cache_block(cache, t.address + 0xBC, 0x20, &attachment_count, &attachments))
+			!h3_cache_block(cache, t.address + 0xBC, attachment_size, &attachment_count, &attachments))
 		{
 			continue;
 		}
@@ -5317,7 +5413,7 @@ H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 		up[2] = cosf(angles[1]) * cosf(angles[2]);
 		for (k = 0; k < attachment_count; k++)
 		{
-			unsigned long a = attachments + 0x20 * (unsigned long)k;
+			unsigned long a = attachments + attachment_size * (unsigned long)k + attachment_reference;
 			long tag = h3_cache_reference(cache, a);
 			struct h3_cache_tag e;
 			short effect, loop;
@@ -5334,12 +5430,18 @@ H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 			if (effect == NONE)
 				continue;
 			h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
-			h3_level_effect_add(h2fx.effects[effect].name, point, up);
+			if (scripted && !scripted_at_once)
+			{
+				h3_level_effect_add_scripted(h2fx.effects[effect].name, point, up, h3_cache_read16(cache, at + 2), h3_cache_read16(cache, at + 0x42));
+				waiting++;
+			}
+			else
+				h3_level_effect_add(h2fx.effects[effect].name, point, up);
 			placed++;
 		}
 	}
 	if (placed)
-		platform_log("h3 effects: %ld of the level's effect scenery made", placed);
+		platform_log("h3 effects: %ld of the level's effect scenery made (%ld of them for the scripts to make)", placed, waiting);
 }
 
 /* (h3-fx1) an effect of nothing (one event, no particles, no lights or decals of its own) made in a place
@@ -6275,6 +6377,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	h2_effects_dispose();
 	free(h3fx.native);
 	memset(&h3fx, 0, sizeof(h3fx));
+	h3_particle_accelerations_clear();
 	h3_screen_effects_clear();
 	h3_effects_water_impacts = FALSE;
 	if ((setting && !atoi(setting)) || !cache)
