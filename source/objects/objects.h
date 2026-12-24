@@ -581,6 +581,15 @@ __inline void object_get_render_bounding_sphere(
 	 * conservative sphere for scales at or below one. */
 	if (object->object.scale > 1.0f)
 		*radius *= object->object.scale;
+#ifdef HALO_PORT_MUTATORS
+	/* port: a mutator's poses grow it too (port/linux/game/object_pose.c),
+	or a big head would vanish at the edge of the screen */
+	{
+		extern real object_pose_radius(long object_index, real radius);
+
+		*radius = object_pose_radius(object_index, *radius);
+	}
+#endif
 
 	return;
 }

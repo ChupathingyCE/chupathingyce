@@ -45,7 +45,11 @@ FORMATS = {
 }
 
 # the format this build plays (port_mutators.c's MUTATORS_FORMAT)
-PLAYED_FORMAT = 2
+PLAYED_FORMAT = 6
+
+# the keys that mark a feature this build reads but does not play: a mutator
+# with one is refused by that key rather than by its format number
+UNPLAYED_KEYS = ("addon", "addon_weapon_menu", "place", "script", "death", "explosion")
 
 # the top-level keys and tables a mutator.toml may have. addon and
 # addon_weapon_menu mark an add-on (an add-on's weapon names no placement, so
@@ -133,32 +137,40 @@ def test_real_mutators_are_read():
         identifier = mutator.get("id", name)
         assert all(character.islower() or character.isdigit() or character == "_"
                    for character in identifier), f"{name}: id {identifier!r} is not an id a setting can name"
-        # a mutator of this build's format must name only what phase 1 reads
+        # a mutator this build's format covers must name only what it plays,
+        # or name a feature that is refused by its own key
         if fmt <= PLAYED_FORMAT:
-            assert "place" not in mutator, f"{name}: format {fmt} places an add-on"
-            assert "script" not in mutator, f"{name}: format {fmt} runs a script"
-            assert "addon" not in mutator, f"{name}: format {fmt} adds an add-on"
-            assert "tags" in mutator, f"{name}: format {fmt} edits no tags"
+            unplayed = [key for key in UNPLAYED_KEYS if key in mutator]
+            if not unplayed:
+                assert "tags" in mutator or "pose" in mutator, \
+                    f"{name}: format {fmt} changes nothing this build plays"
 
 
 def test_phase_one_corpus():
-    """The mutators this build is meant to play, and those it is not.
+    """The mutators this build plays, and those it refuses, and why.
 
-    Phase 1 plays the format 2 mutators (tag edits). The rest are refused
-    with a line saying which format they are made for: this records which is
-    which, so that a phase landing without its mutators playing is noticed.
+    With poses in (phase 2), every mutator in the repository is of a format
+    this build reads: what it cannot play it refuses by the feature's own key
+    instead, which names what is missing. This records which is which, so that
+    a phase landing without its mutators playing is noticed.
     """
     repo = Path(os.environ.get("MUTATOR_REPO", DEFAULT_REPO))
     folders = mutator_folders(repo)
     if not folders:
         pytest.skip(f"no mutators in {repo}")
-    played, refused = [], []
+    played, by_format, by_feature = [], [], []
     for folder in folders:
         with open(folder / "mutator.toml", "rb") as stream:
             mutator = tomllib.load(stream)
-        (played if mutator.get("format", 1) <= PLAYED_FORMAT else refused).append(folder.name)
-    assert played == ["accurized_ma5b", "revolved_plasma_rifle"], played
-    assert refused == ["big_head", "dmr", "falcon", "grappling_hook", "third_person"], refused
+        if mutator.get("format", 1) > PLAYED_FORMAT:
+            by_format.append(folder.name)
+        elif any(key in mutator for key in UNPLAYED_KEYS):
+            by_feature.append(folder.name)
+        else:
+            played.append(folder.name)
+    assert played == ["accurized_ma5b", "big_head", "revolved_plasma_rifle"], played
+    assert by_format == [], by_format
+    assert by_feature == ["dmr", "falcon", "grappling_hook", "third_person"], by_feature
 
 
 def main():

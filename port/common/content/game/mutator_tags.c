@@ -44,6 +44,7 @@ they are.
 #include "../../../linux/game/mutators.h"
 #include "../../../linux/game/mutator_tag_memory.h"
 #include "../../../linux/game/mutator_tags.h"
+#include "../../../linux/game/object_pose.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -616,6 +617,49 @@ static boolean mutator_tags_copy_set(struct mutator_tag_group const *group_entry
 	return TRUE;
 }
 
+/* a pose: its group is an object group's name, its tag one tag of it or none
+for all of them, its path a node's name, its number the node's scale and its
+elements none or its offset, in thousandths of a world unit. It is not an
+edit of the tags at all — object_pose.c keeps it and scales the nodes as they
+are made — but it comes as one so that it is checked, kept and (in phase 4)
+sent as the rest are */
+static boolean mutator_tags_pose_set(char const *group, char const *tag, char const *node, real scale,
+	unsigned char const *elements, long element_count, char *reason, unsigned long reason_size)
+{
+	long group_tag = object_pose_group_tag(group);
+	real_vector3d offset;
+
+	if (group_tag == NONE)
+	{
+		if (reason && reason_size)
+			snprintf(reason, (size_t)reason_size, "a pose names the objects %s, which this build does not pose",
+				group);
+		return FALSE;
+	}
+	if (element_count && element_count != 3)
+	{
+		if (reason && reason_size)
+			snprintf(reason, (size_t)reason_size, "a pose's offset is not three numbers");
+		return FALSE;
+	}
+	if (element_count)
+	{
+		/* thousandths of a world unit, little-endian and signed */
+		short parts[3];
+		long index;
+
+		for (index = 0; index < 3; index++)
+			parts[index] = (short)((unsigned short)elements[index * 2] |
+				((unsigned short)elements[index * 2 + 1] << 8));
+		offset.i = (real)parts[0] / 1000.f;
+		offset.j = (real)parts[1] / 1000.f;
+		offset.k = (real)parts[2] / 1000.f;
+	}
+	else
+		offset.i = offset.j = offset.k = 0.f;
+	return object_pose_add(group_tag, tag, node, scale, element_count ? &offset : NULL, reason, reason_size);
+}
+
 /* ---------- prototypes/PORT_MUTATORS.C (port_mutators.h's) */
 
 long port_mutators_tag_edits(unsigned char *edits, long maximum);
@@ -631,12 +675,14 @@ void mutator_tags_loaded(void)
 {
 	mutator_tags.undo_count = 0;
 	mutator_tags.tags_loaded_since = TRUE;
+	object_pose_clear();
 }
 
 void mutator_tags_unloaded(void)
 {
 	mutator_tags.undo_count = 0;
 	mutator_tags.tags_loaded_since = TRUE;
+	object_pose_clear();
 }
 
 void mutator_tags_undo(void)
@@ -691,14 +737,45 @@ int mutators_tag_edit_check(byte const *edit, long size, char *reason, unsigned 
 		return 0;
 	}
 	/* the kinds the later phases add */
-	if (kind == _mutator_tag_edit_pose || kind == _mutator_tag_edit_death || kind == _mutator_tag_edit_explosion)
+	if (kind == _mutator_tag_edit_death || kind == _mutator_tag_edit_explosion)
 	{
 		if (reason && reason_size)
 			snprintf(reason, (size_t)reason_size,
 				"it sets %s, which this build does not play yet",
-				kind == _mutator_tag_edit_pose ? "a pose" :
-					(kind == _mutator_tag_edit_death ? "a death" : "an explosion's decal"));
+				kind == _mutator_tag_edit_death ? "a death" : "an explosion's decal");
 		return 0;
+	}
+	/* a pose names an object group and a node, not a field of a tag */
+	if (kind == _mutator_tag_edit_pose)
+	{
+		if (object_pose_group_tag(group) == NONE)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size,
+					"a pose names the objects %s, which this build does not pose", group);
+			return 0;
+		}
+		if (number < OBJECT_POSE_MINIMUM_SCALE || number > OBJECT_POSE_MAXIMUM_SCALE)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size,
+					"a pose's scale is outside the %g to %g this build takes",
+					(double)OBJECT_POSE_MINIMUM_SCALE, (double)OBJECT_POSE_MAXIMUM_SCALE);
+			return 0;
+		}
+		if (elements && elements != 3)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "a pose's offset is not three numbers");
+			return 0;
+		}
+		if (!path || !path[0])
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "a pose names no node");
+			return 0;
+		}
+		return 1;
 	}
 	group_entry = mutator_tag_group_find(group);
 	if (!group_entry)
@@ -873,6 +950,23 @@ boolean mutator_tags_play(byte const *edits, long size)
 			(long)strlen(text) + 1 + elements * 2;
 		at += used;
 		group_entry = mutator_tag_group_find(group);
+		/* a pose is not an edit of a tag: object_pose.c keeps it, and the
+		group it names is an object group's, not one of the groups above */
+		if (kind == _mutator_tag_edit_pose)
+		{
+			char why[160];
+
+			why[0] = 0;
+			if (!mutator_tags_pose_set(group, tag, path, number, edits + at - used + 8 +
+				(long)strlen(group) + 1 + (long)strlen(tag) + 1 + (long)strlen(path) + 1 +
+				(long)strlen(text) + 1, elements, why, sizeof(why)))
+			{
+				mutator_tags_pass_over(group, tag, path, why[0] ? why : "the pose could not be made");
+				continue;
+			}
+			mutator_tags.made++;
+			continue;
+		}
 		if (!group_entry)
 			continue;
 		tag_index = tag_loaded(group_entry->group_tag, tag);

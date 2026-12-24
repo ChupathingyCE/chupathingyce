@@ -3316,6 +3316,17 @@ void object_compute_node_matrices(
 	{
 		object->object.bounding_sphere_radius *= object->object.scale;
 	}
+#ifdef HALO_PORT_MUTATORS
+	/* port: and a mutator's poses grow it (port/linux/game/object_pose.c),
+	before the packed copy below takes it: a big head that the radius does
+	not hold would be shot through */
+	{
+		extern real object_pose_radius(long object_index, real radius);
+
+		object->object.bounding_sphere_radius = object_pose_radius(object_index,
+			object->object.bounding_sphere_radius);
+	}
+#endif
 	/* port: (and in the packed copy collision reads: object_bounds_cache.c) */
 	object_bounds_cache_update(object_index, &object->object.bounding_sphere_center, object->object.bounding_sphere_radius);
 

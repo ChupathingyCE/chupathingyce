@@ -928,6 +928,18 @@ void object_type_preprocess_node_orientations(
 		}
 	}
 
+#ifdef HALO_PORT_MUTATORS
+	/* port: a mutator's poses, last, so that they scale and move the nodes
+	the object's own code has already placed (port/linux/game/object_pose.c:
+	big head is the biped group's head node scaled). Nothing while no pose is
+	made */
+	{
+		extern void object_pose_node_orientations(long object_index, struct real_orientation *node_orientations);
+
+		object_pose_node_orientations(object_index, node_orientations);
+	}
+#endif
+
 	return;
 }
 

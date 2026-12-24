@@ -90,8 +90,13 @@ A network game plays no mutator yet: that waits for Delta (the plan's phase
 they land, so that a mutator made for a later one is refused with a line
 saying so rather than half played (2: tag edits; 3: an add-on and its
 placements; 4: a weapon's; 5: a native HS script; 6: poses; 7: decals, "all"
-elements, options and [death]) */
-#define MUTATORS_FORMAT 2
+elements, options and [death]).
+
+6 now that poses are played. The formats under it that this build does not
+play in full — an add-on's (3 and 4) and a script's (5) — are refused by
+their own keys instead, with a line naming what is missing, which says more
+than the format number would */
+#define MUTATORS_FORMAT 6
 
 #define MAXIMUM_MUTATORS 64
 #define MAXIMUM_MUTATOR_FOLDER_LENGTH 64
