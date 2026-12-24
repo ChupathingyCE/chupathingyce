@@ -652,9 +652,9 @@ struct scene_pack_ce *scene_pack_ce_open(
 			ce_file_open(&ce->resources[type], path);
 		}
 	}
-	if ((ce->resources[_resource_map_bitmaps].file &&
-		ce->resources[_resource_map_bitmaps].size > COMBINED_SOUNDS_OFFSET - COMBINED_BITMAPS_OFFSET) ||
-		(ce->resources[_resource_map_sounds].file && ce->resources[_resource_map_sounds].size > 0x20000000UL))
+	/* (each beside file in its slot of the combined offset space) */
+	if (ce->resources[_resource_map_bitmaps].size > COMBINED_SOUNDS_OFFSET - COMBINED_BITMAPS_OFFSET ||
+		ce->resources[_resource_map_sounds].size > 0x20000000UL)
 	{
 		why_set(why, why_size, "a resource map in the maps folder is too large%s", NULL);
 		goto failed;
@@ -1685,30 +1685,40 @@ static void swizzle_level(unsigned char *destination, unsigned char const *sourc
 	}
 }
 
-/* (the drawable bitmap's checks of custom_edition_bitmaps.c: a format with
-a hardware texture, a compressed flag as the format says, power-of-two
-dimensions or a linear 2D bitmap, square cube maps, its levels' pixels all
-there) */
+/* whether the texture cache can draw a bitmap from its pixels as its tag
+lays them out (pc_bytes of them, at the least, its levels need): a format
+it has a hardware texture for, in range, whose compression its flag says;
+sides it can swizzle (powers of two) unless it is a linear 2D one, which
+holds no compressed or bump pixels; a cube map's faces square */
 static boolean bitmap_drawable(struct bitmap_data const *bitmap, unsigned long pc_bytes)
 {
-	boolean linear = (bitmap->flags & BITMAP_FLAG_LINEAR) != 0;
-	boolean compressed_format = bitmap->format >= BITMAP_FORMAT_DXT1 && bitmap->format <= BITMAP_FORMAT_DXT5;
+	boolean is_linear = (bitmap->flags & BITMAP_FLAG_LINEAR) != 0;
+	boolean is_dxt = bitmap->format >= BITMAP_FORMAT_DXT1 && bitmap->format <= BITMAP_FORMAT_DXT5;
+	boolean says_compressed = (bitmap->flags & BITMAP_FLAG_COMPRESSED) != 0;
+	long largest;
 
-	if (bitmap->format < 0 || bitmap->format >= NUMBER_OF_BITMAP_FORMATS || !bitmap_bits_per_pixel[bitmap->format] ||
-		bitmap->type < BITMAP_TYPE_2D || bitmap->type > BITMAP_TYPE_CUBE_MAP ||
-		bitmap->width < 1 || bitmap->height < 1 || bitmap->depth < 1 || bitmap->width > MAXIMUM_BITMAP_DIMENSION ||
-		bitmap->height > MAXIMUM_BITMAP_DIMENSION || bitmap->depth > MAXIMUM_BITMAP_DIMENSION ||
-		bitmap->mipmap_count < 0 || bitmap->mipmap_count > ce_floor_log2(MAX(bitmap->width, MAX(bitmap->height, bitmap->depth))))
+	if (bitmap->format < 0 || bitmap->format >= NUMBER_OF_BITMAP_FORMATS || !bitmap_bits_per_pixel[bitmap->format])
+		return FALSE;
+	if (bitmap->type < BITMAP_TYPE_2D || bitmap->type > BITMAP_TYPE_CUBE_MAP)
+		return FALSE;
+	if (bitmap->width < 1 || bitmap->height < 1 || bitmap->depth < 1 || bitmap->width > MAXIMUM_BITMAP_DIMENSION ||
+		bitmap->height > MAXIMUM_BITMAP_DIMENSION || bitmap->depth > MAXIMUM_BITMAP_DIMENSION)
 	{
 		return FALSE;
 	}
-	if (linear && (compressed_format || bitmap->format == BITMAP_FORMAT_P8_BUMP))
+	largest = MAX(bitmap->width, MAX(bitmap->height, bitmap->depth));
+	if (bitmap->mipmap_count < 0 || bitmap->mipmap_count > ce_floor_log2(largest) || says_compressed != is_dxt)
 		return FALSE;
-	return ((bitmap->flags & BITMAP_FLAG_COMPRESSED) != 0) == compressed_format &&
-		(linear ? bitmap->type == BITMAP_TYPE_2D :
-			power_of_two(bitmap->width) && power_of_two(bitmap->height) && power_of_two(bitmap->depth)) &&
-		(bitmap->type != BITMAP_TYPE_CUBE_MAP || bitmap->width == bitmap->height) &&
-		(unsigned long)bitmap->pixels_size >= pc_bytes;
+	if (is_linear)
+	{
+		if (is_dxt || bitmap->format == BITMAP_FORMAT_P8_BUMP || bitmap->type != BITMAP_TYPE_2D)
+			return FALSE;
+	}
+	else if (!power_of_two(bitmap->width) || !power_of_two(bitmap->height) || !power_of_two(bitmap->depth))
+		return FALSE;
+	if (bitmap->type == BITMAP_TYPE_CUBE_MAP && bitmap->width != bitmap->height)
+		return FALSE;
+	return (unsigned long)bitmap->pixels_size >= pc_bytes;
 }
 
 /* the pixels of every level of it (bitmap_get_pixel_data_size, as Halo PC
