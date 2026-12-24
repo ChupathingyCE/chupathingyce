@@ -27180,7 +27180,9 @@ H3_ALIGN static void level_clusters_read(struct build *build)
 		long set_count = 0;
 		unsigned long sets = 0;
 
-		if (h3_cache_block(build->cache, build->scenario + 0x58, 0x28, &set_count, &sets))
+		/* (Halo 3: ODST's scenario: 0x1C later, 0x74 - h3_campaign.c's H3S_AT. Before, 0x58 read another block there
+		and the mask was anything) */
+		if (h3_cache_block(build->cache, build->scenario + (h3_odst ? 0x74 : 0x58), 0x28, &set_count, &sets))
 		{
 			level_zone_mask_count = 0;
 			for (i = 0; i < set_count; i++)
