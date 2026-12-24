@@ -5237,6 +5237,10 @@ static struct
 } h3s_waves;
 
 /* a squad's family for a wave kind: its name less its last _NN (FALSE: not of that kind) */
+/* (l200: no families at all, only its bare spawn places sq_sur_wave_NN - given a squad template's makeup at the gather,
+h3_characters.c -: those are every kind's one family, "sq_sur_wave") */
+static boolean h3s_wave_bare;
+
 static boolean wave_family(char const *name, short kind, char *family, size_t size)
 {
 	static char const *const prefixes[NUMBER_OF_H3_SURVIVAL_WAVE_KINDS] = { "initial", "wave", "final", "bonus_round" };
@@ -5245,6 +5249,13 @@ static boolean wave_family(char const *name, short kind, char *family, size_t si
 
 	if (strncmp(name, "sq_sur_", 7))
 		return FALSE;
+	if (h3s_wave_bare)
+	{
+		if (strncmp(name, "sq_sur_wave_", 12) || !name[12] || strspn(name + 12, "0123456789") != strlen(name + 12))
+			return FALSE;
+		snprintf(family, size, "sq_sur_wave");
+		return TRUE;
+	}
 	/* (a level's arenas: h100's sq_sur_a_.., sq_sur_b_..; sc130's a_, a2_, b_, b2_ - the wave's group picks between them) */
 	if (kind_at[0] >= 'a' && kind_at[0] <= 'z' && kind_at[1] == '_')
 		kind_at += 2;
@@ -5304,6 +5315,7 @@ static void survival_wave_place(unsigned long group_value, long count, char cons
 	where the group holds none of the kind, the families of its arena before every one) */
 	char arena = 0;
 
+	h3s_wave_bare = FALSE;
 	if (!h3s_wave_member)
 		h3s_wave_member = calloc((size_t)(h3s.squad_count > 0 ? h3s.squad_count : 1), 1);
 	if (!h3s_wave_member)
@@ -5357,6 +5369,12 @@ families:
 		arena = 0;
 		goto families;
 	}
+	if (!family_count && !h3s_wave_bare)
+	{
+		h3s_wave_bare = TRUE;
+		in_group = (group_value >> 29) == 2;
+		goto families;
+	}
 	if (!family_count && kind == _h3_survival_wave_bonus)
 	{
 		in_group = (group_value >> 29) == 2;
@@ -5370,6 +5388,7 @@ families:
 		for (i = 0; i < h3s.squad_count; i++)
 			if (wave_family(h3s.squads[i].name, kind, family, sizeof(family)))
 				named++, made += h3s.squads[i].encounter != NONE || h3s.squads[i].spare;
+		h3s_wave_bare = FALSE;
 		platform_log("h3 survival: %s: no squads for this wave's kind (%d) in %s: nothing placed (%ld of the kind by name, %ld of them made%s)",
 			who, (int)kind, h3s.map, named, made, in_group ? ", the wave's group's alone" : "");
 		return;
@@ -5436,6 +5455,7 @@ families:
 	/* (the bonus round asks each tick while its squads are all up: those that place none not logged) */
 	if (placed > 0 || kind != _h3_survival_wave_bonus)
 		platform_log("h3 survival: %s places a wave: %s, %ld squads of %ld asked, %ld enemies", who, family, placed, count, actors);
+	h3s_wave_bare = FALSE;
 }
 
 static boolean continuous_on(void)
