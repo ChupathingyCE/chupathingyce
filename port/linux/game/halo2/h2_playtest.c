@@ -3776,8 +3776,12 @@ void h2_play_update(void)
 
 				from.z += 0.3f;
 				ahead.x += cosf(move_yaw), ahead.y += sinf(move_yaw), ahead.z += 0.5f;
+				/* (a point ahead outside the BSP is in a wall, not over a drop: he walks on and slides along it -
+				01b's atrium door, its corner between him and the route's next point, refused every step for good.
+				HALO_H2_PLAY_DROPS_WALL_OLD=1: refused as before) */
 				if (collision_test_vector(floor_flags, &from, &down, unit, &collision) &&
-					!collision_test_vector(floor_flags, &ahead, &far_down, unit, &collision))
+					!collision_test_vector(floor_flags, &ahead, &far_down, unit, &collision) &&
+					(scenario_leaf_index_from_point(&ahead) != NONE || getenv("HALO_H2_PLAY_DROPS_WALL_OLD")))
 				{
 					hp.drop_refusals++;
 					if (now - hp.drop_logged > 300 || now < hp.drop_logged)
