@@ -4547,6 +4547,25 @@ real h3_gameplay_neutral_start_rating(struct player_starting_location const *loc
 #include "game/game_engine_playlist.h"
 #include "h3_variants.h"
 
+/* King of the Hill's and Oddball's scores to win are minutes in this engine and points - seconds in the hill or with the
+ball - in Halo 3. A stock King or Oddball started outside Halo 3's lobby (a dedicated server's playlist, the network
+test) on a Halo 3 level plays to the points of the level's own settings: the variant is marked - a byte this engine's
+King and Oddball leave unused - and its score to win counted in seconds (h3_net_score_seconds asks), on every machine. */
+enum
+{
+	H3_SCORE_SECONDS_OFFSET = 2,
+	H3_SCORE_SECONDS_MARK = 0x53,
+};
+
+boolean h3_gameplay_score_in_seconds(void)
+{
+	struct game_variant const *variant = game_engine_get_variant();
+
+	return h3_level_direct_loaded() && variant &&
+		(variant->game_engine_index == game_engine_king || variant->game_engine_index == game_engine_oddball) &&
+		((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] == H3_SCORE_SECONDS_MARK;
+}
+
 /* A Halo 3 level's stock game types play by Halo 3's own default variants of
 them, on every machine alike: how long a killed player waits, the wait a
 suicide adds, and the kills that win a Slayer game. This engine's stock
@@ -4558,9 +4577,10 @@ suicide adds 10 s in all of them. A stock type is known by its game engine, team
 settings, not by its name: a dedicated server's game type file that starts from one and
 only names it or sets its score limit plays Halo 3's too, and a wait the file sets itself
 stays. A variant with other settings (a saved game type's weapons, say) or a game mode's is
-left as it is, and so is a score to win the lobby has set. King's and Oddball's scores to win are left alone: they count in
-seconds from Halo 3's lobby and in this engine's minutes otherwise. The values themselves are read from the level's game
-engine settings (h3_variants.c); the table's are for a level without them. */
+left as it is, and so is a score to win the lobby has set. King's and Oddball's scores to win count in seconds from
+Halo 3's lobby; a stock one started elsewhere takes the level's points and counts them in seconds too (above); one a game
+type file gave its own score stays in this engine's minutes. The values themselves are read from the level's game engine
+settings (h3_variants.c); the table's are for a level without them. */
 void h3_gameplay_variant_defaults(struct game_variant *variant)
 {
 	static struct
@@ -4603,6 +4623,7 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 		struct game_variant built;
 		long stock_score, stock_respawn, stock_suicide;
 		boolean king = stock[k].build == build_game_variant_king;
+		boolean timed = stock[k].settings_type == _h3_variant_king || stock[k].settings_type == _h3_variant_oddball;
 		struct h3_variant_settings const *settings;
 		long score_to_win = stock[k].score_to_win, respawn_seconds = stock[k].respawn_seconds, suicide_seconds = stock[k].suicide_seconds;
 
@@ -4623,6 +4644,8 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 		built.universal_variant.suicide_penalty = variant->universal_variant.suicide_penalty;
 		if (king)
 			built.game_engine_variant.king.moving_hill = variant->game_engine_variant.king.moving_hill;
+		if (timed)
+			((byte *)&built.game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = ((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET];
 		if (memcmp(variant, &built, sizeof(built)))
 			continue;
 		/* (the values are the level's own, read from its game engine settings - h3_variants.c -; the table's where a
@@ -4638,6 +4661,14 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 		/* (a game of Halo 3's lobby has its score to win from the lobby, whatever it is) */
 		if (score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
 			variant->universal_variant.score_to_win = score_to_win;
+		/* (King's and Oddball's: the level's points, counted in seconds from here - unless the lobby counts them so
+		already, or a game type file gave the game its own minutes) */
+		if (timed && settings && settings->score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds() &&
+			!(getenv("HALO_H3_SCORE_SECONDS") && !atoi(getenv("HALO_H3_SCORE_SECONDS"))))
+		{
+			variant->universal_variant.score_to_win = settings->score_to_win;
+			((byte *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = H3_SCORE_SECONDS_MARK;
+		}
 		/* (a wait that is not the stock type's own was set on purpose - a game type file's - and stays) */
 		if (variant->universal_variant.respawn_time == stock_respawn)
 			variant->universal_variant.respawn_time = respawn_seconds * TICKS_PER_SECOND;
@@ -4762,6 +4793,11 @@ boolean h3_gameplay_death_penalized(long killing_player_index, long dead_player_
 boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
 {
 	(void)location;
+	return FALSE;
+}
+
+boolean h3_gameplay_score_in_seconds(void)
+{
 	return FALSE;
 }
 
