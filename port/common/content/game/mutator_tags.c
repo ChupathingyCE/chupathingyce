@@ -42,6 +42,7 @@ they are.
 #include "tag_files/tag_groups.h"
 
 #include "../../../linux/game/mutators.h"
+#include "../../../linux/game/mutator_tag_memory.h"
 #include "../../../linux/game/mutator_tags.h"
 
 #include <stddef.h>
@@ -549,6 +550,11 @@ static boolean mutator_tags_name_set(struct mutator_tag_field const *field, void
 
 long port_mutators_tag_edits(unsigned char *edits, long maximum);
 
+/* ---------- prototypes/CACHE_FILES.C */
+
+void *cache_files_tag_cache(unsigned long *size);
+unsigned long cache_files_tag_data_size(void);
+
 /* ---------- public code */
 
 void mutator_tags_loaded(void)
@@ -841,6 +847,29 @@ boolean mutator_tags_play(byte const *edits, long size)
 	return TRUE;
 }
 
+/* the room a mutator's added tags come from: the free end of the tag cache,
+past the map's own tags. It is inside the Xbox window, which everything an
+Xbox address names must be (risk 1); malloc's memory is not */
+static void mutator_tags_memory_open(void)
+{
+	unsigned long cache_size = 0;
+	byte *cache = (byte *)cache_files_tag_cache(&cache_size);
+	unsigned long used = cache_files_tag_data_size();
+
+	/* the map's tags end where they end, so the free part begins at the next
+	alignment: the allocator aligns against its base, and a base that is not
+	aligned would make every alignment it gives out wrong */
+	used = (used + 63) & ~63UL;
+	if (!cache || !used || used >= cache_size)
+	{
+		/* no map open, or no room past its tags (a console that shares its
+		tag cache: risk 8) */
+		mutator_tag_memory_close();
+		return;
+	}
+	mutator_tag_memory_open(cache + used, cache_size - used);
+}
+
 /* (game.c's new game, before anything of the map makes an object) the
 mutators this game plays, their edits made in the map's tags.
 
@@ -874,6 +903,7 @@ void mutators_new_game(void)
 	}
 	if (global_scenario_get() && global_scenario_get()->type == _scenario_type_main_menu)
 		return;
+	mutator_tags_memory_open();
 	/* (port_mutators.c checked each of them with mutators_tag_edit_check) */
 	size = port_mutators_tag_edits(edits, (long)sizeof(edits));
 	if (!size)

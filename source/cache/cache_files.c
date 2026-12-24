@@ -835,6 +835,17 @@ void *cache_files_tag_cache(
 	return physical_memory_get_tag_cache_base_address();
 }
 
+#ifdef HALO_PORT_MUTATORS
+/* port: how many bytes of the tag cache the open map's tags use. What lies
+past them, to the end of the region, is room the tags a mutator adds are
+taken from (port/linux/game/mutator_tag_memory.c): it is inside the Xbox
+window, as everything an Xbox address names must be */
+unsigned long cache_files_tag_data_size(void)
+{
+	return cache_file_globals.tags_loaded ? (unsigned long)cache_file_globals.header.tag_data_size : 0;
+}
+#endif
+
 /* port: the open map's build (its header's, 0x20 bytes, not always ended),
 for the Shadowrun prototype's two builds' tag caches (shadowrun_mode.c) */
 char const *cache_files_open_build(
