@@ -33,6 +33,14 @@ reads them; nothing of Assembly is in this file. The file formats are our
 readers' (port/linux/game/halo2/h2_cache.c, port/linux/game/ark/h3_cache.c and
 h3_x360.c). Maps are read in place, never written.
 
+--updates (Halo 2): the Xbox's last title update's values instead, one row
+each of port/linux/game/halo2/h2_xbox_tags.c's table, read from the Xbox
+disc's map, the table, and MCC's map side by side (and checked against the
+update's default.xbe at the table's offsets, with --xbe):
+
+  python3 tools/tag_diff.py --title h2 --updates --xbox XBOX_MAPS --mcc MCC_MAPS \\
+      [--xbe UPDATE/default.xbe] lockout beavercreek [-o updates.md]
+
 Not compared: the Xbox's structure BSPs and lightmaps (sbsp, ltmp: loaded one
 at a time into their own room, not in the tag data), the 360's sLdT / MCC's
 Lbsp (the lightmap BSPs, a block on one side and tags on the other), and
@@ -904,16 +912,106 @@ def to_json(all_maps):
     return res
 
 
+UPDATE_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'port', 'linux', 'game', 'halo2',
+                            'h2_xbox_tags.c')
+UPDATE_ROW = re.compile(r"\{ '(.{4})', \"([^\"]+)\", (0x[0-9A-F]+|0), (0x[0-9A-F]+|0), (\d+), (0x[0-9A-F]+), "
+                        r"(-?[0-9.e+-]+)f, (-?[0-9.e+-]+)f, (0x[0-9A-F]+) \}")
+
+
+def update_rows(path=UPDATE_TABLE):
+    """h2_xbox_tags.c's h2x_values: (group, tag, block, element size,
+    element, offset, disc value, update value, default.xbe offset)"""
+    text = open(path).read()
+    text = text[text.index('h2x_values[] ='):]
+    text = text[:text.index('};')]
+    rows = []
+    for m in UPDATE_ROW.finditer(text):
+        g, tag, block, size, element, offset, disc, update, xbe = m.groups()
+        rows.append((g, tag.replace('\\\\', '\\'), int(block, 0), int(size, 0), int(element), int(offset, 0),
+                     float(disc), float(update), int(xbe, 0)))
+    return rows
+
+
+def update_value(source, row):
+    """the float a map has at a row's field; None where it has no such tag"""
+    g, tag, block, size, element, offset = row[:6]
+    found = source.tags.get((g, tag))
+    if not found:
+        return None
+    src, address = found
+    if block:
+        raw = src.read(address + block, 8)
+        if not raw:
+            return None
+        count, elements = struct.unpack('<II', raw)
+        if element >= count:
+            return None
+        address = src.pointer(elements) + element * size
+    raw = src.read(address + offset, 4)
+    return struct.unpack('<f', raw)[0] if raw else None
+
+
+def same_value(a, b):
+    return a is not None and b is not None and abs(a - b) <= 0.0001 * max(1.0, abs(b))
+
+
+def run_updates(xbox_folder, mcc_folder, names, xbe, output):
+    rows = update_rows()
+    maps = [(H2Xbox(xbox_folder, n), H2Mcc(mcc_folder, n)) for n in names]
+    blob = open(xbe, 'rb').read() if xbe else None
+    out = ['# Halo 2: the Xbox disc, its last title update, MCC', '',
+           'Maps: %s. One row per value the update sets (h2_xbox_tags.c).' % ', '.join(names), '',
+           '| tag | field | disc | update | MCC | MCC is |' + (' default.xbe |' if blob else ''),
+           '| --- | --- | ---: | ---: | ---: | --- |' + (' --- |' if blob else '')]
+    tally = collections.Counter()
+    for row in rows:
+        g, tag, block, size, element, offset, disc, update, at = row
+        on_disc = on_mcc = None
+        for x, m in maps:
+            on_disc = on_disc if on_disc is not None else update_value(x, row)
+            on_mcc = on_mcc if on_mcc is not None else update_value(m, row)
+        verdict = 'the update' if same_value(on_mcc, update) else 'the disc' if same_value(on_mcc, disc) else \
+            'not read' if on_mcc is None else 'its own'
+        tally[verdict] += 1
+        if on_disc is not None and not same_value(on_disc, disc):
+            verdict += '; the disc map has %g' % on_disc
+        field = ('block 0x%X[%d] +0x%X' % (block, element, offset)) if block else '+0x%X' % offset
+        line = '| %s %s | %s | %g | %g | %s | %s |' % (g, tag, field, disc, update,
+                                                      '-' if on_mcc is None else '%g' % on_mcc, verdict)
+        if blob:
+            word = struct.unpack_from('<f', blob, at)[0] if at + 4 <= len(blob) else None
+            # (a point the update moves is found by the disc's value: Beaver Creek's)
+            line += ' 0x%X %s |' % (at, 'ok' if same_value(word, update) else
+                                    'ok, the point it moves' if same_value(word, disc) else 'differs')
+        out.append(line)
+    out += ['', ', '.join('%d %s' % (n, k) for k, n in sorted(tally.items())), '']
+    text = '\n'.join(out)
+    if output:
+        with open(output, 'w') as f:
+            f.write(text)
+    else:
+        print(text)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--title', choices=('h2', 'h3'), required=True)
-    ap.add_argument('--plugins', required=True, help='Assembly src/Assembly/Plugins')
+    ap.add_argument('--plugins', help='Assembly src/Assembly/Plugins')
+    ap.add_argument('--updates', action='store_true', help="Halo 2: the title update's values, disc vs update vs MCC")
+    ap.add_argument('--xbe', help="--updates: the title update's default.xbe, its values checked")
     ap.add_argument('--xbox', required=True, help='the Xbox (Halo 2) or 360 (Halo 3) maps folder')
     ap.add_argument('--mcc', required=True, help="MCC's maps folder")
     ap.add_argument('-o', '--output')
     ap.add_argument('--json')
     ap.add_argument('maps', nargs='+')
     a = ap.parse_args()
+    if a.updates:
+        if a.title != 'h2':
+            ap.error('--updates is Halo 2\'s')
+        run_updates(a.xbox, a.mcc, a.maps, a.xbe, a.output)
+        return
+    if not a.plugins:
+        ap.error('--plugins is needed')
     plugins = Plugins(a.plugins, a.title)
     all_maps = collections.OrderedDict()
     for name in a.maps:
