@@ -1088,7 +1088,15 @@ void h3_frame_render(void)
 	}
 	parameters.bloom_point = f->bloom_point;
 	parameters.bloom_inherent = f->bloom_inherent;
-	parameters.bloom_intensity = frame_state.bloom ? f->bloom_intensity * frame_state.bloom_scale : 0.0f;
+	/* (Halo 3: ODST's files: their bloom at 0.3 - HALO_ODST_BLOOM_SCALE, a STAND-IN fitted by eye. At the camera fx's
+	own, Uplift Reserve's daylight went to a milky haze and NMPD's white walls glowed, its bloom point 0 and inherent
+	bloom 1 blooming the whole frame. Halo 3's own levels as before) */
+	{
+		boolean h3_level_odst(void);
+		float odst = h3_level_direct_loaded() && h3_level_odst() ? setting_float("HALO_ODST_BLOOM_SCALE", 0.3f) : 1.0f;
+
+		parameters.bloom_intensity = frame_state.bloom ? f->bloom_intensity * frame_state.bloom_scale * odst : 0.0f;
+	}
 	memcpy(parameters.bloom_colors, f->bloom_colors, sizeof(parameters.bloom_colors));
 	/* the effects' light in the bloom. Halo 3 draws its effects into the frame's high-range light before the
 	bloom chain and its muzzle flashes and explosion fire are sums of light on top
@@ -1103,6 +1111,14 @@ void h3_frame_render(void)
 	bloom's source through the same threshold (d3d8_gl.c); HALO_H3_EFFECTS_BLOOM 1, the x4 gone; the particles' own
 	mark (its full-frame copy) only with HALO_H3_EFFECTS_BLOOM_PARTICLES=1, a test) */
 	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 1.0f);
+	/* (ODST's files: a muzzle flash's light into the bloom at a quarter - HALO_ODST_EFFECTS_BLOOM, a STAND-IN fitted by
+	eye: the silenced SMG's flash blew out a third of the view) */
+	{
+		boolean h3_level_odst(void);
+
+		if (h3_level_direct_loaded() && h3_level_odst())
+			parameters.effects_bloom *= setting_float("HALO_ODST_EFFECTS_BLOOM", 0.25f);
+	}
 	{
 		static int bloom_all = -1;
 

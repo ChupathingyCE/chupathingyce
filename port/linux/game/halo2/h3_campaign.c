@@ -257,6 +257,7 @@ enum
 	_h3s_volume_test_object, /* (volume_test_object(s) of a player: as volume_test_players; of another object: not known) */
 	_h3s_unit_in_vehicle,   /* (the player in a vehicle - any: this engine does not name Halo 3's vehicles -; NOT in one: false) */
 	_h3s_vehicle_test_seat, /* (its unit, the third argument: as unit_in_vehicle) */
+	_h3s_vehicle_test_seat_unit, /* (ODST's files alone: vehicle_test_seat's) */
 	_h3s_device_set_position, /* (device_set_position(_immediate): the device's position as the scripts set it, kept here) */
 	_h3s_device_get_position, /* (a device's position the scripts set: known; one they never set - the player's switch -: not known) */
 	_h3s_script_finished,   /* (script_finished, script_started: a dormant script woken - and ended -) */
@@ -346,7 +347,7 @@ static struct
 	{ "volume_test_object", _h3s_volume_test_object }, { "volume_test_objects", _h3s_volume_test_object },
 	{ "volume_test_objects_all", _h3s_volume_test_object },
 	{ "unit_in_vehicle", _h3s_unit_in_vehicle }, { "vehicle_test_seat", _h3s_vehicle_test_seat },
-	{ "vehicle_test_seat_list", _h3s_vehicle_test_seat },
+	{ "vehicle_test_seat_list", _h3s_vehicle_test_seat }, { "vehicle_test_seat_unit", _h3s_vehicle_test_seat_unit },
 	{ "device_set_position", _h3s_device_set_position }, { "device_set_position_immediate", _h3s_device_set_position },
 	{ "device_get_position", _h3s_device_get_position },
 	{ "kill_volume_enable", _h3s_kill_volume }, { "kill_volume_disable", _h3s_kill_volume },
@@ -3277,6 +3278,7 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		*value = h3s.group_value[group];
 		return TRUE;
 	}
+	case _h3s_vehicle_test_seat_unit:
 	case _h3s_unit_in_vehicle:
 	case _h3s_vehicle_test_seat:
 	{
@@ -3289,6 +3291,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
 		struct object_datum *object;
 
+		/* (ODST: vehicle_test_seat_unit - its vehicle, seat and unit as vehicle_test_seat's. Not known, Oni Alpha
+		Site's (sc130's) level_exit took the player to the Pelican and ended the level at its tick 8. Halo 3's
+		files: not known, as before. HALO_ODST_SEAT_UNIT=0: not known) */
+		if (function == _h3s_vehicle_test_seat_unit)
+		{
+			if (!h3s_odst || (getenv("HALO_ODST_SEAT_UNIT") && !atoi(getenv("HALO_ODST_SEAT_UNIT"))))
+				return FALSE;
+			function = _h3s_vehicle_test_seat;
+		}
 		if (function == _h3s_vehicle_test_seat)
 		{
 			unit = unit ? expression_at(expression_next(unit)) : NULL;
