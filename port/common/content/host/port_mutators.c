@@ -97,8 +97,12 @@ elements, options and [death]).
 6 now that poses are played. The formats under it that this build does not
 play in full — an add-on's (3 and 4) and a script's (5) — are refused by
 their own keys instead, with a line naming what is missing, which says more
-than the format number would */
-#define MUTATORS_FORMAT 6
+than the format number would.
+
+7 now that options, decals, every tag of a group (tag = '*', and a where),
+and "all" elements are played. Its deaths and explosions are refused by their
+own kinds until object_death.c and explosion_decals.c are in */
+#define MUTATORS_FORMAT 7
 
 #define MAXIMUM_MUTATORS 64
 #define MAXIMUM_MUTATOR_FOLDER_LENGTH 64
@@ -522,6 +526,65 @@ static void copy_read(struct port_mutator *mutator, const char *path, const char
 		edit_write(mutator, path, _tag_edit_copy, group, tag, field, from, 0., elements, element_count, append));
 }
 
+/* a number an option scales ({ value = 45, option = "speed" }): written at the
+option's default, checked at its least and most too, so that no percent the
+host may pick puts the field out of its range, and kept so that the host's
+percent scales it (port_mutators_tag_edits) */
+static void option_read(struct port_mutator *mutator, const char *path, const char *group, const char *tag,
+	const char *field, toml_datum_t table)
+{
+	char reason[MAXIMUM_REFUSAL_LENGTH];
+	char check[MAXIMUM_REFUSAL_LENGTH - 24];
+	toml_datum_t option = toml_seek(table, "option");
+	const struct port_mutator_option *found = NULL;
+	double number = 0.;
+	long edit_at;
+	long index;
+
+	for (index = 0; index < table.u.tab.size; index++)
+		if (strcmp(table.u.tab.key[index], "value") && strcmp(table.u.tab.key[index], "option"))
+		{
+			refuse(mutator, path, "a number an option scales has a value and an option, and nothing else");
+			return;
+		}
+	if (!edit_number_read(toml_seek(table, "value"), &number, 1, mutator, path))
+		return;
+	for (index = 0; option.type == TOML_STRING && index < mutator->option_count; index++)
+		if (!strcmp(mutator->options[index].id, option.u.s))
+			found = &mutator->options[index];
+	if (!found)
+	{
+		refuse(mutator, path, "a number of its is scaled by an option it does not have ([[option]])");
+		return;
+	}
+	if (mutator->scaled_edit_count == MAXIMUM_SCALED_EDITS_PER_MUTATOR)
+	{
+		refuse(mutator, path, "more of its numbers are scaled by options than a mutator may");
+		return;
+	}
+	edit_at = edit_write(mutator, path, _tag_edit_number, group, tag, field, "",
+		number * (double)found->fallback / 100., NULL, 0, 0);
+	if (edit_at < 0)
+		return;
+	/* at the option's least and most, then back to its default */
+	for (index = 0; index < 2; index++)
+	{
+		long percent = index ? found->maximum : found->minimum;
+
+		edit_number_write(mutator->tag_edits + edit_at + MUTATOR_EDIT_NUMBER_OFFSET, number * (double)percent / 100.);
+		if (!mutators_tag_edit_check(mutator->tag_edits + edit_at, mutator->tag_edit_size - edit_at, check,
+			sizeof(check)))
+		{
+			snprintf(reason, sizeof(reason), "at %ld%%, %s", percent, check);
+			refuse(mutator, path, reason);
+			return;
+		}
+	}
+	edit_number_write(mutator->tag_edits + edit_at + MUTATOR_EDIT_NUMBER_OFFSET,
+		number * (double)found->fallback / 100.);
+	scaled_edit_add(mutator, path, edit_at, number, option);
+}
+
 /* the fields of one [[tags]] table, or of one of its blocks' elements
 ([tags.triggers.0]), by the path mutator_tags.c reads */
 static void fields_read(struct port_mutator *mutator, const char *path, const char *group, const char *tag,
@@ -535,7 +598,7 @@ static void fields_read(struct port_mutator *mutator, const char *path, const ch
 		toml_datum_t value = table.u.tab.value[index];
 		char field[TAG_EDIT_PATH_LENGTH];
 
-		if (!strcmp(key, "group") || !strcmp(key, "tag"))
+		if (!prefix[0] && (!strcmp(key, "group") || !strcmp(key, "tag") || !strcmp(key, "where")))
 			continue;
 		if (snprintf(field, sizeof(field), "%s%s", prefix, key) >= (int)sizeof(field))
 		{
@@ -544,11 +607,13 @@ static void fields_read(struct port_mutator *mutator, const char *path, const ch
 		}
 		if (value.type == TOML_TABLE)
 		{
-			/* a block's elements copied, else a block's element by index or
-			name ([tags.triggers.0]) */
-			if (value.u.tab.size && (!strcmp(value.u.tab.key[0], "from") ||
-				(value.u.tab.size > 1 && !strcmp(value.u.tab.key[1], "from"))))
+			/* a block's elements copied, a number an option scales, else a
+			block's element by index or name ([tags.triggers.0]) or a
+			structure's parts (color_lower_bound.red) */
+			if (toml_seek(value, "from").type != TOML_UNKNOWN)
 				copy_read(mutator, path, group, tag, field, value);
+			else if (toml_seek(value, "option").type != TOML_UNKNOWN)
+				option_read(mutator, path, group, tag, field, value);
 			else
 			{
 				char deeper[TAG_EDIT_PATH_LENGTH];
@@ -635,11 +700,120 @@ static void tags_read(struct port_mutator *mutator, toml_datum_t tags, const cha
 			refuse(mutator, path, "a tag of its is named by more than a tag edit may hold");
 			return;
 		}
-		mutator->tag_count++;
-		fields_read(mutator, path, group.u.s, name.u.s, "", tag);
+		/* which of every tag of the group (tag = '*') it edits: those of one
+		value of an enum field (where = { type = ["scratch", "burn"] }), or of
+		projectiles, those a weapon fires (where = { fired = true }). It goes in
+		the tag's name, as mutator_tags.c reads it ("*?type=scratch,burn",
+		"*?fired") */
+		{
+			char tag_name[TAG_EDIT_NAME_LENGTH];
+			toml_datum_t where = toml_seek(tag, "where");
+
+			text_copy(tag_name, sizeof(tag_name), name.u.s, 0);
+			if (where.type != TOML_UNKNOWN)
+			{
+				toml_datum_t one;
+
+				if (strcmp(name.u.s, "*") || where.type != TOML_TABLE || where.u.tab.size != 1)
+				{
+					refuse(mutator, path, "a where is of every tag of a group (tag = '*'), and names one field");
+					return;
+				}
+				one = where.u.tab.value[0];
+				if (!strcmp(where.u.tab.key[0], "fired"))
+				{
+					if (one.type != TOML_BOOLEAN || !one.u.boolean)
+					{
+						refuse(mutator, path, "a where of fired is true");
+						return;
+					}
+					text_copy(tag_name, sizeof(tag_name), "*?fired", 0);
+				}
+				else
+				{
+					long value;
+
+					if (one.type != TOML_ARRAY || !one.u.arr.size)
+					{
+						refuse(mutator, path, "a where names a field and a list of its values");
+						return;
+					}
+					snprintf(tag_name, sizeof(tag_name), "*?%s=", where.u.tab.key[0]);
+					for (value = 0; value < one.u.arr.size; value++)
+					{
+						if (one.u.arr.elem[value].type != TOML_STRING)
+						{
+							refuse(mutator, path, "a where's values are names");
+							return;
+						}
+						if (value)
+							strncat(tag_name, ",", sizeof(tag_name) - strlen(tag_name) - 1);
+						strncat(tag_name, one.u.arr.elem[value].u.s, sizeof(tag_name) - strlen(tag_name) - 1);
+					}
+				}
+			}
+			mutator->tag_count++;
+			fields_read(mutator, path, group.u.s, tag_name, "", tag);
+		}
 		if (mutator->refusal[0])
 			return;
 	}
+}
+
+/* [death]: what a unit of a group does as it dies, as an edit of its own
+(_tag_edit_death): its group is the objects' ("biped"), its tag the effect
+made where it dies (or none), its text what becomes of the body ("vanish",
+or "stays") */
+static void death_read(struct port_mutator *mutator, toml_datum_t death, const char *path)
+{
+	toml_datum_t objects, effect, body;
+	long index;
+
+	if (death.type != TOML_TABLE)
+	{
+		refuse(mutator, path, "its death is not a table ([death])");
+		return;
+	}
+	for (index = 0; index < death.u.tab.size; index++)
+		if (strcmp(death.u.tab.key[index], "objects") && strcmp(death.u.tab.key[index], "effect") &&
+			strcmp(death.u.tab.key[index], "body"))
+		{
+			refuse(mutator, path, "its death names its objects, an effect and its body, nothing else");
+			return;
+		}
+	objects = toml_seek(death, "objects");
+	effect = toml_seek(death, "effect");
+	body = toml_seek(death, "body");
+	if (objects.type != TOML_STRING || (effect.type != TOML_UNKNOWN && effect.type != TOML_STRING) ||
+		(body.type != TOML_UNKNOWN && body.type != TOML_STRING))
+	{
+		refuse(mutator, path, "its death names its objects, and an effect and its body by name");
+		return;
+	}
+	edit_check_last(mutator, path, edit_write(mutator, path, _tag_edit_death, objects.u.s,
+		effect.type == TOML_STRING ? effect.u.s : "", "", body.type == TOML_STRING ? body.u.s : "stays", 0.,
+		NULL, 0, 0));
+}
+
+/* [explosion]: the decal every explosion leaves, as big as its blast, as an
+edit of its own (_tag_edit_explosion): its tag the decal's name */
+static void explosion_read(struct port_mutator *mutator, toml_datum_t explosion, const char *path)
+{
+	toml_datum_t decal;
+
+	if (explosion.type != TOML_TABLE)
+	{
+		refuse(mutator, path, "its explosion is not a table ([explosion])");
+		return;
+	}
+	decal = toml_seek(explosion, "decal");
+	if (decal.type != TOML_STRING || explosion.u.tab.size != 1)
+	{
+		refuse(mutator, path, "its explosion names a decal, and nothing else");
+		return;
+	}
+	edit_check_last(mutator, path, edit_write(mutator, path, _tag_edit_explosion, "decal", decal.u.s, "", "", 0.,
+		NULL, 0, 0));
 }
 
 static void options_read(struct port_mutator *mutator, toml_datum_t options, const char *path)
@@ -847,6 +1021,12 @@ static int mutator_parse(struct port_mutator *mutator, const char *path, char *t
 	value = toml_seek(result.toptab, "pose");
 	if (value.type != TOML_UNKNOWN && !mutator->refusal[0])
 		poses_read(mutator, value, path);
+	value = toml_seek(result.toptab, "death");
+	if (value.type != TOML_UNKNOWN && !mutator->refusal[0])
+		death_read(mutator, value, path);
+	value = toml_seek(result.toptab, "explosion");
+	if (value.type != TOML_UNKNOWN && !mutator->refusal[0])
+		explosion_read(mutator, value, path);
 	/* the add-ons, the placements and the scripts wait for their phases of
 	the port: say so plainly rather than play a mutator in part. An add-on's
 	weapon names no placement (a weapon is given, not placed), so the addon
@@ -859,9 +1039,6 @@ static int mutator_parse(struct port_mutator *mutator, const char *path, char *t
 			refuse(mutator, path, "it adds an add-on, which this build does not play yet");
 		else if (toml_seek(result.toptab, "script").type != TOML_UNKNOWN)
 			refuse(mutator, path, "it runs a script, which this build does not play yet");
-		else if (toml_seek(result.toptab, "death").type != TOML_UNKNOWN ||
-			toml_seek(result.toptab, "explosion").type != TOML_UNKNOWN)
-			refuse(mutator, path, "it changes a death or an explosion, which this build does not play yet");
 	}
 	if (!mutator->refusal[0] && !mutator->key_count && !mutator->tag_edit_count)
 		refuse(mutator, path, "it changes nothing this build plays");
