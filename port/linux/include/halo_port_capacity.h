@@ -346,12 +346,26 @@ The desktop builds draw up to 32767 (the count is a short), with twice the
 dynamic triangles, so the BSP's do not leave the rest of a frame's draws
 none. Only what is drawn changes: nothing reaches the network or the game
 state. Android's guest build and the Xbox builds keep the Xbox's, as does a
-console with HALO_CONSOLE_XBOX_RENDER_SIZES. */
+console with HALO_CONSOLE_XBOX_RENDER_SIZES.
+
+A Halo 3 level holds its instanced geometry as level surfaces, and one view
+of Ghost Town takes in more than 32767 of them: the farthest clusters were
+left undrawn. The 64-bit desktop builds with the Halo 2 and Halo 3 modes
+hold 131072 a frame (the count a long there, render/render.h) and four
+times the dynamic triangles; a Halo 3 level alone draws past 32767, every
+other game stops where a build without the modes does
+(RENDERED_ENVIRONMENT_SURFACES_LIMIT). */
 
 #if !(defined(HALO_ANDROID) && !defined(HALO_64BIT)) && !defined(HALO_XBOX_CONSOLE) && \
 	!defined(HALO_CONSOLE_XBOX_RENDER_SIZES)
+#if defined(HALO_HALO2) && defined(HALO_64BIT) && !defined(HALO_ANDROID) && !defined(HALO_CONSOLE) && \
+	!defined(HALO_SWITCH_CONSOLE) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_VITA) && !defined(HALO_PSP)
+#define HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES 131072 /* (16384) */
+#define HALO_PORT_MAXIMUM_DYNAMIC_TRIANGLES 262144 /* (32768) */
+#else
 #define HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES 32767 /* (16384) */
 #define HALO_PORT_MAXIMUM_DYNAMIC_TRIANGLES 65536 /* (32768) */
+#endif
 #else
 #define HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES 16384 /* (16384) */
 #define HALO_PORT_MAXIMUM_DYNAMIC_TRIANGLES 32768 /* (32768) */
