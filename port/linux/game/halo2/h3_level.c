@@ -20914,6 +20914,69 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 			}
 		}
 	}
+	/* (ODST: a level's prop draws each region's one permutation, as the game does - its "default",
+	else "base", else the first. Every mesh of every permutation was drawn: Mombasa's breakable
+	scenery - its pieces and broken states modelled around the whole one - stood as slabs and
+	shards at odd angles over the street. Halo 3's own levels as before.
+	HALO_ODST_PERMUTATIONS=0: every mesh, as before) */
+	else if (h3_odst && !build->menu_level && prop->geometry.mesh_count > 0 && env_float("HALO_ODST_PERMUTATIONS", 1.0f) != 0.0f)
+	{
+		long region_count = 0, r, left = 0;
+		unsigned long regions = 0;
+
+		mesh_left_out = calloc((size_t)prop->geometry.mesh_count, 1);
+		if (mesh_left_out && h3_cache_block(cache, t.address + 0xC, 0x10, &region_count, &regions))
+		{
+			unsigned char *kept = calloc((size_t)prop->geometry.mesh_count, 1);
+
+			for (r = 0; kept && r < region_count; r++)
+			{
+				long permutation_count = 0, j, chosen = 0;
+				unsigned long permutations = 0;
+
+				if (!h3_cache_block(cache, regions + 0x10 * (unsigned long)r + 4, 0x18, &permutation_count, &permutations) || permutation_count < 1)
+					continue;
+				for (j = permutation_count - 1; j >= 0; j--)
+				{
+					char const *text = h3_cache_string(cache, h3_cache_read32(cache, permutations + 0x18 * (unsigned long)j));
+
+					if (text && !strcmp(text, "base"))
+						chosen = j;
+				}
+				for (j = permutation_count - 1; j >= 0; j--)
+				{
+					char const *text = h3_cache_string(cache, h3_cache_read32(cache, permutations + 0x18 * (unsigned long)j));
+
+					if (text && !strcmp(text, "default"))
+						chosen = j;
+				}
+				for (j = 0; j < permutation_count; j++)
+				{
+					unsigned char const *p = h3_cache_at(cache, permutations + 0x18 * (unsigned long)j, 0x18);
+					short first = p ? read16(p + 4) : NONE, n = p ? read16(p + 6) : 0, k2;
+
+					for (k2 = 0; first >= 0 && k2 < n; k2++)
+					{
+						if (first + k2 >= prop->geometry.mesh_count)
+							continue;
+						if (j == chosen)
+							kept[first + k2] = 1;
+						else
+							mesh_left_out[first + k2] = 1;
+					}
+				}
+			}
+			for (r = 0; kept && r < prop->geometry.mesh_count; r++)
+			{
+				if (kept[r])
+					mesh_left_out[r] = 0;
+				left += mesh_left_out[r];
+			}
+			free(kept);
+		}
+		if (left && getenv("HALO_H3_PROP_LOG"))
+			platform_log("h3 level: prop %s: %ld meshes of other permutations left out", prop->name, left);
+	}
 	saved_shaders = build->material_shader;
 	saved_count = build->material_count;
 	build->material_shader = shaders;
@@ -24875,6 +24938,23 @@ H3_ALIGN static boolean level_gather(struct build *build)
 								f->visr_color[c] = d[4 + 2 - c] / 255.0f * intensity;
 							f->visr_radius = h3_cache_readf(cache, v.address + 4);
 							f->visr_valid = TRUE;
+							/* (the five classes' colors, each its intensity's: h3_frame_visr_class) */
+							{
+								int cl;
+
+								for (cl = 0; cl < 5; cl++)
+								{
+									unsigned long cat = v.address + 0x50 + 0x38 * cl;
+									unsigned long csize = 0, cbytes = 0;
+									unsigned char const *cd = h3_cache_data(cache, cat, &csize, &cbytes) && csize >= 8 ? h3_cache_at(cache, cbytes, 8) : NULL;
+									float ci = h3_cache_readf(cache, cat + 0x2C);
+
+									for (c = 0; c < 3; c++)
+										f->visr_classes[cl][c] = cd ? cd[4 + 2 - c] / 255.0f * ci : 0.0f;
+									platform_log("h3 level: VISR class %d: %.2f %.2f %.2f (intensity %.2f)", cl, f->visr_classes[cl][0], f->visr_classes[cl][1],
+										f->visr_classes[cl][2], ci);
+								}
+							}
 							platform_log("h3 level: VISR (%s): the environment's outline %.2f %.2f %.2f, radius %.1f",
 								h3_cache_tag_name(cache, vmdx), f->visr_color[0], f->visr_color[1], f->visr_color[2], f->visr_radius);
 						}
@@ -24890,7 +24970,10 @@ H3_ALIGN static boolean level_gather(struct build *build)
 							f->visr_minimum = h3_cache_readf(cache, x.address + 0x10);
 							f->visr_maximum = h3_cache_readf(cache, x.address + 0x14);
 							f->visr_exposure_valid = f->visr_minimum <= f->visr_maximum;
-							platform_log("h3 level: VISR camera fx %s: exposure %.2f..%.2f", xn, f->visr_minimum, f->visr_maximum);
+							/* (its exposure's target, 0x18, as the level's camera fx has it) */
+							f->visr_target = h3_cache_readf(cache, x.address + 0x18);
+							platform_log("h3 level: VISR camera fx %s: exposure %.2f..%.2f, flags %08lx, stops %.2f, target %.2f", xn, f->visr_minimum, f->visr_maximum,
+								(unsigned long)h3_cache_read32(cache, x.address), h3_cache_readf(cache, x.address + 4), f->visr_target);
 							break;
 						}
 					}
@@ -27119,7 +27202,9 @@ H3_ALIGN static void level_clusters_read(struct build *build)
 		long set_count = 0;
 		unsigned long sets = 0;
 
-		if (h3_cache_block(build->cache, build->scenario + 0x58, 0x28, &set_count, &sets))
+		/* (Halo 3: ODST's scenario: 0x1C later, 0x74 - h3_campaign.c's H3S_AT. Before, 0x58 read another block there
+		and the mask was anything) */
+		if (h3_cache_block(build->cache, build->scenario + (h3_odst ? 0x74 : 0x58), 0x28, &set_count, &sets))
 		{
 			level_zone_mask_count = 0;
 			for (i = 0; i < set_count; i++)
@@ -27391,6 +27476,9 @@ static struct
 	{ "\\warthog\\", 'vehi', "vehicles\\warthog\\warthog" },
 	{ "\\ghost\\", 'vehi', "vehicles\\ghost\\ghost_mp" },
 	{ "\\mongoose\\", 'vehi', "vehicles\\ghost\\ghost_mp" },
+	/* (Halo 3: ODST's health packs - its walls' medkits, health_pack_small/medium/large: the kit's, which heals the
+	body as ODST's do. Its files' alone: h3_stand_in) */
+	{ "\\powerups\\health_pack\\", 'eqip', "powerups\\health pack" },
 };
 
 enum
@@ -27473,7 +27561,15 @@ H3_ALIGN static long h3_stand_in(char const *path)
 	for (i = 0; path && i < H3_STAND_IN_COUNT; i++)
 	{
 		if (strstr(path, h3_stand_ins[i].h3))
+		{
+			/* (HALO_ODST_HEALTH_PACKS=0: none, as before) */
+			if (!strcmp(h3_stand_ins[i].h3, "\\powerups\\health_pack\\") &&
+				(!h3_odst || (getenv("HALO_ODST_HEALTH_PACKS") && !atoi(getenv("HALO_ODST_HEALTH_PACKS")))))
+			{
+				return NONE;
+			}
 			return i;
+		}
 	}
 	return NONE;
 }
@@ -28171,6 +28267,10 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 				memcpy(o + 8, ng->items[i].position, 12);
 				writef(o + 0x14, ng->items[i].yaw);
 				o[0x24] = 0xFF;
+				/* (Halo 3: ODST's health packs hang in their wall mounts, as its files place them: the levitate bit
+				of the placement's flags, equipment.c. Before, none was made) */
+				if (kind && h3_odst && ng->items[i].path != NONE && strstr(ng->paths[ng->items[i].path], "\\powerups\\health_pack\\"))
+					write16(o + 0x22, 1);
 			}
 		}
 	}
@@ -28356,8 +28456,14 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 		"objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief", "objects\\characters\\masterchief\\masterchief"
 	};
 	static char const *const elites[] = { "objects\\characters\\elite\\mp_elite\\mp_elite" };
-	char const *const *models = elite ? elites : spartans;
-	size_t model_count = elite ? sizeof(elites) / sizeof(elites[0]) : sizeof(spartans) / sizeof(spartans[0]);
+	static char const *const rookies[] = { "objects\\characters\\odst_recon\\odst_recon" };
+	/* (Halo 3: ODST's files: the Rookie's own - odst_recon's model's damage info is at 0x94, a block more before it
+	than Halo 3's; its biped's jump at 0x2F0, camera 0x310 (crouching 0x318), collision 0x3A8. Its landings' times
+	read none there, left the cyborg's. HALO_ODST_PLAYER_RULES=0: Halo CE's, as before) */
+	boolean odst = h3_odst && !elite && !(getenv("HALO_ODST_PLAYER_RULES") && !atoi(getenv("HALO_ODST_PLAYER_RULES")));
+	unsigned long damage_info = odst ? 0x94 : 0x88;
+	char const *const *models = odst ? rookies : elite ? elites : spartans;
+	size_t model_count = odst ? 1 : elite ? sizeof(elites) / sizeof(elites[0]) : sizeof(spartans) / sizeof(spartans[0]);
 	struct h3_player_rules rules;
 	struct h3_cache_tag t;
 	unsigned long info = 0, biped_root, coll_root, coll_id;
@@ -28369,7 +28475,7 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 	for (i = 0; i < model_count && model == NONE; i++)
 		model = h3_cache_find_tag(build->cache, 0x686C6D74UL, models[i]);
 	if (model == NONE || !h3_cache_tag_get(build->cache, model, &t) || !t.address ||
-		!h3_cache_block(build->cache, t.address + 0x88, 0xA4, &count, &info) || count < 1)
+		!h3_cache_block(build->cache, t.address + damage_info, 0xA4, &count, &info) || count < 1)
 	{
 		platform_log("h3 level: the player's damage rules: no Halo 3 player model's damage info here: Halo CE's stay");
 		return;
@@ -28403,6 +28509,17 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 		if (tag != NONE && h3_cache_tag_get(build->cache, tag, &b) && b.address && !(getenv("HALO_H3_PLAYER_BIPED") && !atoi(getenv("HALO_H3_PLAYER_BIPED"))))
 		{
 			rules.have_biped = TRUE;
+			if (odst)
+			{
+				rules.jump = h3_cache_readf(build->cache, b.address + 0x2F0);
+				rules.camera_standing = h3_cache_readf(build->cache, b.address + 0x310);
+				rules.camera_crouching = h3_cache_readf(build->cache, b.address + 0x318);
+				rules.height_standing = h3_cache_readf(build->cache, b.address + 0x3A8);
+				rules.height_crouching = h3_cache_readf(build->cache, b.address + 0x3AC);
+				rules.radius = h3_cache_readf(build->cache, b.address + 0x3B0);
+			}
+			else
+			{
 			rules.jump = h3_cache_readf(build->cache, b.address + 0x2C8);
 			rules.soft_landing_time = h3_cache_readf(build->cache, b.address + 0x2CC);
 			rules.hard_landing_time = h3_cache_readf(build->cache, b.address + 0x2D0);
@@ -28415,6 +28532,7 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 			rules.height_standing = h3_cache_readf(build->cache, b.address + 0x340);
 			rules.height_crouching = h3_cache_readf(build->cache, b.address + 0x344);
 			rules.radius = h3_cache_readf(build->cache, b.address + 0x348);
+			}
 			platform_log("h3 level: the player's biped from %s: jump %.2f, landings %.2f/%.2f s at %.2f/%.2f..%.2f (death %.2f), camera %.3f/%.3f,"
 				" height %.3f/%.3f radius %.3f", h3_cache_tag_name(build->cache, tag), rules.jump, rules.soft_landing_time, rules.hard_landing_time,
 				rules.soft_landing, rules.hard_landing, rules.hard_landing_maximum, rules.death_landing, rules.camera_standing,
@@ -30634,6 +30752,19 @@ part_sandbox_done:
 					if (start_count)
 					{
 						memcpy(o, h[count], 16);
+						/* (tests: HALO_ODST_START=x,y,z,facing-degrees puts an ODST level's first start there) */
+						if (count == 0 && h3_odst && getenv("HALO_ODST_START"))
+						{
+							float p4[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+							if (sscanf(getenv("HALO_ODST_START"), "%f,%f,%f,%f", &p4[0], &p4[1], &p4[2], &p4[3]) >= 3)
+							{
+								writef(o, p4[0]);
+								writef(o + 4, p4[1]);
+								writef(o + 8, p4[2]);
+								writef(o + 12, p4[3] / 57.29578f);
+							}
+						}
 						if (!ng->multiplayer)
 							platform_log("h3 level: player start %ld at %.2f %.2f %.2f facing %.1f", count, readf(o), readf(o + 4),
 								readf(o + 8), readf(o + 12) * 57.29578f);

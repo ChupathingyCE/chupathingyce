@@ -37,6 +37,8 @@ Xenia:
   @equip gp script FILE    FILE's "TICKS COMMAND" lines, each that many ticks on
   @equip gp armed FILE     the same, once the player holds a weapon in a game
   @equip gp hold B N       the pad's buttons B ("@aim pad"'s) held N game ticks
+  @equip gp die            the player killed
+  @equip gp killai         every living biped not a player's killed (a test's way through a Firefight wave)
 */
 
 #include "cseries.h"
@@ -3812,6 +3814,29 @@ static boolean gp_test_command(char const *command)
 		if (unit->unit.player_index != NONE && player_control_get(0))
 			player_control_get(0)->desired_grenade_index = (short)cur;
 		platform_log("gp: grenades %d %d %d %d, current %d", f, pl, sp, fb, cur);
+	}
+	else if (!strcmp(command, "die"))
+		unit_kill(unit_index);
+	else if (!strcmp(command, "killai"))
+	{
+		/* ("killai": every unit not a player's killed - a test's way through a wave) */
+		struct object_iterator iterator;
+		struct object_datum *other;
+		long killed = 0;
+
+		object_iterator_new(&iterator, _object_mask_unit, 0);
+		while ((other = object_iterator_next(&iterator)) != NULL)
+		{
+			struct unit_datum *u = (struct unit_datum *)other;
+
+			if (iterator.index != unit_index && u->unit.player_index == NONE && !TEST_FLAG(other->object.flags, _object_dead_bit) &&
+				other->object.body_vitality > 0.0f && other->object.type == _object_type_biped)
+			{
+				unit_kill(iterator.index);
+				killed++;
+			}
+		}
+		platform_log("gp %ld killai: %ld killed", (long)game_time_get(), killed);
 	}
 	else if (!strcmp(command, "nades"))
 		gp.nades = !gp.nades;
