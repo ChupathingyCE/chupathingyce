@@ -1825,6 +1825,18 @@ static void effect_generate_part(
 			damage.direction = *world_forward;
 
 			area_of_effect_cause_damage(&damage, NONE);
+#ifdef HALO_PORT_MUTATORS
+			/* port: and the decal a mutator's [explosion] leaves, as big as the
+			blast (port/linux/game/explosion_decals.c). After the damage, so a
+			harmless effect, skipped above, leaves none. Nothing while no mutator
+			has one */
+			{
+				extern void explosion_decal_found(long damage_definition_index, real_point3d const *point,
+					real_vector3d const *forward);
+
+				explosion_decal_found(part_definition->reference.index, world_point, world_forward);
+			}
+#endif
 			break;
 		}
 

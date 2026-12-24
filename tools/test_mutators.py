@@ -175,6 +175,7 @@ def test_phase_one_corpus():
 
 
 TAGS_SOURCE = ROOT / "port/common/content/game/mutator_tags.c"
+STOCK = ROOT / "port/assets/mutators"
 
 
 def c_enum_names(header, prefix):
@@ -219,10 +220,12 @@ def allowlist():
                 parts = [part.strip() for part in arguments.replace("\n", " ").split(",")]
                 if macro == "MUTATOR_FLAGS_FIELD":
                     names[parts[0].strip('"')] = ("flags", None)
-                elif macro in ("MUTATOR_SUB_FIELD", "MUTATOR_SUB_REFERENCE_FIELD"):
+                elif macro in ("MUTATOR_SUB_FIELD", "MUTATOR_SUB_REFERENCE_FIELD", "MUTATOR_SUB_ENUM_FIELD"):
                     names[parts[2]] = ("value", None)
                 elif macro == "MUTATOR_SUB_ARRAY_FIELD":
                     names[parts[2]] = ("array", None)
+                elif macro == "MUTATOR_ARRAY_FIELD":
+                    names[parts[1]] = ("array", None)
                 elif macro == "MUTATOR_SUB_BLOCK_FIELD":
                     names[parts[2]] = ("block", parts[-1])
                 elif macro == "MUTATOR_BLOCK_FIELD":
@@ -236,12 +239,16 @@ def allowlist():
 
 
 def edit_paths(table, prefix=""):
-    """The paths a [[tags]] table edits, and whether each is a copy."""
+    """The paths a [[tags]] table edits, and whether each is a copy. A where
+    picks the tags and is no field; a number an option scales
+    ({ value, option }) is one value, not a table of two."""
     for key, value in table.items():
-        if key in ("group", "tag"):
+        if not prefix and key in ("group", "tag", "where"):
             continue
         if isinstance(value, dict) and "from" in value:
             yield prefix + key, True
+        elif isinstance(value, dict) and "option" in value:
+            yield prefix + key, False
         elif isinstance(value, dict):
             yield from edit_paths(value, f"{prefix}{key}.")
         else:
@@ -249,18 +256,21 @@ def edit_paths(table, prefix=""):
 
 
 def test_stock_mutators_are_in_the_allowlist():
-    """Every field the mutators this build plays sets is one it may set.
+    """Every field the stock mutators set is one this build may set.
 
-    A field missing from the allowlist refuses the whole mutator, since a
-    mutator stops at its first refusal: so this walks every path of every
-    played mutator, rather than taking its groups as a sample."""
-    repo = Path(os.environ.get("MUTATOR_REPO", DEFAULT_REPO))
-    if not mutator_folders(repo):
-        pytest.skip(f"no mutators in {repo}")
+    The stock mutators are the ones that ship (port/assets/mutators), so they
+    are walked rather than the repository's. A field missing from the
+    allowlist refuses the whole mutator, since a mutator stops at its first
+    refusal: so this walks every path of every one, rather than taking its
+    groups as a sample. (The [death] and [explosion] are no field of a tag:
+    the server test plays them.)"""
+    stock = sorted(STOCK.glob("*/mutator.toml"))
+    assert stock, f"no stock mutators in {STOCK}"
     groups, fields = allowlist()
     missing = []
-    for name in ("accurized_ma5b", "revolved_plasma_rifle"):
-        with open(repo / name / "mutator.toml", "rb") as stream:
+    for toml_path in stock:
+        name = toml_path.parent.name
+        with open(toml_path, "rb") as stream:
             mutator = tomllib.load(stream)
         for entry in mutator.get("tags", []):
             definition = groups.get(entry["group"])
@@ -276,7 +286,7 @@ def test_stock_mutators_are_in_the_allowlist():
                         ok = False
                         break
                     if kind == "block":
-                        index += 2  # the element, then a field of it
+                        index += 2  # the element (or "all"), then a field of it
                         here = sub
                         continue
                     # a value or an array (whose element ends the path) ends it
@@ -311,7 +321,7 @@ def test_stock_mutators_are_played_by_the_server(tmp_path):
     (data / "playlists").mkdir(parents=True)
     (data / "maps").symlink_to(maps)
     shutil.copy(ROOT / "server/playlists/bloodgulch.txt", data / "playlists")
-    stock = ["accurized_ma5b", "big_head", "revolved_plasma_rifle"]
+    stock = ["accurized_ma5b", "big_head", "paintball", "revolved_plasma_rifle"]
     environment = dict(os.environ, HALO_DATA_ROOT=str(data), HALO_SAVE_ROOT=str(tmp_path / "saves"),
                        HALO_DEDICATED="playlists/bloodgulch.txt", HALO_DEDICATED_PUBLIC="false",
                        HALO_DEDICATED_CONSOLE="false", HALO_MUTATORS=",".join(stock))

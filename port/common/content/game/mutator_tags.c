@@ -50,6 +50,8 @@ they are.
 #include "../../../linux/game/mutator_tag_memory.h"
 #include "../../../linux/game/mutator_tags.h"
 #include "../../../linux/game/object_pose.h"
+#include "../../../linux/game/object_death.h"
+#include "../../../linux/game/explosion_decals.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -1019,6 +1021,8 @@ void mutator_tags_loaded(void)
 	mutator_tags.undo_count = 0;
 	mutator_tags.tags_loaded_since = TRUE;
 	object_pose_clear();
+	object_death_clear();
+	explosion_decal_clear();
 	/* the mutators found the first time any map's tags load, which is the
 	main menu's (ui.map) as the game starts: so the stock mutators are written
 	into stock_mutators for a player to find before a game is ever played, as
@@ -1032,6 +1036,8 @@ void mutator_tags_unloaded(void)
 	mutator_tags.undo_count = 0;
 	mutator_tags.tags_loaded_since = TRUE;
 	object_pose_clear();
+	object_death_clear();
+	explosion_decal_clear();
 }
 
 void mutator_tags_undo(void)
@@ -1085,14 +1091,33 @@ int mutators_tag_edit_check(byte const *edit, long size, char *reason, unsigned 
 			snprintf(reason, (size_t)reason_size, "one of its tag edits is of a kind this build does not know");
 		return 0;
 	}
-	/* the kinds the later phases add */
-	if (kind == _mutator_tag_edit_death || kind == _mutator_tag_edit_explosion)
+	/* a death names an object group, an effect or none, and its body; an
+	explosion names a decal */
+	if (kind == _mutator_tag_edit_death)
 	{
-		if (reason && reason_size)
-			snprintf(reason, (size_t)reason_size,
-				"it sets %s, which this build does not play yet",
-				kind == _mutator_tag_edit_death ? "a death" : "an explosion's decal");
-		return 0;
+		if (object_pose_group_tag(group) == NONE)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "a death names the objects %s, which no unit is", group);
+			return 0;
+		}
+		if (!text || (strcmp(text, "vanish") && strcmp(text, "stays")))
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "a death's body vanishes or stays");
+			return 0;
+		}
+		return 1;
+	}
+	if (kind == _mutator_tag_edit_explosion)
+	{
+		if (!tag || !tag[0])
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "an explosion names the decal it leaves");
+			return 0;
+		}
+		return 1;
 	}
 	/* a pose names an object group and a node, not a field of a tag */
 	if (kind == _mutator_tag_edit_pose)
@@ -1407,6 +1432,47 @@ boolean mutator_tags_play(byte const *edits, long size)
 			mutator_tags.made++;
 			continue;
 		}
+		/* a death: its units' group, its effect (or none), its body */
+		if (kind == _mutator_tag_edit_death)
+		{
+			char why[160];
+			long effect_index = tag[0] ? tag_loaded('effe', tag) : NONE;
+
+			why[0] = 0;
+			if (tag[0] && effect_index == NONE)
+			{
+				mutator_tags_pass_over(group, tag, path, "the map has no such effect");
+				continue;
+			}
+			if (!object_death_add(object_pose_group_tag(group), effect_index, !strcmp(text, "vanish"), why,
+				sizeof(why)))
+			{
+				mutator_tags_pass_over(group, tag, path, why[0] ? why : "the death could not be made");
+				continue;
+			}
+			mutator_tags.made++;
+			continue;
+		}
+		/* an explosion's decal, drawn at its own larger radius scaled to each
+		blast's */
+		if (kind == _mutator_tag_edit_explosion)
+		{
+			long decal_index = tag_loaded('deca', tag);
+			struct mutator_decal_definition const *decal;
+
+			if (decal_index == NONE)
+			{
+				mutator_tags_pass_over(group, tag, path, "the map has no such decal");
+				continue;
+			}
+			decal = (struct mutator_decal_definition const *)tag_get('deca', decal_index);
+			if (!decal)
+				continue;
+			explosion_decal_add(decal_index, decal->radius_lower_bound > decal->radius_upper_bound ?
+				decal->radius_lower_bound : decal->radius_upper_bound);
+			mutator_tags.made++;
+			continue;
+		}
 		if (!group_entry)
 			continue;
 		/* every tag of the group (tag = '*'), or those a where takes: each that
@@ -1528,6 +1594,12 @@ void mutators_new_game(void)
 	mutator_tags_undo();
 	mutator_tags.made = 0;
 	mutator_tags.passed_over = 0;
+	/* the last game's poses, deaths and explosion forgotten: this game's are
+	made again below. (They were cleared only when a map's tags loaded, so a
+	second game on the same map would have posed every head twice) */
+	object_pose_clear();
+	object_death_clear();
+	explosion_decal_clear();
 	/* a client plays the host's, not its own, and until Delta carries them
 	(the plan's phase 4) that means none: a client playing its own against a
 	host's would desync. A host plays its own, as GulchCE's does. The main

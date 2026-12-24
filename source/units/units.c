@@ -2917,11 +2917,27 @@ void unit_died(
 		}
 
 		unit->unit.time_of_death = game_time_get();
-#ifdef HALO_PORT_RAGDOLLS
-		/* port: the body may go limp, a ragdoll's pose drawn for it from the
-		next tick (port/linux/game/ragdolls.c; only the picture) */
-		ragdolls_unit_died(unit_index);
+		{
+			boolean body_vanished = FALSE;
+
+#ifdef HALO_PORT_MUTATORS
+			/* port: a mutator's death played at it (port/linux/game/object_death.c:
+			a paintball game's player teleported out), first, so that a body it
+			takes away does not also go limp below. Nothing while no mutator has
+			one */
+			extern boolean object_death_found(long unit_index);
+
+			body_vanished = object_death_found(unit_index);
 #endif
+#ifdef HALO_PORT_RAGDOLLS
+			/* port: the body may go limp, a ragdoll's pose drawn for it from the
+			next tick (port/linux/game/ragdolls.c; only the picture); not a body
+			a mutator's death has taken away, which is no longer drawn */
+			if (!body_vanished)
+				ragdolls_unit_died(unit_index);
+#endif
+			(void)body_vanished;
+		}
 	}
 
 	unit->unit.flags &= ~(
