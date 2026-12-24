@@ -283,6 +283,17 @@ long player_models_first_profile(void)
 	if (held && held_changes == changes)
 		return held_index;
 	profile_index = player_ui_get_player1_last_used_profile_index();
+	/* (a game started with no profile in use - a test's, a host's straight
+	from the command line - has the engine's memory of the last one cleared
+	as the map loads (player_ui_remember_player1_profile with none in use):
+	the folder the save keeps for it, then) */
+	if (profile_index == NONE)
+	{
+		char directory[0x100] = { 0 };
+
+		if (saved_game_file_retrieve_player1_last_used_profile_directory(directory) && directory[0])
+			profile_index = saved_game_file_find_profile_index_for_directory_path(directory, _saved_game_file_type_player_profile);
+	}
 	/* (none chosen yet, and the memory card holds one profile: that one) */
 	if (profile_index == NONE)
 	{
