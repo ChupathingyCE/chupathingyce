@@ -240,6 +240,21 @@ boolean h3_appearance_profile_set(long profile_index, struct h3_appearance const
 
 	if (profile_index == NONE || !h3_appearance_valid(appearance))
 		return FALSE;
+	/* (Halo 3's name is the profile's own, as both front ends show it: kept as it is now, not as it was when the look was
+	first kept - a profile renamed since kept its old name for Halo 3's Delta card) */
+	{
+		struct player_profile profile;
+		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+		int k;
+
+		if (player_profile_get(profile_index, &profile) && profile.player_name[0])
+		{
+			for (k = 0; k < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1 && profile.player_name[k]; k++)
+				name[k] = profile.player_name[k] >= 0x20 && profile.player_name[k] < 0x80 ? (char)profile.player_name[k] : '?';
+			name[k] = 0;
+			title_profile_set(profile_index, TITLE_PROFILE_HALO3, "name", name);
+		}
+	}
 	if (!title_profile_set(profile_index, TITLE_PROFILE_HALO3, "model", appearance->model ? "elite" : "spartan"))
 		return FALSE;
 	snprintf(text, sizeof(text), "%s %s %s %s", appearance->armor[0], appearance->armor[1], appearance->armor[2], appearance->armor[3]);
@@ -441,6 +456,17 @@ static int h3_appearance_region_part(char const *name)
 	return NONE;
 }
 
+/* whether a model's permutation is the armour named: MCC's files name theirs "mp_cqb" where the Xbox 360's say
+"cqb" (and the menus keep the name without "mp_"), so either side's "mp_" is let go of */
+static boolean h3_appearance_armor_same(char const *permutation, char const *wanted)
+{
+	if (!strncmp(permutation, "mp_", 3))
+		permutation += 3;
+	if (!strncmp(wanted, "mp_", 3))
+		wanted += 3;
+	return !strcmp(permutation, wanted);
+}
+
 void h3_appearance_update(void)
 {
 	struct data_iterator iterator;
@@ -481,8 +507,29 @@ void h3_appearance_update(void)
 
 			for (p = 1; part != NONE && p < region->permutations.count; p++)
 			{
-				if (!strcmp(TAG_BLOCK_GET_ELEMENT(&region->permutations, p, struct model_region_permutation)->name, appearance.armor[part]))
+				if (h3_appearance_armor_same(TAG_BLOCK_GET_ELEMENT(&region->permutations, p, struct model_region_permutation)->name, appearance.armor[part]))
 					wanted = (byte)p;
+			}
+			/* (a part this map has no permutation of - MCC's armour on the Xbox 360's files, say -: its base) */
+			if (part != NONE && !wanted && strcmp(appearance.armor[part], "base") && h3_appearance_log())
+			{
+				static unsigned long told[16];
+				long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) & 15;
+
+				if (r < 32 && !(told[slot] >> r & 1))
+				{
+					told[slot] |= 1UL << r;
+					char names[400];
+					size_t used = 0;
+					long q;
+
+					names[0] = 0;
+					for (q = 0; q < region->permutations.count && used + 40 < sizeof(names); q++)
+						used += (size_t)snprintf(names + used, sizeof(names) - used, " %s",
+							TAG_BLOCK_GET_ELEMENT(&region->permutations, q, struct model_region_permutation)->name);
+					platform_log("h3 appearance: player %ld's %s: no %s in this map, its base (it has%s)", slot, region->name,
+						appearance.armor[part], names);
+				}
 			}
 			if (object->object.region_permutations[r] != wanted)
 			{
