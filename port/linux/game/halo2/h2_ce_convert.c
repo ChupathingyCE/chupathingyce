@@ -201,6 +201,8 @@ static void bitmaps_convert(struct h2_ce_map_tags const *tags, unsigned char *ta
 	/* (its color plate is the tools' alone, which no map's player reads:
 	none, wherever the map or its resource left it) */
 	memset(tag + BITMAP_COLOR_PLATE_DATA_OFFSET, 0, TAG_DATA_BYTES);
+	if (!bitmap)
+		return;
 	for (k = 0; k < count; k++, bitmap += BITMAP_BYTES)
 	{
 		uint16_t flags = h2_ce_u16(bitmap + BITMAP_FLAGS_OFFSET);
@@ -257,6 +259,8 @@ static void sound_convert(struct h2_ce_map_tags const *tags, unsigned char *soun
 		unsigned char *permutation = h2_ce_tags_block(tags, range + PITCH_RANGE_PERMUTATIONS_OFFSET, PERMUTATION_BYTES,
 			&count);
 
+		if (!permutation)
+			continue;
 		for (k = 0; k < count; k++, permutation += PERMUTATION_BYTES)
 		{
 			short own = (short)h2_ce_u16(permutation + PERMUTATION_COMPRESSION_OFFSET);

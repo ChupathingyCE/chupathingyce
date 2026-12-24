@@ -129,13 +129,19 @@ unsigned char *h2_ce_tags_block(
 	uint32_t element_size,
 	uint32_t *count)
 {
-	*count = h2_ce_u32(field);
-	if (*count == 0 || *count > MAXIMUM_ELEMENTS)
+	uint32_t elements = h2_ce_u32(field);
+	unsigned char *first;
+
+	/* (a block that is empty, too long or not all in the tags is no block:
+	its count is 0 whenever this gives NULL) */
+	*count = 0;
+	if (elements == 0 || elements > MAXIMUM_ELEMENTS ||
+		!(first = h2_ce_tags_at(tags, h2_ce_u32(field + 4), elements * element_size)))
 	{
-		*count = 0;
 		return NULL;
 	}
-	return h2_ce_tags_at(tags, h2_ce_u32(field + 4), *count * element_size);
+	*count = elements;
+	return first;
 }
 
 unsigned char *h2_ce_tags_instance(

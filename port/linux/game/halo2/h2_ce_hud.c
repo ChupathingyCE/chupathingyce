@@ -222,6 +222,8 @@ static void block_elements(struct hud_pass *pass, unsigned char const *block, ui
 	uint32_t count, k;
 	unsigned char *element = h2_ce_tags_block(pass->tags, block, element_size, &count);
 
+	if (!element)
+		return;
 	for (k = 0; k < count; k++, element += element_size)
 		placement_convert(pass, element + offset, element + offset + ELEMENT_BITMAP_OFFSET, TRUE);
 }
@@ -233,11 +235,15 @@ static void block_items(struct hud_pass *pass, unsigned char const *block, uint3
 	uint32_t count, k;
 	unsigned char *items = h2_ce_tags_block(pass->tags, block, WEAPON_HUD_ITEMS_BYTES, &count);
 
+	if (!items)
+		return;
 	for (k = 0; k < count; k++, items += WEAPON_HUD_ITEMS_BYTES)
 	{
 		uint32_t item_count, i;
 		unsigned char *item = h2_ce_tags_block(pass->tags, items + WEAPON_HUD_ITEMS_OFFSET, item_size, &item_count);
 
+		if (!item)
+			continue;
 		for (i = 0; i < item_count; i++, item += item_size)
 			placement_convert(pass, item, items + WEAPON_HUD_ITEMS_BITMAP_OFFSET, FALSE);
 	}
@@ -269,7 +275,7 @@ static void weapon_hud(struct hud_pass *pass, unsigned char *hud)
 		unsigned char *number = h2_ce_tags_block(pass->tags, hud + WEAPON_HUD_NUMBERS_OFFSET, WEAPON_HUD_NUMBER_BYTES,
 			&count);
 
-		for (k = 0; k < count; k++, number += WEAPON_HUD_NUMBER_BYTES)
+		for (k = 0; number && k < count; k++, number += WEAPON_HUD_NUMBER_BYTES)
 			placement_convert(pass, number + WEAPON_HUD_ELEMENT_OFFSET, NULL, TRUE);
 	}
 	block_items(pass, hud + WEAPON_HUD_CROSSHAIRS_OFFSET, CROSSHAIR_ITEM_BYTES);
@@ -287,6 +293,8 @@ static void grenade_hud(struct hud_pass *pass, unsigned char *hud)
 	if (pass->mcc)
 		placement_convert(pass, hud + GRENADE_HUD_NUMBERS_OFFSET, NULL, TRUE);
 	item = h2_ce_tags_block(pass->tags, hud + GRENADE_HUD_OVERLAY_ITEMS_OFFSET, OVERLAY_ITEM_BYTES, &count);
+	if (!item)
+		return;
 	for (i = 0; i < count; i++, item += OVERLAY_ITEM_BYTES)
 		placement_convert(pass, item, hud + GRENADE_HUD_OVERLAY_BITMAP_OFFSET, FALSE);
 }
