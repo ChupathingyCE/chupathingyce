@@ -27673,6 +27673,12 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 
 		h3_gametypes_territories_clear(h3_cache_tag_name(cache, h3_cache_find_tag(cache, 'scnr', NULL)));
 	}
+	{
+		/* (the level's built-in game variants and trait sets: h3_variants.c) */
+		void h3_variants_level_read(struct h3_cache *cache);
+
+		h3_variants_level_read(cache);
+	}
 	if (getenv("HALO_H3_NO_NETGAME"))
 		return;
 	/* the palettes' paths (the weapons' and equipment's, then the vehicles') */
