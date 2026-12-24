@@ -106,11 +106,10 @@ and one of its own levels */
 #define HALO3_FILES_MODE_ID_MCC "halo3_mcc"
 #define HALO3_FILES_MODE_ID_XBOX360 "halo3_xbox360"
 /* Halo 3's own levels by their files' names, its campaign's and its
-multiplayer maps': none is the name of a level of Halo 2, ODST, Reach or
-Halo 4 (Halo 2's zanzibar, lockout and midship, which Halo 3 reused, are
-left out). MCC's Halo 3 and ODST headers may be alike, so a Halo 3 folder
-also holds one of these (Project Ark's ark_files.c); a disc image's maps
-folder too (xiso.c) */
+multiplayer maps': none is the name of another game's level (Halo 2's
+zanzibar, lockout and midship, which Halo 3 reused, are left out). A Halo 3
+folder holds one of these (halo2_files.c, Project Ark's ark_files.c), and
+so does a Halo 3 disc image's maps folder (xiso.c) */
 #define HALO3_FILES_LEVELS \
 	"010_jungle.map", "020_base.map", "030_outskirts.map", "040_voi.map", "050_floodvoi.map", \
 	"070_waste.map", "100_citadel.map", "110_hc.map", "120_halo.map", \
