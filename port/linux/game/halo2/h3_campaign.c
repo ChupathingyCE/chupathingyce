@@ -3639,7 +3639,7 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		*value = (float)h3s.zone_set;
 		return h3s.zone_set != NONE;
 	case _h3s_insertion_point:
-		*value = getenv("HALO_H3_INSERTION") ? (float)atoi(getenv("HALO_H3_INSERTION")) : h3_survival_asked() ? (float)survival_insertion() : 0.0f;
+		*value = h3_insertion_asked() != NONE ? (float)h3_insertion_asked() : h3_survival_asked() ? (float)survival_insertion() : 0.0f;
 		return TRUE;
 	case _h3s_one:
 		*value = 1.0f;

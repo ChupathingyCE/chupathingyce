@@ -20,8 +20,8 @@ reader lands the stand-ins below are used, each one a named constant here
 and nowhere else; HALO_H3_SURVIVAL_LIVES=n sets the starting lives for a
 test.
 
-Switches: HALO_H3_SURVIVAL=1 (asked for: hidden, ODST levels only),
-HALO_H3_SURVIVAL_LOG=1.
+Picked from Halo 3: ODST's menu (FIREFIGHT, h3_menu_basic.c: h3_survival_pick)
+or, for tests, HALO_H3_SURVIVAL=1 (ODST levels only); HALO_H3_SURVIVAL_LOG=1.
 */
 
 #include "cseries.h"
@@ -62,11 +62,31 @@ static boolean log_on(void)
 	return on != 0;
 }
 
+/* (the menu's pick: h3_survival_pick) */
+static boolean h3v_picked;
+static long h3v_picked_insertion = NONE;
+
 boolean h3_survival_asked(void)
 {
 	char const *setting = getenv("HALO_H3_SURVIVAL");
 
-	return setting && atoi(setting) != 0 && h3_level_odst();
+	return (h3v_picked || (setting && atoi(setting) != 0)) && h3_level_odst();
+}
+
+void h3_survival_pick(boolean on, long insertion)
+{
+	h3v_picked = on;
+	h3v_picked_insertion = on ? insertion : NONE;
+	platform_log("h3 survival: %s from the menu (insertion point %ld)", on ? "Firefight picked" : "the campaign picked", h3v_picked_insertion);
+}
+
+long h3_insertion_asked(void)
+{
+	char const *setting = getenv("HALO_H3_INSERTION");
+
+	if (setting && setting[0])
+		return atoi(setting);
+	return h3v_picked ? h3v_picked_insertion : NONE;
 }
 
 void h3_survival_begin(void)
@@ -538,6 +558,8 @@ boolean h3_survival_statement(char const *name, float const *arguments, long cou
 #else
 
 boolean h3_survival_asked(void) { return FALSE; }
+void h3_survival_pick(boolean on, long insertion) { (void)on; (void)insertion; }
+long h3_insertion_asked(void) { return NONE; }
 void h3_survival_begin(void) { }
 boolean h3_survival_names(char const *name) { (void)name; return FALSE; }
 boolean h3_survival_value(char const *name, float const *arguments, long count, float *value) { (void)name; (void)arguments; (void)count; (void)value; return FALSE; }
