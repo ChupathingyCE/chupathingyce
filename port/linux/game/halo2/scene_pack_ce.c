@@ -533,7 +533,7 @@ boolean scene_pack_ce_source_check(
 			continue;
 		}
 		/* (the resource maps it takes tags from must be there) */
-		used = h2_ce_map_resource_maps_used(&file.source, &identity);
+		used = h2_ce_map_resource_maps_needed(&identity);
 		hash = fnv_bytes(0xCBF29CE484222325ULL, header, sizeof(header));
 		{
 			unsigned char size_bytes[4];

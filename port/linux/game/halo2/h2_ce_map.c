@@ -56,16 +56,10 @@ enum
 	tag instance */
 	TAG_HEADER_BYTES = 0x28,
 	TAG_HEADER_INSTANCES_OFFSET = 0x00,
-	TAG_HEADER_COUNT_OFFSET = 0x0c,
-	TAG_HEADER_SIGNATURE_OFFSET = 0x24,
-	TAG_HEADER_SIGNATURE = 0x74616773, /* 'tags' */
 	INSTANCE_BYTES = 0x20,
 	INSTANCE_GROUP_OFFSET = 0x00,
 	INSTANCE_NAME_OFFSET = 0x10,
 	INSTANCE_ADDRESS_OFFSET = 0x14,
-	INSTANCE_EXTERNAL_OFFSET = 0x18,
-	/* where Custom Edition's tags are linked (cache_files.c) */
-	CE_TAGS_ADDRESS = 0x40440000,
 	MAXIMUM_TAGS = 0x10000,
 
 	GROUP_BITMAP = 0x6269746d, /* 'bitm' */
@@ -227,51 +221,17 @@ boolean h2_ce_map_identify(
 	return TRUE;
 }
 
-uint32_t h2_ce_map_resource_maps_used(
-	struct cache_file_source *source,
+uint32_t h2_ce_map_resource_maps_needed(
 	struct h2_ce_map_identity const *identity)
 {
-	/* (a few instances at a time: the map's tags are not read whole here) */
-	enum { INSTANCES_AT_ONCE = 128 };
-	unsigned char header[TAG_HEADER_BYTES];
-	unsigned char instances[INSTANCES_AT_ONCE * INSTANCE_BYTES];
-	uint32_t address, offset, count, first, used = 0;
-
-	if (identity->mcc || !source->read(source->context, identity->tag_data_offset, TAG_HEADER_BYTES, header) ||
-		h2_ce_u32(header + TAG_HEADER_SIGNATURE_OFFSET) != TAG_HEADER_SIGNATURE)
-	{
+	/* (the bloodgulch.map the kit takes is Custom Edition's own, which
+	takes tags from all three of its resource maps: its bitmaps, its sounds
+	and its strings and fonts. MCC's map holds its tags whole. Which of a
+	map's tags a resource map holds is the game's check's to say, as it
+	reads them, ce_resources.c) */
+	if (identity->mcc)
 		return 0;
-	}
-	address = h2_ce_u32(header + TAG_HEADER_INSTANCES_OFFSET);
-	count = h2_ce_u32(header + TAG_HEADER_COUNT_OFFSET);
-	offset = address - CE_TAGS_ADDRESS;
-	if (address < CE_TAGS_ADDRESS || count == 0 || count > MAXIMUM_TAGS || offset > identity->tag_data_size ||
-		count * INSTANCE_BYTES > identity->tag_data_size - offset)
-	{
-		return 0;
-	}
-	for (first = 0; first < count; first += INSTANCES_AT_ONCE)
-	{
-		uint32_t some = count - first < INSTANCES_AT_ONCE ? count - first : INSTANCES_AT_ONCE;
-		uint32_t index;
-
-		if (!source->read(source->context, identity->tag_data_offset + offset + first * INSTANCE_BYTES,
-			some * INSTANCE_BYTES, instances))
-		{
-			return 0;
-		}
-		for (index = 0; index < some; index++)
-		{
-			unsigned char const *instance = instances + index * INSTANCE_BYTES;
-			uint32_t group = h2_ce_u32(instance + INSTANCE_GROUP_OFFSET);
-
-			if (!h2_ce_u32(instance + INSTANCE_EXTERNAL_OFFSET))
-				continue;
-			used |= 1UL << (group == GROUP_BITMAP ? _resource_map_bitmaps : group == GROUP_SOUND ?
-				_resource_map_sounds : _resource_map_locale);
-		}
-	}
-	return used;
+	return (1UL << _resource_map_bitmaps) | (1UL << _resource_map_sounds) | (1UL << _resource_map_locale);
 }
 
 boolean h2_ce_map_load(

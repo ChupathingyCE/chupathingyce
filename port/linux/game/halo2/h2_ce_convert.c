@@ -15,10 +15,11 @@ made the Xbox's, in the reader's own memory, before they move:
   flags moved up to a chicago shader's, the rest padding - as the game
   makes a Custom Edition map's when it loads (ce_models.c,
   ce_shaders_tags_loaded);
-- bitmaps: each made a bitmap not yet drawn, of its own tag (bitmaps.map
-  keeps the tag index of whatever map it was built with): no texture cache
-  block, no hardware texture or pixels in memory; and the tag given no
-  color plate, which only the tools read. An unswizzled,
+- bitmaps: each bitmap points back at the tag that holds it now, by this
+  map's handle (one copied in from bitmaps.map came with another map's),
+  and is marked as never yet drawn: its runtime fields (texture cache
+  index, hardware format, base address) emptied. The tag's color plate,
+  which only the tools read, is emptied too. An unswizzled,
   uncompressed 2D bitmap without mipmaps whose sides are not powers of two
   is laid out as a linear one, which is how this build draws such sides
   (Halo: CE Anniversary's HUD message icons, rebuilt by Invader, are not
@@ -33,8 +34,8 @@ made the Xbox's, in the reader's own memory, before they move:
   buffer size), the sound the Xbox's compression and rate, and what cannot
   be made so - a permutation of another compression than its sound's
   Ogg Vorbis, Halo PC's IMA ADPCM, ADPCM that is not whole blocks, PCM that
-  is not whole frames - silent (its sizes 0) or, for a whole sound, no
-  pitch ranges, which the game neither plays nor loads;
+  is not whole frames - silent (its sizes 0) or, for a whole sound, left
+  with no pitch ranges, so there is nothing of it to play;
 - effects: their flags read as the Xbox's, as the game reads a Custom
   Edition or MCC map's (ce_effect_flags.h: Gearbox moved "must be
   deterministic" up a bit);

@@ -120,9 +120,9 @@ char const *h2_ce_tags_name(struct h2_ce_map_tags const *tags, int32_t index);
 whose tag data is in the file; FALSE if not */
 boolean h2_ce_map_identify(struct cache_file_source *source, struct h2_ce_map_identity *identity);
 
-/* the resource maps a Custom Edition map's tags are in (1 << each
-resource_map_type), from its tag index; 0 for MCC's */
-uint32_t h2_ce_map_resource_maps_used(struct cache_file_source *source, struct h2_ce_map_identity const *identity);
+/* the resource maps the kit's map needs beside it (1 << each
+resource_map_type): all three for Custom Edition's, none for MCC's */
+uint32_t h2_ce_map_resource_maps_needed(struct h2_ce_map_identity const *identity);
 
 /* the map's tags into buffer (room bytes), checked by the game's reader of
 its kind: Custom Edition's by its checks (path, as the game opens it, and
