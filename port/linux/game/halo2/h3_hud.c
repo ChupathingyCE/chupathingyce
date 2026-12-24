@@ -67,6 +67,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_level.h"
 #include "h3_cache.h"
 #include "h3_spartan.h"
+#include "h3_survival.h"
 #include "h3_equipment.h"
 #include "h3_medals.h"
 #include "h3_forge_ui.h"
@@ -3681,6 +3682,14 @@ int h3_hud_draw(
 		values.state[CHUD_STATE_ODST_PDA] = 0x0006;
 		values.state[CHUD_STATE_UNIT] |= 0x0100;
 		values.state[CHUD_STATE_GRENADES] = (unsigned short)(0x0F00 | (values.body < 0.999f ? 0x001C : 0));
+		/* (Firefight, h3_survival.c: the game engine word's survival bit - 0x8000; infection 0x1000, VIP 0x0800 and
+		juggernaut 0x0100 by the widgets that ask them - and the show word's 0x40, the two survival_state asks.
+		HALO_ODST_SURVIVAL_HUD=0: not shown) */
+		if (h3_survival_state()->on && !(h3_hud_setting("HALO_ODST_SURVIVAL_HUD") && !atoi(h3_hud_setting("HALO_ODST_SURVIVAL_HUD"))))
+		{
+			values.state[0] |= 0x8000;
+			values.state[0x0E / 2] |= 0x0040;
+		}
 	}
 
 	/* (tests: HALO_H3_HUD_BACKDROP=RRGGBB, the view filled with a colour
