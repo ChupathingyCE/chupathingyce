@@ -135,8 +135,11 @@ def test_a_server_logs_no_lights_or_mixer_lines():
     assert mixer.index("browser_headless()") < mixer.index('platform_log("audio: the mixer took')
 
 
-def test_the_halo2_hud_asks_its_size_only_where_the_setting_is():
-    assert 'config_default("display.hud_scale", known, sizeof(known)) ? (real)config_real("display.hud_scale") : 1.0f' in HUD
+def test_the_halo2_hud_size_is_a_registered_setting():
+    # (registered, so the read never logs "no such setting", a server's too)
+    assert 'value = (real)config_real("display.hud_scale");' in HUD
+    config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
+    assert '{ "display.hud_scale", _config_real, "1.0", "HALO_HUD_SCALE"' in config
 
 
 def test_the_quick_start_covers_halo2_and_halo3_servers():
