@@ -370,6 +370,43 @@ other game stops where a build without the modes does
 #define HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES 16384 /* (16384) */
 #define HALO_PORT_MAXIMUM_DYNAMIC_TRIANGLES 32768 /* (32768) */
 #endif
+/* ---------- a Halo 3 level's room
+
+Halo 3 mode makes a level from the player's map as it loads: its tags and
+its structure BSP go into the tag cache, and the BSP holds the level's
+instanced geometry as its own surfaces and vertices. Two sizes bound what
+a level can hold, both fixed when the game starts: the tag cache
+(cache/physical_memory_map.h, the game state right above it) and the
+surfaces a structure BSP may have (render/render.h, which sizes the
+per-surface flags).
+
+At 96 MB and 393216 surfaces three of the larger multiplayer levels did
+not fit with all of their instanced geometry, and pieces of them were
+missing. The 64-bit desktop clients, whose window is 1 GB of address space
+backed only where it is written (port/linux/src/platform.h), keep
+HALO_PORT_H3_TAG_CACHE_SIZE of it for the tag cache and hold
+HALO_PORT_H3_SURFACES_PER_STRUCTURE surfaces: room for every level's own
+count, with nothing left out. A level takes memory only for what it
+holds, so one that fit before uses what it did. The level maker has no
+budget of its own there (HALO_PORT_H3_WHOLE_LEVELS): what a level's data
+hold is what is made, and one that would still pass the room is made
+smaller as before.
+
+The other builds - 32-bit ones, the dedicated server with its 512 MB
+window, the consoles and handhelds - keep the sizes they had. */
+
+#if defined(HALO_HALO2) && defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_ANDROID) && \
+	!defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SWITCH_CONSOLE) && \
+	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_VITA) && !defined(HALO_PSP) && !defined(HALO_IOS) && \
+	!defined(HALO_TVOS) && !defined(HALO_WINDOW_REBASE) && !defined(HALO_WINDOW_TRANSLATED)
+#define HALO_PORT_H3_WHOLE_LEVELS
+#define HALO_PORT_H3_TAG_CACHE_SIZE 0x10000000UL
+#define HALO_PORT_H3_SURFACES_PER_STRUCTURE 0x100000
+#else
+#define HALO_PORT_H3_TAG_CACHE_SIZE 0x6000000UL
+#define HALO_PORT_H3_SURFACES_PER_STRUCTURE 0x60000
+#endif
+
 /* the dynamic triangles of a console above its memory baseline
 (halo_console_memory.h): the desktop builds' 65536, in its index buffer
 (192 KB more), made at the start; the baseline's stay the Xbox's */

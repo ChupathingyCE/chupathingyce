@@ -267,8 +267,17 @@ enum
 	and its surfaces (this engine's most: the PC tier's 524288 a structure
 	BSP, halo_port_capacity.h - the Xbox's 131072 left out 16 to 340
 	instances of nine levels, their geometry missing: Longshore's BSP is
-	361236 surfaces, 502917 vertices with all of them) */
+	361236 surfaces, 502917 vertices with all of them). The 64-bit desktop
+	clients' larger tag cache and structure BSP (halo_port_capacity.h, a
+	Halo 3 level's room) take a level's own count, whatever it is: no vertex
+	budget there, the tag cache's room alone bounds a make (level_make_fitted).
+	At 900000 Icebox stopped 376 instances short, and Waterfall and Edge,
+	made again smaller for the 96 MB, 278 and 68 */
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+	DEFAULT_VERTEX_BUDGET = 0x7FFFFFFF,
+#else
 	DEFAULT_VERTEX_BUDGET = 900000,
+#endif
 	MAXIMUM_BSP_SURFACES = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD,
 	/* (the instances' share of the structure BSP's room, MAXIMUM_BSP_SURFACES: at the old 131072 nine multiplayer
 	levels left instances out - Longshore 314, Icebox 542, Waterfall 323, Edge 102. HALO_H3_SURFACE_BUDGET=128000: as
@@ -24619,6 +24628,26 @@ H3_ALIGN static void grass_gather(struct build *build)
 		kept_total, total, cell_side, build->grass_cell_count, build->grass_set_count);
 }
 
+/* (halo2_mode.c, the tag cache's fill) how far into the tag cache the makes
+since the last ask wrote: the furthest of their tags' ends and of a BSP put
+in place after them. The 64-bit desktop clients' tag cache is larger than
+most levels need, and only what a level wrote is cleared for the next */
+static unsigned long direct_written;
+
+static void direct_written_note(unsigned long end)
+{
+	if (end > direct_written)
+		direct_written = end;
+}
+
+unsigned long h3_level_direct_written_take(void)
+{
+	unsigned long written = direct_written;
+
+	direct_written = 0;
+	return written;
+}
+
 /* (level_make_fitted: the budgets of a make again, its BSP too big for the
 tag cache's room after its tags; 0 the defaults - and first the per-vertex
 light averaged an instance, its vertices shared) */
@@ -31154,6 +31183,7 @@ part_sandbox_done:
 		/* (in place for the tag check as the map loads, and kept for every
 		load of it after: the next part loads where it lies) */
 		memcpy(home, bsp.b.data, bsp.b.size);
+		direct_written_note((unsigned long)(bsp.link - tags.link) + bsp.b.size);
 		if (!kept)
 		{
 			build_fail(build, "out of memory for the level's BSP");
@@ -31175,6 +31205,7 @@ part_sandbox_done:
 		unsigned char *home = tags_base + (bsp.link - tags.link);
 
 		memcpy(home, bsp.b.data, bsp.b.size);
+		direct_written_note((unsigned long)(bsp.link - tags.link) + bsp.b.size);
 		if (getenv("HALO_H3_HEAP_LOG") || getenv("HALO_H3_DEBUG"))
 			platform_log("h3 level: the BSP in place at %p (%lu bytes, file offset %lu): first word %08lx", (void *)home, bsp.b.size,
 				bsp_file_offset, read32(home));
@@ -31332,6 +31363,9 @@ done:
 	h3_sandbox_free(sandbox);
 	h2_graph_free(spartan_graph);
 	free(stream);
+	/* (the tags written where they lie, the tag cache: a make that failed wrote them too) */
+	if (tags.b.fixed)
+		direct_written_note(tags.b.size < tags.b.capacity ? tags.b.size : tags.b.capacity);
 	bytes_free(&tags.b);
 	bytes_free(&bsp.b);
 	bytes_free(&ptags.b);
