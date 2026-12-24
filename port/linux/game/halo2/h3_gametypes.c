@@ -249,12 +249,16 @@ static struct
 	short type;
 	char const *settings_name;
 	struct game_variant *(*build)(struct game_variant *variant);
+	/* (what the variant shows before its game starts, where no level's settings have been read yet: the score that
+	wins a round and the respawn time, as Halo 3's variants have them) */
+	short round_score;
+	short respawn_seconds;
 } const h3gt_builtins[NUMBER_OF_H3GT_BUILTINS] =
 {
-	{ NULL, NULL, 0, NULL, NULL },
-	{ "rockets", L"Rockets", _h3_variant_slayer, "rockets", build_game_variant_slayer },
-	{ "elimination", L"Elimination", _h3_variant_slayer, "elimination", build_game_variant_team_slayer },
-	{ "one_flag", L"One Flag", _h3_variant_ctf, "one_flag", build_game_variant_ctf },
+	{ NULL, NULL, 0, NULL, NULL, 0, 0 },
+	{ "rockets", L"Rockets", _h3_variant_slayer, "rockets", build_game_variant_slayer, 25, 5 },
+	{ "elimination", L"Elimination", _h3_variant_slayer, "elimination", build_game_variant_team_slayer, 5, 15 },
+	{ "one_flag", L"One Flag", _h3_variant_ctf, "one_flag", build_game_variant_ctf, 1, 10 },
 };
 
 static struct
@@ -368,8 +372,15 @@ static void h3gt_builtin_build(struct game_variant *variant, long builtin)
 {
 	struct game_variant result;
 	struct h3gt_builtin_mark mark;
+	struct h3_variant_settings const *settings = h3_variants_find(h3gt_builtins[builtin].type, h3gt_builtins[builtin].settings_name);
 
 	h3gt_builtins[builtin].build(&result);
+	/* (the network game's variant is what the game list, the lobby's card and a joining machine show before the game:
+	the variant's own score to win - a round's - and respawn time from the moment it is named, not the stock game
+	type's (a Rockets game said Slayer's 15). The last level's settings where one was read, else the table's. The
+	game's start takes the score as the round's, as it does one the lobby set) */
+	result.universal_variant.score_to_win = settings && settings->score_to_win > 0 ? settings->score_to_win : h3gt_builtins[builtin].round_score;
+	result.universal_variant.respawn_time = (settings ? settings->respawn_seconds : h3gt_builtins[builtin].respawn_seconds) * TICKS_PER_SECOND;
 	csmemset(result.human_readable_game_description, 0, sizeof(result.human_readable_game_description));
 	ustrncpy(result.human_readable_game_description, h3gt_builtins[builtin].title, NUMBEROF(result.human_readable_game_description) - 1);
 	csmemset(&mark, 0, sizeof(mark));
