@@ -312,7 +312,13 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 		variant->universal_variant.suicide_penalty = 10 * TICKS_PER_SECOND;
 	}
 	else
+	{
+		/* (a stock game type named in Halo 3 mode: Halo 3's score to win and respawn times from now - h3_gameplay.c) */
+		void h3_gameplay_variant_named(struct game_variant *variant);
+
+		h3_gameplay_variant_named(variant);
 		return FALSE;
+	}
 	return TRUE;
 }
 
