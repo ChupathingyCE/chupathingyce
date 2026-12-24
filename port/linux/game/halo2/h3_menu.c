@@ -4604,6 +4604,9 @@ static void origin_of(short kind, float const *point, float wide, float high, fl
 
 /* a bitmap widget at the frame's (top, left), its size its bounds' or its sprite's (frame: a
 sprite of the first sequence, NONE the sequence's first), tinted by argb */
+/* (the part of a bitmap its widget draws, top to bottom: all of it but for a piece of the main menu's panel) */
+static float h3m_bitmap_rows[2] = { 0.0f, 1.0f };
+
 static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short sequence, short frame, float const *argb)
 {
 	struct h3m_texture const *texture = texture_of(b->tag);
@@ -4630,6 +4633,12 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 		/* (a sprite in another image of the tag: that image's texture) */
 		if (texture->frame_images[frame] > 0 && texture_of_image(b->tag, texture->frame_images[frame]))
 			texture = texture_of_image(b->tag, texture->frame_images[frame]);
+	}
+	{
+		float rows = rect[3] - rect[2];
+
+		rect[3] = rect[2] + rows * h3m_bitmap_rows[1];
+		rect[2] += rows * h3m_bitmap_rows[0];
 	}
 	wide = (rect[1] - rect[0]) * (float)texture->width;
 	high = (rect[3] - rect[2]) * (float)texture->height;
@@ -4775,6 +4784,9 @@ static void picture_draw(char const *name, struct h3m_bitmap const *b, float top
 
 /* ---------- private code: text */
 
+/* (a list's row being drawn: its bar's top and height in the view's pixels; no height outside a row with a bar) */
+static float h3m_row_bar[2];
+
 /* a line in this engine's interface font (the fallback: a character Halo 3's fonts lack) */
 static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification)
 {
@@ -4783,6 +4795,7 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	real_argb_color color;
 	rectangle2d r;
 	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
+	short fitted = NONE;
 
 	/* (the loading screen draws while a level loads, when no map's globals,
 	and so none of this engine's fonts, are there: MCC's files have no Halo 3
@@ -4791,7 +4804,37 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 		return;
 	font = interface_get_tag_index(_interface_font_terminal);
 	system_font = interface_get_tag_index(_interface_font_system);
-	if (system_font != NONE)
+	/* (a list's row - the files have no font package, so every text comes here -: the system font's line is taller
+	than the row's bar, and the rows' texts ran into each other and over the bar's edges. Of this engine's interface
+	fonts - the system one, the terminal one, the small one -, the tallest whose line fits the bar is used there, the
+	shortest if none does, its line in the middle of the bar) */
+	if (h3m_row_bar[1] > 0.0f)
+	{
+		long fonts[3], chosen = NONE;
+		short k, line, chosen_line = 0;
+
+		fonts[0] = system_font;
+		fonts[1] = font;
+		fonts[2] = tag_loaded(FONT_GROUP_TAG, "ui\\small_ui");
+		for (k = 0; k < 3; k++)
+		{
+			if (fonts[k] == NONE)
+				continue;
+			line = (short)(font_definition_get(fonts[k])->ascending_height + font_definition_get(fonts[k])->descending_height);
+			if (chosen == NONE || ((float)line <= h3m_row_bar[1] * unit ? (float)chosen_line > h3m_row_bar[1] * unit || line > chosen_line :
+				line < chosen_line))
+			{
+				chosen = fonts[k];
+				chosen_line = line;
+			}
+		}
+		if (chosen != NONE)
+		{
+			font = chosen;
+			fitted = chosen_line;
+		}
+	}
+	else if (system_font != NONE)
 		font = system_font;
 	if (font == NONE || !text[0])
 		return;
@@ -4804,6 +4847,11 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.x1 = (short)(x1 * unit);
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
+	if (fitted != NONE)
+	{
+		r.y0 = (short)((h3m_row_bar[0] + 0.5f * h3m_row_bar[1]) * unit - 0.5f * (float)fitted);
+		r.y1 = (short)(r.y0 + 2 * fitted);
+	}
 	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
 	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
 }
@@ -5635,12 +5683,19 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			(which != _h3m_screen_selection || (type_of_row(row) >= 0 && h3m_types[type_of_row(row)].game >= 0)) &&
 			(which != _h3m_screen_selection_map || map_of_row(row) >= 0), focused = row == focus;
 
+		h3m_row_bar[1] = 0.0f;
 		if (slot >= list->rows || row >= rows)
 			continue;
 		top = (float)(list->point[0] + list->row_top[slot]) + list_offset[1];
 		left = (float)list->point[1] + list_offset[0];
 		if (list->skin_bar_present)
 		{
+			/* (the row's bar, for a text drawn in this engine's font: engine_text_draw) */
+			if (list->skin_bar.bounds[2] > list->skin_bar.bounds[0])
+			{
+				h3m_row_bar[0] = h3m_top + h3m_scale_y * (top + (float)list->skin_bar.bounds[0]);
+				h3m_row_bar[1] = h3m_scale_y * (float)(list->skin_bar.bounds[2] - list->skin_bar.bounds[0]);
+			}
 			widget_state(list->skin_bar.animation, focused, color, offset);
 			focus_event(list->skin_bar.animation, focused, row, color, offset);
 			/* (without an animation, the bar is the focused row's) */
@@ -5770,6 +5825,30 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			}
 		}
 	}
+	h3m_row_bar[1] = 0.0f;
+}
+
+/* (a screen blur's widget: how much of its bitmap's alpha is drawn over the blur - HALO_H3_BLUR_TINT, 0.5) */
+static float blur_tint(void)
+{
+	static float tint = -1.0f;
+
+	if (tint < 0.0f)
+		tint = getenv("HALO_H3_BLUR_TINT") ? (float)atof(getenv("HALO_H3_BLUR_TINT")) : 0.5f;
+	return tint;
+}
+
+/* the main menu's list where it lists fewer rows than its items (h3m_main_shown): the height of the item places left
+empty under its last row, and the frame's row they begin at; 0 where every place is filled */
+static short main_spare(short *from)
+{
+	struct h3m_screen const *screen = &h3m.screens[_h3m_screen_main];
+	short shown = (short)NUMBEROF(h3m_main_shown);
+
+	if (screen->list_count < 1 || shown < 1 || shown >= screen->lists[0].rows)
+		return 0;
+	*from = (short)(screen->lists[0].point[0] + screen->lists[0].row_top[shown]);
+	return (short)(screen->lists[0].row_top[screen->lists[0].rows - 1] - screen->lists[0].row_top[shown - 1]);
 }
 
 static void screen_draw(short which, short focus)
@@ -5959,6 +6038,42 @@ static void screen_draw(short which, short focus)
 			bitmap_draw(b, (float)b->bounds[0] + 70.0f + offset[1], (float)b->bounds[1] + 323.0f + offset[0], -1, b->frame > 0 ? b->frame : NONE, color);
 			continue;
 		}
+		/* (the main menu's panel is drawn for all of the list's items. Where fewer rows are listed, the panel behind
+		the list - a sized bitmap that begins in the frame above the empty places and ends under them - is drawn without
+		the empty places' height: its part above them moved down by it, with the rows, and its part under them where
+		it is. Before, the empty places stood between the last row and the legend) */
+		{
+			short from = 0, spare = (short)(which == _h3m_screen_main ? main_spare(&from) : 0);
+
+			if (spare > 0 && b->bounds[0] >= 0 && b->bounds[0] < from && b->bounds[2] >= from + spare && b->bounds[3] > b->bounds[1] &&
+				b->bounds[1] <= screen->lists[0].point[1] && b->bounds[3] > screen->lists[0].point[1])
+			{
+				float high = (float)(b->bounds[2] - b->bounds[0]), part_color[4];
+				short part;
+
+				memcpy(part_color, color, sizeof(part_color));
+				if (b->flags & FLAG(4))
+					part_color[0] *= blur_tint();
+				for (part = 0; part < 2; part++)
+				{
+					struct h3m_bitmap piece = *b;
+
+					piece.bounds[0] = (short)(part ? from + spare : b->bounds[0]);
+					piece.bounds[2] = (short)(part ? b->bounds[2] : from);
+					if (piece.bounds[2] <= piece.bounds[0])
+						continue;
+					if (b->flags & FLAG(4))
+						screen_blur_draw(&piece, (float)(piece.bounds[0] + (part ? 0 : spare)) + offset[1], (float)b->bounds[1] + offset[0]);
+					if (b->shader)
+						continue;
+					h3m_bitmap_rows[0] = (float)(piece.bounds[0] - b->bounds[0]) / high;
+					h3m_bitmap_rows[1] = (float)(piece.bounds[2] - b->bounds[0]) / high;
+					bitmap_draw(&piece, (float)(piece.bounds[0] + (part ? 0 : spare)) + offset[1], (float)b->bounds[1] + offset[0], -1, frame, part_color);
+					h3m_bitmap_rows[0] = 0.0f, h3m_bitmap_rows[1] = 1.0f;
+				}
+				continue;
+			}
+		}
 		if (b->flags & FLAG(4))
 			screen_blur_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0]);
 		if (b->shader)
@@ -5970,13 +6085,9 @@ static void screen_draw(short which, short focus)
 		known - a STAND-IN) */
 		if (b->flags & FLAG(4))
 		{
-			static float tint = -1.0f;
-
-			if (tint < 0.0f)
-				tint = getenv("HALO_H3_BLUR_TINT") ? (float)atof(getenv("HALO_H3_BLUR_TINT")) : 0.5f;
-			if (tint <= 0.0f)
+			if (blur_tint() <= 0.0f)
 				continue;
-			color[0] *= tint;
+			color[0] *= blur_tint();
 		}
 		bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1, frame, color);
 	}
@@ -6017,6 +6128,13 @@ static void screen_draw(short which, short focus)
 		{
 			list.rows = 1;
 			list.row_top[0] = 0;
+		}
+		/* (the main menu's rows: down with the panel's top, by the empty places' height) */
+		if (which == _h3m_screen_main)
+		{
+			short from = 0;
+
+			list.point[0] = (short)(list.point[0] + main_spare(&from));
 		}
 		if (list.rows > 0)
 			list_draw(which, &list, rows, focus);
