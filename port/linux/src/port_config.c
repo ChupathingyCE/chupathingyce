@@ -692,6 +692,15 @@ static const struct config_setting config_settings[] =
 		"spread on screen. It makes no difference at 70." },
 	{ "display.reticle_scale", _config_real, "1.0", "HALO_RETICLE_SCALE", _environment_value, _platform_all,
 		"The reticle's size, 0.5 to 2. 1 is the Xbox's." },
+#if defined(HALO_HALO2) || defined(HALO_ARK)
+	/* (Halo 2 mode's HUD SIZE: h2_hud.c's h2_hud_user_scale, h2_menu.c's
+	Video Setup) */
+	{ "display.hud_scale", _config_real, "1.0", "HALO_HUD_SCALE", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the HUD's size, 0.5 to 2. 1 is Halo 2's own. The\n"
+		"HUD size choice in Halo 2's video settings sets 1.2 (large), 1\n"
+		"(medium) or 0.8 (small). Changes at once." },
+#endif
 	{ "display.crosshair_position", _config_string, "\"retail\"", "HALO_CROSSHAIR_POSITION", _environment_value,
 		_platform_all,
 		"Where the crosshair and your aim sit: \"retail\" (the middle of the\n"
