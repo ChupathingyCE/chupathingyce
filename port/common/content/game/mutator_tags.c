@@ -384,9 +384,11 @@ static boolean mutator_tags_undo_keep(void *address, long size)
 }
 
 /* the element of a block a path names, walked to from a tag's root: the
-structure it is in, and the field in it */
+structure it is in, and the field in it. With `want_block`, a path that ends
+at a block is what is wanted (a copy names the block itself), and the field
+returned is that block's */
 static boolean mutator_tags_walk(struct mutator_tag_definition const *definition, void *base, char const *path,
-	void **element, struct mutator_tag_field const **found)
+	void **element, struct mutator_tag_field const **found, boolean want_block)
 {
 	while (*path)
 	{
@@ -400,19 +402,26 @@ static boolean mutator_tags_walk(struct mutator_tag_definition const *definition
 		if (field->type != _mutator_field_block)
 		{
 			/* a field: it must end the path */
-			if (dot)
+			if (dot || want_block)
 				return FALSE;
 			*element = base;
 			*found = field;
 			return TRUE;
 		}
-		/* a block: the next part of the path is one of its elements */
+		/* a block: with want_block it may end the path */
+		if (!dot)
+		{
+			if (!want_block)
+				return FALSE;
+			*element = base;
+			*found = field;
+			return TRUE;
+		}
+		/* else the next part of the path is one of its elements */
 		{
 			struct tag_block const *block = (struct tag_block const *)((byte *)base + field->offset);
 			long index;
 
-			if (!dot)
-				return FALSE;
 			path = dot + 1;
 			dot = strchr(path, '.');
 			length = dot ? (long)(dot - path) : (long)strlen(path);
@@ -544,6 +553,67 @@ static boolean mutator_tags_name_set(struct mutator_tag_field const *field, void
 		default:
 			return FALSE;
 	}
+}
+
+/* a copy: the elements of the block at `path` in the tag the edit's text
+names, in place of the block's own or after them.
+
+This is the one edit that makes new tag data rather than changing a value, so
+it is the one that needs room inside the Xbox window: the elements are copied
+into mutator_tag_memory's and the block's address is set to XBOX_ADDRESS of
+them. A host pointer written there would be unreadable to xbox_pointer in the
+64-bit builds, which is risk 1. */
+static boolean mutator_tags_copy_set(struct mutator_tag_group const *group_entry,
+	struct mutator_tag_field const *field, void *element, char const *from, long append)
+{
+	struct tag_block *destination = (struct tag_block *)((byte *)element + field->offset);
+	struct tag_block const *source;
+	void *source_element;
+	struct mutator_tag_field const *source_field = NULL;
+	long source_tag = from[0] ? tag_loaded(group_entry->group_tag, from) : NONE;
+	long kept = append ? destination->count : 0;
+	long count;
+	byte *room;
+	long index;
+
+	if (source_tag == NONE)
+		return FALSE;
+	/* the same field in the tag it is copied from */
+	if (!mutator_tags_walk(group_entry->definition, tag_get(group_entry->group_tag, source_tag), field->name,
+		&source_element, &source_field, TRUE) || source_field != field)
+		return FALSE;
+	source = (struct tag_block const *)((byte *)source_element + field->offset);
+	count = kept + source->count;
+	if (count <= 0 || count > 0x7FFF)
+		return FALSE;
+	room = (byte *)mutator_tag_memory_allocate((unsigned long)count * (unsigned long)field->size,
+		(unsigned long)(field->size & -field->size) > 64 ? 64 : (unsigned long)(field->size & -field->size));
+	if (!room)
+		return FALSE;
+	/* the block's own elements first where they are kept, then the copied */
+	for (index = 0; index < kept; index++)
+	{
+		void const *one = tag_block_get_element_with_size(destination, index, field->size);
+
+		if (!one)
+			return FALSE;
+		csmemcpy(room + (long)index * field->size, one, (size_t)field->size);
+	}
+	for (index = 0; index < source->count; index++)
+	{
+		void const *one = tag_block_get_element_with_size(source, index, field->size);
+
+		if (!one)
+			return FALSE;
+		csmemcpy(room + (long)(kept + index) * field->size, one, (size_t)field->size);
+	}
+	/* the count and the address together, so that one is never put back
+	without the other */
+	if (!mutator_tags_undo_keep(destination, (long)sizeof(*destination)))
+		return FALSE;
+	destination->address = XBOX_ADDRESS(room);
+	destination->count = count;
+	return TRUE;
 }
 
 /* ---------- prototypes/PORT_MUTATORS.C (port_mutators.h's) */
@@ -812,7 +882,7 @@ boolean mutator_tags_play(byte const *edits, long size)
 			continue;
 		}
 		if (!mutator_tags_walk(group_entry->definition, tag_get(group_entry->group_tag, tag_index), path, &element,
-			&field))
+			&field, kind == _mutator_tag_edit_copy))
 		{
 			mutator_tags_pass_over(group, tag, path, "the map's tag has no such field or element");
 			continue;
@@ -834,12 +904,18 @@ boolean mutator_tags_play(byte const *edits, long size)
 				continue;
 			}
 		}
+		else if (kind == _mutator_tag_edit_copy)
+		{
+			if (!mutator_tags_copy_set(group_entry, field, element, text, edits[at - used + 2]))
+			{
+				mutator_tags_pass_over(group, tag, path,
+					"the tag it copies from is not in the map, or there was no room past the map's tags");
+				continue;
+			}
+		}
 		else
 		{
-			/* a copy makes new elements of a block, which must be allocated
-			inside the Xbox window in the 64-bit builds: that is risk 1, and
-			it waits for its prototype */
-			mutator_tags_pass_over(group, tag, path, "this build does not copy a block's elements yet");
+			mutator_tags_pass_over(group, tag, path, "this build does not make it yet");
 			continue;
 		}
 		mutator_tags.made++;
