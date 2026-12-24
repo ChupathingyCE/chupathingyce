@@ -39,8 +39,8 @@ enum
 	TITLE_HALO3 = 3,
 	TITLE_STUBBS = 4,
 	TITLE_SHADOWRUN = 5,
-	/* (hidden: Halo 3 mode on ODST's maps, offline, picked only by its id;
-	never listed, reported or shown) */
+	/* (an Alpha: Halo 3 mode on ODST's maps, offline; its Play pick shows
+	only with its files here. Never listed on the game list or reported) */
 	TITLE_HALO3ODST = 6,
 	NUMBER_OF_TITLES
 };

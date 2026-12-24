@@ -63,6 +63,10 @@ A few things to know:
 - The menus are stand-ins for now. With MCC's files you get our own basic screens. With the Xbox 360 files you get Halo 3's own screens, in our font.
 - With the Xbox 360 files, Halo 3's menus open the campaign too. It's early.
 
+### Halo 3: ODST (Alpha)
+
+With ODST's files from MCC (or its maps in `maps_halo3odst`, beside `assets_halo`), **Halo 3: ODST (Alpha)** shows in PLAY. Its menu has **CAMPAIGN** and **FIREFIGHT**, solo and offline. It's early. Expect rough edges.
+
 ## Playing online
 
 Each game has its own list. Halo's **ONLINE GAMES** shows only Halo games, and Halo 2 and Halo 3 games show only in their own game's list.
