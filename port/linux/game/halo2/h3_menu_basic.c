@@ -81,6 +81,7 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 unsigned long system_milliseconds(void);
 boolean halo3_mode_active(void);
 boolean h3_menu_wanted(void);
+boolean halo3_mode_without_ui_map(void);
 boolean halo2_mode_join_invite(char const *link, int open);
 void draw_quad(rectangle2d *rectangle, pixel32 color);
 const char *config_string(char const *name);
@@ -178,6 +179,10 @@ struct basic_online
 	the line saying so: browser.h's browser_files_differ) */
 	char files[8];
 	char files_differ[96];
+	/* (or, with those files here too under their own pick, that pick, which
+	the join starts again in, and its line: browser.h's browser_files_switch) */
+	char files_pick[16];
+	char files_switch[48];
 };
 
 struct basic_map
@@ -482,6 +487,11 @@ static void online_fill(void)
 		row->closed = games[k].joins_locked || games[k].locked;
 		snprintf(row->files, sizeof(row->files), "%s", browser_files_tag(games[k].files) ? browser_files_tag(games[k].files) : "");
 		browser_files_differ(&games[k], TITLE_HALO3, row->files_differ, (int)sizeof(row->files_differ));
+		{
+			char const *pick = browser_files_switch(&games[k], TITLE_HALO3, row->files_switch, (int)sizeof(row->files_switch));
+
+			snprintf(row->files_pick, sizeof(row->files_pick), "%s", pick ? pick : "");
+		}
 		basic.online_count++;
 	}
 #else
@@ -718,6 +728,17 @@ static void basic_accept(void)
 			note(basic.online[focus].files_differ);
 			break;
 		}
+		/* (on the other set of Halo 3's files, which this copy has too: started
+		again in that set's pick, which joins it) */
+		if (basic.online[focus].files_pick[0])
+		{
+			platform_log("h3 menu: basic: joining the listed game \"%s\" with the %s pick", basic.online[focus].name,
+				basic.online[focus].files_pick);
+			note(basic.online[focus].files_switch);
+			if (!halo2_mode_switch_to_files(basic.online[focus].files_pick, basic.online[focus].invite, 0))
+				note("That game could not be joined.");
+			break;
+		}
 		/* (joined by its invite, as one picked in another title's list: the lobby opens once the join has begun) */
 		platform_log("h3 menu: basic: joining the listed game \"%s\"", basic.online[focus].name);
 		if (!halo2_mode_join_invite(basic.online[focus].invite, 0))
@@ -733,6 +754,12 @@ static void back(void)
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
+		/* (no ui.map: this engine's main menu has nothing of its own to show, halo2_mode.c - B stays here) */
+		if (halo3_mode_without_ui_map())
+		{
+			platform_log("h3 menu: basic: B: no ui.map, no other menus to go back to");
+			break;
+		}
 		basic.declined = TRUE;
 		platform_log("h3 menu: basic: B: this engine's menus");
 		break;
@@ -1355,7 +1382,9 @@ int h3_menu_basic_draw(void const *bounds)
 
 		if (!(basic.screen == _basic_screen_lobby && h3_net_mode() == H3_NET_JOINED))
 			px = prompt_draw(px, 420.0f, UI_BUTTON_A, "ENTER", basic.screen == _basic_screen_browser || basic.screen == _basic_screen_online ? "Join Game" : "Select");
-		prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" : "Back");
+		/* (no ui.map: no Halo menus to go back to, so no B on the main screen) */
+		if (basic.screen != _basic_screen_main || !halo3_mode_without_ui_map())
+			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" : "Back");
 	}
 	return TRUE;
 }
