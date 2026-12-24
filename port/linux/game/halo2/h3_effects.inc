@@ -204,12 +204,13 @@ float h3fx1_bake_exposure;
   shot hits;
 - HALO_H3_FX1_DECALS: the decals of Halo 3's effects (a material effect's bullet hole, a grenade's scorch)
   made, at their tag's size and lifespan, and the stand-in's decals never kept beside them */
-H2_ALIGN static boolean h3fx_knob(char const *name);
+H2_ALIGN static boolean h3fx_knob_of(char const *v);
 
-H2_ALIGN static boolean h3fx1_on(char const *name)
-{
-	return h3fx_knob("HALO_H3_FX1") && h3fx_knob(name);
-}
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3fx_knob(name) h3fx_knob_of(HALO_ENV_TICK("" name))
+#define h3fx1_on(name) (h3fx_knob("HALO_H3_FX1") && h3fx_knob(name))
 
 /* ---------- private code: functions */
 
@@ -228,10 +229,8 @@ H2_ALIGN static long h3fx_find_named(unsigned long group, char const *name)
 }
 
 /* an on/off knob: on unless set to 0 */
-H2_ALIGN static boolean h3fx_knob(char const *name)
+H2_ALIGN static boolean h3fx_knob_of(char const *v)
 {
-	char const *v = getenv(name);
-
 	return !v || atoi(v) != 0;
 }
 

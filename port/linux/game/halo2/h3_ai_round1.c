@@ -90,10 +90,10 @@ static void a1_switches(void)
 
 	if (a1.round >= 0)
 		return;
-	a1.round = !(getenv("HALO_H3_AI_ROUND1") && !atoi(getenv("HALO_H3_AI_ROUND1")));
+	a1.round = !(HALO_ENV_TICK("HALO_H3_AI_ROUND1") && !atoi(HALO_ENV_TICK("HALO_H3_AI_ROUND1")));
 	for (k = 0; k < 6; k++)
 		a1.steps[k] = a1.round && !(getenv(names[k]) && !atoi(getenv(names[k])));
-	a1.log = getenv("HALO_H3_AI1_LOG") ? atoi(getenv("HALO_H3_AI1_LOG")) : 0;
+	a1.log = HALO_ENV_TICK("HALO_H3_AI1_LOG") ? atoi(HALO_ENV_TICK("HALO_H3_AI1_LOG")) : 0;
 }
 
 /* a Halo 3 campaign level, these behaviours on and the step's switch on */

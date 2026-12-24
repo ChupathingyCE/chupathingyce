@@ -1807,7 +1807,7 @@ static void game_row(short k, char *text, long size, char *value, long value_siz
 the player's Halo 3 files */
 boolean h3_menu_basic_active(void)
 {
-	char const *mission = getenv("HALO_H3_START_MISSION");
+	char const *mission = HALO_ENV_TICK("HALO_H3_START_MISSION");
 
 	if (!halo3_mode_active() || !h3_menu_wanted() || (mission && mission[0]))
 		return FALSE;
