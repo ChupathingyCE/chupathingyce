@@ -63,6 +63,7 @@ port/common/content/game/mods.c                                     content     
 port/common/content/game/mutator_tag_memory.c                       content           port-game
 port/common/content/game/mutator_tags.c                             content           port-game
 port/common/content/game/mutators.c                                 content           port-game
+port/common/content/game/object_pose.c                              content           port-game
 port/common/content/game/pal_tags.c                                 content           port-game
 port/common/content/game/tag_schema_collision.c                     content           port-game       validator
 port/common/content/game/tag_schema_effects.c                       content           port-game       validator

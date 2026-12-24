@@ -2786,6 +2786,21 @@ static boolean node_matrix_memo_matches(
 }
 #endif
 
+#ifdef HALO_PORT_MUTATORS
+/* port: the node matrices kept for still objects forgotten
+(port/linux/game/object_pose.c): a mutator's pose changes the orientations
+they were worked out from, and the memo's matrices are a function of its
+inputs and the map's tags alone, so a pose is a change to the tags as far as
+it is concerned. Nothing where this build keeps no matrices */
+void object_node_matrices_forget(
+	void)
+{
+#ifdef HALO_NODE_MATRIX_MEMO
+	node_matrix_memos_forget();
+#endif
+}
+#endif
+
 void object_compute_node_matrices(
 	long object_index)
 {
