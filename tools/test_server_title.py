@@ -146,3 +146,15 @@ def test_the_quick_start_covers_halo2_and_halo3_servers():
         assert word in part, word
     for name in ("server/README.md", "docs/dedicated-server.md"):
         assert "quickstart.md#halo-2-and-halo-3-servers" in (ROOT / name).read_text(encoding="utf-8"), name
+
+
+def test_the_halo2_server_has_the_stick_clicks_the_loading_screen_asks():
+    # (Halo 3's loading screen's date egg, h3_loading_ui.inc: the game's is
+    # xinput_sdl.c's, which a server doesn't link)
+    loading = (ROOT / "port" / "linux" / "game" / "halo2" / "h3_loading_ui.inc").read_text(encoding="utf-8")
+    server_input = (ROOT / "port" / "linux" / "host" / "server_input.c").read_text(encoding="utf-8")
+    if "halo_stick_clicks_held()" not in loading:
+        pytest.skip("the loading screen asks no stick clicks")
+    stub = server_input[server_input.index("int halo_stick_clicks_held(void)"):]
+    assert "return FALSE;" in stub[:80]
+    assert server_input.rindex("#ifdef HALO_HALO2", 0, server_input.index("int halo_stick_clicks_held(void)")) > 0
