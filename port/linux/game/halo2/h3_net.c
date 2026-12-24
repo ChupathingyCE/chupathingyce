@@ -55,7 +55,7 @@ void h3_net_outside_game_keep(void) {}
 boolean h3_net_lobby_kept(boolean *forge) { (void)forge; return FALSE; }
 void h3_net_lobby_forge(boolean forge) { (void)forge; }
 int h3_net_bots_hosted(void) { return 0; }
-int h3_net_score_seconds(void) { return 0; }
+int h3_net_score_seconds(void) { boolean h3_gameplay_score_in_seconds(void); return h3_gameplay_score_in_seconds(); }
 
 #else
 
@@ -806,7 +806,11 @@ void h3_net_lobby_forge(boolean forge)
 Oddball's score to win in seconds, as Halo 3's points are (50, 100): this engine's in minutes */
 int h3_net_score_seconds(void)
 {
-	return halo3_mode_active() && (h3n.mode == H3_NET_LOCAL || h3n.mode == H3_NET_SYSTEM_LINK || h3n.mode == H3_NET_JOINED);
+	boolean h3_gameplay_score_in_seconds(void);
+
+	/* (and a stock King or Oddball marked as counting Halo 3's points: h3_gameplay.c) */
+	return halo3_mode_active() && (h3n.mode == H3_NET_LOCAL || h3n.mode == H3_NET_SYSTEM_LINK || h3n.mode == H3_NET_JOINED ||
+		h3_gameplay_score_in_seconds());
 }
 
 /* (mpbots_lobby.c, Halo 3 mode) the bots join a system link game hosted from Halo 3's lobby too */
