@@ -1849,6 +1849,15 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_server,
 		"In a Grifball: Open Pitch game you host, a melee hit that doesn't kill\n"
 		"the bomb carrier knocks the bomb out of their hands." },
+#if defined(HALO_HALO2) || defined(HALO_ARK)
+	/* (Halo 2 mode's Subtitles: h2_menu.c's screen writes it, h2_script_text.c
+	shows a cutscene's lines only when it is "on") */
+	{ "game.h2_subtitles", _config_string, "\"auto\"", "HALO_H2_SUBTITLES", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the Subtitles choice in Halo 2's settings, \"auto\"\n"
+		"(the default, Automatic), \"on\" or \"off\". Cutscene lines show only\n"
+		"when it is \"on\"." },
+#endif
 	{ "game.defaults_answered", _config_integer, "0", "HALO_DEFAULTS_ANSWERED", _environment_value, _platform_all,
 		"Chupathingy sets this after it asks about changed defaults.\n"
 		"Don't edit it." },
