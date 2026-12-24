@@ -49,5 +49,12 @@ int mutators_tag_edit_check(const unsigned char *edit, long size, char *reason, 
 /* the fields of one edit's bytes, read: 0 where they are not an edit */
 int mutators_tag_edit_read(const unsigned char *edit, long size, int *kind, const char **group,
 	const char **tag, const char **path, const char **text, float *number, long *element_count);
+/* the rest of one edit: whether a copy's elements are appended, and where its
+elements are (element_count little-endian shorts, from mutators_tag_edit_read),
+and the edit's whole size, so that a reader can step to the next. 0 where the
+bytes are not an edit. Kept apart so a caller never works these out from the
+strings' lengths itself */
+int mutators_tag_edit_parts(const unsigned char *edit, long size, int *append, const unsigned char **elements,
+	long *edit_size);
 
 #endif

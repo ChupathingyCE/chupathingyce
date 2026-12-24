@@ -17,6 +17,7 @@ Or: pytest tools/test_mutators.py
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -83,7 +84,7 @@ def test_edit_bytes(tmp_path):
 
 
 def test_tag_memory(tmp_path):
-    """The room a mutator adds tags in (port/linux/game/mutator_tag_memory.c).
+    """The room a mutator adds tags in (port/common/content/game/mutator_tag_memory.c).
 
     A leaf unit: it needs only a few of cseries' types, so the shim below
     stands in for them and the allocator is checked on its own, with the
@@ -171,6 +172,118 @@ def test_phase_one_corpus():
     assert played == ["accurized_ma5b", "big_head", "revolved_plasma_rifle"], played
     assert by_format == [], by_format
     assert by_feature == ["dmr", "falcon", "grappling_hook", "third_person"], by_feature
+
+
+TAGS_SOURCE = ROOT / "port/common/content/game/mutator_tags.c"
+
+
+def c_enum_names(header, prefix):
+    """An enum's names in their order, the prefix taken off."""
+    text = (ROOT / header).read_text()
+    return re.findall(rf"^\s*{re.escape(prefix)}([a-z_]+)\b", text, re.MULTILINE)
+
+
+def c_string_array(name):
+    """A `static char const *const NAME[] = { "...", ... };` of mutator_tags.c."""
+    text = TAGS_SOURCE.read_text()
+    body = re.search(rf"{re.escape(name)}\[\]\s*=\s*\{{(.*?)\}};", text, re.DOTALL)
+    assert body, f"mutator_tags.c has no array {name}"
+    return re.findall(r'"([^"]*)"', body.group(1))
+
+
+def test_material_names_follow_the_enum():
+    """A name in a mutator is turned into an index, so a table out of step
+    with the engine's enum does not fail: it writes to the wrong material.
+    The tables must be the enums exactly, in order."""
+    materials = c_enum_names("source/game/game_globals.h", "_material_")
+    assert materials[0] == "dirt", materials[:3]
+    assert c_string_array("mutator_material_type_names") == materials
+    responses = c_enum_names("source/items/projectile_definitions.h", "_projectile_material_response_")
+    assert c_string_array("mutator_material_response_names") == responses
+
+
+def allowlist():
+    """The groups and fields a mutator may set, read out of mutator_tags.c:
+    {group: definition}, {definition: {field: (kind, sub_definition)}}."""
+    text = TAGS_SOURCE.read_text()
+    groups = dict(re.findall(r'\{\s*"([a-z_]+)",\s*\'[^\']{4}\',\s*&(mutator_[a-z_]+_definition)\s*\}', text))
+    definitions = dict(re.findall(
+        r"struct mutator_tag_definition const (mutator_[a-z_]+_definition)\s*=\s*\{\s*\"[^\"]*\",\s*"
+        r"(mutator_[a-z_]+)\s*\}", text))
+    fields = {}
+    for definition, array in definitions.items():
+        body = re.search(rf"{array}\[\]\s*=\s*\{{(.*?)MUTATOR_FIELDS_END", text, re.DOTALL)
+        names = {}
+        if body:
+            for macro, arguments in re.findall(r"(MUTATOR_[A-Z_]*FIELD)\((.*?)\),?\n", body.group(1), re.DOTALL):
+                parts = [part.strip() for part in arguments.replace("\n", " ").split(",")]
+                if macro == "MUTATOR_FLAGS_FIELD":
+                    names[parts[0].strip('"')] = ("flags", None)
+                elif macro in ("MUTATOR_SUB_FIELD", "MUTATOR_SUB_REFERENCE_FIELD"):
+                    names[parts[2]] = ("value", None)
+                elif macro == "MUTATOR_SUB_ARRAY_FIELD":
+                    names[parts[2]] = ("array", None)
+                elif macro == "MUTATOR_SUB_BLOCK_FIELD":
+                    names[parts[2]] = ("block", parts[-1])
+                elif macro == "MUTATOR_BLOCK_FIELD":
+                    names[parts[1]] = ("block", parts[-1])
+                elif macro == "MUTATOR_COPY_BLOCK_FIELD":
+                    names[parts[1]] = ("copy", None)
+                else:
+                    names[parts[1]] = ("value", None)
+        fields[definition] = names
+    return groups, fields
+
+
+def edit_paths(table, prefix=""):
+    """The paths a [[tags]] table edits, and whether each is a copy."""
+    for key, value in table.items():
+        if key in ("group", "tag"):
+            continue
+        if isinstance(value, dict) and "from" in value:
+            yield prefix + key, True
+        elif isinstance(value, dict):
+            yield from edit_paths(value, f"{prefix}{key}.")
+        else:
+            yield prefix + key, False
+
+
+def test_stock_mutators_are_in_the_allowlist():
+    """Every field the mutators this build plays sets is one it may set.
+
+    A field missing from the allowlist refuses the whole mutator, since a
+    mutator stops at its first refusal: so this walks every path of every
+    played mutator, rather than taking its groups as a sample."""
+    repo = Path(os.environ.get("MUTATOR_REPO", DEFAULT_REPO))
+    if not mutator_folders(repo):
+        pytest.skip(f"no mutators in {repo}")
+    groups, fields = allowlist()
+    missing = []
+    for name in ("accurized_ma5b", "revolved_plasma_rifle"):
+        with open(repo / name / "mutator.toml", "rb") as stream:
+            mutator = tomllib.load(stream)
+        for entry in mutator.get("tags", []):
+            definition = groups.get(entry["group"])
+            if not definition:
+                missing.append(f"{name}: group {entry['group']}")
+                continue
+            for path, copy in edit_paths(entry):
+                parts, here, ok = path.split("."), definition, True
+                index = 0
+                while index < len(parts):
+                    kind, sub = fields.get(here, {}).get(parts[index], (None, None))
+                    if kind is None or (copy and index == len(parts) - 1 and kind != "copy"):
+                        ok = False
+                        break
+                    if kind == "block":
+                        index += 2  # the element, then a field of it
+                        here = sub
+                        continue
+                    # a value or an array (whose element ends the path) ends it
+                    break
+                if not ok:
+                    missing.append(f"{name}: {entry['group']}.{path}")
+    assert not missing, "not in mutator_tags.c's allowlist:\n  " + "\n  ".join(missing)
 
 
 def main():

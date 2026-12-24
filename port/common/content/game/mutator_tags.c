@@ -36,7 +36,10 @@ they are.
 #include "items/projectile_definitions.h"
 #include "items/weapon_definitions.h"
 #include "interface/weapon_hud_interface_definition.h"
+#include "interface/hud_definitions.h"
 #include "main/console.h"
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
@@ -71,6 +74,9 @@ enum
 	_mutator_field_angle,
 	/* world units a second in a mutator, a tick in the tag */
 	_mutator_field_speed,
+	/* a real of an array, by its index or one of the field's names, which end
+	the path (material_modifiers.dirt) */
+	_mutator_field_array,
 	/* a short: one of the field's names */
 	_mutator_field_enum,
 	/* an unsigned long (or a word, by its size): some of the field's names,
@@ -146,6 +152,19 @@ struct mutator_tag_undo
 		(names) ? NUMBEROF(names) : 0, &(definition) }
 #define MUTATOR_FIELDS_END { NULL, 0, 0, 0, 0.f, 0.f, 0, NULL, 0, NULL }
 
+/* a block's elements, which a copy does not descend into: no field of them is
+a mutator's to set one by one */
+static struct mutator_tag_field const mutator_no_fields[] = { MUTATOR_FIELDS_END };
+static struct mutator_tag_definition const mutator_no_fields_definition = { "elements", mutator_no_fields };
+
+/* a block a mutator may copy elements into, from the same block of another
+tag: its elements' size, and the most of them the game holds. The most is the
+point, as much as the size: some blocks are read into arrays of a fixed
+length, and a copy that made one longer would write past its end */
+#define MUTATOR_COPY_BLOCK_FIELD(structure, field, element_size, maximum_count) \
+	{ #field, _mutator_field_block, (short)(element_size), (long)offsetof(structure, field), 0.f, \
+		(float)(maximum_count), 0, NULL, 0, &mutator_no_fields_definition }
+
 /* an object group's definition is composed (struct weapon_definition is its
 object's, its item's and its weapon's one after another), so a weapon's or a
 projectile's own fields are named in the mutator without that prefix while
@@ -159,23 +178,30 @@ the offset carries it */
 #define MUTATOR_SUB_BLOCK_FIELD(structure, sub, field, element, names, definition) \
 	{ #field, _mutator_field_block, (short)sizeof(element), (long)offsetof(structure, sub.field), 0.f, 0.f, 0, \
 		(names), (names) ? NUMBEROF(names) : 0, &(definition) }
+/* an array of reals in a composed definition, named by its elements */
+#define MUTATOR_SUB_ARRAY_FIELD(structure, sub, field, names, minimum, maximum) \
+	{ #field, _mutator_field_array, (short)sizeof(((structure *)0)->sub.field[0]), \
+		(long)offsetof(structure, sub.field), (minimum), (maximum), 0, (names), NUMBEROF(names), NULL }
 
-/* the material types a projectile's responses are indexed by
-(source/game/game_globals.h's materials, in their order) */
+/* the material types a projectile's responses and a damage effect's
+modifiers are indexed by: game_globals.h's _material_* in their order, with
+the prefix taken off. The order is the point: a name is turned into an index,
+so a list out of step with the enum does not fail, it writes to the wrong
+material. Keep it the enum's exactly (tools/test_mutators.py checks it) */
 static char const *const mutator_material_type_names[] =
 {
-	"dirt", "sand", "stone", "snow", "wood", "metal_hollow", "metal_thin", "metal_thick", "rubber", "glass",
-	"force_field", "grunt", "hunter_armor", "elite_energy_shield", "ice", "hunter_shield", "leaves",
-	"elite_energy_shield_nomate", "jackal_energy_shield", "wall_energy_shield", "cyborg_armor",
-	"cyborg_energy_shield", "human_armor", "human_skin", "sentinel", "monitor", "plastic", "water", "leather",
-	"dirt_wet", "grunt_energy_shield", "engineer_skin", "engineer_force_field", "flood_shield", "hollow_metal",
-	"thin_metal", "thick_metal",
+	"dirt", "sand", "stone", "snow", "wood", "hollow_metal", "thin_metal", "thick_metal", "rubber", "glass",
+	"force_field", "grunt", "hunter_armor", "hunter_skin", "elite", "jackal", "jackal_energy_shield",
+	"engineer", "engineer_force_field", "flood_combat_form", "flood_carrier_form", "cyborg",
+	"cyborg_energy_shield", "armored_human", "human", "sentinel", "monitor", "plastic", "water", "leaves",
+	"elite_energy_shield", "ice", "hunter_shield",
 };
 
-/* (projectile_definitions.h's enum) */
+/* projectile_definitions.h's _projectile_material_response_*, in their
+order, for the same reason */
 static char const *const mutator_material_response_names[] =
 {
-	"impact", "fizzle", "overpenetrate", "attach", "bounce", "bounce_dud", "fizzle_ricochet",
+	"disappear", "detonate", "reflect", "overpenetrate", "attach",
 };
 
 /* (hud_weapon.c's enum weapon_crosshair_type) */
@@ -272,15 +298,47 @@ static struct mutator_tag_field const mutator_projectile_fields[] =
 static struct mutator_tag_definition const mutator_projectile_definition =
 	{ "projectile", mutator_projectile_fields };
 
+/* a weapon HUD's crosshairs: hud_weapon.c's struct weapon_hud_crosshairs_element,
+which no header declares, is 0x68 bytes, and two static asserts hold it to
+that (hud_weapon.c, tag_schema_effects.c). The game reads them into arrays of
+19, and a HUD has 1 screen effect (tag_schema_effects.c's maxima) */
+enum
+{
+	MUTATOR_WEAPON_HUD_CROSSHAIRS_ELEMENT_SIZE = 0x68,
+	MUTATOR_MAXIMUM_CROSSHAIRS_PER_WEAPON_HUD = 19,
+	MUTATOR_MAXIMUM_SCREEN_EFFECTS_PER_WEAPON_HUD = 1,
+};
+
 static struct mutator_tag_field const mutator_weapon_hud_interface_fields[] =
 {
 	MUTATOR_FLAGS_FIELD("valid_crosshair_types", struct weapon_hud_interface_definition,
 		valid_crosshair_types_flags, mutator_crosshair_type_names),
+	MUTATOR_COPY_BLOCK_FIELD(struct weapon_hud_interface_definition, crosshairs,
+		MUTATOR_WEAPON_HUD_CROSSHAIRS_ELEMENT_SIZE, MUTATOR_MAXIMUM_CROSSHAIRS_PER_WEAPON_HUD),
+	MUTATOR_COPY_BLOCK_FIELD(struct weapon_hud_interface_definition, screen_effects,
+		sizeof(struct hud_screen_effect_definition), MUTATOR_MAXIMUM_SCREEN_EFFECTS_PER_WEAPON_HUD),
 	MUTATOR_FIELDS_END
 };
 
 static struct mutator_tag_definition const mutator_weapon_hud_interface_definition =
 	{ "weapon HUD interface", mutator_weapon_hud_interface_fields };
+
+static struct mutator_tag_field const mutator_damage_effect_fields[] =
+{
+	MUTATOR_SUB_FIELD(struct damage_effect_definition, damage, damage_minimum, _mutator_field_real, 0.f, 10000.f),
+	MUTATOR_SUB_FIELD(struct damage_effect_definition, damage, damage_lower_bound, _mutator_field_real, 0.f,
+		10000.f),
+	MUTATOR_SUB_FIELD(struct damage_effect_definition, damage, damage_upper_bound, _mutator_field_real, 0.f,
+		10000.f),
+	MUTATOR_SUB_FIELD(struct damage_effect_definition, damage, active_camouflage_damage, _mutator_field_real, 0.f,
+		1.f),
+	MUTATOR_SUB_ARRAY_FIELD(struct damage_effect_definition, damage, material_modifiers,
+		mutator_material_type_names, 0.f, 100.f),
+	MUTATOR_FIELDS_END
+};
+
+static struct mutator_tag_definition const mutator_damage_effect_definition =
+	{ "damage effect", mutator_damage_effect_fields };
 
 /* the groups a mutator may edit, by the name a mutator.toml gives */
 static struct mutator_tag_group const mutator_tag_groups[] =
@@ -288,6 +346,7 @@ static struct mutator_tag_group const mutator_tag_groups[] =
 	{ "weapon", 'weap', &mutator_weapon_definition },
 	{ "projectile", 'proj', &mutator_projectile_definition },
 	{ "weapon_hud_interface", 'wphi', &mutator_weapon_hud_interface_definition },
+	{ "damage_effect", 'jpt!', &mutator_damage_effect_definition },
 	{ NULL, 0, NULL },
 };
 
@@ -400,6 +459,27 @@ static boolean mutator_tags_walk(struct mutator_tag_definition const *definition
 		field = mutator_tag_field_find(definition, path, length);
 		if (!field)
 			return FALSE;
+		/* an array: the next part of the path is one of its elements, by index
+		or name, and it ends the path. The base handed back is moved on by the
+		element, so that the caller's base + offset is the element's address */
+		if (field->type == _mutator_field_array)
+		{
+			long index;
+
+			if (!dot || want_block)
+				return FALSE;
+			path = dot + 1;
+			if (strchr(path, '.'))
+				return FALSE;
+			index = mutator_tag_element_find(field, path, (long)strlen(path));
+			/* bounded by the names, which are the enum's, not by the array's
+			length, which leaves room past them */
+			if (index == NONE || index >= field->name_count)
+				return FALSE;
+			*element = (byte *)base + index * field->size;
+			*found = field;
+			return TRUE;
+		}
 		if (field->type != _mutator_field_block)
 		{
 			/* a field: it must end the path */
@@ -459,6 +539,7 @@ static boolean mutator_tags_number_set(struct mutator_tag_field const *field, vo
 			*(short *)address = (short)number;
 			return TRUE;
 		case _mutator_field_real:
+		case _mutator_field_array:
 			if (field->size != sizeof(real) || !mutator_tags_undo_keep(address, field->size))
 				return FALSE;
 			*(real *)address = (real)number;
@@ -564,8 +645,9 @@ it is the one that needs room inside the Xbox window: the elements are copied
 into mutator_tag_memory's and the block's address is set to XBOX_ADDRESS of
 them. A host pointer written there would be unreadable to xbox_pointer in the
 64-bit builds, which is risk 1. */
-static boolean mutator_tags_copy_set(struct mutator_tag_group const *group_entry,
-	struct mutator_tag_field const *field, void *element, char const *from, long append)
+static boolean mutator_tags_copy_set(struct mutator_tag_group const *group_entry, char const *path,
+	struct mutator_tag_field const *field, void *element, char const *from, int append,
+	unsigned char const *elements, long element_count)
 {
 	struct tag_block *destination = (struct tag_block *)((byte *)element + field->offset);
 	struct tag_block const *source;
@@ -573,22 +655,36 @@ static boolean mutator_tags_copy_set(struct mutator_tag_group const *group_entry
 	struct mutator_tag_field const *source_field = NULL;
 	long source_tag = from[0] ? tag_loaded(group_entry->group_tag, from) : NONE;
 	long kept = append ? destination->count : 0;
+	long copied;
 	long count;
 	byte *room;
 	long index;
 
 	if (source_tag == NONE)
 		return FALSE;
-	/* the same field in the tag it is copied from */
-	if (!mutator_tags_walk(group_entry->definition, tag_get(group_entry->group_tag, source_tag), field->name,
+	/* the same block, by the same path, in the tag it is copied from */
+	if (!mutator_tags_walk(group_entry->definition, tag_get(group_entry->group_tag, source_tag), path,
 		&source_element, &source_field, TRUE) || source_field != field)
 		return FALSE;
 	source = (struct tag_block const *)((byte *)source_element + field->offset);
-	count = kept + source->count;
-	if (count <= 0 || count > 0x7FFF)
+	/* the elements it names, or all of them */
+	copied = element_count ? element_count : source->count;
+	count = kept + copied;
+	/* a block may be copied into only where the most elements it may hold is
+	known (maximum): the game keeps some in arrays of a fixed length (a weapon
+	HUD's crosshairs in 19, its screen effects in 1), and more than that would
+	write past the end of one. A block with none set is not copied at all */
+	if (field->maximum < 1.f || count <= 0 || count > (long)field->maximum)
 		return FALSE;
-	room = (byte *)mutator_tag_memory_allocate((unsigned long)count * (unsigned long)field->size,
-		(unsigned long)(field->size & -field->size) > 64 ? 64 : (unsigned long)(field->size & -field->size));
+	/* every element it names is checked before any room is taken */
+	for (index = 0; index < element_count; index++)
+	{
+		short one = (short)((unsigned short)elements[index * 2] | ((unsigned short)elements[index * 2 + 1] << 8));
+
+		if (one < 0 || one >= source->count)
+			return FALSE;
+	}
+	room = (byte *)mutator_tag_memory_allocate((unsigned long)count * (unsigned long)field->size, 4);
 	if (!room)
 		return FALSE;
 	/* the block's own elements first where they are kept, then the copied */
@@ -600,9 +696,11 @@ static boolean mutator_tags_copy_set(struct mutator_tag_group const *group_entry
 			return FALSE;
 		csmemcpy(room + (long)index * field->size, one, (size_t)field->size);
 	}
-	for (index = 0; index < source->count; index++)
+	for (index = 0; index < copied; index++)
 	{
-		void const *one = tag_block_get_element_with_size(source, index, field->size);
+		long from_index = element_count ?
+			(short)((unsigned short)elements[index * 2] | ((unsigned short)elements[index * 2 + 1] << 8)) : index;
+		void const *one = tag_block_get_element_with_size(source, from_index, field->size);
 
 		if (!one)
 			return FALSE;
@@ -801,10 +899,36 @@ int mutators_tag_edit_check(byte const *edit, long size, char *reason, unsigned 
 					group, path);
 			return 0;
 		}
+		/* an array: one of its elements, by index or name, ends the path */
+		if (field->type == _mutator_field_array)
+		{
+			long index;
+
+			if (!dot || strchr(dot + 1, '.'))
+			{
+				if (reason && reason_size)
+					snprintf(reason, (size_t)reason_size, "it sets %s's %s, which names no one element of an array",
+						group, path);
+				return 0;
+			}
+			index = mutator_tag_element_find(field, dot + 1, (long)strlen(dot + 1));
+			if (index == NONE || index >= field->name_count)
+			{
+				if (reason && reason_size)
+					snprintf(reason, (size_t)reason_size, "it sets an element of %s's %s that this build does not know",
+						group, path);
+				return 0;
+			}
+			break;
+		}
 		if (field->type != _mutator_field_block)
 			break;
 		if (!dot)
 		{
+			/* a copy names the block itself; anything else must go on to one
+			of its elements' fields */
+			if (kind == _mutator_tag_edit_copy)
+				break;
 			if (reason && reason_size)
 				snprintf(reason, (size_t)reason_size, "it sets %s's %s, which is a block, not a value",
 					group, path);
@@ -901,6 +1025,21 @@ int mutators_tag_edit_check(byte const *edit, long size, char *reason, unsigned 
 				snprintf(reason, (size_t)reason_size, "it copies %s's %s, which is not a block", group, path);
 			return 0;
 		}
+		/* only a block whose most elements is known may be copied into */
+		if (field->maximum < 1.f)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it copies %s's %s, which this build does not copy",
+					group, path);
+			return 0;
+		}
+		if (elements > (long)field->maximum)
+		{
+			if (reason && reason_size)
+				snprintf(reason, (size_t)reason_size, "it copies more of %s's %s than the game holds",
+					group, path);
+			return 0;
+		}
 	}
 	return 1;
 }
@@ -910,23 +1049,20 @@ boolean mutator_tags_play(byte const *edits, long size)
 	long at = 0;
 
 	/* every edit checked before any is made, so that a bad one leaves the
-	map's tags as they were */
+	map's tags as they were. Each edit's size comes from
+	mutators_tag_edit_parts, which takes a buffer with more edits after this
+	one; mutators_tag_edit_read and the check take exactly one edit, so they
+	are handed exactly that. (Handing them the rest of the buffer made every
+	mutator of more than one edit fail its first read and play nothing) */
 	while (at < size)
 	{
-		long remaining = size - at;
-		long used;
-		int kind = 0;
-		long elements = 0;
-		char const *group = NULL, *tag = NULL, *path = NULL, *text = NULL;
-		float number = 0.f;
+		long edit_size = 0;
 
-		if (!mutators_tag_edit_read(edits + at, remaining, &kind, &group, &tag, &path, &text, &number, &elements))
+		if (!mutators_tag_edit_parts(edits + at, size - at, NULL, NULL, &edit_size) || edit_size <= 0)
 			return FALSE;
-		used = 8 + (long)strlen(group) + 1 + (long)strlen(tag) + 1 + (long)strlen(path) + 1 +
-			(long)strlen(text) + 1 + elements * 2;
-		if (!mutators_tag_edit_check(edits + at, used, NULL, 0))
+		if (!mutators_tag_edit_check(edits + at, edit_size, NULL, 0))
 			return FALSE;
-		at += used;
+		at += edit_size;
 	}
 	mutator_tags_undo();
 	mutator_tags.made = 0;
@@ -939,16 +1075,18 @@ boolean mutator_tags_play(byte const *edits, long size)
 		struct mutator_tag_field const *field = NULL;
 		void *element = NULL;
 		long tag_index;
-		long used;
+		long edit_size = 0;
 		int kind = 0;
-		long elements = 0;
+		int append = 0;
+		long element_count = 0;
+		unsigned char const *elements = NULL;
 		char const *group = NULL, *tag = NULL, *path = NULL, *text = NULL;
 		float number = 0.f;
 
-		mutators_tag_edit_read(edits + at, size - at, &kind, &group, &tag, &path, &text, &number, &elements);
-		used = 8 + (long)strlen(group) + 1 + (long)strlen(tag) + 1 + (long)strlen(path) + 1 +
-			(long)strlen(text) + 1 + elements * 2;
-		at += used;
+		/* (all checked above, so neither can fail here) */
+		mutators_tag_edit_parts(edits + at, size - at, &append, &elements, &edit_size);
+		mutators_tag_edit_read(edits + at, edit_size, &kind, &group, &tag, &path, &text, &number, &element_count);
+		at += edit_size;
 		group_entry = mutator_tag_group_find(group);
 		/* a pose is not an edit of a tag: object_pose.c keeps it, and the
 		group it names is an object group's, not one of the groups above */
@@ -957,9 +1095,7 @@ boolean mutator_tags_play(byte const *edits, long size)
 			char why[160];
 
 			why[0] = 0;
-			if (!mutator_tags_pose_set(group, tag, path, number, edits + at - used + 8 +
-				(long)strlen(group) + 1 + (long)strlen(tag) + 1 + (long)strlen(path) + 1 +
-				(long)strlen(text) + 1, elements, why, sizeof(why)))
+			if (!mutator_tags_pose_set(group, tag, path, number, elements, element_count, why, sizeof(why)))
 			{
 				mutator_tags_pass_over(group, tag, path, why[0] ? why : "the pose could not be made");
 				continue;
@@ -1000,10 +1136,11 @@ boolean mutator_tags_play(byte const *edits, long size)
 		}
 		else if (kind == _mutator_tag_edit_copy)
 		{
-			if (!mutator_tags_copy_set(group_entry, field, element, text, edits[at - used + 2]))
+			if (!mutator_tags_copy_set(group_entry, path, field, element, text, append, elements, element_count))
 			{
 				mutator_tags_pass_over(group, tag, path,
-					"the tag it copies from is not in the map, or there was no room past the map's tags");
+					"the tag it copies from is not in the map, an element it names is not there, the block "
+					"would hold more than the game's, or there was no room past the map's tags");
 				continue;
 			}
 		}

@@ -118,4 +118,34 @@ int mutators_tag_edit_read(const unsigned char *edit, long size, int *kind, cons
 	return 1;
 }
 
+int mutators_tag_edit_parts(const unsigned char *edit, long size, int *append, const unsigned char **elements,
+	long *edit_size)
+{
+	long at = MUTATOR_TAG_EDIT_HEADER_SIZE;
+	long element_count;
+	int index;
+
+	if (!edit || size < MUTATOR_TAG_EDIT_HEADER_SIZE)
+		return 0;
+	element_count = edit[1];
+	/* past its four strings, each ended inside the bytes */
+	for (index = 0; index < 4; index++)
+	{
+		while (at < size && edit[at])
+			at++;
+		if (at >= size)
+			return 0;
+		at++;
+	}
+	if (size - at < element_count * 2)
+		return 0;
+	if (append)
+		*append = edit[2] != 0;
+	if (elements)
+		*elements = edit + at;
+	if (edit_size)
+		*edit_size = at + element_count * 2;
+	return 1;
+}
+
 #endif
