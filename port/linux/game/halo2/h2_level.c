@@ -311,6 +311,9 @@ struct shader
 	/* (senv) Halo 2's overlay detail (tex_bump_detail_blend_detail) as this
 	engine's micro detail, biased multiply: its bitmap + 1 (0 none), scale */
 	long overlay_bitmap_plus1;
+	/* (soso) its base map with its added glow over it (glow_base_bitmap),
+	the model shader's base in its place; 0 none, the base as it is */
+	long model_base_bitmap_plus1;
 	float overlay_scale;
 	short environment_type;     /* (senv) 0 normal, 1 blended: the base map's alpha blends the details */
 	float detail_scale[2], bump_scale;
@@ -4440,7 +4443,7 @@ H2_ALIGN static unsigned char *image_decoded_alpha(struct build *build, long tag
 definition, 0x14 bytes: its period in seconds at 8, its function's data at
 0x10, size at 0xC) read as a plasma_function; FALSE if it is none or not
 one that runs with time. The function's data: type at 0 (1 a constant or
-an input's ramp - not time's; 3 periodic; 4 a ramp a period), flags at 1
+an input's ramp - not time's; 2 a transition; 3 periodic; 4 a ramp a period), flags at 1
 (0x20 a colour function, 0x10 three colours, 1 by an input), its periodic
 shape at 2, then for a value low and high at 4 and 8, for a colour four
 colours at 4..20 (ARGB: the first, a middle one, unused, the last), the
@@ -4457,14 +4460,17 @@ H2_ALIGN static boolean plasma_function_read(struct h2_cache *cache, unsigned lo
 	memcpy(&period, p + 8, 4);
 	size = read32(p + 0xC);
 	data = size >= 24 ? h2_cache_at(cache, read32(p + 0x10), size) : NULL;
-	if (!data || period <= 0.0f || (data[0] != 3 && data[0] != 4) || (data[1] & 1))
+	/* (a transition - type 2 - run by time is a ramp each period, as a
+	type 4: Lockout's grav_lift, its noise maps sliding 0..1 along u every
+	8 s and along v every 6 s - read as none, the lift stood still) */
+	if (!data || period <= 0.0f || (data[0] != 2 && data[0] != 3 && data[0] != 4) || (data[1] & 1))
 		return FALSE;
 	f->period = period;
 	memcpy(&f->rate, data + 20, 4);
 	if (f->rate <= 0.0f)
 		f->rate = 1.0f;
 	/* (a ramp: the slide shape) */
-	f->shape = data[0] == 4 ? 6 : data[2];
+	f->shape = data[0] == 4 || data[0] == 2 ? 6 : data[2];
 	if (f->shape < 0 || f->shape > 11)
 		return FALSE;
 	if (data[1] & 0x20)
@@ -6101,6 +6107,91 @@ H2_ALIGN static long multipurpose_from_glow(struct build *build, long tag)
 		}
 		return made;
 	}
+}
+
+/* a model shader's base map with its added glow over it: Halo 2's
+self-illumination templates (tex_bump_illum and its kind - illum_templates'
+rows neither pure nor three channels) add the glow map times its colour
+after the lit passes, not times the base map; this engine's model shader
+lights its base by its multipurpose map's glow (base x (light + glow
+colour x mask)), so where the base is dark under the glow the glow is lost.
+Lockout's power modules: their base map is black under the core band and
+the glow map is all of its light - the band drew black, only the little
+lamps on the grey metal showing. Each texel made (b L + g) / (L + g) (g the
+glow's luminance, the mask; L a room's light, a quarter), which drawn as
+base x (light + glow) gives Halo 2's b x light + glow at that light: the
+base unchanged where there is no glow, white where the glow is whole over
+black. Made only where the glow is over a darker base (some texel's glow a
+quarter brighter than its base), 32-bit, the base's alpha kept; NONE
+otherwise. The desktop's alone: the Vita and its null build keep the base;
+HALO_H2_MODEL_GLOW_OLD=1 too */
+H2_ALIGN static long glow_base_bitmap(struct build *build, long base_tag, long glow_tag)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	(void)build;
+	(void)base_tag;
+	(void)glow_tag;
+	return NONE;
+#else
+	static float const room_light = 0.25f;
+	unsigned short w = 0, h = 0, gw = 0, gh = 0;
+	unsigned char *base, *glow, *pixels;
+	char path[256];
+	unsigned long n, k, x, y;
+	boolean darker = FALSE;
+
+	if (base_tag == NONE || glow_tag == NONE || getenv("HALO_H2_MODEL_GLOW_OLD"))
+		return NONE;
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow over", tag_short_name(h2_cache_tag_name(build->cache, base_tag)));
+	snprintf(path + strlen(path), sizeof(path) - strlen(path), " %s", tag_short_name(h2_cache_tag_name(build->cache, glow_tag)));
+	for (k = 0; k < (unsigned long)build->bitmap_count; k++)
+	{
+		if (!strcmp(build->bitmaps[k].path, path))
+			return (long)k;
+	}
+	if (!(base = image_decoded_limit(build, base_tag, &w, &h, 1024)))
+		return NONE;
+	if (!(glow = image_decoded_limit(build, glow_tag, &gw, &gh, 1024)) || (w & (w - 1)) || (h & (h - 1)) || !gw || !gh)
+	{
+		free(base);
+		free(glow);
+		return NONE;
+	}
+	/* (the glow sampled at the base's size, its nearest texel; its luminance
+	weighed as multipurpose_from_glow weighs it - B G R) */
+	for (y = 0; y < h; y++)
+	{
+		for (x = 0; x < w; x++)
+		{
+			unsigned char *q = base + 4 * (y * w + x);
+			unsigned char const *g = glow + 4 * ((y * gh / h) * gw + x * gw / w);
+			float l = (float)((g[0] * 29 + g[1] * 150 + g[2] * 77) >> 8) / 255.0f;
+			int c;
+
+			if (l <= 0.0f)
+				continue;
+			for (c = 0; c < 3; c++)
+			{
+				float b = q[c] / 255.0f;
+
+				if (l > b + 0.25f)
+					darker = TRUE;
+				b = (b * room_light + l) / (room_light + l);
+				q[c] = (unsigned char)(b * 255.0f + 0.5f);
+			}
+		}
+	}
+	free(glow);
+	n = (unsigned long)w * h;
+	if (!darker || !(pixels = malloc(n * 4)))
+	{
+		free(base);
+		return NONE;
+	}
+	swizzle_into(pixels, base, w, h, 4);
+	free(base);
+	return bitmap_made(build, path, w, h, 11, 0, 0, pixels, n * 4);
+#endif
 }
 
 /* a shader's maps as its Halo 2 material has them (h2_material_read): the
@@ -8059,6 +8150,8 @@ H2_ALIGN static void shader_image_variants(struct build *build, long tag, short 
 		v = &build->shaders[build->shader_count];
 		*v = build->shaders[base];
 		v->image = (unsigned char)image;
+		/* (its base another image: no glow over it - the base as it is) */
+		v->model_base_bitmap_plus1 = 0;
 		build->variant_image = (unsigned char)image;
 		if (v->bitmap != NONE && build->bitmaps[v->bitmap].h2_tag == multi)
 			v->bitmap = bitmap_for(build, multi);
@@ -9772,6 +9865,14 @@ plasma_done:;
 							{
 								s->multipurpose_bitmap = multipurpose_from_glow(build, b);
 								glow_hue_read(build, b, s->glow_hue);
+								/* (its glow added, as Halo 2 adds it, on a model:
+								its base with the glow over it - glow_base_bitmap) */
+								if (s->glow_added && s->multipurpose_bitmap != NONE)
+								{
+									long over = glow_base_bitmap(build, diffuse, b);
+
+									s->model_base_bitmap_plus1 = over != NONE ? over + 1 : 0;
+								}
 							}
 							/* (a glow alone: nothing lit under it) */
 							/* (a glow alone: its base is its glow map, which the
@@ -25341,7 +25442,8 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 	unsigned char *o;
 
 	write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (index) + 20), r->link + root);
-	region_reference(r, root + 0xA4, 'bitm', sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
+	region_reference(r, root + 0xA4, 'bitm', sh->model_base_bitmap_plus1 ? tag_id(bitmap_first + sh->model_base_bitmap_plus1 - 1) :
+		sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
 	region_reference(r, root + 0xBC, 'bitm', sh->multipurpose_bitmap != NONE ?
 		tag_id(bitmap_first + sh->multipurpose_bitmap) : 0xFFFFFFFFUL);
 	region_reference(r, root + 0xDC, 'bitm', 0xFFFFFFFFUL);
