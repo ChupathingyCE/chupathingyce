@@ -1241,12 +1241,16 @@ void* custom_edition_cache_tag_cache(unsigned long *size)
 	return 0;
 }
 
-/* (port/linux/src/port_config.c) */
+/* (port/linux/src/port_config.c's config_write, as Halo 2's copy: an
+integer's text) */
+int config_write(const char *name, const char *value);
+
 int config_write_integer(const char *name, long value)
 {
-	(void)name;
-	(void)value;
-	return 0;
+	char text[32];
+
+	snprintf(text, sizeof(text), "%ld", value);
+	return config_write(name, text);
 }
 
 /* (source/cutscene/cinematics.c) */

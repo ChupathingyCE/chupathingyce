@@ -149,6 +149,14 @@ def test_the_halo2_brightness_is_a_registered_setting():
     assert config.index('"display.brightness"') > config.index("#if defined(HALO_HALO2) || defined(HALO_ARK)")
 
 
+def test_the_halo2_subtitles_are_a_registered_setting():
+    # (the menu's Subtitles: registered, so its write is kept and the cutscene text reads it back)
+    config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
+    assert '{ "game.h2_subtitles", _config_string, "\\"auto\\"", "HALO_H2_SUBTITLES"' in config
+    entry = config.index('"game.h2_subtitles"')
+    assert config.rindex("#if defined(HALO_HALO2) || defined(HALO_ARK)", 0, entry) > config.rindex("#endif", 0, entry)
+
+
 def test_the_quick_start_covers_halo2_and_halo3_servers():
     part = QUICKSTART[QUICKSTART.index("## Halo 2 and Halo 3 servers"):]
     for word in ("--halo2", "HALO_PACK_MENUS", "HALO_FILES_SET", "HALO_MPBOTS_DEDICATED", "HALO_NET_PREGAME_LOAD_TIMEOUT",
