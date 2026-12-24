@@ -986,11 +986,15 @@ static void h3e_resolve(void)
 		}
 	}
 	/* a loaded damage effect an explosion borrows the rest of (its screen
-	shake, its materials): the widest of the level's */
+	shake, its materials): the widest of the level's frag grenade's that deals damage. (The widest of them all is
+	the kit's frag "shock wave", which deals none: its material modifiers are 0, so every equipment explosion - the
+	trip mine's, the power drainer's - stunned and pushed the units in reach and took nothing from them.
+	HALO_H3_EQUIPMENT_BLAST_DAMAGING=0: the widest whatever it deals, as before) */
 	{
 		struct tag_iterator tags;
 		long tag;
 		float widest = 0.0f;
+		boolean damaging = !h3e_setting_off("HALO_H3_EQUIPMENT_BLAST_DAMAGING");
 
 		tag_iterator_new(&tags, DAMAGE_EFFECT_DEFINITION_TAG);
 		while ((tag = tag_iterator_next(&tags)) != NONE)
@@ -998,6 +1002,9 @@ static void h3e_resolve(void)
 			struct damage_effect_definition *definition = damage_effect_definition_get(tag);
 			char const *name = tag_get_name(tag);
 
+			/* (and not the one a grenade stuck to a unit deals that unit) */
+			if (damaging && (!(definition->damage.damage_upper_bound > 0.0f) || (name && strstr(name, "attached"))))
+				continue;
 			if (definition->cutoff_radius > widest && name && strstr(name, "frag"))
 				widest = definition->cutoff_radius, h3e.base_damage_tag = tag;
 		}
@@ -1008,8 +1015,14 @@ static void h3e_resolve(void)
 				h3e.base_damage_tag = tag;
 		}
 	}
-	platform_log("h3 equipment: %d kinds, %d pickups in the level; explosions through %s", (int)h3e.kind_count, (int)h3e.pickup_count,
-		h3e.base_damage_tag != NONE ? tag_get_name(h3e.base_damage_tag) : "nothing (no damage effect loaded)");
+	platform_log("h3 equipment: %d kinds, %d pickups in the level; explosions through %s (damage %.1f, material modifiers %.2f %.2f %.2f %.2f)",
+		(int)h3e.kind_count, (int)h3e.pickup_count,
+		h3e.base_damage_tag != NONE ? tag_get_name(h3e.base_damage_tag) : "nothing (no damage effect loaded)",
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.damage_upper_bound : 0.0f,
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.material_modifiers[0] : 0.0f,
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.material_modifiers[1] : 0.0f,
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.material_modifiers[2] : 0.0f,
+		h3e.base_damage_tag != NONE ? damage_effect_definition_get(h3e.base_damage_tag)->damage.material_modifiers[3] : 0.0f);
 }
 
 static long h3e_object_make(long definition, real_point3d const *position, real_vector3d const *forward, real_vector3d const *up)
@@ -1943,15 +1956,17 @@ static boolean h3e_cover_update(struct h3e_deployed *d, struct object_datum *obj
 		object->object.maximum_shield_vitality = kind->cover_shield;
 		object->object.body_vitality = 1.0f;
 		object->object.shield_vitality = 1.0f;
-		SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, FALSE);
+		/* (a client that follows its host takes no damage on its copy: its shield is the host's - h3e_net_follow_deployed -
+		and its end comes on the host's word) */
+		SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, h3e_follows() && !h3e_setting_off("HALO_H3_COVER_NET"));
 		d->cover_last_shield = 1.0f;
 		d->cover_down = TRUE;
 		h3e_cover_permutation(d, kind->cover_inactive);
 	}
 	if (!d->resting)
 		return TRUE;
-	/* (its body gone: the collapse, and gone) */
-	if (object->object.body_vitality <= 0.0f)
+	/* (its body gone: the collapse, and gone - a following client's on the host's word alone) */
+	if (object->object.body_vitality <= 0.0f && !(h3e_follows() && !h3e_setting_off("HALO_H3_COVER_NET")))
 	{
 		if (kind->cover_depleted_tag != NONE && !d->cover_down)
 			h3e_effect_play(d, kind->cover_depleted_tag);
@@ -2094,7 +2109,8 @@ The host's word on the level's equipment, to its clients. Entries of 44 bytes, l
 	2	flags: bit 0 there (a player carries it, the pickup lies there, the object is deployed); a pickup's
 		bit 1: one a player dropped; a deployed object's bit 1: at rest, bit 2 (not there): it ended in its
 		explosion
-	3	0
+	3	a deployable cover's shield, at rest: bit 7 down (collapsed, not yet back), bits 0-4 how much of it is left in
+		31sts (0 for the rest)
 	4	the equipment's kind: its deployed object's name's hash (FNV-1a, 32 bits; 0 none)
 	8	its place (3 floats, world units)
 	20	a deployed object's age (ticks)
@@ -2137,8 +2153,10 @@ static struct
 	boolean sent_known[H3E_NET_SLOTS];
 	short refresh_next;
 	long refresh_time;
-	/* (the host) each deployed slot's last: its number, whether it exploded, where */
+	/* (the host) each deployed slot's last: its number, whether it exploded, where (and, on a client, whether one
+	has ended there this level: a word of the host's about that number after it is stale) */
 	unsigned short ended_id[H3E_MAXIMUM_DEPLOYED];
+	boolean ended_known[H3E_MAXIMUM_DEPLOYED];
 	boolean ended_exploded[H3E_MAXIMUM_DEPLOYED];
 	real_point3d ended_at[H3E_MAXIMUM_DEPLOYED];
 	/* (a client) its host heard this level; the host's last word on each entry, and whether it is yet to be
@@ -2161,6 +2179,7 @@ static void h3e_net_reset(boolean told_too)
 		memset(&h3e_net, 0, sizeof(h3e_net));
 	memset(h3e_net.sent_known, 0, sizeof(h3e_net.sent_known));
 	memset(h3e_net.ended_id, 0, sizeof(h3e_net.ended_id));
+	memset(h3e_net.ended_known, 0, sizeof(h3e_net.ended_known));
 	memset(h3e_net.ended_exploded, 0, sizeof(h3e_net.ended_exploded));
 	memset(h3e_net.pickup_taken, 0, sizeof(h3e_net.pickup_taken));
 	for (i = 0; i < H3E_MAXIMUM_PICKUPS; i++)
@@ -2189,6 +2208,7 @@ static void h3e_net_ended(struct h3e_deployed const *d)
 	if (slot < 0 || slot >= H3E_MAXIMUM_DEPLOYED)
 		return;
 	h3e_net.ended_id[slot] = d->net_id;
+	h3e_net.ended_known[slot] = TRUE;
 	h3e_net.ended_exploded[slot] = d->exploded;
 	if (d->object_index != NONE && (object = object_try_and_get(d->object_index)) != NULL)
 		h3e_net.ended_at[slot] = object->object.position;
@@ -2294,6 +2314,14 @@ static boolean h3e_net_entry(int which, unsigned char *entry)
 			return TRUE;
 		}
 		entry[2] = (unsigned char)(H3E_NET_THERE | (d->resting ? H3E_NET_RESTING : 0));
+		/* (a deployable cover's shield, the host's: its clients' were each their own, so a cover the host's shots had
+		brought down still stood whole on every client) */
+		if (h3e.kinds[d->kind].cover_shield > 0.0f && d->resting && d->cover_set && !h3e_setting_off("HALO_H3_COVER_NET"))
+		{
+			float left = object->object.shield_vitality < 0.0f ? 0.0f : object->object.shield_vitality > 1.0f ? 1.0f : object->object.shield_vitality;
+
+			entry[3] = (unsigned char)((d->cover_down ? 0x80 : 0) | (unsigned char)(left * 31.0f + 0.5f));
+		}
 		h3e_net_put32(entry + 4, h3e_net_hash(h3e.kinds[d->kind].name));
 		h3e_net_put_real(entry + 8, object->object.position.x);
 		h3e_net_put_real(entry + 12, object->object.position.y);
@@ -2565,6 +2593,11 @@ static void h3e_net_client_deployed(unsigned char const *entry)
 		/* (one this machine ended late, told once more before the host's end came) */
 		if (end > 0.0f && (float)age / (float)TICKS_PER_SECOND >= end)
 			return;
+		/* (one this machine has ended already - at its self destruct, as the host does - told once more by a refresh
+		the host sent before its end: made again, it stood a tick where the host's had been before it went, a
+		regenerator on Construct. HALO_H3_EQUIPMENT_STALE=0: made again, as before) */
+		if (!object && h3e_net.ended_known[entry[1]] && h3e_net.ended_id[entry[1]] == id && !h3e_setting_off("HALO_H3_EQUIPMENT_STALE"))
+			return;
 		facing.i = cosf(turn), facing.j = sinf(turn), facing.k = 0.0f;
 		velocity.i = h3e_net_get_real(entry + 32) * (float)TICKS_PER_SECOND;
 		velocity.j = h3e_net_get_real(entry + 36) * (float)TICKS_PER_SECOND;
@@ -2595,6 +2628,23 @@ static void h3e_net_client_deployed(unsigned char const *entry)
 			memset(&d->velocity, 0, sizeof(d->velocity));
 			platform_log("h3 equipment: %s at rest at %.2f %.2f %.2f at tick %ld (the host's word)", h3e.kinds[d->kind].name, at.x, at.y, at.z,
 				(long)game_time_get());
+		}
+		/* (a deployable cover's shield, the host's: this machine's cover then goes down and comes back with it,
+		h3e_cover_update - its own permutation and effects -, a client's shots dealing nothing it keeps) */
+		if (h3e.kinds[d->kind].cover_shield > 0.0f && d->cover_set && entry[3] && !h3e_setting_off("HALO_H3_COVER_NET"))
+		{
+			float left = (float)(entry[3] & 0x1F) / 31.0f;
+			boolean down = (entry[3] & 0x80) != 0;
+
+			if (down && !d->cover_down)
+				left = 0.0f;
+			if (fabsf(object->object.shield_vitality - left) > 0.5f / 31.0f || (down && !d->cover_down) || (!down && d->cover_down && left >= 1.0f))
+			{
+				object->object.shield_vitality = left;
+				if (h3e_log())
+					platform_log("h3 equipment: %s's shield %.2f%s at tick %ld (the host's word)", h3e.kinds[d->kind].name, left,
+						down ? " (down)" : "", (long)game_time_get());
+			}
 		}
 	}
 	else if (d->resting || h3e_distance(&object->object.position, NULL, &at) > 1.0f)

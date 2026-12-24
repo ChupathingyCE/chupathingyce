@@ -344,6 +344,9 @@ struct section
 	unsigned long *stored;
 	float *lightmap_coordinates;
 	float *colours;              /* (a mesh drawn by its per-vertex colour - a sky's: its vertex buffer of declaration 14, three reals a vertex) NULL none */
+	/* (the level's water: a vertex's own coordinates in the water's colour and shape maps, then in its wave maps; a
+	vertex that is not water's has 1e30 first) NULL none */
+	float *water;
 	/* (a posed mesh's - section_skin -: each vertex's place before the pose, its four nodes and
 	their weights (a rigid mesh's one node, 255): the main menu's characters' idles, played
 	on the made model's vertices - h3_menu_characters.c) NULL none */
@@ -442,6 +445,7 @@ struct shader
 	(build->bitmaps' + 1, 0 none) and Halo 3's specular_coefficient x environment_map_specular_contribution, env_tint */
 	long env_cube_plus_one;
 	float env_reflection[4];
+	boolean env_terrain;        /* (h3t4_terrain_cube_shader) its reflection a terrain's static cube, its strength in the cube */
 	/* (h3_tex4.inc) its record + 1 (0 none): drawn per pixel from its textures as stored */
 	short t4_record_plus_one;
 	short sky_layer;            /* (the sky model's) its atmosphere: h3_frame.h's H3_SKY_LAYER_* */
@@ -464,6 +468,7 @@ struct bitmap
 	boolean convert;             /* made again: decoded, resized, encoded */
 	boolean x360_tiled;          /* (an Xbox 360 map's: its top level as the 360 tiles it, h3_x360.h) */
 	boolean x360_linear;         /* (and stored linear, not tiled) */
+	unsigned char x360_packed[2];  /* (and its top level packed with its smaller ones in one tile: its place, blocks x y) */
 	boolean generated;           /* made here (the sky's gradient) */
 	short mode;                  /* 0 as it is; 1 a detail (grey, its mean a half); 2 read and kept, not written */
 	unsigned long tint_key;      /* 0 none; its material's tint (bitmap_tint_wanted): a map a tint */
@@ -809,6 +814,8 @@ struct build
 	long instance_probe_count;
 	float exposure_range[3];     /* the level's camera fx (cfxs): exposure stops, least and most, and its target (log2) */
 	boolean menu_level;          /* the main menu's level (levels\ui\mainmenu\mainmenu): its own sky rules, menu_rule */
+	double air_light_sum[4][3];  /* (the air and scenery probes, summed: L0 and the three linear terms of each colour, as x y z - the dominant light's in -) and their number (h3t4 terrain cubes: the light along a ray) */
+	long air_light_count;
 	double fake_light_sum[3];    /* (a fake lightmap's: its texels' light summed, lightprobe_bake - the main menu's one light) */
 	long fake_light_count;
 	double fake_light_up[3], fake_light_down[3];   /* (the same on a surface facing up / down) */
@@ -1352,6 +1359,7 @@ H3_ALIGN static void section_free(struct section *s)
 	free(s->stored);
 	free(s->lightmap_coordinates);
 	free(s->colours);
+	free(s->water);
 	free(s->rest);
 	free(s->skin_nodes);
 	free(s->skin_weights);
@@ -1518,12 +1526,20 @@ H3_ALIGN static void section_frame(struct section *s)
 
 }
 
-/* (the water's maps' coordinates' fit, below) */
-static double h3_water_fit[14];
 /* (and its vertices' lightmap coordinates, some of them: the lightmap's light on the water) */
 enum { H3_WATER_LIGHT_SAMPLES = 4096 };
 static float h3_water_light_at[H3_WATER_LIGHT_SAMPLES][2];
 static long h3_water_light_count;
+static long h3_water_vertex_count;   /* (the water vertices that hold their maps' own coordinates) */
+/* (the water triangles' corners: x y and their colour and shape map coordinates, four reals a corner - the map of a
+world place's coordinates is made from them, h3_water_coordinates_make) */
+static float *h3_water_corners;
+static long h3_water_corner_count, h3_water_corner_room;
+/* (the made map: RGBA, side x side; red and green a place's coordinates (0..1), blue 255 where water lies, over the
+water's bounds h3_water_coordinates_at: x0 y0, x and y scale) */
+static unsigned char *h3_water_coordinates;
+static long h3_water_coordinates_side;
+static float h3_water_coordinates_at[4];
 
 /* (a posed prop's meshes, prop_pose: each vertex moved by its nodes' ways - a skinned mesh's four
 nodes and weights after its frame, a rigid mesh's one node) */
@@ -1867,49 +1883,177 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		}
 		s->parts[i].count = used - start;
 	}
-	/* the level's water: each triangle corner's water values (the mesh's
-	eighth buffer: 24 bytes a corner of its index list - the scale of its
-	waves and the water's depth there, then its colour and shape maps'
-	coordinates -, zeros for a corner that is not water's; the buffer's own
-	stride says 36) - the coordinates' fit to the world's x y gathered
-	(h3_water_fit; where the maps are read - an inferred fit) */
+	/* the level's water. A mesh with water has two more buffers: its seventh holds a record a water triangle (12
+	bytes: a corner each, the mesh's vertex and the water vertex as two 16-bit numbers), its eighth a record a
+	water vertex (36 bytes, nine reals: two values of its waves, a zero, its coordinates in the wave maps and a
+	third value, its coordinates in the colour and shape maps and a third value). The maps' coordinates follow the
+	river, so they are kept for each vertex (which coordinates read which map is INFERRED from their ranges - the colour
+	and shape maps' lie in 0..1) */
 	if (g == &build->bsp_geometry && ib->type == 3)
 	{
-		short wi = read16(mesh + 0x18 + 2 * 7);
+		short ti = read16(mesh + 0x18 + 2 * 6), wi = read16(mesh + 0x18 + 2 * 7);
+		struct vertex_buffer *t = ti >= 0 && ti < g->vertex_buffer_count ? &g->vertex_buffers[ti] : NULL;
 		struct vertex_buffer *w = wi >= 0 && wi < g->vertex_buffer_count ? &g->vertex_buffers[wi] : NULL;
 
-		if (w && w->data && w->declaration >= 0)
+		/* (tests, HALO_H3_WATER_BUFFER_LOG=1: each such mesh's two buffers as read) */
+		if (getenv("HALO_H3_WATER_BUFFER_LOG") && (t || w))
+			platform_log("h3 level: water buffers of mesh %ld: triangles %s declaration %d stride %d size %lu count %ld; vertices %s declaration %d stride %d size %lu count %ld",
+				mesh_index, t && t->data ? "read" : "-", t ? (int)t->declaration : -1, t ? (int)t->stride : -1, t ? (unsigned long)t->size : 0UL,
+				t ? (long)t->count : -1L, w && w->data ? "read" : "-", w ? (int)w->declaration : -1, w ? (int)w->stride : -1,
+				w ? (unsigned long)w->size : 0UL, w ? (long)w->count : -1L);
+		if (getenv("HALO_H3_WATER_BUFFER_LOG") && t && t->data && t->size >= 2UL * t->stride && t->stride >= 12)
 		{
-			long records = (long)(w->size / 24), total = (long)(ib->size / 2), j;
-			unsigned short const *indices = (unsigned short const *)ib->data;
+			char line[1200];
+			int at = 0, r;
+			unsigned long k;
 
-			for (j = 0; j < records && j < total; j++)
+			for (r = 0; r < 2; r++)
 			{
-				unsigned char const *e = w->data + 24 * j;
-				double x, y, u, v;
+				at = 0;
+				for (k = 0; k < (unsigned long)t->stride && k < 128; k += 4)
+					at += snprintf(line + at, sizeof(line) - at, " %08lx", (unsigned long)read32(t->data + r * t->stride + k));
+				platform_log("h3 level: water triangle record %d of mesh %ld:%s", r, mesh_index, line);
+			}
+			for (r = 0; r < 2 && w && w->data; r++)
+			{
+				at = 0;
+				for (k = 0; k < 36; k += 4)
+					at += snprintf(line + at, sizeof(line) - at, " %.3f", readf(w->data + r * 36 + k));
+				platform_log("h3 level: water vertex record %d of mesh %ld:%s", r, mesh_index, line);
+			}
+		}
+		if (t && w && t->data && w->data && t->stride == 12 && w->stride == 36 && t->size >= 12 && w->size >= 36 && s->vertex_count > 0)
+		{
+			unsigned long corners = (unsigned long)(t->size / 12) * 3, records = (unsigned long)(w->size / 36), j;
+			int order = -1, c;
 
-				if (!read32(e) || indices[j] >= s->vertex_count)
-					continue;
-				x = s->positions[3 * indices[j]];
-				y = s->positions[3 * indices[j] + 1];
-				u = readf(e + 12);
-				v = readf(e + 16);
-				h3_water_fit[0] += x * x; h3_water_fit[1] += x * y; h3_water_fit[2] += x;
-				h3_water_fit[3] += y * y; h3_water_fit[4] += y; h3_water_fit[5] += 1.0;
-				h3_water_fit[6] += u * x; h3_water_fit[7] += u * y; h3_water_fit[8] += u;
-				h3_water_fit[9] += v * x; h3_water_fit[10] += v * y; h3_water_fit[11] += v;
-				h3_water_fit[12] += u * u; h3_water_fit[13] += v * v;
-				if (s->lightmap_coordinates && h3_water_light_count < H3_WATER_LIGHT_SAMPLES)
+			/* (which half of a corner is the mesh's vertex: the one that fits both lists) */
+			for (c = 0; c < 2 && order < 0; c++)
+			{
+				unsigned long most = 0;
+				boolean fits = TRUE;
+
+				for (j = 0; j < corners && fits; j++)
 				{
-					h3_water_light_at[h3_water_light_count][0] = s->lightmap_coordinates[2 * indices[j]];
-					h3_water_light_at[h3_water_light_count][1] = s->lightmap_coordinates[2 * indices[j] + 1];
-					h3_water_light_count++;
+					unsigned long word = read32(t->data + 4 * j);
+					unsigned long water_vertex = c ? word >> 16 : word & 0xFFFF, vertex = c ? word & 0xFFFF : word >> 16;
+
+					fits = water_vertex < records && vertex < (unsigned long)s->vertex_count;
+					if (water_vertex > most)
+						most = water_vertex;
+				}
+				if (fits && most + 1 == records)
+					order = c;
+			}
+			if (order >= 0 && (s->water = malloc((unsigned long)s->vertex_count * 4 * sizeof(float))) != NULL)
+			{
+				for (n = 0; n < s->vertex_count; n++)
+					s->water[4 * n] = 1e30f;
+				for (j = 0; j < corners; j++)
+				{
+					unsigned long word = read32(t->data + 4 * j);
+					unsigned long water_vertex = order ? word >> 16 : word & 0xFFFF, vertex = order ? word & 0xFFFF : word >> 16;
+					unsigned char const *e = w->data + 36 * water_vertex;
+
+					if (s->water[4 * vertex] < 1e29f)
+						continue;
+					s->water[4 * vertex] = readf(e + 24);
+					s->water[4 * vertex + 1] = readf(e + 28);
+					s->water[4 * vertex + 2] = readf(e + 12);
+					s->water[4 * vertex + 3] = readf(e + 16);
+					h3_water_vertex_count++;
+					if (s->lightmap_coordinates && h3_water_light_count < H3_WATER_LIGHT_SAMPLES)
+					{
+						h3_water_light_at[h3_water_light_count][0] = s->lightmap_coordinates[2 * vertex];
+						h3_water_light_at[h3_water_light_count][1] = s->lightmap_coordinates[2 * vertex + 1];
+						h3_water_light_count++;
+					}
 				}
 			}
+			else if (order < 0)
+				platform_log("h3 level: water: mesh %ld's water corners (%lu) and vertices (%lu) do not fit one another: its maps' middles read", mesh_index, corners, records);
+		}
+		/* (an MCC map's water: its triangle buffer is not filled (0xCD bytes), and its eighth buffer holds a record of 24
+		bytes for each place of the mesh's index strip - its waves' scale and the water's depth there, then its colour and
+		shape maps' coordinates at 12 and 16; a place that is not water's all zero. Each strip triangle whose three places
+		are water's goes into the map of the coordinates as the 360's water triangles do: h3_water_coordinates_make) */
+		else if (!h3_x360 && w && w->data && w->size >= 72 && ib->data && env_float("HALO_H3_WATER_MCC_CORNERS", 1.0f) != 0.0f)
+		{
+			unsigned long records = (unsigned long)(w->size / 24), total = (unsigned long)(ib->size / 2), j, taken = 0;
+			unsigned short const *strip = (unsigned short const *)ib->data;
+
+			for (j = 0; j + 2 < records && j + 2 < total; j++)
+			{
+				unsigned char const *e[3] = { w->data + 24 * j, w->data + 24 * (j + 1), w->data + 24 * (j + 2) };
+				unsigned short v[3] = { strip[j], strip[j + 1], strip[j + 2] };
+				int k;
+
+				if (!read32(e[0]) || !read32(e[1]) || !read32(e[2]) || v[0] == v[1] || v[1] == v[2] || v[0] == v[2] ||
+					v[0] >= s->vertex_count || v[1] >= s->vertex_count || v[2] >= s->vertex_count)
+				{
+					continue;
+				}
+				if (h3_water_corner_count + 3 > h3_water_corner_room)
+				{
+					long room = h3_water_corner_room ? 2 * h3_water_corner_room : 4096;
+					float *grown = realloc(h3_water_corners, (size_t)room * 4 * sizeof(float));
+
+					if (!grown)
+						break;
+					h3_water_corners = grown;
+					h3_water_corner_room = room;
+				}
+				for (k = 0; k < 3; k++)
+				{
+					float *o = h3_water_corners + 4 * h3_water_corner_count++;
+
+					o[0] = s->positions[3 * v[k]];
+					o[1] = s->positions[3 * v[k] + 1];
+					o[2] = readf(e[k] + 12);
+					o[3] = readf(e[k] + 16);
+				}
+				taken++;
+			}
+			h3_water_vertex_count += (long)(3 * taken);
+			if (getenv("HALO_H3_WATER_BUFFER_LOG"))
+				platform_log("h3 level: water: mesh %ld: %lu strip triangles with MCC's water records", mesh_index, taken);
 		}
 	}
 	s->part_count = part_count;
 	s->indices = list;
+	/* (the water triangles' corners with their maps' coordinates, for the map of them: h3_water_coordinates_make) */
+	if (s->water && g == &build->bsp_geometry)
+	{
+		long q;
+
+		for (q = 0; q + 2 < used; q += 3)
+		{
+			int k;
+
+			if (s->water[4 * list[q]] > 1e29f || s->water[4 * list[q + 1]] > 1e29f || s->water[4 * list[q + 2]] > 1e29f)
+				continue;
+			if (h3_water_corner_count + 3 > h3_water_corner_room)
+			{
+				long room = h3_water_corner_room ? 2 * h3_water_corner_room : 4096;
+				float *grown = realloc(h3_water_corners, (size_t)room * 4 * sizeof(float));
+
+				if (!grown)
+					break;
+				h3_water_corners = grown;
+				h3_water_corner_room = room;
+			}
+			for (k = 0; k < 3; k++)
+			{
+				float *o = h3_water_corners + 4 * h3_water_corner_count++;
+				long v = list[q + k];
+
+				o[0] = s->positions[3 * v];
+				o[1] = s->positions[3 * v + 1];
+				o[2] = s->water[4 * v];
+				o[3] = s->water[4 * v + 1];
+			}
+		}
+	}
 	s->index_count = used;
 	if (g == &build->bsp_geometry && getenv("HALO_H3_MESH_AUDIT") && atol(getenv("HALO_H3_MESH_AUDIT")) == mesh_index)
 	{
@@ -2243,6 +2387,23 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		boolean stored_linear = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 		unsigned long tiled = stored_linear ? h3x_linear_size((top_w + side - 1) / side, (top_h + side - 1) / side, block) :
 			h3x_tiled_extent((top_w + side - 1) / side, (top_h + side - 1) / side, block);
+		/* (a small texture's - its shorter side 16 texels or less, with smaller levels -: the 360 packs its levels in one
+		tile, each at its own place - the top level beside the others, its own width (in blocks for a block format) to
+		the right where it is as tall as wide or taller, its own height down where it is wider. Read at the level's own
+		place before, 32 bytes of an 8 x 8 DXT1 - color_black came out grey-brown (0.20 0.18 0.10, alpha 0.33; MCC's 0 0 0
+		1), every such map so. The places are those of the 360's 16-pixel cube faces, h3_cube.inc's) */
+		unsigned char packed[2] = { 0, 0 };
+
+		if (!stored_linear && levels > 1 && (top_w <= 16 || top_h <= 16) && top_w >= 4 && top_h >= 4)
+		{
+			unsigned long bw = (top_w + side - 1) / side, bh = (top_h + side - 1) / side;
+
+			if (top_w > top_h)
+				packed[1] = (unsigned char)bh;
+			else
+				packed[0] = (unsigned char)bw;
+			tiled = h3x_tiled_extent(bw + packed[0], bh + packed[1], block);
+		}
 
 		if (top_w > limit || top_h > limit)
 			convert = TRUE;
@@ -2300,6 +2461,8 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		b->size = tiled;
 		b->x360_tiled = TRUE;
 		b->x360_linear = stored_linear;
+		b->x360_packed[0] = packed[0];
+		b->x360_packed[1] = packed[1];
 		b->convert = convert;
 		if (convert)
 		{
@@ -2558,11 +2721,14 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 				}
 				else if (format == 34)
 				{
-					/* (CTX1, the 360's two-channel normal map: two x y end
+					/* (CTX1, the 360's two-channel normal map: two end
 					points, a byte each, then two bits a texel - the end points
 					and the thirds between -; z made from x and y. Layout after
 					Xenia's texture conversion (BSD-3), on the word-swapped
-					bytes) */
+					bytes - each end point y then x: the same maps on MCC's
+					files (DXN, x then y) match it so, correlation 0.95 and 0.97
+					channel for channel (High Ground's rock_horiz_bump), -0.06
+					with x first as it was read, its relief lit from the side) */
 					unsigned char points[4][2];
 					unsigned long bits = (unsigned long)block[4] | ((unsigned long)block[5] << 8) | ((unsigned long)block[6] << 16) |
 						((unsigned long)block[7] << 24);
@@ -2570,10 +2736,10 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 
 					for (c = 0; c < 2; c++)
 					{
-						points[0][c] = block[c];
-						points[1][c] = block[2 + c];
-						points[2][c] = (unsigned char)((2 * block[c] + block[2 + c] + 1) / 3);
-						points[3][c] = (unsigned char)((block[c] + 2 * block[2 + c] + 1) / 3);
+						points[0][c] = block[1 - c];
+						points[1][c] = block[3 - c];
+						points[2][c] = (unsigned char)((2 * block[1 - c] + block[3 - c] + 1) / 3);
+						points[3][c] = (unsigned char)((block[1 - c] + 2 * block[3 - c] + 1) / 3);
 					}
 					for (i = 0; i < 16; i++)
 					{
@@ -3201,9 +3367,9 @@ H3_ALIGN static long bitmap_generated(struct build *build, char const *path, sho
 	b->generated_kind = kind;
 	/* (kinds 3 and 4: Halo 3's water's wave slope sheet and environment cube,
 	their h3_tag the caller's) */
-	b->width = kind == 1 || kind == 4 || kind == 7 || kind == 8 ? 64 : kind == 3 ? 512 : kind == 6 ? 64 : 4;
+	b->width = kind == 1 || kind == 4 || kind == 7 || kind == 8 || kind == 9 ? 64 : kind == 3 ? 512 : kind == 6 ? 64 : 4;
 	b->height = kind == 3 ? 512 : 64;
-	b->type = kind == 1 || kind == 4 || kind == 7 || kind == 8 ? 2 : 0;
+	b->type = kind == 1 || kind == 4 || kind == 7 || kind == 8 || kind == 9 ? 2 : 0;
 	snprintf(b->path, sizeof(b->path), "%s", path);
 
 	return build->bitmap_count++;
@@ -3219,10 +3385,6 @@ enum { H3_MAXIMUM_WATERS = 8 };
 
 static struct h3_level_water h3_waters[H3_MAXIMUM_WATERS];
 static long h3_water_count;
-/* (the fit of the water vertices' colour map coordinates to their world x y:
-the sums of x x, x y, x, y y, y, 1, then u's and v's with x, y, 1, then u u
-and v v) */
-static double h3_water_fit[14];
 
 #include "h3_level_parts_state.inc"
 
@@ -3919,6 +4081,97 @@ u[6].w the most light it writes): the caller adds the camera's (u[0..3],
 u[9].zw), the fog's (u[21]) and the ripples'; maps[0] its foam, maps[1] its
 shape map (NONE). has_base_map: whether its shader has a colour texture.
 FALSE if it is not a Halo 3 water (or HALO_H3_WATER_PASS=0) */
+/* the map of the water's colour and shape map coordinates by world place. A water vertex holds its own coordinates in the
+colour and shape maps (the mesh's eighth buffer), which follow the shore and the river; the water pass's vertex program hands
+on no value of a vertex the pass could carry them in, and one plane through them does not fit (the sea of Last Resort: an
+error of 2 maps). So they are drawn into a map over the water's bounds - each water triangle's corners' coordinates between
+its corners -, and the pass reads its place there. Made once a level; side 1024 at most, a texel about a world unit */
+H3_ALIGN static void h3_water_coordinates_make(void)
+{
+	float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f }, span;
+	long side, t, n;
+
+	free(h3_water_coordinates);
+	h3_water_coordinates = NULL;
+	h3_water_coordinates_side = 0;
+	if (h3_water_corner_count < 3 || env_float("HALO_H3_WATER_COORDINATE_MAP", 1.0f) == 0.0f)
+		return;
+	for (n = 0; n < h3_water_corner_count; n++)
+	{
+		int k;
+
+		for (k = 0; k < 2; k++)
+		{
+			lo[k] = fminf(lo[k], h3_water_corners[4 * n + k]);
+			hi[k] = fmaxf(hi[k], h3_water_corners[4 * n + k]);
+		}
+	}
+	span = fmaxf(hi[0] - lo[0], hi[1] - lo[1]);
+	if (!(span > 0.0f))
+		return;
+	for (side = 64; side < 1024 && side < span; side *= 2)
+		;
+	h3_water_coordinates = calloc((size_t)side * side, 4);
+	if (!h3_water_coordinates)
+		return;
+	/* (a texel's middle at its place: x0 + (i + 0.5) / scale) */
+	h3_water_coordinates_at[0] = lo[0] - span * 0.5f / side;
+	h3_water_coordinates_at[1] = lo[1] - span * 0.5f / side;
+	h3_water_coordinates_at[2] = h3_water_coordinates_at[3] = (side - 1) / span;
+	for (t = 0; t + 2 < h3_water_corner_count; t += 3)
+	{
+		float const *a = h3_water_corners + 4 * t, *b = a + 4, *c = a + 8;
+		float ax = (a[0] - h3_water_coordinates_at[0]) * h3_water_coordinates_at[2], ay = (a[1] - h3_water_coordinates_at[1]) * h3_water_coordinates_at[3];
+		float bx = (b[0] - h3_water_coordinates_at[0]) * h3_water_coordinates_at[2], by = (b[1] - h3_water_coordinates_at[1]) * h3_water_coordinates_at[3];
+		float cx = (c[0] - h3_water_coordinates_at[0]) * h3_water_coordinates_at[2], cy = (c[1] - h3_water_coordinates_at[1]) * h3_water_coordinates_at[3];
+		float area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+		long x0, x1, y0, y1, x, y;
+
+		if (fabsf(area) < 1e-9f)
+			continue;
+		x0 = (long)floorf(fminf(ax, fminf(bx, cx))) - 1, x1 = (long)ceilf(fmaxf(ax, fmaxf(bx, cx))) + 1;
+		y0 = (long)floorf(fminf(ay, fminf(by, cy))) - 1, y1 = (long)ceilf(fmaxf(ay, fmaxf(by, cy))) + 1;
+		for (y = y0 < 0 ? 0 : y0; y <= y1 && y < side; y++)
+		{
+			for (x = x0 < 0 ? 0 : x0; x <= x1 && x < side; x++)
+			{
+				float px = x + 0.5f, py = y + 0.5f;
+				float wa = ((bx - px) * (cy - py) - (cx - px) * (by - py)) / area;
+				float wb = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) / area;
+				float wc = 1.0f - wa - wb, u, v;
+				unsigned char *o = h3_water_coordinates + 4 * (y * side + x);
+
+				/* (a texel the triangle misses by under a texel still takes it, if none has: no gaps at the edges) */
+				if (wa < -0.02f || wb < -0.02f || wc < -0.02f)
+				{
+					if (o[2] || wa < -0.75f || wb < -0.75f || wc < -0.75f)
+						continue;
+				}
+				u = wa * a[2] + wb * b[2] + wc * c[2];
+				v = wa * a[3] + wb * b[3] + wc * c[3];
+				o[0] = (unsigned char)(PIN(u, 0.0f, 1.0f) * 255.0f + 0.5f);
+				o[1] = (unsigned char)(PIN(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+				o[2] = 255;
+				o[3] = 255;
+			}
+		}
+	}
+	h3_water_coordinates_side = side;
+	platform_log("h3 level: water: its maps' coordinates drawn into a map of %ld x %ld over %.0f..%.0f, %.0f..%.0f (%ld triangles)", side, side,
+		lo[0], hi[0], lo[1], hi[1], h3_water_corner_count / 3);
+}
+
+/* (rasterizer_xbox_water.c) the map of the water's colour and shape map coordinates (RGBA, side a side) and where it lies
+(x0, y0, x scale, y scale); NULL none */
+unsigned char const *h3_level_water_coordinate_map(long *side, float at[4])
+{
+	if (!h3_water_coordinates || !h3_water_coordinates_side)
+		return NULL;
+	*side = h3_water_coordinates_side;
+	memcpy(at, h3_water_coordinates_at, sizeof(h3_water_coordinates_at));
+	return h3_water_coordinates;
+}
+
 boolean h3_level_water_pass_values(long index, float time, int has_base_map, float u[24][4], long maps[2])
 {
 	const struct h3_level_water *w = h3_level_water_by_index(index);
@@ -3983,7 +4236,7 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 	u[16][0] = w->foam_detail_xform[0], u[16][1] = w->foam_detail_xform[1];
 	u[16][2] = w->foam_detail_xform[2] + (float)fmod(w->foam_detail_scroll[0] * time, 1.0);
 	u[16][3] = w->foam_detail_xform[3] + (float)fmod(w->foam_detail_scroll[1] * time, 1.0);
-	u[17][0] = w->base_map[0], u[17][1] = w->base_map[1], u[17][2] = w->base_map[2], u[17][3] = w->base_map_fitted ? 1.0f : 0.0f;
+	u[17][0] = w->base_map[0], u[17][1] = w->base_map[1], u[17][2] = w->base_map[2], u[17][3] = w->base_map_vertices ? 2.0f : w->base_map_fitted ? 1.0f : 0.0f;
 	u[18][0] = w->base_map[3], u[18][1] = w->base_map[4], u[18][2] = w->base_map[5];
 	/* (HALO_H3_WATER_PASS_DEBUG=-1: the views in turn, 3 s each of game time -
 	the water, its reflection, the bed, the depth, the fresnel) */
@@ -4013,7 +4266,7 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 	its ripples flash it; the middle's wave height kept (the waves at full
 	height were choppy white).
 	HALO_H3_WATER_PAINTED=1 as before) */
-	if (!w->base_map_fitted && env_float("HALO_H3_WATER_PAINTED", 0.0f) == 0.0f)
+	if (!w->base_map_fitted && !w->base_map_vertices && env_float("HALO_H3_WATER_PAINTED", 0.0f) == 0.0f)
 	{
 		u[20][2] = 0.0f;
 		/* (and its colour not the colour map's - its mean is the rapid's pale
@@ -5600,6 +5853,15 @@ H3_ALIGN static short water_gather(struct build *build, struct shader *s, unsign
 			}
 			kind = (long)read32(e);
 			period = readf(e + 0xC);
+			/* (an Xbox 360 map's function bytes are left as the 360 stores them - its range's two floats big-endian,
+			its first byte 2 or 8 where MCC's is 0, the same range - h3_x360.c turns the tag's fields, not a function's
+			data. Read as MCC's, every water's animation on the 360's files was dropped: Valhalla's river and Last
+			Resort's sea stood still - time warps and scrolls 0) */
+			if (h3_x360 && (d[0] == 0 || d[0] == 2 || d[0] == 8))
+			{
+				h3x_swap32(d + 4, 8);
+				d[0] = 0;
+			}
 			span = readf(d + 8) - readf(d + 4);
 			if (parameter == NONE || parameter >= name_count || d[0] != 0 || !(period > 0.0f) || span == 0.0f)
 				continue;
@@ -9351,6 +9613,17 @@ H3_ALIGN static void object_light_gather(struct build *build)
 				}
 				scenery++;
 			}
+			/* (the level's mean light by direction, over its air and scenery probes: L0 (the dominant light in it, as
+			stored) and the linear terms as the object pass takes them - x the fourth term, y the second, z minus the
+			third, plus the dominant light's own along its direction: object_probe_light) */
+			for (k = 0; k < 3; k++)
+			{
+				build->air_light_sum[0][k] += terms[0][k];
+				build->air_light_sum[1][k] += terms[3][k] + 0.4886025f * direction[0] * intensity[k];
+				build->air_light_sum[2][k] += terms[1][k] + 0.4886025f * direction[1] * intensity[k];
+				build->air_light_sum[3][k] += -terms[2][k] + 0.4886025f * direction[2] * intensity[k];
+			}
+			build->air_light_count++;
 			/* (a test: HALO_H3_PROBE_DUMP=1 - each probe as stored, to set beside the 360's object constants) */
 			if (getenv("HALO_H3_PROBE_DUMP"))
 				platform_log("h3 probe %s %ld at %.2f %.2f %.2f: direction %.4f %.4f %.4f intensity %.4f %.4f %.4f L00 %.4f %.4f %.4f L1 r %.4f %.4f %.4f",
@@ -14667,6 +14940,27 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 			fclose(f);
 		}
 	}
+	/* (a packed small texture: the surface to its place's far corner untiled, its own blocks taken from it) */
+	if (!b->x360_linear && (b->x360_packed[0] || b->x360_packed[1]))
+	{
+		unsigned long bw = (b->width + side - 1) / side, bh = (b->height + side - 1) / side;
+		unsigned long sw = bw + b->x360_packed[0], sh = bh + b->x360_packed[1], y;
+		unsigned char *surface = malloc(sw * sh * block);
+
+		if (surface && h3x_untile(tiled, b->size, surface, sw, sh, block, block == 4 && side == 1 ? 4 : 2))
+		{
+			for (y = 0; y < bh; y++)
+				memcpy(p + y * bw * block, surface + ((y + b->x360_packed[1]) * sw + b->x360_packed[0]) * block, bw * block);
+			free(surface);
+			free(tiled);
+			return;
+		}
+		free(surface);
+		platform_log("h3 level: %s: its packed 360 tiles could not be untiled: black", b->path);
+		memset(p, 0, linear);
+		free(tiled);
+		return;
+	}
 	if (!(b->x360_linear ? h3x_unlinear : h3x_untile)(tiled, b->size, p, (b->width + side - 1) / side, (b->height + side - 1) / side,
 		block, block == 4 && side == 1 ? 4 : 2))
 	{
@@ -16539,7 +16833,13 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 	{
 		if (x360_faces)
 			memcpy(rgba, faces_rgba + 4UL * FACE * FACE * face, 4UL * FACE * FACE);
-		else if (size < 6 * chain || !image_decode(format, FACE, FACE, bytes + (unsigned long)face * chain, chain, rgba))
+		/* (an MCC map's cube: the six faces' top levels one after another, then the next level's six - not each face
+		with its levels behind it, which read Valhalla's and Last Resort's cubes as a mosaic of faces and smaller
+		levels. Read so, each face is a whole picture, the 360's own; but MCC stores faces 1 and 2 the other way round: as read,
+		Last Resort's water cube's faces met at their edges with a mean step of 12.1 (seam test), traded back 0.9 - the
+		360's, the same bytes - so they are read traded) */
+		else if (size < 6 * chain || !image_decode(format, FACE, FACE, bytes + (unsigned long)(face == 1 ? 2 : face == 2 ? 1 : face) *
+				mip_bytes(format, FACE, FACE), chain, rgba))
 			memset(rgba, 0x40, FACE * FACE * 4);
 		/* (tests, HALO_H3_CUBE_DUMP=1: each face as decoded, face-N.ppm and its alpha face-N-a.ppm, in the working directory) */
 		if (getenv("HALO_H3_CUBE_DUMP"))
@@ -16857,6 +17157,224 @@ H3_ALIGN static void bitmap_emblem_write(struct build *build, struct bitmap *b)
 	free(rgba);
 }
 
+/* a stored code as light by the image's curve byte (0x15), as the store textures take it (h3t4_curve, h3t4_mip_curve):
+3 linear, 5 sRGB, any other the 360's piecewise curve */
+H3_ALIGN static float cube_code_light(unsigned char code, int curve)
+{
+	float v = code / 255.0f;
+
+	if (curve == 3)
+		return v;
+	if (curve == 5)
+		return v < 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
+	{
+		float k = (float)code, scale = k < 64.0f ? 1.0f : k < 96.0f ? 2.0f : k < 192.0f ? 4.0f : 8.0f;
+		float base = k < 64.0f ? 0.0f : k < 96.0f ? 64.0f : k < 192.0f ? 256.0f : 1024.0f;
+		float l = scale * k - base;
+
+		return (l + l * scale / 1024.0f) / 1023.0f;
+	}
+}
+
+/* a cube's direction at a face's texel place (s, t in 0..1), D3D's faces: +x -x +y -y +z -z */
+H3_ALIGN static void cube_face_direction(int face, float s, float t, float d[3])
+{
+	float sc = 2.0f * s - 1.0f, tc = 2.0f * t - 1.0f;
+
+	switch (face)
+	{
+	case 0: d[0] = 1.0f, d[1] = -tc, d[2] = -sc; break;
+	case 1: d[0] = -1.0f, d[1] = -tc, d[2] = sc; break;
+	case 2: d[0] = sc, d[1] = 1.0f, d[2] = tc; break;
+	case 3: d[0] = sc, d[1] = -1.0f, d[2] = -tc; break;
+	case 4: d[0] = sc, d[1] = -tc, d[2] = 1.0f; break;
+	default: d[0] = -sc, d[1] = -tc, d[2] = -1.0f; break;
+	}
+}
+
+/* the face and texel a direction looks up (D3D's rule), side texels a face */
+H3_ALIGN static void cube_direction_texel(float const d[3], int side, int *face, long *x, long *y)
+{
+	float ax = fabsf(d[0]), ay = fabsf(d[1]), az = fabsf(d[2]), sc, tc, ma;
+	long u, v;
+
+	if (ax >= ay && ax >= az)
+		*face = d[0] > 0.0f ? 0 : 1, ma = ax, sc = d[0] > 0.0f ? -d[2] : d[2], tc = -d[1];
+	else if (ay >= az)
+		*face = d[1] > 0.0f ? 2 : 3, ma = ay, sc = d[0], tc = d[1] > 0.0f ? d[2] : -d[2];
+	else
+		*face = d[2] > 0.0f ? 4 : 5, ma = az, sc = d[2] > 0.0f ? d[0] : -d[0], tc = -d[1];
+	ma = ma > 1e-6f ? ma : 1e-6f;
+	u = (long)floorf((sc / ma * 0.5f + 0.5f) * side);
+	v = (long)floorf((tc / ma * 0.5f + 0.5f) * side);
+	*x = u < 0 ? 0 : u >= side ? side - 1 : u;
+	*y = v < 0 ? 0 : v >= side ? side - 1 : v;
+}
+
+/* the cube's axes from the world's, a spec as "x -y z" (each cube axis a world axis, signed) */
+H3_ALIGN static void axes_parse(char const *spec, int axis[3], int sign[3])
+{
+	int k;
+
+	for (k = 0; k < 3; k++)
+		axis[k] = k, sign[k] = 1;
+	for (k = 0; spec && *spec && k < 3; k++)
+	{
+		while (*spec == ' ')
+			spec++;
+		sign[k] = *spec == '-' ? -1 : 1;
+		if (*spec == '-' || *spec == '+')
+			spec++;
+		axis[k] = *spec == 'y' ? 1 : *spec == 'z' ? 2 : 0;
+		if (*spec)
+			spec++;
+	}
+}
+
+/* a terrain's static environment cube (generated kind 9, h3t4_terrain_cube_shader) as this engine's reflection cube: read
+by the level cubes' reader (h3cube_atlas_format: the 360's tiles, MCC's faces' top levels first), each texel made light as
+the object pass makes a static cube's (with alpha: the 360 curve x alpha x 256; without, the bitmap's own curve), times the
+terrain's strength (product_tint[0]) at the level's bake exposure, its square root stored: the six faces in D3D's order,
+swizzled, as the water's cube. The reflection pass looks the cube up along the world's reflected ray (seen with a cube of
+six coloured faces); the cube's own axes are not the world's. The cube is a whole cube as read on the 360 (its faces meet at
+their edges: a mean step of 5.5 codes across them, 87 with the faces shuffled) and the material gives it no transform; the
+object pass's rule (y negated) and the world's own axes both drew the floors white where the original has no glare. The
+axes are FITTED: against the original's three Sandtrap frames with the glare (m270, s270, f270), of the 48 signed orders the
+cube's x = -y, y = -z, z = -x of the world put the glare where the original has it on the walls and the pillar (f270's floor
+plaster keeps a smaller patch the original does not have). HALO_H3_TERRAIN_ENV_CUBE_AXES="x -y z" ...: another order, a test */
+H3_ALIGN static void bitmap_terrain_cube_write(struct build *build, struct bitmap *b)
+{
+	int side = 0, curve = 0, format = 0, image_curve = 0, face;
+	unsigned char *atlas = h3cube_atlas_format(build, b->h3_tag, 0, &side, &curve, &format, &image_curve);
+	float exposure = build->exposure > 0.0f ? build->exposure : 1.0f, strength = b->product_tint[0];
+	unsigned char *faces;
+	boolean alpha = FALSE;
+	long k, texels;
+	double sum = 0.0, most = 0.0;
+	int axis[3], sign[3];
+	/* (the area light: Halo 3 multiplies an environment cube by the area light along the reflection (the object pass,
+	h3_obj8.inc: env = cube(R) x ... x area); here its shape alone, from the level's probes' mean - its size is the lightmap's,
+	which the reflection's mask takes. HALO_H3_TERRAIN_ENV_AREA=0: none) */
+	boolean area = env_float("HALO_H3_TERRAIN_ENV_AREA", 1.0f) != 0.0f && build->air_light_count > 0;
+	float l0 = 0.0f, l1[3] = { 0.0f, 0.0f, 0.0f }, along = 1.0f;
+
+	if (area)
+	{
+		static float const luma[3] = { 0.2126f, 0.7152f, 0.0722f };
+		int c, a;
+
+		for (c = 0; c < 3; c++)
+		{
+			l0 += luma[c] * (float)(build->air_light_sum[0][c] / build->air_light_count);
+			for (a = 0; a < 3; a++)
+				l1[a] += luma[c] * (float)(build->air_light_sum[1 + a][c] / build->air_light_count);
+		}
+		area = l0 > 1e-6f;
+		platform_log("h3 level: %s: the probes' mean light, L0 %.3f, linear %.3f %.3f %.3f (%ld probes)", b->path, l0, l1[0], l1[1], l1[2],
+			build->air_light_count);
+	}
+
+	if (!atlas || side < 4 || side > 256)
+	{
+		free(atlas);
+		platform_log("h3 level: %s: its cube could not be read: no reflection", b->path);
+		side = 4;
+		atlas = calloc(6UL * side * side, 4);
+		if (!atlas)
+			return;
+	}
+	texels = 6L * side * side;
+	for (k = 0; k < texels; k++)
+		alpha = alpha || atlas[4 * k + 3] != 255;
+	/* (tests, HALO_H3_TERRAIN_CUBE_PPM=1: the cube as read, its six faces side by side, terrain-cube.ppm in the working directory) */
+	if (getenv("HALO_H3_TERRAIN_CUBE_PPM"))
+	{
+		FILE *f = fopen("terrain-cube.ppm", "wb");
+
+		if (f)
+		{
+			fprintf(f, "P6 %d %d 255\n", 6 * side, side);
+			for (k = 0; k < texels; k++)
+				fputc(atlas[4 * k + 2], f), fputc(atlas[4 * k + 1], f), fputc(atlas[4 * k], f);
+			fclose(f);
+		}
+	}
+	alpha = alpha && (format == 15 || format == 16);
+	faces = malloc((size_t)texels * 4);
+	if (!faces)
+	{
+		free(atlas);
+		return;
+	}
+	axes_parse(getenv("HALO_H3_TERRAIN_ENV_CUBE_AXES") ? getenv("HALO_H3_TERRAIN_ENV_CUBE_AXES") : "-y -z -x", axis, sign);
+	for (face = 0; face < 6; face++)
+	{
+		long x, y;
+
+		for (y = 0; y < side; y++)
+		{
+			for (x = 0; x < side; x++)
+			{
+				float d[3], e[3];
+				unsigned char const *in;
+				unsigned char *out = faces + 4UL * side * side * face + 4 * morton((unsigned long)x, (unsigned long)y);
+				int c, from;
+				long sx, sy;
+
+				cube_face_direction(face, (x + 0.5f) / side, (y + 0.5f) / side, d);
+				/* (the light along the ray, over the mean: the object pass's area light along R from the level's air probes) */
+				{
+					float length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+
+					along = area ? 1.0f + 1.7320508f * -(l1[0] * d[0] + l1[1] * d[1] + l1[2] * d[2]) / (length * l0) : 1.0f;
+					along = along > 0.0f ? along : 0.0f;
+				}
+				for (c = 0; c < 3; c++)
+					e[c] = sign[c] * d[axis[c]];
+				cube_direction_texel(e, side, &from, &sx, &sy);
+				/* (MCC's cube: its second and third faces stored the other way round - read so, the faces do not meet at
+				their edges (Sandtrap's icecave cube: a mean step of 43 codes across the twelve edges, 5.5 with the two
+				traded back, 5.5 the 360's as read) */
+				if (!h3_x360 && env_float("HALO_H3_TERRAIN_ENV_MCC_FACES", 1.0f) != 0.0f && (from == 1 || from == 2))
+					from = 3 - from;
+				in = atlas + 4 * (sy * 6L * side + (long)from * side + sx);
+				for (c = 0; c < 3; c++)
+				{
+					/* (the atlas is B G R A) */
+					float light = cube_code_light(in[c], alpha ? 0 : image_curve) * (alpha ? in[3] / 255.0f * 256.0f : 1.0f);
+					float v = light * along * strength * exposure;
+
+					sum += v;
+					most = v > most ? v : most;
+					out[c] = (unsigned char)(sqrtf(v > 1.0f ? 1.0f : v) * 255.0f + 0.5f);
+				}
+				out[3] = 255;
+				/* (tests, HALO_H3_TERRAIN_CUBE_FACES=1: each face one colour, to see which the pass looks up - +x red, -x
+				cyan, +y green, -y magenta, +z blue, -z yellow, B G R) */
+				if (getenv("HALO_H3_TERRAIN_CUBE_FACES"))
+				{
+					static unsigned char const colours[6][3] = { { 0, 0, 200 }, { 200, 200, 0 }, { 0, 200, 0 }, { 200, 0, 200 }, { 200, 0, 0 }, { 0, 200, 200 } };
+
+					out[0] = colours[face][0], out[1] = colours[face][1], out[2] = colours[face][2];
+				}
+			}
+		}
+	}
+	platform_log("h3 level: %s: %d a side, format %d, curve %d, %s, mean light %.3f, most %.2f (strength %.3f, exposure %.2f)", b->path, side,
+		format, image_curve, alpha ? "alpha x 256" : "no alpha", sum / (3.0 * texels), most, strength, exposure);
+	free(atlas);
+	b->format = 11;
+	b->mipmaps = 0;
+	b->width = b->height = (unsigned short)side;
+	stream_pad(build->stream, 0x80);
+	b->file_offset = stream_offset(build->stream);
+	b->file_size = (unsigned long)texels * 4;
+	stream_put(build->stream, faces, b->file_size);
+	b->written = TRUE;
+	build->result->bitmap_bytes += b->file_size;
+	free(faces);
+}
+
 H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *b)
 {
 	if (b->generated_kind == 1)
@@ -16872,6 +17390,11 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 	if (b->generated_kind == 4)
 	{
 		bitmap_water_cube_write(build, b);
+		return;
+	}
+	if (b->generated_kind == 9)
+	{
+		bitmap_terrain_cube_write(build, b);
 		return;
 	}
 	if (b->generated_kind == 6)
@@ -28558,13 +29081,10 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 			water_shader_write(wr->pt, root, tag_id(bitmap_first + s->ripple), tag_id(bitmap_first + s->reflection),
 				s->h3_water && s->bitmap != NONE ? tag_id(bitmap_first + s->bitmap) : 0xFFFFFFFFUL);
 			/* (Halo 3's water: its tags' places, the level's exposure and
-			its maps' coordinates' fit - least squares of the water
-			vertices' own, used when it holds to a hundredth of the map) */
+			whether its vertices hold its maps' coordinates) */
 			if (s->h3_water)
 			{
 				struct h3_level_water *w = &h3_waters[s->h3_water - 1];
-				double const *f = h3_water_fit;
-				double det = f[0] * (f[3] * f[5] - f[4] * f[4]) - f[1] * (f[1] * f[5] - f[4] * f[2]) + f[2] * (f[1] * f[4] - f[3] * f[2]);
 				int k;
 
 				w->shader_tag = shader_first + i;
@@ -28596,32 +29116,14 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 					platform_log("h3 level: water: the lightmap's light on it %.3f %.3f %.3f (%ld vertices); shadow mark %.2f", w->light[0],
 						w->light[1], w->light[2], got, w->shadow_intensity_mark);
 				}
+				/* (its colour and shape maps are read at its vertices' own coordinates when the level holds them;
+				HALO_H3_WATER_VERTEX_MAPS=0: at their middles, as before) */
 				w->base_map_fitted = FALSE;
-				if (f[5] >= 9.0 && fabs(det) > 1e-9)
-				{
-					double error = 0.0;
-
-					for (k = 0; k < 2; k++)
-					{
-						double const *r = f + 6 + 3 * k;
-						double a = (r[0] * (f[3] * f[5] - f[4] * f[4]) - f[1] * (r[1] * f[5] - f[4] * r[2]) + f[2] * (r[1] * f[4] - f[3] * r[2])) / det;
-						double b = (f[0] * (r[1] * f[5] - r[2] * f[4]) - r[0] * (f[1] * f[5] - f[4] * f[2]) + f[2] * (f[1] * r[2] - r[1] * f[2])) / det;
-						double c = (f[0] * (f[3] * r[2] - f[4] * r[1]) - f[1] * (f[1] * r[2] - f[2] * r[1]) + r[0] * (f[1] * f[4] - f[3] * f[2])) / det;
-
-						w->base_map[3 * k] = (float)a;
-						w->base_map[3 * k + 1] = (float)b;
-						w->base_map[3 * k + 2] = (float)c;
-						/* (the squared error summed: uu - a ux - b uy - c u) */
-						error += f[12 + k] - a * r[0] - b * r[1] - c * r[2];
-					}
-					error = sqrt(fabs(error) / (2.0 * f[5]));
-					w->base_map_fitted = error < 0.01;
-					platform_log("h3 level: water: its maps' coordinates u = %.5f x + %.5f y + %.4f, v = %.5f x + %.5f y + %.4f (%.0f water corners, error %.4f: %s)",
-						w->base_map[0], w->base_map[1], w->base_map[2], w->base_map[3], w->base_map[4], w->base_map[5], f[5], error,
-						w->base_map_fitted ? "used" : "not used - the colour texture's and the shape map's middle read");
-				}
-				else
-					platform_log("h3 level: water: no water corners to fit its maps' coordinates (%.0f)", f[5]);
+				w->base_map_vertices = h3_water_vertex_count > 0 && env_float("HALO_H3_WATER_VERTEX_MAPS", 1.0f) != 0.0f;
+				if (w->base_map_vertices && !h3_water_coordinates_side)
+					h3_water_coordinates_make();
+				platform_log("h3 level: water: %ld water vertices hold their maps' coordinates: %s", h3_water_vertex_count,
+					w->base_map_vertices ? "used" : "not used - the colour texture's and the shape map's middle read");
 			}
 			continue;
 		}
@@ -28695,7 +29197,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		not over it; the pass runs under 1), perpendicular / parallel brightness 0x2F4 / 0x2F8 times the specular
 		block's colours 0x2A8 / 0x2B4 (shared with the highlight: where it has them, the brightness carries the env
 		tint's mean over theirs), the cube 0x324. The pass's colour bytes are 0..1: brightness clamped) */
-		if (s->env_cube_plus_one > 0 && !s->water && !s->dome && !s->blended && !wr->pt->b.failed)
+		if (s->env_cube_plus_one > 0 && !s->water && !s->dome && (!s->blended || s->env_terrain) && !wr->pt->b.failed)
 		{
 			unsigned char *o = region_at(wr->pt, root);
 			float tint_mean = (s->env_reflection[1] + s->env_reflection[2] + s->env_reflection[3]) / 3.0f, brightness[2];
@@ -28721,7 +29223,9 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 			}
 			write16(o + 0x2D0, 0);
 			write16(o + 0x2D2, s->bump != NONE && env_float("HALO_H3_ENV_REFLECTION_BUMPED", 1.0f) != 0.0f ? 0 : 1);
-			writef(o + 0x2D4, 0.0f);
+			/* (a terrain's cube: the lightmap over it as the reflection mask pass takes it - HALO_H3_TERRAIN_ENV_LIGHTMAP, its
+			brightness scale: 0 the lightmap's light over it, 1 none) */
+			writef(o + 0x2D4, s->env_terrain ? PIN(env_float("HALO_H3_TERRAIN_ENV_LIGHTMAP", 0.0f), 0.0f, 1.0f) : 0.0f);
 			writef(o + 0x2F4, PIN(brightness[0], 0.0f, 1.0f));
 			writef(o + 0x2F8, PIN(brightness[1], 0.0f, 1.0f));
 			region_reference(wr->pt, root + 0x324, 'bitm', tag_id(bitmap_first + s->env_cube_plus_one - 1));
@@ -29171,8 +29675,12 @@ H3_ALIGN static boolean level_make(
 	build->result = result;
 	build->lightprobe.atlas = NONE;
 	h3_water_count = 0;
-	memset(h3_water_fit, 0, sizeof(h3_water_fit));
 	h3_water_light_count = 0;
+	h3_water_vertex_count = 0;
+	h3_water_corner_count = 0;
+	free(h3_water_coordinates);
+	h3_water_coordinates = NULL;
+	h3_water_coordinates_side = 0;
 	build->cache = h3_cache_open(maps_directory, name, why, sizeof(why));
 	if (!build->cache)
 	{
