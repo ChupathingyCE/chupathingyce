@@ -5124,6 +5124,61 @@ static void bg_vertex_cache_trim(void)
 	}
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* a Halo 3 level's ranges past the cache's room. A range refused for room
+streams through the frame's transient vertices each frame it is drawn, and
+a frame past its transient ceiling (bg_transient_cap) leaves its last draws
+out - the sorted transparents: Longshore's sea. The cache gave a range back
+only once it had gone BG_VERTEX_UNUSED_SECONDS undrawn, so after a respawn
+or a teleport across a large level the place left behind held the room for
+ten seconds while the place arrived at streamed, and for those seconds the
+water was not drawn (OpenGL streams any amount, and drew it). Now the first
+range a frame would refuse for room lets go of the kept ranges not drawn
+for BG_VERTEX_PRESSED_FRAMES (their buffers alone: each stays known as
+drawn before and is kept again at its next draw), and a range drawn for the
+first time is kept at once, not streamed, in a frame already past half its
+transient ceiling: the frame a place is first seen in streamed all of it.
+HALO_BGFX_VERTEX_ROOM=0: as before */
+#define BG_VERTEX_PRESSED_FRAMES 2
+unsigned char halo3_mode_active(void);
+static unsigned long bg_transient_cap(void);
+
+static BOOL bg_vertex_room_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		const char *setting = SDL_getenv("HALO_BGFX_VERTEX_ROOM");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on && !bg.vertex_keep_every && halo3_mode_active();
+}
+
+/* once a frame; whether any room was made */
+static BOOL bg_vertex_cache_make_room(void)
+{
+	static unsigned long made_frame = ~0UL;
+	unsigned long bucket, before = bg.vertex_kept;
+
+	if (made_frame == bg.frame || !bg_vertex_room_on())
+		return FALSE;
+	made_frame = bg.frame;
+	for (bucket = 0; bucket < BG_VERTEX_BUCKETS; bucket++)
+	{
+		struct bg_vertex_entry *entry;
+
+		for (entry = bg.vertex_buckets[bucket]; entry; entry = entry->next)
+		{
+			if (bg_vertex_entry_kept(entry) && bg.frame - entry->used_frame > BG_VERTEX_PRESSED_FRAMES)
+				bg_vertex_entry_release(entry);
+		}
+	}
+	return bg.vertex_kept < before;
+}
+#endif
+
 /* whether a kept range was made with the current values of the registers
 its streams leave out */
 static BOOL bg_vertex_attributes_match(const struct bg_vertex_entry *entry, unsigned short provided)
@@ -5248,7 +5303,14 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 #ifdef HALO_SHADER_PREP
 			&& !render_enumerate_active()
 #endif
-		) || bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM))
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+			&& !(bg.transient_bytes + vertex_count * BG_VERTEX_BYTES > bg_transient_cap() / 2 && bg_vertex_room_on())
+#endif
+		) || (bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+			&& !(bg_vertex_cache_make_room() && bg.vertex_kept < BG_VERTEX_KEPT_MAXIMUM)
+#endif
+		)))
 		return none;
 	/* (its streams' pages scanned only once a watched page has been written
 	since the last scan: memory_watch_serial) */
@@ -5320,7 +5382,11 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		}
 	}
 	if (!BGFX_HANDLE_IS_VALID(entry->dynamic) &&
-		bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES > BG_VERTEX_CACHE_BUDGET)
+		bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES > BG_VERTEX_CACHE_BUDGET
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		&& !(bg_vertex_cache_make_room() && bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES <= BG_VERTEX_CACHE_BUDGET)
+#endif
+		)
 		return none;
 	/* protect first, so a write racing with the conversion is noticed */
 	generation = 0;
