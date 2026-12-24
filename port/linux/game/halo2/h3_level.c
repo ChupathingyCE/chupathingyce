@@ -27017,6 +27017,13 @@ model_nodes_done:
 			o[0x24] = 0xFF;
 			write16(o + 0x28, H3_STATIC_POWER_GROUP);
 			write16(o + 0x2A, H3_STATIC_POSITION_GROUP);
+			/* (a machine: it does not operate automatically. The made
+			kind is a door by its zeroes, and a door with a biped inside
+			its bounding sphere opens its position group: the one every
+			made machine shares, so all of them went to 1 and back, on
+			each machine of a game at ticks of its own) */
+			if (kind == 2)
+				o[0x30] = 1;
 		}
 	}
 }
