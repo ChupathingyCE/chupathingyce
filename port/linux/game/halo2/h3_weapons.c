@@ -969,7 +969,7 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 					long q;
 					boolean copy = FALSE;
 
-					for (q = 0; q < m->marker_count && !copy && !(getenv("HALO_H3_MARKER_COPIES") && atoi(getenv("HALO_H3_MARKER_COPIES"))); q++)
+					for (q = 0; q < m->marker_count && !copy && !(HALO_ENV_TICK("HALO_H3_MARKER_COPIES") && atoi(HALO_ENV_TICK("HALO_H3_MARKER_COPIES"))); q++)
 						copy = m->markers[q].node == o->node && !strcmp(m->markers[q].name, o->name) &&
 							!memcmp(m->markers[q].translation, o->translation, sizeof(o->translation)) &&
 							!memcmp(m->markers[q].rotation, o->rotation, sizeof(o->rotation));

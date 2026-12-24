@@ -1128,7 +1128,7 @@ by hand at that clock second as a script's device_set_position would (create: th
 - an elevator ridden in a test */
 static void devices_test_commands(void)
 {
-	char const *setting = getenv("HALO_H3_TEST_DEVICE");
+	char const *setting = HALO_ENV_TICK("HALO_H3_TEST_DEVICE");
 	char const *at = setting;
 
 	if (!setting || h3s.clock % 30)

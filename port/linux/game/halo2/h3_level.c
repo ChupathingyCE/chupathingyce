@@ -12410,11 +12410,11 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 		n->instance = i;
 		object_count++;
 	}
-	if (getenv("HALO_H3_NAV_DUMP"))
+	if (HALO_ENV_TICK("HALO_H3_NAV_DUMP"))
 	{
 		float dx = 0.0f, dy = 0.0f, dr = 0.0f;
 
-		sscanf(getenv("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr);
+		sscanf(HALO_ENV_TICK("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr);
 		for (o = 0; o < object_count; o++)
 			if (objects[o].low[0] < dx + dr && objects[o].high[0] > dx - dr && objects[o].low[1] < dy + dr && objects[o].high[1] > dy - dr)
 				platform_log("h3 level: nav dump: object %ld (definition %d, key %ld) bounds %.2f %.2f %.2f .. %.2f %.2f %.2f, %ld nodes",
@@ -12499,11 +12499,11 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 					filled++;
 				}
 			}
-			if (getenv("HALO_H3_NAV_DUMP"))
+			if (HALO_ENV_TICK("HALO_H3_NAV_DUMP"))
 			{
 				float dx = 0.0f, dy = 0.0f, dr = 0.0f;
 
-				if (sscanf(getenv("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr) == 3 &&
+				if (sscanf(HALO_ENV_TICK("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr) == 3 &&
 					(middle[0] - dx) * (middle[0] - dx) + (middle[1] - dy) * (middle[1] - dy) < dr * dr)
 				{
 					char text[400];
