@@ -83,6 +83,12 @@ enum
 	/* display.vsync and tuning.present_mode as one row (Off, On, Adaptive
 	where the build has tuning.present_mode): config_vsync_shown */
 	_kind_vsync,
+	/* a setting's text, shown as it is (NONE when it is empty) and changed in
+	config.toml: no arrows, and nothing opens. game.mutators' ids until the
+	Mods menu lists the mutators one by one. Not _kind_folder, which is the
+	Workshop folder's: that one is hidden without Steam's link, says DATA
+	FOLDER when empty and opens a folder picker */
+	_kind_text,
 };
 
 enum
@@ -473,12 +479,14 @@ static const struct settings_row settings_rows[] =
 	{ _in_audio | _in_guide, "HIT SOUNDS", "audio.hit_sounds", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "MODS FOLDER", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
 #ifdef HALO_PORT_MUTATORS
-	/* (the mutators on, and their options' percentages: shown here and
-	changed in config.toml, as a folder's row is, until the Mods menu lists
-	them one by one to be turned on and off. A mutator changes the rules of
-	a game, so these are not a mod's switch and do not sit with it) */
-	{ _in_guide, "MUTATORS", "game.mutators", _kind_folder, NULL, NULL, 0, 0 },
-	{ _in_guide, "MUTATOR OPTIONS", "game.mutator_options", _kind_folder, NULL, NULL, 0, 0 },
+	/* (the mutators on, and their options' percentages: shown here as text
+	and changed in config.toml, until the Mods menu lists them one by one to
+	be turned on and off. _kind_text, not _kind_folder: that kind is the
+	Workshop folder's, hidden without Steam's link, so these were never shown.
+	A mutator changes the rules of a game, so these are not a mod's switch and
+	do not sit with it) */
+	{ _in_guide, "MUTATORS", "game.mutators", _kind_text, NULL, NULL, 0, 0 },
+	{ _in_guide, "MUTATOR OPTIONS", "game.mutator_options", _kind_text, NULL, NULL, 0, 0 },
 #endif
 	/* (lua.scripts: the builds without Lua leave it out, as a key they
 	have not) */
@@ -1338,8 +1346,9 @@ int settings_row_accept(const struct settings_row *row, int index, int defaulted
 
 int settings_row_arrows(const struct settings_row *row)
 {
-	/* (STEAM ACCOUNT and WORKSHOP FOLDER open something: no values to step through) */
-	return row->kind != _kind_steam_link && row->kind != _kind_folder;
+	/* (STEAM ACCOUNT and WORKSHOP FOLDER open something, and a text row is
+	changed in config.toml: no values to step through) */
+	return row->kind != _kind_steam_link && row->kind != _kind_folder && row->kind != _kind_text;
 }
 
 static void (*folder_action)(void);
@@ -1406,6 +1415,13 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		const char *folder = config_string(row->key);
 
 		snprintf(text, (size_t)size, "%s", folder && folder[0] ? folder : "DATA FOLDER");
+		return;
+	}
+	if (row->kind == _kind_text)
+	{
+		const char *value = config_string(row->key);
+
+		snprintf(text, (size_t)size, "%s", value && value[0] ? value : "NONE");
 		return;
 	}
 	/* (bgfx draws, a ray tracing row, or clips without an encoder:
@@ -1501,6 +1517,9 @@ void settings_row_change(const struct settings_row *row, int step)
 			folder_action();
 		return;
 	}
+	/* (a text row is changed in config.toml: nothing to step or open) */
+	if (row->kind == _kind_text)
+		return;
 	if (row->kind == _kind_preset)
 	{
 		preset_step(row, step);
@@ -1848,8 +1867,9 @@ int settings_row_choice_count(const struct settings_row *row)
 
 	if (row->kind == _kind_preset)
 		return row->choices ? preset_choice_count(row) + 1 : 0;
-	/* (Steam's link and a folder open something: no list) */
-	if (row->kind == _kind_steam_link || row->kind == _kind_folder)
+	/* (Steam's link and a folder open something, and a text row is changed
+	in config.toml: no list) */
+	if (row->kind == _kind_steam_link || row->kind == _kind_folder || row->kind == _kind_text)
 		return 0;
 	values_of(row, &values);
 	return values.count;

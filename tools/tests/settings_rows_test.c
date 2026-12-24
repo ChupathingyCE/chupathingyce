@@ -440,6 +440,15 @@ int settings_rows_test_main(int argc, char **argv)
 		}
 		else if (!strcmp(command, "homes"))
 			print_homes();
+		/* (whether a row is shown in this build now, and whether it exists at
+		all: settings_row_for_key is shown rows alone, where the commands above
+		fall back to any mode's, and so would find a row that never shows) */
+		else if (!strcmp(command, "shown"))
+		{
+			for (; index < argc && strchr(argv[index], '.'); index++)
+				printf("%s.shown=%d|%d\n", argv[index], settings_row_for_key(argv[index]) != NULL,
+					settings_row_for_key_any_mode(argv[index]) != NULL);
+		}
 		else if (!strcmp(command, "valuelists"))
 			print_value_lists();
 		else

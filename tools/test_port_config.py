@@ -2289,6 +2289,37 @@ def row_values(output):
 	return rows
 
 
+def test_rows_mutators(program, directory, kind):
+	"""MUTATORS and MUTATOR OPTIONS: shown where the build plays mutators, with
+	NONE while none are on, and absent from a build without them (a console's).
+
+	They were once _kind_folder rows. That kind is the Workshop folder's, and
+	row_shown hides it without Steam's link, which this harness (and most
+	players) has not: so they were never shown at all, in the launcher or the
+	Guide. They were filtered out in every mode, not only the shown one (with
+	that kind both lookups below find nothing), and no test asked for them, so
+	nothing noticed. Hence the desktop build must have the row at all, as well
+	as show it: "shown" asks settings_row_for_key, the shown rows alone, and
+	the any-mode lookup beside it."""
+	case = Case(program, directory / "rows_mutators")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "shown", "game.mutators", "game.mutator_options",
+		"value", "game.mutators", "game.mutator_options")
+	found = dict((key, (int(shown), int(exists))) for key, shown, exists in
+		re.findall(r"^(game\.mutators|game\.mutator_options)\.shown=(\d)\|(\d)$", output, re.MULTILINE))
+	check(set(found) == {"game.mutators", "game.mutator_options"}, f"rows/mutators: {output}")
+	if kind == "desktop":
+		check(found["game.mutators"][1] == 1, f"rows/mutators: the desktop build has no MUTATORS row: {found}")
+	for key, (shown, exists) in found.items():
+		if not exists:
+			# (a build without mutators: a console's)
+			continue
+		check(shown == 1, f"rows/mutators: {key} exists but is never shown (a Steam-only kind?): {found}")
+	rows = row_values(output)
+	if found["game.mutators"][1]:
+		check(rows["game.mutators"][0] == "NONE", f"rows/mutators: an empty list reads {rows['game.mutators']}")
+
+
 def test_rows_clips(program, directory, kind):
 	"""CLIPS and CLIP LENGTH where the system has no encoder for clips (Linux
 	without a VAAPI H.264 encoder, capture_clips_unavailable): UNAVAILABLE,
@@ -4090,7 +4121,8 @@ def main():
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list):
+				test_rows_all, test_rows_clips, test_rows_title_override, test_rows_mutators, test_value_lists_agree,
+				test_rows_game_list):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
