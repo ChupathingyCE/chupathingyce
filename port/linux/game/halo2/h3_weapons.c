@@ -2369,6 +2369,19 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		w->rate_times[1] = h3_cache_readf(cache, b + 0x10);
 		w->burst_shots = h3_cache_read16(cache, b + H3W_BARREL_SHOTS);
 		w->burst_recovery = h3_cache_readf(cache, b + 0x20);
+		/* (a single shot's barrel paced by its fire recovery has no rate of
+		its own: the files give it 30 rounds a second - MCC's; the 360's 0,
+		which the 360 reader writes as MCC's -, a round a tick, which limits
+		nothing. Read as no rate, so the recovery times its shots, as Halo
+		2's single shots' does: taken as a rate, the magnum, the carbine and
+		the sniper rifle fired again as fast as the trigger was pulled. A
+		recovery shorter than a tick paces nothing, and such a barrel keeps
+		its 30 a second: a vehicle's horn) */
+		if (w->rounds_per_second == (float)TICKS_PER_SECOND && w->rounds_per_second_maximum == (float)TICKS_PER_SECOND &&
+			w->burst_shots <= 1 && w->burst_recovery * (float)TICKS_PER_SECOND >= 1.0f)
+		{
+			w->rounds_per_second = w->rounds_per_second_maximum = 0.0f;
+		}
 		w->rounds_between_tracers = h3_cache_read16(cache, b + 0x2E);
 		w->error_times[0] = h3_cache_readf(cache, b + 0x38);
 		w->error_times[1] = h3_cache_readf(cache, b + 0x3C);

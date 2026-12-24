@@ -125,6 +125,11 @@ enum
 	H3X_OUTPUT_ROOM = 16 * 1024 * 1024,
 	/* (a script expression: 0x18 bytes; MCC's scenario's block of them: the game's tables') */
 	H3X_EXPRESSION_SIZE = 0x18,
+	/* (MCC's weapon: its barrels, their rounds a second - two floats, the
+	least and the most) */
+	MCC_WEAP_BARRELS = 0x43C,
+	H3X_BARREL_SIZE = 0x134,
+	H3X_BARREL_ROUNDS_PER_SECOND = 0x4,
 	/* (MCC's sLdT: the per-pixel lightmap BSPs, tag references) */
 	MCC_SLDT_LIGHTMAP_BSPS = 0x4,
 	MCC_TAG_REFERENCE_SIZE = 0x10,
@@ -493,6 +498,43 @@ H3X_ALIGN static unsigned long translate_elements(struct translation *t, long st
 	return to;
 }
 
+/* a weapon's barrels with no rate of their own, written as MCC's files have
+them. A barrel that fires a round, then waits its fire recovery (the magnum's,
+the sniper rifle's, a Wraith's mortar) has 0 rounds a second on the 360 and
+30 in MCC's files: a round a tick of the 360's 30 a second, which limits
+nothing either. Every barrel of the two file sets' shared maps that is 0 on
+the 360 is 30 in MCC's (22 barrels of 17 weapons), and no other rate differs.
+Left at 0, a maker saw two values for one barrel and paced its shots by
+which file set the map came from */
+H3X_ALIGN static void barrels_fix(struct translation *t, unsigned long weapon)
+{
+	static unsigned char const thirty[4] = { 0x00, 0x00, 0xF0, 0x41 };
+	unsigned char const *field;
+	unsigned long count, at, i;
+
+	if (weapon + MCC_WEAP_BARRELS + 8 > t->out_size)
+		return;
+	field = t->out + weapon + MCC_WEAP_BARRELS;
+	count = (unsigned long)field[0] | ((unsigned long)field[1] << 8) | ((unsigned long)field[2] << 16) | ((unsigned long)field[3] << 24);
+	at = ((unsigned long)field[4] | ((unsigned long)field[5] << 8) | ((unsigned long)field[6] << 16) | ((unsigned long)field[7] << 24)) << 2;
+	if (!count || count > H3X_MAXIMUM_ELEMENTS || at + count * H3X_BARREL_SIZE > t->out_size)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		unsigned char *rate = t->out + at + H3X_BARREL_SIZE * i + H3X_BARREL_ROUNDS_PER_SECOND;
+		int k, zero = TRUE;
+
+		/* (0.0 a second, least and most: all bits clear) */
+		for (k = 0; k < 8; k++)
+			zero = zero && !rate[k];
+		if (zero)
+		{
+			memcpy(rate, thirty, 4);
+			memcpy(rate + 4, thirty, 4);
+		}
+	}
+}
+
 /* a scenario's script expressions' values made little-endian: the value
 (0x10, four bytes the plugins copy as they are) is a 32-bit datum or index
 for a function call, a script call and a global, and a value of its type's
@@ -663,6 +705,8 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 		section->tag_addresses[i] = translate_elements(&t, structure, be32(e + 4), 1);
 		if (group_tags[g] == 'scnr' && section->tag_addresses[i])
 			expressions_fix(&t, section->tag_addresses[i]);
+		if (group_tags[g] == 'weap' && section->tag_addresses[i])
+			barrels_fix(&t, section->tag_addresses[i]);
 		/* the sLdT's lightmap BSPs as Lbsp tags, and MCC's references to them */
 		if (group_tags[g] == 'sLdT' && section->tag_addresses[i] && lbsp_structure != NONE)
 		{
