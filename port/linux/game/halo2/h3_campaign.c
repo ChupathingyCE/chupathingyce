@@ -576,6 +576,8 @@ struct h3s_object
 static struct
 {
 	boolean gathered;
+	/* (a level without scripts - a multiplayer level: its machines alone are run, h3_campaign_devices.inc) */
+	boolean devices_alone;
 	boolean started;
 	long last_tick;
 	/* (its own clock: the game's time begins again with each structure BSP) */
@@ -7110,6 +7112,43 @@ static boolean initial_is_arithmetic(unsigned long datum, int depth)
 	return TRUE;
 }
 
+/* a level without scripts - a multiplayer level - still places machines: they are gathered alone and stand as the level
+says they start - a machine open at the start (its own flag, or its position group's initial value) is open, where
+every machine of such a level was shut (Orbital's two hallway doors and two gates in the middle, open on the disc, shut
+both long hallways and the ring). An automatic door opens for whoever comes near, as a mission's does.
+HALO_H3_DEVICES_ALONE=0: not, as before */
+static void devices_alone_gather(struct h3_cache *cache, unsigned long scenario)
+{
+	long i, open = 0;
+
+	h3_campaign_clear();
+	if (getenv("HALO_H3_DEVICES_ALONE") && !atoi(getenv("HALO_H3_DEVICES_ALONE")))
+		return;
+	h3s_odst = h3_level_odst();
+	devices_gather(cache, scenario);
+	groups_gather(cache, scenario);
+	for (i = 0; i < h3d.count; i++)
+	{
+		devices_alone_start(&h3d.machines[i]);
+		open += h3d.machines[i].position > 0.5f;
+	}
+	h3s.devices_alone = h3d.on && h3d.count > 0;
+	/* (found and stood at once, not two seconds in: the game's first tick has the ways open) */
+	h3d.bind_clock = -60;
+	if (h3d.count)
+		platform_log("h3 devices: a level without scripts: %ld machines stand as the level starts them, %ld of them open", h3d.count, open);
+}
+
+/* (h3_characters.c, a multiplayer level being made: it has no mission) its machines gathered alone */
+void h3_campaign_gather_machines(struct h3_cache *cache)
+{
+	long scenario = cache ? h3_cache_find_tag(cache, 'scnr', NULL) : NONE;
+	struct h3_cache_tag tag;
+
+	if (scenario != NONE && h3_cache_tag_get(cache, scenario, &tag) && tag.address)
+		devices_alone_gather(cache, tag.address);
+}
+
 void h3_campaign_gather(
 	struct h3_cache *cache,
 	unsigned long scenario)
@@ -9782,6 +9821,17 @@ void h3_campaign_update(void)
 	}
 
 	parts_objects_make();
+	/* (a level without scripts: its machines alone. A game begun again on the level made finds them as placed) */
+	if (!h3s.gathered && h3s.devices_alone && h3_level_direct_loaded())
+	{
+		long now = (long)game_time_get();
+
+		if (now < h3s.last_tick)
+			devices_alone_reset();
+		h3s.last_tick = now;
+		h3s.clock++;
+		devices_update();
+	}
 	if (!h3s.gathered)
 	{
 		/* (the harness on a mission with no squads - 130_epilogue, a
@@ -11156,6 +11206,11 @@ void h3_campaign_gather(struct h3_cache *cache, unsigned long scenario)
 {
 	(void)cache;
 	(void)scenario;
+}
+
+void h3_campaign_gather_machines(struct h3_cache *cache)
+{
+	(void)cache;
 }
 
 boolean h3_campaign_squad_named(long h3_squad)

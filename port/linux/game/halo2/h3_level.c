@@ -12535,6 +12535,57 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 	free(objects);
 }
 
+/* a multiplayer level's machines, each one's place and whether it is shut as the game starts (h3_campaign_devices.inc
+stands them so). Out of the way are the scenario's machine placements (0x138, 0x88 each; their palette 0x144) that
+start open - the placement's device flags (0x70) bit 0, or its position group's (0x6E; the device groups 0x12C, 0x28
+each) initial value (0x20) - and its automatic doors, which open for whoever comes: powered (device flags bit 1 clear),
+operating by themselves (machine flags 0x74, bit 0 clear), a door (the machine's 0x190: 0) with a radius (0x18C). The
+others are shut: walls across their way. The count */
+H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3], boolean *shut, long maximum)
+{
+	struct h3_cache *cache = build->cache;
+	long count, palette_count, group_count = 0, found = 0, i;
+	unsigned long placements, palette, groups = 0;
+
+	if (h3_cache_read16(cache, build->scenario) != 1 || env_float("HALO_H3_NAV_DOORS", 1.0f) == 0.0f ||
+		!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_MACHINES), 0x88, &count, &placements) ||
+		!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_MACHINE_PALETTE), 0x10, &palette_count, &palette))
+	{
+		return 0;
+	}
+	if (!h3_cache_block(cache, build->scenario + H3_SCNR(0x12C), 0x28, &group_count, &groups))
+		group_count = 0;
+	for (i = 0; i < count && found < maximum; i++)
+	{
+		unsigned char e[0x88];
+		struct h3_cache_tag t;
+		long tag, index, group;
+		boolean open, automatic;
+
+		if (!h3_cache_read(cache, placements + 0x88 * (unsigned long)i, 0x88, e))
+			continue;
+		index = (short)read16(e);
+		if (index < 0 || index >= palette_count || (read32(e + 4) & 0x9))
+			continue;
+		tag = h3_cache_reference(cache, palette + 0x10 * (unsigned long)index);
+		if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address)
+			continue;
+		group = (short)read16(e + 0x6E);
+		open = (read32(e + 0x70) & 1) != 0;
+		if (group >= 0 && group < group_count)
+			open = h3_cache_readf(cache, groups + 0x28 * (unsigned long)group + 0x20) > 0.5f;
+		automatic = !(read32(e + 0x70) & 2) && !(read32(e + 0x74) & 1) && h3_cache_read16(cache, t.address + 0x190) == 0 &&
+			h3_cache_readf(cache, t.address + 0x18C) > 0.0f;
+		memcpy(places[found], e + 8, 12);
+		shut[found] = !open && !automatic;
+		platform_log("h3 level: nav: %s at %.1f %.1f %.1f %s", tag_short_name(h3_cache_tag_name(cache, tag)), readf(e + 8), readf(e + 12),
+			readf(e + 16), open ? "starts open: the way under it stays walkable" : automatic ?
+			"is an automatic door: the way under it stays walkable" : "is shut: no way across it");
+		found++;
+	}
+	return found;
+}
+
 #include "h3_level_nav.inc"
 
 H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct tag_ids const *ids)

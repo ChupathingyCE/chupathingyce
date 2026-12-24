@@ -49,6 +49,9 @@ if it has no scripts or HALO_H3_SCRIPTS=0 */
 void h3_campaign_gather(
 	struct h3_cache *cache,
 	unsigned long scenario);
+/* a level with no mission - a multiplayer level: its machines gathered alone, so that its automatic doors open */
+void h3_campaign_gather_machines(
+	struct h3_cache *cache);
 
 /* (the level's make) Halo 3's squad h3_squad is this engine's encounter
 (NONE: not made) */

@@ -1659,6 +1659,9 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 		{
 			h3_campaign_gather(cache, palettes->scenario);
 		}
+		/* (a multiplayer level: no mission, but machines - its automatic doors open as a mission's do) */
+		else if (cache && !palettes->scenario)
+			h3_campaign_gather_machines(cache);
 		return;
 	}
 	h3c.cache = cache;
