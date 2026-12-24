@@ -123,6 +123,15 @@ enum
 
 /* ---------- private code */
 
+/* a block translated already: count elements of structure at the 360
+address, and where they are in the output (translate_elements); or a
+data's bytes copied already (structure NONE, count its size) */
+struct h3x_done
+{
+	unsigned int address, count, to;
+	int structure;
+};
+
 struct translation
 {
 	struct h3x_tables const *tables;
@@ -136,6 +145,9 @@ struct translation
 	boolean over_budget;
 	boolean failed;
 	long depth;
+	/* the blocks translated so far, hashed by address (to: 0 an empty place) */
+	struct h3x_done *done;
+	unsigned long done_capacity, done_count;
 };
 
 H3X_ALIGN static unsigned long be32(unsigned char const *p)
@@ -238,18 +250,24 @@ H3X_ALIGN static unsigned long in_offset(struct translation const *t, unsigned l
 H3X_ALIGN static unsigned long translate_elements(struct translation *t, long structure, unsigned long in_at, long count);
 
 /* the most a tag section of this size may become. Each block and each data
-of a map made by the tools is its own bytes of the input, so the output is
-the input in MCC's larger structures: the disc's maps come to between 1.0 and
-1.2 times their tag sections. Nothing stops a file's blocks from all
-pointing at the same bytes, though, and then every level of blocks
-multiplies the output: such a file grew it until the 2 GB limit, minutes and
-gigabytes later. Past the budget the translation fails, as it does there */
+of a map made by the tools is translated once (translate_elements), so the
+output is the input in MCC's larger structures less the input's own tables:
+the disc's maps come to between 0.73 and 0.90 times their tag sections.
+Nothing stops a file's blocks from pointing into each other's bytes at
+different places or with different counts, though, and then every level of
+blocks can still multiply the output: before blocks were translated once, a
+file whose blocks all pointed at the same bytes grew it until the 2 GB
+limit, minutes and gigabytes later. Past the budget the translation fails,
+as it does there */
 H3X_ALIGN static unsigned long h3x_output_budget(unsigned long tags_size)
 {
 	unsigned long long budget = (unsigned long long)tags_size * H3X_OUTPUT_FACTOR + H3X_OUTPUT_ROOM;
 
 	return budget > 0x7FFFFFF0ULL ? 0x7FFFFFF0UL : (unsigned long)budget;
 }
+
+H3X_ALIGN static struct h3x_done *done_place(struct translation const *t, long structure, unsigned long address, long count);
+H3X_ALIGN static void done_add(struct translation *t, long structure, unsigned long address, long count, unsigned long to);
 
 /* one element of structure: at in_at of the input to out_at of the output */
 H3X_ALIGN static void translate_element(struct translation *t, long structure, unsigned long in_at, unsigned long out_at)
@@ -297,10 +315,17 @@ H3X_ALIGN static void translate_element(struct translation *t, long structure, u
 
 			if (!size || size > H3X_MAXIMUM_DATA || from == 0xFFFFFFFFUL)
 				break;
-			to = out_alloc(t, size);
+			/* (the same bytes named by several tags - a function many
+			materials use - copied once, as a shared block is) */
+			to = t->done_capacity ? done_place(t, NONE, be32(in + 0xC), (long)size)->to : 0;
 			if (!to)
-				break;
-			memcpy(t->out + to, t->in + from, size);
+			{
+				to = out_alloc(t, size);
+				if (!to)
+					break;
+				memcpy(t->out + to, t->in + from, size);
+				done_add(t, NONE, be32(in + 0xC), (long)size, to);
+			}
 			le32_put(t->out + out_at + f->mcc, size);
 			swap4_copy(t->out + out_at + f->mcc + 4, in + 4, 8);
 			le32_put(t->out + out_at + f->mcc + 0xC, to >> 2);
@@ -324,8 +349,59 @@ H3X_ALIGN static void translate_element(struct translation *t, long structure, u
 	}
 }
 
+/* the place in t->done of this block, or the empty one it would take */
+H3X_ALIGN static struct h3x_done *done_place(struct translation const *t, long structure, unsigned long address, long count)
+{
+	unsigned long at = ((address >> 2) * 2654435761UL + (unsigned long)structure * 40503UL + (unsigned long)count) & (t->done_capacity - 1);
+
+	while (t->done[at].to && (t->done[at].address != address || t->done[at].structure != structure ||
+		t->done[at].count != (unsigned long)count))
+		at = (at + 1) & (t->done_capacity - 1);
+	return &t->done[at];
+}
+
+/* a translated block noted for done_place. Without memory for the list the
+block is left out, and is only translated again when met again */
+H3X_ALIGN static void done_add(struct translation *t, long structure, unsigned long address, long count, unsigned long to)
+{
+	struct h3x_done *place;
+
+	if ((t->done_count + 1) * 2 > t->done_capacity)
+	{
+		struct translation grown = *t;
+		unsigned long i;
+
+		grown.done_capacity = t->done_capacity ? t->done_capacity * 2 : 1UL << 14;
+		grown.done = calloc(grown.done_capacity, sizeof(*grown.done));
+		if (!grown.done)
+			return;
+		for (i = 0; i < t->done_capacity; i++)
+		{
+			if (t->done[i].to)
+				*done_place(&grown, t->done[i].structure, t->done[i].address, (long)t->done[i].count) = t->done[i];
+		}
+		free(t->done);
+		t->done = grown.done;
+		t->done_capacity = grown.done_capacity;
+	}
+	place = done_place(t, structure, address, count);
+	place->address = (unsigned int)address;
+	place->count = (unsigned int)count;
+	place->structure = (int)structure;
+	place->to = (unsigned int)to;
+	t->done_count++;
+}
+
 /* count elements of structure at the 360 address: their offset in the
-output (0: none, or not in the input) */
+output (0: none, or not in the input).
+Tags share blocks: two regions of a model one permutation block, many
+materials one list of functions - the same address and count in each of
+them, tens of thousands of times a map on the disc. Such a block is
+translated the first time and every other reference is given that one
+output, as MCC's own files hold one block for them. (A copy for each
+reference took more memory, and a reader that tells shared blocks apart
+by their address - a collision model's regions, so as to add each BSP
+once - counted the copies as different blocks) */
 H3X_ALIGN static unsigned long translate_elements(struct translation *t, long structure, unsigned long address, long count)
 {
 	struct h3x_struct const *s = &t->tables->structs[structure];
@@ -337,9 +413,14 @@ H3X_ALIGN static unsigned long translate_elements(struct translation *t, long st
 	from = in_offset(t, address, (unsigned long)count * s->x360_size);
 	if (from == 0xFFFFFFFFUL || !s->mcc_size)
 		return 0;
+	if (t->done_capacity && (to = done_place(t, structure, address, count)->to) != 0)
+		return to;
 	to = out_alloc(t, (unsigned long)count * s->mcc_size);
 	if (!to)
 		return 0;
+	/* (noted before its own blocks are translated: one that leads back to
+	itself ends here) */
+	done_add(t, structure, address, count, to);
 	t->depth++;
 	for (i = 0; i < count && !t->failed; i++)
 		translate_element(t, structure, from + (unsigned long)s->x360_size * i, to + (unsigned long)s->mcc_size * i);
@@ -491,9 +572,10 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 	section->tag_addresses = calloc(section->tag_count + 1, sizeof(unsigned long));
 	if (!section->tag_groups || !section->tag_addresses)
 		goto no_memory;
-	/* (the output a little larger than the input: MCC's structures are) */
+	/* (room for the input's size: the disc's maps come out smaller, and
+	out_alloc grows it for one that does not) */
 	t.out_budget = h3x_output_budget(tags_size);
-	t.out_capacity = tags_size + tags_size / 4 + (1UL << 20);
+	t.out_capacity = tags_size + (1UL << 20);
 	t.out = calloc(1, t.out_capacity);
 	if (!t.out)
 		goto no_memory;
@@ -545,6 +627,8 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 	}
 	free(group_tags);
 	group_tags = NULL;
+	free(t.done);
+	t.done = NULL;
 	if (t.failed)
 		goto no_memory;
 	section->data = t.out;
@@ -554,6 +638,7 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 
 no_memory:
 	free(group_tags);
+	free(t.done);
 	free(t.out);
 	h3x_section_free(section);
 	snprintf(why, (size_t)why_size, t.over_budget ? "its tags come to more than a map's can" : "out of memory for its tags");
