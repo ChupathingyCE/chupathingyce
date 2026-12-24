@@ -89,7 +89,7 @@ each pick has its own folder in the data folder, beside `assets_halo`:
 | Halo 3 (MCC) | `maps_halo3_mcc` | the files of MCC's `halo3/maps` folder, with its `info` folder |
 | Halo 3 (Xbox 360) | `maps_halo3_xbox360` | the files of the Halo 3 Xbox 360 disc's `maps` folder, with `shared.map` and `mainmenu.map` |
 
-Halo is unchanged: its maps stay in `assets_halo/maps` and the folders above.
+Halo is unchanged: its maps stay in `assets_halo/maps` and its other folders in `assets_halo`.
 
 - **A `maps` folder inside works too.** Copy the disc's or MCC's `maps`
   folder whole into the pick's folder (`maps_halo3_xbox360/maps/shared.map`)
