@@ -1443,6 +1443,8 @@ H2_ALIGN static boolean h3c_odst_location(struct build *build, struct h3_cache *
 	o->facing = facing;
 	if (palettes->in_level && !palettes->in_level(palettes->context, o->position))
 	{
+		if (getenv("HALO_ODST_SQUAD_LOG") && atoi(getenv("HALO_ODST_SQUAD_LOG")) && !*outside)
+			platform_log("odst squad %s: outside the structure BSP at %.1f %.1f %.1f", s->name, o->position[0], o->position[1], o->position[2]);
 		(*outside)++;
 		return FALSE;
 	}
