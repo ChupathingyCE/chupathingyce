@@ -2502,12 +2502,23 @@ static boolean ai_nav_actor_surface_walkable(struct structure_bsp const *structu
 /* whether the engine's searches are put on the added floors here and now */
 static boolean ai_nav_actor_on(void)
 {
+	/* (Halo 3: ODST's Firefight - HALO_H3_SURVIVAL=1 on an ODST level -: off unless HALO_H3_NAV_ACTORS=1. On sc120 every search
+	from a wave's closet to the arena on the added floors failed - actor_move_to_point gave 0 and the wave never left its
+	closets -; on the level's own floors the same searches succeed and it walks out) */
+	static int firefight_asked = -1;
+	extern boolean halo3odst_mode_active(void);
+
+	if (firefight_asked < 0)
+		firefight_asked = getenv("HALO_H3_SURVIVAL") && atoi(getenv("HALO_H3_SURVIVAL")) && !(getenv("HALO_H3_NAV_ACTORS") &&
+			atoi(getenv("HALO_H3_NAV_ACTORS")));
 	if (!ai_nav_actor.enabled)
 	{
 		char const *setting = getenv("HALO_H3_NAV_ACTORS");
 
 		ai_nav_actor.enabled = setting && !atoi(setting) ? -1 : 1;
 	}
+	if (firefight_asked && halo3odst_mode_active())
+		return FALSE;
 	if (ai_nav_actor.enabled < 0 || ai_nav_helper_thread_flag || !ai_nav_added_ready())
 		return FALSE;
 	if (ai_nav_actor.structure != ai_nav_added.structure || ai_nav_actor.surface_count != ai_nav_added.surface_count)

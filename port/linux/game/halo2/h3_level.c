@@ -29958,8 +29958,10 @@ H3_ALIGN static boolean level_make(
 					/* (ODST: the first insertion point's first start) */
 					/* (Firefight: the first start marked for it - the word after the insertion point's, bit 0: sc110's nineteen
 					survival starts carry it, with the insertion point its scripts wake the survival script on) */
+					/* (and of the insertion point HALO_H3_INSERTION names, where it is given: h100's arena b is 8) */
 					if (h3_cache_read(build->cache, starts + H3_PLAYER_START_SIZE * i, sizeof(e), e) &&
-						(h3_odst && __extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }) ? (read16(e + 0x16) & 1) != 0 :
+						(h3_odst && __extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }) ? (read16(e + 0x16) & 1) != 0 &&
+						(!getenv("HALO_H3_INSERTION") || read16(e + 0x14) == atoi(getenv("HALO_H3_INSERTION"))) :
 						read16(e + (h3_odst ? 0x14 : 0x16)) == 0))
 					{
 						memcpy(p, e, 12);
@@ -30757,7 +30759,8 @@ part_sandbox_done:
 						/* (ODST: the starts of the first insertion point the level's) */
 						/* (Firefight: the starts marked for it, as above) */
 						if (h3_odst && __extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }))
-							write16(h[kept] + 0x16, (read16(h[kept] + 0x16) & 1) ? 0 : 1);
+							write16(h[kept] + 0x16, (read16(h[kept] + 0x16) & 1) && (!getenv("HALO_H3_INSERTION") ||
+								read16(h[kept] + 0x14) == atoi(getenv("HALO_H3_INSERTION"))) ? 0 : 1);
 						else if (h3_odst)
 							write16(h[kept] + 0x16, read16(h[kept] + 0x14));
 						if (read16(h[kept] + 0x16) == 0)
