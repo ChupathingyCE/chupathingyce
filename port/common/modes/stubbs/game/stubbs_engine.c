@@ -102,8 +102,6 @@ enum
 	MAXIMUM_STUBBS_LOCAL_PLAYERS = 4,
 };
 
-/* how far the hand reaches for a head (world units) */
-#define STUBBS_POSSESSION_REACH 1.6f
 /* the hand's throw pitched up (radians: ten degrees) */
 #define STUBBS_THROW_PITCH 0.17453292f
 /* the head rolled by the stick: its speed (world units a second) and how
