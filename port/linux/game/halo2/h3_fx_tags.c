@@ -414,6 +414,10 @@ long h3fxt_rm_bitmap(struct h3_cache *cache, unsigned long rm, char const *name)
 {
 	long count, i, post_count, name_count, texture_count;
 	unsigned long parameters, post, names, textures;
+	/* (a postprocess texture: 0x1C each, Halo 3: ODST's 0x18 - Assembly's ODSTMCC plugin, checked against the hub's 643
+	particles: read as 0x1C each, every texture after the first was another's bytes, and a smoke whose base map is the
+	white default and whose shape is its alpha map was drawn as plain squares) */
+	unsigned long texture_size = h3fxt_odst() ? 0x18 : 0x1C;
 	struct h3_cache_tag template_info;
 
 	if (h3_cache_block(cache, rm + H3FXT_RM_PARAMETERS, H3FXT_PRT3_PARAMETER_SIZE, &count, &parameters))
@@ -428,12 +432,12 @@ long h3fxt_rm_bitmap(struct h3_cache *cache, unsigned long rm, char const *name)
 	}
 	if (h3_cache_block(cache, rm + H3FXT_RM_POSTPROCESS, 0x8C, &post_count, &post) && post_count > 0 &&
 		h3_cache_tag_get(cache, h3_cache_reference(cache, post), &template_info) &&
-		h3_cache_block(cache, template_info.address + 0x6C, 4, &name_count, &names) && h3_cache_block(cache, post + 0x10, 0x1C, &texture_count, &textures))
+		h3_cache_block(cache, template_info.address + 0x6C, 4, &name_count, &names) && h3_cache_block(cache, post + 0x10, texture_size, &texture_count, &textures))
 	{
 		for (i = 0; i < name_count && i < texture_count; i++)
 		{
 			if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, names + 4 * (unsigned long)i)), name))
-				return h3_cache_reference(cache, textures + 0x1C * (unsigned long)i);
+				return h3_cache_reference(cache, textures + texture_size * (unsigned long)i);
 		}
 	}
 	return NONE;

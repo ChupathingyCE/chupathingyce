@@ -22,6 +22,7 @@ On a Halo 2 level only: a Halo 3 one's particles are as before.
 #include "effects/particles.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
+#include "tag_files/tag_files.h"
 #include "render/render.h"
 #include "render/render_sprite.h"
 #include "h2_level_fast.h"
@@ -105,10 +106,10 @@ static void h3_particle_accelerate_log(struct particle_datum const *particle, fl
 		return;
 	lines++;
 	platform_log("h3 particle motion: particle %04x tag %lx object %lx age %.2f of %.2f at %.3f %.3f %.3f velocity %.3f %.3f %.3f "
-		"acceleration %.3f %.3f %.3f", (unsigned)(unsigned short)particle->header.identifier, (unsigned long)particle->definition_index,
+		"acceleration %.3f %.3f %.3f radius %.3f %s", (unsigned)(unsigned short)particle->header.identifier, (unsigned long)particle->definition_index,
 		(unsigned long)particle->object_index, particle->age, particle->lifespan, particle->position.x, particle->position.y,
 		particle->position.z, particle->translational_velocity.i, particle->translational_velocity.j, particle->translational_velocity.k,
-		acceleration[0], acceleration[1], acceleration[2]);
+		acceleration[0], acceleration[1], acceleration[2], particle->radius, tag_get_name(particle->definition_index));
 }
 
 /* (h2_particle_styles.h) the log's line for a Halo 3 particle with no self acceleration */

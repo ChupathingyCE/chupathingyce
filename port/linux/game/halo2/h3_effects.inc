@@ -1712,6 +1712,34 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	h3fx_function_made(&read_particle.alpha, &p_alpha);
 	h3fx_function_made(&read_particle.frame, &frame);
 	h3fx_function_made(&read_particle.palette, &palette_anim);
+	/* (a periodic rate by the game's time - input 0xC: paper blown along a street in gusts, the hub's 0..12 a second
+	times a wave from -2 to 1.2 every 20 seconds, none for most of each wave. An emitter's count here is one number
+	for its event, read at inputs 0 and 1 - both in the wave's trough, so the emitter was left out whole. STAND-IN: its
+	mean over one period, what is under nothing counted as nothing - as many pieces as the original over a period,
+	steadily and not in gusts. HALO_H3_FX_PERIODIC_RATE=0: as before) */
+	if (rate.present && rate.type == 3 && read_emitter.rate.input == 0xC && !(rate.flags & 1) && rate.data_count >= 4 &&
+		rate.data[0] > 0.0001f && h3fx_knob("HALO_H3_FX_PERIODIC_RATE"))
+	{
+		float sum = 0.0f, period = 1.0f / rate.data[0];
+		int q;
+
+		for (q = 0; q < 64; q++)
+		{
+			float at = h2fx_scalar(&rate, period * ((float)q + 0.5f) / 64.0f, 0.5f, 0.0f);
+
+			sum += at > 0.0f ? at : 0.0f;
+		}
+		sum /= 64.0f;
+		if (h3fx.debug)
+			platform_log("h3 effects: %s: a periodic rate by the game's time (every %.1f s): its mean %.2f a second",
+				h3_cache_tag_name(cache, prt3), period, sum);
+		memset(&rate, 0, sizeof(rate));
+		rate.present = TRUE;
+		rate.type = 1;
+		rate.minimum = rate.maximum = sum;
+		rate.data[0] = 0.0f, rate.data[1] = 1.0f;
+		rate.data_count = 2;
+	}
 	/* (a rate of the effect's B scale while that scale runs over a round's flight: its mean over the flight,
 	h3fx_scale_b_flies) */
 	if (h3fx_scale_b_flies && rate.present && read_emitter.rate.input == 14)
