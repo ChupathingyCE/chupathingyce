@@ -3454,6 +3454,16 @@ static void multiplayer_game_directions(
 
 		if (waiting_for_machines)
 		{
+#ifdef HALO_CONSOLE_HOST_STATUS
+			/* port: the console's line of who can join is in the same place
+			(multiplayer_game_status, above): it is shown instead */
+			if (network_game_client_get_seconds_to_game_start(global_network_game_client_get()) < 0 &&
+				console_host_status_text())
+			{
+				widget->visible = FALSE;
+				return;
+			}
+#endif
 			widget->parameters.text_box.string_list_index =
 				_multiplayer_game_text_string_waiting_for_machine;
 			widget->visible = TRUE;
