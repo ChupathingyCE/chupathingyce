@@ -439,6 +439,23 @@ boolean h3_appearance_player_model(long definition_index)
 	return (definition_index == known[0] && made[0]) || (definition_index == known[1] && made[1]);
 }
 
+/* the kit's and the Elite's bipeds on this map (NONE: not on it), found by name once a map: tag_loaded walks every
+tag's name, and these are asked for with each held weapon each tick and with each frame */
+static long h3_appearance_biped(int which)
+{
+	extern unsigned long halo_map_generation;
+	static unsigned long generation;
+	static long known[2] = { NONE, NONE };
+
+	if (generation != halo_map_generation)
+	{
+		known[0] = tag_loaded('bipd', H3_APPEARANCE_KIT_BIPED);
+		known[1] = tag_loaded('bipd', H3_APPEARANCE_ELITE_BIPED);
+		generation = halo_map_generation;
+	}
+	return known[which];
+}
+
 /* (first_person_weapons.c, h2_dual_fp.c) a held weapon's definition as its holder sees it in first person: an Elite's
 copy names the weapon's second first-person set, his own arms and the graph made for them (h3_weapons.c). The copies go
 round, more of them than a frame's weapons */
@@ -457,7 +474,7 @@ struct weapon_definition *h3_first_person_definition(struct weapon_datum const *
 	animations = definition->weapon.port_elite_first_person_animations;
 	if (!model || model == NONE || !animations || animations == NONE || weapon->object.parent_object_index == NONE ||
 		!(holder = object_try_and_get(weapon->object.parent_object_index)) || holder->object.type != _object_type_biped ||
-		holder->definition_index != tag_loaded('bipd', H3_APPEARANCE_ELITE_BIPED))
+		holder->definition_index != h3_appearance_biped(1))
 	{
 		return definition;
 	}
@@ -501,8 +518,8 @@ void h3_appearance_update(void)
 
 	if (halo2_mode_game() != 3 || !player_data || !game_in_progress())
 		return;
-	kit = tag_loaded('bipd', H3_APPEARANCE_KIT_BIPED);
-	elite = tag_loaded('bipd', H3_APPEARANCE_ELITE_BIPED);
+	kit = h3_appearance_biped(0);
+	elite = h3_appearance_biped(1);
 	if (kit == NONE)
 		return;
 	data_iterator_new(&iterator, player_data);
