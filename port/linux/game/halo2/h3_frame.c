@@ -65,6 +65,7 @@ HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at th
 #include "scenario/scenario.h"
 #include "render/render.h"
 #include "render/render_cameras.h"
+#include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_active_camouflage.h"
 #include "main/main_runtime.h"
 #include "game/game.h"
@@ -178,19 +179,21 @@ static void meter_360(struct h3_frame_level const *f, float const *cells, float 
 	out[2] = out[0] + (out[1] - out[0]) * sensitivity;
 }
 
-static float setting_float(char const *name, float fallback)
+static float setting_float_of(char const *text, float fallback)
 {
-	char const *text = getenv(name);
-
 	return text && *text ? (float)atof(text) : fallback;
 }
 
-static boolean setting_on(char const *name, boolean fallback)
+static boolean setting_on_of(char const *text, boolean fallback)
 {
-	char const *text = getenv(name);
-
 	return text && *text ? atoi(text) != 0 : fallback;
 }
+
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define setting_float(name, fallback) setting_float_of(HALO_ENV_TICK("" name), (fallback))
+#define setting_on(name, fallback) setting_on_of(HALO_ENV_TICK("" name), (fallback))
 
 static void frame_settings_read(void)
 {
@@ -647,6 +650,9 @@ int h3_sky_layers_enabled(void)
 }
 
 static void sky_layer_values(int code, int at);
+int h3_sky_maps_begin(void const *shader, float time, float const (*air)[4]);
+void h3_sky_maps_end(void);
+static boolean sky_model_now;
 
 /* (a model's draws begin, h3_object_light.c h3_model_scale_begin: the sky's or not) */
 void h3_sky_layer_begin(int sky)
@@ -656,6 +662,9 @@ void h3_sky_layer_begin(int sky)
 	int i, k;
 
 	halo_h3_sky_layer = 0;
+	/* (a layer's maps drawn by their own program, h3_sky_maps.inc: until the next shader's draws, or the model's end) */
+	h3_sky_maps_end();
+	sky_model_now = sky != 0;
 	sky_layers.active = sky && f->valid && f->sky_inscatter == 3 && h3_frame_atmosphere_enabled() && render.frustum.projection_valid;
 	if (!sky_layers.active)
 		return;
@@ -730,13 +739,22 @@ void h3_sky_layer_shader(void const *shader)
 	int word = shader ? *(unsigned short const *)((char const *)shader + H3_SKY_LAYER_SHADER_WORD) : H3_SKY_LAYER_NONE;
 	int light = word >> 8, k;
 
+	h3_sky_maps_end();
 	if (!sky_layers.active)
+	{
+		/* (a sky whose layers take no atmosphere of their own - ODST's: its maps still drawn each with its own
+		transform and animation) */
+		if (sky_model_now && shader)
+			h3_sky_maps_begin(shader, (float)global_frame_parameters.game_time_sec, NULL);
 		return;
+	}
 	sky_layer_values(word & 0xFF, 5);
 	/* (the layer's light: the fourth of 3, 4 and 11) */
 	for (k = 0; k < 3; k++)
 		halo_h3_sky_values[k == 2 ? 11 : 3 + k][3] = light > 0 && light < H3_SKY_LAYER_LIGHTS ? frame_level.sky_layer_lights[light][k] : 1.0f;
 	halo_h3_sky_layer = 1;
+	if (shader)
+		h3_sky_maps_begin(shader, (float)global_frame_parameters.game_time_sec, (float const (*)[4])halo_h3_sky_values);
 }
 
 int h3_draw_log_wanted(void);
@@ -780,7 +798,7 @@ void h3_frame_render(void)
 	on = level && h3_frame_enabled() && f->valid && h3_level_direct_loaded();
 	halo_h3_frame_float(on);
 	/* (HALO_H3_FRAME_LOG=1: why a frame is or is not passed, when that changes) */
-	if (getenv("HALO_H3_FRAME_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_FRAME_LOG"))
 	{
 		static int was = -1;
 		int now = (on ? 1 : 0) | (rasterizer_distortion_available() ? 2 : 0) | (main_get_window_count() > 1 ? 4 : 0) | (render.frustum.projection_valid ? 8 : 0) |
@@ -909,10 +927,10 @@ void h3_frame_render(void)
 		own stops held within its range, as Halo 3 holds an exposure that is not metered: the earlier rule above is the
 		main menu's alone. Read as the menu's, Sandbox came out 0.35 stops under its tag. HALO_H3_LEVEL_STOPS_R20=1: as
 		before) */
-		if (!f->menu && !getenv("HALO_H3_FIXED_EXPOSURE_LIFT") && !setting_on("HALO_H3_LEVEL_STOPS_R20", FALSE))
+		if (!f->menu && !HALO_ENV_TICK("HALO_H3_FIXED_EXPOSURE_LIFT") && !setting_on("HALO_H3_LEVEL_STOPS_R20", FALSE))
 			frame_state.stops = f->exposure_stops < least ? least : f->exposure_stops > most ? most : f->exposure_stops;
 		else
-		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
+		frame_state.stops = f->exposure_stops + (HALO_ENV_TICK("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
 			setting_on("HALO_H3_MENU_STOPS_R20", !h3_frame_menu_from_data()) && f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
 				f->exposure_maximum - f->exposure_stops - H3_MENU_EXPOSURE_UNDER_TOP : 0.0f);
 	}
@@ -979,7 +997,7 @@ void h3_frame_render(void)
 		/* (from the data: the 360's own constant, read through Xenia from the main menu's final_composite pass: c232.x = 0.9
 		for the menu's sefc (gamma reduce 0.1, enhance 0) - 1 + enhance - reduce, not the fitted (1 + enhance) / (1 + reduce),
 		1/1.1. HALO_H3_SCREEN_EFFECT_GAMMA_R20=1: the fitted one) */
-		parameters.screen_filter[3] = getenv("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
+		parameters.screen_filter[3] = HALO_ENV_TICK("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
 			setting_on("HALO_H3_SCREEN_EFFECT_GAMMA_R20", !h3_frame_menu_from_data()) ? (1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]) :
 			1.0f + frame_screen_effect[2] - frame_screen_effect[1];
 		/* (the fitted menu, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
@@ -1008,7 +1026,7 @@ void h3_frame_render(void)
 	HALO_H3_BRIGHTNESS=n: that step, whatever the profile says) */
 	{
 		static float const powers[5] = { 1.3f, 1.15f, 0.0f, 0.87f, 0.77f };
-		int level = getenv("HALO_H3_BRIGHTNESS") ? atoi(getenv("HALO_H3_BRIGHTNESS")) : frame_brightness;
+		int level = HALO_ENV_TICK("HALO_H3_BRIGHTNESS") ? atoi(HALO_ENV_TICK("HALO_H3_BRIGHTNESS")) : frame_brightness;
 
 		parameters.screen_floor[3] = powers[level < 0 ? 0 : level > 4 ? 4 : level];
 	}
@@ -1279,7 +1297,7 @@ void h3_frame_render(void)
 	}
 	if (measured[0] > -12.0f)
 		frame_scene_lit = TRUE;
-	if (getenv("HALO_H3_FRAME_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_FRAME_LOG"))
 	{
 		static int count, every = -1;
 
@@ -1409,7 +1427,7 @@ void h3_frame_render(void)
 			frame_state.log_time = now;
 			platform_log("h3 frame: exposure %.3f stops (wanted %.3f), meter mean log %.3f, log mean %.3f, scene %.3f; 360 meter %s: mean log %.3f, log mean %.3f",
 				frame_state.stops, wanted, measured[0], measured[1], scene, cells_valid ? "on" : "off", measured_360[0], measured_360[1]);
-			if (cells_valid && getenv("HALO_H3_METER_LOG"))
+			if (cells_valid && HALO_ENV_TICK("HALO_H3_METER_LOG"))
 			{
 				int y, x;
 
@@ -1452,12 +1470,12 @@ static float h3_fp_view_pitch[4];
 static float h3_fp_view_half_height_tangent[4];
 static float h3_fp_view_weapon_ratio[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   /* (the unzoomed view's tangent over rfix2's) */
 
-static float h3_fp_env(char const *name, float fallback)
+static float h3_fp_env_of(char const *value, float fallback)
 {
-	char const *value = getenv(name);
-
 	return value && *value ? (float)atof(value) : fallback;
 }
+
+#define h3_fp_env(name, fallback) h3_fp_env_of(HALO_ENV_TICK("" name), (fallback))
 
 boolean hud1_zoom_first_person_on_foot(short local_player_index);
 

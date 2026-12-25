@@ -1145,6 +1145,11 @@ static void read_social_friend(struct reader *reader, struct social_friend *budd
 		}
 		else if (!strcmp(key, "party"))
 			read_friend_party(reader, buddy);
+		/* (what they're doing and who their lobby takes: newer sites') */
+		else if (!strcmp(key, "activity"))
+			text_value(reader, buddy->activity, sizeof(buddy->activity));
+		else if (!strcmp(key, "lobby"))
+			text_value(reader, buddy->lobby, sizeof(buddy->lobby));
 		else
 			skip_value(reader, 1);
 	}
@@ -1232,6 +1237,17 @@ static void read_social_invite(struct reader *reader, struct social_invite *invi
 			invite->expires = number_value(reader);
 		else if (!strcmp(key, "game"))
 			read_social_game(reader, &invite->game);
+		/* (another title's game says which; one this build doesn't know
+		is -1) */
+		else if (!strcmp(key, "title"))
+		{
+			char title[16];
+
+			text_value(reader, title, sizeof(title));
+			invite->title = title[0] ? titles_from_key(title) : 0;
+			if (title[0] && !invite->title)
+				invite->title = -1;
+		}
 		else
 			skip_value(reader, 1);
 	}
@@ -1521,17 +1537,21 @@ int delta_profile_parse_social(const char *text, struct social_state *state)
 					read_social_friend(&reader, &skipped);
 			}
 		}
-		else if (!strcmp(key, "invites") && take(&reader, '['))
+		else if ((!strcmp(key, "invites") || !strcmp(key, "pending_invites")) && take(&reader, '['))
 		{
 			struct social_invite skipped;
+			/* (the short-lived ones, or those kept until answered: newer
+			sites') */
+			int pending = key[0] == 'p', *count = pending ? &state->pending_count : &state->invite_count;
+			struct social_invite *invites = pending ? state->pending : state->invites;
 
 			while (!reader.failed && item(&reader, &item_first))
 			{
-				if (state->invite_count < SOCIAL_MAXIMUM_INVITES)
+				if (*count < SOCIAL_MAXIMUM_INVITES)
 				{
-					read_social_invite(&reader, &state->invites[state->invite_count]);
-					if (state->invites[state->invite_count].id[0] && state->invites[state->invite_count].from[0])
-						state->invite_count++;
+					read_social_invite(&reader, &invites[*count]);
+					if (invites[*count].id[0] && invites[*count].from[0] && (!pending || social_invite_id_valid(invites[*count].id)))
+						(*count)++;
 				}
 				else
 					read_social_invite(&reader, &skipped);

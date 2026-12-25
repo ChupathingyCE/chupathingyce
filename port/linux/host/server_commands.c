@@ -85,7 +85,7 @@ types only) */
 #include "server_combat.h"
 #endif
 #include "cache_files.h"
-#include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
+#include "shadowrun_layouts.h" /* port: port/common/modes/shadowrun/game/shadowrun_layouts.c */
 #include "shadowrun_mode.h"
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */

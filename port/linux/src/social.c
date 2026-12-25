@@ -591,9 +591,33 @@ int social_state_fields(char *fields, int size, const char *cursor, int limit)
 			return -1;
 	}
 	if (cursor && cursor[0])
-		return fields_done(fields, size, snprintf(fields, (size_t)size, "\"since\": \"%s\", \"limit\": %d, \"clan\": true",
-			cursor, limit));
-	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"limit\": %d, \"clan\": true", limit));
+		return fields_done(fields, size, snprintf(fields, (size_t)size,
+			"\"since\": \"%s\", \"limit\": %d, \"clan\": true, \"pending\": true", cursor, limit));
+	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"limit\": %d, \"clan\": true, \"pending\": true", limit));
+}
+
+int social_invite_id_valid(const char *id)
+{
+	size_t index;
+
+	if (!id || !id[0])
+		return 0;
+	for (index = 0; id[index]; index++)
+	{
+		if (index >= SOCIAL_INVITE_ID_SIZE - 1 || !((id[index] >= '0' && id[index] <= '9') || (id[index] >= 'a' && id[index] <= 'f')))
+			return 0;
+	}
+	return 1;
+}
+
+int social_pending_fields(char *fields, int size, const char *action, const char *id)
+{
+	if (size <= 0)
+		return -1;
+	fields[0] = 0;
+	if (!action || (strcmp(action, "accept") && strcmp(action, "decline")) || !social_invite_id_valid(id))
+		return -1;
+	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"action\": \"%s\", \"id\": \"%s\"", action, id));
 }
 
 int social_action_fields(char *fields, int size, const char *action, const char *handle)

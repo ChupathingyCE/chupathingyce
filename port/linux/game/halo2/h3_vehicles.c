@@ -965,11 +965,30 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 			if (p->speed[1] < 0.0f)
 				p->speed[1] = -p->speed[1], v->driving[1] = p->speed[1];
 			v->has_driving = p->speed[0] > 0.0f;
-			p->slide[0] = p->slide[1] = p->speed[0];
-			p->slide[2] = h3_cache_readf(cache, at + 0x24);
-			p->slide[3] = h3_cache_readf(cache, at + 0x28);
+			/* (its strafe: the block's second speed, 0x24..0x30 - its left and right limits, then the rates away
+			from and back toward rest -, as the forward one is laid out; Halo 2's slide fields. It was read as
+			the forward limit with the strafe's two limits for its rates: the Banshee strafed to 5.0 at 3 wu/s/s
+			where its tag says 3.0 at 17 and 15 - slow to answer the stick, slower to stop) */
+			for (q = 0; q < 4; q++)
+				p->slide[q] = fabsf(h3_cache_readf(cache, at + 0x24 + 4 * q));
+			/* (HALO_H3_FIGHTER_TAG=0: as before) */
+			if (getenv("HALO_H3_FIGHTER_TAG") && !atoi(getenv("HALO_H3_FIGHTER_TAG")))
+			{
+				p->slide[0] = p->slide[1] = p->speed[0];
+				p->slide[2] = h3_cache_readf(cache, at + 0x24);
+				p->slide[3] = h3_cache_readf(cache, at + 0x28);
+			}
 			p->flying_torque_scale = h3_cache_readf(cache, at + 0x34);
 			memcpy(v->slide, p->slide, sizeof(v->slide));
+			{
+				char line[512];
+				size_t used = 0;
+				int f;
+
+				for (f = 0; f < 0x64 / 4 && used < sizeof(line); f++)
+					used += (size_t)snprintf(line + used, sizeof(line) - used, " %.4g", h3_cache_readf(cache, at + 4 * (unsigned long)f));
+				platform_log("h3 vehicles: %s: fighter block:%s", v->name, line);
+			}
 			break;
 		}
 		else if (types[q].offset == H3V_VEHI_TANK)

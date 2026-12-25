@@ -199,6 +199,9 @@ enum
 	/* (the handles this player blocks: FRIENDS' BLOCKED) */
 	SOCIAL_MAXIMUM_BLOCKED = 500, /* (the site keeps up to 500) */
 	SOCIAL_MAXIMUM_INVITES = 20,
+	/* a presence's activity and lobby keys, as the site sends them
+	("matchmaking", "invite") */
+	SOCIAL_PRESENCE_KEY_SIZE = 16,
 };
 
 /* a friend's game, as the game list has it (none when not listed) */
@@ -240,6 +243,10 @@ struct social_friend
 	int party_title;
 	int party_with_you;
 	int party_joinable;
+	/* what they're doing and who their lobby takes, as their copy says it
+	("custom", "friends"; "" not said: a site or a copy from before) */
+	char activity[SOCIAL_PRESENCE_KEY_SIZE];
+	char lobby[SOCIAL_PRESENCE_KEY_SIZE];
 };
 
 /* a friend request to this player */
@@ -259,6 +266,9 @@ struct social_invite
 	long long time;
 	long long expires;
 	struct social_game game;
+	/* the title of the game it leads to (titles.h's; 0: Halo 1's, or a
+	site that says none) */
+	int title;
 };
 
 /* ---------- parties (the site's /v1/party, and the party in the state):
@@ -402,6 +412,10 @@ struct social_state
 	char blocked[SOCIAL_MAXIMUM_BLOCKED][SOCIAL_HANDLE_SIZE];
 	int invite_count;
 	struct social_invite invites[SOCIAL_MAXIMUM_INVITES];
+	/* the invites kept on Delta until answered (pending_invites: newer
+	sites'), newest first; their IDs are the short-lived ones' */
+	int pending_count;
+	struct social_invite pending[SOCIAL_MAXIMUM_INVITES];
 	/* the party this player is in (has 0: none), and invites to others */
 	struct social_party party;
 	int party_invite_count;
@@ -524,8 +538,15 @@ void social_toast_forget(struct social_toast_queue *queue, int kind, const char 
 /* the requests' members besides the key (browser.c's game_request): -1
 when they do not fit, or for a handle the site could not have given. The
 state asks for the profile's clan too ("clan": DELTA's CLAN, its roster
-with presence; a site from before it leaves it out) */
+with presence; a site from before it leaves it out) and the invites kept
+until answered ("pending": a site from before leaves them out) */
 int social_state_fields(char *fields, int size, const char *cursor, int limit);
+/* POST /v1/social/invites: a pending invite answered (action "accept" or
+"decline") by its ID (social_invite_id_valid); -1 when not valid */
+int social_pending_fields(char *fields, int size, const char *action, const char *id);
+/* whether text is an invite's ID as the site makes them: 1 to 39 of 0-9
+and a-f */
+int social_invite_id_valid(const char *id);
 /* action: "accept", "decline", "remove", "block" or "request"
 (/v1/game/friends) */
 int social_action_fields(char *fields, int size, const char *action, const char *handle);

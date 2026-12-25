@@ -61,6 +61,7 @@ title with or without Delta Peer's identity) */
 #include "titles.h"
 #include "halo2_files.h"
 #include "delta_services/delta_titles.h"
+#include "delta_services/delta_presence.h"
 #include "delta_services/delta_content.h"
 #include "delta_services/adapters/delta_adapters.h"
 #ifdef HALO_HALO2
@@ -84,7 +85,7 @@ int halo2_mode_title_has_map(int title, const char *map_name);
 long mpbots_lobby_bot_players(void);
 #endif
 
-/* an Xbox map pack's map's name, pack and tag (port/linux/game/map_packs.c) */
+/* an Xbox map pack's map's name, pack and tag (port/common/content/game/map_packs.c) */
 int map_pack_listing(char const *map, char *title, int title_size, char *pack, int pack_size, char *tag, int tag_size);
 
 enum
@@ -302,6 +303,14 @@ static struct
 	unsigned long presence_said;
 	struct social_presence presence;
 	int presence_logged;
+	/* what a title's menus and game say the player is doing
+	(browser_presence_activity), when they last said it, and its
+	schedule (delta_presence.h) */
+	int presence_title;
+	int presence_activity;
+	int presence_lobby;
+	unsigned long presence_activity_said;
+	struct delta_presence_schedule presence_schedule;
 
 	/* the Guide's friends (browser_social_*): where the game says the
 	player is, and when it last said so; the schedule; the state (made the
@@ -379,6 +388,13 @@ static struct
 	/* the profile was read again (its clan without the roster's handles
 	and presence): the next friends poll asks for the whole state */
 	int social_whole;
+	/* the friends poll's last HTTP status (-1: no key) once one was asked,
+	whether it said the old key is off, and whether the site signed this
+	device out (browser_delta_logon) */
+	int social_http;
+	int social_asked;
+	int social_legacy_off;
+	int identity_off;
 	int game_action;
 	char game_message[128];
 	/* the link kept in the save root forgotten (the copy was unlinked) */
@@ -920,6 +936,10 @@ static void identity_refused(int status, const char *response)
 	if (answer == IDENTITY_ANSWER_OFF)
 	{
 		FILE *file;
+
+		pthread_mutex_lock(&browser_lock);
+		browser.identity_off = 1;
+		pthread_mutex_unlock(&browser_lock);
 
 		/* (revoked or signed out on the site: as signed out here, this run
 		and after, so the player key never goes in its place; signing in by
@@ -2998,7 +3018,7 @@ static void announce(const char *invite, const struct hosted_game *game)
 	form_add(form, sizeof(form), "name", text);
 	form_add(form, sizeof(form), "map", game->map);
 	/* (an Xbox map pack's map: its name, its pack's and the pack's tag, for
-	players without the pack: port/linux/game/map_packs.c) */
+	players without the pack: port/common/content/game/map_packs.c) */
 	{
 		char title[96], pack[96], tag[16];
 
@@ -3750,8 +3770,8 @@ quiet longer, and it no longer is */
 static void update_presence(void)
 {
 	struct social_presence_inputs inputs;
-	char invite[BROWSER_INVITE_LENGTH + 1], fields[128], response[256], error[256];
-	int status, no_key, answer, logged;
+	char invite[BROWSER_INVITE_LENGTH + 1], fields[DELTA_PRESENCE_FIELDS_SIZE], response[256], error[256];
+	int status, no_key, answer, logged, activity;
 
 	/* (whether this copy is linked, without waiting for a screen to ask:
 	the link kept in the save root, once a run, then the site's word on the
@@ -3774,19 +3794,62 @@ static void update_presence(void)
 		browser.profile_check_wanted = 1;
 	inputs.hidden = browser.game_profile_has && browser.game_profile.has_privacy &&
 		!browser.game_profile.show_presence;
-	if (!social_presence_due(&browser.presence, &inputs, p2p_now()))
+	activity = browser.presence_activity_said && !elapsed(browser.presence_activity_said, PRESENCE_SAID_TIMEOUT) ?
+		browser.presence_activity : DELTA_ACTIVITY_NONE;
+	if (activity != DELTA_ACTIVITY_NONE)
+	{
+		/* (a title says what the player is doing: sent on a change, at
+		most one every 10 s, and once a minute - delta_presence_due -,
+		with the game's invite when it has one; the site's last word
+		waited out as below) */
+		int lobby = browser.presence_lobby, title = browser.presence_title;
+		int choices = (inputs.share ? 1 : 0) | (inputs.linked ? 2 : 0) | (inputs.hidden ? 4 : 0);
+
+		if (choices != browser.presence.choices)
+		{
+			browser.presence.choices = choices;
+			browser.presence.active = browser.presence.waiting = 0;
+			browser.presence.wait = 0;
+			delta_presence_restart(&browser.presence_schedule);
+		}
+		if (!inputs.share || !inputs.linked || inputs.hidden || browser.presence.waiting ||
+			(browser.presence.active && browser.presence.wait > SOCIAL_PRESENCE_INTERVAL &&
+				!elapsed(browser.presence.last, browser.presence.wait)))
+		{
+			pthread_mutex_unlock(&browser_lock);
+			return;
+		}
+		pthread_mutex_unlock(&browser_lock);
+		if (delta_presence_fields_lobby(fields, sizeof(fields), title, activity,
+			inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby) < 0)
+			return;
+		pthread_mutex_lock(&browser_lock);
+		if (!delta_presence_due(&browser.presence_schedule, fields, p2p_now()))
+		{
+			pthread_mutex_unlock(&browser_lock);
+			return;
+		}
+		browser.presence.active = browser.presence.waiting = 1;
+		browser.presence.last = p2p_now();
+		browser.presence.sent++;
+		pthread_mutex_unlock(&browser_lock);
+	}
+	else if (!social_presence_due(&browser.presence, &inputs, p2p_now()))
 	{
 		pthread_mutex_unlock(&browser_lock);
 		return;
 	}
-	pthread_mutex_unlock(&browser_lock);
+	else
+	{
+		pthread_mutex_unlock(&browser_lock);
+		if (social_presence_fields(fields, sizeof(fields), invite) < 0)
+			fields[0] = 0;
+		/* (another title's game says its title, "halo2"; Halo 1's request is as
+		it was: delta_services/delta_titles.h) */
+		else if (delta_title_append_field(fields, sizeof(fields), title_current()) < 0)
+			fields[0] = 0;
+	}
 	response[0] = 0;
-	if (social_presence_fields(fields, sizeof(fields), invite) < 0)
-		fields[0] = 0;
-	/* (another title's game says its title, "halo2"; Halo 1's request is as
-	it was: delta_services/delta_titles.h) */
-	else if (delta_title_append_field(fields, sizeof(fields), title_current()) < 0)
-		fields[0] = 0;
 	status = game_request("/v1/presence", fields, response, sizeof(response), error, sizeof(error), &no_key);
 	pthread_mutex_lock(&browser_lock);
 	answer = social_presence_answer(&browser.presence, no_key ? 0 : status, response, p2p_now());
@@ -3827,7 +3890,7 @@ how many, never who. */
 /* the /v1/game/friends actions, by BROWSER_SOCIAL_* ("" for the others) */
 static const char *const social_action_names[NUMBER_OF_BROWSER_SOCIAL_ACTIONS] =
 {
-	"accept", "decline", "remove", "block", "request", "", "", "cancel", "unblock",
+	"accept", "decline", "remove", "block", "request", "", "", "cancel", "unblock", "", "",
 };
 
 static int social_friends_action(int action)
@@ -3903,6 +3966,12 @@ static void social_action(int action, const char *handle, char *response, struct
 		path = "/v1/social/join";
 		ok = social_join_fields(fields, sizeof(fields), handle) >= 0;
 	}
+	else if (action == BROWSER_SOCIAL_INVITE_ACCEPT || action == BROWSER_SOCIAL_INVITE_DECLINE)
+	{
+		path = "/v1/social/invites";
+		ok = social_pending_fields(fields, sizeof(fields), action == BROWSER_SOCIAL_INVITE_ACCEPT ? "accept" : "decline",
+			handle) >= 0;
+	}
 	else
 	{
 		/* (this copy's game: the one it hosts, else the one it joined) */
@@ -3931,9 +4000,20 @@ static void social_action(int action, const char *handle, char *response, struct
 	social_poll_soon(&browser.social_poll);
 	if (no_key || !status)
 		social_done(BROWSER_SOCIAL_REFUSED, SOCIAL_NOT_ANSWERING);
-	else if (action == BROWSER_SOCIAL_JOIN)
+	else if (action == BROWSER_SOCIAL_INVITE_DECLINE)
 	{
-		if (status == 200 && delta_profile_parse_join(response, browser.social_join, sizeof(browser.social_join)))
+		/* (one already gone is as good as declined) */
+		social_done(status == 200 || status == 404 ? BROWSER_SOCIAL_DONE : BROWSER_SOCIAL_REFUSED,
+			status == 429 ? "Too many tries. Wait a minute." : "");
+		browser.social_whole = 1;
+	}
+	else if (action == BROWSER_SOCIAL_JOIN || action == BROWSER_SOCIAL_INVITE_ACCEPT)
+	{
+		if (action == BROWSER_SOCIAL_INVITE_ACCEPT)
+			browser.social_whole = 1;
+		if (status == 404 && action == BROWSER_SOCIAL_INVITE_ACCEPT)
+			social_done(BROWSER_SOCIAL_REFUSED, "That invite is gone.");
+		else if (status == 200 && delta_profile_parse_join(response, browser.social_join, sizeof(browser.social_join)))
 			social_done(BROWSER_SOCIAL_DONE, "");
 		else if (status == 429)
 			social_done(BROWSER_SOCIAL_REFUSED, "Too many tries. Wait a minute.");
@@ -3967,6 +4047,7 @@ static void social_action(int action, const char *handle, char *response, struct
 	}
 	pthread_mutex_unlock(&browser_lock);
 	platform_log("DELTA: %s %s", action == BROWSER_SOCIAL_JOIN ? "join" : action == BROWSER_SOCIAL_INVITE ? "invite" :
+		action == BROWSER_SOCIAL_INVITE_ACCEPT ? "invite accept" : action == BROWSER_SOCIAL_INVITE_DECLINE ? "invite decline" :
 		social_action_names[action], status == 200 ? "done" : status ? "refused" : "no answer");
 	if (parsed == 1 && logged_status != BROWSER_SOCIAL_LOADED)
 		social_log(BROWSER_SOCIAL_LOADED, read);
@@ -4064,6 +4145,9 @@ static void update_social(void)
 	status = game_request("/v1/social/state", fields, response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
 	parsed = status == 200 ? delta_profile_parse_social(response, read) : 0;
 	pthread_mutex_lock(&browser_lock);
+	browser.social_http = no_key ? -1 : status;
+	browser.social_asked = 1;
+	browser.social_legacy_off = status == 403 && strstr(response, "legacy_key_off") != NULL;
 	before = browser.social_status;
 	social_poll_answer(&browser.social_poll, no_key ? 0 : status, parsed != 0);
 	if (parsed)
@@ -5938,6 +6022,17 @@ void browser_presence_playing(int playing)
 	pthread_mutex_unlock(&browser_lock);
 }
 
+void browser_presence_activity(int title, int activity, int lobby)
+{
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	browser.presence_title = title;
+	browser.presence_activity = activity;
+	browser.presence_lobby = lobby;
+	browser.presence_activity_said = p2p_now() | 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
 void browser_social_where(int in_game, int guide_open)
 {
 	pthread_once(&browser_once, start_thread);
@@ -5982,7 +6077,11 @@ int browser_social_act(int action, const char *handle)
 {
 	int taken = 0;
 
-	if (action < 0 || action >= NUMBER_OF_BROWSER_SOCIAL_ACTIONS || !social_handle_valid(handle))
+	if (action < 0 || action >= NUMBER_OF_BROWSER_SOCIAL_ACTIONS)
+		return 0;
+	/* (an invite's answer names it by its ID) */
+	if (action == BROWSER_SOCIAL_INVITE_ACCEPT || action == BROWSER_SOCIAL_INVITE_DECLINE ? !social_invite_id_valid(handle) :
+		!social_handle_valid(handle))
 		return 0;
 	pthread_once(&browser_once, start_thread);
 	pthread_mutex_lock(&browser_lock);
@@ -5999,6 +6098,31 @@ int browser_social_act(int action, const char *handle)
 	}
 	pthread_mutex_unlock(&browser_lock);
 	return taken;
+}
+
+int browser_delta_logon(void)
+{
+	int linked, status, http, legacy, off, asked;
+
+	pthread_mutex_lock(&browser_lock);
+	linked = browser.profile_linked || (browser.game_profile_has && browser.game_profile.linked);
+	status = browser.social_status;
+	http = browser.social_http;
+	asked = browser.social_asked;
+	legacy = browser.social_legacy_off;
+	off = browser.identity_off;
+	pthread_mutex_unlock(&browser_lock);
+	if (off)
+		return BROWSER_LOGON_REVOKED;
+	if (legacy)
+		return BROWSER_LOGON_TOO_OLD;
+	if (!linked || status == BROWSER_SOCIAL_UNLINKED)
+		return BROWSER_LOGON_NO_PROFILE;
+	if (status == BROWSER_SOCIAL_LOADED)
+		return BROWSER_LOGON_SIGNED_IN;
+	if (status == BROWSER_SOCIAL_FAILED || (asked && (http == 0 || http >= 500)))
+		return BROWSER_LOGON_SITE_DOWN;
+	return BROWSER_LOGON_PENDING;
 }
 
 void browser_social_result(struct browser_social_result *result)

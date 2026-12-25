@@ -1641,7 +1641,7 @@ static void test_server_config(int rounds)
 
 /* ---------- game type files, both ways (the game's gametype editor and the
 server write them with server_gametype_format, and read them with
-server_gametype_parse: port/linux/game/gametype_files.c) */
+server_gametype_parse: port/common/content/game/gametype_files.c) */
 
 /* a game type as an editor makes one: a base, a name of any printable
 characters, and settings of its engine's (and every engine's), each a value
