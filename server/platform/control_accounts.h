@@ -36,7 +36,7 @@ still read, and sealed when the file is written again)
 enum
 {
 	CONTROL_ACCOUNT_NAME_SIZE = 32,
-	CONTROL_PASSWORD_MINIMUM = 12,
+	CONTROL_PASSWORD_MINIMUM = 8,
 	CONTROL_PASSWORD_MAXIMUM = 128,
 	CONTROL_TOTP_SECRET_BYTES = 20,
 	/* base32, unpadded: 32 characters for 20 bytes */

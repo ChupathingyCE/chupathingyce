@@ -18363,7 +18363,7 @@ static boolean hs_compile_and_evaluate_command(
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's commands ("forge start bloodgulch", "forge spawn <name>"
-	...: port/linux/game/forge.c), which are no script's; a local game's
+	...: port/common/modes/forge/game/forge.c), which are no script's; a local game's
 	alone (forge.c refuses the rest) */
 	{
 		char const *text = hs_host_player_command(expression, "forge");

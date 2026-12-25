@@ -470,6 +470,9 @@ struct delta_peer_voice_member
 	unsigned char team;
 	unsigned char alive;
 	float position[3];
+	/* (the game's rules, _delta_voice_channel_game) position is where the
+	player is, or where they died: alive, or dead with a body */
+	unsigned char placed;
 };
 
 struct delta_peer_voice_world
@@ -1457,6 +1460,13 @@ the mute and the parties' tags are the caller's to check (a party's frame
 is global for any listener of the same party) */
 int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const struct delta_peer_voice_world *world,
 	int speaker_machine, int listener_machine, int channel);
+/* the game's own rules' route (_delta_voice_channel_game, in a game; range
+in world units), Halo 2's: the living heard by their side (their team; all
+in co-op or without teams), the dead of it too, globally; a living speaker
+also by anyone placed within range, from where they stand; the dead heard
+only by the dead of their side. Outside a game, everyone */
+int delta_peer_voice_game_route(const struct delta_peer_voice_world *world, int speaker_machine, int listener_machine,
+	float range);
 
 /* ---------- verified names (docs/delta/peer.md, Verified names)
 

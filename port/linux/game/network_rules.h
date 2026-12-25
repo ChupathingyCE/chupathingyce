@@ -386,6 +386,9 @@ the data type, kind 113, one entry, the value 0 or 1, the 16 bits after it
 0, not from a datagram. Returns whether to take it, and in *allowed what it
 says. */
 int network_rules_shield_look_read(uint8_t const *message, int size, int from_datagram, int *allowed);
+/* writes the shield look permission (NETWORK_RULES_SHIELD_LOOK_SIZE bytes, a
+reliable data message of one entry): 1 when allowed, else 0 */
+void network_rules_shield_look_write(uint8_t *message, int allowed, int32_t game_time);
 
 /* (a client) how far past a static target's bounding sphere the host's event
 on another copy of one reaches: NETWORK_RULES_STATIC_EVENT_REACH, and an area

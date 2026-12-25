@@ -41,8 +41,8 @@ small VPS will do.
 ## Quick start
 
 1. Download the server for your machine and unpack it. You get
-   `chupathingyce-server`, a `playlists` folder, `blocked_names.txt`,
-   this README and the license files.
+   `chupathingyce-server`, a `playlists` folder, `blocked_names.txt`, this
+   README, the `docs` folder and the license files.
 2. Make a data folder with a `maps` folder in it, and copy in the game's
    `ui.map` and the multiplayer maps (all of them: about 300 MB). Use the
    maps of the North American (NTSC) Xbox disc, as the players do. Halo PC
@@ -193,7 +193,7 @@ version sees a message saying which version each side is on.
 | [docs/settings.md](docs/settings.md) | Every setting, the command line, exit statuses, and the files the server writes. |
 | [docs/admin.md](docs/admin.md) | Running a server: its commands, its console, startup commands, the control API and web admin page (and reaching them safely). |
 | [docs/moderation.md](docs/moderation.md) | Moderators and the control panel: roles, accounts, second factors, invitations, in-game moderation, HTTPS, the link to stats.chupathingy.org, and security notes. |
-| [docs/playlists.md](docs/playlists.md) | Playlists: the maps (Xbox, `@ce`, `@md`, the Xbox map packs' `@cex`), the game types, and the ones included. |
+| [docs/playlists.md](docs/playlists.md) | Playlists: the maps (Xbox, `@ce`, `@md`, the Xbox map packs' `@cex`), the game types, [custom game types](docs/playlists.md#custom-game-types), and the ones included. |
 | [docs/lua.md](docs/lua.md) | Lua scripts written for SAPP: where they go, `lua_load`, and what differs from SAPP. |
 | [docs/docker.md](docs/docker.md) | Hosting with Docker, the container image, the systemd services, more servers on one host, and the game list's probe. |
 | [docs/building.md](docs/building.md) | Building the server: the targets, musl and glibc, and how it differs from the game. |
@@ -239,6 +239,23 @@ game of 16 players is about a 30 KB upload (gzip); encoding and compressing
 even an hour's game takes a few milliseconds. The format and the upload are in docs/delta/stats.md, "Delta
 Stats". Tell your players: the site's Delta page says what is collected,
 and players can hide their stats from their profile.
+
+## Custom game types
+
+The server plays your own game types as well as the built-in ones. Each is
+a file in the data folder's `admin/gametypes/`, made on the console
+(`sv_gametype_new my_snipers team_slayer`), in the control panel, or
+copied from a game's save folder, and a playlist names it like a built-in.
+[Custom game types](docs/playlists.md#custom-game-types) has the steps.
+
+## Updating
+
+Stop the server, unpack the new download over the old one, and start it
+again. Your settings, playlists and game types are in `admin/`, which a
+download never touches. The `playlists`
+folder is the server's own and is replaced: a playlist you changed on the
+console or in the panel was saved in `admin/playlists/` and stays yours.
+With Docker, `docker compose pull && docker compose up -d`.
 
 ## If something's wrong
 

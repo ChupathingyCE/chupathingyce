@@ -501,6 +501,16 @@ int network_rules_shield_effects_read(uint8_t const *message, int size, int from
 	return 1;
 }
 
+void network_rules_shield_look_write(uint8_t *message, int allowed, int32_t game_time)
+{
+	put16(message, (NETWORK_RULES_SHIELD_LOOK_SIZE << 4) | (NETWORK_RULES_MESSAGE_TYPE_DATA << 2));
+	message[2] = NETWORK_RULES_SHIELD_LOOK_KIND;
+	message[3] = 1;
+	put32(message + 4, (uint32_t)game_time);
+	put16(message + 8, allowed ? 1u : 0u);
+	put16(message + 10, 0);
+}
+
 int network_rules_shield_look_read(uint8_t const *message, int size, int from_datagram, int *allowed)
 {
 	unsigned header;

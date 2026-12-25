@@ -358,6 +358,11 @@ later one: a client by its host's advertised version (one not known plays
 by the older rules), a host by the number it announces
 (delta_legacy_announce) */
 boolean network_rules_of_version(unsigned int version);
+/* the host's shield look permission (OpenCE's message 113): a dedicated
+server's allow_shield_look, set; a player's host's network.allow_shield_look;
+always in online co-op */
+void network_distributed_set_shield_look_allowed(boolean allowed);
+boolean network_distributed_host_allows_shield_look(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 

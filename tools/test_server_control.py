@@ -620,6 +620,84 @@ def test_first_run_setup(harness_binary, tmp_path):
         running.stop()
 
 
+def test_setup_is_the_easy_path(harness_binary, tmp_path):
+    """The defaults a new host meets: the setup link is printed with the SSH
+    tunnel's command for a server elsewhere and says nothing of running
+    out; a password of 8 characters is taken and one of 7 refused; a session
+    lasts an evening (12 hours idle, a week at most)."""
+    running = Harness(harness_binary, tmp_path / "data")
+    try:
+        origin = {"Origin": f"http://127.0.0.1:{running.port}"}
+        setup = next(re.search(r"#setup=(\S+)", line).group(1) for line in running.lines if "#setup=" in line)
+        printed = "\n".join(running.lines)
+        assert f"ssh -N -L {running.port}:127.0.0.1:{running.port} you@your-server" in printed
+        assert "24 hours" not in printed and "until" in printed
+        short = http(running, "POST", "/v1/setup", origin, {"code": setup, "user": "host", "password": "seven77"})
+        assert short.status == 400 and b"at least 8 characters" in short.body, short.body
+        assert http(running, "POST", "/v1/setup", origin, {"code": setup, "user": "host", "password": "eight888"}).status == 200
+        response = http(running, "POST", "/v1/login", origin, {"user": "host", "password": "eight888"})
+        assert response.status == 200
+        cookie = next(value for value in response.cookies if "chce_session=" in value)
+        assert "Max-Age=604800" in cookie
+        jar = {"Cookie": f"chce_session={response.session}"}
+        assert http(running, "GET", "/v1/session", jar).json()["idle_seconds"] == 12 * 60 * 60
+    finally:
+        running.stop()
+    web = (PLATFORM / "control_web.h").read_text()
+    assert "CONTROL_WEB_IDLE_SECONDS = 12 * 60 * 60," in web and "CONTROL_WEB_LIFETIME_SECONDS = 7 * 24 * 60 * 60," in web
+    # (HTTPS by itself only where the internet can reach: a public address,
+    # or every address; never asked of a LAN's or Tailscale's)
+    control = (PLATFORM / "server_control.c").read_text()
+    assert "tls = !loopback && !address_private(&address);" in control
+    assert "setup_expires" not in control
+    # (the second factor's reminder: not on a panel reached on this machine)
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    assert "['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)" in script
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    assert 'minlength="12"' not in page and page.count('minlength="8"') == 2
+
+
+def test_first_run_setup_without_a_browser(harness_binary, tmp_path):
+    """A host with no browser ends the first-run wait with the command tool
+    (cmd sv_setup_start, the kept token's request to /v1/setup/start); other
+    commands go as before; and a lost owner's password is got back by
+    deleting the accounts file: the next start prints a new setup link."""
+    data = tmp_path / "data"
+    running = Harness(harness_binary, data, extra={"HARNESS_SETUP_MODE": "1"})
+    environment = dict(os.environ, HARNESS_DATA=str(data), ASAN_OPTIONS="detect_leaks=0")
+
+    def tool(line):
+        return subprocess.run([str(harness_binary), "cmd", line], capture_output=True, text=True, env=environment,
+                              timeout=60)
+
+    try:
+        running.wait_for("harness: waiting 1")
+        status = tool("sv_status")
+        assert status.returncode == 0, status.stdout + status.stderr
+        started = tool("sv_setup_start")
+        assert started.returncode == 0 and "the server starts hosting" in started.stdout, started.stdout + started.stderr
+        running.wait_for("harness: waiting 0")
+        again = tool("sv_setup_start")
+        assert again.returncode == 0 and "hosting already" in again.stdout
+        # (the console's other commands stay the console's)
+        refused = tool("sv_admin_add evil")
+        assert refused.returncode != 0 and "evil" not in (data / "control_credentials.txt").read_text()
+        assert "sv_admin_add works on the server's console only" in refused.stderr, refused.stderr
+        assert "People tab" in tool("sv_account_list").stderr
+        assert "setup start" in (data / "control_audit.log").read_text()
+        owner_and_moderator(running)
+        assert "milenko" in (data / "control_accounts.txt").read_text()
+    finally:
+        running.stop()
+    (data / "control_accounts.txt").unlink()
+    again = Harness(harness_binary, data)
+    try:
+        assert any("#setup=set_" in line for line in again.lines) or again.wait_for("#setup=set_")
+        assert (data / "control_setup_code.txt").exists()
+    finally:
+        again.stop()
+
+
 def test_setup_mode_with_an_owner_hosts_at_once(harness_binary, tmp_path):
     """A server with an owner already, started with no playlist, hosts at once;
     the console's sv_setup_start says it is not waiting."""
@@ -689,6 +767,38 @@ def test_every_command_has_a_permission():
     assert len(commands) > 50 and "sv_welcome" in commands
     assert [name for name in commands if name not in listed] == []
     assert sorted(listed - set(commands)) == []
+
+
+def test_the_page_has_a_game_types_tab_with_real_controls():
+    """The control panel's Game types tab: a tab and a panel of its own
+    (they were the last rows of Playlists), every element the script asks
+    for by id is in the page, each setting's control comes from the field
+    the API describes (kind, range, choices), and the tab can make, delete
+    and import a game type. Patterns are ones a browser reads (a "-" in a
+    class is escaped: the v flag refuses it bare, and the pattern is then
+    not checked at all)."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    ids = set(re.findall(r'\bid="([^"]+)"', page))
+    asked = set(re.findall(r"\$\('([\w-]+)'\)", script))
+    assert len(asked) > 100 and sorted(asked - ids) == []
+    tabs = re.findall(r'role="tab" data-tab="(\w+)"', page)
+    assert tabs.index("gametypes") == tabs.index("playlists") + 1
+    for tab in tabs:
+        assert f'data-panel="{tab}"' in page and re.search(rf"\b{tab}: load\w+,", script), tab
+    panel = page[page.index('data-panel="gametypes"'):page.index('data-panel="settings"')]
+    playlists = page[page.index('data-panel="playlists"'):page.index('data-panel="gametypes"')]
+    for wanted in ("gametypes-body", "gametype-new-form", "gametype-import", 'type="file"', "gametype-fields",
+                   "builtins-body"):
+        assert wanted in panel and wanted not in playlists, wanted
+    for pattern in re.findall(r'pattern="([^"]+)"', page):
+        assert not re.search(r"[^\\\[]-\]", pattern), pattern
+    for wanted in ("field.kind === 'boolean'", "field.kind === 'choice'", "field.minimum", "field.maximum",
+                   "field.choices", "field.label", "'sv_gametype_set '", "'sv_gametype_delete '", "'sv_gametype_new '",
+                   "kind: 'gametype'"):
+        assert wanted in script, wanted
+    # (the old editor: a raw key and a typed value)
+    assert "gametype-key" not in page and "gametype-value" not in page
 
 
 def owner_and_moderator(running):
