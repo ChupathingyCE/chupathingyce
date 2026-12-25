@@ -39,7 +39,7 @@ enum
 	/* periodic_functions.c */
 	NUMBER_OF_PERIODIC_FUNCTIONS = 12,
 
-	/* port/linux/game/stubbs_image_effects.c */
+	/* port/common/modes/stubbs/game/stubbs_image_effects.c */
 	MAXIMUM_STUBBS_IMAGE_EFFECT_STAGES = 8,
 
 	/* effects.c */
@@ -234,7 +234,7 @@ typedef char verify_camera_track_control_point_size[sizeof(struct camera_track_c
 typedef char verify_camera_track_definition_size[sizeof(struct camera_track_definition) == 0x30 ? 1 : -1];
 
 /* Stubbs the Zombie's image effects and vegetation, what Stubbs mode reads
-of them (port/linux/game/stubbs_image_effects.c, stubbs_vegetation.c: the
+of them (port/common/modes/stubbs/game/stubbs_image_effects.c, stubbs_vegetation.c: the
 layouts are theirs). Halo's maps have none */
 struct stubbs_image_effect_stage
 {

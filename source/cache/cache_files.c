@@ -603,7 +603,7 @@ unsigned long cache_files_build_tag_cache_size(
 }
 
 /* port: the largest tag cache a map can have here: TAG_CACHE_MAXIMUM_SIZE,
-or in Shadowrun mode its own larger region (port/linux/game/stubbs_mode.c),
+or in Shadowrun mode its own larger region (port/common/modes/stubbs/game/stubbs_mode.c),
 less where the open map's cache starts in it */
 static unsigned long cache_files_tag_cache_maximum_size(
 	boolean open_map)
@@ -1172,7 +1172,7 @@ void cache_files_enable_writes(
 	void)
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
+	/* port: (Stubbs mode's tag cache is lower: port/common/modes/stubbs/game/stubbs_mode.c) */
 	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
 		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READWRITE);
 #else
@@ -1187,7 +1187,7 @@ void cache_files_disable_writes(
 	void)
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
+	/* port: (Stubbs mode's tag cache is lower: port/common/modes/stubbs/game/stubbs_mode.c) */
 	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
 		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READONLY);
 #else
@@ -2810,9 +2810,9 @@ long scenario_tags_load(
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 			/* port: Stubbs the Zombie's tags in Halo's layouts, in Stubbs
-			mode only (port/linux/game/stubbs_mode.c) */
+			mode only (port/common/modes/stubbs/game/stubbs_mode.c) */
 			stubbs_mode_set_file_reader(cache_file_stubbs_read);
-			/* (and its looks: port/linux/game/stubbs_looks.c, which reads
+			/* (and its looks: port/common/modes/stubbs/game/stubbs_looks.c, which reads
 			fields the conversion may move, so first) */
 			stubbs_looks_convert_tags(tag_cache_base_address, cache_file_globals.header.tag_data_size);
 			stubbs_mode_convert_tags(tag_cache_base_address, cache_file_globals.header.tag_data_size);
@@ -3175,7 +3175,7 @@ boolean scenario_structure_bsp_load(
 	/* port: and checked against its schema, as the map's tags were
 	(port/common/content/game/tag_validate.c) */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* (Stubbs mode: port/linux/game/stubbs_mode.c) */
+	/* (Stubbs mode: port/common/modes/stubbs/game/stubbs_mode.c) */
 	stubbs_mode_convert_structure_bsp(xbox_pointer(reference->base_address), reference->file_size);
 #endif
 #ifndef HALO_CONSOLE_NO_TAG_VALIDATE

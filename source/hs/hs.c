@@ -13888,7 +13888,7 @@ header's empty ones, which hs_scenario_postprocess counts too */
 #include "opensauce_scripts.h"
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs the Zombie's functions, a table of their own after Halo's
-(Stubbs mode only: port/linux/game/stubbs_functions.c) */
+(Stubbs mode only: port/common/modes/stubbs/game/stubbs_functions.c) */
 #include "stubbs_mode.h"
 #include "stubbs_functions.h"
 #include "stubbs_campaign.h" /* (the map_name allowance) */

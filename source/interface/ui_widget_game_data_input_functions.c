@@ -359,8 +359,8 @@ symbols in this file:
 #include "interface/ui_widget_instance.h"
 #endif
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_campaign.h" /* port: port/common/modes/stubbs/game/stubbs_campaign.c */
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 #ifdef HALO_MAP_LIST
@@ -4678,7 +4678,7 @@ static void solo_level_select_list_update_displayed_items(
 
 		/* port: Stubbs mode's twelve levels: its ui.map's strings and
 		pictures hold the twelve, then the locked card's and the saved game's
-		(port/linux/game/stubbs_campaign.c) */
+		(port/common/modes/stubbs/game/stubbs_campaign.c) */
 		if (stubbs_mode_active())
 		{
 			long level = displayed_item_indices[item_index];

@@ -123,6 +123,20 @@ port/common/modes/shadowrun/game/shadowrun_network.c                modes/shadow
 port/common/modes/shadowrun/game/shadowrun_test_carry.c             modes/shadowrun   port-game
 port/common/modes/shadowrun/game/tag_schema_shadowrun.c             modes/shadowrun   port-game       validator
 
+# port/common/modes/stubbs/game
+port/common/modes/stubbs/game/stubbs_campaign.c                     modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_engine.c                       modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_functions.c                    modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_horde.c                        modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_image_effects.c                modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_looks.c                        modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_mode.c                         modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_multiplayer.c                  modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_player.c                       modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_possession.c                   modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_regions.c                      modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_vegetation.c                   modes/stubbs      port-game
+
 # port/console/game
 port/console/game/bitmap_byte_order.c                               console           console-game
 port/console/game/cache_byte_swap.c                                 console           console-game
@@ -528,18 +542,6 @@ port/linux/game/spv3_initc.c                                        modes/spv3  
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
 port/linux/game/structure_culling.c                                 render            port-game
-port/linux/game/stubbs_campaign.c                                   modes/stubbs      port-game
-port/linux/game/stubbs_engine.c                                     modes/stubbs      port-game
-port/linux/game/stubbs_functions.c                                  modes/stubbs      port-game
-port/linux/game/stubbs_horde.c                                      modes/stubbs      port-game
-port/linux/game/stubbs_image_effects.c                              modes/stubbs      port-game
-port/linux/game/stubbs_looks.c                                      modes/stubbs      port-game
-port/linux/game/stubbs_mode.c                                       modes/stubbs      port-game
-port/linux/game/stubbs_multiplayer.c                                modes/stubbs      port-game
-port/linux/game/stubbs_player.c                                     modes/stubbs      port-game
-port/linux/game/stubbs_possession.c                                 modes/stubbs      port-game
-port/linux/game/stubbs_regions.c                                    modes/stubbs      port-game
-port/linux/game/stubbs_vegetation.c                                 modes/stubbs      port-game
 port/linux/game/tag_schema_opensauce.c                              modes/opensauce   port-game       validator
 port/linux/game/team_change.c                                       online-core       port-game
 port/linux/game/titles.c                                            online-core       port-game
