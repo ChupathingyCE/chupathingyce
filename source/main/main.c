@@ -8097,13 +8097,22 @@ static void main_test_goto(
 	/* ("@goto x y z yaw": the first local player's view turned to yaw
 	degrees, level, too; "@goto x y z yaw local" or "... remote": this
 	machine's players alone moved, or the other machines', the view not
-	turned - a network game's players apart) */
+	turned - a network game's players apart; "@goto x y z yaw pitch": the
+	view turned and tilted, pitch degrees, down below 0 - lighting shots) */
+	float pitch = 0.0f;
+
+	if (fields == 5 && sscanf(who, "%f", &pitch) == 1)
+	{
+		who[0] = 0;
+		fields = 4;
+		pitch = pitch < -85.0f ? -85.0f : pitch > 85.0f ? 85.0f : pitch;
+	}
 	if (fields == 4)
 	{
 		/* (0 to 360: valid_euler_angles2d halts on a negative yaw) */
 		yaw = fmodf(yaw, 360.0f);
 		player_control_get(0)->desired_angles.yaw = DEGREES_TO_RADIANS(yaw < 0.0f ? yaw + 360.0f : yaw);
-		player_control_get(0)->desired_angles.pitch = 0.0f;
+		player_control_get(0)->desired_angles.pitch = DEGREES_TO_RADIANS(pitch);
 	}
 
 	data_iterator_new(&iterator, player_data);

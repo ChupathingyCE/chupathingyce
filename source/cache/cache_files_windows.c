@@ -457,12 +457,12 @@ static short cached_map_files_find_map(
 
 static struct cache_file_runtime_globals cache_file_globals;
 
-#if defined(HALO_ARK) || defined(HALO_HALO2)
-#include "ark_direct.h" /* port: Halo 2 mode's or Project Ark's levels made as they load */
+#if defined(HALO_HALO2)
+#include "ark_direct.h" /* port: Halo 2 mode's levels made as they load */
 #endif
 #ifdef ARK_DIRECT_LEVELS
 /* port: a Project Ark level (Halo 3's) is made in memory as it loads, from
-the player's own map read in place (port/linux/game/ark_mode.c): its slot holds the
+the player's own map read in place (port/linux/game/halo2_mode.c): its slot holds the
 header the mode made, and no file of it - nothing is copied into the slot's
 cache file, nor read from it. Its reads are the mode's (the level's virtual
 file); its tags are made into the tag cache (cache_files.c) */
@@ -2296,7 +2296,7 @@ static void cache_file_get_map_path(
 	}
 #ifdef ARK_DIRECT_LEVELS
 	/* (Project Ark: a map of the game it plays, prepared to be made as it
-	loads: port/linux/game/ark_mode.c) */
+	loads: port/linux/game/halo2_mode.c) */
 	else
 		ark_direct_map_path(map_name, path, MAXIMUM_MAP_PATH_LENGTH);
 #endif

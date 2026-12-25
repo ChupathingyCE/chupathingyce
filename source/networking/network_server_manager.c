@@ -493,9 +493,6 @@ symbols in this file:
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_network.h" /* port: port/linux/game/shadowrun_network.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c (a console's empty ones) */
-#ifdef HALO_ARK
-#include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
-#endif
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
@@ -3062,16 +3059,6 @@ boolean network_game_server_accept_client_machine_into_game(
 			network_game_server_refusal_code = _rejection_code_game_is_closed;
 			return FALSE;
 		}
-#ifdef HALO_ARK
-		/* (and none in Project Ark, which hosts no online games yet:
-		port/linux/game/ark_mode.c) */
-		if (ark_mode_active() && !network_game_server_client_machine_is_local(server, machine) &&
-			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS && ark_mode_remote_machine_refused())
-		{
-			network_game_server_refusal_code = _rejection_code_game_is_closed;
-			return FALSE;
-		}
-#endif
 #ifdef HALO_HALO2
 		/* (and none in Halo 2 mode, which hosts no online games yet:
 		port/linux/game/halo2_mode.c) */

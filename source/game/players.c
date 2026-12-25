@@ -1564,6 +1564,7 @@ static void player_spawn(
 #endif
 		if (!starting_location && starting_location_index != NONE)
 			starting_location = player_get_starting_location(starting_location_index);
+		HALO2({ /* port: a Halo 2 campaign's third and fourth co-op players a step behind the first two (h2_rules.c) */ extern boolean h2_rules_spawn_location_spread(long, struct player_starting_location const *, struct player_starting_location *); struct player_starting_location h2_spread; if (h2_rules_spawn_location_spread(player_index, starting_location, &h2_spread)) { spawn_location = h2_spread; starting_location = &spawn_location; } })
 		if (starting_location)
 		{
 			game_globals = scenario_get_game_globals();

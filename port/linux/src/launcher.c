@@ -773,8 +773,6 @@ struct xbox_mod_map
 };
 
 #include "../game/xbox_mod_maps.h"
-#include "ark_files.h"
-#include "ark_names.h"
 #include "halo2_files.h"
 #ifdef HALO_HALO2
 #include "steam_client_bridge.h"
@@ -1620,12 +1618,6 @@ static void modes_find(void)
 			valid = isalnum((unsigned char)suffix[character]) || suffix[character] == '+';
 		if (!valid || !SDL_strcasecmp(suffix, "ce") || !SDL_strcasecmp(suffix, "pc") || !SDL_strcasecmp(suffix, "md"))
 			continue;
-#ifdef HALO_ARK
-		/* (maps_ark is Project Ark's, below, never a pack, and maps_halo3
-		its Halo 3's) */
-		if (!SDL_strcasecmp(suffix, "ark") || !SDL_strcasecmp(suffix, ARK_FILES_HALO3_MODE_ID))
-			continue;
-#endif
 		/* (nor maps_mcc, Halo MCC's maps: its ui.map is MCC's, and MCC's
 		levels show in the menus as they are. A launcher.mode (or an older
 		launcher.default_mode) of mcc from before plays Vanilla: mode_default) */
@@ -1694,18 +1686,6 @@ static void modes_find(void)
 			mode_add(id, suffix, tag, name, 1);
 		}
 	}
-#ifdef HALO_ARK
-	/* (Project Ark, early: port/linux/game/ark_mode.c. No ui.map: the menus
-	stay the game's own. Listed only with the player's own files here, in
-	maps_ark or MCC's install, never a download, and only once the mode
-	plays: ark_names.h) */
-	if (ARK_MODE_PLAYABLE && ark_files_folder(NULL, 1024))
-		mode_add(ARK_FILES_MODE_ID, ARK_MODE_DISPLAY_NAME, ARK_MODE_DISPLAY_TAG, ARK_FILES_FOLDER, 1);
-	/* (its Halo 3 the same way: maps_halo3 or MCC's halo3/maps, listed once
-	its levels play) */
-	if (ARK_HALO3_PLAYABLE && ark_files_halo3_folder(NULL, 1024))
-		mode_add(ARK_FILES_HALO3_MODE_ID, ARK_HALO3_DISPLAY_NAME, ARK_HALO3_DISPLAY_TAG, ARK_FILES_HALO3_FOLDER, 1);
-#endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
 	/* (the Shadowrun prototype: its maps in assets_shadowrun (or its 2005
 	and R6 folders), the s pack's, port/linux/game/shadowrun_mode.c. Only
@@ -1870,19 +1850,6 @@ static void mode_apply(int index, int picked)
 	platform_log("launcher: playing %s", index ? launcher.modes[index].id : "vanilla");
 }
 
-#ifdef HALO_ARK
-/* Project Ark's Halo 3 while its Play list row isn't offered yet
-(ARK_HALO3_PLAYABLE 0): --mode halo3 or launcher.mode = "halo3" still pick
-it for the run, as HALO_PACK_MENUS=halo3 does, so its levels can be worked
-on. 1 when id names it and the list doesn't have it (ark_mode.c says whether
-its maps are here) */
-static int mode_unlisted(const char *id)
-{
-	if (!id || !*id || mode_find(id) >= 0)
-		return 0;
-	return !SDL_strcasecmp(id, ARK_FILES_HALO3_MODE_ID) || !SDL_strcasecmp(id, ARK_FILES_HALO3_FOLDER);
-}
-#endif
 
 /* the mode started in from now on, without asking: launcher.mode (the
 older two commented out, config_launcher_mode_choose) */
@@ -7368,9 +7335,6 @@ void launcher_at_start(void)
 	int setup, play_now, joining, open = 0, question = 0;
 	char mode[64], picked_why[512] = "";
 	const char *because = "";
-#ifdef HALO_ARK
-	int unlisted = 0;
-#endif
 
 	if (launcher.shown || platform_run_is_unwatched() || !drawable(0))
 		return;
@@ -7384,19 +7348,9 @@ void launcher_at_start(void)
 
 		if (index >= 0 && launcher.modes[index].installed)
 			launcher.mode = index;
-#ifdef HALO_ARK
-		else if (mode_unlisted(mode))
-			unlisted = 1;
-#endif
 		else
 			platform_log("launcher: --mode %s: no such mode here; playing the default", mode);
 	}
-#ifdef HALO_ARK
-	/* (a saved launcher.mode the same way, unless HALO_PACK_MENUS gives this
-	run's, as mode_apply leaves it) */
-	else if (mode_unlisted(config_launcher_mode_named()) && !getenv("HALO_PACK_MENUS"))
-		unlisted = 1;
-#endif
 #ifdef HALO_HALO2
 	/* (a Halo 2 or Halo 3 pick named - --mode, HALO_PACK_MENUS, launcher.mode
 	- whose files aren't here: the setup screen on Play, saying why, never
@@ -7481,14 +7435,6 @@ void launcher_at_start(void)
 	}
 	if (!open)
 	{
-#ifdef HALO_ARK
-		if (unlisted)
-		{
-			config_set("game.pack_menus", ARK_FILES_HALO3_MODE_ID);
-			platform_log("launcher: playing %s (not in the Play list yet)", ARK_FILES_HALO3_MODE_ID);
-			return;
-		}
-#endif
 		/* (a mode named, or the default, for this run) */
 		mode_apply(launcher.mode, mode[0] != '\0');
 		/* (whatever mode the run is in, HALO_PACK_MENUS's too) */

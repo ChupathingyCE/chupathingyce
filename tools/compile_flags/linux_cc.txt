@@ -42,7 +42,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/content/host/port_mods.c -> build/linux/obj/port/common/content/host/port_mods.o
   port/common/content/host/xiso.c -> build/linux/obj/port/common/content/host/xiso.o
   port/linux/src/about.c -> build/linux/obj/port/linux/src/about.o
-  port/linux/src/ark_files.c -> build/linux/obj/port/linux/src/ark_files.o
   port/linux/src/bink_ffmpeg.c -> build/linux/obj/port/linux/src/bink_ffmpeg.o
   port/linux/src/bink_null.c -> build/linux/obj/port/linux/src/bink_null.o
   port/linux/src/browser.c -> build/linux/obj/port/linux/src/browser.o
@@ -456,7 +455,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/ambient_emitter_lighting.c -> build/linux/obj/port/linux/game/ambient_emitter_lighting.o
   port/linux/game/ammo_counter_falloff.c -> build/linux/obj/port/linux/game/ammo_counter_falloff.o
   port/linux/game/ammo_counter_lighting.c -> build/linux/obj/port/linux/game/ammo_counter_lighting.o
-  port/linux/game/ark_mode.c -> build/linux/obj/port/linux/game/ark_mode.o
   port/linux/game/audio_probe.c -> build/linux/obj/port/linux/game/audio_probe.o
   port/linux/game/authored_emitter_lighting.c -> build/linux/obj/port/linux/game/authored_emitter_lighting.o
   port/linux/game/browser_screen.c -> build/linux/obj/port/linux/game/browser_screen.o

@@ -109,8 +109,9 @@ make's: h2_build_heap.h; the desktop's PC tier as before) */
 #define H3_ALIGN __attribute__((force_align_arg_pointer))
 
 void platform_log(char const *format, ...);
-/* (h3_survival.c: the insertion point asked for, NONE for none) */
+/* (h3_survival.c: the insertion point asked for, NONE for none; the level's first Firefight start's) */
 long h3_insertion_asked(void);
+void h3_survival_level_insertion(long insertion);
 unsigned long long vita_host_time_us(void);
 void tag_validate_pack_allow_globals(boolean allowed);
 
@@ -30058,6 +30059,9 @@ H3_ALIGN static boolean level_make(
 			float p[3], best_volume = 0.0f;
 			boolean have = FALSE;
 
+			/* (Firefight with no insertion point picked: the first start's, h3_survival.h) */
+			if (!make_part.active)
+				h3_survival_level_insertion(NONE);
 			if (h3_cache_block(build->cache, build->scenario + H3_SCNR(H3_SCNR_PLAYER_STARTS), H3_PLAYER_START_SIZE, &start_count, &starts))
 			{
 				for (i = 0; i < start_count && !have; i++)
@@ -30076,6 +30080,11 @@ H3_ALIGN static boolean level_make(
 					{
 						memcpy(p, e, 12);
 						have = TRUE;
+						if (h3_odst && !make_part.active && h3_insertion_asked() == NONE &&
+							__extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }))
+						{
+							h3_survival_level_insertion(read16(e + 0x14));
+						}
 					}
 				}
 			}

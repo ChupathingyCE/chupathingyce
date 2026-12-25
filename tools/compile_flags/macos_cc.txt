@@ -21,7 +21,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/content/host/port_mods.c -> build/macos/obj-arm64/port/common/content/host/port_mods.o
   build/macos/lp64/port/common/content/host/xiso.c -> build/macos/obj-arm64/port/common/content/host/xiso.o
   build/macos/lp64/port/linux/src/about.c -> build/macos/obj-arm64/port/linux/src/about.o
-  build/macos/lp64/port/linux/src/ark_files.c -> build/macos/obj-arm64/port/linux/src/ark_files.o
   build/macos/lp64/port/linux/src/browser.c -> build/macos/obj-arm64/port/linux/src/browser.o
   build/macos/lp64/port/linux/src/browser_ping.c -> build/macos/obj-arm64/port/linux/src/browser_ping.o
   build/macos/lp64/port/linux/src/ce_client.c -> build/macos/obj-arm64/port/linux/src/ce_client.o
@@ -256,7 +255,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-arm64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-arm64/port/linux/game/ammo_counter_falloff.o
   build/macos/lp64/port/linux/game/ammo_counter_lighting.c -> build/macos/obj-arm64/port/linux/game/ammo_counter_lighting.o
-  build/macos/lp64/port/linux/game/ark_mode.c -> build/macos/obj-arm64/port/linux/game/ark_mode.o
   build/macos/lp64/port/linux/game/audio_probe.c -> build/macos/obj-arm64/port/linux/game/audio_probe.o
   build/macos/lp64/port/linux/game/authored_emitter_lighting.c -> build/macos/obj-arm64/port/linux/game/authored_emitter_lighting.o
   build/macos/lp64/port/linux/game/browser_screen.c -> build/macos/obj-arm64/port/linux/game/browser_screen.o
@@ -1446,7 +1444,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/content/host/port_mods.c -> build/macos/obj-x86_64/port/common/content/host/port_mods.o
   build/macos/lp64/port/common/content/host/xiso.c -> build/macos/obj-x86_64/port/common/content/host/xiso.o
   build/macos/lp64/port/linux/src/about.c -> build/macos/obj-x86_64/port/linux/src/about.o
-  build/macos/lp64/port/linux/src/ark_files.c -> build/macos/obj-x86_64/port/linux/src/ark_files.o
   build/macos/lp64/port/linux/src/browser.c -> build/macos/obj-x86_64/port/linux/src/browser.o
   build/macos/lp64/port/linux/src/browser_ping.c -> build/macos/obj-x86_64/port/linux/src/browser_ping.o
   build/macos/lp64/port/linux/src/ce_client.c -> build/macos/obj-x86_64/port/linux/src/ce_client.o
@@ -1681,7 +1678,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-x86_64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-x86_64/port/linux/game/ammo_counter_falloff.o
   build/macos/lp64/port/linux/game/ammo_counter_lighting.c -> build/macos/obj-x86_64/port/linux/game/ammo_counter_lighting.o
-  build/macos/lp64/port/linux/game/ark_mode.c -> build/macos/obj-x86_64/port/linux/game/ark_mode.o
   build/macos/lp64/port/linux/game/audio_probe.c -> build/macos/obj-x86_64/port/linux/game/audio_probe.o
   build/macos/lp64/port/linux/game/authored_emitter_lighting.c -> build/macos/obj-x86_64/port/linux/game/authored_emitter_lighting.o
   build/macos/lp64/port/linux/game/browser_screen.c -> build/macos/obj-x86_64/port/linux/game/browser_screen.o

@@ -20,7 +20,6 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `unbuilt` | port.json's `exclude`, and the decomp's C++ and assembly | not compiled (zlib's and libtiff's own programs) |
 | `game-cxx` | named in warthog-xbox | the Xbox build's one C++ unit |
 | `port-game` | `port/linux/game/*.c` | the port's units that see the game as its sources do |
-| `ark` | `port/linux/game/ark/*.c` | the older Project Ark test build, only with `configure.py --ark` (with the `halo2` units tagged `ark`) |
 | `jolt` | `physics_jolt.cpp` | the ragdolls' C face on Rukus (`port/third_party/rukus`), with Jolt's flags |
 | `platform` | `port/linux/src/*.c` | the platform layer (tags say which take the host's ABI) |
 | `steam-content` | `port/linux/src/steam_content/*.c` | the Steam content client |
@@ -48,7 +47,6 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `no-lp64` | 64-bit builds | left out (libtiff); the same as port.json's `lp64` |
 | `android-host-only`, `runtime-internal`, `platform-flags`, `vulkan`, `variadic-prototypes` | Android | the Android builds' special cases |
 | `validator`, `validator-main` | Linux | the units the map validator links |
-| `ark` | Linux (`--ark`) | a `halo2` unit the older Project Ark test build compiles too, as one of its own: one copy of a file the two share |
 | `console-keep-asserts`, `console-debug-tools`, `console-hot-unit` | consoles | `HALO_CONSOLE_KEEP_ASSERTS`, left out without `--console-debug-tools`, `HALO_CONSOLE_HOT_UNIT` |
 
 ## Moving a file
@@ -66,7 +64,7 @@ A new source file needs a line too: `tools/modules.py check` names it, and the f
 
 ## The compile-flags baseline
 
-`tools/compile_flags/<rule>.txt` holds every unit's compile flags per target, as `configure.py --portable --pgo=off --lto=off` writes them (and `--ark` for `linux-ark`): each set of flags, then the units compiled with it. `python3 tools/compile_flags.py check` configures, reads every compile out of build.ninja and fails on any change: a flag added, dropped or moved, a unit no longer built or newly built. The compiler is kept by its ninja variable, and the commit, version, checkout, Homebrew, NDK and home paths are left out, so the same commit gives the same files on any runner of that system. pr.yml checks the Linux and Android targets on every pull request; compile-flags.yml checks macOS's and Windows' when the build tools change. A change meant to change flags updates the baseline in the same pull request.
+`tools/compile_flags/<rule>.txt` holds every unit's compile flags per target, as `configure.py --portable --pgo=off --lto=off` writes them: each set of flags, then the units compiled with it. `python3 tools/compile_flags.py check` configures, reads every compile out of build.ninja and fails on any change: a flag added, dropped or moved, a unit no longer built or newly built. The compiler is kept by its ninja variable, and the commit, version, checkout, Homebrew, NDK and home paths are left out, so the same commit gives the same files on any runner of that system. pr.yml checks the Linux and Android targets on every pull request; compile-flags.yml checks macOS's and Windows' when the build tools change. A change meant to change flags updates the baseline in the same pull request.
 
 ## Console repositories
 

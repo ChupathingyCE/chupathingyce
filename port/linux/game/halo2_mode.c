@@ -80,6 +80,7 @@ const char *halo2_files_none_why(int game, const char *set);
 int halo3odst_files_folder(char *path, unsigned long size);
 void h2_memory_mode_started(void);
 void h3_memory_mode_started(void);
+void h3_cache_check_folder(char const *maps_directory);
 int platform_gamepad_describe(int index, char *name, size_t size);
 
 /* (halo2_mode_game's: Halo 3 mode on ODST's maps) */
@@ -198,6 +199,9 @@ int halo2_mode_game(
 				/* (Halo 3 mode only: its threads' stacks sized before most
 				are made - h3_memory.c) */
 				h3_memory_mode_started();
+				/* (HALO_H3_CACHE_CHECK=1, debug only: each of its maps read
+				once, a line on what was read - halo2/h3_cache_check.c) */
+				h3_cache_check_folder(HALO3_MODE_MAPS_PATH);
 			}
 		}
 		/* (Halo 3: ODST, hidden: picked only by its id, never listed; Halo 3

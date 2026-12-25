@@ -195,18 +195,10 @@ JOLT_CXX_FLAGS = ["-std=c++17", OPTIMISATION, "-g", "-fno-rtti", "-fno-exception
                   "-fno-strict-aliasing", "-D_GLIBCXX_GTHREAD_USE_WEAK=0", "-w"]
 
 
-# Project Ark (port/linux/game/ark_mode.c), an early mode: its units are
-# port/linux/game/ark's, built only with HALO_ARK (configure.py --ark, the
-# 32-bit Linux desktop build). Without it no unit of the game differs.
-ARK_DIR = PORT_DIR / "game" / "ark"
-# (what the mode's units, written for Project Ark's engine, take from this
-# one's in its place: force-included ahead of each of them)
-ARK_PORT_HEADER = ARK_DIR / "h2_port.h"
-
 # Halo 2 mode (port/linux/game/halo2_mode.c), Project Ark's Halo 2 as BirchWood
 # carried it on: its units are port/linux/game/halo2's, built only with
-# HALO_HALO2 (configure.py --halo2, off by default; never with --ark). Without
-# it no unit of the game differs.
+# HALO_HALO2 (configure.py --halo2, off by default). Without it no unit of
+# the game differs.
 HALO2_DIR = PORT_DIR / "game" / "halo2"
 HALO2_DEFINES = ["-DHALO_HALO2"]
 # (and its WMA sounds' decoder: FFmpeg's WMA v1/v2 decoder, trimmed,
@@ -215,13 +207,6 @@ HALO2_DEFINES = ["-DHALO_HALO2"]
 WMA_DIR = Path("port/third_party/ffmpeg-wma")
 HALO2_WMA_FLAGS = ["-DHALO_H2_WMA", f"-I{WMA_DIR}"]
 HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
-
-
-def ark_sources() -> List[Path]:
-    """Project Ark's units (the manifest's ark set: port/linux/game/ark), and
-    the Halo 2 mode's units it shares (the halo2 set's, tagged ark): one copy
-    of each file, in port/linux/game/halo2"""
-    return sorted(manifest().units("ark") + manifest().units("halo2", tag="ark"))
 
 
 def halo2_sources() -> List[Path]:
@@ -696,9 +681,6 @@ class Linux32Units:
     # the ragdolls' Jolt Physics (JOLT_DEFINES): the desktop build's, not the
     # server's
     jolt: bool = False
-    # Project Ark's units (ARK_DIR, ark_sources): the 32-bit Linux desktop
-    # build's, unless configure.py --no-ark
-    ark: bool = False
     # Halo 2 mode (HALO2_DEFINES, halo2_sources): only with configure.py --halo2
     halo2: bool = False
 
@@ -774,11 +756,6 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         # the headers of the port's own game units (port/linux/game), for
         # the game sources that call them
         f"-iquote {Path(config['game_sources'])}",
-        # (and Project Ark's own, for the game sources' calls into it; the
-        # headers it shares with Halo 2 mode are only in HALO2_DIR, searched
-        # after every other folder, so that none of Halo 2 mode's other
-        # headers comes ahead of one found today)
-        *([f"-iquote {ARK_DIR}", f"-idirafter {HALO2_DIR}"] if units.ark else []),
         # (and Halo 2 mode's own)
         *([f"-iquote {HALO2_DIR}"] if units.halo2 else []),
         game_defines_and_includes(config),
@@ -793,10 +770,6 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         add_object(source, game_cflags)
     for source in units.game_unit_sources:
         add_object(source, game_cflags)
-    # Project Ark's units (port/linux/game/ark), as port/linux/game's
-    if units.ark:
-        for source in ark_sources():
-            add_object(source, f"{game_cflags} -include {ARK_PORT_HEADER}")
     # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
     if units.halo2:
         for source in halo2_sources():
@@ -1042,7 +1015,6 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                          embedded_assets=embedded_assets, sysroot_flags=sysroot_cflags,
                          ffmpeg=(ffmpeg_cflags, ffmpeg_libs), lua=True,
                          jolt=getattr(sln, "with_ragdolls", True),
-                         ark=getattr(sln, "ark", False),
                          halo2=getattr(sln, "halo2", False),
                          # configure.py --window-rebase: the memory window wherever
                          # HALO_WINDOW_BASE puts it (source/cseries/xbox_address.h), to
@@ -1051,10 +1023,7 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                          # configure.py --packaged and --console-limits (game_browser_defines),
                          # which the game's own units (source/) take too
                          + (["-DHALO_PACKAGED"] if getattr(sln, "packaged", False) else [])
-                         + (["-DHALO_CONSOLE_LIMITS"] if getattr(sln, "console_limits", False) else [])
-                         # configure.py --ark: Project Ark, an early mode
-                         # (port/linux/game/ark_mode.c); this build only for now
-                         + (["-DHALO_ARK"] if getattr(sln, "ark", False) else []))
+                         + (["-DHALO_CONSOLE_LIMITS"] if getattr(sln, "console_limits", False) else []))
 
     def emit(obj_dir: Path, output: Path, extra_cflags: List[str], extra_ldflags: List[str],
              implicit_inputs: List[Path], validator: Optional[Path] = None) -> None:

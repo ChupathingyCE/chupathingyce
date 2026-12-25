@@ -21,7 +21,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/common/content/host/port_mods.c -> build/android64/obj/port/common/content/host/port_mods.o
   build/android64/lp64/port/common/content/host/xiso.c -> build/android64/obj/port/common/content/host/xiso.o
   build/android64/lp64/port/linux/src/about.c -> build/android64/obj/port/linux/src/about.o
-  build/android64/lp64/port/linux/src/ark_files.c -> build/android64/obj/port/linux/src/ark_files.o
   build/android64/lp64/port/linux/src/browser.c -> build/android64/obj/port/linux/src/browser.o
   build/android64/lp64/port/linux/src/browser_ping.c -> build/android64/obj/port/linux/src/browser_ping.o
   build/android64/lp64/port/linux/src/ce_client.c -> build/android64/obj/port/linux/src/ce_client.o
@@ -256,7 +255,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/android64/obj/port/linux/game/ambient_emitter_lighting.o
   build/android64/lp64/port/linux/game/ammo_counter_falloff.c -> build/android64/obj/port/linux/game/ammo_counter_falloff.o
   build/android64/lp64/port/linux/game/ammo_counter_lighting.c -> build/android64/obj/port/linux/game/ammo_counter_lighting.o
-  build/android64/lp64/port/linux/game/ark_mode.c -> build/android64/obj/port/linux/game/ark_mode.o
   build/android64/lp64/port/linux/game/audio_probe.c -> build/android64/obj/port/linux/game/audio_probe.o
   build/android64/lp64/port/linux/game/authored_emitter_lighting.c -> build/android64/obj/port/linux/game/authored_emitter_lighting.o
   build/android64/lp64/port/linux/game/browser_screen.c -> build/android64/obj/port/linux/game/browser_screen.o
