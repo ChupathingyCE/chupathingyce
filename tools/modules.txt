@@ -155,6 +155,7 @@ port/linux/game/guide_workshop.c                                    workshop    
 port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h2_ai_budget.c                                modes/halo2       halo2
+port/linux/game/halo2/h2_aim.c                                      modes/halo2       halo2
 port/linux/game/halo2/h2_animation.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_biped.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_bloom.c                                    modes/halo2       halo2
