@@ -408,7 +408,7 @@ boolean tag_validate_tags_layout(
 	long file_length,
 	char const *map_name);
 
-/* (port/linux/game/forge_ai_tags.c, desktop builds) another map's tags, of
+/* (port/common/modes/forge/game/forge_ai_tags.c, desktop builds) another map's tags, of
 the Xbox's layout, at tag_header (copied off the tag cache, their pointers
 moved there), checked as tag_validate_tags checks a map's, with the loaded
 map's check state (for its structure bsps) kept as it was */

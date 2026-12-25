@@ -1032,7 +1032,7 @@ static void test_web_headers(void)
 	control_web_session_cookie(cookie, sizeof(cookie), id, 0);
 	CHECK(!strncmp(cookie, "Set-Cookie: chce_session=0123456789abcdef", 41));
 	CHECK(strstr(cookie, "; HttpOnly") && strstr(cookie, "; SameSite=Strict") && strstr(cookie, "; Path=/"));
-	CHECK(!strstr(cookie, "Secure") && strstr(cookie, "Max-Age=43200"));
+	CHECK(!strstr(cookie, "Secure") && strstr(cookie, "Max-Age=604800"));
 	CHECK(!strcmp(cookie + strlen(cookie) - 2, "\r\n"));
 	control_web_session_cookie(cookie, sizeof(cookie), id, 1);
 	CHECK(strstr(cookie, "; Secure\r\n"));

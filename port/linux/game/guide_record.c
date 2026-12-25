@@ -37,6 +37,7 @@ Nothing here is sent anywhere, and no other player is shown.
 #include "../src/service_record.h"
 #include "../src/ui_overlay.h"
 #include "guide_record.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -102,7 +103,7 @@ static long record_profile(void)
 static void record_load(void)
 {
 	struct player_profile profile;
-	char folder[512], path[1024];
+	char folder[512], path[1024], file[64];
 	short index;
 
 	guide_record.loaded = TRUE;
@@ -127,11 +128,13 @@ static void record_load(void)
 	if (!player_profile_get_enclosing_directory_path(guide_record.profile, folder))
 		return;
 	platform_translate_path(folder, path, sizeof(path));
-	if (strlen(path) + 1 + strlen(SERVICE_RECORD_FILE_NAME) >= sizeof(path))
+	/* (the record of the title being played: service_record.h) */
+	service_record_file_name(titles_report_key(title_current()), file, (int)sizeof(file));
+	if (strlen(path) + 1 + strlen(file) >= sizeof(path))
 		return;
 	if (path[0] && path[strlen(path) - 1] != '/' && path[strlen(path) - 1] != '\\')
 		strcat(path, "/");
-	strcat(path, SERVICE_RECORD_FILE_NAME);
+	strcat(path, file);
 	service_record_load(path, &guide_record.record);
 }
 

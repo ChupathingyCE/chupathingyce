@@ -2,10 +2,10 @@
 SHADOWRUN_CONSOLE_LINK.C
 
 The Shadowrun game type's console link on the desktop (shadowrun_console_link.h).
-A Shadowthingy XBE hosting a system link game has no Delta Peer, so it
+An Xbox Shadowrun build hosting a system link game has no Delta Peer, so it
 carries the game type's messages over one UDP socket of its own on port
 5161 (the one after Delta Peer's), to the addresses the game's own
-connections have (port/xbox/src/xbox_shadowrun_link.c in the Shadowthingy
+connections have (port/xbox/src/xbox_shadowrun_link.c in the Xbox Shadowrun build
 repository). A desktop client joined to it speaks the same: this is that
 file's code, on the desktop's Winsock names (xnet.c binds the socket to
 network.address).

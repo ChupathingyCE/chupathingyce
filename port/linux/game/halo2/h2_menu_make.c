@@ -825,6 +825,30 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 				bitmap->scale[0], bitmap->blend, bitmap->bias, bitmap->animation);
 		if (bitmap->tag[0])
 			menu->bitmap_count++;
+		/* (a player list skin's lobby bar - the pregame lobby's
+		item_background, Halo 2's nameplates -: its seven images, each a bitmap
+		of its own in its place, frame its image; a row draws its player's,
+		h2_menu_lobby_contents, h2_nameplate.c) */
+		if (bitmap->tag[0] && (owner & H2_MENU_OWNER_SKIN) && !bitmap->frame && strstr(bitmap->tag, "pregame_lobby_item_background"))
+		{
+			short image;
+
+			for (image = 1; image < H2_MENU_NAMEPLATES && menu->bitmap_count < H2_MENU_MAXIMUM_BITMAPS; image++)
+			{
+				struct h2_menu_file_bitmap *other = &menu->bitmaps[menu->bitmap_count];
+
+				*other = *bitmap;
+				other->frame = image;
+				other->flags &= ~2UL;
+				other->tag_other[0] = 0;
+				if (h2m_image(build, tag, image, other->tag, sizeof(other->tag), &other->width, &other->height,
+						&other->canvas_width, &other->canvas_height) == NONE)
+				{
+					break;
+				}
+				menu->bitmap_count++;
+			}
+		}
 		/* (the lobby's game type icon: every type's image - the block gives
 		Slayer's, the first -, each a bitmap of its own in its place; the
 		menu draws the one its game is, h2_menu_draw_bitmaps; and the
@@ -841,6 +865,31 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 					continue;
 				*other = *bitmap;
 				other->frame = image;
+				if (h2m_image(build, tag, image, other->tag, sizeof(other->tag), &other->width, &other->height,
+						&other->canvas_width, &other->canvas_height) == NONE)
+				{
+					break;
+				}
+				menu->bitmap_count++;
+			}
+		}
+		/* (the co-op sign-in's controller picture, one a quarter: every
+		image of it - none connected, a controller, the first Xbox controller -,
+		the others marked (unused 1); the menu draws the one its quarter's
+		controller is, h2_menu_signin_draw_icons) */
+		if (bitmap->tag[0] && owner == H2_MENU_SCREEN_SIGNIN && strstr(bitmap->tag, "controller_signin"))
+		{
+			short image;
+
+			for (image = 0; image < 3 && menu->bitmap_count < H2_MENU_MAXIMUM_BITMAPS; image++)
+			{
+				struct h2_menu_file_bitmap *other = &menu->bitmaps[menu->bitmap_count];
+
+				if (image == bitmap->frame)
+					continue;
+				*other = *bitmap;
+				other->frame = image;
+				other->unused = 1;
 				if (h2m_image(build, tag, image, other->tag, sizeof(other->tag), &other->width, &other->height,
 						&other->canvas_width, &other->canvas_height) == NONE)
 				{
@@ -929,6 +978,15 @@ H2_ALIGN static void h2m_texts(struct build *build, struct h2_menu_file *menu, c
 			{
 				text->description = TRUE;
 			}
+			/* (the co-op sign-in's: each kept under its string id's name -
+			"player2_profile_name", "press_a_to_join" -, the words h2_menu.c's
+			sign-in puts in that place for the controller it is of) */
+			if (owner == H2_MENU_SCREEN_SIGNIN)
+			{
+				text->description = FALSE;
+				snprintf(text->words, sizeof(text->words), "%s", name);
+			}
+			else
 			if (string_id && !text->description && !h2m_words(cache, first, strings, string_id, NULL, text->words, sizeof(text->words)))
 				continue;
 		}
@@ -1194,6 +1252,14 @@ static struct
 	{ H2_MENU_SCREEN_CAMPAIGN_OPTIONS, "solo", "solo_help" },
 	{ H2_MENU_SCREEN_CAMPAIGN_OPTIONS, "restart_solo_campaign", "restart_solo_help" },
 	{ H2_MENU_SCREEN_CAMPAIGN_OPTIONS, "coop", "coop_help" },
+	/* (the co-op sign-in: the words h2_menu.c's sign-in shows in a controller's quarter) */
+	{ H2_MENU_SCREEN_SIGNIN, "press_a_to_join", NULL },
+	{ H2_MENU_SCREEN_SIGNIN, "press_a_to_continue", NULL },
+	{ H2_MENU_SCREEN_SIGNIN, "insert_controller", NULL },
+	{ H2_MENU_SCREEN_SIGNIN, "profile_name_heading", NULL },
+	{ H2_MENU_SCREEN_SIGNIN, "gamertag_heading", NULL },
+	{ H2_MENU_SCREEN_SIGNIN, "guest", NULL },
+	{ H2_MENU_SCREEN_SIGNIN, "not_signed_in", NULL },
 	{ H2_MENU_SCREEN_MAIN, "campaign", NULL },
 	{ H2_MENU_SCREEN_MAIN, "xbox_live", NULL },
 	{ H2_MENU_SCREEN_MAIN, "splitscreen", NULL },
@@ -1409,6 +1475,7 @@ static char const *const h2m_screen_names[H2_MENU_SCREENS] =
 	"ui\\screens\\game_shell\\settings_screen\\player_profile\\handicap_settings",
 	"ui\\screens\\misc\\loading_screen\\loading_screen",
 	"ui\\screens\\misc\\error_dialog_ok_cancel",
+	"ui\\screens\\game_shell\\4way_multiplayer_signin\\4way_signin_main",
 };
 
 /* (a level's map: the screens its pause opens are Halo 2's in-game ones,
@@ -2024,7 +2091,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		snprintf(screen->item_ids[screen->item_count], 96, "%s", h2m_items[k].id);
 		/* (the lobby's words: their button icons the fonts', the game's
 		tokens - a name, a count - left out: h2_menu.c fills them) */
-		if (index == H2_MENU_SCREEN_LOBBY)
+		if (index == H2_MENU_SCREEN_LOBBY || index == H2_MENU_SCREEN_SIGNIN)
 			h2m_icons(screen->items[screen->item_count]);
 		if (h2m_items[k].description)
 		{
@@ -2406,13 +2473,16 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 			h2m_bitmaps(build, menu, blocks, count, H2_MENU_OWNER_BACKGROUND);
 		}
 	}
+	/* (CAMPAIGN OPTIONS' images kept with them - its look is FRIENDS',
+	opened over the lobby with its Y -: made before the screens that share
+	its frame, which would have made them not kept) */
+	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 	h2m.keep = FALSE;
 	for (k = 0; k < H2_MENU_SCREEN_MP_PAUSE; k++)
 	{
 		if (k != H2_MENU_SCREEN_LOBBY)
 			h2m_screen(build, menu, have_fonts ? fonts : NULL, (short)k);
 	}
-	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_SUBTITLES);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_KEYBOARD);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_ERROR);

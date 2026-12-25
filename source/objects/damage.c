@@ -1209,11 +1209,19 @@ static void object_damage_aftermath(
 
 			game_stats_kill_damage(damage->definition_index);
 #endif
+#ifdef HALO_GAME_BROWSER
+			/* port: (and its category, for the game modes layer's kill
+			rules: game_modes.c) */
+			game_mode_kill_damage(damage_effect->damage.category);
+#endif
 			game_statistics_record_kill(
 				object_index,
 				damage->owner_player_index,
 				damage->owner_object_index,
 				damage->owner_team_index);
+#ifdef HALO_GAME_BROWSER
+			game_mode_kill_damage(NONE);
+#endif
 #ifdef HALO_PORT_GAME_REPORTS
 			game_stats_kill_damage(NONE);
 #endif
@@ -1710,6 +1718,13 @@ void object_cause_damage(
 		total_damage *= game_engine_get_damage_multiplier(
 			get_player_index_from_object_or_parents(damage->owner_object_index),
 			get_player_index_from_object_or_parents(object_index));
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's scale of a melee blow (Infection's zombie with its
+		skull: game_modes.c), the host's own */
+		if (damage_definition->category == _damage_category_melee)
+			total_damage *= game_mode_melee_damage_multiplier(
+				get_player_index_from_object_or_parents(damage->owner_object_index));
+#endif
 #if HALO_MPBOTS
 		/* port: the multiplayer bots (port/linux/game/mpbots.c): a bot's damage
 		to an enemy player and a player's to an enemy bot scaled by the bots'

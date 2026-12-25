@@ -269,6 +269,8 @@ long player_ui_get_active_player_profile(void);
 long player_ui_get_active_player_profile(void) { return 0; }
 long player_ui_local_player_wants_to_play_multiplayer(void);
 long player_ui_local_player_wants_to_play_multiplayer(void) { return 0; }
+long player_ui_get_active_player_profile_index(void);
+long player_ui_get_active_player_profile_index(void) { return -1; }
 long profile_names_local_game_name(void);
 long profile_names_local_game_name(void) { return 0; }
 long transport_client_start(void);
