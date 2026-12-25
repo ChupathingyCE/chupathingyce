@@ -39,8 +39,12 @@ Found something that isn't here? Post it in #bug-reports on the
   only ([#3409](https://github.com/ChupathingyCE/chupathingyce/issues/3409)).
 - On Windows, Halo 2 takes about 1 GB of memory the first time it starts
   ([#3421](https://github.com/ChupathingyCE/chupathingyce/issues/3421)).
-- In the beta, CAMPAIGN, SPLIT SCREEN and SYSTEM LINK are grayed out on
-  the main menu. XBOX LIVE joins the Halo 2 games in the game list.
+- In the beta, CAMPAIGN, SPLIT SCREEN and SYSTEM LINK are left off the
+  main menu. XBOX LIVE joins the Halo 2 games in the game list.
+- Brightness in Halo 2's settings is kept, but the picture doesn't change
+  yet.
+- With MCC's Halo `bloodgulch.map` as the only Halo map, the Halo
+  dialogue and music Halo 2 and Halo 3 borrow are silent.
 
 ## Halo 3
 
@@ -52,8 +56,10 @@ Found something that isn't here? Post it in #bug-reports on the
 - With MCC's files, the announcer is silent.
 - A turret torn off its stand is held without its carry pose.
 - A Mongoose's rider doesn't sit right on it.
-- Some round games play only one round, and saved game types aren't read
-  yet.
+- Round games: there's no round clock or round number on the HUD yet, and
+  the round rules (the pause between rounds, One Flag's flag places) are
+  stand-ins. Saved game types aren't read yet.
+- Sandtrap's flag stands are held on the Elephants by a stand-in rule.
 - Spike and firebomb grenade fragments can land differently on each
   machine ([#3408](https://github.com/ChupathingyCE/chupathingyce/issues/3408)).
 - Equipment isn't fully networked yet
@@ -118,6 +124,10 @@ Found something that isn't here? Post it in #bug-reports on the
   ([#2472](https://github.com/ChupathingyCE/chupathingyce/issues/2472)),
   and some older Adreno 6xx phones crash at launch
   ([#2423](https://github.com/ChupathingyCE/chupathingyce/issues/2423)).
+- Android: Halo 2 and Halo 3 haven't been tested on a phone's GPU yet. The
+  touch controls are Halo's, and Halo 3 uses more memory the longer a game
+  goes. MCC's files are big on a phone: about 2 GB for Halo 2 and 5 GB for
+  Halo 3.
 
 ## Consoles
 
