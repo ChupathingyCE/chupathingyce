@@ -1650,6 +1650,7 @@ static void get_local_player_input_blob(
 					input->player_control_flags,
 					_player_control_rotate_grenades_bit,
 					effective_buttons[_button_switch_grenade] == TRUE);
+				HALO2({ boolean h3_level_direct_loaded(void); boolean h3_dual_wield_bumpers(long, short, byte, byte, boolean *); boolean h3_take = FALSE; /* port: a Halo 3 level's pad: the left bumper held over a weapon that pairs takes it into the left hand, and each bumper reloads its own hand's weapon while two are held (h2_dual_wield.c) */ if (h3_level_direct_loaded() && h3_dual_wield_bumpers(player->unit_index, (short)gamepad_index, effective_buttons[_button_switch_grenade], effective_buttons[_button_action_reload], &h3_take)) { SET_FLAG(input->player_control_flags, _player_control_rotate_grenades_bit, FALSE); if (h3_take) SET_FLAG(input->unit_control_flags, _unit_control_dual_wield_bit, TRUE); } })
 
 				if (!TEST_FLAG(
 					control->inhibited_button_bit_vector,

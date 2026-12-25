@@ -81,7 +81,7 @@ authors.
 - **Assembly** (XboxChaos, GPL-3.0): the public Halo 3 plugin layouts
   (field offsets and sizes) are Project Ark's Halo 3 data-format map,
   checked against the player's own maps. `tools/h3_x360_tables.py` reads them
-  into `port/linux/game/halo2/h3_x360_tags.inc` (offsets, sizes and kinds only);
+  into `port/linux/game/halo2/h3_x360_tags.inc` (offsets, sizes, kinds, the places of flag bits and enum numbers only);
   `tools/tag_diff.py` reads the Halo 2 and Halo 3 plugins at run time to
   compare the same map's Xbox (or 360) and MCC tags field by field;
   none of Assembly's code or text is in this tree.
