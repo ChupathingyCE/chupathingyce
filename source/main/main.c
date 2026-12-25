@@ -1613,6 +1613,10 @@ real first_person_aim_offset(
 	{
 		return 0.0f;
 	}
+	/* port: (a Halo 3 level draws its own lowered reticle - its camera turned up over the aim, zoomed too:
+	h3_frame.c, h3_hud.c -, so the setting moved its view a second time, its reticle off the aim, and the view
+	jumped back as a zoom began. Its own place under either choice) */
+	HALO2(if (__extension__ ({ boolean halo3_mode_active(void); halo3_mode_active(); })) return 0.0f;)
 	perspective = director_get_perspective(local_player_index);
 	if (perspective != _director_perspective_first_person && perspective != _director_perspective_third_person)
 		return 0.0f;
