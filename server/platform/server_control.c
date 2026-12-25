@@ -123,9 +123,6 @@ enum
 	/* the control panel's accounts and invitations, at most */
 	MAXIMUM_ACCOUNTS = 64,
 	MAXIMUM_INVITES = 32,
-	/* the first owner's setup code is good this long (a new one each start
-	while there is no owner, or sv_account_setup) */
-	SETUP_SECONDS = 24 * 60 * 60,
 	/* the audit file's last lines a request hands out, at most */
 	AUDIT_LINES = 200,
 };
@@ -309,11 +306,11 @@ static struct
 	/* the second factors' key could not be read where one must be
 	(load_totp_key): changes refuse */
 	int totp_key_missing;
-	/* the first owner's setup code (while there is no owner): its hash, and
-	until when it is good */
+	/* the first owner's setup code (while there is no owner): its hash. It
+	is good until the account is made (a new one each start, or
+	sv_account_setup): whoever can read it can read the token beside it */
 	int setup_active;
 	uint8_t setup_hash[32];
-	int64_t setup_expires;
 	/* the server started without a playlist for this setup
 	(server_control_setup_mode), and whether it still waits to host: until
 	the first owner finishes it (POST /v1/setup/start, sv_setup_start) */
@@ -1144,7 +1141,6 @@ static void make_setup_code(void)
 	control_code_text("set_", bytes, code, sizeof(code));
 	crypto_wipe(bytes, sizeof(bytes));
 	control_code_hash(code, panel.setup_hash);
-	panel.setup_expires = (int64_t)time(NULL) + SETUP_SECONDS;
 	panel.setup_active = 1;
 	/* (on the console only: never in debug.txt, nor the log the API hands
 	out) */
@@ -1153,11 +1149,20 @@ static void make_setup_code(void)
 		"\n"
 		"    %s://%s/#setup=%s\n"
 		"\n"
-		"(through your SSH tunnel, or at the server's address) and make the owner's account\n"
-		"with this one-time code. It is good for 24 hours, and until the account is made;\n"
-		"sv_account_setup on this console makes a new one. The code is also in\n"
-		"%s in the data folder, until the account is made.\n"
+		"and make the owner's account: a name and a password. The link works once, until\n"
+		"the account is made, and is also in %s in the data folder.\n"
 		"\n", control.tls ? "https" : "http", control.listen_setting, code, SETUP_CODE_FILE);
+	if (control.listener_loopback)
+	{
+		/* (a server with no display: the one command its host needs) */
+		const char *port = strrchr(control.listen_setting, ':');
+
+		printf("The server is on another machine? Run this on your own computer first, and leave\n"
+			"it running while you use the panel (put your login and the server's address in):\n"
+			"\n"
+			"    ssh -N -L %s:127.0.0.1:%s you@your-server\n"
+			"\n", port ? port + 1 : "8080", port ? port + 1 : "8080");
+	}
 	if (control.tls)
 	{
 		printf("The panel's certificate is the server's own. Check that your browser shows this\n"
@@ -1757,8 +1762,10 @@ static int start_listener(const char *setting)
 			"control API is off");
 		return 0;
 	}
-	/* HTTPS beyond the machine (HALO_DEDICATED_CONTROL_TLS: auto, the
-	default; on, always; off, never, which a public address refuses) */
+	/* HALO_DEDICATED_CONTROL_TLS: auto, the default (HTTPS on a public
+	address and on every address, plain HTTP on this machine and on a
+	private address: a LAN's, Tailscale's); on, always; off, never, which a
+	public address refuses */
 	if (tls_setting && tls_setting[0] && truthy(tls_setting))
 		tls = 1;
 	else if (tls_setting && tls_setting[0] && falsy(tls_setting))
@@ -1772,7 +1779,7 @@ static int start_listener(const char *setting)
 		}
 	}
 	else
-		tls = !loopback;
+		tls = !loopback && !address_private(&address);
 	if (tls)
 	{
 		char problem[256];
@@ -1848,9 +1855,8 @@ static int start_listener(const char *setting)
 	}
 	else if (!loopback)
 	{
-		notice("WARNING: the control API and web admin page listen beyond this machine (%s) as plain HTTP "
-			"(HALO_DEDICATED_CONTROL_TLS=off): only on a private network such as Tailscale, or behind a TLS reverse "
-			"proxy", setting);
+		notice("the control API and web admin page listen on %s as plain HTTP, for this private network alone (a "
+			"LAN, Tailscale, or behind a TLS reverse proxy). HALO_DEDICATED_CONTROL_TLS=on makes it HTTPS", setting);
 	}
 	return 1;
 }
@@ -2586,7 +2592,7 @@ static void handle_setup(struct connection *connection, struct control_request *
 		return;
 	}
 	control_code_hash(code, hash);
-	if (owner_count() || !panel.setup_active || panel.setup_expires <= (int64_t)time(NULL) ||
+	if (owner_count() || !panel.setup_active ||
 		!control_code_valid("set_", code) || crypto_verify32(hash, panel.setup_hash))
 	{
 		char address[64];

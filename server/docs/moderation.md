@@ -505,20 +505,23 @@ ChupathingyCE Dedicated Server: the control panel has no owner yet. Open
 
     https://<this server's address>:8443/#setup=set_4f0c...
 
-(through your SSH tunnel, or at the server's address) and make the owner's account
-with this one-time code. It is good for 24 hours, and until the account is made;
-sv_account_setup on this console makes a new one. The code is also in
-control_setup_code.txt in the data folder, until the account is made.
+and make the owner's account: a name and a password. The link works once, until
+the account is made, and is also in control_setup_code.txt in the data folder.
 ```
+
+When the panel is on this machine only (the default), the server prints
+the SSH tunnel's command under the link, for a server you reach over SSH:
+run it on your own computer, then open the link there.
 
 Can't see the console (a container, a service)? The same code and link are
 in `control_setup_code.txt` in the data folder, readable by the server's
 user alone. The server deletes the file once the account is made. There is
 never a default password.
 
-Open the link, choose a name and a password (12 characters or more), and
-you are logged in. Then set up a second factor (My account: scan the QR
-code with an authenticator app). No file to edit.
+Open the link, choose a name and a password (8 characters or more), and
+you are logged in. No file to edit. A second factor is there if you want
+one (My account: scan the QR code with an authenticator app), and worth
+having on a panel you open to the internet.
 
 ### First-run setup, no console needed
 
@@ -586,7 +589,12 @@ On 127.0.0.1 (the default) the panel is plain HTTP for this machine alone:
 reach it through an SSH tunnel (`ssh -N -L 8080:127.0.0.1:8080
 you@server`), or a TLS reverse proxy ([admin.md](admin.md)).
 
-On any other address the panel is HTTPS only:
+On a private address (your LAN's, such as `192.168.1.20:8080`, or
+Tailscale's) the panel is plain HTTP too, for that network alone, as most
+home servers' panels are.
+
+On a public address, and when it listens on every address (`0.0.0.0`), the
+panel is HTTPS only:
 
 - **The server's own certificate** (the default): made once, ECDSA P-256,
   kept as `control_tls.crt` and `control_tls.key` (readable by its owner
@@ -602,10 +610,10 @@ On any other address the panel is HTTPS only:
   does not run ACME itself: it would need port 80 open and a domain name,
   and certbot does it well.
 
-`HALO_DEDICATED_CONTROL_TLS`: `auto` (the default: HTTPS beyond the
-loopback address), `on` (always), `off` (never: refused on a public
-address; on a private one, such as Tailscale's 100.x addresses or Docker's
-network behind `-p 127.0.0.1:...`, it is plain HTTP with a warning).
+`HALO_DEDICATED_CONTROL_TLS`: `auto` (the default: HTTPS on a public
+address and on every address, plain HTTP on this machine and on a private
+address), `on` (always), `off` (never: refused on a public address and on
+every address).
 
 The panel speaks TLS 1.2 with ECDHE and AEAD suites only.
 
@@ -677,7 +685,7 @@ already in the server's game. With the link: outbound HTTPS to the site.
 - A second factor, once on, is replaced only by turning it off first,
   which takes the password and a current code.
 - Stolen sessions: HttpOnly, SameSite=Strict cookies (Secure over HTTPS),
-  30 minutes idle, 12 hours at most, a CSRF token on every change, the
+  12 hours idle, 7 days at most, a CSRF token on every change, the
   page's origin checked, a strict Content-Security-Policy.
 - A leaked password: a second factor (TOTP, each code once), which the
   owner can require of everyone.
@@ -705,5 +713,4 @@ internet play goes through the invite tunnel, which is.
 off); no default password; no moderators; no link. On a machine others
 log in to, anyone on it can reach the panel: until the owner account is
 made, the setup code (printed at start, and in `control_setup_code.txt`,
-readable by the server's user only) is what makes it, and it runs out
-after a day.
+readable by the server's user only) is what makes it.
