@@ -545,6 +545,12 @@ int social_clan_rank(const char *rank);
 another rank (the leader anyone but themself, an officer members) */
 int social_clan_can_invite(const char *rank);
 int social_clan_can_kick(const char *rank, const char *their_rank);
+/* a new clan's name and tag as the site's rules take them (clans.py's
+NAME_PATTERN and TAG_PATTERN): a name 2 to 32 letters, digits, spaces and
+' . & _ -, starting with a letter or digit; a tag 2 to 8 letters and
+digits. 1 if so */
+int social_clan_name_valid(const char *name);
+int social_clan_tag_valid(const char *tag);
 /* a member's line: their rank, then their game's line, "In a game",
 "Online" or "Offline" ("Officer \xC2\xB7 Online"); "You \xC2\xB7 Leader"
 for the player's own */

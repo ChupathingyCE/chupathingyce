@@ -57,6 +57,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/android64/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
   build/android64/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/android64/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
   build/android64/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/android64/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  build/android64/lp64/port/linux/src/delta_services/delta_clans.c -> build/android64/obj/port/linux/src/delta_services/delta_clans.o
   build/android64/lp64/port/linux/src/delta_services/delta_config_files.c -> build/android64/obj/port/linux/src/delta_services/delta_config_files.o
   build/android64/lp64/port/linux/src/delta_services/delta_content.c -> build/android64/obj/port/linux/src/delta_services/delta_content.o
   build/android64/lp64/port/linux/src/delta_services/delta_identity.c -> build/android64/obj/port/linux/src/delta_services/delta_identity.o
