@@ -1848,7 +1848,7 @@ boolean network_game_server_handle_client_message(
 
 			case _message_type_data:
 				/* the distributed netcode's messages (port/linux/NETCODE.md) */
-				HALO2(if (h3_level_direct_loaded() && !network_game_server_client_machine_is_joined_to_game(server, machine)) { if (!h3_host_migration_rejoin_message(machine, message, message_buffer_size)) result = FALSE; break; }) /* port (Halo 3 mode's host migration: a machine of the game this machine took over, halo2/h3_host_migration.c; any other message from a connection that has not joined is unread, as before) */
+				HALO2(if (halo3_mode_active() && !network_game_server_client_machine_is_joined_to_game(server, machine)) { if (!h3_host_migration_rejoin_message(machine, message, message_buffer_size)) result = FALSE; break; }) /* port (Halo 3 mode's host migration: a machine of the game this machine took over, halo2/h3_host_migration.c; any other message from a connection that has not joined is unread, as before) */
 #ifdef HALO_GAME_BROWSER
 				/* port: map sharing's (83 to 86) from a machine that joined,
 				loaded or not, in the lobby or in the game: a machine

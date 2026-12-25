@@ -8051,8 +8051,12 @@ indices stay as they were. */
 
 boolean network_game_server_port_adopt_game(
 	struct network_game const *game,
-	long update_number)
+	long update_number,
+	short client_state)
 {
+	/* (the state the client that takes the game over is in: the lobby, the
+	game, the scores after it - network_client_manager.c's third to fifth) */
+	boolean lobby = client_state == 2, scores = client_state == 4;
 	struct network_game_server *server = global_network_game_server_get();
 	long player_index;
 	long index;
@@ -8060,7 +8064,8 @@ boolean network_game_server_port_adopt_game(
 	if (!server || !game || server->state != _network_game_server_state_pregame)
 		return FALSE;
 	csmemcpy(&server->game, game, sizeof(server->game));
-	server->game.local_data.game_objects_loaded = TRUE;
+	if (!lobby)
+		server->game.local_data.game_objects_loaded = TRUE;
 	server->game.machine_count = 0;
 	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
 	{
@@ -8091,7 +8096,7 @@ boolean network_game_server_port_adopt_game(
 		server->client_machines[index].last_heard_time = system_milliseconds();
 		server->client_machines[index].machine_index = (short)index;
 		server->client_machines[index].flags = FLAG(_network_client_machine_validated_bit) |
-			FLAG(_network_client_machine_level_loaded_bit) | FLAG(_network_client_machine_precached_bit) |
+			(lobby ? 0 : FLAG(_network_client_machine_level_loaded_bit)) | FLAG(_network_client_machine_precached_bit) |
 			FLAG(_network_client_machine_virtual_bit);
 		network_game_server_kick_pending[index] = _kick_none;
 		network_game_server_hardware_ids[index][0] = 0;
@@ -8103,14 +8108,17 @@ boolean network_game_server_port_adopt_game(
 		network_game_server_late_joiner_reply_due[index] = FALSE;
 		network_game_server_frequent_updates_until[index] = 0;
 	}
-	server->state = _network_game_server_state_ingame;
+	/* (the lobby: the server stays in its pregame, no game started) */
+	if (!lobby)
+		server->state = scores ? _network_game_server_state_postgame : _network_game_server_state_ingame;
 	SET_FLAG(server->flags, _network_game_server_game_open_bit, TRUE);
-	server->sent_start_game_message = TRUE;
+	server->sent_start_game_message = !lobby;
 	server->next_update_number = update_number;
 	server->time_of_first_client_loading_completion = 0;
 	server->queued_player_valid = FALSE;
 	server->waiting_player_count = 0;
-	network_event("server took over a game in progress: %d machines, %d players, update #%ld",
+	network_event("server took over a game %s: %d machines, %d players, update #%ld",
+		lobby ? "in its lobby" : scores ? "at its scores" : "in progress",
 		(int)server->game.machine_count, (int)server->game.player_count, update_number);
 	return TRUE;
 }
@@ -8121,13 +8129,14 @@ waits for its connection. The slot the connection was accepted in is free
 again. FALSE: not such a machine (the caller drops the connection) */
 boolean network_game_server_port_adopt_connection(
 	struct network_game_server_client_machine *connected,
-	long machine_index)
+	long machine_index,
+	short client_state)
 {
 	struct network_game_server *server = global_network_game_server_get();
 	struct network_game_server_client_machine *slot;
 	long connected_index;
 
-	if (!server || !connected || server->state != _network_game_server_state_ingame ||
+	if (!server || !connected ||
 		!connected->connection || network_game_server_client_machine_is_joined_to_game(server, connected) ||
 		!network_game_server_port_machine_is_virtual(machine_index))
 	{
@@ -8141,7 +8150,8 @@ boolean network_game_server_port_adopt_connection(
 	slot->last_received_update_sequence_number = 0;
 	slot->last_heard_time = system_milliseconds();
 	slot->flags = FLAG(_network_client_machine_connected_bit) | FLAG(_network_client_machine_validated_bit) |
-		FLAG(_network_client_machine_level_loaded_bit) | FLAG(_network_client_machine_precached_bit);
+		(server->state == _network_game_server_state_pregame ? 0 : FLAG(_network_client_machine_level_loaded_bit)) |
+		FLAG(_network_client_machine_precached_bit);
 	{
 		struct transport_address address = { 0 };
 
@@ -8160,6 +8170,29 @@ boolean network_game_server_port_adopt_connection(
 	network_game_server_client_machine_addresses[connected_index] = 0;
 	network_game_server_forget_datagram_port(connected_index);
 	network_event("machine #%ld of the game taken over is connected again", machine_index);
+	/* (the game went on to its scores, or back to its lobby, while the
+	machine was on its way - client_state is its client's, the game's 3, the
+	scores' 4 -: it is told what the machines that were here were told) */
+	if (client_state == 3 && server->state != _network_game_server_state_ingame)
+	{
+		struct message_server_game_over game_over = { 0 };
+		void *message = create_network_game_message(_message_server_game_over, &game_over, sizeof(game_over));
+
+		if (message)
+			network_game_server_send_message_to_client_machine(server, slot, message);
+	}
+	if ((client_state == 3 || client_state == 4) && server->state == _network_game_server_state_pregame)
+	{
+		struct message_server_switch_to_pregame switch_to_pregame = { 0 };
+		void *message = create_network_game_message(_message_server_switch_to_pregame, &switch_to_pregame,
+			sizeof(switch_to_pregame));
+
+		if (message)
+			network_game_server_send_message_to_client_machine(server, slot, message);
+	}
+	/* (the lobby: the settings as this host has them, to every machine that has come) */
+	if (server->state == _network_game_server_state_pregame && !network_game_server_send_game_data_pregame(server))
+		network_event("the lobby taken over: its settings did not reach every machine");
 	return TRUE;
 }
 

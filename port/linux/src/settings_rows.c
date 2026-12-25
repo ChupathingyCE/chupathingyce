@@ -2201,6 +2201,8 @@ static const struct
 	{ "network.allow_follow_camera", "ALLOW FOLLOW CAMERA", "The follow camera in games you host.", NULL, NULL, NULL },
 	{ "network.late_join_hold", "LATE JOINERS WAIT", "Players who join late watch until the next game.", NULL, NULL,
 	  NULL },
+	{ "network.host_migration", "HOST MIGRATION", "Halo 3 LAN games go on with a new host when the host leaves.", NULL,
+	  NULL, NULL },
 	{ "network.air_turn_aim", "MID-AIR AIM FIX", "A shot fired turned around in the air goes where you aim.", NULL,
 	  NULL, NULL },
 	{ "network.item_respawn", "ITEM RESPAWN", "Seconds between weapon and powerup respawns in games you host.",
@@ -2307,7 +2309,6 @@ static const struct
 	{ "network.host_platform_limits", "for testing" },
 	{ "network.ce_servers", "not finished: the console's ce_connect" },
 	{ "network.opensauce_coop", "not finished" },
-	{ "network.host_migration", "not finished: Halo 3 mode's first cut, LAN games" },
 	/* (a dedicated server's Delta Stats) */
 	{ "network.events_positions", "a dedicated server's" },
 	{ "network.events_limit", "a dedicated server's" },

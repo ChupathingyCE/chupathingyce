@@ -2004,8 +2004,8 @@ static const struct config_setting config_settings[] =
 		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
 		"player's machine takes the game over and it goes on. A host with it\n"
 		"on tells its players each other's addresses; a player with it on can\n"
-		"become the host. LAN games only for now. Off ends the game when the\n"
-		"host leaves." },
+		"become the host. The host's bots, the lobby and the scores move too.\n"
+		"LAN games only for now. Off ends the game when the host leaves." },
 	{ "network.late_join_hold", _config_boolean, "false", "HALO_NET_LATE_JOIN_HOLD", _environment_value,
 		_platform_all,
 		"In games you host, players who join a game in progress watch until\n"

@@ -4970,7 +4970,7 @@ void main_loop(
 			}
 			else if (connection==_game_connection_network_client)
 			{
-				if (!network_game_client_start_frame() HALO2(&& !(h3_level_direct_loaded() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game over, halo2/h3_host_migration.c) */
+				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo2/h3_host_migration.c) */
 				{
 					display_error_when_main_menu_loaded(6);
 					error(_error_silent, "the game host went down");

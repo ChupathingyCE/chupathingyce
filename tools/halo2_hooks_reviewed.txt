@@ -454,7 +454,6 @@ source/items/weapons.c f52465d4439e5333
 source/items/weapons.c f6dd2574f45bb3f5
 source/main/main.c 0c46ec70021cc57f
 source/main/main.c 109e73f526910e6c
-source/main/main.c 1b37cfafe81831b1
 source/main/main.c 1b856aa9625bfea4
 source/main/main.c 230b9c0443ac1445
 source/main/main.c 2b57c068b261990b
@@ -463,6 +462,7 @@ source/main/main.c 34c9c636e77ca345
 source/main/main.c 3d2085239e1350df
 source/main/main.c 44e5b0843bda50fe
 source/main/main.c 478239c03e57f907
+source/main/main.c 5882069e87a28e6e
 source/main/main.c 843af841ec6d6f8a
 source/main/main.c 8b05ba327396422e
 source/main/main.c a524ddb75e85dca1
@@ -484,7 +484,7 @@ source/networking/network_client_manager.c f1dee2d9e1acbff7
 source/networking/network_client_message_handler.c 44df4e5e0c3e517b
 source/networking/network_server_manager.c f1dee2d9e1acbff7
 source/networking/network_server_message_handler.c 2dd5c513070e18b6
-source/networking/network_server_message_handler.c fa2bdaa92502124b
+source/networking/network_server_message_handler.c b576ce47deceaa18
 source/objects/damage.c 00c9b1768b49bf67
 source/objects/damage.c 03e17e8ba3b88472
 source/objects/damage.c 06e1cdee42183730

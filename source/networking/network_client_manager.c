@@ -4775,7 +4775,8 @@ static void network_game_client_delta_frame(
 game it is in (Halo 3 mode's host migration,
 port/linux/game/halo2/h3_host_migration.c; no other game calls it)
 
-The client stays in the game with its game record, machine index and
+The client stays in the game (its lobby, the game under way or the scores
+after it) with its game record, machine index and
 players: only its connection changes, from the host that is gone to the
 machine at the address (host byte order) and port. The connect blocks as a
 join's does. FALSE: not in a game, or no connection made (the client is
@@ -4787,8 +4788,11 @@ boolean network_game_client_port_move_to_host(
 	struct network_game_client *client = global_network_game_client_get();
 	struct transport_address host_address;
 
-	if (!client || client->state != _network_game_client_state_ingame || !client->connection)
+	if (!client || !client->connection || (client->state != _network_game_client_state_pregame &&
+		client->state != _network_game_client_state_ingame && client->state != _network_game_client_state_postgame))
+	{
 		return FALSE;
+	}
 	/* (every try: what is left of the old connection, or of a try that did
 	not reach the machine, is let go - a datagram endpoint connected twice
 	without it is left blocking, and each frame then waits on its reads) */

@@ -730,7 +730,15 @@ void h3_net_took_over(void)
 		return;
 	h3n.mode = H3_NET_SYSTEM_LINK;
 	h3n.connection = _game_connection_network_server;
-	platform_log("h3 net: this machine took the joined lobby's game over: a system link lobby of its own");
+	/* (taken over in the lobby: its map and game as the old host had set them, this machine's player in it already;
+	the game keeps its name) */
+	if (h3_net_game_get(&h3n.game))
+		h3n.game_set = TRUE;
+	h3n.player_added = TRUE;
+	h3n.named = TRUE;
+	h3n.since = system_milliseconds();
+	platform_log("h3 net: this machine took the joined lobby's game over: a system link lobby of its own (%s on %s)",
+		h3n.game.variant, h3n.game.map);
 }
 
 boolean h3_net_is_host(void)
