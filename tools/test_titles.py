@@ -94,7 +94,6 @@ int main(void)
 STAND_INS = {
     "cseries.h": "typedef int boolean;\n#define TRUE 1\n#define FALSE 0\n",
     "game/game_engine.h": "enum { game_engine_shadowrun = 8 };\n",
-    "ark_mode.h": "enum { _ark_game_none = 0, _ark_game_halo2 = 2, _ark_game_halo3 = 3 };\nint ark_mode_game(void);\n",
     "halo2_mode.h": "int halo2_mode_game(void);\nboolean halo3odst_mode_active(void);\n"
                    "int halo2_mode_title_of_map(char const *map_name);\n",
     "stubbs_mode.h": "boolean stubbs_mode_active(void);\n",
@@ -112,7 +111,6 @@ int title_of_listed_game(int engine, unsigned long capabilities, unsigned int ve
 
 static const char *mode;
 
-int ark_mode_game(void) { return !strcmp(mode, "ark") ? 2 : !strcmp(mode, "halo3") ? 3 : 0; }
 int halo2_mode_game(void) { return !strcmp(mode, "h2") ? 2 : !strcmp(mode, "h2h3") || !strcmp(mode, "odst") ? 3 : 0; }
 int halo3odst_mode_active(void) { return !strcmp(mode, "odst"); }
 int halo2_mode_title_of_map(char const *map_name) { return !strcmp(map_name, "zanzibar") ? 2 : 0; }
@@ -167,19 +165,19 @@ def modes_binary(tmp_path_factory):
 
 @pytest.mark.parametrize("mode, title", [
     ("vanilla", 1), ("spv3", 1), ("cex", 1), ("", 1),
-    ("ark", 2), ("halo3", 3), ("stubbs", 4), ("s", 5), ("h2", 2), ("h2h3", 3), ("odst", 6),
+    ("stubbs", 4), ("s", 5), ("h2", 2), ("h2h3", 3), ("odst", 6),
 ])
 def test_each_mode_has_its_title(modes_binary, mode, title):
     got, advertised, *_ = subprocess.run([str(modes_binary), mode], capture_output=True, text=True,
                                          check=True).stdout.split()
     assert int(got) == title
-    # (and only Halo 1 advertises its number open: Ark, Stubbs and
+    # (and only Halo 1 advertises its number open: Halo 2's, Stubbs and
     # Shadowrun hosts are never taken for Halo games)
     assert int(advertised) == (44 if title == 1 else 44 | 0x8000)
 
 
-def test_ark_mode_is_never_halo1(modes_binary):
-    for mode in ("ark", "halo3", "h2", "h2h3", "odst"):
+def test_halo2_mode_is_never_halo1(modes_binary):
+    for mode in ("h2", "h2h3", "odst"):
         got = subprocess.run([str(modes_binary), mode], capture_output=True, text=True, check=True).stdout.split()[0]
         assert int(got) not in (0, 1)
 

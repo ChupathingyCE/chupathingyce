@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 struct social_state;
 struct social_match;
+struct social_party;
 
 /* the services, in docs/delta/services.md's order; numbers kept */
 enum
@@ -69,6 +70,22 @@ enum
 	DELTA_SERVICE_REFUSED = -4,
 	/* the call's arguments are not something the service takes */
 	DELTA_SERVICE_BAD = -5,
+};
+
+/* how this copy's sign-in to Delta stands (the backend's logon) */
+enum
+{
+	/* asked, no answer yet */
+	DELTA_LOGON_PENDING = 0,
+	DELTA_LOGON_SIGNED_IN,
+	/* this copy counts for no Delta profile */
+	DELTA_LOGON_NO_PROFILE,
+	/* the site isn't answering */
+	DELTA_LOGON_SITE_DOWN,
+	/* the site takes this build's sign-in no more (its old key turned off) */
+	DELTA_LOGON_TOO_OLD,
+	/* this device was signed out of its profile (revoked) */
+	DELTA_LOGON_REVOKED,
 };
 
 /* how far along a service is */
@@ -131,6 +148,23 @@ struct delta_services_backend
 	/* that ask's answer: DELTA_SERVICE_OK (link: its halo://join link,
 	taken once), _WAITING, or _REFUSED (line: why, in the site's words) */
 	int (*social_join_answer)(int serial, char *link, int size, char *line, int line_size);
+	/* the party (social.h's) when its serial is not *serial (delta_party.h) */
+	void (*party_get)(struct social_party *party, int *serial);
+	/* a party action asked for (social_party_fields' action and value): the
+	ask's serial (above 0), or 0 when one is still out */
+	int (*party_act)(const char *action, const char *value);
+	/* that ask's answer: DELTA_SERVICE_OK, _WAITING, or _REFUSED (line: why) */
+	int (*party_answer)(int serial, char *line, int line_size);
+	/* the leader's game told to the party */
+	void (*party_go)(const char *invite);
+	/* an action on a player (delta_social.h's DELTA_SOCIAL_ACT_*; a handle,
+	or an invite's ID): the ask's serial (above 0), 0 when one is still out */
+	int (*social_act)(int act, const char *handle);
+	/* that ask's answer, as social_join_answer's (link: an accepted
+	invite's) */
+	int (*social_act_answer)(int serial, char *link, int size, char *line, int line_size);
+	/* how this copy's sign-in stands: DELTA_LOGON_* */
+	int (*logon)(void);
 };
 
 /* the backend the services read from now on (NULL: none) */

@@ -1031,12 +1031,16 @@ void _rasterizer_environment_lightmap_draw(
 			&shader_environment->environment.diffuse.runtime_bump_map_scale.i, shader_environment->environment.self_illumination.map.index,
 			!rasterizer_environment_globals.lightmap_missing && rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal &&
 			rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal)
+		HALO2_HOOK_MATERIAL_LIGHTMAP_MAX(shader_environment, pixel_shader.final_combiner_constant_0,
+			!rasterizer_environment_globals.lightmap_missing && rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal &&
+			rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal)
 		rasterizer_draw_dynamic_triangles_static_vertices2(
 			dynamic_triangle_buffer_index,
 			first_triangle_index,
 			triangle_count,
 			vertex_buffer,
 			vertex_buffer + !rasterizer_environment_globals.lightmap_missing);
+		HALO2_HOOK_MATERIAL_LIGHTMAP_END()
 		HALO3_HOOK_TEX4_END()
 		opensauce_shader_extensions_lightmap_end();
 		mcc_environment_shader_end(); /* port: no state inherited by later draws */

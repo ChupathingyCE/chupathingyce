@@ -142,6 +142,9 @@ int main(void)
 		struct social_friend with = parsed.friends[index];
 
 		with.title = 0;
+		/* (and what they're doing, the lobby: read since) */
+		memset(with.activity, 0, sizeof(with.activity));
+		memset(with.lobby, 0, sizeof(with.lobby));
 		CHECK(!memcmp(&with, &old.friends[index], sizeof(with)), "the rest of a friend's row as before");
 	}
 
@@ -259,7 +262,7 @@ int main(void)
 }
 """
 
-SOURCES = [SERVICES / "delta_services.c", SERVICES / "delta_social.c", SERVICES / "delta_titles.c",
+SOURCES = [SERVICES / "delta_services.c", SERVICES / "delta_social.c", SERVICES / "delta_presence.c", SERVICES / "delta_titles.c",
            SERVICES / "delta_identity.c", SRC / "social.c", SRC / "discord_activity.c", SRC / "delta_profile.c"]
 
 
