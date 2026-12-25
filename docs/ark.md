@@ -10,6 +10,11 @@ the player's own copy of Halo: The Master Chief Collection on this engine
 yet. Its code is BirchWoodGod's, relicensed to this project's license
 ([permissions.md](permissions.md)).
 
+The files it has in common with Halo 2 mode, byte for byte, are kept once, in
+`port/linux/game/halo2`: the units are the ones tagged `ark` in
+`tools/modules.txt`, and its headers are found there after every other
+folder. A file the two have changed apart stays in each folder.
+
 Project Ark (Halo 3), the `halo3` id, finds the player's own Halo 3 maps
 (the Xbox 360 disc's or MCC's) but loads nothing of them yet: what is in, how
 to try it, and where its Halo 3 knowledge comes from:

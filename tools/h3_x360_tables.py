@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""h3_x360_tables.py: writes port/linux/game/ark/h3_x360_tags.inc, the tables that
+"""h3_x360_tables.py: writes port/linux/game/halo2/h3_x360_tags.inc, the tables that
 rebuild an Xbox 360 Halo 3 tag (big-endian, the retail disc's layout, build
 11855) in MCC's layout (little-endian), the one h3_level.c and the other h3_*
 makers read.
@@ -16,7 +16,7 @@ The table checked in is fd14ef3's; to make it again:
 
   git clone https://github.com/XboxChaos/Assembly && git -C Assembly checkout fd14ef3
   ASSEMBLY_COMMIT=fd14ef3 python3 tools/h3_x360_tables.py Assembly/src/Assembly/Plugins \
-      port/linux/game/ark/h3_x360_tags.inc
+      port/linux/game/halo2/h3_x360_tags.inc
 
 and the file comes out byte for byte the same.
 
@@ -25,7 +25,7 @@ the root and each tag block. What MCC has and the 360 does not is left zero
 (MCC's 64-bit runtime pointers, its added blocks); what the 360 has and MCC
 does not is dropped.
 
-  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/ark/h3_x360_tags.inc [--report]
+  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/halo2/h3_x360_tags.inc [--report]
 """
 import difflib
 import os

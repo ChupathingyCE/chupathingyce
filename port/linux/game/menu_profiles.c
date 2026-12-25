@@ -39,7 +39,6 @@ choice.
 #ifdef HALO_GUIDE
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/ui_widget.h"
@@ -56,6 +55,7 @@ choice.
 #include <stdio.h>
 #include <string.h>
 
+unsigned long system_milliseconds(void);
 void platform_log(char const *format, ...);
 
 enum
@@ -101,7 +101,6 @@ enum
 #define DIALOG_HEADER_Y 180.0f
 #define DIALOG_TEXT_X 205.0f
 #define DIALOG_TEXT_Y 212.0f
-#define DIALOG_LINE 21.0f
 #define BUTTON_X 194.0f
 #define BUTTON_Y 309.0f
 #define BUTTON_WIDTH 128.0f
@@ -109,7 +108,6 @@ enum
 #define COLOR_TEXT 0x2896FFFF
 #define COLOR_WHITE 0xFFFFFFFF
 #define COLOR_BUTTON_TEXT 0xCCCCCCFF
-#define COLOR_SHADOW 0x000000B0
 /* a card's name, and the panel's values (the Xbox card's pale blue) */
 #define COLOR_NAME 0x58B8FFFF
 #define COLOR_VALUE 0xBDDFFFFF
@@ -124,10 +122,6 @@ enum
 #define SPARTAN_EMPTY 18
 
 #define HEADER "pc\\main_menu\\player_profiles_select\\header_select_profile"
-/* the widgets the screen of widgets draws its text with (chupathingy/
-profiles.xml, ce/main_menu.player_profiles_select.xml) */
-#define PROFILES "pc\\chupathingy\\profiles\\"
-#define SELECT "pc\\main_menu\\player_profiles_select\\"
 #define LEVELS_LIST "pc\\main_menu\\map_list"
 #define DIFFICULTIES_LIST "pc\\main_menu\\player_profiles_select\\difficulty_names"
 #define CAPTIONS_LIST "pc\\strings\\common_button_captions"

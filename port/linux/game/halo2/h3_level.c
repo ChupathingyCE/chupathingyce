@@ -450,6 +450,7 @@ struct shader
 	boolean env_terrain;        /* (h3t4_terrain_cube_shader) its reflection a terrain's static cube, its strength in the cube */
 	/* (h3_tex4.inc) its record + 1 (0 none): drawn per pixel from its textures as stored */
 	short t4_record_plus_one;
+	short sky_maps_plus_one;    /* (h3_sky_maps.inc) a sky layer's record + 1 (0 none): its maps past the base drawn per pixel, sliding */
 	short sky_layer;            /* (the sky model's) its atmosphere: h3_frame.h's H3_SKY_LAYER_* */
 	short sky_light_index;      /* (a sky's lit layer whose map holds no light) its light in the frame's sky_layer_lights, 0 none */
 	float sky_light_sum[4];     /* its vertices' colours, summed, and their number */
@@ -504,6 +505,8 @@ struct bitmap
 	boolean not_colour;          /* (a terrain's blend map) weights, not colours: no curve */
 	boolean product;             /* a render method's albedo made one map (bitmap_product_write): sources base, detail, detail 2; source_scales their scales over the base's; product_option its albedo option */
 	short product_option;
+	boolean product_base;        /* (h3_sky_maps.inc) a sky layer's product of its base map alone: its other maps are drawn with it, each by its own transform */
+	short sky_maps_plus_one;     /* (product_base) that layer's record + 1 */
 	boolean sky_added;           /* (render-distance round) a sky's additive layer's product: its colour times its alpha */
 	boolean sky_layer;           /* (combined build) a sky's blended layer's product: its alpha kept only if its base map has one */
 	float channel_tints[2][3];   /* (product option 103, 3-channel self-illumination: channels b and c; a in product_tint) */
@@ -557,6 +560,10 @@ struct build;
 /* (h3_object_light.c: HALO_H3_OBJ_MATERIALS and a part's switch) */
 int h3_obj8_on(char const *name);
 H3_ALIGN static boolean h3t4_wanted(void);
+H3_ALIGN static long h3sm_layer(struct build *build, unsigned long postprocess, long template_tag, char const *name, int option,
+	char const *base_name, char const *detail_name, char const *detail2_name, float const *base_scale, long blend_mode, boolean added);
+H3_ALIGN static void h3sm_alpha_one(long record, boolean alpha_one);
+H3_ALIGN static void h3sm_shader_write(unsigned char *schi, struct shader const *s);
 H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name);
 H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name,
 	unsigned long group_tag, int albedo);
@@ -3344,6 +3351,19 @@ H3_ALIGN static boolean image_encode_sky(struct build const *build, unsigned cha
 	return image_encode(rgba, w, h, out, out_size, format, mipmaps);
 }
 
+/* a sky layer's base kept alone (bitmap_product_base): a small smooth map drawn many times its size and multiplied
+by its details per pixel (h3_sky_maps.inc), where a block encoding's 4 x 4 texel steps show as squares - as stored,
+not encoded */
+H3_ALIGN static boolean image_encode_layer_base(struct build const *build, unsigned char *rgba, unsigned long w, unsigned long h,
+	unsigned char **out, unsigned long *out_size, unsigned short *format, unsigned short *mipmaps)
+{
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	if (image_encode_argb(rgba, w, h, out, out_size, format, mipmaps))
+		return TRUE;
+#endif
+	return image_encode_sky(build, rgba, w, h, out, out_size, format, mipmaps);
+}
+
 /* a bitmap made here: the sky dome's gradient (4 x 64: zenith at the top,
 the horizon at the bottom, then the haze below it), DXT1, written once the
 pages are read */
@@ -3690,11 +3710,11 @@ H3_ALIGN static void splash_read(struct build *build, int kind, char const *name
 			short environment = h3_cache_read16(cache, system + H3FXT_SYSTEM_ENVIRONMENT);
 			boolean inherit = (h3_cache_read16(cache, system + H3FXT_SYSTEM_FLAGS) & 0x40) != 0;
 
-			if ((no_air && environment == 1) || !h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, H3FXT_EMITTER_SIZE, &emitters, &emitters_at))
+			if ((no_air && environment == 1) || !h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, h3fxt_emitter_size(cache), &emitters, &emitters_at))
 				continue;
 			for (k = 0; k < emitters && s.emitter_count < H3_WATER_SPLASH_EMITTERS; k++)
 			{
-				unsigned long a = emitters_at + H3FXT_EMITTER_SIZE * k;
+				unsigned long a = emitters_at + h3fxt_emitter_size(cache) * k;
 				struct h3_water_emitter *m = &s.emitters[s.emitter_count];
 				struct h3fxt_emitter emitter;
 
@@ -3727,7 +3747,7 @@ H3_ALIGN static void splash_read(struct build *build, int kind, char const *name
 
 					if (template_tag != NONE && h3_cache_tag_get(cache, template_tag, &template_t) && template_t.address)
 						splash_movement(cache, template_t.address + 0x14, &m->gravity, &m->drag);
-					splash_movement(cache, a + H3FXT_EMITTER_MOVEMENTS, &m->gravity, &m->drag);
+					splash_movement(cache, a + h3fxt_emitter_at(H3FXT_EMITTER_MOVEMENTS), &m->gravity, &m->drag);
 				}
 				platform_log("h3 water: splash %s: %s emitter %ld shape %d env %d billboard %d%s%s%s: start %s rate %s life %s radius %s "
 					"angle %s speed %s size %s scale %s alpha %s black %s; gravity %.2f drag %.2f delay %.2f, sprite %ld (%d sprites)",
@@ -5500,6 +5520,51 @@ over the base's; NONE when its option is not one of these: 0 default (base
 x detail x 4.59, alpha their product), 1 detail blend (the details blended
 by the base's alpha), 7 two detail and 9 two detail black point (base x
 detail x detail 2 x 4.59 squared; 9's alpha the base's black point) */
+/* a sky layer's product of its base map alone (h3_sky_maps.inc): the base as the product's rule takes it, its alpha
+kept. The layer's other maps are not in it - each is drawn with it by its own transform, sampler and animation.
+One a layer: the make tells its record what it found of the base's alpha */
+H3_ALIGN static long bitmap_product_base(struct build *build, int option, long base_tag, long record)
+{
+	struct bitmap *b;
+	long index, source;
+	int i;
+
+	if (getenv("HALO_H3_NO_PRODUCT") || base_tag == NONE || record == NONE)
+		return NONE;
+	source = bitmap_for_mode(build, base_tag, 2);
+	if (source == NONE)
+		return NONE;
+	b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
+	if (!b)
+		return NONE;
+	build->bitmaps = b;
+	index = build->bitmap_count++;
+	b = &build->bitmaps[index];
+	memset(b, 0, sizeof(*b));
+	b->h3_tag = NONE;
+	b->composite = TRUE;
+	b->product = TRUE;
+	b->product_base = TRUE;
+	b->sky_maps_plus_one = (short)(record + 1);
+	b->product_option = (short)option;
+	b->page = NONE;
+	b->scale_source = NONE;
+	b->shader = NONE;
+	for (i = 0; i < 4; i++)
+		b->detail_sources[i] = NONE;
+	b->sources[0] = source;
+	b->sources[1] = b->sources[2] = NONE;
+	b->sources[3] = base_tag;
+	b->sources[4] = b->sources[5] = NONE;
+	for (i = 0; i < 4; i++)
+		b->source_scales[i] = 1.0f;
+	b->product_tint[0] = b->product_tint[1] = b->product_tint[2] = 1.0f;
+	b->needs_alpha = TRUE;
+	build->bitmaps[source].needs_alpha = TRUE;
+	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s base %ld", tag_short_name(h3_cache_tag_name(build->cache, base_tag)), record);
+	return index;
+}
+
 H3_ALIGN static long bitmap_product(struct build *build, int option, long base_tag, float const *base_scale, long detail_tag,
 	float const *detail_scale, long detail2_tag, float const *detail2_scale)
 {
@@ -5523,8 +5588,8 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	{
 		struct bitmap const *o = &build->bitmaps[i];
 
-		if (o->product && o->product_option == option && option < 100 && o->sources[3] == base_tag && o->sources[4] == detail_tag &&
-			o->sources[5] == (option ? detail2_tag : NONE))
+		if (o->product && !o->product_base && o->product_option == option && option < 100 && o->sources[3] == base_tag &&
+			o->sources[4] == detail_tag && o->sources[5] == (option ? detail2_tag : NONE))
 		{
 			return i;
 		}
@@ -6933,8 +6998,15 @@ flash_done:
 
 		if (illum_tag != NONE && bitmap_is_real(build, illum_tag))
 		{
-			long product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
+			/* (its detail drawn with it, sliding: h3_sky_maps.inc) */
+			long maps_record = option == 100 && !build->menu_level ? h3sm_layer(build, postprocess, template_tag, name, 100, "self_illum_map",
+				"self_illum_detail_map", NULL, illum_scale, blend_mode, FALSE) : NONE;
+			long product = maps_record != NONE ? bitmap_product_base(build, option, illum_tag, maps_record) : NONE;
 
+			if (product != NONE)
+				build->shaders[build->shader_count].sky_maps_plus_one = (short)(maps_record + 1);
+			else
+				product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
 			s = &build->shaders[build->shader_count];
 			if (product != NONE)
 			{
@@ -7032,8 +7104,25 @@ flash_done:
 		/* (two detail overlay: its details' blend (here the first detail) times the overlay - made as option 7,
 		base x detail x overlay; without an overlay as option 1) */
 		boolean with_overlay = overlay_tag != NONE && bitmap_is_real(build, overlay_tag);
-		long product = bitmap_product(build, sky_layer && option == 6 ? (with_overlay ? 7 : 1) : option, base_tag, base_scale, detail_tag,
-			detail_scale, with_overlay ? overlay_tag : detail2_tag, with_overlay ? overlay_scale : detail2_scale);
+		int made_option = sky_layer && option == 6 ? (with_overlay ? 7 : 1) : option;
+		long second_tag = with_overlay ? overlay_tag : detail2_tag;
+		/* (a level's sky layer whose albedo has more than its base map - clouds: a still shape times one or two details
+		that slide, each by its own scale and period. Made one map they stood still, the shape was read without
+		filtering at the details' size (steps), and details whose repeats do not divide each other's were cut at the
+		map's edge (seams). Its base is made alone and the others are drawn with it: h3_sky_maps.inc.
+		HALO_H3_SKY_MAPS=0: one map, as before) */
+		long maps_record = strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && t.group_tag == 'rmsh' && !build->menu_level &&
+			(made_option == 0 || made_option == 1 || made_option == 7 || made_option == 9) && bitmap_is_real(build, detail_tag) &&
+			(made_option == 0 || second_tag != NONE) ?
+			h3sm_layer(build, postprocess, template_tag, name, made_option, "base_map", "detail_map",
+				made_option == 0 ? NULL : with_overlay ? "detail_map_overlay" : "detail_map2", base_scale, blend_mode, sky_layer && blend_mode == 1) : NONE;
+		long product = maps_record != NONE ? bitmap_product_base(build, made_option, base_tag, maps_record) : NONE;
+
+		if (product != NONE)
+			build->shaders[build->shader_count].sky_maps_plus_one = (short)(maps_record + 1);
+		else
+			product = bitmap_product(build, made_option, base_tag, base_scale, detail_tag, detail_scale, second_tag,
+				with_overlay ? overlay_scale : detail2_scale);
 
 		if (product != NONE && sky_layer)
 		{
@@ -15041,6 +15130,7 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 static long h3o8_asking_object = NONE;
 #include "h3_tex4.inc"
 #include "h3_obj8.inc"
+#include "h3_sky_maps.inc"
 #include "h3_cube.inc"
 
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
@@ -16349,7 +16439,8 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			if ((float)sum > build->sky_light)
 				build->sky_light = (float)sum;
 		}
-		if (image_encode_sky(build, b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
+		if (b->product_base ? image_encode_layer_base(build, b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps) :
+			image_encode_sky(build, b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
 		{
 			if (b->flash > 0 && b->flash <= h3_menu_flash_count)
 				h3_menu_flashes[b->flash - 1].argb = format == 11;
@@ -17736,6 +17827,8 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				platform_log("h3 level: %s: a sky layer whose map has no alpha (%.3f..%.3f): drawn as before", b->path, lowest, highest);
 		}
 		sky_alpha_empty = b->sky_layer && !alpha_real;
+		if (b->product_base && b->sky_maps_plus_one)
+			h3sm_alpha_one(b->sky_maps_plus_one - 1, sky_alpha_empty);
 	}
 	for (y = 0; y < h; y++)
 	{
@@ -17749,7 +17842,20 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				kept_sample(detail, u * b->source_scales[0], v * b->source_scales[1], d);
 			if (detail2)
 				kept_sample(detail2, u * b->source_scales[2], v * b->source_scales[3], d2);
-			switch (b->product_option)
+			if (b->product_base)
+			{
+				/* (the base alone, at its own size, texel for texel: its light and tint as the product's rule gives the
+				base - a self-illumination's colour and intensity (100), the menu's light -, its alpha kept. The other
+				maps and the detail multiplier are the draw's: h3_sky_maps.inc) */
+				for (k = 0; k < 3; k++)
+				{
+					o[k] = c[k] * (b->product_option >= 100 ? b->product_tint[k] : 1.0f);
+					if (b->product_option == 0 && b->product_light[0] > 0.0f)
+						o[k] *= b->product_light[k];
+				}
+				o[3] = b->product_option >= 100 ? 1.0f : c[3];
+			}
+			else switch (b->product_option)
 			{
 			case 106:
 				/* (a plasma self-illumination: bitmap_plasma. A colour's texel is read as light, the square of what the map holds; a noise is a plain number) */
@@ -18009,7 +18115,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 			}
 			if (sky_alpha_empty)
 				o[3] = 1.0f;
-			else if (b->sky_added)
+			else if (b->sky_added && !b->product_base)
 				for (k = 0; k < 3; k++)
 					o[k] *= o[3] < 0.0f ? 0.0f : o[3] > 1.0f ? 1.0f : o[3];
 			for (k = 0; k < 3; k++)
@@ -18086,7 +18192,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 	}
 	/* (the layered Earth - a dim smooth glow - not DXT1: its 5-6 bit steps came out a pattern of
 	dark squares over the oceans under the hologram's gain) */
-	if ((b->product_option < 100 || b->product_option == 105 || b->flash || b->layer_count > 1 ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
+	if ((b->product_base ? image_encode_layer_base(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : b->product_option < 100 || b->product_option == 105 || b->flash || b->layer_count > 1 ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
 	{
 		if (b->flash > 0 && b->flash <= h3_menu_flash_count)
 			h3_menu_flashes[b->flash - 1].argb = format == 11;
@@ -29343,6 +29449,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 			transparent_shader_write(wr->pt, root, bitmap, s->blend, s->water, s->water ? s->base_scale[0] : 1.0f, s->slide_period,
 				s->detail != NONE && (s->detail_added || s->detail_slide[0] != 0.0f || s->detail_slide[1] != 0.0f) ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL,
 				s->detail_scale, s->detail_slide, s->detail_added, build->menu_level ? 0 : sky_map_clamps(s));
+			h3sm_shader_write(wr->pt->b.failed ? NULL : region_at(wr->pt, root), s);
 			/* (alpha tested, shader_transparent_chicago's flag 0: the main menu's decorators) */
 			if (s->alpha_tested && !wr->pt->b.failed)
 				write16(region_at(wr->pt, root + 0x28), (s->blend & 0x100 ? 1 << 2 : 0) | 1);

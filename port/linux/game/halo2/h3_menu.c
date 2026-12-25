@@ -2496,6 +2496,9 @@ static FILE *host_fopen(char const *path, char const *mode)
 default one, which has no folder) */
 static boolean profile_path(char *path, size_t size, int place)
 {
+	/* (the profile folder last found: with none in use, the engine forgets the one last used each time a level loads -
+	player_ui_remember_player1_profile -, and the front end's own level, read just after, then fell back to the defaults) */
+	static char known_directory[300];
 	long profile_index = player_ui_get_active_player_profile_index(0);
 	char directory[300];
 	char const *folder;
@@ -2506,7 +2509,11 @@ static boolean profile_path(char *path, size_t size, int place)
 	directory[0] = 0;
 	if (place)
 		profile_index = NONE;
-	if (profile_index != NONE && player_profile_get_enclosing_directory_path(profile_index, directory) && (n = strlen(directory)) > 0)
+	if (profile_index != NONE && player_profile_get_enclosing_directory_path(profile_index, directory) && directory[0])
+		snprintf(known_directory, sizeof(known_directory), "%s", directory);
+	else
+		snprintf(directory, sizeof(directory), "%s", place ? "" : known_directory);
+	if (!place && (n = strlen(directory)) > 0)
 	{
 		snprintf(path, size, "%s%shalo3_profile.txt", directory, directory[n - 1] == '\\' || directory[n - 1] == '/' ? "" : "\\");
 		return TRUE;
@@ -2901,6 +2908,40 @@ boolean h3_menu_crouch_toggles(void)
 	if (!h3p.read)
 		profile_read();
 	return h3p.options[_h3m_slot_controls][5] == H3M_CROUCH_TOGGLE;
+}
+
+/* SCREEN BRIGHTNESS for the basic front end (h3_menu_basic.c: files without mainmenu.map have no settings pane):
+the step in force, 0 darkest to 4 brightest, 2 the picture as drawn; delta moves it one step (round, as the pane's
+spinner goes) and keeps it with Halo 3's settings, as the settings pane does. NONE while Halo 3 is not the game
+being played. Read again once another profile plays (the basic front end's PROFILE row), so one profile's settings
+are never saved over another's */
+int h3_menu_brightness_step(int delta)
+{
+	static boolean read_once;
+	static long read_for;
+	short *brightness = &h3p.options[_h3m_slot_display][1];
+	long profile_index;
+	short wanted;
+
+	if (!halo3_mode_active())
+		return NONE;
+	profile_index = player_ui_get_active_player_profile_index(0);
+	if (!h3p.read || !read_once || profile_index != read_for)
+	{
+		profile_read();
+		read_once = TRUE;
+		read_for = profile_index;
+	}
+	wanted = (short)((*brightness + (delta < 0 ? 4 : delta > 0 ? 1 : 0)) % 5);
+	if (wanted != *brightness)
+	{
+		*brightness = wanted;
+		game_settings_apply();
+		profile_save();
+		/* (a profile made for the save is the one these settings are now read for) */
+		read_for = player_ui_get_active_player_profile_index(0);
+	}
+	return *brightness;
 }
 
 static unsigned long profile_color(short row)
@@ -3698,6 +3739,8 @@ static void named_string(struct h3_cache *cache, struct h3m_screen const *screen
 }
 
 static void screen_open(short screen, short focus);
+static boolean h3o_network_accept(short focus);
+static void h3o_live_gone(void);
 
 static void h3m_load(void)
 {
@@ -4035,6 +4078,29 @@ static void h3m_load(void)
 			platform_log("h3 menu: back to the custom games lobby (%s)", h3o.network == H3_NET_LOCAL ? "local" : "system link");
 		}
 	}
+	/* (loaded again under XBOX LIVE GAMES: a join its host refused once connected - its files, full - sends this
+	machine through this engine's main menu, and the front end's level is loaded anew at its main menu. The list
+	again, with why, as it was left - or as the lobby's game going would have left it) */
+	if (h3m.loaded && h3m.depth == 1 && (h3o.live_gone_said || (h3o.live && !h3_net_lobby_kept(NULL))))
+	{
+		char said[sizeof(h3o.live_note)];
+		boolean was_said = h3o.live_gone_said;
+
+		snprintf(said, sizeof(said), "%s", h3o.live_note);
+		screen_open(_h3m_screen_lobby, _h3m_lobby_start);
+		if (was_said)
+		{
+			screen_open(_h3m_screen_network, 0);
+			h3o_network_accept(0);
+			snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", said);
+			h3o.live_note_row = NONE;
+			h3o.live_gone_said = TRUE;
+		}
+		else
+			h3o_live_gone();
+		h3m.leaving = NONE;
+		platform_log("h3 menu: back to XBOX LIVE GAMES (%s)", h3o.live_note);
+	}
 	appearance_apply();
 	platform_log("h3 menu: %ld animations, %ld collections", h3m.animation_count, h3m.collection_count);
 	platform_log("h3 menu: %s: %ld textures, %ld camera points, %ld text colours", h3m.loaded ? "Halo 3's front end" : "not read: this engine's menus",
@@ -4068,23 +4134,17 @@ static int wide_compare(wchar_t const *a, wchar_t const *b)
 	return (int)*a - (int)*b;
 }
 
+/* (the lobby not shown - custom games' or Forge's - keeps its own map: lobby_map_for) */
+static short h3m_map_other = -1;
 static short map_order[NUMBEROF(h3m_maps)];
 static short map_order_count;
 static boolean map_order_made;
 
-/* whether a map is listed: the disc's always (as before), a map pack's level when its map is in the folder */
+/* whether a map is listed: its map is in the folder and is one of the files in use (halo2_mode.c) - the disc's levels
+too, which were listed unseen: a folder may lack one, or hold the other set's (MCC's map in a folder of the disc's) */
 static boolean map_installed(short map)
 {
-	char path[512];
-	FILE *file;
-
-	if (map < H3M_DISC_MAPS)
-		return TRUE;
-	snprintf(path, sizeof(path), "%s%s.map", H3_MAPS_FOLDER, h3m_maps[map]);
-	if (!(file = fopen(path, "rb")))
-		return FALSE;
-	fclose(file);
-	return TRUE;
+	return halo2_mode_multiplayer_map(h3m_maps[map]);
 }
 
 /* the maps listed, in their names' order */
@@ -4108,7 +4168,24 @@ static short map_rows(void)
 			}
 		map_order_made = h3m.map_names[0][0] != 0;
 		if (map_order_made)
-			platform_log("h3 menu: %d maps listed (%d of the map packs')", (int)map_order_count, (int)(map_order_count - H3M_DISC_MAPS));
+		{
+			short disc = 0;
+			boolean listed = FALSE, other_listed = FALSE;
+
+			for (k = 0; k < map_order_count; k++)
+			{
+				disc += map_order[k] < H3M_DISC_MAPS;
+				listed |= map_order[k] == h3m.map;
+				other_listed |= map_order[k] == h3m_map_other;
+			}
+			platform_log("h3 menu: %d maps listed (%d of the disc's %d, %d of the map packs')", (int)map_order_count, (int)disc,
+				(int)H3M_DISC_MAPS, (int)(map_order_count - disc));
+			/* (the lobbies' maps, the custom games' and Forge's: listed ones) */
+			if (map_order_count > 0 && !listed)
+				h3m.map = map_order[0];
+			if (map_order_count > 0 && h3m_map_other >= 0 && !other_listed)
+				h3m_map_other = map_order[0];
+		}
 	}
 	return map_order_count;
 }
@@ -5764,6 +5841,8 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 				if (h3o.live_list && h3o.online[row].bots > 0)
 					snprintf(line + strlen(line), sizeof(line) - strlen(line), "  +%d bot%s", (int)h3o.online[row].bots,
 						h3o.online[row].bots == 1 ? "" : "s");
+				if (h3o.live_list && h3o.online[row].locked)
+					snprintf(line + strlen(line), sizeof(line) - strlen(line), "  (password)");
 				for (j = 0; line[j] && n < (long)NUMBEROF(variant) - 1; j++)
 					variant[n++] = (wchar_t)line[j];
 				variant[n] = 0;
@@ -6923,7 +7002,6 @@ static short scene_of_stack(void);
 /* (the custom games lobby and the Forge lobby keep a map each - a new profile's The Pit and Construct, as
 Xenia shows them: h3m.map is the shown lobby's, the other's kept here, swapped as Forge's lobby is opened or left for the
 custom games') */
-static short h3m_map_other = -1;
 static boolean h3m_map_forge;
 
 static void lobby_map_for(short screen)
@@ -6931,6 +7009,9 @@ static void lobby_map_for(short screen)
 	boolean forge = screen == _h3m_screen_lobby_forge;
 	short k, t;
 
+	/* (a lobby's map is a listed one: the list, made here if not yet, moves it when it is not) */
+	if (screen == _h3m_screen_lobby || forge)
+		map_rows();
 	if ((screen != _h3m_screen_lobby && !forge) || forge == h3m_map_forge)
 		return;
 	if (h3m_map_other < 0)
@@ -6939,6 +7020,9 @@ static void lobby_map_for(short screen)
 		for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
 			if (!strcmp(h3m_maps[k], "construct"))
 				h3m_map_other = k;
+		/* (a listed one, where Construct is not) */
+		if (!map_installed(h3m_map_other) && map_rows() > 0)
+			h3m_map_other = map_order[0];
 	}
 	t = h3m.map;
 	h3m.map = h3m_map_other;
@@ -7171,6 +7255,7 @@ static boolean h3o_network_accept(short focus)
 		}
 		h3o.sub = NONE;
 		h3o.live_list = TRUE;
+		h3o.live_gone_said = FALSE;
 		h3o.online_at = 0;
 		h3o.live_note[0] = 0;
 		h3o.live_note_row = NONE;
@@ -7243,9 +7328,35 @@ static boolean h3o_browser_accept(short focus)
 	return TRUE;
 }
 
+/* an Xbox LIVE lobby's game is gone - its host left, the join refused or not reached -: XBOX LIVE GAMES again, its line
+saying why (the host's refusal or this machine's own check's - full, another version, its files -, as Halo 2's join
+says it). Its screen is the custom games lobby */
+static void h3o_live_gone(void)
+{
+	char const *refusal = h3_net_join_refusal();
+	char line[sizeof(h3o.live_note)];
+
+	snprintf(line, sizeof(line), "%s", refusal[0] ? refusal : h3o.live_reached ? "The game is no longer available." :
+		"That game could not be joined.");
+	h3o.live = FALSE;
+	h3o.network = H3_NET_LOCAL;
+	h3o.start_pending = FALSE;
+	platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
+	screen_open(_h3m_screen_network, 0);
+	h3o_network_accept(0);
+	snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
+	h3o.live_note_row = NONE;
+	/* (the list says why: said again if the front end's level is loaded again under it, h3m_load) */
+	h3o.live_gone_said = TRUE;
+}
+
 /* (each frame) LOCAL's START GAME waiting for its players; SYSTEM LINK GAMES' rows */
 static void h3o_update(short screen)
 {
+	h3o_online_follow(screen == _h3m_screen_browser && h3o.live_list);
+	/* (the list left: its reason is no longer said again) */
+	if (h3o.live_gone_said && !(screen == _h3m_screen_browser && h3o.live_list))
+		h3o.live_gone_said = FALSE;
 	if (h3o.start_pending)
 	{
 		struct h3_net_player players[16];
@@ -7305,20 +7416,7 @@ static void h3o_update(short screen)
 	}
 	if (h3o.live && screen == _h3m_screen_lobby && !h3_net_lobby_kept(NULL))
 	{
-		/* (never reached: the host's refusal said - another version, full, files -, as Halo 2's join says it) */
-		char const *refusal = !h3o.live_reached ? network_game_client_refusal() : "";
-		char line[96];
-
-		snprintf(line, sizeof(line), "%s", h3o.live_reached ? "The game is no longer available." : refusal && refusal[0] ? refusal :
-			"That game could not be joined.");
-		h3o.live = FALSE;
-		h3o.network = H3_NET_LOCAL;
-		h3o.start_pending = FALSE;
-		platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
-		screen_open(_h3m_screen_network, 0);
-		h3o_network_accept(0);
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
-		h3o.live_note_row = NONE;
+		h3o_live_gone();
 		return;
 	}
 	/* (XBOX LIVE GAMES' join asked for and not begun - internet play off, the invite cut short -: said) */
@@ -7926,6 +8024,7 @@ void h3_menu_update(void)
 	h3_net_update();
 	if (!h3_menu_scene())
 	{
+		h3o_online_follow(FALSE);
 		h3_frame_screen_effect_set(NULL);
 		/* (a level started without the menu - HALO_H3_START_MISSION, a map asked for -: the saved
 		settings read and set in the game all the same - brightness, subtitles, crouch; before, the defaults) */
@@ -7991,11 +8090,37 @@ void h3_menu_update(void)
 		return;
 	rows = screen_row_count(screen);
 	scripted = test_press();
+	/* (XBOX LIVE GAMES' password line: the keyboard types it; left with the list) */
+	if (h3o.password.on && (screen != _h3m_screen_browser || !h3o.live_list))
+		h3_net_password_close(&h3o.password);
+	if (h3o.password.on)
+		h3_net_password_keys(&h3o.password);
 	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
 	{
 		if (!pressed((short)input, now) && scripted != input)
 			continue;
 		h3m_idle_since = now;
+		/* (a password being typed: up and down change its caret's character, left and right move the caret, A tries it,
+		B leaves the line; no other button is a menu's - the keyboard's X, E and Q are letters of it) */
+		if (h3o.password.on)
+		{
+			if (input == _h3m_up || input == _h3m_down)
+				h3_net_password_letter(&h3o.password, (short)(input == _h3m_up ? 1 : -1));
+			else if (input == _h3m_left || input == _h3m_right)
+				h3_net_password_move(&h3o.password, (short)(input == _h3m_left ? -1 : 1));
+			else if (input == _h3m_back)
+				h3_net_password_close(&h3o.password);
+			else if (input == _h3m_accept)
+			{
+				sound_play(accept() ? H3_MENU_SOUND_ACCEPT : H3_MENU_SOUND_ERROR);
+				return;
+			}
+			else
+				continue;
+			sound_play(input == _h3m_back ? H3_MENU_SOUND_BACK : input == _h3m_left || input == _h3m_right ? H3_MENU_SOUND_CURSOR_HORIZONTAL :
+				H3_MENU_SOUND_CURSOR);
+			break;
+		}
 		switch (input)
 		{
 		/* (Halo 3's interface sounds, one for every action: the cursor's, A, B, Start, and the
