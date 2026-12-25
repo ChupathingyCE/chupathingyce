@@ -303,6 +303,14 @@ static struct
 	struct social_presence presence;
 	int presence_logged;
 
+	/* appearance sync (browser_appearance_*): the request the game asked
+	for (its JSON members), whether it is out, and its answer once in */
+	char appearance_fields[1024];
+	int appearance_wanted;
+	int appearance_done;
+	int appearance_status;
+	char appearance_answer[4096];
+
 	/* the Guide's friends (browser_social_*): where the game says the
 	player is, and when it last said so; the schedule; the state (made the
 	first time the game says) and its serial; the action asked for and
@@ -2096,6 +2104,56 @@ static void check_profile(void)
 	pthread_mutex_unlock(&browser_lock);
 }
 
+#ifndef HALO_CONSOLE_NO_GUIDE
+int browser_appearance_send(const char *fields)
+{
+	int sent = 0;
+
+	pthread_once(&browser_once, start_thread);
+	read_profile_file();
+	pthread_mutex_lock(&browser_lock);
+	if (!browser.appearance_wanted && fields && strlen(fields) < sizeof(browser.appearance_fields))
+	{
+		snprintf(browser.appearance_fields, sizeof(browser.appearance_fields), "%s", fields);
+		browser.appearance_wanted = 1;
+		browser.appearance_done = 0;
+		sent = 1;
+	}
+	pthread_mutex_unlock(&browser_lock);
+	return sent;
+}
+
+int browser_appearance_answer(int *status, char *text, int size)
+{
+	int done;
+
+	pthread_mutex_lock(&browser_lock);
+	done = browser.appearance_wanted && browser.appearance_done;
+	if (done)
+	{
+		*status = browser.appearance_status;
+		snprintf(text, (size_t)size, "%s", browser.appearance_answer);
+		browser.appearance_wanted = browser.appearance_done = 0;
+	}
+	pthread_mutex_unlock(&browser_lock);
+	return done;
+}
+#else
+int browser_appearance_send(const char *fields)
+{
+	(void)fields;
+	return 0;
+}
+
+int browser_appearance_answer(int *status, char *text, int size)
+{
+	(void)status;
+	(void)text;
+	(void)size;
+	return 0;
+}
+#endif
+
 int browser_profile_linked(char *handle, int size)
 {
 	int linked;
@@ -3743,6 +3801,50 @@ and the invite itself only to those allowed to join. Nothing in the menus,
 only this copy's own player key, nothing about other players. The site
 keeps it in memory only, with no address. */
 
+/* ---------- appearance sync (the browser thread)
+
+The game's request to /v1/game/appearance (delta_appearance.h), sent with
+this copy's own key or device token as the other game profile requests are,
+one at a time; its answer kept for the game to take. Only for a copy that
+counts for a Delta profile; debug.txt says the status, never the look. */
+
+static void update_appearance(void)
+{
+	static char response[sizeof(browser.appearance_answer)];
+	char fields[sizeof(browser.appearance_fields)], error[256];
+	int status, no_key, linked;
+
+	pthread_mutex_lock(&browser_lock);
+	linked = browser.profile_linked || (browser.game_profile_has && browser.game_profile.linked);
+	if (!browser.appearance_wanted || browser.appearance_done)
+	{
+		pthread_mutex_unlock(&browser_lock);
+		return;
+	}
+	memcpy(fields, browser.appearance_fields, sizeof(fields));
+	if (!linked)
+	{
+		/* (no profile: nothing sent, the game told so) */
+		browser.appearance_status = 0;
+		browser.appearance_answer[0] = 0;
+		browser.appearance_done = 1;
+		pthread_mutex_unlock(&browser_lock);
+		return;
+	}
+	pthread_mutex_unlock(&browser_lock);
+	response[0] = 0;
+	status = game_request("/v1/game/appearance", fields, response, sizeof(response), error, sizeof(error), &no_key);
+	if (no_key)
+		status = 0;
+	pthread_mutex_lock(&browser_lock);
+	browser.appearance_status = status;
+	snprintf(browser.appearance_answer, sizeof(browser.appearance_answer), "%s", status ? response : "");
+	browser.appearance_done = 1;
+	pthread_mutex_unlock(&browser_lock);
+	if (status != 200)
+		platform_log("Delta appearance: the site answered %d", status);
+}
+
 /* the game says it is playing this often (discord_game.c, once a second):
 quiet longer, and it no longer is */
 #define PRESENCE_SAID_TIMEOUT 5000
@@ -4788,6 +4890,7 @@ static void *browser_thread(void *unused)
 			{
 				update_presence();
 				update_social();
+				update_appearance();
 				update_party();
 				update_match();
 			}

@@ -33,7 +33,7 @@ Numbers are kept forever and never reused (the registry's `titles`).
 | # | Key | Service | Today | Next |
 | --- | --- | --- | --- | --- |
 | 1 | `titles` | Titles: numbers, names, what each can do | live | |
-| 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live | per-title settings on the profile |
+| 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live; Halo 2 and Halo 3 looks kept on the profile ([appearance sync](#appearance-sync)) | Halo 1's colors on the profile |
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
 | 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title (no activity sent yet) | presence without a game ("Halo 2 · Campaign") |
@@ -99,6 +99,27 @@ of a planned service (and anything under it) answers 501 with
 `{"error": "<the not_yet line>", "reason": "not_yet", "service": "<key>"}`;
 an unknown path still answers 404. `version` changes only if the shape
 does; new members may be added and readers skip what they don't know.
+
+## Appearance sync
+
+Each title's look is kept on the Delta profile, so it comes back on any
+device the profile signs in on (delta_services/delta_appearance.c, and
+game/halo2/appearance_sync.c for Halo 2 and Halo 3).
+
+- **On the device** it stays where it is: the profile's `titles.txt`
+  (Halo 2's `appearance`, Halo 3's `model`, `armor`, `colors` and
+  `emblem`), plus `synced <serial>` and `edited 1` per title.
+- **On the site** one look per profile and title, with a serial:
+  `POST /v1/game/appearance` with the copy's key or device token. `{}`
+  reads every title's `{"title", "serial", "look"}`; `{"title",
+  "base_serial", "look"}` saves one, taken only on the site's current
+  serial (409 with the newer look otherwise, which wins).
+- An edit is kept at once and goes up a few seconds later. Looks are read
+  again every few minutes in the menus. No profile, no Delta profile or
+  internet play off: nothing is sent, and the edits wait.
+- Looks are public, like a gamercard (`/v1/profiles/<id>`'s `looks`).
+- Nothing changes on any wire: in a match the host still decides, and
+  Halo 1's requests are as they were.
 
 ## Game files
 

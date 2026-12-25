@@ -67,6 +67,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/server-x86/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
   port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/server-x86/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
   port/linux/src/delta_services/adapters/halo_ce.c -> build/server-x86/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  port/linux/src/delta_services/delta_appearance.c -> build/server-x86/obj/port/linux/src/delta_services/delta_appearance.o
   port/linux/src/delta_services/delta_config_files.c -> build/server-x86/obj/port/linux/src/delta_services/delta_config_files.o
   port/linux/src/delta_services/delta_content.c -> build/server-x86/obj/port/linux/src/delta_services/delta_content.o
   port/linux/src/delta_services/delta_identity.c -> build/server-x86/obj/port/linux/src/delta_services/delta_identity.o
