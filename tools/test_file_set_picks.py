@@ -104,6 +104,8 @@ def test_halo3_front_end_and_maps_follow_the_set_in_use():
     picker = picker[:picker.index("\n}\n")]
     assert 'halo2_mode_map_installed("levels\\\\ui\\\\mainmenu\\\\mainmenu")' in picker
     assert 'config_string("halo3.menus")' in picker
+    # ("mcc": ours on any files, before the 360's mainmenu.map is looked for)
+    assert picker.index('!strcmp(wanted, "mcc")') < picker.index("halo2_mode_map_installed(")
     menu = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
     assert "halo2_mode_multiplayer_map(h3m_maps[map])" in function(menu, "static boolean map_installed(short map)")
     missing = function(read(FILES), "static void missing_of(")

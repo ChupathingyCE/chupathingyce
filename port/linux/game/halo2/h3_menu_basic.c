@@ -2123,15 +2123,17 @@ static void game_row(short k, char *text, long size, char *value, long value_siz
 /* ---------- public code */
 
 /* the one place Halo 3's menu screens are picked: TRUE for ours (this file's), FALSE for the Xbox 360's own
-(h3_menu.c). [halo3] menus says which are wanted: "xbox360" - the only value for now, and what no value means - takes
-the 360's screens where the files in use have them, ours where they don't. ("best" and "mcc", and the 360's screens
-over MCC's files, come with the layered files plan) */
+(h3_menu.c). [halo3] menus says which are wanted: "mcc", ours - MCC has no menus of its own -, with the same flow;
+"xbox360" (and no value) the 360's where the files in use have them, ours where they don't. (the layered files plan's
+"best", the 360's screens over MCC's files, plugs in here) */
 static boolean screens_ours(void)
 {
 	char const *wanted = config_string("halo3.menus");
 
+	if (wanted && !strcmp(wanted, "mcc"))
+		return TRUE;
 	if (wanted && wanted[0] && strcmp(wanted, "xbox360"))
-		platform_log("h3 menu: [halo3] menus \"%s\" is not offered yet: \"xbox360\"", wanted);
+		platform_log("h3 menu: [halo3] menus \"%s\" is not known: the Xbox 360's where the files have them", wanted);
 	/* (halo2_mode.c: the 360's mainmenu.map, in the folder and of the set of files in use) */
 	return !halo2_mode_map_installed("levels\\ui\\mainmenu\\mainmenu");
 }
