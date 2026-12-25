@@ -19,6 +19,8 @@ POOL = ROOT / "port/linux/game/halo2/mt_pool.c"
 
 HARNESS = r"""
 #include <pthread.h>
+/* (mt_pool.c takes uintptr_t from the build's forced header, h2_port.h) */
+#include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
 static int made;
