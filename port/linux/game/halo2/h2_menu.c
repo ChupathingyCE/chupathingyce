@@ -8944,7 +8944,11 @@ int h2_menu_lobby_draw(rectangle2d const *bounds)
 
 		h2_menu_fade = H2_MENU_BEHIND_DIALOG_FADE;
 		h2_menu_motion_on = FALSE;
-		h2_menu_draw_screen(&frame, H2_MENU_SCREEN_LOBBY, now, (real)(now - h2_menu.start_time) / 1000.0f);
+		/* (where there is no blur - MCC's files - the lobby left out, as the
+		main menu is under CAMPAIGN OPTIONS: its card read through the
+		dialog's rows, sharp under the tint) */
+		if (halo_menu_blur_pass && h2_menu_blur_on())
+			h2_menu_draw_screen(&frame, H2_MENU_SCREEN_LOBBY, now, (real)(now - h2_menu.start_time) / 1000.0f);
 		h2_menu_fade = 1.0f;
 		h2_menu_pointer.count = 0;
 		/* (the whole screen tinted deep blue - the retail captures' screens
