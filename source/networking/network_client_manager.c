@@ -4747,8 +4747,8 @@ static void network_game_client_delta_frame(
 	delta_peer_game_client_frame(joined && host, host,
 		network_game_client_joined_delta != 0, network_game_client_get_machine_index(client),
 		player_machines);
-	/* (port: a Shadowrun game whose host speaks no Delta, a Shadowthingy
-	XBE's: the game type's messages over its console link,
+	/* (port: a Shadowrun game whose host speaks no Delta, an Xbox Shadowrun
+	build's: the game type's messages over its console link,
 	shadowrun_network.c) */
 #ifdef HALO_GAME_BROWSER
 	shadowrun_network_console_link_client_frame(joined && host && !network_game_client_joined_delta,
