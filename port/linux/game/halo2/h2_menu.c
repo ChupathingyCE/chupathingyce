@@ -8834,23 +8834,37 @@ int h2_menu_lobby_draw(rectangle2d const *bounds)
 	frame.x = (real)bounds->x0 + 0.5f * width;
 	frame.y = (real)bounds->y0 + 0.5f * height;
 	h2_menu_pointer_begin(0.0f);
-	h2_menu_draw_screen(&frame, H2_MENU_SCREEN_LOBBY, system_milliseconds(), (real)(system_milliseconds() - h2_menu.start_time) / 1000.0f);
-	/* (FRIENDS opened over it - its Y -: that dialog on top, the lobby
-	tinted behind it) */
+	/* (FRIENDS opened over it - its Y -: the lobby faint and still under
+	it, its pointer targets dropped, as the main menu under its dialogs) */
 	if (h2_menu_social_over_lobby())
 	{
 		unsigned long now = system_milliseconds();
-		struct h2_menu_frame whole;
+		struct bitmap_data *white = h2_menu_white();
 
-		/* (the dialog at the whole screen's size, as over the main menu) */
-		h2_menu_frame_get(&whole);
-		h2_menu_blue_behind(&whole, 0.55f);
+		h2_menu_fade = H2_MENU_BEHIND_DIALOG_FADE;
+		h2_menu_motion_on = FALSE;
+		h2_menu_draw_screen(&frame, H2_MENU_SCREEN_LOBBY, now, (real)(now - h2_menu.start_time) / 1000.0f);
+		h2_menu_fade = 1.0f;
+		h2_menu_pointer.count = 0;
+		/* (the whole screen tinted deep blue - the retail captures' screens
+		behind a dialog about 0, 18, 42 -, the lobby's card and rows no
+		longer read through the dialog; with the blur or without it) */
+		h2_menu_blur_behind();
+		if (white)
+		{
+			h2_menu_quad(white, (real)bounds->x0, (real)bounds->y0, (real)bounds->x1, (real)bounds->y1, 0.0f, 0.0f, 1.0f, 1.0f,
+				h2_menu_color(0.90f, 0.0f, 0.07f, 0.17f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+		}
+		/* (the dialog in the lobby's own frame - this engine's 640x480
+		screen, the whole of it -, where the main menu's would be) */
 		h2_menu_motion_on = TRUE;
 		h2_menu_motion_start = h2_menu.open_time;
 		h2_menu_motion_now = now;
-		h2_menu_draw_screen(&whole, h2_menu_screen(), now, (real)(now - h2_menu.start_time) / 1000.0f);
+		h2_menu_draw_screen(&frame, h2_menu_screen(), now, (real)(now - h2_menu.start_time) / 1000.0f);
 		h2_menu_motion_on = FALSE;
+		return TRUE;
 	}
+	h2_menu_draw_screen(&frame, H2_MENU_SCREEN_LOBBY, system_milliseconds(), (real)(system_milliseconds() - h2_menu.start_time) / 1000.0f);
 	return TRUE;
 }
 

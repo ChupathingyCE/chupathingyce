@@ -2384,13 +2384,16 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 			h2m_bitmaps(build, menu, blocks, count, H2_MENU_OWNER_BACKGROUND);
 		}
 	}
+	/* (CAMPAIGN OPTIONS' images kept with them - its look is FRIENDS',
+	opened over the lobby with its Y -: made before the screens that share
+	its frame, which would have made them not kept) */
+	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 	h2m.keep = FALSE;
 	for (k = 0; k < H2_MENU_SCREEN_MP_PAUSE; k++)
 	{
 		if (k != H2_MENU_SCREEN_LOBBY)
 			h2m_screen(build, menu, have_fonts ? fonts : NULL, (short)k);
 	}
-	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_SUBTITLES);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_KEYBOARD);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_ERROR);
