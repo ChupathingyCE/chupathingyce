@@ -383,7 +383,7 @@ static void bg_check_halo3_materials(void)
 	char const *h3_menu_character_pass_source(void);
 	static const char *const names[BG_H3M_PROGRAMS] =
 	{
-		"halo3_material_texture_pixel", "halo3_material_relief_pixel", "halo3_material_object_pixel"
+		"halo3_material_texture_pixel", "halo3_material_relief_pixel", "halo3_material_object_pixel", "halo3_sky_maps_pixel"
 	};
 	const char *source;
 	unsigned long index;
