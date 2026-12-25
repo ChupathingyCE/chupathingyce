@@ -94,6 +94,9 @@ void opence_wire_shield_look_heard(int allowed);
 void opence_wire_shield_look_heard(int allowed) { (void)allowed; }
 void opence_wire_shield_look_new_game(void);
 void opence_wire_shield_look_new_game(void) { }
+/* (the machines' join features: none has the lobby bit, so no 113 is sent) */
+unsigned opence_wire_host_machine_features(long machine_index);
+unsigned opence_wire_host_machine_features(long machine_index) { (void)machine_index; return 0; }
 long chat_host_console_notice(void);
 long chat_host_console_notice(void) { return 0; }
 long chat_host_notice_to_machine(void);
