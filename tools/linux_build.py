@@ -218,8 +218,10 @@ HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
 
 
 def ark_sources() -> List[Path]:
-    """Project Ark's units (the manifest's ark set: port/linux/game/ark)"""
-    return manifest().units("ark")
+    """Project Ark's units (the manifest's ark set: port/linux/game/ark), and
+    the Halo 2 mode's units it shares (the halo2 set's, tagged ark): one copy
+    of each file, in port/linux/game/halo2"""
+    return sorted(manifest().units("ark") + manifest().units("halo2", tag="ark"))
 
 
 def halo2_sources() -> List[Path]:
@@ -772,8 +774,11 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         # the headers of the port's own game units (port/linux/game), for
         # the game sources that call them
         f"-iquote {Path(config['game_sources'])}",
-        # (and Project Ark's own, for the game sources' calls into it)
-        *([f"-iquote {ARK_DIR}"] if units.ark else []),
+        # (and Project Ark's own, for the game sources' calls into it; the
+        # headers it shares with Halo 2 mode are only in HALO2_DIR, searched
+        # after every other folder, so that none of Halo 2 mode's other
+        # headers comes ahead of one found today)
+        *([f"-iquote {ARK_DIR}", f"-idirafter {HALO2_DIR}"] if units.ark else []),
         # (and Halo 2 mode's own)
         *([f"-iquote {HALO2_DIR}"] if units.halo2 else []),
         game_defines_and_includes(config),

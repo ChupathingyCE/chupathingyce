@@ -106,10 +106,13 @@ unsigned long system_milliseconds(void);
 boolean halo3_mode_active(void);
 boolean h3_menu_wanted(void);
 boolean halo3_mode_without_ui_map(void);
+/* (halo2_files.h) the set of Halo 3's files in use: "mcc", "xbox360"; NULL for none */
+const char *halo3_files_set(void);
 boolean halo2_mode_join_invite(char const *link, int open);
 void draw_quad(rectangle2d *rectangle, pixel32 color);
 const char *config_string(char const *name);
 int config_write_string(char const *name, char const *value);
+int h3_menu_brightness_step(int delta);
 
 enum
 {
@@ -149,6 +152,7 @@ enum
 	_basic_profile_detail,
 	_basic_profile_emblem,
 	_basic_profile_emblem_background,
+	_basic_profile_brightness,
 	NUMBER_OF_BASIC_PROFILE_ROWS,
 
 	BASIC_PROFILES = 16,
@@ -171,6 +175,8 @@ enum
 	BASIC_LISTED_GAMES = 9,
 	BASIC_ONLINE_GAMES = 32,
 	BASIC_ROWS_SHOWN = 12,
+	/* (a line under a list: a refusal's reason, a game's files line - two lines' worth, wrapped) */
+	BASIC_NOTE = 200,
 	BASIC_REPEAT_FIRST_MS = 400,
 	BASIC_REPEAT_MS = 120,
 	BASIC_STICK_PUSH = 20000,
@@ -258,11 +264,15 @@ struct basic_online
 	char name[40];
 	char map[48];
 	short players, maximum;
+	/* (people and bots apart, where its host's listing says its bots) */
+	short bots;
 	boolean closed;
+	/* (it has a password: joined once the password line's opens its invite) */
+	boolean locked;
 	/* (its files' tag, "MCC" or "360", and when they are not this copy's,
 	the line saying so: browser.h's browser_files_differ) */
 	char files[8];
-	char files_differ[96];
+	char files_differ[BASIC_NOTE];
 	/* (or, with those files here too under their own pick, that pick, which
 	the join starts again in, and its line: browser.h's browser_files_switch) */
 	char files_pick[16];
@@ -300,8 +310,15 @@ static struct
 	unsigned long next_repeat[NUMBER_OF_BASIC_INPUTS];
 	boolean pushed[NUMBER_OF_BASIC_INPUTS];
 	unsigned long shown_at;
-	char note[96];
+	char note[BASIC_NOTE];
 	unsigned long note_at;
+	/* (a note that stays until the next press: why a join failed) */
+	boolean note_stays;
+	/* ONLINE GAMES: a locked row's password being typed; a join asked for, until its lobby opens; the lobby opened by
+	an invite's join, and whether its host's game was reached - ONLINE GAMES again with the reason when it is not */
+	struct h3_net_password password;
+	unsigned long online_join_asked;
+	boolean online_lobby, online_reached;
 	/* (PROFILE: the profile colours, read once from the files' globals; the name being typed) */
 	boolean colors_read;
 	unsigned long colors[BASIC_COLORS];
@@ -697,6 +714,23 @@ static boolean online_offered(void)
 #endif
 }
 
+/* while ONLINE GAMES is up the hosts' public listings are followed, as this engine's own game list follows them
+(browser.h): a game with a password is heard there alone - the list never has it - and listed locked */
+static void online_follow(boolean on)
+{
+#if defined(HALO_GAME_BROWSER)
+	static boolean following;
+
+	if (following != on)
+	{
+		following = on;
+		browser_follow_listings(on);
+	}
+#else
+	(void)on;
+#endif
+}
+
 /* ONLINE GAMES' rows, each second: the game list's games this copy plays as its own title - Halo 3's -, as Halo 2
 mode's front end lists Halo 2's */
 static void online_fill(void)
@@ -726,9 +760,15 @@ static void online_fill(void)
 			row->name[c] = games[k].name[c] >= 32 && games[k].name[c] < 127 ? (char)games[k].name[c] : '?';
 		map = map_of_file(games[k].map);
 		snprintf(row->map, sizeof(row->map), "%s", map != NONE ? basic.maps[map].title : games[k].map);
-		row->players = games[k].players;
+		/* (its people and its bots apart. A host's public listing says its bots among its players; the game list
+		counts people alone - a server waiting with its bots is "0" there - and its roster names the bots too) */
+		row->bots = (short)(games[k].bots > 0 && games[k].bots <= games[k].players ? games[k].bots : 0);
+		row->players = (short)(games[k].players - row->bots);
+		if (!row->bots && games[k].roster_count > games[k].players)
+			row->bots = (short)(games[k].roster_count - games[k].players);
 		row->maximum = games[k].maximum_players;
-		row->closed = games[k].joins_locked || games[k].locked;
+		row->closed = games[k].joins_locked;
+		row->locked = games[k].locked;
 		snprintf(row->files, sizeof(row->files), "%s", browser_files_tag(games[k].files) ? browser_files_tag(games[k].files) : "");
 		browser_files_differ(&games[k], TITLE_HALO3, row->files_differ, (int)sizeof(row->files_differ));
 		{
@@ -830,6 +870,40 @@ static void note(char const *text)
 {
 	snprintf(basic.note, sizeof(basic.note), "%s", text);
 	basic.note_at = system_milliseconds();
+	basic.note_stays = FALSE;
+}
+
+/* (a join's failure: read at the player's pace, shown until the next press) */
+static void note_stay(char const *text)
+{
+	note(text);
+	basic.note_stays = TRUE;
+}
+
+/* ONLINE GAMES: a row's game joined by its invite - the row's own, or the one its password opened */
+static void online_join(short row, char const *invite)
+{
+	struct basic_online const *game = &basic.online[row];
+
+	/* (on the other set of Halo 3's files, which this copy has too: started
+	again in that set's pick, which joins it) */
+	if (game->files_pick[0])
+	{
+		platform_log("h3 menu: basic: joining the listed game \"%s\" with the %s pick", game->name, game->files_pick);
+		note(game->files_switch);
+		if (!halo2_mode_switch_to_files(game->files_pick, invite, 0))
+			note_stay("That game could not be joined.");
+		return;
+	}
+	/* (joined by its invite, as one picked in another title's list: the lobby opens once the join has begun) */
+	platform_log("h3 menu: basic: joining the listed game \"%s\"", game->name);
+	if (!halo2_mode_join_invite(invite, 0))
+		note_stay("That game could not be joined.");
+	else
+	{
+		note("Joining the game...");
+		basic.online_join_asked = system_milliseconds() | 1;
+	}
 }
 
 /* ---------- private code: the profile */
@@ -988,10 +1062,17 @@ static short color_nearest(uint8_t const rgb[3])
 /* a look row's value one choice on (delta 1) or back (-1), kept with the profile (one made if there is none) */
 static void look_change(short row, short delta)
 {
-	long index = profile_now(TRUE);
+	long index;
 	struct h3_appearance a;
 	short k;
 
+	/* (SCREEN BRIGHTNESS: Halo 3's own setting, kept with its other settings - h3_menu.c) */
+	if (row == _basic_profile_brightness)
+	{
+		platform_log("h3 menu: basic: screen brightness %d", h3_menu_brightness_step(delta));
+		return;
+	}
+	index = profile_now(TRUE);
 	if (index == NONE)
 	{
 		note("No profile could be made.");
@@ -1356,6 +1437,28 @@ static void basic_accept(void)
 		}
 		break;
 	case _basic_screen_online:
+		/* (the password typed: tried; it opens the game's invite, which joins it) */
+		if (basic.password.on)
+		{
+			char code[80];
+			short row;
+			int opened;
+
+			for (row = 0; row < basic.online_count && strcmp(basic.online[row].invite, basic.password.invite); row++)
+				;
+			opened = row < basic.online_count ? h3_net_password_try(&basic.password, code, sizeof(code)) : -1;
+			if (opened > 0)
+			{
+				online_join(row, code);
+				memset(code, 0, sizeof(code));
+			}
+			else if (opened < 0)
+			{
+				h3_net_password_close(&basic.password);
+				note_stay("That game is no longer listed.");
+			}
+			break;
+		}
 		if (focus < 0 || focus >= basic.online_count)
 			break;
 		if (basic.online[focus].closed)
@@ -1368,23 +1471,15 @@ static void basic_accept(void)
 			note(basic.online[focus].files_differ);
 			break;
 		}
-		/* (on the other set of Halo 3's files, which this copy has too: started
-		again in that set's pick, which joins it) */
-		if (basic.online[focus].files_pick[0])
+		/* (a game with a password: its line asks for it) */
+		if (basic.online[focus].locked)
 		{
-			platform_log("h3 menu: basic: joining the listed game \"%s\" with the %s pick", basic.online[focus].name,
-				basic.online[focus].files_pick);
-			note(basic.online[focus].files_switch);
-			if (!halo2_mode_switch_to_files(basic.online[focus].files_pick, basic.online[focus].invite, 0))
-				note("That game could not be joined.");
+			basic.note[0] = 0;
+			h3_net_password_open(&basic.password, basic.online[focus].invite);
+			platform_log("h3 menu: basic: the listed game \"%s\" has a password: asked for", basic.online[focus].name);
 			break;
 		}
-		/* (joined by its invite, as one picked in another title's list: the lobby opens once the join has begun) */
-		platform_log("h3 menu: basic: joining the listed game \"%s\"", basic.online[focus].name);
-		if (!halo2_mode_join_invite(basic.online[focus].invite, 0))
-			note("That game could not be joined.");
-		else
-			note("Joining the game...");
+		online_join(focus, basic.online[focus].invite);
 		break;
 	}
 }
@@ -1415,6 +1510,15 @@ static void back(void)
 		screen_open(_basic_screen_main);
 		break;
 	case _basic_screen_online:
+		/* (the password line: left, the list stays) */
+		if (basic.password.on)
+		{
+			h3_net_password_close(&basic.password);
+			break;
+		}
+		basic.online_join_asked = 0;
+		screen_open(_basic_screen_main);
+		break;
 	case _basic_screen_campaign:
 	case _basic_screen_firefight:
 		screen_open(_basic_screen_main);
@@ -1630,11 +1734,44 @@ static void text_draw(boolean title, float size, float x, float y, int align, un
 	}
 }
 
-/* a list's row: its bar when focused */
+/* a text's width as text_draw draws it (this engine's font: about 0.6 of its size a character) */
+static float text_width(float size, char const *text)
+{
+#if defined(HALO_GAME_BROWSER)
+	if (basic_overlay)
+		return ui_overlay_text_width(UI_FONT_MENU, size, text);
+#endif
+	return 0.6f * size * (float)strlen(text);
+}
+
+/* a text cut to a width, "..." in place of what is cut (never inside a UTF-8 character) */
+static void text_fit(float size, float width, char const *text, char *out, long out_size)
+{
+	long length;
+
+	snprintf(out, (size_t)out_size, "%s", text);
+	if (text_width(size, out) <= width)
+		return;
+	for (length = (long)strlen(out); length > 0; length--)
+	{
+		if (((unsigned char)out[length] & 0xC0) == 0x80 || length + 4 > out_size)
+			continue;
+		snprintf(out + length, (size_t)(out_size - length), "...");
+		if (text_width(size, out) <= width)
+			return;
+	}
+	out[0] = 0;
+}
+
+/* a list's row: its bar when focused; its text ends before its value */
 static void row_draw(float x, float y, float width, boolean focused, boolean enabled, char const *text, char const *value)
 {
+	char fitted[160];
+
 	if (focused && !(basic_look && h3_menu_basic_look_band(x, y, width, 20.0f)))
 		rect_draw(x, y, width, 20.0f, BASIC_BAR);
+	text_fit(12.0f, width - 16.0f - (value ? text_width(12.0f, value) + 12.0f : 0.0f), text, fitted, sizeof(fitted));
+	text = fitted;
 	text_draw(FALSE, 12.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, focused ? BASIC_WHITE : enabled ? BASIC_TEXT : BASIC_DIM, text);
 	if (value)
 		text_draw(FALSE, 12.0f, x + width - 8.0f, y + 4.0f, UI_ALIGN_RIGHT, focused ? BASIC_WHITE : enabled ? BASIC_TEXT : BASIC_DIM, value);
@@ -1694,6 +1831,49 @@ static void wrapped_draw(float x, float y, long columns, long lines, char const 
 		while (text[at] == ' ')
 			at++;
 	}
+}
+
+static boolean note_shown(void)
+{
+	return basic.note[0] && (basic.note_stays || system_milliseconds() - basic.note_at < 5000);
+}
+
+/* a line wrapped at spaces to a width, `lines` lines at most (the last cut with "..."), 14 apart; the lines drawn */
+static long wrapped_width_draw(float x, float y, float width, long lines, float size, unsigned int rgba, char const *text)
+{
+	char line[BASIC_NOTE + 4];
+	long at = 0, length = (long)strlen(text), n;
+
+	for (n = 0; n < lines && at < length; n++)
+	{
+		long take = length - at, k, fits = 0;
+
+		snprintf(line, sizeof(line), "%s", text + at);
+		if (text_width(size, line) > width && n < lines - 1)
+		{
+			/* (the most words that fit) */
+			for (k = 1; k <= take; k++)
+			{
+				if (text[at + k] != ' ' && text[at + k])
+					continue;
+				snprintf(line, sizeof(line), "%.*s", (int)k, text + at);
+				if (text_width(size, line) > width)
+					break;
+				fits = k;
+			}
+			if (fits)
+				take = fits;
+			snprintf(line, sizeof(line), "%.*s", (int)take, text + at);
+		}
+		/* (the last line, or a word longer than a line: cut) */
+		if (text_width(size, line) > width)
+			text_fit(size, width, text + at, line, sizeof(line));
+		text_draw(FALSE, size, x, y + 14.0f * (float)n, UI_ALIGN_LEFT, rgba, line);
+		at += take;
+		while (text[at] == ' ')
+			at++;
+	}
+	return n;
 }
 
 static char const *host_game_label(struct h3_net_game const *game)
@@ -1772,8 +1952,29 @@ static void online_row(short k, char *text, long size, char *value, long value_s
 
 	snprintf(text, (size_t)size, "%s  -  %s%s%s", game->name[0] ? game->name : "Halo 3", game->map,
 		game->files[0] ? "  " : "", game->files);
-	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)(game->maximum > 16 ? 16 : game->maximum),
-		game->closed ? "  CLOSED" : game->files_differ[0] ? "  OTHER FILES" : "");
+	snprintf(value, (size_t)value_size, "%d/%d", (int)game->players, (int)(game->maximum > 16 ? 16 : game->maximum));
+	if (game->bots > 0)
+		snprintf(value + strlen(value), (size_t)value_size - strlen(value), " +%d bot%s", (int)game->bots, game->bots == 1 ? "" : "s");
+	snprintf(value + strlen(value), (size_t)value_size - strlen(value), "%s",
+		game->closed ? "  CLOSED" : game->files_differ[0] ? "  OTHER FILES" : game->locked ? "  PASSWORD" : "");
+}
+
+/* ONLINE GAMES' line under its list for the focused game: why it can't be joined, or how it is */
+static char const *online_line(short focus, char *line, long size)
+{
+	struct basic_online const *game = focus >= 0 && focus < basic.online_count ? &basic.online[focus] : NULL;
+
+	line[0] = 0;
+	if (!game)
+		return line;
+	if (game->closed)
+		snprintf(line, (size_t)size, "That game takes no new players now.");
+	else if (game->files_differ[0])
+		snprintf(line, (size_t)size, "%s", game->files_differ);
+	else
+		snprintf(line, (size_t)size, "%s%s%s", game->files_switch, game->files_switch[0] && game->locked ? " " : "",
+			game->locked ? "This game has a password." : "");
+	return line;
 }
 
 static void odst_level_row(short k, char *text, long size, char *value, long value_size)
@@ -1803,8 +2004,10 @@ static void game_row(short k, char *text, long size, char *value, long value_siz
 
 /* ---------- public code */
 
-/* whether the basic front end is this copy's Halo 3 front end: Halo 3 mode, a front end wanted, no mainmenu.map in
-the player's Halo 3 files */
+/* whether the basic front end is this copy's Halo 3 front end: Halo 3 mode, a front end wanted, and the set of files
+in use has no mainmenu.map. The set in use decides (MCC's has none, the Xbox 360's has), not the file alone: a folder
+of MCC's files that also holds the disc's mainmenu.map plays MCC's maps, which Halo 3's own front end - made from
+the disc's map, listing the disc's levels - is not the menu of */
 boolean h3_menu_basic_active(void)
 {
 	char const *mission = getenv("HALO_H3_START_MISSION");
@@ -1816,11 +2019,18 @@ boolean h3_menu_basic_active(void)
 		FILE *file = fopen(H3_MAPS_FOLDER "mainmenu.map", "rb");
 
 		basic.looked = TRUE;
-		basic.without_menu_map = file == NULL;
+		/* (halo2_mode.c: in the folder and of the set of files in use) */
+		basic.without_menu_map = !halo2_mode_map_installed("levels\\ui\\mainmenu\\mainmenu");
 		if (file)
 			fclose(file);
-		else
+		if (!file)
 			platform_log("h3 menu: no mainmenu.map in the Halo 3 files: the basic front end (custom games from maps\\info)");
+		else if (basic.without_menu_map)
+			platform_log("h3 menu: the folder's mainmenu.map is not one of the Halo 3 files in use (%s): the basic front end "
+				"(custom games from maps\\info)", halo3_files_set() ? halo3_files_set() : "set not known");
+		else
+			platform_log("h3 menu: Halo 3's own front end: mainmenu.map is one of the Halo 3 files in use (%s)",
+				halo3_files_set() ? halo3_files_set() : "set not known");
 	}
 	return basic.without_menu_map;
 }
@@ -1840,7 +2050,10 @@ void h3_menu_basic_update(void)
 
 	basic.on = h3_menu_basic_active() && main_menu_is_active() && game_in_progress();
 	if (!basic.on)
+	{
+		online_follow(FALSE);
 		return;
+	}
 	maps_read();
 	if (halo3odst_mode_active())
 		odst_read();
@@ -1850,6 +2063,10 @@ void h3_menu_basic_update(void)
 	{
 		basic.declined = FALSE;
 		basic.note[0] = 0;
+		h3_net_password_close(&basic.password);
+		basic.online_join_asked = 0;
+		basic.online_lobby = TRUE;
+		basic.online_reached = FALSE;
 		screen_open(_basic_screen_lobby);
 		platform_log("h3 menu: basic: the custom games lobby for a game joined by its invite");
 	}
@@ -1874,11 +2091,46 @@ void h3_menu_basic_update(void)
 			screen_open(_basic_screen_main);
 		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" : "the main screen");
 	}
-	/* (the lobby's game gone - its host left, the join not reached: the main screen) */
+	/* (an invite's lobby: whether its host's game was reached - its map known) */
+	if (basic.online_lobby && !basic.online_reached && h3_net_mode() == H3_NET_JOINED)
+	{
+		struct h3_net_game joined;
+
+		if (h3_net_game_get(&joined) && joined.map[0])
+			basic.online_reached = TRUE;
+	}
+	if (basic.screen != _basic_screen_lobby && basic.screen != _basic_screen_maps)
+		basic.online_lobby = FALSE;
+	/* (the lobby's game gone - its host left, the join not reached: the main screen; an invite's game, ONLINE GAMES'
+	or a link's: ONLINE GAMES, with why under its list - the host's refusal when the game was never reached (full,
+	another version, its files), as Halo 3's own XBOX LIVE GAMES says it) */
 	if ((basic.screen == _basic_screen_lobby || basic.screen == _basic_screen_maps) && !h3_net_lobby_kept(NULL))
 	{
-		note("The game is no longer available.");
-		screen_open(_basic_screen_main);
+		if (basic.online_lobby && online_offered())
+		{
+			char const *refusal = h3_net_join_refusal();
+			char line[BASIC_NOTE];
+
+			snprintf(line, sizeof(line), "%s", refusal[0] ? refusal : basic.online_reached ? "The game is no longer available." :
+				"That game could not be joined.");
+			basic.online_lobby = FALSE;
+			basic.online_at = 0;
+			screen_open(_basic_screen_online);
+			note_stay(line);
+			platform_log("h3 menu: basic: the joined game is gone (%s): ONLINE GAMES", line);
+		}
+		else
+		{
+			note("The game is no longer available.");
+			screen_open(_basic_screen_main);
+		}
+	}
+	/* (ONLINE GAMES' join asked for and not begun - internet play off, the invite cut short -: said) */
+	if (basic.online_join_asked && now - basic.online_join_asked > 4000)
+	{
+		basic.online_join_asked = 0;
+		if (basic.screen == _basic_screen_online && h3_net_mode() != H3_NET_JOINED)
+			note_stay("That game could not be joined.");
 	}
 	if (basic.screen == _basic_screen_browser)
 	{
@@ -1888,6 +2140,9 @@ void h3_menu_basic_update(void)
 	}
 	if (basic.screen == _basic_screen_online)
 		online_fill();
+	else if (basic.password.on)
+		h3_net_password_close(&basic.password);
+	online_follow(basic.screen == _basic_screen_online);
 	/* (a joined machine's lobby shows its host's map) */
 	if (h3_net_mode() == H3_NET_JOINED)
 	{
@@ -1911,10 +2166,24 @@ void h3_menu_basic_update(void)
 	scripted = test_press();
 	if (basic.screen == _basic_screen_profile && basic.naming)
 		name_keys();
+	if (basic.password.on)
+		h3_net_password_keys(&basic.password);
 	for (input = 0; input < NUMBER_OF_BASIC_INPUTS; input++)
 	{
 		if (!pressed(input, now) && scripted != input)
 			continue;
+		/* (a note that stayed: read) */
+		if (basic.note_stays)
+			basic.note[0] = 0, basic.note_stays = FALSE;
+		/* (a password being typed: up and down its caret's character, left and right along it) */
+		if (basic.password.on && input <= _basic_right)
+		{
+			if (input == _basic_up || input == _basic_down)
+				h3_net_password_letter(&basic.password, (short)(input == _basic_up ? 1 : -1));
+			else
+				h3_net_password_move(&basic.password, (short)(input == _basic_left ? -1 : 1));
+			break;
+		}
 		/* (NAME being typed: up and down the letter, left and right along the name) */
 		if (basic.screen == _basic_screen_profile && basic.naming && input <= _basic_right)
 		{
@@ -2020,7 +2289,10 @@ int h3_menu_basic_draw(void const *bounds)
 	case _basic_screen_profile:
 	{
 		static char const *const labels[NUMBER_OF_BASIC_PROFILE_ROWS] = { "PROFILE", "NEW PROFILE", "NAME", "MODEL", "PRIMARY COLOR",
-			"SECONDARY COLOR", "DETAIL COLOR", "EMBLEM", "EMBLEM BACKGROUND" };
+			"SECONDARY COLOR", "DETAIL COLOR", "EMBLEM", "EMBLEM BACKGROUND", "SCREEN BRIGHTNESS" };
+		/* (the brightness steps, darkest to brightest) */
+		static char const *const brightness_steps[5] = { "-2", "-1", "NORMAL", "+1", "+2" };
+		int brightness = h3_menu_brightness_step(0);
 		long index = profile_now(FALSE);
 		struct h3_appearance a;
 		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH], value[48];
@@ -2046,8 +2318,12 @@ int h3_menu_basic_draw(void const *bounds)
 			case _basic_profile_model: snprintf(value, sizeof(value), "%s", a.model ? "ELITE" : "SPARTAN"); break;
 			case _basic_profile_emblem: snprintf(value, sizeof(value), "ICON %d", (int)a.emblem[0] + 1); break;
 			case _basic_profile_emblem_background: snprintf(value, sizeof(value), "BACKGROUND %d", (int)a.emblem[1] + 1); break;
+			case _basic_profile_brightness:
+				snprintf(value, sizeof(value), "%s", brightness >= 0 && brightness <= 4 ? brightness_steps[brightness] : "NORMAL");
+				break;
 			}
-			row_draw(x, top, 300.0f, focus == k, index != NONE || k <= _basic_profile_new, labels[k], value[0] ? value : NULL);
+			row_draw(x, top, 300.0f, focus == k, index != NONE || k <= _basic_profile_new || k == _basic_profile_brightness, labels[k],
+				value[0] ? value : NULL);
 			/* (an armour colour: its swatch at the row's end) */
 			if (k >= _basic_profile_primary && k <= _basic_profile_detail)
 			{
@@ -2163,10 +2439,33 @@ int h3_menu_basic_draw(void const *bounds)
 		if (!basic.online_count)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No Halo 3 games on the game list.");
 		list_draw(x, y, 500.0f, (short)basic.online_count, focus, online_row);
+		/* (under the list: the password being typed, else - no note up - the focused game's line; each wrapped) */
+		if (basic.password.on)
+		{
+			char shown[3 * H3_NET_PASSWORD_LENGTH + 8];
+
+			h3_net_password_shown(&basic.password, shown, sizeof(shown));
+			snprintf(line, sizeof(line), "PASSWORD  %s", shown);
+			text_draw(FALSE, 11.0f, x + 8.0f, 380.0f, UI_ALIGN_LEFT, BASIC_WHITE, line);
+			text_draw(FALSE, 10.0f, x + 8.0f, 395.0f, UI_ALIGN_LEFT, basic.password.wrong ? 0xFFD27FFFu : BASIC_DIM,
+				basic.password.wrong ? "Wrong password. Try again." : "Type the password, or change each character with up and down.");
+		}
+		else if (!note_shown())
+		{
+			char detail[BASIC_NOTE];
+
+			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, BASIC_DIM, online_line(focus, detail, sizeof(detail)));
+		}
 		break;
 	}
-	if (basic.note[0] && system_milliseconds() - basic.note_at < 5000)
-		text_draw(FALSE, 11.0f, x + 8.0f, 388.0f, UI_ALIGN_LEFT, 0xFFD27FFFu, basic.note);
+	/* (a note: one line where it fits, as before; a longer one - a refusal's reason, a game's files line - on two) */
+	if (note_shown() && !basic.password.on)
+	{
+		if (text_width(11.0f, basic.note) <= 484.0f)
+			text_draw(FALSE, 11.0f, x + 8.0f, 388.0f, UI_ALIGN_LEFT, 0xFFD27FFFu, basic.note);
+		else
+			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, 0xFFD27FFFu, basic.note);
+	}
 	{
 		float px = x;
 
@@ -2176,7 +2475,7 @@ int h3_menu_basic_draw(void const *bounds)
 		/* (no ui.map: no Halo menus to go back to, so no B on the main screen) */
 		if (basic.screen != _basic_screen_main || !halo3_mode_without_ui_map())
 			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" :
-				basic.naming ? "Cancel" : "Back");
+				basic.naming || basic.password.on ? "Cancel" : "Back");
 	}
 	return TRUE;
 }

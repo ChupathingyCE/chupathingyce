@@ -2168,9 +2168,10 @@ static const struct config_setting config_settings[] =
 		"MCC on this computer). Empty shows only the items Steam has installed." },
 #endif
 	{ "network.list_hosted_games", _config_boolean, "true", "HALO_NET_LIST_GAMES", _environment_value,
-		_platform_all | _platform_server,
+		_platform_all | _platform_server | _platform_xbox,
 		"List the public games you host without a password on the game list,\n"
-		"and send their carnage reports." },
+		"and send their carnage reports. On the original Xbox: its online\n"
+		"co-op games." },
 	{ "network.report_hosted_games", _config_boolean, "true", "HALO_NET_REPORT_HOSTED", _environment_value,
 		_platform_all | _platform_server,
 		"Send the stats of games you host to the game list." },
@@ -9516,6 +9517,12 @@ const char *config_launcher_mode_named(void)
 	if (config_setting_set("launcher.default_mode"))
 		return config_string("launcher.default_mode");
 	return "";
+}
+
+int config_launcher_mode_asks_chosen(void)
+{
+	return !config_launcher_older_environment("HALO_LAUNCHER_MODE_CHOICE") && config_launcher_mode_set() &&
+		config_launcher_mode_word_asks();
 }
 
 int config_launcher_mode_answered(void)

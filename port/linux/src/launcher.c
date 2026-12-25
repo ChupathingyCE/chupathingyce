@@ -7236,10 +7236,30 @@ static void command_line(int *setup, int *play, char *mode, size_t mode_size, in
 /* whether the setup screen may open at start by itself (the mode question,
 launcher.show_at_start, "ask each time"): not under gamescope, the Steam
 Deck's Game Mode, where it opens only when asked for (Back held, --setup,
-SETUP in the menus) */
+SETUP in the menus) or set to (start_open_reasons) */
 static int launcher_opens_by_itself(void)
 {
 	return !updater_gamescope();
+}
+
+/* the reasons the setup screen opens at start by itself (START_*), of
+those that hold: all of them where it may (by_itself), else under gamescope
+only what the player set - launcher.show_at_start "always", or "ask each
+time" picked (asks_chosen) -, not the mode question nor "ask each time" as
+it is before anything is picked: a plain Game Mode start plays the default,
+as since 0.9.1 (#1027). (Plain C: tools/test_launcher_start.py runs it) */
+enum
+{
+	START_ALWAYS = 1,
+	START_ASKED = 2,
+	START_ASKS = 4,
+};
+
+static int start_open_reasons(int reasons, int by_itself, int asks_chosen)
+{
+	if (by_itself)
+		return reasons;
+	return reasons & (START_ALWAYS | (asks_chosen ? START_ASKS : 0));
 }
 
 /* whether the game runs where Steam Input brings its controllers, which can
@@ -7424,15 +7444,20 @@ void launcher_at_start(void)
 		int asked = launcher.installed_modes > 1 && !config_launcher_mode_answered();
 		int asks = launcher.installed_modes > 1 && mode_asks();
 
-		if ((always || asked || asks) && !launcher_opens_by_itself())
+		int reasons = (always ? START_ALWAYS : 0) | (asked ? START_ASKED : 0) | (asks ? START_ASKS : 0);
+		int kept = start_open_reasons(reasons, launcher_opens_by_itself(), config_launcher_mode_asks_chosen());
+
+		if (reasons && !kept)
 		{
 			platform_log("launcher: under gamescope, not opened by itself (%s): playing %s; hold Back as it "
 				"starts, or ADVANCED SETUP in the menus, for the setup screen",
-				always ? "launcher.show_at_start is always" : asked ? "the mode question" : "ask each time",
+				asked ? "the mode question" : "ask each time, never picked",
 				launcher.mode >= 0 && launcher.mode < launcher.mode_count ? launcher.modes[launcher.mode].id :
 				"vanilla");
-			always = asked = asks = 0;
 		}
+		always = (kept & START_ALWAYS) != 0;
+		asked = (kept & START_ASKED) != 0;
+		asks = (kept & START_ASKS) != 0;
 		if (always)
 		{
 			open = 1;
