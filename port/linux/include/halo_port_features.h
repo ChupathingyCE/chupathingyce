@@ -324,6 +324,16 @@ build to nothing (plasma_occlusion.c's fields alone are 130 KB) */
 #define HALO_CONSOLE_NO_LIGHT_EFFECTS
 #endif
 
+/* the Enhanced player shield (display.shield_look, port/linux/game/shield_look.c):
+a desktop's look, drawn on bgfx only; the original Xbox, the 360 and the Wii U
+keep Classic, the map's own. Its header gives empty hooks and its source
+builds to nothing (it asks the desktop's mods folder, port_mods.c, which no
+console builds) */
+#if (defined(HALO_CONSOLE) || defined(HALO_WIIU_CONSOLE) || defined(HALO_XBOX_CONSOLE) || \
+	defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_NO_SHIELD_LOOK)
+#define HALO_CONSOLE_NO_SHIELD_LOOK
+#endif
+
 /* an object's dark lights left out of the map's clusters (object_lights.c,
 light_port_connect_lit): an attached light whose function is at 0 and whose
 color there is black lights nothing and is not drawn, so it does not join
