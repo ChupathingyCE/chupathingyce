@@ -905,9 +905,10 @@ def test_the_page_has_a_game_types_tab_with_real_controls():
     asked = set(re.findall(r"\$\('([\w-]+)'\)", script))
     assert len(asked) > 100 and sorted(asked - ids) == []
     tabs = re.findall(r'role="tab" data-tab="(\w+)"', page)
-    assert tabs.index("gametypes") == tabs.index("playlists") + 1
-    for tab in tabs:
-        assert f'data-panel="{tab}"' in page and re.search(rf"\b{tab}: load\w+,", script), tab
+    assert tabs.index("gametypes") == tabs.index("maps") + 1
+    panels = re.findall(r'data-panel="(\w+)"', page)
+    for tab in panels:
+        assert re.search(rf"\b{tab}: load\w+,", script), tab
     panel = page[page.index('data-panel="gametypes"'):page.index('data-panel="settings"')]
     playlists = page[page.index('data-panel="playlists"'):page.index('data-panel="gametypes"')]
     for wanted in ("gametypes-body", "gametype-new-form", "gametype-import", 'type="file"', "gametype-fields",
@@ -921,6 +922,33 @@ def test_the_page_has_a_game_types_tab_with_real_controls():
         assert wanted in script, wanted
     # (the old editor: a raw key and a typed value)
     assert "gametype-key" not in page and "gametype-value" not in page
+
+
+def test_the_panel_has_nine_tabs():
+    """The control panel's tabs, nine on one line at 1280: Reports, Bans and
+    History are Moderation's panels, Playlists is under Maps and Audit under
+    Log. Each panel keeps its own role check (data-needs), and an old link
+    to a panel (#bans) opens its tab."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    tabs = re.findall(r'role="tab" data-tab="(\w+)"', page)
+    assert tabs == ["status", "players", "moderation", "maps", "gametypes", "settings", "people", "log", "account"]
+    sections = dict(re.findall(r'<section class="panel" data-panel="(\w+)"([^>]*)>', page))
+    homes = {panel: (re.search(r'data-in="(\w+)"', rest) or [None, panel])[1] for panel, rest in sections.items()}
+    assert set(homes.values()) == set(tabs)
+    assert [panel for panel in sections if homes[panel] == "moderation"] == ["reports", "bans", "history"]
+    assert [panel for panel in sections if homes[panel] == "maps"] == ["maps", "playlists"]
+    assert [panel for panel in sections if homes[panel] == "log"] == ["log", "audit"]
+    # (the role checks the old tabs had, on their panels)
+    needs = {panel: re.search(r'data-needs="(\d+)"', rest) for panel, rest in sections.items()}
+    assert {panel: int(found[1]) for panel, found in needs.items() if found} == \
+        {"reports": 2, "history": 16, "playlists": 64}
+    assert 'id="reports-badge"' in page[page.index('data-tab="moderation"'):page.index('data-tab="maps"')]
+    select = script[script.index("  function select(name) {"):script.index("  function stopPolling()")]
+    assert "panel.dataset.in" in select and "scrollIntoView" in select
+    assert "panelsOf(name)" in select
+    refresh = script[script.index("  async function refresh(background) {"):]
+    assert "background ? panels.slice(0, 1) : panels" in refresh[:refresh.index("\n  }\n")]
 
 
 def owner_and_moderator(running):

@@ -166,7 +166,8 @@
     // (the tabs a role has)
     document.querySelectorAll('.tabs button').forEach((node) => {
       const needs = parseInt(node.dataset.needs || '0', 10);
-      node.hidden = (needs && !can(needs)) || (node.dataset.tab === 'account' && data.kind !== 'account');
+      node.hidden = (needs && !can(needs)) || (node.dataset.tab === 'account' && data.kind !== 'account') ||
+        !panelsOf(node.dataset.tab).length;
     });
     show(data.restricted ? 'This server requires a second factor: set one up under My account first.' : '');
     nudge();
@@ -431,6 +432,7 @@
   // ---------- tabs
 
   const loaders = {
+    // (by panel: a tab loads each of its panels, panelsOf)
     status: loadStatus,
     players: loadPlayers,
     maps: loadMaps,
@@ -446,18 +448,34 @@
     account: loadAccount,
   };
 
+  // a tab's panels the role may see, in the page's order: its own, and
+  // those that name it (data-in), each with its own data-needs
+  function panelsOf(name) {
+    return Array.from(document.querySelectorAll('[data-panel]')).filter((node) => {
+      const needs = parseInt(node.dataset.needs || '0', 10);
+      return (node.dataset.in || node.dataset.panel) === name && !(needs && session && !can(needs));
+    }).map((node) => node.dataset.panel);
+  }
+
+  // a panel's own name (an old link's #bans, #history) opens its tab, at it
   function select(name) {
-    if (!loaders[name]) name = 'status';
+    const panel = loaders[name] ? document.querySelector('[data-panel="' + name + '"]') : null;
+    const wanted = panel && panel.dataset.in ? name : '';
+    if (wanted) name = panel.dataset.in;
+    else if (!document.querySelector('.tabs [data-tab="' + name + '"]')) name = 'status';
     tab = name;
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
     document.querySelectorAll('.tabs button').forEach((node) => {
       node.setAttribute('aria-selected', node.dataset.tab === name ? 'true' : 'false');
     });
+    const shown = panelsOf(name);
     document.querySelectorAll('[data-panel]').forEach((node) => {
-      node.hidden = node.dataset.panel !== name;
+      node.hidden = !shown.includes(node.dataset.panel);
     });
     show('');
-    refresh(false);
+    refresh(false).then(() => {
+      if (wanted && tab === name) document.querySelector('[data-panel="' + wanted + '"]').scrollIntoView({ block: 'start' });
+    });
   }
 
   function stopPolling() {
@@ -470,11 +488,18 @@
     stopPolling();
     if (!csrf) return;
     const current = tab;
-    try {
-      await loaders[current](background);
-    } catch (error) {
-      failed(error);
-      if (error instanceof Unauthorized) return;
+    // (every panel of the tab; a background refresh, the first alone: the
+    // status, the players or the log)
+    // (one panel's failure leaves the others shown)
+    const panels = panelsOf(current);
+    for (const name of background ? panels.slice(0, 1) : panels) {
+      try {
+        await loaders[name](background);
+      } catch (error) {
+        failed(error);
+        if (error instanceof Unauthorized) return;
+      }
+      if (current !== tab) break;
     }
     const linking = current === 'settings' && linkState === 'linking';
     if (csrf && current === tab && (current === 'status' || current === 'players' || current === 'log' || linking)) {

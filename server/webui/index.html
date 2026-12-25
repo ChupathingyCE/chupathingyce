@@ -66,7 +66,7 @@
   <section id="first-run" class="panel login" hidden>
     <div id="first-run-server">
       <h1>Set up your server</h1>
-      <p class="hint">You can change all of this later in Settings and Playlists.</p>
+      <p class="hint">You can change all of this later in Settings and Maps.</p>
       <form id="first-run-form" class="stack">
         <label for="first-run-name">Server name</label>
         <input id="first-run-name" maxlength="15" required>
@@ -96,16 +96,12 @@
     <nav class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="status" aria-selected="true">Status</button>
       <button type="button" role="tab" data-tab="players">Players</button>
+      <button type="button" role="tab" data-tab="moderation">Moderation <span class="badge" id="reports-badge" hidden></span></button>
       <button type="button" role="tab" data-tab="maps">Maps</button>
-      <button type="button" role="tab" data-tab="reports" data-needs="2">Reports <span class="badge" id="reports-badge" hidden></span></button>
-      <button type="button" role="tab" data-tab="bans">Bans</button>
-      <button type="button" role="tab" data-tab="history" data-needs="16">History</button>
-      <button type="button" role="tab" data-tab="log">Log</button>
-      <button type="button" role="tab" data-tab="playlists" data-needs="64">Playlists</button>
       <button type="button" role="tab" data-tab="gametypes">Game types</button>
       <button type="button" role="tab" data-tab="settings">Settings</button>
       <button type="button" role="tab" data-tab="people" data-needs="512">People</button>
-      <button type="button" role="tab" data-tab="audit">Audit</button>
+      <button type="button" role="tab" data-tab="log">Log</button>
       <button type="button" role="tab" data-tab="account">My account</button>
     </nav>
 
@@ -172,7 +168,7 @@
       <p class="hint" id="playlist-extra"></p>
     </section>
 
-    <section class="panel" data-panel="reports" hidden>
+    <section class="panel" data-panel="reports" data-in="moderation" data-needs="2" hidden>
       <h2>Reports <span class="count" id="reports-count"></span></h2>
       <div class="row">
         <label class="check"><input type="checkbox" id="reports-closed"> Show closed</label>
@@ -185,7 +181,7 @@
       </div>
     </section>
 
-    <section class="panel" data-panel="bans" hidden>
+    <section class="panel" data-panel="bans" data-in="moderation" hidden>
       <h2>Bans <span class="count" id="bans-count"></span></h2>
       <div class="table-wrap">
         <table>
@@ -213,7 +209,7 @@
       </div>
     </section>
 
-    <section class="panel" data-panel="history" hidden>
+    <section class="panel" data-panel="history" data-in="moderation" data-needs="16" hidden>
       <h2>Join history <span class="count" id="history-count"></span></h2>
       <form id="history-form" class="row">
         <label>Player, name or hardware id <input id="history-query" maxlength="60" required></label>
@@ -240,7 +236,7 @@
       <pre class="log command-output" id="command-output" hidden></pre>
     </section>
 
-    <section class="panel" data-panel="playlists" hidden>
+    <section class="panel" data-panel="playlists" data-in="maps" data-needs="64" hidden>
       <h2>Playlists</h2>
       <div class="table-wrap">
         <table>
@@ -386,7 +382,7 @@
       <p class="hint">For someone who isn't in the game. <code>sv_mod_add &lt;player&gt; &lt;role&gt;</code> on the console takes a player's number.</p>
     </section>
 
-    <section class="panel" data-panel="audit" hidden>
+    <section class="panel" data-panel="audit" data-in="log" hidden>
       <h2>Audit</h2>
       <p class="hint">Every change, who made it and why: control_audit.log in the data folder. The last 200.</p>
       <div class="table-wrap">

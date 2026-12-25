@@ -179,7 +179,7 @@ offensive name, something else) and may attach a clip. The server takes 3
 reports a minute and 10 a game from one machine, and one report of each
 player a game.
 
-`sv_reports` (and the panel's Reports tab) lists the open ones, newest
+`sv_reports` (and Reports in the panel's Moderation tab) lists the open ones, newest
 first: who reported whom, why, the map, and the server's refusals of the
 reported player's machine when the report came (`sv_evidence`'s counts).
 Players show by their game name, and by their Delta handle when they
@@ -362,7 +362,7 @@ The file is readable by the server's account alone, and keeps each line for
 `join_history_days` (90 unless set, up to 365). Older lines are dropped when
 the server starts, and every few hours after that while nobody is playing.
 
-`sv_history` (admins and up; the panel's History tab) answers two
+`sv_history` (admins and up; Join history in the panel's Moderation tab) answers two
 questions at once:
 
 - **Every name this machine used:** `sv_history 3` (a player's number from
@@ -548,7 +548,7 @@ account (the [Host a server](https://stats.chupathingy.org/host) page on
 the site explains linking), or skip that for now.
 
 Everything you pick is saved like any other setting and can be changed
-later in Settings and Playlists. A setting fixed in the server's
+later in Settings and Maps. A setting fixed in the server's
 environment (`HALO_DEDICATED_NAME`, say) is shown but not changed here.
 A server that already has an owner, or one started with `HALO_DEDICATED`,
 starts as before.
