@@ -112,6 +112,9 @@ static void bg_glow(short x0, short y0, short x1, short y1);
 /* Halo 2's bloom over a Halo 2 level's frame (h2_bloom.c's halo_bloom_pass,
 drawn by bgfx) */
 static void bg_h2_bloom(float threshold, float brightness);
+/* Halo 2's menus' blur of the frame so far (h2_menu.c's halo_menu_blur_pass,
+drawn by bgfx) */
+static void bg_h2_menu_blur(float passes);
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 /* a Halo 3 level's frame pass drawn by bgfx (h3_frame_bgfx.inl) */
 struct halo_h3_frame_parameters;
@@ -10350,6 +10353,14 @@ static void menu_blur_pass(float passes)
 	int source, destination, pass;
 	float step = 1.0f;
 
+#ifdef HALO_BGFX
+	/* (bgfx's: d3d8_bgfx.inl, the same passes) */
+	if (bg_active())
+	{
+		bg_h2_menu_blur(passes);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);

@@ -21,7 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #define SHADOWRUN_MODE_SAVE_FOLDER "shadowrun"
 /* the one line a host in the mode tells a machine without it as it drops
 it (network_server_manager.c, network_game_server_delta_refusals) */
-#define SHADOWRUN_MODE_NEEDS_SHADOWTHINGY "This server needs Shadowthingy"
+#define SHADOWRUN_MODE_NEEDS_XBOX_BUILD "This server needs the Xbox Shadowrun build"
 /* the line the game list gives a Shadowrun game outside the mode, where its
 JOIN is greyed (browser_screen.c, game_type_blocker) */
 #define SHADOWRUN_MODE_NEEDS_MODE "Needs Shadowrun mode."

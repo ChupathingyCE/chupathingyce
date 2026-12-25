@@ -101,7 +101,37 @@ static struct
 	char const *refused;
 	/* when a bot last joined or left a game under way */
 	unsigned long changed_time;
-} mpbots_lobby = { NULL, NONE, NULL, 0 };
+#ifdef HALO_HALO2
+	/* (Halo 3 mode's host migration) the bots of a game this machine took
+	over from its host, and this machine's own setting then: that many are
+	wanted in the game until the setting is changed here (NONE: no such game) */
+	long kept;
+	long kept_setting;
+#endif
+}
+#ifdef HALO_HALO2
+mpbots_lobby = { NULL, NONE, NULL, 0, NONE, 0 };
+#else
+mpbots_lobby = { NULL, NONE, NULL, 0 };
+#endif
+
+#ifdef HALO_HALO2
+/* (Halo 3 mode's host migration, halo2/h3_host_migration.c) this machine
+took a game over from its host with `count` of that host's bots in it, each
+bound to its machine already (mpbots_set_machine): they are this machine's to
+run from now on, and stay whatever its own mpbots.count says, until that is
+changed here or the game's server is gone */
+void mpbots_lobby_take_over(long count)
+{
+	mpbots_lobby.server = global_network_game_server_get();
+	mpbots_lobby.said = NONE;
+	mpbots_lobby.kept = count > 0 ? count : NONE;
+	mpbots_lobby.kept_setting = mpbots_wanted_count();
+	mpbots_lobby.changed_time = system_milliseconds();
+	if (count > 0)
+		platform_log("mpbots: %ld bots of the game taken over play on from this machine", count);
+}
+#endif
 
 /* the bots in the game: each bot's slot of the game's players (NONE: not
 in it yet, its player queued to join the game in progress), and how many
@@ -251,6 +281,13 @@ static long mpbots_lobby_wanted(struct network_game_server *server, struct netwo
 	(void)server;
 	if (!refused)
 		wanted = mpbots_wanted_count();
+#ifdef HALO_HALO2
+	/* (a game taken over with its host's bots: as many as it had, until this machine's setting is changed) */
+	if (mpbots_lobby.kept != NONE && mpbots_lobby.kept_setting != mpbots_wanted_count())
+		mpbots_lobby.kept = NONE;
+	if (mpbots_lobby.kept != NONE)
+		wanted = MAX(wanted, mpbots_lobby.kept);
+#endif
 	/* (a hosted game: people first. The bots in it and the room left: BOTS
 	at 15 fills a 16 player game, as split screen's does; public games take
 	no bots at all. A dedicated server keeps a slot free for the next
@@ -342,6 +379,9 @@ void mpbots_lobby_update(void)
 			mpbots_set_machine(bot_index, NONE);
 		mpbots_lobby.server = server;
 		mpbots_lobby.said = NONE;
+#ifdef HALO_HALO2
+		mpbots_lobby.kept = NONE;
+#endif
 	}
 	if (!server)
 		return;

@@ -19,17 +19,17 @@ runs:
       run: |
         python3 -m pytest -q -n auto -rs --durations=10 \
           tools/test_console_gates.py tools/test_console_plain_list_only.py tools/test_linux_port.py tools/test_server_control.py \
-          tools/test_delta_docs.py tools/test_host_fuzz.py tools/test_ce_client.py tools/test_render_device.py \
+          tools/test_delta_docs.py tools/test_delta_appearance.py tools/test_host_fuzz.py tools/test_ce_client.py tools/test_render_device.py tools/test_h3_banshee_controls.py \
           tools/test_rd_lower.py tools/test_render_device_calltrace.py tools/test_draw_hash_forms.py \
           tools/test_assert_side_effects.py tools/test_titles.py tools/test_online_off_table.py \
           tools/test_clips_vaapi.py tools/test_opensauce_initc.py tools/test_bgfx_backend_order.py \
           tools/test_client_ready_budget.py tools/test_spv3_known_lua.py tools/test_tag_swap_revisits.py \
-          tools/test_pinned_fetches.py tools/test_crash_thread_stack.py tools/test_save_folder_whole.py \
+          tools/test_pinned_fetches.py tools/test_crash_thread_stack.py tools/test_save_folder_whole.py tools/test_h3_turret_bots.py \
           tools/test_worker_pool_start.py tools/test_voice_mix_chunk.py tools/test_map_share_spv3.py \
           tools/test_spv3_updates_release.py tools/test_spv3_updates_hashes.py tools/test_spv3_installer_keeps.py \
           tools/test_probe_names.py \
-          tools/test_online_off_workshop.py \
-          tools/test_title_overrides.py \
+          tools/test_online_off_workshop.py tools/test_h3_crosshair_position.py \
+          tools/test_title_overrides.py tools/test_titles_registry.py \
           tools/test_halo2_mode.py tools/test_halo2_key_tables.py tools/test_halo2_hooks_reviewed.py \
           tools/test_h2_dual_wield_asks.py tools/test_h3_x360_output_budget.py tools/test_h3_static_state.py
     # (the small tests of single fixes: each reads the code or builds a few of
@@ -59,7 +59,11 @@ runs:
           tools/test_unit_lost_child.py tools/test_voice_cut_fade.py \
           tools/test_service_record.py tools/test_safety_net.py tools/test_gamepad_ports.py \
           tools/test_spv3_update_page.py tools/test_cache_copy_header.py tools/test_android_raw_hid.py \
-          tools/test_coop_private.py
+          tools/test_coop_private.py \
+          tools/test_first_frames_grace.py tools/test_browser_fetch_pace.py tools/test_determinism_real_devices.py \
+          tools/test_file_replace.py tools/test_audio_device_watch.py tools/test_blam_gametypes.py \
+          tools/test_quick_line_everyone.py tools/test_ce_weapon_sets.py tools/test_split_screen_guest_names.py \
+          tools/test_chat_quake_colors.py
     # (the settings' table and config.toml handling, for every kind of
     # build; a script, not a pytest module: tools/test_port_config.py)
     - shell: bash

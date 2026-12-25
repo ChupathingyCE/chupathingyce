@@ -45,6 +45,8 @@ struct h3_net_player
 	wchar_t name[16];
 	char team;                   /* (0 red, 1 blue; NONE free for all) */
 	boolean bot, local, host;
+	/* (its machine and controller in the lobby's game: its nameplate's, h2_nameplate.c; NONE none) */
+	short machine, controller;
 };
 
 /* a game found on the LAN (SYSTEM LINK GAMES' row) */

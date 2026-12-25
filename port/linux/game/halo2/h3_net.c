@@ -39,6 +39,7 @@ boolean h3_net_host(short mode, struct h3_net_game const *game) { (void)mode; (v
 void h3_net_set_game(struct h3_net_game const *game) { (void)game; }
 boolean h3_net_start(void) { return FALSE; }
 void h3_net_leave(char const *why) { (void)why; }
+void h3_net_took_over(void) { }
 void h3_net_search(boolean on) { (void)on; }
 long h3_net_games(struct h3_net_listed *games, long maximum) { (void)games; (void)maximum; return 0; }
 boolean h3_net_join(long row) { (void)row; return FALSE; }
@@ -1229,6 +1230,8 @@ long h3_net_players(struct h3_net_player *players, long maximum)
 		row->bot = mpbots_machine_is_bot(player->machine_index) != 0;
 		row->local = machine != NONE && player->machine_index == machine;
 		row->host = player->machine_index == 0;
+		row->machine = (short)player->machine_index;
+		row->controller = (short)player->controller_index;
 		count++;
 	}
 	return count;
@@ -1251,6 +1254,25 @@ boolean h3_net_change_team(void)
 			return network_game_client_set_team((char)(players[k].team == 1 ? 0 : 1));
 	}
 	return FALSE;
+}
+
+/* (h3_host_migration.c) this machine, joined to another machine's lobby, has taken its game over: the lobby is
+its own from now on (its pause menu's END GAME, the next game) */
+void h3_net_took_over(void)
+{
+	if (h3n.mode != H3_NET_JOINED)
+		return;
+	h3n.mode = H3_NET_SYSTEM_LINK;
+	h3n.connection = _game_connection_network_server;
+	/* (taken over in the lobby: its map and game as the old host had set them, this machine's player in it already;
+	the game keeps its name) */
+	if (h3_net_game_get(&h3n.game))
+		h3n.game_set = TRUE;
+	h3n.player_added = TRUE;
+	h3n.named = TRUE;
+	h3n.since = system_milliseconds();
+	platform_log("h3 net: this machine took the joined lobby's game over: a system link lobby of its own (%s on %s)",
+		h3n.game.variant, h3n.game.map);
 }
 
 boolean h3_net_is_host(void)

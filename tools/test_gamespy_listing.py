@@ -171,6 +171,21 @@ def test_qr2_query(server):
     assert server.query(b"\xfe\xfd\x00ABCD\xff\xff\xff\x01") == reply
 
 
+def test_qr2_whole_sections_one_at_a_time(server):
+    # (FF asks for a section whole, 00 leaves it out: FF 00 00 is the server's
+    # keys alone, which once got no answer)
+    full = server.query(b"\xfe\xfd\x00ABCD\xff\xff\xff")[5:]
+    keys_end = full.index(b"player_\x00") - 2
+    teams_start = len(full) - len(b"\x00\x00team_t\x00score_t\x00\x00")
+    keys_only = server.query(b"\xfe\xfd\x00ABCD\xff\x00\x00")
+    assert keys_only[:5] == b"\x00ABCD"
+    assert keys_only[5:] == full[:keys_end]
+    assert keys_only.endswith(b"\x00\x00")
+    assert server.query(b"\xfe\xfd\x00ABCD\x00\xff\x00")[5:] == full[keys_end:teams_start]
+    assert server.query(b"\xfe\xfd\x00ABCD\x00\x00\xff")[5:] == full[teams_start:]
+    assert server.query(b"\xfe\xfd\x00ABCD\xff\xff\x00")[5:] == full[:teams_start]
+
+
 def test_qr2_listed_keys_and_echo(server):
     # (keys asked for by number, as Custom Edition's server browser asks: the
     # values alone, in the query's order, as a Custom Edition 1.0.10 server

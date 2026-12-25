@@ -207,6 +207,13 @@ symbols in this file:
 #include "weapon_datum_flags.h"
 #include "weapon_definitions.h"
 #include "headhunter.h" /* port: port/linux/game/headhunter.c */
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
+/* port: a flag weapon a mode deletes in a game (Infection's skulls) */
+#ifdef HALO_GAME_BROWSER
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) game_mode_can_delete_flag(weapon_index)
+#else
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) FALSE
+#endif
 #include "weapon_export_function_mode.h"
 #include "projectile_definitions.h"
 #include "projectiles.h"
@@ -984,7 +991,8 @@ void weapon_delete(
 #else
 		/* port: (but a Headhunter skull on the ground: headhunter.c) */
 		match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 234,
-			!weapon_is_flag(weapon_index) || headhunter_can_delete_skull(weapon_index));
+			!weapon_is_flag(weapon_index) || headhunter_can_delete_skull(weapon_index) ||
+			GAME_MODE_CAN_DELETE_FLAG(weapon_index));
 #endif
 	}
 
