@@ -250,7 +250,7 @@ short h2_shadows_tier(
 
 		settings_seen = halo_settings_generation;
 		if (!setting || !*setting)
-			setting = config_string("graphics.h2_shadows");
+			setting = config_string("halo2.shadows");
 		if (setting && !strcmp(setting, "full"))
 			tier = _h2_shadows_full;
 		else if (setting && !strcmp(setting, "cheap"))

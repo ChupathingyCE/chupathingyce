@@ -19,7 +19,7 @@ On a Halo 2 level none were drawn, for two reasons:
   texture, its alpha 0: the alpha test the shadow texture keeps dropped
   every pixel (here the test is off for them).
 
-Tiers (HALO_H2_SHADOWS, config.toml's graphics.h2_shadows; live):
+Tiers (HALO_H2_SHADOWS, config.toml's halo2.shadows; live):
 - off: no objects' shadows on a Halo 2 level;
 - cheap: this engine's shadows as the Xbox draws them (the shadow's
   direction the lightmap's incident one, at least 45 degrees up, softened
