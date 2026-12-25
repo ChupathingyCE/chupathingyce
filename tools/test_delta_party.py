@@ -174,7 +174,7 @@ int main(void)
 SOURCES = sorted(SERVICES.glob("*.c")) + [SERVICES / "adapters" / "halo2_core_stubs.c",
                                           SERVICES / "adapters" / "halo3_core_stubs.c",
                                           SRC / "social.c", SRC / "discord_activity.c", SRC / "game_files.c",
-                                          ROOT / "port" / "linux" / "game" / "content_sha256.c",
+                                          ROOT / "port" / "common" / "content" / "game" / "content_sha256.c",
                                           ROOT / "port" / "third_party" / "monocypher" / "monocypher.c",
                                           ROOT / "port" / "third_party" / "monocypher" / "monocypher-ed25519.c"]
 
