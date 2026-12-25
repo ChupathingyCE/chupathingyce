@@ -47,6 +47,7 @@ A player already dead (waiting to respawn) changes at once.
 #include "cache/cache_files.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h"
 #include "game/players.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
@@ -184,7 +185,8 @@ so a round plays out (a round-based game type's: Bomb's) */
 static boolean team_change_waits_for_respawn(void)
 {
 #ifdef HALO_GAME_BROWSER
-	return game_engine_bomb_rounds();
+	/* (the game modes layer's team rule: source/game/game_modes.c) */
+	return game_mode_team_change_waits();
 #else
 	return FALSE;
 #endif
@@ -241,6 +243,11 @@ static int team_change_decide(long player_index, short team, boolean forced, sho
 		return _delta_team_refused_not_now;
 	if (!game_engine_has_teams() || network_coop_active())
 		return _delta_team_refused_no_teams;
+#ifdef HALO_GAME_BROWSER
+	/* (a mode whose rules set the teams: source/game/game_modes.c) */
+	if (!forced && !game_mode_team_change_allowed())
+		return _delta_team_refused_no_teams;
+#endif
 	if (!player || !change || player->quit_out_of_game || !VALID_INDEX(player->team_index, 2))
 		return _delta_team_refused_player;
 	current = effective_team(player_index, player);

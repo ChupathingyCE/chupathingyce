@@ -66,6 +66,44 @@ boolean game_mode_no_aim_assist(void);
 (game_engine_player_killed) */
 void game_mode_player_killed(long killing_player_index, long dead_player_index, boolean friendly_fire);
 
+/* ---------- the layer's shared rules (docs/modes.md, "The layer")
+
+What the modes and the Bomb game types have in common is asked here, and
+the game's engine code calls only these: a mode's game on its map, its
+tick, what a player starts with and is given by the host, what a unit may
+pick up, the damage of a kill, and how teams change. With no mode and no
+Bomb game type each one does nothing and answers as the plain game does. */
+
+/* the game on its map (the scenario is loaded): the mode's own state, and
+what the map makes of its rules, on the engine's copy of the variant */
+void game_mode_new_map(struct game_variant *variant);
+/* the game's tick, after its engine's: the host's upkeep of a mode's
+players (their given weapons) */
+void game_mode_update(void);
+/* loadouts: a custom loadout was given to the unit (a melee-only Bomb
+game's sword goes on top), and a player's unit is spawned and equipped (a
+mode's own weapons in place of it all); the host's */
+void game_mode_loadout_given(long unit_index);
+void game_mode_player_spawned(long player_index);
+/* host-given weapons: the unit's weapons gone and one of the definition in
+its hands (the host's; FALSE when it could not be made or held), and
+whether the layer is giving one now (its own gifts pass its pickup rules) */
+boolean game_mode_give_weapon(long unit_index, long definition_index);
+boolean game_mode_giving_weapon(void);
+/* pickups, on every machine (the host decides; a client applies them to
+its own player so it predicts nothing its host refuses): whether the unit
+may take the weapon, by the mode's rule */
+boolean game_mode_allow_pick_up(long unit_index, long weapon_index);
+/* the damage category of the kill being counted (objects/damage.c, around
+game_statistics_record_kill; NONE when none is), for the kill rules of
+game_mode_player_killed */
+void game_mode_kill_damage(short category);
+/* team change (port/linux/game/team_change.c): whether a player's change
+waits for their next respawn or the next round, so a round plays out (the
+Bomb game types), and whether players may ask for one at all */
+boolean game_mode_team_change_waits(void);
+boolean game_mode_team_change_allowed(void);
+
 /* the built-in game types of the layer (SWAT, Hardcore, HC CTF, HC Oddball,
 HC King, Headhunter, Team Hunter: the names game_engine_get_variant_by_name
 knows, "swat", "hardcore", "hc_ctf", "hc_oddball", "hc_king",

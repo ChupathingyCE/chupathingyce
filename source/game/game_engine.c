@@ -5536,6 +5536,11 @@ void game_engine_update(
 
 		if (game_engine->update)
 			game_engine->update();
+#ifdef HALO_GAME_BROWSER
+		/* port: the game modes layer's tick (game_modes.c): nothing with
+		no mode */
+		game_mode_update();
+#endif
 		/* port: the last seconds of a time limit */
 		game_engine_update_time_remaining();
 		/* port: (Shadowrun mode) Slayer with the shop: the mode's network
@@ -6928,6 +6933,11 @@ boolean game_engine_allow_pick_up(
 
 	if (game_engine && game_engine->allow_pick_up)
 		allow_pick_up = game_engine->allow_pick_up(unit_index, weapon_index);
+#ifdef HALO_GAME_BROWSER
+	/* port: the game modes layer's pickup rules (game_modes.c) */
+	if (game_engine && allow_pick_up)
+		allow_pick_up = game_mode_allow_pick_up(unit_index, weapon_index);
+#endif
 
 	HALO2({ extern boolean h3_gametypes_refuses_pick_up(long unit_index, long weapon_index); if (game_engine && HALO2_MODE() && h3_gametypes_refuses_pick_up(unit_index, weapon_index)) allow_pick_up = FALSE; /* port: Halo 3's Infection, a zombie picks up no weapon - the sword he holds is his to use (h3_gametypes.c) */ }) return allow_pick_up;
 }
@@ -8827,6 +8837,12 @@ void game_engine_initialize_for_new_map(
 		/* port: (Shadowrun mode) Slayer's shop (game_engine_shadowrun.c) */
 		if (shadowrun_mode_active())
 			game_engine_shadowrun_slayer_new_map();
+#ifdef HALO_GAME_BROWSER
+		/* port: the game modes layer (game_modes.c): a mode's game on its
+		map, with what the map makes of its rules */
+		if (game_engine)
+			game_mode_new_map(&global_variant);
+#endif
 
 		game_engine_predict_resources();
 	}
@@ -10704,7 +10720,7 @@ static void handle_custom_starting_equipment(
 /* port: a custom loadout's weapon's place in the globals' weapon list
 (game_engine_h's _loadout_weapon_*, from the assault rifle); random: one
 of those the map has */
-static long game_engine_loadout_weapon_definition(
+long game_engine_loadout_weapon_definition(
 	byte weapon)
 {
 	static short const list_indices[] =
@@ -10881,8 +10897,10 @@ void game_engine_postspawn_player_update(
 		{
 			game_engine_give_loadout(unit_index);
 #ifdef HALO_GAME_BROWSER
-			/* port: a melee-only Bomb game's sword, if the map has one */
-			game_engine_bomb_give_sword(unit_index);
+			/* port: the game modes layer's weapons over a custom loadout's
+			(game_modes.c: a melee-only Bomb game's sword, if the map has
+			one) */
+			game_mode_loadout_given(unit_index);
 #endif
 		}
 		else if (!TEST_FLAG(global_variant.universal_variant.flags, _game_variant_generic_starting_equipment_bit))
@@ -10959,6 +10977,11 @@ void game_engine_postspawn_player_update(
 			/* port: (Shadowrun mode) Slayer's shop: a pistol and no grenades */
 			if (game_engine_shadowrun_slayer_shop())
 				game_engine_shadowrun_slayer_loadout(unit_index);
+#ifdef HALO_GAME_BROWSER
+			/* port: the game modes layer (game_modes.c): what a mode's
+			player starts with, the host's to give */
+			game_mode_player_spawned(player_index);
+#endif
 		}
 	}
 

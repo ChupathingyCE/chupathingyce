@@ -12680,6 +12680,32 @@ void unit_network_forget_weapon(
 		unit->unit.desired_weapon_index = unit_weapon_next_index(unit_index, NONE, 0);
 }
 
+/* port: the game modes layer's host-given weapons (source/game/game_modes.c):
+every weapon of the unit gone, the one in hand too (unit_delete_all_weapons
+keeps that one), each let go of as a drop lets go of it and then deleted,
+so the next one given is the unit's only weapon */
+void unit_port_delete_weapons(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index == NONE)
+			continue;
+		if (unit->unit.current_weapon_index == slot)
+			first_person_weapon_message_from_unit(unit_index, 13);
+		unit_drop_item(unit_index, weapon_index);
+		unit->unit.weapon_object_indices[slot] = NONE;
+		object_delete(weapon_index);
+	}
+	unit->unit.current_weapon_index = NONE;
+	unit->unit.desired_weapon_index = NONE;
+}
+
 /* port: a weapon a unit holds, let go of before a script moves it
 (object_teleport; a Custom Edition map's scripts send a carried ball back
 to its spawn when it goes out of bounds): dropped, as a carrier drops it,
