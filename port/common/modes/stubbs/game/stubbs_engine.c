@@ -51,7 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game.h"
 #include "stubbs_mode.h"
 #include "stubbs_engine.h"
-#include "content_bytes.h"
+#include "../../../../linux/game/content_bytes.h"
 #include "models/model_animation_definitions.h"
 
 #ifndef HALO_CONSOLE_NO_STUBBS

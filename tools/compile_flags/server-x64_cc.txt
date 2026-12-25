@@ -261,6 +261,18 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_network.o
   build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_test_carry.o
   build/server-x64/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/server-x64/obj/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_campaign.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_campaign.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_engine.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_engine.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_functions.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_functions.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_horde.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_horde.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_image_effects.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_image_effects.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_looks.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_looks.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_mode.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_mode.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_multiplayer.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_multiplayer.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_player.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_player.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_possession.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_possession.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_regions.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_regions.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_vegetation.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_vegetation.o
   build/server-x64/lp64/port/linux/game/ai_nav.c -> build/server-x64/obj/port/linux/game/ai_nav.o
   build/server-x64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/server-x64/obj/port/linux/game/ambient_emitter_lighting.o
   build/server-x64/lp64/port/linux/game/ammo_counter_falloff.c -> build/server-x64/obj/port/linux/game/ammo_counter_falloff.o
@@ -449,18 +461,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/spv3_mode.c -> build/server-x64/obj/port/linux/game/spv3_mode.o
   build/server-x64/lp64/port/linux/game/stats_log.c -> build/server-x64/obj/port/linux/game/stats_log.o
   build/server-x64/lp64/port/linux/game/structure_culling.c -> build/server-x64/obj/port/linux/game/structure_culling.o
-  build/server-x64/lp64/port/linux/game/stubbs_campaign.c -> build/server-x64/obj/port/linux/game/stubbs_campaign.o
-  build/server-x64/lp64/port/linux/game/stubbs_engine.c -> build/server-x64/obj/port/linux/game/stubbs_engine.o
-  build/server-x64/lp64/port/linux/game/stubbs_functions.c -> build/server-x64/obj/port/linux/game/stubbs_functions.o
-  build/server-x64/lp64/port/linux/game/stubbs_horde.c -> build/server-x64/obj/port/linux/game/stubbs_horde.o
-  build/server-x64/lp64/port/linux/game/stubbs_image_effects.c -> build/server-x64/obj/port/linux/game/stubbs_image_effects.o
-  build/server-x64/lp64/port/linux/game/stubbs_looks.c -> build/server-x64/obj/port/linux/game/stubbs_looks.o
-  build/server-x64/lp64/port/linux/game/stubbs_mode.c -> build/server-x64/obj/port/linux/game/stubbs_mode.o
-  build/server-x64/lp64/port/linux/game/stubbs_multiplayer.c -> build/server-x64/obj/port/linux/game/stubbs_multiplayer.o
-  build/server-x64/lp64/port/linux/game/stubbs_player.c -> build/server-x64/obj/port/linux/game/stubbs_player.o
-  build/server-x64/lp64/port/linux/game/stubbs_possession.c -> build/server-x64/obj/port/linux/game/stubbs_possession.o
-  build/server-x64/lp64/port/linux/game/stubbs_regions.c -> build/server-x64/obj/port/linux/game/stubbs_regions.o
-  build/server-x64/lp64/port/linux/game/stubbs_vegetation.c -> build/server-x64/obj/port/linux/game/stubbs_vegetation.o
   build/server-x64/lp64/port/linux/game/tag_schema_opensauce.c -> build/server-x64/obj/port/linux/game/tag_schema_opensauce.o
   build/server-x64/lp64/port/linux/game/team_change.c -> build/server-x64/obj/port/linux/game/team_change.o
   build/server-x64/lp64/port/linux/game/titles.c -> build/server-x64/obj/port/linux/game/titles.o

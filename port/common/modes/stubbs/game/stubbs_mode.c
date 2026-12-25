@@ -22,7 +22,7 @@ packs never take these paths.
 #include "errors.h"
 #include "halo_map_packs.h"
 #include "tag_files/tag_files.h"
-#include "tag_schema.h"
+#include "../../../../linux/game/tag_schema.h"
 #include "structures/structure_bsp_definitions.h"
 #include "physics/collision_model_definitions.h"
 #include "scenario/scenario_definitions.h"
@@ -31,7 +31,7 @@ packs never take these paths.
 #include "models/model_animation_definitions.h"
 #include "stubbs_mode.h"
 #include "shadowrun_mode.h"
-#include "content_map_header.h"
+#include "../../../../linux/game/content_map_header.h"
 #include "cache/physical_memory_map.h"
 #include "map_kind.h"
 #include "stubbs_engine.h" /* (its special attacks, before the rewrite) */
