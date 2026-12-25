@@ -80,14 +80,16 @@ int ark_menu_friends_for(int title, struct delta_social_friend *rows, int most)
 	ark_halo2_services_start();
 	if (!rows || most <= 0)
 		return DELTA_SERVICE_BAD;
-	count = delta_social_friends(title, rows, most);
+	/* (everyone on the list - invites, requests, friends - with the game's
+	own flags: delta_social_people) */
+	count = delta_social_people(title, rows, most);
 	if (count > 0)
 		return count;
 	memset(&rows[0], 0, sizeof(rows[0]));
 	snprintf(rows[0].name, sizeof(rows[0].name), "%s", count == 0 ? "NO FRIENDS YET" :
 		count == DELTA_SERVICE_WAITING ? "LOADING" : "NOT SIGNED IN");
 	snprintf(rows[0].status, sizeof(rows[0].status), "%s",
-		count == 0 ? "Add friends on your Delta profile, then play together here." :
+		count == 0 ? "Add a friend by their Delta handle, then play together here." :
 		count == DELTA_SERVICE_WAITING ? "Your Delta friends list is on its way." :
 		"Sign in to Delta from the Guide to see your friends here.");
 	return count;
@@ -159,6 +161,28 @@ int ark_halo2_menu_join(const char *handle, char *line, int size)
 int ark_halo2_menu_join_answer(char *link, int size, char *line, int line_size)
 {
 	return delta_social_join_answer(link, size, line, line_size);
+}
+
+int ark_halo2_logon_status(void)
+{
+	const struct delta_services_backend *backend;
+
+	ark_halo2_services_start();
+	backend = delta_services_backend();
+	switch (backend->logon ? backend->logon() : DELTA_LOGON_NO_PROFILE)
+	{
+	case DELTA_LOGON_SIGNED_IN:
+		return ARK_LOGON_CONNECTION_ESTABLISHED;
+	case DELTA_LOGON_NO_PROFILE:
+		return ARK_LOGON_NO_ACCOUNT;
+	case DELTA_LOGON_SITE_DOWN:
+		return ARK_LOGON_CANNOT_ACCESS_SERVICE;
+	case DELTA_LOGON_TOO_OLD:
+		return ARK_LOGON_UPDATE_REQUIRED;
+	case DELTA_LOGON_REVOKED:
+		return ARK_LOGON_INVALID_USER;
+	}
+	return ARK_LOGON_PENDING;
 }
 
 int ark_halo2_menu_live_line(const struct ark_menu_live *live, char *text, int size)

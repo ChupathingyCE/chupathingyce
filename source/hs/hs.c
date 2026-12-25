@@ -13888,7 +13888,7 @@ header's empty ones, which hs_scenario_postprocess counts too */
 #include "opensauce_scripts.h"
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs the Zombie's functions, a table of their own after Halo's
-(Stubbs mode only: port/linux/game/stubbs_functions.c) */
+(Stubbs mode only: port/common/modes/stubbs/game/stubbs_functions.c) */
 #include "stubbs_mode.h"
 #include "stubbs_functions.h"
 #include "stubbs_campaign.h" /* (the map_name allowance) */
@@ -18363,7 +18363,7 @@ static boolean hs_compile_and_evaluate_command(
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's commands ("forge start bloodgulch", "forge spawn <name>"
-	...: port/linux/game/forge.c), which are no script's; a local game's
+	...: port/common/modes/forge/game/forge.c), which are no script's; a local game's
 	alone (forge.c refuses the rest) */
 	{
 		char const *text = hs_host_player_command(expression, "forge");

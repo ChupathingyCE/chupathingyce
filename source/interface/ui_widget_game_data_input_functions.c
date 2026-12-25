@@ -359,8 +359,8 @@ symbols in this file:
 #include "interface/ui_widget_instance.h"
 #endif
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_campaign.h" /* port: port/common/modes/stubbs/game/stubbs_campaign.c */
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 #ifdef HALO_MAP_LIST
@@ -3454,6 +3454,16 @@ static void multiplayer_game_directions(
 
 		if (waiting_for_machines)
 		{
+#ifdef HALO_CONSOLE_HOST_STATUS
+			/* port: the console's line of who can join is in the same place
+			(multiplayer_game_status, above): it is shown instead */
+			if (network_game_client_get_seconds_to_game_start(global_network_game_client_get()) < 0 &&
+				console_host_status_text())
+			{
+				widget->visible = FALSE;
+				return;
+			}
+#endif
 			widget->parameters.text_box.string_list_index =
 				_multiplayer_game_text_string_waiting_for_machine;
 			widget->visible = TRUE;
@@ -4678,7 +4688,7 @@ static void solo_level_select_list_update_displayed_items(
 
 		/* port: Stubbs mode's twelve levels: its ui.map's strings and
 		pictures hold the twelve, then the locked card's and the saved game's
-		(port/linux/game/stubbs_campaign.c) */
+		(port/common/modes/stubbs/game/stubbs_campaign.c) */
 		if (stubbs_mode_active())
 		{
 			long level = displayed_item_indices[item_index];

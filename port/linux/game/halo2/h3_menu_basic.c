@@ -2020,7 +2020,7 @@ of MCC's files that also holds the disc's mainmenu.map plays MCC's maps, which H
 the disc's map, listing the disc's levels - is not the menu of */
 boolean h3_menu_basic_active(void)
 {
-	char const *mission = getenv("HALO_H3_START_MISSION");
+	char const *mission = HALO_ENV_TICK("HALO_H3_START_MISSION");
 
 	if (!halo3_mode_active() || !h3_menu_wanted() || (mission && mission[0]))
 		return FALSE;

@@ -761,7 +761,7 @@ void shadowrun_network_register(
 }
 
 /* the test of a console host (debug.shadowrun_console_host): a desktop host
-in Shadowrun mode plays as a Shadowthingy XBE does, its state and options
+in Shadowrun mode plays as the Xbox Shadowrun build does, its state and options
 over the console link alone and no machine dropped for lacking Delta Peer's
 shadowrun. Run it with network.protocol "opence", so its game says nothing
 of Delta, as a console's */

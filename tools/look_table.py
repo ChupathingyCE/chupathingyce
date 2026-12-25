@@ -48,6 +48,7 @@ SHOWS = {
     "display.lighting": "The Xbox's lighting (the table below).",
     "display.scoreboard_background": "No panel behind the scoreboard's text, as on the Xbox.",
     "display.high_res_hud": "The HUD drawn from the maps' own pictures.",
+    "display.shield_look": "The player shield as the Xbox drew it: no arcs and no recharge flare.",
     "display.high_res_text": "The menus' and the HUD's text in the maps' own bitmap fonts.",
     "display.hud_safe_zone": "The HUD 48 and 36 in from the screen's edges in split screen too.",
     "display.performance_mode": "Everything drawn: no performance mode at the start.",
