@@ -4681,16 +4681,18 @@ void h2_hud_ally_nav_points(short local_player_index)
 }
 
 /* (game_engine.c) Halo 2's scoreboard opens by itself (Kirk's Halo 2
-decompilation's player update): for a dead player in the last second
-before he respawns, once the game is 3 seconds old - besides the back
-button and the game's end, as here. FALSE: not a Halo 2 level */
+decompilation's player update): for a dead player whose countdown says 1
+or 0 (its seconds the ticks left over a second's, as "Respawn in 1"
+writes them: the last two seconds), once the game is 3 seconds old -
+besides the back button and the game's end, as here. FALSE: not a Halo 2
+level */
 int h2_hud_scores_open(long player_index)
 {
 	struct player_datum *player;
 
 	if (!h2_rules_level() || !game_engine || player_index == NONE || !(player = player_try_and_get(player_index)))
 		return FALSE;
-	return player->unit_index == NONE && player->respawn_timer >= 0 && player->respawn_timer <= TICKS_PER_SECOND &&
+	return player->unit_index == NONE && player->respawn_timer >= 0 && player->respawn_timer / TICKS_PER_SECOND <= 1 &&
 		game_time_get() > 3 * TICKS_PER_SECOND;
 }
 
