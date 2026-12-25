@@ -24,6 +24,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\input\host\gyro_aim.c -> build\server-windows64\obj\port\common\input\host\gyro_aim.o
   port\common\input\host\touch_input.c -> build\server-windows64\obj\port\common\input\host\touch_input.o
   port\common\input\host\touch_menu.c -> build\server-windows64\obj\port\common\input\host\touch_menu.o
+  port\common\modes\forge\host\forge_store.c -> build\server-windows64\obj\port\common\modes\forge\host\forge_store.o
   port\linux\src\about.c -> build\server-windows64\obj\port\linux\src\about.o
   port\linux\src\bink_ffmpeg.c -> build\server-windows64\obj\port\linux\src\bink_ffmpeg.o
   port\linux\src\bink_null.c -> build\server-windows64\obj\port\linux\src\bink_null.o
@@ -79,7 +80,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\event_gzip.c -> build\server-windows64\obj\port\linux\src\event_gzip.o
   port\linux\src\event_log.c -> build\server-windows64\obj\port\linux\src\event_log.o
   port\linux\src\event_upload.c -> build\server-windows64\obj\port\linux\src\event_upload.o
-  port\linux\src\forge_store.c -> build\server-windows64\obj\port\linux\src\forge_store.o
   port\linux\src\game_files.c -> build\server-windows64\obj\port\linux\src\game_files.o
   port\linux\src\game_report.c -> build\server-windows64\obj\port\linux\src\game_report.o
   port\linux\src\gl_functions.c -> build\server-windows64\obj\port\linux\src\gl_functions.o
@@ -497,6 +497,10 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\content\game\tag_validate.c -> build\server-windows64\obj\port\common\content\game\tag_validate.o
   port\common\content\game\tag_validate_report.c -> build\server-windows64\obj\port\common\content\game\tag_validate_report.o
   port\common\input\game\touch_game.c -> build\server-windows64\obj\port\common\input\game\touch_game.o
+  port\common\modes\forge\game\forge.c -> build\server-windows64\obj\port\common\modes\forge\game\forge.o
+  port\common\modes\forge\game\forge_ai_tags.c -> build\server-windows64\obj\port\common\modes\forge\game\forge_ai_tags.o
+  port\common\modes\forge\game\forge_files.c -> build\server-windows64\obj\port\common\modes\forge\game\forge_files.o
+  port\common\modes\forge\game\forge_menu.c -> build\server-windows64\obj\port\common\modes\forge\game\forge_menu.o
   port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\server-windows64\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
   port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\server-windows64\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
   port\common\modes\shadowrun\game\shadowrun_console_link.c -> build\server-windows64\obj\port\common\modes\shadowrun\game\shadowrun_console_link.o
@@ -536,10 +540,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\discord_game.c -> build\server-windows64\obj\port\linux\game\discord_game.o
   port\linux\game\duct_tape_logo.c -> build\server-windows64\obj\port\linux\game\duct_tape_logo.o
   port\linux\game\follow_camera.c -> build\server-windows64\obj\port\linux\game\follow_camera.o
-  port\linux\game\forge.c -> build\server-windows64\obj\port\linux\game\forge.o
-  port\linux\game\forge_ai_tags.c -> build\server-windows64\obj\port\linux\game\forge_ai_tags.o
-  port\linux\game\forge_files.c -> build\server-windows64\obj\port\linux\game\forge_files.o
-  port\linux\game\forge_menu.c -> build\server-windows64\obj\port\linux\game\forge_menu.o
   port\linux\game\game_events.c -> build\server-windows64\obj\port\linux\game\game_events.o
   port\linux\game\game_list_claims.c -> build\server-windows64\obj\port\linux\game\game_list_claims.o
   port\linux\game\game_stats.c -> build\server-windows64\obj\port\linux\game\game_stats.o

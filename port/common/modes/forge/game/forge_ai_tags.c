@@ -81,11 +81,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_definitions.h"
 #include "rasterizer/rasterizer_geometry.h"
 #include "models/model_definitions.h"
-#include "tag_schema.h"
-#include "forge_ai_tags.h"
-#include "content_map_header.h"
+#include "../../../../linux/game/tag_schema.h"
+#include "../../../../linux/game/forge_ai_tags.h"
+#include "../../../../linux/game/content_map_header.h"
 #include "map_kind.h"
-#include "../../third_party/zlib/zlib_prefixed.h"
+#include "../../port/third_party/zlib/zlib_prefixed.h"
 
 #include <xtl.h>
 #include <stdio.h>

@@ -98,7 +98,7 @@ TARGETS = {
     "vorbis": ("MAP_FUZZ_VORBIS", ["port/common/content/game/content_vorbis.c"]),
     # (a campaign map read for Forge's AI characters: forge_ai_tags.c)
     "forge_ai": ("MAP_FUZZ_FORGE_AI", [
-        "port/linux/game/forge_ai_tags.c",
+        "port/common/modes/forge/game/forge_ai_tags.c",
         *VALIDATOR,
         "source/bitmaps/bitmaps.c",
         "source/rasterizer/rasterizer_geometry.c",

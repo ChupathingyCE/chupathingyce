@@ -21,9 +21,9 @@ SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "port_folders.h"
-#include "posix.h"
-#include "forge_store.h"
+#include "../../../../linux/src/port_folders.h"
+#include "../../../../linux/src/posix.h"
+#include "../../../../linux/src/forge_store.h"
 
 #include <stdio.h>
 #include <stdlib.h>
