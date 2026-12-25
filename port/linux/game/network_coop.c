@@ -455,9 +455,10 @@ struct distributed_coop_skip_vote
 {
 	/* a bit for each local player that voted (an older client: 1 for its vote) */
 	byte voted;
-	/* its local players (an older client sends 0: one vote) */
-	byte players;
-	byte pad[2];
+	/* pad[0]: its local players (an older client sends 0: one vote). The
+	field keeps its name so the record of the wire stays the same: the
+	bytes are, and an older host ignores them (network_format.py) */
+	byte pad[3];
 };
 
 struct distributed_coop_skip_vote_message
@@ -3140,7 +3141,7 @@ void network_coop_client_tick(
 
 		csmemset(&message.vote, 0, sizeof(message.vote));
 		message.vote.voted = skip_vote.voted;
-		message.vote.players = (byte)PIN(local_player_count(), 1, 8);
+		message.vote.pad[0] = (byte)PIN(local_player_count(), 1, 8);
 		distributed_send(&message, _distributed_message_coop_skip_vote, 1, (word)sizeof(message), _distributed_to_host);
 	}
 }
@@ -3344,7 +3345,7 @@ void network_coop_handle_skip_vote(
 	skip_vote.client_heard_times[machine_index] = game_time_get();
 	skip_vote.client_vote_times[machine_index] = vote->voted ? game_time_get() : NONE;
 	skip_vote.client_votes[machine_index] = vote->voted;
-	skip_vote.client_players[machine_index] = vote->players;
+	skip_vote.client_players[machine_index] = vote->pad[0];
 }
 
 void network_coop_handle_device_groups(
