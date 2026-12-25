@@ -353,13 +353,111 @@ static void profiles_without_files(
 	}
 }
 
+/* (server_gametype_from_blam's note of a name cut short) */
+#define BLAM_NAME_CUT "the name cut to 11 characters"
+
+/* a title for a game type from a blam.lst no other game type has (not a
+file's, not a saved gametype's): its own, else with " 2" to " 9" in its last
+characters. TRUE, with its file's name */
+static boolean blam_title(
+	char *title,
+	char *name,
+	long name_size)
+{
+	static char text[GAMETYPE_FOLDER_TEXT_SIZE];
+	char base[SERVER_GAMETYPE_TITLE_SIZE];
+	int number;
+
+	snprintf(base, sizeof(base), "%s", title);
+	for (number = 1; number <= 9; number++)
+	{
+		if (number > 1)
+			snprintf(title, SERVER_GAMETYPE_TITLE_SIZE, "%.*s %d", SERVER_GAMETYPE_TITLE_SIZE - 3, base, number);
+		gametype_files_name(title, name, name_size);
+		if (gametype_folder_read(folder(), name, text, sizeof(text)) < 0 && gametype_files_profile_find(title) == NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* Halo PC's, Custom Edition's and the Mac's game types put in the folder
+(each a folder that holds a blam.lst, as those games keep them): a game
+type file made from each one that was not made one before, with what did
+not carry over logged. The blam.lst is only read */
+static void blam_import(
+	void)
+{
+	static char names[MAXIMUM_GAMETYPES][GAMETYPE_FOLDER_BLAM_NAME_SIZE];
+	static unsigned char bytes[GAMETYPE_FOLDER_BLAM_SIZE];
+	int count = gametype_folder_list_blam(folder(), names, MAXIMUM_GAMETYPES);
+	int index;
+
+	for (index = 0; index < count; index++)
+	{
+		struct server_gametype gametype;
+		char notes[SERVER_CONFIG_ERROR_SIZE * 2];
+		char error[SERVER_CONFIG_ERROR_SIZE];
+		char line[GAMETYPE_FOLDER_BLAM_NAME_SIZE + 16];
+		char name[GAMETYPE_FOLDER_NAME_SIZE];
+		unsigned long hash = 2166136261ul;
+		int length = gametype_folder_read_blam(folder(), names[index], bytes, sizeof(bytes));
+		int byte_index;
+		boolean cut;
+
+		if (length < 0)
+		{
+			platform_log("game types: %s/blam.lst is not read: larger than a game type's", names[index]);
+			continue;
+		}
+		for (byte_index = 0; byte_index < length; byte_index++)
+			hash = ((hash ^ bytes[byte_index]) * 16777619ul) & 0xFFFFFFFFul;
+		snprintf(line, sizeof(line), "%s|%08lx", names[index], hash);
+		if (gametype_folder_blam_done(folder(), line))
+			continue;
+		if (!server_gametype_from_blam(bytes, (size_t)length, &gametype, notes, sizeof(notes), error, sizeof(error)))
+		{
+			platform_log("game types: %s/blam.lst is not read: %s", names[index], error);
+			continue;
+		}
+		/* (no name, or one too long to keep whole: its folder's, if it fits,
+		and the reading's note of the cut, its first, gone) */
+		cut = !strncmp(notes, BLAM_NAME_CUT, strlen(BLAM_NAME_CUT));
+		if (!gametype.set[SERVER_GAMETYPE_NAME] || (cut && strlen(names[index]) < sizeof(gametype.title)))
+		{
+			snprintf(gametype.title, sizeof(gametype.title), "%s", names[index]);
+			gametype.set[SERVER_GAMETYPE_NAME] = 1;
+			if (cut)
+			{
+				char const *rest = notes + strlen(BLAM_NAME_CUT);
+
+				if (!strncmp(rest, "; ", 2))
+					rest += 2;
+				memmove(notes, rest, strlen(rest) + 1);
+			}
+		}
+		if (!blam_title(gametype.title, name, sizeof(name)))
+		{
+			platform_log("game types: %s/blam.lst is not read: nine game types have its name", names[index]);
+			continue;
+		}
+		if (!file_write(&gametype, name))
+			continue;
+		gametype_folder_blam_mark(folder(), line);
+		platform_log("game types: %s/blam.lst is %s.toml (%s)%s%s", names[index], name, gametype.title,
+			notes[0] ? ": " : "", notes);
+	}
+}
+
 void gametype_files_import(
 	void)
 {
 	static char names[MAXIMUM_GAMETYPES][GAMETYPE_FOLDER_NAME_SIZE];
 	static char text[GAMETYPE_FOLDER_TEXT_SIZE];
-	int count = gametype_folder_list(folder(), names, MAXIMUM_GAMETYPES);
+	int count;
 	int index;
+
+	blam_import();
+	count = gametype_folder_list(folder(), names, MAXIMUM_GAMETYPES);
 
 	profiles_without_files((char const (*)[GAMETYPE_FOLDER_NAME_SIZE])names, count);
 
