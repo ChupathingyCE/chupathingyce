@@ -27,6 +27,8 @@ a pad held as a player would hold it.
     dummy NAME [DIST [TURN]] a biped DIST ahead, facing the player turned TURN
                              deg (0 faces him, 180 its back to him, 90 / -90 a side)
     seatdummy SEAT           the last dummy put in the last spawned vehicle's seat
+    board [SEAT]             the player put in the last spawned vehicle's seat (0 the driver's)
+    vsteer DEG N             for N ticks the look held DEG left of the nose of the vehicle he sits in
     lookveh                  the player's look on the last spawned vehicle
     vehhurt POINTS           POINTS off the last spawned vehicle's body (left above 0)
     vkillby                  the last spawned vehicle killed by damage owned by the player
@@ -114,8 +116,10 @@ static struct
 	real_point3d strafe_center;
 	boolean strafe_velocity;    /* (its velocity set to the step's too; 0: placed only) */
 	boolean dummy_hold;         /* (dummyhold: the dummy kept whole, each hit logged) */
+	long steer_until;           /* (vsteer: the look held DEG off the vehicle's nose until then) */
+	real steer_angle;
 } pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, FALSE, NONE,
-	0.0f, 0.0f, 0.0f, 1, { 0.0f, 0.0f, 0.0f }, TRUE, FALSE };
+	0.0f, 0.0f, 0.0f, 1, { 0.0f, 0.0f, 0.0f }, TRUE, FALSE, NONE, 0.0f };
 
 static void probe_read(void)
 {
@@ -245,14 +249,14 @@ static void probe_line(long tick, long unit_index)
 
 				cross_product3d(uv, fv, &lv);
 				snprintf(vtext, sizeof(vtext), " | veh %s seat %d spd %.3f fwd %.3f moved %.3f mfwd %.3f vz %.3f yaw %.2f rate %.1f wz %.1f up %.2f fk %.2f body %.4f dead %d"
-					" | pitch %.2f roll %.2f side %.3f f %.4f %.4f %.4f u %.4f %.4f %.4f contacts %ld",
+					" | pitch %.2f roll %.2f side %.3f f %.4f %.4f %.4f u %.4f %.4f %.4f contacts %ld at %.4f %.4f %.4f",
 					probe_short_name(vehicle->definition_index), (int)unit->unit.parent_seat_index,
 					sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * TICKS_PER_SECOND, vforward, dall, dfwd, v->k * TICKS_PER_SECOND, yaw, rate,
 					vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, vehicle->object.up.k, vehicle->object.forward.k,
 					vehicle->object.body_vitality, TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0,
 					asinf(fv->k < -1.0f ? -1.0f : fv->k > 1.0f ? 1.0f : fv->k) * 57.29578f, atan2f(lv.k, uv->k) * 57.29578f,
 					(v->i * lv.i + v->j * lv.j + v->k * lv.k) * TICKS_PER_SECOND, fv->i, fv->j, fv->k, uv->i, uv->j, uv->k,
-					h2_vehicle_physics_contacts(unit->object.parent_object_index));
+					h2_vehicle_physics_contacts(unit->object.parent_object_index), p->x, p->y, p->z);
 			}
 		}
 	}
@@ -895,6 +899,27 @@ static void probe_command(long tick, long unit_index, char const *text)
 
 		platform_log("h2 probe: seatdummy %lx in %lx seat %d: %s", (unsigned long)pr.dummy, (unsigned long)pr.vehicle, (int)seat, done ? "seated" : "failed");
 	}
+	else if (!strcmp(word, "vsteer"))
+	{
+		/* (vsteer DEG N: for N ticks the player's look held DEG to the left of the nose of the vehicle he sits in - a
+		steady steer, the wheels at the angle that look gives) */
+		float angle = 0.0f;
+		long ticks = 0;
+
+		sscanf(text + used, "%f %ld", &angle, &ticks);
+		pr.steer_angle = angle;
+		pr.steer_until = tick + ticks;
+	}
+	else if (!strcmp(word, "board"))
+	{
+		/* (board [SEAT]: the player put in the last spawned vehicle's seat SEAT, 0 the driver's, at once) */
+		boolean unit_enter_seat_ignoring_enemies(long unit_index, long target_unit_index, short seat_index);
+		short seat = (short)atoi(text + used);
+		boolean done = pr.vehicle != NONE && object_try_and_get(pr.vehicle) && unit_try_and_get(unit_index) &&
+			unit_enter_seat_ignoring_enemies(unit_index, pr.vehicle, seat);
+
+		platform_log("h2 probe: board %lx seat %d: %s", (unsigned long)pr.vehicle, (int)seat, done ? "seated" : "failed");
+	}
 	else if (!strcmp(word, "plasmaat"))
 	{
 		/* (a plasma grenade made 0.6 wu in front of the dummy's (or the spawned vehicle's, with
@@ -1244,6 +1269,7 @@ void h2_spec_probe_update(void)
 		pr.next = 0;
 		pr.trace_until = NONE;
 		pr.hold_until = NONE;
+		pr.steer_until = NONE;
 	}
 	unit_index = probe_unit();
 	unit = unit_try_and_get(unit_index);
@@ -1255,6 +1281,18 @@ void h2_spec_probe_update(void)
 		platform_log("h2 probe: tick 0 = game tick %ld", tick);
 	}
 	tick -= pr.start;
+	if (pr.steer_until != NONE && tick < pr.steer_until && unit && unit->object.parent_object_index != NONE)
+	{
+		struct object_datum *vehicle = object_try_and_get(unit->object.parent_object_index);
+
+		if (vehicle)
+		{
+			real yaw = atan2f(vehicle->object.forward.j, vehicle->object.forward.i) + pr.steer_angle * 0.0174532925f;
+			real_vector3d facing = { cosf(yaw), sinf(yaw), 0.0f };
+
+			player_control_set_facing(0, &facing);
+		}
+	}
 	{
 		/* (the dummy's facing held - this engine's push turns a biped to face the way it is pushed, and a dummy has
 		no controller to turn it back) */
