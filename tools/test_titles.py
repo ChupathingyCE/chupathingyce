@@ -252,9 +252,9 @@ def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
         assert f"h3_net_password_try(&{state}, code, sizeof(code))" in text
         assert "games[k].joins_locked || games[k].locked" not in text
     assert "online_join(row, code);" in basic and "h3o_online_join_invite(locked, code);" in live
-    gone = basic[basic.index("if (basic.online_lobby && online_offered())"):]
+    gone = basic[basic.index("if ((basic.online_lobby || basic.direct_lobby) && online_offered())"):]
     gone = gone[:gone.index("else")]
-    assert "h3_net_join_refusal()" in gone and "screen_open(_basic_screen_online);" in gone
+    assert "h3_net_join_refusal()" in gone and "screen_open(direct ? _basic_screen_direct : _basic_screen_online);" in gone
     refusal = net[net.rindex("char const *h3_net_join_refusal(void)\n{"):]
     assert "network_game_client_refusal()" in refusal[:refusal.index("\n}\n")]
     assert "halo2_mode_join_refusal()" in refusal[:refusal.index("\n}\n")]
@@ -284,6 +284,32 @@ def test_halo3_hosts_a_listed_game_as_halo1_menus_do():
         assert "h3_net_listing_line()" in text
 
 
+def test_halo3_joins_by_address_through_its_front_ends():
+    # (DIRECT IP in both Halo 3 front ends and the command line's --connect go through direct_join.c, which
+    # hands the join to Halo 3's lobby; the typed address is never logged)
+    direct = (ROOT / "port/linux/game/direct_join.c").read_text(encoding="utf-8")
+    joined = direct[direct.index("static void joined(void)\n{"):]
+    joined = joined[:joined.index("\n}\n")]
+    assert joined.index("h3_net_address_joined();") < joined.index("ui_widgets_close_all();")
+    assert "if (h3_net_front_end_ready())" in joined
+    command = direct[direct.index("static void command_line_connect(void)\n{"):]
+    command = command[:command.index("\n}\n")]
+    assert "halo2_mode_front_end_joins()" in command and "h3_net_join_address(address)" in command
+    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    begin = net[net.index("static boolean address_begin(char const *text, short saved)\n{"):]
+    begin = begin[:begin.index("\n}\n")]
+    assert "direct_join_start(text)" in begin and "direct_join_saved_start(saved)" in begin
+    assert "%s\", text" not in begin and "text)" not in begin.split("platform_log", 1)[1].split(";", 1)[0]
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    assert "h3_net_join_address(basic.address.text)" in basic and "h3_net_join_address(h3o.address.text)" in live
+    for text in (basic, live):
+        assert "h3_net_join_saved((short)(focus - 1))" in text
+        assert "h3_net_joined_by_address()" in text
+    mode = (ROOT / "port/linux/game/halo2_mode.c").read_text(encoding="utf-8")
+    assert "direct_join_command_line_pending() && !halo2_mode_front_end_joins()" in mode
+
+
 def test_halo3_says_a_refused_join_in_its_own_dialog():
     # (Halo 3 mode with its front end: no system message box for a refused join; the reason goes to the
     # front end's dialog. Every other mode keeps the message box)
@@ -308,7 +334,6 @@ def test_halo3_says_a_refused_join_in_its_own_dialog():
     assert "h3_net_refused_take(basic.dialog, sizeof(basic.dialog))" in basic
     assert "h3_net_refused_take(h3o.refusal, sizeof(h3o.refusal))" in live
     assert "JOIN_FAILED_TITLE" in basic and "JOIN_FAILED_TITLE" in live
-
 
 
 def test_back_prompt_names_the_title_it_restarts_in():

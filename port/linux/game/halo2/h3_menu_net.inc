@@ -5,8 +5,8 @@ The custom games lobby's network and options, as Halo 3's (Xenia, the retail dis
 
 - SELECT NETWORK MODE: XBOX LIVE (on the 360 the party's network; here this port's network: its second column HOST
   GAME - the lobby hosted for the internet and announced on the game list, as this engine's own menus announce a game
-  they host - and FIND GAME... - XBOX LIVE GAMES, the game list's games -), SYSTEM LINK - its second column HOST GAME
-  ("Host a game on System Link.
+  they host -, FIND GAME... - XBOX LIVE GAMES, the game list's games - and DIRECT IP... - a game joined by its host's
+  address, as this engine's own DIRECT IP joins one), SYSTEM LINK - its second column HOST GAME ("Host a game on System Link.
   Only players on your local area network may join.") and FIND GAME... ("Find games that are being hosted on System
   Link."), which opens SYSTEM LINK GAMES (Party Leader, Mode, Game, Map, Players; A Join Game, B Cancel) -, LOCAL.
 - The lobby's NETWORK row says which; its status "This party is open to system link." / "...local to this Xbox 360
@@ -117,6 +117,10 @@ static struct
 	boolean live_gone_said;
 	/* (XBOX LIVE GAMES: a locked row's password being typed, in its description) */
 	struct h3_net_password password;
+	/* DIRECT IP: the browser's screen with the address row and the addresses kept; the address being typed (wiped as it
+	is entered); whether its host was being looked for last frame; the lobby's game joined by its address */
+	boolean direct_list, direct_looking, direct;
+	struct h3_net_password address;
 	/* a refused join's reason, in the dialog's screen until it is read */
 	boolean refusal_on;
 	char refusal[400];
@@ -433,10 +437,45 @@ static void h3o_online_follow(boolean on)
 
 static void h3o_browser_fill(void)
 {
-	if (h3o.live_list)
+	if (h3o.direct_list)
+	{
+		/* (DIRECT IP's rows: the address to type, then the addresses kept, each by its name - never the address) */
+		long k, count = 1 + h3_net_saved_count();
+
+		if (count > (long)NUMBEROF(h3o.listed))
+			count = (long)NUMBEROF(h3o.listed);
+		memset(h3o.listed, 0, sizeof(h3o.listed[0]) * (size_t)count);
+		for (k = 0; k < count; k++)
+		{
+			h3o.listed[k].open = h3o.listed[k].compatible = TRUE;
+			if (!k || !h3_net_saved_name((short)(k - 1), h3o.listed[k].leader, (int)sizeof(h3o.listed[k].leader)))
+				snprintf(h3o.listed[k].leader, sizeof(h3o.listed[k].leader), "%s", k ? "" : "ENTER ADDRESS");
+		}
+		h3o.listed_count = count;
+	}
+	else if (h3o.live_list)
 		h3o_online_fill();
 	else
 		h3o.listed_count = h3_net_games(h3o.listed, (long)NUMBEROF(h3o.listed));
+}
+
+/* DIRECT IP's description: the address as it is typed and how to type it, else what the join by address last said */
+static void h3o_direct_description(wchar_t *out, long size)
+{
+	char made[H3_NET_ADDRESS_LENGTH + 200];
+
+	if (h3o.address.on)
+	{
+		char shown[H3_NET_ADDRESS_LENGTH + 8];
+
+		h3_net_password_shown(&h3o.address, shown, sizeof(shown));
+		snprintf(made, sizeof(made), "Address: %s\nType the host's address or name, with :port if it has one.\n"
+			"Up and down change a character.", shown);
+	}
+	else
+		snprintf(made, sizeof(made), "%s", h3_net_address_status()[0] ? h3_net_address_status() :
+			"Join a game by its host's address.\nAn address is hidden once it is entered.");
+	wide_from_ascii(out, size, made);
 }
 
 /* XBOX LIVE's rows, each second: the game list's games this copy plays as its own title - those on a Halo 3

@@ -62,12 +62,14 @@ struct h3_net_listed
 /* a listed game's password as it is typed: the front ends' password line (the basic front end's ONLINE GAMES, Halo 3's
 own XBOX LIVE GAMES). A game with a password is listed locked, by its host's key alone; the password opens its
 invite (browser.h's browser_unlock_game), which joins it as any listed game's */
-enum { H3_NET_PASSWORD_LENGTH = 32 };
+enum { H3_NET_PASSWORD_LENGTH = 32, H3_NET_ADDRESS_LENGTH = 96 };
 struct h3_net_password
 {
 	boolean on;
+	/* (the line types a host's address, DIRECT IP's: shown as typed while it is typed, as long as an address may be) */
+	boolean address;
 	char invite[80];             /* the locked row's */
-	char text[H3_NET_PASSWORD_LENGTH + 1];
+	char text[H3_NET_ADDRESS_LENGTH + 1];
 	short at;                    /* the caret */
 	boolean wrong;               /* the last one tried was not it */
 	short opened;                /* (tests: HALO_TEST_H3_PASSWORD's entry typed next) */
@@ -75,6 +77,8 @@ struct h3_net_password
 };
 /* the line opened for a locked row's game, closed (its text wiped) */
 void h3_net_password_open(struct h3_net_password *password, char const *invite);
+/* the line opened for a host's address (DIRECT IP): typed and moved in as a password's, shown as typed */
+void h3_net_address_open(struct h3_net_password *line);
 void h3_net_password_close(struct h3_net_password *password);
 /* each frame while it is open: the keyboard's characters and backspace, each once as its key goes down */
 void h3_net_password_keys(struct h3_net_password *password);
@@ -90,6 +94,23 @@ int h3_net_password_try(struct h3_net_password *password, char *code, long size)
 /* why the last join by an invite was refused, as the lists say it: the host's reason or this machine's own check's
 (full, closed, another version; its files are not this machine's, its map is not here); "" when it was not refused */
 char const *h3_net_join_refusal(void);
+
+/* DIRECT IP: the game at a typed address (an address or host name, with a port or not) joined as this engine's own
+DIRECT IP joins one (direct_join.h): looked for, and joined once heard, when the front ends open the custom games
+lobby for it (h3_net_outside_join_take, h3_net_joined_by_address). FALSE with the reason in h3_net_address_status.
+The address is never logged or shown again as it is. h3_net_join_saved: one of the addresses kept, by its place in
+direct_join.h's list */
+boolean h3_net_join_address(char const *text);
+boolean h3_net_join_saved(short index);
+/* whether a join by address is looking for its host; its last word ("" none); given up (B) */
+boolean h3_net_address_looking(void);
+char const *h3_net_address_status(void);
+void h3_net_address_cancel(void);
+/* whether the lobby's game was joined by its address */
+boolean h3_net_joined_by_address(void);
+/* the saved addresses' count and one's name as a list shows it (never the address) */
+short h3_net_saved_count(void);
+boolean h3_net_saved_name(short index, char *name, int size);
 
 /* why a join was refused, for the front ends' own dialog: said (halo2_mode.c's halo2_mode_join_message - the host's
 refusal, this machine's own check's - and the front ends, as a joined lobby's game goes; the same reason within a few

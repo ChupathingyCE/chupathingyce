@@ -2280,7 +2280,8 @@ static boolean h3_shell_standing_in(void)
 #ifdef HALO_HALO2
 /* (Halo 3 mode) whether joins are made from Halo 3's front end - its own or the basic one -: the mode is Halo 3's, its
 front end is in use (not declined, not an automated test's game played without it, no mission asked for in its place).
-A refused join is then said in the front end's own dialog (halo2_mode_join_message) */
+A join by address then opens the front end's lobby (direct_join.c), and a refused join is said in the front end's own
+dialog (halo2_mode_join_message) */
 boolean halo2_mode_front_end_joins(void)
 {
 	boolean h3_menu_wanted(void);
@@ -2452,7 +2453,9 @@ void halo2_mode_menu_update(void)
 			boolean direct_join_command_line_pending(void);
 			boolean direct_join_active(void);
 
-			if (h3_shell_since && (direct_join_command_line_pending() || direct_join_active()))
+			/* (the command line's address is joined from Halo 3's front end once that is up - direct_join.c -: its
+			level is not held back for it) */
+			if (h3_shell_since && ((direct_join_command_line_pending() && !halo2_mode_front_end_joins()) || direct_join_active()))
 				h3_shell_since = system_milliseconds();
 		}
 		if (h3_shell_since && !h3_menu_basic_active() && h3_menu_wanted())

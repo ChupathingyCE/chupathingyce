@@ -3743,6 +3743,7 @@ static void screen_open(short screen, short focus);
 static boolean h3o_network_accept(short focus);
 static void h3o_live_gone(void);
 static void h3o_live_list_open(void);
+static void h3o_direct_open(void);
 
 static void h3m_load(void)
 {
@@ -5325,11 +5326,13 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			/* (Xbox LIVE's: Delta's line for the profile - who plays, friends, the playlist -, as Halo 2's XBOX LIVE says it) */
 			else if (which == _h3m_screen_network && focus == 0 && h3o.sub != NONE)
 				wide_from_ascii(text, H3M_TEXT, h3o.sub == 0 ? "Host a game on the game list. Anyone can find and join it." :
-					"Find games on the game list.");
+					h3o.sub == 1 ? "Find games on the game list." : "Join a game by its host's address.");
 			else if (which == _h3m_screen_network && focus == 0)
 				h3o_live_description(text, H3M_TEXT);
 			else if (which == _h3m_screen_options)
 				h3o_row_description(focus, text, H3M_TEXT);
+			else if (which == _h3m_screen_browser && h3o.direct_list)
+				h3o_direct_description(text, H3M_TEXT);
 			else if (which == _h3m_screen_browser && h3o.live_list)
 				h3o_online_description(focus, text, H3M_TEXT);
 			else if (which == _h3m_screen_browser)
@@ -5352,7 +5355,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		else if ((which == _h3m_screen_selection || which == _h3m_screen_selection_map || which == _h3m_screen_network ||
 			which == _h3m_screen_browser || which == _h3m_screen_options) && !strcmp(t->name, "title"))
 			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_selection_map ? "SELECT MAP" : which == _h3m_screen_network ? "SELECT NETWORK MODE" :
-				which == _h3m_screen_browser ? (h3o.live_list ? "XBOX LIVE GAMES" : "SYSTEM LINK GAMES") : which == _h3m_screen_options ? "OPTIONS" : "SELECT GAME TYPE");
+				which == _h3m_screen_browser ? (h3o.direct_list ? "DIRECT IP" : h3o.live_list ? "XBOX LIVE GAMES" : "SYSTEM LINK GAMES") : which == _h3m_screen_options ? "OPTIONS" : "SELECT GAME TYPE");
 		else if (!strcmp(t->value_name, "multiplayer_game_name"))
 		{
 			/* ("Slayer on Construct", as a 360's lobby names the game under the map's picture) */
@@ -5842,7 +5845,19 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			if (which == _h3m_screen_selection)
 				wide_from_ascii(variant, NUMBEROF(variant), h3m_types[type_of_row(focus)].variants[k]);
 			else if (which == _h3m_screen_network)
-				wide_from_ascii(variant, NUMBEROF(variant), sub == 0 ? "HOST GAME" : "FIND GAME...");
+				wide_from_ascii(variant, NUMBEROF(variant), sub == 0 ? "HOST GAME" : sub == 1 ? "FIND GAME..." : "DIRECT IP...");
+			/* (DIRECT IP's: the address row's as it is typed - entered, never shown again -; a kept one's nothing) */
+			else if (which == _h3m_screen_browser && h3o.direct_list)
+			{
+				char shown[H3_NET_ADDRESS_LENGTH + 8];
+
+				shown[0] = 0;
+				if (row == 0 && h3o.address.on)
+					h3_net_password_shown(&h3o.address, shown, sizeof(shown));
+				else if (row == 0 && h3_net_address_looking())
+					snprintf(shown, sizeof(shown), "...");
+				wide_from_ascii(variant, NUMBEROF(variant), shown);
+			}
 			else if (which == _h3m_screen_browser)
 			{
 				char line[96];
@@ -7264,6 +7279,7 @@ static void h3o_live_list_open(void)
 {
 	h3o.sub = NONE;
 	h3o.live_list = TRUE;
+	h3o.direct_list = FALSE;
 	h3o.live_gone_said = FALSE;
 	h3o.online_at = 0;
 	h3o.live_note[0] = 0;
@@ -7274,8 +7290,21 @@ static void h3o_live_list_open(void)
 	screen_open(_h3m_screen_browser, 0);
 }
 
-/* SELECT NETWORK MODE's A: XBOX LIVE and SYSTEM LINK into their columns (HOST GAME, FIND GAME...), LOCAL; Xbox LIVE
-and System Link from the custom games lobby alone */
+/* XBOX LIVE's DIRECT IP...: the address row and the addresses kept, on the games' screen */
+static void h3o_direct_open(void)
+{
+	h3o.sub = NONE;
+	h3o.live_list = FALSE;
+	h3o.direct_list = TRUE;
+	h3o.live_gone_said = FALSE;
+	h3_net_password_close(&h3o.address);
+	h3o_browser_fill();
+	platform_log("h3 menu: network: Xbox LIVE: DIRECT IP (%ld addresses kept)", h3o.listed_count - 1);
+	screen_open(_h3m_screen_browser, 0);
+}
+
+/* SELECT NETWORK MODE's A: XBOX LIVE and SYSTEM LINK into their columns (HOST GAME, FIND GAME...; XBOX LIVE's DIRECT
+IP... too), LOCAL; Xbox LIVE and System Link from the custom games lobby alone */
 static boolean h3o_network_accept(short focus)
 {
 	short under = h3m.depth >= 2 ? h3m.stack[h3m.depth - 2] : NONE;
@@ -7289,7 +7318,7 @@ static boolean h3o_network_accept(short focus)
 			platform_log("h3 menu: network: Xbox LIVE is offered in the custom games lobby");
 			return FALSE;
 		}
-		/* (into its column: HOST GAME, FIND GAME...) */
+		/* (into its column: HOST GAME, FIND GAME..., DIRECT IP...) */
 		if (h3o.sub == NONE)
 		{
 			h3o.sub = 0;
@@ -7306,6 +7335,12 @@ static boolean h3o_network_accept(short focus)
 			h3o.live = FALSE;
 			platform_log("h3 menu: network: Xbox LIVE, HOST GAME");
 			screen_close();
+			return TRUE;
+		}
+		if (h3o.sub == 2)
+		{
+			h3o.sub = NONE;
+			h3o_direct_open();
 			return TRUE;
 		}
 		h3o_live_list_open();
@@ -7350,7 +7385,7 @@ static boolean h3o_network_accept(short focus)
 		return TRUE;
 	}
 	h3o.sub = NONE;
-	h3o.live_list = FALSE;
+	h3o.live_list = h3o.direct_list = FALSE;
 	h3_net_search(TRUE);
 	h3o_browser_fill();
 	platform_log("h3 menu: network: System Link, FIND GAME...");
@@ -7361,6 +7396,30 @@ static boolean h3o_network_accept(short focus)
 /* SYSTEM LINK GAMES' A, Join Game: the game joined, the lobby its (SELECT NETWORK MODE closed under it) */
 static boolean h3o_browser_accept(short focus)
 {
+	/* (DIRECT IP's: the address typed - or a kept one - looked for; the lobby opened once its host is found and the join
+	has begun, as an invite's) */
+	if (h3o.direct_list)
+	{
+		boolean begun;
+
+		if (h3_net_address_looking())
+			return FALSE;
+		if (h3o.address.on)
+		{
+			begun = h3_net_join_address(h3o.address.text);
+			h3_net_password_close(&h3o.address);
+			platform_log("h3 menu: direct ip: the typed address %s", begun ? "is looked for" : "is not joined");
+			return begun;
+		}
+		if (focus == 0)
+		{
+			h3_net_address_open(&h3o.address);
+			return TRUE;
+		}
+		begun = h3_net_join_saved((short)(focus - 1));
+		platform_log("h3 menu: direct ip: saved address %d %s", (int)focus, begun ? "is looked for" : "is not joined");
+		return begun;
+	}
 	/* (XBOX LIVE GAMES': joined by its invite, the lobby opened once the join has begun) */
 	if (h3o.live_list)
 		return h3o_online_join(focus);
@@ -7392,6 +7451,13 @@ static void h3o_live_gone(void)
 	if (!h3o.live_reached)
 		h3_net_refused_say(line);
 	screen_open(_h3m_screen_network, 0);
+	/* (a game joined by its address: DIRECT IP again) */
+	if (h3o.direct)
+	{
+		h3o.direct = FALSE;
+		h3o_direct_open();
+		return;
+	}
 	h3o_live_list_open();
 	snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
 	h3o.live_note_row = NONE;
@@ -7403,6 +7469,15 @@ static void h3o_live_gone(void)
 static void h3o_update(short screen)
 {
 	h3o_online_follow(screen == _h3m_screen_browser && h3o.live_list);
+	/* (DIRECT IP: its host no longer looked for and no game joined - not found, refused before the join -: why, in the
+	dialog) */
+	{
+		boolean looking = h3_net_address_looking();
+
+		if (h3o.direct_looking && !looking && h3_net_mode() != H3_NET_JOINED && h3_net_address_status()[0])
+			h3_net_refused_say(h3_net_address_status());
+		h3o.direct_looking = looking;
+	}
 	/* (the list left: its reason is no longer said again) */
 	if (h3o.live_gone_said && !(screen == _h3m_screen_browser && h3o.live_list))
 		h3o.live_gone_said = FALSE;
@@ -7883,6 +7958,12 @@ static void back(void)
 		h3o.refusal_on = FALSE;
 		platform_log("h3 menu: dialog read");
 	}
+	/* (DIRECT IP's B while its host is looked for: given up, the screen stays) */
+	if (h3m.stack[h3m.depth - 1] == _h3m_screen_browser && h3o.direct_list && h3_net_address_looking())
+	{
+		h3_net_address_cancel();
+		return;
+	}
 	/* (SYSTEM LINK GAMES' B, Cancel: no longer listening) */
 	if (h3m.stack[h3m.depth - 1] == _h3m_screen_browser)
 		h3_net_search(FALSE);
@@ -8107,9 +8188,10 @@ void h3_menu_update(void)
 		h3o.network = H3_NET_SYSTEM_LINK;
 		/* (an invite's game is the internet's: the lobby's NETWORK Xbox LIVE - Delta's, as Halo 2's XBOX LIVE) */
 		h3o.live = TRUE;
+		h3o.direct = h3_net_joined_by_address();
 		h3o.live_reached = FALSE;
 		h3o.live_join_asked = 0;
-		h3o.live_list = FALSE;
+		h3o.live_list = h3o.direct_list = FALSE;
 		h3o.live_note[0] = 0;
 		screen_open(_h3m_screen_lobby, _h3m_lobby_start);
 		h3m.leaving = NONE;
@@ -8168,6 +8250,11 @@ void h3_menu_update(void)
 		h3_net_password_close(&h3o.password);
 	if (h3o.password.on)
 		h3_net_password_keys(&h3o.password);
+	/* (DIRECT IP's address line, typed as a password's) */
+	if (h3o.address.on && (screen != _h3m_screen_browser || !h3o.direct_list))
+		h3_net_password_close(&h3o.address);
+	if (h3o.address.on)
+		h3_net_password_keys(&h3o.address);
 	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
 	{
 		if (!pressed((short)input, now) && scripted != input)
@@ -8175,14 +8262,16 @@ void h3_menu_update(void)
 		h3m_idle_since = now;
 		/* (a password being typed: up and down change its caret's character, left and right move the caret, A tries it,
 		B leaves the line; no other button is a menu's - the keyboard's X, E and Q are letters of it) */
-		if (h3o.password.on)
+		if (h3o.password.on || h3o.address.on)
 		{
+			struct h3_net_password *typed = h3o.password.on ? &h3o.password : &h3o.address;
+
 			if (input == _h3m_up || input == _h3m_down)
-				h3_net_password_letter(&h3o.password, (short)(input == _h3m_up ? 1 : -1));
+				h3_net_password_letter(typed, (short)(input == _h3m_up ? 1 : -1));
 			else if (input == _h3m_left || input == _h3m_right)
-				h3_net_password_move(&h3o.password, (short)(input == _h3m_left ? -1 : 1));
+				h3_net_password_move(typed, (short)(input == _h3m_left ? -1 : 1));
 			else if (input == _h3m_back)
-				h3_net_password_close(&h3o.password);
+				h3_net_password_close(typed);
 			else if (input == _h3m_accept)
 			{
 				sound_play(accept() ? H3_MENU_SOUND_ACCEPT : H3_MENU_SOUND_ERROR);
@@ -8281,7 +8370,7 @@ void h3_menu_update(void)
 			back to the first) */
 			if ((screen == _h3m_screen_network || screen == _h3m_screen_selection) && h3o.sub != NONE)
 			{
-				short count = (short)(screen == _h3m_screen_network ? 2 : 0);
+				short count = (short)(screen == _h3m_screen_network ? (h3m.focus[h3m.depth - 1] == 0 ? 3 : 2) : 0);
 
 				if (screen == _h3m_screen_selection && type_of_row(h3m.focus[h3m.depth - 1]) >= 0)
 					while (count < 5 && h3m_types[type_of_row(h3m.focus[h3m.depth - 1])].variants[count])
