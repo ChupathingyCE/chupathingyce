@@ -225,18 +225,16 @@ def rewritten_inputs(extra_roots: Sequence[Path] = ()) -> List[Path]:
     including file find the rewritten copies."""
     roots = [Path("source"), LINUX_PORT_DIR / "game", LINUX_PORT_DIR / "src", LINUX_PORT_DIR / "include",
              Path("port/include"), KCP_DIR, TOML_DIR, HOST_DIR, *extra_roots]
-    # (Project Ark's units, port/linux/game/ark, are 32-bit code only: no
-    # 64-bit build compiles or includes them; nor the units the manifest
-    # gives the host's ABI, host-abi, as posix_*.c)
-    ark = LINUX_PORT_DIR / "game" / "ark"
+    # (but the units the manifest gives the host's ABI, host-abi, as
+    # posix_*.c)
     modules = manifest()
     files = []
     for root in roots:
         for path in sorted(root.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in (".c", ".h", ".inl", ".inc") or ark in path.parents:
+            if not path.is_file() or path.suffix.lower() not in (".c", ".h", ".inl", ".inc"):
                 continue
             entry = modules.entry(path)
-            if entry is not None and ("host-abi" in entry.tags or entry.set == "ark"):
+            if entry is not None and "host-abi" in entry.tags:
                 continue
             files.append(path)
     return files

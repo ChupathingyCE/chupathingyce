@@ -31,8 +31,14 @@ boolean h3_survival_asked(void);
 void h3_survival_pick(boolean on, long insertion);
 
 /* the insertion point asked for: HALO_H3_INSERTION where it is set (tests),
-else the menu's Firefight pick's, else NONE */
+else the menu's Firefight pick's, else (Firefight with none picked) the
+insertion point of the level's first Firefight start, else NONE */
 long h3_insertion_asked(void);
+
+/* (h3_level.c, as it makes an ODST level for Firefight with no insertion
+point picked) the insertion point of the first Firefight start, whose
+starts alone are then the players': NONE when the make begins */
+void h3_survival_level_insertion(long insertion);
 
 /* (the mission's start) a new game: no set begun, the lives the start has */
 void h3_survival_begin(void);

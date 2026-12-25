@@ -1210,6 +1210,61 @@ static void h2_menu_controller_additions(struct h2_menu_file_screen *screen)
 		screen->list_visible = (short)screen->item_count;
 }
 
+/* VIDEO's row of this project's: Lighting, before Restore Defaults (the
+last row when the files have none) - the LIGHTING row of every title's
+settings (display.lighting: Xbox, Enhanced or Max), A for the next */
+static void h2_menu_video_additions(struct h2_menu_file_screen *screen)
+{
+	int config_setting_kind(char const *name);
+	long at, k;
+
+	if (screen->item_count <= 0 || screen->item_count >= H2_MENU_MAXIMUM_ITEMS ||
+		config_setting_kind("display.lighting") < 0)
+	{
+		return;
+	}
+	for (at = 0; at < screen->item_count && strcmp(screen->item_ids[at], "restore_video_defaults"); at++)
+		;
+	for (k = screen->item_count; k > at; k--)
+	{
+		memcpy(screen->items[k], screen->items[k - 1], sizeof(screen->items[0]));
+		memcpy(screen->item_ids[k], screen->item_ids[k - 1], sizeof(screen->item_ids[0]));
+		memcpy(screen->descriptions[k], screen->descriptions[k - 1], sizeof(screen->descriptions[0]));
+	}
+	snprintf(screen->items[at], H2_MENU_WORDS, "%s", h2_menu_words(N_("Lighting")));
+	snprintf(screen->item_ids[at], sizeof(screen->item_ids[0]), "%s", "ark_lighting");
+	snprintf(screen->descriptions[at], sizeof(screen->descriptions[0]), "%s",
+		h2_menu_words(N_("Choose how the game is lit.")));
+	screen->item_count++;
+	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
+		screen->list_visible = (short)screen->item_count;
+}
+
+/* the Lighting row's value: display.lighting's word, or Custom */
+static char const *h2_menu_lighting_value(void)
+{
+	char const *config_lighting_shown(void);
+	char const *shown = config_lighting_shown();
+
+	if (!shown)
+		return NULL;
+	return !strcmp(shown, "xbox") ? h2_menu_words(N_("Xbox")) : !strcmp(shown, "enhanced") ? h2_menu_words(N_("Enhanced")) :
+		!strcmp(shown, "max") ? h2_menu_words(N_("Max")) : h2_menu_words(N_("Custom"));
+}
+
+/* A on it: the next level, Xbox, Enhanced, Max and round again */
+static void h2_menu_lighting_next(void)
+{
+	char const *config_lighting_shown(void);
+	int config_lighting_choose(char const *level);
+	extern volatile unsigned long halo_settings_generation;
+	char const *shown = config_lighting_shown();
+	char const *next = shown && !strcmp(shown, "xbox") ? "enhanced" : shown && !strcmp(shown, "enhanced") ? "max" : "xbox";
+
+	platform_log("h2 menu: display.lighting = %s (%s)", next, config_lighting_choose(next) ? "written" : "not written");
+	__atomic_add_fetch(&halo_settings_generation, 1, __ATOMIC_RELEASE);
+}
+
 /* (menu_functions.c, at this engine's main menu) the screen a dialog's item
 left Halo 2's menu for, once: "forge", "command", "firefight", "fileshare",
 "friends", "mods"; NULL none */
@@ -1422,6 +1477,7 @@ static void h2_menu_load(void)
 		h2_menu_campaign_master_valid = FALSE;
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
 		h2_menu_controller_additions(&f->screens[H2_MENU_SCREEN_CONTROLLER]);
+		h2_menu_video_additions(&f->screens[H2_MENU_SCREEN_VIDEO]);
 		h2_menu_hide_unavailable(f);
 		/* (the lobby's loads too: the lobby is shown over the main menu, and
 		its load clears the focus the main menu comes back with) */
@@ -2064,6 +2120,10 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 			real gy = frame->y - (baseline + (real)g->origin_y) * frame->scale;
 			real gs = g->scale > 0 ? (real)g->scale : 1.0f;
 
+			/* (a button icon bigger than the letters: drawn at the line's
+			size, h2_menu_icon_fit, its top kept at the ascent) */
+			if (c >= H2_MENU_FIRST_ICON - H2_MENU_FIRST_GLYPH)
+				gs *= h2_menu_icon_fit(font->ascent, (real)g->height * gs);
 			h2_menu_quad(page, gx, gy, gx + (real)g->width * gs * frame->scale, gy + (real)g->height * gs * frame->scale,
 				(real)g->x / (real)font->page_width, (real)g->y / (real)font->page_height,
 				(real)(g->x + g->width) / (real)font->page_width, (real)(g->y + g->height) / (real)font->page_height, glyph_color,
@@ -2946,6 +3006,9 @@ static char const *h2_menu_item_value(short screen, char const *id)
 
 		return row >= 0 ? h2_menu_appearance_choice_name(row, h2_emblem_panel_chosen(row)) : NULL;
 	}
+
+	if (screen == H2_MENU_SCREEN_VIDEO && !strcmp(id, "ark_lighting"))
+		return h2_menu_lighting_value();
 
 	/* (the mouse's rows: the level and the choice its settings are nearest) */
 	if (screen == H2_MENU_SCREEN_CONTROLLER && (!strcmp(id, "ark_mouse_sensitivity") || !strcmp(id, "ark_mouse_inversion")))
@@ -5804,6 +5867,12 @@ static void h2_menu_choose(short screen, long item)
 			return;
 		}
 		h2_menu_squad_open_online();
+		return;
+	}
+	/* (VIDEO's Lighting: the next level, at once) */
+	if (screen == H2_MENU_SCREEN_VIDEO && !strcmp(id, "ark_lighting"))
+	{
+		h2_menu_lighting_next();
 		return;
 	}
 	/* (CONTROLLER's Mouse Sensitivity and Mouse Inversion: Halo 2's own two

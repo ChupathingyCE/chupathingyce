@@ -24,7 +24,7 @@ maps_halo2_mcc/      Halo 2 (MCC): MCC's halo2/h2_maps_win64_dx11
 maps_halo2_xbox/     Halo 2 (Xbox): the Xbox game's maps
 maps_halo3_mcc/      Halo 3 (MCC): MCC's halo3/maps, with its info folder
 maps_halo3_xbox360/  Halo 3 (Xbox 360): the Xbox 360 game's maps
-maps_ark/      the older --ark test build of Project Ark
+maps_ark/      the retired --ark test build of Project Ark (left where it is)
 ```
 
 An older `maps_halo2` or `maps_halo3` folder is moved into the right one of

@@ -65,9 +65,19 @@ float h2_shadows_view_alpha(long object_index);
 shadow begins to fade at, from its Halo 2 model's tag; none below 0 */
 void h2_shadows_fade_set(long definition_index, float start);
 
+/* whether Halo 2's own rules for its objects' shadows are in force: four
+a view, faded by distance (the full tier) */
+boolean h2_shadows_retail_rules(void);
+
+/* (object_lights.c, an object's lighting made) on a Halo 2 level with
+Halo 2's rules, its shadow's direction as Halo 2's: the lightmap's
+incident direction at it (toward the light) turned down, z at most -0.75 */
+void h2_shadows_retail_direction(float shadow_vector[3], float const incident[3]);
+
 /* whether a Halo 2 level's shadows are cast from its sun, darker and
-softer: HALO_H2_SUN_SHADOWS=1 with the full tier in force. Off by default:
-without it the full tier draws this engine's own shadows, as cheap does */
+softer: display.lighting "max" (the LIGHTING row's), or
+HALO_H2_SUN_SHADOWS=1, with the full tier in force. Off by default: the
+lightmap's direction under each object, as Halo 2's */
 boolean h2_shadows_sun(void);
 
 /* (rasterizer_xbox_shadows.c) the sun shadows' extra softening: the scale
