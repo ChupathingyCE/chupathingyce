@@ -14,7 +14,9 @@ with the game's malloc or realloc must not free with the C library's free.
 The check runs the build's own compile commands (ninja -t commands, from a
 configured build.ninja) with -E, so the macros are exactly the build's, and
 reads the calls that remain. Without a configured build with Halo 2's units,
-or without ninja and a compiler, it is skipped.
+or without ninja and a compiler, it is skipped, unless
+HALO_H2_ALLOCATORS_REQUIRED=1 (CI's Halo 2 server job, after its build:
+.github/workflows/pr.yml), where that fails instead.
 
     python3 -m pytest tools/test_h2_allocators.py
 """
@@ -24,9 +26,16 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import os
+
 import pytest
 
+REQUIRED = os.environ.get("HALO_H2_ALLOCATORS_REQUIRED") == "1"
 ROOT = Path(__file__).resolve().parent.parent
+# (the build's targets whose units are checked, HALO_H2_ALLOCATORS_TARGETS,
+# space-separated: CI's server job builds server-x64 alone; none, the
+# build's default targets)
+TARGETS = os.environ.get("HALO_H2_ALLOCATORS_TARGETS", "").split()
 UNITS = re.compile(r"(?:^|/)port/linux/game/halo2/[\w.-]+\.c$")
 
 
@@ -34,7 +43,8 @@ def unit_commands():
 	if not (ROOT / "build.ninja").is_file() or not shutil.which("ninja"):
 		return []
 	try:
-		out = subprocess.run(["ninja", "-C", str(ROOT), "-t", "commands"], capture_output=True, text=True, timeout=120).stdout
+		out = subprocess.run(["ninja", "-C", str(ROOT), "-t", "commands", *TARGETS], capture_output=True, text=True,
+			timeout=120).stdout
 	except (OSError, subprocess.SubprocessError):
 		return []
 	found = {}
@@ -58,6 +68,9 @@ COMMANDS = unit_commands()
 
 def preprocessed(words):
 	words = list(words)
+	# (a compiler launcher's prefix - CI's ccache -: the compiler alone)
+	while words and Path(words[0]).name in ("ccache", "sccache"):
+		words = words[1:]
 	for flag in ("-MMD", "-MD"):
 		while flag in words:
 			words.remove(flag)
@@ -70,7 +83,10 @@ def preprocessed(words):
 	words += ["-w", "-P"]
 	result = subprocess.run(words, cwd=str(ROOT), capture_output=True, text=True, timeout=300)
 	if result.returncode != 0:
-		pytest.skip("the unit does not preprocess here: " + result.stderr.strip()[:200])
+		message = "the unit does not preprocess here: " + result.stderr.strip()[:400]
+		if REQUIRED:
+			pytest.fail(message)
+		pytest.skip(message)
 	return result.stdout
 
 
@@ -83,6 +99,11 @@ def calls(text, name):
 			continue
 		count += 1
 	return count
+
+
+def test_units_found():
+	if REQUIRED:
+		assert COMMANDS, "no configured build with Halo 2's units (build.ninja and ninja)"
 
 
 @pytest.mark.skipif(not COMMANDS, reason="no configured build with Halo 2's units (build.ninja and ninja)")
