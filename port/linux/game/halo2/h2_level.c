@@ -2953,6 +2953,19 @@ H2_ALIGN static boolean glass_cube_own(struct build *build, unsigned long shader
 	return b != NONE && !strstr(h2_cache_tag_name(build->cache, b), "default_");
 }
 
+/* whether a glass shader's alpha blend opacity is 0 - the top byte of
+its third pixel constant on the MCC files, its second on the Xbox's
+(h2w_glass_fill) */
+H2_ALIGN static boolean glass_opacity_zero(struct build *build, unsigned long shader_address)
+{
+	long definition_count, constant_count;
+	unsigned long definitions, constants;
+
+	return h2_cache_block(build->cache, shader_address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
+		h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
+		(h2_cache_read32(build->cache, constants + (h2_cache_is_mcc(build->cache) ? 8 : 4)) >> 24) == 0;
+}
+
 H2_ALIGN static short shader_for(struct build *build, long tag)
 {
 	short index = shader_index(build, tag);
@@ -9001,14 +9014,43 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		domes: this engine's glass (sgla, the kit's camouflage shell's copy):
 		h2w_glass_fill reads Halo 2's pass for it (the renderer's
 		h2_glass_fragment_source). HALO_H2_GLASS_OFF: a flat multiply as before) */
-		if (((strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_")) ||
+		/* (one with no cube of its own - its first map one of Halo 2's
+		defaults, 4x4 and black - takes the same pass: the reflection adds
+		nothing and the alpha blend map is blended, as on the Xbox. Backwash's
+		treeline and glowing lichen, Turf's tent glass and flag base, the
+		light bands of Beaver Creek and Coagulation, Needle's and Headlong's
+		lamps drew as the engine's multiply or add before.
+		HALO_H2_GLASS_NO_CUBE_OLD=1: as before. The ones of opacity 0 are left
+		out below) */
+		boolean glass_plain = strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_");
+		boolean glass_cube = glass_cube_own(build, t.address);
+
+		if ((glass_plain ||
 			/* (their illuminated twins, the same maps and constants first:
 			Foundation's chamber glass - a flat tint sheet here -, Elongation's
 			windows - a multiply, black) */
 			((strstr(template_name, "\\transparent\\one_alpha_env_illum") || strstr(template_name, "\\transparent\\two_alpha_env_illum") ||
 			strstr(template_name, "\\transparent\\roadsign_glass")) && !getenv("HALO_H2_GLASS_TEMPLATES_OLD"))) &&
-			!getenv("HALO_H2_GLASS_OFF") && glass_cube_own(build, t.address) && h2w_glass_fill(build, tag, s))
+			!getenv("HALO_H2_GLASS_OFF") &&
+			(glass_cube || (!getenv("HALO_H2_GLASS_NO_CUBE_OLD") && !(glass_plain && !getenv("HALO_H2_INVISIBLE_OLD") &&
+			glass_opacity_zero(build, t.address)))) &&
+			h2w_glass_fill(build, tag, s))
 		{
+			if (!glass_cube)
+			{
+				int c;
+
+				/* (the default cube's black: no reflection, the pass's
+				environment colour and the engine's reflection colours 0) */
+				s->cube_bitmap = NONE;
+				for (c = 0; c < 3; c++)
+				{
+					s->glass_environment[c] = 0.0f;
+					s->shell_colors[0][c] = s->shell_colors[1][c] = 0.0f;
+				}
+				if (getenv("HALO_H2_DEBUG"))
+					platform_log("h2 level: glass %s: no cube of its own, Halo 2's pass without a reflection", h2_cache_tag_name(build->cache, tag));
+			}
 			if (getenv("HALO_H2_DEBUG"))
 				platform_log("h2 level: glass %s: reflection %.2f %.2f %.2f to %.2f %.2f %.2f, cube %ld, alpha blend map %ld",
 					h2_cache_tag_name(build->cache, tag), s->shell_colors[0][0], s->shell_colors[0][1], s->shell_colors[0][2],
@@ -9044,22 +9086,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		scenarios\objects\special\invisible. Drawn as its white map it was
 		a white wall over Midship's middle, +1.5 stops. Not drawn;
 		HALO_H2_INVISIBLE_OLD=1 as before) */
-		if (strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_") &&
-			!getenv("HALO_H2_INVISIBLE_OLD") && !glass_cube_own(build, t.address))
+		if (glass_plain && !getenv("HALO_H2_INVISIBLE_OLD") && !glass_cube && glass_opacity_zero(build, t.address))
 		{
-			long definition_count, constant_count;
-			unsigned long definitions, constants;
-
-			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
-				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
-				/* (the opacity: the MCC files' third constant, the Xbox files' second - h2w_glass_fill) */
-				(h2_cache_read32(build->cache, constants + (h2_cache_is_mcc(build->cache) ? 8 : 4)) >> 24) == 0)
-			{
-				if (getenv("HALO_H2_DEBUG"))
-					platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
-				s->bitmap = NONE;
-				goto transparent_done;
-			}
+			if (getenv("HALO_H2_DEBUG"))
+				platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
+			s->bitmap = NONE;
+			goto transparent_done;
 		}
 
 		/* (a three-channel hologram - 01b's tactical display, the bridge's
