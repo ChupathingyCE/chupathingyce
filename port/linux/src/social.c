@@ -591,9 +591,33 @@ int social_state_fields(char *fields, int size, const char *cursor, int limit)
 			return -1;
 	}
 	if (cursor && cursor[0])
-		return fields_done(fields, size, snprintf(fields, (size_t)size, "\"since\": \"%s\", \"limit\": %d, \"clan\": true",
-			cursor, limit));
-	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"limit\": %d, \"clan\": true", limit));
+		return fields_done(fields, size, snprintf(fields, (size_t)size,
+			"\"since\": \"%s\", \"limit\": %d, \"clan\": true, \"pending\": true", cursor, limit));
+	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"limit\": %d, \"clan\": true, \"pending\": true", limit));
+}
+
+int social_invite_id_valid(const char *id)
+{
+	size_t index;
+
+	if (!id || !id[0])
+		return 0;
+	for (index = 0; id[index]; index++)
+	{
+		if (index >= SOCIAL_INVITE_ID_SIZE - 1 || !((id[index] >= '0' && id[index] <= '9') || (id[index] >= 'a' && id[index] <= 'f')))
+			return 0;
+	}
+	return 1;
+}
+
+int social_pending_fields(char *fields, int size, const char *action, const char *id)
+{
+	if (size <= 0)
+		return -1;
+	fields[0] = 0;
+	if (!action || (strcmp(action, "accept") && strcmp(action, "decline")) || !social_invite_id_valid(id))
+		return -1;
+	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"action\": \"%s\", \"id\": \"%s\"", action, id));
 }
 
 int social_action_fields(char *fields, int size, const char *action, const char *handle)
@@ -1036,6 +1060,14 @@ int social_party_fields(char *fields, int size, const char *action, const char *
 			return -1;
 		snprintf(extra, sizeof(extra), ", \"code\": \"%s\"", code);
 	}
+	/* (a friend's party, from their row: sent as a join that names them) */
+	else if (!strcmp(action, "join_friend"))
+	{
+		if (!social_handle_valid(value))
+			return -1;
+		action = "join";
+		snprintf(extra, sizeof(extra), ", \"friend\": \"%s\"", value);
+	}
 	else if (!strcmp(action, "kick") || !strcmp(action, "lead"))
 	{
 		if (!hex_of_length(value, 8))
@@ -1081,6 +1113,7 @@ static const char *const party_reasons[][2] =
 	{ "signed_out", "Sign in to invite friends." },
 	{ "member", "They're in the party already." },
 	{ "busy", "Too many tries. Wait a minute." },
+	{ "not_available", "That party isn't available." },
 };
 
 const char *social_party_refusal(const char *reason, int status)

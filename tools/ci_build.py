@@ -3,7 +3,7 @@
 (.github/workflows/build.yml), and collects what it built into dist/:
 
     python tools/ci_build.py linux debug
-    python tools/ci_build.py android release
+    python tools/ci_build.py android64 release
     python tools/ci_build.py server-x64 release --alpine
     python tools/ci_build.py freebsd64 release      (on FreeBSD)
 
@@ -22,13 +22,11 @@ for updates.
 
 The Android app is signed with ChupathingyCE's key when
 port/android/keystore.properties is there (the release workflows write it;
-port/android/README.md): chupathingyce-android-<config>.apk. Without it
+port/android/README.md): chupathingyce-android64-<config>.apk. Without it
 (pull requests, forks), the debug build has the runner's own key,
-chupathingyce-android-debug-testkey.apk, which installs over nothing
+chupathingyce-android64-debug-testkey.apk, which installs over nothing
 signed with ChupathingyCE's key, and the release build is unsigned,
-chupathingyce-android-release-unsigned.apk. The native 64-bit app
-(android64) is the same app, built and named the same way:
-chupathingyce-android64-<config>.apk and so on.
+chupathingyce-android64-release-unsigned.apk.
 
 The dedicated server (server-x86, server-x64, server-arm64:
 tools/server_build.py) is built against musl, so that it is one static
@@ -72,9 +70,8 @@ OUTPUTS = {
     "windows": ["build/windows/chupathingy.exe", "build/windows/SDL3.dll"],
     # the native 64-bit build (ninja windows64; tools/windows_build.py)
     "windows64": ["build/windows64/chupathingy.exe", "build/windows64/SDL3.dll"],
-    "android": [],  # the APK, below
-    # the native 64-bit app (ninja android64; tools/android64_build.py): the
-    # same app, built with -Pnative64, its APK below
+    # the Android app (ninja android64; tools/android64_build.py): its APK,
+    # below
     "android64": [],
     # the application (universal and self-contained: --portable), whole
     "macos": ["build/macos/ChupathingyCE.app"],
@@ -93,11 +90,10 @@ RECOMPLAUNCHER_FILE = "recomplauncher.json"
 ALPINE_IMAGE = "alpine:3.22"
 ALPINE_PACKAGES = ["clang", "lld", "llvm", "gcc", "musl-dev", "linux-headers", "python3", "samurai", "ccache"]
 DOCKER_PLATFORMS = {"server-x86": "linux/386", "server-x64": "linux/amd64", "server-arm64": "linux/arm64"}
-# each Android build's Gradle output folder (the native 64-bit app's is
-# its own, app/build.gradle) and its Gradle options
+# each Android build's Gradle output folder (app/build.gradle) and its
+# Gradle options
 ANDROID_BUILDS = {
-    "android": ("port/android/app/build/outputs/apk", []),
-    "android64": ("port/android/app/build-native64/outputs/apk", ["-Pnative64"]),
+    "android64": ("port/android/app/build-native64/outputs/apk", []),
 }
 
 
@@ -349,7 +345,7 @@ def keep_native_symbols(platform: str, config: str) -> None:
     symbols = ROOT / "dist" / f"chupathingyce-{platform}-{config}-symbols"
     if platform in ("linux", "linux64", "freebsd64"):
         files = [ROOT / f"build/{platform}/chupathingy"]
-    elif platform in ("android", "android64"):
+    elif platform == "android64":
         files = sorted((ROOT / f"build/{platform}/jniLibs").glob("*/*.so"))
     elif platform == "macos":
         files = []

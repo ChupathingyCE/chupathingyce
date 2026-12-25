@@ -94,7 +94,6 @@ int main(void)
 STAND_INS = {
     "cseries.h": "typedef int boolean;\n#define TRUE 1\n#define FALSE 0\n",
     "game/game_engine.h": "enum { game_engine_shadowrun = 8 };\n",
-    "ark_mode.h": "enum { _ark_game_none = 0, _ark_game_halo2 = 2, _ark_game_halo3 = 3 };\nint ark_mode_game(void);\n",
     "halo2_mode.h": "int halo2_mode_game(void);\nboolean halo3odst_mode_active(void);\n"
                    "int halo2_mode_title_of_map(char const *map_name);\n",
     "stubbs_mode.h": "boolean stubbs_mode_active(void);\n",
@@ -112,7 +111,6 @@ int title_of_listed_game(int engine, unsigned long capabilities, unsigned int ve
 
 static const char *mode;
 
-int ark_mode_game(void) { return !strcmp(mode, "ark") ? 2 : !strcmp(mode, "halo3") ? 3 : 0; }
 int halo2_mode_game(void) { return !strcmp(mode, "h2") ? 2 : !strcmp(mode, "h2h3") || !strcmp(mode, "odst") ? 3 : 0; }
 int halo3odst_mode_active(void) { return !strcmp(mode, "odst"); }
 int halo2_mode_title_of_map(char const *map_name) { return !strcmp(map_name, "zanzibar") ? 2 : 0; }
@@ -167,19 +165,19 @@ def modes_binary(tmp_path_factory):
 
 @pytest.mark.parametrize("mode, title", [
     ("vanilla", 1), ("spv3", 1), ("cex", 1), ("", 1),
-    ("ark", 2), ("halo3", 3), ("stubbs", 4), ("s", 5), ("h2", 2), ("h2h3", 3), ("odst", 6),
+    ("stubbs", 4), ("s", 5), ("h2", 2), ("h2h3", 3), ("odst", 6),
 ])
 def test_each_mode_has_its_title(modes_binary, mode, title):
     got, advertised, *_ = subprocess.run([str(modes_binary), mode], capture_output=True, text=True,
                                          check=True).stdout.split()
     assert int(got) == title
-    # (and only Halo 1 advertises its number open: Ark, Stubbs and
+    # (and only Halo 1 advertises its number open: Halo 2's, Stubbs and
     # Shadowrun hosts are never taken for Halo games)
     assert int(advertised) == (44 if title == 1 else 44 | 0x8000)
 
 
-def test_ark_mode_is_never_halo1(modes_binary):
-    for mode in ("ark", "halo3", "h2", "h2h3", "odst"):
+def test_halo2_mode_is_never_halo1(modes_binary):
+    for mode in ("h2", "h2h3", "odst"):
         got = subprocess.run([str(modes_binary), mode], capture_output=True, text=True, check=True).stdout.split()[0]
         assert int(got) not in (0, 1)
 
@@ -234,6 +232,32 @@ def test_listing_says_the_files():
     assert "browser_files_differ(game, TITLE_HALO2, entry->rules" in stubs
     basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
     assert "browser_files_differ(&games[k], TITLE_HALO3" in basic
+
+
+def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
+    # (a game with a password is listed locked: both Halo 3 front ends ask for it on a line of their
+    # own and join with the invite it opens; a host's refusal is said on the list)
+    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    attempt = net[net.rindex("int h3_net_password_try("):]
+    attempt = attempt[:attempt.index("\n}\n")]
+    assert "browser_unlock_game(password->invite, password->text, code, (int)size)" in attempt
+    assert "h3_net_password_close(password);" in attempt
+    close = net[net.rindex("void h3_net_password_close("):]
+    assert "memset(password, 0, sizeof(*password));" in close[:close.index("\n}\n")]
+    assert 'platform_log("h3 net: the host refused the join (%s)", network_game_client_refusal());' in net
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo2/h3_menu_net.inc").read_text(encoding="utf-8")
+    for text, state in ((basic, "basic.password"), (live, "h3o.password")):
+        assert f"h3_net_password_open(&{state}, " in text
+        assert f"h3_net_password_try(&{state}, code, sizeof(code))" in text
+        assert "games[k].joins_locked || games[k].locked" not in text
+    assert "online_join(row, code);" in basic and "h3o_online_join_invite(locked, code);" in live
+    gone = basic[basic.index("if (basic.online_lobby && online_offered())"):]
+    gone = gone[:gone.index("else")]
+    assert "h3_net_join_refusal()" in gone and "screen_open(_basic_screen_online);" in gone
+    refusal = net[net.rindex("char const *h3_net_join_refusal(void)\n{"):]
+    assert "network_game_client_refusal()" in refusal[:refusal.index("\n}\n")]
+    assert "halo2_mode_join_refusal()" in refusal[:refusal.index("\n}\n")]
 
 
 def test_back_prompt_names_the_title_it_restarts_in():

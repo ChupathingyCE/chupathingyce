@@ -307,7 +307,7 @@ static void test_update(unsigned long now)
 	static char const *at;
 
 	if (script == (char const *)-1)
-		script = getenv("HALO_TEST_H3_PAUSE");
+		script = HALO_ENV_TICK("HALO_TEST_H3_PAUSE");
 	if (!script || !strchr(script, ':'))
 		return;
 	if (!at && done_for != halo_map_generation && game_in_progress() && !h3_menu_scene() && game_time_get() >= atol(script))

@@ -199,6 +199,9 @@ enum
 	/* (the handles this player blocks: FRIENDS' BLOCKED) */
 	SOCIAL_MAXIMUM_BLOCKED = 500, /* (the site keeps up to 500) */
 	SOCIAL_MAXIMUM_INVITES = 20,
+	/* a presence's activity and lobby keys, as the site sends them
+	("matchmaking", "invite") */
+	SOCIAL_PRESENCE_KEY_SIZE = 16,
 };
 
 /* a friend's game, as the game list has it (none when not listed) */
@@ -232,6 +235,18 @@ struct social_friend
 	from before titles does, and for a friend not online or who hides it;
 	-1: one this build doesn't know) */
 	int title;
+	/* their party, as the site shows it to friends (party_size 0: none, or
+	not said): its size and largest, its title, whether this player is in
+	it and whether it takes them now */
+	int party_size;
+	int party_largest;
+	int party_title;
+	int party_with_you;
+	int party_joinable;
+	/* what they're doing and who their lobby takes, as their copy says it
+	("custom", "friends"; "" not said: a site or a copy from before) */
+	char activity[SOCIAL_PRESENCE_KEY_SIZE];
+	char lobby[SOCIAL_PRESENCE_KEY_SIZE];
 };
 
 /* a friend request to this player */
@@ -251,6 +266,9 @@ struct social_invite
 	long long time;
 	long long expires;
 	struct social_game game;
+	/* the title of the game it leads to (titles.h's; 0: Halo 1's, or a
+	site that says none) */
+	int title;
 };
 
 /* ---------- parties (the site's /v1/party, and the party in the state):
@@ -303,6 +321,8 @@ struct social_party_go
 	char join[SOCIAL_PARTY_LINK_SIZE];
 	char reason[16];
 	char error[96];
+	/* the leader's game's title (titles.h's; 0: Halo 1's, or not said) */
+	int title;
 };
 
 struct social_party
@@ -319,6 +339,9 @@ struct social_party
 	struct social_party_member members[SOCIAL_PARTY_LARGEST];
 	char tag[SOCIAL_PARTY_TAG_SIZE];
 	struct social_party_go go;
+	/* what the party plays, its leader's title (titles.h's; 0: not said, a
+	site from before titled parties: Halo 1's) */
+	int title;
 };
 
 /* a friend's invite to their party */
@@ -330,6 +353,8 @@ struct social_party_invite
 	int size;
 	long long time;
 	long long expires;
+	/* the party's title (titles.h's; 0: Halo 1's) */
+	int title;
 };
 
 /* ---------- RECENT: the Delta players this player shared a game with
@@ -387,6 +412,10 @@ struct social_state
 	char blocked[SOCIAL_MAXIMUM_BLOCKED][SOCIAL_HANDLE_SIZE];
 	int invite_count;
 	struct social_invite invites[SOCIAL_MAXIMUM_INVITES];
+	/* the invites kept on Delta until answered (pending_invites: newer
+	sites'), newest first; their IDs are the short-lived ones' */
+	int pending_count;
+	struct social_invite pending[SOCIAL_MAXIMUM_INVITES];
 	/* the party this player is in (has 0: none), and invites to others */
 	struct social_party party;
 	int party_invite_count;
@@ -509,8 +538,15 @@ void social_toast_forget(struct social_toast_queue *queue, int kind, const char 
 /* the requests' members besides the key (browser.c's game_request): -1
 when they do not fit, or for a handle the site could not have given. The
 state asks for the profile's clan too ("clan": DELTA's CLAN, its roster
-with presence; a site from before it leaves it out) */
+with presence; a site from before it leaves it out) and the invites kept
+until answered ("pending": a site from before leaves them out) */
 int social_state_fields(char *fields, int size, const char *cursor, int limit);
+/* POST /v1/social/invites: a pending invite answered (action "accept" or
+"decline") by its ID (social_invite_id_valid); -1 when not valid */
+int social_pending_fields(char *fields, int size, const char *action, const char *id);
+/* whether text is an invite's ID as the site makes them: 1 to 39 of 0-9
+and a-f */
+int social_invite_id_valid(const char *id);
 /* action: "accept", "decline", "remove", "block" or "request"
 (/v1/game/friends) */
 int social_action_fields(char *fields, int size, const char *action, const char *handle);
@@ -580,7 +616,8 @@ const char *social_party_rule_next(const char *rule, int direction);
 /* /v1/party's request members besides the key: an action ("create",
 "invite" a handle, "accept" or "decline" a party ID, "join" a code,
 "leave", "kick" or "lead" a member ID, "rule" (who can join), "code" (a
-new party code), "go" an invite), with this copy's name (a quote or a
+new party code), "go" an invite, "join_friend" a friend's handle: the
+party they're in), with this copy's name (a quote or a
 backslash in it left out) and platform; -1 when something is not
 what the site could take, or does not fit */
 int social_party_fields(char *fields, int size, const char *action, const char *value, const char *name,

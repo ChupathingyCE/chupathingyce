@@ -41,7 +41,8 @@ Found something that isn't here? Post it in #bug-reports on the
   ([#3421](https://github.com/ChupathingyCE/chupathingyce/issues/3421)).
 - In the beta, CAMPAIGN, SPLIT SCREEN and SYSTEM LINK are left off the
   main menu. XBOX LIVE joins the Halo 2 games in the game list.
-- The HUD size choice in Halo 2's settings does nothing yet.
+- Brightness in Halo 2's settings is kept, but the picture doesn't change
+  yet.
 - With MCC's Halo `bloodgulch.map` as the only Halo map, the Halo
   dialogue and music Halo 2 and Halo 3 borrow are silent.
 

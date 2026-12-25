@@ -502,6 +502,13 @@ network whose host speaks Delta); the browser thread tells the site which
 game (its invite) about once a minute while it does and
 network.share_presence is on. Not on the consoles (HALO_CONSOLE_NO_GUIDE) */
 void browser_presence_playing(int playing);
+/* what a title's menus or game say the player is doing, about once a
+second: the title (titles.h), the activity and who the lobby takes
+(delta_presence.h's DELTA_ACTIVITY_*, DELTA_LOBBY_*). The browser thread
+sends it (with the game's invite when it has one) on a change, at most one
+every 10 s, and once a minute, under the same switches as above; quiet
+longer, and it no longer does */
+void browser_presence_activity(int title, int activity, int lobby);
 
 /* the Guide's friends (social.h): the browser thread polls the site's
 state (POST /v1/social/state) while the game says where the player is,
@@ -531,6 +538,19 @@ void browser_social_keep(void);
 its serial); returns BROWSER_SOCIAL_* */
 int browser_social_get(struct social_state *state, int *serial);
 
+/* how this copy's sign-in to Delta stands, by the friends polls' answers
+and the device's: BROWSER_LOGON_* */
+enum
+{
+	BROWSER_LOGON_PENDING = 0,
+	BROWSER_LOGON_SIGNED_IN,
+	BROWSER_LOGON_NO_PROFILE,
+	BROWSER_LOGON_SITE_DOWN,
+	BROWSER_LOGON_TOO_OLD,
+	BROWSER_LOGON_REVOKED,
+};
+int browser_delta_logon(void);
+
 /* an action on a friend (by handle), one at a time */
 enum
 {
@@ -549,6 +569,11 @@ enum
 	(/v1/game/friends, as ACCEPT to REQUEST) */
 	BROWSER_SOCIAL_CANCEL,
 	BROWSER_SOCIAL_UNBLOCK,
+	/* an invite kept on Delta answered, by its ID in place of a handle
+	(/v1/social/invites): accepted, the halo://join link taken by
+	browser_social_take_join as a join's; declined */
+	BROWSER_SOCIAL_INVITE_ACCEPT,
+	BROWSER_SOCIAL_INVITE_DECLINE,
 	NUMBER_OF_BROWSER_SOCIAL_ACTIONS
 };
 enum

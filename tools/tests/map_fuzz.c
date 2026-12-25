@@ -7,7 +7,7 @@ UndefinedBehaviorSanitizer on the 64-bit build's code (rewritten for LP64 and
 compiled with the macOS build's flags, as the game's own units are):
 
   MAP_FUZZ_XBOX     an Xbox map: its header, then its tags through the tag
-                    validator (port/linux/game/tag_validate.c, tag_schema*.c),
+                    validator (port/common/content/game/tag_validate.c, tag_schema*.c),
                     then each of its structure BSPs where it loads, as
                     cache_files.c and tools/map_validate.c do; the tags it
                     lets through checked again must need no more correction.

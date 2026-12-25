@@ -124,7 +124,7 @@ int main(int argc, char **argv)
 		tags[0x202] = (unsigned char)(group >> 8); tags[0x203] = (unsigned char)group;
 		tags[0x306] = 0x10;                 /* the tag's address: 0x1000 */
 	}
-	translated = h3x_translate(tags, size, base, index, &section, why, sizeof(why));
+	translated = h3x_translate(tags, size, base, index, FALSE, &section, why, sizeof(why));
 	printf("%s %lu %lu %lu %s\n", translated ? "translated" : "refused", size, translated ? section.size : 0UL,
 		largest_request, why);
 	return 0;

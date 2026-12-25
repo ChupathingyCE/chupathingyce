@@ -127,8 +127,8 @@ the platform's own Chupathingy folder */
 static const char *const game_assets_games[] = { GAME_ASSETS_HALO, GAME_ASSETS_STUBBS };
 #define GAME_ASSETS_GAME_COUNT ((int)(sizeof(game_assets_games) / sizeof(game_assets_games[0])))
 
-/* the maps_<name> folders that stay where they are: Project Ark's
-(ark_files.h, read in place from MCC's install too), and Halo 2's, Halo 3's
+/* the maps_<name> folders that stay where they are: maps_ark (the retired
+Project Ark test build's: a player's copy is left alone), and Halo 2's, Halo 3's
 and ODST's older single folders, no Halo pack's (halo2_files.c moves the
 first two into their folders by set, maps_halo2_mcc and the rest) */
 static const char *const game_assets_kept[] = { "ark", "halo2", "halo3", "halo3odst" };
