@@ -1781,6 +1781,11 @@ static const struct config_setting config_settings[] =
 		_environment_value, _platform_all | _platform_xbox,
 		"Quick messages for the controller, separated by |. D-pad up picks one,\n"
 		"and D-pad down sends it. Leave it empty for none." },
+	{ "chat.quick_all_button", _config_string, "\"off\"", "HALO_CHAT_QUICK_ALL_BUTTON", _environment_value,
+		_platform_all | _platform_xbox,
+		"Hold this button while D-pad down sends a quick message, and it goes\n"
+		"to everyone instead of your team: \"back\", \"white\", \"black\" or\n"
+		"\"off\"." },
 
 	/* ---- game */
 	{ "game.start_with_one_player", _config_boolean, DEFAULT_START_ALONE, "HALO_START_WITH_ONE_PLAYER", _environment_value,

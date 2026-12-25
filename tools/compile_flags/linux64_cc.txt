@@ -57,9 +57,11 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/linux64/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
   build/linux64/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/linux64/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
   build/linux64/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/linux64/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_clans.c -> build/linux64/obj/port/linux/src/delta_services/delta_clans.o
   build/linux64/lp64/port/linux/src/delta_services/delta_config_files.c -> build/linux64/obj/port/linux/src/delta_services/delta_config_files.o
   build/linux64/lp64/port/linux/src/delta_services/delta_content.c -> build/linux64/obj/port/linux/src/delta_services/delta_content.o
   build/linux64/lp64/port/linux/src/delta_services/delta_identity.c -> build/linux64/obj/port/linux/src/delta_services/delta_identity.o
+  build/linux64/lp64/port/linux/src/delta_services/delta_inbox.c -> build/linux64/obj/port/linux/src/delta_services/delta_inbox.o
   build/linux64/lp64/port/linux/src/delta_services/delta_party.c -> build/linux64/obj/port/linux/src/delta_services/delta_party.o
   build/linux64/lp64/port/linux/src/delta_services/delta_planned.c -> build/linux64/obj/port/linux/src/delta_services/delta_planned.o
   build/linux64/lp64/port/linux/src/delta_services/delta_playlists.c -> build/linux64/obj/port/linux/src/delta_services/delta_playlists.o

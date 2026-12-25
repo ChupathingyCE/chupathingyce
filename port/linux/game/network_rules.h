@@ -304,6 +304,13 @@ none */
 #define NETWORK_RULES_SHIELD_LOOK_KIND 113
 #define NETWORK_RULES_SHIELD_LOOK_SIZE 12
 
+/* OpenCE's kill feed policy (message 114, from their 1.1.1 on, still
+network version 46, reliable, host to client, docs/opence-compat.md): 1
+lets each player's own setting show the feed of everyone's kills, 0 turns
+it off for everyone. This build has no such feed, so a client drops it
+unread and unlogged */
+#define NETWORK_RULES_KILL_FEED_KIND 114
+
 /* how far (world units) past a static target's bounding sphere a host's
 event on another copy of one reaches, before an area effect's cutoff */
 #define NETWORK_RULES_STATIC_EVENT_REACH 2.0f

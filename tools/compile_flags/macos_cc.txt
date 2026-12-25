@@ -57,9 +57,11 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/macos/obj-arm64/port/linux/src/delta_services/adapters/halo2_core_stubs.o
   build/macos/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/macos/obj-arm64/port/linux/src/delta_services/adapters/halo3_core_stubs.o
   build/macos/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/macos/obj-arm64/port/linux/src/delta_services/adapters/halo_ce.o
+  build/macos/lp64/port/linux/src/delta_services/delta_clans.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_clans.o
   build/macos/lp64/port/linux/src/delta_services/delta_config_files.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_config_files.o
   build/macos/lp64/port/linux/src/delta_services/delta_content.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_content.o
   build/macos/lp64/port/linux/src/delta_services/delta_identity.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_identity.o
+  build/macos/lp64/port/linux/src/delta_services/delta_inbox.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_inbox.o
   build/macos/lp64/port/linux/src/delta_services/delta_party.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_party.o
   build/macos/lp64/port/linux/src/delta_services/delta_planned.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_planned.o
   build/macos/lp64/port/linux/src/delta_services/delta_playlists.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_playlists.o
@@ -1482,9 +1484,11 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/macos/obj-x86_64/port/linux/src/delta_services/adapters/halo2_core_stubs.o
   build/macos/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/macos/obj-x86_64/port/linux/src/delta_services/adapters/halo3_core_stubs.o
   build/macos/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/macos/obj-x86_64/port/linux/src/delta_services/adapters/halo_ce.o
+  build/macos/lp64/port/linux/src/delta_services/delta_clans.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_clans.o
   build/macos/lp64/port/linux/src/delta_services/delta_config_files.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_config_files.o
   build/macos/lp64/port/linux/src/delta_services/delta_content.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_content.o
   build/macos/lp64/port/linux/src/delta_services/delta_identity.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_identity.o
+  build/macos/lp64/port/linux/src/delta_services/delta_inbox.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_inbox.o
   build/macos/lp64/port/linux/src/delta_services/delta_party.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_party.o
   build/macos/lp64/port/linux/src/delta_services/delta_planned.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_planned.o
   build/macos/lp64/port/linux/src/delta_services/delta_playlists.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_playlists.o

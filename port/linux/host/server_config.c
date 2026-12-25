@@ -1316,6 +1316,332 @@ vehicles.enemy_vehicle_entry is, would open the table a second time) */
 	return (int)length;
 }
 
+/* ---------- Halo PC's, Custom Edition's and the Mac's game type files */
+
+/* (a blam.lst: the format's facts are those nocti1's HaloCE Gametype Editor
+documents (GPL-3.0; it credits Kybo_Ren, ZiON and Thomas K for them), checked
+against the Mac's files. A record is the Xbox's variant with a longer name
+and Halo PC's own settings: a 24-character UTF-16 name at 0x00, the game at
+0x30, Halo PC's universal settings from 0x34 to 0x7B, the game's own
+settings (the Xbox's, in its layout) at 0x7C, and ~CRC-32 of the bytes
+before it at 0x98. Halo PC's and Custom Edition's are little-endian, the
+Mac's big-endian, its booleans one byte. Custom Edition leaves 0x7C to 0x9B
+empty and keeps the game's own settings at 0x9C, its checksum of the 0xD8
+bytes before it at 0xD8. Times are ticks, 30 a second) */
+enum
+{
+	BLAM_GAME = 0x30,
+	BLAM_TEAMS = 0x34,
+	BLAM_FLAGS = 0x38,
+	BLAM_OBJECTIVES = 0x3C,
+	BLAM_ODD_MAN_OUT = 0x40,
+	BLAM_RESPAWN_GROWTH = 0x44,
+	BLAM_RESPAWN_TIME = 0x48,
+	BLAM_SUICIDE_PENALTY = 0x4C,
+	BLAM_LIVES = 0x50,
+	BLAM_HEALTH = 0x54,
+	BLAM_SCORE = 0x58,
+	BLAM_WEAPON_SET = 0x5C,
+	BLAM_RED_VEHICLES = 0x60,
+	BLAM_BLUE_VEHICLES = 0x64,
+	BLAM_VEHICLE_RESPAWN = 0x68,
+	BLAM_FRIENDLY_FIRE = 0x6C,
+	BLAM_FRIENDLY_FIRE_PENALTY = 0x70,
+	BLAM_AUTO_BALANCE = 0x74,
+	BLAM_TIME_LIMIT = 0x78,
+	BLAM_GAME_SETTINGS = 0x7C,
+	BLAM_CHECKSUM = 0x98,
+	BLAM_CUSTOM_EDITION_GAME_SETTINGS = 0x9C,
+	BLAM_CUSTOM_EDITION_CHECKSUM = 0xD8,
+	BLAM_TICKS_PER_SECOND = 30,
+	/* (Halo PC's games: CTF, Slayer, Oddball, King, Race) */
+	BLAM_CTF = 1,
+	BLAM_RACE = 5,
+	/* (its vehicle sets: 0 its default, every one the map places; 1 to 7
+	ours; 8 custom, a count in three bits each from bit 4) */
+	BLAM_VEHICLES_CUSTOM = 8,
+};
+
+static unsigned long blam_crc(const unsigned char *bytes, size_t size)
+{
+	unsigned long crc = 0xFFFFFFFFul;
+	size_t index;
+	int bit;
+
+	for (index = 0; index < size; index++)
+	{
+		crc ^= bytes[index];
+		for (bit = 0; bit < 8; bit++)
+			crc = (crc >> 1) ^ (0xEDB88320ul & (0ul - (crc & 1)));
+	}
+	return crc & 0xFFFFFFFFul;
+}
+
+static unsigned long blam_long(const unsigned char *bytes, int big_endian)
+{
+	if (big_endian)
+		return (unsigned long)bytes[0] << 24 | (unsigned long)bytes[1] << 16 | (unsigned long)bytes[2] << 8 | bytes[3];
+	return (unsigned long)bytes[3] << 24 | (unsigned long)bytes[2] << 16 | (unsigned long)bytes[1] << 8 | bytes[0];
+}
+
+struct blam_reading
+{
+	const unsigned char *bytes;
+	int big_endian;
+	struct server_gametype *gametype;
+	char *notes;
+	int notes_size;
+};
+
+static void blam_note(struct blam_reading *reading, const char *format, const char *what, long value)
+{
+	size_t length = strlen(reading->notes);
+	char note[96];
+
+	snprintf(note, sizeof(note), format, what, value);
+	if (length + strlen(note) + 3 < (size_t)reading->notes_size)
+		snprintf(reading->notes + length, (size_t)reading->notes_size - length, "%s%s", length ? "; " : "", note);
+}
+
+static void blam_set(struct blam_reading *reading, int field, long value)
+{
+	const struct server_gametype_field *setting = &server_gametype_fields[field];
+
+	if (setting->kind == SERVER_FIELD_INTEGER || setting->kind == SERVER_FIELD_BOOLEAN)
+	{
+		long minimum = setting->minimum, maximum = setting->maximum;
+
+		if (value < minimum || value > maximum)
+		{
+			blam_note(reading, "%s %ld, brought in range", setting->label, value);
+			value = value < minimum ? minimum : maximum;
+		}
+	}
+	reading->gametype->values[field] = (int)value;
+	reading->gametype->set[field] = 1;
+}
+
+static long blam_ticks(struct blam_reading *reading, int offset)
+{
+	return (long)(blam_long(reading->bytes + offset, reading->big_endian) / BLAM_TICKS_PER_SECOND);
+}
+
+/* a side's vehicles: its set, and its counts if it is custom */
+static void blam_vehicles(struct blam_reading *reading, int offset, int set_field, int first_count)
+{
+	unsigned long value = blam_long(reading->bytes + offset, reading->big_endian);
+	unsigned long set = value & 0xF;
+	int vehicle;
+
+	if (set == 0 || set > BLAM_VEHICLES_CUSTOM)
+	{
+		if (set)
+			blam_note(reading, "%s set %ld, unknown: the map's", server_gametype_fields[set_field].label, (long)set);
+		blam_set(reading, set_field, SERVER_VEHICLES_PC);
+		return;
+	}
+	if (set < BLAM_VEHICLES_CUSTOM)
+	{
+		blam_set(reading, set_field, (long)set);
+		return;
+	}
+	blam_set(reading, set_field, SERVER_VEHICLES_CUSTOM);
+	for (vehicle = 0; vehicle < 6; vehicle++)
+		blam_set(reading, first_count + vehicle, (long)((value >> (4 + 3 * vehicle)) & 7));
+}
+
+int server_gametype_from_blam(const unsigned char *bytes, size_t size, struct server_gametype *gametype, char *notes,
+	int notes_size, char *error, int error_size)
+{
+	/* (the bases each game starts from: free for all's, then teams') */
+	static const char *const bases[][2] =
+	{
+		{ "ctf", "ctf" }, { "slayer", "team_slayer" }, { "oddball", "team_oddball" }, { "king", "team_king" },
+		{ "race", "team_race" },
+	};
+	static const int base_engines[] =
+	{
+		SERVER_ENGINE_CTF, SERVER_ENGINE_SLAYER, SERVER_ENGINE_ODDBALL, SERVER_ENGINE_KING, SERVER_ENGINE_RACE,
+	};
+	struct blam_reading reading;
+	const unsigned char *settings;
+	unsigned long flags, game, health_bits, weapon_set, time_limit;
+	float health;
+	int index, length, teams, engine, friendly_fire;
+
+	memset(gametype, 0, sizeof(*gametype));
+	if (notes && notes_size > 0)
+		notes[0] = 0;
+	if (size <= BLAM_CHECKSUM + 4)
+	{
+		snprintf(error, (size_t)error_size, "too short for a game type (%lu bytes)", (unsigned long)size);
+		return 0;
+	}
+	reading.bytes = bytes;
+	reading.gametype = gametype;
+	reading.notes = notes;
+	reading.notes_size = notes && notes_size > 0 ? notes_size : 0;
+	settings = bytes + BLAM_GAME_SETTINGS;
+	if (size >= BLAM_CUSTOM_EDITION_CHECKSUM + 4 && blam_long(bytes + BLAM_CUSTOM_EDITION_CHECKSUM, 0) &&
+		blam_crc(bytes, BLAM_CUSTOM_EDITION_CHECKSUM) == blam_long(bytes + BLAM_CUSTOM_EDITION_CHECKSUM, 0))
+	{
+		reading.big_endian = 0;
+		settings = bytes + BLAM_CUSTOM_EDITION_GAME_SETTINGS;
+	}
+	else if (blam_crc(bytes, BLAM_CHECKSUM) == blam_long(bytes + BLAM_CHECKSUM, 0))
+		reading.big_endian = 0;
+	else if (blam_crc(bytes, BLAM_CHECKSUM) == blam_long(bytes + BLAM_CHECKSUM, 1))
+		reading.big_endian = 1;
+	else
+	{
+		snprintf(error, (size_t)error_size, "not a Halo PC, Custom Edition or Mac game type (its checksum is wrong)");
+		return 0;
+	}
+	game = blam_long(bytes + BLAM_GAME, reading.big_endian);
+	if (game < BLAM_CTF || game > BLAM_RACE)
+	{
+		snprintf(error, (size_t)error_size, "game %lu is none of Halo PC's", game);
+		return 0;
+	}
+	if (!reading.notes_size)
+	{
+		static char ignored[4];
+
+		reading.notes = ignored;
+		reading.notes_size = 0;
+	}
+
+	/* (its name: printable ASCII, as much as fits) */
+	for (index = length = 0; index < 24; index++)
+	{
+		const unsigned char *character = bytes + index * 2;
+		unsigned int code = reading.big_endian ? (unsigned int)character[0] << 8 | character[1] :
+			(unsigned int)character[1] << 8 | character[0];
+
+		if (!code)
+			break;
+		if (length < SERVER_GAMETYPE_TITLE_SIZE - 1)
+			gametype->title[length++] = code >= 0x20 && code <= 0x7E ? (char)code : '?';
+		else if (length == SERVER_GAMETYPE_TITLE_SIZE - 1)
+		{
+			blam_note(&reading, "%s cut to %ld characters", "the name", SERVER_GAMETYPE_TITLE_SIZE - 1);
+			length++;
+		}
+	}
+	if (length > SERVER_GAMETYPE_TITLE_SIZE - 1)
+		length = SERVER_GAMETYPE_TITLE_SIZE - 1;
+	while (length > 0 && gametype->title[length - 1] == ' ')
+		length--;
+	gametype->title[length] = 0;
+	if (gametype->title[0])
+		gametype->set[SERVER_GAMETYPE_NAME] = 1;
+
+	/* (CTF is a team game whatever the byte says) */
+	teams = game == BLAM_CTF || bytes[BLAM_TEAMS] != 0;
+	engine = base_engines[game - 1];
+	blam_set(&reading, SERVER_GAMETYPE_BASE, server_builtin_find(bases[game - 1][teams]));
+	blam_set(&reading, SERVER_GAMETYPE_TEAMS, teams);
+
+	flags = blam_long(bytes + BLAM_FLAGS, reading.big_endian);
+	blam_set(&reading, SERVER_GAMETYPE_PLAYERS_ON_RADAR, !(flags & 1) ? 2 : flags & 0x40 ? 1 : 0);
+	blam_set(&reading, SERVER_GAMETYPE_FRIENDS_ON_SCREEN, (flags & 2) != 0);
+	blam_set(&reading, SERVER_GAMETYPE_INFINITE_GRENADES, (flags & 4) != 0);
+	blam_set(&reading, SERVER_GAMETYPE_SHIELDS, !(flags & 8));
+	blam_set(&reading, SERVER_GAMETYPE_INVISIBLE, (flags & 0x10) != 0);
+	blam_set(&reading, SERVER_GAMETYPE_STARTING_EQUIPMENT, (flags & 0x20) != 0);
+	if (blam_long(bytes + BLAM_OBJECTIVES, reading.big_endian) <= 2)
+		blam_set(&reading, SERVER_GAMETYPE_OBJECTIVES, (long)blam_long(bytes + BLAM_OBJECTIVES, reading.big_endian));
+	blam_set(&reading, SERVER_GAMETYPE_ODD_MAN_OUT, bytes[BLAM_ODD_MAN_OUT] != 0);
+	blam_set(&reading, SERVER_GAMETYPE_RESPAWN_GROWTH, blam_ticks(&reading, BLAM_RESPAWN_GROWTH));
+	blam_set(&reading, SERVER_GAMETYPE_RESPAWN_TIME, blam_ticks(&reading, BLAM_RESPAWN_TIME));
+	blam_set(&reading, SERVER_GAMETYPE_SUICIDE_PENALTY, blam_ticks(&reading, BLAM_SUICIDE_PENALTY));
+	blam_set(&reading, SERVER_GAMETYPE_LIVES, (long)blam_long(bytes + BLAM_LIVES, reading.big_endian));
+	health_bits = blam_long(bytes + BLAM_HEALTH, reading.big_endian);
+	{
+		unsigned int bits = (unsigned int)health_bits;
+
+		memcpy(&health, &bits, sizeof(health));
+	}
+	if (health == health && health > 0.0f && health < 100.0f)
+		blam_set(&reading, SERVER_GAMETYPE_HEALTH, (long)(health * 100.0f + 0.5f));
+	else
+		blam_note(&reading, "%s unreadable (%ld): left as its base's", "Health", (long)health_bits);
+	blam_set(&reading, SERVER_GAMETYPE_SCORE_LIMIT, (long)blam_long(bytes + BLAM_SCORE, reading.big_endian));
+	/* (Halo PC's sets are ours less No Grenades, which is our 10th) */
+	weapon_set = blam_long(bytes + BLAM_WEAPON_SET, reading.big_endian);
+	if (weapon_set <= 12)
+		blam_set(&reading, SERVER_GAMETYPE_WEAPON_SET, (long)(weapon_set < 10 ? weapon_set : weapon_set + 1));
+	else
+		blam_note(&reading, "%s %ld, unknown: the normal one", "Weapon set", (long)weapon_set);
+	blam_vehicles(&reading, BLAM_RED_VEHICLES, SERVER_GAMETYPE_RED_VEHICLES, SERVER_GAMETYPE_RED_WARTHOG);
+	if (teams)
+		blam_vehicles(&reading, BLAM_BLUE_VEHICLES, SERVER_GAMETYPE_BLUE_VEHICLES, SERVER_GAMETYPE_BLUE_WARTHOG);
+	blam_set(&reading, SERVER_GAMETYPE_VEHICLE_RESPAWN, blam_ticks(&reading, BLAM_VEHICLE_RESPAWN));
+	/* (Halo PC's: off, on, shields only, explosives only; ours on first) */
+	friendly_fire = bytes[BLAM_FRIENDLY_FIRE];
+	if (friendly_fire <= 3)
+		blam_set(&reading, SERVER_GAMETYPE_FRIENDLY_FIRE, friendly_fire == 0 ? 1 : friendly_fire == 1 ? 0 : friendly_fire);
+	blam_set(&reading, SERVER_GAMETYPE_FRIENDLY_FIRE_PENALTY, blam_ticks(&reading, BLAM_FRIENDLY_FIRE_PENALTY));
+	blam_set(&reading, SERVER_GAMETYPE_AUTO_BALANCE, bytes[BLAM_AUTO_BALANCE] != 0);
+	/* (ticks to minutes, a part minute a whole one) */
+	time_limit = blam_long(bytes + BLAM_TIME_LIMIT, reading.big_endian);
+	blam_set(&reading, SERVER_GAMETYPE_TIME_LIMIT,
+		(long)((time_limit + BLAM_TICKS_PER_SECOND * 60 - 1) / (BLAM_TICKS_PER_SECOND * 60)));
+
+	/* (the game's own, in the Xbox's layout) */
+	switch (engine)
+	{
+	case SERVER_ENGINE_CTF:
+		blam_set(&reading, SERVER_GAMETYPE_CTF_ASSAULT, settings[0] != 0);
+		blam_set(&reading, SERVER_GAMETYPE_CTF_RESET_ON_CAPTURE, settings[1] != 0);
+		blam_set(&reading, SERVER_GAMETYPE_CTF_FLAG_MUST_RESET, settings[2] != 0);
+		blam_set(&reading, SERVER_GAMETYPE_CTF_FLAG_AT_HOME_TO_SCORE, settings[3] != 0);
+		blam_set(&reading, SERVER_GAMETYPE_CTF_SINGLE_FLAG_TIME,
+			(long)(blam_long(settings + 4, reading.big_endian) / BLAM_TICKS_PER_SECOND));
+		break;
+	case SERVER_ENGINE_SLAYER:
+		blam_set(&reading, SERVER_GAMETYPE_SLAYER_DEATH_BONUS, !settings[0]);
+		blam_set(&reading, SERVER_GAMETYPE_SLAYER_KILL_PENALTY, !settings[1]);
+		blam_set(&reading, SERVER_GAMETYPE_SLAYER_KILL_IN_ORDER, settings[2] != 0);
+		break;
+	case SERVER_ENGINE_KING:
+		blam_set(&reading, SERVER_GAMETYPE_KING_MOVING_HILL, settings[0] != 0);
+		break;
+	case SERVER_ENGINE_ODDBALL:
+	{
+		static const int choices[] =
+		{
+			SERVER_GAMETYPE_ODDBALL_SPEED_WITH_BALL, SERVER_GAMETYPE_ODDBALL_TRAIT_WITH_BALL,
+			SERVER_GAMETYPE_ODDBALL_TRAIT_WITHOUT_BALL, SERVER_GAMETYPE_ODDBALL_BALL_TYPE,
+		};
+		static const unsigned long choice_counts[] = { 3, 4, 4, 3 };
+		int choice;
+
+		blam_set(&reading, SERVER_GAMETYPE_ODDBALL_RANDOM_START, settings[0] != 0);
+		blam_set(&reading, SERVER_GAMETYPE_ODDBALL_SPAWN_DELAY, settings[1] != 0);
+		for (choice = 0; choice < 4; choice++)
+		{
+			unsigned long value = blam_long(settings + 4 + 4 * choice, reading.big_endian);
+
+			if (value < choice_counts[choice])
+				blam_set(&reading, choices[choice], (long)value);
+			else
+				blam_note(&reading, "%s %ld, unknown: its base's", server_gametype_fields[choices[choice]].label,
+					(long)value);
+		}
+		blam_set(&reading, SERVER_GAMETYPE_ODDBALL_BALLS, (long)blam_long(settings + 20, reading.big_endian));
+		break;
+	}
+	case SERVER_ENGINE_RACE:
+		if (blam_long(settings, reading.big_endian) <= 2)
+			blam_set(&reading, SERVER_GAMETYPE_RACE_TYPE, (long)blam_long(settings, reading.big_endian));
+		if (blam_long(settings + 4, reading.big_endian) <= 2)
+			blam_set(&reading, SERVER_GAMETYPE_RACE_TEAM_SCORING, (long)blam_long(settings + 4, reading.big_endian));
+		break;
+	}
+	return 1;
+}
+
 /* ---------- the settings file */
 
 int server_settings_find(const char *key)

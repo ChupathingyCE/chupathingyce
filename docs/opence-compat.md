@@ -176,6 +176,33 @@ show and overshield.
 - No wire ID and no table change: a machine that reads it and one that drops
   it play the same game.
 
+### OpenCE 1.1.0d to 1.1.1a (build-642 to build-695)
+
+Still network version 46, hosts still advertising 44. Every change on the
+wire is optional and needs no new wire ID or table row:
+
+- **Kill feed policy** (1.1.1): distributed message 114, host to client,
+  shaped like 113 (1 lets each player's own setting show a feed of
+  everyone's kills, 0 turns it off). This build has no such feed, so a
+  client of ours drops 114 unread and unlogged (`NETWORK_RULES_KILL_FEED_KIND`).
+  Our hosts send none, which their clients read as "each player's own".
+- **Killed by an AI enemy** (1.1.1): a dead player's state sets bit 4 (a
+  living player's shield-depleted bit) when no player's biped killed them,
+  and the killing blow sets a flag of its own, for their bystander feed. A
+  client of ours reads a dead player's state without bit 4 and reads a
+  blow's flags 0 to 2 only, so both are ignored. Our hosts leave them clear.
+- **Vehicle boost pushes** (1.1.1): the host marks bit 4 of a damage
+  aftermath event's kill flags so their driver's client predicts the push.
+  Our clients read kill flags only on killing blows and static targets.
+- **Looping sound stops** (co-op): their host may send a stop again under a
+  fresh event number. Our clients take it as any other event.
+- **Custom Edition maps with punctuation** in their file names: their
+  clients now take names like `custom_maps\bob's map`. Ours already did
+  (`network_game_client_map_name_is_valid`), both ways.
+- Map sharing's Community Maps choice, MCC Custom Edition resource maps and
+  the rest are on the joiner's machine or inside the map sharing exchange
+  as before.
+
 ### Headhunter, Multi-Hill King and starting grenades
 
 - **More than one hill.** An OpenCE host playing King of the Hill with more
