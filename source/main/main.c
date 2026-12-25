@@ -380,6 +380,7 @@ symbols in this file:
 #include "main/d3d_intimacy.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
+#include "networking/network_client_manager.h" /* port: network_game_client_match_end_take */
 #include "networking/network_server_manager.h" /* port: a co-op game's level won */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
@@ -4979,8 +4980,14 @@ void main_loop(
 			{
 				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo2/h3_host_migration.c) */
 				{
-					display_error_when_main_menu_loaded(6);
-					error(_error_silent, "the game host went down");
+					/* port: a Delta match's game, closed by its server after the game: no error, its end */
+					if (network_game_client_match_end_take())
+						error(_error_silent, "the match's game is over");
+					else
+					{
+						display_error_when_main_menu_loaded(6);
+						error(_error_silent, "the game host went down");
+					}
 					MAIN_STAGE("network_game_abort");
 					network_game_abort();
 				}

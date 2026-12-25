@@ -26,3 +26,11 @@ def test_in_game_is_the_joined_match():
     guide = (ROOT / "port/linux/game/guide.c").read_text(encoding="utf-8")
     assert "return guide.match_joined;" in function(guide, "boolean guide_match_in_game(void)")
     assert "boolean guide_match_in_game(void);" in (ROOT / "port/linux/game/guide.h").read_text(encoding="utf-8")
+
+
+def test_main_loop_says_no_error_for_it():
+    main = (ROOT / "source/main/main.c").read_text(encoding="utf-8")
+    at = main.index("if (network_game_client_match_end_take())")
+    assert at < main.index("display_error_when_main_menu_loaded(6);", at)
+    client = (ROOT / "source/networking/network_client_manager.c").read_text(encoding="utf-8")
+    assert "network_game_client_match_ended = TRUE;" in function(client, "static boolean network_game_client_idle_postgame(")

@@ -399,6 +399,18 @@ symbols in this file:
 /* port: whether this game is a Delta match's (port/linux/game/guide.c) */
 boolean guide_match_in_game(void);
 #endif
+/* port: the game left was a match's, its server's close after the game its end
+(network_game_client_match_end_take) */
+static boolean network_game_client_match_ended;
+
+boolean network_game_client_match_end_take(
+	void)
+{
+	boolean ended = network_game_client_match_ended;
+
+	network_game_client_match_ended = FALSE;
+	return ended;
+}
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
@@ -3855,6 +3867,7 @@ static boolean network_game_client_idle_postgame(
 			if (guide_match_in_game())
 			{
 				network_event("the match's server closed its game after the game");
+				network_game_client_match_ended = TRUE;
 				return FALSE;
 			}
 #endif
