@@ -4071,6 +4071,11 @@ static boolean network_game_start_new_server(
 		network_game_accept_remote_connections(FALSE);
 		player_ui_clear_multiplayer_variant();
 		error(2, "failed to initiate a multiplayer game server");
+#ifdef HALO_CONSOLE_HOST_PLAYERS
+		/* port: (a console's: the heap had no room for the server's or its
+		own client's queues; the menus went back with no word) */
+		display_error_text_when_main_menu_loaded(L"Not enough memory to host a game.");
+#endif
 	}
 	return result;
 }
@@ -4504,6 +4509,9 @@ static void playlist_profile_mode_row(
 	long offset,
 	boolean save)
 {
+	/* (MODE's items, in menu_tags.c's order: the mode byte of each, NONE,
+	SWAT, INFECTION and GUN GAME, network_rules.h's NETWORK_RULES_MODE_*) */
+	static byte const mode_items[] = { 0, 1, 2, 3 };
 	byte *modes = player_ui_get_edit_mode_options();
 	struct widget_instance *option_spinner = list_item ? list_item->child : NULL;
 
@@ -4511,6 +4519,24 @@ static void playlist_profile_mode_row(
 		option_spinner = option_spinner->next;
 	if (!option_spinner || !modes)
 		return;
+	if (offset == 0)
+	{
+		short item;
+
+		if (save)
+		{
+			item = option_spinner->parameters.list.selected_index;
+			modes[offset] = mode_items[VALID_INDEX(item, NUMBEROF(mode_items)) ? item : 0];
+			return;
+		}
+		option_spinner->parameters.list.selected_index = 0;
+		for (item = 0; item < (short)NUMBEROF(mode_items); item++)
+		{
+			if (mode_items[item] == modes[offset])
+				option_spinner->parameters.list.selected_index = item;
+		}
+		return;
+	}
 	if (save)
 		modes[offset] = (byte)(option_spinner->parameters.list.selected_index == 1);
 	else

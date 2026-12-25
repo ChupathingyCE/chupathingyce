@@ -20,6 +20,9 @@ a preset of its own the same way (config_lighting_shown).
 
 #include "settings_rows.h"
 #include "steam_client_bridge.h"
+#ifdef HALO_HALO2
+#include "halo2_files.h"
+#endif
 #include "workshop_decisions.h"
 #include "port_config.h"
 #ifdef HALO_PORT_MODERN_LIGHTING
@@ -172,6 +175,14 @@ static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX,
 /* (Gearbox's menus, "gearbox" or the older "pc", are no longer one: such a
 value is the Xbox's, menu_tags.c's menus_chosen) */
 static const char *const menus_choices[] = { "chupathingy", "xbox", NULL };
+#ifdef HALO_HALO2
+/* (each game's one row on PLAY: the set of its files it plays, offered
+only with both here, row_shown) */
+static const char *const halo2_menus_choices[] = { "xbox", "mcc", NULL };
+static const char *const halo2_menus_names[] = { "XBOX", "MCC", NULL };
+static const char *const halo3_menus_choices[] = { "xbox360", "mcc", NULL };
+static const char *const halo3_menus_names[] = { "XBOX 360", "MCC", NULL };
+#endif
 /* display.menus_engine's: the pages of widgets, or the overlay's (menu_screens.c) */
 static const char *const menus_engine_choices[] = { "widgets", "overlay", NULL };
 static const char *const menus_engine_names[] = { "CLASSIC", "NEW", NULL };
@@ -302,6 +313,8 @@ static const char *const far_clip_names[] = { "1024 (XBOX)", "2048", "4096", "81
 static const char *const safe_zone_choices[] = { "xbox", "auto", "pc", NULL };
 static const char *const safe_zone_names[] = { "ON", "SINGLE SCREEN", "OFF", NULL };
 static const char *const console_style_choices[] = { "dropdown", "classic", NULL };
+static const char *const shield_look_choices[] = { "classic", "enhanced", NULL };
+static const char *const shield_look_names[] = { "CLASSIC", "ENHANCED", NULL };
 static const char *const console_style_names[] = { "DROP-DOWN", "CLASSIC", NULL };
 static const char *const player_names_choices[] = { "none", "all", "allies", "enemies", NULL };
 static const char *const name_scale_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
@@ -403,6 +416,12 @@ static const struct settings_row settings_rows[] =
 	/* (read when a settings page opens: the next one, no restart) */
 	{ _in_display | _in_guide, "MENUS ENGINE", "display.menus_engine", _kind_choices, menus_engine_choices,
 	  menus_engine_names, 0, 0 },
+#ifdef HALO_HALO2
+	{ _in_display | _in_guide, "HALO 2 MENUS", "halo2.menus", _kind_choices, halo2_menus_choices, halo2_menus_names,
+	  _restart_in_game, 0 },
+	{ _in_display | _in_guide, "HALO 3 MENUS", "halo3.menus", _kind_choices, halo3_menus_choices, halo3_menus_names,
+	  _restart_in_game, 0 },
+#endif
 #ifdef HALO_TITLE_CHOICE
 	{ _in_display, "TITLE FONT", "display.title_font", _kind_choices, title_font_choices, NULL, 0, 0 },
 #endif
@@ -422,6 +441,8 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "LIGHTING", "display.lighting", _kind_preset, lighting_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "CAMO WEAPON FIX", "display.camo_weapon_fix", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PLASMA SPARKS", "display.plasma_sparks", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_display | _in_guide, "SHIELD LOOK", "display.shield_look", _kind_choices, shield_look_choices,
+	  shield_look_names, 0, 0 },
 	{ _in_display | _in_guide, "HELMET FLAMES", "display.developer_flames", _kind_toggle, NULL, NULL, 0, 0 },
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (in the Guide's SETTINGS, its DISPLAY page's LIGHTING block, under
@@ -924,6 +945,15 @@ static int row_shown(int row)
 		if (level < settings_key_hdr_level(settings_rows[row].key))
 			return 0;
 	}
+#ifdef HALO_HALO2
+	/* (HALO 2 MENUS, HALO 3 MENUS: only with both of the game's sets of
+	files here; with one, that one plays and there is nothing to pick) */
+	if ((!strcmp(settings_rows[row].key, "halo2.menus") && halo2_files_row_choices(2) < 2) ||
+		(!strcmp(settings_rows[row].key, "halo3.menus") && halo2_files_row_choices(3) < 2))
+	{
+		return 0;
+	}
+#endif
 	/* (Workshop maps: where the Guide has WORKSHOP, MCC on this computer) */
 	if (!workshop_offered && !strcmp(settings_rows[row].key, "game.workshop_maps"))
 		return 0;
@@ -1056,14 +1086,16 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 
 static const char *const display_lines[] =
 {
-	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
+	"#MENUS", "display.menus", "display.menus_engine", "halo2.menus", "halo3.menus", "display.theme",
+	"delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
 	"#VIEW", "display.field_of_view", "display.max_fps",
 	/* (Apple's Metal HUD, the frame rate's and frame time's: macOS with
 	Metal only, row_shown; NEEDS A RESTART, as it is read at the start, #2746) */
 	"display.metal_hud",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
-	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
+	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks",
+	"display.shield_look", "display.ragdolls",
 	"display.developer_flames",
 	/* (LIGHTING; ray tracing's rows are parked, row_shown) */
 	"#LIGHTING", "display.lighting", "display.ray_tracing", "display.ray_tracing_quality",
@@ -1575,6 +1607,8 @@ static const struct
 	  "A closed door stops light from the other side. Off lets it through, as on the Xbox." },
 	{ "display.plasma_sparks",
 	  "Sparks off a live plasma grenade. Off looks like the Xbox." },
+	{ "display.shield_look",
+	  "Enhanced adds arcs to broken shields and a flare as they recharge. Classic looks like the Xbox." },
 	{ "display.full_model_detail",
 	  "Always draw models at their highest detail." },
 	{ "display.anisotropic_filtering",
@@ -2198,9 +2232,15 @@ static const struct
 	{ "network.team_change_margin", "TEAM SWITCH MARGIN", "With Balanced: how much bigger a team may be.", "0:16:1",
 	  NULL, NULL },
 	{ "network.allow_player_names", "ALLOW PLAYER NAMES", "Names above heads in games you host.", NULL, NULL, NULL },
+	{ "network.allow_shield_look", "ALLOW SHIELD LOOK", "Players may pick Enhanced shields in games you host.", NULL,
+	  NULL, NULL },
 	{ "network.allow_follow_camera", "ALLOW FOLLOW CAMERA", "The follow camera in games you host.", NULL, NULL, NULL },
 	{ "network.late_join_hold", "LATE JOINERS WAIT", "Players who join late watch until the next game.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
+	{ "network.host_migration", "HOST MIGRATION", "Halo 3 LAN games go on with a new host when the host leaves.", NULL,
+	  NULL, NULL },
+#endif
 	{ "network.air_turn_aim", "MID-AIR AIM FIX", "A shot fired turned around in the air goes where you aim.", NULL,
 	  NULL, NULL },
 	{ "network.item_respawn", "ITEM RESPAWN", "Seconds between weapon and powerup respawns in games you host.",
@@ -2253,6 +2293,9 @@ static const struct
 	{ "launcher.hold_to_open", "HOLD TO OPEN", "Hold Shift or Back at start to open this screen.", NULL, NULL, NULL },
 	{ "launcher.menu_entry", "SETUP IN MENUS", "SETUP in the menus' settings.", NULL, NULL, NULL },
 	{ "launcher.game_list", "GAME LIST", "How PLAY shows the ways to play.", NULL, NULL, NULL },
+
+	/* ---- chat */
+	{ "chat.colors", "CHAT COLORS", "Show the color codes in names and chat lines.", NULL, NULL, NULL },
 
 	/* ---- update */
 	{ "update.offer_64bit", "64-BIT OFFER", "Offer the 64-bit build on 64-bit Windows.", NULL, NULL, NULL },
@@ -2390,13 +2433,13 @@ static const char *all_not_here(const char *key)
 		return platform_refresh_rates_settable() ? NULL : "not on this display";
 #endif
 	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb") &&
-		strcmp(key, "display.texture_decode"))
+		strcmp(key, "display.texture_decode") && strcmp(key, "display.shield_look"))
 	{
 		return NULL;
 	}
 	current("display.renderer", renderer, sizeof(renderer));
 	/* (nor Android's own Vulkan renderer, "vulkan": not bgfx's) */
-	if (!strcmp(key, "display.crt_filter"))
+	if (!strcmp(key, "display.crt_filter") || !strcmp(key, "display.shield_look"))
 		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
 	return same(renderer, "gl") ? NULL : "OpenGL only";
 }

@@ -36,12 +36,24 @@ A few things to know:
 
 **By hand.** Copy the files into the folders in the table above.
 
+### Halo 3 from an Xbox 360 disc
+
+Put the disc's files in `maps_halo3_xbox360`, beside `assets_halo`. Any of these works:
+
+- the files of the disc's `maps` folder, loose: `maps_halo3_xbox360/shared.map`
+- the disc's `maps` folder whole: `maps_halo3_xbox360/maps/shared.map`
+- the whole extracted disc, in a folder of its own: `maps_halo3_xbox360/Halo 3/maps/shared.map`, with `default.xex` beside `maps`
+
+The folder needs `shared.map` and at least one Halo 3 level, like `guardian.map`. Keep `mainmenu.map` and the `info` folder for Halo 3's own menus.
+
+An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Games on Demand copy from a 360's hard drive has to be unpacked to plain files first. If the folder is there but the files aren't right, the **Halo 3 (Xbox 360)** row in **PLAY** says what it found.
+
 **CHECK MY MAPS** tells you which game a folder of maps belongs to.
 
 ## Playing
 
 1. Open the setup screen.
-2. Go to **PLAY** and pick **Halo 2 (MCC)**, **Halo 2 (Xbox)**, **Halo 3 (MCC)** or **Halo 3 (Xbox 360)**. Each shows up once its files are found.
+2. Go to **PLAY** and pick **Halo 2** or **Halo 3**. A game without its files is grayed out, and its help line says where they go. With both a game's Xbox (or Xbox 360) files and its MCC files, it plays the Xbox's; **HALO 2 MENUS** or **HALO 3 MENUS** in Settings switches it.
 3. The game's own menus open.
 
 **QUIT** on Halo 2's main menu takes you back to **PLAY**, so you can pick another game.

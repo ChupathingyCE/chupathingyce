@@ -595,7 +595,7 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 		static long last[64];
 		long e = seat->unused[6];
 
-		if (getenv("HALO_H3_SEAT_LOG") && atoi(getenv("HALO_H3_SEAT_LOG")) >= 2 && e >= 0 && e < 64 &&
+		if (HALO_ENV_TICK("HALO_H3_SEAT_LOG") && atoi(HALO_ENV_TICK("HALO_H3_SEAT_LOG")) >= 2 && e >= 0 && e < 64 &&
 			game_time_get() - last[e] >= 30 && ((struct unit_datum *)unit)->unit.player_index != NONE)
 		{
 			last[e] = game_time_get();
@@ -614,7 +614,7 @@ boolean h3_gameplay_seat_entry_point(long vehicle_index, struct unit_seat const 
 	float cone, radius, place[3], forward[3], f;
 	real_vector3d facing;
 
-	if ((getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
+	if ((HALO_ENV_TICK("HALO_H3_SEAT_CONE") && !atoi(HALO_ENV_TICK("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
 		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !object_try_and_get(vehicle_index))
 		return FALSE;
 	h3_seat_model_to_world(vehicle_index, place, forward, at, &facing);
@@ -664,7 +664,7 @@ static void gr_update(void)
 	boolean h3_spec_multiplayer(void);
 	boolean spec = h3_spec_multiplayer();
 
-	if (getenv("HALO_H3_BODY_RECHARGE") && !atoi(getenv("HALO_H3_BODY_RECHARGE")))
+	if (HALO_ENV_TICK("HALO_H3_BODY_RECHARGE") && !atoi(HALO_ENV_TICK("HALO_H3_BODY_RECHARGE")))
 		return;
 	if (gr.scenario != global_scenario_index || gr.generation != halo_map_generation)
 	{
@@ -788,7 +788,7 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	struct animation *animation;
 	short index;
 
-	if (!halo3_mode_active() || (getenv("HALO_H3_RELOAD_KEY") && !atoi(getenv("HALO_H3_RELOAD_KEY"))))
+	if (!halo3_mode_active() || (HALO_ENV_TICK("HALO_H3_RELOAD_KEY") && !atoi(HALO_ENV_TICK("HALO_H3_RELOAD_KEY"))))
 		return FALSE;
 	if (definition->weapon.weapon_type == _weapon_type_shotgun ||
 		definition->weapon.interface_definition.first_person_animations.index == NONE)
@@ -3963,7 +3963,7 @@ static void pk_update(void)
 	extern unsigned long halo_map_generation;
 	long i;
 
-	if (getenv("HALO_H3_PARKED_HOLD") && !atoi(getenv("HALO_H3_PARKED_HOLD")))
+	if (HALO_ENV_TICK("HALO_H3_PARKED_HOLD") && !atoi(HALO_ENV_TICK("HALO_H3_PARKED_HOLD")))
 		return;
 	if (pk.generation != halo_map_generation || pk.scenario != global_scenario_index)
 	{
@@ -4159,6 +4159,8 @@ boolean h3_gameplay_powerup_take(long player_index, long unit_index, long defini
 	return TRUE;
 }
 
+real h3_gametypes_speed_scale(long player_index);
+
 real h3_gameplay_powerup_speed(long player_index, long unit_index)
 {
 	long slot = player_index & 0xFFFF;
@@ -4167,8 +4169,10 @@ real h3_gameplay_powerup_speed(long player_index, long unit_index)
 	Halo 1 game after a Halo 3 one could meet its entry) */
 	if (!h3_level_direct_loaded())
 		return 1.0f;
-	return slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
-		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f;
+	/* (and the share of a built-in variant's trait sets: every player's, the carrier's - h3_gametypes.c) */
+	return (slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
+		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f) *
+		h3_gametypes_speed_scale(player_index);
 }
 
 /* ---------- the powerups' return
@@ -4440,7 +4444,7 @@ void h3_gameplay_update(void)
 	/* (TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - for
 	Guardian's player spawning with no weapon) */
 	/* (and each tick of the first 60, the unit's first weapon: where, whose, whether it is still there) */
-	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() < 60)
+	if (HALO_ENV_TICK("HALO_H3_SPAWN_LOG") && game_time_get() < 60)
 	{
 		static long watched = NONE;
 		long player = local_player_get_player_index(0);
@@ -4461,7 +4465,7 @@ void h3_gameplay_update(void)
 				watched = NONE;
 		}
 	}
-	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() % 30 == 0)
+	if (HALO_ENV_TICK("HALO_H3_SPAWN_LOG") && game_time_get() % 30 == 0)
 	{
 		struct objects_information info;
 		long player = local_player_get_player_index(0);
@@ -4607,6 +4611,16 @@ boolean h3_gameplay_score_in_seconds(void)
 	return h3_level_direct_loaded() && variant &&
 		(variant->game_engine_index == game_engine_king || variant->game_engine_index == game_engine_oddball) &&
 		((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] == H3_SCORE_SECONDS_MARK;
+}
+
+/* (h3_gametypes.c, a built-in variant of King or Oddball starting on a Halo 3 level, every machine) its score to win
+is the settings' points, counted in seconds */
+void h3_gameplay_score_seconds_set(struct game_variant *variant, long points)
+{
+	if (!variant || points <= 0 || (variant->game_engine_index != game_engine_king && variant->game_engine_index != game_engine_oddball))
+		return;
+	variant->universal_variant.score_to_win = points;
+	((byte *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = H3_SCORE_SECONDS_MARK;
 }
 
 /* A Halo 3 level's stock game types play by Halo 3's own default variants of
@@ -4804,11 +4818,11 @@ void h3_gameplay_camo_ding(long unit_index, int kind)
 fades out in 120 as this engine's does; the engine's own powerup lasted its tag's time. HALO_H3_CAMO_DING=0: the tag's */
 short h3_gameplay_powerup_ticks(short powerup_type, short ticks)
 {
-	char const *off = getenv("HALO_H3_CAMO_DING");
+	char const *off = HALO_ENV_TICK("HALO_H3_CAMO_DING");
 
 	if ((off && !atoi(off)) || !h3_level_direct_loaded() || powerup_type != _equipment_powerup_active_camouflage || ticks <= 0)
 		return ticks;
-	if (getenv("HALO_H3_SPEC_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_SPEC_LOG"))
 		platform_log("h3 gameplay: %ld: camouflage for %d updates (the powerup's own %d)", (long)game_time_get(), 30 * TICKS_PER_SECOND, (int)ticks);
 	return 30 * TICKS_PER_SECOND;
 }

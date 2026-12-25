@@ -1899,7 +1899,7 @@ static boolean h2_hud_text_draw(long table_index, char const *text, real x, real
 		long k = (long)(unsigned char)*c - 32;
 
 		if (k >= 0 && k < H2_FONT_ATLAS_GLYPHS)
-			width += atlas->glyphs[k].advance + (origin_steps && atlas->glyphs[k].origin_x > 0.0f ? atlas->glyphs[k].origin_x : 0.0f);
+			width += atlas->glyphs[k].advance + (origin_steps ? atlas->glyphs[k].origin_step : 0.0f);
 	}
 	/* (the display's pixels from here on) */
 	x *= pixels;
@@ -1926,7 +1926,7 @@ static boolean h2_hud_text_draw(long table_index, char const *text, real x, real
 				(real)g->x / (real)atlas->width, (real)g->y / (real)atlas->height, (real)(g->x + g->width) / (real)atlas->width,
 				(real)(g->y + g->height) / (real)atlas->height, color, 0);
 		}
-		pen += g->advance + (origin_steps && g->origin_x > 0.0f ? g->origin_x : 0.0f);
+		pen += g->advance + (origin_steps ? g->origin_step : 0.0f);
 	}
 	return TRUE;
 }

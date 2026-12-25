@@ -856,6 +856,10 @@ void unit_port_play_user_animation(
 /* port: an OpenSauce map's actor variant transforms
 (port/linux/game/opensauce_transforms.c): the unit readies its desired
 weapon at once, and goes back to standing idle */
+/* port: every weapon of the unit deleted, the one in hand too (the game
+modes layer's host-given weapons: source/game/game_modes.c) */
+void unit_port_delete_weapons(
+	long unit_index);
 void unit_port_ready_desired_weapon(
 	long unit_index);
 void unit_port_animation_set_idle(

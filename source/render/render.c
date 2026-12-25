@@ -108,6 +108,7 @@ void developer_flames_render(void);
 /* port: static transparent part links for the newly loaded model tags. */
 #include "models/models.h"
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 
 /* ---------- constants */
 
@@ -1492,6 +1493,7 @@ void render_frame(
 	parameters.game_time_sec = (real)game_time_get() * (1.0f / TICKS_PER_SECOND);
 #endif
 	rasterizer_frame_begin(&parameters);
+	shield_look_update(); /* port: the shield look, one choice for every view of the frame */
 	rasterizer_windows_begin();
 
 	for (window_index = 0; window_index < window_count; window_index++)

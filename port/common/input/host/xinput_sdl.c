@@ -2762,6 +2762,24 @@ static BOOL gamepad_any_button_down(SDL_Gamepad *gamepad)
 
 /* the SDL gamepads by port (NULL for a port with none: gamepad_ports_assign);
 returns the number of ports in use */
+/* a determinism run (debug.determinism, determinism_check.c): its player is
+the scripted one (debug.test_input) or the recording's, so no real device -
+a key, the mouse, a controller that isn't a test's virtual one - is read:
+one pressed while the map loaded was taken into the recording's first tick */
+static int real_devices_ignored(void)
+{
+	static int known, ignored;
+
+	if (!known)
+	{
+		const char *setting = config_string("debug.determinism");
+
+		known = 1;
+		ignored = setting && setting[0];
+	}
+	return ignored;
+}
+
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 {
 	SDL_JoystickID *ids;
@@ -2807,7 +2825,7 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 	{
 		SDL_Gamepad *gamepad = SDL_GetGamepadFromID(ids[index]);
 
-		if (gamepad)
+		if (gamepad && !(real_devices_ignored() && !SDL_IsJoystickVirtual(ids[index])))
 		{
 			all_ids[every] = ids[index];
 			all[every++] = gamepad;
@@ -3696,7 +3714,8 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		struct platform_input_state input;
 
 		platform_input_read(&input, TRUE);
-		mouse_poll(&input);
+		if (!real_devices_ignored())
+			mouse_poll(&input);
 		wheel_update();
 		keyboard_actions_held = 0;
 		number_keys_held = 0;
@@ -3709,7 +3728,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		test_input_aim();
 		debug_camera_poll(&input);
 		chat_escape_update(&input);
-		if (!console_is_active() && !chat_typing)
+		if (!console_is_active() && !chat_typing && !real_devices_ignored())
 		{
 #ifdef HALO_GUIDE
 			if (guide_capture)
