@@ -35,7 +35,7 @@ void host_touch_scene(int scene);
 int host_touch_overlay_open(void);
 #endif
 
-/* the game's (port/linux/game/touch_game.c) */
+/* the game's (port/common/input/game/touch_game.c) */
 int touch_game_cinematic_skippable(void);
 int touch_game_cinematic_playing(void);
 int touch_game_playing(void);

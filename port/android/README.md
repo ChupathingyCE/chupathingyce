@@ -231,7 +231,7 @@ The buttons at the top of the screen:
   - "General": the phone's vibration (on by default; it follows the
     vibration setting of the game's profile), aiming with the phone's
     gyroscope (off by default; its motion goes through the same filter as
-    a controller's gyro aim, `port/linux/src/gyro_aim.c`, with the
+    a controller's gyro aim, `port/common/input/host/gyro_aim.c`, with the
     default deadzone of 0.75 degrees a second, and turns the view by
     `input.gyro_sensitivity_*` and `input.gyro_invert_*` as a controller's
     does; `input.gyro_aim`, `input.gyro_horizontal_axis` and

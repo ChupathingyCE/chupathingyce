@@ -1,7 +1,7 @@
 /*
 HALO_KEYBOARD.H
 
-The keyboard and mouse's own controls (port/linux/src/xinput_sdl.c): in the
+The keyboard and mouse's own controls (port/common/input/host/xinput_sdl.c): in the
 game they do not drive the first controller, as they do in the menus, but
 the player's actions themselves, by the bindings in config.toml's
 [controls] (Settings > Controls Setup changes them). The game takes them

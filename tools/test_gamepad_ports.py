@@ -1,4 +1,4 @@
-"""Tests which gamepads get the game's four ports (port/linux/src/xinput_sdl.c:
+"""Tests which gamepads get the game's four ports (port/common/input/host/xinput_sdl.c:
 gamepads_choose, gamepads_used_update and gamepad_ports_assign, taken from
 the source and compiled alone): up to four listed play as they always did;
 with more than four listed (virtual pads, receivers), a gamepad that holds

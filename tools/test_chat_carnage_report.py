@@ -5,7 +5,7 @@
   called from source/render/render.c after the report: it is drawn in the
   window past the players', over their views).
 - The chat's keys work at the report, whose keys are otherwise the menus'
-  (port/linux/src/xinput_sdl.c).
+  (port/common/input/host/xinput_sdl.c).
 
 Read from the source. (The host taking an OpenCE client's line there is
 network_distributed_postgame_message's.)

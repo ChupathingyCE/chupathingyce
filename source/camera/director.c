@@ -249,7 +249,7 @@ boolean *director_camera_scripted;
 /* ---------- public code */
 
 #ifndef HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
-/* port/linux/src/xinput_sdl.c */
+/* port/common/input/host/xinput_sdl.c */
 int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up, int *down, int *switch_key,
 	float *wheel);
 #endif

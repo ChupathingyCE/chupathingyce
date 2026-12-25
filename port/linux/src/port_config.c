@@ -1446,7 +1446,7 @@ static const struct config_setting config_settings[] =
 		"at the controller's own rate. Android asks each time a controller is\n"
 		"plugged in, and the game holds it while it runs. Read at start." },
 #ifdef HALO_PORT_GYRO_AIM
-	/* gyro aiming (port/linux/src/gyro_aim.c, xinput_sdl.c): the
+	/* gyro aiming (port/common/input/host/gyro_aim.c, xinput_sdl.c): the
 	controller's gyroscope, each local player from their own. Off by
 	default; the Switch's defaults as they were */
 	{ "input.gyro_aim", _config_string, "\"false\"", "HALO_GYRO_AIM", _environment_value, _platform_all,
@@ -1484,7 +1484,7 @@ static const struct config_setting config_settings[] =
 #endif
 #endif
 
-	/* ---- controls: the keyboard and mouse's own (port/linux/src/xinput_sdl.c) */
+	/* ---- controls: the keyboard and mouse's own (port/common/input/host/xinput_sdl.c) */
 	{ "controls.move_forward", _config_string, "\"W\"", "HALO_KEY_MOVE_FORWARD", _environment_value, _platform_all,
 		"Move forward." },
 	{ "controls.move_backward", _config_string, "\"S\"", "HALO_KEY_MOVE_BACKWARD", _environment_value, _platform_all,
@@ -1549,7 +1549,7 @@ static const struct config_setting config_settings[] =
 #endif
 
 #if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
-	/* ---- Halo 2 mode's own button layout (port/linux/src/controller_layout.c, as
+	/* ---- Halo 2 mode's own button layout (port/common/input/host/controller_layout.c, as
 	Halo: The Master Chief Collection keeps each game's; Halo 3 mode keeps its
 	own in its profile) */
 	{ "controls_halo2.button_layout", _config_string, "\"\"", "HALO_H2_BUTTON_LAYOUT", _environment_value,
@@ -1557,7 +1557,7 @@ static const struct config_setting config_settings[] =
 		"Halo 2's button layout, by its name (\"Boxer\"), from Halo 2's BUTTONS\n"
 		"screen. Empty: Default. Halo's own is its profile's, apart from this." },
 	/* ---- Halo 2 and Halo 3 modes' own keyboard and mouse actions
-	(halo_keyboard.h; port/linux/src/xinput_sdl.c reads them as [controls]'
+	(halo_keyboard.h; port/common/input/host/xinput_sdl.c reads them as [controls]'
 	keys, halo2_mode.c gives them to the game's controls) */
 	{ "controls_halo2.dual_wield", _config_string, "\"Left Shift\"", "HALO_H2_KEY_DUAL_WIELD", _environment_value,
 		_platform_desktop | _platform_unlisted,
