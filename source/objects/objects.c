@@ -161,11 +161,11 @@ boolean network_objects_creating_host_object(void);
 region permutations across BSP switches) */
 void network_objects_preserve_scenery_permutations(short scenery_index, long object_index);
 #ifndef HALO_CONSOLE_NO_FORGE
-/* (port: Forge's placement, port/linux/game/forge.c: the object chosen, as
+/* (port: Forge's placement, port/common/modes/forge/game/forge.c: the object chosen, as
 it is, not the game type's in its place) */
 extern int forge_placing_exact;
 /* (port: the map's own objects a Forge layout takes away, and which object
-each placement made for the editor: port/linux/game/forge_map_objects.inc) */
+each placement made for the editor: port/common/modes/forge/game/forge_map_objects.inc) */
 extern int forge_map_objects_active;
 boolean forge_map_placement_skipped(struct scenario_object_datum const *placement);
 void forge_map_placement_made(struct scenario_object_datum const *placement, long object_index);

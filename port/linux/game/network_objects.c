@@ -3538,8 +3538,15 @@ static void distributed_client_create(
 		/* placed here when the map loaded, as on the host, or told of
 		before: the same object, where the host has it (unless carried, or
 		this machine's own) */
+		/* port (Halo 2 mode): but not a unit dead here that the host has alive - its game went back to a checkpoint from
+		before that death (everyone dead in co-op): the body goes and the host's living unit is made in its place
+		(network_rules_client_keeps_object) */
 		if (existing_index == change->object_index && existing &&
-			existing->definition_index == change->definition_index)
+			existing->definition_index == change->definition_index
+			HALO2(&& network_rules_client_keeps_object(halo2_mode_active(),
+				TEST_FLAG(_object_mask_unit, existing->object.type) != 0,
+				TEST_FLAG(existing->object.damage_flags, _object_dead_bit) != 0,
+				TEST_FLAG(change->flags, _distributed_object_dead_bit) != 0)))
 		{
 			objects_client_has[absolute_index] = existing_index;
 			if (!TEST_FLAG(change->flags, _distributed_object_carried_bit) &&
@@ -4836,6 +4843,30 @@ boolean network_objects_client_synchronized(
 {
 	return objects_client_synchronized;
 }
+
+HALO2(/* port (Halo 2 mode; network_coop.c): the co-op host's game went back to a checkpoint. On a wire without checkpoint
+epochs nothing says so to the objects: the host tells each machine all of its objects again at its next asking, and a
+client asks again, so that what died since is alive again there too (distributed_client_create) and what was made since
+goes (objects_client_check_all) */
+void network_objects_h2_reverted(
+	void)
+{
+	if (game_connection() == _game_connection_network_server)
+	{
+		short machine_index;
+
+		for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+			objects_host_machines[machine_index].time = NONE;
+	}
+	else if (game_connection() == _game_connection_network_client)
+	{
+		objects_client_ask_again = TRUE;
+		objects_client_synchronized = FALSE;
+		objects_client_ready_time = NONE;
+		objects_client_ready_interval = CLIENT_READY_INTERVAL_TICKS;
+		objects_client_check_all = TRUE;
+	}
+})
 
 /* (a client of a layout with a checkpoint epoch: network_distributed.c) the
 host's newer epoch (synchronized_again FALSE), or its snapshot's end after

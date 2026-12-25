@@ -718,6 +718,38 @@ def test_help_and_start_up_name_game_types_and_playlists(harness):
     assert "admin/playlists/" in harness.wait_for("Playlists ")
 
 
+def test_the_page_has_a_game_types_tab_with_real_controls():
+    """The control panel's Game types tab: a tab and a panel of its own
+    (they were the last rows of Playlists), every element the script asks
+    for by id is in the page, each setting's control comes from the field
+    the API describes (kind, range, choices), and the tab can make, delete
+    and import a game type. Patterns are ones a browser reads (a "-" in a
+    class is escaped: the v flag refuses it bare, and the pattern is then
+    not checked at all)."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    ids = set(re.findall(r'\bid="([^"]+)"', page))
+    asked = set(re.findall(r"\$\('([\w-]+)'\)", script))
+    assert len(asked) > 100 and sorted(asked - ids) == []
+    tabs = re.findall(r'role="tab" data-tab="(\w+)"', page)
+    assert tabs.index("gametypes") == tabs.index("playlists") + 1
+    for tab in tabs:
+        assert f'data-panel="{tab}"' in page and re.search(rf"\b{tab}: load\w+,", script), tab
+    panel = page[page.index('data-panel="gametypes"'):page.index('data-panel="settings"')]
+    playlists = page[page.index('data-panel="playlists"'):page.index('data-panel="gametypes"')]
+    for wanted in ("gametypes-body", "gametype-new-form", "gametype-import", 'type="file"', "gametype-fields",
+                   "builtins-body"):
+        assert wanted in panel and wanted not in playlists, wanted
+    for pattern in re.findall(r'pattern="([^"]+)"', page):
+        assert not re.search(r"[^\\\[]-\]", pattern), pattern
+    for wanted in ("field.kind === 'boolean'", "field.kind === 'choice'", "field.minimum", "field.maximum",
+                   "field.choices", "field.label", "'sv_gametype_set '", "'sv_gametype_delete '", "'sv_gametype_new '",
+                   "kind: 'gametype'"):
+        assert wanted in script, wanted
+    # (the old editor: a raw key and a typed value)
+    assert "gametype-key" not in page and "gametype-value" not in page
+
+
 def owner_and_moderator(running):
     """The first owner's account (milenko) and an invited moderator's (grif):
     each's request headers (cookie, CSRF token, origin)."""

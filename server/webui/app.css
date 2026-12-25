@@ -299,3 +299,16 @@ tr.closed td { opacity: 0.55; }
 /* the join history: a block a machine */
 .history-machine { margin: 1rem 0 1.5rem; }
 .history-machine h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+
+/* the Game types tab: a game type's settings, a group a table of its file */
+.type-group { margin-top: 16px; }
+.type-group h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.type-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px 16px; align-items: end; }
+.type-field input:not([type="checkbox"]), .type-field select { width: 100%; }
+.type-field.check { color: var(--text); padding-bottom: 8px; }
+.type-field.check input { flex: none; }
+/* (a setting the file changes from its base) */
+.type-field.changed > span:first-of-type, .type-field.check.changed > span { color: var(--text); font-weight: 600; }
+td.bad-text { color: var(--danger); }
+#gametype-new-form { margin-top: 12px; }
+#gametype-editor { margin: 20px 0; padding-top: 4px; border-top: 1px solid var(--line); }

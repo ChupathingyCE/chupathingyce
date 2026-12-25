@@ -781,7 +781,7 @@ wchar_t const *guide_pause_label(long string_list_tag);
 #include "halo_menu_screens.h"
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
-/* port: the Forge menu (port/linux/game/forge_menu.c): the Multiplayer
+/* port: the Forge menu (port/common/modes/forge/game/forge_menu.c): the Multiplayer
 menu's FORGE lobby, and a Forge game's menu, in the Guide's way */
 #include "../../port/linux/game/forge_menu.h"
 boolean forge_offered(void);
@@ -4437,7 +4437,7 @@ enum
 	ONLINE_GAMES_MAP_BROWSER_ADDED = 0,
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
-	/* FORGE (port/linux/game/forge_menu.c), another copy, before DELTA,
+	/* FORGE (port/common/modes/forge/game/forge_menu.c), another copy, before DELTA,
 	with game.forge and the Chupathingy menus (as they are when the tags
 	load: online_games.forge) */
 	ONLINE_GAMES_FORGE_MOST = 1,
@@ -5221,6 +5221,29 @@ CO-OP, which Select Map's B goes back to */
 boolean ui_widget_online_games_create_coop_game(
 	void)
 {
+#ifndef HALO_GAME_BROWSER
+	/* (a console's: the lobby opens on the multiplayer map used last, else
+	Derelict, which the game then leaves for the level chosen. Without that
+	map, on the campaign's first level it has, so co-op needs the campaign's
+	maps alone) */
+	{
+		char const *lobby_map = main_get_multiplayer_map_name();
+		char const *level_name;
+		short level;
+
+		if (!lobby_map || !lobby_map[0])
+			lobby_map = "levels\\test\\carousel\\carousel";
+		for (level = 0; !cache_files_map_installed(lobby_map) && (level_name = main_get_solo_level_name(level)) != NULL;
+			level++)
+		{
+			if (cache_files_map_installed(level_name))
+			{
+				main_set_multiplayer_map_name(level_name);
+				break;
+			}
+		}
+	}
+#endif
 	return ui_widget_online_games_create_game_at(online_games.coop ? COOP_ITEM_POSITION : ONLINE_GAMES_POSITION);
 }
 

@@ -37,7 +37,7 @@ compiled with the macOS build's flags, as the game's own units are):
                     and mcc_vorbis_decode where the build has MCC maps,
                     as a Custom Edition sound's permutation is decoded.
   MAP_FUZZ_FORGE_AI a campaign map as Forge's AI characters read one into a
-                    multiplayer map (port/linux/game/forge_ai_tags.c): the
+                    multiplayer map (port/common/modes/forge/game/forge_ai_tags.c): the
                     player's own file, so anything; its header, its tags
                     expanded and moved, the tag validator, the characters'
                     tags reached, copied and numbered, their pixels and

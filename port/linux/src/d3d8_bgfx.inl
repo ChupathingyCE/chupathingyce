@@ -8448,6 +8448,81 @@ static void bg_h2_bloom(float threshold, float brightness)
 	bg.view_used = TRUE;
 }
 
+/* Halo 2's menus' blur of the frame so far (d3d8_gl.c's menu_blur_pass, its
+numbers), with the bloom's textures and programs: the frame at 480 lines
+(four corner taps' mean), stretched to half and a quarter, blurred `passes`
+times with the bloom's widening taps, and stretched back over the whole
+frame in its place, color only. Without it the screen under an Xbox dialog
+stayed sharp on bgfx, and read through the dialog */
+static void bg_h2_menu_blur(float passes)
+{
+	struct bg_target *back_buffer;
+	bgfx_frame_buffer_handle_t framebuffer;
+	unsigned long frame_width, frame_height, width, height, half_width, half_height, small_width, small_height;
+	int source, destination, pass, index;
+	float step = 1.0f;
+
+	if (!device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = bg_target_get(&device.back_buffer);
+	if (!back_buffer || !BGFX_HANDLE_IS_VALID(bg.full_quad) || !BGFX_HANDLE_IS_VALID(bg.h2_bloom))
+		return;
+	for (index = 1; index < 3; index++)
+	{
+		if (!BGFX_HANDLE_IS_VALID(bg.h2_bloom_programs[index]))
+			return;
+	}
+	frame_width = back_buffer->pixel_width;
+	frame_height = back_buffer->pixel_height;
+	if (!frame_width || !frame_height)
+		return;
+	height = 480;
+	width = ((unsigned long)(480.0f * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3ul;
+	framebuffer = bg_framebuffer_get(back_buffer, NULL);
+	if (!BGFX_HANDLE_IS_VALID(framebuffer) || !bg_h2_bloom_textures(frame_width, frame_height, back_buffer->wide, width, height))
+		return;
+	/* (the copy's view, the frame at 480 lines, two stretches, the blurs
+	and the composite; and the next draw's) */
+	if (passes > 16.0f)
+		passes = 16.0f;
+	if (bg.view + 7 + (int)passes >= BG_MAXIMUM_VIEWS)
+	{
+		bg_log_once("more views than a frame has");
+		return;
+	}
+	half_width = width >> 1, half_height = height >> 1;
+	small_width = width >> 2, small_height = height >> 2;
+	if (bg.view_used)
+	{
+		bg.view++;
+		bg.view_used = FALSE;
+	}
+	bgfx_set_view_mode(bg.view, BGFX_VIEW_MODE_SEQUENTIAL);
+	bgfx_set_view_clear(bg.view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
+	bg_blit_2d(bg.view, bg.h2_bloom_copy, 0, back_buffer->texture, (uint16_t)frame_width, (uint16_t)frame_height);
+	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[0], (uint16_t)width, (uint16_t)height, bg.h2_bloom_copy,
+		0.5f / (float)width, 0.5f / (float)height, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[1], (uint16_t)half_width, (uint16_t)half_height, bg.h2_bloom_textures[0],
+		0.0f, 0.0f, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+	bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[2], (uint16_t)small_width, (uint16_t)small_height, bg.h2_bloom_textures[1],
+		0.0f, 0.0f, 0.25f, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+	source = 2, destination = 3;
+	for (pass = 0; (float)pass < passes; pass++)
+	{
+		int swap = source;
+
+		bg_h2_bloom_draw(1, bg.h2_bloom_framebuffers[destination], (uint16_t)small_width, (uint16_t)small_height,
+			bg.h2_bloom_textures[source], 0.5f * step / (float)small_width, 0.5f * step / (float)small_height, 0.25f,
+			BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+		source = destination, destination = swap;
+		step *= 1.25f;
+	}
+	/* (in the frame's place: its color replaced, its alpha kept) */
+	bg_h2_bloom_draw(2, framebuffer, (uint16_t)frame_width, (uint16_t)frame_height, bg.h2_bloom_textures[source],
+		0.0f, 0.0f, 0.5f, BGFX_STATE_WRITE_RGB);
+	bg.view_used = TRUE;
+}
+
 /* ---------- LIGHTING "max"'s corners' shade on a Halo 2 level
 (h2_bloom.c's halo_occlusion_pass)
 

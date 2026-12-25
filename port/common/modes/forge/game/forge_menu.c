@@ -57,17 +57,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo_console_features.h"
 #include "halo_port_features.h"
 
-#include "forge_menu.h"
+#include "../../../../linux/game/forge_menu.h"
 
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
 
-#include "forge.h"
-#include "guide.h"
+#include "../../../../linux/game/forge.h"
+#include "../../../../linux/game/guide.h"
 #include "halo_keyboard.h"
 #include "halo_ui_pointer.h"
-#include "../src/forge_store.h"
-#include "../src/guide_input.h"
-#include "../src/ui_overlay.h"
+#include "../../../../linux/src/forge_store.h"
+#include "../../../../linux/src/guide_input.h"
+#include "../../../../linux/src/ui_overlay.h"
 
 #include <stdio.h>
 #include <string.h>

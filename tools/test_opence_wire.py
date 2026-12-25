@@ -373,6 +373,19 @@ int main(void)
 		look[0] = 0xC4;
 		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "not a data message: dropped");
 	}
+	/* ... and our hosts' own 113, as OpenCE's: the same bytes, read back */
+	{
+		static const unsigned char look_good[12] = { 0xC8, 0x00, 113, 1, 0x10, 0x20, 0, 0, 1, 0, 0, 0 };
+		unsigned char look[12];
+		int allowed = -1;
+
+		network_rules_shield_look_write(look, 1, 0x2010);
+		CHECK(!memcmp(look, look_good, sizeof(look)), "our 113 (allowed) is OpenCE's bytes");
+		network_rules_shield_look_write(look, 0, 0x2010);
+		CHECK(network_rules_shield_look_read(look, 12, 0, &allowed) && allowed == 0, "our 113 (not allowed) reads back");
+		network_rules_shield_look_write(look, 7, 0);
+		CHECK(network_rules_shield_look_read(look, 12, 0, &allowed) && allowed == 1, "any other value is sent as 1");
+	}
 
 	printf("%d failures\n", failures);
 	return failures != 0;
