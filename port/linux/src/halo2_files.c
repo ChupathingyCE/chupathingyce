@@ -102,6 +102,21 @@ const char *halo2_files_set_folder_name(int game, const char *set)
 	return NULL;
 }
 
+
+/* ---------- one Play row for each game (halo2_files.h) */
+
+/* (plain C: tools/test_launcher_game_rows.py) */
+int halo2_files_row_choose(int wanted_mcc, int base_here, int mcc_here)
+{
+	return mcc_here && (wanted_mcc || !base_here);
+}
+/* (end of the plain C) */
+
+const char *halo2_files_menus_key(int game)
+{
+	return game == 2 ? "halo2.menus" : game == 3 ? "halo3.menus" : NULL;
+}
+
 #ifdef HALO_HALO2
 
 const char *config_string(const char *name);
@@ -1081,6 +1096,38 @@ void halo2_files_forget(void)
 	}
 }
 
+/* a game's (2 or 3) base set: the console's */
+static const char *row_base_set(int game)
+{
+	return game == 3 ? HALO2_FILES_SET_XBOX360 : HALO2_FILES_SET_XBOX;
+}
+
+const char *halo2_files_row_set(int game)
+{
+	const char *wanted = halo2_files_menus_key(game) ? config_string(halo2_files_menus_key(game)) : NULL;
+
+	if (game != 2 && game != 3)
+		return NULL;
+	return halo2_files_row_choose(wanted && !strcasecmp(wanted, HALO2_FILES_SET_MCC),
+		halo2_files_set_folder(game, row_base_set(game), NULL, 1024),
+		halo2_files_set_folder(game, HALO2_FILES_SET_MCC, NULL, 1024)) ? HALO2_FILES_SET_MCC : row_base_set(game);
+}
+
+const char *halo2_files_row_pick(int game)
+{
+	const char *set = halo2_files_row_set(game);
+
+	return set ? halo2_files_pick_id(game, set) : NULL;
+}
+
+int halo2_files_row_choices(int game)
+{
+	if (game != 2 && game != 3)
+		return 0;
+	return halo2_files_set_folder(game, row_base_set(game), NULL, 1024) +
+		halo2_files_set_folder(game, HALO2_FILES_SET_MCC, NULL, 1024);
+}
+
 #else
 
 void halo2_files_move_sets(const char *root)
@@ -1099,6 +1146,24 @@ int halo2_files_set_local(int game, const char *set)
 {
 	(void)game;
 	(void)set;
+	return 0;
+}
+
+const char *halo2_files_row_set(int game)
+{
+	(void)game;
+	return NULL;
+}
+
+const char *halo2_files_row_pick(int game)
+{
+	(void)game;
+	return NULL;
+}
+
+int halo2_files_row_choices(int game)
+{
+	(void)game;
 	return 0;
 }
 

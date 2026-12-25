@@ -3128,10 +3128,12 @@ static unsigned long files_kind(const char *files)
 	return 0;
 }
 
-/* a set's Play pick as players read it ("Halo 2 (Xbox)") */
+/* a set of files as players read it ("Xbox", "Xbox 360", "MCC"): the game's
+one row on PLAY plays it with HALO 2 MENUS or HALO 3 MENUS set to it */
 static void files_pick_name(int title, const char *files, char *text, size_t size)
 {
-	snprintf(text, size, "Halo %d (%s)", title == TITLE_HALO3 ? 3 : 2, browser_files_tag(files) ?
+	(void)title;
+	snprintf(text, size, "%s", browser_files_tag(files) ?
 		(!strcmp(files, HALO2_FILES_SET_XBOX360) ? "Xbox 360" : browser_files_tag(files)) : files);
 }
 
@@ -3177,7 +3179,7 @@ int browser_files_differ(const struct browser_game *game, int title, char *text,
 		files_pick_name(title, game->files, pick, sizeof(pick));
 		used = (int)strlen(text);
 		if (used < size - 1)
-			snprintf(text + used, (size_t)(size - used), " They play in %s.", pick);
+			snprintf(text + used, (size_t)(size - used), " They play with the %s files.", pick);
 	}
 	return 1;
 }
