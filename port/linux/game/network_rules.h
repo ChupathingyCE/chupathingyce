@@ -586,6 +586,12 @@ sent at an older epoch than the host's: every client present at a co-op
 revert takes the snapshot again at its next ready */
 int network_rules_snapshot_due(int never_sent, int again_due, int players_changed, uint32_t sent_epoch,
 	uint32_t epoch);
+
+/* (a client) the host tells of an object this machine has at that index, of
+that tag: kept as the same object, but (revives: Halo 2 mode) not a unit dead
+here that the host has alive - the host's game went back to a checkpoint
+from before its death, and the unit is made again in the body's place */
+int network_rules_client_keeps_object(int revives, int unit, int dead_here, int dead_on_host);
 /* (a host of a layout with a checkpoint epoch) whether it takes a client's
 message (stripped: kind, size, count) stamped epoch: of its own epoch, or a
 ready (the header alone, its count 0 or 1, over the client's stream and not
