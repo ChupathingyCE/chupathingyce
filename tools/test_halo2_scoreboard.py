@@ -63,3 +63,11 @@ def test_a_dead_players_line_is_at_the_bottom():
     assert "HALO2(if (h2_rules_level() && player->unit_index == NONE) { hud_enable_custom_state_message(render.local_player_index, FALSE); return; })" in hud
     engine = read(ENGINE)
     assert "h2_hud_draw_status((short)local_player_index, player_index);" in engine
+
+
+def test_waypoints_and_lines_wait_for_the_scoreboard():
+    text = read(HUD)
+    arrows = function(text, "int h2_hud_nav_point_draw(")
+    assert "game_engine_scores_open_fraction(local_player_index) >= 1.0f" in arrows
+    style = function(text, "boolean h2_hud_messages_style(")
+    assert "game_engine_scores_open_fraction(local_player_index) >= 1.0f ? 0.0f : 1.0f" in style

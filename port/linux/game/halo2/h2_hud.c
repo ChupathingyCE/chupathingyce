@@ -1018,7 +1018,6 @@ boolean h2_hud_messages_style(short local_player_index, struct hud_messaging_par
 	real height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
 	real s = h2_hud_view_scale(height), margin = 0.05f * height;
 
-	(void)local_player_index;
 	if (!h2_rules_hud_message_style(&color, &up, &fade, &spacing))
 	{
 		/* (Halo 3: ODST: its lines - "Checkpoint... done" - stood the kit's 8 s, Halo CE's up and fade times; ODST
@@ -1033,7 +1032,12 @@ boolean h2_hud_messages_style(short local_player_index, struct hud_messaging_par
 		style->fade_time = 0.5f;
 		return TRUE;
 	}
-	style->text_color.alpha = 1.0f;
+	/* (none while the scoreboard is fully open: Halo 2 draws no HUD messages then) */
+	{
+		real game_engine_scores_open_fraction(short local_player_index);
+
+		style->text_color.alpha = game_engine && game_engine_scores_open_fraction(local_player_index) >= 1.0f ? 0.0f : 1.0f;
+	}
 	style->text_color.red = color.red;
 	style->text_color.green = color.green;
 	style->text_color.blue = color.blue;
@@ -4555,8 +4559,14 @@ int h2_hud_nav_point_draw(short local_player_index, short nav_index, short scree
 	long tag;
 	short k, image = screen_type;
 
-	(void)local_player_index;
 	(void)distance;
+	/* (none while the scoreboard is fully open: Halo 2 draws no HUD then) */
+	{
+		real game_engine_scores_open_fraction(short local_player_index);
+
+		if (game_engine && game_engine_scores_open_fraction(local_player_index) >= 1.0f)
+			return TRUE;
+	}
 	h2_hud_load();
 	if (!h2_hud.loaded || !h2_hud.waypoint_count)
 		return FALSE;
