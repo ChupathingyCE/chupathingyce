@@ -1718,9 +1718,50 @@
     const holders = $('holders-body');
     holders.replaceChildren();
     $('mod-add-form').hidden = !owner;
+    $('people-players').hidden = !owner;
     if (owner) {
-      const list = await api('/v1/moderators');
+      const [list, players] = await Promise.all([api('/v1/moderators'), api('/v1/players')]);
       showHolders(list);
+      showPeoplePlayers(players);
+    }
+  }
+
+  // the players in the game, each given a role in one click once their game
+  // has proved who they are (a moderator key, or a Delta profile)
+  function showPeoplePlayers(data) {
+    const body = $('people-players-body');
+    body.replaceChildren();
+    const players = data.players || [];
+    $('people-players-count').textContent = String(players.length);
+    if (!players.length) {
+      const row = element('tr');
+      const cell = element('td', 'Nobody is in the game.', 'empty');
+      cell.colSpan = 5;
+      row.append(cell);
+      body.append(row);
+      return;
+    }
+    players.forEach((player) => {
+      const row = element('tr');
+      const actions = element('td', null, 'actions');
+      const role = player.role && player.role !== 'none' ? player.role : '';
+      const signed = player.profile ? '@' + player.profile : player.moderator_key ? 'moderator key' : '';
+      if (signed) {
+        if (role !== 'admin' && role !== 'owner') actions.append(button('Make admin', 'small primary', () => giveRole(player, 'admin')));
+        if (!role) actions.append(button('Make moderator', 'small', () => giveRole(player, 'moderator')));
+      }
+      row.append(element('td', player.number, 'num'), element('td', player.name), element('td', role || '-'),
+        element('td', signed || 'not yet'), actions);
+      body.append(row);
+    });
+  }
+
+  async function giveRole(player, role) {
+    try {
+      if (!(await stillThere(player))) return;
+      await peopleLine('sv_mod_add ' + player.number + ' ' + role);
+    } catch (error) {
+      failed(error);
     }
   }
 

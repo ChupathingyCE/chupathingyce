@@ -14,7 +14,8 @@ HALO_DEDICATED_CONSOLE), HARNESS_DATA (the data folder) and
 HARNESS_SITE_ROLES (set: a site role list, as if from the role cache),
 HARNESS_STDERR_LINES (a number n: a line on standard error every n frames,
 as platform_log writes the server's log) and
-HARNESS_SETUP_MODE (set: started as a server with no playlist, for the
+HARNESS_PLAYERS (set: sv_players lists four players who signed in in
+different ways), HARNESS_SETUP_MODE (set: started as a server with no playlist, for the
 first-run setup; "harness: waiting 1" and "harness: waiting 0" tell when
 the hold starts and ends). On its standard
 output: the token printed once, the console's output, and a line for each
@@ -91,6 +92,23 @@ static const char *answer(const char *line, int json)
 			"\"internet\": true, \"port\": 2302, \"port_fixed\": true, \"upnp\": \"no_router\", "
 			"\"nat\": \"open\", \"listing\": \"listed\", \"listing_status\": 0");
 		return output;
+	}
+	/* (HARNESS_PLAYERS set: four players, one signed in by their moderator
+	key, one by their Delta profile, a moderator already, one not signed in) */
+	if (json && !strcmp(line, "sv_players") && getenv("HARNESS_PLAYERS"))
+	{
+		return "{\"players\": [{\"number\": 1, \"name\": \"Grif\", \"machine\": 0, \"team\": \"red\", \"score\": 3, "
+			"\"ping\": 20, \"id\": null, \"moderator_key\": "
+			"\"5555555555555555555555555555555555555555555555555555555555555555\", \"role\": \"none\", \"profile\": null}, "
+			"{\"number\": 2, \"name\": \"Simmons\", \"machine\": 1, \"team\": \"red\", \"score\": 1, \"ping\": 35, "
+			"\"id\": null, \"moderator_key\": null, \"role\": null, \"profile\": \"simmons\"}, "
+			"{\"number\": 3, \"name\": \"Caboose\", \"machine\": 2, \"team\": \"blue\", \"score\": 0, \"ping\": 60, "
+			"\"id\": null, \"moderator_key\": "
+			"\"6666666666666666666666666666666666666666666666666666666666666666\", \"role\": \"moderator\", "
+			"\"profile\": \"caboose\"}, "
+			"{\"number\": 4, \"name\": \"Donut\", \"machine\": 3, \"team\": \"blue\", \"score\": 2, \"ping\": 41, "
+			"\"id\": null, \"moderator_key\": null, \"role\": null, \"profile\": null}], \"count\": 4, "
+			"\"maximum_players\": 16}";
 	}
 	if (json && !strcmp(line, "sv_players"))
 	{
