@@ -131,6 +131,7 @@ boolean halo2_mode_controls_dual_key(short controller_index);
 unsigned long halo2_mode_controls_keys_down(short controller_index);
 
 static void dw_net_reset(void);
+static void dw_rebuild_keeping_network(void);
 static void dw_network_ask(long player_index, boolean drop);
 static void dw_network_ask_again(long player_index);
 static void dw_client_table_hold(long unit_index);
@@ -630,8 +631,10 @@ static void dw_test_gift(long unit_index)
 		object_delete(copy);
 }
 
-/* (a Halo 3 level, each unit's update) the table kept true without the Halo 2 level's own callers: cleared for another
-map, and made again from the objects when the game's time went back (a revert, a new round) */
+/* (a Halo 3 level: each unit's update, and a message of the kind before it is read) the table kept true without the
+Halo 2 level's own callers: cleared for another map - before anything is read from or put in it -, and made again from
+the objects when the game's time went back (a revert, a new round; the takes' numbers and the host's last table stay,
+since the other machines' did) */
 static void dw_halo3_watch(void)
 {
 	static unsigned long seen_generation;
@@ -645,7 +648,7 @@ static void dw_halo3_watch(void)
 		h2_dual_wield_rebuild();
 	}
 	else if (now < seen_time)
-		h2_dual_wield_rebuild();
+		dw_rebuild_keeping_network();
 	seen_time = now;
 }
 
@@ -1182,7 +1185,7 @@ struct dw_net_message
 	unsigned char entries[DW_NET_ENTRIES][DW_NET_ENTRY_SIZE];
 };
 
-static struct
+static struct dw_net_state
 {
 	/* (the host) the last table's checksum, and when it went */
 	unsigned long sent_checksum;
@@ -1207,6 +1210,17 @@ static struct
 static void dw_net_reset(void)
 {
 	memset(&dw_net, 0, sizeof(dw_net));
+}
+
+/* the table made again from the objects, the network's numbers and the host's last table kept: a rebuild on this
+machine alone must not start its takes' numbers again (the host takes each number once) */
+static void dw_rebuild_keeping_network(void)
+{
+	static struct dw_net_state kept;
+
+	kept = dw_net;
+	h2_dual_wield_rebuild();
+	dw_net = kept;
 }
 
 unsigned short h2_dual_wield_network_entry_size(void)
@@ -1446,6 +1460,8 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 			(int)dw_active(), (int)game_connection());
 	if (!dw_active() || !h2_net_kinds_on())
 		return;
+	if (dw_halo3())
+		dw_halo3_watch();
 	if (machine_index == NONE)
 	{
 		boolean held[DW_TABLE_SIZE];

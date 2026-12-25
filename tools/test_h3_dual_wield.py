@@ -50,6 +50,13 @@ def test_the_table_is_made_again_on_a_halo3_level():
     assert "now < seen_time" in watch
     update = function(text, "void h2_dual_wield_unit_update(long unit_index)")
     assert "if (dw_halo3())\n\t\tdw_halo3_watch();" in update
+    # (a message read before any unit's update finds the table cleared too)
+    handle = function(text, "void h2_dual_wield_network_handle(")
+    assert handle.index("if (dw_halo3())\n\t\tdw_halo3_watch();") < handle.index("if (machine_index == NONE)")
+    # (a rebuild on one machine keeps its takes' numbers: the host takes each number once)
+    assert "dw_rebuild_keeping_network();" in watch
+    keep = function(text, "static void dw_rebuild_keeping_network(void)\n{")
+    assert keep.index("kept = dw_net;") < keep.index("h2_dual_wield_rebuild();") < keep.index("dw_net = kept;")
 
 
 def test_the_left_weapon_is_drawn_in_first_person_on_both():
