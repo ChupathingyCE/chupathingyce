@@ -145,6 +145,7 @@ QUIET_LIMIT = 45          # ... or seconds the host logs no play after the first
 NO_GAME_LIMIT = 90        # ... or seconds with no game at all
 HARD_LIMIT = 420          # everything stops
 INFECTION_LIMIT = 560     # ... an Infection direction: its round may last the 5-minute limit
+INFECTION_KILL_INTERVAL = 25  # ... and its host's scripted kills come this often
 MODES = ("swat", "hardcore", "gun_game", "infection")
 MODE_STEP = {"swat": "no_shields", "hardcore": "restore", "gun_game": "levels", "infection": "roles"}
 GUN_GAME_LINE = re.compile(r"network test: gun game: tick (\d+) player (\d+) score (-?\d+) of (-?\d+) "
@@ -1094,6 +1095,10 @@ def plan(args):
                 host["HALO_NETWORK_TEST_START"] = str(START_DELAY)
                 score = None
                 limit = INFECTION_LIMIT
+                # (the scripted kills far apart: a zombie host's kill of the
+                # last human ends the round, and the clients must have left
+                # and come back by then)
+                host["HALO_NETWORK_TEST_KILL"] = str(INFECTION_KILL_INTERVAL)
             client = dict(join_test, HALO_NET_ADDRESS=client_address, HALO_NET_BROADCAST=host_address,
                 HALO_TEST_INPUT=f"bot:{61 + more}")
             late = dict(join_test, HALO_NET_ADDRESS=late_address, HALO_NET_BROADCAST=host_address,
