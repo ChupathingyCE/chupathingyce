@@ -6408,7 +6408,7 @@ static void render_state_bitmap(
 		if (mcc_hud_icon_draw(bitmap_group_index, bitmap, clip, cursor_bounds, color, icon, TRUE))
 			return;
 		scale = hud_globals_get_scale(local_player_count() > 1) * glyph_scale;
-		point.x = (short)(icon->offset.x * scale + cursor_bounds->x0 + 1.0f);
+		point.x = (short)(HALO2_ELSE(__extension__ ({ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); /* port: Halo 2's font: the button after its space, not pulled back over it (as hud_messaging.c's) */ h2_font_is_halo2(draw_string_get_font()) && icon->offset.x < 0 ? 0 : icon->offset.x; }), icon->offset.x) * scale + cursor_bounds->x0 + 1.0f);
 		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f);
 #ifdef HALO_GAME_BROWSER
 		if (!draw_string_measuring)
@@ -6427,7 +6427,7 @@ static void render_state_bitmap(
 		else if (clip)
 			cursor_bounds->x0 = (short)((clip->x1 - clip->x0) * bitmap->width * glyph_scale + icon->width_offset + point.x);
 		else
-			cursor_bounds->x0 = (short)(bitmap->width * glyph_scale + icon->width_offset + point.x);
+			cursor_bounds->x0 = (short)(bitmap->width * glyph_scale + icon->width_offset + point.x); HALO2({ /* port: in Halo 2's font a button is a glyph of its own width, and the words after it keep their space, as Halo 2's hint text ("Hold [X] to pick up"): Halo CE's icons' width offsets, made for its font's 3 pixels given back after each run (render_state_text), put "to" on the button, "Hold [X]to swap" (h2_font.c) */ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); short drawn_x1 = (short)(point.x + (clip ? clip->x1 - clip->x0 : 1.0f) * bitmap->width * scale + 1.0f); if (h2_font_is_halo2(draw_string_get_font()) && !TEST_FLAG(icon->flags, _hud_icon_absolute_width_bit) && cursor_bounds->x0 < drawn_x1) cursor_bounds->x0 = drawn_x1; })
 	}
 
 	return;
