@@ -549,7 +549,13 @@ static void team_change_facts(struct network_game const *game, struct team_chang
 	csmemset(facts, 0, sizeof(*facts));
 	facts->teams = game && game->variant.universal_variant.teams;
 	facts->auto_team_balance = game && game->variant_options.auto_team_balance;
+#ifdef HALO_CUSTOM_EDITION
 	facts->custom_edition_or_mcc_map = cache_file_tags_are_ce() || mcc_cache_tags_loaded();
+#else
+	/* (the 360 and the Wii U load no Custom Edition map: cache_file_tags_are_ce
+	isn't in their build) */
+	facts->custom_edition_or_mcc_map = mcc_cache_tags_loaded();
+#endif
 	facts->hosting = global_network_game_server_get() != NULL;
 	facts->own_rule_allows = team_change_host_policy() != _team_change_off;
 	facts->custom_edition_server = ce_session_active();
