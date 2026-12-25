@@ -1389,7 +1389,7 @@ static void get_local_player_input_blob(
 					else
 					{
 						control->look_acceleration_time = 0.f;
-					} HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by Halo 2's look ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
+					} HALO2({ void h2_spec_look_pitch_ramp(short, real, real, real *); /* port: Halo 2 ramps the pitch as it does the yaw, by its own time and scale (h2_spec_play.c) */ h2_spec_look_pitch_ramp(local_player_index, clamped_pitch, time_delta_sec, &look_delta.pitch); }) HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by Halo 2's look ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
 
 					{
 						real_euler_angles2d target_angular_position;
