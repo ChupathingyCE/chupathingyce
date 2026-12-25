@@ -69,15 +69,23 @@ OpenCE client joining its lobby and another its game in progress:
 The ours-host direction is the check that a normal game with the same host
 build is unchanged.
 
-The game modes directions (swat, hardcore; docs/modes.md) play SWAT then
-CTF, and Hardcore Slayer then CTF, our host with their client and their host
-with ours (--only swat, --only hardcore), with the usual steps and one of
-the mode's own:
+The game modes directions (swat, hardcore, gun_game, infection;
+docs/modes.md) play the mode then CTF, our host with their client and their
+host with ours (--only swat, --only hardcore, --only gun_game, --only
+infection; one way alone with --only swat-ours-host or swat-theirs-host),
+with the usual steps and one of the mode's own:
 
 | Step | Pass when |
 | --- | --- |
 | no_shields | (swat) no living player on either machine ever logs a shield above zero |
 | restore | (hardcore) after each kill the killer's health reads full on the host within 2 s (or, hit again within that second, above its reading before the kill) |
+| levels | (gun_game) every machine logs the host's score to win, the map's weapon list's length (1 to 8), every second; and on our machines nearly every living player holds one weapon, on our host their level's |
+| roles | (infection) every machine has each player on the host's team at the same seconds, with a zombie and a human seen on each; and on our machines the round leaves waiting, a living zombie holds one skull and nothing else, and no human holds one |
+
+Gun Game is won at the weapon list's length, whatever the test's score, and
+Infection by its round (no score ends it: the score step there is the two
+machines' tables alone). In Infection the client that leaves is one whose
+team keeps another player, so the round goes on.
 
 The result, JSON:
 
@@ -136,6 +144,14 @@ SECOND_GAME_PLAY = 30     # seconds of the second game (CTF) played before a dir
 QUIET_LIMIT = 45          # ... or seconds the host logs no play after the first game, before it ends
 NO_GAME_LIMIT = 90        # ... or seconds with no game at all
 HARD_LIMIT = 420          # everything stops
+INFECTION_LIMIT = 560     # ... an Infection direction: its round may last the 5-minute limit
+INFECTION_KILL_INTERVAL = 50  # ... and its scripted kills and test shots come this often
+MODES = ("swat", "hardcore", "gun_game", "infection")
+MODE_STEP = {"swat": "no_shields", "hardcore": "restore", "gun_game": "levels", "infection": "roles"}
+GUN_GAME_LINE = re.compile(r"network test: gun game: tick (\d+) player (\d+) score (-?\d+) of (-?\d+) "
+    r"level's weapon \"(.*?)\" holds (\d+): \"(.*?)\"")
+INFECTION_LINE = re.compile(r"network test: infection: tick (\d+) phase (\d+) player (\d+) role (\d+) team (\d+) "
+    r"score (-?\d+) speed ([\d.]+) (alive|dead) weapons (\d+) skulls (\d+)")
 MODE_START_DELAY = 14     # ... a team mode game on our host: after the OpenCE client's team change
                           # (its first settings put it on the host's team, then it changes 5 s after
                           # joining); a build whose lobby didn't wait for both teams in a game that
@@ -607,10 +623,12 @@ def check_direction(host, client, late, back, variants, leaver="first", score_to
         team_scores[state["team"]] = team_scores.get(state["team"], 0) + state["score"]
     best = max([score for score, _, _ in table(host_end).values()] + (list(team_scores.values()) if teams else []),
         default=0)
-    reached = best >= score_to_win
+    reached = score_to_win is None or best >= score_to_win
     steps["score"] = step(host_end is not None and table(host_end) == table(client_end) and reached,
         f"at the end of game 1 (player: score, kills, deaths) the host {table(host_end) or 'never ended'}, the client "
-        f"{table(client_end) or 'never ended'}; to win {score_to_win}" + (" (a team's)" if teams else ""))
+        f"{table(client_end) or 'never ended'}; "
+        + ("no score ends this game" if score_to_win is None else f"to win {score_to_win}")
+        + (" (a team's)" if teams and score_to_win is not None else ""))
     second = len(host_games) >= 2 and any(entry[2] for entry in host_games[1].ticks)
     second_client = any(game.host_game == 1 and any(entry[2] for entry in game.ticks) for _, game, _ in pairs)
     # (back in the lobby: the client's log after the game's end)
@@ -783,10 +801,14 @@ def check_mode(mode, host, client, late, back, steps):
     machine, Hardcore's restore of the killer on the host."""
     host_games, _ = read_games(host.out())
     if not host_games:
-        steps["no_shields" if mode == "swat" else "restore"] = step(False, "not reached: no game")
+        steps[MODE_STEP[mode]] = step(False, "not reached: no game")
         return
     first = host_games[0]
-    if mode == "swat":
+    if mode == "gun_game":
+        check_gun_game(host, (client, late, back), host_games, steps)
+    elif mode == "infection":
+        check_infection(host, (client, late, back), host_games, steps)
+    elif mode == "swat":
         # (the first game's seconds alone, on each machine: the second game
         # is CTF, with shields)
         shields = []
@@ -837,6 +859,143 @@ def check_mode(mode, host, client, late, back, steps):
             + (f" ({hit_after} of them hit again within the second, their health still above the last before the kill)"
                if hit_after else "")
             + (f"; not restored (tick, killer, killer's health after): {missed[:6]}" if missed else ""))
+
+
+def first_game_lines(copy, pattern, games):
+    """A copy's mode lines (the matches of pattern) from its part of the
+    host's first game (games: its games that are that one, the first in its
+    log): those before its log's first second of a later game."""
+    found = []
+    ticks_seen = 0
+    limit = sum(len(game.ticks) for game in games)
+    for line in copy.out():
+        if TICK_LINE.search(line):
+            ticks_seen += 1
+            continue
+        if ticks_seen > limit:
+            break
+        match = pattern.search(line)
+        if match:
+            found.append(match)
+    return found
+
+
+def game_one(copy, host, host_games):
+    """A copy's games that are the host's first."""
+    games, _ = read_games(copy.out())
+    if copy is host:
+        return games[:1]
+    match_games(host_games, games)
+    return [game for game in games if game.host_game == 0]
+
+
+def check_gun_game(host, clients, host_games, steps):
+    """Gun Game's step: the score to win is the weapon list's length on
+    every machine, and our machines' players hold one weapon."""
+    first = host_games[0]
+    to_win = sorted({entry[3] for entry in first.ticks if entry[2]})
+    problems = []
+    if len(to_win) != 1 or not 1 <= to_win[0] <= 8:
+        problems.append(f"the host's score to win was {to_win}, not one number from 1 to 8")
+    compared = 0
+    for copy in clients:
+        for game in game_one(copy, host, host_games):
+            for entry in game.ticks:
+                if not entry[2]:
+                    continue
+                compared += 1
+                if to_win and entry[3] != to_win[-1]:
+                    problems.append(f"{copy.name.split('/')[-1]} tick {entry[0]}: to win {entry[3]}, the host {to_win[-1]}")
+    held = {}
+    for copy in (host,) + tuple(clients):
+        if copy.kind != "ours":
+            continue
+        games = game_one(copy, host, host_games)
+        lines = first_game_lines(copy, GUN_GAME_LINE, games) if games else []
+        one = sum(1 for match in lines if int(match.group(6)) == 1)
+        right = sum(1 for match in lines if int(match.group(6)) == 1 and match.group(5) == match.group(7))
+        held[copy.name.split("/")[-1]] = (len(lines), one, right)
+        if not lines:
+            if games:
+                problems.append(f"{copy.name.split('/')[-1]}: no Gun Game lines (the mode was not on there)")
+            continue
+        if one < 0.85 * len(lines):
+            problems.append(f"{copy.name.split('/')[-1]}: a living player held one weapon in only {one} of {len(lines)} player-seconds")
+        if copy is host and right < 0.85 * len(lines):
+            problems.append(f"{copy.name.split('/')[-1]}: the level's weapon in hand in only {right} of {len(lines)} player-seconds")
+    steps["levels"] = step(not problems and compared > 0,
+        f"score to win {to_win} on the host, the same at {compared} client seconds; our machines "
+        f"(player-seconds, holding one weapon, the level's): {held}"
+        + (f"; problems: {problems[:8]}" if problems else ""))
+
+
+def check_infection(host, clients, host_games, steps):
+    """Infection's step: the players' teams agree between the machines, both
+    sides were seen on each, and our machines show the round and the skulls."""
+    first = host_games[0]
+    seconds = Seconds(first)
+    problems = []
+    compared = differ = 0
+    examples = []
+    sides = {}
+    host_sides = {state["team"] for entry in first.ticks for state in entry[1].values()}
+    sides[host.name.split("/")[-1]] = sorted(host_sides)
+    for copy in clients:
+        seen = set()
+        for game in game_one(copy, host, host_games):
+            for tick, players, playing, *_ in game.ticks:
+                seen.update(state["team"] for state in players.values())
+                _, other = seconds.near(tick, within=2)
+                if not other or not playing:
+                    continue
+                for index, state in players.items():
+                    if index in other:
+                        compared += 1
+                        if other[index]["team"] != state["team"]:
+                            differ += 1
+                            examples.append((copy.name.split("/")[-1], tick, index, other[index]["team"], state["team"]))
+        if seen:
+            sides[copy.name.split("/")[-1]] = sorted(seen)
+    if host_sides != {0, 1}:
+        problems.append(f"the host's players were on teams {sorted(host_sides)}, not humans (0) and zombies (1)")
+    # (a second or two of lag as a player turns)
+    if compared == 0 or differ > max(3, 0.03 * compared):
+        problems.append(f"teams differ at {differ} of {compared} player-seconds, first (client, tick, player, host's, "
+            f"client's): {examples[:6]}")
+    ours = {}
+    for copy in (host,) + tuple(clients):
+        if copy.kind != "ours":
+            continue
+        games = game_one(copy, host, host_games)
+        if not games:
+            continue
+        lines = first_game_lines(copy, INFECTION_LINE, games)
+        phases = sorted({int(match.group(2)) for match in lines})
+        zombies = [match for match in lines if int(match.group(4)) == 2 and match.group(8) == "alive" and int(match.group(2)) == 2]
+        humans = [match for match in lines if int(match.group(4)) == 1 and match.group(8) == "alive"]
+        skulls = sum(1 for match in zombies if int(match.group(9)) == 1 and int(match.group(10)) == 1)
+        human_skulls = sum(1 for match in humans if int(match.group(10)) > 0)
+        fast = sum(1 for match in zombies if float(match.group(7)) > 1.0)
+        role = copy.name.split("/")[-1]
+        ours[role] = {"lines": len(lines), "phases": phases, "zombie_seconds": len(zombies), "with_one_skull": skulls,
+            "human_seconds": len(humans), "humans_with_skull": human_skulls}
+        if not lines:
+            problems.append(f"{role}: no Infection lines (the mode was not on there)")
+            continue
+        if not any(phase >= 2 for phase in phases):
+            problems.append(f"{role}: the round never left waiting or countdown (phases {phases})")
+        if zombies and skulls < 0.8 * len(zombies):
+            problems.append(f"{role}: a living zombie held its skull alone in only {skulls} of {len(zombies)} player-seconds")
+        if human_skulls:
+            problems.append(f"{role}: a human held a skull in {human_skulls} player-seconds")
+        # (the roles as teams: role 1 human team 0, role 2 zombie team 1)
+        wrong = sum(1 for match in lines if int(match.group(2)) >= 2 and int(match.group(4)) in (1, 2) and
+            int(match.group(5)) != int(match.group(4)) - 1)
+        if wrong > 3:
+            problems.append(f"{role}: a player's team was not its role's in {wrong} player-seconds")
+    steps["roles"] = step(not problems,
+        f"teams compared at {compared} player-seconds, {differ} differing; teams seen by machine {sides}; our machines {ours}"
+        + (f"; problems: {problems[:8]}" if problems else ""))
 
 
 # ---------- a run
@@ -902,11 +1061,16 @@ def plan(args):
             (f"{name}/back-{client_kind}", client_kind, back, None, HARD_LIMIT)],
             "phase": 1 if name.startswith("control-") else 0})
     # (the game modes: SWAT then CTF, Hardcore then CTF, both ways)
-    for mode, offset in (("swat", 60), ("hardcore", 70)):
-        if args.only and mode not in args.only:
+    for mode, offset in (("swat", 60), ("hardcore", 70), ("gun_game", 80), ("infection", 90)):
+        # (the two newer modes only when asked for: their directions make
+        # eight more copies, and Infection's take longer)
+        if not args.only and mode in ("gun_game", "infection"):
             continue
         for host_kind, client_kind, more in (("ours", "theirs", 0), ("theirs", "ours", 5)):
             name = f"{mode}-{host_kind}-host"
+            # (--only swat for both ways, --only swat-ours-host for one)
+            if args.only and mode not in args.only and name not in args.only:
+                continue
             host_address, client_address, late_address = addresses(base + offset + more)
             mode_variants = [mode, "ctf"]
             host = dict(host_test, HALO_NET_ADDRESS=host_address, HALO_NET_BROADCAST=f"{client_address},{late_address}",
@@ -917,17 +1081,39 @@ def plan(args):
                 host["HALO_NETWORK_TEST_START"] = str(max(START_DELAY, MODE_START_DELAY))
             score = SCORE_TO_WIN if host_kind == "ours" else THEIR_HOST_SCORE
             host["HALO_NETWORK_TEST_SCORE"] = str(score)
+            limit = HARD_LIMIT
+            if mode == "gun_game":
+                # (won at the weapon list's length, which every machine
+                # sets: no score of the test's; free for all, so no wait
+                # for a team change)
+                del host["HALO_NETWORK_TEST_SCORE"]
+                host["HALO_NETWORK_TEST_START"] = str(START_DELAY)
+                score = "gun_game"
+            elif mode == "infection":
+                # (won by its round: the teams are the game's own)
+                del host["HALO_NETWORK_TEST_SCORE"]
+                host["HALO_NETWORK_TEST_START"] = str(START_DELAY)
+                score = None
+                limit = INFECTION_LIMIT
+                # (the scripted kills and the test's shots late: a machine
+                # joining the round joins the zombies, so the one human's
+                # death ends it (a zombie's test shot is its skull's blow),
+                # and the clients must have left and come back by then)
+                host["HALO_NETWORK_TEST_KILL"] = str(INFECTION_KILL_INTERVAL)
+                host["HALO_NETWORK_TEST_SHOOT"] = str(INFECTION_KILL_INTERVAL)
             client = dict(join_test, HALO_NET_ADDRESS=client_address, HALO_NET_BROADCAST=host_address,
                 HALO_TEST_INPUT=f"bot:{61 + more}")
             late = dict(join_test, HALO_NET_ADDRESS=late_address, HALO_NET_BROADCAST=host_address,
                 HALO_TEST_INPUT=joiner_input(client_kind, 67 + more))
+            if mode == "infection":
+                client["HALO_NETWORK_TEST_SHOOT"] = late["HALO_NETWORK_TEST_SHOOT"] = str(INFECTION_KILL_INTERVAL)
             back = dict(client, HALO_TEST_INPUT=joiner_input(client_kind, 71 + more))
             directions.append({"name": name, "variants": mode_variants, "mode": mode, "late_address": late_address,
                 "score": score, "copies": [
-                (f"{name}/host-{host_kind}", host_kind, host, 0, HARD_LIMIT),
-                (f"{name}/client-{client_kind}", client_kind, client, JOIN_DELAY, HARD_LIMIT),
-                (f"{name}/late-{client_kind}", client_kind, late, None, HARD_LIMIT),
-                (f"{name}/back-{client_kind}", client_kind, back, None, HARD_LIMIT)],
+                (f"{name}/host-{host_kind}", host_kind, host, 0, limit),
+                (f"{name}/client-{client_kind}", client_kind, client, JOIN_DELAY, limit),
+                (f"{name}/late-{client_kind}", client_kind, late, None, limit),
+                (f"{name}/back-{client_kind}", client_kind, back, None, limit)],
                 "phase": 0})
     if not args.only or "grifball" in args.only:
         host_address, client_address, late_address = addresses(base + 30)
@@ -1037,7 +1223,13 @@ def play(directions):
                     # otherwise, so that both teams play on; the returning
                     # copy comes back at the address of the one who left)
                     leaver = "first"
-                    if direction.get("mode"):
+                    if direction.get("mode") == "infection":
+                        # (the one whose side keeps another player: the
+                        # round ends when a side is empty)
+                        teams = latest_teams(host["copy"])
+                        if teams.get(2) is not None and list(teams.values()).count(teams.get(2)) >= 2:
+                            leaver = "late"
+                    elif direction.get("mode"):
                         teams = latest_teams(host["copy"])
                         if teams.get(2) is not None and teams.get(2) == teams.get(0):
                             leaver = "late"
@@ -1097,8 +1289,13 @@ def report(args, directions, seconds):
         elif direction.get("grifball"):
             steps, versions = check_grifball(*copies), []
         else:
+            score = direction.get("score", SCORE_TO_WIN)
+            if score == "gun_game":
+                # (the weapon list's length, as the host logged it)
+                host_games, _ = read_games(copies[0].out())
+                score = host_games[0].ticks[-1][3] if host_games and host_games[0].ticks else 8
             steps, versions = check_direction(*copies, direction["variants"], leaver_of(args, direction),
-                direction.get("score", SCORE_TO_WIN), bool(direction.get("mode")))
+                score, direction.get("mode") in ("swat", "hardcore", "infection"))
             if direction.get("mode"):
                 check_mode(direction["mode"], *copies, steps)
         steps["stability"], warnings = stability(copies)
@@ -1240,7 +1437,7 @@ def main():
         sub.add_argument("--maps", required=sub is run_parser, help="the Xbox maps folder (NTSC)")
         sub.add_argument("--map", default="bloodgulch")
         sub.add_argument("--only", action="append", choices=["ours-host", "theirs-host", "server", "grifball", "swat",
-            "hardcore"])
+            "hardcore", "gun_game", "infection"] + [f"{mode}-{kind}-host" for mode in MODES for kind in ("ours", "theirs")])
         sub.add_argument("--no-baseline", action="store_true", help="leave out each build playing itself")
         sub.add_argument("--work", required=True, help="a scratch folder for the copies' folders and logs")
         sub.add_argument("--out", required=True, help="the JSON result")

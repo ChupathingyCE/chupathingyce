@@ -158,7 +158,6 @@ int main(void)
 	/* this build plays it, and its host sends it */
 	CHECK(NETWORK_RULES_MODES_PLAYED & NETWORK_RULES_MODES_GUN_GAME, "this build plays Gun Game");
 	CHECK(network_rules_modes_unplayed(NETWORK_RULES_MODES_GUN_GAME) == NULL, "a client does not leave a Gun Game");
-	CHECK(network_rules_modes_unplayed(NETWORK_RULES_MODES_INFECTION) != NULL, "... it still leaves an Infection game");
 	network_rules_mode_options_host(options);
 	CHECK(options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_GUN_GAME, "a host sends its Gun Game's mode byte");
 

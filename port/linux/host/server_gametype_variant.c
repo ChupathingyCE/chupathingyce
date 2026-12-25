@@ -308,6 +308,10 @@ enum
 	MODE_GUN_GAME = 3,
 	MODE_OPTION_WEAPON_ORDER = 8,
 	MODE_OPTION_MELEE_DEMOTES = 9,
+	/* (Infection's: NETWORK_RULES_OPTION_FIRST_ZOMBIES to _ZOMBIE_SHIELDS,
+	the fields SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES on, in their order) */
+	MODE_OPTION_FIRST_ZOMBIES = 2,
+	MODE_INFECTION_OPTIONS = 6,
 	/* (SERVER_ENGINE_BOMB plays no mode and no Hardcore) */
 	MODE_ENGINE_BOMB = 6
 };
@@ -317,7 +321,8 @@ boolean server_gametype_field_is_mode_option(
 {
 	return field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER ||
 		field == SERVER_GAMETYPE_FRAG_GRENADES || field == SERVER_GAMETYPE_PLASMA_GRENADES ||
-		field == SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER || field == SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES;
+		field == SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER || field == SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES ||
+		(field >= SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES && field <= SERVER_GAMETYPE_INFECTION_ZOMBIE_SHIELDS);
 }
 
 long server_gametype_base_mode_value(
@@ -343,6 +348,8 @@ long server_gametype_base_mode_value(
 		return modes[MODE_OPTION_WEAPON_ORDER];
 	if (field == SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES)
 		return modes[MODE_OPTION_MELEE_DEMOTES];
+	if (field >= SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES && field <= SERVER_GAMETYPE_INFECTION_ZOMBIE_SHIELDS)
+		return modes[MODE_OPTION_FIRST_ZOMBIES + field - SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES];
 	return 0;
 }
 
@@ -373,6 +380,17 @@ void server_gametype_mode_options(
 			modes[MODE_OPTION_WEAPON_ORDER] = (unsigned char)gametype->values[SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER];
 		if (gametype->set[SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES])
 			modes[MODE_OPTION_MELEE_DEMOTES] = gametype->values[SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES] ? 1 : 0;
+		/* (and Infection's) */
+		{
+			int option;
+
+			for (option = 0; option < MODE_INFECTION_OPTIONS; option++)
+			{
+				if (gametype->set[SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES + option])
+					modes[MODE_OPTION_FIRST_ZOMBIES + option] =
+						(unsigned char)gametype->values[SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES + option];
+			}
+		}
 	}
 	/* (a Bomb game type plays neither) */
 	if (server_builtins[base].engine == MODE_ENGINE_BOMB)
@@ -426,6 +444,18 @@ void server_gametype_variant_capture_modes(
 		{
 			gametype->values[SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES] = (int)value;
 			gametype->set[SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES] = TRUE;
+		}
+		/* (Infection's own) */
+		for (index = 0; index < MODE_INFECTION_OPTIONS; index++)
+		{
+			short field = (short)(SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES + index);
+
+			value = modes[MODE_OPTION_FIRST_ZOMBIES + index];
+			if (value != server_gametype_base_mode_value(base, field) && field_holds(field, &value))
+			{
+				gametype->values[field] = (int)value;
+				gametype->set[field] = TRUE;
+			}
 		}
 	}
 	if (server_builtins[base].engine == SERVER_ENGINE_KING)

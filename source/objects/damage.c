@@ -1718,6 +1718,13 @@ void object_cause_damage(
 		total_damage *= game_engine_get_damage_multiplier(
 			get_player_index_from_object_or_parents(damage->owner_object_index),
 			get_player_index_from_object_or_parents(object_index));
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's scale of a melee blow (Infection's zombie with its
+		skull: game_modes.c), the host's own */
+		if (damage_definition->category == _damage_category_melee)
+			total_damage *= game_mode_melee_damage_multiplier(
+				get_player_index_from_object_or_parents(damage->owner_object_index));
+#endif
 #if HALO_MPBOTS
 		/* port: the multiplayer bots (port/linux/game/mpbots.c): a bot's damage
 		to an enemy player and a player's to an enemy bot scaled by the bots'

@@ -8,7 +8,8 @@ OpenCE's game types, played by their version 35 rules so that a game means
 one thing on every machine: SWAT (no shields, a headshot kills) and Hardcore
 (no motion sensor, no aim assist, a kill restores the killer) and
 Headhunter (King of the Hill whose dead drop skulls to bring to a hill:
-port/linux/game/headhunter.c) in this build; Gun Game and Infection to come.
+port/linux/game/headhunter.c), Gun Game (one weapon each, a kill for the
+next) and Infection (humans against zombies, whose kills turn).
 
 The options reach the game as the network game's variant does
 (network_game_manager.c: the host's own, a client's from its host's record)
@@ -104,6 +105,44 @@ Bomb game types), and whether players may ask for one at all */
 boolean game_mode_team_change_waits(void);
 boolean game_mode_team_change_allowed(void);
 
+/* a mode's own state in place of its engine's (Infection's, in Slayer's):
+the size written, 0 for none; and whether the mode took the read (read:
+whether the state was one to take) */
+long game_mode_network_state_write(byte *buffer, long size);
+boolean game_mode_network_state_read(byte const *buffer, long size, boolean *read);
+/* whether the mode keeps the engine's scores itself (Slayer counts no kill
+and ends no game at a score), and ends the game itself (not the engine's
+"one team left", nor the time limit's own end) */
+boolean game_mode_owns_scores(void);
+boolean game_mode_ends_own_game(void);
+/* the ticks of the game's time limit played so far (the game's time, but in
+Infection the active round's) */
+long game_mode_time_played(void);
+/* whether a player won, where the mode says: TRUE, FALSE, NONE for a game
+nobody won; GAME_MODE_NO_VERDICT where the engine says */
+#define GAME_MODE_NO_VERDICT (-2)
+long game_mode_did_player_win(long player_index);
+/* a dead player's respawn time in ticks, given the game type's */
+long game_mode_respawn_ticks(long ticks);
+/* whether the mode sets the teams itself (no auto team balance) */
+boolean game_mode_sets_teams(void);
+/* a player's shields by the mode: FALSE for none, NONE where the game
+type says */
+long game_mode_player_shields(long player_index);
+/* what a player may not do: pick up grenades and equipment, take a seat (a
+unit's player), let go of a weapon */
+boolean game_mode_refuses_equipment(long player_index);
+boolean game_mode_refuses_seat(long unit_index);
+boolean game_mode_keeps_weapon(long player_index, long weapon_index);
+/* the mode's scale of a player's melee damage (the host's) */
+real game_mode_melee_damage_multiplier(long player_index);
+/* a flag weapon the mode may delete in a game (Infection's skulls) */
+boolean game_mode_can_delete_flag(long weapon_index);
+/* Infection, as this machine has it (the automated network test logs it):
+a player's role (network_rules.h's NETWORK_RULES_INFECTION_*; NONE when the
+game is no Infection), the round's phase and the player's score */
+long game_mode_infection_report(long player_index, long *phase, long *score);
+
 /* Gun Game, as the game has it now (the automated network test logs it,
 port/linux/game/network_test.c): the weapon list's length on this map (0
 when the game is no Gun Game), and the weapon definition of a player's
@@ -114,10 +153,10 @@ long game_mode_gun_game_weapon(long player_index);
 /* the built-in game types of the layer (SWAT, Hardcore, HC CTF, HC Oddball,
 HC King, Headhunter, Team Hunter, Gun Game: the names game_engine_get_variant_by_name
 knows, "swat", "hardcore", "hc_ctf", "hc_oddball", "hc_king",
-"headhunter", "team_headhunter", "gun_game"), in their order after the
+"headhunter", "team_headhunter", "gun_game", "infection"), in their order after the
 Bomb game types: each one's PC options (the variant's defaults, and SWAT's
 loadout) and further options */
-#define NUMBER_OF_GAME_MODE_BUILTINS 8
+#define NUMBER_OF_GAME_MODE_BUILTINS 9
 struct game_mode_builtin
 {
 	char const *name;
