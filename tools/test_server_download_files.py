@@ -147,3 +147,30 @@ def test_the_download_has_what_its_readme_links_to():
     for page in (SERVER / "docs" / "playlists.md", ROOT / "docs" / "site" / "pages" / "hosting-and-servers.md"):
         text = page.read_text()
         assert "ustom game types" in text and "admin/gametypes/" in text and "sv_gametype_new" in text, page.name
+
+
+def test_the_linux_download_has_a_start_script(tmp_path):
+    """start-server.sh: a POSIX shell script the download carries (not
+    Windows', which has start-server.bat), executable, that sets the
+    playlist and name and runs the server from its own folder."""
+    import os
+    import stat
+    script = SERVER / "linux" / "start-server.sh"
+    text = script.read_text()
+    assert text.startswith("#!/bin/sh\n") and "\r" not in text
+    assert script.stat().st_mode & stat.S_IXUSR
+    assert subprocess.run(["sh", "-n", str(script)]).returncode == 0
+    build = (ROOT / "tools" / "ci_build.py").read_text()
+    dist = build[build.index("def server_dist("):]
+    assert 'shutil.copy2(ROOT / "server/linux/start-server.sh", dist / "start-server.sh")' in dist
+    assert "start-server.sh" in (SERVER / "README.md").read_text()
+    # (run in a folder with a stand-in server: it gets the settings, the
+    # folder, and the arguments)
+    shutil.copy2(script, tmp_path / "start-server.sh")
+    stand_in = tmp_path / "chupathingyce-server"
+    stand_in.write_text('#!/bin/sh\necho "$HALO_DEDICATED|$HALO_DEDICATED_NAME|$(pwd -P)|$*"\n')
+    stand_in.chmod(0o755)
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("HALO_")}
+    run = subprocess.run([str(tmp_path / "start-server.sh"), "cmd", "sv_status"], capture_output=True, text=True,
+                         cwd="/", env=environment)
+    assert run.stdout.strip() == f"playlists/free_for_all.txt|My Server|{tmp_path.resolve()}|cmd sv_status", run

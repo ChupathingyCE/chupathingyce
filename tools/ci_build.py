@@ -416,6 +416,10 @@ def server_dist(platform: str, config: str, output: str) -> int:
             # build ships it
             strip_debug(dist / Path(output).name)
         shutil.copy2(ROOT / "server/README.md", dist / "README.md")
+        # (the settings a host changes, in one file to run: as Windows'
+        # start-server.bat)
+        shutil.copy2(ROOT / "server/linux/start-server.sh", dist / "start-server.sh")
+        (dist / "start-server.sh").chmod(0o755)
     for playlist in sorted((ROOT / "server/playlists").glob("*.txt")):
         shutil.copy2(playlist, dist / "playlists")
     # the docs the README links to (the example custom game type a playlist

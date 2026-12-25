@@ -41,8 +41,9 @@ small VPS will do.
 ## Quick start
 
 1. Download the server for your machine and unpack it. You get
-   `chupathingyce-server`, a `playlists` folder, `blocked_names.txt`, this
-   README, the `docs` folder and the license files.
+   `chupathingyce-server`, `start-server.sh`, a `playlists` folder,
+   `blocked_names.txt`, this README, the `docs` folder and the license
+   files.
 2. Make a data folder with a `maps` folder in it, and copy in the game's
    `ui.map` and the multiplayer maps (all of them: about 300 MB). Use the
    maps of the North American (NTSC) Xbox disc, as the players do. Halo PC
@@ -60,6 +61,10 @@ cd /path/to/data
 HALO_DEDICATED=playlists/free_for_all.txt HALO_DEDICATED_NAME="My Server" \
   /path/to/chupathingyce-server
 ```
+
+Or use the download's `start-server.sh`: put your `maps` folder beside it,
+set the playlist and the name at its top, and run `./start-server.sh`. The
+folder it is in is the data folder.
 
 The server prints what it is doing; leave it running. It shows on
 stats.chupathingy.org within a few seconds. Ctrl+C stops it, and takes its game
