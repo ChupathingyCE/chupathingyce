@@ -974,6 +974,48 @@ static void devices_alone_controls_update(void)
 	}
 }
 
+/* (mpbots.c, the host's computer players) the index'th control a computer player shut in by a door may go to and so
+press: a powered control with a position group, placed "can change only once" and not pressed yet, its group shut
+(under a half); FALSE past the last. The place on its front side where a player stands to press it, and the door its
+group moves (the machine's index, NONE for none). */
+boolean h3_campaign_bot_switch(long index, float *place, long *door)
+{
+	long k, i;
+
+	if (!h3dk.count || !devices_alone_switches_on() || network_game_distributed_client())
+		return FALSE;
+	for (k = 0; k < h3dk.count; k++)
+	{
+		short g = h3dk.c[k].position_group;
+		float now;
+
+		if (g < 0 || g >= H3S_MAXIMUM_DEVICE_GROUPS || !(h3dk.c[k].device_flags & 4) || h3dk.c[k].last_use > -100000 ||
+			!devices_control_powered(k))
+		{
+			continue;
+		}
+		now = h3s.group_known[g] ? h3s.group_value[g] : h3s.group_initial_known[g] ? h3s.group_initial[g] : 0.0f;
+		if (now >= 0.5f || index-- > 0)
+			continue;
+		/* (the door its group moves: the machine the navigation knows it by) */
+		*door = NONE;
+		for (i = 0; i < h3d.count && *door == NONE; i++)
+			if (h3d.machines[i].switched && h3d.machines[i].position_group == g)
+				*door = i;
+		place[0] = h3dk.c[k].place[0];
+		place[1] = h3dk.c[k].place[1];
+		place[2] = h3dk.c[k].place[2];
+		/* (a step out on its front side, where it is pressed from) */
+		if (control_front_sign(k))
+		{
+			place[0] += cosf(h3dk.c[k].yaw) * (float)control_front_sign(k) * 0.8f;
+			place[1] += sinf(h3dk.c[k].yaw) * (float)control_front_sign(k) * 0.8f;
+		}
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /* (the network, h3_equipment.c) the host's word on device group 'which' of a level without scripts, as an entry of the
 equipment's message (44 bytes; kind 4: byte 1 the group, byte 2's bit 0 whether a switch has set it this game, its
 value a little-endian float at 8); FALSE: the level has no such group to tell of */

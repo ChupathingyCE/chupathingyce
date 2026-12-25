@@ -59,6 +59,12 @@ boolean h3_campaign_net_group_entry(
 	unsigned char *entry);
 void h3_campaign_net_group_told(
 	unsigned char const *entry);
+/* (mpbots.c) the index'th switch a computer player shut in by its door may go to and press (FALSE past the last):
+the place it is pressed from (x, y, z), and the door it opens (NONE for none) */
+boolean h3_campaign_bot_switch(
+	long index,
+	float *place,
+	long *door);
 
 /* (the level's make) Halo 3's squad h3_squad is this engine's encounter
 (NONE: not made) */
