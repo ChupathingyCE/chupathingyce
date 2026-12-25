@@ -87,3 +87,15 @@ def test_each_write_replaces_in_one_step(name):
     assert "remove(path);\n\t\tok = rename(temporary, path)" not in text
     assert "remove(path);\n\tif (!ok || rename(temporary, path)" not in text
     assert "!remove(path) && !rename(temporary, path)" not in text
+
+
+def test_the_delta_cache_replaces_in_one_step_on_desktop():
+    # (consoles without the game list build delta.c without the desktop's
+    # file layer, and keep their own rename)
+    text = (SRC / "delta.c").read_text(encoding="utf-8")
+    start = text.index("static void delta_cache_write(")
+    write = text[start:text.index("\n}\n", start)]
+    desktop = write[write.index("#ifdef HALO_GAME_BROWSER"):]
+    assert desktop.index("posix_temporary_path(path, temporary, sizeof(temporary))") < desktop.index("#else")
+    second = desktop.index("#ifdef HALO_GAME_BROWSER", 10)
+    assert desktop.index("ok = ok && posix_replace_file(temporary, path) == 0;", second) < desktop.index("#else", second)
