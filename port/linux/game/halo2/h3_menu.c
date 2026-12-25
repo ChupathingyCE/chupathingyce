@@ -4068,23 +4068,17 @@ static int wide_compare(wchar_t const *a, wchar_t const *b)
 	return (int)*a - (int)*b;
 }
 
+/* (the lobby not shown - custom games' or Forge's - keeps its own map: lobby_map_for) */
+static short h3m_map_other = -1;
 static short map_order[NUMBEROF(h3m_maps)];
 static short map_order_count;
 static boolean map_order_made;
 
-/* whether a map is listed: the disc's always (as before), a map pack's level when its map is in the folder */
+/* whether a map is listed: its map is in the folder and is one of the files in use (halo2_mode.c) - the disc's levels
+too, which were listed unseen: a folder may lack one, or hold the other set's (MCC's map in a folder of the disc's) */
 static boolean map_installed(short map)
 {
-	char path[512];
-	FILE *file;
-
-	if (map < H3M_DISC_MAPS)
-		return TRUE;
-	snprintf(path, sizeof(path), "%s%s.map", H3_MAPS_FOLDER, h3m_maps[map]);
-	if (!(file = fopen(path, "rb")))
-		return FALSE;
-	fclose(file);
-	return TRUE;
+	return halo2_mode_multiplayer_map(h3m_maps[map]);
 }
 
 /* the maps listed, in their names' order */
@@ -4108,7 +4102,24 @@ static short map_rows(void)
 			}
 		map_order_made = h3m.map_names[0][0] != 0;
 		if (map_order_made)
-			platform_log("h3 menu: %d maps listed (%d of the map packs')", (int)map_order_count, (int)(map_order_count - H3M_DISC_MAPS));
+		{
+			short disc = 0;
+			boolean listed = FALSE, other_listed = FALSE;
+
+			for (k = 0; k < map_order_count; k++)
+			{
+				disc += map_order[k] < H3M_DISC_MAPS;
+				listed |= map_order[k] == h3m.map;
+				other_listed |= map_order[k] == h3m_map_other;
+			}
+			platform_log("h3 menu: %d maps listed (%d of the disc's %d, %d of the map packs')", (int)map_order_count, (int)disc,
+				(int)H3M_DISC_MAPS, (int)(map_order_count - disc));
+			/* (the lobbies' maps, the custom games' and Forge's: listed ones) */
+			if (map_order_count > 0 && !listed)
+				h3m.map = map_order[0];
+			if (map_order_count > 0 && h3m_map_other >= 0 && !other_listed)
+				h3m_map_other = map_order[0];
+		}
 	}
 	return map_order_count;
 }
@@ -6923,7 +6934,6 @@ static short scene_of_stack(void);
 /* (the custom games lobby and the Forge lobby keep a map each - a new profile's The Pit and Construct, as
 Xenia shows them: h3m.map is the shown lobby's, the other's kept here, swapped as Forge's lobby is opened or left for the
 custom games') */
-static short h3m_map_other = -1;
 static boolean h3m_map_forge;
 
 static void lobby_map_for(short screen)
@@ -6931,6 +6941,9 @@ static void lobby_map_for(short screen)
 	boolean forge = screen == _h3m_screen_lobby_forge;
 	short k, t;
 
+	/* (a lobby's map is a listed one: the list, made here if not yet, moves it when it is not) */
+	if (screen == _h3m_screen_lobby || forge)
+		map_rows();
 	if ((screen != _h3m_screen_lobby && !forge) || forge == h3m_map_forge)
 		return;
 	if (h3m_map_other < 0)
@@ -6939,6 +6952,9 @@ static void lobby_map_for(short screen)
 		for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
 			if (!strcmp(h3m_maps[k], "construct"))
 				h3m_map_other = k;
+		/* (a listed one, where Construct is not) */
+		if (!map_installed(h3m_map_other) && map_rows() > 0)
+			h3m_map_other = map_order[0];
 	}
 	t = h3m.map;
 	h3m.map = h3m_map_other;
