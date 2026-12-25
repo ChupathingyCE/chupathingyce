@@ -386,6 +386,9 @@ the data type, kind 113, one entry, the value 0 or 1, the 16 bits after it
 0, not from a datagram. Returns whether to take it, and in *allowed what it
 says. */
 int network_rules_shield_look_read(uint8_t const *message, int size, int from_datagram, int *allowed);
+/* writes the shield look permission (NETWORK_RULES_SHIELD_LOOK_SIZE bytes, a
+reliable data message of one entry): 1 when allowed, else 0 */
+void network_rules_shield_look_write(uint8_t *message, int allowed, int32_t game_time);
 
 /* (a client) how far past a static target's bounding sphere the host's event
 on another copy of one reaches: NETWORK_RULES_STATIC_EVENT_REACH, and an area
@@ -586,6 +589,12 @@ sent at an older epoch than the host's: every client present at a co-op
 revert takes the snapshot again at its next ready */
 int network_rules_snapshot_due(int never_sent, int again_due, int players_changed, uint32_t sent_epoch,
 	uint32_t epoch);
+
+/* (a client) the host tells of an object this machine has at that index, of
+that tag: kept as the same object, but (revives: Halo 2 mode) not a unit dead
+here that the host has alive - the host's game went back to a checkpoint
+from before its death, and the unit is made again in the body's place */
+int network_rules_client_keeps_object(int revives, int unit, int dead_here, int dead_on_host);
 /* (a host of a layout with a checkpoint epoch) whether it takes a client's
 message (stripped: kind, size, count) stamped epoch: of its own epoch, or a
 ready (the header alone, its count 0 or 1, over the client's stream and not
@@ -945,6 +954,12 @@ address's, and within budget, which it takes from: 0 if the search goes
 unanswered */
 int network_rules_search_answered(uint32_t address, int direct_ip_host, uint32_t now,
 	struct network_rules_search_budget *budget);
+
+/* a split screen guest's name (a player on another player's Halo profile,
+as Xbox Live's guests were): that profile's name, then " [guest]" (guest 1
+to 9), the name cut to make room in size (letters, the ending 0 included).
+Nothing changes for a guest outside 1 to 9 or a size under 5 */
+void network_rules_guest_name(uint16_t *name, int size, int guest);
 
 /* whether a host drops a machine in the game that has loaded its level:
 silent (milliseconds since it was last heard) for longer than timeout, or,

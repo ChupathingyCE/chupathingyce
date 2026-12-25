@@ -82,6 +82,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_net.h"
 #include "h3_appearance.h"
 #include "title_profile.h"
+#include "appearance_sync.h"
 #include "player_models.h"
 #include "../../src/controller_layout.h"
 #include "halo2_mode.h"
@@ -7975,6 +7976,19 @@ void h3_menu_update(void)
 	unsigned long now = system_milliseconds();
 	short screen, rows, scripted;
 	int input;
+
+	/* (the profile's looks kept on Delta: appearance_sync.c; one that
+	came while the menu is up taken by the appearance panes at once) */
+	appearance_sync_update();
+	{
+		static unsigned long seen;
+
+		if (appearance_sync_taken() != seen)
+		{
+			seen = appearance_sync_taken();
+			look_from_store();
+		}
+	}
 
 	/* (the menu scene's far clip: its sky, the Ark, the cruisers and the Forerunner ship are
 	placed at their own distances - thousands of units -, past this engine's 1024; while the

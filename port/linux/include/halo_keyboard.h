@@ -109,7 +109,7 @@ int halo_keyboard_prompts_player(int local_player_index);
 #endif
 int halo_keyboard_action_shown(int action, char *shown, unsigned long size);
 
-/* Forge's monitor's keys (port/linux/game/forge.c): config.toml's
+/* Forge's monitor's keys (port/common/modes/forge/game/forge.c): config.toml's
 controls.forge_*, each up to two keys, mouse buttons or wheel turns named as
 the actions' are, read with them. Only Forge reads them, and only while its
 player is the monitor, so they may share keys with the actions (Space flies

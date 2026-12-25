@@ -105,6 +105,14 @@ enum
 	it; a build without it drops it as a kind it does not know and plays its
 	own equipment, as before. Kept whatever the build, as the ones above */
 	_distributed_message_h3_equipment = 62,
+	/* (Halo 3 mode) host migration (halo2/h3_host_migration.c,
+	network.host_migration, off by default): the host's roster to its
+	clients, reliably, when the machines change and every few seconds - the
+	game's key, and for each machine its index, its address as the host has
+	it and its place in the order the machines would take the game over in -
+	and the host's goodbye as it leaves. A build without it drops it as a
+	kind it does not know, and leaves the game when the host goes, as before */
+	_distributed_message_h3_host_migration = 63,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version
@@ -358,6 +366,11 @@ later one: a client by its host's advertised version (one not known plays
 by the older rules), a host by the number it announces
 (delta_legacy_announce) */
 boolean network_rules_of_version(unsigned int version);
+/* the host's shield look permission (OpenCE's message 113): a dedicated
+server's allow_shield_look, set; a player's host's network.allow_shield_look;
+always in online co-op */
+void network_distributed_set_shield_look_allowed(boolean allowed);
+boolean network_distributed_host_allows_shield_look(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
@@ -425,6 +438,8 @@ void network_objects_handle_synchronized(void);
 checkpoint epoch (FALSE) or at its snapshot's end (TRUE) */
 boolean network_objects_client_synchronized(void);
 void network_objects_checkpoint_reset(boolean synchronized_again);
+/* (Halo 3 mode's host migration: this machine, a client until now, is the host) */
+void network_objects_take_over(void);
 void network_objects_handle_states(void const *entries, short count);
 void network_objects_handle_inventories(void const *entries, short count);
 /* (a client) its own player picked up the weapon, to ready once its unit has it */

@@ -411,6 +411,102 @@ void h3_level_direct_unload_named(char const *name);
 boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
 	long why_size);
 void h3_level_direct_room_remember(char const *name, unsigned long room);
+unsigned long h3_level_direct_written_take(void);
+#endif
+
+/* ---------- Halo 3 mode's tag cache, filled
+
+The loader fills the tag cache with 0xCD before a map's tags are read or
+made, and again around each structure BSP it loads: the whole of it, so all
+of it is memory in use whatever the level's size. The 64-bit desktop
+clients' Halo 3 tag cache (halo_port_capacity.h, a Halo 3 level's room) is
+address space for the largest levels, more than most need: filled whole,
+every level would take all of it.
+
+There the fill is 0xCD up to the size the other builds have, as ever, and
+past that zeros, and only as far as a level has written (the furthest of
+its tags' end, a BSP the maker put in place, and the end of each BSP the
+loader read). Past that the cache has never been written and reads as
+zeros already. So what is in the tag cache outside a level's own bytes is
+the same on every load, whatever was loaded before, and a level that fits
+the other builds' size uses the memory it did. On Linux the pages cleared
+are given back to the system, which hands them out again as zeros. */
+
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+#ifdef __linux__
+#include <stdint.h>
+#include <unistd.h>
+/* (sys/mman.h's, which this unit's strict C does not declare) */
+int madvise(void *address, size_t length, int advice);
+#ifndef MADV_DONTNEED
+#define MADV_DONTNEED 4
+#endif
+#endif
+
+enum
+{
+	/* (the other builds' Halo 3 tag cache: halo_port_capacity.h) */
+	H3_TAG_CACHE_FILLED_SIZE = 0x6000000
+};
+
+/* (an offset in the tag cache) nothing past it has been written since it was last cleared */
+static unsigned long h3_tag_cache_written;
+
+/* size bytes at at zeros again, written the first of them that may hold anything else (at or past at) */
+static void h3_tag_cache_zero(unsigned char *at, unsigned long size, unsigned long written)
+{
+#ifdef __linux__
+	uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+	uintptr_t start = (uintptr_t)at, end = start + size;
+	uintptr_t first = (start + page - 1) & ~(page - 1), last = end & ~(page - 1);
+
+	/* (the window is the process's own anonymous memory, port/linux/src/xbox_memory.c: pages let go read as zeros
+	and are no longer in use - all of them to the end, written or not, at no cost) */
+	if (last > first && !madvise((void *)first, last - first, MADV_DONTNEED))
+	{
+		memset(at, 0, first - start);
+		memset((void *)last, 0, end - last);
+		return;
+	}
+#endif
+	memset(at, 0, written < size ? written : size);
+}
+#endif
+
+#ifdef HALO_HALO2
+boolean halo3_mode_tag_cache_fill(
+	void *tag_cache,
+	void *start,
+	unsigned long size)
+{
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+	unsigned char *base = tag_cache;
+	unsigned long from, to, low, high;
+
+	if (!halo3_mode_active() || (unsigned char *)start < base)
+		return FALSE;
+	from = (unsigned long)((unsigned char *)start - base);
+	to = from + size;
+	/* (a fill that starts inside the cache starts where a level's bytes end) */
+	if (from > h3_tag_cache_written)
+		h3_tag_cache_written = from;
+	if (from < H3_TAG_CACHE_FILLED_SIZE)
+		memset(base + from, 0xCD, (to < H3_TAG_CACHE_FILLED_SIZE ? to : H3_TAG_CACHE_FILLED_SIZE) - from);
+	low = from > H3_TAG_CACHE_FILLED_SIZE ? from : H3_TAG_CACHE_FILLED_SIZE;
+	high = to < h3_tag_cache_written ? to : h3_tag_cache_written;
+	if (to > low)
+		h3_tag_cache_zero(base + low, to - low, high > low ? high - low : 0);
+	/* (the whole cache filled: nothing written is left) */
+	if (!from && to >= h3_tag_cache_written)
+		h3_tag_cache_written = 0;
+	return TRUE;
+#else
+	(void)tag_cache;
+	(void)start;
+	(void)size;
+	return FALSE;
+#endif
+}
 #endif
 
 boolean halo2_mode_direct_header(
@@ -522,6 +618,18 @@ boolean halo2_mode_direct_make(
 	}
 	made = halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
 		h2_level_direct_make(name, tags, room, header, why, why_size);
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+	/* (how far the make wrote, made or not: the tag cache's next fill clears that much) */
+	if (halo3_mode_active())
+	{
+		unsigned long written = h3_level_direct_written_take();
+
+		if (written > room)
+			written = room;
+		if (written > h3_tag_cache_written)
+			h3_tag_cache_written = written;
+	}
+#endif
 	if (made)
 	{
 		halo2_mode_header_name(header, map_name);
@@ -865,7 +973,9 @@ unsigned long halo2_mode_tag_cache_size(
 	a Halo 3 mission's own tags are 45-60 MB - its whole sandbox -, and a
 	structure BSP's part goes after them: The Ark's 60 MB of tags and 22 MB
 	BSP and The Covenant's 49 MB and 28 MB were "too big for the tag cache"
-	at 64 MB. HALO3_MODE_TAG_CACHE_SIZE, halo2_mode.h) */
+	at 64 MB. HALO3_MODE_TAG_CACHE_SIZE, halo2_mode.h: more in the 64-bit
+	desktop clients, for the multiplayer levels whose instanced geometry
+	did not fit) */
 	if (halo3_mode_active())
 		return HALO3_MODE_TAG_CACHE_SIZE;
 	return halo2_mode_active() ? 0x4000000UL : halo_size;
@@ -879,7 +989,8 @@ unsigned long halo2_mode_game_state_base(
 {
 #ifdef HALO_HALO2
 	/* (the tag cache 0x803A6000 to 0x843A6000; Project Ark's place. Halo 3
-	mode's larger one ends at 0x863A6000: the game state just above it) */
+	mode's larger one ends at 0x863A6000 - higher in the 64-bit desktop
+	clients -: the game state just above it) */
 	if (halo3_mode_active())
 		return (0x803A6000UL + HALO3_MODE_TAG_CACHE_SIZE + 0xFFFFFUL) & ~0xFFFFFUL;
 	return halo2_mode_active() ? 0x84400000UL : halo_base;
@@ -2380,11 +2491,15 @@ void halo2_mode_menu_update(void)
 	{
 		void h2_emblem_net_lobby_tick(void);
 		void h3_appearance_net_lobby_tick(void);
+		void h3_host_migration_lobby_tick(void);
 
 		if (halo2_mode_game() == 2)
 			h2_emblem_net_lobby_tick();
 		if (halo2_mode_game() == 3)
 			h3_appearance_net_lobby_tick();
+		/* (network.host_migration: the lobby's roster, a lobby taken over) */
+		if (halo2_mode_game() == 3)
+			h3_host_migration_lobby_tick();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();

@@ -1,5 +1,5 @@
 # macos_cc: $macos_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 2764 units, 44 sets of flags (tools/compile_flags.py)
+# 2766 units, 44 sets of flags (tools/compile_flags.py)
 
 flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/macos/lp64/port/linux/include/halo_linux_prefix.h -include build/macos/platform_msvc_semantics.h -Ibuild/macos/lp64/port/linux/src -Ibuild/macos/lp64/port/linux/include -Ibuild/macos/lp64/port/third_party/tomlc17 -Ibuild/macos/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/macos/lp64/source -Ibuild/macos/lp64/source/cseries -Ibuild/macos/third_party/SDL3/include -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -idirafter <homebrew>/include -idirafter build/macos/lp64/port/include/xdk
   build/macos/generated/hud_hires_assets.c -> build/macos/obj-arm64/build/macos/generated/hud_hires_assets.o
@@ -25,6 +25,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/input/host/touch_input.c -> build/macos/obj-arm64/port/common/input/host/touch_input.o
   build/macos/lp64/port/common/input/host/touch_menu.c -> build/macos/obj-arm64/port/common/input/host/touch_menu.o
   build/macos/lp64/port/common/input/host/xinput_sdl.c -> build/macos/obj-arm64/port/common/input/host/xinput_sdl.o
+  build/macos/lp64/port/common/modes/forge/host/forge_store.c -> build/macos/obj-arm64/port/common/modes/forge/host/forge_store.o
   build/macos/lp64/port/linux/src/about.c -> build/macos/obj-arm64/port/linux/src/about.o
   build/macos/lp64/port/linux/src/browser.c -> build/macos/obj-arm64/port/linux/src/browser.o
   build/macos/lp64/port/linux/src/browser_ping.c -> build/macos/obj-arm64/port/linux/src/browser_ping.o
@@ -57,9 +58,12 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/macos/obj-arm64/port/linux/src/delta_services/adapters/halo2_core_stubs.o
   build/macos/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/macos/obj-arm64/port/linux/src/delta_services/adapters/halo3_core_stubs.o
   build/macos/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/macos/obj-arm64/port/linux/src/delta_services/adapters/halo_ce.o
+  build/macos/lp64/port/linux/src/delta_services/delta_appearance.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_appearance.o
+  build/macos/lp64/port/linux/src/delta_services/delta_clans.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_clans.o
   build/macos/lp64/port/linux/src/delta_services/delta_config_files.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_config_files.o
   build/macos/lp64/port/linux/src/delta_services/delta_content.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_content.o
   build/macos/lp64/port/linux/src/delta_services/delta_identity.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_identity.o
+  build/macos/lp64/port/linux/src/delta_services/delta_inbox.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_inbox.o
   build/macos/lp64/port/linux/src/delta_services/delta_party.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_party.o
   build/macos/lp64/port/linux/src/delta_services/delta_planned.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_planned.o
   build/macos/lp64/port/linux/src/delta_services/delta_playlists.c -> build/macos/obj-arm64/port/linux/src/delta_services/delta_playlists.o
@@ -76,7 +80,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/event_gzip.c -> build/macos/obj-arm64/port/linux/src/event_gzip.o
   build/macos/lp64/port/linux/src/event_log.c -> build/macos/obj-arm64/port/linux/src/event_log.o
   build/macos/lp64/port/linux/src/event_upload.c -> build/macos/obj-arm64/port/linux/src/event_upload.o
-  build/macos/lp64/port/linux/src/forge_store.c -> build/macos/obj-arm64/port/linux/src/forge_store.o
   build/macos/lp64/port/linux/src/game_files.c -> build/macos/obj-arm64/port/linux/src/game_files.o
   build/macos/lp64/port/linux/src/game_report.c -> build/macos/obj-arm64/port/linux/src/game_report.o
   build/macos/lp64/port/linux/src/gl_functions.c -> build/macos/obj-arm64/port/linux/src/gl_functions.o
@@ -253,6 +256,10 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/content/game/tag_validate.c -> build/macos/obj-arm64/port/common/content/game/tag_validate.o
   build/macos/lp64/port/common/content/game/tag_validate_report.c -> build/macos/obj-arm64/port/common/content/game/tag_validate_report.o
   build/macos/lp64/port/common/input/game/touch_game.c -> build/macos/obj-arm64/port/common/input/game/touch_game.o
+  build/macos/lp64/port/common/modes/forge/game/forge.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge.o
+  build/macos/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_ai_tags.o
+  build/macos/lp64/port/common/modes/forge/game/forge_files.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_files.o
+  build/macos/lp64/port/common/modes/forge/game/forge_menu.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_menu.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -265,6 +272,18 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_network.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_test_carry.o
   build/macos/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_campaign.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_campaign.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_engine.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_engine.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_functions.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_functions.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_horde.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_horde.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_image_effects.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_image_effects.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_looks.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_looks.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_mode.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_mode.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_multiplayer.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_multiplayer.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_player.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_player.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_possession.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_possession.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_regions.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_regions.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_vegetation.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_vegetation.o
   build/macos/lp64/port/linux/game/ai_nav.c -> build/macos/obj-arm64/port/linux/game/ai_nav.o
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-arm64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-arm64/port/linux/game/ammo_counter_falloff.o
@@ -292,10 +311,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/discord_game.c -> build/macos/obj-arm64/port/linux/game/discord_game.o
   build/macos/lp64/port/linux/game/duct_tape_logo.c -> build/macos/obj-arm64/port/linux/game/duct_tape_logo.o
   build/macos/lp64/port/linux/game/follow_camera.c -> build/macos/obj-arm64/port/linux/game/follow_camera.o
-  build/macos/lp64/port/linux/game/forge.c -> build/macos/obj-arm64/port/linux/game/forge.o
-  build/macos/lp64/port/linux/game/forge_ai_tags.c -> build/macos/obj-arm64/port/linux/game/forge_ai_tags.o
-  build/macos/lp64/port/linux/game/forge_files.c -> build/macos/obj-arm64/port/linux/game/forge_files.o
-  build/macos/lp64/port/linux/game/forge_menu.c -> build/macos/obj-arm64/port/linux/game/forge_menu.o
   build/macos/lp64/port/linux/game/game_events.c -> build/macos/obj-arm64/port/linux/game/game_events.o
   build/macos/lp64/port/linux/game/game_list_claims.c -> build/macos/obj-arm64/port/linux/game/game_list_claims.o
   build/macos/lp64/port/linux/game/game_stats.c -> build/macos/obj-arm64/port/linux/game/game_stats.o
@@ -449,22 +464,11 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/rocket_lighting.c -> build/macos/obj-arm64/port/linux/game/rocket_lighting.o
   build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-arm64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-arm64/port/linux/game/server_browser.o
+  build/macos/lp64/port/linux/game/shield_look.c -> build/macos/obj-arm64/port/linux/game/shield_look.o
   build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-arm64/port/linux/game/spv3_initc.o
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-arm64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-arm64/port/linux/game/stats_log.o
   build/macos/lp64/port/linux/game/structure_culling.c -> build/macos/obj-arm64/port/linux/game/structure_culling.o
-  build/macos/lp64/port/linux/game/stubbs_campaign.c -> build/macos/obj-arm64/port/linux/game/stubbs_campaign.o
-  build/macos/lp64/port/linux/game/stubbs_engine.c -> build/macos/obj-arm64/port/linux/game/stubbs_engine.o
-  build/macos/lp64/port/linux/game/stubbs_functions.c -> build/macos/obj-arm64/port/linux/game/stubbs_functions.o
-  build/macos/lp64/port/linux/game/stubbs_horde.c -> build/macos/obj-arm64/port/linux/game/stubbs_horde.o
-  build/macos/lp64/port/linux/game/stubbs_image_effects.c -> build/macos/obj-arm64/port/linux/game/stubbs_image_effects.o
-  build/macos/lp64/port/linux/game/stubbs_looks.c -> build/macos/obj-arm64/port/linux/game/stubbs_looks.o
-  build/macos/lp64/port/linux/game/stubbs_mode.c -> build/macos/obj-arm64/port/linux/game/stubbs_mode.o
-  build/macos/lp64/port/linux/game/stubbs_multiplayer.c -> build/macos/obj-arm64/port/linux/game/stubbs_multiplayer.o
-  build/macos/lp64/port/linux/game/stubbs_player.c -> build/macos/obj-arm64/port/linux/game/stubbs_player.o
-  build/macos/lp64/port/linux/game/stubbs_possession.c -> build/macos/obj-arm64/port/linux/game/stubbs_possession.o
-  build/macos/lp64/port/linux/game/stubbs_regions.c -> build/macos/obj-arm64/port/linux/game/stubbs_regions.o
-  build/macos/lp64/port/linux/game/stubbs_vegetation.c -> build/macos/obj-arm64/port/linux/game/stubbs_vegetation.o
   build/macos/lp64/port/linux/game/tag_schema_opensauce.c -> build/macos/obj-arm64/port/linux/game/tag_schema_opensauce.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-arm64/port/linux/game/team_change.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-arm64/port/linux/game/titles.o
@@ -1449,6 +1453,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/input/host/touch_input.c -> build/macos/obj-x86_64/port/common/input/host/touch_input.o
   build/macos/lp64/port/common/input/host/touch_menu.c -> build/macos/obj-x86_64/port/common/input/host/touch_menu.o
   build/macos/lp64/port/common/input/host/xinput_sdl.c -> build/macos/obj-x86_64/port/common/input/host/xinput_sdl.o
+  build/macos/lp64/port/common/modes/forge/host/forge_store.c -> build/macos/obj-x86_64/port/common/modes/forge/host/forge_store.o
   build/macos/lp64/port/linux/src/about.c -> build/macos/obj-x86_64/port/linux/src/about.o
   build/macos/lp64/port/linux/src/browser.c -> build/macos/obj-x86_64/port/linux/src/browser.o
   build/macos/lp64/port/linux/src/browser_ping.c -> build/macos/obj-x86_64/port/linux/src/browser_ping.o
@@ -1481,9 +1486,12 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/macos/obj-x86_64/port/linux/src/delta_services/adapters/halo2_core_stubs.o
   build/macos/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/macos/obj-x86_64/port/linux/src/delta_services/adapters/halo3_core_stubs.o
   build/macos/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/macos/obj-x86_64/port/linux/src/delta_services/adapters/halo_ce.o
+  build/macos/lp64/port/linux/src/delta_services/delta_appearance.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_appearance.o
+  build/macos/lp64/port/linux/src/delta_services/delta_clans.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_clans.o
   build/macos/lp64/port/linux/src/delta_services/delta_config_files.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_config_files.o
   build/macos/lp64/port/linux/src/delta_services/delta_content.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_content.o
   build/macos/lp64/port/linux/src/delta_services/delta_identity.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_identity.o
+  build/macos/lp64/port/linux/src/delta_services/delta_inbox.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_inbox.o
   build/macos/lp64/port/linux/src/delta_services/delta_party.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_party.o
   build/macos/lp64/port/linux/src/delta_services/delta_planned.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_planned.o
   build/macos/lp64/port/linux/src/delta_services/delta_playlists.c -> build/macos/obj-x86_64/port/linux/src/delta_services/delta_playlists.o
@@ -1500,7 +1508,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/event_gzip.c -> build/macos/obj-x86_64/port/linux/src/event_gzip.o
   build/macos/lp64/port/linux/src/event_log.c -> build/macos/obj-x86_64/port/linux/src/event_log.o
   build/macos/lp64/port/linux/src/event_upload.c -> build/macos/obj-x86_64/port/linux/src/event_upload.o
-  build/macos/lp64/port/linux/src/forge_store.c -> build/macos/obj-x86_64/port/linux/src/forge_store.o
   build/macos/lp64/port/linux/src/game_files.c -> build/macos/obj-x86_64/port/linux/src/game_files.o
   build/macos/lp64/port/linux/src/game_report.c -> build/macos/obj-x86_64/port/linux/src/game_report.o
   build/macos/lp64/port/linux/src/gl_functions.c -> build/macos/obj-x86_64/port/linux/src/gl_functions.o
@@ -1677,6 +1684,10 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/content/game/tag_validate.c -> build/macos/obj-x86_64/port/common/content/game/tag_validate.o
   build/macos/lp64/port/common/content/game/tag_validate_report.c -> build/macos/obj-x86_64/port/common/content/game/tag_validate_report.o
   build/macos/lp64/port/common/input/game/touch_game.c -> build/macos/obj-x86_64/port/common/input/game/touch_game.o
+  build/macos/lp64/port/common/modes/forge/game/forge.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge.o
+  build/macos/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_ai_tags.o
+  build/macos/lp64/port/common/modes/forge/game/forge_files.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_files.o
+  build/macos/lp64/port/common/modes/forge/game/forge_menu.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_menu.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -1689,6 +1700,18 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_network.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_test_carry.o
   build/macos/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_campaign.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_campaign.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_engine.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_engine.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_functions.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_functions.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_horde.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_horde.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_image_effects.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_image_effects.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_looks.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_looks.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_mode.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_mode.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_multiplayer.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_multiplayer.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_player.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_player.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_possession.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_possession.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_regions.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_regions.o
+  build/macos/lp64/port/common/modes/stubbs/game/stubbs_vegetation.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_vegetation.o
   build/macos/lp64/port/linux/game/ai_nav.c -> build/macos/obj-x86_64/port/linux/game/ai_nav.o
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-x86_64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-x86_64/port/linux/game/ammo_counter_falloff.o
@@ -1716,10 +1739,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/discord_game.c -> build/macos/obj-x86_64/port/linux/game/discord_game.o
   build/macos/lp64/port/linux/game/duct_tape_logo.c -> build/macos/obj-x86_64/port/linux/game/duct_tape_logo.o
   build/macos/lp64/port/linux/game/follow_camera.c -> build/macos/obj-x86_64/port/linux/game/follow_camera.o
-  build/macos/lp64/port/linux/game/forge.c -> build/macos/obj-x86_64/port/linux/game/forge.o
-  build/macos/lp64/port/linux/game/forge_ai_tags.c -> build/macos/obj-x86_64/port/linux/game/forge_ai_tags.o
-  build/macos/lp64/port/linux/game/forge_files.c -> build/macos/obj-x86_64/port/linux/game/forge_files.o
-  build/macos/lp64/port/linux/game/forge_menu.c -> build/macos/obj-x86_64/port/linux/game/forge_menu.o
   build/macos/lp64/port/linux/game/game_events.c -> build/macos/obj-x86_64/port/linux/game/game_events.o
   build/macos/lp64/port/linux/game/game_list_claims.c -> build/macos/obj-x86_64/port/linux/game/game_list_claims.o
   build/macos/lp64/port/linux/game/game_stats.c -> build/macos/obj-x86_64/port/linux/game/game_stats.o
@@ -1873,22 +1892,11 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/rocket_lighting.c -> build/macos/obj-x86_64/port/linux/game/rocket_lighting.o
   build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-x86_64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-x86_64/port/linux/game/server_browser.o
+  build/macos/lp64/port/linux/game/shield_look.c -> build/macos/obj-x86_64/port/linux/game/shield_look.o
   build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-x86_64/port/linux/game/spv3_initc.o
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-x86_64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-x86_64/port/linux/game/stats_log.o
   build/macos/lp64/port/linux/game/structure_culling.c -> build/macos/obj-x86_64/port/linux/game/structure_culling.o
-  build/macos/lp64/port/linux/game/stubbs_campaign.c -> build/macos/obj-x86_64/port/linux/game/stubbs_campaign.o
-  build/macos/lp64/port/linux/game/stubbs_engine.c -> build/macos/obj-x86_64/port/linux/game/stubbs_engine.o
-  build/macos/lp64/port/linux/game/stubbs_functions.c -> build/macos/obj-x86_64/port/linux/game/stubbs_functions.o
-  build/macos/lp64/port/linux/game/stubbs_horde.c -> build/macos/obj-x86_64/port/linux/game/stubbs_horde.o
-  build/macos/lp64/port/linux/game/stubbs_image_effects.c -> build/macos/obj-x86_64/port/linux/game/stubbs_image_effects.o
-  build/macos/lp64/port/linux/game/stubbs_looks.c -> build/macos/obj-x86_64/port/linux/game/stubbs_looks.o
-  build/macos/lp64/port/linux/game/stubbs_mode.c -> build/macos/obj-x86_64/port/linux/game/stubbs_mode.o
-  build/macos/lp64/port/linux/game/stubbs_multiplayer.c -> build/macos/obj-x86_64/port/linux/game/stubbs_multiplayer.o
-  build/macos/lp64/port/linux/game/stubbs_player.c -> build/macos/obj-x86_64/port/linux/game/stubbs_player.o
-  build/macos/lp64/port/linux/game/stubbs_possession.c -> build/macos/obj-x86_64/port/linux/game/stubbs_possession.o
-  build/macos/lp64/port/linux/game/stubbs_regions.c -> build/macos/obj-x86_64/port/linux/game/stubbs_regions.o
-  build/macos/lp64/port/linux/game/stubbs_vegetation.c -> build/macos/obj-x86_64/port/linux/game/stubbs_vegetation.o
   build/macos/lp64/port/linux/game/tag_schema_opensauce.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_opensauce.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-x86_64/port/linux/game/team_change.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-x86_64/port/linux/game/titles.o

@@ -66,6 +66,10 @@ struct server_builtin
 };
 
 extern const struct server_builtin server_builtins[];
+
+/* an example custom game type: its file's name (no .toml) and text */
+extern const char server_gametype_example_name[];
+extern const char server_gametype_example_text[];
 extern const int server_builtin_count;
 
 /* the built-in game type named so (its index), or -1 */
@@ -392,6 +396,10 @@ enum
 	/* the chat repeats the announcer's multi-kills and sprees
 	(port/linux/game/chat.h): off unless set, as retail had none */
 	SERVER_SETTING_CHAT_ANNOUNCER,
+	/* players may draw the Enhanced shield look (display.shield_look; OpenCE's
+	message 113 tells their clients, network_distributed.c): off unless set,
+	the Classic look for everyone as on the Xbox */
+	SERVER_SETTING_ALLOW_SHIELD_LOOK,
 	/* each join kept in join_history.txt, with the machine's hardware id
 	and address (server_joins.h): off unless set; and how many days a line
 	is kept */

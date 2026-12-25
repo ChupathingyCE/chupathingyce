@@ -238,6 +238,24 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
+
+/* port: the tag cache filled with 0xCD before a map's tags and around its
+structure bsps. Halo 3 mode's tag cache in the 64-bit desktop clients is
+larger than most of its levels need, and filled whole it would all be
+memory in use: there the mode fills it, as far as levels have written
+(halo3_mode_tag_cache_fill, FALSE outside Halo 3 mode:
+port/linux/game/halo2_mode.c). A Halo 1 game in a build with the modes
+fills it as a build without them does */
+#ifdef HALO_HALO2
+#define TAG_CACHE_FILL(tag_cache, start, size) \
+	do \
+	{ \
+		if (!(HALO2_MODE() && halo3_mode_tag_cache_fill(tag_cache, start, size))) \
+			csmemset(start, 0xCD, size); \
+	} while (0)
+#else
+#define TAG_CACHE_FILL(tag_cache, start, size) csmemset(start, 0xCD, size)
+#endif
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/common/content/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
@@ -585,7 +603,7 @@ unsigned long cache_files_build_tag_cache_size(
 }
 
 /* port: the largest tag cache a map can have here: TAG_CACHE_MAXIMUM_SIZE,
-or in Shadowrun mode its own larger region (port/linux/game/stubbs_mode.c),
+or in Shadowrun mode its own larger region (port/common/modes/stubbs/game/stubbs_mode.c),
 less where the open map's cache starts in it */
 static unsigned long cache_files_tag_cache_maximum_size(
 	boolean open_map)
@@ -905,7 +923,7 @@ void scenario_tags_unload(
 	texture_cache_close();
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's AI characters go first, the last tags added, after the
-	caches that read from them (port/linux/game/forge_ai_tags.c) */
+	caches that read from them (port/common/modes/forge/game/forge_ai_tags.c) */
 	{
 		extern void forge_ai_tags_map_unloaded(void);
 
@@ -979,7 +997,7 @@ void scenario_tags_unload(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port: (Forge's AI characters on a multiplayer map, port/linux/game/forge_ai_tags.c)
+/* port: (Forge's AI characters on a multiplayer map, port/common/modes/forge/game/forge_ai_tags.c)
 the tag cache's bytes past the map's tags that they hold, which a structure
 bsp's load leaves as they are */
 unsigned long cache_files_reserved_after_tags;
@@ -1154,7 +1172,7 @@ void cache_files_enable_writes(
 	void)
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
+	/* port: (Stubbs mode's tag cache is lower: port/common/modes/stubbs/game/stubbs_mode.c) */
 	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
 		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READWRITE);
 #else
@@ -1169,7 +1187,7 @@ void cache_files_disable_writes(
 	void)
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
+	/* port: (Stubbs mode's tag cache is lower: port/common/modes/stubbs/game/stubbs_mode.c) */
 	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
 		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READONLY);
 #else
@@ -2674,7 +2692,7 @@ long scenario_tags_load(
 			{
 				char why[192];
 
-				csmemset(tag_cache_base_address, 0xCD, TAG_CACHE_SIZE);
+				TAG_CACHE_FILL(tag_cache_base_address, tag_cache_base_address, TAG_CACHE_SIZE);
 				if (!ark_direct_make(stripped_scenario_name, tag_cache_base_address, (unsigned long)TAG_CACHE_SIZE,
 					&cache_file_globals.header, why, sizeof(why)))
 				{
@@ -2690,7 +2708,7 @@ long scenario_tags_load(
 #endif
 			{
 			/* port: (as much as the map's build's tag cache is) */
-			csmemset(tag_cache_base_address, 0xCD, cache_file_tag_cache_size());
+			TAG_CACHE_FILL(tag_cache_base_address, tag_cache_base_address, cache_file_tag_cache_size());
 #ifdef HALO_CONSOLE_MAP_SWAP_CACHE
 			/* port: the tags as an earlier load swapped them, when the console
 			kept them (map_swap_cache.h): read in place of the map's, and not
@@ -2792,9 +2810,9 @@ long scenario_tags_load(
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 			/* port: Stubbs the Zombie's tags in Halo's layouts, in Stubbs
-			mode only (port/linux/game/stubbs_mode.c) */
+			mode only (port/common/modes/stubbs/game/stubbs_mode.c) */
 			stubbs_mode_set_file_reader(cache_file_stubbs_read);
-			/* (and its looks: port/linux/game/stubbs_looks.c, which reads
+			/* (and its looks: port/common/modes/stubbs/game/stubbs_looks.c, which reads
 			fields the conversion may move, so first) */
 			stubbs_looks_convert_tags(tag_cache_base_address, cache_file_globals.header.tag_data_size);
 			stubbs_mode_convert_tags(tag_cache_base_address, cache_file_globals.header.tag_data_size);
@@ -2919,7 +2937,7 @@ long scenario_tags_load(
 			if (!shadowrun_tags_first)
 			{
 				/* port: Forge's AI characters on a multiplayer map, brought in from
-				the player's own campaign maps, last (port/linux/game/forge_ai_tags.c) */
+				the player's own campaign maps, last (port/common/modes/forge/game/forge_ai_tags.c) */
 				{
 					extern void forge_ai_tags_loaded(char const *scenario_name);
 
@@ -3023,11 +3041,11 @@ boolean scenario_structure_bsp_load(
 
 		if (bsp >= clear && bsp_end <= clear_end && bsp_end > bsp)
 		{
-			csmemset(clear, 0xCD, (unsigned long)(bsp - clear));
-			csmemset(bsp_end, 0xCD, (unsigned long)(clear_end - bsp_end));
+			TAG_CACHE_FILL(tag_cache_base_address, clear, (unsigned long)(bsp - clear));
+			TAG_CACHE_FILL(tag_cache_base_address, bsp_end, (unsigned long)(clear_end - bsp_end));
 		}
 		else
-			csmemset(clear, 0xCD, (unsigned long)(clear_end - clear));
+			TAG_CACHE_FILL(tag_cache_base_address, clear, (unsigned long)(clear_end - clear));
 	}
 	else
 #endif
@@ -3157,7 +3175,7 @@ boolean scenario_structure_bsp_load(
 	/* port: and checked against its schema, as the map's tags were
 	(port/common/content/game/tag_validate.c) */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* (Stubbs mode: port/linux/game/stubbs_mode.c) */
+	/* (Stubbs mode: port/common/modes/stubbs/game/stubbs_mode.c) */
 	stubbs_mode_convert_structure_bsp(xbox_pointer(reference->base_address), reference->file_size);
 #endif
 #ifndef HALO_CONSOLE_NO_TAG_VALIDATE

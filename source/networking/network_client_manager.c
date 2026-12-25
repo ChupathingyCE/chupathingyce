@@ -383,6 +383,7 @@ symbols in this file:
 #include "main/main.h"
 #include "memory/data.h"
 #include "networking/network_client_manager.h"
+#include "../../port/linux/game/network_rules.h" /* port: network_rules_guest_name */
 #include "networking/network_client_message_handler.h"
 #include "networking/network_connection.h"
 #include "networking/network_game_globals.h"
@@ -1801,6 +1802,26 @@ boolean network_game_client_add_player(
 	players see it as a plain game name) */
 	profile_names_local_game_name(local_player_index, player.name, NETWORK_PLAYER_NAME_LENGTH);
 #endif
+	/* port: a split screen guest, on the Halo profile of a player before it
+	on this machine (lobby_screen.c's local_join, with no profile of its
+	own free), named after them as Xbox Live's guests were: "Name [1]",
+	"Name [2]" */
+	{
+		long profile_index = player_ui_get_active_player_profile_index(local_player_index);
+		short other;
+		int guest = 0;
+
+		for (other = 0; profile_index != NONE && other < local_player_index; other++)
+		{
+			if (player_ui_local_player_wants_to_play_multiplayer(other) &&
+				player_ui_get_active_player_profile_index(other) == profile_index)
+			{
+				guest++;
+			}
+		}
+		if (guest)
+			network_rules_guest_name((uint16_t *)player.name, NETWORK_PLAYER_NAME_LENGTH, guest);
+	}
 #ifdef HALO_GAME_BROWSER
 	/* port: the server monitor plays under its own name (debug.monitor_name) */
 	net_monitor_player_name(player.name, NETWORK_PLAYER_NAME_LENGTH);
@@ -4760,5 +4781,64 @@ static void network_game_client_delta_frame(
 	shadowrun_network_console_link_client_frame(joined && host && !network_game_client_joined_delta,
 		(unsigned long)host, network_game_client_get_machine_index(client));
 #endif
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- port: this machine's connection moved to another host of the
+game it is in (Halo 3 mode's host migration,
+port/linux/game/halo2/h3_host_migration.c; no other game calls it)
+
+The client stays in the game (its lobby, the game under way or the scores
+after it) with its game record, machine index and
+players: only its connection changes, from the host that is gone to the
+machine at the address (host byte order) and port. The connect blocks as a
+join's does. FALSE: not in a game, or no connection made (the client is
+left as it was, its connection closed). */
+boolean network_game_client_port_move_to_host(
+	unsigned long address,
+	word port)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	struct transport_address host_address;
+
+	if (!client || !client->connection || (client->state != _network_game_client_state_pregame &&
+		client->state != _network_game_client_state_ingame && client->state != _network_game_client_state_postgame))
+	{
+		return FALSE;
+	}
+	/* (every try: what is left of the old connection, or of a try that did
+	not reach the machine, is let go - a datagram endpoint connected twice
+	without it is left blocking, and each frame then waits on its reads) */
+	if (!network_connection_disconnect(client->connection))
+	{
+		network_event("moving to another host: the old connection did not close");
+		return FALSE;
+	}
+	csmemset(&host_address, 0, sizeof(host_address));
+	host_address.address.long_words[0] = address;
+	host_address.port = port;
+	host_address.address_length = IPV4_ADDRESS_LENGTH;
+	if (!network_connection_connect(client->connection, &host_address, 0))
+	{
+		network_event("moving to another host: no connection to %s", transport_address_to_string(&host_address));
+		return FALSE;
+	}
+	network_connection_keep_alive(client->connection);
+	client->connection_silent = FALSE;
+	/* (the new host counts its updates from its own number) */
+	client->next_update_number = 0;
+	network_game_client_listening.listening = FALSE;
+	network_event("moved to another host of this game @ %s", transport_address_to_string(&host_address));
+	return TRUE;
+}
+
+/* whether this machine's client is in a game under way (not searching, joining, in a lobby or at the scores) */
+boolean network_game_client_port_in_game(
+	void)
+{
+	struct network_game_client *client = global_network_game_client_get();
+
+	return client && client->state == _network_game_client_state_ingame;
 }
 #endif

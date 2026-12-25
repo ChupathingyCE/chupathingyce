@@ -9037,8 +9037,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		treeline and glowing lichen, Turf's tent glass and flag base, the
 		light bands of Beaver Creek and Coagulation, Needle's and Headlong's
 		lamps drew as the engine's multiply or add before.
-		HALO_H2_GLASS_NO_CUBE_OLD=1: as before. The ones of opacity 0 are left
-		out below) */
+		HALO_H2_GLASS_NO_CUBE_OLD=1: as before; and with the pass itself off,
+		HALO_H2_GLASS_PASS=0: the engine's two passes drew them black, their
+		reflection's colours 0 (the switch is one of h2_level_build_switches,
+		so a level made with it is not read without it). The ones of opacity 0
+		are left out below) */
+		int h2_bugfix1_switch(char const *name);
 		boolean glass_plain = strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_");
 		boolean glass_cube = glass_cube_own(build, t.address);
 
@@ -9049,7 +9053,7 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 			((strstr(template_name, "\\transparent\\one_alpha_env_illum") || strstr(template_name, "\\transparent\\two_alpha_env_illum") ||
 			strstr(template_name, "\\transparent\\roadsign_glass")) && !getenv("HALO_H2_GLASS_TEMPLATES_OLD"))) &&
 			!getenv("HALO_H2_GLASS_OFF") &&
-			(glass_cube || (!getenv("HALO_H2_GLASS_NO_CUBE_OLD") && !(glass_plain && !getenv("HALO_H2_INVISIBLE_OLD") &&
+			(glass_cube || (!getenv("HALO_H2_GLASS_NO_CUBE_OLD") && h2_bugfix1_switch("GLASS_PASS") && !(glass_plain && !getenv("HALO_H2_INVISIBLE_OLD") &&
 			glass_opacity_zero(build, t.address)))) &&
 			h2w_glass_fill(build, tag, s))
 		{
@@ -30525,7 +30529,9 @@ level's make reads too)
   4 HALO_H2_AI_SPEC=0 (h2_vehicles.c's turret gun and vehicle gun bound)
   8 HALO_H2_XBOX_CONSTANTS_OLD (h2_materials.c)   16 HALO_H2_XBOX_SKY_TINT_OLD (h2_level.c)
 (and the bug fixes' switch)
-  32 the additive sheets' premultiplied copies off (HALO_H2_ADDITIVE_PREMULTIPLY=0 or HALO_H2_BUGFIX1=0, h2_effects.c) */
+  32 the additive sheets' premultiplied copies off (HALO_H2_ADDITIVE_PREMULTIPLY=0 or HALO_H2_BUGFIX1=0, h2_effects.c)
+  64 Halo 2's glass pass off (HALO_H2_GLASS_PASS=0 or HALO_H2_BUGFIX1=0: the glass with no cube of its own made as
+     the engine's multiply or add, shader_index_made) */
 unsigned long h2_level_build_switches(void)
 {
 	char const *spec = getenv("HALO_H2_AI_SPEC");
@@ -30536,7 +30542,8 @@ unsigned long h2_level_build_switches(void)
 		(spec && *spec && !atoi(spec) ? 4UL : 0UL) |
 		(getenv("HALO_H2_XBOX_CONSTANTS_OLD") ? 8UL : 0UL) |
 		(getenv("HALO_H2_XBOX_SKY_TINT_OLD") ? 16UL : 0UL) |
-		(!h2_bugfix1_switch("ADDITIVE_PREMULTIPLY") ? 32UL : 0UL);
+		(!h2_bugfix1_switch("ADDITIVE_PREMULTIPLY") ? 32UL : 0UL) |
+		(!h2_bugfix1_switch("GLASS_PASS") ? 64UL : 0UL);
 }
 
 /* this build's Halo 2 compatibility, as a join and a listing say it

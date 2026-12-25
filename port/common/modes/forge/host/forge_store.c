@@ -21,9 +21,9 @@ SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "port_folders.h"
-#include "posix.h"
-#include "forge_store.h"
+#include "../../../../linux/src/port_folders.h"
+#include "../../../../linux/src/posix.h"
+#include "../../../../linux/src/forge_store.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -560,48 +560,6 @@ int forge_store_delete(
 		remove(prev);
 	platform_log("forge store: %s/%s deleted", map_name, file_name);
 	return 1;
-}
-
-int forge_store_rename(
-	char const *map_name,
-	char const *file_name,
-	char const *title,
-	char *why,
-	int why_size)
-{
-	struct forge_file_layout *layout = malloc(sizeof(*layout));
-	int saved;
-
-	if (!layout)
-	{
-		forge_store_why(why, why_size, "Not enough memory to read the layout.");
-		return 0;
-	}
-	if (!forge_store_load(map_name, file_name, layout, why, why_size))
-	{
-		free(layout);
-		return 0;
-	}
-	if (!title || !title[0] || strlen(title) >= sizeof(layout->title) ||
-		!forge_file_text_valid(title, (int)sizeof(layout->title)))
-	{
-		free(layout);
-		forge_store_why(why, why_size, "That name can't be used.");
-		return 0;
-	}
-	snprintf(layout->title, sizeof(layout->title), "%s", title);
-	saved = forge_store_save(layout, file_name, NULL, 0, why, why_size);
-	free(layout);
-	return saved;
-}
-
-int forge_store_exists(
-	char const *map_name,
-	char const *file_name)
-{
-	char path[FORGE_STORE_PATH_SIZE];
-
-	return forge_store_file_path(map_name, file_name, NULL, path, sizeof(path)) && forge_store_file_exists(path);
 }
 
 void forge_store_date_now(

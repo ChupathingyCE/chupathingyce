@@ -33,17 +33,17 @@ Numbers are kept forever and never reused (the registry's `titles`).
 | # | Key | Service | Today | Next |
 | --- | --- | --- | --- | --- |
 | 1 | `titles` | Titles: numbers, names, what each can do | live | |
-| 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live | per-title settings on the profile |
+| 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live; Halo 2 and Halo 3 looks kept on the profile ([appearance sync](#appearance-sync)) | Halo 1's colors on the profile |
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
 | 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title (no activity sent yet) | presence without a game ("Halo 2 · Campaign") |
-| 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title; a friend in another title reads "Playing <title>"; joining a friend from Halo 2's FRIENDS goes through the invite join; Halo 2's squad is a party (`delta_party.h`): a party keeps its leader's title, friends' rows show a friend's party, and members follow the leader's lobby through Halo 2's invite join | messages; Halo 3's lobby as a party |
+| 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title; a friend in another title reads "Playing <title>"; joining a friend from Halo 2's FRIENDS goes through the invite join; Halo 2's squad is a party (`delta_party.h`): a party keeps its leader's title, friends' rows show a friend's party, and members follow the leader's lobby through Halo 2's invite join | Halo 3's lobby as a party |
 | 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | live in the game: it reads a signed set when the site has one (none yet), its message of the day and tips on the main menu (Halo CE on the Guide's toast, Halo 2 in its own style) | each title's readers of the JSON kinds |
 | 8 | `playlists` | Playlists | live: FIND GAME's Halo CE playlists; a dedicated server's playlist in its lobby | playlists v2 (types, parties, guests, skill range, vetoes, game sets) |
-| 9 | `stats` | Stats and carnage reports | live: Halo CE's reports; Project Ark's say their title | per title and playlist records |
+| 9 | `stats` | Stats and carnage reports | live: Halo CE's reports; Halo 2's and Halo 3's say their title and carry their own carnage report on each line (their medals; Halo 2's best spree, head shots and time alive); each title keeps its own service record | per playlist records |
 | 10 | `ratings` | Ranks and ratings | not yet | |
 | 11 | `bans` | Network-wide matchmaking bans, with reason texts | not yet (servers keep their own bans) | |
-| 12 | `inbox` | Messages, clans in the menus, mutes on the profile, reviews as reports | not yet | |
+| 12 | `inbox` | Messages, clans in the menus, mutes on the profile, reviews as reports | messages: friend requests, game invites, party invites and clan recruits in one list with an unread count (Halo 2's MESSAGES on XBOX LIVE); text only. Clans (`delta_clans.h`): the roster with ranks, create, recruit, promote, demote, kick, hand over and leave (Halo 2's CLAN on XBOX LIVE), and the tag before a verified player's name in Halo 2's lobby | voice messages, mutes on the profile, Halo 3's clan screens, clan playlists |
 | 13 | `file_share` | File share: slots and quota for films, clips, screenshots, variants, Forge layouts | not yet | |
 | 14 | `achievements` | Achievements as per-title badges | not yet | |
 
@@ -99,6 +99,28 @@ of a planned service (and anything under it) answers 501 with
 `{"error": "<the not_yet line>", "reason": "not_yet", "service": "<key>"}`;
 an unknown path still answers 404. `version` changes only if the shape
 does; new members may be added and readers skip what they don't know.
+
+## Appearance sync
+
+Each title's look is kept on the Delta profile, so it comes back on any
+device the profile signs in on (delta_services/delta_appearance.c, and
+game/halo2/appearance_sync.c for Halo 2 and Halo 3).
+
+- **On the device** it stays where it is: the profile's `titles.txt`
+  (Halo 2's `appearance`, Halo 3's `model`, `armor`, `colors` and
+  `emblem`), plus `synced <serial>` and `edited 1` per title.
+- **On the site** one look per profile and title, with a serial:
+  `POST /v1/game/appearance` with the copy's key or device token. `{}`
+  reads every title's `{"title", "serial", "look"}`; `{"title",
+  "base_serial", "look"}` saves one, taken only on the site's current
+  serial (409 with the newer look otherwise, which wins).
+- An edit is kept at once and goes up a few seconds later. Looks are read
+  again every few minutes in the menus, and one that arrives while a menu
+  is open shows there at once. No profile, no Delta profile or internet
+  play off: nothing is sent, and the edits wait.
+- Looks are public, like a gamercard (`/v1/profiles/<id>`'s `looks`).
+- Nothing changes on any wire: in a match the host still decides, and
+  Halo 1's requests are as they were.
 
 ## Game files
 
