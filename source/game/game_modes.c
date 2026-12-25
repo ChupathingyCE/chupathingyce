@@ -554,8 +554,10 @@ static void infection_new_map(void)
 
 	csmemset(&infection_globals, 0, sizeof(infection_globals));
 	/* (never on a Halo 2 or Halo 3 level, whose own game types these are not) */
+#ifdef HALO_HALO2
 	if (halo2_mode_active())
 		return;
+#endif
 	infection_globals.playing = TRUE;
 	infection_globals.ball_definition = get_ball_definition_index();
 	infection_globals.told_phase = NONE;
@@ -1178,8 +1180,10 @@ long game_mode_builtin_named(
 		return NONE;
 	/* (Halo 3 mode has an Infection of its own under the name:
 	port/linux/game/halo2/h3_gametypes.c) */
+#ifdef HALO_HALO2
 	if (halo2_mode_active() && !csstrcmp(name, "infection"))
 		return NONE;
+#endif
 	for (index = 0; index < NUMBER_OF_GAME_MODE_BUILTINS; index++)
 	{
 		if (!csstrcmp(name, game_mode_builtins[index].name))
