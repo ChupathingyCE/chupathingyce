@@ -19,6 +19,7 @@ a pad held as a player would hold it.
     cmd TEXT                 a main.c test command now ("@weapon 0 smg" ...)
     spawn NAME [DIST]        the vehicle tag NAME made DIST wu ahead (default 4)
     face DEG                 the player's look turned to DEG (world yaw)
+    lookdummy [DEG]          the player's look on the dummy (DEG to its left)
     vhurt POINTS             POINTS off the body of the vehicle he sits in
     vkill                    the vehicle he sits in destroyed (its body to 0)
     say TEXT                 a log line
@@ -737,6 +738,15 @@ static void probe_command(long tick, long unit_index, char const *text)
 			look.i = dummy->object.bounding_sphere_center.x - eye.x;
 			look.j = dummy->object.bounding_sphere_center.y - eye.y;
 			look.k = dummy->object.bounding_sphere_center.z - eye.z;
+			/* (lookdummy DEG: that many degrees to the left of him, level) */
+			real turn = (real)atof(text + used) * 0.0174532925f;
+
+			if (turn != 0.0f)
+			{
+				real i = look.i * cosf(turn) - look.j * sinf(turn), j = look.i * sinf(turn) + look.j * cosf(turn);
+
+				look.i = i, look.j = j;
+			}
 			if (normalize3d(&look) > 0.0f)
 				player_control_set_facing(0, &look);
 		}
