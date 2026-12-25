@@ -22,9 +22,11 @@ dialog: the shared choice dialog (CAMPAIGN OPTIONS) the friends list and
 the messages use. The site keeps the clan and says what a rank may do; a
 refusal shows in the game's error dialog, in the site's words.
 
-The tag shows before a player's name in the pregame lobby when the
-player shows it (their public card's, the same "[TAG] Name" the
-scoreboard of Halo 1 draws - profile_names.c -): h2_menu_clans_lobby_name.
+The tag shows before a player's name in the pregame lobby for a player
+whose Delta name is verified (Delta Peer's identity: they share their
+profile, SHARE MY PROFILE) and who shows their tag: their public card's,
+the same "[TAG] Name" the scoreboard of Halo 1 draws - profile_names.c -
+(h2_menu_clans_lobby_name). An unverified name never wears a tag.
 
 Included by h2_menu.c after h2_menu_messages.inc: it uses the friends
 list's statics, and keeps the clans in their own file.
@@ -512,14 +514,27 @@ boolean profile_names_player(long player_index, wchar_t *name, long size);
 static boolean h2_menu_clans_lobby_name(long player_index, char *name, size_t size)
 {
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+	static char said[16][32];
 	wchar_t shown[32];
+	char text[32];
+	boolean found;
 	size_t k;
 
-	if (size < 8 || !profile_names_player(player_index, shown, (long)NUMBEROF(shown)) || shown[0] != '[')
+	if (size < 8)
 		return FALSE;
-	for (k = 0; k < size - 1 && shown[k]; k++)
-		name[k] = shown[k] < 0x80 ? (char)shown[k] : '?';
-	name[k] = 0;
+	found = profile_names_player(player_index, shown, (long)NUMBEROF(shown));
+	for (k = 0; found && k < sizeof(text) - 1 && shown[k]; k++)
+		text[k] = shown[k] < 0x80 ? (char)shown[k] : '?';
+	text[found ? k : 0] = 0;
+	/* (told once as it changes: who a row shows as) */
+	if (player_index >= 0 && player_index < (long)NUMBEROF(said) && strcmp(said[player_index], found ? text : "-"))
+	{
+		snprintf(said[player_index], sizeof(said[0]), "%s", found ? text : "-");
+		platform_log("h2 lobby: row %ld: %s", player_index, found ? text : "by its game name");
+	}
+	if (!found || text[0] != '[')
+		return FALSE;
+	snprintf(name, size, "%s", text);
 	return TRUE;
 #else
 	(void)player_index;
