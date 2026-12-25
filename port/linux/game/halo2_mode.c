@@ -1034,6 +1034,15 @@ int halo2_mode_title_of_map(
 {
 	/* (a map of both, zanzibar, is this copy's own title's in Halo 3 mode,
 	else Halo 2's) */
+#ifdef HALO_HALO2
+	/* (a Halo 3 campaign level: a network co-op game's, h3_coop.c) */
+	{
+		extern boolean h3_coop_campaign_level(char const *map_name);
+
+		if (halo2_mode_game() == 3 && h3_coop_campaign_level(map_name))
+			return 3;
+	}
+#endif
 	if (halo2_mode_game() == 3)
 		return halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 :
 			halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 : 0;
@@ -2945,8 +2954,10 @@ boolean halo2_mode_join_refused(
 		/* (Halo 2: a campaign level, a network co-op game's, whose file is
 		in the player's Halo 2 files) */
 		extern long h2_campaign_level_index(char const *map_name);
-		boolean campaign = game == 2 && map_name && h2_campaign_level_index(map_name) != NONE &&
-			halo2_mode_map_installed(map_name);
+		extern boolean h3_coop_campaign_level(char const *map_name);
+		/* (Halo 3 likewise: one of its missions, in the player's Halo 3 files - h3_coop.c) */
+		boolean campaign = ((game == 2 && map_name && h2_campaign_level_index(map_name) != NONE) ||
+			(game == 3 && h3_coop_campaign_level(map_name))) && halo2_mode_map_installed(map_name);
 
 		if (map_name && map_name[0] && !campaign && !halo2_mode_multiplayer_map(map_name))
 		{
@@ -3042,6 +3053,31 @@ void halo3_mode_update(
 	h3_water_update();
 #endif
 }
+
+/* (game.c, each tick of a network co-op joiner, which runs no scripts - only
+the host does, and with them Halo 3's campaign, AI, kill volumes and
+automatic turrets: halo3_mode_update) a Halo 3 level's own updates a
+multiplayer game's joiner runs too: equipment, vehicles' stalls, water; and
+the co-op log (h3_coop.c) */
+#ifdef HALO_HALO2
+void halo3_mode_coop_client_update(
+	void)
+{
+	void h3_equipment_update(void);
+	void h3_vehicle_stall_update(void);
+	void h3_water_update(void);
+	void h3_coop_client_update(void);
+	void hud1_zoom_tick(void);
+
+	if (!halo3_mode_active())
+		return;
+	hud1_zoom_tick();
+	h3_equipment_update();
+	h3_vehicle_stall_update();
+	h3_water_update();
+	h3_coop_client_update();
+}
+#endif
 
 #ifdef HALO_HALO2
 /* (h3_campaign.c's cinematic frame bursts, HALO_H3_CINEMATIC_BURST: Ark's

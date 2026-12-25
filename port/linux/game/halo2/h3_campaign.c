@@ -34,6 +34,7 @@ a starting location of the squad in bits 16..28), the index below.
 #include "h3_auto_turret.h"
 #include "h3_vehicle_stall.h"
 boolean h3_spec_rules(void);
+boolean network_coop_active(void);
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -6765,6 +6766,16 @@ static void mission_won_update(void)
 	run_event("next", "%s won: the next mission, %s", h3s.map, next);
 	platform_log("h3 campaign: %s won: the next mission, %s, is loaded", h3s.map, next);
 	h3_memory_report("the mission won, the next asked for");
+	/* (a network co-op game's host: every machine back to the lobby with the next mission set there, as this
+	engine's co-op round won does - a level change here alone would leave the joiners on the old one) */
+	if (network_coop_active() && game_connection() == _game_connection_network_server)
+	{
+		void network_game_server_port_cooperative_won(char const *next_map);
+
+		platform_log("h3 campaign: network co-op: %s won: the lobby with %s next", h3s.map, level);
+		network_game_server_port_cooperative_won(level);
+		return;
+	}
 	main_set_map_name(level);
 }
 

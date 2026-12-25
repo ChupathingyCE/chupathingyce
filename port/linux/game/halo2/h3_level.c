@@ -30896,7 +30896,7 @@ part_sandbox_done:
 					/* (co-op - more than one local player, or a network co-op game -: after the Chief's, the first
 					location of each co-op player - 1 to 3 at 0x16 - at the first Chief's insertion point (0x14), else
 					at any. Alone, the Chief's only, as before) */
-					boolean coop = !ng->multiplayer && !h3_odst && h3_coop_wanted();
+					boolean coop = !ng->multiplayer && !h3_odst && h3_coop_level_wanted();
 					unsigned char coop_start[H3_COOP_MAXIMUM_PLAYERS][0x18];
 					boolean coop_found[H3_COOP_MAXIMUM_PLAYERS] = { FALSE }, coop_matched[H3_COOP_MAXIMUM_PLAYERS] = { FALSE };
 					short first_insertion = NONE, slot;

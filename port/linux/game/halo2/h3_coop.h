@@ -17,6 +17,10 @@ struct player_starting_location;
 /* whether a mission is played in co-op: more than one local player, or a
 network co-op game (asked before the level is made, and while it plays) */
 boolean h3_coop_wanted(void);
+/* (h3_level.c, a campaign level being made) whether its co-op players' starting
+locations are kept: co-op wanted, or any network game (its level a campaign
+level: network co-op) */
+boolean h3_coop_level_wanted(void);
 /* the same, on a Halo 3 campaign level (not multiplayer, not Firefight) */
 boolean h3_coop_active(void);
 /* how many play: 1 alone */
@@ -28,10 +32,16 @@ long h3_coop_player_unit(short slot);
 /* the slot of a player: NONE if not one of the first four */
 short h3_coop_player_slot(long player_index);
 
+/* whether a map is one of Halo 3's campaign missions, in Halo 3 mode (a
+network co-op game's level: its path levels\solo\<name>\<name>, or its name) */
+boolean h3_coop_campaign_level(char const *map_name);
+
 /* the campaign lobby (h3_menu.c): controllers 2 to 4 join with A or START and
 leave with B while it is up; the count it starts a mission with */
 void h3_coop_lobby_update(boolean campaign_lobby);
 short h3_coop_lobby_count(void);
+/* the controllers joined (bit n: controller n), the first's not among them */
+unsigned h3_coop_lobby_controllers(void);
 /* a mission started from the lobby: player_spawn_count and each local
 player's controller set for it; alone (START SOLO GAME) one player */
 void h3_coop_lobby_start(void);
@@ -51,5 +61,7 @@ boolean h3_coop_spawn_spread(long player_index, struct player_starting_location 
 
 /* (h3_campaign.c, each tick of a mission) each co-op player's deaths and new bodies logged */
 void h3_coop_update(void);
+/* (halo2_mode.c, each tick of a network co-op joiner: no scripts run there) */
+void h3_coop_client_update(void);
 
 #endif

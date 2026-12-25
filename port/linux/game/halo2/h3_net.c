@@ -290,6 +290,17 @@ static void game_apply(void)
 		platform_log("h3 net: %s is not installed here", h3n.game.map);
 		return;
 	}
+	/* (the campaign lobby's mission: the level and its co-op settings, as this engine's Map screen sets a campaign
+	level - its game network co-op, h3_coop.c) */
+	if (h3n.game.coop)
+	{
+		extern boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty);
+
+		h3n.game_set = ui_widget_port_cooperative_level_choose(h3n.game.map, h3n.game.difficulty);
+		platform_log("h3 net: the lobby's game: %s as network co-op, difficulty %d%s", h3n.game.map, (int)h3n.game.difficulty,
+			h3n.game_set ? "" : " - refused");
+		return;
+	}
 	main_set_multiplayer_map_name(h3n.game.map);
 	network_game_server_change_map_name(server, h3n.game.map);
 	memset(&variant, 0, sizeof(variant));
@@ -372,7 +383,23 @@ boolean h3_net_start(void)
 	if (!h3n.game_set)
 		game_apply();
 	if (!h3n.player_added)
+	{
 		h3n.player_added = network_game_client_add_player(global_network_game_client_get(), 0);
+		/* (a mission hosted from the campaign lobby: the controllers joined there play too, split screen on this machine -
+		h3_coop.c) */
+		if (h3n.player_added && h3n.game.coop)
+		{
+			unsigned h3_coop_lobby_controllers(void);
+			unsigned joined = h3_coop_lobby_controllers();
+			short controller;
+
+			for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+			{
+				if ((joined & (1u << controller)) && network_game_client_add_player(global_network_game_client_get(), controller))
+					platform_log("h3 net: controller %d's player added (split screen on this machine)", (int)controller + 1);
+			}
+		}
+	}
 	platform_log("h3 net: START GAME (%s): %s on %s", mode_name(h3n.mode), h3n.game.variant, h3n.game.map);
 	/* (a lobby back from a game: this engine's main menu, which every machine passes through after a game, holds a
 	hosted game's countdown for its own lobby screen - network_game_reset_to_pregame_ui -, which held the second START

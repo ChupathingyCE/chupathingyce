@@ -39,6 +39,9 @@ player's number is the first local player's, and the count is one.
 #include "main/main.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
+#include "objects/object_types.h"
+#include "units/units.h"
+#include "scenario/scenario.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 
@@ -49,6 +52,8 @@ player's number is the first local player's, and the count is one.
 void platform_log(char const *format, ...);
 boolean network_coop_active(void);
 boolean h3_menu_scene(void);
+boolean halo3_mode_active(void);
+boolean halo3odst_mode_active(void);
 
 /* how far behind its first player a player with no starting location of its
 own starts, a row for each (world units: a little more than a biped's width).
@@ -74,6 +79,13 @@ static struct
 boolean h3_coop_wanted(void)
 {
 	return player_spawn_count > 1 || network_coop_active();
+}
+
+boolean h3_coop_level_wanted(void)
+{
+	/* (a network game's campaign level: network co-op - network_coop_active asks the scenario, not yet the one being
+	made) */
+	return h3_coop_wanted() || game_connection() == _game_connection_network_server || game_connection() == _game_connection_network_client;
 }
 
 boolean h3_coop_active(void)
@@ -143,6 +155,37 @@ short h3_coop_player_slot(long player_index)
 	return NONE;
 }
 
+/* ---------- network co-op */
+
+/* the campaign's missions (Halo 3's levels\solo) */
+static char const *const h3_coop_missions[] =
+{
+	"005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc",
+	"120_halo", "130_epilogue",
+};
+
+boolean h3_coop_campaign_level(char const *map_name)
+{
+	char const *file;
+	size_t length;
+	short k;
+
+	if (!map_name || !halo3_mode_active() || halo3odst_mode_active())
+		return FALSE;
+	/* (the level's own path, levels\solo\<name>\<name>, or its file's name) */
+	file = strrchr(map_name, '\\');
+	file = file ? file + 1 : map_name;
+	length = strlen(file);
+	if (length > 4 && !strcmp(file + length - 4, ".map"))
+		length -= 4;
+	for (k = 0; k < (short)NUMBEROF(h3_coop_missions); k++)
+	{
+		if (strlen(h3_coop_missions[k]) == length && !strncmp(file, h3_coop_missions[k], length))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* ---------- the campaign lobby */
 
 static short h3_coop_forced_count(void)
@@ -191,6 +234,11 @@ void h3_coop_lobby_update(boolean campaign_lobby)
 		}
 		h3_coop.held[controller] = now;
 	}
+}
+
+unsigned h3_coop_lobby_controllers(void)
+{
+	return h3_coop.joined;
 }
 
 short h3_coop_lobby_count(void)
@@ -348,6 +396,42 @@ boolean h3_coop_spawn_spread(long player_index, struct player_starting_location 
 
 /* ---------- what happens to each player (the log) */
 
+/* (network co-op, every 10 s of game time) what this machine has of the
+level: bipeds alive, those with no player (the AI's), vehicles, the structure
+BSP - the host's and a joiner's lines compared show what reaches the joiner */
+static void h3_coop_census(char const *who)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long bipeds = 0, others = 0, vehicles = 0;
+
+	if (game_time_get() % 300 != 0)
+		return;
+	object_iterator_new(&iterator, _object_mask_biped | _object_mask_vehicle, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		if (object->object.type == _object_type_vehicle)
+		{
+			vehicles++;
+			continue;
+		}
+		if (TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			continue;
+		bipeds++;
+		if (((struct unit_datum *)object)->unit.player_index == NONE)
+			others++;
+	}
+	platform_log("h3 coop: %s at game tick %ld: %ld bipeds alive (%ld not players), %ld vehicles, structure BSP %d", who, game_time_get(), bipeds,
+		others, vehicles, (int)global_structure_bsp_index_get());
+}
+
+void h3_coop_client_update(void)
+{
+	if (!h3_level_direct_loaded() || !network_coop_active())
+		return;
+	h3_coop_census("a joiner");
+}
+
 void h3_coop_update(void)
 {
 	static long was[H3_COOP_MAXIMUM_PLAYERS] = { NONE, NONE, NONE, NONE };
@@ -356,6 +440,8 @@ void h3_coop_update(void)
 
 	if (!h3_coop_active())
 		return;
+	if (network_coop_active())
+		h3_coop_census("the host");
 	if (scenario_seen != global_scenario_get())
 	{
 		scenario_seen = global_scenario_get();
