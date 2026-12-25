@@ -2828,7 +2828,9 @@ static void h3_team_colours_update(void)
 
 /* ---------- the level's own effects */
 
-enum { H3E_LEVEL_EFFECTS = 128 };
+/* (512: Halo 3: ODST's hub has 161 effect scenery placements of one to three effects each, made by its scripts a
+folder at a time) */
+enum { H3E_LEVEL_EFFECTS = 512 };
 
 static struct
 {
@@ -2840,6 +2842,9 @@ static struct
 		real_point3d point;
 		real_vector3d forward;
 		long tag, effect;
+		/* (one a script makes: its object name's index and its editor folder; waits until it is made) */
+		short object_name, folder;
+		boolean waits;
 	} places[H3E_LEVEL_EFFECTS];
 } h3e_level;
 
@@ -2859,7 +2864,67 @@ void h3_level_effect_add(char const *effect, float const point[3], float const f
 	h3e_level.places[i].point.x = point[0], h3e_level.places[i].point.y = point[1], h3e_level.places[i].point.z = point[2];
 	h3e_level.places[i].forward.i = forward[0], h3e_level.places[i].forward.j = forward[1], h3e_level.places[i].forward.k = forward[2];
 	h3e_level.places[i].tag = h3e_level.places[i].effect = NONE;
+	h3e_level.places[i].object_name = h3e_level.places[i].folder = NONE;
+	h3e_level.places[i].waits = FALSE;
 	h3e_level.count++;
+}
+
+void h3_level_effect_add_scripted(char const *effect, float const point[3], float const forward[3], long object_name, long folder)
+{
+	long i = h3e_level.count;
+
+	h3_level_effect_add(effect, point, forward);
+	if (h3e_level.count == i)
+		return;
+	h3e_level.places[i].object_name = (short)object_name;
+	h3e_level.places[i].folder = (short)folder;
+	h3e_level.places[i].waits = TRUE;
+}
+
+void h3_level_effects_scripted(long object_name, long folder, boolean made)
+{
+	long i, changed = 0;
+
+	for (i = 0; i < h3e_level.count; i++)
+	{
+		if (h3e_level.places[i].object_name == NONE && h3e_level.places[i].folder == NONE)
+			continue;
+		if ((object_name != NONE && h3e_level.places[i].object_name == object_name) || (folder != NONE && h3e_level.places[i].folder == folder))
+		{
+			changed += h3e_level.places[i].waits == made;
+			h3e_level.places[i].waits = !made;
+		}
+	}
+	if (changed && !h3e_setting_off("HALO_H3_LEVEL_FX"))
+		platform_log("h3 level: %ld of the level's effect scenery %s by a script (object name %ld, folder %ld)", changed,
+			made ? "made" : "destroyed", object_name, folder);
+}
+
+boolean h3_level_effect_forward_near(float const point[3], float distance, float forward[3])
+{
+	long i, nearest = NONE;
+	real least = distance * distance, length;
+	real_vector3d const *way;
+
+	for (i = 0; i < h3e_level.count; i++)
+	{
+		real_point3d const *at = &h3e_level.places[i].point;
+		real d;
+
+		if (h3e_level.places[i].waits)
+			continue;
+		d = (point[0] - at->x) * (point[0] - at->x) + (point[1] - at->y) * (point[1] - at->y) + (point[2] - at->z) * (point[2] - at->z);
+		if (d <= least)
+			least = d, nearest = i;
+	}
+	if (nearest == NONE)
+		return FALSE;
+	way = &h3e_level.places[nearest].forward;
+	length = square_root(way->i * way->i + way->j * way->j + way->k * way->k);
+	if (!(length > 0.0001f))
+		return FALSE;
+	forward[0] = way->i / length, forward[1] = way->j / length, forward[2] = way->k / length;
+	return TRUE;
 }
 
 /* each played again as it ends, for as long as the level is */
@@ -2884,6 +2949,8 @@ static void h3e_level_effects_update(void)
 	}
 	for (i = 0; i < h3e_level.count; i++)
 	{
+		if (h3e_level.places[i].waits)
+			continue;
 		if (h3e_level.places[i].tag != NONE && (h3e_level.places[i].effect == NONE || !datum_try_and_get(effect_data, h3e_level.places[i].effect)))
 			h3e_level.places[i].effect = effect_new_unattached_from_markers(h3e_level.places[i].tag, NONE, NULL, 1, markers,
 				&h3e_level.places[i].point, &h3e_level.places[i].forward, 1.0f, 1.0f, NULL, NULL, FALSE);
@@ -3348,6 +3415,30 @@ void h3_level_effect_add(char const *effect, float const point[3], float const f
 	(void)effect;
 	(void)point;
 	(void)forward;
+}
+
+void h3_level_effect_add_scripted(char const *effect, float const point[3], float const forward[3], long object_name, long folder)
+{
+	(void)effect;
+	(void)point;
+	(void)forward;
+	(void)object_name;
+	(void)folder;
+}
+
+void h3_level_effects_scripted(long object_name, long folder, boolean made)
+{
+	(void)object_name;
+	(void)folder;
+	(void)made;
+}
+
+boolean h3_level_effect_forward_near(float const point[3], float distance, float forward[3])
+{
+	(void)point;
+	(void)distance;
+	(void)forward;
+	return FALSE;
 }
 
 long h3_equipment_blast(struct h3_cache *cache, long model_tag)

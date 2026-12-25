@@ -139,7 +139,7 @@ static const char *const game_set_folders[3][3] =
 {
 	{ HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER },
 	{ HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER },
-	{ HALO3ODST_FILES_FOLDER, NULL, NULL },
+	{ HALO3ODST_FILES_FOLDER, HALO3ODST_FILES_FOLDER_XBOX360, NULL },
 };
 static const char *const game_mcc_folders[3] = {HALO2_FILES_MCC_FOLDER, HALO3_FILES_MCC_FOLDER, HALO3ODST_FILES_MCC_FOLDER};
 static const char *const game_names[3] = {"halo2: the player's Halo 2", "halo3: the player's Halo 3",
@@ -195,16 +195,16 @@ static int is_folder(const char *path)
 	return posix_stat(path, &information) == 0 && (information.flags & _posix_file_is_directory);
 }
 
-/* the kind (content_map_kind_of) of the folder's shared.map, or
-CONTENT_MAP_KIND_UNKNOWN when it has none or it is no cache file */
-static int shared_map_kind(const char *folder)
+/* the kind (content_map_kind_of) of a map of the folder, or
+CONTENT_MAP_KIND_UNKNOWN when it has none of that name or it is no cache file */
+static int map_kind(const char *folder, const char *name)
 {
 	static unsigned char header[CONTENT_MAP_KIND_HEADER_SIZE];
 	char on_disk[256], path[STEAM_WORKSHOP_PATH_SIZE];
 	FILE *file;
 	size_t got;
 
-	if (!posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)) ||
+	if (!posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk)) ||
 		snprintf(path, sizeof(path), "%s/%s", folder, on_disk) >= (int)sizeof(path) || !(file = fopen(path, "rb")))
 	{
 		return CONTENT_MAP_KIND_UNKNOWN;
@@ -212,6 +212,12 @@ static int shared_map_kind(const char *folder)
 	got = fread(header, 1, sizeof(header), file);
 	fclose(file);
 	return content_map_kind_of(header, got, NULL);
+}
+
+/* the folder's shared.map's, which tells its set of files */
+static int shared_map_kind(const char *folder)
+{
+	return map_kind(folder, "shared.map");
 }
 
 /* whether a folder holds the game's maps: its shared.map is that game's
@@ -260,7 +266,10 @@ textures there; the Xbox's maps carry their own) */
 static void missing_of(int game, const char *folder, char *missing, size_t size)
 {
 	missing[0] = 0;
-	if (!has_file(folder, "mainmenu.map"))
+	/* (Halo 3's: one of the folder's own set, its shared.map's. The disc's
+	mainmenu.map in a folder of MCC's files is not the menu of MCC's maps,
+	and the game does not use it: halo2_mode.c) */
+	if (!has_file(folder, "mainmenu.map") || (game != 0 && map_kind(folder, "mainmenu.map") != shared_map_kind(folder)))
 		snprintf(missing, size, "mainmenu.map");
 	if (game == 0 && shared_map_kind(folder) == CONTENT_MAP_KIND_HALO2_MCC && !has_file(folder, "textures.dat"))
 	{

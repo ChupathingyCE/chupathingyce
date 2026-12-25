@@ -49,6 +49,7 @@ enum
 {
 	_h3t4_plain = 1,
 	_h3t4_terrain,
+	_h3t4_sky,                         /* a sky layer's maps past its base (h3_sky_maps.inc): slots 1, 2; slot 0 the base's offset */
 };
 
 /* a texture of the store */
@@ -102,6 +103,9 @@ struct h3t4_record
 	boolean hidden;                    /* a blended sandbox material drawn opaque by the sandbox: not drawn (h3_obj8.inc) */
 	float change_default[4][3];
 	unsigned char change_from_material[4];   /* change_default[i] the material's own constant */
+	/* (a sky layer: h3_sky_maps.inc) its atmosphere (0 none, 1 laid over, 2 added), its colour by its alpha, its alpha 1 */
+	unsigned char sky_air;
+	boolean sky_added, sky_alpha_one;
 };
 
 /* a substitute: one of the make's bitmaps made again (decoded, resized, encoded: bitmap_made) kept as it was read -

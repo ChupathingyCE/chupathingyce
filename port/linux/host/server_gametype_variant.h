@@ -5,7 +5,7 @@ Game type files (server_config.h's struct server_gametype) as the game's own
 gametypes: a base's variant and PC options with a file's settings given to
 them, and back. The dedicated server plays its admin/gametypes files by
 them (server_admin.c), and the game hosts and saves the player's (its save
-folder's gametypes/, port/linux/game/gametype_files.c) by the same code, so
+folder's gametypes/, port/common/content/game/gametype_files.c) by the same code, so
 a file means the same game wherever it is played.
 */
 

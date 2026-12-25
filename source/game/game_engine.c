@@ -4418,6 +4418,11 @@ static void game_engine_rasterize_time_left(
 	return;
 }
 
+HALO2(int h2_hud_scores_open(long player_index); real h2_hud_scores_rate(void);
+/* (h2_hud.c) how open a local player's scoreboard is, 0 to 1: Halo 2 draws no HUD once it is open */
+real game_engine_scores_open_fraction(short local_player_index)
+{ return local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS ? game_engine_globals.hud_message_timers[local_player_index] : 0.0f; })
+
 /* port: display.auto_scoreboard ("off", the default; "dead"; "always"):
 whether the scoreboard shows for this player without its button held. Only
 this machine's drawing: "dead" while the player waits to respawn (no unit,
@@ -4484,21 +4489,24 @@ static void game_engine_post_rasterize_in_game(
 	if (game_engine && player && shadowrun_mode_active())
 		shadowrun_buy_menu_rasterize((short)local_player_index);
 
+	/* (port: a Halo 2 level's dead player's line, at the view's bottom, h2_hud.c) */
+	HALO2(if (game_engine && player) { int h2_hud_draw_status(short local_player_index, long player_index); h2_hud_draw_status((short)local_player_index, player_index); })
 	gamepad = input_get_gamepad_state(local_player_index);
 	fade = game_engine_globals.hud_message_timers[local_player_index];
-	/* (port: or shown without the button, display.auto_scoreboard) */
+	/* (port: or shown without the button, display.auto_scoreboard; on a
+	Halo 2 level also as Halo 2 opens it, h2_hud.c) */
 	if ((!gamepad ||
 		!gamepad->buttons[_gamepad_binary_button_back]) &&
 		(!game_engine || game_engine_globals.postgame_state != game_engine_mode_postgame_delay) &&
-		!game_engine_auto_scoreboard(player))
+		!game_engine_auto_scoreboard(player) HALO2(&& !h2_hud_scores_open(player_index)))
 	{
 		/* a frame is no longer a tick (render_interpolation.c): fade in half
-		a second, not in 15 frames */
-		fade -= 0.06666667f * main_get_seconds_elapsed() * TICKS_PER_SECOND;
+		a second, not in 15 frames (port: a Halo 2 level's in its own time) */
+		fade -= 0.06666667f * main_get_seconds_elapsed() * TICKS_PER_SECOND HALO2(* h2_hud_scores_rate());
 	}
 	else
 	{
-		fade += 0.06666667f * main_get_seconds_elapsed() * TICKS_PER_SECOND;
+		fade += 0.06666667f * main_get_seconds_elapsed() * TICKS_PER_SECOND HALO2(* h2_hud_scores_rate());
 	}
 
 	fade = PIN(fade, 0.0f, 1.0f);
