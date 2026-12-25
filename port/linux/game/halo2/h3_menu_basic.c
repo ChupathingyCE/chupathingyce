@@ -50,6 +50,7 @@ interface font.
 #include "h3_level.h"
 #include "h3_net.h"
 #include "h3_survival.h"
+#include "h3_coop.h"
 #include "main/main.h"
 #include "halo2_mode.h"
 #include "mpbots.h"
@@ -600,6 +601,12 @@ static void odst_start(char const *file, boolean firefight, short insertion, cha
 
 	snprintf(level, sizeof(level), "levels\\atlas\\%s\\%s", file, file);
 	h3_survival_pick(firefight, insertion);
+	/* (the campaign: a local player for the first controller and each one joined on CAMPAIGN's screen - split screen
+	co-op, h3_coop.c -; Firefight one, as before) */
+	if (firefight)
+		h3_coop_solo_start();
+	else
+		h3_coop_lobby_start();
 	platform_log("h3 menu: basic: ODST %s: %s (%s)", firefight ? "FIREFIGHT" : "CAMPAIGN", level, title);
 	main_set_difficulty(_game_difficulty_level_normal);
 	main_set_map_name(level);
@@ -2083,6 +2090,8 @@ void h3_menu_basic_update(void)
 	}
 	if (basic.declined)
 		return;
+	/* (ODST's CAMPAIGN screen: controllers 2 to 4 join and leave, h3_coop.c) */
+	h3_coop_lobby_update(halo3odst_mode_active() && basic.screen == _basic_screen_campaign);
 	if (!was_on)
 	{
 		/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are
@@ -2434,6 +2443,15 @@ int h3_menu_basic_draw(void const *bounds)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No campaign levels in your ODST files.");
 		list_draw(x, y, 260.0f, basic.odst_level_count, focus, odst_level_row);
 		text_draw(FALSE, 10.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Each level starts from its beginning, on Normal.");
+		/* (split screen co-op: who plays, h3_coop.c) */
+		{
+			char line[96];
+			short players = h3_coop_lobby_count();
+
+			snprintf(line, sizeof(line), players > 1 ? "%d players, split screen." : "1 player.", (int)players);
+			text_draw(FALSE, 10.0f, 340.0f, y + 22.0f, UI_ALIGN_LEFT, BASIC_WHITE, line);
+			text_draw(FALSE, 10.0f, 340.0f, y + 38.0f, UI_ALIGN_LEFT, BASIC_DIM, "Controllers 2 to 4: A to join, B to leave.");
+		}
 		break;
 	case _basic_screen_firefight:
 		if (!basic.odst_arena_count)
