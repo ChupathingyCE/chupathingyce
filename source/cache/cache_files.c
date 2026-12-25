@@ -239,6 +239,8 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
 
+#endif /* HALO_CUSTOM_EDITION: TAG_CACHE_FILL is every build's */
+
 /* port: the tag cache filled with 0xCD before a map's tags and around its
 structure bsps. Halo 3 mode's tag cache in the 64-bit desktop clients is
 larger than most of its levels need, and filled whole it would all be
@@ -256,6 +258,7 @@ fills it as a build without them does */
 #else
 #define TAG_CACHE_FILL(tag_cache, start, size) csmemset(start, 0xCD, size)
 #endif
+#ifdef HALO_CUSTOM_EDITION
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/common/content/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
