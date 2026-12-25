@@ -907,6 +907,15 @@ H2_ALIGN boolean h2_animation_blocks_decode(struct h2_animation_pose *poses, uns
 		codec_decode(&out, data + static_size, animated_size, flags + static_flags_size, animated_flags_size / 3, node_count, map, NULL);
 }
 
+/* whether an animation of this type takes its static data: not an
+overlay (Halo 2's animation_sample_clip_nodes samples the static data of
+a base animation; an overlay's nodes it does not animate are left as the
+pose under it). HALO_H2_OVERLAY_STATIC=1: an overlay's too, as before */
+H2_ALIGN static boolean static_data_used(short type)
+{
+	return type != ANIMATION_OVERLAY || HALO_ENV_ONCE("HALO_H2_OVERLAY_STATIC");
+}
+
 /* an animation of a graph (graph's index into the graph's list) decoded,
 its nodes the model's, the nodes it does not set at defaults (NULL: rest) */
 H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long index, struct decoded *out)
@@ -980,7 +989,11 @@ H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long i
 			}
 		}
 	}
-	if ((dd && !codec_decode(out, d, dd, d + dd + comp, sf ? sf / 3 : af / 3, j->node_count, j->node_to_model,
+	/* (an overlay's static data left out: Halo 2 samples it for a base
+	animation alone - an overlay is its animated data over the pose under
+	it, the decompilation's animation_sample_clip_nodes; here its static
+	data was added as a change too - static_data_used) */
+	if ((dd && static_data_used(out->type) && !codec_decode(out, d, dd, d + dd + comp, sf ? sf / 3 : af / 3, j->node_count, j->node_to_model,
 			graph->report.codec_counts)) ||
 		!codec_decode(out, d + dd, comp, d + dd + comp + sf, af / 3, j->node_count, j->node_to_model, graph->report.codec_counts))
 	{
@@ -4026,7 +4039,8 @@ H2_ALIGN boolean h2_animation_source_decode(struct h2_animation_source const *s,
 			p->scale = 1.0f;
 		}
 	}
-	return (!s->dd || codec_decode(&out, d, s->dd, d + s->dd + s->comp, s->sf ? s->sf / 3 : s->af / 3, s->node_count, s->map, NULL)) &&
+	return (!s->dd || !static_data_used(s->type) ||
+			codec_decode(&out, d, s->dd, d + s->dd + s->comp, s->sf ? s->sf / 3 : s->af / 3, s->node_count, s->map, NULL)) &&
 		codec_decode(&out, d + s->dd, s->comp, d + s->dd + s->comp + s->sf, s->af / 3, s->node_count, s->map, NULL);
 }
 
