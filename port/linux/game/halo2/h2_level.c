@@ -7486,6 +7486,65 @@ H2_ALIGN static long tinted_bitmap_made(struct build *build, long tag, unsigned 
 	return bitmap_made(build, path, w, h, 11, 0, 0, out, n * 4);
 }
 
+/* a bitmap's copy times twice a detail map over the same texture
+coordinates, times a colour (R G B), its alpha its own: 32-bit, made once a
+bitmap, detail and colour - two_alpha_env_detail's alpha_blend_map with its
+detail_map, where the detail's scale is 1 (a Prophet's brow piece's dirty
+metal); NONE if it cannot be */
+H2_ALIGN static long detailed_bitmap(struct build *build, long tag, long detail_tag, unsigned long colour)
+{
+	unsigned short w = 0, h = 0, dw = 0, dh = 0, xbox_format;
+	unsigned char *rgba = image_decoded_alpha(build, tag, &w, &h), *detail = image_decoded_alpha(build, detail_tag, &dw, &dh), *out;
+	unsigned long x, y, n;
+	char path[256], name[96];
+	long i;
+	int c;
+
+	if (!rgba)
+		rgba = xbox_image_bgra(build, tag, &w, &h, &xbox_format);
+	if (!detail)
+		detail = xbox_image_bgra(build, detail_tag, &dw, &dh, &xbox_format);
+	snprintf(name, sizeof(name), "%s", tag_short_name(h2_cache_tag_name(build->cache, detail_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s x2 %s %06lx", tag_short_name(h2_cache_tag_name(build->cache, tag)), name, colour);
+	for (i = 0; i < build->bitmap_count; i++)
+	{
+		if (!strcmp(build->bitmaps[i].path, path))
+		{
+			free(rgba);
+			free(detail);
+			return i;
+		}
+	}
+	if (!rgba || !detail || !dw || !dh || (w & (w - 1)) || (h & (h - 1)) || !(out = malloc((size_t)w * h * 4)))
+	{
+		free(rgba);
+		free(detail);
+		return NONE;
+	}
+	n = (unsigned long)w * h;
+	for (y = 0; y < h; y++)
+	{
+		for (x = 0; x < w; x++)
+		{
+			/* (B G R A; the detail's texel under this one, the two maps stretched over the same square) */
+			unsigned char *texel = rgba + 4 * (y * w + x);
+			unsigned char const *d = detail + 4 * ((y * dh / h) * dw + x * dw / w);
+
+			for (c = 0; c < 3; c++)
+			{
+				unsigned long value = 2UL * texel[c] * d[c] / 255;
+
+				value = (value > 255 ? 255 : value) * ((colour >> (8 * c)) & 255) / 255;
+				texel[c] = (unsigned char)value;
+			}
+		}
+	}
+	swizzle_into(out, rgba, w, h, 4);
+	free(rgba);
+	free(detail);
+	return bitmap_made(build, path, w, h, 11, 0, 0, out, n * 4);
+}
+
 /* a postprocess definition's vertex constant (0x14, 0x10 each: four
 reals), its component c */
 H2_ALIGN static float shader_vertex_constant(struct build *build, unsigned long vertices, long count, long index, int c,
@@ -9571,14 +9630,19 @@ plasma_done:;
 		cloud sheet) */
 		if (s->bitmap != NONE && strstr(template_name, "\\transparent\\two_alpha_env_detail") && !getenv("HALO_H2_ALPHA_DETAIL_OLD"))
 		{
-			long definition_count, constant_count, bitmap_count;
+			long definition_count, constant_count, bitmap_count, detail_map = NONE;
 			unsigned long definitions, constants, bitmaps;
 
 			/* (its alpha_blend_map is the pass's fourth map: the first is
 			its reflection cube - Coagulation's ch_centre_lights' hazard_light,
-			drawn in place of the lights - the third its detail, here not
-			drawn (a default detail, twice its grey, leaves the map as it is).
-			HALO_H2_ALPHA_DETAIL_MAP_OLD=1: the first map, as before) */
+			drawn in place of the lights - the third its detail: a default
+			detail, twice its grey, leaves the map as it is; another - the
+			minor Prophets' brow piece's metal_dirty - is multiplied into the
+			map, twice, where every map's scale is 1 (the vertex constants'
+			pairs, 1 0 and 0 1: the two then lie over the same texture
+			coordinates; none in the released maps is scaled).
+			HALO_H2_ALPHA_DETAIL_MAP_OLD=1: the first map, as before;
+			HALO_H2_ALPHA_DETAIL_PLAIN_OLD=1: the detail not drawn) */
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 4, 0xC, &bitmap_count, &bitmaps) && bitmap_count > 3 &&
 				!getenv("HALO_H2_ALPHA_DETAIL_MAP_OLD"))
@@ -9590,6 +9654,32 @@ plasma_done:;
 				{
 					map = blend_map;
 					s->bitmap = made;
+				}
+						if (made != NONE && !getenv("HALO_H2_ALPHA_DETAIL_PLAIN_OLD"))
+				{
+					long detail = h2_cache_tag_from_handle(build->cache, h2_cache_read32(build->cache, bitmaps + 0xC * 2));
+					long vertex_count, k;
+					unsigned long vertices;
+					boolean unscaled = TRUE;
+
+					if (h2_cache_block(build->cache, definitions + 0x14, 16, &vertex_count, &vertices))
+					{
+						for (k = 0; k < vertex_count && k < 4; k++)
+						{
+							unsigned char const *u = h2_cache_at(build->cache, vertices + 16 * (unsigned long)k, 16);
+
+							if (u && (readf(u + 4 * (k & 1)) != 1.0f || readf(u + 4 * (1 - (k & 1))) != 0.0f))
+								unscaled = FALSE;
+						}
+					}
+					if (detail != NONE && !strstr(h2_cache_tag_name(build->cache, detail), "default_detail"))
+					{
+						if (unscaled)
+							detail_map = detail;
+						else
+							platform_log("h2 level: %s: its detail map %s is scaled, not drawn", h2_cache_tag_name(build->cache, tag),
+								h2_cache_tag_name(build->cache, detail));
+					}
 				}
 			}
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
@@ -9609,7 +9699,15 @@ plasma_done:;
 					s->bitmap = NONE;
 				else
 				{
-					if (map != NONE && colour != 0xFFFFFFUL)
+					long detailed = map != NONE && detail_map != NONE ? detailed_bitmap(build, map, detail_map, colour) : NONE;
+
+					if (detailed != NONE)
+					{
+						s->bitmap = detailed;
+						platform_log("h2 level: %s: its map times twice its detail map %s", h2_cache_tag_name(build->cache, tag),
+							h2_cache_tag_name(build->cache, detail_map));
+					}
+					else if (map != NONE && colour != 0xFFFFFFUL)
 					{
 						long tinted = tinted_bitmap(build, map, colour);
 
