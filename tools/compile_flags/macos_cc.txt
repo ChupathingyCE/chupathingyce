@@ -252,6 +252,18 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/content/game/tag_validate.c -> build/macos/obj-arm64/port/common/content/game/tag_validate.o
   build/macos/lp64/port/common/content/game/tag_validate_report.c -> build/macos/obj-arm64/port/common/content/game/tag_validate_report.o
   build/macos/lp64/port/common/input/game/touch_game.c -> build/macos/obj-arm64/port/common/input/game/touch_game.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_abilities.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_console_link.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_content.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_content.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_enemies.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_enemies.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_functions.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_functions.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_grapple.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_grapple.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_layouts.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_layouts.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_mode.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_mode.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_network.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_test_carry.o
+  build/macos/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
   build/macos/lp64/port/linux/game/ai_nav.c -> build/macos/obj-arm64/port/linux/game/ai_nav.o
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-arm64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-arm64/port/linux/game/ammo_counter_falloff.o
@@ -436,17 +448,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/rocket_lighting.c -> build/macos/obj-arm64/port/linux/game/rocket_lighting.o
   build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-arm64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-arm64/port/linux/game/server_browser.o
-  build/macos/lp64/port/linux/game/shadowrun_abilities.c -> build/macos/obj-arm64/port/linux/game/shadowrun_abilities.o
-  build/macos/lp64/port/linux/game/shadowrun_buy_menu.c -> build/macos/obj-arm64/port/linux/game/shadowrun_buy_menu.o
-  build/macos/lp64/port/linux/game/shadowrun_console_link.c -> build/macos/obj-arm64/port/linux/game/shadowrun_console_link.o
-  build/macos/lp64/port/linux/game/shadowrun_content.c -> build/macos/obj-arm64/port/linux/game/shadowrun_content.o
-  build/macos/lp64/port/linux/game/shadowrun_enemies.c -> build/macos/obj-arm64/port/linux/game/shadowrun_enemies.o
-  build/macos/lp64/port/linux/game/shadowrun_functions.c -> build/macos/obj-arm64/port/linux/game/shadowrun_functions.o
-  build/macos/lp64/port/linux/game/shadowrun_grapple.c -> build/macos/obj-arm64/port/linux/game/shadowrun_grapple.o
-  build/macos/lp64/port/linux/game/shadowrun_layouts.c -> build/macos/obj-arm64/port/linux/game/shadowrun_layouts.o
-  build/macos/lp64/port/linux/game/shadowrun_mode.c -> build/macos/obj-arm64/port/linux/game/shadowrun_mode.o
-  build/macos/lp64/port/linux/game/shadowrun_network.c -> build/macos/obj-arm64/port/linux/game/shadowrun_network.o
-  build/macos/lp64/port/linux/game/shadowrun_test_carry.c -> build/macos/obj-arm64/port/linux/game/shadowrun_test_carry.o
   build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-arm64/port/linux/game/spv3_initc.o
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-arm64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-arm64/port/linux/game/stats_log.o
@@ -464,7 +465,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/stubbs_regions.c -> build/macos/obj-arm64/port/linux/game/stubbs_regions.o
   build/macos/lp64/port/linux/game/stubbs_vegetation.c -> build/macos/obj-arm64/port/linux/game/stubbs_vegetation.o
   build/macos/lp64/port/linux/game/tag_schema_opensauce.c -> build/macos/obj-arm64/port/linux/game/tag_schema_opensauce.o
-  build/macos/lp64/port/linux/game/tag_schema_shadowrun.c -> build/macos/obj-arm64/port/linux/game/tag_schema_shadowrun.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-arm64/port/linux/game/team_change.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-arm64/port/linux/game/titles.o
   build/macos/lp64/port/linux/game/ui_map_list.c -> build/macos/obj-arm64/port/linux/game/ui_map_list.o
@@ -1675,6 +1675,18 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/content/game/tag_validate.c -> build/macos/obj-x86_64/port/common/content/game/tag_validate.o
   build/macos/lp64/port/common/content/game/tag_validate_report.c -> build/macos/obj-x86_64/port/common/content/game/tag_validate_report.o
   build/macos/lp64/port/common/input/game/touch_game.c -> build/macos/obj-x86_64/port/common/input/game/touch_game.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_abilities.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_console_link.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_content.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_content.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_enemies.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_enemies.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_functions.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_functions.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_grapple.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_grapple.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_layouts.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_layouts.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_mode.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_mode.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_network.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_test_carry.o
+  build/macos/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
   build/macos/lp64/port/linux/game/ai_nav.c -> build/macos/obj-x86_64/port/linux/game/ai_nav.o
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-x86_64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-x86_64/port/linux/game/ammo_counter_falloff.o
@@ -1859,17 +1871,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/rocket_lighting.c -> build/macos/obj-x86_64/port/linux/game/rocket_lighting.o
   build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-x86_64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-x86_64/port/linux/game/server_browser.o
-  build/macos/lp64/port/linux/game/shadowrun_abilities.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_abilities.o
-  build/macos/lp64/port/linux/game/shadowrun_buy_menu.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_buy_menu.o
-  build/macos/lp64/port/linux/game/shadowrun_console_link.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_console_link.o
-  build/macos/lp64/port/linux/game/shadowrun_content.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_content.o
-  build/macos/lp64/port/linux/game/shadowrun_enemies.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_enemies.o
-  build/macos/lp64/port/linux/game/shadowrun_functions.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_functions.o
-  build/macos/lp64/port/linux/game/shadowrun_grapple.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_grapple.o
-  build/macos/lp64/port/linux/game/shadowrun_layouts.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_layouts.o
-  build/macos/lp64/port/linux/game/shadowrun_mode.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_mode.o
-  build/macos/lp64/port/linux/game/shadowrun_network.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_network.o
-  build/macos/lp64/port/linux/game/shadowrun_test_carry.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_test_carry.o
   build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-x86_64/port/linux/game/spv3_initc.o
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-x86_64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-x86_64/port/linux/game/stats_log.o
@@ -1887,7 +1888,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/stubbs_regions.c -> build/macos/obj-x86_64/port/linux/game/stubbs_regions.o
   build/macos/lp64/port/linux/game/stubbs_vegetation.c -> build/macos/obj-x86_64/port/linux/game/stubbs_vegetation.o
   build/macos/lp64/port/linux/game/tag_schema_opensauce.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_opensauce.o
-  build/macos/lp64/port/linux/game/tag_schema_shadowrun.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_shadowrun.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-x86_64/port/linux/game/team_change.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-x86_64/port/linux/game/titles.o
   build/macos/lp64/port/linux/game/ui_map_list.c -> build/macos/obj-x86_64/port/linux/game/ui_map_list.o

@@ -100,6 +100,20 @@ port/common/input/host/touch_input.c                                input       
 port/common/input/host/touch_menu.c                                 input             platform
 port/common/input/host/xinput_sdl.c                                 input             platform        not-server
 
+# port/common/modes/shadowrun/game
+port/common/modes/shadowrun/game/shadowrun_abilities.c              modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_buy_menu.c               modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_console_link.c           modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_content.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_enemies.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_functions.c              modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_grapple.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_layouts.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_mode.c                   modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_network.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_test_carry.c             modes/shadowrun   port-game
+port/common/modes/shadowrun/game/tag_schema_shadowrun.c             modes/shadowrun   port-game       validator
+
 # port/console/game
 port/console/game/bitmap_byte_order.c                               console           console-game
 port/console/game/cache_byte_swap.c                                 console           console-game
@@ -497,17 +511,6 @@ port/linux/game/report_player.c                                     online-core 
 port/linux/game/rocket_lighting.c                                   render            port-game
 port/linux/game/script_rcon.c                                       lua               port-game
 port/linux/game/server_browser.c                                    online-core       port-game
-port/linux/game/shadowrun_abilities.c                               modes/shadowrun   port-game
-port/linux/game/shadowrun_buy_menu.c                                modes/shadowrun   port-game
-port/linux/game/shadowrun_console_link.c                            modes/shadowrun   port-game
-port/linux/game/shadowrun_content.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_layouts.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_test_carry.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_grapple.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_enemies.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_functions.c                               modes/shadowrun   port-game
-port/linux/game/shadowrun_mode.c                                    modes/shadowrun   port-game
-port/linux/game/shadowrun_network.c                                 modes/shadowrun   port-game
 port/linux/game/spv3_initc.c                                        modes/spv3        port-game
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
@@ -525,7 +528,6 @@ port/linux/game/stubbs_possession.c                                 modes/stubbs
 port/linux/game/stubbs_regions.c                                    modes/stubbs      port-game
 port/linux/game/stubbs_vegetation.c                                 modes/stubbs      port-game
 port/linux/game/tag_schema_opensauce.c                              modes/opensauce   port-game       validator
-port/linux/game/tag_schema_shadowrun.c                              modes/shadowrun   port-game       validator
 port/linux/game/team_change.c                                       online-core       port-game
 port/linux/game/titles.c                                            online-core       port-game
 port/linux/game/ui_map_list.c                                       ui                port-game

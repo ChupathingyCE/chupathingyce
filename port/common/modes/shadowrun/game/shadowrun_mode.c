@@ -30,7 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "errors.h"
 #include "halo_map_packs.h"
 #include "map_kind.h"
-#include "content_map_header.h"
+#include "../../../../linux/game/content_map_header.h"
 #include "shadowrun_mode.h"
 #include "interface/ui_widget.h"
 #include "interface/ui_widget_instance.h"
@@ -51,8 +51,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_GAME_BROWSER
 #include "bungie_net/network/transport.h"
 #include "memory/byte_swapping.h"
-#include "network_rules.h"
-#include "../src/p2p.h"
+#include "../../../../linux/game/network_rules.h"
+#include "../../../../linux/src/p2p.h"
 #endif
 
 boolean shadowrun_mode_active(

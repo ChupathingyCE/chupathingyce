@@ -22,7 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 */
 
 #include "cseries.h"
-#include "tag_schema.h"
+#include "../../../../linux/game/tag_schema.h"
 
 #include <string.h>
 

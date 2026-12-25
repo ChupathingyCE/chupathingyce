@@ -36,8 +36,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_content.h"
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files.h"
-#include "tag_schema.h"
-#include "forge_ai_tags.h"
+#include "../../../../linux/game/tag_schema.h"
+#include "../../../../linux/game/forge_ai_tags.h"
 
 #include <stdio.h>
 #include <stdlib.h>
