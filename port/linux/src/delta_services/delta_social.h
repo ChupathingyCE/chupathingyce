@@ -34,8 +34,10 @@ A friend in another title: joining them asks first ("Start Halo 3 to join
 them?"), as this engine starts again in another title's mode
 (delta_social_join_any gives the link).
 
-Messages (Halo 2's voice mail, Halo 3's message compose) are the inbox's,
-later. Mutes on the profile come with the inbox.
+Messages - friend requests, game invites, party invites and clan
+recruits in one list, with what was read - are the inbox's (delta_inbox.h),
+answered through delta_social_act. Voice mail and mutes on the profile come
+later.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -86,6 +88,11 @@ enum
 	/* an invite kept on Delta, by its ID */
 	DELTA_SOCIAL_ACT_INVITE_ACCEPT,
 	DELTA_SOCIAL_ACT_INVITE_DECLINE,
+	/* a message (delta_inbox.h's), by its ID: read, and its answer (an
+	accepted game invite's link as INVITE_ACCEPT's) */
+	DELTA_SOCIAL_ACT_MESSAGE_READ,
+	DELTA_SOCIAL_ACT_MESSAGE_ACCEPT,
+	DELTA_SOCIAL_ACT_MESSAGE_DECLINE,
 	NUMBER_OF_DELTA_SOCIAL_ACTS
 };
 
@@ -206,7 +213,13 @@ said yes to starting that title (delta_social_join's other-title line):
 as delta_social_join, with *other the title they play */
 int delta_social_join_any(int title, const char *handle, int *other, char *line, int size);
 
-/* not yet: messages (an inbox) and mutes kept on the profile; NOT_YET */
+/* how many messages are unread (delta_inbox.h's), or DELTA_SERVICE_OFFLINE
+/ _WAITING as delta_social_friends'; 0 from a site that sends none */
 int delta_social_messages(int title);
+
+/* the friends state as last read (delta_inbox.c reads its messages), or
+NULL with *answer DELTA_SERVICE_OFFLINE / _WAITING */
+struct social_state;
+const struct social_state *delta_social_state(int *answer);
 
 #endif
