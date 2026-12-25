@@ -161,12 +161,18 @@ show and overshield.
   said. A host that never sends it allows none.
 - **A client of ours** reads it (`network_rules_shield_look_read`), keeps the
   value for the game (`opence_wire_shield_look_allowed`: back to "not
-  allowed" at each new game) and logs it when it changes. Builds before this
-  one drop it as a kind they don't know, with one log line a run, which does
-  no harm. This build draws only the stock look, so nothing changes on
-  screen; enhanced shields read the permission when they land.
-- **A host of ours** sends no 113 yet, so OpenCE's players on our hosts draw
-  Classic, which is also the Xbox's look.
+  allowed" at each new game) and logs it when it changes. Builds before
+  0.9.3a drop it as a kind they don't know, with one log line a run, which
+  does no harm. A player who picks Enhanced (`display.shield_look`) sees it
+  only where the host allows it.
+- **A host of ours** sends it too (`network_rules_shield_look_write`, the
+  same 12 bytes): when a client reports ready, to everyone when it changes,
+  and again at each new game. It goes only to machines that joined with the
+  lobby bit (0x2000 in the join word: OpenCE 46 and our own clients), so a
+  Legacy 44 client never sees a kind it doesn't know. The value is
+  `network.allow_shield_look` on a player's host and `allow_shield_look` on a
+  dedicated server, both off by default: Classic, the Xbox's look, for
+  everyone until the host says otherwise.
 - No wire ID and no table change: a machine that reads it and one that drops
   it play the same game.
 
@@ -369,7 +375,11 @@ first player's.
   writes the host's roster preview to the log.
 - `tools/test_opence_wire.py` also reads the shield look permission (113:
   allowed, not allowed, and each malformed form dropped) and checks that a
-  host's 113 reaches its reader before the unknown-kind path.
+  host's 113 reaches its reader before the unknown-kind path, and that our
+  own 113 is the same bytes as OpenCE's.
+- `tools/test_shield_look.py`: Classic by default, the host's permission,
+  113 only to machines with the lobby bit, the recharge flare's timing and
+  the stock noise's hashes.
 - `tools/test_opence_join_features.py`: the join word to hosts of 42 to 46
   without the flag, 45 and 46 played by 44's layout.
 - Cross-play matrix, black box, on our Linux test box in network namespaces

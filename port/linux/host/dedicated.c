@@ -109,6 +109,8 @@ void chat_host_set_opence_welcome(int on, char const *text);
 char const *chat_host_opence_welcome_text(void);
 void chat_host_set_welcome_everyone(int everyone);
 void chat_host_set_announcer(int on);
+/* (network_distributed.c's) */
+void network_distributed_set_shield_look_allowed(boolean allowed);
 #endif
 /* (team changes', port/linux/game/team_change.h: 0 off, 1 balanced, 2 allow) */
 void team_change_host_set(int policy, int margin);
@@ -771,6 +773,15 @@ static void initialize(
 			error(_error_silent, "dedicated: the chat repeats the announcer's multi-kills and sprees");
 	}
 #endif
+	/* the Enhanced shield look: the Classic look for everyone unless set */
+	{
+		boolean allowed = setting_flag("HALO_DEDICATED_ALLOW_SHIELD_LOOK", &settings, SERVER_SETTING_ALLOW_SHIELD_LOOK,
+			FALSE);
+
+		network_distributed_set_shield_look_allowed(allowed);
+		if (allowed)
+			error(_error_silent, "dedicated: players may draw the Enhanced shield look");
+	}
 	/* players changing teams during a game: off (the Xbox's) unless set;
 	the environment's as a word or a number */
 	{

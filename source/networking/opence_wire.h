@@ -397,10 +397,10 @@ whether a player may draw their own shield look rather than the stock one.
 - (network_distributed.c, a client) what a host's message 113 says (1 or 0),
   and a new game, which takes it back to "not allowed" until the host says;
 - whether this machine's player may: always in co-op and with no network
-  game; a client of a network game as its host last said (an older host, and
-  ours, which send none, allow none). Our hosts send no 113 yet: their own
-  players keep the stock look, as OpenCE's clients on them do. This build
-  draws only the stock look, so nothing reads this before enhanced shields */
+  game; a host by its own permission (network_distributed_host_allows_shield_look,
+  which our hosts send as 113 to the machines that joined with the lobby bit);
+  a client of a network game as its host last said (an older host, which
+  sends none, allows none). The shield look reads it (shield_look.c) */
 void opence_wire_shield_look_heard(int allowed);
 void opence_wire_shield_look_new_game(void);
 int opence_wire_shield_look_allowed(void);

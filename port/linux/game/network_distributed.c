@@ -4422,6 +4422,92 @@ static void distributed_tell_shield_effects(
 	}
 }
 
+/* the shield look permission (OpenCE's message 113, NETWORK_RULES_SHIELD_LOOK_SIZE
+bytes, as theirs from 1.1.0c): whether the host lets each player draw their
+own shield look (display.shield_look, port/linux/game/shield_look.c), or
+only the stock one. Sent reliably to a client when it has loaded and to
+every client when it changes, as the shield effects are; only to the
+machines that joined with the lobby bit (HALO_PORT_JOIN_LOBBY: OpenCE's 46
+and this build's own), as an older one has no use for it. */
+struct distributed_shield_look_message
+{
+	struct distributed_message_header header;
+	word allowed;
+	word reserved;
+};
+
+typedef char distributed_shield_look_message_size_assert[
+	sizeof(struct distributed_shield_look_message) == NETWORK_RULES_SHIELD_LOOK_SIZE &&
+	offsetof(struct distributed_shield_look_message, allowed) == 8 ? 1 : -1];
+
+/* the host: the value last sent to every client (NONE: none this game) */
+static long distributed_shield_look_sent = NONE;
+/* (a dedicated server's setting, allow_shield_look, once it is set) */
+static boolean distributed_shield_look_host_set = FALSE;
+static boolean distributed_shield_look_host_allowed = FALSE;
+
+void network_distributed_set_shield_look_allowed(
+	boolean allowed)
+{
+	distributed_shield_look_host_set = TRUE;
+	distributed_shield_look_host_allowed = allowed ? TRUE : FALSE;
+}
+
+boolean network_distributed_host_allows_shield_look(
+	void)
+{
+	/* (online co-op leaves each player their own look, as OpenCE's does) */
+	if (network_coop_active())
+		return TRUE;
+	if (distributed_shield_look_host_set)
+		return distributed_shield_look_host_allowed;
+#ifdef HALO_SERVER
+	return FALSE;
+#else
+	return config_boolean("network.allow_shield_look") != 0;
+#endif
+}
+
+static void distributed_send_shield_look_to(
+	long machine_index,
+	long allowed)
+{
+	union
+	{
+		struct distributed_shield_look_message message;
+		byte bytes[NETWORK_RULES_SHIELD_LOOK_SIZE];
+	} look;
+
+	if (!(opence_wire_host_machine_features(machine_index) & HALO_PORT_JOIN_LOBBY))
+		return;
+	network_rules_shield_look_write(look.bytes, (int)allowed, game_time_get());
+	distributed_send_to_machine_reliably(machine_index, &look.message, NETWORK_RULES_SHIELD_LOOK_KIND, 1,
+		sizeof(look.message));
+}
+
+/* (the host) a client has loaded: it is told. If the permission is not what
+the clients were last told this game, they all are, once. */
+static void distributed_tell_shield_look(
+	long machine_index)
+{
+	long wanted = network_distributed_host_allows_shield_look() ? 1 : 0;
+
+	if (wanted != distributed_shield_look_sent)
+	{
+		long machine_indices[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+		short machine_count = distributed_client_machines(machine_indices, HALO_PORT_MAXIMUM_NETWORK_MACHINES);
+		short index;
+
+		distributed_shield_look_sent = wanted;
+		for (index = 0; index < machine_count; index++)
+			distributed_send_shield_look_to(machine_indices[index], wanted);
+	}
+	else if (machine_index != NONE)
+	{
+		distributed_send_shield_look_to(machine_index, wanted);
+	}
+}
+
 /* Co-op: the host's structure BSP. Clients switch BSP only when told
 (their own trigger volumes don't, players.c). A switch is sent at once and
 reliably; it is also resent regularly so a client that joined late catches
@@ -4692,6 +4778,7 @@ void network_distributed_new_game(
 		network_game_client_host_network_version() >= AIM_ASSIST_POLICY_NETWORK_VERSION;
 	distributed_aim_assist_sent = NONE;
 	distributed_shield_effects_sent = NONE;
+	distributed_shield_look_sent = NONE;
 	distributed_shield_effects = 0;
 	distributed_shield_effects_heard = FALSE;
 	opence_wire_shield_look_new_game();
@@ -4826,6 +4913,7 @@ void network_distributed_tick(
 		/* (a change of the setting, or the first tick of a game) */
 		distributed_tell_aim_assist(NONE);
 		distributed_tell_shield_effects(NONE);
+		distributed_tell_shield_look(NONE);
 		if (game_time_get() % GAME_STATE_INTERVAL_TICKS == 0)
 			distributed_send_game_state(NONE);
 	}
@@ -6777,9 +6865,11 @@ static void distributed_handle_message(
 		/* (its count 1: the client asks again, having failed to make one of
 		the host's objects) */
 		network_objects_client_asked(machine_index, header.count != 0);
-		/* (and the host's policy on aiming assist, and its shield effects) */
+		/* (and the host's policy on aiming assist, its shield effects and its
+		shield look permission) */
 		distributed_tell_aim_assist(machine_index);
-		distributed_tell_shield_effects(machine_index); HALO2(h2_net_stamp_send(machine_index);) /* port (Halo 2 and Halo 3 modes: this host's build stamp, halo2/h2_net_stamp.c) */
+		distributed_tell_shield_effects(machine_index);
+		distributed_tell_shield_look(machine_index); HALO2(h2_net_stamp_send(machine_index);) /* port (Halo 2 and Halo 3 modes: this host's build stamp, halo2/h2_net_stamp.c) */
 		/* (a machine new at its index, which may have joined the game in
 		progress: every player's statistics and the game type's state, after
 		the objects it names) */
