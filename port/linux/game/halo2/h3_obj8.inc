@@ -1278,10 +1278,12 @@ static char const h3o8_source[] =
 /* (h3_object_light.c: the view's rays for a camera and frustum; a render_lighting's ambient, first distant light's
 travel and colour, second's) */
 /* (the device's: its shader check, and a renderer that compiles them before a level is made) the material passes'
-fragment programs - 0 the level's texture pass, 1 its lightmap pass's relief, 2 an object material; NULL past them */
+fragment programs - 0 the level's texture pass, 1 its lightmap pass's relief, 2 an object material, 3 a sky layer's
+maps (h3_sky_maps.inc); NULL past them */
+H3_ALIGN static char const *h3sm_pass_source(void);
 char const *h3_material_pass_source(int index)
 {
-	return index == 0 ? h3t4_texture_source : index == 1 ? h3t4_lightmap_source : index == 2 ? h3o8_source : NULL;
+	return index == 0 ? h3t4_texture_source : index == 1 ? h3t4_lightmap_source : index == 2 ? h3o8_source : index == 3 ? h3sm_pass_source() : NULL;
 }
 
 void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]);
