@@ -2201,8 +2201,10 @@ static const struct
 	{ "network.allow_follow_camera", "ALLOW FOLLOW CAMERA", "The follow camera in games you host.", NULL, NULL, NULL },
 	{ "network.late_join_hold", "LATE JOINERS WAIT", "Players who join late watch until the next game.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
 	{ "network.host_migration", "HOST MIGRATION", "Halo 3 LAN games go on with a new host when the host leaves.", NULL,
 	  NULL, NULL },
+#endif
 	{ "network.air_turn_aim", "MID-AIR AIM FIX", "A shot fired turned around in the air goes where you aim.", NULL,
 	  NULL, NULL },
 	{ "network.item_respawn", "ITEM RESPAWN", "Seconds between weapon and powerup respawns in games you host.",
