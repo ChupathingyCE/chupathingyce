@@ -101,6 +101,7 @@ skin's words' height below the one before.
 #include "../../src/delta_services/adapters/delta_adapters.h"
 #include "titles.h"
 #include "lang.h"
+#include "h2_party.h"
 #include "units/units.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_client_manager.h"
@@ -1067,8 +1068,12 @@ enum
 	_h2_menu_dialog_modes,
 	/* (Xbox Live's FRIENDS: the Delta profile's friends, ark_halo2.c) */
 	_h2_menu_dialog_friends,
+	/* (FRIENDS' PARTY: the squad, a Delta party - h2_party.c) */
+	_h2_menu_dialog_party,
 };
 static short h2_menu_dialog;
+/* (PARTY opened from FRIENDS - B goes back to it - or from XBOX LIVE's X) */
+static boolean h2_menu_party_from_friends;
 static char h2_menu_target[32];
 /* (the friends count last logged) */
 static int h2_menu_friends_said = -100;
@@ -3795,6 +3800,8 @@ file has no such question (the deed is then done unasked) */
 static struct
 {
 	void (*chosen)(void);
+	/* (the second answer's deed: none, back alone) */
+	void (*other)(void);
 	char message[H2_MENU_DESCRIPTION];
 } h2_menu_confirm;
 
@@ -5224,6 +5231,11 @@ static void h2_menu_campaign_refresh(short screen)
 	header and items) */
 	/* (Xbox Live's FRIENDS: a row a friend - their Delta Tag, what they're
 	doing below it -, or one row saying why there are none) */
+	if (h2_menu_dialog == _h2_menu_dialog_party)
+	{
+		h2_party_fill(shown);
+		return;
+	}
 	if (h2_menu_dialog == _h2_menu_dialog_friends)
 	{
 		struct delta_social_friend friends[ARK_MENU_FRIENDS_MOST];
@@ -5238,11 +5250,18 @@ static void h2_menu_campaign_refresh(short screen)
 		snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "%s", "you");
 		ark_halo2_menu_live_line(&live, shown->descriptions[count], sizeof(shown->descriptions[0]));
 		count++;
+		/* (the squad: the Delta party - h2_party.c) */
+		h2_party_friends_row(shown->items[count], (int)sizeof(shown->items[0]), shown->descriptions[count],
+			(int)sizeof(shown->descriptions[0]));
+		snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "%s", "party");
+		count++;
 		for (k = 0; k < rows && count < H2_MENU_MAXIMUM_ITEMS; k++)
 		{
 			snprintf(shown->items[count], sizeof(shown->items[0]), "%s", friends[k].name);
 			snprintf(shown->item_ids[count], sizeof(shown->item_ids[0]), "friend:%s", found > 0 ? friends[k].handle : "");
 			snprintf(shown->descriptions[count], sizeof(shown->descriptions[0]), "%s", friends[k].status);
+			if (found > 0)
+				h2_party_friend_line(friends[k].handle, shown->descriptions[count], (int)sizeof(shown->descriptions[0]));
 			count++;
 		}
 		shown->item_count = count;
@@ -5327,6 +5346,15 @@ static void h2_menu_open(short screen)
 
 static void h2_menu_back(void)
 {
+	/* (PARTY's B: FRIENDS again, in the same dialog) */
+	if (h2_menu.depth > 0 && h2_menu.stack[h2_menu.depth - 1] == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
+		h2_menu_dialog == _h2_menu_dialog_party && h2_menu_party_from_friends)
+	{
+		h2_menu_dialog = _h2_menu_dialog_friends;
+		h2_menu.focus[H2_MENU_SCREEN_CAMPAIGN_OPTIONS] = 1;
+		h2_menu.focus_time = system_milliseconds();
+		return;
+	}
 	if (h2_menu.depth > 1)
 	{
 		h2_menu.closing = h2_menu.stack[h2_menu.depth - 1];
@@ -5492,6 +5520,7 @@ static boolean h2_menu_confirm_open(char const *name, void (*chosen)(void))
 	screen->item_count = 2;
 	snprintf(h2_menu_confirm.message, sizeof(h2_menu_confirm.message), "%s", f->dialogs[k].message);
 	h2_menu_confirm.chosen = chosen;
+	h2_menu_confirm.other = NULL;
 	platform_log("h2 menu: asked: %s", name);
 	h2_menu_open(H2_MENU_SCREEN_CONFIRM);
 	/* (the second answer focused: the one that changes nothing) */
@@ -5620,6 +5649,19 @@ static void h2_menu_friend_choose(char const *id)
 		h2_menu_sound(_h2_menu_sound_error);
 		return;
 	}
+	/* (a friend in no game, in a party that takes this player: it joined) */
+	{
+		struct delta_social_friend friends[ARK_MENU_FRIENDS_MOST];
+		int found = ark_halo2_menu_friends(friends, ARK_MENU_FRIENDS_MOST), k, playing = 0;
+
+		for (k = 0; k < found; k++)
+			playing |= !strcmp(friends[k].handle, handle) && friends[k].playing;
+		if (h2_party_friend_chosen(handle, playing))
+		{
+			h2_menu_sound(_h2_menu_sound_forward);
+			return;
+		}
+	}
 	answer = ark_halo2_menu_join(handle, line, sizeof(line));
 	platform_log("h2 menu: friends: %s chosen: %s%s%s", handle, delta_service_result_text(answer), line[0] ? ": " : "",
 		line);
@@ -5684,12 +5726,14 @@ static void h2_menu_choose(short screen, long item)
 	/* (the choice dialog's answer: its first the deed, its second back) */
 	if (screen == H2_MENU_SCREEN_CONFIRM)
 	{
-		void (*chosen)(void) = h2_menu_confirm.chosen;
+		void (*chosen)(void) = h2_menu_confirm.chosen, (*other)(void) = h2_menu_confirm.other;
 
-		h2_menu_confirm.chosen = NULL;
+		h2_menu_confirm.chosen = h2_menu_confirm.other = NULL;
 		h2_menu_back();
 		if (!strcmp(id, "confirm_first") && chosen)
 			chosen();
+		else if (!strcmp(id, "confirm_second") && other)
+			other();
 		return;
 	}
 	/* (the player's Keyboard/Mouse: the controls page, Halo 2's keyboard
@@ -5710,9 +5754,29 @@ static void h2_menu_choose(short screen, long item)
 	}
 	/* (a dialog's item: Halo 2's menu left for this engine's main menu, that
 	screen opened over it) */
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends && !strcmp(id, "party"))
+	{
+		/* (PARTY: the squad, in the same dialog) */
+		h2_menu_dialog = _h2_menu_dialog_party;
+		h2_menu_party_from_friends = TRUE;
+		h2_menu.focus[screen] = 0;
+		h2_menu_campaign_refresh(screen);
+		h2_menu_sound(_h2_menu_sound_forward);
+		return;
+	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
 	{
 		h2_menu_friend_choose(id);
+		return;
+	}
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_party)
+	{
+		if (h2_party_choose(id))
+		{
+			h2_menu_sound(_h2_menu_sound_forward);
+			h2_menu.focus[screen] = 0;
+			h2_menu_campaign_refresh(screen);
+		}
 		return;
 	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog != _h2_menu_dialog_campaign)
@@ -6346,6 +6410,53 @@ static void h2_menu_error_open(char const *text)
 	platform_log("h2 menu: error: %s", text);
 	h2_menu_sound(_h2_menu_sound_error);
 	h2_menu_open(H2_MENU_SCREEN_ERROR);
+}
+
+void h2_menu_join_refused(char const *text);
+
+/* (h2_party.c) the error dialog with a party's line, over the screen up */
+void h2_menu_party_error(char const *text)
+{
+	if (h2_menu.loaded && h2_menu_scene() && !h2_menu.leaving)
+		h2_menu_error_open(text);
+	else
+		h2_menu_join_refused(text);
+}
+
+/* (h2_party.c) a question of the party's own words in the choice dialog's
+look, over the screen up: 1 if asked */
+int h2_menu_party_ask(char const *title, char const *message, char const *yes, char const *no,
+	void (*chosen)(void), void (*other)(void))
+{
+	struct h2_menu_file_screen *screen = &h2_menu.file->screens[H2_MENU_SCREEN_CONFIRM];
+
+	if (!h2_menu.loaded || !h2_menu_scene() || h2_menu.leaving || h2_menu_screen() == H2_MENU_SCREEN_CONFIRM)
+		return 0;
+	snprintf(screen->header, sizeof(screen->header), "%s", title);
+	snprintf(screen->items[0], H2_MENU_WORDS, "%s", yes);
+	snprintf(screen->items[1], H2_MENU_WORDS, "%s", no);
+	snprintf(screen->item_ids[0], 96, "%s", "confirm_first");
+	snprintf(screen->item_ids[1], 96, "%s", "confirm_second");
+	screen->descriptions[0][0] = screen->descriptions[1][0] = 0;
+	screen->item_count = 2;
+	snprintf(h2_menu_confirm.message, sizeof(h2_menu_confirm.message), "%s", message);
+	h2_menu_confirm.chosen = chosen;
+	h2_menu_confirm.other = other;
+	platform_log("h2 menu: asked: %s", title);
+	h2_menu_open(H2_MENU_SCREEN_CONFIRM);
+	/* (the first answer focused: an invite's Join Party) */
+	h2_menu.focus[H2_MENU_SCREEN_CONFIRM] = 0;
+	return 1;
+}
+
+/* (XBOX LIVE's X) the PARTY dialog, in CAMPAIGN OPTIONS' look */
+static void h2_menu_party_open(void)
+{
+	h2_menu_dialog = _h2_menu_dialog_party;
+	h2_menu_party_from_friends = FALSE;
+	h2_menu.focus[H2_MENU_SCREEN_CAMPAIGN_OPTIONS] = 0;
+	h2_menu_sound(_h2_menu_sound_forward);
+	h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 }
 
 /* (halo2_mode.c) a join refused before its game started - the host's files
@@ -7426,8 +7537,10 @@ static void h2_menu_update(unsigned long now)
 	}
 	/* (Xbox Live's FRIENDS: open or not, told once as it changes; its rows
 made again as the Delta state comes) */
-	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends);
-	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
+	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
+		(h2_menu_dialog == _h2_menu_dialog_friends || h2_menu_dialog == _h2_menu_dialog_party));
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
+		(h2_menu_dialog == _h2_menu_dialog_friends || h2_menu_dialog == _h2_menu_dialog_party))
 	{
 		static unsigned long made;
 
@@ -7489,6 +7602,12 @@ made again as the Delta state comes) */
 				}
 				/* ("Y": Xbox Live's join by code; on the keyboard a key by its
 				id; "ok": the error dialog closed) */
+				else if (!strcmp(id, "X") && screen == H2_MENU_SCREEN_LIVE)
+				{
+					platform_log("h2 menu path: X");
+					h2_menu_party_open();
+					step++;
+				}
 				else if (!strcmp(id, "Y") && screen == H2_MENU_SCREEN_LIVE)
 				{
 					platform_log("h2 menu path: Y");
@@ -7604,6 +7723,12 @@ made again as the Delta state comes) */
 	{
 		h2_menu_sound(_h2_menu_sound_forward);
 		h2_menu_keyboard_open();
+		return;
+	}
+	/* (XBOX LIVE's X: the party, the squad - h2_party.c) */
+	if (screen == H2_MENU_SCREEN_LIVE && h2_menu_pressed(_h2_menu_x, now))
+	{
+		h2_menu_party_open();
 		return;
 	}
 	/* (CHOOSE PLAYER EMBLEM's X, TOGGLE ICON: the emblem's foreground's
@@ -9120,6 +9245,14 @@ void h2_menu_main_menu_update(void)
 	}
 	h2_menu_level_textures_update();
 	h2_menu_lobby_update();
+	/* (the squad: the Delta party - its leader's lobby told, a member
+	following it, an invite asked about at the main menu or XBOX LIVE) */
+	{
+		short top = h2_menu.depth > 0 ? h2_menu_screen() : NONE;
+
+		h2_party_update(system_milliseconds(), h2_menu.loaded && h2_menu_scene() && !h2_menu.leaving && !h2_menu.lobby &&
+			(top == H2_MENU_SCREEN_MAIN || top == H2_MENU_SCREEN_LIVE || top == H2_MENU_SCREEN_SQUAD_BROWSER));
+	}
 	h2_menu_code_watch();
 	h2_menu_squad_join_update();
 	h2_menu_model_update();

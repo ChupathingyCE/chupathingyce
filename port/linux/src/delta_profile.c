@@ -1062,6 +1062,51 @@ static void read_social_game(struct reader *reader, struct social_game *game)
 	}
 }
 
+/* a title's key ("halo2") as titles.h's number: 0 for none, -1 for one
+this build doesn't know */
+static int read_title_key(struct reader *reader)
+{
+	char title[16];
+	int found;
+
+	text_value(reader, title, sizeof(title));
+	found = title[0] ? titles_from_key(title) : 0;
+	return title[0] && !found ? -1 : found;
+}
+
+/* a friend's party, as their row says it (null: none) */
+static void read_friend_party(struct reader *reader, struct social_friend *buddy)
+{
+	char key[32];
+	int first = 1;
+
+	space(reader);
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "size"))
+			buddy->party_size = (int)number_value(reader);
+		else if (!strcmp(key, "largest"))
+			buddy->party_largest = (int)number_value(reader);
+		else if (!strcmp(key, "title"))
+			buddy->party_title = read_title_key(reader);
+		else if (!strcmp(key, "with_you"))
+			buddy->party_with_you = boolean_value(reader);
+		else if (!strcmp(key, "joinable"))
+			buddy->party_joinable = boolean_value(reader);
+		else
+			skip_value(reader, 1);
+	}
+	if (buddy->party_size < 0 || buddy->party_size > SOCIAL_PARTY_LARGEST)
+		buddy->party_size = 0;
+	if (buddy->party_largest <= 0 || buddy->party_largest > SOCIAL_PARTY_LARGEST)
+		buddy->party_largest = SOCIAL_PARTY_LARGEST;
+}
+
 static void read_social_friend(struct reader *reader, struct social_friend *buddy)
 {
 	char key[32], title[16];
@@ -1098,6 +1143,8 @@ static void read_social_friend(struct reader *reader, struct social_friend *budd
 			if (title[0] && !buddy->title)
 				buddy->title = -1;
 		}
+		else if (!strcmp(key, "party"))
+			read_friend_party(reader, buddy);
 		else
 			skip_value(reader, 1);
 	}
@@ -1270,6 +1317,8 @@ static void read_party_go(struct reader *reader, struct social_party_go *go)
 			text_value(reader, go->reason, sizeof(go->reason));
 		else if (!strcmp(key, "error"))
 			text_value(reader, go->error, sizeof(go->error));
+		else if (!strcmp(key, "title"))
+			go->title = read_title_key(reader);
 		else
 			skip_value(reader, 1);
 	}
@@ -1309,6 +1358,8 @@ static void read_party(struct reader *reader, struct social_party *party)
 			text_value(reader, party->tag, sizeof(party->tag));
 		else if (!strcmp(key, "go"))
 			read_party_go(reader, &party->go);
+		else if (!strcmp(key, "title"))
+			party->title = read_title_key(reader);
 		else if (!strcmp(key, "members") && take(reader, '['))
 		{
 			struct social_party_member skipped;
@@ -1358,6 +1409,8 @@ static void read_party_invite(struct reader *reader, struct social_party_invite 
 			invite->time = number_value(reader);
 		else if (!strcmp(key, "expires"))
 			invite->expires = number_value(reader);
+		else if (!strcmp(key, "title"))
+			invite->title = read_title_key(reader);
 		else
 			skip_value(reader, 1);
 	}
