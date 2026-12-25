@@ -133,9 +133,10 @@ long player_index_from_unit_index(long unit_index);
 void device_set_power(long device_index, real power);
 unsigned long long vita_host_time_us(void);
 boolean scripted_show_hud(boolean show);
-void director_script_camera(boolean scripted);
+void scripted_camera_control_from_script(boolean scripted);
+void render_interpolation_camera_cut(short local_player_index);
 boolean device_set_desired_position(long device_index, real position);
-void scripted_camera_set(short camera_point_index, word transition_time, long relative_object_index);
+void scripted_camera_set_from_script(short camera_point_index, word transition_time, long relative_object_index);
 short scripted_camera_time(void);
 void hs_effect_new(long effect_definition_index, short cutscene_flag_index);
 void hs_effect_new_from_object_marker(long effect_definition_index, long object_index, char const *marker_name);
@@ -3462,7 +3463,7 @@ H2_ALIGN static void camera_control_evaluate(short function_index, long thread_i
 		return;
 	if (!argument_boolean(a, 0))
 		h2_cinematics_camera_stop();
-	director_script_camera(argument_boolean(a, 0));
+	scripted_camera_control_from_script(argument_boolean(a, 0));
 	hs_return(thread_index, 0);
 }
 
@@ -3475,7 +3476,7 @@ H2_ALIGN static void camera_set_evaluate(short function_index, long thread_index
 		return;
 	h2_cinematics_camera_stop();
 	if (argument_short(a, 0) >= 0 && argument_short(a, 0) < global_scenario_get()->cutscene_camera_points.count)
-		scripted_camera_set(argument_short(a, 0), (word)argument_short(a, 1), NONE);
+		scripted_camera_set_from_script(argument_short(a, 0), (word)argument_short(a, 1), NONE);
 	hs_return(thread_index, 0);
 }
 
@@ -3486,7 +3487,19 @@ H2_ALIGN static void camera_set_animation_evaluate(short function_index, long th
 
 	if (!a)
 		return;
-	h2_cinematics_camera_animation(a[0], a[1] ? (char const *)xbox_pointer(a[1]) : "", a[2], argument_short(a, 3));
+	/* (a camera animation started is a cut: its first frame at once, not
+	blended from the shot before - camera_scripting.c's rule for the
+	scripts' camera commands, scripted_camera_mark_cut) */
+	if (h2_cinematics_camera_animation(a[0], a[1] ? (char const *)xbox_pointer(a[1]) : "", a[2], argument_short(a, 3)) > 0)
+	{
+		short local_player_index;
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+		{
+			if (local_player_get_player_index(local_player_index) != NONE)
+				render_interpolation_camera_cut(local_player_index);
+		}
+	}
 	hs_return(thread_index, 0);
 }
 
