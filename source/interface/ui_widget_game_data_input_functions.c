@@ -361,7 +361,7 @@ symbols in this file:
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -742,6 +742,12 @@ static void warn_if_difficulty_will_nuke_saved_game(
 	struct widget_instance *widget);
 static void dim_if_no_system_link_cable(
 	struct widget_instance *widget);
+
+#ifdef HALO_CONSOLE_HOST_STATUS
+/* port: the console port's line for its host's lobby while it waits for
+players (halo_console_features.h); NULL for none */
+wchar_t const *console_host_status_text(void);
+#endif
 
 /* port: ui_widget.c's and port/linux/game/menu_tags.c's */
 short ui_widget_port_list_index(
@@ -1808,6 +1814,23 @@ static void network_pregame_status_screen_update(
 				countdown_text->visible = FALSE;
 			}
 			countdown_text->parameters.text_box.text[15] = 0;
+#ifdef HALO_CONSOLE_HOST_STATUS
+			/* port: a console's host waiting for its first player: who can
+			join it (online, listed, or System Link alone), in the status
+			line the wait leaves empty. The port's words, or none */
+			{
+				wchar_t const *host_status = waiting_for_machines && seconds_to_game_start < 0 ?
+					console_host_status_text() : NULL;
+
+				if (host_status)
+				{
+					status_text->visible = TRUE;
+					ui_widget_port_text_override_set(status_text, host_status);
+				}
+				else
+					ui_widget_port_text_override_clear(status_text);
+			}
+#endif
 		}
 
 		match_vassert(

@@ -44,7 +44,7 @@ given both (dedicated.c). Nothing a client is sent is new.
 #include "network_damage_checks.h"
 #include "server_gametype_variant.h"
 #include "game/game_modes.h"
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 /* (text chat's, port/linux/game/chat.h) */
 void chat_host_set(int mode, int filter);

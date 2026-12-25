@@ -27,7 +27,6 @@ the choice.
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/player_ui.h"
@@ -66,7 +65,6 @@ enum
 #define ROW_HEIGHT 32.0f
 #define ROW_TEXT_X 13.0f
 #define ROW_TEXT_Y 5.0f
-#define TEXT_SIZE 21.2f
 #define SMALL_SIZE 15.6f
 #define PANEL_X 275.0f
 #define PANEL_Y 78.0f

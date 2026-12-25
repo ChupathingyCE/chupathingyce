@@ -30,7 +30,7 @@ GPL-3.0: Plugins/Halo2Xbox and Halo2 for the Xbox, Halo2MCC and Halo2 for
 MCC, Halo3 for the 360, Halo3MCC and Halo3 for MCC), read at run time as a
 reference for field names, offsets and types only, as tools/h3_x360_tables.py
 reads them; nothing of Assembly is in this file. The file formats are our
-readers' (port/linux/game/halo2/h2_cache.c, port/linux/game/ark/h3_cache.c and
+readers' (port/linux/game/halo2/h2_cache.c, port/linux/game/halo2/h3_cache.c and
 h3_x360.c). Maps are read in place, never written.
 
 --updates (Halo 2): the Xbox's last title update's values instead, one row

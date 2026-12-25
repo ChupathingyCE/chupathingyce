@@ -32,4 +32,17 @@ hulls' objects put on their bodies; what the step did noted */
 void h2_jolt_hulls_before_step(void);
 void h2_jolt_hulls_after_step(void);
 
+/* the physics engine of the hulls (halo2.physics_engine): this machine's
+setting, "rukus" TRUE; and what this map plays with now - a joiner's is its
+host's word, h2_net_stamp_host_physics */
+boolean h2_jolt_hull_setting(void);
+boolean h2_jolt_hull_engine_rukus(void);
+/* (h2_net_stamp.c) the host's word in its build stamp: these bits, -1 none
+heard (a host before it, or not a joiner) */
+enum
+{
+	H2_NET_STAMP_PHYSICS_RUKUS = 1,
+};
+int h2_net_stamp_host_physics(void);
+
 #endif

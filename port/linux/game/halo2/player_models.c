@@ -435,9 +435,9 @@ boolean player_models_enabled(
 		if (setting && *setting)
 			enabled = strcmp(setting, "0") && _stricmp(setting, "false");
 		else
-			enabled = config_boolean("menus.player_models") ? 1 : 0;
-		platform_log("player models: %s", enabled ? "on (HALO_PLAYER_MODELS)" :
-			"off (1.1.1: every player the Spartan; HALO_PLAYER_MODELS=1 turns them on)");
+			enabled = config_boolean("halo2.player_models") ? 1 : 0;
+		platform_log("player models: %s", enabled ? "on (halo2.player_models, HALO_PLAYER_MODELS)" :
+			"off (1.1.1: every player the Spartan; halo2.player_models or HALO_PLAYER_MODELS=1 turns them on)");
 	}
 	return enabled ? TRUE : FALSE;
 }
@@ -817,7 +817,7 @@ boolean player_models_command(
 		return player_looks_command(arguments + 5 + (arguments[5] == ' ' ? 1 : 0));
 	if (!player_models_enabled() && (!strcmp(word, "scan") || !strcmp(word, "list") || !strcmp(word, "choose")))
 	{
-		platform_log("player models: off (HALO_PLAYER_MODELS=1 turns them on)");
+		platform_log("player models: off (halo2.player_models or HALO_PLAYER_MODELS=1 turns them on)");
 		return TRUE;
 	}
 	if (!strcmp(word, "scan"))

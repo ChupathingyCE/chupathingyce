@@ -1532,7 +1532,7 @@ void render_model(
 		RASTERIZER_MAXIMUM_NODES_PER_MODEL). A Custom Edition model may have
 		more nodes, up to the model's maximum (a first-person weapon's, the
 		arms' nodes and its own), whose vertices are checked to be skinned to
-		none past them (port/linux/game/ce_models.c) */
+		none past them (port/common/content/game/ce_models.c) */
 		model_parameters.skinning.node_matrix_count =
 			MIN(node_count, RASTERIZER_MAXIMUM_NODES_PER_MODEL - 1);
 #else

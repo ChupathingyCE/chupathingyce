@@ -304,6 +304,13 @@ none */
 #define NETWORK_RULES_SHIELD_LOOK_KIND 113
 #define NETWORK_RULES_SHIELD_LOOK_SIZE 12
 
+/* OpenCE's kill feed policy (message 114, from their 1.1.1 on, still
+network version 46, reliable, host to client, docs/opence-compat.md): 1
+lets each player's own setting show the feed of everyone's kills, 0 turns
+it off for everyone. This build has no such feed, so a client drops it
+unread and unlogged */
+#define NETWORK_RULES_KILL_FEED_KIND 114
+
 /* how far (world units) past a static target's bounding sphere a host's
 event on another copy of one reaches, before an area effect's cutoff */
 #define NETWORK_RULES_STATIC_EVENT_REACH 2.0f
@@ -938,5 +945,13 @@ address's, and within budget, which it takes from: 0 if the search goes
 unanswered */
 int network_rules_search_answered(uint32_t address, int direct_ip_host, uint32_t now,
 	struct network_rules_search_budget *budget);
+
+/* whether a host drops a machine in the game that has loaded its level:
+silent (milliseconds since it was last heard) for longer than timeout, or,
+in its first frames (since_loaded: milliseconds since it said it was
+loaded, under grace), for longer than grace. Those frames make the map's
+pipelines, which can take a slow GPU, a software renderer or a copy with no
+pipeline cache more than the timeout */
+int network_rules_loaded_machine_timed_out(uint32_t silence, uint32_t since_loaded, uint32_t timeout, uint32_t grace);
 
 #endif /* __NETWORK_RULES_H */

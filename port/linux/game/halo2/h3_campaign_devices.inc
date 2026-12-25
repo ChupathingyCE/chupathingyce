@@ -436,7 +436,7 @@ static void devices_control_set(long name, float value)
 	/* (a named machine's too - in Halo a device's position is its position group's value. 010's dam: the scripts
 	set dam_jail to 1 in the jail cinematic, which turns dg_cov_dam_generator on (initial 0); the player's press at
 	dc_cov_dam_generator turns it off and vs_dam_jail_rescue goes on. HALO_H3_MACHINE_SETS_GROUP=0: controls only, as before) */
-	if (!(getenv("HALO_H3_MACHINE_SETS_GROUP") && !atoi(getenv("HALO_H3_MACHINE_SETS_GROUP"))))
+	if (!(HALO_ENV_TICK("HALO_H3_MACHINE_SETS_GROUP") && !atoi(HALO_ENV_TICK("HALO_H3_MACHINE_SETS_GROUP"))))
 	{
 		for (k = 0; k < h3d.count; k++)
 		{
@@ -459,7 +459,7 @@ static int controls_front(void)
 	static int on = -2;
 
 	if (on == -2)
-		on = getenv("HALO_H3_CONTROLS_FRONT") ? atoi(getenv("HALO_H3_CONTROLS_FRONT")) : 1;
+		on = HALO_ENV_TICK("HALO_H3_CONTROLS_FRONT") ? atoi(HALO_ENV_TICK("HALO_H3_CONTROLS_FRONT")) : 1;
 	return on;
 }
 
@@ -566,7 +566,7 @@ static void devices_controls_update(void)
 		/* (the player faces the panel - within 60 degrees of his aim, flat - and sees
 		it - no level geometry between his eyes and it -, so a press through a wall or behind his back does nothing.
 		HALO_H3_CONTROLS_ANY_FACING=1: as before) */
-		if (!(getenv("HALO_H3_CONTROLS_ANY_FACING") && atoi(getenv("HALO_H3_CONTROLS_ANY_FACING"))))
+		if (!(HALO_ENV_TICK("HALO_H3_CONTROLS_ANY_FACING") && atoi(HALO_ENV_TICK("HALO_H3_CONTROLS_ANY_FACING"))))
 		{
 			real_vector3d const *aim = &((struct unit_datum *)object)->unit.aiming_vector;
 			float flat = sqrtf(aim->i * aim->i + aim->j * aim->j);
@@ -583,7 +583,7 @@ static void devices_controls_update(void)
 			presses it (on 100: put on tower1_elevator, every press of tower1_eleswitch_bottom refused "behind it", 0.55 out).
 			HALO_H3_CONTROLS_PLATFORM_FRONT=1: the front test for those too, as before) */
 			if (control_front_sign(k) && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < H3D_CONTROL_FRONT &&
-				(!control_on_platform(k) || (getenv("HALO_H3_CONTROLS_PLATFORM_FRONT") && atoi(getenv("HALO_H3_CONTROLS_PLATFORM_FRONT")))))
+				(!control_on_platform(k) || (HALO_ENV_TICK("HALO_H3_CONTROLS_PLATFORM_FRONT") && atoi(HALO_ENV_TICK("HALO_H3_CONTROLS_PLATFORM_FRONT")))))
 			{
 				if (h3dk.front_refused++ < 16)
 					run_event("device", "a press of the control %s refused: the player at %.2f %.2f is behind it (%.2f units out along its facing)",
@@ -603,7 +603,7 @@ static void devices_controls_update(void)
 				float length = sqrtf(ray.i * ray.i + ray.j * ray.j + ray.k * ray.k);
 				float keep = length > 0.4f ? (length - 0.35f) / length : 0.0f;
 
-				if (getenv("HALO_H3_CONTROLS_LOS_90") && atoi(getenv("HALO_H3_CONTROLS_LOS_90")))
+				if (HALO_ENV_TICK("HALO_H3_CONTROLS_LOS_90") && atoi(HALO_ENV_TICK("HALO_H3_CONTROLS_LOS_90")))
 					keep = 0.9f;
 				ray.i *= keep, ray.j *= keep, ray.k *= keep;
 			}
@@ -793,7 +793,7 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 	it for an AI. STAND-IN; HALO_ODST_AI_DOOR_REACH=n another, 0 the tag's) */
 	if (h3s_odst_objects() && h3_survival_asked())
 	{
-		float reach = getenv("HALO_ODST_AI_DOOR_REACH") ? (float)atof(getenv("HALO_ODST_AI_DOOR_REACH")) : 4.0f;
+		float reach = HALO_ENV_TICK("HALO_ODST_AI_DOOR_REACH") ? (float)atof(HALO_ENV_TICK("HALO_ODST_AI_DOOR_REACH")) : 4.0f;
 
 		if (reach > m->radius)
 			ai_r2 = reach * reach;
@@ -860,7 +860,7 @@ static boolean devices_unit_under(struct h3d_machine const *m)
 	struct object_datum *object;
 	real_point3d centre;
 
-	if (getenv("HALO_H3_DEVICE_HOLD") && !atoi(getenv("HALO_H3_DEVICE_HOLD")))
+	if (HALO_ENV_TICK("HALO_H3_DEVICE_HOLD") && !atoi(HALO_ENV_TICK("HALO_H3_DEVICE_HOLD")))
 		return FALSE;
 	centre.x = m->place[0] + m->center_offset.i;
 	centre.y = m->place[1] + m->center_offset.j;
@@ -983,7 +983,7 @@ static struct h3d_machine const *devices_player_platform(void)
 	real_vector3d down = { 0.0f, 0.0f, -2.0f };
 	long i, n, under = NONE;
 
-	if (getenv("HALO_H3_RIDE_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_RIDE_LOG"))
 		platform_log("h3 devices: ride check at clock %ld: %ld machines", h3s.clock, h3d.count);
 	if (unit == NONE || !object_try_and_get(unit) || object_get(unit)->object.parent_object_index != NONE)
 		return NULL;
@@ -996,7 +996,7 @@ static struct h3d_machine const *devices_player_platform(void)
 	{
 		struct h3d_machine const *m = &h3d.machines[i];
 
-		if (getenv("HALO_H3_RIDE_LOG") && m->type == 1)
+		if (HALO_ENV_TICK("HALO_H3_RIDE_LOG") && m->type == 1)
 			platform_log("h3 devices: ride check: under %08lx (%d), platform %s object %08lx position %.2f wanted %.2f riders %ld, the player %08lx at z %.2f",
 				(unsigned long)under, (int)collision.type, m->tag, (unsigned long)m->object, m->position, m->wanted, (long)m->sticky_count,
 				(unsigned long)unit, start.z - 0.3f);
@@ -1027,7 +1027,7 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 
 	devices_platform_place(m, before, &forward, &up, &from);
 	devices_platform_place(m, m->position, &forward, &up, &to);
-	if (getenv("HALO_H3_RIDE_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_RIDE_LOG"))
 		platform_log("h3 devices: platform %s %08lx moves %.3f -> %.3f: z %.2f -> %.2f, its object at %.2f %.2f %.2f radius %.1f", m->tag,
 			(unsigned long)m->object, before, m->position, from.z, to.z, object->object.position.x, object->object.position.y,
 			object->object.position.z, object->object.bounding_sphere_radius);
@@ -1066,7 +1066,7 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 			boolean hit = collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit) |
 				FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision);
 
-			if (getenv("HALO_H3_RIDE_LOG"))
+			if (HALO_ENV_TICK("HALO_H3_RIDE_LOG"))
 				platform_log("h3 devices: rider test: platform %s %08lx at z %.2f, unit %08lx at %.2f %.2f %.2f: %s %d %08lx at z %.2f", m->tag,
 					(unsigned long)m->object, from.z, (unsigned long)iterator.index, other->object.position.x, other->object.position.y,
 					other->object.position.z, hit ? "hit" : "no hit", (int)collision.type, (unsigned long)(hit ? collision.object_index : NONE),
@@ -1078,7 +1078,7 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 		{
 			/* (on its floor, not sunk in it) */
 			rider_dz[rider_count] = (other->object.position.z > collision.point.z + 0.02f ? other->object.position.z : collision.point.z + 0.02f) - from.z;
-			if (m->sticky_count < (long)NUMBEROF(m->sticky) && !(getenv("HALO_H3_PLATFORM_STICKY") && !atoi(getenv("HALO_H3_PLATFORM_STICKY"))))
+			if (m->sticky_count < (long)NUMBEROF(m->sticky) && !(HALO_ENV_TICK("HALO_H3_PLATFORM_STICKY") && !atoi(HALO_ENV_TICK("HALO_H3_PLATFORM_STICKY"))))
 			{
 				m->sticky_dz[m->sticky_count] = rider_dz[rider_count];
 				m->sticky[m->sticky_count++] = iterator.index;
@@ -1128,7 +1128,7 @@ by hand at that clock second as a script's device_set_position would (create: th
 - an elevator ridden in a test */
 static void devices_test_commands(void)
 {
-	char const *setting = getenv("HALO_H3_TEST_DEVICE");
+	char const *setting = HALO_ENV_TICK("HALO_H3_TEST_DEVICE");
 	char const *at = setting;
 
 	if (!setting || h3s.clock % 30)
@@ -1258,7 +1258,7 @@ static void devices_update(void)
 		/* (a scripted door is held 10 s at most - a living unit anywhere in its bounding sphere held
 		it for good, and a script waiting on its position hung. HALO_H3_DEVICE_HOLD_LIMIT=0: no limit) */
 		if (m->moves && m->wanted < m->position && m->object != NONE && m->held && !automatic && h3s.clock - m->held_since > 300 &&
-			!(getenv("HALO_H3_DEVICE_HOLD_LIMIT") && !atoi(getenv("HALO_H3_DEVICE_HOLD_LIMIT"))))
+			!(HALO_ENV_TICK("HALO_H3_DEVICE_HOLD_LIMIT") && !atoi(HALO_ENV_TICK("HALO_H3_DEVICE_HOLD_LIMIT"))))
 		{
 			if (m->held != 2)
 				run_event("device", "%s (%s) held 10 s by a unit under it: closes (time limit)", m->name >= 0 && m->name < h3s.object_count ?
@@ -1285,7 +1285,7 @@ static void devices_update(void)
 		/* (unpowered: it moves at its depowered transition time, none - it stays - when it has none; HALO_H3_DEVICE_POWER=0:
 		power ignored, as before) */
 		step = 1.0f / (30.0f * (m->move_time > 0.0f ? m->move_time : m->travel));
-		if (m->power <= 0.0f && !(getenv("HALO_H3_DEVICE_POWER") && !atoi(getenv("HALO_H3_DEVICE_POWER"))) && !m->tour_open)
+		if (m->power <= 0.0f && !(HALO_ENV_TICK("HALO_H3_DEVICE_POWER") && !atoi(HALO_ENV_TICK("HALO_H3_DEVICE_POWER"))) && !m->tour_open)
 			step = m->depowered_travel > 0.0f ? 1.0f / (30.0f * m->depowered_travel) : 0.0f;
 		if (jump)
 			m->position = m->wanted;
@@ -1308,7 +1308,7 @@ static void devices_update(void)
 				if (player_position(&here))
 					near = sqrtf((here.x - m->place[0]) * (here.x - m->place[0]) + (here.y - m->place[1]) * (here.y - m->place[1]) +
 						(here.z - m->place[2]) * (here.z - m->place[2]));
-				if (near < 12.0f && m->object != NONE && object_try_and_get(m->object) && getenv("HALO_H3_DEVICE_LOOK") && atoi(getenv("HALO_H3_DEVICE_LOOK")))
+				if (near < 12.0f && m->object != NONE && object_try_and_get(m->object) && HALO_ENV_TICK("HALO_H3_DEVICE_LOOK") && atoi(HALO_ENV_TICK("HALO_H3_DEVICE_LOOK")))
 				{
 					h3d.look_point = object_get(m->object)->object.bounding_sphere_center;
 					h3d.look_until = h3s.clock + 120;
@@ -1524,7 +1524,7 @@ static void devices_tour(void)
 
 	if (!h3dt.on)
 	{
-		if (!getenv("HALO_H3_DEVICE_TOUR") || !atoi(getenv("HALO_H3_DEVICE_TOUR")))
+		if (!HALO_ENV_TICK("HALO_H3_DEVICE_TOUR") || !atoi(HALO_ENV_TICK("HALO_H3_DEVICE_TOUR")))
 			return;
 		/* (once the level's machines are found: 10 s in) */
 		if (h3s.clock < 300 || !h3d.bound)
@@ -1881,7 +1881,7 @@ static void devices_checkpoint(boolean restore)
 {
 	long i;
 
-	if (getenv("HALO_H3_CHECKPOINT_DEVICES") && !atoi(getenv("HALO_H3_CHECKPOINT_DEVICES")))
+	if (HALO_ENV_TICK("HALO_H3_CHECKPOINT_DEVICES") && !atoi(HALO_ENV_TICK("HALO_H3_CHECKPOINT_DEVICES")))
 		return;
 	if (!restore)
 	{
@@ -2158,7 +2158,7 @@ static void equipment_spawn_check(void)
 
 	static char done_for[64];
 
-	if (!scenario || scenario->starting_profiles.count < 1 || (getenv("HALO_H3_SPAWN_PROFILE") && !atoi(getenv("HALO_H3_SPAWN_PROFILE"))))
+	if (!scenario || scenario->starting_profiles.count < 1 || (HALO_ENV_TICK("HALO_H3_SPAWN_PROFILE") && !atoi(HALO_ENV_TICK("HALO_H3_SPAWN_PROFILE"))))
 		return;
 	/* (once a mission: its clock starts again with a level made again, and a revert) */
 	if (!strcmp(done_for, h3s.map))

@@ -449,6 +449,13 @@ drawing (160 bytes each on the heap, 100 KB more, made at the start); the
 baseline's stay the Xbox's */
 #ifdef HALO_XBOX_CONSOLE
 #define HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS 1024
+#elif defined(HALO_HALO2)
+/* the builds with the Halo 2 and Halo 3 modes: a Halo 2 campaign level's
+frame (03b's streets, 05a's and 08b's halls, 06b's swamp) spends more than
+2048 groups and the rest of its glass and effects stopped drawing; 8192 in
+those modes (1.3 MB on the heap), the 2048 above for every other game
+(rasterizer_transparent_geometry.c) */
+#define HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS 8192
 #else
 #define HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS
 #endif
