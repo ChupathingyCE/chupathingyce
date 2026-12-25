@@ -6714,7 +6714,7 @@ static const struct
 #endif
 	{ "display.doors_block_light", "doors_block_light", { "false", NULL, NULL } },
 	{ "display.per_pixel_lighting", "per_pixel", { NULL, NULL, "true" } },
-#if defined(HALO_PORT_MODERN_LIGHTING) || defined(HALO_ANDROID)
+#if defined(HALO_PORT_MODERN_LIGHTING) || defined(HALO_ANDROID) || (defined(__APPLE__) && defined(HALO_BGFX))
 	{ "display.glow", "glow", { NULL, NULL, "on" } },
 #endif
 };
