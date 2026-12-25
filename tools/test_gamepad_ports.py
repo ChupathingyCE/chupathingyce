@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "port" / "linux" / "src" / "xinput_sdl.c").read_text(encoding="utf-8")
+SOURCE = (ROOT / "port" / "common" / "input" / "host" / "xinput_sdl.c").read_text(encoding="utf-8")
 
 
 def function(name):

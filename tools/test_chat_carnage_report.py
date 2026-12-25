@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHAT = (ROOT / "port" / "linux" / "game" / "chat.c").read_text(encoding="utf-8")
 INTERFACE = (ROOT / "source" / "interface" / "interface.c").read_text(encoding="utf-8")
 RENDER = (ROOT / "source" / "render" / "render.c").read_text(encoding="utf-8")
-INPUT = (ROOT / "port" / "linux" / "src" / "xinput_sdl.c").read_text(encoding="utf-8")
+INPUT = (ROOT / "port" / "common" / "input" / "host" / "xinput_sdl.c").read_text(encoding="utf-8")
 
 
 def function(source, name):

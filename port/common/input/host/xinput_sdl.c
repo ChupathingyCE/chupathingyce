@@ -37,20 +37,20 @@ returns to the main menu). While the console is open the keyboard does not
 drive the controller.
 */
 
-#include "platform.h"
-#include "sdl_platform.h"
-#include "port_config.h"
-#include "touch_input.h"
-#include "controller_layout.h"
+#include "../../../linux/src/platform.h"
+#include "../../../linux/src/sdl_platform.h"
+#include "../../../linux/src/port_config.h"
+#include "../../../linux/src/touch_input.h"
+#include "../../../linux/src/controller_layout.h"
 #include "halo_keyboard.h"
 #ifdef HALO_GUIDE
-#include "guide_input.h"
-#include "delta_input_rules.h"
+#include "../../../linux/src/guide_input.h"
+#include "../../../linux/src/delta_input_rules.h"
 #endif
 #ifdef HALO_CAPTURE
-#include "capture.h"
+#include "../../../linux/src/capture.h"
 #endif
-#include "../game/network_rules.h"
+#include "../../../linux/game/network_rules.h"
 
 #include <SDL3/SDL.h>
 #if defined(SDL_PLATFORM_LINUX) && !defined(HALO_ANDROID)
@@ -3080,7 +3080,7 @@ through the pad's filter (Lord BirchWood's: gyro_aim.c) as SDL's events
 bring it (platform_gamepad_sensor). On the Switch the host reads the sensor
 (port/switch/host/host_sdl2.c, host_sdl_gamepad_gyro) and gives the turn
 already added up, with its own filter. */
-#include "gyro_aim.h"
+#include "../../../linux/src/gyro_aim.h"
 
 static struct
 {

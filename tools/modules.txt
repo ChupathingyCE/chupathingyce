@@ -90,6 +90,16 @@ port/common/content/host/pc_disc.c                                  content     
 port/common/content/host/port_mods.c                                content           platform
 port/common/content/host/xiso.c                                     content           platform
 
+# port/common/input/game
+port/common/input/game/touch_game.c                                 input             port-game
+
+# port/common/input/host
+port/common/input/host/controller_layout.c                          input             platform
+port/common/input/host/gyro_aim.c                                   input             platform
+port/common/input/host/touch_input.c                                input             platform
+port/common/input/host/touch_menu.c                                 input             platform
+port/common/input/host/xinput_sdl.c                                 input             platform        not-server
+
 # port/console/game
 port/console/game/bitmap_byte_order.c                               console           console-game
 port/console/game/cache_byte_swap.c                                 console           console-game
@@ -517,7 +527,6 @@ port/linux/game/tag_schema_opensauce.c                              modes/opensa
 port/linux/game/tag_schema_shadowrun.c                              modes/shadowrun   port-game       validator
 port/linux/game/team_change.c                                       online-core       port-game
 port/linux/game/titles.c                                            online-core       port-game
-port/linux/game/touch_game.c                                        input             port-game
 port/linux/game/ui_map_list.c                                       ui                port-game
 port/linux/game/view_dark.c                                         render            port-game
 port/linux/game/voice_game.c                                        delta             port-game
@@ -571,7 +580,6 @@ port/linux/src/ce_reader.c                                          ce-client   
 port/linux/src/ce_settings.c                                        ce-client         platform
 port/linux/src/ce_wire.c                                            ce-client         platform
 port/linux/src/clan_emblem.c                                        delta             platform
-port/linux/src/controller_layout.c                                  input             platform
 port/linux/src/crash_report.c                                       services          platform
 port/linux/src/d3d8_gl.c                                            render            platform
 port/linux/src/d3d8_resources.c                                     render            platform
@@ -615,7 +623,6 @@ port/linux/src/game_report.c                                        services    
 port/linux/src/game_files.c                                         delta             platform
 port/linux/src/gl_functions.c                                       render            platform
 port/linux/src/guide_layout.c                                       ui                platform
-port/linux/src/gyro_aim.c                                           input             platform
 port/linux/src/halo2_files.c                                        modes/halo2       platform
 port/linux/src/halo_linker_common.c                                 platform/core     platform
 port/linux/src/hud_hires.c                                          render            platform
@@ -704,8 +711,6 @@ port/linux/src/text_hires.c                                         render      
 port/linux/src/thread_stop.c                                        platform/core     platform
 port/linux/src/title_overrides.c                                    config            platform
 port/linux/src/title_tool.c                                         ui                platform
-port/linux/src/touch_input.c                                        input             platform
-port/linux/src/touch_menu.c                                         input             platform
 port/linux/src/ui_overlay.c                                         ui                platform
 port/linux/src/ui_overlay_style.c                                   ui                platform
 port/linux/src/ui_point.c                                           ui                platform
@@ -729,7 +734,6 @@ port/linux/src/xgpu_post.c                                          render      
 port/linux/src/xgpu_shader_cache.c                                  render            platform
 port/linux/src/xgpu_shader_keys.c                                   render            platform
 port/linux/src/xgpu_text.c                                          render            platform
-port/linux/src/xinput_sdl.c                                         input             platform        not-server
 port/linux/src/xnet.c                                               online-core       platform
 
 # port/macos/src

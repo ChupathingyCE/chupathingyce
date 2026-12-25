@@ -4,7 +4,7 @@ TOUCH_MENU.C
 The menus' pointer from a touchscreen (touch_menu.h).
 */
 
-#include "touch_menu.h"
+#include "../../../linux/src/touch_menu.h"
 
 #include <math.h>
 #include <string.h>

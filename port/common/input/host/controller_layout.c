@@ -4,7 +4,7 @@ CONTROLLER_LAYOUT.C
 The controller's buttons for the game's actions (controller_layout.h).
 */
 
-#include "controller_layout.h"
+#include "../../../linux/src/controller_layout.h"
 
 #include <ctype.h>
 #include <stdio.h>
